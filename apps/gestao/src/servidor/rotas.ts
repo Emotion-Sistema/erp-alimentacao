@@ -12,6 +12,17 @@ import {
   cadastrarEmLote,
   catalogoParaCadastrar,
   cardapioParaLancar,
+  abrirPedido,
+  lancarItem,
+  mudarItem,
+  tirarItem,
+  enviarRodada,
+  verPedido,
+  pedidoDaMesa,
+  listarPedidosAbertos,
+  mesasOcupadas,
+  verTaxaDeServico,
+  definirTaxaDeServico,
   definirMargemOnline,
   marcarAcabou,
   marcarVoltou,
@@ -451,6 +462,24 @@ export const verFotoDoProduto = seguroComId(async (req, p) => {
 
 // ---------- cardápio para lançar pedido (tela Novo pedido; só leitura, pedidos.lancar) ----------
 export const verCardapio = seguro(async (req) => json(await cardapioParaLancar(obterBanco(), await ator(req))));
+
+// ---------- comanda do atendente (E13 parte 1, decisão 0034) ----------
+// O domínio confere a permissão antes de ler o corpo. Toda ação que grava aceita uma chave (o aparelho
+// repete a mesma chave se a internet cair) ou usa valores absolutos: o toque repetido vale uma vez.
+export const abrirUmPedido = seguro(async (req) => json(await abrirPedido(obterBanco(), await ator(req), await corpoJson(req))));
+export const lancarItemNoPedido = seguro(async (req) => json(await lancarItem(obterBanco(), await ator(req), await corpoJson(req))));
+export const mudarItemDoPedido = seguro(async (req) => json(await mudarItem(obterBanco(), await ator(req), await corpoJson(req))));
+export const tirarItemDoPedido = seguro(async (req) => json(await tirarItem(obterBanco(), await ator(req), await corpoJson(req))));
+export const enviarParaAProducao = seguro(async (req) => json(await enviarRodada(obterBanco(), await ator(req), await corpoJson(req))));
+export const verComanda = seguro(async (req) => {
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  return json(await verPedido(obterBanco(), await ator(req), /^[0-9]{1,10}$/.test(id) ? Number(id) : -1));
+});
+export const verPedidoDaMesa = seguro(async (req) => json(await pedidoDaMesa(obterBanco(), await ator(req), new URL(req.url).searchParams.get("codigo"))));
+export const verPedidosAbertos = seguro(async (req) => json(await listarPedidosAbertos(obterBanco(), await ator(req))));
+export const verMesasOcupadas = seguro(async (req) => json(await mesasOcupadas(obterBanco(), await ator(req))));
+export const verTaxaDeServicoDaUnidade = seguro(async (req) => json(await verTaxaDeServico(obterBanco(), await ator(req))));
+export const gravarTaxaDeServico = seguro(async (req) => json(await definirTaxaDeServico(obterBanco(), await ator(req), await corpoJson(req))));
 
 // ---------- disponibilidade (E12, decisão 0033) ----------
 /** O que está à venda agora, para a produção (producao.ver). */

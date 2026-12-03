@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Produção: visão geral (igual à tela Produção do protótipo A, decisão 0028). Três colunas com a cor
- * forte de cada etapa. Os pedidos ainda não existem (etapa E13): as colunas ficam vazias e dizem
+ * forte de cada etapa. Os pedidos já vão para a produção (E13), mas esta tela só os mostra na E14: as colunas ficam vazias e dizem
  * isso. Nenhum ticket, número ou relógio inventado. A Casca confere producao.ver no servidor.
  * Embaixo, "O que está à venda agora" (E12): situação de cada produto e o botão "Acabou" (só a cozinheira).
  */
@@ -54,7 +54,7 @@ export default async function Pagina() {
                 {e.nome}
                 <span className="prod-coluna__qtd">0</span>
               </h2>
-              <p className="prod-vazio">Nenhum pedido aqui ainda. Os pedidos chegam sozinhos a esta tela quando a etapa E13 ligar.</p>
+              <p className="prod-vazio">Nenhum pedido aqui ainda. Os pedidos enviados chegam sozinhos a esta tela quando a etapa E14 ligar.</p>
             </section>
           ))}
         </div>

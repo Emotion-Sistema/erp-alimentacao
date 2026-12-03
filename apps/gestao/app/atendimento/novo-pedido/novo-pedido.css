@@ -22,7 +22,7 @@
 }
 .np-prod__txt { display: grid; gap: 2px; padding: 0 6px; min-width: 0; }
 .np-prod__txt b { font-size: 0.84375rem; font-weight: 600; line-height: 1.3; }
-.np-prod__linha { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.np-prod__linha { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 6px; min-width: 0; }
 .np-prod__preco { font-size: 0.84375rem; font-weight: var(--peso-forte); color: var(--cor-preco); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .np-prod:disabled { cursor: not-allowed; opacity: 0.6; transform: none; }
 .np-prod:disabled:hover { background: var(--cor-cartao); }
@@ -69,6 +69,48 @@
 .casca .np-total .erp-botao { width: 100%; margin-top: 6px; }
 .np-aviso { margin: 0; font-size: 0.78125rem; color: var(--cor-texto-suave); }
 
+/* Comanda gravada (E13): tipo do pedido, rodadas enviadas, detalhe e ações de cada item. */
+.np-tipo { display: grid; gap: var(--espaco-2); padding: 12px 18px 0; }
+.casca .np-tipo .erp-campo { margin-bottom: 0; }
+.np-rodada { display: grid; }
+.np-rodada__titulo {
+  display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 0.6875rem; font-weight: var(--peso-forte);
+  letter-spacing: 0.07em; text-transform: uppercase; color: var(--cor-texto-suave);
+}
+.np-rodada__titulo .erp-icone { width: 14px; height: 14px; color: var(--selo-sucesso-texto); }
+.np-item--enviado { padding: 8px 0; }
+.np-item--enviado b { font-weight: 500; color: var(--cor-texto-suave); }
+.np-item__detalhe { grid-column: 1 / -1; font-size: 0.75rem; color: var(--cor-texto-suave); }
+.np-item__aviso { grid-column: 1 / -1; font-size: 0.75rem; }
+.np-item__acoes { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.np-item__link {
+  min-height: var(--alvo-controle); padding: 0; border: 0; background: none; font: inherit; font-size: 0.78125rem;
+  color: var(--cor-primaria-hover); text-decoration: underline; cursor: pointer;
+}
+.np-item__agora { display: inline-flex; align-items: center; gap: 6px; min-height: var(--alvo-controle); font-size: 0.78125rem; color: var(--cor-texto-suave); cursor: pointer; }
+.np-item__agora input { width: 18px; height: 18px; accent-color: var(--cor-primaria); }
+.np-erro { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--cor-perigo); }
+.np-ok { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--selo-sucesso-texto); }
+.np-liberar { display: grid; gap: var(--espaco-2); padding-top: 6px; border-top: 1px solid var(--cor-linha); }
+.np-liberar__texto { margin: 0; font-size: 0.8125rem; }
+.casca .np-liberar .erp-campo { margin-bottom: 0; }
+.casca .np-liberar .cadastros__botoes .erp-botao { width: auto; margin-top: 0; }
+
+/* Janela de escolher o item. */
+.np-escolher { display: grid; gap: var(--espaco-4); }
+.np-escolher fieldset { margin: 0; padding: 0; border: 0; display: grid; gap: var(--espaco-2); }
+.np-escolher legend { padding: 0; margin-bottom: var(--espaco-2); font-weight: var(--peso-forte); }
+.np-escolher__opcoes { display: grid; gap: 6px; }
+.np-escolher__opcao {
+  display: flex; align-items: center; gap: 10px; min-height: var(--alvo-controle); padding: 6px 12px;
+  border-radius: 10px; background: var(--cor-superficie); cursor: pointer;
+}
+.np-escolher__opcao input { width: 18px; height: 18px; accent-color: var(--cor-primaria); }
+.np-escolher__opcao:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
+.np-escolher__qtd { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.np-escolher__falta { margin: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.np-escolher__erro { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--cor-perigo); }
+
 /* Resumo fixo embaixo: só no celular (a comanda fica embaixo do cardápio). */
 .np-resumo { display: none; }
 
@@ -90,3 +132,8 @@
   .np-resumo__texto small { font-size: 0.75rem; color: var(--cor-texto-suave); }
   .casca:has(.np-resumo) .casca__conteudo { padding-bottom: calc(200px + env(safe-area-inset-bottom)); }
 }
+
+/* Meus pedidos: taxa de serviço (dono e administrador). */
+.np-servico { display: grid; gap: var(--espaco-3); margin-top: var(--espaco-5); }
+.np-servico__form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--espaco-3); }
+.casca .np-servico__form .erp-campo { margin-bottom: 0; max-width: 22rem; }

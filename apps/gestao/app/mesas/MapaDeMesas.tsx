@@ -4,13 +4,17 @@
  * Mapa das mesas (igual à tela Mesas do protótipo A, decisão 0028): planta da loja com as áreas, os
  * marcos e cada mesa desenhada com as cadeiras; filtros por situação e um popup ao tocar na mesa.
  *
- * Os pedidos ainda não existem (etapa E13): toda mesa aparece Livre. Nada aqui é inventado: a
- * contagem vem do desenho da loja (`MESAS_DA_LOJA`, com os números escolhidos, que vêm do servidor). Usado em Atendimento (/atendimento) e no
- * Caixa (/caixa/mesas). `podeAbrirPedido` (pedidos.lancar) vem do servidor; sem ele, nada de botão.
+ * A situação vem dos pedidos abertos (E13, decisão 0034): mesa com comanda aberta aparece Ocupada, com
+ * o tempo desde que abriu; o mapa se atualiza a cada 15 s. "Pedindo a conta" chega com o caixa (E17).
+ * A planta vem do desenho da loja (`MESAS_DA_LOJA`, com os números escolhidos, que vêm do servidor).
+ * Usado em Atendimento (/atendimento) e no Caixa (/caixa/mesas). `podeAbrirPedido` (pedidos.lancar)
+ * vem do servidor; sem ele, nada de botão.
  */
 import Link from "next/link";
-import { useRef, useState } from "react";
-import { Botao, Icone } from "@erp/interface";
+import { useEffect, useRef, useState } from "react";
+import { tempoDesde, type MesaOcupada } from "@erp/dominio/pedidos";
+import { chamar } from "../chamar";
+import { Aviso, Botao, Icone } from "@erp/interface";
 import { NumerarMesas } from "./NumerarMesas";
 import {
   FAIXAS_DA_LOJA,
@@ -30,8 +34,8 @@ const FILTROS: { valor: Filtro; texto: string }[] = [
   { valor: "conta", texto: "Pedindo a conta" },
 ];
 
-/** Sem pedidos (antes da E13) toda mesa está livre. Quando os pedidos chegarem, a situação vem deles. */
-const situacaoDe = (_m: Mesa): Situacao => "livre";
+const ATUALIZAR_MS = 15_000;
+const itensTexto = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
 
 export function MapaDeMesas({
   mesas,
@@ -46,7 +50,32 @@ export function MapaDeMesas({
   const [filtro, setFiltro] = useState<Filtro>("todas");
   const [numerando, setNumerando] = useState(false);
   const [aberta, setAberta] = useState<Mesa | null>(null);
+  const [ocupadas, setOcupadas] = useState<MesaOcupada[]>([]);
+  const [erro, setErro] = useState("");
+  const [, setRelogio] = useState(0);
   const janela = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    let vivo = true;
+    const carregar = () =>
+      void chamar<MesaOcupada[]>("/api/pedidos/mesas").then((r) => {
+        if (!vivo) return;
+        if (r.ok && r.dados) {
+          setOcupadas(r.dados);
+          setErro("");
+        } else setErro(r.mensagem);
+        setRelogio((n) => n + 1);
+      });
+    carregar();
+    const relogio = setInterval(carregar, ATUALIZAR_MS);
+    return () => {
+      vivo = false;
+      clearInterval(relogio);
+    };
+  }, []);
+
+  const ocupacao = (m: Mesa) => ocupadas.find((o) => o.codigo === m.codigo);
+  const situacaoDe = (m: Mesa): Situacao => (ocupacao(m) ? "ocupada" : "livre");
 
   const total = mesas.length;
   const quantas = (s: Filtro) => (s === "todas" ? total : mesas.filter((m) => situacaoDe(m) === s).length);
@@ -87,6 +116,7 @@ export function MapaDeMesas({
           )}
         </div>
       </div>
+      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       {numerando && <NumerarMesas mesas={mesas} aoFechar={() => setNumerando(false)} />}
 
       <section className="mesas-zona" aria-labelledby="mesas-loja">
@@ -130,7 +160,7 @@ export function MapaDeMesas({
                 <Cadeiras n={meio} />
                 <span className="mesa__tampo">
                   <span className="mesa__num">{m.numero}</span>
-                  <span className="mesa__situacao">{ROTULO[s]}</span>
+                  <span className="mesa__situacao">{ocupacao(m) ? tempoDesde(ocupacao(m)!.abertoEm) : ROTULO[s]}</span>
                   <span className="mesa__lugares">
                     <Icone nome="pessoa" />
                     {m.lugares} lugares
@@ -151,10 +181,7 @@ export function MapaDeMesas({
           </span>
         ))}
       </div>
-      <p className="mesas-nota">
-        O tempo de cada cliente e o andamento dos pedidos aparecem aqui quando os pedidos começarem a funcionar
-        (etapa E13).
-      </p>
+      <p className="mesas-nota">Na mesa ocupada aparece há quanto tempo a comanda foi aberta.</p>
 
       <dialog
         ref={janela}
@@ -187,13 +214,20 @@ export function MapaDeMesas({
                 </p>
               </div>
             </div>
+            {ocupacao(aberta) && (
+              <p className="mesas-pop__onde" data-testid="mesa-andamento">
+                <span>Aberta há {tempoDesde(ocupacao(aberta)!.abertoEm)}</span>
+                <span>{itensTexto(ocupacao(aberta)!.enviados)} na cozinha</span>
+                {ocupacao(aberta)!.esperando > 0 && <span>{itensTexto(ocupacao(aberta)!.esperando)} sem enviar</span>}
+              </p>
+            )}
             {podeAbrirPedido && (
               <Link
                 className="erp-botao erp-botao--primario mesas-pop__acao"
                 href={`/atendimento/novo-pedido?mesa=${aberta.numero}`}
               >
-                <Icone nome="mais" />
-                Abrir pedido
+                <Icone nome={ocupacao(aberta) ? "documento" : "mais"} />
+                {ocupacao(aberta) ? "Ver a comanda" : "Abrir pedido"}
               </Link>
             )}
           </div>

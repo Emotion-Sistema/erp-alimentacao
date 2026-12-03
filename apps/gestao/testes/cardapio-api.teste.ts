@@ -95,16 +95,27 @@ describe("GET /api/cardapio", () => {
       // Sem ficha técnica: o estoque não limita (decisão 0033).
       situacao: "disponivel",
       voltaAs: null,
+      // Produto simples: lança com um toque (E13).
+      escolhas: null,
     });
     // Toda linha com exatamente estes campos; preço em centavos inteiros.
     for (const i of lista) {
-      expect(Object.keys(i).sort()).toEqual(["categoria", "fotoId", "id", "nome", "precoCentavos", "situacao", "tempoPreparoMin", "voltaAs"]);
+      expect(Object.keys(i).sort()).toEqual(["categoria", "escolhas", "fotoId", "id", "nome", "precoCentavos", "situacao", "tempoPreparoMin", "voltaAs"]);
+      // Escolhas: só nomes, preços da loja e o que está esgotado (nada de delivery, ficha ou custo).
+      if (i.escolhas) {
+        expect(Object.keys(i.escolhas).sort()).toEqual(["combo", "grupos", "tamanhos"]);
+        for (const t of i.escolhas.tamanhos) expect(Object.keys(t).sort()).toEqual(["acrescimoCentavos", "esgotado", "id", "nome"]);
+        for (const g of i.escolhas.grupos) for (const a of g.itens) expect(Object.keys(a).sort()).toEqual(["esgotado", "id", "maximoPorItem", "nome", "precoCentavos"]);
+        for (const pt of i.escolhas.combo ?? []) for (const o of pt.opcoes) expect(Object.keys(o).sort()).toEqual(["acrescimoCentavos", "id", "nome", "vendavel"]);
+      }
       expect(Object.keys(i.categoria).sort()).toEqual(["id", "nome", "ordem"]);
       expect(Number.isSafeInteger(i.precoCentavos)).toBe(true);
     }
-    // Nada de custo, delivery, descrição interna, ficha ou combo na resposta.
+    // Nada de custo, delivery, descrição interna ou ficha na resposta. O combo só vem como escolhas
+    // (E13: nome da parte, nome e acréscimo da opção), nunca a estrutura interna do produto.
     const texto = JSON.stringify(lista);
-    for (const proibido of ["custo", "Custo", "delivery", "Delivery", "descricao", "ficha", "ativo", "combo", "porcoes", "horario"]) expect(texto).not.toContain(`"${proibido}`);
+    for (const proibido of ["custo", "Custo", "delivery", "Delivery", "descricao", "ficha", "ativo", "porcoes", "horario", "produtoId", "tamanhoId", "gruposAdicionais"])
+      expect(texto).not.toContain(`"${proibido}`);
 
     // Produto da semente (inventado) com o preço da loja.
     const cafe = lista.find((i) => i.nome === "Café expresso");

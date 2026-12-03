@@ -6,8 +6,11 @@
  * número de porções.
  */
 import type { Banco } from "@erp/banco";
-import type { ItemDoCardapio } from "./cardapio-comum";
-import { calcularDisponibilidade } from "./disponibilidade";
+import { gruposDeAdicionaisPorId } from "./adicionais";
+import { vendavel, type EscolhasDoCardapio, type ItemDoCardapio } from "./cardapio-comum";
+import { calcularDisponibilidade, type DisponibilidadeDoProduto } from "./disponibilidade";
+import type { GrupoDeAdicionais, Produto } from "./produtos-comum";
+import { produtosPorIds } from "./produtos";
 import { fotosAtivas } from "./fotos";
 import { exigir, type Ator } from "./sessao";
 
@@ -40,6 +43,16 @@ export async function cardapioParaLancar(db: Banco, ator: Ator | null): Promise<
     ? ((await db.selectFrom("unidade").select("fuso_horario").where("id", "=", quem.unidadeId).executeTakeFirst())?.fuso_horario ?? "America/Sao_Paulo")
     : "America/Sao_Paulo";
   const hora = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: fuso });
+  // Tamanhos, adicionais e partes do combo (E13): o atendente escolhe antes de lançar.
+  const produtos = new Map((await produtosPorIds(db, linhas.map((l) => l.id))).map((p) => [p.id, p]));
+  const idsDasOpcoes = [...new Set([...produtos.values()].flatMap((p) => p.combo?.partes.flatMap((pt) => pt.opcoes.map((o) => o.produtoId)) ?? []))];
+  const opcoes = new Map((await produtosPorIds(db, idsDasOpcoes.filter((i) => !produtos.has(i)))).map((p) => [p.id, p]));
+  for (const [k, v] of produtos) opcoes.set(k, v);
+  const grupos = new Map((await gruposDeAdicionaisPorId(db, [...produtos.values()].flatMap((p) => p.gruposAdicionais))).map((g) => [g.id, g]));
+  const dispDasOpcoes: Map<number, DisponibilidadeDoProduto> = quem.unidadeId
+    ? await calcularDisponibilidade(db, { unidadeId: quem.unidadeId, canal: "loja", produtoIds: idsDasOpcoes.filter((i) => !disp.has(i)) })
+    : new Map();
+  for (const [k, v] of disp) dispDasOpcoes.set(k, v);
   return linhas.map((l) => ({
     id: l.id,
     nome: l.nome,
@@ -49,5 +62,50 @@ export async function cardapioParaLancar(db: Banco, ator: Ator | null): Promise<
     tempoPreparoMin: l.tempoPreparoMin,
     situacao: disp.get(l.id)?.situacao ?? "disponivel",
     voltaAs: disp.get(l.id)?.horario?.abreAs ? hora.format(new Date(disp.get(l.id)!.horario!.abreAs!)) : null,
+    escolhas: escolhasDo(produtos.get(l.id), grupos, opcoes, dispDasOpcoes),
   }));
+}
+
+/** O que escolher num produto (nulo = simples). Só o que está ativo; preços da loja. */
+function escolhasDo(
+  p: Produto | undefined,
+  grupos: Map<number, GrupoDeAdicionais>,
+  opcoes: Map<number, Produto>,
+  disp: Map<number, DisponibilidadeDoProduto>,
+): EscolhasDoCardapio | null {
+  if (!p) return null;
+  const d = disp.get(p.id);
+  const oferecidos = p.gruposAdicionais.map((id) => grupos.get(id)).filter((g): g is GrupoDeAdicionais => !!g && g.ativo);
+  const x: EscolhasDoCardapio = {
+    tamanhos: p.tamanhos.map((t) => ({ id: t.id, nome: t.nome, acrescimoCentavos: t.acrescimoCentavos, esgotado: !!d?.tamanhosEsgotados.includes(t.id) })),
+    grupos: oferecidos.map((g) => ({
+      id: g.id,
+      nome: g.nome,
+      minimo: g.minimo,
+      maximo: g.maximo,
+      itens: g.itens
+        .filter((a) => a.ativo)
+        .map((a) => ({ id: a.id, nome: a.nome, precoCentavos: a.precoCentavos, maximoPorItem: a.maximoPorItem, esgotado: !!d?.adicionaisEsgotados.includes(a.id) })),
+    })),
+    combo: p.combo
+      ? p.combo.partes.map((parte) => ({
+          id: parte.id,
+          nome: parte.nome,
+          opcoes: parte.opcoes.map((o) => {
+            const op = opcoes.get(o.produtoId);
+            const t = op && o.tamanhoId !== null ? op.tamanhos.find((y) => y.id === o.tamanhoId) : undefined;
+            const existe = !!op && op.ativo && !op.combo && op.id !== p.id && (o.tamanhoId === null ? op.tamanhos.length === 0 : t !== undefined);
+            const situacao = disp.get(o.produtoId)?.situacao ?? "disponivel";
+            const tamanhoEsgotado = t !== undefined && !!disp.get(o.produtoId)?.tamanhosEsgotados.includes(t.id);
+            return {
+              id: o.id,
+              nome: op ? (t ? `${op.nome} (${t.nome})` : op.nome) : "Opção indisponível",
+              acrescimoCentavos: o.acrescimoCentavos,
+              vendavel: existe && vendavel(situacao) && !tamanhoEsgotado,
+            };
+          }),
+        }))
+      : null,
+  };
+  return x.tamanhos.length || x.grupos.length || x.combo ? x : null;
 }

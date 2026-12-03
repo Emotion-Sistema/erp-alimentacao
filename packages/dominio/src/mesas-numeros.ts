@@ -11,7 +11,7 @@ import { exigir, type Ator } from "./sessao";
  * mesas"). A mesa é sempre a mesma pelo código (a posição na loja); o número é o nome na tela.
  */
 
-async function numerosGravados(db: Banco, unidadeId: number): Promise<Record<string, number>> {
+export async function numerosGravados(db: Banco, unidadeId: number): Promise<Record<string, number>> {
   const linhas = await db.selectFrom("mesa_numero").select(["codigo", "numero"]).where("unidade_id", "=", unidadeId).where("numero", "is not", null).execute();
   return Object.fromEntries(linhas.map((l) => [l.codigo, l.numero!]));
 }

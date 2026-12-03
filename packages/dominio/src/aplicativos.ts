@@ -139,12 +139,13 @@ export const APLICATIVOS: readonly Aplicativo[] = [
       {
         caminho: "/atendimento/pedidos",
         texto: "Meus pedidos",
-        acao: "pedidos.ver_proprios",
+        // Quem lança (atendente, supervisor, gerente): o supervisor vê todos e não tem ver_proprios.
+        acao: "pedidos.lancar",
         etapa: "E13",
         icone: "lista",
       },
     ],
-    // A comanda já monta os itens; gravar e mandar para a cozinha chega na E13.
+    // Botão grande do celular: abre o Novo pedido (a comanda grava e envia desde a E13).
     principal: {
       texto: "Novo pedido",
       caminho: "/atendimento/novo-pedido",

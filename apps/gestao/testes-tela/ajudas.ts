@@ -221,3 +221,33 @@ export async function janelaSemEstouro(page: Page) {
   ).toBeLessThanOrEqual(r.altura[1]!);
   expect(r.janela).toBeLessThanOrEqual(r.tela);
 }
+
+/**
+ * Só no teste: a loja aberta o dia todo, para lançar pedido a qualquer hora (o servidor confere o
+ * horário de venda). Guarda o horário de antes numa cópia; `voltarHorarioDaLoja` devolve igual.
+ */
+export function abrirLojaParaOTeste(): void {
+  sql(`CREATE TABLE IF NOT EXISTS e2e_copia_horario_unidade AS SELECT unidade_id, dia, aberta, abre, ultimo_pedido, fecha FROM horario_unidade;
+       CREATE TABLE IF NOT EXISTS e2e_copia_horario_venda AS SELECT id, modo, inicio, fim FROM horario_venda;
+       UPDATE horario_unidade SET aberta = true, abre = '00:00', ultimo_pedido = '24:00', fecha = '24:00';
+       UPDATE horario_venda SET modo = 'segue', inicio = NULL, fim = NULL WHERE modo <> 'segue';`);
+}
+
+export function voltarHorarioDaLoja(): void {
+  sql(`DO $$ BEGIN
+         IF to_regclass('e2e_copia_horario_unidade') IS NOT NULL THEN
+           UPDATE horario_unidade h SET aberta = c.aberta, abre = c.abre, ultimo_pedido = c.ultimo_pedido, fecha = c.fecha
+             FROM e2e_copia_horario_unidade c WHERE c.unidade_id = h.unidade_id AND c.dia = h.dia;
+           UPDATE horario_venda h SET modo = c.modo, inicio = c.inicio, fim = c.fim FROM e2e_copia_horario_venda c WHERE c.id = h.id;
+           DROP TABLE e2e_copia_horario_unidade;
+           DROP TABLE e2e_copia_horario_venda;
+         END IF;
+       END $$;`);
+}
+
+/** Só no teste: fecha todo pedido aberto (como o caixa faria), para cada teste começar com as mesas livres. */
+export function fecharPedidosAbertos(): void {
+  sql(`INSERT INTO pedido_fim (pedido_id, situacao, por)
+       SELECT p.id, 'fechado', (SELECT id FROM usuario ORDER BY id LIMIT 1) FROM pedido p
+       WHERE NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`);
+}

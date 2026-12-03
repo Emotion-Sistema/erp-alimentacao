@@ -66,6 +66,8 @@ describe("aplicativos por cargo", () => {
   it("Atendimento: Novo pedido no menu e no botão grande do celular, sem repetir na barra", () => {
     const app = APLICATIVOS.find((a) => a.codigo === "atendimento")!;
     expect(itensVisiveis(app, "atendente").map((i) => i.caminho)).toEqual(["/atendimento", "/atendimento/novo-pedido", "/atendimento/pedidos"]);
+    // O supervisor vê todos os pedidos (não tem ver_proprios) e também entra em Meus pedidos (decisão 0034).
+    expect(itensVisiveis(app, "supervisor").map((i) => i.caminho)).toContain("/atendimento/pedidos");
     expect(app.principal).toMatchObject({ caminho: "/atendimento/novo-pedido", acao: "pedidos.lancar" });
     const barra = itensDaBarra(app, "atendente");
     expect(barra.naBarra.map((i) => i.caminho)).toEqual(["/atendimento", "/atendimento/pedidos"]);
