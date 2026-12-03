@@ -9,8 +9,10 @@ import { sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
   cancelarItemEnviado,
+  bloquear,
   conferirEstoque,
   criarUsuario,
+  desfazerMovimento,
   enviarRodada,
   ErroDeRegra,
   estoqueDoItem,
@@ -62,16 +64,19 @@ async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
 type Entrada = { quantidade: string; valorCentavos: number; local?: "em_uso" | "guardado" };
 
 /** Prato que gasta 150 g de carne; `entradas` de carne (cada uma é um lote); pedido com `qtd` pratos. */
-async function cenario(entradas: Entrada[], qtd = 2, enviar = true) {
+async function cenario(entradas: Entrada[], qtd = 2, enviar = true, gramas = "150", rende = "1") {
   const carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
   for (const e of entradas) await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: e.quantidade, local: e.local ?? "em_uso", valorCentavos: e.valorCentavos }] });
   const prato = await salvarProduto(db, gerente, { nome: nome("Burger"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 });
-  await salvarFicha(db, gerente, { tipo: "produto", produtoId: prato.id, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "150" }] } });
+  await salvarFicha(db, gerente, { tipo: "produto", produtoId: prato.id, receita: { rende, itens: [{ ingredienteId: carne, quantidade: gramas }] } });
   const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
   const { rodadaId, itemId } = await lancarItem(db, atendente, { pedidoId, produtoId: prato.id, quantidade: qtd });
   const envio = enviar ? await enviarRodada(db, atendente, { pedidoId, rodadaId }) : null;
-  return { carne, pedidoId, rodadaId, itemId, envio };
+  return { carne, pedidoId, rodadaId, itemId, envio, prato: prato.id };
 }
+/** Valor do item da carne no estoque (centavos). */
+const valor = async (ingredienteId: number) =>
+  (await sql<{ v: string }>`SELECT e.valor_centavos::text AS v FROM estoque_item e WHERE e.ingrediente_id = ${ingredienteId}`.execute(db)).rows[0]!.v;
 const total = async (ingredienteId: number) => (await estoqueDoItem(db, gerente, { ingredienteId })).total;
 /** Saldo em uso de cada lote da carne, na ordem dos lotes. */
 async function porLote(ingredienteId: number) {
@@ -155,19 +160,75 @@ describe("cancelar item enviado (decisão 0031, parte 3b)", () => {
     expect(await porLote(carne)).toEqual(["150"]);
   });
 
-  it("venda liberada sem saldo: só volta o que a venda tirou, nunca o que faltou", async () => {
+  it("venda liberada sem saldo: a falta se reparte; cada unidade que fica mantém a sua parte da baixa", async () => {
     const sup = await criarUsuario(db, gerente, { nome: `Sup C ${sufixo}`, login: `canc.sup.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "supervisor" });
     const { carne, pedidoId, rodadaId, itemId } = await cenario([{ quantidade: "100", valorCentavos: 1000 }], 2, false);
     await enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: `canc.sup.${sufixo}`, senha: SENHA_DE_TESTE } });
     expect(sup.id).toBeGreaterThan(0);
     expect(await total(carne)).toBe("0");
-    // 1 de 2 (150 g): o que voltar não passa dos 100 g que saíram.
+    // Pediu 300 g e saíram 100 g: cada prato ficou com 50 g de baixa. Cancelar 1 devolve 50 g.
     await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, quantidade: 1, materialServe: true, motivo: "Desistiu", chave: chave() });
+    expect(await total(carne)).toBe("50");
+    expect(await valor(carne)).toBe("500");
+    await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, materialServe: true, motivo: "Desistiu", chave: chave() });
     expect(await total(carne)).toBe("100");
-    // O outro não tem mais o que devolver: cancela sem movimento.
-    const c = await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, materialServe: true, motivo: "Desistiu", chave: chave() });
-    expect(c.movimentoId).toBeNull();
+    expect(await valor(carne)).toBe("1000");
+  });
+
+  it("dois itens com o mesmo ingrediente na rodada: cada um devolve a sua parte, e o total nunca passa do que saiu", async () => {
+    const sup = await criarUsuario(db, gerente, { nome: `Sup D ${sufixo}`, login: `canc.sup2.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    const { carne, pedidoId, rodadaId, itemId, prato } = await cenario([{ quantidade: "200", valorCentavos: 1000 }], 1, false);
+    const b = await lancarItem(db, atendente, { pedidoId, produtoId: prato, quantidade: 1 });
+    await enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: `canc.sup2.${sufixo}`, senha: SENHA_DE_TESTE } });
+    expect(sup.id).toBeGreaterThan(0);
+    expect(await total(carne)).toBe("0");
+    // 300 g pedidos, 200 g saíram: cada item tem 100 g de baixa.
+    await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, materialServe: true, motivo: "Desistiu", chave: chave() });
     expect(await total(carne)).toBe("100");
+    await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: b.itemId, materialServe: true, motivo: "Desistiu", chave: chave() });
+    expect(await total(carne)).toBe("200");
+    expect(await valor(carne)).toBe("1000");
+  });
+
+  it("arredondamento acumulado: cancelar unidade por unidade devolve exatamente a quantidade e o valor que saíram", async () => {
+    // 3 pratos de 100 g por 1001 centavos (valor que não divide por 3).
+    const a = await cenario([{ quantidade: "300", valorCentavos: 1001 }], 3, true, "100");
+    for (let k = 0; k < 3; k++) await cancelarItemEnviado(db, atendente, { pedidoId: a.pedidoId, pedidoItemId: a.itemId, quantidade: 1, materialServe: true, motivo: "Desistiu", chave: chave() });
+    expect(await total(a.carne)).toBe("300");
+    expect(await valor(a.carne)).toBe("1001");
+    // 2 de 3 pratos (667 centavos saíram): cancelar 1 + 1 devolve 667, não 668.
+    const b = await cenario([{ quantidade: "300", valorCentavos: 1001 }], 2, true, "100");
+    for (let k = 0; k < 2; k++) await cancelarItemEnviado(db, atendente, { pedidoId: b.pedidoId, pedidoItemId: b.itemId, quantidade: 1, materialServe: true, motivo: "Desistiu", chave: chave() });
+    expect(await total(b.carne)).toBe("300");
+    expect(await valor(b.carne)).toBe("1001");
+    // Ficha que não fecha a conta (100 g rendem 3): três cancelamentos de 1 voltam 100 g exatos.
+    const c = await cenario([{ quantidade: "300", valorCentavos: 900 }], 3, true, "100", "3");
+    expect(await total(c.carne)).toBe("200");
+    for (let k = 0; k < 3; k++) await cancelarItemEnviado(db, atendente, { pedidoId: c.pedidoId, pedidoItemId: c.itemId, quantidade: 1, materialServe: true, motivo: "Desistiu", chave: chave() });
+    expect(await total(c.carne)).toBe("300");
+    expect(await valor(c.carne)).toBe("900");
+  });
+
+  it("lote bloqueado depois da venda recebe a devolução bloqueada (não volta à venda)", async () => {
+    const { carne, pedidoId, itemId } = await cenario([{ quantidade: "400", valorCentavos: 4000 }], 1);
+    await bloquear(db, gerente, { ingredienteId: carne, quantidade: "250", area: "cozinha", local: "em_uso", motivo: "quarentena" });
+    await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, materialServe: true, motivo: "Desistiu", chave: chave() });
+    const r = await sql<{ bloqueado: boolean; q: string }>`
+      SELECT s.bloqueado, sum(s.quantidade)::numeric(16,0)::text AS q FROM estoque_saldo s JOIN estoque_item e ON e.id = s.item_id
+      WHERE e.ingrediente_id = ${carne} AND s.quantidade > 0 GROUP BY s.bloqueado ORDER BY s.bloqueado`.execute(db);
+    expect(r.rows).toEqual([{ bloqueado: true, q: "400" }]);
+  });
+
+  it("pedido fechado não aceita cancelamento; a devolução não se desfaz pelo estoque", async () => {
+    const a = await cenario([{ quantidade: "400", valorCentavos: 4000 }], 2);
+    const c = await cancelarItemEnviado(db, atendente, { pedidoId: a.pedidoId, pedidoItemId: a.itemId, quantidade: 1, materialServe: true, motivo: "Desistiu", chave: chave() });
+    const e = await erroDe(desfazerMovimento(db, gerente, { movimentoId: c.movimentoId!, observacao: "Lancei errado" }));
+    expect(e.message).toMatch(/Devolução de pedido cancelado não se desfaz/);
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${a.pedidoId}, 'fechado', ${gerente.usuarioId})`.execute(db);
+    const e2 = await erroDe(cancelarItemEnviado(db, atendente, { pedidoId: a.pedidoId, pedidoItemId: a.itemId, materialServe: true, motivo: "Desistiu", chave: chave() }));
+    expect(e2.codigo).toBe("conflito");
+    expect(e2.message).toMatch(/já foi fechado/);
+    expect(await total(a.carne)).toBe("250");
   });
 
   it("a mesma chave devolve o gravado (sem nova devolução); chave de outro item é recusada", async () => {
@@ -184,6 +245,26 @@ describe("cancelar item enviado (decisão 0031, parte 3b)", () => {
     const e = await erroDe(cancelarItemEnviado(db, atendente, { pedidoId: b.pedidoId, pedidoItemId: b.itemId, materialServe: true, motivo: "Desistiu", chave: k }));
     expect(e.codigo).toBe("conflito");
     expect(await total(b.carne)).toBe("100");
+    // A mesma chave com outra quantidade ou outro "material serve" também é recusada.
+    for (const outro of [{ quantidade: 2, materialServe: true }, { quantidade: 1, materialServe: false }]) {
+      const e2 = await erroDe(cancelarItemEnviado(db, atendente, { pedidoId: a.pedidoId, pedidoItemId: a.itemId, ...outro, motivo: "Desistiu", chave: k }));
+      expect(e2.codigo).toBe("conflito");
+    }
+    // A mesma chave nova, ao mesmo tempo, em dois pedidos: uma vale, a outra é conflito (não erro do banco).
+    const k2 = chave();
+    for (const serve of [true, false]) {
+      const c1 = await cenario([{ quantidade: "400", valorCentavos: 4000 }]);
+      const c2 = await cenario([{ quantidade: "400", valorCentavos: 4000 }]);
+      const kk = `${k2}-${serve}`;
+      const r = await Promise.allSettled([
+        cancelarItemEnviado(db, atendente, { pedidoId: c1.pedidoId, pedidoItemId: c1.itemId, materialServe: serve, motivo: "Desistiu", chave: kk }),
+        cancelarItemEnviado(db, atendente, { pedidoId: c2.pedidoId, pedidoItemId: c2.itemId, materialServe: serve, motivo: "Desistiu", chave: kk }),
+      ]);
+      expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+      const falhou = r.find((x) => x.status === "rejected") as PromiseRejectedResult;
+      expect(falhou.reason).toBeInstanceOf(ErroDeRegra);
+      expect((falhou.reason as ErroDeRegra).codigo).toBe("conflito");
+    }
   });
 
   it("cancelamentos simultâneos do mesmo item não passam da quantidade nem devolvem em dobro", async () => {
@@ -230,7 +311,5 @@ describe("cancelar item enviado (decisão 0031, parte 3b)", () => {
       sql`INSERT INTO pedido_item_cancelamento (pedido_item_id, quantidade, material_serve, motivo, chave, por)
         VALUES (${b.itemId}, 1, false, 'Rascunho', ${chave()}, ${atendente.usuarioId})`.execute(db),
     ).rejects.toThrow();
-    // Devolução não se desfaz pelo "desfazer" do estoque.
-    expect((await sql<{ n: string }>`SELECT count(*)::text AS n FROM estoque_movimento WHERE tipo = 'devolucao' AND estorno_de IS NOT NULL`.execute(db)).rows[0]!.n).toBe("0");
   });
 });

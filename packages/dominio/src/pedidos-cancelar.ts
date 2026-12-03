@@ -59,19 +59,42 @@ export async function cancelarItemEnviado(db: Banco, ator: Ator | null, dados: u
   const p = esquemaCancelar.safeParse(dados);
   if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
   const d = p.data;
-  const unidadeId = quem.unidadeId;
+  try {
+    return await cancelar(db, quem, quem.unidadeId, d);
+  } catch (e) {
+    // A mesma chave ao mesmo tempo em dois pedidos (travas diferentes): quem chegou depois esbarra no
+    // UNIQUE da chave; responde como a repetição (ou o conflito) em vez do erro do banco.
+    if ((e as { code?: string }).code === "23505") {
+      const ja = await gravado(db, d.chave);
+      if (ja) return repeticao(ja, d);
+    }
+    throw e;
+  }
+}
+
+type Dados = z.infer<typeof esquemaCancelar>;
+
+/** A mesma chave só vale para o mesmo pedido de cancelamento (item, quantidade, material). */
+function repeticao(ja: Omit<ResultadoDoCancelamento, "repetido">, d: Dados): ResultadoDoCancelamento {
+  if (ja.pedidoItemId !== d.pedidoItemId || ja.materialServe !== d.materialServe || (d.quantidade !== undefined && d.quantidade !== ja.quantidade))
+    throw new ErroDeRegra("conflito", "Esta chave já foi usada em outro cancelamento.");
+  return { ...ja, repetido: true };
+}
+
+async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Promise<ResultadoDoCancelamento> {
   return db.transaction().execute(async (trx) => {
     // 1. Trava o pedido (da unidade): um cancelamento por vez no pedido, e o envio espera.
     const ped = (
-      await sql<{ id: number }>`SELECT id FROM pedido WHERE id = ${d.pedidoId} AND unidade_id = ${unidadeId} FOR UPDATE`.execute(trx)
+      await sql<{ id: number; fechado: boolean }>`
+        SELECT p.id, EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id) AS fechado
+        FROM pedido p WHERE p.id = ${d.pedidoId} AND p.unidade_id = ${unidadeId} FOR UPDATE`.execute(trx)
     ).rows[0];
     if (!ped) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
     // 2. A mesma chave de novo devolve o que foi gravado (dois toques, reenvio do aparelho).
     const ja = await gravado(trx, d.chave);
-    if (ja) {
-      if (ja.pedidoItemId !== d.pedidoItemId) throw new ErroDeRegra("conflito", "Esta chave já foi usada em outro cancelamento.");
-      return { ...ja, repetido: true };
-    }
+    if (ja) return repeticao(ja, d);
+    // Pedido fechado (pago e entregue, ou cancelado) não muda mais.
+    if (ped.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     const item = (
       await sql<{ id: number; quantidade: number; rodada_id: number; estado: string; movimento_id: string | null; produto: string; cancelado: number }>`
         SELECT i.id, i.quantidade, i.rodada_id, r.estado, r.movimento_id::text AS movimento_id, pr.nome AS produto,
@@ -125,68 +148,84 @@ async function gravado(trx: Banco, chave: string): Promise<Omit<ResultadoDoCance
   return x ? { cancelamentoId: x.id, pedidoItemId: x.pedido_item_id, quantidade: x.quantidade, materialServe: x.material_serve, movimentoId: x.movimento_id } : null;
 }
 
+const fracao = (exata: string) => {
+  const [n, d] = exata.split("/");
+  return new Fracao(BigInt(n!), BigInt(d!));
+};
+
 /**
- * Devolve ao estoque a parte do consumo do item (q de quantas unidades pedidas), pela ficha gravada no
- * envio (`pedido_item_consumo`, fração exata). Cada item do estoque volta para os lotes de onde a
- * rodada tirou (do em uso, sem a passagem automática), o último tirado primeiro, e nunca mais do que
- * a rodada tirou menos o que outros cancelamentos dela já devolveram. Valor: a parte proporcional do
- * que a rodada tirou daquele item. Devolve o id do movimento, ou nulo se não havia o que devolver.
+ * Devolve ao estoque a parte do consumo do item, pela ficha gravada no envio (`pedido_item_consumo`,
+ * fração exata). Regras (decisão 0031 item 21):
+ * - A parte do item: o que a ficha pediu para as unidades canceladas, vezes a fração que a rodada de
+ *   fato tirou daquele ingrediente (na venda liberada sem saldo, a falta se reparte entre todos os
+ *   itens da rodada: cada unidade que fica continua com a sua parte da baixa).
+ * - A conta é acumulada por item (tudo o que já foi cancelado dele menos o que já voltou), para os
+ *   arredondamentos não sobrarem nem passarem: cancelar tudo devolve exatamente o que saiu.
+ * - Volta para os lotes de onde a rodada tirou (em uso, sem a passagem automática), o último tirado
+ *   primeiro, nunca mais do que a rodada tirou menos o que já voltou. Lote com algo bloqueado na área
+ *   recebe a devolução como bloqueada (recolhimento, quarentena: não volta a ficar à venda).
+ * - Valor: também acumulado por rodada, a parte do valor que saiu na proporção do que já voltou.
  */
 async function devolver(
   trx: Banco,
   autorId: number,
   pedidoId: number,
-  item: { id: number; quantidade: number; rodada_id: number; movimento_id: string | null },
+  item: { id: number; quantidade: number; rodada_id: number; movimento_id: string | null; cancelado: number },
   q: number,
   motivo: string,
   chave: string,
 ): Promise<string | null> {
   const m = motorDoEstoque;
-  const consumo = await sql<{ ingrediente_id: number | null; preparo_id: number | null; area: AreaEstoque; exata: string }>`
-    SELECT ingrediente_id, preparo_id, area, exata FROM pedido_item_consumo
-    WHERE pedido_item_id = ${item.id} AND sem_baixa IS NULL AND exata IS NOT NULL ORDER BY id`.execute(trx);
-  if (consumo.rows.length === 0) return null;
-  // Parte do item: q de item.quantidade, em fração exata; soma por item do estoque e área.
-  const parte = new Fracao(BigInt(q), BigInt(item.quantidade));
+  // Consumo gravado de todos os itens da rodada (para a fração que a rodada de fato tirou).
+  const consumo = await sql<{ pedido_item_id: number; ingrediente_id: number | null; preparo_id: number | null; area: AreaEstoque; exata: string }>`
+    SELECT c.pedido_item_id, c.ingrediente_id, c.preparo_id, c.area, c.exata FROM pedido_item_consumo c
+    JOIN pedido_item i ON i.id = c.pedido_item_id
+    WHERE i.rodada_id = ${item.rodada_id} AND c.sem_baixa IS NULL AND c.exata IS NOT NULL ORDER BY c.id`.execute(trx);
+  if (!consumo.rows.some((c) => c.pedido_item_id === item.id)) return null;
   const refs = consumo.rows.map((c) => (c.ingrediente_id !== null ? { ingredienteId: c.ingrediente_id } : { preparoId: c.preparo_id! }));
   const ids = await m.garantirItens(trx, refs);
-  const somas = new Map<string, { itemId: number; area: AreaEstoque; f: Fracao }>();
+  // Por item do estoque e área: quanto a rodada pediu (todos os itens) e quanto este item pediu.
+  const pares = new Map<string, { itemId: number; area: AreaEstoque; rodada: Fracao; doItem: Fracao }>();
   consumo.rows.forEach((c, k) => {
-    const [n, dd] = c.exata.split("/");
-    const f = new Fracao(BigInt(n!), BigInt(dd!)).vezes(parte);
     const ch = `${ids[k]}:${c.area}`;
-    const atual = somas.get(ch);
-    if (atual) atual.f = atual.f.mais(f);
-    else somas.set(ch, { itemId: ids[k]!, area: c.area, f });
+    const f = fracao(c.exata);
+    const x = pares.get(ch) ?? { itemId: ids[k]!, area: c.area, rodada: Fracao.ZERO, doItem: Fracao.ZERO };
+    x.rodada = x.rodada.mais(f);
+    if (c.pedido_item_id === item.id) x.doItem = x.doItem.mais(f);
+    pares.set(ch, x);
   });
-  const itens = await m.travarItens(trx, ids);
-  // Por item e área: o que voltar a cada lote.
-  const planos: { itemId: number; area: AreaEstoque; lotes: { loteId: number; q: bigint }[]; total: bigint }[] = [];
-  for (const s of [...somas.values()].sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area))) {
-    let falta = q4DaFracao(s.f);
-    if (falta <= 0n) continue;
-    const tirado = await sql<{ lote_id: number; q: string }>`
-      SELECT l.lote_id, (-sum(l.quantidade))::text AS q FROM estoque_movimento_linha l
-      WHERE l.movimento_id = ${item.movimento_id}::bigint AND l.item_id = ${s.itemId} AND l.area = ${s.area}
-        AND l.local = 'em_uso' AND NOT l.bloqueado AND NOT l.automatica AND l.quantidade < 0
-      GROUP BY l.lote_id ORDER BY max(l.id) DESC`.execute(trx);
-    const devolvido = await sql<{ lote_id: number; q: string }>`
-      SELECT l.lote_id, sum(l.quantidade)::text AS q FROM estoque_movimento_linha l
-      JOIN pedido_item_cancelamento c ON c.movimento_id = l.movimento_id JOIN pedido_item i ON i.id = c.pedido_item_id
-      WHERE i.rodada_id = ${item.rodada_id} AND l.item_id = ${s.itemId} AND l.area = ${s.area}
-      GROUP BY l.lote_id`.execute(trx);
-    const jaVoltou = new Map(devolvido.rows.map((x) => [x.lote_id, q4DoBanco(x.q)]));
-    const lotes: { loteId: number; q: bigint }[] = [];
-    for (const t of tirado.rows) {
+  const usados = [...pares.values()].filter((x) => x.doItem.n > 0n);
+  const itens = await m.travarItens(trx, [...new Set(usados.map((x) => x.itemId))]);
+  // O que a rodada tirou, por lote, e o que cancelamentos da rodada já devolveram (por lote e deste item).
+  const tirado = await sql<{ item_id: number; area: AreaEstoque; lote_id: number; q: string }>`
+    SELECT l.item_id, l.area, l.lote_id, (-sum(l.quantidade))::text AS q FROM estoque_movimento_linha l
+    WHERE l.movimento_id = ${item.movimento_id}::bigint AND l.local = 'em_uso' AND NOT l.bloqueado AND NOT l.automatica AND l.quantidade < 0
+    GROUP BY l.item_id, l.area, l.lote_id ORDER BY max(l.id) DESC`.execute(trx);
+  const voltou = await sql<{ item_id: number; area: AreaEstoque; lote_id: number; pedido_item_id: number; q: string }>`
+    SELECT l.item_id, l.area, l.lote_id, c.pedido_item_id, sum(l.quantidade)::text AS q FROM estoque_movimento_linha l
+    JOIN pedido_item_cancelamento c ON c.movimento_id = l.movimento_id JOIN pedido_item i ON i.id = c.pedido_item_id
+    WHERE i.rodada_id = ${item.rodada_id}
+    GROUP BY l.item_id, l.area, l.lote_id, c.pedido_item_id`.execute(trx);
+  const parte = new Fracao(BigInt(item.cancelado + q), BigInt(item.quantidade));
+  const planos: { itemId: number; area: AreaEstoque; loteId: number; q: bigint }[] = [];
+  for (const s of usados.sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area))) {
+    const doPar = <T extends { item_id: number; area: AreaEstoque }>(x: T) => x.item_id === s.itemId && x.area === s.area;
+    const lotes = tirado.rows.filter(doPar);
+    const saiu = lotes.reduce((a, b) => a + q4DoBanco(b.q), 0n);
+    if (saiu <= 0n) continue;
+    // Alvo acumulado deste item: a parte cancelada do que ele pediu, na fração que a rodada tirou.
+    const alvo = q4DaFracao(s.doItem.vezes(parte).vezes(new Fracao(saiu, 1n)).dividido(s.rodada.vezes(Fracao.inteiro(10_000))));
+    const jaDoItem = voltou.rows.filter((x) => doPar(x) && x.pedido_item_id === item.id).reduce((a, b) => a + q4DoBanco(b.q), 0n);
+    let falta = alvo - jaDoItem;
+    for (const t of lotes) {
       if (falta <= 0n) break;
-      const livre = q4DoBanco(t.q) - (jaVoltou.get(t.lote_id) ?? 0n);
+      const jaNoLote = voltou.rows.filter((x) => doPar(x) && x.lote_id === t.lote_id).reduce((a, b) => a + q4DoBanco(b.q), 0n);
+      const livre = q4DoBanco(t.q) - jaNoLote;
       if (livre <= 0n) continue;
       const x = livre < falta ? livre : falta;
-      lotes.push({ loteId: t.lote_id, q: x });
+      planos.push({ itemId: s.itemId, area: s.area, loteId: t.lote_id, q: x });
       falta -= x;
     }
-    const total = lotes.reduce((a, b) => a + b.q, 0n);
-    if (total > 0n) planos.push({ itemId: s.itemId, area: s.area, lotes, total });
   }
   if (planos.length === 0) return null;
   const mov = await m.novoMovimento(trx, {
@@ -194,28 +233,41 @@ async function devolver(
     autorId,
     motivo: "cancelamento",
     observacao: motivo,
-    chave: `devolucao:${chave}`.slice(0, 200),
+    chave: `devolucao:${chave}`,
     assinatura: m.assinar("devolucao", { pedidoItemId: item.id, q, chave }),
     origemTipo: "pedido",
     origemId: String(pedidoId),
   });
   const l = new m.Lancamento(trx, mov, itens);
-  // Valor: a parte proporcional do que a rodada tirou do item (todas as áreas).
   const porItem = new Map<number, bigint>();
   for (const p of planos) {
-    for (const x of p.lotes) await l.mexer(p.itemId, x.loteId, p.area, "em_uso", false, x.q);
-    porItem.set(p.itemId, (porItem.get(p.itemId) ?? 0n) + p.total);
+    const bloq = await sql<{ b: boolean }>`
+      SELECT EXISTS (SELECT 1 FROM estoque_saldo WHERE lote_id = ${p.loteId} AND area = ${p.area} AND bloqueado AND quantidade > 0) AS b`.execute(trx);
+    await l.mexer(p.itemId, p.loteId, p.area, "em_uso", bloq.rows[0]!.b, p.q);
+    porItem.set(p.itemId, (porItem.get(p.itemId) ?? 0n) + p.q);
   }
-  for (const [itemId, voltou] of porItem) {
+  // Valor acumulado na rodada: (tudo o que já voltou + agora) / o que saiu, vezes o valor que saiu,
+  // menos o valor que já voltou. Cancelar tudo devolve exatamente o valor que saiu.
+  for (const [itemId, agora] of porItem) {
     const r = (
-      await sql<{ q: string; v: string }>`
-        SELECT quantidade::text AS q, valor_centavos::text AS v FROM estoque_movimento_item
-        WHERE movimento_id = ${item.movimento_id}::bigint AND item_id = ${itemId}`.execute(trx)
+      await sql<{ q: string; v: string; qv: string; vv: string }>`
+        SELECT mi.quantidade::text AS q, mi.valor_centavos::text AS v,
+          coalesce((SELECT sum(d.quantidade) FROM estoque_movimento_item d JOIN pedido_item_cancelamento c ON c.movimento_id = d.movimento_id
+            JOIN pedido_item i ON i.id = c.pedido_item_id WHERE i.rodada_id = ${item.rodada_id} AND d.item_id = ${itemId}), 0)::text AS qv,
+          coalesce((SELECT sum(d.valor_centavos) FROM estoque_movimento_item d JOIN pedido_item_cancelamento c ON c.movimento_id = d.movimento_id
+            JOIN pedido_item i ON i.id = c.pedido_item_id WHERE i.rodada_id = ${item.rodada_id} AND d.item_id = ${itemId}), 0)::text AS vv
+        FROM estoque_movimento_item mi WHERE mi.movimento_id = ${item.movimento_id}::bigint AND mi.item_id = ${itemId}`.execute(trx)
     ).rows[0];
     const qSaiu = r ? -q4DoBanco(r.q) : 0n;
     const vSaiu = r ? -BigInt(r.v) : 0n;
-    const valor = qSaiu > 0n ? new Fracao(vSaiu * voltou, qSaiu).arredondado() : 0n;
-    l.desfazer(itemId, voltou, valor);
+    let valor = 0n;
+    if (qSaiu > 0n && vSaiu > 0n) {
+      const qTotal = q4DoBanco(r!.qv) + agora;
+      const alvo = qTotal >= qSaiu ? vSaiu : new Fracao(vSaiu * qTotal, qSaiu).arredondado();
+      valor = alvo - BigInt(r!.vv);
+      if (valor < 0n) valor = 0n;
+    }
+    l.desfazer(itemId, agora, valor);
   }
   await l.fechar();
   return mov;

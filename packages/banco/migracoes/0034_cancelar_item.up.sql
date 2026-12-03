@@ -9,7 +9,9 @@ ALTER TABLE estoque_movimento DROP CONSTRAINT estoque_movimento_tipo_check;
 ALTER TABLE estoque_movimento ADD CONSTRAINT estoque_movimento_tipo_check CHECK (tipo IN (
   'entrada', 'saldo_inicial', 'transferencia', 'perda', 'bloqueio', 'desbloqueio', 'consumo',
   'producao', 'ajuste', 'custo', 'estorno',
-  'devolucao'));  -- cancelamento de venda: o que a venda baixou volta (material ainda serve)
+  'devolucao')) NOT VALID;  -- cancelamento de venda: o que a venda baixou volta (material ainda serve)
+-- Confere as linhas antigas sem segurar escrita na tabela durante a conferência.
+ALTER TABLE estoque_movimento VALIDATE CONSTRAINT estoque_movimento_tipo_check;
 
 CREATE TABLE pedido_item_cancelamento (
   id             integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -32,8 +34,9 @@ DECLARE
   pedido integer;
   ja     integer;
 BEGIN
+  -- Trava a linha do item: dois cancelamentos do mesmo item somam em fila, mesmo fora do sistema.
   SELECT i.quantidade INTO pedido FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
-    WHERE i.id = NEW.pedido_item_id AND r.estado = 'enviada' AND i.removido_em IS NULL;
+    WHERE i.id = NEW.pedido_item_id AND r.estado = 'enviada' AND i.removido_em IS NULL FOR UPDATE OF i;
   IF pedido IS NULL THEN
     RAISE EXCEPTION 'Só se cancela item já enviado para a produção.' USING ERRCODE = 'check_violation';
   END IF;

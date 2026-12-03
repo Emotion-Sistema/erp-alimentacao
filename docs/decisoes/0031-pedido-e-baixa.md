@@ -107,17 +107,27 @@ A E11 sai em partes, cada uma com revisor:
 21. **Material serve** (antes do preparo, ou o separado volta): o que a venda baixou daquelas unidades
     volta num movimento novo `devolucao` (origem: o pedido), para o em uso do mesmo lote e área de onde
     saiu (o último tirado volta primeiro), com a parte proporcional do valor com que saiu. Volta só o
-    que a venda tirou: na venda liberada sem saldo, o que faltou não volta. A devolução não se desfaz
-    pelo "desfazer" do estoque (erro corrige-se com perda ou ajuste).
+    que a venda tirou: na venda liberada sem saldo, a falta se reparte entre os itens da rodada (pediu
+    300 g, saíram 100 g: cada um dos dois pratos tem 50 g de baixa; cancelar um devolve 50 g e o outro
+    continua com a sua parte). A conta é acumulada (cancelar unidade por unidade devolve exatamente a
+    quantidade e o valor que saíram, sem sobra de arredondamento). Lote com algo bloqueado na área
+    recebe a devolução bloqueada (recolhimento, quarentena: não volta à venda). A devolução não se
+    desfaz pelo "desfazer" do estoque (erro corrige-se com perda ou ajuste). Pedido fechado não muda.
 22. **Material não serve** (já preparado, caiu): o estoque fica como está; é perda física, registrada no
     cancelamento. O estorno do dinheiro é outro registro, do caixa (E15/E17).
 23. A mesma chave devolve o gravado (dois toques, reenvio); cancelamentos ao mesmo tempo esperam a trava
     do pedido. Cada cancelamento gera o evento `pedido.item_cancelado` (a tela da produção mostra na E14),
-    aviso ao supervisor e auditoria.
+    aviso ao supervisor e auditoria. A mesma chave com outro item, outra quantidade ou outro "material
+    serve" é recusada.
 24. **Hipóteses (reversíveis):** alterar item enviado = cancelar e lançar o novo na próxima rodada (sem
     "revisão pela diferença", que mexeria na ficha gravada); cancelar o pedido inteiro (`pedidos.cancelar`)
     fica para quando a conta e o pagamento existirem (E15/E17). Devolução conta como consumo negativo na
     média de consumo da reposição, como o estorno.
+25. **Trava até a E14:** a tela da produção ainda não mostra o cancelamento (o ticket não muda). Por
+    isso nenhuma rota ou tela chama o cancelamento antes da E14: senão a cozinha prepararia o prato que
+    o sistema já devolveu ao estoque. "Antes ou depois do preparo" hoje é a palavra de quem cancela; na
+    E14 o estado do ticket passa a valer. Risco anotado para a E15: a atendente cancela item de pedido
+    de outra atendente e declara sozinha que o material serve (o supervisor é avisado).
 
 **Parte 4, reserva** (pedido aguardando pagamento online, com prazo): L = F - B - R, com os
 exemplos numéricos do RC-01 como testes.
