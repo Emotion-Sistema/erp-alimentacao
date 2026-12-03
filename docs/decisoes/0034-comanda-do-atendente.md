@@ -21,7 +21,9 @@ chega ao servidor uma única vez"), mais os critérios do RC-20 (comanda pelo QR
    sem resposta, o aparelho repete a MESMA chamada (até 3 vezes) e o servidor devolve o que já gravou.
    Mudar quantidade e observação manda o valor final (`mudarItem`), então repetir não soma; a tela manda
    junto de quanto partiu (`de`) e, se outro aparelho mudou no meio, o servidor recusa para conferir
-   (dois "+" ao mesmo tempo não viram um só). Aumentar a quantidade passa pela mesma conferência de venda
+   (o "–" do último não apaga o que outro aparelho aumentou). Limite conhecido: dois aparelhos que viam
+   a mesma quantidade e tocam "+" ao mesmo tempo pedem o mesmo valor final, e isso conta como um toque
+   só (é o que torna a repetição pela internet segura); a comanda atualiza e a pessoa vê. Aumentar a quantidade passa pela mesma conferência de venda
    do lançamento (horário, "acabou"). Enviar é
    seguro de repetir pela própria rodada (já era, E11). Testado com chamadas simultâneas.
 3. **Produto simples soma na mesma linha**; produto com tamanho, adicionais ou combo abre a janela de

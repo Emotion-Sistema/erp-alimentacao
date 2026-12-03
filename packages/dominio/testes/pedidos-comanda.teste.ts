@@ -263,6 +263,11 @@ describe("dois aparelhos na mesma comanda (revisão da parte 1)", () => {
     // Outro que via 1 e quer 3 (duas vezes "+" lá): recusa, para conferir.
     expect((await erroDe(mudarItem(db, supervisor, { pedidoId, itemId, quantidade: 3, de: 1 }))).message).toMatch(/Outro aparelho/);
     expect((await mudarItem(db, supervisor, { pedidoId, itemId, quantidade: 3, de: 2 })).quantidade).toBe(3);
+    // "–" no último com a tela vendo 1, mas o item já é 3: recusa (não some com o que o cliente pediu).
+    expect((await erroDe(tirarItem(db, atendente, { pedidoId, itemId, de: 1 }))).message).toMatch(/Outro aparelho/);
+    expect(await tirarItem(db, atendente, { pedidoId, itemId, de: 3 })).toEqual({ itemId });
+    // Repetir o mesmo "–" (internet caiu) continua dando certo.
+    expect(await tirarItem(db, atendente, { pedidoId, itemId, de: 3 })).toEqual({ itemId });
   });
 
   it("a lista e o mapa descontam o que foi cancelado depois de enviado", async () => {

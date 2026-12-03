@@ -239,7 +239,20 @@ async function itemAtual(trx: Banco, pedidoId: number, itemId: number): Promise<
 /** Tira um item da rodada ainda não enviada (fica o registro de quem tirou). */
 export async function tirarItem(db: Banco, ator: Ator | null, dados: unknown): Promise<{ itemId: number }> {
   const quem = await quemLanca(db, ator);
-  const d = validar(z.object({ pedidoId: id("Pedido não encontrado."), itemId: id("Item não encontrado.") }, { error: "Item em formato inválido." }).strict(), dados);
+  const d = validar(
+    z
+      .object(
+        {
+          pedidoId: id("Pedido não encontrado."),
+          itemId: id("Item não encontrado."),
+          /** A quantidade que a tela via ao tocar "–" no último (opcional): mudou no meio, recusa. */
+          de: z.number({ error: "Quantidade inválida." }).int().min(1).max(99).optional(),
+        },
+        { error: "Item em formato inválido." },
+      )
+      .strict(),
+    dados,
+  );
   return db.transaction().execute(async (trx) => {
     const p = await travarPedido(trx, quem, d.pedidoId);
     const i = await itemAtual(trx, p.id, d.itemId);
@@ -247,6 +260,8 @@ export async function tirarItem(db: Banco, ator: Ator | null, dados: unknown): P
     // Já tirado (antes ou depois de a rodada ir): repetir o toque dá o mesmo resultado.
     if (i.removido) return { itemId: i.id };
     if (i.estado === "enviada") throw new ErroDeRegra("conflito", "O item já foi para a produção: para mudar, altere o pedido.");
+    // Outro aparelho aumentou enquanto esta tela via menos: não some com o que o cliente pediu.
+    if (d.de !== undefined && i.quantidade !== d.de) throw new ErroDeRegra("conflito", "Outro aparelho mudou este item agora. Confira a quantidade e toque de novo.");
     if (await reservaAtiva(trx, i.rodada_id)) throw new ErroDeRegra("conflito", RODADA_RESERVADA);
     await sql`UPDATE pedido_item SET removido_por = ${quem.usuarioId}, removido_em = clock_timestamp() WHERE id = ${i.id}`.execute(trx);
     return { itemId: i.id };

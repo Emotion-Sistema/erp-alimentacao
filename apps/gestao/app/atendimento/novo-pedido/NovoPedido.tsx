@@ -138,6 +138,10 @@ export function NovoPedido({
   // Com um item só não há caixa "Enviar agora": ele vai (senão a tela travaria sem poder enviar).
   const vaoAgora = naComanda.length === 1 ? naComanda : naComanda.filter((i) => !depois.has(i.id));
   const comProblema = vaoAgora.find((i) => i.problema);
+  // Com um item só não há caixa: a marcação antiga não pode voltar sozinha quando entrar outro item.
+  useEffect(() => {
+    if (naComanda.length <= 1) setDepois((d) => (d.size ? new Set() : d));
+  }, [naComanda.length]);
   const titulo = comanda ? tituloDoPedido(comanda) : mesa ? mesa.nome : "Novo pedido";
   const contas = comanda?.contas ?? { itens: 0, servico: 0, total: 0, quantidade: 0 };
   const precisaDoTipo = !mesa && pedidoId === null;
@@ -203,7 +207,7 @@ export function NovoPedido({
     if (pedidoId === null) return null;
     const r =
       quantidade <= 0
-        ? await chamarComRepeticao("/api/pedidos/itens/tirar", { pedidoId, itemId: i.id })
+        ? await chamarComRepeticao("/api/pedidos/itens/tirar", { pedidoId, itemId: i.id, de: i.quantidade })
         : await chamarComRepeticao("/api/pedidos/itens/mudar", { pedidoId, itemId: i.id, quantidade: Math.min(99, quantidade), de: i.quantidade });
     await recarregar(pedidoId);
     return r.ok ? null : r.mensagem;
