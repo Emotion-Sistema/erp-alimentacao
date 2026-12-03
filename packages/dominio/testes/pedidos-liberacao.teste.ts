@@ -10,7 +10,9 @@ import {
   abrirPedido,
   conferirEstoque,
   criarUsuario,
+  desligarUsuario,
   enviarRodada,
+  entrar,
   ErroDeRegra,
   estoqueDoItem,
   lancarItem,
@@ -94,17 +96,21 @@ describe("vender sem saldo com liberação (decisão 0031 item 7)", () => {
       WHERE mi.movimento_id = ${r.movimentoId}::bigint AND e.ingrediente_id = ${carne}`.execute(db);
     expect(mi.rows.map((x) => Number(x.faltou))).toEqual([200]);
     // Quem liberou e o que faltou (só nomes: quanto faltou não aparece para quem lança).
-    expect(r.liberacao).toEqual({ usuarioId: sup.id, nome: sup.nome, faltaram: [expect.stringContaining("Carne")] });
-    expect(JSON.stringify(r.liberacao)).not.toMatch(/200|100/);
+    const nomeDaCarne = (await sql<{ nome: string }>`SELECT nome FROM ingrediente WHERE id = ${carne}`.execute(db)).rows[0]!.nome;
+    expect(r.liberacao).toStrictEqual({ usuarioId: sup.id, nome: sup.nome, faltaram: [nomeDaCarne] });
     const lib = await sql<{ autorizado_por: number }>`SELECT autorizado_por FROM pedido_rodada_liberacao WHERE rodada_id = ${rodadaId}`.execute(db);
     expect(lib.rows).toEqual([{ autorizado_por: sup.id }]);
+    expect((await sql<{ cargo: string }>`SELECT cargo FROM pedido_rodada_liberacao WHERE rodada_id = ${rodadaId}`.execute(db)).rows).toEqual([{ cargo: "supervisor" }]);
     const aud = await sql<{ usuario_id: number; resultado: string }>`SELECT usuario_id, resultado FROM auditoria
       WHERE acao = 'caixa.autorizar' AND alvo_tipo = 'pedido_rodada' AND alvo_id = ${String(rodadaId)} ORDER BY id`.execute(db);
     expect(aud.rows).toEqual([{ usuario_id: sup.id, resultado: "permitido" }]);
     // Reenviar (com ou sem liberação) devolve o mesmo resultado: nenhuma baixa nem liberação nova.
     const de2 = await enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: sup.login, senha: SENHA_DE_TESTE } });
     const de3 = await enviarRodada(db, atendente, { pedidoId, rodadaId });
-    for (const x of [de2, de3]) expect(x).toMatchObject({ repetido: true, movimentoId: r.movimentoId, liberacao: r.liberacao });
+    // Reenvio com senha errada: devolve o gravado e nem confere a senha (não conta tentativa).
+    const de4 = await enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: sup.login, senha: "senha-errada-123" } });
+    expect((await sql<{ senha_erros: number }>`SELECT senha_erros FROM usuario WHERE id = ${sup.id}`.execute(db)).rows[0]!.senha_erros).toBe(0);
+    for (const x of [de2, de3, de4]) expect(x).toMatchObject({ repetido: true, movimentoId: r.movimentoId, liberacao: r.liberacao });
     expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM estoque_movimento WHERE origem_tipo = 'pedido' AND origem_id = ${String(pedidoId)} AND id >= ${r.movimentoId}::bigint`)).toBe(1);
   });
 
@@ -129,6 +135,10 @@ describe("vender sem saldo com liberação (decisão 0031 item 7)", () => {
     await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${supFora.id}, 'supervisor', ${filial}, ${dono.usuarioId})`.execute(db);
     await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${dono.usuarioId} WHERE usuario_id = ${supFora.id} AND unidade_id <> ${filial}`.execute(db);
     const { carne, pedidoId, rodadaId } = await pedidoSemSaldo("100");
+    // Dono e administrador entram com segundo fator: a liberação só com a senha não vale para eles.
+    const donoLogin = (await sql<{ login: string }>`SELECT login FROM usuario WHERE id = ${dono.usuarioId}`.execute(db)).rows[0]!.login;
+    const eDono = await erroDe(enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: donoLogin, senha: SENHA_DE_TESTE } }));
+    expect(eDono.codigo).toBe("sem_permissao");
     for (const cargo of ["atendente", "caixa", "cozinheira"]) {
       const p = await pessoa(cargo);
       const e = await erroDe(enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: p.login, senha: SENHA_DE_TESTE } }));
@@ -137,7 +147,7 @@ describe("vender sem saldo com liberação (decisão 0031 item 7)", () => {
     expect((await erroDe(enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: supFora.login, senha: SENHA_DE_TESTE } }))).codigo).toBe("sem_permissao");
     expect(await total(carne)).toBe("100");
     expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_rodada WHERE id = ${rodadaId} AND estado = 'enviada'`)).toBe(0);
-    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM auditoria WHERE acao = 'caixa.autorizar' AND resultado = 'recusado' AND alvo_id = ${String(rodadaId)}`)).toBe(4);
+    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM auditoria WHERE acao = 'caixa.autorizar' AND resultado = 'recusado' AND alvo_id = ${String(rodadaId)}`)).toBe(5);
   });
 
   it("senha errada não desconecta quem lança; 5 erros bloqueiam o login de quem libera (o mesmo bloqueio do login)", async () => {
@@ -150,6 +160,12 @@ describe("vender sem saldo com liberação (decisão 0031 item 7)", () => {
     }
     // Agora nem a senha certa passa (bloqueado por 15 minutos), e o login dele também está bloqueado.
     expect((await erroDe(enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: sup.login, senha: SENHA_DE_TESTE } }))).codigo).toBe("bloqueado");
+    expect((await erroDe(entrar(db, { login: sup.login, senha: SENHA_DE_TESTE }, { ip: null, agente: null }))).codigo).toBe("bloqueado");
+    // Cada tentativa fica com quem pediu e qual rodada (quem errou a senha de outra pessoa aparece).
+    const tentativas = await sql<{ detalhes: Record<string, unknown> }>`SELECT detalhes FROM auditoria
+      WHERE acao = 'caixa.autorizar' AND usuario_id = ${sup.id} AND resultado IN ('falhou', 'recusado') ORDER BY id`.execute(db);
+    expect(tentativas.rows.length).toBeGreaterThanOrEqual(6);
+    for (const t of tentativas.rows) expect(t.detalhes).toMatchObject({ pedidoPor: atendente.usuarioId, pedidoId, rodadaId, operacao: "venda_sem_saldo" });
     // Login que não existe responde igual à senha errada.
     expect((await erroDe(enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: `ninguem.${sufixo}`, senha: SENHA_DE_TESTE } }))).message).toBe("Login ou senha de quem libera incorretos.");
     // Formato inválido.
@@ -175,6 +191,38 @@ describe("vender sem saldo com liberação (decisão 0031 item 7)", () => {
     const sup = await pessoa("supervisor");
     const { pedidoId, rodadaId } = await pedidoSemSaldo("1000");
     await enviarRodada(db, atendente, { pedidoId, rodadaId });
-    await expect(sql`INSERT INTO pedido_rodada_liberacao (rodada_id, autorizado_por, faltas) VALUES (${rodadaId}, ${sup.id}, '[{"nome":"x"}]')`.execute(db)).rejects.toThrow(/já foi enviada/);
+    await expect(sql`INSERT INTO pedido_rodada_liberacao (rodada_id, autorizado_por, cargo, faltas) VALUES (${rodadaId}, ${sup.id}, 'supervisor', '[{"nome":"x"}]')`.execute(db)).rejects.toThrow(/já foi enviada/);
+  });
+
+  it("o supervisor que lança libera o próprio pedido com a senha; desligado não libera", async () => {
+    const sup = await pessoa("supervisor");
+    const supAtor = await entrar(db, { login: sup.login, senha: SENHA_DE_TESTE }, { ip: null, agente: null });
+    const a = await pedidoSemSaldo("0", supAtor.ator);
+    expect((await erroDe(enviarRodada(db, supAtor.ator, { pedidoId: a.pedidoId, rodadaId: a.rodadaId }))).codigo).toBe("conflito");
+    const r = await enviarRodada(db, supAtor.ator, { pedidoId: a.pedidoId, rodadaId: a.rodadaId, liberacao: { login: sup.login, senha: SENHA_DE_TESTE } });
+    expect(r.liberacao?.usuarioId).toBe(sup.id);
+    const outro = await pessoa("supervisor");
+    await desligarUsuario(db, gerente, outro.id);
+    const b = await pedidoSemSaldo("0");
+    const e = await erroDe(enviarRodada(db, atendente, { pedidoId: b.pedidoId, rodadaId: b.rodadaId, liberacao: { login: outro.login, senha: SENHA_DE_TESTE } }));
+    expect([e.codigo, e.message]).toEqual(["sem_permissao", "Login ou senha de quem libera incorretos."]);
+  });
+
+  it("envio com liberação e envio sem liberação ao mesmo tempo: uma baixa, um ticket, no máximo uma liberação", async () => {
+    const sup = await pessoa("supervisor");
+    for (let volta = 0; volta < 3; volta++) {
+      const { carne, pedidoId, rodadaId } = await pedidoSemSaldo("100");
+      const r = await Promise.allSettled([
+        enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: sup.login, senha: SENHA_DE_TESTE } }),
+        enviarRodada(db, atendente, { pedidoId, rodadaId }),
+      ]);
+      // A liberada sempre passa; a outra recusa (se correu antes) ou devolve o gravado (se correu depois).
+      expect(r[0].status).toBe("fulfilled");
+      if (r[1].status === "rejected") expect((r[1].reason as ErroDeRegra).codigo).toBe("conflito");
+      expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM estoque_movimento WHERE origem_tipo = 'pedido' AND origem_id = ${String(pedidoId)} AND id >= ${(r[0] as PromiseFulfilledResult<{ movimentoId: string }>).value.movimentoId}::bigint`)).toBe(1);
+      expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM producao_ticket WHERE rodada_id = ${rodadaId}`)).toBe(1);
+      expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_rodada_liberacao WHERE rodada_id = ${rodadaId}`)).toBe(1);
+      expect(await total(carne)).toBe("0");
+    }
   });
 });

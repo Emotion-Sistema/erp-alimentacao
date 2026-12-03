@@ -65,6 +65,8 @@ export async function conferirLoginESenha(
   dados: unknown,
   origem: { ip: string | null },
   acao: "sessao.entrar" | "caixa.autorizar",
+  /** Vai junto em toda auditoria desta conferência (ex.: quem pediu a liberação e qual pedido). */
+  contexto: Record<string, unknown> = {},
 ): Promise<{ id: number; nome: string; login: string }> {
   const parse = dadosEntrada.safeParse(dados);
   if (!parse.success) throw new ErroDeRegra("dados_invalidos", "Informe usuário e senha.");
@@ -92,7 +94,7 @@ export async function conferirLoginESenha(
         AND (senha_bloqueada_ate IS NULL OR senha_bloqueada_ate <= now())
       RETURNING id`.execute(db);
     if (reserva.rows.length === 0) {
-      await auditar(db, { usuarioId: usuario!.id, acao, resultado: "recusado", detalhes: { login: usuario!.login, motivo: "bloqueado" }, ip: origem.ip });
+      await auditar(db, { usuarioId: usuario!.id, acao, resultado: "recusado", detalhes: { login: usuario!.login, motivo: "bloqueado", ...contexto }, ip: origem.ip });
       throw new ErroDeRegra("bloqueado", mensagemBloqueio);
     }
   }
@@ -116,8 +118,8 @@ export async function conferirLoginESenha(
       resultado: "falhou",
       // Login inexistente: não grava o texto digitado (pode ser uma senha no campo errado).
       detalhes: usuario
-        ? { login: usuario.login, motivo: !usuario.ativo ? "desligado" : "senha", bloqueou }
-        : { motivo: "login_inexistente", tamanho: login.length },
+        ? { login: usuario.login, motivo: !usuario.ativo ? "desligado" : "senha", bloqueou, ...contexto }
+        : { motivo: "login_inexistente", tamanho: login.length, ...contexto },
       ip: origem.ip,
     });
     if (bloqueou) throw new ErroDeRegra("bloqueado", mensagemBloqueio);
@@ -131,7 +133,7 @@ export async function conferirLoginESenha(
     WHERE id = ${usuario.id} AND (senha_bloqueada_ate IS NULL OR senha_bloqueada_ate <= now())
     RETURNING id`.execute(db);
   if (liberado.rows.length === 0) {
-    await auditar(db, { usuarioId: usuario.id, acao, resultado: "recusado", detalhes: { login: usuario.login, motivo: "bloqueado" }, ip: origem.ip });
+    await auditar(db, { usuarioId: usuario.id, acao, resultado: "recusado", detalhes: { login: usuario.login, motivo: "bloqueado", ...contexto }, ip: origem.ip });
     throw new ErroDeRegra("bloqueado", mensagemBloqueio);
   }
 

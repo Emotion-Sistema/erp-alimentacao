@@ -260,7 +260,8 @@ type Parte = { produtoId: number; tamanhoId: number | null; nome: string; tamanh
 export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown): Promise<ResultadoDoEnvio> {
   const quem = await quemLanca(db, ator);
   const d = validar(esquemaEnviar, dados);
-  const liberadoPor = d.liberacao ? await conferirQuemLibera(db, quem, d) : null;
+  // Rodada já enviada: a liberação não importa (devolve o gravado) e a senha nem é conferida.
+  const liberadoPor = d.liberacao && !(await jaEnviada(db, quem, d)) ? await conferirQuemLibera(db, quem, d) : null;
   try {
     return await enviarNaTransacao(db, quem, d, liberadoPor);
   } catch (e) {
@@ -280,41 +281,59 @@ export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown)
   }
 }
 
+async function jaEnviada(db: Banco, quem: Ator & { unidadeId: number }, d: z.infer<typeof esquemaEnviar>): Promise<boolean> {
+  const r = await sql<{ estado: string }>`SELECT r.estado FROM pedido_rodada r JOIN pedido p ON p.id = r.pedido_id
+    WHERE r.id = ${d.rodadaId} AND p.id = ${d.pedidoId} AND p.unidade_id = ${quem.unidadeId}`.execute(db);
+  return r.rows[0]?.estado === "enviada";
+}
+
+/**
+ * Quem libera venda sem saldo (decisão do responsável, 03/12/2026): supervisor ou gerente geral.
+ * Dono e administrador entram com segundo fator; a liberação só com a senha não vale para eles.
+ */
+export const CARGOS_QUE_LIBERAM = ["supervisor", "gerente_geral"] as const;
+
 /**
  * Quem libera a venda sem saldo digita login e senha (mesmo controle de tentativas do login) e tem de
- * ter, na unidade do pedido, um cargo com `caixa.autorizar` (supervisor, gerente geral, dono,
- * administrador). Pode ser a própria pessoa que lança, se tiver o cargo: digita a senha do mesmo jeito.
+ * ter, na unidade do pedido, cargo vigente de supervisor ou gerente geral. Pode ser a própria pessoa
+ * que lança, se tiver o cargo: digita a senha do mesmo jeito. Toda tentativa fica na auditoria com
+ * quem pediu e qual rodada.
  */
-async function conferirQuemLibera(db: Banco, quem: Ator & { unidadeId: number }, d: z.infer<typeof esquemaEnviar>): Promise<{ id: number; nome: string }> {
+async function conferirQuemLibera(
+  db: Banco,
+  quem: Ator & { unidadeId: number },
+  d: z.infer<typeof esquemaEnviar>,
+): Promise<{ id: number; nome: string; cargo: string }> {
   let u: { id: number; nome: string; login: string };
+  const contexto = { operacao: "venda_sem_saldo", pedidoPor: quem.usuarioId, pedidoId: d.pedidoId, rodadaId: d.rodadaId };
   try {
-    u = await conferirLoginESenha(db, d.liberacao, { ip: quem.ip }, "caixa.autorizar");
+    u = await conferirLoginESenha(db, d.liberacao, { ip: quem.ip }, "caixa.autorizar", contexto);
   } catch (e) {
     // Senha errada não desconecta quem está lançando (não é a sessão dele).
     if (e instanceof ErroDeRegra && e.codigo === "nao_autenticado") throw new ErroDeRegra("sem_permissao", "Login ou senha de quem libera incorretos.");
     throw e;
   }
-  const cargos = await cargosVigentes(db, u.id);
-  if (!cargos.some((c) => c.unidadeId === quem.unidadeId && pode(c.cargo, "caixa.autorizar"))) {
+  const cargo = (await cargosVigentes(db, u.id)).find((c) => c.unidadeId === quem.unidadeId && (CARGOS_QUE_LIBERAM as readonly string[]).includes(c.cargo));
+  if (!cargo) {
     await auditar(db, {
       usuarioId: u.id,
       acao: "caixa.autorizar",
       resultado: "recusado",
       alvoTipo: "pedido_rodada",
       alvoId: d.rodadaId,
-      detalhes: { motivo: "sem_cargo", pedidoId: d.pedidoId, pedidoPor: quem.usuarioId },
+      detalhes: { motivo: "sem_cargo", ...contexto },
       ip: quem.ip,
     });
     throw new ErroDeRegra("sem_permissao", "Só o supervisor ou o gerente desta loja libera venda sem saldo.");
   }
-  return { id: u.id, nome: u.nome };
+  return { id: u.id, nome: u.nome, cargo: cargo.cargo };
 }
 
 async function enviarNaTransacao(
   db: Banco,
   quem: Ator & { unidadeId: number },
   d: z.infer<typeof esquemaEnviar>,
-  liberadoPor: { id: number; nome: string } | null,
+  liberadoPor: { id: number; nome: string; cargo: string } | null,
 ): Promise<ResultadoDoEnvio> {
   return db.transaction().execute(async (trx) => {
     const p = await travarPedido(trx, quem, d.pedidoId).catch(async (e: unknown) => {
@@ -432,15 +451,15 @@ async function enviarNaTransacao(
         });
         movimentoId = r.movimentoId;
         if (liberadoPor && r.faltas.length) {
-          await sql`INSERT INTO pedido_rodada_liberacao (rodada_id, autorizado_por, faltas)
-            VALUES (${rodada.id}, ${liberadoPor.id}, ${JSON.stringify(r.faltas)}::jsonb)`.execute(trx);
+          await sql`INSERT INTO pedido_rodada_liberacao (rodada_id, autorizado_por, cargo, faltas)
+            VALUES (${rodada.id}, ${liberadoPor.id}, ${liberadoPor.cargo}, ${JSON.stringify(r.faltas)}::jsonb)`.execute(trx);
           await auditar(trx, {
             usuarioId: liberadoPor.id,
             acao: "caixa.autorizar",
             resultado: "permitido",
             alvoTipo: "pedido_rodada",
             alvoId: rodada.id,
-            detalhes: { operacao: "venda_sem_saldo", pedidoId: p.id, pedidoPor: quem.usuarioId, movimentoId: r.movimentoId, faltas: r.faltas },
+            detalhes: { operacao: "venda_sem_saldo", pedidoId: p.id, pedidoPor: quem.usuarioId, cargo: liberadoPor.cargo, movimentoId: r.movimentoId, faltas: r.faltas },
             ip: quem.ip,
           });
         }
@@ -556,7 +575,7 @@ async function resultadoGravado(trx: Banco, pedidoId: number, rodadaId: number):
     WHERE i.rodada_id = ${rodadaId} AND c.sem_baixa IS NOT NULL ORDER BY c.id`.execute(trx);
   const lib = await sql<{ usuario_id: number; nome: string; faltaram: string[] }>`
     SELECT l.autorizado_por AS usuario_id, u.nome,
-      (SELECT coalesce(jsonb_agg(f->>'nome' ORDER BY f->>'nome'), '[]') FROM jsonb_array_elements(l.faltas) f) AS faltaram
+      (SELECT coalesce(jsonb_agg(DISTINCT f->>'nome' ORDER BY f->>'nome'), '[]') FROM jsonb_array_elements(l.faltas) f) AS faltaram
     FROM pedido_rodada_liberacao l JOIN usuario u ON u.id = l.autorizado_por WHERE l.rodada_id = ${rodadaId}`.execute(trx);
   return {
     pedidoId,
