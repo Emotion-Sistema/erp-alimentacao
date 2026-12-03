@@ -33,3 +33,12 @@
 @media (max-width: 40rem) {
   .prod-colunas { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* O que está à venda agora (E12). */
+.prod-venda { min-width: 0; }
+.casca .prod-venda .balcao-barra { margin: 0; }
+/* Duas linhas de conteúdo (nome e descrição): o botão ocupa só essas duas, sem linhas vazias. */
+.casca .prod-venda .hor-cat__acoes { grid-row: 1 / span 2; }
+@media (max-width: 40rem) {
+  .casca .prod-venda .hor-cat__acoes { grid-row: auto; }
+}

@@ -5,9 +5,10 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TOTP } from "otpauth";
-import { criarBanco, type Banco } from "@erp/banco";
+import { criarBanco, sql, type Banco } from "@erp/banco";
 import { contasDaComanda, semear, SENHA_DE_TESTE, type ItemDoCardapio } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
+import { abrirSempre } from "../../../packages/dominio/testes/apoio";
 
 const BASE = "http://gestao.teste";
 let db: Banco;
@@ -34,12 +35,15 @@ async function entrarComo(login: string): Promise<string> {
 }
 
 let categoriaAtiva: number;
+let unidadeDaSemente: number;
 let categoriaInativa: number;
 
 beforeAll(async () => {
   db = criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 3);
   r.usarBanco(() => db);
-  await semear(db);
+  unidadeDaSemente = (await semear(db)).unidadeId;
+  // A situação de venda depende do horário (E12): a loja fica aberta o dia todo neste teste.
+  await abrirSempre(db);
   // Dados inventados só deste teste (nome com sufixo aleatório).
   categoriaAtiva = (await db.insertInto("categoria").values({ nome: `Cardápio ativo ${S}`, descricao: null, ordem: 9000 }).returning("id").executeTakeFirstOrThrow()).id;
   categoriaInativa = (await db.insertInto("categoria").values({ nome: `Cardápio parado ${S}`, descricao: null, ordem: 9001, ativo: false }).returning("id").executeTakeFirstOrThrow()).id;
@@ -88,16 +92,19 @@ describe("GET /api/cardapio", () => {
       precoCentavos: 1990,
       fotoId: null,
       tempoPreparoMin: null,
+      // Sem ficha técnica: o estoque não limita (decisão 0033).
+      situacao: "disponivel",
+      voltaAs: null,
     });
     // Toda linha com exatamente estes campos; preço em centavos inteiros.
     for (const i of lista) {
-      expect(Object.keys(i).sort()).toEqual(["categoria", "fotoId", "id", "nome", "precoCentavos", "tempoPreparoMin"]);
+      expect(Object.keys(i).sort()).toEqual(["categoria", "fotoId", "id", "nome", "precoCentavos", "situacao", "tempoPreparoMin", "voltaAs"]);
       expect(Object.keys(i.categoria).sort()).toEqual(["id", "nome", "ordem"]);
       expect(Number.isSafeInteger(i.precoCentavos)).toBe(true);
     }
     // Nada de custo, delivery, descrição interna, ficha ou combo na resposta.
     const texto = JSON.stringify(lista);
-    for (const proibido of ["custo", "Custo", "delivery", "Delivery", "descricao", "ficha", "ativo", "combo"]) expect(texto).not.toContain(`"${proibido}`);
+    for (const proibido of ["custo", "Custo", "delivery", "Delivery", "descricao", "ficha", "ativo", "combo", "porcoes", "horario"]) expect(texto).not.toContain(`"${proibido}`);
 
     // Produto da semente (inventado) com o preço da loja.
     const cafe = lista.find((i) => i.nome === "Café expresso");
@@ -105,6 +112,34 @@ describe("GET /api/cardapio", () => {
     // Ordem do cardápio: pela ordem da categoria.
     const ordens = lista.map((i) => i.categoria.ordem);
     expect([...ordens].sort((a, b) => a - b)).toEqual(ordens);
+  });
+
+  it("situação de venda (E12): o que a cozinheira marca como acabou e o que está fora do horário", async () => {
+    const meu = async () => ((await (await r.verCardapio(req("/api/cardapio", "GET", await entrarComo("atendente")))).json()) as ItemDoCardapio[]).find((i) => i.nome === `Prato à venda ${S}`)!;
+    const id = (await meu()).id;
+    const cozinha = await entrarComo("cozinheira");
+    // O atendente não marca "acabou" (só a cozinheira; 403 auditado).
+    expect((await r.marcarProdutoAcabou(req("/api/producao/acabou", "POST", await entrarComo("atendente"), { produtoId: id }))).status).toBe(403);
+    expect((await r.marcarProdutoAcabou(req("/api/producao/acabou", "POST", cozinha, { produtoId: id }))).status).toBe(200);
+    expect(await meu()).toMatchObject({ situacao: "acabou", voltaAs: null });
+    const painel = (await (await r.verPainelDeVenda(req("/api/producao/venda", "GET", cozinha))).json()) as { produtoId: number; situacao: string; acabou: { por: string } | null }[];
+    expect(painel.find((x) => x.produtoId === id)).toMatchObject({ situacao: "acabou", acabou: { por: expect.any(String) } });
+    expect((await r.marcarProdutoVoltou(req("/api/producao/voltou", "POST", cozinha, { produtoId: id }))).status).toBe(200);
+    expect((await meu()).situacao).toBe("disponivel");
+    // Pausa da categoria por uma hora: aparece fora do horário, com a hora em que volta.
+    // A loja do atendente da semente (a suíte inteira cria outras unidades no mesmo banco).
+    const unidadeId = unidadeDaSemente;
+    const quem = (await db.selectFrom("usuario").select("id").executeTakeFirstOrThrow()).id;
+    await db
+      .insertInto("pausa_venda")
+      .values({ unidade_id: unidadeId, canal: "loja", categoria_id: categoriaAtiva, motivo: "Teste", criada_por: quem, ate: sql<Date>`now() + interval '1 hour'` })
+      .execute();
+    try {
+      expect(await meu()).toMatchObject({ situacao: "fora_do_horario", voltaAs: expect.stringMatching(/^\d\d:\d\d$/) });
+    } finally {
+      await abrirSempre(db);
+    }
+    expect((await meu()).situacao).toBe("disponivel");
   });
 
   it("supervisor e gerente geral também lançam pedido (200)", async () => {

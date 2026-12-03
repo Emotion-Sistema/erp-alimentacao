@@ -6,6 +6,15 @@
  * estoque uma vez e envio para a cozinha) chega na etapa E13. Aqui é só a conta na tela.
  */
 
+/**
+ * Situação de venda do produto agora (E12, decisão 0033), calculada do estoque, do botão "acabou" e do
+ * horário. "ultimas" = poucas porções (o número nunca vai para a tela do atendente nem do cliente).
+ */
+export type SituacaoDoProduto = "disponivel" | "ultimas" | "esgotado" | "acabou" | "fora_do_horario";
+
+/** Pode lançar? Só "disponivel" e "ultimas"; o servidor confere de novo no lançamento e no envio. */
+export const vendavel = (s: SituacaoDoProduto) => s === "disponivel" || s === "ultimas";
+
 /** O que a pessoa do atendimento recebe de cada produto: nada de custo nem dado interno. */
 export type ItemDoCardapio = {
   id: number;
@@ -15,6 +24,10 @@ export type ItemDoCardapio = {
   precoCentavos: number;
   fotoId: number | null;
   tempoPreparoMin: number | null;
+  /** Situação de venda na loja agora (E12). */
+  situacao: SituacaoDoProduto;
+  /** Fora do horário: a hora em que volta ("11:00"), se houver. */
+  voltaAs: string | null;
 };
 
 /** Taxa de serviço do salão. Resposta do responsável (25/11/2026, pendência 42): a casa NÃO cobra; o sistema

@@ -23,15 +23,20 @@ fração exata (E08), horários e pausas (E07, decisão 0016) e avisos por cargo
 3. **Tamanhos e adicionais:** cada tamanho usa a ficha própria ou, sem ela, a do produto; o produto
    vale pelo melhor tamanho. Tamanhos e adicionais sem estoque saem na lista de esgotados. Grupo de
    adicionais obrigatório (mínimo > 0) limita o produto pela melhor opção do grupo.
-4. **Combo:** cada parte vale pela melhor opção (opção inativa, fora do horário ou "acabou" conta 0);
-   o combo vale pela pior parte.
+4. **Combo:** cada parte vale pela melhor opção (opção inativa, fora do horário, "acabou" ou com
+   tamanho fixo desativado conta 0); o combo vale pela pior parte. Valem os adicionais obrigatórios do
+   próprio combo, nunca os das opções (na venda os das opções não são cobrados nem baixados). Parte em
+   que nenhuma opção está no horário deixa o combo "fora do horário", com a hora em que volta.
 5. **Sem ficha completa, sem limite** (hipótese): produto sem ficha, com ficha inativa ou com pendência
    aparece disponível, sem número. A ficha é o que liga o produto ao estoque (E08).
 6. **Margem do delivery** (`estoque_margem_online`, histórico, vale a última): o gerente geral
-   (`compras.gerenciar`) define por item; o delivery desconta a margem na disponibilidade e na reserva
-   do pedido. A loja não desconta (quem está no salão vê a cozinha).
+   (`compras.gerenciar`) define por item; vale em cada área de onde o item sai. O delivery desconta a
+   margem na disponibilidade, na reserva do pedido e **na transação do envio** quando o pedido não tem
+   reserva ativa (reserva expirada, pagamento na entrega): o canal online é rígido (RC-09). Com reserva
+   ativa, a margem já foi respeitada ao reservar e o envio só converte. A loja não desconta (quem está
+   no salão vê a cozinha), por isso pode vender o que a margem segura.
 7. **Botão "acabou"** (`produto_acabou` e `produto_acabou_fim`, imutáveis; um aberto por produto,
-   garantido no banco): só a **cozinheira** (`producao.sensivel`, exclusiva pela matriz da decisão 0011;
+   garantido no banco, que trava o produto antes de conferir): só a **cozinheira** (`producao.sensivel`, exclusiva pela matriz da decisão 0011;
    na estação pede o código de novo). O produto sai de todos os canais; nasce o aviso
    `estoque.contar_acabou` para quem cuida da área de cada item da ficha (sem ficha: supervisor e
    gerente geral). Tocar de novo não duplica (trava no produto). "Voltou" encerra o registro e o estoque
@@ -39,16 +44,28 @@ fração exata (E08), horários e pausas (E07, decisão 0016) e avisos por cargo
 8. **Onde vale cada barreira:**
    - horário: no **lançamento** do item e na reserva (o item já lançado vai, mesmo que o horário acabe
      durante o pedido);
-   - "acabou": no lançamento, no **envio** (mesmo com liberação do supervisor) e na reserva;
+   - "acabou": no lançamento, no **envio** (mesmo com liberação do supervisor) e na reserva, olhando o
+     item e cada parte do combo (o combo inteiro também pode ser marcado);
    - saldo: só na transação do envio (RC-01), como já era. O número na tela é informação, não garantia.
 9. **Venda liberada sem saldo** (válvula da loja física, decisão 0031): depois do envio, nasce o aviso
    `estoque.contar_venda_sem_saldo` para quem cuida da área de cada item que faltou.
 
-**Parte 2, telas e cardápio:** `GET /api/cardapio` passa a trazer a situação calculada; Novo pedido
-mostra os selos e desativa o que não pode ser vendido; Produção ganha "Acabou" e "Voltou" com a lista;
-a gaveta do item no Estoque ganha "Margem do delivery".
+**Parte 2, telas e cardápio:**
+10. `GET /api/cardapio` traz `situacao` e `voltaAs` (hora em que volta), nunca o número de porções.
+11. **Novo pedido:** cada cartão mostra o selo (Últimas unidades, Esgotado, Acabou, Volta às 11:00).
+    Esgotado, acabou e fora do horário ficam à vista, mas não lançam; item já na comanda que deixou de
+    poder ser vendido avisa "tire da comanda". O cardápio se atualiza a cada 30 segundos.
+12. **Produção:** seção "O que está à venda agora" (`GET /api/producao/venda`, `producao.ver`) com a
+    situação de cada produto (combos fora: marca-se a parte, e o combo acompanha sozinho), o
+    número de porções para a equipe da cozinha e quem marcou "acabou". Botões "Acabou" e "Voltou"
+    (`POST /api/producao/acabou` e `/voltou`) só para a cozinheira. No tablet da estação, o toque pede
+    o código de novo (ação sensível); a tela da estação ganha o botão na E14.
+13. **Estoque:** a gaveta do item ganha "Margem do delivery" (`GET`/`POST /api/estoque/margem`), só para
+    quem cuida das compras.
 
 ## Consequências
+- Testes de tela que lançam pedido não podem depender da hora: o cardápio do teste é servido com tudo
+  "à venda" (a regra do horário é testada contra o banco, com horas montadas).
 - O site e o delivery (E13 em diante) leem a mesma função; nunca digitam o que está à venda.
 - O cálculo lê o estoque inteiro da unidade por chamada; se ficar lento com muitos itens, guarda-se em
   memória por poucos segundos (sem mudar a regra, porque a transação do envio é que decide).

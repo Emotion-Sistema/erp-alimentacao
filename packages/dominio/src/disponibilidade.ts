@@ -18,6 +18,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { gruposDeAdicionaisPorId } from "./adicionais";
 import { auditar } from "./auditoria";
+import type { SituacaoDoProduto } from "./cardapio-comum";
 import { criarAviso } from "./avisos";
 import { type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
@@ -33,7 +34,6 @@ import { exigir, type Ator } from "./sessao";
 /** Até quantas porções o atendente vê o selo "últimas unidades" (hipótese da decisão 0033). */
 export const ULTIMAS_UNIDADES = 3;
 
-export type SituacaoDoProduto = "disponivel" | "ultimas" | "esgotado" | "acabou" | "fora_do_horario";
 
 export type DisponibilidadeDoProduto = {
   produtoId: number;
@@ -172,6 +172,7 @@ export async function calcularDisponibilidade(
     return menor;
   };
   const min = (a1: number | null, b: number | null) => (a1 === null ? b : b === null ? a1 : Math.min(a1, b));
+  /** Melhor de duas opções (nulo = sem limite, ganha sempre). */
   const max = (a1: number | null, b: number | null) => (a1 === null || b === null ? null : Math.max(a1, b));
 
   const acabou = await produtosQueAcabaram(db, a.unidadeId);
@@ -184,58 +185,81 @@ export async function calcularDisponibilidade(
     ).rows.map((x) => [x.categoria_id, x]),
   );
 
-  /** Porções de um produto comum (com um tamanho fixo, se dado) e o que está esgotado nele. */
-  const doProduto = (p: Produto, tamanhoFixo: number | null): { porcoes: number | null; tamanhos: number[]; adicionais: number[] } => {
-    if (acabou.has(p.id)) return { porcoes: 0, tamanhos: [], adicionais: [] };
+  /**
+   * Porções do produto em si (o melhor tamanho, ou o tamanho fixo da opção do combo), sem adicionais.
+   * Tamanho fixo que não está mais entre os ativos vale 0 (a venda recusa essa opção).
+   */
+  const doBasico = (p: Produto, tamanhoFixo: number | null): { porcoes: number | null; tamanhos: number[] } => {
+    if (acabou.has(p.id)) return { porcoes: 0, tamanhos: [] };
     const area = areaDoProduto.get(p.id);
     const fichaProduto = fichaDe.get(`produto:${p.id}`);
-    let base: number | null;
     const tamanhosEsgotados: number[] = [];
-    const tams = tamanhoFixo !== null ? p.tamanhos.filter((t) => t.id === tamanhoFixo) : p.tamanhos;
-    if (tams.length) {
-      base = 0;
+    if (tamanhoFixo !== null || p.tamanhos.length) {
+      const tams = tamanhoFixo !== null ? p.tamanhos.filter((t) => t.id === tamanhoFixo) : p.tamanhos;
+      let base: number | null = 0;
       for (const t of tams) {
         const pt = porcoesDe(consumoDa(fichaDe.get(`tamanho:${t.id}`) ?? fichaProduto, area));
         if (pt === 0) tamanhosEsgotados.push(t.id);
-        base = base === null ? null : max(base, pt);
+        base = max(base, pt);
       }
-    } else base = porcoesDe(consumoDa(fichaProduto, area));
-    // Adicionais: cada um pela sua ficha (sai da área do produto); grupo obrigatório limita o produto.
+      return { porcoes: base, tamanhos: tamanhosEsgotados };
+    }
+    return { porcoes: porcoesDe(consumoDa(fichaProduto, area)), tamanhos: [] };
+  };
+  /**
+   * Adicionais dos grupos do produto (cada um pela sua ficha, da área dada; no combo, da área do item):
+   * grupo obrigatório limita pela melhor opção. No combo valem só os grupos do próprio combo (os das
+   * opções nunca são cobrados nem baixados).
+   */
+  const dosGrupos = (gruposIds: number[], area: AreaEstoque | undefined): { limite: number | null; adicionais: number[] } => {
+    let limite: number | null = null;
     const adicionaisEsgotados: number[] = [];
-    for (const gid of p.gruposAdicionais) {
+    for (const gid of gruposIds) {
       const g = grupos.get(gid);
       if (!g || !g.ativo) continue;
       let melhor: number | null = 0;
       for (const ad of g.itens.filter((i) => i.ativo)) {
         const pa = porcoesDe(consumoDa(fichaDe.get(`adicional:${ad.id}`), area));
         if (pa === 0) adicionaisEsgotados.push(ad.id);
-        melhor = melhor === null ? null : max(melhor, pa);
+        melhor = max(melhor, pa);
       }
-      if (g.minimo > 0) base = min(base, melhor);
+      if (g.minimo > 0) limite = min(limite, melhor);
     }
-    return { porcoes: base, tamanhos: tamanhosEsgotados, adicionais: adicionaisEsgotados };
+    return { limite, adicionais: adicionaisEsgotados };
   };
 
   for (const id of ids) {
     const p = todos.get(id);
     if (!p) continue;
-    const h = horarios.get(p.categoriaId);
+    let h = horarios.get(p.categoriaId);
     let r: { porcoes: number | null; tamanhos: number[]; adicionais: number[] };
     if (p.combo) {
       // Cada parte precisa de ao menos uma opção; vale a melhor opção de cada parte.
       let porcoes: number | null = acabou.has(p.id) ? 0 : null;
       for (const parte of p.combo.partes) {
         let melhor: number | null = 0;
+        let fechadaPorHorario: typeof h;
+        let todasFechadas = parte.opcoes.length > 0;
         for (const o of parte.opcoes) {
           const op = todos.get(o.produtoId);
           const hOp = op ? horarios.get(op.categoriaId) : undefined;
-          const po = !op || !op.ativo || (hOp && !hOp.aberta) ? 0 : doProduto(op, o.tamanhoId).porcoes;
-          melhor = melhor === null ? null : max(melhor, po);
+          const fechada = !!hOp && !hOp.aberta;
+          if (fechada) fechadaPorHorario ??= hOp;
+          else todasFechadas = false;
+          const po = !op || !op.ativo || op.combo || fechada ? 0 : doBasico(op, o.tamanhoId).porcoes;
+          melhor = max(melhor, po);
         }
+        // Parte em que nenhuma opção está no horário: o combo fica fora do horário (com quando volta).
+        if (todasFechadas && fechadaPorHorario && (!h || h.aberta)) h = fechadaPorHorario;
         porcoes = min(porcoes, melhor);
       }
-      r = { porcoes, tamanhos: [], adicionais: [] };
-    } else r = doProduto(p, null);
+      const g = dosGrupos(p.gruposAdicionais, undefined);
+      r = { porcoes: min(porcoes, g.limite), tamanhos: [], adicionais: g.adicionais };
+    } else {
+      const b = doBasico(p, null);
+      const g = acabou.has(p.id) ? { limite: 0, adicionais: [] } : dosGrupos(p.gruposAdicionais, areaDoProduto.get(p.id));
+      r = { porcoes: min(b.porcoes, g.limite), tamanhos: b.tamanhos, adicionais: g.adicionais };
+    }
     let situacao: SituacaoDoProduto;
     if (acabou.has(p.id)) situacao = "acabou";
     else if (h && !h.aberta) situacao = "fora_do_horario";
@@ -351,7 +375,7 @@ export async function marcarAcabou(db: Banco, ator: Ator | null, dados: unknown)
   const unidadeId = quem.unidadeId;
   return db.transaction().execute(async (trx) => {
     // Trava o produto: dois toques ao mesmo tempo viram um só.
-    const p = (await sql<{ id: number; nome: string; ativo: boolean }>`SELECT id, nome, ativo FROM produto WHERE id = ${d.produtoId} FOR UPDATE`.execute(trx)).rows[0];
+    const p = (await sql<{ id: number; nome: string; ativo: boolean }>`SELECT id, nome, ativo FROM produto WHERE id = ${d.produtoId} FOR NO KEY UPDATE`.execute(trx)).rows[0];
     if (!p) throw new ErroDeRegra("nao_encontrado", "Produto não encontrado.");
     const ja = (
       await sql<{ id: number }>`SELECT a.id FROM produto_acabou a WHERE a.unidade_id = ${unidadeId} AND a.produto_id = ${p.id}
@@ -401,7 +425,7 @@ export async function marcarVoltou(db: Banco, ator: Ator | null, dados: unknown)
   const d = validar(esquemaAcabou.omit({ motivo: true }), dados);
   const unidadeId = quem.unidadeId;
   return db.transaction().execute(async (trx) => {
-    const p = (await sql<{ id: number }>`SELECT id FROM produto WHERE id = ${d.produtoId} FOR UPDATE`.execute(trx)).rows[0];
+    const p = (await sql<{ id: number }>`SELECT id FROM produto WHERE id = ${d.produtoId} FOR NO KEY UPDATE`.execute(trx)).rows[0];
     if (!p) throw new ErroDeRegra("nao_encontrado", "Produto não encontrado.");
     const ja = (
       await sql<{ id: number }>`SELECT a.id FROM produto_acabou a WHERE a.unidade_id = ${unidadeId} AND a.produto_id = ${p.id}
@@ -444,17 +468,14 @@ async function itensDaFichaDoProduto(db: Banco, produtoId: number): Promise<{ no
     f.rows.map((x) => x.id),
   );
   const area = (await sql<{ area: AreaEstoque | null }>`SELECT t.area FROM produto p LEFT JOIN tipo_producao t ON t.id = p.tipo_producao_id WHERE p.id = ${produtoId}`.execute(db)).rows[0]?.area;
-  const saida: { nome: string; area: AreaEstoque }[] = [];
-  for (const lista of c.values())
-    for (const x of lista ?? []) {
-      let a2: AreaEstoque | null | undefined = area;
-      if (!a2) {
-        if (x.ingredienteId !== null)
-          a2 = (await sql<{ area: AreaEstoque }>`SELECT area_estoque AS area FROM ingrediente WHERE id = ${x.ingredienteId}`.execute(db)).rows[0]?.area;
-        else a2 = "cozinha";
-      }
-      saida.push({ nome: x.nome, area: a2 ?? "cozinha" });
-    }
+  const lista = [...c.values()].flatMap((x) => x ?? []);
+  const ingIds = [...new Set(lista.flatMap((x) => (x.ingredienteId !== null ? [x.ingredienteId] : [])))];
+  const areaDoIngrediente = new Map(
+    ingIds.length
+      ? (await sql<{ id: number; area: AreaEstoque }>`SELECT id, area_estoque AS area FROM ingrediente WHERE id = ANY(${ingIds}::int[])`.execute(db)).rows.map((x) => [x.id, x.area])
+      : [],
+  );
+  const saida = lista.map((x) => ({ nome: x.nome, area: area ?? (x.ingredienteId !== null ? areaDoIngrediente.get(x.ingredienteId) : undefined) ?? "cozinha" }));
   return saida;
 }
 
@@ -498,5 +519,61 @@ export async function definirMargemOnline(db: Banco, ator: Ator | null, dados: u
       ip: quem.ip,
     });
     return { quantidade: textoQ4(q) };
+  });
+}
+
+const esquemaItemDaMargem = z
+  .object(
+    { ingredienteId: z.number().int().positive().max(MAIOR_ID).optional(), preparoId: z.number().int().positive().max(MAIOR_ID).optional() },
+    { error: "Item em formato inválido." },
+  )
+  .strict()
+  .refine((x) => (x.ingredienteId === undefined) !== (x.preparoId === undefined), "Escolha um ingrediente ou um preparo.");
+
+/** A margem do delivery do item, com quem mudou por último (para a gaveta do estoque). */
+export async function verMargemOnline(
+  db: Banco,
+  ator: Ator | null,
+  dados: unknown,
+): Promise<{ quantidade: string; por: string | null; em: string | null }> {
+  await exigir(db, ator, "compras.gerenciar", { tipo: "estoque_item" });
+  const d = validar(esquemaItemDaMargem, dados);
+  const r = await sql<{ q: string; por: string; em: Date }>`
+    SELECT m.quantidade::text AS q, u.nome AS por, m.em FROM estoque_item i
+    JOIN estoque_margem_online m ON m.item_id = i.id JOIN usuario u ON u.id = m.por
+    WHERE ${d.ingredienteId !== undefined ? sql`i.ingrediente_id = ${d.ingredienteId}` : sql`i.preparo_id = ${d.preparoId!}`}
+    ORDER BY m.id DESC LIMIT 1`.execute(db);
+  const x = r.rows[0];
+  return x ? { quantidade: textoQ4(q4DoBanco(x.q)), por: x.por, em: new Date(x.em).toISOString() } : { quantidade: "0", por: null, em: null };
+}
+
+// ---------------------------------------------------------------- painel da produção
+
+export type LinhaDoPainelDeVenda = {
+  produtoId: number;
+  nome: string;
+  categoria: string;
+  situacao: SituacaoDoProduto;
+  /** Porções que o estoque ainda permite (nulo = sem ficha completa). */
+  porcoes: number | null;
+  acabou: Acabado | null;
+};
+
+/**
+ * O que está à venda agora na loja, para a produção (tela Produção): situação de cada produto ativo
+ * (combos fora: marca-se a parte) e o "acabou" aberto, com quem marcou. Ação `producao.ver`.
+ */
+export async function painelDeVenda(db: Banco, ator: Ator | null): Promise<LinhaDoPainelDeVenda[]> {
+  const quem = await exigir(db, ator, "producao.ver", { tipo: "produto" });
+  if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
+  const lista = await sql<{ id: number; nome: string; categoria: string }>`
+    SELECT p.id, p.nome, c.nome AS categoria FROM produto p JOIN categoria c ON c.id = p.categoria_id
+    WHERE p.ativo AND c.ativo AND NOT p.combo
+    ORDER BY c.ordem, c.id, p.ordem, p.nome, p.id`.execute(db);
+  const disp = await calcularDisponibilidade(db, { unidadeId: quem.unidadeId, canal: "loja", produtoIds: lista.rows.map((x) => x.id) });
+  const acabados = new Map((await listarAcabados(db, quem)).map((a) => [a.produtoId, a]));
+  return lista.rows.map((x) => {
+    const d = disp.get(x.id);
+    return { produtoId: x.id, nome: x.nome, categoria: x.categoria, situacao: d?.situacao ?? "disponivel", porcoes: d?.porcoes ?? null, acabou: acabados.get(x.id) ?? null };
   });
 }

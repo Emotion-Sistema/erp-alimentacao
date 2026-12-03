@@ -21,9 +21,11 @@ CREATE TABLE produto_acabou_fim (
 );
 CREATE INDEX produto_acabou_produto ON produto_acabou (unidade_id, produto_id);
 
--- Um "acabou" aberto por produto e unidade (o banco confere; a função trava o produto antes).
+-- Um "acabou" aberto por produto e unidade, garantido aqui: a trava no produto põe em fila dois
+-- toques ao mesmo tempo (o segundo espera e então vê o primeiro).
 CREATE FUNCTION produto_acabou_confere() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  PERFORM 1 FROM produto WHERE id = NEW.produto_id FOR NO KEY UPDATE;
   IF EXISTS (SELECT 1 FROM produto_acabou a WHERE a.unidade_id = NEW.unidade_id AND a.produto_id = NEW.produto_id
              AND NOT EXISTS (SELECT 1 FROM produto_acabou_fim f WHERE f.acabou_id = a.id)) THEN
     RAISE EXCEPTION 'Este produto já está marcado como acabou.' USING ERRCODE = 'unique_violation';

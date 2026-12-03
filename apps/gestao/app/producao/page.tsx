@@ -1,6 +1,7 @@
-import { aplicativoPorCodigo, itemDoCaminho } from "@erp/dominio";
+import { aplicativoPorCodigo, itemDoCaminho, pode } from "@erp/dominio";
 import { Casca } from "../Casca";
 import { carregarAtor } from "../sessao-servidor";
+import { OQueEstaAVenda } from "./OQueEstaAVenda";
 
 export const dynamic = "force-dynamic";
 
@@ -8,6 +9,7 @@ export const dynamic = "force-dynamic";
  * Produção: visão geral (igual à tela Produção do protótipo A, decisão 0028). Três colunas com a cor
  * forte de cada etapa. Os pedidos ainda não existem (etapa E13): as colunas ficam vazias e dizem
  * isso. Nenhum ticket, número ou relógio inventado. A Casca confere producao.ver no servidor.
+ * Embaixo, "O que está à venda agora" (E12): situação de cada produto e o botão "Acabou" (só a cozinheira).
  */
 const ETAPAS = [
   { chave: "fila", nome: "Na fila", legenda: "esperando começar", icone: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" },
@@ -56,6 +58,7 @@ export default async function Pagina() {
             </section>
           ))}
         </div>
+        <OQueEstaAVenda podeMarcar={pode(ator.cargoAtivo, "producao.sensivel")} />
         <p className="prod-nota">
           A equipe da cozinha trabalha no tablet da estação, que abre na tela /estacao do próprio aparelho. Começar e
           marcar pronto não mexem no estoque: a baixa acontece uma vez só, quando o pedido é liberado.

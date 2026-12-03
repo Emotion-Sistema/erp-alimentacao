@@ -13,6 +13,11 @@ export function sql(comando: string): void {
   });
 }
 
+/** Só no teste: um valor lido do banco de teste de tela (primeira coluna da primeira linha). */
+export function consultar(comando: string): string {
+  return execFileSync("psql", [BANCO, "-v", "ON_ERROR_STOP=1", "-At", "-c", comando], { stdio: "pipe" }).toString().trim().split("\n")[0] ?? "";
+}
+
 /** Login da semente: o cargo com "_" trocado por ".". */
 export const loginDoCargo = (cargo: string) => cargo.replace("_", ".");
 

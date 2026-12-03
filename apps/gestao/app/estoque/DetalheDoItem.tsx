@@ -13,6 +13,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao, Selo, varianteDaArea } from "@erp/interface";
 import type { EstoqueDoItem, EtiquetaDoLote, ItemDoPainel, LoteDoItem, MovimentoDoHistorico } from "@erp/dominio";
 import { chamar } from "../chamar";
+import { MargemDoDelivery } from "./MargemDoDelivery";
 import { AreaDeTexto, Campo, Marcador, Selecao } from "../Campo";
 import { JanelaModal } from "../cadastros/JanelaModal";
 import { formatarDataHora } from "../formatar";
@@ -176,6 +177,8 @@ export function DetalheDoItem({
               </div>
               {acao && <FormDoLancamento key={acao} acao={acao} item={item} contexto={contexto} areas={areas} aoCancelar={() => setAcao(null)} aoGravar={pronto} />}
             </section>
+
+            {contexto.podeMargem && <MargemDoDelivery refDoItem={ref} unidade={item.unidade} />}
 
             <LinhasDoItem
               refDoItem={ref}

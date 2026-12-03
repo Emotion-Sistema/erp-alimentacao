@@ -376,7 +376,9 @@ async function enviarNaTransacao(
     // 1 e 2. Preço aplicado (relido e gravado), partes da produção e consumo pela ficha.
     const { partesDoItem, tipos, linhas, paraBaixar, areaPadrao } = await montarConsumo(trx, p.canal, itens, true);
     // "Acabou" marcado depois do lançamento: não vai para a produção (nem com liberação).
-    const acabou = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, [...partesDoItem.values()].flatMap((x) => x.partes.map((pt) => pt.produtoId)), { soAcabou: true });
+    // O próprio item (o combo também pode ser marcado) e cada parte que vai para a produção.
+    const produtosDaRodada = [...itens.map((i) => i.produto_id), ...[...partesDoItem.values()].flatMap((x) => x.partes.map((pt) => pt.produtoId))];
+    const acabou = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, produtosDaRodada, { soAcabou: true });
     if (acabou) throw new ErroDeRegra("conflito", `Não dá para enviar: ${acabou} Tire o item da rodada.`);
     // A reserva da rodada (pagamento online aguardando): convertida nesta baixa, não disputa com ela mesma.
     const reserva = await reservaAtiva(trx, rodada.id);
@@ -394,7 +396,8 @@ async function enviarNaTransacao(
           motivo: "venda",
           mostrarSaldo: pode(quem.cargoAtivo, "estoque.desfazer"),
           permitirFalta: liberadoPor !== null,
-          reservas: { exceto: reserva?.id ?? null },
+          // Delivery sem reserva própria (expirou, ou pagamento na entrega): a margem vale aqui também.
+          reservas: { exceto: reserva?.id ?? null, margemOnline: p.canal === "delivery" && !reserva },
         });
         movimentoId = r.movimentoId;
         if (liberadoPor && r.faltas.length) {
@@ -419,7 +422,7 @@ async function enviarNaTransacao(
           for (const f of r.faltas) {
             const e = refs.find((x) => x.id === f.itemId);
             const alvo = paraBaixar.find((b) => (e?.ingrediente_id != null ? b.ingredienteId === e.ingrediente_id : b.preparoId === e?.preparo_id));
-            const area: AreaEstoque = alvo?.area ?? "cozinha";
+            const area: AreaEstoque = f.area ?? alvo?.area ?? "cozinha";
             porArea.set(area, [...(porArea.get(area) ?? []), f.nome]);
           }
           for (const [area, nomes] of porArea)
@@ -624,7 +627,7 @@ export async function reservarRodada(db: Banco, ator: Ator | null, dados: unknow
     ).rows;
     if (itens.length === 0) throw new ErroDeRegra("dados_invalidos", "A rodada não tem itens para reservar.");
     const { paraBaixar, partesDoItem } = await montarConsumo(trx, p.canal, itens, false);
-    const impede = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, [...partesDoItem.values()].flatMap((x) => x.partes.map((pt) => pt.produtoId)));
+    const impede = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, [...itens.map((i) => i.produto_id), ...[...partesDoItem.values()].flatMap((x) => x.partes.map((pt) => pt.produtoId))]);
     if (impede) throw new ErroDeRegra("conflito", `Não dá para reservar: ${impede}`);
     const m = motorDoEstoque;
     const ids = await m.garantirItens(trx, paraBaixar);

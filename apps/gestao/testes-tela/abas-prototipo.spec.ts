@@ -141,6 +141,15 @@ test.describe("Mesas", () => {
 const reais = (c: number) => `R$ ${String(Math.floor(c / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ".")},${String(c % 100).padStart(2, "0")}`;
 
 test.describe("Novo pedido", () => {
+  // O cardápio traz a situação de venda (E12), que depende da hora (horário de venda). Aqui o assunto é a
+  // comanda: tudo vem "à venda". Os selos têm teste próprio (disponibilidade.spec.ts).
+  test.beforeEach(async ({ page }) => {
+    await page.route("**/api/cardapio", async (rota) => {
+      const resposta = await rota.fetch();
+      const lista = ((await resposta.json()) as object[]).map((p) => ({ ...p, situacao: "disponivel", voltaAs: null }));
+      await rota.fulfill({ response: resposta, json: lista });
+    });
+  });
   test("atendente monta a comanda da mesa: soma em centavos certa e o envio fica desligado até a E13", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await entrar(page, "atendente");

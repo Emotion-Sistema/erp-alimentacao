@@ -12,6 +12,11 @@ import {
   cadastrarEmLote,
   catalogoParaCadastrar,
   cardapioParaLancar,
+  definirMargemOnline,
+  marcarAcabou,
+  marcarVoltou,
+  painelDeVenda,
+  verMargemOnline,
   listarModelosDeEmbalagem,
   listarCategorias,
   listarTiposDeProducao,
@@ -447,6 +452,13 @@ export const verFotoDoProduto = seguroComId(async (req, p) => {
 // ---------- cardápio para lançar pedido (tela Novo pedido; só leitura, pedidos.lancar) ----------
 export const verCardapio = seguro(async (req) => json(await cardapioParaLancar(obterBanco(), await ator(req))));
 
+// ---------- disponibilidade (E12, decisão 0033) ----------
+/** O que está à venda agora, para a produção (producao.ver). */
+export const verPainelDeVenda = seguro(async (req) => json(await painelDeVenda(obterBanco(), await ator(req))));
+/** Botão "acabou" e "voltou" (producao.sensivel: só a cozinheira; o domínio confere antes de ler). */
+export const marcarProdutoAcabou = seguro(async (req) => json(await marcarAcabou(obterBanco(), await ator(req), await corpoJson(req))));
+export const marcarProdutoVoltou = seguro(async (req) => json(await marcarVoltou(obterBanco(), await ator(req), await corpoJson(req))));
+
 // ---------- tipos de produção (E07 parte 2, decisão 0017) ----------
 export const verTiposDeProducao = seguro(async (req) => json(await listarTiposDeProducao(obterBanco(), await ator(req))));
 export const gravarTipoDeProducao = seguro(async (req) => json(await salvarTipoDeProducao(obterBanco(), await ator(req), await corpoJson(req))));
@@ -728,6 +740,10 @@ export const verLinhasDoItem = seguro(async (req) => {
   return json(await linhasDoItem(db, a, filtroDaUrl(req, ITEM_DA_URL)));
 });
 export const gravarLinhas = daArea(definirLinhas);
+
+/** Margem de segurança do delivery do item (E12; compras.gerenciar, conferido no domínio). */
+export const verMargemDoDelivery = seguro(async (req) => json(await verMargemOnline(obterBanco(), await ator(req), filtroDaUrl(req, ITEM_DA_URL))));
+export const gravarMargemDoDelivery = seguro(async (req) => json(await definirMargemOnline(obterBanco(), await ator(req), await corpoJson(req))));
 export const verSugestaoDeLinhas = seguro(async (req) => {
   const { db, a } = await comAlgumaArea(req);
   return json(await sugerirLinhas(db, a, filtroDaUrl(req, [...ITEM_DA_URL, "dias", "prazoDias", "folgaDias"])));

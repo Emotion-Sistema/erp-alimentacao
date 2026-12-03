@@ -24,6 +24,12 @@
 .np-prod__txt b { font-size: 0.84375rem; font-weight: 600; line-height: 1.3; }
 .np-prod__linha { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .np-prod__preco { font-size: 0.84375rem; font-weight: var(--peso-forte); color: var(--cor-preco); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.np-prod:disabled { cursor: not-allowed; opacity: 0.6; transform: none; }
+.np-prod:disabled:hover { background: var(--cor-cartao); }
+.np-prod:disabled .np-prod__foto { filter: grayscale(1); }
+.np-prod__selo { justify-self: start; }
+.np-item__aviso { color: var(--cor-perigo); font-weight: 600; }
+.np-qtd button:disabled { opacity: 0.4; cursor: not-allowed; }
 .np-prod__add { font-size: 0.75rem; color: var(--cor-texto-suave); white-space: nowrap; }
 
 /* Comanda: um cartão, fixo no alto enquanto a lista rola (computador). */

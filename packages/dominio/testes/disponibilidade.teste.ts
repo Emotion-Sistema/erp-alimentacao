@@ -284,3 +284,153 @@ describe("venda liberada sem saldo pede contagem (RC-09)", () => {
     expect(av.rows[0]!.texto).toMatch(/Conte: Carne/);
   });
 });
+
+describe("revisão da E12: brechas fechadas", () => {
+  const pedidoDelivery = async () =>
+    (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, aberto_por) VALUES (${unidadeId}, 'retirada', 'delivery', ${atendente.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
+  const supervisor = async () => {
+    const login = `disp.sup2.${sufixo}`;
+    const ja = await sql`SELECT 1 FROM usuario WHERE login = ${login}`.execute(db);
+    if (!ja.rows.length) await criarUsuario(db, gerente, { nome: `Sup D2 ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    return { login, senha: SENHA_DE_TESTE };
+  };
+
+  it("margem do delivery vale na reserva e no envio sem reserva; a loja não respeita a margem", async () => {
+    const carne = await ingrediente("Carne");
+    await entrada(carne, "1000");
+    const p = await produto();
+    await ficha({ tipo: "produto", produtoId: p.id }, [{ ingredienteId: carne, quantidade: "100" }]);
+    await definirMargemOnline(db, gerente, { ingredienteId: carne, quantidade: "300" });
+    // Delivery quer 8, a margem deixa 7: a reserva recusa e o envio direto também.
+    const a = await pedidoDelivery();
+    const ra = await lancarItem(db, atendente, { pedidoId: a, produtoId: p.id, quantidade: 8 });
+    expect((await erroDe(reservarRodada(db, atendente, { pedidoId: a, rodadaId: ra.rodadaId }))).codigo).toBe("conflito");
+    expect((await erroDe(enviarRodada(db, atendente, { pedidoId: a, rodadaId: ra.rodadaId }))).message).toMatch(/sem saldo/i);
+    // 7 cabem: reserva e envia (a reserva vira a baixa).
+    const b = await pedidoDelivery();
+    const rb = await lancarItem(db, atendente, { pedidoId: b, produtoId: p.id, quantidade: 7 });
+    await reservarRodada(db, atendente, { pedidoId: b, rodadaId: rb.rodadaId });
+    await enviarRodada(db, atendente, { pedidoId: b, rodadaId: rb.rodadaId });
+    // Sobram 300 g, que são a margem: a loja vende; o delivery não.
+    expect((await disp(p.id, "delivery")).situacao).toBe("esgotado");
+    expect((await disp(p.id, "loja")).porcoes).toBe(3);
+    const c = await pedidoDelivery();
+    const rc = await lancarItem(db, atendente, { pedidoId: c, produtoId: p.id, quantidade: 1 });
+    expect((await erroDe(enviarRodada(db, atendente, { pedidoId: c, rodadaId: rc.rodadaId }))).message).toMatch(/sem saldo/i);
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const rl = await lancarItem(db, atendente, { pedidoId, produtoId: p.id, quantidade: 3 });
+    await enviarRodada(db, atendente, { pedidoId, rodadaId: rl.rodadaId });
+  });
+
+  it("combo marcado como acabou: o lançado antes não vai (nem com liberação) e não reserva; opção que acabou não lança", async () => {
+    const pao = await ingrediente("Pão", "un");
+    await entrada(pao, "20");
+    const lanche = await produto();
+    const b1 = await produto();
+    const b2 = await produto();
+    for (const x of [lanche, b1, b2]) await ficha({ tipo: "produto", produtoId: x.id }, [{ ingredienteId: pao, quantidade: "1" }]);
+    const combo = await salvarProduto(db, gerente, {
+      nome: nome("Combo"),
+      categoriaId: cat,
+      precoCentavos: 3000,
+      combo: {
+        partes: [
+          { nome: "Lanche", opcoes: [{ produtoId: lanche.id, acrescimoCentavos: 0 }] },
+          { nome: "Bebida", opcoes: [{ produtoId: b1.id, acrescimoCentavos: 0 }, { produtoId: b2.id, acrescimoCentavos: 0 }] },
+        ],
+      },
+    });
+    const pt = combo.combo!.partes;
+    const escolha = (k: number) => ({ combo: [{ parteId: pt[0]!.id, opcaoId: pt[0]!.opcoes[0]!.id }, { parteId: pt[1]!.id, opcaoId: pt[1]!.opcoes[k]!.id }] });
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: combo.id, quantidade: 1, escolha: escolha(0) });
+    await marcarAcabou(db, cozinheira, { produtoId: combo.id });
+    expect((await disp(combo.id)).situacao).toBe("acabou");
+    expect((await erroDe(enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: await supervisor() }))).message).toMatch(/acabou/);
+    expect((await erroDe(reservarRodada(db, atendente, { pedidoId, rodadaId }))).message).toMatch(/acabou/);
+    await marcarVoltou(db, cozinheira, { produtoId: combo.id });
+    // A opção 1 da bebida acabou: com ela não lança; com a opção 2, sim.
+    await marcarAcabou(db, cozinheira, { produtoId: b1.id });
+    const outro = await abrirPedido(db, atendente, { tipo: "balcao" });
+    expect((await erroDe(lancarItem(db, atendente, { pedidoId: outro.pedidoId, produtoId: combo.id, quantidade: 1, escolha: escolha(0) }))).message).toMatch(/acabou/);
+    await lancarItem(db, atendente, { pedidoId: outro.pedidoId, produtoId: combo.id, quantidade: 1, escolha: escolha(1) });
+    // O item lançado antes com a opção que acabou também não vai.
+    expect((await erroDe(enviarRodada(db, atendente, { pedidoId, rodadaId }))).message).toMatch(/acabou/);
+    await marcarVoltou(db, cozinheira, { produtoId: b1.id });
+    await enviarRodada(db, atendente, { pedidoId, rodadaId });
+  });
+
+  it("produto comum que acabou não vai nem com a liberação do supervisor", async () => {
+    const carne = await ingrediente("Carne");
+    const p = await produto();
+    await ficha({ tipo: "produto", produtoId: p.id }, [{ ingredienteId: carne, quantidade: "100" }]);
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: p.id, quantidade: 1 });
+    await marcarAcabou(db, cozinheira, { produtoId: p.id });
+    expect((await erroDe(enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: await supervisor() }))).message).toMatch(/acabou/);
+    await marcarVoltou(db, cozinheira, { produtoId: p.id });
+  });
+
+  it("combo: valem os adicionais obrigatórios do próprio combo, não os das opções", async () => {
+    const pao = await ingrediente("Pão", "un");
+    const molho = await ingrediente("Molho");
+    await entrada(pao, "10");
+    // Opção com grupo obrigatório sem estoque: no combo esse grupo não é cobrado nem baixado.
+    const gOp = await salvarGrupoDeAdicionais(db, gerente, { nome: nome("Ponto op"), minimo: 1, maximo: 1, itens: [{ nome: "Molho da opção", precoCentavos: 0 }] });
+    await ficha({ tipo: "adicional", adicionalId: gOp.itens[0]!.id }, [{ ingredienteId: molho, quantidade: "50" }]);
+    const lanche = await produto({ gruposAdicionais: [gOp.id] });
+    await ficha({ tipo: "produto", produtoId: lanche.id }, [{ ingredienteId: pao, quantidade: "1" }]);
+    expect((await disp(lanche.id)).situacao).toBe("esgotado");
+    const gCombo = await salvarGrupoDeAdicionais(db, gerente, { nome: nome("Molho do combo"), minimo: 1, maximo: 1, itens: [{ nome: "Molho extra", precoCentavos: 0 }] });
+    await ficha({ tipo: "adicional", adicionalId: gCombo.itens[0]!.id }, [{ ingredienteId: molho, quantidade: "100" }]);
+    const combo = await salvarProduto(db, gerente, {
+      nome: nome("Combo"),
+      categoriaId: cat,
+      precoCentavos: 3000,
+      gruposAdicionais: [gCombo.id],
+      combo: { partes: [{ nome: "Lanche", opcoes: [{ produtoId: lanche.id, acrescimoCentavos: 0 }] }] },
+    });
+    // O grupo do combo (molho) está sem estoque: esgotado.
+    expect((await disp(combo.id)).situacao).toBe("esgotado");
+    await entrada(molho, "200");
+    // Pão 10; molho do combo 200/100 = 2.
+    expect(await disp(combo.id)).toMatchObject({ situacao: "ultimas", porcoes: 2 });
+  });
+
+  it("horário da categoria por canal: fechada na loja hoje, aberta no delivery", async () => {
+    const outra = (await salvarCategoria(db, gerente, { nome: `Fechada ${sufixo}` })).id;
+    const p = await produto({ categoriaId: outra });
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const antes = await lancarItem(db, atendente, { pedidoId, produtoId: p.id, quantidade: 1 });
+    try {
+      await sql`INSERT INTO horario_venda (unidade_id, canal, categoria_id, dia, modo)
+        VALUES (${unidadeId}, 'loja', ${outra}, extract(isodow FROM (now() AT TIME ZONE (SELECT fuso_horario FROM unidade WHERE id = ${unidadeId})))::smallint, 'fechado')
+        ON CONFLICT ON CONSTRAINT horario_venda_unico DO UPDATE SET modo = 'fechado', inicio = NULL, fim = NULL`.execute(db);
+      expect((await disp(p.id, "loja")).situacao).toBe("fora_do_horario");
+      expect((await disp(p.id, "delivery")).situacao).toBe("disponivel");
+      expect((await erroDe(lancarItem(db, atendente, { pedidoId, produtoId: p.id, quantidade: 1 }))).message).toMatch(/fora do horário/);
+      expect((await erroDe(reservarRodada(db, atendente, { pedidoId, rodadaId: antes.rodadaId }))).message).toMatch(/fora do horário/);
+      // O item lançado antes do horário acabar segue para a produção (decisão 0033, item 8).
+      await enviarRodada(db, atendente, { pedidoId, rodadaId: antes.rodadaId });
+    } finally {
+      await abrirSempre(db);
+    }
+  });
+
+  it("lote vencido não conta como livre para venda", async () => {
+    const creme = await ingrediente("Creme", "un");
+    const p = await produto();
+    await ficha({ tipo: "produto", produtoId: p.id }, [{ ingredienteId: creme, quantidade: "1" }]);
+    const u = await db.selectFrom("unidade").select(["id", "fuso_horario"]).where("id", "=", unidadeId).executeTakeFirstOrThrow();
+    try {
+      await db.updateTable("unidade").set({ fuso_horario: "Etc/GMT+12" }).where("id", "=", u.id).execute();
+      const hoje = (await sql<{ d: string }>`SELECT to_char(hoje_na_loja(), 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+      await registrarEntrada(db, gerente, { itens: [{ ingredienteId: creme, quantidade: "5", local: "em_uso", valorCentavos: 100, validade: hoje }] });
+      expect((await disp(p.id)).porcoes).toBe(5);
+      await db.updateTable("unidade").set({ fuso_horario: "Etc/GMT-14" }).where("id", "=", u.id).execute();
+      expect(await disp(p.id)).toMatchObject({ situacao: "esgotado", porcoes: 0 });
+    } finally {
+      await db.updateTable("unidade").set({ fuso_horario: u.fuso_horario }).where("id", "=", u.id).execute();
+    }
+  });
+});
