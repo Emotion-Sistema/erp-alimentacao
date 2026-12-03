@@ -3,6 +3,8 @@
 Lista viva do que depende do responsável. O Claude acrescenta e marca como feito.
 
 ## Agora (para começar)
+- [ ] 👉 Abrir o maestro (03/12/2026): chat novo no claude.ai/code neste repositório, colar o prompt P0 de `cerebro/frentes/prompts-maestro-e-obras.md` e dar o "ok" no plano do ciclo 1 da E11.
+- [ ] 👉 (Opcional) Parar os e-mails de falha do GitHub Actions: github.com → foto → Settings → Notifications → Actions → desmarcar Email. O maestro passa a vigiar o CI.
 - [x] Taxa de serviço: a casa não cobra; o sistema deixa ligar numa configuração (respondido em 25/11/2026)
 - [ ] Trazer os números reais das mesas (lugares já respondidos em 25/11/2026)
 - [x] 👉 Conferir o PR #4 e dar o "ok" para a E03 (feito em 14/11/2026).

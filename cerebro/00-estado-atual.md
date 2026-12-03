@@ -3,6 +3,7 @@
 Atualizado em: 03/12/2026
 
 ## Em que pé estamos
+- **Novo jeito de trabalhar (03/12/2026, decisão 0032, proposta):** maestro + até 2 obras + conferência. O responsável abre só o maestro (prompt P0 em `cerebro/frentes/prompts-maestro-e-obras.md`); o maestro abre as obras sozinho e junta um PR por vez. Manual `docs/06-maestro-e-obras.md`, quadro `cerebro/frentes/quadro-de-obras.md`. Só a E11 por enquanto. Falhas do CI até 03/12: 23 de 500, 12 de chats paralelos sem raia, o resto testes instáveis; aberto: `preferencias.spec.ts` (letra grande, 16px x 18px), pacote 2 do quadro.
 - **Novo visual "Balcão" (decisões 0028 e 0030), partes 1 a 4 feitas em 25/11/2026:** casca e acabamento iguais ao protótipo A; telas Produtos, Funcionários, Ingredientes, Estoque e Fichas no formato do protótipo; abas novas Mesas, Novo pedido e Produção; tema claro/escuro e letra normal/grande por pessoa (sol/lua no topo, "Letra grande" no menu da conta). Frente: `cerebro/frentes/visual-limpo.md`.
 - **Junção automática ligada (25/11/2026):** regra `main protegida` com testes obrigatórios; todo PR é aberto com auto-merge (squash). CI em 3 trabalhos paralelos (~3,5 min).
 - Fase: **E02 (fundação) feita** no PR #4: monorepositório, banco, login e permissões no
@@ -103,6 +104,7 @@ Tudo sobre um núcleo único. Detalhes em `docs/01-visao-e-escopo.md`.
 ## Histórico de sessões
 | Data | Assunto | Resultado | Diário |
 |---|---|---|---|
+| 03/12/2026 | Falhas do CI e trabalho em vários chats | Causas achadas; decisão 0032 (maestro e obras), skills `abrir-obra` e `conferencia-geral`, quadro e prompts | `diario/2026-12-03-maestro-e-obras.md` |
 | 18/11/2026 | Site emotionjf.com.br (planejamento) | RC-07 v2, ideias 8 a 10 (site, equipe, CMS, desconto de funcionário), sugestões S1 a S13 aprovadas com agenda, skill `pagina-publica`; sem código | `diario/2026-11-18-site-emotionjf.md` |
 | 17/11/2026 | E07 parte 2, PR 1: categorias e horários | PRs 51 e 52 juntados (horários, categorias, asterisco nos itens a confirmar) | `diario/2026-11-17-e07-parte2-horarios.md` |
 | 15/11/2026 | E07: cadastros (parte 1) | Ingredientes, fornecedores, conversões; PR 26 juntado; revisão aprovou na 3ª rodada | `diario/2026-11-15-e07-cadastros.md` |

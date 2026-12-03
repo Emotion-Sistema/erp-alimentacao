@@ -5,6 +5,9 @@ description: Gravar a síntese da conversa no cérebro do projeto e gerar o bloc
 
 # Encerrar sessão (síntese para o cérebro e passagem)
 
+> Se você foi aberto como OBRA ou CONFERÊNCIA (decisão 0032), NÃO use esta skill: atualize só o seu
+> diário dentro do PR e, se o contexto apertar, mande `BLOQUEIO: contexto` ao maestro.
+
 ## 1. Gravar no cérebro
 1. Crie `cerebro/diario/AAAA-MM-DD-assunto-curto.md` a partir de `cerebro/diario/_modelo.md`.
    Síntese, não transcrição: o que foi pedido, o que foi feito, o que foi decidido e por
