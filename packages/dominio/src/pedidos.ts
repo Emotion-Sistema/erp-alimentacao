@@ -21,7 +21,7 @@ import { Fracao } from "./fichas-comum";
 import { consumoDaFicha } from "./fichas";
 import { pode } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
-import { exigir, type Ator } from "./sessao";
+import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
 
 function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   const p = esquema.safeParse(dados);
@@ -228,9 +228,24 @@ export type ResultadoDoEnvio = {
   /** Itens que foram para a produção sem baixar estoque (sem ficha ou ficha com pendência). */
   /** O nome é o do produto (no combo, o da opção) ou o do adicional. */
   semBaixa: { pedidoItemId: number; produtoId: number; adicionalId: number | null; produto: string; motivo: "sem_ficha" | "ficha_pendente" }[];
+  /**
+   * Venda sem saldo liberada: quem liberou e o que faltou (só os nomes: quanto faltou fica no
+   * movimento de estoque para a contagem; dizer aqui revelaria o saldo a quem conta às cegas).
+   */
+  liberacao: { usuarioId: number; nome: string; faltaram: string[] } | null;
 };
 
-const esquemaEnviar = z.object({ pedidoId: id("Pedido não encontrado."), rodadaId: id("Rodada não encontrada.") }, { error: "Envio em formato inválido." }).strict();
+const esquemaEnviar = z
+  .object(
+    {
+      pedidoId: id("Pedido não encontrado."),
+      rodadaId: id("Rodada não encontrada."),
+      // Venda sem saldo liberada na hora: login e senha de quem libera (supervisor ou gerente).
+      liberacao: z.object({ login: z.string(), senha: z.string() }, { error: "Liberação em formato inválido." }).strict().optional(),
+    },
+    { error: "Envio em formato inválido." },
+  )
+  .strict();
 
 type ItemDaRodada = { id: number; produto_id: number; quantidade: number; escolha: Record<string, unknown>; observacao: string | null; cliente: string | null };
 
@@ -245,8 +260,9 @@ type Parte = { produtoId: number; tamanhoId: number | null; nome: string; tamanh
 export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown): Promise<ResultadoDoEnvio> {
   const quem = await quemLanca(db, ator);
   const d = validar(esquemaEnviar, dados);
+  const liberadoPor = d.liberacao ? await conferirQuemLibera(db, quem, d) : null;
   try {
-    return await enviarNaTransacao(db, quem, d);
+    return await enviarNaTransacao(db, quem, d, liberadoPor);
   } catch (e) {
     // Falta de insumo fica rastreável (RC-01 critério 7): a recusa vai para a auditoria.
     if (e instanceof ErroDeRegra && e.message.startsWith("Não dá para enviar"))
@@ -264,7 +280,42 @@ export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown)
   }
 }
 
-async function enviarNaTransacao(db: Banco, quem: Ator & { unidadeId: number }, d: z.infer<typeof esquemaEnviar>): Promise<ResultadoDoEnvio> {
+/**
+ * Quem libera a venda sem saldo digita login e senha (mesmo controle de tentativas do login) e tem de
+ * ter, na unidade do pedido, um cargo com `caixa.autorizar` (supervisor, gerente geral, dono,
+ * administrador). Pode ser a própria pessoa que lança, se tiver o cargo: digita a senha do mesmo jeito.
+ */
+async function conferirQuemLibera(db: Banco, quem: Ator & { unidadeId: number }, d: z.infer<typeof esquemaEnviar>): Promise<{ id: number; nome: string }> {
+  let u: { id: number; nome: string; login: string };
+  try {
+    u = await conferirLoginESenha(db, d.liberacao, { ip: quem.ip }, "caixa.autorizar");
+  } catch (e) {
+    // Senha errada não desconecta quem está lançando (não é a sessão dele).
+    if (e instanceof ErroDeRegra && e.codigo === "nao_autenticado") throw new ErroDeRegra("sem_permissao", "Login ou senha de quem libera incorretos.");
+    throw e;
+  }
+  const cargos = await cargosVigentes(db, u.id);
+  if (!cargos.some((c) => c.unidadeId === quem.unidadeId && pode(c.cargo, "caixa.autorizar"))) {
+    await auditar(db, {
+      usuarioId: u.id,
+      acao: "caixa.autorizar",
+      resultado: "recusado",
+      alvoTipo: "pedido_rodada",
+      alvoId: d.rodadaId,
+      detalhes: { motivo: "sem_cargo", pedidoId: d.pedidoId, pedidoPor: quem.usuarioId },
+      ip: quem.ip,
+    });
+    throw new ErroDeRegra("sem_permissao", "Só o supervisor ou o gerente desta loja libera venda sem saldo.");
+  }
+  return { id: u.id, nome: u.nome };
+}
+
+async function enviarNaTransacao(
+  db: Banco,
+  quem: Ator & { unidadeId: number },
+  d: z.infer<typeof esquemaEnviar>,
+  liberadoPor: { id: number; nome: string } | null,
+): Promise<ResultadoDoEnvio> {
   return db.transaction().execute(async (trx) => {
     const p = await travarPedido(trx, quem, d.pedidoId).catch(async (e: unknown) => {
       // Pedido fechado depois do envio: o reenvio ainda devolve o que foi enviado.
@@ -289,6 +340,8 @@ async function enviarNaTransacao(db: Banco, quem: Ator & { unidadeId: number }, 
         WHERE rodada_id = ${rodada.id} AND removido_em IS NULL ORDER BY id`.execute(trx)
     ).rows;
     if (itens.length === 0) throw new ErroDeRegra("dados_invalidos", "A rodada não tem itens para enviar.");
+    // Delivery é rígido (decisão 0006): só a loja física vende sem saldo com liberação.
+    if (liberadoPor && p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery não pode ser liberado sem saldo.");
 
     // 1. Preço aplicado (relido do banco) e as partes que vão para a produção.
     const partesDoItem = new Map<number, { partes: Parte[]; adicionais: { id: number; nome: string; quantidade: number }[]; produtoNome: string; combo: boolean }>();
@@ -375,10 +428,28 @@ async function enviarNaTransacao(db: Banco, quem: Ator & { unidadeId: number }, 
           origemId: String(p.id),
           motivo: "venda",
           mostrarSaldo: pode(quem.cargoAtivo, "estoque.desfazer"),
+          permitirFalta: liberadoPor !== null,
         });
         movimentoId = r.movimentoId;
+        if (liberadoPor && r.faltas.length) {
+          await sql`INSERT INTO pedido_rodada_liberacao (rodada_id, autorizado_por, faltas)
+            VALUES (${rodada.id}, ${liberadoPor.id}, ${JSON.stringify(r.faltas)}::jsonb)`.execute(trx);
+          await auditar(trx, {
+            usuarioId: liberadoPor.id,
+            acao: "caixa.autorizar",
+            resultado: "permitido",
+            alvoTipo: "pedido_rodada",
+            alvoId: rodada.id,
+            detalhes: { operacao: "venda_sem_saldo", pedidoId: p.id, pedidoPor: quem.usuarioId, movimentoId: r.movimentoId, faltas: r.faltas },
+            ip: quem.ip,
+          });
+        }
       } catch (e) {
-        if (e instanceof ErroDeRegra && e.message.startsWith("Sem saldo")) throw new ErroDeRegra("conflito", `Não dá para enviar: ${e.message.charAt(0).toLowerCase()}${e.message.slice(1)}`);
+        if (e instanceof ErroDeRegra && e.message.startsWith("Sem saldo"))
+          throw new ErroDeRegra(
+            "conflito",
+            `Não dá para enviar: ${e.message.charAt(0).toLowerCase()}${e.message.slice(1)}${p.canal === "loja" ? " O supervisor ou o gerente pode liberar com a senha." : ""}`,
+          );
         throw e;
       }
     }
@@ -483,6 +554,10 @@ async function resultadoGravado(trx: Banco, pedidoId: number, rodadaId: number):
     SELECT c.pedido_item_id AS item_id, c.produto_id, c.adicional_id, coalesce(a.nome, pr.nome) AS produto, c.sem_baixa AS motivo FROM pedido_item_consumo c
     JOIN pedido_item i ON i.id = c.pedido_item_id JOIN produto pr ON pr.id = c.produto_id LEFT JOIN adicional a ON a.id = c.adicional_id
     WHERE i.rodada_id = ${rodadaId} AND c.sem_baixa IS NOT NULL ORDER BY c.id`.execute(trx);
+  const lib = await sql<{ usuario_id: number; nome: string; faltaram: string[] }>`
+    SELECT l.autorizado_por AS usuario_id, u.nome,
+      (SELECT coalesce(jsonb_agg(f->>'nome' ORDER BY f->>'nome'), '[]') FROM jsonb_array_elements(l.faltas) f) AS faltaram
+    FROM pedido_rodada_liberacao l JOIN usuario u ON u.id = l.autorizado_por WHERE l.rodada_id = ${rodadaId}`.execute(trx);
   return {
     pedidoId,
     rodadaId,
@@ -491,6 +566,7 @@ async function resultadoGravado(trx: Banco, pedidoId: number, rodadaId: number):
     movimentoId: rod.movimento_id,
     tickets,
     semBaixa: sb.rows.map((x) => ({ pedidoItemId: x.item_id, produtoId: x.produto_id, adicionalId: x.adicional_id, produto: x.produto, motivo: x.motivo })),
+    liberacao: lib.rows[0] ? { usuarioId: lib.rows[0].usuario_id, nome: lib.rows[0].nome, faltaram: lib.rows[0].faltaram } : null,
   };
 }
 
