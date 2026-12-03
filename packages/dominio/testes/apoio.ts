@@ -1,4 +1,4 @@
-import { criarBanco, type Banco } from "@erp/banco";
+import { criarBanco, sql, type Banco } from "@erp/banco";
 import { TOTP } from "otpauth";
 import { confirmarSegundoFator, entrar, exigeSegundoFator, iniciarSegundoFator, semear, SENHA_DE_TESTE, type Ator } from "../src/index";
 
@@ -7,7 +7,30 @@ export function bancoDeTeste(): Banco {
 }
 
 export async function prepararDados(db: Banco) {
-  return semear(db);
+  const r = await semear(db);
+  await abrirSempre(db);
+  return r;
+}
+
+/** Volta a semana padrão do responsável (migração 0010) em todas as unidades: para testes de horário. */
+export async function semanaPadrao(db: Banco) {
+  await sql`UPDATE horario_unidade SET aberta = dia <> 1,
+    abre = CASE WHEN dia = 1 THEN NULL WHEN dia BETWEEN 2 AND 4 THEN time '10:00' ELSE time '09:00' END,
+    ultimo_pedido = CASE WHEN dia = 1 THEN NULL ELSE time '23:00' END,
+    fecha = CASE WHEN dia = 1 THEN NULL ELSE time '23:30' END`.execute(db);
+}
+
+/**
+ * Loja sempre aberta nos testes (todo dia, 00:00 às 24:00, sem data especial, horário de canal ou
+ * categoria nem pausa): o lançamento do pedido confere o horário de venda (E12) e os testes não podem
+ * depender do dia e da hora em que rodam. Quem testa horário monta o próprio estado depois disto.
+ */
+export async function abrirSempre(db: Banco) {
+  await sql`UPDATE horario_unidade SET aberta = true, abre = '00:00', ultimo_pedido = '24:00', fecha = '24:00'`.execute(db);
+  await sql`UPDATE horario_unidade_data SET ativo = false WHERE ativo`.execute(db);
+  await sql`UPDATE horario_venda SET modo = 'segue', inicio = NULL, fim = NULL WHERE modo <> 'segue'`.execute(db);
+  await sql`UPDATE horario_venda_data SET ativo = false WHERE ativo`.execute(db);
+  await sql`UPDATE pausa_venda SET encerrada_em = now(), encerrada_por = (SELECT id FROM usuario ORDER BY id LIMIT 1) WHERE encerrada_em IS NULL`.execute(db);
 }
 
 /** Segredos do segundo fator dos usuários de teste (configurados na primeira entrada). */

@@ -17,6 +17,9 @@ import { auditar } from "./auditoria";
 import { consumirNaTransacao, motorDoEstoque, type ItemDoConsumo } from "./estoque";
 import { q4DaFracao, q4DoBanco, textoQ4 } from "./estoque-comum";
 import { reservadoAtivo } from "./estoque-reserva-saldo";
+import { impedimentoDeVenda, margemOnlineDoItem } from "./disponibilidade";
+import { criarAviso } from "./avisos";
+import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { MESAS_DA_LOJA } from "./mesas";
 import { Fracao } from "./fichas-comum";
 import { consumoDaFicha } from "./fichas";
@@ -174,7 +177,10 @@ export async function lancarItem(db: Banco, ator: Ator | null, dados: unknown): 
       }
     }
     // Produto e escolhas válidos agora (fora de venda, tamanho ou adicional que não existe: recusa já).
-    await calcularPrecoDoItem(trx, d.produtoId, p.canal, d.escolha ?? {});
+    const preco = await calcularPrecoDoItem(trx, d.produtoId, p.canal, d.escolha ?? {});
+    // Horário de venda do canal e da categoria, e o "acabou" da produção (RC-09; decisão 0033).
+    const impede = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, [d.produtoId, ...preco.combo.map((c) => c.produtoId)]);
+    if (impede) throw new ErroDeRegra("conflito", impede);
     let rodada = (await sql<{ id: number; estado: string }>`SELECT id, estado FROM pedido_rodada WHERE pedido_id = ${p.id} AND estado <> 'enviada'`.execute(trx)).rows[0];
     if (!rodada) {
       const n = await sql<{ id: number; estado: string }>`
@@ -369,6 +375,9 @@ async function enviarNaTransacao(
 
     // 1 e 2. Preço aplicado (relido e gravado), partes da produção e consumo pela ficha.
     const { partesDoItem, tipos, linhas, paraBaixar, areaPadrao } = await montarConsumo(trx, p.canal, itens, true);
+    // "Acabou" marcado depois do lançamento: não vai para a produção (nem com liberação).
+    const acabou = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, [...partesDoItem.values()].flatMap((x) => x.partes.map((pt) => pt.produtoId)), { soAcabou: true });
+    if (acabou) throw new ErroDeRegra("conflito", `Não dá para enviar: ${acabou} Tire o item da rodada.`);
     // A reserva da rodada (pagamento online aguardando): convertida nesta baixa, não disputa com ela mesma.
     const reserva = await reservaAtiva(trx, rodada.id);
     let movimentoId: string | null = null;
@@ -400,6 +409,27 @@ async function enviarNaTransacao(
             detalhes: { operacao: "venda_sem_saldo", pedidoId: p.id, pedidoPor: quem.usuarioId, cargo: liberadoPor.cargo, movimentoId: r.movimentoId, faltas: r.faltas },
             ip: quem.ip,
           });
+          // RC-09: a venda autorizada sem saldo pede a contagem do item (o físico pode estar certo e o
+          // sistema errado). Um aviso para quem cuida de cada área.
+          const refs = (
+            await sql<{ id: number; ingrediente_id: number | null; preparo_id: number | null }>`
+              SELECT id, ingrediente_id, preparo_id FROM estoque_item WHERE id = ANY(${r.faltas.map((f) => f.itemId)}::int[])`.execute(trx)
+          ).rows;
+          const porArea = new Map<AreaEstoque, string[]>();
+          for (const f of r.faltas) {
+            const e = refs.find((x) => x.id === f.itemId);
+            const alvo = paraBaixar.find((b) => (e?.ingrediente_id != null ? b.ingredienteId === e.ingrediente_id : b.preparoId === e?.preparo_id));
+            const area: AreaEstoque = alvo?.area ?? "cozinha";
+            porArea.set(area, [...(porArea.get(area) ?? []), f.nome]);
+          }
+          for (const [area, nomes] of porArea)
+            await criarAviso(trx, {
+              unidadeId: quem.unidadeId,
+              paraCargos: quemCuidaDaArea(area),
+              tipo: "estoque.contar_venda_sem_saldo",
+              texto: `${liberadoPor.nome} liberou venda sem saldo no pedido ${p.id}. Conte: ${[...new Set(nomes)].join(", ")}.`.slice(0, 500),
+              dados: { pedidoId: p.id, rodadaId: rodada.id },
+            });
         }
       } catch (e) {
         if (e instanceof ErroDeRegra && e.message.startsWith("Sem saldo"))
@@ -593,7 +623,9 @@ export async function reservarRodada(db: Banco, ator: Ator | null, dados: unknow
       await sql<ItemDaRodada>`SELECT id, produto_id, quantidade, escolha, observacao, cliente FROM pedido_item WHERE rodada_id = ${rodada.id} AND removido_em IS NULL ORDER BY id`.execute(trx)
     ).rows;
     if (itens.length === 0) throw new ErroDeRegra("dados_invalidos", "A rodada não tem itens para reservar.");
-    const { paraBaixar } = await montarConsumo(trx, p.canal, itens, false);
+    const { paraBaixar, partesDoItem } = await montarConsumo(trx, p.canal, itens, false);
+    const impede = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, [...partesDoItem.values()].flatMap((x) => x.partes.map((pt) => pt.produtoId)));
+    if (impede) throw new ErroDeRegra("conflito", `Não dá para reservar: ${impede}`);
     const m = motorDoEstoque;
     const ids = await m.garantirItens(trx, paraBaixar);
     // Mesma ordem de travas da baixa (pedido, rodada, itens do estoque por id): sem impasse.
@@ -611,7 +643,10 @@ export async function reservarRodada(db: Banco, ator: Ator | null, dados: unknow
     const faltam: string[] = [];
     const linhas = [...somas.values()].filter((x) => x.q > 0n).sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area));
     for (const x of linhas) {
-      const livre = await livreParaVenda(trx, x.itemId, x.area);
+      // Delivery segura a margem de segurança do item (RC-09; decisão 0033).
+      const margem = p.canal === "delivery" ? await margemOnlineDoItem(trx, x.itemId) : 0n;
+      const bruto = await livreParaVenda(trx, x.itemId, x.area);
+      const livre = bruto > margem ? bruto - margem : 0n;
       if (livre < x.q) {
         const it = travados.get(x.itemId)!;
         faltam.push(mostrar ? `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade}, há ${textoQ4(livre)} ${it.unidade} livre)` : `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade})`);

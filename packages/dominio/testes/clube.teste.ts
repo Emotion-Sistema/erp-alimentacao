@@ -24,7 +24,7 @@ import {
   type Ator,
   type RegrasDoClube,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, prepararDados, semanaPadrao } from "./apoio";
 
 let db: Banco;
 let gerente: Ator;
@@ -406,6 +406,8 @@ describe("campanhas", () => {
   });
 
   it("só com a casa aberta: segunda (fechado), antes de abrir, no fechamento e em data especial fechada", async () => {
+    // Os testes abrem a loja o dia todo (apoio.ts); este precisa da semana do responsável.
+    await semanaPadrao(db);
     expect((await erroDe(campanha(await quando(1, 1, "15:00")))).message).toContain("fora do horário da casa");
     expect((await erroDe(campanha(await quando(1, 2, "09:59")))).message).toContain("fora do horário da casa");
     expect((await campanha(await quando(1, 2, "10:00"))).situacao).toBe("agendada");
