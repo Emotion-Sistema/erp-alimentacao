@@ -72,6 +72,8 @@ await boss.send(FILA_VALIDADE, null);
 let saindo = false;
 let voltaEmAndamento: Promise<void> = Promise.resolve();
 const ENTREGA_A_CADA_MS = 1000;
+// O mesmo erro (ex.: banco fora) vai ao log no máximo uma vez por minuto.
+let ultimoErro = { texto: "", em: 0 };
 async function voltaDaEntrega() {
   try {
     const e = await entregarOutbox(db);
@@ -79,7 +81,11 @@ async function voltaDaEntrega() {
     const r = await repetirEAlertar(db);
     if (r.repetidos + r.alertados > 0) log("info", "tickets sem confirmação da tela", r);
   } catch (erro) {
-    log("erro", "falha na entrega à produção", { erro: erro instanceof Error ? erro.message : String(erro) });
+    const texto = erro instanceof Error ? erro.message : String(erro);
+    if (texto !== ultimoErro.texto || Date.now() - ultimoErro.em > 60_000) {
+      log("erro", "falha na entrega à produção", { erro: texto });
+      ultimoErro = { texto, em: Date.now() };
+    }
   }
   setTimeout(() => {
     if (!saindo) voltaEmAndamento = voltaDaEntrega();
@@ -93,8 +99,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     if (saindo) return;
     saindo = true;
     log("info", `encerrando (${sinal}); terminando o que está em andamento`);
-    await boss.stop({ graceful: true, timeout: 20000 });
-    await voltaEmAndamento;
+    await Promise.all([boss.stop({ graceful: true, timeout: 20000 }), voltaEmAndamento]);
     await db.destroy();
     process.exit(0);
   });

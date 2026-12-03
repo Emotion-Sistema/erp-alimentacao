@@ -4,12 +4,14 @@
  *
  * O envio da rodada (pedidos.ts) grava o ticket e o evento `producao.ticket_criado` na outbox, na mesma
  * transação da baixa. Daqui para a frente nada mexe no estoque:
- * - `entregarOutbox` (worker): trata cada evento uma vez; para o ticket, registra a 1ª oferta e avisa
- *   as telas em tempo real (`pg_notify('producao_ticket', ...)`). Se o worker cai antes, o evento
- *   continua sem tratamento e é entregue quando ele volta (recuperação).
+ * - `entregarOutbox` (worker): o consumidor "producao" trata cada evento uma vez; registra a 1ª oferta
+ *   do ticket e avisa as telas em tempo real (`pg_notify('producao_ticket', ...)`). Se o worker cai
+ *   antes, o evento continua sem tratamento e é entregue quando ele volta (recuperação). Evento que dá
+ *   erro volta na vez seguinte; depois de 5 erros, desiste e avisa o supervisor.
  * - `repetirEAlertar` (worker): ticket que nenhuma tela confirmou é oferecido de novo, com o MESMO
- *   identificador, em intervalos crescentes; passado o prazo, avisa o supervisor e o gerente (um aviso
- *   por vez, com todos os tickets atrasados; cada ticket alerta uma vez só).
+ *   identificador, em intervalos crescentes, até 8 ofertas (depois a tela o acha na fila gravada ao
+ *   voltar). Ticket sem confirmação 30 s depois de criado alerta supervisor e gerente: no máximo um
+ *   aviso por unidade a cada 5 minutos; cada ticket alerta uma vez só.
  * - `confirmarTicketsRecebidos` (tela, pelo token da estação): "entregue ao terminal". Confirmar de novo
  *   (a tela recebeu a repetição) não muda nada.
  * - `filaDaEstacao` (tela): o que ela ainda não confirmou; é o que a tela busca ao voltar a conectar.
@@ -23,73 +25,108 @@ import { criarAviso } from "./avisos";
 import { ErroDeRegra } from "./erros";
 import { exigirEstacao } from "./estacao";
 
-/** Primeira repetição depois de 10 s; depois dobra, até 5 minutos entre uma e outra. */
+/** Primeira repetição 10 s depois da oferta; depois dobra, até 5 minutos entre uma e outra. */
 export const REPETIR_DEPOIS_S = 10;
 export const REPETIR_NO_MAXIMO_A_CADA_S = 300;
-/** Sem confirmação de nenhuma tela 30 s depois da 1ª oferta: alerta (RC-01 meta: chegar em 3 s). */
+/** Ofertas por ticket, contando a primeira (10+20+40+80+160+300+300 s: uns 15 minutos). */
+export const OFERTAS_NO_MAXIMO = 8;
+/** Sem confirmação de nenhuma tela 30 s depois de criado: alerta (RC-01 meta: chegar em 3 s). */
 export const ALERTAR_DEPOIS_S = 30;
-/** Ticket mais velho que isso não é mais repetido nem entra na fila da tela (o turno já acabou). */
+/** No máximo um alerta novo por unidade nesse intervalo; os atrasados de depois entram nele. */
+export const ALERTA_NO_MAXIMO_A_CADA_MIN = 5;
+/** Ticket ou evento mais velho que isso não é mais entregue, repetido nem mostrado (o turno acabou). */
 export const JANELA_HORAS = 12;
+/** Erros seguidos de um evento antes de desistir e avisar. */
+export const FALHAS_NO_MAXIMO = 5;
 /** Canal do aviso em tempo real às telas (a E14 escuta). */
 export const CANAL_DAS_TELAS = "producao_ticket";
 
+const CONSUMIDOR = "producao";
 const LOTE = 200;
 const CARGOS_DO_ALERTA = ["supervisor", "gerente_geral"] as const;
 export const TIPO_DO_ALERTA = "producao.ticket_nao_recebido";
+export const TIPO_DA_DESISTENCIA = "producao.entrega_falhou";
 
 const quando = (agora: Date | undefined) => agora?.toISOString() ?? null;
 
 /**
- * Trata os eventos da outbox ainda não tratados, do mais antigo para o mais novo, um por transação
- * (um evento com problema não segura os outros; ele volta na próxima vez).
+ * Trata os eventos de ticket ainda não tratados (das últimas 12 horas), do mais antigo para o mais novo,
+ * um por transação: um evento com problema não segura os outros.
  */
 export async function entregarOutbox(
   db: Banco,
   opcoes: { agora?: Date; limite?: number } = {},
-): Promise<{ entregues: number; semDestino: number; falhas: number }> {
+): Promise<{ entregues: number; falhas: number; desistidos: number }> {
   const agora = quando(opcoes.agora);
   const limite = Math.min(opcoes.limite ?? LOTE, LOTE);
-  const r = { entregues: 0, semDestino: 0, falhas: 0 };
+  const r = { entregues: 0, falhas: 0, desistidos: 0 };
   const pular: string[] = [];
   for (let i = 0; i < limite; i++) {
     let achou = false as boolean;
-    let eventoId = null as string | null;
+    let evento = null as { id: string; pedidoId: number | null } | null;
     try {
       await db.transaction().execute(async (trx) => {
-        const e = await sql<{ id: string; tipo: string; agregado_id: string }>`
-          SELECT e.id::text AS id, e.tipo, e.agregado_id FROM outbox_evento e
-          WHERE NOT EXISTS (SELECT 1 FROM outbox_tratado t WHERE t.evento_id = e.id)
+        const e = await sql<{ id: string; agregado_id: string; pedido_id: string | null }>`
+          SELECT e.id::text AS id, e.agregado_id, e.dados->>'pedidoId' AS pedido_id FROM outbox_evento e
+          WHERE e.tipo = 'producao.ticket_criado'
+            AND e.criado_em > coalesce(${agora}::timestamptz, now()) - make_interval(hours => ${JANELA_HORAS})
+            -- Subconsulta por linha (e não NOT EXISTS): o banco usa os índices em vez de ler toda a
+            -- outbox_tratado, que só cresce (medido: 5 ms com 200 mil eventos antigos e 3 mil do dia).
+            AND (SELECT 1 FROM outbox_tratado t WHERE t.consumidor = ${CONSUMIDOR} AND t.evento_id = e.id LIMIT 1) IS NULL
             AND NOT (e.id = ANY(${pular}::bigint[]))
-          ORDER BY e.id LIMIT 1
+          ORDER BY e.criado_em, e.id LIMIT 1
           FOR UPDATE OF e SKIP LOCKED`.execute(trx);
         const ev = e.rows[0];
         if (!ev) return;
         achou = true;
-        eventoId = ev.id;
-        const destino = ev.tipo === "producao.ticket_criado" ? "entregue" : "sem_destino";
+        evento = { id: ev.id, pedidoId: ev.pedido_id && /^\d{1,9}$/.test(ev.pedido_id) ? Number(ev.pedido_id) : null };
         // Reserva o evento: se outro worker já o tratou (entre a leitura e a trava), não faz nada.
         const reservado = await sql`
-          INSERT INTO outbox_tratado (evento_id, em, resultado)
-          VALUES (${ev.id}::bigint, coalesce(${agora}::timestamptz, clock_timestamp()), ${destino})
-          ON CONFLICT (evento_id) DO NOTHING RETURNING evento_id`.execute(trx);
+          INSERT INTO outbox_tratado (consumidor, evento_id, em, resultado)
+          VALUES (${CONSUMIDOR}, ${ev.id}::bigint, coalesce(${agora}::timestamptz, clock_timestamp()), 'entregue')
+          ON CONFLICT (consumidor, evento_id) DO NOTHING RETURNING evento_id`.execute(trx);
         if (reservado.rows.length === 0) return;
-        if (destino === "sem_destino") {
-          r.semDestino++;
-          return;
-        }
         await oferecer(trx, Number(ev.agregado_id), agora);
         r.entregues++;
       });
     } catch (erro) {
-      // Fica sem tratamento e volta na próxima execução; nesta, segue para os outros.
+      if (evento === null) throw erro; // nem achou o evento (banco fora?): o worker registra e tenta de novo
       r.falhas++;
-      if (eventoId !== null) pular.push(eventoId);
-      else throw erro;
+      pular.push(evento.id);
+      if (await registrarFalha(db, evento, erro, agora)) r.desistidos++;
       continue;
     }
     if (!achou) break;
   }
   return r;
+}
+
+/** Guarda o erro; no 5º, desiste do evento e avisa o supervisor. Devolve se desistiu agora. */
+async function registrarFalha(db: Banco, evento: { id: string; pedidoId: number | null }, erro: unknown, agora: string | null): Promise<boolean> {
+  const texto = (erro instanceof Error ? erro.message : String(erro)).slice(0, 500);
+  return db.transaction().execute(async (trx) => {
+    await sql`INSERT INTO outbox_falha (consumidor, evento_id, em, erro)
+      VALUES (${CONSUMIDOR}, ${evento.id}::bigint, coalesce(${agora}::timestamptz, clock_timestamp()), ${texto})`.execute(trx);
+    const n = await sql<{ n: number }>`SELECT count(*)::int AS n FROM outbox_falha WHERE consumidor = ${CONSUMIDOR} AND evento_id = ${evento.id}::bigint`.execute(trx);
+    if (n.rows[0]!.n < FALHAS_NO_MAXIMO) return false;
+    const desistiu = await sql`
+      INSERT INTO outbox_tratado (consumidor, evento_id, em, resultado)
+      VALUES (${CONSUMIDOR}, ${evento.id}::bigint, coalesce(${agora}::timestamptz, clock_timestamp()), 'falhou')
+      ON CONFLICT (consumidor, evento_id) DO NOTHING RETURNING evento_id`.execute(trx);
+    if (desistiu.rows.length === 0) return false;
+    const u = evento.pedidoId === null ? undefined : await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${evento.pedidoId}`.execute(trx);
+    const unidadeId = u?.rows[0]?.unidade_id;
+    if (unidadeId !== undefined)
+      await criarAviso(trx, {
+        unidadeId,
+        paraCargos: CARGOS_DO_ALERTA,
+        tipo: TIPO_DA_DESISTENCIA,
+        prioridade: "urgente",
+        texto: `O pedido ${evento.pedidoId} não pôde ser mandado à tela da produção (${FALHAS_NO_MAXIMO} tentativas com erro). Avise a cozinha de viva voz e chame o suporte.`,
+        dados: { eventoId: evento.id, pedidoId: evento.pedidoId },
+      });
+    return true;
+  });
 }
 
 /** Registra mais uma oferta do ticket às telas e avisa em tempo real (o aviso sai no commit). */
@@ -109,68 +146,91 @@ async function oferecer(trx: Banco, ticketId: number, agora: string | null): Pro
   await sql`SELECT pg_notify(${CANAL_DAS_TELAS}, ${JSON.stringify({ unidadeId: linha.unidade_id, ticketId, tentativa: linha.tentativa })})`.execute(trx);
 }
 
-type Pendente = { id: number; unidade_id: number; tentativas: number; ultima: Date; primeira: Date; alertado: boolean; rotulo: string; tipo: string };
+type Vencido = { id: number; unidade_id: number; repetir: boolean; alertar: boolean; rotulo: string; tipo: string };
 
 /**
- * Tickets oferecidos que nenhuma tela confirmou: repete os que já esperaram o intervalo e alerta os
- * que passaram do prazo. Uma execução por vez (trava); duas juntas não repetem nem alertam em dobro.
+ * Tickets recentes que nenhuma tela confirmou: repete os que já esperaram o intervalo e alerta os que
+ * passaram do prazo. A consulta já traz só os vencidos (de todas as unidades), em lotes até acabar.
+ * Uma execução por vez (trava); duas juntas não repetem nem alertam em dobro.
  */
 export async function repetirEAlertar(db: Banco, opcoes: { agora?: Date } = {}): Promise<{ repetidos: number; alertados: number }> {
   const agora = quando(opcoes.agora);
-  return db.transaction().execute(async (trx) => {
-    await sql`SELECT pg_advisory_xact_lock(hashtext('producao:repetir_entregas'))`.execute(trx);
-    const r = await sql<Pendente>`
-      SELECT t.id, p.unidade_id, max(e.tentativa)::int AS tentativas, max(e.em) AS ultima, min(e.em) AS primeira,
-        EXISTS (SELECT 1 FROM producao_ticket_alerta a WHERE a.ticket_id = t.id) AS alertado,
-        CASE p.tipo WHEN 'mesa' THEN 'Mesa ' || p.mesa WHEN 'balcao' THEN 'Balcão' ELSE 'Retirada' END
-          || ' (pedido ' || p.id || ')' AS rotulo,
-        tp.nome AS tipo
-      FROM producao_ticket t
-      JOIN producao_ticket_envio e ON e.ticket_id = t.id
-      JOIN pedido_rodada ro ON ro.id = t.rodada_id
-      JOIN pedido p ON p.id = ro.pedido_id
-      JOIN tipo_producao tp ON tp.id = t.tipo_producao_id
-      WHERE t.criado_em > coalesce(${agora}::timestamptz, clock_timestamp()) - make_interval(hours => ${JANELA_HORAS})
-        AND NOT EXISTS (SELECT 1 FROM producao_ticket_recebido rc WHERE rc.ticket_id = t.id)
-      GROUP BY t.id, p.id, tp.nome
-      ORDER BY t.id
-      LIMIT ${LOTE}`.execute(trx);
-    const agoraMs = opcoes.agora?.getTime() ?? (await agoraDoBanco(trx));
-    let repetidos = 0;
-    for (const p of r.rows) {
-      const intervalo = Math.min(REPETIR_DEPOIS_S * 2 ** (p.tentativas - 1), REPETIR_NO_MAXIMO_A_CADA_S) * 1000;
-      if (agoraMs - new Date(p.ultima).getTime() >= intervalo) {
-        await oferecer(trx, p.id, agora);
-        repetidos++;
+  const total = { repetidos: 0, alertados: 0 };
+  for (let volta = 0; volta < 20; volta++) {
+    const lote = await db.transaction().execute(async (trx) => {
+      await sql`SELECT pg_advisory_xact_lock(hashtext('producao:repetir_entregas'))`.execute(trx);
+      const r = await sql<Vencido>`
+        WITH agora AS (SELECT coalesce(${agora}::timestamptz, now()) AS t),
+        pendentes AS (
+          SELECT t.id, p.unidade_id, t.criado_em,
+            (SELECT max(e.tentativa) FROM producao_ticket_envio e WHERE e.ticket_id = t.id) AS ofertas,
+            (SELECT max(e.em) FROM producao_ticket_envio e WHERE e.ticket_id = t.id) AS ultima,
+            EXISTS (SELECT 1 FROM producao_ticket_alerta a WHERE a.ticket_id = t.id) AS alertado,
+            CASE p.tipo WHEN 'mesa' THEN 'Mesa ' || p.mesa WHEN 'balcao' THEN 'Balcão' ELSE 'Retirada' END
+              || ' (pedido ' || p.id || ')' AS rotulo,
+            tp.nome AS tipo
+          FROM producao_ticket t
+          JOIN pedido_rodada ro ON ro.id = t.rodada_id
+          JOIN pedido p ON p.id = ro.pedido_id
+          JOIN tipo_producao tp ON tp.id = t.tipo_producao_id
+          WHERE t.criado_em > (SELECT t FROM agora) - make_interval(hours => ${JANELA_HORAS})
+            AND NOT EXISTS (SELECT 1 FROM producao_ticket_recebido rc WHERE rc.ticket_id = t.id)
+        ), marcados AS (
+          SELECT *,
+            (ofertas IS NOT NULL AND ofertas < ${OFERTAS_NO_MAXIMO}
+              AND ultima + make_interval(secs => least(${REPETIR_DEPOIS_S} * 2 ^ (ofertas - 1), ${REPETIR_NO_MAXIMO_A_CADA_S})) <= (SELECT t FROM agora)) AS repetir,
+            (NOT alertado AND criado_em <= (SELECT t FROM agora) - make_interval(secs => ${ALERTAR_DEPOIS_S})) AS alertar
+          FROM pendentes
+        )
+        SELECT id, unidade_id, repetir, alertar, rotulo, tipo FROM marcados WHERE repetir OR alertar
+        ORDER BY id LIMIT ${LOTE}`.execute(trx);
+      let repetidos = 0;
+      for (const p of r.rows)
+        if (p.repetir) {
+          await oferecer(trx, p.id, agora);
+          repetidos++;
+        }
+      const atrasados = r.rows.filter((p) => p.alertar);
+      const porUnidade = new Map<number, Vencido[]>();
+      for (const p of atrasados) porUnidade.set(p.unidade_id, [...(porUnidade.get(p.unidade_id) ?? []), p]);
+      for (const [unidadeId, lista] of porUnidade) {
+        const avisoId = (await alertaRecente(trx, unidadeId, agora)) ?? (await novoAlerta(trx, unidadeId, lista));
+        for (const p of lista)
+          await sql`INSERT INTO producao_ticket_alerta (ticket_id, aviso_id, em)
+            VALUES (${p.id}, ${avisoId}::bigint, coalesce(${agora}::timestamptz, clock_timestamp()))`.execute(trx);
       }
-    }
-    const atrasados = r.rows.filter((p) => !p.alertado && agoraMs - new Date(p.primeira).getTime() >= ALERTAR_DEPOIS_S * 1000);
-    const porUnidade = new Map<number, Pendente[]>();
-    for (const p of atrasados) porUnidade.set(p.unidade_id, [...(porUnidade.get(p.unidade_id) ?? []), p]);
-    for (const [unidadeId, lista] of porUnidade) {
-      const nomes = lista.slice(0, 5).map((p) => `${p.rotulo}, ${p.tipo}`);
-      const resto = lista.length > 5 ? ` e mais ${lista.length - 5}` : "";
-      const avisoId = await criarAviso(trx, {
-        unidadeId,
-        paraCargos: CARGOS_DO_ALERTA,
-        tipo: TIPO_DO_ALERTA,
-        prioridade: "urgente",
-        texto:
-          `${lista.length === 1 ? "Um pedido não chegou" : `${lista.length} pedidos não chegaram`} à tela da produção em ${ALERTAR_DEPOIS_S} segundos: ` +
-          `${nomes.join("; ")}${resto}. Confira se o tablet está ligado e conectado; o sistema continua tentando.`,
-        dados: { ticketIds: lista.map((p) => p.id) },
-      });
-      for (const p of lista)
-        await sql`INSERT INTO producao_ticket_alerta (ticket_id, aviso_id, em)
-          VALUES (${p.id}, ${avisoId}::bigint, coalesce(${agora}::timestamptz, clock_timestamp()))`.execute(trx);
-    }
-    return { repetidos, alertados: atrasados.length };
-  });
+      return { repetidos, alertados: atrasados.length, cheio: r.rows.length === LOTE };
+    });
+    total.repetidos += lote.repetidos;
+    total.alertados += lote.alertados;
+    if (!lote.cheio) break;
+  }
+  return total;
 }
 
-async function agoraDoBanco(trx: Banco): Promise<number> {
-  const r = await sql<{ agora: Date }>`SELECT clock_timestamp() AS agora`.execute(trx);
-  return new Date(r.rows[0]!.agora).getTime();
+/** Alerta da unidade criado nos últimos 5 minutos: os atrasados novos entram nele (sem outro aviso). */
+async function alertaRecente(trx: Banco, unidadeId: number, agora: string | null): Promise<string | null> {
+  const r = await sql<{ id: string }>`
+    SELECT id::text AS id FROM aviso
+    WHERE unidade_id = ${unidadeId} AND tipo = ${TIPO_DO_ALERTA} AND natureza = 'operacional'
+      AND criado_em > coalesce(${agora}::timestamptz, now()) - make_interval(mins => ${ALERTA_NO_MAXIMO_A_CADA_MIN})
+    ORDER BY id DESC LIMIT 1`.execute(trx);
+  return r.rows[0]?.id ?? null;
+}
+
+async function novoAlerta(trx: Banco, unidadeId: number, lista: Vencido[]): Promise<string> {
+  const nomes = lista.slice(0, 5).map((p) => `${p.rotulo}, ${p.tipo}`);
+  const resto = lista.length > 5 ? ` e mais ${lista.length - 5}` : "";
+  return criarAviso(trx, {
+    unidadeId,
+    paraCargos: CARGOS_DO_ALERTA,
+    tipo: TIPO_DO_ALERTA,
+    prioridade: "urgente",
+    texto:
+      `${lista.length === 1 ? "Um pedido não chegou" : `${lista.length} pedidos não chegaram`} à tela da produção em ${ALERTAR_DEPOIS_S} segundos: ` +
+      `${nomes.join("; ")}${resto}. Confira se o tablet está ligado e conectado; o sistema continua tentando.`,
+    dados: { ticketIds: lista.map((p) => p.id) },
+  });
 }
 
 const MAIOR_ID = 2_147_483_647;
@@ -239,7 +299,7 @@ export async function filaDaEstacao(db: Banco, token: string | null | undefined)
     JOIN pedido p ON p.id = ro.pedido_id
     JOIN tipo_producao tp ON tp.id = t.tipo_producao_id
     WHERE p.unidade_id = ${e.unidade_id}
-      AND t.criado_em > clock_timestamp() - make_interval(hours => ${JANELA_HORAS})
+      AND t.criado_em > now() - make_interval(hours => ${JANELA_HORAS})
       AND NOT EXISTS (SELECT 1 FROM producao_ticket_recebido rc WHERE rc.ticket_id = t.id AND rc.estacao_id = ${e.id})
     ORDER BY t.id
     LIMIT ${LOTE}`.execute(db);

@@ -374,7 +374,7 @@ export const filaEstacao = seguro(async (req) => json({ tickets: await filaDaEst
 
 /** A tela confirma que recebeu ("entregue ao terminal"); confirmar de novo não muda nada. */
 export const ticketsRecebidosEstacao = seguro(async (req) =>
-  json(await confirmarTicketsRecebidos(obterBanco(), tokenDaEstacao(req), await corpoJson(req))),
+  json(await confirmarTicketsRecebidos(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 8 * 1024, "Lista de tickets inválida."))),
 );
 
 export const sairEstacao = seguro(async (req) => {

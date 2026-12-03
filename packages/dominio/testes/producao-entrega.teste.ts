@@ -11,6 +11,8 @@ import {
   ALERTAR_DEPOIS_S,
   cadastrarEstacao,
   CANAL_DAS_TELAS,
+  FALHAS_NO_MAXIMO,
+  OFERTAS_NO_MAXIMO,
   confirmarTicketsRecebidos,
   entregarOutbox,
   enviarRodada,
@@ -25,6 +27,7 @@ import {
   salvarIngrediente,
   salvarProduto,
   salvarTipoDeProducao,
+  TIPO_DA_DESISTENCIA,
   TIPO_DO_ALERTA,
   type Ator,
 } from "../src/index";
@@ -87,6 +90,22 @@ const movimentosDoPedido = (pedidoId: number) => conta(sql<{ n: string }>`SELECT
 const ticketsDoPedido = (pedidoId: number) =>
   conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId}`);
 const mais = (d: Date, s: number) => new Date(new Date(d).getTime() + s * 1000);
+const criadoEm = async (ticketId: number) => (await sql<{ em: Date }>`SELECT criado_em AS em FROM producao_ticket WHERE id = ${ticketId}`.execute(db)).rows[0]!.em;
+async function outraUnidade(nomeBase: string) {
+  const empresa = await db.selectFrom("empresa").select("id").executeTakeFirstOrThrow();
+  return (await db.insertInto("unidade").values({ empresa_id: empresa.id, nome: `${nomeBase} ${sufixo}` }).returning("id").executeTakeFirstOrThrow()).id;
+}
+/** Tickets direto no banco (sem itens), numa unidade, para testar volume. */
+async function ticketsNaUnidade(unidadeId: number, quantos: number, oferecidos: boolean): Promise<number[]> {
+  const pedidos = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, aberto_por)
+    SELECT ${unidadeId}, 'balcao', ${gerente.usuarioId} FROM generate_series(1, ${quantos}) RETURNING id`.execute(db)).rows.map((x) => x.id);
+  const rodadas = (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por)
+    SELECT unnest(${pedidos}::int[]), 1, ${gerente.usuarioId} RETURNING id`.execute(db)).rows.map((x) => x.id);
+  const tickets = (await sql<{ id: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id)
+    SELECT unnest(${rodadas}::int[]), ${chapa} RETURNING id`.execute(db)).rows.map((x) => x.id);
+  if (oferecidos) await sql`INSERT INTO producao_ticket_envio (ticket_id, tentativa) SELECT unnest(${tickets}::int[]), 1`.execute(db);
+  return tickets.sort((a, b) => a - b);
+}
 
 describe("entrega à produção (RC-01 critério 5)", () => {
   it("queda depois de gravar e antes de entregar: o ticket já está na fila gravada e é entregue quando o worker volta", async () => {
@@ -113,9 +132,11 @@ describe("entrega à produção (RC-01 critério 5)", () => {
     for (const id of r.ids) expect(await envios(id)).toHaveLength(1);
     const tratados = await conta(sql<{ n: string }>`
       SELECT count(*)::text AS n FROM outbox_tratado t JOIN outbox_evento e ON e.id = t.evento_id
-      WHERE (e.tipo = 'producao.ticket_criado' AND e.agregado_id = ANY(${r.ids.map(String)}::text[]) AND t.resultado = 'entregue')
-         OR (e.tipo = 'pedido.rodada_enviada' AND e.agregado_id = ${String(r.rodadaId)} AND t.resultado = 'sem_destino')`);
-    expect(tratados).toBe(3);
+      WHERE t.consumidor = 'producao' AND e.tipo = 'producao.ticket_criado' AND e.agregado_id = ANY(${r.ids.map(String)}::text[]) AND t.resultado = 'entregue'`);
+    expect(tratados).toBe(2);
+    // O evento da rodada não é deste consumidor: fica livre para os próximos (fiscal, painel...).
+    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM outbox_tratado t JOIN outbox_evento e ON e.id = t.evento_id
+      WHERE e.tipo = 'pedido.rodada_enviada' AND e.agregado_id = ${String(r.rodadaId)}`)).toBe(0);
     expect(await movimentosDoPedido(r.pedidoId)).toBe(1);
     expect(await ticketsDoPedido(r.pedidoId)).toBe(2);
   });
@@ -145,32 +166,96 @@ describe("entrega à produção (RC-01 critério 5)", () => {
     expect(await ticketsDoPedido(r.pedidoId)).toBe(2);
   });
 
-  it("sem confirmação em 30 s: alerta supervisor e gerente uma vez, com todos os atrasados num aviso só", async () => {
+  it("sem confirmação 30 s depois de criado: alerta supervisor e gerente da unidade, uma vez por ticket", async () => {
     const a = await enviarPedido();
     const b = await enviarPedido();
     await entregarOutbox(db);
     const todos = [...a.ids, ...b.ids];
-    const ultimo = (await envios(todos[todos.length - 1]!))[0]!.em;
     const alertas = () =>
       sql<{ ticket_id: number; aviso_id: string }>`SELECT ticket_id, aviso_id::text FROM producao_ticket_alerta WHERE ticket_id = ANY(${todos}::int[]) ORDER BY ticket_id`.execute(db);
-    // Antes do prazo, nada.
-    const primeiro = (await envios(todos[0]!))[0]!.em;
-    await repetirEAlertar(db, { agora: mais(primeiro, ALERTAR_DEPOIS_S - 5) });
+    // Antes do prazo (contado da criação do ticket), nada.
+    await repetirEAlertar(db, { agora: mais(await criadoEm(todos[0]!), ALERTAR_DEPOIS_S - 5) });
     expect((await alertas()).rows).toEqual([]);
     // Um dos tickets foi confirmado a tempo: não entra no alerta.
     await confirmarTicketsRecebidos(db, tela2.token, { ticketIds: [a.ids[0]!] });
+    const ultimo = await criadoEm(todos[todos.length - 1]!);
     await repetirEAlertar(db, { agora: mais(ultimo, ALERTAR_DEPOIS_S + 1) });
     const linhas = (await alertas()).rows;
     expect(linhas.map((l) => l.ticket_id)).toEqual(todos.filter((t) => t !== a.ids[0]).sort((x, y) => x - y));
     expect(new Set(linhas.map((l) => l.aviso_id)).size).toBe(1);
     const aviso = await db.selectFrom("aviso").selectAll().where("id", "=", linhas[0]!.aviso_id).executeTakeFirstOrThrow();
-    expect(aviso).toMatchObject({ tipo: TIPO_DO_ALERTA, prioridade: "urgente", natureza: "operacional" });
+    expect(aviso).toMatchObject({ tipo: TIPO_DO_ALERTA, prioridade: "urgente", natureza: "operacional", unidade_id: gerente.unidadeId });
     expect([...aviso.para_cargos].sort()).toEqual(["gerente_geral", "supervisor"]);
-    expect(aviso.texto).toMatch(/pedidos não chegaram à tela da produção/);
-    expect(aviso.texto).toContain(`pedido ${b.pedidoId}`);
+    expect(aviso.texto).toMatch(/não cheg(ou|aram) à tela da produção/);
     // De novo: não alerta outra vez os mesmos tickets.
     await repetirEAlertar(db, { agora: mais(ultimo, ALERTAR_DEPOIS_S + 120) });
     expect((await alertas()).rows).toEqual(linhas);
+  });
+
+  it("ticket que nunca foi oferecido (worker parado) também alerta; alertas novos da unidade em 5 min entram no mesmo aviso", async () => {
+    const u = await outraUnidade("Filial A");
+    const [t1] = await ticketsNaUnidade(u, 1, false);
+    await repetirEAlertar(db, { agora: mais(await criadoEm(t1!), ALERTAR_DEPOIS_S + 1) });
+    const [t2] = await ticketsNaUnidade(u, 1, false);
+    await repetirEAlertar(db, { agora: mais(await criadoEm(t2!), ALERTAR_DEPOIS_S + 1) });
+    const r = await sql<{ ticket_id: number; aviso_id: string }>`SELECT ticket_id, aviso_id::text FROM producao_ticket_alerta WHERE ticket_id IN (${t1}, ${t2})`.execute(db);
+    expect(r.rows).toHaveLength(2);
+    expect(r.rows[0]!.aviso_id).toBe(r.rows[1]!.aviso_id);
+    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM aviso WHERE unidade_id = ${u} AND tipo = ${TIPO_DO_ALERTA}`)).toBe(1);
+    // Sem oferta não há repetição (quem oferece primeiro é a outbox).
+    expect(await envios(t1!)).toEqual([]);
+  });
+
+  it("muitos pendentes noutra unidade não seguram o alerta e a repetição desta (lotes até acabar)", async () => {
+    const u = await outraUnidade("Filial B");
+    const muitos = await ticketsNaUnidade(u, 450, true);
+    const r = await enviarPedido();
+    await entregarOutbox(db);
+    const agora = mais(await criadoEm(r.ids[r.ids.length - 1]!), ALERTAR_DEPOIS_S + 1);
+    await repetirEAlertar(db, { agora });
+    for (const id of r.ids) {
+      expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM producao_ticket_alerta WHERE ticket_id = ${id}`)).toBe(1);
+      expect((await envios(id)).length).toBeGreaterThanOrEqual(2);
+    }
+    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM producao_ticket_alerta WHERE ticket_id = ANY(${muitos}::int[])`)).toBe(450);
+    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM producao_ticket_envio WHERE ticket_id = ANY(${muitos}::int[]) AND tentativa = 2`)).toBe(450);
+    // O aviso de cada unidade fica na sua unidade.
+    const a = await sql<{ unidade_id: number }>`SELECT DISTINCT v.unidade_id FROM producao_ticket_alerta x JOIN aviso v ON v.id = x.aviso_id WHERE x.ticket_id = ANY(${muitos}::int[])`.execute(db);
+    expect(a.rows).toEqual([{ unidade_id: u }]);
+  });
+
+  it("repetição: intervalo dobra até 5 minutos e para em 8 ofertas; ticket fora da janela de 12 h não volta", async () => {
+    const u = await outraUnidade("Filial C");
+    const [t] = await ticketsNaUnidade(u, 1, true);
+    let ultima = (await envios(t!))[0]!.em;
+    const esperas: number[] = [];
+    for (let i = 2; i <= OFERTAS_NO_MAXIMO; i++) {
+      const espera = Math.min(10 * 2 ** (i - 2), 300);
+      await repetirEAlertar(db, { agora: mais(ultima, espera - 1) });
+      expect(await envios(t!), `oferta ${i} antes da hora`).toHaveLength(i - 1);
+      // +1 ms: o banco guarda microssegundos e a data do JavaScript, milissegundos.
+      await repetirEAlertar(db, { agora: mais(ultima, espera + 0.001) });
+      const lista = await envios(t!);
+      expect(lista, `oferta ${i}`).toHaveLength(i);
+      esperas.push(Math.round((new Date(lista[i - 1]!.em).getTime() - new Date(ultima).getTime()) / 1000));
+      ultima = lista[i - 1]!.em;
+    }
+    expect(esperas).toEqual([10, 20, 40, 80, 160, 300, 300]);
+    await repetirEAlertar(db, { agora: mais(ultima, 3600) });
+    expect(await envios(t!)).toHaveLength(OFERTAS_NO_MAXIMO);
+    // Ainda na fila gravada da tela? Só da unidade dela: aqui, outra unidade, então confere direto a janela.
+    const [velho] = await ticketsNaUnidade(u, 1, true);
+    await repetirEAlertar(db, { agora: mais(await criadoEm(velho!), 13 * 3600) });
+    expect(await envios(velho!)).toHaveLength(1);
+    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM producao_ticket_alerta WHERE ticket_id = ${velho}`)).toBe(0);
+  });
+
+  it("evento de fora da janela de 12 h não é entregue (o worker que volta dias depois não despeja tickets velhos)", async () => {
+    const r = await enviarPedido();
+    await entregarOutbox(db, { agora: mais(await criadoEm(r.ids[0]!), 13 * 3600) });
+    for (const id of r.ids) expect(await envios(id)).toEqual([]);
+    await entregarOutbox(db);
+    for (const id of r.ids) expect(await envios(id)).toHaveLength(1);
   });
 
   it("duas execuções do worker ao mesmo tempo: cada evento é tratado uma vez e cada repetição sai uma vez", async () => {
@@ -183,15 +268,28 @@ describe("entrega à produção (RC-01 critério 5)", () => {
     expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM producao_ticket_alerta WHERE ticket_id = ANY(${r.ids}::int[])`)).toBe(0);
   });
 
-  it("evento com problema não segura os outros e volta na próxima vez", async () => {
+  it("evento com problema não segura os outros, volta na próxima vez e, depois de 5 erros, desiste e avisa", async () => {
+    const r = await enviarPedido();
+    await entregarOutbox(db);
     // Evento que aponta para um ticket que não existe (não acontece no sistema; simula uma falha).
     const ruim = (await sql<{ id: string }>`
-      INSERT INTO outbox_evento (tipo, agregado, agregado_id) VALUES ('producao.ticket_criado', 'producao_ticket', ${`999999${n}`}) RETURNING id::text`.execute(db)).rows[0]!.id;
-    const r = await enviarPedido();
+      INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados)
+      VALUES ('producao.ticket_criado', 'producao_ticket', ${`999999${n}`}, ${JSON.stringify({ pedidoId: r.pedidoId })}::jsonb) RETURNING id::text`.execute(db)).rows[0]!.id;
+    const outro = await enviarPedido();
     const res = await entregarOutbox(db);
-    expect(res.falhas).toBeGreaterThanOrEqual(1);
-    for (const id of r.ids) expect(await envios(id)).toHaveLength(1);
-    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM outbox_tratado WHERE evento_id = ${ruim}::bigint`)).toBe(0);
+    expect(res).toMatchObject({ falhas: 1, desistidos: 0 });
+    for (const id of outro.ids) expect(await envios(id)).toHaveLength(1);
+    const tratado = () => sql<{ resultado: string }>`SELECT resultado FROM outbox_tratado WHERE evento_id = ${ruim}::bigint`.execute(db);
+    expect((await tratado()).rows).toEqual([]);
+    for (let i = 2; i < FALHAS_NO_MAXIMO; i++) expect(await entregarOutbox(db)).toMatchObject({ falhas: 1, desistidos: 0 });
+    expect(await entregarOutbox(db)).toMatchObject({ falhas: 1, desistidos: 1 });
+    expect((await tratado()).rows).toEqual([{ resultado: "falhou" }]);
+    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM outbox_falha WHERE evento_id = ${ruim}::bigint`)).toBe(FALHAS_NO_MAXIMO);
+    const aviso = await db.selectFrom("aviso").selectAll().where("tipo", "=", TIPO_DA_DESISTENCIA).where((eb) => eb(sql`dados->>'eventoId'`, "=", ruim)).executeTakeFirstOrThrow();
+    expect(aviso).toMatchObject({ prioridade: "urgente", unidade_id: gerente.unidadeId });
+    expect(aviso.texto).toContain(`pedido ${r.pedidoId}`);
+    // Desistiu: não tenta mais.
+    expect(await entregarOutbox(db)).toMatchObject({ falhas: 0 });
   });
 });
 
@@ -213,11 +311,7 @@ describe("a tela (token da estação)", () => {
     for (const dados of [{}, { ticketIds: [] }, { ticketIds: ["1"] }, { ticketIds: [0] }, { ticketIds: Array.from({ length: 201 }, (_, i) => i + 1) }])
       expect((await erroDe(confirmarTicketsRecebidos(db, tela1.token, dados))).codigo).toBe("dados_invalidos");
     // Ticket de outra unidade: não confirma (responde como se não existisse).
-    const empresa = await db.selectFrom("empresa").select("id").executeTakeFirstOrThrow();
-    const u = await db.insertInto("unidade").values({ empresa_id: empresa.id, nome: `Filial E ${sufixo}` }).returning("id").executeTakeFirstOrThrow();
-    const outro = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, aberto_por) VALUES (${u.id}, 'balcao', ${gerente.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
-    const rodada = (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${outro}, 1, ${gerente.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
-    const ticket = (await sql<{ id: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id) VALUES (${rodada}, ${chapa}) RETURNING id`.execute(db)).rows[0]!.id;
+    const [ticket] = await ticketsNaUnidade(await outraUnidade("Filial E"), 1, false);
     expect((await confirmarTicketsRecebidos(db, tela1.token, { ticketIds: [ticket] })).confirmados).toEqual([]);
     expect((await filaDaEstacao(db, tela1.token)).map((t) => t.id)).not.toContain(ticket);
     // Estação revogada não confirma mais.
@@ -233,6 +327,7 @@ describe("a tela (token da estação)", () => {
     for (const q of [
       sql`UPDATE producao_ticket_envio SET tentativa = 9 WHERE ticket_id = ${r.ids[0]}`,
       sql`DELETE FROM producao_ticket_recebido WHERE ticket_id = ${r.ids[0]}`,
+      sql`TRUNCATE outbox_falha`,
       sql`DELETE FROM outbox_tratado WHERE evento_id = (SELECT id FROM outbox_evento WHERE agregado_id = ${String(r.ids[0])} AND tipo = 'producao.ticket_criado')`,
       sql`TRUNCATE producao_ticket_alerta`,
     ])

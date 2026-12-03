@@ -5,12 +5,29 @@
 -- repete com o MESMO identificador enquanto nenhuma tela confirmar e alerta o supervisor. A tela que
 -- volta a conectar busca a fila gravada. Nada disso mexe no estoque: a baixa já foi feita no envio.
 
--- O worker já tratou o evento. A chave primária garante uma vez só, mesmo com dois workers.
+-- O consumidor já tratou o evento. A chave primária garante uma vez só por consumidor, mesmo com dois
+-- workers. Cada consumidor (hoje só "producao"; depois fiscal, delivery...) tem a sua marca.
+-- "falhou": desistiu depois de várias tentativas e avisou o supervisor.
 CREATE TABLE outbox_tratado (
-  evento_id bigint PRIMARY KEY REFERENCES outbox_evento (id),
-  em        timestamptz NOT NULL DEFAULT clock_timestamp(),
-  resultado text NOT NULL CHECK (resultado IN ('entregue', 'sem_destino'))
+  consumidor text NOT NULL CHECK (consumidor ~ '^[a-z_]{2,30}$'),
+  evento_id  bigint NOT NULL REFERENCES outbox_evento (id),
+  em         timestamptz NOT NULL DEFAULT clock_timestamp(),
+  resultado  text NOT NULL CHECK (resultado IN ('entregue', 'falhou')),
+  PRIMARY KEY (consumidor, evento_id)
 );
+
+-- Cada tentativa que deu erro (o evento volta na vez seguinte, até o limite).
+CREATE TABLE outbox_falha (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  consumidor text NOT NULL,
+  evento_id  bigint NOT NULL REFERENCES outbox_evento (id),
+  em         timestamptz NOT NULL DEFAULT clock_timestamp(),
+  erro       text NOT NULL CHECK (length(erro) <= 500)
+);
+CREATE INDEX outbox_falha_evento ON outbox_falha (consumidor, evento_id);
+
+-- O worker procura só os eventos recentes do tipo que consome (a outbox só cresce: RC-17).
+CREATE INDEX outbox_evento_tipo_criado ON outbox_evento (tipo, criado_em);
 
 -- Cada vez que o ticket foi oferecido às telas: a primeira e as repetições, sempre o mesmo ticket.
 CREATE TABLE producao_ticket_envio (
@@ -37,10 +54,12 @@ CREATE TABLE producao_ticket_alerta (
   em        timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 
--- Procura do que falta tratar e dos tickets recentes ainda sem confirmação.
+-- Procura dos tickets recentes ainda sem confirmação (janela de 12 horas).
 CREATE INDEX producao_ticket_criado ON producao_ticket (criado_em);
 
 -- Nada se apaga nem muda (RC-17).
+CREATE TRIGGER outbox_falha_imutavel BEFORE UPDATE OR DELETE ON outbox_falha FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER outbox_falha_sem_truncate BEFORE TRUNCATE ON outbox_falha FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER outbox_tratado_imutavel BEFORE UPDATE OR DELETE ON outbox_tratado FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER producao_ticket_envio_imutavel BEFORE UPDATE OR DELETE ON producao_ticket_envio FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER producao_ticket_recebido_imutavel BEFORE UPDATE OR DELETE ON producao_ticket_recebido FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
