@@ -234,7 +234,9 @@ export function DetalheDoItem({
             <section className="est-bloco" aria-labelledby="est-historico">
               <h3 id="est-historico">{TE.item.historico}</h3>
               <p className="hor-secao__intro">{TE.item.historicoIntro}</p>
-              {historico.length === 0 ? (
+              {item.emContagem ? (
+                <p className="hor-vazio" data-testid="historico-em-contagem">{TE.item.historicoEmContagem}</p>
+              ) : historico.length === 0 ? (
                 <p className="hor-vazio">{TE.item.semHistorico}</p>
               ) : (
                 <ol className="est-historico" data-testid="historico">

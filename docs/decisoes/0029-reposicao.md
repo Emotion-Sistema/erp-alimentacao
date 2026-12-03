@@ -253,8 +253,14 @@ de amanhã, validades diferentes). Migração 0030, `packages/dominio/src/etique
   somem do painel e, na gaveta, a lista de pacotes da área contada some inteira (nem quantos são,
   nem validade; decisão do responsável em 03/12/2026, opção A; a gestão continua vendo; o pacote
   com parte na área contada some inteiro; os avisos de validade do item na área esperam a contagem
-  fechar). Ainda mostram pistas a quem conta (pendente): a lista de entradas (quanto entrou de
-  cada item) e o histórico (quantos movimentos houve), e a busca responde "está em contagem" antes de olhar o saldo. Sem
+  fechar). Pistas fechadas em 03/12/2026 (pedido do responsável), só para quem conta (sem
+  `estoque.desfazer`), enquanto houver contagem aberta do item numa área dela: o histórico do item
+  vem vazio ("Em contagem: o histórico aparece de novo..."); a lista de entradas mostra "Em
+  contagem" no lugar de quanto entrou do item; a busca pela etiqueta responde "está em contagem"
+  para qualquer número do código do item (o código de hoje e o que já foi impresso em lotes dele),
+  exista ou não o lote; o aviso do estoque com `dados.itemId` e `dados.area` da contagem aberta some
+  da caixa de avisos e volta quando a contagem fechar (se ninguém o viu em 15 min, sobe ao superior
+  como os outros). Sem
   traço, código com número (BA1005) pode ter duas leituras: a busca tenta as duas e, se as duas
   existirem para a pessoa, pede o traço.
 - **Hipótese (reversível):** "usa etiqueta" nasce ligado para todos; o responsável desliga o que

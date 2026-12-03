@@ -85,7 +85,7 @@ function UmaEntrada({ entrada: e, contexto, aoMudar }: { entrada: EntradaDaLista
       <ul className="est-lote__saldos">
         {e.itens.map((i) => (
           <li key={i.itemId}>
-            {i.nome}: <strong>{qtd(i.quantidade, i.unidade)}</strong>
+            {i.nome}: <strong>{i.quantidade === null ? TE.painel.emContagem : qtd(i.quantidade, i.unidade)}</strong>
             {i.valorCentavos !== null && ` (${reais(i.valorCentavos)})`} {i.estimado && !i.corrigido && <Selo variante="alerta">{T.estimado}</Selo>}
             {i.corrigido && <Selo variante="sucesso">{T.corrigido}</Selo>}
           </li>

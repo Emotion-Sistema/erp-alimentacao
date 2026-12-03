@@ -127,6 +127,27 @@ export async function acharPelaEtiqueta(db: Banco, ator: Ator | null, texto: unk
   if (!leituras.length) throw new ErroDeRegra("dados_invalidos", "Digite a etiqueta como está no pacote, por exemplo BAC-002.");
   const escrito = leituras.length === 1 ? leituras[0]! : String(texto).trim().toUpperCase();
   const naoAchou = new ErroDeRegra("nao_encontrado", `Nenhum lote com a etiqueta ${escrito} no seu estoque.`);
+  // Contagem cega: o produto do código (BAC) em contagem responde igual exista ou não o número
+  // (BAC-050 ou BAC-999); senão a busca revelaria até que número as etiquetas já chegaram.
+  const codigos = [...new Set(leituras.map((x) => x.slice(0, x.lastIndexOf("-"))))];
+  // O dono do código hoje e quem já teve lotes com ele (o código do produto pode ter mudado depois).
+  const produtos = (
+    await sql<{ ingrediente_id: number | null; preparo_id: number | null }>`
+      SELECT ingrediente_id, preparo_id FROM etiqueta_produto WHERE codigo = ANY(${codigos}::text[])
+      UNION
+      SELECT e.ingrediente_id, e.preparo_id FROM estoque_item e
+      WHERE EXISTS (SELECT 1 FROM estoque_lote l WHERE l.item_id = e.id AND l.etiqueta LIKE ANY(${codigos.map((c) => c + "-%")}::text[]))`.execute(db)
+  ).rows;
+  for (const p of produtos) {
+    let item;
+    try {
+      item = await estoqueDoItem(db, ator, p.ingrediente_id !== null ? { ingredienteId: p.ingrediente_id } : { preparoId: p.preparo_id });
+    } catch (e) {
+      if (e instanceof ErroDeRegra && (e.codigo === "sem_permissao" || e.codigo === "nao_encontrado")) continue;
+      throw e;
+    }
+    if (item.emContagem) throw emContagem(item.nome);
+  }
   const r = await sql<{ lote_id: number; item_id: number; ingrediente_id: number | null; preparo_id: number | null; etiqueta: string }>`
     SELECT l.id AS lote_id, l.item_id, e.ingrediente_id, e.preparo_id, l.etiqueta
     FROM estoque_lote l JOIN estoque_item e ON e.id = l.item_id
@@ -143,8 +164,7 @@ export async function acharPelaEtiqueta(db: Banco, ator: Ator | null, texto: unk
       throw e;
     }
     // Antes de olhar o saldo: em contagem cega, a resposta é a mesma tenha ou não o lote.
-    if (item.emContagem)
-      throw new ErroDeRegra("conflito", `"${item.nome}" está em contagem agora. Termine a contagem para achar pela etiqueta.`);
+    if (item.emContagem) throw emContagem(item.nome);
     if (!item.lotes.some((l) => l.loteId === achado.lote_id)) continue;
     vistos.push({ itemId: achado.item_id, ingredienteId: achado.ingrediente_id, preparoId: achado.preparo_id, nome: item.nome, loteId: achado.lote_id, etiqueta: achado.etiqueta });
   }
@@ -152,6 +172,8 @@ export async function acharPelaEtiqueta(db: Banco, ator: Ator | null, texto: unk
   if (vistos.length > 1) throw new ErroDeRegra("dados_invalidos", `Há mais de um lote que pode ser ${escrito}. Digite com o traço, como está no pacote (ex.: ${vistos[0]!.etiqueta}).`);
   return vistos[0]!;
 }
+
+const emContagem = (nome: string) => new ErroDeRegra("conflito", `"${nome}" está em contagem agora. Termine a contagem para achar pela etiqueta.`);
 
 /** Número como etiqueta: 2 -> 002, 1234 -> 1234. Nulo se não for número válido. */
 function comNumero(codigo: string, numero: string): string | null {
