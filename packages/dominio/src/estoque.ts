@@ -1443,10 +1443,8 @@ export async function estoqueDoItem(db: Banco, ator: Ator | null, ref: unknown):
     ...visto!,
     // Contagem cega (decisão do responsável, 03/12/2026): na área em contagem os pacotes somem da
     // lista (nem quantos são, nem a validade, nem a etiqueta); voltam quando a contagem fechar.
-    lotes: lotes.flatMap((l) => {
-      const saldos = l.saldos.filter((x) => !escondidas.has(x.area));
-      return saldos.length ? [{ ...l, saldos }] : [];
-    }),
+    // O pacote com parte na área contada some inteiro (mostrar a outra parte revelaria a validade).
+    lotes: lotes.filter((l) => !l.saldos.some((x) => escondidas.has(x.area))),
   };
 }
 

@@ -193,7 +193,7 @@ export function DetalheDoItem({
               <p className="hor-secao__intro">{TE.item.lotesIntro}</p>
               {item.emContagem && <p className="hor-vazio" data-testid="lotes-em-contagem">{TE.item.lotesEmContagem}</p>}
               {item.lotes.length === 0 ? (
-                <p className="hor-vazio">{TE.item.semLotes}</p>
+                item.emContagem ? null : <p className="hor-vazio">{TE.item.semLotes}</p>
               ) : (
                 <ul className="est-lotes" data-testid="lotes">
                   {item.lotes.map((l) => (
