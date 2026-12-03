@@ -163,7 +163,8 @@ describe("vender sem saldo com liberação (decisão 0031 item 7)", () => {
     expect((await erroDe(entrar(db, { login: sup.login, senha: SENHA_DE_TESTE }, { ip: null, agente: null }))).codigo).toBe("bloqueado");
     // Cada tentativa fica com quem pediu e qual rodada (quem errou a senha de outra pessoa aparece).
     const tentativas = await sql<{ detalhes: Record<string, unknown> }>`SELECT detalhes FROM auditoria
-      WHERE acao = 'caixa.autorizar' AND usuario_id = ${sup.id} AND resultado IN ('falhou', 'recusado') ORDER BY id`.execute(db);
+      WHERE acao = 'caixa.autorizar' AND usuario_id = ${sup.id} AND resultado IN ('falhou', 'recusado')
+        AND alvo_tipo = 'pedido_rodada' AND alvo_id = ${String(rodadaId)} ORDER BY id`.execute(db);
     expect(tentativas.rows.length).toBeGreaterThanOrEqual(6);
     for (const t of tentativas.rows) expect(t.detalhes).toMatchObject({ pedidoPor: atendente.usuarioId, pedidoId, rodadaId, operacao: "venda_sem_saldo" });
     // Login que não existe responde igual à senha errada.

@@ -307,7 +307,7 @@ async function conferirQuemLibera(
   let u: { id: number; nome: string; login: string };
   const contexto = { operacao: "venda_sem_saldo", pedidoPor: quem.usuarioId, pedidoId: d.pedidoId, rodadaId: d.rodadaId };
   try {
-    u = await conferirLoginESenha(db, d.liberacao, { ip: quem.ip }, "caixa.autorizar", contexto);
+    u = await conferirLoginESenha(db, d.liberacao, { ip: quem.ip }, "caixa.autorizar", contexto, { tipo: "pedido_rodada", id: d.rodadaId });
   } catch (e) {
     // Senha errada não desconecta quem está lançando (não é a sessão dele).
     if (e instanceof ErroDeRegra && e.codigo === "nao_autenticado") throw new ErroDeRegra("sem_permissao", "Login ou senha de quem libera incorretos.");
