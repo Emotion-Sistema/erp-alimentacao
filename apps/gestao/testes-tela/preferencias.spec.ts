@@ -20,6 +20,15 @@ test.beforeAll(async ({ browser }) => {
 const html = (page: Page) => page.locator("html");
 const fundo = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
 const letra = (page: Page) => page.evaluate(() => getComputedStyle(document.documentElement).fontSize);
+/**
+ * Clica e espera o servidor gravar a escolha. A tela muda na hora, antes de a gravação terminar;
+ * recarregar antes disso traz a escolha antiga do servidor (falhava às vezes no CI).
+ */
+async function escolher(page: Page, botao: string) {
+  const gravou = page.waitForResponse((r) => r.url().endsWith("/api/eu/preferencias") && r.request().method() === "POST");
+  await page.getByTestId(botao).click();
+  expect((await gravou).ok()).toBe(true);
+}
 
 for (const [aparelho, viewport] of [
   ["computador", { width: 1440, height: 900 }],
@@ -35,14 +44,14 @@ for (const [aparelho, viewport] of [
     const tema = page.getByTestId("botao-tema");
     await expect(tema).toHaveAttribute("aria-pressed", "false");
 
-    await tema.click();
+    await escolher(page, "botao-tema");
     await expect(html(page)).toHaveAttribute("data-tema", "escuro");
     await expect(tema).toHaveAttribute("aria-pressed", "true");
     expect(await fundo(page)).toBe("rgb(27, 20, 17)"); // Noite de Torra
     await semEstouroDeLargura(page);
 
     await abrirConta(page);
-    await page.getByTestId("botao-letra").click();
+    await escolher(page, "botao-letra");
     await expect(html(page)).toHaveAttribute("data-letra", "grande");
     expect(await letra(page)).toBe("18px");
 
@@ -53,9 +62,9 @@ for (const [aparelho, viewport] of [
     await semEstouroDeLargura(page);
 
     // Volta ao claro e à letra normal.
-    await page.getByTestId("botao-tema").click();
+    await escolher(page, "botao-tema");
     await abrirConta(page);
-    await page.getByTestId("botao-letra").click();
+    await escolher(page, "botao-letra");
     await expect(html(page)).toHaveAttribute("data-tema", "claro");
     await expect(html(page)).toHaveAttribute("data-letra", "normal");
     await page.reload();
