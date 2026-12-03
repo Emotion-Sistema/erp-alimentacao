@@ -54,8 +54,24 @@ A E11 sai em partes, cada uma com revisor:
    conferência com o cliente do RC-20 é exigida pela tela na E13); a mensagem de falta diz quanto o
    pedido precisa (variando o pedido daria para aproximar o saldo: aceito, cada recusa fica na auditoria).
 
-**Parte 2, entrega à produção:** o worker lê a outbox e entrega os tickets; repete com o mesmo
-identificador; alerta o supervisor se o terminal não confirma; recuperação depois de queda (critério 5).
+**Parte 2, entrega à produção (migração 0032; feita em 03/12/2026):**
+10. O worker trata a outbox a cada segundo, um evento por transação, cada evento uma vez só (registro
+    `outbox_tratado`; dois workers juntos não tratam em dobro; evento com problema não segura os outros
+    e volta na vez seguinte). Para o ticket: registra a oferta às telas e avisa em tempo real pelo canal
+    `producao_ticket` do PostgreSQL (a E14 escuta). Nada disso mexe no estoque.
+11. **Recuperação (critério 5):** o ticket já está gravado desde o envio; a tela que abre ou volta a
+    conectar busca a fila gravada (`GET /api/estacao/tickets`) e o worker que volta entrega o que ficou
+    pendente.
+12. **Confirmação do terminal** (`POST /api/estacao/tickets/recebidos`, pelo token da estação):
+    "entregue ao terminal", diferente de "visto pelo operador" (botão Fila, E14). Confirmar de novo não
+    muda nada.
+13. **Sem confirmação:** o mesmo ticket é oferecido de novo depois de 10 s, depois 20 s, 40 s... até 5
+    minutos entre uma e outra, por até 12 horas. Passados 30 s sem nenhuma tela confirmar, supervisor e
+    gerente geral recebem um aviso urgente (um aviso por vez com todos os atrasados; cada ticket alerta
+    uma vez). O timeout nunca desfaz a baixa.
+14. **Hipóteses (reversíveis):** enquanto a E14 não define quais tipos cada tela mostra, toda estação
+    da unidade recebe todos os tickets da unidade e a confirmação de qualquer uma vale; os tempos (10 s,
+    30 s, 12 h) são ajustáveis depois de medir na loja (meta do RC-01: 3 s).
 
 **Parte 3, alterar e cancelar:** nova revisão com movimentos só pela diferença; cancelamento antes e
 depois do preparo (compensatório; perda física separada do estorno); vender sem saldo autorizado.
