@@ -1,5 +1,9 @@
 # Frentes paralelas (outros chats ao mesmo tempo)
 
+> **Desde 03/12/2026 (decisão 0032) todo trabalho com código em paralelo segue o modelo maestro e obras:**
+> `docs/06-maestro-e-obras.md`, quadro em `quadro-de-obras.md`, prompts em `prompts-maestro-e-obras.md`.
+> As frentes abaixo ficam paradas; voltam como pacotes de obra quando o responsável pedir.
+
 Pedido do responsável em 15/11/2026: poder abrir **outro chat**, com outro modelo (ex.: Fable),
 só para uma função nova, conversando com o chat principal **pelo cérebro**.
 

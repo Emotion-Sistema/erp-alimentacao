@@ -19,4 +19,7 @@ Monte a descrição do PR com:
 - **Pendências** conhecidas.
 
 Com CI verde e checklist completo você pode juntar o PR na `main` (homologação).
+**Exceção (decisão 0032):** se você é OBRA, não junte, não ligue junção automática e não toque
+`cerebro/00-estado-atual.md`: escreva o diário, ponha o veredito do revisor na descrição e mande
+`PRONTO PARA JUNTAR` ao maestro.
 Nada vai para a branch `producao` sem o responsável escrever "Publique tudo".
