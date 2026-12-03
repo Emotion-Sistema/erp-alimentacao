@@ -71,6 +71,9 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/cadastros/produtos/foto/tirar", acao: "cadastros.gerenciar", chamar: (c) => r.tirarFotoDoProduto(req("/api/cadastros/produtos/foto/tirar", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/produtos/foto/[id]", acao: "cadastros.ver", ou: ["pedidos.lancar"], chamar: (c) => r.verFotoDoProduto(req(`/api/cadastros/produtos/foto/${INEXISTENTE}`, "GET", c), { id: INEXISTENTE }) },
   { metodo: "GET", caminho: "/api/cardapio", acao: "pedidos.lancar", chamar: (c) => r.verCardapio(req("/api/cardapio", "GET", c)) },
+  { metodo: "GET", caminho: "/api/producao/venda", acao: "producao.ver", chamar: (c) => r.verPainelDeVenda(req("/api/producao/venda", "GET", c)) },
+  { metodo: "POST", caminho: "/api/producao/acabou", acao: "producao.sensivel", chamar: (c) => r.marcarProdutoAcabou(req("/api/producao/acabou", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/producao/voltou", acao: "producao.sensivel", chamar: (c) => r.marcarProdutoVoltou(req("/api/producao/voltou", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/fichas", acao: "cadastros.ver", chamar: (c) => r.verPainelDeFichas(req("/api/fichas", "GET", c)) },
   { metodo: "POST", caminho: "/api/fichas", acao: "cadastros.gerenciar", chamar: (c) => r.gravarFicha(req("/api/fichas", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/fichas/[id]", acao: "cadastros.ver", chamar: (c) => r.verUmaFicha(req(`/api/fichas/${INEXISTENTE}`, "GET", c), { id: INEXISTENTE }) },
@@ -162,6 +165,8 @@ const ROTAS: Rota[] = [
   // Linhas de reposição (E10 parte 1, decisão 0029).
   { metodo: "GET", caminho: "/api/estoque/linhas", ...AREA, chamar: (c) => r.verLinhasDoItem(req(`/api/estoque/linhas?ingredienteId=${INEXISTENTE}`, "GET", c)) },
   { metodo: "POST", caminho: "/api/estoque/linhas", ...AREA, chamar: (c) => r.gravarLinhas(req("/api/estoque/linhas", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/estoque/margem", acao: "compras.gerenciar", chamar: (c) => r.verMargemDoDelivery(req(`/api/estoque/margem?ingredienteId=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "POST", caminho: "/api/estoque/margem", acao: "compras.gerenciar", chamar: (c) => r.gravarMargemDoDelivery(req("/api/estoque/margem", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/estoque/linhas/sugestao", ...AREA, chamar: (c) => r.verSugestaoDeLinhas(req(`/api/estoque/linhas/sugestao?ingredienteId=${INEXISTENTE}`, "GET", c)) },
   { metodo: "GET", caminho: "/api/estoque/repor", acao: "compras.gerenciar", chamar: (c) => r.verItensParaRepor(req("/api/estoque/repor?area=inventada", "GET", c)) },
   { metodo: "GET", caminho: "/api/estacao", acao: "estacao" },

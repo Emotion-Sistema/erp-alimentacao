@@ -1024,9 +1024,10 @@ export type DadosDoConsumo = {
   /**
    * Venda (RC-01, L = F - B - R): não gasta o que outros pedidos reservaram. `exceto` é a reserva da
    * própria rodada (convertida nesta baixa). Sem isto (uso interno, produção de preparo), o reservado
-   * não segura o físico.
+   * não segura o físico. `margemOnline` (delivery sem reserva própria; E12, decisão 0033): também
+   * deixa de lado a margem do delivery do item, em cada área.
    */
-  reservas?: { exceto: number | null };
+  reservas?: { exceto: number | null; margemOnline?: boolean };
   /**
    * Obrigatória: a baixa acontece UMA vez (RC-01). O pedido usa a dele (ex.: "pedido:123:r2"); o
    * mesmo consumo de novo devolve o já gravado, venha de quem vier.
@@ -1044,7 +1045,7 @@ const esquemaDoConsumo = z
       autorId: id("Autor do consumo inválido."),
       permitirFalta: z.boolean().optional(),
       mostrarSaldo: z.boolean().optional(),
-      reservas: z.object({ exceto: z.number().int().positive().nullable() }, { error: "Reservas do consumo inválidas." }).strict().optional(),
+      reservas: z.object({ exceto: z.number().int().positive().nullable(), margemOnline: z.boolean().optional() }, { error: "Reservas do consumo inválidas." }).strict().optional(),
       chave,
       origemTipo: z.string().regex(/^[a-z_]{2,30}$/, "Origem do consumo inválida.").optional(),
       origemId: z.string().min(1, "Origem do consumo inválida.").max(60, "Origem do consumo inválida.").refine((v) => !/\p{Cc}/u.test(v), "Origem do consumo inválida.").optional(),
@@ -1057,7 +1058,7 @@ const esquemaDoConsumo = z
 
 export type ResultadoDoConsumo = Lancado & {
   /** O que não havia (só com `permitirFalta`). */
-  faltas: { itemId: number; nome: string; unidade: string; quantidade: string }[];
+  faltas: { itemId: number; nome: string; unidade: string; quantidade: string; area?: AreaEstoque }[];
   /** Itens em que o consumo precisou trazer do guardado (aviso da E10). */
   usouGuardado: { itemId: number; nome: string; unidade: string; quantidade: string }[];
 };
@@ -1129,11 +1130,15 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
     let limite = p.q;
     if (d.reservas) {
       const r = await reservadoAtivo(trx, item.id, p.area, d.reservas.exceto);
-      if (r > 0n) {
+      // Margem do delivery (canal online é rígido, RC-09): vale também aqui, na transação do envio.
+      const m = d.reservas.margemOnline
+        ? q4DoBanco((await sql<{ q: string }>`SELECT quantidade::text AS q FROM estoque_margem_online WHERE item_id = ${item.id} ORDER BY id DESC LIMIT 1`.execute(trx)).rows[0]?.q ?? "0")
+        : 0n;
+      if (r + m > 0n) {
         const livre = (await pedacos(trx, item.id, { area: p.area, local: "em_uso", modo: "livre" }))
           .concat(await pedacos(trx, item.id, { area: p.area, local: "guardado", modo: "livre" }))
           .reduce((a, b) => a + b.quantidade, 0n);
-        const paraVenda = livre > r ? livre - r : 0n;
+        const paraVenda = livre > r + m ? livre - r - m : 0n;
         if (paraVenda < limite) limite = paraVenda;
         // Liberação sem saldo não come o que está reservado (pedido pago aguardando, decisão 0031
         // item 27): o material existe, mas é de outro pedido. Recusa dizendo isso.
@@ -1157,7 +1162,7 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
         continue;
       }
       l.faltou(item.id, falta);
-      faltas.push({ itemId: item.id, nome: item.nome, unidade: item.unidade, quantidade: textoQ4(falta) });
+      faltas.push({ itemId: item.id, nome: item.nome, unidade: item.unidade, quantidade: textoQ4(falta), area: p.area });
     }
     l.saida(item.id, p.q - falta);
   }

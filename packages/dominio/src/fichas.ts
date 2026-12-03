@@ -1112,6 +1112,25 @@ export async function consumoDaFicha(
 }
 
 /**
+ * Consumo direto de várias fichas de uma vez (disponibilidade, E12): o mesmo de `consumoDaFicha`,
+ * sem as recusas. Nulo: ficha desligada, sem versão ou com pendência (não limita a venda, como não
+ * baixa: decisão 0031 item 6). Quem chama já conferiu a permissão.
+ */
+export async function consumosDiretosDasFichas(db: Banco, ids: number[]): Promise<Map<number, AnaliseDaFicha["consumoDireto"] | null>> {
+  const saida = new Map<number, AnaliseDaFicha["consumoDireto"] | null>();
+  const unicos = [...new Set(ids)];
+  if (!unicos.length) return saida;
+  const { fichas, ingredientes, linhas } = await carregarParaConta(db, unicos);
+  const analises = analisarFichas(fichas, ingredientes, unicos);
+  for (const id of unicos) {
+    const l = linhas.get(id);
+    const a = analises.get(id);
+    saida.set(id, l && l.ativo && l.versaoAtualId && a?.completa ? a.consumoDireto : null);
+  }
+  return saida;
+}
+
+/**
  * Alergênicos de um item do cardápio (para o cardápio, o site e o delivery). Com tamanho: a ficha
  * ativa do tamanho, se houver; senão, a do produto (decisão 0025). Sem ficha ativa: em conferência
  * (nunca "não contém"). Quem chama já conferiu a permissão.

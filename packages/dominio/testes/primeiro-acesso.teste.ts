@@ -6,7 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { entrar, prepararPrimeiroAcesso } from "../src/index";
 
 const base = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
-const url = base.replace(/\/([a-z0-9_]+?)(_teste)?$/, "/$1_primeiro_teste");
+// Um banco só desta execução (com o número do processo): duas suítes ao mesmo tempo (dois chats, o
+// revisor) recriavam o mesmo banco uma por cima da outra e a migração falhava no meio (03/12/2026).
+const url = base.replace(/\/([a-z0-9_]+?)(_teste)?$/, `/$1_primeiro_${process.pid}_teste`);
 let db: Banco;
 
 const dados = { empresa: "Empresa Fictícia", unidade: "Loja fictícia", nome: "Dona Fictícia", login: "dona.ficticia", senha: "uma-senha-bem-longa-1" };
@@ -17,6 +19,15 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await db.destroy();
+  const admin = new URL(url);
+  const nome = admin.pathname.slice(1);
+  admin.pathname = "/postgres";
+  const c = criarBanco(admin.toString(), 1);
+  try {
+    await sql.raw(`DROP DATABASE IF EXISTS "${nome}"`).execute(c);
+  } finally {
+    await c.destroy();
+  }
 });
 
 describe("primeiro acesso do servidor", () => {

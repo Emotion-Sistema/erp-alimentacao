@@ -8,16 +8,32 @@
  * A comanda ainda NÃO é gravada nem vai para a cozinha: isso liga na etapa E13 (pedidos), com preço
  * e receita versionados no pedido e a baixa do estoque uma vez só (RC-01). Por isso o botão de
  * enviar fica desligado e a tela diz isso. O cardápio vem do servidor (GET /api/cardapio).
+ *
+ * Disponibilidade (E12, decisão 0033): cada cartão mostra o selo da situação que o servidor calculou
+ * (estoque, "acabou" da cozinha e horário). Esgotado, acabou e fora do horário ficam visíveis mas não
+ * lançam; "últimas unidades" lança normalmente. O número de porções nunca aparece. O cardápio se
+ * atualiza sozinho a cada 30 segundos; o servidor confere de novo no lançamento e no envio.
  */
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Aviso, Botao, Icone } from "@erp/interface";
-import { contasDaComanda, SERVICO_PORCENTO, type ItemDoCardapio } from "@erp/dominio/cardapio";
+import { Aviso, Botao, Icone, Selo } from "@erp/interface";
+import { contasDaComanda, SERVICO_PORCENTO, vendavel, type ItemDoCardapio } from "@erp/dominio/cardapio";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { Campo } from "../../Campo";
 
 const AVISO_E13 = "O envio para a cozinha liga na etapa E13 (pedidos). Por enquanto a comanda não é gravada.";
+
+/** Texto do selo de cada situação (nulo = sem selo). */
+export function textoDaSituacao(p: Pick<ItemDoCardapio, "situacao" | "voltaAs">): string | null {
+  if (p.situacao === "ultimas") return "Últimas unidades";
+  if (p.situacao === "esgotado") return "Esgotado";
+  if (p.situacao === "acabou") return "Acabou";
+  if (p.situacao === "fora_do_horario") return p.voltaAs ? `Volta às ${p.voltaAs}` : "Fora do horário";
+  return null;
+}
+
+const ATUALIZAR_A_CADA_MS = 30_000;
 
 const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 
@@ -32,13 +48,19 @@ export function NovoPedido({ mesa, podeVerFoto }: { mesa: { numero: number; nome
 
   useEffect(() => {
     let vivo = true;
-    void chamar<ItemDoCardapio[]>("/api/cardapio").then((r) => {
-      if (!vivo) return;
-      if (r.ok && r.dados) setCardapio(r.dados);
-      else setErro(r.mensagem);
-    });
+    const carregar = () =>
+      void chamar<ItemDoCardapio[]>("/api/cardapio").then((r) => {
+        if (!vivo) return;
+        if (r.ok && r.dados) {
+          setCardapio(r.dados);
+          setErro("");
+        } else setErro(r.mensagem);
+      });
+    carregar();
+    const relogio = setInterval(carregar, ATUALIZAR_A_CADA_MS);
     return () => {
       vivo = false;
+      clearInterval(relogio);
     };
   }, []);
 
@@ -57,6 +79,8 @@ export function NovoPedido({ mesa, podeVerFoto }: { mesa: { numero: number; nome
   const contas = contasDaComanda(linhas.map((l) => ({ precoCentavos: l.produto.precoCentavos, quantidade: l.quantidade })));
 
   function mudar(id: number, delta: number) {
+    const p = produtos.find((x) => x.id === id);
+    if (delta > 0 && p && !vendavel(p.situacao)) return;
     setComanda((atual) => {
       const ja = atual.find((l) => l.id === id);
       if (!ja) return delta > 0 ? [...atual, { id, quantidade: delta }] : atual;
@@ -109,30 +133,41 @@ export function NovoPedido({ mesa, podeVerFoto }: { mesa: { numero: number; nome
               <p className="hor-vazio">Nenhum produto com &quot;{busca.trim()}&quot; nesta categoria.</p>
             ) : (
               <div className="np-grade">
-                {visiveis.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className="np-prod"
-                    aria-label={`Lançar ${p.nome}, ${textoDosCentavos(p.precoCentavos)}`}
-                    onClick={() => mudar(p.id, 1)}
-                  >
-                    {podeVerFoto && p.fotoId ? (
-                      <img className="np-prod__foto" src={`/api/cadastros/produtos/foto/${p.fotoId}`} alt="" loading="lazy" />
-                    ) : (
-                      <span className="np-prod__foto np-prod__inicial" aria-hidden="true">
-                        {p.nome.trim().charAt(0).toLocaleUpperCase("pt-BR")}
+                {visiveis.map((p) => {
+                  const selo = textoDaSituacao(p);
+                  const pode = vendavel(p.situacao);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="np-prod"
+                      disabled={!pode}
+                      data-situacao={p.situacao}
+                      aria-label={pode ? `Lançar ${p.nome}, ${textoDosCentavos(p.precoCentavos)}${selo ? `, ${selo.toLocaleLowerCase("pt-BR")}` : ""}` : `${p.nome}: ${selo}`}
+                      onClick={() => mudar(p.id, 1)}
+                    >
+                      {podeVerFoto && p.fotoId ? (
+                        <img className="np-prod__foto" src={`/api/cadastros/produtos/foto/${p.fotoId}`} alt="" loading="lazy" />
+                      ) : (
+                        <span className="np-prod__foto np-prod__inicial" aria-hidden="true">
+                          {p.nome.trim().charAt(0).toLocaleUpperCase("pt-BR")}
+                        </span>
+                      )}
+                      <span className="np-prod__txt">
+                        <b>{p.nome}</b>
+                        {selo && (
+                          <Selo variante={pode ? "alerta" : "perigo"} className="np-prod__selo" data-testid="selo-da-situacao">
+                            {selo}
+                          </Selo>
+                        )}
+                        <span className="np-prod__linha">
+                          <span className="np-prod__preco">{textoDosCentavos(p.precoCentavos)}</span>
+                          {pode && <span className="np-prod__add">+ lançar</span>}
+                        </span>
                       </span>
-                    )}
-                    <span className="np-prod__txt">
-                      <b>{p.nome}</b>
-                      <span className="np-prod__linha">
-                        <span className="np-prod__preco">{textoDosCentavos(p.precoCentavos)}</span>
-                        <span className="np-prod__add">+ lançar</span>
-                      </span>
-                    </span>
-                  </button>
-                ))}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </>
@@ -165,11 +200,14 @@ export function NovoPedido({ mesa, podeVerFoto }: { mesa: { numero: number; nome
                     <Icone nome="menos" />
                   </button>
                   <span aria-label={`Quantidade de ${l.produto.nome}`}>{l.quantidade}</span>
-                  <button type="button" aria-label={`Pôr mais um ${l.produto.nome}`} onClick={() => mudar(l.id, 1)}>
+                  <button type="button" aria-label={`Pôr mais um ${l.produto.nome}`} disabled={!vendavel(l.produto.situacao)} onClick={() => mudar(l.id, 1)}>
                     <Icone nome="mais" />
                   </button>
                 </span>
-                <span className="np-item__cada">{textoDosCentavos(l.produto.precoCentavos)} cada</span>
+                <span className="np-item__cada">
+                  {textoDosCentavos(l.produto.precoCentavos)} cada
+                  {!vendavel(l.produto.situacao) && <span className="np-item__aviso">. {textoDaSituacao(l.produto)}: tire da comanda.</span>}
+                </span>
               </div>
             ))
           )}

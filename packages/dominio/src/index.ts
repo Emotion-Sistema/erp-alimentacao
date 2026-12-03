@@ -51,4 +51,5 @@ export * from "./preferencias";
 export * from "./etiquetas";
 export * from "./pedidos";
 export * from "./pedidos-cancelar";
+export * from "./disponibilidade";
 export * from "./producao-entrega";

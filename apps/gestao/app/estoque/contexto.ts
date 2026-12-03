@@ -25,6 +25,8 @@ export type ContextoDoEstoque = {
   nomeDaArea: Record<string, string>;
   podeVerCusto: boolean;
   podeDesfazer: boolean;
+  /** Vê e muda a margem do delivery (E12; compras.gerenciar). */
+  podeMargem: boolean;
   /** Cuida de todas as áreas (só então a lista de entradas traz valores). */
   todasAsAreas: boolean;
   motivosDePerda: Opcao[];
@@ -40,6 +42,7 @@ export function contextoDoEstoque(ator: Ator): ContextoDoEstoque {
     nomeDaArea: { ...NOME_DA_AREA },
     podeVerCusto: pode(ator.cargoAtivo, "custos.ver"),
     podeDesfazer: pode(ator.cargoAtivo, "estoque.desfazer"),
+    podeMargem: pode(ator.cargoAtivo, "compras.gerenciar"),
     todasAsAreas: minhas.length === AREAS_ESTOQUE.length,
     motivosDePerda: MOTIVOS_DE_PERDA.map((m) => ({ valor: m, texto: NOME_DO_MOTIVO_DE_PERDA[m] })),
     motivosDeBloqueio: MOTIVOS_DE_BLOQUEIO.map((m) => ({ valor: m, texto: NOME_DO_MOTIVO_DE_BLOQUEIO[m] })),
