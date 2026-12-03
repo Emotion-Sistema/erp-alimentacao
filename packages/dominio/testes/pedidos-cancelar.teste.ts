@@ -145,11 +145,16 @@ describe("cancelar item enviado (decisão 0031, parte 3b)", () => {
     expect(aud.rows[0]!.n).toBe("2");
   });
 
-  it("material não serve: o estoque fica como está (perda física registrada no cancelamento)", async () => {
+  it("material não serve: o estoque fica como está (perda física); depois, a unidade que serve devolve só a parte dela", async () => {
     const { carne, pedidoId, itemId } = await cenario([{ quantidade: "400", valorCentavos: 4000 }]);
-    const c = await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, materialServe: false, motivo: "Caiu no chão", chave: chave() });
+    const c = await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, quantidade: 1, materialServe: false, motivo: "Caiu no chão", chave: chave() });
     expect(c.movimentoId).toBeNull();
     expect(await total(carne)).toBe("100");
+    // Depois da perda, o outro prato "serve": volta só a parte dele (150 g), nunca a que caiu.
+    const c2 = await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, materialServe: true, motivo: "Desistiu", chave: chave() });
+    expect(c2.movimentoId).not.toBeNull();
+    expect(await total(carne)).toBe("250");
+    expect(await valor(carne)).toBe("2500");
   });
 
   it("o que veio do guardado na venda volta para o em uso do mesmo lote", async () => {

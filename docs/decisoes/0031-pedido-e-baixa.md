@@ -110,7 +110,8 @@ A E11 sai em partes, cada uma com revisor:
     que a venda tirou: na venda liberada sem saldo, a falta se reparte entre os itens da rodada (pediu
     300 g, saíram 100 g: cada um dos dois pratos tem 50 g de baixa; cancelar um devolve 50 g e o outro
     continua com a sua parte). A conta é acumulada (cancelar unidade por unidade devolve exatamente a
-    quantidade e o valor que saíram, sem sobra de arredondamento). Lote com algo bloqueado na área
+    quantidade e o valor que saíram, sem sobra de arredondamento; a unidade que virou perda nunca volta
+    depois por tabela; entre itens diferentes da mesma rodada pode sobrar 0,0001 da unidade, aceito). Lote com algo bloqueado na área
     recebe a devolução bloqueada (recolhimento, quarentena: não volta à venda). A devolução não se
     desfaz pelo "desfazer" do estoque (erro corrige-se com perda ou ajuste). Pedido fechado não muda.
 22. **Material não serve** (já preparado, caiu): o estoque fica como está; é perda física, registrada no

@@ -96,9 +96,10 @@ async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Pro
     // Pedido fechado (pago e entregue, ou cancelado) não muda mais.
     if (ped.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     const item = (
-      await sql<{ id: number; quantidade: number; rodada_id: number; estado: string; movimento_id: string | null; produto: string; cancelado: number }>`
+      await sql<{ id: number; quantidade: number; rodada_id: number; estado: string; movimento_id: string | null; produto: string; cancelado: number; devolvido: number }>`
         SELECT i.id, i.quantidade, i.rodada_id, r.estado, r.movimento_id::text AS movimento_id, pr.nome AS produto,
-          (SELECT coalesce(sum(c.quantidade), 0)::int FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id) AS cancelado
+          (SELECT coalesce(sum(c.quantidade), 0)::int FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id) AS cancelado,
+          (SELECT coalesce(sum(c.quantidade), 0)::int FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id AND c.material_serve) AS devolvido
         FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id JOIN produto pr ON pr.id = i.produto_id
         WHERE i.id = ${d.pedidoItemId} AND r.pedido_id = ${ped.id} AND i.removido_em IS NULL`.execute(trx)
     ).rows[0];
@@ -170,7 +171,7 @@ async function devolver(
   trx: Banco,
   autorId: number,
   pedidoId: number,
-  item: { id: number; quantidade: number; rodada_id: number; movimento_id: string | null; cancelado: number },
+  item: { id: number; quantidade: number; rodada_id: number; movimento_id: string | null; devolvido: number },
   q: number,
   motivo: string,
   chave: string,
@@ -206,7 +207,8 @@ async function devolver(
     JOIN pedido_item_cancelamento c ON c.movimento_id = l.movimento_id JOIN pedido_item i ON i.id = c.pedido_item_id
     WHERE i.rodada_id = ${item.rodada_id}
     GROUP BY l.item_id, l.area, l.lote_id, c.pedido_item_id`.execute(trx);
-  const parte = new Fracao(BigInt(item.cancelado + q), BigInt(item.quantidade));
+  // Só as unidades que voltaram (material serve): a que virou perda não volta depois por tabela.
+  const parte = new Fracao(BigInt(item.devolvido + q), BigInt(item.quantidade));
   const planos: { itemId: number; area: AreaEstoque; loteId: number; q: bigint }[] = [];
   for (const s of usados.sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area))) {
     const doPar = <T extends { item_id: number; area: AreaEstoque }>(x: T) => x.item_id === s.itemId && x.area === s.area;
