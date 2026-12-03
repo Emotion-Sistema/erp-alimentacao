@@ -9,5 +9,6 @@ DROP TABLE IF EXISTS pedido_rodada_evento;
 DROP TABLE IF EXISTS pedido_rodada;
 DROP TABLE IF EXISTS pedido_fim;
 DROP TABLE IF EXISTS pedido;
+DROP FUNCTION IF EXISTS pedido_so_no_envio();
 DROP FUNCTION IF EXISTS pedido_item_trava();
 DROP FUNCTION IF EXISTS pedido_rodada_trava();

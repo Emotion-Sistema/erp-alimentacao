@@ -21,7 +21,8 @@ A E11 sai em partes, cada uma com revisor:
 **Parte 1, enviar para a produção (migração 0031):**
 1. **Pedido = a comanda** (mesa, balcão, retirada; delivery próprio vem na E26 com pagamento
    online). Nasce aberto, com unidade, tipo, mesa (código do mapa de mesas) e quem abriu. Uma mesa
-   tem no máximo um pedido aberto (o banco garante).
+   tem no máximo um pedido aberto (garantido no "abrir", sob a trava da mesa); a mesa tem de
+   existir no mapa da loja.
 2. **Rodada** = um envio para a produção. Estados do RC-20: aberta -> cliente encerrou -> em
    conferência -> enviada (ou volta para aberta). Só a rodada aberta recebe ou perde itens. Um pedido
    tem no máximo uma rodada aberta.
@@ -43,6 +44,15 @@ A E11 sai em partes, cada uma com revisor:
 7. **Falta de saldo:** como manda o RC-01, não envia; diz quais ingredientes faltam (sem dizer quanto
    há a quem não é da gestão, regra da contagem cega). Vender sem saldo com autorização fica para a
    parte 3 (depende de resposta do responsável).
+
+8. **Detalhes (revisão de 03/12/2026):** o consumo soma por ingrediente/preparo e área antes da baixa
+   (mesa grande cabe num lançamento); o que arredonda para zero fica só no detalhamento; adicional sem
+   ficha também é registrado ("sem ficha"); a recusa por falta de saldo vai para a auditoria; toda
+   rodada enviada gera o evento `pedido.rodada_enviada` (mesmo sem ticket); o banco recusa item, ticket
+   ou detalhamento numa rodada já enviada; a mesa tem de existir no mapa da loja.
+9. **Hipóteses (reversíveis):** o servidor aceita enviar a rodada em qualquer estado não enviado (a
+   conferência com o cliente do RC-20 é exigida pela tela na E13); a mensagem de falta diz quanto o
+   pedido precisa (variando o pedido daria para aproximar o saldo: aceito, cada recusa fica na auditoria).
 
 **Parte 2, entrega à produção:** o worker lê a outbox e entrega os tickets; repete com o mesmo
 identificador; alerta o supervisor se o terminal não confirma; recuperação depois de queda (critério 5).

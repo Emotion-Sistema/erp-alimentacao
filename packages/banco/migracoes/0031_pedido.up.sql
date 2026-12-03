@@ -24,7 +24,8 @@ CREATE TABLE pedido_fim (
   por        integer NOT NULL REFERENCES usuario (id),
   em         timestamptz NOT NULL DEFAULT clock_timestamp()
 );
--- Uma mesa tem no máximo um pedido aberto (conferido no "abrir", sob trava da mesa).
+-- Uma mesa tem no máximo um pedido aberto: garantido no "abrir", sob a trava da mesa (o fim fica em
+-- outra tabela, então um índice único não alcança).
 CREATE INDEX pedido_mesa ON pedido (unidade_id, mesa) WHERE mesa IS NOT NULL;
 
 CREATE TABLE pedido_rodada (
@@ -91,6 +92,8 @@ CREATE TABLE pedido_item_consumo (
   pedido_item_id  integer NOT NULL REFERENCES pedido_item (id),
   -- O produto cuja ficha foi usada (no combo, o da opção) e o que a ficha descreve.
   produto_id      integer NOT NULL REFERENCES produto (id),
+  -- O adicional, quando a linha é da ficha dele (ou de quando ele não tem ficha).
+  adicional_id    integer REFERENCES adicional (id),
   ficha_id        integer REFERENCES ficha (id),
   ficha_versao_id integer REFERENCES ficha_versao (id),
   ingrediente_id  integer REFERENCES ingrediente (id),
@@ -145,6 +148,9 @@ BEGIN
   IF OLD.estado = 'enviada' THEN
     RAISE EXCEPTION 'A rodada já foi enviada para a produção e não muda.' USING ERRCODE = 'check_violation';
   END IF;
+  IF NEW.pedido_id <> OLD.pedido_id OR NEW.numero <> OLD.numero OR NEW.criada_por <> OLD.criada_por OR NEW.criada_em <> OLD.criada_em THEN
+    RAISE EXCEPTION 'A rodada só muda de estado.' USING ERRCODE = 'check_violation';
+  END IF;
   RETURN NEW;
 END $$;
 CREATE TRIGGER pedido_rodada_enviada_nao_muda BEFORE UPDATE ON pedido_rodada
@@ -153,12 +159,13 @@ CREATE TRIGGER pedido_rodada_enviada_nao_muda BEFORE UPDATE ON pedido_rodada
 CREATE FUNCTION pedido_item_trava() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    IF NOT EXISTS (SELECT 1 FROM pedido_rodada WHERE id = NEW.rodada_id AND estado <> 'enviada') THEN
+    -- FOR SHARE: espera um envio em andamento (que trava a rodada) e então vê que ela foi enviada.
+    IF NOT EXISTS (SELECT 1 FROM pedido_rodada WHERE id = NEW.rodada_id AND estado <> 'enviada' FOR SHARE) THEN
       RAISE EXCEPTION 'A rodada já foi enviada: comece outra.' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
   END IF;
-  IF EXISTS (SELECT 1 FROM pedido_rodada WHERE id = OLD.rodada_id AND estado = 'enviada') THEN
+  IF EXISTS (SELECT 1 FROM pedido_rodada WHERE id = OLD.rodada_id AND estado = 'enviada' FOR SHARE) THEN
     RAISE EXCEPTION 'O item já foi enviado para a produção e não muda.' USING ERRCODE = 'check_violation';
   END IF;
   -- Na rodada não enviada só muda: tirar (uma vez) e o preço aplicado no envio.
@@ -171,6 +178,25 @@ BEGIN
 END $$;
 CREATE TRIGGER pedido_item_trava BEFORE INSERT OR UPDATE ON pedido_item
   FOR EACH ROW EXECUTE FUNCTION pedido_item_trava();
+
+-- Ticket e detalhamento do consumo nascem só no envio (antes de a rodada virar enviada).
+CREATE FUNCTION pedido_so_no_envio() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  r integer;
+BEGIN
+  IF TG_TABLE_NAME = 'producao_ticket' THEN
+    r := NEW.rodada_id;
+  ELSE
+    SELECT rodada_id INTO r FROM pedido_item WHERE id = NEW.pedido_item_id;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pedido_rodada WHERE id = r AND estado <> 'enviada' FOR SHARE) THEN
+    RAISE EXCEPTION 'A rodada já foi enviada: nada novo entra nela.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER producao_ticket_so_no_envio BEFORE INSERT ON producao_ticket FOR EACH ROW EXECUTE FUNCTION pedido_so_no_envio();
+CREATE TRIGGER producao_ticket_item_so_no_envio BEFORE INSERT ON producao_ticket_item FOR EACH ROW EXECUTE FUNCTION pedido_so_no_envio();
+CREATE TRIGGER pedido_item_consumo_so_no_envio BEFORE INSERT ON pedido_item_consumo FOR EACH ROW EXECUTE FUNCTION pedido_so_no_envio();
 
 -- Nada se apaga (RC-17); o que é histórico não muda.
 CREATE TRIGGER pedido_sem_apagar BEFORE DELETE ON pedido FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();

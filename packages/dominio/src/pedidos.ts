@@ -13,7 +13,10 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
+import { auditar } from "./auditoria";
 import { consumirNaTransacao, type ItemDoConsumo } from "./estoque";
+import { q4DaFracao } from "./estoque-comum";
+import { MESAS_DA_LOJA } from "./mesas";
 import { Fracao } from "./fichas-comum";
 import { consumoDaFicha } from "./fichas";
 import { pode } from "./permissoes";
@@ -65,7 +68,8 @@ const esquemaAbrir = z
     { error: "Pedido em formato inválido." },
   )
   .strict()
-  .refine((p) => (p.tipo === "mesa") === (p.mesa !== undefined), "Pedido de mesa precisa da mesa (e só ele).");
+  .refine((p) => (p.tipo === "mesa") === (p.mesa !== undefined), "Pedido de mesa precisa da mesa (e só ele).")
+  .refine((p) => p.mesa === undefined || MESAS_DA_LOJA.some((m) => m.codigo === p.mesa), "Mesa não encontrada no mapa da loja.");
 
 export type PedidoAberto = { pedidoId: number; jaAberto: boolean };
 
@@ -222,7 +226,8 @@ export type ResultadoDoEnvio = {
   movimentoId: string | null;
   tickets: TicketDoEnvio[];
   /** Itens que foram para a produção sem baixar estoque (sem ficha ou ficha com pendência). */
-  semBaixa: { pedidoItemId: number; produtoId: number; produto: string; motivo: "sem_ficha" | "ficha_pendente" }[];
+  /** O nome é o do produto (no combo, o da opção) ou o do adicional. */
+  semBaixa: { pedidoItemId: number; produtoId: number; adicionalId: number | null; produto: string; motivo: "sem_ficha" | "ficha_pendente" }[];
 };
 
 const esquemaEnviar = z.object({ pedidoId: id("Pedido não encontrado."), rodadaId: id("Rodada não encontrada.") }, { error: "Envio em formato inválido." }).strict();
@@ -240,6 +245,25 @@ type Parte = { produtoId: number; tamanhoId: number | null; nome: string; tamanh
 export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown): Promise<ResultadoDoEnvio> {
   const quem = await quemLanca(db, ator);
   const d = validar(esquemaEnviar, dados);
+  try {
+    return await enviarNaTransacao(db, quem, d);
+  } catch (e) {
+    // Falta de insumo fica rastreável (RC-01 critério 7): a recusa vai para a auditoria.
+    if (e instanceof ErroDeRegra && e.message.startsWith("Não dá para enviar"))
+      await auditar(db, {
+        usuarioId: quem.usuarioId,
+        acao: "pedidos.lancar",
+        resultado: "recusado",
+        alvoTipo: "pedido_rodada",
+        alvoId: d.rodadaId,
+        detalhes: { motivo: "sem_saldo", pedidoId: d.pedidoId, mensagem: e.message.slice(0, 1000) },
+        ip: quem.ip,
+      });
+    throw e;
+  }
+}
+
+async function enviarNaTransacao(db: Banco, quem: Ator & { unidadeId: number }, d: z.infer<typeof esquemaEnviar>): Promise<ResultadoDoEnvio> {
   return db.transaction().execute(async (trx) => {
     const p = await travarPedido(trx, quem, d.pedidoId).catch(async (e: unknown) => {
       // Pedido fechado depois do envio: o reenvio ainda devolve o que foi enviado.
@@ -250,7 +274,11 @@ export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown)
       throw e;
     });
     if (p === null) return resultadoGravado(trx, d.pedidoId, d.rodadaId);
-    const rodada = (await sql<{ id: number; estado: string }>`SELECT id, estado FROM pedido_rodada WHERE id = ${d.rodadaId} AND pedido_id = ${p.id} FOR UPDATE`.execute(trx)).rows[0];
+    const rodada = (
+      await sql<{ id: number; estado: string; criada: string }>`
+        SELECT id, estado, (extract(epoch FROM criada_em) * 1000000)::bigint::text AS criada FROM pedido_rodada
+        WHERE id = ${d.rodadaId} AND pedido_id = ${p.id} FOR UPDATE`.execute(trx)
+    ).rows[0];
     if (!rodada) throw new ErroDeRegra("nao_encontrado", "Rodada não encontrada.");
     if (rodada.estado === "enviada") return resultadoGravado(trx, p.id, rodada.id);
 
@@ -277,29 +305,27 @@ export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown)
 
     // 2. Consumo pela ficha, em fração exata (multiplica e só depois arredonda).
     const tipos = await tiposDosProdutos(trx, [...new Set([...partesDoItem.values()].flatMap((x) => x.partes.map((pt) => pt.produtoId)))]);
-    type LinhaDeConsumo = { pedidoItemId: number; produtoId: number; fichaId: number | null; versaoId: number | null; ref: ItemDoConsumo | null; f: Fracao | null; semBaixa: "sem_ficha" | "ficha_pendente" | null; motivo: string | null };
+    type LinhaDeConsumo = { pedidoItemId: number; produtoId: number; adicionalId: number | null; fichaId: number | null; versaoId: number | null; ref: ItemDoConsumo | null; f: Fracao | null; semBaixa: "sem_ficha" | "ficha_pendente" | null; motivo: string | null };
     const linhas: LinhaDeConsumo[] = [];
     const semBaixa: ResultadoDoEnvio["semBaixa"] = [];
     for (const i of itens) {
       const x = partesDoItem.get(i.id)!;
-      const alvos: { produtoId: number; nome: string; tipo: "tamanho" | "produto" | "adicional"; alvoId: number; vezes: number; area: AreaEstoque | undefined }[] = [];
+      const alvos: { produtoId: number; adicionalId: number | null; nome: string; tipo: "tamanho" | "produto" | "adicional"; alvoId: number; vezes: number; area: AreaEstoque | undefined }[] = [];
       for (const pt of x.partes) {
         const area = tipos.get(pt.produtoId)?.area;
-        if (pt.tamanhoId !== null && (await fichaAtiva(trx, "tamanho", pt.tamanhoId)) !== null) alvos.push({ produtoId: pt.produtoId, nome: pt.nome, tipo: "tamanho", alvoId: pt.tamanhoId, vezes: pt.quantidade, area });
-        else alvos.push({ produtoId: pt.produtoId, nome: pt.nome, tipo: "produto", alvoId: pt.produtoId, vezes: pt.quantidade, area });
+        if (pt.tamanhoId !== null && (await fichaAtiva(trx, "tamanho", pt.tamanhoId)) !== null) alvos.push({ produtoId: pt.produtoId, adicionalId: null, nome: pt.nome, tipo: "tamanho", alvoId: pt.tamanhoId, vezes: pt.quantidade, area });
+        else alvos.push({ produtoId: pt.produtoId, adicionalId: null, nome: pt.nome, tipo: "produto", alvoId: pt.produtoId, vezes: pt.quantidade, area });
       }
       // Adicional: a ficha dele, vezes a quantidade dele em cada unidade do item. Sai da área do item
       // (no combo, da área do item do estoque, que não tem tipo).
       const areaDoItem = x.combo ? undefined : tipos.get(i.produto_id)?.area;
-      for (const a of x.adicionais) alvos.push({ produtoId: i.produto_id, nome: a.nome, tipo: "adicional", alvoId: a.id, vezes: a.quantidade * i.quantidade, area: areaDoItem });
+      for (const a of x.adicionais) alvos.push({ produtoId: i.produto_id, adicionalId: a.id, nome: a.nome, tipo: "adicional", alvoId: a.id, vezes: a.quantidade * i.quantidade, area: areaDoItem });
       for (const al of alvos) {
         const fichaId = await fichaAtiva(trx, al.tipo, al.alvoId);
         if (fichaId === null) {
-          // Adicional sem ficha não acrescenta nada (ex.: "sem cebola"); produto sem ficha é registrado.
-          if (al.tipo !== "adicional") {
-            linhas.push({ pedidoItemId: i.id, produtoId: al.produtoId, fichaId: null, versaoId: null, ref: null, f: null, semBaixa: "sem_ficha", motivo: null });
-            semBaixa.push({ pedidoItemId: i.id, produtoId: al.produtoId, produto: al.nome, motivo: "sem_ficha" });
-          }
+          // Sem ficha (produto ou adicional): vai sem baixa e fica registrado (decisão 0031, item 6).
+          linhas.push({ pedidoItemId: i.id, produtoId: al.produtoId, adicionalId: al.adicionalId, fichaId: null, versaoId: null, ref: null, f: null, semBaixa: "sem_ficha", motivo: null });
+          semBaixa.push({ pedidoItemId: i.id, produtoId: al.produtoId, adicionalId: al.adicionalId, produto: al.nome, motivo: "sem_ficha" });
           continue;
         }
         let ficha;
@@ -307,28 +333,40 @@ export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown)
           ficha = await consumoDaFicha(trx, fichaId);
         } catch (e) {
           if (!(e instanceof ErroDeRegra) || e.codigo !== "conflito") throw e;
-          linhas.push({ pedidoItemId: i.id, produtoId: al.produtoId, fichaId, versaoId: null, ref: null, f: null, semBaixa: "ficha_pendente", motivo: e.message.slice(0, 500) });
-          semBaixa.push({ pedidoItemId: i.id, produtoId: al.produtoId, produto: al.nome, motivo: "ficha_pendente" });
+          linhas.push({ pedidoItemId: i.id, produtoId: al.produtoId, adicionalId: al.adicionalId, fichaId, versaoId: null, ref: null, f: null, semBaixa: "ficha_pendente", motivo: e.message.slice(0, 500) });
+          semBaixa.push({ pedidoItemId: i.id, produtoId: al.produtoId, adicionalId: al.adicionalId, produto: al.nome, motivo: "ficha_pendente" });
           continue;
         }
         for (const c of ficha.consumo) {
           const [n, dd] = c.exata.split("/");
           const f = new Fracao(BigInt(n!), BigInt(dd!)).vezes(Fracao.inteiro(al.vezes));
           const ref: ItemDoConsumo = c.ingredienteId !== null ? { ingredienteId: c.ingredienteId, quantidade: f, area: al.area } : { preparoId: c.preparoId!, quantidade: f, area: al.area };
-          linhas.push({ pedidoItemId: i.id, produtoId: al.produtoId, fichaId, versaoId: ficha.versaoId, ref, f, semBaixa: null, motivo: null });
+          linhas.push({ pedidoItemId: i.id, produtoId: al.produtoId, adicionalId: al.adicionalId, fichaId, versaoId: ficha.versaoId, ref, f, semBaixa: null, motivo: null });
         }
       }
     }
 
-    // 3. Baixa única (RC-01): uma chamada, com a chave da rodada.
-    const paraBaixar = linhas.filter((l) => l.ref !== null && !l.f!.ehZero());
+    // 3. Baixa única (RC-01): soma por item do estoque e área em fração exata (uma mesa grande não
+    // passa do limite de linhas do lançamento), arredonda uma vez e baixa numa chamada só. O que
+    // arredonda para zero (ficha que rende muito) fica só no detalhamento.
+    const somas = new Map<string, ItemDoConsumo & { quantidade: Fracao }>();
+    for (const l of linhas) {
+      if (!l.ref || l.f!.ehZero()) continue;
+      const k = `${chaveDaRef(l.ref)}:${l.ref.area ?? ""}`;
+      const atual = somas.get(k);
+      if (atual) atual.quantidade = atual.quantidade.mais(l.f!);
+      else somas.set(k, { ...l.ref, quantidade: l.f! });
+    }
+    const paraBaixar = [...somas.values()].filter((x) => q4DaFracao(x.quantidade) > 0n);
     let movimentoId: string | null = null;
     if (paraBaixar.length) {
       try {
         const r = await consumirNaTransacao(trx, {
           autorId: quem.usuarioId,
-          chave: `pedido_rodada:${rodada.id}`,
-          itens: paraBaixar.map((l) => l.ref!),
+          // Com o instante em que a rodada nasceu: o id sozinho poderia repetir se o banco de
+          // homologação fosse refeito com o estoque guardado.
+          chave: `pedido_rodada:${rodada.id}:${rodada.criada}`,
+          itens: paraBaixar,
           origemTipo: "pedido",
           origemId: String(p.id),
           motivo: "venda",
@@ -341,12 +379,12 @@ export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown)
       }
     }
     // Área em que cada linha foi baixada (a do item, quando o tipo não diz): para o detalhamento.
-    const areaPadrao = await areasDosItens(trx, paraBaixar.map((l) => l.ref!));
+    const areaPadrao = await areasDosItens(trx, linhas.flatMap((l) => (l.ref ? [l.ref] : [])));
     for (const l of linhas) {
       const ref = l.ref;
       await sql`
-        INSERT INTO pedido_item_consumo (pedido_item_id, produto_id, ficha_id, ficha_versao_id, ingrediente_id, preparo_id, area, quantidade, exata, sem_baixa, motivo)
-        VALUES (${l.pedidoItemId}, ${l.produtoId}, ${l.fichaId}, ${l.versaoId}, ${ref?.ingredienteId ?? null}, ${ref?.preparoId ?? null},
+        INSERT INTO pedido_item_consumo (pedido_item_id, produto_id, adicional_id, ficha_id, ficha_versao_id, ingrediente_id, preparo_id, area, quantidade, exata, sem_baixa, motivo)
+        VALUES (${l.pedidoItemId}, ${l.produtoId}, ${l.adicionalId}, ${l.fichaId}, ${l.versaoId}, ${ref?.ingredienteId ?? null}, ${ref?.preparoId ?? null},
                 ${ref ? (ref.area ?? areaPadrao.get(chaveDaRef(ref))!) : null},
                 ${l.f ? l.f.texto(4) : null}, ${l.f ? `${l.f.n}/${l.f.d}` : null}, ${l.semBaixa}, ${l.motivo})`.execute(trx);
     }
@@ -378,6 +416,11 @@ export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown)
         INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados)
         VALUES ('producao.ticket_criado', 'producao_ticket', ${String(t.id)}, ${JSON.stringify({ ticketId: t.id, rodadaId: rodada.id, pedidoId: p.id, tipoProducaoId: tipoId })}::jsonb)`.execute(trx);
     }
+
+    // Um evento por rodada, mesmo sem ticket (rodada só de bebida pronta): o resto do sistema sabe do envio.
+    await sql`
+      INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados)
+      VALUES ('pedido.rodada_enviada', 'pedido_rodada', ${String(rodada.id)}, ${JSON.stringify({ rodadaId: rodada.id, pedidoId: p.id, movimentoId })}::jsonb)`.execute(trx);
 
     // 5. A rodada vira enviada (depois disso, nada dela muda).
     await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = ${quem.usuarioId}, enviada_em = clock_timestamp(), movimento_id = ${movimentoId}::bigint WHERE id = ${rodada.id}`.execute(trx);
@@ -434,9 +477,9 @@ async function resultadoGravado(trx: Banco, pedidoId: number, rodadaId: number):
     if (!t) tickets.push((t = { ticketId: x.ticket_id, tipoProducaoId: x.tipo_id, tipoProducao: x.tipo, itens: [] }));
     t.itens.push({ pedidoItemId: x.item_id, produtoId: x.produto_id, quantidade: x.quantidade, descricao: x.descricao });
   }
-  const sb = await sql<{ item_id: number; produto_id: number; produto: string; motivo: "sem_ficha" | "ficha_pendente" }>`
-    SELECT c.pedido_item_id AS item_id, c.produto_id, pr.nome AS produto, c.sem_baixa AS motivo FROM pedido_item_consumo c
-    JOIN pedido_item i ON i.id = c.pedido_item_id JOIN produto pr ON pr.id = c.produto_id
+  const sb = await sql<{ item_id: number; produto_id: number; adicional_id: number | null; produto: string; motivo: "sem_ficha" | "ficha_pendente" }>`
+    SELECT c.pedido_item_id AS item_id, c.produto_id, c.adicional_id, coalesce(a.nome, pr.nome) AS produto, c.sem_baixa AS motivo FROM pedido_item_consumo c
+    JOIN pedido_item i ON i.id = c.pedido_item_id JOIN produto pr ON pr.id = c.produto_id LEFT JOIN adicional a ON a.id = c.adicional_id
     WHERE i.rodada_id = ${rodadaId} AND c.sem_baixa IS NOT NULL ORDER BY c.id`.execute(trx);
   return {
     pedidoId,
@@ -445,7 +488,7 @@ async function resultadoGravado(trx: Banco, pedidoId: number, rodadaId: number):
     totalCentavos: total,
     movimentoId: rod.movimento_id,
     tickets,
-    semBaixa: sb.rows.map((x) => ({ pedidoItemId: x.item_id, produtoId: x.produto_id, produto: x.produto, motivo: x.motivo })),
+    semBaixa: sb.rows.map((x) => ({ pedidoItemId: x.item_id, produtoId: x.produto_id, adicionalId: x.adicional_id, produto: x.produto, motivo: x.motivo })),
   };
 }
 

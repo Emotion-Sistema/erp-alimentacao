@@ -116,7 +116,7 @@ describe("enviar para a produção (RC-01)", () => {
     expect([await total({ ingredienteId: carne }), await total({ ingredienteId: batata }), await total({ ingredienteId: leite })]).toEqual(["700", "700", "800"]);
     // O leite saiu da cafeteria (a área do tipo de produção do capuccino).
     expect(await saldo(leite, "cafeteria")).toEqual([800, 0]);
-    expect(await contar("outbox_evento", sql`dados->>'rodadaId' = ${String(rodadaId)}`)).toBe(3);
+    expect(await contar("outbox_evento", sql`tipo = 'producao.ticket_criado' AND dados->>'rodadaId' = ${String(rodadaId)}`)).toBe(3);
     const c = await sql<{ ficha_versao_id: number; quantidade: string; area: string }>`
       SELECT c.ficha_versao_id, c.quantidade::text AS quantidade, c.area FROM pedido_item_consumo c JOIN pedido_item i ON i.id = c.pedido_item_id
       WHERE i.rodada_id = ${rodadaId} AND c.ingrediente_id = ${carne}`.execute(db);
@@ -183,7 +183,7 @@ describe("enviar para a produção (RC-01)", () => {
     expect(await total({ ingredienteId: ovo })).toBe("24");
     expect(await contar("estoque_movimento")).toBe(movsAntes + 1);
     expect(await contar("producao_ticket", sql`rodada_id = ${rodadaId}`)).toBe(1);
-    expect(await contar("outbox_evento", sql`dados->>'rodadaId' = ${String(rodadaId)}`)).toBe(1);
+    expect(await contar("outbox_evento", sql`tipo = 'producao.ticket_criado' AND dados->>'rodadaId' = ${String(rodadaId)}`)).toBe(1);
     // Depois, de novo: o mesmo resultado.
     expect((await enviarRodada(db, atendente, { pedidoId: p, rodadaId })).repetido).toBe(true);
   });
@@ -281,7 +281,7 @@ describe("rodada e item", () => {
     const ch = `abrir-${randomUUID()}`;
     const [a1, a2] = await Promise.all([abrirPedido(db, atendente, { tipo: "balcao", chave: ch }), abrirPedido(db, atendente, { tipo: "balcao", chave: ch })]);
     expect(a1.pedidoId).toBe(a2.pedidoId);
-    const mesa = `m${sufixo.replace(/[^a-z0-9]/g, "")}`;
+    const mesa = "m5";
     const ms = await Promise.all([1, 2, 3].map(() => abrirPedido(db, atendente, { tipo: "mesa", mesa })));
     expect(new Set(ms.map((x) => x.pedidoId)).size).toBe(1);
     const li = `item-${randomUUID()}`;
@@ -308,5 +308,113 @@ describe("rodada e item", () => {
     const ch = `abrir-${randomUUID()}`;
     await abrirPedido(db, atendente, { tipo: "balcao", chave: ch });
     expect((await erroDe(abrirPedido(db, gerente, { tipo: "balcao", chave: ch }))).codigo).toBe("conflito");
+  });
+});
+
+describe("revisão da parte 1", () => {
+  it("mesa grande (21 pratos de 10 ingredientes) vai numa baixa só", async () => {
+    const ings = [];
+    for (let k = 0; k < 10; k++) {
+      const x = await ingrediente(`Insumo ${k}`);
+      await entrada({ ingredienteId: x }, "1000");
+      ings.push(x);
+    }
+    const p = await balcao();
+    let rodadaId = 0;
+    for (let k = 0; k < 21; k++) {
+      const prato = await produto(1000 + k, chapa);
+      await ficha({ tipo: "produto", produtoId: prato.id }, ings.map((x) => ({ ingredienteId: x, quantidade: "10" })));
+      rodadaId = (await lancarItem(db, atendente, { pedidoId: p, produtoId: prato.id, quantidade: 1 })).rodadaId;
+    }
+    const r = await enviarRodada(db, atendente, { pedidoId: p, rodadaId });
+    expect(r.tickets[0]!.itens).toHaveLength(21);
+    for (const x of ings) expect(await total({ ingredienteId: x })).toBe("790");
+  });
+
+  it("conta exata: multiplica a fração e só depois arredonda; adicional vezes a quantidade do item; o que dá zero não trava", async () => {
+    const sal = await ingrediente("Sal fino");
+    const molho = await ingrediente("Molho");
+    const pitada = await ingrediente("Pitada");
+    for (const x of [sal, molho, pitada]) await entrada({ ingredienteId: x }, "10");
+    const g = await salvarGrupoDeAdicionais(db, gerente, { nome: nome("Molhos"), maximo: 3, itens: [{ nome: "Molho extra", precoCentavos: 200, maximoPorItem: 2 }, { nome: "Guardanapo", precoCentavos: 0 }] });
+    await ficha({ tipo: "adicional", adicionalId: g.itens[0]!.id }, [{ ingredienteId: molho, quantidade: "0.5" }]);
+    const prato = await produto(1000, chapa, { gruposAdicionais: [g.id] });
+    // 1 g de sal rende 3 porções: 2 porções = 2/3 g = 0,6667 (arredondar antes daria 0,6666).
+    await ficha({ tipo: "produto", produtoId: prato.id }, [{ ingredienteId: sal, quantidade: "1" }], "3");
+    const p = await balcao();
+    await lancarItem(db, atendente, { pedidoId: p, produtoId: prato.id, quantidade: 2, escolha: { adicionais: [{ id: g.itens[0]!.id, quantidade: 2 }, { id: g.itens[1]!.id, quantidade: 1 }] } });
+    const quase = await produto(500, null);
+    await ficha({ tipo: "produto", produtoId: quase.id }, [{ ingredienteId: pitada, quantidade: "1" }], "30000");
+    const { rodadaId } = await lancarItem(db, atendente, { pedidoId: p, produtoId: quase.id, quantidade: 1 });
+    const r = await enviarRodada(db, atendente, { pedidoId: p, rodadaId });
+    expect(await total({ ingredienteId: sal })).toBe("9.3333");
+    expect(await total({ ingredienteId: molho })).toBe("8"); // 0,5 x 2 adicionais x 2 itens
+    expect(await total({ ingredienteId: pitada })).toBe("10"); // 1/30000 g arredonda para zero: não baixa, não trava
+    // O adicional sem ficha também fica registrado, com o nome dele.
+    expect(r.semBaixa).toEqual([expect.objectContaining({ adicionalId: g.itens[1]!.id, produto: "Guardanapo", motivo: "sem_ficha" })]);
+  });
+
+  it("sai da área do tipo de produção, não da área do cadastro do ingrediente", async () => {
+    const leite = await ingrediente("Leite integral", "ml", "cozinha");
+    await entrada({ ingredienteId: leite }, "1000", "em_uso", "cozinha");
+    await entrada({ ingredienteId: leite }, "1000", "em_uso", "cafeteria");
+    const latte = await produto(900, cafe);
+    await ficha({ tipo: "produto", produtoId: latte.id }, [{ ingredienteId: leite, quantidade: "200" }]);
+    const p = await balcao();
+    const { rodadaId } = await lancarItem(db, atendente, { pedidoId: p, produtoId: latte.id, quantidade: 1 });
+    await enviarRodada(db, atendente, { pedidoId: p, rodadaId });
+    expect(await saldo(leite, "cafeteria")).toEqual([800, 0]);
+    expect(await saldo(leite, "cozinha")).toEqual([1000, 0]);
+  });
+
+  it("falta de saldo: a gestão vê quanto há; a recusa fica na auditoria", async () => {
+    const x = await ingrediente("Camarão");
+    await entrada({ ingredienteId: x }, "5");
+    const prato = await produto(5000, chapa);
+    await ficha({ tipo: "produto", produtoId: prato.id }, [{ ingredienteId: x, quantidade: "10" }]);
+    const p = await balcao(gerente);
+    const { rodadaId } = await lancarItem(db, gerente, { pedidoId: p, produtoId: prato.id, quantidade: 1 });
+    const e = await erroDe(enviarRodada(db, gerente, { pedidoId: p, rodadaId }));
+    expect(e.message).toContain("há 5 g livre");
+    const a = await sql<{ n: string }>`SELECT count(*)::text AS n FROM auditoria WHERE alvo_tipo = 'pedido_rodada' AND alvo_id = ${String(rodadaId)} AND resultado = 'recusado'`.execute(db);
+    expect(a.rows[0]!.n).toBe("1");
+  });
+
+  it("pedido de outra unidade responde como se não existisse; mesa fora do mapa é recusada", async () => {
+    const empresa = await db.selectFrom("empresa").select("id").executeTakeFirstOrThrow();
+    const u = await db.insertInto("unidade").values({ empresa_id: empresa.id, nome: `Filial ${sufixo}` }).returning("id").executeTakeFirstOrThrow();
+    const outro = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, aberto_por) VALUES (${u.id}, 'balcao', ${gerente.usuarioId}) RETURNING id`.execute(db)).rows[0]!.id;
+    const prato = await produto(1000, null);
+    expect((await erroDe(lancarItem(db, atendente, { pedidoId: outro, produtoId: prato.id, quantidade: 1 }))).codigo).toBe("nao_encontrado");
+    expect((await erroDe(abrirPedido(db, atendente, { tipo: "mesa", mesa: "m999" }))).message).toMatch(/mapa da loja/);
+  });
+
+  it("lançar durante o envio: cada item vai num ticket ou fica na rodada seguinte, nunca preso numa rodada enviada", async () => {
+    const prato = await produto(1000, chapa);
+    for (let volta = 0; volta < 3; volta++) {
+      const p = await balcao();
+      const { rodadaId } = await lancarItem(db, atendente, { pedidoId: p, produtoId: prato.id, quantidade: 1 });
+      await Promise.all([
+        enviarRodada(db, atendente, { pedidoId: p, rodadaId }),
+        ...Array.from({ length: 5 }, () => lancarItem(db, atendente, { pedidoId: p, produtoId: prato.id, quantidade: 1 })),
+      ]);
+      const presos = await sql<{ n: string }>`
+        SELECT count(*)::text AS n FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
+        WHERE r.pedido_id = ${p} AND r.estado = 'enviada' AND i.removido_em IS NULL
+          AND NOT EXISTS (SELECT 1 FROM producao_ticket_item t WHERE t.pedido_item_id = i.id)`.execute(db);
+      expect(presos.rows[0]!.n).toBe("0");
+      const todos = await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${p}`.execute(db);
+      expect(todos.rows[0]!.n).toBe("6");
+    }
+  });
+
+  it("rodada só de bebida pronta (sem tipo de produção) também avisa a outbox; o banco recusa ticket em rodada enviada", async () => {
+    const agua = await produto(400, null);
+    const p = await balcao();
+    const { rodadaId } = await lancarItem(db, atendente, { pedidoId: p, produtoId: agua.id, quantidade: 1 });
+    const r = await enviarRodada(db, atendente, { pedidoId: p, rodadaId });
+    expect(r.tickets).toEqual([]);
+    expect(await contar("outbox_evento", sql`tipo = 'pedido.rodada_enviada' AND agregado_id = ${String(rodadaId)}`)).toBe(1);
+    await expect(sql`INSERT INTO producao_ticket (rodada_id, tipo_producao_id) VALUES (${rodadaId}, ${chapa})`.execute(db)).rejects.toThrow(/já foi enviada/);
   });
 });
