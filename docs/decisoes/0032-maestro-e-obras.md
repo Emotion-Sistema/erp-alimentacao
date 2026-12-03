@@ -1,7 +1,7 @@
 # 0032: maestro e obras (vários chats sem se atropelar)
 
 - Data: 03/12/2026
-- Status: proposta (o responsável escolheu as opções em 03/12/2026; vira aceita com o "ok" do plano)
+- Status: suspensa em 03/12/2026 pelo responsável ("vou manter tudo com um chat"); pode ser retomada, sugestão na E13/E14
 - Assunto da sessão: por que o CI falha tanto e como organizar o trabalho em vários chats
 
 ## Contexto

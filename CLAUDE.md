@@ -143,7 +143,7 @@ Sem PostgreSQL local, `pnpm dev` sobe o do `docker-compose.yml`. Os testes usam 
 ## Subagentes (em `.claude/agents/`)
 `construtor`, `ajudante` e `revisor`, todos no Opus 5.5 (15/11/2026).
 
-## Vários chats: maestro e obras (decisão 0032, vale após o ok do plano)
+## Vários chats: maestro e obras (decisão 0032, SUSPENSA em 03/12/2026: hoje é um chat só)
 O responsável fala só com o **maestro**, que planeja, reserva raias e números no
 `cerebro/frentes/quadro-de-obras.md`, abre até **2 obras** (sessões na nuvem) e junta um PR por vez.
 Se você foi aberto como OBRA ou CONFERÊNCIA, siga o prompt recebido: fale só com o maestro, não
