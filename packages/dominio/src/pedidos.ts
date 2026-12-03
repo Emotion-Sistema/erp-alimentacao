@@ -405,7 +405,7 @@ async function enviarNaTransacao(
         if (e instanceof ErroDeRegra && e.message.startsWith("Sem saldo"))
           throw new ErroDeRegra(
             "conflito",
-            `Não dá para enviar: ${e.message.charAt(0).toLowerCase()}${e.message.slice(1)}${p.canal === "loja" ? " O supervisor ou o gerente pode liberar com a senha." : ""}`,
+            `Não dá para enviar: ${e.message.charAt(0).toLowerCase()}${e.message.slice(1)}${p.canal === "loja" && !liberadoPor ? " O supervisor ou o gerente pode liberar com a senha." : ""}`,
           );
         throw e;
       }
