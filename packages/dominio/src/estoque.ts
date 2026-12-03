@@ -41,6 +41,7 @@ import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 import { criarAviso } from "./avisos";
 import { avaliarReposicao, conferirReposicao, type ParParaReavaliar } from "./estoque-reposicao-estado";
+import { reservadoAtivo } from "./estoque-reserva-saldo";
 
 type Trx = Banco;
 const MAIOR_ID = 2_147_483_647;
@@ -1021,6 +1022,12 @@ export type DadosDoConsumo = {
    */
   mostrarSaldo?: boolean;
   /**
+   * Venda (RC-01, L = F - B - R): não gasta o que outros pedidos reservaram. `exceto` é a reserva da
+   * própria rodada (convertida nesta baixa). Sem isto (uso interno, produção de preparo), o reservado
+   * não segura o físico.
+   */
+  reservas?: { exceto: number | null };
+  /**
    * Obrigatória: a baixa acontece UMA vez (RC-01). O pedido usa a dele (ex.: "pedido:123:r2"); o
    * mesmo consumo de novo devolve o já gravado, venha de quem vier.
    */
@@ -1037,6 +1044,7 @@ const esquemaDoConsumo = z
       autorId: id("Autor do consumo inválido."),
       permitirFalta: z.boolean().optional(),
       mostrarSaldo: z.boolean().optional(),
+      reservas: z.object({ exceto: z.number().int().positive().nullable() }, { error: "Reservas do consumo inválidas." }).strict().optional(),
       chave,
       origemTipo: z.string().regex(/^[a-z_]{2,30}$/, "Origem do consumo inválida.").optional(),
       origemId: z.string().min(1, "Origem do consumo inválida.").max(60, "Origem do consumo inválida.").refine((v) => !/\p{Cc}/u.test(v), "Origem do consumo inválida.").optional(),
@@ -1117,7 +1125,27 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
   for (const p of pedidos.sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area))) {
     if (p.q === 0n) continue;
     const item = l.item(p.itemId);
-    const { falta, trazido } = await gastarDaArea(trx, l, item.id, p.area, p.q);
+    // Venda: o que outros pedidos reservaram não está livre (o item já está travado: a conta vale).
+    let limite = p.q;
+    if (d.reservas) {
+      const r = await reservadoAtivo(trx, item.id, p.area, d.reservas.exceto);
+      if (r > 0n) {
+        const livre = (await pedacos(trx, item.id, { area: p.area, local: "em_uso", modo: "livre" }))
+          .concat(await pedacos(trx, item.id, { area: p.area, local: "guardado", modo: "livre" }))
+          .reduce((a, b) => a + b.quantidade, 0n);
+        const paraVenda = livre > r ? livre - r : 0n;
+        if (paraVenda < limite) limite = paraVenda;
+        // Liberação sem saldo não come o que está reservado (pedido pago aguardando, decisão 0031
+        // item 27): o material existe, mas é de outro pedido. Recusa dizendo isso.
+        if (d.permitirFalta && limite < p.q && livre > limite) {
+          semSaldo.push(`"${item.nome}" (o que há está reservado para pedido aguardando pagamento)`);
+          continue;
+        }
+      }
+    }
+    const gasto = await gastarDaArea(trx, l, item.id, p.area, limite);
+    const trazido = gasto.trazido;
+    const falta = gasto.falta + (p.q - limite);
     if (trazido > 0n) usouGuardado.push({ itemId: item.id, nome: item.nome, unidade: item.unidade, quantidade: textoQ4(trazido) });
     if (falta > 0n) {
       if (!d.permitirFalta) {
@@ -1199,7 +1227,7 @@ export type SaldoDaArea = {
   guardado: string | null;
   bloqueado: string | null;
   vencido: string | null;
-  /** Livre para usar agora (sem bloqueado e sem vencido; o "a receber" não entra). A reserva entra na E11. */
+  /** Livre para usar agora (sem bloqueado e sem vencido; o "a receber" não entra). Ainda sem descontar o reservado (E12, decisão 0031 item 30). */
   livre: string | null;
   /** Veio de outra área e espera quem recebe confirmar (não é livre nem é consumido). */
   aReceber: string | null;
