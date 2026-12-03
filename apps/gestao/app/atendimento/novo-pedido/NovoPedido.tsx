@@ -16,6 +16,7 @@
  * (outra pessoa pode lançar na mesma mesa).
  */
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao, Icone, Selo } from "@erp/interface";
 import { vendavel, type ItemDoCardapio } from "@erp/dominio/cardapio";
@@ -24,6 +25,7 @@ import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { Campo } from "../../Campo";
 import { chamarComRepeticao, novaChave } from "../acoes-do-pedido";
+import { AlterarItem, type Alteracao } from "./AlterarItem";
 import { EscolherItem, type ItemEscolhido } from "./EscolherItem";
 
 /** Texto do selo de cada situação (nulo = sem selo). */
@@ -74,6 +76,11 @@ export function NovoPedido({
   const [janela, setJanela] = useState<Janela>(null);
   const [erroJanela, setErroJanela] = useState("");
   const [liberar, setLiberar] = useState<{ login: string; senha: string } | null>(null);
+  /** Item já na cozinha sendo alterado (decisão 0011) e a chave dessa alteração (uma por janela). */
+  const [alterando, setAlterando] = useState<{ item: ItemDaComanda; chave: string } | null>(null);
+  const [erroAlterar, setErroAlterar] = useState("");
+  const [desistindo, setDesistindo] = useState(false);
+  const router = useRouter();
   /** A chave do "abrir" é criada uma vez por tela: repetir cai no mesmo pedido. */
   const chaveAbrir = useRef(novaChave("abrir"));
 
@@ -229,6 +236,34 @@ export function NovoPedido({
     } finally {
       setOcupado(false);
     }
+  }
+
+  async function confirmarAlteracao(a: Alteracao) {
+    if (!alterando || pedidoId === null || ocupado) return;
+    setOcupado(true);
+    setErroAlterar("");
+    try {
+      const r = await chamarComRepeticao("/api/pedidos/itens/alterar", { pedidoId, pedidoItemId: alterando.item.id, chave: alterando.chave, ...a });
+      await recarregar(pedidoId);
+      if (r.ok) setAlterando(null);
+      else setErroAlterar(r.mensagem);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function desistir() {
+    if (pedidoId === null) return;
+    await executar(async () => {
+      const r = await chamarComRepeticao("/api/pedidos/desistir", { pedidoId });
+      if (!r.ok) {
+        setDesistindo(false);
+        await recarregar(pedidoId);
+        return r.mensagem;
+      }
+      router.push(mesa ? "/atendimento" : "/atendimento/pedidos");
+      return null;
+    });
   }
 
   async function enviar(comLiberacao?: { login: string; senha: string }) {
@@ -390,9 +425,24 @@ export function NovoPedido({
                   <span className="np-item__valor">{textoDosCentavos(((i.unitarioCentavos ?? 0) * (i.quantidade - i.cancelados)))}</span>
                   {(i.detalhe.length > 0 || i.observacao || i.cancelados > 0) && (
                     <span className="np-item__detalhe">
-                      {[...i.detalhe, i.observacao ? `Obs.: ${i.observacao}` : null, i.cancelados ? `${i.cancelados} cancelado${i.cancelados > 1 ? "s" : ""}` : null]
+                      {[...i.detalhe, i.observacao ? `Obs.: ${i.observacao}` : null, i.cancelados ? `${i.cancelados} tirado${i.cancelados > 1 ? "s" : ""}` : null]
                         .filter(Boolean)
                         .join(". ")}
+                    </span>
+                  )}
+                  {!fechado && i.quantidade > i.cancelados && (
+                    <span className="np-item__acoes">
+                      <button
+                        type="button"
+                        className="np-item__link"
+                        aria-label={`Alterar ${i.nome}`}
+                        onClick={() => {
+                          setErroAlterar("");
+                          setAlterando({ item: i, chave: novaChave("alterar") });
+                        }}
+                      >
+                        Alterar
+                      </button>
                     </span>
                   )}
                 </div>
@@ -514,6 +564,27 @@ export function NovoPedido({
           )}
           {parcial && <p className="np-aviso">Os desmarcados ficam guardados na comanda para enviar depois ({textoDosCentavos(totalAgora)} agora).</p>}
           {fechado && <p className="np-aviso">Este pedido já foi fechado.</p>}
+          {!fechado && pedidoId !== null && comanda && enviadas.length === 0 && (
+            <div className="np-desistir">
+              {desistindo ? (
+                <>
+                  <p className="np-aviso">Desistir da comanda? Nada foi para a cozinha; os itens saem e a comanda fecha.</p>
+                  <div className="cadastros__botoes">
+                    <Botao type="button" variante="secundario" onClick={() => setDesistindo(false)}>
+                      Não
+                    </Botao>
+                    <Botao type="button" variante="perigo" disabled={ocupado} onClick={() => void desistir()}>
+                      Sim, desistir
+                    </Botao>
+                  </div>
+                </>
+              ) : (
+                <button type="button" className="np-item__link" onClick={() => setDesistindo(true)}>
+                  Desistir da comanda
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </aside>
 
@@ -530,6 +601,9 @@ export function NovoPedido({
         </Botao>
       </div>
 
+      {alterando && (
+        <AlterarItem item={alterando.item} ocupado={ocupado} erro={erroAlterar} aoConfirmar={(a) => void confirmarAlteracao(a)} aoFechar={() => setAlterando(null)} />
+      )}
       {janela && (
         <EscolherItem
           produto={janela.produto}
