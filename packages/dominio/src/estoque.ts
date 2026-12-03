@@ -1016,6 +1016,11 @@ export type DadosDoConsumo = {
   /** Venda autorizada sem saldo (só loja física, com autorização): registra o que faltou. */
   permitirFalta?: boolean;
   /**
+   * A mensagem de "sem saldo" diz quanto há (padrão). Falso para quem não é da gestão (contagem
+   * cega): diz só o que falta e quanto precisa.
+   */
+  mostrarSaldo?: boolean;
+  /**
    * Obrigatória: a baixa acontece UMA vez (RC-01). O pedido usa a dele (ex.: "pedido:123:r2"); o
    * mesmo consumo de novo devolve o já gravado, venha de quem vier.
    */
@@ -1031,6 +1036,7 @@ const esquemaDoConsumo = z
     {
       autorId: id("Autor do consumo inválido."),
       permitirFalta: z.boolean().optional(),
+      mostrarSaldo: z.boolean().optional(),
       chave,
       origemTipo: z.string().regex(/^[a-z_]{2,30}$/, "Origem do consumo inválida.").optional(),
       origemId: z.string().min(1, "Origem do consumo inválida.").max(60, "Origem do consumo inválida.").refine((v) => !/\p{Cc}/u.test(v), "Origem do consumo inválida.").optional(),
@@ -1115,7 +1121,11 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
     if (trazido > 0n) usouGuardado.push({ itemId: item.id, nome: item.nome, unidade: item.unidade, quantidade: textoQ4(trazido) });
     if (falta > 0n) {
       if (!d.permitirFalta) {
-        semSaldo.push(`"${item.nome}" (precisa ${comUnidade(p.q, item)}, há ${comUnidade(p.q - falta, item)} livre em ${nomeDaArea(p.area)})`);
+        semSaldo.push(
+          d.mostrarSaldo === false
+            ? `"${item.nome}" (precisa ${comUnidade(p.q, item)} em ${nomeDaArea(p.area)})`
+            : `"${item.nome}" (precisa ${comUnidade(p.q, item)}, há ${comUnidade(p.q - falta, item)} livre em ${nomeDaArea(p.area)})`,
+        );
         continue;
       }
       l.faltou(item.id, falta);
