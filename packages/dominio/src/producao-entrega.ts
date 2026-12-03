@@ -7,7 +7,7 @@
  * - `entregarOutbox` (worker): o consumidor "producao" trata cada evento uma vez; registra a 1ª oferta
  *   do ticket e avisa as telas em tempo real (`pg_notify('producao_ticket', ...)`). Se o worker cai
  *   antes, o evento continua sem tratamento e é entregue quando ele volta (recuperação). Evento que dá
- *   erro volta na vez seguinte; depois de 5 erros, desiste e avisa o supervisor.
+ *   erro volta depois de 2, 4, 8, 16 s; no 5º erro, desiste e avisa o supervisor.
  * - `repetirEAlertar` (worker): ticket que nenhuma tela confirmou é oferecido de novo, com o MESMO
  *   identificador, em intervalos crescentes, até 8 ofertas (depois a tela o acha na fila gravada ao
  *   voltar). Ticket sem confirmação 30 s depois de criado alerta supervisor e gerente: no máximo um
@@ -74,6 +74,10 @@ export async function entregarOutbox(
             -- outbox_tratado, que só cresce (medido: 5 ms com 200 mil eventos antigos e 3 mil do dia).
             AND (SELECT 1 FROM outbox_tratado t WHERE t.consumidor = ${CONSUMIDOR} AND t.evento_id = e.id LIMIT 1) IS NULL
             AND NOT (e.id = ANY(${pular}::bigint[]))
+            -- Depois de um erro, espera 2, 4, 8, 16 s antes de tentar de novo (erro passageiro passa).
+            AND coalesce((SELECT max(f.em) + make_interval(secs => 2 ^ count(*)) FROM outbox_falha f
+                          WHERE f.consumidor = ${CONSUMIDOR} AND f.evento_id = e.id), '-infinity')
+                <= coalesce(${agora}::timestamptz, now())
           ORDER BY e.criado_em, e.id LIMIT 1
           FOR UPDATE OF e SKIP LOCKED`.execute(trx);
         const ev = e.rows[0];
@@ -208,13 +212,15 @@ export async function repetirEAlertar(db: Banco, opcoes: { agora?: Date } = {}):
   return total;
 }
 
-/** Alerta da unidade criado nos últimos 5 minutos: os atrasados novos entram nele (sem outro aviso). */
+/** Alerta da unidade criado nos últimos 5 minutos e ainda não visto: os atrasados novos entram nele. */
 async function alertaRecente(trx: Banco, unidadeId: number, agora: string | null): Promise<string | null> {
   const r = await sql<{ id: string }>`
-    SELECT id::text AS id FROM aviso
-    WHERE unidade_id = ${unidadeId} AND tipo = ${TIPO_DO_ALERTA} AND natureza = 'operacional'
-      AND criado_em > coalesce(${agora}::timestamptz, now()) - make_interval(mins => ${ALERTA_NO_MAXIMO_A_CADA_MIN})
-    ORDER BY id DESC LIMIT 1`.execute(trx);
+    SELECT a.id::text AS id FROM aviso a
+    WHERE a.unidade_id = ${unidadeId} AND a.tipo = ${TIPO_DO_ALERTA} AND a.natureza = 'operacional'
+      -- Já visto por alguém: o problema novo merece aviso novo.
+      AND NOT EXISTS (SELECT 1 FROM aviso_destino d WHERE d.aviso_id = a.id AND d.visto_em IS NOT NULL)
+      AND a.criado_em > coalesce(${agora}::timestamptz, now()) - make_interval(mins => ${ALERTA_NO_MAXIMO_A_CADA_MIN})
+    ORDER BY a.id DESC LIMIT 1`.execute(trx);
   return r.rows[0]?.id ?? null;
 }
 

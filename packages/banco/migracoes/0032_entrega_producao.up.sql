@@ -19,7 +19,7 @@ CREATE TABLE outbox_tratado (
 -- Cada tentativa que deu erro (o evento volta na vez seguinte, até o limite).
 CREATE TABLE outbox_falha (
   id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  consumidor text NOT NULL,
+  consumidor text NOT NULL CHECK (consumidor ~ '^[a-z_]{2,30}$'),
   evento_id  bigint NOT NULL REFERENCES outbox_evento (id),
   em         timestamptz NOT NULL DEFAULT clock_timestamp(),
   erro       text NOT NULL CHECK (length(erro) <= 500)

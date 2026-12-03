@@ -202,6 +202,11 @@ describe("entrega à produção (RC-01 critério 5)", () => {
     expect(r.rows).toHaveLength(2);
     expect(r.rows[0]!.aviso_id).toBe(r.rows[1]!.aviso_id);
     expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM aviso WHERE unidade_id = ${u} AND tipo = ${TIPO_DO_ALERTA}`)).toBe(1);
+    // Alguém viu o aviso: o próximo atrasado ganha aviso novo.
+    await sql`INSERT INTO aviso_destino (aviso_id, usuario_id, cargo, visto_em) VALUES (${r.rows[0]!.aviso_id}::bigint, ${gerente.usuarioId}, 'gerente_geral', now())`.execute(db);
+    const [t3] = await ticketsNaUnidade(u, 1, false);
+    await repetirEAlertar(db, { agora: mais(await criadoEm(t3!), ALERTAR_DEPOIS_S + 1) });
+    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM aviso WHERE unidade_id = ${u} AND tipo = ${TIPO_DO_ALERTA}`)).toBe(2);
     // Sem oferta não há repetição (quem oferece primeiro é a outbox).
     expect(await envios(t1!)).toEqual([]);
   });
@@ -281,15 +286,18 @@ describe("entrega à produção (RC-01 critério 5)", () => {
     for (const id of outro.ids) expect(await envios(id)).toHaveLength(1);
     const tratado = () => sql<{ resultado: string }>`SELECT resultado FROM outbox_tratado WHERE evento_id = ${ruim}::bigint`.execute(db);
     expect((await tratado()).rows).toEqual([]);
-    for (let i = 2; i < FALHAS_NO_MAXIMO; i++) expect(await entregarOutbox(db)).toMatchObject({ falhas: 1, desistidos: 0 });
-    expect(await entregarOutbox(db)).toMatchObject({ falhas: 1, desistidos: 1 });
+    // Logo em seguida ainda não tenta de novo (espera 2 s, depois 4, 8, 16).
+    expect(await entregarOutbox(db)).toMatchObject({ falhas: 0 });
+    const depois = (seg: number) => entregarOutbox(db, { agora: mais(new Date(), seg) });
+    for (let i = 2; i < FALHAS_NO_MAXIMO; i++) expect(await depois(60 * i)).toMatchObject({ falhas: 1, desistidos: 0 });
+    expect(await depois(60 * FALHAS_NO_MAXIMO)).toMatchObject({ falhas: 1, desistidos: 1 });
     expect((await tratado()).rows).toEqual([{ resultado: "falhou" }]);
     expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM outbox_falha WHERE evento_id = ${ruim}::bigint`)).toBe(FALHAS_NO_MAXIMO);
     const aviso = await db.selectFrom("aviso").selectAll().where("tipo", "=", TIPO_DA_DESISTENCIA).where((eb) => eb(sql`dados->>'eventoId'`, "=", ruim)).executeTakeFirstOrThrow();
     expect(aviso).toMatchObject({ prioridade: "urgente", unidade_id: gerente.unidadeId });
     expect(aviso.texto).toContain(`pedido ${r.pedidoId}`);
     // Desistiu: não tenta mais.
-    expect(await entregarOutbox(db)).toMatchObject({ falhas: 0 });
+    expect(await depois(3600)).toMatchObject({ falhas: 0 });
   });
 });
 
