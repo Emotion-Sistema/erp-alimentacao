@@ -55,7 +55,7 @@ validade, vencido bloqueado sozinho. Não mexe no RC-01; cada item é só leitur
 
 ## Para a E13 (anotado na frente visual-limpo, 25/11/2026, revisor do PR 152)
 - As telas Mesas, Novo pedido e Produção já existem no visual do protótipo (PR 152): a E13 liga nelas, sem refazer a tela.
-- `GET /api/cardapio` lista todo produto ativo: antes de ligar o envio, usar a disponibilidade calculada (RC-09/E12).
+- ✔ `GET /api/cardapio` já traz a situação calculada (E12, PR 186): a E13 usa `situacao` e `voltaAs`.
 - Taxa de serviço (resposta de 25/11/2026): a casa NÃO cobra; criar configuração para ligar/desligar e a porcentagem
   (quem pode mudar: decidir com a matriz), gravada no pedido. Hoje `SERVICO_PORCENTO = 0` em `cardapio-comum.ts`.
 - Comanda: tamanhos e adicionais, tipo Mesa/Balcão/Retirada/Delivery, "Guardar sem enviar", observação por item.
