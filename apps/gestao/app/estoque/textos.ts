@@ -199,6 +199,7 @@ export const TE = {
     historico: "Histórico",
     historicoIntro: "Do mais novo para o mais antigo. \"Ficou\" é quanto havia depois de cada movimento.",
     semHistorico: "Nenhum movimento ainda.",
+    historicoEmContagem: "Em contagem: o histórico aparece de novo quando a contagem fechar.",
     ficou: (t: string) => `Ficou: ${t}`,
     por: (quem: string, quando: string) => `${quem}, ${quando}`,
     estimado: "Custo estimado",

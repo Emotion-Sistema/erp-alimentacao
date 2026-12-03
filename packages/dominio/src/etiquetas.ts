@@ -12,6 +12,7 @@ import { z } from "zod";
 import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
 import { estoqueDoItem, exigirAlgumaArea } from "./estoque";
+import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
@@ -122,11 +123,30 @@ export type LoteAchado = { itemId: number; ingredienteId: number | null; preparo
  */
 export async function acharPelaEtiqueta(db: Banco, ator: Ator | null, texto: unknown): Promise<LoteAchado> {
   // Quem não cuida de nenhuma área é recusado antes de qualquer busca.
-  await exigirAlgumaArea(db, ator);
+  const { ator: a, areas } = await exigirAlgumaArea(db, ator);
   const leituras = leiturasDaEtiqueta(texto);
   if (!leituras.length) throw new ErroDeRegra("dados_invalidos", "Digite a etiqueta como está no pacote, por exemplo BAC-002.");
   const escrito = leituras.length === 1 ? leituras[0]! : String(texto).trim().toUpperCase();
   const naoAchou = new ErroDeRegra("nao_encontrado", `Nenhum lote com a etiqueta ${escrito} no seu estoque.`);
+  // Contagem cega: o produto do código (BAC) em contagem responde igual exista ou não o número
+  // (BAC-050 ou BAC-999); senão a busca revelaria até que número as etiquetas já chegaram.
+  const codigos = [...new Set(leituras.map((x) => x.slice(0, x.lastIndexOf("-"))))];
+  // O dono do código hoje e quem já teve lotes com ele (o código do produto pode ter mudado depois).
+  // Consulta direta (sem abrir o item): só contagens das áreas da pessoa, sem gravar recusa à toa.
+  if (!pode(a.cargoAtivo, "estoque.desfazer")) {
+    const contando = await sql<{ nome: string }>`
+      SELECT coalesce(i.nome, f.nome) AS nome FROM estoque_item e
+      LEFT JOIN ingrediente i ON i.id = e.ingrediente_id LEFT JOIN ficha f ON f.id = e.preparo_id
+      WHERE (EXISTS (SELECT 1 FROM etiqueta_produto p WHERE p.codigo = ANY(${codigos}::text[])
+                     AND (p.ingrediente_id = e.ingrediente_id OR p.preparo_id = e.preparo_id))
+             OR EXISTS (SELECT 1 FROM estoque_lote l WHERE l.item_id = e.id AND l.etiqueta LIKE ANY(${codigos.map((c) => c + "-%")}::text[])))
+        AND EXISTS (SELECT 1 FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
+                    -- Mesma regra da gaveta: área da pessoa ou a área do item (onde o painel já esconde).
+                    WHERE ci.item_id = e.id AND (c.area = ANY(${areas}::text[]) OR c.area = coalesce(i.area_estoque, e.area_preparo, 'cozinha'))
+                      AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim x WHERE x.contagem_id = c.id))
+      ORDER BY 1 LIMIT 1`.execute(db);
+    if (contando.rows[0]) throw emContagem(contando.rows[0].nome);
+  }
   const r = await sql<{ lote_id: number; item_id: number; ingrediente_id: number | null; preparo_id: number | null; etiqueta: string }>`
     SELECT l.id AS lote_id, l.item_id, e.ingrediente_id, e.preparo_id, l.etiqueta
     FROM estoque_lote l JOIN estoque_item e ON e.id = l.item_id
@@ -143,8 +163,7 @@ export async function acharPelaEtiqueta(db: Banco, ator: Ator | null, texto: unk
       throw e;
     }
     // Antes de olhar o saldo: em contagem cega, a resposta é a mesma tenha ou não o lote.
-    if (item.emContagem)
-      throw new ErroDeRegra("conflito", `"${item.nome}" está em contagem agora. Termine a contagem para achar pela etiqueta.`);
+    if (item.emContagem) throw emContagem(item.nome);
     if (!item.lotes.some((l) => l.loteId === achado.lote_id)) continue;
     vistos.push({ itemId: achado.item_id, ingredienteId: achado.ingrediente_id, preparoId: achado.preparo_id, nome: item.nome, loteId: achado.lote_id, etiqueta: achado.etiqueta });
   }
@@ -152,6 +171,8 @@ export async function acharPelaEtiqueta(db: Banco, ator: Ator | null, texto: unk
   if (vistos.length > 1) throw new ErroDeRegra("dados_invalidos", `Há mais de um lote que pode ser ${escrito}. Digite com o traço, como está no pacote (ex.: ${vistos[0]!.etiqueta}).`);
   return vistos[0]!;
 }
+
+const emContagem = (nome: string) => new ErroDeRegra("conflito", `"${nome}" está em contagem agora. Termine a contagem para achar pela etiqueta.`);
 
 /** Número como etiqueta: 2 -> 002, 1234 -> 1234. Nulo se não for número válido. */
 function comNumero(codigo: string, numero: string): string | null {

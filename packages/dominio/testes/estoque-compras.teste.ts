@@ -8,8 +8,10 @@ import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { type Banco } from "@erp/banco";
 import {
+  abrirContagem,
   anexarFotoDaNota,
   arquivoDaFotoDaNota,
+  cancelarContagem,
   conferirEstoque,
   consumirNaTransacao,
   corrigirCustoDaEntrada,
@@ -314,5 +316,30 @@ describe("saldo inicial por planilha", () => {
     expect((await erroDe(importarSaldoInicial(db, await atorDoCargo(db, "atendente"), { arquivo }))).codigo).toBe("sem_permissao");
     // Falta coluna obrigatória.
     expect((await importarSaldoInicial(db, gerente, { arquivo: csv([["Item"], [pao.nome]]) })).faltamColunas).toEqual(["Quantidade"]);
+  });
+});
+
+describe("contagem cega na lista de entradas e na foto da nota", () => {
+  it("quem conta não vê quanto entrou nem a foto da nota do item em contagem na área dela; contagem de outra área não esconde", async () => {
+    const x = await ingrediente("Bacalhau");
+    const r = await registrarEntrada(db, gerente, { itens: [{ ingredienteId: x.id, quantidade: "1234", local: "guardado" }] });
+    const f = await anexarFotoDaNota(db, cozinheira, { movimentoId: r.movimentoId, arquivo: await foto(300, 300, "#123456") });
+    const daLista = async () => (await listarEntradas(db, cozinheira, { limite: 50 })).find((e) => e.movimentoId === r.movimentoId)!;
+    // Contagem do item numa área que não é da cozinheira: nada some.
+    const fora = await abrirContagem(db, gerente, { tipo: "item", area: "cafeteria", itens: [{ ingredienteId: x.id, local: "em_uso" }] });
+    expect((await daLista()).itens[0]!.quantidade).toBe("1234");
+    expect((await daLista()).fotos).toEqual([f.id]);
+    expect((await arquivoDaFotoDaNota(db, cozinheira, f.id)).conteudo.length).toBeGreaterThan(0);
+    await cancelarContagem(db, gerente, { contagemId: fora.id, observacao: "teste" });
+    const c = await abrirContagem(db, gerente, { tipo: "item", area: "cozinha", itens: [{ ingredienteId: x.id, local: "guardado" }] });
+    expect((await daLista()).itens[0]!.quantidade).toBeNull();
+    expect((await daLista()).fotos).toEqual([]);
+    expect((await erroDe(arquivoDaFotoDaNota(db, cozinheira, f.id))).message).toMatch(/em contagem/);
+    // A gestão vê tudo.
+    expect((await listarEntradas(db, gerente, { limite: 50 })).find((e) => e.movimentoId === r.movimentoId)!.fotos).toEqual([f.id]);
+    expect((await arquivoDaFotoDaNota(db, gerente, f.id)).conteudo.length).toBeGreaterThan(0);
+    await cancelarContagem(db, gerente, { contagemId: c.id, observacao: "teste" });
+    expect((await daLista()).itens[0]!.quantidade).toBe("1234");
+    expect((await arquivoDaFotoDaNota(db, cozinheira, f.id)).conteudo.length).toBeGreaterThan(0);
   });
 });

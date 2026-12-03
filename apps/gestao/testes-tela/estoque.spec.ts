@@ -191,6 +191,17 @@ test("cozinheira conta às cegas e fecha: aparecem a diferença e o acerto", asy
   await page.getByRole("tab", { name: "Itens" }).click();
   await page.getByLabel("Buscar item").fill(TOMATE);
   await expect(page.getByTestId(`item-${TOMATE}`).getByTestId("livre")).toHaveText("Livre Em contagem");
+  // Na gaveta do item, os pacotes e o histórico também somem até a contagem fechar.
+  await page.getByRole("button", { name: `Abrir ${TOMATE}` }).click();
+  await expect(page.getByTestId("lotes-em-contagem")).toBeVisible();
+  await expect(page.getByTestId("historico-em-contagem")).toHaveText("Em contagem: o histórico aparece de novo quando a contagem fechar.");
+  await expect(page.getByTestId("historico")).toHaveCount(0);
+  // Nem a lista de entradas (a tela é de quem compra; a API vale para quem cuida da área) diz quanto entrou.
+  const entradas = (await (await page.request.get("/api/estoque/entradas?limite=50")).json()) as { itens: { nome: string; quantidade: string | null }[] }[];
+  const doTomate = entradas.flatMap((e) => e.itens).filter((i) => i.nome === TOMATE);
+  expect(doTomate.length).toBeGreaterThan(0);
+  expect(doTomate.every((i) => i.quantidade === null)).toBe(true);
+  await page.goto("/estoque");
 
   await page.getByRole("tab", { name: "Contagem" }).click();
   await page.getByTestId("lista-de-contagens").getByRole("button", { name: /Continuar/ }).first().click();

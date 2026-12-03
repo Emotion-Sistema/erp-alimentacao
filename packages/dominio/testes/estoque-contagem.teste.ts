@@ -17,6 +17,7 @@ import {
   fecharContagem,
   historicoDoItem,
   listarContagens,
+  listarEntradas,
   painelDoEstoque,
   registrarPerda,
   transferir,
@@ -185,11 +186,22 @@ describe("revisão do PR 4", () => {
     const i = await estoqueDoItem(db, cozinheira, { ingredienteId: x });
     // Os pacotes da área contada somem da lista (decisão do responsável, 03/12/2026).
     expect(i.lotes).toEqual([]);
+    // O histórico some inteiro (quantos movimentos, o "faltou" e o tipo dariam pista); a gestão vê.
     const h = await historicoDoItem(db, cozinheira, { ingredienteId: x });
-    expect(h.every((m) => m.quantidade === null && m.quantidadeDepois === null)).toBe(true);
+    expect(h).toEqual([]);
+    expect((await historicoDoItem(db, gerente, { ingredienteId: x })).length).toBeGreaterThan(0);
+    // A lista de entradas não diz quanto entrou do item em contagem (dos outros, sim).
+    const y = await ingrediente("Feijão", "g");
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: x, quantidade: "2.1111", local: "em_uso" }, { ingredienteId: y, quantidade: "3", local: "em_uso" }] });
+    const [ent] = await listarEntradas(db, cozinheira, { limite: 1 });
+    expect(ent!.itens.find((k) => k.ingredienteId === x)!.quantidade).toBeNull();
+    expect(ent!.itens.find((k) => k.ingredienteId === y)!.quantidade).toBe("3");
+    const [entG] = await listarEntradas(db, gerente, { limite: 1 });
+    expect(entG!.itens.find((k) => k.ingredienteId === x)!.quantidade).toBe("2.1111");
+    expect(JSON.stringify(await listarEntradas(db, cozinheira, { limite: 5 }))).not.toMatch(/4813|1111/);
     // Número que não aparece em data, hora nem id (o "37" sozinho batia com o horário).
     expect(JSON.stringify([p, i, h])).not.toMatch(/4813/);
-    expect((await estoqueDoItem(db, gerente, { ingredienteId: x })).total).toBe("37.4813");
+    expect((await estoqueDoItem(db, gerente, { ingredienteId: x })).total).toBe("39.5924");
     // Nem as mensagens de recusa dizem quanto há.
     const e1 = await erroDe(registrarPerda(db, cozinheira, { ingredienteId: x, quantidade: "99999", area: "cozinha", local: "em_uso", motivo: "estragou" }));
     const e2 = await erroDe(transferir(db, cozinheira, { ingredienteId: x, quantidade: "99999", de: { area: "cozinha", local: "em_uso" }, para: { area: "cozinha", local: "guardado" } }));
@@ -198,7 +210,9 @@ describe("revisão do PR 4", () => {
       expect(e.message).not.toMatch(/4813/);
     }
     await cancelarContagem(db, gerente, { contagemId: c.id, observacao: "teste" });
-    expect((await estoqueDoItem(db, cozinheira, { ingredienteId: x })).total).toBe("37.4813");
+    expect((await estoqueDoItem(db, cozinheira, { ingredienteId: x })).total).toBe("39.5924");
+    expect((await historicoDoItem(db, cozinheira, { ingredienteId: x })).length).toBe(2);
+    expect((await listarEntradas(db, cozinheira, { limite: 1 }))[0]!.itens.find((k) => k.ingredienteId === x)!.quantidade).toBe("2.1111");
   });
 
   it("contagem fechada mostra o que o ajuste aplicou de fato e o valor lançado; falta tira o livre antes do bloqueado", async () => {

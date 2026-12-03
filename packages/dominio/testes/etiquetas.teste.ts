@@ -426,13 +426,35 @@ describe("achar pela etiqueta", () => {
     const noPainel = (await painelDoEstoque(db, cozinheira)).find((i) => i.ingredienteId === x)!;
     expect([noPainel.etiquetas, noPainel.proximaValidade]).toEqual([[], null]);
     expect((await painelDoEstoque(db, gerente)).find((i) => i.ingredienteId === x)!.proximaValidade).toBe(v);
-    // O lote que existe responde "em contagem" (sem olhar o saldo); a etiqueta que nunca existiu, "não encontrado".
+    // O lote que existe responde "em contagem" (sem olhar o saldo).
     const existe = await erroDe(acharPelaEtiqueta(db, cozinheira, `${cod}-001`));
     await entrada(x); // 002, entra depois de aberta a contagem
     const outro = await erroDe(acharPelaEtiqueta(db, cozinheira, `${cod}-009`));
     expect(existe.codigo).toBe("conflito");
     expect(existe.message).toContain("está em contagem");
-    expect(outro.codigo).toBe("nao_encontrado");
+    // A etiqueta que nunca existiu responde igual (senão revelaria até que número as etiquetas chegaram).
+    expect(outro.codigo).toBe("conflito");
+    expect(outro.message).toBe(existe.message);
+    // Mesmo depois de o produto trocar de código: o código antigo dos pacotes continua em contagem.
+    const novo = `Q${Array.from({ length: 4 }, () => CONSOANTES[randomInt(CONSOANTES.length)]).join("")}`;
+    await mudarCodigoDaEtiqueta(db, gerente, { ingredienteId: x, codigo: novo });
+    expect((await erroDe(acharPelaEtiqueta(db, cozinheira, `${cod}-050`))).message).toBe(existe.message);
+    expect((await erroDe(acharPelaEtiqueta(db, cozinheira, `${novo}-050`))).message).toBe(existe.message);
+    // A gestão acha normalmente.
+    expect(await acharPelaEtiqueta(db, gerente, `${cod}-001`)).toMatchObject({ ingredienteId: x });
+  });
+
+  it("contagem numa área que não é da pessoa nem do item não trava a busca; fechada a contagem, volta a achar", async () => {
+    const x = await ingrediente(raiz());
+    const cod = await codigoDe(x);
+    await entrada(x);
+    const fora = await abrirContagem(db, gerente, { tipo: "item", area: "cafeteria", itens: [{ ingredienteId: x, local: "em_uso" }] });
+    expect(await acharPelaEtiqueta(db, cozinheira, `${cod}-001`)).toMatchObject({ ingredienteId: x });
+    await cancelarContagem(db, gerente, { contagemId: fora.id, observacao: "teste" });
+    const c = await abrirContagem(db, gerente, { tipo: "item", area: "cozinha", itens: [{ ingredienteId: x, local: "em_uso" }] });
+    expect((await erroDe(acharPelaEtiqueta(db, cozinheira, `${cod}-001`))).codigo).toBe("conflito");
+    await cancelarContagem(db, gerente, { contagemId: c.id, observacao: "teste" });
+    expect(await acharPelaEtiqueta(db, cozinheira, `${cod}-001`)).toMatchObject({ ingredienteId: x });
   });
 });
 

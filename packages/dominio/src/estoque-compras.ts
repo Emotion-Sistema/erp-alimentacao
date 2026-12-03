@@ -9,7 +9,8 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { ErroDeRegra } from "./erros";
-import { exigirEntradaVisivel } from "./estoque";
+import { areasDoAtor, exigirEntradaVisivel } from "./estoque";
+import { pode } from "./permissoes";
 import { decodificarFoto, refazerFoto, QUALIDADES } from "./fotos";
 import { type Ator } from "./sessao";
 
@@ -76,5 +77,17 @@ export async function arquivoDaFotoDaNota(db: Banco, ator: Ator | null, idDaFoto
     throw e;
   });
   if (!f) throw new ErroDeRegra("nao_encontrado", "Foto não encontrada.");
+  // Contagem cega: a nota diz quanto entrou; quem conta não a vê enquanto um item dela está em contagem.
+  if (!pode(ator!.cargoAtivo, "estoque.desfazer")) {
+    const r = await sql<{ ok: boolean }>`
+      SELECT EXISTS (
+        SELECT 1 FROM estoque_movimento_item mi JOIN estoque_contagem_item ci ON ci.item_id = mi.item_id
+        JOIN estoque_contagem c ON c.id = ci.contagem_id
+        WHERE mi.movimento_id = ${String(f.movimento_id)}::bigint AND c.area = ANY(${areasDoAtor(ator)}::text[])
+          -- Como a lista: só o item que entrou numa área da pessoa.
+          AND EXISTS (SELECT 1 FROM estoque_movimento_linha l WHERE l.movimento_id = mi.movimento_id AND l.item_id = mi.item_id AND l.area = ANY(${areasDoAtor(ator)}::text[]))
+          AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim x WHERE x.contagem_id = c.id)) AS ok`.execute(db);
+    if (r.rows[0]!.ok) throw new ErroDeRegra("conflito", "Um item desta nota está em contagem agora. A foto aparece de novo quando a contagem fechar.");
+  }
   return { conteudo: f.conteudo, tipo: f.tipo, sha256: f.sha256 };
 }

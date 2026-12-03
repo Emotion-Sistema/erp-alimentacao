@@ -1455,7 +1455,7 @@ export type MovimentoDoHistorico = {
   observacao: string | null;
   quando: string;
   autor: string;
-  /** A mudança (nas áreas que a pessoa vê). Nula durante contagem aberta do item (contagem cega). */
+  /** A mudança (nas áreas que a pessoa vê). */
   quantidade: string | null;
   /** Total depois do movimento; nulo para quem não vê todas as áreas. */
   quantidadeDepois: string | null;
@@ -1489,8 +1489,9 @@ export async function historicoDoItem(db: Banco, ator: Ator | null, dados: unkno
   );
   const item = await estoqueDoItem(db, ator, { ingredienteId: d.ingredienteId, preparoId: d.preparoId });
   if (item.itemId === null) return [];
-  // Contagem cega: com contagem aberta do item, quem conta não vê as quantidades no histórico.
-  const cego = item.emContagem;
+  // Contagem cega: com contagem aberta do item, quem conta não vê o histórico (quantos movimentos
+  // houve, o "faltou" e o tipo de cada um dão ideia de quanto tem). Volta quando a contagem fechar.
+  if (item.emContagem) return [];
   const comValor = pode(ator!.cargoAtivo, "custos.ver");
   // Quem não vê todas as áreas vê só os movimentos com linha nas suas áreas, com a mudança só
   // delas e sem o "depois" (que é o total de todas as áreas).
@@ -1536,8 +1537,8 @@ export async function historicoDoItem(db: Banco, ator: Ator | null, dados: unkno
     observacao: x.observacao,
     quando: x.quando,
     autor: x.autor,
-    quantidade: cego ? null : textoQ4(q4DoBanco(x.quantidade)),
-    quantidadeDepois: todas && !cego ? textoQ4(q4DoBanco(x.quantidade_depois)) : null,
+    quantidade: textoQ4(q4DoBanco(x.quantidade)),
+    quantidadeDepois: todas ? textoQ4(q4DoBanco(x.quantidade_depois)) : null,
     valorCentavos: comValor && todas ? x.valor : null,
     valorDepois: comValor && todas ? x.valor_depois : null,
     faltou: textoQ4(q4DoBanco(x.faltou)),
@@ -1786,7 +1787,8 @@ export type EntradaDaLista = {
     preparoId: number | null;
     nome: string;
     unidade: string;
-    quantidade: string;
+    /** Nula durante contagem cega aberta do item numa área da pessoa (quem conta não vê quanto entrou). */
+    quantidade: string | null;
     /** Só com custos.ver: o valor que a entrada tem hoje (corrigido, se houve correção). */
     valorCentavos: string | null;
     estimado: boolean;
@@ -1851,6 +1853,16 @@ export async function listarEntradas(db: Banco, ator: Ator | null, filtro: unkno
       AND EXISTS (SELECT 1 FROM estoque_movimento_linha l WHERE l.movimento_id = mi.movimento_id AND l.item_id = mi.item_id AND l.area = ANY(${areas}::text[]))
     ORDER BY lower(coalesce(i.nome, f.nome))`.execute(db);
   const fotos = await db.selectFrom("estoque_nota_foto").select(["id", "movimento_id"]).where("movimento_id", "in", ids).orderBy("id").execute();
+  // Contagem cega: quem conta não vê quanto entrou do item que está contando (somado ao que já
+  // havia, daria o saldo). Vale para o item em contagem em qualquer área da pessoa.
+  const emContagem = new Set<number>();
+  if (!pode(a.cargoAtivo, "estoque.desfazer")) {
+    const abertas = await sql<{ item_id: number }>`
+      SELECT DISTINCT ci.item_id FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
+      WHERE c.area = ANY(${areas}::text[]) AND ci.item_id = ANY(${[...new Set(itens.rows.map((x) => x.item_id))]}::int[])
+        AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)`.execute(db);
+    for (const x of abertas.rows) emContagem.add(x.item_id);
+  }
   return movs.rows.map((m) => ({
     movimentoId: m.id,
     tipo: m.tipo,
@@ -1860,7 +1872,8 @@ export async function listarEntradas(db: Banco, ator: Ator | null, filtro: unkno
     notaNumero: m.nota_numero,
     notaData: m.nota_data,
     observacao: m.observacao,
-    fotos: fotos.filter((x) => String(x.movimento_id) === m.id).map((x) => x.id),
+    // A foto da nota também diz quanto entrou: some enquanto um item dela está em contagem.
+    fotos: itens.rows.some((x) => x.movimento_id === m.id && emContagem.has(x.item_id)) ? [] : fotos.filter((x) => String(x.movimento_id) === m.id).map((x) => x.id),
     // Até 50 itens por entrada na lista (o saldo inicial pode ter 2000); o resto, no histórico do item.
     maisItens: Math.max(0, itens.rows.filter((x) => x.movimento_id === m.id).length - ITENS_NA_LISTA),
     itens: itens.rows
@@ -1872,8 +1885,8 @@ export async function listarEntradas(db: Banco, ator: Ator | null, filtro: unkno
         preparoId: x.preparo_id,
         nome: x.nome,
         unidade: x.unidade,
-        quantidade: textoQ4(q4DoBanco(x.quantidade)),
-        valorCentavos: comValor ? (x.informado ?? x.valor) : null,
+        quantidade: emContagem.has(x.item_id) ? null : textoQ4(q4DoBanco(x.quantidade)),
+        valorCentavos: comValor && !emContagem.has(x.item_id) ? (x.informado ?? x.valor) : null,
         estimado: x.estimado,
         corrigido: x.informado !== null,
       })),

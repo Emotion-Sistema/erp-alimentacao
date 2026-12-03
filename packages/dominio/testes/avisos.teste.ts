@@ -9,6 +9,7 @@ import { criarBanco, sql, type Banco } from "@erp/banco";
 import {
   caixaDeAvisos, continuarNoTurno, criarAviso, mudarMargemDeTroca, verTurnos, criarUsuario, darCargo, enviarComunicado, entrar, ErroDeRegra, listarComunicados, marcarVistos,
   resolverAviso, SENHA_DE_TESTE, situacaoDoTurno, tirarCargo, trocarCargoAtivo, type Ator,
+  abrirContagem, cancelarContagem, registrarEntrada, salvarIngrediente,
 } from "../src/index";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
@@ -582,5 +583,35 @@ describe("'Continuo no turno' não renova a sessão nem o segundo fator", () => 
     expect((await erroDe(continuarNoTurno(db, sup, { senha: SENHA }, origem))).codigo).toBe("dados_invalidos");
     const reg = await db.selectFrom("auditoria").select("id").where("usuario_id", "=", sup.usuarioId).where("acao", "=", "sessao.entrar").execute();
     expect(reg.length).toBe(1); // nem conferiu a senha: só a entrada inicial
+  });
+});
+
+describe("contagem cega: aviso do estoque sobre o item em contagem", () => {
+  it("some da caixa de quem conta enquanto a contagem está aberta; a gestão continua vendo; volta ao fechar", async () => {
+    const m = marca();
+    const gerente = await atorDoCargo(db, "gerente_geral");
+    const ing = await salvarIngrediente(db, gerente, { nome: `Bacalhau ${m}`, unidadeBase: "g", area: "cozinha" });
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: ing.id, quantidade: "500", local: "em_uso" }] });
+    const item = (await db.selectFrom("estoque_item").select("id").where("ingrediente_id", "=", ing.id).executeTakeFirstOrThrow()).id;
+    const coz = await pessoa("cozinheira");
+    const ger = await pessoa("gerente_geral");
+    const para = ["cozinheira", "gerente_geral"] as const;
+    await criarAviso(db, { unidadeId, paraCargos: para, tipo: "estoque.perto_do_vencimento", texto: `Da cozinha ${m}`, dados: { itemId: item, area: "cozinha" } });
+    await criarAviso(db, { unidadeId, paraCargos: para, tipo: "estoque.perto_do_vencimento", texto: `Do salão ${m}`, dados: { itemId: item, area: "cafeteria" } });
+    await criarAviso(db, { unidadeId, paraCargos: para, tipo: "teste", texto: `Sem item ${m}` });
+    const outro = await salvarIngrediente(db, gerente, { nome: `Sal ${m}`, unidadeBase: "g", area: "cozinha" });
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: outro.id, quantidade: "500", local: "em_uso" }] });
+    const itemOutro = (await db.selectFrom("estoque_item").select("id").where("ingrediente_id", "=", outro.id).executeTakeFirstOrThrow()).id;
+    await criarAviso(db, { unidadeId, paraCargos: para, tipo: "estoque.perto_do_vencimento", texto: `Outro item ${m}`, dados: { itemId: itemOutro, area: "cozinha" } });
+    expect(await temAviso(coz, `Da cozinha ${m}`)).toBe(true);
+    const c = await abrirContagem(db, gerente, { tipo: "item", area: "cozinha", itens: [{ ingredienteId: ing.id, local: "em_uso" }] });
+    // Só o aviso do item na área contada some; o da outra área, o de outro item e o sem item continuam.
+    expect(await temAviso(coz, `Da cozinha ${m}`)).toBe(false);
+    expect(await temAviso(coz, `Do salão ${m}`)).toBe(true);
+    expect(await temAviso(coz, `Sem item ${m}`)).toBe(true);
+    expect(await temAviso(coz, `Outro item ${m}`)).toBe(true);
+    expect(await temAviso(ger, `Da cozinha ${m}`)).toBe(true);
+    await cancelarContagem(db, gerente, { contagemId: c.id, observacao: "teste" });
+    expect(await temAviso(coz, `Da cozinha ${m}`)).toBe(true);
   });
 });

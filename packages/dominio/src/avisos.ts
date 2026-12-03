@@ -13,7 +13,7 @@ import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
-import { CARGOS, NOME_DO_CARGO, type Cargo } from "./permissoes";
+import { CARGOS, NOME_DO_CARGO, pode, type Cargo } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 type Executor = Banco; // uma transação também serve
@@ -154,6 +154,16 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
     .where("a.unidade_id", "=", quem.unidadeId)
     .where((eb) => eb(eb.val(quem.cargoAtivo), "=", eb.fn.any("a.para_cargos")))
     .$if(antesDe !== undefined, (q) => q.where("a.id", "<", String(antesDe)))
+    // Contagem cega: aviso do estoque sobre um item em contagem aberta naquela área (validade,
+    // reposição, "usando o guardado") some da caixa de quem conta; volta quando a contagem fechar.
+    .$if(!pode(quem.cargoAtivo, "estoque.desfazer"), (q) =>
+      q.where(
+        sql<boolean>`NOT EXISTS (
+          SELECT 1 FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
+          WHERE ci.item_id::text = a.dados->>'itemId' AND c.area = a.dados->>'area'
+            AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id))`,
+      ),
+    )
     .orderBy("a.id", "desc")
     .limit(50)
     .execute();
