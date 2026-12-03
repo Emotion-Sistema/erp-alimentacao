@@ -503,11 +503,11 @@ export async function sugerirLinhas(db: Banco, ator: Ator | null, dados: unknown
         FROM estoque_movimento m JOIN estoque_movimento_linha l ON l.movimento_id = m.id
         LEFT JOIN estoque_movimento o ON o.id = m.estorno_de
         WHERE l.item_id = ${item.id} AND l.area = ${ar}
-          AND (m.tipo IN ('consumo', 'producao') OR (m.tipo = 'estorno' AND o.tipo IN ('consumo', 'producao')))
+          AND (m.tipo IN ('consumo', 'producao', 'devolucao') OR (m.tipo = 'estorno' AND o.tipo IN ('consumo', 'producao')))
           AND (m.criado_em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date BETWEEN ${de}::date AND ${ate}::date
         GROUP BY m.id, m.tipo
       )
-      SELECT coalesce(-sum(q) FILTER (WHERE (tipo <> 'estorno' AND q < 0) OR (tipo = 'estorno' AND q > 0)), 0)::text AS consumo,
+      SELECT coalesce(-sum(q) FILTER (WHERE (tipo NOT IN ('estorno', 'devolucao') AND q < 0) OR (tipo IN ('estorno', 'devolucao') AND q > 0)), 0)::text AS consumo,
         coalesce((SELECT sum(s.quantidade) FROM estoque_saldo s JOIN estoque_lote lo ON lo.id = s.lote_id
           WHERE s.item_id = ${item.id} AND s.area = ${ar} AND s.local IN ('em_uso', 'guardado') AND s.quantidade > 0 AND NOT s.bloqueado
             AND coalesce(lo.validade >= hoje_na_loja(), true)), 0)::text AS total

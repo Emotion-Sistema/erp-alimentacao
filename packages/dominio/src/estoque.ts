@@ -458,7 +458,7 @@ class Lancamento {
 }
 
 type Cabecalho = {
-  tipo: "entrada" | "saldo_inicial" | "transferencia" | "perda" | "bloqueio" | "desbloqueio" | "consumo" | "producao" | "ajuste" | "custo" | "estorno";
+  tipo: "entrada" | "saldo_inicial" | "transferencia" | "perda" | "bloqueio" | "desbloqueio" | "consumo" | "producao" | "ajuste" | "custo" | "estorno" | "devolucao";
   autorId: number;
   motivo?: string | null;
   observacao?: string | null;
@@ -2065,7 +2065,14 @@ export async function desfazerMovimento(db: Banco, ator: Ator | null, dados: unk
   const m = await db.selectFrom("estoque_movimento").select(["id", "tipo", "origem_tipo"]).where("id", "=", d.movimentoId).executeTakeFirst();
   if (!m) throw new ErroDeRegra("nao_encontrado", "Movimento não encontrado.");
   if (!(TIPOS_QUE_SE_DESFAZEM as readonly string[]).includes(m.tipo))
-    throw new ErroDeRegra("conflito", m.tipo === "custo" ? "Correção de custo não se desfaz: corrija o custo de novo." : "Este movimento já é um desfazer: lance de novo o que for preciso.");
+    throw new ErroDeRegra(
+      "conflito",
+      m.tipo === "custo"
+        ? "Correção de custo não se desfaz: corrija o custo de novo."
+        : m.tipo === "devolucao"
+          ? "Devolução de pedido cancelado não se desfaz: lance uma perda ou um ajuste."
+          : "Este movimento já é um desfazer: lance de novo o que for preciso.",
+    );
   if (m.tipo === "consumo" && m.origem_tipo !== null) throw new ErroDeRegra("conflito", "Consumo de pedido não se desfaz aqui: cancele o pedido.");
   await exigirAreas(db, quem, await areasDoMovimento(db, d.movimentoId));
   if (m.tipo === "transferencia") await recusarDesfazerDeRecebimento(db, d.movimentoId);

@@ -25,10 +25,11 @@ export const NOME_DO_MOVIMENTO: Record<string, string> = {
   ajuste: "Ajuste da contagem",
   custo: "Correção de custo",
   estorno: "Desfeito",
+  devolucao: "Devolvido (pedido cancelado)",
 };
 
 /** Movimentos que nunca se desfazem (o servidor recusa também). */
-export const NAO_SE_DESFAZ = new Set(["custo", "estorno"]);
+export const NAO_SE_DESFAZ = new Set(["custo", "estorno", "devolucao"]);
 
 export const NOME_DO_TIPO_DE_CONTAGEM: Record<string, string> = { item: "Itens escolhidos", rapida: "Contagem rápida do dia", inventario: "Inventário" };
 export const NOME_DA_SITUACAO: Record<string, string> = { aberta: "Aberta", fechada: "Fechada", cancelada: "Cancelada" };
