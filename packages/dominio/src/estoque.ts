@@ -1135,6 +1135,12 @@ export async function consumirNaTransacao(trx: Trx, dados: DadosDoConsumo): Prom
           .reduce((a, b) => a + b.quantidade, 0n);
         const paraVenda = livre > r ? livre - r : 0n;
         if (paraVenda < limite) limite = paraVenda;
+        // Liberação sem saldo não come o que está reservado (pedido pago aguardando, decisão 0031
+        // item 27): o material existe, mas é de outro pedido. Recusa dizendo isso.
+        if (d.permitirFalta && limite < p.q && livre > limite) {
+          semSaldo.push(`"${item.nome}" (o que há está reservado para pedido aguardando pagamento)`);
+          continue;
+        }
       }
     }
     const gasto = await gastarDaArea(trx, l, item.id, p.area, limite);
@@ -1221,7 +1227,7 @@ export type SaldoDaArea = {
   guardado: string | null;
   bloqueado: string | null;
   vencido: string | null;
-  /** Livre para usar agora (sem bloqueado e sem vencido; o "a receber" não entra). A reserva entra na E11. */
+  /** Livre para usar agora (sem bloqueado e sem vencido; o "a receber" não entra). Ainda sem descontar o reservado (E12, decisão 0031 item 30). */
   livre: string | null;
   /** Veio de outra área e espera quem recebe confirmar (não é livre nem é consumido). */
   aReceber: string | null;

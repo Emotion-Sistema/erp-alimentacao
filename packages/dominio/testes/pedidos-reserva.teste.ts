@@ -126,12 +126,22 @@ describe("reserva de estoque (RC-01, L = F - B - R)", () => {
     // Reservar 16 também recusa.
     const e2 = await erroDe(reservarRodada(db, atendente, { pedidoId: p16.pedidoId, rodadaId: p16.rodadaId }));
     expect(e2.message).toMatch(/Não dá para reservar/);
-    // Liberação sem saldo (supervisor) baixa só o livre: o reservado continua inteiro.
+    // Quem não é da gestão não vê quanto há (contagem cega).
+    expect(e2.message).not.toMatch(/há /);
+    const aud = await sql<{ n: string }>`SELECT count(*)::text AS n FROM auditoria WHERE acao = 'pedidos.lancar' AND resultado = 'recusado'
+      AND alvo_tipo = 'pedido_rodada' AND alvo_id = ${String(p16.rodadaId)} AND detalhes->>'operacao' = 'reservar'`.execute(db);
+    expect(aud.rows[0]!.n).toBe("1");
+    // Liberação sem saldo não come o reservado: recusa dizendo que é de pedido aguardando pagamento.
     await criarUsuario(db, gerente, { nome: `Sup R ${sufixo}`, login: `res.sup.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "supervisor" });
-    await enviarRodada(db, atendente, { pedidoId: p16.pedidoId, rodadaId: p16.rodadaId, liberacao: { login: `res.sup.${sufixo}`, senha: SENHA_DE_TESTE } });
-    expect(await saldos(b)).toEqual({ F: 35, B: 5, R: 30, L: 0 });
-    // O pedido reservado ainda envia por inteiro.
+    const e3 = await erroDe(enviarRodada(db, atendente, { pedidoId: p16.pedidoId, rodadaId: p16.rodadaId, liberacao: { login: `res.sup.${sufixo}`, senha: SENHA_DE_TESTE } }));
+    expect(e3.codigo).toBe("conflito");
+    expect(e3.message).toMatch(/reservado para pedido aguardando pagamento/);
+    expect(await saldos(b)).toEqual({ F: 50, B: 5, R: 30, L: 15 });
+    // Sem reserva no caminho, a liberação segue valendo (baixa o que há e registra a falta).
+    const p40 = await pedido(b.prato, 40);
     await enviarRodada(db, atendente, { pedidoId: res.pedidoId, rodadaId: res.rodadaId });
+    expect(await saldos(b)).toEqual({ F: 20, B: 5, R: 0, L: 15 });
+    await enviarRodada(db, atendente, { pedidoId: p40.pedidoId, rodadaId: p40.rodadaId, liberacao: { login: `res.sup.${sufixo}`, senha: SENHA_DE_TESTE } });
     expect(await saldos(b)).toEqual({ F: 5, B: 5, R: 0, L: 0 });
   });
 
@@ -204,7 +214,7 @@ describe("reserva de estoque (RC-01, L = F - B - R)", () => {
     expect(s.L).toBe(4);
   });
 
-  it("permissão e dados: caixa não reserva; prazo acima de 60 minutos recusa; o banco guarda o histórico", async () => {
+  it("permissão e dados: caixa não reserva; prazo acima de 60 minutos recusa (o banco também: até 1 hora); o banco guarda o histórico", async () => {
     const b = await base("100");
     const p = await pedido(b.prato, 5);
     const caixa = await atorDoCargo(db, "caixa");
@@ -213,6 +223,9 @@ describe("reserva de estoque (RC-01, L = F - B - R)", () => {
     const r = await reservarRodada(db, atendente, { pedidoId: p.pedidoId, rodadaId: p.rodadaId });
     await expect(sql`UPDATE estoque_reserva SET expira_em = expira_em + interval '1 hour' WHERE id = ${r.reservaId}`.execute(db)).rejects.toThrow();
     await expect(sql`DELETE FROM estoque_reserva_linha WHERE reserva_id = ${r.reservaId}`.execute(db)).rejects.toThrow();
+    await expect(
+      sql`INSERT INTO estoque_reserva (rodada_id, expira_em, por) VALUES (${p.rodadaId}, clock_timestamp() + interval '61 minutes', ${atendente.usuarioId})`.execute(db),
+    ).rejects.toThrow();
     await soltarReserva(db, atendente, { pedidoId: p.pedidoId, rodadaId: p.rodadaId });
     await expect(sql`DELETE FROM estoque_reserva_fim WHERE reserva_id = ${r.reservaId}`.execute(db)).rejects.toThrow();
     await enviarRodada(db, atendente, { pedidoId: p.pedidoId, rodadaId: p.rodadaId });

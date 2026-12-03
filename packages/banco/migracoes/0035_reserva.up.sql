@@ -12,7 +12,7 @@ CREATE TABLE estoque_reserva (
   expira_em  timestamptz NOT NULL,
   por        integer NOT NULL REFERENCES usuario (id),
   em         timestamptz NOT NULL DEFAULT clock_timestamp(),
-  CHECK (expira_em > em AND expira_em <= em + interval '2 hours')
+  CHECK (expira_em > em AND expira_em <= em + interval '1 hour')
 );
 CREATE INDEX estoque_reserva_rodada ON estoque_reserva (rodada_id);
 CREATE INDEX estoque_reserva_expira ON estoque_reserva (expira_em);

@@ -617,7 +617,20 @@ export async function reservarRodada(db: Banco, ator: Ator | null, dados: unknow
         faltam.push(mostrar ? `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade}, há ${textoQ4(livre)} ${it.unidade} livre)` : `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade})`);
       }
     }
-    if (faltam.length) throw new ErroDeRegra("conflito", `Não dá para reservar: sem saldo de ${faltam.join("; ")}.`);
+    if (faltam.length) {
+      const msg = `Não dá para reservar: sem saldo de ${faltam.join("; ")}.`;
+      // Recusa fica na auditoria (fora da transação que vai ser desfeita), como no envio.
+      await auditar(db, {
+        usuarioId: quem.usuarioId,
+        acao: "pedidos.lancar",
+        resultado: "recusado",
+        alvoTipo: "pedido_rodada",
+        alvoId: rodada.id,
+        detalhes: { motivo: "sem_saldo", operacao: "reservar", pedidoId: p.id, mensagem: msg.slice(0, 1000) },
+        ip: quem.ip,
+      }).catch(() => undefined);
+      throw new ErroDeRegra("conflito", msg);
+    }
     const r = (
       await sql<{ id: number; expira_em: Date }>`
         INSERT INTO estoque_reserva (rodada_id, expira_em, por)
