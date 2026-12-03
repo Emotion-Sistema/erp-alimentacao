@@ -47,8 +47,17 @@ let hoje: string;
 let meioDia: Date;
 
 const CONSOANTES = "BCDFGHJKLMNPRSTVWZ";
-/** Raiz sorteada só de consoantes, começando com XQ: "Xqkdm". */
-const raiz = () => "Xq" + Array.from({ length: 3 }, () => CONSOANTES[randomInt(CONSOANTES.length)]!.toLowerCase()).join("");
+/** Raiz sorteada só de consoantes, começando com XQ: "Xqkdm". Nunca repete neste arquivo (nome repetido é recusado). */
+const sorteadas = new Set<string>();
+function raiz(): string {
+  for (;;) {
+    const r = "Xq" + Array.from({ length: 3 }, () => CONSOANTES[randomInt(CONSOANTES.length)]!.toLowerCase()).join("");
+    if (!sorteadas.has(r)) {
+      sorteadas.add(r);
+      return r;
+    }
+  }
+}
 const mais = (iso: string, dias: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + dias * 86_400_000).toISOString().slice(0, 10);
 
 async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
