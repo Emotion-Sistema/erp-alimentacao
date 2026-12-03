@@ -599,12 +599,17 @@ describe("contagem cega: aviso do estoque sobre o item em contagem", () => {
     await criarAviso(db, { unidadeId, paraCargos: para, tipo: "estoque.perto_do_vencimento", texto: `Da cozinha ${m}`, dados: { itemId: item, area: "cozinha" } });
     await criarAviso(db, { unidadeId, paraCargos: para, tipo: "estoque.perto_do_vencimento", texto: `Do salão ${m}`, dados: { itemId: item, area: "cafeteria" } });
     await criarAviso(db, { unidadeId, paraCargos: para, tipo: "teste", texto: `Sem item ${m}` });
+    const outro = await salvarIngrediente(db, gerente, { nome: `Sal ${m}`, unidadeBase: "g", area: "cozinha" });
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: outro.id, quantidade: "500", local: "em_uso" }] });
+    const itemOutro = (await db.selectFrom("estoque_item").select("id").where("ingrediente_id", "=", outro.id).executeTakeFirstOrThrow()).id;
+    await criarAviso(db, { unidadeId, paraCargos: para, tipo: "estoque.perto_do_vencimento", texto: `Outro item ${m}`, dados: { itemId: itemOutro, area: "cozinha" } });
     expect(await temAviso(coz, `Da cozinha ${m}`)).toBe(true);
     const c = await abrirContagem(db, gerente, { tipo: "item", area: "cozinha", itens: [{ ingredienteId: ing.id, local: "em_uso" }] });
-    // Só o aviso do item na área contada some; o da outra área e o sem item continuam.
+    // Só o aviso do item na área contada some; o da outra área, o de outro item e o sem item continuam.
     expect(await temAviso(coz, `Da cozinha ${m}`)).toBe(false);
     expect(await temAviso(coz, `Do salão ${m}`)).toBe(true);
     expect(await temAviso(coz, `Sem item ${m}`)).toBe(true);
+    expect(await temAviso(coz, `Outro item ${m}`)).toBe(true);
     expect(await temAviso(ger, `Da cozinha ${m}`)).toBe(true);
     await cancelarContagem(db, gerente, { contagemId: c.id, observacao: "teste" });
     expect(await temAviso(coz, `Da cozinha ${m}`)).toBe(true);

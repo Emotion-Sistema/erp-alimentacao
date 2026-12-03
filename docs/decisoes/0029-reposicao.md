@@ -260,7 +260,11 @@ de amanhã, validades diferentes). Migração 0030, `packages/dominio/src/etique
   para qualquer número do código do item (o código de hoje e o que já foi impresso em lotes dele),
   exista ou não o lote; o aviso do estoque com `dados.itemId` e `dados.area` da contagem aberta some
   da caixa de avisos e volta quando a contagem fechar (se ninguém o viu em 15 min, sobe ao superior
-  como os outros). Sem
+  como os outros); a foto da nota de uma entrada com item em contagem some da lista e é recusada.
+  Ficam como pendência (revisor, 03/12/2026; já existiam): lançar perda, mudança de lugar ou
+  bloqueio aceita ou recusa conforme haja ou não a quantidade (tentativas repetidas aproximam o
+  saldo; ficam todas registradas com autor); a contagem rápida mostra "Faltou numa venda"; os
+  relatórios de perdas e de contagens anteriores dão pistas parciais. Sem
   traço, código com número (BA1005) pode ter duas leituras: a busca tenta as duas e, se as duas
   existirem para a pessoa, pede o traço.
 - **Hipótese (reversível):** "usa etiqueta" nasce ligado para todos; o responsável desliga o que

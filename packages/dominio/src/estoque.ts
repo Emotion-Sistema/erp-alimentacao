@@ -1872,7 +1872,8 @@ export async function listarEntradas(db: Banco, ator: Ator | null, filtro: unkno
     notaNumero: m.nota_numero,
     notaData: m.nota_data,
     observacao: m.observacao,
-    fotos: fotos.filter((x) => String(x.movimento_id) === m.id).map((x) => x.id),
+    // A foto da nota também diz quanto entrou: some enquanto um item dela está em contagem.
+    fotos: itens.rows.some((x) => x.movimento_id === m.id && emContagem.has(x.item_id)) ? [] : fotos.filter((x) => String(x.movimento_id) === m.id).map((x) => x.id),
     // Até 50 itens por entrada na lista (o saldo inicial pode ter 2000); o resto, no histórico do item.
     maisItens: Math.max(0, itens.rows.filter((x) => x.movimento_id === m.id).length - ITENS_NA_LISTA),
     itens: itens.rows
