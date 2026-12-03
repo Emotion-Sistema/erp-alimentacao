@@ -629,7 +629,8 @@ export type TipoDeMovimento =
   | "producao"
   | "ajuste"
   | "custo"
-  | "estorno";
+  | "estorno"
+  | "devolucao";
 
 export interface EstoqueMovimentoTabela {
   id: Generated<string>;

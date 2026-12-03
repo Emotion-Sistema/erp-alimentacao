@@ -99,8 +99,25 @@ A E11 sai em partes, cada uma com revisor:
 19. **Hipótese (reversível):** supervisor e gerente geral já entram só com a senha; a liberação também.
     Se o responsável preferir, o código pessoal entra depois.
 
-**Parte 3, alterar e cancelar:** nova revisão com movimentos só pela diferença; cancelamento antes e
-depois do preparo (compensatório; perda física separada do estorno); vender sem saldo autorizado.
+**Parte 3b, cancelar item enviado (migração 0034; feita em 03/12/2026):**
+20. `cancelarItemEnviado` (ação `pedidos.alterar`: atendente, supervisor e gerente; o supervisor é
+    avisado, decisão 0011) cancela parte ou todo um item de rodada já enviada. Nada se apaga: grava
+    `pedido_item_cancelamento` (quantas unidades, se o material serve, motivo, quem, quando). Item de
+    rodada ainda aberta não se cancela: tira-se da rodada. O banco recusa passar da quantidade do item.
+21. **Material serve** (antes do preparo, ou o separado volta): o que a venda baixou daquelas unidades
+    volta num movimento novo `devolucao` (origem: o pedido), para o em uso do mesmo lote e área de onde
+    saiu (o último tirado volta primeiro), com a parte proporcional do valor com que saiu. Volta só o
+    que a venda tirou: na venda liberada sem saldo, o que faltou não volta. A devolução não se desfaz
+    pelo "desfazer" do estoque (erro corrige-se com perda ou ajuste).
+22. **Material não serve** (já preparado, caiu): o estoque fica como está; é perda física, registrada no
+    cancelamento. O estorno do dinheiro é outro registro, do caixa (E15/E17).
+23. A mesma chave devolve o gravado (dois toques, reenvio); cancelamentos ao mesmo tempo esperam a trava
+    do pedido. Cada cancelamento gera o evento `pedido.item_cancelado` (a tela da produção mostra na E14),
+    aviso ao supervisor e auditoria.
+24. **Hipóteses (reversíveis):** alterar item enviado = cancelar e lançar o novo na próxima rodada (sem
+    "revisão pela diferença", que mexeria na ficha gravada); cancelar o pedido inteiro (`pedidos.cancelar`)
+    fica para quando a conta e o pagamento existirem (E15/E17). Devolução conta como consumo negativo na
+    média de consumo da reposição, como o estorno.
 
 **Parte 4, reserva** (pedido aguardando pagamento online, com prazo): L = F - B - R, com os
 exemplos numéricos do RC-01 como testes.
