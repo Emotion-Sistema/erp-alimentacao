@@ -86,7 +86,9 @@ async function enviarPedido() {
 const envios = async (ticketId: number) =>
   (await sql<{ tentativa: number; em: Date }>`SELECT tentativa, em FROM producao_ticket_envio WHERE ticket_id = ${ticketId} ORDER BY tentativa`.execute(db)).rows;
 const conta = async (consulta: ReturnType<typeof sql<{ n: string }>>) => Number((await consulta.execute(db)).rows[0]!.n);
-const movimentosDoPedido = (pedidoId: number) => conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM estoque_movimento WHERE origem_tipo = 'pedido' AND origem_id = ${String(pedidoId)}`);
+// A partir do movimento do envio: outros arquivos de teste gravam origem "pedido" com números soltos (ex.: "1").
+const movimentosDoEnvio = (r: { pedidoId: number; movimentoId: string | null }) =>
+  conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM estoque_movimento WHERE origem_tipo = 'pedido' AND origem_id = ${String(r.pedidoId)} AND id >= ${r.movimentoId}::bigint`);
 const ticketsDoPedido = (pedidoId: number) =>
   conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId}`);
 const mais = (d: Date, s: number) => new Date(new Date(d).getTime() + s * 1000);
@@ -137,7 +139,7 @@ describe("entrega à produção (RC-01 critério 5)", () => {
     // O evento da rodada não é deste consumidor: fica livre para os próximos (fiscal, painel...).
     expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM outbox_tratado t JOIN outbox_evento e ON e.id = t.evento_id
       WHERE e.tipo = 'pedido.rodada_enviada' AND e.agregado_id = ${String(r.rodadaId)}`)).toBe(0);
-    expect(await movimentosDoPedido(r.pedidoId)).toBe(1);
+    expect(await movimentosDoEnvio(r)).toBe(1);
     expect(await ticketsDoPedido(r.pedidoId)).toBe(2);
   });
 
@@ -162,7 +164,7 @@ describe("entrega à produção (RC-01 critério 5)", () => {
     // Confirmado: não repete mais.
     await repetirEAlertar(db, { agora: mais(primeira!.em, 3600) });
     expect(await envios(r.ids[0]!)).toHaveLength(3);
-    expect(await movimentosDoPedido(r.pedidoId)).toBe(1);
+    expect(await movimentosDoEnvio(r)).toBe(1);
     expect(await ticketsDoPedido(r.pedidoId)).toBe(2);
   });
 
