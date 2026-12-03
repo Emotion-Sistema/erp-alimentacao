@@ -130,8 +130,24 @@ A E11 sai em partes, cada uma com revisor:
     E14 o estado do ticket passa a valer. Risco anotado para a E15: a atendente cancela item de pedido
     de outra atendente e declara sozinha que o material serve (o supervisor é avisado).
 
-**Parte 4, reserva** (pedido aguardando pagamento online, com prazo): L = F - B - R, com os
-exemplos numéricos do RC-01 como testes.
+**Parte 4, reserva (migração 0035; feita em 03/12/2026):**
+26. `reservarRodada` (ação `pedidos.lancar`) segura o que a rodada vai consumir por um prazo (padrão
+    15 minutos, até 60), sem baixar: pedido que espera confirmação (pagamento online, E26). O consumo é
+    montado igual ao do envio (mesma ficha, mesma soma). O físico não muda; o reservado (R) é a soma das
+    reservas ativas por item do estoque e área. **Livre para venda: L = F - B - R** (em uso + guardado,
+    sem bloqueado nem vencido, menos o reservado). Sem L suficiente, recusa e diz o que falta (a quem
+    não é da gestão, sem dizer quanto há). Reservar de novo devolve a reserva ativa.
+27. A venda (envio da rodada) não gasta o que outros reservaram, nem com liberação sem saldo (a liberação
+    baixa só o livre). Uso interno e produção de preparo não olham a reserva (é físico).
+28. No envio, a reserva da própria rodada vira a baixa na mesma transação (`estoque_reserva_fim`
+    "convertida", com o movimento): o livre não cai de novo. Exemplos do RC-01 viram testes.
+29. A reserva vence sozinha quando o prazo passa (a conta só considera as ativas; não depende do
+    worker). Vencida, a rodada ainda pode ser enviada, disputando o livre como qualquer outra.
+    `soltarReserva` encerra antes (desistiu, pagamento recusado). Rodada reservada não aceita lançar nem
+    tirar item: solte antes. Tudo fica registrado (reserva, linhas, fim, auditoria) e nada muda depois.
+30. **Hipóteses (reversíveis):** prazo de 15 minutos; quem chama a reserva é o delivery (E26) ao gerar o
+    pagamento, e o webhook confirmado chama o envio; o painel do estoque passa a mostrar o reservado na
+    E12 (disponibilidade). "Expirada" fica no esquema para o worker registrar depois, se for útil.
 
 ## Alternativas descartadas
 - Baixa no início do preparo: o RC-01 pede na liberação (pendência 6 só se o responsável decidir).
