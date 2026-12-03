@@ -82,6 +82,23 @@ A E11 sai em partes, cada uma com revisor:
     confirmação da tela do tipo do ticket. Os tempos (10 s, 30 s, 5 min, 12 h) são ajustáveis depois de
     medir na loja (meta do RC-01: 3 s). Limite de requisições nas rotas da estação segue pendente da E06.
 
+**Parte 3a, vender sem saldo liberado (migração 0033; feita em 03/12/2026):**
+15. `enviarRodada` aceita `liberacao: { login, senha }`. Quem libera digita login e senha no aparelho de
+    quem lança, com o MESMO controle de tentativas do login (5 erros bloqueiam o login dele por 15
+    minutos). Só vale cargo vigente de **supervisor ou gerente geral** na unidade do pedido (decisão do
+    responsável); dono e administrador entram com segundo fator e não liberam só com a senha. Senha
+    errada responde "sem permissão" (não desconecta quem lança). Toda tentativa, certa ou errada, fica
+    na auditoria com quem pediu e qual pedido e rodada. Rodada já enviada devolve o gravado sem conferir
+    a senha. Pode ser a própria pessoa que lança, se tiver o cargo (digita a senha do mesmo jeito).
+16. Com liberação, a baixa usa `permitirFalta`: tira o que há (nunca negativo) e o que faltou fica no
+    movimento (aparece na contagem). Grava `pedido_rodada_liberacao` (quem, com qual cargo, quando,
+    faltas) e a auditoria `caixa.autorizar`. Com saldo suficiente, a liberação é ignorada (nada gravado).
+17. O resultado mostra quem liberou e só os NOMES do que faltou (quanto faltou revelaria o saldo a quem
+    conta às cegas). A recusa sem liberação diz que o supervisor ou o gerente pode liberar.
+18. Delivery não é liberado (canal rígido, decisão 0006).
+19. **Hipótese (reversível):** supervisor e gerente geral já entram só com a senha; a liberação também.
+    Se o responsável preferir, o código pessoal entra depois.
+
 **Parte 3, alterar e cancelar:** nova revisão com movimentos só pela diferença; cancelamento antes e
 depois do preparo (compensatório; perda física separada do estorno); vender sem saldo autorizado.
 

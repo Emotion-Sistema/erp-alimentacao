@@ -55,15 +55,23 @@ export async function cargosVigentes(db: Banco, usuarioId: number): Promise<{ ca
   return linhas.map((l) => ({ cargo: l.perfil_codigo, unidadeId: l.unidade_id })).sort((a, b) => ordem(a.cargo) - ordem(b.cargo));
 }
 
-export async function entrar(
+/**
+ * Confere login e senha com o mesmo controle de tentativas do login (5 erros bloqueiam 15 minutos;
+ * a contagem é a mesma do login). Usada para entrar e para a liberação na hora (supervisor ou
+ * gerente digita a própria senha no aparelho de outra pessoa). A auditoria vai com `acao`.
+ */
+export async function conferirLoginESenha(
   db: Banco,
   dados: unknown,
-  origem: { ip: string | null; agente: string | null },
-): Promise<{ token: string; expiraEm: Date; ator: Ator }> {
+  origem: { ip: string | null },
+  acao: "sessao.entrar" | "caixa.autorizar",
+  /** Vai junto em toda auditoria desta conferência (ex.: quem pediu a liberação e qual pedido). */
+  contexto: Record<string, unknown> = {},
+  alvo?: { tipo: string; id: number },
+): Promise<{ id: number; nome: string; login: string }> {
   const parse = dadosEntrada.safeParse(dados);
   if (!parse.success) throw new ErroDeRegra("dados_invalidos", "Informe usuário e senha.");
   const { login, senha } = parse.data;
-
   const usuario = await db
     .selectFrom("usuario")
     .select(["id", "nome", "login", "senha_hash", "ativo", "senha_bloqueada_ate"])
@@ -87,7 +95,7 @@ export async function entrar(
         AND (senha_bloqueada_ate IS NULL OR senha_bloqueada_ate <= now())
       RETURNING id`.execute(db);
     if (reserva.rows.length === 0) {
-      await auditar(db, { usuarioId: usuario!.id, acao: "sessao.entrar", resultado: "recusado", detalhes: { login: usuario!.login, motivo: "bloqueado" }, ip: origem.ip });
+      await auditar(db, { usuarioId: usuario!.id, acao, resultado: "recusado", alvoTipo: alvo?.tipo, alvoId: alvo?.id, detalhes: { ...contexto, login: usuario!.login, motivo: "bloqueado" }, ip: origem.ip });
       throw new ErroDeRegra("bloqueado", mensagemBloqueio);
     }
   }
@@ -107,12 +115,14 @@ export async function entrar(
     }
     await auditar(db, {
       usuarioId: usuario?.id ?? null,
-      acao: "sessao.entrar",
+      acao,
       resultado: "falhou",
+      alvoTipo: alvo?.tipo,
+      alvoId: alvo?.id,
       // Login inexistente: não grava o texto digitado (pode ser uma senha no campo errado).
       detalhes: usuario
-        ? { login: usuario.login, motivo: !usuario.ativo ? "desligado" : "senha", bloqueou }
-        : { motivo: "login_inexistente", tamanho: login.length },
+        ? { ...contexto, login: usuario.login, motivo: !usuario.ativo ? "desligado" : "senha", bloqueou }
+        : { ...contexto, motivo: "login_inexistente", tamanho: login.length },
       ip: origem.ip,
     });
     if (bloqueou) throw new ErroDeRegra("bloqueado", mensagemBloqueio);
@@ -126,9 +136,19 @@ export async function entrar(
     WHERE id = ${usuario.id} AND (senha_bloqueada_ate IS NULL OR senha_bloqueada_ate <= now())
     RETURNING id`.execute(db);
   if (liberado.rows.length === 0) {
-    await auditar(db, { usuarioId: usuario.id, acao: "sessao.entrar", resultado: "recusado", detalhes: { login: usuario.login, motivo: "bloqueado" }, ip: origem.ip });
+    await auditar(db, { usuarioId: usuario.id, acao, resultado: "recusado", alvoTipo: alvo?.tipo, alvoId: alvo?.id, detalhes: { ...contexto, login: usuario.login, motivo: "bloqueado" }, ip: origem.ip });
     throw new ErroDeRegra("bloqueado", mensagemBloqueio);
   }
+
+  return { id: usuario.id, nome: usuario.nome, login: usuario.login };
+}
+
+export async function entrar(
+  db: Banco,
+  dados: unknown,
+  origem: { ip: string | null; agente: string | null },
+): Promise<{ token: string; expiraEm: Date; ator: Ator }> {
+  const usuario = await conferirLoginESenha(db, dados, origem, "sessao.entrar");
 
   const cargos = await cargosVigentes(db, usuario.id);
   const token = novoToken();
