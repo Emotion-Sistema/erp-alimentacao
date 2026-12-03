@@ -58,7 +58,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Abrir as sessões do Claude Code sempre em Opus 5.5.
 - [ ] 👉 Pedir à contabilidade a lista do que ela precisa receber todo mês e em que formato.
 
-- [ ] 👉 E11 (03/12/2026): responder quem autoriza vender um prato quando o estoque do sistema diz que acabou, e se o prato sem ficha completa pode ir para a cozinha sem baixar estoque.
+- [x] (respondido em 03/12/2026: supervisor ou gerente libera; sim) E11: responder quem autoriza vender um prato quando o estoque do sistema diz que acabou, e se o prato sem ficha completa pode ir para a cozinha sem baixar estoque.
 
 ## Antes de pagamento e fiscal (etapas E19 e E20)
 - [ ] 👉 Escolher com o cliente o provedor de pagamento (Pix e cartão online) e abrir conta de testes.

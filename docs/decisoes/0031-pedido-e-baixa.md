@@ -1,7 +1,7 @@
 # 0031: pedido e baixa única (E11, RC-01)
 
 - Data: 03/12/2026
-- Status: proposta (ok do responsável para iniciar a E11 em 03/12/2026)
+- Status: aceita (ok do responsável para iniciar a E11 e respostas em 03/12/2026)
 - Assunto da sessão: E11 pedido e baixa
 
 ## Contexto
@@ -38,12 +38,13 @@ A E11 sai em partes, cada uma com revisor:
    Se qualquer passo falha, nada é gravado.
 5. **Repetição:** enviar de novo a rodada já enviada devolve o mesmo resultado (mesmo pedido, mesmos
    tickets), sem nova baixa nem novo ticket, venha de quem vier (dois toques, dois aparelhos).
-6. **Item sem ficha ou com ficha pendente** (hipótese, reversível): vai para a produção e não baixa
+6. **Item sem ficha ou com ficha pendente** (confirmado pelo responsável em 03/12/2026): vai para a produção e não baixa
    estoque; o detalhamento registra "sem baixa: ficha pendente" para o relatório de teórico x contado.
    Motivo: as fichas reais entraram com pendências (decisão 0025) e a cozinha não pode parar por isso.
 7. **Falta de saldo:** como manda o RC-01, não envia; diz quais ingredientes faltam (sem dizer quanto
-   há a quem não é da gestão, regra da contagem cega). Vender sem saldo com autorização fica para a
-   parte 3 (depende de resposta do responsável).
+   há a quem não é da gestão, regra da contagem cega). **Vender sem saldo** (responsável, 03/12/2026):
+   o supervisor ou o gerente libera na hora, com a senha dele; o sistema baixa o que há e registra o
+   que faltou (aparece na contagem). Entra na parte 3.
 
 8. **Detalhes (revisão de 03/12/2026):** o consumo soma por ingrediente/preparo e área antes da baixa
    (mesa grande cabe num lançamento); o que arredonda para zero fica só no detalhamento; adicional sem
