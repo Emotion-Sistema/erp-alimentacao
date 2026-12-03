@@ -19,7 +19,10 @@ chega ao servidor uma única vez"), mais os critérios do RC-20 (comanda pelo QR
    enviado fica guardado (é o "guardar sem enviar"), e qualquer aparelho da loja vê a mesma comanda.
 2. **Uma vez só, mesmo com internet ruim.** Abrir e lançar levam uma chave criada uma vez por ação;
    sem resposta, o aparelho repete a MESMA chamada (até 3 vezes) e o servidor devolve o que já gravou.
-   Mudar quantidade e observação manda o valor final (`mudarItem`), então repetir não soma. Enviar é
+   Mudar quantidade e observação manda o valor final (`mudarItem`), então repetir não soma; a tela manda
+   junto de quanto partiu (`de`) e, se outro aparelho mudou no meio, o servidor recusa para conferir
+   (dois "+" ao mesmo tempo não viram um só). Aumentar a quantidade passa pela mesma conferência de venda
+   do lançamento (horário, "acabou"). Enviar é
    seguro de repetir pela própria rodada (já era, E11). Testado com chamadas simultâneas.
 3. **Produto simples soma na mesma linha**; produto com tamanho, adicionais ou combo abre a janela de
    escolher (o obrigatório trava o botão; o preço mostrado é estimativa, o servidor confere e grava o
@@ -30,13 +33,20 @@ chega ao servidor uma única vez"), mais os critérios do RC-20 (comanda pelo QR
    ele fica para depois: na transação do envio o item sai da rodada enviada e volta, igual (mesmo autor,
    hora, cliente, escolha e observação), na rodada seguinte, como cópia que aponta para o original
    (`pedido_item.veio_de`). A rodada enviada guarda só o que foi. Falhou o envio, nada muda.
+   A tela sempre manda a lista do que mostra: item lançado por outro aparelho depois da última
+   atualização não vai sem ser visto. Se a rodada já foi enviada, o servidor só responde "enviado" se
+   tudo o que foi pedido agora foi junto; senão responde "a comanda mudou, confira" (dois aparelhos
+   enviando partes diferentes ao mesmo tempo nunca ouvem "enviado" por um item que ficou para trás).
+   Mexer (mudar ou tirar) pelo id antigo do item que ficou para depois mexe na cópia. Para relatório:
+   o original tem `removido_por` de quem enviou; o que tem cópia (`veio_de`) não foi "tirado".
 6. **Falta de saldo:** a tela mostra o motivo e, na loja, pede login e senha do supervisor ou do
    gerente para liberar (regra da E11, decisão 0031).
 7. **Balcão e retirada:** "Nome para chamar" (obrigatório na retirada, opcional no balcão; mesa não leva
    nome). Título do pedido: "Mesa 5", "Balcão: Ana", "Retirada: João", "Balcão 123".
 8. **Quem vê:** quem lança (pedidos.lancar) vê qualquer comanda ABERTA da sua loja (qualquer atendente
    atende qualquer mesa); quem vê todos (supervisor, caixa) vê também as fechadas. "Meus pedidos" traz,
-   para o atendente, os pedidos que ele abriu ou em que lançou; para quem vê todos, todos. Outra
+   para o atendente, os pedidos que ele abriu ou em que lançou; para quem vê todos, todos (a aba pede
+   `pedidos.lancar`, para o supervisor entrar; os totais descontam o que foi cancelado). Outra
    unidade responde "não encontrado".
 9. **Mesas:** o mapa mostra Ocupada quando a mesa tem comanda aberta, com o tempo desde que abriu, e se
    atualiza a cada 15 s; o popup diz quantos itens estão na cozinha e quantos sem enviar e leva à

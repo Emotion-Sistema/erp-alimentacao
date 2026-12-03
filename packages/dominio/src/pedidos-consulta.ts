@@ -166,11 +166,13 @@ async function abertosDaUnidade(db: Banco, unidadeId: number, filtro: ReturnType
   return (
     await sql<LinhaAberta>`
       SELECT p.id, p.tipo, p.mesa, p.nome, p.aberto_em, u.nome AS aberto_por,
-        coalesce((SELECT sum(i.quantidade) FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
+        coalesce((SELECT sum(i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0))
+                  FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
                   WHERE r.pedido_id = p.id AND r.estado = 'enviada' AND i.removido_em IS NULL), 0)::int AS enviados,
         coalesce((SELECT sum(i.quantidade) FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
                   WHERE r.pedido_id = p.id AND r.estado <> 'enviada' AND i.removido_em IS NULL), 0)::int AS esperando,
-        coalesce((SELECT sum(i.total_centavos) FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
+        coalesce((SELECT sum(i.unitario_centavos * (i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)))
+                  FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
                   WHERE r.pedido_id = p.id AND r.estado = 'enviada' AND i.removido_em IS NULL), 0)::int AS enviado_centavos
       FROM pedido p JOIN usuario u ON u.id = p.aberto_por
       WHERE p.unidade_id = ${unidadeId} AND p.canal = 'loja' AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id) AND ${filtro}

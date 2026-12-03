@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
+  cancelarItemEnviado,
   conferirEstoque,
   definirTaxaDeServico,
   enviarRodada,
@@ -191,6 +192,88 @@ describe("enviar por partes", () => {
     const c = await verPedido(db, atendente, pedidoId);
     expect(c.rodadas.map((x) => [x.estado, x.itens.map((i) => i.id).sort()])).toEqual([["aberta", [ia.itemId, ib.itemId].sort()]]);
     expect(await total(a.ing)).toBe("50");
+  });
+});
+
+describe("dois aparelhos na mesma comanda (revisão da parte 1)", () => {
+  it("envios de partes diferentes ao mesmo tempo: um envia, o outro ouve que a comanda mudou; nada se perde", async () => {
+    const a = await pratoComEstoque(1000, "1000");
+    const b = await pratoComEstoque(1000, "1000");
+    const pedidoId = await balcao();
+    const ia = await lancarItem(db, atendente, { pedidoId, produtoId: a.id, quantidade: 1 });
+    const ib = await lancarItem(db, atendente, { pedidoId, produtoId: b.id, quantidade: 1 });
+    const res = await Promise.allSettled([
+      enviarRodada(db, atendente, { pedidoId, rodadaId: ia.rodadaId, itens: [ia.itemId] }),
+      enviarRodada(db, supervisor, { pedidoId, rodadaId: ia.rodadaId, itens: [ib.itemId] }),
+    ]);
+    const certo = res.filter((x) => x.status === "fulfilled");
+    const errado = res.filter((x): x is PromiseRejectedResult => x.status === "rejected");
+    expect(certo).toHaveLength(1);
+    expect(errado).toHaveLength(1);
+    expect(errado[0]!.reason).toBeInstanceOf(ErroDeRegra);
+    expect((errado[0]!.reason as ErroDeRegra).codigo).toBe("conflito");
+    expect((errado[0]!.reason as ErroDeRegra).message).toMatch(/comanda mudou/);
+    // O que ficou para depois está na rodada aberta, inteiro; baixou só o que foi.
+    const c = await verPedido(db, atendente, pedidoId);
+    expect(c.rodadas.map((x) => [x.estado, x.itens.length])).toEqual([["enviada", 1], ["aberta", 1]]);
+    expect([await total(a.ing), await total(b.ing)].sort()).toEqual(["1000", "900"]);
+    // A tela antiga mandando "tudo" o que via também ouve que mudou (não "enviado").
+    expect((await erroDe(enviarRodada(db, atendente, { pedidoId, rodadaId: ia.rodadaId, itens: [ia.itemId, ib.itemId] }))).message).toMatch(/comanda mudou/);
+  });
+
+  it("mexer pelo id antigo do item que ficou para depois mexe na cópia; tirar de novo não falha", async () => {
+    const a = await produto(1000);
+    const pedidoId = await balcao();
+    const ia = await lancarItem(db, atendente, { pedidoId, produtoId: a.id, quantidade: 1 });
+    const ib = await lancarItem(db, atendente, { pedidoId, produtoId: a.id, quantidade: 1, observacao: "Sem cebola" });
+    await enviarRodada(db, atendente, { pedidoId, rodadaId: ia.rodadaId, itens: [ia.itemId] });
+    const copia = (await verPedido(db, atendente, pedidoId)).rodadas[1]!.itens[0]!;
+    expect(await mudarItem(db, atendente, { pedidoId, itemId: ib.itemId, quantidade: 4 })).toEqual({ itemId: copia.id, quantidade: 4, observacao: "Sem cebola" });
+    expect(await tirarItem(db, atendente, { pedidoId, itemId: ib.itemId })).toEqual({ itemId: copia.id });
+    expect(await tirarItem(db, atendente, { pedidoId, itemId: ib.itemId })).toEqual({ itemId: copia.id });
+    // Item tirado antes de a rodada ir: repetir o "tirar" continua dando certo (não diz "foi para a produção").
+    const ic = await lancarItem(db, atendente, { pedidoId, produtoId: a.id, quantidade: 1 });
+    const id2 = await lancarItem(db, atendente, { pedidoId, produtoId: a.id, quantidade: 2 });
+    await tirarItem(db, atendente, { pedidoId, itemId: ic.itemId });
+    await enviarRodada(db, atendente, { pedidoId, rodadaId: id2.rodadaId, itens: [id2.itemId] });
+    expect(await tirarItem(db, atendente, { pedidoId, itemId: ic.itemId })).toEqual({ itemId: ic.itemId });
+    expect((await erroDe(mudarItem(db, atendente, { pedidoId, itemId: ic.itemId, quantidade: 2 }))).message).toMatch(/já foi tirado/);
+  });
+
+  it("aumentar a quantidade passa pela conferência de venda; diminuir não", async () => {
+    const a = await produto(1000);
+    const pedidoId = await balcao();
+    const { itemId } = await lancarItem(db, atendente, { pedidoId, produtoId: a.id, quantidade: 3 });
+    await marcarAcabou(db, cozinheira, { produtoId: a.id });
+    expect((await erroDe(mudarItem(db, atendente, { pedidoId, itemId, quantidade: 9 }))).codigo).toBe("conflito");
+    expect((await mudarItem(db, atendente, { pedidoId, itemId, quantidade: 1 })).quantidade).toBe(1);
+    expect((await mudarItem(db, atendente, { pedidoId, itemId, observacao: "Pouco sal" })).observacao).toBe("Pouco sal");
+    await marcarVoltou(db, cozinheira, { produtoId: a.id });
+    expect((await mudarItem(db, atendente, { pedidoId, itemId, quantidade: 2 })).quantidade).toBe(2);
+  });
+
+  it("dois toques em \"+\" de aparelhos diferentes: o segundo é avisado; o mesmo toque repetido não", async () => {
+    const a = await produto(1000);
+    const pedidoId = await balcao();
+    const { itemId } = await lancarItem(db, atendente, { pedidoId, produtoId: a.id, quantidade: 1 });
+    expect((await mudarItem(db, atendente, { pedidoId, itemId, quantidade: 2, de: 1 })).quantidade).toBe(2);
+    // Repetição do mesmo toque (internet caiu): já está em 2, dá certo.
+    expect((await mudarItem(db, atendente, { pedidoId, itemId, quantidade: 2, de: 1 })).quantidade).toBe(2);
+    // Outro aparelho que também via 1 e quer 2: o item já é 2, mas ele quer o mesmo valor; cai na repetição.
+    // Outro que via 1 e quer 3 (duas vezes "+" lá): recusa, para conferir.
+    expect((await erroDe(mudarItem(db, supervisor, { pedidoId, itemId, quantidade: 3, de: 1 }))).message).toMatch(/Outro aparelho/);
+    expect((await mudarItem(db, supervisor, { pedidoId, itemId, quantidade: 3, de: 2 })).quantidade).toBe(3);
+  });
+
+  it("a lista e o mapa descontam o que foi cancelado depois de enviado", async () => {
+    const a = await produto(1000);
+    const pedidoId = await balcao();
+    const { itemId, rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: a.id, quantidade: 3 });
+    await enviarRodada(db, atendente, { pedidoId, rodadaId });
+    await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, quantidade: 2, materialServe: true, motivo: "Lançado a mais", chave: `c-${randomUUID()}` });
+    const linha = (await listarPedidosAbertos(db, atendente)).find((x) => x.id === pedidoId);
+    expect(linha).toMatchObject({ enviados: 1, enviadoCentavos: 1000 });
+    expect((await verPedido(db, atendente, pedidoId)).contas.itens).toBe(1000);
   });
 });
 

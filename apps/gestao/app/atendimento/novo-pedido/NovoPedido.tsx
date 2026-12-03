@@ -135,7 +135,8 @@ export function NovoPedido({
   const aberta = comanda?.rodadas.find((r) => r.estado !== "enviada") ?? null;
   const enviadas = comanda?.rodadas.filter((r) => r.estado === "enviada") ?? [];
   const naComanda = aberta?.itens ?? [];
-  const vaoAgora = naComanda.filter((i) => !depois.has(i.id));
+  // Com um item só não há caixa "Enviar agora": ele vai (senão a tela travaria sem poder enviar).
+  const vaoAgora = naComanda.length === 1 ? naComanda : naComanda.filter((i) => !depois.has(i.id));
   const comProblema = vaoAgora.find((i) => i.problema);
   const titulo = comanda ? tituloDoPedido(comanda) : mesa ? mesa.nome : "Novo pedido";
   const contas = comanda?.contas ?? { itens: 0, servico: 0, total: 0, quantidade: 0 };
@@ -203,7 +204,7 @@ export function NovoPedido({
     const r =
       quantidade <= 0
         ? await chamarComRepeticao("/api/pedidos/itens/tirar", { pedidoId, itemId: i.id })
-        : await chamarComRepeticao("/api/pedidos/itens/mudar", { pedidoId, itemId: i.id, quantidade: Math.min(99, quantidade) });
+        : await chamarComRepeticao("/api/pedidos/itens/mudar", { pedidoId, itemId: i.id, quantidade: Math.min(99, quantidade), de: i.quantidade });
     await recarregar(pedidoId);
     return r.ok ? null : r.mensagem;
   }
@@ -234,7 +235,9 @@ export function NovoPedido({
       const r = await chamarComRepeticao<Envio>("/api/pedidos/enviar", {
         pedidoId,
         rodadaId: aberta.id,
-        ...(ids.length < naComanda.length ? { itens: ids } : {}),
+        // Sempre a lista do que a tela mostra: item que outro aparelho lançou depois não vai sem ser visto,
+        // e se outro aparelho enviou antes o servidor avisa em vez de dizer "enviado".
+        itens: ids,
         ...(comLiberacao ? { liberacao: comLiberacao } : {}),
       });
       await recarregar(pedidoId);

@@ -139,7 +139,8 @@ export const APLICATIVOS: readonly Aplicativo[] = [
       {
         caminho: "/atendimento/pedidos",
         texto: "Meus pedidos",
-        acao: "pedidos.ver_proprios",
+        // Quem lança (atendente, supervisor, gerente): o supervisor vê todos e não tem ver_proprios.
+        acao: "pedidos.lancar",
         etapa: "E13",
         icone: "lista",
       },

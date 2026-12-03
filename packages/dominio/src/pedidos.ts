@@ -216,19 +216,37 @@ export async function lancarItem(db: Banco, ator: Ator | null, dados: unknown): 
 
 const RODADA_RESERVADA = "A rodada está reservada aguardando o pagamento: solte a reserva antes de mudar os itens.";
 
+type ItemAtual = { id: number; rodada_id: number; estado: string; removido: boolean; quantidade: number; observacao: string | null; produto_id: number; escolha: Record<string, unknown> };
+
+/**
+ * O item como está agora. No envio por partes o item que ficou para depois vira uma cópia na rodada
+ * seguinte (`veio_de`); quem mexe pelo id antigo (tela de outro aparelho ainda sem atualizar) mexe na
+ * cópia, que é o mesmo item para quem atende. Segue a corrente até a última cópia.
+ */
+async function itemAtual(trx: Banco, pedidoId: number, itemId: number): Promise<ItemAtual | undefined> {
+  const r = await sql<ItemAtual>`
+    WITH RECURSIVE corrente AS (
+      SELECT i.id, 0 AS passo FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE i.id = ${itemId} AND r.pedido_id = ${pedidoId}
+      UNION ALL
+      SELECT c.id, k.passo + 1 FROM pedido_item c JOIN corrente k ON c.veio_de = k.id WHERE k.passo < 100
+    )
+    SELECT i.id, i.rodada_id, r.estado, i.removido_em IS NOT NULL AS removido, i.quantidade, i.observacao, i.produto_id, i.escolha
+    FROM corrente k JOIN pedido_item i ON i.id = k.id JOIN pedido_rodada r ON r.id = i.rodada_id
+    ORDER BY k.passo DESC LIMIT 1`.execute(trx);
+  return r.rows[0];
+}
+
 /** Tira um item da rodada ainda não enviada (fica o registro de quem tirou). */
 export async function tirarItem(db: Banco, ator: Ator | null, dados: unknown): Promise<{ itemId: number }> {
   const quem = await quemLanca(db, ator);
   const d = validar(z.object({ pedidoId: id("Pedido não encontrado."), itemId: id("Item não encontrado.") }, { error: "Item em formato inválido." }).strict(), dados);
   return db.transaction().execute(async (trx) => {
     const p = await travarPedido(trx, quem, d.pedidoId);
-    const r = await sql<{ id: number; rodada_id: number; estado: string; removido: boolean }>`
-      SELECT i.id, i.rodada_id, r.estado, i.removido_em IS NOT NULL AS removido FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
-      WHERE i.id = ${d.itemId} AND r.pedido_id = ${p.id}`.execute(trx);
-    const i = r.rows[0];
+    const i = await itemAtual(trx, p.id, d.itemId);
     if (!i) throw new ErroDeRegra("nao_encontrado", "Item não encontrado.");
-    if (i.estado === "enviada") throw new ErroDeRegra("conflito", "O item já foi para a produção: para mudar, altere o pedido.");
+    // Já tirado (antes ou depois de a rodada ir): repetir o toque dá o mesmo resultado.
     if (i.removido) return { itemId: i.id };
+    if (i.estado === "enviada") throw new ErroDeRegra("conflito", "O item já foi para a produção: para mudar, altere o pedido.");
     if (await reservaAtiva(trx, i.rodada_id)) throw new ErroDeRegra("conflito", RODADA_RESERVADA);
     await sql`UPDATE pedido_item SET removido_por = ${quem.usuarioId}, removido_em = clock_timestamp() WHERE id = ${i.id}`.execute(trx);
     return { itemId: i.id };
@@ -241,6 +259,8 @@ const esquemaMudar = z
       pedidoId: id("Pedido não encontrado."),
       itemId: id("Item não encontrado."),
       quantidade: z.number({ error: "Quantidade inválida." }).int("Quantidade inteira.").min(1, "Quantidade de 1 a 99.").max(99, "Quantidade de 1 a 99.").optional(),
+      /** A quantidade que a tela via ao tocar (opcional): mudou no meio, recusa em vez de perder um toque. */
+      de: z.number({ error: "Quantidade inválida." }).int().min(1).max(99).optional(),
       /** Nulo apaga a observação. */
       observacao: textoCurto("Observação", 200).nullable().optional(),
     },
@@ -258,16 +278,23 @@ export async function mudarItem(db: Banco, ator: Ator | null, dados: unknown): P
   const d = validar(esquemaMudar, dados);
   return db.transaction().execute(async (trx) => {
     const p = await travarPedido(trx, quem, d.pedidoId);
-    const r = await sql<{ id: number; rodada_id: number; estado: string; removido: boolean; quantidade: number; observacao: string | null }>`
-      SELECT i.id, i.rodada_id, r.estado, i.removido_em IS NOT NULL AS removido, i.quantidade, i.observacao
-      FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE i.id = ${d.itemId} AND r.pedido_id = ${p.id}`.execute(trx);
-    const i = r.rows[0];
+    const i = await itemAtual(trx, p.id, d.itemId);
     if (!i) throw new ErroDeRegra("nao_encontrado", "Item não encontrado.");
-    if (i.estado === "enviada") throw new ErroDeRegra("conflito", "O item já foi para a produção: para mudar, altere o pedido.");
     if (i.removido) throw new ErroDeRegra("conflito", "Este item já foi tirado da comanda.");
+    if (i.estado === "enviada") throw new ErroDeRegra("conflito", "O item já foi para a produção: para mudar, altere o pedido.");
     if (await reservaAtiva(trx, i.rodada_id)) throw new ErroDeRegra("conflito", RODADA_RESERVADA);
     const quantidade = d.quantidade ?? i.quantidade;
     const observacao = d.observacao === undefined ? i.observacao : d.observacao;
+    // Dois aparelhos tocando "+" juntos: cada um diz de quanto partiu; se o item já mudou (e não para o
+    // valor pedido, que é a repetição do mesmo toque), recusa para a pessoa conferir.
+    if (d.de !== undefined && i.quantidade !== d.de && i.quantidade !== quantidade)
+      throw new ErroDeRegra("conflito", "Outro aparelho mudou este item agora. Confira a quantidade e toque de novo.");
+    // Aumentar é vender mais: passa pela mesma conferência do lançamento (horário de venda, "acabou").
+    if (quantidade > i.quantidade) {
+      const preco = await calcularPrecoDoItem(trx, i.produto_id, p.canal, i.escolha ?? {});
+      const impede = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, [i.produto_id, ...preco.combo.map((c) => c.produtoId)]);
+      if (impede) throw new ErroDeRegra("conflito", impede);
+    }
     if (quantidade !== i.quantidade || observacao !== i.observacao)
       await sql`UPDATE pedido_item SET quantidade = ${quantidade}, observacao = ${observacao} WHERE id = ${i.id}`.execute(trx);
     return { itemId: i.id, quantidade, observacao };
@@ -393,6 +420,23 @@ async function conferirQuemLibera(
   return { id: u.id, nome: u.nome, cargo: cargo.cargo };
 }
 
+/**
+ * Rodada já enviada: é repetição só se o que se pede agora foi junto naquele envio. Dois aparelhos
+ * enviando partes diferentes ao mesmo tempo (ou um com a tela antiga): o segundo NÃO pode ouvir
+ * "enviado" se o item dele ficou para depois; recebe conflito para conferir e enviar de novo.
+ */
+async function repetirEnvio(trx: Banco, d: z.infer<typeof esquemaEnviar>, pedidoId: number, rodadaId: number): Promise<ResultadoDoEnvio> {
+  if (d.itens) {
+    const foram = new Set(
+      (await sql<{ id: number }>`SELECT id FROM pedido_item WHERE rodada_id = ${rodadaId} AND removido_em IS NULL`.execute(trx)).rows.map((x) => x.id),
+    );
+    if (d.itens.some((x) => !foram.has(x))) throw new ErroDeRegra("conflito", COMANDA_MUDOU);
+  }
+  return resultadoGravado(trx, pedidoId, rodadaId);
+}
+
+const COMANDA_MUDOU = "A comanda mudou em outro aparelho (alguém enviou ou mexeu nos itens). Confira e envie de novo.";
+
 async function enviarNaTransacao(
   db: Banco,
   quem: Ator & { unidadeId: number },
@@ -408,14 +452,14 @@ async function enviarNaTransacao(
       }
       throw e;
     });
-    if (p === null) return resultadoGravado(trx, d.pedidoId, d.rodadaId);
+    if (p === null) return repetirEnvio(trx, d, d.pedidoId, d.rodadaId);
     const rodada = (
       await sql<{ id: number; estado: string; criada: string }>`
         SELECT id, estado, (extract(epoch FROM criada_em) * 1000000)::bigint::text AS criada FROM pedido_rodada
         WHERE id = ${d.rodadaId} AND pedido_id = ${p.id} FOR UPDATE`.execute(trx)
     ).rows[0];
     if (!rodada) throw new ErroDeRegra("nao_encontrado", "Rodada não encontrada.");
-    if (rodada.estado === "enviada") return resultadoGravado(trx, p.id, rodada.id);
+    if (rodada.estado === "enviada") return repetirEnvio(trx, d, p.id, rodada.id);
 
     // Envio por partes (decisão 0034): o que não foi escolhido sai desta rodada agora e volta, igual,
     // na rodada seguinte (criada no fim, depois de esta virar enviada). Falhou o envio, nada muda.
@@ -424,7 +468,7 @@ async function enviarNaTransacao(
       const ativos = (await sql<{ id: number }>`SELECT id FROM pedido_item WHERE rodada_id = ${rodada.id} AND removido_em IS NULL`.execute(trx)).rows.map((x) => x.id);
       const escolhidos = new Set(d.itens);
       if (escolhidos.size !== d.itens.length) throw new ErroDeRegra("dados_invalidos", "O mesmo item veio duas vezes.");
-      if (d.itens.some((x) => !ativos.includes(x))) throw new ErroDeRegra("conflito", "Um dos itens escolhidos não está mais na comanda. Confira e envie de novo.");
+      if (d.itens.some((x) => !ativos.includes(x))) throw new ErroDeRegra("conflito", COMANDA_MUDOU);
       paraDepois = ativos.filter((x) => !escolhidos.has(x));
       if (paraDepois.length) {
         if (await reservaAtiva(trx, rodada.id)) throw new ErroDeRegra("conflito", RODADA_RESERVADA);
