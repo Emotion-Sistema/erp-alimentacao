@@ -7,10 +7,13 @@
  * com a primeira logo depois da meia-noite dela; e, a cada 5 minutos, o aviso urgente do
  * estoque que ninguém viu sobe para o superior (E10 parte 2, migração 0028); e, de hora em hora, os
  * avisos de validade por lote: "perto do vencimento" e "vencido sem perda" (ideia nº 15, migração 0029).
+ * Entrega à produção (E11 parte 2, decisão 0031): a cada segundo, trata a outbox (oferece os tickets
+ * novos às telas) e repete ou alerta os que nenhuma tela confirmou. Ao subir, entrega o que ficou
+ * pendente enquanto ele estava fora (RC-01 critério 5).
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
-import { avisarValidades, reavaliarReposicao, subirAvisosNaoVistos } from "@erp/dominio";
+import { avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, subirAvisosNaoVistos } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -63,15 +66,40 @@ await boss.work(FILA_VALIDADE, async () => {
 });
 await boss.schedule(FILA_VALIDADE, "10 * * * *", null, { tz: fuso });
 await boss.send(FILA_VALIDADE, null);
+
+// Entrega à produção: laço próprio de 1 s (o agendador do pg-boss vai de minuto em minuto e a meta do
+// RC-01 é o ticket chegar em 3 s). Uma volta por vez; erro numa volta não para o laço.
+let saindo = false;
+let voltaEmAndamento: Promise<void> = Promise.resolve();
+const ENTREGA_A_CADA_MS = 1000;
+// O mesmo erro (ex.: banco fora) vai ao log no máximo uma vez por minuto.
+let ultimoErro = { texto: "", em: 0 };
+async function voltaDaEntrega() {
+  try {
+    const e = await entregarOutbox(db);
+    if (e.entregues + e.falhas > 0) log(e.falhas > 0 ? "erro" : "info", "outbox tratada", e);
+    const r = await repetirEAlertar(db);
+    if (r.repetidos + r.alertados > 0) log("info", "tickets sem confirmação da tela", r);
+  } catch (erro) {
+    const texto = erro instanceof Error ? erro.message : String(erro);
+    if (texto !== ultimoErro.texto || Date.now() - ultimoErro.em > 60_000) {
+      log("erro", "falha na entrega à produção", { erro: texto });
+      ultimoErro = { texto, em: Date.now() };
+    }
+  }
+  setTimeout(() => {
+    if (!saindo) voltaEmAndamento = voltaDaEntrega();
+  }, ENTREGA_A_CADA_MS);
+}
+voltaEmAndamento = voltaDaEntrega();
 log("info", "worker no ar", { fuso });
 
-let saindo = false;
 for (const sinal of ["SIGINT", "SIGTERM"] as const) {
   process.on(sinal, async () => {
     if (saindo) return;
     saindo = true;
     log("info", `encerrando (${sinal}); terminando o que está em andamento`);
-    await boss.stop({ graceful: true, timeout: 20000 });
+    await Promise.all([boss.stop({ graceful: true, timeout: 20000 }), voltaEmAndamento]);
     await db.destroy();
     process.exit(0);
   });

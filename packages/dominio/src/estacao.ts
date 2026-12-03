@@ -212,7 +212,8 @@ async function estacaoDoToken(db: Banco, token: string | null | undefined) {
   );
 }
 
-async function exigirEstacao(db: Banco, token: string | null | undefined) {
+/** A estação do token (aparelho cadastrado e não revogado), ou recusa. */
+export async function exigirEstacao(db: Banco, token: string | null | undefined) {
   const e = await estacaoDoToken(db, token);
   if (!e) {
     // Limite de requisições (E06) impede que isso vire enchente de registros.

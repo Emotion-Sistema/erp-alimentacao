@@ -50,3 +50,4 @@ export * from "./preferencias-comum";
 export * from "./preferencias";
 export * from "./etiquetas";
 export * from "./pedidos";
+export * from "./producao-entrega";

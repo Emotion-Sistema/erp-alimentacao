@@ -169,6 +169,9 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/estacao/ativar", acao: "estacao" },
   { metodo: "POST", caminho: "/api/estacao/sair", acao: "estacao" },
   { metodo: "POST", caminho: "/api/estacao/estender", acao: "estacao" },
+  // Entrega à produção (E11 parte 2): a tela busca a fila e confirma o recebimento pelo token dela.
+  { metodo: "GET", caminho: "/api/estacao/tickets", acao: "estacao" },
+  { metodo: "POST", caminho: "/api/estacao/tickets/recebidos", acao: "estacao" },
 ];
 
 /** Entra pela API como a pessoa faria, passando o segundo fator quando o cargo exige. */
@@ -295,6 +298,16 @@ describe("estação pela API (cookie do tablet)", () => {
     expect(depois.acoes).not.toContain("usuarios.ver");
 
     expect((await r.telaEstacao(req("/api/estacao", "GET", await entrarComo("gerente.geral")))).status).toBe(401);
+    // Fila e recebimento dos tickets: só com o cookie do tablet.
+    const fila = await r.filaEstacao(req("/api/estacao/tickets", "GET", tablet));
+    expect(fila.status).toBe(200);
+    expect(Array.isArray(((await fila.json()) as { tickets: unknown[] }).tickets)).toBe(true);
+    expect((await r.filaEstacao(req("/api/estacao/tickets", "GET", await entrarComo("gerente.geral")))).status).toBe(401);
+    expect((await r.ticketsRecebidosEstacao(req("/api/estacao/tickets/recebidos", "POST", "erp_estacao=inventado", { ticketIds: [1] }))).status).toBe(401);
+    expect((await r.ticketsRecebidosEstacao(req("/api/estacao/tickets/recebidos", "POST", tablet, { ticketIds: [] }))).status).toBe(400);
+    const nenhum = await r.ticketsRecebidosEstacao(req("/api/estacao/tickets/recebidos", "POST", tablet, { ticketIds: [2147483647] }));
+    expect(nenhum.status).toBe(200);
+    expect(await nenhum.json()).toEqual({ confirmados: [] });
     expect((await r.entrarEstacao(req("/api/estacao/entrar", "POST", "erp_estacao=inventado", { usuarioId: coz.id, codigo: CODIGO_DE_TESTE }))).status).toBe(401);
     // O cookie do tablet não abre as rotas da gestão.
     expect((await r.verUsuarios(req("/api/usuarios", "GET", tablet))).status).toBe(401);

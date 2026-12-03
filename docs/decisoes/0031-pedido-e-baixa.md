@@ -55,8 +55,32 @@ A E11 sai em partes, cada uma com revisor:
    conferência com o cliente do RC-20 é exigida pela tela na E13); a mensagem de falta diz quanto o
    pedido precisa (variando o pedido daria para aproximar o saldo: aceito, cada recusa fica na auditoria).
 
-**Parte 2, entrega à produção:** o worker lê a outbox e entrega os tickets; repete com o mesmo
-identificador; alerta o supervisor se o terminal não confirma; recuperação depois de queda (critério 5).
+**Parte 2, entrega à produção (migração 0032; feita em 03/12/2026):**
+10. O worker trata a outbox a cada segundo, um evento por transação. Cada consumidor (hoje
+    "producao") marca o evento uma vez só (`outbox_tratado`, chave consumidor + evento; dois workers
+    juntos não tratam em dobro). Para o ticket: registra a oferta às telas e avisa em tempo real pelo
+    canal `producao_ticket` do PostgreSQL (a E14 escuta). Nada disso mexe no estoque. Evento com erro
+    não segura os outros e volta na vez seguinte; no 5º erro o worker desiste e avisa supervisor e
+    gerente (aviso urgente com o número do pedido). Só olha eventos das últimas 12 horas (a outbox só
+    cresce; a busca usa índice).
+11. **Recuperação (critério 5):** o ticket já está gravado desde o envio; a tela que abre ou volta a
+    conectar busca a fila gravada (`GET /api/estacao/tickets`) e o worker que volta entrega o que ficou
+    pendente.
+12. **Confirmação do terminal** (`POST /api/estacao/tickets/recebidos`, pelo token da estação, corpo
+    até 8 KB): "entregue ao terminal", diferente de "visto pelo operador" (botão Fila, E14). Confirmar
+    de novo não muda nada.
+13. **Sem confirmação:** o mesmo ticket é oferecido de novo depois de 10 s, 20 s, 40 s... até 5
+    minutos entre uma e outra, no máximo 8 ofertas (uns 15 minutos; depois a tela o acha na fila ao
+    voltar). Ticket sem confirmação 30 s depois de criado (mesmo que o worker nem o tenha oferecido)
+    gera aviso urgente para supervisor e gerente geral da unidade: no máximo um aviso novo por unidade a
+    cada 5 minutos (os atrasados desse tempo entram nele) e cada ticket alerta uma vez. A procura traz
+    só os vencidos, em lotes até acabar: muitos pendentes numa unidade não seguram as outras. O timeout
+    nunca desfaz a baixa.
+14. **Hipóteses (reversíveis):** enquanto a E14 não define quais tipos cada tela mostra, toda estação
+    da unidade recebe todos os tickets da unidade e a confirmação de qualquer uma vale. Risco aceito
+    até lá: se a tela da cafeteria confirma, a cozinha desligada não alerta; a E14 passa a exigir a
+    confirmação da tela do tipo do ticket. Os tempos (10 s, 30 s, 5 min, 12 h) são ajustáveis depois de
+    medir na loja (meta do RC-01: 3 s). Limite de requisições nas rotas da estação segue pendente da E06.
 
 **Parte 3, alterar e cancelar:** nova revisão com movimentos só pela diferença; cancelamento antes e
 depois do preparo (compensatório; perda física separada do estorno); vender sem saldo autorizado.
