@@ -225,6 +225,12 @@ export async function avisarValidades(db: Banco, opcoes: { dia?: string; agora?:
       LEFT JOIN ficha f ON f.id = e.preparo_id
       WHERE t.tipo IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM estoque_lote_aviso a WHERE a.lote_id = t.lote_id AND a.area = t.area AND a.tipo = t.tipo)
+        -- Contagem cega aberta do item na área: o aviso espera a contagem fechar (ele revelaria o
+        -- pacote e a validade a quem conta; decisão do responsável, 03/12/2026).
+        AND NOT EXISTS (
+          SELECT 1 FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
+          WHERE ci.item_id = t.item_id AND c.area = t.area
+            AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id))
       ORDER BY t.validade, t.lote_id, t.area`.execute(trx);
     let perto = 0;
     let vencidos = 0;

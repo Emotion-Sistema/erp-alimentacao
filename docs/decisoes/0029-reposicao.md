@@ -250,7 +250,11 @@ de amanhã, validades diferentes). Migração 0030, `packages/dominio/src/etique
   o BAC-001"). A peça dividida entre áreas continua o mesmo lote, com a mesma etiqueta.
 - **Achar pela etiqueta.** Aceita como estiver escrito ("bac 2", "BAC002"). Só acha lote com saldo
   nas áreas da pessoa; "não existe" e "não é seu" respondem igual. Durante a contagem cega as etiquetas
-  somem do painel e da gaveta, e a busca responde "está em contagem" antes de olhar o saldo. Sem
+  somem do painel e, na gaveta, a lista de pacotes da área contada some inteira (nem quantos são,
+  nem validade; decisão do responsável em 03/12/2026, opção A; a gestão continua vendo; o pacote
+  com parte na área contada some inteiro; os avisos de validade do item na área esperam a contagem
+  fechar). Ainda mostram pistas a quem conta (pendente): a lista de entradas (quanto entrou de
+  cada item) e o histórico (quantos movimentos houve), e a busca responde "está em contagem" antes de olhar o saldo. Sem
   traço, código com número (BA1005) pode ter duas leituras: a busca tenta as duas e, se as duas
   existirem para a pessoa, pede o traço.
 - **Hipótese (reversível):** "usa etiqueta" nasce ligado para todos; o responsável desliga o que

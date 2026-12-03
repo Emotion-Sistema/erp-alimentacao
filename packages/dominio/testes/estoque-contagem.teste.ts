@@ -183,7 +183,8 @@ describe("revisão do PR 4", () => {
     const p = (await painelDoEstoque(db, cozinheira)).find((i) => i.ingredienteId === x)!;
     expect([p.emContagem, p.total, p.areas[0]!.emUso, p.areas[0]!.livre]).toEqual([true, null, null, null]);
     const i = await estoqueDoItem(db, cozinheira, { ingredienteId: x });
-    expect(i.lotes.flatMap((l) => l.saldos.map((s) => s.quantidade))).toEqual([null]);
+    // Os pacotes da área contada somem da lista (decisão do responsável, 03/12/2026).
+    expect(i.lotes).toEqual([]);
     const h = await historicoDoItem(db, cozinheira, { ingredienteId: x });
     expect(h.every((m) => m.quantidade === null && m.quantidadeDepois === null)).toBe(true);
     // Número que não aparece em data, hora nem id (o "37" sozinho batia com o horário).

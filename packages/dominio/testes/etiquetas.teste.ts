@@ -24,6 +24,7 @@ import {
   normalizarEtiqueta,
   leiturasDaEtiqueta,
   abrirContagem,
+  cancelarContagem,
   transferir,
   painelDeFichas,
   painelDoEstoque,
@@ -46,8 +47,17 @@ let hoje: string;
 let meioDia: Date;
 
 const CONSOANTES = "BCDFGHJKLMNPRSTVWZ";
-/** Raiz sorteada só de consoantes, começando com XQ: "Xqkdm". */
-const raiz = () => "Xq" + Array.from({ length: 3 }, () => CONSOANTES[randomInt(CONSOANTES.length)]!.toLowerCase()).join("");
+/** Raiz sorteada só de consoantes, começando com XQ: "Xqkdm". Nunca repete neste arquivo (nome repetido é recusado). */
+const sorteadas = new Set<string>();
+function raiz(): string {
+  for (;;) {
+    const r = "Xq" + Array.from({ length: 3 }, () => CONSOANTES[randomInt(CONSOANTES.length)]!.toLowerCase()).join("");
+    if (!sorteadas.has(r)) {
+      sorteadas.add(r);
+      return r;
+    }
+  }
+}
 const mais = (iso: string, dias: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + dias * 86_400_000).toISOString().slice(0, 10);
 
 async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
@@ -400,14 +410,22 @@ describe("achar pela etiqueta", () => {
     expect(await acharPelaEtiqueta(db, cozinheira, `${cod.toLowerCase()}005`)).toMatchObject({ ingredienteId: x, etiqueta: `${cod}-005` });
   });
 
-  it("com contagem cega aberta, a etiqueta some da gaveta e a busca não confere lote a lote", async () => {
+  it("com contagem cega aberta, os pacotes somem da gaveta e a busca não confere lote a lote", async () => {
     const x = await ingrediente(raiz());
     const cod = await codigoDe(x);
-    await entrada(x);
+    const v = mais(hoje, 6);
+    await entrada(x, { validade: v });
     await abrirContagem(db, gerente, { tipo: "item", area: "cozinha", itens: [{ ingredienteId: x, local: "em_uso" }] });
+    // Os pacotes somem da gaveta (nem quantos são, nem validade, nem etiqueta); a gestão continua vendo.
     const gaveta = await estoqueDoItem(db, cozinheira, { ingredienteId: x });
-    expect(gaveta.lotes.map((l) => l.etiqueta)).toEqual([null]);
-    expect((await painelDoEstoque(db, cozinheira)).find((i) => i.ingredienteId === x)!.etiquetas).toEqual([]);
+    expect(gaveta.lotes).toEqual([]);
+    expect(gaveta.proximaValidade).toBeNull();
+    const naGestao = await estoqueDoItem(db, gerente, { ingredienteId: x });
+    expect(naGestao.lotes.map((l) => [l.etiqueta, l.validade])).toEqual([[`${cod}-001`, v]]);
+    expect(naGestao.proximaValidade).toBe(v);
+    const noPainel = (await painelDoEstoque(db, cozinheira)).find((i) => i.ingredienteId === x)!;
+    expect([noPainel.etiquetas, noPainel.proximaValidade]).toEqual([[], null]);
+    expect((await painelDoEstoque(db, gerente)).find((i) => i.ingredienteId === x)!.proximaValidade).toBe(v);
     // O lote que existe responde "em contagem" (sem olhar o saldo); a etiqueta que nunca existiu, "não encontrado".
     const existe = await erroDe(acharPelaEtiqueta(db, cozinheira, `${cod}-001`));
     await entrada(x); // 002, entra depois de aberta a contagem
@@ -415,6 +433,22 @@ describe("achar pela etiqueta", () => {
     expect(existe.codigo).toBe("conflito");
     expect(existe.message).toContain("está em contagem");
     expect(outro.codigo).toBe("nao_encontrado");
+  });
+});
+
+describe("aviso de validade durante a contagem cega", () => {
+  it("espera a contagem fechar (o aviso revelaria o pacote e a validade a quem conta)", async () => {
+    const x = await ingrediente(raiz());
+    await entrada(x, { validade: mais(hoje, 5) });
+    const item = (await db.selectFrom("estoque_item").select("id").where("ingrediente_id", "=", x).executeTakeFirstOrThrow()).id;
+    const c = await abrirContagem(db, gerente, { tipo: "item", area: "cozinha", itens: [{ ingredienteId: x, local: "em_uso" }] });
+    const quantos = async () =>
+      Number((await sql<{ n: string }>`SELECT count(*)::text AS n FROM aviso WHERE tipo = ${TIPOS_DE_AVISO_DE_VALIDADE.perto} AND (dados->>'itemId')::int = ${item}`.execute(db)).rows[0]!.n);
+    await avisarValidades(db, { dia: mais(hoje, 4), agora: meioDia });
+    expect(await quantos()).toBe(0);
+    await cancelarContagem(db, gerente, { contagemId: c.id, observacao: "teste" });
+    await avisarValidades(db, { dia: mais(hoje, 4), agora: meioDia });
+    expect(await quantos()).toBe(1);
   });
 });
 
