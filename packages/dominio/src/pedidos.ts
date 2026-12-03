@@ -250,6 +250,7 @@ export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown)
   } catch (e) {
     // Falta de insumo fica rastreável (RC-01 critério 7): a recusa vai para a auditoria.
     if (e instanceof ErroDeRegra && e.message.startsWith("Não dá para enviar"))
+      // Se a auditoria falhar, quem lança ainda vê o motivo da recusa.
       await auditar(db, {
         usuarioId: quem.usuarioId,
         acao: "pedidos.lancar",
@@ -258,7 +259,7 @@ export async function enviarRodada(db: Banco, ator: Ator | null, dados: unknown)
         alvoId: d.rodadaId,
         detalhes: { motivo: "sem_saldo", pedidoId: d.pedidoId, mensagem: e.message.slice(0, 1000) },
         ip: quem.ip,
-      });
+      }).catch(() => undefined);
     throw e;
   }
 }
@@ -349,6 +350,9 @@ async function enviarNaTransacao(db: Banco, quem: Ator & { unidadeId: number }, 
     // 3. Baixa única (RC-01): soma por item do estoque e área em fração exata (uma mesa grande não
     // passa do limite de linhas do lançamento), arredonda uma vez e baixa numa chamada só. O que
     // arredonda para zero (ficha que rende muito) fica só no detalhamento.
+    // A área de cada linha já resolvida (sem tipo de produção: a do item), para somar o que é igual.
+    const areaPadrao = await areasDosItens(trx, linhas.flatMap((l) => (l.ref ? [l.ref] : [])));
+    for (const l of linhas) if (l.ref && l.ref.area === undefined) l.ref = { ...l.ref, area: areaPadrao.get(chaveDaRef(l.ref))! };
     const somas = new Map<string, ItemDoConsumo & { quantidade: Fracao }>();
     for (const l of linhas) {
       if (!l.ref || l.f!.ehZero()) continue;
@@ -378,8 +382,6 @@ async function enviarNaTransacao(db: Banco, quem: Ator & { unidadeId: number }, 
         throw e;
       }
     }
-    // Área em que cada linha foi baixada (a do item, quando o tipo não diz): para o detalhamento.
-    const areaPadrao = await areasDosItens(trx, linhas.flatMap((l) => (l.ref ? [l.ref] : [])));
     for (const l of linhas) {
       const ref = l.ref;
       await sql`
