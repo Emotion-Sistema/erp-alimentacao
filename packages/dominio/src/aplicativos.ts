@@ -241,6 +241,14 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "escudo",
       },
       {
+        // Itens tirados depois de enviados (decisão 0011): lançado errado ou o cliente trocou.
+        caminho: "/alteracoes",
+        texto: "Alterações de pedidos",
+        curto: "Alterações",
+        acao: "auditoria.ver",
+        icone: "recibo",
+      },
+      {
         caminho: "/comunicados",
         texto: "Comunicados",
         acao: "comunicados.enviar",

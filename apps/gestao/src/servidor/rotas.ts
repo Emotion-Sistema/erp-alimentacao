@@ -23,6 +23,9 @@ import {
   mesasOcupadas,
   verTaxaDeServico,
   definirTaxaDeServico,
+  desistirDoPedido,
+  cancelarItemEnviado,
+  listarAlteracoes,
   definirMargemOnline,
   marcarAcabou,
   marcarVoltou,
@@ -480,6 +483,20 @@ export const verPedidosAbertos = seguro(async (req) => json(await listarPedidosA
 export const verMesasOcupadas = seguro(async (req) => json(await mesasOcupadas(obterBanco(), await ator(req))));
 export const verTaxaDeServicoDaUnidade = seguro(async (req) => json(await verTaxaDeServico(obterBanco(), await ator(req))));
 export const gravarTaxaDeServico = seguro(async (req) => json(await definirTaxaDeServico(obterBanco(), await ator(req), await corpoJson(req))));
+/** Alterar item já enviado (decisão 0011): motivo, estoque ou perda, aviso aos supervisores. */
+export const alterarItemEnviado = seguro(async (req) => json(await cancelarItemEnviado(obterBanco(), await ator(req), await corpoJson(req))));
+/** Desistir da comanda que não mandou nada para a cozinha. */
+export const desistirDaComanda = seguro(async (req) => json(await desistirDoPedido(obterBanco(), await ator(req), await corpoJson(req))));
+/** Aba Alterações de pedidos (auditoria.ver): ?dias=7&motivo=lancado_errado. */
+export const verAlteracoesDePedidos = seguro(async (req) => {
+  const q = new URL(req.url).searchParams;
+  const filtro: Record<string, string> = {};
+  for (const k of ["dias", "motivo"]) {
+    const v = q.get(k);
+    if (v !== null) filtro[k] = v;
+  }
+  return json(await listarAlteracoes(obterBanco(), await ator(req), filtro));
+});
 
 // ---------- disponibilidade (E12, decisão 0033) ----------
 /** O que está à venda agora, para a produção (producao.ver). */
