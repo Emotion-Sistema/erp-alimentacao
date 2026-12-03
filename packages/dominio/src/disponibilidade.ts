@@ -29,6 +29,7 @@ import { Fracao } from "./fichas-comum";
 import { type Canal } from "./horarios-comum";
 import { type Produto } from "./produtos-comum";
 import { produtosPorIds } from "./produtos";
+import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 /** Até quantas porções o atendente vê o selo "últimas unidades" (hipótese da decisão 0033). */
@@ -554,7 +555,10 @@ export type LinhaDoPainelDeVenda = {
   nome: string;
   categoria: string;
   situacao: SituacaoDoProduto;
-  /** Porções que o estoque ainda permite (nulo = sem ficha completa). */
+  /**
+   * Porções que o estoque ainda permite (nulo = sem ficha completa, ou quem pede conta às cegas: o
+   * número revelaria o saldo teórico, decisão 0031 item 17). Só para quem vê o saldo (`estoque.desfazer`).
+   */
   porcoes: number | null;
   acabou: Acabado | null;
 };
@@ -572,8 +576,9 @@ export async function painelDeVenda(db: Banco, ator: Ator | null): Promise<Linha
     ORDER BY c.ordem, c.id, p.ordem, p.nome, p.id`.execute(db);
   const disp = await calcularDisponibilidade(db, { unidadeId: quem.unidadeId, canal: "loja", produtoIds: lista.rows.map((x) => x.id) });
   const acabados = new Map((await listarAcabados(db, quem)).map((a) => [a.produtoId, a]));
+  const verNumero = pode(quem.cargoAtivo, "estoque.desfazer");
   return lista.rows.map((x) => {
     const d = disp.get(x.id);
-    return { produtoId: x.id, nome: x.nome, categoria: x.categoria, situacao: d?.situacao ?? "disponivel", porcoes: d?.porcoes ?? null, acabou: acabados.get(x.id) ?? null };
+    return { produtoId: x.id, nome: x.nome, categoria: x.categoria, situacao: d?.situacao ?? "disponivel", porcoes: verNumero ? (d?.porcoes ?? null) : null, acabou: acabados.get(x.id) ?? null };
   });
 }

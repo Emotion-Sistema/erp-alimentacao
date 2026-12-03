@@ -18,6 +18,7 @@ import {
   listarAcabados,
   marcarAcabou,
   marcarVoltou,
+  painelDeVenda,
   produzirPreparo,
   registrarEntrada,
   reservarRodada,
@@ -431,6 +432,37 @@ describe("revisão da E12: brechas fechadas", () => {
       expect(await disp(p.id)).toMatchObject({ situacao: "esgotado", porcoes: 0 });
     } finally {
       await db.updateTable("unidade").set({ fuso_horario: u.fuso_horario }).where("id", "=", u.id).execute();
+    }
+  });
+
+  it("painel da produção: quem conta às cegas não vê o número de porções", async () => {
+    const carne = await ingrediente("Carne");
+    await entrada(carne, "500");
+    const p = await produto();
+    await ficha({ tipo: "produto", produtoId: p.id }, [{ ingredienteId: carne, quantidade: "100" }]);
+    expect((await painelDeVenda(db, gerente)).find((x) => x.produtoId === p.id)).toMatchObject({ situacao: "disponivel", porcoes: 5 });
+    expect((await painelDeVenda(db, cozinheira)).find((x) => x.produtoId === p.id)).toMatchObject({ situacao: "disponivel", porcoes: null });
+    expect((await erroDe(painelDeVenda(db, atendente))).codigo).toBe("sem_permissao");
+  });
+
+  it("combo fica fora do horário quando uma parte inteira está fora (com a hora em que volta)", async () => {
+    const outra = (await salvarCategoria(db, gerente, { nome: `Bebidas fora ${sufixo}` })).id;
+    const lanche = await produto();
+    const bebida = await produto({ categoriaId: outra });
+    const combo = await salvarProduto(db, gerente, {
+      nome: nome("Combo"),
+      categoriaId: cat,
+      precoCentavos: 3000,
+      combo: { partes: [{ nome: "Lanche", opcoes: [{ produtoId: lanche.id, acrescimoCentavos: 0 }] }, { nome: "Bebida", opcoes: [{ produtoId: bebida.id, acrescimoCentavos: 0 }] }] },
+    });
+    expect((await disp(combo.id)).situacao).toBe("disponivel");
+    try {
+      await sql`INSERT INTO horario_venda (unidade_id, canal, categoria_id, dia, modo)
+        VALUES (${unidadeId}, 'loja', ${outra}, extract(isodow FROM (now() AT TIME ZONE (SELECT fuso_horario FROM unidade WHERE id = ${unidadeId})))::smallint, 'fechado')
+        ON CONFLICT ON CONSTRAINT horario_venda_unico DO UPDATE SET modo = 'fechado', inicio = NULL, fim = NULL`.execute(db);
+      expect(await disp(combo.id)).toMatchObject({ situacao: "fora_do_horario", horario: { motivo: expect.any(String) } });
+    } finally {
+      await abrirSempre(db);
     }
   });
 });
