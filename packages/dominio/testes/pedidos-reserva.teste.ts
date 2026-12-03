@@ -136,6 +136,7 @@ describe("reserva de estoque (RC-01, L = F - B - R)", () => {
     const e3 = await erroDe(enviarRodada(db, atendente, { pedidoId: p16.pedidoId, rodadaId: p16.rodadaId, liberacao: { login: `res.sup.${sufixo}`, senha: SENHA_DE_TESTE } }));
     expect(e3.codigo).toBe("conflito");
     expect(e3.message).toMatch(/reservado para pedido aguardando pagamento/);
+    expect(e3.message).not.toMatch(/pode liberar/);
     expect(await saldos(b)).toEqual({ F: 50, B: 5, R: 30, L: 15 });
     // Sem reserva no caminho, a liberação segue valendo (baixa o que há e registra a falta).
     const p40 = await pedido(b.prato, 40);
