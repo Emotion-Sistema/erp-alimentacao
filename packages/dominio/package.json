@@ -14,7 +14,8 @@
     "./clube": "./src/clube-comum.ts",
     "./fichas": "./src/fichas-comum.ts",
     "./mesas": "./src/mesas.ts",
-    "./cardapio": "./src/cardapio-comum.ts"
+    "./cardapio": "./src/cardapio-comum.ts",
+    "./pedidos": "./src/pedidos-comum.ts"
   },
   "scripts": {
     "semente": "tsx src/semente.ts",

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { consultar, entrar, semEstouroDeLargura, sql } from "./ajudas";
+import { abrirLojaParaOTeste, consultar, entrar, fecharPedidosAbertos, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 // Disponibilidade (E12, decisão 0033): selos do cardápio no Novo pedido, o botão "Acabou" da cozinha
 // (o produto some do cardápio do atendente na hora e volta com "Voltou") e a margem do delivery na
@@ -11,7 +11,11 @@ const SUFIXO = Math.random().toString(36).slice(2, 9).replace(/[0-9]/g, (c) => "
 const PRATO = `Prato da vez ${SUFIXO}`;
 const ITEM = `Carne tela ${SUFIXO}`;
 
+// Lançar grava no servidor (E13), que confere o horário: a loja fica aberta durante o arquivo.
+test.afterAll(() => voltarHorarioDaLoja());
 test.beforeAll(() => {
+  abrirLojaParaOTeste();
+  fecharPedidosAbertos();
   // Um produto só deste teste (ninguém mais lança), sem ficha: o estoque não limita.
   sql(`INSERT INTO produto (nome, categoria_id, tipo_producao_id, preco_centavos, tempo_preparo_min, ordem)
        SELECT '${PRATO}', c.id, t.id, 1990, 10, 990 FROM categoria c, tipo_producao t WHERE c.nome = 'Almoço' AND t.nome = 'Pratos e grelhados'`);

@@ -60,6 +60,12 @@ async function quemLanca(db: Banco, ator: Ator | null): Promise<Ator & { unidade
   return { ...quem, unidadeId: quem.unidadeId };
 }
 
+/** Taxa de serviço da unidade agora (a última configuração; sem nenhuma, 0 = a casa não cobra). */
+export async function servicoPorcentoDaUnidade(db: Banco, unidadeId: number): Promise<number> {
+  const r = await sql<{ porcento: number }>`SELECT porcento FROM pedido_servico_config WHERE unidade_id = ${unidadeId} ORDER BY id DESC LIMIT 1`.execute(db);
+  return r.rows[0]?.porcento ?? 0;
+}
+
 // ---------------------------------------------------------------- abrir
 
 const esquemaAbrir = z
@@ -68,11 +74,15 @@ const esquemaAbrir = z
       chave: chave.optional(),
       tipo: z.enum(TIPOS_DE_PEDIDO, { error: "Tipo do pedido: mesa, balcão ou retirada." }),
       mesa: z.string({ error: "Mesa inválida." }).regex(/^[a-z0-9_]{1,20}$/, "Mesa inválida.").optional(),
+      /** Nome para chamar (balcão e retirada; obrigatório na retirada). */
+      nome: textoCurto("Nome para chamar", 40).optional(),
     },
     { error: "Pedido em formato inválido." },
   )
   .strict()
   .refine((p) => (p.tipo === "mesa") === (p.mesa !== undefined), "Pedido de mesa precisa da mesa (e só ele).")
+  .refine((p) => p.tipo !== "mesa" || p.nome === undefined, "Pedido de mesa não leva nome: a mesa já diz quem é.")
+  .refine((p) => p.tipo !== "retirada" || p.nome !== undefined, "Retirada: diga o nome para chamar o cliente.")
   .refine((p) => p.mesa === undefined || MESAS_DA_LOJA.some((m) => m.codigo === p.mesa), "Mesa não encontrada no mapa da loja.");
 
 export type PedidoAberto = { pedidoId: number; jaAberto: boolean };
@@ -100,9 +110,11 @@ export async function abrirPedido(db: Banco, ator: Ator | null, dados: unknown):
           AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id) ORDER BY p.id LIMIT 1`.execute(trx);
       if (aberto.rows[0]) return { pedidoId: aberto.rows[0].id, jaAberto: true };
     }
+    // Taxa de serviço que vale agora (só na mesa; decisão 0034), gravada no pedido.
+    const servico = d.tipo === "mesa" ? await servicoPorcentoDaUnidade(trx, quem.unidadeId) : 0;
     const r = await sql<{ id: number }>`
-      INSERT INTO pedido (unidade_id, tipo, mesa, chave, aberto_por)
-      VALUES (${quem.unidadeId}, ${d.tipo}, ${d.mesa ?? null}, ${d.chave ?? null}, ${quem.usuarioId}) RETURNING id`.execute(trx);
+      INSERT INTO pedido (unidade_id, tipo, mesa, nome, chave, aberto_por, servico_porcento)
+      VALUES (${quem.unidadeId}, ${d.tipo}, ${d.mesa ?? null}, ${d.nome ?? null}, ${d.chave ?? null}, ${quem.usuarioId}, ${servico}) RETURNING id`.execute(trx);
     return { pedidoId: r.rows[0]!.id, jaAberto: false };
   });
 }
@@ -223,6 +235,45 @@ export async function tirarItem(db: Banco, ator: Ator | null, dados: unknown): P
   });
 }
 
+const esquemaMudar = z
+  .object(
+    {
+      pedidoId: id("Pedido não encontrado."),
+      itemId: id("Item não encontrado."),
+      quantidade: z.number({ error: "Quantidade inválida." }).int("Quantidade inteira.").min(1, "Quantidade de 1 a 99.").max(99, "Quantidade de 1 a 99.").optional(),
+      /** Nulo apaga a observação. */
+      observacao: textoCurto("Observação", 200).nullable().optional(),
+    },
+    { error: "Item em formato inválido." },
+  )
+  .strict()
+  .refine((d) => d.quantidade !== undefined || d.observacao !== undefined, "Diga o que muda no item.");
+
+/**
+ * Muda a quantidade ou a observação de um item da rodada ainda não enviada. Valores absolutos (não
+ * "mais um"): repetir o mesmo pedido dá o mesmo resultado, então o toque repetido não soma duas vezes.
+ */
+export async function mudarItem(db: Banco, ator: Ator | null, dados: unknown): Promise<{ itemId: number; quantidade: number; observacao: string | null }> {
+  const quem = await quemLanca(db, ator);
+  const d = validar(esquemaMudar, dados);
+  return db.transaction().execute(async (trx) => {
+    const p = await travarPedido(trx, quem, d.pedidoId);
+    const r = await sql<{ id: number; rodada_id: number; estado: string; removido: boolean; quantidade: number; observacao: string | null }>`
+      SELECT i.id, i.rodada_id, r.estado, i.removido_em IS NOT NULL AS removido, i.quantidade, i.observacao
+      FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE i.id = ${d.itemId} AND r.pedido_id = ${p.id}`.execute(trx);
+    const i = r.rows[0];
+    if (!i) throw new ErroDeRegra("nao_encontrado", "Item não encontrado.");
+    if (i.estado === "enviada") throw new ErroDeRegra("conflito", "O item já foi para a produção: para mudar, altere o pedido.");
+    if (i.removido) throw new ErroDeRegra("conflito", "Este item já foi tirado da comanda.");
+    if (await reservaAtiva(trx, i.rodada_id)) throw new ErroDeRegra("conflito", RODADA_RESERVADA);
+    const quantidade = d.quantidade ?? i.quantidade;
+    const observacao = d.observacao === undefined ? i.observacao : d.observacao;
+    if (quantidade !== i.quantidade || observacao !== i.observacao)
+      await sql`UPDATE pedido_item SET quantidade = ${quantidade}, observacao = ${observacao} WHERE id = ${i.id}`.execute(trx);
+    return { itemId: i.id, quantidade, observacao };
+  });
+}
+
 // ---------------------------------------------------------------- enviar para a produção
 
 export type TicketDoEnvio = { ticketId: number; tipoProducaoId: number; tipoProducao: string; itens: { pedidoItemId: number; produtoId: number; quantidade: number; descricao: string }[] };
@@ -251,6 +302,8 @@ const esquemaEnviar = z
     {
       pedidoId: id("Pedido não encontrado."),
       rodadaId: id("Rodada não encontrada."),
+      // Envio por partes: só estes itens vão agora; os outros passam para a rodada seguinte.
+      itens: z.array(id("Item não encontrado."), { error: "Itens em formato inválido." }).min(1, "Escolha pelo menos um item para enviar.").max(ITENS_POR_RODADA, "Itens demais.").optional(),
       // Venda sem saldo liberada na hora: login e senha de quem libera (supervisor ou gerente).
       liberacao: z.object({ login: z.string(), senha: z.string() }, { error: "Liberação em formato inválido." }).strict().optional(),
     },
@@ -363,6 +416,21 @@ async function enviarNaTransacao(
     ).rows[0];
     if (!rodada) throw new ErroDeRegra("nao_encontrado", "Rodada não encontrada.");
     if (rodada.estado === "enviada") return resultadoGravado(trx, p.id, rodada.id);
+
+    // Envio por partes (decisão 0034): o que não foi escolhido sai desta rodada agora e volta, igual,
+    // na rodada seguinte (criada no fim, depois de esta virar enviada). Falhou o envio, nada muda.
+    let paraDepois: number[] = [];
+    if (d.itens) {
+      const ativos = (await sql<{ id: number }>`SELECT id FROM pedido_item WHERE rodada_id = ${rodada.id} AND removido_em IS NULL`.execute(trx)).rows.map((x) => x.id);
+      const escolhidos = new Set(d.itens);
+      if (escolhidos.size !== d.itens.length) throw new ErroDeRegra("dados_invalidos", "O mesmo item veio duas vezes.");
+      if (d.itens.some((x) => !ativos.includes(x))) throw new ErroDeRegra("conflito", "Um dos itens escolhidos não está mais na comanda. Confira e envie de novo.");
+      paraDepois = ativos.filter((x) => !escolhidos.has(x));
+      if (paraDepois.length) {
+        if (await reservaAtiva(trx, rodada.id)) throw new ErroDeRegra("conflito", RODADA_RESERVADA);
+        await sql`UPDATE pedido_item SET removido_por = ${quem.usuarioId}, removido_em = clock_timestamp() WHERE id = ANY(${paraDepois}::int[])`.execute(trx);
+      }
+    }
 
     const itens = (
       await sql<ItemDaRodada>`
@@ -492,6 +560,19 @@ async function enviarNaTransacao(
     // 5. A rodada vira enviada (depois disso, nada dela muda).
     await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = ${quem.usuarioId}, enviada_em = clock_timestamp(), movimento_id = ${movimentoId}::bigint WHERE id = ${rodada.id}`.execute(trx);
     await sql`INSERT INTO pedido_rodada_evento (rodada_id, de, para, por) VALUES (${rodada.id}, ${rodada.estado}, 'enviada', ${quem.usuarioId})`.execute(trx);
+    if (paraDepois.length) {
+      // Os que ficaram para depois: a mesma escolha, de quem lançou, na rodada seguinte (aberta).
+      const nova = (
+        await sql<{ id: number }>`
+          INSERT INTO pedido_rodada (pedido_id, numero, criada_por)
+          VALUES (${p.id}, (SELECT max(numero) + 1 FROM pedido_rodada WHERE pedido_id = ${p.id}), ${quem.usuarioId}) RETURNING id`.execute(trx)
+      ).rows[0]!;
+      await sql`INSERT INTO pedido_rodada_evento (rodada_id, de, para, por) VALUES (${nova.id}, NULL, 'aberta', ${quem.usuarioId})`.execute(trx);
+      await sql`
+        INSERT INTO pedido_item (rodada_id, produto_id, quantidade, escolha, observacao, origem, cliente, lancado_por, lancado_em, veio_de)
+        SELECT ${nova.id}, produto_id, quantidade, escolha, observacao, origem, cliente, lancado_por, lancado_em, id
+        FROM pedido_item WHERE id = ANY(${paraDepois}::int[]) ORDER BY id`.execute(trx);
+    }
     const r = await resultadoGravado(trx, p.id, rodada.id);
     return { ...r, repetido: false };
   });

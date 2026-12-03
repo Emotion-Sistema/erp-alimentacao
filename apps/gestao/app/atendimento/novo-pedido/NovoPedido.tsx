@@ -2,27 +2,29 @@
 
 /**
  * Novo pedido (igual à tela do protótipo A, decisão 0028): à esquerda o cardápio (chips de
- * categoria, busca e cartões de produto); à direita a comanda da mesa com - e +, observação e a
- * conta (itens, serviço de 10% e total, tudo em centavos inteiros). No celular, um resumo fixo embaixo.
+ * categoria, busca e cartões de produto); à direita a comanda. No celular, um resumo fixo embaixo.
  *
- * A comanda ainda NÃO é gravada nem vai para a cozinha: isso liga na etapa E13 (pedidos), com preço
- * e receita versionados no pedido e a baixa do estoque uma vez só (RC-01). Por isso o botão de
- * enviar fica desligado e a tela diz isso. O cardápio vem do servidor (GET /api/cardapio).
+ * Desde a E13 (decisão 0034) a comanda é GRAVADA no servidor a cada toque: o pedido nasce no primeiro
+ * item (mesa, balcão ou retirada), cada item vai com uma chave (toque repetido ou internet que cai
+ * lançam uma vez só) e a quantidade vai pelo valor final. O que está na comanda e ainda não foi para a
+ * cozinha fica guardado; "Enviar para a cozinha" manda tudo, ou só os itens marcados (o resto fica
+ * para depois). Faltou saldo: o supervisor ou o gerente libera com a senha. O preço da comanda aberta
+ * é estimativa; o que vale é o que o servidor grava no envio (RC-01).
  *
- * Disponibilidade (E12, decisão 0033): cada cartão mostra o selo da situação que o servidor calculou
- * (estoque, "acabou" da cozinha e horário). Esgotado, acabou e fora do horário ficam visíveis mas não
- * lançam; "últimas unidades" lança normalmente. O número de porções nunca aparece. O cardápio se
- * atualiza sozinho a cada 30 segundos; o servidor confere de novo no lançamento e no envio.
+ * Disponibilidade (E12, decisão 0033): cada cartão mostra o selo da situação. Esgotado, acabou e fora
+ * do horário ficam visíveis mas não lançam. O cardápio se atualiza a cada 30 s; a comanda, a cada 10 s
+ * (outra pessoa pode lançar na mesma mesa).
  */
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao, Icone, Selo } from "@erp/interface";
-import { contasDaComanda, SERVICO_PORCENTO, vendavel, type ItemDoCardapio } from "@erp/dominio/cardapio";
+import { vendavel, type ItemDoCardapio } from "@erp/dominio/cardapio";
+import { tituloDoPedido, type ComandaDoPedido, type ItemDaComanda } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { Campo } from "../../Campo";
-
-const AVISO_E13 = "O envio para a cozinha liga na etapa E13 (pedidos). Por enquanto a comanda não é gravada.";
+import { chamarComRepeticao, novaChave } from "../acoes-do-pedido";
+import { EscolherItem, type ItemEscolhido } from "./EscolherItem";
 
 /** Texto do selo de cada situação (nulo = sem selo). */
 export function textoDaSituacao(p: Pick<ItemDoCardapio, "situacao" | "voltaAs">): string | null {
@@ -33,18 +35,47 @@ export function textoDaSituacao(p: Pick<ItemDoCardapio, "situacao" | "voltaAs">)
   return null;
 }
 
-const ATUALIZAR_A_CADA_MS = 30_000;
+const ATUALIZAR_CARDAPIO_MS = 30_000;
+const ATUALIZAR_COMANDA_MS = 10_000;
+const PODE_LIBERAR = "O supervisor ou o gerente pode liberar com a senha.";
 
 const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+const itensTexto = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
+const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
-export function NovoPedido({ mesa, podeVerFoto }: { mesa: { numero: number; nome: string } | null; podeVerFoto: boolean }) {
+type Janela = { produto: ItemDoCardapio; item?: ItemDaComanda } | null;
+type Envio = { totalCentavos: number; liberacao: { nome: string; faltaram: string[] } | null };
+
+export function NovoPedido({
+  mesa,
+  pedidoInicial,
+  podeVerFoto,
+}: {
+  mesa: { numero: number; nome: string; codigo: string } | null;
+  /** Pedido aberto vindo da lista (?pedido=N). */
+  pedidoInicial: number | null;
+  podeVerFoto: boolean;
+}) {
   const [cardapio, setCardapio] = useState<ItemDoCardapio[] | null>(null);
-  const [erro, setErro] = useState("");
+  const [erroCardapio, setErroCardapio] = useState("");
   const [categoria, setCategoria] = useState<number | "todas">("todas");
   const [busca, setBusca] = useState("");
-  /** Quantidade por produto, na ordem em que foram lançados. */
-  const [comanda, setComanda] = useState<{ id: number; quantidade: number }[]>([]);
-  const [observacao, setObservacao] = useState("");
+
+  const [pedidoId, setPedidoId] = useState<number | null>(pedidoInicial);
+  const [comanda, setComanda] = useState<ComandaDoPedido | null>(null);
+  const [carregandoComanda, setCarregandoComanda] = useState(pedidoInicial !== null || mesa !== null);
+  const [tipo, setTipo] = useState<"balcao" | "retirada">("balcao");
+  const [nome, setNome] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState("");
+  const [enviado, setEnviado] = useState<Envio | null>(null);
+  /** Itens da comanda aberta que ficam para depois (não vão no próximo envio). */
+  const [depois, setDepois] = useState<Set<number>>(new Set());
+  const [janela, setJanela] = useState<Janela>(null);
+  const [erroJanela, setErroJanela] = useState("");
+  const [liberar, setLiberar] = useState<{ login: string; senha: string } | null>(null);
+  /** A chave do "abrir" é criada uma vez por tela: repetir cai no mesmo pedido. */
+  const chaveAbrir = useRef(novaChave("abrir"));
 
   useEffect(() => {
     let vivo = true;
@@ -53,51 +84,184 @@ export function NovoPedido({ mesa, podeVerFoto }: { mesa: { numero: number; nome
         if (!vivo) return;
         if (r.ok && r.dados) {
           setCardapio(r.dados);
-          setErro("");
-        } else setErro(r.mensagem);
+          setErroCardapio("");
+        } else setErroCardapio(r.mensagem);
       });
     carregar();
-    const relogio = setInterval(carregar, ATUALIZAR_A_CADA_MS);
+    const relogio = setInterval(carregar, ATUALIZAR_CARDAPIO_MS);
     return () => {
       vivo = false;
       clearInterval(relogio);
     };
   }, []);
 
+  const recarregar = useCallback(async (id: number) => {
+    const r = await chamar<ComandaDoPedido>(`/api/pedidos/comanda?id=${id}`);
+    if (r.ok && r.dados) setComanda(r.dados);
+    else if (r.status !== 0) setErro(r.mensagem);
+    setCarregandoComanda(false);
+  }, []);
+
+  // Mesa: a comanda aberta dela, se houver.
+  useEffect(() => {
+    if (pedidoInicial !== null || !mesa) return;
+    let vivo = true;
+    void chamar<{ pedidoId: number | null }>(`/api/pedidos/mesa?codigo=${encodeURIComponent(mesa.codigo)}`).then((r) => {
+      if (!vivo) return;
+      if (r.ok && r.dados?.pedidoId) setPedidoId(r.dados.pedidoId);
+      else {
+        if (!r.ok) setErro(r.mensagem);
+        setCarregandoComanda(false);
+      }
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [mesa, pedidoInicial]);
+
+  useEffect(() => {
+    if (pedidoId === null) return;
+    void recarregar(pedidoId);
+    const relogio = setInterval(() => void recarregar(pedidoId), ATUALIZAR_COMANDA_MS);
+    return () => clearInterval(relogio);
+  }, [pedidoId, recarregar]);
+
   const produtos = cardapio ?? [];
-  const categorias = produtos
-    .map((p) => p.categoria)
-    .filter((c, i, l) => l.findIndex((x) => x.id === c.id) === i);
+  const categorias = produtos.map((p) => p.categoria).filter((c, i, l) => l.findIndex((x) => x.id === c.id) === i);
   const termo = semAcento(busca.trim());
-  const visiveis = produtos.filter(
-    (p) => (categoria === "todas" || p.categoria.id === categoria) && (!termo || semAcento(p.nome).includes(termo)),
-  );
+  const visiveis = produtos.filter((p) => (categoria === "todas" || p.categoria.id === categoria) && (!termo || semAcento(p.nome).includes(termo)));
 
-  const linhas = comanda
-    .map((l) => ({ ...l, produto: produtos.find((p) => p.id === l.id) }))
-    .filter((l): l is typeof l & { produto: ItemDoCardapio } => !!l.produto && l.quantidade > 0);
-  const contas = contasDaComanda(linhas.map((l) => ({ precoCentavos: l.produto.precoCentavos, quantidade: l.quantidade })));
+  const fechado = comanda?.fechado ?? false;
+  const aberta = comanda?.rodadas.find((r) => r.estado !== "enviada") ?? null;
+  const enviadas = comanda?.rodadas.filter((r) => r.estado === "enviada") ?? [];
+  const naComanda = aberta?.itens ?? [];
+  const vaoAgora = naComanda.filter((i) => !depois.has(i.id));
+  const comProblema = vaoAgora.find((i) => i.problema);
+  const titulo = comanda ? tituloDoPedido(comanda) : mesa ? mesa.nome : "Novo pedido";
+  const contas = comanda?.contas ?? { itens: 0, servico: 0, total: 0, quantidade: 0 };
+  const precisaDoTipo = !mesa && pedidoId === null;
 
-  function mudar(id: number, delta: number) {
-    const p = produtos.find((x) => x.id === id);
-    if (delta > 0 && p && !vendavel(p.situacao)) return;
-    setComanda((atual) => {
-      const ja = atual.find((l) => l.id === id);
-      if (!ja) return delta > 0 ? [...atual, { id, quantidade: delta }] : atual;
-      return atual.map((l) => (l.id === id ? { ...l, quantidade: Math.max(0, l.quantidade + delta) } : l)).filter((l) => l.quantidade > 0);
+  /** Garante o pedido (cria no primeiro item). */
+  async function garantirPedido(): Promise<number | null> {
+    if (pedidoId !== null) return pedidoId;
+    const corpo = mesa
+      ? { chave: chaveAbrir.current, tipo: "mesa", mesa: mesa.codigo }
+      : { chave: chaveAbrir.current, tipo, ...(nome.trim() ? { nome: nome.trim() } : {}) };
+    const r = await chamarComRepeticao<{ pedidoId: number }>("/api/pedidos", corpo);
+    if (!r.ok || !r.dados) {
+      setErro(r.mensagem);
+      return null;
+    }
+    setPedidoId(r.dados.pedidoId);
+    return r.dados.pedidoId;
+  }
+
+  async function executar(acao: () => Promise<string | null>) {
+    if (ocupado) return;
+    setOcupado(true);
+    setErro("");
+    setEnviado(null);
+    try {
+      const falha = await acao();
+      if (falha) setErro(falha);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  /** Lança um item (com a chave nova desta ação). */
+  async function lancar(p: ItemDoCardapio, e: ItemEscolhido): Promise<string | null> {
+    const id = await garantirPedido();
+    if (id === null) return null;
+    const r = await chamarComRepeticao("/api/pedidos/itens", {
+      chave: novaChave("item"),
+      pedidoId: id,
+      produtoId: p.id,
+      quantidade: e.quantidade,
+      ...(Object.keys(e.escolha).length ? { escolha: e.escolha } : {}),
+      ...(e.observacao ? { observacao: e.observacao } : {}),
+    });
+    await recarregar(id);
+    return r.ok ? null : r.mensagem;
+  }
+
+  function tocarProduto(p: ItemDoCardapio) {
+    if (!vendavel(p.situacao) || fechado) return;
+    if (p.escolhas) {
+      setErroJanela("");
+      setJanela({ produto: p });
+      return;
+    }
+    // Produto simples já na comanda (sem escolha nem observação): soma na mesma linha.
+    const igual = naComanda.find((i) => i.produtoId === p.id && !i.observacao && !i.cliente && i.detalhe.length === 0);
+    if (igual) return void executar(() => mudarQuantidade(igual, igual.quantidade + 1));
+    void executar(() => lancar(p, { escolha: {}, quantidade: 1, observacao: "" }));
+  }
+
+  async function mudarQuantidade(i: ItemDaComanda, quantidade: number): Promise<string | null> {
+    if (pedidoId === null) return null;
+    const r =
+      quantidade <= 0
+        ? await chamarComRepeticao("/api/pedidos/itens/tirar", { pedidoId, itemId: i.id })
+        : await chamarComRepeticao("/api/pedidos/itens/mudar", { pedidoId, itemId: i.id, quantidade: Math.min(99, quantidade) });
+    await recarregar(pedidoId);
+    return r.ok ? null : r.mensagem;
+  }
+
+  async function confirmarJanela(e: ItemEscolhido) {
+    if (!janela || ocupado) return;
+    setOcupado(true);
+    setErroJanela("");
+    try {
+      let falha: string | null;
+      if (janela.item) {
+        const r = await chamarComRepeticao("/api/pedidos/itens/mudar", { pedidoId, itemId: janela.item.id, observacao: e.observacao || null });
+        if (pedidoId !== null) await recarregar(pedidoId);
+        falha = r.ok ? null : r.mensagem;
+      } else falha = await lancar(janela.produto, e);
+      if (falha) setErroJanela(falha);
+      else setJanela(null);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function enviar(comLiberacao?: { login: string; senha: string }) {
+    if (!aberta || pedidoId === null) return;
+    const ids = vaoAgora.map((i) => i.id);
+    if (!ids.length) return;
+    await executar(async () => {
+      const r = await chamarComRepeticao<Envio>("/api/pedidos/enviar", {
+        pedidoId,
+        rodadaId: aberta.id,
+        ...(ids.length < naComanda.length ? { itens: ids } : {}),
+        ...(comLiberacao ? { liberacao: comLiberacao } : {}),
+      });
+      await recarregar(pedidoId);
+      if (r.ok && r.dados) {
+        setEnviado(r.dados);
+        setDepois(new Set());
+        setLiberar(null);
+        return null;
+      }
+      if (r.mensagem.includes(PODE_LIBERAR)) setLiberar((l) => l ?? { login: "", senha: "" });
+      return r.mensagem;
     });
   }
 
-  const titulo = mesa ? mesa.nome : "Sem mesa";
-  const itensTexto = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
+  const totalAgora = vaoAgora.reduce((s, i) => s + (i.totalCentavos ?? 0), 0);
+  const quantosAgora = vaoAgora.reduce((s, i) => s + i.quantidade, 0);
+  const parcial = vaoAgora.length > 0 && vaoAgora.length < naComanda.length;
+  const textoEnviar = parcial ? `Enviar ${itensTexto(quantosAgora)} agora` : "Enviar para a cozinha";
+  const podeEnviar = !ocupado && !fechado && vaoAgora.length > 0 && !comProblema;
 
   return (
     <div className="np">
       <div className="np-cardapio">
         <h1>Novo pedido</h1>
         <p className="hor-tela__intro">Toque no item para lançar na comanda.</p>
-        {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-        {!cardapio && !erro && <p className="np-carregando">Carregando o cardápio…</p>}
+        {erroCardapio && <Aviso tipo="perigo">{erroCardapio}</Aviso>}
+        {!cardapio && !erroCardapio && <p className="np-carregando">Carregando o cardápio…</p>}
         {cardapio && produtos.length === 0 && (
           <p className="hor-vazio">Nenhum produto à venda no cardápio. Quem cuida dos cadastros ativa os produtos em Cadastros, Produtos.</p>
         )}
@@ -119,13 +283,7 @@ export function NovoPedido({ mesa, podeVerFoto }: { mesa: { numero: number; nome
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
                   </svg>
-                  <input
-                    type="search"
-                    value={busca}
-                    onChange={(e) => setBusca(e.target.value)}
-                    placeholder="Buscar, ex.: café"
-                    aria-label="Buscar produto"
-                  />
+                  <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar, ex.: café" aria-label="Buscar produto" />
                 </label>
               </div>
             </div>
@@ -135,16 +293,20 @@ export function NovoPedido({ mesa, podeVerFoto }: { mesa: { numero: number; nome
               <div className="np-grade">
                 {visiveis.map((p) => {
                   const selo = textoDaSituacao(p);
-                  const pode = vendavel(p.situacao);
+                  const pode = vendavel(p.situacao) && !fechado;
                   return (
                     <button
                       key={p.id}
                       type="button"
                       className="np-prod"
-                      disabled={!pode}
+                      disabled={!pode || ocupado}
                       data-situacao={p.situacao}
-                      aria-label={pode ? `Lançar ${p.nome}, ${textoDosCentavos(p.precoCentavos)}${selo ? `, ${selo.toLocaleLowerCase("pt-BR")}` : ""}` : `${p.nome}: ${selo}`}
-                      onClick={() => mudar(p.id, 1)}
+                      aria-label={
+                        pode
+                          ? `${p.escolhas ? "Escolher" : "Lançar"} ${p.nome}, ${textoDosCentavos(p.precoCentavos)}${selo ? `, ${selo.toLocaleLowerCase("pt-BR")}` : ""}`
+                          : `${p.nome}: ${selo ?? "pedido fechado"}`
+                      }
+                      onClick={() => tocarProduto(p)}
                     >
                       {podeVerFoto && p.fotoId ? (
                         <img className="np-prod__foto" src={`/api/cadastros/produtos/foto/${p.fotoId}`} alt="" loading="lazy" />
@@ -156,13 +318,13 @@ export function NovoPedido({ mesa, podeVerFoto }: { mesa: { numero: number; nome
                       <span className="np-prod__txt">
                         <b>{p.nome}</b>
                         {selo && (
-                          <Selo variante={pode ? "alerta" : "perigo"} className="np-prod__selo" data-testid="selo-da-situacao">
+                          <Selo variante={vendavel(p.situacao) ? "alerta" : "perigo"} className="np-prod__selo" data-testid="selo-da-situacao">
                             {selo}
                           </Selo>
                         )}
                         <span className="np-prod__linha">
-                          <span className="np-prod__preco">{textoDosCentavos(p.precoCentavos)}</span>
-                          {pode && <span className="np-prod__add">+ lançar</span>}
+                          <span className="np-prod__preco">{p.escolhas ? `a partir de ${textoDosCentavos(p.precoCentavos)}` : textoDosCentavos(p.precoCentavos)}</span>
+                          {pode && <span className="np-prod__add">{p.escolhas ? "+ escolher" : "+ lançar"}</span>}
                         </span>
                       </span>
                     </button>
@@ -174,61 +336,129 @@ export function NovoPedido({ mesa, podeVerFoto }: { mesa: { numero: number; nome
         )}
       </div>
 
-      <aside className="np-comanda" id="comanda" aria-label="Comanda">
+      <aside className="np-comanda" id="comanda" aria-label="Comanda" aria-busy={ocupado}>
         <div className="np-comanda__cab">
           <div>
-            <small>Comanda</small>
+            <small>Comanda{comanda ? ` ${comanda.id}` : ""}</small>
             <b data-testid="comanda-mesa">{titulo}</b>
           </div>
           <span className="np-comanda__qtd">{itensTexto(contas.quantidade)}</span>
         </div>
-        {!mesa && (
-          <p className="np-comanda__sem-mesa">
-            <Link href="/atendimento">Escolher a mesa no mapa</Link>
-          </p>
+        {precisaDoTipo && (
+          <div className="np-tipo">
+            <div className="balcao-chips" role="group" aria-label="Tipo do pedido">
+              <button type="button" className="balcao-chip" aria-pressed={tipo === "balcao"} onClick={() => setTipo("balcao")}>
+                Balcão
+              </button>
+              <button type="button" className="balcao-chip" aria-pressed={tipo === "retirada"} onClick={() => setTipo("retirada")}>
+                Retirada
+              </button>
+            </div>
+            <Campo
+              rotulo={tipo === "retirada" ? "Nome para chamar" : "Nome para chamar (opcional)"}
+              explicacao="O nome que aparece no pedido para chamar o cliente."
+              exemplo="Ana"
+              value={nome}
+              maxLength={40}
+              onChange={(e) => setNome(e.target.value)}
+            />
+            <p className="np-comanda__sem-mesa">
+              É de mesa? <Link href="/atendimento">Escolher a mesa no mapa</Link>
+            </p>
+          </div>
         )}
         <div className="np-itens" data-testid="comanda-itens">
-          {linhas.length === 0 ? (
-            <p className="np-vazio">Toque num item do cardápio para lançar.</p>
-          ) : (
-            linhas.map((l) => (
-              <div key={l.id} className="np-item">
-                <b>{l.produto.nome}</b>
-                <span className="np-item__valor">{textoDosCentavos(l.produto.precoCentavos * l.quantidade)}</span>
-                <span className="np-qtd">
-                  <button type="button" aria-label={`Tirar um ${l.produto.nome}`} onClick={() => mudar(l.id, -1)}>
-                    <Icone nome="menos" />
-                  </button>
-                  <span aria-label={`Quantidade de ${l.produto.nome}`}>{l.quantidade}</span>
-                  <button type="button" aria-label={`Pôr mais um ${l.produto.nome}`} disabled={!vendavel(l.produto.situacao)} onClick={() => mudar(l.id, 1)}>
-                    <Icone nome="mais" />
-                  </button>
-                </span>
-                <span className="np-item__cada">
-                  {textoDosCentavos(l.produto.precoCentavos)} cada
-                  {!vendavel(l.produto.situacao) && <span className="np-item__aviso">. {textoDaSituacao(l.produto)}: tire da comanda.</span>}
-                </span>
-              </div>
-            ))
+          {carregandoComanda && <p className="np-vazio">Carregando a comanda…</p>}
+          {enviadas.map((r) => (
+            <section key={r.id} className="np-rodada" aria-label={`Enviado às ${hora(r.enviadaEm!)}`}>
+              <h2 className="np-rodada__titulo">
+                <Icone nome="ok" />
+                Na cozinha desde {hora(r.enviadaEm!)}
+              </h2>
+              {r.itens.map((i) => (
+                <div key={i.id} className="np-item np-item--enviado" data-testid="item-enviado">
+                  <b>
+                    {i.quantidade}x {i.nome}
+                  </b>
+                  <span className="np-item__valor">{textoDosCentavos(((i.unitarioCentavos ?? 0) * (i.quantidade - i.cancelados)))}</span>
+                  {(i.detalhe.length > 0 || i.observacao || i.cancelados > 0) && (
+                    <span className="np-item__detalhe">
+                      {[...i.detalhe, i.observacao ? `Obs.: ${i.observacao}` : null, i.cancelados ? `${i.cancelados} cancelado${i.cancelados > 1 ? "s" : ""}` : null]
+                        .filter(Boolean)
+                        .join(". ")}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </section>
+          ))}
+          {!carregandoComanda && naComanda.length === 0 && enviadas.length === 0 && <p className="np-vazio">Toque num item do cardápio para lançar.</p>}
+          {naComanda.length > 0 && (
+            <section className="np-rodada" aria-label="Ainda não enviado">
+              {enviadas.length > 0 && <h2 className="np-rodada__titulo">Ainda não enviado</h2>}
+              {naComanda.map((i) => (
+                <div key={i.id} className="np-item" data-testid="item-na-comanda">
+                  <b>{i.nome}</b>
+                  <span className="np-item__valor">{i.totalCentavos === null ? "" : textoDosCentavos(i.totalCentavos)}</span>
+                  <span className="np-qtd">
+                    <button type="button" aria-label={`Tirar um ${i.nome}`} disabled={ocupado} onClick={() => void executar(() => mudarQuantidade(i, i.quantidade - 1))}>
+                      <Icone nome="menos" />
+                    </button>
+                    <span aria-label={`Quantidade de ${i.nome}`}>{i.quantidade}</span>
+                    <button type="button" aria-label={`Pôr mais um ${i.nome}`} disabled={ocupado || !!i.problema} onClick={() => void executar(() => mudarQuantidade(i, i.quantidade + 1))}>
+                      <Icone nome="mais" />
+                    </button>
+                  </span>
+                  <span className="np-item__cada">{i.unitarioCentavos === null ? "" : `${textoDosCentavos(i.unitarioCentavos)} cada`}</span>
+                  {(i.detalhe.length > 0 || i.observacao) && (
+                    <span className="np-item__detalhe">{[...i.detalhe, i.observacao ? `Obs.: ${i.observacao}` : null].filter(Boolean).join(". ")}</span>
+                  )}
+                  {i.problema && <span className="np-item__aviso">{i.problema} Tire da comanda.</span>}
+                  <span className="np-item__acoes">
+                    <button
+                      type="button"
+                      className="np-item__link"
+                      onClick={() => {
+                        const produto = produtos.find((p) => p.id === i.produtoId);
+                        if (produto) {
+                          setErroJanela("");
+                          setJanela({ produto, item: i });
+                        }
+                      }}
+                    >
+                      {i.observacao ? "Mudar observação" : "Observação"}
+                    </button>
+                    {naComanda.length > 1 && (
+                      <label className="np-item__agora">
+                        <input
+                          type="checkbox"
+                          checked={!depois.has(i.id)}
+                          onChange={(e) =>
+                            setDepois((d) => {
+                              const n = new Set(d);
+                              if (e.target.checked) n.delete(i.id);
+                              else n.add(i.id);
+                              return n;
+                            })
+                          }
+                        />
+                        Enviar agora
+                      </label>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </section>
           )}
         </div>
         <div className="np-total">
-          <Campo
-            rotulo="Observação (opcional)"
-            explicacao="Um recado para a cozinha sobre este pedido."
-            exemplo="sem cebola no lanche; trazer a bebida primeiro"
-            value={observacao}
-            maxLength={140}
-            onChange={(e) => setObservacao(e.target.value)}
-          />
           <div className="np-total__l">
             <span>Itens</span>
             <span data-testid="comanda-itens-valor">{textoDosCentavos(contas.itens)}</span>
           </div>
-          {/* A casa não cobra serviço (25/11/2026): a linha só aparece quando a taxa for ligada. */}
-          {SERVICO_PORCENTO > 0 && (
+          {(comanda?.servicoPorcento ?? 0) > 0 && (
             <div className="np-total__l">
-              <span>Serviço {SERVICO_PORCENTO}%</span>
+              <span>Serviço {comanda!.servicoPorcento}%</span>
               <span data-testid="comanda-servico">{textoDosCentavos(contas.servico)}</span>
             </div>
           )}
@@ -236,13 +466,47 @@ export function NovoPedido({ mesa, podeVerFoto }: { mesa: { numero: number; nome
             <span>Total</span>
             <span data-testid="comanda-total">{textoDosCentavos(contas.total)}</span>
           </div>
-          <Botao disabled aria-describedby="np-aviso-e13">
-            <Icone nome="enviar" />
-            Enviar para a cozinha
-          </Botao>
-          <p className="np-aviso" id="np-aviso-e13">
-            {AVISO_E13}
-          </p>
+          {erro && (
+            <p className="np-erro" role="alert">
+              {erro}
+            </p>
+          )}
+          {enviado && (
+            <p className="np-ok" role="status">
+              Enviado para a cozinha ({textoDosCentavos(enviado.totalCentavos)}).
+              {enviado.liberacao ? ` Liberado sem saldo por ${enviado.liberacao.nome}: a contagem foi pedida.` : ""}
+            </p>
+          )}
+          {liberar && (
+            <form
+              className="np-liberar"
+              aria-label="Liberar venda sem saldo"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void enviar(liberar);
+              }}
+            >
+              <p className="np-liberar__texto">Supervisor ou gerente: digite seu login e senha para liberar.</p>
+              <Campo rotulo="Login de quem libera" explicacao="O login do supervisor ou do gerente desta loja." exemplo="maria.silva" autoComplete="off" value={liberar.login} onChange={(e) => setLiberar({ ...liberar, login: e.target.value })} />
+              <Campo rotulo="Senha de quem libera" explicacao="A senha de entrar no sistema. Fica registrado quem liberou." exemplo="(a senha não aparece)" type="password" autoComplete="off" value={liberar.senha} onChange={(e) => setLiberar({ ...liberar, senha: e.target.value })} />
+              <div className="cadastros__botoes">
+                <Botao type="button" variante="secundario" onClick={() => setLiberar(null)}>
+                  Cancelar
+                </Botao>
+                <Botao type="submit" disabled={ocupado || !liberar.login || !liberar.senha}>
+                  Liberar e enviar
+                </Botao>
+              </div>
+            </form>
+          )}
+          {!liberar && (
+            <Botao disabled={!podeEnviar} onClick={() => void enviar()} data-testid="enviar-cozinha">
+              <Icone nome="enviar" />
+              {textoEnviar}
+            </Botao>
+          )}
+          {parcial && <p className="np-aviso">Os desmarcados ficam guardados na comanda para enviar depois ({textoDosCentavos(totalAgora)} agora).</p>}
+          {fechado && <p className="np-aviso">Este pedido já foi fechado.</p>}
         </div>
       </aside>
 
@@ -253,11 +517,23 @@ export function NovoPedido({ mesa, podeVerFoto }: { mesa: { numero: number; nome
           </b>
           <small>Total {textoDosCentavos(contas.total)}. Toque para ver a comanda.</small>
         </a>
-        <Botao disabled aria-describedby="np-aviso-e13">
+        <Botao disabled={!podeEnviar || !!liberar} onClick={() => void enviar()}>
           <Icone nome="enviar" />
           Enviar
         </Botao>
       </div>
+
+      {janela && (
+        <EscolherItem
+          produto={janela.produto}
+          soObservacao={!!janela.item}
+          observacaoInicial={janela.item?.observacao ?? ""}
+          ocupado={ocupado}
+          erro={erroJanela}
+          aoConfirmar={(e) => void confirmarJanela(e)}
+          aoFechar={() => setJanela(null)}
+        />
+      )}
     </div>
   );
 }

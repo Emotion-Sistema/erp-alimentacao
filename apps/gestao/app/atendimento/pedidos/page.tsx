@@ -1,7 +1,25 @@
-import { paginaDoItem } from "../../pagina-do-item";
+import { pode } from "@erp/dominio";
+import { Casca } from "../../Casca";
+import { carregarAtor } from "../../sessao-servidor";
+import { MeusPedidos, TaxaDeServico } from "./MeusPedidos";
 
 export const dynamic = "force-dynamic";
 
-export default function Pagina() {
-  return paginaDoItem("atendimento", "/atendimento/pedidos", "ver os pedidos que você lançou, os avisos de pronto e confirmar que pegou.");
+/**
+ * Meus pedidos (atendimento): os pedidos abertos da pessoa (todos, para quem vê todos). A Casca confere
+ * pedidos.ver_proprios no servidor e a API confere de novo. A taxa de serviço aparece só para quem
+ * cuida da configuração (dono e administrador; a API confere).
+ */
+export default async function Pagina() {
+  const ator = await carregarAtor();
+  return (
+    <Casca ator={ator} app="atendimento" exige="pedidos.ver_proprios">
+      <div className="hor-tela">
+        <h1>Meus pedidos</h1>
+        <p className="hor-tela__intro">Os pedidos abertos. Toque em Abrir para ver a comanda, lançar mais ou enviar.</p>
+        <MeusPedidos veTodos={pode(ator.cargoAtivo, "pedidos.ver_todos")} />
+        {pode(ator.cargoAtivo, "configuracao.gerenciar") && <TaxaDeServico />}
+      </div>
+    </Casca>
+  );
 }

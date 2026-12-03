@@ -53,3 +53,4 @@ export * from "./pedidos";
 export * from "./pedidos-cancelar";
 export * from "./disponibilidade";
 export * from "./producao-entrega";
+export * from "./pedidos-consulta";

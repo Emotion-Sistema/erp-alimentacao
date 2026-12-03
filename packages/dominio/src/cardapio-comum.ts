@@ -2,8 +2,8 @@
  * Cardápio para lançar pedido e as contas da comanda (tela "Novo pedido", protótipo A).
  * Sem banco: serve à tela e ao servidor. Dinheiro sempre em centavos inteiros.
  *
- * A comanda ainda NÃO é gravada: o pedido de verdade (com preço e receita versionados, baixa de
- * estoque uma vez e envio para a cozinha) chega na etapa E13. Aqui é só a conta na tela.
+ * Desde a E13 a comanda é gravada no servidor (pedidos.ts); aqui ficam só as contas e as escolhas
+ * que a tela mostra. O preço que vale é o que o servidor grava no envio.
  */
 
 /**
@@ -28,10 +28,67 @@ export type ItemDoCardapio = {
   situacao: SituacaoDoProduto;
   /** Fora do horário: a hora em que volta ("11:00"), se houver. */
   voltaAs: string | null;
+  /** Tamanhos, adicionais e partes do combo (nulo = produto simples, lança com um toque). */
+  escolhas: EscolhasDoCardapio | null;
 };
 
-/** Taxa de serviço do salão. Resposta do responsável (25/11/2026, pendência 42): a casa NÃO cobra; o sistema
- * deve permitir ligar (ex.: 10%) numa configuração, que entra com os pedidos (E13). Por enquanto 0 = desligada. */
+/** O que o atendente escolhe antes de lançar (E13). Preços da loja, em centavos. */
+export type EscolhasDoCardapio = {
+  tamanhos: { id: number; nome: string; acrescimoCentavos: number; esgotado: boolean }[];
+  grupos: {
+    id: number;
+    nome: string;
+    /** 0 = opcional; 1 ou mais = obrigatório. */
+    minimo: number;
+    maximo: number;
+    itens: { id: number; nome: string; precoCentavos: number; maximoPorItem: number; esgotado: boolean }[];
+  }[];
+  /** Combo: uma opção em cada parte. */
+  combo: { id: number; nome: string; opcoes: { id: number; nome: string; acrescimoCentavos: number; vendavel: boolean }[] }[] | null;
+};
+
+/** Escolha feita na tela (o mesmo formato que o servidor recebe no lançamento). */
+export type EscolhaNaTela = {
+  tamanhoId?: number | null;
+  adicionais?: { id: number; quantidade: number }[];
+  combo?: { parteId: number; opcaoId: number }[];
+};
+
+/**
+ * Preço de uma unidade com a escolha, só para mostrar (o servidor confere e grava o dele no envio).
+ * Devolve também o que falta escolher, na ordem da tela.
+ */
+export function precoDaEscolha(item: Pick<ItemDoCardapio, "precoCentavos" | "escolhas">, e: EscolhaNaTela): { unitarioCentavos: number; falta: string | null } {
+  const x = item.escolhas;
+  let total = item.precoCentavos;
+  if (!x) return { unitarioCentavos: total, falta: null };
+  let falta: string | null = null;
+  if (x.tamanhos.length) {
+    const t = x.tamanhos.find((t) => t.id === e.tamanhoId);
+    if (t) total += t.acrescimoCentavos;
+    else falta ??= "Escolha o tamanho.";
+  }
+  for (const parte of x.combo ?? []) {
+    const esc = e.combo?.find((c) => c.parteId === parte.id);
+    const o = esc ? parte.opcoes.find((o) => o.id === esc.opcaoId) : undefined;
+    if (o) total += o.acrescimoCentavos;
+    else falta ??= `${parte.nome}: escolha uma opção.`;
+  }
+  for (const g of x.grupos) {
+    let n = 0;
+    for (const a of g.itens) {
+      const q = e.adicionais?.find((y) => y.id === a.id)?.quantidade ?? 0;
+      n += q;
+      total += a.precoCentavos * q;
+    }
+    if (n < g.minimo) falta ??= g.minimo === 1 ? `${g.nome}: escolha uma opção.` : `${g.nome}: escolha pelo menos ${g.minimo}.`;
+    if (n > g.maximo) falta ??= g.maximo === 1 ? `${g.nome}: escolha só uma opção.` : `${g.nome}: escolha no máximo ${g.maximo}.`;
+  }
+  return { unitarioCentavos: total, falta };
+}
+
+/** Taxa de serviço padrão: a casa NÃO cobra (25/11/2026, pendência 42). Desde a E13 a taxa vem da
+ * configuração da unidade e fica gravada em cada pedido (decisão 0034); este é só o valor sem pedido. */
 export const SERVICO_PORCENTO = 0;
 
 export type LinhaDaComanda = { precoCentavos: number; quantidade: number };
