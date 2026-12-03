@@ -191,6 +191,7 @@ export const TE = {
     lotes: "Lotes",
     lotesIntro: "Cada compra ou produção vira um lote. O que vence primeiro sai primeiro.",
     semLotes: "Sem saldo agora.",
+    lotesEmContagem: "Em contagem: os pacotes da área contada aparecem de novo quando a contagem fechar.",
     semValidade: "Sem validade",
     validade: (d: string) => `Validade ${d}`,
     codigo: (c: string) => `Lote ${c}`,

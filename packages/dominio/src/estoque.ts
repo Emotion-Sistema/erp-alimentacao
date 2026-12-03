@@ -1387,7 +1387,7 @@ async function esconderEmContagem<T extends ItemDoPainel>(db: Banco, ator: Ator,
     const algum = areas.some((a) => a.emContagem) || chaves.has(`${i.itemId}:${i.areaPadrao}`);
     // A situação também conta quanto há: some na área em contagem.
     const reposicao = i.reposicao.filter((x) => !chaves.has(`${i.itemId}:${x.area}`));
-    return algum ? { ...i, areas, reposicao, etiquetas: [], total: null, valorCentavos: null, emContagem: true } : { ...i, reposicao };
+    return algum ? { ...i, areas, reposicao, etiquetas: [], proximaValidade: null, total: null, valorCentavos: null, emContagem: true } : { ...i, reposicao };
   });
 }
 
@@ -1441,12 +1441,12 @@ export async function estoqueDoItem(db: Banco, ator: Ator | null, ref: unknown):
   const escondidas = new Set(visto!.areas.filter((x) => x.emContagem).map((x) => x.area));
   return {
     ...visto!,
-    lotes: lotes.map((l) => ({
-      ...l,
-      // Contagem cega: a etiqueta do lote na área em contagem some (não dá para conferir lote a lote).
-      etiqueta: l.saldos.some((x) => escondidas.has(x.area)) ? null : l.etiqueta,
-      saldos: l.saldos.map((x) => (escondidas.has(x.area) ? { ...x, quantidade: null } : x)),
-    })),
+    // Contagem cega (decisão do responsável, 03/12/2026): na área em contagem os pacotes somem da
+    // lista (nem quantos são, nem a validade, nem a etiqueta); voltam quando a contagem fechar.
+    lotes: lotes.flatMap((l) => {
+      const saldos = l.saldos.filter((x) => !escondidas.has(x.area));
+      return saldos.length ? [{ ...l, saldos }] : [];
+    }),
   };
 }
 

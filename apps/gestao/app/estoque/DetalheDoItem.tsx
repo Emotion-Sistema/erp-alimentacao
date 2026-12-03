@@ -191,6 +191,7 @@ export function DetalheDoItem({
             <section className="est-bloco" aria-labelledby="est-lotes">
               <h3 id="est-lotes">{TE.item.lotes}</h3>
               <p className="hor-secao__intro">{TE.item.lotesIntro}</p>
+              {item.emContagem && <p className="hor-vazio" data-testid="lotes-em-contagem">{TE.item.lotesEmContagem}</p>}
               {item.lotes.length === 0 ? (
                 <p className="hor-vazio">{TE.item.semLotes}</p>
               ) : (

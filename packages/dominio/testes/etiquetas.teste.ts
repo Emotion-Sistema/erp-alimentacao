@@ -400,13 +400,16 @@ describe("achar pela etiqueta", () => {
     expect(await acharPelaEtiqueta(db, cozinheira, `${cod.toLowerCase()}005`)).toMatchObject({ ingredienteId: x, etiqueta: `${cod}-005` });
   });
 
-  it("com contagem cega aberta, a etiqueta some da gaveta e a busca não confere lote a lote", async () => {
+  it("com contagem cega aberta, os pacotes somem da gaveta e a busca não confere lote a lote", async () => {
     const x = await ingrediente(raiz());
     const cod = await codigoDe(x);
     await entrada(x);
     await abrirContagem(db, gerente, { tipo: "item", area: "cozinha", itens: [{ ingredienteId: x, local: "em_uso" }] });
+    // Os pacotes somem da gaveta (nem quantos são, nem validade, nem etiqueta); a gestão continua vendo.
     const gaveta = await estoqueDoItem(db, cozinheira, { ingredienteId: x });
-    expect(gaveta.lotes.map((l) => l.etiqueta)).toEqual([null]);
+    expect(gaveta.lotes).toEqual([]);
+    expect(gaveta.proximaValidade).toBeNull();
+    expect((await estoqueDoItem(db, gerente, { ingredienteId: x })).lotes.map((l) => l.etiqueta)).toEqual([`${cod}-001`]);
     expect((await painelDoEstoque(db, cozinheira)).find((i) => i.ingredienteId === x)!.etiquetas).toEqual([]);
     // O lote que existe responde "em contagem" (sem olhar o saldo); a etiqueta que nunca existiu, "não encontrado".
     const existe = await erroDe(acharPelaEtiqueta(db, cozinheira, `${cod}-001`));
