@@ -329,6 +329,7 @@ describe("contagem cega na lista de entradas e na foto da nota", () => {
     const fora = await abrirContagem(db, gerente, { tipo: "item", area: "cafeteria", itens: [{ ingredienteId: x.id, local: "em_uso" }] });
     expect((await daLista()).itens[0]!.quantidade).toBe("1234");
     expect((await daLista()).fotos).toEqual([f.id]);
+    expect((await arquivoDaFotoDaNota(db, cozinheira, f.id)).conteudo.length).toBeGreaterThan(0);
     await cancelarContagem(db, gerente, { contagemId: fora.id, observacao: "teste" });
     const c = await abrirContagem(db, gerente, { tipo: "item", area: "cozinha", itens: [{ ingredienteId: x.id, local: "guardado" }] });
     expect((await daLista()).itens[0]!.quantidade).toBeNull();

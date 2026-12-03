@@ -141,7 +141,8 @@ export async function acharPelaEtiqueta(db: Banco, ator: Ator | null, texto: unk
                      AND (p.ingrediente_id = e.ingrediente_id OR p.preparo_id = e.preparo_id))
              OR EXISTS (SELECT 1 FROM estoque_lote l WHERE l.item_id = e.id AND l.etiqueta LIKE ANY(${codigos.map((c) => c + "-%")}::text[])))
         AND EXISTS (SELECT 1 FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
-                    WHERE ci.item_id = e.id AND c.area = ANY(${areas}::text[])
+                    -- Mesma regra da gaveta: área da pessoa ou a área do item (onde o painel já esconde).
+                    WHERE ci.item_id = e.id AND (c.area = ANY(${areas}::text[]) OR c.area = coalesce(i.area_estoque, e.area_preparo, 'cozinha'))
                       AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim x WHERE x.contagem_id = c.id))
       ORDER BY 1 LIMIT 1`.execute(db);
     if (contando.rows[0]) throw emContagem(contando.rows[0].nome);

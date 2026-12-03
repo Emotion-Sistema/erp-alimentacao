@@ -84,6 +84,8 @@ export async function arquivoDaFotoDaNota(db: Banco, ator: Ator | null, idDaFoto
         SELECT 1 FROM estoque_movimento_item mi JOIN estoque_contagem_item ci ON ci.item_id = mi.item_id
         JOIN estoque_contagem c ON c.id = ci.contagem_id
         WHERE mi.movimento_id = ${String(f.movimento_id)}::bigint AND c.area = ANY(${areasDoAtor(ator)}::text[])
+          -- Como a lista: só o item que entrou numa área da pessoa.
+          AND EXISTS (SELECT 1 FROM estoque_movimento_linha l WHERE l.movimento_id = mi.movimento_id AND l.item_id = mi.item_id AND l.area = ANY(${areasDoAtor(ator)}::text[]))
           AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim x WHERE x.contagem_id = c.id)) AS ok`.execute(db);
     if (r.rows[0]!.ok) throw new ErroDeRegra("conflito", "Um item desta nota está em contagem agora. A foto aparece de novo quando a contagem fechar.");
   }

@@ -443,6 +443,19 @@ describe("achar pela etiqueta", () => {
     // A gestão acha normalmente.
     expect(await acharPelaEtiqueta(db, gerente, `${cod}-001`)).toMatchObject({ ingredienteId: x });
   });
+
+  it("contagem numa área que não é da pessoa nem do item não trava a busca; fechada a contagem, volta a achar", async () => {
+    const x = await ingrediente(raiz());
+    const cod = await codigoDe(x);
+    await entrada(x);
+    const fora = await abrirContagem(db, gerente, { tipo: "item", area: "cafeteria", itens: [{ ingredienteId: x, local: "em_uso" }] });
+    expect(await acharPelaEtiqueta(db, cozinheira, `${cod}-001`)).toMatchObject({ ingredienteId: x });
+    await cancelarContagem(db, gerente, { contagemId: fora.id, observacao: "teste" });
+    const c = await abrirContagem(db, gerente, { tipo: "item", area: "cozinha", itens: [{ ingredienteId: x, local: "em_uso" }] });
+    expect((await erroDe(acharPelaEtiqueta(db, cozinheira, `${cod}-001`))).codigo).toBe("conflito");
+    await cancelarContagem(db, gerente, { contagemId: c.id, observacao: "teste" });
+    expect(await acharPelaEtiqueta(db, cozinheira, `${cod}-001`)).toMatchObject({ ingredienteId: x });
+  });
 });
 
 describe("aviso de validade durante a contagem cega", () => {
