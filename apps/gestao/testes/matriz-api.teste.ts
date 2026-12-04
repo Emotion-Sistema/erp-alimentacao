@@ -97,6 +97,8 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/pedidos/alteracoes", acao: "auditoria.ver", chamar: (c) => r.verAlteracoesDePedidos(req("/api/pedidos/alteracoes", "GET", c)) },
   { metodo: "GET", caminho: "/api/producao/venda", acao: "producao.ver", chamar: (c) => r.verPainelDeVenda(req("/api/producao/venda", "GET", c)) },
   { metodo: "GET", caminho: "/api/producao/painel", acao: "producao.ver", chamar: (c) => r.verPainelDaProducao(req("/api/producao/painel", "GET", c)) },
+  { metodo: "GET", caminho: "/api/producao/fila", acao: "pedidos.lancar", ou: ["producao.ver", "pedidos.ver_todos"], chamar: (c) => r.verFila(req("/api/producao/fila", "GET", c)) },
+  { metodo: "GET", caminho: "/api/pedidos/estimativa", acao: "pedidos.lancar", ou: ["pedidos.ver_todos"], chamar: (c) => r.verEstimativa(req(`/api/pedidos/estimativa?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "GET", caminho: "/api/estacoes/telas", acao: "estacoes.ver", chamar: (c) => r.verTelasDasEstacoes(req("/api/estacoes/telas", "GET", c)) },
   { metodo: "POST", caminho: "/api/estacoes/telas", acao: "estacoes.gerenciar", chamar: (c) => r.escolherTela(req("/api/estacoes/telas", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/producao/acabou", acao: "producao.sensivel", chamar: (c) => r.marcarProdutoAcabou(req("/api/producao/acabou", "POST", c, {})) },
@@ -118,6 +120,11 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/cadastros/adicionais", acao: "cadastros.gerenciar", chamar: (c) => r.gravarGrupoDeAdicionais(req("/api/cadastros/adicionais", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/tipos-producao", acao: "cadastros.ver", chamar: (c) => r.verTiposDeProducao(req("/api/cadastros/tipos-producao", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/tipos-producao", acao: "cadastros.gerenciar", chamar: (c) => r.gravarTipoDeProducao(req("/api/cadastros/tipos-producao", "POST", c, {})) },
+  // E16: estimativa de tempo (capacidade por turno e ajustes).
+  { metodo: "GET", caminho: "/api/cadastros/tipos-producao/capacidade", acao: "cadastros.ver", chamar: (c) => r.verCapacidades(req("/api/cadastros/tipos-producao/capacidade", "GET", c)) },
+  { metodo: "POST", caminho: "/api/cadastros/tipos-producao/capacidade", acao: "cadastros.gerenciar", chamar: (c) => r.gravarCapacidadeDoTurno(req("/api/cadastros/tipos-producao/capacidade", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/cadastros/estimativa", acao: "cadastros.ver", chamar: (c) => r.verAjustesDaEstimativa(req("/api/cadastros/estimativa", "GET", c)) },
+  { metodo: "POST", caminho: "/api/cadastros/estimativa", acao: "cadastros.gerenciar", chamar: (c) => r.gravarAjustesDaEstimativa(req("/api/cadastros/estimativa", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/categorias", acao: "cadastros.ver", chamar: (c) => r.verCategorias(req("/api/cadastros/categorias", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/categorias", acao: "cadastros.gerenciar", chamar: (c) => r.gravarCategoria(req("/api/cadastros/categorias", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/horarios", acao: "cadastros.ver", chamar: (c) => r.verHorariosDeVenda(req("/api/horarios", "GET", c)) },
@@ -209,6 +216,7 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/estacao/producao/tocar", acao: "estacao" },
   { metodo: "POST", caminho: "/api/estacao/producao/enviar", acao: "estacao" },
   { metodo: "POST", caminho: "/api/estacao/producao/desfazer", acao: "estacao" },
+  { metodo: "POST", caminho: "/api/estacao/producao/prioridade", acao: "estacao" },
 ];
 
 /** Entra pela API como a pessoa faria, passando o segundo fator quando o cargo exige. */

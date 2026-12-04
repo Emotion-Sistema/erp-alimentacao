@@ -159,6 +159,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import QRCode from "qrcode";
+import { acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
 import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
 import {
   conferirOrigem,
@@ -523,7 +524,32 @@ export const abrirUmPedido = seguro(async (req) => json(await abrirPedido(obterB
 export const lancarItemNoPedido = seguro(async (req) => json(await lancarItem(obterBanco(), await ator(req), await corpoJson(req))));
 export const mudarItemDoPedido = seguro(async (req) => json(await mudarItem(obterBanco(), await ator(req), await corpoJson(req))));
 export const tirarItemDoPedido = seguro(async (req) => json(await tirarItem(obterBanco(), await ator(req), await corpoJson(req))));
-export const enviarParaAProducao = seguro(async (req) => json(await enviarRodada(obterBanco(), await ator(req), await corpoJson(req))));
+export const enviarParaAProducao = seguro(async (req) => {
+  const r = await enviarRodada(obterBanco(), await ator(req), await corpoJson(req));
+  // O prometido ao cliente sai na hora (o worker também grava, se isto falhar).
+  if (!r.repetido && r.tickets.length) await gravarPrometidoSemFalhar(r.rodadaId);
+  return json(r);
+});
+async function gravarPrometidoSemFalhar(rodadaId: number) {
+  try {
+    await acompanharEstimativas(obterBanco(), { rodadaIds: [rodadaId], soPrometido: true });
+  } catch (e) {
+    console.error(JSON.stringify({ nivel: "erro", mensagem: "prometido da rodada depois do envio", detalhe: (e as Error)?.message }));
+  }
+}
+// ---------- estimativa de tempo (E16, decisão 0037) ----------
+export const verEstimativa = seguro(async (req) => {
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  return json(await verEstimativaDoPedido(obterBanco(), await ator(req), { pedidoId: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
+});
+export const verFila = seguro(async (req) => json(await verFilaAgora(obterBanco(), await ator(req))));
+export const prioridadeNaProducao = seguro(async (req) =>
+  json(await marcarPrioridade(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 1024, "Pedido inválido."), { ip: ipDaRequisicao(req) })),
+);
+export const verCapacidades = seguro(async (req) => json(await verCapacidadesPorTurno(obterBanco(), await ator(req))));
+export const gravarCapacidadeDoTurno = seguro(async (req) => json(await definirCapacidadeDoTurno(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const verAjustesDaEstimativa = seguro(async (req) => json(await verConfigDaEstimativa(obterBanco(), await ator(req))));
+export const gravarAjustesDaEstimativa = seguro(async (req) => json(await salvarConfigDaEstimativa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const verComanda = seguro(async (req) => {
   const id = new URL(req.url).searchParams.get("id") ?? "";
   return json(await verPedido(obterBanco(), await ator(req), /^[0-9]{1,10}$/.test(id) ? Number(id) : -1));

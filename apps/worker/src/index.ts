@@ -10,10 +10,13 @@
  * Entrega à produção (E11 parte 2, decisão 0031): a cada segundo, trata a outbox (oferece os tickets
  * novos às telas) e repete ou alerta os que nenhuma tela confirmou. Ao subir, entrega o que ficou
  * pendente enquanto ele estava fora (RC-01 critério 5).
+ * Estimativa de tempo (E16, decisão 0037): a cada 5 s grava o prometido de cada rodada enviada, avisa a
+ * piora, a parte pronta esperando a outra e a fila longa; a cada minuto confere se é hora de recalcular
+ * os tempos medidos de cada produto (no máximo a cada 6 horas).
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
-import { abrirRetiradas, avisarParados, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas } from "@erp/dominio";
+import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -74,6 +77,7 @@ let voltaEmAndamento: Promise<void> = Promise.resolve();
 const ENTREGA_A_CADA_MS = 1000;
 // O mesmo erro (ex.: banco fora) vai ao log no máximo uma vez por minuto.
 let ultimoErro = { texto: "", em: 0 };
+let volta = 0;
 async function voltaDaEntrega() {
   try {
     const e = await entregarOutbox(db);
@@ -87,6 +91,15 @@ async function voltaDaEntrega() {
     const ab = await abrirRetiradas(db);
     const su = await subirRetiradas(db);
     if (re.desfeitas + ab.abertas + su.subiram > 0) log("info", "avisos de retirada", { ...re, ...ab, ...su });
+    volta++;
+    if (volta % 5 === 0) {
+      const es = await acompanharEstimativas(db);
+      if (es.pioras + es.areasAtrasadas + es.filasLongas > 0) log("info", "avisos da estimativa", es);
+    }
+    if (volta % 60 === 1) {
+      const tm = await calcularTemposMedidos(db);
+      if (tm.calculou) log("info", "tempos medidos recalculados", tm);
+    }
   } catch (erro) {
     const texto = erro instanceof Error ? erro.message : String(erro);
     if (texto !== ultimoErro.texto || Date.now() - ultimoErro.em > 60_000) {
