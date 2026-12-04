@@ -187,7 +187,9 @@ export async function pedidosDosToques(db: Banco, de: { ticketItemIds?: number[]
 
 /**
  * Depois de um Desfazer na produção: o aviso que deixou de estar pronto (e que ninguém entregou) ganha
- * "desfeito" e sai da faixa. Quando ficar pronto de novo, abrirRetiradas cria a vez seguinte.
+ * "desfeito" e sai da faixa. Quando ficar pronto de novo, abrirRetiradas cria a vez seguinte (para quem
+ * enviou, mesmo que alguém já tivesse pegado: o aviso é outro). Só olha avisos cuja rodada teve um
+ * Desfazer depois do aviso: ligar um Elevador ou o ticket passar de 12 h não desfaz nada.
  */
 export async function revisarRetiradas(db: Banco, filtro: { pedidoIds?: number[] } = {}): Promise<{ desfeitas: number }> {
   if (filtro.pedidoIds?.length === 0) return { desfeitas: 0 };
@@ -198,20 +200,27 @@ export async function revisarRetiradas(db: Banco, filtro: { pedidoIds?: number[]
         AND NOT EXISTS (SELECT 1 FROM retirada_evento e WHERE e.retirada_id = rt.id AND e.tipo = 'entregue')
         AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = rt.pedido_id)
         AND NOT EXISTS (SELECT 1 FROM pedido_rodada_entregue e WHERE e.rodada_id = rt.rodada_id)
+        AND EXISTS (SELECT 1 FROM producao_ticket t JOIN producao_ticket_item ti ON ti.ticket_id = t.id
+                    JOIN producao_item_evento x ON x.ticket_item_id = ti.id
+                    WHERE t.rodada_id = rt.rodada_id AND x.situacao = 'desfeito' AND x.em >= rt.criada_em - interval '2 seconds')
         ${filtro.pedidoIds !== undefined ? sql`AND rt.pedido_id = ANY(${filtro.pedidoIds}::int[])` : sql``}`.execute(db)
   ).rows;
   if (!valendo.length) return { desfeitas: 0 };
+  const pronta = (areas: AreaDaRodada[], v: (typeof valendo)[number]) => {
+    const daRodada = areas.filter((a) => a.rodada_id === v.rodada_id);
+    return v.parte === "tudo" ? daRodada.length > 0 && daRodada.every((a) => a.pronta) : daRodada.some((a) => a.area === v.parte && a.pronta);
+  };
   const areas = await areasDasRodadas(db, { pedidoIds: [...new Set(valendo.map((v) => v.pedido_id))], comRetirada: true });
   let desfeitas = 0;
   for (const v of valendo) {
-    const daRodada = areas.filter((a) => a.rodada_id === v.rodada_id);
-    const pronta = v.parte === "tudo" ? daRodada.length > 0 && daRodada.every((a) => a.pronta) : daRodada.some((a) => a.area === v.parte && a.pronta);
-    if (pronta) continue;
+    if (pronta(areas, v)) continue;
     const feito = await db.transaction().execute(async (trx) => {
       // Mesma trava do Peguei e do Entregue: não cruza com quem está marcando.
       await sql`SELECT id FROM retirada WHERE id = ${v.id} FOR UPDATE`.execute(trx);
       const entregue = (await sql`SELECT 1 FROM retirada_evento WHERE retirada_id = ${v.id} AND tipo = 'entregue'`.execute(trx)).rows.length > 0;
       if (entregue) return false;
+      // Confere de novo, já com a trava: pode ter ficado pronto outra vez no meio do caminho.
+      if (pronta(await areasDasRodadas(trx, { pedidoIds: [v.pedido_id], comRetirada: true }), v)) return false;
       const r = await sql`INSERT INTO retirada_evento (retirada_id, tipo) VALUES (${v.id}, 'desfeito') ON CONFLICT DO NOTHING RETURNING id`.execute(trx);
       return r.rows.length > 0;
     });

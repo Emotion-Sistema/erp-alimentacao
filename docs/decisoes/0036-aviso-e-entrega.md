@@ -22,7 +22,8 @@ mesma coisa e sem ninguém esquecer o pedido no elevador. O RC-17 pede tudo regi
    se a unidade não tem tablet com a tela Elevador, quando fica Pronta (lugar de busca: Cozinha). Itens
    tirados do pedido por inteiro não contam; item que ninguém tocou segura o aviso; rodada sem item de
    produção (ex.: bebida da geladeira) não gera aviso. Se a produção **desfaz** o Pronto (ou o Enviar),
-   o aviso ganha o registro "desfeito" e sai da faixa; quando ficar pronto de novo, sai um aviso novo.
+   o aviso ganha o registro "desfeito" e sai da faixa; quando ficar pronto de novo, sai um aviso novo,
+   de novo para quem enviou (mesmo que outra pessoa tivesse tocado Peguei no aviso desfeito).
 4. **Para quem vai (RC-10 §6).** Primeiro para quem enviou a rodada. Sem "Peguei" em **60 s** (hipótese,
    ajustável), sobe para todos os atendentes da unidade e o supervisor (o worker confere a cada
    segundo). Se quem enviou não está no turno, ou o cargo dela não pega (supervisor, gerente), o aviso
