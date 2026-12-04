@@ -66,7 +66,7 @@ validade, vencido bloqueado sozinho. Não mexe no RC-01; cada item é só leitur
 
 ## Da E13 parte 3 (revisor, 04/12/2026)
 - Página da mesa: foto e alérgenos dos itens (hoje só nome e preço).
-- E14/E16: mostrar ao cliente da mesa as etapas do preparo.
+- ~~E14/E16: mostrar ao cliente da mesa as etapas do preparo.~~ Feito na E16 (04/12/2026).
 - E17: dividir a conta por cliente da mesa (ordem "Cliente N" já gravada) e derrubar o celular quando a conta for paga.
 - Segurança: papel do banco só da loja (hoje a loja usa `erp_app`, que alcança todas as tabelas), com acesso só às tabelas da mesa e do pedido.
 - Chamado pela mesa: limitar a um aviso por celular a cada poucos minutos (hoje trocar o motivo gera aviso novo).
@@ -77,3 +77,10 @@ validade, vencido bloqueado sozinho. Não mexe no RC-01; cada item é só leitur
 - Página do QR da mesa: mostrar a etapa do preparo (a comanda do atendente já mostra).
 - Conferir se o limite de requisições cobre as rotas do tablet (`/api/estacao/producao*`).
 - Teste de volume da produção usa `ALTER TABLE ... DISABLE TRIGGER` numa transação: se aparecer lentidão intermitente na suíte, criar os dados antigos de outro jeito.
+
+## Da E16 (revisor, 04/12/2026)
+- Cafeteria: "estes itens antes" e "iniciar em X min" para terminar junto com a cozinha.
+- Delivery (RC-08): pausar a loja online quando a fila passar do limite; somar o deslocamento na previsão.
+- S13: tempo de espera no site, depois de semanas de dados reais.
+- Tablet: a fila de cada tela mostra no máximo 200 tickets (`filaDaEstacao`); se a casa passar disso num dia, rever.
+- Previsão: item do próprio pedido já em preparo ainda conta a fila dos outros (pelo lado seguro); refinar se a casa achar a previsão alta.
