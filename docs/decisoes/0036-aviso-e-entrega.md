@@ -20,17 +20,20 @@ mesma coisa e sem ninguém esquecer o pedido no elevador. O RC-17 pede tudo regi
    dois tablets e o worker repetido não avisam em dobro (critério 6).
 3. **Quando a área conta como pronta.** Cafeteria: itens Prontos. Cozinha: quando o **Elevador envia**;
    se a unidade não tem tablet com a tela Elevador, quando fica Pronta (lugar de busca: Cozinha). Itens
-   tirados do pedido por inteiro não contam; rodada sem item de produção (ex.: bebida da geladeira) não
-   gera aviso.
+   tirados do pedido por inteiro não contam; item que ninguém tocou segura o aviso; rodada sem item de
+   produção (ex.: bebida da geladeira) não gera aviso. Se a produção **desfaz** o Pronto (ou o Enviar),
+   o aviso ganha o registro "desfeito" e sai da faixa; quando ficar pronto de novo, sai um aviso novo.
 4. **Para quem vai (RC-10 §6).** Primeiro para quem enviou a rodada. Sem "Peguei" em **60 s** (hipótese,
    ajustável), sobe para todos os atendentes da unidade e o supervisor (o worker confere a cada
-   segundo). Se quem enviou não está no turno, o aviso já nasce para todos.
+   segundo). Se quem enviou não está no turno, ou o cargo dela não pega (supervisor, gerente), o aviso
+   já nasce para todos.
 5. **Peguei.** Quem recebeu toca Peguei; depois de subir, qualquer atendente pode. O primeiro fica com
    ele; o outro ouve "Fulano já pegou". Repetir não muda nada. O supervisor e o gerente **veem** o que
    subiu (para chamar alguém), mas não pegam: Peguei e Entregue são de quem atende (atendente e
    motoboy, ação exclusiva da matriz).
 6. **Entregue.** Só quem pegou marca Entregue daquela retirada. Também há "Marcar entregue" na
-   comanda, para a rodada inteira (ex.: o atendente levou da geladeira); depois disso não sai aviso.
+   comanda, para a rodada inteira (ex.: o atendente levou da geladeira), com confirmação; depois disso
+   não sai aviso. Pedido fechado ou cancelado não aceita Peguei nem Entregue.
    A rodada fica entregue quando foi marcada na comanda ou quando todas as partes esperadas foram
    entregues; a comanda mostra "Entregue às HH:MM por Fulano".
 7. **Entregue não é Pago.** Entregue encerra o atendimento da rodada; Pago continua só do caixa (E17).
