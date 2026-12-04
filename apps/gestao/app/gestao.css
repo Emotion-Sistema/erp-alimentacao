@@ -279,6 +279,13 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 .producao-cartao__hora { margin-left: auto; color: var(--cor-texto-suave); font-variant-numeric: tabular-nums; }
 .producao-cartao__itens { display: grid; gap: var(--espaco-2); }
 .producao-cartao__tudo { width: 100%; }
+/* Prioridade manual (E16): selo forte e borda de atenção. */
+.producao-cartao--prioridade { border-top-color: var(--cor-primaria); }
+.producao-cartao__prioridade { padding: 2px var(--espaco-2); border-radius: var(--raio); background: var(--cor-primaria); color: var(--cor-primaria-texto); font-weight: var(--peso-forte); }
+/* Gargalo à vista na tela Geral (E16): a fila de cada tipo. */
+.producao__gargalo { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.producao__gargalo > li { margin: 0; display: grid; gap: 2px; padding: var(--espaco-2) var(--espaco-3); background: var(--cor-superficie); border-radius: var(--raio); border: 1px solid var(--cor-borda-suave); }
+.producao__gargalo > li.producao__gargalo-pior { border-color: var(--cor-atencao); background: color-mix(in srgb, var(--cor-atencao) 14%, var(--cor-cartao)); }
 .producao-item {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2);
   margin: 0; padding: var(--espaco-3); border-radius: var(--raio); border-left: 8px solid var(--cor-borda);
@@ -777,3 +784,4 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 .estacao-tela__opcao small { color: var(--cor-texto-suave); }
 .estacao-tela__tipos { display: grid; gap: var(--espaco-1); padding-left: var(--espaco-5); }
 .estacao-tela__botoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--espaco-2); }
+.tp-turno__vazio { color: var(--cor-texto-suave); }

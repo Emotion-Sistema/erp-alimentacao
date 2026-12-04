@@ -1,0 +1,84 @@
+import { expect, test } from "@playwright/test";
+import { entrar, semEstouroDeLargura } from "./ajudas";
+
+// Estimativa de tempo (E16, decisão 0037): capacidade por turno e ajustes em Tipos de produção, fila de
+// agora e "Prometido x realizado" na Produção, e o atendente vendo a fila e a previsão ao lançar e
+// depois de enviar. Só dados fictícios; o que muda volta ao que era.
+
+test.describe.configure({ mode: "serial" });
+test.use({ viewport: { width: 1280, height: 900 } });
+
+test("gerente ajusta a capacidade de um turno e os tempos da previsão; tudo volta ao que era", async ({ page }) => {
+  await entrar(page, "gerente.geral");
+  await page.goto("/cadastros/tipos-producao");
+  const turnos = page.getByTestId("capacidade-por-turno");
+  await expect(turnos.getByRole("heading", { name: "Capacidade em cada turno", level: 2 })).toBeVisible();
+  const linha = turnos.getByRole("row").filter({ hasText: "Hambúrgueres" });
+  await linha.getByRole("button", { name: "Ajustar" }).click();
+  const janela = page.getByRole("dialog", { name: "Capacidade de Hambúrgueres por turno" });
+  await expect(janela).toBeVisible();
+  const primeiro = janela.getByRole("textbox").first();
+  await primeiro.fill("0");
+  await janela.getByRole("button", { name: "Salvar" }).click();
+  await expect(janela.getByRole("alert")).toContainText("de 1 a 50 itens ao mesmo tempo, ou em branco");
+  await primeiro.fill("3");
+  await janela.getByRole("button", { name: "Salvar" }).click();
+  await expect(janela).toBeHidden();
+  await expect(page.getByText("Capacidade de Hambúrgueres em cada turno salva.")).toBeVisible();
+  await expect(linha.getByRole("cell").nth(2)).toHaveText("3");
+  // Volta: em branco vale a do tipo.
+  await linha.getByRole("button", { name: "Ajustar" }).click();
+  await page.getByRole("dialog", { name: "Capacidade de Hambúrgueres por turno" }).getByRole("textbox").first().fill("");
+  await page.getByRole("dialog", { name: "Capacidade de Hambúrgueres por turno" }).getByRole("button", { name: "Salvar" }).click();
+  await expect(linha.getByRole("cell").nth(2)).toHaveText("igual");
+
+  const ajustes = page.getByTestId("ajustes-da-estimativa");
+  await expect(ajustes.getByRole("heading", { name: "Previsão de tempo", level: 2 })).toBeVisible();
+  const elevador = ajustes.getByLabel("Conferência e elevador (min)");
+  await expect(elevador).toHaveValue("2");
+  await elevador.fill("3");
+  await ajustes.getByRole("button", { name: "Salvar ajustes" }).click();
+  await expect(page.getByText("Ajustes da previsão de tempo salvos.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("ajustes-da-estimativa").getByLabel("Conferência e elevador (min)")).toHaveValue("3");
+  await page.getByTestId("ajustes-da-estimativa").getByLabel("Conferência e elevador (min)").fill("2");
+  await page.getByTestId("ajustes-da-estimativa").getByRole("button", { name: "Salvar ajustes" }).click();
+  await expect(page.getByText("Ajustes da previsão de tempo salvos.")).toBeVisible();
+  await semEstouroDeLargura(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await semEstouroDeLargura(page);
+});
+
+test("supervisor só vê: sem Ajustar e sem Salvar ajustes", async ({ page }) => {
+  await entrar(page, "supervisor");
+  await page.goto("/cadastros/tipos-producao");
+  await expect(page.getByTestId("capacidade-por-turno")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ajustar" })).toHaveCount(0);
+  await expect(page.getByTestId("ajustes-da-estimativa").getByLabel("Conferência e elevador (min)")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Salvar ajustes" })).toHaveCount(0);
+});
+
+test("o atendente vê a fila antes de lançar e a previsão ao lançar e depois de enviar; a Produção mostra fila e prometido", async ({ page, browser }) => {
+  await entrar(page, "atendente");
+  await page.goto("/atendimento/novo-pedido?mesa=11");
+  await expect(page.getByTestId("fila-agora")).toContainText(/Cozinha/);
+  await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
+  await expect(page.getByTestId("se-enviar-agora")).toContainText(/Se enviar agora: .*min/);
+  await page.getByTestId("enviar-cozinha").click();
+  await expect(page.getByRole("status")).toContainText("Enviado para a cozinha");
+  await expect(page.getByTestId("previsao-da-rodada").first()).toContainText(/min/);
+  await semEstouroDeLargura(page);
+
+  const gerente = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  await entrar(gerente, "gerente.geral");
+  await gerente.goto("/producao");
+  await expect(gerente.getByTestId("fila-por-tipo").getByRole("heading", { name: "Fila de agora" })).toBeVisible();
+  await expect(gerente.getByTestId("fila-area-cafeteria")).toBeVisible();
+  const prometido = gerente.getByTestId("prometido-x-realizado");
+  await expect(prometido.getByRole("heading", { name: "Prometido x realizado" })).toBeVisible();
+  await prometido.getByRole("button", { name: "Últimos 30 dias" }).click();
+  await expect(prometido.getByRole("button", { name: "Últimos 30 dias" })).toHaveAttribute("aria-pressed", "true");
+  await expect(prometido.getByText(/ainda na produção|Nenhum pedido enviado/)).toBeVisible();
+  await semEstouroDeLargura(gerente);
+  await gerente.context().close();
+});

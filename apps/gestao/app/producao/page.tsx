@@ -3,6 +3,7 @@ import { Casca } from "../Casca";
 import { carregarAtor } from "../sessao-servidor";
 import { OQueEstaAVenda } from "./OQueEstaAVenda";
 import { PainelDaProducao } from "./PainelDaProducao";
+import { TemposDaProducao } from "./TemposDaProducao";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export default async function Pagina() {
         <h1>{item.texto}</h1>
         <p className="hor-tela__intro">Os pedidos chegam sozinhos e andam de uma coluna para a outra: na fila, em preparo e pronto.</p>
         <PainelDaProducao />
+        <TemposDaProducao />
         <OQueEstaAVenda podeMarcar={pode(ator.cargoAtivo, "producao.sensivel")} />
         <p className="prod-nota">
           A equipe da cozinha trabalha no tablet da estação, que abre na tela /estacao do próprio aparelho. Começar e

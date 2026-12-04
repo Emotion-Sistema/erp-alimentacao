@@ -144,3 +144,33 @@ export function montarEstimativa(agora: Date, conta: ContaDoPedido, pedidosAFren
 /** Os ajustes da estimativa (hipóteses da decisão 0037; a casa muda pela tela). */
 export type ConfigDaEstimativa = { elevadorS: number; embalagemS: number; pioraS: number; filaAlertaS: number; areaAtrasoS: number };
 export const CONFIG_PADRAO: ConfigDaEstimativa = { elevadorS: 120, embalagemS: 120, pioraS: 300, filaAlertaS: 3600, areaAtrasoS: 300 };
+
+/** A fila de agora (atendente e gestão). */
+export type FilaAgora = {
+  agora: string;
+  areas: { area: AreaDaEstimativa; esperaS: number; texto: string }[];
+  tipos: { tipoId: number; nome: string; area: AreaDaEstimativa; capacidade: number; esperaS: number; pedidos: number }[];
+};
+
+export type CapacidadesPorTurno = {
+  turnos: { id: number; nome: string; inicio: string; fim: string }[];
+  /** Turno em andamento agora (nulo: fora de turno, vale a capacidade do tipo). */
+  turnoAgora: number | null;
+  tipos: { id: number; nome: string; area: AreaDaEstimativa; capacidade: number; ativo: boolean; porTurno: Record<number, number> }[];
+};
+
+export type RelatorioDosTempos = {
+  dias: number;
+  /** Rodadas com prometido no período. */
+  total: number;
+  noPrazo: number;
+  atrasadas: number;
+  /** Ainda na produção (sem todos os itens prontos). */
+  pendentes: number;
+  atrasoMedioMin: number;
+  maiorAtrasoMin: number;
+  /** As mais atrasadas (até 20), sem nomes de pessoas. */
+  piores: { pedidoId: number; rotulo: string; enviadaEm: string; prometidoPara: string; prontaEm: string; atrasoMin: number }[];
+  /** Produtos em que o tempo real medido difere 20% ou mais do cadastro: sugestão de correção. */
+  sugestoes: { produtoId: number; produto: string; cadastroMin: number; medidoS: number; amostras: number }[];
+};

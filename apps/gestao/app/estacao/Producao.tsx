@@ -79,6 +79,9 @@ function relogioDoItem(i: ItemNaTela, agora: number): string {
 
 const ativo = (i: ItemNaTela) => !i.cancelado && (i.situacao === "novo" || i.situacao === "fila" || i.situacao === "preparo");
 const urgenciaDoCartao = (c: CartaoNaTela, agora: number) => Math.max(-1, ...c.itens.filter((i) => !i.cancelado).map((i) => urgenciaDoItem(i, agora)));
+/** Prioridade (E16) primeiro, depois o mais urgente. */
+const ordemDoCartao = (a: CartaoNaTela, b: CartaoNaTela, agora: number) =>
+  Number(b.prioridade) - Number(a.prioridade) || urgenciaDoCartao(b, agora) - urgenciaDoCartao(a, agora) || a.ticketId - b.ticketId;
 
 export function Producao({ podeOperar }: { podeOperar: boolean }) {
   const [fila, setFila] = useState<FilaDaTela | null>(null);
@@ -205,7 +208,7 @@ export function Producao({ podeOperar }: { podeOperar: boolean }) {
   const tocarItens = (ids: number[], para: Toque) => void enviar("/api/estacao/producao/tocar", { ticketItemIds: ids, para });
 
   const cartoes = useMemo(
-    () => (fila ? [...fila.cartoes].sort((a, b) => urgenciaDoCartao(b, agoraServidor) - urgenciaDoCartao(a, agoraServidor) || a.ticketId - b.ticketId) : []),
+    () => (fila ? [...fila.cartoes].sort((a, b) => ordemDoCartao(a, b, agoraServidor)) : []),
     [fila, agoraServidor],
   );
 
@@ -243,6 +246,7 @@ export function Producao({ podeOperar }: { podeOperar: boolean }) {
       {fila.tela === "tudo" && <p className="producao__dica">Esta tela ainda não foi escolhida: mostra tudo. O gerente escolhe em Estações.</p>}
       {!podeOperar && fila.tela !== "elevador" && <p className="producao__dica">Para mexer nos pedidos, toque na sua foto e digite seu código.</p>}
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+      {fila.gargalo && fila.gargalo.length > 0 && <Gargalo tipos={fila.gargalo} />}
       {fila.tela === "elevador" ? (
         <Elevador cartoes={fila.cartoes} podeOperar={podeOperar} ocupado={ocupado} aoEnviar={(pedidoId) => void enviar("/api/estacao/producao/enviar", { pedidoId })} />
       ) : cartoes.length === 0 ? (
@@ -257,6 +261,8 @@ export function Producao({ podeOperar }: { podeOperar: boolean }) {
               podeOperar={podeOperar}
               ocupado={ocupado}
               mostrarTipo={fila.tela !== "tipos" || fila.tipos.length > 1}
+              podePriorizar={fila.tela === "geral" || fila.tela === "tudo"}
+              aoPriorizar={(ligada) => void enviar("/api/estacao/producao/prioridade", { pedidoId: c.pedidoId, ligada })}
               aoTocar={tocarItens}
               aoDesfazer={(eventoId) => void enviar("/api/estacao/producao/desfazer", { eventoId })}
             />
@@ -273,6 +279,8 @@ function Cartao({
   podeOperar,
   ocupado,
   mostrarTipo,
+  podePriorizar,
+  aoPriorizar,
   aoTocar,
   aoDesfazer,
 }: {
@@ -281,6 +289,8 @@ function Cartao({
   podeOperar: boolean;
   ocupado: boolean;
   mostrarTipo: boolean;
+  podePriorizar: boolean;
+  aoPriorizar: (ligada: boolean) => void;
   aoTocar: (ids: number[], para: Toque) => void;
   aoDesfazer: (eventoId: number) => void;
 }) {
@@ -289,8 +299,12 @@ function Cartao({
   const pior = cartao.itens.filter((i) => !i.cancelado).map((i) => corDoItem(i, agora));
   const corDoCartao = pior.includes("vermelho") ? "vermelho" : pior.includes("amarelo") ? "amarelo" : faltam.length === 0 ? "pronto" : "normal";
   return (
-    <li className={`producao-cartao producao-cartao--${corDoCartao}`} aria-label={`${cartao.rotulo}, ${cartao.tipoProducao}`}>
+    <li
+      className={`producao-cartao producao-cartao--${corDoCartao}${cartao.prioridade ? " producao-cartao--prioridade" : ""}`}
+      aria-label={`${cartao.rotulo}, ${cartao.tipoProducao}${cartao.prioridade ? ", com prioridade" : ""}`}
+    >
       <div className="producao-cartao__cab">
+        {cartao.prioridade && <span className="producao-cartao__prioridade">Prioridade</span>}
         <strong className="producao-cartao__rotulo">{cartao.rotulo}</strong>
         {mostrarTipo && <span className="producao-cartao__tipo">{cartao.tipoProducao}</span>}
         <span className="producao-cartao__hora">pedido há {mmss((agora - Date.parse(cartao.criadoEm)) / 1000)}</span>
@@ -348,7 +362,30 @@ function Cartao({
           Tudo pronto
         </Botao>
       )}
+      {podePriorizar && faltam.length > 0 && (
+        <Botao variante="secundario" className="producao-cartao__tudo" disabled={travado} onClick={() => aoPriorizar(!cartao.prioridade)}>
+          {cartao.prioridade ? "Tirar a prioridade" : "Dar prioridade"}
+        </Botao>
+      )}
     </li>
+  );
+}
+
+/** Gargalo à vista (RC-10 §11 item 1): a fila de cada tipo da cozinha, para remanejar gente. */
+function Gargalo({ tipos }: { tipos: NonNullable<FilaDaTela["gargalo"]> }) {
+  const pior = Math.max(...tipos.map((t) => t.esperaS));
+  return (
+    <ul className="producao__gargalo lista-simples" aria-label="Fila de cada tipo">
+      {tipos.map((t) => (
+        <li key={t.tipoId} className={t.esperaS > 0 && t.esperaS === pior ? "producao__gargalo-pior" : undefined}>
+          <strong>{t.nome}</strong>
+          <span>{t.esperaS < 60 ? "sem fila" : `${Math.ceil(t.esperaS / 60)} min de fila`}</span>
+          <span className="producao__dica">
+            {t.pedidos} pedido{t.pedidos === 1 ? "" : "s"}, {t.capacidade} ao mesmo tempo
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
