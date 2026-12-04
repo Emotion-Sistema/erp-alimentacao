@@ -5,14 +5,14 @@ import { Botao } from "@erp/interface";
 import { textoDaDuracao, type LinhaDoTempo } from "@erp/dominio/pedidos";
 
 const celula = (v: string) => {
-  // Texto que começa com = + - @ vira fórmula na planilha: vai com apóstrofo na frente.
-  const t = /^[=+\-@]/.test(v) ? `'${v}` : v;
+  // Texto que começa com = + - @ (ou tabulação e retorno) vira fórmula na planilha: vai com apóstrofo na frente.
+  const t = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
   return `"${t.replace(/"/g, '""')}"`;
 };
-const quando = (iso: string) => new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "medium", timeZone: "America/Sao_Paulo" }).format(new Date(iso));
 
 export function AcoesDaLinha({ linha }: { linha: LinhaDoTempo }) {
   function baixar() {
+    const quando = (iso: string) => new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "medium", timeZone: linha.fuso }).format(new Date(iso));
     const linhas = [
       ["Quando", "O que", "Quem", "Onde", "Parte", "Desde o anterior", "Atraso"],
       ...linha.eventos.map((e) => [

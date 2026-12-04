@@ -17,6 +17,9 @@ import {
   CANAIS_DO_HISTORICO,
   SITUACOES_DO_HISTORICO,
   NOME_DO_MOTIVO,
+  NOME_DO_CHAMADO,
+  rotuloDoCliente,
+  type MotivoDoChamado,
   type CanalDoHistorico,
   type EventoDaLinhaDoTempo,
   type LinhaDoTempo,
@@ -37,18 +40,23 @@ const POR_PAGINA = 50;
 export const ATRASO_COZINHA_VER_S = 120;
 export const ATRASO_PEGAR_S = 60;
 
-async function quemVe(db: Banco, ator: Ator | null): Promise<Ator & { unidadeId: number; todos: boolean }> {
+async function quemVe(db: Banco, ator: Ator | null): Promise<Ator & { unidadeId: number; todos: boolean; soSalao: boolean }> {
   const acoes: Acao[] = ["pedidos.ver_todos", "pedidos.ver_proprios"];
   const acao = acoes.find((a) => pode(ator?.cargoAtivo, a)) ?? acoes[0]!;
   const quem = await exigir(db, ator, acao, { tipo: "pedido" });
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
-  return { ...quem, unidadeId: quem.unidadeId, todos: acao === "pedidos.ver_todos" };
+  // RC-17: o supervisor vê os pedidos do salão (canal loja); gerente, dono e caixa, todos.
+  return { ...quem, unidadeId: quem.unidadeId, todos: acao === "pedidos.ver_todos", soSalao: ator?.cargoAtivo === "supervisor" };
 }
 
-/** O atendente vê só os pedidos em que trabalhou (abriu, lançou item ou enviou). */
+const doAlcance = (quem: { todos: boolean; soSalao: boolean; usuarioId: number }) =>
+  sql`${quem.todos ? sql`true` : meus(quem.usuarioId)} AND ${quem.soSalao ? sql`p.canal = 'loja'` : sql`true`}`;
+
+/** O atendente vê só os pedidos em que trabalhou (abriu, lançou item, enviou, pegou ou entregou). */
 const meus = (usuarioId: number) => sql`(p.aberto_por = ${usuarioId}
   OR EXISTS (SELECT 1 FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = p.id AND i.lancado_por = ${usuarioId})
-  OR EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.enviada_por = ${usuarioId}))`;
+  OR EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.enviada_por = ${usuarioId})
+  OR EXISTS (SELECT 1 FROM retirada rt JOIN retirada_evento ev ON ev.retirada_id = rt.id WHERE rt.pedido_id = p.id AND ev.por = ${usuarioId}))`;
 
 /** Item que ainda vale (não tirado antes do envio nem cancelado por inteiro depois). */
 const ITEM_VALE = sql`(i.removido_em IS NULL AND i.quantidade > coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0))`;
@@ -89,7 +97,14 @@ const ITENS = sql`coalesce((SELECT sum(i.quantidade - coalesce((SELECT sum(c.qua
 
 const texto = (max: number) => z.string({ error: "Texto inválido." }).trim().min(1).max(max, "Texto longo demais.").optional();
 const id = z.number({ error: "Número inválido." }).int().positive().max(MAIOR_ID).optional();
-const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida.").optional();
+const diaExiste = (t: string) => {
+  const [a, m, d] = t.split("-").map(Number) as [number, number, number];
+  const x = new Date(Date.UTC(a, m - 1, d));
+  return a >= 2000 && a <= 2100 && x.getUTCFullYear() === a && x.getUTCMonth() === m - 1 && x.getUTCDate() === d;
+};
+const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida.").refine(diaExiste, "Data inválida.").optional();
+/** Sem o número do pedido, a busca olha no máximo um ano (a consulta usa o índice da data). */
+const MAX_DIAS = 366;
 const hora = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Hora inválida.").optional();
 const centavos = z.number({ error: "Valor inválido." }).int().min(0).max(99_999_999).optional();
 
@@ -148,21 +163,27 @@ export async function buscarPedidos(db: Banco, ator: Ator | null, dados: unknown
   const r = esquemaBusca.safeParse(dados ?? {});
   if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
   const f = r.data;
+  const fuso = (await sql<{ fuso: string; hoje: string }>`
+    SELECT fuso_horario AS fuso, to_char(now() AT TIME ZONE fuso_horario, 'YYYY-MM-DD') AS hoje FROM unidade WHERE id = ${quem.unidadeId}`.execute(db)).rows[0]!;
+  // Sem número: sem data nenhuma, hoje; só "de", até hoje; só "até", aquele dia.
+  const periodo = f.numero !== undefined && !f.de && !f.ate ? null : { de: f.de ?? f.ate ?? fuso.hoje, ate: f.ate ?? fuso.hoje };
+  if (periodo && periodo.de > periodo.ate) throw new ErroDeRegra("dados_invalidos", "A data inicial é depois da data final.");
+  if (periodo && (Date.parse(periodo.ate) - Date.parse(periodo.de)) / 86_400_000 > MAX_DIAS)
+    throw new ErroDeRegra("dados_invalidos", "Escolha um período de até um ano.");
+  const local = sql`(p.aberto_em AT TIME ZONE ${fuso.fuso})`;
   const mesas = await mesasPorCodigo(db, quem.unidadeId);
   let codigoDaMesa: string | null = null;
   if (f.mesa !== undefined) {
     codigoDaMesa = [...mesas.entries()].find(([, m]) => m.numero === f.mesa)?.[0] ?? null;
-    if (!codigoDaMesa) return { pedidos: [], temMais: false };
+    if (!codigoDaMesa) return { pedidos: [], temMais: false, periodo, fuso: fuso.fuso };
   }
-  const fuso = sql`(SELECT fuso_horario FROM unidade WHERE id = ${quem.unidadeId})`;
-  const local = sql`(p.aberto_em AT TIME ZONE ${fuso})`;
   const condicoes = [
     sql`p.unidade_id = ${quem.unidadeId}`,
-    quem.todos ? sql`true` : meus(quem.usuarioId),
+    doAlcance(quem),
     f.numero !== undefined ? sql`p.id = ${f.numero}` : null,
     codigoDaMesa ? sql`p.mesa = ${codigoDaMesa}` : null,
-    f.de ? sql`${local}::date >= ${f.de}::date` : null,
-    f.ate ? sql`${local}::date <= ${f.ate}::date` : null,
+    periodo ? sql`p.aberto_em >= (${periodo.de}::date::timestamp AT TIME ZONE ${fuso.fuso})` : null,
+    periodo ? sql`p.aberto_em < ((${periodo.ate}::date + 1)::timestamp AT TIME ZONE ${fuso.fuso})` : null,
     f.horaDe ? sql`${local}::time >= ${f.horaDe}::time` : null,
     f.horaAte ? sql`${local}::time <= ${f.horaAte}::time` : null,
     f.atendente !== undefined ? meus(f.atendente) : null,
@@ -211,6 +232,8 @@ export async function buscarPedidos(db: Banco, ator: Ator | null, dados: unknown
       }),
     ),
     temMais: linhas.length > POR_PAGINA,
+    periodo,
+    fuso: fuso.fuso,
   };
 }
 
@@ -246,10 +269,10 @@ export async function linhaDoTempo(db: Banco, ator: Ator | null, pedidoId: unkno
   const pid = z.number().int().positive().max(MAIOR_ID).safeParse(pedidoId);
   if (!pid.success) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   const p = (
-    await sql<LinhaDoPedido & { aberto_por_id: number }>`
-      SELECT p.id, p.tipo, p.canal, p.mesa, p.nome, p.aberto_em, u.nome AS aberto_por, p.aberto_por AS aberto_por_id, ${ITENS} AS itens, ${TOTAL} AS total, ${SITUACAO} AS situacao
+    await sql<LinhaDoPedido & { aberto_por_id: number; fuso: string }>`
+      SELECT (SELECT fuso_horario FROM unidade WHERE id = p.unidade_id) AS fuso, p.id, p.tipo, p.canal, p.mesa, p.nome, p.aberto_em, u.nome AS aberto_por, p.aberto_por AS aberto_por_id, ${ITENS} AS itens, ${TOTAL} AS total, ${SITUACAO} AS situacao
       FROM pedido p JOIN usuario u ON u.id = p.aberto_por LEFT JOIN pedido_fim f ON f.pedido_id = p.id
-      WHERE p.id = ${pid.data} AND p.unidade_id = ${quem.unidadeId} AND ${quem.todos ? sql`true` : meus(quem.usuarioId)}`.execute(db)
+      WHERE p.id = ${pid.data} AND p.unidade_id = ${quem.unidadeId} AND ${doAlcance(quem)}`.execute(db)
   ).rows[0];
   if (!p) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   const mesas = await mesasPorCodigo(db, quem.unidadeId);
@@ -379,13 +402,34 @@ export async function linhaDoTempo(db: Banco, ator: Ator | null, pedidoId: unkno
       FROM retirada r JOIN pedido_rodada ro ON ro.id = r.rodada_id JOIN usuario u ON u.id = r.para_usuario
       WHERE r.pedido_id = ${p.id} ORDER BY r.id`.execute(db)
   ).rows;
+  // A mesma parte pode ter mais de um aviso (a produção desfez o Pronto e ficou pronto de novo).
+  const vezes = new Map<string, number>();
   for (const a of avisos) {
-    const parteTxt = a.parte_ret === "tudo" ? "" : ` (parte da ${a.parte_ret})`;
+    const chave = `${a.numero}-${a.parte_ret}`;
+    const vez = (vezes.get(chave) ?? 0) + 1;
+    vezes.set(chave, vez);
+    const detalhes = [a.parte_ret === "tudo" ? null : `parte da ${a.parte_ret}`, vez > 1 ? `${vez}ª vez` : null].filter(Boolean);
+    const parteTxt = detalhes.length ? ` (${detalhes.join(", ")})` : "";
     const onde = a.locais.map((l) => NOME_DO_LOCAL_DE_RETIRADA[l]).join(" e ");
     add({ id: `aviso-${a.id}`, em: a.criada_em, tipo: "aviso", texto: `Pronto para buscar${parteTxt}: aviso para ${a.para}`, quem: null, onde, parte: a.numero, atraso: false });
     for (const e of a.eventos) {
       const em = new Date(e.em);
-      if (e.tipo === "subiu") add({ id: `aviso-subiu-${e.id}`, em, tipo: "aviso", texto: "Ninguém pegou em 1 minuto: o aviso foi para todos", quem: null, onde: null, parte: a.numero, atraso: true });
+      if (e.tipo === "subiu") {
+        // Gravado junto com o aviso quando quem enviou não pode pegar (fora do turno, outro cargo): não é
+        // atraso. O worker só sobe depois de 60 s, então "logo" (menos de 5 s) só pode ser o nascimento.
+        const logo = (em.getTime() - a.criada_em.getTime()) / 1000 < 5;
+        add({
+          id: `aviso-subiu-${e.id}`,
+          em,
+          tipo: "aviso",
+          texto: logo ? `O aviso foi direto para todos${parteTxt}: quem enviou não estava no turno` : `Ninguém pegou em 1 minuto${parteTxt}: o aviso foi para todos`,
+          quem: null,
+          onde: null,
+          parte: a.numero,
+          atraso: !logo,
+        });
+      }
+      if (e.tipo === "desfeito") add({ id: `aviso-desfeito-${e.id}`, em, tipo: "aviso", texto: `A produção desfez o Pronto: aviso cancelado${parteTxt}`, quem: null, onde: null, parte: a.numero, atraso: false });
       if (e.tipo === "peguei") {
         const s = (em.getTime() - a.criada_em.getTime()) / 1000;
         add({ id: `aviso-peguei-${e.id}`, em, tipo: "aviso", texto: `Peguei${parteTxt}`, quem: e.por, onde, parte: a.numero, atraso: s > ATRASO_PEGAR_S });
@@ -393,6 +437,48 @@ export async function linhaDoTempo(db: Banco, ator: Ator | null, pedidoId: unkno
       if (e.tipo === "entregue") add({ id: `entrega-${e.id}`, em, tipo: "entrega", texto: `Entregue${parteTxt}`, quem: e.por, onde: null, parte: a.numero, atraso: false });
     }
   }
+
+  const sessoes = (
+    await sql<{ id: number; numero: number; nome: string | null; criada_em: Date; eventos: { id: number; tipo: string; motivo: MotivoDoChamado | null; por: string | null; em: string }[] }>`
+      SELECT s.id, s.numero, s.nome, s.criada_em,
+        coalesce((SELECT json_agg(json_build_object('id', e.id, 'tipo', e.tipo, 'motivo', e.motivo, 'por', u.nome, 'em', e.em) ORDER BY e.id)
+                  FROM mesa_sessao_evento e LEFT JOIN usuario u ON u.id = e.por WHERE e.sessao_id = s.id), '[]') AS eventos
+      FROM mesa_sessao s WHERE s.pedido_id = ${p.id} ORDER BY s.id`.execute(db)
+  ).rows;
+  const TEXTO_DO_QR: Record<string, (c: string, m: MotivoDoChamado | null) => string> = {
+    encerrou: (c) => `${c} terminou de marcar pelo celular`,
+    voltou: (c) => `Reabriu o celular de ${c} para marcar mais`,
+    enviado: (c) => `Conferiu e enviou o que ${c} marcou`,
+    chamou: (c, m) => `${c} chamou o atendente${m ? ` (${NOME_DO_CHAMADO[m].toLocaleLowerCase("pt-BR")})` : ""}`,
+    atendido: (c) => `Atendeu o chamado de ${c}`,
+    removida: (c) => `Tirou o celular de ${c} da comanda`,
+  };
+  for (const c of sessoes) {
+    const cliente = rotuloDoCliente(c);
+    add({ id: `qr-${c.id}`, em: c.criada_em, tipo: "qr", texto: `${cliente} entrou pelo QR da mesa`, quem: null, onde: null, parte: null, atraso: false });
+    for (const e of c.eventos)
+      add({ id: `qr-ev-${e.id}`, em: new Date(e.em), tipo: "qr", texto: (TEXTO_DO_QR[e.tipo] ?? ((x: string) => `${x}: ${e.tipo}`))(cliente, e.motivo), quem: e.por ?? (e.tipo === "encerrou" || e.tipo === "chamou" ? cliente : null), onde: null, parte: null, atraso: false });
+  }
+
+  const alertas = (
+    await sql<{ ticket_id: number; tipo: string; em: Date; parte: number; parado: boolean }>`
+      SELECT a.ticket_id, tp.nome AS tipo, a.em, ro.numero AS parte, false AS parado FROM producao_ticket_alerta a
+        JOIN producao_ticket t ON t.id = a.ticket_id JOIN tipo_producao tp ON tp.id = t.tipo_producao_id JOIN pedido_rodada ro ON ro.id = t.rodada_id WHERE ro.pedido_id = ${p.id}
+      UNION ALL
+      SELECT a.ticket_id, tp.nome, a.em, ro.numero, true FROM producao_ticket_parado a
+        JOIN producao_ticket t ON t.id = a.ticket_id JOIN tipo_producao tp ON tp.id = t.tipo_producao_id JOIN pedido_rodada ro ON ro.id = t.rodada_id WHERE ro.pedido_id = ${p.id}`.execute(db)
+  ).rows;
+  for (const a of alertas)
+    add({
+      id: `${a.parado ? "parado" : "alerta"}-${a.ticket_id}`,
+      em: a.em,
+      tipo: "alerta",
+      texto: a.parado ? `Aviso ao supervisor: o pedido ficou parado em Novo (${a.tipo})` : `Aviso ao supervisor: a tela não confirmou que recebeu o pedido (${a.tipo})`,
+      quem: null,
+      onde: null,
+      parte: a.parte,
+      atraso: true,
+    });
 
   const marcadas = (
     await sql<{ rodada_id: number; numero: number; por: string; em: Date }>`
@@ -427,7 +513,11 @@ export async function linhaDoTempo(db: Banco, ator: Ator | null, pedidoId: unkno
       etapas.push({ rotulo: "Até a cozinha ver", segundos: seg, padraoS: null, atraso: seg > ATRASO_COZINHA_VER_S });
     }
     const itensDaParte = [...new Map(toques.filter((t) => t.parte === r.numero).map((t) => [t.item, t])).values()];
-    for (const it of itensDaParte) {
+    const repetidos = new Map<string, number>();
+    for (const it0 of itensDaParte) {
+      const n = (repetidos.get(it0.descricao) ?? 0) + 1;
+      repetidos.set(it0.descricao, n);
+      const it = n > 1 ? { ...it0, descricao: `${it0.descricao} (${n}º)` } : it0;
       const inicio = ultimo(it.item, "preparo");
       const pronto = ultimo(it.item, "pronto");
       const enviado = ultimo(it.item, "enviado");
@@ -438,7 +528,7 @@ export async function linhaDoTempo(db: Banco, ator: Ator | null, pedidoId: unkno
       }
       if (pronto && enviado && enviado.em >= pronto.em) etapas.push({ rotulo: `${it.descricao}: no elevador`, segundos: s(pronto.em, enviado.em), padraoS: null, atraso: false });
     }
-    for (const a of avisos.filter((x) => x.numero === r.numero)) {
+    for (const a of avisos.filter((x) => x.numero === r.numero && !x.eventos.some((e) => e.tipo === "desfeito"))) {
       const nome = a.parte_ret === "tudo" ? "" : ` (${a.parte_ret})`;
       const peguei = a.eventos.find((e) => e.tipo === "peguei");
       const entregue = a.eventos.find((e) => e.tipo === "entregue");
@@ -464,6 +554,7 @@ export async function linhaDoTempo(db: Banco, ator: Ator | null, pedidoId: unkno
     abertoEm: p.aberto_em.toISOString(),
     abertoPor: p.aberto_por,
     totalCentavos: p.total,
+    fuso: p.fuso,
     eventos,
     tempos,
   };

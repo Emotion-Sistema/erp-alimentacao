@@ -11,7 +11,7 @@ import { AcoesDaLinha } from "./AcoesDaLinha";
 
 export const dynamic = "force-dynamic";
 
-const hora = (iso: string) => new Intl.DateTimeFormat("pt-BR", { timeStyle: "medium", timeZone: "America/Sao_Paulo" }).format(new Date(iso));
+const hora = (iso: string, fuso: string) => new Intl.DateTimeFormat("pt-BR", { timeStyle: "medium", timeZone: fuso }).format(new Date(iso));
 
 /**
  * Linha do tempo do pedido (E15 parte 2; RC-17): cada evento de cima para baixo, com hora, autor,
@@ -58,7 +58,7 @@ export default async function Pagina({ params }: { params: Promise<{ id: string 
               {linha.rotulo} (pedido {linha.id})
             </h1>
             <p className="hor-tela__intro">
-              {NOME_DO_CANAL_DO_HISTORICO[linha.canal]}. Aberto por {linha.abertoPor} em {formatarDataHora(linha.abertoEm)}. Valor enviado: {textoDosCentavos(linha.totalCentavos)}.{" "}
+              {NOME_DO_CANAL_DO_HISTORICO[linha.canal]}. Aberto por {linha.abertoPor} em {formatarDataHora(linha.abertoEm, linha.fuso)}. Valor enviado: {textoDosCentavos(linha.totalCentavos)}.{" "}
               <Selo variante={linha.situacao === "cancelado" ? "perigo" : linha.situacao === "entregue" ? "sucesso" : "info"}>{NOME_DA_SITUACAO_DO_HISTORICO[linha.situacao]}</Selo>
             </p>
             <AcoesDaLinha linha={linha} />
@@ -92,7 +92,7 @@ export default async function Pagina({ params }: { params: Promise<{ id: string 
                 {linha.eventos.map((e) => (
                   <li key={e.id} className="historico__evento" data-tipo={e.tipo} data-atraso={e.atraso ? "sim" : undefined}>
                     <time dateTime={e.em} className="historico__hora">
-                      {hora(e.em)}
+                      {hora(e.em, linha.fuso)}
                     </time>
                     <div className="historico__oque">
                       <p className="historico__texto">

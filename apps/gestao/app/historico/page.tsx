@@ -42,8 +42,7 @@ function filtrosDaBusca(b: Busca): FiltrosDaBusca {
   return f as FiltrosDaBusca;
 }
 
-/** Sem nenhum filtro, mostra os de hoje (no fuso de São Paulo). */
-const hoje = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+const FILTROS = ["numero", "mesa", "atendente", "cozinha", "de", "ate", "horaDe", "horaAte", "cliente", "produto", "canal", "situacao", "valorDe", "valorAte"];
 
 const VARIANTE: Record<SituacaoDoHistorico, "info" | "sucesso" | "neutro" | "perigo"> = { aberto: "info", entregue: "sucesso", fechado: "neutro", cancelado: "perigo" };
 
@@ -64,8 +63,9 @@ export default async function Pagina({ searchParams }: { searchParams: Promise<B
       : (["atendimento", "pedidos.ver_proprios"] as const);
   const todos = pode(ator.cargoAtivo, "pedidos.ver_todos");
   const b = await searchParams;
-  const semFiltro = !Object.keys(b).some((k) => um(b, k));
-  const filtros = semFiltro ? { de: hoje(), ate: hoje() } : filtrosDaBusca(b);
+  // Sem filtro, o domínio mostra os de hoje (no fuso da unidade); sem data, o período vai até hoje.
+  const semFiltro = !FILTROS.some((k) => um(b, k));
+  const filtros = filtrosDaBusca(b);
   let resultado: ResultadoDaBusca | null = null;
   let opcoes: OpcoesDaBusca = { verTodos: false, atendentes: [], cozinha: [] };
   let erro = "";
@@ -77,8 +77,8 @@ export default async function Pagina({ searchParams }: { searchParams: Promise<B
       erro = e.message;
     }
   }
-  const valores: Record<string, string> = Object.fromEntries(Object.keys(b).map((k) => [k, um(b, k)]));
-  if (semFiltro) Object.assign(valores, filtros);
+  const valores: Record<string, string> = Object.fromEntries([...FILTROS, "pagina"].filter((k) => um(b, k)).map((k) => [k, um(b, k)]));
+  if (resultado?.periodo) Object.assign(valores, resultado.periodo);
   const proxima = new URLSearchParams({ ...valores, pagina: String((Number(valores.pagina) || 0) + 1) });
 
   return (
@@ -119,7 +119,7 @@ export default async function Pagina({ searchParams }: { searchParams: Promise<B
                         <span className="historico__valor">{textoDosCentavos(p.totalCentavos)}</span>
                       </header>
                       <p className="hor-cat__descricao">
-                        {NOME_DO_CANAL_DO_HISTORICO[p.canal]}. Aberto por {p.abertoPor} em {formatarDataHora(p.abertoEm)}. {p.itens === 1 ? "1 item enviado" : `${p.itens} itens enviados`}.
+                        {NOME_DO_CANAL_DO_HISTORICO[p.canal]}. Aberto por {p.abertoPor} em {formatarDataHora(p.abertoEm, resultado.fuso)}. {p.itens === 1 ? "1 item enviado" : `${p.itens} itens enviados`}.
                       </p>
                     </article>
                   </li>

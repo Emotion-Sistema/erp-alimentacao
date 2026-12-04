@@ -185,7 +185,14 @@ export type PedidoDoHistorico = {
   situacao: SituacaoDoHistorico;
 };
 
-export type ResultadoDaBusca = { pedidos: PedidoDoHistorico[]; temMais: boolean };
+export type ResultadoDaBusca = {
+  pedidos: PedidoDoHistorico[];
+  temMais: boolean;
+  /** Período usado (as datas em AAAA-MM-DD no fuso da unidade); nulo na busca só pelo número. */
+  periodo: { de: string; ate: string } | null;
+  /** Fuso da unidade, para mostrar as horas. */
+  fuso: string;
+};
 
 /** Pessoas para os filtros (só para quem vê todos os pedidos). */
 export type OpcoesDaBusca = { verTodos: boolean; atendentes: { id: number; nome: string }[]; cozinha: { id: number; nome: string }[] };
@@ -194,7 +201,7 @@ export type EventoDaLinhaDoTempo = {
   /** Único na linha (tipo + id do registro). */
   id: string;
   em: string;
-  tipo: "pedido" | "item" | "receber" | "envio" | "estoque" | "cozinha" | "producao" | "alteracao" | "aviso" | "entrega" | "fim";
+  tipo: "pedido" | "item" | "qr" | "receber" | "envio" | "estoque" | "cozinha" | "producao" | "alerta" | "alteracao" | "aviso" | "entrega" | "fim";
   texto: string;
   quem: string | null;
   onde: string | null;
@@ -215,6 +222,8 @@ export type LinhaDoTempo = {
   abertoEm: string;
   abertoPor: string;
   totalCentavos: number;
+  /** Fuso da unidade, para mostrar as horas. */
+  fuso: string;
   eventos: EventoDaLinhaDoTempo[];
   /** Tempos de cada parte enviada (e de cada item no preparo). */
   tempos: { parte: number; etapas: TempoDaEtapa[] }[];

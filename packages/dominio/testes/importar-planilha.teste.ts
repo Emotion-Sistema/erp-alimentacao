@@ -53,13 +53,21 @@ async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
 }
 
 /** Contagens que não podem mudar quando nada é gravado. */
+/**
+ * O que esta importação poderia ter gravado. Só os registros DESTE arquivo (nome com o sufixo S; a
+ * auditoria da importação): os outros arquivos de teste rodam ao mesmo tempo no mesmo banco e criam
+ * produtos e auditoria, o que fazia a contagem da tabela inteira falhar de vez em quando.
+ */
 async function fotografia() {
-  const n = async (t: "produto" | "ingrediente" | "importacao_planilha" | "ingrediente_conversao") =>
-    Number((await db.selectFrom(t).select((eb) => eb.fn.countAll().as("n")).executeTakeFirstOrThrow()).n);
-  const permitidos = Number(
-    (await db.selectFrom("auditoria").select((eb) => eb.fn.countAll().as("n")).where("resultado", "=", "permitido").executeTakeFirstOrThrow()).n,
-  );
-  return { produtos: await n("produto"), ingredientes: await n("ingrediente"), conversoes: await n("ingrediente_conversao"), importacoes: await n("importacao_planilha"), permitidos };
+  const conta = async (q: { execute: (d: Banco) => Promise<{ rows: { n: string }[] }> }) => Number((await q.execute(db)).rows[0]!.n);
+  const doTeste = `%${S}%`;
+  return {
+    produtos: await conta(sql<{ n: string }>`SELECT count(*) AS n FROM produto WHERE nome LIKE ${doTeste}`),
+    ingredientes: await conta(sql<{ n: string }>`SELECT count(*) AS n FROM ingrediente WHERE nome LIKE ${doTeste}`),
+    conversoes: await conta(sql<{ n: string }>`SELECT count(*) AS n FROM ingrediente_conversao c JOIN ingrediente i ON i.id = c.ingrediente_id WHERE i.nome LIKE ${doTeste}`),
+    importacoes: await conta(sql<{ n: string }>`SELECT count(*) AS n FROM importacao_planilha`),
+    permitidos: await conta(sql<{ n: string }>`SELECT count(*) AS n FROM auditoria WHERE resultado = 'permitido' AND alvo_tipo = 'importacao_planilha'`),
+  };
 }
 
 const linha = (c: Conferencia, numero: number) => {

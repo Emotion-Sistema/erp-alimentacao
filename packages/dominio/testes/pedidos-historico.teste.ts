@@ -19,6 +19,12 @@ import {
   enviarPeloElevador,
   enviarRodada,
   ErroDeRegra,
+  encerrarPelaMesa,
+  chamarPelaMesa,
+  entrarNaMesa,
+  gerarQrDaMesa,
+  lancarPelaMesa,
+  revisarRetiradas,
   escolherComoReceber,
   escolherTelaDaEstacao,
   lancarItem,
@@ -33,7 +39,6 @@ import {
   salvarProduto,
   salvarTipoDeProducao,
   SENHA_DE_TESTE,
-  subirRetiradas,
   tocarItens,
   type Ator,
 } from "../src/index";
@@ -151,7 +156,8 @@ describe("linha do tempo (critérios 1 e 5)", () => {
     await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
     const rids = (await sql<{ id: number }>`SELECT id FROM retirada WHERE pedido_id = ${p.pedidoId} ORDER BY id`.execute(db)).rows.map((r) => r.id);
     expect(rids).toHaveLength(2);
-    await subirRetiradas(db, { agora: new Date(Date.now() + 61_000) });
+    // O worker sobe o aviso depois de 1 minuto sem Peguei: gravado como ele grava, 61 s depois do aviso.
+    await sql`INSERT INTO retirada_evento (retirada_id, tipo, em) SELECT id, 'subiu', criada_em + interval '61 seconds' FROM retirada WHERE pedido_id = ${p.pedidoId}`.execute(db);
     for (const rid of rids) {
       await pegarRetirada(db, colega, { retiradaId: rid });
       await entregarRetirada(db, colega, { retiradaId: rid });
@@ -201,9 +207,12 @@ describe("linha do tempo (critérios 1 e 5)", () => {
   });
 
   it("alterar ou apagar registro antigo do pedido é recusado pelo banco, e a linha do tempo não muda (critério 2)", async () => {
-    const p = await pedido(atendente, "Cliente Imutavel");
-    await toque([p.cafeItem], "preparo");
+    const p = await pedido(atendente, "Cliente Imutavel", { modo: "partes" });
+    await toque([p.cafeItem], "pronto");
     await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
+    const rid = (await sql<{ id: number }>`SELECT id FROM retirada WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.id;
+    await pegarRetirada(db, atendente, { retiradaId: rid });
+    await cancelarItemEnviado(db, atendente, { pedidoId: p.pedidoId, pedidoItemId: p.cafePedidoItem, quantidade: 1, materialServe: true, motivoTipo: "cliente_trocou", motivo: "Trocou de ideia", chave: randomUUID() });
     await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${p.pedidoId}, 'fechado', ${supervisor.usuarioId})`.execute(db);
     const antes = await linhaDoTempo(db, gerente, p.pedidoId);
     const tentativas = [
@@ -216,6 +225,12 @@ describe("linha do tempo (critérios 1 e 5)", () => {
       sql`UPDATE pedido_fim SET situacao = 'cancelado' WHERE pedido_id = ${p.pedidoId}`,
       sql`DELETE FROM pedido_fim WHERE pedido_id = ${p.pedidoId}`,
       sql`UPDATE outbox_evento SET criado_em = criado_em WHERE id = (SELECT max(id) FROM outbox_evento)`,
+      sql`UPDATE retirada SET criada_em = criada_em - interval '1 hour' WHERE id = ${rid}`,
+      sql`UPDATE retirada_evento SET em = em - interval '1 hour' WHERE retirada_id = ${rid}`,
+      sql`DELETE FROM retirada_evento WHERE retirada_id = ${rid}`,
+      sql`UPDATE pedido_rodada_receber SET modo = 'junto' WHERE rodada_id = ${p.rodadaId}`,
+      sql`UPDATE pedido_item_cancelamento SET quantidade = 0 WHERE pedido_item_id = ${p.cafePedidoItem}`,
+      sql`DELETE FROM pedido_item_cancelamento WHERE pedido_item_id = ${p.cafePedidoItem}`,
     ];
     // Cada tentativa é recusada pelo gatilho do banco (não por erro de digitação na consulta).
     for (const t of tentativas) {
@@ -224,8 +239,8 @@ describe("linha do tempo (critérios 1 e 5)", () => {
         (e: Error) => e.message,
       );
       expect(erro).not.toBeNull();
-      expect(erro).not.toMatch(/does not exist|syntax|não existe/);
-      expect(erro).toMatch(/RC-17|não|enviad/i);
+      expect(erro).not.toMatch(/does not exist|syntax|não existe|violates/);
+      expect(erro).toMatch(/não pode ser alterad|A rodada já foi enviada/);
     }
     expect(await linhaDoTempo(db, gerente, p.pedidoId)).toEqual(antes);
   });
@@ -246,6 +261,49 @@ describe("linha do tempo (critérios 1 e 5)", () => {
     const l2 = await linhaDoTempo(db, gerente, p.pedidoId);
     expect(l2.eventos.some((e) => e.texto.startsWith("Desfez o último toque"))).toBe(true);
     expect(l2.eventos.map((e) => e.texto)).toContainEqual(expect.stringMatching(/^Pronto: 1x.*\(desfeito\)/));
+  });
+
+  it("aviso que foi direto para todos não é atraso; aviso desfeito e a vez seguinte aparecem como tal", async () => {
+    const fora = await pessoa("atendente");
+    const p = await pedido(fora, "Cliente Fora", { modo: "partes" });
+    // Quem enviou saiu do turno: o aviso nasce já para todos.
+    await sql`UPDATE sessao SET revogada_em = now() WHERE usuario_id = ${fora.usuarioId} AND revogada_em IS NULL`.execute(db);
+    await toque([p.cafeItem], "pronto");
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
+    let l = await linhaDoTempo(db, gerente, p.pedidoId);
+    const direto = l.eventos.find((e) => e.texto.startsWith("O aviso foi direto para todos"))!;
+    expect(direto.atraso).toBe(false);
+    expect(l.eventos.some((e) => e.texto.startsWith("Ninguém pegou"))).toBe(false);
+    // A produção desfaz o Pronto: o aviso é cancelado; pronto de novo, nasce a 2ª vez.
+    const ultimo = (await sql<{ id: string }>`SELECT e.id::text AS id FROM producao_item_evento e WHERE e.ticket_item_id = ${p.cafeItem} ORDER BY e.id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO producao_item_evento (ticket_item_id, situacao, desfaz, por, estacao_id) VALUES (${p.cafeItem}, 'desfeito', ${ultimo}::bigint, ${coz}, ${cozinha.id})`.execute(db);
+    expect((await revisarRetiradas(db, { pedidoIds: [p.pedidoId] })).desfeitas).toBe(1);
+    await toque([p.cafeItem], "pronto");
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
+    l = await linhaDoTempo(db, gerente, p.pedidoId);
+    const textos = l.eventos.map((e) => e.texto);
+    expect(textos).toContainEqual(expect.stringMatching(/^A produção desfez o Pronto: aviso cancelado \(parte da cafeteria\)$/));
+    expect(textos).toContainEqual(expect.stringMatching(/^Pronto para buscar \(parte da cafeteria\): aviso para/));
+    expect(textos).toContainEqual(expect.stringMatching(/^Pronto para buscar \(parte da cafeteria, 2ª vez\): aviso para/));
+    // Os tempos só contam o aviso que vale.
+    const rid2 = (await sql<{ id: number }>`SELECT max(id) AS id FROM retirada WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.id;
+    await pegarRetirada(db, colega, { retiradaId: rid2 });
+    l = await linhaDoTempo(db, gerente, p.pedidoId);
+    expect(l.tempos[0]!.etapas.filter((e) => e.rotulo.startsWith("Até pegar"))).toHaveLength(1);
+  });
+
+  it("avisos ao supervisor (tela não confirmou, pedido parado) entram na linha do tempo", async () => {
+    const p = await pedido(atendente, "Cliente Alerta");
+    const aviso = (await sql<{ id: string }>`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, expira_em) VALUES (${unidadeId}, '{supervisor}', 'teste', 'Teste', now() + interval '1 hour') RETURNING id::text AS id`.execute(db)).rows[0]!.id;
+    const [t1, t2] = [...new Set(p.tickets)];
+    await sql`INSERT INTO producao_ticket_alerta (ticket_id, aviso_id) VALUES (${t1!}, ${aviso}::bigint)`.execute(db);
+    await sql`INSERT INTO producao_ticket_parado (ticket_id, aviso_id) VALUES (${t2!}, ${aviso}::bigint)`.execute(db);
+    const l = await linhaDoTempo(db, gerente, p.pedidoId);
+    const alertas = l.eventos.filter((e) => e.tipo === "alerta");
+    expect(alertas.map((e) => e.texto)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^Aviso ao supervisor: a tela não confirmou/), expect.stringMatching(/^Aviso ao supervisor: o pedido ficou parado em Novo/)]),
+    );
+    expect(alertas.every((e) => e.atraso)).toBe(true);
   });
 });
 
@@ -273,6 +331,14 @@ describe("busca (critério 3) e quem vê o quê", () => {
     expect(await todos({ de: hoje.d, ate: hoje.d, numero: a.pedidoId })).toEqual([a.pedidoId]);
     expect(await todos({ de: "2020-01-01", ate: "2020-01-02", numero: a.pedidoId })).toEqual([]);
     if (hoje.h < "23:00") expect(await todos({ horaDe: hoje.h, numero: a.pedidoId })).toEqual([a.pedidoId]);
+    if (hoje.h < "23:00") expect(await todos({ horaAte: hoje.h, numero: a.pedidoId })).toEqual([]);
+    expect(await todos({ horaAte: "23:59", numero: a.pedidoId, de: hoje.d })).toEqual(hoje.h < "23:00" ? [a.pedidoId] : expect.anything());
+    // Sem nenhum filtro: os de hoje.
+    expect(await todos({})).toContain(a.pedidoId);
+    // Canal retirada.
+    const { pedidoId: ret } = await abrirPedido(db, atendente, { tipo: "retirada", nome: `Ret ${sufixo}` });
+    expect(await todos({ canal: "retirada", cliente: sufixo })).toEqual([ret]);
+    expect(await todos({ canal: "balcao", numero: ret })).toEqual([]);
     // Linha da lista.
     const linha = (await buscarPedidos(db, gerente, { numero: a.pedidoId })).pedidos[0]!;
     expect(linha).toMatchObject({ rotulo: `Balcão: Ana ${sufixo}`, canal: "balcao", abertoPor: atendente.nome, itens: 3, totalCentavos: 5500, situacao: "aberto" });
@@ -334,7 +400,12 @@ describe("busca (critério 3) e quem vê o quê", () => {
     expect((await erroDe(buscarPedidos(db, gerente, { situacao: "pago" }))).codigo).toBe("dados_invalidos");
     expect((await erroDe(buscarPedidos(db, gerente, { extra: 1 }))).codigo).toBe("dados_invalidos");
     expect((await erroDe(buscarPedidos(db, gerente, { cliente: "x".repeat(41) }))).codigo).toBe("dados_invalidos");
-    expect(await ids(gerente, { cliente: "%", numero: 1 })).toEqual([]);
+    // O curinga é texto: "a%b" acha só quem tem "a%b" no nome, não "axxb".
+    const comCuringa = (await abrirPedido(db, atendente, { tipo: "balcao", nome: `a%b_c ${sufixo}` })).pedidoId;
+    const parecido = (await abrirPedido(db, atendente, { tipo: "balcao", nome: `axxbyc ${sufixo}` })).pedidoId;
+    expect(await ids(gerente, { cliente: "a%b" })).toContain(comCuringa);
+    expect(await ids(gerente, { cliente: "a%b" })).not.toContain(parecido);
+    expect(await ids(gerente, { cliente: "a_b" })).toEqual([]);
     expect((await erroDe(linhaDoTempo(db, gerente, "abc"))).codigo).toBe("nao_encontrado");
     expect((await erroDe(buscarPedidos(db, null, {}))).codigo).toBe("nao_autenticado");
   });
@@ -353,5 +424,71 @@ describe("busca (critério 3) e quem vê o quê", () => {
     expect(await ids(gerente, { mesa: numero, numero: pedidoId })).toEqual([pedidoId]);
     expect(await ids(gerente, { mesa: numero + 1, numero: pedidoId })).toEqual([]);
     expect((await linhaDoTempo(db, gerente, pedidoId)).canal).toBe("mesa");
+    // Comanda pelo QR da mesa: o cliente entra, termina de marcar e chama; tudo na linha do tempo.
+    const codigo = (await gerarQrDaMesa(db, supervisor, { mesa: `m${numero}` })).codigo;
+    const { segredo } = await entrarNaMesa(db, codigo, { nome: "Lia" });
+    const prato = await salvarProduto(db, gerente, { nome: nome("Prato"), categoriaId: cat, precoCentavos: 3000, tipoProducaoId: chapa, tempoPreparoMin: 10 });
+    await salvarFicha(db, gerente, { tipo: "produto", produtoId: prato.id, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "100" }] } });
+    await lancarPelaMesa(db, codigo, segredo, { chave: randomUUID(), produtoId: prato.id, quantidade: 1 });
+    await encerrarPelaMesa(db, codigo, segredo);
+    await chamarPelaMesa(db, codigo, segredo, { motivo: "conta" });
+    const l = await linhaDoTempo(db, gerente, pedidoId);
+    const qr = l.eventos.filter((e) => e.tipo === "qr").map((e) => [e.texto, e.quem]);
+    expect(qr).toEqual([
+      ["Lia entrou pelo QR da mesa", null],
+      ["Lia terminou de marcar pelo celular", "Lia"],
+      ["Lia chamou o atendente (pedir a conta)", "Lia"],
+    ]);
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${supervisor.usuarioId})`.execute(db);
+  });
+  it("data: a virada do dia segue o fuso da unidade; período padrão, invertido, longo e data impossível", async () => {
+    // Pedido aberto às 23h30 de 10/03/2026 em São Paulo (02h30 de 11/03 em UTC).
+    const tarde = (
+      await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, nome, aberto_por, aberto_em)
+        VALUES (${unidadeId}, 'balcao', ${`Noite ${sufixo}`}, ${atendente.usuarioId}, '2026-03-10 23:30:00-03') RETURNING id`.execute(db)
+    ).rows[0]!.id;
+    expect(await ids(gerente, { de: "2026-03-10", ate: "2026-03-10", cliente: sufixo })).toEqual([tarde]);
+    expect(await ids(gerente, { de: "2026-03-11", ate: "2026-03-11", cliente: sufixo })).toEqual([]);
+    expect(await ids(gerente, { ate: "2026-03-10", cliente: sufixo })).toEqual([tarde]);
+    expect(await ids(gerente, { horaDe: "23:00", de: "2026-03-10", ate: "2026-03-10", cliente: sufixo })).toEqual([tarde]);
+    expect(await ids(gerente, { horaAte: "22:59", de: "2026-03-10", ate: "2026-03-10", cliente: sufixo })).toEqual([]);
+    // Sem data, o período é o de hoje: o pedido de março não aparece; pelo número, aparece.
+    expect(await ids(gerente, { cliente: `Noite ${sufixo}` })).toEqual([]);
+    expect(await ids(gerente, { numero: tarde })).toEqual([tarde]);
+    const r = await buscarPedidos(db, gerente, { cliente: sufixo });
+    expect(r.periodo?.de).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(r.fuso).toBe("America/Sao_Paulo");
+    for (const f of [{ de: "2026-02-31" }, { de: "0000-01-01" }, { ate: "9999-99-99" }, { de: "2026-03-10", ate: "2026-03-01" }, { de: "2024-01-01", ate: "2026-01-01" }])
+      expect((await erroDe(buscarPedidos(db, gerente, f))).codigo, JSON.stringify(f)).toBe("dados_invalidos");
+  });
+
+  it("atendente também acha o pedido do colega em que lançou item, pegou ou entregou", async () => {
+    const outro = await pessoa("atendente");
+    const terceiro = await pessoa("atendente");
+    const p = await pedido(colega, `Colega ${sufixo}`, { modo: "partes" });
+    expect(await ids(outro, { numero: p.pedidoId })).toEqual([]);
+    // Lançou um item na comanda do colega.
+    const q = await pedido(colega, `Colega2 ${sufixo}`, { enviar: false });
+    const cafezinho = (await sql<{ id: number }>`SELECT i.produto_id AS id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${q.pedidoId} LIMIT 1`.execute(db)).rows[0]!.id;
+    await lancarItem(db, outro, { pedidoId: q.pedidoId, produtoId: cafezinho, quantidade: 1 });
+    expect(await ids(outro, { numero: q.pedidoId })).toEqual([q.pedidoId]);
+    // Pegou e entregou o aviso que subiu.
+    await toque([p.cafeItem], "pronto");
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
+    const rid = (await sql<{ id: number }>`SELECT id FROM retirada WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO retirada_evento (retirada_id, tipo, em) SELECT id, 'subiu', criada_em + interval '61 seconds' FROM retirada WHERE id = ${rid}`.execute(db);
+    await pegarRetirada(db, terceiro, { retiradaId: rid });
+    expect(await ids(terceiro, { numero: p.pedidoId })).toEqual([p.pedidoId]);
+    expect((await linhaDoTempo(db, terceiro, p.pedidoId)).id).toBe(p.pedidoId);
+  });
+
+  it("supervisor vê os pedidos do salão; delivery só gerente, dono e caixa (RC-17)", async () => {
+    const dl = (
+      await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidadeId}, 'retirada', 'delivery', ${`Delivery ${sufixo}`}, ${gerente.usuarioId}) RETURNING id`.execute(db)
+    ).rows[0]!.id;
+    expect(await ids(supervisor, { numero: dl })).toEqual([]);
+    expect((await erroDe(linhaDoTempo(db, supervisor, dl))).codigo).toBe("nao_encontrado");
+    for (const quem of [gerente, caixa]) expect(await ids(quem, { numero: dl })).toEqual([dl]);
+    expect(await ids(gerente, { canal: "delivery", cliente: sufixo })).toEqual([dl]);
   });
 });
