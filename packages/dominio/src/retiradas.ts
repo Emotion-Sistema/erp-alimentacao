@@ -16,6 +16,7 @@
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
+import { tentarFecharPedido } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
 import { CARGOS, pode } from "./permissoes";
 import type { LocalDeRetirada, MinhasRetiradas, ParteDaRetirada, RetiradaNaTela } from "./producao-comum";
@@ -373,14 +374,17 @@ export async function pegarRetirada(db: Banco, ator: Ator | null, dados: unknown
 export async function entregarRetirada(db: Banco, ator: Ator | null, dados: unknown): Promise<{ retiradaId: number }> {
   const quem = await daUnidade(db, ator, "pedidos.marcar_entregue");
   const d = validar(esquemaRetirada, dados);
-  return db.transaction().execute(async (trx) => {
+  const feito = await db.transaction().execute(async (trx) => {
     const r = await travarRetirada(trx, quem.unidadeId, d.retiradaId);
-    if (r.entregue || r.rodadaEntregue) return { retiradaId: r.id };
+    if (r.entregue || r.rodadaEntregue) return { retiradaId: r.id, pedidoId: r.pedido_id };
     if (!r.peguei) throw new ErroDeRegra("conflito", "Toque em Peguei antes de entregar.");
     if (r.peguei.por !== quem.usuarioId) throw new ErroDeRegra("conflito", `Quem pegou foi ${r.peguei.nome ?? "outra pessoa"}: ela marca Entregue.`);
     await sql`INSERT INTO retirada_evento (retirada_id, tipo, por) VALUES (${r.id}, 'entregue', ${quem.usuarioId})`.execute(trx);
-    return { retiradaId: r.id };
+    return { retiradaId: r.id, pedidoId: r.pedido_id };
   });
+  // Pago e Entregue: o pedido fecha (E17).
+  await tentarFecharPedido(db, feito.pedidoId, quem.usuarioId, "pedidos.marcar_entregue");
+  return { retiradaId: feito.retiradaId };
 }
 
 const esquemaRodadaEntregue = z
@@ -394,7 +398,7 @@ const esquemaRodadaEntregue = z
 export async function marcarRodadaEntregue(db: Banco, ator: Ator | null, dados: unknown): Promise<{ rodadaId: number }> {
   const quem = await daUnidade(db, ator, "pedidos.marcar_entregue");
   const d = validar(esquemaRodadaEntregue, dados);
-  return db.transaction().execute(async (trx) => {
+  await db.transaction().execute(async (trx) => {
     const r = (
       await sql<{ estado: string; unidade_id: number }>`
         SELECT r.estado, p.unidade_id FROM pedido_rodada r JOIN pedido p ON p.id = r.pedido_id
@@ -404,8 +408,10 @@ export async function marcarRodadaEntregue(db: Banco, ator: Ator | null, dados: 
     if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId}`.execute(trx)).rows.length) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (r.estado !== "enviada") throw new ErroDeRegra("conflito", "Esta parte ainda não foi enviada.");
     await sql`INSERT INTO pedido_rodada_entregue (rodada_id, por) VALUES (${d.rodadaId}, ${quem.usuarioId}) ON CONFLICT (rodada_id) DO NOTHING`.execute(trx);
-    return { rodadaId: d.rodadaId };
   });
+  // Pago e Entregue: o pedido fecha (E17).
+  await tentarFecharPedido(db, d.pedidoId, quem.usuarioId, "pedidos.marcar_entregue");
+  return { rodadaId: d.rodadaId };
 }
 
 // ---------------------------------------------------------------- para a comanda

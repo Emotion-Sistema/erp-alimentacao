@@ -165,7 +165,15 @@ export async function travarPedido(trx: Banco, quem: { unidadeId: number }, pedi
   // Fechado conferido DEPOIS da trava, em outra consulta: quem esperou a trava (ex.: o envio enquanto
   // outro aparelho desistia da comanda) vê o fechamento que acabou de ser gravado.
   if (await pedidoFechado(trx, p.id)) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+  // Conta paga não muda (o caixa estorna, com autorização, se precisar).
+  if (await contaQuitada(trx, p.id)) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga. Para outro pedido, abra outra comanda.");
   return { ...p, fechado: false };
+}
+
+/** A conta do pedido está paga (só o caixa marca; o estorno reabre)? Chamar com o pedido travado. */
+export async function contaQuitada(trx: Banco, pedidoId: number): Promise<boolean> {
+  const r = await sql<{ tipo: string }>`SELECT tipo FROM pedido_conta_evento WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(trx);
+  return r.rows[0]?.tipo === "quitada";
 }
 
 /** O pedido já tem fim (fechado ou cancelado)? Chamar com o pedido travado. */

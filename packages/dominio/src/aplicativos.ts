@@ -95,7 +95,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         caminho: "/caixa/mesas",
         texto: "Mapa de mesas",
         acao: "pedidos.ver_todos",
-        etapa: "E17",
         icone: "mesa",
         curto: "Mesas",
       },
@@ -112,7 +111,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         caminho: "/caixa/receber",
         texto: "Receber",
         acao: "pagamento.marcar_pago",
-        etapa: "E18",
         icone: "dinheiro",
       },
       {

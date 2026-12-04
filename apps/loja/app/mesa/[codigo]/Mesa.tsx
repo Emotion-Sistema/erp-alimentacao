@@ -145,7 +145,13 @@ export function Mesa({ codigo }: { codigo: string }) {
         </p>
       )}
 
-      {!mesa.aberta && (
+      {!mesa.aberta && mesa.contaPaga && (
+        <section className="mq-cartao" data-testid="conta-paga">
+          <h2>Conta paga. Obrigado pela visita!</h2>
+          <p>Esta comanda foi fechada no caixa. Para um novo pedido, chame o atendente.</p>
+        </section>
+      )}
+      {!mesa.aberta && !mesa.contaPaga && (
         <section className="mq-cartao">
           <h2>A mesa ainda não foi aberta</h2>
           <p>Veja o cardápio à vontade. Para pedir, chame o atendente para abrir a mesa.</p>

@@ -24,7 +24,9 @@ import { q4DaFracao, q4DoBanco } from "./estoque-comum";
 import { Fracao } from "./fichas-comum";
 import { NOME_DO_MOTIVO, TIPOS_DE_MOTIVO } from "./pedidos-comum";
 import { pode } from "./permissoes";
-import { pedidoFechado } from "./pedidos";
+import { pedidoFechado, contaQuitada } from "./pedidos";
+import { calcularConta } from "./caixa-conta";
+import { reais } from "./caixa-comum";
 import { exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
@@ -115,6 +117,7 @@ async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Pro
     if (ja) return repeticao(ja, d);
     // Pedido fechado (pago e entregue, ou cancelado) não muda mais.
     if (fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+    if (await contaQuitada(trx, ped.id)) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga: para mudar, o caixa estorna o pagamento antes.");
     const item = (
       await sql<{ id: number; quantidade: number; rodada_id: number; estado: string; movimento_id: string | null; produto: string; cancelado: number; devolvido: number; lancado_por: number }>`
         SELECT i.id, i.quantidade, i.rodada_id, r.estado, i.lancado_por, r.movimento_id::text AS movimento_id, pr.nome AS produto,
@@ -163,6 +166,10 @@ async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Pro
       detalhes: { operacao: "cancelar_enviado", pedidoId: ped.id, cancelamentoId: c.id, quantidade: q, materialServe: d.materialServe, movimentoId, motivo: d.motivo, motivoTipo: d.motivoTipo },
       ip: quem.ip,
     });
+    // Já foi pago parte da conta: o novo total não pode ficar abaixo do pago (E17; o caixa estorna antes).
+    const conta = await calcularConta(trx, ped.id);
+    if (conta.saldoCentavos < 0)
+      throw new ErroDeRegra("conflito", `Já foram pagos ${reais(conta.pagoCentavos)} desta conta: o caixa precisa estornar um pagamento antes de tirar este item.`);
     return { cancelamentoId: c.id, pedidoItemId: item.id, quantidade: q, materialServe: d.materialServe, movimentoId, repetido: false };
   });
 }

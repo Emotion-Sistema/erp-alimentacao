@@ -62,6 +62,12 @@ beforeAll(async () => {
   // entrega vai do mais antigo ao mais novo: sem esvaziar antes, um único "entregarOutbox" deste
   // arquivo gastaria o lote com eles e não chegaria aos tickets do teste (falha vista no CI, 04/12/2026).
   while ((await entregarOutbox(db)).entregues > 0);
+  // Pelo mesmo motivo, a fila de uma tela nova traz no máximo 200 tickets, os mais antigos primeiro: as
+  // telas deste arquivo começam com os tickets dos outros arquivos já confirmados (falha vista com a
+  // semente 1796425130367: mais de 200 tickets abertos e os do teste fora da fila).
+  await sql`INSERT INTO producao_ticket_recebido (ticket_id, estacao_id)
+    SELECT t.id, e.id FROM producao_ticket t CROSS JOIN (VALUES (${tela1.id}::int), (${tela2.id}::int)) AS e(id)
+    ON CONFLICT DO NOTHING`.execute(db);
 });
 afterAll(() => db.destroy());
 

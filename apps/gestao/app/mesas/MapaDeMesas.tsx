@@ -42,9 +42,12 @@ export function MapaDeMesas({
   mesas,
   podeAbrirPedido,
   podeNumerar,
+  podeReceber = false,
 }: {
   mesas: readonly Mesa[];
   podeAbrirPedido: boolean;
+  /** Caixa (pagamento.marcar_pago): a mesa ocupada abre a conta para receber (E17). */
+  podeReceber?: boolean;
   /** Supervisor e acima (mesas.numerar): botão "Numerar mesas". */
   podeNumerar: boolean;
 }) {
@@ -229,6 +232,12 @@ export function MapaDeMesas({
               >
                 <Icone nome={ocupacao(aberta) ? "documento" : "mais"} />
                 {ocupacao(aberta) ? "Ver a comanda" : "Abrir pedido"}
+              </Link>
+            )}
+            {podeReceber && ocupacao(aberta) && (
+              <Link className="erp-botao erp-botao--primario mesas-pop__acao" href={`/caixa/receber?pedido=${ocupacao(aberta)!.pedidoId}`} data-testid="mesa-receber">
+                <Icone nome="documento" />
+                Ver a conta e receber
               </Link>
             )}
             {podeNumerar && <QrDaMesa key={aberta.codigo} mesa={aberta.codigo} />}

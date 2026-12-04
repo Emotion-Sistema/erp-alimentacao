@@ -1,0 +1,542 @@
+/**
+ * Conta e recebimento (E17 parte 2; RC-13 §2 e §3; decisão 0038).
+ *
+ * - A conta é calculada sempre pelo servidor, em centavos: itens enviados (menos os cancelados) com o
+ *   preço gravado no envio, menos o desconto (um por conta: porcentagem, valor ou cortesia de itens),
+ *   mais a taxa de serviço do pedido sobre o que sobra.
+ * - Só o caixa recebe, com o caixa aberto (trava no banco também). Dinheiro com troco, Pix, débito,
+ *   crédito e vales (maquininha avulsa: bandeira e número do comprovante). Pagamento misto: vários
+ *   pagamentos até quitar; nunca mais do que falta.
+ * - Pago = o pagamento que quita a conta grava "quitada" (o estorno, com autorização, grava
+ *   "reaberta"). Conta paga não muda: lançar, enviar, cancelar e os celulares da mesa param.
+ * - O pedido só fecha (pedido_fim) com Pago e Entregue, tentando depois de cada pagamento e de cada
+ *   Entregue. Fechado libera a mesa.
+ * - Desconto, cortesia e estorno pedem a senha do supervisor ou do gerente (outra pessoa), com motivo.
+ * - Toque duplo e reenvio não duplicam (chave); tudo registrado com autor e horário (RC-17).
+ */
+import { z } from "zod";
+import { sql, type Banco } from "@erp/banco";
+import { auditar } from "./auditoria";
+import { conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
+import {
+  FORMAS_DA_MAQUININHA,
+  FORMAS_DE_PAGAMENTO,
+  parteEmCentavos,
+  reais,
+  type ContaNoCaixa,
+  type ContaNoPainel,
+  type DescontoDaConta,
+  type FormaDePagamento,
+  type LinhaDaConta,
+  type PagamentoDaConta,
+} from "./caixa-comum";
+import { ErroDeRegra } from "./erros";
+import { contaQuitada } from "./pedidos";
+import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
+import { entregasDoPedido } from "./retiradas";
+import { exigir, type Ator } from "./sessao";
+
+const MAIOR_ID = 2_147_483_647;
+const MAX_CENTAVOS = 100_000_000;
+
+function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
+  const r = esquema.safeParse(dados);
+  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
+  return r.data;
+}
+const chave = z
+  .string({ error: "Chave inválida." })
+  .min(8, "Chave inválida.")
+  .max(100, "Chave inválida.")
+  .regex(/^[\x20-\x7e]+$/, "Chave inválida.");
+const id = (rotulo: string) => z.number({ error: `${rotulo} inválido.` }).int(`${rotulo} inválido.`).positive(`${rotulo} inválido.`).max(MAIOR_ID, `${rotulo} inválido.`);
+const centavos = (rotulo: string) =>
+  z.number({ error: `${rotulo} inválido.` }).int(`${rotulo} inválido.`).min(1, `Informe ${rotulo.toLowerCase()}.`).max(MAX_CENTAVOS, `${rotulo} grande demais.`);
+const motivo = z
+  .string({ error: "Motivo inválido." })
+  .transform((s) => s.trim())
+  .pipe(z.string().min(3, "Motivo: escreva pelo menos 3 letras.").max(200, "Motivo: no máximo 200 letras."))
+  .refine((v) => !/\p{Cc}/u.test(v), "Motivo com caractere inválido.");
+const autorizacao = z.object({ login: z.string(), senha: z.string() }, { error: "Autorização em formato inválido." }).strict();
+
+async function daUnidade(db: Banco, ator: Ator | null, acao: "caixa.operar" | "pagamento.marcar_pago" | "pedidos.lancar") {
+  const quem = await exigir(db, ator, acao, { tipo: "pedido" });
+  if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
+  return { ...quem, unidadeId: quem.unidadeId };
+}
+
+/** Trava o pedido da unidade (mesma ordem de sempre: pedido primeiro). */
+async function travar(trx: Banco, unidadeId: number, pedidoId: number) {
+  const p = (
+    await sql<{ id: number; unidade_id: number; canal: string; tipo: "mesa" | "balcao" | "retirada"; mesa: string | null; nome: string | null }>`
+      SELECT id, unidade_id, canal, tipo, mesa, nome FROM pedido WHERE id = ${pedidoId} FOR UPDATE`.execute(trx)
+  ).rows[0];
+  if (!p || p.unidade_id !== unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+  return p;
+}
+
+// ---------------------------------------------------------------- a conta
+
+/** A conta do pedido, calculada agora pelo servidor (sem trava; com trava quando dentro da transação). */
+export async function calcularConta(db: Banco, pedidoId: number): Promise<ContaNoCaixa> {
+  const p = (
+    await sql<{ id: number; unidade_id: number; tipo: "mesa" | "balcao" | "retirada"; mesa: string | null; nome: string | null; servico_porcento: number; fechado: boolean }>`
+      SELECT p.id, p.unidade_id, p.tipo, p.mesa, p.nome, p.servico_porcento,
+        EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id) AS fechado
+      FROM pedido p WHERE p.id = ${pedidoId}`.execute(db)
+  ).rows[0];
+  if (!p) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+  const linhas: LinhaDaConta[] = (
+    await sql<{ id: number; produto: string; qtd: number; unitario: number; cliente: string | null }>`
+      SELECT i.id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario, i.cliente
+      FROM pedido_item i
+      JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada'
+      JOIN produto pr ON pr.id = i.produto_id
+      LEFT JOIN (SELECT pedido_item_id, sum(quantidade) AS q FROM pedido_item_cancelamento GROUP BY pedido_item_id) c ON c.pedido_item_id = i.id
+      WHERE r.pedido_id = ${pedidoId} AND i.unitario_centavos IS NOT NULL AND i.quantidade - coalesce(c.q, 0) > 0
+      ORDER BY r.numero, i.id`.execute(db)
+  ).rows.map((l) => ({ itemId: l.id, produto: l.produto, quantidade: l.qtd, unitarioCentavos: l.unitario, totalCentavos: l.unitario * l.qtd, cliente: l.cliente }));
+  const itensCentavos = linhas.reduce((t, l) => t + l.totalCentavos, 0);
+  const desconto = await descontoAtual(db, pedidoId, linhas, itensCentavos);
+  const base = itensCentavos - (desconto?.centavos ?? 0);
+  const servicoCentavos = parteEmCentavos(base, p.servico_porcento);
+  const totalCentavos = base + servicoCentavos;
+  const pagamentos = await pagamentosDoPedido(db, pedidoId);
+  const pagoCentavos = pagamentos.filter((x) => !x.estorno).reduce((t, x) => t + x.valorCentavos, 0);
+  const naoEnviados = Number(
+    (
+      await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
+        WHERE r.pedido_id = ${pedidoId} AND r.estado <> 'enviada' AND i.removido_em IS NULL`.execute(db)
+    ).rows[0]!.n,
+  );
+  const pedida = (await sql<{ em: Date }>`SELECT em FROM pedido_conta_pedida WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]?.em ?? null;
+  return {
+    pedidoId,
+    rotulo: rotuloDoPedido({ tipo_pedido: p.tipo, mesa: p.mesa, nome: p.nome, pedido_id: p.id }, await nomesDasMesas(db, p.unidade_id)),
+    linhas,
+    itensCentavos,
+    desconto,
+    servicoPorcento: p.servico_porcento,
+    servicoCentavos,
+    totalCentavos,
+    pagoCentavos,
+    saldoCentavos: totalCentavos - pagoCentavos,
+    pagamentos,
+    quitada: await contaQuitada(db, pedidoId),
+    entregue: await tudoEntregue(db, pedidoId),
+    naoEnviados,
+    fechado: p.fechado,
+    contaPedidaEm: pedida?.toISOString() ?? null,
+  };
+}
+
+async function descontoAtual(db: Banco, pedidoId: number, linhas: LinhaDaConta[], itens: number): Promise<DescontoDaConta | null> {
+  const d = (
+    await sql<{ tipo: string; porcento: number | null; valor: number | null; itens: { itemId: number; quantidade: number }[] | null; motivo: string; autorizou: string }>`
+      SELECT d.tipo, d.porcento, d.valor_centavos AS valor, d.itens, d.motivo, u.nome AS autorizou
+      FROM pedido_desconto d JOIN usuario u ON u.id = d.autorizado_por WHERE d.pedido_id = ${pedidoId} ORDER BY d.id DESC LIMIT 1`.execute(db)
+  ).rows[0];
+  if (!d || d.tipo === "nenhum") return null;
+  return montarDesconto(d.tipo as "porcento" | "valor" | "cortesia", { porcento: d.porcento, valor: d.valor, itens: d.itens }, linhas, itens, d.motivo, d.autorizou);
+}
+
+/** O valor do desconto sobre a conta de agora (nunca mais do que os itens). */
+function montarDesconto(
+  tipo: "porcento" | "valor" | "cortesia",
+  v: { porcento: number | null; valor: number | null; itens: { itemId: number; quantidade: number }[] | null },
+  linhas: LinhaDaConta[],
+  itens: number,
+  motivoTexto: string,
+  autorizadoPor: string,
+): DescontoDaConta {
+  if (tipo === "porcento") return { tipo, porcento: v.porcento!, centavos: Math.min(itens, parteEmCentavos(itens, v.porcento!)), motivo: motivoTexto, autorizadoPor };
+  if (tipo === "valor") return { tipo, centavos: Math.min(itens, v.valor!), motivo: motivoTexto, autorizadoPor };
+  // Cortesia: só o que ainda está na conta (item cancelado depois deixa de contar).
+  let c = 0;
+  for (const x of v.itens ?? []) {
+    const l = linhas.find((y) => y.itemId === x.itemId);
+    if (l) c += l.unitarioCentavos * Math.min(x.quantidade, l.quantidade);
+  }
+  return { tipo, itens: v.itens ?? [], centavos: Math.min(itens, c), motivo: motivoTexto, autorizadoPor };
+}
+
+async function pagamentosDoPedido(db: Banco, pedidoId: number): Promise<PagamentoDaConta[]> {
+  const r = await sql<{
+    id: number;
+    forma: FormaDePagamento;
+    bandeira: string | null;
+    comprovante: string | null;
+    valor: number;
+    recebido: number | null;
+    por: string;
+    em: Date;
+    e_motivo: string | null;
+    e_autorizou: string | null;
+    e_por: string | null;
+    e_em: Date | null;
+  }>`
+    SELECT p.id, p.forma, p.bandeira, p.comprovante, p.valor_centavos AS valor, p.recebido_centavos AS recebido, u.nome AS por, p.em,
+      e.motivo AS e_motivo, ua.nome AS e_autorizou, ue.nome AS e_por, e.em AS e_em
+    FROM pedido_pagamento p JOIN usuario u ON u.id = p.por
+    LEFT JOIN pedido_pagamento_estorno e ON e.pagamento_id = p.id
+    LEFT JOIN usuario ua ON ua.id = e.autorizado_por
+    LEFT JOIN usuario ue ON ue.id = e.por
+    WHERE p.pedido_id = ${pedidoId} ORDER BY p.id`.execute(db);
+  return r.rows.map((x) => ({
+    id: x.id,
+    forma: x.forma,
+    bandeira: x.bandeira,
+    comprovante: x.comprovante,
+    valorCentavos: x.valor,
+    trocoCentavos: x.recebido === null ? 0 : x.recebido - x.valor,
+    por: x.por,
+    em: x.em.toISOString(),
+    estorno: x.e_em ? { motivo: x.e_motivo!, autorizadoPor: x.e_autorizou!, por: x.e_por!, em: x.e_em.toISOString() } : null,
+  }));
+}
+
+/** Toda parte enviada que ainda tem item valendo já foi entregue (marcada ou pelas retiradas). */
+async function tudoEntregue(db: Banco, pedidoId: number): Promise<boolean> {
+  const comItem = (
+    await sql<{ id: number }>`
+      SELECT DISTINCT r.id FROM pedido_rodada r JOIN pedido_item i ON i.rodada_id = r.id
+      WHERE r.pedido_id = ${pedidoId} AND r.estado = 'enviada' AND i.unitario_centavos IS NOT NULL
+        AND i.quantidade > coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)`.execute(db)
+  ).rows.map((x) => x.id);
+  if (comItem.length === 0) return true;
+  const entregas = await entregasDoPedido(db, pedidoId);
+  return comItem.every((r) => entregas.get(r)?.entregue === true);
+}
+
+/** A conta para o caixa (tela Receber). */
+export async function verConta(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
+  const quem = await daUnidade(db, ator, "caixa.operar");
+  const d = validar(z.object({ pedidoId: id("Pedido") }).strict(), dados);
+  const p = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${d.pedidoId}`.execute(db)).rows[0];
+  if (!p || p.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+  return calcularConta(db, d.pedidoId);
+}
+
+/**
+ * Painel de contas do caixa (RC-13 §2): pedidos abertos da loja com a situação. Os que esperam
+ * pagamento há mais tempo vêm primeiro; depois os em atendimento.
+ */
+export async function painelDeContas(db: Banco, ator: Ator | null): Promise<ContaNoPainel[]> {
+  const quem = await daUnidade(db, ator, "caixa.operar");
+  const abertos = (
+    await sql<{ id: number; tipo: "mesa" | "balcao" | "retirada"; aberto_em: Date }>`
+      SELECT p.id, p.tipo, p.aberto_em FROM pedido p
+      WHERE p.unidade_id = ${quem.unidadeId} AND p.canal = 'loja'
+        AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
+        AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')
+      ORDER BY p.id LIMIT 300`.execute(db)
+  ).rows;
+  const saida: ContaNoPainel[] = [];
+  for (const a of abertos) {
+    let c = await calcularConta(db, a.id);
+    // Pago e entregue que ficou aberto (queda entre gravar e fechar): fecha agora.
+    if (c.quitada && c.entregue && (await tentarFecharPedido(db, a.id, quem.usuarioId, "pagamento.marcar_pago"))) continue;
+    if (c.quitada && c.entregue) c = await calcularConta(db, a.id);
+    const entregueEm = c.entregue ? await ultimaEntrega(db, a.id) : null;
+    const situacao = c.quitada ? "pago_aguardando_entrega" : c.contaPedidaEm ? "conta_pedida" : c.entregue ? "aguardando_pagamento" : "em_atendimento";
+    const desde = situacao === "conta_pedida" ? c.contaPedidaEm : situacao === "aguardando_pagamento" ? entregueEm : null;
+    saida.push({ pedidoId: a.id, rotulo: c.rotulo, tipo: a.tipo, situacao, totalCentavos: c.totalCentavos, saldoCentavos: c.saldoCentavos, abertoEm: a.aberto_em.toISOString(), esperandoDesde: desde });
+  }
+  const peso = { conta_pedida: 0, aguardando_pagamento: 0, em_atendimento: 1, pago_aguardando_entrega: 2 } as const;
+  return saida.sort(
+    (x, y) => peso[x.situacao] - peso[y.situacao] || (x.esperandoDesde ?? x.abertoEm).localeCompare(y.esperandoDesde ?? y.abertoEm) || x.pedidoId - y.pedidoId,
+  );
+}
+
+async function ultimaEntrega(db: Banco, pedidoId: number): Promise<string | null> {
+  let ultima: string | null = null;
+  for (const e of (await entregasDoPedido(db, pedidoId)).values()) if (e.entregueEm && (!ultima || e.entregueEm > ultima)) ultima = e.entregueEm;
+  return ultima;
+}
+
+/** Alguma parte do pedido já foi enviada à cozinha (mesmo que tudo tenha sido cancelado depois). */
+async function houveEnvio(db: Banco, pedidoId: number): Promise<boolean> {
+  return (await sql`SELECT 1 FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada' LIMIT 1`.execute(db)).rows.length > 0;
+}
+
+// ---------------------------------------------------------------- pedir a conta
+
+/** "Pedir a conta" no aparelho do atendente: a mesa aparece destacada no caixa. Repetir não duplica. */
+export async function pedirConta(db: Banco, ator: Ator | null, dados: unknown): Promise<{ pedidoId: number }> {
+  const quem = await daUnidade(db, ator, "pedidos.lancar");
+  const d = validar(z.object({ pedidoId: id("Pedido") }).strict(), dados);
+  await db.transaction().execute(async (trx) => {
+    const p = await travar(trx, quem.unidadeId, d.pedidoId);
+    if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery é pago online.");
+    if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId}`.execute(trx)).rows.length) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+    if (await contaQuitada(trx, d.pedidoId)) return;
+    // Já pedida e nada foi enviado depois: não grava de novo.
+    const ja = await sql`SELECT 1 FROM pedido_conta_pedida c WHERE c.pedido_id = ${d.pedidoId}
+      AND NOT EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = c.pedido_id AND r.enviada_em > c.em)`.execute(trx);
+    if (ja.rows.length) return;
+    await sql`INSERT INTO pedido_conta_pedida (pedido_id, por) VALUES (${d.pedidoId}, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, { usuarioId: quem.usuarioId, acao: "pedidos.lancar", resultado: "permitido", alvoTipo: "pedido", alvoId: d.pedidoId, detalhes: { operacao: "pedir_conta" }, ip: quem.ip });
+  });
+  return { pedidoId: d.pedidoId };
+}
+
+// ---------------------------------------------------------------- receber
+
+const esquemaReceber = z
+  .object({
+    pedidoId: id("Pedido"),
+    forma: z.enum(FORMAS_DE_PAGAMENTO, { error: "Escolha a forma de pagamento." }),
+    valorCentavos: centavos("Valor"),
+    recebidoCentavos: centavos("Valor recebido").optional(),
+    bandeira: z
+      .string()
+      .transform((s) => s.trim())
+      .pipe(z.string().min(2, "Escolha a bandeira.").max(30, "Bandeira inválida."))
+      .refine((v) => !/\p{Cc}/u.test(v), "Bandeira inválida.")
+      .optional(),
+    comprovante: z
+      .string()
+      .transform((s) => s.trim())
+      .pipe(z.string().regex(/^[0-9A-Za-z-]{4,40}$/, "Número do comprovante: de 4 a 40 letras ou números."))
+      .optional(),
+    chave,
+  })
+  .strict()
+  .superRefine((d, ctx) => {
+    if (d.forma === "dinheiro" && d.recebidoCentavos === undefined) ctx.addIssue({ code: "custom", message: "Informe quanto o cliente deu." });
+    if (d.forma !== "dinheiro" && d.recebidoCentavos !== undefined) ctx.addIssue({ code: "custom", message: "Troco só no dinheiro." });
+    if (d.recebidoCentavos !== undefined && d.recebidoCentavos < d.valorCentavos) ctx.addIssue({ code: "custom", message: "O cliente deu menos do que o valor a pagar." });
+    const maquininha = FORMAS_DA_MAQUININHA.includes(d.forma);
+    if (maquininha && (!d.bandeira || !d.comprovante)) ctx.addIssue({ code: "custom", message: "Cartão e vale: escolha a bandeira e digite o número do comprovante." });
+    if (!maquininha && d.bandeira !== undefined) ctx.addIssue({ code: "custom", message: "Bandeira só para cartão e vale." });
+    if (d.forma === "dinheiro" && d.comprovante !== undefined) ctx.addIssue({ code: "custom", message: "Dinheiro não tem comprovante." });
+  });
+
+/** A sessão aberta do caixa na unidade (não se recebe sem caixa aberto). */
+async function sessaoDoCaixa(db: Banco, quem: Ator & { unidadeId: number }): Promise<number> {
+  const s = await sessaoAbertaDe(db, quem.usuarioId);
+  if (!s || s.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Abra o caixa antes de receber (Início do turno).");
+  return s.id;
+}
+
+/**
+ * Recebe um pagamento (pode ser parte da conta: pagamento misto). O que quita a conta marca Pago.
+ * Nunca mais do que falta; para quitar, nada pode estar marcado sem ir para a cozinha.
+ */
+export async function receberPagamento(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
+  const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
+  const d = validar(esquemaReceber, dados);
+  const repetido = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_pagamento WHERE chave = ${d.chave}`.execute(db)).rows[0];
+  if (repetido) {
+    if (repetido.por !== quem.usuarioId || repetido.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
+    // O primeiro envio pode ter gravado e caído antes de tentar fechar o pedido: tenta de novo.
+    await tentarFecharPedido(db, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
+    return calcularConta(db, d.pedidoId);
+  }
+  const sessaoId = await sessaoDoCaixa(db, quem);
+  await db.transaction().execute(async (trx) => {
+    const p = await travar(trx, quem.unidadeId, d.pedidoId);
+    const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_pagamento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
+    if (junto) {
+      if (junto.por !== quem.usuarioId || junto.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
+      return;
+    }
+    if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery é pago online: o caixa só acompanha.");
+    const c = await calcularConta(trx, d.pedidoId);
+    if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+    if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga.");
+    if (c.linhas.length === 0)
+      throw new ErroDeRegra("conflito", (await houveEnvio(trx, d.pedidoId)) ? "Tudo deste pedido foi cancelado: use Marcar Pago (conta zerada)." : "Nada deste pedido foi para a cozinha ainda: não há o que cobrar.");
+    if (d.valorCentavos > c.saldoCentavos) throw new ErroDeRegra("conflito", `O valor é maior do que falta pagar (${reais(c.saldoCentavos)}).`);
+    const quita = d.valorCentavos === c.saldoCentavos;
+    if (quita && c.naoEnviados > 0)
+      throw new ErroDeRegra("conflito", `Há ${c.naoEnviados} ${c.naoEnviados === 1 ? "item marcado que não foi" : "itens marcados que não foram"} para a cozinha: envie ou tire antes de fechar a conta.`);
+    const pg = await sql<{ id: number }>`
+      INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, bandeira, comprovante, valor_centavos, recebido_centavos, chave, por)
+      VALUES (${d.pedidoId}, ${sessaoId}, ${d.forma}, ${d.bandeira ?? null}, ${d.comprovante ?? null}, ${d.valorCentavos}, ${d.recebidoCentavos ?? null}, ${d.chave}, ${quem.usuarioId})
+      RETURNING id`.execute(trx);
+    if (quita) await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${d.pedidoId}, 'quitada', ${c.totalCentavos}, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "pagamento.marcar_pago",
+      resultado: "permitido",
+      alvoTipo: "pedido",
+      alvoId: d.pedidoId,
+      detalhes: { operacao: "receber", pagamentoId: pg.rows[0]!.id, forma: d.forma, valorCentavos: d.valorCentavos, recebidoCentavos: d.recebidoCentavos ?? null, quitou: quita, sessaoId },
+      ip: quem.ip,
+    });
+  });
+  await tentarFecharPedido(db, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
+  return calcularConta(db, d.pedidoId);
+}
+
+/** Conta de valor zero (tudo cortesia): o caixa marca Pago sem receber. */
+export async function quitarSemValor(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
+  const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
+  const d = validar(z.object({ pedidoId: id("Pedido") }).strict(), dados);
+  await sessaoDoCaixa(db, quem);
+  await db.transaction().execute(async (trx) => {
+    const p = await travar(trx, quem.unidadeId, d.pedidoId);
+    if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery é pago online: o caixa só acompanha.");
+    const c = await calcularConta(trx, d.pedidoId);
+    if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+    if (c.quitada) return;
+    if (!(await houveEnvio(trx, d.pedidoId))) throw new ErroDeRegra("conflito", "Nada deste pedido foi para a cozinha ainda: não há o que fechar.");
+    if (c.saldoCentavos !== 0) throw new ErroDeRegra("conflito", `Ainda falta pagar ${reais(c.saldoCentavos)}.`);
+    if (c.naoEnviados > 0) throw new ErroDeRegra("conflito", "Há itens marcados que não foram para a cozinha: envie ou tire antes de fechar a conta.");
+    await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${d.pedidoId}, 'quitada', ${c.totalCentavos}, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, { usuarioId: quem.usuarioId, acao: "pagamento.marcar_pago", resultado: "permitido", alvoTipo: "pedido", alvoId: d.pedidoId, detalhes: { operacao: "quitar_sem_valor" }, ip: quem.ip });
+  });
+  await tentarFecharPedido(db, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
+  return calcularConta(db, d.pedidoId);
+}
+
+// ---------------------------------------------------------------- estorno
+
+const esquemaEstorno = z.object({ pagamentoId: id("Pagamento"), motivo, autorizacao }).strict();
+
+/**
+ * Estorna um pagamento (o registro fica): motivo e senha do supervisor ou gerente. Se a conta estava
+ * paga, volta a ficar em aberto. Dinheiro estornado sai da gaveta de quem estorna. Pedido já fechado
+ * não estorna por aqui (reabrir a conta: E18).
+ */
+export async function estornarPagamento(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
+  const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
+  const d = validar(esquemaEstorno, dados);
+  const pg = (await sql<{ pedido_id: number; unidade_id: number }>`SELECT p.pedido_id, x.unidade_id FROM pedido_pagamento p JOIN pedido x ON x.id = p.pedido_id WHERE p.id = ${d.pagamentoId}`.execute(db)).rows[0];
+  if (!pg || pg.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pagamento não encontrado.");
+  if ((await sql`SELECT 1 FROM pedido_pagamento_estorno WHERE pagamento_id = ${d.pagamentoId}`.execute(db)).rows.length) return calcularConta(db, pg.pedido_id);
+  const sessaoId = await sessaoDoCaixa(db, quem);
+  const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: "estorno", pagamentoId: d.pagamentoId }, { tipo: "pedido", id: pg.pedido_id });
+  await db.transaction().execute(async (trx) => {
+    await travar(trx, quem.unidadeId, pg.pedido_id);
+    if ((await sql`SELECT 1 FROM pedido_pagamento_estorno WHERE pagamento_id = ${d.pagamentoId}`.execute(trx)).rows.length) return;
+    if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${pg.pedido_id}`.execute(trx)).rows.length)
+      throw new ErroDeRegra("conflito", "Este pedido já foi fechado: o estorno depois de fechado é pela reabertura da conta (E18).");
+    const v = (await sql<{ valor: number; forma: string }>`SELECT valor_centavos AS valor, forma FROM pedido_pagamento WHERE id = ${d.pagamentoId}`.execute(trx)).rows[0]!;
+    // Dinheiro devolvido sai da gaveta de quem estorna: precisa haver (trava a sessão como a sangria).
+    if (v.forma === "dinheiro") {
+      await sql`SELECT 1 FROM caixa_sessao WHERE id = ${sessaoId} FOR UPDATE`.execute(trx);
+      if (v.valor > (await dinheiroEsperado(trx, sessaoId)))
+        throw new ErroDeRegra("conflito", "Não há dinheiro suficiente na sua gaveta para devolver. Faça um suprimento antes.");
+    }
+    await sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, sessao_id, motivo, autorizado_por, por)
+      VALUES (${d.pagamentoId}, ${sessaoId}, ${d.motivo}, ${autorizou.id}, ${quem.usuarioId})`.execute(trx);
+    if (await contaQuitada(trx, pg.pedido_id))
+      await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por)
+        VALUES (${pg.pedido_id}, 'reaberta', (SELECT total_centavos FROM pedido_conta_evento WHERE pedido_id = ${pg.pedido_id} ORDER BY id DESC LIMIT 1), ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "pagamento.marcar_pago",
+      resultado: "permitido",
+      alvoTipo: "pedido",
+      alvoId: pg.pedido_id,
+      detalhes: { operacao: "estorno", pagamentoId: d.pagamentoId, forma: v.forma, valorCentavos: v.valor, motivo: d.motivo, autorizadoPor: autorizou.id, sessaoId },
+      ip: quem.ip,
+    });
+  });
+  return calcularConta(db, pg.pedido_id);
+}
+
+// ---------------------------------------------------------------- desconto e cortesia
+
+const esquemaDesconto = z
+  .object({
+    pedidoId: id("Pedido"),
+    tipo: z.enum(["nenhum", "porcento", "valor", "cortesia"], { error: "Escolha o tipo de desconto." }),
+    porcento: z.number({ error: "Porcentagem inválida." }).int("Porcentagem inteira, de 1 a 100.").min(1, "Porcentagem de 1 a 100.").max(100, "Porcentagem de 1 a 100.").optional(),
+    valorCentavos: centavos("Valor do desconto").optional(),
+    itens: z
+      .array(z.object({ itemId: id("Item"), quantidade: z.number().int().min(1).max(99) }).strict(), { error: "Itens inválidos." })
+      .min(1, "Escolha os itens da cortesia.")
+      .max(200)
+      .optional(),
+    motivo,
+    autorizacao,
+    chave,
+  })
+  .strict()
+  .superRefine((d, ctx) => {
+    const tem = { porcento: d.porcento !== undefined, valor: d.valorCentavos !== undefined, cortesia: d.itens !== undefined };
+    const certo =
+      (d.tipo === "nenhum" && !tem.porcento && !tem.valor && !tem.cortesia) ||
+      (d.tipo === "porcento" && tem.porcento && !tem.valor && !tem.cortesia) ||
+      (d.tipo === "valor" && !tem.porcento && tem.valor && !tem.cortesia) ||
+      (d.tipo === "cortesia" && !tem.porcento && !tem.valor && tem.cortesia);
+    if (!certo) ctx.addIssue({ code: "custom", message: "Desconto incompleto: diga a porcentagem, o valor ou os itens da cortesia." });
+    if (d.itens && new Set(d.itens.map((i) => i.itemId)).size !== d.itens.length) ctx.addIssue({ code: "custom", message: "Item repetido na cortesia." });
+  });
+
+/**
+ * Desconto ou cortesia na conta (um por conta: o novo substitui o anterior; "nenhum" tira). Motivo e
+ * senha do supervisor ou gerente. Conta paga não muda; o novo total não pode ficar abaixo do já pago.
+ */
+export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
+  const quem = await daUnidade(db, ator, "caixa.operar");
+  const d = validar(esquemaDesconto, dados);
+  const repetido = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_desconto WHERE chave = ${d.chave}`.execute(db)).rows[0];
+  if (repetido) {
+    if (repetido.por !== quem.usuarioId || repetido.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
+    return calcularConta(db, d.pedidoId);
+  }
+  const p0 = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${d.pedidoId}`.execute(db)).rows[0];
+  if (!p0 || p0.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+  const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: `desconto_${d.tipo}`, pedidoId: d.pedidoId }, { tipo: "pedido", id: d.pedidoId });
+  await db.transaction().execute(async (trx) => {
+    const p = await travar(trx, quem.unidadeId, d.pedidoId);
+    if ((await sql`SELECT 1 FROM pedido_desconto WHERE chave = ${d.chave}`.execute(trx)).rows.length) return;
+    if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery: desconto é pelo próprio pedido online.");
+    const c = await calcularConta(trx, d.pedidoId);
+    if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+    if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga: para dar desconto, estorne o pagamento antes.");
+    if (c.linhas.length === 0) throw new ErroDeRegra("conflito", "Nada deste pedido foi para a cozinha ainda.");
+    if (d.itens)
+      for (const x of d.itens) {
+        const l = c.linhas.find((y) => y.itemId === x.itemId);
+        if (!l) throw new ErroDeRegra("dados_invalidos", "Item da cortesia não está nesta conta.");
+        if (x.quantidade > l.quantidade) throw new ErroDeRegra("dados_invalidos", `Cortesia maior do que a quantidade de ${l.produto}.`);
+      }
+    if (d.tipo === "valor" && d.valorCentavos! > c.itensCentavos) throw new ErroDeRegra("dados_invalidos", "O desconto é maior do que a conta.");
+    const novo = d.tipo === "nenhum" ? 0 : montarDesconto(d.tipo, { porcento: d.porcento ?? null, valor: d.valorCentavos ?? null, itens: d.itens ?? null }, c.linhas, c.itensCentavos, d.motivo, autorizou.nome).centavos;
+    const base = c.itensCentavos - novo;
+    const novoTotal = base + parteEmCentavos(base, c.servicoPorcento);
+    if (novoTotal < c.pagoCentavos) throw new ErroDeRegra("conflito", `Já foram pagos ${reais(c.pagoCentavos)}: o total não pode ficar abaixo disso. Estorne um pagamento antes.`);
+    await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, valor_centavos, itens, motivo, autorizado_por, chave, por)
+      VALUES (${d.pedidoId}, ${d.tipo}, ${d.porcento ?? null}, ${d.valorCentavos ?? null}, ${d.itens ? JSON.stringify(d.itens) : null}::jsonb,
+        ${d.motivo}, ${autorizou.id}, ${d.chave}, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "caixa.operar",
+      resultado: "permitido",
+      alvoTipo: "pedido",
+      alvoId: d.pedidoId,
+      detalhes: { operacao: "desconto", tipo: d.tipo, porcento: d.porcento ?? null, valorCentavos: d.valorCentavos ?? null, itens: d.itens ?? null, descontoCentavos: novo, motivo: d.motivo, autorizadoPor: autorizou.id },
+      ip: quem.ip,
+    });
+  });
+  return calcularConta(db, d.pedidoId);
+}
+
+// ---------------------------------------------------------------- fechar o pedido
+
+/**
+ * Fecha o pedido quando tem as duas coisas: Pago e Entregue (regra da casa). Chamado depois de cada
+ * pagamento e de cada Entregue, cada um na própria transação com o pedido travado: qualquer que seja a
+ * ordem, o último a terminar fecha. Fechado libera a mesa. Repetir não faz nada.
+ */
+export async function tentarFecharPedido(
+  db: Banco,
+  pedidoId: number,
+  porId: number,
+  acao: "pagamento.marcar_pago" | "pedidos.marcar_entregue",
+): Promise<boolean> {
+  return db.transaction().execute(async (trx) => {
+    await sql`SELECT 1 FROM pedido WHERE id = ${pedidoId} FOR UPDATE`.execute(trx);
+    if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${pedidoId}`.execute(trx)).rows.length) return false;
+    if (!(await contaQuitada(trx, pedidoId))) return false;
+    if (!(await tudoEntregue(trx, pedidoId))) return false;
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'fechado', ${porId})`.execute(trx);
+    await auditar(trx, { usuarioId: porId, acao, resultado: "permitido", alvoTipo: "pedido", alvoId: pedidoId, detalhes: { operacao: "pedido_fechado", depoisDe: acao === "pagamento.marcar_pago" ? "pago" : "entregue" } });
+    return true;
+  });
+}

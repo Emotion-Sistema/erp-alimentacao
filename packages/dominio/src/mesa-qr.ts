@@ -21,7 +21,7 @@ import { impedimentoDeVenda } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
-import { esquemaLancar, inserirItem, pedidoFechado, RODADA_RESERVADA, reservaAtiva, type ItemLancado, type LinhaDoPedido } from "./pedidos";
+import { contaQuitada, esquemaLancar, inserirItem, pedidoFechado, RODADA_RESERVADA, reservaAtiva, type ItemLancado, type LinhaDoPedido } from "./pedidos";
 import { NOME_DO_CHAMADO, MOTIVOS_DO_CHAMADO, rotuloDoCliente, type MotivoDoChamado } from "./pedidos-comum";
 import { montarComanda } from "./pedidos-consulta";
 import { calcularPrecoDoItem } from "./preco-do-item";
@@ -143,6 +143,8 @@ async function sessaoDoCelular(db: Banco, qrId: number, segredo: unknown): Promi
       SELECT s.id, s.numero, s.nome, s.pedido_id FROM mesa_sessao s
       WHERE s.resumo = ${resumo(segredo)} AND s.mesa_qr_id = ${qrId}
         AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = s.pedido_id)
+        -- Conta paga (RC-21): o celular sai da mesa na hora (o estorno do caixa traz de volta).
+        AND coalesce((SELECT c.tipo FROM pedido_conta_evento c WHERE c.pedido_id = s.pedido_id ORDER BY c.id DESC LIMIT 1), '') <> 'quitada'
         AND NOT EXISTS (SELECT 1 FROM mesa_sessao_evento e WHERE e.sessao_id = s.id AND e.tipo = 'removida')`.execute(db)
   ).rows[0];
   return s ? { id: s.id, numero: s.numero, nome: s.nome, pedidoId: s.pedido_id } : null;
@@ -168,6 +170,8 @@ export type MesaPublica = {
   mesa: string;
   /** Há comanda aberta pelo atendente (só então dá para marcar). */
   aberta: boolean;
+  /** A conta da mesa acabou de ser paga (o celular sai da mesa; RC-21). */
+  contaPaga?: boolean;
   /** Este celular na comanda (nulo: ainda não entrou). */
   eu: { numero: number; rotulo: string; encerrou: boolean; chamou: MotivoDoChamado | null } | null;
   cardapio: ItemDoCardapio[];
@@ -190,6 +194,8 @@ export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknow
   const pedidoId = await comandaAbertaDaMesa(db, m.unidadeId, m.mesa);
   const vazio = { mesa: m.nome, aberta: pedidoId !== null, eu: null, cardapio, naComanda: [], naCozinha: [], previsoes: [], servicoPorcento: 0, totalDaMesaCentavos: 0, meuTotalCentavos: 0 };
   if (pedidoId === null) return vazio;
+  // Conta paga (RC-21): para o celular, a mesa já fechou.
+  if (await contaQuitada(db, pedidoId)) return { ...vazio, aberta: false, contaPaga: true };
   const s = await sessaoDoCelular(db, m.qrId, segredo);
   if (!s || s.pedidoId !== pedidoId) return vazio;
   const c = await montarComanda(db, null, pedidoId, { semAberta: true });
@@ -275,6 +281,7 @@ export async function entrarNaMesa(db: Banco, codigo: unknown, dados: unknown, s
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`pedido_mesa:${m.unidadeId}:${m.mesa}`}))`.execute(trx);
     const pedidoId = await comandaAbertaDaMesa(trx, m.unidadeId, m.mesa);
     if (pedidoId === null) throw new ErroDeRegra("conflito", "A mesa ainda não foi aberta. Chame o atendente.");
+    if (await contaQuitada(trx, pedidoId)) throw new ErroDeRegra("conflito", "A conta desta mesa já foi paga. Chame o atendente.");
     const ja = await sessaoDoCelular(trx, m.qrId, segredoAtual);
     if (ja && ja.pedidoId === pedidoId) return { segredo: segredoAtual as string, numero: ja.numero };
     const c = (
@@ -298,7 +305,8 @@ async function travarDoCelular(trx: Banco, codigo: unknown, segredo: unknown): P
   const s0 = await sessaoDoCelular(trx, m.qrId, segredo);
   if (!s0) throw new ErroDeRegra("nao_autenticado", SAIU_DA_MESA);
   const p = (await sql<Omit<LinhaDoPedido, "fechado">>`SELECT id, unidade_id, canal FROM pedido WHERE id = ${s0.pedidoId} FOR UPDATE`.execute(trx)).rows[0]!;
-  if ((await pedidoFechado(trx, p.id)) || (await removida(trx, s0.id))) throw new ErroDeRegra("nao_autenticado", SAIU_DA_MESA);
+  // Conta paga (RC-21): os celulares saem da mesa na hora.
+  if ((await pedidoFechado(trx, p.id)) || (await contaQuitada(trx, p.id)) || (await removida(trx, s0.id))) throw new ErroDeRegra("nao_autenticado", SAIU_DA_MESA);
   return { s: s0, p: { ...p, fechado: false }, unidadeId: m.unidadeId, mesa: m.nome };
 }
 
