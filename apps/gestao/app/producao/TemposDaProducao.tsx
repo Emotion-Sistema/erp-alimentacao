@@ -109,7 +109,7 @@ export function TemposDaProducao() {
           <div className="balcao-chips" role="group" aria-label="Período">
             {PERIODOS.map((d) => (
               <button key={d} type="button" className="balcao-chip" aria-pressed={dias === d} onClick={() => setDias(d)}>
-                {d === 1 ? "Hoje e ontem" : `Últimos ${d} dias`}
+                {d === 1 ? "Últimas 24 horas" : `Últimos ${d} dias`}
               </button>
             ))}
           </div>

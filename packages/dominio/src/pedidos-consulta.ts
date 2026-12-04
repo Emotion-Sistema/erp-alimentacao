@@ -77,7 +77,7 @@ export async function verPedido(db: Banco, ator: Ator | null, pedidoId: unknown)
  * A comanda montada. Com `quem`, confere unidade e pedido fechado; sem (página da mesa, RC-20),
  * quem chama já conferiu o código da mesa e a sessão do celular.
  */
-export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number | null }) | null, pedidoId: unknown): Promise<ComandaDoPedido> {
+export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number | null }) | null, pedidoId: unknown, opcoes: { semAberta?: boolean } = {}): Promise<ComandaDoPedido> {
   const pid = z.number().int().positive().max(2_147_483_647).safeParse(pedidoId);
   if (!pid.success) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   const p = (
@@ -110,7 +110,7 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
   const entregas = rodadas.some((r) => r.estado === "enviada") ? await entregasDoPedido(db, p.id) : new Map();
   const areaDoProduto = await areasDosProdutos(db, itens.map((i) => i.produto_id));
   // Previsão de tempo (E16): de cada rodada na produção e de enviar a aberta agora.
-  const estimativas = p.fechado ? null : await estimativasDoPedido(db, p.unidade_id, p.id);
+  const estimativas = p.fechado ? null : await estimativasDoPedido(db, p.unidade_id, p.id, opcoes);
   for (const r of rodadas) {
     const lista: ItemDaComanda[] = [];
     for (const i of itens.filter((x) => x.rodada_id === r.id)) {

@@ -192,7 +192,7 @@ export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknow
   if (pedidoId === null) return vazio;
   const s = await sessaoDoCelular(db, m.qrId, segredo);
   if (!s || s.pedidoId !== pedidoId) return vazio;
-  const c = await montarComanda(db, null, pedidoId);
+  const c = await montarComanda(db, null, pedidoId, { semAberta: true });
   const eu = c.clientes.find((x) => x.sessaoId === s.id);
   const rotulo = (i: { sessaoId: number | null; origem: string }) =>
     i.sessaoId === s.id ? "Você" : i.sessaoId ? (c.clientes.find((x) => x.sessaoId === i.sessaoId)?.rotulo ?? "Outro cliente") : "Atendente";

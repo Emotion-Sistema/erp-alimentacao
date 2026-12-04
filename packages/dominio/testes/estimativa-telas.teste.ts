@@ -19,6 +19,8 @@ import {
   gerarQrDaMesa,
   lancarItem,
   relatorioDosTempos,
+  montarEstimativa,
+  previsaoNaTela,
   salvarCategoria,
   salvarProduto,
   salvarTipoDeProducao,
@@ -114,6 +116,23 @@ describe("comanda do atendente", () => {
   });
 });
 
+describe("piorou: pelo tempo real, não pela faixa arredondada", () => {
+  it("a faixa sobe 5 min mas o tempo sobe 4: não piorou; sobe 5 de verdade: piorou", () => {
+    const envio = new Date("2026-12-04T20:00:00Z");
+    const conta = (s: number) => ({ tipos: [], areas: [{ area: "cozinha" as const, prontoS: s, etapaS: 0, totalS: s }], embalagemS: 0, prontoS: s });
+    // Prometido no envio: pronto em 12 min (faixa até 15).
+    const prometido = { previstoPara: new Date(envio.getTime() + 15 * 60_000).toISOString(), prontaEm: new Date(envio.getTime() + 12 * 60_000).toISOString() };
+    // Agora (envio): 16 min, faixa até 20 (subiu 5), tempo real subiu 4.
+    const quase = previsaoNaTela(montarEstimativa(envio, conta(16 * 60), 0), prometido, 300);
+    expect(quase.texto).toBe("10 a 20 min");
+    expect(quase.piorou).toBe(false);
+    const piorou = previsaoNaTela(montarEstimativa(envio, conta(17 * 60), 0), prometido, 300);
+    expect(piorou.piorou).toBe(true);
+    // Pronta não piora.
+    expect(previsaoNaTela(montarEstimativa(envio, { tipos: [], areas: [], embalagemS: 0, prontoS: 0 }, 0), prometido, 300).piorou).toBe(false);
+  });
+});
+
 describe("página da mesa (QR)", () => {
   it("o cliente vê faixa, horário e quantos pedidos na frente, e a etapa de cada item; sem nomes nem dados internos", async () => {
     const l = await loja();
@@ -133,6 +152,12 @@ describe("página da mesa (QR)", () => {
     // Nada interno: sem nome de tipo, capacidade, conta ou funcionário.
     const texto = JSON.stringify(v.previsoes);
     for (const proibido of ["Chapa", "capacidade", "conta", "areas", atendente.nome ?? "§"]) expect(texto).not.toContain(proibido);
+    // Outro pedido passa na frente por prioridade: a previsão da mesa mudou.
+    const urg = await abrirPedido(db, l.atendente, { tipo: "balcao", nome: "Cliente Teste" });
+    await enviar(l.atendente, urg.pedidoId, [{ produtoId: l.burger, quantidade: 1 }]);
+    const tablet = await tabletGeral(l);
+    await sql`INSERT INTO pedido_prioridade (pedido_id, ligada, por, estacao_id) VALUES (${urg.pedidoId}, true, ${(await atorDoCargo(db, "cozinheira")).usuarioId}, ${tablet.id})`.execute(db);
+    expect((await verMesaPublica(db, codigo, segredo)).previsoes[0]!.mudou).toBe(true);
     // Sem o segredo do celular, nada de previsão.
     expect((await verMesaPublica(db, codigo, null)).previsoes).toEqual([]);
   });
@@ -171,6 +196,11 @@ describe("prometido x realizado", () => {
     expect(rel.piores).toHaveLength(1);
     expect(rel.piores[0]!.atrasoMin).toBe(12);
     expect(rel.piores[0]!.rotulo).not.toContain(atendente.nome ?? "§");
+    // Sugestão para o cadastro: só com o tempo medido desta loja (outra loja mediu 25 min, aqui nada).
+    const outra = await loja();
+    await sql`INSERT INTO produto_tempo_medido (unidade_id, produto_id, segundos, amostras) VALUES (${outra.u}, ${l.burger}, 1500, 25)`.execute(db);
+    expect((await relatorioDosTempos(db, l.gerente, { dias: 1 })).sugestoes.map((x) => x.produtoId)).not.toContain(l.burger);
+    expect((await relatorioDosTempos(db, outra.gerente, { dias: 1 })).sugestoes.find((x) => x.produtoId === l.burger)).toMatchObject({ cadastroMin: 10, medidoS: 1500, amostras: 25 });
     expect((await erroDe(relatorioDosTempos(db, l.atendente, { dias: 1 }))).codigo).toBe("sem_permissao");
     expect((await erroDe(relatorioDosTempos(db, l.gerente, { dias: 0 }))).codigo).toBe("dados_invalidos");
     expect((await erroDe(relatorioDosTempos(db, l.gerente, { dias: 7, extra: 1 }))).codigo).toBe("dados_invalidos");

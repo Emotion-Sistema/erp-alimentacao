@@ -285,7 +285,7 @@ export type EstimativasDoPedido = {
 };
 
 /** As estimativas de um pedido. Sem conferir permissão: quem chama já conferiu (comanda, página da mesa). */
-export async function estimativasDoPedido(db: Banco, unidadeId: number, pedidoId: number): Promise<EstimativasDoPedido> {
+export async function estimativasDoPedido(db: Banco, unidadeId: number, pedidoId: number, opcoes: { semAberta?: boolean } = {}): Promise<EstimativasDoPedido> {
   const p = (await sql<{ tipo: string; canal: "loja" | "delivery" }>`SELECT tipo, canal FROM pedido WHERE id = ${pedidoId} AND unidade_id = ${unidadeId}`.execute(db)).rows[0];
   if (!p) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   const c = await lerCenario(db, unidadeId);
@@ -295,7 +295,8 @@ export async function estimativasDoPedido(db: Banco, unidadeId: number, pedidoId
     const e = estimarRodadaNoCenario(c, id, retirada);
     if (e) rodadas[id] = e;
   }
-  const unidades = await unidadesDaRodadaAberta(db, pedidoId, p.canal, unidadeId);
+  // A página da mesa não mostra o "se enviar agora": não calcula.
+  const unidades = opcoes.semAberta ? [] : await unidadesDaRodadaAberta(db, pedidoId, p.canal, unidadeId);
   const seEnviarAgora = unidades.length ? preverNoCenario(c, unidades, retirada) : null;
   const prometido: EstimativasDoPedido["prometido"] = {};
   const r = await sql<{ rodada_id: number; previsto_para: Date; faixa_de: number; faixa_ate: number; ultima: Date | null; pronta_em: Date }>`
@@ -754,7 +755,7 @@ export async function relatorioDosTempos(db: Banco, ator: Ator | null, dados: un
     await sql<{ produto_id: number; produto: string; cadastro_min: number; medido_s: number; amostras: number }>`
       SELECT p.id AS produto_id, p.nome AS produto, p.tempo_preparo_min AS cadastro_min, m.segundos AS medido_s, m.amostras
       FROM produto p
-      JOIN LATERAL (SELECT x.segundos, x.amostras FROM produto_tempo_medido x WHERE x.produto_id = p.id AND x.dia_semana IS NULL AND x.turno_id IS NULL ORDER BY x.id DESC LIMIT 1) m ON true
+      JOIN LATERAL (SELECT x.segundos, x.amostras FROM produto_tempo_medido x WHERE x.unidade_id = ${quem.unidadeId} AND x.produto_id = p.id AND x.dia_semana IS NULL AND x.turno_id IS NULL ORDER BY x.id DESC LIMIT 1) m ON true
       WHERE p.ativo AND p.tempo_preparo_min IS NOT NULL AND m.segundos IS NOT NULL
         AND abs(m.segundos - p.tempo_preparo_min * 60) >= p.tempo_preparo_min * 60 * 0.2
       ORDER BY abs(m.segundos - p.tempo_preparo_min * 60) DESC, p.nome LIMIT 30`.execute(db)
