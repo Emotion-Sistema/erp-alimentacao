@@ -69,3 +69,4 @@ validade, vencido bloqueado sozinho. Não mexe no RC-01; cada item é só leitur
 - E14/E16: mostrar ao cliente da mesa as etapas do preparo.
 - E17: dividir a conta por cliente da mesa (ordem "Cliente N" já gravada) e derrubar o celular quando a conta for paga.
 - Segurança: papel do banco só da loja (hoje a loja usa `erp_app`, que alcança todas as tabelas), com acesso só às tabelas da mesa e do pedido.
+- Chamado pela mesa: limitar a um aviso por celular a cada poucos minutos (hoje trocar o motivo gera aviso novo).
