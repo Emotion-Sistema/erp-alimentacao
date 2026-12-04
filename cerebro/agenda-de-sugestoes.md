@@ -21,7 +21,7 @@ Detalhe de cada uma: `docs/requisitos/RC-07-sugestoes-no-dia-a-dia.md`.
 | 3 | S3 | Cardápio impresso em PDF | Logo depois da E25 (precisa da foto no produto) | pendente |
 | 3 | S10 | Proposta em PDF para empresas | Logo depois da E25.3 (Para empresas) | pendente |
 | 4 | S1 | Alergênicos calculados da ficha | Logo depois da E08 (fichas técnicas) | **feita** em 24/11/2026 (PR 127, migração 0020, decisão 0026). Lista inicial e "quem marca" a confirmar com o responsável e um nutricionista. Falta, junto do cardápio público (site/delivery): mostrar os selos lá com `alergenicosDoProduto` e o aviso ao gerente de prato "em conferência" |
-| 5 | S5 | Cardápio por QR Code na mesa | **Absorvida pela ideia nº 11 (RC-20)**: a comanda pela mesa entra na E13; a geração dos QR pelo mapa de mesas, na E17 | pendente |
+| 5 | S5 | Cardápio por QR Code na mesa | **Absorvida pela ideia nº 11 (RC-20)**: a comanda pela mesa e a geração dos QR pelo mapa de mesas entraram na E13 (04/12/2026) | feito |
 | 5 | S6 | Reserva de mesa e do espaço | Logo depois da E17 | pendente |
 | 5 | S8 | QR Code de avaliação no recibo | Logo depois da E17 (e S4 feito) | pendente |
 | 6 | S12 | Clube E-MOTION (pontos) | **Antecipado e ampliado pela ideia nº 12 (RC-21):** conta do cliente na E26; Clube (desconto pelo app, pontos, presentes) logo depois da E26 | pendente |
@@ -63,3 +63,10 @@ validade, vencido bloqueado sozinho. Não mexe no RC-01; cada item é só leitur
 - Acessibilidade: teste de Escape/foco no popup da mesa (foco inicial antes do conteúdo existir), aria-current do
   botão grande "Novo pedido" no celular, `aria-label` em span da comanda, alvo de 44 px no link "Escolher a mesa".
 - Foto do produto: liberada para quem lança pedido (`pedidos.lancar`), 25/11/2026.
+
+## Da E13 parte 3 (revisor, 04/12/2026)
+- Página da mesa: foto e alérgenos dos itens (hoje só nome e preço).
+- E14/E16: mostrar ao cliente da mesa as etapas do preparo.
+- E17: dividir a conta por cliente da mesa (ordem "Cliente N" já gravada) e derrubar o celular quando a conta for paga.
+- Segurança: papel do banco só da loja (hoje a loja usa `erp_app`, que alcança todas as tabelas), com acesso só às tabelas da mesa e do pedido.
+- Chamado pela mesa: limitar a um aviso por celular a cada poucos minutos (hoje trocar o motivo gera aviso novo).
