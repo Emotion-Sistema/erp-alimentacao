@@ -48,8 +48,8 @@ describe("a conta exata (sem banco)", () => {
     };
     for (let k = 0; k < 10000; k++) {
       const total = aleatorio(10_000_000);
-      const pesos: number[] = Array.from({ length: 1 + aleatorio(12) }, () => aleatorio(5) === 0 ? 0 : 1 + aleatorio(10000));
-      if (pesos.every((p) => p === 0)) pesos[0] = 1;
+      const pesos: number[] = Array.from({ length: 1 + aleatorio(12) }, (): number => (aleatorio(5) === 0 ? 0 : 1 + aleatorio(10000)));
+      if (!pesos.some((p) => p > 0)) pesos[0] = 1;
       const partes = repartir(total, pesos);
       expect(partes.reduce((a, b) => a + b, 0)).toBe(total);
       expect(partes.every((p, i) => p >= 0 && (pesos[i] === 0 ? p === 0 : true))).toBe(true);
