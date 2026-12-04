@@ -20,12 +20,13 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao, Icone, Selo } from "@erp/interface";
 import { vendavel, type ItemDoCardapio } from "@erp/dominio/cardapio";
-import { tituloDoPedido, type ComandaDoPedido, type ItemDaComanda } from "@erp/dominio/pedidos";
+import { tituloDoPedido, type ClienteNaMesa, type ComandaDoPedido, type ItemDaComanda } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { Campo } from "../../Campo";
 import { chamarComRepeticao, novaChave } from "../acoes-do-pedido";
 import { AlterarItem, type Alteracao } from "./AlterarItem";
+import { ClientesDaMesa, ConferirCliente } from "./ClientesDaMesa";
 import { EscolherItem, type ItemEscolhido } from "./EscolherItem";
 
 /** Texto do selo de cada situação (nulo = sem selo). */
@@ -39,6 +40,8 @@ export function textoDaSituacao(p: Pick<ItemDoCardapio, "situacao" | "voltaAs">)
 
 const ATUALIZAR_CARDAPIO_MS = 30_000;
 const ATUALIZAR_COMANDA_MS = 10_000;
+/** Com clientes pelo QR na mesa, a comanda muda sozinha: olha mais vezes. */
+const ATUALIZAR_COM_CLIENTES_MS = 2_000;
 const PODE_LIBERAR = "O supervisor ou o gerente pode liberar com a senha.";
 
 const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
@@ -80,6 +83,11 @@ export function NovoPedido({
   const [alterando, setAlterando] = useState<{ item: ItemDaComanda; chave: string } | null>(null);
   const [erroAlterar, setErroAlterar] = useState("");
   const [desistindo, setDesistindo] = useState(false);
+  /** Itens de cliente que ainda está marcando pelo QR que o atendente marcou para ir agora. */
+  const [agoraMesmo, setAgoraMesmo] = useState<Set<number>>(new Set());
+  const [conferindo, setConferindo] = useState<number | null>(null);
+  /** O que o último Enviar tentou mandar (para "Liberar e enviar" repetir o mesmo). */
+  const ultimoEnvio = useRef<number[]>([]);
   const router = useRouter();
   /** A chave do "abrir" é criada uma vez por tela: repetir cai no mesmo pedido. */
   const chaveAbrir = useRef(novaChave("abrir"));
@@ -101,6 +109,8 @@ export function NovoPedido({
       clearInterval(relogio);
     };
   }, []);
+
+  const temClientes = (comanda?.clientes.length ?? 0) > 0;
 
   const recarregar = useCallback(async (id: number) => {
     const r = await chamar<ComandaDoPedido>(`/api/pedidos/comanda?id=${id}`);
@@ -129,9 +139,9 @@ export function NovoPedido({
   useEffect(() => {
     if (pedidoId === null) return;
     void recarregar(pedidoId);
-    const relogio = setInterval(() => void recarregar(pedidoId), ATUALIZAR_COMANDA_MS);
+    const relogio = setInterval(() => void recarregar(pedidoId), temClientes ? ATUALIZAR_COM_CLIENTES_MS : ATUALIZAR_COMANDA_MS);
     return () => clearInterval(relogio);
-  }, [pedidoId, recarregar]);
+  }, [pedidoId, recarregar, temClientes]);
 
   const produtos = cardapio ?? [];
   const categorias = produtos.map((p) => p.categoria).filter((c, i, l) => l.findIndex((x) => x.id === c.id) === i);
@@ -142,13 +152,22 @@ export function NovoPedido({
   const aberta = comanda?.rodadas.find((r) => r.estado !== "enviada") ?? null;
   const enviadas = comanda?.rodadas.filter((r) => r.estado === "enviada") ?? [];
   const naComanda = aberta?.itens ?? [];
-  // Com um item só não há caixa "Enviar agora": ele vai (senão a tela travaria sem poder enviar).
-  const vaoAgora = naComanda.length === 1 ? naComanda : naComanda.filter((i) => !depois.has(i.id));
+  const clientes = comanda?.clientes ?? [];
+  const clienteDe = (i: ItemDaComanda): ClienteNaMesa | null => (i.sessaoId === null ? null : (clientes.find((c) => c.sessaoId === i.sessaoId) ?? null));
+  /** Item de cliente que ainda está marcando (não tocou Encerrei): por padrão fica para depois. */
+  const marcando = (i: ItemDaComanda) => {
+    const c = clienteDe(i);
+    return !!c && !c.encerrou;
+  };
+  const comCaixa = naComanda.length > 1 || naComanda.some(marcando);
+  const vaiAgora = (i: ItemDaComanda) => (marcando(i) ? agoraMesmo.has(i.id) : !depois.has(i.id));
+  // Com um item só (que não é de cliente marcando) não há caixa "Enviar agora": ele vai.
+  const vaoAgora = comCaixa ? naComanda.filter(vaiAgora) : naComanda;
   const comProblema = vaoAgora.find((i) => i.problema);
   // Com um item só não há caixa: a marcação antiga não pode voltar sozinha quando entrar outro item.
   useEffect(() => {
-    if (naComanda.length <= 1) setDepois((d) => (d.size ? new Set() : d));
-  }, [naComanda.length]);
+    if (!comCaixa) setDepois((d) => (d.size ? new Set() : d));
+  }, [comCaixa]);
   const titulo = comanda ? tituloDoPedido(comanda) : mesa ? mesa.nome : "Novo pedido";
   const contas = comanda?.contas ?? { itens: 0, servico: 0, total: 0, quantidade: 0 };
   const precisaDoTipo = !mesa && pedidoId === null;
@@ -266,10 +285,11 @@ export function NovoPedido({
     });
   }
 
-  async function enviar(comLiberacao?: { login: string; senha: string }) {
+  async function enviar(comLiberacao?: { login: string; senha: string }, so?: number[]) {
     if (!aberta || pedidoId === null) return;
-    const ids = vaoAgora.map((i) => i.id);
+    const ids = comLiberacao ? ultimoEnvio.current : (so ?? vaoAgora.map((i) => i.id));
     if (!ids.length) return;
+    ultimoEnvio.current = ids;
     await executar(async () => {
       const r = await chamarComRepeticao<Envio>("/api/pedidos/enviar", {
         pedidoId,
@@ -283,7 +303,9 @@ export function NovoPedido({
       if (r.ok && r.dados) {
         setEnviado(r.dados);
         setDepois(new Set());
+        setAgoraMesmo(new Set());
         setLiberar(null);
+        setConferindo(null);
         return null;
       }
       if (r.mensagem.includes(PODE_LIBERAR)) setLiberar((l) => l ?? { login: "", senha: "" });
@@ -409,6 +431,9 @@ export function NovoPedido({
             </p>
           </div>
         )}
+        {pedidoId !== null && clientes.length > 0 && !fechado && (
+          <ClientesDaMesa pedidoId={pedidoId} clientes={clientes} itens={naComanda} ocupado={ocupado} aoConferir={setConferindo} aoMudar={() => void recarregar(pedidoId)} />
+        )}
         <div className="np-itens" data-testid="comanda-itens">
           {carregandoComanda && <p className="np-vazio">Carregando a comanda…</p>}
           {enviadas.map((r) => (
@@ -467,8 +492,10 @@ export function NovoPedido({
                     </button>
                   </span>
                   <span className="np-item__cada">{i.unitarioCentavos === null ? "" : `${textoDosCentavos(i.unitarioCentavos)} cada`}</span>
-                  {(i.detalhe.length > 0 || i.observacao) && (
-                    <span className="np-item__detalhe">{[...i.detalhe, i.observacao ? `Obs.: ${i.observacao}` : null].filter(Boolean).join(". ")}</span>
+                  {(i.detalhe.length > 0 || i.observacao || i.sessaoId !== null) && (
+                    <span className="np-item__detalhe">
+                      {[i.sessaoId !== null ? `Do cliente: ${clienteDe(i)?.rotulo ?? "saiu da mesa"}` : null, ...i.detalhe, i.observacao ? `Obs.: ${i.observacao}` : null].filter(Boolean).join(". ")}
+                    </span>
                   )}
                   {i.problema && <span className="np-item__aviso">{i.problema} Tire da comanda.</span>}
                   <span className="np-item__acoes">
@@ -485,19 +512,21 @@ export function NovoPedido({
                     >
                       {i.observacao ? "Mudar observação" : "Observação"}
                     </button>
-                    {naComanda.length > 1 && (
+                    {comCaixa && (
                       <label className="np-item__agora">
                         <input
                           type="checkbox"
-                          checked={!depois.has(i.id)}
-                          onChange={(e) =>
-                            setDepois((d) => {
+                          checked={vaiAgora(i)}
+                          onChange={(e) => {
+                            const mexer = (d: Set<number>, tirar: boolean) => {
                               const n = new Set(d);
-                              if (e.target.checked) n.delete(i.id);
+                              if (tirar) n.delete(i.id);
                               else n.add(i.id);
                               return n;
-                            })
-                          }
+                            };
+                            if (marcando(i)) setAgoraMesmo((d) => mexer(d, !e.target.checked));
+                            else setDepois((d) => mexer(d, e.target.checked));
+                          }}
                         />
                         Enviar agora
                       </label>
@@ -601,6 +630,18 @@ export function NovoPedido({
         </Botao>
       </div>
 
+      {conferindo !== null && clientes.some((c) => c.sessaoId === conferindo) && (
+        <ConferirCliente
+          cliente={clientes.find((c) => c.sessaoId === conferindo)!}
+          itens={naComanda.filter((i) => i.sessaoId === conferindo)}
+          todos={naComanda.length}
+          ocupado={ocupado || !!comProblema}
+          erro={erro}
+          aoEnviarDele={(ids) => void enviar(undefined, ids)}
+          aoEnviarTudo={() => void enviar(undefined, naComanda.map((i) => i.id))}
+          aoFechar={() => setConferindo(null)}
+        />
+      )}
       {alterando && (
         <AlterarItem item={alterando.item} ocupado={ocupado} erro={erroAlterar} aoConfirmar={(a) => void confirmarAlteracao(a)} aoFechar={() => setAlterando(null)} />
       )}

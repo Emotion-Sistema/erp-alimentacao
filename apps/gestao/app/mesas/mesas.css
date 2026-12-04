@@ -104,6 +104,16 @@
   font-size: 0.65625rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
 }
 .casca .mesas-pop__acao { width: 100%; text-decoration: none; }
+.mesas-qr { display: flex; flex-direction: column; gap: var(--espaco-2); margin-top: var(--espaco-3); }
+.mesas-qr__figura { align-self: center; width: 220px; }
+.mesas-qr__nome { margin: 0; text-align: center; font-weight: 600; }
+.mesas-qr__link { margin: 0; font-size: 0.75rem; color: var(--cor-texto-suave); overflow-wrap: anywhere; text-align: center; }
+@media print {
+  body * { visibility: hidden; }
+  .mesas-qr, .mesas-qr * { visibility: visible; }
+  .mesas-qr { position: fixed; inset: 0; align-items: center; justify-content: center; }
+  .mesas-qr .erp-botao { display: none; }
+}
 
 @media (max-width: 40rem) {
   .mesas-zona { padding: var(--espaco-3); }
