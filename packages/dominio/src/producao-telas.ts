@@ -157,6 +157,8 @@ async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tipos?: nu
     LEFT JOIN LATERAL (SELECT x.id, x.estacao_id, x.em FROM valem x WHERE x.ticket_item_id = i.id ORDER BY x.id DESC LIMIT 1) u ON true
     WHERE p.unidade_id = ${unidadeId}
       AND t.criado_em > now() - make_interval(hours => ${JANELA_HORAS})
+      -- Pedido encerrado (entregue e pago, ou cancelado inteiro) sai das telas.
+      AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
       ${filtro.tipos ? sql`AND t.tipo_producao_id = ANY(${filtro.tipos}::int[])` : sql``}
       ${filtro.area ? sql`AND tp.area = ${filtro.area}` : sql``}
       ${filtro.pedidoId !== undefined ? sql`AND p.id = ${filtro.pedidoId}` : sql``}
@@ -408,7 +410,7 @@ export async function avisarParados(db: Banco, opcoes: { agora?: Date } = {}): P
       WHERE t.criado_em > ${agora}::timestamptz - make_interval(hours => ${JANELA_HORAS})
         AND t.criado_em < ${agora}::timestamptz - make_interval(secs => ${PARADO_DEPOIS_S})
         AND NOT EXISTS (SELECT 1 FROM producao_ticket_parado x WHERE x.ticket_id = t.id)
-        AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id AND f.situacao = 'cancelado')
+        AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
         AND coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) < pi.quantidade
         AND NOT EXISTS (
           SELECT 1 FROM producao_item_evento e WHERE e.ticket_item_id = i.id AND e.situacao <> 'desfeito'

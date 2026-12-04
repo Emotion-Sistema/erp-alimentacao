@@ -244,6 +244,60 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
   background: var(--cor-superficie); border: 1px solid var(--cor-borda-suave); border-radius: var(--raio-grande);
 }
 .estacao__centro > :last-child { margin-bottom: 0; }
+
+/* ---------- Telas da produção no tablet (E14; RC-10 §3: cores por situação e tempo) ---------- */
+.producao { margin: var(--espaco-4) 0; display: grid; gap: var(--espaco-3); }
+.producao__cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-3); }
+.producao__cab h2 { margin: 0; }
+.producao__dica { margin: 0; color: var(--cor-texto-suave); }
+.producao__vazio { padding: var(--espaco-6); text-align: center; color: var(--cor-texto-suave); background: var(--cor-superficie); border-radius: var(--raio-grande); }
+/* Fixo no rodapé: some no primeiro toque sem empurrar os botões no meio do toque. */
+.producao__sem-som {
+  position: fixed; z-index: 6; left: 50%; bottom: var(--espaco-4); transform: translateX(-50%); max-width: calc(100vw - 2 * var(--espaco-4));
+  box-shadow: var(--sombra-2);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-3); padding: var(--espaco-2) var(--espaco-3);
+  background: color-mix(in srgb, var(--cor-atencao) 18%, var(--cor-cartao)); border: 1px solid var(--cor-atencao); border-radius: var(--raio);
+  font-weight: var(--peso-forte);
+}
+.producao__sem-conexao {
+  position: sticky; top: 0; z-index: 5; display: grid; gap: var(--espaco-1); padding: var(--espaco-4) var(--espaco-5);
+  background: var(--cor-perigo); color: var(--cor-primaria-texto); border-radius: var(--raio-grande); font-size: 1.25rem;
+}
+.producao__sem-conexao strong { font-size: 1.6rem; }
+.producao__cartoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--espaco-4); align-items: start; }
+.producao__cartoes > li { margin: 0; }
+.producao-cartao {
+  display: grid; gap: var(--espaco-3); padding: var(--espaco-4); background: var(--cor-cartao);
+  border: 1px solid var(--cor-borda-suave); border-top: 8px solid var(--cor-borda); border-radius: var(--raio-grande); box-shadow: var(--sombra-1);
+}
+.producao-cartao--amarelo { border-top-color: var(--cor-atencao); }
+.producao-cartao--vermelho { border-top-color: var(--cor-perigo); }
+.producao-cartao--pronto { border-top-color: var(--cor-sucesso); background: color-mix(in srgb, var(--cor-sucesso) 8%, var(--cor-cartao)); }
+.producao-cartao__cab { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--espaco-2) var(--espaco-3); }
+.producao-cartao__rotulo { font-size: 1.5rem; }
+.producao-cartao__tipo { font-weight: var(--peso-forte); color: var(--cor-texto-suave); }
+.producao-cartao__hora { margin-left: auto; color: var(--cor-texto-suave); font-variant-numeric: tabular-nums; }
+.producao-cartao__itens { display: grid; gap: var(--espaco-2); }
+.producao-cartao__tudo { width: 100%; }
+.producao-item {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2);
+  margin: 0; padding: var(--espaco-3); border-radius: var(--raio); border-left: 8px solid var(--cor-borda);
+  background: var(--cor-superficie);
+}
+.producao-item__texto { display: grid; gap: 2px; min-width: 0; flex: 1 1 160px; }
+.producao-item__nome { font-size: 1.3rem; overflow-wrap: anywhere; }
+.producao-item__situacao { display: flex; flex-wrap: wrap; gap: 2px var(--espaco-3); font-weight: var(--peso-forte); }
+.producao-item__relogio { font-weight: normal; font-variant-numeric: tabular-nums; }
+.producao-item__tirado { font-weight: var(--peso-forte); color: var(--cor-perigo); }
+.producao-item__botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.producao-item--branco { border-left-color: var(--cor-borda); background: var(--cor-cartao); }
+.producao-item--azul { border-left-color: var(--cor-info); background: color-mix(in srgb, var(--cor-info) 10%, var(--cor-cartao)); }
+.producao-item--verde { border-left-color: var(--cor-sucesso); background: color-mix(in srgb, var(--cor-sucesso) 12%, var(--cor-cartao)); }
+.producao-item--amarelo { border-left-color: var(--cor-atencao); background: color-mix(in srgb, var(--cor-atencao) 22%, var(--cor-cartao)); }
+.producao-item--vermelho { border-left-color: var(--cor-perigo); background: color-mix(in srgb, var(--cor-perigo) 18%, var(--cor-cartao)); }
+.producao-item--pronto { border-left-color: var(--cor-sucesso); background: color-mix(in srgb, var(--cor-sucesso) 25%, var(--cor-cartao)); }
+.producao-item--enviado, .producao-item--cancelado { border-left-color: var(--cor-borda-suave); color: var(--cor-texto-suave); }
+.producao-item--cancelado .producao-item__nome { text-decoration: line-through; }
 .grade-pessoas { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--espaco-4); }
 .grade-pessoas > li { margin: 0; }
 .pessoa {
@@ -713,3 +767,13 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
   .barra__mais-app--inicio { color: var(--cor-primaria); }
   .barra__mais-app .barra__svg { width: 22px; height: 22px; }
 }
+
+/* Estações: escolher a tela de cada tablet (E14). */
+.estacao-tela { display: grid; gap: var(--espaco-2); margin: var(--espaco-3) 0; }
+.estacao-tela p { margin: 0; }
+.estacao-tela__escolha { display: grid; gap: var(--espaco-2); margin: 0; padding: var(--espaco-3); border: 1px solid var(--cor-borda-suave); border-radius: var(--raio); }
+.estacao-tela__opcao { display: flex; align-items: flex-start; gap: var(--espaco-2); min-height: var(--alvo-toque); cursor: pointer; }
+.estacao-tela__opcao span { display: grid; }
+.estacao-tela__opcao small { color: var(--cor-texto-suave); }
+.estacao-tela__tipos { display: grid; gap: var(--espaco-1); padding-left: var(--espaco-5); }
+.estacao-tela__botoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--espaco-2); }

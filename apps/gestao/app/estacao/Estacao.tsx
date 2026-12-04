@@ -4,6 +4,7 @@ import { BotaoTelaCheia } from "../BotaoTelaCheia";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao } from "@erp/interface";
 import { chamar } from "../chamar";
+import { Producao } from "./Producao";
 
 type Pessoa = {
   id: number;
@@ -168,13 +169,6 @@ function FaixaDoTurno({
   );
 }
 
-const NOME_DA_ACAO: Record<string, string> = {
-  "producao.ver": "Ver a fila de produção",
-  "producao.operar": "Iniciar e finalizar preparos",
-  "producao.sensivel": "Registrar perda, ajuste ou item que acabou",
-  "estoque.cozinha": "Estoque da cozinha",
-};
-
 function iniciais(nome: string): string {
   const partes = nome.trim().split(/\s+/).filter(Boolean);
   return (
@@ -316,21 +310,7 @@ export function Estacao() {
 
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
 
-      <section className="estacao__centro" aria-label="Produção">
-        <h2>As telas de produção chegam na etapa E14</h2>
-        {tela.acoes.length > 0 ? (
-          <>
-            <p>O cargo ativo poderá usar:</p>
-            <ul>
-              {tela.acoes.map((a) => (
-                <li key={a}>{NOME_DA_ACAO[a] ?? a}</li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <p>Nenhuma pessoa ativa. Toque em uma foto para começar.</p>
-        )}
-      </section>
+      <Producao podeOperar={tela.acoes.includes("producao.operar")} />
 
       <section aria-label="Equipe da cozinha">
         <h2>Equipe da cozinha</h2>

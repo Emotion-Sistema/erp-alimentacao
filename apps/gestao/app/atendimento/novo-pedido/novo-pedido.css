@@ -52,6 +52,13 @@
 .np-item:last-child { border-bottom: 0; }
 .np-item b { font-size: 0.84375rem; font-weight: 600; }
 .np-item__valor { font-size: 0.8125rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Em que pé está na produção (E14): selo com a cor da etapa, igual à tela Produção. */
+.np-item__producao {
+  grid-column: 1 / -1; justify-self: start; padding: 2px 8px; border-radius: 999px;
+  background: var(--etapa-fila-fundo); color: var(--etapa-fila-texto); font-size: 0.71875rem; font-weight: var(--peso-forte);
+}
+.np-item__producao--preparo { background: var(--etapa-preparo-fundo); color: var(--etapa-preparo-texto); }
+.np-item__producao--pronto, .np-item__producao--enviado { background: var(--etapa-pronto-fundo); color: var(--etapa-pronto-texto); }
 .np-item__cada { font-size: 0.75rem; text-align: right; color: var(--cor-texto-suave); white-space: nowrap; }
 .np-qtd { display: inline-flex; align-items: center; gap: 2px; }
 .np-qtd button {

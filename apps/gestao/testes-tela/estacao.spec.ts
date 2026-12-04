@@ -33,8 +33,8 @@ test.describe("tablet da cozinha", () => {
     expect(await page.locator("body").textContent()).toContain("Entre com seu usuário");
     await page.goto("/estacao");
     await expect(page.getByRole("heading", { level: 1, name: "Cozinha 1" })).toBeVisible();
-    await expect(page.getByText("As telas de produção chegam na etapa E14")).toBeVisible();
-    await expect(page.getByText("Nenhuma pessoa ativa")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Todos os pedidos" })).toBeVisible();
+    await expect(page.getByText("Para mexer nos pedidos, toque na sua foto e digite seu código.")).toBeVisible();
 
     // Cozinheira entra com 2580.
     await tocarNaPessoa(page, "Teste cozinheira");
@@ -46,19 +46,17 @@ test.describe("tablet da cozinha", () => {
     await digitar(page, "2580");
     const aqui = page.getByRole("list", { name: "Quem está aqui" });
     await expect(aqui.getByRole("button", { name: "Teste cozinheira, ativa agora" })).toBeVisible();
-    await expect(page.getByText("Iniciar e finalizar preparos")).toBeVisible();
+    await expect(page.getByText("Para mexer nos pedidos, toque na sua foto e digite seu código.")).toHaveCount(0);
 
     // Auxiliar entra e passa a ser a ativa.
     await tocarNaPessoa(page, "Teste auxiliar cozinha");
     await digitar(page, "2580");
     await expect(aqui.getByRole("button", { name: "Teste auxiliar cozinha, ativa agora" })).toBeVisible();
     await expect(aqui.getByRole("button", { name: "Tornar Teste cozinheira a pessoa ativa" })).toBeVisible();
-    await expect(page.getByText("Registrar perda, ajuste ou item que acabou")).toHaveCount(0);
 
     // Um toque troca a ativa, sem código.
     await aqui.getByRole("button", { name: "Tornar Teste cozinheira a pessoa ativa" }).click();
     await expect(aqui.getByRole("button", { name: "Teste cozinheira, ativa agora" })).toBeVisible();
-    await expect(page.getByText("Registrar perda, ajuste ou item que acabou")).toBeVisible();
     await semEstouroDeLargura(page);
     // Tablet em pé e deitado, sem a página ficar mais larga que a tela.
     await page.setViewportSize({ width: 800, height: 1280 });

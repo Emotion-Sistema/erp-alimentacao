@@ -241,6 +241,17 @@ describe("situações do item (critérios 2, 3 e 10)", () => {
   });
 });
 
+describe("pedido encerrado", () => {
+  it("pedido fechado ou cancelado sai das telas e não aceita toque", async () => {
+    const p = await enviarPedido();
+    const t = await tablet("tudo");
+    expect(await itemNaTela(t.token, p.burgerItem)).toBeDefined();
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${p.pedidoId}, 'cancelado', ${gerente.usuarioId})`.execute(db);
+    expect(await itemNaTela(t.token, p.burgerItem)).toBeUndefined();
+    expect((await erroDe(tocarItens(db, t.token, { ticketItemIds: [p.burgerItem], para: "preparo" }))).codigo).toBe("nao_encontrado");
+  });
+});
+
 describe("desfazer", () => {
   it("o último toque, no mesmo tablet, em até 30 s; repetir não desfaz duas vezes; outro tablet, vencido ou com toque depois: recusado", async () => {
     const p = await enviarPedido();
