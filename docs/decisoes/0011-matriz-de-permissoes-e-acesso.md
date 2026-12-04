@@ -38,6 +38,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Desfazer movimento de estoque lançado errado (decisão 0027) | ✓ | ✓ | | | | | | | | |
 | **Operar o caixa** / **marcar Pago** | | | | | | ✓ / ✓ | | | | |
 | Autorizações do caixa e do atendimento | ✓ | ✓ | | ✓ | | | | | | |
+| Ajustes do caixa: terminais, limite da gaveta, lista do início do turno (E17, decisão 0038) | ✓ | ✓ | | | | | | | | |
 | Organizar motoboys | ✓ | ✓ | | | | ✓ | | | | |
 | **Entregas próprias** | | | | | | | | | ✓ | |
 | Financeiro, faturamento, fechamentos do caixa | ✓ | | ✓ | | | | | | | |

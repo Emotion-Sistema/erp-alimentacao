@@ -17,7 +17,8 @@
     "./cardapio": "./src/cardapio-comum.ts",
     "./pedidos": "./src/pedidos-comum.ts",
     "./producao": "./src/producao-comum.ts",
-    "./estimativa": "./src/estimativa-comum.ts"
+    "./estimativa": "./src/estimativa-comum.ts",
+    "./caixa": "./src/caixa-comum.ts"
   },
   "scripts": {
     "semente": "tsx src/semente.ts",

@@ -1,0 +1,442 @@
+/**
+ * Sessão de caixa (E17 parte 1; RC-13 §1 e §4; decisão 0038).
+ *
+ * - Não se recebe sem sessão aberta. Uma sessão por operador e uma por terminal (índices únicos no
+ *   banco). Abrir pede a lista de conferência do início do turno toda conferida e o fundo de troco
+ *   contado por cédula e moeda; o sistema soma. Se o fundo for diferente do que o último fechamento
+ *   deixou na gaveta daquele terminal, exige o motivo.
+ * - Sangria e suprimento: valor, motivo e autorização de um supervisor ou gerente geral da loja (login e
+ *   senha dele, outra pessoa que não o operador). Nada se apaga.
+ * - Gaveta acima do limite da casa: a tela sugere sangria, sem mostrar quanto deveria haver (o
+ *   fechamento é às cegas).
+ * - Fechar (E17): o operador conta o dinheiro sem ver o esperado e diz o que fica de troco. A
+ *   comparação, a maquininha, a justificativa e a aprovação vêm na E18.
+ * - Toque duplo e reenvio não duplicam (chave em cada ação).
+ */
+import { z } from "zod";
+import { sql, type Banco } from "@erp/banco";
+import { auditar } from "./auditoria";
+import { CHECKLIST_PADRAO, DINHEIRO, LIMITE_GAVETA_PADRAO, MAX_POR_CEDULA, reais, somarContagem, type AjustesDoCaixa, type Contagem, type SessaoDoCaixa, type SituacaoDoCaixa } from "./caixa-comum";
+import { ErroDeRegra } from "./erros";
+import { CARGOS_QUE_LIBERAM } from "./pedidos";
+import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
+
+const MAIOR_ID = 2_147_483_647;
+const MAX_CENTAVOS = 100_000_000;
+const NOME_TERMINAL_PADRAO = "Caixa 1";
+
+function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
+  const r = esquema.safeParse(dados);
+  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
+  return r.data;
+}
+
+const chave = z
+  .string({ error: "Chave inválida." })
+  .min(8, "Chave inválida.")
+  .max(100, "Chave inválida.")
+  .regex(/^[\x20-\x7e]+$/, "Chave inválida.");
+const texto = (rotulo: string, min: number, max: number) =>
+  z
+    .string({ error: `${rotulo} inválido.` })
+    .transform((s) => s.trim())
+    .pipe(
+      z
+        .string()
+        .min(min, `${rotulo}: escreva pelo menos ${min} letras.`)
+        .max(max, `${rotulo}: no máximo ${max} letras.`)
+        .refine((v) => !/\p{Cc}/u.test(v), `${rotulo} com caractere inválido.`),
+    );
+const contagem = z
+  .record(z.string(), z.number({ error: "Quantidade inválida." }).int("Quantidade inválida.").min(0, "Quantidade inválida.").max(MAX_POR_CEDULA, "Quantidade grande demais."), {
+    error: "Contagem inválida.",
+  })
+  .refine((c) => Object.keys(c).every((k) => (DINHEIRO as readonly number[]).some((v) => String(v) === k)), "Use só cédulas e moedas do real.");
+const autorizacao = z.object({ login: z.string(), senha: z.string() }, { error: "Autorização em formato inválido." }).strict();
+
+/** Contagem só com o que tem quantidade (o banco guarda assim). */
+const limpa = (c: Contagem): Record<string, number> => Object.fromEntries(Object.entries(c).filter(([, q]) => (q ?? 0) > 0)) as Record<string, number>;
+
+async function daUnidade(db: Banco, ator: Ator | null, acao: "caixa.operar" | "caixa.configurar") {
+  const quem = await exigir(db, ator, acao, { tipo: "caixa" });
+  if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
+  return { ...quem, unidadeId: quem.unidadeId };
+}
+
+// ---------------------------------------------------------------- ajustes
+
+async function configDaUnidade(db: Banco, unidadeId: number): Promise<{ limiteGavetaCentavos: number; checklist: string[] }> {
+  const r = await sql<{ limite: number; checklist: string[] }>`
+    SELECT limite_gaveta_centavos AS limite, checklist FROM caixa_config WHERE unidade_id = ${unidadeId} ORDER BY id DESC LIMIT 1`.execute(db);
+  const c = r.rows[0];
+  return c ? { limiteGavetaCentavos: c.limite, checklist: c.checklist } : { limiteGavetaCentavos: LIMITE_GAVETA_PADRAO, checklist: [...CHECKLIST_PADRAO] };
+}
+
+/** Os terminais da loja; o primeiro ("Caixa 1") nasce sozinho, com quem abriu a tela como autor. */
+async function terminaisDaUnidade(db: Banco, quem: Ator & { unidadeId: number }): Promise<{ id: number; nome: string }[]> {
+  const lista = async () =>
+    (
+      await sql<{ id: number; nome: string }>`SELECT t.id, t.nome FROM caixa_terminal t WHERE t.unidade_id = ${quem.unidadeId}
+        AND coalesce((SELECT NOT e.ativo FROM caixa_terminal_estado e WHERE e.terminal_id = t.id ORDER BY e.id DESC LIMIT 1), false) = false ORDER BY t.id`.execute(db)
+    ).rows;
+  const r = await lista();
+  // Só cria o primeiro: se a loja desativou todos, a lista fica vazia até o gerente criar outro.
+  if (r.length || (await sql`SELECT 1 FROM caixa_terminal WHERE unidade_id = ${quem.unidadeId} LIMIT 1`.execute(db)).rows.length) return r;
+  const novo = await sql<{ id: number }>`INSERT INTO caixa_terminal (unidade_id, nome, por) VALUES (${quem.unidadeId}, ${NOME_TERMINAL_PADRAO}, ${quem.usuarioId})
+    ON CONFLICT (unidade_id, lower(btrim(nome))) DO NOTHING RETURNING id`.execute(db);
+  if (novo.rows[0])
+    await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.configurar", resultado: "permitido", alvoTipo: "caixa_terminal", alvoId: novo.rows[0].id, detalhes: { nome: NOME_TERMINAL_PADRAO, automatico: true }, ip: quem.ip });
+  return lista();
+}
+
+export async function lerAjustesDoCaixa(db: Banco, ator: Ator | null): Promise<AjustesDoCaixa> {
+  const quem = await daUnidade(db, ator, "caixa.configurar");
+  const terminais = await terminaisDaUnidade(db, quem);
+  const desativados = (
+    await sql<{ id: number; nome: string }>`SELECT t.id, t.nome FROM caixa_terminal t WHERE t.unidade_id = ${quem.unidadeId}
+      AND (SELECT NOT e.ativo FROM caixa_terminal_estado e WHERE e.terminal_id = t.id ORDER BY e.id DESC LIMIT 1) ORDER BY t.id`.execute(db)
+  ).rows;
+  return { ...(await configDaUnidade(db, quem.unidadeId)), terminais, desativados };
+}
+
+const esquemaAjustes = z
+  .object({
+    limiteGavetaCentavos: z
+      .number({ error: "Limite da gaveta inválido." })
+      .int("Limite da gaveta inválido.")
+      .min(1000, "O limite da gaveta é de pelo menos R$ 10,00.")
+      .max(MAX_CENTAVOS, "Limite da gaveta grande demais."),
+    checklist: z.array(texto("Item da lista", 3, 120), { error: "Lista inválida." }).max(30, "No máximo 30 itens na lista."),
+  })
+  .strict();
+
+/** Gerente muda o limite da gaveta e a lista do início do turno (histórico: vale a última). */
+export async function salvarAjustesDoCaixa(db: Banco, ator: Ator | null, dados: unknown): Promise<AjustesDoCaixa> {
+  const quem = await daUnidade(db, ator, "caixa.configurar");
+  const d = validar(esquemaAjustes, dados);
+  const atual = await configDaUnidade(db, quem.unidadeId);
+  if (atual.limiteGavetaCentavos !== d.limiteGavetaCentavos || JSON.stringify(atual.checklist) !== JSON.stringify(d.checklist)) {
+    await sql`INSERT INTO caixa_config (unidade_id, limite_gaveta_centavos, checklist, por)
+      VALUES (${quem.unidadeId}, ${d.limiteGavetaCentavos}, ${JSON.stringify(d.checklist)}::jsonb, ${quem.usuarioId})`.execute(db);
+    await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.configurar", resultado: "permitido", alvoTipo: "caixa_config", detalhes: { ...d }, ip: quem.ip });
+  }
+  return lerAjustesDoCaixa(db, ator);
+}
+
+const esquemaTerminal = z.object({ nome: texto("Nome do terminal", 1, 30) }).strict();
+
+export async function criarTerminal(db: Banco, ator: Ator | null, dados: unknown): Promise<{ id: number; nome: string }> {
+  const quem = await daUnidade(db, ator, "caixa.configurar");
+  const d = validar(esquemaTerminal, dados);
+  await terminaisDaUnidade(db, quem);
+  const r = await sql<{ id: number; nome: string }>`INSERT INTO caixa_terminal (unidade_id, nome, por) VALUES (${quem.unidadeId}, ${d.nome}, ${quem.usuarioId})
+    ON CONFLICT (unidade_id, lower(btrim(nome))) DO NOTHING RETURNING id, nome`.execute(db);
+  if (!r.rows[0]) throw new ErroDeRegra("conflito", `Já existe um terminal chamado "${d.nome}".`);
+  await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.configurar", resultado: "permitido", alvoTipo: "caixa_terminal", alvoId: r.rows[0].id, detalhes: { nome: d.nome }, ip: quem.ip });
+  return r.rows[0];
+}
+
+const esquemaAtivar = z
+  .object({ terminalId: z.number({ error: "Terminal inválido." }).int().positive().max(MAIOR_ID), ativo: z.boolean({ error: "Diga se ativa ou desativa." }) })
+  .strict();
+
+async function desativado(db: Banco, terminalId: number): Promise<boolean> {
+  const r = await sql<{ ativo: boolean }>`SELECT ativo FROM caixa_terminal_estado WHERE terminal_id = ${terminalId} ORDER BY id DESC LIMIT 1`.execute(db);
+  return r.rows[0]?.ativo === false;
+}
+
+/**
+ * Desativa um terminal (some da abertura; o histórico fica) ou o reativa (desfazer). Terminal com caixa
+ * aberto não desativa. Vale o último evento.
+ */
+export async function ativarTerminal(db: Banco, ator: Ator | null, dados: unknown): Promise<AjustesDoCaixa> {
+  const quem = await daUnidade(db, ator, "caixa.configurar");
+  const d = validar(esquemaAtivar, dados);
+  await db.transaction().execute(async (trx) => {
+    const t = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM caixa_terminal WHERE id = ${d.terminalId} FOR UPDATE`.execute(trx)).rows[0];
+    if (!t || t.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Terminal não encontrado.");
+    if (!(await desativado(trx, d.terminalId)) === d.ativo) return;
+    if (!d.ativo && (await sql`SELECT 1 FROM caixa_sessao WHERE terminal_id = ${d.terminalId} AND fechada_em IS NULL`.execute(trx)).rows.length)
+      throw new ErroDeRegra("conflito", "Este terminal está com o caixa aberto. Feche o caixa antes.");
+    await sql`INSERT INTO caixa_terminal_estado (terminal_id, ativo, por) VALUES (${d.terminalId}, ${d.ativo}, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.configurar", resultado: "permitido", alvoTipo: "caixa_terminal", alvoId: d.terminalId, detalhes: { operacao: d.ativo ? "reativar" : "desativar" }, ip: quem.ip });
+  });
+  return lerAjustesDoCaixa(db, ator);
+}
+
+// ---------------------------------------------------------------- situação
+
+/**
+ * Dinheiro que deveria estar na gaveta: fundo + suprimentos − sangrias (+ o recebido em dinheiro,
+ * parte 2). Só para o servidor (aviso de gaveta cheia e conferências); nunca vai para a tela do operador.
+ */
+export async function dinheiroEsperado(db: Banco, sessaoId: number): Promise<number> {
+  const r = await sql<{ total: string }>`
+    SELECT (s.fundo_centavos
+      + coalesce((SELECT sum(CASE m.tipo WHEN 'suprimento' THEN m.valor_centavos ELSE -m.valor_centavos END) FROM caixa_movimento m WHERE m.sessao_id = s.id), 0)
+    )::text AS total
+    FROM caixa_sessao s WHERE s.id = ${sessaoId}`.execute(db);
+  return Number(r.rows[0]?.total ?? 0);
+}
+
+/** A sessão aberta do operador (ou nula). */
+export async function sessaoAbertaDe(db: Banco, operadorId: number): Promise<{ id: number; unidade_id: number; terminal_id: number } | null> {
+  const r = await sql<{ id: number; unidade_id: number; terminal_id: number }>`
+    SELECT id, unidade_id, terminal_id FROM caixa_sessao WHERE operador_id = ${operadorId} AND fechada_em IS NULL`.execute(db);
+  return r.rows[0] ?? null;
+}
+
+export async function situacaoDoCaixa(db: Banco, ator: Ator | null): Promise<SituacaoDoCaixa> {
+  const quem = await daUnidade(db, ator, "caixa.operar");
+  const config = await configDaUnidade(db, quem.unidadeId);
+  const terminais = await terminaisDaUnidade(db, quem);
+  const ocupados = (
+    await sql<{ terminal_id: number; nome: string }>`
+      SELECT s.terminal_id, u.nome FROM caixa_sessao s JOIN usuario u ON u.id = s.operador_id
+      WHERE s.unidade_id = ${quem.unidadeId} AND s.fechada_em IS NULL`.execute(db)
+  ).rows;
+  const base = {
+    terminais: terminais.map((t) => ({ ...t, ocupadoPor: ocupados.find((o) => o.terminal_id === t.id)?.nome ?? null })),
+    checklist: config.checklist,
+    limiteGavetaCentavos: config.limiteGavetaCentavos,
+  };
+  const aberta = await sessaoAbertaDe(db, quem.usuarioId);
+  if (!aberta || aberta.unidade_id !== quem.unidadeId) return { sessao: null, ...base };
+  return { sessao: await lerSessao(db, aberta.id, config.limiteGavetaCentavos), ...base };
+}
+
+async function lerSessao(db: Banco, sessaoId: number, limite: number): Promise<SessaoDoCaixa> {
+  const s = (
+    await sql<{ id: number; terminal_id: number; terminal: string; aberta_em: Date; fundo: number }>`
+      SELECT s.id, s.terminal_id, t.nome AS terminal, s.aberta_em, s.fundo_centavos AS fundo
+      FROM caixa_sessao s JOIN caixa_terminal t ON t.id = s.terminal_id WHERE s.id = ${sessaoId}`.execute(db)
+  ).rows[0]!;
+  const movimentos = (
+    await sql<{ id: number; tipo: "sangria" | "suprimento"; valor: number; motivo: string; autorizou: string; em: Date }>`
+      SELECT m.id, m.tipo, m.valor_centavos AS valor, m.motivo, u.nome AS autorizou, m.em
+      FROM caixa_movimento m JOIN usuario u ON u.id = m.autorizado_por WHERE m.sessao_id = ${sessaoId} ORDER BY m.id`.execute(db)
+  ).rows;
+  return {
+    id: s.id,
+    terminal: { id: s.terminal_id, nome: s.terminal },
+    abertaEm: s.aberta_em.toISOString(),
+    fundoCentavos: s.fundo,
+    movimentos: movimentos.map((m) => ({ id: m.id, tipo: m.tipo, valorCentavos: m.valor, motivo: m.motivo, autorizadoPor: m.autorizou, em: m.em.toISOString() })),
+    gavetaCheia: (await dinheiroEsperado(db, sessaoId)) > limite,
+  };
+}
+
+// ---------------------------------------------------------------- abrir
+
+const esquemaAbrir = z
+  .object({
+    terminalId: z.number({ error: "Escolha o terminal." }).int().positive().max(MAIOR_ID),
+    fundo: contagem,
+    checklist: z.array(z.string(), { error: "Confira a lista do início do turno." }).max(30),
+    justificativa: texto("Motivo", 3, 300).optional(),
+    chave,
+  })
+  .strict();
+
+/**
+ * Abre o caixa. Repetir com a mesma chave devolve a mesma sessão. A lista que vem da tela tem de ser
+ * a lista de agora, toda conferida (mudou no meio: confira de novo).
+ */
+export async function abrirCaixa(db: Banco, ator: Ator | null, dados: unknown): Promise<SituacaoDoCaixa> {
+  const quem = await daUnidade(db, ator, "caixa.operar");
+  const d = validar(esquemaAbrir, dados);
+  const fundo = somarContagem(d.fundo);
+  if (fundo > MAX_CENTAVOS) throw new ErroDeRegra("dados_invalidos", "Fundo de troco grande demais.");
+  const config = await configDaUnidade(db, quem.unidadeId);
+  await terminaisDaUnidade(db, quem);
+  try {
+    await db.transaction().execute(async (trx) => {
+      // A trava do terminal põe em fila duas aberturas no mesmo terminal (o índice único é a garantia).
+      const t = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM caixa_terminal WHERE id = ${d.terminalId} FOR UPDATE`.execute(trx)).rows[0];
+      if (!t || t.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Terminal não encontrado.");
+      if (await desativado(trx, d.terminalId))
+        throw new ErroDeRegra("conflito", "Este terminal foi desativado. Escolha outro.");
+      // Depois da trava: o toque duplo que chegou junto acha a sessão que o primeiro gravou.
+      const repetida = (await sql<{ operador_id: number }>`SELECT operador_id FROM caixa_sessao WHERE chave = ${d.chave}`.execute(trx)).rows[0];
+      if (repetida) {
+        if (repetida.operador_id !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
+        return;
+      }
+      if (await sessaoAbertaDe(trx, quem.usuarioId)) throw new ErroDeRegra("conflito", "Você já tem um caixa aberto. Feche-o antes de abrir outro.");
+      const ocupado = (await sql<{ nome: string }>`SELECT u.nome FROM caixa_sessao s JOIN usuario u ON u.id = s.operador_id
+        WHERE s.terminal_id = ${d.terminalId} AND s.fechada_em IS NULL`.execute(trx)).rows[0];
+      if (ocupado) throw new ErroDeRegra("conflito", `Este terminal já está aberto por ${ocupado.nome}.`);
+      if (JSON.stringify(d.checklist) !== JSON.stringify(config.checklist))
+        throw new ErroDeRegra("conflito", "A lista do início do turno mudou. Confira a lista de novo.");
+      const anterior = (
+        await sql<{ deixado: number }>`SELECT f.deixado_centavos AS deixado FROM caixa_fechamento f JOIN caixa_sessao s ON s.id = f.sessao_id
+          WHERE s.terminal_id = ${d.terminalId} ORDER BY f.em DESC, s.id DESC LIMIT 1`.execute(trx)
+      ).rows[0]?.deixado;
+      if (anterior !== undefined && anterior !== fundo && !d.justificativa) {
+        const dif = fundo - anterior;
+        throw new ErroDeRegra(
+          "dados_invalidos",
+          `O fundo contado (${reais(fundo)}) é diferente do que ficou no último fechamento deste terminal: ${dif > 0 ? "sobram" : "faltam"} ${reais(Math.abs(dif))}. Escreva o motivo.`,
+        );
+      }
+      const s = await sql<{ id: number }>`
+        INSERT INTO caixa_sessao (unidade_id, terminal_id, operador_id, fundo_centavos, fundo_detalhe, anterior_centavos, justificativa, checklist, chave)
+        VALUES (${quem.unidadeId}, ${d.terminalId}, ${quem.usuarioId}, ${fundo}, ${JSON.stringify(limpa(d.fundo))}::jsonb, ${anterior ?? null},
+          ${anterior !== undefined && anterior !== fundo ? d.justificativa! : null}, ${JSON.stringify(config.checklist)}::jsonb, ${d.chave})
+        RETURNING id`.execute(trx);
+      await auditar(trx, {
+        usuarioId: quem.usuarioId,
+        acao: "caixa.operar",
+        resultado: "permitido",
+        alvoTipo: "caixa_sessao",
+        alvoId: s.rows[0]!.id,
+        detalhes: { operacao: "abrir", terminalId: d.terminalId, fundoCentavos: fundo, anteriorCentavos: anterior ?? null },
+        ip: quem.ip,
+      });
+    });
+  } catch (e) {
+    // Duas aberturas ao mesmo tempo: o índice único segura a segunda.
+    const pg = e as { code?: string; constraint?: string };
+    if (pg.code === "23505" && pg.constraint === "caixa_sessao_chave_key") throw new ErroDeRegra("conflito", "Chave já usada.");
+    if (pg.code === "23505") throw new ErroDeRegra("conflito", "Este terminal ou este operador já tem um caixa aberto.");
+    throw e;
+  }
+  return situacaoDoCaixa(db, ator);
+}
+
+// ---------------------------------------------------------------- sangria e suprimento
+
+const esquemaMovimento = z
+  .object({
+    tipo: z.enum(["sangria", "suprimento"], { error: "Escolha: sangria ou suprimento." }),
+    valorCentavos: z.number({ error: "Valor inválido." }).int("Valor inválido.").min(1, "Informe o valor.").max(MAX_CENTAVOS, "Valor grande demais."),
+    motivo: texto("Motivo", 3, 200),
+    autorizacao,
+    chave,
+  })
+  .strict();
+
+/** Quem autoriza: supervisor ou gerente geral da loja, com login e senha, e não o próprio operador. */
+async function conferirQuemAutoriza(
+  db: Banco,
+  quem: Ator & { unidadeId: number },
+  dados: unknown,
+  contexto: Record<string, unknown>,
+  alvo: { tipo: string; id: number },
+): Promise<{ id: number; nome: string }> {
+  let u: { id: number; nome: string };
+  try {
+    u = await conferirLoginESenha(db, dados, { ip: quem.ip }, "caixa.autorizar", { pedidoPor: quem.usuarioId, ...contexto }, alvo);
+  } catch (e) {
+    if (e instanceof ErroDeRegra && e.codigo === "nao_autenticado") throw new ErroDeRegra("sem_permissao", "Login ou senha de quem autoriza incorretos.");
+    throw e;
+  }
+  const recusar = async (motivo: string, mensagem: string) => {
+    await auditar(db, { usuarioId: u.id, acao: "caixa.autorizar", resultado: "recusado", alvoTipo: alvo.tipo, alvoId: alvo.id, detalhes: { motivo, pedidoPor: quem.usuarioId, ...contexto }, ip: quem.ip });
+    throw new ErroDeRegra("sem_permissao", mensagem);
+  };
+  if (u.id === quem.usuarioId) await recusar("propria", "Quem autoriza precisa ser outra pessoa, não o operador do caixa.");
+  const cargo = (await cargosVigentes(db, u.id)).find((c) => c.unidadeId === quem.unidadeId && (CARGOS_QUE_LIBERAM as readonly string[]).includes(c.cargo));
+  if (!cargo) await recusar("sem_cargo", "Só o supervisor ou o gerente desta loja autoriza.");
+  return { id: u.id, nome: u.nome };
+}
+
+/** Sangria (tirar dinheiro) ou suprimento (pôr troco). Repetir com a mesma chave não lança de novo. */
+export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados: unknown): Promise<SituacaoDoCaixa> {
+  const quem = await daUnidade(db, ator, "caixa.operar");
+  const d = validar(esquemaMovimento, dados);
+  const aberta = await sessaoAbertaDe(db, quem.usuarioId);
+  if (!aberta || aberta.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Abra o caixa antes.");
+  const repetido = (await sql<{ por: number }>`SELECT por FROM caixa_movimento WHERE chave = ${d.chave}`.execute(db)).rows[0];
+  if (repetido) {
+    if (repetido.por !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
+    return situacaoDoCaixa(db, ator);
+  }
+  const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: d.tipo, valorCentavos: d.valorCentavos }, { tipo: "caixa_sessao", id: aberta.id });
+  const recusada = await db.transaction().execute(async (trx) => {
+    // Trava a sessão: uma sangria não cruza com outra nem com o fechamento.
+    const s = (await sql<{ fechada_em: Date | null }>`SELECT fechada_em FROM caixa_sessao WHERE id = ${aberta.id} FOR UPDATE`.execute(trx)).rows[0]!;
+    const junto = (await sql<{ por: number }>`SELECT por FROM caixa_movimento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
+    if (junto) {
+      if (junto.por !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
+      return false;
+    }
+    if (s.fechada_em) throw new ErroDeRegra("conflito", "Este caixa já foi fechado.");
+    if (d.tipo === "sangria" && d.valorCentavos > (await dinheiroEsperado(trx, aberta.id))) return true;
+    const m = await sql<{ id: number }>`
+      INSERT INTO caixa_movimento (sessao_id, tipo, valor_centavos, motivo, autorizado_por, chave, por)
+      VALUES (${aberta.id}, ${d.tipo}, ${d.valorCentavos}, ${d.motivo}, ${autorizou.id}, ${d.chave}, ${quem.usuarioId}) RETURNING id`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "caixa.operar",
+      resultado: "permitido",
+      alvoTipo: "caixa_movimento",
+      alvoId: m.rows[0]!.id,
+      detalhes: { operacao: d.tipo, sessaoId: aberta.id, valorCentavos: d.valorCentavos, motivo: d.motivo, autorizadoPor: autorizou.id },
+      ip: quem.ip,
+    });
+    return false;
+  });
+  if (recusada) {
+    // Sinal de desvio (RC-13 §6): fica na auditoria mesmo recusada.
+    await auditar(db, {
+      usuarioId: quem.usuarioId,
+      acao: "caixa.operar",
+      resultado: "recusado",
+      alvoTipo: "caixa_sessao",
+      alvoId: aberta.id,
+      detalhes: { operacao: d.tipo, motivo: "sangria_maior_que_gaveta", valorCentavos: d.valorCentavos, autorizadoPor: autorizou.id },
+      ip: quem.ip,
+    });
+    throw new ErroDeRegra("conflito", "A sangria é maior do que o dinheiro que deveria estar na gaveta. Confira o valor.");
+  }
+  return situacaoDoCaixa(db, ator);
+}
+
+// ---------------------------------------------------------------- fechar
+
+const esquemaFechar = z.object({ contado: contagem, deixado: contagem, chave }).strict();
+
+/**
+ * Fecha o caixa às cegas: o operador informa o dinheiro contado e o que fica de troco (cédula por
+ * cédula, nunca mais do que contou). A resposta não diz o esperado nem a diferença (E18).
+ */
+export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown): Promise<{ sessaoId: number }> {
+  const quem = await daUnidade(db, ator, "caixa.operar");
+  const d = validar(esquemaFechar, dados);
+  for (const [k, q] of Object.entries(d.deixado))
+    if ((q ?? 0) > (d.contado[k] ?? 0)) throw new ErroDeRegra("dados_invalidos", "O troco que fica não pode ser maior do que o dinheiro contado.");
+  const contado = somarContagem(d.contado);
+  const deixado = somarContagem(d.deixado);
+  if (contado > MAX_CENTAVOS) throw new ErroDeRegra("dados_invalidos", "Valor contado grande demais.");
+  const repetido = (await sql<{ sessao_id: number; por: number }>`SELECT sessao_id, por FROM caixa_fechamento WHERE chave = ${d.chave}`.execute(db)).rows[0];
+  if (repetido) {
+    if (repetido.por !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
+    return { sessaoId: repetido.sessao_id };
+  }
+  const aberta = await sessaoAbertaDe(db, quem.usuarioId);
+  if (!aberta || aberta.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Não há caixa aberto para fechar.");
+  return db.transaction().execute(async (trx) => {
+    const s = (await sql<{ fechada_em: Date | null }>`SELECT fechada_em FROM caixa_sessao WHERE id = ${aberta.id} FOR UPDATE`.execute(trx)).rows[0]!;
+    // Depois da trava: o toque duplo que chegou junto devolve o mesmo fechamento.
+    const junto = (await sql<{ por: number }>`SELECT por FROM caixa_fechamento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
+    if (junto) {
+      if (junto.por !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
+      return { sessaoId: aberta.id };
+    }
+    if (s.fechada_em) throw new ErroDeRegra("conflito", "Este caixa já foi fechado.");
+    await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
+      VALUES (${aberta.id}, ${contado}, ${JSON.stringify(limpa(d.contado))}::jsonb, ${deixado}, ${JSON.stringify(limpa(d.deixado))}::jsonb, ${d.chave}, ${quem.usuarioId})`.execute(trx);
+    await sql`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE id = ${aberta.id}`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "caixa.operar",
+      resultado: "permitido",
+      alvoTipo: "caixa_sessao",
+      alvoId: aberta.id,
+      detalhes: { operacao: "fechar", contadoCentavos: contado, deixadoCentavos: deixado },
+      ip: quem.ip,
+    });
+    return { sessaoId: aberta.id };
+  });
+}

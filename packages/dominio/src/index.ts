@@ -60,3 +60,5 @@ export * from "./producao-telas";
 export * from "./retiradas";
 export * from "./pedidos-historico";
 export * from "./estimativa";
+export * from "./caixa-comum";
+export * from "./caixa";

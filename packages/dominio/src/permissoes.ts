@@ -81,6 +81,7 @@ export const ACOES = [
   "caixa.operar", // a própria sessão e a movimentação do dia
   "pagamento.marcar_pago",
   "caixa.autorizar", // autorizações do caixa e do atendimento
+  "caixa.configurar", // terminais, limite da gaveta e lista do início do turno (E17)
   "motoboys.organizar",
   // Entregas
   "entregas.proprias",
