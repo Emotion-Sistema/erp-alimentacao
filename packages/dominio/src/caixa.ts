@@ -167,13 +167,18 @@ export async function ativarTerminal(db: Banco, ator: Ator | null, dados: unknow
 // ---------------------------------------------------------------- situação
 
 /**
- * Dinheiro que deveria estar na gaveta: fundo + suprimentos − sangrias (+ o recebido em dinheiro,
- * parte 2). Só para o servidor (aviso de gaveta cheia e conferências); nunca vai para a tela do operador.
+ * Dinheiro que deveria estar na gaveta: fundo + suprimentos − sangrias + recebido em dinheiro − estornos
+ * em dinheiro. Só para o servidor (aviso de gaveta cheia e conferências); nunca vai para a tela do operador.
  */
 export async function dinheiroEsperado(db: Banco, sessaoId: number): Promise<number> {
   const r = await sql<{ total: string }>`
     SELECT (s.fundo_centavos
       + coalesce((SELECT sum(CASE m.tipo WHEN 'suprimento' THEN m.valor_centavos ELSE -m.valor_centavos END) FROM caixa_movimento m WHERE m.sessao_id = s.id), 0)
+      -- Recebido em dinheiro nesta sessão (o troco já saiu: conta só o valor da conta).
+      + coalesce((SELECT sum(p.valor_centavos) FROM pedido_pagamento p WHERE p.sessao_id = s.id AND p.forma = 'dinheiro'), 0)
+      -- Dinheiro devolvido por estorno feito nesta sessão.
+      - coalesce((SELECT sum(p.valor_centavos) FROM pedido_pagamento_estorno e JOIN pedido_pagamento p ON p.id = e.pagamento_id
+                  WHERE e.sessao_id = s.id AND p.forma = 'dinheiro'), 0)
     )::text AS total
     FROM caixa_sessao s WHERE s.id = ${sessaoId}`.execute(db);
   return Number(r.rows[0]?.total ?? 0);
@@ -317,7 +322,7 @@ const esquemaMovimento = z
   .strict();
 
 /** Quem autoriza: supervisor ou gerente geral da loja, com login e senha, e não o próprio operador. */
-async function conferirQuemAutoriza(
+export async function conferirQuemAutoriza(
   db: Banco,
   quem: Ator & { unidadeId: number },
   dados: unknown,

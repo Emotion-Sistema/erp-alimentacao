@@ -86,6 +86,7 @@ export function NovoPedido({
   const [alterando, setAlterando] = useState<{ item: ItemDaComanda; chave: string } | null>(null);
   const [erroAlterar, setErroAlterar] = useState("");
   const [desistindo, setDesistindo] = useState(false);
+  const [contaPedida, setContaPedida] = useState(false);
   /** Rodada em que o atendente tocou "Marcar entregue" e falta confirmar (um toque por engano cancela o aviso). */
   const [confirmandoEntrega, setConfirmandoEntrega] = useState<number | null>(null);
   /** Itens de cliente que ainda está marcando pelo QR que o atendente marcou para ir agora. */
@@ -290,6 +291,16 @@ export function NovoPedido({
     } finally {
       setOcupado(false);
     }
+  }
+
+  async function pedirAConta() {
+    if (pedidoId === null) return;
+    await executar(async () => {
+      const r = await chamarComRepeticao("/api/pedidos/pedir-conta", { pedidoId });
+      if (!r.ok) return r.mensagem;
+      setContaPedida(true);
+      return null;
+    });
   }
 
   async function desistir() {
@@ -709,6 +720,19 @@ export function NovoPedido({
                 <button type="button" className="np-item__link" onClick={() => setDesistindo(true)}>
                   Desistir da comanda
                 </button>
+              )}
+            </div>
+          )}
+          {!fechado && pedidoId !== null && enviadas.length > 0 && (
+            <div className="np-desistir">
+              {contaPedida ? (
+                <p className="np-aviso" data-testid="conta-pedida">
+                  Conta pedida: o caixa já vê esta comanda em destaque.
+                </p>
+              ) : (
+                <Botao type="button" variante="secundario" disabled={ocupado} onClick={() => void pedirAConta()} data-testid="pedir-conta">
+                  Pedir a conta
+                </Botao>
               )}
             </div>
           )}

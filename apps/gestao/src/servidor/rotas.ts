@@ -159,6 +159,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import QRCode from "qrcode";
+import { aplicarDesconto, estornarPagamento, painelDeContas, pedirConta, quitarSemValor, receberPagamento, verConta } from "@erp/dominio";
 import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimentoDoCaixa, lerAjustesDoCaixa, salvarAjustesDoCaixa, situacaoDoCaixa } from "@erp/dominio";
 import { relatorioDosTempos, gargaloDaEstacao, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
 import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
@@ -920,3 +921,15 @@ export const verAjustesDoCaixa = seguro(async (req) => json(await lerAjustesDoCa
 export const gravarAjustesDoCaixa = seguro(async (req) => json(await salvarAjustesDoCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."))));
 export const criarTerminalDoCaixa = seguro(async (req) => json(await criarTerminal(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const ativarTerminalDoCaixa = seguro(async (req) => json(await ativarTerminal(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+
+// ---------- caixa: conta e recebimento (E17 parte 2, decisão 0038) ----------
+export const verContasDoCaixa = seguro(async (req) => json(await painelDeContas(obterBanco(), await ator(req))));
+export const verContaDoPedido = seguro(async (req) => {
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  return json(await verConta(obterBanco(), await ator(req), { pedidoId: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
+});
+export const receberNoCaixa = seguro(async (req) => json(await receberPagamento(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+export const quitarContaZerada = seguro(async (req) => json(await quitarSemValor(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const estornarNoCaixa = seguro(async (req) => json(await estornarPagamento(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+export const descontoNoCaixa = seguro(async (req) => json(await aplicarDesconto(obterBanco(), await ator(req), await corpoJsonLimitado(req, 16384, "Dados inválidos."))));
+export const pedirAConta = seguro(async (req) => json(await pedirConta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));

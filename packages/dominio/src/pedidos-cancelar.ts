@@ -24,7 +24,7 @@ import { q4DaFracao, q4DoBanco } from "./estoque-comum";
 import { Fracao } from "./fichas-comum";
 import { NOME_DO_MOTIVO, TIPOS_DE_MOTIVO } from "./pedidos-comum";
 import { pode } from "./permissoes";
-import { pedidoFechado } from "./pedidos";
+import { pedidoFechado, contaQuitada } from "./pedidos";
 import { exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
@@ -115,6 +115,7 @@ async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Pro
     if (ja) return repeticao(ja, d);
     // Pedido fechado (pago e entregue, ou cancelado) não muda mais.
     if (fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+    if (await contaQuitada(trx, ped.id)) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga: para mudar, o caixa estorna o pagamento antes.");
     const item = (
       await sql<{ id: number; quantidade: number; rodada_id: number; estado: string; movimento_id: string | null; produto: string; cancelado: number; devolvido: number; lancado_por: number }>`
         SELECT i.id, i.quantidade, i.rodada_id, r.estado, i.lancado_por, r.movimento_id::text AS movimento_id, pr.nome AS produto,

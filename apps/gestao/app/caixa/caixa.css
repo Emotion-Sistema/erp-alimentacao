@@ -12,3 +12,9 @@
 .casca .cx-lista label { display: flex; gap: var(--espaco-2); align-items: center; min-height: var(--alvo-controle); }
 .casca .cx-autoriza { border: 1px solid var(--cor-linha); border-radius: 12px; padding: var(--espaco-3); margin: var(--espaco-3) 0; }
 .casca .cx-autoriza legend { font-size: 0.8125rem; color: var(--cor-texto-suave); padding: 0 var(--espaco-1); }
+.casca .cx-conta { width: 100%; border-collapse: collapse; font-size: 0.875rem; margin-bottom: var(--espaco-3); }
+.casca .cx-conta td, .casca .cx-conta th { padding: 6px var(--espaco-1); border-bottom: 1px solid var(--cor-linha); text-align: left; font-weight: normal; }
+.casca .cx-conta td:last-child { text-align: right; white-space: nowrap; }
+.casca .cx-conta tfoot th { color: var(--cor-texto-suave); }
+.casca .cx-conta small { color: var(--cor-texto-suave); }
+.casca .cx-troco { font-size: 0.9375rem; margin: 0; }

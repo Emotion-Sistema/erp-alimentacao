@@ -96,3 +96,42 @@ test("o gerente muda o limite da gaveta e a lista; tudo volta ao que era", async
   await expect(page.getByText("Ajustes do caixa salvos.")).toBeVisible();
   await semEstouroDeLargura(page);
 });
+
+test("o atendente pede a conta; o caixa recebe em dinheiro com troco e a conta fica paga", async ({ page, browser }) => {
+  // Atendente: lança um café no balcão, envia e pede a conta.
+  await entrar(page, "atendente");
+  await page.goto("/atendimento/novo-pedido");
+  await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
+  await page.getByTestId("enviar-cozinha").click();
+  await expect(page.getByRole("status")).toContainText("Enviado para a cozinha");
+  const resposta = page.waitForResponse((r) => r.url().endsWith("/api/pedidos/pedir-conta"));
+  await page.getByTestId("pedir-conta").click();
+  const pedidoId = ((await (await resposta).json()) as { pedidoId: number }).pedidoId;
+  await expect(page.getByTestId("conta-pedida")).toBeVisible();
+
+  // Caixa: abre o caixa pela API e recebe pela tela.
+  const caixa = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  await entrar(caixa, "caixa");
+  const sit = await (await caixa.request.get("/api/caixa")).json();
+  if (!sit.sessao) {
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
+    expect(r.ok()).toBeTruthy();
+  }
+  await caixa.goto("/caixa/receber");
+  const linha = caixa.getByTestId(`conta-${pedidoId}`);
+  await expect(linha).toContainText("Conta pedida");
+  await linha.getByRole("button", { name: /^Receber/ }).click();
+  const janela = caixa.getByTestId("janela-conta");
+  await expect(janela.getByTestId("itens-da-conta")).toContainText("Café expresso");
+  const falta = (await janela.getByTestId("falta-pagar").innerText()).replace(/[^\d,]/g, "");
+  await janela.getByRole("button", { name: "Dinheiro" }).click();
+  await janela.getByTestId("valor-recebido").fill("100,00");
+  await expect(janela.getByTestId("troco")).toContainText("Troco");
+  expect(falta.length).toBeGreaterThan(0);
+  await janela.getByTestId("confirmar-receber").click();
+  await expect(caixa.getByText(/conta paga/)).toBeVisible();
+  await semEstouroDeLargura(caixa);
+  // Fecha o caixa do teste (às cegas).
+  await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
+  await caixa.context().close();
+});
