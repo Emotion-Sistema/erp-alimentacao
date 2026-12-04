@@ -159,7 +159,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import QRCode from "qrcode";
-import { acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
+import { relatorioDosTempos, gargaloDaEstacao, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
 import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
 import {
   conferirOrigem,
@@ -401,7 +401,12 @@ export const ticketsRecebidosEstacao = seguro(async (req) =>
 // ---------- telas da produção (E14, decisão 0035) ----------
 
 /** O que este tablet mostra: cartões, situação de cada item e o relógio do servidor. */
-export const producaoDaEstacao = seguro(async (req) => json(await filaDaTela(obterBanco(), tokenDaEstacao(req))));
+export const producaoDaEstacao = seguro(async (req) => {
+  const f = await filaDaTela(obterBanco(), tokenDaEstacao(req));
+  // Tela Geral: a fila de cada tipo (gargalo à vista, E16).
+  if (f.tela === "geral" || f.tela === "tudo") f.gargalo = await gargaloDaEstacao(obterBanco(), tokenDaEstacao(req));
+  return json(f);
+});
 /** Fila, Iniciar ou Pronto (um item ou "tudo pronto"), em nome de quem está ativo no tablet. */
 export const tocarNaProducao = seguro(async (req) => {
   const r = await tocarItens(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 8 * 1024, "Itens inválidos."), { ip: ipDaRequisicao(req) });
@@ -541,6 +546,10 @@ async function gravarPrometidoSemFalhar(rodadaId: number) {
 export const verEstimativa = seguro(async (req) => {
   const id = new URL(req.url).searchParams.get("id") ?? "";
   return json(await verEstimativaDoPedido(obterBanco(), await ator(req), { pedidoId: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
+});
+export const verRelatorioDosTempos = seguro(async (req) => {
+  const dias = new URL(req.url).searchParams.get("dias") ?? "7";
+  return json(await relatorioDosTempos(obterBanco(), await ator(req), { dias: /^[0-9]{1,3}$/.test(dias) ? Number(dias) : -1 }));
 });
 export const verFila = seguro(async (req) => json(await verFilaAgora(obterBanco(), await ator(req))));
 export const prioridadeNaProducao = seguro(async (req) =>

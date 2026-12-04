@@ -174,7 +174,9 @@ export type MesaPublica = {
   /** Rodada aberta (o que ainda não foi para a cozinha). */
   naComanda: ItemNaMesa[];
   /** Já na cozinha: o cliente não muda (chama o atendente). */
-  naCozinha: (Omit<ItemNaMesa, "problema" | "id"> & { desde: string })[];
+  naCozinha: (Omit<ItemNaMesa, "problema" | "id"> & { desde: string; rodadaId: number; etapa: string | null })[];
+  /** Previsão de cada envio ainda na produção (E16): faixa, horário, pedidos na frente. Sem nomes. */
+  previsoes: { rodadaId: number; desde: string; texto: string; previstoPara: string; pedidosAFrente: number; pronta: boolean; mudou: boolean }[];
   /** Taxa de serviço da mesa (0 = não cobra) e a conta da mesa inteira até agora (estimativa no aberto). */
   servicoPorcento: number;
   totalDaMesaCentavos: number;
@@ -186,7 +188,7 @@ export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknow
   const m = await mesaDoCodigo(db, codigo);
   const cardapio = (await cardapioDaUnidade(db, m.unidadeId)).map((i) => ({ ...i, fotoId: null }));
   const pedidoId = await comandaAbertaDaMesa(db, m.unidadeId, m.mesa);
-  const vazio = { mesa: m.nome, aberta: pedidoId !== null, eu: null, cardapio, naComanda: [], naCozinha: [], servicoPorcento: 0, totalDaMesaCentavos: 0, meuTotalCentavos: 0 };
+  const vazio = { mesa: m.nome, aberta: pedidoId !== null, eu: null, cardapio, naComanda: [], naCozinha: [], previsoes: [], servicoPorcento: 0, totalDaMesaCentavos: 0, meuTotalCentavos: 0 };
   if (pedidoId === null) return vazio;
   const s = await sessaoDoCelular(db, m.qrId, segredo);
   if (!s || s.pedidoId !== pedidoId) return vazio;
@@ -221,8 +223,23 @@ export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknow
           meu: i.sessaoId === s.id,
           totalCentavos: (i.unitarioCentavos ?? 0) * (i.quantidade - i.cancelados),
           desde: r.enviadaEm!,
+          rodadaId: r.id,
+          // A etapa do preparo (Na fila, Em preparo, Pronto); entregue na mesa: "Entregue".
+          etapa: r.entregue ? "Entregue" : (i.producao?.texto ?? null),
         })),
     );
+  const previsoes = c.rodadas
+    .filter((r) => r.estado === "enviada" && r.previsao)
+    .map((r) => ({
+      rodadaId: r.id,
+      desde: r.enviadaEm!,
+      texto: r.previsao!.texto,
+      previstoPara: r.previsao!.previstoPara,
+      pedidosAFrente: r.previsao!.pedidosAFrente,
+      pronta: r.previsao!.pronta,
+      // A previsão passou do prometido no envio: o cliente vê que mudou (não se esconde atraso).
+      mudou: r.previsao!.piorou,
+    }));
   const meuTotal = [...naComanda, ...naCozinha].filter((i) => i.meu).reduce((t, i) => t + (i.totalCentavos ?? 0), 0);
   return {
     mesa: m.nome,
@@ -231,6 +248,7 @@ export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknow
     cardapio,
     naComanda,
     naCozinha,
+    previsoes,
     servicoPorcento: c.servicoPorcento,
     totalDaMesaCentavos: c.contas.total,
     meuTotalCentavos: meuTotal,

@@ -28,13 +28,18 @@ import {
   previstoPara,
   textoDaFaixa,
   type AreaDaEstimativa,
+  type CapacidadesPorTurno,
   type ConfigDaEstimativa,
   type Estimativa,
+  type FilaAgora,
   type FilaDoTipo,
+  type RelatorioDosTempos,
   type TipoNaConta,
   type UnidadeDoPedido,
 } from "./estimativa-comum";
+export type { CapacidadesPorTurno, FilaAgora, RelatorioDosTempos } from "./estimativa-comum";
 import { pode, type Acao } from "./permissoes";
+import type { FilaDaTela } from "./producao-comum";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { JANELA_HORAS } from "./producao-entrega";
 import { itensDaUnidade, nomesDasMesas, PRAZO_PADRAO_S, quantasValem, rotuloDoPedido, type LinhaDoItem } from "./producao-telas";
@@ -230,11 +235,6 @@ export function filaNoCenario(c: Cenario): FilaAgora {
   return { agora: c.agora.toISOString(), areas, tipos };
 }
 
-export type FilaAgora = {
-  agora: string;
-  areas: { area: AreaDaEstimativa; esperaS: number; texto: string }[];
-  tipos: { tipoId: number; nome: string; area: AreaDaEstimativa; capacidade: number; esperaS: number; pedidos: number }[];
-};
 
 /** As unidades da rodada aberta do pedido (o combo, cada parte no seu tipo). */
 async function unidadesDaRodadaAberta(db: Banco, pedidoId: number, canal: "loja" | "delivery", unidadeId: number): Promise<UnidadeDoPedido[]> {
@@ -279,7 +279,9 @@ export type EstimativasDoPedido = {
   /** Se enviar agora a rodada aberta (nulo: nada nela passa pela produção). */
   seEnviarAgora: Estimativa | null;
   /** O prometido no envio de cada rodada e a última previsão avisada. */
-  prometido: Record<number, { previstoPara: string; texto: string; ultimaAvisada: string | null }>;
+  prometido: Record<number, { previstoPara: string; texto: string; ultimaAvisada: string | null; prontaEm: string }>;
+  /** Piora a partir da qual a tela mostra "a previsão mudou" (a mesma do aviso). */
+  pioraS: number;
 };
 
 /** As estimativas de um pedido. Sem conferir permissão: quem chama já conferiu (comanda, página da mesa). */
@@ -296,13 +298,14 @@ export async function estimativasDoPedido(db: Banco, unidadeId: number, pedidoId
   const unidades = await unidadesDaRodadaAberta(db, pedidoId, p.canal, unidadeId);
   const seEnviarAgora = unidades.length ? preverNoCenario(c, unidades, retirada) : null;
   const prometido: EstimativasDoPedido["prometido"] = {};
-  const r = await sql<{ rodada_id: number; previsto_para: Date; faixa_de: number; faixa_ate: number; ultima: Date | null }>`
-    SELECT e.rodada_id, e.previsto_para, e.faixa_de, e.faixa_ate,
+  const r = await sql<{ rodada_id: number; previsto_para: Date; faixa_de: number; faixa_ate: number; ultima: Date | null; pronta_em: Date }>`
+    SELECT e.rodada_id, e.previsto_para, e.faixa_de, e.faixa_ate, e.em + make_interval(secs => e.pronto_s) AS pronta_em,
       (SELECT x.previsto_para FROM rodada_estimativa x WHERE x.rodada_id = e.rodada_id AND x.motivo = 'piora' ORDER BY x.id DESC LIMIT 1) AS ultima
     FROM rodada_estimativa e JOIN pedido_rodada ro ON ro.id = e.rodada_id
     WHERE ro.pedido_id = ${pedidoId} AND e.motivo = 'envio'`.execute(db);
-  for (const x of r.rows) prometido[x.rodada_id] = { previstoPara: x.previsto_para.toISOString(), texto: textoDaFaixa({ de: x.faixa_de, ate: x.faixa_ate }), ultimaAvisada: x.ultima?.toISOString() ?? null };
-  return { rodadas, seEnviarAgora, prometido };
+  for (const x of r.rows)
+    prometido[x.rodada_id] = { previstoPara: x.previsto_para.toISOString(), texto: textoDaFaixa({ de: x.faixa_de, ate: x.faixa_ate }), ultimaAvisada: x.ultima?.toISOString() ?? null, prontaEm: x.pronta_em.toISOString() };
+  return { rodadas, seEnviarAgora, prometido, pioraS: c.config.pioraS };
 }
 
 const esquemaDoPedido = z.object({ pedidoId: z.number({ error: "Pedido inválido." }).int().positive().max(MAIOR_ID) }).strict();
@@ -322,6 +325,13 @@ export async function verEstimativaDoPedido(db: Banco, ator: Ator | null, dados:
 export async function verFilaAgora(db: Banco, ator: Ator | null): Promise<FilaAgora> {
   const quem = await exigirUma(db, ator, ["pedidos.lancar", "producao.ver", "pedidos.ver_todos"], { tipo: "producao" });
   return filaNoCenario(await lerCenario(db, quem.unidadeId));
+}
+
+/** Gargalo à vista na tela Geral do tablet: a fila de cada tipo da cozinha (sem nomes de pessoas). */
+export async function gargaloDaEstacao(db: Banco, token: string | null | undefined): Promise<NonNullable<FilaDaTela["gargalo"]>> {
+  const e = await exigirEstacao(db, token);
+  const f = filaNoCenario(await lerCenario(db, e.unidade_id));
+  return f.tipos.filter((t) => t.area === "cozinha").map(({ tipoId, nome, esperaS, pedidos, capacidade }) => ({ tipoId, nome, esperaS, pedidos, capacidade }));
 }
 
 // ---------------------------------------------------------------- prioridade (tela Geral)
@@ -361,12 +371,6 @@ export async function marcarPrioridade(db: Banco, token: string | null | undefin
 
 // ---------------------------------------------------------------- capacidade por turno e ajustes
 
-export type CapacidadesPorTurno = {
-  turnos: { id: number; nome: string; inicio: string; fim: string }[];
-  /** Turno em andamento agora (nulo: fora de turno, vale a capacidade do tipo). */
-  turnoAgora: number | null;
-  tipos: { id: number; nome: string; area: AreaDaEstimativa; capacidade: number; ativo: boolean; porTurno: Record<number, number> }[];
-};
 
 export async function verCapacidadesPorTurno(db: Banco, ator: Ator | null): Promise<CapacidadesPorTurno> {
   const quem = await exigir(db, ator, "cadastros.ver", { tipo: "tipo_producao" });
@@ -711,4 +715,70 @@ async function avisarFilaLonga(db: Banco, unidadeId: number, c: Cenario): Promis
 export function faixaEHorario(agora: Date, segundos: number) {
   const f = faixaDoTempo(segundos);
   return { faixa: f, texto: textoDaFaixa(f), previstoPara: previstoPara(agora, f).toISOString() };
+}
+
+// ---------------------------------------------------------------- relatório: prometido x realizado
+
+
+const esquemaDoRelatorio = z.object({ dias: z.number({ error: "Período inválido." }).int().min(1, "Período de 1 a 90 dias.").max(90, "Período de 1 a 90 dias.") }).strict();
+
+/** Prometido x realizado (RC-10 §7 e §11 item 5): para calibrar capacidades e tempos. */
+export async function relatorioDosTempos(db: Banco, ator: Ator | null, dados: unknown): Promise<RelatorioDosTempos> {
+  const quem = await exigir(db, ator, "producao.ver", { tipo: "producao" });
+  if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
+  const d = validar(esquemaDoRelatorio, dados);
+  const linhas = (
+    await sql<{ rodada_id: number; pedido_id: number; tipo: string; mesa: string | null; nome: string | null; enviada_em: Date; previsto_para: Date; pronta_em: Date | null; faltam: number }>`
+      WITH r AS (
+        SELECT e.rodada_id, e.previsto_para, ro.enviada_em, p.id AS pedido_id, p.tipo, p.mesa, p.nome
+        FROM rodada_estimativa e JOIN pedido_rodada ro ON ro.id = e.rodada_id JOIN pedido p ON p.id = ro.pedido_id
+        WHERE e.motivo = 'envio' AND p.unidade_id = ${quem.unidadeId} AND e.em > now() - make_interval(days => ${d.dias})
+      ), itens AS (
+        -- Cada item que ainda vale (não tirado por inteiro): quando ficou pronto pela primeira vez (sem desfeito).
+        SELECT t.rodada_id,
+          (SELECT min(x.em) FROM producao_item_evento x WHERE x.ticket_item_id = i.id AND x.situacao = 'pronto'
+             AND NOT EXISTS (SELECT 1 FROM producao_item_evento y WHERE y.desfaz = x.id)) AS pronto_em
+        FROM producao_ticket t JOIN producao_ticket_item i ON i.ticket_id = t.id JOIN pedido_item pi ON pi.id = i.pedido_item_id
+        WHERE t.rodada_id IN (SELECT rodada_id FROM r)
+          AND coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) < pi.quantidade
+      )
+      SELECT r.rodada_id, r.pedido_id, r.tipo, r.mesa, r.nome, r.enviada_em, r.previsto_para,
+        max(i.pronto_em) AS pronta_em, count(*) FILTER (WHERE i.pronto_em IS NULL)::int AS faltam
+      FROM r JOIN itens i ON i.rodada_id = r.rodada_id
+      GROUP BY r.rodada_id, r.pedido_id, r.tipo, r.mesa, r.nome, r.enviada_em, r.previsto_para`.execute(db)
+  ).rows;
+  const mesas = await nomesDasMesas(db, quem.unidadeId);
+  const prontas = linhas.filter((l) => l.faltam === 0 && l.pronta_em);
+  const atraso = (l: (typeof linhas)[number]) => Math.max(0, Math.ceil((l.pronta_em!.getTime() - l.previsto_para.getTime()) / 60_000));
+  const atrasadas = prontas.filter((l) => l.pronta_em!.getTime() > l.previsto_para.getTime());
+  const sugestoes = (
+    await sql<{ produto_id: number; produto: string; cadastro_min: number; medido_s: number; amostras: number }>`
+      SELECT p.id AS produto_id, p.nome AS produto, p.tempo_preparo_min AS cadastro_min, m.segundos AS medido_s, m.amostras
+      FROM produto p
+      JOIN LATERAL (SELECT x.segundos, x.amostras FROM produto_tempo_medido x WHERE x.produto_id = p.id AND x.dia_semana IS NULL AND x.turno_id IS NULL ORDER BY x.id DESC LIMIT 1) m ON true
+      WHERE p.ativo AND p.tempo_preparo_min IS NOT NULL AND m.segundos IS NOT NULL
+        AND abs(m.segundos - p.tempo_preparo_min * 60) >= p.tempo_preparo_min * 60 * 0.2
+      ORDER BY abs(m.segundos - p.tempo_preparo_min * 60) DESC, p.nome LIMIT 30`.execute(db)
+  ).rows;
+  return {
+    dias: d.dias,
+    total: linhas.length,
+    noPrazo: prontas.length - atrasadas.length,
+    atrasadas: atrasadas.length,
+    pendentes: linhas.length - prontas.length,
+    atrasoMedioMin: atrasadas.length ? Math.round(atrasadas.reduce((s, l) => s + atraso(l), 0) / atrasadas.length) : 0,
+    maiorAtrasoMin: atrasadas.length ? Math.max(...atrasadas.map(atraso)) : 0,
+    piores: atrasadas
+      .sort((a, b) => atraso(b) - atraso(a) || b.enviada_em.getTime() - a.enviada_em.getTime())
+      .slice(0, 20)
+      .map((l) => ({
+        pedidoId: l.pedido_id,
+        rotulo: rotuloDoPedido({ tipo_pedido: l.tipo as LinhaDoItem["tipo_pedido"], mesa: l.mesa, nome: l.nome, pedido_id: l.pedido_id }, mesas),
+        enviadaEm: l.enviada_em.toISOString(),
+        prometidoPara: l.previsto_para.toISOString(),
+        prontaEm: l.pronta_em!.toISOString(),
+        atrasoMin: atraso(l),
+      })),
+    sugestoes: sugestoes.map((x) => ({ produtoId: x.produto_id, produto: x.produto, cadastroMin: x.cadastro_min, medidoS: x.medido_s, amostras: x.amostras })),
+  };
 }

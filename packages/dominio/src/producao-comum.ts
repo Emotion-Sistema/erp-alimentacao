@@ -107,6 +107,8 @@ export type FilaDaTela = {
   tela: TelaDaEstacao;
   tipos: { id: number; nome: string }[];
   cartoes: CartaoNaTela[];
+  /** Tela Geral (e "Tudo"): a fila de cada tipo, para remanejar gente (gargalo à vista; E16). */
+  gargalo?: { tipoId: number; nome: string; esperaS: number; pedidos: number; capacidade: number }[];
 };
 
 /** Resumo do item para o atendente e para o cliente da mesa. Nulo: não passa pela produção. */

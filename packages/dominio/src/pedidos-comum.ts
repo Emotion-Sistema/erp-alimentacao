@@ -50,6 +50,21 @@ export type RodadaDaComanda = {
   entregue: boolean;
   entregueEm: string | null;
   entreguePor: string | null;
+  /** Enviada e ainda na produção: a previsão de agora (E16). Nula: não passa pela produção. */
+  previsao: PrevisaoNaTela | null;
+};
+
+/** A previsão como a tela mostra (E16; decisão 0037): faixa, horário e cada área. */
+export type PrevisaoNaTela = {
+  texto: string;
+  previstoPara: string;
+  pedidosAFrente: number;
+  pronta: boolean;
+  areas: { area: "cozinha" | "cafeteria"; texto: string; previstoPara: string; pronta: boolean }[];
+  /** O horário prometido no envio. */
+  prometidoPara: string | null;
+  /** Ficaria pronto bem depois do prometido (além do limite de piora, sem o arredondamento da faixa). */
+  piorou: boolean;
 };
 
 export type ComandaDoPedido = {
@@ -67,6 +82,8 @@ export type ComandaDoPedido = {
   contas: { itens: number; servico: number; total: number; quantidade: number };
   /** Celulares na mesa pelo QR (RC-20), na ordem de chegada; os tirados pelo atendente não aparecem. */
   clientes: ClienteNaMesa[];
+  /** A rodada aberta, se enviar agora (E16): quanto vai levar. Nula: nada nela passa pela produção. */
+  seEnviarAgora: PrevisaoNaTela | null;
 };
 
 /** Um celular na comanda da mesa (RC-20). */

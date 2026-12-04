@@ -11,6 +11,8 @@ import { Aviso, Botao, Icone } from "@erp/interface";
 import { AREAS_DE_PRODUCAO, NOME_DA_AREA_DE_PRODUCAO, SAIDA_DA_AREA_DE_PRODUCAO, type TipoDeProducao } from "@erp/dominio/tipos-producao";
 import { chamar } from "../../chamar";
 import { AvisoComDesfazer, type AvisoRapido } from "../embalagens/AvisoComDesfazer";
+import { AjustesDaEstimativa } from "./AjustesDaEstimativa";
+import { CapacidadePorTurno } from "./CapacidadePorTurno";
 import { CartaoDoTipo } from "./CartaoDoTipo";
 import { JanelaDoTipo } from "./JanelaDoTipo";
 import { TT } from "./textos";
@@ -23,6 +25,7 @@ export function ListaDeTipos({ podeGerenciar }: { podeGerenciar: boolean }) {
   const [janela, setJanela] = useState<{ tipo?: TipoDeProducao } | null>(null);
   const [aviso, setAviso] = useState<AvisoRapido | null>(null);
   const [erroAcao, setErroAcao] = useState("");
+  const [versao, setVersao] = useState(0);
   const avisar = useCallback((texto: string, extra: Partial<AvisoRapido> = {}) => setAviso({ id: ++numeroDoAviso, texto, ...extra }), []);
 
   const recarregar = useCallback(async (vivo: () => boolean = () => true) => {
@@ -30,6 +33,7 @@ export function ListaDeTipos({ podeGerenciar }: { podeGerenciar: boolean }) {
     if (!vivo()) return;
     if (r.ok && r.dados) {
       setTipos(r.dados);
+      setVersao((v) => v + 1);
       setErro("");
     } else setErro(r.mensagem);
   }, []);
@@ -99,6 +103,8 @@ export function ListaDeTipos({ podeGerenciar }: { podeGerenciar: boolean }) {
           <ul className="hor-cats">{inativos.map(cartao)}</ul>
         </section>
       )}
+      {tipos && tipos.length > 0 && <CapacidadePorTurno podeGerenciar={podeGerenciar} versao={versao} aoSalvo={(t) => avisar(t)} />}
+      <AjustesDaEstimativa podeGerenciar={podeGerenciar} aoSalvo={(t) => avisar(t)} />
       {janela && (
         <JanelaDoTipo
           tipo={janela.tipo}

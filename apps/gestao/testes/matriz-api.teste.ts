@@ -97,6 +97,7 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/pedidos/alteracoes", acao: "auditoria.ver", chamar: (c) => r.verAlteracoesDePedidos(req("/api/pedidos/alteracoes", "GET", c)) },
   { metodo: "GET", caminho: "/api/producao/venda", acao: "producao.ver", chamar: (c) => r.verPainelDeVenda(req("/api/producao/venda", "GET", c)) },
   { metodo: "GET", caminho: "/api/producao/painel", acao: "producao.ver", chamar: (c) => r.verPainelDaProducao(req("/api/producao/painel", "GET", c)) },
+  { metodo: "GET", caminho: "/api/producao/tempos", acao: "producao.ver", chamar: (c) => r.verRelatorioDosTempos(req("/api/producao/tempos?dias=7", "GET", c)) },
   { metodo: "GET", caminho: "/api/producao/fila", acao: "pedidos.lancar", ou: ["producao.ver", "pedidos.ver_todos"], chamar: (c) => r.verFila(req("/api/producao/fila", "GET", c)) },
   { metodo: "GET", caminho: "/api/pedidos/estimativa", acao: "pedidos.lancar", ou: ["pedidos.ver_todos"], chamar: (c) => r.verEstimativa(req(`/api/pedidos/estimativa?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "GET", caminho: "/api/estacoes/telas", acao: "estacoes.ver", chamar: (c) => r.verTelasDasEstacoes(req("/api/estacoes/telas", "GET", c)) },

@@ -166,3 +166,9 @@
 .np-receber { display: grid; gap: var(--espaco-2); padding: var(--espaco-3); border: 1px solid var(--cor-borda-suave); border-radius: var(--raio); background: var(--cor-superficie); }
 .np-receber__texto { font-size: var(--texto-pequeno); font-weight: var(--peso-forte); }
 .np-rodada__confirmar { display: grid; gap: var(--espaco-2); width: 100%; }
+
+/* Previsão de tempo (E16): fila de agora, previsão da rodada e "se enviar agora". */
+.np-fila { margin: 0 0 var(--espaco-3); color: var(--cor-texto-suave); }
+.np-previsao { margin: var(--espaco-1) 0 var(--espaco-2); color: var(--cor-texto-suave); }
+.np-previsao b { color: var(--cor-texto); }
+.np-previsao--piorou { color: var(--cor-perigo); font-weight: var(--peso-forte); }

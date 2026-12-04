@@ -7,6 +7,7 @@
  * fechadas. A lista "Pedidos" do atendente traz só os dele (pedidos.ver_proprios). Nunca custo,
  * ficha nem estoque: só o que a comanda mostra.
  */
+import { estimativasDoPedido, type Estimativa } from "./estimativa";
 import { situacoesDoPedido } from "./producao-telas";
 import { entregasDoPedido, modoDaRodada } from "./retiradas";
 import { z } from "zod";
@@ -17,7 +18,7 @@ import { impedimentoDeVenda } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
-import { rotuloDoCliente, type ClienteNaMesa, type ComandaDoPedido, type ItemDaComanda, type MesaOcupada, type MotivoDoChamado, type PedidoAbertoDaLista, type RodadaDaComanda } from "./pedidos-comum";
+import { rotuloDoCliente, type ClienteNaMesa, type ComandaDoPedido, type ItemDaComanda, type MesaOcupada, type MotivoDoChamado, type PedidoAbertoDaLista, type PrevisaoNaTela, type RodadaDaComanda } from "./pedidos-comum";
 import { servicoPorcentoDaUnidade } from "./pedidos";
 import { pode, type Acao } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
@@ -108,6 +109,8 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
   const naProducao = rodadas.some((r) => r.estado === "enviada") ? await situacoesDoPedido(db, p.unidade_id, p.id) : new Map();
   const entregas = rodadas.some((r) => r.estado === "enviada") ? await entregasDoPedido(db, p.id) : new Map();
   const areaDoProduto = await areasDosProdutos(db, itens.map((i) => i.produto_id));
+  // Previsão de tempo (E16): de cada rodada na produção e de enviar a aberta agora.
+  const estimativas = p.fechado ? null : await estimativasDoPedido(db, p.unidade_id, p.id);
   for (const r of rodadas) {
     const lista: ItemDaComanda[] = [];
     for (const i of itens.filter((x) => x.rodada_id === r.id)) {
@@ -165,6 +168,7 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
       entregue: entrega?.entregue ?? false,
       entregueEm: entrega?.entregueEm ?? null,
       entreguePor: entrega?.entreguePor ?? null,
+      previsao: r.estado === "enviada" && estimativas?.rodadas[r.id] && !entrega?.entregue ? previsaoNaTela(estimativas.rodadas[r.id]!, estimativas.prometido[r.id] ?? null, estimativas.pioraS) : null,
     });
   }
   const mesas = p.mesa ? await mesasPorCodigo(db, p.unidade_id) : null;
@@ -180,6 +184,21 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
     rodadas: saida,
     contas: contasDaComanda(linhasDaConta, p.servico_porcento),
     clientes: await clientesDaComanda(db, p.id),
+    seEnviarAgora: estimativas?.seEnviarAgora ? previsaoNaTela(estimativas.seEnviarAgora, null, estimativas.pioraS) : null,
+  };
+}
+
+/** Só o que a tela mostra (sem a conta interna por tipo). */
+export function previsaoNaTela(e: Estimativa, prometido: { previstoPara: string; prontaEm: string } | null, pioraS: number): PrevisaoNaTela {
+  const pronta = Date.parse(e.calculadaEm) + e.prontoS * 1000;
+  return {
+    texto: e.texto,
+    previstoPara: e.previstoPara,
+    pedidosAFrente: e.pedidosAFrente,
+    pronta: e.pronta,
+    areas: e.areas.map((a) => ({ area: a.area, texto: a.texto, previstoPara: a.previstoPara, pronta: a.pronta })),
+    prometidoPara: prometido?.previstoPara ?? null,
+    piorou: !!prometido && !e.pronta && pronta - Date.parse(prometido.prontaEm) >= pioraS * 1000,
   };
 }
 

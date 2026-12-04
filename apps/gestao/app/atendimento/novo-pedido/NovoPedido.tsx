@@ -20,7 +20,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao, Icone, Selo } from "@erp/interface";
 import { vendavel, type ItemDoCardapio } from "@erp/dominio/cardapio";
-import { tituloDoPedido, type ClienteNaMesa, type ComandaDoPedido, type ItemDaComanda } from "@erp/dominio/pedidos";
+import { tituloDoPedido, type ClienteNaMesa, type ComandaDoPedido, type ItemDaComanda, type PrevisaoNaTela } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { Campo } from "../../Campo";
@@ -116,6 +116,22 @@ export function NovoPedido({
   }, []);
 
   const temClientes = (comanda?.clientes.length ?? 0) > 0;
+
+  // A fila de agora (E16): o atendente já informa o cliente antes de lançar.
+  const [filaAgora, setFilaAgora] = useState<{ areas: { area: string; esperaS: number; texto: string }[] } | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    const carregar = () =>
+      void chamar<{ areas: { area: string; esperaS: number; texto: string }[] }>("/api/producao/fila").then((r) => {
+        if (vivo && r.ok && r.dados) setFilaAgora(r.dados);
+      });
+    carregar();
+    const relogio = setInterval(carregar, 15_000);
+    return () => {
+      vivo = false;
+      clearInterval(relogio);
+    };
+  }, []);
 
   const recarregar = useCallback(async (id: number) => {
     const r = await chamar<ComandaDoPedido>(`/api/pedidos/comanda?id=${id}`);
@@ -349,6 +365,11 @@ export function NovoPedido({
       <div className="np-cardapio">
         <h1>Novo pedido</h1>
         <p className="hor-tela__intro">Toque no item para lançar na comanda.</p>
+        {filaAgora && (
+          <p className="np-fila" data-testid="fila-agora">
+            {filaAgora.areas.map((a) => `${a.area === "cozinha" ? "Cozinha" : "Cafeteria"}: ${a.texto}`).join(". ")}.
+          </p>
+        )}
         {erroCardapio && <Aviso tipo="perigo">{erroCardapio}</Aviso>}
         {!cardapio && !erroCardapio && <p className="np-carregando">Carregando o cardápio…</p>}
         {cardapio && produtos.length === 0 && (
@@ -467,6 +488,7 @@ export function NovoPedido({
                 <Icone nome="ok" />
                 Na cozinha desde {hora(r.enviadaEm!)}
               </h2>
+              {r.previsao && <LinhaDaPrevisao previsao={r.previsao} />}
               {r.entregue ? (
                 <p className="np-rodada__entregue" data-testid="rodada-entregue">
                   Entregue às {hora(r.entregueEm!)}
@@ -656,6 +678,11 @@ export function NovoPedido({
               </div>
             </div>
           )}
+          {!liberar && !fechado && comanda?.seEnviarAgora && vaoAgora.length > 0 && (
+            <p className="np-previsao" data-testid="se-enviar-agora">
+              Se enviar agora: <b>{comanda.seEnviarAgora.texto}</b>, pronto por volta de {hora(comanda.seEnviarAgora.previstoPara)}.
+            </p>
+          )}
           {!liberar && (
             <Botao disabled={!podeEnviar} onClick={() => void enviar()} data-testid="enviar-cozinha">
               <Icone nome="enviar" />
@@ -730,5 +757,18 @@ export function NovoPedido({
         />
       )}
     </div>
+  );
+}
+
+/** A previsão da rodada na produção (E16): faixa, horário e, se piorou, o que foi prometido. */
+function LinhaDaPrevisao({ previsao }: { previsao: PrevisaoNaTela }) {
+  if (previsao.pronta) return null;
+  const piorou = previsao.piorou;
+  return (
+    <p className={`np-previsao${piorou ? " np-previsao--piorou" : ""}`} data-testid="previsao-da-rodada">
+      Previsto: <b>{previsao.texto}</b>, por volta de {hora(previsao.previstoPara)}
+      {piorou ? ` (prometido para ${hora(previsao.prometidoPara!)}: avise o cliente)` : ""}
+      {previsao.areas.length > 1 ? `. ${previsao.areas.map((a) => `${a.area === "cozinha" ? "Cozinha" : "Cafeteria"}: ${a.pronta ? "pronta" : a.texto}`).join(", ")}` : ""}.
+    </p>
   );
 }

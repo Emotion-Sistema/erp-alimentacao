@@ -207,6 +207,23 @@ export function Mesa({ codigo }: { codigo: string }) {
           {mesa.naCozinha.length > 0 && (
             <>
               <h2>Na cozinha</h2>
+              {mesa.previsoes.map((pv) => {
+                const faltam = Math.max(0, Math.ceil((Date.parse(pv.previstoPara) - Date.now()) / 60_000));
+                return (
+                  <p key={pv.rodadaId} className={`mq-previsao${pv.mudou ? " mq-previsao--mudou" : ""}`} data-testid="mq-previsao" role="status">
+                    {pv.pronta ? (
+                      <>Pedido das {hora(pv.desde)}: pronto, já vem para a mesa.</>
+                    ) : (
+                      <>
+                        Pedido das {hora(pv.desde)}: <b>{pv.texto}</b>, previsto para {hora(pv.previstoPara)}
+                        {faltam > 0 ? ` (faltam ${faltam} min)` : ""}.
+                        {pv.pedidosAFrente > 0 ? ` ${pv.pedidosAFrente} ${pv.pedidosAFrente === 1 ? "pedido" : "pedidos"} na sua frente.` : ""}
+                        {pv.mudou ? " A previsão mudou: a cozinha está mais cheia que o esperado." : ""}
+                      </>
+                    )}
+                  </p>
+                );
+              })}
               <ul className="mq-lista">
                 {mesa.naCozinha.map((i, n) => (
                   <li key={n} className="mq-item" data-testid="mq-na-cozinha">
@@ -217,8 +234,13 @@ export function Mesa({ codigo }: { codigo: string }) {
                       <span>{textoDosCentavos(i.totalCentavos ?? 0)}</span>
                     </div>
                     <small className="mq-suave">
-                      {i.de} · desde {hora(i.desde)}
+                      {i.de}, desde {hora(i.desde)}
                     </small>
+                    {i.etapa && (
+                      <small className="mq-etapa" data-testid="mq-etapa">
+                        {i.etapa}
+                      </small>
+                    )}
                   </li>
                 ))}
               </ul>
