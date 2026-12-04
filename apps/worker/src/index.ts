@@ -59,6 +59,15 @@ await boss.work(FILA_SUBIR, async () => {
   if (r.subiram > 0) log("info", "avisos urgentes subiram para o superior", r);
 });
 await boss.schedule(FILA_SUBIR, "*/5 * * * *", null, { tz: fuso });
+// Tempos reais medidos (E16): de hora em hora tenta; o próprio cálculo só refaz a cada 6 horas.
+const FILA_TEMPOS = "estimativa-tempos-medidos";
+await boss.createQueue(FILA_TEMPOS, { policy: "stately" });
+await boss.work(FILA_TEMPOS, async () => {
+  const tm = await calcularTemposMedidos(db);
+  if (tm.calculou) log("info", "tempos medidos recalculados", tm);
+});
+await boss.schedule(FILA_TEMPOS, "20 * * * *", null, { tz: fuso });
+
 // Validade por lote (D1 e D7): minuto 10 de toda hora. Só avisa com a loja em turno (o aviso vale até o
 // fim do turno); cada lote avisa uma vez por área e tipo (chave primária de estoque_lote_aviso, sob uma trava).
 const FILA_VALIDADE = "estoque-avisos-validade";
@@ -91,20 +100,20 @@ async function voltaDaEntrega() {
     const ab = await abrirRetiradas(db);
     const su = await subirRetiradas(db);
     if (re.desfeitas + ab.abertas + su.subiram > 0) log("info", "avisos de retirada", { ...re, ...ab, ...su });
-    volta++;
-    if (volta % 5 === 0) {
-      const es = await acompanharEstimativas(db);
-      if (es.pioras + es.areasAtrasadas + es.filasLongas > 0) log("info", "avisos da estimativa", es);
-    }
-    if (volta % 60 === 1) {
-      const tm = await calcularTemposMedidos(db);
-      if (tm.calculou) log("info", "tempos medidos recalculados", tm);
-    }
   } catch (erro) {
     const texto = erro instanceof Error ? erro.message : String(erro);
     if (texto !== ultimoErro.texto || Date.now() - ultimoErro.em > 60_000) {
       log("erro", "falha na entrega à produção", { erro: texto });
       ultimoErro = { texto, em: Date.now() };
+    }
+  }
+  // Estimativa (E16) fora do caminho da entrega: um erro aqui não atrasa ticket nem se confunde com ele.
+  if (++volta % 5 === 0) {
+    try {
+      const es = await acompanharEstimativas(db);
+      if (es.pioras + es.areasAtrasadas + es.filasLongas > 0) log("info", "avisos da estimativa", es);
+    } catch (erro) {
+      log("erro", "falha ao acompanhar a estimativa de tempo", { erro: erro instanceof Error ? erro.message : String(erro) });
     }
   }
   setTimeout(() => {

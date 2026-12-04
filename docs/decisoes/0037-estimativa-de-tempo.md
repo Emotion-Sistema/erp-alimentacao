@@ -31,20 +31,25 @@ capacidade, faixa e horário previstos; pronto quando o valor bate com a conta m
    fora de turno, a do tipo. Quem gerencia os cadastros muda (gerente geral, dono); fica registrado.
    Hipótese: ajuste fixo por turno, e não "só hoje"; se a casa preferir informar quem está na
    cozinha a cada dia, vira outra opção sem mexer na conta.
-4. **Tempo real medido, pelo lado seguro.** O worker mede cada item do Iniciar ao Pronto (sem os
-   desfeitos), nas últimas **8 semanas**, e grava por produto o tempo que a cozinha cumpre **em 9 de
+4. **Tempo real medido, pelo lado seguro.** O worker mede, em cada loja, cada item de **1 unidade** do
+   Iniciar ao Pronto (sem os desfeitos; um lote de 3 tocado de uma vez não é o tempo de um), nas últimas **8 semanas**, e grava por produto o tempo que a cozinha cumpre **em 9 de
    cada 10 vezes** (não a média): geral e por dia da semana e turno. Precisa de **20 medidas**; com menos,
    vale o tempo do cadastro. Medida abaixo de 20 s ou acima de 3 vezes o cadastro (Pronto esquecido) não
    conta. Recalcula no máximo a cada 6 horas e só grava o que mudou (`produto_tempo_medido`). Todas
-   são hipóteses ajustáveis. A estimativa usa: medido no dia e turno, senão medido geral, senão cadastro.
+   são hipóteses ajustáveis. A estimativa usa: medido no dia e turno, senão medido geral, senão cadastro
+   (também no que falta de um item Em preparo). O cálculo roda numa tarefa agendada de hora em hora, fora
+   do laço que leva os tickets à cozinha; dois workers não calculam juntos. Turno que já tem capacidade
+   ajustada ou tempo medido fica guardado (o sistema não apaga turnos).
 5. **Faixa e horário arredondados.** O fim da faixa é o tempo arredondado para cima de 5 em 5 min
    (mínimo 5); o começo, 10 min antes (5 antes até 15 min): "20 a 30 min", "até 5 min". O horário
    previsto é agora + o fim da faixa: o cliente nunca espera mais que o prometido.
-6. **Prometido x realizado.** No envio (na hora, e o worker confere) grava-se o prometido da rodada,
-   uma vez só (`rodada_estimativa`, chave única). O relatório compara com a hora em que ficou pronta.
+6. **Prometido x realizado.** No envio (na hora, e o worker confere nos 3 minutos seguintes) grava-se o
+   prometido da rodada, uma vez só (`rodada_estimativa`, chave única); rodada que já ficou pronta ou
+   enviada há mais tempo (worker parado) fica sem, para não sujar o relatório. O relatório compara com a hora em que ficou pronta.
 7. **Recalcula ao vivo e não esconde atraso.** A cada 5 s o worker refaz a conta das rodadas na
    produção. Se o momento previsto para ficar pronta piorar **5 min** (hipótese) ou mais em relação ao
-   último avisado, avisa quem enviou (urgente), com a nova previsão, e grava a nova como referência.
+   último avisado, avisa quem enviou (urgente), com a nova previsão, e grava a nova como referência. No
+   máximo **3 avisos de piora por rodada** (item esquecido não vira aviso a cada 5 minutos).
 8. **Tudo junto: parte esperando a outra** (RC-10 §5). Uma área pronta há **5 min** (hipótese) e a outra
    não: avisa quem enviou para perguntar ao cliente se quer a parte pronta agora. Uma vez por rodada.
 9. **Proteção: fila longa.** Fila da cozinha ou da cafeteria acima de **60 min** (hipótese, a pendência
@@ -57,6 +62,12 @@ capacidade, faixa e horário previstos; pronto quando o valor bate com a conta m
     pedido (não precisa); o cliente vê pela página da mesa sem nomes nem dados internos (parte 2).
 12. **Estoque e tickets.** Nada disto baixa estoque nem cria ticket (RC-01). Testado.
 
+## Simplificações conhecidas (pelo lado seguro)
+- Item do próprio pedido já Em preparo ainda conta a fila dos outros tipos à frente: a previsão pode
+  sair um pouco maior que a conta feita à mão nesse caso.
+- Quando a cozinha marca tudo Pronto, a área conta como pronta e os 2 min de conferência e elevador saem
+  da conta (o pedido já está a caminho).
+
 ## Ficou para depois
 - "Estes itens antes" e "iniciar em X min" na cafeteria para terminar junto (agenda).
 - Pausar a loja online quando a fila passa do limite e o tempo de deslocamento (delivery, RC-08).
@@ -68,5 +79,7 @@ capacidade, faixa e horário previstos; pronto quando o valor bate com a conta m
 mão), a mesma conta com o banco (fila conhecida e tempos definidos), item concluído à frente muda a
 previsão, pedido com prioridade aumenta a espera de quem estava antes (critério 7), em preparo conta o
 que falta, atrasado conta 1 min, retirada com embalagem, capacidade por turno, tempos medidos (9 de
-cada 10, mínimo de medidas, desfeito tira a medida), prometido gravado uma vez, aviso de piora, parte
-esperando, fila longa, permissões e nada no estoque.
+cada 10, mínimo de medidas, desfeito tira a medida), prometido gravado uma vez (também com dois workers ao
+mesmo tempo, e não para rodada já pronta), aviso de piora (um só com dois workers, no máximo 3), parte
+esperando, fila longa, tempo de cada loja, lote fora da medida, pedido e tablet de outra loja, permissões
+e nada no estoque (com ficha técnica: o envio baixa uma vez, a estimativa não mexe).

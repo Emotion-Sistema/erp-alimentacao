@@ -1,6 +1,6 @@
 -- DESTRUTIVA: apaga capacidades por turno, prioridades, ajustes da estimativa, tempos medidos, o que foi
 -- prometido a cada rodada e os avisos da estimativa.
-DROP INDEX producao_ticket_item_produto;
+DROP INDEX producao_item_evento_situacao_em;
 DROP TABLE estimativa_alerta;
 DROP TABLE rodada_estimativa;
 DROP TABLE produto_tempo_calculo;

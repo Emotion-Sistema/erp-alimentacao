@@ -51,6 +51,10 @@ export const MEDIDA_MINIMA_S = 20;
 export const MEDIDA_ATE_VEZES = 3;
 /** O worker recalcula os tempos medidos no máximo a cada 6 horas. */
 export const RECALCULAR_A_CADA_H = 6;
+/** O prometido é gravado só logo depois do envio (até 3 minutos): rodada antiga sem prometido fica sem. */
+export const PROMETIDO_ATE_S = 180;
+/** Piora: no máximo 3 avisos por rodada (item esquecido não vira aviso a cada 5 minutos). */
+export const PIORAS_POR_RODADA = 3;
 /** Fila longa: no máximo um aviso por área a cada 30 minutos. */
 export const FILA_ALERTA_A_CADA_MIN = 30;
 
@@ -98,8 +102,8 @@ export async function temposSeguros(db: Banco, unidadeId: number, produtoIds: nu
       SELECT (SELECT turno_id FROM turno_em(u.id, now())) AS turno_id, extract(dow FROM now() AT TIME ZONE u.fuso_horario)::int AS dia
       FROM unidade u WHERE u.id = ${unidadeId})
     SELECT p.id, p.tempo_preparo_min * 60 AS cadastro,
-      (SELECT m.segundos FROM produto_tempo_medido m WHERE m.produto_id = p.id AND m.dia_semana = a.dia AND m.turno_id = a.turno_id ORDER BY m.id DESC LIMIT 1) AS do_turno,
-      (SELECT m.segundos FROM produto_tempo_medido m WHERE m.produto_id = p.id AND m.dia_semana IS NULL AND m.turno_id IS NULL ORDER BY m.id DESC LIMIT 1) AS geral
+      (SELECT m.segundos FROM produto_tempo_medido m WHERE m.unidade_id = ${unidadeId} AND m.produto_id = p.id AND m.dia_semana = a.dia AND m.turno_id = a.turno_id ORDER BY m.id DESC LIMIT 1) AS do_turno,
+      (SELECT m.segundos FROM produto_tempo_medido m WHERE m.unidade_id = ${unidadeId} AND m.produto_id = p.id AND m.dia_semana IS NULL AND m.turno_id IS NULL ORDER BY m.id DESC LIMIT 1) AS geral
     FROM produto p LEFT JOIN agora a ON true WHERE p.id = ANY(${ids}::int[])`.execute(db);
   const m = new Map<number, { segundos: number; fonte: "turno" | "geral" | "cadastro" }>();
   for (const x of r.rows)
@@ -144,13 +148,15 @@ export async function lerCenario(db: Banco, unidadeId: number): Promise<Cenario>
   const tempos = await temposSeguros(
     db,
     unidadeId,
-    pendentes.filter((l) => l.situacao !== "preparo").map((l) => l.produto_id),
+    pendentes.map((l) => l.produto_id),
   );
   const ativos: ItemAtivo[] = pendentes.map((l) => {
-    const situacao = l.situacao ?? "novo";
+    const situacao = (l.situacao ?? "novo") as ItemAtivo["situacao"];
     let faltaS: number;
     if (situacao === "preparo") {
-      const resta = Math.round((l.prazo_s ?? PRAZO_PADRAO_S) - (agora.getTime() - (l.situacao_em ?? agora).getTime()) / 1000);
+      // O que falta: o tempo seguro (medido, se houver; senão o prazo do relógio da tela) menos o que já passou.
+      const total = tempos.get(l.produto_id)?.fonte === "cadastro" ? (l.prazo_s ?? PRAZO_PADRAO_S) : (tempos.get(l.produto_id)?.segundos ?? l.prazo_s ?? PRAZO_PADRAO_S);
+      const resta = Math.round(total - (agora.getTime() - (l.situacao_em ?? agora).getTime()) / 1000);
       faltaS = resta > 0 ? resta : ATRASADO_CONTA_S;
     } else faltaS = tempos.get(l.produto_id)?.segundos ?? l.tempo_s ?? PRAZO_PADRAO_S;
     return {
@@ -407,7 +413,7 @@ export async function definirCapacidadeDoTurno(db: Banco, ator: Ator | null, dad
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
   const d = validar(esquemaDaCapacidade, dados);
   return db.transaction().execute(async (trx) => {
-    const t = (await sql<{ id: number }>`SELECT id FROM tipo_producao WHERE id = ${d.tipoId} FOR UPDATE`.execute(trx)).rows[0];
+    const t = (await sql<{ id: number }>`SELECT id FROM tipo_producao WHERE id = ${d.tipoId} FOR NO KEY UPDATE`.execute(trx)).rows[0];
     if (!t) throw new ErroDeRegra("nao_encontrado", "Tipo de produção não encontrado.");
     const turno = (await sql<{ id: number }>`SELECT id FROM turno WHERE id = ${d.turnoId} AND unidade_id = ${quem.unidadeId}`.execute(trx)).rows[0];
     if (!turno) throw new ErroDeRegra("nao_encontrado", "Turno não encontrado.");
@@ -449,7 +455,7 @@ export async function salvarConfigDaEstimativa(db: Banco, ator: Ator | null, dad
   const d = validar(esquemaDaConfig, dados);
   const nova: ConfigDaEstimativa = { elevadorS: d.elevadorMin * 60, embalagemS: d.embalagemMin * 60, pioraS: d.pioraMin * 60, filaAlertaS: d.filaAlertaMin * 60, areaAtrasoS: d.areaAtrasoMin * 60 };
   return db.transaction().execute(async (trx) => {
-    await sql`SELECT id FROM unidade WHERE id = ${quem.unidadeId} FOR UPDATE`.execute(trx);
+    await sql`SELECT id FROM unidade WHERE id = ${quem.unidadeId} FOR NO KEY UPDATE`.execute(trx);
     const antes = await configDaEstimativa(trx, quem.unidadeId!);
     if (JSON.stringify(antes) === JSON.stringify(nova)) return antes;
     await sql`
@@ -470,7 +476,9 @@ export async function salvarConfigDaEstimativa(db: Banco, ator: Ator | null, dad
  */
 export async function calcularTemposMedidos(db: Banco, opcoes: { forcar?: boolean } = {}): Promise<{ calculou: boolean; gravados: number }> {
   return db.transaction().execute(async (trx) => {
-    await sql`SELECT pg_advisory_xact_lock(hashtext('produto_tempo_medido'))`.execute(trx);
+    // Outro worker já calculando: este não espera (não trava a volta dele).
+    const livre = (await sql<{ ok: boolean }>`SELECT pg_try_advisory_xact_lock(hashtext('produto_tempo_medido')) AS ok`.execute(trx)).rows[0]!.ok;
+    if (!livre) return { calculou: false, gravados: 0 };
     if (!opcoes.forcar) {
       const recente = await sql`SELECT 1 FROM produto_tempo_calculo WHERE em > now() - make_interval(hours => ${RECALCULAR_A_CADA_H}) LIMIT 1`.execute(trx);
       if (recente.rows.length) return { calculou: false, gravados: 0 };
@@ -483,7 +491,8 @@ export async function calcularTemposMedidos(db: Banco, opcoes: { forcar?: boolea
         JOIN producao_ticket_item i ON i.id = e.ticket_item_id
         JOIN producao_ticket t ON t.id = i.ticket_id JOIN pedido_rodada ro ON ro.id = t.rodada_id JOIN pedido p ON p.id = ro.pedido_id
         JOIN produto pr ON pr.id = i.produto_id
-        WHERE e.situacao = 'preparo' AND e.em > now() - make_interval(days => ${MEDIR_DIAS}) AND pr.tempo_preparo_min IS NOT NULL
+        -- Só itens de 1 unidade: um lote de 3 tocado de uma vez não é o tempo de um.
+        WHERE e.situacao = 'preparo' AND e.em > now() - make_interval(days => ${MEDIR_DIAS}) AND pr.tempo_preparo_min IS NOT NULL AND i.quantidade = 1
           AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = e.id)
         ORDER BY e.ticket_item_id, e.id DESC
       ), medida AS (
@@ -494,31 +503,31 @@ export async function calcularTemposMedidos(db: Banco, opcoes: { forcar?: boolea
           x.tempo_preparo_min
         FROM inicio x
       ), amostra AS (
-        SELECT m.produto_id, m.s,
+        SELECT m.unidade_id, m.produto_id, m.s,
           extract(dow FROM m.em AT TIME ZONE u.fuso_horario)::smallint AS dia,
           (SELECT tu.turno_id FROM turno_em(m.unidade_id, m.em) tu) AS turno_id
         FROM medida m JOIN unidade u ON u.id = m.unidade_id
         WHERE m.s IS NOT NULL AND m.s >= ${MEDIDA_MINIMA_S} AND m.s <= least(10800, m.tempo_preparo_min * 60 * ${MEDIDA_ATE_VEZES})
       ), grupos AS (
-        SELECT produto_id, NULL::smallint AS dia, NULL::int AS turno_id, count(*)::int AS amostras, ceil(percentile_cont(0.9) WITHIN GROUP (ORDER BY s))::int AS seg
-        FROM amostra GROUP BY produto_id
+        SELECT unidade_id, produto_id, NULL::smallint AS dia, NULL::int AS turno_id, count(*)::int AS amostras, ceil(percentile_cont(0.9) WITHIN GROUP (ORDER BY s))::int AS seg
+        FROM amostra GROUP BY unidade_id, produto_id
         UNION ALL
-        SELECT produto_id, dia, turno_id, count(*)::int, ceil(percentile_cont(0.9) WITHIN GROUP (ORDER BY s))::int
-        FROM amostra WHERE turno_id IS NOT NULL GROUP BY produto_id, dia, turno_id
+        SELECT unidade_id, produto_id, dia, turno_id, count(*)::int, ceil(percentile_cont(0.9) WITHIN GROUP (ORDER BY s))::int
+        FROM amostra WHERE turno_id IS NOT NULL GROUP BY unidade_id, produto_id, dia, turno_id
       ), novos AS (
-        SELECT produto_id, dia, turno_id, amostras, CASE WHEN amostras >= ${MEDIDAS_MINIMAS} THEN greatest(20, least(10800, seg)) END AS segundos FROM grupos
+        SELECT unidade_id, produto_id, dia, turno_id, amostras, CASE WHEN amostras >= ${MEDIDAS_MINIMAS} THEN greatest(20, least(10800, seg)) END AS segundos FROM grupos
       ), ultimos AS (
-        SELECT DISTINCT ON (produto_id, dia_semana, turno_id) produto_id, dia_semana AS dia, turno_id, segundos
-        FROM produto_tempo_medido ORDER BY produto_id, dia_semana, turno_id, id DESC
+        SELECT DISTINCT ON (unidade_id, produto_id, dia_semana, turno_id) unidade_id, produto_id, dia_semana AS dia, turno_id, segundos
+        FROM produto_tempo_medido ORDER BY unidade_id, produto_id, dia_semana, turno_id, id DESC
       ), mudou AS (
-        SELECT coalesce(n.produto_id, u.produto_id) AS produto_id, coalesce(n.dia, u.dia) AS dia, coalesce(n.turno_id, u.turno_id) AS turno_id,
+        SELECT coalesce(n.unidade_id, u.unidade_id) AS unidade_id, coalesce(n.produto_id, u.produto_id) AS produto_id, coalesce(n.dia, u.dia) AS dia, coalesce(n.turno_id, u.turno_id) AS turno_id,
           n.segundos, coalesce(n.amostras, 0) AS amostras
         FROM novos n
-        FULL JOIN ultimos u ON u.produto_id = n.produto_id AND coalesce(u.dia, -1) = coalesce(n.dia, -1) AND coalesce(u.turno_id, -1) = coalesce(n.turno_id, -1)
+        FULL JOIN ultimos u ON u.unidade_id = n.unidade_id AND u.produto_id = n.produto_id AND coalesce(u.dia, -1) = coalesce(n.dia, -1) AND coalesce(u.turno_id, -1) = coalesce(n.turno_id, -1)
         WHERE n.segundos IS DISTINCT FROM u.segundos AND NOT (u.produto_id IS NULL AND n.segundos IS NULL)
       ), gravou AS (
-        INSERT INTO produto_tempo_medido (produto_id, dia_semana, turno_id, segundos, amostras)
-        SELECT produto_id, dia, turno_id, segundos, amostras FROM mudou ORDER BY produto_id, dia NULLS FIRST, turno_id NULLS FIRST
+        INSERT INTO produto_tempo_medido (unidade_id, produto_id, dia_semana, turno_id, segundos, amostras)
+        SELECT unidade_id, produto_id, dia, turno_id, segundos, amostras FROM mudou ORDER BY unidade_id, produto_id, dia NULLS FIRST, turno_id NULLS FIRST
         RETURNING 1
       )
       SELECT count(*)::int AS n FROM gravou`.execute(trx);
@@ -530,7 +539,7 @@ export async function calcularTemposMedidos(db: Banco, opcoes: { forcar?: boolea
 
 // ---------------------------------------------------------------- worker: prometido, piora e alertas
 
-type RodadaAcompanhada = { rodada_id: number; pedido_id: number; unidade_id: number; tipo: string; mesa: string | null; nome: string | null; enviada_por: number; modo: "junto" | "partes" };
+type RodadaAcompanhada = { rodada_id: number; pedido_id: number; unidade_id: number; tipo: string; mesa: string | null; nome: string | null; enviada_por: number; recente: boolean; modo: "junto" | "partes" };
 
 /**
  * A cada volta do worker (e logo depois do envio, para o prometido sair na hora):
@@ -550,6 +559,7 @@ export async function acompanharEstimativas(
   const rodadas = (
     await sql<RodadaAcompanhada>`
       SELECT DISTINCT ro.id AS rodada_id, p.id AS pedido_id, p.unidade_id, p.tipo, p.mesa, p.nome, ro.enviada_por,
+        ro.enviada_em > now() - make_interval(secs => ${PROMETIDO_ATE_S}) AS recente,
         coalesce((SELECT x.modo FROM pedido_rodada_receber x WHERE x.rodada_id = ro.id ORDER BY x.id DESC LIMIT 1), 'junto') AS modo
       FROM producao_ticket t JOIN pedido_rodada ro ON ro.id = t.rodada_id JOIN pedido p ON p.id = ro.pedido_id
       WHERE t.criado_em > now() - make_interval(hours => ${JANELA_HORAS})
@@ -580,7 +590,9 @@ export async function acompanharEstimativas(
       const rotulo = rotuloDoPedido({ tipo_pedido: ro.tipo as LinhaDoItem["tipo_pedido"], mesa: ro.mesa, nome: ro.nome, pedido_id: ro.pedido_id }, mesas);
       const gravada = gravadas.get(ro.rodada_id);
       if (!gravada) {
-        // 1. Prometido no envio (o índice único garante um só, mesmo com dois workers).
+        // 1. Prometido no envio (o índice único garante um só, mesmo com dois workers). Só logo depois do
+        // envio e se ainda não ficou pronta: rodada antiga sem prometido (worker parado) fica sem.
+        if (!ro.recente || e.pronta) continue;
         const ins = await sql`
           INSERT INTO rodada_estimativa (rodada_id, motivo, pronto_s, previsto_para, faixa_de, faixa_ate)
           VALUES (${ro.rodada_id}, 'envio', ${e.prontoS}, ${e.previstoPara}::timestamptz, ${e.faixa.de}, ${e.faixa.ate})
@@ -611,6 +623,8 @@ async function avisarPiora(db: Banco, ro: RodadaAcompanhada, e: Estimativa, rotu
         SELECT previsto_para, em + make_interval(secs => pronto_s) AS pronta_em FROM rodada_estimativa WHERE rodada_id = ${ro.rodada_id} ORDER BY id DESC LIMIT 1`.execute(trx)
     ).rows[0];
     if (!ultima || c.agora.getTime() + e.prontoS * 1000 - ultima.pronta_em.getTime() < c.config.pioraS * 1000) return 0;
+    const pioras = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM rodada_estimativa WHERE rodada_id = ${ro.rodada_id} AND motivo = 'piora'`.execute(trx)).rows[0]!.n;
+    if (pioras >= PIORAS_POR_RODADA) return 0;
     const fuso = (await sql<{ fuso: string }>`SELECT fuso_horario AS fuso FROM unidade WHERE id = ${ro.unidade_id}`.execute(trx)).rows[0]?.fuso ?? "America/Sao_Paulo";
     const avisoId = await criarAviso(trx, {
       unidadeId: ro.unidade_id,

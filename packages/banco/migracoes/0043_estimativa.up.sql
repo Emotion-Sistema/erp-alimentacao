@@ -43,12 +43,14 @@ CREATE TABLE estimativa_config (
 );
 CREATE INDEX estimativa_config_unidade ON estimativa_config (unidade_id, id DESC);
 
--- Tempo real medido de cada produto (do Iniciar ao Pronto), pelo lado seguro (o que a cozinha cumpre
--- em 9 de cada 10 vezes). Geral (dia e turno nulos) ou por dia da semana e turno. O worker recalcula e
--- só grava o que mudou; vale a última linha de cada chave. Segundos nulos: poucas medidas (vale o
--- tempo do cadastro).
+-- Tempo real medido de cada produto em cada unidade (do Iniciar ao Pronto, só itens de 1 unidade),
+-- pelo lado seguro (o que a cozinha cumpre em 9 de cada 10 vezes). Geral (dia e turno nulos) ou por dia
+-- da semana e turno. O worker recalcula e só grava o que mudou; vale a última linha de cada chave.
+-- Segundos nulos: poucas medidas (vale o tempo do cadastro). Turno referenciado aqui (ou na capacidade
+-- por turno) fica guardado: o sistema não apaga turnos.
 CREATE TABLE produto_tempo_medido (
   id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  unidade_id integer NOT NULL REFERENCES unidade (id),
   produto_id integer NOT NULL REFERENCES produto (id),
   dia_semana smallint CHECK (dia_semana BETWEEN 0 AND 6),
   turno_id   integer REFERENCES turno (id),
@@ -57,7 +59,7 @@ CREATE TABLE produto_tempo_medido (
   em         timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT produto_tempo_medido_chave CHECK ((dia_semana IS NULL) = (turno_id IS NULL))
 );
-CREATE INDEX produto_tempo_medido_ultimo ON produto_tempo_medido (produto_id, dia_semana, turno_id, id DESC);
+CREATE INDEX produto_tempo_medido_ultimo ON produto_tempo_medido (unidade_id, produto_id, dia_semana, turno_id, id DESC);
 -- Quando o worker recalculou (para não recalcular a cada segundo).
 CREATE TABLE produto_tempo_calculo (
   id       integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -100,8 +102,8 @@ CREATE TABLE estimativa_alerta (
 CREATE INDEX estimativa_alerta_unidade ON estimativa_alerta (unidade_id, tipo, em DESC);
 CREATE UNIQUE INDEX estimativa_alerta_um_por_rodada ON estimativa_alerta (rodada_id) WHERE tipo = 'area_atrasada';
 
--- O cálculo procura os toques de um produto (tempo medido): índice pelo produto do item do ticket.
-CREATE INDEX producao_ticket_item_produto ON producao_ticket_item (produto_id);
+-- O cálculo dos tempos medidos procura os Iniciar das últimas 8 semanas.
+CREATE INDEX producao_item_evento_situacao_em ON producao_item_evento (situacao, em);
 
 CREATE TRIGGER tipo_producao_capacidade_turno_imutavel BEFORE UPDATE OR DELETE ON tipo_producao_capacidade_turno FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER tipo_producao_capacidade_turno_sem_truncate BEFORE TRUNCATE ON tipo_producao_capacidade_turno FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();

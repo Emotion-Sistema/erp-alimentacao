@@ -24,7 +24,10 @@ import {
   lancarItem,
   marcarPrioridade,
   previstoPara,
+  registrarEntrada,
   salvarCategoria,
+  salvarFicha,
+  salvarIngrediente,
   salvarConfigDaEstimativa,
   salvarProduto,
   salvarTipoDeProducao,
@@ -50,6 +53,10 @@ let geral: { id: number; token: string };
 const sufixo = randomUUID().slice(0, 6);
 let n = 0;
 const nome = (base: string) => `${base} ${sufixo} ${++n}`;
+/** Outra unidade da mesma empresa (para conferir que nada vaza entre lojas). */
+async function outraUnidade(): Promise<number> {
+  return (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Loja E16")} FROM unidade WHERE id = ${unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+}
 
 beforeAll(async () => {
   db = bancoDeTeste();
@@ -305,9 +312,7 @@ describe("capacidade por turno e ajustes", () => {
     const s = await cenario(2);
     const adm = await atorDoCargo(db, "administrador");
     // Unidade própria com um turno de 24 h: o ajuste vale a qualquer hora em que o teste rode.
-    const u = (
-      await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Loja E16")} FROM unidade WHERE id = ${unidadeId} RETURNING id`.execute(db)
-    ).rows[0]!.id;
+    const u = await outraUnidade();
     const t = (await sql<{ id: number }>`INSERT INTO turno (unidade_id, nome, inicio, fim) VALUES (${u}, 'Dia todo', '00:00', '24:00') RETURNING id`.execute(db)).rows[0]!.id;
     expect((await tiposComCapacidade(db, u)).find((x) => x.id === s.chapa)!.capacidade).toBe(2);
     await sql`INSERT INTO tipo_producao_capacidade_turno (tipo_producao_id, turno_id, capacidade, por) VALUES (${s.chapa}, ${t}, 4, ${adm.usuarioId})`.execute(db);
@@ -368,6 +373,11 @@ describe("tempos reais medidos", () => {
     // O 21º: Pronto esquecido (mais de 3 vezes o cadastro) não conta.
     await tocarHa(itens[20]!.id, "preparo", 5000, 300);
     await tocarHa(itens[20]!.id, "pronto", 0);
+    // Um lote de 3 tocado de uma vez (800 s) não é o tempo de um: não conta.
+    const lote = await pedido([{ produtoId: lento, quantidade: 3 }]);
+    const li = (await itensDaRodada(lote.rodadaId))[0]!.id;
+    await tocarHa(li, "preparo", 2000, 300, base);
+    await tocarHa(li, "pronto", 1200, null, base);
     expect((await temposSeguros(db, unidadeId, [lento])).get(lento)).toEqual({ segundos: 300, fonte: "cadastro" });
     const r = await calcularTemposMedidos(db, { forcar: true });
     expect(r.calculou).toBe(true);
@@ -377,6 +387,8 @@ describe("tempos reais medidos", () => {
     expect(medido.rows[0]).toEqual({ segundos: 271, amostras: 20 });
     const t = (await temposSeguros(db, unidadeId, [lento])).get(lento)!;
     expect(t.segundos).toBe(271);
+    // O tempo é de cada loja: outra unidade continua com o cadastro.
+    expect((await temposSeguros(db, await outraUnidade(), [lento])).get(lento)).toEqual({ segundos: 300, fonte: "cadastro" });
     // Dentro de um turno da loja vale o do dia e turno (as mesmas medidas); fora, o geral.
     expect(["turno", "geral"]).toContain(t.fonte);
     // Recalcular sem mudança não grava de novo; sem `forcar`, espera 6 horas.
@@ -428,6 +440,32 @@ describe("prometido, piora e avisos (worker)", () => {
     ]);
   });
 
+  it("prometido: dois workers ao mesmo tempo gravam um só; rodada já pronta não ganha prometido", async () => {
+    const s = await cenario(1);
+    const b = await pedido([{ produtoId: s.burger, quantidade: 1 }]);
+    await Promise.all([acompanharEstimativas(db, { rodadaIds: [b.rodadaId], soPrometido: true }), acompanharEstimativas(db, { rodadaIds: [b.rodadaId], soPrometido: true })]);
+    const envios = async (rodadaId: number) => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM rodada_estimativa WHERE rodada_id = ${rodadaId}`.execute(db)).rows[0]!.n;
+    expect(await envios(b.rodadaId)).toBe(1);
+    // Pronta antes de o worker passar (worker parado): não grava prometido falso.
+    const p = await pedido([{ produtoId: s.burger, quantidade: 1 }]);
+    await tocarHa((await itensDaRodada(p.rodadaId))[0]!.id, "pronto", 0);
+    await acompanharEstimativas(db, { rodadaIds: [p.rodadaId] });
+    expect(await envios(p.rodadaId)).toBe(0);
+  });
+
+  it("piora: dois workers ao mesmo tempo avisam uma vez; no máximo 3 avisos por rodada", async () => {
+    const s = await cenario(1);
+    const b = await pedido([{ produtoId: s.burger, quantidade: 1 }]);
+    await acompanharEstimativas(db, { rodadaIds: [b.rodadaId], soPrometido: true });
+    for (let i = 0; i < 4; i++) {
+      // Cada volta, um pedido de 2 hambúrgueres entra na frente por prioridade: +20 min.
+      const urg = await pedido([{ produtoId: s.burger, quantidade: 2 }]);
+      await marcarPrioridade(db, geral.token, { pedidoId: urg.pedidoId, ligada: true });
+      await Promise.all([acompanharEstimativas(db, { rodadaIds: [b.rodadaId] }), acompanharEstimativas(db, { rodadaIds: [b.rodadaId] })]);
+      expect(await avisos("estimativa.piorou", b.pedidoId)).toHaveLength(Math.min(i + 1, 3));
+    }
+  });
+
   it("tudo junto: a parte pronta esperando a outra além do limite avisa quem enviou (uma vez)", async () => {
     const s = await cenario(1);
     const p = await pedido(
@@ -446,8 +484,7 @@ describe("prometido, piora e avisos (worker)", () => {
     expect(await avisos("estimativa.parte_esperando", p.pedidoId)).toEqual([]);
     // Pronto há 6 min (o limite é 5).
     await tocarHa(cafeItem, "pronto", 360);
-    await acompanharEstimativas(db, so);
-    await acompanharEstimativas(db, so);
+    await Promise.all([acompanharEstimativas(db, so), acompanharEstimativas(db, so)]);
     const av = await avisos("estimativa.parte_esperando", p.pedidoId);
     expect(av).toHaveLength(1);
     expect(av[0]!.texto).toMatch(/a cafeteria está pronta há \d+ min; a cozinha ainda leva/);
@@ -470,7 +507,8 @@ describe("prometido, piora e avisos (worker)", () => {
     const s = await cenario(1);
     // 7 hambúrgueres de 10 min em fila de 1 = 70 min (o limite é 60).
     await pedido([{ produtoId: s.burger, quantidade: 7 }]);
-    await avisarFilasLongas(db, unidadeId);
+    const juntos = await Promise.all([avisarFilasLongas(db, unidadeId), avisarFilasLongas(db, unidadeId)]);
+    expect(juntos.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(1);
     expect(await avisarFilasLongas(db, unidadeId)).toBe(0);
     const r = await sql<{ n: number; para: string[] }>`
       SELECT count(*)::int AS n, max(a.para_cargos::text) AS para FROM estimativa_alerta e JOIN aviso a ON a.id = e.aviso_id
@@ -481,6 +519,10 @@ describe("prometido, piora e avisos (worker)", () => {
 
   it("nada disto mexe no estoque nem cria ticket (RC-01)", async () => {
     const s = await cenario();
+    // Com ficha técnica e estoque: o envio baixa uma vez; a estimativa não mexe em nada.
+    const carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne E"), unidadeBase: "g", area: "cozinha" })).id;
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "10000", local: "em_uso", valorCentavos: 1000 }] });
+    await salvarFicha(db, gerente, { tipo: "produto", produtoId: s.burger, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "150" }] } });
     const p = await pedido([{ produtoId: s.burger, quantidade: 1 }]);
     const contar = async () =>
       (
@@ -489,6 +531,8 @@ describe("prometido, piora e avisos (worker)", () => {
                  (SELECT count(*)::int FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${p.pedidoId}) AS tickets`.execute(db)
       ).rows[0]!;
     const antes = await contar();
+    expect(antes.mov).toBeGreaterThan(0);
+    expect(antes.tickets).toBe(1);
     await est(p.pedidoId);
     await marcarPrioridade(db, geral.token, { pedidoId: p.pedidoId, ligada: true });
     await acompanharEstimativas(db, { rodadaIds: [p.rodadaId] });
@@ -498,13 +542,19 @@ describe("prometido, piora e avisos (worker)", () => {
 });
 
 describe("quem vê", () => {
-  it("atendente e quem vê todos os pedidos; cozinha não; pedido de outra unidade não existe", async () => {
+  it("atendente e quem vê todos os pedidos; cozinha não; pedido de outra unidade não existe (nem para o tablet)", async () => {
     const s = await cenario();
     const p = await pedido([{ produtoId: s.burger, quantidade: 1 }]);
     expect((await verEstimativaDoPedido(db, atendente, { pedidoId: p.pedidoId })).rodadas[p.rodadaId]!.prontoS).toBeGreaterThan(0);
     expect((await verEstimativaDoPedido(db, await atorDoCargo(db, "caixa"), { pedidoId: p.pedidoId })).rodadas[p.rodadaId]).toBeTruthy();
     expect((await erroDe(verEstimativaDoPedido(db, await atorDoCargo(db, "cozinheira"), { pedidoId: p.pedidoId }))).codigo).toBe("sem_permissao");
     expect((await erroDe(verEstimativaDoPedido(db, atendente, { pedidoId: 999999999 }))).codigo).toBe("nao_encontrado");
+    // Pedido de verdade de outra loja: para quem está nesta, não existe.
+    const u = await outraUnidade();
+    const deLa = await abrirPedido(db, { ...atendente, unidadeId: u }, { tipo: "balcao", nome: "Cliente Teste" });
+    expect((await erroDe(verEstimativaDoPedido(db, atendente, { pedidoId: deLa.pedidoId }))).codigo).toBe("nao_encontrado");
+    // Tablet desta loja não liga prioridade em pedido da outra.
+    expect((await erroDe(marcarPrioridade(db, geral.token, { pedidoId: deLa.pedidoId, ligada: true }))).codigo).toBe("nao_encontrado");
     expect((await erroDe(verEstimativaDoPedido(db, atendente, { pedidoId: "1" }))).codigo).toBe("dados_invalidos");
     expect((await erroDe(verFilaAgora(db, await atorDoCargo(db, "financeiro")))).codigo).toBe("sem_permissao");
     expect((await verFilaAgora(db, await atorDoCargo(db, "cozinheira"))).areas).toHaveLength(2);

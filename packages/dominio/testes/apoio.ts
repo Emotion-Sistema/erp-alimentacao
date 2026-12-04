@@ -67,3 +67,18 @@ export async function atorDoCargo(db: Banco, cargo: string, login = cargo.replac
   const r = await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" });
   return exigeSegundoFator(r.ator.cargos) ? passarSegundoFator(db, r.ator) : r.ator;
 }
+
+/**
+ * Mexe nos turnos da unidade de teste sem atrapalhar outro arquivo que roda junto: um arquivo por vez
+ * (trava consultiva numa conexão própria). `fn` muda os turnos e os devolve como estavam.
+ */
+export async function comTurnosSoMeus<T>(db: Banco, fn: () => Promise<T>): Promise<T> {
+  return db.connection().execute(async (c) => {
+    await sql`SELECT pg_advisory_lock(hashtext('testes-turnos'))`.execute(c);
+    try {
+      return await fn();
+    } finally {
+      await sql`SELECT pg_advisory_unlock(hashtext('testes-turnos'))`.execute(c);
+    }
+  });
+}

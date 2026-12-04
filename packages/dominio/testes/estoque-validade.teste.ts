@@ -23,7 +23,7 @@ import {
   TIPOS_DE_AVISO_DE_VALIDADE,
   type Ator,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, comTurnosSoMeus, prepararDados } from "./apoio";
 
 let db: Banco;
 let gerente: Ator;
@@ -163,14 +163,16 @@ describe("D1: aviso de lote perto do vencimento", () => {
     const x = await ingrediente("Creme");
     await registrarEntrada(db, gerente, { itens: [{ ingredienteId: x, quantidade: "200", local: "guardado", validade: mais(hoje, 4) }] });
     // Os testes têm turnos no dia todo: abre um vão das 00h às 04h só neste teste.
-    const manha = await db.selectFrom("turno").select(["id", "inicio"]).where("inicio", "=", "00:00:00").executeTakeFirstOrThrow();
-    await db.updateTable("turno").set({ inicio: "04:00" }).where("id", "=", manha.id).execute();
-    let r;
-    try {
-      r = await avisarValidades(db, { dia: mais(hoje, 3), agora: madrugada });
-    } finally {
-      await db.updateTable("turno").set({ inicio: manha.inicio }).where("id", "=", manha.id).execute();
-    }
+    // Um arquivo de teste por vez mexe nos turnos (o de avisos também mexe).
+    const r = await comTurnosSoMeus(db, async () => {
+      const manha = await db.selectFrom("turno").select(["id", "inicio"]).where("inicio", "=", "00:00:00").executeTakeFirstOrThrow();
+      await db.updateTable("turno").set({ inicio: "04:00" }).where("id", "=", manha.id).execute();
+      try {
+        return await avisarValidades(db, { dia: mais(hoje, 3), agora: madrugada });
+      } finally {
+        await db.updateTable("turno").set({ inicio: manha.inicio }).where("id", "=", manha.id).execute();
+      }
+    });
     expect(r).toEqual({ perto: 0, vencidos: 0, foraDoTurno: true });
     expect(await avisosDoItem(await itemDe(x), TIPOS_DE_AVISO_DE_VALIDADE.perto)).toEqual([]);
     await avisarValidades(db, { dia: mais(hoje, 3), agora: meioDia });

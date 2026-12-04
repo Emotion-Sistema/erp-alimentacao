@@ -6,12 +6,13 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, type Banco } from "@erp/banco";
+import { turnosDoDiaTodo } from "../src/semente";
 import {
   caixaDeAvisos, continuarNoTurno, criarAviso, mudarMargemDeTroca, verTurnos, criarUsuario, darCargo, enviarComunicado, entrar, ErroDeRegra, listarComunicados, marcarVistos,
   resolverAviso, SENHA_DE_TESTE, situacaoDoTurno, tirarCargo, trocarCargoAtivo, type Ator,
   abrirContagem, cancelarContagem, registrarEntrada, salvarIngrediente,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, comTurnosSoMeus, prepararDados } from "./apoio";
 
 let db: Banco;
 let unidadeId: number;
@@ -439,18 +440,18 @@ describe("entrega de verdade fora do turno (o caminho da caixa de avisos)", () =
   // Põe a unidade de teste num turno que NÃO contém a hora atual e volta ao dia todo depois.
   async function foraDeTurno<T>(fn: () => Promise<T>): Promise<T> {
     const h = (await sql<{ h: number }>`SELECT extract(hour FROM now() AT TIME ZONE u.fuso_horario)::int AS h FROM unidade u WHERE u.id = ${unidadeId}`.execute(db)).rows[0]!.h;
-    const [inicio, fim] = h < 12 ? ["20:00", "21:00"] : ["02:00", "03:00"];
-    await db.deleteFrom("turno").where("unidade_id", "=", unidadeId).execute();
-    await db.insertInto("turno").values({ unidade_id: unidadeId, nome: "Longe", inicio, fim }).execute();
-    try {
-      return await fn();
-    } finally {
-      await db.deleteFrom("turno").where("unidade_id", "=", unidadeId).execute();
-      await db.insertInto("turno").values([
-        { unidade_id: unidadeId, nome: "Teste manhã", inicio: "00:00", fim: "12:00" },
-        { unidade_id: unidadeId, nome: "Teste tarde", inicio: "12:00", fim: "24:00" },
-      ]).execute();
-    }
+    const [inicio, fim, inicio2, fim2] = h < 12 ? ["20:00", "21:00", "21:00", "22:00"] : ["02:00", "03:00", "03:00", "04:00"];
+    // Muda as horas dos turnos (não apaga: turno com histórico da estimativa fica guardado, migração 0043).
+    return comTurnosSoMeus(db, async () => {
+      await turnosDoDiaTodo(db, unidadeId);
+      await sql`UPDATE turno SET inicio = ${inicio}::time, fim = ${fim}::time WHERE unidade_id = ${unidadeId} AND nome = 'Teste manhã'`.execute(db);
+      await sql`UPDATE turno SET inicio = ${inicio2}::time, fim = ${fim2}::time WHERE unidade_id = ${unidadeId} AND nome = 'Teste tarde'`.execute(db);
+      try {
+        return await fn();
+      } finally {
+        await turnosDoDiaTodo(db, unidadeId);
+      }
+    });
   }
 
   it("sem turno em andamento: quem acabou de entrar não recebe o operacional, mas recebe o comunicado 'até confirmar'", async () => {
@@ -504,7 +505,6 @@ describe("entrega de verdade fora do turno (o caminho da caixa de avisos)", () =
   });
 
   it("turnosDoDiaTodo se recusa a rodar em banco que não termina em _teste", async () => {
-    const { turnosDoDiaTodo } = await import("../src/semente");
     const nome = `erp_guarda_${randomUUID().slice(0, 8)}`;
     await sql.raw(`CREATE DATABASE ${nome}`).execute(db);
     const url = (process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste").replace(/\/[a-z0-9_]+$/, `/${nome}`);
