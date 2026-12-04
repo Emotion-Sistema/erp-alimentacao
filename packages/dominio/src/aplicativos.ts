@@ -294,6 +294,13 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "tablet",
       },
       {
+        caminho: "/ajustes-do-caixa",
+        texto: "Ajustes do caixa",
+        curto: "Caixa",
+        acao: "caixa.configurar",
+        icone: "dinheiro",
+      },
+      {
         caminho: "/clube",
         texto: "Clube E-MOTION",
         acao: "clube.ver",

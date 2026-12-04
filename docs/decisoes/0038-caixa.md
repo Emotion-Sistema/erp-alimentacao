@@ -1,0 +1,76 @@
+# 0038: caixa (E17)
+
+- Data: 04/12/2026
+- Status: aceita (pedido do responsável: "Faça toda a E17", 04/12/2026)
+- Assunto da sessão: E17, caixa (RC-13; RC-20 §5b; desconto de funcionário RC-13 §3a)
+
+## Contexto
+O caixa recebe tudo da loja. Regras inegociáveis: só o caixa marca Pago; dinheiro em centavos inteiros;
+nada se apaga (RC-17); pedido só é concluído com Entregue e Pago. Hoje a casa usa maquininha avulsa
+(baixa manual) e o Pix integrado é a E19; o fechamento completo (comparação, maquininha, aprovação,
+relatório) é a E18.
+
+A E17 sai em partes, cada uma num PR:
+1. **Sessão de caixa:** abrir, lista do início do turno, fundo de troco, sangria, suprimento, gaveta
+   cheia e fechar às cegas (este registro, itens 1 a 9).
+2. **Conta e recebimento:** pagamento misto, troco, Pago, fechar o pedido, desconto, cortesia e
+   estorno autorizados.
+3. **Dividir a conta** (RC-20 §5b) e tirar os celulares da mesa quando a conta é paga.
+4. **Desconto de funcionário e conta do funcionário** (RC-13 §3a).
+
+## Decisão: parte 1, sessão de caixa (migração 0044, `caixa.ts`, `caixa-comum.ts`)
+1. **Terminal** = o computador do caixa ("Caixa 1"). O primeiro de cada loja nasce sozinho; o gerente
+   cria outros em Gestão → Ajustes do caixa. Nome não repete na loja.
+2. **Uma sessão por operador e uma por terminal**, garantido no banco (índices únicos enquanto
+   aberta), também com dois abrindo ao mesmo tempo.
+3. **Abrir:** a pessoa confere a lista do início do turno (todos os itens; se a lista mudar no meio,
+   confere de novo) e conta o fundo de troco por cédula e moeda (R$ 200 a R$ 0,01). O servidor soma.
+   Se o fundo for diferente do que o último fechamento daquele terminal deixou na gaveta, a abertura
+   aponta "faltam/sobram R$ X" e exige o motivo, que fica gravado.
+4. **Sangria e suprimento:** valor, motivo e autorização de um **supervisor ou gerente geral da loja**,
+   com o login e a senha dele (mesmo controle de tentativas do login), e **nunca o próprio operador**.
+   Toda tentativa recusada fica na auditoria. Sangria maior do que o dinheiro que deveria haver na
+   gaveta é recusada, sem dizer quanto há.
+5. **Gaveta cheia:** acima do limite da casa, a tela do caixa pede sangria. Mostra o limite, nunca o
+   valor esperado (o fechamento é às cegas). Dinheiro esperado = fundo + suprimentos − sangrias (+ o
+   recebido em dinheiro, parte 2).
+6. **Fechar (E17):** o operador conta o dinheiro por cédula e diz o que fica de troco (nunca mais do
+   que contou, cédula por cédula). A resposta não traz o esperado nem a diferença. O que fica de troco
+   é o "anterior" da próxima abertura do terminal. A comparação, a maquininha por bandeira, a
+   justificativa da diferença, a aprovação do gerente e o relatório são da **E18**.
+7. **Nada se apaga:** terminal, ajustes, sangria, suprimento e fechamento só por inserção; a sessão só
+   muda uma vez, ao fechar (trava no banco). Toque duplo e reenvio não duplicam (chave em cada ação).
+8. **Ação nova `caixa.configurar`** (terminais, limite da gaveta e lista): dono, administrador e
+   gerente geral. Operar o caixa continua exclusivo do cargo de caixa.
+9. **Telas:** Caixa → Início do turno (`/caixa`) e Gestão → Ajustes do caixa (`/ajustes-do-caixa`).
+
+### Hipóteses (a casa confirma ou muda pela tela)
+- Limite da gaveta: **R$ 500,00**.
+- Lista do início do turno: conferir os horários do dia (loja, delivery e categorias); maquininha
+  ligada, com bateria e papel; troco contado e guardado na gaveta.
+- Sangria e suprimento pedem autorização; quem autoriza é supervisor ou gerente geral (como a venda
+  sem saldo, decisão 0031).
+- A lista do supervisor no início do turno (RC-13 §1) fica para depois; hoje só o caixa confere.
+
+### Fica para a E18 (fechamento e segurança)
+Comparação do contado com o esperado, conferência da maquininha por bandeira, diferença com
+justificativa e aprovação, relatório, passagem de caixa entre operadores, tela que bloqueia por
+inatividade, alertas ao gerente (RC-13 §6), conta aberta impedindo o fechamento e a contingência
+sem internet.
+
+## Alternativas descartadas
+- Fechamento só na E18 (sessão sem fechar na E17): o caixa não poderia abrir no dia seguinte e a
+  diferença de fundo (RC-13 §1) não teria com o que comparar.
+- Terminal pelo aparelho (como as estações da cozinha): o computador do caixa é usado com login
+  pessoal; escolher o terminal pelo nome é mais simples e o índice único já impede dois no mesmo.
+
+## Consequências
+O caixa já abre e fecha o turno de verdade, com registro de quem, quando e quanto. A parte 2 liga o
+recebimento à sessão aberta (não se recebe sem caixa aberto) e soma o dinheiro recebido ao esperado.
+
+## Critério de aceite e evidência
+`packages/dominio/testes/caixa.teste.ts` (PostgreSQL real): soma por cédula, uma sessão por operador
+e por terminal também ao mesmo tempo, toque duplo, lista mudada, motivo da diferença, sangria e
+suprimento autorizados (senha errada, atendente, o próprio operador recusados), sangria maior que a
+gaveta, gaveta cheia sem revelar o valor, fechamento às cegas, nada apagado, ajustes só do gerente.
+`apps/gestao/testes-tela/caixa.spec.ts`: abrir, sangria e fechar pela tela; ajustes do gerente.

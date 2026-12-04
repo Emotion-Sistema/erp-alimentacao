@@ -121,6 +121,14 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/cadastros/adicionais", acao: "cadastros.gerenciar", chamar: (c) => r.gravarGrupoDeAdicionais(req("/api/cadastros/adicionais", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/tipos-producao", acao: "cadastros.ver", chamar: (c) => r.verTiposDeProducao(req("/api/cadastros/tipos-producao", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/tipos-producao", acao: "cadastros.gerenciar", chamar: (c) => r.gravarTipoDeProducao(req("/api/cadastros/tipos-producao", "POST", c, {})) },
+  // E17: sessão de caixa.
+  { metodo: "GET", caminho: "/api/caixa", acao: "caixa.operar", chamar: (c) => r.verCaixa(req("/api/caixa", "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/abrir", acao: "caixa.operar", chamar: (c) => r.abrirOCaixa(req("/api/caixa/abrir", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/caixa/movimento", acao: "caixa.operar", chamar: (c) => r.lancarNoCaixa(req("/api/caixa/movimento", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/caixa/fechar", acao: "caixa.operar", chamar: (c) => r.fecharOCaixa(req("/api/caixa/fechar", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/caixa/ajustes", acao: "caixa.configurar", chamar: (c) => r.verAjustesDoCaixa(req("/api/caixa/ajustes", "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/ajustes", acao: "caixa.configurar", chamar: (c) => r.gravarAjustesDoCaixa(req("/api/caixa/ajustes", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/caixa/terminais", acao: "caixa.configurar", chamar: (c) => r.criarTerminalDoCaixa(req("/api/caixa/terminais", "POST", c, {})) },
   // E16: estimativa de tempo (capacidade por turno e ajustes).
   { metodo: "GET", caminho: "/api/cadastros/tipos-producao/capacidade", acao: "cadastros.ver", chamar: (c) => r.verCapacidades(req("/api/cadastros/tipos-producao/capacidade", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/tipos-producao/capacidade", acao: "cadastros.gerenciar", chamar: (c) => r.gravarCapacidadeDoTurno(req("/api/cadastros/tipos-producao/capacidade", "POST", c, {})) },

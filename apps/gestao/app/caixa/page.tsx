@@ -1,7 +1,16 @@
-import { paginaDoItem } from "../pagina-do-item";
+import { Casca } from "../Casca";
+import { carregarAtor } from "../sessao-servidor";
+import { InicioDoTurno } from "./InicioDoTurno";
+import "./caixa.css";
 
 export const dynamic = "force-dynamic";
 
-export default function Pagina() {
-  return paginaDoItem("caixa", "/caixa", "checklist de início do turno e abertura do caixa, com fundo de troco contado.");
+/** Início do turno do caixa (E17, decisão 0038): abrir, sangria, suprimento e fechar. Só o caixa. */
+export default async function PaginaDoCaixa() {
+  const ator = await carregarAtor();
+  return (
+    <Casca ator={ator} app="caixa" exige="caixa.operar">
+      <InicioDoTurno />
+    </Casca>
+  );
 }

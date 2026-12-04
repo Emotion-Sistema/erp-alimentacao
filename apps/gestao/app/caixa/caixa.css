@@ -1,0 +1,14 @@
+/* Caixa (E17, decisão 0038). Só o que é da tela; o resto vem do balcao.css. */
+.casca .cx-contagem { width: 100%; max-width: 32rem; border-collapse: collapse; font-size: 0.875rem; margin: var(--espaco-2) 0 var(--espaco-4); }
+.casca .cx-contagem caption { text-align: left; font-size: 0.8125rem; color: var(--cor-texto-suave); padding-bottom: var(--espaco-2); }
+.casca .cx-contagem th, .casca .cx-contagem td { padding: 4px var(--espaco-2); text-align: left; border-bottom: 1px solid var(--cor-linha); }
+.casca .cx-contagem thead th, .casca .cx-contagem__grupo th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--cor-texto-suave); font-weight: 600; }
+.casca .cx-contagem tfoot th, .casca .cx-contagem tfoot td { border-bottom: 0; padding-top: var(--espaco-2); }
+.casca .cx-contagem__campo { width: 5.5rem; min-height: var(--alvo-controle); }
+.casca .cx-resumo { display: flex; flex-wrap: wrap; gap: var(--espaco-4) var(--espaco-6); margin: 0; }
+.casca .cx-resumo dt { font-size: 0.75rem; color: var(--cor-texto-suave); }
+.casca .cx-resumo dd { margin: 0; font-size: 0.9375rem; }
+.casca .cx-lista { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--espaco-2); }
+.casca .cx-lista label { display: flex; gap: var(--espaco-2); align-items: center; min-height: var(--alvo-controle); }
+.casca .cx-autoriza { border: 1px solid var(--cor-linha); border-radius: 12px; padding: var(--espaco-3); margin: var(--espaco-3) 0; }
+.casca .cx-autoriza legend { font-size: 0.8125rem; color: var(--cor-texto-suave); padding: 0 var(--espaco-1); }

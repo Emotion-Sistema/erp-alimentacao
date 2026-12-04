@@ -1,0 +1,86 @@
+import { expect, test } from "@playwright/test";
+import { entrar, semEstouroDeLargura, sql } from "./ajudas";
+
+// Caixa (E17 parte 1, decisão 0038): o caixa confere a lista, conta o troco, abre, faz uma sangria com a
+// senha do supervisor e fecha às cegas. O gerente muda o limite da gaveta. Só dados fictícios.
+
+test.describe.configure({ mode: "serial" });
+test.use({ viewport: { width: 1280, height: 900 } });
+
+test.beforeAll(() => {
+  // Repetição do teste: o caixa da semente pode ter ficado aberto.
+  sql(`UPDATE caixa_sessao SET fechada_em = now() WHERE fechada_em IS NULL AND operador_id = (SELECT id FROM usuario WHERE login = 'caixa')`);
+});
+
+test("o caixa abre com o troco contado, faz uma sangria autorizada e fecha às cegas", async ({ page }) => {
+  await entrar(page, "caixa");
+  await page.goto("/caixa");
+  const form = page.getByTestId("abrir-caixa");
+  await expect(form).toBeVisible();
+  // Sem a lista conferida não abre.
+  await page.getByTestId("fundo-5000").fill("2");
+  await page.getByTestId("fundo-1000").fill("5");
+  await expect(page.getByTestId("fundo-total")).toHaveText("R$ 150,00");
+  const chips = form.getByRole("group", { name: "Terminal" }).getByRole("button");
+  if ((await chips.count()) > 1) await chips.first().click();
+  await page.getByTestId("abrir").click();
+  await expect(page.getByText("Confira todos os itens da lista antes de abrir.")).toBeVisible();
+  for (const caixa of await page.getByTestId("checklist").getByRole("checkbox").all()) await caixa.check();
+  await page.getByTestId("abrir").click();
+  // Se o último fechamento do terminal deixou outro valor, pede o motivo.
+  const motivo = page.getByTestId("motivo-fundo");
+  if (await motivo.isVisible().catch(() => false)) {
+    await motivo.fill("Teste de tela");
+    await page.getByTestId("abrir").click();
+  }
+  await expect(page.getByTestId("caixa-aberto")).toBeVisible();
+  await expect(page.getByTestId("fundo")).toHaveText("R$ 150,00");
+  await semEstouroDeLargura(page);
+
+  await page.getByRole("button", { name: "Sangria" }).click();
+  const janela = page.getByTestId("janela-movimento");
+  await janela.getByTestId("valor").fill("40,00");
+  await janela.getByTestId("motivo").fill("Levado ao cofre");
+  await janela.getByTestId("login-autoriza").fill("caixa");
+  await janela.getByTestId("senha-autoriza").fill("senha-de-teste-123");
+  await janela.getByRole("button", { name: "Lançar sangria" }).click();
+  await expect(janela.getByText("Quem autoriza precisa ser outra pessoa")).toBeVisible();
+  await janela.getByTestId("login-autoriza").fill("supervisor");
+  await janela.getByTestId("senha-autoriza").fill("senha-de-teste-123");
+  await janela.getByRole("button", { name: "Lançar sangria" }).click();
+  await expect(page.getByText("Sangria de R$ 40,00 lançada.")).toBeVisible();
+  await expect(page.getByTestId("movimentos")).toContainText("Levado ao cofre");
+
+  await page.getByRole("button", { name: "Fechar o caixa" }).click();
+  const fechar = page.getByTestId("janela-fechar");
+  await fechar.getByTestId("contado-5000").fill("2");
+  await fechar.getByTestId("contado-1000").fill("1");
+  await fechar.getByTestId("deixado-5000").fill("2");
+  await expect(fechar.getByTestId("contado-total")).toHaveText("R$ 110,00");
+  await fechar.getByTestId("confirmar-fechar").click();
+  await expect(page.getByText("Caixa fechado.")).toBeVisible();
+  // Às cegas: em nenhum momento a tela diz quanto deveria haver.
+  await expect(page.getByText(/esperado|deveria haver R\$/i)).toHaveCount(0);
+  await expect(page.getByTestId("abrir-caixa")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await semEstouroDeLargura(page);
+});
+
+test("o gerente muda o limite da gaveta e a lista; tudo volta ao que era", async ({ page }) => {
+  await entrar(page, "gerente.geral");
+  await page.goto("/ajustes-do-caixa");
+  const limite = page.getByTestId("limite-gaveta");
+  const antes = await limite.inputValue();
+  await limite.fill("abc");
+  await page.getByRole("button", { name: "Salvar ajustes" }).click();
+  await expect(page.getByText("Digite o limite em reais")).toBeVisible();
+  await limite.fill("300,00");
+  await page.getByRole("button", { name: "Salvar ajustes" }).click();
+  await expect(page.getByText("Ajustes do caixa salvos.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("limite-gaveta")).toHaveValue("300,00");
+  await page.getByTestId("limite-gaveta").fill(antes);
+  await page.getByRole("button", { name: "Salvar ajustes" }).click();
+  await expect(page.getByText("Ajustes do caixa salvos.")).toBeVisible();
+  await semEstouroDeLargura(page);
+});
