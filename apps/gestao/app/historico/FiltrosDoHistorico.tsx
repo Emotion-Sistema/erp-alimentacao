@@ -6,7 +6,7 @@
  */
 import Link from "next/link";
 import { Botao } from "@erp/interface";
-import { Campo, Selecao } from "../Campo";
+import { BotaoExemplos, Campo, Selecao } from "../Campo";
 
 type Opcao = { valor: string; texto: string };
 
@@ -29,6 +29,7 @@ export function FiltrosDoHistorico({
   const pessoas = (lista: { id: number; nome: string }[]) => [{ valor: "", texto: "Todos" }, ...lista.map((p) => ({ valor: String(p.id), texto: p.nome }))];
   return (
     <form method="get" action="/historico" className="historico-filtros" aria-label="Filtros da busca">
+      <BotaoExemplos />
       <div className="historico-filtros__grade">
         <Campo rotulo="Número do pedido" name="numero" inputMode="numeric" defaultValue={v("numero")} explicacao="O número que aparece na comanda." exemplo="1234" />
         <Campo rotulo="Cliente" name="cliente" defaultValue={v("cliente")} maxLength={40} explicacao="Nome do cliente no balcão ou na mesa (pode ser só um pedaço)." exemplo="Ana" />
