@@ -17,7 +17,7 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { conferirQuemAutoriza, sessaoAbertaDe } from "./caixa";
+import { conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
 import {
   FORMAS_DA_MAQUININHA,
   FORMAS_DE_PAGAMENTO,
@@ -233,7 +233,10 @@ export async function painelDeContas(db: Banco, ator: Ator | null): Promise<Cont
   ).rows;
   const saida: ContaNoPainel[] = [];
   for (const a of abertos) {
-    const c = await calcularConta(db, a.id);
+    let c = await calcularConta(db, a.id);
+    // Pago e entregue que ficou aberto (queda entre gravar e fechar): fecha agora.
+    if (c.quitada && c.entregue && (await tentarFecharPedido(db, a.id, quem.usuarioId, "pagamento.marcar_pago"))) continue;
+    if (c.quitada && c.entregue) c = await calcularConta(db, a.id);
     const entregueEm = c.entregue ? await ultimaEntrega(db, a.id) : null;
     const situacao = c.quitada ? "pago_aguardando_entrega" : c.contaPedidaEm ? "conta_pedida" : c.entregue ? "aguardando_pagamento" : "em_atendimento";
     const desde = situacao === "conta_pedida" ? c.contaPedidaEm : situacao === "aguardando_pagamento" ? entregueEm : null;
@@ -251,6 +254,11 @@ async function ultimaEntrega(db: Banco, pedidoId: number): Promise<string | null
   return ultima;
 }
 
+/** Alguma parte do pedido já foi enviada à cozinha (mesmo que tudo tenha sido cancelado depois). */
+async function houveEnvio(db: Banco, pedidoId: number): Promise<boolean> {
+  return (await sql`SELECT 1 FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada' LIMIT 1`.execute(db)).rows.length > 0;
+}
+
 // ---------------------------------------------------------------- pedir a conta
 
 /** "Pedir a conta" no aparelho do atendente: a mesa aparece destacada no caixa. Repetir não duplica. */
@@ -258,7 +266,8 @@ export async function pedirConta(db: Banco, ator: Ator | null, dados: unknown): 
   const quem = await daUnidade(db, ator, "pedidos.lancar");
   const d = validar(z.object({ pedidoId: id("Pedido") }).strict(), dados);
   await db.transaction().execute(async (trx) => {
-    await travar(trx, quem.unidadeId, d.pedidoId);
+    const p = await travar(trx, quem.unidadeId, d.pedidoId);
+    if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery é pago online.");
     if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId}`.execute(trx)).rows.length) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (await contaQuitada(trx, d.pedidoId)) return;
     // Já pedida e nada foi enviado depois: não grava de novo.
@@ -266,6 +275,7 @@ export async function pedirConta(db: Banco, ator: Ator | null, dados: unknown): 
       AND NOT EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = c.pedido_id AND r.enviada_em > c.em)`.execute(trx);
     if (ja.rows.length) return;
     await sql`INSERT INTO pedido_conta_pedida (pedido_id, por) VALUES (${d.pedidoId}, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, { usuarioId: quem.usuarioId, acao: "pedidos.lancar", resultado: "permitido", alvoTipo: "pedido", alvoId: d.pedidoId, detalhes: { operacao: "pedir_conta" }, ip: quem.ip });
   });
   return { pedidoId: d.pedidoId };
 }
@@ -319,21 +329,24 @@ export async function receberPagamento(db: Banco, ator: Ator | null, dados: unkn
   const repetido = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_pagamento WHERE chave = ${d.chave}`.execute(db)).rows[0];
   if (repetido) {
     if (repetido.por !== quem.usuarioId || repetido.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
+    // O primeiro envio pode ter gravado e caído antes de tentar fechar o pedido: tenta de novo.
+    await tentarFecharPedido(db, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
     return calcularConta(db, d.pedidoId);
   }
   const sessaoId = await sessaoDoCaixa(db, quem);
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
-    const junto = (await sql<{ por: number }>`SELECT por FROM pedido_pagamento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
+    const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_pagamento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
     if (junto) {
-      if (junto.por !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
+      if (junto.por !== quem.usuarioId || junto.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
       return;
     }
     if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery é pago online: o caixa só acompanha.");
     const c = await calcularConta(trx, d.pedidoId);
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga.");
-    if (c.linhas.length === 0) throw new ErroDeRegra("conflito", "Nada deste pedido foi para a cozinha ainda: não há o que cobrar.");
+    if (c.linhas.length === 0)
+      throw new ErroDeRegra("conflito", (await houveEnvio(trx, d.pedidoId)) ? "Tudo deste pedido foi cancelado: use Marcar Pago (conta zerada)." : "Nada deste pedido foi para a cozinha ainda: não há o que cobrar.");
     if (d.valorCentavos > c.saldoCentavos) throw new ErroDeRegra("conflito", `O valor é maior do que falta pagar (${reais(c.saldoCentavos)}).`);
     const quita = d.valorCentavos === c.saldoCentavos;
     if (quita && c.naoEnviados > 0)
@@ -353,7 +366,7 @@ export async function receberPagamento(db: Banco, ator: Ator | null, dados: unkn
       ip: quem.ip,
     });
   });
-  await tentarFecharPedido(db, d.pedidoId, quem.usuarioId);
+  await tentarFecharPedido(db, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
   return calcularConta(db, d.pedidoId);
 }
 
@@ -367,13 +380,13 @@ export async function quitarSemValor(db: Banco, ator: Ator | null, dados: unknow
     const c = await calcularConta(trx, d.pedidoId);
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (c.quitada) return;
-    if (c.linhas.length === 0) throw new ErroDeRegra("conflito", "Nada deste pedido foi para a cozinha ainda: não há o que fechar.");
+    if (!(await houveEnvio(trx, d.pedidoId))) throw new ErroDeRegra("conflito", "Nada deste pedido foi para a cozinha ainda: não há o que fechar.");
     if (c.saldoCentavos !== 0) throw new ErroDeRegra("conflito", `Ainda falta pagar ${reais(c.saldoCentavos)}.`);
     if (c.naoEnviados > 0) throw new ErroDeRegra("conflito", "Há itens marcados que não foram para a cozinha: envie ou tire antes de fechar a conta.");
-    await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${d.pedidoId}, 'quitada', 0, ${quem.usuarioId})`.execute(trx);
+    await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${d.pedidoId}, 'quitada', ${c.totalCentavos}, ${quem.usuarioId})`.execute(trx);
     await auditar(trx, { usuarioId: quem.usuarioId, acao: "pagamento.marcar_pago", resultado: "permitido", alvoTipo: "pedido", alvoId: d.pedidoId, detalhes: { operacao: "quitar_sem_valor" }, ip: quem.ip });
   });
-  await tentarFecharPedido(db, d.pedidoId, quem.usuarioId);
+  await tentarFecharPedido(db, d.pedidoId, quem.usuarioId, "pagamento.marcar_pago");
   return calcularConta(db, d.pedidoId);
 }
 
@@ -400,6 +413,12 @@ export async function estornarPagamento(db: Banco, ator: Ator | null, dados: unk
     if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${pg.pedido_id}`.execute(trx)).rows.length)
       throw new ErroDeRegra("conflito", "Este pedido já foi fechado: o estorno depois de fechado é pela reabertura da conta (E18).");
     const v = (await sql<{ valor: number; forma: string }>`SELECT valor_centavos AS valor, forma FROM pedido_pagamento WHERE id = ${d.pagamentoId}`.execute(trx)).rows[0]!;
+    // Dinheiro devolvido sai da gaveta de quem estorna: precisa haver (trava a sessão como a sangria).
+    if (v.forma === "dinheiro") {
+      await sql`SELECT 1 FROM caixa_sessao WHERE id = ${sessaoId} FOR UPDATE`.execute(trx);
+      if (v.valor > (await dinheiroEsperado(trx, sessaoId)))
+        throw new ErroDeRegra("conflito", "Não há dinheiro suficiente na sua gaveta para devolver. Faça um suprimento antes.");
+    }
     await sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, sessao_id, motivo, autorizado_por, por)
       VALUES (${d.pagamentoId}, ${sessaoId}, ${d.motivo}, ${autorizou.id}, ${quem.usuarioId})`.execute(trx);
     if (await contaQuitada(trx, pg.pedido_id))
@@ -503,14 +522,19 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
  * pagamento e de cada Entregue, cada um na própria transação com o pedido travado: qualquer que seja a
  * ordem, o último a terminar fecha. Fechado libera a mesa. Repetir não faz nada.
  */
-export async function tentarFecharPedido(db: Banco, pedidoId: number, porId: number): Promise<boolean> {
+export async function tentarFecharPedido(
+  db: Banco,
+  pedidoId: number,
+  porId: number,
+  acao: "pagamento.marcar_pago" | "pedidos.marcar_entregue",
+): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
     await sql`SELECT 1 FROM pedido WHERE id = ${pedidoId} FOR UPDATE`.execute(trx);
     if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${pedidoId}`.execute(trx)).rows.length) return false;
     if (!(await contaQuitada(trx, pedidoId))) return false;
     if (!(await tudoEntregue(trx, pedidoId))) return false;
     await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'fechado', ${porId})`.execute(trx);
-    await auditar(trx, { usuarioId: porId, acao: "pagamento.marcar_pago", resultado: "permitido", alvoTipo: "pedido", alvoId: pedidoId, detalhes: { operacao: "pedido_fechado" } });
+    await auditar(trx, { usuarioId: porId, acao, resultado: "permitido", alvoTipo: "pedido", alvoId: pedidoId, detalhes: { operacao: "pedido_fechado", depoisDe: acao === "pagamento.marcar_pago" ? "pago" : "entregue" } });
     return true;
   });
 }

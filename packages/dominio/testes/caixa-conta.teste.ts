@@ -14,6 +14,10 @@ import {
   abrirPedido,
   aplicarDesconto,
   calcularConta,
+  cancelarItemEnviado,
+  entrarNaMesa,
+  gerarQrDaMesa,
+  verMesaPublica,
   criarTerminal,
   criarUsuario,
   dinheiroEsperado,
@@ -241,6 +245,100 @@ describe("estorno e desconto", () => {
     expect(c).toMatchObject({ totalCentavos: 0, quitada: true });
     await marcarRodadaEntregue(db, atendente, { pedidoId, rodadaId });
     expect(await fechado(pedidoId)).toBe("fechado");
+  });
+});
+
+describe("travas da conta paga e casos de borda (revisão)", () => {
+  const cancelar = (pedidoId: number, itemId: number, quantidade = 1) =>
+    cancelarItemEnviado(db, gerente, { pedidoId, pedidoItemId: itemId, quantidade, materialServe: false, motivoTipo: "outro", motivo: "Cliente desistiu", chave: ch() });
+
+  it("cancelar item depois de pagamento parcial não deixa o total abaixo do pago", async () => {
+    const { pedidoId, itemIds } = await pedidoEnviado([[1000, 1], [500, 1]]);
+    await receberPagamento(db, caixa, { pedidoId, forma: "pix", valorCentavos: 1200, chave: ch() });
+    expect((await erroDe(cancelar(pedidoId, itemIds[1]!))).message).toMatch(/estornar um pagamento antes/);
+    const c = await calcularConta(db, pedidoId);
+    expect(c).toMatchObject({ totalCentavos: 1500, saldoCentavos: 300 });
+    // Cabe no pago: pode.
+    const outro = await pedidoEnviado([[1000, 1], [500, 1]]);
+    await receberPagamento(db, caixa, { pedidoId: outro.pedidoId, forma: "pix", valorCentavos: 900, chave: ch() });
+    await cancelar(outro.pedidoId, outro.itemIds[1]!);
+    expect((await calcularConta(db, outro.pedidoId)).saldoCentavos).toBe(100);
+  });
+
+  it("cancelar ao mesmo tempo que recebe: o saldo nunca fica negativo", async () => {
+    const { pedidoId, itemIds } = await pedidoEnviado([[1000, 1], [500, 1]]);
+    await Promise.allSettled([cancelar(pedidoId, itemIds[1]!), receberPagamento(db, caixa, { pedidoId, forma: "pix", valorCentavos: 1500, chave: ch() })]);
+    const c = await calcularConta(db, pedidoId);
+    expect(c.saldoCentavos).toBeGreaterThanOrEqual(0);
+    expect(c.pagoCentavos).toBeLessThanOrEqual(c.totalCentavos);
+  });
+
+  it("desconto ou estorno ao mesmo tempo que recebe: a conta fecha certo", async () => {
+    const a = await pedidoEnviado([[2000, 1]]);
+    await Promise.allSettled([
+      aplicarDesconto(db, caixa, { pedidoId: a.pedidoId, tipo: "valor", valorCentavos: 500, motivo: "Casa", autorizacao: sup, chave: ch() }),
+      receberPagamento(db, caixa, { pedidoId: a.pedidoId, forma: "pix", valorCentavos: 2000, chave: ch() }),
+    ]);
+    let c = await calcularConta(db, a.pedidoId);
+    expect(c.saldoCentavos).toBeGreaterThanOrEqual(0);
+    expect(c.quitada).toBe(c.saldoCentavos === 0);
+    const b = await pedidoEnviado([[3000, 1]]);
+    const pg = await receberPagamento(db, caixa, { pedidoId: b.pedidoId, forma: "pix", valorCentavos: 1000, chave: ch() });
+    await Promise.allSettled([
+      estornarPagamento(db, caixa, { pagamentoId: pg.pagamentos[0]!.id, motivo: "Errado", autorizacao: sup }),
+      receberPagamento(db, caixa, { pedidoId: b.pedidoId, forma: "pix", valorCentavos: 2000, chave: ch() }),
+    ]);
+    c = await calcularConta(db, b.pedidoId);
+    expect(c.pagoCentavos + c.saldoCentavos).toBe(3000);
+    expect(c.saldoCentavos).toBeGreaterThanOrEqual(0);
+  });
+
+  it("tudo cancelado depois de enviado: Marcar Pago (conta zerada) fecha o pedido", async () => {
+    const { pedidoId, itemIds } = await pedidoEnviado([[800, 1]]);
+    await cancelar(pedidoId, itemIds[0]!);
+    expect((await erroDe(receberPagamento(db, caixa, { pedidoId, forma: "pix", valorCentavos: 1, chave: ch() }))).message).toMatch(/conta zerada|maior do que falta/);
+    await quitarSemValor(db, caixa, { pedidoId });
+    expect(await fechado(pedidoId)).toBe("fechado");
+  });
+
+  it("conta zerada por desconto depois de pagar parte grava o total certo", async () => {
+    const { pedidoId } = await pedidoEnviado([[1000, 1]]);
+    await receberPagamento(db, caixa, { pedidoId, forma: "pix", valorCentavos: 600, chave: ch() });
+    await aplicarDesconto(db, caixa, { pedidoId, tipo: "valor", valorCentavos: 400, motivo: "Casa", autorizacao: sup, chave: ch() });
+    await quitarSemValor(db, caixa, { pedidoId });
+    const ev = await sql<{ total: number }>`SELECT total_centavos AS total FROM pedido_conta_evento WHERE pedido_id = ${pedidoId}`.execute(db);
+    expect(ev.rows.map((x) => x.total)).toEqual([600]);
+  });
+
+  it("meio centavo arredonda para cima: 10% de R$ 59,95 é R$ 6,00", async () => {
+    const { pedidoId } = await pedidoEnviado([[5995, 1]]);
+    const c = await aplicarDesconto(db, caixa, { pedidoId, tipo: "porcento", porcento: 10, motivo: "Casa", autorizacao: sup, chave: ch() });
+    expect(c).toMatchObject({ desconto: { centavos: 600 }, totalCentavos: 5395 });
+  });
+
+  it("estorno em dinheiro maior do que a gaveta de quem estorna é recusado", async () => {
+    const { pedidoId } = await pedidoEnviado([[50000, 1]]);
+    const c = await receberPagamento(db, caixa, { pedidoId, forma: "dinheiro", valorCentavos: 50000, recebidoCentavos: 50000, chave: ch() });
+    const outro = await novoCaixaAberto();
+    expect((await erroDe(estornarPagamento(db, outro.ator, { pagamentoId: c.pagamentos[0]!.id, motivo: "Teste", autorizacao: sup }))).message).toMatch(/Não há dinheiro suficiente/);
+  });
+
+  it("depois de pago: alterar item é recusado e os celulares do QR saem da mesa", async () => {
+    const supervisor = await atorDoCargo(db, "supervisor", sup.login);
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por)
+      SELECT p.id, 'fechado', ${gerente.usuarioId} FROM pedido p WHERE p.mesa = 'm4' AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(db);
+    const codigo = (await gerarQrDaMesa(db, supervisor, { mesa: "m4" })).codigo;
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m4" });
+    const { segredo } = await entrarNaMesa(db, codigo, { nome: "Ana" });
+    const p = await salvarProduto(db, gerente, { nome: `Mesa ${sufixo}`, categoriaId: cat, precoCentavos: 900, tipoProducaoId: tipo, tempoPreparoMin: 5 });
+    const { rodadaId, itemId } = await lancarItem(db, atendente, { pedidoId, produtoId: p.id, quantidade: 1 });
+    await enviarRodada(db, atendente, { pedidoId, rodadaId });
+    await verMesaPublica(db, codigo, segredo);
+    const c = await calcularConta(db, pedidoId);
+    await receberPagamento(db, caixa, { pedidoId, forma: "pix", valorCentavos: c.saldoCentavos, chave: ch() });
+    expect((await erroDe(cancelar(pedidoId, itemId))).message).toMatch(/já foi paga/);
+    expect(await verMesaPublica(db, codigo, segredo)).toMatchObject({ aberta: false, eu: null, naCozinha: [] });
+    expect((await erroDe(entrarNaMesa(db, codigo, { nome: "Beto" }))).message).toMatch(/já foi paga/);
   });
 });
 

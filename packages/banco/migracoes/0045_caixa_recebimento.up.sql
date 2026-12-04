@@ -91,12 +91,18 @@ CREATE TRIGGER pedido_conta_evento_sem_truncate BEFORE TRUNCATE ON pedido_conta_
 CREATE FUNCTION caixa_recebimento_na_sessao() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE s record;
 BEGIN
-  SELECT operador_id, fechada_em INTO s FROM caixa_sessao WHERE id = NEW.sessao_id FOR SHARE;
+  SELECT operador_id, unidade_id, fechada_em INTO s FROM caixa_sessao WHERE id = NEW.sessao_id FOR SHARE;
   IF s.fechada_em IS NOT NULL THEN
     RAISE EXCEPTION 'Este caixa já foi fechado.';
   END IF;
   IF NEW.por <> s.operador_id THEN
     RAISE EXCEPTION 'Só o operador do caixa recebe e estorna na própria sessão.';
+  END IF;
+  -- O caixa de uma loja só recebe pedidos da mesma loja.
+  IF TG_TABLE_NAME = 'pedido_pagamento' THEN
+    IF NOT EXISTS (SELECT 1 FROM pedido p WHERE p.id = (to_jsonb(NEW) ->> 'pedido_id')::int AND p.unidade_id = s.unidade_id) THEN
+      RAISE EXCEPTION 'Pedido de outra loja.';
+    END IF;
   END IF;
   RETURN NEW;
 END $$;

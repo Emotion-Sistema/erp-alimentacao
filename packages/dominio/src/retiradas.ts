@@ -383,7 +383,7 @@ export async function entregarRetirada(db: Banco, ator: Ator | null, dados: unkn
     return { retiradaId: r.id, pedidoId: r.pedido_id };
   });
   // Pago e Entregue: o pedido fecha (E17).
-  await tentarFecharPedido(db, feito.pedidoId, quem.usuarioId);
+  await tentarFecharPedido(db, feito.pedidoId, quem.usuarioId, "pedidos.marcar_entregue");
   return { retiradaId: feito.retiradaId };
 }
 
@@ -410,7 +410,7 @@ export async function marcarRodadaEntregue(db: Banco, ator: Ator | null, dados: 
     await sql`INSERT INTO pedido_rodada_entregue (rodada_id, por) VALUES (${d.rodadaId}, ${quem.usuarioId}) ON CONFLICT (rodada_id) DO NOTHING`.execute(trx);
   });
   // Pago e Entregue: o pedido fecha (E17).
-  await tentarFecharPedido(db, d.pedidoId, quem.usuarioId);
+  await tentarFecharPedido(db, d.pedidoId, quem.usuarioId, "pedidos.marcar_entregue");
   return { rodadaId: d.rodadaId };
 }
 

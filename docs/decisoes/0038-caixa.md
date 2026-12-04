@@ -78,15 +78,20 @@ sem internet.
     digitados). **Pagamento misto:** vários pagamentos, nunca mais do que falta. Toque duplo e dois
     caixas ao mesmo tempo não cobram duas vezes (chave e trava do pedido).
 12. **Pago:** o pagamento que zera o saldo grava "quitada" (`pedido_conta_evento`). Para quitar, nada
-    pode estar marcado sem ir para a cozinha. Conta toda em cortesia: "Marcar Pago (conta zerada)".
+    pode estar marcado sem ir para a cozinha. Conta zerada (tudo em cortesia, tudo cancelado depois de
+   enviado, ou desconto que zerou o que faltava): "Marcar Pago (conta zerada)", que grava o total real.
 13. **Conta paga não muda:** lançar, enviar, alterar/cancelar item e os celulares da mesa (QR) param na
-    hora (RC-21: "derrubar o celular ao pagar"); entrar na mesa pelo QR também é recusado.
+    hora (RC-21: "derrubar o celular ao pagar"; o celular mostra "Conta paga. Obrigado pela visita!");
+    entrar na mesa pelo QR também é recusado. **Pagamento parcial:** tirar ou cancelar item não pode
+    deixar o total abaixo do já pago (o caixa estorna antes), como o desconto.
 14. **O pedido fecha com Pago e Entregue** (regra inegociável), tentando depois de cada pagamento e de
     cada Entregue, cada um com o pedido travado: em qualquer ordem, o último fecha. Fechado libera a
-    mesa. Pago e não entregue continua aberto ("Pago, aguardando entrega").
+    mesa. Pago e não entregue continua aberto ("Pago, aguardando entrega"). O reenvio de um pagamento
+    e o painel do caixa tentam fechar de novo o que ficou pago e entregue (queda no meio). Na auditoria,
+    o fechamento fica com a ação de quem completou (Pago ou Entregue).
 15. **Estorno:** motivo e senha do supervisor ou gerente; o registro do pagamento fica; conta paga volta
-    a ficar aberta ("reaberta"); dinheiro estornado sai da gaveta de quem estorna. Pedido já fechado não
-    estorna por aqui (reabrir a conta: E18).
+    a ficar aberta ("reaberta"); dinheiro estornado sai da gaveta de quem estorna (precisa haver; senão,
+    suprimento antes). Pedido já fechado não estorna por aqui (reabrir a conta: E18).
 16. **Desconto e cortesia:** um por conta (o novo substitui; "tirar" também fica registrado), em
     porcentagem inteira, em valor ou cortesia de itens; motivo e senha do supervisor ou gerente. Não
     muda conta paga, não passa da conta e o novo total não fica abaixo do já pago.
@@ -99,7 +104,8 @@ sem internet.
 ### Fica para depois (parte 2)
 Caixa lançar pedido de balcão e retirada direto no caixa (RC-13 §2) e pedidos online (delivery);
 recibo e espelho da conta para o cliente (sugestões 2 e 3 do RC-13); alertas de padrão de desconto e
-estorno (E18).
+estorno (E18); painel de contas mais leve (hoje recalcula cada conta a cada 15 s; medir com a loja
+cheia); "Conta pedida" lembrada na tela do atendente depois de recarregar (o servidor já não duplica).
 
 ## Alternativas descartadas
 - Fechamento só na E18 (sessão sem fechar na E17): o caixa não poderia abrir no dia seguinte e a

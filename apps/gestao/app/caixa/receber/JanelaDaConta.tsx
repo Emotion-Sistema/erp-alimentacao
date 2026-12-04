@@ -193,7 +193,9 @@ function FormularioDeReceber({ conta, aoMudar, aoDesconto }: { conta: ContaNoCai
       chave,
     });
     setGravando(false);
-    setChave(novaChave("caixa-receber"));
+    // Chave nova só quando o servidor respondeu (gravou ou recusou pela regra). Sem resposta ou erro do
+    // servidor, a próxima tentativa usa a mesma chave: se ele tinha gravado, não cobra de novo.
+    if (r.ok || (r.status >= 400 && r.status < 500)) setChave(novaChave("caixa-receber"));
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     setValor(emTexto(r.dados.saldoCentavos));
     setRecebido("");
@@ -352,7 +354,7 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
       extra.itens = lista;
     }
     const r = await chamar<ContaNoCaixa>("/api/caixa/desconto", "POST", { pedidoId: conta.pedidoId, tipo, ...extra, motivo, autorizacao: { login, senha }, chave });
-    setChave(novaChave("caixa-desconto"));
+    if (r.ok || (r.status >= 400 && r.status < 500)) setChave(novaChave("caixa-desconto"));
     setSenha("");
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     aoMudar(r.dados, tipo === "nenhum" ? "Desconto retirado." : "Desconto aplicado.");

@@ -170,6 +170,8 @@ export type MesaPublica = {
   mesa: string;
   /** Há comanda aberta pelo atendente (só então dá para marcar). */
   aberta: boolean;
+  /** A conta da mesa acabou de ser paga (o celular sai da mesa; RC-21). */
+  contaPaga?: boolean;
   /** Este celular na comanda (nulo: ainda não entrou). */
   eu: { numero: number; rotulo: string; encerrou: boolean; chamou: MotivoDoChamado | null } | null;
   cardapio: ItemDoCardapio[];
@@ -192,6 +194,8 @@ export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknow
   const pedidoId = await comandaAbertaDaMesa(db, m.unidadeId, m.mesa);
   const vazio = { mesa: m.nome, aberta: pedidoId !== null, eu: null, cardapio, naComanda: [], naCozinha: [], previsoes: [], servicoPorcento: 0, totalDaMesaCentavos: 0, meuTotalCentavos: 0 };
   if (pedidoId === null) return vazio;
+  // Conta paga (RC-21): para o celular, a mesa já fechou.
+  if (await contaQuitada(db, pedidoId)) return { ...vazio, aberta: false, contaPaga: true };
   const s = await sessaoDoCelular(db, m.qrId, segredo);
   if (!s || s.pedidoId !== pedidoId) return vazio;
   const c = await montarComanda(db, null, pedidoId, { semAberta: true });
