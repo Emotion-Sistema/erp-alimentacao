@@ -4,6 +4,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [ ] 👉 Testar a E15 na homologação (04/12/2026): (1) como atendente, lançar um Café expresso numa mesa e enviar; (2) noutro aparelho, como cozinha, marcar Pronto: no aparelho do atendente aparece a faixa "Pronto para buscar"; tocar Peguei e depois Entregue; (3) no menu do atendente, Histórico: tocar no pedido e ver a linha do tempo; (4) como gerente, Gestão → Histórico de pedidos, buscar pelo número, abrir, Imprimir e Baixar planilha.
+- [ ] 👉 Conferir (E15) o tempo de 60 s: se ninguém tocar Peguei nesse tempo, o aviso vai para todos os atendentes. Diga se prefere outro tempo.
 - [ ] 👉 Testar a E14 na homologação (04/12/2026): (1) como gerente geral, Estações → no cartão de um tablet, "Escolher a tela" → "Por tipo de produto" → marcar Hambúrgueres → Salvar; (2) no tablet, a cozinheira toca na foto, digita o código e toca em "Ativar som"; (3) como atendente, lançar um X-Salada numa mesa e enviar: o cartão aparece no tablet com campainha; tocar Iniciar, depois Pronto; (4) como gerente, Produção mostra o pedido andando; (5) opcional: escolher "Elevador" noutro tablet e tocar Enviar.
 - [ ] 👉 Responder (E14): quem opera a tela da cafeteria? Hoje é quem tem cargo da cozinha (cozinheira ou auxiliar). Se for outra pessoa (ex.: barista), criamos o cargo.
 - [ ] 👉 Conferir (E14) os tempos das cores e do aviso: amarelo com 3 min de espera e vermelho com 6; em preparo, amarelo a 70% do tempo e vermelho ao passar; supervisor avisado com 5 min sem ninguém tocar. Diga se quer outros números.
