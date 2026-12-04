@@ -4,6 +4,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [ ] 👉 Testar a E13 na homologação (04/12/2026): (1) como atendente, Mesas → tocar numa mesa → Abrir pedido, lançar, enviar só parte (caixa "Enviar agora"), Alterar um item enviado com motivo; (2) como supervisor, Mesas → mesa → "Gerar QR Code da mesa"; abrir o link no celular, entrar com um nome, marcar itens e tocar Encerrei; no aparelho do atendente, Conferir e "Enviar os de ..."; (3) como gerente geral, Gestão → Alterações de pedidos.
 - [ ] 👉 Testar a E12 na homologação (03/12/2026): como cozinheira, Produção → "O que está à venda agora" → Acabou num prato; como atendente, Novo pedido mostra o selo "Acabou" e não lança; voltar como cozinheira e tocar em Voltou.
 - [x] (suspenso pelo responsável em 03/12/2026: segue com um chat só) Abrir o maestro (03/12/2026): chat novo no claude.ai/code neste repositório, colar o prompt P0 de `cerebro/frentes/prompts-maestro-e-obras.md` e dar o "ok" no plano do ciclo 1 da E11.
 - [ ] 👉 (Opcional) Parar os e-mails de falha do GitHub Actions: github.com → foto → Settings → Notifications → Actions → desmarcar Email. O maestro passa a vigiar o CI.
