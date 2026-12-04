@@ -26,6 +26,7 @@ const doFiltro = (a: AlteracaoDePedido, f: Filtro) => f === "todos" || (a.motivo
 export function Alteracoes() {
   const [dias, setDias] = useState<(typeof PERIODOS)[number]>(7);
   const [lista, setLista] = useState<AlteracaoDePedido[] | null>(null);
+  const [cortado, setCortado] = useState(false);
   const [erro, setErro] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [busca, setBusca] = useState("");
@@ -34,10 +35,12 @@ export function Alteracoes() {
     let vivo = true;
     setLista(null);
     setErro("");
-    void chamar<AlteracaoDePedido[]>(`/api/pedidos/alteracoes?dias=${dias}`).then((r) => {
+    void chamar<{ alteracoes: AlteracaoDePedido[]; cortado: boolean }>(`/api/pedidos/alteracoes?dias=${dias}`).then((r) => {
       if (!vivo) return;
-      if (r.ok && r.dados) setLista(r.dados);
-      else setErro(r.mensagem);
+      if (r.ok && r.dados) {
+        setLista(r.dados.alteracoes);
+        setCortado(r.dados.cortado);
+      } else setErro(r.mensagem);
     });
     return () => {
       vivo = false;
@@ -77,6 +80,7 @@ export function Alteracoes() {
         </div>
       </div>
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+      {cortado && <Aviso tipo="atencao">Mostrando só as {todos.length} mais recentes: escolha um período menor para ver todas e somar certo.</Aviso>}
       {!lista && !erro && <p className="hor-vazio">Carregando as alterações…</p>}
       {lista &&
         (vistos.length === 0 ? (

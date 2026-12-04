@@ -89,10 +89,12 @@ describe("alterar item enviado (decisão 0011)", () => {
     expect(a.rows[0]!.texto).toMatch(new RegExp(`alterou o pedido ${pedidoId}: tirou 1x .* Cliente trocou: Trocou por suco`));
   });
 
-  it("tipo de motivo fora da lista é recusado", async () => {
+  it("tipo de motivo fora da lista ou sem tipo é recusado", async () => {
     const { pedidoId, itemId } = await enviado(atendente);
     const e = await erroDe(cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, materialServe: true, motivoTipo: "sumiu", motivo: "Qualquer", chave: chave() }));
     expect(e.codigo).toBe("dados_invalidos");
+    const sem = await erroDe(cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, materialServe: true, motivo: "Qualquer", chave: chave() }));
+    expect(sem.codigo).toBe("dados_invalidos");
   });
 
   it("atendente só altera o pedido que abriu ou o item que lançou; supervisor altera qualquer um; a recusa fica na auditoria", async () => {
@@ -117,12 +119,12 @@ describe("aba Alterações de pedidos (gerente)", () => {
   it("lista quem, quando, o motivo, se voltou ao estoque e o valor; filtra pelo motivo", async () => {
     const { pedidoId, itemId } = await enviado(atendente, 2500, 3);
     await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, quantidade: 2, materialServe: false, motivoTipo: "lancado_errado", motivo: "Era 1 só", chave: chave() });
-    const lista = await listarAlteracoes(db, gerente, { dias: 1 });
+    const lista = (await listarAlteracoes(db, gerente, { dias: 1 })).alteracoes;
     const linha = lista.find((x) => x.pedidoId === pedidoId);
     expect(linha).toMatchObject({ quantidade: 2, motivoTipo: "lancado_errado", motivo: "Era 1 só", materialServe: false, valorCentavos: 5000, pedido: `Balcão ${pedidoId}` });
     expect(linha!.por).toBeTruthy();
-    expect((await listarAlteracoes(db, dono, { motivo: "cliente_trocou" })).some((x) => x.pedidoId === pedidoId)).toBe(false);
-    expect((await listarAlteracoes(db, dono, { motivo: "lancado_errado" })).some((x) => x.pedidoId === pedidoId)).toBe(true);
+    expect((await listarAlteracoes(db, dono, { motivo: "cliente_trocou" })).alteracoes.some((x) => x.pedidoId === pedidoId)).toBe(false);
+    expect((await listarAlteracoes(db, dono, { motivo: "lancado_errado" })).alteracoes.some((x) => x.pedidoId === pedidoId)).toBe(true);
     // Da mais nova para a mais antiga.
     const ems = lista.map((x) => x.em);
     expect([...ems].sort().reverse()).toEqual(ems);
@@ -149,6 +151,39 @@ describe("desistir da comanda sem envio", () => {
     expect((await erroDe(lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 }))).codigo).toBe("conflito");
     const aud = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE alvo_tipo = 'pedido' AND alvo_id = ${String(pedidoId)} AND detalhes->>'operacao' = 'desistir_sem_envio'`.execute(db);
     expect(aud.rows[0]!.n).toBe(1);
+  });
+
+  it("desistir e enviar ao mesmo tempo: um dos dois, nunca o pedido cancelado na cozinha; desistir e lançar também", async () => {
+    for (let vez = 0; vez < 5; vez++) {
+      const produtoId = await produto(1000);
+      const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+      const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 });
+      const [des, env, lan] = await Promise.allSettled([
+        desistirDoPedido(db, atendente, { pedidoId }),
+        enviarRodada(db, atendente, { pedidoId, rodadaId }),
+        lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 }),
+      ]);
+      const cancelado = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_fim WHERE pedido_id = ${pedidoId} AND situacao = 'cancelado'`.execute(db)).rows[0]!.n;
+      const enviada = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'`.execute(db)).rows[0]!.n;
+      expect(cancelado + enviada, `vez ${vez}`).toBe(1);
+      expect(des.status === "fulfilled").toBe(cancelado === 1);
+      expect(env.status === "fulfilled").toBe(enviada === 1);
+      // Item lançado depois do cancelamento não entra.
+      if (cancelado && lan.status === "fulfilled") {
+        const depois = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId}`.execute(db);
+        expect(depois.rows[0]!.n).toBe(2);
+        expect(des.status).toBe("fulfilled");
+      }
+    }
+  });
+
+  it("atendente não desiste da comanda de outro; supervisor desiste", async () => {
+    const produtoId = await produto(1000);
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+    await lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 });
+    expect((await erroDe(desistirDoPedido(db, outroAtendente, { pedidoId }))).codigo).toBe("sem_permissao");
+    expect((await desistirDoPedido(db, supervisor, { pedidoId })).repetido).toBe(false);
+    expect((await erroDe(desistirDoPedido(db, atendente, { pedidoId }))).codigo).toBe("conflito");
   });
 
   it("com item na cozinha recusa; pedido inexistente, quem não lança e sem sessão também", async () => {

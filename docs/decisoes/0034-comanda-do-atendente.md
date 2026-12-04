@@ -72,8 +72,12 @@ chega ao servidor uma única vez"), mais os critérios do RC-20 (comanda pelo QR
 3. **Aviso aos supervisores** a cada alteração: quem, qual pedido, o quê, estoque ou perda e o motivo.
 4. **Aba "Alterações de pedidos"** em Gestão (quem vê a auditoria: dono, administrador, gerente geral):
    cada item tirado nos últimos 7, 30 ou 90 dias, com chips pelo motivo, busca, valor e quanto virou perda.
-5. **Desistir da comanda:** só quando nada foi para a cozinha (não há baixa nem conta); fecha o pedido
-   como cancelado, com autor e hora. Depois de enviar, só o caixa fecha.
+5. **Desistir da comanda:** só quando nada foi para a cozinha (não há baixa nem conta), só na loja e só
+   quem abriu a comanda (ou quem vê todos: supervisor, gerente); fecha o pedido como cancelado, com
+   autor e hora. Depois de enviar, só o caixa fecha. O motivo do alterar é obrigatório no servidor.
+6. **Pedido fechado no meio:** toda ação trava o pedido e só DEPOIS confere se ele tem fim, em outra
+   consulta; assim um envio que esperava a trava enquanto outro aparelho desistia vê o pedido fechado e
+   recusa (nunca vai para a cozinha um pedido cancelado). Testado com desistir, enviar e lançar juntos.
 
 ## Consequências
 - A tela Produção ainda não mostra os pedidos enviados: isso é a E14 (o ticket e a outbox já nascem).

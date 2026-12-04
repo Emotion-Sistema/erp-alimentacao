@@ -158,14 +158,19 @@ type LinhaDoPedido = { id: number; unidade_id: number; canal: "loja" | "delivery
 
 /** Trava o pedido (toda mudança do pedido passa por aqui, em ordem: pedido, depois rodada). */
 async function travarPedido(trx: Banco, quem: Ator & { unidadeId: number }, pedidoId: number): Promise<LinhaDoPedido> {
-  const r = await sql<LinhaDoPedido>`
-    SELECT p.id, p.unidade_id, p.canal, EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id) AS fechado
-    FROM pedido p WHERE p.id = ${pedidoId} FOR UPDATE`.execute(trx);
+  const r = await sql<Omit<LinhaDoPedido, "fechado">>`SELECT p.id, p.unidade_id, p.canal FROM pedido p WHERE p.id = ${pedidoId} FOR UPDATE`.execute(trx);
   const p = r.rows[0];
   // Outra unidade responde igual a "não existe".
   if (!p || p.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-  if (p.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
-  return p;
+  // Fechado conferido DEPOIS da trava, em outra consulta: quem esperou a trava (ex.: o envio enquanto
+  // outro aparelho desistia da comanda) vê o fechamento que acabou de ser gravado.
+  if (await pedidoFechado(trx, p.id)) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+  return { ...p, fechado: false };
+}
+
+/** O pedido já tem fim (fechado ou cancelado)? Chamar com o pedido travado. */
+export async function pedidoFechado(trx: Banco, pedidoId: number): Promise<boolean> {
+  return (await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${pedidoId}`.execute(trx)).rows.length > 0;
 }
 
 export type ItemLancado = { itemId: number; rodadaId: number; repetido: boolean };

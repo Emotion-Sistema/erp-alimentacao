@@ -14,9 +14,13 @@ import { ErroDeRegra } from "./erros";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
 import { tituloDoPedido, TIPOS_DE_MOTIVO, type AlteracaoDePedido, type TipoDeMotivo } from "./pedidos-comum";
+import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
+/** Linhas no máximo por consulta da aba (a tela avisa quando passa e pede um período menor). */
+export const LIMITE_DE_ALTERACOES = 500;
+const LIMITE = LIMITE_DE_ALTERACOES;
 
 const esquemaFiltro = z
   .object({
@@ -26,7 +30,7 @@ const esquemaFiltro = z
   .strict();
 
 /** Alterações da loja nos últimos dias (padrão 7, até 90), da mais nova para a mais antiga (até 500). */
-export async function listarAlteracoes(db: Banco, ator: Ator | null, filtro: unknown = {}): Promise<AlteracaoDePedido[]> {
+export async function listarAlteracoes(db: Banco, ator: Ator | null, filtro: unknown = {}): Promise<{ alteracoes: AlteracaoDePedido[]; cortado: boolean }> {
   const quem = await exigir(db, ator, "auditoria.ver", { tipo: "pedido_alteracao" });
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
   const f = esquemaFiltro.safeParse(filtro ?? {});
@@ -58,10 +62,11 @@ export async function listarAlteracoes(db: Banco, ator: Ator | null, filtro: unk
       JOIN usuario u ON u.id = c.por
       WHERE p.unidade_id = ${quem.unidadeId} AND c.em >= now() - make_interval(days => ${dias})
         AND (${f.data.motivo ?? null}::text IS NULL OR c.motivo_tipo = ${f.data.motivo ?? null})
-      ORDER BY c.em DESC, c.id DESC LIMIT 500`.execute(db)
+      ORDER BY c.em DESC, c.id DESC LIMIT ${LIMITE + 1}`.execute(db)
   ).rows;
   const mesas = new Map(aplicarNumeros(await numerosGravados(db, quem.unidadeId)).map((m) => [m.codigo, { codigo: m.codigo, numero: m.numero, nome: nomeDaMesa(m) }]));
-  return linhas.map((l) => ({
+  const cortado = linhas.length > LIMITE;
+  const alteracoes = linhas.slice(0, LIMITE).map((l) => ({
     id: l.id,
     em: l.em.toISOString(),
     por: l.por,
@@ -74,6 +79,7 @@ export async function listarAlteracoes(db: Banco, ator: Ator | null, filtro: unk
     materialServe: l.material_serve,
     valorCentavos: l.valor,
   }));
+  return { alteracoes, cortado };
 }
 
 /**
@@ -88,15 +94,21 @@ export async function desistirDoPedido(db: Banco, ator: Ator | null, dados: unkn
   if (!d.success) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   return db.transaction().execute(async (trx) => {
     const p = (
-      await sql<{ id: number; unidade_id: number; fim: string | null }>`
-        SELECT p.id, p.unidade_id, (SELECT f.situacao FROM pedido_fim f WHERE f.pedido_id = p.id) AS fim
-        FROM pedido p WHERE p.id = ${d.data.pedidoId} FOR UPDATE`.execute(trx)
+      await sql<{ id: number; unidade_id: number; canal: string; aberto_por: number }>`
+        SELECT p.id, p.unidade_id, p.canal, p.aberto_por FROM pedido p WHERE p.id = ${d.data.pedidoId} FOR UPDATE`.execute(trx)
     ).rows[0];
     if (!p || p.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-    if (p.fim === "cancelado") return { pedidoId: p.id, repetido: true };
-    if (p.fim) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
-    // Trava a rodada aberta (o envio trava a mesma): ou o envio vem antes e a desistência recusa, ou o
-    // contrário e o envio encontra o pedido fechado.
+    // Depois da trava, em outra consulta: vê o fim gravado por quem segurava a trava.
+    const fim = (await sql<{ situacao: string; por: number }>`SELECT situacao, por FROM pedido_fim WHERE pedido_id = ${p.id}`.execute(trx)).rows[0];
+    if (fim?.situacao === "cancelado" && fim.por === quem.usuarioId) return { pedidoId: p.id, repetido: true };
+    if (fim) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+    // Atendente desiste só da comanda que abriu; quem vê todos (supervisor, gerente) de qualquer uma.
+    if (p.aberto_por !== quem.usuarioId && !pode(quem.cargoAtivo, "pedidos.ver_todos"))
+      throw new ErroDeRegra("sem_permissao", "Só quem abriu a comanda (ou o supervisor) pode desistir dela.");
+    // Delivery tem pagamento a caminho: não se desiste por aqui.
+    if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery não se desiste por aqui.");
+    // O pedido está travado e todo envio trava o pedido antes: ou o envio veio antes (e há rodada
+    // enviada) ou vem depois e encontra o pedido fechado.
     const enviada = await sql`SELECT 1 FROM pedido_rodada WHERE pedido_id = ${p.id} AND estado = 'enviada' LIMIT 1`.execute(trx);
     if (enviada.rows.length) throw new ErroDeRegra("conflito", "Este pedido já tem itens na cozinha: para tirar, altere o item. Quem fecha a conta é o caixa.");
     const reserva = await sql`
