@@ -4,6 +4,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [ ] 👉 Fazer o roteiro de testes da E11 à E16 (04/12/2026): `docs/testes/roteiro-de-testes-e11-a-e16.md` (usuários, aparelhos, passo a passo e perguntas para a gerência). Substitui os itens "Testar a E12... E16" abaixo.
 - [ ] 👉 Testar a E16 na homologação (04/12/2026): (1) como atendente, Novo pedido: no topo aparece a fila de agora ("Cozinha: 10 a 15 min"); lançar um hambúrguer e ver "Se enviar agora: ..., pronto por volta de HH:MM"; enviar e ver a previsão no envio; (2) no tablet da tela Geral, tocar "Dar prioridade" num pedido: ele sobe para o topo com a etiqueta Prioridade; (3) no celular pela mesa (QR), ver "previsto para HH:MM" e a etapa de cada item; (4) como gerente geral, Tipos de produção → "Capacidade em cada turno" → Ajustar; e Produção → "Prometido x realizado".
 - [ ] 👉 Conferir (E16) os números da previsão (todos mudam na tela Tipos de produção → "Previsão de tempo"): 2 min de conferência e elevador; 2 min de embalagem na retirada; avisar o atendente quando a previsão piorar 5 min; avisar o gerente com fila de 60 min; "tudo junto" avisa quando uma parte espera 5 min. Diga se quer outros.
 - [ ] 👉 Responder (E16): a capacidade de cada turno fica fixa (ex.: Hambúrgueres 2 no Turno 2 todo dia) ou a casa prefere informar "quantos estão na cozinha hoje" a cada dia? Hoje está fixa por turno.
