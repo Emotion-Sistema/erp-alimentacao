@@ -14,7 +14,11 @@
 ## O que foi decidido (e por quê)
 Decisão 0036 (itens 1 a 15). Gestão → Histórico exige `pedidos.cancelar` (supervisor, gerente, dono, admin); o caixa abre pelo app dele, para continuar entrando direto no Caixa.
 
+## Revisão
+Parte 2 reprovada na 1ª rodada (alarme falso de atraso quando o aviso nasce para todos, etapas faltando: aviso desfeito, QR, avisos ao supervisor; busca sem índice; data impossível dava erro 500; supervisor via delivery). Corrigido; aprovada na 2ª. Menores anotados: regra do supervisor presa ao nome do cargo (virar ação da matriz quando houver delivery); índice sem CONCURRENTLY (ok enquanto a tabela é pequena).
+
 ## Aprendizados
+- Teste que conta a tabela inteira falha quando outros arquivos rodam junto: contar só os próprios registros (corrigido em importar-planilha).
 - `SELECT id::text AS id ... ORDER BY id` ordena como texto: sempre qualificar (`ORDER BY e.id`). Era a causa de um teste instável.
 - O hook bloqueia push forçado: depois de juntar por squash, refazer a branch com outro nome.
 
