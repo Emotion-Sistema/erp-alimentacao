@@ -152,3 +152,79 @@ export type AlteracaoDePedido = {
   /** Valor das unidades tiradas, pelo preço aplicado no envio. */
   valorCentavos: number;
 };
+
+// ---------------------------------------------------------------- histórico e linha do tempo (E15; RC-17)
+
+/** Situação do atendimento de um pedido na busca (Pago e Concluído chegam com o caixa, E17). */
+export const SITUACOES_DO_HISTORICO = ["aberto", "entregue", "fechado", "cancelado"] as const;
+export type SituacaoDoHistorico = (typeof SITUACOES_DO_HISTORICO)[number];
+export const NOME_DA_SITUACAO_DO_HISTORICO: Readonly<Record<SituacaoDoHistorico, string>> = {
+  aberto: "Aberto",
+  entregue: "Entregue",
+  fechado: "Fechado",
+  cancelado: "Cancelado",
+};
+/** Canal na busca: os tipos da loja e o delivery. */
+export const CANAIS_DO_HISTORICO = ["mesa", "balcao", "retirada", "delivery"] as const;
+export type CanalDoHistorico = (typeof CANAIS_DO_HISTORICO)[number];
+export const NOME_DO_CANAL_DO_HISTORICO: Readonly<Record<CanalDoHistorico, string>> = {
+  mesa: "Mesa",
+  balcao: "Balcão",
+  retirada: "Retirada",
+  delivery: "Delivery",
+};
+
+export type PedidoDoHistorico = {
+  id: number;
+  rotulo: string;
+  canal: CanalDoHistorico;
+  abertoEm: string;
+  abertoPor: string;
+  itens: number;
+  totalCentavos: number;
+  situacao: SituacaoDoHistorico;
+};
+
+export type ResultadoDaBusca = { pedidos: PedidoDoHistorico[]; temMais: boolean };
+
+/** Pessoas para os filtros (só para quem vê todos os pedidos). */
+export type OpcoesDaBusca = { verTodos: boolean; atendentes: { id: number; nome: string }[]; cozinha: { id: number; nome: string }[] };
+
+export type EventoDaLinhaDoTempo = {
+  /** Único na linha (tipo + id do registro). */
+  id: string;
+  em: string;
+  tipo: "pedido" | "item" | "receber" | "envio" | "estoque" | "cozinha" | "producao" | "alteracao" | "aviso" | "entrega" | "fim";
+  texto: string;
+  quem: string | null;
+  onde: string | null;
+  /** Número da parte (rodada) do pedido, quando o evento é de uma. */
+  parte: number | null;
+  /** Segundos desde o evento anterior da linha. */
+  desdeAnteriorS: number | null;
+  atraso: boolean;
+};
+
+export type TempoDaEtapa = { rotulo: string; segundos: number; padraoS: number | null; atraso: boolean };
+
+export type LinhaDoTempo = {
+  id: number;
+  rotulo: string;
+  canal: CanalDoHistorico;
+  situacao: SituacaoDoHistorico;
+  abertoEm: string;
+  abertoPor: string;
+  totalCentavos: number;
+  eventos: EventoDaLinhaDoTempo[];
+  /** Tempos de cada parte enviada (e de cada item no preparo). */
+  tempos: { parte: number; etapas: TempoDaEtapa[] }[];
+};
+
+/** "1 min 05 s", "45 s", "1 h 02 min". */
+export function textoDaDuracao(segundos: number): string {
+  const s = Math.max(0, Math.round(segundos));
+  if (s < 60) return `${s} s`;
+  const min = Math.floor(s / 60);
+  if (min < 60) return `${min} min ${String(s % 60).padStart(2, "0")} s`;
+  return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
+}

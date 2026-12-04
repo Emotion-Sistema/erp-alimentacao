@@ -100,6 +100,15 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         curto: "Mesas",
       },
       {
+        // O caixa procura pedidos da loja (E15, RC-17) sem abrir a Gestão; só o caixa tem caixa.operar.
+        caminho: "/historico",
+        texto: "Histórico de pedidos",
+        curto: "Histórico",
+        acao: "caixa.operar",
+        etapa: "E15",
+        icone: "relogio",
+      },
+      {
         caminho: "/caixa/receber",
         texto: "Receber",
         acao: "pagamento.marcar_pago",
@@ -143,6 +152,14 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         acao: "pedidos.lancar",
         etapa: "E13",
         icone: "lista",
+      },
+      {
+        // Pedidos já atendidos e a linha do tempo de cada um (E15, RC-17): o atendente vê só os dele.
+        caminho: "/historico",
+        texto: "Histórico",
+        acao: "pedidos.ver_proprios",
+        etapa: "E15",
+        icone: "relogio",
       },
     ],
     // Botão grande do celular: abre o Novo pedido (a comanda grava e envia desde a E13).
@@ -239,6 +256,16 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         texto: "Auditoria",
         acao: "auditoria.ver",
         icone: "escudo",
+      },
+      {
+        // Busca de pedidos e linha do tempo (E15, RC-17): quem supervisiona o salão (supervisor, gerente,
+        // dono). O caixa também vê todos, mas acha o Histórico no aplicativo dele (não abre a Gestão).
+        caminho: "/historico",
+        texto: "Histórico de pedidos",
+        curto: "Histórico",
+        acao: "pedidos.cancelar",
+        etapa: "E15",
+        icone: "relogio",
       },
       {
         // Itens tirados depois de enviados (decisão 0011): lançado errado ou o cliente trocou.
