@@ -62,7 +62,7 @@ const MENU: Record<string, Esperado> = {
   },
   atendente: {
     nome: "Atendente",
-    direto: { caminho: "/atendimento", itens: ["Mesas", "Meus pedidos"] },
+    direto: { caminho: "/atendimento", itens: ["Mesas", "Meus pedidos", "Histórico"] },
     funcionarios: false,
     auditoria: false,
   },
@@ -70,7 +70,7 @@ const MENU: Record<string, Esperado> = {
     nome: "Caixa",
     direto: {
       caminho: "/caixa",
-      itens: ["Início do turno", "Mapa de mesas", "Receber", "Motoboys"],
+      itens: ["Início do turno", "Mapa de mesas", "Histórico de pedidos", "Receber", "Motoboys"],
     },
     funcionarios: false,
     auditoria: false,

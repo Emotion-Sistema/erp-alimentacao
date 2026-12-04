@@ -284,13 +284,14 @@ test.describe("telas internas do administrador", () => {
     await conferirAjuda(page, "funcionários (gerenciar)", 6);
   });
 
-  test("turnos, comunicados, estações, minha conta e auditoria", async ({ page }) => {
+  test("turnos, comunicados, estações, minha conta, auditoria e histórico de pedidos", async ({ page }) => {
     for (const [url, minimo] of [
       ["/turnos", 1],
       ["/comunicados", 14],
       ["/estacoes", 1],
       ["/minha-conta", 1],
       ["/auditoria", 4],
+      ["/historico", 3],
     ] as const) {
       await page.goto(url);
       await expect(page.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();

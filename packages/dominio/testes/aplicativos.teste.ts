@@ -41,7 +41,7 @@ describe("aplicativos por cargo", () => {
 
   it("itens do Caixa e do Estoque por cargo (tabela escrita à mão)", () => {
     const itens = (app: string, c: Cargo) => itensVisiveis(APLICATIVOS.find((a) => a.codigo === app)!, c).map((i) => i.caminho);
-    expect(itens("caixa", "caixa")).toEqual(["/caixa", "/caixa/mesas", "/caixa/receber", "/caixa/motoboys"]);
+    expect(itens("caixa", "caixa")).toEqual(["/caixa", "/caixa/mesas", "/historico", "/caixa/receber", "/caixa/motoboys"]);
     expect(itens("caixa", "dono")).toEqual(["/caixa/mesas", "/caixa/motoboys"]);
     expect(itens("caixa", "gerente_geral")).toEqual(["/caixa/mesas", "/caixa/motoboys"]);
     expect(itens("caixa", "supervisor")).toEqual(["/caixa/mesas"]);
@@ -65,12 +65,12 @@ describe("aplicativos por cargo", () => {
 
   it("Atendimento: Novo pedido no menu e no botão grande do celular, sem repetir na barra", () => {
     const app = APLICATIVOS.find((a) => a.codigo === "atendimento")!;
-    expect(itensVisiveis(app, "atendente").map((i) => i.caminho)).toEqual(["/atendimento", "/atendimento/novo-pedido", "/atendimento/pedidos"]);
+    expect(itensVisiveis(app, "atendente").map((i) => i.caminho)).toEqual(["/atendimento", "/atendimento/novo-pedido", "/atendimento/pedidos", "/historico"]);
     // O supervisor vê todos os pedidos (não tem ver_proprios) e também entra em Meus pedidos (decisão 0034).
     expect(itensVisiveis(app, "supervisor").map((i) => i.caminho)).toContain("/atendimento/pedidos");
     expect(app.principal).toMatchObject({ caminho: "/atendimento/novo-pedido", acao: "pedidos.lancar" });
     const barra = itensDaBarra(app, "atendente");
-    expect(barra.naBarra.map((i) => i.caminho)).toEqual(["/atendimento", "/atendimento/pedidos"]);
+    expect(barra.naBarra.map((i) => i.caminho)).toEqual(["/atendimento", "/atendimento/pedidos", "/historico"]);
     expect(barra.noMais).toEqual([]);
   });
 

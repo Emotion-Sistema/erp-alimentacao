@@ -390,7 +390,7 @@ async function doisDaMesmaArea(area: "cozinha" | "cafeteria") {
   return { pedidoId, rodadaId, a: ids[0]!, b: ids[1]! };
 }
 const ultimoToque = async (ticketItemId: number) =>
-  Number((await sql<{ id: string }>`SELECT id::text AS id FROM producao_item_evento WHERE ticket_item_id = ${ticketItemId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id);
+  Number((await sql<{ id: string }>`SELECT e.id::text AS id FROM producao_item_evento e WHERE e.ticket_item_id = ${ticketItemId} ORDER BY e.id DESC LIMIT 1`.execute(db)).rows[0]!.id);
 
 describe("correções da revisão", () => {
   it("item que ninguém tocou segura o aviso: dois cafés, um pronto e o outro não, não avisam", async () => {

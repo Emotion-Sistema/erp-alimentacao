@@ -45,8 +45,36 @@ mesma coisa e sem ninguém esquecer o pedido no elevador. O RC-17 pede tudo regi
    apagar e esvaziar). Cada evento tem quem e quando, para a linha do tempo do pedido.
 10. **Estoque:** Peguei e Entregue não baixam estoque nem criam ticket (RC-01). Testado.
 
+## Parte 2: Histórico de pedidos e linha do tempo (RC-17)
+11. **Busca.** Aba "Histórico de pedidos" com filtros por número, mesa, data (de/até), hora de
+    abertura, atendente (quem abriu, lançou ou enviou), cozinha (quem tocou no tablet), cliente,
+    produto, canal, situação e valor do que foi enviado. Sem data, mostra os de hoje (só "de": até
+    hoje; só "até": aquele dia); pelo número, qualquer data. Período de até um ano; data impossível
+    é recusada. 50 por vez. A busca usa o índice por unidade e data (migração 0042, só índice).
+    Os filtros vão no endereço da página (dá para guardar ou mandar o link). Datas e horas no fuso
+    da unidade. Filtro "caixa" e situação "pago" chegam com o caixa (E17); motoboy, com o delivery.
+12. **Quem vê.** Atendente: só os pedidos que abriu, lançou, enviou, pegou ou entregou (no app
+    Atendimento). Supervisor: os do salão (canal loja), como pede o RC-17; o delivery não, porque
+    traz dados pessoais do cliente. Gerente e dono: todos da unidade (na Gestão). Caixa: todos da unidade, no app Caixa
+    (para não ter de abrir a Gestão). Outra unidade nunca. Pedido de outro atendente aparece como
+    "Pedido não encontrado" (não revela que existe).
+13. **Linha do tempo.** Cada evento do pedido de cima para baixo, com hora (a mesma gravada no
+    banco), quem, onde (tablet) e o tempo desde o anterior: abertura, itens lançados e tirados,
+    como receber, liberação, envio, baixa de estoque, cozinha recebeu, Iniciar/Pronto/Desfazer,
+    alterações, aviso (e a 2ª vez, quando a produção desfez o Pronto), subiu, Peguei, Entregue,
+    comanda pelo QR (cliente entrou, terminou, chamou; reabrir, enviar, atender, tirar o celular),
+    avisos ao supervisor (tela não confirmou, pedido parado), fim. O aviso que já nasce para todos
+    (quem enviou não estava disponível para pegar) não conta como atraso. Embaixo do título, os **tempos** de cada parte
+    (até a cozinha ver, espera, preparo, elevador, até pegar, até entregar); passou do padrão
+    (prazo de preparo do produto; 2 min até a cozinha ver; 60 s até pegar) ganha "Atraso".
+14. **Imprimir e planilha.** Imprimir esconde menus e botões. "Baixar planilha" gera CSV (abre no
+    Excel e no Google Planilhas), com proteção contra fórmula na célula.
+15. **Só leitura.** A busca e a linha do tempo não gravam nada; as tabelas de origem já recusam
+    alterar registro antigo (critério 2 do RC-17, testado nas etapas anteriores e de novo aqui).
+
 ## Ficou para depois
 - "Estes itens antes" e "iniciar em X min" no pedido (agenda).
 - Aviso de atraso ao atendente (E16).
 - Caixa vendo o pedido entregue como "aguardando pagamento" (E17).
 - Ajustar os 60 s pela tela, sem programação (agenda).
+- Filtro por caixa e forma de pagamento, situação "Pago" (E17); motoboy (delivery).
