@@ -86,6 +86,7 @@ export function Producao({ podeOperar }: { podeOperar: boolean }) {
   const [agora, setAgora] = useState(() => Date.now());
   const [ultimaResposta, setUltimaResposta] = useState(() => Date.now());
   const [erro, setErro] = useState("");
+  const [erroDoServidor, setErroDoServidor] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [somLigado, setSomLigado] = useState(false);
   const ctx = useRef<AudioContext | null>(null);
@@ -94,19 +95,38 @@ export function Producao({ podeOperar }: { podeOperar: boolean }) {
   const completos = useRef(new Set<number>());
   const ultimaCampainha = useRef(0);
 
-  const carregar = useCallback(async () => {
-    const r = await chamar<FilaDaTela>("/api/estacao/producao");
-    if (!r.ok || !r.dados) return;
-    setDesvio(Date.parse(r.dados.agora) - Date.now());
-    setUltimaResposta(Date.now());
-    setFila(r.dados);
-    // Avisa o servidor que a tela recebeu os tickets (o supervisor só é alertado se nenhuma recebeu).
-    if (r.dados.tela !== "elevador") {
-      const novos = [...new Set(r.dados.cartoes.map((c) => c.ticketId))].filter((id) => !confirmados.current.has(id)).slice(0, 50);
-      if (novos.length) {
-        const c = await chamar<{ confirmados: number[] }>("/api/estacao/tickets/recebidos", "POST", { ticketIds: novos });
-        if (c.ok) for (const id of c.dados?.confirmados ?? []) confirmados.current.add(id);
+  const buscando = useRef(false);
+  const deNovo = useRef(false);
+  const carregar = useCallback(async (): Promise<void> => {
+    // Uma busca por vez: com o servidor lento, não empilha pedidos. Pedida no meio de outra (depois de
+    // um toque), roda de novo assim que a de agora volta, para mostrar o toque.
+    if (buscando.current) {
+      deNovo.current = true;
+      return;
+    }
+    buscando.current = true;
+    try {
+      const r = await chamar<FilaDaTela>("/api/estacao/producao");
+      // Respondeu com erro (ex.: tablet desligado pelo gerente): mostra o motivo, não "sem conexão".
+      if (r.status !== 0) setUltimaResposta(Date.now());
+      setErroDoServidor(r.ok || r.status === 0 ? "" : r.mensagem);
+      if (!r.ok || !r.dados) return;
+      setDesvio(Date.parse(r.dados.agora) - Date.now());
+      setFila(r.dados);
+      // Avisa o servidor que a tela recebeu os tickets (o supervisor só é alertado se nenhuma recebeu).
+      if (r.dados.tela !== "elevador") {
+        const novos = [...new Set(r.dados.cartoes.map((c) => c.ticketId))].filter((id) => !confirmados.current.has(id)).slice(0, 50);
+        if (novos.length) {
+          const c = await chamar<{ confirmados: number[] }>("/api/estacao/tickets/recebidos", "POST", { ticketIds: novos });
+          if (c.ok) for (const id of c.dados?.confirmados ?? []) confirmados.current.add(id);
+        }
       }
+    } finally {
+      buscando.current = false;
+    }
+    if (deNovo.current) {
+      deNovo.current = false;
+      await carregar();
     }
   }, []);
 
@@ -189,18 +209,26 @@ export function Producao({ podeOperar }: { podeOperar: boolean }) {
     [fila, agoraServidor],
   );
 
-  if (!fila) return <p>Carregando a fila...</p>;
+  const faixaSemConexao = semConexao && (
+    <div className="producao__sem-conexao" role="alert">
+      <strong>Sem conexão com o servidor</strong>
+      <span>Os pedidos novos não estão chegando. Avise o supervisor.</span>
+    </div>
+  );
+  if (!fila)
+    return (
+      <section className="producao" aria-label="Produção">
+        {faixaSemConexao}
+        {erroDoServidor ? <Aviso tipo="perigo">{erroDoServidor}</Aviso> : <p>Carregando a fila...</p>}
+      </section>
+    );
   const titulo =
     fila.tela === "elevador" ? "Elevador" : fila.tela === "geral" ? "Geral da cozinha" : fila.tela === "tipos" ? fila.tipos.map((t) => t.nome).join(", ") : "Todos os pedidos";
 
   return (
     <section className="producao" aria-label="Produção">
-      {semConexao && (
-        <div className="producao__sem-conexao" role="alert">
-          <strong>Sem conexão com o servidor</strong>
-          <span>Os pedidos novos não estão chegando. Avise o supervisor.</span>
-        </div>
-      )}
+      {faixaSemConexao}
+      {erroDoServidor && <Aviso tipo="perigo">{erroDoServidor}</Aviso>}
       <div className="producao__cab">
         <h2>{titulo}</h2>
         {!somLigado && (

@@ -133,11 +133,9 @@ type LinhaDoItem = {
  * último toque (para Desfazer). `tipos` nulo: todos. Também serve a gestão e o atendente.
  */
 async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tipos?: number[] | null; area?: "cozinha" | null; pedidoId?: number; ticketItemIds?: number[] }): Promise<LinhaDoItem[]> {
+  // Uma busca por item, direto no índice (ticket_item_id, id DESC): o último toque que vale (não é
+  // "desfeito" nem foi desfeito). Não varre o histórico inteiro, que só cresce (RC-17).
   const r = await sql<LinhaDoItem>`
-    WITH valem AS (
-      SELECT e.* FROM producao_item_evento e
-      WHERE e.situacao <> 'desfeito' AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = e.id)
-    )
     SELECT i.id::text AS item_id, i.ticket_id, i.pedido_item_id, i.descricao, i.quantidade,
       pi.quantidade AS pedido_qtd,
       coalesce((SELECT sum(c.quantidade)::int FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) AS tiradas_pedido,
@@ -145,7 +143,7 @@ async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tipos?: nu
       p.id AS pedido_id, p.tipo AS tipo_pedido, p.mesa, p.nome,
       pr.tempo_preparo_min * 60 AS tempo_s,
       v.situacao, v.em AS situacao_em, v.prazo_s,
-      u.id::text AS ultimo_id, u.estacao_id AS ultimo_estacao, u.em AS ultimo_em
+      v.id::text AS ultimo_id, v.estacao_id AS ultimo_estacao, v.em AS ultimo_em
     FROM producao_ticket_item i
     JOIN producao_ticket t ON t.id = i.ticket_id
     JOIN tipo_producao tp ON tp.id = t.tipo_producao_id
@@ -153,8 +151,11 @@ async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tipos?: nu
     JOIN pedido_rodada ro ON ro.id = t.rodada_id
     JOIN pedido p ON p.id = ro.pedido_id
     JOIN produto pr ON pr.id = i.produto_id
-    LEFT JOIN LATERAL (SELECT x.situacao, x.em, x.prazo_s FROM valem x WHERE x.ticket_item_id = i.id ORDER BY x.id DESC LIMIT 1) v ON true
-    LEFT JOIN LATERAL (SELECT x.id, x.estacao_id, x.em FROM valem x WHERE x.ticket_item_id = i.id ORDER BY x.id DESC LIMIT 1) u ON true
+    LEFT JOIN LATERAL (
+      SELECT x.id, x.situacao, x.em, x.prazo_s, x.estacao_id FROM producao_item_evento x
+      WHERE x.ticket_item_id = i.id AND x.situacao <> 'desfeito'
+        AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = x.id)
+      ORDER BY x.id DESC LIMIT 1) v ON true
     WHERE p.unidade_id = ${unidadeId}
       AND t.criado_em > now() - make_interval(hours => ${JANELA_HORAS})
       -- Pedido encerrado (entregue e pago, ou cancelado inteiro) sai das telas.
@@ -171,7 +172,8 @@ async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tipos?: nu
 function quantasValem(l: Pick<LinhaDoItem, "quantidade" | "pedido_qtd" | "tiradas_pedido">): number {
   if (l.tiradas_pedido <= 0) return l.quantidade;
   const resta = Math.max(0, l.pedido_qtd - l.tiradas_pedido);
-  return Math.round((l.quantidade * resta) / l.pedido_qtd);
+  // Arredonda para cima: nunca mostra "Cancelado" enquanto ainda vale alguma parte.
+  return Math.ceil((l.quantidade * resta) / l.pedido_qtd);
 }
 
 function rotuloDoPedido(l: Pick<LinhaDoItem, "tipo_pedido" | "mesa" | "nome" | "pedido_id">, mesas: Map<string, string>): string {
@@ -339,7 +341,7 @@ const esquemaDoEnvio = z.object({ pedidoId: z.number({ error: "Pedido inválido.
 export async function enviarPeloElevador(db: Banco, token: string | null | undefined, dados: unknown, ctx: { ip?: string | null } = {}): Promise<{ enviados: number[] }> {
   const d = validar(esquemaDoEnvio, dados);
   const { e, quem, cfg } = await quemOpera(db, token, ctx.ip ?? null);
-  if (cfg.tela !== "elevador" && cfg.tela !== "geral" && cfg.tela !== "tudo") throw new ErroDeRegra("conflito", "Enviar é na tela do Elevador.");
+  if (cfg.tela !== "elevador") throw new ErroDeRegra("conflito", "Enviar é na tela do Elevador.");
   return db.transaction().execute(async (trx) => {
     const todos = await itensDaUnidade(trx, e.unidade_id, { area: "cozinha", pedidoId: d.pedidoId });
     if (!todos.length) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado na cozinha.");
@@ -396,7 +398,8 @@ export async function desfazerToque(db: Banco, token: string | null | undefined,
  * uma vez por ticket (um aviso por unidade em cada volta).
  */
 export async function avisarParados(db: Banco, opcoes: { agora?: Date } = {}): Promise<{ avisados: number }> {
-  const agora = opcoes.agora ?? new Date();
+  // Sem `agora` (o worker): a hora do banco, a mesma do criado_em dos tickets.
+  const agora = opcoes.agora ?? null;
   return db.transaction().execute(async (trx) => {
     // Um worker por vez (dois não avisam o mesmo ticket duas vezes; a chave primária garante também).
     await sql`SELECT pg_advisory_xact_lock(hashtext('producao_parados'))`.execute(trx);
@@ -407,8 +410,8 @@ export async function avisarParados(db: Banco, opcoes: { agora?: Date } = {}): P
       JOIN pedido_rodada ro ON ro.id = t.rodada_id JOIN pedido p ON p.id = ro.pedido_id
       JOIN producao_ticket_item i ON i.ticket_id = t.id
       JOIN pedido_item pi ON pi.id = i.pedido_item_id
-      WHERE t.criado_em > ${agora}::timestamptz - make_interval(hours => ${JANELA_HORAS})
-        AND t.criado_em < ${agora}::timestamptz - make_interval(secs => ${PARADO_DEPOIS_S})
+      WHERE t.criado_em > coalesce(${agora}::timestamptz, now()) - make_interval(hours => ${JANELA_HORAS})
+        AND t.criado_em < coalesce(${agora}::timestamptz, now()) - make_interval(secs => ${PARADO_DEPOIS_S})
         AND NOT EXISTS (SELECT 1 FROM producao_ticket_parado x WHERE x.ticket_id = t.id)
         AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
         AND coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) < pi.quantidade

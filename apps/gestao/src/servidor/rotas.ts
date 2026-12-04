@@ -406,9 +406,9 @@ export const tocarNaProducao = seguro(async (req) =>
   json(await tocarItens(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 8 * 1024, "Itens inválidos."), { ip: ipDaRequisicao(req) })),
 );
 /** Elevador: Enviar o que está pronto do pedido. */
-export const enviarNoElevador = seguro(async (req) => json(await enviarPeloElevador(obterBanco(), tokenDaEstacao(req), await corpoJson(req), { ip: ipDaRequisicao(req) })));
+export const enviarNoElevador = seguro(async (req) => json(await enviarPeloElevador(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 1024, "Pedido inválido."), { ip: ipDaRequisicao(req) })));
 /** Desfazer o último toque (mesmo tablet, até 30 s). */
-export const desfazerNaProducao = seguro(async (req) => json(await desfazerToque(obterBanco(), tokenDaEstacao(req), await corpoJson(req), { ip: ipDaRequisicao(req) })));
+export const desfazerNaProducao = seguro(async (req) => json(await desfazerToque(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 1024, "Toque inválido."), { ip: ipDaRequisicao(req) })));
 
 export const sairEstacao = seguro(async (req) => {
   await sairDaEstacao(obterBanco(), tokenDaEstacao(req), await corpoJson(req));

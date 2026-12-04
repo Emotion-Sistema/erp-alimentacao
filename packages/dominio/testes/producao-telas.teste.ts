@@ -32,6 +32,7 @@ import {
 } from "../src/index";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 import { entrarNaEstacao } from "../src/estacao";
+import { hashToken } from "../src/sessao";
 
 let db: Banco;
 let gerente: Ator;
@@ -205,6 +206,8 @@ describe("situações do item (critérios 2, 3 e 10)", () => {
     expect((await tocarItens(db, t.token, { ticketItemIds: [p.burgerItem, p.cafeItem, p.burgerItem], para: "pronto" })).mudados).toEqual([p.burgerItem, p.cafeItem].sort((a, b) => a - b));
     await desfazerToque(db, t.token, { eventoId: (await itemNaTela(t.token, p.cafeItem))!.desfazer!.eventoId });
     await tocarItens(db, t.token, { ticketItemIds: [p.cafeItem], para: "preparo" });
+    const elevador = await tablet("elevador", [], aux);
+    expect((await enviarPeloElevador(db, elevador.token, { pedidoId: p.pedidoId })).enviados).toEqual([p.burgerItem]);
     expect([await baixasDoPedido(p.pedidoId), await ticketsDoPedido(p.pedidoId)]).toEqual([baixas, tickets]);
   });
 
@@ -296,8 +299,10 @@ describe("elevador e geral (critério 6)", () => {
     expect(await enviarPeloElevador(db, elevador.token, { pedidoId: p.pedidoId })).toEqual({ enviados: [p.burgerItem] });
     expect(await enviarPeloElevador(db, elevador.token, { pedidoId: p.pedidoId })).toEqual({ enviados: [] });
     expect((await eventos(p.burgerItem)).map((e) => e.situacao)).toEqual(["pronto", "enviado"]);
-    // A tela por tipo não manda pelo elevador.
+    // Só a tela do Elevador manda (nem a por tipo, nem a Geral).
     expect((await erroDe(enviarPeloElevador(db, chapaT.token, { pedidoId: p.pedidoId }))).codigo).toBe("conflito");
+    const geral = await tablet("geral", [], coz);
+    expect((await erroDe(enviarPeloElevador(db, geral.token, { pedidoId: p.pedidoId }))).codigo).toBe("conflito");
   });
 
   it("comanda do atendente mostra em que pé está cada item (a parte mais atrasada vale)", async () => {
@@ -339,5 +344,79 @@ describe("pedido parado (aviso ao supervisor)", () => {
     // Duas voltas do worker ao mesmo tempo: não avisa de novo.
     await Promise.all([avisarParados(db, { agora: daqui6min }), avisarParados(db, { agora: daqui6min })]);
     for (const tk of tks(parado)) expect(await avisados(tk)).toBe(1);
+  });
+});
+
+describe("concorrência, unidade e volume", () => {
+  it("dois Desfazer do mesmo toque e dois Enviar do mesmo pedido ao mesmo tempo: uma linha só de cada", async () => {
+    const p = await enviarPedido();
+    const t = await tablet("tipos", [chapa], coz);
+    const elevador = await tablet("elevador", [], aux);
+    await tocarItens(db, t.token, { ticketItemIds: [p.burgerItem], para: "preparo" });
+    const ev = (await itemNaTela(t.token, p.burgerItem))!.desfazer!.eventoId;
+    const rs = await Promise.allSettled([desfazerToque(db, t.token, { eventoId: ev }), desfazerToque(db, t.token, { eventoId: ev }), desfazerToque(db, t.token, { eventoId: ev })]);
+    expect(rs.every((r) => r.status === "fulfilled")).toBe(true);
+    expect((await eventos(p.burgerItem)).map((e) => e.situacao)).toEqual(["preparo", "desfeito"]);
+    // Desfazer contra um toque de outro tablet ao mesmo tempo: ou desfaz antes, ou é recusado; nunca os dois.
+    await tocarItens(db, t.token, { ticketItemIds: [p.burgerItem], para: "pronto" });
+    const pronto = (await itemNaTela(t.token, p.burgerItem))!.desfazer!.eventoId;
+    const [d] = await Promise.allSettled([desfazerToque(db, t.token, { eventoId: pronto }), enviarPeloElevador(db, elevador.token, { pedidoId: p.pedidoId })]);
+    const sits = (await eventos(p.burgerItem)).map((e) => e.situacao);
+    if (d.status === "fulfilled") expect(sits.slice(2)).toEqual(["pronto", "desfeito"]);
+    else expect(sits.slice(2)).toEqual(["pronto", "enviado"]);
+    // Dois Enviar do mesmo pedido ao mesmo tempo.
+    const q = await enviarPedido();
+    await tocarItens(db, t.token, { ticketItemIds: [q.burgerItem], para: "pronto" });
+    const envios = await Promise.all([enviarPeloElevador(db, elevador.token, { pedidoId: q.pedidoId }), enviarPeloElevador(db, elevador.token, { pedidoId: q.pedidoId })]);
+    expect(envios.flatMap((e) => e.enviados)).toEqual([q.burgerItem]);
+    expect((await eventos(q.burgerItem)).map((e) => e.situacao)).toEqual(["pronto", "enviado"]);
+  });
+
+  it("tablet de outra unidade não vê nem toca os pedidos desta", async () => {
+    const p = await enviarPedido();
+    const empresa = await db.selectFrom("empresa").select("id").executeTakeFirstOrThrow();
+    const outra = (await db.insertInto("unidade").values({ empresa_id: empresa.id, nome: `Outra ${sufixo}` }).returning("id").executeTakeFirstOrThrow()).id;
+    const token = `token-outra-${sufixo}-${randomUUID()}`;
+    await db.insertInto("estacao").values({ unidade_id: outra, nome: nome("Tablet B"), token_hash: hashToken(token), criada_por: gerente.usuarioId }).execute();
+    const f = await filaDaTela(db, token);
+    expect(f.cartoes.some((c) => c.pedidoId === p.pedidoId)).toBe(false);
+    expect((await erroDe(tocarItens(db, token, { ticketItemIds: [p.burgerItem], para: "fila" }))).codigo).toBe("nao_autenticado");
+    expect(await eventos(p.burgerItem)).toEqual([]);
+  });
+
+  it("histórico grande (100 mil toques em 25 mil itens antigos): a fila lê só o último toque de cada item, não o histórico", async () => {
+    const p = await enviarPedido();
+    const t = await tablet("tudo");
+    // Meses de uso: 25 mil itens antigos (fora da janela de 12 h), 4 toques cada. Os gatilhos que só
+    // deixam gravar ticket no envio ficam desligados só dentro desta transação (o teste monta o passado).
+    const tipoVelho = (await salvarTipoDeProducao(db, gerente, { nome: nome("Tipo antigo"), area: "cozinha" })).id;
+    await db.transaction().execute(async (trx) => {
+      await sql`ALTER TABLE producao_ticket DISABLE TRIGGER producao_ticket_so_no_envio`.execute(trx);
+      await sql`ALTER TABLE producao_ticket_item DISABLE TRIGGER producao_ticket_item_so_no_envio`.execute(trx);
+      const tk = (
+        await sql<{ id: number }>`INSERT INTO producao_ticket (rodada_id, tipo_producao_id, criado_em)
+          SELECT rodada_id, ${tipoVelho}, now() - interval '13 hours' FROM producao_ticket WHERE id = ${p.tickets[0]!.ticketId} RETURNING id`.execute(trx)
+      ).rows[0]!.id;
+      await sql`INSERT INTO producao_ticket_item (ticket_id, pedido_item_id, produto_id, quantidade, descricao)
+        SELECT ${tk}, pedido_item_id, produto_id, quantidade, descricao FROM producao_ticket_item, generate_series(1, 25000) WHERE id = ${p.cafeItem}`.execute(trx);
+      await sql`INSERT INTO producao_item_evento (ticket_item_id, situacao, por, estacao_id, em)
+        SELECT i.id, 'fila', ${coz}, ${t.id}, now() - interval '13 hours' FROM producao_ticket_item i, generate_series(1, 4) WHERE i.ticket_id = ${tk}`.execute(trx);
+      await sql`ALTER TABLE producao_ticket ENABLE TRIGGER producao_ticket_so_no_envio`.execute(trx);
+      await sql`ALTER TABLE producao_ticket_item ENABLE TRIGGER producao_ticket_item_so_no_envio`.execute(trx);
+    });
+    await tocarItens(db, t.token, { ticketItemIds: [p.cafeItem], para: "fila" });
+    await sql`ANALYZE producao_item_evento`.execute(db);
+    await sql`ANALYZE producao_ticket_item`.execute(db);
+    // Medida que não depende da carga da máquina: quantas linhas do histórico a consulta leu.
+    const lidas = await db.transaction().execute(async (trx) => {
+      await filaDaTela(trx, t.token);
+      return (
+        await sql<{ seq: string; idx: string }>`SELECT coalesce(seq_tup_read, 0)::text AS seq, coalesce(idx_tup_fetch, 0)::text AS idx
+          FROM pg_stat_xact_user_tables WHERE relname = 'producao_item_evento'`.execute(trx)
+      ).rows[0];
+    });
+    expect(Number(lidas?.seq ?? 0)).toBeLessThan(1000);
+    expect(Number(lidas?.idx ?? 0)).toBeLessThan(5000);
+    expect((await itemNaTela(t.token, p.cafeItem))!.situacao).toBe("fila");
   });
 });
