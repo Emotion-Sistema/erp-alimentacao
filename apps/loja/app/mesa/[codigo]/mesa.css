@@ -1,0 +1,33 @@
+/* Comanda pela mesa (RC-20): celular primeiro, só variáveis do tema. */
+.mq { max-width: 640px; margin: 0 auto; padding: 16px 16px 96px; display: flex; flex-direction: column; gap: 16px; color: var(--cor-texto); }
+.mq h1 { margin: 0; font-size: 1.5rem; }
+.mq h2 { margin: 0 0 8px; font-size: 1.125rem; }
+.mq-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mq-suave { color: var(--cor-texto-suave); margin: 0; }
+.mq-cartao { background: var(--cor-cartao); border: 1px solid var(--cor-borda-suave); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.mq-cartao p { margin: 0; }
+.mq-botao { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: var(--cor-primaria); color: var(--cor-primaria-texto); font: inherit; font-weight: 600; cursor: pointer; }
+.mq-botao:disabled { opacity: 0.5; cursor: default; }
+.mq-botao--secundario { background: transparent; color: var(--cor-texto); border: 1px solid var(--cor-borda); }
+.mq-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.mq-campo { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.mq-campo input, .mq-busca { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--cor-borda); background: var(--cor-superficie); color: var(--cor-texto); font: inherit; }
+.mq-busca { width: 100%; box-sizing: border-box; margin: 8px 0; }
+.mq-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mq-item, .mq-produto { border-bottom: 1px solid var(--cor-borda-suave); padding: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+.mq-produto { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+.mq-produto > div { display: flex; flex-direction: column; min-width: 0; }
+.mq-item__linha { display: flex; justify-content: space-between; gap: 12px; }
+.mq-qtd { min-width: 44px; min-height: 44px; border-radius: 10px; border: 1px solid var(--cor-borda); background: var(--cor-superficie); color: var(--cor-texto); font-size: 1.25rem; }
+.mq-chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.mq-chip { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--cor-borda); background: var(--cor-superficie); color: var(--cor-texto); font: inherit; white-space: nowrap; }
+.mq-chip[aria-pressed="true"] { background: var(--cor-primaria); color: var(--cor-primaria-texto); border-color: var(--cor-primaria); }
+.mq-total { margin: 0; }
+.mq-erro { color: var(--cor-perigo); margin: 0; }
+.mq-ok { color: var(--cor-sucesso); margin: 0; }
+.mq-aviso { margin: 0; padding: 12px; border-radius: 10px; background: var(--cor-brasa-suave); }
+.mq-barra { position: fixed; left: 16px; right: 16px; bottom: 16px; max-width: 608px; margin: 0 auto; min-height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: var(--cor-faixa-escura); color: var(--cor-faixa-escura-texto); font-weight: 600; text-decoration: none; }
+.mq-janela { position: fixed; inset: 0; background: rgb(0 0 0 / 0.4); display: flex; align-items: flex-end; justify-content: center; padding: 16px; overflow-y: auto; z-index: 10; }
+.mq-janela .mq-cartao { width: 100%; max-width: 608px; max-height: 90vh; overflow-y: auto; }
+.mq fieldset { border: 1px solid var(--cor-borda-suave); border-radius: 10px; padding: 8px 12px; margin: 0; }
+.mq-opcao { display: flex; align-items: center; gap: 8px; min-height: 44px; }
