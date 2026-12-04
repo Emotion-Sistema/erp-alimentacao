@@ -15,7 +15,7 @@ import { impedimentoDeVenda } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
-import type { ComandaDoPedido, ItemDaComanda, MesaOcupada, PedidoAbertoDaLista, RodadaDaComanda } from "./pedidos-comum";
+import { rotuloDoCliente, type ClienteNaMesa, type ComandaDoPedido, type ItemDaComanda, type MesaOcupada, type MotivoDoChamado, type PedidoAbertoDaLista, type RodadaDaComanda } from "./pedidos-comum";
 import { servicoPorcentoDaUnidade } from "./pedidos";
 import { pode, type Acao } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
@@ -56,7 +56,8 @@ type LinhaDoItem = {
   observacao: string | null;
   cliente: string | null;
   origem: "atendente" | "cliente";
-  lancado_por: string;
+  lancado_por: string | null;
+  sessao_id: number | null;
   unitario_centavos: number | null;
   total_centavos: number | null;
   preco: PrecoOk | null;
@@ -66,6 +67,14 @@ type LinhaDoItem = {
 /** A comanda inteira de um pedido: rodadas enviadas e a aberta, com a conta. */
 export async function verPedido(db: Banco, ator: Ator | null, pedidoId: unknown): Promise<ComandaDoPedido> {
   const quem = await exigirUma(db, ator, ["pedidos.lancar", "pedidos.ver_todos"], { tipo: "pedido" });
+  return montarComanda(db, quem, pedidoId);
+}
+
+/**
+ * A comanda montada. Com `quem`, confere unidade e pedido fechado; sem (página da mesa, RC-20),
+ * quem chama já conferiu o código da mesa e a sessão do celular.
+ */
+export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number | null }) | null, pedidoId: unknown): Promise<ComandaDoPedido> {
   const pid = z.number().int().positive().max(2_147_483_647).safeParse(pedidoId);
   if (!pid.success) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   const p = (
@@ -75,7 +84,7 @@ export async function verPedido(db: Banco, ator: Ator | null, pedidoId: unknown)
       FROM pedido p JOIN usuario u ON u.id = p.aberto_por WHERE p.id = ${pid.data}`.execute(db)
   ).rows[0];
   // Outra unidade, ou pedido fechado para quem só lança: responde igual a "não existe".
-  if (!p || p.unidade_id !== quem.unidadeId || (p.fechado && !pode(quem.cargoAtivo, "pedidos.ver_todos")))
+  if (!p || (quem && (p.unidade_id !== quem.unidadeId || (p.fechado && !pode(quem.cargoAtivo, "pedidos.ver_todos")))))
     throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
 
   const rodadas = (
@@ -85,10 +94,10 @@ export async function verPedido(db: Banco, ator: Ator | null, pedidoId: unknown)
   ).rows;
   const itens = (
     await sql<LinhaDoItem>`
-      SELECT i.id, i.rodada_id, i.produto_id, pr.nome, i.quantidade, i.escolha, i.observacao, i.cliente, i.origem, u.nome AS lancado_por,
+      SELECT i.id, i.rodada_id, i.produto_id, pr.nome, i.quantidade, i.escolha, i.observacao, i.cliente, i.origem, u.nome AS lancado_por, i.sessao_id,
              i.unitario_centavos, i.total_centavos, i.preco,
              coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)::int AS cancelados
-      FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id JOIN produto pr ON pr.id = i.produto_id JOIN usuario u ON u.id = i.lancado_por
+      FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id JOIN produto pr ON pr.id = i.produto_id LEFT JOIN usuario u ON u.id = i.lancado_por
       WHERE r.pedido_id = ${p.id} AND i.removido_em IS NULL ORDER BY i.id`.execute(db)
   ).rows;
 
@@ -126,7 +135,8 @@ export async function verPedido(db: Banco, ator: Ator | null, pedidoId: unknown)
         observacao: i.observacao,
         cliente: i.cliente,
         origem: i.origem,
-        lancadoPor: i.lancado_por,
+        lancadoPor: i.lancado_por ?? i.cliente ?? "Cliente",
+        sessaoId: i.sessao_id,
         unitarioCentavos: unitario,
         totalCentavos: r.estado === "enviada" ? i.total_centavos : unitario === null ? null : unitario * i.quantidade,
         problema,
@@ -146,6 +156,7 @@ export async function verPedido(db: Banco, ator: Ator | null, pedidoId: unknown)
     servicoPorcento: p.servico_porcento,
     rodadas: saida,
     contas: contasDaComanda(linhasDaConta, p.servico_porcento),
+    clientes: await clientesDaComanda(db, p.id),
   };
 }
 
@@ -254,4 +265,26 @@ export async function definirTaxaDeServico(db: Banco, ator: Ator | null, dados: 
     });
   }
   return { porcento: p.data.porcento };
+}
+
+/**
+ * Os celulares na comanda (RC-20) e o estado de cada um: encerrou (o último entre Encerrei, Voltar e
+ * enviado é o Encerrei) e chamou (o último chamado ainda sem "atendido").
+ */
+export async function clientesDaComanda(db: Banco, pedidoId: number): Promise<ClienteNaMesa[]> {
+  const r = await sql<{ id: number; numero: number; nome: string | null; criada_em: Date; ultimo: string | null; chamado: MotivoDoChamado | null }>`
+    SELECT s.id, s.numero, s.nome, s.criada_em,
+      (SELECT e.tipo FROM mesa_sessao_evento e WHERE e.sessao_id = s.id AND e.tipo IN ('encerrou', 'voltou', 'enviado') ORDER BY e.id DESC LIMIT 1) AS ultimo,
+      (SELECT CASE WHEN e.tipo = 'chamou' THEN e.motivo END FROM mesa_sessao_evento e WHERE e.sessao_id = s.id AND e.tipo IN ('chamou', 'atendido') ORDER BY e.id DESC LIMIT 1) AS chamado
+    FROM mesa_sessao s
+    WHERE s.pedido_id = ${pedidoId} AND NOT EXISTS (SELECT 1 FROM mesa_sessao_evento e WHERE e.sessao_id = s.id AND e.tipo = 'removida')
+    ORDER BY s.numero`.execute(db);
+  return r.rows.map((x) => ({
+    sessaoId: x.id,
+    numero: x.numero,
+    rotulo: rotuloDoCliente(x),
+    entrouEm: x.criada_em.toISOString(),
+    encerrou: x.ultimo === "encerrou",
+    chamou: x.chamado,
+  }));
 }

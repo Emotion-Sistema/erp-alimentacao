@@ -16,6 +16,15 @@ import { exigir, type Ator } from "./sessao";
 
 export async function cardapioParaLancar(db: Banco, ator: Ator | null): Promise<ItemDoCardapio[]> {
   const quem = await exigir(db, ator, "pedidos.lancar", { tipo: "cardapio" });
+  return cardapioDaUnidade(db, quem.unidadeId ?? null);
+}
+
+/**
+ * O cardápio da loja de uma unidade (sem conferir quem pede: quem chama confere antes). Usado pelo
+ * atendente e pela página da mesa (RC-20), que mostra o mesmo cadastro com o preço da loja.
+ */
+export async function cardapioDaUnidade(db: Banco, unidadeId: number | null): Promise<ItemDoCardapio[]> {
+  const quem = { unidadeId };
   const linhas = await db
     .selectFrom("produto as p")
     .innerJoin("categoria as c", "c.id", "p.categoria_id")
