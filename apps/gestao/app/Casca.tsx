@@ -12,6 +12,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import { CentralDeAvisos } from "./CentralDeAvisos";
+import { Retiradas } from "./Retiradas";
 import { BotaoSair } from "./BotaoSair";
 import { BotaoTelaCheia } from "./BotaoTelaCheia";
 import { BotaoDaLetra, BotaoDoTema } from "./Preferencias";
@@ -138,6 +139,8 @@ export async function Casca({
               </div>
             </div>
           </div>
+          {/* Pedido pronto esperando alguém buscar (E15): faixa fixa no topo, para quem lança pedido. */}
+          {pode(ator.cargoAtivo, "pedidos.lancar") && <Retiradas />}
         </header>
         {aplicativo && permitido && (
           <BarraDoAplicativo
