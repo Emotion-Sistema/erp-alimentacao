@@ -165,7 +165,13 @@ describe("D1: aviso de lote perto do vencimento", () => {
     // Os testes têm turnos no dia todo: abre um vão das 00h às 04h só neste teste.
     // Um arquivo de teste por vez mexe nos turnos (o de avisos também mexe).
     const r = await comTurnosSoMeus(db, async () => {
-      const manha = await db.selectFrom("turno").select(["id", "inicio"]).where("inicio", "=", "00:00:00").executeTakeFirstOrThrow();
+      // O turno das 00h da primeira unidade (a do teste), nunca o de uma loja criada por outro arquivo.
+      const manha = await db
+        .selectFrom("turno")
+        .select(["id", "inicio"])
+        .where("inicio", "=", "00:00:00")
+        .where("unidade_id", "=", (eb) => eb.selectFrom("unidade").select("id").orderBy("id").limit(1))
+        .executeTakeFirstOrThrow();
       await db.updateTable("turno").set({ inicio: "04:00" }).where("id", "=", manha.id).execute();
       try {
         return await avisarValidades(db, { dia: mais(hoje, 3), agora: madrugada });

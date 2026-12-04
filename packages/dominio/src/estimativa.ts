@@ -556,14 +556,14 @@ type RodadaAcompanhada = { rodada_id: number; pedido_id: number; unidade_id: num
  */
 export async function acompanharEstimativas(
   db: Banco,
-  filtro: { rodadaIds?: number[]; soPrometido?: boolean } = {},
+  filtro: { rodadaIds?: number[]; soPrometido?: boolean; /** Só para testes: a janela do prometido. */ prometidoAteS?: number } = {},
 ): Promise<{ prometidas: number; pioras: number; areasAtrasadas: number; filasLongas: number }> {
   const r = { prometidas: 0, pioras: 0, areasAtrasadas: 0, filasLongas: 0 };
   const so = filtro.rodadaIds ?? null;
   const rodadas = (
     await sql<RodadaAcompanhada>`
       SELECT DISTINCT ro.id AS rodada_id, p.id AS pedido_id, p.unidade_id, p.tipo, p.mesa, p.nome, ro.enviada_por,
-        ro.enviada_em > now() - make_interval(secs => ${PROMETIDO_ATE_S}) AS recente,
+        ro.enviada_em > now() - make_interval(secs => ${filtro.prometidoAteS ?? PROMETIDO_ATE_S}) AS recente,
         coalesce((SELECT x.modo FROM pedido_rodada_receber x WHERE x.rodada_id = ro.id ORDER BY x.id DESC LIMIT 1), 'junto') AS modo
       FROM producao_ticket t JOIN pedido_rodada ro ON ro.id = t.rodada_id JOIN pedido p ON p.id = ro.pedido_id
       WHERE t.criado_em > now() - make_interval(hours => ${JANELA_HORAS})
@@ -593,20 +593,19 @@ export async function acompanharEstimativas(
       if (!e) continue;
       const rotulo = rotuloDoPedido({ tipo_pedido: ro.tipo as LinhaDoItem["tipo_pedido"], mesa: ro.mesa, nome: ro.nome, pedido_id: ro.pedido_id }, mesas);
       const gravada = gravadas.get(ro.rodada_id);
-      if (!gravada) {
+      if (!gravada && ro.recente && !e.pronta) {
         // 1. Prometido no envio (o índice único garante um só, mesmo com dois workers). Só logo depois do
         // envio e se ainda não ficou pronta: rodada antiga sem prometido (worker parado) fica sem.
-        if (!ro.recente || e.pronta) continue;
         const ins = await sql`
           INSERT INTO rodada_estimativa (rodada_id, motivo, pronto_s, previsto_para, faixa_de, faixa_ate)
           VALUES (${ro.rodada_id}, 'envio', ${e.prontoS}, ${e.previstoPara}::timestamptz, ${e.faixa.de}, ${e.faixa.ate})
           ON CONFLICT DO NOTHING`.execute(db);
         if (Number(ins.numAffectedRows ?? 0) > 0) r.prometidas++;
-        continue;
       }
       if (filtro.soPrometido || e.pronta) continue;
-      // 2. Piora além do limite (pelo momento em que ficaria pronta, sem o arredondamento da faixa).
-      if (c.agora.getTime() + e.prontoS * 1000 - gravada.getTime() >= c.config.pioraS * 1000) r.pioras += await avisarPiora(db, ro, e, rotulo, c);
+      // 2. Piora além do limite (pelo momento em que ficaria pronta, sem o arredondamento da faixa). Sem
+      // prometido não há com o que comparar.
+      if (gravada && c.agora.getTime() + e.prontoS * 1000 - gravada.getTime() >= c.config.pioraS * 1000) r.pioras += await avisarPiora(db, ro, e, rotulo, c);
       // 3. Tudo junto: uma área pronta há tempo esperando a outra.
       if (ro.modo === "junto") r.areasAtrasadas += await avisarAreaAtrasada(db, ro, e, rotulo, c);
     }
