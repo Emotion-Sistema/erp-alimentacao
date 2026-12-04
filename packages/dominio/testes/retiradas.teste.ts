@@ -9,6 +9,9 @@ import {
   abrirPedido,
   abrirRetiradas,
   cadastrarEstacao,
+  desfazerToque,
+  pedidosDosToques,
+  revisarRetiradas,
   cancelarItemEnviado,
   CODIGO_DE_TESTE,
   criarUsuario,
@@ -53,6 +56,7 @@ let cafe: number;
 let carne: number;
 let coz: number;
 let cozinha: { id: number; token: string };
+let elevador: { id: number; token: string };
 const sufixo = randomUUID().slice(0, 6);
 let n = 0;
 const nome = (base: string) => `${base} ${sufixo} ${++n}`;
@@ -165,11 +169,11 @@ describe("sem Elevador na unidade: a cozinha conta quando fica pronta", () => {
   it("tudo junto (padrão): um aviso só quando as duas áreas acabam, com os dois lugares de busca (critério 4)", async () => {
     const p = await enviarPedido();
     await pronto(p.burgerItem);
-    await abrirRetiradas(db, { pedidoId: p.pedidoId });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
     expect(await retiradasDe(p.pedidoId)).toEqual([]);
     await pronto(p.cafeItem);
-    expect((await abrirRetiradas(db, { pedidoId: p.pedidoId })).abertas).toBe(1);
-    expect((await abrirRetiradas(db, { pedidoId: p.pedidoId })).abertas).toBe(0);
+    expect((await abrirRetiradas(db, { pedidoIds: [p.pedidoId] })).abertas).toBe(1);
+    expect((await abrirRetiradas(db, { pedidoIds: [p.pedidoId] })).abertas).toBe(0);
     const [r] = await retiradasDe(p.pedidoId);
     expect(r!.parte).toBe("tudo");
     expect([...r!.locais].sort()).toEqual(["cafeteria", "cozinha"]);
@@ -186,11 +190,11 @@ describe("sem Elevador na unidade: a cozinha conta quando fica pronta", () => {
     const p = await enviarPedido({ modo: "partes" });
     expect((await entregasDoPedido(db, p.pedidoId)).get(p.rodadaId)!.modo).toBe("partes");
     await pronto(p.cafeItem);
-    await abrirRetiradas(db, { pedidoId: p.pedidoId });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
     expect((await retiradasDe(p.pedidoId)).map((r) => [r.parte, r.locais])).toEqual([["cafeteria", ["cafeteria"]]]);
     await pronto(p.burgerItem);
-    await abrirRetiradas(db, { pedidoId: p.pedidoId });
-    await abrirRetiradas(db, { pedidoId: p.pedidoId });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
     expect((await retiradasDe(p.pedidoId)).map((r) => [r.parte, r.locais])).toEqual([
       ["cafeteria", ["cafeteria"]],
       ["cozinha", ["cozinha"]],
@@ -219,7 +223,7 @@ describe("sem Elevador na unidade: a cozinha conta quando fica pronta", () => {
     const p = await enviarPedido();
     await cancelarItemEnviado(db, atendente, { pedidoId: p.pedidoId, pedidoItemId: p.cafePedidoItem, materialServe: true, motivoTipo: "cliente_trocou", motivo: "Desistiu do café", chave: randomUUID() });
     await pronto(p.burgerItem);
-    await abrirRetiradas(db, { pedidoId: p.pedidoId });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
     const r = await retiradasDe(p.pedidoId);
     expect(r.map((x) => [x.parte, x.locais])).toEqual([["tudo", ["cozinha"]]]);
   });
@@ -227,7 +231,7 @@ describe("sem Elevador na unidade: a cozinha conta quando fica pronta", () => {
   it("toque duplo e vários chamados ao mesmo tempo: um aviso só (critério 6)", async () => {
     const p = await enviarPedido();
     await Promise.all([pronto(p.burgerItem, p.cafeItem), pronto(p.burgerItem, p.cafeItem)]);
-    await Promise.all(Array.from({ length: 6 }, () => abrirRetiradas(db, { pedidoId: p.pedidoId })));
+    await Promise.all(Array.from({ length: 6 }, () => abrirRetiradas(db, { pedidoIds: [p.pedidoId] })));
     await Promise.all([abrirRetiradas(db), abrirRetiradas(db)]);
     const r = await retiradasDe(p.pedidoId);
     expect(r).toHaveLength(1);
@@ -240,7 +244,7 @@ describe("Peguei, subida e Entregue (critério 5 do RC-10; critério 4 do RC-17)
   it("sem Peguei em 60 s sobe para todos; quem pegar primeiro fica com ele", async () => {
     const p = await enviarPedido();
     await pronto(p.burgerItem, p.cafeItem);
-    await abrirRetiradas(db, { pedidoId: p.pedidoId });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
     const id = (await retiradasDe(p.pedidoId))[0]!.id;
     // Antes de 60 s: só para quem enviou.
     await subirRetiradas(db);
@@ -289,7 +293,7 @@ describe("Peguei, subida e Entregue (critério 5 do RC-10; critério 4 do RC-17)
   it("Entregue antes do Peguei é recusado; quem enviou pega direto, sem esperar subir", async () => {
     const p = await enviarPedido({ areas: ["cafeteria"] });
     await pronto(p.cafeItem);
-    await abrirRetiradas(db, { pedidoId: p.pedidoId });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
     const id = (await retiradasDe(p.pedidoId))[0]!.id;
     expect((await erroDe(entregarRetirada(db, atendente, { retiradaId: id }))).codigo).toBe("conflito");
     await pegarRetirada(db, atendente, { retiradaId: id });
@@ -301,7 +305,7 @@ describe("Peguei, subida e Entregue (critério 5 do RC-10; critério 4 do RC-17)
   it("no modo partes, a rodada só fica entregue quando todas as partes foram entregues", async () => {
     const p = await enviarPedido({ modo: "partes" });
     await pronto(p.burgerItem, p.cafeItem);
-    await abrirRetiradas(db, { pedidoId: p.pedidoId });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
     const [a, b] = await retiradasDe(p.pedidoId);
     await pegarRetirada(db, atendente, { retiradaId: a!.id });
     await entregarRetirada(db, atendente, { retiradaId: a!.id });
@@ -317,7 +321,7 @@ describe("Peguei, subida e Entregue (critério 5 do RC-10; critério 4 do RC-17)
     // Entrou há dois dias e a sessão ainda vale: o turno dela já acabou.
     await db.updateTable("sessao").set({ criada_em: sql<Date>`now() - interval '2 days'` }).where("id", "=", fora.sessaoId!).execute();
     await pronto(p.burgerItem, p.cafeItem);
-    await abrirRetiradas(db, { pedidoId: p.pedidoId });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
     const id = (await retiradasDe(p.pedidoId))[0]!.id;
     expect(await eventosDe(id)).toEqual([{ tipo: "subiu", por: null }]);
     expect((await aguardando(colega)).some((x) => x.id === id && x.subiu)).toBe(true);
@@ -332,7 +336,7 @@ describe("Peguei, subida e Entregue (critério 5 do RC-10; critério 4 do RC-17)
     ]);
     expect((await sql`SELECT 1 FROM pedido_rodada_entregue WHERE rodada_id = ${p.rodadaId}`.execute(db)).rows).toHaveLength(1);
     await pronto(p.burgerItem, p.cafeItem);
-    await abrirRetiradas(db, { pedidoId: p.pedidoId });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
     expect(await retiradasDe(p.pedidoId)).toEqual([]);
     const e = (await entregasDoPedido(db, p.pedidoId)).get(p.rodadaId)!;
     expect(e.entregue).toBe(true);
@@ -353,7 +357,7 @@ describe("Peguei, subida e Entregue (critério 5 do RC-10; critério 4 do RC-17)
     const deFora: Ator = { ...(await pessoa("atendente")), unidadeId: filial };
     const p = await enviarPedido();
     await pronto(p.burgerItem, p.cafeItem);
-    await abrirRetiradas(db, { pedidoId: p.pedidoId });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
     const id = (await retiradasDe(p.pedidoId))[0]!.id;
     await subirRetiradas(db, { agora: new Date(Date.now() + 61_000) });
     expect((await aguardando(deFora)).some((x) => x.id === id)).toBe(false);
@@ -369,9 +373,98 @@ describe("Peguei, subida e Entregue (critério 5 do RC-10; critério 4 do RC-17)
   });
 });
 
+/** Pedido de balcão com dois produtos diferentes da mesma área (um item de produção cada). */
+async function doisDaMesmaArea(area: "cozinha" | "cafeteria") {
+  const tipo = area === "cozinha" ? chapa : cafe;
+  const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao", nome: "Cliente Teste" });
+  let rodadaId = 0;
+  for (let k = 0; k < 2; k++) {
+    const prod = await salvarProduto(db, gerente, { nome: nome(area === "cozinha" ? "Burger" : "Café"), categoriaId: cat, precoCentavos: 900, tipoProducaoId: tipo, tempoPreparoMin: 5 });
+    if (area === "cozinha") await salvarFicha(db, gerente, { tipo: "produto", produtoId: prod.id, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "100" }] } });
+    rodadaId = (await lancarItem(db, atendente, { pedidoId, produtoId: prod.id, quantidade: 1 })).rodadaId;
+  }
+  await enviarRodada(db, atendente, { pedidoId, rodadaId });
+  const ids = (
+    await sql<{ id: number }>`SELECT i.id::int AS id FROM producao_ticket_item i JOIN producao_ticket t ON t.id = i.ticket_id WHERE t.rodada_id = ${rodadaId} ORDER BY i.id`.execute(db)
+  ).rows.map((r) => r.id);
+  return { pedidoId, rodadaId, a: ids[0]!, b: ids[1]! };
+}
+const ultimoToque = async (ticketItemId: number) =>
+  Number((await sql<{ id: string }>`SELECT id::text AS id FROM producao_item_evento WHERE ticket_item_id = ${ticketItemId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id);
+
+describe("correções da revisão", () => {
+  it("item que ninguém tocou segura o aviso: dois cafés, um pronto e o outro não, não avisam", async () => {
+    const p = await doisDaMesmaArea("cafeteria");
+    await pronto(p.a);
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
+    await abrirRetiradas(db);
+    expect(await retiradasDe(p.pedidoId)).toEqual([]);
+    await pronto(p.b);
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
+    expect(await retiradasDe(p.pedidoId)).toHaveLength(1);
+  });
+
+  it("Pronto desfeito: o aviso sai da faixa e não aceita Peguei; pronto de novo, nasce outro (uma vez)", async () => {
+    const p = await enviarPedido({ areas: ["cafeteria"] });
+    await pronto(p.cafeItem);
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
+    const primeira = (await retiradasDe(p.pedidoId))[0]!.id;
+    await desfazerToque(db, cozinha.token, { eventoId: await ultimoToque(p.cafeItem) });
+    expect(await pedidosDosToques(db, { eventoIds: [await ultimoToque(p.cafeItem)] })).toEqual([p.pedidoId]);
+    await Promise.all([revisarRetiradas(db, { pedidoIds: [p.pedidoId] }), revisarRetiradas(db)]);
+    expect((await eventosDe(primeira)).map((e) => e.tipo)).toEqual(["desfeito"]);
+    expect((await aguardando(atendente)).some((x) => x.id === primeira)).toBe(false);
+    expect((await erroDe(pegarRetirada(db, atendente, { retiradaId: primeira }))).message).toMatch(/desfez/);
+    // Desfeito não sobe para todos.
+    await subirRetiradas(db, { agora: new Date(Date.now() + 61_000) });
+    expect((await eventosDe(primeira)).map((e) => e.tipo)).toEqual(["desfeito"]);
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
+    expect(await retiradasDe(p.pedidoId)).toHaveLength(1);
+    await pronto(p.cafeItem);
+    await Promise.all([abrirRetiradas(db, { pedidoIds: [p.pedidoId] }), abrirRetiradas(db, { pedidoIds: [p.pedidoId] })]);
+    const r = await retiradasDe(p.pedidoId);
+    expect(r).toHaveLength(2);
+    expect((await aguardando(atendente)).map((x) => x.id)).toContain(r[1]!.id);
+    // Continua pronto: revisar não desfaz.
+    await revisarRetiradas(db, { pedidoIds: [p.pedidoId] });
+    expect(await eventosDe(r[1]!.id)).toEqual([]);
+  });
+
+  it("enviado por quem não pega (supervisor): o aviso já nasce para todos", async () => {
+    const p = await enviarPedido({ quem: supervisor, areas: ["cafeteria"] });
+    await pronto(p.cafeItem);
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
+    const id = (await retiradasDe(p.pedidoId))[0]!.id;
+    expect(await eventosDe(id)).toEqual([{ tipo: "subiu", por: null }]);
+    await pegarRetirada(db, atendente, { retiradaId: id });
+  });
+
+  it("pedido encerrado ou rodada já entregue: Peguei e Entregue recusados, nada sobe", async () => {
+    const p = await enviarPedido({ areas: ["cafeteria"] });
+    await pronto(p.cafeItem);
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
+    const id = (await retiradasDe(p.pedidoId))[0]!.id;
+    await marcarRodadaEntregue(db, atendente, { pedidoId: p.pedidoId, rodadaId: p.rodadaId });
+    expect((await erroDe(pegarRetirada(db, atendente, { retiradaId: id }))).codigo).toBe("conflito");
+    await subirRetiradas(db, { agora: new Date(Date.now() + 61_000) });
+    expect(await eventosDe(id)).toEqual([]);
+    expect((await aguardando(atendente)).some((x) => x.id === id)).toBe(false);
+
+    const q = await enviarPedido({ areas: ["cafeteria"] });
+    await pronto(q.cafeItem);
+    await abrirRetiradas(db, { pedidoIds: [q.pedidoId] });
+    const outro = (await retiradasDe(q.pedidoId))[0]!.id;
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${q.pedidoId}, 'cancelado', ${gerente.usuarioId})`.execute(db);
+    expect((await erroDe(pegarRetirada(db, atendente, { retiradaId: outro }))).message).toMatch(/fechado/);
+    expect((await erroDe(marcarRodadaEntregue(db, atendente, { pedidoId: q.pedidoId, rodadaId: q.rodadaId }))).message).toMatch(/fechado/);
+    await subirRetiradas(db, { agora: new Date(Date.now() + 61_000) });
+    expect(await eventosDe(outro)).toEqual([]);
+  });
+});
+
 describe("com Elevador na unidade: a cozinha conta quando o Elevador envia", () => {
   it("pronto na cozinha não avisa; Enviar no Elevador avisa o atendente certo com elevador + cafeteria (critério 5)", async () => {
-    const elevador = await cadastrarEstacao(db, gerente, { nome: nome("Elevador") });
+    elevador = await cadastrarEstacao(db, gerente, { nome: nome("Elevador") });
     await escolherTelaDaEstacao(db, gerente, { estacaoId: elevador.id, tela: "elevador", tipos: [] });
     // Outra pessoa no Elevador (cada pessoa fica ativa num tablet só).
     const aux = (await atorDoCargo(db, "auxiliar_cozinha", "auxiliar.cozinha")).usuarioId;
@@ -380,10 +473,10 @@ describe("com Elevador na unidade: a cozinha conta quando o Elevador envia", () 
     const baixas = await contar("estoque_movimento", p.pedidoId);
     const tickets = await contar("producao_ticket", p.pedidoId);
     await pronto(p.burgerItem, p.cafeItem);
-    await abrirRetiradas(db, { pedidoId: p.pedidoId });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
     expect(await retiradasDe(p.pedidoId)).toEqual([]);
     await Promise.all([enviarPeloElevador(db, elevador.token, { pedidoId: p.pedidoId }), enviarPeloElevador(db, elevador.token, { pedidoId: p.pedidoId })]);
-    await Promise.all([abrirRetiradas(db, { pedidoId: p.pedidoId }), abrirRetiradas(db, { pedidoId: p.pedidoId })]);
+    await Promise.all([abrirRetiradas(db, { pedidoIds: [p.pedidoId] }), abrirRetiradas(db, { pedidoIds: [p.pedidoId] })]);
     const r = await retiradasDe(p.pedidoId);
     expect(r).toHaveLength(1);
     expect([...r[0]!.locais].sort()).toEqual(["cafeteria", "elevador"]);
@@ -397,13 +490,25 @@ describe("com Elevador na unidade: a cozinha conta quando o Elevador envia", () 
     expect(await contar("producao_ticket", p.pedidoId)).toBe(tickets);
     expect(baixas).toBeGreaterThan(0);
   });
+
+  it("dois hambúrgueres: o Elevador envia um (o outro ninguém tocou) e não sai aviso", async () => {
+    const p = await doisDaMesmaArea("cozinha");
+    await pronto(p.a);
+    await enviarPeloElevador(db, elevador.token, { pedidoId: p.pedidoId });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
+    expect(await retiradasDe(p.pedidoId)).toEqual([]);
+    await pronto(p.b);
+    await enviarPeloElevador(db, elevador.token, { pedidoId: p.pedidoId });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
+    expect((await retiradasDe(p.pedidoId)).map((r) => r.locais)).toEqual([["elevador"]]);
+  });
 });
 
 describe("histórico imutável (RC-17 critério 2)", () => {
   it("o banco recusa alterar ou apagar avisos, escolhas e entregas", async () => {
     const p = await enviarPedido({ areas: ["cafeteria"] });
     await pronto(p.cafeItem);
-    await abrirRetiradas(db, { pedidoId: p.pedidoId });
+    await abrirRetiradas(db, { pedidoIds: [p.pedidoId] });
     const id = (await retiradasDe(p.pedidoId))[0]!.id;
     await pegarRetirada(db, atendente, { retiradaId: id });
     await marcarRodadaEntregue(db, atendente, { pedidoId: p.pedidoId, rodadaId: p.rodadaId });

@@ -159,7 +159,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import QRCode from "qrcode";
-import { abrirRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
+import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
 import {
   conferirOrigem,
   cookieApagado,
@@ -404,23 +404,30 @@ export const producaoDaEstacao = seguro(async (req) => json(await filaDaTela(obt
 /** Fila, Iniciar ou Pronto (um item ou "tudo pronto"), em nome de quem está ativo no tablet. */
 export const tocarNaProducao = seguro(async (req) => {
   const r = await tocarItens(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 8 * 1024, "Itens inválidos."), { ip: ipDaRequisicao(req) });
-  // Ficou pronto: o aviso ao atendente sai na hora (o worker também confere a cada segundo).
-  if (r.mudados.length) await avisarRetiradasSemFalhar();
+  // Ficou pronto: o aviso ao atendente sai na hora, só deste pedido (o worker também confere a cada segundo).
+  if (r.mudados.length) await avisarRetiradasSemFalhar({ ticketItemIds: r.mudados });
   return json(r);
 });
 /** Elevador: Enviar o que está pronto do pedido. */
 export const enviarNoElevador = seguro(async (req) => {
   const r = await enviarPeloElevador(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 1024, "Pedido inválido."), { ip: ipDaRequisicao(req) });
-  if (r.enviados.length) await avisarRetiradasSemFalhar();
+  if (r.enviados.length) await avisarRetiradasSemFalhar({ ticketItemIds: r.enviados });
   return json(r);
 });
 
-/** O toque já foi gravado; se o aviso falhar aqui, o worker cria no próximo segundo. */
-async function avisarRetiradasSemFalhar() {
+/**
+ * O toque já foi gravado; se o aviso falhar aqui, fica registrado no log e o worker confere no próximo
+ * segundo. Desfazer revisa os avisos (o que deixou de estar pronto sai da faixa) antes de abrir.
+ */
+async function avisarRetiradasSemFalhar(de: { ticketItemIds?: number[]; eventoIds?: number[] }) {
   try {
-    await abrirRetiradas(obterBanco());
-  } catch {
-    /* o worker tenta de novo */
+    const db = obterBanco();
+    const pedidoIds = await pedidosDosToques(db, de);
+    if (!pedidoIds.length) return;
+    if (de.eventoIds?.length) await revisarRetiradas(db, { pedidoIds });
+    await abrirRetiradas(db, { pedidoIds });
+  } catch (e) {
+    console.error(JSON.stringify({ nivel: "erro", mensagem: "aviso de retirada depois do toque", detalhe: (e as Error)?.message }));
   }
 }
 
@@ -432,7 +439,12 @@ export const pegueiRetirada = seguro(async (req) => json(await pegarRetirada(obt
 export const entregueRetirada = seguro(async (req) => json(await entregarRetirada(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Aviso inválido."))));
 export const rodadaEntregue = seguro(async (req) => json(await marcarRodadaEntregue(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Pedido inválido."))));
 /** Desfazer o último toque (mesmo tablet, até 30 s). */
-export const desfazerNaProducao = seguro(async (req) => json(await desfazerToque(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 1024, "Toque inválido."), { ip: ipDaRequisicao(req) })));
+export const desfazerNaProducao = seguro(async (req) => {
+  const r = await desfazerToque(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 1024, "Toque inválido."), { ip: ipDaRequisicao(req) });
+  // Desfez um Pronto ou um Enviar: o aviso ao atendente sai da faixa na hora.
+  await avisarRetiradasSemFalhar({ eventoIds: [r.desfeito] });
+  return json(r);
+});
 
 export const sairEstacao = seguro(async (req) => {
   await sairDaEstacao(obterBanco(), tokenDaEstacao(req), await corpoJson(req));

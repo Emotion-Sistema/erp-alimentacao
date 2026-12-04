@@ -86,6 +86,8 @@ export function NovoPedido({
   const [alterando, setAlterando] = useState<{ item: ItemDaComanda; chave: string } | null>(null);
   const [erroAlterar, setErroAlterar] = useState("");
   const [desistindo, setDesistindo] = useState(false);
+  /** Rodada em que o atendente tocou "Marcar entregue" e falta confirmar (um toque por engano cancela o aviso). */
+  const [confirmandoEntrega, setConfirmandoEntrega] = useState<number | null>(null);
   /** Itens de cliente que ainda está marcando pelo QR que o atendente marcou para ir agora. */
   const [agoraMesmo, setAgoraMesmo] = useState<Set<number>>(new Set());
   const [conferindo, setConferindo] = useState<number | null>(null);
@@ -330,6 +332,7 @@ export function NovoPedido({
     if (pedidoId === null) return;
     await executar(async () => {
       const r = await chamar("/api/pedidos/entregue", "POST", { pedidoId, rodadaId });
+      setConfirmandoEntrega(null);
       await recarregar(pedidoId);
       return r.ok ? null : r.mensagem;
     });
@@ -472,10 +475,23 @@ export function NovoPedido({
               ) : (
                 <div className="np-rodada__entrega">
                   {r.receber === "partes" && <span className="np-item__detalhe">O que ficar pronto, pode trazer</span>}
-                  {podeEntregar && !fechado && (
-                    <Botao variante="secundario" disabled={ocupado} onClick={() => void marcarEntregue(r.id)} data-testid="marcar-entregue">
+                  {podeEntregar && !fechado && confirmandoEntrega !== r.id && (
+                    <Botao variante="secundario" disabled={ocupado} onClick={() => setConfirmandoEntrega(r.id)} data-testid="marcar-entregue">
                       Marcar entregue
                     </Botao>
+                  )}
+                  {podeEntregar && !fechado && confirmandoEntrega === r.id && (
+                    <div className="np-rodada__confirmar" role="group" aria-label="Confirmar entrega">
+                      <span className="np-aviso">Já entregou tudo desta parte na mesa? Depois disso não sai aviso de pronto.</span>
+                      <div className="cadastros__botoes">
+                        <Botao type="button" variante="secundario" onClick={() => setConfirmandoEntrega(null)}>
+                          Não
+                        </Botao>
+                        <Botao type="button" disabled={ocupado} onClick={() => void marcarEntregue(r.id)} data-testid="confirmar-entregue">
+                          Sim, entregue
+                        </Botao>
+                      </div>
+                    </div>
                   )}
                 </div>
               )}

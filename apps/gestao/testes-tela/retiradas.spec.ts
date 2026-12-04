@@ -11,7 +11,8 @@ test.beforeAll(() => {
   abrirLojaParaOTeste();
   fecharPedidosAbertos();
   // Sem Elevador na unidade: a cozinha conta quando fica pronta (com Elevador, o teste da E14 cobre).
-  sql(`UPDATE estacao SET revogada_em = now() WHERE revogada_em IS NULL`);
+  sql(`UPDATE estacao SET revogada_em = now(), revogada_por = (SELECT id FROM usuario WHERE login = 'gerente.geral') WHERE revogada_em IS NULL`);
+  sql(`UPDATE estacao_presenca SET saiu_em = now(), motivo_saida = 'estacao_revogada' WHERE saiu_em IS NULL`);
   // Um segundo atendente fictício (a semente tem um por cargo), com a mesma senha de teste.
   sql(`INSERT INTO usuario (nome, login, senha_hash) SELECT 'Teste atendente dois', 'atendente.dois', senha_hash FROM usuario
        WHERE login = 'atendente' AND NOT EXISTS (SELECT 1 FROM usuario WHERE login = 'atendente.dois')`);
@@ -144,7 +145,7 @@ test("o que ficar pronto, pode trazer: um aviso por área; sem Peguei, sobe para
   sql(`INSERT INTO retirada_evento (retirada_id, tipo) SELECT id, 'subiu' FROM retirada WHERE pedido_id = ${pedido}`);
   const avisoDoColega = colega.getByTestId("aviso-retirada");
   await expect(avisoDoColega).toBeVisible({ timeout: 10_000 });
-  await expect(avisoDoColega).toContainText("não pegou em 1 minuto");
+  await expect(avisoDoColega).toContainText("Aviso para todos");
   await expect.poll(() => colega.evaluate(() => window.__sons ?? [])).toContain("retirada");
   // O gerente vê o que subiu (para chamar alguém), mas não pega: Peguei e Entregue são de quem atende.
   const chipDoGerente = gerente.getByTestId("faixa-retiradas").getByRole("button", { name: /Pronto: Mesa 9/ });
@@ -152,10 +153,17 @@ test("o que ficar pronto, pode trazer: um aviso por área; sem Peguei, sobe para
   await chipDoGerente.click();
   await expect(gerente.getByTestId("aviso-retirada").getByRole("button", { name: "Peguei" })).toHaveCount(0);
   await gerente.getByTestId("aviso-retirada").getByRole("button", { name: "Fechar" }).click();
+  // O atendente abre o mesmo aviso (a consulta dele fica parada um instante) e o colega pega antes.
+  await atendente.getByTestId("faixa-retiradas").getByRole("button", { name: /Pronto: Mesa 9/ }).click();
+  await atendente.route("**/api/retiradas", (r) => r.abort());
   await avisoDoColega.getByRole("button", { name: "Peguei" }).click();
   await expect(avisoDoColega.getByRole("button", { name: "Entregue" })).toBeVisible();
-  // Para o atendente, sai da faixa: outra pessoa pegou.
+  await aviso.getByRole("button", { name: "Peguei" }).click();
+  await expect(aviso).toContainText("já pegou");
+  await atendente.unroute("**/api/retiradas");
+  // Para o atendente, sai da faixa (outra pessoa pegou) e o recado fica à vista.
   await expect(atendente.getByTestId("faixa-retiradas")).toHaveCount(0, { timeout: 10_000 });
+  await expect(atendente.getByTestId("recado-retirada")).toContainText("Teste atendente dois já pegou");
 
   // A cozinha fica pronta: segundo aviso, de novo para quem enviou.
   await ficarPronto(tablet, 9, "Hambúrgueres");
@@ -179,6 +187,7 @@ test("Marcar entregue na comanda: a rodada fica entregue e não sai aviso depois
   await atendente.getByTestId("enviar-cozinha").click();
   await expect(atendente.getByRole("status")).toContainText("Enviado para a cozinha");
   await atendente.getByTestId("marcar-entregue").click();
+  await atendente.getByTestId("confirmar-entregue").click();
   await expect(atendente.getByTestId("rodada-entregue")).toContainText("Entregue às");
   await ficarPronto(tablet, 10, "Cafeteria");
   await atendente.waitForTimeout(4_000);

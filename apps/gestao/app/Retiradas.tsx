@@ -79,6 +79,8 @@ export function Retiradas() {
   const [dados, setDados] = useState<MinhasRetiradas | null>(null);
   const [aberta, setAberta] = useState<number | null>(null);
   const [erro, setErro] = useState("");
+  /** Recado que fica na faixa por alguns segundos (ex.: "Fulano já pegou"), mesmo se a janela fechar. */
+  const [recado, setRecado] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const conhecidas = useRef<Set<number> | null>(null);
   const parou = useRef(false);
@@ -149,12 +151,20 @@ export function Retiradas() {
     setOcupado(false);
     if (!resp.ok) {
       setErro(resp.mensagem);
+      // O aviso pode sumir na consulta (outra pessoa pegou): o recado fica na faixa.
+      setRecado(resp.mensagem);
       await consultar();
       return;
     }
     if (caminho === "entregue") setAberta(null);
     await consultar();
   }
+
+  useEffect(() => {
+    if (!recado) return;
+    const t = setTimeout(() => setRecado(""), 8_000);
+    return () => clearTimeout(t);
+  }, [recado]);
 
   function fechar() {
     setErro("");
@@ -167,6 +177,11 @@ export function Retiradas() {
 
   return (
     <>
+      {recado && !atual && (
+        <div className="retiradas retiradas--recado" role="alert" data-testid="recado-retirada">
+          {recado}
+        </div>
+      )}
       {temAlgo && (
         <div className="retiradas" role="region" aria-label="Pedidos prontos" data-testid="faixa-retiradas">
           {aguardando.length > 0 && (
@@ -215,7 +230,7 @@ export function Retiradas() {
                   </li>
                 ))}
               </ul>
-              {atual.subiu && !paraEntregar && <p className="retiradas__nota">Aviso de {atual.paraQuem}, que não pegou em 1 minuto. Quem puder, busque.</p>}
+              {atual.subiu && !paraEntregar && <p className="retiradas__nota">Aviso para todos (era de {atual.paraQuem}). Quem puder, busque.</p>}
               {erro && <Aviso tipo="perigo">{erro}</Aviso>}
               <div className="retiradas__acoes">
                 {paraEntregar ? (

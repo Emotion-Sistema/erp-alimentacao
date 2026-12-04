@@ -41,3 +41,4 @@
 @media (max-width: 40rem) {
   .retiradas__janela { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; border: 0; }
 }
+.retiradas--recado { background: var(--cor-cartao); color: var(--cor-perigo); font-weight: var(--peso-forte); border-top: 1px solid var(--cor-borda-suave); }

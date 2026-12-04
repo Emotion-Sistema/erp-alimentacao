@@ -6,7 +6,9 @@
  *   "partes" ("o que ficar pronto, pode trazer"), uma por área. A cozinha conta quando o Elevador
  *   envia (sem tela de Elevador na unidade, quando fica pronta); a cafeteria, quando fica pronta.
  * - O aviso vai primeiro para quem enviou a rodada. Sem "Peguei" em 60 s, ou se essa pessoa não está
- *   no turno, sobe para todos os atendentes e o supervisor.
+ *   no turno (ou o cargo dela não pega, como o supervisor), sobe para todos os atendentes e o supervisor.
+ * - A produção desfez o Pronto: o aviso ganha "desfeito" e sai da faixa; quando ficar pronto de novo,
+ *   nasce outro (a vez seguinte).
  * - Uma retirada por rodada e parte, e cada "subiu", "Peguei" e "Entregue" uma vez só (chaves únicas
  *   no banco): toque duplo, dois tablets e o worker repetido não avisam em dobro (critério 6).
  * - "Entregue" encerra o atendimento, não a conta: só o caixa marca Pago (E17).
@@ -15,13 +17,17 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { ErroDeRegra } from "./erros";
-import { pode } from "./permissoes";
+import { CARGOS, pode } from "./permissoes";
 import type { LocalDeRetirada, MinhasRetiradas, ParteDaRetirada, RetiradaNaTela } from "./producao-comum";
 import { JANELA_HORAS } from "./producao-entrega";
 import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
+/** Cargos que tocam Peguei e Entregue (ação exclusiva da matriz: atendente e motoboy). */
+const CARGOS_QUE_PEGAM = CARGOS.filter((c) => pode(c, "pedidos.marcar_entregue"));
+/** A retirada `rt` está valendo (não foi desfeita). */
+const VALENDO = sql`NOT EXISTS (SELECT 1 FROM retirada_evento d WHERE d.retirada_id = rt.id AND d.tipo = 'desfeito')`;
 /** Sem "Peguei" neste tempo, o aviso sobe para todos (RC-10 §6; ajustável depois). */
 export const SUBIR_DEPOIS_S = 60;
 
@@ -77,8 +83,12 @@ export async function modoDaRodada(db: Banco, rodadaId: number): Promise<ModoDeR
 
 type AreaDaRodada = { rodada_id: number; pedido_id: number; unidade_id: number; enviada_por: number; area: "cozinha" | "cafeteria"; pronta: boolean; modo: ModoDeReceber; elevador: boolean };
 
-/** O que está pronto em cada área de cada rodada recente (itens tirados por inteiro não contam). */
-async function areasDasRodadas(db: Banco, filtro: { pedidoId?: number }): Promise<AreaDaRodada[]> {
+/**
+ * O que está pronto em cada área de cada rodada recente (itens tirados por inteiro não contam; item que
+ * ninguém tocou conta como não pronto). `comRetirada`: inclui as áreas que já têm aviso valendo (para
+ * conferir se continuam prontas depois de um Desfazer).
+ */
+async function areasDasRodadas(db: Banco, filtro: { pedidoIds?: number[]; comRetirada?: boolean }): Promise<AreaDaRodada[]> {
   const r = await sql<AreaDaRodada>`
     WITH itens AS (
       SELECT ro.id AS rodada_id, p.id AS pedido_id, p.unidade_id, ro.enviada_por, tp.area,
@@ -101,13 +111,13 @@ async function areasDasRodadas(db: Banco, filtro: { pedidoId?: number }): Promis
       WHERE t.criado_em > now() - make_interval(hours => ${JANELA_HORAS})
         AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
         AND NOT EXISTS (SELECT 1 FROM pedido_rodada_entregue e WHERE e.rodada_id = ro.id)
-        AND NOT EXISTS (SELECT 1 FROM retirada rt WHERE rt.rodada_id = ro.id AND rt.parte IN ('tudo', tp.area))
+        ${filtro.comRetirada ? sql`` : sql`AND NOT EXISTS (SELECT 1 FROM retirada rt WHERE rt.rodada_id = ro.id AND rt.parte IN ('tudo', tp.area) AND ${VALENDO})`}
         AND coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) < pi.quantidade
-        ${filtro.pedidoId !== undefined ? sql`AND p.id = ${filtro.pedidoId}` : sql``}
+        ${filtro.pedidoIds !== undefined ? sql`AND p.id = ANY(${filtro.pedidoIds}::int[])` : sql``}
     )
     SELECT rodada_id, pedido_id, unidade_id, enviada_por, area, bool_or(elevador) AS elevador,
-      bool_and(CASE WHEN area = 'cozinha' THEN situacao = 'enviado' OR (situacao = 'pronto' AND NOT elevador)
-                    ELSE situacao IN ('pronto', 'enviado') END) AS pronta,
+      bool_and(coalesce(CASE WHEN area = 'cozinha' THEN situacao = 'enviado' OR (situacao = 'pronto' AND NOT elevador)
+                             ELSE situacao IN ('pronto', 'enviado') END, false)) AS pronta,
       coalesce((SELECT m.modo FROM pedido_rodada_receber m WHERE m.rodada_id = itens.rodada_id ORDER BY m.id DESC LIMIT 1), 'junto') AS modo
     FROM itens
     GROUP BY rodada_id, pedido_id, unidade_id, enviada_por, area
@@ -121,7 +131,8 @@ const localDaArea = (a: AreaDaRodada): LocalDeRetirada => (a.area === "cafeteria
  * Cria as retiradas que ficaram prontas (o worker chama a cada segundo; tocar e enviar também chamam,
  * para o aviso sair na hora). Repetir não cria de novo. Quem enviou não está no turno: já sobe.
  */
-export async function abrirRetiradas(db: Banco, filtro: { pedidoId?: number } = {}): Promise<{ abertas: number }> {
+export async function abrirRetiradas(db: Banco, filtro: { pedidoIds?: number[] } = {}): Promise<{ abertas: number }> {
+  if (filtro.pedidoIds?.length === 0) return { abertas: 0 };
   const areas = await areasDasRodadas(db, filtro);
   const porRodada = new Map<number, AreaDaRodada[]>();
   for (const a of areas) porRodada.set(a.rodada_id, [...(porRodada.get(a.rodada_id) ?? []), a]);
@@ -136,13 +147,15 @@ export async function abrirRetiradas(db: Banco, filtro: { pedidoId?: number } = 
       const criada = await db.transaction().execute(async (trx) => {
         const id = (
           await sql<{ id: number }>`
-            INSERT INTO retirada (rodada_id, pedido_id, unidade_id, parte, locais, para_usuario)
-            VALUES (${r.rodada_id}, ${r.pedido_id}, ${r.unidade_id}, ${n.parte}, ${n.locais}::text[], ${r.enviada_por})
-            ON CONFLICT (rodada_id, parte) DO NOTHING RETURNING id`.execute(trx)
+            INSERT INTO retirada (rodada_id, pedido_id, unidade_id, parte, locais, para_usuario, vez)
+            VALUES (${r.rodada_id}, ${r.pedido_id}, ${r.unidade_id}, ${n.parte}, ${n.locais}::text[], ${r.enviada_por},
+              1 + (SELECT count(*) FROM retirada rt JOIN retirada_evento d ON d.retirada_id = rt.id AND d.tipo = 'desfeito'
+                   WHERE rt.rodada_id = ${r.rodada_id} AND rt.parte = ${n.parte}))
+            ON CONFLICT (rodada_id, parte, vez) DO NOTHING RETURNING id`.execute(trx)
         ).rows[0]?.id;
         if (id === undefined) return false;
-        // Quem enviou não está no turno (saiu, turno acabou): já nasce para todos.
-        if (!(await noTurno(trx, r.enviada_por, r.unidade_id))) await sql`INSERT INTO retirada_evento (retirada_id, tipo) VALUES (${id}, 'subiu') ON CONFLICT DO NOTHING`.execute(trx);
+        // Quem enviou não está no turno (saiu, turno acabou) ou não pega (supervisor, gerente): já nasce para todos.
+        if (!(await podeReceber(trx, r.enviada_por, r.unidade_id))) await sql`INSERT INTO retirada_evento (retirada_id, tipo) VALUES (${id}, 'subiu') ON CONFLICT DO NOTHING`.execute(trx);
         return true;
       });
       if (criada) abertas++;
@@ -151,12 +164,60 @@ export async function abrirRetiradas(db: Banco, filtro: { pedidoId?: number } = 
   return { abertas };
 }
 
-async function noTurno(db: Banco, usuarioId: number, unidadeId: number): Promise<boolean> {
+/** Quem enviou está no turno, com um cargo que toca Peguei (atendente ou motoboy). */
+async function podeReceber(db: Banco, usuarioId: number, unidadeId: number): Promise<boolean> {
   const r = await sql<{ ok: boolean }>`
     SELECT EXISTS (
       SELECT 1 FROM sessao s WHERE s.usuario_id = ${usuarioId} AND s.revogada_em IS NULL AND s.expira_em > now()
+        AND s.cargo_ativo = ANY(${CARGOS_QUE_PEGAM}::text[])
         AND pessoa_no_turno(${unidadeId}, s.criada_em, s.turno_ate, now())) AS ok`.execute(db);
   return r.rows[0]!.ok;
+}
+
+/** Os pedidos de itens da produção ou de toques (para avisar só sobre eles, logo depois do toque). */
+export async function pedidosDosToques(db: Banco, de: { ticketItemIds?: number[]; eventoIds?: number[] }): Promise<number[]> {
+  const itens = de.ticketItemIds ?? [];
+  const eventos = de.eventoIds ?? [];
+  if (!itens.length && !eventos.length) return [];
+  const r = await sql<{ id: number }>`
+    SELECT DISTINCT ro.pedido_id AS id FROM producao_ticket_item ti JOIN producao_ticket t ON t.id = ti.ticket_id JOIN pedido_rodada ro ON ro.id = t.rodada_id
+    WHERE ti.id = ANY(${itens}::bigint[]) OR ti.id IN (SELECT e.ticket_item_id FROM producao_item_evento e WHERE e.id = ANY(${eventos}::bigint[]))`.execute(db);
+  return r.rows.map((x) => x.id);
+}
+
+/**
+ * Depois de um Desfazer na produção: o aviso que deixou de estar pronto (e que ninguém entregou) ganha
+ * "desfeito" e sai da faixa. Quando ficar pronto de novo, abrirRetiradas cria a vez seguinte.
+ */
+export async function revisarRetiradas(db: Banco, filtro: { pedidoIds?: number[] } = {}): Promise<{ desfeitas: number }> {
+  if (filtro.pedidoIds?.length === 0) return { desfeitas: 0 };
+  const valendo = (
+    await sql<{ id: number; rodada_id: number; pedido_id: number; parte: ParteDaRetirada }>`
+      SELECT rt.id, rt.rodada_id, rt.pedido_id, rt.parte FROM retirada rt
+      WHERE rt.criada_em > now() - make_interval(hours => ${JANELA_HORAS}) AND ${VALENDO}
+        AND NOT EXISTS (SELECT 1 FROM retirada_evento e WHERE e.retirada_id = rt.id AND e.tipo = 'entregue')
+        AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = rt.pedido_id)
+        AND NOT EXISTS (SELECT 1 FROM pedido_rodada_entregue e WHERE e.rodada_id = rt.rodada_id)
+        ${filtro.pedidoIds !== undefined ? sql`AND rt.pedido_id = ANY(${filtro.pedidoIds}::int[])` : sql``}`.execute(db)
+  ).rows;
+  if (!valendo.length) return { desfeitas: 0 };
+  const areas = await areasDasRodadas(db, { pedidoIds: [...new Set(valendo.map((v) => v.pedido_id))], comRetirada: true });
+  let desfeitas = 0;
+  for (const v of valendo) {
+    const daRodada = areas.filter((a) => a.rodada_id === v.rodada_id);
+    const pronta = v.parte === "tudo" ? daRodada.length > 0 && daRodada.every((a) => a.pronta) : daRodada.some((a) => a.area === v.parte && a.pronta);
+    if (pronta) continue;
+    const feito = await db.transaction().execute(async (trx) => {
+      // Mesma trava do Peguei e do Entregue: não cruza com quem está marcando.
+      await sql`SELECT id FROM retirada WHERE id = ${v.id} FOR UPDATE`.execute(trx);
+      const entregue = (await sql`SELECT 1 FROM retirada_evento WHERE retirada_id = ${v.id} AND tipo = 'entregue'`.execute(trx)).rows.length > 0;
+      if (entregue) return false;
+      const r = await sql`INSERT INTO retirada_evento (retirada_id, tipo) VALUES (${v.id}, 'desfeito') ON CONFLICT DO NOTHING RETURNING id`.execute(trx);
+      return r.rows.length > 0;
+    });
+    if (feito) desfeitas++;
+  }
+  return { desfeitas };
 }
 
 /** Worker: sem "Peguei" em 60 s, o aviso sobe para todos os atendentes e o supervisor (uma vez). */
@@ -167,7 +228,9 @@ export async function subirRetiradas(db: Banco, opcoes: { agora?: Date } = {}): 
     SELECT r.id, 'subiu' FROM retirada r
     WHERE r.criada_em > coalesce(${agora}::timestamptz, now()) - make_interval(hours => ${JANELA_HORAS})
       AND r.criada_em < coalesce(${agora}::timestamptz, now()) - make_interval(secs => ${SUBIR_DEPOIS_S})
-      AND NOT EXISTS (SELECT 1 FROM retirada_evento e WHERE e.retirada_id = r.id AND e.tipo IN ('subiu', 'peguei', 'entregue'))
+      AND NOT EXISTS (SELECT 1 FROM retirada_evento e WHERE e.retirada_id = r.id AND e.tipo IN ('subiu', 'peguei', 'entregue', 'desfeito'))
+      AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = r.pedido_id)
+      AND NOT EXISTS (SELECT 1 FROM pedido_rodada_entregue e WHERE e.rodada_id = r.rodada_id)
     ON CONFLICT (retirada_id, tipo) DO NOTHING
     RETURNING retirada_id AS id`.execute(db);
   return { subiram: r.rows.length };
@@ -210,7 +273,7 @@ export async function minhasRetiradas(db: Banco, ator: Ator | null): Promise<Min
         AND r.criada_em > now() - make_interval(hours => ${JANELA_HORAS})
         AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = r.pedido_id)
         AND NOT EXISTS (SELECT 1 FROM pedido_rodada_entregue e WHERE e.rodada_id = r.rodada_id)
-        AND NOT EXISTS (SELECT 1 FROM retirada_evento e WHERE e.retirada_id = r.id AND e.tipo = 'entregue')
+        AND NOT EXISTS (SELECT 1 FROM retirada_evento e WHERE e.retirada_id = r.id AND e.tipo IN ('entregue', 'desfeito'))
         AND (pg.id IS NULL OR pg.por = ${quem.usuarioId})
       ORDER BY r.id`.execute(db)
   ).rows;
@@ -272,9 +335,12 @@ async function travarRetirada(trx: Banco, unidadeId: number, retiradaId: number)
       SELECT id, para_usuario, pedido_id, rodada_id FROM retirada WHERE id = ${retiradaId} AND unidade_id = ${unidadeId} FOR UPDATE`.execute(trx)
   ).rows[0];
   if (!r) throw new ErroDeRegra("nao_encontrado", "Aviso não encontrado.");
+  if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${r.pedido_id}`.execute(trx)).rows.length) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+  const rodadaEntregue = (await sql`SELECT 1 FROM pedido_rodada_entregue WHERE rodada_id = ${r.rodada_id}`.execute(trx)).rows.length > 0;
   const ev = (await sql<{ tipo: string; por: number | null; nome: string | null }>`
     SELECT e.tipo, e.por, u.nome FROM retirada_evento e LEFT JOIN usuario u ON u.id = e.por WHERE e.retirada_id = ${r.id}`.execute(trx)).rows;
-  return { ...r, subiu: ev.some((e) => e.tipo === "subiu"), peguei: ev.find((e) => e.tipo === "peguei") ?? null, entregue: ev.find((e) => e.tipo === "entregue") ?? null };
+  if (ev.some((e) => e.tipo === "desfeito")) throw new ErroDeRegra("conflito", "A produção desfez o Pronto: espere o novo aviso.");
+  return { ...r, rodadaEntregue, subiu: ev.some((e) => e.tipo === "subiu"), peguei: ev.find((e) => e.tipo === "peguei") ?? null, entregue: ev.find((e) => e.tipo === "entregue") ?? null };
 }
 
 /** "Peguei": eu vou buscar. Repetir não muda nada; se outra pessoa pegou antes, avisa quem. */
@@ -283,6 +349,7 @@ export async function pegarRetirada(db: Banco, ator: Ator | null, dados: unknown
   const d = validar(esquemaRetirada, dados);
   return db.transaction().execute(async (trx) => {
     const r = await travarRetirada(trx, quem.unidadeId, d.retiradaId);
+    if (r.rodadaEntregue && !r.peguei) throw new ErroDeRegra("conflito", "Já foi entregue.");
     if (r.peguei) {
       if (r.peguei.por === quem.usuarioId) return { retiradaId: r.id };
       throw new ErroDeRegra("conflito", `${r.peguei.nome ?? "Outra pessoa"} já pegou.`);
@@ -299,7 +366,7 @@ export async function entregarRetirada(db: Banco, ator: Ator | null, dados: unkn
   const d = validar(esquemaRetirada, dados);
   return db.transaction().execute(async (trx) => {
     const r = await travarRetirada(trx, quem.unidadeId, d.retiradaId);
-    if (r.entregue) return { retiradaId: r.id };
+    if (r.entregue || r.rodadaEntregue) return { retiradaId: r.id };
     if (!r.peguei) throw new ErroDeRegra("conflito", "Toque em Peguei antes de entregar.");
     if (r.peguei.por !== quem.usuarioId) throw new ErroDeRegra("conflito", `Quem pegou foi ${r.peguei.nome ?? "outra pessoa"}: ela marca Entregue.`);
     await sql`INSERT INTO retirada_evento (retirada_id, tipo, por) VALUES (${r.id}, 'entregue', ${quem.usuarioId})`.execute(trx);
@@ -325,6 +392,7 @@ export async function marcarRodadaEntregue(db: Banco, ator: Ator | null, dados: 
         WHERE r.id = ${d.rodadaId} AND r.pedido_id = ${d.pedidoId} FOR UPDATE OF r`.execute(trx)
     ).rows[0];
     if (!r || r.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+    if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId}`.execute(trx)).rows.length) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (r.estado !== "enviada") throw new ErroDeRegra("conflito", "Esta parte ainda não foi enviada.");
     await sql`INSERT INTO pedido_rodada_entregue (rodada_id, por) VALUES (${d.rodadaId}, ${quem.usuarioId}) ON CONFLICT (rodada_id) DO NOTHING`.execute(trx);
     return { rodadaId: d.rodadaId };

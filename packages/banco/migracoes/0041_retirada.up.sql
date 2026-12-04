@@ -22,8 +22,9 @@ END $$;
 CREATE TRIGGER pedido_rodada_receber_antes BEFORE INSERT ON pedido_rodada_receber FOR EACH ROW EXECUTE FUNCTION pedido_receber_antes_do_envio();
 
 -- Retirada: uma parte da rodada pronta para o atendente buscar. "tudo" (modo junto) ou uma por área
--- (modo partes). Uma só por rodada e parte: toque duplo, dois tablets ou worker repetido não avisam
--- em dobro. `para_usuario`: quem enviou a rodada (recebe primeiro).
+-- (modo partes). Uma só por rodada, parte e vez: toque duplo, dois tablets ou worker repetido não
+-- avisam em dobro. Se a produção desfaz o Pronto, a retirada ganha o evento "desfeito" e, quando ficar
+-- pronta de novo, nasce a vez seguinte. `para_usuario`: quem enviou a rodada (recebe primeiro).
 CREATE TABLE retirada (
   id           integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   rodada_id    integer NOT NULL REFERENCES pedido_rodada (id),
@@ -33,23 +34,27 @@ CREATE TABLE retirada (
   -- Onde buscar: elevador, cozinha (sem elevador) e/ou cafeteria.
   locais       text[] NOT NULL CHECK (cardinality(locais) BETWEEN 1 AND 3 AND locais <@ ARRAY['elevador', 'cozinha', 'cafeteria']),
   para_usuario integer NOT NULL REFERENCES usuario (id),
+  vez          smallint NOT NULL DEFAULT 1 CHECK (vez BETWEEN 1 AND 1000),
   criada_em    timestamptz NOT NULL DEFAULT clock_timestamp(),
-  CONSTRAINT retirada_uma_por_parte UNIQUE (rodada_id, parte)
+  CONSTRAINT retirada_uma_por_parte UNIQUE (rodada_id, parte, vez)
 );
 CREATE INDEX retirada_unidade ON retirada (unidade_id, criada_em DESC);
 CREATE INDEX retirada_pedido ON retirada (pedido_id);
+-- O worker sobe os avisos sem Peguei a cada segundo: procura pelos recentes.
+CREATE INDEX retirada_criada ON retirada (criada_em);
 
 -- O que aconteceu com a retirada: "subiu" (foi para todos: sem Peguei a tempo, ou quem enviou não
--- está no turno), "peguei" (quem foi buscar) e "entregue" (na mesa). Cada um uma vez só.
+-- está no turno ou não pode pegar), "peguei" (quem foi buscar), "entregue" (na mesa) e "desfeito" (a
+-- produção desfez o Pronto: o aviso sai da faixa). Cada um uma vez só.
 CREATE TABLE retirada_evento (
   id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   retirada_id integer NOT NULL REFERENCES retirada (id),
-  tipo        text NOT NULL CHECK (tipo IN ('subiu', 'peguei', 'entregue')),
-  -- Nulo só no "subiu" (o sistema).
+  tipo        text NOT NULL CHECK (tipo IN ('subiu', 'peguei', 'entregue', 'desfeito')),
+  -- Nulo só no "subiu" e no "desfeito" (o sistema).
   por         integer REFERENCES usuario (id),
   em          timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT retirada_evento_um UNIQUE (retirada_id, tipo),
-  CONSTRAINT retirada_evento_autor CHECK ((tipo = 'subiu') = (por IS NULL))
+  CONSTRAINT retirada_evento_autor CHECK ((tipo IN ('subiu', 'desfeito')) = (por IS NULL))
 );
 
 -- "Entregue" da rodada inteira marcado pelo atendente (ex.: só bebida da geladeira, que não passa
