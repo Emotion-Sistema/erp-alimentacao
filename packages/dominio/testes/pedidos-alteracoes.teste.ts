@@ -153,28 +153,42 @@ describe("desistir da comanda sem envio", () => {
     expect(aud.rows[0]!.n).toBe(1);
   });
 
-  it("desistir e enviar ao mesmo tempo: um dos dois, nunca o pedido cancelado na cozinha; desistir e lançar também", async () => {
-    for (let vez = 0; vez < 5; vez++) {
+  it("desistir e enviar (ou lançar) na fila do mesmo pedido: o que vem depois do desistir é recusado", async () => {
+    for (const segunda of ["enviar", "lancar"] as const) {
       const produtoId = await produto(1000);
       const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
       const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 });
-      const [des, env, lan] = await Promise.allSettled([
-        desistirDoPedido(db, atendente, { pedidoId }),
-        enviarRodada(db, atendente, { pedidoId, rodadaId }),
-        lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 }),
-      ]);
-      const cancelado = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_fim WHERE pedido_id = ${pedidoId} AND situacao = 'cancelado'`.execute(db)).rows[0]!.n;
-      const enviada = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'`.execute(db)).rows[0]!.n;
-      expect(cancelado + enviada, `vez ${vez}`).toBe(1);
-      expect(des.status === "fulfilled").toBe(cancelado === 1);
-      expect(env.status === "fulfilled").toBe(enviada === 1);
-      // Item lançado depois do cancelamento não entra.
-      if (cancelado && lan.status === "fulfilled") {
-        const depois = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId}`.execute(db);
-        expect(depois.rows[0]!.n).toBe(2);
-        expect(des.status).toBe("fulfilled");
-      }
+      // Uma transação segura o pedido; o desistir entra na fila primeiro, a outra ação depois.
+      let soltar!: () => void;
+      const segurando = new Promise<void>((r) => (soltar = r));
+      let travou!: () => void;
+      const travado = new Promise<void>((r) => (travou = r));
+      const trava = db.transaction().execute(async (trx) => {
+        await sql`SELECT id FROM pedido WHERE id = ${pedidoId} FOR UPDATE`.execute(trx);
+        travou();
+        await segurando;
+      });
+      await travado;
+      const des = desistirDoPedido(db, atendente, { pedidoId });
+      await new Promise((r) => setTimeout(r, 150));
+      const outra = segunda === "enviar" ? enviarRodada(db, atendente, { pedidoId, rodadaId }) : lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 });
+      await new Promise((r) => setTimeout(r, 150));
+      soltar();
+      await trava;
+      expect((await des).repetido).toBe(false);
+      const e = await erroDe(outra);
+      expect(e.message, segunda).toMatch(/já foi fechado/);
+      const tickets = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'`.execute(db);
+      expect(tickets.rows[0]!.n).toBe(0);
+      const itens = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId}`.execute(db);
+      expect(itens.rows[0]!.n).toBe(1);
     }
+  });
+
+  it("dois desistir na fila: o segundo é repetição", async () => {
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const r = await Promise.all([1, 2, 3].map(() => desistirDoPedido(db, atendente, { pedidoId })));
+    expect(r.filter((x) => !x.repetido)).toHaveLength(1);
   });
 
   it("atendente não desiste da comanda de outro; supervisor desiste", async () => {
