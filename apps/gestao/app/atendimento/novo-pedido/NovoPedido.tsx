@@ -636,6 +636,7 @@ export function NovoPedido({
           itens={naComanda.filter((i) => i.sessaoId === conferindo)}
           comOutros={vaoAgora.filter((i) => i.sessaoId !== conferindo).length}
           ocupado={ocupado}
+          outrosComProblema={vaoAgora.some((i) => i.sessaoId !== conferindo && !!i.problema)}
           erro={erro}
           aoEnviarDele={(ids) => void enviar(undefined, ids)}
           // Junto: os dele mais o que já está marcado para ir (quem ainda marca fica fora, salvo se marcado).

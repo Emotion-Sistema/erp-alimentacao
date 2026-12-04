@@ -143,7 +143,7 @@ export const entrar = rota(
     return json({ numero: r.numero }, 200, { "set-cookie": `${COOKIE_MESA}=${r.segredo}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DURACAO_S}${seguro}` });
   },
   // Entrar cria uma linha no banco: bem menos vezes.
-  { ip: 30, mesa: 30, celular: 10 },
+  { ip: 5, mesa: 30, celular: 10 },
 );
 
 export const lancar = rota(async (db, codigo, segredo, req) => json(await lancarPelaMesa(db, codigo, segredo, await corpo(req))), MEXER);

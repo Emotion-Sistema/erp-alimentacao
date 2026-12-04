@@ -108,6 +108,7 @@ export function ConferirCliente({
   cliente,
   itens,
   comOutros,
+  outrosComProblema,
   ocupado,
   erro,
   aoEnviarDele,
@@ -118,6 +119,8 @@ export function ConferirCliente({
   itens: ItemDaComanda[];
   /** Quantos outros itens já estão marcados para ir (caixa "Enviar agora"). */
   comOutros: number;
+  /** Algum dos outros marcados tem problema (acabou, fora do horário): não vai junto. */
+  outrosComProblema: boolean;
   ocupado: boolean;
   erro: string;
   aoEnviarDele: (ids: number[]) => void;
@@ -149,7 +152,7 @@ export function ConferirCliente({
         )}
         <div className="cadastros__botoes">
           {comOutros > 0 && (
-            <Botao type="button" variante="secundario" disabled={ocupado || !!problema} onClick={() => aoEnviarTudo(itens.map((i) => i.id))}>
+            <Botao type="button" variante="secundario" disabled={ocupado || !!problema || outrosComProblema} onClick={() => aoEnviarTudo(itens.map((i) => i.id))}>
               Enviar junto com os outros marcados ({comOutros})
             </Botao>
           )}
