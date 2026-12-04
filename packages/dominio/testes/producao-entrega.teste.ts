@@ -58,6 +58,10 @@ beforeAll(async () => {
   await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "100000", local: "em_uso", valorCentavos: 1000 }] });
   tela1 = await cadastrarEstacao(db, gerente, { nome: `Tela 1 ${sufixo}` });
   tela2 = await cadastrarEstacao(db, gerente, { nome: `Tela 2 ${sufixo}` });
+  // Os outros arquivos de teste deixam tickets sem entregar (às vezes mais de um lote de 200) e a
+  // entrega vai do mais antigo ao mais novo: sem esvaziar antes, um único "entregarOutbox" deste
+  // arquivo gastaria o lote com eles e não chegaria aos tickets do teste (falha vista no CI, 04/12/2026).
+  while ((await entregarOutbox(db)).entregues > 0);
 });
 afterAll(() => db.destroy());
 
