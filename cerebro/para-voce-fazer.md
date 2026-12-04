@@ -4,6 +4,9 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [ ] 👉 Testar a E14 na homologação (04/12/2026): (1) como gerente geral, Estações → no cartão de um tablet, "Escolher a tela" → "Por tipo de produto" → marcar Hambúrgueres → Salvar; (2) no tablet, a cozinheira toca na foto, digita o código e toca em "Ativar som"; (3) como atendente, lançar um X-Salada numa mesa e enviar: o cartão aparece no tablet com campainha; tocar Iniciar, depois Pronto; (4) como gerente, Produção mostra o pedido andando; (5) opcional: escolher "Elevador" noutro tablet e tocar Enviar.
+- [ ] 👉 Responder (E14): quem opera a tela da cafeteria? Hoje é quem tem cargo da cozinha (cozinheira ou auxiliar). Se for outra pessoa (ex.: barista), criamos o cargo.
+- [ ] 👉 Conferir (E14) os tempos das cores e do aviso: amarelo com 3 min de espera e vermelho com 6; em preparo, amarelo a 70% do tempo e vermelho ao passar; supervisor avisado com 5 min sem ninguém tocar. Diga se quer outros números.
 - [ ] 👉 Testar a E13 na homologação (04/12/2026): (1) como atendente, Mesas → tocar numa mesa → Abrir pedido, lançar, enviar só parte (caixa "Enviar agora"), Alterar um item enviado com motivo; (2) como supervisor, Mesas → mesa → "Gerar QR Code da mesa"; abrir o link no celular, entrar com um nome, marcar itens e tocar Encerrei; no aparelho do atendente, Conferir e "Enviar os de ..."; (3) como gerente geral, Gestão → Alterações de pedidos.
 - [ ] 👉 Testar a E12 na homologação (03/12/2026): como cozinheira, Produção → "O que está à venda agora" → Acabou num prato; como atendente, Novo pedido mostra o selo "Acabou" e não lança; voltar como cozinheira e tocar em Voltou.
 - [x] (suspenso pelo responsável em 03/12/2026: segue com um chat só) Abrir o maestro (03/12/2026): chat novo no claude.ai/code neste repositório, colar o prompt P0 de `cerebro/frentes/prompts-maestro-e-obras.md` e dar o "ok" no plano do ciclo 1 da E11.
