@@ -1,7 +1,7 @@
 # 2026-12-04: E16 estimativa de tempo
 
 - Assunto da sessão: E16 (RC-10 §7, critério 7; sugestões 1, 2, 4 e 8 do §11)
-- Branch / PR: parte 1 `feat/e16-estimativa` (PR 197); parte 2 `feat/e16-telas`
+- Branch / PR: parte 1 `feat/e16-estimativa` (PR 197); parte 2 `feat/e16-telas` (PR 198)
 
 ## O que foi pedido
 "Faça a E16 completa".
@@ -14,7 +14,7 @@
 Decisão 0037 (itens 1 a 12 e simplificações). Hipóteses para o responsável confirmar em `para-voce-fazer.md`.
 
 ## Revisão
-Parte 1 reprovada duas vezes: tipos do pacote falhando (só passava com a parte 2 no diretório), chave para turno que travava testes, prometido falso para rodada antiga, cálculo pesado no laço dos tickets, medida de lote, tempo misturando lojas, falta de teste de concorrência; depois, teste instável pegando o turno de outra loja. Tudo corrigido; aprovada na 3ª.
+Parte 1 reprovada duas vezes: tipos do pacote falhando (só passava com a parte 2 no diretório), chave para turno que travava testes, prometido falso para rodada antiga, cálculo pesado no laço dos tickets, medida de lote, tempo misturando lojas, falta de teste de concorrência; depois, teste instável pegando o turno de outra loja. Tudo corrigido; aprovada na 3ª. Parte 2 reprovada na 1ª (sugestões do relatório misturavam lojas; faltava teste do "piorou" no limite); aprovada na 2ª.
 
 ## Aprendizados
 - Rodar `tsc -p .` em cada pacote com o diretório limpo: a parte seguinte, não commitada, escondeu um erro de tipos.
