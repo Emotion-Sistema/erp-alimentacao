@@ -7,6 +7,7 @@
  * fechadas. A lista "Pedidos" do atendente traz só os dele (pedidos.ver_proprios). Nunca custo,
  * ficha nem estoque: só o que a comanda mostra.
  */
+import { situacoesDoPedido } from "./producao-telas";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
@@ -103,6 +104,7 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
 
   const linhasDaConta: { precoCentavos: number; quantidade: number }[] = [];
   const saida: RodadaDaComanda[] = [];
+  const naProducao = rodadas.some((r) => r.estado === "enviada") ? await situacoesDoPedido(db, p.unidade_id, p.id) : new Map();
   for (const r of rodadas) {
     const lista: ItemDaComanda[] = [];
     for (const i of itens.filter((x) => x.rodada_id === r.id)) {
@@ -140,6 +142,7 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
         unitarioCentavos: unitario,
         totalCentavos: r.estado === "enviada" ? i.total_centavos : unitario === null ? null : unitario * i.quantidade,
         problema,
+        producao: r.estado === "enviada" ? (naProducao.get(i.id) ?? null) : null,
       });
     }
     saida.push({ id: r.id, numero: r.numero, estado: r.estado, enviadaEm: r.enviada_em?.toISOString() ?? null, enviadaPor: r.enviada_por, itens: lista });

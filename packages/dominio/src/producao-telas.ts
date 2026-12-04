@@ -1,0 +1,435 @@
+/**
+ * Telas da produção (E14; RC-10; decisão 0035).
+ *
+ * - Cada tablet (estação) mostra uma tela: "tudo" (ainda não escolhida), "geral" (todos os tipos da
+ *   cozinha), "tipos" (os tipos escolhidos: Hambúrgueres, Pratos, a Cafeteria) ou "elevador" (os pedidos
+ *   da cozinha por mesa, com o botão Enviar). Quem escolhe é quem cuida das estações.
+ * - Cada item do ticket anda: Novo → Na fila → Em preparo → Pronto (→ Enviado, no elevador). Pular a
+ *   fila vale; "Pronto" direto também (atalho "tudo pronto"). Toque numa situação que já passou (toque
+ *   duplo, outro tablet) não muda nada. Desfazer: o último toque do item, do mesmo tablet, em até 30 s.
+ * - Cada toque fica com quem está ativo no tablet (login por código, RC-12), o tablet e a hora do banco.
+ *   O relógio do preparo usa a hora gravada e o prazo gravado no início: tablet que desliga e volta
+ *   mostra o relógio certo (critério 10).
+ * - Nada aqui mexe no estoque nem gera ticket: a baixa é uma só, no envio (RC-01).
+ * - Item tirado do pedido depois do envio (E13 parte 2) aparece com a quantidade nova e destaque;
+ *   tirado por inteiro, fica "Cancelado" e não aceita toque.
+ */
+import { z } from "zod";
+import { sql, type Banco } from "@erp/banco";
+import { auditar } from "./auditoria";
+import { criarAviso } from "./avisos";
+import { ErroDeRegra } from "./erros";
+import { atorDaEstacao, exigirEstacao } from "./estacao";
+import { aplicarNumeros, nomeDaMesa } from "./mesas";
+import { numerosGravados } from "./mesas-numeros";
+import { JANELA_HORAS } from "./producao-entrega";
+import {
+  DESFAZER_S,
+  ORDEM_DA_SITUACAO,
+  resumoDaProducao,
+  TELAS,
+  type CartaoNaTela,
+  type FilaDaTela,
+  type Situacao,
+  type SituacaoNaProducao,
+  type TelaDaEstacao,
+  type Toque,
+} from "./producao-comum";
+import { exigir, type Ator } from "./sessao";
+
+const MAIOR_ID = 2_147_483_647;
+/** Pronto (ou enviado) continua na tela por 2 minutos: dá para ver e desfazer. */
+const FICA_NA_TELA_S = 120;
+/** Itens por toque ("tudo pronto" num cartão grande). */
+const ITENS_POR_TOQUE = 50;
+/** Item em Novo há mais que isso: destaque na Geral e aviso ao supervisor (hipótese da decisão 0035). */
+export const PARADO_DEPOIS_S = 5 * 60;
+const PRAZO_PADRAO_S = 600;
+
+function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
+  const r = esquema.safeParse(dados);
+  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
+  return r.data;
+}
+
+// ---------------------------------------------------------------- configuração da tela
+
+type ConfigDaTela = { tela: TelaDaEstacao; tipos: number[] };
+
+async function configDaEstacao(db: Banco, estacaoId: number): Promise<ConfigDaTela> {
+  const r = await sql<{ tela: TelaDaEstacao; tipos: number[] }>`
+    SELECT tela, tipos FROM estacao_tela WHERE estacao_id = ${estacaoId} ORDER BY id DESC LIMIT 1`.execute(db);
+  return r.rows[0] ?? { tela: "tudo", tipos: [] };
+}
+
+const esquemaDaTela = z
+  .object({
+    estacaoId: z.number({ error: "Estação inválida." }).int().positive().max(MAIOR_ID),
+    tela: z.enum(TELAS, { error: "Escolha a tela." }),
+    tipos: z.array(z.number().int().positive().max(MAIOR_ID)).max(50).default([]),
+  })
+  .strict()
+  .refine((d) => (d.tela === "tipos") === d.tipos.length > 0, { message: "Na tela por tipo, escolha pelo menos um tipo (e só nela)." });
+
+/** Quem cuida das estações escolhe a tela de cada tablet (fica registrado; a última vale). */
+export async function escolherTelaDaEstacao(db: Banco, ator: Ator | null, dados: unknown): Promise<ConfigDaTela> {
+  const quem = await exigir(db, ator, "estacoes.gerenciar", { tipo: "estacao" });
+  const d = validar(esquemaDaTela, dados);
+  const tipos = [...new Set(d.tipos)].sort((a, b) => a - b);
+  return db.transaction().execute(async (trx) => {
+    const e = (await sql<{ id: number }>`SELECT id FROM estacao WHERE id = ${d.estacaoId} AND unidade_id = ${quem.unidadeId} AND revogada_em IS NULL FOR UPDATE`.execute(trx)).rows[0];
+    if (!e) throw new ErroDeRegra("nao_encontrado", "Estação não encontrada.");
+    if (tipos.length) {
+      const ok = await sql<{ n: number }>`SELECT count(*)::int AS n FROM tipo_producao WHERE id = ANY(${tipos}::int[]) AND ativo`.execute(trx);
+      if (ok.rows[0]!.n !== tipos.length) throw new ErroDeRegra("dados_invalidos", "Tipo de produção não encontrado.");
+    }
+    const atual = await configDaEstacao(trx, e.id);
+    if (atual.tela === d.tela && atual.tipos.join() === tipos.join()) return atual;
+    await sql`INSERT INTO estacao_tela (estacao_id, tela, tipos, por) VALUES (${e.id}, ${d.tela}, ${tipos}::int[], ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, { usuarioId: quem.usuarioId, acao: "estacoes.gerenciar", resultado: "permitido", alvoTipo: "estacao", alvoId: e.id, detalhes: { operacao: "tela", tela: d.tela, tipos }, ip: quem.ip });
+    return { tela: d.tela, tipos };
+  });
+}
+
+/** A tela de cada estação da unidade (para a página Estações). */
+export async function telasDasEstacoes(db: Banco, ator: Ator | null): Promise<{ estacaoId: number; tela: TelaDaEstacao; tipos: number[] }[]> {
+  const quem = await exigir(db, ator, "estacoes.ver", { tipo: "estacao" });
+  const r = await sql<{ estacao_id: number; tela: TelaDaEstacao | null; tipos: number[] | null }>`
+    SELECT e.id AS estacao_id, t.tela, t.tipos FROM estacao e
+    LEFT JOIN LATERAL (SELECT tela, tipos FROM estacao_tela x WHERE x.estacao_id = e.id ORDER BY x.id DESC LIMIT 1) t ON true
+    WHERE e.unidade_id = ${quem.unidadeId} AND e.revogada_em IS NULL ORDER BY e.id`.execute(db);
+  return r.rows.map((x) => ({ estacaoId: x.estacao_id, tela: x.tela ?? "tudo", tipos: x.tipos ?? [] }));
+}
+
+// ---------------------------------------------------------------- leitura: a fila da tela
+
+type LinhaDoItem = {
+  item_id: string;
+  ticket_id: number;
+  pedido_item_id: number;
+  descricao: string;
+  quantidade: number;
+  pedido_qtd: number;
+  tiradas_pedido: number;
+  tipo_producao_id: number;
+  tipo_producao: string;
+  area: "cozinha" | "cafeteria";
+  criado_em: Date;
+  pedido_id: number;
+  tipo_pedido: "mesa" | "balcao" | "retirada";
+  mesa: string | null;
+  nome: string | null;
+  tempo_s: number | null;
+  situacao: Situacao | null;
+  situacao_em: Date | null;
+  prazo_s: number | null;
+  ultimo_id: string | null;
+  ultimo_estacao: number | null;
+  ultimo_em: Date | null;
+};
+
+/**
+ * Os itens dos tickets recentes da unidade, com a situação de agora (o último toque não desfeito) e o
+ * último toque (para Desfazer). `tipos` nulo: todos. Também serve a gestão e o atendente.
+ */
+async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tipos?: number[] | null; area?: "cozinha" | null; pedidoId?: number; ticketItemIds?: number[] }): Promise<LinhaDoItem[]> {
+  const r = await sql<LinhaDoItem>`
+    WITH valem AS (
+      SELECT e.* FROM producao_item_evento e
+      WHERE e.situacao <> 'desfeito' AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = e.id)
+    )
+    SELECT i.id::text AS item_id, i.ticket_id, i.pedido_item_id, i.descricao, i.quantidade,
+      pi.quantidade AS pedido_qtd,
+      coalesce((SELECT sum(c.quantidade)::int FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) AS tiradas_pedido,
+      t.tipo_producao_id, tp.nome AS tipo_producao, tp.area, t.criado_em,
+      p.id AS pedido_id, p.tipo AS tipo_pedido, p.mesa, p.nome,
+      pr.tempo_preparo_min * 60 AS tempo_s,
+      v.situacao, v.em AS situacao_em, v.prazo_s,
+      u.id::text AS ultimo_id, u.estacao_id AS ultimo_estacao, u.em AS ultimo_em
+    FROM producao_ticket_item i
+    JOIN producao_ticket t ON t.id = i.ticket_id
+    JOIN tipo_producao tp ON tp.id = t.tipo_producao_id
+    JOIN pedido_item pi ON pi.id = i.pedido_item_id
+    JOIN pedido_rodada ro ON ro.id = t.rodada_id
+    JOIN pedido p ON p.id = ro.pedido_id
+    JOIN produto pr ON pr.id = i.produto_id
+    LEFT JOIN LATERAL (SELECT x.situacao, x.em, x.prazo_s FROM valem x WHERE x.ticket_item_id = i.id ORDER BY x.id DESC LIMIT 1) v ON true
+    LEFT JOIN LATERAL (SELECT x.id, x.estacao_id, x.em FROM valem x WHERE x.ticket_item_id = i.id ORDER BY x.id DESC LIMIT 1) u ON true
+    WHERE p.unidade_id = ${unidadeId}
+      AND t.criado_em > now() - make_interval(hours => ${JANELA_HORAS})
+      ${filtro.tipos ? sql`AND t.tipo_producao_id = ANY(${filtro.tipos}::int[])` : sql``}
+      ${filtro.area ? sql`AND tp.area = ${filtro.area}` : sql``}
+      ${filtro.pedidoId !== undefined ? sql`AND p.id = ${filtro.pedidoId}` : sql``}
+      ${filtro.ticketItemIds ? sql`AND i.id = ANY(${filtro.ticketItemIds}::bigint[])` : sql``}
+    ORDER BY t.id, i.id`.execute(db);
+  return r.rows;
+}
+
+/** Quantas unidades do item do ticket ainda valem depois do que foi tirado do pedido. */
+function quantasValem(l: Pick<LinhaDoItem, "quantidade" | "pedido_qtd" | "tiradas_pedido">): number {
+  if (l.tiradas_pedido <= 0) return l.quantidade;
+  const resta = Math.max(0, l.pedido_qtd - l.tiradas_pedido);
+  return Math.round((l.quantidade * resta) / l.pedido_qtd);
+}
+
+function rotuloDoPedido(l: Pick<LinhaDoItem, "tipo_pedido" | "mesa" | "nome" | "pedido_id">, mesas: Map<string, string>): string {
+  if (l.tipo_pedido === "mesa") return (l.mesa && mesas.get(l.mesa)) || "Mesa";
+  const tipo = l.tipo_pedido === "balcao" ? "Balcão" : "Retirada";
+  return l.nome ? `${tipo}: ${l.nome}` : `${tipo} ${l.pedido_id}`;
+}
+
+async function nomesDasMesas(db: Banco, unidadeId: number): Promise<Map<string, string>> {
+  return new Map(aplicarNumeros(await numerosGravados(db, unidadeId)).map((m) => [m.codigo, nomeDaMesa(m)]));
+}
+
+/** Monta os cartões (um por ticket) e tira os que já saíram da tela. */
+function montarCartoes(linhas: LinhaDoItem[], mesas: Map<string, string>, agora: Date, ctx: { estacaoId: number | null; tela: TelaDaEstacao }): CartaoNaTela[] {
+  const porTicket = new Map<number, CartaoNaTela & { _ativo: boolean }>();
+  const agoraMs = agora.getTime();
+  for (const l of linhas) {
+    const situacao: Situacao = l.situacao ?? "novo";
+    const quantidade = quantasValem(l);
+    const cancelado = quantidade === 0;
+    const desde = (l.situacao_em ?? l.criado_em).toISOString();
+    const recente = l.situacao_em ? agoraMs - l.situacao_em.getTime() < FICA_NA_TELA_S * 1000 : false;
+    // Fica na tela: o que falta fazer; o pronto/enviado só por 2 minutos, salvo na Geral (pronto da
+    // cozinha espera o elevador) e no Elevador (o pronto espera o Enviar).
+    const esperaElevador = situacao === "pronto" && l.area === "cozinha" && (ctx.tela === "geral" || ctx.tela === "tudo" || ctx.tela === "elevador");
+    const ativo = !cancelado && (ORDEM_DA_SITUACAO[situacao] < ORDEM_DA_SITUACAO.pronto || esperaElevador || recente);
+    const podeDesfazer =
+      ctx.estacaoId !== null && l.ultimo_id !== null && l.ultimo_estacao === ctx.estacaoId && l.ultimo_em !== null && agoraMs - l.ultimo_em.getTime() < DESFAZER_S * 1000;
+    const c =
+      porTicket.get(l.ticket_id) ??
+      ({
+        ticketId: l.ticket_id,
+        pedidoId: l.pedido_id,
+        rotulo: rotuloDoPedido(l, mesas),
+        tipoPedido: l.tipo_pedido,
+        tipoProducaoId: l.tipo_producao_id,
+        tipoProducao: l.tipo_producao,
+        area: l.area,
+        criadoEm: l.criado_em.toISOString(),
+        itens: [],
+        _ativo: false,
+      } as CartaoNaTela & { _ativo: boolean });
+    c.itens.push({
+      id: Number(l.item_id),
+      pedidoItemId: l.pedido_item_id,
+      descricao: l.descricao,
+      quantidade,
+      tiradas: l.quantidade - quantidade,
+      cancelado,
+      situacao,
+      desde,
+      prazoS: situacao === "preparo" ? l.prazo_s : (l.tempo_s ?? PRAZO_PADRAO_S),
+      desfazer: podeDesfazer ? { eventoId: Number(l.ultimo_id), ate: new Date(l.ultimo_em!.getTime() + DESFAZER_S * 1000).toISOString() } : null,
+    });
+    c._ativo ||= ativo;
+    porTicket.set(l.ticket_id, c);
+  }
+  return [...porTicket.values()].filter((c) => c._ativo).map(({ _ativo, ...c }) => c);
+}
+
+function filtroDaTela(cfg: ConfigDaTela): { tipos: number[] | null; area: "cozinha" | null } {
+  if (cfg.tela === "tipos") return { tipos: cfg.tipos, area: null };
+  if (cfg.tela === "geral" || cfg.tela === "elevador") return { tipos: null, area: "cozinha" };
+  return { tipos: null, area: null };
+}
+
+async function nomesDosTipos(db: Banco, ids: number[]): Promise<{ id: number; nome: string }[]> {
+  if (!ids.length) return [];
+  return (await sql<{ id: number; nome: string }>`SELECT id, nome FROM tipo_producao WHERE id = ANY(${ids}::int[]) ORDER BY ordem, nome`.execute(db)).rows;
+}
+
+/** O que o tablet mostra (pelo token da estação; não precisa de pessoa ativa para ver). */
+export async function filaDaTela(db: Banco, token: string | null | undefined): Promise<FilaDaTela> {
+  const e = await exigirEstacao(db, token);
+  const cfg = await configDaEstacao(db, e.id);
+  const agora = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
+  const linhas = await itensDaUnidade(db, e.unidade_id, filtroDaTela(cfg));
+  return {
+    agora: agora.toISOString(),
+    tela: cfg.tela,
+    tipos: await nomesDosTipos(db, cfg.tipos),
+    cartoes: montarCartoes(linhas, await nomesDasMesas(db, e.unidade_id), agora, { estacaoId: e.id, tela: cfg.tela }),
+  };
+}
+
+/** A visão da gestão (supervisor, gerente): tudo da unidade, só para ver (não muda situação). */
+export async function painelDaProducao(db: Banco, ator: Ator | null): Promise<FilaDaTela> {
+  const quem = await exigir(db, ator, "producao.ver", { tipo: "producao" });
+  if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
+  const agora = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
+  const linhas = await itensDaUnidade(db, quem.unidadeId, { tipos: null, area: null });
+  return { agora: agora.toISOString(), tela: "tudo", tipos: [], cartoes: montarCartoes(linhas, await nomesDasMesas(db, quem.unidadeId), agora, { estacaoId: null, tela: "tudo" }) };
+}
+
+/** Situação de cada item do pedido na produção (para a comanda do atendente e a página da mesa). */
+export async function situacoesDoPedido(db: Banco, unidadeId: number, pedidoId: number): Promise<Map<number, SituacaoNaProducao>> {
+  const linhas = await itensDaUnidade(db, unidadeId, { pedidoId });
+  const porItem = new Map<number, Situacao[]>();
+  for (const l of linhas) if (quantasValem(l) > 0) porItem.set(l.pedido_item_id, [...(porItem.get(l.pedido_item_id) ?? []), l.situacao ?? "novo"]);
+  const r = new Map<number, SituacaoNaProducao>();
+  for (const [id, partes] of porItem) r.set(id, resumoDaProducao(partes)!);
+  return r;
+}
+
+// ---------------------------------------------------------------- toques
+
+async function quemOpera(db: Banco, token: string | null | undefined, ip: string | null) {
+  const e = await exigirEstacao(db, token);
+  const ator = await atorDaEstacao(db, token, { ip });
+  if (!ator) throw new ErroDeRegra("nao_autenticado", "Ninguém ativo nesta tela. Toque na sua foto e digite seu código.");
+  const quem = await exigir(db, ator, "producao.operar", { tipo: "estacao", id: e.id });
+  return { e, quem, cfg: await configDaEstacao(db, e.id) };
+}
+
+/** Trava os itens (em ordem de id: dois tablets ao mesmo tempo não se travam um ao outro). */
+async function travarItens(trx: Banco, ids: number[]) {
+  await sql`SELECT id FROM producao_ticket_item WHERE id = ANY(${ids}::bigint[]) ORDER BY id FOR UPDATE`.execute(trx);
+}
+
+const esquemaDoToque = z
+  .object({
+    ticketItemIds: z.array(z.number().int().positive().max(Number.MAX_SAFE_INTEGER), { error: "Itens inválidos." }).min(1, "Itens inválidos.").max(ITENS_POR_TOQUE, "Itens inválidos."),
+    para: z.enum(["fila", "preparo", "pronto"], { error: "Situação inválida." }),
+  })
+  .strict();
+
+/**
+ * Fila, Iniciar ou Pronto em um ou mais itens (o atalho "tudo pronto" manda todos os do cartão).
+ * Só itens que esta tela mostra. O que já passou dessa situação fica como está (sem erro: toque duplo
+ * ou outro tablet foi antes). Devolve os toques gravados.
+ */
+export async function tocarItens(db: Banco, token: string | null | undefined, dados: unknown, ctx: { ip?: string | null } = {}): Promise<{ mudados: number[]; iguais: number[] }> {
+  const d = validar(esquemaDoToque, dados);
+  const { e, quem, cfg } = await quemOpera(db, token, ctx.ip ?? null);
+  if (cfg.tela === "elevador") throw new ErroDeRegra("conflito", "Na tela do Elevador só se envia o que está pronto.");
+  const ids = [...new Set(d.ticketItemIds)].sort((a, b) => a - b);
+  return db.transaction().execute(async (trx) => {
+    await travarItens(trx, ids);
+    const linhas = await itensDaUnidade(trx, e.unidade_id, { ...filtroDaTela(cfg), ticketItemIds: ids });
+    if (linhas.length !== ids.length) throw new ErroDeRegra("nao_encontrado", "Item não encontrado nesta tela.");
+    const mudados: number[] = [];
+    const iguais: number[] = [];
+    for (const l of linhas) {
+      const id = Number(l.item_id);
+      const agora: Situacao = l.situacao ?? "novo";
+      if (ORDEM_DA_SITUACAO[agora] >= ORDEM_DA_SITUACAO[d.para]) {
+        iguais.push(id);
+        continue;
+      }
+      if (quantasValem(l) === 0) throw new ErroDeRegra("conflito", "Este item foi tirado do pedido.");
+      const prazo = d.para === "preparo" ? Math.min(10_800, Math.max(60, l.tempo_s ?? PRAZO_PADRAO_S)) : null;
+      await sql`INSERT INTO producao_item_evento (ticket_item_id, situacao, prazo_s, por, estacao_id) VALUES (${id}, ${d.para as Toque}, ${prazo}, ${quem.usuarioId}, ${e.id})`.execute(trx);
+      mudados.push(id);
+    }
+    return { mudados, iguais };
+  });
+}
+
+const esquemaDoEnvio = z.object({ pedidoId: z.number({ error: "Pedido inválido." }).int().positive().max(MAIOR_ID) }).strict();
+
+/**
+ * Elevador: Enviar os itens prontos da cozinha deste pedido (o que ainda não está pronto fica). Repetir
+ * não muda nada (devolve vazio).
+ */
+export async function enviarPeloElevador(db: Banco, token: string | null | undefined, dados: unknown, ctx: { ip?: string | null } = {}): Promise<{ enviados: number[] }> {
+  const d = validar(esquemaDoEnvio, dados);
+  const { e, quem, cfg } = await quemOpera(db, token, ctx.ip ?? null);
+  if (cfg.tela !== "elevador" && cfg.tela !== "geral" && cfg.tela !== "tudo") throw new ErroDeRegra("conflito", "Enviar é na tela do Elevador.");
+  return db.transaction().execute(async (trx) => {
+    const todos = await itensDaUnidade(trx, e.unidade_id, { area: "cozinha", pedidoId: d.pedidoId });
+    if (!todos.length) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado na cozinha.");
+    await travarItens(
+      trx,
+      todos.map((l) => Number(l.item_id)),
+    );
+    // Relê depois da trava: outro tablet pode ter mudado no meio.
+    const linhas = await itensDaUnidade(trx, e.unidade_id, { area: "cozinha", pedidoId: d.pedidoId });
+    const prontos = linhas.filter((l) => l.situacao === "pronto" && quantasValem(l) > 0).map((l) => Number(l.item_id));
+    for (const id of prontos) await sql`INSERT INTO producao_item_evento (ticket_item_id, situacao, por, estacao_id) VALUES (${id}, 'enviado', ${quem.usuarioId}, ${e.id})`.execute(trx);
+    return { enviados: prontos };
+  });
+}
+
+const esquemaDoDesfazer = z.object({ eventoId: z.number({ error: "Toque inválido." }).int().positive().max(Number.MAX_SAFE_INTEGER) }).strict();
+
+/** Desfaz o último toque do item: só deste tablet, em até 30 s, e só se nada veio depois. */
+export async function desfazerToque(db: Banco, token: string | null | undefined, dados: unknown, ctx: { ip?: string | null } = {}): Promise<{ desfeito: number }> {
+  const d = validar(esquemaDoDesfazer, dados);
+  const { e, quem } = await quemOpera(db, token, ctx.ip ?? null);
+  return db.transaction().execute(async (trx) => {
+    const ev = (
+      await sql<{ id: string; ticket_item_id: string; estacao_id: number; vencido: boolean; unidade_id: number }>`
+        SELECT x.id::text AS id, x.ticket_item_id::text AS ticket_item_id, x.estacao_id, x.em < now() - make_interval(secs => ${DESFAZER_S}) AS vencido, p.unidade_id
+        FROM producao_item_evento x
+        JOIN producao_ticket_item i ON i.id = x.ticket_item_id JOIN producao_ticket t ON t.id = i.ticket_id
+        JOIN pedido_rodada ro ON ro.id = t.rodada_id JOIN pedido p ON p.id = ro.pedido_id
+        WHERE x.id = ${d.eventoId} AND x.situacao <> 'desfeito'`.execute(trx)
+    ).rows[0];
+    if (!ev || ev.unidade_id !== e.unidade_id) throw new ErroDeRegra("nao_encontrado", "Toque não encontrado.");
+    await travarItens(trx, [Number(ev.ticket_item_id)]);
+    const ja = await sql`SELECT 1 FROM producao_item_evento WHERE desfaz = ${d.eventoId}`.execute(trx);
+    if (ja.rows.length) return { desfeito: d.eventoId };
+    if (ev.estacao_id !== e.id) throw new ErroDeRegra("conflito", "Só dá para desfazer no tablet em que foi tocado.");
+    if (ev.vencido) throw new ErroDeRegra("conflito", "Passou o tempo de desfazer.");
+    const ultimo = (
+      await sql<{ id: string }>`
+        SELECT x.id::text AS id FROM producao_item_evento x
+        WHERE x.ticket_item_id = ${ev.ticket_item_id} AND x.situacao <> 'desfeito'
+          AND NOT EXISTS (SELECT 1 FROM producao_item_evento y WHERE y.desfaz = x.id)
+        ORDER BY x.id DESC LIMIT 1`.execute(trx)
+    ).rows[0];
+    if (ultimo?.id !== ev.id) throw new ErroDeRegra("conflito", "Outro toque veio depois; não dá para desfazer este.");
+    await sql`INSERT INTO producao_item_evento (ticket_item_id, situacao, desfaz, por, estacao_id) VALUES (${ev.ticket_item_id}::bigint, 'desfeito', ${d.eventoId}, ${quem.usuarioId}, ${e.id})`.execute(trx);
+    return { desfeito: d.eventoId };
+  });
+}
+
+// ---------------------------------------------------------------- pedido parado (worker)
+
+/**
+ * Ticket com item em Novo há mais de 5 minutos (ninguém tocou Fila nem Iniciar): avisa o supervisor,
+ * uma vez por ticket (um aviso por unidade em cada volta).
+ */
+export async function avisarParados(db: Banco, opcoes: { agora?: Date } = {}): Promise<{ avisados: number }> {
+  const agora = opcoes.agora ?? new Date();
+  return db.transaction().execute(async (trx) => {
+    // Um worker por vez (dois não avisam o mesmo ticket duas vezes; a chave primária garante também).
+    await sql`SELECT pg_advisory_xact_lock(hashtext('producao_parados'))`.execute(trx);
+    const r = await sql<{ ticket_id: number; unidade_id: number; rotulo: string; tipo: string; mesa: string | null; tipo_pedido: string; nome: string | null; pedido_id: number }>`
+      SELECT DISTINCT t.id AS ticket_id, p.unidade_id, tp.nome AS tipo, p.mesa, p.tipo AS tipo_pedido, p.nome, p.id AS pedido_id, '' AS rotulo
+      FROM producao_ticket t
+      JOIN tipo_producao tp ON tp.id = t.tipo_producao_id
+      JOIN pedido_rodada ro ON ro.id = t.rodada_id JOIN pedido p ON p.id = ro.pedido_id
+      JOIN producao_ticket_item i ON i.ticket_id = t.id
+      JOIN pedido_item pi ON pi.id = i.pedido_item_id
+      WHERE t.criado_em > ${agora}::timestamptz - make_interval(hours => ${JANELA_HORAS})
+        AND t.criado_em < ${agora}::timestamptz - make_interval(secs => ${PARADO_DEPOIS_S})
+        AND NOT EXISTS (SELECT 1 FROM producao_ticket_parado x WHERE x.ticket_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id AND f.situacao = 'cancelado')
+        AND coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) < pi.quantidade
+        AND NOT EXISTS (
+          SELECT 1 FROM producao_item_evento e WHERE e.ticket_item_id = i.id AND e.situacao <> 'desfeito'
+            AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = e.id))
+      ORDER BY t.id LIMIT 200`.execute(trx);
+    if (!r.rows.length) return { avisados: 0 };
+    const porUnidade = new Map<number, typeof r.rows>();
+    for (const x of r.rows) porUnidade.set(x.unidade_id, [...(porUnidade.get(x.unidade_id) ?? []), x]);
+    for (const [unidadeId, lista] of porUnidade) {
+      const mesas = await nomesDasMesas(trx, unidadeId);
+      const nomes = [...new Set(lista.map((x) => `${rotuloDoPedido({ tipo_pedido: x.tipo_pedido as LinhaDoItem["tipo_pedido"], mesa: x.mesa, nome: x.nome, pedido_id: x.pedido_id }, mesas)} (${x.tipo})`))];
+      const avisoId = await criarAviso(trx, {
+        unidadeId,
+        paraCargos: ["supervisor"],
+        tipo: "producao.pedido_parado",
+        prioridade: "urgente",
+        texto: `Pedido parado há mais de ${PARADO_DEPOIS_S / 60} minutos sem ninguém tocar Fila ou Iniciar: ${nomes.slice(0, 5).join("; ")}${nomes.length > 5 ? ` e mais ${nomes.length - 5}` : ""}.`,
+        dados: { ticketIds: lista.map((x) => x.ticket_id) },
+      });
+      for (const x of lista) await sql`INSERT INTO producao_ticket_parado (ticket_id, aviso_id) VALUES (${x.ticket_id}, ${avisoId}::bigint) ON CONFLICT DO NOTHING`.execute(trx);
+    }
+    return { avisados: r.rows.length };
+  });
+}

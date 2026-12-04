@@ -1,0 +1,332 @@
+/**
+ * Telas da produção (E14; RC-10 critérios 1 a 3, 6 e 10; decisão 0035). Contra PostgreSQL real.
+ * Só dados fictícios.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sql, type Banco } from "@erp/banco";
+import {
+  abrirPedido,
+  avisarParados,
+  cadastrarEstacao,
+  cancelarItemEnviado,
+  CODIGO_DE_TESTE,
+  desfazerToque,
+  enviarPeloElevador,
+  enviarRodada,
+  ErroDeRegra,
+  escolherTelaDaEstacao,
+  filaDaTela,
+  lancarItem,
+  painelDaProducao,
+  registrarEntrada,
+  salvarCategoria,
+  salvarFicha,
+  salvarIngrediente,
+  salvarProduto,
+  salvarTipoDeProducao,
+  telasDasEstacoes,
+  tocarItens,
+  verPedido,
+  type Ator,
+} from "../src/index";
+import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { entrarNaEstacao } from "../src/estacao";
+
+let db: Banco;
+let gerente: Ator;
+let atendente: Ator;
+let supervisor: Ator;
+let cat: number;
+let chapa: number;
+let cafe: number;
+let carne: number;
+let coz: number;
+let aux: number;
+const sufixo = randomUUID().slice(0, 6);
+let n = 0;
+const nome = (base: string) => `${base} ${sufixo} ${++n}`;
+
+beforeAll(async () => {
+  db = bancoDeTeste();
+  await prepararDados(db);
+  gerente = await atorDoCargo(db, "gerente_geral");
+  atendente = await atorDoCargo(db, "atendente");
+  supervisor = await atorDoCargo(db, "supervisor");
+  coz = (await atorDoCargo(db, "cozinheira")).usuarioId;
+  aux = (await atorDoCargo(db, "auxiliar_cozinha", "auxiliar.cozinha")).usuarioId;
+  cat = (await salvarCategoria(db, gerente, { nome: `Telas ${sufixo}` })).id;
+  chapa = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa T ${sufixo}`, area: "cozinha" })).id;
+  cafe = (await salvarTipoDeProducao(db, gerente, { nome: `Cafeteria T ${sufixo}`, area: "cafeteria" })).id;
+  carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
+  await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "100000", local: "em_uso", valorCentavos: 1000 }] });
+});
+afterAll(() => db.destroy());
+
+async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
+  try {
+    await p;
+  } catch (e) {
+    if (e instanceof ErroDeRegra) return e;
+    throw e;
+  }
+  throw new Error("era esperado um erro e a ação foi aceita");
+}
+
+/** Um tablet novo com a tela escolhida e uma pessoa ativa (a cozinheira, salvo outra). */
+async function tablet(tela: "tudo" | "geral" | "tipos" | "elevador", tipos: number[] = [], quem: number | null = coz) {
+  const e = await cadastrarEstacao(db, gerente, { nome: nome("Tablet") });
+  if (tela !== "tudo") await escolherTelaDaEstacao(db, gerente, { estacaoId: e.id, tela, tipos });
+  if (quem) await entrarNaEstacao(db, e.token, { usuarioId: quem, codigo: CODIGO_DE_TESTE });
+  return e;
+}
+
+/** Um pedido de mesa enviado: 2 hambúrgueres (chapa, 10 min) e 1 café (cafeteria). */
+async function enviarPedido() {
+  const burger = await salvarProduto(db, gerente, { nome: nome("Burger"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 });
+  const cafezinho = await salvarProduto(db, gerente, { nome: nome("Café"), categoriaId: cat, precoCentavos: 500, tipoProducaoId: cafe, tempoPreparoMin: 2 });
+  await salvarFicha(db, gerente, { tipo: "produto", produtoId: burger.id, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "150" }] } });
+  const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao", nome: "Cliente Teste" });
+  const a = await lancarItem(db, atendente, { pedidoId, produtoId: burger.id, quantidade: 2 });
+  const b = await lancarItem(db, atendente, { pedidoId, produtoId: cafezinho.id, quantidade: 1 });
+  const r = await enviarRodada(db, atendente, { pedidoId, rodadaId: b.rodadaId });
+  const itens = (
+    await sql<{ id: string; tipo: number; pedido_item_id: number }>`
+      SELECT i.id::text AS id, t.tipo_producao_id AS tipo, i.pedido_item_id FROM producao_ticket_item i JOIN producao_ticket t ON t.id = i.ticket_id
+      WHERE t.id = ANY(${r.tickets.map((t) => t.ticketId)}::int[]) ORDER BY i.id`.execute(db)
+  ).rows;
+  const burgerItem = Number(itens.find((i) => i.tipo === chapa)!.id);
+  const cafeItem = Number(itens.find((i) => i.tipo === cafe)!.id);
+  return { ...r, pedidoId, burgerItem, cafeItem, burgerPedidoItem: a.itemId };
+}
+
+const itemNaTela = async (token: string, id: number) => (await filaDaTela(db, token)).cartoes.flatMap((c) => c.itens).find((i) => i.id === id);
+const eventos = async (id: number) => (await sql<{ situacao: string; por: number; estacao_id: number; prazo_s: number | null }>`SELECT situacao, por, estacao_id, prazo_s FROM producao_item_evento WHERE ticket_item_id = ${id} ORDER BY id`.execute(db)).rows;
+const baixasDoPedido = async (pedidoId: number) =>
+  Number((await sql<{ n: string }>`SELECT count(*)::text AS n FROM estoque_movimento WHERE origem_tipo = 'pedido' AND origem_id = ${String(pedidoId)}`.execute(db)).rows[0]!.n);
+const ticketsDoPedido = async (pedidoId: number) =>
+  Number((await sql<{ n: string }>`SELECT count(*)::text AS n FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n);
+
+describe("telas por tipo (critério 1)", () => {
+  it("cada tablet mostra só o que é da tela dele; a tela é escolhida sem programação e fica registrada", async () => {
+    const p = await enviarPedido();
+    const soChapa = await tablet("tipos", [chapa], null);
+    const soCafe = await tablet("tipos", [cafe], null);
+    const geral = await tablet("geral", [], null);
+    const semTela = await tablet("tudo", [], null);
+    const ids = async (t: string) => (await filaDaTela(db, t)).cartoes.flatMap((c) => c.itens.map((i) => i.id));
+    expect(await ids(soChapa.token)).toContain(p.burgerItem);
+    expect(await ids(soChapa.token)).not.toContain(p.cafeItem);
+    expect(await ids(soCafe.token)).toEqual(expect.arrayContaining([p.cafeItem]));
+    expect(await ids(soCafe.token)).not.toContain(p.burgerItem);
+    expect(await ids(geral.token)).toContain(p.burgerItem);
+    expect(await ids(geral.token)).not.toContain(p.cafeItem); // geral = cozinha; a cafeteria tem a dela
+    expect(await ids(semTela.token)).toEqual(expect.arrayContaining([p.burgerItem, p.cafeItem])); // não escolhida: tudo
+    const f = await filaDaTela(db, soCafe.token);
+    expect([f.tela, f.tipos.map((t) => t.id)]).toEqual(["tipos", [cafe]]);
+    const cartao = f.cartoes.find((c) => c.pedidoId === p.pedidoId)!;
+    expect([cartao.rotulo, cartao.area, cartao.tipoPedido]).toEqual(["Balcão: Cliente Teste", "cafeteria", "balcao"]);
+    // Registro: a escolha fica na tabela (não se apaga) e na lista das estações.
+    expect((await telasDasEstacoes(db, gerente)).find((x) => x.estacaoId === soChapa.id)).toEqual({ estacaoId: soChapa.id, tela: "tipos", tipos: [chapa] });
+    await expect(sql`UPDATE estacao_tela SET tela = 'tudo' WHERE estacao_id = ${soChapa.id}`.execute(db)).rejects.toThrow(/RC-17/);
+  });
+
+  it("escolher a tela: só quem cuida das estações; tipo inexistente, tela por tipo sem tipo e estação de fora são recusados", async () => {
+    const e = await cadastrarEstacao(db, gerente, { nome: nome("Tablet") });
+    expect((await erroDe(escolherTelaDaEstacao(db, atendente, { estacaoId: e.id, tela: "geral" }))).codigo).toBe("sem_permissao");
+    expect((await erroDe(escolherTelaDaEstacao(db, gerente, { estacaoId: e.id, tela: "tipos", tipos: [] }))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(escolherTelaDaEstacao(db, gerente, { estacaoId: e.id, tela: "geral", tipos: [chapa] }))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(escolherTelaDaEstacao(db, gerente, { estacaoId: e.id, tela: "tipos", tipos: [2_000_000_000] }))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(escolherTelaDaEstacao(db, gerente, { estacaoId: 2_000_000_000, tela: "geral" }))).codigo).toBe("nao_encontrado");
+    expect((await erroDe(escolherTelaDaEstacao(db, gerente, { estacaoId: e.id, tela: "outra" }))).codigo).toBe("dados_invalidos");
+    // Escolher a mesma de novo não grava outra linha.
+    await escolherTelaDaEstacao(db, gerente, { estacaoId: e.id, tela: "elevador" });
+    await escolherTelaDaEstacao(db, gerente, { estacaoId: e.id, tela: "elevador" });
+    const linhas = await sql`SELECT 1 FROM estacao_tela WHERE estacao_id = ${e.id}`.execute(db);
+    expect(linhas.rows).toHaveLength(1);
+  });
+});
+
+describe("situações do item (critérios 2, 3 e 10)", () => {
+  it("Novo → Na fila → Em preparo → Pronto, cada toque com quem, o tablet e o prazo do produto gravado", async () => {
+    const p = await enviarPedido();
+    const t = await tablet("tipos", [chapa]);
+    expect((await itemNaTela(t.token, p.burgerItem))!.situacao).toBe("novo");
+    await tocarItens(db, t.token, { ticketItemIds: [p.burgerItem], para: "fila" });
+    expect((await itemNaTela(t.token, p.burgerItem))!.situacao).toBe("fila");
+    await tocarItens(db, t.token, { ticketItemIds: [p.burgerItem], para: "preparo" });
+    const emPreparo = (await itemNaTela(t.token, p.burgerItem))!;
+    expect([emPreparo.situacao, emPreparo.prazoS]).toEqual(["preparo", 600]);
+    await tocarItens(db, t.token, { ticketItemIds: [p.burgerItem], para: "pronto" });
+    expect((await itemNaTela(t.token, p.burgerItem))!.situacao).toBe("pronto");
+    expect(await eventos(p.burgerItem)).toEqual([
+      { situacao: "fila", por: coz, estacao_id: t.id, prazo_s: null },
+      { situacao: "preparo", por: coz, estacao_id: t.id, prazo_s: 600 },
+      { situacao: "pronto", por: coz, estacao_id: t.id, prazo_s: null },
+    ]);
+  });
+
+  it("tablet que desliga e volta: o relógio do preparo continua de onde estava (hora e prazo do banco)", async () => {
+    const p = await enviarPedido();
+    const t = await tablet("tipos", [chapa]);
+    // Início do preparo há 4 minutos (gravado direto, como se o tablet tivesse ficado desligado).
+    await sql`INSERT INTO producao_item_evento (ticket_item_id, situacao, prazo_s, por, estacao_id, em) VALUES (${p.burgerItem}, 'preparo', 600, ${coz}, ${t.id}, now() - interval '4 minutes')`.execute(db);
+    // Mudar o tempo do produto depois não muda o prazo de quem já começou.
+    await sql`UPDATE produto SET tempo_preparo_min = 30 WHERE id = (SELECT produto_id FROM producao_ticket_item WHERE id = ${p.burgerItem})`.execute(db);
+    const f = await filaDaTela(db, t.token);
+    const i = f.cartoes.flatMap((c) => c.itens).find((x) => x.id === p.burgerItem)!;
+    const passou = (Date.parse(f.agora) - Date.parse(i.desde)) / 1000;
+    expect([i.situacao, i.prazoS]).toEqual(["preparo", 600]);
+    expect(passou).toBeGreaterThan(235);
+    expect(passou).toBeLessThan(250);
+  });
+
+  it("toque duplo e dois tablets ao mesmo tempo: um toque só é gravado; voltar atrás é recusado sem erro", async () => {
+    const p = await enviarPedido();
+    const t1 = await tablet("tipos", [chapa], coz);
+    const t2 = await tablet("geral", [], aux);
+    const rs = await Promise.all([
+      tocarItens(db, t1.token, { ticketItemIds: [p.burgerItem], para: "preparo" }),
+      tocarItens(db, t2.token, { ticketItemIds: [p.burgerItem], para: "preparo" }),
+      tocarItens(db, t1.token, { ticketItemIds: [p.burgerItem], para: "preparo" }),
+    ]);
+    expect(rs.flatMap((r) => r.mudados)).toEqual([p.burgerItem]);
+    expect((await eventos(p.burgerItem)).map((e) => e.situacao)).toEqual(["preparo"]);
+    // "Na fila" depois de "Em preparo" (tablet atrasado): não muda nada.
+    expect(await tocarItens(db, t2.token, { ticketItemIds: [p.burgerItem], para: "fila" })).toEqual({ mudados: [], iguais: [p.burgerItem] });
+    expect((await eventos(p.burgerItem)).map((e) => e.situacao)).toEqual(["preparo"]);
+  });
+
+  it("Tudo pronto do cartão de uma vez; nada disso baixa estoque nem cria ticket (RC-01)", async () => {
+    const p = await enviarPedido();
+    const baixas = await baixasDoPedido(p.pedidoId);
+    const tickets = await ticketsDoPedido(p.pedidoId);
+    const t = await tablet("tudo");
+    expect((await tocarItens(db, t.token, { ticketItemIds: [p.burgerItem, p.cafeItem, p.burgerItem], para: "pronto" })).mudados).toEqual([p.burgerItem, p.cafeItem].sort((a, b) => a - b));
+    await desfazerToque(db, t.token, { eventoId: (await itemNaTela(t.token, p.cafeItem))!.desfazer!.eventoId });
+    await tocarItens(db, t.token, { ticketItemIds: [p.cafeItem], para: "preparo" });
+    expect([await baixasDoPedido(p.pedidoId), await ticketsDoPedido(p.pedidoId)]).toEqual([baixas, tickets]);
+  });
+
+  it("só quem é da cozinha, ativo no tablet, toca; tablet sem ninguém, revogado ou de item de fora da tela é recusado", async () => {
+    const p = await enviarPedido();
+    const vazio = await tablet("tipos", [chapa], null);
+    expect((await erroDe(tocarItens(db, vazio.token, { ticketItemIds: [p.burgerItem], para: "fila" }))).codigo).toBe("nao_autenticado");
+    expect((await erroDe(tocarItens(db, "token-inventado", { ticketItemIds: [p.burgerItem], para: "fila" }))).codigo).toBe("nao_autenticado");
+    const soChapa = await tablet("tipos", [chapa]);
+    expect((await erroDe(tocarItens(db, soChapa.token, { ticketItemIds: [p.cafeItem], para: "fila" }))).codigo).toBe("nao_encontrado");
+    expect((await erroDe(tocarItens(db, soChapa.token, { ticketItemIds: [p.burgerItem], para: "enviado" }))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(tocarItens(db, soChapa.token, { ticketItemIds: [], para: "fila" }))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(tocarItens(db, soChapa.token, { ticketItemIds: [p.burgerItem], para: "fila", extra: 1 }))).codigo).toBe("dados_invalidos");
+    // O supervisor vê a produção na gestão, mas não toca (nem consegue entrar no tablet).
+    expect((await painelDaProducao(db, supervisor)).cartoes.some((c) => c.pedidoId === p.pedidoId)).toBe(true);
+    expect((await erroDe(painelDaProducao(db, atendente))).codigo).toBe("sem_permissao");
+    expect((await erroDe(entrarNaEstacao(db, soChapa.token, { usuarioId: supervisor.usuarioId, codigo: CODIGO_DE_TESTE }))).codigo).toBe("nao_encontrado");
+    expect(await eventos(p.burgerItem)).toEqual([]);
+  });
+
+  it("item tirado do pedido depois do envio: quantidade nova e destaque; tirado por inteiro fica Cancelado e não aceita toque", async () => {
+    const p = await enviarPedido();
+    const t = await tablet("tipos", [chapa]);
+    const base = { pedidoId: p.pedidoId, pedidoItemId: p.burgerPedidoItem, materialServe: true, motivoTipo: "cliente_trocou", motivo: "Trocou de ideia" };
+    await cancelarItemEnviado(db, atendente, { ...base, quantidade: 1, chave: randomUUID() });
+    let i = (await itemNaTela(t.token, p.burgerItem))!;
+    expect([i.quantidade, i.tiradas, i.cancelado]).toEqual([1, 1, false]);
+    await cancelarItemEnviado(db, atendente, { ...base, quantidade: 1, chave: randomUUID() });
+    // Cancelado por inteiro: o cartão some da tela (nada a fazer) e o toque é recusado.
+    expect(await itemNaTela(t.token, p.burgerItem)).toBeUndefined();
+    expect((await erroDe(tocarItens(db, t.token, { ticketItemIds: [p.burgerItem], para: "preparo" }))).message).toBe("Este item foi tirado do pedido.");
+    i = (await painelDaProducao(db, supervisor)).cartoes.flatMap((c) => c.itens).find((x) => x.id === p.burgerItem) ?? i;
+    expect(i.situacao).toBe("novo");
+  });
+});
+
+describe("desfazer", () => {
+  it("o último toque, no mesmo tablet, em até 30 s; repetir não desfaz duas vezes; outro tablet, vencido ou com toque depois: recusado", async () => {
+    const p = await enviarPedido();
+    const t1 = await tablet("tipos", [chapa], coz);
+    const t2 = await tablet("geral", [], aux);
+    await tocarItens(db, t1.token, { ticketItemIds: [p.burgerItem], para: "preparo" });
+    const d = (await itemNaTela(t1.token, p.burgerItem))!.desfazer!;
+    expect(d).not.toBeNull();
+    expect((await itemNaTela(t2.token, p.burgerItem))!.desfazer).toBeNull(); // o outro tablet não vê o Desfazer
+    expect((await erroDe(desfazerToque(db, t2.token, { eventoId: d.eventoId }))).codigo).toBe("conflito");
+    await desfazerToque(db, t1.token, { eventoId: d.eventoId });
+    expect(await desfazerToque(db, t1.token, { eventoId: d.eventoId })).toEqual({ desfeito: d.eventoId });
+    expect((await itemNaTela(t1.token, p.burgerItem))!.situacao).toBe("novo");
+    expect((await eventos(p.burgerItem)).map((e) => e.situacao)).toEqual(["preparo", "desfeito"]); // nada é apagado
+
+    // Toque depois: o anterior não se desfaz mais.
+    await tocarItens(db, t1.token, { ticketItemIds: [p.burgerItem], para: "fila" });
+    const fila = (await itemNaTela(t1.token, p.burgerItem))!.desfazer!.eventoId;
+    await tocarItens(db, t2.token, { ticketItemIds: [p.burgerItem], para: "preparo" });
+    expect((await erroDe(desfazerToque(db, t1.token, { eventoId: fila }))).message).toMatch(/Outro toque veio depois/);
+
+    // Vencido (toque de 31 s atrás).
+    const velho = (
+      await sql<{ id: string }>`INSERT INTO producao_item_evento (ticket_item_id, situacao, por, estacao_id, em) VALUES (${p.cafeItem}, 'fila', ${coz}, ${t1.id}, now() - interval '31 seconds') RETURNING id::text AS id`.execute(db)
+    ).rows[0]!.id;
+    expect((await erroDe(desfazerToque(db, t1.token, { eventoId: Number(velho) }))).message).toBe("Passou o tempo de desfazer.");
+    expect((await erroDe(desfazerToque(db, t1.token, { eventoId: 2_000_000_000 }))).codigo).toBe("nao_encontrado");
+  });
+});
+
+describe("elevador e geral (critério 6)", () => {
+  it("a tela do elevador não toca Fila/Iniciar/Pronto; Enviar leva só o que está pronto e repetir não faz nada", async () => {
+    const p = await enviarPedido();
+    const chapaT = await tablet("tipos", [chapa], coz);
+    const elevador = await tablet("elevador", [], aux);
+    expect((await erroDe(tocarItens(db, elevador.token, { ticketItemIds: [p.burgerItem], para: "pronto" }))).codigo).toBe("conflito");
+    expect(await enviarPeloElevador(db, elevador.token, { pedidoId: p.pedidoId })).toEqual({ enviados: [] }); // nada pronto ainda
+    await tocarItens(db, chapaT.token, { ticketItemIds: [p.burgerItem], para: "pronto" });
+    // Pronto da cozinha continua no elevador até Enviar; café (cafeteria) não aparece no elevador.
+    const noElevador = (await filaDaTela(db, elevador.token)).cartoes.filter((c) => c.pedidoId === p.pedidoId);
+    expect(noElevador.flatMap((c) => c.itens.map((i) => [i.id, i.situacao]))).toEqual([[p.burgerItem, "pronto"]]);
+    expect(await enviarPeloElevador(db, elevador.token, { pedidoId: p.pedidoId })).toEqual({ enviados: [p.burgerItem] });
+    expect(await enviarPeloElevador(db, elevador.token, { pedidoId: p.pedidoId })).toEqual({ enviados: [] });
+    expect((await eventos(p.burgerItem)).map((e) => e.situacao)).toEqual(["pronto", "enviado"]);
+    // A tela por tipo não manda pelo elevador.
+    expect((await erroDe(enviarPeloElevador(db, chapaT.token, { pedidoId: p.pedidoId }))).codigo).toBe("conflito");
+  });
+
+  it("comanda do atendente mostra em que pé está cada item (a parte mais atrasada vale)", async () => {
+    const p = await enviarPedido();
+    const t = await tablet("tudo");
+    const situacao = async () => {
+      const c = await verPedido(db, atendente, p.pedidoId);
+      return c.rodadas.flatMap((r) => r.itens).map((i) => i.producao?.texto ?? null);
+    };
+    expect(await situacao()).toEqual(["Enviado à cozinha", "Enviado à cozinha"]);
+    await tocarItens(db, t.token, { ticketItemIds: [p.burgerItem], para: "preparo" });
+    await tocarItens(db, t.token, { ticketItemIds: [p.cafeItem], para: "pronto" });
+    expect(await situacao()).toEqual(["Em preparo", "Pronto"]);
+  });
+});
+
+describe("pedido parado (aviso ao supervisor)", () => {
+  it("ticket com item em Novo há mais de 5 minutos avisa o supervisor uma vez; tocado ou tirado do pedido não avisa", async () => {
+    const parado = await enviarPedido();
+    const andando = await enviarPedido();
+    const tirado = await enviarPedido();
+    const t = await tablet("tudo");
+    await tocarItens(db, t.token, { ticketItemIds: [andando.burgerItem, andando.cafeItem], para: "fila" });
+    const base = { pedidoId: tirado.pedidoId, materialServe: true, motivoTipo: "cliente_trocou", motivo: "Desistiu" };
+    await cancelarItemEnviado(db, atendente, { ...base, pedidoItemId: tirado.burgerPedidoItem, chave: randomUUID() });
+    await tocarItens(db, t.token, { ticketItemIds: [tirado.cafeItem], para: "pronto" });
+    const avisados = async (tk: number) =>
+      Number((await sql<{ n: string }>`SELECT count(*)::text AS n FROM aviso WHERE tipo = 'producao.pedido_parado' AND dados->'ticketIds' @> to_jsonb(${tk}::int)`.execute(db)).rows[0]!.n);
+    const tks = (p: { tickets: { ticketId: number }[] }) => p.tickets.map((x) => x.ticketId);
+    await avisarParados(db); // agora: ainda não passou o tempo
+    for (const tk of [...tks(parado), ...tks(andando), ...tks(tirado)]) expect(await avisados(tk)).toBe(0);
+    const daqui6min = new Date(Date.now() + 6 * 60_000);
+    await avisarParados(db, { agora: daqui6min });
+    for (const tk of tks(parado)) expect(await avisados(tk)).toBe(1);
+    for (const tk of [...tks(andando), ...tks(tirado)]) expect(await avisados(tk)).toBe(0);
+    const aviso = (await sql<{ para_cargos: string[]; prioridade: string; texto: string }>`SELECT para_cargos, prioridade, texto FROM aviso WHERE tipo = 'producao.pedido_parado' AND dados->'ticketIds' @> to_jsonb(${tks(parado)[0]!}::int)`.execute(db)).rows[0]!;
+    expect([aviso.para_cargos, aviso.prioridade]).toEqual([["supervisor"], "urgente"]);
+    expect(aviso.texto).toMatch(/^Pedido parado há mais de 5 minutos/); // os nomes: até 5 (outros testes também deixam tickets)
+    // Duas voltas do worker ao mesmo tempo: não avisa de novo.
+    await Promise.all([avisarParados(db, { agora: daqui6min }), avisarParados(db, { agora: daqui6min })]);
+    for (const tk of tks(parado)) expect(await avisados(tk)).toBe(1);
+  });
+});
