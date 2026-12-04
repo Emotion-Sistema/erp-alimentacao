@@ -70,3 +70,10 @@ validade, vencido bloqueado sozinho. Não mexe no RC-01; cada item é só leitur
 - E17: dividir a conta por cliente da mesa (ordem "Cliente N" já gravada) e derrubar o celular quando a conta for paga.
 - Segurança: papel do banco só da loja (hoje a loja usa `erp_app`, que alcança todas as tabelas), com acesso só às tabelas da mesa e do pedido.
 - Chamado pela mesa: limitar a um aviso por celular a cada poucos minutos (hoje trocar o motivo gera aviso novo).
+
+## Da E14 (revisor, 04/12/2026)
+- Ajustar pela tela (sem programação) os limites das cores e o tempo do aviso de pedido parado.
+- E15: "Peguei" do atendente e aviso de pronto ao atendente.
+- Página do QR da mesa: mostrar a etapa do preparo (a comanda do atendente já mostra).
+- Conferir se o limite de requisições cobre as rotas do tablet (`/api/estacao/producao*`).
+- Teste de volume da produção usa `ALTER TABLE ... DISABLE TRIGGER` numa transação: se aparecer lentidão intermitente na suíte, criar os dados antigos de outro jeito.
