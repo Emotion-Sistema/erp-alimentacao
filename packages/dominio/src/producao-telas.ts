@@ -44,7 +44,7 @@ const FICA_NA_TELA_S = 120;
 const ITENS_POR_TOQUE = 50;
 /** Item em Novo há mais que isso: destaque na Geral e aviso ao supervisor (hipótese da decisão 0035). */
 export const PARADO_DEPOIS_S = 5 * 60;
-const PRAZO_PADRAO_S = 600;
+export const PRAZO_PADRAO_S = 600;
 
 function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   const r = esquema.safeParse(dados);
@@ -103,9 +103,13 @@ export async function telasDasEstacoes(db: Banco, ator: Ator | null): Promise<{ 
 
 // ---------------------------------------------------------------- leitura: a fila da tela
 
-type LinhaDoItem = {
+export type LinhaDoItem = {
   item_id: string;
   ticket_id: number;
+  rodada_id: number;
+  produto_id: number;
+  /** Prioridade manual do pedido ligada (tela Geral; E16): desde quando. */
+  prioridade_em: Date | null;
   pedido_item_id: number;
   descricao: string;
   quantidade: number;
@@ -132,11 +136,11 @@ type LinhaDoItem = {
  * Os itens dos tickets recentes da unidade, com a situação de agora (o último toque não desfeito) e o
  * último toque (para Desfazer). `tipos` nulo: todos. Também serve a gestão e o atendente.
  */
-async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tipos?: number[] | null; area?: "cozinha" | null; pedidoId?: number; ticketItemIds?: number[] }): Promise<LinhaDoItem[]> {
+export async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tipos?: number[] | null; area?: "cozinha" | null; pedidoId?: number; ticketItemIds?: number[] }): Promise<LinhaDoItem[]> {
   // Uma busca por item, direto no índice (ticket_item_id, id DESC): o último toque que vale (não é
   // "desfeito" nem foi desfeito). Não varre o histórico inteiro, que só cresce (RC-17).
   const r = await sql<LinhaDoItem>`
-    SELECT i.id::text AS item_id, i.ticket_id, i.pedido_item_id, i.descricao, i.quantidade,
+    SELECT i.id::text AS item_id, i.ticket_id, t.rodada_id, i.produto_id, pp.ligada_em AS prioridade_em, i.pedido_item_id, i.descricao, i.quantidade,
       pi.quantidade AS pedido_qtd,
       coalesce((SELECT sum(c.quantidade)::int FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0) AS tiradas_pedido,
       t.tipo_producao_id, tp.nome AS tipo_producao, tp.area, t.criado_em,
@@ -156,6 +160,8 @@ async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tipos?: nu
       WHERE x.ticket_item_id = i.id AND x.situacao <> 'desfeito'
         AND NOT EXISTS (SELECT 1 FROM producao_item_evento d WHERE d.desfaz = x.id)
       ORDER BY x.id DESC LIMIT 1) v ON true
+    LEFT JOIN LATERAL (
+      SELECT CASE WHEN x.ligada THEN x.em END AS ligada_em FROM pedido_prioridade x WHERE x.pedido_id = p.id ORDER BY x.id DESC LIMIT 1) pp ON true
     WHERE p.unidade_id = ${unidadeId}
       AND t.criado_em > now() - make_interval(hours => ${JANELA_HORAS})
       -- Pedido encerrado (entregue e pago, ou cancelado inteiro) sai das telas.
@@ -169,7 +175,7 @@ async function itensDaUnidade(db: Banco, unidadeId: number, filtro: { tipos?: nu
 }
 
 /** Quantas unidades do item do ticket ainda valem depois do que foi tirado do pedido. */
-function quantasValem(l: Pick<LinhaDoItem, "quantidade" | "pedido_qtd" | "tiradas_pedido">): number {
+export function quantasValem(l: Pick<LinhaDoItem, "quantidade" | "pedido_qtd" | "tiradas_pedido">): number {
   if (l.tiradas_pedido <= 0) return l.quantidade;
   const resta = Math.max(0, l.pedido_qtd - l.tiradas_pedido);
   // Arredonda para cima: nunca mostra "Cancelado" enquanto ainda vale alguma parte.
@@ -213,6 +219,7 @@ function montarCartoes(linhas: LinhaDoItem[], mesas: Map<string, string>, agora:
         tipoProducao: l.tipo_producao,
         area: l.area,
         criadoEm: l.criado_em.toISOString(),
+        prioridade: l.prioridade_em !== null,
         itens: [],
         _ativo: false,
       } as CartaoNaTela & { _ativo: boolean });

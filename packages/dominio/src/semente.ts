@@ -188,14 +188,21 @@ export async function turnosDoDiaTodo(db: Banco, unidadeId: number): Promise<voi
   if (process.env.NODE_ENV === "production") throw new Error("Só para testes.");
   const banco = await sql<{ nome: string }>`SELECT current_database() AS nome`.execute(db);
   if (!/_teste$/.test(banco.rows[0]?.nome ?? "")) throw new Error("turnosDoDiaTodo só roda em banco terminado em _teste.");
-  await db.deleteFrom("turno").where("unidade_id", "=", unidadeId).execute();
-  await db
-    .insertInto("turno")
-    .values([
-      { unidade_id: unidadeId, nome: "Teste manhã", inicio: "00:00", fim: "12:00" },
-      { unidade_id: unidadeId, nome: "Teste tarde", inicio: "12:00", fim: "24:00" },
-    ])
-    .execute();
+  // Turno com histórico (capacidade por turno, tempo medido: migração 0043) não se apaga: os dois de
+  // teste mudam de horário pelo nome; os outros sem histórico saem.
+  await sql`
+    DELETE FROM turno t WHERE t.unidade_id = ${unidadeId} AND lower(t.nome) NOT IN ('teste manhã', 'teste tarde')
+      AND NOT EXISTS (SELECT 1 FROM tipo_producao_capacidade_turno x WHERE x.turno_id = t.id)
+      AND NOT EXISTS (SELECT 1 FROM produto_tempo_medido x WHERE x.turno_id = t.id)`.execute(db);
+  // Um de cada vez, sem sobrepor no meio do caminho: a tarde vai para o fim, a manhã ocupa 00-12, a tarde 12-24.
+  // (O gatilho de sobreposição roda antes do ON CONFLICT: por isso muda pelo UPDATE e só insere o que falta.)
+  const turno = async (nomeDoTurno: string, inicio: string, fim: string) => {
+    const r = await sql`UPDATE turno SET inicio = ${inicio}::time, fim = ${fim}::time WHERE unidade_id = ${unidadeId} AND lower(nome) = lower(${nomeDoTurno})`.execute(db);
+    if (Number(r.numAffectedRows ?? 0) === 0) await sql`INSERT INTO turno (unidade_id, nome, inicio, fim) VALUES (${unidadeId}, ${nomeDoTurno}, ${inicio}::time, ${fim}::time)`.execute(db);
+  };
+  await turno("Teste tarde", "23:59", "24:00");
+  await turno("Teste manhã", "00:00", "12:00");
+  await turno("Teste tarde", "12:00", "24:00");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

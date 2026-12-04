@@ -308,9 +308,19 @@ describe("a tela (token da estação)", () => {
     const r = await enviarPedido();
     await confirmarTicketsRecebidos(db, tela1.token, { ticketIds: r.ids });
     const f1 = (await filaDaEstacao(db, tela1.token)).map((t) => t.id);
-    const f2 = await filaDaEstacao(db, tela2.token);
     expect(f1).not.toEqual(expect.arrayContaining([r.ids[0]]));
-    const t = f2.find((x) => x.id === r.ids[0])!;
+    // A fila vem do mais antigo, 200 por vez. Os outros arquivos de teste (no mesmo banco, ao mesmo
+    // tempo) podem ter deixado mais de 200 tickets na unidade: a tela 2 confirma os mais antigos, como
+    // faria ao voltar, até chegar ao deste pedido.
+    let t: Awaited<ReturnType<typeof filaDaEstacao>>[number] | undefined;
+    for (let volta = 0; volta < 20 && !t; volta++) {
+      const f2 = await filaDaEstacao(db, tela2.token);
+      t = f2.find((x) => x.id === r.ids[0]);
+      const antigos = f2.filter((x) => x.id < r.ids[0]!).map((x) => x.id);
+      if (!t && antigos.length) await confirmarTicketsRecebidos(db, tela2.token, { ticketIds: antigos.slice(0, 200) });
+      else if (!t) break;
+    }
+    t = t!;
     expect(t).toMatchObject({ pedidoId: r.pedidoId, rotulo: "Balcão" });
     expect(t.itens.length).toBeGreaterThan(0);
   });

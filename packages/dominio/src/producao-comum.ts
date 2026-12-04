@@ -96,6 +96,8 @@ export type CartaoNaTela = {
   tipoProducao: string;
   area: "cozinha" | "cafeteria";
   criadoEm: string;
+  /** Prioridade manual do pedido (tela Geral; E16): passa à frente. */
+  prioridade: boolean;
   itens: ItemNaTela[];
 };
 
