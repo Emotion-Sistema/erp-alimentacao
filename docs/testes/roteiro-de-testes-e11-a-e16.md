@@ -225,12 +225,11 @@ número já sugerido, basta escrever "ok" se ele servir.
 
 1. **(E14) Quem usa a tela da cafeteria?** Hoje é quem tem cargo de cozinha (cozinheira ou auxiliar). Se for outra pessoa, como um barista, criamos o cargo.
    Resposta: ______________________________________________
-2. **(E14) Cores da tela da cozinha.**
+2. **(E14) Cores da tela da cozinha.** Servem?
    - Esperando na fila: amarelo com **3 min** e vermelho com **6 min**.
    - Em preparo: amarelo com 70% do tempo e vermelho quando passa.
    - O supervisor é avisado com **5 min** sem ninguém tocar.
 
-   Servem?
    Resposta: ______________________________________________
 3. **(E14 e E16) Tempo de preparo e tipo de cada produto do cardápio** (hambúrguer, prato/grelhado, porção, salgado, almoço, cafeteria). Pode ser uma lista simples: produto, tipo e minutos.
    Resposta: ______________________________________________

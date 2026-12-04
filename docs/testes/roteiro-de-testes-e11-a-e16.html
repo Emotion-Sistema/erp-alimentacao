@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roteiro de testes E11 a E16</title>
+<style>
+:root { --tinta:#1f2328; --suave:#5b636b; --linha:#d5d9de; --fundo:#ffffff; --faixa:#f4f6f8; --marca:#8a3b12; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--fundo); color:var(--tinta); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+main { max-width:900px; margin:0 auto; padding:24px 16px 48px; }
+h1 { font-size:26px; margin:0 0 4px; color:var(--marca); }
+h2 { font-size:19px; margin:32px 0 10px; padding:6px 10px; background:var(--faixa); border-left:4px solid var(--marca); border-radius:4px; }
+h3 { font-size:16px; margin:18px 0 6px; }
+hr { border:0; border-top:1px solid var(--linha); margin:24px 0; }
+table { width:100%; border-collapse:collapse; margin:8px 0 12px; font-size:14px; }
+th, td { border:1px solid var(--linha); padding:6px 8px; text-align:left; vertical-align:top; }
+th { background:var(--faixa); }
+td.ok { text-align:center; width:44px; }
+tr { break-inside:avoid; }
+code { background:var(--faixa); padding:0 4px; border-radius:3px; }
+a { color:var(--marca); word-break:break-all; }
+ul, ol { padding-left:22px; }
+li.tarefa { list-style:none; margin-left:-22px; }
+.caixa { display:inline-block; width:15px; height:15px; border:1.5px solid var(--tinta); border-radius:3px; vertical-align:-2px; margin-right:8px; }
+.caixa--x { background:var(--tinta); }
+.linha { display:inline-block; min-width:110px; border-bottom:1px solid var(--tinta); }
+.campo { border:1px solid var(--linha); border-radius:6px; min-height:56px; margin:8px 0 14px; padding:4px 8px;
+  background:repeating-linear-gradient(transparent 0 27px, var(--linha) 27px 28px); background-position:0 22px; break-inside:avoid; }
+.campo--alto { min-height:92px; }
+.campo span { font-size:12px; color:var(--suave); }
+@media (max-width:600px) { table { display:block; overflow-x:auto; } }
+@page { size:A4; margin:14mm 12mm; }
+@media print { body { font-size:12.5px; } main { padding:0; max-width:none; } h2.quebra { break-before:page; } h2,h3 { break-after:avoid; } }
+</style>
+</head>
+<body><main>
+<h1>Roteiro de testes: E11 a E16</h1>
+<p>Versão de 04/12/2026. Cobre o que foi feito desde a última vez que você testou:</p>
+<table>
+<thead>
+<tr>
+<th>Etapa</th>
+<th>O que é</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E11</td>
+<td>Pedido e baixa do estoque</td>
+</tr>
+<tr>
+<td>E12</td>
+<td>O que está à venda</td>
+</tr>
+<tr>
+<td>E13</td>
+<td>Aplicativo do atendente e QR da mesa</td>
+</tr>
+<tr>
+<td>E14</td>
+<td>Telas da cozinha</td>
+</tr>
+<tr>
+<td>E15</td>
+<td>Aviso de pronto, entrega e histórico</td>
+</tr>
+<tr>
+<td>E16</td>
+<td>Previsão de tempo</td>
+</tr>
+</tbody>
+</table>
+<p>Tempo estimado: <strong>2 a 3 horas</strong> na primeira vez. Pode fazer em dias diferentes: cada bloco é independente
+depois da Parte A (preparação).</p>
+<p><strong>Como anotar.</strong> Em cada passo, marque <span class="caixa caixa--x"></span> quando der certo. Se der errado, escreva em "Problema" o que
+apareceu na tela (de preferência com uma foto da tela). Depois mande este arquivo, ou as fotos, no chat.</p>
+<hr />
+<h2>1. Endereços</h2>
+<table>
+<thead>
+<tr>
+<th>Para quê</th>
+<th>Endereço</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gestão (computador, celular do atendente e tablet da cozinha)</td>
+<td>https://gestao.187-53-114-38.sslip.io</td>
+</tr>
+<tr>
+<td>Página do cliente pelo QR da mesa</td>
+<td>O link sai na hora de gerar o QR (começa com <code>https://loja.187-53-114-38.sslip.io/mesa/</code>)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>É a <strong>homologação</strong>: dados de teste, nada vale de verdade e nada vai para o ar.</li>
+<li>Ela recebe sozinha o que entra na versão principal. A E16 entrou hoje.</li>
+<li>Use o <strong>Google Chrome</strong> em todos os aparelhos.</li>
+</ul>
+<h2>2. Aparelhos</h2>
+<table>
+<thead>
+<tr>
+<th>Aparelho</th>
+<th>Quem "faz o papel"</th>
+<th>Obrigatório?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Computador</td>
+<td>Gerente (e você, como dono)</td>
+<td>Sim</td>
+</tr>
+<tr>
+<td>Celular 1</td>
+<td>Atendente</td>
+<td>Sim</td>
+</tr>
+<tr>
+<td>Tablet 1</td>
+<td>Cozinha: tela <strong>Por tipo</strong> (Hambúrgueres)</td>
+<td>Sim</td>
+</tr>
+<tr>
+<td>Celular 2</td>
+<td>Cliente da mesa (QR) e depois Atendente 2</td>
+<td>Sim</td>
+</tr>
+<tr>
+<td>Tablet 2</td>
+<td>Cozinha: tela <strong>Geral</strong> (ou <strong>Elevador</strong>)</td>
+<td>Recomendado. Sem ele, use o Tablet 1 e troque a tela quando o roteiro pedir.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Não esqueça:</strong></p>
+<ul>
+<li class="tarefa"><span class="caixa"></span>Som ligado e volume alto nos tablets e nos celulares.</li>
+<li class="tarefa"><span class="caixa"></span>Os aparelhos com a tela sem apagar sozinha. No Android: Configurações → Tela → Tempo limite da tela → 30 minutos.</li>
+<li class="tarefa"><span class="caixa"></span>Todos na internet.</li>
+<li class="tarefa"><span class="caixa"></span>Use <strong>uma aba anônima</strong> quando precisar entrar com outro usuário no mesmo aparelho. Ou saia do usuário pelo menu da conta antes de trocar.</li>
+</ul>
+<h2>3. Usuários para criar</h2>
+<p>Crie pelo <strong>computador</strong>, entrando com o seu login de dono. Caminho: <strong>Gestão → Funcionários</strong>.</p>
+<ul>
+<li>Use nomes fictícios, como na tabela.</li>
+<li>Anote a senha inicial de cada um.</li>
+<li>Para cozinheira e auxiliar, defina também o <strong>código de 4 números</strong>. Não pode repetir número nem ser sequência: nada de 1111 ou 1234.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Nome</th>
+<th>Usuário (para entrar)</th>
+<th>Cargo</th>
+<th>Código de 4 números</th>
+<th>Usado em</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Teste Gerente</td>
+<td>teste.gerente</td>
+<td>Gerente geral</td>
+<td>não precisa</td>
+<td>Computador</td>
+</tr>
+<tr>
+<td>Teste Supervisor</td>
+<td>teste.supervisor</td>
+<td>Supervisor</td>
+<td>não precisa</td>
+<td>Liberar venda sem estoque, gerar QR</td>
+</tr>
+<tr>
+<td>Teste Atendente</td>
+<td>teste.atendente</td>
+<td>Atendente</td>
+<td>não precisa</td>
+<td>Celular 1</td>
+</tr>
+<tr>
+<td>Teste Atendente Dois</td>
+<td>teste.atendente2</td>
+<td>Atendente</td>
+<td>não precisa</td>
+<td>Celular 2 (E15)</td>
+</tr>
+<tr>
+<td>Teste Cozinheira</td>
+<td>teste.cozinheira</td>
+<td>Cozinheira</td>
+<td>ex.: 4827</td>
+<td>Tablet 1</td>
+</tr>
+<tr>
+<td>Teste Auxiliar</td>
+<td>teste.auxiliar</td>
+<td>Auxiliar de cozinha</td>
+<td>ex.: 5913</td>
+<td>Tablet 2</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li class="tarefa"><span class="caixa"></span>Os 6 usuários criados, com as senhas anotadas.</li>
+<li class="tarefa"><span class="caixa"></span>Os códigos da cozinheira e do auxiliar definidos.</li>
+<li>Dono e administrador entram com o código do aplicativo autenticador (segundo fator). Os outros cargos, não.</li>
+</ul>
+<div class="campo"><span>Problemas encontrados nesta parte</span></div>
+<h2 class="quebra">4. Parte A: preparação (faça uma vez, no computador)</h2>
+<p>Entre como <strong>Teste Gerente</strong> ou como você (dono).</p>
+<h3>A1. Produtos de teste</h3>
+<p>Você precisa de 3 produtos. Se não houver parecidos, crie em <strong>Cadastros → Produtos</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Produto</th>
+<th>Tipo de produção</th>
+<th>Tempo de preparo</th>
+<th>Ficha técnica</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>X-Salada (ou outro hambúrguer)</td>
+<td>Hambúrgueres</td>
+<td>10 min</td>
+<td>Sim, com pão e carne</td>
+</tr>
+<tr>
+<td>Café expresso</td>
+<td>Cafeteria</td>
+<td>3 min</td>
+<td>Sim, com café</td>
+</tr>
+<tr>
+<td>Produto sem ficha (ex.: "Teste sem ficha")</td>
+<td>Pratos e grelhados</td>
+<td>10 min</td>
+<td><strong>Não</strong></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li class="tarefa"><span class="caixa"></span>Os 3 produtos existem, ativos e com preço.</li>
+<li class="tarefa"><span class="caixa"></span>A ficha do X-Salada e a do café estão completas, em <strong>Fichas técnicas</strong>.</li>
+</ul>
+<h3>A2. Estoque</h3>
+<p>Em <strong>Estoque</strong>, dê entrada no estoque <strong>em uso</strong>:</p>
+<ul>
+<li>carne e pão para uns 10 X-Salada;</li>
+<li>café para uns 10 cafés.</li>
+<li class="tarefa"><span class="caixa"></span>Entradas feitas. No Novo pedido, os 3 produtos aparecem <strong>à venda</strong>.</li>
+</ul>
+<h3>A3. Turnos e tipos de produção</h3>
+<ul>
+<li class="tarefa"><span class="caixa"></span><strong>Gestão → Turnos</strong>: os dois turnos da casa estão lá (08h-15h30 e 15h30-23h30).</li>
+<li class="tarefa"><span class="caixa"></span><strong>Cadastros → Tipos de produção</strong>: existem Hambúrgueres, Pratos e grelhados e Cafeteria. No fim da página aparecem as seções novas "Capacidade em cada turno" e "Previsão de tempo".</li>
+</ul>
+<h3>A4. Tablets da cozinha</h3>
+<p>Faça isto <strong>no próprio tablet</strong>.</p>
+<ol>
+<li>Abra o endereço da gestão e entre como <strong>Teste Gerente</strong>.</li>
+<li>Vá em <strong>Estações</strong> e cadastre o tablet com um nome: "Tablet Chapa" no Tablet 1, "Tablet Geral" no Tablet 2.</li>
+</ol>
+<p>Ao cadastrar, o login do gerente sai daquele aparelho, e ele passa a ser a tela da cozinha.</p>
+<ol start="3">
+<li>Pelo <strong>computador</strong>, em <strong>Estações</strong>, no cartão de cada tablet, use <strong>Escolher a tela</strong>:<ul>
+<li>Tablet Chapa: "Por tipo de produto", marque Hambúrgueres e salve.</li>
+<li>Tablet Geral: "Geral" e salve.</li>
+</ul>
+</li>
+<li>Em cada tablet, a pessoa toca na <strong>própria foto</strong> e digita o <strong>código</strong>:<ul>
+<li>Tablet 1: Teste Cozinheira.</li>
+<li>Tablet 2: Teste Auxiliar.</li>
+</ul>
+</li>
+<li>Toque em <strong>Ativar som</strong>.</li>
+</ol>
+<ul>
+<li class="tarefa"><span class="caixa"></span>Os dois tablets mostram a tela certa, com o nome da pessoa e o som ativado.</li>
+</ul>
+<div class="campo"><span>Problemas encontrados nesta parte</span></div>
+<hr />
+<h2 class="quebra">5. Parte B: E12, o que está à venda</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Passo</th>
+<th>O que deve acontecer</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>B1</td>
+<td>Tablet ou computador como cozinha: <strong>Produção → "O que está à venda agora"</strong> → <strong>Acabou</strong> no X-Salada</td>
+<td>O X-Salada fica "Acabou"</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>B2</td>
+<td>Celular 1 (Teste Atendente): <strong>Novo pedido</strong> numa mesa</td>
+<td>O X-Salada tem o selo <strong>Acabou</strong> e não deixa lançar</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>B3</td>
+<td>Volte e toque em <strong>Voltou</strong> no X-Salada</td>
+<td>No atendente, o X-Salada volta a ser vendido</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+</tbody>
+</table>
+<div class="campo"><span>Problemas encontrados nesta parte</span></div>
+<h2 class="quebra">6. Parte C: E11, pedido e baixa do estoque</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Passo</th>
+<th>O que deve acontecer</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C1</td>
+<td>No computador, anote o saldo de carne em <strong>Estoque</strong></td>
+<td>Número anotado: <span class="linha"></span></td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>C2</td>
+<td>Celular 1: Mesas → uma mesa livre → lançar <strong>1 X-Salada</strong> → <strong>Enviar</strong></td>
+<td>Mensagem "Enviado para a cozinha"</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>C3</td>
+<td>No Estoque, confira a carne</td>
+<td>Baixou <strong>uma vez só</strong> a quantidade da ficha</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>C4</td>
+<td>Reabra o pedido e toque Enviar de novo, ou recarregue a página</td>
+<td><strong>Não</strong> baixa de novo e <strong>não</strong> cria outro pedido na cozinha</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>C5</td>
+<td>Lance 1 <strong>Teste sem ficha</strong> e envie</td>
+<td>Vai para a cozinha normalmente e <strong>não</strong> baixa nada do estoque</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>C6</td>
+<td>No Estoque, deixe a carne com menos do que 1 ficha (lance uma perda) e tente enviar 1 X-Salada</td>
+<td>Aparece que falta estoque e que <strong>o supervisor ou o gerente pode liberar com a senha</strong></td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>C7</td>
+<td>Digite o usuário e a senha do <strong>Teste Supervisor</strong> e toque em <strong>Liberar e enviar</strong></td>
+<td>Envia. Baixa o que havia, sem ficar negativo. Fica registrado quem liberou</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>C8</td>
+<td>Tente liberar com o usuário do <strong>Teste Atendente</strong></td>
+<td>Recusado</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+</tbody>
+</table>
+<div class="campo"><span>Problemas encontrados nesta parte</span></div>
+<p>Depois de C8, dê entrada de carne de novo para continuar.</p>
+<h2 class="quebra">7. Parte D: E13, atendente e QR da mesa</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Passo</th>
+<th>O que deve acontecer</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>Celular 1: <strong>Mesas</strong></td>
+<td>Mapa com as mesas; ocupadas aparecem diferentes</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>D2</td>
+<td>Abra uma mesa e lance 2 itens. Marque só 1 em "Enviar agora" e envie</td>
+<td>Só o marcado vai para a cozinha; o outro fica na comanda</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>D3</td>
+<td>Num item já enviado, toque em <strong>Alterar</strong> e escreva o motivo</td>
+<td>Pede o motivo; o supervisor recebe um aviso</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>D4</td>
+<td>Computador, como gerente: <strong>Gestão → Alterações de pedidos</strong></td>
+<td>A alteração aparece, com quem, quando e o motivo</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>D5</td>
+<td>Como <strong>Teste Supervisor</strong>: <strong>Mesas</strong> → uma mesa → <strong>Gerar QR Code da mesa</strong></td>
+<td>Aparece o QR e o link</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>D6</td>
+<td>Celular 2: abra o link (ou leia o QR) e entre com um nome (ex.: "Ana")</td>
+<td>Abre o cardápio da mesa</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>D7</td>
+<td>No Celular 2, marque 1 Café expresso e toque em <strong>Encerrei</strong></td>
+<td>—</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>D8</td>
+<td>Celular 1 (atendente), na mesma mesa: <strong>Conferir</strong> → <strong>Enviar os de Ana</strong></td>
+<td>O café vai para a cozinha</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>D9</td>
+<td>No Celular 2, toque em <strong>Chamar o atendente</strong></td>
+<td>O atendente recebe o aviso</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+</tbody>
+</table>
+<div class="campo"><span>Problemas encontrados nesta parte</span></div>
+<h2 class="quebra">8. Parte E: E14, telas da cozinha</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Passo</th>
+<th>O que deve acontecer</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E1</td>
+<td>Celular 1: mesa nova → 1 X-Salada + 1 Café expresso → Enviar</td>
+<td>Em até uns 3 s o X-Salada aparece no <strong>Tablet Chapa</strong> com campainha. O café <strong>não</strong> aparece nele</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>E2</td>
+<td>Tablet Chapa: <strong>Iniciar</strong> no X-Salada</td>
+<td>Fica verde e o relógio mostra quanto falta</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>E3</td>
+<td>Celular 1: abra o pedido</td>
+<td>O item mostra "Em preparo"</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>E4</td>
+<td>Tablet Chapa: <strong>Pronto</strong> → <strong>Desfazer</strong> (em até 30 s) → <strong>Pronto</strong> de novo</td>
+<td>Desfazer volta para "Em preparo"; depois fica Pronto</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>E5</td>
+<td>Computador: <strong>Produção</strong></td>
+<td>O pedido andou de coluna (Na fila → Em preparo → Pronto)</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>E6</td>
+<td>Deixe um pedido novo sem tocar por 3 min, depois por 6 min</td>
+<td>Fica amarelo aos 3 min e vermelho aos 6</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>E7</td>
+<td>(Opcional) Tablet 2 na tela <strong>Elevador</strong>: toque em Enviar num pedido pronto</td>
+<td>O pedido sai do elevador</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+</tbody>
+</table>
+<div class="campo"><span>Problemas encontrados nesta parte</span></div>
+<h2 class="quebra">9. Parte F: E15, aviso de pronto, entrega e histórico</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Passo</th>
+<th>O que deve acontecer</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>F1</td>
+<td>Celular 1: envie 1 Café expresso. Na tela da cafeteria (ou no Tablet Geral), marque <strong>Pronto</strong></td>
+<td>No Celular 1 aparece a faixa <strong>"Pronto para buscar"</strong></td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>F2</td>
+<td>Celular 1: <strong>Peguei</strong> → <strong>Entregue</strong></td>
+<td>A faixa some e o item mostra "Entregue"</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>F3</td>
+<td>Celular 2 como <strong>Teste Atendente Dois</strong>. Celular 1 envia outro café, a cozinha marca Pronto, e <strong>ninguém</strong> toca em Peguei por 60 s</td>
+<td>Depois de 60 s o aviso aparece <strong>também no Celular 2</strong></td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>F4</td>
+<td>No Celular 2, tente marcar Entregue sem ter tocado em Peguei</td>
+<td>Não deixa: só quem pegou marca Entregue</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>F5</td>
+<td>Celular 1: menu → <strong>Histórico</strong> → toque num pedido</td>
+<td>Linha do tempo: cada passo com hora e quem fez; atrasos em vermelho</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>F6</td>
+<td>Computador: <strong>Gestão → Histórico de pedidos</strong> → busque pelo número → abra → <strong>Imprimir</strong> e <strong>Baixar planilha</strong></td>
+<td>Imprime e baixa o arquivo</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+</tbody>
+</table>
+<div class="campo"><span>Problemas encontrados nesta parte</span></div>
+<h2 class="quebra">10. Parte G: E16, previsão de tempo</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Passo</th>
+<th>O que deve acontecer</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>G1</td>
+<td>Celular 1: <strong>Novo pedido</strong></td>
+<td>No topo, a fila de agora (ex.: "Cozinha: sem fila" ou "10 a 15 min")</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>G2</td>
+<td>Lance 1 X-Salada <strong>sem enviar</strong></td>
+<td>Aparece "Se enviar agora: 10 a 15 min, pronto por volta de HH:MM" (10 min de preparo + 2 de elevador)</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>G3</td>
+<td>Envie</td>
+<td>O envio mostra a previsão e o horário</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>G4</td>
+<td>Envie mais 2 X-Salada de outra mesa e olhe o primeiro pedido de novo</td>
+<td>Os novos esperam o primeiro; a previsão deles é maior</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>G5</td>
+<td><strong>Tablet Geral</strong>: num pedido da fila, toque <strong>Dar prioridade</strong></td>
+<td>O cartão sobe para o topo com a etiqueta <strong>Prioridade</strong>. O tablet mostra qual tipo está mais demorado</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>G6</td>
+<td>Celular 1: abra o pedido que perdeu a vez</td>
+<td>A previsão fica <strong>vermelha</strong> com "prometido para HH:MM: avise o cliente". Chega um aviso urgente se piorou 5 min ou mais</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>G7</td>
+<td>Celular 2 pelo QR da mesa (Parte D): envie um item da mesa</td>
+<td>O cliente vê "previsto para HH:MM", quantos pedidos estão na frente e a etapa de cada item. <strong>Nenhum nome de funcionário</strong> aparece</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>G8</td>
+<td>Computador: <strong>Cadastros → Tipos de produção → Capacidade em cada turno → Ajustar</strong> em Hambúrgueres; ponha 2 no turno de agora e salve</td>
+<td>A tabela mostra 2. Pedidos novos de hambúrguer passam a sair 2 por vez (a previsão cai)</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>G9</td>
+<td>Mesma página, <strong>Previsão de tempo</strong>: mude o elevador para 3 min e salve; depois volte para 2</td>
+<td>Mensagem "Ajustes da previsão de tempo salvos."</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>G10</td>
+<td>Entre como <strong>Teste Supervisor</strong> na mesma página</td>
+<td>Vê tudo, mas <strong>sem</strong> Ajustar e sem Salvar</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>G11</td>
+<td>Computador: <strong>Produção</strong> → "Fila de agora" e "Prometido x realizado"</td>
+<td>Mostra quantos ficaram prontos no prazo, quantos atrasaram e os mais atrasados</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+</tbody>
+</table>
+<div class="campo"><span>Problemas encontrados nesta parte</span></div>
+<p><strong>O que é normal na E16:</strong></p>
+<ul>
+<li>A previsão é sempre arredondada <strong>para cima</strong>: "10 a 15 min".</li>
+<li>O tempo <strong>real</strong> de cada prato só começa a valer depois de <strong>20 preparos</strong> marcados (Iniciar e Pronto). Até lá vale o tempo do cadastro.</li>
+<li>"Prometido x realizado" só conta pedidos enviados depois de hoje.</li>
+</ul>
+<h2>11. No fim</h2>
+<ul>
+<li class="tarefa"><span class="caixa"></span>Volte a capacidade de Hambúrgueres para <strong>em branco</strong> em todos os turnos, se não quiser manter.</li>
+<li class="tarefa"><span class="caixa"></span>Feche os pedidos de teste que ficaram abertos.</li>
+<li class="tarefa"><span class="caixa"></span>Mande no chat este arquivo preenchido, ou as fotos dos problemas.</li>
+</ul>
+<hr />
+<h2 class="quebra">12. Perguntas para a gerência da empresa</h2>
+<p>Leve para a gerência (dono ou gerente geral) e escreva a resposta embaixo de cada uma. Onde houver um
+número já sugerido, basta escrever "ok" se ele servir.</p>
+<p><strong>Cozinha e produção</strong></p>
+<ol>
+<li>
+<p><strong>(E14) Quem usa a tela da cafeteria?</strong> Hoje é quem tem cargo de cozinha (cozinheira ou auxiliar). Se for outra pessoa, como um barista, criamos o cargo.
+ <br />
+<div class="campo campo--alto"><span>Resposta</span></div></p>
+</li>
+<li>
+<p><strong>(E14) Cores da tela da cozinha.</strong> Servem?</p>
+<ul>
+<li>Esperando na fila: amarelo com <strong>3 min</strong> e vermelho com <strong>6 min</strong>.</li>
+<li>Em preparo: amarelo com 70% do tempo e vermelho quando passa.</li>
+<li>O supervisor é avisado com <strong>5 min</strong> sem ninguém tocar.</li>
+</ul>
+</li>
+</ol>
+<div class="campo campo--alto"><span>Resposta</span></div>
+<ol start="3">
+<li>
+<p><strong>(E14 e E16) Tempo de preparo e tipo de cada produto do cardápio</strong> (hambúrguer, prato/grelhado, porção, salgado, almoço, cafeteria). Pode ser uma lista simples: produto, tipo e minutos.
+ <br />
+<div class="campo campo--alto"><span>Resposta</span></div></p>
+</li>
+<li>
+<p><strong>(E16) Quantos itens de cada tipo saem ao mesmo tempo em cada turno?</strong> Ex.: Hambúrgueres: 4 de manhã, 6 à noite.
+ <br />
+<div class="campo campo--alto"><span>Resposta</span></div></p>
+</li>
+<li>
+<p><strong>(E16) A capacidade de cada turno fica fixa</strong> (igual todo dia), <strong>ou a casa prefere dizer a cada dia quantas pessoas estão na cozinha?</strong> Hoje está fixa.
+ <br />
+<div class="campo campo--alto"><span>Resposta</span></div></p>
+</li>
+<li>
+<p><strong>(E16) Números da previsão.</strong> Servem?</p>
+<ul>
+<li>Conferência e elevador: <strong>2 min</strong>.</li>
+<li>Embalagem na retirada: <strong>2 min</strong>.</li>
+<li>Avisar o atendente quando a previsão piorar <strong>5 min</strong>.</li>
+<li>Avisar o gerente com fila de <strong>60 min</strong>.</li>
+<li>Pedido "tudo junto": avisar quando uma parte pronta espera a outra há <strong>5 min</strong>.</li>
+</ul>
+</li>
+</ol>
+<div class="campo campo--alto"><span>Resposta</span></div>
+<p><strong>Atendimento</strong></p>
+<ol start="7">
+<li>
+<p><strong>(E15) 60 segundos.</strong> Se o atendente que enviou não tocar "Peguei" em 60 s, o aviso vai para todos os atendentes. Serve?
+ <br />
+<div class="campo campo--alto"><span>Resposta</span></div></p>
+</li>
+<li>
+<p><strong>Números reais das mesas</strong> (como estão pintados ou colados) e <strong>quantos lugares tem a Bancada</strong>.
+ <br />
+<div class="campo campo--alto"><span>Resposta</span></div></p>
+</li>
+</ol>
+<p><strong>Estoque e compras</strong></p>
+<ol start="9">
+<li>
+<p><strong>Quem cuida do estoque em cada turno e quem cuida das compras?</strong>
+ <br />
+<div class="campo campo--alto"><span>Resposta</span></div></p>
+</li>
+<li>
+<p><strong>Prazo de entrega dos fornecedores</strong> (em dias, por fornecedor principal) e <strong>os itens que não podem faltar nunca.</strong>
+    <div class="campo campo--alto"><span>Resposta</span></div>
+<strong>Funcionários</strong></p>
+</li>
+<li>
+<p><strong>Conta do funcionário</strong> (o que ele consome com 15% de desconto e paga depois): fecha no fim do mês? Tem limite de valor? Alguém já desconta do salário?
+    <div class="campo campo--alto"><span>Resposta</span></div>
+<strong>Sorveteria 60 Sabores</strong> (perguntar à franqueadora)</p>
+</li>
+<li>
+<p>Quando o caixa da E-MOTION sair do Mollsales, o sorvete precisa continuar sendo vendido no Mollsales? O sistema deles exporta as vendas ou tem integração (API)? O contrato permite integrar?
+    <div class="campo campo--alto"><span>Resposta</span></div></p>
+</li>
+</ol>
+</main></body>
+</html>
