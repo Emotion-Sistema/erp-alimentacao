@@ -16,6 +16,7 @@ import { tempoDesde, type MesaOcupada } from "@erp/dominio/pedidos";
 import { chamar } from "../chamar";
 import { Aviso, Botao, Icone } from "@erp/interface";
 import { NumerarMesas } from "./NumerarMesas";
+import { QrDaMesa } from "./QrDaMesa";
 import {
   FAIXAS_DA_LOJA,
   MARCOS_DA_LOJA,
@@ -230,6 +231,7 @@ export function MapaDeMesas({
                 {ocupacao(aberta) ? "Ver a comanda" : "Abrir pedido"}
               </Link>
             )}
+            {podeNumerar && <QrDaMesa key={aberta.codigo} mesa={aberta.codigo} />}
           </div>
         )}
       </dialog>

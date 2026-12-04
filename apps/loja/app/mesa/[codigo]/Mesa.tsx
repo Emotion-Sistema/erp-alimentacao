@@ -1,0 +1,404 @@
+"use client";
+
+/**
+ * Comanda pela mesa (E13 parte 3; RC-20; decisão 0034), no celular do cliente, sem instalar nada.
+ * Mesa sem comanda: o cardápio para ver e "Chamar o atendente". Com comanda: entra (nome opcional),
+ * marca itens, muda e tira os seus, toca Encerrei; o atendente confere em voz alta e envia. Depois de
+ * enviado, só chamando o atendente. Atualiza a cada 2 s (o que o atendente lança aparece aqui).
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { MesaPublica } from "@erp/dominio";
+import { precoDaEscolha, vendavel, type EscolhaNaTela, type ItemDoCardapio } from "@erp/dominio/cardapio";
+import { NOME_DO_CHAMADO, type MotivoDoChamado } from "@erp/dominio/pedidos";
+import { textoDosCentavos } from "@erp/dominio/produtos";
+
+const ATUALIZAR_MS = 2_000;
+type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
+
+async function chamar<T>(url: string, corpo?: unknown): Promise<Resposta<T>> {
+  // Sem resposta (internet caiu): repete a MESMA chamada; o servidor grava uma vez (chave).
+  for (let tentativa = 0; tentativa < (corpo === undefined ? 1 : 3); tentativa++) {
+    try {
+      const r = await fetch(url, corpo === undefined ? { cache: "no-store" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corpo) });
+      const j = (await r.json().catch(() => ({}))) as { mensagem?: string };
+      return { ok: r.ok, status: r.status, dados: r.ok ? (j as T) : undefined, mensagem: r.ok ? "" : (j.mensagem ?? "Algo deu errado. Tente de novo.") };
+    } catch {
+      /* tenta de novo */
+    }
+  }
+  return { ok: false, status: 0, mensagem: "Sem conexão. Confira a internet e tente de novo." };
+}
+
+const novaChave = () => `m-${crypto.randomUUID()}`;
+const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
+export function Mesa({ codigo }: { codigo: string }) {
+  const base = `/api/mesa/${encodeURIComponent(codigo)}`;
+  const [mesa, setMesa] = useState<MesaPublica | null>(null);
+  const [erroGeral, setErroGeral] = useState("");
+  const [erro, setErro] = useState("");
+  const [ok, setOk] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [nome, setNome] = useState("");
+  const [categoria, setCategoria] = useState<number | "todas">("todas");
+  const [busca, setBusca] = useState("");
+  const [escolhendo, setEscolhendo] = useState<ItemDoCardapio | null>(null);
+  const [chamando, setChamando] = useState(false);
+  const vivo = useRef(true);
+
+  const carregar = useCallback(async () => {
+    const r = await chamar<MesaPublica>(base);
+    if (!vivo.current) return;
+    if (r.ok && r.dados) {
+      setMesa(r.dados);
+      setErroGeral("");
+    } else if (r.status !== 0) setErroGeral(r.mensagem);
+  }, [base]);
+
+  useEffect(() => {
+    vivo.current = true;
+    void carregar();
+    const relogio = setInterval(() => void carregar(), ATUALIZAR_MS);
+    return () => {
+      vivo.current = false;
+      clearInterval(relogio);
+    };
+  }, [carregar]);
+
+  async function fazer(caminho: string, corpo: unknown, sucesso = "") {
+    if (ocupado) return false;
+    setOcupado(true);
+    setErro("");
+    setOk("");
+    try {
+      const r = await chamar(`${base}${caminho}`, corpo);
+      await carregar();
+      if (!r.ok) setErro(r.mensagem);
+      else if (sucesso) setOk(sucesso);
+      return r.ok;
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  if (!mesa)
+    return (
+      <main className="mq">
+        {erroGeral ? (
+          <section className="mq-cartao" role="alert">
+            <h1>Mesa</h1>
+            <p>{erroGeral}</p>
+          </section>
+        ) : (
+          <p className="mq-suave">Carregando a mesa…</p>
+        )}
+      </main>
+    );
+
+  const eu = mesa.eu;
+  const travado = !!eu?.encerrou;
+  const meus = mesa.naComanda.filter((i) => i.meu);
+  const categorias = mesa.cardapio.map((p) => p.categoria).filter((c, i, l) => l.findIndex((x) => x.id === c.id) === i);
+  const termo = semAcento(busca.trim());
+  const vistos = mesa.cardapio.filter((p) => (categoria === "todas" || p.categoria.id === categoria) && (!termo || semAcento(p.nome).includes(termo)));
+  const podeMarcar = !!eu && !travado;
+
+  return (
+    <main className="mq">
+      <header className="mq-topo">
+        <div>
+          <h1>{mesa.mesa}</h1>
+          {eu && <p className="mq-suave">Você é {eu.rotulo}</p>}
+        </div>
+        <button type="button" className="mq-botao mq-botao--secundario" onClick={() => setChamando((c) => !c)} aria-expanded={chamando}>
+          Chamar o atendente
+        </button>
+      </header>
+      {chamando && (
+        <section className="mq-cartao" aria-label="Chamar o atendente">
+          <p>Por que você está chamando?</p>
+          <div className="mq-acoes">
+            {(Object.keys(NOME_DO_CHAMADO) as MotivoDoChamado[]).map((m) => (
+              <button
+                key={m}
+                type="button"
+                className="mq-botao mq-botao--secundario"
+                disabled={ocupado}
+                onClick={() => void fazer("/chamar", { motivo: m }, "O atendente foi chamado. Ele já vem.").then((x) => x && setChamando(false))}
+              >
+                {NOME_DO_CHAMADO[m]}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      {eu?.chamou && <p className="mq-aviso" role="status">Você chamou o atendente ({NOME_DO_CHAMADO[eu.chamou].toLocaleLowerCase("pt-BR")}). Ele já vem.</p>}
+      {erro && (
+        <p className="mq-erro" role="alert">
+          {erro}
+        </p>
+      )}
+      {ok && (
+        <p className="mq-ok" role="status">
+          {ok}
+        </p>
+      )}
+
+      {!mesa.aberta && (
+        <section className="mq-cartao">
+          <h2>A mesa ainda não foi aberta</h2>
+          <p>Veja o cardápio à vontade. Para pedir, chame o atendente para abrir a mesa.</p>
+        </section>
+      )}
+      {mesa.aberta && !eu && (
+        <form
+          className="mq-cartao"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void fazer("/entrar", nome.trim() ? { nome: nome.trim() } : {});
+          }}
+        >
+          <h2>Faça seu pedido pelo celular</h2>
+          <p>Cada celular é uma pessoa da mesa. O atendente confere com você antes de ir para a cozinha.</p>
+          <label className="mq-campo">
+            Seu nome (opcional)
+            <input value={nome} maxLength={30} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Ana" autoComplete="given-name" />
+          </label>
+          <button type="submit" className="mq-botao" disabled={ocupado}>
+            Entrar na comanda
+          </button>
+        </form>
+      )}
+
+      {eu && (mesa.naComanda.length > 0 || mesa.naCozinha.length > 0) && (
+        <section className="mq-cartao" id="comanda" aria-label="Comanda">
+          {mesa.naComanda.length > 0 && (
+            <>
+              <h2>Na comanda</h2>
+              <ul className="mq-lista">
+                {mesa.naComanda.map((i, n) => (
+                  <li key={i.id ?? `outro-${n}`} className="mq-item" data-testid="mq-na-comanda">
+                    <div className="mq-item__linha">
+                      <b>
+                        {i.quantidade}x {i.nome}
+                      </b>
+                      <span>{i.totalCentavos === null ? "" : textoDosCentavos(i.totalCentavos)}</span>
+                    </div>
+                    <small className="mq-suave">
+                      {[i.de, ...i.detalhe, i.observacao ? `Obs.: ${i.observacao}` : null].filter(Boolean).join(" · ")}
+                    </small>
+                    {i.problema && <small className="mq-erro">{i.problema}</small>}
+                    {i.meu && i.id !== null && podeMarcar && (
+                      <div className="mq-acoes">
+                        <button type="button" className="mq-qtd" aria-label={`Tirar um ${i.nome}`} disabled={ocupado} onClick={() => void (i.quantidade > 1 ? fazer("/itens/mudar", { itemId: i.id, quantidade: i.quantidade - 1, de: i.quantidade }) : fazer("/itens/tirar", { itemId: i.id }))}>
+                          −
+                        </button>
+                        <button type="button" className="mq-qtd" aria-label={`Mais um ${i.nome}`} disabled={ocupado || i.quantidade >= 99 || !!i.problema} onClick={() => void fazer("/itens/mudar", { itemId: i.id, quantidade: i.quantidade + 1, de: i.quantidade })}>
+                          +
+                        </button>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {mesa.naCozinha.length > 0 && (
+            <>
+              <h2>Na cozinha</h2>
+              <ul className="mq-lista">
+                {mesa.naCozinha.map((i, n) => (
+                  <li key={n} className="mq-item" data-testid="mq-na-cozinha">
+                    <div className="mq-item__linha">
+                      <b>
+                        {i.quantidade}x {i.nome}
+                      </b>
+                      <span>{textoDosCentavos(i.totalCentavos ?? 0)}</span>
+                    </div>
+                    <small className="mq-suave">
+                      {i.de} · desde {hora(i.desde)}
+                    </small>
+                  </li>
+                ))}
+              </ul>
+              <p className="mq-suave">Para mudar o que já está na cozinha, chame o atendente.</p>
+            </>
+          )}
+          <p className="mq-total">
+            Seu total: <b data-testid="mq-meu-total">{textoDosCentavos(mesa.meuTotalCentavos)}</b> · Mesa: {textoDosCentavos(mesa.totalDaMesaCentavos)}
+            {mesa.servicoPorcento > 0 ? ` (com ${mesa.servicoPorcento}% de serviço)` : ""}
+          </p>
+          {travado ? (
+            <p className="mq-aviso" role="status">
+              Você tocou Encerrei. O atendente vai conferir o pedido com você e mandar para a cozinha.
+            </p>
+          ) : (
+            meus.length > 0 && (
+              <button type="button" className="mq-botao" disabled={ocupado} onClick={() => void fazer("/encerrei", {}, "Pronto! O atendente vai conferir com você.")}>
+                Encerrei
+              </button>
+            )
+          )}
+        </section>
+      )}
+
+      <section aria-label="Cardápio">
+        <h2>Cardápio</h2>
+        <div className="mq-chips" role="group" aria-label="Categorias">
+          <button type="button" className="mq-chip" aria-pressed={categoria === "todas"} onClick={() => setCategoria("todas")}>
+            Todas
+          </button>
+          {categorias.map((c) => (
+            <button key={c.id} type="button" className="mq-chip" aria-pressed={categoria === c.id} onClick={() => setCategoria(c.id)}>
+              {c.nome}
+            </button>
+          ))}
+        </div>
+        <input className="mq-busca" type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar, ex.: café" aria-label="Buscar no cardápio" />
+        <ul className="mq-lista">
+          {vistos.map((p) => {
+            const pode = vendavel(p.situacao);
+            return (
+              <li key={p.id} className="mq-produto">
+                <div>
+                  <b>{p.nome}</b>
+                  <small className="mq-suave">
+                    {p.escolhas ? `a partir de ${textoDosCentavos(p.precoCentavos)}` : textoDosCentavos(p.precoCentavos)}
+                    {!pode ? (p.situacao === "fora_do_horario" && p.voltaAs ? ` · volta às ${p.voltaAs}` : " · indisponível agora") : ""}
+                  </small>
+                </div>
+                {podeMarcar && pode && (
+                  <button
+                    type="button"
+                    className="mq-botao"
+                    aria-label={`Adicionar ${p.nome}`}
+                    disabled={ocupado}
+                    onClick={() => (p.escolhas ? setEscolhendo(p) : void fazer("/itens", { chave: novaChave(), produtoId: p.id, quantidade: 1 }, `${p.nome} na comanda.`))}
+                  >
+                    Adicionar
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      {eu && (
+        <a href="#comanda" className="mq-barra">
+          Na comanda ({meus.reduce((t, i) => t + i.quantidade, 0)}) · {textoDosCentavos(mesa.meuTotalCentavos)}
+        </a>
+      )}
+
+      {escolhendo && (
+        <Escolher
+          produto={escolhendo}
+          ocupado={ocupado}
+          aoFechar={() => setEscolhendo(null)}
+          aoConfirmar={(escolha, observacao) =>
+            void fazer("/itens", { chave: novaChave(), produtoId: escolhendo.id, quantidade: 1, escolha, ...(observacao ? { observacao } : {}) }, `${escolhendo.nome} na comanda.`).then((x) => x && setEscolhendo(null))
+          }
+        />
+      )}
+    </main>
+  );
+}
+
+/** Escolher tamanho, combo e adicionais (o obrigatório trava o botão). O preço é estimativa. */
+function Escolher({ produto, ocupado, aoFechar, aoConfirmar }: { produto: ItemDoCardapio; ocupado: boolean; aoFechar: () => void; aoConfirmar: (e: EscolhaNaTela, obs: string) => void }) {
+  const x = produto.escolhas!;
+  const [tamanhoId, setTamanhoId] = useState<number | null>(null);
+  const [combo, setCombo] = useState<Record<number, number>>({});
+  const [adicionais, setAdicionais] = useState<Record<number, number>>({});
+  const [obs, setObs] = useState("");
+  const escolha: EscolhaNaTela = {
+    ...(x.tamanhos.length ? { tamanhoId } : {}),
+    ...(x.combo?.length ? { combo: Object.entries(combo).map(([parteId, opcaoId]) => ({ parteId: Number(parteId), opcaoId })) } : {}),
+    ...(Object.keys(adicionais).length ? { adicionais: Object.entries(adicionais).map(([id, quantidade]) => ({ id: Number(id), quantidade })) } : {}),
+  };
+  const { unitarioCentavos, falta } = precoDaEscolha(produto, escolha);
+  return (
+    <div className="mq-janela" role="dialog" aria-modal="true" aria-label={produto.nome}>
+      <form
+        className="mq-cartao"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!falta) aoConfirmar(escolha, obs.trim());
+        }}
+      >
+        <h2>{produto.nome}</h2>
+        {x.tamanhos.length > 0 && (
+          <fieldset>
+            <legend>Tamanho</legend>
+            {x.tamanhos.map((t) => (
+              <label key={t.id} className="mq-opcao">
+                <input type="radio" name="tamanho" checked={tamanhoId === t.id} disabled={t.esgotado} onChange={() => setTamanhoId(t.id)} />
+                {t.nome}
+                {t.acrescimoCentavos ? ` (+ ${textoDosCentavos(t.acrescimoCentavos)})` : ""}
+                {t.esgotado ? ", esgotado" : ""}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {x.combo?.map((parte) => (
+          <fieldset key={parte.id}>
+            <legend>{parte.nome}</legend>
+            {parte.opcoes.map((o) => (
+              <label key={o.id} className="mq-opcao">
+                <input type="radio" name={`parte-${parte.id}`} checked={combo[parte.id] === o.id} disabled={!o.vendavel} onChange={() => setCombo((c) => ({ ...c, [parte.id]: o.id }))} />
+                {o.nome}
+                {o.acrescimoCentavos ? ` (+ ${textoDosCentavos(o.acrescimoCentavos)})` : ""}
+                {o.vendavel ? "" : ", indisponível"}
+              </label>
+            ))}
+          </fieldset>
+        ))}
+        {x.grupos.map((g) => {
+          const marcados = g.itens.filter((a) => adicionais[a.id]).length;
+          return (
+            <fieldset key={g.id}>
+              <legend>
+                {g.nome}
+                {g.minimo > 0 ? " (obrigatório)" : ""} · até {g.maximo}
+              </legend>
+              {g.itens.map((a) => (
+                <label key={a.id} className="mq-opcao">
+                  <input
+                    type="checkbox"
+                    checked={!!adicionais[a.id]}
+                    disabled={a.esgotado || (!adicionais[a.id] && marcados >= g.maximo)}
+                    onChange={(e) =>
+                      setAdicionais((s) => {
+                        const n = { ...s };
+                        if (e.target.checked) n[a.id] = 1;
+                        else delete n[a.id];
+                        return n;
+                      })
+                    }
+                  />
+                  {a.nome}
+                  {a.precoCentavos ? ` (+ ${textoDosCentavos(a.precoCentavos)})` : ""}
+                  {a.esgotado ? ", esgotado" : ""}
+                </label>
+              ))}
+            </fieldset>
+          );
+        })}
+        <label className="mq-campo">
+          Observação para a cozinha (opcional)
+          <input value={obs} maxLength={200} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: sem cebola" />
+        </label>
+        {falta && <p className="mq-suave">{falta}</p>}
+        <div className="mq-acoes">
+          <button type="button" className="mq-botao mq-botao--secundario" onClick={aoFechar}>
+            Voltar
+          </button>
+          <button type="submit" className="mq-botao" disabled={ocupado || !!falta}>
+            Adicionar {textoDosCentavos(unitarioCentavos)}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

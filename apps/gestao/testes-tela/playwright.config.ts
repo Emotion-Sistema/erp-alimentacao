@@ -48,6 +48,8 @@ export default defineConfig({
     {
       command: `pnpm --filter @erp/loja build && pnpm --filter @erp/loja exec next start -p ${PORTA_LOJA}`,
       cwd: "../../..",
+      // Comanda pela mesa (RC-20): a loja usa o mesmo banco dos testes.
+      env: { DATABASE_URL: BANCO },
       url: `http://localhost:${PORTA_LOJA}/`,
       timeout: 300_000,
       reuseExistingServer: !!process.env.REUSAR_SERVIDOR,

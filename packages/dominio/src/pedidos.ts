@@ -138,7 +138,7 @@ const esquemaEscolha = z
   )
   .strict();
 
-const esquemaLancar = z
+export const esquemaLancar = z
   .object(
     {
       chave: chave.optional(),
@@ -154,10 +154,10 @@ const esquemaLancar = z
   )
   .strict();
 
-type LinhaDoPedido = { id: number; unidade_id: number; canal: "loja" | "delivery"; fechado: boolean };
+export type LinhaDoPedido = { id: number; unidade_id: number; canal: "loja" | "delivery"; fechado: boolean };
 
 /** Trava o pedido (toda mudança do pedido passa por aqui, em ordem: pedido, depois rodada). */
-async function travarPedido(trx: Banco, quem: Ator & { unidadeId: number }, pedidoId: number): Promise<LinhaDoPedido> {
+export async function travarPedido(trx: Banco, quem: { unidadeId: number }, pedidoId: number): Promise<LinhaDoPedido> {
   const r = await sql<Omit<LinhaDoPedido, "fechado">>`SELECT p.id, p.unidade_id, p.canal FROM pedido p WHERE p.id = ${pedidoId} FOR UPDATE`.execute(trx);
   const p = r.rows[0];
   // Outra unidade responde igual a "não existe".
@@ -184,42 +184,62 @@ export async function lancarItem(db: Banco, ator: Ator | null, dados: unknown): 
   const d = validar(esquemaLancar, dados);
   return db.transaction().execute(async (trx) => {
     const p = await travarPedido(trx, quem, d.pedidoId);
-    if (d.chave) {
-      const ja = await sql<{ id: number; rodada_id: number; dono: boolean }>`
-        SELECT i.id, i.rodada_id, (r.pedido_id = ${p.id} AND i.lancado_por = ${quem.usuarioId}) AS dono
-        FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE i.chave = ${d.chave}`.execute(trx);
-      if (ja.rows[0]) {
-        if (!ja.rows[0].dono) throw new ErroDeRegra("conflito", "Esta chave já foi usada em outro lançamento.");
-        return { itemId: ja.rows[0].id, rodadaId: ja.rows[0].rodada_id, repetido: true };
-      }
-    }
-    // Produto e escolhas válidos agora (fora de venda, tamanho ou adicional que não existe: recusa já).
-    const preco = await calcularPrecoDoItem(trx, d.produtoId, p.canal, d.escolha ?? {});
-    // Horário de venda do canal e da categoria, e o "acabou" da produção (RC-09; decisão 0033).
-    const impede = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, [d.produtoId, ...preco.combo.map((c) => c.produtoId)]);
-    if (impede) throw new ErroDeRegra("conflito", impede);
-    let rodada = (await sql<{ id: number; estado: string }>`SELECT id, estado FROM pedido_rodada WHERE pedido_id = ${p.id} AND estado <> 'enviada'`.execute(trx)).rows[0];
-    if (!rodada) {
-      const n = await sql<{ id: number; estado: string }>`
-        INSERT INTO pedido_rodada (pedido_id, numero, criada_por)
-        VALUES (${p.id}, (SELECT coalesce(max(numero), 0) + 1 FROM pedido_rodada WHERE pedido_id = ${p.id}), ${quem.usuarioId})
-        RETURNING id, estado`.execute(trx);
-      rodada = n.rows[0]!;
-      await sql`INSERT INTO pedido_rodada_evento (rodada_id, de, para, por) VALUES (${rodada.id}, NULL, 'aberta', ${quem.usuarioId})`.execute(trx);
-    }
-    if (await reservaAtiva(trx, rodada.id)) throw new ErroDeRegra("conflito", RODADA_RESERVADA);
-    const quantos = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item WHERE rodada_id = ${rodada.id} AND removido_em IS NULL`.execute(trx);
-    if (quantos.rows[0]!.n >= ITENS_POR_RODADA) throw new ErroDeRegra("dados_invalidos", `Uma rodada tem no máximo ${ITENS_POR_RODADA} itens: envie esta e comece outra.`);
-    const r = await sql<{ id: number }>`
-      INSERT INTO pedido_item (rodada_id, produto_id, quantidade, escolha, observacao, origem, cliente, lancado_por, chave)
-      VALUES (${rodada.id}, ${d.produtoId}, ${d.quantidade}, ${JSON.stringify(d.escolha ?? {})}::jsonb, ${d.observacao ?? null}, 'atendente',
-              ${d.cliente ?? null}, ${quem.usuarioId}, ${d.chave ?? null})
-      RETURNING id`.execute(trx);
-    return { itemId: r.rows[0]!.id, rodadaId: rodada.id, repetido: false };
+    return inserirItem(trx, quem.unidadeId, p, d, { usuarioId: quem.usuarioId });
   });
 }
 
-const RODADA_RESERVADA = "A rodada está reservada aguardando o pagamento: solte a reserva antes de mudar os itens.";
+/** Quem marcou o item: um funcionário, ou o celular de um cliente na mesa (RC-20). */
+export type AutorDoItem = { usuarioId: number } | { sessaoId: number; cliente: string };
+
+/**
+ * Põe o item na rodada aberta (cria a rodada se não houver), com o pedido já travado. Mesma
+ * conferência para o atendente e para o cliente pela mesa: produto, escolhas, horário e "acabou".
+ */
+export async function inserirItem(
+  trx: Banco,
+  unidadeId: number,
+  p: LinhaDoPedido,
+  d: z.infer<typeof esquemaLancar>,
+  autor: AutorDoItem,
+): Promise<ItemLancado> {
+  const doCliente = "sessaoId" in autor;
+  if (d.chave) {
+    const ja = await sql<{ id: number; rodada_id: number; dono: boolean }>`
+      SELECT i.id, i.rodada_id, (r.pedido_id = ${p.id} AND ${doCliente ? sql`i.sessao_id = ${autor.sessaoId}` : sql`i.lancado_por = ${autor.usuarioId}`}) AS dono
+      FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE i.chave = ${d.chave}`.execute(trx);
+    if (ja.rows[0]) {
+      if (!ja.rows[0].dono) throw new ErroDeRegra("conflito", "Esta chave já foi usada em outro lançamento.");
+      return { itemId: ja.rows[0].id, rodadaId: ja.rows[0].rodada_id, repetido: true };
+    }
+  }
+  // Produto e escolhas válidos agora (fora de venda, tamanho ou adicional que não existe: recusa já).
+  const preco = await calcularPrecoDoItem(trx, d.produtoId, p.canal, d.escolha ?? {});
+  // Horário de venda do canal e da categoria, e o "acabou" da produção (RC-09; decisão 0033).
+  const impede = await impedimentoDeVenda(trx, unidadeId, p.canal, [d.produtoId, ...preco.combo.map((c) => c.produtoId)]);
+  if (impede) throw new ErroDeRegra("conflito", impede);
+  let rodada = (await sql<{ id: number; estado: string }>`SELECT id, estado FROM pedido_rodada WHERE pedido_id = ${p.id} AND estado <> 'enviada'`.execute(trx)).rows[0];
+  if (!rodada) {
+    // O evento da rodada pede um funcionário: aberta pelo cliente, fica com quem abriu o pedido.
+    const por = doCliente ? sql`(SELECT aberto_por FROM pedido WHERE id = ${p.id})` : sql`${autor.usuarioId}`;
+    const n = await sql<{ id: number; estado: string }>`
+      INSERT INTO pedido_rodada (pedido_id, numero, criada_por)
+      VALUES (${p.id}, (SELECT coalesce(max(numero), 0) + 1 FROM pedido_rodada WHERE pedido_id = ${p.id}), ${por})
+      RETURNING id, estado`.execute(trx);
+    rodada = n.rows[0]!;
+    await sql`INSERT INTO pedido_rodada_evento (rodada_id, de, para, por) VALUES (${rodada.id}, NULL, 'aberta', ${por})`.execute(trx);
+  }
+  if (await reservaAtiva(trx, rodada.id)) throw new ErroDeRegra("conflito", RODADA_RESERVADA);
+  const quantos = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_item WHERE rodada_id = ${rodada.id} AND removido_em IS NULL`.execute(trx);
+  if (quantos.rows[0]!.n >= ITENS_POR_RODADA) throw new ErroDeRegra("dados_invalidos", `Uma rodada tem no máximo ${ITENS_POR_RODADA} itens: envie esta e comece outra.`);
+  const r = await sql<{ id: number }>`
+    INSERT INTO pedido_item (rodada_id, produto_id, quantidade, escolha, observacao, origem, cliente, lancado_por, sessao_id, chave)
+    VALUES (${rodada.id}, ${d.produtoId}, ${d.quantidade}, ${JSON.stringify(d.escolha ?? {})}::jsonb, ${d.observacao ?? null}, ${doCliente ? "cliente" : "atendente"},
+            ${doCliente ? autor.cliente : (d.cliente ?? null)}, ${doCliente ? null : autor.usuarioId}, ${doCliente ? autor.sessaoId : null}, ${d.chave ?? null})
+    RETURNING id`.execute(trx);
+  return { itemId: r.rows[0]!.id, rodadaId: rodada.id, repetido: false };
+}
+
+export const RODADA_RESERVADA = "A rodada está reservada aguardando o pagamento: solte a reserva antes de mudar os itens.";
 
 type ItemAtual = { id: number; rodada_id: number; estado: string; removido: boolean; quantidade: number; observacao: string | null; produto_id: number; escolha: Record<string, unknown> };
 
@@ -633,10 +653,15 @@ async function enviarNaTransacao(
       ).rows[0]!;
       await sql`INSERT INTO pedido_rodada_evento (rodada_id, de, para, por) VALUES (${nova.id}, NULL, 'aberta', ${quem.usuarioId})`.execute(trx);
       await sql`
-        INSERT INTO pedido_item (rodada_id, produto_id, quantidade, escolha, observacao, origem, cliente, lancado_por, lancado_em, veio_de)
-        SELECT ${nova.id}, produto_id, quantidade, escolha, observacao, origem, cliente, lancado_por, lancado_em, id
+        INSERT INTO pedido_item (rodada_id, produto_id, quantidade, escolha, observacao, origem, cliente, lancado_por, sessao_id, lancado_em, veio_de)
+        SELECT ${nova.id}, produto_id, quantidade, escolha, observacao, origem, cliente, lancado_por, sessao_id, lancado_em, id
         FROM pedido_item WHERE id = ANY(${paraDepois}::int[]) ORDER BY id`.execute(trx);
     }
+    // RC-20: o celular cuja parte foi para a cozinha sai do "Encerrei" e pode pedir mais.
+    await sql`
+      INSERT INTO mesa_sessao_evento (sessao_id, tipo, por)
+      SELECT DISTINCT sessao_id, 'enviado', ${quem.usuarioId}::int FROM pedido_item
+      WHERE rodada_id = ${rodada.id} AND removido_em IS NULL AND sessao_id IS NOT NULL ORDER BY sessao_id`.execute(trx);
     const r = await resultadoGravado(trx, p.id, rodada.id);
     return { ...r, repetido: false };
   });
@@ -725,7 +750,7 @@ async function montarConsumo(trx: Banco, canal: "loja" | "delivery", itens: Item
 }
 
 /** A reserva ativa da rodada (trava a linha: converter, soltar e reservar não correm juntos). */
-async function reservaAtiva(trx: Banco, rodadaId: number): Promise<{ id: number; expiraEm: Date } | null> {
+export async function reservaAtiva(trx: Banco, rodadaId: number): Promise<{ id: number; expiraEm: Date } | null> {
   const r = await sql<{ id: number; expira_em: Date }>`
     SELECT r.id, r.expira_em FROM estoque_reserva r
     WHERE r.rodada_id = ${rodadaId} AND r.expira_em > clock_timestamp() AND NOT EXISTS (SELECT 1 FROM estoque_reserva_fim f WHERE f.reserva_id = r.id)

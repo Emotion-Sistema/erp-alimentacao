@@ -75,6 +75,12 @@ importers:
 
   apps/loja:
     dependencies:
+      '@erp/banco':
+        specifier: workspace:*
+        version: link:../../packages/banco
+      '@erp/dominio':
+        specifier: workspace:*
+        version: link:../../packages/dominio
       '@erp/interface':
         specifier: workspace:*
         version: link:../../packages/interface

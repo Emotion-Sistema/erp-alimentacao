@@ -60,6 +60,8 @@ await comoAdmin(async (c) => {
     GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO erp_app, erp_worker;
     REVOKE ALL ON migracao_aplicada FROM erp_app, erp_worker;
     -- Unidades padrão são fixas (decisão 0015): só migração muda o fator de kg ou litro.
-    REVOKE INSERT, UPDATE ON unidade_medida FROM erp_app, erp_worker;`);
+    REVOKE INSERT, UPDATE ON unidade_medida FROM erp_app, erp_worker;
+    -- Contador do limite de requisições da página pública (não é histórico): a loja limpa as janelas velhas.
+    GRANT DELETE ON limite_publico TO erp_app;`);
 });
 console.log("banco pronto: papéis, migrações e permissões conferidos.");
