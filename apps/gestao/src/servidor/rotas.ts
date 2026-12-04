@@ -159,7 +159,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import QRCode from "qrcode";
-import { cuidarDoCelular, desfazerToque, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
+import { abrirRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
 import {
   conferirOrigem,
   cookieApagado,
@@ -402,11 +402,35 @@ export const ticketsRecebidosEstacao = seguro(async (req) =>
 /** O que este tablet mostra: cartões, situação de cada item e o relógio do servidor. */
 export const producaoDaEstacao = seguro(async (req) => json(await filaDaTela(obterBanco(), tokenDaEstacao(req))));
 /** Fila, Iniciar ou Pronto (um item ou "tudo pronto"), em nome de quem está ativo no tablet. */
-export const tocarNaProducao = seguro(async (req) =>
-  json(await tocarItens(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 8 * 1024, "Itens inválidos."), { ip: ipDaRequisicao(req) })),
-);
+export const tocarNaProducao = seguro(async (req) => {
+  const r = await tocarItens(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 8 * 1024, "Itens inválidos."), { ip: ipDaRequisicao(req) });
+  // Ficou pronto: o aviso ao atendente sai na hora (o worker também confere a cada segundo).
+  if (r.mudados.length) await avisarRetiradasSemFalhar();
+  return json(r);
+});
 /** Elevador: Enviar o que está pronto do pedido. */
-export const enviarNoElevador = seguro(async (req) => json(await enviarPeloElevador(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 1024, "Pedido inválido."), { ip: ipDaRequisicao(req) })));
+export const enviarNoElevador = seguro(async (req) => {
+  const r = await enviarPeloElevador(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 1024, "Pedido inválido."), { ip: ipDaRequisicao(req) });
+  if (r.enviados.length) await avisarRetiradasSemFalhar();
+  return json(r);
+});
+
+/** O toque já foi gravado; se o aviso falhar aqui, o worker cria no próximo segundo. */
+async function avisarRetiradasSemFalhar() {
+  try {
+    await abrirRetiradas(obterBanco());
+  } catch {
+    /* o worker tenta de novo */
+  }
+}
+
+// ---------- aviso ao atendente, Peguei e Entregue (E15, decisão 0036) ----------
+
+export const comoReceber = seguro(async (req) => json(await escolherComoReceber(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Escolha inválida."))));
+export const verRetiradas = seguro(async (req) => json(await minhasRetiradas(obterBanco(), await ator(req))));
+export const pegueiRetirada = seguro(async (req) => json(await pegarRetirada(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Aviso inválido."))));
+export const entregueRetirada = seguro(async (req) => json(await entregarRetirada(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Aviso inválido."))));
+export const rodadaEntregue = seguro(async (req) => json(await marcarRodadaEntregue(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Pedido inválido."))));
 /** Desfazer o último toque (mesmo tablet, até 30 s). */
 export const desfazerNaProducao = seguro(async (req) => json(await desfazerToque(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 1024, "Toque inválido."), { ip: ipDaRequisicao(req) })));
 

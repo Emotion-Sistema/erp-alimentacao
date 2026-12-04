@@ -33,6 +33,8 @@ export type ItemDaComanda = {
   problema: string | null;
   /** Já enviado: em que pé está na produção (Na fila, Em preparo, Pronto...). Nulo: não passa pela produção. */
   producao: SituacaoNaProducao | null;
+  /** Ainda não enviado: as áreas da produção por onde passa (cozinha, cafeteria; combo pode ter as duas). */
+  areas: ("cozinha" | "cafeteria")[];
 };
 
 export type RodadaDaComanda = {
@@ -42,6 +44,12 @@ export type RodadaDaComanda = {
   enviadaEm: string | null;
   enviadaPor: string | null;
   itens: ItemDaComanda[];
+  /** Como o cliente quer receber, quando há mais de uma área (E15): tudo junto ou o que ficar pronto. */
+  receber: "junto" | "partes";
+  /** Enviada e já entregue na mesa (E15). */
+  entregue: boolean;
+  entregueEm: string | null;
+  entreguePor: string | null;
 };
 
 export type ComandaDoPedido = {

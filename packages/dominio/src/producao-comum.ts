@@ -117,3 +117,38 @@ export function resumoDaProducao(partes: Situacao[]): SituacaoNaProducao | null 
   const texto = s === "novo" ? "Enviado à cozinha" : NOME_DA_SITUACAO[s];
   return { situacao: s, texto };
 }
+
+// ---------------------------------------------------------------- aviso ao atendente (E15)
+
+export type ParteDaRetirada = "tudo" | "cozinha" | "cafeteria";
+export type LocalDeRetirada = "elevador" | "cozinha" | "cafeteria";
+export const NOME_DO_LOCAL_DE_RETIRADA: Record<LocalDeRetirada, string> = { elevador: "Elevador", cozinha: "Cozinha", cafeteria: "Cafeteria" };
+
+export type RetiradaNaTela = {
+  id: number;
+  pedidoId: number;
+  rodadaId: number;
+  rotulo: string;
+  parte: ParteDaRetirada;
+  locais: LocalDeRetirada[];
+  itens: { descricao: string; quantidade: number }[];
+  criadaEm: string;
+  /** É de quem enviou (eu) ou já subiu para todos. */
+  paraMim: boolean;
+  subiu: boolean;
+  /** Quem enviou (o primeiro a ser avisado). */
+  paraQuem: string;
+  pegouQuem: string | null;
+  pegouEm: string | null;
+};
+
+export type MinhasRetiradas = {
+  agora: string;
+  /** Prontas, esperando alguém buscar. */
+  aguardando: RetiradaNaTela[];
+  /** Eu peguei e ainda não marquei Entregue. */
+  aEntregar: RetiradaNaTela[];
+  /** O cargo pode tocar Peguei e Entregue (o supervisor só vê). */
+  podePegar: boolean;
+};
+
