@@ -195,3 +195,69 @@ export type ParteDoPagador = {
 };
 /** Pagador das linhas sem dono (lançadas sem cliente). */
 export const PAGADOR_DA_MESA = "Mesa";
+
+/** Quem pagou mais do que a parte dele (cancelamento ou desconto depois do pagamento): precisa de estorno. */
+export const pagouAMais = (pagadores: readonly ParteDoPagador[]) => pagadores.find((p) => p.saldoCentavos < 0) ?? null;
+
+/**
+ * Quanto cada pagador deve, em centavos exatos: as partes de cada item pela regra (sem regra: de quem
+ * pediu o item; sem dono: da "Mesa"); a regra da conta inteira reparte em partes iguais o que nenhuma
+ * regra de item cobre. Desconto e serviço repartidos na proporção dos itens. A soma das contas é sempre o
+ * total da mesa. Ordem dos pagadores: a da divisão, depois a de quem aparece primeiro na conta.
+ */
+export function partesPorPagador(
+  linhas: LinhaDaConta[],
+  divisao: RegraDeDivisao[] | null,
+  descontoCentavos: number,
+  servicoCentavos: number,
+  pagamentos: PagamentoDaConta[],
+): { pagadores: ParteDoPagador[]; semDono: number; revisar: boolean } {
+  // Nomes iguais sem diferença de maiúsculas ("ana" e "Ana") são a mesma pessoa; vale a primeira grafia.
+  const ordem: string[] = [];
+  const itens = new Map<string, number>();
+  const chaveDe = new Map<string, string>();
+  const nome = (q: string) => {
+    const k = q.trim().toLowerCase();
+    if (!chaveDe.has(k)) chaveDe.set(k, q.trim());
+    return chaveDe.get(k)!;
+  };
+  const somar = (q: string, c: number) => {
+    const quem = nome(q);
+    if (!itens.has(quem)) ordem.push(quem);
+    itens.set(quem, (itens.get(quem) ?? 0) + c);
+  };
+  for (const r of divisao ?? []) for (const q of r.pagadores) if (!itens.has(q)) somar(q, 0);
+  let revisar = false;
+  let semRegra = 0;
+  const regraDaConta = divisao?.find((r) => r.itemId === null) ?? null;
+  for (const l of linhas) {
+    const r = divisao?.find((x) => x.itemId === l.itemId);
+    if (!r) {
+      if (regraDaConta) semRegra += l.totalCentavos;
+      else somar(l.cliente ?? PAGADOR_DA_MESA, l.totalCentavos);
+      continue;
+    }
+    let pesos = r.modo === "iguais" ? r.pagadores.map(() => 1) : r.pesos!;
+    // Por valor que não fecha mais (item cancelado depois da divisão): vale em partes iguais.
+    if (r.modo === "valor" && pesos.reduce((a, b) => a + b, 0) !== l.totalCentavos) {
+      revisar = true;
+      pesos = r.pagadores.map(() => 1);
+    }
+    repartir(l.totalCentavos, pesos).forEach((c, i) => somar(r.pagadores[i]!, c));
+  }
+  if (regraDaConta) repartir(semRegra, regraDaConta.pagadores.map(() => 1)).forEach((c, i) => somar(regraDaConta.pagadores[i]!, c));
+  // Quem pagou continua na lista mesmo se a parte dele sumiu (item cancelado): o saldo negativo aparece.
+  for (const pg of pagamentos) if (pg.pagador && !pg.estorno) somar(pg.pagador, 0);
+  const nomes = ordem.filter((q) => (itens.get(q) ?? 0) > 0 || pagamentos.some((p) => p.pagador !== null && nome(p.pagador) === q && !p.estorno));
+  const base = nomes.map((q) => itens.get(q) ?? 0);
+  const total = base.reduce((a, b) => a + b, 0);
+  const descontos = total > 0 ? repartir(descontoCentavos, base) : base.map(() => 0);
+  const servicos = total > 0 ? repartir(servicoCentavos, base.map((b, i) => b - descontos[i]!)) : base.map(() => 0);
+  const pagoDe = (q: string) => pagamentos.filter((p) => p.pagador !== null && nome(p.pagador) === q && !p.estorno).reduce((t, p) => t + p.valorCentavos, 0);
+  const pagadores = nomes.map((q, i) => {
+    const t = base[i]! - descontos[i]! + servicos[i]!;
+    return { pagador: q, itensCentavos: base[i]!, descontoCentavos: descontos[i]!, servicoCentavos: servicos[i]!, totalCentavos: t, pagoCentavos: pagoDe(q), saldoCentavos: t - pagoDe(q) };
+  });
+  const semDono = pagamentos.filter((p) => !p.estorno && p.pagador === null).reduce((t, p) => t + p.valorCentavos, 0);
+  return { pagadores, semDono, revisar };
+}

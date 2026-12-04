@@ -109,7 +109,9 @@ cheia); "Conta pedida" lembrada na tela do atendente depois de recarregar (o ser
 
 ## Decisão: parte 3, dividir a conta (migração 0046; RC-20 §5b)
 19. **Quem paga:** sem divisão, cada item é de quem o pediu (o nome do cliente no item: o do QR ou o que
-    o atendente marcou); item sem dono é da "Mesa". O caixa e o atendente dividem direto (sem aceite).
+    o atendente marcou); item sem dono é da "Mesa" (nome reservado). Nomes iguais sem diferença de
+    maiúsculas ("ana" e "Ana") são a mesma pessoa. Por enquanto só o caixa divide (a resposta traz os
+    pagamentos); o atendente divide quando tiver a tela dele, com resposta só de "quem paga quanto".
 20. **Como divide:** cada item entre quem for escolhido, em partes iguais, por porcentagem ou por valor; e
     a conta inteira (o que nenhuma regra de item cobre) em partes iguais. Uma divisão nova substitui a
     anterior (versões; nada se apaga). Na tela do caixa: "A conta em partes iguais" e "Cada item entre
@@ -120,17 +122,24 @@ cheia); "Conta pedida" lembrada na tela do atendente depois de recarregar (o ser
     A soma das partes é sempre o item e a soma das contas é sempre o total (testado com milhares de
     combinações aleatórias). O banco recusa porcentagem que não soma 100%, valor que não fecha o item,
     pessoa repetida e item de outro pedido.
-22. **Receber de cada um:** o pagamento pode dizer de quem é; não passa do que falta para aquela pessoa.
-    **Parte paga não diminui:** uma nova divisão não pode deixar quem já pagou com parte menor do que
-    pagou. Item cancelado depois de uma divisão por valor: vale em partes iguais e a tela pede para
+22. **Receber de cada um:** com a conta dividida, o pagamento diz de quem é (obrigatório) e não passa do
+    que falta para aquela pessoa; pago sem dono (antes de dividir) aparece em destaque na tela.
+    **Parte paga não diminui:** nenhuma ação (nova divisão, cancelar item, desconto) pode deixar quem já
+    pagou com parte menor do que pagou; quem pagou continua na lista mesmo se a parte dele sumir. Para
+    mudar, o caixa estorna o pagamento antes. A tela mostra cada parte antes de confirmar. Item cancelado depois de uma divisão por valor: vale em partes iguais e a tela pede para
     dividir de novo. Conta paga não se divide.
-23. **Celular (QR):** com a conta dividida, "minha conta" mostra a parte da pessoa na divisão.
+23. **Celular (QR):** com a conta dividida, "minha conta" mostra a parte da pessoa na divisão mais o que
+    ela marcou e não enviou (quem não está na divisão continua vendo os próprios itens). Sem divisão, uma
+    consulta só a mais.
 
 ### Fica para depois (parte 3)
 Dividir pelo celular do cliente com o aceite dos outros (RC-20 §5b, critério 3; hoje o atendente e o
 caixa dividem); porcentagem e valor na tela; "juntar" clientes numa conta só é feito escolhendo a mesma
 pessoa nos itens; desconto de cortesia de um item fica repartido na proporção de todos (não só de quem
-consumiu o item).
+consumiu o item); escolher quem paga pela lista de clientes da mesa (hoje é por nome; dois clientes
+do QR com o mesmo nome viram uma pessoa só); o resto dos centavos vai para os primeiros da lista na
+ordem em que o caixa os lista (não gira entre itens). Produto: a rota `/api/estacao/tickets` (fila das
+telas, 200 por vez, mais antigos primeiro) não filtra pelos tipos da tela; a tela real usa outra rota.
 
 ## Alternativas descartadas
 - Fechamento só na E18 (sessão sem fechar na E17): o caixa não poderia abrir no dia seguinte e a

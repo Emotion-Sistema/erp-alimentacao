@@ -248,11 +248,16 @@ export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknow
       mudou: r.previsao!.piorou,
     }));
   let meuTotal = [...naComanda, ...naCozinha].filter((i) => i.meu).reduce((t, i) => t + (i.totalCentavos ?? 0), 0);
-  // Conta dividida (RC-20 §5b): o celular mostra a parte dele na divisão (do que já foi para a cozinha).
-  const conta = await calcularConta(db, pedidoId);
-  const rotuloEu = eu?.rotulo ?? rotuloDoCliente(s);
-  const minhaParte = conta.divisao ? conta.pagadores.find((x) => x.pagador === rotuloEu) : undefined;
-  if (conta.divisao) meuTotal = minhaParte?.totalCentavos ?? 0;
+  // Conta dividida (RC-20 §5b): o celular mostra a parte dele na divisão do que foi para a cozinha, mais o
+  // que ele marcou e ainda não foi. Uma consulta só quando não há divisão (o celular pergunta a cada 2 s).
+  const dividida = (await sql`SELECT 1 FROM pedido_divisao WHERE pedido_id = ${pedidoId} LIMIT 1`.execute(db)).rows.length > 0;
+  if (dividida) {
+    const conta = await calcularConta(db, pedidoId);
+    const rotuloEu = (eu?.rotulo ?? rotuloDoCliente(s)).toLowerCase();
+    const minhaParte = conta.pagadores.find((x) => x.pagador.toLowerCase() === rotuloEu);
+    // Quem não está na divisão (o caixa usou outro nome) continua vendo os próprios itens.
+    if (minhaParte) meuTotal = minhaParte.totalCentavos + naComanda.filter((i) => i.meu).reduce((t, i) => t + (i.totalCentavos ?? 0), 0);
+  }
   return {
     mesa: m.nome,
     aberta: true,

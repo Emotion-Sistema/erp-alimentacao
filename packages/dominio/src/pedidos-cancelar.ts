@@ -26,7 +26,7 @@ import { NOME_DO_MOTIVO, TIPOS_DE_MOTIVO } from "./pedidos-comum";
 import { pode } from "./permissoes";
 import { pedidoFechado, contaQuitada } from "./pedidos";
 import { calcularConta } from "./caixa-conta";
-import { reais } from "./caixa-comum";
+import { pagouAMais, reais } from "./caixa-comum";
 import { exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
@@ -170,6 +170,9 @@ async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Pro
     const conta = await calcularConta(trx, ped.id);
     if (conta.saldoCentavos < 0)
       throw new ErroDeRegra("conflito", `Já foram pagos ${reais(conta.pagoCentavos)} desta conta: o caixa precisa estornar um pagamento antes de tirar este item.`);
+    // Conta dividida: quem já pagou a parte dele não pode ficar com parte menor do que pagou.
+    const aMais = pagouAMais(conta.pagadores);
+    if (aMais) throw new ErroDeRegra("conflito", `${aMais.pagador} já pagou ${reais(aMais.pagoCentavos)}: o caixa precisa estornar o pagamento dele antes de tirar este item.`);
     return { cancelamentoId: c.id, pedidoItemId: item.id, quantidade: q, materialServe: d.materialServe, movimentoId, repetido: false };
   });
 }

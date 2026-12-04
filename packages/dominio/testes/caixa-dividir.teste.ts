@@ -9,6 +9,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   ErroDeRegra,
+  aplicarDesconto,
+  entrarNaMesa,
+  gerarQrDaMesa,
+  verMesaPublica,
   SENHA_DE_TESTE,
   abrirCaixa,
   abrirPedido,
@@ -156,7 +160,7 @@ describe("dividir a conta (banco real)", () => {
 
   it("a porção no meio, cada um o seu lanche; e o resto da conta em partes iguais", async () => {
     const { pedidoId, itemIds } = await pedidoEnviado([{ preco: 2000, cliente: "Ana" }, { preco: 1500, cliente: "Beto" }, { preco: 2999 }]);
-    let c = await dividirConta(db, atendente, { pedidoId, regras: [{ itemId: itemIds[2]!, modo: "iguais", pagadores: ["Ana", "Beto"], pesos: null }], chave: ch() });
+    let c = await dividirConta(db, caixa, { pedidoId, regras: [{ itemId: itemIds[2]!, modo: "iguais", pagadores: ["Ana", "Beto"], pesos: null }], chave: ch() });
     expect(Object.fromEntries(c.pagadores.map((p) => [p.pagador, p.totalCentavos]))).toEqual({ Ana: 3500, Beto: 2999 });
     // Conta inteira em 3 partes iguais (6.499 = 2.167 + 2.166 + 2.166).
     c = await dividirConta(db, caixa, { pedidoId, regras: [{ itemId: null, modo: "iguais", pagadores: ["Ana", "Beto", "Caio"], pesos: null }], chave: ch() });
@@ -205,7 +209,7 @@ describe("dividir a conta (banco real)", () => {
   it("dois aparelhos dividindo e o caixa recebendo ao mesmo tempo: sem parte perdida, sem cobrança dupla", async () => {
     const { pedidoId, itemIds } = await pedidoEnviado([{ preco: 3000, cliente: "Ana" }, { preco: 3001 }]);
     await Promise.allSettled([
-      dividirConta(db, atendente, { pedidoId, regras: [{ itemId: itemIds[1]!, modo: "iguais", pagadores: ["Ana", "Beto"], pesos: null }], chave: ch() }),
+      dividirConta(db, caixa, { pedidoId, regras: [{ itemId: itemIds[1]!, modo: "iguais", pagadores: ["Ana", "Beto"], pesos: null }], chave: ch() }),
       dividirConta(db, caixa, { pedidoId, regras: [{ itemId: null, modo: "iguais", pagadores: ["Ana", "Beto", "Caio"], pesos: null }], chave: ch() }),
       receberPagamento(db, caixa, { pedidoId, forma: "pix", valorCentavos: 1000, pagador: "Ana", chave: ch() }),
     ]);
@@ -223,7 +227,68 @@ describe("dividir a conta (banco real)", () => {
     expect((await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_divisao WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.n).toBe("1");
     const cozinheira = await atorDoCargo(db, "cozinheira");
     expect((await erroDe(dividirConta(db, cozinheira, { ...d, chave: ch() }))).codigo).toBe("sem_permissao");
+    // O atendente ainda não divide (a resposta traz os pagamentos do caixa; decisão 0038).
+    expect((await erroDe(dividirConta(db, atendente, { ...d, chave: ch() }))).codigo).toBe("sem_permissao");
     await expect(sql`DELETE FROM pedido_divisao_regra`.execute(db)).rejects.toThrow();
     await expect(sql`UPDATE pedido_divisao SET em = now()`.execute(db)).rejects.toThrow();
+  });
+
+  it("parte paga não diminui também ao cancelar item ou dar desconto depois", async () => {
+    const sup = `div.sup.${sufixo}`;
+    await criarUsuario(db, gerente, { nome: `Sup div ${sufixo}`, login: sup, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    const cancelar = (pedidoId: number, itemId: number) =>
+      cancelarItemEnviado(db, gerente, { pedidoId, pedidoItemId: itemId, quantidade: 1, materialServe: false, motivoTipo: "outro", motivo: "Desistiu", chave: ch() });
+    // Por valor: Ana R$ 20, Beto R$ 10; Ana paga; cancelar 1 unidade deixaria Ana com R$ 10.
+    const a = await pedidoEnviado([{ preco: 1000, quantidade: 3 }]);
+    await dividirConta(db, caixa, { pedidoId: a.pedidoId, regras: [{ itemId: a.itemIds[0]!, modo: "valor", pagadores: ["Ana", "Beto"], pesos: [2000, 1000] }], chave: ch() });
+    await receberPagamento(db, caixa, { pedidoId: a.pedidoId, forma: "pix", valorCentavos: 2000, pagador: "Ana", chave: ch() });
+    expect((await erroDe(cancelar(a.pedidoId, a.itemIds[0]!))).message).toMatch(/Ana já pagou R\$ 20,00/);
+    // Sem divisão: Ana paga o item dela; cancelar o item dela é recusado (o dinheiro não vira do Beto).
+    const b = await pedidoEnviado([{ preco: 3000, cliente: "Ana" }, { preco: 4000, cliente: "Beto" }]);
+    await receberPagamento(db, caixa, { pedidoId: b.pedidoId, forma: "pix", valorCentavos: 3000, pagador: "Ana", chave: ch() });
+    expect((await erroDe(cancelar(b.pedidoId, b.itemIds[0]!))).message).toMatch(/Ana já pagou/);
+    // Desconto que deixaria Ana abaixo do que pagou: recusado.
+    expect(
+      (await erroDe(aplicarDesconto(db, caixa, { pedidoId: b.pedidoId, tipo: "porcento", porcento: 50, motivo: "Casa", autorizacao: { login: sup, senha: SENHA_DE_TESTE }, chave: ch() }))).message,
+    ).toMatch(/Ana já pagou/);
+    expect((await calcularConta(db, b.pedidoId)).pagadores.every((p) => p.saldoCentavos >= 0)).toBe(true);
+  });
+
+  it("conta dividida pede de quem é o pagamento; nomes iguais sem diferença de maiúsculas; Mesa é reservado", async () => {
+    const { pedidoId, itemIds } = await pedidoEnviado([{ preco: 1000, cliente: "ana" }, { preco: 1000 }]);
+    await dividirConta(db, caixa, { pedidoId, regras: [{ itemId: itemIds[1]!, modo: "iguais", pagadores: ["Ana", "Beto"], pesos: null }], chave: ch() });
+    expect(await partes(pedidoId)).toEqual({ Ana: 1500, Beto: 500 });
+    expect((await erroDe(receberPagamento(db, caixa, { pedidoId, forma: "pix", valorCentavos: 100, chave: ch() }))).message).toMatch(/diga de quem/);
+    const c = await receberPagamento(db, caixa, { pedidoId, forma: "pix", valorCentavos: 1500, pagador: "ANA", chave: ch() });
+    expect(c.pagadores.find((p) => p.pagador === "Ana")!.saldoCentavos).toBe(0);
+    expect((await erroDe(dividirConta(db, caixa, { pedidoId, regras: [{ itemId: itemIds[1]!, modo: "iguais", pagadores: ["Mesa", "Beto"], pesos: null }], chave: ch() }))).message).toMatch(/reservado/);
+  });
+
+  it("pagamento da Ana ao mesmo tempo que uma divisão que reduz a parte dela: nunca fica parte menor que o pago", async () => {
+    const { pedidoId, itemIds } = await pedidoEnviado([{ preco: 3000 }]);
+    await dividirConta(db, caixa, { pedidoId, regras: [{ itemId: itemIds[0]!, modo: "iguais", pagadores: ["Ana", "Beto"], pesos: null }], chave: ch() });
+    await Promise.allSettled([
+      receberPagamento(db, caixa, { pedidoId, forma: "pix", valorCentavos: 1500, pagador: "Ana", chave: ch() }),
+      dividirConta(db, caixa, { pedidoId, regras: [{ itemId: itemIds[0]!, modo: "valor", pagadores: ["Ana", "Beto"], pesos: [500, 2500] }], chave: ch() }),
+    ]);
+    const c = await calcularConta(db, pedidoId);
+    expect(c.pagadores.every((p) => p.saldoCentavos >= 0)).toBe(true);
+  });
+
+  it("o celular mostra a parte da pessoa na divisão", async () => {
+    const supervisor = await atorDoCargo(db, "supervisor");
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por)
+      SELECT p.id, 'fechado', ${gerente.usuarioId} FROM pedido p WHERE p.mesa = 'm6' AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(db);
+    const codigo = (await gerarQrDaMesa(db, supervisor, { mesa: "m6" })).codigo;
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m6" });
+    const { segredo } = await entrarNaMesa(db, codigo, { nome: "Ana" });
+    const p = await salvarProduto(db, gerente, { nome: `Mesa div ${sufixo}`, categoriaId: cat, precoCentavos: 2999, tipoProducaoId: tipo, tempoPreparoMin: 5 });
+    const { rodadaId, itemId } = await lancarItem(db, atendente, { pedidoId, produtoId: p.id, quantidade: 1 });
+    await enviarRodada(db, atendente, { pedidoId, rodadaId });
+    const antes = await verMesaPublica(db, codigo, segredo);
+    expect(antes.meuTotalCentavos).toBe(0);
+    await dividirConta(db, caixa, { pedidoId, regras: [{ itemId, modo: "iguais", pagadores: ["Ana", "Beto"], pesos: null }], chave: ch() });
+    const c = await calcularConta(db, pedidoId);
+    expect((await verMesaPublica(db, codigo, segredo)).meuTotalCentavos).toBe(c.pagadores.find((x) => x.pagador === "Ana")!.totalCentavos);
   });
 });
