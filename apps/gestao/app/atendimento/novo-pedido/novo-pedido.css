@@ -158,3 +158,11 @@
 .np-conferir li { display: grid; gap: var(--espaco-1); }
 .np-conferir span { font-size: 1rem; color: var(--cor-texto-suave); }
 .np-conferir__total { margin: 0; font-size: 1.25rem; font-weight: var(--peso-forte); }
+
+/* E15: entrega da rodada e como o cliente quer receber */
+.np-rodada__entregue { margin: 0 0 var(--espaco-2); font-size: var(--texto-pequeno); font-weight: var(--peso-forte); color: var(--selo-sucesso-texto); }
+.np-rodada__entrega { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); margin-bottom: var(--espaco-2); }
+.np-rodada__entrega .erp-botao { margin-left: auto; }
+.np-receber { display: grid; gap: var(--espaco-2); padding: var(--espaco-3); border: 1px solid var(--cor-borda-suave); border-radius: var(--raio); background: var(--cor-superficie); }
+.np-receber__texto { font-size: var(--texto-pequeno); font-weight: var(--peso-forte); }
+.np-rodada__confirmar { display: grid; gap: var(--espaco-2); width: 100%; }

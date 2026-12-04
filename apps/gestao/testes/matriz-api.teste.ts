@@ -76,6 +76,12 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/pedidos/comanda", acao: "pedidos.lancar", ou: ["pedidos.ver_todos"], chamar: (c) => r.verComanda(req(`/api/pedidos/comanda?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "GET", caminho: "/api/pedidos/mesa", acao: "pedidos.lancar", ou: ["pedidos.ver_todos"], chamar: (c) => r.verPedidoDaMesa(req("/api/pedidos/mesa?codigo=m1", "GET", c)) },
   { metodo: "GET", caminho: "/api/pedidos/mesas", acao: "pedidos.lancar", ou: ["pedidos.ver_todos"], chamar: (c) => r.verMesasOcupadas(req("/api/pedidos/mesas", "GET", c)) },
+  // E15: como receber, aviso ao atendente, Peguei e Entregue.
+  { metodo: "POST", caminho: "/api/pedidos/receber", acao: "pedidos.lancar", chamar: (c) => r.comoReceber(req("/api/pedidos/receber", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/pedidos/entregue", acao: "pedidos.marcar_entregue", chamar: (c) => r.rodadaEntregue(req("/api/pedidos/entregue", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/retiradas", acao: "pedidos.lancar", chamar: (c) => r.verRetiradas(req("/api/retiradas", "GET", c)) },
+  { metodo: "POST", caminho: "/api/retiradas/peguei", acao: "pedidos.marcar_entregue", chamar: (c) => r.pegueiRetirada(req("/api/retiradas/peguei", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/retiradas/entregue", acao: "pedidos.marcar_entregue", chamar: (c) => r.entregueRetirada(req("/api/retiradas/entregue", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/itens", acao: "pedidos.lancar", chamar: (c) => r.lancarItemNoPedido(req("/api/pedidos/itens", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/itens/mudar", acao: "pedidos.lancar", chamar: (c) => r.mudarItemDoPedido(req("/api/pedidos/itens/mudar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/itens/tirar", acao: "pedidos.lancar", chamar: (c) => r.tirarItemDoPedido(req("/api/pedidos/itens/tirar", "POST", c, {})) },

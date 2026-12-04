@@ -13,7 +13,7 @@
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
-import { avisarParados, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, subirAvisosNaoVistos } from "@erp/dominio";
+import { abrirRetiradas, avisarParados, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -82,6 +82,11 @@ async function voltaDaEntrega() {
     if (r.repetidos + r.alertados > 0) log("info", "tickets sem confirmação da tela", r);
     const p = await avisarParados(db);
     if (p.avisados > 0) log("info", "pedidos parados avisados ao supervisor", p);
+    // Desfeito na produção sai da faixa; pronto vira aviso; sem Peguei em 60 s sobe para todos.
+    const re = await revisarRetiradas(db);
+    const ab = await abrirRetiradas(db);
+    const su = await subirRetiradas(db);
+    if (re.desfeitas + ab.abertas + su.subiram > 0) log("info", "avisos de retirada", { ...re, ...ab, ...su });
   } catch (erro) {
     const texto = erro instanceof Error ? erro.message : String(erro);
     if (texto !== ultimoErro.texto || Date.now() - ultimoErro.em > 60_000) {

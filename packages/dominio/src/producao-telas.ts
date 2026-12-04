@@ -176,13 +176,13 @@ function quantasValem(l: Pick<LinhaDoItem, "quantidade" | "pedido_qtd" | "tirada
   return Math.ceil((l.quantidade * resta) / l.pedido_qtd);
 }
 
-function rotuloDoPedido(l: Pick<LinhaDoItem, "tipo_pedido" | "mesa" | "nome" | "pedido_id">, mesas: Map<string, string>): string {
+export function rotuloDoPedido(l: Pick<LinhaDoItem, "tipo_pedido" | "mesa" | "nome" | "pedido_id">, mesas: Map<string, string>): string {
   if (l.tipo_pedido === "mesa") return (l.mesa && mesas.get(l.mesa)) || "Mesa";
   const tipo = l.tipo_pedido === "balcao" ? "Balcão" : "Retirada";
   return l.nome ? `${tipo}: ${l.nome}` : `${tipo} ${l.pedido_id}`;
 }
 
-async function nomesDasMesas(db: Banco, unidadeId: number): Promise<Map<string, string>> {
+export async function nomesDasMesas(db: Banco, unidadeId: number): Promise<Map<string, string>> {
   return new Map(aplicarNumeros(await numerosGravados(db, unidadeId)).map((m) => [m.codigo, nomeDaMesa(m)]));
 }
 

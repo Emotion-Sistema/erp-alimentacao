@@ -8,6 +8,7 @@
  * ficha nem estoque: só o que a comanda mostra.
  */
 import { situacoesDoPedido } from "./producao-telas";
+import { entregasDoPedido, modoDaRodada } from "./retiradas";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
@@ -105,12 +106,17 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
   const linhasDaConta: { precoCentavos: number; quantidade: number }[] = [];
   const saida: RodadaDaComanda[] = [];
   const naProducao = rodadas.some((r) => r.estado === "enviada") ? await situacoesDoPedido(db, p.unidade_id, p.id) : new Map();
+  const entregas = rodadas.some((r) => r.estado === "enviada") ? await entregasDoPedido(db, p.id) : new Map();
+  const areaDoProduto = await areasDosProdutos(db, itens.map((i) => i.produto_id));
   for (const r of rodadas) {
     const lista: ItemDaComanda[] = [];
     for (const i of itens.filter((x) => x.rodada_id === r.id)) {
       let unitario = i.unitario_centavos;
       let detalhe = i.preco ? detalheDoPreco(i.preco) : [];
       let problema: string | null = null;
+      const areas = new Set<"cozinha" | "cafeteria">();
+      const area = areaDoProduto.get(i.produto_id);
+      if (area) areas.add(area);
       if (r.estado !== "enviada") {
         // Estimativa (o preço que vale é o do envio) e o que impediria o envio agora.
         try {
@@ -118,6 +124,7 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
           unitario = preco.unitarioCentavos;
           detalhe = detalheDoPreco(preco);
           problema = await impedimentoDeVenda(db, p.unidade_id, p.canal, [i.produto_id, ...preco.combo.map((c) => c.produtoId)]);
+          for (const a of (await areasDosProdutos(db, preco.combo.map((c) => c.produtoId))).values()) areas.add(a);
         } catch (e) {
           if (!(e instanceof ErroDeRegra)) throw e;
           unitario = null;
@@ -143,9 +150,22 @@ export async function montarComanda(db: Banco, quem: (Ator & { unidadeId: number
         totalCentavos: r.estado === "enviada" ? i.total_centavos : unitario === null ? null : unitario * i.quantidade,
         problema,
         producao: r.estado === "enviada" ? (naProducao.get(i.id) ?? null) : null,
+        areas: [...areas].sort(),
       });
     }
-    saida.push({ id: r.id, numero: r.numero, estado: r.estado, enviadaEm: r.enviada_em?.toISOString() ?? null, enviadaPor: r.enviada_por, itens: lista });
+    const entrega = entregas.get(r.id);
+    saida.push({
+      id: r.id,
+      numero: r.numero,
+      estado: r.estado,
+      enviadaEm: r.enviada_em?.toISOString() ?? null,
+      enviadaPor: r.enviada_por,
+      itens: lista,
+      receber: entrega?.modo ?? (r.estado === "enviada" ? "junto" : await modoDaRodada(db, r.id)),
+      entregue: entrega?.entregue ?? false,
+      entregueEm: entrega?.entregueEm ?? null,
+      entreguePor: entrega?.entreguePor ?? null,
+    });
   }
   const mesas = p.mesa ? await mesasPorCodigo(db, p.unidade_id) : null;
   return {
@@ -290,4 +310,12 @@ export async function clientesDaComanda(db: Banco, pedidoId: number): Promise<Cl
     encerrou: x.ultimo === "encerrou",
     chamou: x.chamado,
   }));
+}
+
+/** Área da produção de cada produto (sem tipo de produção: não passa pela produção). */
+async function areasDosProdutos(db: Banco, ids: number[]): Promise<Map<number, "cozinha" | "cafeteria">> {
+  if (!ids.length) return new Map();
+  const r = await sql<{ id: number; area: "cozinha" | "cafeteria" }>`
+    SELECT p.id, t.area FROM produto p JOIN tipo_producao t ON t.id = p.tipo_producao_id WHERE p.id = ANY(${[...new Set(ids)]}::int[])`.execute(db);
+  return new Map(r.rows.map((x) => [x.id, x.area]));
 }

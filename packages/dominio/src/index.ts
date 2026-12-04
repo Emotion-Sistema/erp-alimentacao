@@ -57,3 +57,4 @@ export * from "./pedidos-consulta";
 export * from "./pedidos-alteracoes";
 export * from "./mesa-qr";
 export * from "./producao-telas";
+export * from "./retiradas";

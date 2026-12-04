@@ -27,6 +27,7 @@ export default async function Pagina({ searchParams }: { searchParams: Promise<{
         mesa={m ? { numero: m.numero, nome: nomeDaMesa(m), codigo: m.codigo } : null}
         pedidoInicial={pedido}
         podeVerFoto
+        podeEntregar={pode(ator.cargoAtivo, "pedidos.marcar_entregue")}
       />
     </Casca>
   );

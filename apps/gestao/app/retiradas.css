@@ -1,0 +1,44 @@
+/* Aviso de pedido pronto (E15, decisão 0036): faixa fixa no topo e janela do aviso.
+ * Só variáveis do tema. Fica fora de qualquer layout: aparece em todas as telas do atendente. */
+
+.retiradas {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-4);
+  padding: var(--espaco-2) var(--espaco-4);
+  background: var(--cor-ouro); color: var(--cor-ouro-texto);
+  border-top: 1px solid var(--cor-linha);
+}
+.retiradas__grupo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.retiradas__rotulo { font-size: var(--texto-pequeno); font-weight: var(--peso-forte); margin-right: var(--espaco-1); }
+.retiradas__chip {
+  display: inline-flex; align-items: center; min-height: var(--alvo-controle, 44px); padding: 0 var(--espaco-3);
+  border: 1px solid var(--cor-borda); border-radius: 999px; background: var(--cor-cartao); color: var(--cor-texto);
+  font: inherit; font-weight: var(--peso-forte); cursor: pointer; overflow-wrap: anywhere;
+}
+.retiradas__chip:hover { background: var(--cor-superficie); }
+.retiradas__chip:focus-visible { outline: 3px solid var(--cor-primaria); outline-offset: 2px; }
+.retiradas__chip[data-subiu] { border-color: var(--cor-perigo); color: var(--cor-perigo); }
+.retiradas__chip--meu { background: var(--cor-faixa-escura); color: var(--cor-faixa-escura-texto); border-color: var(--cor-faixa-escura); }
+.retiradas__chip--meu:hover { background: var(--cor-faixa-escura); color: var(--cor-faixa-escura-texto); opacity: 0.9; }
+
+.retiradas__janela {
+  margin: auto; padding: 0; width: min(32rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); max-height: min(90dvh, 44rem);
+  border: 1px solid var(--cor-borda-suave); border-radius: var(--raio-grande); overflow: auto;
+  background: var(--cor-cartao); color: var(--cor-texto); box-shadow: var(--sombra-3);
+}
+.retiradas__janela::backdrop { background: color-mix(in srgb, var(--cor-texto) 45%, transparent); }
+.retiradas__titulo {
+  margin: 0; padding: var(--espaco-4) var(--espaco-5) var(--espaco-3); font-size: var(--tamanho-titulo); overflow-wrap: anywhere;
+  background: linear-gradient(90deg, var(--cor-ambar), var(--cor-marca) 55%, var(--cor-primaria)) top / 100% 4px no-repeat, var(--cor-cartao);
+  border-bottom: 1px solid var(--cor-borda-suave);
+}
+.retiradas__corpo { display: grid; gap: var(--espaco-3); padding: var(--espaco-4) var(--espaco-5) var(--espaco-5); }
+.retiradas__onde { margin: 0; font-size: var(--texto-grande); }
+.retiradas__itens { margin: 0; padding-left: var(--espaco-5); display: grid; gap: var(--espaco-1); }
+.retiradas__nota { margin: 0; color: var(--cor-texto-suave); font-size: var(--texto-pequeno); }
+.retiradas__acoes { display: flex; flex-wrap: wrap; gap: var(--espaco-3); }
+.retiradas__acoes .erp-botao { flex: 1 1 10rem; min-height: 56px; font-size: var(--texto-grande); }
+
+@media (max-width: 40rem) {
+  .retiradas__janela { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; border: 0; }
+}
+.retiradas--recado { background: var(--cor-cartao); color: var(--cor-perigo); font-weight: var(--peso-forte); border-top: 1px solid var(--cor-borda-suave); }

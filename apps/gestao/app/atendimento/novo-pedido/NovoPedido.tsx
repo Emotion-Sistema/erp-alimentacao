@@ -55,11 +55,14 @@ export function NovoPedido({
   mesa,
   pedidoInicial,
   podeVerFoto,
+  podeEntregar = false,
 }: {
   mesa: { numero: number; nome: string; codigo: string } | null;
   /** Pedido aberto vindo da lista (?pedido=N). */
   pedidoInicial: number | null;
   podeVerFoto: boolean;
+  /** O cargo marca Entregue (atendente; o supervisor só lança). */
+  podeEntregar?: boolean;
 }) {
   const [cardapio, setCardapio] = useState<ItemDoCardapio[] | null>(null);
   const [erroCardapio, setErroCardapio] = useState("");
@@ -83,6 +86,8 @@ export function NovoPedido({
   const [alterando, setAlterando] = useState<{ item: ItemDaComanda; chave: string } | null>(null);
   const [erroAlterar, setErroAlterar] = useState("");
   const [desistindo, setDesistindo] = useState(false);
+  /** Rodada em que o atendente tocou "Marcar entregue" e falta confirmar (um toque por engano cancela o aviso). */
+  const [confirmandoEntrega, setConfirmandoEntrega] = useState<number | null>(null);
   /** Itens de cliente que ainda está marcando pelo QR que o atendente marcou para ir agora. */
   const [agoraMesmo, setAgoraMesmo] = useState<Set<number>>(new Set());
   const [conferindo, setConferindo] = useState<number | null>(null);
@@ -313,6 +318,26 @@ export function NovoPedido({
     });
   }
 
+  /** Como o cliente quer receber (E15): a pergunta só aparece quando o envio vai para mais de uma área. */
+  const variasAreas = new Set(vaoAgora.flatMap((i) => i.areas)).size > 1;
+  async function comoReceber(modo: "junto" | "partes") {
+    if (!aberta || pedidoId === null || aberta.receber === modo) return;
+    await executar(async () => {
+      const r = await chamar("/api/pedidos/receber", "POST", { pedidoId, rodadaId: aberta.id, modo });
+      await recarregar(pedidoId);
+      return r.ok ? null : r.mensagem;
+    });
+  }
+  async function marcarEntregue(rodadaId: number) {
+    if (pedidoId === null) return;
+    await executar(async () => {
+      const r = await chamar("/api/pedidos/entregue", "POST", { pedidoId, rodadaId });
+      setConfirmandoEntrega(null);
+      await recarregar(pedidoId);
+      return r.ok ? null : r.mensagem;
+    });
+  }
+
   const totalAgora = vaoAgora.reduce((s, i) => s + (i.totalCentavos ?? 0), 0);
   const quantosAgora = vaoAgora.reduce((s, i) => s + i.quantidade, 0);
   const parcial = vaoAgora.length > 0 && vaoAgora.length < naComanda.length;
@@ -442,6 +467,34 @@ export function NovoPedido({
                 <Icone nome="ok" />
                 Na cozinha desde {hora(r.enviadaEm!)}
               </h2>
+              {r.entregue ? (
+                <p className="np-rodada__entregue" data-testid="rodada-entregue">
+                  Entregue às {hora(r.entregueEm!)}
+                  {r.entreguePor ? ` por ${r.entreguePor}` : ""}
+                </p>
+              ) : (
+                <div className="np-rodada__entrega">
+                  {r.receber === "partes" && <span className="np-item__detalhe">O que ficar pronto, pode trazer</span>}
+                  {podeEntregar && !fechado && confirmandoEntrega !== r.id && (
+                    <Botao variante="secundario" disabled={ocupado} onClick={() => setConfirmandoEntrega(r.id)} data-testid="marcar-entregue">
+                      Marcar entregue
+                    </Botao>
+                  )}
+                  {podeEntregar && !fechado && confirmandoEntrega === r.id && (
+                    <div className="np-rodada__confirmar" role="group" aria-label="Confirmar entrega">
+                      <span className="np-aviso">Já entregou tudo desta parte na mesa? Depois disso não sai aviso de pronto.</span>
+                      <div className="cadastros__botoes">
+                        <Botao type="button" variante="secundario" onClick={() => setConfirmandoEntrega(null)}>
+                          Não
+                        </Botao>
+                        <Botao type="button" disabled={ocupado} onClick={() => void marcarEntregue(r.id)} data-testid="confirmar-entregue">
+                          Sim, entregue
+                        </Botao>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               {r.itens.map((i) => (
                 <div key={i.id} className="np-item np-item--enviado" data-testid="item-enviado">
                   <b>
@@ -589,6 +642,19 @@ export function NovoPedido({
                 </Botao>
               </div>
             </form>
+          )}
+          {!liberar && !fechado && aberta && variasAreas && (
+            <div className="np-receber" role="group" aria-label="Como o cliente quer receber">
+              <span className="np-receber__texto">Vai para a cozinha e a cafeteria. Como o cliente quer receber?</span>
+              <div className="balcao-chips">
+                <button type="button" className="balcao-chip" aria-pressed={aberta.receber === "junto"} disabled={ocupado} onClick={() => void comoReceber("junto")}>
+                  Tudo junto
+                </button>
+                <button type="button" className="balcao-chip" aria-pressed={aberta.receber === "partes"} disabled={ocupado} onClick={() => void comoReceber("partes")}>
+                  O que ficar pronto, pode trazer
+                </button>
+              </div>
+            </div>
           )}
           {!liberar && (
             <Botao disabled={!podeEnviar} onClick={() => void enviar()} data-testid="enviar-cozinha">
