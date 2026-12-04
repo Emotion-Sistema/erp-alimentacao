@@ -135,3 +135,39 @@ test("o atendente pede a conta; o caixa recebe em dinheiro com troco e a conta f
   await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
   await caixa.context().close();
 });
+
+test("o caixa divide a conta em partes iguais e recebe a parte de cada um", async ({ page, browser }) => {
+  await entrar(page, "atendente");
+  await page.goto("/atendimento/novo-pedido");
+  await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
+  await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
+  const resposta = page.waitForResponse((r) => r.url().endsWith("/api/pedidos/enviar"));
+  await page.getByTestId("enviar-cozinha").click();
+  const pedidoId = ((await (await resposta).json()) as { pedidoId: number }).pedidoId;
+
+  const caixa = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  await entrar(caixa, "caixa");
+  const sit = await (await caixa.request.get("/api/caixa")).json();
+  if (!sit.sessao) {
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
+    expect(r.ok()).toBeTruthy();
+  }
+  await caixa.goto(`/caixa/receber?pedido=${pedidoId}`);
+  const janela = caixa.getByTestId("janela-conta");
+  await janela.getByTestId("dividir").click();
+  await janela.getByTestId("confirmar-dividir").click();
+  await expect(janela.getByText("Conta dividida.")).toBeVisible();
+  const quem = janela.getByTestId("quem-paga");
+  await expect(quem).toContainText("Pessoa 1");
+  await expect(quem).toContainText("Pessoa 2");
+  for (const p of ["Pessoa 1", "Pessoa 2"]) {
+    await janela.getByRole("button", { name: `Receber de ${p}` }).click();
+    await expect(janela.getByRole("heading", { name: `Receber de ${p}` })).toBeVisible();
+    await janela.getByRole("button", { name: "Pix", exact: true }).click();
+    await janela.getByTestId("confirmar-receber").click();
+    if (p === "Pessoa 1") await expect(quem).toContainText("Parte paga.");
+  }
+  await expect(caixa.getByText(/conta paga/)).toBeVisible();
+  await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
+  await caixa.context().close();
+});

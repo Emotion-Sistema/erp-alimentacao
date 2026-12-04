@@ -102,6 +102,7 @@ export type PagamentoDaConta = {
   por: string;
   em: string;
   estorno: { motivo: string; autorizadoPor: string; por: string; em: string } | null;
+  pagador: string | null;
 };
 
 export type LinhaDaConta = { itemId: number; produto: string; quantidade: number; unitarioCentavos: number; totalCentavos: number; cliente: string | null };
@@ -126,6 +127,14 @@ export type ContaNoCaixa = {
   naoEnviados: number;
   fechado: boolean;
   contaPedidaEm: string | null;
+  /** Quem paga quanto (sem divisão gravada: cada item de quem o pediu; sem dono, da "Mesa"). */
+  pagadores: ParteDoPagador[];
+  /** A divisão gravada (nula: a de quem pediu cada item). */
+  divisao: RegraDeDivisao[] | null;
+  /** Pago sem dizer de quem (abate só o total da mesa). */
+  pagoSemDonoCentavos: number;
+  /** Alguma regra por valor deixou de fechar (item cancelado depois): vale em partes iguais; divida de novo. */
+  divisaoParaRevisar: boolean;
 };
 
 export type SituacaoNoPainel = "em_atendimento" | "conta_pedida" | "aguardando_pagamento" | "pago_aguardando_entrega";
@@ -143,3 +152,46 @@ export type ContaNoPainel = {
 
 /** Parte de um valor em centavos por porcentagem, arredondada (metade para cima). */
 export const parteEmCentavos = (centavos: number, porcento: number): number => Math.floor((centavos * porcento + 50) / 100);
+
+// ---------------------------------------------------------------- dividir a conta (parte 3; RC-20 §5b)
+
+/**
+ * Reparte `total` centavos pelos pesos (iguais: todos 1). Cada parte é o piso da sua fração e o que
+ * sobra vai um centavo de cada vez para os primeiros da lista (que tenham peso), numa ordem fixa. A soma
+ * das partes é sempre exatamente o total. Ex.: 2999 em 2 = [1500, 1499]; 1000 em 3 = [334, 333, 333].
+ */
+export function repartir(total: number, pesos: readonly number[]): number[] {
+  if (!Number.isSafeInteger(total) || total < 0) throw new Error("Total precisa ser inteiro e não negativo.");
+  if (pesos.length === 0 || pesos.some((p) => !Number.isSafeInteger(p) || p < 0)) throw new Error("Pesos inválidos.");
+  const soma = pesos.reduce((a, b) => a + b, 0);
+  if (soma === 0) {
+    if (total === 0) return pesos.map(() => 0);
+    throw new Error("Pesos somam zero.");
+  }
+  const t = BigInt(total);
+  const s = BigInt(soma);
+  const partes = pesos.map((p) => Number((t * BigInt(p)) / s));
+  let resto = total - partes.reduce((a, b) => a + b, 0);
+  for (let i = 0; resto > 0; i = (i + 1) % pesos.length) {
+    if (pesos[i]! > 0) {
+      partes[i]!++;
+      resto--;
+    }
+  }
+  return partes;
+}
+
+export type ModoDeDividir = "iguais" | "porcento" | "valor";
+/** Regra de divisão: de um item (itemId) ou da conta inteira (itemId nulo, só "iguais"). */
+export type RegraDeDivisao = { itemId: number | null; modo: ModoDeDividir; pagadores: string[]; pesos: number[] | null };
+export type ParteDoPagador = {
+  pagador: string;
+  itensCentavos: number;
+  descontoCentavos: number;
+  servicoCentavos: number;
+  totalCentavos: number;
+  pagoCentavos: number;
+  saldoCentavos: number;
+};
+/** Pagador das linhas sem dono (lançadas sem cliente). */
+export const PAGADOR_DA_MESA = "Mesa";

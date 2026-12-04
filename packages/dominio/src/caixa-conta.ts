@@ -21,8 +21,12 @@ import { conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa"
 import {
   FORMAS_DA_MAQUININHA,
   FORMAS_DE_PAGAMENTO,
+  PAGADOR_DA_MESA,
   parteEmCentavos,
   reais,
+  repartir,
+  type ParteDoPagador,
+  type RegraDeDivisao,
   type ContaNoCaixa,
   type ContaNoPainel,
   type DescontoDaConta,
@@ -34,6 +38,7 @@ import { ErroDeRegra } from "./erros";
 import { contaQuitada } from "./pedidos";
 import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
 import { entregasDoPedido } from "./retiradas";
+import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
@@ -110,6 +115,8 @@ export async function calcularConta(db: Banco, pedidoId: number): Promise<ContaN
     ).rows[0]!.n,
   );
   const pedida = (await sql<{ em: Date }>`SELECT em FROM pedido_conta_pedida WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]?.em ?? null;
+  const divisao = await divisaoGravada(db, pedidoId);
+  const porPagador = partesPorPagador(linhas, divisao, desconto?.centavos ?? 0, servicoCentavos, pagamentos);
   return {
     pedidoId,
     rotulo: rotuloDoPedido({ tipo_pedido: p.tipo, mesa: p.mesa, nome: p.nome, pedido_id: p.id }, await nomesDasMesas(db, p.unidade_id)),
@@ -127,7 +134,72 @@ export async function calcularConta(db: Banco, pedidoId: number): Promise<ContaN
     naoEnviados,
     fechado: p.fechado,
     contaPedidaEm: pedida?.toISOString() ?? null,
+    pagadores: porPagador.pagadores,
+    divisao,
+    pagoSemDonoCentavos: porPagador.semDono,
+    divisaoParaRevisar: porPagador.revisar,
   };
+}
+
+async function divisaoGravada(db: Banco, pedidoId: number): Promise<RegraDeDivisao[] | null> {
+  const d = (await sql<{ id: number }>`SELECT id FROM pedido_divisao WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0];
+  if (!d) return null;
+  const r = await sql<{ item: number | null; modo: RegraDeDivisao["modo"]; pagadores: string[]; pesos: number[] | null }>`
+    SELECT pedido_item_id AS item, modo, pagadores, pesos FROM pedido_divisao_regra WHERE divisao_id = ${d.id} ORDER BY id`.execute(db);
+  return r.rows.map((x) => ({ itemId: x.item, modo: x.modo, pagadores: x.pagadores, pesos: x.pesos }));
+}
+
+/**
+ * Quanto cada pagador deve, em centavos exatos: as partes de cada item pela regra (sem regra: de quem
+ * pediu o item; sem dono: da "Mesa"); a regra da conta inteira reparte em partes iguais o que nenhuma
+ * regra de item cobre. Desconto e serviço repartidos na proporção dos itens. A soma das contas é sempre o
+ * total da mesa. Ordem dos pagadores: a da divisão, depois a de quem aparece primeiro na conta.
+ */
+export function partesPorPagador(
+  linhas: LinhaDaConta[],
+  divisao: RegraDeDivisao[] | null,
+  descontoCentavos: number,
+  servicoCentavos: number,
+  pagamentos: PagamentoDaConta[],
+): { pagadores: ParteDoPagador[]; semDono: number; revisar: boolean } {
+  const ordem: string[] = [];
+  const itens = new Map<string, number>();
+  const somar = (quem: string, c: number) => {
+    if (!itens.has(quem)) ordem.push(quem);
+    itens.set(quem, (itens.get(quem) ?? 0) + c);
+  };
+  for (const r of divisao ?? []) for (const q of r.pagadores) if (!itens.has(q)) somar(q, 0);
+  let revisar = false;
+  let semRegra = 0;
+  const regraDaConta = divisao?.find((r) => r.itemId === null) ?? null;
+  for (const l of linhas) {
+    const r = divisao?.find((x) => x.itemId === l.itemId);
+    if (!r) {
+      if (regraDaConta) semRegra += l.totalCentavos;
+      else somar(l.cliente ?? PAGADOR_DA_MESA, l.totalCentavos);
+      continue;
+    }
+    let pesos = r.modo === "iguais" ? r.pagadores.map(() => 1) : r.pesos!;
+    // Por valor que não fecha mais (item cancelado depois da divisão): vale em partes iguais.
+    if (r.modo === "valor" && pesos.reduce((a, b) => a + b, 0) !== l.totalCentavos) {
+      revisar = true;
+      pesos = r.pagadores.map(() => 1);
+    }
+    repartir(l.totalCentavos, pesos).forEach((c, i) => somar(r.pagadores[i]!, c));
+  }
+  if (regraDaConta) repartir(semRegra, regraDaConta.pagadores.map(() => 1)).forEach((c, i) => somar(regraDaConta.pagadores[i]!, c));
+  const nomes = ordem.filter((q) => (itens.get(q) ?? 0) > 0 || pagamentos.some((p) => p.pagador === q && !p.estorno));
+  const base = nomes.map((q) => itens.get(q) ?? 0);
+  const total = base.reduce((a, b) => a + b, 0);
+  const descontos = total > 0 ? repartir(descontoCentavos, base) : base.map(() => 0);
+  const servicos = total > 0 ? repartir(servicoCentavos, base.map((b, i) => b - descontos[i]!)) : base.map(() => 0);
+  const pagoDe = (q: string) => pagamentos.filter((p) => p.pagador === q && !p.estorno).reduce((t, p) => t + p.valorCentavos, 0);
+  const pagadores = nomes.map((q, i) => {
+    const t = base[i]! - descontos[i]! + servicos[i]!;
+    return { pagador: q, itensCentavos: base[i]!, descontoCentavos: descontos[i]!, servicoCentavos: servicos[i]!, totalCentavos: t, pagoCentavos: pagoDe(q), saldoCentavos: t - pagoDe(q) };
+  });
+  const semDono = pagamentos.filter((p) => !p.estorno && (p.pagador === null || !nomes.includes(p.pagador))).reduce((t, p) => t + p.valorCentavos, 0);
+  return { pagadores, semDono, revisar };
 }
 
 async function descontoAtual(db: Banco, pedidoId: number, linhas: LinhaDaConta[], itens: number): Promise<DescontoDaConta | null> {
@@ -174,8 +246,9 @@ async function pagamentosDoPedido(db: Banco, pedidoId: number): Promise<Pagament
     e_autorizou: string | null;
     e_por: string | null;
     e_em: Date | null;
+    pagador: string | null;
   }>`
-    SELECT p.id, p.forma, p.bandeira, p.comprovante, p.valor_centavos AS valor, p.recebido_centavos AS recebido, u.nome AS por, p.em,
+    SELECT p.id, p.forma, p.bandeira, p.comprovante, p.valor_centavos AS valor, p.recebido_centavos AS recebido, u.nome AS por, p.em, p.pagador,
       e.motivo AS e_motivo, ua.nome AS e_autorizou, ue.nome AS e_por, e.em AS e_em
     FROM pedido_pagamento p JOIN usuario u ON u.id = p.por
     LEFT JOIN pedido_pagamento_estorno e ON e.pagamento_id = p.id
@@ -192,6 +265,7 @@ async function pagamentosDoPedido(db: Banco, pedidoId: number): Promise<Pagament
     por: x.por,
     em: x.em.toISOString(),
     estorno: x.e_em ? { motivo: x.e_motivo!, autorizadoPor: x.e_autorizou!, por: x.e_por!, em: x.e_em.toISOString() } : null,
+    pagador: x.pagador,
   }));
 }
 
@@ -299,6 +373,12 @@ const esquemaReceber = z
       .transform((s) => s.trim())
       .pipe(z.string().regex(/^[0-9A-Za-z-]{4,40}$/, "Número do comprovante: de 4 a 40 letras ou números."))
       .optional(),
+    pagador: z
+      .string()
+      .transform((v) => v.trim())
+      .pipe(z.string().min(1).max(40, "Nome de quem paga: no máximo 40 letras."))
+      .refine((v) => !/\p{Cc}/u.test(v), "Nome de quem paga inválido.")
+      .optional(),
     chave,
   })
   .strict()
@@ -348,12 +428,17 @@ export async function receberPagamento(db: Banco, ator: Ator | null, dados: unkn
     if (c.linhas.length === 0)
       throw new ErroDeRegra("conflito", (await houveEnvio(trx, d.pedidoId)) ? "Tudo deste pedido foi cancelado: use Marcar Pago (conta zerada)." : "Nada deste pedido foi para a cozinha ainda: não há o que cobrar.");
     if (d.valorCentavos > c.saldoCentavos) throw new ErroDeRegra("conflito", `O valor é maior do que falta pagar (${reais(c.saldoCentavos)}).`);
+    if (d.pagador !== undefined) {
+      const parte = c.pagadores.find((x) => x.pagador === d.pagador);
+      if (!parte) throw new ErroDeRegra("dados_invalidos", `${d.pagador} não está na divisão desta conta.`);
+      if (d.valorCentavos > parte.saldoCentavos) throw new ErroDeRegra("conflito", `O valor é maior do que falta para ${d.pagador} (${reais(parte.saldoCentavos)}).`);
+    }
     const quita = d.valorCentavos === c.saldoCentavos;
     if (quita && c.naoEnviados > 0)
       throw new ErroDeRegra("conflito", `Há ${c.naoEnviados} ${c.naoEnviados === 1 ? "item marcado que não foi" : "itens marcados que não foram"} para a cozinha: envie ou tire antes de fechar a conta.`);
     const pg = await sql<{ id: number }>`
-      INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, bandeira, comprovante, valor_centavos, recebido_centavos, chave, por)
-      VALUES (${d.pedidoId}, ${sessaoId}, ${d.forma}, ${d.bandeira ?? null}, ${d.comprovante ?? null}, ${d.valorCentavos}, ${d.recebidoCentavos ?? null}, ${d.chave}, ${quem.usuarioId})
+      INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, bandeira, comprovante, valor_centavos, recebido_centavos, pagador, chave, por)
+      VALUES (${d.pedidoId}, ${sessaoId}, ${d.forma}, ${d.bandeira ?? null}, ${d.comprovante ?? null}, ${d.valorCentavos}, ${d.recebidoCentavos ?? null}, ${d.pagador ?? null}, ${d.chave}, ${quem.usuarioId})
       RETURNING id`.execute(trx);
     if (quita) await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${d.pedidoId}, 'quitada', ${c.totalCentavos}, ${quem.usuarioId})`.execute(trx);
     await auditar(trx, {
@@ -511,6 +596,98 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
       alvoTipo: "pedido",
       alvoId: d.pedidoId,
       detalhes: { operacao: "desconto", tipo: d.tipo, porcento: d.porcento ?? null, valorCentavos: d.valorCentavos ?? null, itens: d.itens ?? null, descontoCentavos: novo, motivo: d.motivo, autorizadoPor: autorizou.id },
+      ip: quem.ip,
+    });
+  });
+  return calcularConta(db, d.pedidoId);
+}
+
+// ---------------------------------------------------------------- dividir a conta
+
+const nomeDoPagador = z
+  .string({ error: "Nome de quem paga inválido." })
+  .transform((v) => v.trim())
+  .pipe(z.string().min(1, "Diga quem paga.").max(40, "Nome de quem paga: no máximo 40 letras."))
+  .refine((v) => !/\p{Cc}/u.test(v), "Nome de quem paga inválido.");
+const esquemaDividir = z
+  .object({
+    pedidoId: id("Pedido"),
+    regras: z
+      .array(
+        z
+          .object({
+            itemId: id("Item").nullable(),
+            modo: z.enum(["iguais", "porcento", "valor"], { error: "Escolha como dividir." }),
+            pagadores: z.array(nomeDoPagador).min(1, "Escolha quem paga.").max(30, "No máximo 30 pessoas."),
+            pesos: z.array(z.number().int().min(0).max(MAX_CENTAVOS)).max(30).nullable(),
+          })
+          .strict(),
+        { error: "Divisão inválida." },
+      )
+      .max(300, "Divisão grande demais."),
+    chave,
+  })
+  .strict()
+  .superRefine((d, ctx) => {
+    for (const r of d.regras) {
+      if (new Set(r.pagadores.map((x) => x.toLowerCase())).size !== r.pagadores.length) ctx.addIssue({ code: "custom", message: "A mesma pessoa aparece duas vezes na divisão." });
+      if ((r.modo === "iguais") !== (r.pesos === null) || (r.pesos && r.pesos.length !== r.pagadores.length))
+        ctx.addIssue({ code: "custom", message: "Divisão incompleta: diga a parte de cada um." });
+      if (r.modo === "porcento" && r.pesos && r.pesos.reduce((a, b) => a + b, 0) !== 10000) ctx.addIssue({ code: "custom", message: "As porcentagens precisam somar 100%." });
+      if (r.itemId === null && r.modo !== "iguais") ctx.addIssue({ code: "custom", message: "A conta inteira só se divide em partes iguais." });
+    }
+    const itens = d.regras.map((r) => r.itemId ?? 0);
+    if (new Set(itens).size !== itens.length) ctx.addIssue({ code: "custom", message: "Um item aparece duas vezes na divisão." });
+  });
+
+/**
+ * Divide a conta (RC-20 §5b): cada item entre quem o caixa ou o atendente escolher (iguais, porcentagem
+ * ou valor) e, se quiser, o resto da conta em partes iguais. A nova divisão substitui a anterior, mas
+ * quem já pagou não pode ficar devendo menos do que pagou (parte paga não muda para menos). Conta paga
+ * não se divide mais. Dividir não cobra nada: só diz quanto cada um paga.
+ */
+export async function dividirConta(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
+  const acao = ator && pode(ator.cargoAtivo, "caixa.operar") ? "caixa.operar" : "pedidos.lancar";
+  const quem = await daUnidade(db, ator, acao);
+  const d = validar(esquemaDividir, dados);
+  const repetido = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_divisao WHERE chave = ${d.chave}`.execute(db)).rows[0];
+  if (repetido) {
+    if (repetido.por !== quem.usuarioId || repetido.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
+    return calcularConta(db, d.pedidoId);
+  }
+  await db.transaction().execute(async (trx) => {
+    const p = await travar(trx, quem.unidadeId, d.pedidoId);
+    if ((await sql`SELECT 1 FROM pedido_divisao WHERE chave = ${d.chave}`.execute(trx)).rows.length) return;
+    if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery não se divide aqui.");
+    const c = await calcularConta(trx, d.pedidoId);
+    if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+    if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga.");
+    for (const r of d.regras) {
+      if (r.itemId === null) continue;
+      const l = c.linhas.find((x) => x.itemId === r.itemId);
+      if (!l) throw new ErroDeRegra("dados_invalidos", "Item da divisão não está nesta conta.");
+      if (r.modo === "valor" && r.pesos!.reduce((a, b) => a + b, 0) !== l.totalCentavos)
+        throw new ErroDeRegra("dados_invalidos", `As partes de ${l.produto} somam diferente de ${reais(l.totalCentavos)}.`);
+    }
+    // Parte paga não muda para menos: quem já pagou continua devendo pelo menos o que pagou.
+    const nova = partesPorPagador(c.linhas, d.regras, c.desconto?.centavos ?? 0, c.servicoCentavos, c.pagamentos);
+    for (const antes of c.pagadores) {
+      if (antes.pagoCentavos === 0) continue;
+      const depois = nova.pagadores.find((x) => x.pagador === antes.pagador)?.totalCentavos ?? 0;
+      if (depois < antes.pagoCentavos)
+        throw new ErroDeRegra("conflito", `${antes.pagador} já pagou ${reais(antes.pagoCentavos)}: a parte dele não pode ficar menor do que isso.`);
+    }
+    const div = await sql<{ id: number }>`INSERT INTO pedido_divisao (pedido_id, chave, por) VALUES (${d.pedidoId}, ${d.chave}, ${quem.usuarioId}) RETURNING id`.execute(trx);
+    for (const r of d.regras)
+      await sql`INSERT INTO pedido_divisao_regra (divisao_id, pedido_item_id, modo, pagadores, pesos)
+        VALUES (${div.rows[0]!.id}, ${r.itemId}, ${r.modo}, ${r.pagadores}::text[], ${r.pesos}::int[])`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao,
+      resultado: "permitido",
+      alvoTipo: "pedido",
+      alvoId: d.pedidoId,
+      detalhes: { operacao: "dividir_conta", divisaoId: div.rows[0]!.id, regras: d.regras, antes: c.pagadores.map((x) => [x.pagador, x.totalCentavos]), depois: nova.pagadores.map((x) => [x.pagador, x.totalCentavos]) },
       ip: quem.ip,
     });
   });

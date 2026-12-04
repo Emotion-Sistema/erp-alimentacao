@@ -18,3 +18,4 @@
 .casca .cx-conta tfoot th { color: var(--cor-texto-suave); }
 .casca .cx-conta small { color: var(--cor-texto-suave); }
 .casca .cx-troco { font-size: 0.9375rem; margin: 0; }
+.casca .cx-marca { display: inline-flex; gap: 4px; align-items: center; margin-right: var(--espaco-3); min-height: var(--alvo-controle); }

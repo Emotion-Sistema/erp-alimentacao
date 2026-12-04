@@ -21,6 +21,7 @@ import { impedimentoDeVenda } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
+import { calcularConta } from "./caixa-conta";
 import { contaQuitada, esquemaLancar, inserirItem, pedidoFechado, RODADA_RESERVADA, reservaAtiva, type ItemLancado, type LinhaDoPedido } from "./pedidos";
 import { NOME_DO_CHAMADO, MOTIVOS_DO_CHAMADO, rotuloDoCliente, type MotivoDoChamado } from "./pedidos-comum";
 import { montarComanda } from "./pedidos-consulta";
@@ -246,7 +247,12 @@ export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknow
       // A previsão passou do prometido no envio: o cliente vê que mudou (não se esconde atraso).
       mudou: r.previsao!.piorou,
     }));
-  const meuTotal = [...naComanda, ...naCozinha].filter((i) => i.meu).reduce((t, i) => t + (i.totalCentavos ?? 0), 0);
+  let meuTotal = [...naComanda, ...naCozinha].filter((i) => i.meu).reduce((t, i) => t + (i.totalCentavos ?? 0), 0);
+  // Conta dividida (RC-20 §5b): o celular mostra a parte dele na divisão (do que já foi para a cozinha).
+  const conta = await calcularConta(db, pedidoId);
+  const rotuloEu = eu?.rotulo ?? rotuloDoCliente(s);
+  const minhaParte = conta.divisao ? conta.pagadores.find((x) => x.pagador === rotuloEu) : undefined;
+  if (conta.divisao) meuTotal = minhaParte?.totalCentavos ?? 0;
   return {
     mesa: m.nome,
     aberta: true,
