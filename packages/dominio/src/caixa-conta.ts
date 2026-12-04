@@ -376,7 +376,8 @@ export async function quitarSemValor(db: Banco, ator: Ator | null, dados: unknow
   const d = validar(z.object({ pedidoId: id("Pedido") }).strict(), dados);
   await sessaoDoCaixa(db, quem);
   await db.transaction().execute(async (trx) => {
-    await travar(trx, quem.unidadeId, d.pedidoId);
+    const p = await travar(trx, quem.unidadeId, d.pedidoId);
+    if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery é pago online: o caixa só acompanha.");
     const c = await calcularConta(trx, d.pedidoId);
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (c.quitada) return;
@@ -482,8 +483,9 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
   if (!p0 || p0.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: `desconto_${d.tipo}`, pedidoId: d.pedidoId }, { tipo: "pedido", id: d.pedidoId });
   await db.transaction().execute(async (trx) => {
-    await travar(trx, quem.unidadeId, d.pedidoId);
+    const p = await travar(trx, quem.unidadeId, d.pedidoId);
     if ((await sql`SELECT 1 FROM pedido_desconto WHERE chave = ${d.chave}`.execute(trx)).rows.length) return;
+    if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery: desconto é pelo próprio pedido online.");
     const c = await calcularConta(trx, d.pedidoId);
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga: para dar desconto, estorne o pagamento antes.");
