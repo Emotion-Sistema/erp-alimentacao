@@ -28,6 +28,26 @@
   margin: 0; padding: 18px 12px; text-align: center; font-size: 0.8125rem; color: var(--cor-texto-suave);
   border: 1.5px dashed var(--cor-linha); border-radius: 14px;
 }
+/* Cartão do pedido na coluna (E14; protótipo A, .pa-tk). */
+.prod-tk {
+  display: grid; gap: 8px; padding: 12px; border-radius: 14px; background: var(--cor-cartao);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--cor-texto) 14%, transparent);
+}
+.prod-tk--fila { background: transparent; box-shadow: inset 0 0 0 1.5px var(--cor-linha); }
+.prod-tk--pronto { background: var(--etapa-pronto-fundo); color: var(--etapa-pronto-texto); box-shadow: none; }
+.prod-tk--atencao { box-shadow: inset 0 3px 0 var(--cor-atencao), 0 1px 2px color-mix(in srgb, var(--cor-texto) 14%, transparent); }
+.prod-tk--atraso { box-shadow: inset 0 3px 0 var(--cor-perigo), 0 1px 2px color-mix(in srgb, var(--cor-texto) 14%, transparent); }
+.prod-tk__l1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.78rem; color: var(--cor-texto-suave); }
+.prod-tk--pronto .prod-tk__l1 { color: inherit; }
+.prod-tk__l1 b { color: inherit; font-size: 0.84rem; }
+.prod-tk ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 0.875rem; font-weight: 600; }
+.prod-tk li { display: flex; justify-content: space-between; gap: 8px; }
+.prod-tk li small { font-weight: 500; opacity: 0.8; }
+.prod-tk__tirado { text-decoration: line-through; opacity: 0.7; }
+.prod-tk__tempo { display: flex; justify-content: space-between; align-items: baseline; font-variant-numeric: tabular-nums; }
+.prod-tk__tempo small { font-size: 0.75rem; opacity: 0.8; }
+.prod-tk--atraso .prod-tk__tempo b { color: var(--cor-perigo); }
+
 .prod-nota { margin: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); }
 
 @media (max-width: 40rem) {

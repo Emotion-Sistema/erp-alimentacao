@@ -448,6 +448,11 @@ export function NovoPedido({
                     {i.quantidade}x {i.nome}
                   </b>
                   <span className="np-item__valor">{textoDosCentavos(((i.unitarioCentavos ?? 0) * (i.quantidade - i.cancelados)))}</span>
+                  {i.producao && i.quantidade > i.cancelados && (
+                    <span className={`np-item__producao np-item__producao--${i.producao.situacao}`} data-testid="situacao-na-producao">
+                      {i.producao.texto}
+                    </span>
+                  )}
                   {(i.detalhe.length > 0 || i.observacao || i.cancelados > 0) && (
                     <span className="np-item__detalhe">
                       {[...i.detalhe, i.observacao ? `Obs.: ${i.observacao}` : null, i.cancelados ? `${i.cancelados} tirado${i.cancelados > 1 ? "s" : ""}` : null]

@@ -159,7 +159,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import QRCode from "qrcode";
-import { cuidarDoCelular, gerarQrDaMesa } from "@erp/dominio";
+import { cuidarDoCelular, desfazerToque, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
 import {
   conferirOrigem,
   cookieApagado,
@@ -397,6 +397,19 @@ export const ticketsRecebidosEstacao = seguro(async (req) =>
   json(await confirmarTicketsRecebidos(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 8 * 1024, "Lista de tickets inválida."))),
 );
 
+// ---------- telas da produção (E14, decisão 0035) ----------
+
+/** O que este tablet mostra: cartões, situação de cada item e o relógio do servidor. */
+export const producaoDaEstacao = seguro(async (req) => json(await filaDaTela(obterBanco(), tokenDaEstacao(req))));
+/** Fila, Iniciar ou Pronto (um item ou "tudo pronto"), em nome de quem está ativo no tablet. */
+export const tocarNaProducao = seguro(async (req) =>
+  json(await tocarItens(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 8 * 1024, "Itens inválidos."), { ip: ipDaRequisicao(req) })),
+);
+/** Elevador: Enviar o que está pronto do pedido. */
+export const enviarNoElevador = seguro(async (req) => json(await enviarPeloElevador(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 1024, "Pedido inválido."), { ip: ipDaRequisicao(req) })));
+/** Desfazer o último toque (mesmo tablet, até 30 s). */
+export const desfazerNaProducao = seguro(async (req) => json(await desfazerToque(obterBanco(), tokenDaEstacao(req), await corpoJsonLimitado(req, 1024, "Toque inválido."), { ip: ipDaRequisicao(req) })));
+
 export const sairEstacao = seguro(async (req) => {
   await sairDaEstacao(obterBanco(), tokenDaEstacao(req), await corpoJson(req));
   return json({ ok: true });
@@ -525,6 +538,11 @@ export const verAlteracoesDePedidos = seguro(async (req) => {
 
 // ---------- disponibilidade (E12, decisão 0033) ----------
 /** O que está à venda agora, para a produção (producao.ver). */
+/** Produção ao vivo na gestão (só para ver: o supervisor não muda situação). */
+export const verPainelDaProducao = seguro(async (req) => json(await painelDaProducao(obterBanco(), await ator(req))));
+/** A tela de cada estação e a escolha dela (quem cuida das estações). */
+export const verTelasDasEstacoes = seguro(async (req) => json(await telasDasEstacoes(obterBanco(), await ator(req))));
+export const escolherTela = seguro(async (req) => json(await escolherTelaDaEstacao(obterBanco(), await ator(req), await corpoJson(req))));
 export const verPainelDeVenda = seguro(async (req) => json(await painelDeVenda(obterBanco(), await ator(req))));
 /** Botão "acabou" e "voltou" (producao.sensivel: só a cozinheira; o domínio confere antes de ler). */
 export const marcarProdutoAcabou = seguro(async (req) => json(await marcarAcabou(obterBanco(), await ator(req), await corpoJson(req))));

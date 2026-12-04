@@ -6,6 +6,8 @@
 export type EstadoDaRodada = "aberta" | "cliente_encerrou" | "em_conferencia" | "enviada";
 
 /** Um item da comanda como a tela mostra. */
+import type { SituacaoNaProducao } from "./producao-comum";
+
 export type ItemDaComanda = {
   id: number;
   produtoId: number;
@@ -29,6 +31,8 @@ export type ItemDaComanda = {
   totalCentavos: number | null;
   /** Rodada aberta: o que impede o envio agora (acabou, fora do horário, opção que saiu). */
   problema: string | null;
+  /** Já enviado: em que pé está na produção (Na fila, Em preparo, Pronto...). Nulo: não passa pela produção. */
+  producao: SituacaoNaProducao | null;
 };
 
 export type RodadaDaComanda = {

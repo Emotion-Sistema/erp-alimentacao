@@ -90,6 +90,9 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/pedidos/clientes/tirar", acao: "pedidos.lancar", chamar: (c) => r.tirarClienteDaMesa(req("/api/pedidos/clientes/tirar", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/pedidos/alteracoes", acao: "auditoria.ver", chamar: (c) => r.verAlteracoesDePedidos(req("/api/pedidos/alteracoes", "GET", c)) },
   { metodo: "GET", caminho: "/api/producao/venda", acao: "producao.ver", chamar: (c) => r.verPainelDeVenda(req("/api/producao/venda", "GET", c)) },
+  { metodo: "GET", caminho: "/api/producao/painel", acao: "producao.ver", chamar: (c) => r.verPainelDaProducao(req("/api/producao/painel", "GET", c)) },
+  { metodo: "GET", caminho: "/api/estacoes/telas", acao: "estacoes.ver", chamar: (c) => r.verTelasDasEstacoes(req("/api/estacoes/telas", "GET", c)) },
+  { metodo: "POST", caminho: "/api/estacoes/telas", acao: "estacoes.gerenciar", chamar: (c) => r.escolherTela(req("/api/estacoes/telas", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/producao/acabou", acao: "producao.sensivel", chamar: (c) => r.marcarProdutoAcabou(req("/api/producao/acabou", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/producao/voltou", acao: "producao.sensivel", chamar: (c) => r.marcarProdutoVoltou(req("/api/producao/voltou", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/fichas", acao: "cadastros.ver", chamar: (c) => r.verPainelDeFichas(req("/api/fichas", "GET", c)) },
@@ -195,6 +198,11 @@ const ROTAS: Rota[] = [
   // Entrega à produção (E11 parte 2): a tela busca a fila e confirma o recebimento pelo token dela.
   { metodo: "GET", caminho: "/api/estacao/tickets", acao: "estacao" },
   { metodo: "POST", caminho: "/api/estacao/tickets/recebidos", acao: "estacao" },
+  // Telas da produção (E14): o tablet pelo token; tocar exige producao.operar de quem está ativo.
+  { metodo: "GET", caminho: "/api/estacao/producao", acao: "estacao" },
+  { metodo: "POST", caminho: "/api/estacao/producao/tocar", acao: "estacao" },
+  { metodo: "POST", caminho: "/api/estacao/producao/enviar", acao: "estacao" },
+  { metodo: "POST", caminho: "/api/estacao/producao/desfazer", acao: "estacao" },
 ];
 
 /** Entra pela API como a pessoa faria, passando o segundo fator quando o cargo exige. */

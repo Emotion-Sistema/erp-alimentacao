@@ -1,0 +1,157 @@
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { abrirLojaParaOTeste, consultar, entrar, fecharPedidosAbertos, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+
+// Telas da produção (E14; RC-10 critérios 1, 2, 3, 6 e 10; decisão 0035): tela por tipo escolhida em
+// Estações, cartão com cor e relógio, Iniciar/Pronto/Desfazer, campainha, comanda do atendente, painel
+// da gestão, Elevador com Enviar, relógio certo depois de recarregar e faixa de "sem conexão".
+
+test.describe.configure({ mode: "serial" });
+test.setTimeout(180_000); // três navegadores (dois tablets e a gestão) no mesmo teste
+test.beforeAll(() => {
+  abrirLojaParaOTeste();
+  fecharPedidosAbertos();
+});
+test.afterAll(() => {
+  fecharPedidosAbertos();
+  voltarHorarioDaLoja();
+});
+
+const sufixo = Date.now().toString(36).slice(-4);
+const CHAPA = `Chapa ${sufixo}`;
+const ELEVADOR = `Elevador ${sufixo}`;
+
+async function digitar(page: Page, codigo: string) {
+  const teclado = page.getByRole("dialog");
+  for (const d of codigo) await teclado.getByRole("button", { name: d, exact: true }).click();
+}
+
+/** Um tablet novo (outro navegador): o gerente cadastra e a pessoa entra com o código. */
+async function novoTablet(browser: Browser, nome: string, pessoa: string): Promise<Page> {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  await entrar(page, "gerente.geral");
+  await page.goto("/estacoes");
+  await page.getByLabel("Nome da estação").fill(nome);
+  await page.getByRole("button", { name: "Cadastrar ESTE aparelho como estação" }).click();
+  await page.waitForURL("**/estacao");
+  await page.getByRole("region", { name: "Equipe da cozinha" }).getByRole("button", { name: new RegExp(pessoa) }).click();
+  await digitar(page, "2580");
+  await expect(page.getByRole("list", { name: "Quem está aqui" }).getByRole("button", { name: `${pessoa}, ativa agora` })).toBeVisible();
+  return page;
+}
+
+async function escolherTela(page: Page, estacao: string, tela: string, tipos: string[] = []) {
+  await page.goto("/estacoes");
+  const cartao = page.getByTestId(`estacao-${estacao}`);
+  await cartao.getByRole("button", { name: "Escolher a tela" }).click();
+  await cartao.getByLabel(new RegExp(`^${tela}`)).check();
+  for (const t of tipos) await cartao.getByRole("group", { name: "Tipos desta tela" }).getByLabel(new RegExp(`^${t}`)).check();
+  await cartao.getByRole("button", { name: "Salvar a tela" }).click();
+  await expect(cartao).toContainText(`Tela: ${tela}`);
+}
+
+let chapa: Page;
+let elevador: Page;
+let gerente: Page;
+let pedidoId = "";
+
+test("gerente escolhe a tela de cada tablet; a chapa só vê hambúrguer, com campainha, cor e relógio", async ({ browser }) => {
+  chapa = await novoTablet(browser, CHAPA, "Teste cozinheira");
+  elevador = await novoTablet(browser, ELEVADOR, "Teste auxiliar cozinha");
+  gerente = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+  await entrar(gerente, "gerente.geral");
+  await escolherTela(gerente, CHAPA, "Por tipo de produto", ["Hambúrgueres"]);
+  await escolherTela(gerente, ELEVADOR, "Elevador");
+  await expect(chapa.getByRole("heading", { level: 2, name: "Hambúrgueres" })).toBeVisible({ timeout: 10_000 });
+  await expect(elevador.getByRole("heading", { level: 2, name: "Elevador" })).toBeVisible({ timeout: 10_000 });
+  // Tablet que acabou de abrir (sem toque) não pode tocar som: aviso fixo com o botão, que some ao tocar.
+  await chapa.reload();
+  await expect(chapa.getByRole("button", { name: "Ativar som" })).toBeVisible();
+  await chapa.getByRole("button", { name: "Ativar som" }).click();
+  await expect(chapa.getByRole("button", { name: "Ativar som" })).toHaveCount(0);
+
+  // O atendente manda um X-Salada e um café da mesa 7.
+  const atendente = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+  await entrar(atendente, "atendente");
+  await atendente.goto("/atendimento/novo-pedido?mesa=7");
+  await atendente.getByRole("button", { name: /^Escolher X-Salada,/ }).click();
+  const janela = atendente.getByTestId("janela-escolher");
+  await janela.getByRole("checkbox", { name: "Bem passado" }).check();
+  await janela.getByRole("button", { name: /^Lançar/ }).click();
+  await expect(janela).toBeHidden();
+  await atendente.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
+  await atendente.getByTestId("enviar-cozinha").click();
+  await expect(atendente.getByRole("status")).toContainText("Enviado para a cozinha");
+  pedidoId = consultar(`SELECT id FROM pedido WHERE mesa = 'm7' AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = pedido.id)`);
+
+  // Chega sozinho à chapa (sem recarregar), só o hambúrguer, e toca a campainha.
+  const cartao = chapa.getByRole("listitem", { name: "Mesa 7, Hambúrgueres" });
+  await expect(cartao).toBeVisible({ timeout: 10_000 });
+  await expect(cartao).toContainText("X-Salada");
+  await expect(cartao).not.toContainText("Café expresso");
+  await expect(cartao).toContainText("Novo");
+  await expect.poll(() => chapa.evaluate(() => window.__sons ?? [])).toContain("campainha");
+  await expect(atendente.getByTestId("situacao-na-producao").first()).toHaveText("Enviado à cozinha");
+
+  // Iniciar: verde, relógio do prazo (12 min do X-Salada).
+  await cartao.getByRole("button", { name: "Iniciar" }).click();
+  await expect(cartao.locator(".producao-item--verde")).toBeVisible();
+  await expect(cartao.locator(".producao-item__situacao")).toContainText(/Em preparo\s*faltam 1[12]:\d\d/);
+  await semEstouroDeLargura(chapa);
+  await chapa.setViewportSize({ width: 800, height: 1280 });
+  await semEstouroDeLargura(chapa);
+  await chapa.setViewportSize({ width: 1280, height: 800 });
+
+  // O atendente vê em que pé está.
+  await atendente.reload();
+  await expect(atendente.getByTestId("item-enviado").filter({ hasText: "X-Salada" }).getByTestId("situacao-na-producao")).toHaveText("Em preparo");
+  await atendente.context().close();
+});
+
+test("tablet que desliga e volta: o relógio continua de onde estava e a cor acompanha o tempo", async () => {
+  // O preparo começou há 9 dos 12 minutos (gravado direto, como se o tablet tivesse ficado desligado).
+  sql(`INSERT INTO producao_item_evento (ticket_item_id, situacao, prazo_s, por, estacao_id, em)
+       SELECT i.id, 'preparo', 720, (SELECT id FROM usuario WHERE login = 'cozinheira'), (SELECT id FROM estacao WHERE nome = '${CHAPA}'), now() - interval '9 minutes'
+       FROM producao_ticket_item i JOIN producao_ticket t ON t.id = i.ticket_id JOIN pedido_rodada r ON r.id = t.rodada_id
+       WHERE r.pedido_id = ${pedidoId} AND i.descricao LIKE 'X-Salada%'`);
+  await chapa.reload();
+  const cartao = chapa.getByRole("listitem", { name: "Mesa 7, Hambúrgueres" });
+  await expect(cartao).toContainText(/faltam (2:[45]\d|3:00)/);
+  await expect(cartao.locator(".producao-item--amarelo")).toBeVisible();
+});
+
+test("Pronto, Desfazer em até 30 s e a gestão vê o pedido andar", async () => {
+  const cartao = chapa.getByRole("listitem", { name: "Mesa 7, Hambúrgueres" });
+  await cartao.getByRole("button", { name: "Pronto" }).click();
+  await expect(cartao.locator(".producao-item--pronto")).toBeVisible();
+  await cartao.getByRole("button", { name: "Desfazer" }).click();
+  await expect(cartao).toContainText("Em preparo");
+  await cartao.getByRole("button", { name: "Pronto" }).click();
+  await expect(cartao).toContainText("Pronto");
+
+  await gerente.goto("/producao");
+  await expect(gerente.getByTestId("coluna-pronto").getByRole("article", { name: "Mesa 7, Hambúrgueres" })).toBeVisible();
+  await expect(gerente.getByTestId("coluna-fila").getByRole("article", { name: "Mesa 7, Cafeteria" })).toBeVisible();
+  // Quem fez cada toque, de qual tablet: tudo gravado (nada apagado).
+  expect(
+    consultar(`SELECT string_agg(e.situacao, ',' ORDER BY e.id) FROM producao_item_evento e JOIN producao_ticket_item i ON i.id = e.ticket_item_id
+      JOIN producao_ticket t ON t.id = i.ticket_id JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId}`),
+  ).toBe("preparo,preparo,pronto,desfeito,pronto");
+});
+
+test("Elevador: o pedido completo da cozinha aparece para enviar; Enviar tira da tela", async () => {
+  const pedido = elevador.getByRole("listitem", { name: "Mesa 7" });
+  await expect(pedido).toContainText("Completo: pode enviar", { timeout: 10_000 });
+  await expect(pedido).not.toContainText("Café expresso"); // a cafeteria não desce pelo elevador
+  await pedido.getByRole("button", { name: "Enviar" }).click();
+  await expect(pedido).toHaveCount(0);
+  await expect(elevador.getByText("Nenhum pedido da cozinha agora.")).toBeVisible();
+});
+
+test("sem conexão: faixa grande avisando", async () => {
+  await chapa.route("**/api/estacao/producao", (r) => r.abort());
+  await expect(chapa.getByText("Sem conexão com o servidor")).toBeVisible({ timeout: 15_000 });
+  await chapa.unroute("**/api/estacao/producao");
+  await expect(chapa.getByText("Sem conexão com o servidor")).toHaveCount(0, { timeout: 10_000 });
+  for (const p of [chapa, elevador, gerente]) await p.context().close();
+});

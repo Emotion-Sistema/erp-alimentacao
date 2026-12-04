@@ -314,7 +314,7 @@ test.describe("Novo pedido", () => {
 });
 
 test.describe("Produção", () => {
-  test("cozinheira vê as 3 colunas com a legenda, vazias até a E14 e sem relógio", async ({ page }) => {
+  test("cozinheira vê as 3 colunas com a legenda (os pedidos andam sozinhos, E14)", async ({ page }) => {
     await entrar(page, "cozinheira");
     for (const t of TAMANHOS) {
       await page.setViewportSize(t);
@@ -322,10 +322,15 @@ test.describe("Produção", () => {
       for (const nome of ["Na fila", "Em preparo", "Pronto"])
         await expect(page.getByRole("heading", { level: 2, name: new RegExp(`^${nome}`) })).toBeVisible();
       await expect(page.locator(".prod-coluna")).toHaveCount(3);
-      await expect(page.getByText("Nenhum pedido aqui ainda. Os pedidos enviados chegam sozinhos a esta tela quando a etapa E14 ligar.")).toHaveCount(3);
       await expect(page.getByRole("list", { name: "Cores das etapas" }).getByRole("listitem")).toHaveCount(3);
-      // Nada de tempo inventado (ex.: "12:34" de relógio de ticket) dentro das colunas.
-      expect(await page.locator(".prod-colunas").innerText()).not.toMatch(/\d+:\d{2}/);
+      // Cada coluna: o número de pedidos e, sem nenhum, o aviso de vazio (sem cartão inventado).
+      for (const e of ["fila", "preparo", "pronto"]) {
+        const col = page.getByTestId(`coluna-${e}`);
+        await expect(col.locator(".prod-coluna__qtd")).toHaveText(/^\d+$/);
+        const qtd = Number(await col.locator(".prod-coluna__qtd").innerText());
+        await expect(col.locator(".prod-tk")).toHaveCount(qtd);
+        if (qtd === 0) await expect(col.getByText("Nenhum pedido aqui agora.")).toBeVisible();
+      }
       await semEstouroDeLargura(page);
     }
   });
