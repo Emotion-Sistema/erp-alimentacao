@@ -55,3 +55,4 @@ export * from "./disponibilidade";
 export * from "./producao-entrega";
 export * from "./pedidos-consulta";
 export * from "./pedidos-alteracoes";
+export * from "./mesa-qr";

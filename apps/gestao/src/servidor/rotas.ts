@@ -159,6 +159,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import QRCode from "qrcode";
+import { cuidarDoCelular, gerarQrDaMesa } from "@erp/dominio";
 import {
   conferirOrigem,
   cookieApagado,
@@ -485,6 +486,30 @@ export const verTaxaDeServicoDaUnidade = seguro(async (req) => json(await verTax
 export const gravarTaxaDeServico = seguro(async (req) => json(await definirTaxaDeServico(obterBanco(), await ator(req), await corpoJson(req))));
 /** Alterar item já enviado (decisão 0011): motivo, estoque ou perda, aviso aos supervisores. */
 export const alterarItemEnviado = seguro(async (req) => json(await cancelarItemEnviado(obterBanco(), await ator(req), await corpoJson(req))));
+// ---------- comanda pelo QR da mesa (E13 parte 3) ----------
+
+/** Endereço da loja para o QR: ENDERECO_DA_LOJA ou, sem ele, o da gestão com "loja." / porta + 1. */
+function enderecoDaLoja(req: Request): string {
+  const fixo = process.env.ENDERECO_DA_LOJA;
+  if (fixo && URL.canParse(fixo)) return new URL(fixo).origin;
+  const u = new URL(req.url);
+  const host = req.headers.get("host") ?? u.host;
+  const [nome, porta] = host.split(":");
+  const proto = req.headers.get("x-forwarded-proto") === "https" || u.protocol === "https:" ? "https:" : "http:";
+  if (nome!.startsWith("gestao.")) return `${proto}//loja.${nome!.slice(7)}${porta ? `:${porta}` : ""}`;
+  return `${proto}//${nome}${porta ? `:${Number(porta) + 1}` : ""}`;
+}
+
+export const gerarQrCodeDaMesa = seguro(async (req) => {
+  const r = await gerarQrDaMesa(obterBanco(), await ator(req), await corpoJson(req));
+  const link = `${enderecoDaLoja(req)}/mesa/${r.codigo}`;
+  const qrSvg = await QRCode.toString(link, { type: "svg", margin: 2, width: 320, errorCorrectionLevel: "M" });
+  return json({ mesa: r.mesa, nome: r.nome, link, qrSvg });
+});
+export const clienteVoltaAoCardapio = seguro(async (req) => json(await cuidarDoCelular(obterBanco(), await ator(req), "voltou", await corpoJson(req))));
+export const chamadoAtendido = seguro(async (req) => json(await cuidarDoCelular(obterBanco(), await ator(req), "atendido", await corpoJson(req))));
+export const tirarClienteDaMesa = seguro(async (req) => json(await cuidarDoCelular(obterBanco(), await ator(req), "removida", await corpoJson(req))));
+
 /** Desistir da comanda que não mandou nada para a cozinha. */
 export const desistirDaComanda = seguro(async (req) => json(await desistirDoPedido(obterBanco(), await ator(req), await corpoJson(req))));
 /** Aba Alterações de pedidos (auditoria.ver): ?dias=7&motivo=lancado_errado. */

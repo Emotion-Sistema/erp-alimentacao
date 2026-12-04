@@ -145,8 +145,14 @@ describe("GET /api/cardapio", () => {
       .insertInto("pausa_venda")
       .values({ unidade_id: unidadeId, canal: "loja", categoria_id: categoriaAtiva, motivo: "Teste", criada_por: quem, ate: sql<Date>`now() + interval '1 hour'` })
       .execute();
+    // A hora da volta só aparece se a pausa acaba antes do fim do dia (perto da meia-noite, não promete).
+    const hoje = (
+      await sql<{ hoje: boolean }>`
+        SELECT ((now() + interval '1 hour') AT TIME ZONE fuso_horario)::date = (now() AT TIME ZONE fuso_horario)::date AS hoje
+        FROM unidade WHERE id = ${unidadeId}`.execute(db)
+    ).rows[0]!.hoje;
     try {
-      expect(await meu()).toMatchObject({ situacao: "fora_do_horario", voltaAs: expect.stringMatching(/^\d\d:\d\d$/) });
+      expect(await meu()).toMatchObject({ situacao: "fora_do_horario", voltaAs: hoje ? expect.stringMatching(/^\d\d:\d\d$/) : null });
     } finally {
       await abrirSempre(db);
     }

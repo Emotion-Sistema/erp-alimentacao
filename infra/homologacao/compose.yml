@@ -61,6 +61,8 @@ services:
       ERP_VERSAO: ${ERP_VERSAO}
       DATABASE_URL: postgres://erp_app:${ERP_SENHA_APP}@banco:5432/erp
       ERP_CHAVE_SEGREDOS: ${ERP_CHAVE_SEGREDOS:?}
+      # Link do QR Code das mesas (RC-20).
+      ENDERECO_DA_LOJA: https://loja.${ERP_DOMINIO:?}
       # O Caddy sobrescreve o X-Forwarded-For; só por isso o IP dele é confiável.
       CONFIAR_PROXY: "1"
 
@@ -68,7 +70,11 @@ services:
     <<: *app
     working_dir: /app/apps/loja
     command: ["node_modules/.bin/next", "start", "-p", "3001"]
-    environment: { NODE_ENV: production }
+    environment:
+      NODE_ENV: production
+      # Comanda pela mesa (RC-20): a loja lê e grava com o mesmo papel do aplicativo, sem DDL.
+      DATABASE_URL: postgres://erp_app:${ERP_SENHA_APP}@banco:5432/erp
+      CONFIAR_PROXY: "1"
 
   site:
     <<: *app

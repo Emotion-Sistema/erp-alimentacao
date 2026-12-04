@@ -20,7 +20,10 @@ export type ItemDaComanda = {
   observacao: string | null;
   cliente: string | null;
   origem: "atendente" | "cliente";
+  /** Nome do funcionário que lançou, ou o rótulo do cliente que marcou pelo celular. */
   lancadoPor: string;
+  /** Celular do cliente que marcou (RC-20), ou nulo. */
+  sessaoId: number | null;
   /** Preço de uma unidade: o aplicado (enviado) ou o de agora (rodada aberta, só estimativa). */
   unitarioCentavos: number | null;
   totalCentavos: number | null;
@@ -50,7 +53,29 @@ export type ComandaDoPedido = {
   rodadas: RodadaDaComanda[];
   /** Itens, serviço e total da comanda inteira (enviados pelo preço aplicado; abertos, estimativa). */
   contas: { itens: number; servico: number; total: number; quantidade: number };
+  /** Celulares na mesa pelo QR (RC-20), na ordem de chegada; os tirados pelo atendente não aparecem. */
+  clientes: ClienteNaMesa[];
 };
+
+/** Um celular na comanda da mesa (RC-20). */
+export type ClienteNaMesa = {
+  sessaoId: number;
+  numero: number;
+  /** "Ana" ou "Cliente 2". */
+  rotulo: string;
+  entrouEm: string;
+  /** Tocou Encerrei e espera a conferência. */
+  encerrou: boolean;
+  /** Chamou o atendente e ainda não foi atendido: o motivo. */
+  chamou: MotivoDoChamado | null;
+};
+
+export const MOTIVOS_DO_CHAMADO = ["ajustar", "conta", "outro"] as const;
+export type MotivoDoChamado = (typeof MOTIVOS_DO_CHAMADO)[number];
+export const NOME_DO_CHAMADO: Record<MotivoDoChamado, string> = { ajustar: "Ajustar o pedido", conta: "Pedir a conta", outro: "Outra coisa" };
+
+/** "Ana" ou "Cliente 2". */
+export const rotuloDoCliente = (c: { numero: number; nome: string | null }) => c.nome ?? `Cliente ${c.numero}`;
 
 /** Linha da lista de pedidos abertos (Atendimento, Pedidos). */
 export type PedidoAbertoDaLista = {
