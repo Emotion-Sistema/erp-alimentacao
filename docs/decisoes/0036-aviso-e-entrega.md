@@ -64,7 +64,7 @@ mesma coisa e sem ninguém esquecer o pedido no elevador. O RC-17 pede tudo regi
     alterações, aviso (e a 2ª vez, quando a produção desfez o Pronto), subiu, Peguei, Entregue,
     comanda pelo QR (cliente entrou, terminou, chamou; reabrir, enviar, atender, tirar o celular),
     avisos ao supervisor (tela não confirmou, pedido parado), fim. O aviso que já nasce para todos
-    (quem enviou não estava no turno) não conta como atraso. Embaixo do título, os **tempos** de cada parte
+    (quem enviou não estava disponível para pegar) não conta como atraso. Embaixo do título, os **tempos** de cada parte
     (até a cozinha ver, espera, preparo, elevador, até pegar, até entregar); passou do padrão
     (prazo de preparo do produto; 2 min até a cozinha ver; 60 s até pegar) ganha "Atraso".
 14. **Imprimir e planilha.** Imprimir esconde menus e botões. "Baixar planilha" gera CSV (abre no

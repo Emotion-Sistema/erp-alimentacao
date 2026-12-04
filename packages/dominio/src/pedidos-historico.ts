@@ -167,7 +167,7 @@ export async function buscarPedidos(db: Banco, ator: Ator | null, dados: unknown
     SELECT fuso_horario AS fuso, to_char(now() AT TIME ZONE fuso_horario, 'YYYY-MM-DD') AS hoje FROM unidade WHERE id = ${quem.unidadeId}`.execute(db)).rows[0]!;
   // Sem número: sem data nenhuma, hoje; só "de", até hoje; só "até", aquele dia.
   const periodo = f.numero !== undefined && !f.de && !f.ate ? null : { de: f.de ?? f.ate ?? fuso.hoje, ate: f.ate ?? fuso.hoje };
-  if (periodo && periodo.de > periodo.ate) throw new ErroDeRegra("dados_invalidos", "A data inicial é depois da data final.");
+  if (periodo && periodo.de > periodo.ate) throw new ErroDeRegra("dados_invalidos", "A data inicial é depois da data final (ou depois de hoje).");
   if (periodo && (Date.parse(periodo.ate) - Date.parse(periodo.de)) / 86_400_000 > MAX_DIAS)
     throw new ErroDeRegra("dados_invalidos", "Escolha um período de até um ano.");
   const local = sql`(p.aberto_em AT TIME ZONE ${fuso.fuso})`;
@@ -422,7 +422,7 @@ export async function linhaDoTempo(db: Banco, ator: Ator | null, pedidoId: unkno
           id: `aviso-subiu-${e.id}`,
           em,
           tipo: "aviso",
-          texto: logo ? `O aviso foi direto para todos${parteTxt}: quem enviou não estava no turno` : `Ninguém pegou em 1 minuto${parteTxt}: o aviso foi para todos`,
+          texto: logo ? `O aviso foi direto para todos${parteTxt}: quem enviou não estava disponível para pegar` : `Ninguém pegou em 1 minuto${parteTxt}: o aviso foi para todos`,
           quem: null,
           onde: null,
           parte: a.numero,
