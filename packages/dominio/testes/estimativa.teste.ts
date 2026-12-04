@@ -399,6 +399,12 @@ describe("tempos reais medidos", () => {
     // A estimativa usa o medido: um novo pedido com 1 deles = 271 + 120.
     const novo = await pedido([{ produtoId: lento, quantidade: 1 }], { enviar: false });
     expect((await est(novo.pedidoId)).seEnviarAgora!.prontoS).toBe(271 + 120);
+    // Em preparo há 100 s: falta o medido (271) menos o que passou, não o prazo do cadastro (300).
+    const emPreparo = await pedido([{ produtoId: lento, quantidade: 1 }]);
+    await tocarHa((await itensDaRodada(emPreparo.rodadaId))[0]!.id, "preparo", 100, 300);
+    const falta = (await est(emPreparo.pedidoId)).rodadas[emPreparo.rodadaId]!.prontoS - 120;
+    expect(falta).toBeGreaterThanOrEqual(166);
+    expect(falta).toBeLessThanOrEqual(171);
     // Um Pronto desfeito tira a medida: com 19, volta ao cadastro (grava a volta).
     const coz = (await atorDoCargo(db, "cozinheira")).usuarioId;
     const ev = (await sql<{ id: string }>`SELECT id::text FROM producao_item_evento WHERE ticket_item_id = ${itens[0]!.id} AND situacao = 'pronto'`.execute(db)).rows[0]!.id;
@@ -451,6 +457,10 @@ describe("prometido, piora e avisos (worker)", () => {
     await tocarHa((await itensDaRodada(p.rodadaId))[0]!.id, "pronto", 0);
     await acompanharEstimativas(db, { rodadaIds: [p.rodadaId] });
     expect(await envios(p.rodadaId)).toBe(0);
+    // Enviada antes da janela do prometido (worker parado) e ainda não pronta: fica sem.
+    const v = await pedido([{ produtoId: s.burger, quantidade: 1 }]);
+    await acompanharEstimativas(db, { rodadaIds: [v.rodadaId], prometidoAteS: 0 });
+    expect(await envios(v.rodadaId)).toBe(0);
   });
 
   it("piora: dois workers ao mesmo tempo avisam uma vez; no máximo 3 avisos por rodada", async () => {
@@ -475,7 +485,8 @@ describe("prometido, piora e avisos (worker)", () => {
       ],
       { modo: "junto" },
     );
-    const so = { rodadaIds: [p.rodadaId] };
+    // Sem prometido (worker parado no envio) o aviso da parte esperando vale igual.
+    const so = { rodadaIds: [p.rodadaId], prometidoAteS: 0 };
     await acompanharEstimativas(db, so);
     const itens = await itensDaRodada(p.rodadaId);
     const cafeItem = itens.find((i) => i.produto_id === s.cafezinho)!.id;
