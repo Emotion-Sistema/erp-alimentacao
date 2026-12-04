@@ -137,3 +137,7 @@
 .np-servico { display: grid; gap: var(--espaco-3); margin-top: var(--espaco-5); }
 .np-servico__form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--espaco-3); }
 .casca .np-servico__form .erp-campo { margin-bottom: 0; max-width: 22rem; }
+
+/* Alterar item enviado e desistir da comanda (E13 parte 2) */
+.np-alterar__texto { margin: 0; font-size: 0.875rem; color: var(--cor-texto-suave); }
+.np-desistir { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }

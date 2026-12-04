@@ -61,10 +61,29 @@ chega ao servidor uma única vez"), mais os critérios do RC-20 (comanda pelo QR
 11. **Atualização:** comanda a cada 10 s, cardápio a cada 30 s, mapa e lista a cada 15 s. O tempo real
     de verdade (2 s, RC-20) vem com a parte 3.
 
+## Decisão: parte 2, alterar pedido (migração 0038; decisão 0011)
+1. **Alterar = tirar o que já foi para a cozinha.** Botão "Alterar" no item enviado: quantas unidades,
+   o motivo (Lançado errado, Cliente trocou ou Outro motivo, que pede o texto), se a cozinha já começou
+   (não: volta ao estoque; sim: vira perda) e um detalhe opcional. Para trocar, tira e lança o novo. A
+   regra de estoque e o histórico são os da E11 (`cancelarItemEnviado`, compensatório, nada apagado);
+   o tipo do motivo fica em `pedido_item_cancelamento.motivo_tipo`.
+2. **Atendente só altera o próprio:** o pedido que abriu ou o item que lançou. Supervisor, gerente,
+   dono e administrador alteram qualquer um. A recusa fica na auditoria.
+3. **Aviso aos supervisores** a cada alteração: quem, qual pedido, o quê, estoque ou perda e o motivo.
+4. **Aba "Alterações de pedidos"** em Gestão (quem vê a auditoria: dono, administrador, gerente geral):
+   cada item tirado nos últimos 7, 30 ou 90 dias, com chips pelo motivo, busca, valor e quanto virou perda.
+5. **Desistir da comanda:** só quando nada foi para a cozinha (não há baixa nem conta), só na loja e só
+   quem abriu a comanda (ou quem vê todos: supervisor, gerente); fecha o pedido como cancelado, com
+   autor e hora. Depois de enviar, só o caixa fecha. O motivo do alterar é obrigatório no servidor.
+6. **Pedido fechado no meio:** toda ação trava o pedido e só DEPOIS confere se ele tem fim, em outra
+   consulta; assim um envio que esperava a trava enquanto outro aparelho desistia vê o pedido fechado e
+   recusa (nunca vai para a cozinha um pedido cancelado). Testado com desistir, enviar e lançar juntos.
+
 ## Consequências
 - A tela Produção ainda não mostra os pedidos enviados: isso é a E14 (o ticket e a outbox já nascem).
 - Testes de tela que lançam abrem a loja o dia todo durante o arquivo (o horário volta no fim) e fecham
   os pedidos abertos antes de cada teste.
 - Rotas novas: `GET/POST /api/pedidos`, `GET /api/pedidos/comanda`, `/mesa`, `/mesas`,
   `POST /api/pedidos/itens`, `/itens/mudar`, `/itens/tirar`, `/enviar`, `GET/POST /api/pedidos/servico`,
-  todas na matriz de cargos pela API.
+  todas na matriz de cargos pela API. Parte 2: `POST /api/pedidos/itens/alterar`, `/desistir` e
+  `GET /api/pedidos/alteracoes`.

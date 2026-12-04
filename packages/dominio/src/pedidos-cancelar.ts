@@ -22,9 +22,13 @@ import { ErroDeRegra } from "./erros";
 import { motorDoEstoque } from "./estoque";
 import { q4DaFracao, q4DoBanco } from "./estoque-comum";
 import { Fracao } from "./fichas-comum";
+import { NOME_DO_MOTIVO, TIPOS_DE_MOTIVO } from "./pedidos-comum";
+import { pode } from "./permissoes";
+import { pedidoFechado } from "./pedidos";
 import { exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
+
 const id = (msg: string) => z.number({ error: msg }).int(msg).positive(msg).max(MAIOR_ID, msg);
 const semControle = (v: string) => !/\p{Cc}/u.test(v);
 
@@ -36,6 +40,8 @@ const esquemaCancelar = z
       /** Quantas unidades cancelar (sem: todas as que restam). */
       quantidade: z.number({ error: "Quantidade inválida." }).int("Quantidade inválida.").min(1, "Quantidade inválida.").max(99, "Quantidade inválida.").optional(),
       materialServe: z.boolean({ error: "Diga se o material ainda serve (volta ao estoque) ou não (vira perda)." }),
+      /** Por que mudou (decisão 0011): obrigatório, para o gerente separar o erro da troca. */
+      motivoTipo: z.enum(TIPOS_DE_MOTIVO, { error: "Diga o motivo: lançado errado, cliente trocou ou outro." }),
       motivo: z.string({ error: "Escreva o motivo do cancelamento." }).trim().min(3, "Escreva o motivo do cancelamento.").max(200, "Motivo com no máximo 200 letras.").refine(semControle, "Motivo com caractere inválido."),
       chave: z.string({ error: "Chave do cancelamento inválida." }).min(8, "Chave do cancelamento inválida.").max(100, "Chave do cancelamento inválida.").refine(semControle, "Chave do cancelamento inválida."),
     },
@@ -53,6 +59,8 @@ export type ResultadoDoCancelamento = {
   repetido: boolean;
 };
 
+const PEDIDO_DE_OUTRO = "Só dá para alterar pedido que você abriu ou item que você lançou. Chame o supervisor.";
+
 export async function cancelarItemEnviado(db: Banco, ator: Ator | null, dados: unknown): Promise<ResultadoDoCancelamento> {
   const quem = await exigir(db, ator, "pedidos.alterar", { tipo: "pedido_item" });
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
@@ -62,6 +70,17 @@ export async function cancelarItemEnviado(db: Banco, ator: Ator | null, dados: u
   try {
     return await cancelar(db, quem, quem.unidadeId, d);
   } catch (e) {
+    // Se a auditoria falhar, a pessoa ainda vê o motivo da recusa.
+    if (e instanceof ErroDeRegra && (e as ErroDeRegra & { pedidoDeOutro?: boolean }).pedidoDeOutro)
+      await auditar(db, {
+        usuarioId: quem.usuarioId,
+        acao: "pedidos.alterar",
+        resultado: "recusado",
+        alvoTipo: "pedido_item",
+        alvoId: d.pedidoItemId,
+        detalhes: { motivo: "pedido_de_outro", pedidoId: d.pedidoId },
+        ip: quem.ip,
+      }).catch(() => undefined);
     // A mesma chave ao mesmo tempo em dois pedidos (travas diferentes): quem chegou depois esbarra no
     // UNIQUE da chave; responde como a repetição (ou o conflito) em vez do erro do banco.
     if ((e as { code?: string }).code === "23505") {
@@ -85,19 +104,20 @@ async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Pro
   return db.transaction().execute(async (trx) => {
     // 1. Trava o pedido (da unidade): um cancelamento por vez no pedido, e o envio espera.
     const ped = (
-      await sql<{ id: number; fechado: boolean }>`
-        SELECT p.id, EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id) AS fechado
-        FROM pedido p WHERE p.id = ${d.pedidoId} AND p.unidade_id = ${unidadeId} FOR UPDATE`.execute(trx)
+      await sql<{ id: number; aberto_por: number }>`
+        SELECT p.id, p.aberto_por FROM pedido p WHERE p.id = ${d.pedidoId} AND p.unidade_id = ${unidadeId} FOR UPDATE`.execute(trx)
     ).rows[0];
     if (!ped) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+    // Fechado conferido depois da trava, em outra consulta (vê o que quem segurava a trava gravou).
+    const fechado = await pedidoFechado(trx, ped.id);
     // 2. A mesma chave de novo devolve o que foi gravado (dois toques, reenvio do aparelho).
     const ja = await gravado(trx, d.chave);
     if (ja) return repeticao(ja, d);
     // Pedido fechado (pago e entregue, ou cancelado) não muda mais.
-    if (ped.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+    if (fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     const item = (
-      await sql<{ id: number; quantidade: number; rodada_id: number; estado: string; movimento_id: string | null; produto: string; cancelado: number; devolvido: number }>`
-        SELECT i.id, i.quantidade, i.rodada_id, r.estado, r.movimento_id::text AS movimento_id, pr.nome AS produto,
+      await sql<{ id: number; quantidade: number; rodada_id: number; estado: string; movimento_id: string | null; produto: string; cancelado: number; devolvido: number; lancado_por: number }>`
+        SELECT i.id, i.quantidade, i.rodada_id, r.estado, i.lancado_por, r.movimento_id::text AS movimento_id, pr.nome AS produto,
           (SELECT coalesce(sum(c.quantidade), 0)::int FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id) AS cancelado,
           (SELECT coalesce(sum(c.quantidade), 0)::int FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id AND c.material_serve) AS devolvido
         FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id JOIN produto pr ON pr.id = i.produto_id
@@ -105,6 +125,11 @@ async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Pro
     ).rows[0];
     if (!item) throw new ErroDeRegra("nao_encontrado", "Item não encontrado.");
     if (item.estado !== "enviada") throw new ErroDeRegra("conflito", "Este item ainda não foi para a produção: tire-o da rodada.");
+    // Atendente só altera pedido próprio (decisão 0011): o que abriu ou o item que lançou. Quem vê
+    // todos os pedidos (supervisor, gerente) altera qualquer um.
+    // A recusa vai para a auditoria fora desta transação (que é desfeita), em cancelarItemEnviado.
+    if (!pode(quem.cargoAtivo, "pedidos.ver_todos") && ped.aberto_por !== quem.usuarioId && item.lancado_por !== quem.usuarioId)
+      throw Object.assign(new ErroDeRegra("sem_permissao", PEDIDO_DE_OUTRO), { pedidoDeOutro: true });
     const resta = item.quantidade - item.cancelado;
     if (resta <= 0) throw new ErroDeRegra("conflito", "Este item já foi cancelado.");
     const q = d.quantidade ?? resta;
@@ -115,8 +140,8 @@ async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Pro
 
     const c = (
       await sql<{ id: number }>`
-        INSERT INTO pedido_item_cancelamento (pedido_item_id, quantidade, material_serve, motivo, movimento_id, chave, por)
-        VALUES (${item.id}, ${q}, ${d.materialServe}, ${d.motivo}, ${movimentoId}::bigint, ${d.chave}, ${quem.usuarioId}) RETURNING id`.execute(trx)
+        INSERT INTO pedido_item_cancelamento (pedido_item_id, quantidade, material_serve, motivo, motivo_tipo, movimento_id, chave, por)
+        VALUES (${item.id}, ${q}, ${d.materialServe}, ${d.motivo}, ${d.motivoTipo}, ${movimentoId}::bigint, ${d.chave}, ${quem.usuarioId}) RETURNING id`.execute(trx)
     ).rows[0]!;
     await sql`
       INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados)
@@ -126,7 +151,7 @@ async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Pro
       unidadeId,
       paraCargos: ["supervisor"],
       tipo: "pedido.item_cancelado",
-      texto: `${quem.nome} cancelou ${q}x ${item.produto} do pedido ${ped.id} depois de enviado (${d.materialServe ? "material voltou ao estoque" : "virou perda"}): ${d.motivo}`,
+      texto: `${quem.nome} alterou o pedido ${ped.id}: tirou ${q}x ${item.produto} depois de enviado (${d.materialServe ? "material voltou ao estoque" : "virou perda"}). ${NOME_DO_MOTIVO[d.motivoTipo]}: ${d.motivo}`.slice(0, 500),
       dados: { pedidoId: ped.id, pedidoItemId: item.id, cancelamentoId: c.id },
     });
     await auditar(trx, {
@@ -135,7 +160,7 @@ async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Pro
       resultado: "permitido",
       alvoTipo: "pedido_item",
       alvoId: item.id,
-      detalhes: { operacao: "cancelar_enviado", pedidoId: ped.id, cancelamentoId: c.id, quantidade: q, materialServe: d.materialServe, movimentoId, motivo: d.motivo },
+      detalhes: { operacao: "cancelar_enviado", pedidoId: ped.id, cancelamentoId: c.id, quantidade: q, materialServe: d.materialServe, movimentoId, motivo: d.motivo, motivoTipo: d.motivoTipo },
       ip: quem.ip,
     });
     return { cancelamentoId: c.id, pedidoItemId: item.id, quantidade: q, materialServe: d.materialServe, movimentoId, repetido: false };

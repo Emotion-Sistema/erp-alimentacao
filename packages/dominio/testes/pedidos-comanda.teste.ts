@@ -275,7 +275,7 @@ describe("dois aparelhos na mesma comanda (revisão da parte 1)", () => {
     const pedidoId = await balcao();
     const { itemId, rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: a.id, quantidade: 3 });
     await enviarRodada(db, atendente, { pedidoId, rodadaId });
-    await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, quantidade: 2, materialServe: true, motivo: "Lançado a mais", chave: `c-${randomUUID()}` });
+    await cancelarItemEnviado(db, atendente, { pedidoId, pedidoItemId: itemId, quantidade: 2, materialServe: true, motivoTipo: "outro", motivo: "Lançado a mais", chave: `c-${randomUUID()}` });
     const linha = (await listarPedidosAbertos(db, atendente)).find((x) => x.id === pedidoId);
     expect(linha).toMatchObject({ enviados: 1, enviadoCentavos: 1000 });
     expect((await verPedido(db, atendente, pedidoId)).contas.itens).toBe(1000);

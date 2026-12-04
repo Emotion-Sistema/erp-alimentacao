@@ -90,3 +90,28 @@ export function tempoDesde(isoInicio: string, agora: number = Date.now()): strin
   if (min < 60) return `${min} min`;
   return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")}`;
 }
+
+/** Tipos de motivo da alteração (decisão 0011: o gerente separa "lançado errado" de "cliente trocou"). */
+export const TIPOS_DE_MOTIVO = ["lancado_errado", "cliente_trocou", "outro"] as const;
+export type TipoDeMotivo = (typeof TIPOS_DE_MOTIVO)[number];
+export const NOME_DO_MOTIVO: Readonly<Record<TipoDeMotivo, string>> = {
+  lancado_errado: "Lançado errado",
+  cliente_trocou: "Cliente trocou",
+  outro: "Outro motivo",
+};
+
+/** Uma alteração de pedido já enviado (aba Alterações de pedidos, para o gerente). */
+export type AlteracaoDePedido = {
+  id: number;
+  em: string;
+  por: string;
+  pedidoId: number;
+  pedido: string;
+  produto: string;
+  quantidade: number;
+  motivoTipo: TipoDeMotivo | null;
+  motivo: string;
+  materialServe: boolean;
+  /** Valor das unidades tiradas, pelo preço aplicado no envio. */
+  valorCentavos: number;
+};
