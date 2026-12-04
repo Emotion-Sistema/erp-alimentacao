@@ -129,6 +129,7 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/caixa/ajustes", acao: "caixa.configurar", chamar: (c) => r.verAjustesDoCaixa(req("/api/caixa/ajustes", "GET", c)) },
   { metodo: "POST", caminho: "/api/caixa/ajustes", acao: "caixa.configurar", chamar: (c) => r.gravarAjustesDoCaixa(req("/api/caixa/ajustes", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/terminais", acao: "caixa.configurar", chamar: (c) => r.criarTerminalDoCaixa(req("/api/caixa/terminais", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/caixa/terminais/desativar", acao: "caixa.configurar", chamar: (c) => r.desativarTerminalDoCaixa(req("/api/caixa/terminais/desativar", "POST", c, {})) },
   // E16: estimativa de tempo (capacidade por turno e ajustes).
   { metodo: "GET", caminho: "/api/cadastros/tipos-producao/capacidade", acao: "cadastros.ver", chamar: (c) => r.verCapacidades(req("/api/cadastros/tipos-producao/capacidade", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/tipos-producao/capacidade", acao: "cadastros.gerenciar", chamar: (c) => r.gravarCapacidadeDoTurno(req("/api/cadastros/tipos-producao/capacidade", "POST", c, {})) },

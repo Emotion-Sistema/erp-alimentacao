@@ -110,10 +110,10 @@ export function InicioDoTurno() {
                     <li key={m.id} className="hor-cats__item">
                       <div className="hor-cat">
                         <span className="hor-cat__nome">
-                          <strong>{m.tipo === "sangria" ? "Sangria" : "Suprimento"}</strong> · {m.motivo}
+                          <strong>{m.tipo === "sangria" ? "Sangria" : "Suprimento"}:</strong> {m.motivo}
                         </span>
                         <span className="hor-cat__descricao">
-                          {hora(m.em)} · autorizou {m.autorizadoPor}
+                          Às {hora(m.em)}, autorizada por {m.autorizadoPor}
                         </span>
                         <span className="hor-cat__acoes">
                           {m.tipo === "sangria" ? "−" : "+"} {reais(m.valorCentavos)}

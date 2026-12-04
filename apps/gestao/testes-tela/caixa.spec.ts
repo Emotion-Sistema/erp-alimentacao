@@ -9,7 +9,9 @@ test.use({ viewport: { width: 1280, height: 900 } });
 
 test.beforeAll(() => {
   // Repetição do teste: o caixa da semente pode ter ficado aberto.
-  sql(`UPDATE caixa_sessao SET fechada_em = now() WHERE fechada_em IS NULL AND operador_id = (SELECT id FROM usuario WHERE login = 'caixa')`);
+  sql(`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
+    SELECT id, 0, '{}', 0, '{}', 'tela-' || id, operador_id FROM caixa_sessao WHERE fechada_em IS NULL AND operador_id = (SELECT id FROM usuario WHERE login = 'caixa')`);
+  sql(`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE fechada_em IS NULL AND operador_id = (SELECT id FROM usuario WHERE login = 'caixa')`);
 });
 
 test("o caixa abre com o troco contado, faz uma sangria autorizada e fecha às cegas", async ({ page }) => {

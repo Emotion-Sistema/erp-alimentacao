@@ -12,6 +12,7 @@ import {
   SENHA_DE_TESTE,
   abrirCaixa,
   criarTerminal,
+  desativarTerminal,
   criarUsuario,
   fecharCaixa,
   lancarMovimentoDoCaixa,
@@ -46,8 +47,13 @@ async function novoCaixa(): Promise<Ator> {
   await criarUsuario(db, gerente, { nome: `Caixa ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   return atorDoCargo(db, "caixa", login);
 }
-/** Um terminal novo da loja (cada teste com o seu). */
-const novoTerminal = async () => (await criarTerminal(db, gerente, { nome: `T ${sufixo} ${++n}` })).id;
+/** Um terminal novo da loja (cada teste com o seu); no fim do arquivo todos são desativados. */
+const criados: number[] = [];
+const novoTerminal = async () => {
+  const id = (await criarTerminal(db, gerente, { nome: `T ${sufixo} ${++n}` })).id;
+  criados.push(id);
+  return id;
+};
 const lista = async (quem: Ator) => (await situacaoDoCaixa(db, quem)).checklist;
 async function abrir(quem: Ator, terminalId: number, fundo: Record<string, number> = { "5000": 2, "1000": 5 }, extra: Record<string, unknown> = {}) {
   return abrirCaixa(db, quem, { terminalId, fundo, checklist: await lista(quem), chave: ch(), ...extra });
@@ -60,7 +66,14 @@ beforeAll(async () => {
   atendente = await atorDoCargo(db, "atendente");
   await criarUsuario(db, gerente, { nome: `Sup Cx ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
 });
-afterAll(() => db.destroy());
+afterAll(async () => {
+  // Fecha o que ficou aberto e desativa os terminais do teste (a tela de abertura não acumula).
+  await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
+    SELECT s.id, 0, '{}', 0, '{}', 'fim-teste-' || s.id, s.operador_id FROM caixa_sessao s WHERE s.fechada_em IS NULL AND s.terminal_id = ANY(${criados}::int[])`.execute(db);
+  await sql`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE fechada_em IS NULL AND terminal_id = ANY(${criados}::int[])`.execute(db);
+  for (const t of criados) await desativarTerminal(db, gerente, { terminalId: t });
+  await db.destroy();
+});
 
 describe("abrir o caixa", () => {
   it("soma o fundo contado por cédula, registra operador, terminal e lista; só o caixa opera", async () => {
@@ -149,7 +162,9 @@ describe("sangria e suprimento", () => {
       expect(s.sessao!.gavetaCheia).toBe(false);
       const s2 = await lancarMovimentoDoCaixa(db, caixa, { tipo: "suprimento", valorCentavos: 1, motivo: "Moeda", autorizacao: sup, chave: ch() });
       expect(s2.sessao!.gavetaCheia).toBe(true);
-      expect(JSON.stringify(s2)).not.toMatch(/10001/);
+      // O operador vê o que ele mesmo contou e lançou, nunca o total que deveria haver na gaveta.
+      expect(Object.keys(s2.sessao!).sort()).toEqual(["abertaEm", "fundoCentavos", "gavetaCheia", "id", "movimentos", "terminal"]);
+      expect(Object.keys(s2).sort()).toEqual(["checklist", "limiteGavetaCentavos", "sessao", "terminais"]);
     } finally {
       await salvarAjustesDoCaixa(db, gerente, { limiteGavetaCentavos: antes.limiteGavetaCentavos, checklist: antes.checklist });
     }
@@ -196,6 +211,83 @@ describe("fechar o caixa", () => {
     await fecharCaixa(db, caixa, { contado: {}, deixado: {}, chave: ch() });
     await expect(sql`UPDATE caixa_sessao SET fechada_em = now() WHERE id = ${id}`.execute(db)).rejects.toThrow(/só muda uma vez/);
     await expect(sql`DELETE FROM caixa_fechamento WHERE sessao_id = ${id}`.execute(db)).rejects.toThrow();
+    // Fechar por fora, sem a contagem, é recusado pelo banco.
+    const c2 = await novoCaixa();
+    const s2 = await abrir(c2, await novoTerminal());
+    await expect(sql`UPDATE caixa_sessao SET fechada_em = now() WHERE id = ${s2.sessao!.id}`.execute(db)).rejects.toThrow(/contagem do fechamento/);
+    // Sangria em sessão fechada e fechamento por outra pessoa: o banco recusa.
+    await expect(
+      sql`INSERT INTO caixa_movimento (sessao_id, tipo, valor_centavos, motivo, autorizado_por, chave, por) VALUES (${id}, 'suprimento', 1, 'Teste', ${gerente.usuarioId}, ${ch()}, ${caixa.usuarioId})`.execute(db),
+    ).rejects.toThrow(/já foi fechado/);
+    await expect(
+      sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por) VALUES (${s2.sessao!.id}, 0, '{}', 0, '{}', ${ch()}, ${caixa.usuarioId})`.execute(db),
+    ).rejects.toThrow(/Só o operador/);
+    // Terminal, ajustes e movimento: nada muda, nada se apaga.
+    await lancarMovimentoDoCaixa(db, c2, { tipo: "suprimento", valorCentavos: 100, motivo: "Moeda", autorizacao: sup, chave: ch() });
+    for (const t of ["caixa_movimento", "caixa_terminal", "caixa_config", "caixa_fechamento", "caixa_sessao"]) {
+      await expect(sql`DELETE FROM ${sql.table(t)}`.execute(db)).rejects.toThrow();
+      await expect(sql`TRUNCATE ${sql.table(t)} CASCADE`.execute(db)).rejects.toThrow();
+    }
+    await expect(sql`UPDATE caixa_movimento SET valor_centavos = 1`.execute(db)).rejects.toThrow();
+    await expect(sql`UPDATE caixa_terminal SET nome = 'X'`.execute(db)).rejects.toThrow();
+  });
+});
+
+describe("concorrência, chaves e outra loja", () => {
+  it("sangria ao mesmo tempo que o fechamento: entra antes ou é recusada", async () => {
+    const caixa = await novoCaixa();
+    const s = await abrir(caixa, await novoTerminal(), { "5000": 1 });
+    const [sang, fim] = await Promise.allSettled([
+      lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 1000, motivo: "Cofre", autorizacao: sup, chave: ch() }),
+      fecharCaixa(db, caixa, { contado: { "5000": 1 }, deixado: {}, chave: ch() }),
+    ]);
+    expect(fim.status).toBe("fulfilled");
+    const mov = (await sql<{ em: Date }>`SELECT em FROM caixa_movimento WHERE sessao_id = ${s.sessao!.id}`.execute(db)).rows;
+    const fechou = (await sql<{ em: Date }>`SELECT em FROM caixa_fechamento WHERE sessao_id = ${s.sessao!.id}`.execute(db)).rows[0]!.em;
+    if (sang.status === "fulfilled") expect(mov[0]!.em.getTime()).toBeLessThanOrEqual(fechou.getTime());
+    else {
+      expect((sang.reason as Error).message).toMatch(/já foi fechado|Abra o caixa/);
+      expect(mov).toHaveLength(0);
+    }
+  });
+
+  it("duas sangrias diferentes ao mesmo tempo não passam do que há na gaveta; a recusada fica na auditoria", async () => {
+    const caixa = await novoCaixa();
+    const s = await abrir(caixa, await novoTerminal(), { "5000": 1 });
+    const r = await Promise.allSettled([
+      lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, chave: ch() }),
+      lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, chave: ch() }),
+    ]);
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    const a = await sql<{ n: string }>`SELECT count(*)::text AS n FROM auditoria WHERE acao = 'caixa.operar' AND resultado = 'recusado'
+      AND alvo_id = ${String(s.sessao!.id)} AND detalhes->>'motivo' = 'sangria_maior_que_gaveta'`.execute(db);
+    expect(a.rows[0]!.n).toBe("1");
+  });
+
+  it("a chave de outra pessoa não vale para abrir, lançar nem fechar", async () => {
+    const [c1, c2] = [await novoCaixa(), await novoCaixa()];
+    const k = ch();
+    await abrirCaixa(db, c1, { terminalId: await novoTerminal(), fundo: { "1000": 1 }, checklist: await lista(c1), chave: k });
+    expect((await erroDe(abrirCaixa(db, c2, { terminalId: await novoTerminal(), fundo: {}, checklist: await lista(c2), chave: k }))).message).toMatch(/Chave já usada/);
+    await abrir(c2, await novoTerminal());
+    const km = ch();
+    await lancarMovimentoDoCaixa(db, c1, { tipo: "suprimento", valorCentavos: 100, motivo: "Moeda", autorizacao: sup, chave: km });
+    expect((await erroDe(lancarMovimentoDoCaixa(db, c2, { tipo: "suprimento", valorCentavos: 100, motivo: "Moeda", autorizacao: sup, chave: km }))).message).toMatch(/Chave já usada/);
+    const kf = ch();
+    await fecharCaixa(db, c1, { contado: {}, deixado: {}, chave: kf });
+    expect((await erroDe(fecharCaixa(db, c2, { contado: {}, deixado: {}, chave: kf }))).message).toMatch(/Chave já usada/);
+  });
+
+  it("supervisor de outra loja não autoriza", async () => {
+    const empresa = (await sql<{ id: number }>`SELECT id FROM empresa LIMIT 1`.execute(db)).rows[0]!.id;
+    const outra = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) VALUES (${empresa}, ${`Outra cx ${sufixo}`}) RETURNING id`.execute(db)).rows[0]!.id;
+    const login = `cx.supout.${sufixo}`;
+    const u = await criarUsuario(db, gerente, { nome: `Sup outra ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    await sql`UPDATE usuario_perfil SET unidade_id = ${outra} WHERE usuario_id = ${u.id}`.execute(db);
+    const caixa = await novoCaixa();
+    await abrir(caixa, await novoTerminal(), { "5000": 1 });
+    const e = await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 100, motivo: "Cofre", autorizacao: { login, senha: SENHA_DE_TESTE }, chave: ch() }));
+    expect(e.message).toMatch(/Só o supervisor ou o gerente desta loja/);
   });
 });
 
@@ -208,5 +300,14 @@ describe("ajustes do caixa", () => {
     await criarTerminal(db, gerente, { nome });
     expect((await erroDe(criarTerminal(db, gerente, { nome: ` ${nome.toUpperCase()} ` }))).codigo).toBe("conflito");
     expect((await erroDe(salvarAjustesDoCaixa(db, gerente, { limiteGavetaCentavos: 999, checklist: [] }))).codigo).toBe("dados_invalidos");
+    // Terminal desativado some da abertura e não abre; com caixa aberto não desativa.
+    const t = await novoTerminal();
+    const caixa = await novoCaixa();
+    await abrir(caixa, t);
+    expect((await erroDe(desativarTerminal(db, gerente, { terminalId: t }))).message).toMatch(/caixa aberto/);
+    await fecharCaixa(db, caixa, { contado: {}, deixado: {}, chave: ch() });
+    const aj = await desativarTerminal(db, gerente, { terminalId: t });
+    expect(aj.terminais.map((x) => x.id)).not.toContain(t);
+    expect((await erroDe(abrir(caixa, t))).message).toMatch(/desativado/);
   });
 });

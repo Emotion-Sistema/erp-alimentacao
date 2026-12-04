@@ -19,8 +19,9 @@ A E17 sai em partes, cada uma num PR:
 4. **Desconto de funcionário e conta do funcionário** (RC-13 §3a).
 
 ## Decisão: parte 1, sessão de caixa (migração 0044, `caixa.ts`, `caixa-comum.ts`)
-1. **Terminal** = o computador do caixa ("Caixa 1"). O primeiro de cada loja nasce sozinho; o gerente
-   cria outros em Gestão → Ajustes do caixa. Nome não repete na loja.
+1. **Terminal** = o computador do caixa ("Caixa 1"). O primeiro de cada loja nasce sozinho (autor: quem
+   abriu a tela, auditado); o gerente cria outros em Gestão → Ajustes do caixa e desativa o que não usa
+   (some da abertura, o histórico fica; com caixa aberto não desativa). Nome não repete na loja.
 2. **Uma sessão por operador e uma por terminal**, garantido no banco (índices únicos enquanto
    aberta), também com dois abrindo ao mesmo tempo.
 3. **Abrir:** a pessoa confere a lista do início do turno (todos os itens; se a lista mudar no meio,
@@ -32,14 +33,18 @@ A E17 sai em partes, cada uma num PR:
    Toda tentativa recusada fica na auditoria. Sangria maior do que o dinheiro que deveria haver na
    gaveta é recusada, sem dizer quanto há.
 5. **Gaveta cheia:** acima do limite da casa, a tela do caixa pede sangria. Mostra o limite, nunca o
-   valor esperado (o fechamento é às cegas). Dinheiro esperado = fundo + suprimentos − sangrias (+ o
+   valor esperado. **"Às cegas" na E17:** o operador vê o que ele mesmo contou e lançou (o fundo e cada
+   sangria e suprimento, que são o comprovante digital deles), mas nunca o total que deveria haver na
+   gaveta nem a soma do dinheiro recebido (parte 2). Sangria maior do que a gaveta é recusada e a
+   recusa vai para a auditoria (sinal de desvio, RC-13 §6). Dinheiro esperado = fundo + suprimentos − sangrias (+ o
    recebido em dinheiro, parte 2).
 6. **Fechar (E17):** o operador conta o dinheiro por cédula e diz o que fica de troco (nunca mais do
    que contou, cédula por cédula). A resposta não traz o esperado nem a diferença. O que fica de troco
    é o "anterior" da próxima abertura do terminal. A comparação, a maquininha por bandeira, a
    justificativa da diferença, a aprovação do gerente e o relatório são da **E18**.
 7. **Nada se apaga:** terminal, ajustes, sangria, suprimento e fechamento só por inserção; a sessão só
-   muda uma vez, ao fechar (trava no banco). Toque duplo e reenvio não duplicam (chave em cada ação).
+   muda uma vez, ao fechar, e só com a contagem gravada (trava no banco); sangria, suprimento e
+   fechamento só em sessão aberta, e o fechamento só pelo próprio operador (travas no banco). Toque duplo e reenvio não duplicam (chave em cada ação).
 8. **Ação nova `caixa.configurar`** (terminais, limite da gaveta e lista): dono, administrador e
    gerente geral. Operar o caixa continua exclusivo do cargo de caixa.
 9. **Telas:** Caixa → Início do turno (`/caixa`) e Gestão → Ajustes do caixa (`/ajustes-do-caixa`).
@@ -51,10 +56,14 @@ A E17 sai em partes, cada uma num PR:
 - Sangria e suprimento pedem autorização; quem autoriza é supervisor ou gerente geral (como a venda
   sem saldo, decisão 0031).
 - A lista do supervisor no início do turno (RC-13 §1) fica para depois; hoje só o caixa confere.
+- Autorizar só com a senha (como a venda sem saldo, decisão 0031) não pede o segundo fator do gerente;
+  errar 5 vezes bloqueia o login dele por 15 minutos (o mesmo controle do login), e a mensagem diz se
+  quem digitou não é supervisor nem gerente. Aceito para a operação; reavaliar na E18 (segurança).
 
 ### Fica para a E18 (fechamento e segurança)
 Comparação do contado com o esperado, conferência da maquininha por bandeira, diferença com
-justificativa e aprovação, relatório, passagem de caixa entre operadores, tela que bloqueia por
+justificativa e aprovação, relatório, comprovante impresso da sangria e do suprimento (hoje é o registro na tela), passagem de
+caixa entre operadores, tela que bloqueia por
 inatividade, alertas ao gerente (RC-13 §6), conta aberta impedindo o fechamento e a contingência
 sem internet.
 

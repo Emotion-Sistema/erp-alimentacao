@@ -66,6 +66,16 @@ export function AjustesDoCaixa() {
     setOk(`Terminal ${r.dados.nome} criado.`);
   }
 
+  async function desativar(t: { id: number; nome: string }) {
+    setErro("");
+    setOk("");
+    if (!window.confirm(`Desativar o terminal ${t.nome}? Ele some da abertura do caixa; o histórico fica.`)) return;
+    const r = await chamar<Ajustes>("/api/caixa/terminais/desativar", "POST", { terminalId: t.id });
+    if (!r.ok || !r.dados) return setErro(r.mensagem);
+    aplicar(r.dados);
+    setOk(`Terminal ${t.nome} desativado.`);
+  }
+
   return (
     <>
       <h1>Ajustes do caixa</h1>
@@ -106,9 +116,18 @@ export function AjustesDoCaixa() {
           <section className="hor-secao" aria-labelledby="aj-terminais">
             <h2 id="aj-terminais">Terminais</h2>
             <p className="hor-secao__intro">Cada computador do caixa. Um caixa aberto por terminal e por pessoa.</p>
-            <ul className="cx-lista" data-testid="terminais">
+            <ul className="hor-cats" data-testid="terminais">
               {dados.terminais.map((t) => (
-                <li key={t.id}>{t.nome}</li>
+                <li key={t.id} className="hor-cats__item">
+                  <div className="hor-cat">
+                    <span className="hor-cat__nome">{t.nome}</span>
+                    <span className="hor-cat__acoes">
+                      <Botao variante="secundario" onClick={() => void desativar(t)}>
+                        Desativar
+                      </Botao>
+                    </span>
+                  </div>
+                </li>
               ))}
             </ul>
             <form className="hor-form" onSubmit={(e) => void criar(e)}>
