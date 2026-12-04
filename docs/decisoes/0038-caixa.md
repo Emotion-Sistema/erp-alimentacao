@@ -21,7 +21,7 @@ A E17 sai em partes, cada uma num PR:
 ## Decisão: parte 1, sessão de caixa (migração 0044, `caixa.ts`, `caixa-comum.ts`)
 1. **Terminal** = o computador do caixa ("Caixa 1"). O primeiro de cada loja nasce sozinho (autor: quem
    abriu a tela, auditado); o gerente cria outros em Gestão → Ajustes do caixa e desativa o que não usa
-   (some da abertura, o histórico fica; com caixa aberto não desativa). Nome não repete na loja.
+   (some da abertura, o histórico fica; com caixa aberto não desativa; "Desfazer" e "Reativar" trazem de volta). Nome não repete na loja.
 2. **Uma sessão por operador e uma por terminal**, garantido no banco (índices únicos enquanto
    aberta), também com dois abrindo ao mesmo tempo.
 3. **Abrir:** a pessoa confere a lista do início do turno (todos os itens; se a lista mudar no meio,

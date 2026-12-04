@@ -77,7 +77,7 @@ async function terminaisDaUnidade(db: Banco, quem: Ator & { unidadeId: number })
   const lista = async () =>
     (
       await sql<{ id: number; nome: string }>`SELECT t.id, t.nome FROM caixa_terminal t WHERE t.unidade_id = ${quem.unidadeId}
-        AND NOT EXISTS (SELECT 1 FROM caixa_terminal_desativado d WHERE d.terminal_id = t.id) ORDER BY t.id`.execute(db)
+        AND coalesce((SELECT NOT e.ativo FROM caixa_terminal_estado e WHERE e.terminal_id = t.id ORDER BY e.id DESC LIMIT 1), false) = false ORDER BY t.id`.execute(db)
     ).rows;
   const r = await lista();
   // Só cria o primeiro: se a loja desativou todos, a lista fica vazia até o gerente criar outro.
@@ -91,7 +91,12 @@ async function terminaisDaUnidade(db: Banco, quem: Ator & { unidadeId: number })
 
 export async function lerAjustesDoCaixa(db: Banco, ator: Ator | null): Promise<AjustesDoCaixa> {
   const quem = await daUnidade(db, ator, "caixa.configurar");
-  return { ...(await configDaUnidade(db, quem.unidadeId)), terminais: await terminaisDaUnidade(db, quem) };
+  const terminais = await terminaisDaUnidade(db, quem);
+  const desativados = (
+    await sql<{ id: number; nome: string }>`SELECT t.id, t.nome FROM caixa_terminal t WHERE t.unidade_id = ${quem.unidadeId}
+      AND (SELECT NOT e.ativo FROM caixa_terminal_estado e WHERE e.terminal_id = t.id ORDER BY e.id DESC LIMIT 1) ORDER BY t.id`.execute(db)
+  ).rows;
+  return { ...(await configDaUnidade(db, quem.unidadeId)), terminais, desativados };
 }
 
 const esquemaAjustes = z
@@ -131,20 +136,30 @@ export async function criarTerminal(db: Banco, ator: Ator | null, dados: unknown
   return r.rows[0];
 }
 
-const esquemaDesativar = z.object({ terminalId: z.number({ error: "Terminal inválido." }).int().positive().max(MAIOR_ID) }).strict();
+const esquemaAtivar = z
+  .object({ terminalId: z.number({ error: "Terminal inválido." }).int().positive().max(MAIOR_ID), ativo: z.boolean({ error: "Diga se ativa ou desativa." }) })
+  .strict();
 
-/** Desativa um terminal (some da abertura; o histórico fica). Terminal com caixa aberto não desativa. */
-export async function desativarTerminal(db: Banco, ator: Ator | null, dados: unknown): Promise<AjustesDoCaixa> {
+async function desativado(db: Banco, terminalId: number): Promise<boolean> {
+  const r = await sql<{ ativo: boolean }>`SELECT ativo FROM caixa_terminal_estado WHERE terminal_id = ${terminalId} ORDER BY id DESC LIMIT 1`.execute(db);
+  return r.rows[0]?.ativo === false;
+}
+
+/**
+ * Desativa um terminal (some da abertura; o histórico fica) ou o reativa (desfazer). Terminal com caixa
+ * aberto não desativa. Vale o último evento.
+ */
+export async function ativarTerminal(db: Banco, ator: Ator | null, dados: unknown): Promise<AjustesDoCaixa> {
   const quem = await daUnidade(db, ator, "caixa.configurar");
-  const d = validar(esquemaDesativar, dados);
+  const d = validar(esquemaAtivar, dados);
   await db.transaction().execute(async (trx) => {
     const t = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM caixa_terminal WHERE id = ${d.terminalId} FOR UPDATE`.execute(trx)).rows[0];
     if (!t || t.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Terminal não encontrado.");
-    if ((await sql`SELECT 1 FROM caixa_sessao WHERE terminal_id = ${d.terminalId} AND fechada_em IS NULL`.execute(trx)).rows.length)
+    if (!(await desativado(trx, d.terminalId)) === d.ativo) return;
+    if (!d.ativo && (await sql`SELECT 1 FROM caixa_sessao WHERE terminal_id = ${d.terminalId} AND fechada_em IS NULL`.execute(trx)).rows.length)
       throw new ErroDeRegra("conflito", "Este terminal está com o caixa aberto. Feche o caixa antes.");
-    const r = await sql`INSERT INTO caixa_terminal_desativado (terminal_id, por) VALUES (${d.terminalId}, ${quem.usuarioId}) ON CONFLICT DO NOTHING RETURNING terminal_id`.execute(trx);
-    if (r.rows.length)
-      await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.configurar", resultado: "permitido", alvoTipo: "caixa_terminal", alvoId: d.terminalId, detalhes: { operacao: "desativar" }, ip: quem.ip });
+    await sql`INSERT INTO caixa_terminal_estado (terminal_id, ativo, por) VALUES (${d.terminalId}, ${d.ativo}, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.configurar", resultado: "permitido", alvoTipo: "caixa_terminal", alvoId: d.terminalId, detalhes: { operacao: d.ativo ? "reativar" : "desativar" }, ip: quem.ip });
   });
   return lerAjustesDoCaixa(db, ator);
 }
@@ -239,7 +254,7 @@ export async function abrirCaixa(db: Banco, ator: Ator | null, dados: unknown): 
       // A trava do terminal põe em fila duas aberturas no mesmo terminal (o índice único é a garantia).
       const t = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM caixa_terminal WHERE id = ${d.terminalId} FOR UPDATE`.execute(trx)).rows[0];
       if (!t || t.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Terminal não encontrado.");
-      if ((await sql`SELECT 1 FROM caixa_terminal_desativado WHERE terminal_id = ${d.terminalId}`.execute(trx)).rows.length)
+      if (await desativado(trx, d.terminalId))
         throw new ErroDeRegra("conflito", "Este terminal foi desativado. Escolha outro.");
       // Depois da trava: o toque duplo que chegou junto acha a sessão que o primeiro gravou.
       const repetida = (await sql<{ operador_id: number }>`SELECT operador_id FROM caixa_sessao WHERE chave = ${d.chave}`.execute(trx)).rows[0];

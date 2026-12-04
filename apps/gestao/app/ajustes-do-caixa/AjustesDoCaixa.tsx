@@ -21,6 +21,7 @@ export function AjustesDoCaixa() {
   const [terminal, setTerminal] = useState("");
   const [erro, setErro] = useState("");
   const [ok, setOk] = useState("");
+  const [desfazer, setDesfazer] = useState<{ id: number; nome: string } | null>(null);
 
   const aplicar = useCallback((d: Ajustes) => {
     setDados(d);
@@ -62,18 +63,20 @@ export function AjustesDoCaixa() {
     const r = await chamar<{ id: number; nome: string }>("/api/caixa/terminais", "POST", { nome: terminal });
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     setDados((d) => (d ? { ...d, terminais: [...d.terminais, r.dados!] } : d));
+    setDesfazer(null);
     setTerminal("");
     setOk(`Terminal ${r.dados.nome} criado.`);
   }
 
-  async function desativar(t: { id: number; nome: string }) {
+  async function mudar(t: { id: number; nome: string }, ativo: boolean) {
     setErro("");
     setOk("");
-    if (!window.confirm(`Desativar o terminal ${t.nome}? Ele some da abertura do caixa; o histórico fica.`)) return;
-    const r = await chamar<Ajustes>("/api/caixa/terminais/desativar", "POST", { terminalId: t.id });
+    setDesfazer(null);
+    const r = await chamar<Ajustes>("/api/caixa/terminais/ativo", "POST", { terminalId: t.id, ativo });
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     aplicar(r.dados);
-    setOk(`Terminal ${t.nome} desativado.`);
+    setOk(ativo ? `Terminal ${t.nome} reativado.` : `Terminal ${t.nome} desativado: não aparece mais na abertura do caixa.`);
+    if (!ativo) setDesfazer(t);
   }
 
   return (
@@ -82,7 +85,16 @@ export function AjustesDoCaixa() {
       <p className="hor-tela__intro">Limite de dinheiro na gaveta, lista do início do turno e os computadores do caixa.</p>
       <BotaoExemplos />
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      {ok && <Aviso tipo="sucesso">{ok}</Aviso>}
+      {ok && (
+        <Aviso tipo="sucesso">
+          {ok}{" "}
+          {desfazer && (
+            <Botao variante="secundario" onClick={() => void mudar(desfazer, true)}>
+              Desfazer
+            </Botao>
+          )}
+        </Aviso>
+      )}
       {!dados && !erro && <p>Carregando...</p>}
       {dados && (
         <>
@@ -122,7 +134,7 @@ export function AjustesDoCaixa() {
                   <div className="hor-cat">
                     <span className="hor-cat__nome">{t.nome}</span>
                     <span className="hor-cat__acoes">
-                      <Botao variante="secundario" onClick={() => void desativar(t)}>
+                      <Botao variante="secundario" aria-label={`Desativar o terminal ${t.nome}`} onClick={() => void mudar(t, false)}>
                         Desativar
                       </Botao>
                     </span>
@@ -130,6 +142,25 @@ export function AjustesDoCaixa() {
                 </li>
               ))}
             </ul>
+            {dados.desativados.length > 0 && (
+              <>
+                <h3>Desativados</h3>
+                <ul className="hor-cats" data-testid="terminais-desativados">
+                  {dados.desativados.map((t) => (
+                    <li key={t.id} className="hor-cats__item">
+                      <div className="hor-cat hor-cat--inativa">
+                        <span className="hor-cat__nome">{t.nome}</span>
+                        <span className="hor-cat__acoes">
+                          <Botao variante="secundario" aria-label={`Reativar o terminal ${t.nome}`} onClick={() => void mudar(t, true)}>
+                            Reativar
+                          </Botao>
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
             <form className="hor-form" onSubmit={(e) => void criar(e)}>
               <Campo
                 rotulo="Novo terminal"

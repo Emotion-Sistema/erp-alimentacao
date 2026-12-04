@@ -159,7 +159,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import QRCode from "qrcode";
-import { abrirCaixa, criarTerminal, desativarTerminal, fecharCaixa, lancarMovimentoDoCaixa, lerAjustesDoCaixa, salvarAjustesDoCaixa, situacaoDoCaixa } from "@erp/dominio";
+import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimentoDoCaixa, lerAjustesDoCaixa, salvarAjustesDoCaixa, situacaoDoCaixa } from "@erp/dominio";
 import { relatorioDosTempos, gargaloDaEstacao, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
 import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
 import {
@@ -919,4 +919,4 @@ export const fecharOCaixa = seguro(async (req) => json(await fecharCaixa(obterBa
 export const verAjustesDoCaixa = seguro(async (req) => json(await lerAjustesDoCaixa(obterBanco(), await ator(req))));
 export const gravarAjustesDoCaixa = seguro(async (req) => json(await salvarAjustesDoCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."))));
 export const criarTerminalDoCaixa = seguro(async (req) => json(await criarTerminal(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
-export const desativarTerminalDoCaixa = seguro(async (req) => json(await desativarTerminal(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const ativarTerminalDoCaixa = seguro(async (req) => json(await ativarTerminal(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));

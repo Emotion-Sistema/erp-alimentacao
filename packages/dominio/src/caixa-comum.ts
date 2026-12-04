@@ -45,7 +45,13 @@ export const CHECKLIST_PADRAO: readonly string[] = [
   "Troco contado e guardado na gaveta",
 ];
 
-export type AjustesDoCaixa = { limiteGavetaCentavos: number; checklist: string[]; terminais: { id: number; nome: string }[] };
+export type AjustesDoCaixa = {
+  limiteGavetaCentavos: number;
+  checklist: string[];
+  terminais: { id: number; nome: string }[];
+  /** Desativados (podem ser reativados). */
+  desativados: { id: number; nome: string }[];
+};
 
 export type MovimentoDoCaixa = { id: number; tipo: "sangria" | "suprimento"; valorCentavos: number; motivo: string; autorizadoPor: string; em: string };
 export type SessaoDoCaixa = {

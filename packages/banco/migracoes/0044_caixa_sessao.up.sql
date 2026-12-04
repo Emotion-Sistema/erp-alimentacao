@@ -14,14 +14,18 @@ CREATE UNIQUE INDEX caixa_terminal_nome ON caixa_terminal (unidade_id, lower(btr
 CREATE TRIGGER caixa_terminal_imutavel BEFORE UPDATE OR DELETE ON caixa_terminal FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER caixa_terminal_sem_truncate BEFORE TRUNCATE ON caixa_terminal FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
--- Terminal desativado (nome errado, computador que saiu): some da abertura; o histórico fica.
-CREATE TABLE caixa_terminal_desativado (
-  terminal_id integer PRIMARY KEY REFERENCES caixa_terminal (id),
+-- Terminal desativado e reativado (nome errado, computador que saiu): vale o último evento; desativado
+-- some da abertura; o histórico fica.
+CREATE TABLE caixa_terminal_estado (
+  id          integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  terminal_id integer NOT NULL REFERENCES caixa_terminal (id),
+  ativo       boolean NOT NULL,
   por         integer NOT NULL REFERENCES usuario (id),
   em          timestamptz NOT NULL DEFAULT clock_timestamp()
 );
-CREATE TRIGGER caixa_terminal_desativado_imutavel BEFORE UPDATE OR DELETE ON caixa_terminal_desativado FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
-CREATE TRIGGER caixa_terminal_desativado_sem_truncate BEFORE TRUNCATE ON caixa_terminal_desativado FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+CREATE INDEX caixa_terminal_estado_ultimo ON caixa_terminal_estado (terminal_id, id DESC);
+CREATE TRIGGER caixa_terminal_estado_imutavel BEFORE UPDATE OR DELETE ON caixa_terminal_estado FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER caixa_terminal_estado_sem_truncate BEFORE TRUNCATE ON caixa_terminal_estado FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- Ajustes do caixa por loja (vale a última linha): limite de dinheiro na gaveta e a lista de conferência
 -- do início do turno (RC-13 §1, ideia nº 2).

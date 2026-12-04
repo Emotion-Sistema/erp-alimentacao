@@ -81,6 +81,16 @@ test("o gerente muda o limite da gaveta e a lista; tudo volta ao que era", async
   await expect(page.getByText("Ajustes do caixa salvos.")).toBeVisible();
   await page.reload();
   await expect(page.getByTestId("limite-gaveta")).toHaveValue("300,00");
+  // Terminal novo, desativado e desfeito pela própria mensagem.
+  const nome = `Tela ${Date.now() % 100000}`;
+  await page.getByTestId("novo-terminal").fill(nome);
+  await page.getByRole("button", { name: "Criar terminal" }).click();
+  await page.getByRole("button", { name: `Desativar o terminal ${nome}` }).click();
+  await expect(page.getByText(`Terminal ${nome} desativado`)).toBeVisible();
+  await page.getByRole("button", { name: "Desfazer" }).click();
+  await expect(page.getByText(`Terminal ${nome} reativado.`)).toBeVisible();
+  await page.getByRole("button", { name: `Desativar o terminal ${nome}` }).click();
+  await expect(page.getByTestId("terminais-desativados")).toContainText(nome);
   await page.getByTestId("limite-gaveta").fill(antes);
   await page.getByRole("button", { name: "Salvar ajustes" }).click();
   await expect(page.getByText("Ajustes do caixa salvos.")).toBeVisible();

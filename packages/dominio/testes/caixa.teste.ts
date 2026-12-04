@@ -12,7 +12,7 @@ import {
   SENHA_DE_TESTE,
   abrirCaixa,
   criarTerminal,
-  desativarTerminal,
+  ativarTerminal,
   criarUsuario,
   fecharCaixa,
   lancarMovimentoDoCaixa,
@@ -71,7 +71,7 @@ afterAll(async () => {
   await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
     SELECT s.id, 0, '{}', 0, '{}', 'fim-teste-' || s.id, s.operador_id FROM caixa_sessao s WHERE s.fechada_em IS NULL AND s.terminal_id = ANY(${criados}::int[])`.execute(db);
   await sql`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE fechada_em IS NULL AND terminal_id = ANY(${criados}::int[])`.execute(db);
-  for (const t of criados) await desativarTerminal(db, gerente, { terminalId: t });
+  for (const t of criados) await ativarTerminal(db, gerente, { terminalId: t, ativo: false });
   await db.destroy();
 });
 
@@ -224,7 +224,8 @@ describe("fechar o caixa", () => {
     ).rejects.toThrow(/Só o operador/);
     // Terminal, ajustes e movimento: nada muda, nada se apaga.
     await lancarMovimentoDoCaixa(db, c2, { tipo: "suprimento", valorCentavos: 100, motivo: "Moeda", autorizacao: sup, chave: ch() });
-    for (const t of ["caixa_movimento", "caixa_terminal", "caixa_config", "caixa_fechamento", "caixa_sessao"]) {
+    await ativarTerminal(db, gerente, { terminalId: await novoTerminal(), ativo: false });
+    for (const t of ["caixa_movimento", "caixa_terminal", "caixa_terminal_estado", "caixa_config", "caixa_fechamento", "caixa_sessao"]) {
       await expect(sql`DELETE FROM ${sql.table(t)}`.execute(db)).rejects.toThrow();
       await expect(sql`TRUNCATE ${sql.table(t)} CASCADE`.execute(db)).rejects.toThrow();
     }
@@ -304,10 +305,13 @@ describe("ajustes do caixa", () => {
     const t = await novoTerminal();
     const caixa = await novoCaixa();
     await abrir(caixa, t);
-    expect((await erroDe(desativarTerminal(db, gerente, { terminalId: t }))).message).toMatch(/caixa aberto/);
+    expect((await erroDe(ativarTerminal(db, gerente, { terminalId: t, ativo: false }))).message).toMatch(/caixa aberto/);
     await fecharCaixa(db, caixa, { contado: {}, deixado: {}, chave: ch() });
-    const aj = await desativarTerminal(db, gerente, { terminalId: t });
+    const aj = await ativarTerminal(db, gerente, { terminalId: t, ativo: false });
     expect(aj.terminais.map((x) => x.id)).not.toContain(t);
     expect((await erroDe(abrir(caixa, t))).message).toMatch(/desativado/);
+    // Desfazer: volta a aparecer e abre de novo.
+    expect((await ativarTerminal(db, gerente, { terminalId: t, ativo: true })).terminais.map((x) => x.id)).toContain(t);
+    await abrir(caixa, t, {});
   });
 });
