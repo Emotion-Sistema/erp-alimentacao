@@ -10,6 +10,8 @@ import {
   avisarParados,
   cadastrarEstacao,
   cancelarItemEnviado,
+  criarUsuario,
+  definirCodigo,
   CODIGO_DE_TESTE,
   desfazerToque,
   enviarPeloElevador,
@@ -381,7 +383,22 @@ describe("concorrência, unidade e volume", () => {
     const f = await filaDaTela(db, token);
     expect(f.cartoes.some((c) => c.pedidoId === p.pedidoId)).toBe(false);
     expect((await erroDe(tocarItens(db, token, { ticketItemIds: [p.burgerItem], para: "fila" }))).codigo).toBe("nao_autenticado");
-    expect(await eventos(p.burgerItem)).toEqual([]);
+    // Com uma cozinheira da unidade B ativa no tablet B: o toque, o desfazer e o enviar não acham nada da A.
+    const adm = await atorDoCargo(db, "administrador");
+    const login = `e14.coz.${sufixo}`;
+    const pessoa = await criarUsuario(db, adm, { nome: `Pessoa ${login}`, login, senha: "senha-de-teste-123", cargo: "cozinheira", unidadeId: adm.unidadeId });
+    // O administrador só cadastra na unidade dele: o cargo na unidade B entra direto no banco.
+    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${pessoa.id}, 'cozinheira', ${outra}, ${adm.usuarioId})`.execute(db);
+    await definirCodigo(db, adm, pessoa.id, { codigo: "4826" });
+    await entrarNaEstacao(db, token, { usuarioId: pessoa.id, codigo: "4826" });
+    expect((await erroDe(tocarItens(db, token, { ticketItemIds: [p.burgerItem], para: "fila" }))).codigo).toBe("nao_encontrado");
+    const t = await tablet("tipos", [chapa]);
+    await tocarItens(db, t.token, { ticketItemIds: [p.burgerItem], para: "pronto" });
+    const ev = (await itemNaTela(t.token, p.burgerItem))!.desfazer!.eventoId;
+    expect((await erroDe(desfazerToque(db, token, { eventoId: ev }))).codigo).toBe("nao_encontrado");
+    await sql`INSERT INTO estacao_tela (estacao_id, tela, tipos, por) SELECT id, 'elevador', '{}', ${gerente.usuarioId} FROM estacao WHERE token_hash = ${hashToken(token)}`.execute(db);
+    expect((await erroDe(enviarPeloElevador(db, token, { pedidoId: p.pedidoId }))).codigo).toBe("nao_encontrado");
+    expect((await eventos(p.burgerItem)).map((e) => e.situacao)).toEqual(["pronto"]);
   });
 
   it("histórico grande (100 mil toques em 25 mil itens antigos): a fila lê só o último toque de cada item, não o histórico", async () => {
