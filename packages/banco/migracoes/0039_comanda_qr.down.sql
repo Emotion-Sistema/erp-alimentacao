@@ -21,6 +21,7 @@ END $$;
 DROP INDEX pedido_item_sessao;
 ALTER TABLE pedido_item DROP CONSTRAINT pedido_item_removido;
 ALTER TABLE pedido_item ADD CONSTRAINT pedido_item_removido CHECK ((removido_por IS NULL) = (removido_em IS NULL));
+ALTER TABLE pedido_item DROP CONSTRAINT pedido_item_tirado_pelo_dono;
 ALTER TABLE pedido_item DROP CONSTRAINT pedido_item_quem_lancou;
 ALTER TABLE pedido_item ALTER COLUMN lancado_por SET NOT NULL;
 ALTER TABLE pedido_item DROP COLUMN removido_sessao;

@@ -79,6 +79,35 @@ chega ao servidor uma única vez"), mais os critérios do RC-20 (comanda pelo QR
    consulta; assim um envio que esperava a trava enquanto outro aparelho desistia vê o pedido fechado e
    recusa (nunca vai para a cozinha um pedido cancelado). Testado com desistir, enviar e lançar juntos.
 
+## Decisão: parte 3, comanda pelo QR da mesa (RC-20; migração 0039)
+1. **QR da mesa:** gerado na gestão (Mesas, tocar na mesa, "Gerar QR Code da mesa") por quem numera as
+   mesas (`mesas.numerar`: supervisor e acima). Código aleatório de 32 caracteres; o banco guarda só o
+   resumo (SHA-256). Gerar de novo troca o código: o QR impresso antes e os celulares que entraram por ele
+   param de valer. O link é o da loja (`ENDERECO_DA_LOJA` ou o endereço da gestão com `loja.`).
+2. **Mesa sem comanda aberta:** o celular só vê o cardápio e pode chamar o atendente. Quem abre a comanda
+   é sempre o atendente (hipótese: evita mesa aberta por foto do QR).
+3. **Cada celular é um cliente** ("Ana" ou "Cliente 2"), com segredo próprio num cookie HttpOnly (12 h);
+   o banco guarda só o resumo (o IP não é guardado). Entrar de novo com o mesmo celular não cria outro
+   cliente. No máximo 30 celulares ativos por comanda (o atendente libera vaga com "Tirar da mesa") e 50
+   contando os tirados.
+4. **O cliente marca, muda e tira só o que ELE marcou**, na rodada aberta, até tocar Encerrei. Vê os
+   itens dos outros (rotulados "Ana", "Atendente"), sem botões. Nunca vê nome de funcionário, custo,
+   estoque nem outra mesa. **Só o atendente envia** (RC-01 igual: baixa e ticket só no envio).
+5. **No aparelho do atendente:** a lista de celulares (Marcando ou Encerrou), o selo "Do cliente: Ana" no
+   item, o chamado com "Atendi", Voltar ao cardápio (destrava o Encerrei), Tirar da mesa (os itens não
+   enviados dele saem) e **Conferir**: os itens do cliente em letra grande para ler em voz alta, com
+   "Enviar os de Ana" ou "Enviar junto com os outros marcados" (quem ainda marca não vai junto). Item de quem ainda está marcando fica fora do envio por
+   padrão (a caixa "Enviar agora" vem desmarcada). Com celulares na mesa a comanda atualiza a cada 2 s.
+6. **Chamar o atendente:** motivos Ajustar o pedido, Pedir a conta, Outra coisa; aviso urgente ao
+   atendente e ao supervisor, um por motivo até alguém tocar "Atendi". Sem ter entrado (mesa fechada ou
+   foto do QR), no máximo um aviso por mesa e motivo a cada 5 minutos.
+7. **Proteção da página pública:** limite de toques por minuto por celular, por mesa e por IP (tabela
+   `limite_publico`, contador que a loja pode limpar); POST só da própria origem; corpo até 8 KB;
+   erros sem detalhe interno; `no-store` e `noindex`. A loja usa o papel `erp_app` (sem DDL; só no
+   contador pode apagar).
+8. **Fica para depois:** foto e alérgenos na página da mesa; etapas do preparo para o cliente (E14/E16);
+   dividir a conta e derrubar o celular quando a conta for paga (E17).
+
 ## Consequências
 - A tela Produção ainda não mostra os pedidos enviados: isso é a E14 (o ticket e a outbox já nascem).
 - Testes de tela que lançam abrem a loja o dia todo durante o arquivo (o horário volta no fim) e fecham
@@ -86,4 +115,6 @@ chega ao servidor uma única vez"), mais os critérios do RC-20 (comanda pelo QR
 - Rotas novas: `GET/POST /api/pedidos`, `GET /api/pedidos/comanda`, `/mesa`, `/mesas`,
   `POST /api/pedidos/itens`, `/itens/mudar`, `/itens/tirar`, `/enviar`, `GET/POST /api/pedidos/servico`,
   todas na matriz de cargos pela API. Parte 2: `POST /api/pedidos/itens/alterar`, `/desistir` e
-  `GET /api/pedidos/alteracoes`.
+  `GET /api/pedidos/alteracoes`. Parte 3: `POST /api/mesas/qr` e `/api/pedidos/clientes/voltar`, `/atendido`, `/tirar` (gestão) e
+  a API pública da loja `/api/mesa/<código>` (`GET`, `entrar`, `itens`, `itens/mudar`, `itens/tirar`,
+  `encerrei`, `chamar`).

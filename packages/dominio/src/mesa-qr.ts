@@ -30,6 +30,8 @@ import { exigir, type Ator } from "./sessao";
 const MAIOR_ID = 2_147_483_647;
 /** Celulares por comanda (inclui os tirados): uma mesa grande cabe; uma foto do QR espalhada, não. */
 const CELULARES_POR_COMANDA = 30;
+/** Contando os tirados pelo atendente (o banco aceita "Cliente" 1 a 50). */
+const CELULARES_NO_TOTAL = 50;
 const FORMATO_DO_CODIGO = /^[A-Za-z0-9_-]{32}$/;
 
 const resumo = (texto: string) => createHash("sha256").update(texto, "utf8").digest();
@@ -76,6 +78,17 @@ export async function cuidarDoCelular(db: Banco, ator: Ator | null, acao: "volto
     if (await pedidoFechado(trx, p.id)) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     const s = (await sql<{ id: number }>`SELECT id FROM mesa_sessao WHERE id = ${d.data.sessaoId} AND pedido_id = ${p.id}`.execute(trx)).rows[0];
     if (!s || (await removida(trx, s.id))) throw new ErroDeRegra("nao_encontrado", "Cliente não encontrado na mesa.");
+    if (acao === "removida") {
+      // Os itens dele que ainda não foram para a cozinha saem junto (fica o registro: tirado pelo atendente).
+      const rodadas = await sql<{ rodada_id: number }>`
+        SELECT DISTINCT i.rodada_id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
+        WHERE r.pedido_id = ${p.id} AND r.estado <> 'enviada' AND i.sessao_id = ${s.id} AND i.removido_em IS NULL`.execute(trx);
+      for (const r of rodadas.rows) if (await reservaAtiva(trx, r.rodada_id)) throw new ErroDeRegra("conflito", RODADA_RESERVADA);
+      await sql`
+        UPDATE pedido_item SET removido_por = ${quem.usuarioId}, removido_em = clock_timestamp()
+        WHERE sessao_id = ${s.id} AND removido_em IS NULL
+          AND rodada_id IN (SELECT id FROM pedido_rodada WHERE pedido_id = ${p.id} AND estado <> 'enviada')`.execute(trx);
+    }
     await sql`INSERT INTO mesa_sessao_evento (sessao_id, tipo, por) VALUES (${s.id}, ${acao}, ${quem.usuarioId})`.execute(trx);
   });
   return { ok: true };
@@ -137,7 +150,8 @@ async function sessaoDoCelular(db: Banco, qrId: number, segredo: unknown): Promi
 
 /** Item da comanda como o cliente vê: sem nome de funcionário. */
 export type ItemNaMesa = {
-  id: number;
+  /** Só no item do próprio celular. */
+  id: number | null;
   nome: string;
   quantidade: number;
   detalhe: string[];
@@ -182,7 +196,8 @@ export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknow
     i.sessaoId === s.id ? "Você" : i.sessaoId ? (c.clientes.find((x) => x.sessaoId === i.sessaoId)?.rotulo ?? "Outro cliente") : "Atendente";
   const aberta = c.rodadas.find((r) => r.estado !== "enviada");
   const naComanda = (aberta?.itens ?? []).map((i) => ({
-    id: i.id,
+    // O id só vai no item do próprio celular (é o único em que ele mexe).
+    id: i.sessaoId === s.id ? i.id : null,
     nome: i.nome,
     quantidade: i.quantidade,
     detalhe: i.detalhe,
@@ -229,8 +244,11 @@ const textoDoNome = z
   .max(30, "Nome com no máximo 30 letras.")
   .refine((v) => !/\p{Cc}/u.test(v), "Nome com caractere inválido.");
 
-/** O celular entra na comanda aberta da mesa. Devolve o segredo (vai para o cookie; o banco guarda o resumo). */
-export async function entrarNaMesa(db: Banco, codigo: unknown, dados: unknown, ctx: { ip: string | null }): Promise<{ segredo: string; numero: number }> {
+/**
+ * O celular entra na comanda aberta da mesa. Devolve o segredo (vai para o cookie; o banco guarda o
+ * resumo). Celular que já está na comanda (cookie válido) continua o mesmo: repetir não cria outro.
+ */
+export async function entrarNaMesa(db: Banco, codigo: unknown, dados: unknown, segredoAtual: unknown = null): Promise<{ segredo: string; numero: number }> {
   const m = await mesaDoCodigo(db, codigo);
   const d = validar(z.object({ nome: textoDoNome.optional() }).strict(), dados ?? {});
   const segredo = segredoNovo();
@@ -239,11 +257,19 @@ export async function entrarNaMesa(db: Banco, codigo: unknown, dados: unknown, c
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`pedido_mesa:${m.unidadeId}:${m.mesa}`}))`.execute(trx);
     const pedidoId = await comandaAbertaDaMesa(trx, m.unidadeId, m.mesa);
     if (pedidoId === null) throw new ErroDeRegra("conflito", "A mesa ainda não foi aberta. Chame o atendente.");
-    const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM mesa_sessao WHERE pedido_id = ${pedidoId}`.execute(trx)).rows[0]!.n;
-    if (n >= CELULARES_POR_COMANDA) throw new ErroDeRegra("conflito", "Muitos celulares nesta mesa. Peça ao atendente.");
+    const ja = await sessaoDoCelular(trx, m.qrId, segredoAtual);
+    if (ja && ja.pedidoId === pedidoId) return { segredo: segredoAtual as string, numero: ja.numero };
+    const c = (
+      await sql<{ total: number; ativos: number }>`
+        SELECT count(*)::int AS total,
+          count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM mesa_sessao_evento e WHERE e.sessao_id = s.id AND e.tipo = 'removida'))::int AS ativos
+        FROM mesa_sessao s WHERE s.pedido_id = ${pedidoId}`.execute(trx)
+    ).rows[0]!;
+    // Ativos: o atendente libera vaga com "Tirar da mesa". Total (com os tirados): teto da comanda.
+    if (c.ativos >= CELULARES_POR_COMANDA || c.total >= CELULARES_NO_TOTAL) throw new ErroDeRegra("conflito", "Muitos celulares nesta mesa. Peça ao atendente.");
     const r = await sql<{ numero: number }>`
-      INSERT INTO mesa_sessao (pedido_id, mesa_qr_id, resumo, numero, nome, ip)
-      VALUES (${pedidoId}, ${m.qrId}, ${resumo(segredo)}, ${n + 1}, ${d.nome ?? null}, ${ctx.ip}) RETURNING numero`.execute(trx);
+      INSERT INTO mesa_sessao (pedido_id, mesa_qr_id, resumo, numero, nome)
+      VALUES (${pedidoId}, ${m.qrId}, ${resumo(segredo)}, ${c.total + 1}, ${d.nome ?? null}) RETURNING numero`.execute(trx);
     return { segredo, numero: r.rows[0]!.numero };
   });
 }
@@ -377,6 +403,13 @@ export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknow
       ).rows[0];
       if (ultimo?.tipo === "chamou" && ultimo.motivo === d.motivo) return { chamou: true };
       await sql`INSERT INTO mesa_sessao_evento (sessao_id, tipo, motivo) VALUES (${s.id}, 'chamou', ${d.motivo})`.execute(trx);
+    } else {
+      // Sem ter entrado (ou foto do QR): um aviso por mesa e motivo a cada 5 minutos.
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`mesa_chamado:${m.unidadeId}:${m.mesa}`}))`.execute(trx);
+      const recente = await sql`
+        SELECT 1 FROM aviso WHERE unidade_id = ${m.unidadeId} AND tipo = 'mesa.chamado' AND dados->>'mesa' = ${m.mesa}
+          AND dados->>'motivo' = ${d.motivo} AND NOT (dados ? 'sessaoId') AND criado_em > now() - interval '5 minutes' LIMIT 1`.execute(trx);
+      if (recente.rows.length) return { chamou: true };
     }
     await criarAviso(trx, {
       unidadeId: m.unidadeId,
@@ -384,7 +417,7 @@ export async function chamarPelaMesa(db: Banco, codigo: unknown, segredo: unknow
       tipo: "mesa.chamado",
       prioridade: "urgente",
       texto: `${m.nome}: ${s ? rotuloDoCliente(s) : "um cliente"} chamou o atendente (${NOME_DO_CHAMADO[d.motivo].toLocaleLowerCase("pt-BR")}).`,
-      dados: { mesa: m.mesa, ...(s ? { pedidoId: s.pedidoId, sessaoId: s.id } : {}) },
+      dados: { mesa: m.mesa, motivo: d.motivo, ...(s ? { pedidoId: s.pedidoId, sessaoId: s.id } : {}) },
     });
     return { chamou: true };
   });

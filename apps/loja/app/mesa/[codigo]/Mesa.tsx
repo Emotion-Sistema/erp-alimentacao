@@ -177,8 +177,8 @@ export function Mesa({ codigo }: { codigo: string }) {
             <>
               <h2>Na comanda</h2>
               <ul className="mq-lista">
-                {mesa.naComanda.map((i) => (
-                  <li key={i.id} className="mq-item" data-testid="mq-na-comanda">
+                {mesa.naComanda.map((i, n) => (
+                  <li key={i.id ?? `outro-${n}`} className="mq-item" data-testid="mq-na-comanda">
                     <div className="mq-item__linha">
                       <b>
                         {i.quantidade}x {i.nome}
@@ -189,7 +189,7 @@ export function Mesa({ codigo }: { codigo: string }) {
                       {[i.de, ...i.detalhe, i.observacao ? `Obs.: ${i.observacao}` : null].filter(Boolean).join(" · ")}
                     </small>
                     {i.problema && <small className="mq-erro">{i.problema}</small>}
-                    {i.meu && podeMarcar && (
+                    {i.meu && i.id !== null && podeMarcar && (
                       <div className="mq-acoes">
                         <button type="button" className="mq-qtd" aria-label={`Tirar um ${i.nome}`} disabled={ocupado} onClick={() => void (i.quantidade > 1 ? fazer("/itens/mudar", { itemId: i.id, quantidade: i.quantidade - 1, de: i.quantidade }) : fazer("/itens/tirar", { itemId: i.id }))}>
                           −

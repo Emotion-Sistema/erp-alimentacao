@@ -27,7 +27,7 @@
 .mq-ok { color: var(--cor-sucesso); margin: 0; }
 .mq-aviso { margin: 0; padding: 12px; border-radius: 10px; background: var(--cor-brasa-suave); }
 .mq-barra { position: fixed; left: 16px; right: 16px; bottom: 16px; max-width: 608px; margin: 0 auto; min-height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: var(--cor-faixa-escura); color: var(--cor-faixa-escura-texto); font-weight: 600; text-decoration: none; }
-.mq-janela { position: fixed; inset: 0; background: rgb(0 0 0 / 0.4); display: flex; align-items: flex-end; justify-content: center; padding: 16px; overflow-y: auto; z-index: 10; }
+.mq-janela { position: fixed; inset: 0; background: color-mix(in srgb, var(--cor-texto) 45%, transparent); display: flex; align-items: flex-end; justify-content: center; padding: 16px; overflow-y: auto; z-index: 10; }
 .mq-janela .mq-cartao { width: 100%; max-width: 608px; max-height: 90vh; overflow-y: auto; }
 .mq fieldset { border: 1px solid var(--cor-borda-suave); border-radius: 10px; padding: 8px 12px; margin: 0; }
 .mq-opcao { display: flex; align-items: center; gap: 8px; min-height: 44px; }

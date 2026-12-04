@@ -89,7 +89,6 @@ async function mesaComQr(mesa: string) {
     SELECT p.id, 'fechado', ${gerente.usuarioId} FROM pedido p WHERE p.mesa = ${mesa} AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`.execute(db);
   return (await gerarQrDaMesa(db, supervisor, { mesa })).codigo;
 }
-const ctx = { ip: "127.0.0.1" };
 
 describe("QR da mesa", () => {
   it("supervisor gera; atendente não; gerar de novo troca o código e derruba o antigo e seus celulares", async () => {
@@ -100,7 +99,7 @@ describe("QR da mesa", () => {
     const guardado = await sql<{ n: number }>`SELECT count(*)::int AS n FROM mesa_qr WHERE resumo = convert_to(${codigo}, 'UTF8')`.execute(db);
     expect(guardado.rows[0]!.n).toBe(0); // só o resumo fica no banco
     const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m3" });
-    const { segredo } = await entrarNaMesa(db, codigo, {}, ctx);
+    const { segredo } = await entrarNaMesa(db, codigo, {});
     expect((await verMesaPublica(db, codigo, segredo)).eu).not.toBeNull();
     const novo = (await gerarQrDaMesa(db, supervisor, { mesa: "m3" })).codigo;
     expect((await erroDe(verMesaPublica(db, codigo, segredo))).codigo).toBe("nao_encontrado");
@@ -115,7 +114,7 @@ describe("QR da mesa", () => {
     const v = await verMesaPublica(db, codigo, null);
     expect(v).toMatchObject({ mesa: "Mesa 5", aberta: false, eu: null, naComanda: [] });
     expect(v.cardapio.length).toBeGreaterThan(0);
-    expect((await erroDe(entrarNaMesa(db, codigo, {}, ctx))).message).toMatch(/Chame o atendente/);
+    expect((await erroDe(entrarNaMesa(db, codigo, {}))).message).toMatch(/Chame o atendente/);
     // Chamar funciona sem comanda (avisa o atendente).
     await chamarPelaMesa(db, codigo, null, { motivo: "outro" });
     const a = await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'mesa.chamado' ORDER BY id DESC LIMIT 1`.execute(db);
@@ -128,8 +127,8 @@ describe("cada celular é um cliente", () => {
     const codigo = await mesaComQr("m6");
     const prato = await produto(1500);
     const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m6" });
-    const ana = await entrarNaMesa(db, codigo, { nome: "Ana" }, ctx);
-    const outro = await entrarNaMesa(db, codigo, {}, ctx);
+    const ana = await entrarNaMesa(db, codigo, { nome: "Ana" });
+    const outro = await entrarNaMesa(db, codigo, {});
     expect([ana.numero, outro.numero]).toEqual([1, 2]);
     const k = chave();
     const r = await Promise.all([1, 2, 3].map(() => lancarPelaMesa(db, codigo, ana.segredo, { chave: k, produtoId: prato, quantidade: 2 })));
@@ -147,7 +146,9 @@ describe("cada celular é um cliente", () => {
     expect(vista.naComanda.map((i) => [i.de, i.quantidade, i.meu])).toEqual([["Ana", 3, false], ["Atendente", 1, false]]);
     const json = JSON.stringify(vista);
     expect(json).not.toContain(atendente.nome);
-    for (const proibido of ["custo", "ficha", "porcoes", "lancadoPor", "usuario"]) expect(json).not.toContain(proibido);
+    // Pelos nomes dos campos (nomes de produtos de outros testes podem ter qualquer palavra).
+    const campos = new Set(json.match(/"[A-Za-z_]+":/g));
+    for (const proibido of ["custo", "ficha", "porcoes", "lancadoPor", "usuario"]) expect([...campos].some((c) => c.toLowerCase().includes(proibido.toLowerCase()))).toBe(false);
     // A comanda do atendente mostra o celular e de quem é o item.
     const c = await verPedido(db, atendente, pedidoId);
     expect(c.clientes.map((x) => x.rotulo)).toEqual(["Ana", "Cliente 2"]);
@@ -160,8 +161,8 @@ describe("cada celular é um cliente", () => {
     const codigo = await mesaComQr("m9");
     const prato = await pratoComEstoque(2000, "1000");
     const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m9" });
-    const cel = await entrarNaMesa(db, codigo, {}, ctx);
-    const out = await entrarNaMesa(db, codigo, { nome: "Bia" }, ctx);
+    const cel = await entrarNaMesa(db, codigo, {});
+    const out = await entrarNaMesa(db, codigo, { nome: "Bia" });
     expect((await erroDe(encerrarPelaMesa(db, codigo, cel.segredo))).codigo).toBe("dados_invalidos");
     const { itemId, rodadaId } = await lancarPelaMesa(db, codigo, cel.segredo, { chave: chave(), produtoId: prato.id, quantidade: 1 });
     const dela = await lancarPelaMesa(db, codigo, out.segredo, { chave: chave(), produtoId: prato.id, quantidade: 2 });
@@ -202,8 +203,8 @@ describe("cada celular é um cliente", () => {
     const codigo = await mesaComQr("m3");
     const prato = await produto(900);
     const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m3" });
-    const cel = await entrarNaMesa(db, codigo, {}, ctx);
-    const out = await entrarNaMesa(db, codigo, {}, ctx);
+    const cel = await entrarNaMesa(db, codigo, {});
+    const out = await entrarNaMesa(db, codigo, {});
     await marcarAcabou(db, cozinheira, { produtoId: prato });
     expect((await erroDe(lancarPelaMesa(db, codigo, cel.segredo, { chave: chave(), produtoId: prato, quantidade: 1 }))).codigo).toBe("conflito");
     const outro = await produto(500);
@@ -224,7 +225,7 @@ describe("cada celular é um cliente", () => {
   it("chamar o atendente: um aviso por motivo até ser atendido", async () => {
     const codigo = await mesaComQr("m5");
     const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m5" });
-    const cel = await entrarNaMesa(db, codigo, { nome: "Caio" }, ctx);
+    const cel = await entrarNaMesa(db, codigo, { nome: "Caio" });
     const antes = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.chamado'`.execute(db)).rows[0]!.n;
     await chamarPelaMesa(db, codigo, cel.segredo, { motivo: "conta" });
     await chamarPelaMesa(db, codigo, cel.segredo, { motivo: "conta" });
@@ -246,5 +247,54 @@ describe("limite de requisições", () => {
     await limitarRequisicoes(db, [{ chave: k, maximo: 2 }]);
     await limitarRequisicoes(db, [{ chave: k, maximo: 2 }]);
     expect((await erroDe(limitarRequisicoes(db, [{ chave: k, maximo: 2 }]))).codigo).toBe("bloqueado");
+  });
+
+  it("tirar da mesa leva junto os itens não enviados do celular; o envio da mesa não os leva", async () => {
+    const codigo = await mesaComQr("m9");
+    const { id: pratoId } = await pratoComEstoque(1000, "5000");
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m9" });
+    const ze = await entrarNaMesa(db, codigo, { nome: "Ze" });
+    const bia = await entrarNaMesa(db, codigo, { nome: "Bia" });
+    await lancarPelaMesa(db, codigo, ze.segredo, { chave: chave(), produtoId: pratoId, quantidade: 3 });
+    await lancarPelaMesa(db, codigo, bia.segredo, { chave: chave(), produtoId: pratoId, quantidade: 1 });
+    let c = await verPedido(db, atendente, pedidoId);
+    const sessaoZe = c.clientes.find((x) => x.rotulo === "Ze")!.sessaoId;
+    // Bia não vê o id do item do Ze (só o dela).
+    const vBia = await verMesaPublica(db, codigo, bia.segredo);
+    expect(vBia.naComanda.find((i) => !i.meu)!.id).toBeNull();
+    expect(vBia.naComanda.find((i) => i.meu)!.id).toEqual(expect.any(Number));
+    await cuidarDoCelular(db, atendente, "removida", { pedidoId, sessaoId: sessaoZe });
+    c = await verPedido(db, atendente, pedidoId);
+    const aberta = c.rodadas.find((r) => r.estado !== "enviada")!;
+    expect(aberta.itens.map((i) => i.quantidade)).toEqual([1]);
+    const tirado = await sql<{ removido_por: number }>`SELECT removido_por FROM pedido_item WHERE sessao_id = ${sessaoZe}`.execute(db);
+    expect(tirado.rows).toEqual([{ removido_por: atendente.usuarioId }]);
+    await enviarRodada(db, atendente, { pedidoId, rodadaId: aberta.id });
+    const t = await sql<{ q: string }>`
+      SELECT sum(i.quantidade)::text AS q FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
+      WHERE r.pedido_id = ${pedidoId} AND r.estado = 'enviada' AND i.removido_em IS NULL`.execute(db);
+    expect(t.rows[0]!.q).toBe("1");
+  });
+
+  it("entrar de novo com o mesmo cookie não cria outro cliente; tirar da mesa libera vaga", async () => {
+    const codigo = await mesaComQr("m6");
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m6" });
+    const a = await entrarNaMesa(db, codigo, { nome: "Ana" });
+    const deNovo = await entrarNaMesa(db, codigo, {}, a.segredo);
+    expect(deNovo).toEqual(a);
+    for (let i = 1; i < 30; i++) await entrarNaMesa(db, codigo, {});
+    expect((await erroDe(entrarNaMesa(db, codigo, {}))).message).toMatch(/Muitos celulares/);
+    const c = await verPedido(db, atendente, pedidoId);
+    await cuidarDoCelular(db, atendente, "removida", { pedidoId, sessaoId: c.clientes[5]!.sessaoId });
+    expect((await entrarNaMesa(db, codigo, {})).numero).toBe(31);
+  });
+
+  it("chamado sem ter entrado: um aviso por mesa e motivo a cada 5 minutos", async () => {
+    const codigo = await mesaComQr("m3");
+    const conta = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.chamado' AND dados->>'mesa' = 'm3' AND NOT (dados ? 'sessaoId')`.execute(db)).rows[0]!.n;
+    const antes = await conta();
+    for (let i = 0; i < 5; i++) await chamarPelaMesa(db, codigo, null, { motivo: "outro" });
+    await chamarPelaMesa(db, codigo, null, { motivo: "conta" });
+    expect((await conta()) - antes).toBe(2);
   });
 });

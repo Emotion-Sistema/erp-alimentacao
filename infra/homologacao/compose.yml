@@ -61,6 +61,8 @@ services:
       ERP_VERSAO: ${ERP_VERSAO}
       DATABASE_URL: postgres://erp_app:${ERP_SENHA_APP}@banco:5432/erp
       ERP_CHAVE_SEGREDOS: ${ERP_CHAVE_SEGREDOS:?}
+      # Link do QR Code das mesas (RC-20).
+      ENDERECO_DA_LOJA: https://loja.${ERP_DOMINIO:?}
       # O Caddy sobrescreve o X-Forwarded-For; só por isso o IP dele é confiável.
       CONFIAR_PROXY: "1"
 

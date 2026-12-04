@@ -28,7 +28,6 @@ CREATE TABLE mesa_sessao (
   numero      smallint NOT NULL CHECK (numero BETWEEN 1 AND 50),
   nome        text CHECK (length(btrim(nome)) BETWEEN 1 AND 30 AND nome !~ '[[:cntrl:]]'),
   criada_em   timestamptz NOT NULL DEFAULT clock_timestamp(),
-  ip          text,
   CONSTRAINT mesa_sessao_numero UNIQUE (pedido_id, numero)
 );
 CREATE TRIGGER mesa_sessao_so_insercao BEFORE UPDATE OR DELETE ON mesa_sessao FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
@@ -64,6 +63,8 @@ ALTER TABLE pedido_item DROP CONSTRAINT pedido_item_removido;
 ALTER TABLE pedido_item ADD CONSTRAINT pedido_item_removido CHECK (
   (removido_em IS NULL AND removido_por IS NULL AND removido_sessao IS NULL)
   OR (removido_em IS NOT NULL AND (removido_por IS NULL) <> (removido_sessao IS NULL)));
+-- O celular só tira o que ele mesmo marcou.
+ALTER TABLE pedido_item ADD CONSTRAINT pedido_item_tirado_pelo_dono CHECK (removido_sessao IS NULL OR removido_sessao = sessao_id);
 CREATE INDEX pedido_item_sessao ON pedido_item (sessao_id) WHERE sessao_id IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION pedido_item_trava() RETURNS trigger LANGUAGE plpgsql AS $$

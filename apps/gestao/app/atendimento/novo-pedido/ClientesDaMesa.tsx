@@ -107,7 +107,7 @@ export function ClientesDaMesa({
 export function ConferirCliente({
   cliente,
   itens,
-  todos,
+  comOutros,
   ocupado,
   erro,
   aoEnviarDele,
@@ -116,11 +116,12 @@ export function ConferirCliente({
 }: {
   cliente: ClienteNaMesa;
   itens: ItemDaComanda[];
-  todos: number;
+  /** Quantos outros itens já estão marcados para ir (caixa "Enviar agora"). */
+  comOutros: number;
   ocupado: boolean;
   erro: string;
   aoEnviarDele: (ids: number[]) => void;
-  aoEnviarTudo: () => void;
+  aoEnviarTudo: (ids: number[]) => void;
   aoFechar: () => void;
 }) {
   const total = itens.reduce((s, i) => s + (i.totalCentavos ?? 0), 0);
@@ -147,9 +148,9 @@ export function ConferirCliente({
           </p>
         )}
         <div className="cadastros__botoes">
-          {todos > itens.length && (
-            <Botao type="button" variante="secundario" disabled={ocupado} onClick={aoEnviarTudo}>
-              Enviar a mesa toda
+          {comOutros > 0 && (
+            <Botao type="button" variante="secundario" disabled={ocupado || !!problema} onClick={() => aoEnviarTudo(itens.map((i) => i.id))}>
+              Enviar junto com os outros marcados ({comOutros})
             </Botao>
           )}
           <Botao type="button" disabled={ocupado || !!problema || itens.length === 0} onClick={() => aoEnviarDele(itens.map((i) => i.id))} data-testid="enviar-do-cliente">

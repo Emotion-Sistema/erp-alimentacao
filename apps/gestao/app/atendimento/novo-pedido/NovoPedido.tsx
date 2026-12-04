@@ -634,11 +634,12 @@ export function NovoPedido({
         <ConferirCliente
           cliente={clientes.find((c) => c.sessaoId === conferindo)!}
           itens={naComanda.filter((i) => i.sessaoId === conferindo)}
-          todos={naComanda.length}
-          ocupado={ocupado || !!comProblema}
+          comOutros={vaoAgora.filter((i) => i.sessaoId !== conferindo).length}
+          ocupado={ocupado}
           erro={erro}
           aoEnviarDele={(ids) => void enviar(undefined, ids)}
-          aoEnviarTudo={() => void enviar(undefined, naComanda.map((i) => i.id))}
+          // Junto: os dele mais o que já está marcado para ir (quem ainda marca fica fora, salvo se marcado).
+          aoEnviarTudo={(ids) => void enviar(undefined, [...new Set([...ids, ...vaoAgora.map((i) => i.id)])])}
           aoFechar={() => setConferindo(null)}
         />
       )}

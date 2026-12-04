@@ -77,8 +77,25 @@ function conferirOrigem(req: Request) {
 }
 
 async function corpo(req: Request): Promise<unknown> {
-  const texto = await req.text();
-  if (texto.length > CORPO_MAXIMO) throw new ErroDeRegra("dados_invalidos", "Pedido grande demais.");
+  // Recusa antes de ler (cabeçalho) e corta ao ler (quem mente no cabeçalho ou manda em pedaços).
+  const GRANDE = "Pedido grande demais.";
+  if (Number(req.headers.get("content-length") ?? 0) > CORPO_MAXIMO) throw new ErroDeRegra("dados_invalidos", GRANDE);
+  const partes: Uint8Array[] = [];
+  let bytes = 0;
+  if (req.body) {
+    const leitor = req.body.getReader();
+    for (;;) {
+      const { done, value } = await leitor.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > CORPO_MAXIMO) {
+        await leitor.cancel().catch(() => undefined);
+        throw new ErroDeRegra("dados_invalidos", GRANDE);
+      }
+      partes.push(value);
+    }
+  }
+  const texto = Buffer.concat(partes).toString("utf8");
   if (!texto) return {};
   try {
     return JSON.parse(texto);
@@ -113,15 +130,15 @@ function rota(acao: Acao, limites: { ip: number; mesa: number; celular: number }
   };
 }
 
-// Leitura a cada 2 s por celular = 30/min; folga para a tela voltar do segundo plano.
-const LER = { ip: 900, mesa: 900, celular: 90 };
+// Leitura a cada 2 s por celular = 30/min; mesa cheia (30 celulares) = 900/min: o dobro de folga.
+const LER = { ip: 1800, mesa: 1800, celular: 90 };
 const MEXER = { ip: 300, mesa: 300, celular: 60 };
 
 export const verMesa = rota(async (db, codigo, segredo) => json(await verMesaPublica(db, codigo, segredo)), LER);
 
 export const entrar = rota(
-  async (db, codigo, _segredo, req) => {
-    const r = await entrarNaMesa(db, codigo, await corpo(req), { ip: ip(req) });
+  async (db, codigo, segredo, req) => {
+    const r = await entrarNaMesa(db, codigo, await corpo(req), segredo);
     const seguro = process.env.NODE_ENV === "production" ? "; Secure" : "";
     return json({ numero: r.numero }, 200, { "set-cookie": `${COOKIE_MESA}=${r.segredo}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DURACAO_S}${seguro}` });
   },
