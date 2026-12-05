@@ -117,3 +117,6 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
 - 05/12/2026 (protótipo versão 13): títulos das categorias "escondidos e misturados com as imagens" (responsável).
   Regra para o site real: **texto nunca em cima da foto** nos cartões de categoria; foto em cima e faixa sólida embaixo
   com selo, nome e frase (ou nº de opções), na cor do cartão, legível no claro e no escuro.
+- 05/12/2026 (protótipo versão 14): abas de categoria **sempre à mostra, sem rolagem lateral** (responsável). Nomes
+  curtos nas abas (Executivos, Porções, Cafeteria, Bar +18, Sorvetes, Almoço do dia); computador numa linha só,
+  celular em grade de 3 colunas (3 linhas no máximo); no celular a barra deixa de ficar presa no topo ao rolar.
