@@ -1,0 +1,50 @@
+# Frente: site (E25, emotionjf.com.br)
+
+Aberta em 05/12/2026 a pedido do responsável ("E18 já está sendo feita em outro chat, podemos usar
+esse aqui para o site?"). Este chat faz só o site (RC-07 v2, `docs/requisitos/RC-07-site-institucional.md`).
+O chat principal (E18 em diante) continua dono de `cerebro/00-estado-atual.md` e `cerebro/para-voce-fazer.md`.
+
+## Raia (arquivos desta frente)
+- `apps/site/**` (tudo do site público).
+- `packages/dominio/src/site*.ts`, `packages/dominio/src/empresas*.ts` e testes `packages/dominio/testes/site*`, `empresas*`.
+- Telas novas da gestão em `apps/gestao/app/site/**` e `apps/gestao/app/empresas/**` (visual Balcão, skill `tela-da-gestao`).
+- Toque mínimo em arquivos comuns, sempre avisado no mural: rota nova no **fim** de `rotas.ts`,
+  ações novas na matriz de permissões (`site.editar`, `site.publicar`, `empresas.ver`,
+  `empresas.gerenciar`, `equipe.site`), item de menu da gestão.
+
+## Números reservados
+- Migrações: **0200 em diante** (0200, 0201...). A migração do site pode depender de tabela do
+  principal, nunca o contrário.
+- Decisões: **0200 em diante** (para não colidir com a numeração do principal).
+
+## Ordem (RC-07 seção 7)
+| Parte | Entrega | Situação |
+|---|---|---|
+| E25.1 | Casca com a marca, Início, Quem somos (texto provisório), Visite, privacidade, 404, títulos e mapa do site | pendente |
+| E25.2 | Cardápio sem preço lido da vitrine (usuário do banco só de leitura), fotos, horários, alergênicos, "acabou por hoje" | pendente |
+| E25.3 | Para empresas: 3 serviços, portfólio, formulário → oportunidade na gestão, sino | pendente |
+| E25.4 | CMS base | pendente |
+| E25.5 | CMS completo + S2, S7, lembrete S4 | pendente |
+| E25.6 | Equipe no site com autorização de imagem | pendente |
+| E25.7 | Medição própria, dados estruturados, kit para empresas | pendente |
+| depois | S10 (após E25.3), S3 (ao fim) | pendente |
+
+**Situação (05/12/2026): só planejamento. O responsável pediu "não crie nada do site agora, é somente
+vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** Estrutura completa em
+`docs/requisitos/RC-07-estrutura-do-site.md`.
+
+## Diário da frente
+- 05/12/2026: frente aberta; endereço de teste `https://site.187-53-114-38.sslip.io` (homologação já sobe o app `site`).
+  Domínio ainda não comprado: não bloqueia a construção, só a ida ao ar.
+- 05/12/2026: estrutura completa escrita (mapa do site, ligações, CMS, telas, possibilidades P1 a P12, inventário de conteúdo, decisões que faltam).
+- 05/12/2026: P1 a P12 aprovadas (na agenda). Ideia nº 17: cardápio único para ver e pedir em `emotionjf.com.br/cardapio`, propostas O1 a O24 (estrutura seção 11); aguarda decisão do preço e das O1 a O24.
+- 05/12/2026: responsável aprovou fazer protótipos antes de construir (mesmo caminho da decisão 0028). Rodada 1 publicada
+  (artefato privado https://claude.ai/artifact/Wox3TApatd6XKEGbV9KKX1; fonte em `site-prototipos/rodada-1.html`):
+  3 caminhos na paleta Espuma e Brasa, cada um com Início e Cardápio, botão com/sem preço e sacola de exemplo:
+  A Balcão (aconchegante, cena do balcão, cardápio de lista com pontilhado), B Brasa (faixa escura, hambúrguer na brasa,
+  cartões grandes), C Express (cara de aplicativo, atalhos entrega/retirada, busca, abas embaixo).
+  Aguarda escolha (ou mistura). Rodada 2: caminho escolhido completo (produto, sacola, endereço, pagamento,
+  acompanhamento, Para empresas, Quem somos, Visite). Rodada 3: ajustes; o aprovado vira decisão na faixa 0200.
+- 05/12/2026: responsável escolheu o caminho **A Balcão** ("gostei muito do A") e pediu mais completo, com ar de empresa
+  profissional e confortável. Propostas de rodada 2 enviadas (fotos reais, prova social verdadeira, Para empresas com
+  portfólio, rodapé com CNPJ e políticas, destaque por horário, pedido sem cadastro, ajuda fixa, perguntas frequentes).
