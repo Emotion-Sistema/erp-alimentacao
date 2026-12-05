@@ -22,6 +22,16 @@ import {
   fecharCaixa,
   lancarItem,
   lancarMovimentoDoCaixa,
+  caixasAbertos,
+  desbloquearCaixa,
+  enviarResumosDoDia,
+  iniciarContagemSurpresa,
+  resumoDoDia,
+  contagemSurpresa,
+  dinheiroEsperado,
+  estornarQuitacao,
+  quitacoesDoMeuCaixa,
+  saldoDoFuncionario,
   lerAjustesDoCaixa,
   listarEnvelopes,
   listarFechamentos,
@@ -358,5 +368,123 @@ describe("cofre: achados da revisão da parte 2", () => {
     const r = await Promise.allSettled([1, 2].map(() => recontarEnvelope(db, dono, { envelopeId, encontrado: true, contado: { "1000": 1, "500": 1 } })));
     expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
     expect(((r.find((x) => x.status === "rejected") as PromiseRejectedResult).reason as Error).message).toMatch(/já foi recontado/);
+  });
+});
+
+describe("parte 4: surpresa, passagem, pendência e estorno de quitação", () => {
+  it("contagem surpresa: o servidor grava o início; o gerente vê a diferença; o operador não faz a do próprio", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    const contar = async (contado: Record<string, number>) =>
+      contagemSurpresa(db, gerente, { inicioId: (await iniciarContagemSurpresa(db, gerente, { sessaoId })).inicioId, contado });
+    expect((await caixasAbertos(db, gerente)).some((c) => c.sessaoId === sessaoId)).toBe(true);
+    expect((await erroDe(caixasAbertos(db, ator))).codigo).toBe("sem_permissao");
+    expect((await erroDe(iniciarContagemSurpresa(db, ator, { sessaoId }))).codigo).toBe("sem_permissao");
+    expect(await contar({ "5000": 2 })).toMatchObject({ esperadoCentavos: 10000, diferencaCentavos: 0 });
+    const { inicioId } = await iniciarContagemSurpresa(db, gerente, { sessaoId });
+    const falta = await contagemSurpresa(db, gerente, { inicioId, contado: { "5000": 1 } });
+    expect(falta.diferencaCentavos).toBe(-5000);
+    // Reenvio (também ao mesmo tempo): a mesma contagem, sem gravar nem alertar de novo.
+    const r = await Promise.all([contagemSurpresa(db, gerente, { inicioId, contado: { "5000": 1 } }), contagemSurpresa(db, gerente, { inicioId, contado: { "5000": 1 } })]);
+    expect(r).toEqual([falta, falta]);
+    expect((await sql<{ n: string }>`SELECT count(*)::text AS n FROM aviso WHERE tipo = 'caixa.surpresa' AND dados->>'sessaoId' = ${String(sessaoId)}`.execute(db)).rows[0]!.n).toBe("1");
+    // O início é do servidor: o banco recusa um início que não é o gravado (forjado ou de outra pessoa).
+    const outro = await iniciarContagemSurpresa(db, gerente, { sessaoId });
+    await expect(sql`INSERT INTO caixa_contagem_surpresa (sessao_id, contado_centavos, contado_detalhe, esperado_centavos, diferenca_centavos, inicio_id, inicio, por)
+      VALUES (${sessaoId}, 0, '{}', 0, 0, ${outro.inicioId}, clock_timestamp() - interval '10 minutes', ${gerente.usuarioId})`.execute(db)).rejects.toThrow(/Início da contagem inválido/);
+    const supervisor = await atorDoCargo(db, "supervisor", sup.login);
+    expect((await erroDe(contagemSurpresa(db, supervisor, { inicioId: outro.inicioId, contado: {} }))).codigo).toBe("sem_permissao");
+    // O esperado é o do início: o que o caixa recebe enquanto o gerente conta não entra.
+    const pedidoId = await pedidoEnviado(3000);
+    await receberPagamento(db, ator, { pedidoId, forma: "dinheiro", valorCentavos: 3000, recebidoCentavos: 3000, chave: ch() });
+    expect((await contagemSurpresa(db, gerente, { inicioId: outro.inicioId, contado: { "5000": 2 } })).diferencaCentavos).toBe(0);
+    // Aberta há mais de 30 minutos: recomeçar.
+    const velho = (await sql<{ id: number }>`INSERT INTO caixa_contagem_surpresa_inicio (sessao_id, por, em) VALUES (${sessaoId}, ${gerente.usuarioId}, clock_timestamp() - interval '31 minutes') RETURNING id`.execute(db)).rows[0]!.id;
+    expect((await erroDe(contagemSurpresa(db, gerente, { inicioId: velho, contado: {} }))).message).toMatch(/mais de 30 minutos/);
+    await fecharCaixa(db, ator, { contado: { "5000": 2, "1000": 3 }, deixado: { "5000": 2, "1000": 3 }, chave: ch() });
+    expect((await relatorioDoFechamento(db, gerente, { sessaoId })).surpresas.map((x) => x.diferencaCentavos)).toEqual([0, -5000, 0]);
+    expect((await erroDe(iniciarContagemSurpresa(db, gerente, { sessaoId }))).message).toMatch(/já foi fechado/);
+  });
+
+  it("passagem de caixa: todo o dinheiro fica; o próximo abre contando o mesmo, sem motivo", async () => {
+    const login = `fech.pass.${sufixo}`;
+    await criarUsuario(db, gerente, { nome: `Passa ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    const a = await atorDoCargo(db, "caixa", login);
+    const t = (await criarTerminal(db, gerente, { nome: `Pass ${sufixo}` })).id;
+    await abrirCaixa(db, a, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, a)).checklist, chave: ch() });
+    expect((await erroDe(fecharCaixa(db, a, { contado: { "5000": 2 }, deixado: { "5000": 1 }, envelope: env(), passagem: true, chave: ch() }))).message).toMatch(/passagem/);
+    await fecharCaixa(db, a, { contado: { "5000": 2 }, deixado: { "5000": 2 }, passagem: true, chave: ch() });
+    const { ator: b } = await (async () => {
+      const l = `fech.pass2.${sufixo}`;
+      await criarUsuario(db, gerente, { nome: `Passa2 ${sufixo}`, login: l, senha: SENHA_DE_TESTE, cargo: "caixa" });
+      return { ator: await atorDoCargo(db, "caixa", l) };
+    })();
+    const s = await abrirCaixa(db, b, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, b)).checklist, chave: ch() });
+    expect(s.sessao).not.toBeNull();
+  });
+
+  it("conta pela metade no caixa: não fecha sem a pendência; com ela, fica registrada e o gerente é alertado", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    const pedidoId = await pedidoEnviado(3000);
+    await receberPagamento(db, ator, { pedidoId, forma: "pix", valorCentavos: 1000, chave: ch() });
+    expect((await erroDe(fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: { "5000": 2 }, chave: ch() }))).message).toMatch(new RegExp(`pela metade.*comanda ${pedidoId}`));
+    await fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: { "5000": 2 }, pendencia: "Cliente volta amanhã para pagar o resto", chave: ch() });
+    const r = await relatorioDoFechamento(db, gerente, { sessaoId });
+    expect(r.pendencia).toEqual({ pedidos: [pedidoId], motivo: "Cliente volta amanhã para pagar o resto" });
+    expect((await sql<{ n: string }>`SELECT count(*)::text AS n FROM aviso WHERE tipo = 'caixa.pendencia' AND dados->>'sessaoId' = ${String(sessaoId)}`.execute(db)).rows[0]!.n).toBe("1");
+  });
+
+  it("estorno de quitação: com autorização, no mesmo caixa; o saldo volta e o dinheiro sai da gaveta; uma vez só", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    const funcionario = await atorDoCargo(db, "atendente");
+    const q = (
+      await sql<{ id: number }>`INSERT INTO funcionario_conta_quitacao (funcionario_id, sessao_id, forma, valor_centavos, recebido_centavos, chave, por)
+        VALUES (${funcionario.usuarioId}, ${sessaoId}, 'dinheiro', 2000, 2000, ${ch()}, ${ator.usuarioId}) RETURNING id`.execute(db)
+    ).rows[0]!.id;
+    const saldoAntes = await saldoDoFuncionario(db, funcionario.usuarioId);
+    expect(await dinheiroEsperado(db, sessaoId)).toBe(12000);
+    expect((await quitacoesDoMeuCaixa(db, ator)).map((x) => [x.id, x.estornada])).toEqual([[q, false]]);
+    expect((await erroDe(estornarQuitacao(db, ator, { quitacaoId: q, motivo: "Lançada errada", autorizacao: { login: ator.login, senha: SENHA_DE_TESTE } }))).message).toMatch(/outra pessoa/);
+    const r = await estornarQuitacao(db, ator, { quitacaoId: q, motivo: "Lançada errada", autorizacao: sup });
+    expect(r[0]!.estornada).toBe(true);
+    expect(await saldoDoFuncionario(db, funcionario.usuarioId)).toBe(saldoAntes + 2000);
+    expect(await dinheiroEsperado(db, sessaoId)).toBe(10000);
+    expect((await erroDe(estornarQuitacao(db, ator, { quitacaoId: q, motivo: "De novo", autorizacao: sup }))).message).toMatch(/já foi estornada/);
+    const outro = await caixaAberto();
+    expect((await erroDe(estornarQuitacao(db, outro.ator, { quitacaoId: q, motivo: "Outro caixa", autorizacao: sup }))).codigo).toBe("nao_encontrado");
+    await fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: { "5000": 2 }, chave: ch() });
+    const rel = await relatorioDoFechamento(db, gerente, { sessaoId });
+    expect(rel).toMatchObject({ esperadoCentavos: 10000, diferencaCentavos: 0 });
+    expect(rel.estornosDeQuitacao).toEqual([expect.objectContaining({ forma: "dinheiro", centavos: 2000, motivo: "Lançada errada" })]);
+  });
+});
+
+describe("parte 4: bloqueio e resumo do dia", () => {
+  it("desbloquear pede a senha do próprio operador", async () => {
+    const { ator } = await caixaAberto();
+    expect((await erroDe(desbloquearCaixa(db, ator, { senha: "errada-123456" }))).message).toMatch(/Senha incorreta/);
+    expect(await desbloquearCaixa(db, ator, { senha: SENHA_DE_TESTE })).toEqual({ ok: true });
+    expect((await erroDe(desbloquearCaixa(db, atendente, { senha: SENHA_DE_TESTE }))).codigo).toBe("sem_permissao");
+  });
+
+  it("resumo do dia soma o recebido por forma; o worker manda uma vez por dia e loja", async () => {
+    const antes = await resumoDoDia(db, gerente, {});
+    const { ator } = await caixaAberto();
+    const pedidoId = await pedidoEnviado(1700);
+    await receberPagamento(db, ator, { pedidoId, forma: "pix", valorCentavos: 1700, chave: ch() });
+    const depois = await resumoDoDia(db, gerente, {});
+    expect(depois.recebidoCentavos - antes.recebidoCentavos).toBe(1700);
+    // Estornado sai do recebido.
+    const outro = await pedidoEnviado(900);
+    const pg = await receberPagamento(db, ator, { pedidoId: outro, forma: "dinheiro", valorCentavos: 900, recebidoCentavos: 900, chave: ch() });
+    await estornarPagamento(db, ator, { pagamentoId: pg.pagamentos[0]!.id, motivo: "Errado", autorizacao: sup });
+    const fim = await resumoDoDia(db, gerente, {});
+    expect(fim.recebidoCentavos - antes.recebidoCentavos).toBe(1700);
+    expect(fim.estornadoCentavos - antes.estornadoCentavos).toBe(900);
+    expect((await erroDe(resumoDoDia(db, gerente, { dia: "2026-02-30" }))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(resumoDoDia(db, ator, {}))).codigo).toBe("sem_permissao");
+    await enviarResumosDoDia(db);
+    expect(await enviarResumosDoDia(db)).toBe(0);
+    const n = (await sql<{ n: string }>`SELECT count(*)::text AS n FROM aviso WHERE tipo = 'caixa.resumo_do_dia' AND dados->>'dia' = ${fim.dia} AND unidade_id = ${gerente.unidadeId}`.execute(db)).rows[0]!.n;
+    expect(n).toBe("1");
   });
 });

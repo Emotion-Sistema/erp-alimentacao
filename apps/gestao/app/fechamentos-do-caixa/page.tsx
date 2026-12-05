@@ -17,7 +17,7 @@ export default async function Pagina() {
       <div className="hor-tela">
         <h1>Fechamentos do caixa</h1>
         <p className="hor-tela__intro">Cada fechamento com o esperado, o contado e a diferença. Os que passaram da tolerância esperam a sua conferência.</p>
-        <FechamentosDoCaixa />
+        <FechamentosDoCaixa podeConferir={pode(ator.cargoAtivo, "caixa.conferir")} />
       </div>
     </Casca>
   );

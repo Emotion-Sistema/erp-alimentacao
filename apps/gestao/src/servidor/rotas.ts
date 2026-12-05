@@ -160,6 +160,8 @@ import {
 } from "@erp/dominio";
 import QRCode from "qrcode";
 import { listarAutorizacoes, pedirAutorizacao, responderAutorizacao, verMinhaAutorizacao } from "@erp/dominio";
+import { desbloquearCaixa, iniciarContagemSurpresa, resumoDoDia } from "@erp/dominio";
+import { caixasAbertos, contagemSurpresa, estornarQuitacao, quitacoesDoMeuCaixa } from "@erp/dominio";
 import { conferirFechamento, listarEnvelopes, listarFechamentos, recontarEnvelope, relatorioDoFechamento } from "@erp/dominio";
 import { aplicarDescontoFuncionario, extratoDoFuncionario, meuExtrato, mudarDescontoDoFuncionario, quitarContaDoFuncionario, relatorioDeConsumo, verDescontoDoFuncionario } from "@erp/dominio";
 import { aplicarDesconto, dividirConta, estornarPagamento, painelDeContas, pedirConta, quitarSemValor, receberPagamento, verConta } from "@erp/dominio";
@@ -967,4 +969,15 @@ export const verAutorizacaoDoCaixa = seguro(async (req) => {
 });
 export const verAutorizacoesPendentes = seguro(async (req) => json(await listarAutorizacoes(obterBanco(), await ator(req))));
 export const responderAutorizacaoDoCaixa = seguro(async (req) => json(await responderAutorizacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+// ---------- caixa: parte 4 da E18 (surpresa e estorno de quitação) ----------
+export const desbloquearOCaixa = seguro(async (req) => json(await desbloquearCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const verResumoDoDia = seguro(async (req) => {
+  const dia = new URL(req.url).searchParams.get("dia");
+  return json(await resumoDoDia(obterBanco(), await ator(req), dia ? { dia } : {}));
+});
+export const iniciarSurpresa = seguro(async (req) => json(await iniciarContagemSurpresa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const verCaixasAbertos = seguro(async (req) => json(await caixasAbertos(obterBanco(), await ator(req))));
+export const fazerContagemSurpresa = seguro(async (req) => json(await contagemSurpresa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 4096, "Dados inválidos."))));
+export const verQuitacoesDoCaixa = seguro(async (req) => json(await quitacoesDoMeuCaixa(obterBanco(), await ator(req))));
+export const estornarQuitacaoDoFuncionario = seguro(async (req) => json(await estornarQuitacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 export const verConsumoDosFuncionarios = seguro(async (req) => json(await relatorioDeConsumo(obterBanco(), await ator(req), { mes: new URL(req.url).searchParams.get("mes") ?? "" })));

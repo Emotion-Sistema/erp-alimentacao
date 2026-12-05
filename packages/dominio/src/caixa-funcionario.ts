@@ -12,7 +12,7 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { sessaoAbertaDe } from "./caixa";
+import { conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
 import { reais, type ConsumoDoFuncionario, type ExtratoDoFuncionario, type LancamentoDaContaDoFuncionario } from "./caixa-comum";
 import { porcentoDoFuncionario } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
@@ -50,12 +50,13 @@ export async function mudarDescontoDoFuncionario(db: Banco, ator: Ator | null, d
 
 // ---------------------------------------------------------------- saldo e extrato
 
-/** O que o funcionário deve: compras na conta (não estornadas) menos quitações. */
+/** O que o funcionário deve: compras na conta (não estornadas) menos quitações (não estornadas, E18). */
 export async function saldoDoFuncionario(db: Banco, funcionarioId: number): Promise<number> {
   const r = await sql<{ saldo: string }>`
     SELECT (coalesce((SELECT sum(p.valor_centavos) FROM pedido_pagamento p WHERE p.funcionario_id = ${funcionarioId}
                        AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)), 0)
-          - coalesce((SELECT sum(q.valor_centavos) FROM funcionario_conta_quitacao q WHERE q.funcionario_id = ${funcionarioId}), 0))::text AS saldo`.execute(db);
+          - coalesce((SELECT sum(q.valor_centavos) FROM funcionario_conta_quitacao q WHERE q.funcionario_id = ${funcionarioId}
+                       AND NOT EXISTS (SELECT 1 FROM funcionario_quitacao_estorno e WHERE e.quitacao_id = q.id)), 0))::text AS saldo`.execute(db);
   return Number(r.rows[0]!.saldo);
 }
 
@@ -75,7 +76,8 @@ async function montarExtrato(db: Banco, funcionarioId: number): Promise<ExtratoD
       ORDER BY p.em DESC LIMIT 500`.execute(db)
   ).rows;
   const quitacoes = (
-    await sql<{ em: Date; forma: string; valor: number }>`SELECT em, forma, valor_centavos AS valor FROM funcionario_conta_quitacao WHERE funcionario_id = ${funcionarioId} ORDER BY em DESC LIMIT 500`.execute(db)
+    await sql<{ em: Date; forma: string; valor: number }>`SELECT q.em, q.forma, q.valor_centavos AS valor FROM funcionario_conta_quitacao q WHERE q.funcionario_id = ${funcionarioId}
+      AND NOT EXISTS (SELECT 1 FROM funcionario_quitacao_estorno e WHERE e.quitacao_id = q.id) ORDER BY q.em DESC LIMIT 500`.execute(db)
   ).rows;
   const lancamentos: LancamentoDaContaDoFuncionario[] = [
     ...compras.map((c) => ({
@@ -180,6 +182,70 @@ export async function quitarContaDoFuncionario(db: Banco, ator: Ator | null, dad
   return montarExtrato(db, d.funcionarioId);
 }
 
+// ---------------------------------------------------------------- estorno de quitação (E18 parte 4)
+
+export type QuitacaoDoCaixa = { id: number; funcionario: string; forma: string; valorCentavos: number; em: string; estornada: boolean };
+
+/** As quitações feitas neste caixa aberto (para estornar a lançada errada). */
+export async function quitacoesDoMeuCaixa(db: Banco, ator: Ator | null): Promise<QuitacaoDoCaixa[]> {
+  const quem = await exigir(db, ator, "pagamento.marcar_pago", { tipo: "funcionario_conta" });
+  const sessao = await sessaoAbertaDe(db, quem.usuarioId);
+  if (!sessao) return [];
+  const r = await sql<{ id: number; nome: string; forma: string; valor: number; em: Date; estornada: boolean }>`
+    SELECT q.id, u.nome, q.forma, q.valor_centavos AS valor, q.em, EXISTS (SELECT 1 FROM funcionario_quitacao_estorno e WHERE e.quitacao_id = q.id) AS estornada
+    FROM funcionario_conta_quitacao q JOIN usuario u ON u.id = q.funcionario_id WHERE q.sessao_id = ${sessao.id} ORDER BY q.id DESC`.execute(db);
+  return r.rows.map((x) => ({ id: x.id, funcionario: x.nome, forma: x.forma, valorCentavos: x.valor, em: x.em.toISOString(), estornada: x.estornada }));
+}
+
+const esquemaEstornoQuitacao = z
+  .object({
+    quitacaoId: z.number({ error: "Quitação inválida." }).int().positive().max(MAIOR_ID),
+    motivo: z.string({ error: "Escreva o motivo." }).trim().min(3, "Motivo: escreva pelo menos 3 letras.").max(200, "Motivo: no máximo 200 letras."),
+    autorizacao: z.object({ login: z.string(), senha: z.string() }, { error: "Autorização em formato inválido." }).strict(),
+  })
+  .strict();
+
+/**
+ * Estorna uma quitação da conta do funcionário lançada errada, no mesmo caixa aberto em que foi feita: o saldo
+ * dele volta e, se foi em dinheiro, o dinheiro sai da gaveta (precisa haver). Motivo e senha do supervisor ou
+ * gerente, como o estorno de pagamento. Uma vez só.
+ */
+export async function estornarQuitacao(db: Banco, ator: Ator | null, dados: unknown): Promise<QuitacaoDoCaixa[]> {
+  const quem = await exigir(db, ator, "pagamento.marcar_pago", { tipo: "funcionario_conta" });
+  if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
+  const unidadeId = quem.unidadeId;
+  const d = validar(esquemaEstornoQuitacao, dados);
+  const sessao = await sessaoAbertaDe(db, quem.usuarioId);
+  if (!sessao || sessao.unidade_id !== unidadeId) throw new ErroDeRegra("conflito", "Abra o caixa antes.");
+  const q = (
+    await sql<{ sessao_id: number; funcionario_id: number; forma: string; valor: number }>`SELECT sessao_id, funcionario_id, forma, valor_centavos AS valor
+      FROM funcionario_conta_quitacao WHERE id = ${d.quitacaoId}`.execute(db)
+  ).rows[0];
+  if (!q || q.sessao_id !== sessao.id) throw new ErroDeRegra("nao_encontrado", "Quitação não encontrada neste caixa. Só se estorna no caixa em que foi lançada.");
+  const autorizou = await conferirQuemAutoriza(db, { ...quem, unidadeId }, d.autorizacao, { operacao: "estorno_quitacao", quitacaoId: d.quitacaoId }, { tipo: "funcionario_conta", id: q.funcionario_id });
+  await db.transaction().execute(async (trx) => {
+    // Mesma ordem de travas da quitação (primeiro o funcionário, depois o caixa): as duas não se travam.
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`conta_funcionario:${q.funcionario_id}`}))`.execute(trx);
+    await sql`SELECT 1 FROM caixa_sessao WHERE id = ${sessao.id} FOR UPDATE`.execute(trx);
+    if ((await sql`SELECT 1 FROM funcionario_quitacao_estorno WHERE quitacao_id = ${d.quitacaoId}`.execute(trx)).rows.length)
+      throw new ErroDeRegra("conflito", "Esta quitação já foi estornada.");
+    if (q.forma === "dinheiro" && q.valor > (await dinheiroEsperado(trx, sessao.id)))
+      throw new ErroDeRegra("conflito", "Não há dinheiro suficiente na sua gaveta para devolver. Faça um suprimento antes.");
+    await sql`INSERT INTO funcionario_quitacao_estorno (quitacao_id, sessao_id, motivo, autorizado_por, por)
+      VALUES (${d.quitacaoId}, ${sessao.id}, ${d.motivo}, ${autorizou.id}, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "pagamento.marcar_pago",
+      resultado: "permitido",
+      alvoTipo: "funcionario_conta",
+      alvoId: q.funcionario_id,
+      detalhes: { operacao: "estornar_quitacao", quitacaoId: d.quitacaoId, forma: q.forma, valorCentavos: q.valor, motivo: d.motivo, autorizadoPor: autorizou.id, sessaoId: sessao.id },
+      ip: quem.ip,
+    });
+  });
+  return quitacoesDoMeuCaixa(db, ator);
+}
+
 // ---------------------------------------------------------------- relatório do mês
 
 const esquemaMes = z.object({ mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Mês no formato 2026-12.") }).strict();
@@ -214,7 +280,8 @@ export async function relatorioDeConsumo(db: Banco, ator: Ator | null, dados: un
       (SELECT coalesce(sum(least(c.itens, floor((c.itens * c.porcento + 50) / 100))), 0)::text FROM consumo c WHERE c.funcionario_id = u.id) AS desconto,
       (SELECT coalesce(sum(p.valor_centavos), 0)::text FROM pedido_pagamento p, periodo pe WHERE p.funcionario_id = u.id AND p.em >= pe.ini AND p.em < pe.fim
          AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)) AS conta,
-      (SELECT coalesce(sum(q.valor_centavos), 0)::text FROM funcionario_conta_quitacao q, periodo pe WHERE q.funcionario_id = u.id AND q.em >= pe.ini AND q.em < pe.fim) AS quitado
+      (SELECT coalesce(sum(q.valor_centavos), 0)::text FROM funcionario_conta_quitacao q, periodo pe WHERE q.funcionario_id = u.id AND q.em >= pe.ini AND q.em < pe.fim
+        AND NOT EXISTS (SELECT 1 FROM funcionario_quitacao_estorno e WHERE e.quitacao_id = q.id)) AS quitado
     FROM usuario u
     WHERE EXISTS (SELECT 1 FROM consumo c WHERE c.funcionario_id = u.id)
        OR EXISTS (SELECT 1 FROM pedido_pagamento p WHERE p.funcionario_id = u.id)

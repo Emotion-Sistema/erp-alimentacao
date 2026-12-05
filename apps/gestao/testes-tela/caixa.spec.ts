@@ -303,3 +303,59 @@ test("sem ninguém ao lado: o caixa pede a sangria pelo sistema e o gerente apro
   await expect(page.getByText("Sangria de R$ 12,00 lançada.")).toBeVisible({ timeout: 15000 });
   await expect(page.getByTestId("movimentos")).toContainText("Cofre pelo celular");
 });
+
+test("contagem surpresa do gerente e passagem de caixa", async ({ page, browser }) => {
+  const ctx = await browser.newContext();
+  const caixa = await ctx.newPage();
+  await entrar(caixa, "caixa");
+  await caixa.goto("/caixa");
+  const sit = await (await caixa.request.get("/api/caixa")).json();
+  if (!sit.sessao) {
+    const livre = sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id;
+    expect((await caixa.request.post("/api/caixa/abrir", { data: { terminalId: livre, fundo: { "5000": 2 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } })).ok()).toBe(true);
+    await caixa.reload();
+  }
+
+  await entrar(page, "gerente.geral");
+  await page.goto("/fechamentos-do-caixa");
+  const abertos = page.getByTestId("caixas-abertos");
+  await expect(abertos).toBeVisible();
+  await abertos.getByRole("button", { name: /^Contagem surpresa no/ }).first().click();
+  const janela = page.getByTestId("janela-surpresa");
+  await janela.getByTestId("surpresa-5000").fill("2");
+  await janela.getByTestId("gravar-surpresa").click();
+  await expect(page.getByRole("status").filter({ hasText: /contou R\$ 100,00, esperado/ })).toBeVisible();
+  await semEstouroDeLargura(page);
+
+  // O caixa passa o caixa: todo o dinheiro fica, sem envelope.
+  await caixa.getByRole("button", { name: "Fechar o caixa" }).click();
+  const fechar = caixa.getByTestId("janela-fechar");
+  await fechar.getByTestId("contado-5000").fill("2");
+  await fechar.getByTestId("passagem").check();
+  await fechar.getByTestId("confirmar-fechar").click();
+  await expect(caixa.getByText("Caixa fechado.")).toBeVisible();
+  await ctx.close();
+});
+
+test("o caixa parado bloqueia e só volta com a senha do operador", async ({ page }) => {
+  await page.clock.install();
+  await entrar(page, "caixa");
+  await page.goto("/caixa");
+  await page.clock.fastForward("05:10");
+  const bloqueio = page.getByTestId("caixa-bloqueado");
+  await expect(bloqueio).toBeVisible();
+  // Esc (ou o voltar do Android) duas vezes não tira o bloqueio.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(bloqueio).toBeVisible();
+  await expect(page.getByRole("button", { name: "Fechar o caixa" })).toHaveCount(0);
+  await bloqueio.getByTestId("senha-desbloquear").fill("errada-123456");
+  await bloqueio.getByRole("button", { name: "Desbloquear" }).click();
+  await expect(bloqueio.getByText("Senha incorreta.")).toBeVisible();
+  // Recarregar não tira o bloqueio.
+  await page.reload();
+  await expect(page.getByTestId("caixa-bloqueado")).toBeVisible();
+  await page.getByTestId("senha-desbloquear").fill("senha-de-teste-123");
+  await page.getByRole("button", { name: "Desbloquear" }).click();
+  await expect(page.getByTestId("caixa-bloqueado")).toHaveCount(0);
+});

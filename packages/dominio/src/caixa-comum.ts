@@ -358,6 +358,12 @@ export type RelatorioDoFechamento = FechamentoNaLista & {
   descontos: { pedidoId: number; tipo: string; motivo: string; autorizadoPor: string; em: string }[];
   movimentos: { tipo: "sangria" | "suprimento"; valorCentavos: number; motivo: string; autorizadoPor: string; em: string }[];
   conferencia: { automatica: boolean; justificativa: string | null; por: string | null; em: string } | null;
+  /** Contagens surpresa feitas pelo gerente com o caixa aberto (E18 parte 4). */
+  surpresas: { contadoCentavos: number; esperadoCentavos: number; diferencaCentavos: number; por: string; em: string }[];
+  /** Contas pela metade deixadas como pendência ao fechar (E18 parte 4). */
+  pendencia: { pedidos: number[]; motivo: string } | null;
+  /** Quitações da conta do funcionário estornadas neste caixa (E18 parte 4). */
+  estornosDeQuitacao: { funcionario: string; forma: string; centavos: number; motivo: string; autorizadoPor: string; em: string }[];
   /** Envelopes deste caixa (sangrias e fechamento), com o valor declarado e a recontagem do gerente. */
   envelopes: { numero: string; origem: "sangria" | "fechamento"; declaradoCentavos: number; recontagem: RecontagemDoEnvelope | null }[];
   /** Quem está vendo pode conferir este (tem a ação, não é o operador e ele espera conferência). */
@@ -399,4 +405,37 @@ export type PedidoDeAutorizacao = {
   expiraEm: string;
   situacao: "esperando" | "aprovada" | "recusada" | "vencida" | "usada";
   respondidoPor: string | null;
+};
+
+/** Caixa aberto agora, para a contagem surpresa do gerente (E18 parte 4). */
+export type CaixaAberto = {
+  sessaoId: number;
+  terminal: string;
+  operador: string;
+  abertaEm: string;
+  surpresas: number;
+  /** Hora do servidor nesta consulta: a contagem surpresa compara com o esperado deste instante. */
+  consultadoEm: string;
+};
+/** Resultado da contagem surpresa (o gerente vê; o operador não). */
+export type ResultadoDaSurpresa = { sessaoId: number; contadoCentavos: number; esperadoCentavos: number; diferencaCentavos: number; toleranciaCentavos: number };
+
+/** Minutos sem mexer até a tela do caixa bloquear (RC-13 §6; hipótese, E18 parte 4). */
+export const MINUTOS_PARA_BLOQUEAR_O_CAIXA = 5;
+
+/** Resumo do caixa num dia (E18 parte 4): para o gerente e o dono. */
+export type ResumoDoDia = {
+  dia: string;
+  recebido: TotalPorForma[];
+  /** O que entrou de verdade: pagamentos não estornados (sem o fiado) mais quitações não estornadas. */
+  recebidoCentavos: number;
+  /** Vendido na conta do funcionário (fiado; não entrou dinheiro). */
+  naContaDoFuncionarioCentavos: number;
+  estornos: number;
+  estornadoCentavos: number;
+  descontos: number;
+  fechamentos: number;
+  diferencaCentavos: number;
+  paraConferir: number;
+  envelopesParaRecontar: number;
 };

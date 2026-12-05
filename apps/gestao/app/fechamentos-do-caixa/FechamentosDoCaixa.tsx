@@ -21,6 +21,8 @@ import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamar } from "../chamar";
 import { AreaDeTexto } from "../Campo";
 import { formatarDataHora } from "../formatar";
+import { CaixasAbertos } from "./CaixasAbertos";
+import { ResumoDoDia } from "./ResumoDoDia";
 
 type Filtro = "para_conferir" | "todos";
 const FILTROS: { valor: Filtro; texto: string }[] = [
@@ -32,7 +34,7 @@ const VARIANTE: Record<SituacaoDoFechamento, "sucesso" | "info" | "alerta"> = { 
 /** "Sobra de R$ 2,00", "Falta de R$ 20,00" ou "Sem diferença". */
 export const textoDaDiferenca = (c: number) => (c === 0 ? "Sem diferença" : `${c > 0 ? "Sobra" : "Falta"} de ${reais(Math.abs(c))}`);
 
-export function FechamentosDoCaixa() {
+export function FechamentosDoCaixa({ podeConferir = false }: { podeConferir?: boolean }) {
   const [filtro, setFiltro] = useState<Filtro>("para_conferir");
   const [lista, setLista] = useState<FechamentoNaLista[] | null>(null);
   const [erro, setErro] = useState("");
@@ -68,6 +70,8 @@ export function FechamentosDoCaixa() {
         </Aviso>
       )}
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+      <ResumoDoDia />
+      <CaixasAbertos podeContar={podeConferir} />
       {!lista && !erro && <p className="hor-vazio">Carregando os fechamentos…</p>}
       {lista &&
         (lista.length === 0 ? (
@@ -244,6 +248,38 @@ function JanelaDoFechamento({ sessaoId, aoFechar, aoConferir }: { sessaoId: numb
                   </li>
                 ))}
               </ul>
+            </section>
+          )}
+          {r.surpresas.length > 0 && (
+            <section className="hor-secao">
+              <h3>Contagens surpresa</h3>
+              <ul>
+                {r.surpresas.map((x, i) => (
+                  <li key={i}>
+                    {formatarDataHora(x.em)}, por {x.por}: contou {reais(x.contadoCentavos)}, esperado {reais(x.esperadoCentavos)} ({textoDaDiferenca(x.diferencaCentavos).toLowerCase()}).
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {r.estornosDeQuitacao.length > 0 && (
+            <section className="hor-secao">
+              <h3>Quitações de funcionário estornadas</h3>
+              <ul>
+                {r.estornosDeQuitacao.map((x, i) => (
+                  <li key={i}>
+                    {x.funcionario}: {x.forma} {reais(x.centavos)} às {formatarDataHora(x.em)}. {x.motivo} (autorizado por {x.autorizadoPor})
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {r.pendencia && (
+            <section className="hor-secao" data-testid="pendencia">
+              <h3>Contas deixadas pendentes</h3>
+              <p>
+                Comanda {r.pendencia.pedidos.join(", ")}. {r.pendencia.motivo}
+              </p>
             </section>
           )}
           {r.conferencia && (
