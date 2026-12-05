@@ -1,6 +1,6 @@
-# Roteiro de testes: E11 a E16
+# Roteiro de testes: E11 a E18
 
-Versão de 04/12/2026. Cobre o que foi feito desde a última vez que você testou:
+Versão de 05/12/2026 (a de 04/12 ia até a E16; entraram o caixa, E17, e o fechamento, E18). Cobre o que foi feito desde a última vez que você testou:
 
 | Etapa | O que é |
 |---|---|
@@ -10,8 +10,10 @@ Versão de 04/12/2026. Cobre o que foi feito desde a última vez que você testo
 | E14 | Telas da cozinha |
 | E15 | Aviso de pronto, entrega e histórico |
 | E16 | Previsão de tempo |
+| E17 | Caixa: abrir, receber, dividir a conta, desconto e conta do funcionário |
+| E18 | Fechamento do caixa: conferência do gerente, cofre, autorização pelo celular, alertas |
 
-Tempo estimado: **2 a 3 horas** na primeira vez. Pode fazer em dias diferentes: cada bloco é independente
+Tempo estimado: **3 a 4 horas** na primeira vez. Pode fazer em dias diferentes: cada bloco é independente
 depois da Parte A (preparação).
 
 **Como anotar.** Em cada passo, marque `[x]` quando der certo. Se der errado, escreva em "Problema" o que
@@ -61,8 +63,9 @@ Crie pelo **computador**, entrando com o seu login de dono. Caminho: **Gestão �
 | Teste Atendente Dois | teste.atendente2 | Atendente | não precisa | Celular 2 (E15) |
 | Teste Cozinheira | teste.cozinheira | Cozinheira | ex.: 4827 | Tablet 1 |
 | Teste Auxiliar | teste.auxiliar | Auxiliar de cozinha | ex.: 5913 | Tablet 2 |
+| Teste Caixa | teste.caixa | Caixa | não precisa | Computador do caixa (E17 e E18) |
 
-- [ ] Os 6 usuários criados, com as senhas anotadas.
+- [ ] Os 7 usuários criados, com as senhas anotadas.
 - [ ] Os códigos da cozinheira e do auxiliar definidos.
 - Dono e administrador entram com o código do aplicativo autenticador (segundo fator). Os outros cargos, não.
 
@@ -208,15 +211,59 @@ Problema: ______________________________________________
 - O tempo **real** de cada prato só começa a valer depois de **20 preparos** marcados (Iniciar e Pronto). Até lá vale o tempo do cadastro.
 - "Prometido x realizado" só conta pedidos enviados depois de hoje.
 
-## 11. No fim
+## 11. Parte H: E17, caixa
+
+Use o **computador** como caixa (entre como **Teste Caixa**, menu **Caixa**) e o **Celular 1** como atendente.
+
+| # | Passo | O que deve acontecer | OK |
+|---|---|---|---|
+| H1 | **Caixa → Início do turno**: marque a lista, escolha o terminal e conte o troco (ex.: 2 notas de R$ 50 e 5 de R$ 10) | O sistema soma R$ 150,00. Toque **Abrir o caixa** | [ ] |
+| H2 | Depois de aberto, olhe a tela | Ela **não mostra** o valor do troco nem quanto deveria haver na gaveta | [ ] |
+| H3 | Celular 1: lance 2 cafés numa mesa, envie e toque **Pedir a conta** | No caixa, em **Receber**, a mesa aparece destacada como "conta pedida" | [ ] |
+| H4 | Caixa: abra a conta, receba **parte em Pix** e **o resto em dinheiro**, dando uma nota maior | O troco aparece certo; a conta fica **Paga** | [ ] |
+| H5 | Noutra mesa com 3 itens: **Dividir a conta → em partes iguais** entre 2 pessoas; receba a parte de cada um | Cada parte bate no centavo; a conta só fecha quando as duas pagam | [ ] |
+| H6 | Numa conta: **Desconto → Funcionário**; o **Teste Atendente** digita o próprio usuário e senha | Entram 15% de desconto. O caixa não consegue dar desconto de funcionário para si mesmo | [ ] |
+| H7 | Pague uma compra com a forma **Conta do funcionário** (o funcionário confirma com a senha). Depois, em **Caixa → Conta do funcionário**, receba uma parte | O saldo devedor diminui. Em **Minha conta**, o funcionário vê o extrato | [ ] |
+| H8 | Entre no Celular 1 como **Teste Atendente** e tente achar onde marcar Pago | Não existe: **só o caixa marca Pago** | [ ] |
+
+Problema: ______________________________________________
+
+## 12. Parte I: E18, fechamento do caixa
+
+Precisa do caixa aberto (Parte H). Use o **computador** (Teste Caixa) e o **celular** como gerente (Teste Gerente).
+
+| # | Passo | O que deve acontecer | OK |
+|---|---|---|---|
+| I1 | Caixa: **Sangria** de R$ 40,00, motivo "Cofre", **número do envelope** (ex.: A0001), com o usuário e a senha do **Teste Supervisor** | A sangria entra. A tela mostra o lançamento, mas **sem o valor** | [ ] |
+| I2 | Caixa: nova **Sangria** de R$ 10,00 com outro envelope, mas toque **Pedir ao gerente pelo celular** (sem senha) | Aparece "Esperando a resposta…" | [ ] |
+| I3 | Celular como **Teste Gerente**: **Atendimento → Autorizações**, toque **Aprovar** | No caixa, a sangria entra sozinha com a aprovação do gerente | [ ] |
+| I4 | Computador como **Teste Gerente**: **Gestão → Fechamentos do caixa → Caixas abertos agora → Contagem surpresa**; conte o dinheiro da gaveta | O sistema mostra quanto deveria haver e a diferença **só para o gerente** | [ ] |
+| I5 | Caixa: **Fechar o caixa**. Conte o dinheiro **com R$ 20,00 a menos**, deixe R$ 100,00 de troco e digite o número de um envelope novo | Mensagem "Caixa fechado". O caixa **não vê** quanto deveria haver | [ ] |
+| I6 | Gerente: abra os avisos | Chega um **alerta** de diferença acima da tolerância (R$ 2,00) | [ ] |
+| I7 | **Gestão → Fechamentos do caixa**: abra o fechamento | Mostra fundo, esperado, contado, diferença, Pix e cartão por bandeira, sangrias e envelopes. Escreva a justificativa e toque **Conferir o fechamento** | [ ] |
+| I8 | **Gestão → Cofre**: toque **Recontar** num envelope e conte | O valor declarado só aparece **depois** de gravar. Se não bater, pede uma observação e alerta o dono | [ ] |
+| I9 | Abra o caixa de novo e deixe a tela **parada 5 minutos** | A tela bloqueia e só volta com a **senha do Teste Caixa**. Esc e recarregar não tiram o bloqueio | [ ] |
+| I10 | Feche marcando **Passagem de caixa** (todo o dinheiro fica para o próximo operador) | Fecha sem envelope; quem abrir depois conta o mesmo valor | [ ] |
+| I11 | Gerente: **Fechamentos do caixa → Resumo do dia** | Mostra o recebido por forma, descontos, estornos e diferenças do dia | [ ] |
+
+Problema: ______________________________________________
+
+**O que é normal na E18:**
+- O caixa nunca vê quanto deveria haver na gaveta: só o gerente, o dono, o administrador e o financeiro veem os fechamentos.
+- Diferença de até R$ 2,00 o sistema confere sozinho; acima disso, alerta e espera o gerente.
+- Às 23h40 chega ao gerente e ao dono um alerta com o resumo do caixa do dia.
+- Pix e cartão aparecem como o caixa lançou; a conferência automática com o banco e a maquininha vem na E19.
+
+## 13. No fim
 
 - [ ] Volte a capacidade de Hambúrgueres para **em branco** em todos os turnos, se não quiser manter.
 - [ ] Feche os pedidos de teste que ficaram abertos.
+- [ ] Feche o caixa de teste (Parte I) e confira o fechamento.
 - [ ] Mande no chat este arquivo preenchido, ou as fotos dos problemas.
 
 ---
 
-## 12. Perguntas para a gerência da empresa
+## 14. Perguntas para a gerência da empresa
 
 Leve para a gerência (dono ou gerente geral) e escreva a resposta embaixo de cada uma. Onde houver um
 número já sugerido, basta escrever "ok" se ele servir.
@@ -288,3 +335,28 @@ número já sugerido, basta escrever "ok" se ele servir.
     Resposta: ______________________________________________
 20. **O gerente geral vê o movimento do dia e os fechamentos, mas não o financeiro do mês** (contas a pagar, faturamento do mês, contabilidade), que fica com o dono, o administrador e o financeiro. **Está certo?** Ou o gerente também deve ver o faturamento do mês?
     Resposta: ______________________________________________
+
+**Fechamento do caixa: o que já está no sistema e precisa do seu "ok"** (acrescentado em 05/12/2026, depois da E18)
+
+21. **Valor das sangrias antes de recontar.** Hoje o gerente geral consegue ver o valor de cada sangria (na auditoria e no relatório do fechamento) antes de recontar o envelope no Cofre. **Esconder esse valor até a recontagem, ou deixar como está?**
+    Resposta: ______________________________________________
+22. **Alertas ao gerente e ao dono.** Servem estes números? Mesmo operador com diferença acima da tolerância **3 vezes em 30 dias**; **5 descontos ou estornos** no dia pelo mesmo operador; estorno **até 10 minutos** depois do pagamento; caixa aberto há **12 horas**; conta pedida e **não paga há 30 minutos**.
+    Resposta: ______________________________________________
+23. **Conta sem pagar** conta a partir de **"Pedir a conta"** (na mesa é normal comer depois de o prato chegar). **Está certo?** Ou deve contar também no balcão a partir da entrega?
+    Resposta: ______________________________________________
+24. **Bloqueio da tela do caixa** depois de **5 minutos** parado. Serve?
+    Resposta: ______________________________________________
+25. **Autorização pelo celular:** vale **10 minutos** e vai ao **supervisor e ao gerente geral** (dono e administrador acompanham, mas não aprovam). Serve?
+    Resposta: ______________________________________________
+
+---
+
+## 15. Pendências do sistema (para você saber)
+
+Ficou para as próximas etapas, de propósito:
+
+- **Reabrir uma conta já fechada** (paga e entregue): depende da nota fiscal (E20), porque reabrir uma conta com nota emitida pede cancelar ou corrigir a nota. A regra é combinada com o contador.
+- **Pix e cartão entrando sozinhos no sistema:** E19 (Pix) e maquininha integrada. Dependem das perguntas 13 a 15.
+- **Caixa lançar pedido de balcão direto no caixa**, recibo e espelho da conta para o cliente.
+- **Dividir a conta pelo celular do cliente**, com o aceite dos outros da mesa.
+- **Fechamento no financeiro:** cada fechamento conferido já gera o registro para o financeiro; a tela do financeiro é a E21.
