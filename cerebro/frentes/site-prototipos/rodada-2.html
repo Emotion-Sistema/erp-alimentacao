@@ -149,12 +149,12 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .porta b{font-family:Fraunces,serif;font-size:22px;line-height:1.1}
 .porta small{opacity:.9;font-size:14px}
 .tit-entrada{margin:34px 0 16px}
-.agora{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);border-radius:26px;overflow:hidden;background:var(--faixa);margin-top:20px}
-.agora img{width:100%;height:340px;object-fit:cover}
-.agora .txt{padding:36px;align-self:center}
-.agora .saud{font-weight:700;margin-bottom:6px}
+.turno{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);border-radius:26px;overflow:hidden;background:var(--faixa);margin-top:20px}
+.turno img{width:100%;height:340px;object-fit:cover}
+.turno .txt{padding:36px;align-self:center}
+.turno .saud{font-weight:700;margin-bottom:6px}
 .trilho{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(160px,190px);gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px;scrollbar-width:thin}
-.trilho.mais{grid-auto-columns:minmax(160px,1fr)}
+.trilho.mais{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}
 .mc{scroll-snap-align:start;background:var(--cartao);border:1px solid var(--borda);border-radius:18px;padding:0;overflow:hidden;text-align:left;color:inherit;display:flex;flex-direction:column;text-decoration:none;cursor:pointer}
 .mc img{aspect-ratio:4/5}
 .mc .t{padding:10px 12px 12px;display:flex;flex-direction:column;gap:2px}
@@ -167,7 +167,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .prat-topo a{font-weight:700;color:var(--tinta);white-space:nowrap}
 .volta{display:inline-block;margin-bottom:6px;font-weight:700;color:var(--tinta);text-decoration:none}
 .cats a[aria-current]{background:var(--tinta);color:var(--fundo);border-color:var(--tinta)}
-@media (max-width:760px){.portas{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.porta{aspect-ratio:1}.porta b{font-size:17px}.porta span{padding:36px 12px 10px}.agora{grid-template-columns:minmax(0,1fr)}.agora img{min-height:0;height:200px}.agora .txt{padding:22px}.trilho,.trilho.mais{grid-auto-columns:minmax(140px,44%)}.prat-topo h2{font-size:21px}}
+@media (max-width:760px){.portas{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.porta{aspect-ratio:1}.porta b{font-size:17px}.porta span{padding:36px 12px 10px}.turno{grid-template-columns:minmax(0,1fr)}.turno img{min-height:0;height:200px}.turno .txt{padding:22px}.trilho{grid-auto-columns:minmax(140px,44%)}.trilho.mais{gap:8px}.trilho.mais .mc .t{padding:8px}.trilho.mais .mc .nome{font-size:14px}.prat-topo h2{font-size:21px}}
 .cab h1{font-size:clamp(40px,5vw,60px)}
 .barra{position:sticky;top:52px;z-index:10;background:var(--fundo);border-bottom:1px solid var(--borda)}
 .cats{display:flex;gap:8px;overflow-x:auto;padding-block:12px;scrollbar-width:none}
@@ -333,7 +333,7 @@ body.temsac .fab{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
   <select id="selTela" aria-label="Tela do protótipo">
     <option value="inicio">Início</option><option value="cardapio">Cardápio</option><option value="sacola">Sacola e pagamento</option><option value="acompanhar">Acompanhar pedido</option><option value="empresas">Para empresas</option><option value="quem-somos">Quem somos</option><option value="visite">Visite</option><option value="perguntas">Perguntas</option>
   </select>
-  <span class="seg" id="segHora" aria-label="Hora do dia"><button data-hora="manha">Manhã</button><button data-hora="almoco">Almoço</button><button data-hora="noite">Noite</button><button data-hora="fechado">Fechado</button></span>
+  <span class="seg" id="segHora" aria-label="Hora do dia"><button data-hora="manha">Manhã</button><button data-hora="almoco">Almoço</button><button data-hora="tarde">Tarde</button><button data-hora="noite">Noite</button><button data-hora="fechado">Fechado</button></span>
   <span class="seg" id="segVers" aria-label="Entrada do cardápio"><button data-vers="1">1 Vitrine</button><button data-vers="2">2 Agora</button><button data-vers="3">3 Prateleiras</button></span>
   <button type="button" id="btnPainel" data-painel aria-expanded="false">Gestão: preços no site</button>
   <span class="nota">Fotos reais dos produtos. Pessoas, textos e alguns números são de exemplo.</span>
@@ -441,6 +441,7 @@ const S={vers:2,cat:null,tela:'inicio',hora:'manha',precos:{inicio:true,cardapio
 const HORA={
 manha:{saud:'Bom dia! O café está saindo.',st:'Aberto agora · hoje até 23h30',luz:['#F6DD8C','#F6A52B'],titulo:'Café, almoço e brasa no mesmo balcão.',sub:'Pão de queijo saindo do forno e café moído na hora. Para comer aqui, retirar ou receber em casa.',dest:['cafeteria'],dt:'Para a manhã'},
 almoco:{saud:'Boa tarde! O almoço está servido.',st:'Aberto agora · almoço até 15h',luz:['#FBE6C2','#F6B54A'],titulo:'Almoço caprichado, pronto para o seu horário.',sub:'Executivos do dia escolhidos pela cozinha. Peça para retirar e não pegue fila.',dest:['almoco'],dt:'Hoje no almoço'},
+tarde:{saud:'Boa tarde! Hora do café.',st:'Aberto agora · hoje até 23h30',luz:['#F6DD8C','#E9A24A'],titulo:'Café, almoço e brasa no mesmo balcão.',sub:'Cappuccino, tortas e o sorvete da 60 Sabores para a pausa da tarde.',dest:['sobremesas'],dt:'Para a tarde'},
 noite:{saud:'Boa noite! A brasa está acesa.',st:'Aberto agora · cozinha até 23h',luz:['#6B3A1E','#C9370C'],titulo:'Hambúrguer na brasa e porções para dividir.',sub:'Blend de 160 g feito aqui, batata sequinha e limonada gelada. Venha ou peça em casa.',dest:['hamburgueres','porcoes'],dt:'Para a noite'},
 fechado:{saud:'Estamos descansando.',st:'Fechado agora · abrimos amanhã às 10h',luz:['#4A382E','#6B4A3A'],titulo:'Café, almoço e brasa no mesmo balcão.',sub:'Hoje a casa está fechada. Veja o cardápio com calma; os pedidos pelo site voltam quando abrirmos.',dest:['hamburgueres','cafeteria'],dt:'Para amanhã'}};
 const aberto=()=>S.hora!=='fechado';
@@ -460,7 +461,7 @@ function prato(x){return `<button class="prato" data-prod="${x.s}"><div class="t
 // ===== pages =====
 function inicio(){const H=HORA[S.hora];const destaque=ALL.filter(x=>H.dest.includes(x.cat.id)&&x.tag!=='Acabou').slice(0,3);const ult=S.ultimo;
 return `${header()}<section class="in g"><div class="hero"><div><p class="saud">${H.saud}</p>${status()}<h1>${H.titulo}</h1><p class="sub">${H.sub}</p><div class="acoes"><a class="btn" href="#cardapio" data-go="cardapio">${aberto()?'Ver cardápio e pedir':'Ver cardápio'}</a><a class="btn o" href="#empresas" data-go="empresas">Para empresas</a></div>
-<div class="confia"><span><b>★ 4,8</b> no Google, 320 avaliações</span><span><b>Desde 2019</b> em Juiz de Fora</span></div>${ult?`<div class="repetir"><div class="thumb">${fimg(P(ult[0].s))}</div><div class="txt"><b>Pedir de novo?</b><div class="apoio" style="font-size:15px">${ult.map(i=>i.q+'× '+esc(P(i.s).n)).join(', ')}</div></div><button class="btn mini" data-repetir>Repetir</button></div>`:''}</div>${mosaico({manha:['cappuccino','cafe-1','coxinha'],almoco:['parmegiana','feijoada','limonada-suica'],noite:['cheddar-emotion-bacon','trio-mineiro','caipirinha'],fechado:['cheddar-emotion-bacon','cappuccino','torta-chocolate-sorvete']}[S.hora])}</div></section>
+<div class="confia"><span><b>★ 4,8</b> no Google, 320 avaliações</span><span><b>Desde 2019</b> em Juiz de Fora</span></div>${ult?`<div class="repetir"><div class="thumb">${fimg(P(ult[0].s))}</div><div class="txt"><b>Pedir de novo?</b><div class="apoio" style="font-size:15px">${ult.map(i=>i.q+'× '+esc(P(i.s).n)).join(', ')}</div></div><button class="btn mini" data-repetir>Repetir</button></div>`:''}</div>${mosaico({manha:['cappuccino','cafe-1','coxinha'],almoco:['parmegiana','feijoada','limonada-suica'],tarde:['cappuccino','torta-chocolate-sorvete','torta-red-velvet'],noite:['cheddar-emotion-bacon','trio-mineiro','caipirinha'],fechado:['cheddar-emotion-bacon','cappuccino','torta-chocolate-sorvete']}[S.hora])}</div></section>
 <section class="band g ouro"><div class="in duas"><div><h2 class="h2">${H.dt}</h2><p class="apoio" style="margin-top:10px">${S.hora==='almoco'?'Executivos do dia, das 11h às 15h. Escolhidos todo dia pela cozinha.':'O que mais sai neste horário. Toque para ver os detalhes.'}</p><p style="margin-top:16px"><a class="btn o mini" style="border-color:#5A3A28;color:#351E17" href="#cardapio" data-go="cardapio">Cardápio completo</a></p></div><div class="pratos">${destaque.map(prato).join('')}</div></div></section>
 ${S.hora!=='almoco'?`<section class="band g faixa clara"><div class="in duas"><div><h2 class="h2">Hoje no almoço</h2><p class="apoio" style="margin-top:10px">Das 11h às 15h, de terça a domingo.</p></div><div class="pratos">${ALL.filter(x=>x.cat.id==='almoco').slice(0,3).map(prato).join('')}</div></div></section>`:''}
 <section class="band g"><div class="in">${sessenta(false)}</div></section>
@@ -474,6 +475,12 @@ const SABORES=['Chocolate suíço','Creme','Mousse de maracujá','Cherry chic','
 function sessenta(menu){return `<div class="${menu?'sec':''} sessenta clara" id="sec-sorvetes"><div class="lado" style="align-items:center"><div><h2 style="font-size:${menu?'34px':'clamp(30px,4vw,44px)'}">Sorvetes 60 Sabores</h2><p class="apoio" style="margin:10px 0 14px">Aqui dentro da E-MOTION: buffet de sorvete por quilo, com até 60 sabores e coberturas. Monte o seu no balcão da 60 Sabores. Também vai na nossa torta de chocolate.</p><div class="rot">No buffet hoje</div><div class="alerg" style="margin-bottom:8px">${SABORES.map(x=>`<span class="sab">${x}</span>`).join('')}</div><p class="nota-ex">No site real, esta lista vem sozinha do controle de potes (sabores em uso no buffet).</p>${menu?'':'<p style="margin-top:16px"><a class="btn o" href="#cardapio" data-go="cardapio">Ver sobremesas</a></p>'}</div><div class="galeria" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><img src="fotos/gelato-cassis.webp" alt="" loading="lazy"><small>Gelato 60 Sabores</small></div><div><img src="fotos/torta-chocolate-sorvete.webp" alt="" loading="lazy"><small>Torta com sorvete</small></div></div></div></div>`;}
 const EQ=[['M','Marina','Barista','O café certo muda o dia de alguém.'],['R','Rafael','Chapa e grill','O ponto da carne é sagrado.'],['J','Joana','Cozinha','Comida de almoço tem que ter cara de casa.'],['T','Tiago','Atendimento','Gosto de lembrar o pedido de quem volta.'],['L','Luísa','Caixa','Sorriso também é atendimento.'],['P','Paulo','Gerência','Cuido para tudo sair no tempo certo.']];
 const rostos=n=>`<div class="rostos">${EQ.slice(0,n).map((p,i)=>`<div class="rosto"><div class="foto"><img src="fotos/pessoa-${i+1}.webp" alt=""><small>pessoa fictícia</small></div><b>${p[1]}</b> · <span class="apoio">${p[2]}</span>${n>4?`<q>${p[3]}</q>`:''}</div>`).join('')}</div>`;
+const TURNO={
+manha:{foto:'cafe-1',saud:'Bom dia! O café está saindo.',tit:'Para a manhã',txt:'Pão de queijo saindo do forno e café moído na hora. Para comer aqui, retirar ou receber em casa.',cat:'cafeteria',btn:'Ver cafeteria e salgados',mt:'Mais pedidos de manhã',mais:['cappuccino','cafe-1','coxinha']},
+almoco:{foto:'strogonoff',saud:'Boa tarde! O almoço está servido.',tit:'Hoje no almoço',txt:'Pratos do dia das 11h às 15h, escolhidos pela cozinha. Peça para retirar e não pegue fila.',cat:'almoco',btn:'Ver o almoço de hoje',mt:'Mais pedidos no almoço',mais:['strogonoff','parmegiana','picanha-executivo']},
+tarde:{foto:'torta-chocolate-sorvete',saud:'Boa tarde! Hora da pausa.',tit:'Café da tarde',txt:'Cappuccino, torta e o sorvete da 60 Sabores para dar uma pausa no dia.',cat:'sobremesas',btn:'Ver sobremesas',mt:'Mais pedidos à tarde',mais:['cappuccino','torta-red-velvet','limonada-suica']},
+noite:{foto:'cheddar-emotion-bacon',saud:'Boa noite! A brasa está acesa.',tit:'Para a noite',txt:'Hambúrguer na brasa, porções para dividir e drink gelado. Venha ou peça em casa.',cat:'hamburgueres',btn:'Ver hambúrgueres',mt:'Mais pedidos à noite',mais:['cheddar-emotion-bacon','trio-mineiro','caipirinha']},
+fechado:{foto:'suco-4',saud:'Estamos descansando.',tit:'Voltamos amanhã às 10h',txt:'Hoje a casa está fechada. Veja o cardápio com calma; os pedidos pelo site voltam quando abrirmos.',cat:'hamburgueres',btn:'Ver o cardápio da noite',mt:'Os mais pedidos da casa',mais:['cheddar-emotion-bacon','strogonoff','cappuccino']}};
 const CAPA={almoco:'strogonoff',executivos:'picanha-executivo',hamburgueres:'cheddar-emotion-bacon',porcoes:'trio-mineiro',cafeteria:'cafe-1',sobremesas:'torta-red-velvet',bebidas:'suco-4',bar:'caipirinha',sorvetes:'gelato-cassis'};
 const CATX=()=>[...CATS.map(c=>({id:c.id,nome:c.nome,n:c.itens.length,c})),{id:'sorvetes',nome:'Sorvetes 60 Sabores',n:0}];
 const portas=()=>`<div class="portas">${CATX().map(c=>`<a class="porta" href="#cardapio-${c.id}"><img src="fotos/${CAPA[c.id]}.webp" alt="" loading="lazy"><span><b>${c.nome}</b><small>${c.n?c.n+' opções':'Buffet por quilo, na loja'}</small></span></a>`).join('')}</div>`;
@@ -481,9 +488,9 @@ const mc=x=>`<button class="mc${x.tag==='Acabou'?' riscado':''}" data-prod="${x.
 function entrada(){const H=HORA[S.hora];
 if(S.vers===1)return `<h2 class="h2 tit-entrada">Por onde começamos?</h2>${portas()}`;
 if(S.vers===3)return CATX().map(c=>`<div class="prat"><div class="prat-topo"><h2>${c.nome}</h2><a href="#cardapio-${c.id}">${c.n?'Ver todos ('+c.n+')':'Ver sabores'} →</a></div><div class="trilho">${c.n?c.c.itens.slice(0,6).map(t=>mc(P(t[0]))).join(''):`<a class="mc" href="#cardapio-sorvetes"><img src="fotos/gelato-cassis.webp" alt=""><span class="t"><span class="nome">Buffet 60 Sabores</span><span class="apoio">Por quilo, na loja</span></span></a><a class="mc" href="#cardapio-sorvetes"><img src="fotos/torta-chocolate-sorvete.webp" alt=""><span class="t"><span class="nome">Torta com sorvete</span><span class="apoio">Nas sobremesas</span></span></a>`}</div></div>`).join('');
-const c0=CATS.find(c=>c.id===H.dest[0]);const mais=['cheddar-emotion-bacon','strogonoff','cappuccino','limonada-suica'].map(P);
-return `<div class="agora clara"><img src="fotos/${CAPA[c0.id]}.webp" alt=""><div class="txt"><p class="saud">${H.saud}</p><h2 class="h2">${H.dt}</h2><p class="apoio" style="margin:10px 0 18px">${H.sub}</p><a class="btn" href="#cardapio-${c0.id}">Ver ${c0.nome.toLowerCase()}</a></div></div>
-<h2 class="h2 tit-entrada">Mais pedidos</h2><div class="trilho mais">${mais.map(mc).join('')}</div>
+const T=TURNO[S.hora];const mais=T.mais.map(P);
+return `<div class="turno clara"><img src="fotos/${T.foto}.webp" alt=""><div class="txt"><p class="saud">${T.saud}</p><h2 class="h2">${T.tit}</h2><p class="apoio" style="margin:10px 0 18px">${T.txt}</p><a class="btn" href="#cardapio-${T.cat}">${T.btn}</a></div></div>
+<h2 class="h2 tit-entrada">${T.mt}</h2><div class="trilho mais">${mais.map(mc).join('')}</div>
 <h2 class="h2 tit-entrada">Todas as categorias</h2>${portas()}`;}
 function cardapio(){const q=S.busca.trim().toLowerCase();const ok=x=>(!q||(x.n+' '+x.d+' '+x.ing).toLowerCase().includes(q))&&S.filtros.every(f=>x.fl.includes(f));
 const procura=q||S.filtros.length;const cat=CATX().find(c=>c.id===S.cat);
@@ -491,7 +498,7 @@ const secs=CATS.map(c=>{const l=c.itens.map(t=>P(t[0])).filter(ok);return l.leng
 const corpo=procura?(secs||'<p class="apoio" style="padding:40px 0">Nada encontrado. Tente outra palavra ou tire um filtro.</p>'):cat?(cat.n?`<div class="lista" style="padding-block:24px">${cat.c.itens.map(t=>linha(P(t[0]))).join('')}</div>`:sessenta(true)):entrada();
 const cab=cat&&!procura?`<a class="volta" href="#cardapio">← Cardápio</a><h1>${cat.nome}</h1>`:`<h1>Cardápio</h1><p class="apoio" style="margin-top:8px">${aberto()?'Coma aqui, retire no balcão ou receba em casa. Toque num produto para ver o que vai nele.':'Toque num produto para ver o que vai nele.'}</p>`;
 return `${header()}<section class="in g cab">${cab}${aberto()?'':'<div class="aviso-faixa">Estamos fechados agora. Você pode ver tudo com calma; os pedidos voltam amanhã às 10h.</div>'}</section>
-<div class="barra g"><div class="in">${cat?`<div class="cats">${CATX().map(c=>`<a href="#cardapio-${c.id}" ${c.id===S.cat?'aria-current="page"':''}>${c.nome}</a>`).join('')}</div>`:''}<div class="filtros"><label class="busca"><span aria-hidden="true">⌕</span><input id="busca" placeholder="Buscar: bacon, café, frango..." value="${esc(S.busca)}" autocomplete="off"></label>${Object.keys(FL).map(f=>`<button class="chip" data-filtro="${f}" aria-pressed="${S.filtros.includes(f)}">${FL[f]}</button>`).join('')}</div></div></div>
+<div class="barra"><div class="in g">${cat?`<div class="cats">${CATX().map(c=>`<a href="#cardapio-${c.id}" ${c.id===S.cat?'aria-current="page"':''}>${c.nome}</a>`).join('')}</div>`:''}<div class="filtros"><label class="busca"><span aria-hidden="true">⌕</span><input id="busca" placeholder="Buscar: bacon, café, frango..." value="${esc(S.busca)}" autocomplete="off"></label>${Object.keys(FL).map(f=>`<button class="chip" data-filtro="${f}" aria-pressed="${S.filtros.includes(f)}">${FL[f]}</button>`).join('')}</div></div></div>
 <section class="in g" id="listaCard">${corpo}</section>${rodape()}`;}
 function linha(x){return `<button class="linha${x.tag==='Acabou'?' riscado':''}" data-prod="${x.s}"><div class="thumb">${fimg(x)}</div><div class="txt"><div class="topo"><span class="nome">${esc(x.n)}</span><span class="pontos"></span>${precoM(x)}</div><p>${esc(x.d)}</p><div class="selos">${selos(x)}</div></div></button>`;}
 // product sheet
