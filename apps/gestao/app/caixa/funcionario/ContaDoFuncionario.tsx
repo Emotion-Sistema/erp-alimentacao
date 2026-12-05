@@ -99,7 +99,11 @@ export function ContaDoFuncionario() {
           <h2 id="cf-conta">
             {extrato.nome}: deve {reais(extrato.saldoCentavos)}
           </h2>
-          <ExtratoDaConta extrato={extrato} />
+          {extrato.lancamentos.length > 0 ? (
+            <ExtratoDaConta extrato={extrato} />
+          ) : (
+            <p className="hor-secao__intro">Os itens de cada compra ficam com o funcionário (Minha conta), o gerente e o financeiro.</p>
+          )}
           {extrato.saldoCentavos > 0 && (
             <form className="hor-form" onSubmit={(e) => void receber(e)}>
               <h3>Receber</h3>

@@ -636,7 +636,7 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
       {tipo === "funcionario" ? (
         <fieldset className="cx-autoriza">
           <legend>O próprio funcionário se identifica (o servidor calcula o desconto; vale o maior)</legend>
-          <Campo rotulo="Usuário do funcionário" explicacao="Ninguém aplica na própria compra: outro caixa ou o supervisor lança." exemplo="maria.atendente" autoComplete="off" required value={login} onChange={(e) => setLogin(e.target.value)} data-testid="login-autoriza" />
+          <Campo rotulo="Usuário do funcionário" explicacao="Ninguém aplica na própria compra: outro caixa lança." exemplo="maria.atendente" autoComplete="off" required value={login} onChange={(e) => setLogin(e.target.value)} data-testid="login-autoriza" />
           <Campo rotulo="Senha do funcionário" explicacao="A senha não fica guardada neste aparelho." exemplo="A senha de entrar no sistema." type="password" autoComplete="off" required value={senha} onChange={(e) => setSenha(e.target.value)} data-testid="senha-autoriza" />
         </fieldset>
       ) : (

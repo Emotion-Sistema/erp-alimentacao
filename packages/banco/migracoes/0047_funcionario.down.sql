@@ -1,5 +1,5 @@
--- DESTRUTIVA: apaga a conta e o desconto de funcionário (pagamentos na conta do funcionário e descontos de
--- funcionário precisam ser apagados antes, ou a volta falha nas regras antigas).
+-- DESTRUTIVA: apaga a conta e o desconto de funcionário. Só volta com o banco sem pagamentos na conta do
+-- funcionário nem descontos de funcionário (essas linhas não se apagam; as regras antigas as recusariam).
 DROP TABLE funcionario_conta_quitacao;
 DROP INDEX pedido_pagamento_funcionario;
 ALTER TABLE pedido_pagamento DROP CONSTRAINT pedido_pagamento_conta_funcionario;

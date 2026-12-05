@@ -101,14 +101,19 @@ export async function meuExtrato(db: Banco, ator: Ator | null): Promise<ExtratoD
 
 const esquemaFuncionario = z.object({ login: z.string().trim().min(1, "Digite o usuário do funcionário.").max(60) }).strict();
 
-/** Extrato de um funcionário pelo usuário (login): o caixa, para receber a conta; o gestor e o financeiro. */
+/**
+ * Conta de um funcionário pelo usuário (login). O caixa, para receber, vê só o nome e quanto ele deve
+ * (os itens de cada compra são do funcionário, do gestor e do financeiro); a consulta fica na auditoria.
+ */
 export async function extratoDoFuncionario(db: Banco, ator: Ator | null, dados: unknown): Promise<ExtratoDoFuncionario> {
-  const acao = ator && pode(ator.cargoAtivo, "pagamento.marcar_pago") ? "pagamento.marcar_pago" : "funcionarios.consumo";
-  await exigir(db, ator, acao, { tipo: "funcionario_conta" });
+  const completo = !!ator && pode(ator.cargoAtivo, "funcionarios.consumo");
+  const quem = await exigir(db, ator, completo ? "funcionarios.consumo" : "pagamento.marcar_pago", { tipo: "funcionario_conta" });
   const d = validar(esquemaFuncionario, dados);
   const u = (await sql<{ id: number }>`SELECT id FROM usuario WHERE lower(login) = ${d.login.toLowerCase()}`.execute(db)).rows[0];
   if (!u) throw new ErroDeRegra("nao_encontrado", "Funcionário não encontrado.");
-  return montarExtrato(db, u.id);
+  await auditar(db, { usuarioId: quem.usuarioId, acao: completo ? "funcionarios.consumo" : "pagamento.marcar_pago", resultado: "permitido", alvoTipo: "funcionario_conta", alvoId: u.id, detalhes: { operacao: "ver_conta_funcionario" }, ip: quem.ip });
+  const e = await montarExtrato(db, u.id);
+  return completo ? e : { ...e, lancamentos: [] };
 }
 
 // ---------------------------------------------------------------- quitar no caixa
@@ -150,7 +155,13 @@ export async function quitarContaDoFuncionario(db: Banco, ator: Ator | null, dad
   await db.transaction().execute(async (trx) => {
     // Uma quitação por vez para o mesmo funcionário (trava consultiva pelo id dele).
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`conta_funcionario:${d.funcionarioId}`}))`.execute(trx);
-    if ((await sql`SELECT 1 FROM funcionario_conta_quitacao WHERE chave = ${d.chave}`.execute(trx)).rows.length) return;
+    const junto = (await sql<{ por: number; funcionario_id: number }>`SELECT por, funcionario_id FROM funcionario_conta_quitacao WHERE chave = ${d.chave}`.execute(trx)).rows[0];
+    if (junto) {
+      if (junto.por !== quem.usuarioId || junto.funcionario_id !== d.funcionarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
+      return;
+    }
+    if ((await sql`SELECT 1 FROM caixa_sessao WHERE id = ${sessao.id} AND fechada_em IS NULL FOR SHARE`.execute(trx)).rows.length === 0)
+      throw new ErroDeRegra("conflito", "Abra o caixa antes de receber (Início do turno).");
     const saldo = await saldoDoFuncionario(trx, d.funcionarioId);
     if (saldo <= 0) throw new ErroDeRegra("conflito", "Este funcionário não deve nada.");
     if (d.valorCentavos > saldo) throw new ErroDeRegra("conflito", `O valor é maior do que ele deve (${reais(saldo)}).`);

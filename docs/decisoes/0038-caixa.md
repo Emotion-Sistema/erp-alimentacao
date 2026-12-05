@@ -161,7 +161,8 @@ telas, 200 por vez, mais antigos primeiro) não filtra pelos tipos da tela; a te
 27. **Conta do funcionário:** forma de pagamento "Conta do funcionário"; o funcionário confirma com
     usuário e senha; o pedido fica pago para a loja e o valor vai para o saldo dele. Ninguém lança na
     própria conta.
-28. **Quitar:** Caixa → Conta do funcionário: o caixa digita o usuário, vê o extrato e o que ele deve e
+28. **Quitar:** Caixa → Conta do funcionário: o caixa digita o usuário, vê o nome e quanto ele deve (os
+    itens de cada compra são do funcionário, do gestor e do financeiro; a consulta fica na auditoria) e
     recebe (dinheiro com troco, Pix, débito, crédito), inteiro ou em partes, nunca mais do que deve; o
     dinheiro entra na gaveta. Ninguém quita a própria conta.
 29. **Extrato e relatório:** cada pessoa vê a própria conta em Minha conta (compras com itens e desconto,
@@ -173,7 +174,11 @@ telas, 200 por vez, mais antigos primeiro) não filtra pelos tipos da tela; a te
 Delivery próprio com os 15% sobre produtos + frete (o delivery ainda não existe); aviso ao gerente
 acima de um valor de saldo; o saldo de quem é desligado aparecer para o financeiro; desconto em folha
 (só depois do contador); fechamento da conta no fim do mês; estorno de quitação (E18); como o desconto
-aparece na nota fiscal (E20). Hipóteses a confirmar: vale para o consumo do próprio funcionário, sem
+aparece na nota fiscal (E20); dono e administrador no desconto e na conta (hoje recusados: só a senha
+não basta para eles); limite de tentativas próprio da identificação (hoje o mesmo do login: 5 erros
+bloqueiam 15 minutos); o fechamento da E18 somar as quitações por forma. Regras: o estorno de uma compra
+na conta do funcionário não deixa o saldo negativo (estorne a quitação antes); um desconto comum menor
+não substitui o de funcionário (vale o maior nas duas direções). Hipóteses a confirmar: vale para o consumo do próprio funcionário, sem
 limite por dia, e a comparação "vale o maior" é pela conta inteira.
 
 ## Alternativas descartadas

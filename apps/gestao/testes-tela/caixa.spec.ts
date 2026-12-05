@@ -210,7 +210,8 @@ test("desconto de funcionário, conta do funcionário e quitação no caixa", as
   await caixa.getByRole("button", { name: "Ver a conta" }).click();
   const conta = caixa.getByTestId("conta-funcionario");
   await expect(conta).toContainText(/deve R\$/);
-  await expect(conta.getByTestId("extrato")).toContainText("Desconto de 15%");
+  // O caixa vê só quanto ele deve; os itens ficam com o funcionário e a gestão.
+  await expect(conta).toContainText("ficam com o funcionário");
   await conta.getByRole("button", { name: "Pix", exact: true }).click();
   await conta.getByTestId("confirmar-quitar").click();
   await expect(conta).toContainText("deve R$ 0,00");

@@ -19,6 +19,8 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
 import { cargosVigentes, conferirLoginESenha } from "./sessao";
+import { exigeSegundoFator } from "./permissoes";
+import { saldoDoFuncionario } from "./caixa-funcionario";
 import {
   DESCONTO_FUNCIONARIO_PADRAO,
   FORMAS_DA_MAQUININHA,
@@ -452,7 +454,14 @@ export async function estornarPagamento(db: Banco, ator: Ator | null, dados: unk
     if ((await sql`SELECT 1 FROM pedido_pagamento_estorno WHERE pagamento_id = ${d.pagamentoId}`.execute(trx)).rows.length) return;
     if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${pg.pedido_id}`.execute(trx)).rows.length)
       throw new ErroDeRegra("conflito", "Este pedido já foi fechado: o estorno depois de fechado é pela reabertura da conta (E18).");
-    const v = (await sql<{ valor: number; forma: string }>`SELECT valor_centavos AS valor, forma FROM pedido_pagamento WHERE id = ${d.pagamentoId}`.execute(trx)).rows[0]!;
+    const v = (await sql<{ valor: number; forma: string; funcionario_id: number | null }>`SELECT valor_centavos AS valor, forma, funcionario_id FROM pedido_pagamento WHERE id = ${d.pagamentoId}`.execute(trx)).rows[0]!;
+    // Conta do funcionário: o estorno tira do saldo dele; não pode ficar negativo (ele já quitou). Mesma
+    // trava das quitações (uma coisa por vez na conta dele).
+    if (v.funcionario_id !== null) {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`conta_funcionario:${v.funcionario_id}`}))`.execute(trx);
+      if ((await saldoDoFuncionario(trx, v.funcionario_id)) - v.valor < 0)
+        throw new ErroDeRegra("conflito", "O funcionário já pagou essa compra da conta dele: estorne a quitação antes (E18).");
+    }
     // Dinheiro devolvido sai da gaveta de quem estorna: precisa haver (trava a sessão como a sangria).
     if (v.forma === "dinheiro") {
       await sql`SELECT 1 FROM caixa_sessao WHERE id = ${sessaoId} FOR UPDATE`.execute(trx);
@@ -537,6 +546,10 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
       }
     if (d.tipo === "valor" && d.valorCentavos! > c.itensCentavos) throw new ErroDeRegra("dados_invalidos", "O desconto é maior do que a conta.");
     const novo = d.tipo === "nenhum" ? 0 : montarDesconto(d.tipo, { porcento: d.porcento ?? null, valor: d.valorCentavos ?? null, itens: d.itens ?? null }, c.linhas, c.itensCentavos, d.motivo, autorizou.nome).centavos;
+    // Desconto de funcionário não acumula e vale o maior: um desconto comum menor não o substitui (para
+    // tirar, "Tirar o desconto" com motivo).
+    if (c.desconto?.tipo === "funcionario" && d.tipo !== "nenhum" && novo < c.desconto.centavos)
+      throw new ErroDeRegra("conflito", `O desconto de funcionário (${reais(c.desconto.centavos)}) é maior: vale o maior, fica o atual.`);
     const base = c.itensCentavos - novo;
     const novoTotal = base + parteEmCentavos(base, c.servicoPorcento);
     if (novoTotal < c.pagoCentavos) throw new ErroDeRegra("conflito", `Já foram pagos ${reais(c.pagoCentavos)}: o total não pode ficar abaixo disso. Estorne um pagamento antes.`);
@@ -564,7 +577,7 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
 /**
  * O próprio funcionário se identifica com o usuário e a senha dele (o mesmo login do sistema; mesmo
  * controle de tentativas). Precisa estar ativo, com cargo vigente na empresa, e não ser o operador do
- * caixa (ninguém aplica na própria compra: outro caixa ou o supervisor lança).
+ * caixa (ninguém aplica na própria compra: outro caixa lança).
  */
 export async function identificarFuncionario(
   db: Banco,
@@ -579,8 +592,12 @@ export async function identificarFuncionario(
     if (e instanceof ErroDeRegra && e.codigo === "nao_autenticado") throw new ErroDeRegra("sem_permissao", "Usuário ou senha do funcionário incorretos.");
     throw e;
   }
-  if (u.id === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "Ninguém aplica na própria compra: chame outro caixa ou o supervisor para lançar.");
-  if ((await cargosVigentes(db, u.id)).length === 0) throw new ErroDeRegra("sem_permissao", "Funcionário sem cargo ativo: o desconto e a conta não valem.");
+  if (u.id === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "Ninguém aplica na própria compra: chame outro caixa para lançar.");
+  const cargos = await cargosVigentes(db, u.id);
+  if (cargos.length === 0) throw new ErroDeRegra("sem_permissao", "Funcionário sem cargo ativo: o desconto e a conta não valem.");
+  // Dono e administrador entram com o segundo fator: só a senha não basta (decisão do responsável, depois).
+  if (exigeSegundoFator(cargos.map((c) => c.cargo)))
+    throw new ErroDeRegra("sem_permissao", "Dono e administrador ainda não usam o desconto nem a conta de funcionário (a senha sozinha não basta para eles).");
   return u;
 }
 

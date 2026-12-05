@@ -10,7 +10,7 @@ export default async function PaginaConsumoDosFuncionarios() {
   const ator = await carregarAtor();
   return (
     // O financeiro não abre a Gestão: acha a tela no aplicativo Financeiro.
-    <Casca ator={ator} app={pode(ator.cargoAtivo, "usuarios.ver") ? "gestao" : "financeiro"} exige="funcionarios.consumo">
+    <Casca ator={ator} app={pode(ator.cargoAtivo, "auditoria.ver") ? "gestao" : "financeiro"} exige="funcionarios.consumo">
       <ConsumoDosFuncionarios />
     </Casca>
   );

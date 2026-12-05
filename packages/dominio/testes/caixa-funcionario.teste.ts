@@ -19,6 +19,7 @@ import {
   criarUsuario,
   desligarUsuario,
   dinheiroEsperado,
+  estornarPagamento,
   enviarRodada,
   extratoDoFuncionario,
   lancarItem,
@@ -146,11 +147,14 @@ describe("conta do funcionário", () => {
     const pedidoId = await pedidoEnviado(2000);
     await aplicarDescontoFuncionario(db, caixa, { pedidoId, identificacao: ana, chave: ch() });
     expect((await erroDe(receberPagamento(db, caixa, { pedidoId, forma: "conta_funcionario", valorCentavos: 1700, chave: ch() }))).codigo).toBe("dados_invalidos");
-    const antes = (await extratoDoFuncionario(db, caixa, { login: ana.login })).saldoCentavos;
+    const antes = (await extratoDoFuncionario(db, gerente, { login: ana.login })).saldoCentavos;
     const c = await receberPagamento(db, caixa, { pedidoId, forma: "conta_funcionario", valorCentavos: 1700, funcionario: ana, chave: ch() });
     expect(c.quitada).toBe(true);
-    const ex = await extratoDoFuncionario(db, caixa, { login: ana.login });
+    const ex = await extratoDoFuncionario(db, gerente, { login: ana.login });
     expect(ex.saldoCentavos - antes).toBe(1700);
+    // O caixa vê só nome e saldo (os itens não), e a consulta fica na auditoria.
+    const peloCaixa = await extratoDoFuncionario(db, caixa, { login: ana.login });
+    expect(peloCaixa).toMatchObject({ saldoCentavos: ex.saldoCentavos, lancamentos: [] });
     expect(ex.lancamentos[0]).toMatchObject({ tipo: "compra", pedidoId, descontoPorcento: 15, valorCentavos: 1700 });
     // A Ana vê o próprio extrato.
     const anaAtor = await atorDoCargo(db, "atendente", ana.login);
@@ -159,7 +163,7 @@ describe("conta do funcionário", () => {
     const gaveta = await dinheiroEsperado(db, sessaoId);
     await quitarContaDoFuncionario(db, caixa, { funcionarioId: anaId, forma: "dinheiro", valorCentavos: 1000, recebidoCentavos: 1000, chave: ch() });
     expect((await dinheiroEsperado(db, sessaoId)) - gaveta).toBe(1000);
-    const depois = await extratoDoFuncionario(db, caixa, { login: ana.login });
+    const depois = await extratoDoFuncionario(db, gerente, { login: ana.login });
     expect(depois.saldoCentavos).toBe(ex.saldoCentavos - 1000);
     expect((await erroDe(quitarContaDoFuncionario(db, caixa, { funcionarioId: anaId, forma: "pix", valorCentavos: depois.saldoCentavos + 1, chave: ch() }))).message).toMatch(/maior do que ele deve/);
     // Duas quitações ao mesmo tempo que juntas passam do saldo: só uma entra.
@@ -192,4 +196,28 @@ describe("conta do funcionário", () => {
     await expect(sql`DELETE FROM funcionario_conta_quitacao`.execute(db)).rejects.toThrow();
     await expect(sql`UPDATE funcionario_desconto_config SET porcento = 1`.execute(db)).rejects.toThrow();
   });
+
+describe("revisão da parte 4", () => {
+  it("estorno de compra na conta não deixa o saldo negativo; vale o maior nas duas direções; dono, administrador e quem não tem cargo ficam de fora", async () => {
+    const login = `func.beto.${sufixo}`;
+    const beto = await criarUsuario(db, gerente, { nome: `Beto func ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    const pedidoId = await pedidoEnviado(1000);
+    const c = await receberPagamento(db, caixa, { pedidoId, forma: "conta_funcionario", valorCentavos: 1000, funcionario: { login, senha: SENHA_DE_TESTE }, chave: ch() });
+    await quitarContaDoFuncionario(db, caixa, { funcionarioId: beto.id, forma: "pix", valorCentavos: 1000, chave: ch() });
+    expect((await erroDe(estornarPagamento(db, caixa, { pagamentoId: c.pagamentos[0]!.id, motivo: "Errado", autorizacao: sup }))).message).toMatch(/estorne a quitação antes/);
+    // Vale o maior ao contrário: com os 15% de funcionário, 5% comum não entra.
+    const p2 = await pedidoEnviado(4000);
+    await aplicarDescontoFuncionario(db, caixa, { pedidoId: p2, identificacao: ana, chave: ch() });
+    expect((await erroDe(aplicarDesconto(db, caixa, { pedidoId: p2, tipo: "porcento", porcento: 5, motivo: "Promo", autorizacao: sup, chave: ch() }))).message).toMatch(/vale o maior/);
+    expect((await calcularConta(db, p2)).totalCentavos).toBe(3400);
+    // Dono: só a senha não basta.
+    const p3 = await pedidoEnviado(1000);
+    expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId: p3, identificacao: { login: "dono", senha: SENHA_DE_TESTE }, chave: ch() }))).message).toMatch(/Dono e administrador/);
+    // Ativo sem cargo: não vale.
+    const semCargo = `func.semcargo.${sufixo}`;
+    const u = await criarUsuario(db, gerente, { nome: `Sem cargo ${sufixo}`, login: semCargo, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${gerente.usuarioId} WHERE usuario_id = ${u.id}`.execute(db);
+    expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId: p3, identificacao: { login: semCargo, senha: SENHA_DE_TESTE }, chave: ch() }))).message).toMatch(/sem cargo ativo/);
+  });
+});
 });

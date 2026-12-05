@@ -299,10 +299,12 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "tablet",
       },
       {
+        // Na Gestão o item aparece para quem tem auditoria.ver (dono, administrador, gerente geral; o
+        // financeiro vê pelo aplicativo Financeiro); a página confere funcionarios.consumo.
         caminho: "/consumo-funcionarios",
         texto: "Consumo dos funcionários",
         curto: "Consumo",
-        acao: "funcionarios.consumo",
+        acao: "auditoria.ver",
         icone: "recibo",
       },
       {
@@ -418,10 +420,12 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "recibo",
       },
       {
+        // No aplicativo Financeiro o item segue o acesso ao financeiro (o gerente geral vê pela Gestão e
+        // não pode ganhar o aplicativo Financeiro); a página confere funcionarios.consumo.
         caminho: "/consumo-funcionarios",
         texto: "Consumo dos funcionários",
         curto: "Consumo",
-        acao: "funcionarios.consumo",
+        acao: "financeiro.ver",
         icone: "recibo",
       },
       {
