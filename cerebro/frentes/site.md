@@ -67,3 +67,14 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   pequeno por cima** (foto, preço, descrição, porção, ingredientes, alergênicos, "Levar junto"/"Fechar") sem sair do
   produto nem perder adicionais, observação e quantidade. Abrir o outro produto inteiro por cima foi testado e reprovado
   ("não achei prático").
+- 05/12/2026: na janela do produto, tocar em qualquer coisa **não muda a posição da tela** (a janela é atualizada no
+  lugar, sem remontar nem animar de novo). Regra para o site real.
+- 05/12/2026: **DECISÃO do responsável: preço no site é escolha dos gerentes, página por página**, na gestão (Site →
+  Preços no site): Início, Cardápio e Janela do produto, cada um com chave liga/desliga. Sacola e pagamento sempre
+  mostram; Para empresas nunca (valor vai na proposta). Hipótese: quem muda é gerente geral, dono e administrador; vale na
+  hora (sem passar por "publicar") e fica registrado quem mudou e quando. Fecha a pendência "preço" da estrutura §11.
+  O cliente nunca vê essa chave. No protótipo: botão "Gestão: preços no site" na barra escura.
+- 05/12/2026: protótipo passou a usar **fotos reais** da pasta "E-MOTION" do Drive (26 convertidas para WebP 640x800,
+  4:5, 30 a 100 KB; as fotos não entram no repositório) e o **cardápio real** (nomes, composição e preços de
+  `fichas-tecnicas/cardapio-x-fichas.md`; pratos do dia R$ 23,00 e feijoada R$ 29,90 pelas artes). Alergênicos,
+  tempos e adicionais dos hambúrgueres continuam de exemplo.
