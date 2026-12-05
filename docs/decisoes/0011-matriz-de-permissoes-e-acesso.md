@@ -39,6 +39,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | **Operar o caixa** / **marcar Pago** | | | | | | ✓ / ✓ | | | | |
 | Autorizações do caixa e do atendimento | ✓ | ✓ | | ✓ | | | | | | |
 | Ajustes do caixa: terminais, limite da gaveta, lista do início do turno (E17, decisão 0038) | ✓ | ✓ | | | | | | | | |
+| Consumo e conta dos funcionários: relatório mensal e extratos (E17, decisão 0038) | ✓ | ✓ | ✓ | | | | | | | |
 | Organizar motoboys | ✓ | ✓ | | | | ✓ | | | | |
 | **Entregas próprias** | | | | | | | | | ✓ | |
 | Financeiro, faturamento, fechamentos do caixa | ✓ | | ✓ | | | | | | | |

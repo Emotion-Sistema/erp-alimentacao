@@ -179,6 +179,8 @@ export async function dinheiroEsperado(db: Banco, sessaoId: number): Promise<num
       -- Dinheiro devolvido por estorno feito nesta sessão.
       - coalesce((SELECT sum(p.valor_centavos) FROM pedido_pagamento_estorno e JOIN pedido_pagamento p ON p.id = e.pagamento_id
                   WHERE e.sessao_id = s.id AND p.forma = 'dinheiro'), 0)
+      -- Conta de funcionário quitada em dinheiro nesta sessão.
+      + coalesce((SELECT sum(q.valor_centavos) FROM funcionario_conta_quitacao q WHERE q.sessao_id = s.id AND q.forma = 'dinheiro'), 0)
     )::text AS total
     FROM caixa_sessao s WHERE s.id = ${sessaoId}`.execute(db);
   return Number(r.rows[0]?.total ?? 0);

@@ -41,7 +41,7 @@ describe("aplicativos por cargo", () => {
 
   it("itens do Caixa e do Estoque por cargo (tabela escrita à mão)", () => {
     const itens = (app: string, c: Cargo) => itensVisiveis(APLICATIVOS.find((a) => a.codigo === app)!, c).map((i) => i.caminho);
-    expect(itens("caixa", "caixa")).toEqual(["/caixa", "/caixa/mesas", "/historico", "/caixa/receber", "/caixa/motoboys"]);
+    expect(itens("caixa", "caixa")).toEqual(["/caixa", "/caixa/mesas", "/historico", "/caixa/receber", "/caixa/funcionario", "/caixa/motoboys"]);
     expect(itens("caixa", "dono")).toEqual(["/caixa/mesas", "/caixa/motoboys"]);
     expect(itens("caixa", "gerente_geral")).toEqual(["/caixa/mesas", "/caixa/motoboys"]);
     expect(itens("caixa", "supervisor")).toEqual(["/caixa/mesas"]);

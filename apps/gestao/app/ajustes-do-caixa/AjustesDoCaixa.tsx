@@ -11,6 +11,7 @@ import { reais, type AjustesDoCaixa as Ajustes } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { AreaDeTexto, BotaoExemplos, Campo } from "../Campo";
+import { DescontoDoFuncionario } from "./DescontoDoFuncionario";
 
 const emTexto = (c: number) => reais(c).replace("R$ ", "");
 
@@ -125,6 +126,7 @@ export function AjustesDoCaixa() {
               </div>
             </form>
           </section>
+          <DescontoDoFuncionario />
           <section className="hor-secao" aria-labelledby="aj-terminais">
             <h2 id="aj-terminais">Terminais</h2>
             <p className="hor-secao__intro">Cada computador do caixa. Um caixa aberto por terminal e por pessoa.</p>

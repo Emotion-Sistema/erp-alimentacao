@@ -293,6 +293,7 @@ test.describe("telas internas do administrador", () => {
       ["/auditoria", 4],
       ["/historico", 3],
       ["/ajustes-do-caixa", 2],
+      ["/consumo-funcionarios", 1],
     ] as const) {
       await page.goto(url);
       await expect(page.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();

@@ -72,7 +72,7 @@ export type SituacaoDoCaixa = {
 
 // ---------------------------------------------------------------- conta e recebimento (parte 2)
 
-export const FORMAS_DE_PAGAMENTO = ["dinheiro", "pix", "debito", "credito", "vale_refeicao", "vale_alimentacao"] as const;
+export const FORMAS_DE_PAGAMENTO = ["dinheiro", "pix", "debito", "credito", "vale_refeicao", "vale_alimentacao", "conta_funcionario"] as const;
 export type FormaDePagamento = (typeof FORMAS_DE_PAGAMENTO)[number];
 export const NOME_DA_FORMA: Record<FormaDePagamento, string> = {
   dinheiro: "Dinheiro",
@@ -81,6 +81,7 @@ export const NOME_DA_FORMA: Record<FormaDePagamento, string> = {
   credito: "Crédito",
   vale_refeicao: "Vale-refeição",
   vale_alimentacao: "Vale-alimentação",
+  conta_funcionario: "Conta do funcionário",
 };
 /** Formas passadas na maquininha avulsa: pedem bandeira e número do comprovante. */
 export const FORMAS_DA_MAQUININHA: readonly FormaDePagamento[] = ["debito", "credito", "vale_refeicao", "vale_alimentacao"];
@@ -90,7 +91,8 @@ export const BANDEIRAS = ["Visa", "Mastercard", "Elo", "Hipercard", "American Ex
 export type DescontoDaConta =
   | { tipo: "porcento"; porcento: number; centavos: number; motivo: string; autorizadoPor: string }
   | { tipo: "valor"; centavos: number; motivo: string; autorizadoPor: string }
-  | { tipo: "cortesia"; itens: { itemId: number; quantidade: number }[]; centavos: number; motivo: string; autorizadoPor: string };
+  | { tipo: "cortesia"; itens: { itemId: number; quantidade: number }[]; centavos: number; motivo: string; autorizadoPor: string }
+  | { tipo: "funcionario"; porcento: number; centavos: number; motivo: string; autorizadoPor: string };
 
 export type PagamentoDaConta = {
   id: number;
@@ -289,3 +291,23 @@ export function partesPorPagador(
   const semDono = pagamentos.filter((p) => !p.estorno && p.pagador === null).reduce((t, p) => t + p.valorCentavos, 0);
   return { pagadores, semDono, revisar };
 }
+
+// ---------------------------------------------------------------- funcionário (parte 4; RC-13 §3a)
+
+/** Regra real da casa (18/11/2026): 15% para todo funcionário. Dono e administrador mudam. */
+export const DESCONTO_FUNCIONARIO_PADRAO = 15;
+
+export type LancamentoDaContaDoFuncionario =
+  | { tipo: "compra"; em: string; pedidoId: number; rotulo: string; itens: string[]; descontoPorcento: number; valorCentavos: number }
+  | { tipo: "pagamento"; em: string; forma: string; valorCentavos: number };
+export type ExtratoDoFuncionario = { funcionarioId: number; nome: string; saldoCentavos: number; lancamentos: LancamentoDaContaDoFuncionario[] };
+export type ConsumoDoFuncionario = {
+  funcionarioId: number;
+  nome: string;
+  compras: number;
+  consumoCentavos: number;
+  descontoCentavos: number;
+  naContaCentavos: number;
+  quitadoCentavos: number;
+  saldoCentavos: number;
+};

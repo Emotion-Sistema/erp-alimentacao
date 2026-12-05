@@ -18,7 +18,11 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
+import { cargosVigentes, conferirLoginESenha } from "./sessao";
+import { exigeSegundoFator } from "./permissoes";
+import { saldoDoFuncionario } from "./caixa-funcionario";
 import {
+  DESCONTO_FUNCIONARIO_PADRAO,
   FORMAS_DA_MAQUININHA,
   FORMAS_DE_PAGAMENTO,
   PAGADOR_DA_MESA,
@@ -156,19 +160,19 @@ async function descontoAtual(db: Banco, pedidoId: number, linhas: LinhaDaConta[]
       FROM pedido_desconto d JOIN usuario u ON u.id = d.autorizado_por WHERE d.pedido_id = ${pedidoId} ORDER BY d.id DESC LIMIT 1`.execute(db)
   ).rows[0];
   if (!d || d.tipo === "nenhum") return null;
-  return montarDesconto(d.tipo as "porcento" | "valor" | "cortesia", { porcento: d.porcento, valor: d.valor, itens: d.itens }, linhas, itens, d.motivo, d.autorizou);
+  return montarDesconto(d.tipo as "porcento" | "valor" | "cortesia" | "funcionario", { porcento: d.porcento, valor: d.valor, itens: d.itens }, linhas, itens, d.motivo, d.autorizou);
 }
 
 /** O valor do desconto sobre a conta de agora (nunca mais do que os itens). */
 function montarDesconto(
-  tipo: "porcento" | "valor" | "cortesia",
+  tipo: "porcento" | "valor" | "cortesia" | "funcionario",
   v: { porcento: number | null; valor: number | null; itens: { itemId: number; quantidade: number }[] | null },
   linhas: LinhaDaConta[],
   itens: number,
   motivoTexto: string,
   autorizadoPor: string,
 ): DescontoDaConta {
-  if (tipo === "porcento") return { tipo, porcento: v.porcento!, centavos: Math.min(itens, parteEmCentavos(itens, v.porcento!)), motivo: motivoTexto, autorizadoPor };
+  if (tipo === "porcento" || tipo === "funcionario") return { tipo, porcento: v.porcento!, centavos: Math.min(itens, parteEmCentavos(itens, v.porcento!)), motivo: motivoTexto, autorizadoPor };
   if (tipo === "valor") return { tipo, centavos: Math.min(itens, v.valor!), motivo: motivoTexto, autorizadoPor };
   // Cortesia: só o que ainda está na conta (item cancelado depois deixa de contar).
   let c = 0;
@@ -320,6 +324,7 @@ const esquemaReceber = z
       .transform((s) => s.trim())
       .pipe(z.string().regex(/^[0-9A-Za-z-]{4,40}$/, "Número do comprovante: de 4 a 40 letras ou números."))
       .optional(),
+    funcionario: z.object({ login: z.string(), senha: z.string() }, { error: "Identificação do funcionário inválida." }).strict().optional(),
     pagador: z
       .string()
       .transform((v) => v.trim())
@@ -337,6 +342,8 @@ const esquemaReceber = z
     if (maquininha && (!d.bandeira || !d.comprovante)) ctx.addIssue({ code: "custom", message: "Cartão e vale: escolha a bandeira e digite o número do comprovante." });
     if (!maquininha && d.bandeira !== undefined) ctx.addIssue({ code: "custom", message: "Bandeira só para cartão e vale." });
     if (d.forma === "dinheiro" && d.comprovante !== undefined) ctx.addIssue({ code: "custom", message: "Dinheiro não tem comprovante." });
+    if ((d.forma === "conta_funcionario") !== (d.funcionario !== undefined))
+      ctx.addIssue({ code: "custom", message: "Conta do funcionário: o próprio funcionário digita o usuário e a senha dele." });
   });
 
 /** A sessão aberta do caixa na unidade (não se recebe sem caixa aberto). */
@@ -361,6 +368,7 @@ export async function receberPagamento(db: Banco, ator: Ator | null, dados: unkn
     return calcularConta(db, d.pedidoId);
   }
   const sessaoId = await sessaoDoCaixa(db, quem);
+  const funcionario = d.funcionario ? await identificarFuncionario(db, quem, d.funcionario, { operacao: "conta_funcionario", pedidoId: d.pedidoId }) : null;
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
     const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_pagamento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
@@ -385,8 +393,8 @@ export async function receberPagamento(db: Banco, ator: Ator | null, dados: unkn
     if (quita && c.naoEnviados > 0)
       throw new ErroDeRegra("conflito", `Há ${c.naoEnviados} ${c.naoEnviados === 1 ? "item marcado que não foi" : "itens marcados que não foram"} para a cozinha: envie ou tire antes de fechar a conta.`);
     const pg = await sql<{ id: number }>`
-      INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, bandeira, comprovante, valor_centavos, recebido_centavos, pagador, chave, por)
-      VALUES (${d.pedidoId}, ${sessaoId}, ${d.forma}, ${d.bandeira ?? null}, ${d.comprovante ?? null}, ${d.valorCentavos}, ${d.recebidoCentavos ?? null}, ${d.pagador === undefined ? null : (c.pagadores.find((x) => x.pagador.toLowerCase() === d.pagador!.toLowerCase())?.pagador ?? d.pagador)}, ${d.chave}, ${quem.usuarioId})
+      INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, bandeira, comprovante, valor_centavos, recebido_centavos, funcionario_id, pagador, chave, por)
+      VALUES (${d.pedidoId}, ${sessaoId}, ${d.forma}, ${d.bandeira ?? null}, ${d.comprovante ?? null}, ${d.valorCentavos}, ${d.recebidoCentavos ?? null}, ${funcionario?.id ?? null}, ${d.pagador === undefined ? null : (c.pagadores.find((x) => x.pagador.toLowerCase() === d.pagador!.toLowerCase())?.pagador ?? d.pagador)}, ${d.chave}, ${quem.usuarioId})
       RETURNING id`.execute(trx);
     if (quita) await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${d.pedidoId}, 'quitada', ${c.totalCentavos}, ${quem.usuarioId})`.execute(trx);
     await auditar(trx, {
@@ -446,7 +454,14 @@ export async function estornarPagamento(db: Banco, ator: Ator | null, dados: unk
     if ((await sql`SELECT 1 FROM pedido_pagamento_estorno WHERE pagamento_id = ${d.pagamentoId}`.execute(trx)).rows.length) return;
     if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${pg.pedido_id}`.execute(trx)).rows.length)
       throw new ErroDeRegra("conflito", "Este pedido já foi fechado: o estorno depois de fechado é pela reabertura da conta (E18).");
-    const v = (await sql<{ valor: number; forma: string }>`SELECT valor_centavos AS valor, forma FROM pedido_pagamento WHERE id = ${d.pagamentoId}`.execute(trx)).rows[0]!;
+    const v = (await sql<{ valor: number; forma: string; funcionario_id: number | null }>`SELECT valor_centavos AS valor, forma, funcionario_id FROM pedido_pagamento WHERE id = ${d.pagamentoId}`.execute(trx)).rows[0]!;
+    // Conta do funcionário: o estorno tira do saldo dele; não pode ficar negativo (ele já quitou). Mesma
+    // trava das quitações (uma coisa por vez na conta dele).
+    if (v.funcionario_id !== null) {
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`conta_funcionario:${v.funcionario_id}`}))`.execute(trx);
+      if ((await saldoDoFuncionario(trx, v.funcionario_id)) - v.valor < 0)
+        throw new ErroDeRegra("conflito", "O funcionário já pagou essa compra da conta dele: estorne a quitação antes (E18).");
+    }
     // Dinheiro devolvido sai da gaveta de quem estorna: precisa haver (trava a sessão como a sangria).
     if (v.forma === "dinheiro") {
       await sql`SELECT 1 FROM caixa_sessao WHERE id = ${sessaoId} FOR UPDATE`.execute(trx);
@@ -531,6 +546,10 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
       }
     if (d.tipo === "valor" && d.valorCentavos! > c.itensCentavos) throw new ErroDeRegra("dados_invalidos", "O desconto é maior do que a conta.");
     const novo = d.tipo === "nenhum" ? 0 : montarDesconto(d.tipo, { porcento: d.porcento ?? null, valor: d.valorCentavos ?? null, itens: d.itens ?? null }, c.linhas, c.itensCentavos, d.motivo, autorizou.nome).centavos;
+    // Desconto de funcionário não acumula e vale o maior: um desconto comum menor não o substitui (para
+    // tirar, "Tirar o desconto" com motivo).
+    if (c.desconto?.tipo === "funcionario" && d.tipo !== "nenhum" && novo < c.desconto.centavos)
+      throw new ErroDeRegra("conflito", `O desconto de funcionário (${reais(c.desconto.centavos)}) é maior: vale o maior, fica o atual.`);
     const base = c.itensCentavos - novo;
     const novoTotal = base + parteEmCentavos(base, c.servicoPorcento);
     if (novoTotal < c.pagoCentavos) throw new ErroDeRegra("conflito", `Já foram pagos ${reais(c.pagoCentavos)}: o total não pode ficar abaixo disso. Estorne um pagamento antes.`);
@@ -547,6 +566,96 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
       alvoTipo: "pedido",
       alvoId: d.pedidoId,
       detalhes: { operacao: "desconto", tipo: d.tipo, porcento: d.porcento ?? null, valorCentavos: d.valorCentavos ?? null, itens: d.itens ?? null, descontoCentavos: novo, motivo: d.motivo, autorizadoPor: autorizou.id },
+      ip: quem.ip,
+    });
+  });
+  return calcularConta(db, d.pedidoId);
+}
+
+// ---------------------------------------------------------------- funcionário (parte 4; RC-13 §3a)
+
+/**
+ * O próprio funcionário se identifica com o usuário e a senha dele (o mesmo login do sistema; mesmo
+ * controle de tentativas). Precisa estar ativo, com cargo vigente na empresa, e não ser o operador do
+ * caixa (ninguém aplica na própria compra: outro caixa lança).
+ */
+export async function identificarFuncionario(
+  db: Banco,
+  quem: Ator & { unidadeId: number },
+  dados: unknown,
+  contexto: Record<string, unknown>,
+): Promise<{ id: number; nome: string }> {
+  let u: { id: number; nome: string };
+  try {
+    u = await conferirLoginESenha(db, dados, { ip: quem.ip }, "caixa.autorizar", { pedidoPor: quem.usuarioId, ...contexto }, { tipo: "usuario", id: quem.usuarioId });
+  } catch (e) {
+    if (e instanceof ErroDeRegra && e.codigo === "nao_autenticado") throw new ErroDeRegra("sem_permissao", "Usuário ou senha do funcionário incorretos.");
+    throw e;
+  }
+  if (u.id === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "Ninguém aplica na própria compra: chame outro caixa para lançar.");
+  const cargos = await cargosVigentes(db, u.id);
+  if (cargos.length === 0) throw new ErroDeRegra("sem_permissao", "Funcionário sem cargo ativo: o desconto e a conta não valem.");
+  // Dono e administrador entram com o segundo fator: só a senha não basta (decisão do responsável, depois).
+  if (exigeSegundoFator(cargos.map((c) => c.cargo)))
+    throw new ErroDeRegra("sem_permissao", "Dono e administrador ainda não usam o desconto nem a conta de funcionário (a senha sozinha não basta para eles).");
+  return u;
+}
+
+export async function porcentoDoFuncionario(db: Banco): Promise<number> {
+  const r = await sql<{ porcento: number }>`SELECT porcento FROM funcionario_desconto_config ORDER BY id DESC LIMIT 1`.execute(db);
+  return r.rows[0]?.porcento ?? DESCONTO_FUNCIONARIO_PADRAO;
+}
+
+const esquemaDescontoFuncionario = z.object({ pedidoId: id("Pedido"), identificacao: autorizacao, chave }).strict();
+
+/**
+ * Desconto de funcionário (15%, regra real da casa): o funcionário se identifica e o servidor calcula.
+ * Não acumula: vale o maior. Se a conta já tem desconto maior, fica o que está; se menor, o de funcionário
+ * entra no lugar. Grava o percentual aplicado, quem é o funcionário e quem lançou.
+ */
+export async function aplicarDescontoFuncionario(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
+  const quem = await daUnidade(db, ator, "caixa.operar");
+  const d = validar(esquemaDescontoFuncionario, dados);
+  const repetido = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_desconto WHERE chave = ${d.chave}`.execute(db)).rows[0];
+  if (repetido) {
+    if (repetido.por !== quem.usuarioId || repetido.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
+    return calcularConta(db, d.pedidoId);
+  }
+  const p0 = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${d.pedidoId}`.execute(db)).rows[0];
+  if (!p0 || p0.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+  const f = await identificarFuncionario(db, quem, d.identificacao, { operacao: "desconto_funcionario", pedidoId: d.pedidoId });
+  const porcento = await porcentoDoFuncionario(db);
+  await db.transaction().execute(async (trx) => {
+    const p = await travar(trx, quem.unidadeId, d.pedidoId);
+    const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_desconto WHERE chave = ${d.chave}`.execute(trx)).rows[0];
+    if (junto) {
+      if (junto.por !== quem.usuarioId || junto.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
+      return;
+    }
+    if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery: desconto é pelo próprio pedido online.");
+    const c = await calcularConta(trx, d.pedidoId);
+    if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
+    if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga: para dar desconto, estorne o pagamento antes.");
+    if (c.linhas.length === 0) throw new ErroDeRegra("conflito", "Nada deste pedido foi para a cozinha ainda.");
+    const valor = Math.min(c.itensCentavos, parteEmCentavos(c.itensCentavos, porcento));
+    // Não acumula: vale o maior (o pedido guarda qual venceu e por quê).
+    if (c.desconto && c.desconto.centavos >= valor)
+      throw new ErroDeRegra("conflito", `O desconto que já está na conta (${reais(c.desconto.centavos)}) é maior ou igual ao de funcionário (${reais(valor)}): vale o maior, fica o atual.`);
+    const base = c.itensCentavos - valor;
+    if (base + parteEmCentavos(base, c.servicoPorcento) < c.pagoCentavos)
+      throw new ErroDeRegra("conflito", `Já foram pagos ${reais(c.pagoCentavos)}: o total não pode ficar abaixo disso. Estorne um pagamento antes.`);
+    const motivo = c.desconto ? `Funcionário ${f.nome}, ${porcento}% (maior que o desconto anterior de ${reais(c.desconto.centavos)})` : `Funcionário ${f.nome}, ${porcento}%`;
+    await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, funcionario_id, chave, por)
+      VALUES (${d.pedidoId}, 'funcionario', ${porcento}, ${motivo.slice(0, 200)}, ${f.id}, ${f.id}, ${d.chave}, ${quem.usuarioId})`.execute(trx);
+    const aMais = pagouAMais((await calcularConta(trx, d.pedidoId)).pagadores);
+    if (aMais) throw new ErroDeRegra("conflito", `${aMais.pagador} já pagou ${reais(aMais.pagoCentavos)}: com este desconto a parte dele ficaria menor. Estorne antes.`);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "caixa.operar",
+      resultado: "permitido",
+      alvoTipo: "pedido",
+      alvoId: d.pedidoId,
+      detalhes: { operacao: "desconto_funcionario", funcionarioId: f.id, porcento, descontoCentavos: valor, anteriorCentavos: c.desconto?.centavos ?? 0 },
       ip: quem.ip,
     });
   });

@@ -138,6 +138,13 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/caixa/estorno", acao: "pagamento.marcar_pago", chamar: (c) => r.estornarNoCaixa(req("/api/caixa/estorno", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/desconto", acao: "caixa.operar", chamar: (c) => r.descontoNoCaixa(req("/api/caixa/desconto", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/dividir", acao: "caixa.operar", chamar: (c) => r.dividirAConta(req("/api/caixa/dividir", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/caixa/desconto-funcionario", acao: "caixa.operar", chamar: (c) => r.descontoDeFuncionario(req("/api/caixa/desconto-funcionario", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/caixa/desconto-funcionario/config", acao: "caixa.configurar", chamar: (c) => r.verPorcentoDoFuncionario(req("/api/caixa/desconto-funcionario/config", "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/desconto-funcionario/config", acao: "configuracao.gerenciar", chamar: (c) => r.gravarPorcentoDoFuncionario(req("/api/caixa/desconto-funcionario/config", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/caixa/funcionario", acao: "pagamento.marcar_pago", ou: ["funcionarios.consumo"], chamar: (c) => r.verContaDoFuncionario(req("/api/caixa/funcionario?login=ninguem-inexistente", "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/funcionario/quitar", acao: "pagamento.marcar_pago", chamar: (c) => r.quitarFuncionario(req("/api/caixa/funcionario/quitar", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/funcionarios/consumo", acao: "funcionarios.consumo", chamar: (c) => r.verConsumoDosFuncionarios(req("/api/funcionarios/consumo?mes=x", "GET", c)) },
+  { metodo: "GET", caminho: "/api/minha-conta/extrato", acao: "sessao" },
   { metodo: "POST", caminho: "/api/pedidos/pedir-conta", acao: "pedidos.lancar", chamar: (c) => r.pedirAConta(req("/api/pedidos/pedir-conta", "POST", c, {})) },
   // E16: estimativa de tempo (capacidade por turno e ajustes).
   { metodo: "GET", caminho: "/api/cadastros/tipos-producao/capacidade", acao: "cadastros.ver", chamar: (c) => r.verCapacidades(req("/api/cadastros/tipos-producao/capacidade", "GET", c)) },
