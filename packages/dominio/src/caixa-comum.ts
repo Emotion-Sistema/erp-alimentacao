@@ -256,6 +256,34 @@ export function partesPorPagador(
   const descontos = total > 0 ? repartir(descontoCentavos, base) : base.map(() => 0);
   const servicos = total > 0 ? repartir(servicoCentavos, base.map((b, i) => b - descontos[i]!)) : base.map(() => 0);
   const pagoDe = (q: string) => pagamentos.filter((p) => p.pagador !== null && nome(p.pagador) === q && !p.estorno).reduce((t, p) => t + p.valorCentavos, 0);
+  // "O que já foi pago fica como está" (RC-20 §5b): o serviço e o desconto são repartidos de novo a cada
+  // mudança e o arredondamento pode mexer 1 ou 2 centavos na parte de quem já pagou. Essa diferença vai
+  // para quem ainda deve mais (a soma continua exata). Aceito: quem pagou até 2 centavos a menos que a
+  // parte fica quitado e o centavo passa para quem ainda deve (decisão 0038).
+  const ARREDONDAMENTO = 2;
+  const pagos = nomes.map(pagoDe);
+  const totalDe = (k: number) => base[k]! - descontos[k]! + servicos[k]!;
+  for (let i = 0; i < nomes.length; i++) {
+    const delta = totalDe(i) - pagos[i]!;
+    if (pagos[i]! === 0 || delta === 0 || Math.abs(delta) > ARREDONDAMENTO) continue;
+    const candidatos = nomes
+      .map((_, j) => j)
+      .filter((j) => j !== i && totalDe(j) - pagos[j]! + delta >= 0 && !(pagos[j]! > 0 && Math.abs(totalDe(j) - pagos[j]!) <= ARREDONDAMENTO))
+      .sort((x, y) => totalDe(y) - pagos[y]! - (totalDe(x) - pagos[x]!) || x - y);
+    for (const j of candidatos) {
+      // Passa a diferença pelo serviço (ou, sem serviço, pelo desconto), sem deixar parte negativa.
+      if (servicos[i]! - delta >= 0 && servicos[j]! + delta >= 0) {
+        servicos[i]! -= delta;
+        servicos[j]! += delta;
+        break;
+      }
+      if (descontos[i]! + delta >= 0 && descontos[j]! - delta >= 0) {
+        descontos[i]! += delta;
+        descontos[j]! -= delta;
+        break;
+      }
+    }
+  }
   const pagadores = nomes.map((q, i) => {
     const t = base[i]! - descontos[i]! + servicos[i]!;
     return { pagador: q, itensCentavos: base[i]!, descontoCentavos: descontos[i]!, servicoCentavos: servicos[i]!, totalCentavos: t, pagoCentavos: pagoDe(q), saldoCentavos: t - pagoDe(q) };

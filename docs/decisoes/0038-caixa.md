@@ -125,7 +125,10 @@ cheia); "Conta pedida" lembrada na tela do atendente depois de recarregar (o ser
 22. **Receber de cada um:** com a conta dividida, o pagamento diz de quem é (obrigatório) e não passa do
     que falta para aquela pessoa; pago sem dono (antes de dividir) aparece em destaque na tela.
     **Parte paga não diminui:** nenhuma ação (nova divisão, cancelar item, desconto) pode deixar quem já
-    pagou com parte menor do que pagou; quem pagou continua na lista mesmo se a parte dele sumir. Para
+    pagou com parte menor do que pagou; quem pagou continua na lista mesmo se a parte dele sumir. O
+    arredondamento do serviço e do desconto (repartidos de novo a cada mudança) não mexe na parte de quem
+    já pagou: até 2 centavos de diferença vão para quem ainda deve mais (aceito: quem pagou até 2
+    centavos a menos que a parte fica quitado). Para
     mudar, o caixa estorna o pagamento antes. A tela mostra cada parte antes de confirmar. Item cancelado depois de uma divisão por valor: vale em partes iguais e a tela pede para
     dividir de novo. Conta paga não se divide.
 23. **Celular (QR):** com a conta dividida, "minha conta" mostra a parte da pessoa na divisão mais o que
@@ -135,7 +138,10 @@ cheia); "Conta pedida" lembrada na tela do atendente depois de recarregar (o ser
 ### Fica para depois (parte 3)
 Dividir pelo celular do cliente com o aceite dos outros (RC-20 §5b, critério 3; hoje o atendente e o
 caixa dividem); porcentagem e valor na tela; "juntar" clientes numa conta só é feito escolhendo a mesma
-pessoa nos itens; desconto de cortesia de um item fica repartido na proporção de todos (não só de quem
+pessoa nos itens; com desconto em valor ou cortesia, a parte de quem já pagou ainda pode mudar mais de
+2 centavos quando outro pede mais ou cancela (o total fecha; o certo é fixar por inteiro a parte de quem
+quitou e repartir a diferença entre quem ainda deve; revisão da parte 3, rodada 4); desconto de
+cortesia de um item fica repartido na proporção de todos (não só de quem
 consumiu o item); escolher quem paga pela lista de clientes da mesa (hoje é por nome; dois clientes
 do QR com o mesmo nome viram uma pessoa só); o resto dos centavos vai para os primeiros da lista na
 ordem em que o caixa os lista (não gira entre itens). Produto: a rota `/api/estacao/tickets` (fila das
