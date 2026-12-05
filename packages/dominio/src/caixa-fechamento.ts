@@ -449,25 +449,50 @@ export async function caixasAbertos(db: Banco, ator: Ator | null): Promise<Caixa
   return r.rows.map((x) => ({ sessaoId: x.id, terminal: x.terminal, operador: x.operador, abertaEm: x.aberta_em.toISOString(), surpresas: x.surpresas, consultadoEm: x.agora.toISOString() }));
 }
 
-const esquemaSurpresa = z
-  .object({
-    sessaoId: z.number({ error: "Caixa inválido." }).int().positive().max(MAIOR_ID),
-    contado: z
-      .record(z.string(), z.number({ error: "Quantidade inválida." }).int("Quantidade inválida.").min(0, "Quantidade inválida.").max(MAX_POR_CEDULA, "Quantidade grande demais."))
-      .refine((c) => Object.keys(c).every((k) => (DINHEIRO as readonly number[]).some((v) => String(v) === k)), "Use só cédulas e moedas do real."),
-    // Quando a contagem começou (a hora do servidor que a tela recebeu ao abrir a contagem).
-    inicio: z.iso.datetime({ offset: true, error: "Hora do início inválida." }),
-    chave: z.string().min(8).max(100).regex(/^[\x20-\x7e]+$/, "Chave inválida."),
-  })
-  .strict();
-
 /** Máximo entre abrir a contagem e gravar. */
 const MINUTOS_DA_SURPRESA = 30;
 
+async function caixaDaSurpresa(trx: Banco, quem: Ator & { unidadeId: number }, sessaoId: number) {
+  const s = (
+    await sql<{ unidade_id: number; operador_id: number; fechada_em: Date | null; terminal: string; operador: string }>`
+      SELECT s.unidade_id, s.operador_id, s.fechada_em, t.nome AS terminal, u.nome AS operador FROM caixa_sessao s
+      JOIN caixa_terminal t ON t.id = s.terminal_id JOIN usuario u ON u.id = s.operador_id WHERE s.id = ${sessaoId} FOR UPDATE OF s`.execute(trx)
+  ).rows[0];
+  if (!s || s.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Caixa não encontrado.");
+  if (s.fechada_em) throw new ErroDeRegra("conflito", "Este caixa já foi fechado.");
+  if (s.operador_id === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "O operador não faz a contagem surpresa do próprio caixa.");
+  return s;
+}
+
+/** O gerente abre a contagem: o servidor grava a hora (o esperado será o deste instante) e devolve o número. */
+export async function iniciarContagemSurpresa(db: Banco, ator: Ator | null, dados: unknown): Promise<{ inicioId: number }> {
+  const quem = await daUnidade(db, ator, "caixa.conferir");
+  const p = z.object({ sessaoId: z.number().int().positive().max(MAIOR_ID) }).strict().safeParse(dados);
+  if (!p.success) throw new ErroDeRegra("dados_invalidos", "Caixa inválido.");
+  return db.transaction().execute(async (trx) => {
+    await caixaDaSurpresa(trx, quem, p.data.sessaoId);
+    const r = await sql<{ id: number }>`INSERT INTO caixa_contagem_surpresa_inicio (sessao_id, por) VALUES (${p.data.sessaoId}, ${quem.usuarioId}) RETURNING id`.execute(trx);
+    return { inicioId: r.rows[0]!.id };
+  });
+}
+
+const esquemaSurpresa = z
+  .object({
+    inicioId: z.number({ error: "Contagem inválida." }).int().positive().max(MAIOR_ID),
+    contado: z
+      .record(z.string(), z.number({ error: "Quantidade inválida." }).int("Quantidade inválida.").min(0, "Quantidade inválida.").max(MAX_POR_CEDULA, "Quantidade grande demais."))
+      .refine((c) => Object.keys(c).every((k) => (DINHEIRO as readonly number[]).some((v) => String(v) === k)), "Use só cédulas e moedas do real."),
+  })
+  .strict();
+
+const tolerancia = async (db: Banco, unidadeId: number) =>
+  (await sql<{ t: number }>`SELECT coalesce((SELECT tolerancia_centavos FROM caixa_config WHERE unidade_id = ${unidadeId} ORDER BY id DESC LIMIT 1), 200) AS t`.execute(db)).rows[0]!.t;
+
 /**
  * Conferência surpresa (RC-13, sugestão 5): o gerente conta a gaveta de um caixa aberto. O sistema compara com
- * o esperado naquele instante (a sessão fica travada enquanto grava) e mostra a diferença só ao gerente.
- * Acima da tolerância, alerta. O operador do caixa não faz a do próprio caixa.
+ * o esperado do instante em que a contagem foi aberta (gravado pelo servidor), com a sessão travada, e mostra a
+ * diferença só ao gerente. Acima da tolerância, alerta. O operador não faz a do próprio caixa. Gravar de novo
+ * a mesma contagem (mesmo início) devolve a mesma, sem gravar nem alertar outra vez.
  */
 export async function contagemSurpresa(db: Banco, ator: Ator | null, dados: unknown): Promise<ResultadoDaSurpresa> {
   const quem = await daUnidade(db, ator, "caixa.conferir");
@@ -477,47 +502,38 @@ export async function contagemSurpresa(db: Banco, ator: Ator | null, dados: unkn
   const detalhe = Object.fromEntries(Object.entries(d.contado).filter(([, q]) => q > 0));
   const contado = somarContagem(detalhe);
   if (contado > 100_000_000) throw new ErroDeRegra("dados_invalidos", "Valor contado grande demais.");
-  const inicio = new Date(d.inicio);
-  const repetida = (
-    await sql<{ sessao_id: number; por: number; contado: number; esperado: number; diferenca: number }>`
-      SELECT sessao_id, por, contado_centavos AS contado, esperado_centavos AS esperado, diferenca_centavos AS diferenca FROM caixa_contagem_surpresa WHERE chave = ${d.chave}`.execute(db)
-  ).rows[0];
-  if (repetida) {
-    if (repetida.por !== quem.usuarioId || repetida.sessao_id !== d.sessaoId) throw new ErroDeRegra("conflito", "Chave já usada.");
-    const t = (await sql<{ t: number }>`SELECT coalesce((SELECT tolerancia_centavos FROM caixa_config WHERE unidade_id = ${quem.unidadeId} ORDER BY id DESC LIMIT 1), 200) AS t`.execute(db)).rows[0]!.t;
-    return { sessaoId: d.sessaoId, contadoCentavos: repetida.contado, esperadoCentavos: repetida.esperado, diferencaCentavos: repetida.diferenca, toleranciaCentavos: t };
-  }
   return db.transaction().execute(async (trx) => {
-    const agora = (await sql<{ agora: Date }>`SELECT clock_timestamp() AS agora`.execute(trx)).rows[0]!.agora;
-    if (inicio.getTime() > agora.getTime() + 1000 || agora.getTime() - inicio.getTime() > MINUTOS_DA_SURPRESA * 60_000)
-      throw new ErroDeRegra("dados_invalidos", `A contagem ficou aberta mais de ${MINUTOS_DA_SURPRESA} minutos. Feche e comece de novo.`);
-    const s = (
-      await sql<{ unidade_id: number; operador_id: number; fechada_em: Date | null; terminal: string; operador: string }>`
-        SELECT s.unidade_id, s.operador_id, s.fechada_em, t.nome AS terminal, u.nome AS operador FROM caixa_sessao s
-        JOIN caixa_terminal t ON t.id = s.terminal_id JOIN usuario u ON u.id = s.operador_id WHERE s.id = ${d.sessaoId} FOR UPDATE OF s`.execute(trx)
+    const ini = (
+      await sql<{ sessao_id: number; por: number; em: string; vencido: boolean }>`
+        SELECT sessao_id, por, em::text AS em, em < clock_timestamp() - make_interval(mins => ${MINUTOS_DA_SURPRESA}) AS vencido
+        FROM caixa_contagem_surpresa_inicio WHERE id = ${d.inicioId}`.execute(trx)
     ).rows[0];
-    if (!s || s.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Caixa não encontrado.");
-    if (s.fechada_em) throw new ErroDeRegra("conflito", "Este caixa já foi fechado.");
-    if (s.operador_id === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "O operador não faz a contagem surpresa do próprio caixa.");
-    // O esperado do instante em que a contagem começou: o que o caixa recebeu ou devolveu depois não entra.
-    const esperado = await dinheiroEsperado(trx, d.sessaoId, inicio < agora ? inicio : agora);
-    const tolerancia = (
-      await sql<{ t: number }>`SELECT coalesce((SELECT tolerancia_centavos FROM caixa_config WHERE unidade_id = ${quem.unidadeId} ORDER BY id DESC LIMIT 1), 200) AS t`.execute(trx)
-    ).rows[0]!.t;
+    if (!ini || ini.por !== quem.usuarioId) throw new ErroDeRegra("nao_encontrado", "Contagem não encontrada. Abra a contagem de novo.");
+    const s = await caixaDaSurpresa(trx, quem, ini.sessao_id);
+    // Depois da trava: a mesma contagem enviada duas vezes devolve a gravada.
+    const ja = (
+      await sql<{ contado: number; esperado: number; diferenca: number }>`
+        SELECT contado_centavos AS contado, esperado_centavos AS esperado, diferenca_centavos AS diferenca FROM caixa_contagem_surpresa WHERE inicio_id = ${d.inicioId}`.execute(trx)
+    ).rows[0];
+    const t = await tolerancia(trx, quem.unidadeId);
+    if (ja) return { sessaoId: ini.sessao_id, contadoCentavos: ja.contado, esperadoCentavos: ja.esperado, diferencaCentavos: ja.diferenca, toleranciaCentavos: t };
+    if (ini.vencido) throw new ErroDeRegra("dados_invalidos", `A contagem ficou aberta mais de ${MINUTOS_DA_SURPRESA} minutos. Feche e comece de novo.`);
+    // O esperado do instante em que a contagem foi aberta: o que o caixa recebeu ou devolveu depois não entra.
+    const esperado = await dinheiroEsperado(trx, ini.sessao_id, ini.em);
     const diferenca = contado - esperado;
-    await sql`INSERT INTO caixa_contagem_surpresa (sessao_id, contado_centavos, contado_detalhe, esperado_centavos, diferenca_centavos, inicio, chave, por)
-      VALUES (${d.sessaoId}, ${contado}, ${JSON.stringify(detalhe)}::jsonb, ${esperado}, ${diferenca}, ${inicio < agora ? inicio : agora}, ${d.chave}, ${quem.usuarioId})`.execute(trx);
-    await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.conferir", resultado: "permitido", alvoTipo: "caixa_sessao", alvoId: d.sessaoId, detalhes: { operacao: "contagem_surpresa", contadoCentavos: contado, esperadoCentavos: esperado }, ip: quem.ip });
-    if (Math.abs(diferenca) > tolerancia)
+    await sql`INSERT INTO caixa_contagem_surpresa (sessao_id, contado_centavos, contado_detalhe, esperado_centavos, diferenca_centavos, inicio_id, inicio, por)
+      VALUES (${ini.sessao_id}, ${contado}, ${JSON.stringify(detalhe)}::jsonb, ${esperado}, ${diferenca}, ${d.inicioId}, ${ini.em}::timestamptz, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.conferir", resultado: "permitido", alvoTipo: "caixa_sessao", alvoId: ini.sessao_id, detalhes: { operacao: "contagem_surpresa", contadoCentavos: contado, esperadoCentavos: esperado, inicioId: d.inicioId }, ip: quem.ip });
+    if (Math.abs(diferenca) > t)
       await criarAlerta(trx, {
         unidadeId: quem.unidadeId,
         paraCargos: ["gerente_geral", "dono", "administrador"],
         tipo: "caixa.surpresa",
         prioridade: "urgente",
         texto: `Contagem surpresa no ${s.terminal} (${s.operador}) por ${quem.nome}: ${diferenca > 0 ? "sobra" : "falta"} de ${reais(Math.abs(diferenca))}.`,
-        dados: { sessaoId: d.sessaoId },
+        dados: { sessaoId: ini.sessao_id },
       });
-    return { sessaoId: d.sessaoId, contadoCentavos: contado, esperadoCentavos: esperado, diferencaCentavos: diferenca, toleranciaCentavos: tolerancia };
+    return { sessaoId: ini.sessao_id, contadoCentavos: contado, esperadoCentavos: esperado, diferencaCentavos: diferenca, toleranciaCentavos: t };
   });
 }
 

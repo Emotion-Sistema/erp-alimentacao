@@ -1,7 +1,17 @@
 -- E18 parte 4 (decisão 0039): conferência surpresa, contas abertas no fechamento e estorno de quitação da
 -- conta do funcionário. Só adiciona; tudo só por inserção (RC-17).
 
--- Conferência surpresa: o gerente conta a gaveta de um caixa aberto, às cegas para o operador.
+-- Conferência surpresa: o gerente conta a gaveta de um caixa aberto, às cegas para o operador. O início é
+-- gravado pelo servidor quando a contagem abre (o esperado é o daquele instante).
+CREATE TABLE caixa_contagem_surpresa_inicio (
+  id        integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  sessao_id integer NOT NULL REFERENCES caixa_sessao (id),
+  por       integer NOT NULL REFERENCES usuario (id),
+  em        timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TRIGGER caixa_contagem_surpresa_inicio_imutavel BEFORE UPDATE OR DELETE ON caixa_contagem_surpresa_inicio FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER caixa_contagem_surpresa_inicio_sem_truncate BEFORE TRUNCATE ON caixa_contagem_surpresa_inicio FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
 CREATE TABLE caixa_contagem_surpresa (
   id                 integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   sessao_id          integer NOT NULL REFERENCES caixa_sessao (id),
@@ -10,8 +20,8 @@ CREATE TABLE caixa_contagem_surpresa (
   esperado_centavos  integer NOT NULL CHECK (esperado_centavos BETWEEN -2000000000 AND 2000000000),
   diferenca_centavos integer NOT NULL CHECK (diferenca_centavos BETWEEN -2000000000 AND 2000000000),
   -- O esperado é o do instante em que a contagem começou (o caixa continua vendendo enquanto se conta).
+  inicio_id          integer NOT NULL UNIQUE REFERENCES caixa_contagem_surpresa_inicio (id),
   inicio             timestamptz NOT NULL,
-  chave              text NOT NULL UNIQUE CHECK (length(chave) BETWEEN 8 AND 100 AND chave !~ '[[:cntrl:]]'),
   por                integer NOT NULL REFERENCES usuario (id),
   em                 timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT caixa_contagem_surpresa_inicio CHECK (inicio <= em),
@@ -27,6 +37,11 @@ BEGIN
   END IF;
   IF NEW.por = s.operador_id THEN
     RAISE EXCEPTION 'O operador não faz a contagem surpresa do próprio caixa.';
+  END IF;
+  -- O início é o gravado pelo servidor, da mesma pessoa e do mesmo caixa.
+  IF NOT EXISTS (SELECT 1 FROM caixa_contagem_surpresa_inicio i WHERE i.id = NEW.inicio_id AND i.sessao_id = NEW.sessao_id
+                 AND i.por = NEW.por AND i.em = NEW.inicio) THEN
+    RAISE EXCEPTION 'Início da contagem inválido.';
   END IF;
   RETURN NEW;
 END $$;

@@ -137,14 +137,16 @@ O trabalho é dividido em quatro partes, um PR cada.
     - Às 23h40 o worker manda esse resumo como alerta informativo ao gerente geral, ao dono e ao administrador, uma vez por dia e por loja.
 
 25. **Correções da revisão da parte 4.**
-    - **Bloqueio.** É uma camada própria sobre a tela, com o resto da página inerte. Esc e o voltar do Android não a fecham.
+    - **Bloqueio.** É uma camada própria sobre a tela, com o resto da página inerte, e fecha as janelas abertas. Esc não a tira. O voltar do Android sai das telas do caixa para outras páginas da gestão (o bloqueio cobre só as telas do caixa) e o bloqueio volta ao entrar de novo no caixa.
     - **Contagem surpresa.**
-      - Compara com o esperado do instante em que a contagem começou, que é a hora do servidor ao abrir a janela. O que o caixa recebe enquanto o gerente conta não vira diferença.
+      - O servidor grava o início quando o gerente abre a contagem e devolve um número. O envio só leva esse número, e o banco recusa um início que não seja o gravado.
+      - Compara com o esperado daquele instante: o que o caixa recebe enquanto o gerente conta não vira diferença.
       - A contagem vale até 30 minutos depois de aberta.
-      - Reenviar não grava duas vezes.
+      - Reenviar, mesmo ao mesmo tempo, devolve a mesma contagem.
     - **Resumo do dia.**
       - O "Recebido" já vem sem estornos, sem a venda na conta do funcionário (que aparece à parte) e com as quitações.
-      - O filtro por dia usa intervalo de horas, que aproveita os índices.
+      - O filtro por dia usa um intervalo de horas (falta índice por data nos pagamentos: medir com a loja cheia).
+      - Regra: um pagamento estornado num dia seguinte sai do "Recebido" do dia em que foi pago. O alerta das 23h40 mostra o dia como estava naquela hora.
       - O resumo inclui lojas com caixa aberto desde a véspera.
     - **Fechamento.** As contas pela metade são conferidas de novo com o caixa travado.
     - **Travas.** Quitação e estorno de quitação travam na mesma ordem.

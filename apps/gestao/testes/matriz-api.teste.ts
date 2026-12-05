@@ -157,6 +157,7 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/caixa/desbloquear", acao: "caixa.operar", chamar: (c) => r.desbloquearOCaixa(req("/api/caixa/desbloquear", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/caixa/resumo", acao: "caixa.fechamentos_ver", chamar: (c) => r.verResumoDoDia(req("/api/caixa/resumo?dia=x", "GET", c)) },
   { metodo: "GET", caminho: "/api/caixa/abertos", acao: "caixa.fechamentos_ver", chamar: (c) => r.verCaixasAbertos(req("/api/caixa/abertos", "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/fechamentos/surpresa/iniciar", acao: "caixa.conferir", chamar: (c) => r.iniciarSurpresa(req("/api/caixa/fechamentos/surpresa/iniciar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/fechamentos/surpresa", acao: "caixa.conferir", chamar: (c) => r.fazerContagemSurpresa(req("/api/caixa/fechamentos/surpresa", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/caixa/funcionario/quitacoes", acao: "pagamento.marcar_pago", chamar: (c) => r.verQuitacoesDoCaixa(req("/api/caixa/funcionario/quitacoes", "GET", c)) },
   { metodo: "POST", caminho: "/api/caixa/funcionario/estornar-quitacao", acao: "pagamento.marcar_pago", chamar: (c) => r.estornarQuitacaoDoFuncionario(req("/api/caixa/funcionario/estornar-quitacao", "POST", c, {})) },

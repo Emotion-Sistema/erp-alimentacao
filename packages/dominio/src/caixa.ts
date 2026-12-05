@@ -215,9 +215,10 @@ export async function ativarTerminal(db: Banco, ator: Ator | null, dados: unknow
  * Dinheiro que deveria estar na gaveta: fundo + suprimentos − sangrias + recebido em dinheiro − estornos
  * em dinheiro + quitações de funcionário em dinheiro − quitações estornadas em dinheiro. Só para o servidor (aviso de gaveta cheia e conferências); nunca vai para a tela do operador.
  */
-export async function dinheiroEsperado(db: Banco, sessaoId: number, ate?: Date): Promise<number> {
+export async function dinheiroEsperado(db: Banco, sessaoId: number, ate?: Date | string): Promise<number> {
   // `ate`: o esperado naquele instante (contagem surpresa: a hora em que a contagem começou).
-  const limite = ate ? sql`${ate.toISOString()}::timestamptz` : sql`'infinity'::timestamptz`;
+  // Texto vindo do banco guarda os microssegundos (Date do JavaScript só tem milissegundos).
+  const limite = ate ? sql`${typeof ate === "string" ? ate : ate.toISOString()}::timestamptz` : sql`'infinity'::timestamptz`;
   const r = await sql<{ total: string }>`
     SELECT (s.fundo_centavos
       + coalesce((SELECT sum(CASE m.tipo WHEN 'suprimento' THEN m.valor_centavos ELSE -m.valor_centavos END) FROM caixa_movimento m WHERE m.sessao_id = s.id AND m.em <= ${limite}), 0)

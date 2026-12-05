@@ -37,6 +37,8 @@ export function BloqueioDoCaixa({ minutos = MINUTOS_PARA_BLOQUEAR_O_CAIXA }: { m
   const ultimo = useRef(Date.now());
 
   const bloquear = useCallback(() => {
+    // Janela aberta (ex.: a de fechar o caixa) fica numa camada acima de tudo: fecha antes de bloquear.
+    for (const d of Array.from(document.querySelectorAll("dialog[open]"))) (d as HTMLDialogElement).close();
     gravarBloqueio(true);
     setBloqueado(true);
   }, []);
