@@ -17,7 +17,7 @@ export function MinhaContaNaLoja() {
   if (!extrato || extrato.lancamentos.length === 0) return null;
   return (
     <section className="hor-secao" aria-labelledby="mc-loja" data-testid="minha-conta-na-loja">
-      <h2 id="mc-loja">Minha conta na loja</h2>
+      <h2 id="mc-loja">Compras na conta do funcionário</h2>
       <p className="hor-secao__intro">Você deve hoje: {reais(extrato.saldoCentavos)}. Para pagar, procure o caixa.</p>
       <ExtratoDaConta extrato={extrato} />
     </section>
