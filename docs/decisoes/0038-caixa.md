@@ -147,6 +147,35 @@ do QR com o mesmo nome viram uma pessoa só); o resto dos centavos vai para os p
 ordem em que o caixa os lista (não gira entre itens). Produto: a rota `/api/estacao/tickets` (fila das
 telas, 200 por vez, mais antigos primeiro) não filtra pelos tipos da tela; a tela real usa outra rota.
 
+## Decisão: parte 4, desconto e conta do funcionário (migração 0047; RC-13 §3a)
+24. **Desconto de funcionário (15%, regra real da casa):** o caixa escolhe "Funcionário" no desconto e o
+    próprio funcionário digita o usuário e a senha dele (mesmo controle de tentativas do login). Só vale
+    para quem está ativo e com cargo; ninguém aplica na própria compra (outro caixa ou o supervisor
+    lança). O servidor calcula em centavos sobre os itens e grava o percentual aplicado, o funcionário,
+    quem lançou e a hora.
+25. **Vale o maior:** um desconto por conta. Se a conta já tem desconto maior ou igual, fica o atual; se
+    menor, o de funcionário entra no lugar e o motivo registra qual venceu (ex.: promoção de 10% perde
+    para os 15%: R$ 40,00 fica R$ 34,00). A comparação é pela conta inteira (hipótese do RC-13).
+26. **Percentual:** só dono e administrador mudam (Ajustes do caixa), com histórico; mudar não muda pedido
+    antigo.
+27. **Conta do funcionário:** forma de pagamento "Conta do funcionário"; o funcionário confirma com
+    usuário e senha; o pedido fica pago para a loja e o valor vai para o saldo dele. Ninguém lança na
+    própria conta.
+28. **Quitar:** Caixa → Conta do funcionário: o caixa digita o usuário, vê o extrato e o que ele deve e
+    recebe (dinheiro com troco, Pix, débito, crédito), inteiro ou em partes, nunca mais do que deve; o
+    dinheiro entra na gaveta. Ninguém quita a própria conta.
+29. **Extrato e relatório:** cada pessoa vê a própria conta em Minha conta (compras com itens e desconto,
+    pagamentos, quanto deve). Gestão → Consumo dos funcionários (e no aplicativo Financeiro): por mês,
+    compras com desconto de funcionário, consumo, desconto, o que foi para a conta, o que foi quitado e o
+    saldo de hoje. Ação nova `funcionarios.consumo`: dono, administrador, gerente geral e financeiro.
+
+### Fica para depois (parte 4)
+Delivery próprio com os 15% sobre produtos + frete (o delivery ainda não existe); aviso ao gerente
+acima de um valor de saldo; o saldo de quem é desligado aparecer para o financeiro; desconto em folha
+(só depois do contador); fechamento da conta no fim do mês; estorno de quitação (E18); como o desconto
+aparece na nota fiscal (E20). Hipóteses a confirmar: vale para o consumo do próprio funcionário, sem
+limite por dia, e a comparação "vale o maior" é pela conta inteira.
+
 ## Alternativas descartadas
 - Fechamento só na E18 (sessão sem fechar na E17): o caixa não poderia abrir no dia seguinte e a
   diferença de fundo (RC-13 §1) não teria com o que comparar.
