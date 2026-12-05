@@ -74,6 +74,8 @@ const esquemaFiltro = z
     dia: z
       .string({ error: "Dia inválido." })
       .regex(/^\d{4}-\d{2}-\d{2}$/, "Dia inválido.")
+      // Data que existe de verdade (2026-02-30 não).
+      .refine((v) => new Date(`${v}T12:00:00Z`).toISOString().slice(0, 10) === v, "Dia inválido.")
       .optional(),
   })
   .strict();
@@ -119,7 +121,6 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
       await sql<{ forma: FormaDePagamento; bandeira: string | null; quantidade: string; centavos: string }>`
         SELECT p.forma, p.bandeira, count(*)::text AS quantidade, sum(p.valor_centavos)::text AS centavos
         FROM pedido_pagamento p WHERE p.sessao_id = ${id}
-          AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)
         GROUP BY p.forma, p.bandeira ORDER BY p.forma, p.bandeira NULLS FIRST`.execute(db)
     ).rows,
   );
@@ -184,8 +185,9 @@ const esquemaConferir = z
       .pipe(
         z
           .string()
-          .min(3, "Justificativa: escreva pelo menos 3 letras.")
-          .max(500, "Justificativa: no máximo 500 letras.")
+          // Conta letras como o banco (um emoji é uma letra só).
+          .refine((v) => [...v].length >= 3, "Justificativa: escreva pelo menos 3 letras.")
+          .refine((v) => [...v].length <= 500, "Justificativa: no máximo 500 letras.")
           .refine((v) => !/\p{Cc}/u.test(v), "Justificativa com caractere inválido."),
       ),
   })
@@ -207,6 +209,7 @@ export async function conferirFechamento(db: Banco, ator: Ator | null, dados: un
     ).rows[0];
     if (!s || s.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Fechamento não encontrado.");
     if (s.operador_id === quem.usuarioId) {
+      // Na conexão de fora (não na transação): a recusa fica registrada mesmo com o desfazer.
       await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.conferir", resultado: "recusado", alvoTipo: "caixa_sessao", alvoId: d.sessaoId, detalhes: { motivo: "proprio_fechamento" }, ip: quem.ip });
       throw new ErroDeRegra("sem_permissao", "Quem fechou o caixa não confere o próprio fechamento.");
     }

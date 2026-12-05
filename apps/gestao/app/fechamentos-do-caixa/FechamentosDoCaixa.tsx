@@ -208,7 +208,7 @@ function JanelaDoFechamento({ sessaoId, aoFechar, aoConferir }: { sessaoId: numb
             )}
             <p>Tolerância da loja: {reais(r.toleranciaCentavos)}.</p>
           </section>
-          <Totais titulo="Recebido nos pedidos" linhas={r.recebido} />
+          <Totais titulo="Recebido nos pedidos (antes dos estornos)" linhas={r.recebido} />
           <Totais titulo="Contas de funcionário quitadas" linhas={r.quitacoes} />
           {r.movimentos.length > 0 && (
             <section className="hor-secao">
@@ -224,7 +224,7 @@ function JanelaDoFechamento({ sessaoId, aoFechar, aoConferir }: { sessaoId: numb
           )}
           {r.estornos.length > 0 && (
             <section className="hor-secao">
-              <h3>Estornos</h3>
+              <h3>Estornos feitos neste caixa</h3>
               <ul>
                 {r.estornos.map((x, i) => (
                   <li key={i}>

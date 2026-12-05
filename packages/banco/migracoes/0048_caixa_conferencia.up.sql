@@ -63,8 +63,14 @@ CREATE TRIGGER caixa_conferencia_sem_truncate BEFORE TRUNCATE ON caixa_conferenc
 -- Fechamentos antigos dentro da tolerância ficam conferidos; os outros esperam o gerente.
 INSERT INTO caixa_conferencia (sessao_id, automatica)
 SELECT sessao_id, true FROM caixa_apuracao WHERE abs(diferenca_centavos) <= tolerancia_centavos;
+-- E o evento para o financeiro (E21) de cada um, como nos fechamentos novos.
+INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados)
+SELECT 'caixa.fechamento_conferido', 'caixa_sessao', sessao_id::text, jsonb_build_object('sessaoId', sessao_id)
+FROM caixa_conferencia ON CONFLICT (tipo, agregado, agregado_id) DO NOTHING;
 
 -- Alerta: aviso para quem cuida da loja (gerente para cima), fora do turno também, até a data de validade.
 ALTER TABLE aviso DROP CONSTRAINT aviso_natureza_check;
 ALTER TABLE aviso ADD CONSTRAINT aviso_natureza_check CHECK (natureza IN ('operacional', 'comunicado', 'alerta'));
+-- (Pode já existir: o down mantém a regra, porque alerta não se apaga.)
+ALTER TABLE aviso DROP CONSTRAINT IF EXISTS aviso_alerta_tem_validade;
 ALTER TABLE aviso ADD CONSTRAINT aviso_alerta_tem_validade CHECK (natureza <> 'alerta' OR expira_em IS NOT NULL);

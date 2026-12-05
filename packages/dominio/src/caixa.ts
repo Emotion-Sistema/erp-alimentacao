@@ -137,6 +137,16 @@ export async function salvarAjustesDoCaixa(db: Banco, ator: Ator | null, dados: 
     await sql`INSERT INTO caixa_config (unidade_id, limite_gaveta_centavos, tolerancia_centavos, checklist, por)
       VALUES (${quem.unidadeId}, ${d.limiteGavetaCentavos}, ${d.toleranciaCentavos}, ${JSON.stringify(d.checklist)}::jsonb, ${quem.usuarioId})`.execute(db);
     await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.configurar", resultado: "permitido", alvoTipo: "caixa_config", detalhes: { ...d }, ip: quem.ip });
+    // Mudar a tolerância muda o que chega como alerta: dono e administrador ficam sabendo (decisão 0039).
+    if (atual.toleranciaCentavos !== d.toleranciaCentavos)
+      await criarAlerta(db, {
+        unidadeId: quem.unidadeId,
+        paraCargos: ["dono", "administrador"],
+        tipo: "caixa.tolerancia",
+        prioridade: "normal",
+        texto: `${quem.nome} mudou a tolerância do fechamento do caixa de ${reais(atual.toleranciaCentavos)} para ${reais(d.toleranciaCentavos)}.`,
+        dados: { de: atual.toleranciaCentavos, para: d.toleranciaCentavos, por: quem.usuarioId },
+      });
   }
   return lerAjustesDoCaixa(db, ator);
 }

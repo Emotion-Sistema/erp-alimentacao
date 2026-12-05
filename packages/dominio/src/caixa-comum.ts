@@ -349,10 +349,11 @@ export type RelatorioDoFechamento = FechamentoNaLista & {
   contadoDetalhe: Record<string, number>;
   deixadoCentavos: number;
   deixadoDetalhe: Record<string, number>;
-  /** Recebido nos pedidos, por forma e bandeira (sem os estornados). */
+  /** Recebido nos pedidos nesta sessão, por forma e bandeira (antes dos estornos, que vêm à parte). */
   recebido: TotalPorForma[];
   /** Conta de funcionário quitada nesta sessão, por forma. */
   quitacoes: TotalPorForma[];
+  /** Estornos feitos nesta sessão (o pagamento pode ser de outra; o dinheiro sai desta gaveta). */
   estornos: { pedidoId: number; forma: FormaDePagamento; centavos: number; motivo: string; autorizadoPor: string; em: string }[];
   descontos: { pedidoId: number; tipo: string; motivo: string; autorizadoPor: string; em: string }[];
   movimentos: { tipo: "sangria" | "suprimento"; valorCentavos: number; motivo: string; autorizadoPor: string; em: string }[];

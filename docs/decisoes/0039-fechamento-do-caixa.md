@@ -50,7 +50,14 @@ O trabalho é dividido em quatro partes, um PR cada.
    - O toque duplo vale uma vez só.
    - Conferido não muda mais, e nada se apaga.
 7. **Financeiro (critério 6).** Quando o fechamento fica conferido, pelo sistema ou pelo gerente, nasce um evento único `caixa.fechamento_conferido` no outbox. Repetir não duplica (chave única do outbox). O financeiro (E21) lê esse evento para lançar sem digitação.
-8. **Pix e cartão** aparecem no relatório como o sistema registrou, por forma e bandeira. A conferência com o provedor vem com as integrações (E19 e a maquininha), porque o caixa não os conta.
+8. **Mudar a tolerância** manda um alerta ao dono e ao administrador (o gerente não afrouxa sem eles saberem).
+9. **Relatório:** o recebido é o bruto da sessão (como no esperado gravado) e os estornos feitos naquele caixa
+   vêm à parte, mesmo que o pagamento seja de outro caixa (o dinheiro sai da gaveta de quem estorna). Assim o
+   relatório de um fechamento não muda depois.
+10. **Migração:** os fechamentos antigos são apurados, os que estão dentro da tolerância ficam conferidos e geram o
+   evento para o financeiro. Voltar a migração guarda apuração e conferência em tabelas de arquivo e mantém os
+   alertas (nada se apaga).
+11. **Pix e cartão** aparecem no relatório como o sistema registrou, por forma e bandeira. A conferência com o provedor vem com as integrações (E19 e a maquininha), porque o caixa não os conta.
 
 ### Partes seguintes (planejadas)
 - **Parte 2, cofre e envelopes:**
@@ -75,6 +82,14 @@ O trabalho é dividido em quatro partes, um PR cada.
   - contas abertas no fechamento;
   - reabrir conta;
   - estorno de quitação de funcionário.
+
+### Fica para depois (parte 1)
+- A recusa "sangria maior do que a gaveta" e o aviso de gaveta cheia ainda deixam o operador estimar o esperado
+  por tentativa (cada tentativa fica na auditoria); revisar na parte 2, com o envelope.
+- Lista de fechamentos limitada aos 100 mais novos (o filtro por dia já existe na API; falta na tela).
+- O alerta continua na caixa de quem o recebeu depois de o gerente conferir; chega também a quem ganhou o cargo
+  depois de criado.
+- Itens cancelados no relatório do fechamento (o RC-13 pede; hoje vêm estornos e descontos).
 
 ## Alternativas descartadas
 - **Contagem dupla na hora, caixa e supervisor:** quem fica no caixa é o próprio supervisor. A segunda contagem passa a ser do gerente, no envelope (parte 2).

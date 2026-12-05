@@ -18,6 +18,7 @@ import {
   criarTerminal,
   criarUsuario,
   enviarRodada,
+  estornarPagamento,
   fecharCaixa,
   lancarItem,
   lancarMovimentoDoCaixa,
@@ -125,7 +126,38 @@ describe("fechamento conferido pelo sistema", () => {
   });
 });
 
+describe("o esperado com tudo que mexe na gaveta", () => {
+  it("suprimento soma; estorno em dinheiro tira da gaveta de quem estorna, mesmo de pagamento de outro caixa", async () => {
+    const a = await caixaAberto();
+    const pedido = await pedidoEnviado(4000);
+    const pagto = await receberPagamento(db, a.ator, { pedidoId: pedido, forma: "dinheiro", valorCentavos: 4000, recebidoCentavos: 4000, chave: ch() });
+    const pagamentoId = pagto.pagamentos[0]!.id;
+    // A fecha com 100 + 40 = 140: confere.
+    await fecharCaixa(db, a.ator, { contado: { "5000": 2, "2000": 2 }, deixado: {}, chave: ch() });
+    const ra = await relatorioDoFechamento(db, gerente, { sessaoId: a.sessaoId });
+    expect(ra).toMatchObject({ esperadoCentavos: 14000, situacao: "conferido" });
+    // B faz suprimento de 10 e estorna o pagamento de A (40 saem da gaveta de B): 100 + 10 - 40 = 70.
+    const b = await caixaAberto();
+    await lancarMovimentoDoCaixa(db, b.ator, { tipo: "suprimento", valorCentavos: 1000, motivo: "Troco", autorizacao: sup, chave: ch() });
+    await estornarPagamento(db, b.ator, { pagamentoId, motivo: "Lançado no pedido errado", autorizacao: sup });
+    await fecharCaixa(db, b.ator, { contado: { "5000": 1, "1000": 2 }, deixado: {}, chave: ch() });
+    const rb = await relatorioDoFechamento(db, gerente, { sessaoId: b.sessaoId });
+    expect(rb).toMatchObject({ esperadoCentavos: 7000, diferencaCentavos: 0, situacao: "conferido" });
+    expect(rb.estornos).toEqual([expect.objectContaining({ pedidoId: pedido, forma: "dinheiro", centavos: 4000 })]);
+    // O relatório de A não muda depois do estorno feito em B (recebido bruto, como no esperado gravado).
+    expect((await relatorioDoFechamento(db, gerente, { sessaoId: a.sessaoId })).recebido).toEqual(ra.recebido);
+    expect(ra.recebido).toEqual([{ forma: "dinheiro", bandeira: null, quantidade: 1, centavos: 4000 }]);
+  });
+});
+
 describe("fechamento com diferença acima da tolerância", () => {
+  it("R$ 2,01 com a tolerância padrão já espera o gerente; o caixa não recebe o alerta", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    await fecharCaixa(db, ator, { contado: { "5000": 2, "200": 1, "1": 1 }, deixado: {}, chave: ch() });
+    expect((await relatorioDoFechamento(db, gerente, { sessaoId })).situacao).toBe("para_conferir");
+    expect((await caixaDeAvisos(db, ator)).some((a) => a.natureza === "alerta")).toBe(false);
+  });
+
   it("espera o gerente, alerta gerente/dono/administrador e o gerente confere com justificativa", async () => {
     const { ator, sessaoId } = await caixaAberto();
     // Falta R$ 20,00.
@@ -158,6 +190,9 @@ describe("fechamento com diferença acima da tolerância", () => {
     try {
       const aj = await salvarAjustesDoCaixa(db, gerente, { limiteGavetaCentavos: antes.limiteGavetaCentavos, toleranciaCentavos: 0, checklist: antes.checklist });
       expect(aj.toleranciaCentavos).toBe(0);
+      // Dono e administrador ficam sabendo da mudança.
+      const aviso = (await sql<{ para_cargos: string[]; texto: string }>`SELECT para_cargos, texto FROM aviso WHERE tipo = 'caixa.tolerancia' ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!;
+      expect(aviso).toEqual({ para_cargos: ["dono", "administrador"], texto: expect.stringMatching(/para R\$ 0,00/) });
       // Salvar sem dizer a tolerância mantém a atual.
       expect((await salvarAjustesDoCaixa(db, gerente, { limiteGavetaCentavos: antes.limiteGavetaCentavos, checklist: antes.checklist })).toleranciaCentavos).toBe(0);
       const { ator, sessaoId } = await caixaAberto();
@@ -189,6 +224,9 @@ describe("quem vê e quem confere", () => {
     await expect(sql`INSERT INTO caixa_conferencia (sessao_id, automatica) VALUES (${sessaoId}, true)`.execute(db)).rejects.toThrow(/acima da tolerância/);
     expect((await erroDe(relatorioDoFechamento(db, gerente, { sessaoId: 2_000_000_000 }))).codigo).toBe("nao_encontrado");
     expect((await erroDe(listarFechamentos(db, gerente, { situacao: "x" }))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(listarFechamentos(db, gerente, { dia: "2026-02-30" }))).codigo).toBe("dados_invalidos");
+    expect(await listarFechamentos(db, gerente, { dia: "2026-02-28" })).toEqual([]);
+    expect((await erroDe(conferirFechamento(db, gerente, { sessaoId, justificativa: "😀😀" }))).codigo).toBe("dados_invalidos");
   });
 
   it("nada se apaga nem muda: apuração e conferência", async () => {
