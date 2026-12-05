@@ -193,13 +193,21 @@ describe("alertas de padrão", () => {
         VALUES (${ator.unidadeId}, ${terminalId}, ${ator.usuarioId}, clock_timestamp() - interval '13 hours', 0, '{}', '[]', ${ch()}) RETURNING id`.execute(db)
     ).rows[0]!.id;
     const pedidoId = await pedidoEnviado(2000);
-    await sql`INSERT INTO pedido_conta_pedida (pedido_id, por, em) VALUES (${pedidoId}, ${atendente.usuarioId}, clock_timestamp() - interval '40 minutes')`.execute(db);
-    const r = await vigiarCaixa(db);
+    // A conta foi pedida depois do envio (o limite de 30 minutos vira 0 no teste).
+    await sql`INSERT INTO pedido_conta_pedida (pedido_id, por) VALUES (${pedidoId}, ${atendente.usuarioId})`.execute(db);
+    const r = await vigiarCaixa(db, { minutosContaSemPagar: 0 });
     expect(r.caixas).toBeGreaterThanOrEqual(1);
     expect(r.contas).toBeGreaterThanOrEqual(1);
     expect(await alertas("caixa.caixa_aberto_demais", "sessaoId", String(sessao))).toHaveLength(1);
     expect(await alertas("caixa.conta_sem_pagar", "pedidoId", String(pedidoId))).toHaveLength(1);
-    await vigiarCaixa(db);
+    // Conta pedida, mas a mesa pediu mais depois: não alerta.
+    const outro = await pedidoEnviado(1500);
+    await sql`INSERT INTO pedido_conta_pedida (pedido_id, por) VALUES (${outro}, ${atendente.usuarioId})`.execute(db);
+    const p = await salvarProduto(db, gerente, { nome: `Sobremesa ${sufixo} ${++n}`, categoriaId: cat, precoCentavos: 900, tipoProducaoId: tipo, tempoPreparoMin: 5 });
+    const r2 = await lancarItem(db, atendente, { pedidoId: outro, produtoId: p.id, quantidade: 1 });
+    await enviarRodada(db, atendente, { pedidoId: outro, rodadaId: r2.rodadaId });
+    await vigiarCaixa(db, { minutosContaSemPagar: 0 });
+    expect(await alertas("caixa.conta_sem_pagar", "pedidoId", String(outro))).toHaveLength(0);
     expect(await alertas("caixa.caixa_aberto_demais", "sessaoId", String(sessao))).toHaveLength(1);
     expect(await alertas("caixa.conta_sem_pagar", "pedidoId", String(pedidoId))).toHaveLength(1);
     // Fecha o caixa do teste (não fica aberto para os outros testes).

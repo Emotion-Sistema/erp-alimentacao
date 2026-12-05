@@ -86,7 +86,8 @@ export async function vigiarDescontoOuEstorno(trx: Banco, unidadeId: number, ope
 }
 
 /** Volta do worker: caixa aberto há horas demais e conta pedida e não paga. */
-export async function vigiarCaixa(db: Banco): Promise<{ caixas: number; contas: number }> {
+export async function vigiarCaixa(db: Banco, limites: { minutosContaSemPagar?: number } = {}): Promise<{ caixas: number; contas: number }> {
+  const minutosConta = limites.minutosContaSemPagar ?? LIMITES_DA_VIGIA.minutosContaSemPagar;
   let caixas = 0;
   let contas = 0;
   const abertos = (
@@ -111,15 +112,18 @@ export async function vigiarCaixa(db: Banco): Promise<{ caixas: number; contas: 
       SELECT p.id, p.unidade_id FROM pedido p
       WHERE p.canal = 'loja' AND p.aberto_em > clock_timestamp() - interval '2 days'
         AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
+        -- Conta pedida há mais de 30 minutos e nada foi para a cozinha depois (a mesma regra do Pedir a conta).
         AND EXISTS (SELECT 1 FROM pedido_conta_pedida cp WHERE cp.pedido_id = p.id
-          AND cp.em < clock_timestamp() - make_interval(mins => ${LIMITES_DA_VIGIA.minutosContaSemPagar}))
+          AND cp.em <= clock_timestamp() - make_interval(mins => ${minutosConta})
+          AND NOT EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.enviada_em > cp.em))
         AND NOT EXISTS (SELECT 1 FROM caixa_vigia_alerta v WHERE v.tipo = 'conta_sem_pagar' AND v.chave = p.id::text)
       ORDER BY p.id DESC LIMIT 100`.execute(db)
   ).rows;
   for (const p of pedidos) {
     const c = await calcularConta(db, p.id);
     if (c.quitada || c.totalCentavos === 0 || !c.contaPedidaEm) continue;
-    const texto = `${c.rotulo}: conta pedida há mais de ${LIMITES_DA_VIGIA.minutosContaSemPagar} minutos e ainda sem pagar (${reais(c.saldoCentavos)}).`;
+    if (Date.now() - new Date(c.contaPedidaEm).getTime() < minutosConta * 60_000) continue;
+    const texto = `${c.rotulo}: conta pedida há mais de ${minutosConta} minutos e ainda sem pagar (${reais(c.saldoCentavos)}).`;
     if (await db.transaction().execute((trx) => alertarUmaVez(trx, p.unidade_id, "conta_sem_pagar", String(p.id), texto, { pedidoId: p.id }))) contas++;
   }
   return { caixas, contas };
