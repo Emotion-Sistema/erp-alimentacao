@@ -120,3 +120,7 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
 - 05/12/2026 (protótipo versão 14): abas de categoria **sempre à mostra, sem rolagem lateral** (responsável). Nomes
   curtos nas abas (Executivos, Porções, Cafeteria, Bar +18, Sorvetes, Almoço do dia); computador numa linha só,
   celular em grade de 3 colunas (3 linhas no máximo); no celular a barra deixa de ficar presa no topo ao rolar.
+- 05/12/2026 (protótipo versão 15): sacola com **"+ Adicionar mais itens"** (volta ao cardápio, a sacola fica guardada)
+  e **"Sim, são esses itens"** (confirma). Confirmado: lista resumida, borda verde, botões "Alterar itens" e
+  "+ Adicionar mais". "Fazer pedido" só libera depois de confirmar; adicionar produto novo desfaz a confirmação.
+  No celular "Seu pedido" vem primeiro e, ao confirmar, a página desce para a entrega.
