@@ -1,11 +1,14 @@
 import { expect, test } from "@playwright/test";
-import { entrar, semEstouroDeLargura } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, semEstouroDeLargura, voltarHorarioDaLoja } from "./ajudas";
 
 // Estimativa de tempo (E16, decisão 0037): capacidade por turno e ajustes em Tipos de produção, fila de
 // agora e "Prometido x realizado" na Produção, e o atendente vendo a fila e a previsão ao lançar e
 // depois de enviar. Só dados fictícios; o que muda volta ao que era.
 
 test.describe.configure({ mode: "serial" });
+// Lança café: a loja abre o dia todo (o teste pode rodar depois das 23h) e o horário volta no fim.
+test.beforeAll(() => abrirLojaParaOTeste());
+test.afterAll(() => voltarHorarioDaLoja());
 test.use({ viewport: { width: 1280, height: 900 } });
 
 test("gerente ajusta a capacidade de um turno e os tempos da previsão; tudo volta ao que era", async ({ page }) => {
