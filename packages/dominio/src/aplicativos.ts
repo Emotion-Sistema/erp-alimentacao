@@ -308,6 +308,15 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "recibo",
       },
       {
+        // Fechamentos do caixa (E18, decisão 0039): na Gestão para dono, administrador e gerente geral
+        // (auditoria.ver); o financeiro vê pelo aplicativo Financeiro. A página confere caixa.fechamentos_ver.
+        caminho: "/fechamentos-do-caixa",
+        texto: "Fechamentos do caixa",
+        curto: "Fechamentos",
+        acao: "auditoria.ver",
+        icone: "dinheiro",
+      },
+      {
         caminho: "/ajustes-do-caixa",
         texto: "Ajustes do caixa",
         curto: "Caixa",
@@ -429,10 +438,10 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "recibo",
       },
       {
-        caminho: "/financeiro/fechamentos",
+        // A mesma tela da Gestão (E18); no aplicativo Financeiro o item segue o acesso ao financeiro.
+        caminho: "/fechamentos-do-caixa",
         texto: "Fechamentos do caixa",
-        acao: "caixa.fechamentos_ver",
-        etapa: "E21",
+        acao: "financeiro.ver",
         icone: "dinheiro",
         curto: "Fechamentos",
       },

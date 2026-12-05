@@ -18,6 +18,7 @@ const emTexto = (c: number) => reais(c).replace("R$ ", "");
 export function AjustesDoCaixa() {
   const [dados, setDados] = useState<Ajustes | null>(null);
   const [limite, setLimite] = useState("");
+  const [tolerancia, setTolerancia] = useState("");
   const [lista, setLista] = useState("");
   const [terminal, setTerminal] = useState("");
   const [erro, setErro] = useState("");
@@ -27,6 +28,7 @@ export function AjustesDoCaixa() {
   const aplicar = useCallback((d: Ajustes) => {
     setDados(d);
     setLimite(emTexto(d.limiteGavetaCentavos));
+    setTolerancia(emTexto(d.toleranciaCentavos));
     setLista(d.checklist.join("\n"));
   }, []);
   useEffect(() => {
@@ -47,11 +49,13 @@ export function AjustesDoCaixa() {
     setOk("");
     const c = centavosDoTexto(limite);
     if (c === null) return setErro("Digite o limite em reais, como 500,00.");
+    const t = centavosDoTexto(tolerancia);
+    if (t === null) return setErro("Digite a tolerância em reais, como 2,00.");
     const itens = lista
       .split("\n")
       .map((l) => l.trim())
       .filter(Boolean);
-    const r = await chamar<Ajustes>("/api/caixa/ajustes", "POST", { limiteGavetaCentavos: c, checklist: itens });
+    const r = await chamar<Ajustes>("/api/caixa/ajustes", "POST", { limiteGavetaCentavos: c, toleranciaCentavos: t, checklist: itens });
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     aplicar(r.dados);
     setOk("Ajustes do caixa salvos.");
@@ -83,7 +87,7 @@ export function AjustesDoCaixa() {
   return (
     <>
       <h1>Ajustes do caixa</h1>
-      <p className="hor-tela__intro">Limite de dinheiro na gaveta, lista do início do turno e os computadores do caixa.</p>
+      <p className="hor-tela__intro">Limite de dinheiro na gaveta, tolerância do fechamento, lista do início do turno e os computadores do caixa.</p>
       <BotaoExemplos />
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       {ok && (
@@ -111,6 +115,16 @@ export function AjustesDoCaixa() {
                 value={limite}
                 onChange={(e) => setLimite(e.target.value)}
                 data-testid="limite-gaveta"
+              />
+              <Campo
+                rotulo="Tolerância do fechamento (R$)"
+                explicacao="Diferença entre o contado e o esperado que o sistema aceita sozinho. Acima dela, você e o dono recebem um alerta e o fechamento espera a sua conferência."
+                exemplo="2,00"
+                inputMode="decimal"
+                required
+                value={tolerancia}
+                onChange={(e) => setTolerancia(e.target.value)}
+                data-testid="tolerancia"
               />
               <AreaDeTexto
                 rotulo="Lista do início do turno (um item por linha)"

@@ -89,10 +89,6 @@ export function InicioDoTurno() {
                 <dt>Aberto às</dt>
                 <dd>{hora(s.abertaEm)}</dd>
               </div>
-              <div>
-                <dt>Fundo de troco</dt>
-                <dd data-testid="fundo">{reais(s.fundoCentavos)}</dd>
-              </div>
             </dl>
           </section>
           <section className="hor-secao" aria-labelledby="cx-mov">
@@ -103,7 +99,7 @@ export function InicioDoTurno() {
               <div className="balcao-lista" data-testid="movimentos">
                 <div className="balcao-lista__cab" aria-hidden="true">
                   <span>O quê</span>
-                  <span>Valor</span>
+                  <span>Quando</span>
                 </div>
                 <ul className="hor-cats">
                   {s.movimentos.map((m) => (
@@ -112,12 +108,8 @@ export function InicioDoTurno() {
                         <span className="hor-cat__nome">
                           <strong>{m.tipo === "sangria" ? "Sangria" : "Suprimento"}:</strong> {m.motivo}
                         </span>
-                        <span className="hor-cat__descricao">
-                          Às {hora(m.em)}, autorizada por {m.autorizadoPor}
-                        </span>
-                        <span className="hor-cat__acoes">
-                          {m.tipo === "sangria" ? "−" : "+"} {reais(m.valorCentavos)}
-                        </span>
+                        <span className="hor-cat__descricao">Autorizada por {m.autorizadoPor}</span>
+                        <span className="hor-cat__acoes">Às {hora(m.em)}</span>
                       </div>
                     </li>
                   ))}

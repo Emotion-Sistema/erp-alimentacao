@@ -104,6 +104,10 @@ desconto nos produtos da loja.** O sistema já nasce com essa regra (E17).
   pagamento **sem ver o valor esperado**. Depois o sistema mostra a comparação.
 - Conferência da maquininha: totais do sistema por bandeira ao lado do total do aparelho.
 - Diferença (sobra ou falta) exige justificativa e aprovação de supervisor ou gerente.
+  **Ajuste da E18 (decisão 0039, 05/12/2026):** o operador conta só o dinheiro; diferença até a tolerância da
+  loja (hipótese R$ 2,00, pergunta 19 do roteiro; R$ 0,00 volta à regra acima) é conferida pelo sistema; acima,
+  alerta ao gerente geral, dono e administrador, e o gerente confere com justificativa. Só gerente para cima vê
+  os valores do dia; Pix e cartão serão conferidos com o provedor (E19 e maquininha integrada).
 - Não fecha com conta aberta sem tratamento: transferir, cobrar ou registrar pendência.
 - **Relatório de fechamento** claro: abertura, vendas por forma de pagamento, descontos,
   cancelamentos, sangrias, suprimentos, valor esperado, valor contado, diferença, assinaturas.

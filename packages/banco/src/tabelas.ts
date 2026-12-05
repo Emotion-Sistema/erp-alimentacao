@@ -124,7 +124,7 @@ export interface AvisoTabela {
   texto: string;
   dados: ColumnType<Record<string, unknown>, string | undefined, never>;
   prioridade: Generated<"urgente" | "normal" | "informativo">;
-  natureza: Generated<"operacional" | "comunicado">;
+  natureza: Generated<"operacional" | "comunicado" | "alerta">;
   autor_id: number | null;
   para_usuario_id: number | null;
   expira_em: Instante | null;

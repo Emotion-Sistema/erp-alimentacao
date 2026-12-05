@@ -9,7 +9,7 @@ export type AvisoDaCaixa = {
   tipo: string;
   texto: string;
   prioridade: "urgente" | "normal" | "informativo";
-  natureza: "operacional" | "comunicado";
+  natureza: "operacional" | "comunicado" | "alerta";
   autorNome: string | null;
   situacao: "novo" | "visto" | "resolvido";
   vistoEm: string | null;
