@@ -65,7 +65,7 @@ const DIAS_DO_ALERTA = 7;
  */
 export async function criarAlerta(
   db: Executor,
-  a: { unidadeId: number; paraCargos: readonly Cargo[]; tipo: string; texto: string; prioridade?: Prioridade; dados?: Record<string, unknown> },
+  a: { unidadeId: number; paraCargos: readonly Cargo[]; tipo: string; texto: string; prioridade?: Prioridade; dados?: Record<string, unknown>; validadeMinutos?: number },
 ): Promise<string> {
   if (a.paraCargos.length === 0) throw new Error("Alerta sem cargo de destino.");
   const r = await db
@@ -77,7 +77,7 @@ export async function criarAlerta(
       texto: a.texto.slice(0, TEXTO_MAX),
       prioridade: a.prioridade ?? "urgente",
       natureza: "alerta",
-      expira_em: sql<Date>`now() + make_interval(days => ${DIAS_DO_ALERTA})`,
+      expira_em: a.validadeMinutos ? sql<Date>`now() + make_interval(mins => ${a.validadeMinutos})` : sql<Date>`now() + make_interval(days => ${DIAS_DO_ALERTA})`,
       dados: JSON.stringify(a.dados ?? {}),
     })
     .returning("id")

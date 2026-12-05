@@ -17,7 +17,7 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
+import { autorizacaoDoCaixa, conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
 import { cargosVigentes, conferirLoginESenha } from "./sessao";
 import { exigeSegundoFator } from "./permissoes";
 import { saldoDoFuncionario } from "./caixa-funcionario";
@@ -66,6 +66,8 @@ const motivo = z
   .pipe(z.string().min(3, "Motivo: escreva pelo menos 3 letras.").max(200, "Motivo: no máximo 200 letras."))
   .refine((v) => !/\p{Cc}/u.test(v), "Motivo com caractere inválido.");
 const autorizacao = z.object({ login: z.string(), senha: z.string() }, { error: "Autorização em formato inválido." }).strict();
+/** Desconto e estorno: senha de quem está ao lado ou autorização pelo celular do gerente (E18 parte 3). */
+const autorizacaoOuCelular = autorizacaoDoCaixa;
 
 async function daUnidade(db: Banco, ator: Ator | null, acao: "caixa.operar" | "pagamento.marcar_pago" | "pedidos.lancar") {
   const quem = await exigir(db, ator, acao, { tipo: "pedido" });
@@ -434,7 +436,7 @@ export async function quitarSemValor(db: Banco, ator: Ator | null, dados: unknow
 
 // ---------------------------------------------------------------- estorno
 
-const esquemaEstorno = z.object({ pagamentoId: id("Pagamento"), motivo, autorizacao }).strict();
+const esquemaEstorno = z.object({ pagamentoId: id("Pagamento"), motivo, autorizacao: autorizacaoOuCelular }).strict();
 
 /**
  * Estorna um pagamento (o registro fica): motivo e senha do supervisor ou gerente. Se a conta estava
@@ -500,7 +502,7 @@ const esquemaDesconto = z
       .max(200)
       .optional(),
     motivo,
-    autorizacao,
+    autorizacao: autorizacaoOuCelular,
     chave,
   })
   .strict()
@@ -529,7 +531,7 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
   }
   const p0 = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${d.pedidoId}`.execute(db)).rows[0];
   if (!p0 || p0.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-  const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: `desconto_${d.tipo}`, pedidoId: d.pedidoId }, { tipo: "pedido", id: d.pedidoId });
+  const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: `desconto_${d.tipo}`, pedidoId: d.pedidoId, porcento: d.porcento, valorCentavos: d.valorCentavos, itens: d.itens }, { tipo: "pedido", id: d.pedidoId });
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
     if ((await sql`SELECT 1 FROM pedido_desconto WHERE chave = ${d.chave}`.execute(trx)).rows.length) return;
