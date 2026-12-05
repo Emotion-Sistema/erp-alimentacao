@@ -82,7 +82,13 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
               {conta.desconto && (
                 <tr>
                   <th scope="row">
-                    {conta.desconto.tipo === "cortesia" ? "Cortesia" : conta.desconto.tipo === "porcento" ? `Desconto de ${conta.desconto.porcento}%` : "Desconto"}
+                    {conta.desconto.tipo === "cortesia"
+                      ? "Cortesia"
+                      : conta.desconto.tipo === "funcionario"
+                        ? `Desconto de funcionário (${conta.desconto.porcento}%)`
+                        : conta.desconto.tipo === "porcento"
+                          ? `Desconto de ${conta.desconto.porcento}%`
+                          : "Desconto"}
                     <small> ({conta.desconto.motivo}; autorizou {conta.desconto.autorizadoPor})</small>
                   </th>
                   <td>− {reais(conta.desconto.centavos)}</td>
@@ -229,6 +235,8 @@ function FormularioDeReceber({
   const [recebido, setRecebido] = useState("");
   const [bandeira, setBandeira] = useState("");
   const [comprovante, setComprovante] = useState("");
+  const [funcLogin, setFuncLogin] = useState("");
+  const [funcSenha, setFuncSenha] = useState("");
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   const [chave, setChave] = useState(() => novaChave("caixa-receber"));
@@ -251,8 +259,10 @@ function FormularioDeReceber({
       ...(forma === "dinheiro" ? { recebidoCentavos: rec } : {}),
       ...(maquininha ? { bandeira, comprovante: comprovante.trim() } : {}),
       ...(pagador ? { pagador } : {}),
+      ...(forma === "conta_funcionario" ? { funcionario: { login: funcLogin, senha: funcSenha } } : {}),
       chave,
     });
+    setFuncSenha("");
     setGravando(false);
     // Chave nova só quando o servidor respondeu (gravou ou recusou pela regra). Sem resposta ou erro do
     // servidor, a próxima tentativa usa a mesma chave: se ele tinha gravado, não cobra de novo.
@@ -360,6 +370,13 @@ function FormularioDeReceber({
             data-testid="comprovante"
           />
         </>
+      )}
+      {forma === "conta_funcionario" && (
+        <fieldset className="cx-autoriza">
+          <legend>O funcionário se identifica (o valor vai para a conta dele)</legend>
+          <Campo rotulo="Usuário do funcionário" explicacao="O próprio funcionário digita, na sua frente." exemplo="maria.atendente" autoComplete="off" required value={funcLogin} onChange={(e) => setFuncLogin(e.target.value)} data-testid="login-funcionario" />
+          <Campo rotulo="Senha do funcionário" explicacao="A senha não fica guardada neste aparelho." exemplo="A senha de entrar no sistema." type="password" autoComplete="off" required value={funcSenha} onChange={(e) => setFuncSenha(e.target.value)} data-testid="senha-funcionario" />
+        </fieldset>
       )}
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       <div className="cadastros__botoes">
@@ -537,7 +554,7 @@ function Autorizacao({ login, senha, setLogin, setSenha }: { login: string; senh
 }
 
 function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaixa; aoMudar: (c: ContaNoCaixa, texto: string) => void; aoVoltar: () => void }) {
-  const [tipo, setTipo] = useState<"porcento" | "valor" | "cortesia" | "nenhum">("porcento");
+  const [tipo, setTipo] = useState<"porcento" | "valor" | "cortesia" | "nenhum" | "funcionario">("porcento");
   const [porcento, setPorcento] = useState("");
   const [valor, setValor] = useState("");
   const [itens, setItens] = useState<Record<number, number>>({});
@@ -565,11 +582,14 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
       if (lista.length === 0) return setErro("Marque os itens da cortesia.");
       extra.itens = lista;
     }
-    const r = await chamar<ContaNoCaixa>("/api/caixa/desconto", "POST", { pedidoId: conta.pedidoId, tipo, ...extra, motivo, autorizacao: { login, senha }, chave });
+    const r =
+      tipo === "funcionario"
+        ? await chamar<ContaNoCaixa>("/api/caixa/desconto-funcionario", "POST", { pedidoId: conta.pedidoId, identificacao: { login, senha }, chave })
+        : await chamar<ContaNoCaixa>("/api/caixa/desconto", "POST", { pedidoId: conta.pedidoId, tipo, ...extra, motivo, autorizacao: { login, senha }, chave });
     if (r.ok || (r.status >= 400 && r.status < 500)) setChave(novaChave("caixa-desconto"));
     setSenha("");
     if (!r.ok || !r.dados) return setErro(r.mensagem);
-    aoMudar(r.dados, tipo === "nenhum" ? "Desconto retirado." : "Desconto aplicado.");
+    aoMudar(r.dados, tipo === "nenhum" ? "Desconto retirado." : tipo === "funcionario" ? "Desconto de funcionário aplicado." : "Desconto aplicado.");
   }
 
   return (
@@ -582,6 +602,7 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
             ["porcento", "Porcentagem"],
             ["valor", "Valor"],
             ["cortesia", "Cortesia de itens"],
+            ["funcionario", "Funcionário"],
             ...(conta.desconto ? [["nenhum", "Tirar o desconto"]] : []),
           ] as [typeof tipo, string][]
         ).map(([t, texto]) => (
@@ -612,17 +633,27 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
           ))}
         </ul>
       )}
-      <Campo
-        rotulo="Motivo"
-        explicacao="Por que a casa dá o desconto ou a cortesia."
-        exemplo="Pedido demorou; aniversário do cliente."
-        required
-        maxLength={200}
-        value={motivo}
-        onChange={(e) => setMotivo(e.target.value)}
-        data-testid="motivo-desconto"
-      />
-      <Autorizacao login={login} senha={senha} setLogin={setLogin} setSenha={setSenha} />
+      {tipo === "funcionario" ? (
+        <fieldset className="cx-autoriza">
+          <legend>O próprio funcionário se identifica (o servidor calcula o desconto; vale o maior)</legend>
+          <Campo rotulo="Usuário do funcionário" explicacao="Ninguém aplica na própria compra: outro caixa ou o supervisor lança." exemplo="maria.atendente" autoComplete="off" required value={login} onChange={(e) => setLogin(e.target.value)} data-testid="login-autoriza" />
+          <Campo rotulo="Senha do funcionário" explicacao="A senha não fica guardada neste aparelho." exemplo="A senha de entrar no sistema." type="password" autoComplete="off" required value={senha} onChange={(e) => setSenha(e.target.value)} data-testid="senha-autoriza" />
+        </fieldset>
+      ) : (
+        <>
+          <Campo
+            rotulo="Motivo"
+            explicacao="Por que a casa dá o desconto ou a cortesia."
+            exemplo="Pedido demorou; aniversário do cliente."
+            required
+            maxLength={200}
+            value={motivo}
+            onChange={(e) => setMotivo(e.target.value)}
+            data-testid="motivo-desconto"
+          />
+          <Autorizacao login={login} senha={senha} setLogin={setLogin} setSenha={setSenha} />
+        </>
+      )}
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       <div className="cadastros__botoes">
         <Botao type="submit">Aplicar</Botao>

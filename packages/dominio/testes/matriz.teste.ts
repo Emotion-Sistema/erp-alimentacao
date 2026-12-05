@@ -11,7 +11,7 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   "comunicados.enviar", "horarios.gerenciar", "cadastros.ver", "cadastros.gerenciar", "clube.ver", "clube.gerenciar",
   "pedidos.lancar", "mesas.numerar", "pedidos.ver_proprios", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar",
   "producao.ver", "estoque.cozinha", "estoque.salao", "compras.gerenciar", "compras.materiais", "custos.ver",
-  "estoque.desfazer", "caixa.autorizar", "caixa.configurar", "motoboys.organizar",
+  "estoque.desfazer", "caixa.autorizar", "caixa.configurar", "funcionarios.consumo", "motoboys.organizar",
 ];
 const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "caixa.fechamentos_ver", "contabil.ver"];
 
@@ -19,7 +19,7 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO],
   administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO],
   gerente_geral: GESTAO_SEM_FINANCEIRO,
-  financeiro: [...FINANCEIRO, "custos.ver", "compras.materiais", "cadastros.ver"],
+  financeiro: [...FINANCEIRO, "custos.ver", "compras.materiais", "cadastros.ver", "funcionarios.consumo"],
   supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", "estoque.salao", "caixa.autorizar", "mesas.numerar"],
   atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue"],
   caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos"],

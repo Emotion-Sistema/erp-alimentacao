@@ -63,3 +63,4 @@ export * from "./estimativa";
 export * from "./caixa-comum";
 export * from "./caixa";
 export * from "./caixa-conta";
+export * from "./caixa-funcionario";

@@ -2,6 +2,7 @@ import { Cartao, Dado, FichaDeDados, Selo } from "@erp/interface";
 import { Casca, nomeDoCargo } from "../Casca";
 import { carregarAtor } from "../sessao-servidor";
 import { MeuCodigo } from "./MeuCodigo";
+import { MinhaContaNaLoja } from "./MinhaContaNaLoja";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,7 @@ export default async function PaginaMinhaConta() {
         </FichaDeDados>
       </Cartao>
       <MeuCodigo />
+      <MinhaContaNaLoja />
     </Casca>
   );
 }

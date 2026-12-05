@@ -82,6 +82,7 @@ export const ACOES = [
   "pagamento.marcar_pago",
   "caixa.autorizar", // autorizações do caixa e do atendimento
   "caixa.configurar", // terminais, limite da gaveta e lista do início do turno (E17)
+  "funcionarios.consumo", // relatório e contas do consumo de funcionários (E17; gestor e financeiro)
   "motoboys.organizar",
   // Entregas
   "entregas.proprias",
@@ -129,7 +130,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   administrador: TUDO,
   // Tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
   gerente_geral: sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar"),
-  financeiro: ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "caixa.fechamentos_ver", "contabil.ver", "custos.ver", "compras.materiais", "cadastros.ver"],
+  financeiro: ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "caixa.fechamentos_ver", "contabil.ver", "custos.ver", "compras.materiais", "cadastros.ver", "funcionarios.consumo"],
   supervisor: [
     "usuarios.ver",
     "codigos.desbloquear",

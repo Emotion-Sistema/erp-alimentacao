@@ -171,3 +171,46 @@ test("o caixa divide a conta em partes iguais e recebe a parte de cada um", asyn
   await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
   await caixa.context().close();
 });
+
+test("desconto de funcionário, conta do funcionário e quitação no caixa", async ({ page, browser }) => {
+  await entrar(page, "atendente");
+  await page.goto("/atendimento/novo-pedido");
+  await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
+  const resposta = page.waitForResponse((r) => r.url().endsWith("/api/pedidos/enviar"));
+  await page.getByTestId("enviar-cozinha").click();
+  const pedidoId = ((await (await resposta).json()) as { pedidoId: number }).pedidoId;
+
+  const caixa = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  await entrar(caixa, "caixa");
+  const sit = await (await caixa.request.get("/api/caixa")).json();
+  if (!sit.sessao) {
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
+    expect(r.ok()).toBeTruthy();
+  }
+  await caixa.goto(`/caixa/receber?pedido=${pedidoId}`);
+  const janela = caixa.getByTestId("janela-conta");
+  await janela.getByRole("button", { name: "Desconto ou cortesia" }).click();
+  await janela.getByRole("button", { name: "Funcionário", exact: true }).click();
+  await janela.getByTestId("login-autoriza").fill("atendente");
+  await janela.getByTestId("senha-autoriza").fill("senha-de-teste-123");
+  await janela.getByRole("button", { name: "Aplicar" }).click();
+  await expect(janela.getByText(/Desconto de funcionário \(15%\)/)).toBeVisible();
+  await janela.getByRole("button", { name: "Conta do funcionário", exact: true }).click();
+  await janela.getByTestId("login-funcionario").fill("atendente");
+  await janela.getByTestId("senha-funcionario").fill("senha-de-teste-123");
+  await janela.getByTestId("confirmar-receber").click();
+  await expect(caixa.getByText(/conta paga/)).toBeVisible();
+
+  await caixa.goto("/caixa/funcionario");
+  await caixa.getByTestId("login-funcionario").fill("atendente");
+  await caixa.getByRole("button", { name: "Ver a conta" }).click();
+  const conta = caixa.getByTestId("conta-funcionario");
+  await expect(conta).toContainText(/deve R\$/);
+  await expect(conta.getByTestId("extrato")).toContainText("Desconto de 15%");
+  await conta.getByRole("button", { name: "Pix", exact: true }).click();
+  await conta.getByTestId("confirmar-quitar").click();
+  await expect(conta).toContainText("deve R$ 0,00");
+  await semEstouroDeLargura(caixa);
+  await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
+  await caixa.context().close();
+});

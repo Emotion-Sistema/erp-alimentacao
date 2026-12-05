@@ -114,6 +114,13 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "dinheiro",
       },
       {
+        caminho: "/caixa/funcionario",
+        texto: "Conta do funcionário",
+        curto: "Funcionário",
+        acao: "pagamento.marcar_pago",
+        icone: "pessoas",
+      },
+      {
         caminho: "/caixa/motoboys",
         texto: "Motoboys",
         acao: "motoboys.organizar",
@@ -292,6 +299,13 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "tablet",
       },
       {
+        caminho: "/consumo-funcionarios",
+        texto: "Consumo dos funcionários",
+        curto: "Consumo",
+        acao: "funcionarios.consumo",
+        icone: "recibo",
+      },
+      {
         caminho: "/ajustes-do-caixa",
         texto: "Ajustes do caixa",
         curto: "Caixa",
@@ -401,6 +415,13 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         texto: "Faturamento",
         acao: "faturamento.ver",
         etapa: "E21",
+        icone: "recibo",
+      },
+      {
+        caminho: "/consumo-funcionarios",
+        texto: "Consumo dos funcionários",
+        curto: "Consumo",
+        acao: "funcionarios.consumo",
         icone: "recibo",
       },
       {
