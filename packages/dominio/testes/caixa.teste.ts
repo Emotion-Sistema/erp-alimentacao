@@ -28,6 +28,8 @@ let gerente: Ator;
 let atendente: Ator;
 const sufixo = randomUUID().slice(0, 6);
 let n = 0;
+/** Número de envelope novo (o número não se repete na loja). */
+const env = () => `E${Date.now().toString(36)}${++n}`.slice(-20);
 const ch = () => `teste-caixa-${sufixo}-${++n}`;
 const sup = { login: `cx.sup.${sufixo}`, senha: SENHA_DE_TESTE };
 
@@ -129,7 +131,7 @@ describe("sangria e suprimento", () => {
   it("pedem supervisor ou gerente da loja, outra pessoa, com a senha certa; ficam registrados", async () => {
     const caixa = await novoCaixa();
     await abrir(caixa, await novoTerminal(), { "5000": 4 });
-    const mov = (extra: Record<string, unknown>) => lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 5000, motivo: "Gaveta cheia", chave: ch(), ...extra });
+    const mov = (extra: Record<string, unknown>) => lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 5000, motivo: "Gaveta cheia", envelope: env(), chave: ch(), ...extra });
     expect((await erroDe(mov({ autorizacao: { login: sup.login, senha: "errada-123456" } }))).message).toMatch(/incorretos/);
     expect((await erroDe(mov({ autorizacao: { login: "atendente", senha: SENHA_DE_TESTE } }))).message).toMatch(/Só o supervisor ou o gerente/);
     expect((await erroDe(mov({ autorizacao: { login: caixa.login, senha: SENHA_DE_TESTE } }))).message).toMatch(/outra pessoa/);
@@ -141,14 +143,23 @@ describe("sangria e suprimento", () => {
     expect(Number(rec.rows[0]!.n)).toBeGreaterThanOrEqual(2);
   });
 
-  it("sangria maior do que a gaveta é recusada; repetir a mesma chave não lança de novo", async () => {
+  it("sangria pede envelope de número novo; maior do que a gaveta entra e alerta o gerente; repetir a chave não lança de novo", async () => {
     const caixa = await novoCaixa();
-    await abrir(caixa, await novoTerminal(), { "5000": 1 });
-    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 5001, motivo: "Teste", autorizacao: sup, chave: ch() }))).message).toMatch(/maior do que o dinheiro/);
-    const d = { tipo: "sangria", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, chave: ch() };
+    const sessao = (await abrir(caixa, await novoTerminal(), { "5000": 1 })).sessao!.id;
+    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 100, motivo: "Teste", autorizacao: sup, chave: ch() }))).message).toMatch(/número do envelope/);
+    // Maior do que a gaveta: não recusa (a recusa contaria ao operador quanto há); vira alerta.
+    const num = env();
+    await lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 5001, motivo: "Teste", autorizacao: sup, envelope: num, chave: ch() });
+    const alerta = (await sql<{ natureza: string }>`SELECT natureza FROM aviso WHERE tipo = 'caixa.sangria_alem' AND dados->>'sessaoId' = ${String(sessao)}`.execute(db)).rows;
+    expect(alerta).toEqual([{ natureza: "alerta" }]);
+    // Envelope repetido (mesmo número, maiúscula ou minúscula) é recusado.
+    expect((await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 1, motivo: "Teste", autorizacao: sup, envelope: num.toLowerCase(), chave: ch() }))).message).toMatch(/envelope já foi usado/);
+    // Suprimento não tem envelope.
+    await lancarMovimentoDoCaixa(db, caixa, { tipo: "suprimento", valorCentavos: 10000, motivo: "Troco", autorizacao: sup, chave: ch() });
+    const d = { tipo: "sangria", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, envelope: env(), chave: ch() };
     await Promise.all([lancarMovimentoDoCaixa(db, caixa, d), lancarMovimentoDoCaixa(db, caixa, d)]);
     const s = await situacaoDoCaixa(db, caixa);
-    expect(s.sessao!.movimentos).toHaveLength(1);
+    expect(s.sessao!.movimentos).toHaveLength(3);
     // Sem caixa aberto não lança.
     expect((await erroDe(lancarMovimentoDoCaixa(db, await novoCaixa(), { ...d, chave: ch() }))).message).toMatch(/Abra o caixa/);
   });
@@ -177,8 +188,8 @@ describe("fechar o caixa", () => {
     const caixa = await novoCaixa();
     const t = await novoTerminal();
     await abrir(caixa, t, { "5000": 2 });
-    expect((await erroDe(fecharCaixa(db, caixa, { contado: { "5000": 1 }, deixado: { "5000": 2 }, chave: ch() }))).message).toMatch(/troco que fica/);
-    const fim = await fecharCaixa(db, caixa, { contado: { "5000": 3, "1000": 2 }, deixado: { "5000": 1, "1000": 2 }, chave: ch() });
+    expect((await erroDe(fecharCaixa(db, caixa, { contado: { "5000": 1 }, deixado: { "5000": 2 }, envelope: env(), chave: ch() }))).message).toMatch(/troco que fica/);
+    const fim = await fecharCaixa(db, caixa, { contado: { "5000": 3, "1000": 2 }, deixado: { "5000": 1, "1000": 2 }, envelope: env(), chave: ch() });
     expect(Object.keys(fim)).toEqual(["sessaoId"]);
     expect((await situacaoDoCaixa(db, caixa)).sessao).toBeNull();
     // Próxima abertura do terminal: fundo diferente do deixado (R$ 70,00) pede o motivo.
@@ -200,7 +211,7 @@ describe("fechar o caixa", () => {
     expect(a).toEqual(b);
     const s = await abrir(caixa, t, { "1000": 4 });
     expect(s.sessao).not.toBeNull();
-    expect((await erroDe(fecharCaixa(db, await novoCaixa(), { contado: {}, deixado: {}, chave: ch() }))).message).toMatch(/Não há caixa aberto/);
+    expect((await erroDe(fecharCaixa(db, await novoCaixa(), { contado: {}, deixado: {}, envelope: env(), chave: ch() }))).message).toMatch(/Não há caixa aberto/);
   });
 
   it("nada se apaga: a sessão só muda ao fechar, uma vez", async () => {
@@ -209,7 +220,7 @@ describe("fechar o caixa", () => {
     const id = s.sessao!.id;
     await expect(sql`UPDATE caixa_sessao SET fundo_centavos = 1 WHERE id = ${id}`.execute(db)).rejects.toThrow(/só muda uma vez/);
     await expect(sql`DELETE FROM caixa_sessao WHERE id = ${id}`.execute(db)).rejects.toThrow(/não pode ser apagada/);
-    await fecharCaixa(db, caixa, { contado: {}, deixado: {}, chave: ch() });
+    await fecharCaixa(db, caixa, { contado: {}, deixado: {}, envelope: env(), chave: ch() });
     await expect(sql`UPDATE caixa_sessao SET fechada_em = now() WHERE id = ${id}`.execute(db)).rejects.toThrow(/só muda uma vez/);
     await expect(sql`DELETE FROM caixa_fechamento WHERE sessao_id = ${id}`.execute(db)).rejects.toThrow();
     // Fechar por fora, sem a contagem, é recusado pelo banco.
@@ -240,8 +251,8 @@ describe("concorrência, chaves e outra loja", () => {
     const caixa = await novoCaixa();
     const s = await abrir(caixa, await novoTerminal(), { "5000": 1 });
     const [sang, fim] = await Promise.allSettled([
-      lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 1000, motivo: "Cofre", autorizacao: sup, chave: ch() }),
-      fecharCaixa(db, caixa, { contado: { "5000": 1 }, deixado: {}, chave: ch() }),
+      lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 1000, motivo: "Cofre", autorizacao: sup, envelope: env(), chave: ch() }),
+      fecharCaixa(db, caixa, { contado: { "5000": 1 }, deixado: {}, envelope: env(), chave: ch() }),
     ]);
     expect(fim.status).toBe("fulfilled");
     const mov = (await sql<{ em: Date }>`SELECT em FROM caixa_movimento WHERE sessao_id = ${s.sessao!.id}`.execute(db)).rows;
@@ -253,16 +264,15 @@ describe("concorrência, chaves e outra loja", () => {
     }
   });
 
-  it("duas sangrias diferentes ao mesmo tempo não passam do que há na gaveta; a recusada fica na auditoria", async () => {
+  it("duas sangrias ao mesmo tempo além da gaveta: as duas entram e a segunda vira alerta (uma de cada vez)", async () => {
     const caixa = await novoCaixa();
     const s = await abrir(caixa, await novoTerminal(), { "5000": 1 });
     const r = await Promise.allSettled([
-      lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, chave: ch() }),
-      lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, chave: ch() }),
+      lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, envelope: env(), chave: ch() }),
+      lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, envelope: env(), chave: ch() }),
     ]);
-    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
-    const a = await sql<{ n: string }>`SELECT count(*)::text AS n FROM auditoria WHERE acao = 'caixa.operar' AND resultado = 'recusado'
-      AND alvo_id = ${String(s.sessao!.id)} AND detalhes->>'motivo' = 'sangria_maior_que_gaveta'`.execute(db);
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(2);
+    const a = await sql<{ n: string }>`SELECT count(*)::text AS n FROM aviso WHERE tipo = 'caixa.sangria_alem' AND dados->>'sessaoId' = ${String(s.sessao!.id)}`.execute(db);
     expect(a.rows[0]!.n).toBe("1");
   });
 
@@ -288,7 +298,7 @@ describe("concorrência, chaves e outra loja", () => {
     await sql`UPDATE usuario_perfil SET unidade_id = ${outra} WHERE usuario_id = ${u.id}`.execute(db);
     const caixa = await novoCaixa();
     await abrir(caixa, await novoTerminal(), { "5000": 1 });
-    const e = await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 100, motivo: "Cofre", autorizacao: { login, senha: SENHA_DE_TESTE }, chave: ch() }));
+    const e = await erroDe(lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 100, motivo: "Cofre", autorizacao: { login, senha: SENHA_DE_TESTE }, envelope: env(), chave: ch() }));
     expect(e.message).toMatch(/Só o supervisor ou o gerente desta loja/);
   });
 });
@@ -307,7 +317,7 @@ describe("ajustes do caixa", () => {
     const caixa = await novoCaixa();
     await abrir(caixa, t);
     expect((await erroDe(ativarTerminal(db, gerente, { terminalId: t, ativo: false }))).message).toMatch(/caixa aberto/);
-    await fecharCaixa(db, caixa, { contado: {}, deixado: {}, chave: ch() });
+    await fecharCaixa(db, caixa, { contado: {}, deixado: {}, envelope: env(), chave: ch() });
     const aj = await ativarTerminal(db, gerente, { terminalId: t, ativo: false });
     expect(aj.terminais.map((x) => x.id)).not.toContain(t);
     expect((await erroDe(abrir(caixa, t))).message).toMatch(/desativado/);

@@ -12,7 +12,9 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
+import { criarAlerta } from "./avisos";
 import { registrarConferido } from "./caixa";
+import { DINHEIRO, MAX_POR_CEDULA, reais, somarContagem, type EnvelopeDoCofre, type RecontagemDoEnvelope } from "./caixa-comum";
 import type { FechamentoNaLista, FormaDePagamento, RelatorioDoFechamento, SituacaoDoFechamento, TotalPorForma } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { pode } from "./permissoes";
@@ -156,6 +158,9 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
       SELECT c.automatica, c.justificativa, u.nome AS por, c.em FROM caixa_conferencia c LEFT JOIN usuario u ON u.id = c.por
       WHERE c.sessao_id = ${id}`.execute(db)
   ).rows[0];
+  const envelopes = (await lerEnvelopes(db, sql`en.sessao_id = ${id}`))
+    .reverse()
+    .map((e) => ({ numero: e.numero, origem: e.origem, declaradoCentavos: e.valor, recontagem: e.recontagem }));
   await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.fechamentos_ver", resultado: "permitido", alvoTipo: "caixa_sessao", alvoId: id, ip: quem.ip });
   return {
     ...naLista(l),
@@ -171,6 +176,7 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
     estornos: estornos.map((e) => ({ pedidoId: e.pedido_id, forma: e.forma, centavos: e.centavos, motivo: e.motivo, autorizadoPor: e.autorizou, em: e.em.toISOString() })),
     descontos: descontos.map((d) => ({ pedidoId: d.pedido_id, tipo: d.tipo, motivo: d.motivo, autorizadoPor: d.autorizou, em: d.em.toISOString() })),
     movimentos: movimentos.map((m) => ({ tipo: m.tipo, valorCentavos: m.valor, motivo: m.motivo, autorizadoPor: m.autorizou, em: m.em.toISOString() })),
+    envelopes,
     conferencia: conf ? { automatica: conf.automatica, justificativa: conf.justificativa, por: conf.por, em: conf.em.toISOString() } : null,
     podeConferir: !conf && pode(quem.cargoAtivo, "caixa.conferir") && l.operador_id !== quem.usuarioId,
   };
@@ -224,4 +230,154 @@ export async function conferirFechamento(db: Banco, ator: Ator | null, dados: un
     await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.conferir", resultado: "permitido", alvoTipo: "caixa_sessao", alvoId: d.sessaoId, detalhes: { justificativa: d.justificativa }, ip: quem.ip });
   });
   return relatorioDoFechamento(db, ator, { sessaoId: d.sessaoId });
+}
+
+// ---------------------------------------------------------------- cofre e envelopes (E18 parte 2)
+
+type LinhaEnvelope = Omit<EnvelopeDoCofre, "recontagem"> & { valor: number; operadorId: number; porId: number; recontagem: RecontagemDoEnvelope | null };
+
+async function lerEnvelopes(db: Banco, filtro: ReturnType<typeof sql>): Promise<LinhaEnvelope[]> {
+  const r = await sql<{
+    id: number;
+    numero: string;
+    origem: "sangria" | "fechamento";
+    sessao_id: number;
+    terminal: string;
+    operador: string;
+    operador_id: number;
+    por_id: number;
+    em: Date;
+    valor: number;
+    encontrado: boolean | null;
+    contado: number | null;
+    diferenca: number | null;
+    observacao: string | null;
+    recontou: string | null;
+    recontado_em: Date | null;
+  }>`
+    SELECT en.id, en.numero, en.origem, en.sessao_id, t.nome AS terminal, u.nome AS operador, s.operador_id, en.por AS por_id, en.em,
+      en.valor_centavos AS valor, r.encontrado, r.contado_centavos AS contado, r.diferenca_centavos AS diferenca, r.observacao,
+      ur.nome AS recontou, r.em AS recontado_em
+    FROM caixa_envelope en
+    JOIN caixa_sessao s ON s.id = en.sessao_id
+    JOIN caixa_terminal t ON t.id = s.terminal_id
+    JOIN usuario u ON u.id = s.operador_id
+    LEFT JOIN caixa_envelope_recontagem r ON r.envelope_id = en.id
+    LEFT JOIN usuario ur ON ur.id = r.por
+    WHERE ${filtro} ORDER BY en.em DESC, en.id DESC LIMIT 200`.execute(db);
+  return r.rows.map((x) => ({
+    id: x.id,
+    numero: x.numero,
+    origem: x.origem,
+    sessaoId: x.sessao_id,
+    terminal: x.terminal,
+    operador: x.operador,
+    operadorId: x.operador_id,
+    porId: x.por_id,
+    em: x.em.toISOString(),
+    valor: x.valor,
+    recontagem:
+      x.encontrado === null
+        ? null
+        : {
+            encontrado: x.encontrado,
+            declaradoCentavos: x.valor,
+            contadoCentavos: x.contado!,
+            diferencaCentavos: x.diferenca!,
+            observacao: x.observacao,
+            por: x.recontou!,
+            em: x.recontado_em!.toISOString(),
+          },
+  }));
+}
+
+/** Sem a recontagem, o envelope vai sem valor: o gerente conta sem saber quanto deveria ter. */
+const paraOCofre = (e: LinhaEnvelope): EnvelopeDoCofre => ({
+  id: e.id,
+  numero: e.numero,
+  origem: e.origem,
+  sessaoId: e.sessaoId,
+  terminal: e.terminal,
+  operador: e.operador,
+  em: e.em,
+  recontagem: e.recontagem,
+});
+
+/** Envelopes da loja: os que esperam a recontagem (mais antigos primeiro) ou todos. */
+export async function listarEnvelopes(db: Banco, ator: Ator | null, filtro: unknown = {}): Promise<EnvelopeDoCofre[]> {
+  const quem = await daUnidade(db, ator, "caixa.fechamentos_ver");
+  const p = z.object({ situacao: z.enum(["para_recontar", "todos"]).default("para_recontar") }).strict().safeParse(filtro);
+  if (!p.success) throw new ErroDeRegra("dados_invalidos", "Filtro inválido.");
+  const pendentes = p.data.situacao === "para_recontar";
+  const lista = await lerEnvelopes(db, pendentes ? sql`en.unidade_id = ${quem.unidadeId} AND r.envelope_id IS NULL` : sql`en.unidade_id = ${quem.unidadeId}`);
+  return (pendentes ? lista.reverse() : lista).map(paraOCofre);
+}
+
+const esquemaRecontar = z
+  .object({
+    envelopeId: z.number({ error: "Envelope inválido." }).int().positive().max(MAIOR_ID),
+    encontrado: z.boolean({ error: "Diga se o envelope foi encontrado." }),
+    contado: z
+      .record(z.string(), z.number({ error: "Quantidade inválida." }).int("Quantidade inválida.").min(0, "Quantidade inválida.").max(MAX_POR_CEDULA, "Quantidade grande demais."))
+      .refine((c) => Object.keys(c).every((k) => (DINHEIRO as readonly number[]).some((v) => String(v) === k)), "Use só cédulas e moedas do real."),
+    observacao: z
+      .string()
+      .transform((v) => v.trim())
+      .pipe(z.string().refine((v) => v === "" || ([...v].length >= 3 && [...v].length <= 500 && !/\p{Cc}/u.test(v)), "Observação: de 3 a 500 letras."))
+      .optional(),
+  })
+  .strict();
+
+/**
+ * O gerente reconta um envelope às cegas (ou diz que não o encontrou). Gravado, o sistema mostra o valor
+ * declarado e a diferença. Diferença ou envelope sumido pedem observação e alertam gerente, dono e
+ * administrador. Quem fez a sangria ou fechou o caixa não reconta. Uma recontagem por envelope.
+ */
+export async function recontarEnvelope(db: Banco, ator: Ator | null, dados: unknown): Promise<EnvelopeDoCofre> {
+  const quem = await daUnidade(db, ator, "caixa.conferir");
+  const p = esquemaRecontar.safeParse(dados);
+  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
+  const d = p.data;
+  const detalhe = d.encontrado ? Object.fromEntries(Object.entries(d.contado).filter(([, q]) => q > 0)) : {};
+  const contado = somarContagem(detalhe);
+  if (contado > 100_000_000) throw new ErroDeRegra("dados_invalidos", "Valor contado grande demais.");
+  const observacao = d.observacao || null;
+  await db.transaction().execute(async (trx) => {
+    // Trava o envelope antes de ler: duas recontagens ao mesmo tempo viram uma só.
+    await sql`SELECT 1 FROM caixa_envelope WHERE id = ${d.envelopeId} FOR UPDATE`.execute(trx);
+    const e = (await lerEnvelopes(trx, sql`en.id = ${d.envelopeId} AND en.unidade_id = ${quem.unidadeId}`))[0];
+    if (!e) throw new ErroDeRegra("nao_encontrado", "Envelope não encontrado.");
+    if (e.operadorId === quem.usuarioId || e.porId === quem.usuarioId) {
+      // Na conexão de fora (não na transação): a recusa fica registrada mesmo com o desfazer.
+      await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.conferir", resultado: "recusado", alvoTipo: "caixa_envelope", alvoId: e.id, detalhes: { motivo: "proprio_envelope" }, ip: quem.ip });
+      throw new ErroDeRegra("sem_permissao", "Quem fechou o caixa não reconta o próprio envelope.");
+    }
+    if (e.recontagem) throw new ErroDeRegra("conflito", "Este envelope já foi recontado.");
+    const diferenca = contado - e.valor;
+    // A mensagem não diz o valor: só que não bateu (o gerente conta de novo ou explica).
+    if (diferenca !== 0 && !observacao) throw new ErroDeRegra("dados_invalidos", "A contagem não bate com o envelope. Conte de novo; se continuar, escreva a observação.");
+    await sql`INSERT INTO caixa_envelope_recontagem (envelope_id, encontrado, contado_centavos, contado_detalhe, diferenca_centavos, observacao, por)
+      VALUES (${e.id}, ${d.encontrado}, ${contado}, ${JSON.stringify(detalhe)}::jsonb, ${diferenca}, ${observacao}, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "caixa.conferir",
+      resultado: "permitido",
+      alvoTipo: "caixa_envelope",
+      alvoId: e.id,
+      detalhes: { encontrado: d.encontrado, contadoCentavos: contado, diferencaCentavos: diferenca },
+      ip: quem.ip,
+    });
+    if (diferenca !== 0)
+      await criarAlerta(trx, {
+        unidadeId: quem.unidadeId,
+        paraCargos: ["gerente_geral", "dono", "administrador"],
+        tipo: "caixa.envelope",
+        prioridade: "urgente",
+        texto: d.encontrado
+          ? `Envelope ${e.numero} (${e.terminal}, ${e.operador}) recontado por ${quem.nome} com ${diferenca > 0 ? "sobra" : "falta"} de ${reais(Math.abs(diferenca))}.`
+          : `Envelope ${e.numero} (${e.terminal}, ${e.operador}) não foi encontrado no cofre por ${quem.nome}.`,
+        dados: { envelopeId: e.id, sessaoId: e.sessaoId },
+      });
+  });
+  return paraOCofre((await lerEnvelopes(db, sql`en.id = ${d.envelopeId}`))[0]!);
 }

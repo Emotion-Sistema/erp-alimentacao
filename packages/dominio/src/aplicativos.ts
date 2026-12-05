@@ -317,6 +317,13 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "dinheiro",
       },
       {
+        // Cofre (E18 parte 2): envelopes das sangrias e dos fechamentos para o gerente recontar às cegas.
+        caminho: "/cofre",
+        texto: "Cofre",
+        acao: "auditoria.ver",
+        icone: "dinheiro",
+      },
+      {
         caminho: "/ajustes-do-caixa",
         texto: "Ajustes do caixa",
         curto: "Caixa",

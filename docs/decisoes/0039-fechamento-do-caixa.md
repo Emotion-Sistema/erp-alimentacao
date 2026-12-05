@@ -59,12 +59,21 @@ O trabalho é dividido em quatro partes, um PR cada.
    alertas (nada se apaga).
 11. **Pix e cartão** aparecem no relatório como o sistema registrou, por forma e bandeira. A conferência com o provedor vem com as integrações (E19 e a maquininha), porque o caixa não os conta.
 
+### Parte 2: cofre e envelopes (migração 0049)
+12. **Envelope numerado.**
+    - Cada sangria pede o número do envelope, que vem impresso nele.
+    - No fechamento, o dinheiro que não fica de troco vai num envelope; o número é obrigatório se houver dinheiro.
+    - O número não se repete na loja (maiúscula ou minúscula contam igual): envelope reaproveitado é recusado.
+13. **Sangria além do esperado não é mais recusada.** A recusa contava ao operador quanto havia na gaveta, como apontou a revisão da parte 1. Agora a sangria entra, com envelope, e vira alerta urgente para gerente, dono e administrador.
+14. **Cofre** (Gestão → Cofre).
+    - A tela lista os envelopes "Para recontar", mais antigos primeiro e sem o valor.
+    - O gerente (`caixa.conferir`, nunca quem fez a sangria ou fechou o caixa) conta cédula por cédula ou marca "não está no cofre". Só depois de gravar ele vê o valor declarado e a diferença.
+    - Diferença pede observação, e a recusa não diz o valor. Diferença e envelope sumido alertam gerente, dono e administrador.
+    - Cada envelope é recontado uma vez só, e nada se apaga. O banco confere a conta da diferença e recusa o operador.
+    - O relatório do fechamento mostra os envelopes.
+15. **Limite conhecido.** O relatório do fechamento, que o gerente também vê, traz os valores declarados. A recontagem é cega na tela do Cofre, mas não para quem abrir o relatório antes.
+
 ### Partes seguintes (planejadas)
-- **Parte 2, cofre e envelopes:**
-  - cada sangria e o dinheiro do fechamento vão num envelope numerado;
-  - o gerente reconta às cegas quando passar na loja;
-  - o sistema compara esperado, primeira contagem e recontagem;
-  - alerta de envelope faltando ou com diferença.
 - **Parte 3, autorizações e alertas:**
   - **Autorizações pelo celular do gerente:** o pedido de autorização chega ao aplicativo do gerente com o botão Aprovar, porque o supervisor no caixa não autoriza a si mesmo.
   - **Alertas de padrão:**

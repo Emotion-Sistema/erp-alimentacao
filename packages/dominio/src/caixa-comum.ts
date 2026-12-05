@@ -358,6 +358,31 @@ export type RelatorioDoFechamento = FechamentoNaLista & {
   descontos: { pedidoId: number; tipo: string; motivo: string; autorizadoPor: string; em: string }[];
   movimentos: { tipo: "sangria" | "suprimento"; valorCentavos: number; motivo: string; autorizadoPor: string; em: string }[];
   conferencia: { automatica: boolean; justificativa: string | null; por: string | null; em: string } | null;
+  /** Envelopes deste caixa (sangrias e fechamento), com o valor declarado e a recontagem do gerente. */
+  envelopes: { numero: string; origem: "sangria" | "fechamento"; declaradoCentavos: number; recontagem: RecontagemDoEnvelope | null }[];
   /** Quem está vendo pode conferir este (tem a ação, não é o operador e ele espera conferência). */
   podeConferir: boolean;
+};
+
+// ---------------------------------------------------------------- cofre e envelopes (E18 parte 2)
+
+/** Envelope na lista do cofre. O valor só aparece depois da recontagem (o gerente conta às cegas). */
+export type EnvelopeDoCofre = {
+  id: number;
+  numero: string;
+  origem: "sangria" | "fechamento";
+  sessaoId: number;
+  terminal: string;
+  operador: string;
+  em: string;
+  recontagem: RecontagemDoEnvelope | null;
+};
+export type RecontagemDoEnvelope = {
+  encontrado: boolean;
+  declaradoCentavos: number;
+  contadoCentavos: number;
+  diferencaCentavos: number;
+  observacao: string | null;
+  por: string;
+  em: string;
 };

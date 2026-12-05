@@ -254,6 +254,7 @@ function JanelaDoMovimento({
   const [sujo, setSujo] = useState(false);
   const [valor, setValor] = useState("");
   const [motivo, setMotivo] = useState("");
+  const [envelope, setEnvelope] = useState("");
   const [login, setLogin] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
@@ -271,6 +272,7 @@ function JanelaDoMovimento({
       tipo,
       valorCentavos: centavos,
       motivo,
+      ...(tipo === "sangria" ? { envelope } : {}),
       autorizacao: { login, senha },
       chave,
     });
@@ -307,6 +309,19 @@ function JanelaDoMovimento({
           onChange={(e) => setMotivo(e.target.value)}
           data-testid="motivo"
         />
+        {tipo === "sangria" && (
+          <Campo
+            rotulo="Número do envelope"
+            explicacao="O dinheiro vai num envelope novo, lacrado, para o cofre. Digite o número impresso nele."
+            exemplo="A0153"
+            required
+            maxLength={20}
+            autoComplete="off"
+            value={envelope}
+            onChange={(e) => setEnvelope(e.target.value)}
+            data-testid="envelope"
+          />
+        )}
         <fieldset className="cx-autoriza">
           <legend>Quem autoriza (supervisor ou gerente)</legend>
           <Campo
@@ -356,6 +371,7 @@ function JanelaDeFechar({ aoFechar, aoFechado }: { aoFechar: () => void; aoFecha
   const [sujo, setSujo] = useState(false);
   const [contado, setContado] = useState<Quantidades>({});
   const [deixado, setDeixado] = useState<Quantidades>({});
+  const [envelope, setEnvelope] = useState("");
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   const [chave, setChave] = useState(() => novaChave("caixa-fechar"));
@@ -367,7 +383,7 @@ function JanelaDeFechar({ aoFechar, aoFechado }: { aoFechar: () => void; aoFecha
     const d = contagemParaEnviar(deixado);
     if (!c || !d) return setErro("Digite só números inteiros na contagem (de 0 a 9999).");
     setGravando(true);
-    const r = await chamarComRepeticao<{ sessaoId: number }>("/api/caixa/fechar", { contado: c, deixado: d, chave });
+    const r = await chamarComRepeticao<{ sessaoId: number }>("/api/caixa/fechar", { contado: c, deixado: d, ...(envelope.trim() ? { envelope } : {}), chave });
     setGravando(false);
     if (!r.ok) {
       setChave(novaChave("caixa-fechar"));
@@ -386,6 +402,16 @@ function JanelaDeFechar({ aoFechar, aoFechado }: { aoFechar: () => void; aoFecha
             { titulo: "Contei", valores: contado, aoMudar: setContado, testid: "contado" },
             { titulo: "Fica de troco", valores: deixado, aoMudar: setDeixado, testid: "deixado" },
           ]}
+        />
+        <Campo
+          rotulo="Número do envelope do cofre"
+          explicacao="O dinheiro que não fica de troco vai num envelope novo, lacrado, para o cofre. O gerente reconta depois."
+          exemplo="A0154"
+          maxLength={20}
+          autoComplete="off"
+          value={envelope}
+          onChange={(e) => setEnvelope(e.target.value)}
+          data-testid="envelope-fechar"
         />
         {erro && <Aviso tipo="perigo">{erro}</Aviso>}
         <div className="cadastros__botoes">

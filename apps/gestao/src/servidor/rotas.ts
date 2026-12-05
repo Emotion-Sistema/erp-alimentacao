@@ -159,7 +159,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import QRCode from "qrcode";
-import { conferirFechamento, listarFechamentos, relatorioDoFechamento } from "@erp/dominio";
+import { conferirFechamento, listarEnvelopes, listarFechamentos, recontarEnvelope, relatorioDoFechamento } from "@erp/dominio";
 import { aplicarDescontoFuncionario, extratoDoFuncionario, meuExtrato, mudarDescontoDoFuncionario, quitarContaDoFuncionario, relatorioDeConsumo, verDescontoDoFuncionario } from "@erp/dominio";
 import { aplicarDesconto, dividirConta, estornarPagamento, painelDeContas, pedirConta, quitarSemValor, receberPagamento, verConta } from "@erp/dominio";
 import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimentoDoCaixa, lerAjustesDoCaixa, salvarAjustesDoCaixa, situacaoDoCaixa } from "@erp/dominio";
@@ -954,4 +954,8 @@ export const verRelatorioDoFechamento = seguro(async (req) => {
   return json(await relatorioDoFechamento(obterBanco(), await ator(req), { sessaoId: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
 });
 export const conferirOFechamento = seguro(async (req) => json(await conferirFechamento(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+export const verEnvelopesDoCofre = seguro(async (req) =>
+  json(await listarEnvelopes(obterBanco(), await ator(req), { situacao: new URL(req.url).searchParams.get("situacao") ?? "para_recontar" })),
+);
+export const recontarOEnvelope = seguro(async (req) => json(await recontarEnvelope(obterBanco(), await ator(req), await corpoJsonLimitado(req, 4096, "Dados inválidos."))));
 export const verConsumoDosFuncionarios = seguro(async (req) => json(await relatorioDeConsumo(obterBanco(), await ator(req), { mes: new URL(req.url).searchParams.get("mes") ?? "" })));

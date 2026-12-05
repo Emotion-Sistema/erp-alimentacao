@@ -9,6 +9,9 @@
  *   senha dele, outra pessoa que não o operador). Nada se apaga.
  * - Gaveta acima do limite da casa: a tela sugere sangria, sem mostrar quanto deveria haver (o
  *   fechamento é às cegas).
+ * - Cofre (E18 parte 2): cada sangria e o dinheiro que sai no fechamento vão num envelope numerado; o
+ *   gerente reconta depois (caixa-fechamento.ts). Sangria maior do que o esperado não é recusada (a
+ *   recusa contaria ao operador quanto há): entra e vira alerta para o gerente.
  * - Fechar: o operador conta o dinheiro sem ver o esperado e diz o que fica de troco. Na mesma
  *   transação o sistema grava a apuração (esperado e diferença, E18): dentro da tolerância fica conferido
  *   sozinho; acima, espera o gerente e vai um alerta para gerente, dono e administrador
@@ -55,6 +58,10 @@ const contagem = z
     error: "Contagem inválida.",
   })
   .refine((c) => Object.keys(c).every((k) => (DINHEIRO as readonly number[]).some((v) => String(v) === k)), "Use só cédulas e moedas do real.");
+const envelope = z
+  .string({ error: "Número do envelope inválido." })
+  .transform((s) => s.trim())
+  .pipe(z.string().regex(/^[0-9A-Za-z-]{1,20}$/, "Número do envelope: só letras, números e traço (até 20)."));
 const autorizacao = z.object({ login: z.string(), senha: z.string() }, { error: "Autorização em formato inválido." }).strict();
 
 /** Contagem só com o que tem quantidade (o banco guarda assim). */
@@ -346,10 +353,12 @@ const esquemaMovimento = z
     tipo: z.enum(["sangria", "suprimento"], { error: "Escolha: sangria ou suprimento." }),
     valorCentavos: z.number({ error: "Valor inválido." }).int("Valor inválido.").min(1, "Informe o valor.").max(MAX_CENTAVOS, "Valor grande demais."),
     motivo: texto("Motivo", 3, 200),
+    envelope: envelope.optional(),
     autorizacao,
     chave,
   })
-  .strict();
+  .strict()
+  .refine((d) => d.tipo !== "sangria" || d.envelope, { message: "Diga o número do envelope da sangria." });
 
 /** Quem autoriza: supervisor ou gerente geral da loja, com login e senha, e não o próprio operador. */
 export async function conferirQuemAutoriza(
@@ -388,49 +397,65 @@ export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados
     return situacaoDoCaixa(db, ator);
   }
   const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: d.tipo, valorCentavos: d.valorCentavos }, { tipo: "caixa_sessao", id: aberta.id });
-  const recusada = await db.transaction().execute(async (trx) => {
+  await db.transaction().execute(async (trx) => {
     // Trava a sessão: uma sangria não cruza com outra nem com o fechamento.
     const s = (await sql<{ fechada_em: Date | null }>`SELECT fechada_em FROM caixa_sessao WHERE id = ${aberta.id} FOR UPDATE`.execute(trx)).rows[0]!;
     const junto = (await sql<{ por: number }>`SELECT por FROM caixa_movimento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
     if (junto) {
       if (junto.por !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
-      return false;
+      return;
     }
     if (s.fechada_em) throw new ErroDeRegra("conflito", "Este caixa já foi fechado.");
-    if (d.tipo === "sangria" && d.valorCentavos > (await dinheiroEsperado(trx, aberta.id))) return true;
+    const alem = d.tipo === "sangria" && d.valorCentavos > (await dinheiroEsperado(trx, aberta.id));
     const m = await sql<{ id: number }>`
       INSERT INTO caixa_movimento (sessao_id, tipo, valor_centavos, motivo, autorizado_por, chave, por)
       VALUES (${aberta.id}, ${d.tipo}, ${d.valorCentavos}, ${d.motivo}, ${autorizou.id}, ${d.chave}, ${quem.usuarioId}) RETURNING id`.execute(trx);
+    if (d.tipo === "sangria")
+      await sql`INSERT INTO caixa_envelope (unidade_id, numero, sessao_id, origem, movimento_id, valor_centavos, por)
+        VALUES (${quem.unidadeId}, ${d.envelope!}, ${aberta.id}, 'sangria', ${m.rows[0]!.id}, ${d.valorCentavos}, ${quem.usuarioId})`.execute(trx);
+    if (alem) await alertarSangriaAlem(trx, aberta.id, quem.unidadeId, d.valorCentavos, d.envelope!);
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "caixa.operar",
       resultado: "permitido",
       alvoTipo: "caixa_movimento",
       alvoId: m.rows[0]!.id,
-      detalhes: { operacao: d.tipo, sessaoId: aberta.id, valorCentavos: d.valorCentavos, motivo: d.motivo, autorizadoPor: autorizou.id },
+      detalhes: { operacao: d.tipo, sessaoId: aberta.id, valorCentavos: d.valorCentavos, motivo: d.motivo, autorizadoPor: autorizou.id, envelope: d.envelope ?? null, alemDoEsperado: alem },
       ip: quem.ip,
     });
-    return false;
+  }).catch((e: unknown) => {
+    throw envelopeRepetido(e);
   });
-  if (recusada) {
-    // Sinal de desvio (RC-13 §6): fica na auditoria mesmo recusada.
-    await auditar(db, {
-      usuarioId: quem.usuarioId,
-      acao: "caixa.operar",
-      resultado: "recusado",
-      alvoTipo: "caixa_sessao",
-      alvoId: aberta.id,
-      detalhes: { operacao: d.tipo, motivo: "sangria_maior_que_gaveta", valorCentavos: d.valorCentavos, autorizadoPor: autorizou.id },
-      ip: quem.ip,
-    });
-    throw new ErroDeRegra("conflito", "A sangria é maior do que o dinheiro que deveria estar na gaveta. Confira o valor.");
-  }
   return situacaoDoCaixa(db, ator);
+}
+
+/** Número de envelope já usado na loja vira mensagem para o operador. */
+function envelopeRepetido(e: unknown): unknown {
+  const pg = e as { code?: string; constraint?: string };
+  if (pg.code === "23505" && pg.constraint === "caixa_envelope_numero")
+    return new ErroDeRegra("conflito", "Este número de envelope já foi usado. Pegue um envelope novo.");
+  return e;
+}
+
+/** Sangria maior do que o esperado: entra (o operador não descobre o esperado) e o gerente é alertado. */
+async function alertarSangriaAlem(trx: Banco, sessaoId: number, unidadeId: number, valor: number, numero: string) {
+  const s = (
+    await sql<{ terminal: string; operador: string }>`SELECT t.nome AS terminal, u.nome AS operador FROM caixa_sessao s
+      JOIN caixa_terminal t ON t.id = s.terminal_id JOIN usuario u ON u.id = s.operador_id WHERE s.id = ${sessaoId}`.execute(trx)
+  ).rows[0]!;
+  await criarAlerta(trx, {
+    unidadeId,
+    paraCargos: ["gerente_geral", "dono", "administrador"],
+    tipo: "caixa.sangria_alem",
+    prioridade: "urgente",
+    texto: `Sangria de ${reais(valor)} (envelope ${numero}) no ${s.terminal} (${s.operador}) maior do que o dinheiro esperado na gaveta. Reconte o envelope no Cofre.`,
+    dados: { sessaoId, envelope: numero },
+  });
 }
 
 // ---------------------------------------------------------------- fechar
 
-const esquemaFechar = z.object({ contado: contagem, deixado: contagem, chave }).strict();
+const esquemaFechar = z.object({ contado: contagem, deixado: contagem, envelope: envelope.optional(), chave }).strict();
 
 /** Evento único para o financeiro (E21) quando o fechamento fica conferido (RC-13 critério 6). */
 export async function registrarConferido(trx: Banco, sessaoId: number): Promise<void> {
@@ -481,6 +506,7 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
   const contado = somarContagem(d.contado);
   const deixado = somarContagem(d.deixado);
   if (contado > MAX_CENTAVOS) throw new ErroDeRegra("dados_invalidos", "Valor contado grande demais.");
+  if (contado > deixado && !d.envelope) throw new ErroDeRegra("dados_invalidos", "Diga o número do envelope em que vai o dinheiro para o cofre.");
   const repetido = (await sql<{ sessao_id: number; por: number }>`SELECT sessao_id, por FROM caixa_fechamento WHERE chave = ${d.chave}`.execute(db)).rows[0];
   if (repetido) {
     if (repetido.por !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
@@ -499,6 +525,9 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
     if (s.fechada_em) throw new ErroDeRegra("conflito", "Este caixa já foi fechado.");
     await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
       VALUES (${aberta.id}, ${contado}, ${JSON.stringify(limpa(d.contado))}::jsonb, ${deixado}, ${JSON.stringify(limpa(d.deixado))}::jsonb, ${d.chave}, ${quem.usuarioId})`.execute(trx);
+    if (contado > deixado)
+      await sql`INSERT INTO caixa_envelope (unidade_id, numero, sessao_id, origem, valor_centavos, por)
+        VALUES (${quem.unidadeId}, ${d.envelope!}, ${aberta.id}, 'fechamento', ${contado - deixado}, ${quem.usuarioId})`.execute(trx);
     await sql`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE id = ${aberta.id}`.execute(trx);
     await apurarFechamento(trx, aberta.id, quem.unidadeId, contado);
     await auditar(trx, {
@@ -507,9 +536,11 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
       resultado: "permitido",
       alvoTipo: "caixa_sessao",
       alvoId: aberta.id,
-      detalhes: { operacao: "fechar", contadoCentavos: contado, deixadoCentavos: deixado },
+      detalhes: { operacao: "fechar", contadoCentavos: contado, deixadoCentavos: deixado, envelope: contado > deixado ? d.envelope : null },
       ip: quem.ip,
     });
     return { sessaoId: aberta.id };
+  }).catch((e: unknown) => {
+    throw envelopeRepetido(e);
   });
 }
