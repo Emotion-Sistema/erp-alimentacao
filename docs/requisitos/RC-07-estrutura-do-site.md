@@ -134,8 +134,77 @@ resto do sistema (produção só com cadastros e site) ou esperar a E23 completa
 | Autorização da franqueadora para a página 60 Sabores | responsável | falta |
 
 ## 10. Decisões que faltam (do responsável)
-1. Quais possibilidades P1 a P12 entram.
+1. ~~Quais possibilidades P1 a P12 entram.~~ **Todas, em 05/12/2026.**
 2. Site no ar antes do resto do sistema ou junto (seção 8).
 3. Foto com IA: mostrar o selo "Imagem ilustrativa" (P6)?
 4. "Mais pedidos" (P1) pode aparecer, mesmo sem números?
 5. Quando começar a construir (e em qual ordem com o delivery).
+
+## 11. Cardápio fácil de achar e pedido pelo site (ideia nº 17, 05/12/2026)
+Pedido do responsável: **"quero um fácil acesso ao cardápio ou um subdomínio para o cardápio, pois
+deverá ser possível fazer pedido pelo site também. Não temos limites aqui, quero o mais completo."**
+Respostas anteriores: P1 a P12 **todas aprovadas** (05/12/2026).
+
+### 11.1 Um cardápio só, para ver e para pedir
+O cardápio do site e o do delivery são **a mesma página**. Hoje ela mostra os produtos; quando o
+delivery próprio (E26 a E29) estiver pronto, os mesmos produtos ganham o botão **Adicionar** e o
+carrinho aparece, sem trocar de site nem de cardápio. Por isso o cardápio da E25.2 é construído já
+como parte da `loja` (o aplicativo que faz pedido, mesa e conta do cliente), e o site o mostra no
+mesmo domínio.
+
+### 11.2 Endereços (recomendação)
+| Endereço | Para quê |
+|---|---|
+| **`emotionjf.com.br/cardapio`** | O cardápio principal, para ver e pedir. É o link que vai no Instagram, no Google, nas embalagens e nos QR Codes |
+| `emotionjf.com.br/pedir` | Atalho curto para falar ("peça em emotionjf.com.br/pedir"); abre o cardápio já no modo de pedido |
+| `cardapio.emotionjf.com.br` e `pedir.emotionjf.com.br` | Também funcionam: levam ao endereço principal (quem digitar qualquer um chega) |
+| `emotionjf.com.br/mesa/<código>` | A comanda pela mesa (RC-20), que já existe |
+| `emotionjf.com.br/conta` | Conta do cliente e Clube (RC-21) |
+
+Por que tudo no mesmo domínio em vez de um subdomínio separado: o cliente entra uma vez só (a conta
+vale no site, no pedido e na mesa), o Google junta a força do site e do cardápio, e é um endereço
+só para divulgar. Os subdomínios existem só como atalho.
+
+### 11.3 Preço (decisão nova)
+O cardápio é sem preço (18/11/2026), mas **quem pede precisa ver o preço**. Proposta: o preço
+aparece no cardápio assim que o pedido pelo site estiver ligado (antes disso continua sem preço).
+Alternativa: sem preço até a pessoa tocar em "Fazer pedido". **Responsável decide.**
+
+### 11.4 Para ser o mais completo (O1 a O24, propostas)
+| # | O quê | Como fica no dia a dia | Entra em |
+|---|---|---|---|
+| O1 | **Formas de receber:** entrega, retirada no balcão, comer no local (mesa por QR, pronto), agendado | O cliente escolhe na primeira tela | E26 |
+| O2 | **Pedido agendado** (hoje mais tarde ou outro dia) e pedido feito com a loja fechada vira agendado para a abertura | Almoço de amanhã pedido hoje à noite | E26 |
+| O3 | **Cafeteria Express:** pede pelo celular e retira no balcão sem fila (combina com o "Express" da marca) | Café pronto quando a pessoa chega | E26 |
+| O4 | **"Estou chegando"** na retirada: a cozinha embala no tempo certo | Nada esfria esperando | E28 |
+| O5 | **Retirar no carro:** placa e cor do carro, o atendente leva | Para quem não quer estacionar | E28 |
+| O6 | **Pedido em grupo:** link do carrinho compartilhado, cada um põe o seu e paga a sua parte (reaproveita a comanda da mesa, RC-20) | Escritório pede junto | depois da E27 |
+| O7 | **Tamanhos, adicionais, combos e observação** por item | Igual ao balcão | E26 |
+| O8 | **Filtro por alergênico** ("sem glúten", "sem leite") e "acabou por hoje" | Escolha segura | E25.2 / E26 |
+| O9 | **Endereço por CEP**, ponto no mapa, complemento e referência; vários endereços na conta | Motoboy acha de primeira | E26 |
+| O10 | **Área e taxa por bairro ou distância**, pedido mínimo, frete grátis acima de um valor (configurável) | Calculado no servidor | E26 |
+| O11 | **Pagamento:** Pix e cartão online; pagar na entrega (dinheiro com troco ou cartão), se a casa quiser; carteiras do celular só se o provedor oferecer | Sem cobrar errado | E27 (provedor a escolher) |
+| O12 | **Desconto de funcionário, cupom, Clube e vale-presente** no mesmo pedido (vale o maior desconto, RC-13) | Regra única | E26, RC-21, S11 |
+| O13 | **Gorjeta opcional para o entregador**, repassada na prestação de contas (RC-14) | Transparente | E29 |
+| O14 | **Acompanhamento ao vivo** com etapas, previsão pela fila real e "saiu para entrega" | Menos ligação "cadê meu pedido" | E28 |
+| O15 | **Notificações no celular** (avisos do navegador, sem custo) a cada etapa | O cliente não precisa ficar olhando | E28 |
+| O16 | **Código de entrega** de 4 dígitos | Acaba o "não recebi" | E29 |
+| O17 | **"Algo errado?"** dentro do pedido: motivo, foto, resposta do gerente, estorno ou cortesia registrados | Problema resolvido com rastro | depois da E28 |
+| O18 | **Avaliação do pedido e de cada item** (liga ao S8) | Qualidade medida por prato | depois da E28 |
+| O19 | **"Pedir de novo", favoritos e carrinho salvo** na conta | Pedido em 2 toques | E26 / RC-21 |
+| O20 | **"Combina com"** (P2) e bebida sugerida no carrinho | Ticket maior sem forçar | E26 |
+| O21 | **A loja controla a demanda:** pausar, aumentar o prazo, limite de pedidos por faixa de horário, tirar um item só do delivery | Cozinha nunca afoga | E26 |
+| O22 | **Botão "Pedir on-line" no perfil do Google** e link na bio do Instagram apontando para o cardápio | Cliente pede de onde já está | 👉 responsável, após E26 |
+| O23 | **Proteção contra fraude:** primeiro pedido com limite, pagar na entrega só para quem já pediu, telefone ou e-mail confirmado | Sem pedido falso | E26 / E27 |
+| O24 | **Pedido de empresa:** CNPJ, data marcada, nota em nome da empresa e, se for convênio, na fatura do mês (S9) | Empresas pedem pelo site | depois da E21 e da E27 |
+
+Já previstos no RC-08 e no RC-21 (não repetidos acima): pagamento confirmado antes da cozinha,
+reserva de estoque, um pedido = uma cobrança = uma baixa, estorno automático, aplicativo instalável,
+conta do cliente com CPF protegido e Clube.
+
+### 11.5 Dependências para o pedido pelo site funcionar
+1. E19 (Pix integrado) e escolha do provedor de pagamento com conta de testes (👉 responsável).
+2. E20 (nota fiscal) para emitir a nota do pedido online.
+3. E26 a E29 (loja online, pagamento, acompanhamento, entregas) e RC-21 (conta do cliente).
+4. Área de entrega, taxa e regras do motoboy (pendências do roteiro).
+Até lá, o cardápio do site funciona só para ver, com os botões iFood e WhatsApp.

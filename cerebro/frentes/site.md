@@ -37,3 +37,4 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
 - 05/12/2026: frente aberta; endereço de teste `https://site.187-53-114-38.sslip.io` (homologação já sobe o app `site`).
   Domínio ainda não comprado: não bloqueia a construção, só a ida ao ar.
 - 05/12/2026: estrutura completa escrita (mapa do site, ligações, CMS, telas, possibilidades P1 a P12, inventário de conteúdo, decisões que faltam).
+- 05/12/2026: P1 a P12 aprovadas (na agenda). Ideia nº 17: cardápio único para ver e pedir em `emotionjf.com.br/cardapio`, propostas O1 a O24 (estrutura seção 11); aguarda decisão do preço e das O1 a O24.

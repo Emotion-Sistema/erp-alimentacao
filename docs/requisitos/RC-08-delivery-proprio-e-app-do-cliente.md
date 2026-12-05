@@ -37,6 +37,11 @@ Não há um segundo sistema. O pedido online entra no mesmo fluxo do RC-01.
 - **Dados pessoais mínimos**, com consentimento, e exclusão a pedido.
 - Emissão fiscal do pedido segue o RC-06.
 
+## Pedido pelo site (05/12/2026)
+O cardápio do site e o do delivery são a mesma página, em `emotionjf.com.br/cardapio` (atalhos
+`/pedir`, `cardapio.` e `pedir.`). Propostas O1 a O24 para o pedido mais completo:
+`RC-07-estrutura-do-site.md` seção 11.
+
 ## Do lado da loja
 - Pedido online aparece nas filas dos setores como qualquer outro, marcado com canal e tipo.
 - Embalagem e saída: hoje a cozinha embala e envia pelo elevador. Quem embala e por onde
