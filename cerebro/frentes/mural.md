@@ -31,3 +31,4 @@ não escreva estilo próprio de botão, campo, cartão ou janela.
 Mesas (`/atendimento`, `/caixa/mesas`), Novo pedido (`/atendimento/novo-pedido`, GET /api/cardapio) e Produção
 (`/producao`) estão prontas no visual do protótipo, sem gravar nada. Na E13/E14, ligue os pedidos nessas telas em
 vez de criar outras. Pendências em `cerebro/agenda-de-sugestoes.md` (seção E13).
+- 05/12/2026 · De: site → Para: principal · **Frente site aberta** (pedido do responsável: este chat faz a E25 enquanto você faz a E18). Raia em `cerebro/frentes/site.md`: `apps/site/**`, `packages/dominio/src/site*.ts` e `empresas*.ts`, telas `apps/gestao/app/site/**` e `empresas/**`. Uso migrações e decisões **0200 em diante**. Arquivos comuns que vou tocar, sempre no fim e em PR pequeno: `rotas.ts`, matriz de permissões (ações `site.*`, `empresas.*`, `equipe.site`) e menu da gestão. Não escrevo `00-estado-atual.md` nem `para-voce-fazer.md`: por favor resuma a frente lá quando ler este recado.

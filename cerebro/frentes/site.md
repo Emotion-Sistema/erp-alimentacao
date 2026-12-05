@@ -1,0 +1,34 @@
+# Frente: site (E25, emotionjf.com.br)
+
+Aberta em 05/12/2026 a pedido do responsável ("E18 já está sendo feita em outro chat, podemos usar
+esse aqui para o site?"). Este chat faz só o site (RC-07 v2, `docs/requisitos/RC-07-site-institucional.md`).
+O chat principal (E18 em diante) continua dono de `cerebro/00-estado-atual.md` e `cerebro/para-voce-fazer.md`.
+
+## Raia (arquivos desta frente)
+- `apps/site/**` (tudo do site público).
+- `packages/dominio/src/site*.ts`, `packages/dominio/src/empresas*.ts` e testes `packages/dominio/testes/site*`, `empresas*`.
+- Telas novas da gestão em `apps/gestao/app/site/**` e `apps/gestao/app/empresas/**` (visual Balcão, skill `tela-da-gestao`).
+- Toque mínimo em arquivos comuns, sempre avisado no mural: rota nova no **fim** de `rotas.ts`,
+  ações novas na matriz de permissões (`site.editar`, `site.publicar`, `empresas.ver`,
+  `empresas.gerenciar`, `equipe.site`), item de menu da gestão.
+
+## Números reservados
+- Migrações: **0200 em diante** (0200, 0201...). A migração do site pode depender de tabela do
+  principal, nunca o contrário.
+- Decisões: **0200 em diante** (para não colidir com a numeração do principal).
+
+## Ordem (RC-07 seção 7)
+| Parte | Entrega | Situação |
+|---|---|---|
+| E25.1 | Casca com a marca, Início ("Aberto agora", iFood e WhatsApp), Quem somos (texto provisório), Visite, privacidade, 404, títulos e mapa do site | em andamento |
+| E25.2 | Cardápio sem preço lido da vitrine (usuário do banco só de leitura), fotos, horários, alergênicos, "acabou por hoje" | pendente |
+| E25.3 | Para empresas: 3 serviços, portfólio, formulário → oportunidade na gestão, sino | pendente |
+| E25.4 | CMS base | pendente |
+| E25.5 | CMS completo + S2, S7, lembrete S4 | pendente |
+| E25.6 | Equipe no site com autorização de imagem | pendente |
+| E25.7 | Medição própria, dados estruturados, kit para empresas | pendente |
+| depois | S10 (após E25.3), S3 (ao fim) | pendente |
+
+## Diário da frente
+- 05/12/2026: frente aberta; endereço de teste `https://site.187-53-114-38.sslip.io` (homologação já sobe o app `site`).
+  Domínio ainda não comprado: não bloqueia a construção, só a ida ao ar.
