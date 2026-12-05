@@ -48,3 +48,52 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
 - 05/12/2026: responsável escolheu o caminho **A Balcão** ("gostei muito do A") e pediu mais completo, com ar de empresa
   profissional e confortável. Propostas de rodada 2 enviadas (fotos reais, prova social verdadeira, Para empresas com
   portfólio, rodapé com CNPJ e políticas, destaque por horário, pedido sem cadastro, ajuda fixa, perguntas frequentes).
+- 05/12/2026: pedido do responsável: no cardápio, tocar no produto abre **janela (pop-up)** com o que importa da ficha, sem
+  trocar de tela. Proposta: no celular sobe de baixo, no computador fica no centro; o endereço `/cardapio/<produto>` abre o
+  cardápio com a janela aberta (link do WhatsApp e Google). Mostra foto, selos, preço (se ligado), descrição, "o que vai"
+  (ingredientes em linguagem de cliente), alergênicos (S1), porção, tempo de preparo, opções/adicionais, observação,
+  quantidade, "combina com". Nunca: custo, gramas, fornecedor, preparo interno. Tabela nutricional fica de fora por ora.
+  Entra na rodada 2 (caminho A). Muda a estrutura seção 2: a página do produto vira janela com endereço próprio.
+- 05/12/2026: **rodada 2 publicada** (caminho A completo; artefato privado https://claude.ai/artifact/CKrghCjvG8nSTHBG4yNMYT;
+  fonte `site-prototipos/rodada-2.html`). Telas: Início que muda pela hora (manhã, almoço, noite, fechado), Cardápio com
+  busca, filtros (vegetariano, sem glúten, sem lactose) e janela do produto (endereço `#produto-<slug>`, voltar do aparelho
+  fecha), Sacola e pagamento numa página (entrega/retirada, CEP e taxa, sem conta, Pix/cartão/na entrega/vale, total antes),
+  Acompanhar pedido (5 passos), Para empresas (pacotes, como funciona, galeria e logos só com autorização, orçamento em 3
+  passos, PDF), Quem somos (história, missão/visão/valores de exemplo, equipe com frase), Visite (horário com "hoje",
+  mapa, antes de vir, o espaço), Perguntas (10), rodapé com CNPJ e políticas, botão fixo de WhatsApp, "Pedir de novo".
+  Modo "sem preço" esconde preço só no cardápio e no Início; sacola e pagamento sempre mostram. Aguarda ajustes (rodada 3).
+- 05/12/2026: ajuste pedido pelo responsável na janela do produto: "Combina com" virou **"Leve junto"**: cada item tem
+  botão "+ preço" que marca para ir junto (soma no "Adicionar" e vai à sacola junto); tocar na foto abre um **cartão
+  pequeno por cima** (foto, preço, descrição, porção, ingredientes, alergênicos, "Levar junto"/"Fechar") sem sair do
+  produto nem perder adicionais, observação e quantidade. Abrir o outro produto inteiro por cima foi testado e reprovado
+  ("não achei prático").
+- 05/12/2026: na janela do produto, tocar em qualquer coisa **não muda a posição da tela** (a janela é atualizada no
+  lugar, sem remontar nem animar de novo). Regra para o site real.
+- 05/12/2026: **DECISÃO do responsável: preço no site é escolha dos gerentes, página por página**, na gestão (Site →
+  Preços no site): Início, Cardápio e Janela do produto, cada um com chave liga/desliga. Sacola e pagamento sempre
+  mostram; Para empresas nunca (valor vai na proposta). Hipótese: quem muda é gerente geral, dono e administrador; vale na
+  hora (sem passar por "publicar") e fica registrado quem mudou e quando. Fecha a pendência "preço" da estrutura §11.
+  O cliente nunca vê essa chave. No protótipo: botão "Gestão: preços no site" na barra escura.
+- 05/12/2026: protótipo passou a usar **fotos reais** da pasta "E-MOTION" do Drive (26 convertidas para WebP 640x800,
+  4:5, 30 a 100 KB; as fotos não entram no repositório) e o **cardápio real** (nomes, composição e preços de
+  `fichas-tecnicas/cardapio-x-fichas.md`; pratos do dia R$ 23,00 e feijoada R$ 29,90 pelas artes). Alergênicos,
+  tempos e adicionais dos hambúrgueres continuam de exemplo.
+- 05/12/2026: foto da janela do produto "esticava e dava zoom" (responsável). Regra para o site real: a foto aparece
+  **na proporção dela** (4:5), nunca recortada para caber num quadro de outro formato. Computador: foto 4:5 à esquerda,
+  parada enquanto o texto rola. Celular: foto quadrada no topo (corte leve de 4:5) e rola junto. Para isso o cadastro
+  deve gerar a foto em 4:5 com o prato no centro (já previsto em `empresa/fotos-dos-produtos.md`), em 2 tamanhos
+  (miniatura e janela, 800x1000 para telas de alta definição).
+- 05/12/2026 (protótipo versão 9, https://claude.ai/artifact/CKrghCjvG8nSTHBG4yNMYT):
+  - **Preço no site:** só gerentes e acima (gerente geral, dono e administrador) escolhem em quais páginas o preço
+    aparece (início, cardápio, janela do produto). Sacola mostra sempre; Para empresas nunca.
+  - **Leve junto por categoria** (aprovado, "Gostei"): o gerente define, por categoria, o que sugerir
+    (ex.: hambúrguer sugere só sucos e refri). Vira configuração na gestão quando o site for construído.
+  - Protótipo só com produtos que têm foto no Drive (42 itens). Refrigerante saiu por falta de foto (preço também pendente).
+    Preços de exemplo, sem ficha: antepasto (24,90), risole (8,50), caipirinha cremosa (18,90).
+  - As fotos são **reais** dos produtos: nada de "imagem ilustrativa". Pessoas da equipe: rostos fictícios gerados por
+    IA (marcados "pessoa fictícia") até haver fotos autorizadas. Galerias usam fotos do Drive (salão, balcão, festival
+    JF Beach Tennis).
+  - **Respiro claro:** faixas claras fixas (classe `clara`) intercaladas mesmo no modo escuro, para o site não pesar.
+  - **Sorvetes 60 Sabores** entram no site e no cardápio como bloco próprio (após Sobremesas, com atalho na barra de
+    categorias) e faixa na página inicial: buffet por quilo na loja, até 60 sabores, lista "No buffet hoje" que no site
+    real vem do controle de potes (RC-11). **Não vende online** por ora (venda é no Mollsales da franquia).
