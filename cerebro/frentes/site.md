@@ -120,3 +120,21 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
 - 05/12/2026 (protótipo versão 14): abas de categoria **sempre à mostra, sem rolagem lateral** (responsável). Nomes
   curtos nas abas (Executivos, Porções, Cafeteria, Bar +18, Sorvetes, Almoço do dia); computador numa linha só,
   celular em grade de 3 colunas (3 linhas no máximo); no celular a barra deixa de ficar presa no topo ao rolar.
+- 05/12/2026 (protótipo versão 15): sacola com **"+ Adicionar mais itens"** (volta ao cardápio, a sacola fica guardada)
+  e **"Sim, são esses itens"** (confirma). Confirmado: lista resumida, borda verde, botões "Alterar itens" e
+  "+ Adicionar mais". "Fazer pedido" só libera depois de confirmar; adicionar produto novo desfaz a confirmação.
+  No celular "Seu pedido" vem primeiro e, ao confirmar, a página desce para a entrega.
+- 05/12/2026 (protótipo versão 16): pacotes de coffee break "horríveis" no modo escuro (cartão escuro com texto
+  apagado sobre faixa dourada). Regra: **faixa dourada é sempre clara** (cartões creme, texto marrom, em qualquer
+  modo); o pacote em destaque (Completo) fica marrom com título dourado. Subtítulo do Completo deixou de repetir
+  "mais pedido".
+- 05/12/2026 (protótipo versão 17): responsável não gostou do **fundo amarelo** das faixas ("troca ele"). Trocado por
+  **creme quente (#F2E7D8)** em todas as faixas que eram douradas (Para empresas, destaques do horário no Início).
+  O dourado fica só para botões e detalhes.
+- 05/12/2026 (protótipo versão 18): responsável pediu, **além do coffee break, almoço e eventos à noite com
+  hambúrgueres** em Para empresas. A faixa creme virou "O que fazemos para empresas" com 3 abas (Coffee break,
+  Almoço, Noite de hambúrguer); cada aba tem 3 fotos reais, uma frase de onde/quando, público (coffee e almoço a partir
+  de 10 pessoas; noite de 15 a 60, no salão) e 3 pacotes com o do meio em destaque. Almoço: Executivo, Buffet da
+  equipe, Almoço especial. Noite: Happy hour, Noite Burger, Festa completa (bar +18). Cada pacote tem "Pedir orçamento
+  deste", que já marca o tipo no formulário. Itens dos pacotes são hipótese, a conferir com a cozinha. Título, texto
+  do Início e formulário passaram a citar "noite de hambúrguer" no lugar de "evento no espaço".
