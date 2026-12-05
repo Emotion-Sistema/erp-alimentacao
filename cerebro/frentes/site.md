@@ -83,3 +83,17 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   parada enquanto o texto rola. Celular: foto quadrada no topo (corte leve de 4:5) e rola junto. Para isso o cadastro
   deve gerar a foto em 4:5 com o prato no centro (já previsto em `empresa/fotos-dos-produtos.md`), em 2 tamanhos
   (miniatura e janela, 800x1000 para telas de alta definição).
+- 05/12/2026 (protótipo versão 9, https://claude.ai/artifact/CKrghCjvG8nSTHBG4yNMYT):
+  - **Preço no site:** só gerentes e acima (gerente geral, dono e administrador) escolhem em quais páginas o preço
+    aparece (início, cardápio, janela do produto). Sacola mostra sempre; Para empresas nunca.
+  - **Leve junto por categoria** (aprovado, "Gostei"): o gerente define, por categoria, o que sugerir
+    (ex.: hambúrguer sugere só sucos e refri). Vira configuração na gestão quando o site for construído.
+  - Protótipo só com produtos que têm foto no Drive (42 itens). Refrigerante saiu por falta de foto (preço também pendente).
+    Preços de exemplo, sem ficha: antepasto (24,90), risole (8,50), caipirinha cremosa (18,90).
+  - As fotos são **reais** dos produtos: nada de "imagem ilustrativa". Pessoas da equipe: rostos fictícios gerados por
+    IA (marcados "pessoa fictícia") até haver fotos autorizadas. Galerias usam fotos do Drive (salão, balcão, festival
+    JF Beach Tennis).
+  - **Respiro claro:** faixas claras fixas (classe `clara`) intercaladas mesmo no modo escuro, para o site não pesar.
+  - **Sorvetes 60 Sabores** entram no site e no cardápio como bloco próprio (após Sobremesas, com atalho na barra de
+    categorias) e faixa na página inicial: buffet por quilo na loja, até 60 sabores, lista "No buffet hoje" que no site
+    real vem do controle de potes (RC-11). **Não vende online** por ora (venda é no Mollsales da franquia).
