@@ -35,14 +35,21 @@ CREATE TABLE caixa_envelope_recontagem (
   CONSTRAINT caixa_envelope_recontagem_explica CHECK (diferenca_centavos = 0 OR observacao IS NOT NULL)
 );
 
--- Quem fechou ou fez a sangria não reconta o próprio envelope; a diferença é sempre a conta certa.
+-- Quem fechou, fez ou autorizou a sangria não reconta o envelope; a diferença é sempre a conta certa.
 CREATE FUNCTION caixa_envelope_recontagem_regra() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE e record;
 BEGIN
-  SELECT en.valor_centavos, s.operador_id, en.por INTO e
-    FROM caixa_envelope en JOIN caixa_sessao s ON s.id = en.sessao_id WHERE en.id = NEW.envelope_id;
+  SELECT en.valor_centavos, s.operador_id, en.por, m.autorizado_por INTO e
+    FROM caixa_envelope en JOIN caixa_sessao s ON s.id = en.sessao_id LEFT JOIN caixa_movimento m ON m.id = en.movimento_id
+    WHERE en.id = NEW.envelope_id;
   IF NEW.por = e.operador_id OR NEW.por = e.por THEN
     RAISE EXCEPTION 'Quem fechou o caixa não reconta o próprio envelope.';
+  END IF;
+  IF NEW.por = e.autorizado_por THEN
+    RAISE EXCEPTION 'Quem autorizou a sangria não reconta o envelope dela.';
+  END IF;
+  IF (NOT NEW.encontrado AND NEW.contado_detalhe <> '{}'::jsonb) THEN
+    RAISE EXCEPTION 'Envelope não encontrado não tem contagem.';
   END IF;
   IF NEW.diferenca_centavos <> NEW.contado_centavos - e.valor_centavos THEN
     RAISE EXCEPTION 'Diferença da recontagem não confere.';
@@ -52,3 +59,10 @@ END $$;
 CREATE TRIGGER caixa_envelope_recontagem_regra BEFORE INSERT ON caixa_envelope_recontagem FOR EACH ROW EXECUTE FUNCTION caixa_envelope_recontagem_regra();
 CREATE TRIGGER caixa_envelope_recontagem_imutavel BEFORE UPDATE OR DELETE ON caixa_envelope_recontagem FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER caixa_envelope_recontagem_sem_truncate BEFORE TRUNCATE ON caixa_envelope_recontagem FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
+-- Sangria além do esperado agora entra (com teto de 10 vezes o limite da gaveta): o esperado pode ficar
+-- negativo. A apuração aceita a faixa inteira de um inteiro.
+ALTER TABLE caixa_apuracao DROP CONSTRAINT caixa_apuracao_esperado_centavos_check;
+ALTER TABLE caixa_apuracao ADD CONSTRAINT caixa_apuracao_esperado_centavos_check CHECK (esperado_centavos BETWEEN -2000000000 AND 2000000000);
+ALTER TABLE caixa_apuracao DROP CONSTRAINT caixa_apuracao_diferenca_centavos_check;
+ALTER TABLE caixa_apuracao ADD CONSTRAINT caixa_apuracao_diferenca_centavos_check CHECK (diferenca_centavos BETWEEN -2000000000 AND 2000000000);

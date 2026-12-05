@@ -405,21 +405,48 @@ export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados
   const d = validar(esquemaMovimento, dados);
   const aberta = await sessaoAbertaDe(db, quem.usuarioId);
   if (!aberta || aberta.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Abra o caixa antes.");
-  const repetido = (await sql<{ por: number }>`SELECT por FROM caixa_movimento WHERE chave = ${d.chave}`.execute(db)).rows[0];
+  const repetido = (
+    await sql<{ por: number; numero: string | null }>`SELECT m.por, e.numero FROM caixa_movimento m LEFT JOIN caixa_envelope e ON e.movimento_id = m.id
+      WHERE m.chave = ${d.chave}`.execute(db)
+  ).rows[0];
   if (repetido) {
-    if (repetido.por !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
+    // A mesma chave com outro envelope não é repetição: é outro pedido.
+    if (repetido.por !== quem.usuarioId || (repetido.numero ?? "").toUpperCase() !== (d.envelope ?? "").toUpperCase())
+      throw new ErroDeRegra("conflito", "Chave já usada.");
     return situacaoDoCaixa(db, ator);
   }
+  // Teto que não depende do esperado (não conta ao operador quanto há): 10 vezes o limite da gaveta.
+  const teto = (await configDaUnidade(db, quem.unidadeId)).limiteGavetaCentavos * 10;
+  if (d.tipo === "sangria" && d.valorCentavos > teto)
+    throw new ErroDeRegra("dados_invalidos", `Sangria acima de ${reais(teto)} (10 vezes o limite da gaveta). Confira o valor.`);
   const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: d.tipo, valorCentavos: d.valorCentavos }, { tipo: "caixa_sessao", id: aberta.id });
   await db.transaction().execute(async (trx) => {
     // Trava a sessão: uma sangria não cruza com outra nem com o fechamento.
     const s = (await sql<{ fechada_em: Date | null }>`SELECT fechada_em FROM caixa_sessao WHERE id = ${aberta.id} FOR UPDATE`.execute(trx)).rows[0]!;
-    const junto = (await sql<{ por: number }>`SELECT por FROM caixa_movimento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
+    const junto = (
+      await sql<{ por: number; numero: string | null }>`SELECT m.por, e.numero FROM caixa_movimento m LEFT JOIN caixa_envelope e ON e.movimento_id = m.id
+        WHERE m.chave = ${d.chave}`.execute(trx)
+    ).rows[0];
     if (junto) {
-      if (junto.por !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
+      if (junto.por !== quem.usuarioId || (junto.numero ?? "").toUpperCase() !== (d.envelope ?? "").toUpperCase()) throw new ErroDeRegra("conflito", "Chave já usada.");
       return;
     }
     if (s.fechada_em) throw new ErroDeRegra("conflito", "Este caixa já foi fechado.");
+    if (d.tipo === "sangria") {
+      // Número já usado. Mesma sangria (resposta perdida e o operador tentou de novo): já está lançada.
+      const usado = (
+        await sql<{ sessao_id: number; origem: string; valor: number; por: number }>`
+          SELECT sessao_id, origem, valor_centavos AS valor, por FROM caixa_envelope
+          WHERE unidade_id = ${quem.unidadeId} AND upper(numero) = upper(${d.envelope!})`.execute(trx)
+      ).rows[0];
+      if (usado) {
+        if (usado.origem === "sangria" && usado.sessao_id === aberta.id && usado.valor === d.valorCentavos && usado.por === quem.usuarioId) return;
+        throw new ErroDeRegra(
+          "conflito",
+          "Este número de envelope já foi usado em outra sangria ou fechamento. Confira a lista de sangrias antes de lançar de novo; se o dinheiro está noutro envelope, use o número dele.",
+        );
+      }
+    }
     const alem = d.tipo === "sangria" && d.valorCentavos > (await dinheiroEsperado(trx, aberta.id));
     const m = await sql<{ id: number }>`
       INSERT INTO caixa_movimento (sessao_id, tipo, valor_centavos, motivo, autorizado_por, chave, por)
@@ -427,7 +454,7 @@ export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados
     if (d.tipo === "sangria")
       await sql`INSERT INTO caixa_envelope (unidade_id, numero, sessao_id, origem, movimento_id, valor_centavos, por)
         VALUES (${quem.unidadeId}, ${d.envelope!}, ${aberta.id}, 'sangria', ${m.rows[0]!.id}, ${d.valorCentavos}, ${quem.usuarioId})`.execute(trx);
-    if (alem) await alertarSangriaAlem(trx, aberta.id, quem.unidadeId, d.valorCentavos, d.envelope!);
+    if (alem) await alertarSangriaAlem(trx, aberta.id, quem.unidadeId, d.envelope!);
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "caixa.operar",
@@ -447,12 +474,12 @@ export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados
 function envelopeRepetido(e: unknown): unknown {
   const pg = e as { code?: string; constraint?: string };
   if (pg.code === "23505" && pg.constraint === "caixa_envelope_numero")
-    return new ErroDeRegra("conflito", "Este número de envelope já foi usado. Pegue um envelope novo.");
+    return new ErroDeRegra("conflito", "Este número de envelope já foi usado. Confira a lista de sangrias antes de lançar de novo; se o dinheiro está noutro envelope, use o número dele.");
   return e;
 }
 
 /** Sangria maior do que o esperado: entra (o operador não descobre o esperado) e o gerente é alertado. */
-async function alertarSangriaAlem(trx: Banco, sessaoId: number, unidadeId: number, valor: number, numero: string) {
+async function alertarSangriaAlem(trx: Banco, sessaoId: number, unidadeId: number, numero: string) {
   const s = (
     await sql<{ terminal: string; operador: string }>`SELECT t.nome AS terminal, u.nome AS operador FROM caixa_sessao s
       JOIN caixa_terminal t ON t.id = s.terminal_id JOIN usuario u ON u.id = s.operador_id WHERE s.id = ${sessaoId}`.execute(trx)
@@ -462,7 +489,8 @@ async function alertarSangriaAlem(trx: Banco, sessaoId: number, unidadeId: numbe
     paraCargos: ["gerente_geral", "dono", "administrador"],
     tipo: "caixa.sangria_alem",
     prioridade: "urgente",
-    texto: `Sangria de ${reais(valor)} (envelope ${numero}) no ${s.terminal} (${s.operador}) maior do que o dinheiro esperado na gaveta. Reconte o envelope no Cofre.`,
+    // Sem o valor: quem vai recontar o envelope não deve saber quanto foi declarado.
+    texto: `Sangria (envelope ${numero}) no ${s.terminal} (${s.operador}) maior do que o dinheiro esperado na gaveta. Reconte o envelope no Cofre.`,
     dados: { sessaoId, envelope: numero },
   });
 }

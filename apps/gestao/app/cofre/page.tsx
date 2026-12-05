@@ -14,7 +14,7 @@ export default async function Pagina() {
       <div className="hor-tela">
         <h1>Cofre</h1>
         <p className="hor-tela__intro">Os envelopes das sangrias e dos fechamentos. Abra cada um, conte e registre: o sistema compara depois.</p>
-        <Cofre />
+        <Cofre podeRecontar={pode(ator.cargoAtivo, "caixa.conferir")} />
       </div>
     </Casca>
   );

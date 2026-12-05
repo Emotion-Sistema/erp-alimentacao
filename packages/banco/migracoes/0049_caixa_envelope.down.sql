@@ -10,3 +10,5 @@ ALTER TABLE caixa_envelope_arquivo_0049 RENAME CONSTRAINT caixa_envelope_pkey TO
 ALTER TABLE caixa_envelope_arquivo_0049 RENAME CONSTRAINT caixa_envelope_movimento_id_key TO caixa_envelope_arquivo_0049_movimento_id_key;
 ALTER INDEX caixa_envelope_numero RENAME TO caixa_envelope_arquivo_0049_numero;
 ALTER INDEX caixa_envelope_fechamento RENAME TO caixa_envelope_arquivo_0049_fechamento;
+ALTER SEQUENCE caixa_envelope_id_seq RENAME TO caixa_envelope_arquivo_0049_id_seq;
+-- A faixa maior da apuração fica (apurações com esperado negativo continuam válidas).
