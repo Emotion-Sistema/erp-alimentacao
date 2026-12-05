@@ -254,6 +254,30 @@ export function partesPorPagador(
   const descontos = total > 0 ? repartir(descontoCentavos, base) : base.map(() => 0);
   const servicos = total > 0 ? repartir(servicoCentavos, base.map((b, i) => b - descontos[i]!)) : base.map(() => 0);
   const pagoDe = (q: string) => pagamentos.filter((p) => p.pagador !== null && nome(p.pagador) === q && !p.estorno).reduce((t, p) => t + p.valorCentavos, 0);
+  // "O que já foi pago fica como está" (RC-20 §5b): o serviço e o desconto são repartidos de novo a cada
+  // mudança e o arredondamento pode mexer 1 ou 2 centavos na parte de quem já pagou. Essa diferença de
+  // arredondamento vai para quem ainda não pagou (a soma continua exata).
+  const ARREDONDAMENTO = 2;
+  const pagos = nomes.map(pagoDe);
+  for (let i = 0; i < nomes.length; i++) {
+    const t = base[i]! - descontos[i]! + servicos[i]!;
+    const delta = t - pagos[i]!;
+    if (pagos[i]! === 0 || delta === 0 || Math.abs(delta) > ARREDONDAMENTO) continue;
+    for (let j = 0; j < nomes.length; j++) {
+      if (j === i || pagos[j]! > 0) continue;
+      // Passa a diferença pelo serviço (ou, sem serviço, pelo desconto), sem deixar parte negativa.
+      if (servicos[i]! - delta >= 0 && servicos[j]! + delta >= 0 && base[j]! - descontos[j]! + servicos[j]! + delta >= 0) {
+        servicos[i]! -= delta;
+        servicos[j]! += delta;
+        break;
+      }
+      if (descontos[i]! + delta >= 0 && descontos[j]! - delta >= 0 && base[j]! - descontos[j]! + delta + servicos[j]! >= 0) {
+        descontos[i]! += delta;
+        descontos[j]! -= delta;
+        break;
+      }
+    }
+  }
   const pagadores = nomes.map((q, i) => {
     const t = base[i]! - descontos[i]! + servicos[i]!;
     return { pagador: q, itensCentavos: base[i]!, descontoCentavos: descontos[i]!, servicoCentavos: servicos[i]!, totalCentavos: t, pagoCentavos: pagoDe(q), saldoCentavos: t - pagoDe(q) };

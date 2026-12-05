@@ -28,7 +28,7 @@ import {
   verPedido,
   type Ator,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
 let gerente: Ator;
@@ -46,6 +46,8 @@ beforeAll(async () => {
   atendente = await atorDoCargo(db, "atendente");
   supervisor = await atorDoCargo(db, "supervisor");
   cat = (await salvarCategoria(db, gerente, { nome: `Estimativa telas ${sufixo}` })).id;
+  // Vende a qualquer hora (como os outros testes de pedido): sem isso, depois das 23h dava "fora do horário".
+  await abrirSempre(db);
 });
 afterAll(async () => {
   await db.destroy();
@@ -64,6 +66,10 @@ async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
 /** Uma loja só deste teste: os mesmos funcionários fictícios, trabalhando nela. */
 async function loja() {
   const u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Loja telas")} FROM unidade WHERE id = ${gerente.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+  // A loja nova abre o dia todo: sem isso, rodar o teste depois das 23h dava "fora do horário de venda".
+  await sql`INSERT INTO horario_unidade (unidade_id, dia, aberta, abre, ultimo_pedido, fecha)
+    SELECT ${u}, d, true, '00:00', '24:00', '24:00' FROM generate_series(1, 7) d
+    ON CONFLICT (unidade_id, dia) DO UPDATE SET aberta = true, abre = '00:00', ultimo_pedido = '24:00', fecha = '24:00'`.execute(db);
   const chapa = (await salvarTipoDeProducao(db, gerente, { nome: nome("Chapa T"), area: "cozinha", capacidade: 1 })).id;
   const burger = (await salvarProduto(db, gerente, { nome: nome("Burger T"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
   return { u, chapa, burger, atendente: { ...atendente, unidadeId: u }, gerente: { ...gerente, unidadeId: u }, supervisor: { ...supervisor, unidadeId: u } };

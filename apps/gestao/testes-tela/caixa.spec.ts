@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { entrar, semEstouroDeLargura, sql } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 // Caixa (E17 parte 1, decisão 0038): o caixa confere a lista, conta o troco, abre, faz uma sangria com a
 // senha do supervisor e fecha às cegas. O gerente muda o limite da gaveta. Só dados fictícios.
@@ -7,7 +7,11 @@ import { entrar, semEstouroDeLargura, sql } from "./ajudas";
 test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 1280, height: 900 } });
 
+// Os testes lançam café: a loja abre o dia todo (o teste pode rodar fora do horário) e volta no fim.
+test.afterAll(() => voltarHorarioDaLoja());
+
 test.beforeAll(() => {
+  abrirLojaParaOTeste();
   // Repetição do teste: o caixa da semente pode ter ficado aberto.
   sql(`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
     SELECT id, 0, '{}', 0, '{}', 'tela-' || id, operador_id FROM caixa_sessao WHERE fechada_em IS NULL AND operador_id = (SELECT id FROM usuario WHERE login = 'caixa')`);
