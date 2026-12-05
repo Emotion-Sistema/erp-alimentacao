@@ -224,6 +224,7 @@ Como cada uma funciona no dia a dia: `RC-07-sugestoes-no-dia-a-dia.md`. **Todas 
 | S13 | Aviso de espera no salão ("agora: ~15 min") vindo da fila da cozinha (RC-10) | Cliente decide vir na hora certa | adiar (depois da E16) |
 
 ## 7. Ordem de construção proposta (E25 em PRs pequenos)
+Estrutura completa e possibilidades P1 a P12 (05/12/2026): `RC-07-estrutura-do-site.md`.
 | PR | Entrega | Quem revisa |
 |---|---|---|
 | E25.1 | Casca com a marca, Início, Sobre, Visite, privacidade, 404, títulos e mapa do site; "Aberto agora" pelos horários | construtor; Opus revisa |

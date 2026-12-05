@@ -20,7 +20,7 @@ O chat principal (E18 em diante) continua dono de `cerebro/00-estado-atual.md` e
 ## Ordem (RC-07 seção 7)
 | Parte | Entrega | Situação |
 |---|---|---|
-| E25.1 | Casca com a marca, Início ("Aberto agora", iFood e WhatsApp), Quem somos (texto provisório), Visite, privacidade, 404, títulos e mapa do site | em andamento |
+| E25.1 | Casca com a marca, Início, Quem somos (texto provisório), Visite, privacidade, 404, títulos e mapa do site | pendente |
 | E25.2 | Cardápio sem preço lido da vitrine (usuário do banco só de leitura), fotos, horários, alergênicos, "acabou por hoje" | pendente |
 | E25.3 | Para empresas: 3 serviços, portfólio, formulário → oportunidade na gestão, sino | pendente |
 | E25.4 | CMS base | pendente |
@@ -29,6 +29,11 @@ O chat principal (E18 em diante) continua dono de `cerebro/00-estado-atual.md` e
 | E25.7 | Medição própria, dados estruturados, kit para empresas | pendente |
 | depois | S10 (após E25.3), S3 (ao fim) | pendente |
 
+**Situação (05/12/2026): só planejamento. O responsável pediu "não crie nada do site agora, é somente
+vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** Estrutura completa em
+`docs/requisitos/RC-07-estrutura-do-site.md`.
+
 ## Diário da frente
 - 05/12/2026: frente aberta; endereço de teste `https://site.187-53-114-38.sslip.io` (homologação já sobe o app `site`).
   Domínio ainda não comprado: não bloqueia a construção, só a ida ao ar.
+- 05/12/2026: estrutura completa escrita (mapa do site, ligações, CMS, telas, possibilidades P1 a P12, inventário de conteúdo, decisões que faltam).
