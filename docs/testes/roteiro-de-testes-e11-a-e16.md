@@ -269,3 +269,22 @@ número já sugerido, basta escrever "ok" se ele servir.
 
 12. Quando o caixa da E-MOTION sair do Mollsales, o sorvete precisa continuar sendo vendido no Mollsales? O sistema deles exporta as vendas ou tem integração (API)? O contrato permite integrar?
     Resposta: ______________________________________________
+
+**Caixa, pagamentos e fechamento** (acrescentado em 05/12/2026, para a E18 e a E19)
+
+13. **Qual maquininha a loja usa hoje?** A operadora (Stone, Cielo, Rede, PagBank, Mercado Pago, outra) e, se possível, o modelo do aparelho (está escrito nele ou no contrato). Serve para saber se dá para ligar a maquininha ao sistema e o valor do cartão entrar sozinho.
+    Resposta: ______________________________________________
+14. **Em qual banco ou empresa a loja recebe o Pix hoje?** Serve para o Pix entrar sozinho no sistema (o pedido fica pago quando o dinheiro cai).
+    Resposta: ______________________________________________
+15. **Se a maquininha ou o banco de hoje não permitirem ligar ao sistema, a casa aceita trocar de operadora ou abrir conta em outro lugar?** (Só depois de comparar custos; nada é contratado sem a sua decisão.)
+    Resposta: ______________________________________________
+16. **Fechamento com o supervisor no caixa.** A ideia: o supervisor conta o dinheiro sem ver quanto deveria haver; o dinheiro vai num envelope numerado e lacrado para o cofre; o gerente reconta o envelope depois, também sem ver o esperado, e o sistema avisa o gerente e o dono se algo não bater. **De quantos em quantos dias o gerente consegue recontar os envelopes?**
+    Resposta: ______________________________________________
+17. **Quem guarda a chave (ou o segredo) do cofre?**
+    Resposta: ______________________________________________
+18. **Autorizações** (sangria, desconto, estorno) com o supervisor no caixa: vão **só para o gerente** (aprovar pelo celular) ou **também para outro supervisor** que esteja no turno?
+    Resposta: ______________________________________________
+19. **Diferença no fechamento:** a partir de quanto o sistema deve alertar o gerente e o dono? Sugestão: acima de R$ 2,00.
+    Resposta: ______________________________________________
+20. **O gerente geral vê o movimento do dia e os fechamentos, mas não o financeiro do mês** (contas a pagar, faturamento do mês, contabilidade), que fica com o dono, o administrador e o financeiro. **Está certo?** Ou o gerente também deve ver o faturamento do mês?
+    Resposta: ______________________________________________
