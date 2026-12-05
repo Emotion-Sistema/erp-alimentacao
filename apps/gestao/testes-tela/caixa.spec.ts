@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { entrar, semEstouroDeLargura, sql } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 // Caixa (E17 parte 1, decisão 0038): o caixa confere a lista, conta o troco, abre, faz uma sangria com a
 // senha do supervisor e fecha às cegas. O gerente muda o limite da gaveta. Só dados fictícios.
@@ -7,7 +7,11 @@ import { entrar, semEstouroDeLargura, sql } from "./ajudas";
 test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 1280, height: 900 } });
 
+// Os testes lançam café: a loja abre o dia todo (o teste pode rodar fora do horário) e volta no fim.
+test.afterAll(() => voltarHorarioDaLoja());
+
 test.beforeAll(() => {
+  abrirLojaParaOTeste();
   // Repetição do teste: o caixa da semente pode ter ficado aberto.
   sql(`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
     SELECT id, 0, '{}', 0, '{}', 'tela-' || id, operador_id FROM caixa_sessao WHERE fechada_em IS NULL AND operador_id = (SELECT id FROM usuario WHERE login = 'caixa')`);
@@ -132,6 +136,42 @@ test("o atendente pede a conta; o caixa recebe em dinheiro com troco e a conta f
   await expect(caixa.getByText(/conta paga/)).toBeVisible();
   await semEstouroDeLargura(caixa);
   // Fecha o caixa do teste (às cegas).
+  await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
+  await caixa.context().close();
+});
+
+test("o caixa divide a conta em partes iguais e recebe a parte de cada um", async ({ page, browser }) => {
+  await entrar(page, "atendente");
+  await page.goto("/atendimento/novo-pedido");
+  await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
+  await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
+  const resposta = page.waitForResponse((r) => r.url().endsWith("/api/pedidos/enviar"));
+  await page.getByTestId("enviar-cozinha").click();
+  const pedidoId = ((await (await resposta).json()) as { pedidoId: number }).pedidoId;
+
+  const caixa = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  await entrar(caixa, "caixa");
+  const sit = await (await caixa.request.get("/api/caixa")).json();
+  if (!sit.sessao) {
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id, fundo: {}, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
+    expect(r.ok()).toBeTruthy();
+  }
+  await caixa.goto(`/caixa/receber?pedido=${pedidoId}`);
+  const janela = caixa.getByTestId("janela-conta");
+  await janela.getByTestId("dividir").click();
+  await janela.getByTestId("confirmar-dividir").click();
+  await expect(janela.getByText("Conta dividida.")).toBeVisible();
+  const quem = janela.getByTestId("quem-paga");
+  await expect(quem).toContainText("Pessoa 1");
+  await expect(quem).toContainText("Pessoa 2");
+  for (const p of ["Pessoa 1", "Pessoa 2"]) {
+    await janela.getByRole("button", { name: `Receber de ${p}` }).click();
+    await expect(janela.getByRole("heading", { name: `Receber de ${p}` })).toBeVisible();
+    await janela.getByRole("button", { name: "Pix", exact: true }).click();
+    await janela.getByTestId("confirmar-receber").click();
+    if (p === "Pessoa 1") await expect(quem).toContainText("Parte paga.");
+  }
+  await expect(caixa.getByText(/conta paga/)).toBeVisible();
   await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
   await caixa.context().close();
 });

@@ -21,6 +21,7 @@ import { impedimentoDeVenda } from "./disponibilidade";
 import { ErroDeRegra } from "./erros";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
+import { calcularConta } from "./caixa-conta";
 import { contaQuitada, esquemaLancar, inserirItem, pedidoFechado, RODADA_RESERVADA, reservaAtiva, type ItemLancado, type LinhaDoPedido } from "./pedidos";
 import { NOME_DO_CHAMADO, MOTIVOS_DO_CHAMADO, rotuloDoCliente, type MotivoDoChamado } from "./pedidos-comum";
 import { montarComanda } from "./pedidos-consulta";
@@ -246,7 +247,17 @@ export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknow
       // A previsão passou do prometido no envio: o cliente vê que mudou (não se esconde atraso).
       mudou: r.previsao!.piorou,
     }));
-  const meuTotal = [...naComanda, ...naCozinha].filter((i) => i.meu).reduce((t, i) => t + (i.totalCentavos ?? 0), 0);
+  let meuTotal = [...naComanda, ...naCozinha].filter((i) => i.meu).reduce((t, i) => t + (i.totalCentavos ?? 0), 0);
+  // Conta dividida (RC-20 §5b): o celular mostra a parte dele na divisão do que foi para a cozinha, mais o
+  // que ele marcou e ainda não foi. Uma consulta só quando não há divisão (o celular pergunta a cada 2 s).
+  const dividida = (await sql`SELECT 1 FROM pedido_divisao WHERE pedido_id = ${pedidoId} LIMIT 1`.execute(db)).rows.length > 0;
+  if (dividida) {
+    const conta = await calcularConta(db, pedidoId);
+    const rotuloEu = (eu?.rotulo ?? rotuloDoCliente(s)).toLowerCase();
+    const minhaParte = conta.pagadores.find((x) => x.pagador.toLowerCase() === rotuloEu);
+    // Quem não está na divisão (o caixa usou outro nome) continua vendo os próprios itens.
+    if (minhaParte) meuTotal = minhaParte.totalCentavos + naComanda.filter((i) => i.meu).reduce((t, i) => t + (i.totalCentavos ?? 0), 0);
+  }
   return {
     mesa: m.nome,
     aberta: true,

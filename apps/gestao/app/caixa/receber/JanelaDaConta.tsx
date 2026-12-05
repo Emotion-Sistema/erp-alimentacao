@@ -12,6 +12,7 @@ import {
   FORMAS_DA_MAQUININHA,
   FORMAS_DE_PAGAMENTO,
   NOME_DA_FORMA,
+  partesPorPagador,
   reais,
   type ContaNoCaixa,
   type FormaDePagamento,
@@ -30,7 +31,8 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
   const [conta, setConta] = useState<ContaNoCaixa | null>(null);
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
-  const [modo, setModo] = useState<"receber" | "desconto" | { estorno: PagamentoDaConta }>("receber");
+  const [modo, setModo] = useState<"receber" | "desconto" | "dividir" | { estorno: PagamentoDaConta }>("receber");
+  const [pagador, setPagador] = useState<string | null>(null);
 
   const recarregar = useCallback(async () => {
     const r = await chamar<ContaNoCaixa>(`/api/caixa/conta?id=${pedidoId}`);
@@ -118,6 +120,39 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
               fechar, o atendente envia ou tira.
             </Aviso>
           )}
+          {conta.pagadores.length > 1 && (
+            <section aria-labelledby="cx-quem">
+              <h3 id="cx-quem">Quem paga</h3>
+              {conta.divisaoParaRevisar && <Aviso tipo="atencao">Um item mudou depois da divisão: confira e divida de novo.</Aviso>}
+              {conta.pagoSemDonoCentavos > 0 && (
+                <Aviso tipo="atencao">
+                  {reais(conta.pagoSemDonoCentavos)} foram pagos sem dizer de quem: a mesa deve {reais(conta.saldoCentavos)} no total. Ajuste a divisão para quem pagou.
+                </Aviso>
+              )}
+              <ul className="hor-cats" data-testid="quem-paga">
+                {conta.pagadores.map((p) => (
+                  <li key={p.pagador} className="hor-cats__item">
+                    <div className="hor-cat">
+                      <span className="hor-cat__nome">
+                        <strong>{p.pagador}</strong>: {reais(p.totalCentavos)}
+                      </span>
+                      <span className="hor-cat__descricao">
+                        {p.pagoCentavos > 0 ? `Pagou ${reais(p.pagoCentavos)}. ` : ""}
+                        {p.saldoCentavos > 0 ? `Falta ${reais(p.saldoCentavos)}.` : "Parte paga."}
+                      </span>
+                      {!conta.quitada && p.saldoCentavos > 0 && (
+                        <span className="hor-cat__acoes">
+                          <Botao variante="secundario" aria-label={`Receber de ${p.pagador}`} onClick={() => (setModo("receber"), setPagador(p.pagador))}>
+                            Receber
+                          </Botao>
+                        </span>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {conta.pagamentos.length > 0 && (
             <section aria-labelledby="cx-pagos">
               <h3 id="cx-pagos">Pagamentos</h3>
@@ -153,7 +188,17 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
           ) : conta.quitada ? (
             <Aviso tipo="sucesso">{conta.fechado ? "Conta paga e pedido fechado." : "Conta paga. O pedido fecha sozinho quando tudo for entregue."}</Aviso>
           ) : modo === "receber" ? (
-            <FormularioDeReceber conta={conta} aoMudar={depois} aoDesconto={() => setModo("desconto")} />
+            <FormularioDeReceber
+              key={pagador ?? ""}
+              conta={conta}
+              pagador={pagador}
+              aoMudar={(c, t) => (setPagador(null), depois(c, t))}
+              aoDesconto={() => setModo("desconto")}
+              aoDividir={() => setModo("dividir")}
+              aoTirarPagador={() => setPagador(null)}
+            />
+          ) : modo === "dividir" ? (
+            <FormularioDeDividir conta={conta} aoMudar={depois} aoVoltar={() => setModo("receber")} />
           ) : (
             <FormularioDeDesconto conta={conta} aoMudar={depois} aoVoltar={() => setModo("receber")} />
           )}
@@ -163,9 +208,24 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
   );
 }
 
-function FormularioDeReceber({ conta, aoMudar, aoDesconto }: { conta: ContaNoCaixa; aoMudar: (c: ContaNoCaixa, texto: string) => void; aoDesconto: () => void }) {
+function FormularioDeReceber({
+  conta,
+  pagador,
+  aoMudar,
+  aoDesconto,
+  aoDividir,
+  aoTirarPagador,
+}: {
+  conta: ContaNoCaixa;
+  pagador: string | null;
+  aoMudar: (c: ContaNoCaixa, texto: string) => void;
+  aoDesconto: () => void;
+  aoDividir: () => void;
+  aoTirarPagador: () => void;
+}) {
+  const parte = pagador ? conta.pagadores.find((p) => p.pagador === pagador) : undefined;
   const [forma, setForma] = useState<FormaDePagamento>("dinheiro");
-  const [valor, setValor] = useState(emTexto(conta.saldoCentavos));
+  const [valor, setValor] = useState(emTexto(parte ? Math.min(parte.saldoCentavos, conta.saldoCentavos) : conta.saldoCentavos));
   const [recebido, setRecebido] = useState("");
   const [bandeira, setBandeira] = useState("");
   const [comprovante, setComprovante] = useState("");
@@ -190,6 +250,7 @@ function FormularioDeReceber({ conta, aoMudar, aoDesconto }: { conta: ContaNoCai
       valorCentavos: v,
       ...(forma === "dinheiro" ? { recebidoCentavos: rec } : {}),
       ...(maquininha ? { bandeira, comprovante: comprovante.trim() } : {}),
+      ...(pagador ? { pagador } : {}),
       chave,
     });
     setGravando(false);
@@ -210,6 +271,19 @@ function FormularioDeReceber({ conta, aoMudar, aoDesconto }: { conta: ContaNoCai
     aoMudar(r.dados, "Conta fechada sem valor.");
   }
 
+  if (conta.divisao && !pagador && conta.saldoCentavos > 0)
+    return (
+      <div className="cadastros__botoes" data-testid="escolha-quem-paga">
+        <p className="hor-secao__intro">A conta está dividida: toque em Receber ao lado de quem vai pagar.</p>
+        <Botao variante="secundario" onClick={aoDesconto}>
+          Desconto ou cortesia
+        </Botao>
+        <Botao variante="secundario" onClick={aoDividir} data-testid="dividir">
+          Dividir de novo
+        </Botao>
+      </div>
+    );
+
   if (conta.linhas.length > 0 && conta.saldoCentavos === 0)
     return (
       <div className="cadastros__botoes">
@@ -223,7 +297,12 @@ function FormularioDeReceber({ conta, aoMudar, aoDesconto }: { conta: ContaNoCai
 
   return (
     <form className="hor-form" onSubmit={(e) => void receber(e)} data-testid="receber">
-      <h3>Receber</h3>
+      <h3>{pagador ? `Receber de ${pagador}` : "Receber"}</h3>
+      {pagador && (
+        <button type="button" className="np-item__link" onClick={aoTirarPagador}>
+          Receber da mesa toda
+        </button>
+      )}
       <BotaoExemplos />
       <div className="balcao-chips" role="group" aria-label="Forma de pagamento">
         {FORMAS_DE_PAGAMENTO.map((f) => (
@@ -289,6 +368,139 @@ function FormularioDeReceber({ conta, aoMudar, aoDesconto }: { conta: ContaNoCai
         </Botao>
         <Botao variante="secundario" onClick={aoDesconto}>
           Desconto ou cortesia
+        </Botao>
+        <Botao variante="secundario" onClick={aoDividir} data-testid="dividir">
+          Dividir a conta
+        </Botao>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Dividir (RC-20 §5b): a conta inteira em partes iguais entre as pessoas da lista, ou cada item entre
+ * quem o caixa marcar (partes iguais). Por porcentagem ou valor: o servidor aceita; a tela mostra a
+ * divisão em partes iguais (o caso do dia a dia).
+ */
+function FormularioDeDividir({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaixa; aoMudar: (c: ContaNoCaixa, texto: string) => void; aoVoltar: () => void }) {
+  const iniciais = conta.pagadores.map((p) => p.pagador).filter((p) => p !== "Mesa");
+  const [pessoas, setPessoas] = useState<string[]>(iniciais.length >= 2 ? iniciais : ["Pessoa 1", "Pessoa 2"]);
+  const [novo, setNovo] = useState("");
+  const [modo, setModo] = useState<"iguais" | "itens">("iguais");
+  const [porItem, setPorItem] = useState<Record<number, string[]>>(() =>
+    Object.fromEntries(conta.linhas.map((l) => [l.itemId, l.cliente && l.cliente !== "Mesa" ? [l.cliente] : []])),
+  );
+  const [erro, setErro] = useState("");
+  const [chave, setChave] = useState(() => novaChave("caixa-dividir"));
+
+  /** As regras como estão na tela (para a prévia; incompletas ficam de fora). */
+  function regrasDaTela(): { itemId: number | null; modo: "iguais"; pagadores: string[]; pesos: null }[] {
+    if (pessoas.length === 0) return [];
+    if (modo === "iguais") return [{ itemId: null, modo: "iguais", pagadores: pessoas, pesos: null }];
+    return conta.linhas
+      .map((l) => ({ itemId: l.itemId, modo: "iguais" as const, pagadores: pessoas.filter((p) => (porItem[l.itemId] ?? []).includes(p)), pesos: null }))
+      .filter((r) => r.pagadores.length > 0);
+  }
+
+  function acrescentar() {
+    const n = novo.trim();
+    if (!n || pessoas.some((p) => p.toLowerCase() === n.toLowerCase())) return;
+    setPessoas([...pessoas, n]);
+    setNovo("");
+  }
+
+  async function dividir(e: FormEvent) {
+    e.preventDefault();
+    setErro("");
+    if (pessoas.length < 1) return setErro("Diga quem paga.");
+    let regras: { itemId: number | null; modo: "iguais"; pagadores: string[]; pesos: null }[];
+    if (modo === "iguais") regras = [{ itemId: null, modo: "iguais", pagadores: pessoas, pesos: null }];
+    else {
+      const faltando = conta.linhas.find((l) => pessoas.filter((p) => (porItem[l.itemId] ?? []).includes(p)).length === 0);
+      if (faltando) return setErro(`Marque quem paga ${faltando.produto}.`);
+      regras = conta.linhas.map((l) => ({ itemId: l.itemId, modo: "iguais", pagadores: pessoas.filter((p) => (porItem[l.itemId] ?? []).includes(p)), pesos: null }));
+    }
+    const r = await chamar<ContaNoCaixa>("/api/caixa/dividir", "POST", { pedidoId: conta.pedidoId, regras, chave });
+    if (r.ok || (r.status >= 400 && r.status < 500)) setChave(novaChave("caixa-dividir"));
+    if (!r.ok || !r.dados) return setErro(r.mensagem);
+    aoMudar(r.dados, "Conta dividida.");
+  }
+
+  return (
+    <form className="hor-form" onSubmit={(e) => void dividir(e)} data-testid="formulario-dividir">
+      <h3>Dividir a conta</h3>
+      <p className="hor-secao__intro">Os centavos que sobram vão um de cada vez para os primeiros da lista. Quem já pagou não fica com parte menor.</p>
+      <div className="balcao-chips" role="group" aria-label="Como dividir">
+        <button type="button" className="balcao-chip" aria-pressed={modo === "iguais"} onClick={() => setModo("iguais")}>
+          A conta em partes iguais
+        </button>
+        <button type="button" className="balcao-chip" aria-pressed={modo === "itens"} onClick={() => setModo("itens")}>
+          Cada item entre quem consumiu
+        </button>
+      </div>
+      <ul className="cx-lista" data-testid="pessoas">
+        {pessoas.map((p) => (
+          <li key={p}>
+            {p}{" "}
+            <button type="button" className="np-item__link" aria-label={`Tirar ${p}`} onClick={() => setPessoas(pessoas.filter((x) => x !== p))}>
+              Tirar
+            </button>
+          </li>
+        ))}
+      </ul>
+      <Campo
+        rotulo="Acrescentar pessoa"
+        explicacao="Um nome para cada pessoa que vai pagar."
+        exemplo="Ana"
+        maxLength={40}
+        value={novo}
+        onChange={(e) => setNovo(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            acrescentar();
+          }
+        }}
+        data-testid="nova-pessoa"
+      />
+      <Botao variante="secundario" onClick={acrescentar}>
+        Acrescentar
+      </Botao>
+      {modo === "itens" && (
+        <table className="cx-conta" data-testid="dividir-itens">
+          <tbody>
+            {conta.linhas.map((l) => (
+              <tr key={l.itemId}>
+                <td>
+                  {l.quantidade}x {l.produto} ({reais(l.totalCentavos)})
+                </td>
+                <td>
+                  {pessoas.map((p) => (
+                    <label key={p} className="cx-marca">
+                      <input
+                        type="checkbox"
+                        checked={(porItem[l.itemId] ?? []).includes(p)}
+                        onChange={(e) =>
+                          setPorItem({ ...porItem, [l.itemId]: e.target.checked ? [...(porItem[l.itemId] ?? []), p] : (porItem[l.itemId] ?? []).filter((x) => x !== p) })
+                        }
+                      />{" "}
+                      {p}
+                    </label>
+                  ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <Previa conta={conta} regras={regrasDaTela()} />
+      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+      <div className="cadastros__botoes">
+        <Botao type="submit" data-testid="confirmar-dividir">
+          Dividir
+        </Botao>
+        <Botao variante="secundario" onClick={aoVoltar}>
+          Voltar
         </Botao>
       </div>
     </form>
@@ -464,5 +676,22 @@ function FormularioDeEstorno({ pagamento, aoMudar, aoVoltar }: { pagamento: Paga
         </Botao>
       </div>
     </form>
+  );
+}
+
+/** Cada parte antes de confirmar (RC-20 §5b), pela mesma conta do servidor. */
+function Previa({ conta, regras }: { conta: ContaNoCaixa; regras: { itemId: number | null; modo: "iguais"; pagadores: string[]; pesos: null }[] }) {
+  if (regras.length === 0) return null;
+  const r = partesPorPagador(conta.linhas, regras, conta.desconto?.centavos ?? 0, conta.servicoCentavos, conta.pagamentos);
+  return (
+    <div className="cx-previa" data-testid="previa-divisao" aria-live="polite">
+      <strong>Fica assim:</strong>{" "}
+      {r.pagadores.map((p, i) => (
+        <span key={p.pagador}>
+          {i > 0 ? "; " : ""}
+          {p.pagador} {reais(p.totalCentavos)}
+        </span>
+      ))}
+    </div>
   );
 }

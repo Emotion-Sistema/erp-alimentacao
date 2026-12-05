@@ -102,6 +102,7 @@ export type PagamentoDaConta = {
   por: string;
   em: string;
   estorno: { motivo: string; autorizadoPor: string; por: string; em: string } | null;
+  pagador: string | null;
 };
 
 export type LinhaDaConta = { itemId: number; produto: string; quantidade: number; unitarioCentavos: number; totalCentavos: number; cliente: string | null };
@@ -126,6 +127,14 @@ export type ContaNoCaixa = {
   naoEnviados: number;
   fechado: boolean;
   contaPedidaEm: string | null;
+  /** Quem paga quanto (sem divisão gravada: cada item de quem o pediu; sem dono, da "Mesa"). */
+  pagadores: ParteDoPagador[];
+  /** A divisão gravada (nula: a de quem pediu cada item). */
+  divisao: RegraDeDivisao[] | null;
+  /** Pago sem dizer de quem (abate só o total da mesa). */
+  pagoSemDonoCentavos: number;
+  /** Alguma regra por valor deixou de fechar (item cancelado depois): vale em partes iguais; divida de novo. */
+  divisaoParaRevisar: boolean;
 };
 
 export type SituacaoNoPainel = "em_atendimento" | "conta_pedida" | "aguardando_pagamento" | "pago_aguardando_entrega";
@@ -143,3 +152,140 @@ export type ContaNoPainel = {
 
 /** Parte de um valor em centavos por porcentagem, arredondada (metade para cima). */
 export const parteEmCentavos = (centavos: number, porcento: number): number => Math.floor((centavos * porcento + 50) / 100);
+
+// ---------------------------------------------------------------- dividir a conta (parte 3; RC-20 §5b)
+
+/**
+ * Reparte `total` centavos pelos pesos (iguais: todos 1). Cada parte é o piso da sua fração e o que
+ * sobra vai um centavo de cada vez para os primeiros da lista (que tenham peso), numa ordem fixa. A soma
+ * das partes é sempre exatamente o total. Ex.: 2999 em 2 = [1500, 1499]; 1000 em 3 = [334, 333, 333].
+ */
+export function repartir(total: number, pesos: readonly number[]): number[] {
+  if (!Number.isSafeInteger(total) || total < 0) throw new Error("Total precisa ser inteiro e não negativo.");
+  if (pesos.length === 0 || pesos.some((p) => !Number.isSafeInteger(p) || p < 0)) throw new Error("Pesos inválidos.");
+  const soma = pesos.reduce((a, b) => a + b, 0);
+  if (soma === 0) {
+    if (total === 0) return pesos.map(() => 0);
+    throw new Error("Pesos somam zero.");
+  }
+  const t = BigInt(total);
+  const s = BigInt(soma);
+  const partes = pesos.map((p) => Number((t * BigInt(p)) / s));
+  let resto = total - partes.reduce((a, b) => a + b, 0);
+  for (let i = 0; resto > 0; i = (i + 1) % pesos.length) {
+    if (pesos[i]! > 0) {
+      partes[i]!++;
+      resto--;
+    }
+  }
+  return partes;
+}
+
+export type ModoDeDividir = "iguais" | "porcento" | "valor";
+/** Regra de divisão: de um item (itemId) ou da conta inteira (itemId nulo, só "iguais"). */
+export type RegraDeDivisao = { itemId: number | null; modo: ModoDeDividir; pagadores: string[]; pesos: number[] | null };
+export type ParteDoPagador = {
+  pagador: string;
+  itensCentavos: number;
+  descontoCentavos: number;
+  servicoCentavos: number;
+  totalCentavos: number;
+  pagoCentavos: number;
+  saldoCentavos: number;
+};
+/** Pagador das linhas sem dono (lançadas sem cliente). */
+export const PAGADOR_DA_MESA = "Mesa";
+
+/** Quem pagou mais do que a parte dele (cancelamento ou desconto depois do pagamento): precisa de estorno. */
+export const pagouAMais = (pagadores: readonly ParteDoPagador[]) => pagadores.find((p) => p.saldoCentavos < 0) ?? null;
+
+/**
+ * Quanto cada pagador deve, em centavos exatos: as partes de cada item pela regra (sem regra: de quem
+ * pediu o item; sem dono: da "Mesa"); a regra da conta inteira reparte em partes iguais o que nenhuma
+ * regra de item cobre. Desconto e serviço repartidos na proporção dos itens. A soma das contas é sempre o
+ * total da mesa. Ordem dos pagadores: a da divisão, depois a de quem aparece primeiro na conta.
+ */
+export function partesPorPagador(
+  linhas: LinhaDaConta[],
+  divisao: RegraDeDivisao[] | null,
+  descontoCentavos: number,
+  servicoCentavos: number,
+  pagamentos: PagamentoDaConta[],
+): { pagadores: ParteDoPagador[]; semDono: number; revisar: boolean } {
+  // Nomes iguais sem diferença de maiúsculas ("ana" e "Ana") são a mesma pessoa; vale a primeira grafia.
+  const ordem: string[] = [];
+  const itens = new Map<string, number>();
+  const chaveDe = new Map<string, string>();
+  const nome = (q: string) => {
+    const k = q.trim().toLowerCase();
+    if (!chaveDe.has(k)) chaveDe.set(k, q.trim());
+    return chaveDe.get(k)!;
+  };
+  const somar = (q: string, c: number) => {
+    const quem = nome(q);
+    if (!itens.has(quem)) ordem.push(quem);
+    itens.set(quem, (itens.get(quem) ?? 0) + c);
+  };
+  for (const r of divisao ?? []) for (const q of r.pagadores) if (!itens.has(q)) somar(q, 0);
+  let revisar = false;
+  let semRegra = 0;
+  const regraDaConta = divisao?.find((r) => r.itemId === null) ?? null;
+  for (const l of linhas) {
+    const r = divisao?.find((x) => x.itemId === l.itemId);
+    if (!r) {
+      if (regraDaConta) semRegra += l.totalCentavos;
+      else somar(l.cliente ?? PAGADOR_DA_MESA, l.totalCentavos);
+      continue;
+    }
+    let pesos = r.modo === "iguais" ? r.pagadores.map(() => 1) : r.pesos!;
+    // Por valor que não fecha mais (item cancelado depois da divisão): vale em partes iguais.
+    if (r.modo === "valor" && pesos.reduce((a, b) => a + b, 0) !== l.totalCentavos) {
+      revisar = true;
+      pesos = r.pagadores.map(() => 1);
+    }
+    repartir(l.totalCentavos, pesos).forEach((c, i) => somar(r.pagadores[i]!, c));
+  }
+  if (regraDaConta) repartir(semRegra, regraDaConta.pagadores.map(() => 1)).forEach((c, i) => somar(regraDaConta.pagadores[i]!, c));
+  // Quem pagou continua na lista mesmo se a parte dele sumiu (item cancelado): o saldo negativo aparece.
+  for (const pg of pagamentos) if (pg.pagador && !pg.estorno) somar(pg.pagador, 0);
+  const nomes = ordem.filter((q) => (itens.get(q) ?? 0) > 0 || pagamentos.some((p) => p.pagador !== null && nome(p.pagador) === q && !p.estorno));
+  const base = nomes.map((q) => itens.get(q) ?? 0);
+  const total = base.reduce((a, b) => a + b, 0);
+  const descontos = total > 0 ? repartir(descontoCentavos, base) : base.map(() => 0);
+  const servicos = total > 0 ? repartir(servicoCentavos, base.map((b, i) => b - descontos[i]!)) : base.map(() => 0);
+  const pagoDe = (q: string) => pagamentos.filter((p) => p.pagador !== null && nome(p.pagador) === q && !p.estorno).reduce((t, p) => t + p.valorCentavos, 0);
+  // "O que já foi pago fica como está" (RC-20 §5b): o serviço e o desconto são repartidos de novo a cada
+  // mudança e o arredondamento pode mexer 1 ou 2 centavos na parte de quem já pagou. Essa diferença vai
+  // para quem ainda deve mais (a soma continua exata). Aceito: quem pagou até 2 centavos a menos que a
+  // parte fica quitado e o centavo passa para quem ainda deve (decisão 0038).
+  const ARREDONDAMENTO = 2;
+  const pagos = nomes.map(pagoDe);
+  const totalDe = (k: number) => base[k]! - descontos[k]! + servicos[k]!;
+  for (let i = 0; i < nomes.length; i++) {
+    const delta = totalDe(i) - pagos[i]!;
+    if (pagos[i]! === 0 || delta === 0 || Math.abs(delta) > ARREDONDAMENTO) continue;
+    const candidatos = nomes
+      .map((_, j) => j)
+      .filter((j) => j !== i && totalDe(j) - pagos[j]! + delta >= 0 && !(pagos[j]! > 0 && Math.abs(totalDe(j) - pagos[j]!) <= ARREDONDAMENTO))
+      .sort((x, y) => totalDe(y) - pagos[y]! - (totalDe(x) - pagos[x]!) || x - y);
+    for (const j of candidatos) {
+      // Passa a diferença pelo serviço (ou, sem serviço, pelo desconto), sem deixar parte negativa.
+      if (servicos[i]! - delta >= 0 && servicos[j]! + delta >= 0) {
+        servicos[i]! -= delta;
+        servicos[j]! += delta;
+        break;
+      }
+      if (descontos[i]! + delta >= 0 && descontos[j]! - delta >= 0) {
+        descontos[i]! += delta;
+        descontos[j]! -= delta;
+        break;
+      }
+    }
+  }
+  const pagadores = nomes.map((q, i) => {
+    const t = base[i]! - descontos[i]! + servicos[i]!;
+    return { pagador: q, itensCentavos: base[i]!, descontoCentavos: descontos[i]!, servicoCentavos: servicos[i]!, totalCentavos: t, pagoCentavos: pagoDe(q), saldoCentavos: t - pagoDe(q) };
+  });
+  const semDono = pagamentos.filter((p) => !p.estorno && p.pagador === null).reduce((t, p) => t + p.valorCentavos, 0);
+  return { pagadores, semDono, revisar };
+}
