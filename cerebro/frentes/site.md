@@ -102,3 +102,7 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   "Mais pedidos" e cartões de categoria; minha recomendação), **3 Prateleiras** (uma faixa deslizante por categoria).
   Em todas: busca no topo; categoria abre página própria (`#cardapio-<categoria>`) com abas para pular; buscar ou
   filtrar mostra a lista completa filtrada. Aguardando a escolha.
+- 05/12/2026: **escolhida a entrada 2 "Agora"** para o Cardápio. Ajustes (protótipo versão 11): busca alinhada com o
+  título; faixa do turno com foto, saudação, título, texto e botão próprios de cada turno (manhã, almoço, **tarde**
+  novo, noite, fechado); "Mais pedidos" do turno, **no máximo 3**. No site real os 3 saem das vendas do turno
+  (hipótese: últimos 30 dias). As entradas 1 e 3 continuam no seletor só para comparação.
