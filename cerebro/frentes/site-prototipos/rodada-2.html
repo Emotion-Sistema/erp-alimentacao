@@ -339,6 +339,19 @@ body.temsac .fab{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 #veu{padding:0;place-items:end stretch}.folha{grid-template-columns:minmax(0,1fr);border-radius:24px 24px 0 0;max-height:94svh;width:100%}.folha .foto{min-height:0;height:230px;padding:20px}.folha .foto .ico{width:190px;height:190px}.folha .foto:has(img){height:auto;aspect-ratio:1/1;max-height:52svh;position:relative}.folha .info{padding:20px 18px}.alca{display:block;position:absolute;top:8px;left:50%;transform:translateX(-50%);width:44px;height:5px;border-radius:3px;background:var(--campo);z-index:2}.campo.c2,.campo.c3,.campo.c4{grid-column:span 6}.fab span{display:none}.fab{padding:0 15px}}
 @media (max-width:520px){.top nav .btn{display:none}.opcoes3{grid-template-columns:minmax(0,1fr)}.etapas,.linha-tempo{grid-template-columns:minmax(0,1fr)}.combina{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (prefers-reduced-motion:no-preference){.folha{animation:sobe .22s ease-out}@keyframes sobe{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}}
+/* cartões de categoria: título fora da foto, em faixa sólida */
+.portas .porta,.portas-top .porta{aspect-ratio:auto!important;display:flex;flex-direction:column;background:var(--cartao);border:1px solid var(--borda);color:var(--tinta);transition:transform .2s,border-color .2s}
+.portas .porta:hover,.portas-top .porta:hover{transform:translateY(-2px);border-color:var(--tinta)}
+.portas .porta img,.portas-top .porta img{position:static;height:auto;aspect-ratio:4/3;transform:none!important}
+.portas .porta span,.portas-top .porta span{position:static;background:none;padding:12px 14px 14px;gap:3px}
+.portas .porta b,.portas-top .porta b{color:var(--tinta)}
+.portas .porta small,.portas-top .porta small{color:var(--apoio);opacity:1}
+.portas-top .porta img{aspect-ratio:16/10}
+.portas-top .porta span{padding:16px 20px 20px}
+.portas-top .porta b{font-size:26px}
+.portas.pequenas .porta b{font-size:17px}
+.portas.pequenas .porta span{padding:10px 12px 12px}
+@media (max-width:760px){.portas .porta img{aspect-ratio:1}.portas-top .porta img{aspect-ratio:1}.portas-top .porta:first-child img{aspect-ratio:16/9}.portas-top .porta span{padding:10px 12px 12px}.portas-top .porta b{font-size:18px}.portas-top .porta:first-child b{font-size:24px}.portas.pequenas .porta span{padding:8px 8px 10px}.portas.pequenas .porta b{font-size:13px;line-height:1.2}.tag-agora{font-size:11px;padding:3px 8px;margin-bottom:4px}}
 </style>
 
 <div id="pb"><div class="in g">

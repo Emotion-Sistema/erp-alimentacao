@@ -114,3 +114,6 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   seguem a mesma ordem. Ordem (hipótese, o gerente poderá mudar na gestão): manhã cafeteria, bebidas, sobremesas;
   almoço almoço do dia, executivos, bebidas; tarde cafeteria, sobremesas, sorvetes; noite hambúrgueres, porções, bar;
   fechado hambúrgueres, executivos, cafeteria.
+- 05/12/2026 (protótipo versão 13): títulos das categorias "escondidos e misturados com as imagens" (responsável).
+  Regra para o site real: **texto nunca em cima da foto** nos cartões de categoria; foto em cima e faixa sólida embaixo
+  com selo, nome e frase (ou nº de opções), na cor do cartão, legível no claro e no escuro.
