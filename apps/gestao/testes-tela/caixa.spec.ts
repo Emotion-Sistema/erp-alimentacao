@@ -40,7 +40,8 @@ test("o caixa abre com o troco contado, faz uma sangria autorizada e fecha às c
     await page.getByTestId("abrir").click();
   }
   await expect(page.getByTestId("caixa-aberto")).toBeVisible();
-  await expect(page.getByTestId("fundo")).toHaveText("R$ 150,00");
+  // Depois de aberto, o operador não vê mais o fundo nem o valor das sangrias (E18).
+  await expect(page.getByTestId("caixa-aberto")).not.toContainText("R$");
   await semEstouroDeLargura(page);
 
   await page.getByRole("button", { name: "Sangria" }).click();
@@ -56,6 +57,7 @@ test("o caixa abre com o troco contado, faz uma sangria autorizada e fecha às c
   await janela.getByRole("button", { name: "Lançar sangria" }).click();
   await expect(page.getByText("Sangria de R$ 40,00 lançada.")).toBeVisible();
   await expect(page.getByTestId("movimentos")).toContainText("Levado ao cofre");
+  await expect(page.getByTestId("movimentos")).not.toContainText("R$");
 
   await page.getByRole("button", { name: "Fechar o caixa" }).click();
   const fechar = page.getByTestId("janela-fechar");
@@ -69,6 +71,41 @@ test("o caixa abre com o troco contado, faz uma sangria autorizada e fecha às c
   await expect(page.getByText(/esperado|deveria haver R\$/i)).toHaveCount(0);
   await expect(page.getByTestId("abrir-caixa")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
+  await semEstouroDeLargura(page);
+  // O caixa não abre a tela dos fechamentos.
+  const bloqueio = await page.request.get("/api/caixa/fechamentos");
+  expect(bloqueio.status()).toBe(403);
+});
+
+test("o gerente vê o fechamento com diferença, confere com justificativa e o sistema já conferiu o exato", async ({ page, browser }) => {
+  // Um caixa abre com R$ 50,00 e fecha contando R$ 30,00 (falta R$ 20,00, acima da tolerância).
+  const ctx = await browser.newContext();
+  const caixa = await ctx.newPage();
+  await entrar(caixa, "caixa");
+  const sit = await (await caixa.request.get("/api/caixa")).json();
+  if (!sit.sessao) {
+    const livre = sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id;
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: livre, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
+    expect(r.ok()).toBe(true);
+  }
+  const fim = await caixa.request.post("/api/caixa/fechar", { data: { contado: { "1000": 3 }, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
+  expect(fim.ok()).toBe(true);
+  const { sessaoId } = (await fim.json()) as { sessaoId: number };
+  await ctx.close();
+
+  await entrar(page, "gerente.geral");
+  await page.goto("/fechamentos-do-caixa");
+  const linha = page.getByTestId(`fechamento-${sessaoId}`);
+  await expect(linha).toContainText("Para conferir");
+  await linha.getByRole("button", { name: /^Ver o fechamento/ }).click();
+  const janela = page.getByTestId("janela-fechamento");
+  await expect(janela.getByTestId("diferenca")).toContainText(/Falta de R\$/);
+  await janela.getByTestId("justificativa").fill("Teste de tela: troco dado a mais");
+  await janela.getByTestId("conferir").click();
+  await expect(page.getByText("Fechamento conferido.")).toBeVisible();
+  await expect(page.getByTestId(`fechamento-${sessaoId}`)).toHaveCount(0);
+  await page.getByRole("button", { name: "Todos" }).click();
+  await expect(page.getByTestId(`fechamento-${sessaoId}`)).toContainText("Conferido pelo gerente");
   await semEstouroDeLargura(page);
 });
 

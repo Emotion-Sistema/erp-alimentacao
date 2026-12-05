@@ -1,0 +1,104 @@
+# 0039: fechamento do caixa, conferência do gerente e alertas (E18)
+
+- Data: 05/12/2026
+- Status: aceita (parte 1); partes 2 a 4 a seguir
+- Assunto da sessão: E18, fechamento (RC-13 §4 a §6, critérios 5 e 6)
+
+## Contexto
+Dito pelo responsável (05/12/2026):
+- só gerentes para cima veem os valores movimentados no dia;
+- o fechamento é cego: quem fecha conta só o dinheiro em espécie e não vê mais nada;
+- qualquer inconsistência alerta os gerentes pelo aplicativo;
+- hoje quem fica no caixa é o supervisor. Por isso a segunda contagem é do gerente, depois, no envelope lacrado do cofre;
+- o reforço opcional de foto da maquininha e registro para a câmera ("etapa 5") não entra;
+- Pix e cartão virão conectados aos provedores, e o caixa não os conta (E19 e a maquininha integrada).
+
+Perguntas ainda abertas, no roteiro de testes (13 a 20): qual maquininha, qual banco do Pix, quem guarda o cofre, de quantos em quantos dias o gerente reconta, se as autorizações também vão a outro supervisor, a tolerância e o que o gerente geral vê.
+
+## Decisão
+O trabalho é dividido em quatro partes, um PR cada.
+
+### Parte 1: conferência do fechamento (migração 0048)
+1. **O caixa fecha às cegas e deixa de ver valores.** Ele conta o dinheiro e diz o que fica de troco. Depois de abrir o caixa, a tela não mostra mais o fundo nem o valor das sangrias e suprimentos. Mostra só o que foi lançado, a hora e quem autorizou. Ele nunca vê o esperado, a diferença nem as vendas.
+2. **Apuração no mesmo instante.** Na transação do fechamento, o sistema grava:
+   - o dinheiro esperado: fundo, mais suprimentos, menos sangrias, mais o recebido em dinheiro, menos estornos em dinheiro, mais quitações de funcionário em dinheiro;
+   - a diferença (contado menos esperado);
+   - a tolerância vigente.
+
+   Fechamentos de antes desta etapa foram apurados pela migração com a mesma conta.
+3. **Tolerância.** É configurada pelo gerente em Ajustes do caixa; a hipótese é R$ 2,00 (pergunta 19). Com tolerância R$ 0,00, qualquer centavo espera o gerente.
+   - **Dentro da tolerância:** o próprio sistema confere.
+   - **Acima:** o fechamento fica "Para conferir" e vai um **alerta urgente** para o gerente geral, o dono e o administrador.
+4. **Alerta** é uma natureza nova de aviso (`alerta`).
+   - Chega a quem tem o cargo na loja quando abre o aplicativo, mesmo fora do turno: o gerente e o dono nem sempre estão na loja.
+   - Fica na caixa de avisos por até 7 dias.
+5. **Quem vê.** A ação `caixa.fechamentos_ver` saiu do grupo financeiro: agora a têm dono, administrador, gerente geral e financeiro.
+   - O gerente geral continua sem o financeiro do mês: contas, faturamento e contábil (hipótese da pergunta 20).
+   - Caixa, supervisor e atendente não veem.
+   - Na Gestão a tela é **Fechamentos do caixa**. O financeiro acha a mesma tela no aplicativo Financeiro.
+   - A tela mostra a lista com filtro "Para conferir" ou "Todos". Cada fechamento abre um relatório com:
+     - abertura (fundo e diferença para o fechamento anterior, com motivo);
+     - esperado, contado e diferença, e o que ficou de troco;
+     - recebido por forma de pagamento e bandeira;
+     - quitações de funcionário, estornos, descontos e cortesias, sangrias e suprimentos, cada um com quem autorizou e a hora.
+
+     A leitura do relatório fica na auditoria.
+6. **Quem confere.** A ação nova `caixa.conferir` é de dono, administrador e gerente geral.
+   - A justificativa é obrigatória.
+   - Quem fechou não confere o próprio fechamento: o código recusa, e o banco também.
+   - O banco também recusa conferência "automática" acima da tolerância.
+   - O toque duplo vale uma vez só.
+   - Conferido não muda mais, e nada se apaga.
+7. **Financeiro (critério 6).** Quando o fechamento fica conferido, pelo sistema ou pelo gerente, nasce um evento único `caixa.fechamento_conferido` no outbox. Repetir não duplica (chave única do outbox). O financeiro (E21) lê esse evento para lançar sem digitação.
+8. **Pix e cartão** aparecem no relatório como o sistema registrou, por forma e bandeira. A conferência com o provedor vem com as integrações (E19 e a maquininha), porque o caixa não os conta.
+
+### Partes seguintes (planejadas)
+- **Parte 2, cofre e envelopes:**
+  - cada sangria e o dinheiro do fechamento vão num envelope numerado;
+  - o gerente reconta às cegas quando passar na loja;
+  - o sistema compara esperado, primeira contagem e recontagem;
+  - alerta de envelope faltando ou com diferença.
+- **Parte 3, autorizações e alertas:**
+  - **Autorizações pelo celular do gerente:** o pedido de autorização chega ao aplicativo do gerente com o botão Aprovar, porque o supervisor no caixa não autoriza a si mesmo.
+  - **Alertas de padrão:**
+    - diferença repetida do mesmo operador;
+    - muitos descontos ou estornos;
+    - estorno logo após o pagamento;
+    - conta entregue e não paga;
+    - caixa aberto há horas demais;
+    - fechamento esquecido.
+  - **Resumo do dia** para o gerente e o dono.
+- **Parte 4, o restante do caixa:**
+  - passagem de caixa entre operadores;
+  - conferência surpresa;
+  - bloqueio por inatividade;
+  - contas abertas no fechamento;
+  - reabrir conta;
+  - estorno de quitação de funcionário.
+
+## Alternativas descartadas
+- **Contagem dupla na hora, caixa e supervisor:** quem fica no caixa é o próprio supervisor. A segunda contagem passa a ser do gerente, no envelope (parte 2).
+- **Mostrar ao operador "conferido" ou "com diferença" depois de fechar:** isso diria a ele se a conta bateu, e o fechamento deixaria de ser cego.
+- **Alerta como aviso de turno:** some no fim do turno e não chega ao dono fora da loja.
+- **Deixar os fechamentos no grupo financeiro:** contraria o pedido de que o gerente veja o movimento do dia.
+
+## Consequências
+- O gerente passa a ser o único a ver o resultado do caixa.
+- O operador não consegue fazer a conta de cabeça.
+- O financeiro (E21) já tem o evento de que precisa.
+- A tolerância é por loja e fica gravada em cada apuração, então mudá-la depois não muda fechamentos antigos.
+
+## Critério de aceite e evidência
+- `packages/dominio/testes/caixa-fechamento.teste.ts` (PostgreSQL real), que cobre:
+  - exato e dentro da tolerância conferem sozinhos;
+  - acima da tolerância espera o gerente, com alerta para gerente, dono e administrador;
+  - justificativa obrigatória, toque duplo e conferir de novo recusado;
+  - evento único para o financeiro;
+  - tolerância R$ 0,00;
+  - caixa, supervisor e atendente sem acesso; financeiro vê e não confere;
+  - o banco recusa o operador conferindo o próprio e a conferência automática acima da tolerância;
+  - nada se apaga.
+- `apps/gestao/testes-tela/caixa.spec.ts` confere pela tela:
+  - o caixa não vê valores depois de abrir;
+  - a API recusa os fechamentos ao caixa;
+  - o gerente vê a diferença, confere com justificativa, e o fechamento sai de "Para conferir".

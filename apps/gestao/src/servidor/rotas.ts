@@ -159,6 +159,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import QRCode from "qrcode";
+import { conferirFechamento, listarFechamentos, relatorioDoFechamento } from "@erp/dominio";
 import { aplicarDescontoFuncionario, extratoDoFuncionario, meuExtrato, mudarDescontoDoFuncionario, quitarContaDoFuncionario, relatorioDeConsumo, verDescontoDoFuncionario } from "@erp/dominio";
 import { aplicarDesconto, dividirConta, estornarPagamento, painelDeContas, pedirConta, quitarSemValor, receberPagamento, verConta } from "@erp/dominio";
 import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimentoDoCaixa, lerAjustesDoCaixa, salvarAjustesDoCaixa, situacaoDoCaixa } from "@erp/dominio";
@@ -943,4 +944,14 @@ export const gravarPorcentoDoFuncionario = seguro(async (req) => json(await muda
 export const verContaDoFuncionario = seguro(async (req) => json(await extratoDoFuncionario(obterBanco(), await ator(req), { login: new URL(req.url).searchParams.get("login") ?? "" })));
 export const quitarFuncionario = seguro(async (req) => json(await quitarContaDoFuncionario(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 export const verMeuExtrato = seguro(async (req) => json(await meuExtrato(obterBanco(), await ator(req))));
+// ---------- caixa: fechamentos para o gerente (E18 parte 1, decisão 0039) ----------
+export const verFechamentosDoCaixa = seguro(async (req) => {
+  const q = new URL(req.url).searchParams;
+  return json(await listarFechamentos(obterBanco(), await ator(req), { situacao: q.get("situacao") ?? "todos", ...(q.get("dia") ? { dia: q.get("dia") } : {}) }));
+});
+export const verRelatorioDoFechamento = seguro(async (req) => {
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  return json(await relatorioDoFechamento(obterBanco(), await ator(req), { sessaoId: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
+});
+export const conferirOFechamento = seguro(async (req) => json(await conferirFechamento(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 export const verConsumoDosFuncionarios = seguro(async (req) => json(await relatorioDeConsumo(obterBanco(), await ator(req), { mes: new URL(req.url).searchParams.get("mes") ?? "" })));

@@ -80,9 +80,9 @@ describe("abrir o caixa", () => {
     const caixa = await novoCaixa();
     const t = await novoTerminal();
     const s = await abrir(caixa, t, { "20000": 1, "5000": 1, "25": 4 });
-    expect(s.sessao).toMatchObject({ terminal: { id: t }, fundoCentavos: 25100, movimentos: [], gavetaCheia: false });
-    const linha = (await sql<{ operador_id: number; fundo_detalhe: unknown; checklist: unknown }>`SELECT operador_id, fundo_detalhe, checklist FROM caixa_sessao WHERE id = ${s.sessao!.id}`.execute(db)).rows[0]!;
-    expect(linha).toEqual({ operador_id: caixa.usuarioId, fundo_detalhe: { "20000": 1, "5000": 1, "25": 4 }, checklist: s.checklist });
+    expect(s.sessao).toMatchObject({ terminal: { id: t }, movimentos: [], gavetaCheia: false });
+    const linha = (await sql<{ operador_id: number; fundo_centavos: number; fundo_detalhe: unknown; checklist: unknown }>`SELECT operador_id, fundo_centavos, fundo_detalhe, checklist FROM caixa_sessao WHERE id = ${s.sessao!.id}`.execute(db)).rows[0]!;
+    expect(linha).toEqual({ operador_id: caixa.usuarioId, fundo_centavos: 25100, fundo_detalhe: { "20000": 1, "5000": 1, "25": 4 }, checklist: s.checklist });
     expect((await situacaoDoCaixa(db, caixa)).terminais.find((x) => x.id === t)!.ocupadoPor).toBe(caixa.nome);
     // Atendente e gerente não operam o caixa (ação exclusiva do cargo de caixa).
     expect((await erroDe(situacaoDoCaixa(db, atendente))).codigo).toBe("sem_permissao");
@@ -134,7 +134,7 @@ describe("sangria e suprimento", () => {
     expect((await erroDe(mov({ autorizacao: { login: "atendente", senha: SENHA_DE_TESTE } }))).message).toMatch(/Só o supervisor ou o gerente/);
     expect((await erroDe(mov({ autorizacao: { login: caixa.login, senha: SENHA_DE_TESTE } }))).message).toMatch(/outra pessoa/);
     const s = await mov({ autorizacao: sup });
-    expect(s.sessao!.movimentos).toEqual([expect.objectContaining({ tipo: "sangria", valorCentavos: 5000, motivo: "Gaveta cheia", autorizadoPor: `Sup Cx ${sufixo}` })]);
+    expect(s.sessao!.movimentos).toEqual([expect.objectContaining({ tipo: "sangria", motivo: "Gaveta cheia", autorizadoPor: `Sup Cx ${sufixo}` })]);
     const sup2 = await lancarMovimentoDoCaixa(db, caixa, { tipo: "suprimento", valorCentavos: 2000, motivo: "Troco miúdo", autorizacao: { login: "gerente.geral", senha: SENHA_DE_TESTE }, chave: ch() });
     expect(sup2.sessao!.movimentos.map((m) => m.tipo)).toEqual(["sangria", "suprimento"]);
     const rec = await sql<{ n: string }>`SELECT count(*)::text AS n FROM auditoria WHERE acao = 'caixa.autorizar' AND resultado = 'recusado' AND detalhes->>'pedidoPor' = ${String(caixa.usuarioId)}`.execute(db);
@@ -162,8 +162,9 @@ describe("sangria e suprimento", () => {
       expect(s.sessao!.gavetaCheia).toBe(false);
       const s2 = await lancarMovimentoDoCaixa(db, caixa, { tipo: "suprimento", valorCentavos: 1, motivo: "Moeda", autorizacao: sup, chave: ch() });
       expect(s2.sessao!.gavetaCheia).toBe(true);
-      // O operador vê o que ele mesmo contou e lançou, nunca o total que deveria haver na gaveta.
-      expect(Object.keys(s2.sessao!).sort()).toEqual(["abertaEm", "fundoCentavos", "gavetaCheia", "id", "movimentos", "terminal"]);
+      // O operador nunca vê o total que deveria haver na gaveta, nem o fundo e os valores depois de lançados (E18).
+      expect(Object.keys(s2.sessao!).sort()).toEqual(["abertaEm", "gavetaCheia", "id", "movimentos", "terminal"]);
+      expect(Object.keys(s2.sessao!.movimentos[0]!).sort()).toEqual(["autorizadoPor", "em", "id", "motivo", "tipo"]);
       expect(Object.keys(s2).sort()).toEqual(["checklist", "limiteGavetaCentavos", "sessao", "terminais"]);
     } finally {
       await salvarAjustesDoCaixa(db, gerente, { limiteGavetaCentavos: antes.limiteGavetaCentavos, checklist: antes.checklist });
@@ -185,7 +186,7 @@ describe("fechar o caixa", () => {
     const e = await erroDe(abrir(outro, t, { "5000": 1 }));
     expect(e.message).toMatch(/faltam R\$ 20,00/);
     const s = await abrir(outro, t, { "5000": 1 }, { justificativa: "Troco usado na padaria" });
-    expect(s.sessao!.fundoCentavos).toBe(5000);
+    expect((await sql<{ fundo_centavos: number }>`SELECT fundo_centavos FROM caixa_sessao WHERE id = ${s.sessao!.id}`.execute(db)).rows[0]!.fundo_centavos).toBe(5000);
     const g = (await sql<{ anterior_centavos: number; justificativa: string }>`SELECT anterior_centavos, justificativa FROM caixa_sessao WHERE id = ${s.sessao!.id}`.execute(db)).rows[0]!;
     expect(g).toEqual({ anterior_centavos: 7000, justificativa: "Troco usado na padaria" });
   });

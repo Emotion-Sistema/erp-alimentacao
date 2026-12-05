@@ -39,6 +39,8 @@ export const nomeDaCedula = (centavos: number): string => (centavos % 100 === 0 
 
 /** Hipóteses da decisão 0038 (a casa muda em Ajustes do caixa). */
 export const LIMITE_GAVETA_PADRAO = 50000;
+/** Diferença no fechamento que o sistema aceita sozinho (hipótese: R$ 2,00; pergunta 19 do roteiro). */
+export const TOLERANCIA_PADRAO = 200;
 export const CHECKLIST_PADRAO: readonly string[] = [
   "Conferir os horários do dia (loja, delivery e categorias)",
   "Maquininha ligada, com bateria e papel",
@@ -47,18 +49,20 @@ export const CHECKLIST_PADRAO: readonly string[] = [
 
 export type AjustesDoCaixa = {
   limiteGavetaCentavos: number;
+  /** Até esta diferença o fechamento é conferido sozinho; acima, alerta e conferência do gerente (E18). */
+  toleranciaCentavos: number;
   checklist: string[];
   terminais: { id: number; nome: string }[];
   /** Desativados (podem ser reativados). */
   desativados: { id: number; nome: string }[];
 };
 
-export type MovimentoDoCaixa = { id: number; tipo: "sangria" | "suprimento"; valorCentavos: number; motivo: string; autorizadoPor: string; em: string };
+/** Sangria e suprimento como o operador vê: sem o valor depois de lançado (E18: ele não refaz a conta). */
+export type MovimentoDoCaixa = { id: number; tipo: "sangria" | "suprimento"; motivo: string; autorizadoPor: string; em: string };
 export type SessaoDoCaixa = {
   id: number;
   terminal: { id: number; nome: string };
   abertaEm: string;
-  fundoCentavos: number;
   movimentos: MovimentoDoCaixa[];
   /** A gaveta passou do limite da casa: sugerir sangria (sem dizer quanto há). */
   gavetaCheia: boolean;
@@ -310,4 +314,49 @@ export type ConsumoDoFuncionario = {
   naContaCentavos: number;
   quitadoCentavos: number;
   saldoCentavos: number;
+};
+
+// ---------------------------------------------------------------- fechamento e conferência (E18)
+
+export type SituacaoDoFechamento = "conferido" | "conferido_pelo_gerente" | "para_conferir";
+export const NOME_DA_SITUACAO_DO_FECHAMENTO: Record<SituacaoDoFechamento, string> = {
+  conferido: "Conferido pelo sistema",
+  conferido_pelo_gerente: "Conferido pelo gerente",
+  para_conferir: "Para conferir",
+};
+
+export type FechamentoNaLista = {
+  sessaoId: number;
+  terminal: string;
+  operador: string;
+  abertaEm: string;
+  fechadaEm: string;
+  esperadoCentavos: number;
+  contadoCentavos: number;
+  diferencaCentavos: number;
+  toleranciaCentavos: number;
+  situacao: SituacaoDoFechamento;
+};
+
+export type TotalPorForma = { forma: FormaDePagamento; bandeira: string | null; quantidade: number; centavos: number };
+
+export type RelatorioDoFechamento = FechamentoNaLista & {
+  fundoCentavos: number;
+  fundoDetalhe: Record<string, number>;
+  /** O que o fechamento anterior do terminal deixou, e o motivo se o fundo foi diferente. */
+  anteriorCentavos: number | null;
+  justificativaDaAbertura: string | null;
+  contadoDetalhe: Record<string, number>;
+  deixadoCentavos: number;
+  deixadoDetalhe: Record<string, number>;
+  /** Recebido nos pedidos, por forma e bandeira (sem os estornados). */
+  recebido: TotalPorForma[];
+  /** Conta de funcionário quitada nesta sessão, por forma. */
+  quitacoes: TotalPorForma[];
+  estornos: { pedidoId: number; forma: FormaDePagamento; centavos: number; motivo: string; autorizadoPor: string; em: string }[];
+  descontos: { pedidoId: number; tipo: string; motivo: string; autorizadoPor: string; em: string }[];
+  movimentos: { tipo: "sangria" | "suprimento"; valorCentavos: number; motivo: string; autorizadoPor: string; em: string }[];
+  conferencia: { automatica: boolean; justificativa: string | null; por: string | null; em: string } | null;
+  /** Quem está vendo pode conferir este (tem a ação, não é o operador e ele espera conferência). */
+  podeConferir: boolean;
 };

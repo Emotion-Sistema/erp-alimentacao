@@ -42,7 +42,9 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Consumo e conta dos funcionários: relatório mensal e extratos (E17, decisão 0038) | ✓ | ✓ | ✓ | | | | | | | |
 | Organizar motoboys | ✓ | ✓ | | | | ✓ | | | | |
 | **Entregas próprias** | | | | | | | | | ✓ | |
-| Financeiro, faturamento, fechamentos do caixa | ✓ | | ✓ | | | | | | | |
+| Fechamentos do caixa e movimento do dia: ver (E18, decisão 0039) | ✓ | ✓ | ✓ | | | | | | | |
+| Conferir fechamento com diferença, com justificativa (E18, decisão 0039) | ✓ | ✓ | | | | | | | | |
+| Financeiro e faturamento | ✓ | | ✓ | | | | | | | |
 | Pacote contábil | ✓ | | ✓ | | | | | | | ✓ |
 
 **Em negrito: ações exclusivas de quem faz o trabalho.** Nem o dono as tem pelo próprio

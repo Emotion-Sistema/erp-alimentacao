@@ -1,0 +1,200 @@
+/**
+ * Conferência do fechamento (E18 parte 1; RC-13 §5, critérios 5 e 6; decisão 0039), contra PostgreSQL real:
+ * o operador fecha às cegas, o sistema apura o esperado e a diferença; dentro da tolerância confere sozinho,
+ * acima alerta o gerente e espera a conferência com justificativa; o evento para o financeiro sai uma vez só;
+ * quem vê e quem confere; nada se apaga.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sql, type Banco } from "@erp/banco";
+import {
+  ErroDeRegra,
+  SENHA_DE_TESTE,
+  abrirCaixa,
+  abrirPedido,
+  aplicarDesconto,
+  caixaDeAvisos,
+  conferirFechamento,
+  criarTerminal,
+  criarUsuario,
+  enviarRodada,
+  fecharCaixa,
+  lancarItem,
+  lancarMovimentoDoCaixa,
+  lerAjustesDoCaixa,
+  listarFechamentos,
+  receberPagamento,
+  relatorioDoFechamento,
+  salvarAjustesDoCaixa,
+  salvarCategoria,
+  salvarProduto,
+  salvarTipoDeProducao,
+  situacaoDoCaixa,
+  type Ator,
+} from "../src/index";
+import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+
+let db: Banco;
+let gerente: Ator;
+let atendente: Ator;
+let cat: number;
+let tipo: number;
+const sufixo = randomUUID().slice(0, 6);
+let n = 0;
+const ch = () => `teste-fech-${sufixo}-${++n}`;
+const sup = { login: `fech.sup.${sufixo}`, senha: SENHA_DE_TESTE };
+
+async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
+  try {
+    await p;
+  } catch (e) {
+    if (e instanceof ErroDeRegra) return e;
+    throw e;
+  }
+  throw new Error("era esperado um erro e a ação foi aceita");
+}
+
+/** Caixa novo com o caixa aberto num terminal novo (fundo de R$ 100,00). */
+async function caixaAberto(): Promise<{ ator: Ator; sessaoId: number }> {
+  const login = `fech.cx.${sufixo}.${++n}`;
+  await criarUsuario(db, gerente, { nome: `Caixa fech ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  const ator = await atorDoCargo(db, "caixa", login);
+  const t = (await criarTerminal(db, gerente, { nome: `Fech ${sufixo} ${n}` })).id;
+  const s = await abrirCaixa(db, ator, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, ator)).checklist, chave: ch() });
+  return { ator, sessaoId: s.sessao!.id };
+}
+
+async function pedidoEnviado(preco: number): Promise<number> {
+  const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao" })).pedidoId;
+  const p = await salvarProduto(db, gerente, { nome: `Prod fech ${sufixo} ${++n}`, categoriaId: cat, precoCentavos: preco, tipoProducaoId: tipo, tempoPreparoMin: 5 });
+  const r = await lancarItem(db, atendente, { pedidoId, produtoId: p.id, quantidade: 1 });
+  await enviarRodada(db, atendente, { pedidoId, rodadaId: r.rodadaId });
+  return pedidoId;
+}
+
+const eventos = async (sessaoId: number) =>
+  Number(
+    (await sql<{ n: string }>`SELECT count(*)::text AS n FROM outbox_evento WHERE tipo = 'caixa.fechamento_conferido' AND agregado_id = ${String(sessaoId)}`.execute(db)).rows[0]!.n,
+  );
+
+beforeAll(async () => {
+  db = bancoDeTeste();
+  await prepararDados(db);
+  gerente = await atorDoCargo(db, "gerente_geral");
+  atendente = await atorDoCargo(db, "atendente");
+  await criarUsuario(db, gerente, { nome: `Sup fech ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+  cat = (await salvarCategoria(db, gerente, { nome: `Fech ${sufixo}` })).id;
+  tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa fech ${sufixo}`, area: "cozinha" })).id;
+});
+afterAll(async () => {
+  await db.destroy();
+});
+
+describe("fechamento conferido pelo sistema", () => {
+  it("contado igual ao esperado: conferido sozinho, um evento para o financeiro, relatório completo", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    const pedidoA = await pedidoEnviado(3000);
+    await receberPagamento(db, ator, { pedidoId: pedidoA, forma: "dinheiro", valorCentavos: 3000, recebidoCentavos: 5000, chave: ch() });
+    const pedidoB = await pedidoEnviado(2500);
+    await aplicarDesconto(db, ator, { pedidoId: pedidoB, tipo: "valor", valorCentavos: 500, motivo: "Cliente fiel", autorizacao: sup, chave: ch() });
+    await receberPagamento(db, ator, { pedidoId: pedidoB, forma: "credito", valorCentavos: 2000, bandeira: "Visa", comprovante: "1234", chave: ch() });
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 4000, motivo: "Cofre", autorizacao: sup, chave: ch() });
+    // Esperado: 100,00 + 30,00 - 40,00 = 90,00.
+    const fim = await fecharCaixa(db, ator, { contado: { "5000": 1, "2000": 2 }, deixado: { "5000": 1 }, chave: ch() });
+    expect(fim).toEqual({ sessaoId });
+    expect(await eventos(sessaoId)).toBe(1);
+    const r = await relatorioDoFechamento(db, gerente, { sessaoId });
+    expect(r).toMatchObject({ esperadoCentavos: 9000, contadoCentavos: 9000, diferencaCentavos: 0, situacao: "conferido", fundoCentavos: 10000, deixadoCentavos: 5000, podeConferir: false });
+    expect(r.recebido).toEqual([
+      { forma: "credito", bandeira: "Visa", quantidade: 1, centavos: 2000 },
+      { forma: "dinheiro", bandeira: null, quantidade: 1, centavos: 3000 },
+    ]);
+    expect(r.descontos).toEqual([expect.objectContaining({ pedidoId: pedidoB, tipo: "valor", motivo: "Cliente fiel" })]);
+    expect(r.movimentos).toEqual([expect.objectContaining({ tipo: "sangria", valorCentavos: 4000 })]);
+    expect(r.conferencia).toMatchObject({ automatica: true, por: null });
+    // Conferir de novo o que já está conferido: recusado, e o evento continua único.
+    expect((await erroDe(conferirFechamento(db, gerente, { sessaoId, justificativa: "Tudo certo" }))).codigo).toBe("conflito");
+    expect(await eventos(sessaoId)).toBe(1);
+  });
+
+  it("diferença dentro da tolerância (R$ 2,00) também confere sozinho", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    await fecharCaixa(db, ator, { contado: { "5000": 2, "100": 2 }, deixado: {}, chave: ch() });
+    const r = await relatorioDoFechamento(db, gerente, { sessaoId });
+    expect(r).toMatchObject({ diferencaCentavos: 200, toleranciaCentavos: 200, situacao: "conferido" });
+  });
+});
+
+describe("fechamento com diferença acima da tolerância", () => {
+  it("espera o gerente, alerta gerente/dono/administrador e o gerente confere com justificativa", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    // Falta R$ 20,00.
+    const fim = await fecharCaixa(db, ator, { contado: { "5000": 1, "1000": 3 }, deixado: {}, chave: ch() });
+    expect(Object.keys(fim)).toEqual(["sessaoId"]);
+    expect(await eventos(sessaoId)).toBe(0);
+    const pendentes = await listarFechamentos(db, gerente, { situacao: "para_conferir" });
+    expect(pendentes.find((f) => f.sessaoId === sessaoId)).toMatchObject({ diferencaCentavos: -2000, situacao: "para_conferir" });
+    const alerta = (
+      await sql<{ natureza: string; prioridade: string; para_cargos: string[]; texto: string }>`
+        SELECT natureza, prioridade, para_cargos, texto FROM aviso WHERE tipo = 'caixa.diferenca' AND dados->>'sessaoId' = ${String(sessaoId)}`.execute(db)
+    ).rows;
+    expect(alerta).toEqual([{ natureza: "alerta", prioridade: "urgente", para_cargos: ["gerente_geral", "dono", "administrador"], texto: expect.stringMatching(/falta de R\$ 20,00/) }]);
+    // Chega à caixa de avisos do gerente (no turno ou não).
+    expect((await caixaDeAvisos(db, gerente)).some((a) => a.natureza === "alerta" && a.texto.includes("falta de R$ 20,00"))).toBe(true);
+
+    expect((await relatorioDoFechamento(db, gerente, { sessaoId })).podeConferir).toBe(true);
+    expect((await erroDe(conferirFechamento(db, gerente, { sessaoId, justificativa: " " }))).codigo).toBe("dados_invalidos");
+    const dados = { sessaoId, justificativa: "Troco dado a mais, conferido na câmera" };
+    const [a, b] = await Promise.all([conferirFechamento(db, gerente, dados), conferirFechamento(db, gerente, dados)]);
+    expect(a.situacao).toBe("conferido_pelo_gerente");
+    expect(b.conferencia).toMatchObject({ automatica: false, justificativa: dados.justificativa, por: expect.any(String) });
+    expect(await eventos(sessaoId)).toBe(1);
+    expect((await erroDe(conferirFechamento(db, gerente, { sessaoId, justificativa: "Outra coisa" }))).codigo).toBe("conflito");
+    expect((await listarFechamentos(db, gerente, { situacao: "para_conferir" })).some((f) => f.sessaoId === sessaoId)).toBe(false);
+  });
+
+  it("a tolerância é do gerente: com R$ 0,00, um centavo já espera a conferência", async () => {
+    const antes = await lerAjustesDoCaixa(db, gerente);
+    try {
+      const aj = await salvarAjustesDoCaixa(db, gerente, { limiteGavetaCentavos: antes.limiteGavetaCentavos, toleranciaCentavos: 0, checklist: antes.checklist });
+      expect(aj.toleranciaCentavos).toBe(0);
+      // Salvar sem dizer a tolerância mantém a atual.
+      expect((await salvarAjustesDoCaixa(db, gerente, { limiteGavetaCentavos: antes.limiteGavetaCentavos, checklist: antes.checklist })).toleranciaCentavos).toBe(0);
+      const { ator, sessaoId } = await caixaAberto();
+      await fecharCaixa(db, ator, { contado: { "5000": 2, "1": 1 }, deixado: {}, chave: ch() });
+      expect((await relatorioDoFechamento(db, gerente, { sessaoId })).situacao).toBe("para_conferir");
+    } finally {
+      await salvarAjustesDoCaixa(db, gerente, { limiteGavetaCentavos: antes.limiteGavetaCentavos, toleranciaCentavos: antes.toleranciaCentavos, checklist: antes.checklist });
+    }
+  });
+});
+
+describe("quem vê e quem confere", () => {
+  it("caixa e supervisor não veem; financeiro vê e não confere; o banco recusa o operador conferindo o próprio", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    await fecharCaixa(db, ator, { contado: {}, deixado: {}, chave: ch() });
+    const supervisor = await atorDoCargo(db, "supervisor", sup.login);
+    for (const quem of [ator, supervisor, atendente]) {
+      expect((await erroDe(listarFechamentos(db, quem))).codigo).toBe("sem_permissao");
+      expect((await erroDe(relatorioDoFechamento(db, quem, { sessaoId }))).codigo).toBe("sem_permissao");
+      expect((await erroDe(conferirFechamento(db, quem, { sessaoId, justificativa: "Conferido" }))).codigo).toBe("sem_permissao");
+    }
+    const financeiro = await atorDoCargo(db, "financeiro");
+    const r = await relatorioDoFechamento(db, financeiro, { sessaoId });
+    expect(r.situacao).toBe("para_conferir");
+    expect(r.podeConferir).toBe(false);
+    expect((await erroDe(conferirFechamento(db, financeiro, { sessaoId, justificativa: "Conferido" }))).codigo).toBe("sem_permissao");
+    // O banco segura: o operador não confere o próprio, e "automática" acima da tolerância não entra.
+    await expect(sql`INSERT INTO caixa_conferencia (sessao_id, automatica, justificativa, por) VALUES (${sessaoId}, false, 'Eu mesmo', ${ator.usuarioId})`.execute(db)).rejects.toThrow(/próprio fechamento/);
+    await expect(sql`INSERT INTO caixa_conferencia (sessao_id, automatica) VALUES (${sessaoId}, true)`.execute(db)).rejects.toThrow(/acima da tolerância/);
+    expect((await erroDe(relatorioDoFechamento(db, gerente, { sessaoId: 2_000_000_000 }))).codigo).toBe("nao_encontrado");
+    expect((await erroDe(listarFechamentos(db, gerente, { situacao: "x" }))).codigo).toBe("dados_invalidos");
+  });
+
+  it("nada se apaga nem muda: apuração e conferência", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    await fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: {}, chave: ch() });
+    await expect(sql`UPDATE caixa_apuracao SET diferenca_centavos = 0 WHERE sessao_id = ${sessaoId}`.execute(db)).rejects.toThrow();
+    await expect(sql`DELETE FROM caixa_conferencia WHERE sessao_id = ${sessaoId}`.execute(db)).rejects.toThrow();
+  });
+});

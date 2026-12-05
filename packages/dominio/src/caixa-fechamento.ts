@@ -1,0 +1,224 @@
+/**
+ * Fechamentos do caixa para o gerente (E18 parte 1; RC-13 §5; decisão 0039).
+ *
+ * - O operador fecha às cegas (caixa.ts); a apuração (esperado e diferença) é gravada no mesmo instante.
+ * - Gerente geral, dono, administrador e financeiro veem a lista e o relatório de cada fechamento:
+ *   abertura, recebido por forma e bandeira, estornos, descontos, sangrias e suprimentos, esperado,
+ *   contado e diferença. O caixa não vê nada disso.
+ * - Diferença acima da tolerância espera a conferência: gerente para cima (`caixa.conferir`), nunca quem
+ *   fechou, com justificativa. Conferido (pelo sistema ou pelo gerente) gera um evento único para o
+ *   financeiro (E21); repetir não duplica.
+ */
+import { z } from "zod";
+import { sql, type Banco } from "@erp/banco";
+import { auditar } from "./auditoria";
+import { registrarConferido } from "./caixa";
+import type { FechamentoNaLista, FormaDePagamento, RelatorioDoFechamento, SituacaoDoFechamento, TotalPorForma } from "./caixa-comum";
+import { ErroDeRegra } from "./erros";
+import { pode } from "./permissoes";
+import { exigir, type Ator } from "./sessao";
+
+const MAIOR_ID = 2_147_483_647;
+
+async function daUnidade(db: Banco, ator: Ator | null, acao: "caixa.fechamentos_ver" | "caixa.conferir") {
+  const quem = await exigir(db, ator, acao, { tipo: "caixa_fechamento" });
+  if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
+  return { ...quem, unidadeId: quem.unidadeId };
+}
+
+type LinhaFechamento = {
+  sessao_id: number;
+  terminal: string;
+  operador: string;
+  operador_id: number;
+  aberta_em: Date;
+  fechada_em: Date;
+  esperado: number;
+  contado: number;
+  diferenca: number;
+  tolerancia: number;
+  automatica: boolean | null;
+};
+
+const situacao = (l: LinhaFechamento): SituacaoDoFechamento =>
+  l.automatica === null ? "para_conferir" : l.automatica ? "conferido" : "conferido_pelo_gerente";
+
+const naLista = (l: LinhaFechamento): FechamentoNaLista => ({
+  sessaoId: l.sessao_id,
+  terminal: l.terminal,
+  operador: l.operador,
+  abertaEm: l.aberta_em.toISOString(),
+  fechadaEm: l.fechada_em.toISOString(),
+  esperadoCentavos: l.esperado,
+  contadoCentavos: l.contado,
+  diferencaCentavos: l.diferenca,
+  toleranciaCentavos: l.tolerancia,
+  situacao: situacao(l),
+});
+
+const consultaBase = (unidadeId: number) => sql`
+  SELECT s.id AS sessao_id, t.nome AS terminal, u.nome AS operador, s.operador_id, s.aberta_em, s.fechada_em,
+    a.esperado_centavos AS esperado, f.contado_centavos AS contado, a.diferenca_centavos AS diferenca,
+    a.tolerancia_centavos AS tolerancia, c.automatica
+  FROM caixa_sessao s
+  JOIN caixa_terminal t ON t.id = s.terminal_id
+  JOIN usuario u ON u.id = s.operador_id
+  JOIN caixa_fechamento f ON f.sessao_id = s.id
+  JOIN caixa_apuracao a ON a.sessao_id = s.id
+  LEFT JOIN caixa_conferencia c ON c.sessao_id = s.id
+  WHERE s.unidade_id = ${unidadeId}`;
+
+const esquemaFiltro = z
+  .object({
+    situacao: z.enum(["para_conferir", "todos"], { error: "Filtro inválido." }).default("todos"),
+    dia: z
+      .string({ error: "Dia inválido." })
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Dia inválido.")
+      .optional(),
+  })
+  .strict();
+
+/** Fechamentos da loja, mais novos primeiro (até 100). Filtro: só os que esperam conferência, ou um dia. */
+export async function listarFechamentos(db: Banco, ator: Ator | null, filtro: unknown = {}): Promise<FechamentoNaLista[]> {
+  const quem = await daUnidade(db, ator, "caixa.fechamentos_ver");
+  const p = esquemaFiltro.safeParse(filtro);
+  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
+  const f = p.data;
+  const r = await sql<LinhaFechamento>`${consultaBase(quem.unidadeId)}
+    ${f.situacao === "para_conferir" ? sql`AND c.sessao_id IS NULL` : sql``}
+    ${f.dia ? sql`AND (s.fechada_em AT TIME ZONE 'America/Sao_Paulo')::date = ${f.dia}::date` : sql``}
+    ORDER BY s.fechada_em DESC, s.id DESC LIMIT 100`.execute(db);
+  return r.rows.map(naLista);
+}
+
+/** Relatório de um fechamento (RC-13 §5). A leitura fica na auditoria. */
+export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados: unknown): Promise<RelatorioDoFechamento> {
+  const quem = await daUnidade(db, ator, "caixa.fechamentos_ver");
+  const p = z.object({ sessaoId: z.number().int().positive().max(MAIOR_ID) }).strict().safeParse(dados);
+  if (!p.success) throw new ErroDeRegra("dados_invalidos", "Fechamento inválido.");
+  const id = p.data.sessaoId;
+  const l = (await sql<LinhaFechamento>`${consultaBase(quem.unidadeId)} AND s.id = ${id}`.execute(db)).rows[0];
+  if (!l) throw new ErroDeRegra("nao_encontrado", "Fechamento não encontrado.");
+  const s = (
+    await sql<{
+      fundo: number;
+      fundo_detalhe: Record<string, number>;
+      anterior: number | null;
+      justificativa: string | null;
+      contado_detalhe: Record<string, number>;
+      deixado: number;
+      deixado_detalhe: Record<string, number>;
+    }>`SELECT s.fundo_centavos AS fundo, s.fundo_detalhe, s.anterior_centavos AS anterior, s.justificativa,
+         f.contado_detalhe, f.deixado_centavos AS deixado, f.deixado_detalhe
+       FROM caixa_sessao s JOIN caixa_fechamento f ON f.sessao_id = s.id WHERE s.id = ${id}`.execute(db)
+  ).rows[0]!;
+  const totais = (rows: { forma: FormaDePagamento; bandeira: string | null; quantidade: string; centavos: string }[]): TotalPorForma[] =>
+    rows.map((x) => ({ forma: x.forma, bandeira: x.bandeira, quantidade: Number(x.quantidade), centavos: Number(x.centavos) }));
+  const recebido = totais(
+    (
+      await sql<{ forma: FormaDePagamento; bandeira: string | null; quantidade: string; centavos: string }>`
+        SELECT p.forma, p.bandeira, count(*)::text AS quantidade, sum(p.valor_centavos)::text AS centavos
+        FROM pedido_pagamento p WHERE p.sessao_id = ${id}
+          AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)
+        GROUP BY p.forma, p.bandeira ORDER BY p.forma, p.bandeira NULLS FIRST`.execute(db)
+    ).rows,
+  );
+  const quitacoes = totais(
+    (
+      await sql<{ forma: FormaDePagamento; bandeira: string | null; quantidade: string; centavos: string }>`
+        SELECT q.forma, q.bandeira, count(*)::text AS quantidade, sum(q.valor_centavos)::text AS centavos
+        FROM funcionario_conta_quitacao q WHERE q.sessao_id = ${id}
+        GROUP BY q.forma, q.bandeira ORDER BY q.forma, q.bandeira NULLS FIRST`.execute(db)
+    ).rows,
+  );
+  const estornos = (
+    await sql<{ pedido_id: number; forma: FormaDePagamento; centavos: number; motivo: string; autorizou: string; em: Date }>`
+      SELECT p.pedido_id, p.forma, p.valor_centavos AS centavos, e.motivo, u.nome AS autorizou, e.em
+      FROM pedido_pagamento_estorno e JOIN pedido_pagamento p ON p.id = e.pagamento_id JOIN usuario u ON u.id = e.autorizado_por
+      WHERE e.sessao_id = ${id} ORDER BY e.em`.execute(db)
+  ).rows;
+  // Descontos não têm sessão: os lançados pelo operador enquanto o caixa dele estava aberto.
+  const descontos = (
+    await sql<{ pedido_id: number; tipo: string; motivo: string; autorizou: string; em: Date }>`
+      SELECT d.pedido_id, d.tipo, d.motivo, u.nome AS autorizou, d.em
+      FROM pedido_desconto d JOIN usuario u ON u.id = d.autorizado_por
+      JOIN caixa_sessao s ON s.id = ${id}
+      WHERE d.por = s.operador_id AND d.em BETWEEN s.aberta_em AND s.fechada_em ORDER BY d.em`.execute(db)
+  ).rows;
+  const movimentos = (
+    await sql<{ tipo: "sangria" | "suprimento"; valor: number; motivo: string; autorizou: string; em: Date }>`
+      SELECT m.tipo, m.valor_centavos AS valor, m.motivo, u.nome AS autorizou, m.em
+      FROM caixa_movimento m JOIN usuario u ON u.id = m.autorizado_por WHERE m.sessao_id = ${id} ORDER BY m.id`.execute(db)
+  ).rows;
+  const conf = (
+    await sql<{ automatica: boolean; justificativa: string | null; por: string | null; em: Date }>`
+      SELECT c.automatica, c.justificativa, u.nome AS por, c.em FROM caixa_conferencia c LEFT JOIN usuario u ON u.id = c.por
+      WHERE c.sessao_id = ${id}`.execute(db)
+  ).rows[0];
+  await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.fechamentos_ver", resultado: "permitido", alvoTipo: "caixa_sessao", alvoId: id, ip: quem.ip });
+  return {
+    ...naLista(l),
+    fundoCentavos: s.fundo,
+    fundoDetalhe: s.fundo_detalhe,
+    anteriorCentavos: s.anterior,
+    justificativaDaAbertura: s.justificativa,
+    contadoDetalhe: s.contado_detalhe,
+    deixadoCentavos: s.deixado,
+    deixadoDetalhe: s.deixado_detalhe,
+    recebido,
+    quitacoes,
+    estornos: estornos.map((e) => ({ pedidoId: e.pedido_id, forma: e.forma, centavos: e.centavos, motivo: e.motivo, autorizadoPor: e.autorizou, em: e.em.toISOString() })),
+    descontos: descontos.map((d) => ({ pedidoId: d.pedido_id, tipo: d.tipo, motivo: d.motivo, autorizadoPor: d.autorizou, em: d.em.toISOString() })),
+    movimentos: movimentos.map((m) => ({ tipo: m.tipo, valorCentavos: m.valor, motivo: m.motivo, autorizadoPor: m.autorizou, em: m.em.toISOString() })),
+    conferencia: conf ? { automatica: conf.automatica, justificativa: conf.justificativa, por: conf.por, em: conf.em.toISOString() } : null,
+    podeConferir: !conf && pode(quem.cargoAtivo, "caixa.conferir") && l.operador_id !== quem.usuarioId,
+  };
+}
+
+const esquemaConferir = z
+  .object({
+    sessaoId: z.number({ error: "Fechamento inválido." }).int().positive().max(MAIOR_ID),
+    justificativa: z
+      .string({ error: "Escreva a justificativa." })
+      .transform((v) => v.trim())
+      .pipe(
+        z
+          .string()
+          .min(3, "Justificativa: escreva pelo menos 3 letras.")
+          .max(500, "Justificativa: no máximo 500 letras.")
+          .refine((v) => !/\p{Cc}/u.test(v), "Justificativa com caractere inválido."),
+      ),
+  })
+  .strict();
+
+/**
+ * O gerente confere um fechamento com diferença acima da tolerância e escreve a justificativa. Quem
+ * fechou não confere o próprio. Repetir (toque duplo) devolve o mesmo resultado.
+ */
+export async function conferirFechamento(db: Banco, ator: Ator | null, dados: unknown): Promise<RelatorioDoFechamento> {
+  const quem = await daUnidade(db, ator, "caixa.conferir");
+  const p = esquemaConferir.safeParse(dados);
+  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
+  const d = p.data;
+  await db.transaction().execute(async (trx) => {
+    const s = (
+      await sql<{ unidade_id: number; operador_id: number }>`SELECT s.unidade_id, s.operador_id FROM caixa_sessao s
+        JOIN caixa_apuracao a ON a.sessao_id = s.id WHERE s.id = ${d.sessaoId} FOR UPDATE OF s`.execute(trx)
+    ).rows[0];
+    if (!s || s.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Fechamento não encontrado.");
+    if (s.operador_id === quem.usuarioId) {
+      await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.conferir", resultado: "recusado", alvoTipo: "caixa_sessao", alvoId: d.sessaoId, detalhes: { motivo: "proprio_fechamento" }, ip: quem.ip });
+      throw new ErroDeRegra("sem_permissao", "Quem fechou o caixa não confere o próprio fechamento.");
+    }
+    const ja = (await sql<{ por: number | null; justificativa: string | null }>`SELECT por, justificativa FROM caixa_conferencia WHERE sessao_id = ${d.sessaoId}`.execute(trx)).rows[0];
+    if (ja) {
+      if (ja.por === quem.usuarioId && ja.justificativa === d.justificativa) return; // toque duplo
+      throw new ErroDeRegra("conflito", "Este fechamento já foi conferido.");
+    }
+    await sql`INSERT INTO caixa_conferencia (sessao_id, automatica, justificativa, por)
+      VALUES (${d.sessaoId}, false, ${d.justificativa}, ${quem.usuarioId})`.execute(trx);
+    await registrarConferido(trx, d.sessaoId);
+    await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.conferir", resultado: "permitido", alvoTipo: "caixa_sessao", alvoId: d.sessaoId, detalhes: { justificativa: d.justificativa }, ip: quem.ip });
+  });
+  return relatorioDoFechamento(db, ator, { sessaoId: d.sessaoId });
+}

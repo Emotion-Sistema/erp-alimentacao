@@ -83,6 +83,10 @@ export const ACOES = [
   "caixa.autorizar", // autorizações do caixa e do atendimento
   "caixa.configurar", // terminais, limite da gaveta e lista do início do turno (E17)
   "funcionarios.consumo", // relatório e contas do consumo de funcionários (E17; gestor e financeiro)
+  // Movimento do dia e fechamentos do caixa: gerente para cima e financeiro (E18, decisão 0039). O caixa
+  // fecha às cegas e não vê.
+  "caixa.fechamentos_ver",
+  "caixa.conferir", // conferir o fechamento com diferença e justificar (gerente para cima; nunca o operador)
   "motoboys.organizar",
   // Entregas
   "entregas.proprias",
@@ -90,19 +94,15 @@ export const ACOES = [
   "financeiro.ver",
   "financeiro.gerenciar",
   "faturamento.ver",
-  "caixa.fechamentos_ver",
   "contabil.ver",
 ] as const;
 export type Acao = (typeof ACOES)[number];
 
-/** Dinheiro da empresa. Caixa e gerente geral NUNCA recebem nenhuma destas. */
-export const ACOES_FINANCEIRAS: readonly Acao[] = [
-  "financeiro.ver",
-  "financeiro.gerenciar",
-  "faturamento.ver",
-  "caixa.fechamentos_ver",
-  "contabil.ver",
-];
+/**
+ * Dinheiro da empresa. Caixa e gerente geral NUNCA recebem nenhuma destas. Os fechamentos do caixa
+ * saíram daqui em 05/12/2026 (E18, decisão 0039): o gerente geral vê o movimento do dia e confere.
+ */
+export const ACOES_FINANCEIRAS: readonly Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver"];
 
 /**
  * Ações exclusivas de quem faz o trabalho. Nem o dono as tem pelo próprio cargo: quem

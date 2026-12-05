@@ -9,14 +9,17 @@
  *   senha dele, outra pessoa que não o operador). Nada se apaga.
  * - Gaveta acima do limite da casa: a tela sugere sangria, sem mostrar quanto deveria haver (o
  *   fechamento é às cegas).
- * - Fechar (E17): o operador conta o dinheiro sem ver o esperado e diz o que fica de troco. A
- *   comparação, a maquininha, a justificativa e a aprovação vêm na E18.
+ * - Fechar: o operador conta o dinheiro sem ver o esperado e diz o que fica de troco. Na mesma
+ *   transação o sistema grava a apuração (esperado e diferença, E18): dentro da tolerância fica conferido
+ *   sozinho; acima, espera o gerente e vai um alerta para gerente, dono e administrador
+ *   (caixa-fechamento.ts). O operador só vê "fechamento registrado".
  * - Toque duplo e reenvio não duplicam (chave em cada ação).
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { CHECKLIST_PADRAO, DINHEIRO, LIMITE_GAVETA_PADRAO, MAX_POR_CEDULA, reais, somarContagem, type AjustesDoCaixa, type Contagem, type SessaoDoCaixa, type SituacaoDoCaixa } from "./caixa-comum";
+import { criarAlerta } from "./avisos";
+import { CHECKLIST_PADRAO, DINHEIRO, LIMITE_GAVETA_PADRAO, TOLERANCIA_PADRAO, MAX_POR_CEDULA, reais, somarContagem, type AjustesDoCaixa, type Contagem, type SessaoDoCaixa, type SituacaoDoCaixa } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
@@ -65,11 +68,14 @@ async function daUnidade(db: Banco, ator: Ator | null, acao: "caixa.operar" | "c
 
 // ---------------------------------------------------------------- ajustes
 
-async function configDaUnidade(db: Banco, unidadeId: number): Promise<{ limiteGavetaCentavos: number; checklist: string[] }> {
-  const r = await sql<{ limite: number; checklist: string[] }>`
-    SELECT limite_gaveta_centavos AS limite, checklist FROM caixa_config WHERE unidade_id = ${unidadeId} ORDER BY id DESC LIMIT 1`.execute(db);
+async function configDaUnidade(db: Banco, unidadeId: number): Promise<{ limiteGavetaCentavos: number; toleranciaCentavos: number; checklist: string[] }> {
+  const r = await sql<{ limite: number; tolerancia: number; checklist: string[] }>`
+    SELECT limite_gaveta_centavos AS limite, tolerancia_centavos AS tolerancia, checklist FROM caixa_config
+    WHERE unidade_id = ${unidadeId} ORDER BY id DESC LIMIT 1`.execute(db);
   const c = r.rows[0];
-  return c ? { limiteGavetaCentavos: c.limite, checklist: c.checklist } : { limiteGavetaCentavos: LIMITE_GAVETA_PADRAO, checklist: [...CHECKLIST_PADRAO] };
+  return c
+    ? { limiteGavetaCentavos: c.limite, toleranciaCentavos: c.tolerancia, checklist: c.checklist }
+    : { limiteGavetaCentavos: LIMITE_GAVETA_PADRAO, toleranciaCentavos: TOLERANCIA_PADRAO, checklist: [...CHECKLIST_PADRAO] };
 }
 
 /** Os terminais da loja; o primeiro ("Caixa 1") nasce sozinho, com quem abriu a tela como autor. */
@@ -96,7 +102,8 @@ export async function lerAjustesDoCaixa(db: Banco, ator: Ator | null): Promise<A
     await sql<{ id: number; nome: string }>`SELECT t.id, t.nome FROM caixa_terminal t WHERE t.unidade_id = ${quem.unidadeId}
       AND (SELECT NOT e.ativo FROM caixa_terminal_estado e WHERE e.terminal_id = t.id ORDER BY e.id DESC LIMIT 1) ORDER BY t.id`.execute(db)
   ).rows;
-  return { ...(await configDaUnidade(db, quem.unidadeId)), terminais, desativados };
+  const c = await configDaUnidade(db, quem.unidadeId);
+  return { limiteGavetaCentavos: c.limiteGavetaCentavos, toleranciaCentavos: c.toleranciaCentavos, checklist: c.checklist, terminais, desativados };
 }
 
 const esquemaAjustes = z
@@ -106,6 +113,12 @@ const esquemaAjustes = z
       .int("Limite da gaveta inválido.")
       .min(1000, "O limite da gaveta é de pelo menos R$ 10,00.")
       .max(MAX_CENTAVOS, "Limite da gaveta grande demais."),
+    toleranciaCentavos: z
+      .number({ error: "Tolerância inválida." })
+      .int("Tolerância inválida.")
+      .min(0, "Tolerância inválida.")
+      .max(100_000, "A tolerância é de no máximo R$ 1.000,00.")
+      .optional(),
     checklist: z.array(texto("Item da lista", 3, 120), { error: "Lista inválida." }).max(30, "No máximo 30 itens na lista."),
   })
   .strict();
@@ -113,11 +126,16 @@ const esquemaAjustes = z
 /** Gerente muda o limite da gaveta e a lista do início do turno (histórico: vale a última). */
 export async function salvarAjustesDoCaixa(db: Banco, ator: Ator | null, dados: unknown): Promise<AjustesDoCaixa> {
   const quem = await daUnidade(db, ator, "caixa.configurar");
-  const d = validar(esquemaAjustes, dados);
+  const d0 = validar(esquemaAjustes, dados);
   const atual = await configDaUnidade(db, quem.unidadeId);
-  if (atual.limiteGavetaCentavos !== d.limiteGavetaCentavos || JSON.stringify(atual.checklist) !== JSON.stringify(d.checklist)) {
-    await sql`INSERT INTO caixa_config (unidade_id, limite_gaveta_centavos, checklist, por)
-      VALUES (${quem.unidadeId}, ${d.limiteGavetaCentavos}, ${JSON.stringify(d.checklist)}::jsonb, ${quem.usuarioId})`.execute(db);
+  const d = { ...d0, toleranciaCentavos: d0.toleranciaCentavos ?? atual.toleranciaCentavos };
+  if (
+    atual.limiteGavetaCentavos !== d.limiteGavetaCentavos ||
+    atual.toleranciaCentavos !== d.toleranciaCentavos ||
+    JSON.stringify(atual.checklist) !== JSON.stringify(d.checklist)
+  ) {
+    await sql`INSERT INTO caixa_config (unidade_id, limite_gaveta_centavos, tolerancia_centavos, checklist, por)
+      VALUES (${quem.unidadeId}, ${d.limiteGavetaCentavos}, ${d.toleranciaCentavos}, ${JSON.stringify(d.checklist)}::jsonb, ${quem.usuarioId})`.execute(db);
     await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.configurar", resultado: "permitido", alvoTipo: "caixa_config", detalhes: { ...d }, ip: quem.ip });
   }
   return lerAjustesDoCaixa(db, ator);
@@ -214,21 +232,21 @@ export async function situacaoDoCaixa(db: Banco, ator: Ator | null): Promise<Sit
 
 async function lerSessao(db: Banco, sessaoId: number, limite: number): Promise<SessaoDoCaixa> {
   const s = (
-    await sql<{ id: number; terminal_id: number; terminal: string; aberta_em: Date; fundo: number }>`
-      SELECT s.id, s.terminal_id, t.nome AS terminal, s.aberta_em, s.fundo_centavos AS fundo
+    await sql<{ id: number; terminal_id: number; terminal: string; aberta_em: Date }>`
+      SELECT s.id, s.terminal_id, t.nome AS terminal, s.aberta_em
       FROM caixa_sessao s JOIN caixa_terminal t ON t.id = s.terminal_id WHERE s.id = ${sessaoId}`.execute(db)
   ).rows[0]!;
   const movimentos = (
-    await sql<{ id: number; tipo: "sangria" | "suprimento"; valor: number; motivo: string; autorizou: string; em: Date }>`
-      SELECT m.id, m.tipo, m.valor_centavos AS valor, m.motivo, u.nome AS autorizou, m.em
+    await sql<{ id: number; tipo: "sangria" | "suprimento"; motivo: string; autorizou: string; em: Date }>`
+      SELECT m.id, m.tipo, m.motivo, u.nome AS autorizou, m.em
       FROM caixa_movimento m JOIN usuario u ON u.id = m.autorizado_por WHERE m.sessao_id = ${sessaoId} ORDER BY m.id`.execute(db)
   ).rows;
   return {
     id: s.id,
     terminal: { id: s.terminal_id, nome: s.terminal },
     abertaEm: s.aberta_em.toISOString(),
-    fundoCentavos: s.fundo,
-    movimentos: movimentos.map((m) => ({ id: m.id, tipo: m.tipo, valorCentavos: m.valor, motivo: m.motivo, autorizadoPor: m.autorizou, em: m.em.toISOString() })),
+    // O fundo e o valor das sangrias não voltam para a tela depois de lançados (E18, decisão 0039).
+    movimentos: movimentos.map((m) => ({ id: m.id, tipo: m.tipo, motivo: m.motivo, autorizadoPor: m.autorizou, em: m.em.toISOString() })),
     gavetaCheia: (await dinheiroEsperado(db, sessaoId)) > limite,
   };
 }
@@ -404,6 +422,43 @@ export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados
 
 const esquemaFechar = z.object({ contado: contagem, deixado: contagem, chave }).strict();
 
+/** Evento único para o financeiro (E21) quando o fechamento fica conferido (RC-13 critério 6). */
+export async function registrarConferido(trx: Banco, sessaoId: number): Promise<void> {
+  await sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados)
+    VALUES ('caixa.fechamento_conferido', 'caixa_sessao', ${String(sessaoId)}, ${JSON.stringify({ sessaoId })}::jsonb)
+    ON CONFLICT (tipo, agregado, agregado_id) DO NOTHING`.execute(trx);
+}
+
+/**
+ * Apuração do fechamento (E18), na transação do fechar: o esperado na gaveta e a diferença. Dentro da
+ * tolerância da loja fica conferido sozinho; acima, alerta urgente para gerente geral, dono e
+ * administrador (o operador não recebe nada).
+ */
+async function apurarFechamento(trx: Banco, sessaoId: number, unidadeId: number, contado: number): Promise<void> {
+  const esperado = await dinheiroEsperado(trx, sessaoId);
+  const { toleranciaCentavos } = await configDaUnidade(trx, unidadeId);
+  const diferenca = contado - esperado;
+  await sql`INSERT INTO caixa_apuracao (sessao_id, esperado_centavos, diferenca_centavos, tolerancia_centavos)
+    VALUES (${sessaoId}, ${esperado}, ${diferenca}, ${toleranciaCentavos})`.execute(trx);
+  if (Math.abs(diferenca) <= toleranciaCentavos) {
+    await sql`INSERT INTO caixa_conferencia (sessao_id, automatica) VALUES (${sessaoId}, true)`.execute(trx);
+    await registrarConferido(trx, sessaoId);
+    return;
+  }
+  const s = (
+    await sql<{ terminal: string; operador: string }>`SELECT t.nome AS terminal, u.nome AS operador FROM caixa_sessao s
+      JOIN caixa_terminal t ON t.id = s.terminal_id JOIN usuario u ON u.id = s.operador_id WHERE s.id = ${sessaoId}`.execute(trx)
+  ).rows[0]!;
+  await criarAlerta(trx, {
+    unidadeId,
+    paraCargos: ["gerente_geral", "dono", "administrador"],
+    tipo: "caixa.diferenca",
+    prioridade: "urgente",
+    texto: `Fechamento do ${s.terminal} (${s.operador}) com diferença de ${diferenca > 0 ? "sobra" : "falta"} de ${reais(Math.abs(diferenca))}, acima da tolerância. Confira em Gestão, Fechamentos do caixa.`,
+    dados: { sessaoId },
+  });
+}
+
 /**
  * Fecha o caixa às cegas: o operador informa o dinheiro contado e o que fica de troco (cédula por
  * cédula, nunca mais do que contou). A resposta não diz o esperado nem a diferença (E18).
@@ -435,6 +490,7 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
     await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
       VALUES (${aberta.id}, ${contado}, ${JSON.stringify(limpa(d.contado))}::jsonb, ${deixado}, ${JSON.stringify(limpa(d.deixado))}::jsonb, ${d.chave}, ${quem.usuarioId})`.execute(trx);
     await sql`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE id = ${aberta.id}`.execute(trx);
+    await apurarFechamento(trx, aberta.id, quem.unidadeId, contado);
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "caixa.operar",

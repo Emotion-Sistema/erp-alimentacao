@@ -56,6 +56,35 @@ export async function criarAviso(
   return r.id;
 }
 
+/** Por quanto tempo um alerta fica na caixa de quem ainda não o recebeu. */
+const DIAS_DO_ALERTA = 7;
+
+/**
+ * Alerta para quem cuida da loja (E18, decisão 0039): chega a quem tem um dos cargos na unidade quando
+ * abre o aplicativo, mesmo fora do turno (o gerente e o dono nem sempre estão na loja), por até 7 dias.
+ */
+export async function criarAlerta(
+  db: Executor,
+  a: { unidadeId: number; paraCargos: readonly Cargo[]; tipo: string; texto: string; prioridade?: Prioridade; dados?: Record<string, unknown> },
+): Promise<string> {
+  if (a.paraCargos.length === 0) throw new Error("Alerta sem cargo de destino.");
+  const r = await db
+    .insertInto("aviso")
+    .values({
+      unidade_id: a.unidadeId,
+      para_cargos: sql<string[]>`${sql.val([...a.paraCargos])}::text[]`,
+      tipo: a.tipo,
+      texto: a.texto.slice(0, TEXTO_MAX),
+      prioridade: a.prioridade ?? "urgente",
+      natureza: "alerta",
+      expira_em: sql<Date>`now() + make_interval(days => ${DIAS_DO_ALERTA})`,
+      dados: JSON.stringify(a.dados ?? {}),
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return r.id;
+}
+
 function exigirEntrada(ator: Ator | null): asserts ator is Ator {
   if (!ator) throw new ErroDeRegra("nao_autenticado", "Entre com seu usuário para continuar.");
   if (ator.segundoFator === "pendente") throw new ErroDeRegra("segundo_fator", "Confirme o código do aplicativo autenticador.");
@@ -97,7 +126,9 @@ async function entregar(db: Banco, ator: Ator & { cargoAtivo: string; unidadeId:
       AND (a.para_usuario_id IS NULL OR a.para_usuario_id = ${ator.usuarioId})
       AND (
         -- Do turno (operacional ou comunicado "só hoje"): ainda vale e a pessoa está no turno.
-        (a.expira_em IS NOT NULL AND a.expira_em > now() AND t.dentro)
+        (a.natureza <> 'alerta' AND a.expira_em IS NOT NULL AND a.expira_em > now() AND t.dentro)
+        -- Alerta para quem cuida da loja: no turno ou não, enquanto vale.
+        OR (a.natureza = 'alerta' AND a.expira_em > now())
         -- Comunicado "até confirmar": quem já tinha o cargo quando ele foi enviado.
         OR (a.natureza = 'comunicado' AND a.expira_em IS NULL AND EXISTS (
               SELECT 1 FROM usuario_perfil up
@@ -114,7 +145,7 @@ export type AvisoDaCaixa = {
   tipo: string;
   texto: string;
   prioridade: Prioridade;
-  natureza: "operacional" | "comunicado";
+  natureza: "operacional" | "comunicado" | "alerta";
   autorNome: string | null;
   situacao: SituacaoDoAviso;
   vistoEm: Date | null;
