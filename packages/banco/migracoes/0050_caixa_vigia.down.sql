@@ -1,0 +1,16 @@
+-- Volta o esquema sem perder nada (RC-17): pedidos, respostas, usos e alertas de padrão ficam em tabelas
+-- de arquivo. Limite: reverter uma segunda vez pede renomear antes o arquivo da primeira.
+DROP TRIGGER caixa_autorizacao_resposta_regra ON caixa_autorizacao_resposta;
+DROP FUNCTION caixa_autorizacao_resposta_regra();
+DROP TRIGGER caixa_autorizacao_uso_regra ON caixa_autorizacao_uso;
+DROP FUNCTION caixa_autorizacao_uso_regra();
+ALTER TABLE caixa_vigia_alerta RENAME TO caixa_vigia_alerta_arquivo_0050;
+ALTER TABLE caixa_vigia_alerta_arquivo_0050 RENAME CONSTRAINT caixa_vigia_alerta_pkey TO caixa_vigia_alerta_arquivo_0050_pkey;
+ALTER TABLE caixa_autorizacao_uso RENAME TO caixa_autorizacao_uso_arquivo_0050;
+ALTER TABLE caixa_autorizacao_uso_arquivo_0050 RENAME CONSTRAINT caixa_autorizacao_uso_pkey TO caixa_autorizacao_uso_arquivo_0050_pkey;
+ALTER TABLE caixa_autorizacao_resposta RENAME TO caixa_autorizacao_resposta_arquivo_0050;
+ALTER TABLE caixa_autorizacao_resposta_arquivo_0050 RENAME CONSTRAINT caixa_autorizacao_resposta_pkey TO caixa_autorizacao_resposta_arquivo_0050_pkey;
+ALTER TABLE caixa_autorizacao_pedido RENAME TO caixa_autorizacao_pedido_arquivo_0050;
+ALTER TABLE caixa_autorizacao_pedido_arquivo_0050 RENAME CONSTRAINT caixa_autorizacao_pedido_pkey TO caixa_autorizacao_pedido_arquivo_0050_pkey;
+ALTER TABLE caixa_autorizacao_pedido_arquivo_0050 RENAME CONSTRAINT caixa_autorizacao_pedido_chave_key TO caixa_autorizacao_pedido_arquivo_0050_chave_key;
+ALTER INDEX caixa_autorizacao_pedido_unidade RENAME TO caixa_autorizacao_pedido_arquivo_0050_unidade;

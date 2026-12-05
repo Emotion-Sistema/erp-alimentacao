@@ -14,6 +14,7 @@ import { BotaoExemplos, Campo } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamarComRepeticao, novaChave } from "../atendimento/acoes-do-pedido";
 import { ContagemDeDinheiro, contagemParaEnviar, type Quantidades } from "./ContagemDeDinheiro";
+import { PedirAoGerente } from "./PedirAoGerente";
 
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
@@ -264,6 +265,10 @@ function JanelaDoMovimento({
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
+    await enviar({ login, senha });
+  }
+
+  async function enviar(autorizacao: { login: string; senha: string } | { autorizacaoId: number }) {
     setErro("");
     const centavos = centavosDoTexto(valor);
     if (!centavos) return setErro("Digite o valor em reais, como 50,00.");
@@ -273,7 +278,7 @@ function JanelaDoMovimento({
       valorCentavos: centavos,
       motivo,
       ...(tipo === "sangria" ? { envelope } : {}),
-      autorizacao: { login, senha },
+      autorizacao,
       chave,
     });
     setGravando(false);
@@ -322,8 +327,13 @@ function JanelaDoMovimento({
             data-testid="envelope"
           />
         )}
+        <PedirAoGerente
+          contexto={centavosDoTexto(valor) ? { operacao: tipo, valorCentavos: centavosDoTexto(valor) } : null}
+          falta={motivo.trim().length < 3 ? "Escreva o motivo antes de pedir." : tipo === "sangria" && !envelope.trim() ? "Digite o número do envelope antes de pedir." : undefined}
+          aoAprovar={(id) => void enviar({ autorizacaoId: id })}
+        />
         <fieldset className="cx-autoriza">
-          <legend>Quem autoriza (supervisor ou gerente)</legend>
+          <legend>Ou quem está ao lado autoriza (supervisor ou gerente)</legend>
           <Campo
             rotulo="Usuário de quem autoriza"
             explicacao="A pessoa digita o próprio usuário e a senha aqui, na sua frente."

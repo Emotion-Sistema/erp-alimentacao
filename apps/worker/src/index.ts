@@ -16,7 +16,7 @@
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
-import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas } from "@erp/dominio";
+import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -67,6 +67,16 @@ await boss.work(FILA_TEMPOS, async () => {
   if (tm.calculou) log("info", "tempos medidos recalculados", tm);
 });
 await boss.schedule(FILA_TEMPOS, "20 * * * *", null, { tz: fuso });
+
+// Caixa (E18 parte 3): caixa aberto há horas demais e conta entregue ou pedida e não paga. A cada 5
+// minutos; cada fato alerta uma vez só (chave primária de caixa_vigia_alerta).
+const FILA_VIGIA_CAIXA = "caixa-vigia";
+await boss.createQueue(FILA_VIGIA_CAIXA, { policy: "stately" });
+await boss.work(FILA_VIGIA_CAIXA, async () => {
+  const r = await vigiarCaixa(db);
+  if (r.caixas + r.contas > 0) log("info", "alertas do caixa", r);
+});
+await boss.schedule(FILA_VIGIA_CAIXA, "*/5 * * * *", null, { tz: fuso });
 
 // Validade por lote (D1 e D7): minuto 10 de toda hora. Só avisa com a loja em turno (o aviso vale até o
 // fim do turno); cada lote avisa uma vez por área e tipo (chave primária de estoque_lote_aviso, sob uma trava).

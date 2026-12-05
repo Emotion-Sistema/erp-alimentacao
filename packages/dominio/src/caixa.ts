@@ -22,6 +22,8 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
+import { conferirAutorizacaoDoCelular, consumirAutorizacao } from "./caixa-autorizacao";
+import { vigiarDiferenca } from "./caixa-vigia";
 import { CHECKLIST_PADRAO, DINHEIRO, LIMITE_GAVETA_PADRAO, TOLERANCIA_PADRAO, MAX_POR_CEDULA, reais, somarContagem, type AjustesDoCaixa, type Contagem, type SessaoDoCaixa, type SituacaoDoCaixa } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
@@ -62,7 +64,15 @@ const envelope = z
   .string({ error: "Número do envelope inválido." })
   .transform((s) => s.trim())
   .pipe(z.string().regex(/^[0-9A-Za-z-]{1,20}$/, "Número do envelope: só letras, números e traço (até 20)."));
-const autorizacao = z.object({ login: z.string(), senha: z.string() }, { error: "Autorização em formato inválido." }).strict();
+/** Senha de quem está ao lado, ou a autorização aprovada pelo celular do gerente (E18 parte 3). */
+export const autorizacaoDoCaixa = z.union(
+  [
+    z.object({ login: z.string(), senha: z.string() }).strict(),
+    z.object({ autorizacaoId: z.number().int().positive().max(MAIOR_ID) }).strict(),
+  ],
+  { error: "Autorização em formato inválido." },
+);
+const autorizacao = autorizacaoDoCaixa;
 
 /** Contagem só com o que tem quantidade (o banco guarda assim). */
 const limpa = (c: Contagem): Record<string, number> => Object.fromEntries(Object.entries(c).filter(([, q]) => (q ?? 0) > 0)) as Record<string, number>;
@@ -360,14 +370,20 @@ const esquemaMovimento = z
   .strict()
   .refine((d) => d.tipo !== "sangria" || d.envelope, { message: "Diga o número do envelope da sangria." });
 
-/** Quem autoriza: supervisor ou gerente geral da loja, com login e senha, e não o próprio operador. */
+/**
+ * Quem autoriza: supervisor ou gerente geral da loja, com login e senha, e não o próprio operador. Ou a
+ * autorização pedida pelo sistema e aprovada no celular dele (caixa-autorizacao.ts), para esta operação exata.
+ */
 export async function conferirQuemAutoriza(
   db: Banco,
   quem: Ator & { unidadeId: number },
   dados: unknown,
   contexto: Record<string, unknown>,
   alvo: { tipo: string; id: number },
-): Promise<{ id: number; nome: string }> {
+): Promise<{ id: number; nome: string; autorizacaoId?: number }> {
+  // Pelo celular: confere aqui; a operação gasta na transação dela (consumirAutorizacao).
+  if (dados && typeof dados === "object" && "autorizacaoId" in dados && typeof dados.autorizacaoId === "number")
+    return conferirAutorizacaoDoCelular(db, quem, dados.autorizacaoId, contexto, alvo);
   let u: { id: number; nome: string };
   try {
     u = await conferirLoginESenha(db, dados, { ip: quem.ip }, "caixa.autorizar", { pedidoPor: quem.usuarioId, ...contexto }, alvo);
@@ -437,6 +453,7 @@ export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados
     const m = await sql<{ id: number }>`
       INSERT INTO caixa_movimento (sessao_id, tipo, valor_centavos, motivo, autorizado_por, chave, por)
       VALUES (${aberta.id}, ${d.tipo}, ${d.valorCentavos}, ${d.motivo}, ${autorizou.id}, ${d.chave}, ${quem.usuarioId}) RETURNING id`.execute(trx);
+    await consumirAutorizacao(trx, autorizou.autorizacaoId, { tipo: "caixa_movimento", id: m.rows[0]!.id });
     if (d.tipo === "sangria")
       await sql`INSERT INTO caixa_envelope (unidade_id, numero, sessao_id, origem, movimento_id, valor_centavos, por)
         VALUES (${quem.unidadeId}, ${d.envelope!}, ${aberta.id}, 'sangria', ${m.rows[0]!.id}, ${d.valorCentavos}, ${quem.usuarioId})`.execute(trx);
@@ -447,7 +464,7 @@ export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados
       resultado: "permitido",
       alvoTipo: "caixa_movimento",
       alvoId: m.rows[0]!.id,
-      detalhes: { operacao: d.tipo, sessaoId: aberta.id, valorCentavos: d.valorCentavos, motivo: d.motivo, autorizadoPor: autorizou.id, envelope: d.envelope ?? null, alemDoEsperado: alem },
+      detalhes: { operacao: d.tipo, sessaoId: aberta.id, valorCentavos: d.valorCentavos, motivo: d.motivo, autorizadoPor: autorizou.id, autorizacaoId: autorizou.autorizacaoId ?? null, envelope: d.envelope ?? null, alemDoEsperado: alem },
       ip: quem.ip,
     });
   }).catch((e: unknown) => {
@@ -520,6 +537,7 @@ async function apurarFechamento(trx: Banco, sessaoId: number, unidadeId: number,
     texto: `Fechamento do ${s.terminal} (${s.operador}) com diferença de ${diferenca > 0 ? "sobra" : "falta"} de ${reais(Math.abs(diferenca))}, acima da tolerância. Confira em Gestão, Fechamentos do caixa.`,
     dados: { sessaoId },
   });
+  await vigiarDiferenca(trx, sessaoId);
 }
 
 /**

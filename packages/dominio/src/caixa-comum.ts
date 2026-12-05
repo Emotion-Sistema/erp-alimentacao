@@ -386,3 +386,17 @@ export type RecontagemDoEnvelope = {
   por: string;
   em: string;
 };
+
+// ---------------------------------------------------------------- autorização pelo celular (E18 parte 3)
+
+/** Pedido de autorização do caixa, como o caixa e o gerente veem. */
+export type PedidoDeAutorizacao = {
+  id: number;
+  resumo: string;
+  pedidoPor: string;
+  terminal: string;
+  criadoEm: string;
+  expiraEm: string;
+  situacao: "esperando" | "aprovada" | "recusada" | "vencida" | "usada";
+  respondidoPor: string | null;
+};
