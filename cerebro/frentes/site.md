@@ -54,3 +54,11 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   (ingredientes em linguagem de cliente), alergênicos (S1), porção, tempo de preparo, opções/adicionais, observação,
   quantidade, "combina com". Nunca: custo, gramas, fornecedor, preparo interno. Tabela nutricional fica de fora por ora.
   Entra na rodada 2 (caminho A). Muda a estrutura seção 2: a página do produto vira janela com endereço próprio.
+- 05/12/2026: **rodada 2 publicada** (caminho A completo; artefato privado https://claude.ai/artifact/CKrghCjvG8nSTHBG4yNMYT;
+  fonte `site-prototipos/rodada-2.html`). Telas: Início que muda pela hora (manhã, almoço, noite, fechado), Cardápio com
+  busca, filtros (vegetariano, sem glúten, sem lactose) e janela do produto (endereço `#produto-<slug>`, voltar do aparelho
+  fecha), Sacola e pagamento numa página (entrega/retirada, CEP e taxa, sem conta, Pix/cartão/na entrega/vale, total antes),
+  Acompanhar pedido (5 passos), Para empresas (pacotes, como funciona, galeria e logos só com autorização, orçamento em 3
+  passos, PDF), Quem somos (história, missão/visão/valores de exemplo, equipe com frase), Visite (horário com "hoje",
+  mapa, antes de vir, o espaço), Perguntas (10), rodapé com CNPJ e políticas, botão fixo de WhatsApp, "Pedir de novo".
+  Modo "sem preço" esconde preço só no cardápio e no Início; sacola e pagamento sempre mostram. Aguarda ajustes (rodada 3).
