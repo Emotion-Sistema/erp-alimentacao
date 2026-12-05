@@ -44,11 +44,22 @@ CREATE TRIGGER caixa_autorizacao_resposta_regra BEFORE INSERT ON caixa_autorizac
 CREATE TRIGGER caixa_autorizacao_resposta_imutavel BEFORE UPDATE OR DELETE ON caixa_autorizacao_resposta FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER caixa_autorizacao_resposta_sem_truncate BEFORE TRUNCATE ON caixa_autorizacao_resposta FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
--- Uma autorização aprovada vale uma vez só.
+-- Uma autorização aprovada vale uma vez só, gravada na mesma transação da operação que a usou (o alvo diz
+-- qual: o movimento da sangria, o desconto, o pagamento estornado).
 CREATE TABLE caixa_autorizacao_uso (
   pedido_id integer PRIMARY KEY REFERENCES caixa_autorizacao_resposta (pedido_id),
+  alvo_tipo text NOT NULL CHECK (alvo_tipo ~ '^[a-z_]{3,40}$'),
+  alvo_id   text NOT NULL CHECK (length(alvo_id) BETWEEN 1 AND 40),
   em        timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+CREATE FUNCTION caixa_autorizacao_uso_regra() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM caixa_autorizacao_resposta WHERE pedido_id = NEW.pedido_id AND aprovado) THEN
+    RAISE EXCEPTION 'Autorização não aprovada.';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER caixa_autorizacao_uso_regra BEFORE INSERT ON caixa_autorizacao_uso FOR EACH ROW EXECUTE FUNCTION caixa_autorizacao_uso_regra();
 CREATE TRIGGER caixa_autorizacao_uso_imutavel BEFORE UPDATE OR DELETE ON caixa_autorizacao_uso FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER caixa_autorizacao_uso_sem_truncate BEFORE TRUNCATE ON caixa_autorizacao_uso FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
@@ -57,8 +68,8 @@ CREATE TRIGGER caixa_autorizacao_uso_sem_truncate BEFORE TRUNCATE ON caixa_autor
 CREATE TABLE caixa_vigia_alerta (
   tipo     text NOT NULL CHECK (tipo ~ '^[a-z_]{3,40}$'),
   chave    text NOT NULL CHECK (length(chave) BETWEEN 1 AND 100),
-  aviso_id bigint REFERENCES aviso (id),
   em       timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (tipo, chave)
 );
 CREATE TRIGGER caixa_vigia_alerta_imutavel BEFORE UPDATE OR DELETE ON caixa_vigia_alerta FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER caixa_vigia_alerta_sem_truncate BEFORE TRUNCATE ON caixa_vigia_alerta FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();

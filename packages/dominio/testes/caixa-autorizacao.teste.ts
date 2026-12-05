@@ -206,3 +206,88 @@ describe("alertas de padrão", () => {
     await fecharCaixa(db, ator, { contado: {}, deixado: {}, chave: ch() });
   });
 });
+
+describe("achados da revisão da parte 3", () => {
+  it("a operação que falha não gasta a aprovação; o uso fica ligado à operação", async () => {
+    const { ator } = await caixaAberto();
+    const p = await pedirAutorizacao(db, ator, { contexto: { operacao: "sangria", valorCentavos: 1000 }, chave: ch() });
+    await responderAutorizacao(db, gerente, { id: p.id, aprovado: true });
+    // Envelope já usado: a sangria falha e a aprovação continua valendo.
+    const usado = env();
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 1, motivo: "Cofre", envelope: usado, autorizacao: sup, chave: ch() });
+    await erroDe(lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 1000, motivo: "Cofre", envelope: usado, autorizacao: { autorizacaoId: p.id }, chave: ch() }));
+    expect((await verMinhaAutorizacao(db, ator, { id: p.id })).situacao).toBe("aprovada");
+    const s = await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 1000, motivo: "Cofre", envelope: env(), autorizacao: { autorizacaoId: p.id }, chave: ch() });
+    const mov = s.sessao!.movimentos.at(-1)!.id;
+    const uso = (await sql<{ alvo_tipo: string; alvo_id: string }>`SELECT alvo_tipo, alvo_id FROM caixa_autorizacao_uso WHERE pedido_id = ${p.id}`.execute(db)).rows;
+    expect(uso).toEqual([{ alvo_tipo: "caixa_movimento", alvo_id: String(mov) }]);
+    const aud = (await sql<{ id: string }>`SELECT detalhes->>'autorizacaoId' AS id FROM auditoria WHERE alvo_tipo = 'caixa_movimento' AND alvo_id = ${String(mov)}`.execute(db)).rows;
+    expect(aud).toEqual([{ id: String(p.id) }]);
+  });
+
+  it("dois usos ao mesmo tempo com chaves diferentes: um só lança", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    const p = await pedirAutorizacao(db, ator, { contexto: { operacao: "suprimento", valorCentavos: 800 }, chave: ch() });
+    await responderAutorizacao(db, supervisor, { id: p.id, aprovado: true });
+    const r = await Promise.allSettled([1, 2].map(() => lancarMovimentoDoCaixa(db, ator, { tipo: "suprimento", valorCentavos: 800, motivo: "Troco", autorizacao: { autorizacaoId: p.id }, chave: ch() })));
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    const n = (await sql<{ n: string }>`SELECT count(*)::text AS n FROM caixa_movimento WHERE sessao_id = ${sessaoId}`.execute(db)).rows[0]!.n;
+    expect(n).toBe("1");
+  });
+
+  it("vencida depois de aprovada não vale; presa ao caixa em que foi pedida; aprovador sem cargo não vale", async () => {
+    const { ator } = await caixaAberto();
+    const p = await pedirAutorizacao(db, ator, { contexto: { operacao: "suprimento", valorCentavos: 300 }, chave: ch() });
+    await responderAutorizacao(db, gerente, { id: p.id, aprovado: true });
+    // Fecha o caixa e abre outro: a aprovação era do caixa anterior.
+    await fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: { "5000": 2 }, chave: ch() });
+    const t = (await criarTerminal(db, gerente, { nome: `Aut ${sufixo} ${++n}` })).id;
+    await abrirCaixa(db, ator, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, ator)).checklist, chave: ch() });
+    expect((await erroDe(lancarMovimentoDoCaixa(db, ator, { tipo: "suprimento", valorCentavos: 300, motivo: "Troco", autorizacao: { autorizacaoId: p.id }, chave: ch() }))).message).toMatch(/outro caixa/);
+    // Vencida depois de aprovada (gravada vencida, com resposta dentro do prazo).
+    const sessao = (await situacaoDoCaixa(db, ator)).sessao!.id;
+    const v = (
+      await sql<{ id: number }>`INSERT INTO caixa_autorizacao_pedido (unidade_id, sessao_id, pedido_por, operacao, contexto, resumo, chave, criado_em, expira_em)
+        VALUES (${ator.unidadeId}, ${sessao}, ${ator.usuarioId}, 'suprimento', '{"operacao":"suprimento","valorCentavos":200}', 'Suprimento de R$ 2,00', ${ch()},
+          clock_timestamp() - interval '20 minutes', clock_timestamp() - interval '1 minute') RETURNING id`.execute(db)
+    ).rows[0]!.id;
+    await sql`INSERT INTO caixa_autorizacao_resposta (pedido_id, aprovado, por, em) VALUES (${v}, true, ${gerente.usuarioId}, clock_timestamp() - interval '15 minutes')`.execute(db);
+    expect((await erroDe(lancarMovimentoDoCaixa(db, ator, { tipo: "suprimento", valorCentavos: 200, motivo: "Troco", autorizacao: { autorizacaoId: v }, chave: ch() }))).message).toMatch(/venceu/);
+    // Aprovador que perde o cargo antes do uso.
+    const login = `aut.sup2.${sufixo}`;
+    await criarUsuario(db, gerente, { nome: `Sup2 aut ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    const sup2 = await atorDoCargo(db, "supervisor", login);
+    const q = await pedirAutorizacao(db, ator, { contexto: { operacao: "suprimento", valorCentavos: 400 }, chave: ch() });
+    await responderAutorizacao(db, sup2, { id: q.id, aprovado: true });
+    await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${gerente.usuarioId} WHERE usuario_id = ${sup2.usuarioId}`.execute(db);
+    expect((await erroDe(lancarMovimentoDoCaixa(db, ator, { tipo: "suprimento", valorCentavos: 400, motivo: "Troco", autorizacao: { autorizacaoId: q.id }, chave: ch() }))).message).toMatch(/não é mais supervisor/);
+  });
+
+  it("quem responde: supervisor que pediu não aprova; atendente não; o resumo da cortesia e da porcentagem traz itens e valor", async () => {
+    // Um supervisor que também é caixa pede (o caso da casa) e tenta aprovar o próprio pedido.
+    const login = `aut.supcx.${sufixo}`;
+    await criarUsuario(db, gerente, { nome: `SupCx ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    const comoCaixa = await atorDoCargo(db, "caixa", login);
+    const t = (await criarTerminal(db, gerente, { nome: `Aut ${sufixo} ${++n}` })).id;
+    await abrirCaixa(db, comoCaixa, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, comoCaixa)).checklist, chave: ch() });
+    const pedidoId = await pedidoEnviado(2500);
+    const p = await pedirAutorizacao(db, comoCaixa, { contexto: { operacao: "desconto_porcento", pedidoId, porcento: 10 }, chave: ch() });
+    expect(p.resumo).toBe(`Desconto de 10% (cerca de R$ 2,50 sobre R$ 25,00) na comanda ${pedidoId}`);
+    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por)
+      SELECT ${comoCaixa.usuarioId}, 'supervisor', ${comoCaixa.unidadeId}, ${gerente.usuarioId}`.execute(db);
+    const comoSupervisor = await atorDoCargo(db, "supervisor", login);
+    expect((await erroDe(responderAutorizacao(db, comoSupervisor, { id: p.id, aprovado: true }))).message).toMatch(/próprio pedido/);
+    expect((await erroDe(responderAutorizacao(db, atendente, { id: p.id, aprovado: true }))).codigo).toBe("sem_permissao");
+    // Mesma chave com outra operação: recusado.
+    const k = ch();
+    await pedirAutorizacao(db, comoCaixa, { contexto: { operacao: "suprimento", valorCentavos: 100 }, chave: k });
+    expect((await erroDe(pedirAutorizacao(db, comoCaixa, { contexto: { operacao: "suprimento", valorCentavos: 999 }, chave: k }))).message).toMatch(/Chave já usada/);
+    // Cortesia: itens e valor; item de outra comanda recusado.
+    const conta = await sql<{ id: number }>`SELECT i.id FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id WHERE r.pedido_id = ${pedidoId}`.execute(db);
+    const c = await pedirAutorizacao(db, comoCaixa, { contexto: { operacao: "desconto_cortesia", pedidoId, itens: [{ itemId: conta.rows[0]!.id, quantidade: 1 }] }, chave: ch() });
+    expect(c.resumo).toMatch(/^Cortesia de 1x Prod aut .* \(R\$ 25,00\) na comanda/);
+    const outro = await pedidoEnviado(100);
+    expect((await erroDe(pedirAutorizacao(db, comoCaixa, { contexto: { operacao: "desconto_cortesia", pedidoId: outro, itens: [{ itemId: conta.rows[0]!.id, quantidade: 1 }] }, chave: ch() }))).message).toMatch(/não é desta comanda/);
+    await fecharCaixa(db, comoCaixa, { contado: {}, deixado: {}, chave: ch() });
+  });
+});

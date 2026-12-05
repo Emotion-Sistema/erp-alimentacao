@@ -11,7 +11,16 @@ import type { PedidoDeAutorizacao } from "@erp/dominio/caixa";
 import { chamar } from "../chamar";
 import { novaChave } from "../atendimento/acoes-do-pedido";
 
-export function PedirAoGerente({ contexto, aoAprovar }: { contexto: Record<string, unknown> | null; aoAprovar: (autorizacaoId: number) => void }) {
+export function PedirAoGerente({
+  contexto,
+  falta,
+  aoAprovar,
+}: {
+  contexto: Record<string, unknown> | null;
+  /** O que ainda falta preencher antes de pedir (motivo, envelope): a aprovação lança sozinha. */
+  falta?: string;
+  aoAprovar: (autorizacaoId: number) => void;
+}) {
   const [pedido, setPedido] = useState<PedidoDeAutorizacao | null>(null);
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -24,8 +33,9 @@ export function PedirAoGerente({ contexto, aoAprovar }: { contexto: Record<strin
     if (pedido && pedidoPara.current !== chaveDoContexto) setPedido(null);
   }, [chaveDoContexto, pedido]);
 
+  // Pergunta até a aprovação ser usada ou vencer (aprovada e o lançamento falhou: continua valendo).
   useEffect(() => {
-    if (!pedido || pedido.situacao !== "esperando") return;
+    if (!pedido || (pedido.situacao !== "esperando" && pedido.situacao !== "aprovada")) return;
     const t = setInterval(async () => {
       const r = await chamar<PedidoDeAutorizacao>(`/api/caixa/autorizacoes/situacao?id=${pedido.id}`);
       if (r.ok && r.dados) setPedido(r.dados);
@@ -43,6 +53,7 @@ export function PedirAoGerente({ contexto, aoAprovar }: { contexto: Record<strin
   async function pedir() {
     setErro("");
     if (!contexto) return setErro("Preencha a operação (valor, itens) antes de pedir.");
+    if (falta) return setErro(falta);
     setEnviando(true);
     usado.current = false;
     pedidoPara.current = chaveDoContexto;
@@ -66,7 +77,15 @@ export function PedirAoGerente({ contexto, aoAprovar }: { contexto: Record<strin
       )}
       {pedido?.situacao === "aprovada" && (
         <Aviso tipo="sucesso">
-          <span role="status">Aprovado por {pedido.respondidoPor}. Lançando…</span>
+          <span role="status">Aprovado por {pedido.respondidoPor}.</span>{" "}
+          <Botao type="button" variante="secundario" onClick={() => aoAprovar(pedido.id)} data-testid="lancar-com-aprovacao">
+            Lançar com a aprovação
+          </Botao>
+        </Aviso>
+      )}
+      {pedido?.situacao === "usada" && (
+        <Aviso tipo="sucesso">
+          <span role="status">Lançado com a aprovação de {pedido.respondidoPor}.</span>
         </Aviso>
       )}
       {pedido?.situacao === "recusada" && <Aviso tipo="perigo">Recusado por {pedido.respondidoPor}.</Aviso>}

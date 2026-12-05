@@ -93,14 +93,21 @@ O trabalho é dividido em quatro partes, um PR cada.
     - Eles aprovam ou recusam em Atendimento → Autorizações.
     - Aprovado, vale uma vez, só para aquela operação, por 10 minutos. Quem pede não aprova.
     - O código e o banco recusam outro valor, resposta vencida, segunda resposta, segundo uso e uso por outro caixa.
-    - A tela do caixa espera e lança sozinha quando chega a aprovação.
+    - A tela do caixa espera e lança sozinha quando chega a aprovação. Se o lançamento falhar, aparece "Lançar com a aprovação", porque a aprovação continua valendo.
     - A senha de quem está ao lado continua valendo.
+    - **Correções da revisão:**
+      - A aprovação é conferida antes e só é gasta na transação da própria operação: se a operação falhar, a aprovação continua valendo. O uso fica ligado ao que foi gravado (movimento, desconto ou estorno), e a auditoria leva o número da autorização.
+      - A aprovação fica presa ao caixa aberto em que foi pedida.
+      - O resumo da cortesia traz os itens e o valor; o da porcentagem traz o valor aproximado.
+      - A mesma chave com outra operação é recusada.
+      - Dono e administrador veem a lista, mas não aprovam. Aprovam o supervisor e o gerente geral, como na senha ao lado.
+      - O alerta de pedido continua na caixa de avisos depois de respondido (fica para depois).
 18. **Alertas de padrão** (`caixa-vigia.ts`). Vão para gerente geral, dono e administrador, cada fato uma vez só. Os limites são hipóteses fáceis de mudar:
     - **diferença repetida:** 3 fechamentos acima da tolerância em 30 dias, do mesmo operador;
-    - **muitos descontos:** 5 descontos ou estornos no dia, do mesmo operador;
+    - **muitos descontos:** 5 descontos ou estornos no dia, do mesmo operador (sem contar o desconto de funcionário nem "tirar o desconto");
     - **estorno rápido:** estorno até 10 minutos depois do pagamento;
     - **caixa aberto demais:** mais de 12 horas aberto, o fechamento esquecido;
-    - **conta sem pagar:** conta entregue ou pedida e não paga há 30 minutos.
+    - **conta sem pagar:** conta pedida e não paga há 30 minutos. Conta só a partir de "conta pedida", porque na mesa é normal comer depois de o prato chegar. Para o responsável confirmar.
 
     Os três primeiros nascem na hora do fato. Os dois últimos vêm do worker, a cada 5 minutos.
 

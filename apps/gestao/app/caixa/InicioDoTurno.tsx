@@ -329,6 +329,7 @@ function JanelaDoMovimento({
         )}
         <PedirAoGerente
           contexto={centavosDoTexto(valor) ? { operacao: tipo, valorCentavos: centavosDoTexto(valor) } : null}
+          falta={motivo.trim().length < 3 ? "Escreva o motivo antes de pedir." : tipo === "sangria" && !envelope.trim() ? "Digite o número do envelope antes de pedir." : undefined}
           aoAprovar={(id) => void enviar({ autorizacaoId: id })}
         />
         <fieldset className="cx-autoriza">

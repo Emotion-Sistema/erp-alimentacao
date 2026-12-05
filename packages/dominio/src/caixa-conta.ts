@@ -18,6 +18,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { autorizacaoDoCaixa, conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
+import { consumirAutorizacao } from "./caixa-autorizacao";
 import { vigiarDescontoOuEstorno } from "./caixa-vigia";
 import { cargosVigentes, conferirLoginESenha } from "./sessao";
 import { exigeSegundoFator } from "./permissoes";
@@ -473,6 +474,7 @@ export async function estornarPagamento(db: Banco, ator: Ator | null, dados: unk
     }
     await sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, sessao_id, motivo, autorizado_por, por)
       VALUES (${d.pagamentoId}, ${sessaoId}, ${d.motivo}, ${autorizou.id}, ${quem.usuarioId})`.execute(trx);
+    await consumirAutorizacao(trx, autorizou.autorizacaoId, { tipo: "pedido_pagamento_estorno", id: d.pagamentoId });
     if (await contaQuitada(trx, pg.pedido_id))
       await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por)
         VALUES (${pg.pedido_id}, 'reaberta', (SELECT total_centavos FROM pedido_conta_evento WHERE pedido_id = ${pg.pedido_id} ORDER BY id DESC LIMIT 1), ${quem.usuarioId})`.execute(trx);
@@ -483,7 +485,7 @@ export async function estornarPagamento(db: Banco, ator: Ator | null, dados: unk
       resultado: "permitido",
       alvoTipo: "pedido",
       alvoId: pg.pedido_id,
-      detalhes: { operacao: "estorno", pagamentoId: d.pagamentoId, forma: v.forma, valorCentavos: v.valor, motivo: d.motivo, autorizadoPor: autorizou.id, sessaoId },
+      detalhes: { operacao: "estorno", pagamentoId: d.pagamentoId, forma: v.forma, valorCentavos: v.valor, motivo: d.motivo, autorizadoPor: autorizou.id, autorizacaoId: autorizou.autorizacaoId ?? null, sessaoId },
       ip: quem.ip,
     });
   });
@@ -557,9 +559,10 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
     const base = c.itensCentavos - novo;
     const novoTotal = base + parteEmCentavos(base, c.servicoPorcento);
     if (novoTotal < c.pagoCentavos) throw new ErroDeRegra("conflito", `Já foram pagos ${reais(c.pagoCentavos)}: o total não pode ficar abaixo disso. Estorne um pagamento antes.`);
-    await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, valor_centavos, itens, motivo, autorizado_por, chave, por)
+    const desc = await sql<{ id: number }>`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, valor_centavos, itens, motivo, autorizado_por, chave, por)
       VALUES (${d.pedidoId}, ${d.tipo}, ${d.porcento ?? null}, ${d.valorCentavos ?? null}, ${d.itens ? JSON.stringify(d.itens) : null}::jsonb,
-        ${d.motivo}, ${autorizou.id}, ${d.chave}, ${quem.usuarioId})`.execute(trx);
+        ${d.motivo}, ${autorizou.id}, ${d.chave}, ${quem.usuarioId}) RETURNING id`.execute(trx);
+    await consumirAutorizacao(trx, autorizou.autorizacaoId, { tipo: "pedido_desconto", id: desc.rows[0]!.id });
     // Conta dividida: o desconto não pode deixar quem já pagou com parte menor do que pagou.
     const aMais = pagouAMais((await calcularConta(trx, d.pedidoId)).pagadores);
     if (aMais) throw new ErroDeRegra("conflito", `${aMais.pagador} já pagou ${reais(aMais.pagoCentavos)}: com este desconto a parte dele ficaria menor. Estorne antes.`);
@@ -570,7 +573,7 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
       resultado: "permitido",
       alvoTipo: "pedido",
       alvoId: d.pedidoId,
-      detalhes: { operacao: "desconto", tipo: d.tipo, porcento: d.porcento ?? null, valorCentavos: d.valorCentavos ?? null, itens: d.itens ?? null, descontoCentavos: novo, motivo: d.motivo, autorizadoPor: autorizou.id },
+      detalhes: { operacao: "desconto", tipo: d.tipo, porcento: d.porcento ?? null, valorCentavos: d.valorCentavos ?? null, itens: d.itens ?? null, descontoCentavos: novo, motivo: d.motivo, autorizadoPor: autorizou.id, autorizacaoId: autorizou.autorizacaoId ?? null },
       ip: quem.ip,
     });
   });

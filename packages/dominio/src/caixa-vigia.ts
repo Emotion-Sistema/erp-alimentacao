@@ -5,12 +5,13 @@
  * - 5 descontos ou estornos no dia do mesmo operador;
  * - estorno até 10 minutos depois do pagamento;
  * - caixa aberto há mais de 12 horas (fechamento esquecido);
- * - conta entregue (ou pedida) e não paga há mais de 30 minutos.
+ * - conta pedida e não paga há mais de 30 minutos (só desde "conta pedida": na mesa, comer depois de entregue
+ *   é o normal).
  * Os três primeiros nascem na hora do fato; os dois últimos, numa volta do worker a cada 5 minutos.
  */
 import { sql, type Banco } from "@erp/banco";
 import { criarAlerta } from "./avisos";
-import { calcularConta, ultimaEntrega } from "./caixa-conta";
+import { calcularConta } from "./caixa-conta";
 import { reais } from "./caixa-comum";
 
 export const LIMITES_DA_VIGIA = {
@@ -75,7 +76,7 @@ export async function vigiarDescontoOuEstorno(trx: Banco, unidadeId: number, ope
   }
   const n = (
     await sql<{ n: number }>`
-      SELECT ((SELECT count(*) FROM pedido_desconto d WHERE d.por = ${operadorId} AND (d.em AT TIME ZONE 'America/Sao_Paulo')::date = ${hojeNaLoja})
+      SELECT ((SELECT count(*) FROM pedido_desconto d WHERE d.por = ${operadorId} AND d.tipo IN ('porcento', 'valor', 'cortesia') AND (d.em AT TIME ZONE 'America/Sao_Paulo')::date = ${hojeNaLoja})
         + (SELECT count(*) FROM pedido_pagamento_estorno e WHERE e.por = ${operadorId} AND (e.em AT TIME ZONE 'America/Sao_Paulo')::date = ${hojeNaLoja}))::int AS n`.execute(trx)
   ).rows[0]!.n;
   if (n >= LIMITES_DA_VIGIA.descontosEEstornosNoDia) {
@@ -84,7 +85,7 @@ export async function vigiarDescontoOuEstorno(trx: Banco, unidadeId: number, ope
   }
 }
 
-/** Volta do worker: caixa aberto há horas demais e conta entregue ou pedida e não paga. */
+/** Volta do worker: caixa aberto há horas demais e conta pedida e não paga. */
 export async function vigiarCaixa(db: Banco): Promise<{ caixas: number; contas: number }> {
   let caixas = 0;
   let contas = 0;
@@ -103,21 +104,22 @@ export async function vigiarCaixa(db: Banco): Promise<{ caixas: number; contas: 
         )
     )
       caixas++;
+  // Só a partir de "conta pedida" (na mesa, comer depois de entregue é o normal; decisão 0039). O SQL já
+  // filtra: conta pedida há mais de 30 minutos, pedido aberto, ainda sem alerta; os mais recentes primeiro.
   const pedidos = (
     await sql<{ id: number; unidade_id: number }>`
       SELECT p.id, p.unidade_id FROM pedido p
       WHERE p.canal = 'loja' AND p.aberto_em > clock_timestamp() - interval '2 days'
         AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)
-        AND EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada')
+        AND EXISTS (SELECT 1 FROM pedido_conta_pedida cp WHERE cp.pedido_id = p.id
+          AND cp.em < clock_timestamp() - make_interval(mins => ${LIMITES_DA_VIGIA.minutosContaSemPagar}))
         AND NOT EXISTS (SELECT 1 FROM caixa_vigia_alerta v WHERE v.tipo = 'conta_sem_pagar' AND v.chave = p.id::text)
-      ORDER BY p.id LIMIT 300`.execute(db)
+      ORDER BY p.id DESC LIMIT 100`.execute(db)
   ).rows;
   for (const p of pedidos) {
     const c = await calcularConta(db, p.id);
-    if (c.quitada || c.totalCentavos === 0) continue;
-    const desde = c.contaPedidaEm ?? (c.entregue ? await ultimaEntrega(db, p.id) : null);
-    if (!desde || Date.now() - new Date(desde).getTime() < LIMITES_DA_VIGIA.minutosContaSemPagar * 60_000) continue;
-    const texto = `${c.rotulo}: ${c.contaPedidaEm ? "conta pedida" : "entregue"} há mais de ${LIMITES_DA_VIGIA.minutosContaSemPagar} minutos e ainda sem pagar (${reais(c.saldoCentavos)}).`;
+    if (c.quitada || c.totalCentavos === 0 || !c.contaPedidaEm) continue;
+    const texto = `${c.rotulo}: conta pedida há mais de ${LIMITES_DA_VIGIA.minutosContaSemPagar} minutos e ainda sem pagar (${reais(c.saldoCentavos)}).`;
     if (await db.transaction().execute((trx) => alertarUmaVez(trx, p.unidade_id, "conta_sem_pagar", String(p.id), texto, { pedidoId: p.id }))) contas++;
   }
   return { caixas, contas };

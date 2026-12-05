@@ -12,7 +12,8 @@ export default async function Pagina() {
       <div className="hor-tela">
         <h1>Autorizações</h1>
         <p className="hor-tela__intro">O caixa pede e você aprova ou recusa daqui. Cada aprovação vale uma vez, só para aquela operação, por 10 minutos.</p>
-        <Autorizacoes />
+        {/* Aprovam o supervisor e o gerente geral (como na senha ao lado); dono e administrador acompanham. */}
+        <Autorizacoes podeResponder={ator.cargoAtivo === "supervisor" || ator.cargoAtivo === "gerente_geral"} />
       </div>
     </Casca>
   );

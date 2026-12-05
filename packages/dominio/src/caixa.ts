@@ -22,7 +22,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
-import { usarAutorizacaoDoCelular } from "./caixa-autorizacao";
+import { conferirAutorizacaoDoCelular, consumirAutorizacao } from "./caixa-autorizacao";
 import { vigiarDiferenca } from "./caixa-vigia";
 import { CHECKLIST_PADRAO, DINHEIRO, LIMITE_GAVETA_PADRAO, TOLERANCIA_PADRAO, MAX_POR_CEDULA, reais, somarContagem, type AjustesDoCaixa, type Contagem, type SessaoDoCaixa, type SituacaoDoCaixa } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
@@ -380,9 +380,10 @@ export async function conferirQuemAutoriza(
   dados: unknown,
   contexto: Record<string, unknown>,
   alvo: { tipo: string; id: number },
-): Promise<{ id: number; nome: string }> {
+): Promise<{ id: number; nome: string; autorizacaoId?: number }> {
+  // Pelo celular: confere aqui; a operação gasta na transação dela (consumirAutorizacao).
   if (dados && typeof dados === "object" && "autorizacaoId" in dados && typeof dados.autorizacaoId === "number")
-    return usarAutorizacaoDoCelular(db, quem, dados.autorizacaoId, contexto, alvo);
+    return conferirAutorizacaoDoCelular(db, quem, dados.autorizacaoId, contexto, alvo);
   let u: { id: number; nome: string };
   try {
     u = await conferirLoginESenha(db, dados, { ip: quem.ip }, "caixa.autorizar", { pedidoPor: quem.usuarioId, ...contexto }, alvo);
@@ -452,6 +453,7 @@ export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados
     const m = await sql<{ id: number }>`
       INSERT INTO caixa_movimento (sessao_id, tipo, valor_centavos, motivo, autorizado_por, chave, por)
       VALUES (${aberta.id}, ${d.tipo}, ${d.valorCentavos}, ${d.motivo}, ${autorizou.id}, ${d.chave}, ${quem.usuarioId}) RETURNING id`.execute(trx);
+    await consumirAutorizacao(trx, autorizou.autorizacaoId, { tipo: "caixa_movimento", id: m.rows[0]!.id });
     if (d.tipo === "sangria")
       await sql`INSERT INTO caixa_envelope (unidade_id, numero, sessao_id, origem, movimento_id, valor_centavos, por)
         VALUES (${quem.unidadeId}, ${d.envelope!}, ${aberta.id}, 'sangria', ${m.rows[0]!.id}, ${d.valorCentavos}, ${quem.usuarioId})`.execute(trx);
@@ -462,7 +464,7 @@ export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados
       resultado: "permitido",
       alvoTipo: "caixa_movimento",
       alvoId: m.rows[0]!.id,
-      detalhes: { operacao: d.tipo, sessaoId: aberta.id, valorCentavos: d.valorCentavos, motivo: d.motivo, autorizadoPor: autorizou.id, envelope: d.envelope ?? null, alemDoEsperado: alem },
+      detalhes: { operacao: d.tipo, sessaoId: aberta.id, valorCentavos: d.valorCentavos, motivo: d.motivo, autorizadoPor: autorizou.id, autorizacaoId: autorizou.autorizacaoId ?? null, envelope: d.envelope ?? null, alemDoEsperado: alem },
       ip: quem.ip,
     });
   }).catch((e: unknown) => {

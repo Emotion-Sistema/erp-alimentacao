@@ -12,7 +12,8 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { sessaoAbertaDe } from "./caixa";
-import { NOME_DA_FORMA, reais, type FormaDePagamento, type PedidoDeAutorizacao } from "./caixa-comum";
+import { calcularConta } from "./caixa-conta";
+import { NOME_DA_FORMA, parteEmCentavos, reais, type FormaDePagamento, type PedidoDeAutorizacao } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
@@ -84,12 +85,26 @@ async function resumir(db: Banco, unidadeId: number, c: Contexto): Promise<strin
       if (!pg || pg.unidade_id !== unidadeId) throw new ErroDeRegra("nao_encontrado", "Pagamento não encontrado.");
       return `Estorno de ${NOME_DA_FORMA[pg.forma]} ${reais(pg.valor)} da comanda ${pg.pedido_id}`;
     }
-    case "desconto_porcento":
-      return `Desconto de ${c.porcento}% na ${await comanda(c.pedidoId)}`;
+    case "desconto_porcento": {
+      const nome = await comanda(c.pedidoId);
+      const conta = await calcularConta(db, c.pedidoId);
+      return `Desconto de ${c.porcento}% (cerca de ${reais(parteEmCentavos(conta.itensCentavos, c.porcento))} sobre ${reais(conta.itensCentavos)}) na ${nome}`;
+    }
     case "desconto_valor":
       return `Desconto de ${reais(c.valorCentavos)} na ${await comanda(c.pedidoId)}`;
-    case "desconto_cortesia":
-      return `Cortesia de ${c.itens.reduce((t, i) => t + i.quantidade, 0)} item(ns) na ${await comanda(c.pedidoId)}`;
+    case "desconto_cortesia": {
+      const nome = await comanda(c.pedidoId);
+      const linhas = (await calcularConta(db, c.pedidoId)).linhas;
+      const partes: string[] = [];
+      let total = 0;
+      for (const i of c.itens) {
+        const l = linhas.find((x) => x.itemId === i.itemId);
+        if (!l || i.quantidade > l.quantidade) throw new ErroDeRegra("dados_invalidos", "Item da cortesia não é desta comanda.");
+        partes.push(`${i.quantidade}x ${l.produto}`);
+        total += l.unitarioCentavos * i.quantidade;
+      }
+      return `Cortesia de ${partes.join(", ")} (${reais(total)}) na ${nome}`.slice(0, 300);
+    }
     case "desconto_nenhum":
       return `Tirar o desconto da ${await comanda(c.pedidoId)}`;
   }
@@ -109,9 +124,11 @@ export async function pedirAutorizacao(db: Banco, ator: Ator | null, dados: unkn
   const p = esquemaPedir.safeParse(dados);
   const c = p.success ? esquemaContexto.safeParse(p.data.contexto) : null;
   if (!p.success || !c?.success) throw new ErroDeRegra("dados_invalidos", "Pedido de autorização inválido.");
-  const repetido = (await sql<{ id: number; pedido_por: number }>`SELECT id, pedido_por FROM caixa_autorizacao_pedido WHERE chave = ${p.data.chave}`.execute(db)).rows[0];
+  const repetido = (
+    await sql<{ id: number; pedido_por: number; contexto: unknown }>`SELECT id, pedido_por, contexto FROM caixa_autorizacao_pedido WHERE chave = ${p.data.chave}`.execute(db)
+  ).rows[0];
   if (repetido) {
-    if (repetido.pedido_por !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
+    if (repetido.pedido_por !== quem.usuarioId || canonico(repetido.contexto) !== canonico(c.data)) throw new ErroDeRegra("conflito", "Chave já usada.");
     return lerPedido(db, repetido.id);
   }
   const aberta = await sessaoAbertaDe(db, quem.usuarioId);
@@ -242,35 +259,51 @@ export async function responderAutorizacao(db: Banco, ator: Ator | null, dados: 
 }
 
 /**
- * Usa uma autorização aprovada pelo celular (chamado por conferirQuemAutoriza). Confere: é de quem pede,
- * da loja, da mesma operação (valor, pagamento, pedido), aprovada, não vencida e não usada. Marca o uso.
+ * Confere uma autorização aprovada pelo celular (chamado por conferirQuemAutoriza), SEM gastá-la: é de quem
+ * pede, da loja e do caixa aberto agora, da mesma operação (valor, pagamento, pedido), aprovada, não vencida e
+ * não usada. Quem gasta é a operação, na própria transação (consumirAutorizacao): se a operação falhar, a
+ * aprovação continua valendo.
  */
-export async function usarAutorizacaoDoCelular(
+export async function conferirAutorizacaoDoCelular(
   db: Banco,
   quem: Ator & { unidadeId: number },
   autorizacaoId: number,
   contexto: Record<string, unknown>,
   alvo: { tipo: string; id: number },
-): Promise<{ id: number; nome: string }> {
+): Promise<{ id: number; nome: string; autorizacaoId: number }> {
   const recusar = async (motivo: string, mensagem: string): Promise<never> => {
     await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.autorizar", resultado: "recusado", alvoTipo: alvo.tipo, alvoId: alvo.id, detalhes: { motivo, autorizacaoId, ...contexto }, ip: quem.ip });
     throw new ErroDeRegra("sem_permissao", mensagem);
   };
-  return db.transaction().execute(async (trx) => {
-    const x = (
-      await sql<{ pedido_por: number; unidade_id: number; contexto: unknown; aprovado: boolean | null; por: number | null; nome: string | null; vencido: boolean }>`
-        SELECT p.pedido_por, p.unidade_id, p.contexto, r.aprovado, r.por, u.nome, p.expira_em < clock_timestamp() AS vencido
-        FROM caixa_autorizacao_pedido p LEFT JOIN caixa_autorizacao_resposta r ON r.pedido_id = p.id LEFT JOIN usuario u ON u.id = r.por
-        WHERE p.id = ${autorizacaoId} FOR UPDATE OF p`.execute(trx)
-    ).rows[0];
-    if (!x || x.pedido_por !== quem.usuarioId || x.unidade_id !== quem.unidadeId) return recusar("autorizacao_de_outro", "Autorização não encontrada.");
-    if (canonico(x.contexto) !== canonico(contexto)) return recusar("outra_operacao", "Esta autorização foi dada para outra operação ou outro valor. Peça de novo.");
-    if (!x.aprovado) return recusar("nao_aprovada", "A autorização ainda não foi aprovada.");
-    if (x.vencido) return recusar("vencida", "A autorização venceu. Peça de novo.");
-    const uso = await sql`INSERT INTO caixa_autorizacao_uso (pedido_id) VALUES (${autorizacaoId}) ON CONFLICT DO NOTHING RETURNING pedido_id`.execute(trx);
-    if (!uso.rows.length) return recusar("ja_usada", "Esta autorização já foi usada. Peça de novo.");
-    // O aprovador ainda precisa ter o cargo na loja.
-    if (!(await podeLiberar(trx, x.por!, quem.unidadeId))) return recusar("sem_cargo", "Quem aprovou não é mais supervisor ou gerente desta loja.");
-    return { id: x.por!, nome: x.nome! };
-  });
+  const x = (
+    await sql<{ pedido_por: number; unidade_id: number; sessao_id: number; contexto: unknown; aprovado: boolean | null; por: number | null; nome: string | null; vencido: boolean; usado: boolean }>`
+      SELECT p.pedido_por, p.unidade_id, p.sessao_id, p.contexto, r.aprovado, r.por, u.nome, p.expira_em < clock_timestamp() AS vencido,
+        EXISTS (SELECT 1 FROM caixa_autorizacao_uso x WHERE x.pedido_id = p.id) AS usado
+      FROM caixa_autorizacao_pedido p LEFT JOIN caixa_autorizacao_resposta r ON r.pedido_id = p.id LEFT JOIN usuario u ON u.id = r.por
+      WHERE p.id = ${autorizacaoId}`.execute(db)
+  ).rows[0];
+  if (!x || x.pedido_por !== quem.usuarioId || x.unidade_id !== quem.unidadeId) return recusar("autorizacao_de_outro", "Autorização não encontrada.");
+  // Presa ao caixa aberto em que foi pedida (o resumo que o gerente leu diz qual).
+  const aberta = await sessaoAbertaDe(db, quem.usuarioId);
+  if (!aberta || aberta.id !== x.sessao_id) return recusar("outra_sessao", "Esta autorização foi pedida em outro caixa. Peça de novo.");
+  if (canonico(x.contexto) !== canonico(contexto)) return recusar("outra_operacao", "Esta autorização foi dada para outra operação ou outro valor. Peça de novo.");
+  if (!x.aprovado) return recusar("nao_aprovada", "A autorização ainda não foi aprovada.");
+  if (x.usado) return recusar("ja_usada", "Esta autorização já foi usada. Peça de novo.");
+  if (x.vencido) return recusar("vencida", "A autorização venceu. Peça de novo.");
+  // O aprovador ainda precisa ter o cargo na loja.
+  if (!(await podeLiberar(db, x.por!, quem.unidadeId))) return recusar("sem_cargo", "Quem aprovou não é mais supervisor ou gerente desta loja.");
+  return { id: x.por!, nome: x.nome!, autorizacaoId };
+}
+
+/**
+ * Gasta a autorização na transação da operação, ligada ao que ela gravou (o alvo). Usada duas vezes ao mesmo
+ * tempo: a segunda desfaz a própria operação. Vencida entre a conferência e agora: também desfaz.
+ */
+export async function consumirAutorizacao(trx: Banco, autorizacaoId: number | undefined, alvo: { tipo: string; id: number | string }): Promise<void> {
+  if (!autorizacaoId) return;
+  const p = (await sql<{ vencido: boolean }>`SELECT expira_em < clock_timestamp() AS vencido FROM caixa_autorizacao_pedido WHERE id = ${autorizacaoId} FOR UPDATE`.execute(trx)).rows[0];
+  if (!p || p.vencido) throw new ErroDeRegra("sem_permissao", "A autorização venceu. Peça de novo.");
+  const r = await sql`INSERT INTO caixa_autorizacao_uso (pedido_id, alvo_tipo, alvo_id) VALUES (${autorizacaoId}, ${alvo.tipo}, ${String(alvo.id)})
+    ON CONFLICT DO NOTHING RETURNING pedido_id`.execute(trx);
+  if (!r.rows.length) throw new ErroDeRegra("sem_permissao", "Esta autorização já foi usada. Peça de novo.");
 }

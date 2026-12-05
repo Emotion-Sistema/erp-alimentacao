@@ -2,6 +2,8 @@
 -- de arquivo. Limite: reverter uma segunda vez pede renomear antes o arquivo da primeira.
 DROP TRIGGER caixa_autorizacao_resposta_regra ON caixa_autorizacao_resposta;
 DROP FUNCTION caixa_autorizacao_resposta_regra();
+DROP TRIGGER caixa_autorizacao_uso_regra ON caixa_autorizacao_uso;
+DROP FUNCTION caixa_autorizacao_uso_regra();
 ALTER TABLE caixa_vigia_alerta RENAME TO caixa_vigia_alerta_arquivo_0050;
 ALTER TABLE caixa_vigia_alerta_arquivo_0050 RENAME CONSTRAINT caixa_vigia_alerta_pkey TO caixa_vigia_alerta_arquivo_0050_pkey;
 ALTER TABLE caixa_autorizacao_uso RENAME TO caixa_autorizacao_uso_arquivo_0050;

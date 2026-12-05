@@ -665,7 +665,7 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
             onChange={(e) => setMotivo(e.target.value)}
             data-testid="motivo-desconto"
           />
-          <PedirAoGerente contexto={contextoDoCelular} aoAprovar={(id) => void enviar({ autorizacaoId: id })} />
+          <PedirAoGerente contexto={contextoDoCelular} falta={motivo.trim().length < 3 ? "Escreva o motivo antes de pedir." : undefined} aoAprovar={(id) => void enviar({ autorizacaoId: id })} />
           <Autorizacao login={login} senha={senha} setLogin={setLogin} setSenha={setSenha} />
         </>
       )}
@@ -718,7 +718,7 @@ function FormularioDeEstorno({ pagamento, aoMudar, aoVoltar }: { pagamento: Paga
         onChange={(e) => setMotivo(e.target.value)}
         data-testid="motivo-estorno"
       />
-      <PedirAoGerente contexto={{ operacao: "estorno", pagamentoId: pagamento.id }} aoAprovar={(id) => void enviar({ autorizacaoId: id })} />
+      <PedirAoGerente contexto={{ operacao: "estorno", pagamentoId: pagamento.id }} falta={motivo.trim().length < 3 ? "Escreva o motivo antes de pedir." : undefined} aoAprovar={(id) => void enviar({ autorizacaoId: id })} />
       <Autorizacao login={login} senha={senha} setLogin={setLogin} setSenha={setSenha} />
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       <div className="cadastros__botoes">

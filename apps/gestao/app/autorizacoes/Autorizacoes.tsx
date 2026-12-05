@@ -25,7 +25,7 @@ const VARIANTE: Record<PedidoDeAutorizacao["situacao"], "alerta" | "sucesso" | "
   usada: "info",
 };
 
-export function Autorizacoes() {
+export function Autorizacoes({ podeResponder }: { podeResponder: boolean }) {
   const [lista, setLista] = useState<PedidoDeAutorizacao[] | null>(null);
   const [erro, setErro] = useState("");
   const [ok, setOk] = useState("");
@@ -84,14 +84,14 @@ export function Autorizacoes() {
                   <p className="hor-cat__descricao">
                     {p.pedidoPor} no {p.terminal}, às {formatarDataHora(p.criadoEm)}. Vence às {formatarDataHora(p.expiraEm)}.
                   </p>
-                  <span className="hor-cat__acoes">
+                  {podeResponder && <span className="hor-cat__acoes">
                     <Botao variante="secundario" disabled={gravando === p.id} onClick={() => void responder(p, false)}>
                       Recusar
                     </Botao>
                     <Botao variante="primario" disabled={gravando === p.id} onClick={() => void responder(p, true)} data-testid={`aprovar-${p.id}`}>
                       Aprovar
                     </Botao>
-                  </span>
+                  </span>}
                 </article>
               </li>
             ))}
