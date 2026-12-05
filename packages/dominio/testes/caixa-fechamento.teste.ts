@@ -23,7 +23,9 @@ import {
   lancarItem,
   lancarMovimentoDoCaixa,
   lerAjustesDoCaixa,
+  listarEnvelopes,
   listarFechamentos,
+  recontarEnvelope,
   receberPagamento,
   relatorioDoFechamento,
   salvarAjustesDoCaixa,
@@ -42,6 +44,8 @@ let cat: number;
 let tipo: number;
 const sufixo = randomUUID().slice(0, 6);
 let n = 0;
+/** Número de envelope novo (o número não se repete na loja). */
+const env = () => `E${Date.now().toString(36)}${++n}`.slice(-20);
 const ch = () => `teste-fech-${sufixo}-${++n}`;
 const sup = { login: `fech.sup.${sufixo}`, senha: SENHA_DE_TESTE };
 
@@ -99,9 +103,9 @@ describe("fechamento conferido pelo sistema", () => {
     const pedidoB = await pedidoEnviado(2500);
     await aplicarDesconto(db, ator, { pedidoId: pedidoB, tipo: "valor", valorCentavos: 500, motivo: "Cliente fiel", autorizacao: sup, chave: ch() });
     await receberPagamento(db, ator, { pedidoId: pedidoB, forma: "credito", valorCentavos: 2000, bandeira: "Visa", comprovante: "1234", chave: ch() });
-    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 4000, motivo: "Cofre", autorizacao: sup, chave: ch() });
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 4000, motivo: "Cofre", autorizacao: sup, envelope: env(), chave: ch() });
     // Esperado: 100,00 + 30,00 - 40,00 = 90,00.
-    const fim = await fecharCaixa(db, ator, { contado: { "5000": 1, "2000": 2 }, deixado: { "5000": 1 }, chave: ch() });
+    const fim = await fecharCaixa(db, ator, { contado: { "5000": 1, "2000": 2 }, deixado: { "5000": 1 }, envelope: env(), chave: ch() });
     expect(fim).toEqual({ sessaoId });
     expect(await eventos(sessaoId)).toBe(1);
     const r = await relatorioDoFechamento(db, gerente, { sessaoId });
@@ -120,7 +124,7 @@ describe("fechamento conferido pelo sistema", () => {
 
   it("diferença dentro da tolerância (R$ 2,00) também confere sozinho", async () => {
     const { ator, sessaoId } = await caixaAberto();
-    await fecharCaixa(db, ator, { contado: { "5000": 2, "100": 2 }, deixado: {}, chave: ch() });
+    await fecharCaixa(db, ator, { contado: { "5000": 2, "100": 2 }, deixado: {}, envelope: env(), chave: ch() });
     const r = await relatorioDoFechamento(db, gerente, { sessaoId });
     expect(r).toMatchObject({ diferencaCentavos: 200, toleranciaCentavos: 200, situacao: "conferido" });
   });
@@ -133,14 +137,14 @@ describe("o esperado com tudo que mexe na gaveta", () => {
     const pagto = await receberPagamento(db, a.ator, { pedidoId: pedido, forma: "dinheiro", valorCentavos: 4000, recebidoCentavos: 4000, chave: ch() });
     const pagamentoId = pagto.pagamentos[0]!.id;
     // A fecha com 100 + 40 = 140: confere.
-    await fecharCaixa(db, a.ator, { contado: { "5000": 2, "2000": 2 }, deixado: {}, chave: ch() });
+    await fecharCaixa(db, a.ator, { contado: { "5000": 2, "2000": 2 }, deixado: {}, envelope: env(), chave: ch() });
     const ra = await relatorioDoFechamento(db, gerente, { sessaoId: a.sessaoId });
     expect(ra).toMatchObject({ esperadoCentavos: 14000, situacao: "conferido" });
     // B faz suprimento de 10 e estorna o pagamento de A (40 saem da gaveta de B): 100 + 10 - 40 = 70.
     const b = await caixaAberto();
     await lancarMovimentoDoCaixa(db, b.ator, { tipo: "suprimento", valorCentavos: 1000, motivo: "Troco", autorizacao: sup, chave: ch() });
     await estornarPagamento(db, b.ator, { pagamentoId, motivo: "Lançado no pedido errado", autorizacao: sup });
-    await fecharCaixa(db, b.ator, { contado: { "5000": 1, "1000": 2 }, deixado: {}, chave: ch() });
+    await fecharCaixa(db, b.ator, { contado: { "5000": 1, "1000": 2 }, deixado: {}, envelope: env(), chave: ch() });
     const rb = await relatorioDoFechamento(db, gerente, { sessaoId: b.sessaoId });
     expect(rb).toMatchObject({ esperadoCentavos: 7000, diferencaCentavos: 0, situacao: "conferido" });
     expect(rb.estornos).toEqual([expect.objectContaining({ pedidoId: pedido, forma: "dinheiro", centavos: 4000 })]);
@@ -153,7 +157,7 @@ describe("o esperado com tudo que mexe na gaveta", () => {
 describe("fechamento com diferença acima da tolerância", () => {
   it("R$ 2,01 com a tolerância padrão já espera o gerente; o caixa não recebe o alerta", async () => {
     const { ator, sessaoId } = await caixaAberto();
-    await fecharCaixa(db, ator, { contado: { "5000": 2, "200": 1, "1": 1 }, deixado: {}, chave: ch() });
+    await fecharCaixa(db, ator, { contado: { "5000": 2, "200": 1, "1": 1 }, deixado: {}, envelope: env(), chave: ch() });
     expect((await relatorioDoFechamento(db, gerente, { sessaoId })).situacao).toBe("para_conferir");
     expect((await caixaDeAvisos(db, ator)).some((a) => a.natureza === "alerta")).toBe(false);
   });
@@ -161,7 +165,7 @@ describe("fechamento com diferença acima da tolerância", () => {
   it("espera o gerente, alerta gerente/dono/administrador e o gerente confere com justificativa", async () => {
     const { ator, sessaoId } = await caixaAberto();
     // Falta R$ 20,00.
-    const fim = await fecharCaixa(db, ator, { contado: { "5000": 1, "1000": 3 }, deixado: {}, chave: ch() });
+    const fim = await fecharCaixa(db, ator, { contado: { "5000": 1, "1000": 3 }, deixado: {}, envelope: env(), chave: ch() });
     expect(Object.keys(fim)).toEqual(["sessaoId"]);
     expect(await eventos(sessaoId)).toBe(0);
     const pendentes = await listarFechamentos(db, gerente, { situacao: "para_conferir" });
@@ -196,7 +200,7 @@ describe("fechamento com diferença acima da tolerância", () => {
       // Salvar sem dizer a tolerância mantém a atual.
       expect((await salvarAjustesDoCaixa(db, gerente, { limiteGavetaCentavos: antes.limiteGavetaCentavos, checklist: antes.checklist })).toleranciaCentavos).toBe(0);
       const { ator, sessaoId } = await caixaAberto();
-      await fecharCaixa(db, ator, { contado: { "5000": 2, "1": 1 }, deixado: {}, chave: ch() });
+      await fecharCaixa(db, ator, { contado: { "5000": 2, "1": 1 }, deixado: {}, envelope: env(), chave: ch() });
       expect((await relatorioDoFechamento(db, gerente, { sessaoId })).situacao).toBe("para_conferir");
     } finally {
       await salvarAjustesDoCaixa(db, gerente, { limiteGavetaCentavos: antes.limiteGavetaCentavos, toleranciaCentavos: antes.toleranciaCentavos, checklist: antes.checklist });
@@ -207,7 +211,7 @@ describe("fechamento com diferença acima da tolerância", () => {
 describe("quem vê e quem confere", () => {
   it("caixa e supervisor não veem; financeiro vê e não confere; o banco recusa o operador conferindo o próprio", async () => {
     const { ator, sessaoId } = await caixaAberto();
-    await fecharCaixa(db, ator, { contado: {}, deixado: {}, chave: ch() });
+    await fecharCaixa(db, ator, { contado: {}, deixado: {}, envelope: env(), chave: ch() });
     const supervisor = await atorDoCargo(db, "supervisor", sup.login);
     for (const quem of [ator, supervisor, atendente]) {
       expect((await erroDe(listarFechamentos(db, quem))).codigo).toBe("sem_permissao");
@@ -231,8 +235,128 @@ describe("quem vê e quem confere", () => {
 
   it("nada se apaga nem muda: apuração e conferência", async () => {
     const { ator, sessaoId } = await caixaAberto();
-    await fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: {}, chave: ch() });
+    await fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: {}, envelope: env(), chave: ch() });
     await expect(sql`UPDATE caixa_apuracao SET diferenca_centavos = 0 WHERE sessao_id = ${sessaoId}`.execute(db)).rejects.toThrow();
     await expect(sql`DELETE FROM caixa_conferencia WHERE sessao_id = ${sessaoId}`.execute(db)).rejects.toThrow();
+  });
+});
+
+describe("cofre e envelopes (parte 2)", () => {
+  it("fechar com dinheiro para o cofre pede o número do envelope", async () => {
+    const { ator } = await caixaAberto();
+    expect((await erroDe(fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: { "5000": 1 }, chave: ch() }))).message).toMatch(/número do envelope/);
+  });
+
+  it("o gerente reconta às cegas: exato confere, diferença pede observação e alerta, sumido também", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    const [envSangria, envFecha] = [env(), env()];
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 3000, motivo: "Cofre", autorizacao: sup, envelope: envSangria, chave: ch() });
+    // Fundo 100 - 30 = 70; conta 70, deixa 20: envelope de 50.
+    await fecharCaixa(db, ator, { contado: { "5000": 1, "1000": 2 }, deixado: { "1000": 2 }, envelope: envFecha, chave: ch() });
+    const pendentes = await listarEnvelopes(db, gerente);
+    const doCaixa = pendentes.filter((e) => e.sessaoId === sessaoId);
+    expect(doCaixa.map((e) => [e.numero, e.origem])).toEqual([[envSangria, "sangria"], [envFecha, "fechamento"]]);
+    // Às cegas: a lista não traz o valor.
+    expect(JSON.stringify(doCaixa)).not.toMatch(/3000|5000|Centavos/);
+    const [sang, fecha] = doCaixa;
+    // O operador não reconta o próprio (nem tem a ação); o financeiro vê e não reconta.
+    expect((await erroDe(recontarEnvelope(db, ator, { envelopeId: fecha!.id, encontrado: true, contado: { "5000": 1 } }))).codigo).toBe("sem_permissao");
+    const financeiro = await atorDoCargo(db, "financeiro");
+    expect((await listarEnvelopes(db, financeiro)).some((e) => e.id === fecha!.id)).toBe(true);
+    expect((await erroDe(recontarEnvelope(db, financeiro, { envelopeId: fecha!.id, encontrado: true, contado: { "5000": 1 } }))).codigo).toBe("sem_permissao");
+    // Exato: confere, sem alerta.
+    const ok = await recontarEnvelope(db, gerente, { envelopeId: fecha!.id, encontrado: true, contado: { "5000": 1 } });
+    expect(ok.recontagem).toMatchObject({ encontrado: true, declaradoCentavos: 5000, contadoCentavos: 5000, diferencaCentavos: 0 });
+    expect((await erroDe(recontarEnvelope(db, gerente, { envelopeId: fecha!.id, encontrado: true, contado: { "5000": 1 } }))).codigo).toBe("conflito");
+    // Diferença: sem observação, recusa sem dizer o valor; depois de 2 tentativas, só com observação (mesmo batendo).
+    const e1 = await erroDe(recontarEnvelope(db, gerente, { envelopeId: sang!.id, encontrado: true, contado: { "2000": 1 } }));
+    expect(e1.message).toMatch(/não bate/);
+    expect(e1.message).not.toMatch(/R\$/);
+    expect((await erroDe(recontarEnvelope(db, gerente, { envelopeId: sang!.id, encontrado: true, contado: { "1000": 1 } }))).message).toMatch(/Escreva a observação/);
+    expect((await erroDe(recontarEnvelope(db, gerente, { envelopeId: sang!.id, encontrado: true, contado: { "2000": 1, "1000": 1 } }))).message).toMatch(/Escreva a observação/);
+    const dif = await recontarEnvelope(db, gerente, { envelopeId: sang!.id, encontrado: true, contado: { "2000": 1 }, observacao: "Contado duas vezes, faltam 10" });
+    expect(dif.recontagem).toMatchObject({ diferencaCentavos: -1000, observacao: "Contado duas vezes, faltam 10" });
+    const alertas = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'caixa.envelope' AND dados->>'sessaoId' = ${String(sessaoId)}`.execute(db)).rows;
+    expect(alertas).toEqual([{ texto: expect.stringMatching(/falta de R\$ 10,00/) }]);
+    // O relatório do fechamento mostra os envelopes com declarado e recontagem.
+    const r = await relatorioDoFechamento(db, gerente, { sessaoId });
+    expect(r.envelopes).toEqual([
+      expect.objectContaining({ numero: envSangria, declaradoCentavos: 3000, recontagem: expect.objectContaining({ diferencaCentavos: -1000 }) }),
+      expect.objectContaining({ numero: envFecha, declaradoCentavos: 5000, recontagem: expect.objectContaining({ diferencaCentavos: 0 }) }),
+    ]);
+    expect((await listarEnvelopes(db, gerente)).some((e) => e.sessaoId === sessaoId)).toBe(false);
+  });
+
+  it("envelope não encontrado pede observação e alerta; o banco segura o operador e a conta errada", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    const numero = env();
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 2500, motivo: "Cofre", autorizacao: sup, envelope: numero, chave: ch() });
+    const envelopeId = (await listarEnvelopes(db, gerente)).find((e) => e.numero === numero)!.id;
+    await expect(sql`INSERT INTO caixa_envelope_recontagem (envelope_id, encontrado, contado_centavos, contado_detalhe, diferenca_centavos, observacao, por)
+      VALUES (${envelopeId}, true, 2500, '{}', 0, null, ${ator.usuarioId})`.execute(db)).rejects.toThrow(/próprio envelope/);
+    await expect(sql`INSERT INTO caixa_envelope_recontagem (envelope_id, encontrado, contado_centavos, contado_detalhe, diferenca_centavos, observacao, por)
+      VALUES (${envelopeId}, true, 2500, '{}', 1, 'x x x', ${gerente.usuarioId})`.execute(db)).rejects.toThrow(/não confere/);
+    expect((await erroDe(recontarEnvelope(db, gerente, { envelopeId, encontrado: false, contado: {} }))).codigo).toBe("dados_invalidos");
+    const r = await recontarEnvelope(db, gerente, { envelopeId, encontrado: false, contado: { "5000": 3 }, observacao: "Não estava no cofre" });
+    expect(r.recontagem).toMatchObject({ encontrado: false, contadoCentavos: 0, diferencaCentavos: -2500 });
+    const a = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'caixa.envelope' AND dados->>'sessaoId' = ${String(sessaoId)}`.execute(db)).rows;
+    expect(a).toEqual([{ texto: expect.stringMatching(/não foi encontrado/) }]);
+    expect((await erroDe(listarEnvelopes(db, ator))).codigo).toBe("sem_permissao");
+  });
+});
+
+describe("cofre: achados da revisão da parte 2", () => {
+  it("resposta perdida: repetir a sangria com o mesmo envelope não lança de novo; outro valor ou outra chave com outro envelope é recusado", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    const numero = env();
+    const d = { tipo: "sangria", valorCentavos: 2000, motivo: "Cofre", autorizacao: sup, envelope: numero };
+    await lancarMovimentoDoCaixa(db, ator, { ...d, chave: ch() });
+    // A tela trocou a chave depois do erro de rede e o operador lançou de novo com o mesmo envelope.
+    await lancarMovimentoDoCaixa(db, ator, { ...d, chave: ch() });
+    const n = (await sql<{ n: string }>`SELECT count(*)::text AS n FROM caixa_movimento WHERE sessao_id = ${sessaoId}`.execute(db)).rows[0]!.n;
+    expect(n).toBe("1");
+    expect((await erroDe(lancarMovimentoDoCaixa(db, ator, { ...d, valorCentavos: 2001, chave: ch() }))).message).toMatch(/Confira a lista de sangrias/);
+    // A mesma chave com outro envelope não é repetição.
+    const k = ch();
+    await lancarMovimentoDoCaixa(db, ator, { ...d, envelope: env(), chave: k });
+    expect((await erroDe(lancarMovimentoDoCaixa(db, ator, { ...d, envelope: env(), chave: k }))).message).toMatch(/Chave já usada/);
+  });
+
+  it("dois caixas com o mesmo número ao mesmo tempo: um só entra", async () => {
+    const [a, b] = [await caixaAberto(), await caixaAberto()];
+    const numero = env();
+    const r = await Promise.allSettled([a, b].map((c) => lancarMovimentoDoCaixa(db, c.ator, { tipo: "sangria", valorCentavos: 1000, motivo: "Cofre", autorizacao: sup, envelope: numero, chave: ch() })));
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+  });
+
+  it("teto da sangria: 10 vezes o limite da gaveta, sem depender do esperado; o fechamento continua possível", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    const teto = (await lerAjustesDoCaixa(db, gerente)).limiteGavetaCentavos * 10;
+    expect((await erroDe(lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: teto + 1, motivo: "Cofre", autorizacao: sup, envelope: env(), chave: ch() }))).message).toMatch(/10 vezes o limite/);
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: teto, motivo: "Cofre", autorizacao: sup, envelope: env(), chave: ch() });
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: teto, motivo: "Cofre", autorizacao: sup, envelope: env(), chave: ch() });
+    await fecharCaixa(db, ator, { contado: {}, deixado: {}, chave: ch() });
+    expect((await relatorioDoFechamento(db, gerente, { sessaoId })).esperadoCentavos).toBe(10000 - 2 * teto);
+    // O alerta de sangria além do esperado não traz o valor.
+    const textos = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'caixa.sangria_alem' AND dados->>'sessaoId' = ${String(sessaoId)}`.execute(db)).rows;
+    expect(textos.length).toBeGreaterThan(0);
+    for (const t of textos) expect(t.texto).not.toMatch(/R\$/);
+  });
+
+  it("quem autorizou a sangria não reconta o envelope (código e banco); duas recontagens juntas viram uma", async () => {
+    const { ator } = await caixaAberto();
+    const numero = env();
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 1500, motivo: "Cofre", autorizacao: { login: "gerente.geral", senha: SENHA_DE_TESTE }, envelope: numero, chave: ch() });
+    const envelopeId = (await listarEnvelopes(db, gerente)).find((e) => e.numero === numero)!.id;
+    expect((await erroDe(recontarEnvelope(db, gerente, { envelopeId, encontrado: true, contado: { "1000": 1, "500": 1 } }))).message).toMatch(/Quem autorizou/);
+    await expect(sql`INSERT INTO caixa_envelope_recontagem (envelope_id, encontrado, contado_centavos, contado_detalhe, diferenca_centavos, por)
+      VALUES (${envelopeId}, true, 1500, '{}', 0, ${gerente.usuarioId})`.execute(db)).rejects.toThrow(/autorizou a sangria/);
+    // Outro gerente da loja reconta; duas vezes ao mesmo tempo, uma só grava.
+    const login = `fech.ger.${sufixo}.${++n}`;
+    await criarUsuario(db, gerente, { nome: `Outro gerente ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    const dono = await atorDoCargo(db, "administrador");
+    const r = await Promise.allSettled([1, 2].map(() => recontarEnvelope(db, dono, { envelopeId, encontrado: true, contado: { "1000": 1, "500": 1 } })));
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect(((r.find((x) => x.status === "rejected") as PromiseRejectedResult).reason as Error).message).toMatch(/já foi recontado/);
   });
 });

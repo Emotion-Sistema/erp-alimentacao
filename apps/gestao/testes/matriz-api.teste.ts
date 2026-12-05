@@ -148,6 +148,8 @@ const ROTAS: Rota[] = [
   // E18: fechamentos do caixa para o gerente.
   { metodo: "GET", caminho: "/api/caixa/fechamentos", acao: "caixa.fechamentos_ver", chamar: (c) => r.verFechamentosDoCaixa(req("/api/caixa/fechamentos?situacao=para_conferir", "GET", c)) },
   { metodo: "GET", caminho: "/api/caixa/fechamentos/relatorio", acao: "caixa.fechamentos_ver", chamar: (c) => r.verRelatorioDoFechamento(req("/api/caixa/fechamentos/relatorio?id=x", "GET", c)) },
+  { metodo: "GET", caminho: "/api/caixa/envelopes", acao: "caixa.fechamentos_ver", chamar: (c) => r.verEnvelopesDoCofre(req("/api/caixa/envelopes?situacao=para_recontar", "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/envelopes/recontar", acao: "caixa.conferir", chamar: (c) => r.recontarOEnvelope(req("/api/caixa/envelopes/recontar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/fechamentos/conferir", acao: "caixa.conferir", chamar: (c) => r.conferirOFechamento(req("/api/caixa/fechamentos/conferir", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/pedir-conta", acao: "pedidos.lancar", chamar: (c) => r.pedirAConta(req("/api/pedidos/pedir-conta", "POST", c, {})) },
   // E16: estimativa de tempo (capacidade por turno e ajustes).

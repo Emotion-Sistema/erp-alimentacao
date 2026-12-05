@@ -59,12 +59,33 @@ O trabalho é dividido em quatro partes, um PR cada.
    alertas (nada se apaga).
 11. **Pix e cartão** aparecem no relatório como o sistema registrou, por forma e bandeira. A conferência com o provedor vem com as integrações (E19 e a maquininha), porque o caixa não os conta.
 
+### Parte 2: cofre e envelopes (migração 0049)
+12. **Envelope numerado.**
+    - Cada sangria pede o número do envelope, que vem impresso nele.
+    - No fechamento, o dinheiro que não fica de troco vai num envelope; o número é obrigatório se houver dinheiro.
+    - O número não se repete na loja (maiúscula ou minúscula contam igual): envelope reaproveitado é recusado.
+13. **Sangria além do esperado não é mais recusada.** A recusa contava ao operador quanto havia na gaveta, como apontou a revisão da parte 1. Agora a sangria entra, com envelope, e vira alerta urgente para gerente, dono e administrador.
+14. **Cofre** (Gestão → Cofre).
+    - A tela lista os envelopes "Para recontar", mais antigos primeiro e sem o valor.
+    - O gerente (`caixa.conferir`, nunca quem fez a sangria ou fechou o caixa) conta cédula por cédula ou marca "não está no cofre". Só depois de gravar ele vê o valor declarado e a diferença.
+    - Diferença pede observação, e a recusa não diz o valor. Diferença e envelope sumido alertam gerente, dono e administrador.
+    - Cada envelope é recontado uma vez só, e nada se apaga. O banco confere a conta da diferença e recusa o operador.
+    - O relatório do fechamento mostra os envelopes.
+15. **Correções da revisão.**
+    - **Mesma sangria lançada de novo** (resposta perdida, mesmo envelope, mesmo valor, mesmo operador e sessão): não lança outra vez. Outro valor com o mesmo número é recusado, e a mensagem manda conferir a lista, não trocar de envelope. A mesma chave com outro envelope é recusada.
+    - **Teto da sangria** em 10 vezes o limite da gaveta, sem depender do esperado. A apuração aceita esperado negativo grande, e o fechamento continua possível.
+    - **Quem autorizou a sangria não reconta o envelope dela.** O código e o banco recusam.
+    - **Recontagem sem observação:**
+      - a resposta só diz "não bate";
+      - cada erro vai para a auditoria;
+      - depois de 2 tentativas, só grava com observação, mesmo batendo.
+
+      Assim ninguém acha o valor por tentativa.
+    - **O alerta de sangria além do esperado** não traz o valor.
+    - **"Para recontar"** mostra os mais antigos primeiro já na consulta.
+16. **Limite conhecido, para o responsável decidir.** A recontagem é cega na tela do Cofre, mas o gerente geral pode ver o valor declarado no relatório do fechamento e na auditoria. A auditoria guarda o valor de cada sangria e também o da conferência da senha de quem autoriza. Esconder isso é possível sem perder nada, porque o valor fica guardado em `caixa_movimento` e `caixa_envelope`: a auditoria passaria a gravar só o número do movimento, ou a tela esconderia o valor até a recontagem. Hoje a regra é de processo: recontar antes de abrir o relatório. A escolha vai ao responsável junto com as perguntas 16 e 17 do roteiro.
+
 ### Partes seguintes (planejadas)
-- **Parte 2, cofre e envelopes:**
-  - cada sangria e o dinheiro do fechamento vão num envelope numerado;
-  - o gerente reconta às cegas quando passar na loja;
-  - o sistema compara esperado, primeira contagem e recontagem;
-  - alerta de envelope faltando ou com diferença.
 - **Parte 3, autorizações e alertas:**
   - **Autorizações pelo celular do gerente:** o pedido de autorização chega ao aplicativo do gerente com o botão Aprovar, porque o supervisor no caixa não autoriza a si mesmo.
   - **Alertas de padrão:**
