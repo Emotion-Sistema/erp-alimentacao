@@ -45,3 +45,6 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   cartões grandes), C Express (cara de aplicativo, atalhos entrega/retirada, busca, abas embaixo).
   Aguarda escolha (ou mistura). Rodada 2: caminho escolhido completo (produto, sacola, endereço, pagamento,
   acompanhamento, Para empresas, Quem somos, Visite). Rodada 3: ajustes; o aprovado vira decisão na faixa 0200.
+- 05/12/2026: responsável escolheu o caminho **A Balcão** ("gostei muito do A") e pediu mais completo, com ar de empresa
+  profissional e confortável. Propostas de rodada 2 enviadas (fotos reais, prova social verdadeira, Para empresas com
+  portfólio, rodapé com CNPJ e políticas, destaque por horário, pedido sem cadastro, ajuda fixa, perguntas frequentes).
