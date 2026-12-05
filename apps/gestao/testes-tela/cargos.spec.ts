@@ -70,7 +70,7 @@ const MENU: Record<string, Esperado> = {
     nome: "Caixa",
     direto: {
       caminho: "/caixa",
-      itens: ["Início do turno", "Mapa de mesas", "Histórico de pedidos", "Receber", "Motoboys"],
+      itens: ["Início do turno", "Mapa de mesas", "Histórico de pedidos", "Receber", "Conta do funcionário", "Motoboys"],
     },
     funcionarios: false,
     auditoria: false,
