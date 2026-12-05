@@ -29,6 +29,22 @@ Detalhe de cada uma: `docs/requisitos/RC-07-sugestoes-no-dia-a-dia.md`.
 | 8 | S11 | Vale-presente | Depois da E27 (pagamento online) e com o contador | pendente |
 | 8 | S13 | Tempo de espera no site | Depois da E16 e de algumas semanas de dados reais | pendente |
 
+### Possibilidades do site P1 a P12 (aprovadas todas em 05/12/2026; detalhe em `docs/requisitos/RC-07-estrutura-do-site.md` seção 6)
+| # | Possibilidade | Gatilho (quando entra) | Situação |
+|---|---|---|---|
+| P1 | Mais pedidos da semana (sem números) | E25.2 | pendente |
+| P2 | "Combina com" no produto e no carrinho | E25.2 (site) e E26 (carrinho) | pendente |
+| P3 | Ingredientes do prato (só nomes) | E25.2 | pendente |
+| P4 | Horário especial de feriado no site e lembrete do Google | E25.2 | pendente |
+| P5 | "Cozinha fecha em 40 min" | E25.2 | pendente |
+| P6 | Selo "Imagem ilustrativa" nas fotos com IA | E25.2 | pendente |
+| P7 | Letra grande e alto contraste no site | E25.1 | pendente |
+| P8 | Prévia com foto ao compartilhar no WhatsApp | E25.1 | pendente |
+| P9 | Páginas dos serviços pensadas para o Google | E25.3 | pendente |
+| P10 | Orçamento que avisa data em cima da hora | E25.3 | pendente |
+| P11 | Cardápio da semana do almoço corporativo | E25.5 (com o S2) | pendente |
+| P12 | QR Code do site no balcão e nas embalagens | E25.2 (QR do cardápio) | pendente |
+
 ### Desperdício por vencimento x dinheiro perdido (ideia nº 15, aprovadas todas em 25/11/2026)
 Base já pronta na E09: perda com motivo "Venceu", relatório de perdas em R$ (custo médio), lotes com
 validade, vencido bloqueado sozinho. Não mexe no RC-01; cada item é só leitura ou aviso.
