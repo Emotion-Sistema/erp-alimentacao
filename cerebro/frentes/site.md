@@ -78,3 +78,8 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   4:5, 30 a 100 KB; as fotos não entram no repositório) e o **cardápio real** (nomes, composição e preços de
   `fichas-tecnicas/cardapio-x-fichas.md`; pratos do dia R$ 23,00 e feijoada R$ 29,90 pelas artes). Alergênicos,
   tempos e adicionais dos hambúrgueres continuam de exemplo.
+- 05/12/2026: foto da janela do produto "esticava e dava zoom" (responsável). Regra para o site real: a foto aparece
+  **na proporção dela** (4:5), nunca recortada para caber num quadro de outro formato. Computador: foto 4:5 à esquerda,
+  parada enquanto o texto rola. Celular: foto quadrada no topo (corte leve de 4:5) e rola junto. Para isso o cadastro
+  deve gerar a foto em 4:5 com o prato no centro (já previsto em `empresa/fotos-dos-produtos.md`), em 2 tamanhos
+  (miniatura e janela, 800x1000 para telas de alta definição).
