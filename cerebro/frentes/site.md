@@ -106,3 +106,11 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   título; faixa do turno com foto, saudação, título, texto e botão próprios de cada turno (manhã, almoço, **tarde**
   novo, noite, fechado); "Mais pedidos" do turno, **no máximo 3**. No site real os 3 saem das vendas do turno
   (hipótese: últimos 30 dias). As entradas 1 e 3 continuam no seletor só para comparação.
+- 05/12/2026 (protótipo versão 12): **turno da tarde aprovado** ("a tarde fica"). A categoria **Hoje no almoço só
+  aparece no turno do almoço** (11h às 15h): fora dele some da entrada, das abas e da busca; quem abrir o link direto
+  vê "O almoço do dia volta às 11h" com botão para os executivos. **Prioridade por turno:** abaixo dos mais pedidos,
+  "Combina com a manhã/o almoço/a tarde/a noite" (fechado: "Os favoritos da casa") mostra 3 categorias grandes com selo
+  "Agora" e frase curta; o resto vem em "Mais do cardápio" com cartões menores. Abas da categoria e resultados da busca
+  seguem a mesma ordem. Ordem (hipótese, o gerente poderá mudar na gestão): manhã cafeteria, bebidas, sobremesas;
+  almoço almoço do dia, executivos, bebidas; tarde cafeteria, sobremesas, sorvetes; noite hambúrgueres, porções, bar;
+  fechado hambúrgueres, executivos, cafeteria.
