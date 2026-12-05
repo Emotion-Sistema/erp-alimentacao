@@ -12,6 +12,7 @@ import { chamar } from "../../chamar";
 import { BotaoExemplos, Campo, Selecao } from "../../Campo";
 import { novaChave } from "../../atendimento/acoes-do-pedido";
 import { ExtratoDaConta } from "./ExtratoDaConta";
+import { QuitacoesDoCaixa } from "./QuitacoesDoCaixa";
 
 type Forma = "dinheiro" | "pix" | "debito" | "credito";
 const FORMAS: [Forma, string][] = [
@@ -22,6 +23,7 @@ const FORMAS: [Forma, string][] = [
 ];
 
 export function ContaDoFuncionario() {
+  const [versaoQuitacoes, setVersaoQuitacoes] = useState(0);
   const [login, setLogin] = useState("");
   const [extrato, setExtrato] = useState<ExtratoDoFuncionario | null>(null);
   const [forma, setForma] = useState<Forma>("dinheiro");
@@ -69,6 +71,7 @@ export function ContaDoFuncionario() {
     setRecebido("");
     setComprovante("");
     setOk(`Recebido ${reais(v)}${forma === "dinheiro" && rec && rec > v ? `. Troco: ${reais(rec - v)}` : ""}.`);
+    setVersaoQuitacoes((x) => x + 1);
   }
 
   return (
@@ -140,6 +143,7 @@ export function ContaDoFuncionario() {
           )}
         </section>
       )}
+      <QuitacoesDoCaixa versao={versaoQuitacoes} />
     </>
   );
 }

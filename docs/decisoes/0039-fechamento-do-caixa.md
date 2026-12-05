@@ -1,7 +1,7 @@
 # 0039: fechamento do caixa, conferência do gerente e alertas (E18)
 
 - Data: 05/12/2026
-- Status: aceita (parte 1); partes 2 a 4 a seguir
+- Status: aceita (partes 1 a 4)
 - Assunto da sessão: E18, fechamento (RC-13 §4 a §6, critérios 5 e 6)
 
 ## Contexto
@@ -111,14 +111,35 @@ O trabalho é dividido em quatro partes, um PR cada.
 
     Os três primeiros nascem na hora do fato. Os dois últimos vêm do worker, a cada 5 minutos.
 
-### Partes seguintes (planejadas)
-- **Parte 4, o restante do caixa:**
-  - passagem de caixa entre operadores;
-  - conferência surpresa;
-  - bloqueio por inatividade;
-  - contas abertas no fechamento;
-  - reabrir conta;
-  - estorno de quitação de funcionário.
+### Parte 4: o restante do caixa (migração 0051)
+19. **Conferência surpresa** (RC-13, sugestão 5).
+    - Em Fechamentos do caixa, a seção "Caixas abertos agora" lista os caixas abertos. O gerente (`caixa.conferir`) conta a gaveta de um deles.
+    - O sistema compara com o esperado naquele instante, com a sessão travada, e mostra a diferença só ao gerente.
+    - Acima da tolerância, alerta.
+    - O operador não faz a contagem do próprio caixa. O código e o banco recusam.
+    - O relatório do fechamento mostra as contagens surpresa.
+20. **Passagem de caixa.** Ao fechar, o operador marca "Passagem de caixa". Todo o dinheiro contado fica para o próximo operador, sem envelope, e quem assume abre contando o mesmo. Se a contagem de quem entra bater, a abertura não pede motivo; se não bater, pede (regra da E17). A apuração do fechamento compara o contado com o esperado, como sempre.
+21. **Contas abertas no fechamento** (RC-13 §5).
+    - Conta que recebeu pagamento neste caixa e ainda não está paga por inteiro impede o fechamento. O operador recebe o resto, estorna ou escreve a pendência. A pendência fica gravada, com as comandas e o motivo, e alerta o gerente.
+    - Se o último caixa da loja fecha com comandas abertas, o gerente é avisado, mas o fechamento não é impedido. Impedir dependeria de quem mais está aberto no momento.
+22. **Estorno de quitação da conta do funcionário.**
+    - Exige motivo e a senha do supervisor ou do gerente (outra pessoa).
+    - Só no mesmo caixa aberto em que a quitação foi feita.
+    - O saldo do funcionário volta. Em dinheiro, o valor sai da gaveta, e precisa haver dinheiro para isso.
+    - O esperado, o extrato, o relatório do mês e o do fechamento já descontam a quitação estornada.
+23. **Bloqueio por inatividade** (RC-13 §6).
+    - Com 5 minutos parada, a tela do caixa fica coberta (hipótese de tempo).
+    - Volta com a senha do próprio operador, conferida no servidor, com o limite de tentativas do login.
+    - Recarregar a página não tira o bloqueio.
+    - É um bloqueio da tela: a sessão de login continua valendo, como no celular.
+24. **Resumo do dia.**
+    - Em Fechamentos do caixa, para qualquer dia: recebido por forma, descontos, estornos, fechamentos e a soma das diferenças, quantos esperam conferência e quantos envelopes esperam recontagem.
+    - Às 23h40 o worker manda esse resumo como alerta informativo ao gerente geral, ao dono e ao administrador, uma vez por dia e por loja.
+
+### Fica para depois (E18)
+- **Reabrir uma conta já fechada (Pago e Entregue).** Depende do documento fiscal (E20): reabrir uma conta com nota emitida pede cancelar ou corrigir a nota, e isso é regra fiscal a combinar com o contador. Até lá, conta paga e não entregue se corrige com o estorno, e conta fechada não se reabre.
+- O alerta do pedido de autorização continua na caixa depois de respondido.
+- Os limites dos alertas e os 5 minutos do bloqueio são hipóteses, que vão ao responsável com as perguntas 13 a 20 do roteiro.
 
 ### Fica para depois (parte 1)
 - A recusa "sangria maior do que a gaveta" e o aviso de gaveta cheia ainda deixam o operador estimar o esperado

@@ -10,7 +10,7 @@ import { Aviso, Botao } from "@erp/interface";
 import { reais, type SituacaoDoCaixa } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
-import { BotaoExemplos, Campo } from "../Campo";
+import { AreaDeTexto, BotaoExemplos, Campo, Marcador } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamarComRepeticao, novaChave } from "../atendimento/acoes-do-pedido";
 import { ContagemDeDinheiro, contagemParaEnviar, type Quantidades } from "./ContagemDeDinheiro";
@@ -382,6 +382,9 @@ function JanelaDeFechar({ aoFechar, aoFechado }: { aoFechar: () => void; aoFecha
   const [contado, setContado] = useState<Quantidades>({});
   const [deixado, setDeixado] = useState<Quantidades>({});
   const [envelope, setEnvelope] = useState("");
+  const [passagem, setPassagem] = useState(false);
+  const [pendencia, setPendencia] = useState("");
+  const [pedePendencia, setPedePendencia] = useState(false);
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   const [chave, setChave] = useState(() => novaChave("caixa-fechar"));
@@ -390,13 +393,22 @@ function JanelaDeFechar({ aoFechar, aoFechado }: { aoFechar: () => void; aoFecha
     e.preventDefault();
     setErro("");
     const c = contagemParaEnviar(contado);
-    const d = contagemParaEnviar(deixado);
+    // Passagem de caixa: todo o dinheiro contado fica para o próximo operador.
+    const d = passagem ? c : contagemParaEnviar(deixado);
     if (!c || !d) return setErro("Digite só números inteiros na contagem (de 0 a 9999).");
     setGravando(true);
-    const r = await chamarComRepeticao<{ sessaoId: number }>("/api/caixa/fechar", { contado: c, deixado: d, ...(envelope.trim() ? { envelope } : {}), chave });
+    const r = await chamarComRepeticao<{ sessaoId: number }>("/api/caixa/fechar", {
+      contado: c,
+      deixado: d,
+      ...(envelope.trim() && !passagem ? { envelope } : {}),
+      ...(passagem ? { passagem: true } : {}),
+      ...(pendencia.trim() ? { pendencia } : {}),
+      chave,
+    });
     setGravando(false);
     if (!r.ok) {
       setChave(novaChave("caixa-fechar"));
+      if (/pela metade/.test(r.mensagem)) setPedePendencia(true);
       return setErro(r.mensagem);
     }
     aoFechado();
@@ -413,6 +425,25 @@ function JanelaDeFechar({ aoFechar, aoFechado }: { aoFechar: () => void; aoFecha
             { titulo: "Fica de troco", valores: deixado, aoMudar: setDeixado, testid: "deixado" },
           ]}
         />
+        <Marcador
+          rotulo="Passagem de caixa: todo o dinheiro fica para o próximo operador"
+          explicacao="Marque quando outro operador vai assumir este terminal agora. Ele abre contando o mesmo dinheiro; nada vai para o cofre."
+          exemplo="Troca de turno: a Ana sai e o João assume o Caixa 1."
+          checked={passagem}
+          onChange={(e) => setPassagem(e.target.checked)}
+          data-testid="passagem"
+        />
+        {pedePendencia && (
+          <AreaDeTexto
+            rotulo="Pendência das contas pela metade"
+            explicacao="Diga por que fecha com essas contas sem receber o resto. O gerente é avisado."
+            exemplo="Cliente da mesa 4 volta amanhã para pagar o resto; nome e telefone anotados."
+            maxLength={300}
+            value={pendencia}
+            onChange={(e) => setPendencia(e.target.value)}
+            data-testid="pendencia"
+          />
+        )}
         <Campo
           rotulo="Número do envelope do cofre"
           explicacao="O dinheiro que não fica de troco vai num envelope novo, lacrado, para o cofre. O gerente reconta depois."

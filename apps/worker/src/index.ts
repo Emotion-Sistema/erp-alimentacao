@@ -16,7 +16,7 @@
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
-import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa } from "@erp/dominio";
+import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa, enviarResumosDoDia } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -77,6 +77,14 @@ await boss.work(FILA_VIGIA_CAIXA, async () => {
   if (r.caixas + r.contas > 0) log("info", "alertas do caixa", r);
 });
 await boss.schedule(FILA_VIGIA_CAIXA, "*/5 * * * *", null, { tz: fuso });
+// Resumo do caixa do dia para gerente e dono (E18 parte 4): 23h40 no fuso da loja, uma vez por dia e loja.
+const FILA_RESUMO_CAIXA = "caixa-resumo-do-dia";
+await boss.createQueue(FILA_RESUMO_CAIXA, { policy: "stately" });
+await boss.work(FILA_RESUMO_CAIXA, async () => {
+  const n = await enviarResumosDoDia(db);
+  if (n > 0) log("info", "resumo do caixa enviado", { lojas: n });
+});
+await boss.schedule(FILA_RESUMO_CAIXA, "40 23 * * *", null, { tz: fuso });
 
 // Validade por lote (D1 e D7): minuto 10 de toda hora. Só avisa com a loja em turno (o aviso vale até o
 // fim do turno); cada lote avisa uma vez por área e tipo (chave primária de estoque_lote_aviso, sob uma trava).

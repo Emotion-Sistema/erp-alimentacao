@@ -154,6 +154,12 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/caixa/autorizacoes/situacao", acao: "caixa.operar", chamar: (c) => r.verAutorizacaoDoCaixa(req("/api/caixa/autorizacoes/situacao?id=x", "GET", c)) },
   { metodo: "GET", caminho: "/api/caixa/autorizacoes/pendentes", acao: "caixa.autorizar", chamar: (c) => r.verAutorizacoesPendentes(req("/api/caixa/autorizacoes/pendentes", "GET", c)) },
   { metodo: "POST", caminho: "/api/caixa/autorizacoes/responder", acao: "caixa.autorizar", chamar: (c) => r.responderAutorizacaoDoCaixa(req("/api/caixa/autorizacoes/responder", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/caixa/desbloquear", acao: "caixa.operar", chamar: (c) => r.desbloquearOCaixa(req("/api/caixa/desbloquear", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/caixa/resumo", acao: "caixa.fechamentos_ver", chamar: (c) => r.verResumoDoDia(req("/api/caixa/resumo?dia=x", "GET", c)) },
+  { metodo: "GET", caminho: "/api/caixa/abertos", acao: "caixa.fechamentos_ver", chamar: (c) => r.verCaixasAbertos(req("/api/caixa/abertos", "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/fechamentos/surpresa", acao: "caixa.conferir", chamar: (c) => r.fazerContagemSurpresa(req("/api/caixa/fechamentos/surpresa", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/caixa/funcionario/quitacoes", acao: "pagamento.marcar_pago", chamar: (c) => r.verQuitacoesDoCaixa(req("/api/caixa/funcionario/quitacoes", "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/funcionario/estornar-quitacao", acao: "pagamento.marcar_pago", chamar: (c) => r.estornarQuitacaoDoFuncionario(req("/api/caixa/funcionario/estornar-quitacao", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/fechamentos/conferir", acao: "caixa.conferir", chamar: (c) => r.conferirOFechamento(req("/api/caixa/fechamentos/conferir", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/pedir-conta", acao: "pedidos.lancar", chamar: (c) => r.pedirAConta(req("/api/pedidos/pedir-conta", "POST", c, {})) },
   // E16: estimativa de tempo (capacidade por turno e ajustes).
