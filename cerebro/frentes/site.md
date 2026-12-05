@@ -124,3 +124,7 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   e **"Sim, são esses itens"** (confirma). Confirmado: lista resumida, borda verde, botões "Alterar itens" e
   "+ Adicionar mais". "Fazer pedido" só libera depois de confirmar; adicionar produto novo desfaz a confirmação.
   No celular "Seu pedido" vem primeiro e, ao confirmar, a página desce para a entrega.
+- 05/12/2026 (protótipo versão 16): pacotes de coffee break "horríveis" no modo escuro (cartão escuro com texto
+  apagado sobre faixa dourada). Regra: **faixa dourada é sempre clara** (cartões creme, texto marrom, em qualquer
+  modo); o pacote em destaque (Completo) fica marrom com título dourado. Subtítulo do Completo deixou de repetir
+  "mais pedido".

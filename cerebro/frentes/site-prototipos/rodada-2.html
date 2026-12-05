@@ -45,7 +45,7 @@ img{max-width:100%}
 .selo.acabou{background:var(--erro-f);color:var(--erro)}
 .selo.veg{background:var(--ok-f);color:var(--ok)}
 .riscado .nome{text-decoration:line-through;opacity:.7}
-.ouro{background:var(--ouro);color:#351E17}
+.ouro{background:var(--ouro);color:#351E17;color-scheme:light}
 .faixa{background:var(--faixa)}
 .clara,.folha,.espia{color-scheme:light;color:var(--tinta)}
 .ouro .preco{color:#7A330B}
@@ -360,6 +360,13 @@ body.temsac .fab{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .resumo.conferido{border-color:var(--ok)}
 .item.curto{padding-block:8px}
 @media (max-width:760px){.caixa .resumo{order:-1}.conf-acoes{grid-template-columns:minmax(0,1fr)}}
+/* pacotes na faixa dourada: cartões claros; o destaque em marrom */
+.ouro .pacote{background:#FFFDF9;border-color:#EAD9B8;color:#351E17;box-shadow:0 6px 18px rgba(90,58,40,.08)}
+.ouro .pacote ul{color:#4A3226}
+.ouro .pacote.dest{background:#351E17;border-color:#351E17;color:#F6EADB}
+.ouro .pacote.dest .apoio{color:#E2C9A8}
+.ouro .pacote.dest ul{color:#F1E3D1}
+.ouro .pacote.dest h3{color:#F6DD8C}
 </style>
 
 <div id="pb"><div class="in g">
@@ -584,7 +591,7 @@ function acompanhar(){const n=S.ultimo?'#1042':'#1042';const p=S.passo;return `$
 <div class="bloco"><ol class="passos">${PASSOS.map((s,i)=>`<li class="${i<p?'feito':i===p?'atual':''}"><span class="bol">${i<p?'✓':i+1}</span><span><b>${s[0]}</b><small>${i<=p?s[1]:'Aguardando'}</small></span><small>${i<=p?['19h32','19h33','19h35','20h02','20h20'][i]:''}</small></li>`).join('')}</ol>
 <div style="display:flex;flex-wrap:wrap;gap:10px"><button class="btn o mini" data-avanca>Simular próximo passo (protótipo)</button><button class="btn o mini" data-zap>Falar com a loja</button></div></div></div></section>${rodape()}`;}
 function empresas(){const f=S.form;const ok=S.enviado;return `${header()}<section class="in g"><div class="hero"><div><h1>Coffee break, almoço e eventos para a sua empresa.</h1><p class="sub">Da reunião das 8h ao almoço de 40 pessoas. Você conta o que precisa e recebe a proposta no mesmo dia.</p><div class="acoes"><a class="btn" href="#" data-sec="orcamento">Pedir orçamento</a><button class="btn o" data-soon="Apresentação em PDF">Baixar apresentação (PDF)</button></div></div>${mosaico(['cappuccino','cigarrete','torta-nozes'])}</div></section>
-<section class="band g ouro"><div class="in"><h2 class="h2" style="margin-bottom:20px">Pacotes de coffee break</h2><div class="pacotes">${[['Essencial','Para reuniões rápidas',['Café e chá','Suco natural','Pão de queijo','Bolo do dia']],['Completo','O mais pedido',['Tudo do Essencial','Salgados assados','Mini sanduíches','Frutas da estação'],1],['Especial','Para eventos e treinamentos',['Tudo do Completo','Cappuccino e mocha','Doces finos','Montagem com toalha e louça']]].map(p=>`<div class="pacote${p[3]?' dest':''}" style="color:var(--tinta)">${p[3]?'<span class="selo">Mais pedido</span>':''}<h3>${p[0]}</h3><p class="apoio">${p[1]}</p><ul>${p[2].map(i=>`<li>${i}</li>`).join('')}</ul><p class="apoio" style="font-size:14px">A partir de 10 pessoas · valor na proposta</p></div>`).join('')}</div></div></section>
+<section class="band g ouro"><div class="in"><h2 class="h2" style="margin-bottom:20px">Pacotes de coffee break</h2><div class="pacotes">${[['Essencial','Para reuniões rápidas',['Café e chá','Suco natural','Pão de queijo','Bolo do dia']],['Completo','Para treinamentos e reuniões longas',['Tudo do Essencial','Salgados assados','Mini sanduíches','Frutas da estação'],1],['Especial','Para eventos e treinamentos',['Tudo do Completo','Cappuccino e mocha','Doces finos','Montagem com toalha e louça']]].map(p=>`<div class="pacote${p[3]?' dest':''}" style="color:var(--tinta)">${p[3]?'<span class="selo">Mais pedido</span>':''}<h3>${p[0]}</h3><p class="apoio">${p[1]}</p><ul>${p[2].map(i=>`<li>${i}</li>`).join('')}</ul><p class="apoio" style="font-size:14px">A partir de 10 pessoas · valor na proposta</p></div>`).join('')}</div></div></section>
 <section class="band g"><div class="in"><h2 class="h2" style="margin-bottom:22px">Como funciona</h2><div class="etapas">${[['Você pede','Preenche o formulário abaixo em 2 minutos.'],['Proposta no mesmo dia','Em PDF, com itens, valores e validade.'],['Confirmação','Ajustamos o que precisar e fechamos a data.'],['No dia','Entregamos e montamos no horário, ou recebemos aqui.']].map(e=>`<div class="etapa"><b>${e[0]}</b><span class="apoio">${e[1]}</span></div>`).join('')}</div></div></section>
 <section class="band g faixa clara"><div class="in"><h2 class="h2" style="margin-bottom:8px">Eventos que já fizemos</h2><p class="apoio" style="margin-bottom:20px">Fotos reais, publicadas com autorização de quem aparece.</p><div class="galeria">${[['evento-2','Festival JF Beach Tennis'],['evento-1','Sobremesas no festival'],['cafe-1','Coffee break'],['prato-1','Almoço de equipe']].map(g=>`<div><img src="fotos/${g[0]}.webp" alt="" loading="lazy"><small>${g[1]}</small></div>`).join('')}</div><h3 style="font-size:22px;margin:28px 0 12px">Empresas que confiam na gente</h3><div class="logos">${[1,2,3,4,5].map(()=>'<span>logo da empresa (só com autorização)</span>').join('')}</div></div></section>
 <section class="band g" id="sec-orcamento"><div class="in lado" style="align-items:start"><div><h2 class="h2">Pedir orçamento</h2><p class="apoio" style="margin-top:10px">Respondemos em horário comercial no mesmo dia, pelo WhatsApp ou e-mail que você informar.</p>${servicosHtml()}</div>
