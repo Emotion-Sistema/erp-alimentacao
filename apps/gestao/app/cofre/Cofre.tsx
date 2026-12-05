@@ -25,7 +25,7 @@ const FILTROS: { valor: Filtro; texto: string }[] = [
   { valor: "todos", texto: "Todos" },
 ];
 
-export function Cofre() {
+export function Cofre({ podeRecontar }: { podeRecontar: boolean }) {
   const [filtro, setFiltro] = useState<Filtro>("para_recontar");
   const [lista, setLista] = useState<EnvelopeDoCofre[] | null>(null);
   const [erro, setErro] = useState("");
@@ -114,7 +114,7 @@ export function Cofre() {
                       {e.recontagem &&
                         ` Recontado por ${e.recontagem.por}: ${reais(e.recontagem.contadoCentavos)} de ${reais(e.recontagem.declaradoCentavos)}.`}
                     </p>
-                    {!e.recontagem && (
+                    {!e.recontagem && podeRecontar && (
                       <span className="hor-cat__acoes">
                         <Botao
                           variante="secundario"

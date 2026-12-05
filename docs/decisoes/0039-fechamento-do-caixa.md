@@ -71,7 +71,19 @@ O trabalho é dividido em quatro partes, um PR cada.
     - Diferença pede observação, e a recusa não diz o valor. Diferença e envelope sumido alertam gerente, dono e administrador.
     - Cada envelope é recontado uma vez só, e nada se apaga. O banco confere a conta da diferença e recusa o operador.
     - O relatório do fechamento mostra os envelopes.
-15. **Limite conhecido.** O relatório do fechamento, que o gerente também vê, traz os valores declarados. A recontagem é cega na tela do Cofre, mas não para quem abrir o relatório antes.
+15. **Correções da revisão.**
+    - **Mesma sangria lançada de novo** (resposta perdida, mesmo envelope, mesmo valor, mesmo operador e sessão): não lança outra vez. Outro valor com o mesmo número é recusado, e a mensagem manda conferir a lista, não trocar de envelope. A mesma chave com outro envelope é recusada.
+    - **Teto da sangria** em 10 vezes o limite da gaveta, sem depender do esperado. A apuração aceita esperado negativo grande, e o fechamento continua possível.
+    - **Quem autorizou a sangria não reconta o envelope dela.** O código e o banco recusam.
+    - **Recontagem sem observação:**
+      - a resposta só diz "não bate";
+      - cada erro vai para a auditoria;
+      - depois de 2 tentativas, só grava com observação, mesmo batendo.
+
+      Assim ninguém acha o valor por tentativa.
+    - **O alerta de sangria além do esperado** não traz o valor.
+    - **"Para recontar"** mostra os mais antigos primeiro já na consulta.
+16. **Limite conhecido.** A recontagem é cega na tela do Cofre. Mas o gerente geral pode ver o valor declarado no relatório do fechamento e na auditoria, que registra cada sangria com valor. Tirar o valor da auditoria apagaria o registro (RC-17), então a regra é de processo: reconte antes de abrir o relatório. As perguntas 16 e 17 do roteiro (quem guarda o cofre e de quantos em quantos dias reconta) podem mudar isso.
 
 ### Partes seguintes (planejadas)
 - **Parte 3, autorizações e alertas:**
