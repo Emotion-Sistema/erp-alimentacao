@@ -23,6 +23,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { usarAutorizacaoDoCelular } from "./caixa-autorizacao";
+import { vigiarDiferenca } from "./caixa-vigia";
 import { CHECKLIST_PADRAO, DINHEIRO, LIMITE_GAVETA_PADRAO, TOLERANCIA_PADRAO, MAX_POR_CEDULA, reais, somarContagem, type AjustesDoCaixa, type Contagem, type SessaoDoCaixa, type SituacaoDoCaixa } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
@@ -534,6 +535,7 @@ async function apurarFechamento(trx: Banco, sessaoId: number, unidadeId: number,
     texto: `Fechamento do ${s.terminal} (${s.operador}) com diferença de ${diferenca > 0 ? "sobra" : "falta"} de ${reais(Math.abs(diferenca))}, acima da tolerância. Confira em Gestão, Fechamentos do caixa.`,
     dados: { sessaoId },
   });
+  await vigiarDiferenca(trx, sessaoId);
 }
 
 /**

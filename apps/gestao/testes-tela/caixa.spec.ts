@@ -271,3 +271,35 @@ test("desconto de funcionário, conta do funcionário e quitação no caixa", as
   await caixa.request.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `tela-fechar-${Date.now()}` } });
   await caixa.context().close();
 });
+
+test("sem ninguém ao lado: o caixa pede a sangria pelo sistema e o gerente aprova pelo celular", async ({ page, browser }) => {
+  await entrar(page, "caixa");
+  await page.goto("/caixa");
+  const sit = await (await page.request.get("/api/caixa")).json();
+  if (!sit.sessao) {
+    const livre = sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id;
+    expect((await page.request.post("/api/caixa/abrir", { data: { terminalId: livre, fundo: { "5000": 2 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } })).ok()).toBe(true);
+    await page.reload();
+  }
+  await page.getByRole("button", { name: "Sangria" }).click();
+  const janela = page.getByTestId("janela-movimento");
+  await janela.getByTestId("valor").fill("12,00");
+  await janela.getByTestId("motivo").fill("Cofre pelo celular");
+  await janela.getByTestId("envelope").fill(`C${Date.now() % 1000000000}`);
+  await janela.getByRole("button", { name: "Pedir ao gerente pelo celular" }).click();
+  await expect(janela.getByText(/Esperando a resposta/)).toBeVisible();
+
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const gerente = await ctx.newPage();
+  await entrar(gerente, "gerente.geral");
+  await gerente.goto("/autorizacoes");
+  const pedido = gerente.getByTestId("autorizacoes").locator("article", { hasText: "Sangria de R$ 12,00" }).first();
+  await expect(pedido).toBeVisible();
+  await pedido.getByRole("button", { name: "Aprovar" }).click();
+  await expect(gerente.getByText(/Aprovado: Sangria de R\$ 12,00/)).toBeVisible();
+  await semEstouroDeLargura(gerente);
+  await ctx.close();
+
+  await expect(page.getByText("Sangria de R$ 12,00 lançada.")).toBeVisible({ timeout: 15000 });
+  await expect(page.getByTestId("movimentos")).toContainText("Cofre pelo celular");
+});

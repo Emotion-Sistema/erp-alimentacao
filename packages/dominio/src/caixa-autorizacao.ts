@@ -12,7 +12,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { sessaoAbertaDe } from "./caixa";
-import { NOME_DA_FORMA, reais, type FormaDePagamento } from "./caixa-comum";
+import { NOME_DA_FORMA, reais, type FormaDePagamento, type PedidoDeAutorizacao } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
@@ -95,16 +95,6 @@ async function resumir(db: Banco, unidadeId: number, c: Contexto): Promise<strin
   }
 }
 
-export type PedidoDeAutorizacao = {
-  id: number;
-  resumo: string;
-  pedidoPor: string;
-  terminal: string;
-  criadoEm: string;
-  expiraEm: string;
-  situacao: "esperando" | "aprovada" | "recusada" | "vencida" | "usada";
-  respondidoPor: string | null;
-};
 
 const esquemaPedir = z
   .object({
@@ -187,10 +177,18 @@ async function lerPedidos(db: Banco, filtro: ReturnType<typeof sql>): Promise<(P
     respondidoPor: x.respondeu,
   }));
 }
-const lerPedido = async (db: Banco, id: number): Promise<PedidoDeAutorizacao> => {
-  const { pedidoPorId: _p, unidadeId: _u, ...resto } = (await lerPedidos(db, sql`p.id = ${id}`))[0]!;
-  return resto;
-};
+/** Só o que a tela mostra (sem os números internos). */
+const publico = (x: PedidoDeAutorizacao): PedidoDeAutorizacao => ({
+  id: x.id,
+  resumo: x.resumo,
+  pedidoPor: x.pedidoPor,
+  terminal: x.terminal,
+  criadoEm: x.criadoEm,
+  expiraEm: x.expiraEm,
+  situacao: x.situacao,
+  respondidoPor: x.respondidoPor,
+});
+const lerPedido = async (db: Banco, id: number): Promise<PedidoDeAutorizacao> => publico((await lerPedidos(db, sql`p.id = ${id}`))[0]!);
 
 /** O caixa acompanha o próprio pedido (a tela pergunta a cada poucos segundos). */
 export async function verMinhaAutorizacao(db: Banco, ator: Ator | null, dados: unknown): Promise<PedidoDeAutorizacao> {
@@ -199,8 +197,7 @@ export async function verMinhaAutorizacao(db: Banco, ator: Ator | null, dados: u
   if (!p.success) throw new ErroDeRegra("dados_invalidos", "Pedido inválido.");
   const x = (await lerPedidos(db, sql`p.id = ${p.data.id}`))[0];
   if (!x || x.pedidoPorId !== quem.usuarioId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-  const { pedidoPorId: _p, unidadeId: _u, ...resto } = x;
-  return resto;
+  return publico(x);
 }
 
 /** Quem pode aprovar: supervisor ou gerente geral desta loja (como na senha ao lado). */
@@ -215,7 +212,7 @@ export async function listarAutorizacoes(db: Banco, ator: Ator | null): Promise<
     db,
     sql`p.unidade_id = ${quem.unidadeId} AND p.pedido_por <> ${quem.usuarioId} AND p.criado_em > clock_timestamp() - interval '1 day'`,
   );
-  return lista.map(({ pedidoPorId: _p, unidadeId: _u, ...resto }) => resto);
+  return lista.map(publico);
 }
 
 const esquemaResponder = z.object({ id: idPositivo, aprovado: z.boolean({ error: "Diga se aprova ou recusa." }) }).strict();

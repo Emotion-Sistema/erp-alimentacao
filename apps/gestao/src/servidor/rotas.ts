@@ -159,6 +159,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import QRCode from "qrcode";
+import { listarAutorizacoes, pedirAutorizacao, responderAutorizacao, verMinhaAutorizacao } from "@erp/dominio";
 import { conferirFechamento, listarEnvelopes, listarFechamentos, recontarEnvelope, relatorioDoFechamento } from "@erp/dominio";
 import { aplicarDescontoFuncionario, extratoDoFuncionario, meuExtrato, mudarDescontoDoFuncionario, quitarContaDoFuncionario, relatorioDeConsumo, verDescontoDoFuncionario } from "@erp/dominio";
 import { aplicarDesconto, dividirConta, estornarPagamento, painelDeContas, pedirConta, quitarSemValor, receberPagamento, verConta } from "@erp/dominio";
@@ -958,4 +959,12 @@ export const verEnvelopesDoCofre = seguro(async (req) =>
   json(await listarEnvelopes(obterBanco(), await ator(req), { situacao: new URL(req.url).searchParams.get("situacao") ?? "para_recontar" })),
 );
 export const recontarOEnvelope = seguro(async (req) => json(await recontarEnvelope(obterBanco(), await ator(req), await corpoJsonLimitado(req, 4096, "Dados inválidos."))));
+// ---------- caixa: autorização pelo celular do gerente (E18 parte 3, decisão 0039) ----------
+export const pedirAutorizacaoDoCaixa = seguro(async (req) => json(await pedirAutorizacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."))));
+export const verAutorizacaoDoCaixa = seguro(async (req) => {
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  return json(await verMinhaAutorizacao(obterBanco(), await ator(req), { id: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
+});
+export const verAutorizacoesPendentes = seguro(async (req) => json(await listarAutorizacoes(obterBanco(), await ator(req))));
+export const responderAutorizacaoDoCaixa = seguro(async (req) => json(await responderAutorizacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const verConsumoDosFuncionarios = seguro(async (req) => json(await relatorioDeConsumo(obterBanco(), await ator(req), { mes: new URL(req.url).searchParams.get("mes") ?? "" })));

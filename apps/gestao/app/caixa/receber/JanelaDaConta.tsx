@@ -23,6 +23,7 @@ import { chamar } from "../../chamar";
 import { BotaoExemplos, Campo, Selecao } from "../../Campo";
 import { JanelaModal } from "../../cadastros/JanelaModal";
 import { chamarComRepeticao, novaChave } from "../../atendimento/acoes-do-pedido";
+import { PedirAoGerente } from "../PedirAoGerente";
 
 const emTexto = (c: number) => reais(c).replace("R$ ", "");
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -527,7 +528,7 @@ function FormularioDeDividir({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaixa
 function Autorizacao({ login, senha, setLogin, setSenha }: { login: string; senha: string; setLogin: (v: string) => void; setSenha: (v: string) => void }) {
   return (
     <fieldset className="cx-autoriza">
-      <legend>Quem autoriza (supervisor ou gerente)</legend>
+      <legend>Ou quem está ao lado autoriza (supervisor ou gerente)</legend>
       <Campo
         rotulo="Usuário de quem autoriza"
         explicacao="A pessoa digita o próprio usuário e a senha aqui, na sua frente."
@@ -564,28 +565,41 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
   const [erro, setErro] = useState("");
   const [chave, setChave] = useState(() => novaChave("caixa-desconto"));
 
-  async function aplicar(e: FormEvent) {
-    e.preventDefault();
-    setErro("");
+  /** O que o desconto leva (o mesmo que o pedido pelo celular leva): erro em texto se faltar algo. */
+  function extraDoDesconto(): Record<string, unknown> | string {
     const extra: Record<string, unknown> = {};
     if (tipo === "porcento") {
-      if (!/^\d{1,3}$/.test(porcento.trim()) || Number(porcento) < 1 || Number(porcento) > 100) return setErro("Porcentagem inteira, de 1 a 100.");
+      if (!/^\d{1,3}$/.test(porcento.trim()) || Number(porcento) < 1 || Number(porcento) > 100) return "Porcentagem inteira, de 1 a 100.";
       extra.porcento = Number(porcento);
     } else if (tipo === "valor") {
       const c = centavosDoTexto(valor);
-      if (!c) return setErro("Digite o valor do desconto em reais, como 5,00.");
+      if (!c) return "Digite o valor do desconto em reais, como 5,00.";
       extra.valorCentavos = c;
     } else if (tipo === "cortesia") {
       const lista = Object.entries(itens)
         .filter(([, q]) => q > 0)
         .map(([itemId, quantidade]) => ({ itemId: Number(itemId), quantidade }));
-      if (lista.length === 0) return setErro("Marque os itens da cortesia.");
+      if (lista.length === 0) return "Marque os itens da cortesia.";
       extra.itens = lista;
     }
+    return extra;
+  }
+  const extraAgora = tipo === "funcionario" ? "" : extraDoDesconto();
+  const contextoDoCelular = typeof extraAgora === "string" ? null : { operacao: `desconto_${tipo}`, pedidoId: conta.pedidoId, ...extraAgora };
+
+  async function aplicar(e: FormEvent) {
+    e.preventDefault();
+    await enviar({ login, senha });
+  }
+
+  async function enviar(autorizacao: { login: string; senha: string } | { autorizacaoId: number }) {
+    setErro("");
+    const extra = extraDoDesconto();
+    if (typeof extra === "string") return setErro(extra);
     const r =
       tipo === "funcionario"
         ? await chamar<ContaNoCaixa>("/api/caixa/desconto-funcionario", "POST", { pedidoId: conta.pedidoId, identificacao: { login, senha }, chave })
-        : await chamar<ContaNoCaixa>("/api/caixa/desconto", "POST", { pedidoId: conta.pedidoId, tipo, ...extra, motivo, autorizacao: { login, senha }, chave });
+        : await chamar<ContaNoCaixa>("/api/caixa/desconto", "POST", { pedidoId: conta.pedidoId, tipo, ...extra, motivo, autorizacao, chave });
     if (r.ok || (r.status >= 400 && r.status < 500)) setChave(novaChave("caixa-desconto"));
     setSenha("");
     if (!r.ok || !r.dados) return setErro(r.mensagem);
@@ -651,6 +665,7 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
             onChange={(e) => setMotivo(e.target.value)}
             data-testid="motivo-desconto"
           />
+          <PedirAoGerente contexto={contextoDoCelular} aoAprovar={(id) => void enviar({ autorizacaoId: id })} />
           <Autorizacao login={login} senha={senha} setLogin={setLogin} setSenha={setSenha} />
         </>
       )}
@@ -674,7 +689,12 @@ function FormularioDeEstorno({ pagamento, aoMudar, aoVoltar }: { pagamento: Paga
   async function estornar(e: FormEvent) {
     e.preventDefault();
     setErro("");
-    const r = await chamar<ContaNoCaixa>("/api/caixa/estorno", "POST", { pagamentoId: pagamento.id, motivo, autorizacao: { login, senha } });
+    await enviar({ login, senha });
+  }
+
+  async function enviar(autorizacao: { login: string; senha: string } | { autorizacaoId: number }) {
+    setErro("");
+    const r = await chamar<ContaNoCaixa>("/api/caixa/estorno", "POST", { pagamentoId: pagamento.id, motivo, autorizacao });
     setSenha("");
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     aoMudar(r.dados, `${NOME_DA_FORMA[pagamento.forma]} de ${reais(pagamento.valorCentavos)} estornado.`);
@@ -698,6 +718,7 @@ function FormularioDeEstorno({ pagamento, aoMudar, aoVoltar }: { pagamento: Paga
         onChange={(e) => setMotivo(e.target.value)}
         data-testid="motivo-estorno"
       />
+      <PedirAoGerente contexto={{ operacao: "estorno", pagamentoId: pagamento.id }} aoAprovar={(id) => void enviar({ autorizacaoId: id })} />
       <Autorizacao login={login} senha={senha} setLogin={setLogin} setSenha={setSenha} />
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       <div className="cadastros__botoes">

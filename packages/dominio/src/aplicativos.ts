@@ -166,6 +166,14 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         etapa: "E15",
         icone: "relogio",
       },
+      {
+        // Pedidos de autorização do caixa (E18 parte 3): o supervisor e o gerente aprovam pelo celular.
+        caminho: "/autorizacoes",
+        texto: "Autorizações",
+        curto: "Autorizar",
+        acao: "caixa.autorizar",
+        icone: "escudo",
+      },
     ],
     // Botão grande do celular: abre o Novo pedido (a comanda grava e envia desde a E13).
     principal: {

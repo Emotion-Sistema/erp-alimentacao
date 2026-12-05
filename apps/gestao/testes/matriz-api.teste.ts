@@ -150,6 +150,10 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/caixa/fechamentos/relatorio", acao: "caixa.fechamentos_ver", chamar: (c) => r.verRelatorioDoFechamento(req("/api/caixa/fechamentos/relatorio?id=x", "GET", c)) },
   { metodo: "GET", caminho: "/api/caixa/envelopes", acao: "caixa.fechamentos_ver", chamar: (c) => r.verEnvelopesDoCofre(req("/api/caixa/envelopes?situacao=para_recontar", "GET", c)) },
   { metodo: "POST", caminho: "/api/caixa/envelopes/recontar", acao: "caixa.conferir", chamar: (c) => r.recontarOEnvelope(req("/api/caixa/envelopes/recontar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/caixa/autorizacoes", acao: "caixa.operar", chamar: (c) => r.pedirAutorizacaoDoCaixa(req("/api/caixa/autorizacoes", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/caixa/autorizacoes/situacao", acao: "caixa.operar", chamar: (c) => r.verAutorizacaoDoCaixa(req("/api/caixa/autorizacoes/situacao?id=x", "GET", c)) },
+  { metodo: "GET", caminho: "/api/caixa/autorizacoes/pendentes", acao: "caixa.autorizar", chamar: (c) => r.verAutorizacoesPendentes(req("/api/caixa/autorizacoes/pendentes", "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/autorizacoes/responder", acao: "caixa.autorizar", chamar: (c) => r.responderAutorizacaoDoCaixa(req("/api/caixa/autorizacoes/responder", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/fechamentos/conferir", acao: "caixa.conferir", chamar: (c) => r.conferirOFechamento(req("/api/caixa/fechamentos/conferir", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pedidos/pedir-conta", acao: "pedidos.lancar", chamar: (c) => r.pedirAConta(req("/api/pedidos/pedir-conta", "POST", c, {})) },
   // E16: estimativa de tempo (capacidade por turno e ajustes).

@@ -18,6 +18,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { autorizacaoDoCaixa, conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
+import { vigiarDescontoOuEstorno } from "./caixa-vigia";
 import { cargosVigentes, conferirLoginESenha } from "./sessao";
 import { exigeSegundoFator } from "./permissoes";
 import { saldoDoFuncionario } from "./caixa-funcionario";
@@ -275,7 +276,7 @@ export async function painelDeContas(db: Banco, ator: Ator | null): Promise<Cont
   );
 }
 
-async function ultimaEntrega(db: Banco, pedidoId: number): Promise<string | null> {
+export async function ultimaEntrega(db: Banco, pedidoId: number): Promise<string | null> {
   let ultima: string | null = null;
   for (const e of (await entregasDoPedido(db, pedidoId)).values()) if (e.entregueEm && (!ultima || e.entregueEm > ultima)) ultima = e.entregueEm;
   return ultima;
@@ -475,6 +476,7 @@ export async function estornarPagamento(db: Banco, ator: Ator | null, dados: unk
     if (await contaQuitada(trx, pg.pedido_id))
       await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por)
         VALUES (${pg.pedido_id}, 'reaberta', (SELECT total_centavos FROM pedido_conta_evento WHERE pedido_id = ${pg.pedido_id} ORDER BY id DESC LIMIT 1), ${quem.usuarioId})`.execute(trx);
+    await vigiarDescontoOuEstorno(trx, quem.unidadeId, quem.usuarioId, { pagamentoId: d.pagamentoId });
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "pagamento.marcar_pago",
@@ -561,6 +563,7 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
     // Conta dividida: o desconto não pode deixar quem já pagou com parte menor do que pagou.
     const aMais = pagouAMais((await calcularConta(trx, d.pedidoId)).pagadores);
     if (aMais) throw new ErroDeRegra("conflito", `${aMais.pagador} já pagou ${reais(aMais.pagoCentavos)}: com este desconto a parte dele ficaria menor. Estorne antes.`);
+    await vigiarDescontoOuEstorno(trx, quem.unidadeId, quem.usuarioId);
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "caixa.operar",

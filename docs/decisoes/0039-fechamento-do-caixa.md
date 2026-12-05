@@ -85,17 +85,26 @@ O trabalho é dividido em quatro partes, um PR cada.
     - **"Para recontar"** mostra os mais antigos primeiro já na consulta.
 16. **Limite conhecido, para o responsável decidir.** A recontagem é cega na tela do Cofre, mas o gerente geral pode ver o valor declarado no relatório do fechamento e na auditoria. A auditoria guarda o valor de cada sangria e também o da conferência da senha de quem autoriza. Esconder isso é possível sem perder nada, porque o valor fica guardado em `caixa_movimento` e `caixa_envelope`: a auditoria passaria a gravar só o número do movimento, ou a tela esconderia o valor até a recontagem. Hoje a regra é de processo: recontar antes de abrir o relatório. A escolha vai ao responsável junto com as perguntas 16 e 17 do roteiro.
 
+### Parte 3: autorização pelo celular e alertas de padrão (migração 0050)
+17. **Pedir ao gerente pelo celular.**
+    - Quem fica no caixa é o supervisor, e nem sempre há outra pessoa ao lado. Então, em sangria, suprimento, desconto ou estorno, o caixa toca "Pedir ao gerente pelo celular".
+    - O pedido leva a operação exata (valor, pagamento, comanda, itens). O resumo é escrito pelo servidor, não pelo caixa.
+    - O pedido chega como alerta urgente ao supervisor e ao gerente geral da loja. Hipótese da pergunta 18: os dois recebem.
+    - Eles aprovam ou recusam em Atendimento → Autorizações.
+    - Aprovado, vale uma vez, só para aquela operação, por 10 minutos. Quem pede não aprova.
+    - O código e o banco recusam outro valor, resposta vencida, segunda resposta, segundo uso e uso por outro caixa.
+    - A tela do caixa espera e lança sozinha quando chega a aprovação.
+    - A senha de quem está ao lado continua valendo.
+18. **Alertas de padrão** (`caixa-vigia.ts`). Vão para gerente geral, dono e administrador, cada fato uma vez só. Os limites são hipóteses fáceis de mudar:
+    - **diferença repetida:** 3 fechamentos acima da tolerância em 30 dias, do mesmo operador;
+    - **muitos descontos:** 5 descontos ou estornos no dia, do mesmo operador;
+    - **estorno rápido:** estorno até 10 minutos depois do pagamento;
+    - **caixa aberto demais:** mais de 12 horas aberto, o fechamento esquecido;
+    - **conta sem pagar:** conta entregue ou pedida e não paga há 30 minutos.
+
+    Os três primeiros nascem na hora do fato. Os dois últimos vêm do worker, a cada 5 minutos.
+
 ### Partes seguintes (planejadas)
-- **Parte 3, autorizações e alertas:**
-  - **Autorizações pelo celular do gerente:** o pedido de autorização chega ao aplicativo do gerente com o botão Aprovar, porque o supervisor no caixa não autoriza a si mesmo.
-  - **Alertas de padrão:**
-    - diferença repetida do mesmo operador;
-    - muitos descontos ou estornos;
-    - estorno logo após o pagamento;
-    - conta entregue e não paga;
-    - caixa aberto há horas demais;
-    - fechamento esquecido.
-  - **Resumo do dia** para o gerente e o dono.
 - **Parte 4, o restante do caixa:**
   - passagem de caixa entre operadores;
   - conferência surpresa;
