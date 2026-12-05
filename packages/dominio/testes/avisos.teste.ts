@@ -444,8 +444,11 @@ describe("entrega de verdade fora do turno (o caminho da caixa de avisos)", () =
     // Muda as horas dos turnos (não apaga: turno com histórico da estimativa fica guardado, migração 0043).
     return comTurnosSoMeus(db, async () => {
       await turnosDoDiaTodo(db, unidadeId);
-      await sql`UPDATE turno SET inicio = ${inicio}::time, fim = ${fim}::time WHERE unidade_id = ${unidadeId} AND nome = 'Teste manhã'`.execute(db);
-      await sql`UPDATE turno SET inicio = ${inicio2}::time, fim = ${fim2}::time WHERE unidade_id = ${unidadeId} AND nome = 'Teste tarde'`.execute(db);
+      // A ordem importa (a trava do banco recusa turnos sobrepostos): de manhã, o turno da manhã vai para a
+      // noite, onde ainda está o da tarde; então a tarde muda primeiro (falha vista à 00h05, 05/12/2026).
+      const manha = sql`UPDATE turno SET inicio = ${inicio}::time, fim = ${fim}::time WHERE unidade_id = ${unidadeId} AND nome = 'Teste manhã'`;
+      const tarde = sql`UPDATE turno SET inicio = ${inicio2}::time, fim = ${fim2}::time WHERE unidade_id = ${unidadeId} AND nome = 'Teste tarde'`;
+      for (const q of h < 12 ? [tarde, manha] : [manha, tarde]) await q.execute(db);
       try {
         return await fn();
       } finally {
