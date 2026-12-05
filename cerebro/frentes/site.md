@@ -38,3 +38,10 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   Domínio ainda não comprado: não bloqueia a construção, só a ida ao ar.
 - 05/12/2026: estrutura completa escrita (mapa do site, ligações, CMS, telas, possibilidades P1 a P12, inventário de conteúdo, decisões que faltam).
 - 05/12/2026: P1 a P12 aprovadas (na agenda). Ideia nº 17: cardápio único para ver e pedir em `emotionjf.com.br/cardapio`, propostas O1 a O24 (estrutura seção 11); aguarda decisão do preço e das O1 a O24.
+- 05/12/2026: responsável aprovou fazer protótipos antes de construir (mesmo caminho da decisão 0028). Rodada 1 publicada
+  (artefato privado https://claude.ai/artifact/Wox3TApatd6XKEGbV9KKX1; fonte em `site-prototipos/rodada-1.html`):
+  3 caminhos na paleta Espuma e Brasa, cada um com Início e Cardápio, botão com/sem preço e sacola de exemplo:
+  A Balcão (aconchegante, cena do balcão, cardápio de lista com pontilhado), B Brasa (faixa escura, hambúrguer na brasa,
+  cartões grandes), C Express (cara de aplicativo, atalhos entrega/retirada, busca, abas embaixo).
+  Aguarda escolha (ou mistura). Rodada 2: caminho escolhido completo (produto, sacola, endereço, pagamento,
+  acompanhamento, Para empresas, Quem somos, Visite). Rodada 3: ajustes; o aprovado vira decisão na faixa 0200.
