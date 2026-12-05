@@ -62,3 +62,8 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   passos, PDF), Quem somos (história, missão/visão/valores de exemplo, equipe com frase), Visite (horário com "hoje",
   mapa, antes de vir, o espaço), Perguntas (10), rodapé com CNPJ e políticas, botão fixo de WhatsApp, "Pedir de novo".
   Modo "sem preço" esconde preço só no cardápio e no Início; sacola e pagamento sempre mostram. Aguarda ajustes (rodada 3).
+- 05/12/2026: ajuste pedido pelo responsável na janela do produto: "Combina com" virou **"Leve junto"**: cada item tem
+  botão "+ preço" que marca para ir junto (soma no "Adicionar" e vai à sacola junto); tocar na foto abre um **cartão
+  pequeno por cima** (foto, preço, descrição, porção, ingredientes, alergênicos, "Levar junto"/"Fechar") sem sair do
+  produto nem perder adicionais, observação e quantidade. Abrir o outro produto inteiro por cima foi testado e reprovado
+  ("não achei prático").
