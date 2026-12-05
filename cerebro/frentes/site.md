@@ -97,3 +97,8 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   - **Sorvetes 60 Sabores** entram no site e no cardápio como bloco próprio (após Sobremesas, com atalho na barra de
     categorias) e faixa na página inicial: buffet por quilo na loja, até 60 sabores, lista "No buffet hoje" que no site
     real vem do controle de potes (RC-11). **Não vende online** por ora (venda é no Mollsales da franquia).
+- 05/12/2026: responsável achou confuso o Cardápio abrir com todos os produtos. Protótipo versão 10 traz 3 entradas
+  para ele escolher (seletor na barra): **1 Vitrine** (cartões grandes de categoria), **2 Agora** (faixa do horário,
+  "Mais pedidos" e cartões de categoria; minha recomendação), **3 Prateleiras** (uma faixa deslizante por categoria).
+  Em todas: busca no topo; categoria abre página própria (`#cardapio-<categoria>`) com abas para pular; buscar ou
+  filtrar mostra a lista completa filtrada. Aguardando a escolha.
