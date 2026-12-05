@@ -409,9 +409,12 @@ export async function lancarMovimentoDoCaixa(db: Banco, ator: Ator | null, dados
   await db.transaction().execute(async (trx) => {
     // Trava a sessão: uma sangria não cruza com outra nem com o fechamento.
     const s = (await sql<{ fechada_em: Date | null }>`SELECT fechada_em FROM caixa_sessao WHERE id = ${aberta.id} FOR UPDATE`.execute(trx)).rows[0]!;
-    const junto = (await sql<{ por: number }>`SELECT por FROM caixa_movimento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
+    const junto = (
+      await sql<{ por: number; numero: string | null }>`SELECT m.por, e.numero FROM caixa_movimento m LEFT JOIN caixa_envelope e ON e.movimento_id = m.id
+        WHERE m.chave = ${d.chave}`.execute(trx)
+    ).rows[0];
     if (junto) {
-      if (junto.por !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
+      if (junto.por !== quem.usuarioId || (junto.numero ?? "").toUpperCase() !== (d.envelope ?? "").toUpperCase()) throw new ErroDeRegra("conflito", "Chave já usada.");
       return;
     }
     if (s.fechada_em) throw new ErroDeRegra("conflito", "Este caixa já foi fechado.");

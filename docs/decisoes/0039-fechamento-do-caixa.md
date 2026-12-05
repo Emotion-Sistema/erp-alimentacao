@@ -83,7 +83,7 @@ O trabalho é dividido em quatro partes, um PR cada.
       Assim ninguém acha o valor por tentativa.
     - **O alerta de sangria além do esperado** não traz o valor.
     - **"Para recontar"** mostra os mais antigos primeiro já na consulta.
-16. **Limite conhecido.** A recontagem é cega na tela do Cofre. Mas o gerente geral pode ver o valor declarado no relatório do fechamento e na auditoria, que registra cada sangria com valor. Tirar o valor da auditoria apagaria o registro (RC-17), então a regra é de processo: reconte antes de abrir o relatório. As perguntas 16 e 17 do roteiro (quem guarda o cofre e de quantos em quantos dias reconta) podem mudar isso.
+16. **Limite conhecido, para o responsável decidir.** A recontagem é cega na tela do Cofre, mas o gerente geral pode ver o valor declarado no relatório do fechamento e na auditoria. A auditoria guarda o valor de cada sangria e também o da conferência da senha de quem autoriza. Esconder isso é possível sem perder nada, porque o valor fica guardado em `caixa_movimento` e `caixa_envelope`: a auditoria passaria a gravar só o número do movimento, ou a tela esconderia o valor até a recontagem. Hoje a regra é de processo: recontar antes de abrir o relatório. A escolha vai ao responsável junto com as perguntas 16 e 17 do roteiro.
 
 ### Partes seguintes (planejadas)
 - **Parte 3, autorizações e alertas:**
