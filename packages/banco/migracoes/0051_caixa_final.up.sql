@@ -9,8 +9,12 @@ CREATE TABLE caixa_contagem_surpresa (
   contado_detalhe    jsonb NOT NULL CHECK (jsonb_typeof(contado_detalhe) = 'object'),
   esperado_centavos  integer NOT NULL CHECK (esperado_centavos BETWEEN -2000000000 AND 2000000000),
   diferenca_centavos integer NOT NULL CHECK (diferenca_centavos BETWEEN -2000000000 AND 2000000000),
+  -- O esperado é o do instante em que a contagem começou (o caixa continua vendendo enquanto se conta).
+  inicio             timestamptz NOT NULL,
+  chave              text NOT NULL UNIQUE CHECK (length(chave) BETWEEN 8 AND 100 AND chave !~ '[[:cntrl:]]'),
   por                integer NOT NULL REFERENCES usuario (id),
   em                 timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT caixa_contagem_surpresa_inicio CHECK (inicio <= em),
   CONSTRAINT caixa_contagem_surpresa_conta CHECK (diferenca_centavos = contado_centavos - esperado_centavos)
 );
 CREATE INDEX caixa_contagem_surpresa_sessao ON caixa_contagem_surpresa (sessao_id, id);

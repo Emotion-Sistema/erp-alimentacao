@@ -224,9 +224,9 @@ export async function estornarQuitacao(db: Banco, ator: Ator | null, dados: unkn
   if (!q || q.sessao_id !== sessao.id) throw new ErroDeRegra("nao_encontrado", "Quitação não encontrada neste caixa. Só se estorna no caixa em que foi lançada.");
   const autorizou = await conferirQuemAutoriza(db, { ...quem, unidadeId }, d.autorizacao, { operacao: "estorno_quitacao", quitacaoId: d.quitacaoId }, { tipo: "funcionario_conta", id: q.funcionario_id });
   await db.transaction().execute(async (trx) => {
-    // Trava a sessão como a sangria: o dinheiro que sai da gaveta não cruza com outra saída.
-    await sql`SELECT 1 FROM caixa_sessao WHERE id = ${sessao.id} FOR UPDATE`.execute(trx);
+    // Mesma ordem de travas da quitação (primeiro o funcionário, depois o caixa): as duas não se travam.
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`conta_funcionario:${q.funcionario_id}`}))`.execute(trx);
+    await sql`SELECT 1 FROM caixa_sessao WHERE id = ${sessao.id} FOR UPDATE`.execute(trx);
     if ((await sql`SELECT 1 FROM funcionario_quitacao_estorno WHERE quitacao_id = ${d.quitacaoId}`.execute(trx)).rows.length)
       throw new ErroDeRegra("conflito", "Esta quitação já foi estornada.");
     if (q.forma === "dinheiro" && q.valor > (await dinheiroEsperado(trx, sessao.id)))

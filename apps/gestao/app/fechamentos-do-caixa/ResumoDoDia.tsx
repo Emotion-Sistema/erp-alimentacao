@@ -30,7 +30,7 @@ export function ResumoDoDia() {
       {r && (
         <dl className="cx-resumo">
           <div>
-            <dt>Recebido</dt>
+            <dt>Recebido (já sem os estornos)</dt>
             <dd data-testid="resumo-recebido">{reais(r.recebidoCentavos)}</dd>
           </div>
           {r.recebido.map((x) => (
@@ -39,6 +39,10 @@ export function ResumoDoDia() {
               <dd>{reais(x.centavos)}</dd>
             </div>
           ))}
+          <div>
+            <dt>Na conta do funcionário</dt>
+            <dd>{reais(r.naContaDoFuncionarioCentavos)}</dd>
+          </div>
           <div>
             <dt>Descontos</dt>
             <dd>{r.descontos}</dd>

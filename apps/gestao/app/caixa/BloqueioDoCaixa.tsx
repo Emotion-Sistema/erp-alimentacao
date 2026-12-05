@@ -3,9 +3,11 @@
 /**
  * Bloqueio por inatividade (E18 parte 4; RC-13 §6; decisão 0039): parado por 5 minutos, a tela do caixa fica
  * coberta e só volta com a senha do próprio operador (conferida no servidor, com o limite de tentativas do
- * login). Recarregar a página não tira o bloqueio (fica guardado na aba).
+ * login). Recarregar a página não tira o bloqueio (fica guardado na aba). É uma camada própria sobre a tela
+ * (não um <dialog>): Esc e o voltar do Android não a fecham.
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { Aviso, Botao } from "@erp/interface";
 import { MINUTOS_PARA_BLOQUEAR_O_CAIXA } from "@erp/dominio/caixa";
 import { chamar } from "../chamar";
@@ -33,7 +35,6 @@ export function BloqueioDoCaixa({ minutos = MINUTOS_PARA_BLOQUEAR_O_CAIXA }: { m
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
   const ultimo = useRef(Date.now());
-  const dialogo = useRef<HTMLDialogElement>(null);
 
   const bloquear = useCallback(() => {
     gravarBloqueio(true);
@@ -54,9 +55,13 @@ export function BloqueioDoCaixa({ minutos = MINUTOS_PARA_BLOQUEAR_O_CAIXA }: { m
     };
   }, [minutos, bloquear]);
 
+  // Bloqueada: o resto da página fica inerte (sem foco nem clique) e o foco vai para a senha.
   useEffect(() => {
-    const d = dialogo.current;
-    if (bloqueado && d && !d.open) d.showModal();
+    const irmaos = Array.from(document.body.children).filter((el) => !el.hasAttribute("data-bloqueio-do-caixa")) as HTMLElement[];
+    for (const el of irmaos) el.inert = bloqueado;
+    return () => {
+      for (const el of irmaos) el.inert = false;
+    };
   }, [bloqueado]);
 
   async function desbloquear(e: FormEvent) {
@@ -67,20 +72,12 @@ export function BloqueioDoCaixa({ minutos = MINUTOS_PARA_BLOQUEAR_O_CAIXA }: { m
     if (!r.ok) return setErro(r.mensagem);
     gravarBloqueio(false);
     ultimo.current = Date.now();
-    dialogo.current?.close();
     setBloqueado(false);
   }
 
   if (!bloqueado) return null;
-  return (
-    <dialog
-      ref={dialogo}
-      className="janela cx-bloqueio"
-      aria-labelledby="cx-bloqueio-titulo"
-      data-testid="caixa-bloqueado"
-      // Esc não tira o bloqueio.
-      onCancel={(e) => e.preventDefault()}
-    >
+  return createPortal(
+    <div className="cx-bloqueio" role="dialog" aria-modal="true" aria-labelledby="cx-bloqueio-titulo" data-testid="caixa-bloqueado" data-bloqueio-do-caixa="">
       <form className="hor-form" onSubmit={(e) => void desbloquear(e)}>
         <h2 id="cx-bloqueio-titulo">Tela bloqueada</h2>
         <p>O caixa ficou {minutos} minutos parado. Digite a sua senha para voltar.</p>
@@ -101,6 +98,7 @@ export function BloqueioDoCaixa({ minutos = MINUTOS_PARA_BLOQUEAR_O_CAIXA }: { m
           <Botao type="submit">Desbloquear</Botao>
         </div>
       </form>
-    </dialog>
+    </div>,
+    document.body,
   );
 }

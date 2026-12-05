@@ -408,7 +408,15 @@ export type PedidoDeAutorizacao = {
 };
 
 /** Caixa aberto agora, para a contagem surpresa do gerente (E18 parte 4). */
-export type CaixaAberto = { sessaoId: number; terminal: string; operador: string; abertaEm: string; surpresas: number };
+export type CaixaAberto = {
+  sessaoId: number;
+  terminal: string;
+  operador: string;
+  abertaEm: string;
+  surpresas: number;
+  /** Hora do servidor nesta consulta: a contagem surpresa compara com o esperado deste instante. */
+  consultadoEm: string;
+};
 /** Resultado da contagem surpresa (o gerente vê; o operador não). */
 export type ResultadoDaSurpresa = { sessaoId: number; contadoCentavos: number; esperadoCentavos: number; diferencaCentavos: number; toleranciaCentavos: number };
 
@@ -419,7 +427,10 @@ export const MINUTOS_PARA_BLOQUEAR_O_CAIXA = 5;
 export type ResumoDoDia = {
   dia: string;
   recebido: TotalPorForma[];
+  /** O que entrou de verdade: pagamentos não estornados (sem o fiado) mais quitações não estornadas. */
   recebidoCentavos: number;
+  /** Vendido na conta do funcionário (fiado; não entrou dinheiro). */
+  naContaDoFuncionarioCentavos: number;
   estornos: number;
   estornadoCentavos: number;
   descontos: number;

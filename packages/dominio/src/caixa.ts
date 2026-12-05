@@ -215,20 +215,22 @@ export async function ativarTerminal(db: Banco, ator: Ator | null, dados: unknow
  * Dinheiro que deveria estar na gaveta: fundo + suprimentos − sangrias + recebido em dinheiro − estornos
  * em dinheiro + quitações de funcionário em dinheiro − quitações estornadas em dinheiro. Só para o servidor (aviso de gaveta cheia e conferências); nunca vai para a tela do operador.
  */
-export async function dinheiroEsperado(db: Banco, sessaoId: number): Promise<number> {
+export async function dinheiroEsperado(db: Banco, sessaoId: number, ate?: Date): Promise<number> {
+  // `ate`: o esperado naquele instante (contagem surpresa: a hora em que a contagem começou).
+  const limite = ate ? sql`${ate.toISOString()}::timestamptz` : sql`'infinity'::timestamptz`;
   const r = await sql<{ total: string }>`
     SELECT (s.fundo_centavos
-      + coalesce((SELECT sum(CASE m.tipo WHEN 'suprimento' THEN m.valor_centavos ELSE -m.valor_centavos END) FROM caixa_movimento m WHERE m.sessao_id = s.id), 0)
+      + coalesce((SELECT sum(CASE m.tipo WHEN 'suprimento' THEN m.valor_centavos ELSE -m.valor_centavos END) FROM caixa_movimento m WHERE m.sessao_id = s.id AND m.em <= ${limite}), 0)
       -- Recebido em dinheiro nesta sessão (o troco já saiu: conta só o valor da conta).
-      + coalesce((SELECT sum(p.valor_centavos) FROM pedido_pagamento p WHERE p.sessao_id = s.id AND p.forma = 'dinheiro'), 0)
+      + coalesce((SELECT sum(p.valor_centavos) FROM pedido_pagamento p WHERE p.sessao_id = s.id AND p.forma = 'dinheiro' AND p.em <= ${limite}), 0)
       -- Dinheiro devolvido por estorno feito nesta sessão.
       - coalesce((SELECT sum(p.valor_centavos) FROM pedido_pagamento_estorno e JOIN pedido_pagamento p ON p.id = e.pagamento_id
-                  WHERE e.sessao_id = s.id AND p.forma = 'dinheiro'), 0)
+                  WHERE e.sessao_id = s.id AND p.forma = 'dinheiro' AND e.em <= ${limite}), 0)
       -- Conta de funcionário quitada em dinheiro nesta sessão.
-      + coalesce((SELECT sum(q.valor_centavos) FROM funcionario_conta_quitacao q WHERE q.sessao_id = s.id AND q.forma = 'dinheiro'), 0)
+      + coalesce((SELECT sum(q.valor_centavos) FROM funcionario_conta_quitacao q WHERE q.sessao_id = s.id AND q.forma = 'dinheiro' AND q.em <= ${limite}), 0)
       -- Quitação estornada nesta sessão (E18): o dinheiro volta para o funcionário.
       - coalesce((SELECT sum(q.valor_centavos) FROM funcionario_quitacao_estorno e JOIN funcionario_conta_quitacao q ON q.id = e.quitacao_id
-                  WHERE e.sessao_id = s.id AND q.forma = 'dinheiro'), 0)
+                  WHERE e.sessao_id = s.id AND q.forma = 'dinheiro' AND e.em <= ${limite}), 0)
     )::text AS total
     FROM caixa_sessao s WHERE s.id = ${sessaoId}`.execute(db);
   return Number(r.rows[0]?.total ?? 0);
@@ -610,6 +612,11 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
     if (contado > deixado)
       await sql`INSERT INTO caixa_envelope (unidade_id, numero, sessao_id, origem, valor_centavos, por)
         VALUES (${quem.unidadeId}, ${d.envelope!}, ${aberta.id}, 'fechamento', ${contado - deixado}, ${quem.usuarioId})`.execute(trx);
+    // De novo, com o caixa travado: um recebimento pela metade feito em outra aba não escapa.
+    const metadeAgora = await contasPelaMetade(trx, aberta.id);
+    if (metadeAgora.length && !d.pendencia)
+      throw new ErroDeRegra("conflito", `Há conta com pagamento pela metade neste caixa (comanda ${metadeAgora.slice(0, 5).join(", ")}). Receba o resto, estorne, ou escreva a pendência para fechar assim mesmo.`);
+    metade.splice(0, metade.length, ...metadeAgora);
     if (metade.length && d.pendencia) {
       await sql`INSERT INTO caixa_fechamento_pendencia (sessao_id, pedidos, motivo) VALUES (${aberta.id}, ${sql.val(metade)}::int[], ${d.pendencia})`.execute(trx);
       await criarAlerta(trx, {

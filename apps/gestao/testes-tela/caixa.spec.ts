@@ -344,6 +344,11 @@ test("o caixa parado bloqueia e só volta com a senha do operador", async ({ pag
   await page.clock.fastForward("05:10");
   const bloqueio = page.getByTestId("caixa-bloqueado");
   await expect(bloqueio).toBeVisible();
+  // Esc (ou o voltar do Android) duas vezes não tira o bloqueio.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(bloqueio).toBeVisible();
+  await expect(page.getByRole("button", { name: "Fechar o caixa" })).toHaveCount(0);
   await bloqueio.getByTestId("senha-desbloquear").fill("errada-123456");
   await bloqueio.getByRole("button", { name: "Desbloquear" }).click();
   await expect(bloqueio.getByText("Senha incorreta.")).toBeVisible();

@@ -136,10 +136,26 @@ O trabalho é dividido em quatro partes, um PR cada.
     - Em Fechamentos do caixa, para qualquer dia: recebido por forma, descontos, estornos, fechamentos e a soma das diferenças, quantos esperam conferência e quantos envelopes esperam recontagem.
     - Às 23h40 o worker manda esse resumo como alerta informativo ao gerente geral, ao dono e ao administrador, uma vez por dia e por loja.
 
+25. **Correções da revisão da parte 4.**
+    - **Bloqueio.** É uma camada própria sobre a tela, com o resto da página inerte. Esc e o voltar do Android não a fecham.
+    - **Contagem surpresa.**
+      - Compara com o esperado do instante em que a contagem começou, que é a hora do servidor ao abrir a janela. O que o caixa recebe enquanto o gerente conta não vira diferença.
+      - A contagem vale até 30 minutos depois de aberta.
+      - Reenviar não grava duas vezes.
+    - **Resumo do dia.**
+      - O "Recebido" já vem sem estornos, sem a venda na conta do funcionário (que aparece à parte) e com as quitações.
+      - O filtro por dia usa intervalo de horas, que aproveita os índices.
+      - O resumo inclui lojas com caixa aberto desde a véspera.
+    - **Fechamento.** As contas pela metade são conferidas de novo com o caixa travado.
+    - **Travas.** Quitação e estorno de quitação travam na mesma ordem.
+
 ### Fica para depois (E18)
 - **Reabrir uma conta já fechada (Pago e Entregue).** Depende do documento fiscal (E20): reabrir uma conta com nota emitida pede cancelar ou corrigir a nota, e isso é regra fiscal a combinar com o contador. Até lá, conta paga e não entregue se corrige com o estorno, e conta fechada não se reabre.
 - O alerta do pedido de autorização continua na caixa depois de respondido.
 - Os limites dos alertas e os 5 minutos do bloqueio são hipóteses, que vão ao responsável com as perguntas 13 a 20 do roteiro.
+- O estorno de quitação não entra na vigia de "muitos estornos". O extrato do funcionário esconde a quitação estornada, em vez de mostrar os dois lançamentos.
+- A passagem de caixa só aparece na auditoria, não no relatório. Senha errada no desbloqueio conta para o limite de tentativas do login: 5 erros bloqueiam o usuário por 15 minutos.
+- Se os dois últimos caixas fecham juntos, o aviso de "loja sem caixa aberto" pode não sair. O fuso do resumo é fixo em São Paulo, e um resumo repetido depois da meia-noite sai com o dia novo.
 
 ### Fica para depois (parte 1)
 - A recusa "sangria maior do que a gaveta" e o aviso de gaveta cheia ainda deixam o operador estimar o esperado

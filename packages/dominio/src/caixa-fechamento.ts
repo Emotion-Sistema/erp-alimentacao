@@ -441,12 +441,12 @@ export async function recontarEnvelope(db: Banco, ator: Ator | null, dados: unkn
 /** Caixas abertos da loja agora (o gerente escolhe um para a contagem surpresa). */
 export async function caixasAbertos(db: Banco, ator: Ator | null): Promise<CaixaAberto[]> {
   const quem = await daUnidade(db, ator, "caixa.fechamentos_ver");
-  const r = await sql<{ id: number; terminal: string; operador: string; aberta_em: Date; surpresas: number }>`
-    SELECT s.id, t.nome AS terminal, u.nome AS operador, s.aberta_em,
+  const r = await sql<{ id: number; terminal: string; operador: string; aberta_em: Date; surpresas: number; agora: Date }>`
+    SELECT s.id, t.nome AS terminal, u.nome AS operador, s.aberta_em, clock_timestamp() AS agora,
       (SELECT count(*)::int FROM caixa_contagem_surpresa c WHERE c.sessao_id = s.id) AS surpresas
     FROM caixa_sessao s JOIN caixa_terminal t ON t.id = s.terminal_id JOIN usuario u ON u.id = s.operador_id
     WHERE s.unidade_id = ${quem.unidadeId} AND s.fechada_em IS NULL ORDER BY s.aberta_em`.execute(db);
-  return r.rows.map((x) => ({ sessaoId: x.id, terminal: x.terminal, operador: x.operador, abertaEm: x.aberta_em.toISOString(), surpresas: x.surpresas }));
+  return r.rows.map((x) => ({ sessaoId: x.id, terminal: x.terminal, operador: x.operador, abertaEm: x.aberta_em.toISOString(), surpresas: x.surpresas, consultadoEm: x.agora.toISOString() }));
 }
 
 const esquemaSurpresa = z
@@ -455,8 +455,14 @@ const esquemaSurpresa = z
     contado: z
       .record(z.string(), z.number({ error: "Quantidade inválida." }).int("Quantidade inválida.").min(0, "Quantidade inválida.").max(MAX_POR_CEDULA, "Quantidade grande demais."))
       .refine((c) => Object.keys(c).every((k) => (DINHEIRO as readonly number[]).some((v) => String(v) === k)), "Use só cédulas e moedas do real."),
+    // Quando a contagem começou (a hora do servidor que a tela recebeu ao abrir a contagem).
+    inicio: z.iso.datetime({ offset: true, error: "Hora do início inválida." }),
+    chave: z.string().min(8).max(100).regex(/^[\x20-\x7e]+$/, "Chave inválida."),
   })
   .strict();
+
+/** Máximo entre abrir a contagem e gravar. */
+const MINUTOS_DA_SURPRESA = 30;
 
 /**
  * Conferência surpresa (RC-13, sugestão 5): o gerente conta a gaveta de um caixa aberto. O sistema compara com
@@ -471,7 +477,20 @@ export async function contagemSurpresa(db: Banco, ator: Ator | null, dados: unkn
   const detalhe = Object.fromEntries(Object.entries(d.contado).filter(([, q]) => q > 0));
   const contado = somarContagem(detalhe);
   if (contado > 100_000_000) throw new ErroDeRegra("dados_invalidos", "Valor contado grande demais.");
+  const inicio = new Date(d.inicio);
+  const repetida = (
+    await sql<{ sessao_id: number; por: number; contado: number; esperado: number; diferenca: number }>`
+      SELECT sessao_id, por, contado_centavos AS contado, esperado_centavos AS esperado, diferenca_centavos AS diferenca FROM caixa_contagem_surpresa WHERE chave = ${d.chave}`.execute(db)
+  ).rows[0];
+  if (repetida) {
+    if (repetida.por !== quem.usuarioId || repetida.sessao_id !== d.sessaoId) throw new ErroDeRegra("conflito", "Chave já usada.");
+    const t = (await sql<{ t: number }>`SELECT coalesce((SELECT tolerancia_centavos FROM caixa_config WHERE unidade_id = ${quem.unidadeId} ORDER BY id DESC LIMIT 1), 200) AS t`.execute(db)).rows[0]!.t;
+    return { sessaoId: d.sessaoId, contadoCentavos: repetida.contado, esperadoCentavos: repetida.esperado, diferencaCentavos: repetida.diferenca, toleranciaCentavos: t };
+  }
   return db.transaction().execute(async (trx) => {
+    const agora = (await sql<{ agora: Date }>`SELECT clock_timestamp() AS agora`.execute(trx)).rows[0]!.agora;
+    if (inicio.getTime() > agora.getTime() + 1000 || agora.getTime() - inicio.getTime() > MINUTOS_DA_SURPRESA * 60_000)
+      throw new ErroDeRegra("dados_invalidos", `A contagem ficou aberta mais de ${MINUTOS_DA_SURPRESA} minutos. Feche e comece de novo.`);
     const s = (
       await sql<{ unidade_id: number; operador_id: number; fechada_em: Date | null; terminal: string; operador: string }>`
         SELECT s.unidade_id, s.operador_id, s.fechada_em, t.nome AS terminal, u.nome AS operador FROM caixa_sessao s
@@ -480,13 +499,14 @@ export async function contagemSurpresa(db: Banco, ator: Ator | null, dados: unkn
     if (!s || s.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Caixa não encontrado.");
     if (s.fechada_em) throw new ErroDeRegra("conflito", "Este caixa já foi fechado.");
     if (s.operador_id === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "O operador não faz a contagem surpresa do próprio caixa.");
-    const esperado = await dinheiroEsperado(trx, d.sessaoId);
+    // O esperado do instante em que a contagem começou: o que o caixa recebeu ou devolveu depois não entra.
+    const esperado = await dinheiroEsperado(trx, d.sessaoId, inicio < agora ? inicio : agora);
     const tolerancia = (
       await sql<{ t: number }>`SELECT coalesce((SELECT tolerancia_centavos FROM caixa_config WHERE unidade_id = ${quem.unidadeId} ORDER BY id DESC LIMIT 1), 200) AS t`.execute(trx)
     ).rows[0]!.t;
     const diferenca = contado - esperado;
-    await sql`INSERT INTO caixa_contagem_surpresa (sessao_id, contado_centavos, contado_detalhe, esperado_centavos, diferenca_centavos, por)
-      VALUES (${d.sessaoId}, ${contado}, ${JSON.stringify(detalhe)}::jsonb, ${esperado}, ${diferenca}, ${quem.usuarioId})`.execute(trx);
+    await sql`INSERT INTO caixa_contagem_surpresa (sessao_id, contado_centavos, contado_detalhe, esperado_centavos, diferenca_centavos, inicio, chave, por)
+      VALUES (${d.sessaoId}, ${contado}, ${JSON.stringify(detalhe)}::jsonb, ${esperado}, ${diferenca}, ${inicio < agora ? inicio : agora}, ${d.chave}, ${quem.usuarioId})`.execute(trx);
     await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.conferir", resultado: "permitido", alvoTipo: "caixa_sessao", alvoId: d.sessaoId, detalhes: { operacao: "contagem_surpresa", contadoCentavos: contado, esperadoCentavos: esperado }, ip: quem.ip });
     if (Math.abs(diferenca) > tolerancia)
       await criarAlerta(trx, {
@@ -503,21 +523,40 @@ export async function contagemSurpresa(db: Banco, ator: Ator | null, dados: unkn
 
 // ---------------------------------------------------------------- resumo do dia (E18 parte 4)
 
-/** Os números do caixa de um dia na loja (dia no fuso da loja). Sem permissão: uso interno (worker). */
+/**
+ * Os números do caixa de um dia na loja (dia no fuso da loja; hoje todas no de São Paulo). Sem permissão: uso
+ * interno (worker). "Recebido" é o que entrou de verdade: pagamentos não estornados (sem a venda na conta do
+ * funcionário, que é fiado) mais as quitações da conta do funcionário não estornadas.
+ */
 export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: string): Promise<ResumoDoDia> {
-  const noDia = (coluna: ReturnType<typeof sql>) => sql`(${coluna} AT TIME ZONE 'America/Sao_Paulo')::date = ${dia}::date`;
+  // Intervalo do dia (usa os índices por data): da meia-noite à meia-noite seguinte, no fuso da loja.
+  const ini = sql`(${dia}::date)::timestamp AT TIME ZONE 'America/Sao_Paulo'`;
+  const fim = sql`(${dia}::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo'`;
+  const noDia = (coluna: ReturnType<typeof sql>) => sql`${coluna} >= ${ini} AND ${coluna} < ${fim}`;
   const recebido = (
     await sql<{ forma: FormaDePagamento; quantidade: string; centavos: string }>`
-      SELECT p.forma, count(*)::text AS quantidade, sum(p.valor_centavos)::text AS centavos
-      FROM pedido_pagamento p JOIN caixa_sessao s ON s.id = p.sessao_id
-      WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`p.em`)} GROUP BY p.forma ORDER BY p.forma`.execute(db)
+      SELECT forma, count(*)::text AS quantidade, sum(valor)::text AS centavos FROM (
+        SELECT p.forma, p.valor_centavos AS valor FROM pedido_pagamento p JOIN caixa_sessao s ON s.id = p.sessao_id
+        WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`p.em`)} AND p.forma <> 'conta_funcionario'
+          AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)
+        UNION ALL
+        SELECT q.forma, q.valor_centavos FROM funcionario_conta_quitacao q JOIN caixa_sessao s ON s.id = q.sessao_id
+        WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`q.em`)}
+          AND NOT EXISTS (SELECT 1 FROM funcionario_quitacao_estorno e WHERE e.quitacao_id = q.id)
+      ) x GROUP BY forma ORDER BY forma`.execute(db)
   ).rows.map((x) => ({ forma: x.forma, bandeira: null, quantidade: Number(x.quantidade), centavos: Number(x.centavos) }));
   const n = (
-    await sql<{ estornos: string; estornado: string; descontos: string; fechamentos: string; diferenca: string; para_conferir: string; envelopes: string }>`
+    await sql<{ fiado: string; estornos: string; estornado: string; descontos: string; fechamentos: string; diferenca: string; para_conferir: string; envelopes: string }>`
       SELECT
-        (SELECT count(*) FROM pedido_pagamento_estorno e JOIN caixa_sessao s ON s.id = e.sessao_id WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`e.em`)})::text AS estornos,
-        (SELECT coalesce(sum(p.valor_centavos), 0) FROM pedido_pagamento_estorno e JOIN caixa_sessao s ON s.id = e.sessao_id
-          JOIN pedido_pagamento p ON p.id = e.pagamento_id WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`e.em`)})::text AS estornado,
+        (SELECT coalesce(sum(p.valor_centavos), 0) FROM pedido_pagamento p JOIN caixa_sessao s ON s.id = p.sessao_id
+          WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`p.em`)} AND p.forma = 'conta_funcionario'
+            AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id))::text AS fiado,
+        ((SELECT count(*) FROM pedido_pagamento_estorno e JOIN caixa_sessao s ON s.id = e.sessao_id WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`e.em`)})
+          + (SELECT count(*) FROM funcionario_quitacao_estorno e JOIN caixa_sessao s ON s.id = e.sessao_id WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`e.em`)}))::text AS estornos,
+        ((SELECT coalesce(sum(p.valor_centavos), 0) FROM pedido_pagamento_estorno e JOIN caixa_sessao s ON s.id = e.sessao_id
+          JOIN pedido_pagamento p ON p.id = e.pagamento_id WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`e.em`)})
+          + (SELECT coalesce(sum(q.valor_centavos), 0) FROM funcionario_quitacao_estorno e JOIN caixa_sessao s ON s.id = e.sessao_id
+          JOIN funcionario_conta_quitacao q ON q.id = e.quitacao_id WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`e.em`)}))::text AS estornado,
         (SELECT count(*) FROM pedido_desconto d JOIN pedido p ON p.id = d.pedido_id
           WHERE p.unidade_id = ${unidadeId} AND d.tipo IN ('porcento', 'valor', 'cortesia', 'funcionario') AND ${noDia(sql`d.em`)})::text AS descontos,
         (SELECT count(*) FROM caixa_sessao s WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`s.fechada_em`)})::text AS fechamentos,
@@ -532,6 +571,7 @@ export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: strin
     dia,
     recebido,
     recebidoCentavos: recebido.reduce((t, x) => t + x.centavos, 0),
+    naContaDoFuncionarioCentavos: Number(n.fiado),
     estornos: Number(n.estornos),
     estornadoCentavos: Number(n.estornado),
     descontos: Number(n.descontos),
@@ -565,14 +605,14 @@ export async function resumoDoDia(db: Banco, ator: Ator | null, dados: unknown):
 export async function enviarResumosDoDia(db: Banco): Promise<number> {
   const dia = hojeNaLoja();
   const unidades = (
-    await sql<{ unidade_id: number }>`SELECT DISTINCT unidade_id FROM caixa_sessao WHERE (aberta_em AT TIME ZONE 'America/Sao_Paulo')::date = ${dia}::date
-      OR (fechada_em AT TIME ZONE 'America/Sao_Paulo')::date = ${dia}::date`.execute(db)
+    await sql<{ unidade_id: number }>`SELECT DISTINCT unidade_id FROM caixa_sessao WHERE fechada_em IS NULL
+      OR fechada_em >= (${dia}::date)::timestamp AT TIME ZONE 'America/Sao_Paulo'`.execute(db)
   ).rows;
   let enviados = 0;
   for (const { unidade_id } of unidades) {
     const r = await montarResumoDoDia(db, unidade_id, dia);
     const formas = r.recebido.map((x) => `${NOME_DA_FORMA[x.forma]} ${reais(x.centavos)}`).join(", ") || "nada recebido";
-    const texto = `Resumo do caixa de hoje: ${reais(r.recebidoCentavos)} (${formas}); ${r.descontos} desconto(s); ${r.estornos} estorno(s); ${r.fechamentos} fechamento(s), diferença somada ${reais(r.diferencaCentavos)}; ${r.paraConferir} para conferir; ${r.envelopesParaRecontar} envelope(s) para recontar.`;
+    const texto = `Resumo do caixa de hoje: recebido ${reais(r.recebidoCentavos)} (${formas}); na conta do funcionário ${reais(r.naContaDoFuncionarioCentavos)}; ${r.descontos} desconto(s); ${r.estornos} estorno(s); ${r.fechamentos} fechamento(s), diferença somada ${reais(r.diferencaCentavos)}; ${r.paraConferir} para conferir; ${r.envelopesParaRecontar} envelope(s) para recontar.`;
     const ok = await db.transaction().execute(async (trx) => {
       const v = await sql`INSERT INTO caixa_vigia_alerta (tipo, chave) VALUES ('resumo_do_dia', ${`${unidade_id}:${dia}`}) ON CONFLICT DO NOTHING RETURNING tipo`.execute(trx);
       if (!v.rows.length) return false;

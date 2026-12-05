@@ -10,6 +10,7 @@ import { reais, type CaixaAberto, type ResultadoDaSurpresa } from "@erp/dominio/
 import { JanelaModal } from "../cadastros/JanelaModal";
 import { ContagemDeDinheiro, contagemParaEnviar, type Quantidades } from "../caixa/ContagemDeDinheiro";
 import { chamar } from "../chamar";
+import { novaChave } from "../atendimento/acoes-do-pedido";
 import { formatarDataHora } from "../formatar";
 
 const diferenca = (c: number) => (c === 0 ? "sem diferença" : `${c > 0 ? "sobra" : "falta"} de ${reais(Math.abs(c))}`);
@@ -76,13 +77,19 @@ function JanelaDaSurpresa({ caixa, aoFechar, aoContar }: { caixa: CaixaAberto; a
   const [contado, setContado] = useState<Quantidades>({});
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
+  // A hora do servidor quando a contagem começa: o esperado é o deste instante.
+  const [inicio, setInicio] = useState<string | null>(null);
+  const [chave] = useState(() => novaChave("caixa-surpresa"));
+  useEffect(() => {
+    void chamar<CaixaAberto[]>("/api/caixa/abertos").then((r) => setInicio(r.dados?.find((c) => c.sessaoId === caixa.sessaoId)?.consultadoEm ?? caixa.consultadoEm));
+  }, [caixa]);
   async function contar(e: FormEvent) {
     e.preventDefault();
     setErro("");
     const c = contagemParaEnviar(contado);
     if (!c) return setErro("Digite só números inteiros na contagem (de 0 a 9999).");
     setGravando(true);
-    const r = await chamar<ResultadoDaSurpresa>("/api/caixa/fechamentos/surpresa", "POST", { sessaoId: caixa.sessaoId, contado: c });
+    const r = await chamar<ResultadoDaSurpresa>("/api/caixa/fechamentos/surpresa", "POST", { sessaoId: caixa.sessaoId, contado: c, inicio: inicio ?? caixa.consultadoEm, chave });
     setGravando(false);
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     aoContar(r.dados);
