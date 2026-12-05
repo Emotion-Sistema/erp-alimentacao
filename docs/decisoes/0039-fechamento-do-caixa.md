@@ -155,6 +155,7 @@ O trabalho é dividido em quatro partes, um PR cada.
 - **Reabrir uma conta já fechada (Pago e Entregue).** Depende do documento fiscal (E20): reabrir uma conta com nota emitida pede cancelar ou corrigir a nota, e isso é regra fiscal a combinar com o contador. Até lá, conta paga e não entregue se corrige com o estorno, e conta fechada não se reabre.
 - O alerta do pedido de autorização continua na caixa depois de respondido.
 - Os limites dos alertas e os 5 minutos do bloqueio são hipóteses, que vão ao responsável com as perguntas 13 a 20 do roteiro.
+- Contagem surpresa: o início marca quando a janela abriu, não quando a contagem física começou. Até 30 minutos depois, um gerente mal-intencionado ainda poderia ajustar a gaveta. Início e gravação ficam registrados. Melhoria: gravar também o dinheiro que entrou e saiu no intervalo.
 - O estorno de quitação não entra na vigia de "muitos estornos". O extrato do funcionário esconde a quitação estornada, em vez de mostrar os dois lançamentos.
 - A passagem de caixa só aparece na auditoria, não no relatório. Senha errada no desbloqueio conta para o limite de tentativas do login: 5 erros bloqueiam o usuário por 15 minutos.
 - Se os dois últimos caixas fecham juntos, o aviso de "loja sem caixa aberto" pode não sair. O fuso do resumo é fixo em São Paulo, e um resumo repetido depois da meia-noite sai com o dia novo.
