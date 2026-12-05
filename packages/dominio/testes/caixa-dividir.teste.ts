@@ -318,4 +318,19 @@ describe("dividir a conta (banco real)", () => {
     expect(c.pagadores.find((x) => x.pagador === "Ana")).toMatchObject({ totalCentavos: parte, saldoCentavos: 0 });
     expect(c.pagadores.reduce((t, x) => t + x.totalCentavos, 0)).toBe(c.totalCentavos);
   });
+
+  it("quando os outros já pagaram parte, o centavo vai para quem ainda deve", async () => {
+    // Revisão (3ª rodada): Ana paga tudo; Beto paga R$ 1,00 e depois pede mais.
+    const a = await pedidoEnviado([{ preco: 2705, cliente: "Ana" }, { preco: 1105, cliente: "Beto" }], 15);
+    const parteAna = (await calcularConta(db, a.pedidoId)).pagadores.find((p) => p.pagador === "Ana")!.totalCentavos;
+    await receberPagamento(db, caixa, { pedidoId: a.pedidoId, forma: "pix", valorCentavos: parteAna, pagador: "Ana", chave: ch() });
+    await receberPagamento(db, caixa, { pedidoId: a.pedidoId, forma: "pix", valorCentavos: 100, pagador: "Beto", chave: ch() });
+    const p = await salvarProduto(db, gerente, { nome: `Mais2 ${sufixo}`, categoriaId: cat, precoCentavos: 2801, tipoProducaoId: tipo, tempoPreparoMin: 5 });
+    const { rodadaId } = await lancarItem(db, atendente, { pedidoId: a.pedidoId, produtoId: p.id, quantidade: 1, cliente: "Beto" });
+    await enviarRodada(db, atendente, { pedidoId: a.pedidoId, rodadaId });
+    const c = await calcularConta(db, a.pedidoId);
+    expect(c.pagadores.find((x) => x.pagador === "Ana")).toMatchObject({ totalCentavos: parteAna, saldoCentavos: 0 });
+    expect(c.pagadores.find((x) => x.pagador === "Beto")!.saldoCentavos).toBe(c.saldoCentavos);
+    expect(c.pagadores.reduce((t, x) => t + x.totalCentavos, 0)).toBe(c.totalCentavos);
+  });
 });

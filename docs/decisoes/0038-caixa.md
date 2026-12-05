@@ -125,7 +125,10 @@ cheia); "Conta pedida" lembrada na tela do atendente depois de recarregar (o ser
 22. **Receber de cada um:** com a conta dividida, o pagamento diz de quem é (obrigatório) e não passa do
     que falta para aquela pessoa; pago sem dono (antes de dividir) aparece em destaque na tela.
     **Parte paga não diminui:** nenhuma ação (nova divisão, cancelar item, desconto) pode deixar quem já
-    pagou com parte menor do que pagou; quem pagou continua na lista mesmo se a parte dele sumir. Para
+    pagou com parte menor do que pagou; quem pagou continua na lista mesmo se a parte dele sumir. O
+    arredondamento do serviço e do desconto (repartidos de novo a cada mudança) não mexe na parte de quem
+    já pagou: até 2 centavos de diferença vão para quem ainda deve mais (aceito: quem pagou até 2
+    centavos a menos que a parte fica quitado). Para
     mudar, o caixa estorna o pagamento antes. A tela mostra cada parte antes de confirmar. Item cancelado depois de uma divisão por valor: vale em partes iguais e a tela pede para
     dividir de novo. Conta paga não se divide.
 23. **Celular (QR):** com a conta dividida, "minha conta" mostra a parte da pessoa na divisão mais o que
