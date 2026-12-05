@@ -128,3 +128,6 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   apagado sobre faixa dourada). Regra: **faixa dourada é sempre clara** (cartões creme, texto marrom, em qualquer
   modo); o pacote em destaque (Completo) fica marrom com título dourado. Subtítulo do Completo deixou de repetir
   "mais pedido".
+- 05/12/2026 (protótipo versão 17): responsável não gostou do **fundo amarelo** das faixas ("troca ele"). Trocado por
+  **creme quente (#F2E7D8)** em todas as faixas que eram douradas (Para empresas, destaques do horário no Início).
+  O dourado fica só para botões e detalhes.
