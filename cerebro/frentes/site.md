@@ -48,3 +48,9 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
 - 05/12/2026: responsável escolheu o caminho **A Balcão** ("gostei muito do A") e pediu mais completo, com ar de empresa
   profissional e confortável. Propostas de rodada 2 enviadas (fotos reais, prova social verdadeira, Para empresas com
   portfólio, rodapé com CNPJ e políticas, destaque por horário, pedido sem cadastro, ajuda fixa, perguntas frequentes).
+- 05/12/2026: pedido do responsável: no cardápio, tocar no produto abre **janela (pop-up)** com o que importa da ficha, sem
+  trocar de tela. Proposta: no celular sobe de baixo, no computador fica no centro; o endereço `/cardapio/<produto>` abre o
+  cardápio com a janela aberta (link do WhatsApp e Google). Mostra foto, selos, preço (se ligado), descrição, "o que vai"
+  (ingredientes em linguagem de cliente), alergênicos (S1), porção, tempo de preparo, opções/adicionais, observação,
+  quantidade, "combina com". Nunca: custo, gramas, fornecedor, preparo interno. Tabela nutricional fica de fora por ora.
+  Entra na rodada 2 (caminho A). Muda a estrutura seção 2: a página do produto vira janela com endereço próprio.
