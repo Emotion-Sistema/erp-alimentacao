@@ -16,3 +16,4 @@ Preencher conforme o cliente informar. Marcar data e origem de cada fato.
 | Área de entrega | A confirmar | |
 
 - 06/12/2026 (responsável): endereço **Av. Rui Barbosa, 1426**, Juiz de Fora (MG) (bairro e CEP não informados); e-mail **emotionjf@gmail.com**; Instagram **@emotionjf**; abriu em **2026**; lugares no site = cadeiras do mapa de mesas; 60 Sabores liberou nome e logo no site.
+- 06/12/2026 (responsável): WhatsApp **(32) 98511-6507**; bairro **Santa Terezinha**; CEP **36046-000**.
