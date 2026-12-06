@@ -124,6 +124,33 @@ describe("vender sem saldo com liberação (decisão 0031 item 7)", () => {
     expect(rec.rows[0]?.motivo).toBe("segundo_fator");
   });
 
+  it("outra pessoa com segundo fator confirmado (sócio investidor, administrador) lança e digita a senha do sócio gerente: recusa", async () => {
+    const socio = await pessoa("gerente_geral");
+    for (const cargo of ["dono", "administrador"]) {
+      const quemLanca = await atorDoCargo(db, cargo);
+      expect(quemLanca.segundoFator).toBe("ok");
+      const a = await pedidoSemSaldo("0", quemLanca);
+      const e = await erroDe(enviarRodada(db, quemLanca, { pedidoId: a.pedidoId, rodadaId: a.rodadaId, liberacao: { login: socio.login, senha: SENHA_DE_TESTE } }));
+      expect([e.codigo, e.message], cargo).toEqual(["sem_permissao", expect.stringMatching(/segundo fator/)]);
+      expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_rodada_liberacao WHERE rodada_id = ${a.rodadaId}`)).toBe(0);
+      const rec = await sql<{ motivo: string; pedido_por: string }>`SELECT detalhes->>'motivo' AS motivo, detalhes->>'pedidoPor' AS pedido_por FROM auditoria
+        WHERE usuario_id = ${socio.id} AND acao = 'caixa.autorizar' ORDER BY id DESC LIMIT 1`.execute(db);
+      expect(rec.rows[0]).toEqual({ motivo: "segundo_fator", pedido_por: String(quemLanca.usuarioId) });
+    }
+  });
+
+  it("sessão do sócio gerente com o segundo fator pendente não libera a própria venda", async () => {
+    const socio = await pessoa("gerente_geral");
+    const ok = await atorDoCargo(db, "gerente_geral", socio.login); // confirma o segundo fator nesta sessão
+    const a = await pedidoSemSaldo("0", ok);
+    const pendente = (await entrar(db, { login: socio.login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
+    expect(pendente.segundoFator).toBe("pendente");
+    const e = await erroDe(enviarRodada(db, pendente, { pedidoId: a.pedidoId, rodadaId: a.rodadaId, liberacao: { login: socio.login, senha: SENHA_DE_TESTE } }));
+    expect(e.codigo).toBe("segundo_fator");
+    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_rodada_liberacao WHERE rodada_id = ${a.rodadaId}`)).toBe(0);
+    expect(await total(a.carne)).toBe("0");
+  });
+
   it("sócio gerente na própria sessão, com o segundo fator confirmado, libera a própria venda sem saldo", async () => {
     const socio = await pessoa("gerente_geral");
     const ator = await atorDoCargo(db, "gerente_geral", socio.login);

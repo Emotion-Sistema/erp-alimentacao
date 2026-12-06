@@ -37,7 +37,8 @@ gerente contratado, que não é sócio e não deve ver o financeiro.
    funcionário). Valem dois caminhos:
    - **Na própria sessão:** quando ele mesmo é o usuário logado e a sessão já tem o segundo fator
      confirmado (a sessão guarda isso), a própria senha libera. É o caso da venda sem saldo que ele
-     mesmo lança.
+     mesmo lança. A liberação grava o cargo vigente do sócio que dá o direito de liberar (`gerente_geral`),
+     mesmo que ele esteja usando outro cargo naquele momento.
    - **Pelo celular:** as autorizações do caixa (sangria, suprimento, estorno, desconto, estorno de
      quitação da conta do funcionário) ele aprova em Atendimento → Autorizações: operação exata,
      10 minutos, uso único, gasta na transação da operação. No caixa, a própria sessão não serve,

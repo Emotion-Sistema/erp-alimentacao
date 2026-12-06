@@ -111,7 +111,8 @@ Cada gestor só mexe em gente da própria unidade (criar, dar cargo, desligar, d
 2. **Financeiro compra**, mas fora do estoque de comida: material físico, utensílios,
    eletrodomésticos (ação `compras.materiais`). Compras do estoque continuam com o gerente geral.
    O gerente geral também compra materiais (confirmado em 14/11/2026).
-3. Segundo fator só para dono e administrador: ok.
+   *Alterado pela decisão 0041:* as compras do estoque e de materiais ficam com o sócio gerente e o gerente (`gerente`).
+3. Segundo fator só para dono e administrador: ok. *Alterado pela decisão 0041:* o sócio gerente também tem.
 4. Supervisor vê funcionários e desbloqueia código, sem criar nem desligar: ok.
 5. **Caixa vê todos os pedidos**: sim. Tela com **mapa visual das mesas**, mostrando quais estão
    livres e ocupadas; um toque na mesa abre as funções dela. Tela: E13 e E17 (RC-13).
