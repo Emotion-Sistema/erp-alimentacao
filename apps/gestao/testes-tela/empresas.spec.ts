@@ -8,7 +8,7 @@ import { consultar, entrar, semEstouroDeLargura, sql } from "./ajudas";
 function pedidoDoSite(empresa: string) {
   sql(`SELECT registrar_orcamento(gen_random_uuid(), 'coffee_break', 'Completo', current_date + 12, '09:00', 25, 'na_empresa',
     'Sem lactose para 2 pessoas.', '${empresa}', '11222333000181', 'Pessoa de Teste', 'teste@exemplo.com.br', '32988880000',
-    'Aceito ser contatado sobre este orçamento (texto de teste).', 2)`);
+    (SELECT texto FROM empresa_consentimento ORDER BY id DESC LIMIT 1), 2)`);
   return Number(consultar(`SELECT id FROM empresa_orcamento WHERE empresa = '${empresa}'`));
 }
 
@@ -42,7 +42,7 @@ for (const t of [
     await expect(janela).toContainText("Sem lactose para 2 pessoas.");
     await expect(janela.getByRole("link", { name: "Chamar no WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/5532988880000\?text=/);
     await expect(janela.getByRole("link", { name: "Responder por e-mail" })).toHaveAttribute("href", /^mailto:teste@exemplo\.com\.br\?subject=/);
-    await expect(janela).toContainText("Aceito ser contatado sobre este orçamento (texto de teste).");
+    await expect(janela).toContainText("Aceito ser contatado sobre este orçamento pelo WhatsApp ou e-mail informados");
     const historico = janela.getByTestId("historico-orcamento").locator("li");
     await expect(historico).toHaveCount(1);
     await expect(historico.first()).toContainText("pelo site");

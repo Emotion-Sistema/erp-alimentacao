@@ -6,7 +6,18 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ligarPapelDoSite, senhaLocalDoOrcamento, sql, type Banco } from "@erp/banco";
-import { cnpjValido, conferirPedidoDeOrcamento, diasEntre, hojeNoFuso, linkDoWhatsApp, somarDias, temCaractereDeControle } from "@erp/dominio/empresas";
+import {
+  SERVICOS_DE_EMPRESA,
+  cnpjValido,
+  conferirPedidoDeOrcamento,
+  diasEntre,
+  emailValido,
+  hojeNoFuso,
+  linkDoEmail,
+  linkDoWhatsApp,
+  somarDias,
+  temCaractereDeControle,
+} from "@erp/dominio/empresas";
 import { bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
 import { CAMPO_ARMADILHA, FUSO_DA_LOJA, mensagemDeRecebido, receberOrcamento, zerarOrcamentoParaTeste } from "../app/_partes/orcamento";
 import { CONSENTIMENTO_DO_ORCAMENTO, PRAZOS_DE_ANTECEDENCIA } from "../app/conteudo";
@@ -89,6 +100,10 @@ describe("conta pura do pedido", () => {
       [{ cnpj: "11.222.333/0001-82" }, "cnpj"],
       [{ nome: "Nome\u0007" }, "nome"],
       [{ email: "sem-arroba" }, "email"],
+      [{ email: "a@b.com?cc=c@d.com" }, "email"],
+      [{ email: "a b@x.com" }, "email"],
+      [{ email: "a\u200b@x.com" }, "email"],
+      [{ nome: "Nome\u202eAo contrário" }, "nome"],
       [{ whatsapp: "123" }, "whatsapp"],
       [{ whatsapp: "", email: "" }, "whatsapp"],
       [{ consentimento: "" }, "consentimento"],
@@ -107,6 +122,7 @@ describe("conta pura do pedido", () => {
     expect(temCaractereDeControle("linha 1\nlinha 2")).toBe(true);
     expect(temCaractereDeControle("a\u0000b", true)).toBe(true);
     expect(temCaractereDeControle("Café & Cia.")).toBe(false);
+    for (const c of ["\u0085", "\u00ad", "\u200b", "\u200e", "\u2028", "\u202e", "\u2066", "\ufeff"]) expect(temCaractereDeControle(`a${c}b`, true), c).toBe(true);
   });
 
   it("prazos (P10) e link do WhatsApp", () => {
@@ -124,6 +140,61 @@ describe("conta pura do pedido", () => {
     // Domingo, 10h.
     expect(mensagemDeRecebido(new Date("2026-12-06T13:00:00Z"), false)).toMatch(/próximo dia de atendimento/);
     expect(mensagemDeRecebido(new Date("2026-12-07T13:00:00Z"), true)).toMatch(/A data está perto/);
+  });
+});
+
+describe("site e banco conferem igual", () => {
+  it("caractere invisível: a lista do site é a mesma do banco (empresa_texto_limpo), letra por letra", async () => {
+    const pontos: number[] = [];
+    for (let c = 1; c <= 0x3000; c++) if (c < 0xd800) pontos.push(c);
+    pontos.push(0xfeff, 0xfffd);
+    for (const multilinha of [false, true]) {
+      const textos = pontos.map((c) => `a${String.fromCharCode(c)}b`);
+      const r = await sql<{ limpo: boolean }>`
+        SELECT empresa_texto_limpo(t, ${multilinha}) AS limpo FROM unnest(${textos}::text[]) WITH ORDINALITY AS x(t, n) ORDER BY n`.execute(db);
+      const diferentes = pontos.filter((c, i) => r.rows[i]!.limpo === temCaractereDeControle(textos[i]!, multilinha)).map((c) => c.toString(16));
+      expect(diferentes, `multilinha=${multilinha}`).toEqual([]);
+    }
+  });
+
+  it("e-mail: a regra do site é a mesma do banco (empresa_email_valido)", async () => {
+    const emails = [
+      "nome@empresa.com.br",
+      "a.b_c+d-e@x-y.com",
+      "a@b.c",
+      "a@b",
+      "a@@b.com",
+      "a@b.com?cc=c@d.com",
+      "a&b@x.com",
+      "a#b@x.com",
+      "a%40b@x.com",
+      "a b@x.com",
+      "ação@x.com",
+      "a\u200b@x.com",
+      "a@x..com",
+      "x".repeat(195) + "@b.com",
+    ];
+    const r = await sql<{ ok: boolean }>`SELECT empresa_email_valido(e) AS ok FROM unnest(${emails}::text[]) WITH ORDINALITY AS x(e, n) ORDER BY n`.execute(db);
+    expect(emails.map((e) => emailValido(e))).toEqual(r.rows.map((x) => x.ok));
+    expect(emails.filter((e) => emailValido(e))).toEqual(["nome@empresa.com.br", "a.b_c+d-e@x-y.com"]);
+  });
+
+  it("o texto de consentimento do site está na lista do banco e os prazos do site são os que o banco aceita", async () => {
+    const textos = (await sql<{ t: string }>`SELECT texto AS t FROM empresa_consentimento`.execute(db)).rows.map((r) => r.t);
+    expect(textos).toContain(CONSENTIMENTO_DO_ORCAMENTO);
+    for (const servico of SERVICOS_DE_EMPRESA) {
+      const c = campos({ servico, data: somarDias(hoje(), 30) });
+      expect((await receberOrcamento(c, outroEndereco())).situacao, servico).toBe("recebido");
+      expect(await registrosDaChave(c.chave!), servico).toBe(1);
+    }
+  });
+
+  it("link de e-mail: o endereço vai codificado (nada de cc, bcc ou corpo enfiado no link)", () => {
+    expect(linkDoEmail("nome@empresa.com.br", "Orçamento")).toBe("mailto:nome@empresa.com.br?subject=Or%C3%A7amento");
+    const l = linkDoEmail("a@b.com?cc=c@d.com&body=oi#x", "Assunto");
+    expect(l.startsWith("mailto:a%40b.com%3Fcc%3Dc@")).toBe(true);
+    expect(l.split("?")).toHaveLength(2);
+    expect(l).not.toMatch(/[&#]|cc=|body=/);
   });
 });
 

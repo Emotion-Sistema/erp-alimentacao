@@ -72,6 +72,17 @@ done
 como_orcamento "INSERT INTO empresa_orcamento_situacao (orcamento_id, situacao, pelo_site) VALUES (1, 'novo', true)" 2>/dev/null && falha "o papel do orçamento gravou direto numa tabela"
 ok "papel do orçamento não lê nem grava nenhuma tabela direto (a função só roda depois do primeiro acesso)"
 
+# Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas; cada
+# papel do site, só as suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
+funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND $1"; }
+[ "$(funcoes "has_function_privilege('public', p.oid, 'EXECUTE')")" = "" ] || falha "alguma função executa para PUBLIC"
+[ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "" ] || falha "aplicativo sem EXECUTE em alguma função"
+[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "" ] || falha "worker sem EXECUTE em alguma função"
+[ "$(funcoes "has_function_privilege('erp_site_orcamento', p.oid, 'EXECUTE')")" = "registrar_orcamento" ] || falha "papel do orçamento executa outra função"
+[ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
+[ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 2 ] || falha "papéis do site sem registro de erro curto"
+ok "funções: nenhuma para PUBLIC; aplicativo e worker todas; papéis do site só as suas"
+
 compose run --rm -T ferramentas node_modules/.bin/tsx -e '
   import("./packages/dominio/src/index.ts").then(async (d) => {
     const { criarBanco } = await import("./packages/banco/src/index.ts");

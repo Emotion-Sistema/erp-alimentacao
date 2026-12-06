@@ -97,15 +97,31 @@ export type ConferenciaDoOrcamento =
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 /**
- * Tem caractere de controle (invisível)? Com `quebraDeLinha`, aceita quebra de linha e tabulação (os
- * detalhes podem ter várias linhas). O banco confere a mesma coisa.
+ * Tem caractere invisível? Controles C0 e C1, DEL, hífen invisível (U+00AD), espaços de largura zero e
+ * marcas de direção (U+200B a U+200F), separadores de linha e embutidos de direção (U+2028 a U+202E),
+ * U+2060 a U+206F e BOM (U+FEFF). Com `quebraDeLinha`, aceita tabulação e quebra de linha (os detalhes
+ * podem ter várias linhas). É a MESMA lista de empresa_texto_limpo no banco (migração 0053).
  */
 export function temCaractereDeControle(texto: string, quebraDeLinha = false): boolean {
   for (let i = 0; i < texto.length; i++) {
     const c = texto.charCodeAt(i);
-    if (c === 0x7f || (c < 0x20 && !(quebraDeLinha && (c === 0x09 || c === 0x0a || c === 0x0d)))) return true;
+    if (c < 0x20) {
+      if (quebraDeLinha && (c === 0x09 || c === 0x0a || c === 0x0d)) continue;
+      return true;
+    }
+    if ((c >= 0x7f && c <= 0x9f) || c === 0xad || (c >= 0x200b && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c === 0xfeff)
+      return true;
   }
   return false;
+}
+
+/**
+ * E-mail aceito (já em minúsculas): letras sem acento, números e . _ + - antes do @; domínio com ponto.
+ * Nada de espaço, ? & # % nem caractere invisível (vira link mailto: na gestão). A MESMA regra de
+ * empresa_email_valido no banco (migração 0053).
+ */
+export function emailValido(email: string): boolean {
+  return email.length >= 6 && email.length <= LIMITES_DO_ORCAMENTO.email && /^[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(email);
 }
 const CONTROLE = { test: (v: string) => temCaractereDeControle(v, true) };
 const CONTROLE_EM_LINHA = { test: (v: string) => temCaractereDeControle(v) };
@@ -160,7 +176,7 @@ export function conferirPedidoDeOrcamento(campos: Record<string, unknown>, hoje:
   if (nome.length < 2 || nome.length > L.textoCurto || CONTROLE_EM_LINHA.test(nome)) erros.nome = "Informe o seu nome.";
 
   const email = texto(campos.email).toLowerCase();
-  if (email && (email.length > L.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) erros.email = "E-mail inválido. Exemplo: nome@empresa.com.br.";
+  if (email && !emailValido(email)) erros.email = "E-mail inválido. Exemplo: nome@empresa.com.br.";
 
   const zapBruto = texto(campos.whatsapp);
   const whatsapp = zapBruto.replace(/\D/g, "");
@@ -199,5 +215,9 @@ export function linkDoWhatsApp(numero: string, mensagem: string): string {
 
 /** Link de e-mail (mailto) com assunto pronto. */
 export function linkDoEmail(email: string, assunto: string): string {
-  return `mailto:${email}?subject=${encodeURIComponent(assunto)}`;
+  // O endereço vai codificado (cada parte; o @ fica): nem um e-mail estranho que tenha escapado consegue
+  // acrescentar destinatário, cópia ou corpo ao link (?cc=, &body=, #).
+  const arroba = email.lastIndexOf("@");
+  const endereco = arroba > 0 ? `${encodeURIComponent(email.slice(0, arroba))}@${encodeURIComponent(email.slice(arroba + 1))}` : encodeURIComponent(email);
+  return `mailto:${endereco}?subject=${encodeURIComponent(assunto)}`;
 }

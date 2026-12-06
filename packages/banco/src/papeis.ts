@@ -82,6 +82,12 @@ await comoAdmin(async (c) => {
     REVOKE INSERT, UPDATE ON unidade_medida FROM erp_app, erp_worker;
     -- Contador do limite de requisições da página pública (não é histórico): a loja limpa as janelas velhas.
     GRANT DELETE ON limite_publico TO erp_app;
+    -- Funções (migração 0053): ninguém executa por ser PUBLIC. O aplicativo e o worker executam todas (as
+    -- de hoje e as que as próximas migrações do erp_dono criarem); os papéis do site, só as suas, abaixo.
+    REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA public FROM PUBLIC;
+    ALTER DEFAULT PRIVILEGES FOR ROLE erp_dono REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+    GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO erp_app, erp_worker;
+    ALTER DEFAULT PRIVILEGES FOR ROLE erp_dono IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO erp_app, erp_worker;
     -- O site (migração 0052): nada de tabela; só as visões vitrine_* e a função da situação de venda.
     REVOKE ALL ON ALL TABLES IN SCHEMA public FROM erp_site;
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM erp_site;
@@ -99,7 +105,10 @@ await comoAdmin(async (c) => {
     GRANT EXECUTE ON FUNCTION registrar_orcamento(uuid, text, text, date, time, integer, text, text, text, text, text, text, text, text, integer) TO erp_site_orcamento;
     ALTER ROLE erp_site_orcamento CONNECTION LIMIT 5;
     ALTER ROLE erp_site_orcamento SET statement_timeout = '3s';
-    ALTER ROLE erp_site_orcamento SET idle_in_transaction_session_timeout = '10s';`);
+    ALTER ROLE erp_site_orcamento SET idle_in_transaction_session_timeout = '10s';
+    -- Erro dos papéis do site no registro do servidor: só a mensagem, sem DETAIL (que pode ter a linha).
+    ALTER ROLE erp_site SET log_error_verbosity = 'terse';
+    ALTER ROLE erp_site_orcamento SET log_error_verbosity = 'terse';`);
   const visoes = await c.query<{ nome: string }>("SELECT viewname AS nome FROM pg_views WHERE schemaname = 'public' AND viewname LIKE 'vitrine\\_%'");
   for (const v of visoes.rows) {
     const { rows } = await c.query<{ cmd: string }>("SELECT format('GRANT SELECT ON %I TO erp_site', $1::text) AS cmd", [v.nome]);

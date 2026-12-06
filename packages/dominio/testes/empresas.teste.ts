@@ -24,7 +24,8 @@ let db: Banco;
 let gerente: Ator;
 let hoje: string;
 
-const CONSENTIMENTO = "Aceito ser contatado sobre este orçamento (texto de teste).";
+/** O texto de consentimento aceito hoje (o banco só registra textos da lista empresa_consentimento). */
+let CONSENTIMENTO = "";
 
 beforeAll(async () => {
   db = bancoDeTeste();
@@ -32,6 +33,7 @@ beforeAll(async () => {
   gerente = await atorDoCargo(db, "gerente_geral");
   const fuso = (await sql<{ fuso: string }>`SELECT fuso_horario AS fuso FROM site_unidade`.execute(db)).rows[0]!.fuso;
   hoje = hojeNoFuso(fuso);
+  CONSENTIMENTO = (await sql<{ t: string }>`SELECT texto AS t FROM empresa_consentimento ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.t;
 });
 afterAll(async () => {
   await db.destroy();
@@ -138,6 +140,30 @@ describe("papel do formulário (erp_site_orcamento)", () => {
     expect(papel.config).toContain("statement_timeout=3s");
   });
 
+  it("cada papel do site só executa as suas funções; PUBLIC não executa nenhuma, nem as criadas depois", async () => {
+    const executa = async (papel: string) =>
+      (await sql<{ f: string }>`
+        SELECT p.proname AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND has_function_privilege(${papel}, p.oid, 'EXECUTE') ORDER BY 1`.execute(db)).rows.map((r) => r.f);
+    expect(await executa("erp_site_orcamento")).toEqual(["registrar_orcamento"]);
+    expect(await executa("erp_site")).toEqual(["site_situacao_da_categoria", "site_slug"]);
+    expect(await executa("public")).toEqual([]);
+    // Função nova (como numa próxima migração): também sem EXECUTE para PUBLIC.
+    // Cria numa transação que é desfeita no fim (nada fica no banco).
+    const DESFAZER = new Error("desfazer");
+    await expect(
+      db.transaction().execute(async (trx) => {
+        await sql`CREATE FUNCTION teste_funcao_nova() RETURNS int LANGUAGE sql AS 'SELECT 1'`.execute(trx);
+        const r = (await sql<{ pub: boolean; orc: boolean }>`
+          SELECT has_function_privilege('public', 'teste_funcao_nova()', 'EXECUTE') AS pub,
+                 has_function_privilege('erp_site_orcamento', 'teste_funcao_nova()', 'EXECUTE') AS orc`.execute(trx)).rows[0]!;
+        expect(r).toEqual({ pub: false, orc: false });
+        throw DESFAZER;
+      }),
+    ).rejects.toBe(DESFAZER);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_proc WHERE proname = 'teste_funcao_nova'`.execute(db)).rows[0]!.n).toBe(0);
+  });
+
   it("dados pessoais do pedido não aparecem em nenhuma visão vitrine_*", async () => {
     const colunas = (await sql<{ visao: string; coluna: string }>`
       SELECT table_name AS visao, column_name AS coluna FROM information_schema.columns
@@ -189,7 +215,7 @@ describe("registro do pedido", () => {
     const recusas: Partial<Pedido>[] = [
       { cnpj: "11.222.333/0001-82" }, // dígito errado
       { cnpj: "11111111111111" },
-      { data: somarDias(hoje, -1) },
+      { data: somarDias(hoje, -2) },
       { data: somarDias(hoje, 401) },
       { email: null, whatsapp: null },
       { whatsapp: "123" },
@@ -203,15 +229,60 @@ describe("registro do pedido", () => {
       { consentimento: "" },
       { detalhes: "x".repeat(1001) },
       { prazo: 61 },
+      { prazo: 3 }, // coffee break pede 2
+      { servico: "noite", prazo: 2 }, // noite pede 7
+      { consentimento: "Aceito qualquer coisa que o site mandar." },
+      { email: "a@b.com?cc=outro@x.com" },
+      { email: "a&b@x.com" },
+      { email: "a#b@x.com" },
+      { email: "a%40b@x.com" },
+      { email: "a b@x.com" },
+      { email: "ação@x.com" },
+      { email: "a\u200b@x.com" },
+      { nome: "Nome\u200bInvisível" },
+      { empresa: "Empresa\u202eAo contrário" },
+      { pacote: "Pacote\u0085" },
+      { detalhes: "Linha\u2028separada" },
     ];
     for (const r of recusas) {
       const p = pedido(r);
-      await expect(registrar(p), JSON.stringify(r)).rejects.toThrow();
+      const erro = await registrar(p).then(
+        () => null,
+        (e: unknown) => e as { message: string; detail?: string; code?: string },
+      );
+      expect(erro, JSON.stringify(r)).not.toBeNull();
+      // Recusado pela função, com mensagem fixa: nunca por um CHECK da tabela (que poria a linha inteira,
+      // com os dados pessoais, no DETAIL e no registro do servidor).
+      expect(erro!.code, JSON.stringify(r)).toBe("23514");
+      expect(erro!.message, JSON.stringify(r)).toMatch(/^orçamento: /);
+      expect(erro!.detail, JSON.stringify(r)).toBeUndefined();
+      for (const v of [p.empresa, p.nome, p.email, p.whatsapp]) if (v) expect(erro!.message).not.toContain(v);
       expect(await idDaChave(p.chave), JSON.stringify(r)).toEqual([]);
     }
     // CNPJ em branco é aceito (é opcional).
     expect(await registrar(pedido({ cnpj: null }))).toBe(true);
     expect(await registrar(pedido({ cnpj: "" }))).toBe(true);
+  });
+
+  it("virada do dia: data de ontem (o site conferiu antes da meia-noite) é aceita; anteontem não", async () => {
+    const p = pedido({ data: somarDias(hoje, -1) });
+    expect(await registrar(p)).toBe(true);
+    const [id] = await idDaChave(p.chave);
+    const d = await verOrcamento(db, gerente, { id });
+    expect(d.antecedenciaDias).toBe(0);
+    expect(d.prazoCurto).toBe(true);
+    await expect(registrar(pedido({ data: somarDias(hoje, -2) }))).rejects.toThrow(/data fora do intervalo/);
+  });
+
+  it("guarda qual texto de consentimento foi aceito (a lista de textos não se altera)", async () => {
+    const p = pedido();
+    await registrar(p);
+    const r = (await sql<{ ok: boolean }>`
+      SELECT o.consentimento_texto = c.texto AS ok FROM empresa_orcamento o JOIN empresa_consentimento c ON c.id = o.consentimento_id
+      WHERE o.chave = ${p.chave}::uuid`.execute(db)).rows[0]!;
+    expect(r.ok).toBe(true);
+    await expect(sql`UPDATE empresa_consentimento SET texto = 'Outro texto qualquer' WHERE true`.execute(db)).rejects.toThrow();
+    await expect(sql`DELETE FROM empresa_consentimento WHERE true`.execute(db)).rejects.toThrow();
   });
 
   it("data perto marca prazo curto (o pedido é aceito do mesmo jeito)", async () => {
@@ -285,6 +356,21 @@ describe("Gestão → Empresas", () => {
     expect((await listarOrcamentos(db, gerente, { situacao: "perdido" })).some((o) => o.id === id)).toBe(false);
     expect((await erroDe(listarOrcamentos(db, gerente, { situacao: "qualquer" }))).codigo).toBe("dados_invalidos");
     expect((await erroDe(verOrcamento(db, gerente, { id: 999_999_999 }))).codigo).toBe("nao_encontrado");
+  });
+
+  it("duas pessoas trocando a situação ao mesmo tempo: a trava faz uma esperar a outra (sem linha repetida)", async () => {
+    const p = pedido();
+    await registrar(p);
+    const [id] = await idDaChave(p.chave);
+    const outro = await atorDoCargo(db, "administrador");
+    await Promise.all([
+      mudarSituacaoDoOrcamento(db, gerente, { id, situacao: "em_conversa" }),
+      mudarSituacaoDoOrcamento(db, outro, { id, situacao: "em_conversa" }),
+      mudarSituacaoDoOrcamento(db, gerente, { id, situacao: "em_conversa" }),
+      mudarSituacaoDoOrcamento(db, outro, { id, situacao: "em_conversa" }),
+    ]);
+    const linhas = (await sql<{ s: string }>`SELECT situacao AS s FROM empresa_orcamento_situacao WHERE orcamento_id = ${id!} ORDER BY id`.execute(db)).rows;
+    expect(linhas.map((l) => l.s)).toEqual(["novo", "em_conversa"]);
   });
 
   it("o aviso chega ao sino de quem tem empresas.ver, sem dados pessoais no texto; quem não tem não recebe", async () => {

@@ -47,15 +47,7 @@ const ehServico = (v: string | undefined): v is ServicoDeEmpresa => !!v && (SERV
  * <html>): uma etapa por vez, com Continuar e Voltar, e o aviso de prazo curto (P10) aparece ao escolher
  * a data. A chave de idempotência vem do servidor: duplo toque ou reenvio não cria outro pedido.
  */
-export function FormularioDeOrcamento({
-  chave,
-  hoje,
-  servicoInicial,
-  pacoteInicial,
-  prazos,
-  consentimento,
-  armadilha,
-}: {
+type Props = {
   chave: string;
   hoje: string;
   servicoInicial?: ServicoDeEmpresa;
@@ -63,7 +55,36 @@ export function FormularioDeOrcamento({
   prazos: Record<ServicoDeEmpresa, number>;
   consentimento: string;
   armadilha: string;
-}) {
+};
+
+/**
+ * Com "Fazer outro pedido", o formulário começa do zero (estado novo) com uma chave de idempotência nova,
+ * sorteada no aparelho. Sem JavaScript (ou sem sorteio seguro), o link recarrega a página com ?novo=1 e o
+ * servidor manda a chave nova.
+ */
+export function FormularioDeOrcamento(props: Props) {
+  const [vez, setVez] = useState(0);
+  const [chave, setChave] = useState(props.chave);
+  const recomecar = () => {
+    if (typeof crypto === "undefined" || typeof crypto.randomUUID !== "function") return false;
+    setChave(crypto.randomUUID());
+    setVez((v) => v + 1);
+    requestAnimationFrame(() => document.getElementById("orcamento")?.scrollIntoView({ block: "start" }));
+    return true;
+  };
+  return <Formulario key={vez} {...props} chave={chave} recomecar={recomecar} />;
+}
+
+function Formulario({
+  chave,
+  hoje,
+  servicoInicial,
+  pacoteInicial,
+  prazos,
+  consentimento,
+  armadilha,
+  recomecar,
+}: Props & { recomecar: () => boolean }) {
   const [estado, enviar, enviando] = useActionState(enviarOrcamento, { situacao: "inicio" } as EstadoDoOrcamento);
   const valores: ValoresDoFormulario = estado.situacao === "erro" || estado.situacao === "falha" ? estado.valores : {};
   const erros = estado.situacao === "erro" ? estado.erros : {};
@@ -111,7 +132,14 @@ export function FormularioDeOrcamento({
           {estado.mensagem}
         </p>
         <p style={{ marginTop: "0.875rem" }}>
-          <a className="site-botao site-botao--contorno" href="/para-empresas#orcamento">
+          <a
+            className="site-botao site-botao--contorno"
+            href="/para-empresas?novo=1#orcamento"
+            data-testid="outro-pedido"
+            onClick={(e) => {
+              if (recomecar()) e.preventDefault();
+            }}
+          >
             Fazer outro pedido
           </a>
         </p>

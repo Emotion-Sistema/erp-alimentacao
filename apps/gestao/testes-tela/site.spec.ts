@@ -575,6 +575,62 @@ test.describe("Para empresas", () => {
     expect(pedidosDa(empresa)).toBe(0);
   });
 
+  test("Fazer outro pedido: formulário do zero, com chave nova (o segundo pedido não se confunde com o primeiro)", async ({ page }) => {
+    await page.goto(URL_SITE + "/para-empresas");
+    const primeira = empresaDeTeste();
+    await preencherComJs(page, { servico: "coffee_break", data: diaDaLoja(15), empresa: primeira });
+    const chave1 = await page.locator('input[name="chave"]').inputValue();
+    await page.getByTestId("enviar-orcamento").click();
+    await expect(page.getByTestId("orcamento-recebido")).toBeVisible();
+    await page.getByTestId("outro-pedido").click();
+    const f = page.getByTestId("formulario-orcamento");
+    await expect(f.locator('fieldset[data-etapa="1"]')).toBeVisible();
+    const chave2 = await page.locator('input[name="chave"]').inputValue();
+    expect(chave2).toMatch(/^[0-9a-f-]{36}$/);
+    expect(chave2).not.toBe(chave1);
+    const segunda = empresaDeTeste();
+    await preencherComJs(page, { servico: "almoco", data: diaDaLoja(16), empresa: segunda });
+    await expect(f.locator('input[name="empresa"]')).toHaveValue(segunda);
+    await page.getByTestId("enviar-orcamento").click();
+    await expect(page.getByTestId("orcamento-recebido")).toBeVisible();
+    expect(pedidosDa(primeira)).toBe(1);
+    expect(pedidosDa(segunda)).toBe(1);
+
+    // Sem JavaScript: o link recarrega com ?novo=1 e uma chave nova do servidor.
+    expect(await page.getByTestId("outro-pedido").getAttribute("href")).toBe("/para-empresas?novo=1#orcamento");
+  });
+
+  test("envio de outro site (Origin diferente) é recusado e nada é gravado (CSRF)", async ({ request }) => {
+    const html = await (await request.get(URL_SITE + "/para-empresas")).text();
+    const des = (v: string) => v.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    const ocultos: Record<string, string> = {};
+    for (const m of html.matchAll(/<input type="hidden" name="([^"]+)"(?: value="([^"]*)")?\/>/g)) ocultos[des(m[1]!)] = des(m[2] ?? "");
+    expect(Object.keys(ocultos).some((k) => k.startsWith("$ACTION"))).toBe(true);
+    const formulario = (empresa: string) => ({
+      ...ocultos,
+      chave: crypto.randomUUID(),
+      servico: "coffee_break",
+      data: diaDaLoja(20),
+      horario: "09:00",
+      pessoas: "20",
+      onde: "na_empresa",
+      empresa,
+      nome: "Pessoa de Teste",
+      whatsapp: "(32) 98888-0000",
+      consentimento: "sim",
+    });
+    const deFora = empresaDeTeste();
+    const r = await request.post(URL_SITE + "/para-empresas", { multipart: formulario(deFora), headers: { Origin: "https://site-de-fora.example" }, maxRedirects: 0 });
+    expect(r.status()).toBeGreaterThanOrEqual(400);
+    expect(pedidosDa(deFora)).toBe(0);
+    // Controle: o mesmo envio, do próprio site, grava (o teste acima não passou por acaso).
+    const daCasa = empresaDeTeste();
+    const ok = await request.post(URL_SITE + "/para-empresas", { multipart: formulario(daCasa), headers: { Origin: URL_SITE }, maxRedirects: 0 });
+    expect(ok.status()).toBe(200);
+    expect(await ok.text()).toContain("Recebemos.");
+    expect(pedidosDa(daCasa)).toBe(1);
+  });
+
   test("páginas de cada serviço: dados Service para o Google que levam ao formulário, sem preço", async ({ page }) => {
     const servicos = [
       { caminho: "/para-empresas/coffee-break", servico: "coffee_break", h1: "Coffee break em Juiz de Fora" },
