@@ -138,3 +138,6 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   equipe, Almoço especial. Noite: Happy hour, Noite Burger, Festa completa (bar +18). Cada pacote tem "Pedir orçamento
   deste", que já marca o tipo no formulário. Itens dos pacotes são hipótese, a conferir com a cozinha. Título, texto
   do Início e formulário passaram a citar "noite de hambúrguer" no lugar de "evento no espaço".
+- 06/12/2026: responsável gostou da versão 18 ("os pacotes serão trocados depois, mas para protótipo ficou bom").
+  Levantamento de concorrentes e referências em `cerebro/frentes/site-concorrentes.md`, com 11 propostas novas
+  aguardando escolha do responsável.
