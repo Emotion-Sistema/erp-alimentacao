@@ -22,3 +22,7 @@ O fluxo é o seguinte:
   - o envelope do fechamento junto com os das sangrias;
   - a situação da recontagem de cada envelope;
   - "Para conferir" como aba inicial.
+- **`configuracoes-caixa-v1.png`:** configurações num lugar só, com busca, seções e blocos de título e explicação mais campo, e a barra "Alterações não salvas". **Aprovada.** Na construção:
+  - para o gerente, o desconto de funcionário aparece só para leitura ("só o dono ou o administrador muda");
+  - os terminais ganham "Novo terminal" e "Desativar";
+  - mudar a tolerância avisa que o dono será alertado.
