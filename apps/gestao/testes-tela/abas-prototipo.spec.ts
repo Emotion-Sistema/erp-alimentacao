@@ -296,6 +296,8 @@ test.describe("Novo pedido", () => {
     for (const t of TAMANHOS) {
       await page.setViewportSize(t);
       await page.goto("/atendimento/novo-pedido?mesa=7");
+      // A comanda da mesa chega depois da tela: contar antes disso dá 0 e a conta não fecha.
+      await expect(page.getByText("Carregando a comanda…")).toHaveCount(0);
       const antes = await page.getByTestId("item-na-comanda").count();
       await page.getByRole("button", { name: /^Lançar Pão de queijo,/ }).click();
       await page.getByRole("button", { name: /^Lançar Café expresso,/ }).click();
