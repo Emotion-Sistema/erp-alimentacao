@@ -1,10 +1,10 @@
 import { Provisoria } from "../casca";
 import { metadados } from "../_partes/metadados";
+import { DESCRICOES } from "../conteudo";
 
 export const metadata = metadados({
   titulo: "Cardápio",
-  descricao:
-    "Cardápio da E-MOTION em Juiz de Fora: café, almoço, executivos, hambúrgueres na brasa e porções.",
+  descricao: DESCRICOES.cardapio,
   caminho: "/cardapio",
   imagem: "cardapio",
 });

@@ -11,7 +11,7 @@
  *           selo e botão âmbar com letra escura 8,4:1 (9,9:1 ao tocar).
  */
 :root {
-  /* Faixa creme quente (#F2E7D8 do protótipo): sempre clara. */
+  /* Faixa creme quente do protótipo: sempre clara. */
   --site-creme: #f2e7d8;
   --site-creme-texto: #351e17;
   --site-creme-apoio: #5a3a28;
@@ -22,7 +22,7 @@
   --site-creme-link-forte: #7f3008;
   --site-creme-botao-texto: #fffdf9;
 
-  /* Abertura escura do Início (marrom #2A1710 do protótipo): sempre escura. */
+  /* Abertura escura do Início (marrom do protótipo): sempre escura. */
   --site-escuro: #2a1710;
   --site-escuro-cartao: #3a241a; /* fundo da legenda das fotos */
   --site-escuro-linha: #5a3a28;

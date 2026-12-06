@@ -2,12 +2,15 @@ import { Casca, HorarioResumido } from "./casca";
 import {
   ABERTURA,
   ANO_DE_ABERTURA,
+  DESCRICOES,
   ENDERECO,
   HISTORIA,
   INSTAGRAM,
   LINK_DO_WHATSAPP,
   LUGARES_NO_SALAO,
   MOMENTOS_DO_DIA,
+  NOTA_DE_TEXTO_PROVISORIO,
+  NOME,
   PARA_EMPRESAS,
   SESSENTA_SABORES,
   VALORES_DA_CASA,
@@ -18,9 +21,8 @@ import { IconeDoSite } from "./_partes/Icones";
 import { metadados } from "./_partes/metadados";
 
 export const metadata = metadados({
-  titulo: "E-MOTION: café, almoço e hambúrguer na brasa em Juiz de Fora",
-  descricao:
-    "Cafeteria, almoço executivo e hambúrguer na brasa no Centro de Juiz de Fora (MG). Veja o cardápio, os horários e como chegar.",
+  titulo: `${NOME}: café, almoço e hambúrguer na brasa em ${ENDERECO.cidade}`,
+  descricao: DESCRICOES.inicio,
   caminho: "/",
   imagem: "inicio",
   tituloInteiro: true,
@@ -60,8 +62,8 @@ export default function PaginaInicial() {
           </div>
           <div className="site-abre__fotos">
             <figure>
-              <Foto nome="suco-4" alt="O salão da E-MOTION, com o balcão e a marca na parede" acima />
-              <figcaption>O salão</figcaption>
+              <Foto nome="suco-4" alt="Suco de laranja no balcão, com o salão e a marca ao fundo" acima />
+              <figcaption>Suco natural, no salão</figcaption>
             </figure>
             <figure>
               <Foto nome="cafe-3" alt="Bebida de café com chantili no balcão" acima />
@@ -70,7 +72,7 @@ export default function PaginaInicial() {
             <figure>
               <Foto
                 nome="evento-3"
-                alt="Atendente servindo hambúrguer com batatas à mesa"
+                alt="Hambúrguer com batatas servido no balcão"
                 acima
                 posicao="top"
               />
@@ -152,9 +154,7 @@ export default function PaginaInicial() {
                 Nossa história completa
               </a>
             </p>
-            <p className="site-nota" style={{ marginTop: "0.625rem" }}>
-              Texto provisório.
-            </p>
+            <p className="site-nota" style={{ marginTop: "0.625rem" }}>{NOTA_DE_TEXTO_PROVISORIO}</p>
           </div>
         </div>
       </section>
@@ -276,19 +276,19 @@ export default function PaginaInicial() {
           <ul className="site-galeria site-galeria--3">
             <li>
               <figure>
-                <Foto nome="suco-4" alt="O salão da E-MOTION" />
-                <figcaption>O salão</figcaption>
+                <Foto nome="suco-4" alt="Suco de laranja no balcão, com o salão e a marca ao fundo" />
+                <figcaption>Suco natural, no salão</figcaption>
               </figure>
             </li>
             <li>
               <figure>
-                <Foto nome="cafe-3" alt="O balcão do café" />
+                <Foto nome="cafe-3" alt="Bebida de café com chantili no balcão" />
                 <figcaption>O balcão do café</figcaption>
               </figure>
             </li>
             <li>
               <figure>
-                <Foto nome="gelato-cassis" alt="Gelato da 60 Sabores" />
+                <Foto nome="gelato-cassis" alt="Copo de gelato da 60 Sabores no balcão" />
                 <figcaption>Sorvetes 60 Sabores</figcaption>
               </figure>
             </li>

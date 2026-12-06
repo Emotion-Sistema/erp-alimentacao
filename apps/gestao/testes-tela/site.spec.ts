@@ -19,17 +19,49 @@ const TAMANHOS = [
   { nome: "computador", width: 1440, height: 900 },
 ];
 
-// Conteúdo que não pode estar no ar (decisão 0040): avaliação, iFood, pedido online, pessoa fictícia.
-const PROIBIDO = ["★", "avaliações", "iFood", "Fazer pedido", "pessoa fictícia"];
+// Conteúdo que não pode estar no ar (decisão 0040): avaliação, iFood, pedido e pagamento online,
+// consulta de CEP, pessoa fictícia. Sem diferenciar maiúsculas, e só a palavra inteira ("cep" não
+// casa com "receptivo" nem "cepa").
+const PROIBIDO = [
+  "★",
+  "avaliações",
+  "ifood",
+  "fazer pedido",
+  "pessoa fictícia",
+  "cep",
+  "sacola",
+  "pedir de novo",
+  "pedindo direto",
+  "pague online",
+  "pix pelo site",
+];
+const regraProibida = (termo: string) =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${termo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu");
+
+/** Texto que a pessoa e o Google veem: corpo, metadados (título, descrição, prévia) e JSON-LD. */
+async function textoPublico(page: Page): Promise<string> {
+  const corpo = await page.locator("body").innerText();
+  const meta = await page.locator("head title, head meta[content]").evaluateAll((els) =>
+    els.map((e) => e.getAttribute("content") ?? e.textContent ?? "").join("\n"),
+  );
+  const alts = await page.locator("img[alt]").evaluateAll((els) => els.map((e) => e.getAttribute("alt")).join("\n"));
+  const jsonLd = (await page.locator('script[type="application/ld+json"]').allTextContents()).join("\n");
+  return [corpo, meta, alts, jsonLd].join("\n");
+}
 
 async function semConteudoProibidoNemScriptDeFora(page: Page) {
-  const texto = await page.locator("body").innerText();
-  for (const p of PROIBIDO) expect(texto, `a página ${page.url()} contém "${p}"`).not.toContain(p);
-  const html = await page.content();
-  for (const p of PROIBIDO) expect(html, `o HTML de ${page.url()} contém "${p}"`).not.toContain(p);
+  const texto = await textoPublico(page);
+  for (const p of PROIBIDO) expect(texto, `a página ${page.url()} contém "${p}"`).not.toMatch(regraProibida(p));
   const scripts = await page.locator("script[src]").evaluateAll((els) => els.map((e) => (e as HTMLScriptElement).src));
   for (const s of scripts) expect(new URL(s).origin, `script de outro domínio: ${s}`).toBe(new URL(URL_SITE).origin);
 }
+
+test("a lista de proibidos pega palavra inteira, sem diferenciar maiúsculas", () => {
+  expect("Faça seu CEP aqui").toMatch(regraProibida("cep"));
+  expect("Pedidos no IFOOD").toMatch(regraProibida("ifood"));
+  expect("receptivo, cepa, excepcional").not.toMatch(regraProibida("cep"));
+  expect("Pague Online já").toMatch(regraProibida("pague online"));
+});
 
 for (const t of TAMANHOS) {
   test(`site no ${t.nome}: cada página com título certo, sem rolagem lateral e sem conteúdo proibido`, async ({ page }) => {
@@ -48,6 +80,10 @@ for (const t of TAMANHOS) {
       await semEstouroDeLargura(page);
       await semConteudoProibidoNemScriptDeFora(page);
     }
+    // O 404 da marca também.
+    await page.goto(URL_SITE + "/pagina-que-nao-existe");
+    await semEstouroDeLargura(page);
+    await semConteudoProibidoNemScriptDeFora(page);
   });
 }
 
@@ -70,11 +106,26 @@ test("menu do topo e botão Menu do celular", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Ver cardápio" }).first()).toBeVisible();
 
   await page.setViewportSize({ width: 360, height: 780 });
+  await page.reload();
   await expect(menu).toBeHidden();
   const botao = page.getByRole("button", { name: "Menu" });
   await expect(botao).toHaveAttribute("aria-expanded", "false");
-  await botao.click();
+
+  // Pelo teclado: Tab até o botão, Enter abre, Esc fecha e o foco volta ao botão.
+  for (let i = 0; i < 10 && !(await botao.evaluate((b) => b === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await expect(botao).toBeFocused();
+  await page.keyboard.press("Enter");
   const gaveta = page.getByRole("navigation", { name: "Páginas" });
+  await expect(gaveta).toBeVisible();
+  const botaoAberto = page.locator("button.site-menu-botao");
+  await expect(botaoAberto).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(gaveta).toBeHidden();
+  await expect(botaoAberto).toHaveAttribute("aria-expanded", "false");
+  await expect(botaoAberto).toBeFocused();
+
+  // Pelo toque: abre e leva à página.
+  await botaoAberto.click();
   await expect(gaveta).toBeVisible();
   await gaveta.getByRole("link", { name: "Visite" }).click();
   await expect(page).toHaveURL(/\/visite$/);
@@ -186,4 +237,27 @@ test("Início: Conheça a casa desce até a história", async ({ page }) => {
   await page.getByRole("link", { name: "Conheça a casa" }).click();
   await expect(page).toHaveURL(/#historia$/);
   await expect(page.getByRole("heading", { name: "Uma casa de café que acendeu a brasa" })).toBeInViewport();
+});
+
+test("cabeçalhos de segurança, sem X-Powered-By, e a página funciona com a política de conteúdo", async ({ page, request }) => {
+  const r = await request.get(`${URL_SITE}/`);
+  const h = r.headers();
+  expect(h["x-powered-by"]).toBeUndefined();
+  expect(h["x-content-type-options"]).toBe("nosniff");
+  expect(h["x-frame-options"]).toBe("DENY");
+  expect(h["referrer-policy"]).toBe("same-origin");
+  expect(h["permissions-policy"]).toContain("camera=()");
+  expect(h["content-security-policy"]).toContain("default-src 'self'");
+  expect(h["content-security-policy"]).toContain("frame-ancestors 'none'");
+
+  // Nada bloqueado pela política: sem erro de CSP no console e o botão do celular (React) funciona.
+  const erros: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error") erros.push(m.text());
+  });
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto(URL_SITE + "/");
+  await page.getByRole("button", { name: "Menu" }).click();
+  await expect(page.getByRole("navigation", { name: "Páginas" })).toBeVisible();
+  expect(erros.filter((e) => /Content Security Policy|Refused/i.test(e))).toEqual([]);
 });

@@ -7,6 +7,7 @@ import {
   INSTAGRAM,
   LINK_DO_WHATSAPP,
   NOME,
+  SORVETES_NA_LOJA,
   WHATSAPP,
   horarioResumido,
 } from "./conteudo";
@@ -87,7 +88,7 @@ function Rodape() {
               className="site-rodape__logo"
             />
             <p style={{ marginTop: "0.75rem" }}>{FRASE_DA_CASA}</p>
-            <p style={{ marginTop: "0.625rem" }}>Sorvetes 60 Sabores na loja.</p>
+            <p style={{ marginTop: "0.625rem" }}>{SORVETES_NA_LOJA}</p>
           </div>
           <div>
             <h2>Visite</h2>

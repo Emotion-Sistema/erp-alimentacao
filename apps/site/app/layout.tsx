@@ -14,12 +14,12 @@ import "./tema-do-site.css";
 import "./site.css";
 import { ENDERECO_DO_SITE } from "./_partes/endereco-do-site";
 import { SCRIPT_DAS_PREFERENCIAS } from "./_partes/preferencias-comum";
-import { NOME } from "./conteudo";
+import { DESCRICOES, ENDERECO, NOME } from "./conteudo";
 
 export const metadata: Metadata = {
   metadataBase: new URL(ENDERECO_DO_SITE),
-  title: { default: `${NOME}: café, almoço e brasa em Juiz de Fora`, template: `%s | ${NOME}` },
-  description: "Cafeteria, almoço e hambúrguer na brasa em Juiz de Fora (MG).",
+  title: { default: `${NOME}: café, almoço e brasa em ${ENDERECO.cidade}`, template: `%s | ${NOME}` },
+  description: DESCRICOES.geral,
   applicationName: NOME,
   icons: { icon: "/marca/favicon.ico", apple: "/marca/apple-touch-icon.png" },
   formatDetection: { telephone: false },

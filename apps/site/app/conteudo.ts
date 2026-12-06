@@ -104,6 +104,9 @@ export function horarioResumido(): { dias: string; horario: string }[] {
 }
 
 // PROVISÓRIO: confirmar com o responsável
+export const SORVETES_NA_LOJA = "Sorvetes 60 Sabores na loja.";
+
+// PROVISÓRIO: confirmar com o responsável
 export const FRASE_DA_CASA = "Coffee, Grill, Express. Café, almoço e hambúrguer na brasa em Juiz de Fora (MG).";
 
 // PROVISÓRIO: confirmar com o responsável
@@ -117,7 +120,7 @@ export const ABERTURA = {
 export const MOMENTOS_DO_DIA = [
   {
     titulo: "Manhã e tarde",
-    horario: "A partir das 9h",
+    horario: "Desde a abertura",
     foto: "cappuccino",
     alt: "Cappuccino com chantili e canela",
     texto:
@@ -135,7 +138,7 @@ export const MOMENTOS_DO_DIA = [
   },
   {
     titulo: "Noite",
-    horario: "18h às 23h",
+    horario: "A partir das 18h",
     foto: "cheddar-emotion-bacon",
     alt: "Hambúrguer com cheddar e bacon, com batatas fritas",
     texto:
@@ -148,11 +151,11 @@ export const MOMENTOS_DO_DIA = [
 export const HISTORIA = {
   titulo: "Uma casa de café que acendeu a brasa",
   resumo:
-    "Começamos em 2019 como cafeteria no Centro de Juiz de Fora. Os clientes pediram almoço, e o almoço veio. Depois veio a chapa, a brasa e o hambúrguer da noite. Hoje somos uma casa só, com o mesmo cuidado do primeiro café.",
+    `Começamos em ${ANO_DE_ABERTURA} como cafeteria no ${ENDERECO.bairro} de ${ENDERECO.cidade}. Os clientes pediram almoço, e o almoço veio. Depois veio a chapa, a brasa e o hambúrguer da noite. Hoje somos uma casa só, com o mesmo cuidado do primeiro café.`,
   abertura:
     "A E-MOTION nasceu para juntar no mesmo balcão o café da manhã, o almoço do dia a dia e o hambúrguer da noite, com atendimento de quem conhece o cliente pelo nome.",
   linhaDoTempo: [
-    { ano: "2019", texto: "Abrimos como cafeteria no Centro." },
+    { ano: String(ANO_DE_ABERTURA), texto: `Abrimos como cafeteria no ${ENDERECO.bairro}.` },
     { ano: "2021", texto: "Chegou o almoço executivo." },
     { ano: "2023", texto: "A chapa e a brasa: nascem os hambúrgueres." },
   ],
@@ -253,3 +256,64 @@ export const RESPONSAVEL_PELOS_DADOS = {
   quem: "Responsável pelos dados pessoais da E-MOTION",
   email: EMAIL,
 };
+
+/** Descrições curtas para o Google e a prévia no WhatsApp (uma por página). */
+// PROVISÓRIO: confirmar com o responsável
+export const DESCRICOES = {
+  inicio: `Cafeteria, almoço executivo e hambúrguer na brasa no ${ENDERECO.bairro} de ${ENDERECO.cidade} (${ENDERECO.estado}). Veja o cardápio, os horários e como chegar.`,
+  quemSomos: `A história da ${NOME}: uma cafeteria do ${ENDERECO.bairro} de ${ENDERECO.cidade} que ganhou almoço, chapa e brasa.`,
+  visite: `Endereço, horários da semana e como chegar à ${NOME}, no ${ENDERECO.bairro} de ${ENDERECO.cidade} (${ENDERECO.estado}).`,
+  perguntas: `Como pedir, formas de pagamento na loja, alergias, Wi-Fi, eventos e nota fiscal na ${NOME}.`,
+  privacidade: `Como o site da ${NOME} trata os seus dados: sem cookies de rastreamento e dados usados só para responder.`,
+  cardapio: `Cardápio da ${NOME} em ${ENDERECO.cidade}: café, almoço, executivos, hambúrgueres na brasa e porções.`,
+  paraEmpresas: `Coffee break, almoço corporativo e noites de hambúrguer para empresas em ${ENDERECO.cidade}, com a ${NOME}.`,
+  geral: `Cafeteria, almoço e hambúrguer na brasa em ${ENDERECO.cidade} (${ENDERECO.estado}).`,
+};
+
+/*
+ * Política de privacidade. Texto a revisar com o responsável antes de publicar. Cada seção: título e
+ * parágrafos. Nada aqui promete o que ainda não existe (não há medição de visitas hoje).
+ */
+// PROVISÓRIO: confirmar com o responsável
+export const PRIVACIDADE = {
+  aviso: `Texto provisório, ainda em revisão com a ${NOME}.`,
+  introducao: `Esta página explica, em palavras simples, o que o site da ${NOME} faz com os seus dados.`,
+  secoes: [
+    {
+      titulo: "Cookies e rastreamento",
+      paragrafos: [
+        "O site não usa cookies de rastreamento nem de propaganda. Não usamos ferramentas de outras empresas para seguir o que você faz aqui.",
+        "Se você ligar \"Letra grande\" ou \"Alto contraste\", essa escolha fica guardada só no seu aparelho, para a próxima visita. Ela não vem para a gente.",
+      ],
+    },
+    {
+      titulo: "Medição de visitas",
+      paragrafos: [
+        "Hoje o site não mede as visitas. Se um dia medirmos, será sem cookies de rastreamento e no nosso próprio sistema, sem repassar nada a outras empresas.",
+      ],
+    },
+    {
+      titulo: "Mapa e redes sociais",
+      paragrafos: [
+        "Nenhum mapa ou conteúdo de outra empresa carrega sozinho. O Google Maps, o WhatsApp e o Instagram só abrem quando você toca no botão, e aí valem as regras de cada um.",
+      ],
+    },
+    {
+      titulo: "Formulários",
+      paragrafos: [
+        "Quando você preenche um formulário do site, como um pedido de orçamento, usamos os dados só para responder ao seu pedido. Pedimos apenas o necessário e não vendemos nem repassamos os seus dados.",
+      ],
+    },
+    {
+      titulo: "Seus direitos",
+      paragrafos: [
+        "Você pode pedir para ver, corrigir ou apagar os seus dados a qualquer momento, como garante a Lei Geral de Proteção de Dados (LGPD).",
+      ],
+    },
+  ],
+  contatoTitulo: "Fale com o responsável pelos dados",
+};
+
+/** Nota pequena embaixo dos textos da história, enquanto não forem confirmados. Some quando vier o texto real. */
+// PROVISÓRIO: confirmar com o responsável
+export const NOTA_DE_TEXTO_PROVISORIO = "Texto provisório.";

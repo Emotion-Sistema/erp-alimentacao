@@ -1,10 +1,10 @@
 import { Provisoria } from "../casca";
 import { metadados } from "../_partes/metadados";
+import { DESCRICOES } from "../conteudo";
 
 export const metadata = metadados({
   titulo: "Para empresas",
-  descricao:
-    "Coffee break, almoço corporativo e noites de hambúrguer para empresas em Juiz de Fora, com a E-MOTION.",
+  descricao: DESCRICOES.paraEmpresas,
   caminho: "/para-empresas",
   imagem: "para-empresas",
 });

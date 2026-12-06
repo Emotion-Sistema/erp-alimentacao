@@ -4,7 +4,7 @@ import {
   ENDERECO,
   LINK_DO_MAPA,
   LINK_DO_WHATSAPP,
-  LUGARES_NO_SALAO,
+  DESCRICOES,
   SEMANA,
   horarioDoDia,
 } from "../conteudo";
@@ -15,15 +15,15 @@ import { metadados } from "../_partes/metadados";
 
 export const metadata = metadados({
   titulo: "Visite: endereço e horários",
-  descricao: `Endereço, horários da semana e como chegar à E-MOTION, no ${ENDERECO.bairro} de ${ENDERECO.cidade} (${ENDERECO.estado}).`,
+  descricao: DESCRICOES.visite,
   caminho: "/visite",
   imagem: "visite",
 });
 
 const ESPACO = [
-  { nome: "suco-4", alt: "O salão da E-MOTION, com o balcão e a marca na parede", legenda: `Salão (cerca de ${LUGARES_NO_SALAO} lugares)` },
+  { nome: "suco-4", alt: "Suco de laranja no balcão, com o salão e a marca ao fundo", legenda: "Suco natural, no salão" },
   { nome: "cafe-3", alt: "Bebida de café com chantili no balcão", legenda: "Balcão do café" },
-  { nome: "evento-3", alt: "Atendente servindo hambúrguer com batatas à mesa", legenda: "Do balcão para a mesa", posicao: "top" },
+  { nome: "evento-3", alt: "Hambúrguer com batatas servido no balcão", legenda: "Hambúrguer saindo no balcão", posicao: "top" },
   { nome: "gelato-cassis", alt: "Copo de gelato da 60 Sabores no balcão", legenda: "Sorvetes 60 Sabores" },
 ];
 

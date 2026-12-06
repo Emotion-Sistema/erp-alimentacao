@@ -1,11 +1,10 @@
 import { Casca } from "../casca";
-import { LINK_DO_WHATSAPP, PERGUNTAS } from "../conteudo";
+import { DESCRICOES, LINK_DO_WHATSAPP, PERGUNTAS } from "../conteudo";
 import { metadados } from "../_partes/metadados";
 
 export const metadata = metadados({
   titulo: "Perguntas frequentes",
-  descricao:
-    "Como pedir, formas de pagamento na loja, alergias, Wi-Fi, eventos e nota fiscal na E-MOTION.",
+  descricao: DESCRICOES.perguntas,
   caminho: "/perguntas",
   imagem: "perguntas",
 });

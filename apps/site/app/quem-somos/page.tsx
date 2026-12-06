@@ -1,12 +1,11 @@
 import { Casca } from "../casca";
-import { HISTORIA, MISSAO_VISAO_VALORES } from "../conteudo";
+import { DESCRICOES, HISTORIA, NOTA_DE_TEXTO_PROVISORIO, MISSAO_VISAO_VALORES } from "../conteudo";
 import { Foto } from "../_partes/Foto";
 import { metadados } from "../_partes/metadados";
 
 export const metadata = metadados({
   titulo: "Quem somos",
-  descricao:
-    "A história da E-MOTION: uma cafeteria do Centro de Juiz de Fora que ganhou almoço, chapa e brasa.",
+  descricao: DESCRICOES.quemSomos,
   caminho: "/quem-somos",
   imagem: "quem-somos",
 });
@@ -21,7 +20,7 @@ export default function QuemSomos() {
               {HISTORIA.titulo}.
             </h1>
             <p className="site-hero__texto">{HISTORIA.abertura}</p>
-            <p className="site-nota">Texto provisório.</p>
+            <p className="site-nota">{NOTA_DE_TEXTO_PROVISORIO}</p>
           </div>
           <div className="site-mosaico">
             <Foto nome="picanha-executivo" alt="Prato executivo de picanha com arroz e batatas" acima />
@@ -47,9 +46,7 @@ export default function QuemSomos() {
               </li>
             ))}
           </ol>
-          <p className="site-nota" style={{ marginTop: "0.75rem" }}>
-            Texto provisório.
-          </p>
+          <p className="site-nota" style={{ marginTop: "0.75rem" }}>{NOTA_DE_TEXTO_PROVISORIO}</p>
         </div>
       </section>
 

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-/** Botão "Menu" do celular: abre a lista de páginas embaixo do topo. Esc fecha. */
+/** Botão "Menu" do celular: abre a lista de páginas embaixo do topo. Esc fecha e devolve o foco ao botão. */
 export function MenuDoCelular({
   paginas,
   atual,
@@ -11,11 +11,14 @@ export function MenuDoCelular({
   atual?: string;
 }) {
   const [aberto, setAberto] = useState(false);
+  const botao = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!aberto) return;
     const aoTeclar = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setAberto(false);
+      if (e.key !== "Escape") return;
+      setAberto(false);
+      botao.current?.focus();
     };
     window.addEventListener("keydown", aoTeclar);
     return () => window.removeEventListener("keydown", aoTeclar);
@@ -24,6 +27,7 @@ export function MenuDoCelular({
   return (
     <>
       <button
+        ref={botao}
         type="button"
         className="site-menu-botao"
         aria-expanded={aberto}
