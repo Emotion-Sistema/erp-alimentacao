@@ -26,3 +26,8 @@ O fluxo é o seguinte:
   - para o gerente, o desconto de funcionário aparece só para leitura ("só o dono ou o administrador muda");
   - os terminais ganham "Novo terminal" e "Desativar";
   - mudar a tolerância avisa que o dono será alertado.
+- **`funcionarios-v1.png`:** lista com foto, cargos em pílula, situação e último acesso, e a gaveta da pessoa. **Aprovada.**
+- **`cargos-v1.png`:** o formato da tabela "Pode / Não pode" está **aprovado**, mas os valores da imagem estão **errados**. A tela mostra a matriz real (`permissoes.ts`, decisão 0011), só para leitura:
+  - só o caixa marca Pago;
+  - o gerente geral não vê o financeiro do mês;
+  - só a cozinha marca pronto.
