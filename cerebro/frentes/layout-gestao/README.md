@@ -17,3 +17,8 @@ O fluxo é o seguinte:
 - **`produtos-celular-v1.png`, `produtos-celular-gaveta-v1.png` e `produtos-previa.html`:** cartões com o interruptor "Vende", botão "+" flutuante e folha de baixo para cima. **Aprovadas.** Detalhe para a construção: deixar espaço no fim da lista para o "+" não cobrir o último interruptor.
 - **`ficha-edicao-v1.png` e `ficha-revisao-v1.png`:** edição com o custo ao vivo e revisão antes de salvar, que mostra a variação do custo e da margem. **Aprovadas**, com dois ajustes: a revisão mostra só o que mudou ("4 itens sem mudança" recolhido) e avisa que a ficha nova vale para os pedidos a partir de agora (receita versionada).
 - **`reposicao-v1.png`:** só o que está abaixo do mínimo, com em uso e guardado (RC-09), dias até acabar, fornecedor, sugestão com valor e "Gerar pedido de compra" em massa. **Aprovada.** Na construção, os itens selecionados de fornecedores diferentes geram um pedido por fornecedor ("Gerar 2 pedidos de compra").
+- **`fechamentos-v1.png`:** lista com esperado, contado e diferença, e o relatório na gaveta (a conta 150 + 670 − 200 = 620 bate), com caixas abertos embaixo. **Aprovada.** Na construção:
+  - um botão "Contagem surpresa" em cada caixa aberto;
+  - o envelope do fechamento junto com os das sangrias;
+  - a situação da recontagem de cada envelope;
+  - "Para conferir" como aba inicial.
