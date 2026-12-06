@@ -12,3 +12,4 @@ O fluxo é o seguinte:
 - **`hoje-celular-v1.png` e `hoje-celular-v1.html`:** versão do celular, com protótipo clicável gerado pelo ChatGPT. Os ajustes sugeridos estão na conversa de 06/12.
 - **`hoje-celular-v2.png` e `hoje-celular-v2.html`:** "Precisa de você" vem antes das ações e em linhas compactas, com "Ver todas (5)". **Aprovada.**
 - **`busca-computador-v1.png`:** busca geral (Ctrl+K) com resultados por grupo, atalhos Alt+1 a 6 e dica de setas e Enter. **Aprovada.**
+- **`produtos-computador-v1.png`:** lista padrão com visões salvas, ação em massa e gaveta de edição. Ajustes pedidos: a coluna Situação repetia o interruptor "Vende"; "Salvar" deve ser o botão forte da gaveta; o menu recolhido deve ser o mesmo da tela Hoje, com botão para abrir.
