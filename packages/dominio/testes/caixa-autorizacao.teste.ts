@@ -17,11 +17,13 @@ import {
   criarUsuario,
   enviarRodada,
   estornarPagamento,
+  estornarQuitacao,
   fecharCaixa,
   lancarItem,
   lancarMovimentoDoCaixa,
   listarAutorizacoes,
   pedirAutorizacao,
+  quitarContaDoFuncionario,
   receberPagamento,
   responderAutorizacao,
   salvarCategoria,
@@ -297,5 +299,68 @@ describe("achados da revisão da parte 3", () => {
     const outro = await pedidoEnviado(100);
     expect((await erroDe(pedirAutorizacao(db, comoCaixa, { contexto: { operacao: "desconto_cortesia", pedidoId: outro, itens: [{ itemId: conta.rows[0]!.id, quantidade: 1 }] }, chave: ch() }))).message).toMatch(/não é desta comanda/);
     await fecharCaixa(db, comoCaixa, { contado: {}, deixado: {}, chave: ch() });
+  });
+});
+
+describe("sócio gerente pelo celular (decisão 0041)", () => {
+  it("o sócio gerente vê o pedido, aprova pelo celular e a sangria entra uma vez", async () => {
+    const socio = await atorDoCargo(db, "gerente_geral");
+    expect(socio.segundoFator).toBe("ok");
+    const { ator } = await caixaAberto();
+    const contexto = { operacao: "sangria", valorCentavos: 2500 };
+    const p = await pedirAutorizacao(db, ator, { contexto, chave: ch() });
+    expect((await listarAutorizacoes(db, socio)).map((x) => x.id)).toContain(p.id);
+    expect((await responderAutorizacao(db, socio, { id: p.id, aprovado: true })).situacao).toBe("aprovada");
+    const sangria = () => lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 2500, motivo: "Cofre", envelope: env(), chave: ch(), autorizacao: { autorizacaoId: p.id } });
+    const s = await sangria();
+    expect(s.sessao!.movimentos.filter((m) => m.tipo === "sangria")).toHaveLength(1);
+    expect((await erroDe(sangria())).message).toMatch(/já foi usada/);
+    // Só com a senha, no aparelho do caixa, o sócio gerente não autoriza.
+    const e = await erroDe(lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 100, motivo: "Cofre", envelope: env(), chave: ch(), autorizacao: { login: "gerente.geral", senha: SENHA_DE_TESTE } }));
+    expect(e.message).toMatch(/segundo fator/);
+  });
+
+  it("estorno de quitação pelo celular: operação exata, uso único, gasto na transação do estorno", async () => {
+    const socio = await atorDoCargo(db, "gerente_geral");
+    const { ator } = await caixaAberto();
+    const login = `aut.func.${sufixo}.${++n}`;
+    const func = await criarUsuario(db, gerente, { nome: `Func aut ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    const pedidoId = await pedidoEnviado(1200);
+    await receberPagamento(db, ator, { pedidoId, forma: "conta_funcionario", valorCentavos: 1200, funcionario: { login, senha: SENHA_DE_TESTE }, chave: ch() });
+    await quitarContaDoFuncionario(db, ator, { funcionarioId: func.id, forma: "pix", valorCentavos: 1200, chave: ch() });
+    const quitacaoId = (await sql<{ id: number }>`SELECT id FROM funcionario_conta_quitacao WHERE funcionario_id = ${func.id} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+
+    const p = await pedirAutorizacao(db, ator, { contexto: { operacao: "estorno_quitacao", quitacaoId }, chave: ch() });
+    expect(p.resumo).toMatch(/^Estorno da quitação de Func aut .* \(Pix R\$\s?12,00\)$/);
+    // Aprovação de outra operação (uma sangria) não serve para o estorno da quitação.
+    const outra = await pedirAutorizacao(db, ator, { contexto: { operacao: "sangria", valorCentavos: 1200 }, chave: ch() });
+    await responderAutorizacao(db, socio, { id: outra.id, aprovado: true });
+    expect((await erroDe(estornarQuitacao(db, ator, { quitacaoId, motivo: "Lançada errada", autorizacao: { autorizacaoId: outra.id } }))).message).toMatch(/outra operação/);
+    await responderAutorizacao(db, socio, { id: p.id, aprovado: true });
+    const estornar = () => estornarQuitacao(db, ator, { quitacaoId, motivo: "Lançada errada", autorizacao: { autorizacaoId: p.id } });
+    const lista = await estornar();
+    expect(lista.find((q) => q.id === quitacaoId)?.estornada).toBe(true);
+    const gravado = (await sql<{ autorizado_por: number }>`SELECT autorizado_por FROM funcionario_quitacao_estorno WHERE quitacao_id = ${quitacaoId}`.execute(db)).rows[0]!;
+    expect(gravado.autorizado_por).toBe(socio.usuarioId);
+    const uso = (await sql<{ alvo_tipo: string; alvo_id: string }>`SELECT alvo_tipo, alvo_id FROM caixa_autorizacao_uso WHERE pedido_id = ${p.id}`.execute(db)).rows;
+    expect(uso).toEqual([{ alvo_tipo: "funcionario_quitacao_estorno", alvo_id: String(quitacaoId) }]);
+    // De novo: a aprovação já foi gasta.
+    expect((await erroDe(estornar())).message).toMatch(/já foi usada/);
+  });
+
+  it("aprovação de estorno de quitação não gasta se o estorno falha (já estornada)", async () => {
+    const socio = await atorDoCargo(db, "gerente_geral");
+    const { ator } = await caixaAberto();
+    const login = `aut.func.${sufixo}.${++n}`;
+    const func = await criarUsuario(db, gerente, { nome: `Func aut ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    const pedidoId = await pedidoEnviado(800);
+    await receberPagamento(db, ator, { pedidoId, forma: "conta_funcionario", valorCentavos: 800, funcionario: { login, senha: SENHA_DE_TESTE }, chave: ch() });
+    await quitarContaDoFuncionario(db, ator, { funcionarioId: func.id, forma: "pix", valorCentavos: 800, chave: ch() });
+    const quitacaoId = (await sql<{ id: number }>`SELECT id FROM funcionario_conta_quitacao WHERE funcionario_id = ${func.id} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+    await estornarQuitacao(db, ator, { quitacaoId, motivo: "Errada", autorizacao: sup });
+    const p = await pedirAutorizacao(db, ator, { contexto: { operacao: "estorno_quitacao", quitacaoId }, chave: ch() });
+    await responderAutorizacao(db, socio, { id: p.id, aprovado: true });
+    expect((await erroDe(estornarQuitacao(db, ator, { quitacaoId, motivo: "Errada", autorizacao: { autorizacaoId: p.id } }))).message).toMatch(/já foi estornada/);
+    expect((await sql`SELECT 1 FROM caixa_autorizacao_uso WHERE pedido_id = ${p.id}`.execute(db)).rows).toHaveLength(0);
   });
 });

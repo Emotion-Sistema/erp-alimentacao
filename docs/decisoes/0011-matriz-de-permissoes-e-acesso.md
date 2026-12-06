@@ -136,6 +136,7 @@ Cada gestor só mexe em gente da própria unidade (criar, dar cargo, desligar, d
   estação da cozinha): com a casca dos aplicativos (E04) e a homologação (E06).
 - Foto real das pessoas na estação (hoje: iniciais).
 - Gerente geral vê toda a auditoria; quando houver ações do financeiro, filtrar o que ele vê.
+  *Alterado pela decisão 0041:* o filtro vale para o Gerente (`gerente`); o Sócio gerente vê tudo.
 - Pendências da 0010 para a E06 continuam (papéis do PostgreSQL, limite de requisições, HTTPS).
 
 ## Alternativas descartadas

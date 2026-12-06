@@ -380,8 +380,9 @@ const esquemaMovimento = z
 /**
  * Quem autoriza: supervisor ou gerência (sócio gerente e gerente) da loja, com login e senha, e não o próprio
  * operador. Ou a autorização pedida pelo sistema e aprovada no celular dele (caixa-autorizacao.ts), para esta
- * operação exata. Quem tem cargo com segundo fator (o sócio gerente, decisão 0041) só autoriza pelo celular:
- * a senha sozinha não basta.
+ * operação exata. Quem tem cargo com segundo fator (sócios e administrador, decisão 0041) só autoriza pelo
+ * celular: a senha sozinha não basta. A exceção da venda sem saldo (na própria sessão, com o segundo fator
+ * confirmado) não cabe aqui, porque o operador do caixa nunca autoriza a si mesmo (separação de funções).
  */
 export async function conferirQuemAutoriza(
   db: Banco,

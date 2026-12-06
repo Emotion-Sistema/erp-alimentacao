@@ -1,16 +1,21 @@
 # 0008: cargos, estoque por área, sorvete e regra de pagamento
 
 - Data: 13/11/2026
-- Status: aceita (definições do responsável). Ajusta os itens 8 e 9 da 0007.
+- Status: aceita (definições do responsável). Ajusta os itens 8 e 9 da 0007. Itens 1, 2 e 10 alterados
+  pela decisão 0041 (06/12/2026): o gerente geral virou "Sócio gerente", com tudo; o gerente sem financeiro
+  agora é o cargo novo `gerente`.
 - Assunto da sessão: cargos e operação
 
 ## Decisão
 1. **Cargos** conforme `requisitos/RC-12-cargos-e-acessos.md`: Dono e Administrador com
    tudo; Gerente geral com tudo exceto financeiro; Financeiro completo; Supervisor;
    Atendente; Caixa; Cozinheira; Auxiliar de cozinha; Motoboy próprio.
+   *Alterado pela decisão 0041:* Dono = Sócio investidor; Gerente geral = Sócio gerente, com tudo
+   (inclusive financeiro); o "tudo exceto financeiro" passou ao cargo novo Gerente (`gerente`).
 2. **Estoque por área, com responsável por área:** cozinha cuida dos alimentos da cozinha;
    supervisor cuida das bebidas do salão, da cafeteria e dos potes de sorvete. **Quem
    compra é o gerente geral.** (Substitui "estoque e compras são a mesma pessoa".)
+   *Alterado pela decisão 0041:* compram o sócio gerente e o gerente (`gerente`).
 3. **Sorvete 60 Sabores:** a venda continua no sistema da franquia, mas **o controle dos
    potes é feito aqui**, em aba própria do supervisor. (Amplia o "fora do sistema" da 0007.)
 4. **Entregue x Pago:** o atendente marca Entregue e o atendimento se encerra; **só o
@@ -23,6 +28,7 @@
    contábil e calculadoras (RC-13 a RC-18).
 
 10. **Gerente geral** vê os custos da área dele e não vê o faturamento da empresa.
+    *Alterado pela decisão 0041:* vale para o Gerente (`gerente`); o Sócio gerente vê tudo.
 11. **Caixa único com maquininha avulsa:** baixa manual com conferência no fechamento;
     Pix integrado desde o início.
 12. **Construção por partes**, na ordem de `03-roteiro-de-fases.md`, com Opus 5.5 como

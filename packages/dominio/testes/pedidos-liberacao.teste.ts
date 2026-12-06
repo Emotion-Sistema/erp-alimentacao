@@ -114,7 +114,7 @@ describe("vender sem saldo com liberação (decisão 0031 item 7)", () => {
     expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM estoque_movimento WHERE origem_tipo = 'pedido' AND origem_id = ${String(pedidoId)} AND id >= ${r.movimentoId}::bigint`)).toBe(1);
   });
 
-  it("o sócio gerente não libera só com a senha (segundo fator, decisão 0041): recusa registrada e nada gravado", async () => {
+  it("sócio gerente no aparelho de outra pessoa: a senha sozinha não libera (segundo fator, decisão 0041); recusa registrada e nada gravado", async () => {
     const socio = await pessoa("gerente_geral");
     const a = await pedidoSemSaldo("0");
     const e = await erroDe(enviarRodada(db, atendente, { pedidoId: a.pedidoId, rodadaId: a.rodadaId, liberacao: { login: socio.login, senha: SENHA_DE_TESTE } }));
@@ -122,6 +122,17 @@ describe("vender sem saldo com liberação (decisão 0031 item 7)", () => {
     expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_rodada_liberacao WHERE rodada_id = ${a.rodadaId}`)).toBe(0);
     const rec = await sql<{ motivo: string }>`SELECT detalhes->>'motivo' AS motivo FROM auditoria WHERE usuario_id = ${socio.id} AND acao = 'caixa.autorizar' ORDER BY id DESC LIMIT 1`.execute(db);
     expect(rec.rows[0]?.motivo).toBe("segundo_fator");
+  });
+
+  it("sócio gerente na própria sessão, com o segundo fator confirmado, libera a própria venda sem saldo", async () => {
+    const socio = await pessoa("gerente_geral");
+    const ator = await atorDoCargo(db, "gerente_geral", socio.login);
+    expect(ator.segundoFator).toBe("ok");
+    const a = await pedidoSemSaldo("0", ator);
+    const r = await enviarRodada(db, ator, { pedidoId: a.pedidoId, rodadaId: a.rodadaId, liberacao: { login: socio.login, senha: SENHA_DE_TESTE } });
+    expect(r.liberacao?.usuarioId).toBe(socio.id);
+    const gravado = (await sql<{ cargo: string; autorizado_por: number }>`SELECT cargo, autorizado_por FROM pedido_rodada_liberacao WHERE rodada_id = ${a.rodadaId}`.execute(db)).rows;
+    expect(gravado).toEqual([{ cargo: "gerente_geral", autorizado_por: socio.id }]);
   });
 
   it("o gerente também libera; com saldo suficiente a liberação não fica registrada", async () => {

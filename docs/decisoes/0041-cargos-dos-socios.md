@@ -18,7 +18,8 @@ gerente contratado, que não é sócio e não deve ver o financeiro.
 2. **Sócio gerente = sócio investidor.** `gerente_geral` tem exatamente as mesmas ações do `dono`,
    inclusive o financeiro (`financeiro.ver`, `financeiro.gerenciar`, `faturamento.ver`, `contabil.ver`)
    e `configuracao.gerenciar`. Dá os mesmos cargos que o administrador: todos, menos o de sócio
-   investidor.
+   investidor. Por isso pode também desligar o administrador e zerar o segundo fator dele (como um
+   administrador faz com outro); ninguém mexe em si mesmo.
 3. **Segundo fator obrigatório** também para o sócio gerente (como sócio investidor e administrador).
 4. **Cargo novo `gerente` ("Gerente")**, para o gerente que não é sócio: exatamente as ações que o
    gerente geral tinha antes desta decisão (tudo menos financeiro e configuração; tem
@@ -30,11 +31,18 @@ gerente contratado, que não é sócio e não deve ver o financeiro.
    orçamento pelo site. Aviso urgente não visto sobe: cozinha e salão → sócio gerente e gerente;
    gerente → sócio gerente; sócio gerente → sócio investidor. O alerta de mudança da tolerância do
    caixa vai aos dois sócios e ao administrador.
-6. **Senha sozinha não vale para quem tem segundo fator.** Liberar venda sem saldo ou autorizar no
-   caixa digitando login e senha no aparelho de outra pessoa é recusado (e registrado) para quem tem
-   cargo com segundo fator. O sócio gerente aprova as autorizações do caixa pelo próprio celular, em
-   Atendimento → Autorizações (sessão com segundo fator). É a mesma regra que já valia para o
-   desconto e a conta de funcionário. **A confirmar com o responsável** (ver Consequências).
+6. **A senha nunca substitui o segundo fator.** Para quem tem cargo com segundo fator (sócios e
+   administrador), login e senha digitados no **aparelho de outra pessoa** não autorizam nada: a
+   tentativa é recusada e registrada (venda sem saldo, autorização do caixa, desconto e conta de
+   funcionário). Valem dois caminhos:
+   - **Na própria sessão:** quando ele mesmo é o usuário logado e a sessão já tem o segundo fator
+     confirmado (a sessão guarda isso), a própria senha libera. É o caso da venda sem saldo que ele
+     mesmo lança.
+   - **Pelo celular:** as autorizações do caixa (sangria, suprimento, estorno, desconto, estorno de
+     quitação da conta do funcionário) ele aprova em Atendimento → Autorizações: operação exata,
+     10 minutos, uso único, gasta na transação da operação. No caixa, a própria sessão não serve,
+     porque o operador nunca autoriza a si mesmo (separação de funções); e no desconto e na conta de
+     funcionário quem se identifica é quem compra, que nunca aplica na própria compra.
 7. **Continuam valendo:** ações exclusivas (só o caixa marca Pago etc.), separação de funções
    (ninguém confere o próprio fechamento; quem pede não aprova), tudo registrado com autor e hora.
 8. **Fica para depois** (novo layout da gestão, personalizar o menu): "cada sócio pode esconder do
@@ -43,17 +51,18 @@ gerente contratado, que não é sócio e não deve ver o financeiro.
 ## Alternativas descartadas
 - Criar códigos novos (`socio_investidor`, `socio_gerente`): mudaria dados, auditoria e avisos já
   gravados sem ganho real; o nome na tela resolve.
-- Deixar o sócio gerente liberar venda sem saldo só com a senha: a senha sozinha passaria a valer
-  mais que o login dele, que exige o segundo fator.
+- Deixar quem tem segundo fator liberar só com a senha no aparelho de outra pessoa: a senha sozinha
+  passaria a valer mais que o login dele, que exige o segundo fator.
 
 ## Consequências
 - O sócio gerente passa a ver o financeiro e a configuração; quem tiver hoje o cargo
   `gerente_geral` ganha esse acesso e precisa configurar o segundo fator na próxima entrada.
 - Se a loja tiver um gerente contratado, ele recebe o cargo `gerente`.
-- **Ponto para o responsável decidir:** a venda sem saldo hoje só é liberada com login e senha no
-  aparelho de quem lança (não há aprovação pelo celular para ela). Com o item 6, o sócio gerente não
-  libera venda sem saldo; liberam o supervisor e o gerente. Se ele quiser liberar, o caminho seguro
-  é uma aprovação pelo celular (como a do caixa), numa etapa futura.
+- A venda sem saldo lançada por outra pessoa não tem aprovação pelo celular: ali liberam o
+  supervisor e o gerente (ou o sócio gerente, lançando ele mesmo na própria sessão).
+- **Aviso de implantação:** depois de publicar, cada pessoa com o cargo de sócio gerente troca a senha
+  e configura o segundo fator logo na primeira entrada (ela passa a ver o financeiro e a configuração,
+  e sem o segundo fator o sistema não deixa fazer nada).
 - Os testes de tela que entravam como `gerente.geral` para fazer o trabalho do gerente da loja
   passaram a entrar como `gerente` (as mesmas permissões que eles testavam).
 
@@ -61,8 +70,9 @@ gerente contratado, que não é sócio e não deve ver o financeiro.
 - `packages/dominio/testes/matriz.teste.ts`: tabela ESPERADO com sócio gerente = sócio investidor,
   gerente = antigo gerente geral, quem dá cada cargo e segundo fator.
 - Testes contra PostgreSQL real: sócio gerente fica com segundo fator pendente até confirmar; o
-  gerente não; sócio gerente não libera venda sem saldo nem autoriza no caixa só com a senha
-  (recusa registrada); o gerente libera; avisos chegam aos dois.
+  gerente não; no aparelho de outra pessoa, o sócio gerente não libera venda sem saldo nem autoriza
+  no caixa só com a senha (recusa registrada); na própria sessão, libera a própria venda sem saldo;
+  aprova pelo celular sangria e estorno de quitação (uso único); o gerente libera; avisos chegam aos dois.
 - `apps/gestao/testes/matriz-api.teste.ts`: cada cargo (inclusive `gerente`) x cada rota.
 - Testes de tela `cargos.spec.ts` e `cascas.spec.ts`: nome do cargo na tela, aplicativos e recusas.
 - Migração 0054 aplicada, revertida e aplicada de novo; a reversão recusa se o cargo já foi usado.
