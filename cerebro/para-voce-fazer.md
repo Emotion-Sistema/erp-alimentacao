@@ -9,6 +9,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Site (E25): mandar o **texto da história** ("vem depois"). Já confirmados em 06/12/2026: Av. Rui Barbosa, 1426; e-mail emotionjf@gmail.com; Instagram @emotionjf; aberto desde 2026; horários do cérebro; lugares = cadeiras do mapa de mesas.; WhatsApp (32) 98511-6507; bairro Santa Terezinha, CEP 36046-000.
 - [x] 👉 (liberado pelo responsável em 06/12/2026) Pedir à franqueadora da Sorvetes 60 Sabores a autorização para usar o nome e o logo no site (RC-07 §9; decisão 0040). Sem ela, a seção sai antes de ir ao ar.
 - [ ] 👉 Confirmar as autorizações de imagem de quem aparece nas fotos do site (por exemplo, o braço tatuado em `evento-3`).
+- [ ] 👉 Testar os cargos novos (06/12/2026, decisão 0041): entrar como `gerente.geral` (configura o autenticador, aparece "Sócio gerente", o financeiro abre) e como `gerente` (sem financeiro).
 - [ ] 👉 Testar o fechamento do caixa (E18) na homologação (05/12/2026): (1) como caixa, sangria com número de envelope e fechar contando R$ 20,00 a menos; (2) como gerente geral, ver o alerta, Gestão → Fechamentos do caixa → conferir com justificativa, e Gestão → Cofre → recontar o envelope; (3) caixa pede uma sangria "pelo celular" e o gerente aprova em Atendimento → Autorizações; (4) Fechamentos do caixa → Caixas abertos → Contagem surpresa; (5) deixar o caixa parado 5 minutos e ver o bloqueio.
 - [ ] 👉 Decidir (E18, decisão 0039 item 16): o gerente geral pode ver o valor das sangrias na auditoria e no relatório antes de recontar o envelope. Esconder até a recontagem, ou deixar como está?
 - [ ] 👉 Conferir (E18) as hipóteses: tolerância R$ 2,00; alertas (3 diferenças em 30 dias, 5 descontos/estornos no dia, estorno até 10 min, caixa aberto 12 h, conta pedida 30 min sem pagar); bloqueio com 5 min parado; autorização pelo celular vale 10 min e vai a supervisor e gerente.
@@ -105,6 +106,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Decidir se o repositório passa para um plano pago do GitHub (Team) para a proteção de `main` e `producao` valer; no plano gratuito ela não é aplicada em repositório privado (decisão 0009).
 - [ ] 👉 Criar a branch `producao` protegida (o Claude orienta) e os segredos de produção no GitHub.
 - [ ] 👉 Testar na homologação o roteiro que o Claude entregar.
+- [ ] 👉 Logo depois de publicar: cada sócio gerente (Anderson, Daniela, Gilson) troca a senha e configura o aplicativo autenticador na primeira entrada (decisão 0041).
 - [ ] 👉 Enviar a mensagem: **Publique tudo**
 
 ## Feito
