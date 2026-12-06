@@ -10,3 +10,5 @@ O fluxo é o seguinte:
 - **`hoje-computador-v1.png`:** primeira versão. Os ajustes pedidos foram tirar a sorveteria, mostrar as horas futuras só com a barra da semana passada e incluir o número "À venda".
 - **`hoje-computador-v2.png`:** com os ajustes. **Base aprovada da tela inicial no computador.**
 - **`hoje-celular-v1.png` e `hoje-celular-v1.html`:** versão do celular, com protótipo clicável gerado pelo ChatGPT. Os ajustes sugeridos estão na conversa de 06/12.
+- **`hoje-celular-v2.png` e `hoje-celular-v2.html`:** "Precisa de você" vem antes das ações e em linhas compactas, com "Ver todas (5)". **Aprovada.**
+- **`busca-computador-v1.png`:** busca geral (Ctrl+K) com resultados por grupo, atalhos Alt+1 a 6 e dica de setas e Enter. **Aprovada.**
