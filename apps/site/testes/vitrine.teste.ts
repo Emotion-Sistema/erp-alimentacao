@@ -3,9 +3,8 @@
  * erp_site, como em produção: nada de custo, saldo, quantidade, id interno, funcionário ou cliente;
  * preço só com a chave da página ligada. Só dados fictícios (semente).
  */
-import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ligarPapelDoSite, sql, type Banco } from "@erp/banco";
+import { ligarPapelDoSite, senhaLocalDoSite, sql, type Banco } from "@erp/banco";
 import { atualizarVitrine, mudarPrecoNoSite, type Ator } from "@erp/dominio";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
 
@@ -22,7 +21,7 @@ beforeAll(async () => {
   gerente = await atorDoCargo(db, "gerente_geral");
   await atualizarVitrine(db);
   const url = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
-  process.env.DATABASE_URL_SITE = await ligarPapelDoSite(url, randomBytes(18).toString("hex"));
+  process.env.DATABASE_URL_SITE = await ligarPapelDoSite(url, senhaLocalDoSite());
   process.env.VITRINE_CACHE_SEGUNDOS = "0";
   const m = await import("../app/_partes/vitrine");
   ler = async () => {

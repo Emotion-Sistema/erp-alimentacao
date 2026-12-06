@@ -13,8 +13,9 @@
  * Estimativa de tempo (E16, decisão 0037): a cada 5 s grava o prometido de cada rodada enviada, avisa a
  * piora, a parte pronta esperando a outra e a fila longa; a cada minuto confere se é hora de recalcular
  * os tempos medidos de cada produto (no máximo a cada 6 horas).
- * Vitrine do site (E25.2, migração 0052): a cada 15 s (e ao subir) recalcula o "acabou" pelo estoque,
- * os alergênicos e os ingredientes que o site mostra. Um erro aqui não atrasa a entrega à produção.
+ * Vitrine do site (E25.2, migração 0052): a cada 15 s (e ao subir), num temporizador próprio, recalcula
+ * o "acabou" pelo estoque, os alergênicos e os ingredientes que o site mostra. Fica fora do laço da
+ * entrega: nunca atrasa ticket.
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
@@ -107,7 +108,6 @@ const ENTREGA_A_CADA_MS = 1000;
 // O mesmo erro (ex.: banco fora) vai ao log no máximo uma vez por minuto.
 let ultimoErro = { texto: "", em: 0 };
 let volta = 0;
-let erroDaVitrine = { texto: "", em: 0 };
 async function voltaDaEntrega() {
   try {
     const e = await entregarOutbox(db);
@@ -137,23 +137,32 @@ async function voltaDaEntrega() {
       log("erro", "falha ao acompanhar a estimativa de tempo", { erro: erro instanceof Error ? erro.message : String(erro) });
     }
   }
-  // Vitrine do site: na primeira volta e a cada 15.
-  if (volta % 15 === 1) {
-    try {
-      await atualizarVitrine(db);
-    } catch (erro) {
-      const texto = erro instanceof Error ? erro.message : String(erro);
-      if (texto !== erroDaVitrine.texto || Date.now() - erroDaVitrine.em > 60_000) {
-        log("erro", "falha ao atualizar a vitrine do site", { erro: texto });
-        erroDaVitrine = { texto, em: Date.now() };
-      }
-    }
-  }
   setTimeout(() => {
     if (!saindo) voltaEmAndamento = voltaDaEntrega();
   }, ENTREGA_A_CADA_MS);
 }
 voltaEmAndamento = voltaDaEntrega();
+
+// Vitrine do site (E25.2): temporizador próprio, fora do laço da entrega à produção (RC-01). A cada 15 s
+// e ao subir; se a volta anterior ainda não terminou, pula a vez (nunca duas ao mesmo tempo).
+const VITRINE_A_CADA_MS = 15_000;
+let vitrineEmAndamento: Promise<void> | null = null;
+let erroDaVitrine = { texto: "", em: 0 };
+function voltaDaVitrine() {
+  if (saindo || vitrineEmAndamento) return;
+  vitrineEmAndamento = atualizarVitrine(db)
+    .then(() => undefined)
+    .catch((erro: unknown) => {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDaVitrine.texto || Date.now() - erroDaVitrine.em > 60_000) {
+        log("erro", "falha ao atualizar a vitrine do site", { erro: texto });
+        erroDaVitrine = { texto, em: Date.now() };
+      }
+    })
+    .finally(() => (vitrineEmAndamento = null));
+}
+voltaDaVitrine();
+const relogioDaVitrine = setInterval(voltaDaVitrine, VITRINE_A_CADA_MS);
 log("info", "worker no ar", { fuso });
 
 for (const sinal of ["SIGINT", "SIGTERM"] as const) {
@@ -161,7 +170,8 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     if (saindo) return;
     saindo = true;
     log("info", `encerrando (${sinal}); terminando o que está em andamento`);
-    await Promise.all([boss.stop({ graceful: true, timeout: 20000 }), voltaEmAndamento]);
+    clearInterval(relogioDaVitrine);
+    await Promise.all([boss.stop({ graceful: true, timeout: 20000 }), voltaEmAndamento, vitrineEmAndamento]);
     await db.destroy();
     process.exit(0);
   });

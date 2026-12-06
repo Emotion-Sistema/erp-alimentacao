@@ -1,6 +1,8 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // Testes do site renderizam páginas (.tsx) fora do Next.
+  oxc: { jsx: { runtime: "automatic" } },
   test: {
     include: ["{apps,packages}/*/testes/**/*.teste.ts"],
     globalSetup: ["./scripts/testes-preparar.ts"],

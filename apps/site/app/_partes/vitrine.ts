@@ -53,27 +53,55 @@ export type Vitrine = {
   lidaEm: number;
 };
 
-const SEGUNDOS = Math.max(0, Number(process.env.VITRINE_CACHE_SEGUNDOS ?? 30) || 0);
+const segundos = () => Math.max(0, Number(process.env.VITRINE_CACHE_SEGUNDOS ?? 30) || 0);
 
+/** Teto da memória de fotos (bytes). Passou: sai a foto usada há mais tempo. */
+const TETO_DAS_FOTOS = 32 * 1024 * 1024;
+
+type Pools = { url: string; dados: Pool; fotos: Pool };
+type FotoGuardada = { conteudo: Buffer; versao: string };
 // Guardado em globalThis: o Next pode carregar o módulo mais de uma vez no mesmo processo.
-const g = globalThis as unknown as { __vitrine?: { pool: Pool | null; ultima: Vitrine | null; lendo: Promise<Vitrine | null> | null; erroEm: number } };
-const estado = (g.__vitrine ??= { pool: null, ultima: null, lendo: null, erroEm: 0 });
+const g = globalThis as unknown as {
+  __vitrine?: { pools: Pools | null; ultima: Vitrine | null; lendo: Promise<Vitrine | null> | null; erroEm: number; fotos: Map<string, FotoGuardada>; bytes: number; papelConferido: boolean };
+};
+const estado = (g.__vitrine ??= { pools: null, ultima: null, lendo: null, erroEm: 0, fotos: new Map(), bytes: 0, papelConferido: false });
 
-function pool(): Pool | null {
+/**
+ * Dois pools: um para a vitrine (até 2 conexões) e outro só para as fotos (1 conexão, os pedidos de
+ * foto fazem fila nele e nunca tomam a vez da vitrine). Mudou o endereço do banco: pools novos.
+ */
+function pools(): Pools | null {
   const url = process.env.DATABASE_URL_SITE;
   if (!url) return null;
-  estado.pool ??= new Pool({ connectionString: url, max: 3, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 3_000, statement_timeout: 5_000 });
-  return estado.pool;
+  if (estado.pools?.url !== url) {
+    if (estado.pools) {
+      void estado.pools.dados.end().catch(() => undefined);
+      void estado.pools.fotos.end().catch(() => undefined);
+    }
+    const base = { connectionString: url, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 3_000, statement_timeout: 5_000 };
+    const dados = new Pool({ ...base, max: 2 });
+    const fotos = new Pool({ ...base, max: 1 });
+    // Sem isto, uma conexão parada que cai derruba o processo.
+    dados.on("error", () => undefined);
+    fotos.on("error", () => undefined);
+    estado.pools = { url, dados, fotos };
+    estado.papelConferido = false;
+  }
+  return estado.pools;
+}
+
+/** Em produção o site só lê com o papel próprio: com qualquer outro usuário, recusa (nunca o dono do banco). */
+async function conferirPapel(c: { query: Pool["query"] }) {
+  if (process.env.NODE_ENV !== "production" || estado.papelConferido) return;
+  const quem = (await c.query<{ u: string }>("SELECT current_user AS u")).rows[0]?.u;
+  if (quem !== "erp_site") throw new Error("o site só lê o banco com o papel erp_site");
+  estado.papelConferido = true;
 }
 
 async function ler(p: Pool): Promise<Vitrine> {
   const c = await p.connect();
   try {
-    // Em produção o site só lê com o papel próprio: com qualquer outro usuário, recusa (nunca o dono do banco).
-    if (process.env.NODE_ENV === "production") {
-      const quem = (await c.query<{ u: string }>("SELECT current_user AS u")).rows[0]?.u;
-      if (quem !== "erp_site") throw new Error("o site só lê o banco com o papel erp_site");
-    }
+    await conferirPapel(c);
     await c.query("BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ");
     const fuso = (await c.query<{ fuso: string }>("SELECT fuso FROM vitrine_unidade")).rows[0]?.fuso ?? "America/Sao_Paulo";
     const categorias = await c.query<{ slug: string; nome: string; descricao: string | null; ordem: number; vendendo_agora: boolean; motivo_fora: string | null; volta_as: string | null }>(
@@ -143,10 +171,10 @@ async function ler(p: Pool): Promise<Vitrine> {
  * lida (banco fora desde que o site subiu, ou sem DATABASE_URL_SITE, como no build): nula.
  */
 export async function lerVitrine(): Promise<Vitrine | null> {
-  if (estado.ultima && Date.now() - estado.ultima.lidaEm < SEGUNDOS * 1000) return estado.ultima;
-  const p = pool();
+  if (estado.ultima && Date.now() - estado.ultima.lidaEm < segundos() * 1000) return estado.ultima;
+  const p = pools();
   if (!p) return estado.ultima;
-  estado.lendo ??= ler(p)
+  estado.lendo ??= ler(p.dados)
     .then((v) => (estado.ultima = v))
     .catch((e: unknown) => {
       // Uma linha no registro por minuto, sem a URL nem a senha.
@@ -160,11 +188,35 @@ export async function lerVitrine(): Promise<Vitrine | null> {
   return estado.lendo;
 }
 
-/** A foto de um produto (WebP), lida na hora (não fica na memória). Nula se não houver. */
-export async function lerFoto(produto: string): Promise<{ conteudo: Buffer; versao: string } | null> {
-  const p = pool();
-  if (!p) return null;
-  const r = await p.query<{ conteudo: Buffer; sha256: string }>("SELECT conteudo, sha256 FROM vitrine_foto WHERE produto = $1", [produto]);
+/**
+ * A foto de um produto (WebP) na versão pedida. Fica na memória por produto e versão, até o teto de
+ * bytes (sai a usada há mais tempo); a leitura do banco faz fila no pool de 1 conexão. Nula se o
+ * produto não tiver foto ou a foto do banco já for outra. Banco fora: lança erro.
+ */
+export async function lerFoto(produto: string, versao: string): Promise<FotoGuardada | null> {
+  const chave = `${produto}:${versao}`;
+  const guardada = estado.fotos.get(chave);
+  if (guardada) {
+    // Volta para o fim da fila (usada agora).
+    estado.fotos.delete(chave);
+    estado.fotos.set(chave, guardada);
+    return guardada;
+  }
+  const p = pools();
+  if (!p) throw new Error("site sem banco (DATABASE_URL_SITE)");
+  await conferirPapel(p.fotos);
+  const r = await p.fotos.query<{ conteudo: Buffer; sha256: string }>("SELECT conteudo, sha256 FROM vitrine_foto WHERE produto = $1", [produto]);
   const f = r.rows[0];
-  return f ? { conteudo: f.conteudo, versao: f.sha256.slice(0, 16) } : null;
+  if (!f || f.sha256.slice(0, 16) !== versao) return null;
+  const nova = { conteudo: f.conteudo, versao };
+  if (f.conteudo.length <= TETO_DAS_FOTOS) {
+    estado.fotos.set(chave, nova);
+    estado.bytes += f.conteudo.length;
+    for (const [k, x] of estado.fotos) {
+      if (estado.bytes <= TETO_DAS_FOTOS) break;
+      estado.fotos.delete(k);
+      estado.bytes -= x.conteudo.length;
+    }
+  }
+  return nova;
 }

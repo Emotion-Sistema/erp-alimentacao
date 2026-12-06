@@ -82,7 +82,12 @@ await comoAdmin(async (c) => {
     REVOKE ALL ON ALL TABLES IN SCHEMA public FROM erp_site;
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM erp_site;
     GRANT USAGE ON SCHEMA public TO erp_site;
-    GRANT EXECUTE ON FUNCTION site_situacao_da_categoria(integer) TO erp_site;`);
+    GRANT EXECUTE ON FUNCTION site_situacao_da_categoria(integer), site_slug(text) TO erp_site;
+    GRANT EXECUTE ON FUNCTION site_slug(text) TO erp_app, erp_worker;
+    -- Limites do papel do site: consulta para em 3 s, no máximo 10 conexões.
+    ALTER ROLE erp_site CONNECTION LIMIT 10;
+    ALTER ROLE erp_site SET statement_timeout = '3s';
+    ALTER ROLE erp_site SET idle_in_transaction_session_timeout = '10s';`);
   const visoes = await c.query<{ nome: string }>("SELECT viewname AS nome FROM pg_views WHERE schemaname = 'public' AND viewname LIKE 'vitrine\\_%'");
   for (const v of visoes.rows) {
     const { rows } = await c.query<{ cmd: string }>("SELECT format('GRANT SELECT ON %I TO erp_site', $1::text) AS cmd", [v.nome]);

@@ -6,6 +6,11 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_site') THEN
     EXECUTE format('REVOKE CONNECT ON DATABASE %I FROM erp_site', current_database());
     REVOKE USAGE ON SCHEMA public FROM erp_site;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND (rolsuper OR rolcreaterole)) THEN
+      ALTER ROLE erp_site CONNECTION LIMIT -1;
+      ALTER ROLE erp_site RESET statement_timeout;
+      ALTER ROLE erp_site RESET idle_in_transaction_session_timeout;
+    END IF;
   END IF;
 END $$;
 DROP VIEW vitrine_horario_categoria;

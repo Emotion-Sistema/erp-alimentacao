@@ -42,6 +42,8 @@ CREATE FUNCTION site_slug(t text) RETURNS text LANGUAGE sql IMMUTABLE PARALLEL S
     translate(lower(t), 'áàâãäåéèêëíìîïóòôõöúùûüçñýÁÀÂÃÄÅÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑÝ', 'aaaaaaeeeeiiiiooooouuuucnyaaaaaaeeeeiiiiooooouuuucny'),
     '[^a-z0-9]+', '-', 'g'), '-'), ''), 'item')
 $$;
+-- Só quem lê as visões que a usam (o site, o aplicativo e o worker; o dono do esquema já pode).
+REVOKE ALL ON FUNCTION site_slug(text) FROM PUBLIC;
 
 -- A unidade que o site mostra: a primeira cadastrada (hoje a casa tem uma loja; hipótese da E25.2).
 CREATE VIEW site_unidade AS SELECT id, fuso_horario FROM unidade ORDER BY id LIMIT 1;
@@ -77,6 +79,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
   SELECT s.aberta, s.motivo, to_char(s.abre_as AT TIME ZONE u.fuso_horario, 'HH24:MI')
   FROM public.site_unidade u
   CROSS JOIN LATERAL public.situacao_de_venda(u.id, 'loja', p_categoria, now()) s
+  -- Só categorias públicas (ativas e com produto ativo): outro id não devolve nada.
+  WHERE EXISTS (SELECT 1 FROM public.site_categoria_publica c WHERE c.id = p_categoria)
 $$;
 REVOKE ALL ON FUNCTION site_situacao_da_categoria(integer) FROM PUBLIC;
 
@@ -137,7 +141,8 @@ LEFT JOIN LATERAL (
 WHERE l.ligado;
 
 -- Os 3 mais pedidos de cada turno (P1), pelas vendas enviadas à produção nos últimos 30 dias, sem os
--- cancelamentos. Só a posição: nunca a quantidade. Turnos pela hora do envio (hipótese da E25.2, igual
+-- cancelamentos. HIPÓTESE da E25.2: o P1 fala em "da semana"; 30 dias dão uma lista mais estável numa
+-- casa nova (a confirmar com o responsável; mudar é só trocar o intervalo abaixo). Só a posição: nunca a quantidade. Turnos pela hora do envio (hipótese da E25.2, igual
 -- à do site): manhã até 11h, almoço até 15h, tarde até 18h, noite depois; "fechado" = os da casa no total.
 CREATE VIEW vitrine_mais_pedidos AS
 WITH vendas AS (
@@ -188,6 +193,9 @@ WHERE d.canal = 'loja' AND d.ativo
 -- 6. O papel do site e o que ele pode ler (só as visões vitrine_* e a função da situação).
 DO $$
 BEGIN
+  -- Homologação: o aplicativo e o worker leem as visões com o nome de endereço (o worker grava a vitrine).
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN GRANT EXECUTE ON FUNCTION site_slug(text) TO erp_app; END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN GRANT EXECUTE ON FUNCTION site_slug(text) TO erp_worker; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_site') THEN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND (rolsuper OR rolcreaterole)) THEN
       CREATE ROLE erp_site NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
@@ -200,5 +208,12 @@ BEGIN
   GRANT USAGE ON SCHEMA public TO erp_site;
   GRANT SELECT ON vitrine_unidade, vitrine_categoria, vitrine_produto, vitrine_foto, vitrine_preco_pagina, vitrine_preco,
     vitrine_mais_pedidos, vitrine_horario_unidade, vitrine_horario_categoria TO erp_site;
-  GRANT EXECUTE ON FUNCTION site_situacao_da_categoria(integer) TO erp_site;
+  GRANT EXECUTE ON FUNCTION site_situacao_da_categoria(integer), site_slug(text) TO erp_site;
+  -- Limites do papel (precisa de quem gerencia papéis; na homologação o papeis.ts faz o mesmo): cada
+  -- consulta do site para em 3 s e o site abre no máximo 10 conexões.
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND (rolsuper OR rolcreaterole)) THEN
+    ALTER ROLE erp_site CONNECTION LIMIT 10;
+    ALTER ROLE erp_site SET statement_timeout = '3s';
+    ALTER ROLE erp_site SET idle_in_transaction_session_timeout = '10s';
+  END IF;
 END $$;

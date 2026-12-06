@@ -22,8 +22,10 @@ flock -n 9 || { log "outra atualização em andamento"; exit 0; }
 
 # Senha do papel do site (E25.2, migração 0052): gerada aqui uma vez, se o servidor ainda não tem.
 # Fica só no arquivo de segredos do servidor (só root lê).
+senha_do_site_nova=0
 if [ -f "$SEGREDOS" ] && ! grep -q '^ERP_SENHA_SITE=' "$SEGREDOS"; then
   echo "ERP_SENHA_SITE=$(openssl rand -hex 24)" >> "$SEGREDOS"
+  senha_do_site_nova=1
   log "senha do papel do site criada"
 fi
 
@@ -42,6 +44,15 @@ git -C "$CODIGO" fetch --quiet origin \
   +refs/heads/main:refs/remotes/origin/main +refs/heads/homologacao:refs/remotes/origin/homologacao
 novo="$(git -C "$CODIGO" rev-parse refs/remotes/origin/homologacao)"
 atual="$(cat "$ESTADO/atual" 2>/dev/null || true)"
+# Senha nova com uma versão já no ar: aplica a senha (papeis.ts, no "migrar") e reinicia o site dessa
+# versão, para o cardápio não ficar fora do ar até a próxima versão. Falhar aqui não para a atualização.
+if [ "$senha_do_site_nova" = 1 ] && [ -n "$atual" ]; then
+  if compose "$atual" run --rm migrar && compose "$atual" up -d site; then
+    log "site reiniciado com a senha nova"
+  else
+    log "não consegui aplicar a senha do site agora; a próxima versão aplica"
+  fi
+fi
 [ "$novo" = "$atual" ] && exit 0
 if grep -qx "$novo" "$ESTADO/recusadas" 2>/dev/null; then exit 0; fi
 # Só implanta o que está na main e só anda para a frente (nunca uma versão mais antiga

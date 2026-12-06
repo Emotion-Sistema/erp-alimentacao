@@ -93,6 +93,22 @@ describe("papel do site (erp_site)", () => {
     await expect(comoSite("SELECT * FROM situacao_de_venda(1, 'loja', NULL, now())")).rejects.toThrow(/permission denied|permissão negada/i);
   });
 
+  it("funções da vitrine sem EXECUTE para todos, papel com limites e situação só de categoria pública", async () => {
+    const acl = (await sql<{ nome: string; acl: string | null }>`
+      SELECT proname AS nome, proacl::text AS acl FROM pg_proc WHERE proname IN ('site_slug', 'site_situacao_da_categoria')`.execute(db)).rows;
+    expect(acl).toHaveLength(2);
+    // "=X/..." é o EXECUTE de PUBLIC; nulo também seria (padrão do PostgreSQL).
+    for (const f of acl) expect(f.acl ?? "=X", f.nome).not.toMatch(/(^|[{,])=X/);
+    const papel = (await sql<{ limite: number; config: string[] }>`SELECT rolconnlimit AS limite, rolconfig AS config FROM pg_roles WHERE rolname = 'erp_site'`.execute(db)).rows[0]!;
+    expect(papel.limite).toBe(10);
+    expect(papel.config).toContain("statement_timeout=3s");
+    // Categoria desativada (fora da vitrine): a função não devolve nada.
+    const fora = (await salvarCategoria(db, gerente, { nome: `Fora ${sufixo}` })).id;
+    await sql`UPDATE categoria SET ativo = false WHERE id = ${fora}`.execute(db);
+    expect(await comoSite(`SELECT * FROM site_situacao_da_categoria(${fora})`)).toEqual([]);
+    expect(await comoSite(`SELECT * FROM site_situacao_da_categoria(${catId})`)).toHaveLength(1);
+  });
+
   it("as visões não têm coluna de custo, saldo, quantidade, id interno, funcionário ou cliente", async () => {
     const r = await sql<{ tabela: string; coluna: string }>`
       SELECT table_name AS tabela, column_name AS coluna FROM information_schema.columns
