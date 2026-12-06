@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roteiro de testes E11 a E16</title>
+<title>Roteiro de testes E11 a E18</title>
 <style>
 :root { --tinta:#1f2328; --suave:#5b636b; --linha:#d5d9de; --fundo:#ffffff; --faixa:#f4f6f8; --marca:#8a3b12; }
 * { box-sizing:border-box; }
@@ -35,8 +35,8 @@ li.tarefa { list-style:none; margin-left:-22px; }
 </style>
 </head>
 <body><main>
-<h1>Roteiro de testes: E11 a E16</h1>
-<p>Versão de 04/12/2026. Cobre o que foi feito desde a última vez que você testou:</p>
+<h1>Roteiro de testes: E11 a E18</h1>
+<p>Versão de 05/12/2026 (a de 04/12 ia até a E16; entraram o caixa, E17, e o fechamento, E18). Cobre o que foi feito desde a última vez que você testou:</p>
 <table>
 <thead>
 <tr>
@@ -69,9 +69,17 @@ li.tarefa { list-style:none; margin-left:-22px; }
 <td>E16</td>
 <td>Previsão de tempo</td>
 </tr>
+<tr>
+<td>E17</td>
+<td>Caixa: abrir, receber, dividir a conta, desconto e conta do funcionário</td>
+</tr>
+<tr>
+<td>E18</td>
+<td>Fechamento do caixa: conferência do gerente, cofre, autorização pelo celular, alertas</td>
+</tr>
 </tbody>
 </table>
-<p>Tempo estimado: <strong>2 a 3 horas</strong> na primeira vez. Pode fazer em dias diferentes: cada bloco é independente
+<p>Tempo estimado: <strong>3 a 4 horas</strong> na primeira vez. Pode fazer em dias diferentes: cada bloco é independente
 depois da Parte A (preparação).</p>
 <p><strong>Como anotar.</strong> Em cada passo, marque <span class="caixa caixa--x"></span> quando der certo. Se der errado, escreva em "Problema" o que
 apareceu na tela (de preferência com uma foto da tela). Depois mande este arquivo, ou as fotos, no chat.</p>
@@ -204,10 +212,17 @@ apareceu na tela (de preferência com uma foto da tela). Depois mande este arqui
 <td>ex.: 5913</td>
 <td>Tablet 2</td>
 </tr>
+<tr>
+<td>Teste Caixa</td>
+<td>teste.caixa</td>
+<td>Caixa</td>
+<td>não precisa</td>
+<td>Computador do caixa (E17 e E18)</td>
+</tr>
 </tbody>
 </table>
 <ul>
-<li class="tarefa"><span class="caixa"></span>Os 6 usuários criados, com as senhas anotadas.</li>
+<li class="tarefa"><span class="caixa"></span>Os 7 usuários criados, com as senhas anotadas.</li>
 <li class="tarefa"><span class="caixa"></span>Os códigos da cozinheira e do auxiliar definidos.</li>
 <li>Dono e administrador entram com o código do aplicativo autenticador (segundo fator). Os outros cargos, não.</li>
 </ul>
@@ -642,14 +657,166 @@ apareceu na tela (de preferência com uma foto da tela). Depois mande este arqui
 <li>O tempo <strong>real</strong> de cada prato só começa a valer depois de <strong>20 preparos</strong> marcados (Iniciar e Pronto). Até lá vale o tempo do cadastro.</li>
 <li>"Prometido x realizado" só conta pedidos enviados depois de hoje.</li>
 </ul>
-<h2>11. No fim</h2>
+<h2 class="quebra">11. Parte H: E17, caixa</h2>
+<p>Use o <strong>computador</strong> como caixa (entre como <strong>Teste Caixa</strong>, menu <strong>Caixa</strong>) e o <strong>Celular 1</strong> como atendente.</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Passo</th>
+<th>O que deve acontecer</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>H1</td>
+<td><strong>Caixa → Início do turno</strong>: marque a lista, escolha o terminal e conte o troco (ex.: 2 notas de R$ 50 e 5 de R$ 10)</td>
+<td>O sistema soma R$ 150,00. Toque <strong>Abrir o caixa</strong></td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>H2</td>
+<td>Depois de aberto, olhe a tela</td>
+<td>Ela <strong>não mostra</strong> o valor do troco nem quanto deveria haver na gaveta</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>H3</td>
+<td>Celular 1: lance 2 cafés numa mesa, envie e toque <strong>Pedir a conta</strong></td>
+<td>No caixa, em <strong>Receber</strong>, a mesa aparece destacada como "conta pedida"</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>H4</td>
+<td>Caixa: abra a conta, receba <strong>parte em Pix</strong> e <strong>o resto em dinheiro</strong>, dando uma nota maior</td>
+<td>O troco aparece certo; a conta fica <strong>Paga</strong></td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>H5</td>
+<td>Noutra mesa com 3 itens: <strong>Dividir a conta → em partes iguais</strong> entre 2 pessoas; receba a parte de cada um</td>
+<td>Cada parte bate no centavo; a conta só fecha quando as duas pagam</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>H6</td>
+<td>Numa conta: <strong>Desconto → Funcionário</strong>; o <strong>Teste Atendente</strong> digita o próprio usuário e senha</td>
+<td>Entram 15% de desconto. O caixa não consegue dar desconto de funcionário para si mesmo</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>H7</td>
+<td>Pague uma compra com a forma <strong>Conta do funcionário</strong> (o funcionário confirma com a senha). Depois, em <strong>Caixa → Conta do funcionário</strong>, receba uma parte</td>
+<td>O saldo devedor diminui. Em <strong>Minha conta</strong>, o funcionário vê o extrato</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>H8</td>
+<td>Entre no Celular 1 como <strong>Teste Atendente</strong> e tente achar onde marcar Pago</td>
+<td>Não existe: <strong>só o caixa marca Pago</strong></td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+</tbody>
+</table>
+<div class="campo"><span>Problemas encontrados nesta parte</span></div>
+<h2 class="quebra">12. Parte I: E18, fechamento do caixa</h2>
+<p>Precisa do caixa aberto (Parte H). Use o <strong>computador</strong> (Teste Caixa) e o <strong>celular</strong> como gerente (Teste Gerente).</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Passo</th>
+<th>O que deve acontecer</th>
+<th>OK</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>I1</td>
+<td>Caixa: <strong>Sangria</strong> de R$ 40,00, motivo "Cofre", <strong>número do envelope</strong> (ex.: A0001), com o usuário e a senha do <strong>Teste Supervisor</strong></td>
+<td>A sangria entra. A tela mostra o lançamento, mas <strong>sem o valor</strong></td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>I2</td>
+<td>Caixa: nova <strong>Sangria</strong> de R$ 10,00 com outro envelope, mas toque <strong>Pedir ao gerente pelo celular</strong> (sem senha)</td>
+<td>Aparece "Esperando a resposta…"</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>I3</td>
+<td>Celular como <strong>Teste Gerente</strong>: <strong>Atendimento → Autorizações</strong>, toque <strong>Aprovar</strong></td>
+<td>No caixa, a sangria entra sozinha com a aprovação do gerente</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>I4</td>
+<td>Computador como <strong>Teste Gerente</strong>: <strong>Gestão → Fechamentos do caixa → Caixas abertos agora → Contagem surpresa</strong>; conte o dinheiro da gaveta</td>
+<td>O sistema mostra quanto deveria haver e a diferença <strong>só para o gerente</strong></td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>I5</td>
+<td>Caixa: <strong>Fechar o caixa</strong>. Conte o dinheiro <strong>com R$ 20,00 a menos</strong>, deixe R$ 100,00 de troco e digite o número de um envelope novo</td>
+<td>Mensagem "Caixa fechado". O caixa <strong>não vê</strong> quanto deveria haver</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>I6</td>
+<td>Gerente: abra os avisos</td>
+<td>Chega um <strong>alerta</strong> de diferença acima da tolerância (R$ 2,00)</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>I7</td>
+<td><strong>Gestão → Fechamentos do caixa</strong>: abra o fechamento</td>
+<td>Mostra fundo, esperado, contado, diferença, Pix e cartão por bandeira, sangrias e envelopes. Escreva a justificativa e toque <strong>Conferir o fechamento</strong></td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>I8</td>
+<td><strong>Gestão → Cofre</strong>: toque <strong>Recontar</strong> num envelope e conte</td>
+<td>O valor declarado só aparece <strong>depois</strong> de gravar. Se não bater, pede uma observação e alerta o dono</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>I9</td>
+<td>Abra o caixa de novo e deixe a tela <strong>parada 5 minutos</strong></td>
+<td>A tela bloqueia e só volta com a <strong>senha do Teste Caixa</strong>. Esc e recarregar não tiram o bloqueio</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>I10</td>
+<td>Feche marcando <strong>Passagem de caixa</strong> (todo o dinheiro fica para o próximo operador)</td>
+<td>Fecha sem envelope; quem abrir depois conta o mesmo valor</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+<tr>
+<td>I11</td>
+<td>Gerente: <strong>Fechamentos do caixa → Resumo do dia</strong></td>
+<td>Mostra o recebido por forma, descontos, estornos e diferenças do dia</td>
+<td class="ok"><span class="caixa"></span></td>
+</tr>
+</tbody>
+</table>
+<div class="campo"><span>Problemas encontrados nesta parte</span></div>
+<p><strong>O que é normal na E18:</strong></p>
+<ul>
+<li>O caixa nunca vê quanto deveria haver na gaveta: só o gerente, o dono, o administrador e o financeiro veem os fechamentos.</li>
+<li>Diferença de até R$ 2,00 o sistema confere sozinho; acima disso, alerta e espera o gerente.</li>
+<li>Às 23h40 chega ao gerente e ao dono um alerta com o resumo do caixa do dia.</li>
+<li>Pix e cartão aparecem como o caixa lançou; a conferência automática com o banco e a maquininha vem na E19.</li>
+</ul>
+<h2>13. No fim</h2>
 <ul>
 <li class="tarefa"><span class="caixa"></span>Volte a capacidade de Hambúrgueres para <strong>em branco</strong> em todos os turnos, se não quiser manter.</li>
 <li class="tarefa"><span class="caixa"></span>Feche os pedidos de teste que ficaram abertos.</li>
+<li class="tarefa"><span class="caixa"></span>Feche o caixa de teste (Parte I) e confira o fechamento.</li>
 <li class="tarefa"><span class="caixa"></span>Mande no chat este arquivo preenchido, ou as fotos dos problemas.</li>
 </ul>
 <hr />
-<h2 class="quebra">12. Perguntas para a gerência da empresa</h2>
+<h2 class="quebra">14. Perguntas para a gerência da empresa</h2>
 <p>Leve para a gerência (dono ou gerente geral) e escreva a resposta embaixo de cada uma. Onde houver um
 número já sugerido, basta escrever "ok" se ele servir.</p>
 <p><strong>Cozinha e produção</strong></p>
@@ -748,8 +915,33 @@ número já sugerido, basta escrever "ok" se ele servir.</p>
     <div class="campo campo--alto"><span>Resposta</span></div></li>
 <li><strong>Diferença no fechamento:</strong> a partir de quanto o sistema deve alertar o gerente e o dono? Sugestão: acima de R$ 2,00.
     <div class="campo campo--alto"><span>Resposta</span></div></li>
-<li><strong>O gerente geral vê o movimento do dia e os fechamentos, mas não o financeiro do mês</strong> (contas a pagar, faturamento do mês, contabilidade), que fica com o dono, o administrador e o financeiro. <strong>Está certo?</strong> Ou o gerente também deve ver o faturamento do mês?
+<li>
+<p><strong>O gerente geral vê o movimento do dia e os fechamentos, mas não o financeiro do mês</strong> (contas a pagar, faturamento do mês, contabilidade), que fica com o dono, o administrador e o financeiro. <strong>Está certo?</strong> Ou o gerente também deve ver o faturamento do mês?
+    <div class="campo campo--alto"><span>Resposta</span></div>
+<strong>Fechamento do caixa: o que já está no sistema e precisa do seu "ok"</strong> (acrescentado em 05/12/2026, depois da E18)</p>
+</li>
+<li>
+<p><strong>Valor das sangrias antes de recontar.</strong> Hoje o gerente geral consegue ver o valor de cada sangria (na auditoria e no relatório do fechamento) antes de recontar o envelope no Cofre. <strong>Esconder esse valor até a recontagem, ou deixar como está?</strong>
+    <div class="campo campo--alto"><span>Resposta</span></div></p>
+</li>
+<li><strong>Alertas ao gerente e ao dono.</strong> Servem estes números? Mesmo operador com diferença acima da tolerância <strong>3 vezes em 30 dias</strong>; <strong>5 descontos ou estornos</strong> no dia pelo mesmo operador; estorno <strong>até 10 minutos</strong> depois do pagamento; caixa aberto há <strong>12 horas</strong>; conta pedida e <strong>não paga há 30 minutos</strong>.
+    <div class="campo campo--alto"><span>Resposta</span></div></li>
+<li><strong>Conta sem pagar</strong> conta a partir de <strong>"Pedir a conta"</strong> (na mesa é normal comer depois de o prato chegar). <strong>Está certo?</strong> Ou deve contar também no balcão a partir da entrega?
+    <div class="campo campo--alto"><span>Resposta</span></div></li>
+<li><strong>Bloqueio da tela do caixa</strong> depois de <strong>5 minutos</strong> parado. Serve?
+    <div class="campo campo--alto"><span>Resposta</span></div></li>
+<li><strong>Autorização pelo celular:</strong> vale <strong>10 minutos</strong> e vai ao <strong>supervisor e ao gerente geral</strong> (dono e administrador acompanham, mas não aprovam). Serve?
     <div class="campo campo--alto"><span>Resposta</span></div></li>
 </ol>
+<hr />
+<h2 class="quebra">15. Pendências do sistema (para você saber)</h2>
+<p>Ficou para as próximas etapas, de propósito:</p>
+<ul>
+<li><strong>Reabrir uma conta já fechada</strong> (paga e entregue): depende da nota fiscal (E20), porque reabrir uma conta com nota emitida pede cancelar ou corrigir a nota. A regra é combinada com o contador.</li>
+<li><strong>Pix e cartão entrando sozinhos no sistema:</strong> E19 (Pix) e maquininha integrada. Dependem das perguntas 13 a 15.</li>
+<li><strong>Caixa lançar pedido de balcão direto no caixa</strong>, recibo e espelho da conta para o cliente.</li>
+<li><strong>Dividir a conta pelo celular do cliente</strong>, com o aceite dos outros da mesa.</li>
+<li><strong>Fechamento no financeiro:</strong> cada fechamento conferido já gera o registro para o financeiro; a tela do financeiro é a E21.</li>
+</ul>
 </main></body>
 </html>
