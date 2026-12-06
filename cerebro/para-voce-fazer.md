@@ -4,8 +4,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
-- [ ] 👉 Confirmar os textos da casa para o site (E25, decisão 0040, 06/12/2026): endereço, horários, WhatsApp, e-mail, Instagram, ano de abertura, número de lugares, história e valores. Hoje estão provisórios em `apps/site/app/conteudo.ts`.
-- [ ] 👉 Pedir à franqueadora da Sorvetes 60 Sabores a autorização para usar o nome e o logo no site (RC-07 §9; decisão 0040). Sem ela, a seção sai antes de ir ao ar.
+- [ ] 👉 Site (E25): mandar o **WhatsApp** da loja e o **texto da história** ("vem depois"). Já confirmados em 06/12/2026: Av. Rui Barbosa, 1426; e-mail emotionjf@gmail.com; Instagram @emotionjf; aberto desde 2026; horários do cérebro; lugares = cadeiras do mapa de mesas. Falta também o bairro e o CEP.
+- [x] 👉 (liberado pelo responsável em 06/12/2026) Pedir à franqueadora da Sorvetes 60 Sabores a autorização para usar o nome e o logo no site (RC-07 §9; decisão 0040). Sem ela, a seção sai antes de ir ao ar.
 - [ ] 👉 Confirmar as autorizações de imagem de quem aparece nas fotos do site (por exemplo, o braço tatuado em `evento-3`).
 - [ ] 👉 Testar o fechamento do caixa (E18) na homologação (05/12/2026): (1) como caixa, sangria com número de envelope e fechar contando R$ 20,00 a menos; (2) como gerente geral, ver o alerta, Gestão → Fechamentos do caixa → conferir com justificativa, e Gestão → Cofre → recontar o envelope; (3) caixa pede uma sangria "pelo celular" e o gerente aprova em Atendimento → Autorizações; (4) Fechamentos do caixa → Caixas abertos → Contagem surpresa; (5) deixar o caixa parado 5 minutos e ver o bloqueio.
 - [ ] 👉 Decidir (E18, decisão 0039 item 16): o gerente geral pode ver o valor das sangrias na auditoria e no relatório antes de recontar o envelope. Esconder até a recontagem, ou deixar como está?
