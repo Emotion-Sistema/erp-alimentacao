@@ -31,3 +31,4 @@ O fluxo é o seguinte:
   - só o caixa marca Pago;
   - o gerente geral não vê o financeiro do mês;
   - só a cozinha marca pronto.
+- **`relatorio-vendas-v1.png` e `relatorio-vendas-previa.html`:** período, comparação, linha por dia, mais vendidos, margem por categoria e vendas por canal. **Aprovada.** Depende da pergunta 20 do roteiro: se o gerente geral não vê o faturamento do mês, para ele os botões "Mês" e "Personalizado" ficam limitados, e "Lucro bruto" fica só com dono, administrador e financeiro.
