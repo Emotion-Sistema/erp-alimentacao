@@ -118,7 +118,7 @@ async function conferirCodigo(db: Banco, usuarioId: number, codigo: string, cont
       await auditar(trx, { usuarioId, acao: "codigo.bloqueado", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { estacaoId: contexto.estacaoId } });
       await criarAviso(trx, {
         unidadeId: contexto.unidadeId,
-        paraCargos: ["supervisor", "gerente_geral"],
+        paraCargos: ["supervisor", "gerente_geral", "gerente"],
         tipo: "codigo_bloqueado",
         prioridade: "urgente",
         texto: `O código de ${u.nome} foi bloqueado depois de ${CODIGO_MAX_ERROS} erros. Desbloqueie em Funcionários.`,

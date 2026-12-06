@@ -34,6 +34,8 @@ O trabalho é dividido em quatro partes, um PR cada.
    - Fica na caixa de avisos por até 7 dias.
 5. **Quem vê.** A ação `caixa.fechamentos_ver` saiu do grupo financeiro: agora a têm dono, administrador, gerente geral e financeiro.
    - O gerente geral continua sem o financeiro do mês: contas, faturamento e contábil (hipótese da pergunta 20).
+   - *Alterado pela decisão 0041 (06/12/2026):* o gerente geral virou Sócio gerente e vê também o financeiro do
+     mês; o gerente que não é sócio (cargo novo `gerente`) vê o movimento do dia e confere, sem o financeiro do mês.
    - Caixa, supervisor e atendente não veem.
    - Na Gestão a tela é **Fechamentos do caixa**. O financeiro acha a mesma tela no aplicativo Financeiro.
    - A tela mostra a lista com filtro "Para conferir" ou "Todos". Cada fechamento abre um relatório com:

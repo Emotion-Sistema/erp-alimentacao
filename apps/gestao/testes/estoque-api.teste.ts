@@ -69,7 +69,7 @@ beforeAll(async () => {
   await semear(db);
   const i = await db.insertInto("ingrediente").values({ nome: NOME, unidade_base: "g", unidade_exibicao: "kg", area_estoque: "cozinha" }).returning("id").executeTakeFirstOrThrow();
   ingredienteId = i.id;
-  gerente = await entrarComo("gerente.geral");
+  gerente = await entrarComo("gerente");
   cozinheira = await entrarComo("cozinheira");
   supervisor = await entrarComo("supervisor");
   caixa = await entrarComo("caixa");

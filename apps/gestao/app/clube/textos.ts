@@ -11,7 +11,7 @@ export const TC = {
     desligado: "Desligado",
     situacao: "Situação do Clube",
     carregando: "Carregando o Clube...",
-    soLer: "Só para ver: seu cargo não muda as regras do Clube. Quem muda é o dono, o administrador ou o gerente geral.",
+    soLer: "Só para ver: seu cargo não muda as regras do Clube. Quem muda são os sócios, o administrador ou o gerente.",
     abas: "Partes do Clube",
   },
   abas: {

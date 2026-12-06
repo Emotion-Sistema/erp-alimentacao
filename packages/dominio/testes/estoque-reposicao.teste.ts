@@ -2,7 +2,7 @@
  * Linhas de reposição e avisos (E10 parte 1; RC-09 seções 3 e 4, critérios 5, 5a, 6, 9 e 10;
  * migração 0025; decisão 0029). Contra PostgreSQL real, com itens inventados.
  * Cobre: um aviso por cruzamento (dez vendas seguintes não repetem; recuperar e cair avisa de novo);
- * primeira venda que usa o guardado = um urgente aos gerentes gerais (e "trazer do guardado" a quem
+ * primeira venda que usa o guardado = um urgente à gerência (e "trazer do guardado" a quem
  * cuida da área); emergência e esgotado urgentes; nível de abastecimento; aviso do guardado
  * desligado ou rebaixado; "a receber" não conta; desfazer que recupera; duas vendas ao mesmo tempo
  * cruzando a linha = um aviso; consumo repetido pela chave não avisa de novo; quem define as linhas
@@ -126,7 +126,7 @@ describe("um aviso por cruzamento (critério 5)", () => {
     await consumir(x, "200"); // 400 < 500
     const [aviso] = await avisosDe(x);
     expect(await tipos(x)).toEqual(["estoque.repor"]);
-    expect(aviso).toMatchObject({ prioridade: "normal", para_cargos: ["gerente_geral"] });
+    expect(aviso).toMatchObject({ prioridade: "normal", para_cargos: ["gerente_geral", "gerente"] });
     expect(aviso!.texto).toMatch(/entrou em reposição \(Alimentos da cozinha\): há 400 g, linha saudável 500 g/);
     // O `dados` é o que a lista de compras vai ler.
     expect(aviso!.dados).toMatchObject({ ingredienteId: x, area: "cozinha", estado: "repor", quantidade: "400", saudavel: "500", emergencia: "100", paraRepor: "100", acao: "lista_de_compras", itemId: expect.any(Number) });
@@ -172,7 +172,7 @@ describe("emergência e esgotado (critério 6)", () => {
     await consumir(x, "450"); // 150: pulou direto para emergência (um aviso, o mais grave)
     expect(await tipos(x)).toEqual(["estoque.emergencia"]);
     const [e] = await avisosDe(x, "estoque.emergencia");
-    expect(e).toMatchObject({ prioridade: "urgente", para_cargos: ["gerente_geral"] });
+    expect(e).toMatchObject({ prioridade: "urgente", para_cargos: ["gerente_geral", "gerente"] });
     expect(e!.dados).toMatchObject({ estado: "emergencia", quantidade: "150", paraRepor: "350", acao: "comprar_agora" });
     await consumir(x, "50");
     await consumir(x, "50");
@@ -180,7 +180,7 @@ describe("emergência e esgotado (critério 6)", () => {
     await consumir(x, "50"); // 0
     expect(await tipos(x)).toEqual(["estoque.emergencia", "estoque.esgotado"]);
     const [z] = await avisosDe(x, "estoque.esgotado");
-    expect(z).toMatchObject({ prioridade: "urgente", para_cargos: ["gerente_geral", "cozinheira"] });
+    expect(z).toMatchObject({ prioridade: "urgente", para_cargos: ["gerente_geral", "gerente", "cozinheira"] });
     // Vai também para a cozinheira: o `dados` não leva quantidades nem linhas.
     expect(Object.keys(z!.dados).sort()).toEqual(DADOS_CEGOS);
     expect(z!.dados).toMatchObject({ itemId: await itemDe(x), area: "cozinha", estado: "esgotado", movimentoId: expect.any(String) });
@@ -222,7 +222,7 @@ describe("emergência e esgotado (critério 6)", () => {
 });
 
 describe("uso do guardado e abastecimento (critérios 2 e 5a)", () => {
-  it("primeira venda que usa o guardado: um urgente aos gerentes gerais e 'trazer do guardado' a quem cuida; as seguintes não repetem", async () => {
+  it("primeira venda que usa o guardado: um urgente à gerência e 'trazer do guardado' a quem cuida; as seguintes não repetem", async () => {
     const x = await ingrediente("Molho");
     await entrada(x, "6", "em_uso");
     await entrada(x, "40", "guardado");
@@ -231,7 +231,7 @@ describe("uso do guardado e abastecimento (critérios 2 e 5a)", () => {
     expect(await estado(x)).toMatchObject({ em_uso: 0, guardado: 36, quantidade: 36, usando_guardado: true, abastecer: true });
     expect(await tipos(x)).toEqual(["estoque.usando_guardado", "estoque.abastecer"]);
     const [g] = await avisosDe(x, "estoque.usando_guardado");
-    expect(g).toMatchObject({ prioridade: "urgente", para_cargos: ["gerente_geral"] });
+    expect(g).toMatchObject({ prioridade: "urgente", para_cargos: ["gerente_geral", "gerente"] });
     expect(g!.texto).toMatch(/Começou a usar o estoque guardado de .*: restam 36 g no guardado/);
     const [ab] = await avisosDe(x, "estoque.abastecer");
     expect(ab).toMatchObject({ prioridade: "normal", para_cargos: ["cozinheira"] });
@@ -480,7 +480,7 @@ describe("virada do dia: lote que vence sem movimento", () => {
     await reavaliarReposicao(db, { agora: amanha });
     expect(await estado(x)).toMatchObject({ situacao: "emergencia", quantidade: 100, guardado: 0 });
     const [a] = await avisosDe(x);
-    expect(a).toMatchObject({ tipo: "estoque.emergencia", prioridade: "urgente", para_cargos: ["gerente_geral"] });
+    expect(a).toMatchObject({ tipo: "estoque.emergencia", prioridade: "urgente", para_cargos: ["gerente_geral", "gerente"] });
     expect(a!.dados).toMatchObject({ quantidade: "100", movimentoId: null });
     await reavaliarReposicao(db, { agora: amanha });
     expect(await tipos(x)).toEqual(["estoque.emergencia"]);

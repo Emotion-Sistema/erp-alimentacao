@@ -73,7 +73,7 @@ async function pedidoEnviado(preco: number) {
 beforeAll(async () => {
   db = bancoDeTeste();
   await prepararDados(db);
-  gerente = await atorDoCargo(db, "gerente_geral");
+  gerente = await atorDoCargo(db, "gerente");
   dono = await atorDoCargo(db, "dono");
   atendente = await atorDoCargo(db, "atendente");
   await criarUsuario(db, gerente, { nome: `Sup func ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
@@ -210,9 +210,10 @@ describe("revisão da parte 4", () => {
     await aplicarDescontoFuncionario(db, caixa, { pedidoId: p2, identificacao: ana, chave: ch() });
     expect((await erroDe(aplicarDesconto(db, caixa, { pedidoId: p2, tipo: "porcento", porcento: 5, motivo: "Promo", autorizacao: sup, chave: ch() }))).message).toMatch(/vale o maior/);
     expect((await calcularConta(db, p2)).totalCentavos).toBe(3400);
-    // Dono: só a senha não basta.
+    // Sócios: só a senha não basta (o sócio gerente também, decisão 0041).
     const p3 = await pedidoEnviado(1000);
-    expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId: p3, identificacao: { login: "dono", senha: SENHA_DE_TESTE }, chave: ch() }))).message).toMatch(/Dono e administrador/);
+    expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId: p3, identificacao: { login: "dono", senha: SENHA_DE_TESTE }, chave: ch() }))).message).toMatch(/Sócios e administrador/);
+    expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId: p3, identificacao: { login: "gerente.geral", senha: SENHA_DE_TESTE }, chave: ch() }))).message).toMatch(/Sócios e administrador/);
     // Ativo sem cargo: não vale.
     const semCargo = `func.semcargo.${sufixo}`;
     const u = await criarUsuario(db, gerente, { nome: `Sem cargo ${sufixo}`, login: semCargo, senha: SENHA_DE_TESTE, cargo: "atendente" });

@@ -34,7 +34,7 @@ test.describe("fundo sempre claro", () => {
       ),
     ).toBe(true);
 
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     await page.goto("/cadastros");
     await expect(page.getByTestId("ingrediente-Ovo")).toBeVisible();
     expect(await fundo()).toBe("rgb(253, 248, 240)");
@@ -54,7 +54,7 @@ test.describe("resumos organizados", () => {
   test("ingrediente vira cartão com rótulos, selo da área e chips; sem ponto do meio", async ({
     page,
   }) => {
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     await page.goto("/cadastros");
     const ovo = page.getByTestId("ingrediente-Ovo");
     await expect(
@@ -87,7 +87,7 @@ test.describe("resumos organizados", () => {
   test("fornecedor completo para o gerente; a cozinheira vê só nome, prazo e situação", async ({
     page,
   }) => {
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     const r = await page.request.post("/api/cadastros/fornecedores", {
       data: {
         nome: "Distribuidora Aurora (tela)",
@@ -144,7 +144,7 @@ test.describe("resumos organizados", () => {
   ] as const) {
     test(`sem estouro de largura em ${largura}px`, async ({ page }) => {
       await page.setViewportSize({ width: largura, height: altura });
-      await entrar(page, "gerente.geral");
+      await entrar(page, "gerente");
       for (const caminho of [
         "/cadastros",
         "/cadastros/fornecedores",

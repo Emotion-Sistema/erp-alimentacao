@@ -197,7 +197,7 @@ describe("entrega à produção (RC-01 critério 5)", () => {
     expect(new Set(linhas.map((l) => l.aviso_id)).size).toBe(1);
     const aviso = await db.selectFrom("aviso").selectAll().where("id", "=", linhas[0]!.aviso_id).executeTakeFirstOrThrow();
     expect(aviso).toMatchObject({ tipo: TIPO_DO_ALERTA, prioridade: "urgente", natureza: "operacional", unidade_id: gerente.unidadeId });
-    expect([...aviso.para_cargos].sort()).toEqual(["gerente_geral", "supervisor"]);
+    expect([...aviso.para_cargos].sort()).toEqual(["gerente", "gerente_geral", "supervisor"]);
     expect(aviso.texto).toMatch(/não cheg(ou|aram) à tela da produção/);
     // De novo: não alerta outra vez os mesmos tickets.
     await repetirEAlertar(db, { agora: mais(ultimo, ALERTAR_DEPOIS_S + 120) });

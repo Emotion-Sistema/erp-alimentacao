@@ -32,7 +32,7 @@ async function quantosComNome(
 test("gerente vê os produtos por categoria, cria, edita o preço, desativa e desfaz", async ({
   page,
 }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
   await expect(
     page.getByRole("heading", { name: "Produtos", level: 1 }),
@@ -309,7 +309,7 @@ test("supervisor vê os produtos só para ler", async ({ page }) => {
 
 test("celular (390 px): lista e janela sem estouro", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
   await expect(page.getByTestId("categoria-Hambúrgueres")).toBeVisible();
   await semEstouroDeLargura(page);
@@ -325,7 +325,7 @@ test("celular (390 px): lista e janela sem estouro", async ({ page }) => {
 });
 
 test("filtro por categoria e busca (visual Balcão): escondem sem mudar o lugar na categoria", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
   const cafeteria = page.getByTestId("categoria-Cafeteria");
   const pao = cafeteria.getByTestId("produto-Pão de queijo");

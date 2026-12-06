@@ -374,7 +374,7 @@ test.describe("telas internas do administrador", () => {
 
 // Estoque (E09, decisão 0027): painel, detalhe do item, contagem, compras, saldo inicial e relatórios.
 // Em ordem: a entrada de mercadoria cria os dois lotes que o detalhe e a correção de custo usam.
-test.describe("telas do estoque (gerente geral)", () => {
+test.describe("telas do estoque (gerente)", () => {
   test.describe.configure({ mode: "serial" });
   const SUFIXO = Math.random().toString(36).slice(2, 9).replace(/[0-9]/g, (c) => "qrstuvwxyz"[Number(c)]!);
   const ITEM = `Cebola ajuda ${SUFIXO}`;
@@ -385,7 +385,7 @@ test.describe("telas do estoque (gerente geral)", () => {
   });
 
   test.beforeEach(async ({ page }) => {
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
   });
 
   test("compras: entrada de mercadoria (dois itens), lista e correção de custo", async ({ page }) => {

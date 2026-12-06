@@ -11,7 +11,7 @@ export const T = {
     intro:
       "Quando a casa vende, em cada canal. A semana da loja vale para tudo; o delivery e cada categoria podem ter um horário menor. Feriado e evento entram como data especial. A pausa tira de venda na hora.",
     carregando: "Carregando os horários...",
-    soLer: "Só o gerente geral, o dono e o administrador mudam horários.",
+    soLer: "Só os sócios, o administrador e o gerente mudam horários.",
   },
   agora: {
     titulo: "Agora",

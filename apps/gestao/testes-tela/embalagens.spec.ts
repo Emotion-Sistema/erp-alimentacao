@@ -19,7 +19,7 @@ async function abrirAba(page: Page) {
 const corredor = (page: Page, titulo: RegExp) => page.locator("section.emb-corredor").filter({ has: page.getByRole("button", { name: titulo }) });
 
 test("aba: corredores recolhíveis por tipo, cartões com selo do fornecedor e de uso", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirAba(page);
   await expect(page.getByRole("heading", { name: "Embalagens", level: 1 })).toBeVisible();
   const sacos = page.getByRole("button", { name: /^Sacos \(\d+\)$/ });
@@ -38,7 +38,7 @@ test("aba: corredores recolhíveis por tipo, cartões com selo do fornecedor e d
 });
 
 test("aba: busca instantânea com realce, filtros em chips com contadores e estado vazio", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirAba(page);
   const total = Number(/(\d+) embalagens no catálogo/.exec((await page.getByTestId("contagem-do-catalogo").textContent()) ?? "")![1]);
   const busca = page.getByLabel("Procurar embalagem");
@@ -68,7 +68,7 @@ test("aba: busca instantânea com realce, filtros em chips com contadores e esta
 });
 
 test("aba: criar com fornecedor pela busca vazia, aviso de repetido na hora e editar", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirAba(page);
   await page.getByLabel("Procurar embalagem").fill("saco 30 kg");
   await page.getByRole("button", { name: 'Criar "saco 30 kg"' }).click();
@@ -119,7 +119,7 @@ test("aba: criar com fornecedor pela busca vazia, aviso de repetido na hora e ed
 });
 
 test("aba: modelo em uso mostra os ingredientes e trava tipo e tamanho (o servidor também)", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   // Liga o Pacote 1 kg ao Açúcar pelo catálogo (a mesma rota que a tela usa).
   const lista = (await (await page.request.get("/api/cadastros/ingredientes")).json()) as { ingredientes: { id: number; nome: string }[] };
   const acucar = lista.ingredientes.find((i) => i.nome === "Açúcar")!;
@@ -152,7 +152,7 @@ test("aba: modelo em uso mostra os ingredientes e trava tipo e tamanho (o servid
 });
 
 test("aba: desativar com Desfazer, desativadas à parte e Reativar; nada se apaga", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirAba(page);
   await page.getByRole("button", { name: "Desativar Balde 2 kg" }).click();
   const aviso = page.getByTestId("aviso-rapido");
@@ -180,7 +180,7 @@ test("aba: desativar com Desfazer, desativadas à parte e Reativar; nada se apag
 
 test("aba: atalhos do teclado (/, N, Esc) e movimento reduzido", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirAba(page);
   await page.locator("body").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("/");
@@ -206,7 +206,7 @@ test("aba: atalhos do teclado (/, N, Esc) e movimento reduzido", async ({ page }
 for (const largura of [390, 768]) {
   test(`aba e painel cabem em ${largura}px`, async ({ page }) => {
     await page.setViewportSize({ width: largura, height: 844 });
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     await abrirAba(page);
     // No celular os corredores começam fechados (lista curta); no tablet, abertos.
     await expect(page.getByTestId("corredores").getByRole("button", { name: /^Sacos/ })).toHaveAttribute("aria-expanded", largura === 390 ? "false" : "true");
@@ -246,7 +246,7 @@ test("cozinheira vê o catálogo, mas não cria, não edita e o servidor recusa"
 });
 
 test("ingrediente novo: bloco recolhido, padrão do fornecedor no topo, escolher várias e a conta ao vivo", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros");
   await abrirAdicionar(page, "Comum");
   await page.getByRole("combobox", { name: "Nome" }).fill("Arroz (tela embalagens)");
@@ -307,7 +307,7 @@ test("ingrediente novo: bloco recolhido, padrão do fornecedor no topo, escolher
 });
 
 test("ingrediente existente: 'Criar nova embalagem' no bloco grava no catálogo, já marca e liga pelo modeloId", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros");
   await page.getByRole("button", { name: "Editar Arroz (tela embalagens)", exact: true }).click();
   const bloco = page.getByTestId("bloco-embalagens");
@@ -351,7 +351,7 @@ test("ingrediente existente: 'Criar nova embalagem' no bloco grava no catálogo,
 });
 
 test("lista: 'Adicionar embalagem' abre o ingrediente com o bloco já aberto", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros");
   await abrirAdicionar(page, "Comum");
   await page.getByRole("combobox", { name: "Nome" }).fill("Sal grosso (tela embalagens)");
@@ -373,7 +373,7 @@ test.describe("capturas", () => {
     test(`capturas ${largura}`, async ({ browser }) => {
       const contexto = await browser.newContext({ viewport: { width: largura, height: largura === 390 ? 844 : 900 }, deviceScaleFactor: 2, locale: "pt-BR", baseURL: URL_GESTAO });
       const page = await contexto.newPage();
-      await entrar(page, "gerente.geral");
+      await entrar(page, "gerente");
       await abrirAba(page);
       await salvar(page, `aba-${largura}`, true);
       if (largura === 1280) {

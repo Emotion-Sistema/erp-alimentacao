@@ -313,7 +313,7 @@ function JanelaDoFechamento({ sessaoId, aoFechar, aoConferir }: { sessaoId: numb
               </div>
             </form>
           ) : (
-            r.situacao === "para_conferir" && <p>Este fechamento espera a conferência do gerente geral, do dono ou do administrador (nunca de quem fechou).</p>
+            r.situacao === "para_conferir" && <p>Este fechamento espera a conferência de um sócio, do administrador ou do gerente (nunca de quem fechou).</p>
           )}
         </div>
       )}

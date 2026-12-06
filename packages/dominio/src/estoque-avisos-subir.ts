@@ -5,7 +5,8 @@
  * Roda no worker a cada poucos minutos. Um aviso urgente de reposição (emergência, esgotou, começou a
  * usar o guardado) que, passado `MINUTOS_PARA_SUBIR` desde que nasceu, ainda vale (turno) e não foi
  * visto por ninguém, vira um aviso novo, urgente, para o superior de quem devia ter visto:
- * cozinheira, auxiliar e supervisor -> gerente geral; gerente geral -> dono.
+ * cozinheira, auxiliar e supervisor -> sócio gerente e gerente; gerente -> sócio gerente; sócio gerente -> sócio
+ * investidor (decisão 0041).
  * Só sobe se o problema continua (o item segue em emergência ou esgotado; segue usando o guardado),
  * no máximo um por item e área, e não sobe se um aviso mais novo do mesmo item já foi visto. Cada aviso sobe
  * uma vez só (tabela `aviso_subida`, chave primária), mesmo com duas execuções ao mesmo tempo.
@@ -19,19 +20,19 @@ import { CARGOS, type Cargo } from "./permissoes";
 export const MINUTOS_PARA_SUBIR = 15;
 
 /** De quem para quem sobe. Quem não está aqui não tem superior (o aviso não sobe). */
-const SUPERIOR: Partial<Record<Cargo, Cargo>> = {
-  cozinheira: "gerente_geral",
-  auxiliar_cozinha: "gerente_geral",
-  supervisor: "gerente_geral",
-  gerente_geral: "dono",
+const SUPERIOR: Partial<Record<Cargo, readonly Cargo[]>> = {
+  cozinheira: ["gerente_geral", "gerente"],
+  auxiliar_cozinha: ["gerente_geral", "gerente"],
+  supervisor: ["gerente_geral", "gerente"],
+  gerente: ["gerente_geral"],
+  gerente_geral: ["dono"],
 };
 
 /** Superiores de uma lista de cargos, sem os que já recebiam o aviso, na ordem dos cargos. */
 export function superioresDe(cargos: readonly string[]): Cargo[] {
   const s = new Set<Cargo>();
   for (const c of cargos) {
-    const sup = SUPERIOR[c as Cargo];
-    if (sup && !cargos.includes(sup)) s.add(sup);
+    for (const sup of SUPERIOR[c as Cargo] ?? []) if (!cargos.includes(sup)) s.add(sup);
   }
   return CARGOS.filter((c) => s.has(c));
 }

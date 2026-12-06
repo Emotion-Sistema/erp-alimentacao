@@ -298,7 +298,7 @@ export function partesPorPagador(
 
 // ---------------------------------------------------------------- funcionário (parte 4; RC-13 §3a)
 
-/** Regra real da casa (18/11/2026): 15% para todo funcionário. Dono e administrador mudam. */
+/** Regra real da casa (18/11/2026): 15% para todo funcionário. Sócios e administrador mudam. */
 export const DESCONTO_FUNCIONARIO_PADRAO = 15;
 
 export type LancamentoDaContaDoFuncionario =
@@ -423,7 +423,7 @@ export type ResultadoDaSurpresa = { sessaoId: number; contadoCentavos: number; e
 /** Minutos sem mexer até a tela do caixa bloquear (RC-13 §6; hipótese, E18 parte 4). */
 export const MINUTOS_PARA_BLOQUEAR_O_CAIXA = 5;
 
-/** Resumo do caixa num dia (E18 parte 4): para o gerente e o dono. */
+/** Resumo do caixa num dia (E18 parte 4): para a gerência e os sócios. */
 export type ResumoDoDia = {
   dia: string;
   recebido: TotalPorForma[];

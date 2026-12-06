@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { avisoNaTela, entrar, janelaNoCentro, janelaSemEstouro, loginDoCargo, nomesDoMenu, semEstouroDeLargura, sql } from "./ajudas";
 
-// Base do Clube E-MOTION na gestão (RC-21 seção 2, decisão 0024): o gerente geral muda o percentual
+// Base do Clube E-MOTION na gestão (RC-21 seção 2, decisão 0024): o gerente muda o percentual
 // e vê a prévia; marca só uma categoria; cria e desativa um prêmio; liga um presente com produto
 // grátis; agenda uma campanha numa terça às 15h da semana que vem, edita e cancela com motivo;
 // segunda-feira (casa fechada) é recusada com a mensagem do servidor; atendente e supervisor não veem
@@ -60,8 +60,8 @@ test.beforeAll(() => {
   sql(`UPDATE horario_unidade_data SET ativo = false WHERE ativo`);
 });
 
-test("gerente geral muda o percentual e vê a prévia", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+test("gerente muda o percentual e vê a prévia", async ({ page }) => {
+  await entrar(page, "gerente");
   await page.goto("/gestao");
   expect(await nomesDoMenu(page)).toContain("Clube E-MOTION");
   await page.goto("/clube");
@@ -103,7 +103,7 @@ test("gerente geral muda o percentual e vê a prévia", async ({ page }) => {
 });
 
 test("marca só uma categoria e muda o horário de um dia", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/clube");
   const cafeteria = (await painel(page)).categorias.find((c) => c.nome === "Cafeteria" && c.ativo)!;
   expect(cafeteria).toBeTruthy();
@@ -149,7 +149,7 @@ test("marca só uma categoria e muda o horário de um dia", async ({ page }) => 
 });
 
 test("cria e desativa um prêmio", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/clube");
   await abrirAba(page, "Pontos e prêmios");
   await expect(page.getByTestId("frase-dos-pontos")).toHaveText("R$ 25,90 pago = 25 pontos");
@@ -190,7 +190,7 @@ test("cria e desativa um prêmio", async ({ page }) => {
 });
 
 test("liga um presente com produto grátis", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/clube");
   await abrirAba(page, "Presentes");
   const cartao = page.getByTestId("presente-aniversario");
@@ -216,7 +216,7 @@ test("liga um presente com produto grátis", async ({ page }) => {
 });
 
 test("agenda uma campanha na terça às 15h, edita e cancela com motivo; segunda é recusada", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/clube");
   await abrirAba(page, "Campanhas");
   await expect(page.getByTestId("aviso-das-campanhas")).toHaveText(
@@ -309,7 +309,7 @@ test.describe("celular", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("todas as abas e a janela da campanha sem rolagem de lado", async ({ page }) => {
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     await page.goto("/clube");
     await expect(page.getByTestId("aba-desconto")).toBeVisible();
     await semEstouroDeLargura(page);

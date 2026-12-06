@@ -23,7 +23,7 @@ import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { MESAS_DA_LOJA } from "./mesas";
 import { Fracao } from "./fichas-comum";
 import { consumoDaFicha } from "./fichas";
-import { pode } from "./permissoes";
+import { exigeSegundoFator, pode } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
 
@@ -427,16 +427,18 @@ async function jaEnviada(db: Banco, quem: Ator & { unidadeId: number }, d: z.inf
 }
 
 /**
- * Quem libera venda sem saldo (decisão do responsável, 03/12/2026): supervisor ou gerente geral.
- * Dono e administrador entram com segundo fator; a liberação só com a senha não vale para eles.
+ * Quem libera venda sem saldo e aprova as autorizações do caixa (decisão do responsável, 03/12/2026):
+ * supervisor ou gerência (sócio gerente e gerente, decisão 0041).
  */
-export const CARGOS_QUE_LIBERAM = ["supervisor", "gerente_geral"] as const;
+export const CARGOS_QUE_LIBERAM = ["supervisor", "gerente_geral", "gerente"] as const;
 
 /**
  * Quem libera a venda sem saldo digita login e senha (mesmo controle de tentativas do login) e tem de
- * ter, na unidade do pedido, cargo vigente de supervisor ou gerente geral. Pode ser a própria pessoa
- * que lança, se tiver o cargo: digita a senha do mesmo jeito. Toda tentativa fica na auditoria com
- * quem pediu e qual rodada.
+ * ter, na unidade do pedido, cargo vigente de supervisor, sócio gerente ou gerente. Pode ser a própria
+ * pessoa que lança, se tiver o cargo: digita a senha do mesmo jeito. Quem tem cargo com segundo fator
+ * (sócios e administrador, decisão 0041) só libera na própria sessão, já com o segundo fator confirmado:
+ * no aparelho de outra pessoa a senha sozinha não vale. Toda tentativa fica na auditoria com quem pediu
+ * e qual rodada.
  */
 async function conferirQuemLibera(
   db: Banco,
@@ -452,19 +454,26 @@ async function conferirQuemLibera(
     if (e instanceof ErroDeRegra && e.codigo === "nao_autenticado") throw new ErroDeRegra("sem_permissao", "Login ou senha de quem libera incorretos.");
     throw e;
   }
-  const cargo = (await cargosVigentes(db, u.id)).find((c) => c.unidadeId === quem.unidadeId && (CARGOS_QUE_LIBERAM as readonly string[]).includes(c.cargo));
-  if (!cargo) {
+  const vigentes = await cargosVigentes(db, u.id);
+  const cargo = vigentes.find((c) => c.unidadeId === quem.unidadeId && (CARGOS_QUE_LIBERAM as readonly string[]).includes(c.cargo));
+  const recusar = async (motivo: string, mensagem: string): Promise<never> => {
     await auditar(db, {
       usuarioId: u.id,
       acao: "caixa.autorizar",
       resultado: "recusado",
       alvoTipo: "pedido_rodada",
       alvoId: d.rodadaId,
-      detalhes: { motivo: "sem_cargo", ...contexto },
+      detalhes: { motivo, ...contexto },
       ip: quem.ip,
     });
-    throw new ErroDeRegra("sem_permissao", "Só o supervisor ou o gerente desta loja libera venda sem saldo.");
-  }
+    throw new ErroDeRegra("sem_permissao", mensagem);
+  };
+  if (!cargo) return recusar("sem_cargo", "Só o supervisor ou o gerente desta loja libera venda sem saldo.");
+  // Decisão 0041: para quem tem segundo fator, a senha só vale na própria sessão, com o segundo fator
+  // confirmado (a sessão guarda isso). Assim a senha nunca substitui o segundo fator.
+  const naPropriaSessao = u.id === quem.usuarioId && quem.segundoFator === "ok";
+  if (exigeSegundoFator(vigentes.map((c) => c.cargo)) && !naPropriaSessao)
+    return recusar("segundo_fator", "Quem entra com segundo fator (sócios e administrador) só libera no próprio aparelho, com o login dele. Chame o supervisor ou o gerente.");
   return { id: u.id, nome: u.nome, cargo: cargo.cargo };
 }
 

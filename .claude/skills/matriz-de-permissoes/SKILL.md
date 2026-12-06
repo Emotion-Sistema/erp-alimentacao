@@ -20,7 +20,7 @@ Fonte única: `packages/dominio/src/permissoes.ts`. Decisão: `docs/decisoes/001
 2. Mude a tabela `ESPERADO` em `packages/dominio/testes/matriz.teste.ts` (escrita à parte de
    propósito: duas mudanças conscientes).
 3. Atualize a tabela da decisão 0011 (ou crie decisão nova se mudar regra do RC-12).
-4. Nunca dê ação de `ACOES_FINANCEIRAS` a caixa ou gerente geral; nunca tire
+4. Nunca dê ação de `ACOES_FINANCEIRAS` a caixa ou gerente (o que não é sócio; decisão 0041); nunca tire
    `pagamento.marcar_pago` da exclusividade do caixa (regras inegociáveis).
 5. Mudança que o responsável não pediu: registre como hipótese e pergunte.
 

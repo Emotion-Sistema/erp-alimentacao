@@ -4,8 +4,8 @@ import { abrirAdicionar, entrar, semEstouroDeLargura } from "./ajudas";
 test.use({ viewport: { width: 390, height: 844 } });
 test.describe.configure({ mode: "serial" });
 
-test("gerente geral cria um ingrediente com conversão e vê '1 caixa = 30 un'", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+test("gerente cria um ingrediente com conversão e vê '1 caixa = 30 un'", async ({ page }) => {
+  await entrar(page, "gerente");
   await page.goto("/cadastros");
   await expect(page.getByRole("heading", { name: "Ingredientes", level: 1 })).toBeVisible();
   // Os ingredientes fictícios da semente aparecem e a dica das unidades que convertem sozinhas também.
@@ -57,7 +57,7 @@ test("gerente geral cria um ingrediente com conversão e vê '1 caixa = 30 un'",
 });
 
 test("Farinha em Quilos (kg): a lista mostra kg, a embalagem 'saco 25 kg' mostra 25 kg, e editar só oferece kg e g", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros");
   await abrirAdicionar(page, "Comum");
   await page.getByLabel("Nome", { exact: true }).fill("Farinha (tela kg)");
@@ -81,8 +81,8 @@ test("Farinha em Quilos (kg): a lista mostra kg, a embalagem 'saco 25 kg' mostra
   await expect(item).not.toContainText("25.000 g");
 });
 
-test("gerente geral busca, filtra e desativa um ingrediente", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+test("gerente busca, filtra e desativa um ingrediente", async ({ page }) => {
+  await entrar(page, "gerente");
   await page.goto("/cadastros");
   await page.getByLabel("Buscar por nome").fill("caipira");
   await expect(page.getByTestId("lista-ingredientes").locator("> li")).toHaveCount(1);
@@ -99,8 +99,8 @@ test("gerente geral busca, filtra e desativa um ingrediente", async ({ page }) =
   await expect(page.getByTestId("ingrediente-Ovo caipira (tela)")).toContainText("Inativo");
 });
 
-test("gerente geral cria um fornecedor e o servidor recusa CNPJ inválido", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+test("gerente cria um fornecedor e o servidor recusa CNPJ inválido", async ({ page }) => {
+  await entrar(page, "gerente");
   await page.goto("/cadastros/fornecedores");
   await page.getByRole("button", { name: "Novo fornecedor" }).click();
   await page.getByLabel("Nome", { exact: true }).fill("Hortifruti da tela (fictício)");

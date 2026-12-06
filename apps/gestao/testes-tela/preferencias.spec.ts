@@ -9,7 +9,7 @@ const login = `pref.tela.${Date.now().toString(36)}`;
 
 test.beforeAll(async ({ browser }) => {
   const page = await browser.newPage();
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   const r = await page.request.post("/api/usuarios", {
     data: { nome: "Pessoa das preferências (teste)", login, senha: SENHA, cargo: "atendente" },
   });

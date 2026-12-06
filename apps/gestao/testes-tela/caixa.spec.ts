@@ -96,7 +96,7 @@ test("o gerente vê o fechamento com diferença, confere com justificativa e o s
   const { sessaoId } = (await fim.json()) as { sessaoId: number };
   await ctx.close();
 
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/fechamentos-do-caixa");
   const linha = page.getByTestId(`fechamento-${sessaoId}`);
   await expect(linha).toContainText("Para conferir");
@@ -125,7 +125,7 @@ test("o gerente vê o fechamento com diferença, confere com justificativa e o s
 });
 
 test("o gerente muda o limite da gaveta e a lista; tudo volta ao que era", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/ajustes-do-caixa");
   const limite = page.getByTestId("limite-gaveta");
   const antes = await limite.inputValue();
@@ -291,7 +291,7 @@ test("sem ninguém ao lado: o caixa pede a sangria pelo sistema e o gerente apro
 
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const gerente = await ctx.newPage();
-  await entrar(gerente, "gerente.geral");
+  await entrar(gerente, "gerente");
   await gerente.goto("/autorizacoes");
   const pedido = gerente.getByTestId("autorizacoes").locator("article", { hasText: "Sangria de R$ 12,00" }).first();
   await expect(pedido).toBeVisible();
@@ -316,7 +316,7 @@ test("contagem surpresa do gerente e passagem de caixa", async ({ page, browser 
     await caixa.reload();
   }
 
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/fechamentos-do-caixa");
   const abertos = page.getByTestId("caixas-abertos");
   await expect(abertos).toBeVisible();

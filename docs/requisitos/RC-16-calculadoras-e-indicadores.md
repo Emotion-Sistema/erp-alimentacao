@@ -30,8 +30,8 @@ prometido x realizado; itens esgotados e venda perdida; giro e dias de estoque;
 cancelamentos e descontos; desempenho por atendente e por canal.
 
 ## Quem vê
-Dono, Administrador e Financeiro: tudo. Gerente geral: o que usa só os **custos da área
-dele** (custo do prato, rendimento, mercadoria, escala de receita, desperdício, CMV em
+Sócio investidor, sócio gerente (decisão 0041), Administrador e Financeiro: tudo. Gerente (não sócio,
+código `gerente`): o que usa só os **custos da área dele** (custo do prato, rendimento, mercadoria, escala de receita, desperdício, CMV em
 valor da própria área); não vê CMV %, margem, ponto de equilíbrio nem nada que revele o
 faturamento da empresa. Supervisor e cozinha: rendimento, escala
 de receita, conversor e desperdício da própria área.

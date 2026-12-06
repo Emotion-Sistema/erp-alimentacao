@@ -64,7 +64,7 @@ async function abrir(quem: Ator, terminalId: number, fundo: Record<string, numbe
 beforeAll(async () => {
   db = bancoDeTeste();
   await prepararDados(db);
-  gerente = await atorDoCargo(db, "gerente_geral");
+  gerente = await atorDoCargo(db, "gerente");
   atendente = await atorDoCargo(db, "atendente");
   await criarUsuario(db, gerente, { nome: `Sup Cx ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
 });
@@ -137,8 +137,10 @@ describe("sangria e suprimento", () => {
     expect((await erroDe(mov({ autorizacao: { login: caixa.login, senha: SENHA_DE_TESTE } }))).message).toMatch(/outra pessoa/);
     const s = await mov({ autorizacao: sup });
     expect(s.sessao!.movimentos).toEqual([expect.objectContaining({ tipo: "sangria", motivo: "Gaveta cheia", autorizadoPor: `Sup Cx ${sufixo}` })]);
-    const sup2 = await lancarMovimentoDoCaixa(db, caixa, { tipo: "suprimento", valorCentavos: 2000, motivo: "Troco miúdo", autorizacao: { login: "gerente.geral", senha: SENHA_DE_TESTE }, chave: ch() });
+    const sup2 = await lancarMovimentoDoCaixa(db, caixa, { tipo: "suprimento", valorCentavos: 2000, motivo: "Troco miúdo", autorizacao: { login: "gerente", senha: SENHA_DE_TESTE }, chave: ch() });
     expect(sup2.sessao!.movimentos.map((m) => m.tipo)).toEqual(["sangria", "suprimento"]);
+    // O sócio gerente entra com segundo fator: só a senha dele não autoriza (decisão 0041); aprova pelo celular.
+    expect((await erroDe(mov({ autorizacao: { login: "gerente.geral", senha: SENHA_DE_TESTE } }))).message).toMatch(/segundo fator/);
     const rec = await sql<{ n: string }>`SELECT count(*)::text AS n FROM auditoria WHERE acao = 'caixa.autorizar' AND resultado = 'recusado' AND detalhes->>'pedidoPor' = ${String(caixa.usuarioId)}`.execute(db);
     expect(Number(rec.rows[0]!.n)).toBeGreaterThanOrEqual(2);
   });

@@ -118,7 +118,7 @@ export function AjustesDoCaixa() {
               />
               <Campo
                 rotulo="Tolerância do fechamento (R$)"
-                explicacao="Diferença entre o contado e o esperado que o sistema aceita sozinho. Acima dela, você e o dono recebem um alerta e o fechamento espera a sua conferência."
+                explicacao="Diferença entre o contado e o esperado que o sistema aceita sozinho. Acima dela, a gerência e os sócios recebem um alerta e o fechamento espera a sua conferência."
                 exemplo="2,00"
                 inputMode="decimal"
                 required

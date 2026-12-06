@@ -11,7 +11,7 @@ export const TC = {
     nenhuma: "Nenhuma categoria cadastrada.",
     desativadas: "Desativadas",
     desativadasExplicacao: "Não aparecem no cardápio. Nada foi apagado: dá para reativar.",
-    soLerHorario: "Só o gerente geral, o dono e o administrador mudam horários.",
+    soLerHorario: "Só os sócios, o administrador e o gerente mudam horários.",
   },
   cartao: {
     posicao: (n: number) => `${n}ª no cardápio`,

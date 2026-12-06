@@ -66,7 +66,7 @@ export function precisaAbastecer(emUso: bigint, guardado: bigint, abastecimento:
 }
 
 /** Quem compra (avisos de linha saudável, emergência e uso do guardado). */
-const COMPRAS: readonly Cargo[] = ["gerente_geral"];
+const COMPRAS: readonly Cargo[] = ["gerente_geral", "gerente"];
 
 /** Quem cuida da área (linha, contagem, abastecer), sem a gestão: cozinha = cozinheira; salão = supervisor. */
 export function quemCuidaDaArea(area: AreaEstoque): Cargo[] {

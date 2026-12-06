@@ -323,8 +323,8 @@ describe("Gestão → Empresas", () => {
       }
     }
     // Hoje (hipótese): dono, administrador e gerente geral; caixa e financeiro não.
-    expect(CARGOS.filter((c) => pode(c, "empresas.ver"))).toEqual(["dono", "administrador", "gerente_geral"]);
-    expect(CARGOS.filter((c) => pode(c, "empresas.gerenciar"))).toEqual(["dono", "administrador", "gerente_geral"]);
+    expect(CARGOS.filter((c) => pode(c, "empresas.ver"))).toEqual(["dono", "administrador", "gerente_geral", "gerente"]);
+    expect(CARGOS.filter((c) => pode(c, "empresas.gerenciar"))).toEqual(["dono", "administrador", "gerente_geral", "gerente"]);
   });
 
   it("mudar a situação cria linha nova com autor e hora; perdido exige motivo; o histórico fica inteiro; filtro por situação", async () => {

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { avisoNaTela, entrar, janelaNoCentro, janelaSemEstouro, nomesDoMenu, semEstouroDeLargura, sql } from "./ajudas";
 
-// Fichas técnicas (E08, migração 0019): o gerente geral cria um preparo da casa (rendimento digitado em
+// Fichas técnicas (E08, migração 0019): o gerente cria um preparo da casa (rendimento digitado em
 // kg), cria a ficha de um produto do cardápio usando o preparo, anota uma pendência (selo Incompleta),
 // vê o custo parcial e o % do preço; grava o custo de referência "R$ 45,90 por 1 kg" e o custo muda;
 // o limite do alerta põe a ficha em destaque; grava a versão 2 resolvendo a pendência, compara com a 1
@@ -54,7 +54,7 @@ async function porItem(janela: Locator, busca: string, nome: string, unidade: st
 const idDaUrl = (page: Page) => Number(/\/cadastros\/fichas\/(\d+)$/.exec(new URL(page.url()).pathname)![1]);
 
 test("gerente cria um preparo da casa com rendimento em kg", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros");
   expect(await nomesDoMenu(page)).toContain("Fichas técnicas");
   await page.goto("/cadastros/fichas");
@@ -94,7 +94,7 @@ test("gerente cria um preparo da casa com rendimento em kg", async ({ page }) =>
 });
 
 test("gerente cria a ficha do produto com o preparo e anota uma pendência", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/fichas");
   await abrirAba(page, /^No cardápio sem ficha/);
   await page.getByRole("button", { name: `Criar ficha de ${LANCHE}` }).click();
@@ -133,7 +133,7 @@ test("gerente cria a ficha do produto com o preparo e anota uma pendência", asy
 });
 
 test("custo de referência em R$ 45,90 por 1 kg muda o custo, e o limite põe a ficha em alerta", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/fichas?aba=custos");
   await expect(page.getByRole("tab", { name: "Custos" })).toHaveAttribute("aria-selected", "true");
   const linha = page.getByTestId(`preco-${CARNE}`);
@@ -193,7 +193,7 @@ test("custo de referência em R$ 45,90 por 1 kg muda o custo, e o limite põe a 
 });
 
 test("versão 2 resolve a pendência; comparar com a 1; versão para a cozinha em 2x", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto(`/cadastros/fichas/${idDoLanche}`);
   await page.getByRole("button", { name: "Editar receita" }).click();
   const janela = page.getByRole("dialog", { name: `Editar a receita de ${LANCHE}` });
@@ -249,7 +249,7 @@ test("versão 2 resolve a pendência; comparar com a 1; versão para a cozinha e
 });
 
 test("preparo em uso não desativa; a ficha do lanche desativa e reativa", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto(`/cadastros/fichas/${idDoPreparo}`);
   await page.getByRole("button", { name: "Desativar ficha" }).click();
   await expect(avisoNaTela(page)).toContainText("Este preparo está em uso");
@@ -320,7 +320,7 @@ test("importar fichas: modelo, conferir (criar, erro, ingrediente novo), gravar 
   ].join("\n");
   const arquivo = { name: "fichas-teste.csv", mimeType: "text/csv", buffer: Buffer.from(csv, "utf8") };
 
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/fichas");
   await page.getByRole("button", { name: "Importar fichas" }).click();
   const janela = page.getByRole("dialog", { name: "Importar fichas de uma planilha" });
@@ -389,7 +389,7 @@ test("importar fichas: corrigir a unidade de um item no painel, desfazer, baixar
   const cabecalho = "ficha;tipo;rende;unidade do rendimento;porcao;unidade da porcao;tempo (min);validade (dias);ingrediente;quantidade;unidade;opcional;medida caseira;observacao;pendencia;etapa";
   // A carne é contada em g; a planilha diz ml (erro na linha 2, coluna "unidade").
   const csv = [cabecalho, `${CALDO};preparo;1;l;;;30;2;${CARNE};250;ml;;;;;Cozinhar`, `;;;;;;;;${PAO};2;un;;;;;Servir`].join("\n");
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/fichas");
   await page.getByRole("button", { name: "Importar fichas" }).click();
   const janela = page.getByRole("dialog", { name: "Importar fichas de uma planilha" });
@@ -439,7 +439,7 @@ test("importar fichas: corrigir a unidade de um item no painel, desfazer, baixar
 
 test("celular (390 px): lista, ficha, editor e cozinha sem rolagem de lado", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/fichas");
   await expect(page.getByTestId(`ficha-${LANCHE}`)).toBeVisible();
   await semEstouroDeLargura(page);

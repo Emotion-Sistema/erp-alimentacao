@@ -10,7 +10,7 @@ test.use({ viewport: { width: 1280, height: 900 } });
 const NOME = `Salgados tela ${Math.random().toString(36).slice(2, 7)}`;
 
 test("gerente vê os tipos por área, cria um, edita a capacidade, desativa e desfaz", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/tipos-producao");
   await expect(page.getByRole("heading", { name: "Tipos de produção", level: 1 })).toBeVisible();
   await expect(page.getByText("Produto sem tipo não passa pela produção")).toBeVisible();
@@ -107,7 +107,7 @@ test("supervisor vê os tipos só para ler", async ({ page }) => {
 
 test("celular (390 px): lista e janela sem estouro", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/tipos-producao");
   await expect(page.getByTestId("area-cozinha")).toBeVisible();
   await semEstouroDeLargura(page);

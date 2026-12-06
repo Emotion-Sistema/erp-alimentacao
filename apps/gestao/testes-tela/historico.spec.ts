@@ -59,7 +59,7 @@ test("outro atendente não vê o pedido do colega", async ({ browser }) => {
 
 test("o gerente acha pelo número e pela mesa, abre a linha do tempo, imprime e baixa a planilha", async ({ browser }) => {
   const gerente = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true })).newPage();
-  await entrar(gerente, "gerente.geral");
+  await entrar(gerente, "gerente");
   await gerente.goto("/historico");
   await gerente.getByLabel("Número do pedido").fill(pedido);
   await gerente.getByRole("button", { name: "Buscar" }).click();

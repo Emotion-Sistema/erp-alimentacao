@@ -25,7 +25,7 @@ async function abrirRapido(page: Page) {
 }
 
 test("catálogo pronto: busca sem acento, marca 3, ajusta uma embalagem e grava", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirRapido(page);
   const busca = page.getByLabel("Procurar no catálogo");
 
@@ -77,7 +77,7 @@ test("catálogo pronto: busca sem acento, marca 3, ajusta uma embalagem e grava"
 });
 
 test("catálogo pronto: corredores recolhíveis, cartões selecionáveis e bandeja de selecionados", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirRapido(page);
 
   // Na primeira vez, todos os corredores começam fechados, com a quantidade de itens em selo.
@@ -119,7 +119,7 @@ test("catálogo pronto: corredores recolhíveis, cartões selecionáveis e bande
 });
 
 test("item marcado vem com a unidade sugerida já escolhida e a pessoa pode trocar (resposta de 19/11/2026)", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirRapido(page);
   await page.getByLabel("Corredor").selectOption("Hortifrúti");
   // Fruta não tem mais asterisco nem bloqueio: marca como qualquer outro item.
@@ -149,7 +149,7 @@ test("item marcado vem com a unidade sugerida já escolhida e a pessoa pode troc
 });
 
 test("catálogo pronto: marcar todos do corredor pula o que já existe; servidor recusa com a mensagem do item", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirRapido(page);
   await page.getByLabel("Corredor").selectOption("Laticínios e ovos");
   await page.getByRole("button", { name: "Marcar todos de Laticínios e ovos" }).click();
@@ -173,7 +173,7 @@ test("catálogo pronto: marcar todos do corredor pula o que já existe; servidor
 });
 
 test("colar uma lista: prévia verde, amarela e vermelha; corrige uma linha; grava só as prontas", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirRapido(page);
   await page.getByRole("tab", { name: "Colar uma lista" }).click();
   await expect(page.getByRole("button", { name: "Ler a lista" })).toBeDisabled();
@@ -217,7 +217,7 @@ test("colar uma lista: prévia verde, amarela e vermelha; corrige uma linha; gra
 });
 
 test("ao digitar o nome, sugere do catálogo (teclado e leitor de tela) e preenche unidade, área e embalagens", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros");
   await abrirAdicionar(page, "Comum");
   const nome = page.getByRole("combobox", { name: "Nome" });
@@ -260,7 +260,7 @@ test("ao digitar o nome, sugere do catálogo (teclado e leitor de tela) e preenc
 });
 
 test("sugestão escolhida com o dedo preenche unidade em ml e área da cafeteria", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros");
   await abrirAdicionar(page, "Comum");
   const nome = page.getByRole("combobox", { name: "Nome" });
@@ -277,7 +277,7 @@ test("sugestão escolhida com o dedo preenche unidade em ml e área da cafeteria
 });
 
 test("duplicar copia tudo, deixa o nome '(cópia)' selecionado e grava um novo", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros");
   await page.getByRole("button", { name: "Duplicar Farinha de trigo", exact: true }).click();
   const janela = page.getByRole("dialog", { name: "Adicionar ingrediente" });
@@ -302,7 +302,7 @@ test("duplicar copia tudo, deixa o nome '(cópia)' selecionado e grava um novo",
 });
 
 test("salvar e cadastrar o próximo: limpa, mantém área e unidade e volta o foco ao nome", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros");
   await abrirAdicionar(page, "Comum");
   const nome = page.getByRole("combobox", { name: "Nome" });
@@ -326,7 +326,7 @@ test("salvar e cadastrar o próximo: limpa, mantém área e unidade e volta o fo
 });
 
 test("fornecedores: máscaras de CPF, CNPJ e telefone enquanto digita", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/fornecedores");
   await page.getByRole("button", { name: "Novo fornecedor" }).click();
   const doc = page.getByLabel("CPF ou CNPJ");
@@ -372,7 +372,7 @@ async function interceptarCnpj(page: Page, resposta: { status: number; corpo: un
 
 test("fornecedores: buscar dados do CNPJ (sucesso), pergunta antes de trocar o que foi digitado, e grava com endereço", async ({ page }) => {
   const pedidos = await interceptarCnpj(page, { status: 200, corpo: DADOS_ATIVA });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/fornecedores");
   await page.getByRole("button", { name: "Novo fornecedor" }).click();
   const botao = page.getByRole("button", { name: "Buscar dados do CNPJ" });
@@ -425,7 +425,7 @@ test("fornecedores: buscar dados do CNPJ (sucesso), pergunta antes de trocar o q
 
 test("fornecedores: CNPJ que não está ATIVO aparece em alerta", async ({ page }) => {
   await interceptarCnpj(page, { status: 200, corpo: { ...DADOS_ATIVA, situacao: "BAIXADA", ativa: false, nomeFantasia: null } });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/fornecedores");
   await page.getByRole("button", { name: "Novo fornecedor" }).click();
   await page.getByLabel("CPF ou CNPJ").fill("11222333000181");
@@ -443,7 +443,7 @@ test("fornecedores: consulta do CNPJ fora do ar mostra a mensagem e a pessoa seg
     status: 409,
     corpo: { mensagem: "A consulta do CNPJ não respondeu agora. Preencha à mão ou tente de novo em instantes." },
   });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/fornecedores");
   await page.getByRole("button", { name: "Novo fornecedor" }).click();
   await page.getByLabel("CPF ou CNPJ").fill("11222333000181");
@@ -462,7 +462,7 @@ test("fornecedores: consulta do CNPJ fora do ar mostra a mensagem e a pessoa seg
 
 test("fornecedores: sem internet (rede caída) também mostra mensagem simples", async ({ page }) => {
   await page.route("**/api/cadastros/cnpj/*", (rota) => rota.abort("failed"));
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/fornecedores");
   await page.getByRole("button", { name: "Novo fornecedor" }).click();
   await page.getByLabel("CPF ou CNPJ").fill("11222333000181");
@@ -492,7 +492,7 @@ for (const tela of [
 ]) {
   test(`o cadastro rápido cabe na tela do ${tela.nome} (sem estouro de largura)`, async ({ page }) => {
     await page.setViewportSize({ width: tela.largura, height: tela.altura });
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     await abrirRapido(page);
     await page.getByLabel("Corredor").selectOption("Carnes e frios");
     await page.getByRole("button", { name: "Marcar todos de Carnes e frios" }).click();

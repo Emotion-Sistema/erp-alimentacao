@@ -756,7 +756,7 @@ async function conferirValidadeCurta(
       const lista = curtas.map((c) => `"${c.nome}" vence ${ddmm(c.validade)} (mínimo ${c.minimoDias} dias)`).join("; ");
       await criarAviso(trx, {
         unidadeId: u.id,
-        paraCargos: ["gerente_geral"],
+        paraCargos: ["gerente_geral", "gerente"],
         tipo: TIPO_DO_AVISO_DE_VALIDADE_CURTA,
         prioridade: "normal",
         texto: `Entrada com validade curta: ${lista}. Fale com o fornecedor.`,

@@ -6,7 +6,7 @@ o sistema não substitui o contador, **prepara e entrega a informação pronta**
 ## Ciclo completo
 | Etapa | O que o sistema faz |
 |---|---|
-| **Compra** | Pedido de compra feito pelo gerente geral -> recebimento conferido -> entra no estoque e vira **conta a pagar** com vencimento |
+| **Compra** | Pedido de compra feito pela gerência (sócio gerente ou gerente, decisão 0041) -> recebimento conferido -> entra no estoque e vira **conta a pagar** com vencimento |
 | **Contas a pagar** | Agenda, anexo do boleto ou nota, aprovação, baixa do pagamento com comprovante |
 | **Vendas e recebimentos** | Chegam sozinhos dos fechamentos de caixa (RC-13) e do delivery: por forma de pagamento, com taxas |
 | **Valores a receber** | Cartões, vales e iFood: previsto x recebido, taxas e prazos |
@@ -54,4 +54,5 @@ Formato de exportação para o sistema do escritório contábil: definir com ele
 2. Fechamento de caixa aprovado aparece no financeiro sem digitação.
 3. Totais do pacote contábil batem com os registros de origem (teste automático de soma).
 4. Pacote gerado duas vezes para o mesmo mês sem alteração é idêntico; com alteração, vira nova versão.
-5. Gerente geral, caixa e supervisor não acessam nenhuma tela ou dado do financeiro.
+5. Gerente (o que não é sócio, código `gerente`), caixa e supervisor não acessam nenhuma tela ou dado do
+   financeiro. Os dois sócios (investidor e gerente) acessam tudo (decisão 0041, 06/12/2026).

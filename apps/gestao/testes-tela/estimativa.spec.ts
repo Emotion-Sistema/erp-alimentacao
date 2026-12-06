@@ -12,7 +12,7 @@ test.afterAll(() => voltarHorarioDaLoja());
 test.use({ viewport: { width: 1280, height: 900 } });
 
 test("gerente ajusta a capacidade de um turno e os tempos da previsão; tudo volta ao que era", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/tipos-producao");
   const turnos = page.getByTestId("capacidade-por-turno");
   await expect(turnos.getByRole("heading", { name: "Capacidade em cada turno", level: 2 })).toBeVisible();
@@ -73,7 +73,7 @@ test("o atendente vê a fila antes de lançar e a previsão ao lançar e depois 
   await semEstouroDeLargura(page);
 
   const gerente = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
-  await entrar(gerente, "gerente.geral");
+  await entrar(gerente, "gerente");
   await gerente.goto("/producao");
   await expect(gerente.getByTestId("fila-por-tipo").getByRole("heading", { name: "Fila de agora" })).toBeVisible();
   await expect(gerente.getByTestId("fila-area-cafeteria")).toBeVisible();

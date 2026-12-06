@@ -33,7 +33,7 @@ test.beforeAll(() => {
 });
 
 test("gerente dá entrada pela nota e vê no painel e no detalhe", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/estoque/compras");
   await expect(page.getByRole("heading", { level: 1, name: "Compras do estoque" })).toBeVisible();
   // A primeira aba é "Para repor" (E10); a entrada fica na segunda.
@@ -101,7 +101,7 @@ test("gerente dá entrada pela nota e vê no painel e no detalhe", async ({ page
   await outra.getByRole("button", { name: "Gravar" }).click();
   await expect(outra.getByTestId("erro-do-lancamento")).toHaveText("Entre áreas, informe quem recebeu.");
   // Quem manda não recebe: o próprio gerente não aparece na lista.
-  await expect(outra.getByLabel("Quem recebe").locator("option", { hasText: "Teste gerente geral" })).toHaveCount(0);
+  await expect(outra.getByLabel("Quem recebe").locator("option", { hasText: /^Teste gerente$/ })).toHaveCount(0);
   await outra.getByLabel("Quem recebe").selectOption({ label: "Teste supervisor" });
   await capturar(page, "entre-areas", detalhe);
   await outra.getByRole("button", { name: "Gravar" }).click();
@@ -126,7 +126,7 @@ test("o supervisor da cafeteria confirma o que veio da cozinha", async ({ page }
   await expect(page.getByRole("heading", { level: 1, name: "Estoque do salão" })).toBeVisible();
   const bloco = page.getByTestId("a-receber");
   const linha = bloco.getByTestId(`receber-${TOMATE}`);
-  await expect(linha).toContainText("100 g de Alimentos da cozinha, mandado por Teste gerente geral");
+  await expect(linha).toContainText("100 g de Alimentos da cozinha, mandado por Teste gerente");
   await expect(linha).toContainText("Quem recebe: Teste supervisor.");
   // Enquanto não confirma, não é livre na cafeteria.
   await page.getByLabel("Buscar item").fill(TOMATE);
@@ -226,7 +226,7 @@ test("cozinheira conta às cegas e fecha: aparecem a diferença e o acerto", asy
 });
 
 test("relatórios: diferença da contagem e valor por área; planilha para baixar", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/estoque/custos");
   const difs = page.getByTestId("relatorio-diferencas");
   await expect(difs).toContainText(TOMATE);

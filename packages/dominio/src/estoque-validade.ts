@@ -154,9 +154,9 @@ export async function dinheiroEmRisco(db: Banco, ator: Ator | null, opcoes: { di
 
 // ---------------------------------------------------------------- D1 e D7: avisos por lote
 
-const GERENCIA: readonly Cargo[] = ["gerente_geral"];
+const GERENCIA: readonly Cargo[] = ["gerente_geral", "gerente"];
 
-/** Quem cuida da área; se ninguém cuida só dela, o gerente geral. */
+/** Quem cuida da área; se ninguém cuida só dela, a gerência (sócio gerente e gerente). */
 function daArea(area: AreaEstoque): Cargo[] {
   const c = quemCuidaDaArea(area);
   return c.length ? c : [...GERENCIA];

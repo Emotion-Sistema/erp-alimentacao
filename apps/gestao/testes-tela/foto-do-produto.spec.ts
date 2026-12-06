@@ -57,7 +57,7 @@ async function abrirEdicao(page: Page, nome: string) {
 }
 
 test("produto que já existe: escolher, trocar e tirar a foto", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   // O produto de teste é criado pela API (a criação pela tela já tem o teste dela).
   const cats = (await (await page.request.get("/api/cadastros/categorias")).json()) as { id: number; nome: string }[];
   const bebidas = cats.find((c) => c.nome === "Bebidas")!;
@@ -133,7 +133,7 @@ test("produto que já existe: escolher, trocar e tirar a foto", async ({ page })
 });
 
 test("produto novo: a foto escolhida antes vai depois de criar", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
   await page.getByRole("button", { name: "Novo produto" }).click();
   const janela = page.getByRole("dialog", { name: "Novo produto" });
@@ -154,7 +154,7 @@ test("produto novo: a foto escolhida antes vai depois de criar", async ({ page }
 });
 
 test("produto novo: se a foto falhar, o produto fica criado e dá para tentar de novo", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
   // A primeira tentativa de enviar a foto falha (servidor fora do ar, simulado só neste teste).
   let falhou = false;
@@ -209,7 +209,7 @@ test("quem só vê: a miniatura aparece e não há botões; o servidor recusa o 
 
 test("celular (390 px): foto na janela e no cartão sem estouro, botões grandes", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
   const cartao = page.getByTestId("categoria-Bebidas").getByTestId(`produto-${EXISTENTE}`);
   await expect(cartao.getByTestId("miniatura-do-produto")).toBeVisible();

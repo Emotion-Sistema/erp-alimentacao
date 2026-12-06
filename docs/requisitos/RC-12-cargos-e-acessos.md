@@ -6,9 +6,10 @@ pode fazer vem do cargo. Permissão é verificada no servidor em cada ação.
 ## Cargos
 | Cargo | Acesso | Responsabilidades |
 |---|---|---|
-| **Dono** | Tudo | — |
+| **Sócio investidor** (código `dono`) | Tudo, com segundo fator | — |
+| **Sócio gerente** (código `gerente_geral`; decisão 0041, 06/12/2026) | Tudo, igual ao sócio investidor, inclusive financeiro e configuração, com segundo fator | Gerencia a loja; **faz as compras** pedidas pelo estoque; aprova ajustes e exceções |
 | **Administrador** (responsável técnico) | Tudo, inclusive configuração | Suporte e manutenção |
-| **Gerente geral** | Tudo, **exceto financeiro** | Áreas do andar de baixo; **faz as compras** pedidas pelo estoque; aprova ajustes e exceções |
+| **Gerente** (código `gerente`; gerente que não é sócio; decisão 0041) | Tudo, **exceto financeiro** e configuração | Áreas do andar de baixo; **faz as compras** pedidas pelo estoque; aprova ajustes e exceções |
 | **Financeiro** | Financeiro completo | Da compra ao pagamento, conciliação e documentos para a contabilidade externa (RC-15) |
 | **Supervisor** | Atendimento, salão e funcionários de salão; cozinha **só para ver**; alterar e corrigir pedidos; estoque dos freezers de bebida do salão, da cafeteria e dos potes de sorvete (RC-11) | Turno do salão; autorizações do caixa e do atendimento |
 | **Atendente** | Atendimento: mesas, pedidos, acompanhamento, entrega; **altera pedido** (não cancela) | Lança o pedido e marca **Entregue**. Cada alteração feita por atendente avisa os supervisores e aparece para o gerente numa aba de alterações, com motivo (lançado errado ou cliente trocou) |
@@ -25,10 +26,10 @@ mais de um cargo, com o cargo ativo sempre visível na tela.
 ## Fronteiras que precisam ficar claras
 | Tema | Regra |
 |---|---|
-| **Gerente geral e dinheiro** | Vê os **custos da área dele** (compras, custo dos itens, perdas, custo do prato). **Não vê o faturamento da empresa**, nem saldo de contas, contas a pagar e receber, resultado, retiradas de sócios ou fechamentos consolidados (definido em 13/11/2026) |
+| **Gerente (não sócio) e dinheiro** | Vê os **custos da área dele** (compras, custo dos itens, perdas, custo do prato). **Não vê o faturamento da empresa**, nem saldo de contas, contas a pagar e receber, resultado, retiradas de sócios ou fechamentos consolidados (definido em 13/11/2026) |
 | **Supervisor e cozinha** | Não toca nas telas de produção. Para corrigir um pedido, ele **altera o pedido** no aplicativo de atendimento; a cozinha recebe a alteração destacada, com som (RC-10). Assim a produção continua sendo registrada só por quem produz |
 | **Caixa e financeiro** | O caixa vê a própria sessão e a movimentação do dia. O fechamento alimenta o financeiro automaticamente, sem o caixa ter acesso a ele |
-| **Estoque por área** | Cozinha: alimentos da cozinha. Supervisor: bebidas do salão, cafeteria e potes de sorvete. Cada um vê e movimenta só a sua área. Compras de todas: gerente geral |
+| **Estoque por área** | Cozinha: alimentos da cozinha. Supervisor: bebidas do salão, cafeteria e potes de sorvete. Cada um vê e movimenta só a sua área. Compras de todas: gerência (sócio gerente e gerente) |
 | **Entregue x Pago** | Atendente marca Entregue (o atendimento se encerra). Só o caixa marca Pago. Nada é apagado |
 
 ## Login na cozinha (tablets compartilhados)
@@ -59,7 +60,7 @@ Cozinheira e auxiliar usam a mesma tela; o cargo define os botões que aparecem.
 câmera do tablet, para entrar sem digitar. Avaliar depois de ver o uso real do código.
 
 ## Compras (definido em 14/11/2026)
-Gerente geral compra o que é de estoque (alimentos, bebidas). Financeiro compra o que não é de
+A gerência (sócio gerente e gerente) compra o que é de estoque (alimentos, bebidas). Financeiro compra o que não é de
 estoque de comida: material físico, utensílios, eletrodomésticos.
 
 ## Aparelhos
@@ -69,5 +70,5 @@ em aparelho cadastrado. Exceção a decidir: aparelho do motoboy (pendência 39)
 ## Critério de aceite
 Para cada cargo, a mesma lista de ações testada pela tela e chamando o servidor
 diretamente: o que não é do cargo é recusado e fica registrado. Caixa não acessa
-financeiro; gerente não acessa financeiro; supervisor não muda situação de produção;
+financeiro; gerente (não sócio) não acessa financeiro; os sócios acessam tudo; supervisor não muda situação de produção;
 motoboy só vê as próprias entregas; código errado três vezes bloqueia e avisa o supervisor.
