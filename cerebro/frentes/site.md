@@ -175,3 +175,10 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   CONFIRMADO = false). Revisor aprovou com ressalvas (foto sem limite, senha do papel trocada pelos testes, recálculo no
   laço do outbox, homologação); corrigidas no mesmo PR antes do merge. Hipóteses: mais pedidos em 30 dias (P1 diz
   semana), almoço 11h–15h, noite 18h, preço da loja, primeira unidade, selo "Imagem ilustrativa" em todas as fotos.
+- 06/12/2026: **Parte 2 juntada (PR 232)** e no ar na homologação (cardápio lido do cadastro; lá só existe a Tábua
+  de frios). **Parte 3 juntada (PR 233)**: `/para-empresas` (pacotes em abas, Bom saber, plano recorrente, salão com
+  lugares do mapa de mesas, Como funciona; sem preço, logos ou depoimentos), páginas de serviço para o Google,
+  formulário em 3 etapas sem JavaScript (limite, armadilha, idempotência, consentimento de lista conhecida, CNPJ, aviso
+  de data curta), migração 0053 (`registrar_orcamento` SECURITY DEFINER, papel `erp_site_orcamento`, EXECUTE tirado de
+  PUBLIC em todas as funções), Gestão → Empresas (situações com histórico), sino. Revisor reprovou 1x (mailto
+  injetável, funções liberadas para PUBLIC, dado pessoal no log) e aprovou. Próximo: E25.4 CMS base.
