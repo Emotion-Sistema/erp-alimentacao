@@ -341,7 +341,8 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.75rem;
   padding-block: clamp(1.375rem, 3vw, 2.125rem);
-  margin: 0;
+  /* Só em cima e embaixo: o "auto" dos lados vem do .site-in (centraliza com o resto da página). */
+  margin-block: 0;
 }
 .site-numeros > div {
   border-top: 2px solid var(--site-escuro-linha);

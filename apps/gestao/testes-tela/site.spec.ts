@@ -655,3 +655,12 @@ test.describe("Para empresas", () => {
     }
   });
 });
+
+test("tela larga: blocos do Início alinhados à mesma margem (números com a abertura)", async ({ page }) => {
+  await page.setViewportSize({ width: 2000, height: 1000 });
+  await page.goto(`${URL_SITE}/`);
+  const esquerda = async (sel: string) => (await page.locator(sel).first().boundingBox())!.x;
+  const abertura = await esquerda(".site-abre__grade");
+  expect(Math.abs((await esquerda(".site-numeros")) - abertura)).toBeLessThan(2);
+  expect(Math.abs((await esquerda(".site-historia")) - abertura)).toBeLessThan(2);
+});
