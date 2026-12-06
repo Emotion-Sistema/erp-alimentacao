@@ -151,3 +151,11 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   plano recorrente de café da manhã e almoço, "O salão para o seu evento" (60 pessoas, exclusivo à noite) e CNPJ
   opcional no formulário. Ficaram de fora o preço "a partir de" nos pacotes (decisão anterior: empresas sem preço) e a
   calculadora (depende de preço firme). Prazos e condições são exemplo, a definir pelo responsável.
+- 06/12/2026 (protótipo versão 20): responsável pediu a página inicial "mostrando a empresa", completa, com os
+  gatilhos para o cardápio. Nova ordem do Início: abertura escura com selo "Juiz de Fora · desde 2019", frase da casa,
+  aberto/fechado, botões "Ver cardápio e pedir" e "Conheça a casa", fotos do salão, balcão e brasa, e 4 números
+  (2019, nota 4,8, 60 lugares, 3 momentos); "Um dia na E-MOTION" (manhã e tarde, almoço, noite, cada um com foto,
+  horário, selo Agora no turno e link para a categoria do cardápio); "Agora na casa" (3 produtos do turno);
+  "Nossa história" com 3 valores (feito aqui, brasa de verdade, cara de casa); "Pedindo direto" com consulta de bairro;
+  Sorvetes 60 Sabores; Para empresas; avaliações; Instagram (6 fotos); Visite com WhatsApp. Saíram do Início o "Quem
+  faz" (fica em Quem somos) e o "Pedir de novo" (fica no Cardápio). Textos e números são exemplo.
