@@ -5,6 +5,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 ## Agora (para começar)
 
 - [ ] 👉 Confirmar os textos da casa para o site (E25, decisão 0040, 06/12/2026): endereço, horários, WhatsApp, e-mail, Instagram, ano de abertura, número de lugares, história e valores. Hoje estão provisórios em `apps/site/app/conteudo.ts`.
+- [ ] 👉 Pedir à franqueadora da Sorvetes 60 Sabores a autorização para usar o nome e o logo no site (RC-07 §9; decisão 0040). Sem ela, a seção sai antes de ir ao ar.
+- [ ] 👉 Confirmar as autorizações de imagem de quem aparece nas fotos do site (por exemplo, o braço tatuado em `evento-3`).
 - [ ] 👉 Testar o fechamento do caixa (E18) na homologação (05/12/2026): (1) como caixa, sangria com número de envelope e fechar contando R$ 20,00 a menos; (2) como gerente geral, ver o alerta, Gestão → Fechamentos do caixa → conferir com justificativa, e Gestão → Cofre → recontar o envelope; (3) caixa pede uma sangria "pelo celular" e o gerente aprova em Atendimento → Autorizações; (4) Fechamentos do caixa → Caixas abertos → Contagem surpresa; (5) deixar o caixa parado 5 minutos e ver o bloqueio.
 - [ ] 👉 Decidir (E18, decisão 0039 item 16): o gerente geral pode ver o valor das sangrias na auditoria e no relatório antes de recontar o envelope. Esconder até a recontagem, ou deixar como está?
 - [ ] 👉 Conferir (E18) as hipóteses: tolerância R$ 2,00; alertas (3 diferenças em 30 dias, 5 descontos/estornos no dia, estorno até 10 min, caixa aberto 12 h, conta pedida 30 min sem pagar); bloqueio com 5 min parado; autorização pelo celular vale 10 min e vai a supervisor e gerente.

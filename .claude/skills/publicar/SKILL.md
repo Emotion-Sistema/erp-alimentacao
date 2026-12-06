@@ -15,6 +15,8 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
 ## Se a mensagem começa com "Publique tudo"
 1. **Conferir:** CI verde na `main`; nenhuma migração destrutiva; backup recente do banco
    de produção; itens 👉 que travam a publicação resolvidos. Se algo falhar, pare e explique.
+   **Site (decisão 0040):** `pnpm --filter @erp/site build && pnpm --filter @erp/site conferir:producao` tem que passar
+   (nenhum endereço, telefone ou texto de exemplo no ar). Se falhar, não publique o site: peça ao responsável os dados reais.
 2. **Listar** em linguagem simples o que vai entrar no ar (diferença entre `producao` e `main`).
 3. **Publicar:** atualizar a branch `producao` com a `main` e enviar. O GitHub Actions
    faz a implantação no servidor com as credenciais guardadas no GitHub. Você nunca usa
