@@ -159,3 +159,10 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   "Nossa história" com 3 valores (feito aqui, brasa de verdade, cara de casa); "Pedindo direto" com consulta de bairro;
   Sorvetes 60 Sabores; Para empresas; avaliações; Instagram (6 fotos); Visite com WhatsApp. Saíram do Início o "Quem
   faz" (fica em Quem somos) e o "Pedir de novo" (fica no Cardápio). Textos e números são exemplo.
+- 06/12/2026: **"pode construir o site"**, E25 começou (decisão 0040). **Parte 1 juntada (PR 231)**: casca, Início
+  institucional, Quem somos, Visite, Perguntas, Privacidade, 404, sitemap, robots, prévia no WhatsApp, JSON-LD, letra
+  grande e alto contraste, CSP. Conteúdo provisório só em `apps/site/app/conteudo.ts` com `CONTEUDO_CONFIRMADO =
+  false`; `pnpm --filter @erp/site conferir:producao` barra a publicação enquanto houver exemplo (skill `publicar`).
+  Revisor reprovou 1x (alt de foto enganoso, privacidade prometendo medição, texto fixo fora do conteudo.ts) e aprovou.
+  Na homologação: https://site.187-53-114-38.sslip.io. Parte 2 (vitrine `erp_site`, cardápio, preço por página na
+  gestão) em construção.
