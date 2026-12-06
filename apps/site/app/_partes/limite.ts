@@ -27,12 +27,29 @@ export class LimitePorMinuto {
   private limpar(agora: number) {
     this.ultimaLimpeza = agora;
     for (const [k, j] of this.janelas) if (agora - j.inicio >= 60_000) this.janelas.delete(k);
-    // Ainda cheio (muitos endereços de uma vez): começa de novo em vez de crescer sem fim.
-    if (this.janelas.size > this.teto) this.janelas.clear();
+    // Ainda cheio (muitos endereços de uma vez): tira os mais antigos (o Map guarda a ordem de entrada),
+    // sem zerar a contagem de quem já está no limite.
+    for (const k of this.janelas.keys()) {
+      if (this.janelas.size <= this.teto) break;
+      this.janelas.delete(k);
+    }
   }
 }
 
 /** O endereço de quem pediu: o primeiro do X-Forwarded-For (o Caddy põe o de verdade) ou "local". */
+// Atenção: só é confiável porque o Caddy (sem `trusted_proxies`) troca o X-Forwarded-For de fora pelo IP
+// real e a porta do site não é publicada. Se puser Cloudflare ou outro proxy na frente, revise isto.
+// IPv6 conta pelo bloco /64 (uma pessoa tem um bloco inteiro e trocaria de endereço a cada pedido).
 export function enderecoDe(cabecalhos: Headers): string {
-  return cabecalhos.get("x-forwarded-for")?.split(",")[0]?.trim() || cabecalhos.get("x-real-ip") || "local";
+  const ip = cabecalhos.get("x-forwarded-for")?.split(",")[0]?.trim() || cabecalhos.get("x-real-ip") || "local";
+  return ip.includes(":") ? blocoV6(ip) : ip;
+}
+
+/** Os 4 primeiros grupos (/64) de um IPv6, já expandindo o "::". */
+export function blocoV6(ip: string): string {
+  const [esq = "", dir] = ip.toLowerCase().split("::");
+  const a = esq ? esq.split(":") : [];
+  const b = dir !== undefined && dir !== "" ? dir.split(":") : [];
+  const meio = dir !== undefined ? Array(Math.max(0, 8 - a.length - b.length)).fill("0") : [];
+  return [...a, ...meio, ...b].slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
 }

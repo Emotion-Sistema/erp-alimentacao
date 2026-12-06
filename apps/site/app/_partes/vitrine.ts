@@ -210,6 +210,9 @@ export async function lerFoto(produto: string, versao: string): Promise<FotoGuar
   if (!f || f.sha256.slice(0, 16) !== versao) return null;
   const nova = { conteudo: f.conteudo, versao };
   if (f.conteudo.length <= TETO_DAS_FOTOS) {
+    // Dois pedidos ao mesmo tempo da mesma foto: guarda uma vez e soma uma vez (revisor, E25.2).
+    const antes = estado.fotos.get(chave);
+    if (antes) estado.bytes -= antes.conteudo.length;
     estado.fotos.set(chave, nova);
     estado.bytes += f.conteudo.length;
     for (const [k, x] of estado.fotos) {

@@ -23,3 +23,21 @@ describe("limite por minuto", () => {
     expect(enderecoDe(new Headers())).toBe("local");
   });
 });
+
+describe("endereço IPv6 conta pelo bloco /64", () => {
+  it("dois endereços do mesmo /64 viram a mesma chave", () => {
+    const h = (ip: string) => new Headers({ "x-forwarded-for": ip });
+    expect(enderecoDe(h("2804:14c:1:2:aaaa::1"))).toBe(enderecoDe(h("2804:14c:1:2:bbbb:cccc:dddd:eeee")));
+    expect(enderecoDe(h("2804:14c::1"))).toBe("2804:14c:0:0::/64");
+    expect(enderecoDe(h("200.1.2.3"))).toBe("200.1.2.3");
+  });
+  it("cheio: tira os mais antigos sem zerar quem está no limite", () => {
+    const l = new LimitePorMinuto(1, 2);
+    expect(l.permitir("a", 0)).toBe(true);
+    expect(l.permitir("a", 1)).toBe(false);
+    l.permitir("b", 2);
+    l.permitir("c", 3);
+    l.permitir("d", 4);
+    expect(l.permitir("d", 5)).toBe(false);
+  });
+});
