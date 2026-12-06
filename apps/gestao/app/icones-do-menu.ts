@@ -39,6 +39,8 @@ export const ICONES_DO_MENU: Record<IconeDoMenu, string> = {
   estrela: "M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z",
   // Folha de receita com a colher ao lado: lista de ingredientes.
   receita: "M5 3h10l3 3v15H5zM8 8h6M8 12h6M8 16h4M20 4v8M19 4v4a1 1 0 0 0 2 0V4",
+  // Maleta de trabalho: Para empresas (pedidos de orçamento).
+  maleta: "M3 8h18v12H3zM9 8V5h6v3M3 13h18M11 13v2h2v-2",
 };
 
 export const ICONE_MAIS = "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z";

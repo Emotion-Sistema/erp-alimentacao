@@ -67,12 +67,15 @@ ERP_SENHA_DONO=$(openssl rand -hex 24)
 ERP_SENHA_APP=$(openssl rand -hex 24)
 ERP_SENHA_WORKER=$(openssl rand -hex 24)
 ERP_SENHA_SITE=$(openssl rand -hex 24)
+ERP_SENHA_SITE_ORCAMENTO=$(openssl rand -hex 24)
 ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 FIM
   umask 022
 fi
 # Senha do papel do site (E25.2): servidor preparado antes dela ganha a que falta, sem trocar as outras.
 grep -q '^ERP_SENHA_SITE=' "$RAIZ/segredos/erp.env" || echo "ERP_SENHA_SITE=$(openssl rand -hex 24)" >> "$RAIZ/segredos/erp.env"
+# Senha do papel do formulário Para empresas (E25.3, migração 0053): o mesmo, para servidor mais antigo.
+grep -q '^ERP_SENHA_SITE_ORCAMENTO=' "$RAIZ/segredos/erp.env" || echo "ERP_SENHA_SITE_ORCAMENTO=$(openssl rand -hex 24)" >> "$RAIZ/segredos/erp.env"
 chmod 600 "$RAIZ/segredos/erp.env"
 dominio="$(grep '^ERP_DOMINIO=' "$RAIZ/segredos/erp.env" | cut -d= -f2)"
 

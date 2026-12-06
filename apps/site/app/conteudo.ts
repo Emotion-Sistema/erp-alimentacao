@@ -1,4 +1,5 @@
 import { LUGARES_DA_LOJA } from "@erp/dominio/mesas";
+import type { ServicoDeEmpresa } from "@erp/dominio/empresas";
 
 /*
  * Conteúdo do site num arquivo só (decisão 0040). O que está marcado CONFIRMADO o responsável confirmou
@@ -279,9 +280,16 @@ export const DESCRICOES = {
   perguntas: `Como pedir, formas de pagamento na loja, alergias, Wi-Fi, eventos e nota fiscal na ${NOME}.`,
   privacidade: `Como o site da ${NOME} trata os seus dados: sem cookies de rastreamento e dados usados só para responder.`,
   cardapio: `Cardápio da ${NOME} em ${ENDERECO.cidade}: café, almoço, executivos, hambúrgueres na brasa e porções.`,
-  paraEmpresas: `Coffee break, almoço corporativo e noites de hambúrguer para empresas em ${ENDERECO.cidade}, com a ${NOME}.`,
+  paraEmpresas: `Coffee break, almoço corporativo e noites de hambúrguer para empresas em ${ENDERECO.cidade}, com a ${NOME}. Peça um orçamento e receba a proposta no mesmo dia.`,
+  coffeeBreak: `Coffee break em ${ENDERECO.cidade} para reuniões, treinamentos e eventos: café passado na hora, pão de queijo, salgados e doces, na sua empresa ou no nosso espaço.`,
+  almocoCorporativo: `Almoço corporativo em ${ENDERECO.cidade}: executivos na brasa e buffet para a equipe, entregues na empresa no horário marcado ou servidos no salão.`,
+  eventos: `Espaço para eventos em ${ENDERECO.cidade}: confraternização, happy hour e aniversário da equipe à noite, com hambúrguer na brasa no salão da ${NOME}.`,
   geral: `Cafeteria, almoço e hambúrguer na brasa em ${ENDERECO.cidade} (${ENDERECO.estado}).`,
 };
+
+// HIPÓTESE (a confirmar com o responsável): por quanto tempo os dados do pedido de orçamento ficam guardados.
+// O mesmo prazo está na migração 0053 (coluna guardar_dados_ate).
+export const GUARDA_DOS_DADOS_DO_ORCAMENTO = "2 anos";
 
 /*
  * Política de privacidade. Texto a revisar com o responsável antes de publicar. Cada seção: título e
@@ -315,6 +323,7 @@ export const PRIVACIDADE = {
       titulo: "Formulários",
       paragrafos: [
         "Quando você preenche um formulário do site, como um pedido de orçamento, usamos os dados só para responder ao seu pedido. Pedimos apenas o necessário e não vendemos nem repassamos os seus dados.",
+        `No pedido de orçamento para empresas guardamos o nome, a empresa, o CNPJ (se você informar), o e-mail, o WhatsApp, os detalhes do evento e o texto que você aceitou, com a data. Esses dados ficam guardados por ${GUARDA_DOS_DADOS_DO_ORCAMENTO} e só a gerência da casa vê.`,
       ],
     },
     {
@@ -458,4 +467,276 @@ export const CATEGORIA_DOS_MOMENTOS: { categoria: string; turnos: Turno[] }[] = 
   { categoria: "cafeteria", turnos: ["manha", "tarde"] },
   { categoria: "almoco", turnos: ["almoco"] },
   { categoria: "hamburgueres", turnos: ["noite"] },
+];
+
+/* ------------------------------------------------------------------------------------------------
+ * Para empresas (E25.3, protótipo v20: empresas(), pacotesHtml(), PAC). Tudo PROVISÓRIO: pacotes, prazos,
+ * condições, o que está incluso e o plano recorrente são hipóteses do responsável ("os pacotes serão
+ * trocados depois"). Para empresas NUNCA mostra preço (decisão 0040 item 4): o valor vai na proposta.
+ * A capacidade do salão vem do mapa de mesas (LUGARES_NO_SALAO), nunca digitada.
+ * Fora de propósito: logos de empresas (só com autorização por escrito), depoimentos e "Eventos que já
+ * fizemos" (ainda não há fotos reais de eventos; entram quando houver, com autorização).
+ * ---------------------------------------------------------------------------------------------- */
+
+// PROVISÓRIO: confirmar com o responsável
+export const EMPRESAS_ABERTURA = {
+  titulo: "Coffee break, almoço e noites de hambúrguer para a sua empresa.",
+  texto:
+    "Da reunião das 8h ao almoço da equipe e à confraternização à noite. Você conta o que precisa e recebe a proposta no mesmo dia.",
+};
+
+/** Nota embaixo dos pacotes e condições enquanto forem hipótese (some quando o responsável confirmar). */
+// PROVISÓRIO
+export const NOTA_DOS_PACOTES =
+  "Pacotes, prazos e condições provisórios, a confirmar com a cozinha. Dá para montar do seu jeito no pedido de orçamento.";
+
+export type FotoDoSite = { nome: string; alt: string; legenda: string };
+export type PacoteDeEmpresa = { nome: string; para: string; itens: string[]; destaque?: boolean };
+export type AbaDePacotes = {
+  codigo: "coffee" | "almoco" | "noite";
+  aba: string;
+  servico: ServicoDeEmpresa;
+  /** Fotos reais de produtos da casa (public/fotos); a legenda só diz o que está na foto. */
+  fotos: FotoDoSite[];
+  onde: string;
+  quem: string;
+  pacotes: PacoteDeEmpresa[];
+};
+
+// PROVISÓRIO: confirmar com o responsável (pacotes do protótipo v18 a v20; itens a conferir com a cozinha)
+export const PACOTES: AbaDePacotes[] = [
+  {
+    codigo: "coffee",
+    aba: "Coffee break",
+    servico: "coffee_break",
+    fotos: [
+      { nome: "cafe-2", alt: "Pão de queijo e café com chantili", legenda: "Café e pão de queijo" },
+      { nome: "cappuccino", alt: "Cappuccino com chantili e canela", legenda: "Cappuccino" },
+      { nome: "torta-red-velvet", alt: "Fatia de torta red velvet", legenda: "Tortas da casa" },
+    ],
+    onde: "Na sua empresa ou aqui no espaço, de manhã ou à tarde.",
+    quem: "A partir de 10 pessoas",
+    pacotes: [
+      { nome: "Essencial", para: "Para reuniões rápidas", itens: ["Café e chá", "Suco natural", "Pão de queijo", "Bolo do dia"] },
+      { nome: "Completo", para: "Para treinamentos e reuniões longas", itens: ["Tudo do Essencial", "Salgados assados", "Mini sanduíches", "Frutas da estação"], destaque: true },
+      { nome: "Especial", para: "Para eventos e treinamentos", itens: ["Tudo do Completo", "Cappuccino e mocha", "Doces finos", "Montagem com toalha e louça"] },
+    ],
+  },
+  {
+    codigo: "almoco",
+    aba: "Almoço",
+    servico: "almoco",
+    fotos: [
+      { nome: "picanha-executivo", alt: "Prato executivo de picanha com arroz e batatas", legenda: "Executivos na brasa" },
+      { nome: "strogonoff", alt: "Strogonoff com arroz, batata palha e salada", legenda: "Pratos da casa" },
+      { nome: "suco-4", alt: "Suco de laranja na mesa", legenda: "Suco natural" },
+    ],
+    onde: "Entregue na sua empresa no horário marcado, ou servido aqui no salão.",
+    quem: "A partir de 10 pessoas",
+    pacotes: [
+      { nome: "Executivo", para: "Para o dia a dia da equipe", itens: ["Prato executivo do dia", "Arroz, feijão e salada", "Suco natural", "Entrega em embalagem individual"] },
+      { nome: "Buffet da equipe", para: "Para reuniões e treinamentos", itens: ["Duas carnes à escolha", "Arroz, feijão e guarnições", "Salada e suco natural", "Sobremesa do dia"], destaque: true },
+      { nome: "Almoço especial", para: "Para receber clientes e parceiros", itens: ["Entrada da casa", "Prato principal à escolha", "Sobremesa da casa", "Servido no salão, com mesa posta"] },
+    ],
+  },
+  {
+    codigo: "noite",
+    aba: "Noite de hambúrguer",
+    servico: "noite",
+    fotos: [
+      { nome: "cheddar-emotion-bacon", alt: "Hambúrguer com cheddar e bacon, com batatas fritas", legenda: "Hambúrguer na brasa" },
+      { nome: "trio-mineiro", alt: "Porção com carnes, linguiça e batatas", legenda: "Porções para dividir" },
+      { nome: "limonada-suica", alt: "Limonada suíça", legenda: "Bebidas geladas" },
+    ],
+    onde: "Confraternização, happy hour ou aniversário da equipe, aqui no espaço, à noite.",
+    quem: `De 15 a ${LUGARES_NO_SALAO} pessoas · no nosso salão`,
+    pacotes: [
+      { nome: "Happy hour", para: "Para fechar a semana com a equipe", itens: ["Porções para dividir", "Mini hambúrgueres na brasa", "Refrigerante e suco", "Mesas reservadas"] },
+      { nome: "Noite Burger", para: "Para confraternizações", itens: ["Hambúrguer na brasa à escolha", "Batata e porções na mesa", "Refrigerante e suco à vontade", "Sobremesa"], destaque: true },
+      { nome: "Festa completa", para: "Para fim de ano e aniversários", itens: ["Tudo da Noite Burger", "Bar com caipirinhas (+18)", `Salão reservado (até ${LUGARES_NO_SALAO} lugares)`, "Música ambiente e decoração simples"] },
+    ],
+  },
+];
+
+// PROVISÓRIO: o protótipo dizia "Tem opção vegetariana, sem glúten e sem lactose"; até a cozinha confirmar,
+// o site só convida a perguntar (nada de afirmar o que não foi conferido).
+export const SELO_DOS_PACOTES = "Pergunte pelas opções vegetarianas, sem glúten e sem lactose";
+
+// PROVISÓRIO
+export const CAIXA_INDIVIDUAL = {
+  titulo: "Também em caixa individual",
+  texto: "Lanche fechado para cada pessoa: bom para reunião pequena, sala sem mesa ou equipe em turnos.",
+  foto: { nome: "cafe-3", alt: "Bebida de café com chantili" },
+};
+
+/**
+ * P10: antecedência pedida para cada serviço, em dias. HIPÓTESE do responsável (protótipo v19): coffee
+ * break e almoço com 2 dias, noite no salão com 7. O formulário avisa quando a data escolhida fica antes
+ * disso (o pedido é aceito do mesmo jeito) e o pedido guarda o prazo usado.
+ */
+// PROVISÓRIO
+export const PRAZOS_DE_ANTECEDENCIA: Record<ServicoDeEmpresa, number> = {
+  coffee_break: 2,
+  almoco: 2,
+  noite: 7,
+  recorrente: 2,
+  outro: 2,
+};
+
+// PROVISÓRIO: confirmar com o responsável
+export const BOM_SABER: { titulo: string; itens: string[] }[] = [
+  {
+    titulo: "Prazos",
+    itens: [
+      `Coffee break e almoço: peça com ${PRAZOS_DE_ANTECEDENCIA.coffee_break} dias de antecedência`,
+      `Noite no salão: ${PRAZOS_DE_ANTECEDENCIA.noite} dias`,
+      "Resposta no mesmo dia útil",
+      "Proposta vale 5 dias",
+    ],
+  },
+  {
+    titulo: "Para o financeiro",
+    itens: ["Nota fiscal no CNPJ da empresa", "Pix ou boleto", "Faturado para clientes de plano recorrente", "Proposta em PDF para aprovação interna"],
+  },
+  {
+    titulo: "O que está incluso",
+    itens: ["Montagem e recolhimento no horário", "Louça ou descartável, você escolhe", "Reposição durante o evento", "Equipe da casa nas noites no salão"],
+  },
+  {
+    titulo: "Restrições alimentares",
+    itens: ["Vegetariano", "Sem glúten", "Sem lactose", "Avise as alergias: a cozinha separa o preparo"],
+  },
+];
+
+// PROVISÓRIO: confirmar com o responsável
+export const PLANO_RECORRENTE = {
+  sobre: "Para todo dia",
+  titulo: "Café da manhã e almoço recorrentes",
+  texto:
+    "Para empresas que recebem a equipe todo dia ou toda semana. Você escolhe os dias, o cardápio gira sozinho e a cobrança é mensal, com nota no CNPJ.",
+  itens: ["Semanal ou mensal, sem fidelidade", "Condição especial a partir de 20 pessoas", "Troque o cardápio ou pause quando precisar"],
+  foto: { nome: "cafe-2", alt: "Pão de queijo e café com chantili" },
+};
+
+// PROVISÓRIO: confirmar com o responsável. A capacidade vem do mapa de mesas.
+export const SALAO_PARA_EVENTOS = {
+  sobre: "Eventos à noite",
+  titulo: "O salão para o seu evento",
+  fotos: [
+    { nome: "suco-4", alt: "Suco de laranja na mesa, com o salão e a marca ao fundo", legenda: "O salão ao fundo" },
+    { nome: "cafe-3", alt: "Bebida de café com chantili na mesa", legenda: "O balcão do café" },
+  ] as FotoDoSite[],
+  fatos: [
+    { destaque: `Até ${LUGARES_NO_SALAO}`, texto: "pessoas sentadas (pelo mapa das mesas)" },
+    { destaque: "Exclusivo", texto: "salão só para o seu grupo, à noite" },
+    { destaque: "Sem taxa", texto: "de espaço com pacote de noite" },
+  ],
+};
+
+// PROVISÓRIO: confirmar com o responsável
+export const COMO_FUNCIONA = [
+  { titulo: "Você pede", texto: "Preenche o formulário abaixo em 2 minutos." },
+  { titulo: "Proposta no mesmo dia", texto: "Em PDF, com itens, valores e validade." },
+  { titulo: "Confirmação", texto: "Ajustamos o que precisar e fechamos a data." },
+  { titulo: "No dia", texto: "Entregamos e montamos no horário, ou recebemos aqui." },
+];
+
+/**
+ * Texto do consentimento do formulário (LGPD). Fica gravado igual no pedido, com a data. Mudou o texto?
+ * Os pedidos antigos guardam o texto que a pessoa aceitou na época.
+ */
+// PROVISÓRIO: revisar com o responsável
+export const CONSENTIMENTO_DO_ORCAMENTO =
+  "Aceito ser contatado sobre este orçamento pelo WhatsApp ou e-mail informados e li a política de privacidade.";
+
+/**
+ * Horário em que a casa responde os pedidos de orçamento. HIPÓTESE: horário comercial de segunda a sábado,
+ * das 9h às 18h. Dentro dele: "Respondemos hoje até as 18h"; fora: no próximo dia de atendimento.
+ */
+// PROVISÓRIO
+export const HORARIO_DE_RESPOSTA = { dias: [1, 2, 3, 4, 5, 6], inicio: "09:00", fim: "18:00" };
+
+/** Páginas de cada serviço para o Google (P9): título pensado para busca, texto e perguntas. */
+export type PaginaDeServico = {
+  caminho: string;
+  servico: ServicoDeEmpresa;
+  /** Aba de pacotes que a página mostra. */
+  pacotes: AbaDePacotes["codigo"];
+  titulo: string;
+  tituloDaBusca: string;
+  descricao: string;
+  imagem: string;
+  abertura: string;
+  topicos: { titulo: string; itens: string[] }[];
+  perguntas: { pergunta: string; resposta: string }[];
+  fotos: FotoDoSite[];
+};
+
+// PROVISÓRIO: confirmar com o responsável
+export const PAGINAS_DE_SERVICO: PaginaDeServico[] = [
+  {
+    caminho: "/para-empresas/coffee-break",
+    servico: "coffee_break",
+    pacotes: "coffee",
+    titulo: `Coffee break em ${ENDERECO.cidade}`,
+    tituloDaBusca: `Coffee break em ${ENDERECO.cidade} para empresas`,
+    descricao: DESCRICOES.coffeeBreak,
+    imagem: "para-empresas",
+    abertura:
+      "Café passado na hora, pão de queijo saindo do forno, salgados e doces da casa para a reunião, o treinamento ou o evento da sua empresa. Montamos na sua empresa ou recebemos aqui.",
+    topicos: [
+      { titulo: "Formatos", itens: ["Café da manhã de reunião", "Intervalo de treinamento", "Café da tarde", "Caixa individual para cada pessoa"] },
+      { titulo: "Onde", itens: ["Montagem na sua empresa, no horário combinado", "Ou aqui no nosso espaço"] },
+    ],
+    perguntas: [
+      { pergunta: "Qual o mínimo de pessoas?", resposta: "Os pacotes de coffee break são a partir de 10 pessoas. Para menos, peça a caixa individual." },
+      { pergunta: "Com quanto tempo de antecedência peço?", resposta: `Peça com ${PRAZOS_DE_ANTECEDENCIA.coffee_break} dias. Se a data estiver mais perto, mande o pedido do mesmo jeito: respondemos se conseguimos atender.` },
+      { pergunta: "Vocês montam e recolhem?", resposta: "Sim. Montamos no horário combinado, repomos durante o evento e recolhemos no fim." },
+      { pergunta: "Qual o valor?", resposta: "Depende do pacote e do número de pessoas. O valor vem na proposta, no mesmo dia do pedido." },
+    ],
+    fotos: PACOTES[0]!.fotos,
+  },
+  {
+    caminho: "/para-empresas/almoco-corporativo",
+    servico: "almoco",
+    pacotes: "almoco",
+    titulo: `Almoço corporativo em ${ENDERECO.cidade}`,
+    tituloDaBusca: `Almoço corporativo em ${ENDERECO.cidade} para equipes`,
+    descricao: DESCRICOES.almocoCorporativo,
+    imagem: "para-empresas",
+    abertura:
+      "Executivos na brasa, buffet da equipe e almoço especial para receber clientes. Entregamos na sua empresa no horário marcado, ou servimos aqui no salão.",
+    topicos: [
+      { titulo: "Para um dia", itens: ["Almoço da equipe numa reunião ou treinamento", "Almoço para receber clientes e parceiros"] },
+      { titulo: "Para todo dia", itens: PLANO_RECORRENTE.itens },
+    ],
+    perguntas: [
+      { pergunta: "Vocês entregam na empresa?", resposta: "Sim, no horário marcado, em embalagem individual ou para servir no local." },
+      { pergunta: "Dá para ter almoço todo dia para a equipe?", resposta: "Dá: no plano recorrente você escolhe os dias, o cardápio gira sozinho e a cobrança é mensal, com nota no CNPJ." },
+      { pergunta: "Com quanto tempo de antecedência peço?", resposta: `Peça com ${PRAZOS_DE_ANTECEDENCIA.almoco} dias. Se a data estiver mais perto, mande o pedido do mesmo jeito: respondemos se conseguimos atender.` },
+      { pergunta: "Qual o valor?", resposta: "Depende do pacote e do número de pessoas. O valor vem na proposta, no mesmo dia do pedido." },
+    ],
+    fotos: PACOTES[1]!.fotos,
+  },
+  {
+    caminho: "/para-empresas/eventos",
+    servico: "noite",
+    pacotes: "noite",
+    titulo: `Eventos no nosso espaço em ${ENDERECO.cidade}`,
+    tituloDaBusca: `Espaço para eventos e confraternização em ${ENDERECO.cidade}`,
+    descricao: DESCRICOES.eventos,
+    imagem: "para-empresas",
+    abertura: `Confraternização, happy hour, aniversário, lançamento ou reunião: à noite, o salão é do seu grupo, com hambúrguer na brasa, porções e bebida gelada. Até ${LUGARES_NO_SALAO} pessoas sentadas.`,
+    topicos: [
+      { titulo: "Tipos de evento", itens: ["Confraternização e fim de ano", "Happy hour da equipe", "Aniversário", "Lançamento e reunião"] },
+      { titulo: "O que a casa oferece", itens: [`Até ${LUGARES_NO_SALAO} lugares sentados`, "Salão só para o seu grupo, à noite", "Equipe da casa servindo as mesas"] },
+    ],
+    perguntas: [
+      { pergunta: "Quantas pessoas cabem?", resposta: `Até ${LUGARES_NO_SALAO} pessoas sentadas, contando as mesas e as bancadas do salão.` },
+      { pergunta: "Com quanto tempo de antecedência reservo?", resposta: `Peça com ${PRAZOS_DE_ANTECEDENCIA.noite} dias. Se a data estiver mais perto, mande o pedido do mesmo jeito: respondemos se conseguimos atender.` },
+      { pergunta: "Tem bar?", resposta: "Tem caipirinhas e drinks, só para maiores de 18 anos." },
+      { pergunta: "Qual o valor?", resposta: "Depende do pacote e do número de pessoas. O valor vem na proposta, no mesmo dia do pedido." },
+    ],
+    fotos: SALAO_PARA_EVENTOS.fotos,
+  },
 ];

@@ -45,6 +45,8 @@ services:
       # Papel do site (só as visões vitrine_*, migração 0052). Pode faltar num servidor antigo: o
       # atualizar.sh gera a que falta; sem ela o site mostra o cardápio como indisponível.
       ERP_SENHA_SITE: ${ERP_SENHA_SITE:-}
+      # Papel do formulário Para empresas (só executa registrar_orcamento, migração 0053). Mesma regra.
+      ERP_SENHA_SITE_ORCAMENTO: ${ERP_SENHA_SITE_ORCAMENTO:-}
 
   # Primeiro acesso (cria o dono) e outras tarefas de terminal. Papel do aplicativo, sem DDL.
   ferramentas:
@@ -87,6 +89,8 @@ services:
       NODE_ENV: production
       # Vitrine só de leitura (E25.2, migração 0052): o papel erp_site lê só as visões vitrine_*.
       DATABASE_URL_SITE: postgres://erp_site:${ERP_SENHA_SITE:-}@banco:5432/erp
+      # Formulário Para empresas (E25.3, migração 0053): grava só pela função registrar_orcamento.
+      DATABASE_URL_SITE_ORCAMENTO: postgres://erp_site_orcamento:${ERP_SENHA_SITE_ORCAMENTO:-}@banco:5432/erp
 
   worker:
     <<: *app

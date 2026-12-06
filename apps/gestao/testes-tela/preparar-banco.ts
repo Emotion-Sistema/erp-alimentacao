@@ -13,4 +13,6 @@ await turnosDoDiaTodo(db, (await semear(db)).unidadeId);
 await db.destroy();
 // Login do papel do site (só lê as visões vitrine_*), com a senha sorteada pelo playwright.config.ts.
 await ligarPapelDoSite(url, process.env.ERP_SENHA_SITE ?? "");
+// Login do papel do formulário Para empresas (só executa registrar_orcamento, migração 0053).
+await ligarPapelDoSite(url, process.env.ERP_SENHA_SITE_ORCAMENTO ?? "", "erp_site_orcamento");
 console.log("banco de tela pronto");

@@ -21,6 +21,7 @@ ERP_SENHA_DONO=$(openssl rand -hex 24)
 ERP_SENHA_APP=$(openssl rand -hex 24)
 ERP_SENHA_WORKER=$(openssl rand -hex 24)
 ERP_SENHA_SITE=$(openssl rand -hex 24)
+ERP_SENHA_SITE_ORCAMENTO=$(openssl rand -hex 24)
 ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 ERP_CADDY_EXTRA=$TEMP/caddy
 ERP_PORTA_HTTP=$PORTA_HTTP
@@ -53,14 +54,34 @@ como_app "UPDATE unidade_medida SET fator = 900 WHERE codigo = 'kg'" 2>/dev/null
 ok "aplicativo lê e grava, mas não apaga, não cria tabela, não vê as migrações e não muda as unidades padrão"
 
 # Site (E25.2, migração 0052): o papel erp_site lê só as visões vitrine_*, nunca uma tabela.
-como_site() { compose exec -T -e PGPASSWORD="$(grep ERP_SENHA_SITE "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_site -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_site() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_SITE=' "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_site -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
 como_site "SELECT count(*) FROM vitrine_produto" >/dev/null || falha "site não lê a vitrine"
 como_site "SELECT count(*) FROM vitrine_categoria" >/dev/null || falha "site não lê as categorias da vitrine"
 for t in produto usuario pedido estoque_saldo site_vitrine_calculo site_produto_publico; do
   como_site "SELECT 1 FROM $t LIMIT 1" 2>/dev/null && falha "site conseguiu ler a tabela interna $t"
 done
 como_site "INSERT INTO site_preco_mudanca (pagina, ligado, por) VALUES ('inicio', true, 1)" 2>/dev/null && falha "site conseguiu gravar"
+como_site "SELECT registrar_orcamento(gen_random_uuid(), 'outro', NULL, current_date + 3, NULL, 10, 'na_empresa', NULL, 'Empresa do ensaio', NULL, 'Pessoa do ensaio', 'ensaio@ensaio.test', NULL, 'Aceito ser contatado sobre este orçamento', 2)" 2>/dev/null && falha "o papel de leitura do site conseguiu registrar orçamento"
 ok "site lê só a vitrine: nenhuma tabela interna, nada de gravar"
+
+# Formulário Para empresas (E25.3, migração 0053): o papel erp_site_orcamento só executa registrar_orcamento.
+como_orcamento() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_SITE_ORCAMENTO=' "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_site_orcamento -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+for t in empresa_orcamento empresa_orcamento_situacao aviso usuario vitrine_produto; do
+  como_orcamento "SELECT 1 FROM $t LIMIT 1" 2>/dev/null && falha "o papel do orçamento conseguiu ler $t"
+done
+como_orcamento "INSERT INTO empresa_orcamento_situacao (orcamento_id, situacao, pelo_site) VALUES (1, 'novo', true)" 2>/dev/null && falha "o papel do orçamento gravou direto numa tabela"
+ok "papel do orçamento não lê nem grava nenhuma tabela direto (a função só roda depois do primeiro acesso)"
+
+# Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas; cada
+# papel do site, só as suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
+funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND $1"; }
+[ "$(funcoes "has_function_privilege('public', p.oid, 'EXECUTE')")" = "" ] || falha "alguma função executa para PUBLIC"
+[ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "" ] || falha "aplicativo sem EXECUTE em alguma função"
+[ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "" ] || falha "worker sem EXECUTE em alguma função"
+[ "$(funcoes "has_function_privilege('erp_site_orcamento', p.oid, 'EXECUTE')")" = "registrar_orcamento" ] || falha "papel do orçamento executa outra função"
+[ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
+[ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 2 ] || falha "papéis do site sem registro de erro curto"
+ok "funções: nenhuma para PUBLIC; aplicativo e worker todas; papéis do site só as suas"
 
 compose run --rm -T ferramentas node_modules/.bin/tsx -e '
   import("./packages/dominio/src/index.ts").then(async (d) => {

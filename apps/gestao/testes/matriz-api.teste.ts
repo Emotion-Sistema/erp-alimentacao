@@ -130,6 +130,10 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/caixa/ajustes", acao: "caixa.configurar", chamar: (c) => r.gravarAjustesDoCaixa(req("/api/caixa/ajustes", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/site/precos", acao: "site.precos", chamar: (c) => r.verPrecosDoSite(req("/api/site/precos", "GET", c)) },
   { metodo: "POST", caminho: "/api/site/precos", acao: "site.precos", chamar: (c) => r.mudarPrecoDoSite(req("/api/site/precos", "POST", c, {})) },
+  // Para empresas (E25.3): lista e detalhe com empresas.ver; troca de situação com empresas.gerenciar.
+  { metodo: "GET", caminho: "/api/empresas/orcamentos", acao: "empresas.ver", chamar: (c) => r.verOrcamentosDeEmpresas(req("/api/empresas/orcamentos", "GET", c)) },
+  { metodo: "GET", caminho: "/api/empresas/orcamento", acao: "empresas.ver", chamar: (c) => r.verOrcamentoDeEmpresa(req(`/api/empresas/orcamento?id=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "POST", caminho: "/api/empresas/orcamento/situacao", acao: "empresas.gerenciar", chamar: (c) => r.mudarSituacaoDeOrcamento(req("/api/empresas/orcamento/situacao", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/terminais", acao: "caixa.configurar", chamar: (c) => r.criarTerminalDoCaixa(req("/api/caixa/terminais", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/terminais/ativo", acao: "caixa.configurar", chamar: (c) => r.ativarTerminalDoCaixa(req("/api/caixa/terminais/ativo", "POST", c, {})) },
   // E17: conta e recebimento.

@@ -45,6 +45,8 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Fechamentos do caixa e movimento do dia: ver (E18, decisão 0039) | ✓ | ✓ | ✓ | | | | | | | |
 | Conferir fechamento com diferença, com justificativa (E18, decisão 0039) | ✓ | ✓ | | | | | | | | |
 | Ligar ou desligar o preço em cada página do site (E25.2, decisão 0040 item 4; `site.precos`) | ✓ | ✓ | | | | | | | | |
+| Ver os pedidos de orçamento de empresas, com os contatos (E25.3, RC-07 §3.3; `empresas.ver`; hipótese) | ✓ | ✓ | | | | | | | | |
+| Trocar a situação de um pedido de orçamento, com histórico (E25.3; `empresas.gerenciar`; hipótese) | ✓ | ✓ | | | | | | | | |
 | Financeiro e faturamento | ✓ | | ✓ | | | | | | | |
 | Pacote contábil | ✓ | | ✓ | | | | | | | ✓ |
 

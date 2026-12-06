@@ -32,6 +32,8 @@ export * from "./fichas-comum";
 export * from "./fichas-importar";
 export * from "./site-precos";
 export * from "./site-vitrine";
+export * from "./empresas";
+export * from "./empresas-comum";
 export * from "./alergenicos";
 export * from "./estoque";
 export * from "./estoque-comum";

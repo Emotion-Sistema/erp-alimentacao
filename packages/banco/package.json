@@ -7,6 +7,7 @@
     "migrar": "tsx src/cli.ts migrar",
     "reverter": "tsx src/cli.ts reverter",
     "papel-do-site": "tsx src/cli.ts papel-do-site",
+    "papel-do-orcamento": "tsx src/cli.ts papel-do-orcamento",
     "tipos": "tsc -p ."
   },
   "dependencies": {

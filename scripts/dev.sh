@@ -19,6 +19,10 @@ pnpm -s banco:semente
 # dos testes, então rodar os testes com o dev no ar não derruba o site.
 DATABASE_URL_SITE="$(pnpm -s --filter @erp/banco papel-do-site)"
 export DATABASE_URL_SITE
+# Formulário Para empresas (E25.3, migração 0053): grava pelo papel erp_site_orcamento, que só executa
+# registrar_orcamento (não lê nada). Senha de ERP_SENHA_SITE_ORCAMENTO ou do mesmo .env.site.
+DATABASE_URL_SITE_ORCAMENTO="$(pnpm -s --filter @erp/banco papel-do-orcamento)"
+export DATABASE_URL_SITE_ORCAMENTO
 
 echo
 echo "Gestão: http://localhost:3000   Loja: http://localhost:3001   Site: http://localhost:3002"

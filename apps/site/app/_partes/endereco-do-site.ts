@@ -12,4 +12,9 @@ export const PAGINAS = [
 ] as const;
 
 /** Páginas que entram no mapa do site além das do menu. */
-export const OUTRAS_PAGINAS = [{ caminho: "/privacidade", texto: "Política de privacidade" }] as const;
+export const OUTRAS_PAGINAS = [
+  { caminho: "/para-empresas/coffee-break", texto: "Coffee break" },
+  { caminho: "/para-empresas/almoco-corporativo", texto: "Almoço corporativo" },
+  { caminho: "/para-empresas/eventos", texto: "Eventos" },
+  { caminho: "/privacidade", texto: "Política de privacidade" },
+] as const;

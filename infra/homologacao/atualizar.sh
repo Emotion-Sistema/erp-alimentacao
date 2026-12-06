@@ -20,14 +20,17 @@ log() { echo "[erp-atualizar] $*"; }
 exec 9>"$ESTADO/trava"
 flock -n 9 || { log "outra atualização em andamento"; exit 0; }
 
-# Senha do papel do site (E25.2, migração 0052): gerada aqui uma vez, se o servidor ainda não tem.
-# Fica só no arquivo de segredos do servidor (só root lê).
+# Senhas dos papéis do site (E25.2, migração 0052: leitura; E25.3, migração 0053: formulário Para
+# empresas): geradas aqui uma vez, se o servidor ainda não tem. Ficam só no arquivo de segredos do
+# servidor (só root lê).
 senha_do_site_nova=0
-if [ -f "$SEGREDOS" ] && ! grep -q '^ERP_SENHA_SITE=' "$SEGREDOS"; then
-  echo "ERP_SENHA_SITE=$(openssl rand -hex 24)" >> "$SEGREDOS"
-  senha_do_site_nova=1
-  log "senha do papel do site criada"
-fi
+for variavel in ERP_SENHA_SITE ERP_SENHA_SITE_ORCAMENTO; do
+  if [ -f "$SEGREDOS" ] && ! grep -q "^$variavel=" "$SEGREDOS"; then
+    echo "$variavel=$(openssl rand -hex 24)" >> "$SEGREDOS"
+    senha_do_site_nova=1
+    log "senha $variavel criada"
+  fi
+done
 
 compose() { # compose <versao> <args...>
   local v="$1"; shift

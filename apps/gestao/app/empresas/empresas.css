@@ -1,0 +1,9 @@
+/* Empresas (E25.3): só o que é desta tela, com as variáveis do tema (visual Balcão, decisão 0028). */
+.casca .emp-dados { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--espaco-3) var(--espaco-5); margin: 0; }
+.casca .emp-dados dt { font-size: 0.75rem; color: var(--cor-texto-suave); }
+.casca .emp-dados dd { margin: 0; font-size: 0.9375rem; overflow-wrap: anywhere; }
+.casca .emp-detalhes { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.casca .emp-historico { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--espaco-2); }
+.casca .emp-historico li { font-size: 0.9375rem; }
+.casca .emp-historico small { color: var(--cor-texto-suave); }
+.casca .emp-links { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }

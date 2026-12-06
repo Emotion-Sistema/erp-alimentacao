@@ -1,9 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { URL_SITE } from "./playwright.config";
-import { entrar, semEstouroDeLargura, sql } from "./ajudas";
+import { consultar, entrar, semEstouroDeLargura, sql } from "./ajudas";
 
 // Site emotionjf.com.br, E25 partes 1 e 2 (decisão 0040): casca, páginas institucionais, busca,
-// acessibilidade e o cardápio ligado ao sistema (vitrine só de leitura, preço por página).
+// acessibilidade e o cardápio ligado ao sistema (vitrine só de leitura, preço por página). Parte 3: Para
+// empresas (pacotes sem preço, formulário de orçamento em 3 etapas, com e sem JavaScript) e as páginas de
+// cada serviço para o Google.
 
 const PAGINAS = [
   { caminho: "/", titulo: "E-MOTION: café, almoço e hambúrguer na brasa em Juiz de Fora" },
@@ -13,6 +15,9 @@ const PAGINAS = [
   { caminho: "/privacidade", titulo: "Política de privacidade | E-MOTION" },
   { caminho: "/cardapio", titulo: "Cardápio | E-MOTION" },
   { caminho: "/para-empresas", titulo: "Para empresas | E-MOTION" },
+  { caminho: "/para-empresas/coffee-break", titulo: "Coffee break em Juiz de Fora para empresas | E-MOTION" },
+  { caminho: "/para-empresas/almoco-corporativo", titulo: "Almoço corporativo em Juiz de Fora para equipes | E-MOTION" },
+  { caminho: "/para-empresas/eventos", titulo: "Espaço para eventos e confraternização em Juiz de Fora | E-MOTION" },
 ];
 
 const TAMANHOS = [
@@ -154,7 +159,7 @@ test("mapa do site e robots respondem no endereço oficial", async ({ request })
   const mapa = await request.get(`${URL_SITE}/sitemap.xml`);
   expect(mapa.ok()).toBe(true);
   const xml = await mapa.text();
-  for (const c of ["", "/cardapio", "/para-empresas", "/quem-somos", "/visite", "/perguntas", "/privacidade"])
+  for (const c of ["", "/cardapio", "/para-empresas", "/para-empresas/coffee-break", "/para-empresas/almoco-corporativo", "/para-empresas/eventos", "/quem-somos", "/visite", "/perguntas", "/privacidade"])
     expect(xml).toContain(`<loc>https://emotionjf.com.br${c}</loc>`);
   // Cardápio (E25.2): cada categoria e cada produto, pelo endereço com nome (nunca id).
   expect(xml).toContain("<loc>https://emotionjf.com.br/cardapio/hamburgueres</loc>");
@@ -396,5 +401,257 @@ test.describe("cardápio do site", () => {
     const r = await page.goto("/site/precos");
     expect(r?.status()).toBeLessThan(500);
     await expect(page.getByTestId("precos-no-site")).toHaveCount(0);
+  });
+});
+
+// ---------------------------------------------------------------- Para empresas (E25.3)
+
+/** Hoje no fuso da loja, mais n dias ("AAAA-MM-DD"). */
+function diaDaLoja(n = 0): string {
+  const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+  return new Date(Date.parse(`${hoje}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+}
+/** Nome de empresa fictício e único (só letras e números: vai numa consulta de teste). */
+const empresaDeTeste = () => `Empresa Ficticia ${Math.random().toString(36).slice(2, 8)}`;
+const pedidosDa = (empresa: string) => Number(consultar(`SELECT count(*) FROM empresa_orcamento WHERE empresa = '${empresa}'`));
+
+async function preencherContatos(page: Page, empresa: string, extra: { cnpj?: string } = {}) {
+  const f = page.getByTestId("formulario-orcamento");
+  await f.locator('input[name="empresa"]').fill(empresa);
+  if (extra.cnpj !== undefined) await f.locator('input[name="cnpj"]').fill(extra.cnpj);
+  await f.locator('input[name="nome"]').fill("Pessoa de Teste");
+  await f.locator('input[name="whatsapp"]').fill("(32) 98888-0000");
+  await f.locator('input[name="consentimento"]').check();
+}
+
+/** Com JavaScript: uma etapa por vez, Continuar entre elas. */
+async function preencherComJs(page: Page, o: { servico: string; data: string; empresa: string }) {
+  const f = page.getByTestId("formulario-orcamento");
+  await f.locator(`input[name="servico"][value="${o.servico}"]`).check();
+  await f.getByRole("button", { name: "Continuar" }).click();
+  await expect(f.locator('fieldset[data-etapa="2"]')).toBeVisible();
+  await expect(f.locator('fieldset[data-etapa="1"]')).toBeHidden();
+  await f.locator('input[name="data"]').fill(o.data);
+  await f.locator('input[name="pessoas"]').fill("20");
+  await f.getByRole("button", { name: "Continuar" }).click();
+  await expect(f.locator('fieldset[data-etapa="3"]')).toBeVisible();
+  await preencherContatos(page, o.empresa);
+}
+
+test.describe("Para empresas", () => {
+  for (const t of TAMANHOS) {
+    test(`no ${t.nome}: pacotes sem preço, abas, uma etapa por tela e pedido registrado`, async ({ page }) => {
+      await page.setViewportSize({ width: t.width, height: t.height });
+      await page.goto(URL_SITE + "/para-empresas");
+      const main = page.getByRole("main");
+      await expect(main).not.toContainText("R$");
+      await expect(main.getByTestId("pacote")).toHaveCount(3);
+      // Abas: troca sem recarregar.
+      await page.getByRole("tab", { name: "Almoço" }).click();
+      await expect(page.getByTestId("painel-de-pacotes")).toHaveAttribute("data-aba", "almoco");
+      await expect(page.getByTestId("painel-de-pacotes")).toContainText("Buffet da equipe");
+      await expect(page.getByRole("tab", { name: "Almoço" })).toHaveAttribute("aria-selected", "true");
+      // Sem logos, sem depoimentos e sem "Eventos que já fizemos" (não há fotos reais de eventos).
+      await expect(main).not.toContainText(/Eventos que já fizemos|Empresas que confiam|depoimento/i);
+
+      // "Pedir orçamento deste": marca o serviço e o pacote, sem recarregar.
+      await page.getByRole("link", { name: "Pedir orçamento do pacote Buffet da equipe (Almoço)" }).click();
+      const f = page.getByTestId("formulario-orcamento");
+      await expect(f.locator('input[name="servico"][value="almoco"]')).toBeChecked();
+      await expect(f.getByTestId("pacote-escolhido")).toContainText("Buffet da equipe");
+      await expect(f.locator('fieldset[data-etapa="2"]')).toBeHidden();
+      await expect(f.getByTestId("enviar-orcamento")).toBeHidden();
+      await semEstouroDeLargura(page);
+
+      // Continuar sem escolher nada não passa (o navegador avisa o campo).
+      const empresa = empresaDeTeste();
+      await f.getByRole("button", { name: "Continuar" }).click();
+      await expect(f.locator('fieldset[data-etapa="2"]')).toBeVisible();
+      await f.getByRole("button", { name: "Continuar" }).click();
+      await expect(f.locator('fieldset[data-etapa="2"]')).toBeVisible(); // faltou data e pessoas
+      await f.locator('input[name="data"]').fill(diaDaLoja(20));
+      await f.locator('input[name="pessoas"]').fill("25");
+      await f.getByRole("button", { name: "Continuar" }).click();
+      await preencherContatos(page, empresa);
+      await semEstouroDeLargura(page);
+      await f.getByTestId("enviar-orcamento").click();
+      await expect(page.getByTestId("orcamento-recebido")).toContainText("Recebemos.");
+      await expect(page.getByTestId("orcamento-recebido")).toContainText("no contato informado");
+      expect(pedidosDa(empresa)).toBe(1);
+      expect(consultar(`SELECT pacote || '|' || servico || '|' || autor FROM empresa_orcamento WHERE empresa = '${empresa}'`)).toBe("Buffet da equipe|almoco|site");
+      await semConteudoProibidoNemScriptDeFora(page);
+    });
+
+    test(`no ${t.nome}, sem JavaScript: as 3 etapas juntas, envio normal, erro volta com o que foi digitado`, async ({ browser }) => {
+      const contexto = await browser.newContext({ javaScriptEnabled: false, viewport: { width: t.width, height: t.height }, locale: "pt-BR" });
+      const page = await contexto.newPage();
+      try {
+        // O link do pacote marca o serviço pelo endereço (feito no servidor).
+        await page.goto(URL_SITE + "/para-empresas?servico=noite&pacote=Noite%20Burger#orcamento");
+        const f = page.getByTestId("formulario-orcamento");
+        await expect(f.locator('input[name="servico"][value="noite"]')).toBeChecked();
+        await expect(f.getByTestId("pacote-escolhido")).toContainText("Noite Burger");
+        for (const e of ["1", "2", "3"]) await expect(f.locator(`fieldset[data-etapa="${e}"]`)).toBeVisible();
+        await expect(f.getByRole("button", { name: "Continuar" })).toBeHidden();
+        await expect(page.locator(".site-orc__armadilha input")).not.toBeInViewport();
+        await semEstouroDeLargura(page);
+        // Aba sem JavaScript: link que volta com a aba escolhida.
+        await expect(page.getByTestId("painel-de-pacotes")).toHaveAttribute("data-aba", "noite");
+
+        const empresa = empresaDeTeste();
+        await f.locator('input[name="data"]').fill(diaDaLoja(30));
+        await f.locator('input[name="pessoas"]').fill("40");
+        await preencherContatos(page, empresa, { cnpj: "11.222.333/0001-82" });
+        await f.getByTestId("enviar-orcamento").click();
+        // CNPJ errado: volta com o aviso no campo e o resto preenchido.
+        await expect(page.getByText("CNPJ inválido")).toBeVisible();
+        await expect(page.getByTestId("formulario-orcamento").locator('input[name="empresa"]')).toHaveValue(empresa);
+        await expect(page.getByTestId("formulario-orcamento").locator('input[name="servico"][value="noite"]')).toBeChecked();
+        await expect(page.getByTestId("formulario-orcamento").locator('input[name="data"]')).toHaveValue(diaDaLoja(30));
+        expect(pedidosDa(empresa)).toBe(0);
+
+        await page.getByTestId("formulario-orcamento").locator('input[name="cnpj"]').fill("11.222.333/0001-81");
+        await page.getByTestId("formulario-orcamento").locator('input[name="consentimento"]').check();
+        await page.getByTestId("enviar-orcamento").click();
+        await expect(page.getByTestId("orcamento-recebido")).toContainText("Recebemos.");
+        expect(pedidosDa(empresa)).toBe(1);
+        expect(consultar(`SELECT cnpj || '|' || coalesce(pacote, '') FROM empresa_orcamento WHERE empresa = '${empresa}'`)).toBe("11222333000181|Noite Burger");
+      } finally {
+        await contexto.close();
+      }
+    });
+  }
+
+  test("data perto: avisa o prazo na hora (P10), aceita o pedido e o aviso some com data boa", async ({ page }) => {
+    await page.goto(URL_SITE + "/para-empresas#orcamento");
+    const f = page.getByTestId("formulario-orcamento");
+    await f.locator('input[name="servico"][value="noite"]').check();
+    await f.getByRole("button", { name: "Continuar" }).click();
+    const aviso = f.getByTestId("aviso-prazo");
+    await expect(aviso).toBeHidden();
+    await f.locator('input[name="data"]').fill(diaDaLoja(2));
+    await expect(aviso).toBeVisible();
+    await expect(aviso).toContainText("pedimos 7 dias de antecedência");
+    await expect(aviso).toContainText("Pode enviar");
+    await f.locator('input[name="data"]').fill(diaDaLoja(10));
+    await expect(aviso).toBeHidden();
+    await f.getByRole("button", { name: "Voltar" }).click();
+    await f.locator('input[name="servico"][value="coffee_break"]').check();
+    await f.getByRole("button", { name: "Continuar" }).click();
+    await f.locator('input[name="data"]').fill(diaDaLoja(1));
+    await expect(aviso).toContainText("pedimos 2 dias");
+    await f.locator('input[name="pessoas"]').fill("12");
+    await f.getByRole("button", { name: "Continuar" }).click();
+    const empresa = empresaDeTeste();
+    await preencherContatos(page, empresa);
+    await f.getByTestId("enviar-orcamento").click();
+    await expect(page.getByTestId("orcamento-recebido")).toContainText("A data está perto");
+    expect(consultar(`SELECT prazo_curto FROM empresa_orcamento WHERE empresa = '${empresa}'`)).toBe("t");
+  });
+
+  test("duplo envio (dois toques seguidos) cria um pedido só", async ({ page }) => {
+    await page.goto(URL_SITE + "/para-empresas");
+    const empresa = empresaDeTeste();
+    await preencherComJs(page, { servico: "coffee_break", data: diaDaLoja(15), empresa });
+    await page.getByTestId("formulario-orcamento").evaluate((form: HTMLFormElement) => {
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    await expect(page.getByTestId("orcamento-recebido")).toContainText("Recebemos.");
+    await expect.poll(() => pedidosDa(empresa)).toBe(1);
+    // Um pouco depois, ainda um só (o segundo envio já respondeu).
+    await page.waitForLoadState("networkidle");
+    expect(pedidosDa(empresa)).toBe(1);
+  });
+
+  test("campo-armadilha preenchido (robô): responde Recebemos e não grava nada", async ({ page }) => {
+    await page.goto(URL_SITE + "/para-empresas");
+    const empresa = empresaDeTeste();
+    await preencherComJs(page, { servico: "almoco", data: diaDaLoja(15), empresa });
+    await page.locator('.site-orc__armadilha input').evaluate((i: HTMLInputElement) => (i.value = "https://robo.exemplo"));
+    await page.getByTestId("enviar-orcamento").click();
+    await expect(page.getByTestId("orcamento-recebido")).toContainText("Recebemos.");
+    await page.waitForLoadState("networkidle");
+    expect(pedidosDa(empresa)).toBe(0);
+  });
+
+  test("Fazer outro pedido: formulário do zero, com chave nova (o segundo pedido não se confunde com o primeiro)", async ({ page }) => {
+    await page.goto(URL_SITE + "/para-empresas");
+    const primeira = empresaDeTeste();
+    await preencherComJs(page, { servico: "coffee_break", data: diaDaLoja(15), empresa: primeira });
+    const chave1 = await page.locator('input[name="chave"]').inputValue();
+    await page.getByTestId("enviar-orcamento").click();
+    await expect(page.getByTestId("orcamento-recebido")).toBeVisible();
+    await page.getByTestId("outro-pedido").click();
+    const f = page.getByTestId("formulario-orcamento");
+    await expect(f.locator('fieldset[data-etapa="1"]')).toBeVisible();
+    const chave2 = await page.locator('input[name="chave"]').inputValue();
+    expect(chave2).toMatch(/^[0-9a-f-]{36}$/);
+    expect(chave2).not.toBe(chave1);
+    const segunda = empresaDeTeste();
+    await preencherComJs(page, { servico: "almoco", data: diaDaLoja(16), empresa: segunda });
+    await expect(f.locator('input[name="empresa"]')).toHaveValue(segunda);
+    await page.getByTestId("enviar-orcamento").click();
+    await expect(page.getByTestId("orcamento-recebido")).toBeVisible();
+    expect(pedidosDa(primeira)).toBe(1);
+    expect(pedidosDa(segunda)).toBe(1);
+
+    // Sem JavaScript: o link recarrega com ?novo=1 e uma chave nova do servidor.
+    expect(await page.getByTestId("outro-pedido").getAttribute("href")).toBe("/para-empresas?novo=1#orcamento");
+  });
+
+  test("envio de outro site (Origin diferente) é recusado e nada é gravado (CSRF)", async ({ request }) => {
+    const html = await (await request.get(URL_SITE + "/para-empresas")).text();
+    const des = (v: string) => v.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    const ocultos: Record<string, string> = {};
+    for (const m of html.matchAll(/<input type="hidden" name="([^"]+)"(?: value="([^"]*)")?\/>/g)) ocultos[des(m[1]!)] = des(m[2] ?? "");
+    expect(Object.keys(ocultos).some((k) => k.startsWith("$ACTION"))).toBe(true);
+    const formulario = (empresa: string) => ({
+      ...ocultos,
+      chave: crypto.randomUUID(),
+      servico: "coffee_break",
+      data: diaDaLoja(20),
+      horario: "09:00",
+      pessoas: "20",
+      onde: "na_empresa",
+      empresa,
+      nome: "Pessoa de Teste",
+      whatsapp: "(32) 98888-0000",
+      consentimento: "sim",
+    });
+    const deFora = empresaDeTeste();
+    const r = await request.post(URL_SITE + "/para-empresas", { multipart: formulario(deFora), headers: { Origin: "https://site-de-fora.example" }, maxRedirects: 0 });
+    expect(r.status()).toBeGreaterThanOrEqual(400);
+    expect(pedidosDa(deFora)).toBe(0);
+    // Controle: o mesmo envio, do próprio site, grava (o teste acima não passou por acaso).
+    const daCasa = empresaDeTeste();
+    const ok = await request.post(URL_SITE + "/para-empresas", { multipart: formulario(daCasa), headers: { Origin: URL_SITE }, maxRedirects: 0 });
+    expect(ok.status()).toBe(200);
+    expect(await ok.text()).toContain("Recebemos.");
+    expect(pedidosDa(daCasa)).toBe(1);
+  });
+
+  test("páginas de cada serviço: dados Service para o Google que levam ao formulário, sem preço", async ({ page }) => {
+    const servicos = [
+      { caminho: "/para-empresas/coffee-break", servico: "coffee_break", h1: "Coffee break em Juiz de Fora" },
+      { caminho: "/para-empresas/almoco-corporativo", servico: "almoco", h1: "Almoço corporativo em Juiz de Fora" },
+      { caminho: "/para-empresas/eventos", servico: "noite", h1: "Eventos no nosso espaço em Juiz de Fora" },
+    ];
+    for (const s of servicos) {
+      await page.goto(URL_SITE + s.caminho);
+      await expect(page.getByRole("heading", { level: 1, name: s.h1 })).toBeVisible();
+      await expect(page.getByRole("main")).not.toContainText("R$");
+      const blocos = (await page.locator('script[type="application/ld+json"]').allTextContents()).map((b) => JSON.parse(b));
+      const servico = blocos.find((b) => b["@type"] === "Service");
+      expect(servico, s.caminho).toBeDefined();
+      expect(servico.provider.name).toBe("E-MOTION");
+      expect(servico.areaServed.name).toBe("Juiz de Fora");
+      expect(servico.potentialAction.target.urlTemplate).toBe(`https://emotionjf.com.br/para-empresas?servico=${s.servico}#orcamento`);
+      expect(JSON.stringify(servico)).not.toMatch(/price|offers|aggregateRating|review/i);
+      await expect(page.locator(".site-faq details")).not.toHaveCount(0);
+      await page.getByTestId("pedir-orcamento-servico").click();
+      await expect(page).toHaveURL(new RegExp(`/para-empresas\\?servico=${s.servico}#orcamento$`));
+      await expect(page.getByTestId("formulario-orcamento").locator(`input[name="servico"][value="${s.servico}"]`)).toBeChecked();
+    }
   });
 });
