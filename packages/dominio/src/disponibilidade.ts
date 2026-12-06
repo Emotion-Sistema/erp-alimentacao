@@ -401,7 +401,7 @@ export async function marcarAcabou(db: Banco, ator: Ator | null, dados: unknown)
     if (!itens.length)
       await criarAviso(trx, {
         unidadeId,
-        paraCargos: ["supervisor", "gerente_geral"],
+        paraCargos: ["supervisor", "gerente_geral", "gerente"],
         tipo: "estoque.contar_acabou",
         texto: `${quem.nome} marcou "${p.nome}" como acabou (o produto não tem ficha completa: confira o estoque à mão).`.slice(0, 500),
         dados: { produtoId: p.id, acabouId: a.id },

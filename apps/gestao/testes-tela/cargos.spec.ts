@@ -8,7 +8,9 @@ import {
   semEstouroDeLargura,
 } from "./ajudas";
 
-// Resultado esperado escrito à mão (independente do código), conforme a decisão 0011.
+// Resultado esperado escrito à mão (independente do código), conforme as decisões 0011 e 0041.
+// Entram com segundo fator: os dois sócios e o administrador.
+const COM_SEGUNDO_FATOR = ["dono", "gerente_geral", "administrador"];
 const TODOS = [
   "Caixa",
   "Atendimento",
@@ -28,7 +30,7 @@ type Esperado = {
   auditoria: boolean;
 };
 const MENU: Record<string, Esperado> = {
-  dono: { nome: "Dono", apps: TODOS, funcionarios: true, auditoria: true },
+  dono: { nome: "Sócio investidor", apps: TODOS, funcionarios: true, auditoria: true },
   administrador: {
     nome: "Administrador",
     apps: TODOS,
@@ -36,7 +38,13 @@ const MENU: Record<string, Esperado> = {
     auditoria: true,
   },
   gerente_geral: {
-    nome: "Gerente geral",
+    nome: "Sócio gerente",
+    apps: TODOS,
+    funcionarios: true,
+    auditoria: true,
+  },
+  gerente: {
+    nome: "Gerente",
     apps: TODOS.filter((a) => a !== "Financeiro"),
     funcionarios: true,
     auditoria: true,
@@ -108,7 +116,7 @@ for (const [cargo, esperado] of Object.entries(MENU)) {
     await entrar(
       page,
       loginDoCargo(cargo),
-      cargo === "dono" || cargo === "administrador",
+      COM_SEGUNDO_FATOR.includes(cargo),
     );
     await expect(page.getByTestId("cargo-ativo")).toHaveText(esperado.nome);
 

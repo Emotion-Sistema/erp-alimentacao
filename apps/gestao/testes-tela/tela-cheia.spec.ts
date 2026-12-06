@@ -14,7 +14,7 @@ const naoRecarregou = async (page: import("@playwright/test").Page) =>
 test("abrir um aplicativo pelo lançador não recarrega a página", async ({
   page,
 }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await expect(page.locator("a.erp-ladrilho").first()).toBeVisible();
   await page.evaluate(
     () =>

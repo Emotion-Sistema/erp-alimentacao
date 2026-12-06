@@ -111,8 +111,8 @@ describe("cargo ativo", () => {
 });
 
 describe("dar e tirar cargo", () => {
-  it("gerente geral dá caixa a uma atendente, mas não dá financeiro, não mexe no administrador nem em si mesmo", async () => {
-    const gerente = await atorDoCargo(db, "gerente_geral");
+  it("gerente dá caixa a uma atendente, mas não dá financeiro, não mexe no administrador nem em si mesmo", async () => {
+    const gerente = await atorDoCargo(db, "gerente");
     const p = await novaPessoa("atendente");
     await darCargo(db, gerente, p.id, { cargo: "caixa" });
     expect((await erroDe(darCargo(db, gerente, p.id, { cargo: "caixa" }))).codigo).toBe("conflito");
@@ -121,6 +121,15 @@ describe("dar e tirar cargo", () => {
     expect((await erroDe(darCargo(db, gerente, gerente.usuarioId, { cargo: "caixa" }))).codigo).toBe("sem_permissao");
     await tirarCargo(db, gerente, p.id, { cargo: "atendente" }); // ela tem atendente e caixa: o gerente pode tirar um
     expect((await listarUsuarios(db, gerente)).find((u) => u.id === p.id)?.cargos).toEqual(["caixa"]);
+  });
+
+  it("sócio gerente dá o que o administrador dá (até financeiro e gerente), mas não dá o cargo de sócio investidor (decisão 0041)", async () => {
+    const socio = await atorDoCargo(db, "gerente_geral");
+    const p = await novaPessoa("atendente");
+    await darCargo(db, socio, p.id, { cargo: "financeiro" });
+    await darCargo(db, socio, p.id, { cargo: "gerente" });
+    expect((await erroDe(darCargo(db, socio, p.id, { cargo: "dono" }))).codigo).toBe("sem_permissao");
+    expect((await listarUsuarios(db, socio)).find((u) => u.id === p.id)?.cargos.sort()).toEqual(["atendente", "financeiro", "gerente"]);
   });
 
   it("o último cargo não sai (para isso, desligar)", async () => {
@@ -137,7 +146,7 @@ describe("dar e tirar cargo", () => {
   });
 });
 
-describe("segundo fator (dono e administrador)", () => {
+describe("segundo fator (sócios e administrador)", () => {
   it("sem confirmar o código, nada passa; configurar e confirmar libera", async () => {
     const adm = await atorDoCargo(db, "administrador");
     const nova = await criarUsuario(db, adm, { nome: "Nova Administradora", login: "e03.nova.adm", senha: SENHA, cargo: "administrador", unidadeId });
@@ -187,9 +196,20 @@ describe("segundo fator (dono e administrador)", () => {
     expect(a.segundoFator).toBe("pendente");
   });
 
+  it("sócio gerente precisa do segundo fator (decisão 0041); sem ele nada passa; o gerente (não sócio) não precisa", async () => {
+    const dono = await atorDoCargo(db, "dono");
+    const p = await novaPessoa("caixa");
+    await darCargo(db, dono, p.id, { cargo: "gerente_geral" });
+    const a = (await entrar(db, { login: p.login, senha: SENHA }, origem)).ator;
+    expect(a.segundoFator).toBe("pendente");
+    expect((await erroDe(listarUsuarios(db, a))).codigo).toBe("segundo_fator");
+    const g = await novaPessoa("gerente");
+    expect((await entrar(db, { login: g.login, senha: SENHA }, origem)).ator.segundoFator).toBe("nao_exige");
+  });
+
   it("reiniciar: outro administrador apaga o segundo fator e derruba as sessões; ninguém reinicia o próprio; gerente não reinicia administrador", async () => {
     const adm = await atorDoCargo(db, "administrador");
-    const gerente = await atorDoCargo(db, "gerente_geral");
+    const gerente = await atorDoCargo(db, "gerente");
     const alvo = await id("e03.nova.adm");
     expect((await erroDe(reiniciarSegundoFator(db, gerente, alvo))).codigo).toBe("sem_permissao");
     expect((await erroDe(reiniciarSegundoFator(db, adm, adm.usuarioId))).codigo).toBe("sem_permissao");
@@ -286,7 +306,7 @@ describe("estação da cozinha e código pessoal", () => {
     expect((await erroDe(entrarNaEstacao(db, e.token, { usuarioId: p.id, codigo: "4826" }))).codigo).toBe("bloqueado"); // nem o certo
     const avisos = await db.selectFrom("aviso").select(["para_cargos", "texto"]).where("tipo", "=", "codigo_bloqueado").where(sql<boolean>`dados->>'usuarioId' = ${String(p.id)}`).execute();
     expect(avisos).toHaveLength(1);
-    expect(avisos[0]!.para_cargos).toEqual(["supervisor", "gerente_geral"]);
+    expect(avisos[0]!.para_cargos).toEqual(["supervisor", "gerente_geral", "gerente"]);
     const supervisor = await atorDoCargo(db, "supervisor");
     expect((await avisosDoCargo(db, supervisor)).some((a) => a.texto.includes(p.nome))).toBe(true);
     expect((await avisosDoCargo(db, await atorDoCargo(db, "caixa"))).some((a) => a.texto.includes(p.nome))).toBe(false);

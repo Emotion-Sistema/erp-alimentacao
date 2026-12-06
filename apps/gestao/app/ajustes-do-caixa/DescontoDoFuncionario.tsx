@@ -36,7 +36,7 @@ export function DescontoDoFuncionario() {
       <h2 id="aj-func">Desconto de funcionário</h2>
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       {ok && <Aviso tipo="sucesso">{ok}</Aviso>}
-      {dados && !dados.podeMudar && <p className="hor-secao__intro">Hoje: {dados.porcento}%. Só o dono ou o administrador muda.</p>}
+      {dados && !dados.podeMudar && <p className="hor-secao__intro">Hoje: {dados.porcento}%. Só os sócios ou o administrador mudam.</p>}
       {dados?.podeMudar && (
         <form className="hor-form" onSubmit={(e) => void salvar(e)}>
           <Campo rotulo="Porcentagem (%)" explicacao="O desconto que todo funcionário tem nos produtos da loja." exemplo="15" inputMode="numeric" maxLength={3} value={valor} onChange={(e) => setValor(e.target.value)} data-testid="porcento-funcionario" />

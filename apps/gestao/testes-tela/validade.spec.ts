@@ -61,7 +61,7 @@ test.beforeAll(() => {
 });
 
 test("D1: o painel mostra o dinheiro em risco e a lista por item abre o item", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await darEntrada(page, [
     { ingredienteId: idDe(NATA), quantidade: "1", unidade: "kg", local: "guardado", validade: dia(2), valorCentavos: 1000 },
     { ingredienteId: idDe(CREME), quantidade: "2", unidade: "kg", local: "em_uso", validade: dia(6), valorCentavos: 3000 },
@@ -122,7 +122,7 @@ test("D1: quem não vê custos não vê o bloco nem chama a rota (o servidor rec
 });
 
 test("D4a: validade mínima no cadastro; salvar sem mexer mantém; vazio tira", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   const minimo = () => valor(`SELECT coalesce(validade_minima_dias::text, 'nulo') FROM ingrediente WHERE nome = '${IOGURTE}'`);
   const abrir = async () => {
     await page.goto("/cadastros");
@@ -170,7 +170,7 @@ test("D4a: validade mínima no cadastro; salvar sem mexer mantém; vazio tira", 
 });
 
 test("D4a: a entrada com validade curta grava e mostra o alerta", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/estoque/compras");
   await page.getByRole("tab", { name: "Dar entrada" }).click();
   const linha = page.getByTestId("linha-da-entrada-1");
@@ -205,7 +205,7 @@ test("D4a: quem não é de compras dá entrada curta e o gerente vê o aviso na 
   const contexto = await browser.newContext({ baseURL, locale: "pt-BR", timezoneId: "America/Sao_Paulo", viewport: { width: 390, height: 844 } });
   try {
     const gerente = await contexto.newPage();
-    await entrar(gerente, "gerente.geral");
+    await entrar(gerente, "gerente");
     await gerente.getByRole("button", { name: /Avisos: \d+ avisos? novos?/ }).click();
     const painel = gerente.getByTestId("painel-avisos");
     await expect(painel.getByTestId("aviso-item").filter({ hasText: `Entrada com validade curta: "${REQUEIJAO}" vence ${ddmm(dia(2))} (mínimo 5 dias). Fale com o fornecedor.` })).toBeVisible();

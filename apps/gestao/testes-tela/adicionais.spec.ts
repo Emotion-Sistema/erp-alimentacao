@@ -43,7 +43,7 @@ async function linhaDaPrevia(janela: Locator, tamanho: string) {
 }
 
 test("gerente cria um grupo obrigatório e um opcional", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/adicionais");
   await expect(page.getByRole("heading", { name: "Adicionais", level: 1 })).toBeVisible();
   // Os da semente aparecem (a lista carrega depois da página).
@@ -114,7 +114,7 @@ test("gerente cria um grupo obrigatório e um opcional", async ({ page }) => {
 });
 
 test("gerente cria um produto com delivery, 2 tamanhos e os 2 grupos; depois tira um tamanho e reordena", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
   await expect(page.getByTestId("categoria-Hambúrgueres").getByTestId("produto-X-Salada")).toBeVisible();
   const idPonto = (await grupoDaApi(page, PONTO))!.id;
@@ -225,7 +225,7 @@ test("gerente cria um produto com delivery, 2 tamanhos e os 2 grupos; depois tir
 });
 
 test("grupo desativado: vai para Fora de uso e, no produto, aparece marcado e pode ser tirado", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/adicionais");
   await page.getByRole("button", { name: `Desativar ${EXTRAS}` }).click();
   await expect(page.getByTestId("aviso-rapido")).toContainText(`Grupo ${EXTRAS} desativado.`);
@@ -270,7 +270,7 @@ test("supervisor vê os adicionais só para ler", async ({ page }) => {
 
 test("celular (390 px): janela do grupo e do produto cabem, sem rolagem de lado, com botões grandes", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/adicionais");
   await expect(page.getByTestId(`grupo-${EXTRAS}`)).toBeVisible();
   await semEstouroDeLargura(page);

@@ -29,10 +29,10 @@ const ultimaAuditoria = (acao: string) =>
   db.selectFrom("auditoria").selectAll().where("acao", "=", acao).orderBy("id", "desc").executeTakeFirstOrThrow();
 
 describe("matriz de cargos (base da E02)", () => {
-  it("caixa e gerente geral não acessam o financeiro; dono, administrador e financeiro acessam", () => {
+  it("caixa e gerente não acessam o financeiro; os sócios, administrador e financeiro acessam", () => {
     expect(pode("caixa", "financeiro.ver")).toBe(false);
-    expect(pode("gerente_geral", "financeiro.ver")).toBe(false);
-    for (const c of ["dono", "administrador", "financeiro"]) expect(pode(c, "financeiro.ver")).toBe(true);
+    expect(pode("gerente", "financeiro.ver")).toBe(false);
+    for (const c of ["dono", "gerente_geral", "administrador", "financeiro"]) expect(pode(c, "financeiro.ver")).toBe(true);
   });
   it("cargo desconhecido ou lista vazia não dá permissão nenhuma", () => {
     expect(pode("hacker", "usuarios.ver")).toBe(false);
@@ -111,13 +111,13 @@ describe("permissão conferida no servidor", () => {
     expect(a.usuario_id).toBe(atendente.usuarioId);
   });
 
-  it("gerente geral lista usuários", async () => {
-    const lista = await listarUsuarios(db, await atorDoCargo(db, "gerente_geral"));
+  it("gerente lista usuários", async () => {
+    const lista = await listarUsuarios(db, await atorDoCargo(db, "gerente"));
     expect(lista.length).toBeGreaterThanOrEqual(CARGOS.length);
   });
 
-  it("gerente geral não cria financeiro, dono nem administrador: recusa registrada e nada criado", async () => {
-    const gerente = await atorDoCargo(db, "gerente_geral");
+  it("gerente não cria financeiro, dono nem administrador: recusa registrada e nada criado", async () => {
+    const gerente = await atorDoCargo(db, "gerente");
     for (const cargo of ["financeiro", "dono", "administrador"]) {
       const login = `gerente.cria.${cargo}`;
       const e = await erroDe(criarUsuario(db, gerente, { nome: "Tentativa", login, senha: "uma-senha-longa", cargo, unidadeId }));
@@ -126,6 +126,11 @@ describe("permissão conferida no servidor", () => {
       expect([a.resultado, a.usuario_id, a.detalhes.motivo]).toEqual(["recusado", gerente.usuarioId, `cargo_${cargo}`]);
       expect(await db.selectFrom("usuario").select("id").where("login", "=", login).executeTakeFirst()).toBeUndefined();
     }
+    // O sócio gerente dá o mesmo que o administrador: tudo menos o sócio investidor (decisão 0041).
+    const socio = await atorDoCargo(db, "gerente_geral");
+    const e = await erroDe(criarUsuario(db, socio, { nome: "Tentativa", login: "socio.cria.dono", senha: "uma-senha-longa", cargo: "dono", unidadeId }));
+    expect(e.codigo).toBe("sem_permissao");
+    expect(await db.selectFrom("usuario").select("id").where("login", "=", "socio.cria.dono").executeTakeFirst()).toBeUndefined();
   });
 
   it("cargo inventado nunca é atribuído", () => {
@@ -134,8 +139,8 @@ describe("permissão conferida no servidor", () => {
     expect(podeAtribuir(null, ["caixa"])).toBe(false);
   });
 
-  it("gerente geral não desliga administrador, e ninguém desliga a si mesmo", async () => {
-    const gerente = await atorDoCargo(db, "gerente_geral");
+  it("gerente não desliga administrador, e ninguém desliga a si mesmo", async () => {
+    const gerente = await atorDoCargo(db, "gerente");
     const adm = await atorDoCargo(db, "administrador");
     expect((await erroDe(desligarUsuario(db, gerente, adm.usuarioId))).codigo).toBe("sem_permissao");
     const recusa = await ultimaAuditoria("usuarios.gerenciar");

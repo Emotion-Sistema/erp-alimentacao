@@ -43,7 +43,7 @@ export const CANAL_DAS_TELAS = "producao_ticket";
 
 const CONSUMIDOR = "producao";
 const LOTE = 200;
-const CARGOS_DO_ALERTA = ["supervisor", "gerente_geral"] as const;
+const CARGOS_DO_ALERTA = ["supervisor", "gerente_geral", "gerente"] as const;
 export const TIPO_DO_ALERTA = "producao.ticket_nao_recebido";
 export const TIPO_DA_DESISTENCIA = "producao.entrega_falhou";
 

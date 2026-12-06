@@ -597,8 +597,8 @@ describe("contagem cega: aviso do estoque sobre o item em contagem", () => {
     await registrarEntrada(db, gerente, { itens: [{ ingredienteId: ing.id, quantidade: "500", local: "em_uso" }] });
     const item = (await db.selectFrom("estoque_item").select("id").where("ingrediente_id", "=", ing.id).executeTakeFirstOrThrow()).id;
     const coz = await pessoa("cozinheira");
-    const ger = await pessoa("gerente_geral");
-    const para = ["cozinheira", "gerente_geral"] as const;
+    const ger = await pessoa("gerente");
+    const para = ["cozinheira", "gerente"] as const;
     await criarAviso(db, { unidadeId, paraCargos: para, tipo: "estoque.perto_do_vencimento", texto: `Da cozinha ${m}`, dados: { itemId: item, area: "cozinha" } });
     await criarAviso(db, { unidadeId, paraCargos: para, tipo: "estoque.perto_do_vencimento", texto: `Do salão ${m}`, dados: { itemId: item, area: "cafeteria" } });
     await criarAviso(db, { unidadeId, paraCargos: para, tipo: "teste", texto: `Sem item ${m}` });

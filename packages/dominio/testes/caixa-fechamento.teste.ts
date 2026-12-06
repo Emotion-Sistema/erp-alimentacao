@@ -95,7 +95,7 @@ const eventos = async (sessaoId: number) =>
 beforeAll(async () => {
   db = bancoDeTeste();
   await prepararDados(db);
-  gerente = await atorDoCargo(db, "gerente_geral");
+  gerente = await atorDoCargo(db, "gerente");
   atendente = await atorDoCargo(db, "atendente");
   await criarUsuario(db, gerente, { nome: `Sup fech ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
   cat = (await salvarCategoria(db, gerente, { nome: `Fech ${sufixo}` })).id;
@@ -184,7 +184,7 @@ describe("fechamento com diferença acima da tolerância", () => {
       await sql<{ natureza: string; prioridade: string; para_cargos: string[]; texto: string }>`
         SELECT natureza, prioridade, para_cargos, texto FROM aviso WHERE tipo = 'caixa.diferenca' AND dados->>'sessaoId' = ${String(sessaoId)}`.execute(db)
     ).rows;
-    expect(alerta).toEqual([{ natureza: "alerta", prioridade: "urgente", para_cargos: ["gerente_geral", "dono", "administrador"], texto: expect.stringMatching(/falta de R\$ 20,00/) }]);
+    expect(alerta).toEqual([{ natureza: "alerta", prioridade: "urgente", para_cargos: ["gerente_geral", "gerente", "dono", "administrador"], texto: expect.stringMatching(/falta de R\$ 20,00/) }]);
     // Chega à caixa de avisos do gerente (no turno ou não).
     expect((await caixaDeAvisos(db, gerente)).some((a) => a.natureza === "alerta" && a.texto.includes("falta de R$ 20,00"))).toBe(true);
 
@@ -204,9 +204,9 @@ describe("fechamento com diferença acima da tolerância", () => {
     try {
       const aj = await salvarAjustesDoCaixa(db, gerente, { limiteGavetaCentavos: antes.limiteGavetaCentavos, toleranciaCentavos: 0, checklist: antes.checklist });
       expect(aj.toleranciaCentavos).toBe(0);
-      // Dono e administrador ficam sabendo da mudança.
+      // Os sócios e o administrador ficam sabendo da mudança (decisão 0041).
       const aviso = (await sql<{ para_cargos: string[]; texto: string }>`SELECT para_cargos, texto FROM aviso WHERE tipo = 'caixa.tolerancia' ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!;
-      expect(aviso).toEqual({ para_cargos: ["dono", "administrador"], texto: expect.stringMatching(/para R\$ 0,00/) });
+      expect(aviso).toEqual({ para_cargos: ["dono", "gerente_geral", "administrador"], texto: expect.stringMatching(/para R\$ 0,00/) });
       // Salvar sem dizer a tolerância mantém a atual.
       expect((await salvarAjustesDoCaixa(db, gerente, { limiteGavetaCentavos: antes.limiteGavetaCentavos, checklist: antes.checklist })).toleranciaCentavos).toBe(0);
       const { ator, sessaoId } = await caixaAberto();
@@ -356,7 +356,7 @@ describe("cofre: achados da revisão da parte 2", () => {
   it("quem autorizou a sangria não reconta o envelope (código e banco); duas recontagens juntas viram uma", async () => {
     const { ator } = await caixaAberto();
     const numero = env();
-    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 1500, motivo: "Cofre", autorizacao: { login: "gerente.geral", senha: SENHA_DE_TESTE }, envelope: numero, chave: ch() });
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 1500, motivo: "Cofre", autorizacao: { login: "gerente", senha: SENHA_DE_TESTE }, envelope: numero, chave: ch() });
     const envelopeId = (await listarEnvelopes(db, gerente)).find((e) => e.numero === numero)!.id;
     expect((await erroDe(recontarEnvelope(db, gerente, { envelopeId, encontrado: true, contado: { "1000": 1, "500": 1 } }))).message).toMatch(/Quem autorizou/);
     await expect(sql`INSERT INTO caixa_envelope_recontagem (envelope_id, encontrado, contado_centavos, contado_detalhe, diferenca_centavos, por)

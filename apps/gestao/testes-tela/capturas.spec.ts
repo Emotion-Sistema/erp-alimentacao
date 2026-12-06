@@ -20,7 +20,7 @@ const salvar = async (page: Page, nome: string, alvo?: ReturnType<Page["locator"
 const CELULAR = { width: 390, height: 844 };
 
 test("ingredientes, fornecedores e CNPJ", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.request.post("/api/cadastros/fornecedores", {
     data: {
       nome: "Distribuidora Boa Safra (fictício)",
@@ -80,7 +80,7 @@ test("ingredientes, fornecedores e CNPJ", async ({ page }) => {
 });
 
 test("cadastro rápido e sugestões", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros");
   await abrirAdicionar(page, "Rápido");
   const busca = page.getByLabel("Procurar no catálogo");
@@ -117,7 +117,7 @@ test("cadastro rápido e sugestões", async ({ page }) => {
 });
 
 test("avisos e comunicados", async ({ browser, page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.request.post("/api/comunicados", { data: { texto: "Reunião de equipe hoje às 14h, antes da abertura da tarde. Presença de todos.", cargos: ["caixa", "atendente"], prioridade: "urgente" } });
   await page.request.post("/api/comunicados", { data: { texto: "Aniversariante do mês: parabéns, equipe da cozinha!", cargos: ["cozinheira"], prioridade: "informativo" } });
   await page.goto("/comunicados");

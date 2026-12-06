@@ -25,7 +25,7 @@ let idDoLanche = 0;
 function fichaPorSql(alvo: string, itens: { ingrediente?: string; preparo?: string; quantidade: string }[]) {
   sql(`INSERT INTO ficha ${alvo}`);
   const ficha = "(SELECT max(id) FROM ficha)";
-  sql(`INSERT INTO ficha_versao (ficha_id, numero, rende, criada_por) SELECT ${ficha}, 1, 1, id FROM usuario WHERE login = 'gerente.geral'`);
+  sql(`INSERT INTO ficha_versao (ficha_id, numero, rende, criada_por) SELECT ${ficha}, 1, 1, id FROM usuario WHERE login = 'gerente'`);
   itens.forEach((i, k) => {
     const alvoDoItem = i.ingrediente
       ? `(SELECT id FROM ingrediente WHERE nome = '${i.ingrediente}'), NULL`
@@ -66,7 +66,7 @@ async function conferir(page: Page, ingrediente: string, marcas: Record<string, 
   for (const [alergenico, escolha] of Object.entries(marcas)) await bloco.getByRole("combobox", { name: alergenico, exact: true }).selectOption({ label: escolha });
   await expect(bloco).toContainText("Você mudou e ainda não tocou em Conferido.");
   await bloco.getByRole("button", { name: "Conferido: este ingrediente está certo" }).click();
-  await expect(bloco.getByTestId("situacao-alergenicos")).toContainText("Conferido por Teste gerente geral");
+  await expect(bloco.getByTestId("situacao-alergenicos")).toContainText("Conferido por Teste gerente");
   await expect(janela).toContainText("Alergênicos do ingrediente conferidos.");
   // Conferido e gravado: fechar não pergunta nada.
   await janela.getByRole("button", { name: "Fechar" }).click();
@@ -74,7 +74,7 @@ async function conferir(page: Page, ingrediente: string, marcas: Record<string, 
 }
 
 test("ficha com ingrediente não conferido fica em conferência; conferir pelo link mostra os selos", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/fichas");
   const cartao = page.getByTestId(`ficha-${LANCHE}`);
   await expect(cartao.getByTestId("alergenicos-em-conferencia")).toHaveText("Alergênicos em conferência");
@@ -112,7 +112,7 @@ test("ficha com ingrediente não conferido fica em conferência; conferir pelo l
 });
 
 test("filtro 'Alergênicos em conferência' no painel", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/fichas");
   await page.getByLabel("Procurar ficha").fill("alergia");
   await expect(page.getByTestId(`ficha-${LANCHE}`)).toBeVisible();
@@ -125,7 +125,7 @@ test("filtro 'Alergênicos em conferência' no painel", async ({ page }) => {
 });
 
 test("catálogo: adicionar, desativar e reativar (nada se apaga)", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/fichas?aba=alergenicos");
   await expect(page.getByRole("tab", { name: /^Alergênicos/ })).toHaveAttribute("aria-selected", "true");
   const lista = page.getByTestId("catalogo-de-alergenicos");

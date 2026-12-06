@@ -102,7 +102,7 @@ test("supervisor vê o que está à venda, sem os botões", async ({ page }) => 
 
 test("Estoque: o gerente define a margem do delivery na gaveta do item", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   const ingredienteId = Number(consultar(`SELECT id FROM ingrediente WHERE nome = '${ITEM}'`));
   const r = await page.request.post("/api/estoque/entradas", { data: { itens: [{ ingredienteId, quantidade: "2000", local: "em_uso", valorCentavos: 5000 }] } });
   expect(r.status()).toBe(201);

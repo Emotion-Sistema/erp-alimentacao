@@ -49,7 +49,7 @@ async function resumoDoCombo(page: Page, nome: string) {
 }
 
 test("gerente cria um combo com 2 partes; o servidor recusa opção repetida", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
   await expect(page.getByTestId("categoria-Hambúrgueres").getByTestId("produto-X-Salada")).toBeVisible();
 
@@ -147,7 +147,7 @@ test("gerente cria um combo com 2 partes; o servidor recusa opção repetida", a
 });
 
 test("editar: remover uma opção e reordenar as partes mantém os ids", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
   const antes = (await produtoDaApi(page, COMBO))!;
   const [lanche, acomp] = antes.combo!.partes;
@@ -183,7 +183,7 @@ test("editar: remover uma opção e reordenar as partes mantém os ids", async (
 });
 
 test("opção cujo produto saiu de venda aparece marcada e precisa ser removida", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
   const categorias = (await (await page.request.get("/api/cadastros/categorias")).json()) as { id: number; nome: string }[];
   const r = await page.request.post("/api/cadastros/produtos", {
@@ -226,7 +226,7 @@ test("opção cujo produto saiu de venda aparece marcada e precisa ser removida"
 
 test("celular (390 px): a janela do combo cabe, sem rolagem de lado, com botões grandes", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
   await expect(page.getByTestId(`produto-${COMBO}`)).toBeVisible();
   await semEstouroDeLargura(page);
@@ -257,7 +257,7 @@ test("celular (390 px): a janela do combo cabe, sem rolagem de lado, com botões
 });
 
 test("desmarcar \"É um combo?\" pede confirmação e desmonta o combo", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
   await page.getByRole("button", { name: `Editar ${COMBO}` }).click();
   const editar = page.getByRole("dialog", { name: `Editar ${COMBO}` });

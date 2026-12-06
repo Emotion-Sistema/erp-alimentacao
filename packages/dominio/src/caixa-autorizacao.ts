@@ -217,7 +217,7 @@ export async function verMinhaAutorizacao(db: Banco, ator: Ator | null, dados: u
   return publico(x);
 }
 
-/** Quem pode aprovar: supervisor ou gerente geral desta loja (como na senha ao lado). */
+/** Quem pode aprovar: supervisor, sócio gerente ou gerente desta loja (decisão 0041). */
 async function podeLiberar(db: Banco, usuarioId: number, unidadeId: number): Promise<boolean> {
   return (await cargosVigentes(db, usuarioId)).some((c) => c.unidadeId === unidadeId && (CARGOS_QUE_LIBERAM as readonly string[]).includes(c.cargo));
 }

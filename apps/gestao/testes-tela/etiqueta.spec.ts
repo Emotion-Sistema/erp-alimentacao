@@ -63,7 +63,7 @@ test.beforeAll(() => {
 });
 
 test("cadastro: o código aparece na lista e na edição; repetido é recusado; trocar grava", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   const gerado = etiquetaNoBanco().split(" ")[0]!;
   expect(gerado).toMatch(/^[A-Z][A-Z0-9]{1,4}$/);
 
@@ -102,7 +102,7 @@ test("cadastro: o código aparece na lista e na edição; repetido é recusado; 
 });
 
 test("entrada: \"Escreva na etiqueta\" com o código e o número de cada lote", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await darEntradaNaTela(page, dia(4));
   const bloco = page.getByTestId("escreva-na-etiqueta");
   await expect(bloco.getByRole("heading", { name: "Escreva na etiqueta" })).toBeVisible();
@@ -119,7 +119,7 @@ test("entrada: \"Escreva na etiqueta\" com o código e o número de cada lote", 
 });
 
 test("painel: acha pelo código e pela etiqueta; fora da lista pergunta ao servidor e abre a gaveta", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/estoque");
   const busca = page.getByLabel("Buscar item");
 
@@ -163,7 +163,7 @@ test("painel: acha pelo código e pela etiqueta; fora da lista pergunta ao servi
 });
 
 test("desligar \"Usa etiqueta\": a próxima entrada não mostra etiqueta", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   const janela = await abrirEdicao(page);
   await janela.getByLabel("Usa etiqueta").uncheck();
   await janela.getByRole("button", { name: "Salvar ingrediente" }).click();
@@ -176,7 +176,7 @@ test("desligar \"Usa etiqueta\": a próxima entrada não mostra etiqueta", async
 });
 
 test("preparo da casa: trocar o código na ficha e, ao produzir, escrever feito e vence", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   const f = await page.request.post("/api/fichas", {
     data: { tipo: "preparo", nome: PREPARO, unidadeRendimento: "g", receita: { rende: "1000", validadeDias: 3, itens: [{ ingredienteId: idDe(), quantidade: "500" }] } },
   });

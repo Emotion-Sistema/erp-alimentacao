@@ -424,7 +424,7 @@ export async function recontarEnvelope(db: Banco, ator: Ator | null, dados: unkn
     if (diferenca !== 0)
       await criarAlerta(trx, {
         unidadeId: quem.unidadeId,
-        paraCargos: ["gerente_geral", "dono", "administrador"],
+        paraCargos: ["gerente_geral", "gerente", "dono", "administrador"],
         tipo: "caixa.envelope",
         prioridade: "urgente",
         texto: d.encontrado
@@ -527,7 +527,7 @@ export async function contagemSurpresa(db: Banco, ator: Ator | null, dados: unkn
     if (Math.abs(diferenca) > t)
       await criarAlerta(trx, {
         unidadeId: quem.unidadeId,
-        paraCargos: ["gerente_geral", "dono", "administrador"],
+        paraCargos: ["gerente_geral", "gerente", "dono", "administrador"],
         tipo: "caixa.surpresa",
         prioridade: "urgente",
         texto: `Contagem surpresa no ${s.terminal} (${s.operador}) por ${quem.nome}: ${diferenca > 0 ? "sobra" : "falta"} de ${reais(Math.abs(diferenca))}.`,
@@ -617,7 +617,7 @@ export async function resumoDoDia(db: Banco, ator: Ator | null, dados: unknown):
   return montarResumoDoDia(db, quem.unidadeId, p.data.dia ?? hojeNaLoja());
 }
 
-/** Worker, no fim do dia: o resumo vai como alerta informativo ao gerente geral, dono e administrador (uma vez). */
+/** Worker, no fim do dia: o resumo vai como alerta informativo à gerência (sócio gerente e gerente), ao sócio investidor e ao administrador (uma vez). */
 export async function enviarResumosDoDia(db: Banco): Promise<number> {
   const dia = hojeNaLoja();
   const unidades = (
@@ -632,7 +632,7 @@ export async function enviarResumosDoDia(db: Banco): Promise<number> {
     const ok = await db.transaction().execute(async (trx) => {
       const v = await sql`INSERT INTO caixa_vigia_alerta (tipo, chave) VALUES ('resumo_do_dia', ${`${unidade_id}:${dia}`}) ON CONFLICT DO NOTHING RETURNING tipo`.execute(trx);
       if (!v.rows.length) return false;
-      await criarAlerta(trx, { unidadeId: unidade_id, paraCargos: ["gerente_geral", "dono", "administrador"], tipo: "caixa.resumo_do_dia", prioridade: "informativo", texto, dados: { dia } });
+      await criarAlerta(trx, { unidadeId: unidade_id, paraCargos: ["gerente_geral", "gerente", "dono", "administrador"], tipo: "caixa.resumo_do_dia", prioridade: "informativo", texto, dados: { dia } });
       return true;
     });
     if (ok) enviados++;

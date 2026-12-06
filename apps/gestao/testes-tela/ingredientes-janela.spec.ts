@@ -19,7 +19,7 @@ async function abrirTela(page: Page) {
 }
 
 test("a lista vem primeiro; os formulários não ficam mais fixos na página", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirTela(page);
   // Nenhum campo de cadastro na página: só busca e filtro junto da lista.
   await expect(page.getByRole("combobox", { name: "Nome" })).toHaveCount(0);
@@ -40,7 +40,7 @@ test("a lista vem primeiro; os formulários não ficam mais fixos na página", a
 });
 
 test("o botão abre a janela modal com Rápido e Comum; lembra a última; Esc fecha e o foco volta", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirTela(page);
   await botaoAdicionar(page).click();
   const dialogo = page.getByRole("dialog", { name: "Adicionar ingrediente" });
@@ -91,7 +91,7 @@ test("o botão abre a janela modal com Rápido e Comum; lembra a última; Esc fe
 });
 
 test("com algo digitado, fechar pergunta 'Descartar o que foi digitado?'", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirTela(page);
   const dialogo = await abrirAdicionar(page, "Comum");
   const nome = dialogo.getByRole("combobox", { name: "Nome" });
@@ -125,7 +125,7 @@ test("com algo digitado, fechar pergunta 'Descartar o que foi digitado?'", async
 });
 
 test("Comum: gravar fecha a janela, mostra o aviso, atualiza a lista e realça o novo", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirTela(page);
   await abrirAdicionar(page, "Comum");
   await page.getByRole("combobox", { name: "Nome" }).fill("Manjericão (janela)");
@@ -144,7 +144,7 @@ test("Comum: gravar fecha a janela, mostra o aviso, atualiza a lista e realça o
 });
 
 test("Rápido: depois de gravar a janela continua aberta; ao fechar, a lista mostra e realça os novos", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirTela(page);
   const dialogo = await abrirAdicionar(page, "Rápido");
   await dialogo.getByLabel("Procurar no catálogo").fill("cebola");
@@ -161,7 +161,7 @@ test("Rápido: depois de gravar a janela continua aberta; ao fechar, a lista mos
 });
 
 test("editar abre na mesma janela (Comum, modo edição); o painel de embalagem abre por cima sem gravar o de trás", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirTela(page);
   const editar = page.getByRole("button", { name: "Editar Farinha de trigo", exact: true });
   await editar.click();
@@ -212,7 +212,7 @@ for (const tela of [
 ]) {
   test(`a janela cabe na tela do ${tela.nome}; cabeçalho e Fechar ficam parados ao rolar`, async ({ page }) => {
     await page.setViewportSize({ width: tela.largura, height: tela.altura });
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     await abrirTela(page);
     await semEstouroDeLargura(page);
     const dialogo = await abrirAdicionar(page, "Rápido");
@@ -245,7 +245,7 @@ for (const tela of [
 
 test("com 'reduzir movimento' ligado, a janela abre sem animação", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrirTela(page);
   await abrirAdicionar(page, "Comum");
   expect(await janela(page).evaluate((d) => getComputedStyle(d).animationName)).toBe("none");
@@ -267,7 +267,7 @@ test.describe("capturas", () => {
         baseURL: URL_GESTAO,
       });
       const page = await contexto.newPage();
-      await entrar(page, "gerente.geral");
+      await entrar(page, "gerente");
       await abrirTela(page);
       await page.screenshot({ path: `${pasta}/popup-pagina-${largura}.png` });
       if (largura === 1280) {

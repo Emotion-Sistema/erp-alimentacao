@@ -79,7 +79,7 @@ const alertas = async (tipoDoAviso: string, chaveDado: string, valor: string) =>
 beforeAll(async () => {
   db = bancoDeTeste();
   await prepararDados(db);
-  gerente = await atorDoCargo(db, "gerente_geral");
+  gerente = await atorDoCargo(db, "gerente");
   atendente = await atorDoCargo(db, "atendente");
   await criarUsuario(db, gerente, { nome: `Sup aut ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
   supervisor = await atorDoCargo(db, "supervisor", sup.login);
@@ -99,7 +99,7 @@ describe("autorização pelo celular", () => {
     // O alerta vai para supervisor e gerente, por pouco tempo.
     const aviso = (await sql<{ para_cargos: string[]; minutos: number }>`
       SELECT para_cargos, extract(epoch FROM expira_em - criado_em) / 60 AS minutos FROM aviso WHERE tipo = 'caixa.autorizacao' AND dados->>'pedidoId' = ${String(p.id)}`.execute(db)).rows[0]!;
-    expect(aviso.para_cargos).toEqual(["supervisor", "gerente_geral"]);
+    expect(aviso.para_cargos).toEqual(["supervisor", "gerente_geral", "gerente"]);
     expect(Number(aviso.minutos)).toBeLessThanOrEqual(10.1);
     // Antes de aprovar não vale.
     const sangria = (extra: Record<string, unknown>) => lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 3000, motivo: "Cofre", envelope: env(), chave: ch(), ...extra });

@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { APLICATIVOS, aplicativosDoCargo, itensVisiveis } from "../../../packages/dominio/src/aplicativos";
-import { CARGOS } from "../../../packages/dominio/src/permissoes";
+import { CARGOS, exigeSegundoFator } from "../../../packages/dominio/src/permissoes";
 import { entrar, loginDoCargo, semEstouroDeLargura } from "./ajudas";
 
 const TAMANHOS = [
@@ -39,7 +39,7 @@ const jaVisitados = new Set<string>();
 for (const cargo of CARGOS) {
   test(`cascas do cargo ${cargo}`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await entrar(page, loginDoCargo(cargo), cargo === "dono" || cargo === "administrador");
+    await entrar(page, loginDoCargo(cargo), exigeSegundoFator([cargo]));
     const apps = aplicativosDoCargo(cargo);
 
     // Lançador (ou o redirecionamento, se o cargo tem um aplicativo só).
@@ -83,7 +83,7 @@ test.describe("recusas pela tela", () => {
 
   const casos: [string, string[]][] = [
     ["caixa", ["/financeiro", "/gestao", "/estoque"]],
-    ["gerente_geral", ["/financeiro", "/caixa", "/caixa/receber"]],
+    ["gerente", ["/financeiro", "/caixa", "/caixa/receber"]],
     ["supervisor", ["/caixa", "/caixa/receber", "/estoque"]],
     ["contador", ["/financeiro", "/financeiro/faturamento", "/estoque/custos"]],
     ["atendente", ["/caixa"]],

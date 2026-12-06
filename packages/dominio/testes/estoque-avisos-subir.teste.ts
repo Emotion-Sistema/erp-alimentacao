@@ -74,16 +74,18 @@ async function emEmergencia(base: string) {
   await definirLinhas(db, gerente, { ingredienteId: x, saudavel: "500", emergencia: "200" });
   await consumir(x, "450");
   const [e] = await avisosDe(x, "estoque.emergencia");
-  expect(e).toMatchObject({ prioridade: "urgente", para_cargos: ["gerente_geral"] });
+  expect(e).toMatchObject({ prioridade: "urgente", para_cargos: ["gerente_geral", "gerente"] });
   return { x, e: e! };
 }
 
 describe("superior de cada cargo", () => {
-  it("cozinha e salão sobem ao gerente geral; o gerente geral ao dono; quem já recebia não recebe de novo", () => {
+  it("cozinha e salão sobem à gerência (sócio gerente e gerente); o gerente ao sócio gerente; o sócio gerente ao sócio investidor; quem já recebia não recebe de novo", () => {
     expect(superioresDe(["gerente_geral"])).toEqual(["dono"]);
-    expect(superioresDe(["cozinheira"])).toEqual(["gerente_geral"]);
-    expect(superioresDe(["supervisor"])).toEqual(["gerente_geral"]);
-    expect(superioresDe(["gerente_geral", "cozinheira"])).toEqual(["dono"]);
+    expect(superioresDe(["gerente"])).toEqual(["gerente_geral"]);
+    expect(superioresDe(["cozinheira"])).toEqual(["gerente_geral", "gerente"]);
+    expect(superioresDe(["supervisor"])).toEqual(["gerente_geral", "gerente"]);
+    expect(superioresDe(["gerente_geral", "gerente", "cozinheira"])).toEqual(["dono"]);
+    expect(superioresDe(["gerente_geral", "cozinheira"])).toEqual(["dono", "gerente"]);
     expect(superioresDe(["dono"])).toEqual([]);
   });
 });
@@ -101,7 +103,7 @@ describe("urgente não visto sobe (RC-18)", () => {
     expect(subiu).toHaveLength(1);
     expect(subiu[0]).toMatchObject({ prioridade: "urgente", para_cargos: ["dono"] });
     expect(subiu[0]!.texto).toBe(`Ninguém viu este aviso em ${MINUTOS_PARA_SUBIR} minutos: ${e.texto}`);
-    expect(subiu[0]!.dados).toMatchObject({ ...e.dados, avisoDeOrigem: e.id, tipoDeOrigem: "estoque.emergencia", cargosDeOrigem: ["gerente_geral"] });
+    expect(subiu[0]!.dados).toMatchObject({ ...e.dados, avisoDeOrigem: e.id, tipoDeOrigem: "estoque.emergencia", cargosDeOrigem: ["gerente_geral", "gerente"] });
     // O aviso que subiu não sobe de novo (o dono não tem superior, e o tipo não é dos que sobem).
     await envelhecer([subiu[0]!.id], MINUTOS_PARA_SUBIR + 1);
     await subirAvisosNaoVistos(db);
@@ -209,13 +211,13 @@ describe("urgente não visto sobe (RC-18)", () => {
     expect(await avisosDe(x, TIPO_DO_AVISO_QUE_SUBIU)).toEqual([]);
   });
 
-  it("esgotou (gerente geral e cozinheira) sobe ao dono, sem quantidades no que já ia sem elas", async () => {
+  it("esgotou (gerência e cozinheira) sobe ao dono, sem quantidades no que já ia sem elas", async () => {
     const x = await ingrediente("Fubá");
     await entrada(x, "300", "em_uso");
     await definirLinhas(db, gerente, { ingredienteId: x, saudavel: "100" });
     await consumir(x, "300");
     const [e] = await avisosDe(x, "estoque.esgotado");
-    expect(e!.para_cargos).toEqual(["gerente_geral", "cozinheira"]);
+    expect(e!.para_cargos).toEqual(["gerente_geral", "gerente", "cozinheira"]);
     await envelhecer([e!.id], MINUTOS_PARA_SUBIR + 1);
     await subirAvisosNaoVistos(db);
     const [s] = await avisosDe(x, TIPO_DO_AVISO_QUE_SUBIU);

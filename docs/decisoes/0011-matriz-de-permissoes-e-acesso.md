@@ -4,13 +4,16 @@
 - Status: aceita (E03). Hipóteses respondidas pelo responsável em 14/11/2026 (seção própria).
 - Assunto da sessão: E03, cargos, login e auditoria
 - Complementa: RC-12, decisões 0008 e 0010
+- Atualizada pela decisão 0041 (06/12/2026): `dono` = Sócio investidor, `gerente_geral` = Sócio
+  gerente (as mesmas ações do sócio investidor, com segundo fator) e cargo novo `gerente` (o que o
+  gerente geral tinha antes). As tabelas abaixo já estão no estado novo.
 
 ## Decisão
 
 ### 1. Matriz (fonte: `packages/dominio/src/permissoes.ts`)
 A permissão vem **só do cargo ativo**. O que não está listado é recusado e registrado.
 
-| Ação | Dono / Adm. | Gerente geral | Financeiro | Supervisor | Atendente | Caixa | Cozinheira | Auxiliar | Motoboy | Contador |
+| Ação | Sócios (investidor e gerente) / Adm. | Gerente (não sócio) | Financeiro | Supervisor | Atendente | Caixa | Cozinheira | Auxiliar | Motoboy | Contador |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Ver funcionários | ✓ | ✓ | | ✓ | | | | | | |
 | Gerenciar funcionários | ✓ | ✓ (cargos de operação) | | | | | | | | |
@@ -57,9 +60,9 @@ diz quem de fato recebeu, produziu ou entregou (regra "só o caixa marca Pago").
 ### 2. Quem dá cada cargo (lista explícita, no lugar da comparação de ações da 0010)
 | Cargo | Quem pode dar, tirar ou desligar quem o tem |
 |---|---|
-| Dono | só o dono |
-| Administrador, financeiro, contador, gerente geral | dono e administrador |
-| Supervisor, atendente, caixa, cozinheira, auxiliar, motoboy | dono, administrador e gerente geral |
+| Sócio investidor (`dono`) | só o sócio investidor |
+| Administrador, sócio gerente, gerente, financeiro, contador | sócio investidor, administrador e sócio gerente |
+| Supervisor, atendente, caixa, cozinheira, auxiliar, motoboy | sócio investidor, administrador, sócio gerente e gerente |
 
 Para mexer em alguém é preciso poder dar **todos** os cargos dele. Ninguém mexe nos
 próprios cargos nem se desliga. O teste confere que quem dá um cargo já tem todo o poder
@@ -79,9 +82,11 @@ apaga: a linha ganha data e autor.
 - Código: 4 números, sem repetição (1111) nem sequência (1234). Só para quem é da cozinha.
   Guardado como hash (Argon2id), nunca vai para a auditoria.
 
-### 5. Segundo fator (dono e administrador)
+### 5. Segundo fator (sócios e administrador)
 Código de 6 números de um aplicativo autenticador (padrão TOTP, biblioteca `otpauth`).
-Vale para quem **tem** cargo de dono ou administrador, mesmo agindo com outro cargo.
+Vale para quem **tem** cargo de sócio investidor, sócio gerente (decisão 0041) ou administrador,
+mesmo agindo com outro cargo. Para eles, login e senha digitados no aparelho de outra pessoa não
+autorizam nada (venda sem saldo, autorização do caixa, desconto e conta de funcionário).
 Sem confirmar, o servidor recusa tudo. A semente fica cifrada (AES-256-GCM) com a chave
 `ERP_CHAVE_SEGREDOS`, que em produção vem do cofre. Código já usado não vale de novo.
 Os erros contam por pessoa (todas as sessões, reservados antes de conferir): 5 erros bloqueiam
