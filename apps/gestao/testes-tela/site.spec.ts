@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { URL_SITE } from "./playwright.config";
-import { semEstouroDeLargura } from "./ajudas";
+import { entrar, semEstouroDeLargura, sql } from "./ajudas";
 
-// Site emotionjf.com.br, E25 parte 1 (decisão 0040): casca, páginas institucionais, busca e acessibilidade.
+// Site emotionjf.com.br, E25 partes 1 e 2 (decisão 0040): casca, páginas institucionais, busca,
+// acessibilidade e o cardápio ligado ao sistema (vitrine só de leitura, preço por página).
 
 const PAGINAS = [
   { caminho: "/", titulo: "E-MOTION: café, almoço e hambúrguer na brasa em Juiz de Fora" },
@@ -20,16 +21,22 @@ const TAMANHOS = [
 ];
 
 // Conteúdo que não pode estar no ar (decisão 0040): avaliação, iFood, pedido e pagamento online,
-// consulta de CEP, pessoa fictícia. Sem diferenciar maiúsculas, e só a palavra inteira ("cep" não
-// casa com "receptivo" nem "cepa").
+// consulta de CEP ("seu CEP"; o CEP da casa, confirmado em 06/12/2026, pode aparecer), pessoa fictícia,
+// e o que é interno (custo, saldo, estoque: E25.2). Sem diferenciar maiúsculas, e só a palavra inteira.
 const PROIBIDO = [
   "★",
   "avaliações",
   "ifood",
   "fazer pedido",
   "pessoa fictícia",
-  "cep",
+  "seu cep",
   "sacola",
+  "adicionar",
+  "leve junto",
+  "custo",
+  "saldo",
+  "estoque",
+  "porções disponíveis",
   "pedir de novo",
   "pedindo direto",
   "pague online",
@@ -57,9 +64,10 @@ async function semConteudoProibidoNemScriptDeFora(page: Page) {
 }
 
 test("a lista de proibidos pega palavra inteira, sem diferenciar maiúsculas", () => {
-  expect("Faça seu CEP aqui").toMatch(regraProibida("cep"));
+  expect("Digite seu CEP aqui").toMatch(regraProibida("seu cep"));
   expect("Pedidos no IFOOD").toMatch(regraProibida("ifood"));
-  expect("receptivo, cepa, excepcional").not.toMatch(regraProibida("cep"));
+  expect("receptivo, cepa, excepcional, CEP 36046-000").not.toMatch(regraProibida("seu cep"));
+  expect("Custo do prato").toMatch(regraProibida("custo"));
   expect("Pague Online já").toMatch(regraProibida("pague online"));
 });
 
@@ -148,6 +156,9 @@ test("mapa do site e robots respondem no endereço oficial", async ({ request })
   const xml = await mapa.text();
   for (const c of ["", "/cardapio", "/para-empresas", "/quem-somos", "/visite", "/perguntas", "/privacidade"])
     expect(xml).toContain(`<loc>https://emotionjf.com.br${c}</loc>`);
+  // Cardápio (E25.2): cada categoria e cada produto, pelo endereço com nome (nunca id).
+  expect(xml).toContain("<loc>https://emotionjf.com.br/cardapio/hamburgueres</loc>");
+  expect(xml).toContain("<loc>https://emotionjf.com.br/cardapio/hamburgueres/x-bacon</loc>");
   expect(xml).not.toContain("<loc>https://www.");
   expect(xml).not.toContain("<loc>http:");
   expect(xml).not.toContain("/contato");
@@ -236,7 +247,7 @@ test("Início: Conheça a casa desce até a história", async ({ page }) => {
   await page.goto(URL_SITE + "/");
   await page.getByRole("link", { name: "Conheça a casa" }).click();
   await expect(page).toHaveURL(/#historia$/);
-  await expect(page.getByRole("heading", { name: "Uma casa de café que acendeu a brasa" })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Café, almoço e brasa no mesmo balcão" })).toBeInViewport();
 });
 
 test("cabeçalhos de segurança, sem X-Powered-By, e a página funciona com a política de conteúdo", async ({ page, request }) => {
@@ -260,4 +271,130 @@ test("cabeçalhos de segurança, sem X-Powered-By, e a página funciona com a po
   await page.getByRole("button", { name: "Menu" }).click();
   await expect(page.getByRole("navigation", { name: "Páginas" })).toBeVisible();
   expect(erros.filter((e) => /Content Security Policy|Refused/i.test(e))).toEqual([]);
+});
+
+// ---------------------------------------------------------------- cardápio (E25.2)
+
+/** Loja aberta o dia todo e o almoço do dia aberto (true) ou fechado (false) em todos os dias. */
+function horarioDoTeste(almocoAberto: boolean) {
+  sql("UPDATE horario_unidade SET aberta = true, abre = '00:00', ultimo_pedido = '24:00', fecha = '24:00'");
+  sql(`INSERT INTO horario_venda (unidade_id, canal, categoria_id, dia, modo, inicio, fim)
+    SELECT u.id, 'loja', c.id, d, ${almocoAberto ? "'aberto', '00:00', '23:59'" : "'fechado', NULL, NULL"}
+    FROM unidade u CROSS JOIN categoria c CROSS JOIN generate_series(1, 7) d WHERE c.nome = 'Almoço'
+    ON CONFLICT (unidade_id, canal, categoria_id, dia) DO UPDATE SET modo = excluded.modo, inicio = excluded.inicio, fim = excluded.fim`);
+}
+
+test.describe("cardápio do site", () => {
+  test.beforeAll(() => horarioDoTeste(false));
+  test.afterAll(() => sql("UPDATE horario_venda SET modo = 'segue', inicio = NULL, fim = NULL WHERE categoria_id IS NOT NULL"));
+
+  for (const t of TAMANHOS) {
+    test(`no ${t.nome}: entrada do turno, categoria, produto e busca`, async ({ page }) => {
+      await page.setViewportSize({ width: t.width, height: t.height });
+      await page.goto(URL_SITE + "/cardapio");
+      await expect(page.getByTestId("situacao-da-casa")).toContainText("Aberto agora");
+      await expect(page.getByTestId("faixa-do-turno")).toBeVisible();
+      const mais = page.getByTestId("mais-pedidos").getByTestId("cartao-do-produto");
+      expect(await mais.count()).toBeGreaterThan(0);
+      expect(await mais.count()).toBeLessThanOrEqual(3);
+      await expect(page.getByTestId("portas-do-turno").locator("a")).not.toHaveCount(0);
+      await semEstouroDeLargura(page);
+      await semConteudoProibidoNemScriptDeFora(page);
+
+      // Categoria: abas sempre à mostra, sem rolagem lateral.
+      await page.goto(URL_SITE + "/cardapio/hamburgueres");
+      await expect(page.getByRole("heading", { level: 1, name: "Hambúrgueres" })).toBeVisible();
+      const abas = page.getByRole("navigation", { name: "Categorias do cardápio" });
+      await expect(abas.getByRole("link", { name: "Hambúrgueres" })).toHaveAttribute("aria-current", "page");
+      for (const aba of await abas.getByRole("link").all()) await expect(aba).toBeInViewport();
+      await semEstouroDeLargura(page);
+      await semConteudoProibidoNemScriptDeFora(page);
+
+      // Produto: nome, alergênicos, sem botão de pedir nem preço (chaves desligadas).
+      await page.getByTestId("lista-da-categoria").getByRole("link", { name: /X-Bacon/ }).click();
+      await expect(page).toHaveURL(/\/cardapio\/hamburgueres\/x-bacon$/);
+      await expect(page.getByRole("heading", { level: 1, name: "X-Bacon" })).toBeVisible();
+      await expect(page.getByTestId("alergenicos")).toBeVisible();
+      await expect(page.locator(".site-preco")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /adicionar|pedir/i })).toHaveCount(0);
+      await semEstouroDeLargura(page);
+      await semConteudoProibidoNemScriptDeFora(page);
+
+      // Busca e filtro.
+      await page.goto(URL_SITE + "/cardapio");
+      await page.getByRole("searchbox", { name: "Buscar no cardápio" }).fill("bacon");
+      await page.getByRole("button", { name: "Buscar" }).click();
+      await expect(page.getByTestId("resultado-da-busca").getByTestId("produto")).toHaveCount(1);
+      await expect(page.getByTestId("resultado-da-busca")).toContainText("X-Bacon");
+      await page.getByText("Sem glúten", { exact: true }).click();
+      await expect(page.getByText("Nada encontrado. Tente outra palavra ou tire um filtro.")).toBeVisible();
+      await semEstouroDeLargura(page);
+    });
+  }
+
+  test("almoço do dia só no turno do almoço", async ({ page }) => {
+    horarioDoTeste(false);
+    await page.goto(URL_SITE + "/cardapio");
+    await expect(page.getByTestId("faixa-do-turno")).not.toHaveAttribute("data-turno", "almoco");
+    await expect(page.locator('main a[href="/cardapio/almoco"]')).toHaveCount(0);
+    await page.goto(URL_SITE + "/cardapio/almoco");
+    await expect(page.getByTestId("almoco-fora-do-turno")).toContainText("O almoço do dia volta");
+    await expect(page.getByTestId("lista-da-categoria")).toHaveCount(0);
+
+    horarioDoTeste(true);
+    await page.goto(URL_SITE + "/cardapio");
+    await expect(page.getByTestId("faixa-do-turno")).toHaveAttribute("data-turno", "almoco");
+    await expect(page.locator('main a[href="/cardapio/almoco"]').first()).toBeVisible();
+    await page.goto(URL_SITE + "/cardapio/almoco");
+    await expect(page.getByTestId("lista-da-categoria").getByTestId("produto")).not.toHaveCount(0);
+    horarioDoTeste(false);
+  });
+
+  test("Início: aberto agora, Agora na casa e os cartões do dia levam às categorias", async ({ page }) => {
+    await page.goto(URL_SITE + "/");
+    await expect(page.getByTestId("situacao-da-casa")).toContainText("Aberto agora");
+    await expect(page.getByTestId("agora-na-casa").getByTestId("cartao-do-produto")).not.toHaveCount(0);
+    await expect(page.locator(".site-dia__cartao").first()).toHaveAttribute("href", "/cardapio/cafeteria");
+    await expect(page.locator(".site-dia__cartao").last()).toHaveAttribute("href", "/cardapio/hamburgueres");
+    await expect(page.getByTestId("selo-agora")).toHaveCount(1);
+  });
+
+  test("preço por página: o gerente liga na gestão e o site mostra só onde está ligado", async ({ page }) => {
+    await entrar(page, "gerente.geral");
+    await page.goto("/site/precos");
+    await expect(page.getByRole("heading", { level: 1, name: "Preços no site" })).toBeVisible();
+    await expect(page.getByTestId("preco-sacola")).toContainText("Sempre");
+    await expect(page.getByTestId("preco-empresas")).toContainText("Nunca");
+    const cardapio = page.getByTestId("preco-cardapio");
+    await expect(cardapio).toContainText("Sem preço");
+    await page.getByRole("button", { name: "Ligar o preço em Cardápio" }).click();
+    await expect(cardapio).toContainText("Preço aparece");
+    await expect(cardapio).toContainText(/Última mudança: .+, \d{2}\/\d{2}\/\d{4}/);
+    await semEstouroDeLargura(page);
+
+    await page.goto(URL_SITE + "/cardapio/hamburgueres");
+    await expect(page.getByTestId("lista-da-categoria").locator(".site-preco").first()).toContainText("R$");
+    await page.goto(URL_SITE + "/cardapio/hamburgueres/x-bacon");
+    await expect(page.locator(".site-preco")).toHaveCount(0); // a página do produto segue desligada
+    // JSON-LD do cardápio só com preço quando a chave está ligada.
+    await page.goto(URL_SITE + "/cardapio");
+    const menu = JSON.parse((await page.locator('script[type="application/ld+json"]').last().textContent())!);
+    expect(menu["@type"]).toBe("Menu");
+    expect(JSON.stringify(menu)).toContain('"priceCurrency":"BRL"');
+
+    await page.goto("/site/precos");
+    await page.getByRole("button", { name: "Desligar o preço em Cardápio" }).click();
+    await expect(cardapio).toContainText("Sem preço");
+    await page.goto(URL_SITE + "/cardapio/hamburgueres");
+    await expect(page.locator(".site-preco")).toHaveCount(0);
+    await page.goto(URL_SITE + "/cardapio");
+    expect(await page.locator('script[type="application/ld+json"]').last().textContent()).not.toContain("priceCurrency");
+  });
+
+  test("quem não é gerente não abre Preços no site", async ({ page }) => {
+    await entrar(page, "supervisor");
+    const r = await page.goto("/site/precos");
+    expect(r?.status()).toBeLessThan(500);
+    await expect(page.getByTestId("precos-no-site")).toHaveCount(0);
+  });
 });

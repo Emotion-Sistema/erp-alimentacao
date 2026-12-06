@@ -12,5 +12,8 @@ Preencher conforme o cliente informar. Marcar data e origem de cada fato.
 | Canais de venda | Salão, balcão, retirada, iFood, delivery próprio (a construir) | planejamento |
 | Equipe | Funcionários CLT, sócios, turnos | planejamento |
 | Unidades | Uma | hipótese |
-| Horário de funcionamento | A confirmar | |
+| Horário de funcionamento | Ter a qui 10h às 23h30; sex a dom 9h às 23h30; segunda fechado | operacao.md |
 | Área de entrega | A confirmar | |
+
+- 06/12/2026 (responsável): endereço **Av. Rui Barbosa, 1426**, Juiz de Fora (MG) (bairro e CEP não informados); e-mail **emotionjf@gmail.com**; Instagram **@emotionjf**; abriu em **2026**; lugares no site = cadeiras do mapa de mesas; 60 Sabores liberou nome e logo no site.
+- 06/12/2026 (responsável): WhatsApp **(32) 98511-6507**; bairro **Santa Terezinha**; CEP **36046-000**.

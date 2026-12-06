@@ -301,6 +301,14 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "turno",
       },
       {
+        // Site (E25.2, decisão 0040 item 4): ligar o preço no Início, no Cardápio e na página do Produto.
+        caminho: "/site/precos",
+        texto: "Preços no site",
+        curto: "Preços",
+        acao: "site.precos",
+        icone: "moeda",
+      },
+      {
         caminho: "/estacoes",
         texto: "Estações",
         acao: "estacoes.ver",

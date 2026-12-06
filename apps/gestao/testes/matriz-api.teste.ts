@@ -128,6 +128,8 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/caixa/fechar", acao: "caixa.operar", chamar: (c) => r.fecharOCaixa(req("/api/caixa/fechar", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/caixa/ajustes", acao: "caixa.configurar", chamar: (c) => r.verAjustesDoCaixa(req("/api/caixa/ajustes", "GET", c)) },
   { metodo: "POST", caminho: "/api/caixa/ajustes", acao: "caixa.configurar", chamar: (c) => r.gravarAjustesDoCaixa(req("/api/caixa/ajustes", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/site/precos", acao: "site.precos", chamar: (c) => r.verPrecosDoSite(req("/api/site/precos", "GET", c)) },
+  { metodo: "POST", caminho: "/api/site/precos", acao: "site.precos", chamar: (c) => r.mudarPrecoDoSite(req("/api/site/precos", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/terminais", acao: "caixa.configurar", chamar: (c) => r.criarTerminalDoCaixa(req("/api/caixa/terminais", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/terminais/ativo", acao: "caixa.configurar", chamar: (c) => r.ativarTerminalDoCaixa(req("/api/caixa/terminais/ativo", "POST", c, {})) },
   // E17: conta e recebimento.

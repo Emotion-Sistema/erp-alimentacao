@@ -1,5 +1,6 @@
 import { migrar, reverterUltima } from "./migrar";
 import { urlDoBanco } from "./conexao";
+import { ligarPapelDoSite, senhaLocalDoSite } from "./papel-do-site";
 
 const comando = process.argv[2];
 process.on("uncaughtException", (e: Error & { code?: string }) => {
@@ -14,7 +15,11 @@ if (comando === "migrar") {
 } else if (comando === "reverter") {
   const v = await reverterUltima(url);
   console.log(v ? `revertida a ${v}` : "nada para reverter.");
+} else if (comando === "papel-do-site") {
+  // Desenvolvimento (scripts/dev.sh): liga o login do erp_site com ERP_SENHA_SITE (ou a senha local de
+  // .env.site, fora do Git) e imprime o endereço.
+  console.log(await ligarPapelDoSite(url, process.env.ERP_SENHA_SITE || senhaLocalDoSite()));
 } else {
-  console.error("uso: cli.ts migrar | reverter");
+  console.error("uso: cli.ts migrar | reverter | papel-do-site");
   process.exit(1);
 }

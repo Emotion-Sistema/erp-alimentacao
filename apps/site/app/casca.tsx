@@ -95,7 +95,7 @@ function Rodape() {
             <p>
               {ENDERECO.rua}, {ENDERECO.bairro}
               <br />
-              {ENDERECO.cidade} ({ENDERECO.estado})
+              {ENDERECO.cidade} ({ENDERECO.estado}), CEP {ENDERECO.cep}
             </p>
             <HorarioResumido />
           </div>

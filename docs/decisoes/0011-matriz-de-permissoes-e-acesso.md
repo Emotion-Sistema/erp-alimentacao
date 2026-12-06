@@ -44,6 +44,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | **Entregas próprias** | | | | | | | | | ✓ | |
 | Fechamentos do caixa e movimento do dia: ver (E18, decisão 0039) | ✓ | ✓ | ✓ | | | | | | | |
 | Conferir fechamento com diferença, com justificativa (E18, decisão 0039) | ✓ | ✓ | | | | | | | | |
+| Ligar ou desligar o preço em cada página do site (E25.2, decisão 0040 item 4; `site.precos`) | ✓ | ✓ | | | | | | | | |
 | Financeiro e faturamento | ✓ | | ✓ | | | | | | | |
 | Pacote contábil | ✓ | | ✓ | | | | | | | ✓ |
 

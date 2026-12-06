@@ -12,7 +12,7 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   "pedidos.lancar", "mesas.numerar", "pedidos.ver_proprios", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar",
   "producao.ver", "estoque.cozinha", "estoque.salao", "compras.gerenciar", "compras.materiais", "custos.ver",
   "estoque.desfazer", "caixa.autorizar", "caixa.configurar", "funcionarios.consumo", "motoboys.organizar",
-  "caixa.fechamentos_ver", "caixa.conferir",
+  "caixa.fechamentos_ver", "caixa.conferir", "site.precos",
 ];
 const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver"];
 

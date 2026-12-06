@@ -20,6 +20,7 @@ ERP_SENHA_POSTGRES=$(openssl rand -hex 24)
 ERP_SENHA_DONO=$(openssl rand -hex 24)
 ERP_SENHA_APP=$(openssl rand -hex 24)
 ERP_SENHA_WORKER=$(openssl rand -hex 24)
+ERP_SENHA_SITE=$(openssl rand -hex 24)
 ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 ERP_CADDY_EXTRA=$TEMP/caddy
 ERP_PORTA_HTTP=$PORTA_HTTP
@@ -50,6 +51,16 @@ como_app "SELECT * FROM migracao_aplicada" 2>/dev/null && falha "aplicativo leu 
 como_app "UPDATE unidade_medida SET fator = 900 WHERE codigo = 'kg'" 2>/dev/null && falha "aplicativo mudou uma unidade padrão"
 [ "$(sql "SELECT rolsuper FROM pg_roles WHERE rolname = 'erp_dono'")" = f ] || falha "dono do esquema é superusuário"
 ok "aplicativo lê e grava, mas não apaga, não cria tabela, não vê as migrações e não muda as unidades padrão"
+
+# Site (E25.2, migração 0052): o papel erp_site lê só as visões vitrine_*, nunca uma tabela.
+como_site() { compose exec -T -e PGPASSWORD="$(grep ERP_SENHA_SITE "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_site -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_site "SELECT count(*) FROM vitrine_produto" >/dev/null || falha "site não lê a vitrine"
+como_site "SELECT count(*) FROM vitrine_categoria" >/dev/null || falha "site não lê as categorias da vitrine"
+for t in produto usuario pedido estoque_saldo site_vitrine_calculo site_produto_publico; do
+  como_site "SELECT 1 FROM $t LIMIT 1" 2>/dev/null && falha "site conseguiu ler a tabela interna $t"
+done
+como_site "INSERT INTO site_preco_mudanca (pagina, ligado, por) VALUES ('inicio', true, 1)" 2>/dev/null && falha "site conseguiu gravar"
+ok "site lê só a vitrine: nenhuma tabela interna, nada de gravar"
 
 compose run --rm -T ferramentas node_modules/.bin/tsx -e '
   import("./packages/dominio/src/index.ts").then(async (d) => {

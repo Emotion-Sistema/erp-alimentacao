@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
+import { senhaLocalDoSite } from "../../../packages/banco/src/papel-do-site";
 
 // Portas dos servidores de teste: PORTA_TELA troca as três (gestão, loja = +1, site = +2), para
 // rodar ao lado de outro processo que já usa as de sempre (3100, 3101, 3102).
@@ -12,6 +13,15 @@ export const URL_SITE = `http://localhost:${PORTA_SITE}`;
 // Banco dos testes de tela: dá para trocar (ex.: revisão em paralelo), mas sempre um "_teste".
 export const BANCO = process.env.DATABASE_URL_TELA ?? "postgres://erp:erp@localhost:5432/erp_tela_teste";
 if (!/\/[a-z0-9_]+_teste$/.test(BANCO)) throw new Error("DATABASE_URL_TELA precisa apontar para um banco terminado em _teste");
+// Senha do papel do site (erp_site, migração 0052): a senha local de .env.site (sorteada uma vez, fora
+// do Git), a mesma do `pnpm dev` e do `pnpm teste`. O preparar-banco liga o login com ela.
+process.env.ERP_SENHA_SITE ||= senhaLocalDoSite();
+const BANCO_DO_SITE = (() => {
+  const u = new URL(BANCO);
+  u.username = "erp_site";
+  u.password = process.env.ERP_SENHA_SITE!;
+  return u.href;
+})();
 
 export default defineConfig({
   testDir: ".",
@@ -39,7 +49,11 @@ export default defineConfig({
         "pnpm exec tsx apps/gestao/testes-tela/preparar-banco.ts && pnpm --filter @erp/gestao build && pnpm --filter @erp/gestao exec next start -p " +
         PORTA,
       cwd: "../../..",
-      env: { DATABASE_URL: BANCO, ERP_CHAVE_SEGREDOS: Buffer.alloc(32, 7).toString("base64") /* chave de mentira, só para teste */ },
+      env: {
+        DATABASE_URL: BANCO,
+        ERP_SENHA_SITE: process.env.ERP_SENHA_SITE!,
+        ERP_CHAVE_SEGREDOS: Buffer.alloc(32, 7).toString("base64") /* chave de mentira, só para teste */,
+      },
       url: `http://localhost:${PORTA}/api/saude`,
       timeout: 300_000,
       reuseExistingServer: !!process.env.REUSAR_SERVIDOR,
@@ -58,6 +72,8 @@ export default defineConfig({
     {
       command: `pnpm --filter @erp/site build && pnpm --filter @erp/site exec next start -p ${PORTA_SITE}`,
       cwd: "../../..",
+      // Vitrine sem memória: cada visita lê o banco (os testes mudam preço e horário e conferem na hora).
+      env: { DATABASE_URL_SITE: BANCO_DO_SITE, VITRINE_CACHE_SEGUNDOS: "0", SITE_LIMITE_POR_MINUTO: "100000" },
       url: `http://localhost:${PORTA_SITE}/`,
       timeout: 300_000,
       reuseExistingServer: !!process.env.REUSAR_SERVIDOR,

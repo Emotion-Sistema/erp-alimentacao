@@ -40,7 +40,7 @@ export default function Visite() {
             <address style={{ fontStyle: "normal", fontSize: "1.1875rem", margin: "0.875rem 0 0.375rem" }}>
               {ENDERECO.rua}, {ENDERECO.bairro}
               <br />
-              {ENDERECO.cidade} ({ENDERECO.estado})
+              {ENDERECO.cidade} ({ENDERECO.estado}), CEP {ENDERECO.cep}
             </address>
             <div className="site-acoes" style={{ marginTop: "1.125rem" }}>
               <a className="site-botao" href={LINK_DO_MAPA} target="_blank" rel="noopener noreferrer">

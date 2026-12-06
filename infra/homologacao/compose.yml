@@ -42,6 +42,9 @@ services:
       ERP_SENHA_DONO: ${ERP_SENHA_DONO}
       ERP_SENHA_APP: ${ERP_SENHA_APP:?}
       ERP_SENHA_WORKER: ${ERP_SENHA_WORKER:?}
+      # Papel do site (só as visões vitrine_*, migração 0052). Pode faltar num servidor antigo: o
+      # atualizar.sh gera a que falta; sem ela o site mostra o cardápio como indisponível.
+      ERP_SENHA_SITE: ${ERP_SENHA_SITE:-}
 
   # Primeiro acesso (cria o dono) e outras tarefas de terminal. Papel do aplicativo, sem DDL.
   ferramentas:
@@ -80,7 +83,10 @@ services:
     <<: *app
     working_dir: /app/apps/site
     command: ["node_modules/.bin/next", "start", "-p", "3002"]
-    environment: { NODE_ENV: production }
+    environment:
+      NODE_ENV: production
+      # Vitrine só de leitura (E25.2, migração 0052): o papel erp_site lê só as visões vitrine_*.
+      DATABASE_URL_SITE: postgres://erp_site:${ERP_SENHA_SITE:-}@banco:5432/erp
 
   worker:
     <<: *app

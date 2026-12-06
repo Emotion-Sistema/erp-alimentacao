@@ -34,8 +34,9 @@ export function dadosDaCasa() {
     servesCuisine: ["Cafeteria", "Brasileira", "Hambúrguer"],
     address: {
       "@type": "PostalAddress",
-      streetAddress: ENDERECO.rua,
+      streetAddress: `${ENDERECO.rua}, ${ENDERECO.bairro}`,
       addressLocality: ENDERECO.cidade,
+      postalCode: ENDERECO.cep,
       addressRegion: ENDERECO.estado,
       addressCountry: ENDERECO.pais,
     },

@@ -1154,3 +1154,52 @@ export async function alergenicosDoProduto(db: Banco, produtoId: number, tamanho
   const { fichas, ingredientes } = await carregarParaConta(db, [fichaId]);
   return (await alergenicosDe(db, fichas, ingredientes, [fichaId])).get(fichaId)!;
 }
+
+/** O que o site pode mostrar de um produto, tirado da ficha (E25.2): sem id, sem quantidade, sem pendência. */
+export type PublicoDaFicha = {
+  /** "conferido" só quando todos os ingredientes foram conferidos; senão "em_conferencia". */
+  situacao: AlergenicosDaFicha["situacao"];
+  contem: string[];
+  tracos: string[];
+  /** "Contém se pedir X": nome do alergênico e o que é preciso pedir. */
+  opcionais: { nome: string; itens: string[] }[];
+  /** Códigos (para regras como "sem glúten"); não vão para o site. */
+  codigos: { contem: string[]; tracos: string[]; opcionais: string[] };
+  /** Só os nomes dos itens da ficha que não são opcionais, na ordem da ficha. Nunca a quantidade. */
+  ingredientes: string[];
+};
+
+/**
+ * Alergênicos e nomes dos ingredientes de vários produtos de uma vez, pela ficha ativa do produto
+ * (a do tamanho fica de fora: o site mostra o produto). Produto sem ficha ativa: em conferência e
+ * sem ingredientes. Quem chama já conferiu a permissão (o worker, que não tem ator).
+ */
+export async function publicoDasFichasDosProdutos(db: Banco, produtoIds: number[]): Promise<Map<number, PublicoDaFicha>> {
+  const saida = new Map<number, PublicoDaFicha>();
+  if (!produtoIds.length) return saida;
+  const linhas = await db
+    .selectFrom("ficha")
+    .select(["id", "produto_id as produtoId"])
+    .where("tipo", "=", "produto")
+    .where("ativo", "=", true)
+    .where("produto_id", "in", produtoIds)
+    .execute();
+  const porFicha = new Map(linhas.map((l) => [l.id, l.produtoId!]));
+  const { fichas, ingredientes } = await carregarParaConta(db, [...porFicha.keys()]);
+  const alerg = await alergenicosDe(db, fichas, ingredientes, [...porFicha.keys()]);
+  for (const [fichaId, produtoId] of porFicha) {
+    const a = alerg.get(fichaId)!;
+    const itens = fichas.get(fichaId)?.versao?.itens ?? [];
+    saida.set(produtoId, {
+      situacao: a.situacao,
+      contem: a.contem.map((x) => x.nome),
+      tracos: a.tracos.map((x) => x.nome),
+      opcionais: a.opcionais.map((x) => ({ nome: x.nome, itens: x.itens })),
+      codigos: { contem: a.contem.map((x) => x.codigo), tracos: a.tracos.map((x) => x.codigo), opcionais: a.opcionais.map((x) => x.codigo) },
+      ingredientes: [...itens].sort((x, y) => x.ordem - y.ordem).filter((i) => !i.opcional).map((i) => i.nome),
+    });
+  }
+  for (const id of produtoIds)
+    if (!saida.has(id)) saida.set(id, { situacao: "em_conferencia", contem: [], tracos: [], opcionais: [], codigos: { contem: [], tracos: [], opcionais: [] }, ingredientes: [] });
+  return saida;
+}

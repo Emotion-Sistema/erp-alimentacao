@@ -159,3 +159,19 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   "Nossa história" com 3 valores (feito aqui, brasa de verdade, cara de casa); "Pedindo direto" com consulta de bairro;
   Sorvetes 60 Sabores; Para empresas; avaliações; Instagram (6 fotos); Visite com WhatsApp. Saíram do Início o "Quem
   faz" (fica em Quem somos) e o "Pedir de novo" (fica no Cardápio). Textos e números são exemplo.
+- 06/12/2026: **"pode construir o site"**, E25 começou (decisão 0040). **Parte 1 juntada (PR 231)**: casca, Início
+  institucional, Quem somos, Visite, Perguntas, Privacidade, 404, sitemap, robots, prévia no WhatsApp, JSON-LD, letra
+  grande e alto contraste, CSP. Conteúdo provisório só em `apps/site/app/conteudo.ts` com `CONTEUDO_CONFIRMADO =
+  false`; `pnpm --filter @erp/site conferir:producao` barra a publicação enquanto houver exemplo (skill `publicar`).
+  Revisor reprovou 1x (alt de foto enganoso, privacidade prometendo medição, texto fixo fora do conteudo.ts) e aprovou.
+  Na homologação: https://site.187-53-114-38.sslip.io. Parte 2 (vitrine `erp_site`, cardápio, preço por página na
+  gestão) em construção.
+- 06/12/2026: **Parte 2 (E25.2)** construída: migração 0052 (papel `erp_site` só lê 9 views `vitrine_*`; preço
+  decidido no banco pelas chaves; `site_preco_mudanca` só acréscimo; `site_vitrine_calculo` recalculado pelo worker),
+  permissão `site.precos` (dono, administrador, gerente geral), Gestão → Preços no site (padrão tudo desligado),
+  `/cardapio` "Agora", categoria, produto, busca, "Aberto agora", "Cozinha fecha em N min", "Agora na casa" no Início.
+  Dados reais em `conteudo.ts` (Av. Rui Barbosa, 1426, Santa Terezinha, CEP 36046-000; WhatsApp (32) 98511-6507;
+  emotionjf@gmail.com; @emotionjf; desde 2026; lugares = soma do mapa de mesas, 43). Falta a história (CONTEUDO_
+  CONFIRMADO = false). Revisor aprovou com ressalvas (foto sem limite, senha do papel trocada pelos testes, recálculo no
+  laço do outbox, homologação); corrigidas no mesmo PR antes do merge. Hipóteses: mais pedidos em 30 dias (P1 diz
+  semana), almoço 11h–15h, noite 18h, preço da loja, primeira unidade, selo "Imagem ilustrativa" em todas as fotos.

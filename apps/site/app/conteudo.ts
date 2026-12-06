@@ -1,57 +1,67 @@
+import { LUGARES_DA_LOJA } from "@erp/dominio/mesas";
+
 /*
- * Conteúdo do site num arquivo só (decisão 0040). Tudo aqui é PROVISÓRIO: veio do protótipo aprovado
+ * Conteúdo do site num arquivo só (decisão 0040). O que está marcado CONFIRMADO o responsável confirmou
+ * em 06/12/2026 (endereço, e-mail, Instagram, horários, ano de abertura); o resto é PROVISÓRIO: veio do protótipo aprovado
  * (rodada 2, versão 20) e precisa ser confirmado pelo responsável. Depois passa para o painel do site
  * (CMS, E25.4 e E25.5). Mudou um dado da casa? Mude só aqui: as páginas, o rodapé, o mapa do site e os
  * dados para o Google leem deste arquivo.
  */
 
 /**
- * Vira `true` só quando o responsável confirmar TODO o conteúdo deste arquivo (horários, contatos,
- * "Antes de vir", perguntas, privacidade). A conferência antes de produção exige `true`.
+ * Vira `true` só quando o responsável confirmar TODO o conteúdo deste arquivo. Ainda faltam (06/12/2026):
+ * a história real, "Antes de vir", perguntas, privacidade e os textos do cardápio por turno.
+ * A conferência antes de produção exige `true`.
  */
 export const CONTEUDO_CONFIRMADO = false;
 
 // PROVISÓRIO: confirmar com o responsável
 export const NOME = "E-MOTION";
 
-// PROVISÓRIO: confirmar com o responsável
+// CONFIRMADO pelo responsável (06/12/2026).
 export const ENDERECO = {
-  rua: "Rua de Exemplo, 123",
-  bairro: "Centro",
+  rua: "Av. Rui Barbosa, 1426",
+  bairro: "Santa Terezinha",
+  cep: "36046-000",
   cidade: "Juiz de Fora",
   estado: "MG",
   pais: "BR",
 };
 
-/** "Rua de Exemplo, 123, Centro, Juiz de Fora (MG)" */
-export const ENDERECO_EM_UMA_LINHA = `${ENDERECO.rua}, ${ENDERECO.bairro}, ${ENDERECO.cidade} (${ENDERECO.estado})`;
+/** "Av. Rui Barbosa, 1426, Santa Terezinha, Juiz de Fora (MG), CEP 36046-000" */
+export const ENDERECO_EM_UMA_LINHA = `${ENDERECO.rua}, ${ENDERECO.bairro}, ${ENDERECO.cidade} (${ENDERECO.estado}), CEP ${ENDERECO.cep}`;
 
 /** Abre o Google Maps em nova aba, só quando a pessoa toca (nenhum mapa carrega sozinho). */
 export const LINK_DO_MAPA = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-  `${NOME}, ${ENDERECO.rua}, ${ENDERECO.bairro}, ${ENDERECO.cidade} - ${ENDERECO.estado}`,
+  `${NOME}, ${ENDERECO.rua}, ${ENDERECO.bairro}, ${ENDERECO.cidade} - ${ENDERECO.estado}, ${ENDERECO.cep}`,
 )}`;
 
-// PROVISÓRIO: confirmar com o responsável
+// CONFIRMADO pelo responsável (06/12/2026)
 export const WHATSAPP = {
   /** Como aparece na tela. */
-  texto: "(32) 90000-0000",
+  texto: "(32) 98511-6507",
   /** Só dígitos, com 55 do Brasil, para o link wa.me. */
-  numero: "5532900000000",
+  numero: "5532985116507",
 };
 export const LINK_DO_WHATSAPP = `https://wa.me/${WHATSAPP.numero}`;
 
-// PROVISÓRIO: confirmar com o responsável
-export const EMAIL = "contato@emotionjf.com.br";
+// CONFIRMADO pelo responsável (06/12/2026)
+export const EMAIL = "emotionjf@gmail.com";
 
-// PROVISÓRIO: confirmar com o responsável
+// CONFIRMADO pelo responsável (06/12/2026)
 export const INSTAGRAM = {
   usuario: "@emotionjf",
   link: "https://www.instagram.com/emotionjf/",
 };
 
-// PROVISÓRIO: confirmar com o responsável (ano de abertura e lugares no salão)
-export const ANO_DE_ABERTURA = 2019;
-export const LUGARES_NO_SALAO = 60;
+// CONFIRMADO pelo responsável (06/12/2026)
+export const ANO_DE_ABERTURA = 2026;
+
+/**
+ * Lugares no salão: a soma das cadeiras do mapa de mesas do atendente (mesas e bancadas), calculada
+ * do domínio, nunca digitada. Mudou o mapa das mesas, muda aqui sozinho.
+ */
+export const LUGARES_NO_SALAO = LUGARES_DA_LOJA;
 
 /** Um dia da semana: horário em "HH:MM"; sem horário = fechado. `codigo` é o nome que o Google entende. */
 export type DiaDaSemana = {
@@ -62,7 +72,11 @@ export type DiaDaSemana = {
   fecha: string | null;
 };
 
-// PROVISÓRIO: confirmar com o responsável
+/**
+ * CONFIRMADO pelo responsável (06/12/2026), igual a cerebro/empresa/operacao.md e ao RC-09. Reserva: as
+ * páginas do cardápio e o "Aberto agora" leem o horário do banco (cadastro da unidade, com feriados);
+ * esta lista vale para o rodapé, a página Visite e os dados para o Google.
+ */
 export const SEMANA: DiaDaSemana[] = [
   { nome: "Segunda", curto: "Seg", codigo: "Monday", abre: null, fecha: null },
   { nome: "Terça", curto: "Ter", codigo: "Tuesday", abre: "10:00", fecha: "23:30" },
@@ -153,18 +167,11 @@ export const MOMENTOS_DO_DIA = [
   },
 ];
 
-// PROVISÓRIO: confirmar com o responsável
+// PROVISÓRIO: a história real vem depois (06/12/2026). Até lá, só descreve a casa, sem fatos.
 export const HISTORIA = {
-  titulo: "Uma casa de café que acendeu a brasa",
-  resumo:
-    `Começamos em ${ANO_DE_ABERTURA} como cafeteria no ${ENDERECO.bairro} de ${ENDERECO.cidade}. Os clientes pediram almoço, e o almoço veio. Depois veio a chapa, a brasa e o hambúrguer da noite. Hoje somos uma casa só, com o mesmo cuidado do primeiro café.`,
-  abertura:
-    "A E-MOTION nasceu para juntar no mesmo balcão o café da manhã, o almoço do dia a dia e o hambúrguer da noite, com atendimento de quem conhece o cliente pelo nome.",
-  linhaDoTempo: [
-    { ano: String(ANO_DE_ABERTURA), texto: `Abrimos como cafeteria no ${ENDERECO.bairro}.` },
-    { ano: "2021", texto: "Chegou o almoço executivo." },
-    { ano: "2023", texto: "A chapa e a brasa: nascem os hambúrgueres." },
-  ],
+  titulo: "Café, almoço e brasa no mesmo balcão",
+  resumo: `A ${NOME} é uma casa em ${ENDERECO.cidade} com café, almoço e brasa no mesmo balcão.`,
+  abertura: `Na ${NOME}, o café, o almoço e a brasa dividem o mesmo balcão, do começo ao fim do dia.`,
 };
 
 // PROVISÓRIO: confirmar com o responsável
@@ -266,9 +273,9 @@ export const RESPONSAVEL_PELOS_DADOS = {
 /** Descrições curtas para o Google e a prévia no WhatsApp (uma por página). */
 // PROVISÓRIO: confirmar com o responsável
 export const DESCRICOES = {
-  inicio: `Cafeteria, almoço executivo e hambúrguer na brasa no ${ENDERECO.bairro} de ${ENDERECO.cidade} (${ENDERECO.estado}). Veja o cardápio, os horários e como chegar.`,
-  quemSomos: `A história da ${NOME}: uma cafeteria do ${ENDERECO.bairro} de ${ENDERECO.cidade} que ganhou almoço, chapa e brasa.`,
-  visite: `Endereço, horários da semana e como chegar à ${NOME}, no ${ENDERECO.bairro} de ${ENDERECO.cidade} (${ENDERECO.estado}).`,
+  inicio: `Cafeteria, almoço executivo e hambúrguer na brasa no ${ENDERECO.bairro}, em ${ENDERECO.cidade} (${ENDERECO.estado}). Veja o cardápio, os horários e como chegar.`,
+  quemSomos: `Quem somos: a ${NOME}, com café, almoço e brasa no mesmo balcão em ${ENDERECO.cidade}.`,
+  visite: `Endereço, horários da semana e como chegar à ${NOME}, na ${ENDERECO.rua}, ${ENDERECO.bairro}, ${ENDERECO.cidade} (${ENDERECO.estado}).`,
   perguntas: `Como pedir, formas de pagamento na loja, alergias, Wi-Fi, eventos e nota fiscal na ${NOME}.`,
   privacidade: `Como o site da ${NOME} trata os seus dados: sem cookies de rastreamento e dados usados só para responder.`,
   cardapio: `Cardápio da ${NOME} em ${ENDERECO.cidade}: café, almoço, executivos, hambúrgueres na brasa e porções.`,
@@ -323,3 +330,132 @@ export const PRIVACIDADE = {
 /** Nota pequena embaixo dos textos da história, enquanto não forem confirmados. Some quando vier o texto real. */
 // PROVISÓRIO: confirmar com o responsável
 export const NOTA_DE_TEXTO_PROVISORIO = "Texto provisório.";
+
+/* ------------------------------------------------------------------------------------------------
+ * Cardápio por turno (E25.2, entrada "2 Agora" do protótipo v20). Tudo PROVISÓRIO: textos e ordem
+ * vieram do protótipo e são hipótese até o responsável confirmar. Os produtos, as categorias, o que
+ * acabou e o horário vêm do sistema (vitrine do banco), nunca daqui.
+ * ---------------------------------------------------------------------------------------------- */
+
+export type Turno = "manha" | "almoco" | "tarde" | "noite" | "fechado";
+
+/** Endereço (slug) da categoria do almoço do dia: só aparece no turno do almoço. */
+export const CATEGORIA_DO_ALMOCO = "almoco";
+
+// PROVISÓRIO: janela do almoço quando a categoria não tem horário próprio no sistema (RC-09).
+export const ALMOCO_PADRAO = { inicio: "11:00", fim: "15:00" };
+
+// PROVISÓRIO: a partir desta hora é "noite" (o sistema não tem esse corte).
+export const INICIO_DA_NOITE = "18:00";
+
+/** Aviso "Cozinha fecha em N min" (P5) aparece nesta janela antes do último pedido. */
+export const AVISO_DA_COZINHA_MINUTOS = 40;
+
+// PROVISÓRIO: textos da faixa do turno.
+export const TURNOS: Record<Turno, { saudacao: string; titulo: string; texto: string; categoria: string; botao: string; maisPedidos: string; foto: string }> = {
+  manha: {
+    saudacao: "Bom dia! O café está saindo.",
+    titulo: "Para a manhã",
+    texto: "Pão de queijo saindo do forno e café moído na hora.",
+    categoria: "cafeteria",
+    botao: "Ver a cafeteria",
+    maisPedidos: "Mais pedidos de manhã",
+    foto: "cappuccino",
+  },
+  almoco: {
+    saudacao: "Boa tarde! O almoço está servido.",
+    titulo: "Hoje no almoço",
+    texto: "Pratos do dia escolhidos pela cozinha, para o horário corrido.",
+    categoria: "almoco",
+    botao: "Ver o almoço de hoje",
+    maisPedidos: "Mais pedidos no almoço",
+    foto: "strogonoff",
+  },
+  tarde: {
+    saudacao: "Boa tarde! Hora da pausa.",
+    titulo: "Café da tarde",
+    texto: "Cappuccino, torta e o sorvete da 60 Sabores para dar uma pausa no dia.",
+    categoria: "cafeteria",
+    botao: "Ver a cafeteria",
+    maisPedidos: "Mais pedidos à tarde",
+    foto: "torta-chocolate-sorvete",
+  },
+  noite: {
+    saudacao: "Boa noite! A brasa está acesa.",
+    titulo: "Para a noite",
+    texto: "Hambúrguer na brasa, porções para dividir e bebida gelada.",
+    categoria: "hamburgueres",
+    botao: "Ver os hambúrgueres",
+    maisPedidos: "Mais pedidos à noite",
+    foto: "cheddar-emotion-bacon",
+  },
+  fechado: {
+    saudacao: "Estamos descansando.",
+    titulo: "Veja o cardápio com calma",
+    texto: "Agora a casa está fechada. Olhe tudo com calma e venha quando abrirmos.",
+    categoria: "hamburgueres",
+    botao: "Ver os hambúrgueres",
+    maisPedidos: "Os mais pedidos da casa",
+    foto: "suco-4",
+  },
+};
+
+// PROVISÓRIO: as 3 categorias grandes de cada turno, na ordem (categoria que não existir é pulada).
+export const PRIORIDADE_DO_TURNO: Record<Turno, string[]> = {
+  manha: ["cafeteria", "bebidas", "sobremesas"],
+  almoco: ["almoco", "executivos", "bebidas"],
+  tarde: ["cafeteria", "sobremesas", "sorvetes"],
+  noite: ["hamburgueres", "porcoes", "bar"],
+  fechado: ["hamburgueres", "executivos", "cafeteria"],
+};
+
+// PROVISÓRIO
+export const TITULO_DO_TURNO: Record<Turno, string> = {
+  manha: "Combina com a manhã",
+  almoco: "Combina com o almoço",
+  tarde: "Combina com a tarde",
+  noite: "Combina com a noite",
+  fechado: "Os favoritos da casa",
+};
+
+// PROVISÓRIO: frase de cada categoria nas portas do cardápio (sem frase: usa a descrição do cadastro).
+export const FRASE_DA_CATEGORIA: Record<string, string> = {
+  almoco: "Pratos do dia, no horário do almoço.",
+  executivos: "Pratos completos, servidos o dia todo.",
+  hamburgueres: "Hambúrguer na brasa, com batata.",
+  porcoes: "Para dividir na mesa.",
+  cafeteria: "Café moído na hora, pão de queijo e salgados.",
+  sobremesas: "Tortas da casa, fatia generosa.",
+  bebidas: "Sucos, refrigerantes e água.",
+  bar: "Caipirinhas e drinks. Maiores de 18.",
+  salgados: "Salgados assados e fritos.",
+};
+
+// PROVISÓRIO: nome curto da categoria nas abas (sem nome curto: o nome do cadastro).
+export const NOME_CURTO_DA_CATEGORIA: Record<string, string> = {
+  almoco: "Almoço do dia",
+  hamburgueres: "Hambúrgueres",
+  bar: "Bar +18",
+};
+
+// PROVISÓRIO: foto da porta de cada categoria quando nenhum produto dela tem foto (public/fotos).
+export const FOTO_DA_CATEGORIA: Record<string, string> = {
+  almoco: "strogonoff",
+  executivos: "picanha-executivo",
+  hamburgueres: "cheddar-emotion-bacon",
+  porcoes: "trio-mineiro",
+  cafeteria: "cappuccino",
+  sobremesas: "torta-red-velvet",
+  bebidas: "suco-4",
+  bar: "limonada-suica",
+  salgados: "cafe-2",
+};
+export const FOTO_PADRAO_DA_CATEGORIA = "cafe-3";
+
+/** Ligação de cada cartão "Um dia na E-MOTION" com uma categoria e um turno (para o selo "Agora"). */
+// PROVISÓRIO
+export const CATEGORIA_DOS_MOMENTOS: { categoria: string; turnos: Turno[] }[] = [
+  { categoria: "cafeteria", turnos: ["manha", "tarde"] },
+  { categoria: "almoco", turnos: ["almoco"] },
+  { categoria: "hamburgueres", turnos: ["noite"] },
+];
