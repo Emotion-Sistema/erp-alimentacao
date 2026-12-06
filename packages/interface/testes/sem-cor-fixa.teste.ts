@@ -8,6 +8,8 @@ const PERMITIDOS = new Set([
   "packages/interface/src/tema.css",
   "packages/interface/src/publico.css",
   "packages/interface/src/cores.ts",
+  // Faixas do site que ficam iguais no claro e no escuro (decisão 0040); contraste em cores-do-site.teste.ts.
+  "apps/site/app/tema-do-site.css",
 ]);
 const COR = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/;
 
@@ -28,7 +30,7 @@ function arquivos(pasta: string, saida: string[] = []): string[] {
 }
 
 describe("nenhuma cor fixa fora do tema", () => {
-  it("só tema.css, publico.css e cores.ts têm cor escrita", () => {
+  it("só os arquivos de tema têm cor escrita", () => {
     const pastas = [join(RAIZ, "packages/interface/src")];
     for (const app of readdirSync(join(RAIZ, "apps"))) {
       pastas.push(

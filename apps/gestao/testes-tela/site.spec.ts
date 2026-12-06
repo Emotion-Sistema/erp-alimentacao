@@ -1,0 +1,189 @@
+import { expect, test, type Page } from "@playwright/test";
+import { URL_SITE } from "./playwright.config";
+import { semEstouroDeLargura } from "./ajudas";
+
+// Site emotionjf.com.br, E25 parte 1 (decisão 0040): casca, páginas institucionais, busca e acessibilidade.
+
+const PAGINAS = [
+  { caminho: "/", titulo: "E-MOTION: café, almoço e hambúrguer na brasa em Juiz de Fora" },
+  { caminho: "/quem-somos", titulo: "Quem somos | E-MOTION" },
+  { caminho: "/visite", titulo: "Visite: endereço e horários | E-MOTION" },
+  { caminho: "/perguntas", titulo: "Perguntas frequentes | E-MOTION" },
+  { caminho: "/privacidade", titulo: "Política de privacidade | E-MOTION" },
+  { caminho: "/cardapio", titulo: "Cardápio | E-MOTION" },
+  { caminho: "/para-empresas", titulo: "Para empresas | E-MOTION" },
+];
+
+const TAMANHOS = [
+  { nome: "celular", width: 360, height: 780 },
+  { nome: "computador", width: 1440, height: 900 },
+];
+
+// Conteúdo que não pode estar no ar (decisão 0040): avaliação, iFood, pedido online, pessoa fictícia.
+const PROIBIDO = ["★", "avaliações", "iFood", "Fazer pedido", "pessoa fictícia"];
+
+async function semConteudoProibidoNemScriptDeFora(page: Page) {
+  const texto = await page.locator("body").innerText();
+  for (const p of PROIBIDO) expect(texto, `a página ${page.url()} contém "${p}"`).not.toContain(p);
+  const html = await page.content();
+  for (const p of PROIBIDO) expect(html, `o HTML de ${page.url()} contém "${p}"`).not.toContain(p);
+  const scripts = await page.locator("script[src]").evaluateAll((els) => els.map((e) => (e as HTMLScriptElement).src));
+  for (const s of scripts) expect(new URL(s).origin, `script de outro domínio: ${s}`).toBe(new URL(URL_SITE).origin);
+}
+
+for (const t of TAMANHOS) {
+  test(`site no ${t.nome}: cada página com título certo, sem rolagem lateral e sem conteúdo proibido`, async ({ page }) => {
+    await page.setViewportSize({ width: t.width, height: t.height });
+    for (const p of PAGINAS) {
+      const r = await page.goto(URL_SITE + p.caminho);
+      expect(r?.status()).toBe(200);
+      await expect(page).toHaveTitle(p.titulo);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.getByRole("contentinfo")).toBeVisible();
+      await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /.{40,}/);
+      await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", /^https:\/\/emotionjf\.com\.br\/compartilhar\/.+\.jpg$/);
+      // Toda foto tem tamanho e texto alternativo declarados.
+      const semTamanho = await page.locator("main img:not([width]), main img:not([height]), main img:not([alt])").count();
+      expect(semTamanho).toBe(0);
+      await semEstouroDeLargura(page);
+      await semConteudoProibidoNemScriptDeFora(page);
+    }
+  });
+}
+
+test("títulos e descrições são diferentes em cada página", async ({ page }) => {
+  const titulos = new Set<string>();
+  const descricoes = new Set<string>();
+  for (const p of PAGINAS) {
+    await page.goto(URL_SITE + p.caminho);
+    titulos.add(await page.title());
+    descricoes.add((await page.locator('meta[name="description"]').getAttribute("content")) ?? "");
+  }
+  expect(titulos.size).toBe(PAGINAS.length);
+  expect(descricoes.size).toBe(PAGINAS.length);
+});
+
+test("menu do topo e botão Menu do celular", async ({ page }) => {
+  await page.goto(URL_SITE + "/");
+  const menu = page.getByRole("navigation", { name: "Menu", exact: true });
+  expect(await menu.getByRole("link").allTextContents()).toEqual(["Cardápio", "Para empresas", "Quem somos", "Visite", "Perguntas"]);
+  await expect(page.getByRole("link", { name: "Ver cardápio" }).first()).toBeVisible();
+
+  await page.setViewportSize({ width: 360, height: 780 });
+  await expect(menu).toBeHidden();
+  const botao = page.getByRole("button", { name: "Menu" });
+  await expect(botao).toHaveAttribute("aria-expanded", "false");
+  await botao.click();
+  const gaveta = page.getByRole("navigation", { name: "Páginas" });
+  await expect(gaveta).toBeVisible();
+  await gaveta.getByRole("link", { name: "Visite" }).click();
+  await expect(page).toHaveURL(/\/visite$/);
+});
+
+test("o 404 é da marca, com links para o Início e o Cardápio", async ({ page }) => {
+  const r = await page.goto(URL_SITE + "/pagina-que-nao-existe");
+  expect(r?.status()).toBe(404);
+  await expect(page).toHaveTitle("Página não encontrada | E-MOTION");
+  await expect(page.getByRole("heading", { level: 1, name: "Não achamos esta página" })).toBeVisible();
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link", { name: "Ir para o início" })).toHaveAttribute("href", "/");
+  await expect(main.getByRole("link", { name: "Ver cardápio" })).toHaveAttribute("href", "/cardapio");
+  await expect(page.getByRole("contentinfo")).toBeVisible();
+});
+
+test("mapa do site e robots respondem no endereço oficial", async ({ request }) => {
+  const mapa = await request.get(`${URL_SITE}/sitemap.xml`);
+  expect(mapa.ok()).toBe(true);
+  const xml = await mapa.text();
+  for (const c of ["", "/cardapio", "/para-empresas", "/quem-somos", "/visite", "/perguntas", "/privacidade"])
+    expect(xml).toContain(`<loc>https://emotionjf.com.br${c}</loc>`);
+  expect(xml).not.toContain("<loc>https://www.");
+  expect(xml).not.toContain("<loc>http:");
+  expect(xml).not.toContain("/contato");
+
+  const robots = await request.get(`${URL_SITE}/robots.txt`);
+  expect(robots.ok()).toBe(true);
+  expect(await robots.text()).toContain("Sitemap: https://emotionjf.com.br/sitemap.xml");
+});
+
+test("dados para o Google (JSON-LD) válidos, com nome, endereço e horários", async ({ page }) => {
+  for (const c of ["/", "/visite"]) {
+    await page.goto(URL_SITE + c);
+    const blocos = await page.locator('script[type="application/ld+json"]').allTextContents();
+    expect(blocos.length).toBeGreaterThan(0);
+    const dados = JSON.parse(blocos[0]!);
+    expect(dados["@type"]).toEqual(expect.arrayContaining(["Restaurant", "CafeOrCoffeeShop"]));
+    expect(dados.name).toBe("E-MOTION");
+    expect(dados.address.addressLocality).toBe("Juiz de Fora");
+    expect(dados.openingHoursSpecification.length).toBeGreaterThan(0);
+    expect(JSON.stringify(dados)).not.toMatch(/aggregateRating|review/i);
+  }
+});
+
+test("Letra grande e Alto contraste mudam a classe do html e continuam ao recarregar", async ({ page, context }) => {
+  // No celular, onde a letra grande mais aperta a tela.
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto(URL_SITE + "/");
+  const html = page.locator("html");
+  await expect(html).not.toHaveClass(/letra-grande/);
+  const tamanhoAntes = await page.evaluate(() => getComputedStyle(document.documentElement).fontSize);
+
+  await page.getByRole("button", { name: "Letra grande" }).click();
+  await expect(html).toHaveClass(/letra-grande/);
+  await expect(page.getByRole("button", { name: "Letra grande" })).toHaveAttribute("aria-pressed", "true");
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).not.toBe(tamanhoAntes);
+
+  await page.getByRole("button", { name: "Alto contraste" }).click();
+  await expect(html).toHaveClass(/alto-contraste/);
+
+  await page.reload();
+  await expect(html).toHaveClass(/letra-grande/);
+  await expect(html).toHaveClass(/alto-contraste/);
+  await expect(page.getByRole("button", { name: "Letra grande" })).toHaveAttribute("aria-pressed", "true");
+  await semEstouroDeLargura(page);
+
+  // Nada de cookie: a escolha fica só no localStorage.
+  expect(await context.cookies(URL_SITE)).toEqual([]);
+
+  await page.getByRole("button", { name: "Letra grande" }).click();
+  await page.reload();
+  await expect(html).not.toHaveClass(/letra-grande/);
+  await expect(html).toHaveClass(/alto-contraste/);
+});
+
+test("/contato redireciona para /visite (permanente)", async ({ page, request }) => {
+  const r = await request.get(`${URL_SITE}/contato`, { maxRedirects: 0 });
+  expect([301, 308]).toContain(r.status());
+  expect(r.headers()["location"]).toMatch(/\/visite$/);
+  await page.goto(URL_SITE + "/contato");
+  await expect(page).toHaveURL(/\/visite$/);
+});
+
+test("Visite: mapa só por link (nada de iframe) e WhatsApp por wa.me", async ({ page }) => {
+  await page.goto(URL_SITE + "/visite");
+  await expect(page.locator("iframe")).toHaveCount(0);
+  const mapa = page.getByRole("link", { name: "Ver no mapa" });
+  await expect(mapa).toHaveAttribute("href", /^https:\/\/www\.google\.com\/maps\//);
+  await expect(mapa).toHaveAttribute("target", "_blank");
+  await expect(page.getByRole("main").getByRole("link", { name: "Chamar no WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/\d+$/);
+  await expect(page.getByRole("link", { name: "Fazer um evento aqui" })).toHaveAttribute("href", "/para-empresas");
+});
+
+test("Perguntas abrem e fecham, sem falar de pedido ou pagamento pelo site", async ({ page }) => {
+  await page.goto(URL_SITE + "/perguntas");
+  const perguntas = page.locator(".site-faq details");
+  expect(await perguntas.count()).toBeGreaterThan(5);
+  const texto = (await page.locator(".site-faq").innerText()).toLowerCase();
+  for (const p of ["pelo site", "cep", "criar conta", "acompanhe"]) expect(texto).not.toContain(p);
+  const segunda = perguntas.nth(1);
+  await expect(segunda).not.toHaveAttribute("open", "");
+  await segunda.locator("summary").click();
+  await expect(segunda).toHaveAttribute("open", "");
+});
+
+test("Início: Conheça a casa desce até a história", async ({ page }) => {
+  await page.goto(URL_SITE + "/");
+  await page.getByRole("link", { name: "Conheça a casa" }).click();
+  await expect(page).toHaveURL(/#historia$/);
+  await expect(page.getByRole("heading", { name: "Uma casa de café que acendeu a brasa" })).toBeInViewport();
+});

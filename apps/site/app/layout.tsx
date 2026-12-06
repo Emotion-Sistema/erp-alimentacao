@@ -10,11 +10,19 @@ import "@fontsource/figtree/latin-600.css";
 import "@fontsource/figtree/latin-700.css";
 import "@erp/interface/tema.css";
 import "@erp/interface/publico.css";
+import "./tema-do-site.css";
+import "./site.css";
+import { ENDERECO_DO_SITE } from "./_partes/endereco-do-site";
+import { SCRIPT_DAS_PREFERENCIAS } from "./_partes/preferencias-comum";
+import { NOME } from "./conteudo";
 
 export const metadata: Metadata = {
-  title: "E-MOTION: Coffee, Grill e Express",
-  description: "Cafeteria, grill e lanches rápidos.",
+  metadataBase: new URL(ENDERECO_DO_SITE),
+  title: { default: `${NOME}: café, almoço e brasa em Juiz de Fora`, template: `%s | ${NOME}` },
+  description: "Cafeteria, almoço e hambúrguer na brasa em Juiz de Fora (MG).",
+  applicationName: NOME,
   icons: { icon: "/marca/favicon.ico", apple: "/marca/apple-touch-icon.png" },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
@@ -34,7 +42,11 @@ export const viewport: Viewport = {
 
 export default function LayoutRaiz({ children }: { children: ReactNode }) {
   return (
-    <html lang="pt-BR">
+    // As classes de "Letra grande" e "Alto contraste" entram no <html> antes do React: daí o aviso desligado.
+    <html lang="pt-BR" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT_DAS_PREFERENCIAS }} />
+      </head>
       <body>{children}</body>
     </html>
   );

@@ -10,7 +10,8 @@ const TAMANHOS = [
 
 const SITES = [
   { nome: "loja", base: URL_LOJA, caminhos: ["/", "/cardapio", "/meu-pedido", "/entrar"], menu: ["Cardápio", "Meu pedido", "Entrar"], etapa: /E2[6-8]/ },
-  { nome: "site", base: URL_SITE, caminhos: ["/", "/cardapio", "/para-empresas", "/contato"], menu: ["Cardápio", "Para empresas", "Contato"], etapa: /E25/ },
+  // O site tem mais páginas e conferências próprias em site.spec.ts; aqui, só as que ainda estão em construção.
+  { nome: "site", base: URL_SITE, caminhos: ["/", "/cardapio", "/para-empresas"], menu: ["Cardápio", "Para empresas", "Quem somos", "Visite", "Perguntas"], etapa: /E25/ },
 ];
 
 for (const s of SITES) {
@@ -20,7 +21,8 @@ for (const s of SITES) {
       for (const c of s.caminhos) {
         await page.goto(s.base + c);
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-        expect(await page.getByRole("navigation", { name: "Menu" }).getByRole("link").allTextContents()).toEqual(s.menu);
+        // Por seletor (e não por papel): no celular o menu do site fica atrás do botão "Menu", escondido.
+        expect(await page.locator('nav[aria-label="Menu"] a').allTextContents()).toEqual(s.menu);
         await expect(page.getByRole("contentinfo")).toBeVisible();
         if (c !== "/") await expect(page.getByText(s.etapa).first()).toBeVisible();
         await semEstouroDeLargura(page);
