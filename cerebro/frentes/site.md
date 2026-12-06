@@ -141,3 +141,13 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
 - 06/12/2026: responsável gostou da versão 18 ("os pacotes serão trocados depois, mas para protótipo ficou bom").
   Levantamento de concorrentes e referências em `cerebro/frentes/site-concorrentes.md`, com 11 propostas novas
   aguardando escolha do responsável.
+- 06/12/2026 (protótipo versão 19): responsável não leu a lista e pediu "faça tudo o que você entender que pode ficar
+  bom". Entraram as propostas 1 a 9 de `site-concorrentes.md`: Início com "Pedindo direto, é melhor para você"
+  (Clube 10% de exemplo, pontos, retirada sem fila, acompanhamento) e a consulta "Entregamos no seu bairro?" (taxa,
+  tempo, pedido mínimo, formas de pagamento; bairros e valores de exemplo), avaliações do Google (pessoas fictícias);
+  Cardápio com aviso "a cozinha fecha às 23h" (noite) ou "agendar para amanhã" (fechado) e "Pedir de novo";
+  Visite com a seção Entrega; rodapé com pagamento. Para empresas: selo vegetariano/sem glúten/sem lactose nos
+  pacotes, caixa individual no coffee break, "Bom saber antes de pedir" (prazos, financeiro, incluso, restrições),
+  plano recorrente de café da manhã e almoço, "O salão para o seu evento" (60 pessoas, exclusivo à noite) e CNPJ
+  opcional no formulário. Ficaram de fora o preço "a partir de" nos pacotes (decisão anterior: empresas sem preço) e a
+  calculadora (depende de preço firme). Prazos e condições são exemplo, a definir pelo responsável.
