@@ -1,0 +1,36 @@
+/*
+ * Cores do site que o tema geral (tema.css e publico.css) não tem: as faixas do protótipo aprovado
+ * (rodada 2, v20, decisão 0040). Só variáveis; o resto do CSS do site (site.css) usa só var(--...).
+ * Estas faixas NÃO mudam no modo escuro do aparelho (regra do diário do site: "faixa dourada é sempre
+ * clara"; a abertura do Início é sempre escura).
+ *
+ * Contraste conferido (WCAG, mínimo 4,5:1 para texto):
+ *   creme: texto 12,7:1; apoio 8,3:1; link brasa funda 5,6:1; botão (letra clara na brasa funda) 6,8:1.
+ *   cartão claro dentro do creme: texto 15:1; apoio 10:1.
+ *   escuro: título 16:1; texto 12,2:1; apoio 10:1; dourado 12,7:1; legenda dourada 10,8:1;
+ *           selo e botão âmbar com letra escura 8,4:1 (9,9:1 ao tocar).
+ */
+:root {
+  /* Faixa creme quente do protótipo: sempre clara. */
+  --site-creme: #f2e7d8;
+  --site-creme-texto: #351e17;
+  --site-creme-apoio: #5a3a28;
+  --site-creme-cartao: #fffdf9;
+  --site-creme-borda: #ead9b8;
+  --site-creme-campo: #8f7663;
+  --site-creme-link: #9c3b0a; /* brasa funda: a brasa normal dá 4,4:1 no creme, abaixo do mínimo */
+  --site-creme-link-forte: #7f3008;
+  --site-creme-botao-texto: #fffdf9;
+
+  /* Abertura escura do Início (marrom do protótipo): sempre escura. */
+  --site-escuro: #2a1710;
+  --site-escuro-cartao: #3a241a; /* fundo da legenda das fotos */
+  --site-escuro-linha: #5a3a28;
+  --site-escuro-titulo: #fff7ea;
+  --site-escuro-texto: #e9d7c2;
+  --site-escuro-apoio: #d8c3ac;
+  --site-escuro-destaque: #f6dd8c; /* dourado: números e legendas */
+  --site-ambar: #f6a52b; /* selo e botão de destaque na abertura */
+  --site-ambar-forte: #ffb84a;
+  --site-ambar-texto: #2a1710;
+}

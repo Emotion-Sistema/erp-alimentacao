@@ -6,7 +6,8 @@
     "dev": "next dev -p 3002",
     "build": "next build",
     "start": "next start -p 3002",
-    "tipos": "tsc -p . --noEmit"
+    "tipos": "tsc -p . --noEmit",
+    "conferir:producao": "next build && node scripts/conferir-producao.mjs"
   },
   "dependencies": {
     "@erp/interface": "workspace:*",
