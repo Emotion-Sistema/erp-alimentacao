@@ -21,6 +21,7 @@
   --site-creme-link: #9c3b0a; /* brasa funda: a brasa normal dá 4,4:1 no creme, abaixo do mínimo */
   --site-creme-link-forte: #7f3008;
   --site-creme-botao-texto: #fffdf9;
+  --site-creme-aba: #e6d6bf; /* fundo das abas de pacotes (Para empresas); texto apoio 7:1 */
 
   /* Abertura escura do Início (marrom do protótipo): sempre escura. */
   --site-escuro: #2a1710;

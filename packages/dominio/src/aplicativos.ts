@@ -52,7 +52,8 @@ export type IconeDoMenu =
   | "entrega"
   | "adicional"
   | "estrela"
-  | "receita";
+  | "receita"
+  | "maleta";
 
 /** Ação principal do aplicativo: o botão redondo grande no meio da barra de baixo, no celular. */
 export type AcaoPrincipal = { texto: string; caminho: string; acao: Acao };
@@ -307,6 +308,13 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         curto: "Preços",
         acao: "site.precos",
         icone: "moeda",
+      },
+      {
+        // Para empresas (E25.3, RC-07 §3.3): pedidos de orçamento que chegam pelo site, com situação.
+        caminho: "/empresas",
+        texto: "Empresas",
+        acao: "empresas.ver",
+        icone: "maleta",
       },
       {
         caminho: "/estacoes",

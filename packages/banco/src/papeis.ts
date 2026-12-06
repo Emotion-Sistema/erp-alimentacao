@@ -6,9 +6,12 @@
  *   erp_app:    telas e API; lê, grava e altera, NÃO apaga (RC-17) nem muda o esquema.
  *   erp_worker: o mesmo, mais o esquema "fila" (pg-boss), que é dele.
  *   erp_site:   o site público (E25.2, migração 0052): lê SÓ as visões vitrine_*; nenhuma tabela.
+ *   erp_site_orcamento: o formulário Para empresas do site (E25.3, migração 0053): só executa a função
+ *               registrar_orcamento; não lê nem grava nenhuma tabela direto.
  * As senhas vêm do servidor (/opt/erp/segredos/erp.env) por variável; nunca do Git.
- * ERP_SENHA_SITE pode faltar num servidor antigo (o atualizar.sh gera a que falta): aí o papel existe
- * sem login e o site mostra o cardápio como indisponível, sem derrubar a implantação.
+ * ERP_SENHA_SITE e ERP_SENHA_SITE_ORCAMENTO podem faltar num servidor antigo (o atualizar.sh gera as que
+ * faltam): aí o papel existe sem login e o site mostra o cardápio (ou o formulário) como indisponível, sem
+ * derrubar a implantação.
  */
 import pg from "pg";
 import { migrar } from "./migrar";
@@ -20,8 +23,8 @@ const exigir = (nome: string): string => {
 };
 
 const PAPEIS: Record<string, string> = { erp_dono: exigir("ERP_SENHA_DONO"), erp_app: exigir("ERP_SENHA_APP"), erp_worker: exigir("ERP_SENHA_WORKER") };
-const SENHA_DO_SITE = process.env.ERP_SENHA_SITE ?? "";
-if (SENHA_DO_SITE) PAPEIS.erp_site = SENHA_DO_SITE;
+const SENHAS_DO_SITE: Record<string, string> = { erp_site: process.env.ERP_SENHA_SITE ?? "", erp_site_orcamento: process.env.ERP_SENHA_SITE_ORCAMENTO ?? "" };
+for (const [papel, senha] of Object.entries(SENHAS_DO_SITE)) if (senha) PAPEIS[papel] = senha;
 
 async function comoAdmin(fn: (c: pg.Client) => Promise<void>) {
   const c = new pg.Client({ connectionString: exigir("URL_ADMIN") });
@@ -45,22 +48,23 @@ await comoAdmin(async (c) => {
     );
     await c.query(rows[0]!.cmd);
   }
-  if (!SENHA_DO_SITE) {
-    console.warn("ERP_SENHA_SITE não definida: o papel erp_site fica sem login (o site mostra o cardápio indisponível).");
-    await c.query(`DO $$ BEGIN
-      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_site') THEN
-        CREATE ROLE erp_site NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-      ELSE
-        ALTER ROLE erp_site NOLOGIN;
-      END IF;
-    END $$`);
+  for (const [papel, senha] of Object.entries(SENHAS_DO_SITE)) {
+    if (senha) continue;
+    console.warn(`Senha do papel ${papel} não definida: ele fica sem login (o site mostra essa parte como indisponível).`);
+    const { rows } = await c.query<{ cmd: string }>(
+      `SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)
+         THEN format('ALTER ROLE %I NOLOGIN', $1::text)
+         ELSE format('CREATE ROLE %I NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS', $1::text) END AS cmd`,
+      [papel],
+    );
+    await c.query(rows[0]!.cmd);
   }
   await c.query(`
     ALTER DATABASE erp OWNER TO erp_dono;
     ALTER SCHEMA public OWNER TO erp_dono;
     REVOKE ALL ON DATABASE erp FROM PUBLIC;
     REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-    GRANT CONNECT ON DATABASE erp TO erp_app, erp_worker, erp_site;
+    GRANT CONNECT ON DATABASE erp TO erp_app, erp_worker, erp_site, erp_site_orcamento;
     CREATE SCHEMA IF NOT EXISTS fila AUTHORIZATION erp_worker;`);
 });
 
@@ -87,7 +91,15 @@ await comoAdmin(async (c) => {
     -- Limites do papel do site: consulta para em 3 s, no máximo 10 conexões.
     ALTER ROLE erp_site CONNECTION LIMIT 10;
     ALTER ROLE erp_site SET statement_timeout = '3s';
-    ALTER ROLE erp_site SET idle_in_transaction_session_timeout = '10s';`);
+    ALTER ROLE erp_site SET idle_in_transaction_session_timeout = '10s';
+    -- O formulário Para empresas (migração 0053): nenhuma tabela, só a função que registra o pedido.
+    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM erp_site_orcamento;
+    REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM erp_site_orcamento;
+    GRANT USAGE ON SCHEMA public TO erp_site_orcamento;
+    GRANT EXECUTE ON FUNCTION registrar_orcamento(uuid, text, text, date, time, integer, text, text, text, text, text, text, text, text, integer) TO erp_site_orcamento;
+    ALTER ROLE erp_site_orcamento CONNECTION LIMIT 5;
+    ALTER ROLE erp_site_orcamento SET statement_timeout = '3s';
+    ALTER ROLE erp_site_orcamento SET idle_in_transaction_session_timeout = '10s';`);
   const visoes = await c.query<{ nome: string }>("SELECT viewname AS nome FROM pg_views WHERE schemaname = 'public' AND viewname LIKE 'vitrine\\_%'");
   for (const v of visoes.rows) {
     const { rows } = await c.query<{ cmd: string }>("SELECT format('GRANT SELECT ON %I TO erp_site', $1::text) AS cmd", [v.nome]);

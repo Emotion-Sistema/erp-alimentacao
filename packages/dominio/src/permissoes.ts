@@ -91,6 +91,10 @@ export const ACOES = [
   // Site (E25.2, decisão 0040 item 4): ligar ou desligar o preço em cada página do site.
   // Gerente geral, dono e administrador (não há cargo "gerente" separado).
   "site.precos",
+  // Para empresas (E25.3, RC-07 §3.3): ver os pedidos de orçamento que chegam pelo site e trocar a situação.
+  // HIPÓTESE do RC-07 (a confirmar): dono, administrador e gerente geral.
+  "empresas.ver",
+  "empresas.gerenciar",
   // Entregas
   "entregas.proprias",
   // Financeiro (nunca para caixa nem gerente geral)

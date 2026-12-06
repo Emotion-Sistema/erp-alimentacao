@@ -87,7 +87,7 @@ describe("papel do site (erp_site)", () => {
   });
 
   it("não lê nenhuma tabela interna nem as visões internas, e não grava", async () => {
-    for (const t of ["produto", "categoria", "usuario", "pedido", "pedido_item", "estoque_saldo", "ingrediente", "ficha", "auditoria", "site_vitrine_calculo", "site_preco_mudanca", "site_produto_publico", "site_categoria_publica", "site_unidade", "horario_unidade"])
+    for (const t of ["produto", "categoria", "usuario", "pedido", "pedido_item", "estoque_saldo", "ingrediente", "ficha", "auditoria", "site_vitrine_calculo", "site_preco_mudanca", "site_produto_publico", "site_categoria_publica", "site_unidade", "horario_unidade", "empresa_orcamento", "empresa_orcamento_situacao"])
       await expect(comoSite(`SELECT 1 FROM ${t} LIMIT 1`), t).rejects.toThrow(/permission denied|permissão negada/i);
     await expect(comoSite("INSERT INTO site_preco_mudanca (pagina, ligado, por) VALUES ('inicio', true, 1)")).rejects.toThrow(/permission denied|permissão negada/i);
     await expect(comoSite("SELECT * FROM situacao_de_venda(1, 'loja', NULL, now())")).rejects.toThrow(/permission denied|permissão negada/i);

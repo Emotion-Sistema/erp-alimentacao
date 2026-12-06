@@ -18,7 +18,8 @@
     "./pedidos": "./src/pedidos-comum.ts",
     "./producao": "./src/producao-comum.ts",
     "./estimativa": "./src/estimativa-comum.ts",
-    "./caixa": "./src/caixa-comum.ts"
+    "./caixa": "./src/caixa-comum.ts",
+    "./empresas": "./src/empresas-comum.ts"
   },
   "scripts": {
     "semente": "tsx src/semente.ts",

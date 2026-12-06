@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
-import { senhaLocalDoSite } from "../../../packages/banco/src/papel-do-site";
+import { senhaLocalDoOrcamento, senhaLocalDoSite } from "../../../packages/banco/src/papel-do-site";
 
 // Portas dos servidores de teste: PORTA_TELA troca as três (gestão, loja = +1, site = +2), para
 // rodar ao lado de outro processo que já usa as de sempre (3100, 3101, 3102).
@@ -16,12 +16,16 @@ if (!/\/[a-z0-9_]+_teste$/.test(BANCO)) throw new Error("DATABASE_URL_TELA preci
 // Senha do papel do site (erp_site, migração 0052): a senha local de .env.site (sorteada uma vez, fora
 // do Git), a mesma do `pnpm dev` e do `pnpm teste`. O preparar-banco liga o login com ela.
 process.env.ERP_SENHA_SITE ||= senhaLocalDoSite();
-const BANCO_DO_SITE = (() => {
+// Formulário Para empresas (E25.3, migração 0053): papel erp_site_orcamento, que só registra o pedido.
+process.env.ERP_SENHA_SITE_ORCAMENTO ||= senhaLocalDoOrcamento();
+const comPapel = (papel: string, senha: string) => {
   const u = new URL(BANCO);
-  u.username = "erp_site";
-  u.password = process.env.ERP_SENHA_SITE!;
+  u.username = papel;
+  u.password = senha;
   return u.href;
-})();
+};
+const BANCO_DO_SITE = comPapel("erp_site", process.env.ERP_SENHA_SITE!);
+const BANCO_DO_ORCAMENTO = comPapel("erp_site_orcamento", process.env.ERP_SENHA_SITE_ORCAMENTO!);
 
 export default defineConfig({
   testDir: ".",
@@ -52,6 +56,7 @@ export default defineConfig({
       env: {
         DATABASE_URL: BANCO,
         ERP_SENHA_SITE: process.env.ERP_SENHA_SITE!,
+        ERP_SENHA_SITE_ORCAMENTO: process.env.ERP_SENHA_SITE_ORCAMENTO!,
         ERP_CHAVE_SEGREDOS: Buffer.alloc(32, 7).toString("base64") /* chave de mentira, só para teste */,
       },
       url: `http://localhost:${PORTA}/api/saude`,
@@ -73,7 +78,15 @@ export default defineConfig({
       command: `pnpm --filter @erp/site build && pnpm --filter @erp/site exec next start -p ${PORTA_SITE}`,
       cwd: "../../..",
       // Vitrine sem memória: cada visita lê o banco (os testes mudam preço e horário e conferem na hora).
-      env: { DATABASE_URL_SITE: BANCO_DO_SITE, VITRINE_CACHE_SEGUNDOS: "0", SITE_LIMITE_POR_MINUTO: "100000" },
+      // O formulário Para empresas tem limite próprio (5 por minuto por endereço); nos testes, alto, e o teste
+      // do limite confere a conta em apps/site/testes.
+      env: {
+        DATABASE_URL_SITE: BANCO_DO_SITE,
+        DATABASE_URL_SITE_ORCAMENTO: BANCO_DO_ORCAMENTO,
+        VITRINE_CACHE_SEGUNDOS: "0",
+        SITE_LIMITE_POR_MINUTO: "100000",
+        ORCAMENTO_LIMITE_POR_MINUTO: "100000",
+      },
       url: `http://localhost:${PORTA_SITE}/`,
       timeout: 300_000,
       reuseExistingServer: !!process.env.REUSAR_SERVIDOR,

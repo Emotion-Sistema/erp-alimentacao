@@ -1373,3 +1373,505 @@ html.alto-contraste .site-nota {
     grid-template-columns: 4.5rem minmax(0, 1fr);
   }
 }
+
+/* ===== Para empresas (E25.3, protótipo v20: pacotes, bom saber, recorrente, salão, como funciona, orçamento) ===== */
+.site-pac-abas {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.375rem;
+  background: var(--site-creme-aba);
+  padding: 0.375rem;
+  border-radius: 999px;
+  max-width: 40rem;
+  margin-bottom: 1.25rem;
+}
+.site-pac-abas a {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  border-radius: 999px;
+  min-height: 2.75rem;
+  padding: 0.375rem 0.625rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--site-creme-apoio);
+  text-decoration: none;
+}
+.site-pac-abas a[aria-selected="true"] {
+  background: var(--site-escuro);
+  color: var(--site-escuro-destaque);
+}
+.site-pac-fotos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0 0 0.875rem;
+  padding: 0;
+  list-style: none;
+}
+.site-pac-fotos figure {
+  margin: 0;
+  background: var(--cor-cartao);
+  border: 1px solid var(--cor-borda-suave);
+  border-radius: 1rem;
+  overflow: hidden;
+}
+.site-pac-fotos img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+}
+.site-pac-fotos figcaption {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.site-pac-txt {
+  margin-bottom: 1.125rem !important;
+}
+.site-pac-txt span {
+  color: var(--cor-texto-suave);
+}
+.site-pacotes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.site-pacote {
+  background: var(--cor-cartao);
+  border: 1px solid var(--cor-borda-suave);
+  border-radius: 1.375rem;
+  padding: 1.375rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.site-pacote h3 {
+  font-size: 1.5rem;
+}
+.site-pacote ul {
+  margin: 0;
+  padding-left: 1.125rem;
+  color: var(--cor-texto-suave);
+  flex: 1;
+}
+.site-pacote__para {
+  color: var(--cor-texto-suave);
+}
+.site-pacote__selos {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--cor-texto-suave);
+}
+.site-pacote__selo {
+  align-self: flex-start;
+  border-radius: 999px;
+  padding: 0.1875rem 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  background: var(--site-ambar);
+  color: var(--site-ambar-texto);
+}
+.site-pacote .site-botao {
+  margin-top: 0.375rem;
+  align-self: stretch;
+  white-space: normal;
+  text-align: center;
+}
+/* Pacote em destaque: cartão escuro, como no protótipo (sempre escuro, também no modo escuro). */
+.site-pacote--destaque {
+  background: var(--site-escuro);
+  border-color: var(--site-escuro);
+  color: var(--site-escuro-texto);
+  --cor-texto-suave: var(--site-escuro-apoio);
+}
+.site-pacote--destaque h3 {
+  color: var(--site-escuro-destaque);
+}
+.site-caixa-ind {
+  margin-top: 1rem;
+  display: flex;
+  gap: 0.875rem;
+  align-items: center;
+  background: var(--cor-cartao);
+  border: 1px dashed var(--cor-borda);
+  border-radius: 1.125rem;
+  padding: 0.75rem 1rem;
+}
+.site-caixa-ind img {
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 0.75rem;
+  object-fit: cover;
+  object-position: bottom;
+  flex: none;
+}
+.site-caixa-ind div {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.site-caixa-ind span {
+  color: var(--cor-texto-suave);
+  font-size: 0.9375rem;
+}
+.site-mais-sobre a {
+  color: var(--cor-primaria);
+  font-weight: 600;
+}
+.site-bom {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.875rem;
+}
+.site-bom > div {
+  background: var(--cor-cartao);
+  border: 1px solid var(--cor-borda-suave);
+  border-radius: 1.125rem;
+  padding: 1.125rem;
+}
+.site-bom h3 {
+  font-size: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+.site-bom ul {
+  margin: 0;
+  padding-left: 1.125rem;
+  color: var(--cor-texto-suave);
+  display: grid;
+  gap: 0.25rem;
+}
+.site-recorr {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 1.75rem;
+  align-items: center;
+}
+.site-recorr img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 1.375rem;
+}
+.site-lista-ok {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.375rem;
+}
+.site-lista-ok li::before {
+  content: "✓ ";
+  color: var(--selo-sucesso-texto);
+  font-weight: 800;
+}
+.site-salao {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 0.75rem;
+}
+.site-salao figure {
+  margin: 0;
+  border-radius: 1.125rem;
+  overflow: hidden;
+  background: var(--cor-cartao);
+  border: 1px solid var(--cor-borda-suave);
+}
+.site-salao img {
+  width: 100%;
+  height: 18.75rem;
+  object-fit: cover;
+}
+.site-salao figcaption {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.site-fatos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0.875rem 0 0;
+}
+.site-fatos > div {
+  border-top: 3px solid var(--site-ambar);
+  padding-top: 0.625rem;
+}
+.site-fatos dt {
+  font: 600 1.5rem var(--fonte-titulo);
+}
+.site-fatos dd {
+  margin: 0;
+  color: var(--cor-texto-suave);
+  font-size: 0.9375rem;
+}
+.site-etapas {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.site-etapas li {
+  border-top: 3px solid var(--cor-primaria);
+  padding-top: 0.75rem;
+}
+.site-etapas b {
+  display: block;
+  font: 600 1.25rem var(--fonte-titulo);
+  margin-bottom: 0.25rem;
+}
+.site-lado--topo {
+  align-items: start;
+}
+.site-cartoes--dois {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.site-bloco {
+  background: var(--cor-cartao);
+  border: 1px solid var(--cor-borda-suave);
+  border-radius: 1.375rem;
+  padding: 1.375rem;
+}
+
+/* Formulário de orçamento: sem JavaScript, as 3 etapas aparecem juntas; com ele (html.com-js), uma por vez. */
+html:not(.com-js) .site-so-js {
+  display: none !important;
+}
+html.com-js .site-orc__etapa:not(.site-orc__etapa--atual),
+html.com-js .site-orc__enviar--depois {
+  display: none;
+}
+.site-orc {
+  display: grid;
+  gap: 1rem;
+}
+.site-orc__barra {
+  display: flex;
+  gap: 0.375rem;
+}
+.site-orc__barra i {
+  flex: 1;
+  height: 0.375rem;
+  border-radius: 0.1875rem;
+  background: var(--cor-borda-suave);
+}
+.site-orc__barra i.site-orc__barra--on {
+  background: var(--cor-primaria);
+}
+.site-orc__etapa {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+html:not(.com-js) .site-orc__etapa + .site-orc__etapa {
+  border-top: 1px solid var(--cor-borda-suave);
+  padding-top: 1rem;
+}
+.site-orc__etapa legend {
+  font: 600 1.5rem var(--fonte-titulo);
+  padding: 0;
+  margin-bottom: 0.875rem;
+}
+html.com-js .site-orc__num {
+  display: none;
+}
+.site-orc__opcoes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+.site-orc__opcao {
+  display: flex;
+  gap: 0.625rem;
+  align-items: center;
+  min-height: 3rem;
+  padding: 0.75rem;
+  border: 1px solid var(--cor-borda);
+  border-radius: 0.875rem;
+  cursor: pointer;
+  font-weight: 600;
+}
+.site-orc__opcao:has(input:checked) {
+  border-color: var(--cor-primaria);
+  box-shadow: inset 0 0 0 1px var(--cor-primaria);
+}
+.site-orc__opcao input,
+.site-orc__check input {
+  width: 1.125rem;
+  height: 1.125rem;
+  accent-color: var(--cor-primaria);
+  flex: none;
+}
+.site-orc__pacote {
+  margin-top: 0.75rem !important;
+}
+.site-orc__tirar {
+  border: 0;
+  padding: 0.25rem;
+  min-height: 2.75rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.site-orc__campos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.site-orc__campo {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+.site-orc__campo--metade {
+  grid-column: span 1;
+}
+.site-orc__campo input,
+.site-orc__campo select,
+.site-orc__campo textarea {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--cor-borda);
+  background: var(--cor-cartao);
+  color: var(--cor-texto);
+  font: inherit;
+  font-weight: 400;
+}
+.site-orc__campo [aria-invalid="true"] {
+  border-color: var(--cor-perigo);
+}
+.site-orc__check {
+  display: flex;
+  gap: 0.625rem;
+  align-items: flex-start;
+  font-weight: 400;
+}
+.site-orc__check a {
+  color: var(--cor-primaria);
+  font-weight: 600;
+}
+.site-orc__dica {
+  grid-column: 1 / -1;
+  font-size: 0.875rem;
+  color: var(--cor-texto-suave);
+}
+.site-orc__dica.site-orc__campo--metade {
+  grid-column: span 1;
+  align-self: end;
+}
+.site-orc__aviso {
+  grid-column: 1 / -1;
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.875rem;
+  background: var(--selo-alerta-fundo);
+  color: var(--selo-alerta-texto);
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+.site-orc__aviso[hidden] {
+  display: none;
+}
+.site-orc__erro {
+  grid-column: 1 / -1;
+  color: var(--selo-perigo-texto);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.site-orc__falha {
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.875rem;
+  background: var(--selo-perigo-fundo);
+  color: var(--selo-perigo-texto);
+  font-weight: 600;
+}
+.site-orc__ok {
+  padding: 0.75rem 0.875rem;
+  border-radius: 0.875rem;
+  background: var(--selo-sucesso-fundo);
+  color: var(--selo-sucesso-texto);
+  font-weight: 600;
+}
+.site-orc__botoes {
+  display: flex;
+  gap: 0.625rem;
+}
+.site-orc__botoes .site-orc__enviar,
+.site-orc__botoes .site-orc__continuar {
+  flex: 1;
+  white-space: normal;
+}
+.site-orc__enviar:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+/* Campo-armadilha: fora da tela (não usa display:none, que alguns robôs pulam). */
+.site-orc__armadilha {
+  position: absolute;
+  left: -100vw;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+@media (max-width: 56.25rem) {
+  .site-pacotes,
+  .site-recorr {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .site-bom,
+  .site-etapas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 47.5rem) {
+  .site-pac-abas {
+    border-radius: 1.125rem;
+  }
+  .site-pac-abas a {
+    font-size: 0.875rem;
+    min-height: 3rem;
+  }
+  .site-pac-fotos {
+    gap: 0.5rem;
+  }
+  .site-pac-fotos figcaption {
+    font-size: 0.75rem;
+    padding: 0.375rem 0.5rem;
+  }
+}
+@media (max-width: 35rem) {
+  .site-bom,
+  .site-etapas,
+  .site-fatos,
+  .site-cartoes--dois,
+  .site-orc__opcoes,
+  .site-orc__campos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .site-orc__campo--metade,
+  .site-orc__dica.site-orc__campo--metade {
+    grid-column: 1 / -1;
+  }
+  .site-salao {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .site-salao img {
+    height: 10rem;
+  }
+  .site-caixa-ind {
+    flex-wrap: wrap;
+  }
+  .site-caixa-ind .site-botao {
+    width: 100%;
+  }
+}
