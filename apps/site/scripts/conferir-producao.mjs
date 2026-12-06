@@ -75,6 +75,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(2);
   }
   const problemas = conferirPasta(pasta);
+  const fonte = readFileSync(fileURLToPath(new URL("../app/conteudo.ts", import.meta.url)), "utf8");
+  if (!/export const CONTEUDO_CONFIRMADO = true;/.test(fonte)) {
+    problemas.push({ arquivo: "app/conteudo.ts", marcador: "CONTEUDO_CONFIRMADO ainda é false", trecho: "o responsável precisa confirmar todo o conteúdo" });
+  }
   if (problemas.length) {
     // Um item por página e marcador, com a quantidade e o primeiro trecho achado.
     const grupos = new Map();

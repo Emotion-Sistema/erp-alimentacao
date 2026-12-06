@@ -21,10 +21,10 @@ export const metadata = metadados({
 });
 
 const ESPACO = [
-  { nome: "suco-4", alt: "Suco de laranja no balcão, com o salão e a marca ao fundo", legenda: "Suco natural, no salão" },
-  { nome: "cafe-3", alt: "Bebida de café com chantili no balcão", legenda: "Balcão do café" },
+  { nome: "suco-4", alt: "Suco de laranja na mesa, com o salão e a marca ao fundo", legenda: "O salão ao fundo" },
+  { nome: "cafe-3", alt: "Bebida de café com chantili na mesa", legenda: "Balcão do café" },
   { nome: "evento-3", alt: "Hambúrguer com batatas servido no balcão", legenda: "Hambúrguer saindo no balcão", posicao: "top" },
-  { nome: "gelato-cassis", alt: "Copo de gelato da 60 Sabores no balcão", legenda: "Sorvetes 60 Sabores" },
+  { nome: "gelato-cassis", alt: "Copo de gelato da 60 Sabores na mesa", legenda: "Sorvetes 60 Sabores" },
 ];
 
 export default function Visite() {

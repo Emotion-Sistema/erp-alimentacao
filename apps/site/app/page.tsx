@@ -62,11 +62,11 @@ export default function PaginaInicial() {
           </div>
           <div className="site-abre__fotos">
             <figure>
-              <Foto nome="suco-4" alt="Suco de laranja no balcão, com o salão e a marca ao fundo" acima />
-              <figcaption>Suco natural, no salão</figcaption>
+              <Foto nome="suco-4" alt="Suco de laranja na mesa, com o salão e a marca ao fundo" acima />
+              <figcaption>O salão ao fundo</figcaption>
             </figure>
             <figure>
-              <Foto nome="cafe-3" alt="Bebida de café com chantili no balcão" acima />
+              <Foto nome="cafe-3" alt="Bebida de café com chantili na mesa" acima />
               <figcaption>O balcão do café</figcaption>
             </figure>
             <figure>
@@ -174,7 +174,7 @@ export default function PaginaInicial() {
             <ul className="site-galeria site-galeria--2">
               <li>
                 <figure>
-                  <Foto nome="gelato-cassis" alt="Copo de gelato da 60 Sabores no balcão" />
+                  <Foto nome="gelato-cassis" alt="Copo de gelato da 60 Sabores na mesa" />
                   <figcaption>Gelato 60 Sabores</figcaption>
                 </figure>
               </li>
@@ -276,19 +276,19 @@ export default function PaginaInicial() {
           <ul className="site-galeria site-galeria--3">
             <li>
               <figure>
-                <Foto nome="suco-4" alt="Suco de laranja no balcão, com o salão e a marca ao fundo" />
-                <figcaption>Suco natural, no salão</figcaption>
+                <Foto nome="suco-4" alt="Suco de laranja na mesa, com o salão e a marca ao fundo" />
+                <figcaption>O salão ao fundo</figcaption>
               </figure>
             </li>
             <li>
               <figure>
-                <Foto nome="cafe-3" alt="Bebida de café com chantili no balcão" />
+                <Foto nome="cafe-3" alt="Bebida de café com chantili na mesa" />
                 <figcaption>O balcão do café</figcaption>
               </figure>
             </li>
             <li>
               <figure>
-                <Foto nome="gelato-cassis" alt="Copo de gelato da 60 Sabores no balcão" />
+                <Foto nome="gelato-cassis" alt="Copo de gelato da 60 Sabores na mesa" />
                 <figcaption>Sorvetes 60 Sabores</figcaption>
               </figure>
             </li>

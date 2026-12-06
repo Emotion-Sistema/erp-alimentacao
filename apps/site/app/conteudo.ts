@@ -5,6 +5,12 @@
  * dados para o Google leem deste arquivo.
  */
 
+/**
+ * Vira `true` só quando o responsável confirmar TODO o conteúdo deste arquivo (horários, contatos,
+ * "Antes de vir", perguntas, privacidade). A conferência antes de produção exige `true`.
+ */
+export const CONTEUDO_CONFIRMADO = false;
+
 // PROVISÓRIO: confirmar com o responsável
 export const NOME = "E-MOTION";
 
