@@ -1,0 +1,12 @@
+# Frente: novo layout da gestão (iniciada em 06/12/2026)
+
+Pedido do responsável: "Vamos melhorar o layout da gestão… fazer o melhor, não importa o quanto custe".
+O fluxo é o seguinte:
+1. Fizemos o diagnóstico e a pesquisa (`01` a `05`, os mesmos arquivos do zip enviado).
+2. O responsável gera as telas no ChatGPT com os prompts de `04-prompts-chatgpt.md`.
+3. As telas aprovadas viram uma decisão nova, que atualiza a decisão 0028 (visual Balcão), e são construídas em partes.
+
+## Telas recebidas
+- **`hoje-computador-v1.png`:** primeira versão. Os ajustes pedidos foram tirar a sorveteria, mostrar as horas futuras só com a barra da semana passada e incluir o número "À venda".
+- **`hoje-computador-v2.png`:** com os ajustes. **Base aprovada da tela inicial no computador.**
+- **`hoje-celular-v1.png` e `hoje-celular-v1.html`:** versão do celular, com protótipo clicável gerado pelo ChatGPT. Os ajustes sugeridos estão na conversa de 06/12.
