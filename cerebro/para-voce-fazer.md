@@ -4,6 +4,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [ ] 👉 Site (E25.2 e E25.3), conferir as hipóteses: mais pedidos pelas vendas de 30 dias; almoço 11h às 15h; noite a partir das 18h; selo "Imagem ilustrativa" em todas as fotos; pacotes para empresas, prazos (2 dias; noite 7), plano recorrente, resposta seg a sáb 9h às 18h, dados de orçamento guardados 2 anos; pedidos de orçamento vistos por dono, administrador e gerente geral.
+- [ ] 👉 Testar na homologação: Gestão → Preços no site (ligar o preço do Cardápio e ver no site) e Gestão → Empresas (mandar um pedido de orçamento pelo site e ver o aviso no sino).
 - [ ] 👉 Site (E25): mandar o **texto da história** ("vem depois"). Já confirmados em 06/12/2026: Av. Rui Barbosa, 1426; e-mail emotionjf@gmail.com; Instagram @emotionjf; aberto desde 2026; horários do cérebro; lugares = cadeiras do mapa de mesas.; WhatsApp (32) 98511-6507; bairro Santa Terezinha, CEP 36046-000.
 - [x] 👉 (liberado pelo responsável em 06/12/2026) Pedir à franqueadora da Sorvetes 60 Sabores a autorização para usar o nome e o logo no site (RC-07 §9; decisão 0040). Sem ela, a seção sai antes de ir ao ar.
 - [ ] 👉 Confirmar as autorizações de imagem de quem aparece nas fotos do site (por exemplo, o braço tatuado em `evento-3`).
