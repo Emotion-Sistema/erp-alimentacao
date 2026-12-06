@@ -13,3 +13,5 @@ O fluxo é o seguinte:
 - **`hoje-celular-v2.png` e `hoje-celular-v2.html`:** "Precisa de você" vem antes das ações e em linhas compactas, com "Ver todas (5)". **Aprovada.**
 - **`busca-computador-v1.png`:** busca geral (Ctrl+K) com resultados por grupo, atalhos Alt+1 a 6 e dica de setas e Enter. **Aprovada.**
 - **`produtos-computador-v1.png`:** lista padrão com visões salvas, ação em massa e gaveta de edição. Ajustes pedidos: a coluna Situação repetia o interruptor "Vende"; "Salvar" deve ser o botão forte da gaveta; o menu recolhido deve ser o mesmo da tela Hoje, com botão para abrir.
+- **`produtos-computador-v2.png`:** ajustes feitos: sem a coluna Situação, Salvar em laranja, menu recolhido com botão para abrir. **Aprovada.** Regra: com a gaveta fechada, "Novo produto" volta a ser o botão laranja.
+- **`produtos-celular-v1.png`, `produtos-celular-gaveta-v1.png` e `produtos-previa.html`:** cartões com o interruptor "Vende", botão "+" flutuante e folha de baixo para cima. **Aprovadas.** Detalhe para a construção: deixar espaço no fim da lista para o "+" não cobrir o último interruptor.
