@@ -1,4 +1,6 @@
 # Ambiente de desenvolvimento: só o PostgreSQL. As aplicações rodam com `pnpm dev`.
+# O usuário `erp` daqui é superusuário: a migração 0052 cria o papel erp_site (o site lê só as visões
+# vitrine_*) e o `pnpm dev` liga o login dele com uma senha sorteada (ERP_SENHA_SITE). Sem segredo aqui.
 services:
   banco:
     image: postgres:16

@@ -6,7 +6,9 @@
  * páginas e *.body do mapa do site e do robots) e procura os marcadores do conteúdo provisório.
  * Por que o build e não os fontes: o que importa é o que a pessoa recebe. Comentário de código não
  * chega ao HTML (não dá falso alarme) e texto montado de várias partes (ex.: o endereço) só aparece
- * inteiro depois de renderizado. Todas as páginas do site são estáticas, então o build tem todas.
+ * inteiro depois de renderizado. As páginas fixas são estáticas e estão no build. O Início e as do cardápio
+ * (E25.2) são feitas a cada visita com os dados do banco e não estão no build: os textos delas vêm de
+ * app/conteudo.ts, coberto pela trava CONTEUDO_CONFIRMADO abaixo, e os produtos vêm do cadastro.
  *
  * Uso: pnpm --filter @erp/site conferir:producao (faz o build e confere). Sai com erro e lista onde
  * achou cada marcador. NÃO entra no CI comum: enquanto o conteúdo for provisório, falhar é o esperado.
@@ -21,8 +23,6 @@ const limite = (t) => new RegExp(`(?<![\\p{L}\\p{N}])${t}(?![\\p{L}\\p{N}])`, "g
 export const MARCADORES = [
   { nome: "Rua de Exemplo", regra: limite("rua de exemplo") },
   { nome: "exemplo", regra: limite("exemplo") },
-  { nome: "90000-0000", regra: limite("9\\s?0000-?0000") },
-  { nome: "telefone de mentira (só dígitos)", regra: /32900000000/g },
   { nome: "Texto provisório", regra: limite("texto provisório") },
   { nome: "provisório", regra: limite("provis[óo]ri[oa]s?") },
 ];

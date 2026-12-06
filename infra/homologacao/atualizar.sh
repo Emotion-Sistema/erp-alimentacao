@@ -20,6 +20,13 @@ log() { echo "[erp-atualizar] $*"; }
 exec 9>"$ESTADO/trava"
 flock -n 9 || { log "outra atualização em andamento"; exit 0; }
 
+# Senha do papel do site (E25.2, migração 0052): gerada aqui uma vez, se o servidor ainda não tem.
+# Fica só no arquivo de segredos do servidor (só root lê).
+if [ -f "$SEGREDOS" ] && ! grep -q '^ERP_SENHA_SITE=' "$SEGREDOS"; then
+  echo "ERP_SENHA_SITE=$(openssl rand -hex 24)" >> "$SEGREDOS"
+  log "senha do papel do site criada"
+fi
+
 compose() { # compose <versao> <args...>
   local v="$1"; shift
   ERP_VERSAO="$v" docker compose -p erp --env-file "$SEGREDOS" -f "$CODIGO/infra/homologacao/compose.yml" "$@"

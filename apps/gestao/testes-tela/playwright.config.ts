@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
 
@@ -12,6 +13,15 @@ export const URL_SITE = `http://localhost:${PORTA_SITE}`;
 // Banco dos testes de tela: dá para trocar (ex.: revisão em paralelo), mas sempre um "_teste".
 export const BANCO = process.env.DATABASE_URL_TELA ?? "postgres://erp:erp@localhost:5432/erp_tela_teste";
 if (!/\/[a-z0-9_]+_teste$/.test(BANCO)) throw new Error("DATABASE_URL_TELA precisa apontar para um banco terminado em _teste");
+// Senha do papel do site (erp_site, migração 0052): sorteada a cada execução, nunca escrita em lugar
+// nenhum. O preparar-banco liga o login com ela; o site lê a vitrine com ela.
+process.env.ERP_SENHA_SITE ??= randomBytes(18).toString("hex");
+const BANCO_DO_SITE = (() => {
+  const u = new URL(BANCO);
+  u.username = "erp_site";
+  u.password = process.env.ERP_SENHA_SITE!;
+  return u.href;
+})();
 
 export default defineConfig({
   testDir: ".",
@@ -39,7 +49,11 @@ export default defineConfig({
         "pnpm exec tsx apps/gestao/testes-tela/preparar-banco.ts && pnpm --filter @erp/gestao build && pnpm --filter @erp/gestao exec next start -p " +
         PORTA,
       cwd: "../../..",
-      env: { DATABASE_URL: BANCO, ERP_CHAVE_SEGREDOS: Buffer.alloc(32, 7).toString("base64") /* chave de mentira, só para teste */ },
+      env: {
+        DATABASE_URL: BANCO,
+        ERP_SENHA_SITE: process.env.ERP_SENHA_SITE!,
+        ERP_CHAVE_SEGREDOS: Buffer.alloc(32, 7).toString("base64") /* chave de mentira, só para teste */,
+      },
       url: `http://localhost:${PORTA}/api/saude`,
       timeout: 300_000,
       reuseExistingServer: !!process.env.REUSAR_SERVIDOR,
@@ -58,6 +72,8 @@ export default defineConfig({
     {
       command: `pnpm --filter @erp/site build && pnpm --filter @erp/site exec next start -p ${PORTA_SITE}`,
       cwd: "../../..",
+      // Vitrine sem memória: cada visita lê o banco (os testes mudam preço e horário e conferem na hora).
+      env: { DATABASE_URL_SITE: BANCO_DO_SITE, VITRINE_CACHE_SEGUNDOS: "0" },
       url: `http://localhost:${PORTA_SITE}/`,
       timeout: 300_000,
       reuseExistingServer: !!process.env.REUSAR_SERVIDOR,

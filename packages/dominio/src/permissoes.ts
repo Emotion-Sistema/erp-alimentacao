@@ -88,6 +88,9 @@ export const ACOES = [
   "caixa.fechamentos_ver",
   "caixa.conferir", // conferir o fechamento com diferença e justificar (gerente para cima; nunca o operador)
   "motoboys.organizar",
+  // Site (E25.2, decisão 0040 item 4): ligar ou desligar o preço em cada página do site.
+  // Gerente geral, dono e administrador (não há cargo "gerente" separado).
+  "site.precos",
   // Entregas
   "entregas.proprias",
   // Financeiro (nunca para caixa nem gerente geral)

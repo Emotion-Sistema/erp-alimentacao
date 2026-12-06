@@ -5,7 +5,10 @@
  *   erp_dono:   dono do esquema; só as migrações usam.
  *   erp_app:    telas e API; lê, grava e altera, NÃO apaga (RC-17) nem muda o esquema.
  *   erp_worker: o mesmo, mais o esquema "fila" (pg-boss), que é dele.
+ *   erp_site:   o site público (E25.2, migração 0052): lê SÓ as visões vitrine_*; nenhuma tabela.
  * As senhas vêm do servidor (/opt/erp/segredos/erp.env) por variável; nunca do Git.
+ * ERP_SENHA_SITE pode faltar num servidor antigo (o atualizar.sh gera a que falta): aí o papel existe
+ * sem login e o site mostra o cardápio como indisponível, sem derrubar a implantação.
  */
 import pg from "pg";
 import { migrar } from "./migrar";
@@ -16,7 +19,9 @@ const exigir = (nome: string): string => {
   return v;
 };
 
-const PAPEIS = { erp_dono: exigir("ERP_SENHA_DONO"), erp_app: exigir("ERP_SENHA_APP"), erp_worker: exigir("ERP_SENHA_WORKER") };
+const PAPEIS: Record<string, string> = { erp_dono: exigir("ERP_SENHA_DONO"), erp_app: exigir("ERP_SENHA_APP"), erp_worker: exigir("ERP_SENHA_WORKER") };
+const SENHA_DO_SITE = process.env.ERP_SENHA_SITE ?? "";
+if (SENHA_DO_SITE) PAPEIS.erp_site = SENHA_DO_SITE;
 
 async function comoAdmin(fn: (c: pg.Client) => Promise<void>) {
   const c = new pg.Client({ connectionString: exigir("URL_ADMIN") });
@@ -40,12 +45,22 @@ await comoAdmin(async (c) => {
     );
     await c.query(rows[0]!.cmd);
   }
+  if (!SENHA_DO_SITE) {
+    console.warn("ERP_SENHA_SITE não definida: o papel erp_site fica sem login (o site mostra o cardápio indisponível).");
+    await c.query(`DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_site') THEN
+        CREATE ROLE erp_site NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+      ELSE
+        ALTER ROLE erp_site NOLOGIN;
+      END IF;
+    END $$`);
+  }
   await c.query(`
     ALTER DATABASE erp OWNER TO erp_dono;
     ALTER SCHEMA public OWNER TO erp_dono;
     REVOKE ALL ON DATABASE erp FROM PUBLIC;
     REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-    GRANT CONNECT ON DATABASE erp TO erp_app, erp_worker;
+    GRANT CONNECT ON DATABASE erp TO erp_app, erp_worker, erp_site;
     CREATE SCHEMA IF NOT EXISTS fila AUTHORIZATION erp_worker;`);
 });
 
@@ -62,6 +77,16 @@ await comoAdmin(async (c) => {
     -- Unidades padrão são fixas (decisão 0015): só migração muda o fator de kg ou litro.
     REVOKE INSERT, UPDATE ON unidade_medida FROM erp_app, erp_worker;
     -- Contador do limite de requisições da página pública (não é histórico): a loja limpa as janelas velhas.
-    GRANT DELETE ON limite_publico TO erp_app;`);
+    GRANT DELETE ON limite_publico TO erp_app;
+    -- O site (migração 0052): nada de tabela; só as visões vitrine_* e a função da situação de venda.
+    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM erp_site;
+    REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM erp_site;
+    GRANT USAGE ON SCHEMA public TO erp_site;
+    GRANT EXECUTE ON FUNCTION site_situacao_da_categoria(integer) TO erp_site;`);
+  const visoes = await c.query<{ nome: string }>("SELECT viewname AS nome FROM pg_views WHERE schemaname = 'public' AND viewname LIKE 'vitrine\\_%'");
+  for (const v of visoes.rows) {
+    const { rows } = await c.query<{ cmd: string }>("SELECT format('GRANT SELECT ON %I TO erp_site', $1::text) AS cmd", [v.nome]);
+    await c.query(rows[0]!.cmd);
+  }
 });
 console.log("banco pronto: papéis, migrações e permissões conferidos.");

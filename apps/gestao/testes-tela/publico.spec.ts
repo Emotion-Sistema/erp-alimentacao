@@ -10,8 +10,9 @@ const TAMANHOS = [
 
 const SITES = [
   { nome: "loja", base: URL_LOJA, caminhos: ["/", "/cardapio", "/meu-pedido", "/entrar"], menu: ["Cardápio", "Meu pedido", "Entrar"], etapa: /E2[6-8]/ },
-  // O site tem mais páginas e conferências próprias em site.spec.ts; aqui, só as que ainda estão em construção.
-  { nome: "site", base: URL_SITE, caminhos: ["/", "/cardapio", "/para-empresas"], menu: ["Cardápio", "Para empresas", "Quem somos", "Visite", "Perguntas"], etapa: /E25/ },
+  // O site tem mais páginas e conferências próprias em site.spec.ts (o cardápio, desde a E25.2); aqui, só
+  // as que ainda estão em construção.
+  { nome: "site", base: URL_SITE, caminhos: ["/", "/para-empresas"], menu: ["Cardápio", "Para empresas", "Quem somos", "Visite", "Perguntas"], etapa: /E25/ },
 ];
 
 for (const s of SITES) {

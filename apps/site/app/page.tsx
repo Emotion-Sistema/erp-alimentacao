@@ -1,7 +1,9 @@
+import { connection } from "next/server";
 import { Casca, HorarioResumido } from "./casca";
 import {
   ABERTURA,
   ANO_DE_ABERTURA,
+  CATEGORIA_DOS_MOMENTOS,
   DESCRICOES,
   ENDERECO,
   HISTORIA,
@@ -13,12 +15,15 @@ import {
   NOME,
   PARA_EMPRESAS,
   SESSENTA_SABORES,
+  TURNOS,
   VALORES_DA_CASA,
 } from "./conteudo";
 import { DadosEstruturados } from "./_partes/DadosEstruturados";
 import { Foto } from "./_partes/Foto";
 import { IconeDoSite } from "./_partes/Icones";
 import { metadados } from "./_partes/metadados";
+import { CartaoDoProduto, FaixaDaCasa, categoriasVisiveis, linkDaCategoria, maisPedidos, situacaoDa } from "./_partes/cardapio";
+import { lerVitrine } from "./_partes/vitrine";
 
 export const metadata = metadados({
   titulo: `${NOME}: café, almoço e hambúrguer na brasa em ${ENDERECO.cidade}`,
@@ -37,10 +42,23 @@ const FOTOS_DO_INSTAGRAM = [
   { nome: "limonada-suica", alt: "Limonada suíça" },
 ];
 
-export default function PaginaInicial() {
+export default async function PaginaInicial() {
+  // Feita a cada visita (E25.2): "Aberto agora", o turno e "Agora na casa" vêm da vitrine do banco.
+  await connection();
+  const v = await lerVitrine();
+  const situacao = v ? situacaoDa(v) : null;
+  const visiveis = v && situacao ? categoriasVisiveis(v, situacao.turno) : [];
+  const agoraNaCasa = v && situacao ? maisPedidos(v, situacao.turno, visiveis) : [];
   return (
     <Casca atual="/">
       <DadosEstruturados />
+      {situacao && (
+        <div className="site-g site-status-faixa">
+          <div className="site-in">
+            <FaixaDaCasa situacao={situacao} />
+          </div>
+        </div>
+      )}
 
       {/* Abertura escura */}
       <section className="site-abre site-g" aria-labelledby="abre-titulo">
@@ -83,7 +101,7 @@ export default function PaginaInicial() {
         <dl className="site-in site-numeros">
           <div>
             <dt>{ANO_DE_ABERTURA}</dt>
-            <dd>abrimos as portas no {ENDERECO.bairro}</dd>
+            <dd>abrimos as portas</dd>
           </div>
           <div>
             <dt>{LUGARES_NO_SALAO}</dt>
@@ -104,10 +122,16 @@ export default function PaginaInicial() {
             Do primeiro café ao último hambúrguer
           </h2>
           <div className="site-dia">
-            {MOMENTOS_DO_DIA.map((m) => (
-              <a key={m.titulo} className="site-dia__cartao" href="/cardapio">
+            {MOMENTOS_DO_DIA.map((m, i) => {
+              const ligacao = CATEGORIA_DOS_MOMENTOS[i];
+              // Leva à categoria quando ela está no cardápio agora; senão, ao cardápio.
+              const href = ligacao && visiveis.some((c) => c.slug === ligacao.categoria) ? linkDaCategoria(ligacao.categoria) : "/cardapio";
+              const agora = !!ligacao && !!situacao && ligacao.turnos.includes(situacao.turno);
+              return (
+              <a key={m.titulo} className="site-dia__cartao" href={href}>
                 <Foto nome={m.foto} alt={m.alt} />
                 <div className="site-dia__texto">
+                  {agora && <span className="site-tag-agora" data-testid="selo-agora">Agora</span>}
                   <span className="site-dia__hora">{m.horario}</span>
                   <h3>{m.titulo}</h3>
                   <p className="site-apoio">{m.texto}</p>
@@ -116,10 +140,35 @@ export default function PaginaInicial() {
                   </span>
                 </div>
               </a>
-            ))}
+              );
+            })}
           </div>
         </div>
       </section>
+
+      {/* Agora na casa (E25.2): 3 produtos do turno, da vitrine. */}
+      {v && agoraNaCasa.length > 0 && (
+        <section className="site-faixa site-g" aria-labelledby="agora-titulo" data-testid="agora-na-casa">
+          <div className="site-in">
+            <div className="site-topo-secao">
+              <div>
+                <p className="site-sobre">Agora na casa</p>
+                <h2 id="agora-titulo" className="site-h2">
+                  {TURNOS[situacao!.turno].maisPedidos}
+                </h2>
+              </div>
+              <a className="site-botao site-botao--contorno" href="/cardapio">
+                Ver o cardápio
+              </a>
+            </div>
+            <div className="site-trilho">
+              {agoraNaCasa.map((p) => (
+                <CartaoDoProduto key={p.slug} vitrine={v} produto={p} pagina="inicio" agora={situacao!.turno !== "fechado"} />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Nossa história */}
       <section

@@ -13,10 +13,12 @@
  * Estimativa de tempo (E16, decisão 0037): a cada 5 s grava o prometido de cada rodada enviada, avisa a
  * piora, a parte pronta esperando a outra e a fila longa; a cada minuto confere se é hora de recalcular
  * os tempos medidos de cada produto (no máximo a cada 6 horas).
+ * Vitrine do site (E25.2, migração 0052): a cada 15 s (e ao subir) recalcula o "acabou" pelo estoque,
+ * os alergênicos e os ingredientes que o site mostra. Um erro aqui não atrasa a entrega à produção.
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
-import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa, enviarResumosDoDia } from "@erp/dominio";
+import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa, enviarResumosDoDia, atualizarVitrine } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -105,6 +107,7 @@ const ENTREGA_A_CADA_MS = 1000;
 // O mesmo erro (ex.: banco fora) vai ao log no máximo uma vez por minuto.
 let ultimoErro = { texto: "", em: 0 };
 let volta = 0;
+let erroDaVitrine = { texto: "", em: 0 };
 async function voltaDaEntrega() {
   try {
     const e = await entregarOutbox(db);
@@ -132,6 +135,18 @@ async function voltaDaEntrega() {
       if (es.pioras + es.areasAtrasadas + es.filasLongas > 0) log("info", "avisos da estimativa", es);
     } catch (erro) {
       log("erro", "falha ao acompanhar a estimativa de tempo", { erro: erro instanceof Error ? erro.message : String(erro) });
+    }
+  }
+  // Vitrine do site: na primeira volta e a cada 15.
+  if (volta % 15 === 1) {
+    try {
+      await atualizarVitrine(db);
+    } catch (erro) {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDaVitrine.texto || Date.now() - erroDaVitrine.em > 60_000) {
+        log("erro", "falha ao atualizar a vitrine do site", { erro: texto });
+        erroDaVitrine = { texto, em: Date.now() };
+      }
     }
   }
   setTimeout(() => {

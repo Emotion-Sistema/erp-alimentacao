@@ -39,7 +39,7 @@ const CABECALHOS = [
 ];
 
 const config: NextConfig = {
-  transpilePackages: ["@erp/interface"],
+  transpilePackages: ["@erp/interface", "@erp/dominio"],
   poweredByHeader: false,
   async headers() {
     return [{ source: "/:caminho*", headers: CABECALHOS }];

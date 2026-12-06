@@ -14,6 +14,11 @@ if ! pnpm -s banco:migrar; then
   pnpm -s banco:migrar
 fi
 pnpm -s banco:semente
+# Site (E25.2, migração 0052): lê o banco pelo papel erp_site, que só enxerga as visões vitrine_*.
+# A senha é sorteada a cada execução (ou vem de ERP_SENHA_SITE); nunca fica no código.
+export ERP_SENHA_SITE="${ERP_SENHA_SITE:-$(node -e 'console.log(require("node:crypto").randomBytes(18).toString("hex"))')}"
+DATABASE_URL_SITE="$(pnpm -s --filter @erp/banco papel-do-site)"
+export DATABASE_URL_SITE
 
 echo
 echo "Gestão: http://localhost:3000   Loja: http://localhost:3001   Site: http://localhost:3002"

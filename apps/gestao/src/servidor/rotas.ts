@@ -161,6 +161,7 @@ import {
 import QRCode from "qrcode";
 import { listarAutorizacoes, pedirAutorizacao, responderAutorizacao, verMinhaAutorizacao } from "@erp/dominio";
 import { desbloquearCaixa, iniciarContagemSurpresa, resumoDoDia } from "@erp/dominio";
+import { mudarPrecoNoSite, verPrecosNoSite } from "@erp/dominio";
 import { caixasAbertos, contagemSurpresa, estornarQuitacao, quitacoesDoMeuCaixa } from "@erp/dominio";
 import { conferirFechamento, listarEnvelopes, listarFechamentos, recontarEnvelope, relatorioDoFechamento } from "@erp/dominio";
 import { aplicarDescontoFuncionario, extratoDoFuncionario, meuExtrato, mudarDescontoDoFuncionario, quitarContaDoFuncionario, relatorioDeConsumo, verDescontoDoFuncionario } from "@erp/dominio";
@@ -981,3 +982,6 @@ export const fazerContagemSurpresa = seguro(async (req) => json(await contagemSu
 export const verQuitacoesDoCaixa = seguro(async (req) => json(await quitacoesDoMeuCaixa(obterBanco(), await ator(req))));
 export const estornarQuitacaoDoFuncionario = seguro(async (req) => json(await estornarQuitacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 export const verConsumoDosFuncionarios = seguro(async (req) => json(await relatorioDeConsumo(obterBanco(), await ator(req), { mes: new URL(req.url).searchParams.get("mes") ?? "" })));
+// ---------- site: preço por página (E25.2, decisão 0040 item 4) ----------
+export const verPrecosDoSite = seguro(async (req) => json(await verPrecosNoSite(obterBanco(), await ator(req))));
+export const mudarPrecoDoSite = seguro(async (req) => json(await mudarPrecoNoSite(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));

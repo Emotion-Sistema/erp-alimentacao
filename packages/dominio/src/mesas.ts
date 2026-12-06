@@ -62,6 +62,8 @@ export type MarcoDaLoja = {
   linha: number;
   colunas?: number;
   linhas?: number;
+  /** Lugares para sentar fora das mesas (as bancadas). */
+  lugares?: number;
 };
 
 export const MARCOS_DA_LOJA: readonly MarcoDaLoja[] = [
@@ -69,11 +71,15 @@ export const MARCOS_DA_LOJA: readonly MarcoDaLoja[] = [
   { texto: "Cafeteria", coluna: 2, linha: 1, colunas: 2 },
   { texto: "Banheiro", coluna: 3, linha: 3 },
   { texto: "TV", coluna: 3, linha: 4 },
-  { texto: "Bancada", detalhe: "2 lugares virados para a parede, usar em último caso", coluna: 1, linha: 6, linhas: 2 },
+  { texto: "Bancada", detalhe: "2 lugares virados para a parede, usar em último caso", coluna: 1, linha: 6, linhas: 2, lugares: 2 },
   // Onde era a "Entrada (calçada)": outra bancada de 2 lugares, igual à de cima (pedido do responsável, 26/11/2026).
-  { texto: "Bancada", detalhe: "2 lugares", coluna: 1, linha: 8, linhas: 2 },
+  { texto: "Bancada", detalhe: "2 lugares", coluna: 1, linha: 8, linhas: 2, lugares: 2 },
   { texto: "Caixa", coluna: 3, linha: 9 },
 ];
+
+/** Lugares para sentar na loja: as cadeiras das mesas mais as das bancadas (o site mostra este número). */
+export const LUGARES_DA_LOJA: number =
+  MESAS_DA_LOJA.reduce((t, m) => t + m.lugares, 0) + MARCOS_DA_LOJA.reduce((t, m) => t + (m.lugares ?? 0), 0);
 
 /** Títulos das faixas da planta (uma linha inteira). */
 export const FAIXAS_DA_LOJA: readonly { texto: string; linha: number }[] = [

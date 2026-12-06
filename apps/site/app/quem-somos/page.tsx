@@ -38,14 +38,6 @@ export default function QuemSomos() {
           <p className="site-apoio" style={{ marginBottom: "1.5rem", maxWidth: "46rem" }}>
             {HISTORIA.resumo}
           </p>
-          <ol className="site-linha-tempo">
-            {HISTORIA.linhaDoTempo.map((e) => (
-              <li key={e.ano}>
-                <b>{e.ano}</b>
-                {e.texto}
-              </li>
-            ))}
-          </ol>
           <p className="site-nota" style={{ marginTop: "0.75rem" }}>{NOTA_DE_TEXTO_PROVISORIO}</p>
         </div>
       </section>
