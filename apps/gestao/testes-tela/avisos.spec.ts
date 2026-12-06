@@ -30,7 +30,7 @@ async function enviarPelaTela(page: Page, texto: string, cargoRotulo: string) {
 
 test("gerente envia, o caixa vê no sino, confirma, e o gerente vê quem confirmou", async ({ browser }) => {
   const texto = unico("Reunião antes de abrir");
-  const gerente = await pessoa(browser, "gerente.geral");
+  const gerente = await pessoa(browser, "gerente");
   const caixa = await pessoa(browser, "caixa");
   try {
     await enviarPelaTela(gerente.page, texto, "Caixa");
@@ -61,7 +61,7 @@ test("gerente envia, o caixa vê no sino, confirma, e o gerente vê quem confirm
 
 test("o comunicado para o caixa não aparece para atendente nem supervisor", async ({ browser }) => {
   const texto = unico("Só para o caixa");
-  const gerente = await pessoa(browser, "gerente.geral");
+  const gerente = await pessoa(browser, "gerente");
   try {
     await enviarPelaTela(gerente.page, texto, "Caixa");
     for (const login of ["atendente", "supervisor"]) {
@@ -85,7 +85,7 @@ test("o comunicado para o caixa não aparece para atendente nem supervisor", asy
 test("o aviso chega sem recarregar a página", async ({ browser }) => {
   test.setTimeout(90_000);
   const caixa = await pessoa(browser, "caixa");
-  const gerente = await pessoa(browser, "gerente.geral");
+  const gerente = await pessoa(browser, "gerente");
   try {
     const texto = unico("Chegou sozinho");
     // Zera o contador atual: abre o painel (marca como visto) e fecha.
@@ -117,7 +117,7 @@ test("supervisor e caixa não abrem a tela de comunicados", async ({ browser }) 
 });
 
 test("sino e painel cabem nos 3 tamanhos", async ({ browser }) => {
-  const gerente = await pessoa(browser, "gerente.geral");
+  const gerente = await pessoa(browser, "gerente");
   const caixa = await pessoa(browser, "caixa");
   try {
     for (const t of TAMANHOS) {
@@ -143,8 +143,8 @@ test("sino e painel cabem nos 3 tamanhos", async ({ browser }) => {
   }
 });
 
-test("gerente geral muda a margem de troca de turno; supervisor não abre a tela", async ({ browser }) => {
-  const g = await pessoa(browser, "gerente.geral");
+test("gerente muda a margem de troca de turno; supervisor não abre a tela", async ({ browser }) => {
+  const g = await pessoa(browser, "gerente");
   try {
     await g.page.goto("/turnos");
     await expect(g.page.getByTestId("lista-turnos")).toBeVisible();

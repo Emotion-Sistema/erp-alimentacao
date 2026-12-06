@@ -38,7 +38,7 @@ test("supervisor não vê o botão nem entra na tela; o servidor recusa", async 
 });
 
 test("produtos: planilha de exemplo com os erros apontados, nada gravado até Gravar, e gravar uma vez só", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
   await page.getByRole("link", { name: "Importar planilha" }).click();
   await expect(page.getByRole("heading", { name: "Importar planilha", level: 1 })).toBeVisible();
@@ -109,7 +109,7 @@ test("produtos: planilha de exemplo com os erros apontados, nada gravado até Gr
 });
 
 test("ingredientes em .xlsx: unidade, área e fornecedor apontados; grava com as embalagens", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros");
   await page.getByRole("link", { name: "Importar planilha" }).click();
   await expect(page.getByRole("radio", { name: "Ingredientes" })).toBeChecked();
@@ -130,7 +130,7 @@ test("ingredientes em .xlsx: unidade, área e fornecedor apontados; grava com as
 });
 
 test(".html com tabela é lido como dado; arquivo que não é planilha é recusado pelo conteúdo", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/importar?tipo=produtos");
   let alertas = 0;
   page.on("dialog", (d) => {
@@ -150,7 +150,7 @@ test(".html com tabela é lido como dado; arquivo que não é planilha é recusa
 
 test("celular (390 px): a tela inteira, com o resultado, cabe sem rolar para o lado", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/importar?tipo=produtos");
   await page.getByLabel("Arquivo da planilha").setInputFiles(arquivo("produtos-com-erros.csv"));
   // Os da primeira gravação agora já estão cadastrados.
@@ -168,7 +168,7 @@ const csvDaCorrecao = [
 ].join("\n");
 
 test("corrigir no painel: abre os campos da linha, aplica, desfaz, baixa a planilha corrigida e grava com as correções", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/importar?tipo=produtos");
   await page.getByLabel("Arquivo da planilha").setInputFiles({ name: "correcao.csv", mimeType: "text/csv", buffer: Buffer.from(csvDaCorrecao, "utf8") });
   await expect(resumo(page)).toHaveText("1 pronta, 2 com erro.");
@@ -233,7 +233,7 @@ test("corrigir no painel: abre os campos da linha, aplica, desfaz, baixa a plani
 });
 
 test("tipo trocado: planilha de produtos com Ingredientes escolhido mostra o aviso e o botão troca e confere de novo", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/importar?tipo=ingredientes");
   await expect(page.getByRole("radio", { name: "Ingredientes" })).toBeChecked();
   const csv = ["Nome;Categoria;Tipo de produção;Preço;Tempo de preparo (min);Descrição", "Pão de queijo do aviso;Salgados;;4,50;;"].join("\n");
@@ -250,7 +250,7 @@ test("tipo trocado: planilha de produtos com Ingredientes escolhido mostra o avi
 });
 
 test("corrigir no painel: célula com quebra de linha usa campo de várias linhas; texto cortado avisa que vai substituir tudo", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/importar?tipo=produtos");
   const longo = "Descrição longa de exemplo ".repeat(30); // mais de 500 letras: chega cortada
   const csv = ["Nome;Categoria;Preço;Descrição", 'Torta da quebra;Categoria Sumida;9,00;"Primeira linha\nSegunda linha"', `Bolo do texto longo;Categoria Sumida;8,00;${longo}`].join("\n");

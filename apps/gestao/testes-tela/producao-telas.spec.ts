@@ -29,7 +29,7 @@ async function digitar(page: Page, codigo: string) {
 async function novoTablet(browser: Browser, nome: string, pessoa: string): Promise<Page> {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/estacoes");
   await page.getByLabel("Nome da estação").fill(nome);
   await page.getByRole("button", { name: "Cadastrar ESTE aparelho como estação" }).click();
@@ -59,7 +59,7 @@ test("gerente escolhe a tela de cada tablet; a chapa só vê hambúrguer, com ca
   chapa = await novoTablet(browser, CHAPA, "Teste cozinheira");
   elevador = await novoTablet(browser, ELEVADOR, "Teste auxiliar cozinha");
   gerente = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
-  await entrar(gerente, "gerente.geral");
+  await entrar(gerente, "gerente");
   await escolherTela(gerente, CHAPA, "Por tipo de produto", ["Hambúrgueres"]);
   await escolherTela(gerente, ELEVADOR, "Elevador");
   await expect(chapa.getByRole("heading", { level: 2, name: "Hambúrgueres" })).toBeVisible({ timeout: 10_000 });

@@ -114,8 +114,56 @@ describe("vender sem saldo com liberação (decisão 0031 item 7)", () => {
     expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM estoque_movimento WHERE origem_tipo = 'pedido' AND origem_id = ${String(pedidoId)} AND id >= ${r.movimentoId}::bigint`)).toBe(1);
   });
 
-  it("o gerente geral também libera; com saldo suficiente a liberação não fica registrada", async () => {
-    const ger = await pessoa("gerente_geral");
+  it("sócio gerente no aparelho de outra pessoa: a senha sozinha não libera (segundo fator, decisão 0041); recusa registrada e nada gravado", async () => {
+    const socio = await pessoa("gerente_geral");
+    const a = await pedidoSemSaldo("0");
+    const e = await erroDe(enviarRodada(db, atendente, { pedidoId: a.pedidoId, rodadaId: a.rodadaId, liberacao: { login: socio.login, senha: SENHA_DE_TESTE } }));
+    expect([e.codigo, e.message]).toEqual(["sem_permissao", expect.stringMatching(/segundo fator/)]);
+    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_rodada_liberacao WHERE rodada_id = ${a.rodadaId}`)).toBe(0);
+    const rec = await sql<{ motivo: string }>`SELECT detalhes->>'motivo' AS motivo FROM auditoria WHERE usuario_id = ${socio.id} AND acao = 'caixa.autorizar' ORDER BY id DESC LIMIT 1`.execute(db);
+    expect(rec.rows[0]?.motivo).toBe("segundo_fator");
+  });
+
+  it("outra pessoa com segundo fator confirmado (sócio investidor, administrador) lança e digita a senha do sócio gerente: recusa", async () => {
+    const socio = await pessoa("gerente_geral");
+    for (const cargo of ["dono", "administrador"]) {
+      const quemLanca = await atorDoCargo(db, cargo);
+      expect(quemLanca.segundoFator).toBe("ok");
+      const a = await pedidoSemSaldo("0", quemLanca);
+      const e = await erroDe(enviarRodada(db, quemLanca, { pedidoId: a.pedidoId, rodadaId: a.rodadaId, liberacao: { login: socio.login, senha: SENHA_DE_TESTE } }));
+      expect([e.codigo, e.message], cargo).toEqual(["sem_permissao", expect.stringMatching(/segundo fator/)]);
+      expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_rodada_liberacao WHERE rodada_id = ${a.rodadaId}`)).toBe(0);
+      const rec = await sql<{ motivo: string; pedido_por: string }>`SELECT detalhes->>'motivo' AS motivo, detalhes->>'pedidoPor' AS pedido_por FROM auditoria
+        WHERE usuario_id = ${socio.id} AND acao = 'caixa.autorizar' ORDER BY id DESC LIMIT 1`.execute(db);
+      expect(rec.rows[0]).toEqual({ motivo: "segundo_fator", pedido_por: String(quemLanca.usuarioId) });
+    }
+  });
+
+  it("sessão do sócio gerente com o segundo fator pendente não libera a própria venda", async () => {
+    const socio = await pessoa("gerente_geral");
+    const ok = await atorDoCargo(db, "gerente_geral", socio.login); // confirma o segundo fator nesta sessão
+    const a = await pedidoSemSaldo("0", ok);
+    const pendente = (await entrar(db, { login: socio.login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
+    expect(pendente.segundoFator).toBe("pendente");
+    const e = await erroDe(enviarRodada(db, pendente, { pedidoId: a.pedidoId, rodadaId: a.rodadaId, liberacao: { login: socio.login, senha: SENHA_DE_TESTE } }));
+    expect(e.codigo).toBe("segundo_fator");
+    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_rodada_liberacao WHERE rodada_id = ${a.rodadaId}`)).toBe(0);
+    expect(await total(a.carne)).toBe("0");
+  });
+
+  it("sócio gerente na própria sessão, com o segundo fator confirmado, libera a própria venda sem saldo", async () => {
+    const socio = await pessoa("gerente_geral");
+    const ator = await atorDoCargo(db, "gerente_geral", socio.login);
+    expect(ator.segundoFator).toBe("ok");
+    const a = await pedidoSemSaldo("0", ator);
+    const r = await enviarRodada(db, ator, { pedidoId: a.pedidoId, rodadaId: a.rodadaId, liberacao: { login: socio.login, senha: SENHA_DE_TESTE } });
+    expect(r.liberacao?.usuarioId).toBe(socio.id);
+    const gravado = (await sql<{ cargo: string; autorizado_por: number }>`SELECT cargo, autorizado_por FROM pedido_rodada_liberacao WHERE rodada_id = ${a.rodadaId}`.execute(db)).rows;
+    expect(gravado).toEqual([{ cargo: "gerente_geral", autorizado_por: socio.id }]);
+  });
+
+  it("o gerente também libera; com saldo suficiente a liberação não fica registrada", async () => {
+    const ger = await pessoa("gerente");
     const a = await pedidoSemSaldo("0");
     const r = await enviarRodada(db, atendente, { pedidoId: a.pedidoId, rodadaId: a.rodadaId, liberacao: { login: ger.login, senha: SENHA_DE_TESTE } });
     expect(r.liberacao?.usuarioId).toBe(ger.id);

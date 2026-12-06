@@ -18,12 +18,13 @@ funcionar com um tema neutro, trocando só valores quando a marca vier.
    sem o conteúdo. Cada ação de verdade continua com `exigir(acao)` na rota.
 3. **Lançador:** a tela inicial mostra os aplicativos do cargo ativo; quem tem só um vai
    direto para ele (caixa cai no Caixa, atendente no Atendimento).
-4. **Quem vê o quê** (testado em `aplicativos.teste.ts` e pela tela):
+4. **Quem vê o quê** (testado em `aplicativos.teste.ts` e pela tela). *Tabela alterada pela decisão 0041
+   (06/12/2026): o sócio gerente vê o Financeiro; o gerente sem financeiro é o cargo novo `gerente`.*
 
 | Cargo | Aplicativos |
 |---|---|
-| Dono, administrador | Caixa, Atendimento, Produção, Estoque, Gestão, Financeiro |
-| Gerente geral, supervisor | Caixa, Atendimento, Produção, Estoque, Gestão (sem Financeiro) |
+| Sócio investidor, sócio gerente, administrador | Caixa, Atendimento, Produção, Estoque, Gestão, Financeiro |
+| Gerente (`gerente`), supervisor | Caixa, Atendimento, Produção, Estoque, Gestão (sem Financeiro) |
 | Financeiro | Estoque (só materiais e custos), Financeiro |
 | Atendente | Atendimento |
 | Caixa | Caixa |

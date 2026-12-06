@@ -4,7 +4,7 @@ import { Turnos } from "./Turnos";
 
 export const dynamic = "force-dynamic";
 
-/** Turnos da equipe e margem de troca (decisão 0013). Só gerente geral, dono e administrador. */
+/** Turnos da equipe e margem de troca (decisão 0013). Só sócios, administrador e gerente. */
 export default async function PaginaTurnos() {
   const ator = await carregarAtor();
   return (

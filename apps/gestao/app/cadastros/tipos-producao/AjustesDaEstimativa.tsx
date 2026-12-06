@@ -14,7 +14,7 @@ const CAMPOS = [
   { chave: "elevadorMin", de: "elevadorS", rotulo: "Conferência e elevador (min)", explicacao: "Tempo entre a cozinha terminar e o pedido chegar ao salão. Soma na previsão da cozinha.", exemplo: "2" },
   { chave: "embalagemMin", de: "embalagemS", rotulo: "Embalagem na retirada (min)", explicacao: "Tempo para embalar um pedido para levar. Soma só na retirada.", exemplo: "2" },
   { chave: "pioraMin", de: "pioraS", rotulo: "Avisar quando a previsão piorar (min)", explicacao: "Se a hora prevista de um pedido passar a ser este tanto mais tarde, avisa quem enviou.", exemplo: "5" },
-  { chave: "filaAlertaMin", de: "filaAlertaS", rotulo: "Avisar o gerente com fila de (min)", explicacao: "Fila da cozinha ou da cafeteria acima disso avisa o gerente geral e o supervisor.", exemplo: "60" },
+  { chave: "filaAlertaMin", de: "filaAlertaS", rotulo: "Avisar o gerente com fila de (min)", explicacao: "Fila da cozinha ou da cafeteria acima disso avisa a gerência (sócio gerente e gerente) e o supervisor.", exemplo: "60" },
   { chave: "areaAtrasoMin", de: "areaAtrasoS", rotulo: "Tudo junto: avisar quando uma parte esperar (min)", explicacao: "Uma parte pronta e a outra não: depois deste tempo avisa quem enviou, para perguntar ao cliente se quer a parte pronta.", exemplo: "5" },
 ] as const;
 

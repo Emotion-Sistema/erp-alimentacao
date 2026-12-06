@@ -365,7 +365,7 @@ test.describe("cardápio do site", () => {
   });
 
   test("preço por página: o gerente liga na gestão e o site mostra só onde está ligado", async ({ page }) => {
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     await page.goto("/site/precos");
     await expect(page.getByRole("heading", { level: 1, name: "Preços no site" })).toBeVisible();
     await expect(page.getByTestId("preco-sacola")).toContainText("Sempre");

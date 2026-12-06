@@ -12,7 +12,7 @@ test.use({ viewport: { width: 390, height: 844 } });
 test("gerente cria um atendente, mas não consegue dar cargo de financeiro", async ({
   page,
 }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/funcionarios");
 
   // Cadastro abre na gaveta à direita (visual Balcão, decisão 0028).
@@ -58,7 +58,7 @@ test("gerente cria um atendente, mas não consegue dar cargo de financeiro", asy
 test("código pessoal só para a cozinha: recusa e depois certo, com segundo cargo", async ({
   page,
 }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/funcionarios");
   const linha = page.getByTestId("linha-ana.atendente");
   await linha.getByText("Gerenciar Ana Atendente").click();
@@ -125,7 +125,7 @@ test("quem tem dois cargos vê o cargo ativo e troca de cargo", async ({
 });
 
 test("gerente desliga com confirmação", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/funcionarios");
   await page
     .getByTestId("linha-ana.atendente")
@@ -163,7 +163,7 @@ test("minha conta: trocar o código mostra a regra e recusa sequência", async (
 test("auditoria mostra as recusas em destaque e filtra por resultado", async ({
   page,
 }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/auditoria");
   await expect(
     page.getByRole("table", { name: "Registros de auditoria" }),

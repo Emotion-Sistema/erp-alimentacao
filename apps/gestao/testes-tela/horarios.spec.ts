@@ -66,7 +66,7 @@ const diaDoCanal = (page: Page, nome: string) =>
 test("datas especiais: loja inteira fechada, delivery com horário, aviso do dia fechado e cancelar", async ({
   page,
 }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrir(page);
   await expect(page.getByTestId("faixa-agora")).toContainText("Loja");
   await expect(page.getByTestId("faixa-agora")).toContainText("Delivery");
@@ -156,7 +156,7 @@ test("datas especiais: loja inteira fechada, delivery com horário, aviso do dia
 test("gerente salva a semana: confere a ordem, copia para os outros dias e a faixa Agora acompanha", async ({
   page,
 }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrir(page);
   const salvar = page.getByRole("button", { name: "Salvar semana" });
   await expect(salvar).toBeDisabled();
@@ -223,7 +223,7 @@ test("gerente salva a semana: confere a ordem, copia para os outros dias e a fai
 test("delivery com horário próprio: escolhas por dia, o que vale de fato e salvar", async ({
   page,
 }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrir(page);
   await page
     .getByTestId("canais")
@@ -287,7 +287,7 @@ test("delivery com horário próprio: escolhas por dia, o que vale de fato e sal
 test("pausar e retomar: a loja sai de venda na hora e volta", async ({
   page,
 }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrir(page);
   await expect(page.getByTestId("pausas")).toContainText("Nada pausado agora.");
   await page.getByRole("button", { name: "Pausar agora" }).click();
@@ -362,7 +362,7 @@ test("supervisor vê tudo só para ler", async ({ page }) => {
   await entrar(page, "supervisor");
   await abrir(page);
   await expect(page.getByTestId("so-ler")).toHaveText(
-    "Só o gerente geral, o dono e o administrador mudam horários.",
+    "Só os sócios, o administrador e o gerente mudam horários.",
   );
   await expect(page.getByTestId("faixa-agora")).toBeVisible();
   await expect(page.getByRole("button", { name: "Salvar semana" })).toHaveCount(
@@ -408,7 +408,7 @@ test("celular (390 px): os dias viram cartões e nada estoura", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await abrir(page);
   await semEstouroDeLargura(page);
   // Num cartão de dia, as horas ficam abaixo do nome do dia (empilhado).
@@ -445,7 +445,7 @@ test.describe("capturas", () => {
         width: largura,
         height: largura === 390 ? 844 : 900,
       });
-      await entrar(page, "gerente.geral");
+      await entrar(page, "gerente");
       await abrir(page);
       await page.screenshot({
         path: `${pasta}/horarios-${largura}.png`,

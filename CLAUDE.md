@@ -77,7 +77,7 @@ monorepositório com `apps/`, `packages/`, `infra/`, `docs/` e `cerebro/`.
 - Atendente marca Entregue; **só o caixa marca Pago** (ou o provedor, no pagamento
   online). Pedido só é concluído com as duas coisas.
 - Tudo é registrado com autor e horário; nada é apagado (RC-17).
-- Permissões por cargo (RC-12): caixa e gerente geral não acessam o financeiro.
+- Permissões por cargo (RC-12): caixa e gerente (não sócio) não acessam o financeiro; sócios (investidor e gerente) acessam tudo (decisão 0041).
 - Histórico imutável: ajuste e cancelamento geram movimentos compensatórios.
 - Receita e preço aplicados na venda ficam versionados no pedido.
 - Permissão verificada em cada endpoint. Tudo que é público (site, delivery) tem

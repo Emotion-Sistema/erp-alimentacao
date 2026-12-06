@@ -22,7 +22,7 @@ export const LIMITES_DA_VIGIA = {
   minutosContaSemPagar: 30,
 } as const;
 
-const PARA = ["gerente_geral", "dono", "administrador"] as const;
+const PARA = ["gerente_geral", "gerente", "dono", "administrador"] as const;
 
 /** Alerta uma vez por fato (tipo + chave). Devolve se alertou agora. */
 async function alertarUmaVez(trx: Banco, unidadeId: number, tipo: string, chave: string, texto: string, dados: Record<string, unknown>): Promise<boolean> {

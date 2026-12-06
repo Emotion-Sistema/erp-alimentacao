@@ -208,7 +208,7 @@ export async function turnosDoDiaTodo(db: Banco, unidadeId: number): Promise<voi
 if (import.meta.url === `file://${process.argv[1]}`) {
   const db = process.env.DATABASE_URL ? criarBanco() : banco();
   await semear(db);
-  console.log(`dados fictícios prontos. Logins: um por cargo (ex.: administrador, gerente.geral, caixa). Senha: ${SENHA_DE_TESTE}`);
-  console.log(`Cozinha: código pessoal ${CODIGO_DE_TESTE}. Dono e administrador configuram o segundo fator no primeiro acesso.`);
+  console.log(`dados fictícios prontos. Logins: um por cargo (ex.: administrador, gerente.geral, gerente, caixa). Senha: ${SENHA_DE_TESTE}`);
+  console.log(`Cozinha: código pessoal ${CODIGO_DE_TESTE}. Sócios (dono e gerente.geral) e administrador configuram o segundo fator no primeiro acesso.`);
   await db.destroy();
 }

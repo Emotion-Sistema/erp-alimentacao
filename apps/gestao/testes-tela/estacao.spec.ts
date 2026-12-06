@@ -21,7 +21,7 @@ test("sem cadastro, o aparelho avisa", async ({ page }) => {
 test.describe("tablet da cozinha", () => {
 
   test("gerente cadastra o aparelho e a equipe entra pelo teclado", async ({ page }) => {
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     await page.goto("/estacoes");
     await expect(page.getByText("Faça isso no próprio tablet da cozinha", { exact: false })).toBeVisible();
     await page.getByLabel("Nome da estação").fill("Cozinha 1");
@@ -66,7 +66,7 @@ test.describe("tablet da cozinha", () => {
     await semEstouroDeLargura(page);
 
     // A tela do gestor mostra quem está na estação.
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     await page.goto("/estacoes");
     const cartao = page.getByTestId("estacao-Cozinha 1");
     await expect(cartao).toContainText("Teste cozinheira");
@@ -77,7 +77,7 @@ test.describe("tablet da cozinha", () => {
   test("sair da estação e bloqueio depois de 3 códigos errados", async ({ page }) => {
     // Reaproveita o aparelho cadastrado: o cookie da estação foi gravado no contexto do teste anterior,
     // por isso este teste cadastra de novo uma estação própria (cookie novo).
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     await page.goto("/estacoes");
     await page.getByLabel("Nome da estação").fill("Cozinha 2");
     await page.getByRole("button", { name: "Cadastrar ESTE aparelho como estação" }).click();
@@ -111,7 +111,7 @@ test.describe("tablet da cozinha", () => {
   });
 
   test("gerente desbloqueia o código e desliga a estação", async ({ page }) => {
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     await page.goto("/funcionarios");
     const linha = page.getByTestId("linha-auxiliar.cozinha");
     await expect(linha).toContainText("Bloqueado");
@@ -128,7 +128,7 @@ test.describe("tablet da cozinha", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Cozinha 3" })).toBeVisible();
 
     // O gerente entra de novo e desliga a Cozinha 3.
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     await page.goto("/estacoes");
     const cartao = page.getByTestId("estacao-Cozinha 3");
     await cartao.getByRole("button", { name: "Desligar estação" }).click();
@@ -142,7 +142,7 @@ test.describe("tablet da cozinha", () => {
     await expect(page.getByText("Este aparelho não está cadastrado como estação.")).toBeVisible();
   });
   test("faixa de aviso perto do fim do turno: estender 30 min", async ({ page }) => {
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     await page.goto("/estacoes");
     await page.getByLabel("Nome da estação").fill("Cozinha 4");
     await page.getByRole("button", { name: "Cadastrar ESTE aparelho como estação" }).click();

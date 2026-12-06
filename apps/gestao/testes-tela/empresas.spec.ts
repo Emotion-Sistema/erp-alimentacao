@@ -16,11 +16,11 @@ for (const t of [
   { nome: "celular", width: 360, height: 780 },
   { nome: "computador", width: 1440, height: 900 },
 ]) {
-  test(`gerente geral no ${t.nome}: vê o pedido, abre o detalhe, muda a situação e o histórico fica`, async ({ page }) => {
+  test(`gerente no ${t.nome}: vê o pedido, abre o detalhe, muda a situação e o histórico fica`, async ({ page }) => {
     const empresa = `Empresa Tela ${Math.random().toString(36).slice(2, 8)}`;
     const id = pedidoDoSite(empresa);
     await page.setViewportSize({ width: t.width, height: t.height });
-    await entrar(page, "gerente.geral");
+    await entrar(page, "gerente");
     await page.goto("/empresas");
     await expect(page.getByRole("heading", { level: 1, name: "Empresas" })).toBeVisible();
     const linha = page.getByTestId(`orcamento-${id}`);
@@ -69,13 +69,13 @@ for (const t of [
   });
 }
 
-test("o aviso do pedido chega ao sino do gerente geral", async ({ page }) => {
+test("o aviso do pedido chega ao sino do gerente", async ({ page }) => {
   const empresa = `Empresa Sino ${Math.random().toString(36).slice(2, 8)}`;
   const id = pedidoDoSite(empresa);
   expect(consultar(`SELECT array_to_string(para_cargos, ',') FROM aviso WHERE tipo = 'empresas.orcamento' AND dados->>'orcamentoId' = '${id}'`)).toBe(
-    "dono,administrador,gerente_geral",
+    "dono,administrador,gerente_geral,gerente",
   );
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/avisos");
   await expect(page.getByText(/Pedido de orçamento pelo site: Coffee break, 25 pessoas/).first()).toBeVisible();
 });

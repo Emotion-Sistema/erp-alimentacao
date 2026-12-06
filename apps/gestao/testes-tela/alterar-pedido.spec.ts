@@ -46,7 +46,7 @@ test("atendente tira 1 café já enviado (cliente trocou, volta ao estoque) e o 
   await expect(page.getByRole("heading", { name: "Alterações de pedidos" })).toHaveCount(0);
 
   await page.context().clearCookies();
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/alteracoes");
   await expect(page.getByRole("heading", { name: "Alterações de pedidos" })).toBeVisible();
   const linha = page.locator("article", { hasText: `comanda ${pedidoId}` });

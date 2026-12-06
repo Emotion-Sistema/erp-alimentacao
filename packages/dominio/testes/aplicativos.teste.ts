@@ -8,7 +8,8 @@ import { ACOES, ACOES_FINANCEIRAS, APLICATIVOS, CARGOS, aplicativosDoCargo, iten
 const ESPERADO: Record<Cargo, string[]> = {
   dono: ["caixa", "atendimento", "producao", "estoque", "gestao", "cadastros", "financeiro"],
   administrador: ["caixa", "atendimento", "producao", "estoque", "gestao", "cadastros", "financeiro"],
-  gerente_geral: ["caixa", "atendimento", "producao", "estoque", "gestao", "cadastros"],
+  gerente_geral: ["caixa", "atendimento", "producao", "estoque", "gestao", "cadastros", "financeiro"],
+  gerente: ["caixa", "atendimento", "producao", "estoque", "gestao", "cadastros"],
   financeiro: ["estoque", "cadastros", "financeiro"],
   supervisor: ["caixa", "atendimento", "producao", "estoque", "gestao", "cadastros"],
   atendente: ["atendimento"],
@@ -44,6 +45,7 @@ describe("aplicativos por cargo", () => {
     expect(itens("caixa", "caixa")).toEqual(["/caixa", "/caixa/mesas", "/historico", "/caixa/receber", "/caixa/funcionario", "/caixa/motoboys"]);
     expect(itens("caixa", "dono")).toEqual(["/caixa/mesas", "/caixa/motoboys"]);
     expect(itens("caixa", "gerente_geral")).toEqual(["/caixa/mesas", "/caixa/motoboys"]);
+    expect(itens("caixa", "gerente")).toEqual(["/caixa/mesas", "/caixa/motoboys"]);
     expect(itens("caixa", "supervisor")).toEqual(["/caixa/mesas"]);
     expect(itens("estoque", "financeiro")).toEqual(["/estoque/materiais", "/estoque/custos"]);
     expect(itens("estoque", "cozinheira")).toEqual(["/estoque"]);
@@ -54,7 +56,8 @@ describe("aplicativos por cargo", () => {
     expect(itens("gestao", "supervisor")).not.toContain("/comunicados");
     expect(itens("gestao", "gerente_geral")).toContain("/turnos");
     expect(itens("gestao", "supervisor")).not.toContain("/turnos");
-    for (const c of ["dono", "administrador", "gerente_geral"] as const) expect(itens("gestao", c)).toContain("/clube");
+    for (const c of ["dono", "administrador", "gerente_geral", "gerente"] as const) expect(itens("gestao", c)).toContain("/clube");
+    expect(itens("gestao", "gerente")).toContain("/turnos");
     for (const c of ["supervisor", "atendente", "caixa", "financeiro"] as const) expect(itens("gestao", c)).not.toContain("/clube");
     // Fichas técnicas (E08): logo depois de Produtos; a cozinheira também consulta (sem custo, o servidor tira).
     const cadastros = itens("cadastros", "gerente_geral");
@@ -74,8 +77,9 @@ describe("aplicativos por cargo", () => {
     expect(barra.noMais).toEqual([]);
   });
 
-  it("caixa e gerente geral não veem nenhum item do financeiro", () => {
-    for (const c of ["caixa", "gerente_geral"] as const)
+  it("caixa e gerente não veem nenhum item do financeiro; os sócios veem o mesmo", () => {
+    expect(aplicativosDoCargo("gerente_geral").map((a) => a.codigo)).toEqual(aplicativosDoCargo("dono").map((a) => a.codigo));
+    for (const c of ["caixa", "gerente"] as const)
       for (const app of aplicativosDoCargo(c))
         for (const i of itensVisiveis(app, c)) expect(ACOES_FINANCEIRAS, `${c} ${i.caminho}`).not.toContain(i.acao);
   });

@@ -603,9 +603,10 @@ export async function identificarFuncionario(
   if (u.id === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "Ninguém aplica na própria compra: chame outro caixa para lançar.");
   const cargos = await cargosVigentes(db, u.id);
   if (cargos.length === 0) throw new ErroDeRegra("sem_permissao", "Funcionário sem cargo ativo: o desconto e a conta não valem.");
-  // Dono e administrador entram com o segundo fator: só a senha não basta (decisão do responsável, depois).
+  // Sócios e administrador entram com o segundo fator: só a senha não basta (decisão do responsável, depois;
+  // o sócio gerente entrou nesta lista com a decisão 0041).
   if (exigeSegundoFator(cargos.map((c) => c.cargo)))
-    throw new ErroDeRegra("sem_permissao", "Dono e administrador ainda não usam o desconto nem a conta de funcionário (a senha sozinha não basta para eles).");
+    throw new ErroDeRegra("sem_permissao", "Sócios e administrador ainda não usam o desconto nem a conta de funcionário (a senha sozinha não basta para eles).");
   return u;
 }
 

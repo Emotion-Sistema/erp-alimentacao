@@ -10,6 +10,7 @@ export const CARGOS = [
   "dono",
   "administrador",
   "gerente_geral",
+  "gerente",
   "financeiro",
   "supervisor",
   "atendente",
@@ -22,9 +23,11 @@ export const CARGOS = [
 export type Cargo = (typeof CARGOS)[number];
 
 export const NOME_DO_CARGO: Readonly<Record<Cargo, string>> = {
-  dono: "Dono",
+  // Decisão 0041 (06/12/2026): só o nome na tela muda; os códigos internos continuam os mesmos.
+  dono: "Sócio investidor",
   administrador: "Administrador",
-  gerente_geral: "Gerente geral",
+  gerente_geral: "Sócio gerente",
+  gerente: "Gerente",
   financeiro: "Financeiro",
   supervisor: "Supervisor",
   atendente: "Atendente",
@@ -48,7 +51,7 @@ export const ACOES = [
   "estacoes.ver", // tela Geral: quem está em cada estação
   "auditoria.ver",
   "configuracao.gerenciar",
-  // Horários (só gerente geral, dono e administrador, 14/11/2026): turnos e margem de troca
+  // Horários (gerência para cima, 14/11/2026; decisão 0041): turnos e margem de troca
   "horarios.gerenciar",
   // Comunicação (RC-18): recados da gerência com confirmação de leitura
   "comunicados.enviar",
@@ -73,7 +76,7 @@ export const ACOES = [
   // Estoque por área (decisão 0008, item 2)
   "estoque.cozinha",
   "estoque.salao", // bebidas do salão, cafeteria e potes de sorvete
-  "compras.gerenciar", // compras do estoque (ingredientes, bebidas): gerente geral
+  "compras.gerenciar", // compras do estoque (ingredientes, bebidas): gerência para cima
   "compras.materiais", // material físico, utensílios, eletrodomésticos (fora do estoque de comida)
   "custos.ver", // custos da área: compras, custo dos itens, perdas, custo do prato
   "estoque.desfazer", // desfazer um movimento de estoque lançado errado (movimento contrário; E09)
@@ -89,15 +92,15 @@ export const ACOES = [
   "caixa.conferir", // conferir o fechamento com diferença e justificar (gerente para cima; nunca o operador)
   "motoboys.organizar",
   // Site (E25.2, decisão 0040 item 4): ligar ou desligar o preço em cada página do site.
-  // Gerente geral, dono e administrador (não há cargo "gerente" separado).
+  // Gerência para cima: sócios, administrador e gerente (decisão 0041).
   "site.precos",
   // Para empresas (E25.3, RC-07 §3.3): ver os pedidos de orçamento que chegam pelo site e trocar a situação.
-  // HIPÓTESE do RC-07 (a confirmar): dono, administrador e gerente geral.
+  // HIPÓTESE do RC-07 (a confirmar): sócios, administrador e gerente (decisão 0041).
   "empresas.ver",
   "empresas.gerenciar",
   // Entregas
   "entregas.proprias",
-  // Financeiro (nunca para caixa nem gerente geral)
+  // Financeiro (nunca para caixa nem gerente; os sócios têm, decisão 0041)
   "financeiro.ver",
   "financeiro.gerenciar",
   "faturamento.ver",
@@ -106,8 +109,9 @@ export const ACOES = [
 export type Acao = (typeof ACOES)[number];
 
 /**
- * Dinheiro da empresa. Caixa e gerente geral NUNCA recebem nenhuma destas. Os fechamentos do caixa
- * saíram daqui em 05/12/2026 (E18, decisão 0039): o gerente geral vê o movimento do dia e confere.
+ * Dinheiro da empresa. Caixa e gerente (o que não é sócio) NUNCA recebem nenhuma destas. Os fechamentos
+ * do caixa saíram daqui em 05/12/2026 (E18, decisão 0039): o gerente vê o movimento do dia e confere.
+ * Os dois sócios (investidor = `dono`, gerente = `gerente_geral`) têm tudo (decisão 0041).
  */
 export const ACOES_FINANCEIRAS: readonly Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver"];
 
@@ -133,10 +137,12 @@ const sem = (lista: readonly Acao[], ...tirar: (readonly Acao[] | Acao)[]) => {
 };
 
 export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
-  dono: TUDO,
+  dono: TUDO, // Sócio investidor
   administrador: TUDO,
-  // Tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
-  gerente_geral: sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar"),
+  gerente_geral: TUDO, // Sócio gerente: o mesmo que o sócio investidor (decisão 0041)
+  // Gerente que não é sócio: tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
+  // É o que o gerente geral tinha até a decisão 0041.
+  gerente: sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar"),
   financeiro: ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "caixa.fechamentos_ver", "contabil.ver", "custos.ver", "compras.materiais", "cadastros.ver", "funcionarios.consumo"],
   supervisor: [
     "usuarios.ver",
@@ -168,7 +174,8 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
 export const QUEM_ATRIBUI: Readonly<Record<Cargo, readonly Cargo[]>> = {
   dono: CARGOS,
   administrador: CARGOS.filter((c) => c !== "dono"),
-  gerente_geral: ["supervisor", "atendente", "caixa", "cozinheira", "auxiliar_cozinha", "motoboy"],
+  gerente_geral: CARGOS.filter((c) => c !== "dono"), // o mesmo que o administrador (decisão 0041)
+  gerente: ["supervisor", "atendente", "caixa", "cozinheira", "auxiliar_cozinha", "motoboy"],
   financeiro: [],
   supervisor: [],
   atendente: [],
@@ -180,7 +187,7 @@ export const QUEM_ATRIBUI: Readonly<Record<Cargo, readonly Cargo[]>> = {
 };
 
 /** Cargos que exigem segundo fator (código do aplicativo autenticador) ao entrar. */
-export const CARGOS_COM_SEGUNDO_FATOR: readonly Cargo[] = ["dono", "administrador"];
+export const CARGOS_COM_SEGUNDO_FATOR: readonly Cargo[] = ["dono", "administrador", "gerente_geral"];
 
 /** Cargos que entram na estação da cozinha com o código pessoal. */
 export const CARGOS_DA_ESTACAO: readonly Cargo[] = ["cozinheira", "auxiliar_cozinha"];

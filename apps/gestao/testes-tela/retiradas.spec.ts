@@ -11,7 +11,7 @@ test.beforeAll(() => {
   abrirLojaParaOTeste();
   fecharPedidosAbertos();
   // Sem Elevador na unidade: a cozinha conta quando fica pronta (com Elevador, o teste da E14 cobre).
-  sql(`UPDATE estacao SET revogada_em = now(), revogada_por = (SELECT id FROM usuario WHERE login = 'gerente.geral') WHERE revogada_em IS NULL`);
+  sql(`UPDATE estacao SET revogada_em = now(), revogada_por = (SELECT id FROM usuario WHERE login = 'gerente') WHERE revogada_em IS NULL`);
   sql(`UPDATE estacao_presenca SET saiu_em = now(), motivo_saida = 'estacao_revogada' WHERE saiu_em IS NULL`);
   // Um segundo atendente fictício (a semente tem um por cargo), com a mesma senha de teste.
   sql(`INSERT INTO usuario (nome, login, senha_hash) SELECT 'Teste atendente dois', 'atendente.dois', senha_hash FROM usuario
@@ -34,7 +34,7 @@ async function digitar(page: Page, codigo: string) {
 
 async function novoTablet(browser: Browser, nome: string, pessoa: string): Promise<Page> {
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/estacoes");
   await page.getByLabel("Nome da estação").fill(nome);
   await page.getByRole("button", { name: "Cadastrar ESTE aparelho como estação" }).click();
@@ -117,7 +117,7 @@ test("tudo junto: um aviso só quando as duas áreas acabam, com os dois lugares
 
 test("o que ficar pronto, pode trazer: um aviso por área; sem Peguei, sobe para os outros", async ({ browser }) => {
   gerente = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
-  await entrar(gerente, "gerente.geral");
+  await entrar(gerente, "gerente");
   await gerente.goto("/");
   colega = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })).newPage();
   await entrar(colega, "atendente.dois");

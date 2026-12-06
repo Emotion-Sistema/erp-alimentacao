@@ -1,0 +1,79 @@
+# 0041: cargos dos sócios (investidor e gerente) e o cargo novo "Gerente"
+
+- Data: 06/12/2026
+- Status: aceita (pedido do responsável em 06/12/2026, "ok cargos")
+- Assunto da sessão: cargos e acessos (RC-12)
+- Muda: RC-12 e decisões 0008 (gerente geral sem financeiro) e 0011 (matriz, quem dá cada cargo, segundo fator)
+
+## Contexto
+A empresa tem dois sócios: um investidor e um que gerencia a loja no dia a dia. Até aqui o
+sistema tinha o cargo "Dono" (tudo) e o "Gerente geral" (tudo, menos financeiro e configuração).
+O sócio que gerencia precisa ver e fazer tudo, como o outro sócio. A loja também pode ter um
+gerente contratado, que não é sócio e não deve ver o financeiro.
+
+## Decisão
+1. **Nomes na tela.** O cargo de código `dono` passa a se chamar **Sócio investidor**; o de código
+   `gerente_geral`, **Sócio gerente**. Os códigos internos não mudam (dados, auditoria, avisos e
+   testes antigos continuam valendo).
+2. **Sócio gerente = sócio investidor.** `gerente_geral` tem exatamente as mesmas ações do `dono`,
+   inclusive o financeiro (`financeiro.ver`, `financeiro.gerenciar`, `faturamento.ver`, `contabil.ver`)
+   e `configuracao.gerenciar`. Dá os mesmos cargos que o administrador: todos, menos o de sócio
+   investidor. Por isso pode também desligar o administrador e zerar o segundo fator dele (como um
+   administrador faz com outro); ninguém mexe em si mesmo.
+3. **Segundo fator obrigatório** também para o sócio gerente (como sócio investidor e administrador).
+4. **Cargo novo `gerente` ("Gerente")**, para o gerente que não é sócio: exatamente as ações que o
+   gerente geral tinha antes desta decisão (tudo menos financeiro e configuração; tem
+   `caixa.fechamentos_ver` e `caixa.conferir`, que não são financeiras). Dá supervisor, atendente,
+   caixa, cozinheira, auxiliar de cozinha e motoboy. Sem segundo fator obrigatório. Migração 0054.
+5. **Onde a gerência recebe avisos ou libera algo**, o `gerente` entra junto do `gerente_geral`:
+   liberação de venda sem saldo e autorizações do caixa (`CARGOS_QUE_LIBERAM`), alertas do caixa,
+   avisos de estoque, validade, compras, produção, estimativa, código bloqueado e pedido de
+   orçamento pelo site. Aviso urgente não visto sobe: cozinha e salão → sócio gerente e gerente;
+   gerente → sócio gerente; sócio gerente → sócio investidor. O alerta de mudança da tolerância do
+   caixa vai aos dois sócios e ao administrador.
+6. **A senha nunca substitui o segundo fator.** Para quem tem cargo com segundo fator (sócios e
+   administrador), login e senha digitados no **aparelho de outra pessoa** não autorizam nada: a
+   tentativa é recusada e registrada (venda sem saldo, autorização do caixa, desconto e conta de
+   funcionário). Valem dois caminhos:
+   - **Na própria sessão:** quando ele mesmo é o usuário logado e a sessão já tem o segundo fator
+     confirmado (a sessão guarda isso), a própria senha libera. É o caso da venda sem saldo que ele
+     mesmo lança. A liberação grava o cargo vigente do sócio que dá o direito de liberar (`gerente_geral`),
+     mesmo que ele esteja usando outro cargo naquele momento.
+   - **Pelo celular:** as autorizações do caixa (sangria, suprimento, estorno, desconto, estorno de
+     quitação da conta do funcionário) ele aprova em Atendimento → Autorizações: operação exata,
+     10 minutos, uso único, gasta na transação da operação. No caixa, a própria sessão não serve,
+     porque o operador nunca autoriza a si mesmo (separação de funções); e no desconto e na conta de
+     funcionário quem se identifica é quem compra, que nunca aplica na própria compra.
+7. **Continuam valendo:** ações exclusivas (só o caixa marca Pago etc.), separação de funções
+   (ninguém confere o próprio fechamento; quem pede não aprova), tudo registrado com autor e hora.
+8. **Fica para depois** (novo layout da gestão, personalizar o menu): "cada sócio pode esconder do
+   menu o que não usa". Nada foi feito agora.
+
+## Alternativas descartadas
+- Criar códigos novos (`socio_investidor`, `socio_gerente`): mudaria dados, auditoria e avisos já
+  gravados sem ganho real; o nome na tela resolve.
+- Deixar quem tem segundo fator liberar só com a senha no aparelho de outra pessoa: a senha sozinha
+  passaria a valer mais que o login dele, que exige o segundo fator.
+
+## Consequências
+- O sócio gerente passa a ver o financeiro e a configuração; quem tiver hoje o cargo
+  `gerente_geral` ganha esse acesso e precisa configurar o segundo fator na próxima entrada.
+- Se a loja tiver um gerente contratado, ele recebe o cargo `gerente`.
+- A venda sem saldo lançada por outra pessoa não tem aprovação pelo celular: ali liberam o
+  supervisor e o gerente (ou o sócio gerente, lançando ele mesmo na própria sessão).
+- **Aviso de implantação:** depois de publicar, cada pessoa com o cargo de sócio gerente troca a senha
+  e configura o segundo fator logo na primeira entrada (ela passa a ver o financeiro e a configuração,
+  e sem o segundo fator o sistema não deixa fazer nada).
+- Os testes de tela que entravam como `gerente.geral` para fazer o trabalho do gerente da loja
+  passaram a entrar como `gerente` (as mesmas permissões que eles testavam).
+
+## Critério de aceite e evidência
+- `packages/dominio/testes/matriz.teste.ts`: tabela ESPERADO com sócio gerente = sócio investidor,
+  gerente = antigo gerente geral, quem dá cada cargo e segundo fator.
+- Testes contra PostgreSQL real: sócio gerente fica com segundo fator pendente até confirmar; o
+  gerente não; no aparelho de outra pessoa, o sócio gerente não libera venda sem saldo nem autoriza
+  no caixa só com a senha (recusa registrada); na própria sessão, libera a própria venda sem saldo;
+  aprova pelo celular sangria e estorno de quitação (uso único); o gerente libera; avisos chegam aos dois.
+- `apps/gestao/testes/matriz-api.teste.ts`: cada cargo (inclusive `gerente`) x cada rota.
+- Testes de tela `cargos.spec.ts` e `cascas.spec.ts`: nome do cargo na tela, aplicativos e recusas.
+- Migração 0054 aplicada, revertida e aplicada de novo; a reversão recusa se o cargo já foi usado.

@@ -698,7 +698,7 @@ async function avisarFilaLonga(db: Banco, unidadeId: number, c: Cenario): Promis
       const gargalo = fila.tipos.filter((t) => t.area === a.area).sort((x, y) => y.esperaS - x.esperaS)[0];
       const avisoId = await criarAviso(trx, {
         unidadeId,
-        paraCargos: ["gerente_geral", "supervisor"],
+        paraCargos: ["gerente_geral", "gerente", "supervisor"],
         tipo: "estimativa.fila_longa",
         prioridade: "urgente",
         texto: `Fila da ${a.area === "cozinha" ? "cozinha" : "cafeteria"} em ${Math.ceil(a.esperaS / 60)} min${gargalo ? ` (mais demorado: ${gargalo.nome}, ${gargalo.capacidade} ao mesmo tempo)` : ""}. Veja se dá para pôr mais gente ou avisar os clientes.`,

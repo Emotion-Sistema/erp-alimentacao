@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { aplicativosDoCargo, itensVisiveis } from "../../../packages/dominio/src/aplicativos";
-import { CARGOS } from "../../../packages/dominio/src/permissoes";
+import { CARGOS, exigeSegundoFator } from "../../../packages/dominio/src/permissoes";
 import { entrar, loginDoCargo } from "./ajudas";
 
 // Trilho de ícones do computador (decisão 0028): mostra exatamente o que a matriz deixa o cargo ver,
@@ -18,7 +18,7 @@ async function nomesDoTrilho(page: Page) {
 
 for (const cargo of CARGOS) {
   test(`trilho do cargo ${cargo} segue a matriz`, async ({ page }) => {
-    await entrar(page, loginDoCargo(cargo), cargo === "dono" || cargo === "administrador");
+    await entrar(page, loginDoCargo(cargo), exigeSegundoFator([cargo]));
     const apps = aplicativosDoCargo(cargo);
     if (apps.length > 1) {
       await page.goto("/");

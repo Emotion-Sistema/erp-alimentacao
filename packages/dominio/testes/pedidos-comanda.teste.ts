@@ -349,8 +349,8 @@ describe("ver a comanda, a lista e as mesas", () => {
 });
 
 describe("taxa de serviço (decisão 0034)", () => {
-  it("só dono ou administrador muda; vale para a mesa aberta depois; o pedido guarda a taxa de quando abriu", async () => {
-    expect((await erroDe(definirTaxaDeServico(db, gerente, { porcento: 10 }))).codigo).toBe("sem_permissao");
+  it("só os sócios ou o administrador mudam; vale para a mesa aberta depois; o pedido guarda a taxa de quando abriu", async () => {
+    expect((await erroDe(definirTaxaDeServico(db, await atorDoCargo(db, "gerente"), { porcento: 10 }))).codigo).toBe("sem_permissao");
     expect((await erroDe(definirTaxaDeServico(db, dono, { porcento: 25 }))).codigo).toBe("dados_invalidos");
     const antes = await abrirPedido(db, atendente, { tipo: "mesa", mesa: await mesaLivre("m8") });
     await definirTaxaDeServico(db, dono, { porcento: 10 });

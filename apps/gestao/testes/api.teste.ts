@@ -113,8 +113,8 @@ describe("API da gestão", () => {
     expect(criado).toBeUndefined();
   });
 
-  it("gerente geral lista e cria atendente, mas não cria dono nem financeiro", async () => {
-    const cookie = await entrarComo("gerente.geral");
+  it("gerente lista e cria atendente, mas não cria dono nem financeiro", async () => {
+    const cookie = await entrarComo("gerente");
     const lista = await verUsuarios(req("/api/usuarios", { cookie }));
     expect(lista.status).toBe(200);
     const corpo = (await lista.json()) as Array<Record<string, unknown>>;

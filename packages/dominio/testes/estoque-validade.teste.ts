@@ -140,7 +140,7 @@ describe("D1: aviso de lote perto do vencimento", () => {
     await avisarValidades(db, { dia: mais(hoje, 5), agora: meioDia });
     const a = await avisosDoItem(item, TIPOS_DE_AVISO_DE_VALIDADE.perto);
     expect(a).toHaveLength(1);
-    expect(a[0]).toMatchObject({ prioridade: "normal", para_cargos: ["cozinheira", "gerente_geral"] });
+    expect(a[0]).toMatchObject({ prioridade: "normal", para_cargos: ["cozinheira", "gerente_geral", "gerente"] });
     expect(a[0]!.texto).toMatch(new RegExp(`^Perto do vencimento: ".*Presunto.*" \\(([A-Z][A-Z0-9]{1,4}-\\d{3})\\) vence em 2 dias \\(${ddmm(mais(hoje, 5))}\\), em Alimentos da cozinha\\. Use primeiro o \\1 ou registre o descarte\\.$`));
     expect(a[0]!.texto).not.toMatch(/800/);
     expect(a[0]!.dados).toMatchObject({ itemId: item, area: "cozinha", validade: mais(hoje, 5), codigo: "L77", acao: "usar_primeiro" });
@@ -258,7 +258,7 @@ describe("D4a: validade curta na entrada", () => {
     const avisos = await sql<{ para_cargos: string[]; texto: string; dados: Record<string, unknown> }>`
       SELECT para_cargos, texto, dados FROM aviso WHERE tipo = ${TIPO_DO_AVISO_DE_VALIDADE_CURTA} AND dados->>'movimentoId' = ${r.movimentoId}`.execute(db);
     expect(avisos.rows).toHaveLength(1);
-    expect(avisos.rows[0]!.para_cargos).toEqual(["gerente_geral"]);
+    expect(avisos.rows[0]!.para_cargos).toEqual(["gerente_geral", "gerente"]);
     expect(avisos.rows[0]!.texto).toMatch(new RegExp(`^Entrada com validade curta: ".*Requeijão.*" vence ${ddmm(mais(hoje, 3))} \\(mínimo 5 dias\\)\\. Fale com o fornecedor\\.$`));
     // A entrada valeu (2 lotes novos).
     const lotes = await db.selectFrom("estoque_lote").select("id").where("item_id", "=", item).execute();

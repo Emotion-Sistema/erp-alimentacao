@@ -10,7 +10,7 @@ test.use({ viewport: { width: 1280, height: 900 } });
 const NOME = "Sobremesas (tela)";
 
 test("gerente cria uma categoria, dá um horário a ela no delivery, edita, desativa e desfaz", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/categorias");
   await expect(page.getByRole("heading", { name: "Categorias", level: 1 })).toBeVisible();
   // As da semente, em ordem, com a situação agora nos dois canais.
@@ -110,7 +110,7 @@ test("supervisor vê as categorias e o horário delas só para ler", async ({ pa
   await expect(page.getByRole("button", { name: `Editar ${NOME}` })).toHaveCount(0);
   await expect(page.getByRole("button", { name: `Desativar ${NOME}` })).toHaveCount(0);
   await cartao.getByRole("button", { name: `Horário de ${NOME}`, exact: true }).click();
-  await expect(cartao).toContainText("Só o gerente geral, o dono e o administrador mudam horários.");
+  await expect(cartao).toContainText("Só os sócios, o administrador e o gerente mudam horários.");
   await cartao.getByRole("tab", { name: "Delivery" }).click();
   await expect(cartao.getByRole("group", { name: "Sábado", exact: true }).getByRole("radio", { name: "Fechado" })).toBeChecked();
   await expect(cartao.getByRole("group", { name: "Sábado", exact: true }).getByRole("radio", { name: "Fechado" })).toBeDisabled();
@@ -122,7 +122,7 @@ test("supervisor vê as categorias e o horário delas só para ler", async ({ pa
 
 test("celular (390 px): cartões e horário da categoria sem estouro", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/cadastros/categorias");
   await page.getByRole("button", { name: "Horário de Almoço", exact: true }).click();
   await page.getByTestId("categoria-Almoço").getByRole("group", { name: "Terça", exact: true }).getByRole("radio", { name: "Horário próprio" }).check();

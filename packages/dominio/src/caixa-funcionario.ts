@@ -12,7 +12,8 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
-import { conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
+import { autorizacaoDoCaixa, conferirQuemAutoriza, dinheiroEsperado, sessaoAbertaDe } from "./caixa";
+import { consumirAutorizacao } from "./caixa-autorizacao";
 import { reais, type ConsumoDoFuncionario, type ExtratoDoFuncionario, type LancamentoDaContaDoFuncionario } from "./caixa-comum";
 import { porcentoDoFuncionario } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
@@ -201,14 +202,15 @@ const esquemaEstornoQuitacao = z
   .object({
     quitacaoId: z.number({ error: "Quitação inválida." }).int().positive().max(MAIOR_ID),
     motivo: z.string({ error: "Escreva o motivo." }).trim().min(3, "Motivo: escreva pelo menos 3 letras.").max(200, "Motivo: no máximo 200 letras."),
-    autorizacao: z.object({ login: z.string(), senha: z.string() }, { error: "Autorização em formato inválido." }).strict(),
+    // Senha de quem está ao lado ou a aprovação pelo celular (operação exata, 10 min, uso único; decisão 0041).
+    autorizacao: autorizacaoDoCaixa,
   })
   .strict();
 
 /**
  * Estorna uma quitação da conta do funcionário lançada errada, no mesmo caixa aberto em que foi feita: o saldo
  * dele volta e, se foi em dinheiro, o dinheiro sai da gaveta (precisa haver). Motivo e senha do supervisor ou
- * gerente, como o estorno de pagamento. Uma vez só.
+ * gerente, ou a aprovação pelo celular, como o estorno de pagamento. Uma vez só.
  */
 export async function estornarQuitacao(db: Banco, ator: Ator | null, dados: unknown): Promise<QuitacaoDoCaixa[]> {
   const quem = await exigir(db, ator, "pagamento.marcar_pago", { tipo: "funcionario_conta" });
@@ -233,13 +235,15 @@ export async function estornarQuitacao(db: Banco, ator: Ator | null, dados: unkn
       throw new ErroDeRegra("conflito", "Não há dinheiro suficiente na sua gaveta para devolver. Faça um suprimento antes.");
     await sql`INSERT INTO funcionario_quitacao_estorno (quitacao_id, sessao_id, motivo, autorizado_por, por)
       VALUES (${d.quitacaoId}, ${sessao.id}, ${d.motivo}, ${autorizou.id}, ${quem.usuarioId})`.execute(trx);
+    // A aprovação pelo celular é gasta aqui, na mesma transação: se o estorno falhar, ela continua valendo.
+    await consumirAutorizacao(trx, autorizou.autorizacaoId, { tipo: "funcionario_quitacao_estorno", id: d.quitacaoId });
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "pagamento.marcar_pago",
       resultado: "permitido",
       alvoTipo: "funcionario_conta",
       alvoId: q.funcionario_id,
-      detalhes: { operacao: "estornar_quitacao", quitacaoId: d.quitacaoId, forma: q.forma, valorCentavos: q.valor, motivo: d.motivo, autorizadoPor: autorizou.id, sessaoId: sessao.id },
+      detalhes: { operacao: "estornar_quitacao", quitacaoId: d.quitacaoId, forma: q.forma, valorCentavos: q.valor, motivo: d.motivo, autorizadoPor: autorizou.id, autorizacaoId: autorizou.autorizacaoId ?? null, sessaoId: sessao.id },
       ip: quem.ip,
     });
   });

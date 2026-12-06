@@ -28,6 +28,7 @@ import { CHECKLIST_PADRAO, DINHEIRO, LIMITE_GAVETA_PADRAO, TOLERANCIA_PADRAO, MA
 import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
+import { exigeSegundoFator } from "./permissoes";
 
 const MAIOR_ID = 2_147_483_647;
 const MAX_CENTAVOS = 100_000_000;
@@ -154,11 +155,11 @@ export async function salvarAjustesDoCaixa(db: Banco, ator: Ator | null, dados: 
     await sql`INSERT INTO caixa_config (unidade_id, limite_gaveta_centavos, tolerancia_centavos, checklist, por)
       VALUES (${quem.unidadeId}, ${d.limiteGavetaCentavos}, ${d.toleranciaCentavos}, ${JSON.stringify(d.checklist)}::jsonb, ${quem.usuarioId})`.execute(db);
     await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.configurar", resultado: "permitido", alvoTipo: "caixa_config", detalhes: { ...d }, ip: quem.ip });
-    // Mudar a tolerância muda o que chega como alerta: dono e administrador ficam sabendo (decisão 0039).
+    // Mudar a tolerância muda o que chega como alerta: os sócios e o administrador ficam sabendo (decisões 0039 e 0041).
     if (atual.toleranciaCentavos !== d.toleranciaCentavos)
       await criarAlerta(db, {
         unidadeId: quem.unidadeId,
-        paraCargos: ["dono", "administrador"],
+        paraCargos: ["dono", "gerente_geral", "administrador"],
         tipo: "caixa.tolerancia",
         prioridade: "normal",
         texto: `${quem.nome} mudou a tolerância do fechamento do caixa de ${reais(atual.toleranciaCentavos)} para ${reais(d.toleranciaCentavos)}.`,
@@ -377,8 +378,11 @@ const esquemaMovimento = z
   .refine((d) => d.tipo !== "sangria" || d.envelope, { message: "Diga o número do envelope da sangria." });
 
 /**
- * Quem autoriza: supervisor ou gerente geral da loja, com login e senha, e não o próprio operador. Ou a
- * autorização pedida pelo sistema e aprovada no celular dele (caixa-autorizacao.ts), para esta operação exata.
+ * Quem autoriza: supervisor ou gerência (sócio gerente e gerente) da loja, com login e senha, e não o próprio
+ * operador. Ou a autorização pedida pelo sistema e aprovada no celular dele (caixa-autorizacao.ts), para esta
+ * operação exata. Quem tem cargo com segundo fator (sócios e administrador, decisão 0041) só autoriza pelo
+ * celular: a senha sozinha não basta. A exceção da venda sem saldo (na própria sessão, com o segundo fator
+ * confirmado) não cabe aqui, porque o operador do caixa nunca autoriza a si mesmo (separação de funções).
  */
 export async function conferirQuemAutoriza(
   db: Banco,
@@ -402,8 +406,11 @@ export async function conferirQuemAutoriza(
     throw new ErroDeRegra("sem_permissao", mensagem);
   };
   if (u.id === quem.usuarioId) await recusar("propria", "Quem autoriza precisa ser outra pessoa, não o operador do caixa.");
-  const cargo = (await cargosVigentes(db, u.id)).find((c) => c.unidadeId === quem.unidadeId && (CARGOS_QUE_LIBERAM as readonly string[]).includes(c.cargo));
+  const vigentes = await cargosVigentes(db, u.id);
+  const cargo = vigentes.find((c) => c.unidadeId === quem.unidadeId && (CARGOS_QUE_LIBERAM as readonly string[]).includes(c.cargo));
   if (!cargo) await recusar("sem_cargo", "Só o supervisor ou o gerente desta loja autoriza.");
+  if (exigeSegundoFator(vigentes.map((c) => c.cargo)))
+    await recusar("segundo_fator", "Quem entra com segundo fator (sócios e administrador) autoriza pelo celular, em Autorizações: a senha sozinha não basta.");
   return { id: u.id, nome: u.nome };
 }
 
@@ -495,7 +502,7 @@ async function alertarSangriaAlem(trx: Banco, sessaoId: number, unidadeId: numbe
   ).rows[0]!;
   await criarAlerta(trx, {
     unidadeId,
-    paraCargos: ["gerente_geral", "dono", "administrador"],
+    paraCargos: ["gerente_geral", "gerente", "dono", "administrador"],
     tipo: "caixa.sangria_alem",
     prioridade: "urgente",
     // Sem o valor: quem vai recontar o envelope não deve saber quanto foi declarado.
@@ -560,7 +567,7 @@ async function apurarFechamento(trx: Banco, sessaoId: number, unidadeId: number,
   ).rows[0]!;
   await criarAlerta(trx, {
     unidadeId,
-    paraCargos: ["gerente_geral", "dono", "administrador"],
+    paraCargos: ["gerente_geral", "gerente", "dono", "administrador"],
     tipo: "caixa.diferenca",
     prioridade: "urgente",
     texto: `Fechamento do ${s.terminal} (${s.operador}) com diferença de ${diferenca > 0 ? "sobra" : "falta"} de ${reais(Math.abs(diferenca))}, acima da tolerância. Confira em Gestão, Fechamentos do caixa.`,
@@ -622,7 +629,7 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
       await sql`INSERT INTO caixa_fechamento_pendencia (sessao_id, pedidos, motivo) VALUES (${aberta.id}, ${sql.val(metade)}::int[], ${d.pendencia})`.execute(trx);
       await criarAlerta(trx, {
         unidadeId: quem.unidadeId,
-        paraCargos: ["gerente_geral", "dono", "administrador"],
+        paraCargos: ["gerente_geral", "gerente", "dono", "administrador"],
         tipo: "caixa.pendencia",
         prioridade: "normal",
         texto: `${quem.nome} fechou o caixa com ${metade.length} conta(s) pela metade (comanda ${metade.slice(0, 5).join(", ")}). Pendência: ${d.pendencia}`,
@@ -645,7 +652,7 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
       if (abertas > 0)
         await criarAlerta(trx, {
           unidadeId: quem.unidadeId,
-          paraCargos: ["gerente_geral", "dono", "administrador"],
+          paraCargos: ["gerente_geral", "gerente", "dono", "administrador"],
           tipo: "caixa.sem_caixa_aberto",
           prioridade: "normal",
           texto: `A loja ficou sem caixa aberto com ${abertas} comanda(s) aberta(s). Confira em Caixa, Receber, quando abrir o próximo.`,

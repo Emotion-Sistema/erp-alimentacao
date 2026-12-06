@@ -56,7 +56,7 @@ test.beforeAll(() => {
 });
 
 test("gerente define as linhas na gaveta do item e vê o selo no painel", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await darEntrada(page, farinhaId, "2");
   await darEntrada(page, acucarId, "1");
 
@@ -100,7 +100,7 @@ test("gerente define as linhas na gaveta do item e vê o selo no painel", async 
   await expect(cozinha.getByTestId("linhas-atuais")).toHaveText("Saudável: 5 kg. Emergência: 1 kg. Trazer do guardado abaixo de: 500 g. Aviso do guardado: Normal.");
   // 2 kg livres, abaixo da saudável (5 kg) e acima da emergência (1 kg): Repor.
   await expect(cozinha.getByTestId("situacao-da-area")).toHaveText("Repor");
-  await expect(cozinha).toContainText("Mudou por último: Teste gerente geral");
+  await expect(cozinha).toContainText("Mudou por último: Teste gerente");
   await expect(bloco.getByTestId("mudancas-das-linhas")).toContainText("Alimentos da cozinha: Saudável: 5 kg.");
   await expect(bloco.getByTestId("mudancas-das-linhas")).toContainText("Linha de teste.");
   await capturar(page, "linhas", detalhe);
@@ -134,7 +134,7 @@ test("gerente define as linhas na gaveta do item e vê o selo no painel", async 
 });
 
 test("aba Para repor das compras: quanto comprar, fornecedor e prazo; baixa a lista", async ({ page }) => {
-  await entrar(page, "gerente.geral");
+  await entrar(page, "gerente");
   await page.goto("/estoque/compras");
   // É a primeira aba e já vem aberta.
   await expect(page.getByRole("tab", { name: "Para repor" })).toHaveAttribute("aria-selected", "true");

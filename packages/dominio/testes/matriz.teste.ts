@@ -19,7 +19,10 @@ const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamen
 const ESPERADO: Record<Cargo, Acao[]> = {
   dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO],
   administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO],
-  gerente_geral: GESTAO_SEM_FINANCEIRO,
+  // Decisão 0041: o sócio gerente tem o mesmo que o sócio investidor; o gerente (não sócio), o que o
+  // gerente geral tinha antes.
+  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO],
+  gerente: GESTAO_SEM_FINANCEIRO,
   financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "compras.materiais", "cadastros.ver", "funcionarios.consumo"],
   supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", "estoque.salao", "caixa.autorizar", "mesas.numerar"],
   atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue"],
@@ -39,8 +42,8 @@ describe("matriz de permissões", () => {
     for (const c of CARGOS) for (const a of ACOES) expect(pode(c, a), `${c} ${a}`).toBe(ESPERADO[c].includes(a));
   });
 
-  it("caixa e gerente geral não têm nenhuma ação do financeiro", () => {
-    for (const c of ["caixa", "gerente_geral"] as const) for (const a of ACOES_FINANCEIRAS) expect(pode(c, a), `${c} ${a}`).toBe(false);
+  it("caixa e gerente não têm nenhuma ação do financeiro", () => {
+    for (const c of ["caixa", "gerente"] as const) for (const a of ACOES_FINANCEIRAS) expect(pode(c, a), `${c} ${a}`).toBe(false);
   });
 
   it("só o caixa marca Pago; atendente marca Entregue e não marca Pago", () => {
@@ -75,19 +78,25 @@ describe("matriz de permissões", () => {
     }
   });
 
+  it("sócio gerente tem exatamente o mesmo que o sócio investidor (decisão 0041)", () => {
+    expect([...PERMISSOES.gerente_geral].sort()).toEqual([...PERMISSOES.dono].sort());
+    expect([...QUEM_ATRIBUI.gerente_geral].sort()).toEqual([...QUEM_ATRIBUI.administrador].sort());
+  });
+
   it("quem atribui cada cargo", () => {
     expect(CARGOS.filter((c) => podeAtribuir(c, ["dono"]))).toEqual(["dono"]);
-    for (const alvo of ["administrador", "financeiro", "contador", "gerente_geral"]) {
-      expect(CARGOS.filter((c) => podeAtribuir(c, [alvo])), alvo).toEqual(["dono", "administrador"]);
+    for (const alvo of ["administrador", "financeiro", "contador", "gerente_geral", "gerente"]) {
+      expect(CARGOS.filter((c) => podeAtribuir(c, [alvo])), alvo).toEqual(["dono", "administrador", "gerente_geral"]);
     }
     for (const alvo of ["supervisor", "atendente", "caixa", "cozinheira", "auxiliar_cozinha", "motoboy"]) {
-      expect(CARGOS.filter((c) => podeAtribuir(c, [alvo])), alvo).toEqual(["dono", "administrador", "gerente_geral"]);
+      expect(CARGOS.filter((c) => podeAtribuir(c, [alvo])), alvo).toEqual(["dono", "administrador", "gerente_geral", "gerente"]);
     }
   });
 
-  it("segundo fator: obrigatório para quem tem cargo de dono ou administrador, mesmo agindo com outro cargo", () => {
+  it("segundo fator: obrigatório para os sócios e o administrador, mesmo agindo com outro cargo; o gerente não", () => {
     expect(exigeSegundoFator(["dono"])).toBe(true);
     expect(exigeSegundoFator(["caixa", "administrador"])).toBe(true);
-    expect(exigeSegundoFator(["gerente_geral", "caixa"])).toBe(false);
+    expect(exigeSegundoFator(["gerente_geral", "caixa"])).toBe(true);
+    expect(exigeSegundoFator(["gerente", "caixa"])).toBe(false);
   });
 });

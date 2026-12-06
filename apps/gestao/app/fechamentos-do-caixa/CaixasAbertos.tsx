@@ -62,7 +62,7 @@ export function CaixasAbertos({ podeContar }: { podeContar: boolean }) {
           aoFechar={() => setAberto(null)}
           aoContar={(r) => {
             setAberto(null);
-            setOk(`${aberto.terminal}: contou ${reais(r.contadoCentavos)}, esperado ${reais(r.esperadoCentavos)} (${diferenca(r.diferencaCentavos)}).${Math.abs(r.diferencaCentavos) > r.toleranciaCentavos ? " Acima da tolerância: o dono foi alertado." : ""}`);
+            setOk(`${aberto.terminal}: contou ${reais(r.contadoCentavos)}, esperado ${reais(r.esperadoCentavos)} (${diferenca(r.diferencaCentavos)}).${Math.abs(r.diferencaCentavos) > r.toleranciaCentavos ? " Acima da tolerância: os sócios foram alertados." : ""}`);
             void carregar();
           }}
         />

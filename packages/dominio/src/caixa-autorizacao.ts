@@ -45,6 +45,8 @@ const esquemaContexto = z.discriminatedUnion("operacao", [
   z.object({ operacao: z.literal("sangria"), valorCentavos: centavos }).strict(),
   z.object({ operacao: z.literal("suprimento"), valorCentavos: centavos }).strict(),
   z.object({ operacao: z.literal("estorno"), pagamentoId: idPositivo }).strict(),
+  // Estorno de uma quitação da conta do funcionário (caixa-funcionario.ts), no caixa em que foi lançada.
+  z.object({ operacao: z.literal("estorno_quitacao"), quitacaoId: idPositivo }).strict(),
   z.object({ operacao: z.literal("desconto_porcento"), pedidoId: idPositivo, porcento: z.number().int().min(1).max(100) }).strict(),
   z.object({ operacao: z.literal("desconto_valor"), pedidoId: idPositivo, valorCentavos: centavos }).strict(),
   z
@@ -84,6 +86,16 @@ async function resumir(db: Banco, unidadeId: number, c: Contexto): Promise<strin
       ).rows[0];
       if (!pg || pg.unidade_id !== unidadeId) throw new ErroDeRegra("nao_encontrado", "Pagamento não encontrado.");
       return `Estorno de ${NOME_DA_FORMA[pg.forma]} ${reais(pg.valor)} da comanda ${pg.pedido_id}`;
+    }
+    case "estorno_quitacao": {
+      const q = (
+        await sql<{ forma: FormaDePagamento; valor: number; nome: string; unidade_id: number }>`
+          SELECT q.forma, q.valor_centavos AS valor, u.nome, s.unidade_id FROM funcionario_conta_quitacao q
+          JOIN caixa_sessao s ON s.id = q.sessao_id JOIN usuario u ON u.id = q.funcionario_id
+          WHERE q.id = ${c.quitacaoId}`.execute(db)
+      ).rows[0];
+      if (!q || q.unidade_id !== unidadeId) throw new ErroDeRegra("nao_encontrado", "Quitação não encontrada.");
+      return `Estorno da quitação de ${q.nome} (${NOME_DA_FORMA[q.forma]} ${reais(q.valor)})`.slice(0, 300);
     }
     case "desconto_porcento": {
       const nome = await comanda(c.pedidoId);
@@ -217,7 +229,7 @@ export async function verMinhaAutorizacao(db: Banco, ator: Ator | null, dados: u
   return publico(x);
 }
 
-/** Quem pode aprovar: supervisor ou gerente geral desta loja (como na senha ao lado). */
+/** Quem pode aprovar: supervisor, sócio gerente ou gerente desta loja (decisão 0041). */
 async function podeLiberar(db: Banco, usuarioId: number, unidadeId: number): Promise<boolean> {
   return (await cargosVigentes(db, usuarioId)).some((c) => c.unidadeId === unidadeId && (CARGOS_QUE_LIBERAM as readonly string[]).includes(c.cargo));
 }
