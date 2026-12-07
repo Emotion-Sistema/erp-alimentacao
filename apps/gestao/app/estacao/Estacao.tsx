@@ -1,8 +1,13 @@
 "use client";
 
+/**
+ * Tablet da estação (E14; RC-10; decisão 0035): quem está aqui, a pessoa ativa, o teclado do código, o aviso de
+ * desligamento e a produção. Sem casca: só a identidade nova (decisão 0042, parte 12b, `sem-casca.css` e `estacao.css`).
+ */
+import "./estacao.css";
 import { BotaoTelaCheia } from "../BotaoTelaCheia";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Aviso, Botao } from "@erp/interface";
+import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { chamar } from "../chamar";
 import { Producao } from "./Producao";
 
@@ -223,7 +228,7 @@ export function Estacao() {
 
   if (semCadastro) {
     return (
-      <main className="estacao estacao--vazia">
+      <main className="estacao estacao--vazia sem-casca">
         <Aviso tipo="atencao">
           Este aparelho não está cadastrado como estação. Peça ao gerente.
         </Aviso>
@@ -232,8 +237,17 @@ export function Estacao() {
   }
   if (!tela) {
     return (
-      <main className="estacao">
-        {erro ? <Aviso tipo="perigo">{erro}</Aviso> : <p>Carregando...</p>}
+      <main className="estacao estacao--vazia sem-casca">
+        {erro ? (
+          <div className="lp-estado">
+            <Aviso tipo="perigo">{erro}</Aviso>
+            <Botao variante="secundario" onClick={() => void carregar()}>
+              Tentar de novo
+            </Botao>
+          </div>
+        ) : (
+          <p aria-busy="true">Carregando...</p>
+        )}
       </main>
     );
   }
@@ -257,16 +271,18 @@ export function Estacao() {
   }
 
   return (
-    <main className="estacao">
+    <main className="estacao sem-casca">
       {tela.turno && (
         <FaixaDoTurno turno={tela.turno} aoEstender={estenderTurno} />
       )}
       <header className="estacao__topo">
-        <h1>{tela.estacao.nome}</h1>
-        <BotaoTelaCheia className="tela-cheia erp-botao erp-botao--secundario" />
+        <div className="estacao__marca">
+          <img src="/marca/simbolo.webp" alt="" width={256} height={158} className="estacao__simbolo" />
+          <h1>{tela.estacao.nome}</h1>
+        </div>
         <ul className="estacao__aqui lista-simples" aria-label="Quem está aqui">
           {aqui.length === 0 && (
-            <li>Ninguém entrou ainda. Toque na sua foto abaixo.</li>
+            <li className="estacao__aqui-vazio">Ninguém entrou ainda. Toque na sua foto abaixo.</li>
           )}
           {aqui.map((p) => (
             <li key={p.id} className="aqui">
@@ -281,7 +297,7 @@ export function Estacao() {
                 }
                 aria-pressed={p.ativa}
               >
-                <Foto pessoa={p} grande />
+                <Foto pessoa={p} />
               </button>
               <button
                 type="button"
@@ -306,13 +322,14 @@ export function Estacao() {
             </li>
           ))}
         </ul>
+        <BotaoTelaCheia className="tela-cheia erp-botao erp-botao--secundario" />
       </header>
 
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
 
       <Producao podeOperar={tela.acoes.includes("producao.operar")} />
 
-      <section aria-label="Equipe da cozinha">
+      <section aria-label="Equipe da cozinha" className="estacao__equipe">
         <h2>Equipe da cozinha</h2>
         <ul className="grade-pessoas lista-simples">
           {tela.pessoas.map((p) => (
@@ -325,17 +342,21 @@ export function Estacao() {
               >
                 <Foto pessoa={p} grande />
                 <span className="pessoa__nome">{p.nome}</span>
-                <span className="pessoa__estado">
-                  {p.bloqueado
-                    ? "Código bloqueado: chame o supervisor"
-                    : p.aqui
-                      ? p.ativa
-                        ? "Ativa agora"
-                        : "Está aqui"
-                      : p.emOutraEstacao
-                        ? "Em outra estação"
-                        : "Toque para entrar"}
-                </span>
+                {p.bloqueado ? (
+                  <SeloDeSituacao situacao="urgente" className="pessoa__estado">
+                    Código bloqueado: chame o supervisor
+                  </SeloDeSituacao>
+                ) : p.aqui ? (
+                  <SeloDeSituacao situacao="ok" className="pessoa__estado">
+                    {p.ativa ? "Ativa agora" : "Está aqui"}
+                  </SeloDeSituacao>
+                ) : p.emOutraEstacao ? (
+                  <SeloDeSituacao situacao="inativo" className="pessoa__estado">
+                    Em outra estação
+                  </SeloDeSituacao>
+                ) : (
+                  <span className="pessoa__estado">Toque para entrar</span>
+                )}
               </button>
             </li>
           ))}
