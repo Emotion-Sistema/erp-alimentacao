@@ -350,7 +350,6 @@ test.describe("telas internas do administrador", () => {
       ["/auditoria", 4],
       ["/historico", 3],
       ["/ajustes-do-caixa", 2],
-      ["/consumo-funcionarios", 1],
     ] as const) {
       await page.goto(url);
       await expect(page.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
@@ -633,7 +632,18 @@ test.describe("telas do estoque (gerente)", () => {
   test("custos: relatórios (período e área)", async ({ page }) => {
     await page.goto("/estoque/custos");
     await expect(page.getByTestId("relatorio-valor")).toBeVisible();
+    // Modelo Painel (decisão 0042, parte 10): as datas ficam na janela do período personalizado.
+    await page.locator('.pn-periodo[data-periodo="personalizado"]').click();
+    await expect(page.getByTestId("janela-personalizado").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
     await conferirAjuda(page, "custos (relatórios)", 3);
+    await semEstouroDeLargura(page);
+  });
+
+  test("consumo dos funcionários: o mês na janela de outro mês", async ({ page }) => {
+    await page.goto("/consumo-funcionarios");
+    await page.locator('.pn-periodo[data-periodo="outro"]').click();
+    await expect(page.getByTestId("janela-mes").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "/consumo-funcionarios", 1);
     await semEstouroDeLargura(page);
   });
 });

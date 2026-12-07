@@ -57,7 +57,8 @@ Toda tela da gestão é um destes. O inventário (qual tela, qual parte, qual mo
    (barras e linhas; nada de pizza, velocímetro ou 3D), filtro rápido de período e tocar no número para o
    detalhe. Exemplos: Hoje, Relatório de vendas. Barras em CSS ou SVG, sem biblioteca, nas cores
    `--grafico-atual` (o período) e `--grafico-anterior` (a comparação), sempre com legenda, valor ao passar o
-   mouse e uma tabela para leitor de tela (exemplo: `apps/gestao/app/painel-hoje/GraficoDeVendas.tsx`).
+   mouse e uma tabela para leitor de tela (exemplo: `apps/gestao/app/painel-hoje/GraficoDeVendas.tsx`). Peças
+   abaixo ("Painel: as peças", parte 10); exemplo completo: `apps/gestao/app/relatorios/vendas/`.
 
 ## Lista padrão: os componentes (decisão 0042, parte 4)
 Tudo em `apps/gestao/app/lista-padrao/` (`import { ... } from "../../lista-padrao"`), estilo em `lista-padrao.css`
@@ -128,6 +129,26 @@ seções ficam montadas (as outras escondidas): trocar de seção ou buscar não
 com mudança pergunta antes (**Salvar e ir**, **Descartar e ir**, **Continuar aqui**), e sair da tela também (link: a
 mesma pergunta; fechar ou recarregar a aba: o aviso do navegador). Um só laranja: o Salvar da barra (os botões dos blocos
 são secundários). Quem só lê vê o valor e quem pode mudar, com o nome real do cargo (`quemPode`, da matriz).
+
+## Painel: as peças (decisão 0042, parte 10)
+Tudo em `apps/gestao/app/painel/Painel.tsx` (estilo em `painel.css`, carregado pelo próprio componente). Exemplo completo:
+Relatório de vendas (`apps/gestao/app/relatorios/vendas/TelaRelatorioDeVendas.tsx`, montado no servidor pela página); outros:
+Custos do estoque (`estoque/custos/Relatorios.tsx`) e Consumo dos funcionários (`consumo-funcionarios/`). Nenhuma peça tem
+regra nem faz conta de dinheiro: os números vêm prontos do servidor (a variação em décimos de ponto, `variacaoEmDecimos`).
+
+| Peça | Para quê | Principais props |
+|---|---|---|
+| `PeriodosDoPainel` | filtro rápido de período em pílulas (no celular rolam para o lado, 48 px) | `opcoes: {id, texto, href? \| aoEscolher?, icone?}[]`, `atual`, `rotulo` |
+| `NumerosDoPainel`, `NumeroDoPainel` | os números do período em cartões; com `aoAbrir`, o cartão inteiro é o botão do detalhe | `id`, `rotulo`, `icone`, `valor`, `variacao: {texto, bom: true \| false \| "neutro" \| null}`, `comparacao`, `apoio`, `aoAbrir` |
+| `BlocoDoPainel` | um cartão com título e uma ação à direita (ex.: "Ver todos", "Baixar planilha") | `id`, `titulo`, `acao`, `testid` |
+| `GraficoDeLinha` | a linha do período e a tracejada do anterior, em SVG; textos em HTML; valor ao passar o mouse; tabela para leitor de tela | `pontos: {rotulo, atual \| null, anterior?}[]`, `nomeAtual`, `nomeAnterior`, `comparar`, `formatar`, `formatarEixo`, `vazio`, `titulo` |
+| `BarrasDoPainel` | barras deitadas (mais vendidos, perdas por motivo, valor por área) | `rotulo`, `linhas: {chave, nome, valor, texto}[]`, `cor: "atual" \| "neutra"` |
+| `LinhaDoDetalhe`, `TopoDaGaveta` | linhas "nome ... valor" do detalhe e o alto da gaveta | `nome`, `valor`, `forte` / `olho`, `titulo` |
+
+Regras do painel: o detalhe abre na gaveta (`JanelaModal` com `className="lp-gaveta pn-gaveta"`); o período personalizado
+também (com a gaveta aberta, o botão forte da tela vira secundário). Variação: verde quando é bom, âmbar quando não é, azul
+quando não é bom nem ruim, e sem selo quando não há base ("sem venda no período anterior"). No celular, uma coluna. Período
+que pede outra permissão (ex.: Mês) nem aparece, e o servidor recusa pelo endereço.
 
 ## Revisar antes de salvar (decisão 0042, parte 5)
 O que é sério (receita, dinheiro, estoque) passa por dois passos na própria página: **1 Edição** e **2 Revisão**. Exemplo:
