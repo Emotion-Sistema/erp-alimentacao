@@ -24,7 +24,8 @@
     "./painel": "./src/painel-hoje-comum.ts",
     "./alertas": "./src/central-de-alertas-comum.ts",
     "./busca": "./src/busca-geral-comum.ts",
-    "./reposicao": "./src/reposicao-comum.ts"
+    "./reposicao": "./src/reposicao-comum.ts",
+    "./configuracoes": "./src/configuracoes-comum.ts"
   },
   "scripts": {
     "semente": "tsx src/semente-cli.ts",
