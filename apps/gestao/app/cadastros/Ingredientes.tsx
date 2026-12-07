@@ -25,6 +25,7 @@ import { baseDaUnidade } from "@erp/dominio/unidades";
 import {
   AbasDaGaveta,
   AbasDeVisoes,
+  atalhoLivre,
   achaNaBusca,
   BarraDaLista,
   BotaoColunas,
@@ -132,14 +133,6 @@ function guardarAba(aba: Aba) {
   }
 }
 
-/** Tecla de atalho só vale fora de campo de texto, sem modificador e sem janela aberta. */
-function atalhoLivre(e: KeyboardEvent): boolean {
-  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return false;
-  if (document.querySelector("dialog[open]")) return false;
-  const alvo = e.target as HTMLElement | null;
-  if (!alvo) return true;
-  return !(alvo.isContentEditable || alvo instanceof HTMLInputElement || alvo instanceof HTMLTextAreaElement || alvo instanceof HTMLSelectElement);
-}
 
 function BotaoCancelar() {
   const pedirFechar = usarPedirFechar();
@@ -303,12 +296,14 @@ export function Ingredientes({ areas, podeGerenciar, usuarioId }: Props) {
   const visao = prefs.visao;
   const naAba = filtrados.filter((i) => naVisao(i, visao));
 
-  // Mudou filtro, busca ou visão: volta à página 1.
+  // Mudou filtro, busca ou visão: volta à página 1 e o destaque do que acabou de ser salvo sai (senão a lista pularia
+  // de volta para a página dele).
   const chaveDoFiltro = `${visao}|${areaFiltro}|${fornecedorFiltro}|${busca.trim()}`;
   const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
   if (filtroAnterior !== chaveDoFiltro) {
     setFiltroAnterior(chaveDoFiltro);
     setPagina(1);
+    setRealce(new Set());
   }
 
   const dica = (dados?.unidades ?? [])
@@ -493,6 +488,7 @@ export function Ingredientes({ areas, podeGerenciar, usuarioId }: Props) {
         )}
         <div aria-live="polite">{mensagem && <Aviso tipo={mensagem.tipo}>{mensagem.texto}</Aviso>}</div>
         <EstadoDaLista
+          id={ID_DA_LISTA}
           carregando={!dados && !erroDaLista}
           erro={dados ? "" : erroDaLista}
           textoCarregando="Carregando os ingredientes..."

@@ -62,6 +62,8 @@ export function JanelaDaCategoria({
   const [aba, setAba] = useState<Aba>("dados");
   const [canal, setCanal] = useState<Canal>("loja");
   const [sujo, setSujo] = useState(false);
+  /** O horário de um canal foi mexido e ainda não gravado (a grade grava pelo botão dela). */
+  const [horarioMudou, setHorarioMudou] = useState(false);
   const [nome, setNome] = useState(categoria?.nome ?? "");
   const [descricao, setDescricao] = useState(categoria?.descricao ?? "");
   const indice = categoria ? itens.findIndex((i) => i.id === categoria.id) : -1;
@@ -144,7 +146,7 @@ export function JanelaDaCategoria({
           </>
         ) : undefined
       }
-      sujo={sujo}
+      sujo={sujo || horarioMudou}
       aoMexer={() => setSujo(true)}
       aoFechar={aoFechar}
       data-testid="janela-categoria"
@@ -179,7 +181,8 @@ export function JanelaDaCategoria({
       </PainelDaAba>
       {categoria && (
         <PainelDaAba id="horario" atual={aba} prefixo={prefixo}>
-          {/* A grade grava na hora pelo botão dela (como no cartão de antes): mexer nela não conta como "digitado". */}
+          {/* A grade grava pelo botão dela (como no cartão de antes). Ela mesma diz se há mudança não gravada
+              (`aoMudar`): então fechar pergunta antes; depois de gravar, fecha sem perguntar. */}
           <div
             className="cad-gaveta__horario"
             onInput={(e) => e.stopPropagation()}
@@ -202,6 +205,7 @@ export function JanelaDaCategoria({
                     podeMudar={horarios.podeMudar}
                     gravar={gravar}
                     avisar={avisar}
+                    aoMudar={setHorarioMudou}
                   />
                 </AbasDoCanal>
               </>

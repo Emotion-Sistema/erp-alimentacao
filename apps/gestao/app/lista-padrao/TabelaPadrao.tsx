@@ -300,9 +300,11 @@ export function Paginacao({ pagina, total, porPagina, nome, aoMudar }: { pagina:
 
 /**
  * Carregando, erro e vazio. Erro tem "Tentar de novo"; vazio diz o próximo passo (`acao`). Fora desses três,
- * mostra `children` (a lista).
+ * mostra `children` (a lista). `id` (opcional) é o mesmo id da lista: fica no aviso quando ele aparece no lugar dela,
+ * para o `aria-controls` das visões sempre apontar para algo que existe.
  */
 export function EstadoDaLista({
+  id,
   carregando,
   erro,
   vazio,
@@ -311,6 +313,7 @@ export function EstadoDaLista({
   acao,
   children,
 }: {
+  id?: string;
   carregando: boolean;
   erro: string;
   vazio: string | null;
@@ -321,7 +324,7 @@ export function EstadoDaLista({
 }) {
   if (erro)
     return (
-      <div className="lp-estado" data-testid="lista-erro">
+      <div className="lp-estado" data-testid="lista-erro" id={id}>
         <Aviso tipo="perigo">{erro}</Aviso>
         {aoTentarDeNovo && (
           <Botao variante="secundario" onClick={aoTentarDeNovo}>
@@ -332,7 +335,7 @@ export function EstadoDaLista({
     );
   if (carregando)
     return (
-      <div className="lp-estado lp-estado--carregando" aria-busy="true" data-testid="lista-carregando">
+      <div className="lp-estado lp-estado--carregando" aria-busy="true" data-testid="lista-carregando" id={id}>
         <p>{textoCarregando}</p>
         <span className="lp-esqueleto" aria-hidden="true" />
         <span className="lp-esqueleto" aria-hidden="true" />
@@ -341,7 +344,7 @@ export function EstadoDaLista({
     );
   if (vazio)
     return (
-      <div className="hor-vazio lp-estado" data-testid="lista-vazia">
+      <div className="hor-vazio lp-estado" data-testid="lista-vazia" id={id}>
         <p>{vazio}</p>
         {acao}
       </div>

@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import {
   AbasDeVisoes,
+  atalhoLivre,
   BarraDaLista,
   BotaoColunas,
   BotaoFlutuante,
@@ -71,14 +72,6 @@ const capitalizar = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 let numeroDoAviso = 0;
 
-/** Tecla de atalho só vale fora de campo de texto, sem modificador e sem painel aberto. */
-function atalhoLivre(e: KeyboardEvent): boolean {
-  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return false;
-  if (document.querySelector("dialog[open]")) return false;
-  const alvo = e.target as HTMLElement | null;
-  if (!alvo) return true;
-  return !(alvo.isContentEditable || alvo instanceof HTMLInputElement || alvo instanceof HTMLTextAreaElement || alvo instanceof HTMLSelectElement);
-}
 
 const corpoDe = (m: ModeloDeEmbalagem, ativo: boolean): CorpoDoModelo => ({
   id: m.id,
@@ -323,6 +316,7 @@ export function CatalogoDeEmbalagens({ podeGerenciar, usuarioId }: { podeGerenci
       )}
       <div aria-live="polite">{erroAcao && <Aviso tipo="perigo">{erroAcao}</Aviso>}</div>
       <EstadoDaLista
+        id={ID_DA_LISTA}
         carregando={!carregado && !erro}
         erro={modelos.length === 0 ? erro : ""}
         textoCarregando={T.aba.carregando}
@@ -389,8 +383,7 @@ export function CatalogoDeEmbalagens({ podeGerenciar, usuarioId }: { podeGerenci
             setPainel(null);
             const nome = nomeDoModeloParaMostrar(m);
             avisar(criado ? T.avisos.criada(nome) : m.ativo ? T.avisos.salva(nome) : T.avisos.desativada(nome));
-            // O que acabou de ser gravado aparece: a visão acompanha (ativa ou desativada).
-            if (!naVisao(m, visao)) setPrefs({ ...prefs, visao: m.ativo ? "ativas" : "desativadas" });
+            // A visão guardada da pessoa não muda: o aviso diz o que foi gravado (desativada some da visão Ativas).
             setDestaque(m.id);
           }}
         />

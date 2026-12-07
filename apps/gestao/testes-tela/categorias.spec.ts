@@ -203,7 +203,10 @@ test("celular (390 px): cartões, o + e o horário na folha de baixo, sem estour
   await gaveta.getByRole("tab", { name: "Horário" }).click();
   await gaveta.getByRole("group", { name: "Terça", exact: true }).getByRole("radio", { name: "Horário próprio" }).check();
   await janelaSemEstouro(page);
+  // O horário mexido e não gravado: fechar pergunta antes; descartar fecha sem gravar.
   await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "Descartar o que foi digitado?" }).getByRole("button", { name: "Descartar", exact: true }).click();
+  await expect(gaveta).toHaveCount(0);
   await semEstouroDeLargura(page);
   // O "+" flutuante abre a nova categoria.
   await page.locator(".lp-flutuante").click();

@@ -229,6 +229,7 @@ export function ListaDeGrupos({ podeGerenciar, usuarioId }: { podeGerenciar: boo
       )}
       <div aria-live="polite">{erroAcao && <Aviso tipo="perigo">{erroAcao}</Aviso>}</div>
       <EstadoDaLista
+        id={ID_DA_LISTA}
         carregando={!dados && !erro}
         erro={erro}
         textoCarregando={TA.pagina.carregando}

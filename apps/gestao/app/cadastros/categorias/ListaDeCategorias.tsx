@@ -184,6 +184,7 @@ export function ListaDeCategorias({ podeGerenciar, usuarioId }: { podeGerenciar:
       )}
       <div aria-live="polite">{erroAcao && <Aviso tipo="perigo">{erroAcao}</Aviso>}</div>
       <EstadoDaLista
+        id={ID_DA_LISTA}
         carregando={!carregado}
         erro={categorias.length === 0 ? erroDasCategorias || erro : ""}
         textoCarregando={TC.pagina.carregando}
@@ -197,7 +198,15 @@ export function ListaDeCategorias({ podeGerenciar, usuarioId }: { podeGerenciar:
           )
         }
       >
-        {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+        {/* Releitura que falhou com a lista já na tela: a lista fica, com o aviso e o "Tentar de novo". */}
+        {(erroDasCategorias || erro) && (
+          <div className="lp-estado" data-testid="erro-da-releitura">
+            <Aviso tipo="perigo">{erroDasCategorias || erro}</Aviso>
+            <Botao variante="secundario" onClick={() => void recarregar()}>
+              {TC.pagina.tentarDeNovo}
+            </Botao>
+          </div>
+        )}
         {celular ? (
           <CartoesDaLista
             rotulo={TC.lista.rotuloCartoes}

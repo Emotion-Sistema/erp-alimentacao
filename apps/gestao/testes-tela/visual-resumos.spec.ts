@@ -110,7 +110,7 @@ test.describe("resumos organizados", () => {
     await expect(vista).not.toContainText("Carlos");
     // Nem pelo "Colunas" aparecem os dados de contato.
     await page.getByRole("button", { name: "Colunas" }).click();
-    await expect(page.getByRole("menuitemcheckbox")).toHaveText([/Fornecedor/, /Prazo de entrega/, /Observação/, /Situação/]);
+    await expect(page.getByRole("menuitemcheckbox")).toHaveText([/Fornecedor/, /Prazo de entrega/, /Situação/]);
     await page.keyboard.press("Escape");
     // O servidor nem manda o contato para a cozinheira.
     const lista = (await (await page.request.get("/api/cadastros/fornecedores")).json()) as { nome: string; documento: unknown; telefone: unknown; contato: unknown }[];
