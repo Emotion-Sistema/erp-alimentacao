@@ -72,7 +72,13 @@
 .fc-apuracao > .erp-situacao { margin-left: auto; }
 .fc-conferir { padding-top: var(--espaco-2); }
 
+/* Sem o botão flutuante nestas telas: a lista de cartões não precisa do espaço no fim. */
+.fc-tela .lp-cartoes { padding-bottom: 0; }
+
 @media (max-width: 40rem) {
+  /* A barra vira grade no celular, mas com "space-between" a coluna não estica: aqui a busca ocupa a linha toda. */
+  .fc-tela .lp-barra { justify-content: stretch; }
+  .fc-tela .lp-busca input { flex: 1; width: auto; }
   .fc-secao { padding: var(--espaco-3); }
   .fc-aberto { grid-template-columns: auto 1fr auto; }
   .fc-aberto__desde { grid-column: 2 / -1; grid-row: 2; }
