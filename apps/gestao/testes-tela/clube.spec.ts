@@ -184,6 +184,15 @@ test("cria e desativa um prêmio", async ({ page }) => {
   await expect(cartao).toContainText("Desativado");
   await expect(ativo).toHaveAttribute("aria-checked", "false");
   expect((await painel(page)).premios.find((x) => x.id === p.id)!.ativo).toBe(false);
+  // "Desfazer" do aviso volta o prêmio (gravação nova, nada se apaga): confere na API.
+  await page.getByTestId("aviso-rapido").getByRole("button", { name: "Desfazer" }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText(`Pronto: ${PREMIO} voltou.`);
+  await expect(ativo).toHaveAttribute("aria-checked", "true");
+  await expect.poll(async () => (await painel(page)).premios.find((x) => x.id === p.id)!.ativo).toBe(true);
+  // Desativa de novo para ver o desativado na lista.
+  await ativo.click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText(`Prêmio ${PREMIO} desativado.`);
+  await expect(ativo).toHaveAttribute("aria-checked", "false");
   // O desativado fica no fim da lista e continua lá (nada se apaga), e na visão Desativados.
   const nomes = await page.getByTestId("premios").locator("tbody tr").evaluateAll((l) => l.map((e) => e.getAttribute("data-testid")));
   expect(nomes.at(-1)).toBe(`premio-${PREMIO}`);
@@ -192,7 +201,7 @@ test("cria e desativa um prêmio", async ({ page }) => {
   await page.getByRole("tab", { name: /^Ativos/ }).click();
   await expect(cartao).toHaveCount(0);
   await page.getByRole("tab", { name: /^Todos/ }).click();
-  // Desfazer volta o prêmio (gravação nova).
+  // Reativar pelo interruptor também volta (e desativa de novo).
   await ativo.click();
   await expect(page.getByTestId("aviso-rapido")).toContainText(`Prêmio ${PREMIO} reativado.`);
   await ativo.click();
@@ -294,14 +303,26 @@ test("agenda uma campanha na terça às 15h, edita e cancela com motivo; segunda
   // Cancelar (na gaveta da campanha agendada) pede o motivo.
   await page.getByRole("button", { name: `Editar ${CAMPANHA_NOVA}` }).click();
   const gaveta = page.getByRole("dialog", { name: `Editar ${CAMPANHA_NOVA}` });
+  // O rodapé fecha com "Fechar" (não "Cancelar"), para não confundir com "Cancelar esta campanha".
+  await expect(gaveta.locator(".janela__rodape").getByRole("button", { name: "Fechar" })).toBeVisible();
+  await expect(gaveta.locator(".janela__rodape").getByRole("button", { name: /^Cancelar/ })).toHaveCount(0);
   await gaveta.getByRole("button", { name: `Cancelar ${CAMPANHA_NOVA}` }).click();
   const confirmar = gaveta.getByTestId("cancelar-campanha");
   await confirmar.getByRole("button", { name: "Cancelar campanha" }).click();
   await expect(avisoNaTela(page)).toHaveText("Escreva o motivo do cancelamento (pelo menos 2 letras).");
   await confirmar.getByLabel("Motivo do cancelamento").fill("A promoção mudou de data.");
-  await confirmar.getByRole("button", { name: "Cancelar campanha" }).click();
+  // O botão trava enquanto grava: dois cliques seguidos mandam um pedido só.
+  let pedidosDeCancelar = 0;
+  await page.route("**/api/clube/campanhas/cancelar", async (rota) => {
+    pedidosDeCancelar++;
+    await new Promise((r) => setTimeout(r, 400));
+    await rota.fallback();
+  });
+  await confirmar.getByRole("button", { name: "Cancelar campanha" }).dblclick();
   await expect(page.getByTestId("aviso-rapido")).toContainText(`Campanha "${CAMPANHA_NOVA}" cancelada.`);
   await expect(gaveta).toBeHidden();
+  expect(pedidosDeCancelar).toBe(1);
+  await page.unroute("**/api/clube/campanhas/cancelar");
   await expect(editada.getByTestId("situacao-da-campanha")).toHaveText("Cancelada");
   await expect(editada.getByTestId("motivo-do-cancelamento")).toHaveText("Motivo do cancelamento: A promoção mudou de data.");
   await expect(page.getByRole("button", { name: `Editar ${CAMPANHA_NOVA}` })).toHaveCount(0);

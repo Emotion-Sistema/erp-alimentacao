@@ -172,13 +172,30 @@ test.describe("Auditoria", () => {
     await expect(page.locator("#lista-da-auditoria tbody tr").first()).toBeVisible();
   });
 
-  test("celular: cartões e a gaveta como folha de baixo", async ({ page }) => {
+  test("celular: cartões e a gaveta como folha de baixo, com detalhe longo quebrando a linha", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
+    // Um registro de mentira com detalhes longos (texto sem espaço e um objeto grande): a gaveta quebra a linha e rola
+    // para baixo, nunca para o lado.
+    const longo = "x".repeat(400);
+    const registro = {
+      id: 999999,
+      ocorridoEm: "2026-12-01T15:00:00.000Z",
+      usuarioId: null,
+      usuarioNome: "Pessoa de Teste",
+      acao: "cadastros.gerenciar",
+      resultado: "permitido",
+      alvoTipo: "produto",
+      alvoId: 1,
+      detalhes: { texto: longo, antes: { nome: longo, itens: Array.from({ length: 30 }, (_, i) => ({ id: i, nome: `item ${i} ${longo.slice(0, 60)}` })) } },
+    };
+    await page.route("**/api/auditoria?*", (rota) => rota.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([registro]) }));
     await entrar(page, "gerente");
     await page.goto("/auditoria");
     await expect(page.locator("ul#lista-da-auditoria")).toBeVisible();
     await page.locator("ul#lista-da-auditoria").getByRole("button", { name: /^Ver o registro de / }).first().click();
-    await janelaEmGaveta(page, page.getByTestId("gaveta-do-registro"));
+    const gaveta = page.getByTestId("gaveta-do-registro");
+    await janelaEmGaveta(page, gaveta);
+    await expect(gaveta.getByTestId("detalhes-do-registro")).toContainText("item 29");
     await janelaSemEstouro(page);
     await semEstouroDeLargura(page);
   });
@@ -388,6 +405,62 @@ test.describe("Empresas", () => {
     await expect(page.getByTestId("detalhe-orcamento")).toBeVisible();
     await janelaSemEstouro(page);
     await semEstouroDeLargura(page);
+  });
+
+  test("com mais de 500 pedidos: a visão pede a situação ao servidor e as visões ficam sem número", async ({ page }) => {
+    const pedido = (id: number, situacao: string, empresa: string) => ({
+      id,
+      recebidoEm: "2026-12-01T15:00:00.000Z",
+      servico: "coffee_break",
+      pacote: null,
+      dataEvento: "2026-12-20",
+      pessoas: 20,
+      empresa,
+      situacao,
+      prazoCurto: false,
+    });
+    const quinhentos = Array.from({ length: 500 }, (_, i) => pedido(800000 + i, "em_conversa", `Empresa Recente ${i}`));
+    const situacoesPedidas: string[] = [];
+    await page.route("**/api/empresas/orcamentos?*", (rota) => {
+      const situacao = new URL(rota.request().url()).searchParams.get("situacao") ?? "";
+      situacoesPedidas.push(situacao);
+      const corpo = situacao === "todos" ? quinhentos : situacao === "novo" ? [pedido(700001, "novo", "Empresa Antiga Novo")] : [];
+      return rota.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(corpo) });
+    });
+    await entrar(page, "gerente");
+    await page.goto("/empresas");
+    await expect(page.getByTestId("orcamento-800000")).toBeVisible();
+    await expect(page.getByText(/São mais de 500 pedidos/)).toBeVisible();
+    // Nenhum número enganoso nas visões.
+    await expect(page.locator(".lp-visoes .lp-contagem")).toHaveCount(0);
+    // O "Novo" antigo, fora dos 500 mais recentes, aparece na visão Novo (a rota recebe situacao=novo).
+    await page.getByRole("tab", { name: "Novo" }).click();
+    await expect(page.getByTestId("orcamento-700001")).toBeVisible();
+    expect(situacoesPedidas).toContain("novo");
+    await expect(page.getByRole("tab", { name: /^Novo/ }).locator(".lp-contagem")).toHaveText("1");
+    await expect(page.locator(".lp-visoes .lp-contagem")).toHaveCount(1);
+  });
+
+  test("quem só vê (a rota diz podeMudar: false) não recebe o \"Mudar a situação\"", async ({ page }) => {
+    const id = pedidoDoSite(`Empresa So Ver ${SUFIXO}`);
+    // Nenhum cargo de hoje tem empresas.ver sem empresas.gerenciar: a resposta da rota é trocada no navegador (o servidor
+    // continua recusando a gravação de quem não pode, conferido no teste de supervisor e caixa).
+    await page.route("**/api/empresas/orcamento?id=*", async (rota) => {
+      const resposta = await rota.fetch();
+      const corpo = (await resposta.json()) as Record<string, unknown>;
+      await rota.fulfill({ response: resposta, body: JSON.stringify({ ...corpo, podeMudar: false }) });
+    });
+    await entrar(page, "gerente");
+    await page.goto("/empresas");
+    await page.getByRole("button", { name: `Ver o pedido de Empresa So Ver ${SUFIXO}` }).click();
+    const gaveta = page.getByTestId("janela-orcamento");
+    await expect(gaveta.getByTestId("detalhe-orcamento")).toBeVisible();
+    await expect(gaveta.getByTestId("mudar-situacao")).toHaveCount(0);
+    await expect(gaveta.getByTestId("situacao")).toHaveCount(0);
+    await expect(gaveta.locator("input, select, textarea")).toHaveCount(0);
+    await expect(fortes(page)).toHaveCount(0);
+    await expect(gaveta.locator(".janela__rodape").getByRole("button", { name: "Fechar" })).toBeVisible();
+    expect(consultar(`SELECT count(*) FROM empresa_orcamento_situacao WHERE orcamento_id = ${id}`)).toBe("1");
   });
 
   test("supervisor e caixa: a tela recusa e a API responde 403 (ler e mudar)", async ({ page }) => {
