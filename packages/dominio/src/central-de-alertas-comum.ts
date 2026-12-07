@@ -1,0 +1,191 @@
+/**
+ * Central de alertas (decisão 0042, layout novo da gestão, parte 3): o que o servidor devolve e o catálogo
+ * de cada tipo de aviso (ícone, título curto, botão de ação e a tela de destino). Sem banco: serve à tela e
+ * ao servidor.
+ *
+ * Como cada alerta sai da lista em aberto (`ComoSai`):
+ * - "mao": aviso simples (estoque, mesa, cozinha, avisos do caixa que só informam). Sai com "Resolver" ou
+ *   deslizando, e dá para desfazer logo depois. Grava quem e quando (tabela aviso_resolucao).
+ * - "acao": dinheiro e autorização (diferença no fechamento, sangria acima do esperado, autorização pedida).
+ *   Só sai quando a ação é feita de verdade: conferir o fechamento, recontar o envelope, responder a
+ *   autorização. Não desliza e não tem "Resolver"; o servidor recusa resolver à mão.
+ * - "prazo": dinheiro sem uma ação no sistema que o resolva (diferença achada na recontagem de um envelope ou
+ *   numa contagem surpresa). Também não sai à mão; fica em aberto enquanto o alerta vale (7 dias).
+ * - "leitura": comunicado da gerência. Sai com "Li e entendi" (a confirmação de leitura), sem desfazer.
+ */
+import { pode, type Acao } from "./permissoes";
+
+export type SituacaoDoAlerta = "urgente" | "atencao" | "info";
+export type ComoSai = "mao" | "acao" | "prazo" | "leitura";
+export type EstadoDoAlerta = "aberto" | "resolvido" | "encerrado";
+export type IconeDoAlerta = "dinheiro" | "envelope" | "escudo" | "caixa" | "mesa" | "relogio" | "chama" | "pessoa" | "megafone" | "sino" | "recibo";
+
+/** Minutos para "Desfazer" depois de resolver (o botão some da tela antes; o servidor confere de novo). */
+export const MINUTOS_PARA_DESFAZER = 10;
+
+export type CartaoDeAlerta = {
+  /** Chave estável na tela ("aviso-12", "grupo-estoque.repor", "envelopes"). */
+  chave: string;
+  /** Avisos do cartão (vários num cartão agrupado; nenhum no cartão dos envelopes, que vem do Cofre). */
+  ids: string[];
+  tipo: string;
+  icone: IconeDoAlerta;
+  titulo: string;
+  texto: string;
+  criadoEm: string;
+  situacao: SituacaoDoAlerta;
+  estado: EstadoDoAlerta;
+  comoSai: ComoSai;
+  /** O botão de ação e a tela que faz a ação (só se o cargo pode abrir a tela). */
+  acao: { texto: string; caminho: string } | null;
+  /** Autorização: quando vence (some da lista sozinha). */
+  venceEm: string | null;
+  /** Quem resolveu e quando (resolvido); quando venceu (encerrado). */
+  resolvidoPor: string | null;
+  resolvidoEm: string | null;
+  /** Resolvido à mão pela própria pessoa: até quando dá para desfazer. */
+  podeDesfazerAte: string | null;
+  /** Ainda não visto pela pessoa. */
+  novo: boolean;
+};
+
+export type CentralDeAlertas = {
+  /** Agora, no relógio do servidor (a tela conta o tempo da autorização a partir dele). */
+  agora: string;
+  cartoes: CartaoDeAlerta[];
+  /** "abertos" é o número da aba Todos e do "N em aberto": só o que está em aberto. */
+  contagem: { urgentes: number; abertos: number; resolvidos: number };
+};
+
+/** Uma tela de destino: o texto do botão, o endereço e as ações que a página confere no servidor. */
+export type DestinoDoAlerta = { texto: string; caminho: string; exige: readonly Acao[] };
+
+type Regra = {
+  icone: IconeDoAlerta;
+  titulo: string;
+  comoSai: ComoSai;
+  /** Telas possíveis, na ordem de preferência: vale a primeira que o cargo pode abrir. */
+  destinos: readonly DestinoDoAlerta[];
+};
+
+const FECHAMENTOS: DestinoDoAlerta = { texto: "Ver", caminho: "/fechamentos-do-caixa", exige: ["caixa.fechamentos_ver"] };
+const CONFERIR: DestinoDoAlerta = { texto: "Conferir", caminho: "/fechamentos-do-caixa", exige: ["caixa.fechamentos_ver", "caixa.conferir"] };
+const RECONTAR: DestinoDoAlerta = { texto: "Recontar", caminho: "/cofre", exige: ["caixa.fechamentos_ver", "caixa.conferir"] };
+const COFRE: DestinoDoAlerta = { texto: "Ver", caminho: "/cofre", exige: ["caixa.fechamentos_ver"] };
+const REPOR: DestinoDoAlerta = { texto: "Repor", caminho: "/estoque/compras", exige: ["compras.gerenciar"] };
+const ESTOQUE_COZINHA: DestinoDoAlerta = { texto: "Ver", caminho: "/estoque", exige: ["estoque.cozinha"] };
+const ESTOQUE_SALAO: DestinoDoAlerta = { texto: "Ver", caminho: "/estoque/salao", exige: ["estoque.salao"] };
+const PRODUCAO: DestinoDoAlerta = { texto: "Ver", caminho: "/producao", exige: ["producao.ver"] };
+const MESAS: DestinoDoAlerta = { texto: "Ver mesa", caminho: "/atendimento", exige: ["pedidos.lancar"] };
+const MEUS_PEDIDOS: DestinoDoAlerta = { texto: "Ver", caminho: "/atendimento/pedidos", exige: ["pedidos.lancar"] };
+const HISTORICO: DestinoDoAlerta = { texto: "Ver", caminho: "/historico", exige: ["pedidos.cancelar"] };
+
+/** Marcador: o destino do estoque depende da área do aviso (cozinha ou salão). */
+const DA_AREA = "da_area" as const;
+
+const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: readonly (DestinoDoAlerta | typeof DA_AREA)[] }>> = {
+  // Dinheiro e autorização: só saem quando a ação é feita.
+  "caixa.diferenca": { icone: "dinheiro", titulo: "Diferença no fechamento", comoSai: "acao", destinos: [CONFERIR] },
+  "caixa.sangria_alem": { icone: "envelope", titulo: "Sangria acima do esperado", comoSai: "acao", destinos: [RECONTAR] },
+  "caixa.autorizacao": { icone: "escudo", titulo: "Autorização para aprovar", comoSai: "acao", destinos: [{ texto: "Aprovar", caminho: "/autorizacoes", exige: ["caixa.autorizar"] }] },
+  // Dinheiro sem ação no sistema que o resolva: fica enquanto o alerta vale.
+  "caixa.envelope": { icone: "envelope", titulo: "Diferença num envelope", comoSai: "prazo", destinos: [COFRE] },
+  "caixa.surpresa": { icone: "dinheiro", titulo: "Diferença na contagem surpresa", comoSai: "prazo", destinos: [FECHAMENTOS] },
+  // Avisos do caixa que só informam.
+  "caixa.pendencia": { icone: "recibo", titulo: "Caixa fechado com conta pela metade", comoSai: "mao", destinos: [FECHAMENTOS] },
+  "caixa.sem_caixa_aberto": { icone: "dinheiro", titulo: "Loja sem caixa aberto", comoSai: "mao", destinos: [FECHAMENTOS] },
+  "caixa.tolerancia": { icone: "dinheiro", titulo: "Tolerância do caixa mudou", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/ajustes-do-caixa", exige: ["caixa.configurar"] }] },
+  "caixa.resumo_do_dia": { icone: "recibo", titulo: "Resumo do caixa", comoSai: "mao", destinos: [FECHAMENTOS] },
+  "caixa.diferenca_repetida": { icone: "dinheiro", titulo: "Diferença repetida no caixa", comoSai: "mao", destinos: [FECHAMENTOS] },
+  "caixa.estorno_rapido": { icone: "dinheiro", titulo: "Estorno logo depois do pagamento", comoSai: "mao", destinos: [FECHAMENTOS] },
+  "caixa.muitos_descontos": { icone: "dinheiro", titulo: "Muitos descontos ou estornos", comoSai: "mao", destinos: [FECHAMENTOS] },
+  "caixa.caixa_aberto_demais": { icone: "relogio", titulo: "Caixa aberto há muito tempo", comoSai: "mao", destinos: [FECHAMENTOS] },
+  "caixa.conta_sem_pagar": { icone: "relogio", titulo: "Conta pedida e não paga", comoSai: "mao", destinos: [FECHAMENTOS] },
+  // Estoque (RC-09).
+  "estoque.repor": { icone: "caixa", titulo: "Item para repor", comoSai: "mao", destinos: [REPOR] },
+  "estoque.emergencia": { icone: "caixa", titulo: "Estoque em emergência", comoSai: "mao", destinos: [REPOR] },
+  "estoque.esgotado": { icone: "caixa", titulo: "Item esgotado", comoSai: "mao", destinos: [REPOR, DA_AREA] },
+  "estoque.usando_guardado": { icone: "caixa", titulo: "Usando o estoque guardado", comoSai: "mao", destinos: [REPOR] },
+  "estoque.abastecer": { icone: "caixa", titulo: "Abastecer a linha", comoSai: "mao", destinos: [DA_AREA] },
+  "estoque.subiu": { icone: "caixa", titulo: "Aviso do estoque sem resposta", comoSai: "mao", destinos: [REPOR, DA_AREA] },
+  "estoque.contar_acabou": { icone: "caixa", titulo: "Contar o estoque", comoSai: "mao", destinos: [DA_AREA] },
+  "estoque.contar_venda_sem_saldo": { icone: "caixa", titulo: "Contar o estoque", comoSai: "mao", destinos: [DA_AREA] },
+  "estoque.perto_do_vencimento": { icone: "relogio", titulo: "Perto do vencimento", comoSai: "mao", destinos: [DA_AREA] },
+  "estoque.vencido_sem_perda": { icone: "relogio", titulo: "Vencido sem perda lançada", comoSai: "mao", destinos: [DA_AREA] },
+  "estoque.validade_curta": { icone: "relogio", titulo: "Entrada com validade curta", comoSai: "mao", destinos: [REPOR, DA_AREA] },
+  // Salão, cozinha e pedidos.
+  "mesa.chamado": { icone: "mesa", titulo: "Mesa chamou", comoSai: "mao", destinos: [MESAS] },
+  "mesa.cliente_encerrou": { icone: "mesa", titulo: "Cliente encerrou na mesa", comoSai: "mao", destinos: [MESAS] },
+  "estimativa.piorou": { icone: "relogio", titulo: "Pedido vai atrasar", comoSai: "mao", destinos: [MEUS_PEDIDOS] },
+  "estimativa.parte_esperando": { icone: "relogio", titulo: "Parte do pedido esperando", comoSai: "mao", destinos: [MEUS_PEDIDOS] },
+  "estimativa.fila_longa": { icone: "chama", titulo: "Fila da cozinha longa", comoSai: "mao", destinos: [PRODUCAO] },
+  "producao.pedido_parado": { icone: "chama", titulo: "Pedido parado na cozinha", comoSai: "mao", destinos: [PRODUCAO] },
+  "producao.ticket_nao_recebido": { icone: "chama", titulo: "Cozinha não recebeu o pedido", comoSai: "mao", destinos: [PRODUCAO] },
+  "producao.entrega_falhou": { icone: "chama", titulo: "Pedido não chegou à cozinha", comoSai: "mao", destinos: [PRODUCAO] },
+  "pedido.item_cancelado": { icone: "recibo", titulo: "Item cancelado", comoSai: "mao", destinos: [HISTORICO] },
+  codigo_bloqueado: { icone: "pessoa", titulo: "Código pessoal bloqueado", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/funcionarios", exige: ["usuarios.ver"] }] },
+};
+
+/** Tipos que só saem da lista quando a ação é feita ou o prazo acaba (o servidor recusa "Resolver"). */
+export const TIPOS_SEM_RESOLVER_A_MAO: readonly string[] = Object.entries(REGRAS)
+  .filter(([, r]) => r.comoSai === "acao" || r.comoSai === "prazo")
+  .map(([t]) => t);
+
+/** Como o aviso sai da lista em aberto. Comunicado: "Li e entendi". Tipo sem regra: à mão. */
+export function comoSaiDoAviso(tipo: string, natureza: string): ComoSai {
+  if (natureza === "comunicado") return "leitura";
+  return REGRAS[tipo]?.comoSai ?? "mao";
+}
+
+/** Ícone e título curto do tipo (tipo sem regra: "Aviso"). */
+export function aparenciaDoAviso(tipo: string, natureza: string): { icone: IconeDoAlerta; titulo: string } {
+  if (natureza === "comunicado") return { icone: "megafone", titulo: "Comunicado" };
+  const r = REGRAS[tipo];
+  return r ? { icone: r.icone, titulo: r.titulo } : { icone: "sino", titulo: "Aviso" };
+}
+
+/** A tela de estoque da área do aviso (cozinha ou salão). Sem área, as duas, cozinha primeiro. */
+function destinosDaArea(area: unknown): DestinoDoAlerta[] {
+  if (area === "cozinha") return [ESTOQUE_COZINHA];
+  if (typeof area === "string") return [ESTOQUE_SALAO];
+  return [ESTOQUE_COZINHA, ESTOQUE_SALAO];
+}
+
+/**
+ * O botão de ação do aviso para o cargo: a primeira tela de destino que o cargo pode abrir.
+ * - `{ visivel: false }`: o tipo tem destino, mas o cargo não abre nenhum (o alerta não aparece para ele);
+ * - `{ visivel: true, destino: null }`: o tipo não tem tela de destino (comunicado, tipo sem regra).
+ */
+export function destinoDoAviso(
+  cargoAtivo: string | null | undefined,
+  tipo: string,
+  natureza: string,
+  dados: Record<string, unknown>,
+): { visivel: boolean; destino: DestinoDoAlerta | null } {
+  if (natureza === "comunicado") return { visivel: true, destino: null };
+  const r = REGRAS[tipo];
+  if (!r || r.destinos.length === 0) return { visivel: true, destino: null };
+  const candidatos = r.destinos.flatMap((d) => (d === DA_AREA ? destinosDaArea(dados.area) : [d]));
+  const destino = candidatos.find((d) => d.exige.every((a) => pode(cargoAtivo, a)));
+  return destino ? { visivel: true, destino } : { visivel: false, destino: null };
+}
+
+/** Destino do cartão dos envelopes para recontar (vem do Cofre, não de um aviso). */
+export const DESTINO_DOS_ENVELOPES = RECONTAR;
+
+/** Prioridade do aviso vira a situação do selo (sempre com a palavra). */
+export function situacaoDaPrioridade(prioridade: string): SituacaoDoAlerta {
+  return prioridade === "urgente" ? "urgente" : prioridade === "informativo" ? "info" : "atencao";
+}
+
+export const PALAVRA_DA_SITUACAO: Readonly<Record<SituacaoDoAlerta, string>> = { urgente: "Urgente", atencao: "Atenção", info: "Informação" };
+
+/** Todos os tipos do catálogo (para os testes conferirem as telas de destino). */
+export const TIPOS_DO_CATALOGO: readonly string[] = Object.keys(REGRAS);
+
+/** Todas as telas de destino do catálogo (endereço e ações), para os testes. */
+export const DESTINOS_DO_CATALOGO: readonly DestinoDoAlerta[] = [
+  ...new Map(
+    [...Object.values(REGRAS).flatMap((r) => r.destinos.flatMap((d) => (d === DA_AREA ? [ESTOQUE_COZINHA, ESTOQUE_SALAO] : [d]))), RECONTAR].map((d) => [`${d.caminho}|${d.exige.join(",")}`, d]),
+  ).values(),
+];

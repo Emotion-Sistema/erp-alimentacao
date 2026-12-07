@@ -64,8 +64,11 @@ export type PainelDeHoje = {
   pedidos: (NumeroComparado & { soSalao: boolean }) | null;
   /** Tempo médio do envio à cozinha até ficar pronto (segundos). Nulo sem a ação; `atual` nulo sem medida. */
   preparo: { atual: number | null; anterior: number | null; medidos: number } | null;
-  /** O que está à venda agora na loja (RC-09). */
-  aVenda: { aVenda: number; total: number; acabando: number } | null;
+  /**
+   * O que está à venda agora na loja (RC-09). `semFicha`: produtos sem ficha técnica (o sistema não sabe
+   * quando vão acabar); `foraDoHorario` e `esgotados` (esgotado ou "acabou") explicam o que não está à venda.
+   */
+  aVenda: { aVenda: number; total: number; acabando: number; semFicha: number; foraDoHorario: number; esgotados: number } | null;
   /** Gráfico: por hora (Hoje e Ontem) ou por dia (7 dias e Mês), em centavos. Nulo sem o dinheiro. */
   grafico: { tipo: "hora" | "dia"; barras: BarraDoPainel[]; ate: string | null } | null;
   precisa: PendenciaDoPainel[];
@@ -74,6 +77,30 @@ export type PainelDeHoje = {
   equipe: { usuarioId: number; nome: string; cargo: string; onde: "aparelho" | "estacao" }[] | null;
   acoesRapidas: AcaoRapida[];
 };
+
+/**
+ * Selo do número "À venda" (decisão 0042, parte 3): sempre um estado coerente, com o motivo.
+ * "Nada acabando" só quando há produto à venda e todos têm ficha técnica (sem ficha, o sistema não sabe).
+ */
+export function seloDoAVenda(a: NonNullable<PainelDeHoje["aVenda"]>): { situacao: "ok" | "atencao" | "urgente" | "info" | "inativo"; texto: string; motivo: string | null } {
+  if (a.total === 0) return { situacao: "inativo", texto: "Sem produtos", motivo: "Nenhum produto ativo no cardápio." };
+  if (a.aVenda === 0) {
+    if (a.foraDoHorario === a.total) return { situacao: "info", texto: "Fora do horário", motivo: "Agora a loja está fora do horário de venda." };
+    return {
+      situacao: "urgente",
+      texto: "Nada à venda",
+      motivo: a.esgotados > 0 ? `${a.esgotados === 1 ? "1 produto esgotado" : `${a.esgotados} produtos esgotados`} no estoque; o resto fora do horário.` : "Confira os horários de venda.",
+    };
+  }
+  if (a.acabando > 0) return { situacao: "atencao", texto: a.acabando === 1 ? "1 acabando" : `${a.acabando} acabando`, motivo: null };
+  if (a.semFicha > 0)
+    return {
+      situacao: "info",
+      texto: a.semFicha === a.total ? "Sem ficha técnica" : `${a.semFicha} sem ficha técnica`,
+      motivo: "Sem a ficha técnica o sistema não sabe quanto do estoque o produto gasta, nem avisa quando vai acabar.",
+    };
+  return { situacao: "ok", texto: "Nada acabando", motivo: null };
+}
 
 /** Variação em porcentagem inteira; nulo quando o anterior é zero (não há base para comparar). */
 export function variacaoPorcento(n: NumeroComparado): number | null {

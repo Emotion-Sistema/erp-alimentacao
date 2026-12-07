@@ -37,6 +37,8 @@
 .hoje-numero > .hoje-numero__valor { margin-bottom: 6px; }
 .hoje-numero__comparacao { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 0.75rem; color: var(--cor-texto-suave); }
 .hoje-numero__comparacao .erp-situacao { font-size: 0.75rem; padding: 1px 8px; }
+/* Por que o selo do "À venda" diz o que diz (sem ficha técnica, fora do horário...). */
+.hoje-numero__motivo { font-size: 0.75rem; line-height: 1.35; color: var(--cor-texto-suave); }
 .casca .hoje__nota { margin: calc(var(--espaco-2) * -1) 0 0; font-size: 0.75rem; color: var(--cor-texto-suave); }
 
 /* ---------- Blocos (cartões) ---------- */

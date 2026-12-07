@@ -20,7 +20,9 @@
     "./estimativa": "./src/estimativa-comum.ts",
     "./caixa": "./src/caixa-comum.ts",
     "./empresas": "./src/empresas-comum.ts",
-    "./painel": "./src/painel-hoje-comum.ts"
+    "./painel": "./src/painel-hoje-comum.ts",
+    "./alertas": "./src/central-de-alertas-comum.ts",
+    "./busca": "./src/busca-geral-comum.ts"
   },
   "scripts": {
     "semente": "tsx src/semente-cli.ts",

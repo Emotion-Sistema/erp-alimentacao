@@ -234,6 +234,19 @@ async function equipeAgora(db: Banco, unidadeId: number, agora: Date): Promise<N
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
+/**
+ * Produtos ativos (fora os combos, como no painel de venda) sem nenhuma ficha técnica ativa: nem a do produto
+ * nem a de um tamanho dele. Sem ficha o estoque não limita a venda e o sistema não sabe quando vai acabar.
+ */
+async function produtosSemFicha(db: Banco): Promise<Set<number>> {
+  const r = await sql<{ id: number }>`
+    SELECT p.id FROM produto p JOIN categoria c ON c.id = p.categoria_id
+    WHERE p.ativo AND c.ativo AND NOT p.combo
+      AND NOT EXISTS (SELECT 1 FROM ficha f WHERE f.ativo AND f.tipo = 'produto' AND f.produto_id = p.id)
+      AND NOT EXISTS (SELECT 1 FROM ficha f JOIN produto_tamanho t ON t.id = f.tamanho_id WHERE f.ativo AND f.tipo = 'tamanho' AND t.produto_id = p.id)`.execute(db);
+  return new Set(r.rows.map((x) => x.id));
+}
+
 /** As pendências de quem está vendo, cada uma só com a ação que a tela de destino pede. */
 async function pendencias(db: Banco, quem: Ator & { unidadeId: number }): Promise<PendenciaDoPainel[]> {
   const p = (a: Acao) => pode(quem.cargoAtivo, a);
@@ -340,9 +353,10 @@ export async function painelDeHoje(db: Banco, ator: Ator | null, dados: unknown 
   const verProducao = p("producao.ver");
 
   // Os blocos não dependem uns dos outros: lidos ao mesmo tempo (cada um só se o cargo pode ver).
-  const [vendasLidas, linhasDeVenda, preparo, precisa, fila, caixas, equipe] = await Promise.all([
+  const [vendasLidas, linhasDeVenda, semFicha, preparo, precisa, fila, caixas, equipe] = await Promise.all([
     verDinheiro || verPedidos ? vendasDoPeriodo(db, quem.unidadeId, periodo, i) : null,
     verProducao ? painelDeVenda(db, quem) : null,
+    verProducao ? produtosSemFicha(db) : null,
     verProducao ? tempoDePreparo(db, quem.unidadeId, i) : null,
     pendencias(db, quem),
     verProducao ? lerCenario(db, quem.unidadeId) : null,
@@ -359,7 +373,14 @@ export async function painelDeHoje(db: Banco, ator: Ator | null, dados: unknown 
       : null;
   const pedidos = verPedidos && totais ? { ...(soSalao ? totais.pedidosSalao : totais.pedidos), soSalao } : null;
   const aVenda = linhasDeVenda
-    ? { aVenda: linhasDeVenda.filter((l) => vendavel(l.situacao)).length, total: linhasDeVenda.length, acabando: linhasDeVenda.filter((l) => l.situacao === "ultimas").length }
+    ? {
+        aVenda: linhasDeVenda.filter((l) => vendavel(l.situacao)).length,
+        total: linhasDeVenda.length,
+        acabando: linhasDeVenda.filter((l) => l.situacao === "ultimas").length,
+        semFicha: linhasDeVenda.filter((l) => semFicha?.has(l.produtoId)).length,
+        foraDoHorario: linhasDeVenda.filter((l) => l.situacao === "fora_do_horario").length,
+        esgotados: linhasDeVenda.filter((l) => l.situacao === "esgotado" || l.situacao === "acabou").length,
+      }
     : null;
 
   return {

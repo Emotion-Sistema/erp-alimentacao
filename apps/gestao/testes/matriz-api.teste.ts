@@ -59,6 +59,11 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/avisos", acao: "sessao" },
   { metodo: "POST", caminho: "/api/avisos/vistos", acao: "sessao" },
   { metodo: "POST", caminho: "/api/avisos/[id]/resolver", acao: "sessao" },
+  // Central de alertas e busca geral (decisão 0042, parte 3): qualquer cargo; cada alerta e cada grupo de
+  // resultado com a permissão dele, no domínio (testes em central-de-alertas.teste.ts e busca-geral.teste.ts).
+  { metodo: "GET", caminho: "/api/avisos/central", acao: "sessao" },
+  { metodo: "POST", caminho: "/api/avisos/[id]/desfazer", acao: "sessao" },
+  { metodo: "GET", caminho: "/api/busca", acao: "sessao" },
   { metodo: "GET", caminho: "/api/eu/turno", acao: "sessao" },
   { metodo: "POST", caminho: "/api/eu/turno", acao: "sessao" },
   { metodo: "POST", caminho: "/api/mesas/numeros", acao: "mesas.numerar", chamar: (c) => r.gravarNumerosDasMesas(req("/api/mesas/numeros", "POST", c, {})) },
@@ -334,6 +339,20 @@ describe("matriz pela API: cada cargo x cada rota protegida", () => {
     pedido.headers.set("sec-fetch-site", "cross-site");
     expect((await r.verAvisos(pedido)).status).toBe(403);
     expect((await r.verAvisos(req("/api/avisos", "GET", cookie))).status).toBe(200);
+    const central = req("/api/avisos/central", "GET", cookie);
+    central.headers.set("sec-fetch-site", "cross-site");
+    expect((await r.verCentralDeAlertas(central)).status).toBe(403);
+    expect((await r.verCentralDeAlertas(req("/api/avisos/central", "GET", cookie))).status).toBe(200);
+  });
+
+  it("busca geral: todo cargo busca; termo vazio ou longo demais é recusado; o caixa não acha pessoas", async () => {
+    const cookie = await entrarComo("caixa");
+    expect((await r.buscarGeral(req("/api/busca?q=", "GET", cookie))).status).toBe(400);
+    expect((await r.buscarGeral(req(`/api/busca?q=${"a".repeat(61)}`, "GET", cookie))).status).toBe(400);
+    const ok = await r.buscarGeral(req("/api/busca?q=teste", "GET", cookie));
+    expect(ok.status).toBe(200);
+    const corpo = (await ok.json()) as { grupos: { codigo: string }[] };
+    expect(corpo.grupos.map((g) => g.codigo)).not.toContain("pessoas");
   });
 
   it("sem sessão: toda rota protegida volta 401", async () => {
@@ -342,6 +361,9 @@ describe("matriz pela API: cada cargo x cada rota protegida", () => {
     expect((await r.verAvisos(req("/api/avisos", "GET"))).status).toBe(401);
     expect((await r.marcarAvisosVistos(req("/api/avisos/vistos", "POST", undefined, { ids: [1] }))).status).toBe(401);
     expect((await r.resolverUmAviso(req("/api/avisos/1/resolver", "POST", undefined, {}), { id: "1" })).status).toBe(401);
+    expect((await r.verCentralDeAlertas(req("/api/avisos/central", "GET"))).status).toBe(401);
+    expect((await r.desfazerUmAviso(req("/api/avisos/1/desfazer", "POST", undefined, {}), { id: "1" })).status).toBe(401);
+    expect((await r.buscarGeral(req("/api/busca?q=caixa", "GET"))).status).toBe(401);
     expect((await r.verMeuTurno(req("/api/eu/turno", "GET"))).status).toBe(401);
     expect((await r.continuarMeuTurno(req("/api/eu/turno", "POST", undefined, {}))).status).toBe(401);
     expect((await r.verMeuMenu(req("/api/eu/menu", "GET"))).status).toBe(401);

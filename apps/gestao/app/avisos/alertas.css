@@ -1,0 +1,83 @@
+/* Central de alertas (decisão 0042, parte 3; tela aprovada alertas-celular-v1). Só variáveis do tema. */
+.alertas { display: grid; gap: var(--espaco-3); max-width: 46rem; }
+.alertas__cabeca { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--espaco-1) var(--espaco-4); }
+.casca .alertas__cabeca .hor-tela__intro { margin: 0; }
+.alertas__abertos { margin: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); font-variant-numeric: tabular-nums; }
+
+/* Abas com linha embaixo, como na tela aprovada: o número em pílula. */
+.alertas__abas { display: flex; gap: var(--espaco-4); border-bottom: 1px solid var(--cor-linha); overflow-x: auto; }
+.alertas__aba {
+  display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: var(--alvo-controle); padding: 0 2px; margin-bottom: -1px;
+  border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--cor-texto-suave);
+  font: inherit; font-size: var(--letra-controle); cursor: pointer; white-space: nowrap;
+}
+.alertas__aba:hover { color: var(--cor-texto); }
+.alertas__aba[aria-selected="true"] { color: var(--cor-texto); font-weight: var(--peso-forte); border-bottom-color: var(--cor-primaria); }
+.alertas__aba:focus-visible { outline: none; box-shadow: var(--anel-foco); border-radius: var(--raio-pequeno); }
+.alertas__conta {
+  min-width: 1.5rem; padding: 1px 7px; border-radius: 999px; text-align: center; font-size: 0.75rem; font-weight: var(--peso-forte);
+  background: var(--cor-superficie); color: var(--cor-texto-suave); font-variant-numeric: tabular-nums;
+}
+.alertas__aba[aria-selected="true"] .alertas__conta { background: var(--menu-ativo-fundo); color: var(--menu-ativo-texto); }
+.alertas__dica { margin: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.alertas__ativar {
+  justify-self: start; min-height: var(--alvo-controle); padding: 0 var(--espaco-4); border: 1px solid var(--cor-borda); border-radius: var(--raio-controle);
+  background: var(--cor-cartao); color: var(--cor-texto); font: inherit; font-size: var(--letra-controle); cursor: pointer;
+}
+.alertas__lista { display: grid; gap: var(--espaco-3); }
+
+/* Cartão: a face desliza para a direita sobre o fundo verde "Resolver" (só aviso simples). */
+.alerta { position: relative; overflow: hidden; border-radius: var(--raio-grande); background: var(--situacao-ok-fundo); }
+.alerta__fundo {
+  position: absolute; inset: 0; display: flex; align-items: center; padding: 0 var(--espaco-4);
+  color: var(--situacao-ok-texto); font-size: 0.875rem; font-weight: var(--peso-forte);
+}
+.alerta[data-pronto] .alerta__fundo { background: color-mix(in srgb, var(--situacao-ok-texto) 14%, var(--situacao-ok-fundo)); }
+.alerta__face {
+  position: relative; display: grid; gap: var(--espaco-2); padding: var(--espaco-4);
+  background: var(--cor-cartao); border-radius: var(--raio-grande); box-shadow: var(--sombra-cartao);
+  transition: transform 160ms ease-out; user-select: none; -webkit-user-select: none;
+}
+.alerta[data-desliza] .alerta__face { touch-action: pan-y; }
+.alerta[data-estado="resolvido"] .alerta__face, .alerta[data-estado="encerrado"] .alerta__face { background: color-mix(in srgb, var(--cor-cartao) 70%, var(--cor-fundo)); }
+.alerta__cabeca { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--espaco-3); }
+.alerta__icone { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--situacao-atencao-fundo); color: var(--situacao-atencao-texto); }
+.alerta__icone[data-situacao="urgente"] { background: var(--situacao-urgente-fundo); color: var(--situacao-urgente-texto); }
+.alerta__icone[data-situacao="info"] { background: var(--situacao-info-fundo); color: var(--situacao-info-texto); }
+.alerta__icone[data-situacao="resolvido"] { background: var(--situacao-ok-fundo); color: var(--situacao-ok-texto); }
+.alerta__icone[data-situacao="encerrado"] { background: var(--situacao-inativo-fundo); color: var(--situacao-inativo-texto); }
+.alerta__icone svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.alerta__nome { min-width: 0; }
+.casca .alerta__titulo { margin: 0; font-size: 0.9375rem; line-height: 1.3; overflow-wrap: anywhere; }
+.alerta__quando { margin: 2px 0 0; font-size: 0.75rem; color: var(--cor-texto-suave); }
+.alerta__selo { white-space: nowrap; }
+.alerta__texto { margin: 0; font-size: 0.875rem; line-height: 1.45; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.alerta__vence { margin: 0; font-size: 0.8125rem; font-weight: var(--peso-forte); color: var(--situacao-urgente-texto); }
+.alerta__quem, .alerta__regra { margin: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.alerta__acoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); margin-top: var(--espaco-1); }
+.casca .alerta__acao { flex: 1 1 12rem; justify-content: center; text-decoration: none; }
+.casca .alerta__resolver { flex: 0 0 auto; }
+
+/* "Desfazer" logo depois de resolver: faixa fixa embaixo (acima da barra de baixo no celular). */
+.alertas__desfazer {
+  position: fixed; z-index: 30; left: 50%; bottom: var(--espaco-5); transform: translateX(-50%);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-4);
+  width: min(30rem, calc(100vw - 2 * var(--espaco-4))); min-height: var(--alvo-toque); padding: var(--espaco-1) var(--espaco-2) var(--espaco-1) var(--espaco-4);
+  background: var(--cor-cartao); color: var(--cor-texto); border: 1px solid var(--cor-borda); border-radius: var(--raio);
+  box-shadow: var(--sombra-cartao); font-size: 0.875rem;
+}
+.alertas__desfazer span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alertas__desfazer button {
+  flex: none; min-height: var(--alvo-toque); padding: 0 var(--espaco-3); border: 0; border-radius: var(--raio-controle);
+  background: transparent; color: var(--cor-primaria); font: inherit; font-weight: var(--peso-forte); cursor: pointer;
+}
+.alertas__desfazer button:hover { background: var(--cor-superficie); }
+
+@media (max-width: 40rem) {
+  .alertas__aba, .alertas__ativar, .casca .alerta__acoes .erp-botao { min-height: var(--alvo-toque); }
+  .alerta__face { padding: var(--espaco-3) var(--espaco-4) var(--espaco-4); }
+  .casca .alerta__acao { flex-basis: 100%; }
+  .casca .alerta__resolver { flex: 1 1 0; }
+  .alertas__desfazer { bottom: calc(76px + var(--espaco-3) + env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) { .alerta__face { transition: none; } }

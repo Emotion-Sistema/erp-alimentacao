@@ -1,0 +1,74 @@
+/* Busca geral (decisão 0042, parte 3; tela aprovada busca-computador-v1). Só variáveis do tema. */
+
+/* Gatilho no topo: caixa larga com "Ctrl+K" no computador; só a lupa no celular. */
+.busca__abrir {
+  display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: var(--alvo-controle); min-width: 15rem;
+  padding: 0 var(--espaco-2) 0 var(--espaco-3); border: 1px solid var(--cor-borda); border-radius: var(--raio-controle, 10px);
+  background: var(--cor-cartao); color: var(--cor-texto-suave); font: inherit; font-size: var(--letra-controle, 0.875rem); cursor: pointer;
+  transition: background-color var(--transicao), border-color var(--transicao);
+}
+.busca__abrir:hover { border-color: var(--cor-texto-suave); color: var(--cor-texto); }
+.busca__abrir:focus-visible { outline: none; box-shadow: var(--anel-foco); }
+.busca__abrir-texto { flex: 1; text-align: left; white-space: nowrap; }
+.busca__lupa { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.busca__tecla {
+  display: inline-grid; place-items: center; min-width: 1.6rem; height: 1.6rem; padding: 0 6px; border: 1px solid var(--cor-borda);
+  border-radius: 6px; background: var(--cor-fundo); color: var(--cor-texto-suave); font: inherit; font-size: 0.75rem; line-height: 1;
+}
+
+/* A janela: caixa no meio, perto do topo, sobre a tela escurecida. */
+.busca {
+  width: min(41rem, calc(100vw - 2 * var(--espaco-4))); max-width: none; max-height: calc(100dvh - 2 * var(--espaco-5));
+  margin: 10vh auto auto; padding: 0; border: 1px solid var(--cor-borda-suave, var(--cor-linha)); border-radius: var(--raio-grande);
+  background: var(--cor-cartao); color: var(--cor-texto); box-shadow: var(--sombra-3, var(--sombra-cartao)); overflow: hidden;
+}
+.busca::backdrop { background: color-mix(in srgb, var(--cor-texto) 40%, transparent); }
+.busca[open] { display: flex; }
+.busca__caixa { display: flex; flex-direction: column; width: 100%; min-height: 0; }
+.busca__topo { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); padding: var(--espaco-3) var(--espaco-4) var(--espaco-2) var(--espaco-5); }
+.busca__titulo { margin: 0; font-size: 0.9375rem; color: var(--cor-texto-suave); }
+.busca__fechar { display: inline-grid; place-items: center; min-width: var(--alvo-controle); min-height: var(--alvo-controle); padding: 0; border: 0; border-radius: var(--raio-controle, 10px); background: transparent; cursor: pointer; }
+.busca__fechar:hover { background: var(--cor-superficie); }
+.busca__campo {
+  display: flex; align-items: center; gap: var(--espaco-3); margin: 0 var(--espaco-4) var(--espaco-3); padding: 0 var(--espaco-4);
+  border: 1px solid var(--cor-primaria); border-radius: var(--raio-controle, 10px); background: var(--cor-cartao); color: var(--cor-texto-suave);
+}
+.busca__campo:focus-within { box-shadow: var(--anel-foco); }
+.busca__campo input {
+  flex: 1; min-width: 0; min-height: calc(var(--alvo-controle) + 4px); padding: 0; border: 0; outline: none; background: transparent;
+  color: var(--cor-texto); font: inherit; font-size: 1.0625rem;
+}
+.busca__vazio { margin: 0; padding: var(--espaco-3) var(--espaco-5) var(--espaco-4); font-size: 0.875rem; color: var(--cor-texto-suave); }
+.busca__resultados { overflow-y: auto; min-height: 0; padding: 0 var(--espaco-2) var(--espaco-2); border-top: 1px solid var(--cor-linha); }
+.busca__grupo + .busca__grupo { border-top: 1px solid var(--cor-linha); }
+.busca__grupo-nome { margin: 0; padding: var(--espaco-3) var(--espaco-3) var(--espaco-1); font-size: 0.8125rem; font-weight: var(--peso-forte); color: var(--cor-texto-suave); }
+.busca__item {
+  display: flex; align-items: center; gap: var(--espaco-3); min-height: var(--alvo-controle); padding: var(--espaco-1) var(--espaco-3);
+  border-radius: var(--raio-controle, 10px); cursor: pointer;
+}
+.busca__item[aria-selected="true"] { background: var(--menu-ativo-fundo); color: var(--menu-ativo-texto); }
+.busca__icone { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--cor-texto-suave); }
+.busca__item-texto { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--espaco-3); flex: 1; min-width: 0; }
+.busca__item-titulo { font-weight: var(--peso-forte); overflow-wrap: anywhere; }
+.busca__item-detalhe { font-size: 0.8125rem; color: var(--cor-texto-suave); overflow-wrap: anywhere; }
+.busca__atalho { display: inline-flex; gap: 4px; flex: none; }
+.busca__rodape {
+  display: flex; flex-wrap: wrap; gap: var(--espaco-2) var(--espaco-5); margin: 0; padding: var(--espaco-3) var(--espaco-5);
+  border-top: 1px solid var(--cor-linha); font-size: 0.8125rem; color: var(--cor-texto-suave);
+}
+.busca__rodape > span { display: inline-flex; align-items: center; gap: 4px; }
+
+@media (max-width: 64rem) {
+  .busca__abrir { min-width: 0; }
+  .busca__abrir-texto, .busca__abrir-tecla { display: none; }
+  .busca__abrir { width: var(--alvo-toque); height: var(--alvo-toque); padding: 0; justify-content: center; border: 0; border-radius: 50%; background: transparent; }
+  .busca__abrir .busca__lupa { width: 22px; height: 22px; }
+}
+@media (max-width: 40rem) {
+  /* Quem tem o menu agrupado busca pela barra de baixo; os aplicativos de função, pela lupa do topo. */
+  .casca--agrupada .busca__abrir { display: none; }
+  .busca { width: 100vw; max-height: 100dvh; height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+  .busca__item, .busca__fechar { min-height: var(--alvo-toque); }
+  .busca__atalho, .busca__rodape { display: none; }
+  .busca__resultados { flex: 1; }
+}

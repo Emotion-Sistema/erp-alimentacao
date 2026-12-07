@@ -87,6 +87,9 @@ import {
   listarComunicados,
   marcarVistos,
   resolverAviso,
+  desfazerResolucao,
+  centralDeAlertas,
+  buscarNaGestao,
   cadastrarEstacao,
   confirmarSegundoFator,
   consultarAuditoria,
@@ -354,6 +357,27 @@ export const marcarAvisosVistos = seguro(async (req) => json({ marcados: await m
 export const resolverUmAviso = seguroComId(async (req, p) => {
   await resolverAviso(obterBanco(), await ator(req), idDe(p));
   return json({ ok: true });
+});
+
+/**
+ * Central de alertas (decisão 0042, parte 3): os cartões da pessoa no cargo ativo, cada um só com a tela que o
+ * cargo abre. Também entrega os avisos novos (grava "recebeu"): só vale vinda do próprio aplicativo.
+ */
+export const verCentralDeAlertas = seguro(async (req) => {
+  if (req.headers.get("sec-fetch-site") === "cross-site") throw new ErroDeRegra("sem_permissao", "Origem não permitida.");
+  return json(await centralDeAlertas(obterBanco(), await ator(req)));
+});
+
+/** "Desfazer" logo depois de resolver: só o aviso simples da própria pessoa, até 10 minutos depois. */
+export const desfazerUmAviso = seguroComId(async (req, p) => {
+  await desfazerResolucao(obterBanco(), await ator(req), idDe(p));
+  return json({ ok: true });
+});
+
+/** Busca geral (Ctrl+K): ?q=termo. Cada grupo de resultado com a permissão dele, no domínio. */
+export const buscarGeral = seguro(async (req) => {
+  const q = new URL(req.url).searchParams.get("q");
+  return json(await buscarNaGestao(obterBanco(), await ator(req), { q: q ?? "" }));
 });
 
 export const verMeuTurno = seguro(async (req) => json(await situacaoDoTurno(obterBanco(), await ator(req))));

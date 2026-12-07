@@ -1,16 +1,30 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso } from "@erp/interface";
 import { Campo } from "./Campo";
 import { chamar } from "./chamar";
-import { agruparAvisos } from "./agrupar-avisos";
-import { GrupoDeAvisos, ItemDeAviso, type AvisoDaCaixa } from "./ItemDeAviso";
+
+/** Um aviso da caixa da pessoa (GET /api/avisos), como o servidor devolve. */
+export type AvisoDaCaixa = {
+  id: string;
+  criadoEm: string;
+  tipo: string;
+  texto: string;
+  prioridade: "urgente" | "normal" | "informativo";
+  natureza: "operacional" | "comunicado" | "alerta";
+  autorNome: string | null;
+  situacao: "novo" | "visto" | "resolvido";
+  vistoEm: string | null;
+  resolvidoEm: string | null;
+};
+
+/** A central de alertas avisa o sino quando marca vistos ou resolve (o número do sino muda na hora). */
+export const EVENTO_AVISOS_MUDARAM = "erp:avisos-mudaram";
 
 const A_CADA_MS = 15_000;
-/** Cartões mostrados no painel do sino (o resto fica em "Ver todos os avisos"). */
-const MOSTRADOS = 15;
 const A_CADA_ESCONDIDA_MS = 30_000;
 
 /** Bipe curto (dois se urgente), vibração e notificação do sistema. Tudo opcional: nada aqui pode quebrar a central. */
@@ -78,15 +92,13 @@ function gravarConhecidos(ids: Set<string>) {
 
 export function CentralDeAvisos() {
   const [avisos, setAvisos] = useState<AvisoDaCaixa[]>([]);
-  const [aberto, setAberto] = useState(false);
   const [erro, setErro] = useState("");
-  const [permissao, setPermissao] = useState<string | null>(null);
   const [turno, setTurno] = useState<Turno | null>(null);
   const [senha, setSenha] = useState("");
   const conhecidos = useRef<Set<string> | null>(null);
   const parou = useRef(false);
   const audio = useRef<AudioContext | null>(null);
-  const jaMarcados = useRef<Set<string>>(new Set());
+  const atual = usePathname();
 
   const consultar = useCallback(async () => {
     if (parou.current) return;
@@ -137,53 +149,27 @@ export function CentralDeAvisos() {
     };
   }, [consultar]);
 
+  // Notificação já permitida: registra o service worker (pedir a permissão fica na central de alertas).
   useEffect(() => {
     try {
-      if (typeof Notification !== "undefined") {
-        setPermissao(Notification.permission);
-        if (Notification.permission === "granted") void navigator.serviceWorker?.register("/sw.js").catch(() => undefined);
-      }
+      if (typeof Notification !== "undefined" && Notification.permission === "granted") void navigator.serviceWorker?.register("/sw.js").catch(() => undefined);
     } catch {
       /* sem notificação */
     }
   }, []);
 
-  // Com o painel aberto, tudo que aparece como novo passa a "visto".
+  // Ao trocar de tela, e quando a central de alertas marca vistos ou resolve, o número do sino é conferido de novo.
+  const telaAnterior = useRef(atual);
   useEffect(() => {
-    if (!aberto) return;
-    // Só o que aparece no painel (os 15 primeiros cartões): o "visto" decide se o urgente sobe ao superior.
-    const mostrados = agruparAvisos(avisos)
-      .slice(0, MOSTRADOS)
-      .flatMap((c) => (c.tipo === "um" ? [c.aviso] : c.avisos));
-    const ids = mostrados.filter((a) => a.situacao === "novo" && !jaMarcados.current.has(a.id)).map((a) => a.id);
-    if (ids.length === 0) return;
-    ids.forEach((i) => jaMarcados.current.add(i));
-    void chamar("/api/avisos/vistos", "POST", { ids: ids.slice(0, 100).map(Number) }).then((r) => {
-      if (!r.ok) {
-        ids.forEach((i) => jaMarcados.current.delete(i));
-        return;
-      }
-      const agora = new Date().toISOString();
-      setAvisos((l) => l.map((a) => (ids.includes(a.id) && a.situacao === "novo" ? { ...a, situacao: "visto", vistoEm: agora } : a)));
-    });
-  }, [aberto, avisos]);
-
-  async function resolver(id: string): Promise<boolean> {
-    setErro("");
-    const r = await chamar(`/api/avisos/${id}/resolver`, "POST");
-    if (!r.ok) {
-      setErro(r.mensagem);
-      return false;
-    }
-    const agora = new Date().toISOString();
-    setAvisos((l) => l.map((a) => (a.id === id ? { ...a, situacao: "resolvido", vistoEm: a.vistoEm ?? agora, resolvidoEm: agora } : a)));
-    return true;
-  }
-
-  /** Resolve os avisos de um cartão agrupado, um por um (para no primeiro erro). */
-  async function resolverVarios(ids: string[]) {
-    for (const id of ids) if (!(await resolver(id))) return;
-  }
+    if (telaAnterior.current === atual) return;
+    telaAnterior.current = atual;
+    void consultar();
+  }, [atual, consultar]);
+  useEffect(() => {
+    const mudou = () => void consultar();
+    window.addEventListener(EVENTO_AVISOS_MUDARAM, mudou);
+    return () => window.removeEventListener(EVENTO_AVISOS_MUDARAM, mudou);
+  }, [consultar]);
 
   async function continuar() {
     const r = await chamar<Turno>("/api/eu/turno", "POST", { senha });
@@ -192,19 +178,8 @@ export function CentralDeAvisos() {
     else setErro(r.mensagem);
   }
 
-  async function ativarNoAparelho() {
-    try {
-      setPermissao(await Notification.requestPermission());
-      await navigator.serviceWorker?.register("/sw.js");
-    } catch {
-      /* a central segue funcionando sem isso */
-    }
-  }
-
-  // Os avisos que se juntam (vários itens em reposição) contam como um cartão só.
-  const cartoes = agruparAvisos(avisos);
-  const novos = cartoes.filter((c) => (c.tipo === "um" ? c.aviso.situacao === "novo" : c.avisos.some((a) => a.situacao === "novo"))).length;
-  const rotulo = novos > 0 ? `Avisos: ${novos} ${novos === 1 ? "aviso novo" : "avisos novos"}` : "Avisos: nenhum aviso novo";
+  const novos = avisos.filter((a) => a.situacao === "novo").length;
+  const rotulo = novos > 0 ? `Alertas: ${novos} ${novos === 1 ? "alerta novo" : "alertas novos"}` : "Alertas: nenhum alerta novo";
   return (
     <div className="avisos">
       {turno?.turnoAcabou && (
@@ -233,55 +208,20 @@ export function CentralDeAvisos() {
               <button type="submit" className="avisos__ativar">
                 Continuo no {turno.turnoAtual.nome}
               </button>
-              {erro && !aberto && <span role="alert">{erro}</span>}
+              {erro && <span role="alert">{erro}</span>}
             </form>
           )}
         </Aviso>
       )}
-      <button type="button" className="avisos__sino" aria-expanded={aberto} aria-controls="painel-avisos" aria-label={rotulo} onClick={() => setAberto((v) => !v)}>
-        <span aria-hidden="true">Avisos</span>
+      {/* O sino abre a central de alertas (decisão 0042, parte 3). */}
+      <Link href="/avisos" className="avisos__sino" aria-label={rotulo} aria-current={atual === "/avisos" ? "page" : undefined} data-testid="sino">
+        <span aria-hidden="true">Alertas</span>
         {novos > 0 && (
           <span className="avisos__contador" data-testid="avisos-contador" aria-hidden="true">
             {novos}
           </span>
         )}
-      </button>
-      {aberto && (
-        <section id="painel-avisos" className="avisos__painel" role="dialog" aria-label="Avisos" data-testid="painel-avisos">
-          <div className="avisos__cabeca">
-            <h2>Avisos</h2>
-            <button type="button" className="avisos__fechar" onClick={() => setAberto(false)}>
-              Fechar
-            </button>
-          </div>
-          {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-          {permissao === "default" && (
-            <button type="button" className="avisos__ativar" onClick={() => void ativarNoAparelho()}>
-              Ativar avisos no aparelho
-            </button>
-          )}
-          {avisos.length === 0 ? (
-            <p>Nenhum aviso por enquanto.</p>
-          ) : (
-            <ul className="lista-simples">
-              {cartoes.slice(0, MOSTRADOS).map((c) =>
-                c.tipo === "um" ? (
-                  <li key={c.aviso.id}>
-                    <ItemDeAviso aviso={c.aviso} aoResolver={(id) => void resolver(id)} />
-                  </li>
-                ) : (
-                  <li key={c.chave}>
-                    <GrupoDeAvisos titulo={c.titulo} avisos={c.avisos} aoResolver={(ids) => void resolverVarios(ids)} />
-                  </li>
-                ),
-              )}
-            </ul>
-          )}
-          <Link href="/avisos" className="casca__link" onClick={() => setAberto(false)}>
-            Ver todos os avisos
-          </Link>
-        </section>
-      )}
+      </Link>
     </div>
   );
 }

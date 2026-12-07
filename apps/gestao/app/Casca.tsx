@@ -20,6 +20,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import { CentralDeAvisos } from "./CentralDeAvisos";
+import { BuscaGeral } from "./BuscaGeral";
 import { Retiradas } from "./Retiradas";
 import { BotaoSair } from "./BotaoSair";
 import { BotaoTelaCheia } from "./BotaoTelaCheia";
@@ -113,8 +114,7 @@ export async function Casca({
         <MenuDaGestao
           grupos={grupos.map((g) => ({ codigo: g.codigo, nome: g.nome, icone: g.icone, itens: g.itens.map((i) => ({ caminho: i.caminho, texto: i.texto, icone: i.icone, curto: i.curto })) }))}
           preferencias={prefsMenu}
-          alertas={atalho("/avisos") ?? { caminho: "/avisos", texto: "Avisos", icone: "sino" }}
-          buscar={atalho("/historico")}
+          alertas={atalho("/avisos") ?? { caminho: "/avisos", texto: "Alertas", icone: "sino" }}
           estrela={estrela ? { caminho: estrela.caminho, texto: estrela.curto ?? estrela.texto, icone: estrela.icone } : undefined}
         />
       ) : (
@@ -144,6 +144,8 @@ export async function Casca({
               cargo={nomeDoCargo(ator.cargoAtivo)}
             />
             <div className="casca__lado">
+              {/* Busca geral (decisão 0042, parte 3): Ctrl+K em qualquer tela; no celular, Buscar na barra de baixo. */}
+              <BuscaGeral />
               <Relogio />
               <BotaoDoTema inicial={preferencias.tema} />
               <CentralDeAvisos />

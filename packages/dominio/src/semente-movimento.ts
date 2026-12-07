@@ -33,14 +33,23 @@ export function bancoAceitaMovimentoDeExemplo(nomeDoBanco: string, usuariosDeFor
 }
 
 /** Confere no banco de verdade (nome e usuários) e recusa com o motivo. */
-export async function exigirBancoDeExemplo(db: Banco): Promise<void> {
-  if (process.env.NODE_ENV === "production") throw new Error("Movimento de exemplo não roda em produção.");
+export async function exigirBancoDeExemplo(db: Banco, oQue: "Movimento de exemplo" | "Semente de dados fictícios" = "Movimento de exemplo"): Promise<void> {
+  if (process.env.NODE_ENV === "production") throw new Error(`${oQue} não roda em produção.`);
   const r = (
     await sql<{ nome: string; de_fora: number }>`
       SELECT current_database() AS nome, (SELECT count(*)::int FROM usuario WHERE NOT (login = ANY(${[...LOGINS_DA_SEMENTE]}::text[]))) AS de_fora`.execute(db)
   ).rows[0]!;
   const c = bancoAceitaMovimentoDeExemplo(r.nome, r.de_fora);
-  if (!c.ok) throw new Error(`Movimento de exemplo recusado: ${c.motivo}.`);
+  if (!c.ok) throw new Error(`${oQue === "Movimento de exemplo" ? "Movimento de exemplo recusado" : "Semente recusada"}: ${c.motivo}.`);
+}
+
+/**
+ * A mesma trava antes dos dados fictícios (`semear`) no `pnpm banco:semente` (decisão 0042, parte 3): pelo
+ * nome do banco e pelos usuários fora da semente. Assim o comando nunca cria os usuários de teste (com a senha
+ * conhecida) num banco com gente de verdade, como o da homologação ou o de produção (os dois se chamam `erp`).
+ */
+export async function exigirBancoDaSemente(db: Banco): Promise<void> {
+  await exigirBancoDeExemplo(db, "Semente de dados fictícios");
 }
 
 /** Quem "fez" o movimento de exemplo: o usuário fictício do cargo, agindo com ele. */

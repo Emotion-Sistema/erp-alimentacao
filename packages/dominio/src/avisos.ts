@@ -12,6 +12,7 @@
 import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
+import { comoSaiDoAviso, MINUTOS_PARA_DESFAZER } from "./central-de-alertas-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS, NOME_DO_CARGO, pode, type Cargo } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
@@ -103,6 +104,16 @@ async function recusarSemEntrada(db: Banco, ator: Ator | null, acao: string) {
 }
 
 /**
+ * Qualquer pessoa que entrou (com o segundo fator, se o cargo pede). Sem isso: recusa na auditoria e erro.
+ * Para as telas de todos os cargos (central de alertas, busca geral).
+ */
+export async function exigirQuemEntrou(db: Banco, ator: Ator | null, acao: string): Promise<Ator> {
+  await recusarSemEntrada(db, ator, acao);
+  exigirEntrada(ator);
+  return ator;
+}
+
+/**
  * Entrega à pessoa os avisos que valem para ela AGORA. Pode rodar muitas vezes ao mesmo
  * tempo: cada pessoa recebe cada aviso uma vez só.
  *
@@ -111,7 +122,7 @@ async function recusarSemEntrada(db: Banco, ator: Ator | null, acao: string) {
  * veja turnos.ts). Fora disso não recebe aviso operacional nem comunicado "só
  * neste turno". Comunicado "até confirmar" chega a quem já tinha o cargo quando ele foi enviado.
  */
-async function entregar(db: Banco, ator: Ator & { cargoAtivo: string; unidadeId: number }) {
+export async function entregarAvisos(db: Banco, ator: Ator & { cargoAtivo: string; unidadeId: number }) {
   if (!ator.sessaoId) return; // estação da cozinha: avisos na tela de produção (E14)
   await sql`
     WITH turno AS (
@@ -165,7 +176,7 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
   if (!pagina.success) throw new ErroDeRegra("dados_invalidos", "Página inválida.");
   const antesDe = pagina.data.antesDe;
   const quem = { ...ator, cargoAtivo: ator.cargoAtivo, unidadeId: ator.unidadeId };
-  if (antesDe === undefined) await entregar(db, quem);
+  if (antesDe === undefined) await entregarAvisos(db, quem);
   const linhas = await db
     .selectFrom("aviso_destino as d")
     .innerJoin("aviso as a", "a.id", "d.aviso_id")
@@ -179,7 +190,7 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
       "a.natureza",
       "autor.nome as autorNome",
       "d.visto_em as vistoEm",
-      "d.resolvido_em as resolvidoEm",
+      sql<Date | null>`${RESOLVIDO_EM}`.as("resolvidoEm"),
     ])
     .where("d.usuario_id", "=", ator.usuarioId)
     .where("a.unidade_id", "=", quem.unidadeId)
@@ -203,6 +214,17 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
     situacao: l.resolvidoEm ? "resolvido" : l.vistoEm ? "visto" : "novo",
   }));
 }
+
+/**
+ * Quando a pessoa resolveu o aviso, hoje (ou nulo): a última linha dela em aviso_resolucao ("Resolver" ou
+ * "Desfazer" da central de alertas, migração 0057); sem linha, a data de aviso_destino (resolvido antes da
+ * central). Usa o apelido `d` para aviso_destino.
+ */
+export const RESOLVIDO_EM = sql`(CASE
+  WHEN EXISTS (SELECT 1 FROM aviso_resolucao r WHERE r.aviso_id = d.aviso_id AND r.usuario_id = d.usuario_id)
+  THEN (SELECT CASE WHEN r.resolvido THEN r.em END FROM aviso_resolucao r
+        WHERE r.aviso_id = d.aviso_id AND r.usuario_id = d.usuario_id ORDER BY r.id DESC LIMIT 1)
+  ELSE d.resolvido_em END)`;
 
 /** Compatível com a E03 (lançador e testes antigos): a mesma caixa de avisos. */
 export const avisosDoCargo = (db: Banco, ator: Ator | null) => caixaDeAvisos(db, ator);
@@ -235,32 +257,62 @@ export async function marcarVistos(db: Banco, ator: Ator | null, dados: unknown)
   return Number(r.numUpdatedRows);
 }
 
+/** O aviso que chegou à pessoa, no cargo ativo, travado para a mudança (ou nada: "não encontrado"). */
+async function avisoDaPessoa(trx: Banco, ator: Ator, avisoId: number) {
+  if (!ator.cargoAtivo || !ator.unidadeId) return undefined;
+  return (
+    await sql<{ tipo: string; natureza: string; resolvido_em: Date | null; agora: Date }>`
+      SELECT a.tipo, a.natureza, ${RESOLVIDO_EM} AS resolvido_em, clock_timestamp() AS agora
+      FROM aviso_destino d JOIN aviso a ON a.id = d.aviso_id
+      WHERE d.usuario_id = ${ator.usuarioId} AND d.aviso_id = ${String(avisoId)}
+        AND a.unidade_id = ${ator.unidadeId} AND ${ator.cargoAtivo} = ANY (a.para_cargos)
+      FOR UPDATE OF d`.execute(trx)
+  ).rows[0];
+}
+
 /**
  * Resolve um aviso da pessoa (no comunicado: "Li e entendi"). Repetir não muda nada.
  * Aviso que não é dela: "não encontrado", sem dizer se existe.
+ * Alerta de dinheiro ou de autorização (decisão 0042, parte 3) não sai à mão: só quando a ação é feita
+ * (conferir, recontar, responder) ou, sem ação no sistema, quando o alerta vence.
+ * Grava quem e quando (aviso_resolucao) e, na primeira vez, a data em aviso_destino.
  */
 export async function resolverAviso(db: Banco, ator: Ator | null, avisoId: number): Promise<void> {
   await recusarSemEntrada(db, ator, "avisos.resolver");
   exigirEntrada(ator);
-  const linha =
-    ator.cargoAtivo && ator.unidadeId
-      ? await db
-          .selectFrom("aviso_destino")
-          .select(["resolvido_em"])
-          .where("usuario_id", "=", ator.usuarioId)
-          .where("aviso_id", "=", String(avisoId))
-          .where("aviso_id", "in", doCargoAtivo(db, ator.cargoAtivo, ator.unidadeId))
-          .executeTakeFirst()
-      : undefined;
-  if (!linha) throw new ErroDeRegra("nao_encontrado", "Aviso não encontrado.");
-  if (linha.resolvido_em) return;
-  await db
-    .updateTable("aviso_destino")
-    .set({ visto_em: sql<Date>`coalesce(visto_em, now())`, resolvido_em: sql<Date>`now()` })
-    .where("usuario_id", "=", ator.usuarioId)
-    .where("aviso_id", "=", String(avisoId))
-    .where("resolvido_em", "is", null)
-    .execute();
+  await db.transaction().execute(async (trx) => {
+    const linha = await avisoDaPessoa(trx, ator, avisoId);
+    if (!linha) throw new ErroDeRegra("nao_encontrado", "Aviso não encontrado.");
+    const como = comoSaiDoAviso(linha.tipo, linha.natureza);
+    if (como === "acao" || como === "prazo")
+      throw new ErroDeRegra(
+        "conflito",
+        como === "acao" ? "Este alerta só sai da lista quando a ação for feita (conferir, recontar ou responder)." : "Este alerta de dinheiro não sai à mão: ele fica até vencer.",
+      );
+    if (linha.resolvido_em) return;
+    await sql`INSERT INTO aviso_resolucao (aviso_id, usuario_id, resolvido) VALUES (${String(avisoId)}, ${ator.usuarioId}, true)`.execute(trx);
+    await sql`UPDATE aviso_destino SET visto_em = coalesce(visto_em, now()), resolvido_em = coalesce(resolvido_em, now())
+      WHERE usuario_id = ${ator.usuarioId} AND aviso_id = ${String(avisoId)} AND resolvido_em IS NULL`.execute(trx);
+  });
+}
+
+/**
+ * "Desfazer" logo depois de resolver (central de alertas, decisão 0042 parte 3): só o aviso simples que a
+ * própria pessoa resolveu há no máximo 10 minutos. Nada é apagado: entra uma linha nova (resolvido = false).
+ * Comunicado não desfaz (a leitura confirmada vale). Repetir não muda nada.
+ */
+export async function desfazerResolucao(db: Banco, ator: Ator | null, avisoId: number): Promise<void> {
+  await recusarSemEntrada(db, ator, "avisos.resolver");
+  exigirEntrada(ator);
+  await db.transaction().execute(async (trx) => {
+    const linha = await avisoDaPessoa(trx, ator, avisoId);
+    if (!linha) throw new ErroDeRegra("nao_encontrado", "Aviso não encontrado.");
+    if (comoSaiDoAviso(linha.tipo, linha.natureza) !== "mao") throw new ErroDeRegra("conflito", "Este aviso não pode ser desfeito.");
+    if (!linha.resolvido_em) return;
+    if (linha.agora.getTime() - linha.resolvido_em.getTime() > MINUTOS_PARA_DESFAZER * 60_000)
+      throw new ErroDeRegra("conflito", `Só dá para desfazer até ${MINUTOS_PARA_DESFAZER} minutos depois de resolver.`);
+    await sql`INSERT INTO aviso_resolucao (aviso_id, usuario_id, resolvido) VALUES (${String(avisoId)}, ${ator.usuarioId}, false)`.execute(trx);
+  });
 }
 
 // ---------- comunicados da gerência ----------

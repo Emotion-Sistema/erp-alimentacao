@@ -1,12 +1,20 @@
 /**
  * `pnpm banco:semente`: os dados fictícios (`semear`) e, só aqui, o movimento de exemplo da tela Hoje
- * (decisão 0042, parte 2). Os testes automáticos chamam só `semear`. Nunca roda em produção.
+ * (decisão 0042, parte 2). Os testes automáticos chamam só `semear`. Nunca roda em produção nem em banco
+ * com gente de verdade: a trava (nome do banco e usuários fora da semente) vem antes do `semear`.
  */
 import { banco, criarBanco } from "@erp/banco";
 import { semear, SENHA_DE_TESTE, CODIGO_DE_TESTE } from "./index";
-import { semearMovimentoDeExemplo } from "./semente-movimento";
+import { exigirBancoDaSemente, semearMovimentoDeExemplo } from "./semente-movimento";
 
 const db = process.env.DATABASE_URL ? criarBanco() : banco();
+// Trava antes de qualquer dado: só banco de teste, ou de desenvolvimento só com os usuários da semente.
+try {
+  await exigirBancoDaSemente(db);
+} catch (e) {
+  await db.destroy();
+  throw e;
+}
 await semear(db);
 let comMovimento = false;
 try {
