@@ -41,7 +41,7 @@ de vendas e o modo escuro) e o plano em partes ("ok", 07/12/2026).
    navegação). Até 12 favoritos.
 4. **Barra de baixo no celular** (até 640 px), fixa, para os mesmos cargos: **Hoje, Alertas, Buscar, ★ e
    Mais**. ★ é o primeiro favorito da pessoa; sem favorito, o Estoque (o da cozinha; quem só cuida do
-   salão, o do salão). Mais abre o menu agrupado em tela cheia. Alertas leva aos avisos de hoje e Buscar
+   salão, o do salão). O supervisor, sem favorito, fica com o **Novo pedido** (ele lança pelo celular). Mais abre o menu agrupado em tela cheia. Alertas leva aos avisos de hoje e Buscar
    à busca de pedidos (Histórico); as telas de verdade vêm na parte 3. Alvos de 48 px no celular e de
    44 px no computador.
 5. **Cores de situação com palavra**, regra única: verde = ok, âmbar = atenção, vermelho = urgente, azul
@@ -158,8 +158,8 @@ Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos.
 - O trilho de ícones da 0028 continua só nos aplicativos de função; quem usa a gestão inteira passa ao
   menu lateral agrupado. A identidade (cores, letras, cantos, linhas finas, gaveta, um botão forte) fica.
 - A tela inicial dos cargos do menu agrupado deixa de ser o lançador de aplicativos.
-- O supervisor, no celular, perde o botão redondo "Novo pedido" do Atendimento: ele está no menu (Vendas e
-  caixa) e pode virar o ★ se ele marcar a estrela.
+- O supervisor, no celular, troca o botão redondo "Novo pedido" do Atendimento pelo ★, que sem favorito
+  leva ao Novo pedido.
 - Mais uma tabela por pessoa (`menu_preferencia`), só de inserção e atualização (sem apagar).
 - Os testes de tela que liam o lançador ou o trilho dos sócios, do gerente e do supervisor passaram a ler o
   menu agrupado.

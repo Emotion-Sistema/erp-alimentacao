@@ -43,7 +43,9 @@ export function nomeDoCargo(codigo: string | null): string {
 async function prefsDoMenu(usuarioId: number) {
   try {
     return await preferenciasDoMenu(banco(), usuarioId);
-  } catch {
+  } catch (e) {
+    // O menu abre completo, mas a falha fica no registro do servidor (sem dado pessoal além do id).
+    console.error(JSON.stringify({ nivel: "erro", mensagem: "preferências do menu", usuarioId, detalhe: (e as Error)?.message }));
     return PREFERENCIAS_DO_MENU_PADRAO;
   }
 }

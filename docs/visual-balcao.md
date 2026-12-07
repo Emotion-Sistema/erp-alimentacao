@@ -32,7 +32,7 @@ as abas que forem criadas", "quero exatamente igual ao protótipo". Decisões 00
    último** (os 3 últimos). **Arrumar o menu** esconde ou mostra itens só no menu da pessoa (a tela continua
    no endereço). Tudo guardado por pessoa no banco.
 3. **Celular (até 640 px):** barra de baixo fixa com **Hoje, Alertas, Buscar, ★ e Mais**. ★ = primeiro
-   favorito (sem favorito, Estoque). **Mais** abre o menu agrupado em tela cheia.
+   favorito (sem favorito, Estoque; para o supervisor, Novo pedido). **Mais** abre o menu agrupado em tela cheia.
 4. **Item aberto** em fundo marrom suave (`--menu-ativo-fundo`), nunca laranja. **Um só laranja forte por
    tela: o botão principal.**
 

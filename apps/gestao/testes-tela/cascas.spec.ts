@@ -32,6 +32,16 @@ async function conferirCasca(page: Page) {
   // Alvos (05-marca-e-regras, decisão 0042): 48 px no celular, 44 px no computador e no tablet.
   const minimo = page.viewportSize()!.width <= 640 ? 48 : 44;
   for (const l of alturas) expect(l.altura, `link "${l.texto}" com altura ${l.altura}`).toBeGreaterThanOrEqual(minimo);
+  // Estrela e olho do menu agrupado (decisão 0042): também alvos de 44 px (os que estão desenhados na tela).
+  const acoes = await page
+    .locator(".menu-g__lado .menu-g__acao")
+    .evaluateAll((els) =>
+      els.filter((e) => e.getClientRects().length > 0).map((e) => ({ nome: e.textContent, ...e.getBoundingClientRect().toJSON() as { width: number; height: number } })),
+    );
+  for (const a of acoes) {
+    expect(a.height, `botão "${a.nome}" com altura ${a.height}`).toBeGreaterThanOrEqual(44);
+    expect(a.width, `botão "${a.nome}" com largura ${a.width}`).toBeGreaterThanOrEqual(44);
+  }
 }
 
 test.describe.configure({ mode: "serial" });

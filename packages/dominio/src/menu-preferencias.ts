@@ -30,14 +30,15 @@ export async function preferenciasDoMenu(db: Banco, usuarioId: number): Promise<
   return { favoritos: doCatalogo(linha.favoritos), escondidos: doCatalogo(linha.escondidos), visitados: doCatalogo(linha.visitados) };
 }
 
-function conferirSessao(ator: Ator | null): asserts ator is Ator {
+/** Sessão aberta e segundo fator em dia (a rota confere antes de ler o corpo). */
+export function conferirSessaoDoMenu(ator: Ator | null): asserts ator is Ator {
   if (!ator?.sessaoId) throw new ErroDeRegra("nao_autenticado", "Entre com seu usuário para continuar.");
   if (ator.segundoFator === "pendente") throw new ErroDeRegra("segundo_fator", "Confirme o código do aplicativo autenticador.");
 }
 
 /** A pessoa lê as próprias preferências do menu (qualquer cargo; só precisa estar dentro). */
 export async function verPreferenciasDoMenu(db: Banco, ator: Ator | null): Promise<PreferenciasDoMenu> {
-  conferirSessao(ator);
+  conferirSessaoDoMenu(ator);
   return preferenciasDoMenu(db, ator.usuarioId);
 }
 
@@ -81,7 +82,7 @@ export function aplicarMudancaNoMenu(antes: PreferenciasDoMenu, m: MudancaNoMenu
  * mudanças quase juntas não se apagam. Estrela e esconder ficam na auditoria; a visita não (só navegação).
  */
 export async function mudarPreferenciasDoMenu(db: Banco, ator: Ator | null, dados: unknown): Promise<PreferenciasDoMenu> {
-  conferirSessao(ator);
+  conferirSessaoDoMenu(ator);
   const lido = esquema.safeParse(dados);
   if (!lido.success) throw new ErroDeRegra("dados_invalidos", "Escolha um item do menu para marcar, esconder ou abrir.");
   const m = lido.data;
@@ -95,10 +96,17 @@ export async function mudarPreferenciasDoMenu(db: Banco, ator: Ator | null, dado
       .executeTakeFirstOrThrow();
     const antes: PreferenciasDoMenu = { favoritos: doCatalogo(linha.favoritos), escondidos: doCatalogo(linha.escondidos), visitados: doCatalogo(linha.visitados) };
     const depois = aplicarMudancaNoMenu(antes, m);
-    if (depois !== antes) {
+    // Compara o conteúdo: marcar o que já está marcado (ou tirar o que não está) não grava nem audita.
+    if (JSON.stringify(depois) !== JSON.stringify(antes)) {
       await t.updateTable("menu_preferencia").set({ ...depois, atualizado_em: sql`now()` }).where("usuario_id", "=", ator.usuarioId).execute();
       if (!("visitou" in m))
-        await auditar(t, { usuarioId: ator.usuarioId, acao: "menu.preferencias", resultado: "permitido", detalhes: { mudanca: m }, ip: ator.ip });
+        await auditar(t, {
+          usuarioId: ator.usuarioId,
+          acao: "menu.preferencias",
+          resultado: "permitido",
+          detalhes: { mudanca: m, de: { favoritos: antes.favoritos, escondidos: antes.escondidos }, para: { favoritos: depois.favoritos, escondidos: depois.escondidos } },
+          ip: ator.ip,
+        });
     }
     return depois;
   });

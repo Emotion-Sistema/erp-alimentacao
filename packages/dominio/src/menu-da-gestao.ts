@@ -150,9 +150,12 @@ export function menuAgrupadoDoCargo(cargoAtivo: string | null | undefined): Grup
   return GRUPOS_DO_MENU.map((g) => ({ ...g, itens: g.itens.filter((i) => podeVerItemDoMenu(cargoAtivo, i)) })).filter((g) => g.itens.length > 0);
 }
 
+/** ★ sem favorito, por cargo: o supervisor lança pedido pelo celular e não perde o "Novo pedido" (revisão da parte 1). */
+const ESTRELA_DO_CARGO: Partial<Record<Cargo, string>> = { supervisor: "/atendimento/novo-pedido" };
+
 /**
- * Atalho ★ da barra de baixo do celular: o primeiro favorito que a pessoa pode ver; sem favorito, o
- * Estoque (o da cozinha; se o cargo não cuida dela, o do salão). Nenhum dos dois: sem atalho.
+ * Atalho ★ da barra de baixo do celular: o primeiro favorito que a pessoa pode ver; sem favorito, o do
+ * cargo (supervisor: Novo pedido) ou o Estoque (o da cozinha; se o cargo não cuida dela, o do salão).
  */
 export function atalhoDaEstrela(cargoAtivo: string | null | undefined, favoritos: readonly string[]): ItemDoMenuAgrupado | undefined {
   const visivel = (c: string) => ITENS_DO_MENU_AGRUPADO.find((i) => i.caminho === c && podeVerItemDoMenu(cargoAtivo, i));
@@ -160,5 +163,6 @@ export function atalhoDaEstrela(cargoAtivo: string | null | undefined, favoritos
     const item = visivel(f);
     if (item) return item;
   }
-  return visivel("/estoque") ?? visivel("/estoque/salao");
+  const doCargo = cargoAtivo ? ESTRELA_DO_CARGO[cargoAtivo as Cargo] : undefined;
+  return (doCargo ? visivel(doCargo) : undefined) ?? visivel("/estoque") ?? visivel("/estoque/salao");
 }

@@ -160,3 +160,11 @@ test("celular: barra de baixo fixa com Hoje, Alertas, Buscar, ★ e Mais; Mais a
   await semEstouroDeLargura(page);
   zerarMenu("gerente");
 });
+
+test("celular: o supervisor, sem favorito, tem o Novo pedido no ★", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  zerarMenu("supervisor");
+  await entrar(page, "supervisor");
+  await expect(page.getByTestId("barra-estrela")).toHaveAttribute("href", "/atendimento/novo-pedido");
+  await expect(page.getByTestId("barra-estrela")).toHaveText("Novo pedido");
+});

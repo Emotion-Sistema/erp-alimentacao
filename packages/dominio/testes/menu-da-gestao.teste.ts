@@ -92,9 +92,10 @@ describe("menu agrupado (decisão 0042)", () => {
     expect(menuAgrupadoDoCargo("supervisor").map((g) => g.nome)).not.toContain("Relatórios");
   });
 
-  it("atalho ★: o primeiro favorito que o cargo vê; sem favorito, o Estoque (o do salão para quem só cuida dele)", () => {
+  it("atalho ★: o primeiro favorito que o cargo vê; sem favorito, o Estoque (o supervisor fica com o Novo pedido)", () => {
     expect(atalhoDaEstrela("gerente", [])?.caminho).toBe("/estoque");
-    expect(atalhoDaEstrela("supervisor", [])?.caminho).toBe("/estoque/salao");
+    expect(atalhoDaEstrela("dono", [])?.caminho).toBe("/estoque");
+    expect(atalhoDaEstrela("supervisor", [])?.caminho).toBe("/atendimento/novo-pedido");
     expect(atalhoDaEstrela("gerente", ["/cadastros/produtos", "/cofre"])?.caminho).toBe("/cadastros/produtos");
     // Favorito que o cargo ativo não vê (a pessoa tem outro cargo) não vira atalho.
     expect(atalhoDaEstrela("supervisor", ["/auditoria", "/turnos", "/funcionarios"])?.caminho).toBe("/funcionarios");

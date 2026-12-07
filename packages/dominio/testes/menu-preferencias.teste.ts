@@ -75,6 +75,28 @@ describe("preferências do menu (decisão 0042)", () => {
     ]);
   });
 
+  it("mudança que não muda nada não grava nem vai para a auditoria; a que muda guarda o antes e o depois", async () => {
+    const p = await pessoaDentro();
+    const regs = () => db.selectFrom("auditoria").select("detalhes").where("usuario_id", "=", p.id).where("acao", "=", "menu.preferencias").orderBy("id").execute();
+    const gravadoEm = async () => (await db.selectFrom("menu_preferencia").select("atualizado_em").where("usuario_id", "=", p.id).executeTakeFirstOrThrow()).atualizado_em;
+    // Tirar a estrela de quem não tem e mostrar o que não está escondido: nada muda.
+    await mudarPreferenciasDoMenu(db, p.ator, { favorito: "/cofre", marcar: false });
+    const primeira = await gravadoEm();
+    await new Promise((r) => setTimeout(r, 20));
+    await mudarPreferenciasDoMenu(db, p.ator, { esconder: "/turnos", escondido: false });
+    expect(await regs()).toEqual([]);
+    expect(await gravadoEm()).toEqual(primeira);
+    // Esconder e marcar duas vezes: um registro por mudança de verdade, com o antes e o depois.
+    await mudarPreferenciasDoMenu(db, p.ator, { esconder: "/turnos", escondido: true });
+    await mudarPreferenciasDoMenu(db, p.ator, { esconder: "/turnos", escondido: true });
+    await mudarPreferenciasDoMenu(db, p.ator, { favorito: "/cofre", marcar: true });
+    await mudarPreferenciasDoMenu(db, p.ator, { favorito: "/cofre", marcar: true });
+    expect((await regs()).map((r) => [r.detalhes.de, r.detalhes.para])).toEqual([
+      [{ favoritos: [], escondidos: [] }, { favoritos: [], escondidos: ["/turnos"] }],
+      [{ favoritos: [], escondidos: ["/turnos"] }, { favoritos: ["/cofre"], escondidos: ["/turnos"] }],
+    ]);
+  });
+
   it("os 3 visitados por último, o mais recente primeiro, sem repetir; a visita não vai para a auditoria", async () => {
     const p = await pessoaDentro();
     for (const c of ["/cadastros/produtos", "/cofre", "/turnos", "/cofre", "/auditoria", "/auditoria"]) await mudarPreferenciasDoMenu(db, p.ator, { visitou: c });

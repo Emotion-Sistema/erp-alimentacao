@@ -116,6 +116,7 @@ import {
   mudarPreferencias,
   verPreferenciasDoMenu,
   mudarPreferenciasDoMenu,
+  conferirSessaoDoMenu,
   numerarMesas,
   conferirPlanilha,
   exigir,
@@ -268,7 +269,12 @@ export const mudarMinhasPreferencias = seguro(async (req) => json(await mudarPre
  * próprias (o servidor usa o usuário da sessão; o corpo nunca diz de quem é).
  */
 export const verMeuMenu = seguro(async (req) => json(await verPreferenciasDoMenu(obterBanco(), await ator(req))));
-export const mudarMeuMenu = seguro(async (req) => json(await mudarPreferenciasDoMenu(obterBanco(), await ator(req), await corpoJson(req))));
+export const mudarMeuMenu = seguro(async (req) => {
+  // Confere quem está dentro antes de ler o corpo; o corpo é pequeno (uma mudança por vez).
+  const a = await ator(req);
+  conferirSessaoDoMenu(a);
+  return json(await mudarPreferenciasDoMenu(obterBanco(), a, await corpoJsonLimitado(req, 2 * 1024, "Escolha um item do menu para marcar, esconder ou abrir.")));
+});
 /** Supervisor e acima escolhem o número das mesas (25/11/2026). Corpo: { numeros: { codigo: número } }. */
 export const gravarNumerosDasMesas = seguro(async (req) => json(await numerarMesas(obterBanco(), await ator(req), await corpoJson(req))));
 export const trocarCargo = seguro(async (req) => json(resumo(await trocarCargoAtivo(obterBanco(), await ator(req), await corpoJson(req)))));
