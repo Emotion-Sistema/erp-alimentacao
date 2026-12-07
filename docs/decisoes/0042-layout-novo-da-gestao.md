@@ -1,7 +1,7 @@
 # 0042: layout novo da gestão (menu agrupado, tela Hoje e 4 modelos de tela)
 
 - Data: 07/12/2026
-- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas; parte 8 construída em 07/12/2026; parte 9 construída em 07/12/2026; parte 10 construída em 07/12/2026, em revisão, sem o lucro bruto e a margem, que esperam a regra do custo; parte 11a, os cadastros, construída em 07/12/2026, em revisão)
+- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas; parte 8 construída em 07/12/2026; parte 9 construída em 07/12/2026; parte 10 construída em 07/12/2026, em revisão, sem o lucro bruto e a margem, que esperam a regra do custo; parte 11a, os cadastros, construída em 07/12/2026, em revisão; parte 12a, os aplicativos do caixa e do motoboy, construída em 07/12/2026, em revisão)
 - Assunto da sessão: layout novo da gestão (frente `cerebro/frentes/layout-gestao/`)
 - Altera: decisão 0028 (visual Balcão). **A identidade fica; a organização muda.** Também cumpre o
   item 8 da decisão 0041 ("cada sócio pode esconder do menu o que não usa").
@@ -1167,4 +1167,104 @@ sendo desativar.
 - **Importar planilha como gaveta aberta de Produtos e Ingredientes** (em vez da página própria): hoje é a página de sempre, com o
   resumo e o Gravar à direita. Abrir por cima da lista seria só layout, mas muda o caminho que o responsável já conhece.
 - **Categorias com a contagem de produtos** (quantos produtos em cada uma): seria uma leitura a mais da lista de produtos na tela.
+
+## Parte 12a: os aplicativos de função do caixa e do motoboy (07/12/2026)
+A parte 12 (aplicativos de função no visual novo e a conferência final) foi dividida em duas: **12a, o caixa e o motoboy**
+(esta) e **12b, o atendente, a produção, a estação, a entrada, o segundo fator e a conferência das 54** (depois). Telas:
+Início do turno (`/caixa`), Receber (`/caixa/receber`), Mapa de mesas do caixa (`/caixa/mesas`), Motoboys (`/caixa/motoboys`),
+Conta do funcionário (`/caixa/funcionario`) e Minhas entregas (`/entregas`). **Só o layout mudou.** Nenhuma rota, corpo, ação da
+matriz, permissão, migração ou regra de dinheiro mudou: as mesmas chamadas, com as mesmas chaves de repetição. Só o caixa marca
+Pago; a contagem do fechamento continua cega; o operador continua sem ver o fundo e o valor das sangrias depois de abrir.
+**O menu continua o simples do aplicativo de função** (decisão 0012): o trilho no computador e no tablet e a barra de baixo no
+celular, com os mesmos itens.
+
+### O que foi decidido na construção (hipóteses reversíveis)
+1. **A identidade da parte 1 nos aplicativos de função:** topo com o título (h1 para o leitor de tela) e a frase; um laranja só
+   por área (com uma gaveta aberta, o forte é o dela e o da tela vira claro); situações com `SeloDeSituacao` e a palavra;
+   gaveta à direita (`lp-gaveta`; no celular, folha de baixo) com o forte no rodapé fixo; carregando com o esqueleto e erro com
+   "Tentar de novo" (`EstadoDaLista`); a ajuda dos campos das gavetas no "?" (`AjudaRecolhida`). Peças comuns usadas sem mudar o
+   que fazem: `EstadoDaLista`, `AbasDeVisoes`, `BarraDaLista`, `BuscaDaLista`, `TabelaPadrao`, `CartoesDaLista`, `CartaoQueAbre`,
+   `achaNaBusca`, `ordenarLinhas`, `usarCelular`, `NumerosDoPainel`/`NumeroDoPainel` e a `JanelaModal`. Nenhuma peça comum mudou.
+2. **Início do turno, caixa fechado:** os 3 passos (Terminal, Lista do início do turno e Fundo de troco) em blocos numerados à
+   esquerda e o **resumo fixo** à direita ("Para abrir o caixa": o terminal escolhido ou "Falta escolher", a lista "2 de 3
+   conferidos" ou "Conferida" e o fundo contado, que é só a soma do que a pessoa digitou), com o **"Abrir o caixa"** (o forte),
+   como a importação e a ficha. Até 60rem o resumo desce para depois dos passos. As conferências de antes (terminal, lista,
+   números inteiros, motivo quando o servidor pede) continuam no envio e no servidor.
+3. **Início do turno, caixa aberto:** selo **"Aberto"** (e **"Gaveta cheia"**, junto do aviso de sempre), os números do turno em
+   cartões (terminal, aberto às, quantas sangrias e quantos suprimentos; **nenhum valor**) e os botões no alto: Suprimento,
+   Sangria e o forte, **Fechar o caixa**. No celular os botões ficam à vista (dois em cima, o forte embaixo; a lista padrão esconde
+   os botões do topo no celular, aqui não). As sangrias e os suprimentos viraram a tabela da lista padrão (no celular, cartões),
+   com o motivo, quem autorizou e a hora, sem valor. Sangria, suprimento e **fechar às cegas** abrem na gaveta, com Cancelar e o
+   forte no rodapé ("Lançar sangria", "Fechar o caixa"); o "Pedir ao gerente pelo celular" e a senha de quem está ao lado
+   continuam no corpo, iguais.
+4. **Receber:** os chips de antes viraram as **visões com a contagem** (Esperando pagamento, a inicial; Em atendimento; Pagas;
+   Todas), a busca ficou **sem acento** (e continua achando pelo número do pedido), e a lista virou a tabela (no celular,
+   cartões) com conta, situação (selo com a palavra; a cor segue a espera como antes: até 10 min azul, de 10 a 20 âmbar, 20 ou
+   mais vermelho; a paga verde), esperando, total, **falta pagar** e o botão Receber (ou Ver, na paga). Só a conta que espera há
+   mais tempo tem o botão forte (na visão "Esperando pagamento", na ordem do servidor), como o "Precisa de você" da tela Hoje.
+   A ordem padrão é a do servidor; as colunas ordenam ao toque.
+5. **A conta na gaveta:** no alto o nome e o selo ("Falta pagar" ou "Paga"); a conta em linhas com o **"Falta pagar" em
+   destaque**; "Quem paga" e "Pagamentos" (o estornado com o selo cinza "Estornado"); Desconto ou cortesia e Dividir a conta como
+   botões claros no corpo; o **troco num quadro** com o número grande. O botão forte de cada passo fica no **rodapé fixo**
+   (Receber, Dividir, Aplicar, Estornar, Marcar Pago da conta zerada), com Voltar ao lado nos passos de desconto, divisão e
+   estorno; conta paga, o rodapé some. O botão do rodapé leva `form=` (o formulário continua o mesmo, no corpo).
+6. **Conta do funcionário:** a busca num bloco e a conta noutro (o nome, "deve R$ X" e o selo **"Deve"** ou **"Em dia"**, o
+   extrato e o receber). Antes de achar uma conta com saldo, o forte é o "Ver a conta"; com ela, o "Receber". As **quitações deste
+   caixa** ganharam a contagem e o selo "Estornada"; o **estorno da quitação** saiu do formulário dentro da lista e abre na
+   gaveta (motivo e a senha de quem autoriza, com "Estornar a quitação" no rodapé). O extrato (`ExtratoDaConta`, que Minha conta
+   também usa) não mudou.
+7. **Mapa de mesas do caixa:** o mapa é o mesmo do Atendimento (`mesas/MapaDeMesas.tsx`) e já seguia o protótipo. Ganhou o aviso
+   "Carregando a situação das mesas..." até a primeira leitura (antes, por um instante, todas apareciam livres) e o erro com
+   "Tentar de novo". **Vale também para `/atendimento`** (parte 12b): a 12b deve manter isso.
+8. **Motoboys e Minhas entregas:** as duas telas **ainda não existem** (são a página provisória do catálogo, etapas E18 e E29).
+   Ganharam o topo de sempre e um aviso com o selo **"Em construção"**, a etapa e o que a tela vai fazer, no lugar do cartão
+   antigo (`pagina-do-item.tsx`, usada só por elas).
+9. **Bloqueio por inatividade:** o mesmo comportamento (camada sobre a tela, Esc e o voltar não tiram, recarregar não tira, a
+   senha do próprio operador); o formulário ganhou o cartão e o botão "Desbloquear" na largura toda.
+10. **A contagem por cédula e moeda** (`ContagemDeDinheiro`, também na contagem surpresa dos Fechamentos e na recontagem do Cofre)
+    ganhou só acabamento no `caixa.css` (números alinhados à direita, o total maior, a largura toda no celular). Nenhum valor novo
+    aparece: continua a soma do que a pessoa digita.
+
+### O que mudou de lugar (nenhum comportamento saiu)
+- Início do turno: "Abrir o caixa" foi para o resumo à direita (no celular, depois dos passos); Suprimento, Sangria e Fechar o
+  caixa foram para o alto, ao lado do título; "Lançar sangria/suprimento" e "Fechar o caixa" da gaveta foram para o rodapé fixo.
+- Receber: os filtros em chips viraram abas; a conta ganhou o rodapé com o forte; Desconto e Dividir subiram para logo depois da
+  conta (antes ficavam ao lado do Receber, no fim); "Mostrar todos os exemplos" saiu da gaveta da conta (a ajuda de cada campo
+  ficou no "?").
+- Conta do funcionário: o estorno da quitação saiu da lista para a gaveta.
+- Atalhos de teclado, leitura das cédulas, impressão e sons: o caixa não tinha atalho próprio além do Enter em "Acrescentar
+  pessoa" (continua), nem impressão (a do QR da mesa, no Mapa de mesas, continua para quem numera as mesas) nem som; a vibração da
+  barra de baixo é da casca e não mudou. A contagem por cédula é a mesma. Os avisos (sucesso e erro) continuam, agora com
+  `role="status"` nos de sucesso.
+
+### Critério de aceite e evidência (parte 12a)
+- Teste de tela novo `apps-caixa-12a.spec.ts`: o **turno inteiro** no tablet (abrir com o resumo e um laranja só, caixa aberto com
+  o selo e sem valor, sangria na gaveta com o forte no rodapé, **receber com pagamento misto** (Pix de R$ 5,00 e o resto em
+  dinheiro) **e troco** conferido pela conta, a conta passa para "Pagas", e **fechar às cegas** sem esperado na tela); o
+  **celular** (os botões do caixa à vista, a barra de baixo do aplicativo, a sangria em folha de baixo, Receber em cartões e o
+  rodapé fixo com alvos de 48 px); **carregando e erro com "Tentar de novo"** no Início do turno e no Receber; a conta do
+  funcionário (o forte muda, "Deve" e "Em dia", o estorno da quitação na gaveta); **permissões**: gerente, supervisor, atendente e
+  motoboy recusados nas três telas do caixa, sem os itens no menu, e a API respondendo 403 (`/api/caixa`, `/api/caixa/contas`,
+  abrir, movimento, receber, fechar, quitar e quitações); o motoboy só com "Minhas entregas" (celular e tablet) e recusado em
+  Motoboys; o caixa recusado em Minhas entregas.
+- `caixa.spec.ts` (o de antes, todo verde): só um ajuste, que era uma corrida do próprio teste: ele conferia se o servidor pedia o
+  motivo do fundo antes de a resposta chegar; agora espera "caixa aberto" ou o campo do motivo.
+- Mais `cascas`, `cargos`, `abas-prototipo` (mesas do caixa e do atendente) e a suíte inteira.
+- Fotos antes e depois (1440, 1280 e 390; claro e escuro; caixa fechado e aberto, sangria e fechamento abertos, Receber com a
+  conta e o troco, mesas, conta do funcionário, Motoboys e Minhas entregas): `FOTOS_LAYOUT=<pasta> pnpm teste:tela
+  fotos-parte-12a.spec.ts`, e a página `scripts/comparar-telas.ts`.
+
+### Pendências da parte 12a (para o responsável decidir)
+- **"O motoboy só vê as entregas dele"** ainda não dá para conferir na tela: Minhas entregas (E29) e Motoboys (E18) não existem;
+  hoje a regra é só a da matriz (`entregas.proprias` só para o motoboy; o caixa e os outros cargos são recusados). Quando a E29
+  chegar, a lista dele precisa vir filtrada pelo servidor.
+- **O resumo do Receber com o total esperando** (ex.: "3 contas, R$ 120,00 a receber"): seria uma conta a mais na tela ou uma
+  leitura nova no servidor; não entrou.
+- **Gaveta cheia:** hoje é o aviso e o selo. Um botão "Fazer a sangria" dentro do aviso seria só atalho, mas repetiria o botão
+  Sangria do alto.
+- **Contagem em duas colunas no computador** (cédulas ao lado das moedas, para caber sem rolar): mexe na `ContagemDeDinheiro`,
+  que o Cofre e a contagem surpresa também usam; ficou para a conferência da 12b.
+- **Senha local dos papéis do site nos testes em paralelo:** cada cópia do repositório sorteia a própria senha local do
+  `erp_site` (`.env.site`), e o papel é um só no PostgreSQL; duas suítes de tela rodando ao mesmo tempo em cópias diferentes
+  trocam a senha uma da outra (o site cai para a vitrine guardada). Não é desta parte, mas apareceu aqui.
 

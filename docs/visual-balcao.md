@@ -83,6 +83,11 @@ rota já muda só o "ativo" (categorias, adicionais e embalagens); quem só vê 
 Salvar), quando ela tem algo que a lista não mostra (o horário da categoria). Gaveta com abas cujo conteúdo grava na hora (ex.:
 Embalagens e Alergênicos do ingrediente, Horário da categoria): o "Salvar" do rodapé só aparece na aba do formulário.
 A tela de importar é o modelo gaveta (passos à esquerda, resumo fixo com o botão forte à direita): `cadastros/importar/`.
+Parte 12a (aplicativos de função do caixa e do motoboy): o **menu simples** continua (trilho e barra de baixo), mas a tela segue a
+identidade nova com as mesmas peças. Tela de operação rápida: os botões do topo **à vista também no celular** (a `lp-topo__acoes`
+some no celular; use uma barra própria, ex.: `.cx-acoes`), passos numerados com o **resumo fixo e o forte** à direita (Início do
+turno), lista padrão com a primeira linha urgente como o único forte (Receber) e a gaveta com o **forte de cada passo no rodapé**
+(um portal para o rodapé, com `form=` no botão: `caixa/receber/JanelaDaConta.tsx`). Estilo em `caixa/caixa.css` (prefixo `cx-`).
 
 | Peça | Para quê | Principais props |
 |---|---|---|
