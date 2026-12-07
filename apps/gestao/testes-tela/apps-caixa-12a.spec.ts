@@ -382,7 +382,8 @@ test("contagem surpresa e recontagem do Cofre continuam cegas com o acabamento n
   // O acabamento novo vale aqui (números à direita), e nada do esperado aparece antes de gravar.
   expect(await surpresa.getByTestId("surpresa-5000").evaluate((e) => getComputedStyle(e).textAlign)).toBe("right");
   await expect(surpresa.getByTestId("surpresa-total")).toHaveText("R$ 0,00");
-  await expect(surpresa).not.toContainText(/esperado|deveria/i);
+  // A frase "O esperado só aparece depois de gravar" fica; nenhum valor esperado aparece.
+  await expect(surpresa).not.toContainText(/esperado:? (de )?R\$|deveria haver R\$/i);
   await expect(surpresa.locator(".janela__cabeca")).not.toContainText("R$");
   await page.keyboard.press("Escape");
   await expect(surpresa).toBeHidden();
