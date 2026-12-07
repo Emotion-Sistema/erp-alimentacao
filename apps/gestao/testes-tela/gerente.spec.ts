@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import {
   abrirConta,
   aguardarInicio,
@@ -9,15 +9,28 @@ import {
 
 test.use({ viewport: { width: 390, height: 844 } });
 
+/** Abre a gaveta da pessoa (decisão 0042, parte 9) e vai à aba pedida. */
+async function abrirPessoa(page: Page, login: string, nome: string, aba?: "Dados" | "Cargos" | "Acesso") {
+  await page.getByTestId(`linha-${login}`).getByRole("button", { name: `Abrir ${nome}` }).click();
+  const gaveta = page.getByTestId("gaveta-da-pessoa");
+  await expect(gaveta).toBeVisible();
+  if (aba) await gaveta.getByRole("tab", { name: aba }).click();
+  return gaveta;
+}
+
 test("gerente cria um atendente, mas não consegue dar cargo de financeiro", async ({
   page,
 }) => {
   await entrar(page, "gerente");
   await page.goto("/funcionarios");
 
-  // Cadastro abre na gaveta à direita (visual Balcão, decisão 0028).
+  // Cadastro abre na gaveta (no celular, a folha de baixo), pelo "+" flutuante.
   await page.getByRole("button", { name: "Novo funcionário" }).click();
   await expect(page.getByTestId("janela-funcionario")).toBeVisible();
+  // O gerente só vê os cargos que ele dá (QUEM_ATRIBUI): nada de financeiro, sócio ou administrador.
+  const opcoes = await page.getByLabel("Cargo", { exact: true }).locator("option").allTextContents();
+  expect(opcoes).toContain("Atendente");
+  for (const nao of ["Financeiro", "Sócio investidor", "Sócio gerente", "Administrador", "Gerente"]) expect(opcoes).not.toContain(nao);
   await page.getByLabel("Nome", { exact: true }).fill("Ana Atendente");
   await page.getByLabel("Usuário (para entrar)").fill("ana.atendente");
   await page.getByLabel("Senha inicial").fill("uma-senha-longa-123");
@@ -26,32 +39,28 @@ test("gerente cria um atendente, mas não consegue dar cargo de financeiro", asy
   await expect(page.getByText("Funcionário criado.")).toBeVisible();
   await expect(page.getByTestId("janela-funcionario")).toHaveCount(0);
 
-  // Busca e filtro da barra.
+  // Busca e visões.
   await page.getByRole("searchbox", { name: /Buscar funcionário/ }).fill("ana aten");
   await expect(page.getByTestId("linha-ana.atendente")).toBeVisible();
   await expect(page.locator('[data-testid^="linha-"]')).toHaveCount(1);
-  await page.getByRole("button", { name: /^Desligados/ }).click();
-  await expect(page.getByTestId("nada-na-busca")).toBeVisible();
-  await page.getByRole("button", { name: /^Todos/ }).click();
+  await page.getByRole("tab", { name: /^Desligados/ }).click();
+  await expect(page.getByTestId("lista-vazia")).toBeVisible();
+  await page.getByRole("tab", { name: /^Todos/ }).click();
   await page.getByRole("searchbox", { name: /Buscar funcionário/ }).fill("");
 
   const linha = page.getByTestId("linha-ana.atendente");
   await expect(linha).toContainText("Ana Atendente");
-  await expect(linha.locator('[data-rotulo="Cargos"]')).toHaveText("Atendente");
+  await expect(linha.getByTestId("cargos-da-pessoa")).toHaveText("Atendente");
   await expect(linha).toContainText("Ativo");
+  await expect(linha).toContainText("Nunca entrou");
 
-  await linha.getByText("Gerenciar Ana Atendente").click();
-  await linha
-    .getByLabel("Dar cargo a Ana Atendente")
-    .selectOption("financeiro");
-  await linha.getByRole("button", { name: "Dar cargo", exact: true }).click();
-  await expect(avisoNaTela(page))
-    .toBeVisible()
-    .catch(() => undefined);
-  await expect(page.getByText(/não pode/i)).toBeVisible();
-  await expect(linha.locator('[data-rotulo="Cargos"]')).not.toContainText(
-    "Financeiro",
-  );
+  // Na gaveta, "Dar cargo" também só oferece o que o gerente dá.
+  const gaveta = await abrirPessoa(page, "ana.atendente", "Ana Atendente", "Cargos");
+  const dar = await gaveta.getByLabel("Dar cargo a Ana Atendente").locator("option").allTextContents();
+  expect(dar).toContain("Caixa");
+  expect(dar).not.toContain("Financeiro");
+  expect(dar).not.toContain("Atendente"); // já tem
+  await expect(gaveta.getByTestId("cargos-na-gaveta")).toHaveText(/^Atendente/);
   await semEstouroDeLargura(page);
 });
 
@@ -60,35 +69,27 @@ test("código pessoal só para a cozinha: recusa e depois certo, com segundo car
 }) => {
   await entrar(page, "gerente");
   await page.goto("/funcionarios");
-  const linha = page.getByTestId("linha-ana.atendente");
-  await linha.getByText("Gerenciar Ana Atendente").click();
-  await linha.getByLabel("Código de 4 números de Ana Atendente").fill("2580");
-  await linha.getByRole("button", { name: "Definir código" }).click();
+  const gaveta = await abrirPessoa(page, "ana.atendente", "Ana Atendente", "Acesso");
+  await gaveta.getByLabel("Código de 4 números de Ana Atendente").fill("2580");
+  await gaveta.getByRole("button", { name: "Definir código" }).click();
   await expect(
-    page.getByText("Só quem trabalha na cozinha usa código pessoal."),
+    gaveta.getByText("Só quem trabalha na cozinha usa código pessoal."),
   ).toBeVisible();
 
-  await linha
-    .getByLabel("Dar cargo a Ana Atendente")
-    .selectOption("cozinheira");
-  await linha.getByRole("button", { name: "Dar cargo", exact: true }).click();
-  await expect(page.getByText("Cargo dado.")).toBeVisible();
-  await expect(
-    page.getByTestId("linha-ana.atendente").locator('[data-rotulo="Cargos"]'),
-  ).toHaveText("Atendente Cozinheira");
+  await gaveta.getByRole("tab", { name: "Cargos" }).click();
+  await gaveta.getByLabel("Dar cargo a Ana Atendente").selectOption("cozinheira");
+  await gaveta.getByRole("button", { name: "Dar cargo", exact: true }).click();
+  await expect(gaveta.getByText("Cargo dado.")).toBeVisible();
+  await expect(gaveta.getByTestId("cargos-na-gaveta")).toContainText("Cozinheira");
+  await expect(gaveta.getByTestId("cargos-na-gaveta")).toContainText("Atendente");
 
-  await page
-    .getByTestId("linha-ana.atendente")
-    .getByLabel("Código de 4 números de Ana Atendente")
-    .fill("2580");
-  await page
-    .getByTestId("linha-ana.atendente")
-    .getByRole("button", { name: "Definir código" })
-    .click();
-  await expect(page.getByText("Código definido.")).toBeVisible();
-  await expect(page.getByTestId("linha-ana.atendente")).toContainText(
-    "Definido",
-  );
+  await gaveta.getByRole("tab", { name: "Acesso" }).click();
+  await gaveta.getByLabel("Código de 4 números de Ana Atendente").fill("2580");
+  await gaveta.getByRole("button", { name: "Definir código" }).click();
+  await expect(gaveta.getByText("Código definido.")).toBeVisible();
+  await expect(gaveta.getByRole("tabpanel")).toContainText("Definido");
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+  await expect(page.getByTestId("linha-ana.atendente").getByTestId("cargos-da-pessoa")).toContainText("Cozinheira");
 });
 
 test("quem tem dois cargos vê o cargo ativo e troca de cargo", async ({
@@ -124,26 +125,26 @@ test("quem tem dois cargos vê o cargo ativo e troca de cargo", async ({
   await semEstouroDeLargura(page);
 });
 
-test("gerente desliga com confirmação", async ({ page }) => {
+test("gerente desliga com confirmação (nada é apagado: a pessoa fica como Desligado)", async ({ page }) => {
   await entrar(page, "gerente");
   await page.goto("/funcionarios");
-  await page
-    .getByTestId("linha-ana.atendente")
-    .getByText("Gerenciar Ana Atendente")
-    .click();
-  await page
-    .getByTestId("linha-ana.atendente")
-    .getByRole("button", { name: "Desligar" })
-    .click();
+  const gaveta = await abrirPessoa(page, "ana.atendente", "Ana Atendente");
+  await gaveta.getByRole("button", { name: "Desligar" }).click();
   await expect(
-    page.getByText("Desligar corta o acesso na hora. Confirmar?"),
+    gaveta.getByText("Desligar corta o acesso na hora. Confirmar?"),
   ).toBeVisible();
-  await page
+  await gaveta
     .getByRole("button", { name: "Sim, desligar Ana Atendente" })
     .click();
+  await expect(gaveta.getByText("Ana Atendente foi desligado(a).")).toBeVisible();
+  // Desligada: a gaveta fica só para leitura.
+  await expect(gaveta.getByRole("button", { name: "Desligar" })).toHaveCount(0);
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
   await expect(page.getByTestId("linha-ana.atendente")).toContainText(
     "Desligado",
   );
+  await page.getByRole("tab", { name: /^Desligados/ }).click();
+  await expect(page.getByTestId("linha-ana.atendente")).toBeVisible();
 });
 
 test("minha conta: trocar o código mostra a regra e recusa sequência", async ({

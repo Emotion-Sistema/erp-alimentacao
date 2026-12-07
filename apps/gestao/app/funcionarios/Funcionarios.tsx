@@ -511,11 +511,11 @@ function NovoFuncionario({ cargos, agir, aoFechar, aoCriar }: { cargos: Opcao[];
   );
 }
 
-function BotaoCancelar({ texto = "Cancelar" }: { texto?: string }) {
+function BotaoCancelar() {
   const pedirFechar = usarPedirFechar();
   return (
     <Botao variante="secundario" onClick={pedirFechar}>
-      {texto}
+      Cancelar
     </Botao>
   );
 }
@@ -609,16 +609,12 @@ function GavetaDaPessoa({
               Sim, desligar {u.nome}
             </Botao>
           </div>
-        ) : (
-          <>
-            <BotaoCancelar texto="Fechar" />
-            {podeMexer && (
-              <Botao variante="perigo" onClick={() => setConfirmando(true)}>
-                Desligar
-              </Botao>
-            )}
-          </>
-        )
+        ) : podeMexer ? (
+          // O "Fechar" fica no alto da gaveta; aqui só a ação séria, com confirmação.
+          <Botao variante="perigo" onClick={() => setConfirmando(true)}>
+            Desligar
+          </Botao>
+        ) : undefined
       }
       sujo={false}
       aoMexer={() => undefined}

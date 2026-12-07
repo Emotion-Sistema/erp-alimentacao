@@ -1,0 +1,276 @@
+import { expect, test, type Page } from "@playwright/test";
+import { ACOES, CARGOS, NOME_DO_CARGO, PERMISSOES, QUEM_ATRIBUI, type Cargo } from "../../../packages/dominio/src/permissoes";
+import { entrar, semEstouroDeLargura } from "./ajudas";
+
+// Funcionários e cargos (decisão 0042, parte 9; imagens `funcionarios-v1` e `cargos-v1`): lista padrão com visões,
+// busca, chip Cargo, Colunas, ordem, a gaveta da pessoa (Dados, Cargos, Acesso), o celular com cartões e a folha, e a
+// aba Cargos com a tabela "Pode / Não pode". A expectativa da tabela sai de permissoes.ts (PERMISSOES e QUEM_ATRIBUI),
+// nunca de valores escritos aqui. Só dados fictícios da semente.
+
+test.describe.configure({ mode: "serial" });
+test.use({ viewport: { width: 1440, height: 900 } });
+
+const tabela = (page: Page) => page.getByRole("table", { name: "Funcionários" });
+const nomesNaTabela = (page: Page) => tabela(page).locator("tbody .fun-pessoa__nome").allTextContents();
+
+async function abrirFuncionarios(page: Page, endereco = "/funcionarios") {
+  await page.goto(endereco);
+  await expect(page.getByRole("heading", { level: 1, name: "Funcionários" })).toBeAttached();
+}
+
+/** Lê a tabela de cargos da tela: { acao: { "Sócio investidor": "Pode" | "Não pode", ... } }. */
+async function lerTabelaDeCargos(page: Page): Promise<Record<string, Record<string, string>>> {
+  return page.getByTestId("tabela-de-cargos").evaluate((t) => {
+    const cabecas = Array.from(t.querySelectorAll("thead th[data-cargo]")).map((th) => th.textContent!.trim());
+    const r: Record<string, Record<string, string>> = {};
+    for (const tr of Array.from(t.querySelectorAll("tbody tr[data-acao]"))) {
+      const celulas = Array.from(tr.querySelectorAll("td[data-cargo]")).map((td) => td.textContent!.trim());
+      r[tr.getAttribute("data-acao")!] = Object.fromEntries(cabecas.map((c, i) => [c, celulas[i]!]));
+    }
+    return r;
+  });
+}
+const palavra = (sim: boolean) => (sim ? "Pode" : "Não pode");
+
+test("sócio gerente: lista com cargos, situação e último acesso; visões, busca, Cargo, Colunas e ordem", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  await abrirFuncionarios(page);
+  // As colunas da imagem: funcionário, cargos, situação e último acesso.
+  for (const c of ["Funcionário", "Cargos", "Situação", "Último acesso"]) await expect(page.getByRole("columnheader", { name: new RegExp(`^${c}`) })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: /Código da cozinha/ })).toHaveCount(0);
+
+  const eu = page.getByTestId("linha-gerente.geral");
+  await expect(eu.getByTestId("cargos-da-pessoa")).toHaveText("Sócio gerente");
+  await expect(eu.getByTestId("situacao-da-pessoa")).toHaveText("Ativo");
+  // Acabou de entrar: último acesso de hoje.
+  await expect(eu.getByTestId("ultimo-acesso")).toContainText("Hoje");
+  await expect(page.getByTestId("linha-caixa").getByTestId("cargos-da-pessoa")).toHaveText("Caixa");
+
+  // Visões com contagem (Ativos + Desligados = Todos).
+  const visoes = page.getByRole("tablist", { name: "Visões dos funcionários" });
+  const numero = async (nome: string) => Number(await visoes.getByRole("tab", { name: new RegExp(`^${nome}`) }).locator(".lp-contagem").textContent());
+  expect((await numero("Ativos")) + (await numero("Desligados"))).toBe(await numero("Todos"));
+
+  // Busca por nome ou usuário, sem acento.
+  await page.getByRole("searchbox", { name: /Buscar funcionário/ }).fill("AUXILIAR.coz");
+  await expect(page.getByTestId("linha-auxiliar.cozinha")).toBeVisible();
+  await expect(page.getByTestId("linha-caixa")).toHaveCount(0);
+  await page.getByRole("searchbox", { name: /Buscar funcionário/ }).fill("teste cAixa");
+  await expect(page.getByTestId("linha-caixa")).toBeVisible();
+  await expect(page.getByTestId("linha-auxiliar.cozinha")).toHaveCount(0);
+  await page.getByRole("searchbox", { name: /Buscar funcionário/ }).fill("");
+
+  // Chip Cargo.
+  await page.locator(".lp-barra").getByRole("button", { name: /^Cargo/ }).click();
+  await page.getByRole("menuitemradio", { name: "Supervisor", exact: true }).click();
+  await expect(page.locator(".lp-barra").getByRole("button", { name: "Cargo: Supervisor" })).toBeVisible();
+  for (const login of await page.locator('tbody [data-testid^="linha-"]').evaluateAll((ls) => ls.map((l) => l.getAttribute("data-testid")))) {
+    await expect(page.getByTestId(login!).getByTestId("cargos-da-pessoa")).toContainText("Supervisor");
+  }
+  await page.locator(".lp-barra").getByRole("button", { name: /^Cargo/ }).click();
+  await page.getByRole("menuitemradio", { name: "Todos os cargos" }).click();
+
+  // Colunas: o código da cozinha e o segundo fator começam escondidos; ligados, ficam guardados.
+  await page.getByRole("button", { name: "Colunas" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Código da cozinha" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Segundo fator" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("linha-cozinheira")).toContainText("Definido");
+  await expect(eu).toContainText("Configurado");
+  await page.reload();
+  await expect(page.getByRole("columnheader", { name: /Código da cozinha/ })).toBeVisible();
+
+  // Ordem pelo nome: sobe e desce.
+  await page.getByRole("button", { name: /^Funcionário/ }).click();
+  const subindo = await nomesNaTabela(page);
+  const comparavel = (v: string) => v.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+  expect(subindo).toEqual([...subindo].sort((a, b) => comparavel(a).localeCompare(comparavel(b), "pt-BR")));
+  await page.getByRole("button", { name: /^Funcionário/ }).click();
+  expect(await nomesNaTabela(page)).toEqual([...subindo].reverse());
+  await semEstouroDeLargura(page);
+});
+
+test("gaveta da pessoa: abas por teclado, Esc fecha e o foco volta; sócio gerente não mexe no sócio investidor nem em si", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  await abrirFuncionarios(page);
+  // Enter no nome abre a gaveta.
+  const nome = page.getByTestId("linha-caixa").getByRole("button", { name: "Abrir Teste caixa" });
+  await nome.focus();
+  await page.keyboard.press("Enter");
+  const gaveta = page.getByTestId("gaveta-da-pessoa");
+  await expect(gaveta).toBeVisible();
+  await expect(page.getByTestId("linha-caixa")).toHaveAttribute("data-aberta", "true");
+  await expect(gaveta.getByRole("tabpanel")).toContainText("caixa");
+  await expect(gaveta.getByTestId("ultimo-acesso-da-pessoa")).toBeVisible();
+  // Setas trocam de aba.
+  await gaveta.getByRole("tab", { name: "Dados" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(gaveta.getByRole("tab", { name: "Cargos" })).toHaveAttribute("aria-selected", "true");
+  const opcoes = await gaveta.getByLabel("Dar cargo a Teste caixa").locator("option").allTextContents();
+  // Decisão 0041: o sócio gerente dá todos os cargos, menos o de sócio investidor.
+  expect(opcoes).not.toContain("Sócio investidor");
+  expect(opcoes).toContain("Gerente");
+  expect(opcoes).not.toContain("Caixa"); // já tem
+  await page.keyboard.press("ArrowRight");
+  await expect(gaveta.getByRole("tab", { name: "Acesso" })).toHaveAttribute("aria-selected", "true");
+  await expect(gaveta.getByRole("button", { name: "Desligar" })).toBeVisible();
+  // Com a gaveta aberta, o "Novo funcionário" deixa de ser o laranja.
+  await expect(page.getByRole("button", { name: "Novo funcionário" })).not.toHaveClass(/erp-botao--primario/);
+  await page.keyboard.press("Escape");
+  await expect(gaveta).toHaveCount(0);
+  await expect(nome).toBeFocused();
+  await expect(page.getByRole("button", { name: "Novo funcionário" })).toHaveClass(/erp-botao--primario/);
+
+  // Sócio investidor: o sócio gerente só lê (QUEM_ATRIBUI); o servidor recusaria de todo jeito.
+  await page.getByTestId("linha-dono").click();
+  await gaveta.getByRole("tab", { name: "Cargos" }).click();
+  await expect(gaveta.getByText("Seu cargo não mexe nesta pessoa")).toBeVisible();
+  await expect(gaveta.getByRole("button", { name: /^Tirar/ })).toHaveCount(0);
+  await expect(gaveta.getByRole("button", { name: "Desligar" })).toHaveCount(0);
+  await gaveta.getByRole("tab", { name: "Acesso" }).click();
+  await expect(gaveta.getByTestId("segundo-fator-da-pessoa")).toBeVisible();
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+
+  // A própria pessoa: não mexe nos próprios cargos.
+  await page.getByTestId("linha-gerente.geral").click();
+  await gaveta.getByRole("tab", { name: "Cargos" }).click();
+  await expect(gaveta.getByText("Você não muda os seus próprios cargos")).toBeVisible();
+  await expect(gaveta.getByRole("button", { name: "Desligar" })).toHaveCount(0);
+});
+
+test("aba Cargos: a tabela Pode / Não pode é a matriz de permissoes.ts, com o link próprio", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  await abrirFuncionarios(page);
+  await page.getByRole("tab", { name: "Cargos" }).click();
+  await expect(page).toHaveURL(/\?aba=cargos$/);
+  await expect(page.getByRole("heading", { name: "Permissões por cargo" })).toBeVisible();
+  // Na aba Cargos não há "Novo funcionário".
+  await expect(page.getByRole("button", { name: "Novo funcionário" })).toHaveCount(0);
+
+  // Os cabeçalhos são os nomes de exibição, na ordem da matriz.
+  const cabecas = await page.getByTestId("tabela-de-cargos").locator("thead th[data-cargo]").allTextContents();
+  expect(cabecas.map((c) => c.trim())).toEqual(CARGOS.map((c) => NOME_DO_CARGO[c]));
+
+  const lida = await lerTabelaDeCargos(page);
+  // Toda ação da matriz aparece (e nenhuma a mais), cada célula igual a PERMISSOES.
+  expect(Object.keys(lida).filter((k) => !k.startsWith("dar:")).sort()).toEqual([...ACOES].sort());
+  for (const a of ACOES) for (const c of CARGOS) expect(lida[a]![NOME_DO_CARGO[c]], `${NOME_DO_CARGO[c]} / ${a}`).toBe(palavra((PERMISSOES[c] as readonly string[]).includes(a)));
+  // Quem dá cada cargo é o QUEM_ATRIBUI.
+  for (const alvo of CARGOS) for (const c of CARGOS) expect(lida[`dar:${alvo}`]![NOME_DO_CARGO[c]], `${c} dá ${alvo}`).toBe(palavra(QUEM_ATRIBUI[c as Cargo].includes(alvo)));
+
+  // As frases são simples (nada de código interno à vista).
+  const frases = await page.getByTestId("tabela-de-cargos").locator("tbody tr[data-acao] th").allTextContents();
+  for (const f of frases) expect(f).not.toMatch(/[a-z]+[._][a-z]+/);
+  await expect(page.locator('tr[data-acao="pagamento.marcar_pago"] th')).toContainText("Marcar um pedido como pago");
+
+  // Busca na tabela e Colunas (esconder um cargo).
+  await page.getByRole("searchbox", { name: "Buscar o que a pessoa pode fazer" }).fill("marcar pago");
+  await expect(page.locator("tbody tr[data-acao]")).toHaveCount(0);
+  await page.getByRole("searchbox", { name: "Buscar o que a pessoa pode fazer" }).fill("pago");
+  await expect(page.locator("tbody tr[data-acao]")).toHaveCount(1);
+  await page.getByRole("searchbox", { name: "Buscar o que a pessoa pode fazer" }).fill("");
+  await page.getByRole("button", { name: "Colunas" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Motoboy próprio" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("tabela-de-cargos").locator('thead th[data-cargo="motoboy"]')).toHaveCount(0);
+
+  // O link com ?aba=cargos abre direto nela.
+  await abrirFuncionarios(page, "/funcionarios?aba=cargos");
+  await expect(page.getByRole("tab", { name: "Cargos" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("tabela-de-cargos")).toBeVisible();
+  await semEstouroDeLargura(page);
+});
+
+test("supervisor vê a lista e os cargos, mas não cadastra, não dá cargo e não desliga", async ({ page }) => {
+  await entrar(page, "supervisor");
+  await abrirFuncionarios(page);
+  await expect(page.getByTestId("linha-caixa")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Novo funcionário" })).toHaveCount(0);
+  // Não é sócio: não vê a coluna do segundo fator.
+  await page.getByRole("button", { name: "Colunas" }).click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Segundo fator" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByTestId("linha-caixa").click();
+  const gaveta = page.getByTestId("gaveta-da-pessoa");
+  await gaveta.getByRole("tab", { name: "Cargos" }).click();
+  await expect(gaveta.getByRole("button", { name: /^Tirar|^Dar cargo/ })).toHaveCount(0);
+  await expect(gaveta.getByRole("button", { name: "Desligar" })).toHaveCount(0);
+  await gaveta.getByRole("tab", { name: "Acesso" }).click();
+  await expect(gaveta.getByRole("button", { name: "Definir código" })).toHaveCount(0);
+  await expect(gaveta.getByRole("button", { name: "Reiniciar segundo fator" })).toHaveCount(0);
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+  await page.getByRole("tab", { name: "Cargos" }).click();
+  await expect(page.getByTestId("tabela-de-cargos")).toBeVisible();
+});
+
+test("cargo sem permissão é recusado e a página não leva a tabela nem a lista", async ({ page }) => {
+  for (const cargo of ["caixa", "atendente", "cozinheira"]) {
+    await entrar(page, cargo);
+    const resposta = await page.goto("/funcionarios?aba=cargos");
+    await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
+    const html = (await resposta!.text()) + (await page.content());
+    expect(html).not.toContain("pagamento.marcar_pago");
+    expect(html).not.toContain("Permissões por cargo");
+    // A API também recusa.
+    expect((await page.request.get("/api/usuarios")).status()).toBe(403);
+  }
+});
+
+test("o que vai para o navegador: só o resumo da pessoa, sem senha, segredo, IP ou aparelho", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  const lista = page.waitForResponse((r) => r.url().endsWith("/api/usuarios") && r.request().method() === "GET");
+  const resposta = await page.goto("/funcionarios");
+  const corpo = (await (await lista).json()) as Record<string, unknown>[];
+  for (const u of corpo) expect(Object.keys(u).sort()).toEqual(["ativo", "cargos", "codigoBloqueado", "codigoDefinido", "id", "login", "nome", "segundoFatorConfigurado", "ultimoAcesso"]);
+  const html = (await resposta!.text()) + JSON.stringify(corpo);
+  for (const proibido of ["senha_hash", "totp", "codigo_hash", "argon2", "127.0.0.1", "HeadlessChrome"]) expect(html).not.toContain(proibido);
+});
+
+test("estados: carregando e erro com Tentar de novo", async ({ page }) => {
+  await entrar(page, "gerente");
+  let falhar = true;
+  await page.route("**/api/usuarios", async (rota) => {
+    if (falhar) return rota.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ mensagem: "Falha de teste ao carregar." }) });
+    await new Promise((r) => setTimeout(r, 1200));
+    return rota.continue();
+  });
+  await abrirFuncionarios(page);
+  await expect(page.getByTestId("lista-erro")).toContainText("Falha de teste ao carregar.");
+  falhar = false;
+  await page.getByRole("button", { name: "Tentar de novo" }).click();
+  await expect(page.getByTestId("linha-caixa")).toBeVisible();
+  await abrirFuncionarios(page);
+  await expect(page.getByTestId("lista-carregando")).toBeVisible();
+  await expect(page.getByTestId("linha-caixa")).toBeVisible();
+  await page.unroute("**/api/usuarios");
+});
+
+test("celular (390 px): cartões, + flutuante, folha de baixo e a aba Cargos por cargo", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await entrar(page, "gerente");
+  await abrirFuncionarios(page);
+  const cartoes = page.getByRole("list", { name: "Funcionários" });
+  const caixa = cartoes.getByTestId("linha-caixa");
+  await expect(caixa).toContainText("Teste caixa");
+  await expect(caixa.getByTestId("cargos-da-pessoa")).toHaveText("Caixa");
+  await expect(caixa).toContainText("Ativo");
+  await expect(page.getByRole("button", { name: "Novo funcionário" })).toBeVisible(); // o "+"
+  await caixa.getByRole("button", { name: "Abrir Teste caixa" }).click();
+  const gaveta = page.getByTestId("gaveta-da-pessoa");
+  await expect(gaveta).toBeVisible();
+  // Folha de baixo: encostada no pé da tela.
+  const caixaDaGaveta = (await gaveta.boundingBox())!;
+  expect(Math.round(caixaDaGaveta.y + caixaDaGaveta.height)).toBeGreaterThanOrEqual(843);
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+  await semEstouroDeLargura(page);
+
+  await page.getByRole("tab", { name: "Cargos" }).click();
+  const cargos = page.getByRole("tablist", { name: "Cargo" });
+  await cargos.getByRole("tab", { name: "Caixa", exact: true }).click();
+  const lista = page.getByTestId("permissoes-do-cargo");
+  await expect(lista.locator('li[data-acao="pagamento.marcar_pago"]')).toContainText(palavra(PERMISSOES.caixa.includes("pagamento.marcar_pago")));
+  await cargos.getByRole("tab", { name: "Sócio investidor", exact: true }).click();
+  await expect(lista.locator('li[data-acao="pagamento.marcar_pago"]')).toContainText(palavra(PERMISSOES.dono.includes("pagamento.marcar_pago")));
+  await expect(lista.locator('li[data-acao="faturamento.ver"]')).toContainText(palavra(PERMISSOES.dono.includes("faturamento.ver")));
+  await semEstouroDeLargura(page);
+});
