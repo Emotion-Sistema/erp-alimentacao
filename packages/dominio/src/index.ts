@@ -77,5 +77,6 @@ export * from "./caixa-fechamento";
 export * from "./caixa-autorizacao";
 export * from "./caixa-vigia";
 export * from "./painel-hoje";
+export * from "./relatorio-vendas";
 export * from "./central-de-alertas";
 export * from "./busca-geral";

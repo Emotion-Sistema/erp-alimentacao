@@ -22,6 +22,7 @@
     "./caixa": "./src/caixa-comum.ts",
     "./empresas": "./src/empresas-comum.ts",
     "./painel": "./src/painel-hoje-comum.ts",
+    "./relatorio-vendas": "./src/relatorio-vendas-comum.ts",
     "./alertas": "./src/central-de-alertas-comum.ts",
     "./busca": "./src/busca-geral-comum.ts",
     "./reposicao": "./src/reposicao-comum.ts",
