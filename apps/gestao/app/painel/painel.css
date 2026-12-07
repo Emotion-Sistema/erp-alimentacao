@@ -3,7 +3,8 @@
  * Números em cartões com a comparação, filtro de período em pílulas, linha e barras simples.
  * Um só laranja forte por tela: o botão principal (a linha do gráfico usa --grafico-atual).
  * ========================================================================================== */
-.pn { display: grid; gap: var(--espaco-4); }
+.pn { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-4); }
+.pn > * { min-width: 0; }
 .pn-so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pn-icone { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -14,7 +15,7 @@
 .pn__intervalo { font-size: 0.9375rem; color: var(--cor-texto-suave); font-variant-numeric: tabular-nums; }
 .casca .pn__titulo .hor-tela__intro { flex-basis: 100%; margin: 0; }
 .pn__botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
-.pn__filtros { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-3); }
+.pn__filtros { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-3); }
 .pn-comparar { display: inline-flex; align-items: center; gap: var(--espaco-2); font-size: 0.875rem; font-weight: var(--peso-forte); }
 
 .pn-periodos { display: flex; gap: 2px; padding: 4px; border-radius: 12px; background: var(--cor-superficie); max-width: 100%; overflow-x: auto; scrollbar-width: none; }
@@ -57,7 +58,7 @@
 }
 .pn-bloco__mais:hover { color: var(--cor-texto); background: var(--cor-superficie); }
 .pn-bloco__mais:focus-visible { outline: none; box-shadow: var(--anel-foco); }
-.pn__meio { display: grid; gap: var(--espaco-4); align-items: stretch; }
+.pn__meio { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-4); align-items: stretch; }
 @media (min-width: 64rem) {
   .pn__meio { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
   .pn__meio--tres { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr); }
@@ -104,7 +105,25 @@
 .pn-tabela tfoot td, .pn-tabela tfoot th { font-weight: var(--peso-forte); background: var(--cor-superficie); border-bottom: 0; }
 .pn-tabela__rolagem { overflow-x: auto; }
 
+/* ---------- Partes de dentro de um bloco ---------- */
+.casca .pn__nota--bloco { margin: 0 0 var(--espaco-3); font-size: 0.8125rem; }
+.casca .pn-subtitulo { margin: 0 0 var(--espaco-2); font-size: 0.9375rem; }
+.casca .pn-total { margin: var(--espaco-3) 0 0; }
+.pn-linhas { display: grid; }
+.pn-linhas > .pn-detalhe__linha + .pn-detalhe__linha { border-top: 1px solid var(--cor-linha); }
+.pn-area { min-width: min(18rem, 100%); }
+.pn-area .erp-campo, .pn-area > * { margin: 0; }
+.pn-lista { display: grid; margin: 0; padding: 0; list-style: none; }
+.pn-lista__item { display: grid; gap: 2px; padding: var(--espaco-2) 0; min-width: 0; }
+.pn-lista__item + .pn-lista__item { border-top: 1px solid var(--cor-linha); }
+.pn-lista__cabeca { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1) var(--espaco-3); min-width: 0; }
+.pn-lista__valor { margin-left: auto; font-variant-numeric: tabular-nums; }
+.pn-lista__texto { font-size: 0.8125rem; color: var(--cor-texto-suave); overflow-wrap: anywhere; }
+
 /* ---------- Detalhe (gaveta) ---------- */
+.pn-gaveta__olho { font-size: 0.8125rem; font-weight: 400; color: var(--cor-texto-suave); }
+.pn-gaveta__titulo { font-size: 1.25rem; }
+.pn-gaveta .janela__titulo-visivel { gap: 4px; }
 .pn-detalhe { display: grid; gap: var(--espaco-4); }
 .pn-detalhe__valor { margin: 0; font-size: 1.75rem; font-weight: var(--peso-forte); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .casca .pn-detalhe p, .pn-detalhe p { margin: 0; color: var(--cor-texto-suave); line-height: 1.5; }

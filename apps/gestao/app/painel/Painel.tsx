@@ -51,8 +51,8 @@ export function PeriodosDoPainel({ opcoes, atual, rotulo = "Período" }: { opcoe
   );
 }
 
-/** A variação de um número: "+6,2%" verde quando é bom, âmbar quando não é; sem base, só o texto. */
-export type Variacao = { texto: string; bom: boolean } | { texto: string; bom: null };
+/** A variação de um número: "+6,2%" verde quando é bom, âmbar quando não é, azul quando não é bom nem ruim; sem base, só o texto. */
+export type Variacao = { texto: string; bom: boolean | "neutro" } | { texto: string; bom: null };
 
 export function NumerosDoPainel({ rotulo, children }: { rotulo: string; children: ReactNode }) {
   return (
@@ -103,7 +103,7 @@ export function NumeroDoPainel({
             variacao.texto
           ) : (
             <>
-              <SeloDeSituacao situacao={variacao.bom ? "ok" : "atencao"}>{variacao.texto}</SeloDeSituacao>
+              <SeloDeSituacao situacao={variacao.bom === "neutro" ? "info" : variacao.bom ? "ok" : "atencao"}>{variacao.texto}</SeloDeSituacao>
               {comparacao}
             </>
           )}
@@ -126,9 +126,9 @@ export function NumeroDoPainel({
 }
 
 /** Um bloco do painel (cartão com título; `acao` à direita do título, ex.: "Ver todos"). */
-export function BlocoDoPainel({ id, titulo, acao, children, className }: { id: string; titulo: string; acao?: ReactNode; children: ReactNode; className?: string }) {
+export function BlocoDoPainel({ id, titulo, acao, children, className, testid }: { id: string; titulo: string; acao?: ReactNode; children: ReactNode; className?: string; testid?: string }) {
   return (
-    <section className={`pn-bloco ${className ?? ""}`} aria-labelledby={`pn-${id}`} data-testid={`bloco-${id}`}>
+    <section className={`pn-bloco ${className ?? ""}`} aria-labelledby={`pn-${id}`} data-testid={testid ?? `bloco-${id}`}>
       <h2 id={`pn-${id}`} className="pn-bloco__titulo">
         <span>{titulo}</span>
         {acao}
@@ -291,5 +291,15 @@ export function LinhaDoDetalhe({ nome, valor, forte }: { nome: ReactNode; valor:
       <span>{nome}</span>
       <strong>{valor}</strong>
     </div>
+  );
+}
+
+/** O alto da gaveta do detalhe: de onde vem (pequeno) e o título. */
+export function TopoDaGaveta({ olho, titulo }: { olho: string; titulo: string }) {
+  return (
+    <>
+      <span className="pn-gaveta__olho">{olho}</span>
+      <span className="pn-gaveta__titulo">{titulo}</span>
+    </>
   );
 }

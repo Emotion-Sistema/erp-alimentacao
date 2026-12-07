@@ -25,7 +25,7 @@ import { Campo } from "../../Campo";
 import { JanelaModal } from "../../cadastros/JanelaModal";
 import { baixarArquivo } from "../../estoque/comum";
 import { Interruptor } from "../../lista-padrao";
-import { BarrasDoPainel, BlocoDoPainel, GraficoDeLinha, LinhaDoDetalhe, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, type Variacao } from "../../painel/Painel";
+import { BarrasDoPainel, BlocoDoPainel, GraficoDeLinha, LinhaDoDetalhe, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, TopoDaGaveta, type Variacao } from "../../painel/Painel";
 
 type Metrica = "vendas" | "pedidos" | "ticket";
 type Detalhe = Metrica | "mais-vendidos" | "personalizado" | null;
@@ -236,7 +236,10 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
       </BlocoDoPainel>
 
       {metrica && (
-        <JanelaModal titulo={NOME_DA_METRICA[metrica]} sujo={false} aoMexer={() => undefined} aoFechar={() => setDetalhe(null)} className="lp-gaveta" data-testid="detalhe">
+        <JanelaModal
+          titulo={NOME_DA_METRICA[metrica]}
+          tituloVisivel={<TopoDaGaveta olho="Relatório de vendas" titulo={NOME_DA_METRICA[metrica]} />}
+          sujo={false} aoMexer={() => undefined} aoFechar={() => setDetalhe(null)} className="lp-gaveta pn-gaveta" data-testid="detalhe">
           <div className="pn-detalhe">
             <div>
               <p className="pn-detalhe__valor" data-testid="detalhe-valor">
@@ -269,7 +272,10 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
       )}
 
       {detalhe === "mais-vendidos" && (
-        <JanelaModal titulo="Mais vendidos" sujo={false} aoMexer={() => undefined} aoFechar={() => setDetalhe(null)} className="lp-gaveta" data-testid="detalhe">
+        <JanelaModal
+          titulo="Mais vendidos"
+          tituloVisivel={<TopoDaGaveta olho="Relatório de vendas" titulo="Mais vendidos" />}
+          sujo={false} aoMexer={() => undefined} aoFechar={() => setDetalhe(null)} className="lp-gaveta pn-gaveta" data-testid="detalhe">
           <div className="pn-detalhe">
             <p>
               {intervalo}. Unidades vendidas, já sem as canceladas (os {r.maisVendidos.length} primeiros).
@@ -305,10 +311,11 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
       {detalhe === "personalizado" && (
         <JanelaModal
           titulo="Período personalizado"
+          tituloVisivel={<TopoDaGaveta olho="Relatório de vendas" titulo="Período personalizado" />}
           sujo={false}
           aoMexer={() => undefined}
           aoFechar={() => setDetalhe(null)}
-          className="lp-gaveta"
+          className="lp-gaveta pn-gaveta"
           data-testid="janela-personalizado"
           rodape={<Botao onClick={verPersonalizado}>Ver o período</Botao>}
         >
