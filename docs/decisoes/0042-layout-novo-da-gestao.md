@@ -1,7 +1,7 @@
 # 0042: layout novo da gestão (menu agrupado, tela Hoje e 4 modelos de tela)
 
 - Data: 07/12/2026
-- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas; parte 8 construída em 07/12/2026; parte 9 construída em 07/12/2026, em revisão)
+- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas; parte 8 construída em 07/12/2026; parte 9 construída em 07/12/2026; parte 10 construída em 07/12/2026, em revisão, sem o lucro bruto e a margem, que esperam a regra do custo)
 - Assunto da sessão: layout novo da gestão (frente `cerebro/frentes/layout-gestao/`)
 - Altera: decisão 0028 (visual Balcão). **A identidade fica; a organização muda.** Também cumpre o
   item 8 da decisão 0041 ("cada sócio pode esconder do menu o que não usa").
@@ -82,7 +82,7 @@ de vendas e o modo escuro) e o plano em partes ("ok", 07/12/2026).
 
    As partes 2 a 10 são as 10 telas desenhadas e aprovadas (Alertas e Busca juntas na parte 3).
 
-## Inventário das telas (`apps/gestao/app/**/page.tsx`; eram 52, a parte 8 somou a 53)
+## Inventário das telas (`apps/gestao/app/**/page.tsx`; eram 52, a parte 8 somou a 53 e a parte 10, a 54)
 Cada tela tem uma parte e um modelo. "Sem casca" = tela fora do menu (entrada, segundo fator, tablet da
 estação): só recebe a identidade nova na conferência final.
 
@@ -141,6 +141,7 @@ estação): só recebe a identidade nova na conferência final.
 | 51 | `/site/precos` | Preços no site (leva a `/configuracoes`, seção Cardápio e site) | 8 | Configurações (endereço antigo, redireciona) |
 | 52 | `/turnos` | Turnos (leva a `/configuracoes`, seção Loja e horários) | 8 | Configurações (endereço antigo, redireciona) |
 | 53 | `/configuracoes` | Configurações (a tela única, com as seções Caixa, Loja e horários, Cozinha e previsão, Cardápio e site) | 8 | Configurações |
+| 54 | `/relatorios/vendas` | Relatório de vendas | 10 | Painel |
 
 Telas desenhadas que ainda não existem (Cargos, Relatório de vendas, Busca geral, a tela única de
 Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos. Cargos (parte 9) nasceu como aba de `/funcionarios`, sem
@@ -930,3 +931,130 @@ auditoria mudou. As rotas de antes continuam (`/api/usuarios`, `/api/usuarios/[i
   entradas antigas que pararam no segundo fator; quem virou sócio há pouco perde as antigas, que eram válidas, até entrar
   de novo. Só muda o que aparece na tela, para quem vê a Auditoria. Correção exata: gravar na sessão se ela exigia
   segundo fator (pede migração).
+
+## Parte 10: Relatórios (Vendas) e as telas de painel (07/12/2026)
+Pedido aprovado pelo responsável (imagem `relatorio-vendas-v1` e a prévia `relatorio-vendas-previa.html`), com a regra da
+decisão 0041: os dois sócios veem tudo; o cargo `gerente` (não sócio) fica sem "Mês", "Personalizado" e "Lucro bruto".
+**Nenhuma permissão, ação ou cargo mudou e nenhuma migração.** Nenhuma rota de API nova: a página é do servidor e chama o
+domínio; trocar de período é um link (o Next troca sem recarregar a página e o servidor confere e recalcula de novo).
+
+### Relatório de vendas (`/relatorios/vendas`, tela nova, modelo Painel)
+1. **Quem vê (só ações que já existiam, conferidas no servidor por `relatorioDeVendas`, recusa na auditoria com
+   `alvo_tipo = relatorio_vendas`):**
+
+   | Parte | Ação da matriz | Quem tem |
+   |---|---|---|
+   | A tela (Hoje, Ontem e 7 dias) | `caixa.fechamentos_ver` (a mesma das vendas da tela Hoje) | sócios, administrador, gerente e financeiro |
+   | Mês e Personalizado | `faturamento.ver` (como o Mês da tela Hoje) | sócios, administrador e financeiro |
+   | Lucro bruto e margem por categoria | `custos.ver` **e** `faturamento.ver` (`podeVerLucroBruto`) | sócios, administrador e financeiro |
+   | Quantidades: pedidos, tíquete médio, mais vendidos e pedidos e tíquete por canal | `pedidos.ver_todos` (a mesma regra dos pedidos da tela Hoje) | sócios, administrador e gerente |
+
+   O gerente tem `custos.ver` (custo do prato da área dele, RC-16), mas não `faturamento.ver`: a combinação das duas é a que
+   deixa só ele de fora, sem mudar nenhuma permissão (o teste confere cargo por cargo). O botão do período que o cargo não
+   pode nem aparece; pedido pelo endereço é recusado e a tela volta ao Hoje com o aviso.
+   **Quantidades (revisão):** o financeiro tem o dinheiro do dia (`caixa.fechamentos_ver`) mas não `pedidos.ver_todos`. Para
+   ele o servidor nem monta a contagem: pedidos, tíquete médio (que revela a contagem), mais vendidos (nem a consulta dos
+   produtos roda) e pedidos e tíquete por canal vêm `null`; ele vê as vendas, a linha e as vendas por canal só com o valor e
+   a participação. A tela esconde os números e o bloco.
+   **Supervisor (hipótese reversível):** não vê valor em dinheiro (regra da tela Hoje), então **não abre a tela** (sem item
+   no menu, recusado pelo endereço). Mostrar só quantidades (pedidos do salão e mais vendidos em unidades) seria uma tela
+   a mais para ele; se o responsável quiser, entra sem regra nova. Caixa, atendente, cozinha, motoboy e contador: recusados.
+2. **"Vendas" é a mesma da tela Hoje:** a consulta das linhas vendidas virou uma só (`itensVendidos`,
+   `packages/dominio/src/vendas-itens.ts`), usada pelas duas telas, e Hoje, Ontem, 7 dias e Mês usam os mesmos limites
+   (`intervalosDoPainel`). Os itens enviados à produção, pelo preço aplicado no envio, sem as unidades canceladas, sem a taxa
+   de serviço e antes de descontos; pedido cancelado não conta. Somas no banco (`bigint`), centavos inteiros; tíquete =
+   vendas ÷ pedidos, arredondado ao centavo.
+3. **Períodos e comparação:** Hoje (até agora, contra o mesmo dia da semana passada até a mesma hora), Ontem, 7 dias e Mês
+   como na tela Hoje; **Personalizado** com dias inteiros, **até 366 dias**, a data final no máximo hoje, contra os mesmos
+   tantos dias logo antes, **a partir de 01/01/2020** (antes disso não há venda no sistema; o ano 0000 derrubava a página).
+   O dia é o da loja (`unidade.fuso_horario`). O período é validado com zod (período que não existe, campo a mais, datas fora
+   do personalizado, data que não existe, antes de 01/01/2020, inicial depois da final, mais de 366 dias, final depois de
+   hoje: recusados). "Comparar com o período anterior" liga e desliga as variações e a linha tracejada.
+4. **O que a tela mostra** (como a imagem): Vendas, Pedidos e Tíquete médio com a variação em porcentagem com uma casa
+   (décimos de ponto, inteiros: `variacaoEmDecimos`); a linha por hora (um dia) ou por dia, com a do período anterior
+   tracejada; os **mais vendidos** em unidades (já sem as canceladas; o bloco mostra 5 e "Ver todos" abre os 20 primeiros);
+   **vendas por canal** com pedidos, vendas, participação (décimos de ponto) e tíquete, mais o total. Os canais são os da
+   busca de pedidos (Histórico): **Mesa, Balcão, Retirada e Delivery**.
+5. **Tocar no número abre o detalhe** na gaveta (à direita; no celular, de baixo): o valor, o período, o que o número
+   significa, o período anterior e a variação, a conta do tíquete e o valor por canal. "Baixar planilha" (o botão forte)
+   gera a planilha (.csv) do que está na tela, com os valores formatados só com inteiros (`centavosNaPlanilha`,
+   `decimosNaPlanilha`: divisão inteira e resto, sinal na frente); "Imprimir" usa a impressão do navegador (sem botões).
+6. **Menu:** item "Relatório de vendas" no grupo Relatórios do menu agrupado (`caixa.fechamentos_ver`) e no aplicativo
+   Financeiro (`aplicativos.ts`, com `faturamento.ver` para o gerente não ganhar o aplicativo Financeiro; a página confere
+   `caixa.fechamentos_ver`).
+7. **Desempenho:** a consulta usa o índice parcial da parte 2 (`pedido_rodada (enviada_em) WHERE estado = 'enviada'`); tudo
+   (totais, linha, canais e produtos) sai de uma consulta só. Medido com 119 mil pedidos e 357 mil itens (mais que o dobro
+   do movimento esperado) num personalizado de 105 dias mais o anterior: 1,4 s. Por isso nenhum índice novo. **Tempo
+   máximo (revisão):** a leitura roda numa transação só de leitura com `SET LOCAL statement_timeout = 15s`; se passar, a tela
+   diz "O período é grande demais para ler agora. Tente um período menor." (e mostra o de hoje), sem erro 500. A recusa e a
+   auditoria ficam fora dessa transação.
+8. **Dados fictícios:** o movimento de exemplo do `pnpm banco:semente` passou a ter **5 semanas** de vendas (hoje e os 34
+   dias antes, balcão, retirada e delivery), com a mesma trava da parte 2; dia que já tem venda de exemplo não ganha outra.
+
+### As telas de painel do inventário (parte 10)
+9. **Custos do estoque** (`/estoque/custos`): pílulas de período (Este mês, Mês passado, 30 dias, Personalizado na gaveta,
+   e a Área quando a pessoa cuida de mais de uma); números **Perdas** (com a variação contra o período anterior de mesmo
+   tamanho: verde quando cai), **Faltou nas contagens** e **Sobrou nas contagens** e **Valor do estoque** (agora); tocar abre o
+   detalhe; perdas por motivo em barras e por item; diferenças das contagens; valor por área em barras. **As mesmas rotas,
+   regras e permissões de antes:** a comparação é o mesmo relatório pedido para o período anterior. As planilhas (.csv)
+   continuam.
+10. **Consumo dos funcionários** (`/consumo-funcionarios`): pílulas Este mês, Mês passado e Outro mês (na gaveta); números
+    Consumo, Desconto e Na conta (contra o mês anterior, com o selo azul: subir não é bom nem ruim) e Deve hoje; consumo por
+    funcionário e quem deve hoje em barras; a tabela de sempre embaixo; tocar no número abre a lista por pessoa. A mesma
+    rota (`/api/funcionarios/consumo`), a mesma regra e a mesma permissão.
+11. **Faturamento** (`/financeiro/faturamento`): **ficou como estava** (tela da E21, ainda "em construção"). O faturamento
+    por dia e por forma de pagamento é regra do financeiro que não existe; a tela ganhou só o caminho para o Relatório de
+    vendas. Pendência abaixo.
+12. Peças novas do modelo Painel, para as próximas telas: `apps/gestao/app/painel/Painel.tsx` (`PeriodosDoPainel`,
+    `NumerosDoPainel`, `NumeroDoPainel`, `BlocoDoPainel`, `GraficoDeLinha`, `BarrasDoPainel`, `LinhaDoDetalhe`,
+    `TopoDaGaveta`) e `painel.css`.
+
+### Critério de aceite e evidência (parte 10)
+- `packages/dominio/testes/relatorio-vendas.teste.ts` (PostgreSQL real): somas de Hoje, 7 dias, Mês e Personalizado com o
+  anterior; item cancelado, pedido cancelado, rodada não enviada e venda depois de agora fora; vendas por canal (pedidos,
+  valor, participação, tíquete; a soma fecha com o total); mais vendidos sem as canceladas; linha por hora com as horas que
+  não chegaram e por dia; **bate com a tela Hoje** (vendas, tíquete, pedidos, comparação e cada ponto da linha nos 4
+  períodos); **fuso e meia-noite** (venda de 23h59 é de ontem às 00h30, 00h01 é de hoje, o personalizado usa o dia da loja,
+  23h50 de sábado ainda é sábado); **13 pedidos inválidos recusados** (inclusive o ano 0000 e antes de 01/01/2020, com a
+  mensagem clara) e 366 dias e 01/01/2020 aceitos; **o financeiro sem pedidos, tíquete, mais vendidos nem pedidos por canal**
+  (e os sócios, o administrador e o gerente com eles); **o tempo máximo** (outra conexão trava a tabela das rodadas, a leitura
+  passa do tempo e vira o aviso; depois funciona de novo e nada fica na conexão); a planilha com inteiros (negativos e o
+  maior inteiro seguro); **permissão**: sócios, administrador e
+  financeiro com todos os períodos, gerente sem Mês e Personalizado (recusa na auditoria), supervisor, caixa, atendente e sem
+  sessão recusados (na auditoria), o lucro bruto só para quem tem `custos.ver` e `faturamento.ver` (o gerente de fora) e
+  nenhum campo de custo, margem ou lucro na resposta; as contas de porcentagem.
+- `painel-hoje.teste.ts` continua verde com a consulta das vendas tirada para `itensVendidos`.
+- `menu-da-gestao.teste.ts`, `menu-exige.teste.ts` (o item pede a mesma ação da página), `aplicativos.teste.ts`,
+  `inventario-das-telas.teste.ts` (linha 54) e `semente-movimento.teste.ts` verdes; `matriz-api.teste.ts` não mudou (nenhuma
+  rota nova).
+- Teste de tela novo `relatorio-vendas.spec.ts`: sócio investidor, sócio gerente e gerente (períodos de cada um, sem Lucro
+  bruto; o gerente recusado no Mês e no Personalizado pelo endereço, com a recusa na auditoria), financeiro pelo aplicativo
+  Financeiro (só o número das vendas, sem o bloco dos mais vendidos e a tabela por canal sem pedidos e tíquete), supervisor
+  e caixa recusados e sem o item; o ano 0000 pelo endereço responde 200 com o aviso; trocar o período, Comparar, o detalhe (o mesmo valor do número; Esc
+  fecha e o foco volta), a conta do tíquete, a planilha, o personalizado (datas conferidas, endereço com as duas datas),
+  período inválido pelo endereço, o mesmo número da tela Hoje; celular (uma coluna, sem estouro, 48 px); Custos do estoque
+  (pílulas, número com detalhe, personalizado), Consumo dos funcionários (pílulas, outro mês) e Faturamento (o caminho para
+  o relatório). Ajustado `ajuda-nos-campos.spec.ts` (as datas de Custos e o mês do Consumo ficaram na gaveta do período);
+  mais `estoque`, `cascas`, `menu-agrupado`, `hoje`, `cargos` e a suíte inteira.
+- Fotos antes e depois (1440, 1280 e 390; claro e escuro; o relatório em 7 dias e Mês do sócio, o detalhe e o Hoje do
+  gerente; Custos, Consumo e Faturamento): `FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-parte-10.spec.ts`.
+
+### Pendências da parte 10 (para o responsável decidir)
+- **Lucro bruto e margem por categoria (não construídos): falta dizer qual custo usar.** A permissão está decidida e
+  testada (`podeVerLucroBruto`: sócios, administrador e financeiro). O sistema não guarda o custo de cada item vendido; há
+  três caminhos, e cada um dá um número diferente:
+  1. **Custo da baixa do estoque:** o custo médio que o estoque já grava no envio para a cozinha, dividido entre os itens
+     pela quantidade de cada ingrediente. Fica de fora (ou sem custo) o produto sem ficha técnica e a parte vendida sem saldo
+     (venda liberada sem estoque); item cancelado com o material perdido continua com custo e sem venda.
+  2. **Custo da ficha técnica de hoje:** o custo do prato que a tela Fichas mostra, vezes o que foi vendido. Simples, mas
+     muda o passado quando o preço do ingrediente muda.
+  3. **Esperar a E32 (RC-16):** CMV real (com inventário de abertura e fechamento) e CMV teórico, que o RC-16 já prevê.
+- **O supervisor não abre a tela** (hipótese desta parte). Se o responsável quiser que ele veja só quantidades (pedidos e
+  mais vendidos, sem dinheiro), entra sem regra nova.
+- **Nomes dos canais:** a imagem tinha Salão e iFood. O sistema não tem iFood; os canais são os do Histórico (Mesa, Balcão,
+  Retirada e Delivery). Trocar "Mesa" por "Salão" é só o nome.
+- **Faturamento por forma de pagamento** (E21): pede a regra do faturamento (recebido no caixa? por data do pagamento?
+  estornos?). A tela continua "em construção", com o caminho para o Relatório de vendas.
+- **Custos do estoque:** a comparação de "Sobrou nas contagens" aparece só como o valor do período anterior (sobrar não é
+  bom nem ruim). O detalhe das perdas e das diferenças lista tudo o que o relatório traz (até 2.000 linhas, como antes).
+

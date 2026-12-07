@@ -112,6 +112,8 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
     nome: "Relatórios",
     icone: "grafico",
     itens: [
+      // Relatório de vendas (parte 10): a mesma ação das vendas da tela Hoje; Mês, Personalizado e o lucro a página confere.
+      { caminho: "/relatorios/vendas", texto: "Relatório de vendas", curto: "Vendas", acao: "caixa.fechamentos_ver", icone: "grafico" },
       { caminho: "/estoque/custos", texto: "Custos do estoque", curto: "Custos", acao: "custos.ver", icone: "moeda" },
       { caminho: "/consumo-funcionarios", texto: "Consumo dos funcionários", curto: "Consumo", acao: "funcionarios.consumo", icone: "recibo" },
       { caminho: "/alteracoes", texto: "Alterações de pedidos", curto: "Alterações", acao: "auditoria.ver", icone: "recibo" },

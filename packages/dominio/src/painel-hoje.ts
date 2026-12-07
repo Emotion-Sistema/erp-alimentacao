@@ -25,6 +25,7 @@ import { ErroDeRegra } from "./erros";
 import { itensParaRepor } from "./estoque-reposicao";
 import { filaNoCenario, lerCenario } from "./estimativa";
 import { usaMenuAgrupado } from "./menu-da-gestao";
+import { itensVendidos } from "./vendas-itens";
 import {
   acaoDoDinheiro,
   acoesRapidasDoCargo,
@@ -61,7 +62,7 @@ const DIA_CURTO = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"] as const;
 /** "sábado passado", "segunda passada". */
 const diaPassado = (dow: number) => `${DIAS_DA_SEMANA[dow]} ${dow === 0 || dow === 6 ? "passado" : "passada"}`;
 
-type Intervalos = {
+export type IntervalosDoPainel = {
   fuso: string;
   de: Date;
   ate: Date;
@@ -77,10 +78,17 @@ type Intervalos = {
   horaAgora: number;
   /** Quantos dias o período cobre (7 dias e Mês). */
   dias: number;
+  /** Último dia do período e o primeiro e o último do anterior, no fuso da loja (AAAA-MM-DD). */
+  diaAte: string;
+  antDiaDe: string;
+  antDiaAte: string;
 };
 
-/** Os limites do período e do anterior equivalente, calculados no banco no fuso da loja. */
-async function intervalos(db: Banco, unidadeId: number, periodo: PeriodoDoPainel, agora: Date): Promise<Intervalos> {
+/**
+ * Os limites do período e do anterior equivalente, calculados no banco no fuso da loja. Também usados pelo
+ * Relatório de vendas (parte 10): os mesmos períodos dão os mesmos números.
+ */
+export async function intervalosDoPainel(db: Banco, unidadeId: number, periodo: PeriodoDoPainel, agora: Date): Promise<IntervalosDoPainel> {
   // Em hora local (timestamp sem fuso): o começo e o fim do período e do anterior.
   const limites = {
     hoje: sql`dia, local, dia - interval '7 days', local - interval '7 days'`,
@@ -88,7 +96,7 @@ async function intervalos(db: Banco, unidadeId: number, periodo: PeriodoDoPainel
     "7dias": sql`dia - interval '6 days', local, dia - interval '13 days', local - interval '7 days'`,
     mes: sql`mes, local, mes - interval '1 month', least(local - interval '1 month', mes)`,
   }[periodo];
-  const r = await sql<{ fuso: string; de: Date; ate: Date; ant_de: Date; ant_ate: Date; ant_ate_g: Date; dia_de: string; dow: number; hora: number; dias: number }>`
+  const r = await sql<{ fuso: string; de: Date; ate: Date; ant_de: Date; ant_ate: Date; ant_ate_g: Date; dia_de: string; dia_ate: string; ant_dia_de: string; ant_dia_ate: string; dow: number; hora: number; dias: number }>`
     WITH b AS (
       SELECT u.fuso_horario AS fuso, (${agora}::timestamptz AT TIME ZONE u.fuso_horario) AS local FROM unidade u WHERE u.id = ${unidadeId}
     ), d AS (
@@ -98,19 +106,20 @@ async function intervalos(db: Banco, unidadeId: number, periodo: PeriodoDoPainel
     )
     SELECT fuso, de AT TIME ZONE fuso AS de, ate AT TIME ZONE fuso AS ate, ant_de AT TIME ZONE fuso AS ant_de, ant_ate AT TIME ZONE fuso AS ant_ate,
       ${periodo === "hoje" ? sql`(ant_de + interval '1 day')` : sql`ant_ate`} AT TIME ZONE fuso AS ant_ate_g,
-      to_char(de, 'YYYY-MM-DD') AS dia_de, extract(dow FROM ant_de)::int AS dow, extract(hour FROM local)::int AS hora,
+      to_char(de, 'YYYY-MM-DD') AS dia_de, to_char(ate - interval '1 microsecond', 'YYYY-MM-DD') AS dia_ate,
+      to_char(ant_de, 'YYYY-MM-DD') AS ant_dia_de, to_char(ant_ate - interval '1 microsecond', 'YYYY-MM-DD') AS ant_dia_ate, extract(dow FROM ant_de)::int AS dow, extract(hour FROM local)::int AS hora,
       greatest(1, date_trunc('day', ate - interval '1 microsecond')::date - de::date + 1)::int AS dias
     FROM l`.execute(db);
   const x = r.rows[0];
   if (!x) throw new ErroDeRegra("nao_encontrado", "Loja não encontrada.");
-  return { fuso: x.fuso, de: x.de, ate: x.ate, antDe: x.ant_de, antAte: x.ant_ate, antAteGrafico: x.ant_ate_g, diaDe: x.dia_de, dowAnterior: x.dow, horaAgora: x.hora, dias: x.dias };
+  return { fuso: x.fuso, de: x.de, ate: x.ate, antDe: x.ant_de, antAte: x.ant_ate, antAteGrafico: x.ant_ate_g, diaDe: x.dia_de, dowAnterior: x.dow, horaAgora: x.hora, dias: x.dias, diaAte: x.dia_ate, antDiaDe: x.ant_dia_de, antDiaAte: x.ant_dia_ate };
 }
 
 /**
  * As duas séries: o período e o anterior equivalente. `ate` fecha os números; `ate_g` fecha o gráfico (em
  * Hoje, o dia comparado inteiro; nos outros períodos, o mesmo `ate`).
  */
-const series = (i: Intervalos) =>
+const series = (i: IntervalosDoPainel) =>
   sql`(VALUES ('atual', ${i.de}::timestamptz, ${i.ate}::timestamptz, ${i.ate}::timestamptz),
     ('anterior', ${i.antDe}::timestamptz, ${i.antAte}::timestamptz, ${i.antAteGrafico}::timestamptz)) AS s(serie, de, ate, ate_g)`;
 
@@ -122,7 +131,7 @@ type Totais = { centavos: NumeroComparado; pedidos: NumeroComparado; pedidosSala
  * enviada no intervalo, preço aplicado, menos o que foi cancelado (somado uma vez por item; as mesmas linhas
  * que a conta do caixa soma). Pedido cancelado não entra.
  */
-async function vendasDoPeriodo(db: Banco, unidadeId: number, periodo: PeriodoDoPainel, i: Intervalos): Promise<{ totais: Totais; grafico: NonNullable<PainelDeHoje["grafico"]> }> {
+async function vendasDoPeriodo(db: Banco, unidadeId: number, periodo: PeriodoDoPainel, i: IntervalosDoPainel): Promise<{ totais: Totais; grafico: NonNullable<PainelDeHoje["grafico"]> }> {
   const porHora = periodo === "hoje" || periodo === "ontem";
   const balde = porHora
     ? sql`extract(hour FROM v.enviada_em AT TIME ZONE ${i.fuso})::int`
@@ -130,16 +139,7 @@ async function vendasDoPeriodo(db: Banco, unidadeId: number, periodo: PeriodoDoP
   const r = await sql<{ serie: "atual" | "anterior"; b: number | null; centavos: string; pedidos: number; pedidos_salao: number }>`
     WITH v AS (
       SELECT s.serie, s.de, s.ate, x.pedido_id, x.canal, x.enviada_em, x.valor
-      FROM ${series(i)} JOIN LATERAL (
-        SELECT r.pedido_id, p.canal, r.enviada_em, it.unitario_centavos::bigint * (it.quantidade - c.cancelado) AS valor
-        FROM pedido_rodada r
-        JOIN pedido p ON p.id = r.pedido_id
-        JOIN pedido_item it ON it.rodada_id = r.id
-        CROSS JOIN LATERAL (SELECT coalesce(sum(x.quantidade), 0) AS cancelado FROM pedido_item_cancelamento x WHERE x.pedido_item_id = it.id) c
-        WHERE r.estado = 'enviada' AND r.enviada_em >= s.de AND r.enviada_em < s.ate_g AND p.unidade_id = ${unidadeId}
-          AND it.unitario_centavos IS NOT NULL AND it.quantidade > c.cancelado
-          AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id AND f.situacao = 'cancelado')
-      ) x ON true
+      FROM ${series(i)} JOIN LATERAL (${itensVendidos(unidadeId, sql`s.de`, sql`s.ate_g`)}) x ON true
     )
     SELECT t.serie, NULL::int AS b,
       coalesce(sum(v.valor) FILTER (WHERE v.enviada_em < v.ate), 0)::text AS centavos,
@@ -184,7 +184,7 @@ async function vendasDoPeriodo(db: Banco, unidadeId: number, periodo: PeriodoDoP
  * primeiro "Pronto" que não foi desfeito), só dos tickets com tudo pronto. Item cancelado por inteiro
  * não conta (como no relatório dos tempos).
  */
-async function tempoDePreparo(db: Banco, unidadeId: number, i: Intervalos) {
+async function tempoDePreparo(db: Banco, unidadeId: number, i: IntervalosDoPainel) {
   const r = await sql<{ serie: "atual" | "anterior"; segundos: number | null; medidos: number }>`
     SELECT s.serie, round(avg(extract(epoch FROM t.pronto_em - t.enviada_em)))::int AS segundos, count(t.ticket_id)::int AS medidos
     FROM ${series(i)} LEFT JOIN LATERAL (
@@ -347,7 +347,7 @@ export async function painelDeHoje(db: Banco, ator: Ator | null, dados: unknown 
 
   const p = (a: Acao) => pode(quem.cargoAtivo, a);
   const agora = opcoes.agora ?? (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
-  const i = await intervalos(db, quem.unidadeId, periodo, agora);
+  const i = await intervalosDoPainel(db, quem.unidadeId, periodo, agora);
   const verDinheiro = p(acaoDoDinheiro(periodo));
   const verPedidos = p("pedidos.ver_todos");
   const soSalao = quem.cargoAtivo === "supervisor";

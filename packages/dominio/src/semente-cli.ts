@@ -21,4 +21,4 @@ if (feito.semente) {
   console.log(`dados fictícios prontos. Logins: um por cargo (ex.: administrador, gerente.geral, gerente, caixa). Senha: ${SENHA_DE_TESTE}`);
   console.log(`Cozinha: código pessoal ${CODIGO_DE_TESTE}. Sócios (dono e gerente.geral) e administrador configuram o segundo fator no primeiro acesso.`);
 }
-if (feito.movimento) console.log("Tela Hoje: vendas de exemplo de hoje e da semana passada, um fechamento para conferir, um caixa aberto e um item abaixo do mínimo.");
+if (feito.movimento) console.log("Tela Hoje e Relatório de vendas: vendas de exemplo de hoje e das 5 semanas antes, um fechamento para conferir, um caixa aberto e um item abaixo do mínimo.");
