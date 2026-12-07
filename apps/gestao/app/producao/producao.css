@@ -14,7 +14,6 @@
 .prod-etapa small { font-size: 0.71875rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .prod-icone { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 
-.prod-legenda { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .prod-colunas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .prod-coluna { display: grid; gap: 10px; min-width: 0; }
@@ -24,6 +23,10 @@
 }
 .prod-coluna__cab .prod-icone { width: 17px; height: 17px; }
 .prod-coluna__qtd { margin-left: auto; font-variant-numeric: tabular-nums; }
+/* O que a coluna quer dizer (parte 12b: antes numa legenda à parte). */
+.prod-coluna__legenda { margin: -4px 0 0; padding: 0 4px; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+/* Atrasado ou perto do prazo: a palavra no selo, além da faixa de cor. */
+.casca .prod-tk__selo { justify-self: start; }
 .prod-vazio {
   margin: 0; padding: 18px 12px; text-align: center; font-size: 0.8125rem; color: var(--cor-texto-suave);
   border: 1.5px dashed var(--cor-linha); border-radius: 14px;
@@ -54,16 +57,10 @@
   .prod-colunas { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* O que está à venda agora (E12). */
-.prod-venda { min-width: 0; }
-.casca .prod-venda .balcao-barra { margin: 0; }
-/* Duas linhas de conteúdo (nome e descrição): o botão ocupa só essas duas, sem linhas vazias. */
-.casca .prod-venda .hor-cat__acoes { grid-row: 1 / span 2; }
-@media (max-width: 40rem) {
-  .casca .prod-venda .hor-cat__acoes { grid-row: auto; }
-}
-
-/* Tempo na produção (E16). */
-.prod-fila__areas { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 8px; }
-.prod-numeros { display: flex; flex-wrap: wrap; gap: 8px 20px; list-style: none; margin: 0 0 8px; padding: 0; }
-.prod-numeros b { font-variant-numeric: tabular-nums; }
+/* Blocos do painel (parte 12b): fila de agora, prometido x realizado e o que está à venda. */
+.prod-bloco { display: grid; gap: var(--espaco-3); }
+.prod-bloco > * { margin: 0; min-width: 0; }
+.casca .prod-bloco .hor-secao__intro { margin: -6px 0 0; }
+.casca .prod-bloco .pn-numeros { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+.prod-sugestoes { display: grid; gap: var(--espaco-2); }
+.prod-sugestoes > * { margin: 0; }

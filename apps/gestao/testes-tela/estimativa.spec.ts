@@ -78,11 +78,12 @@ test("o atendente vê a fila antes de lançar e a previsão ao lançar e depois 
   await entrar(gerente, "gerente");
   await gerente.goto("/producao");
   await expect(gerente.getByTestId("fila-por-tipo").getByRole("heading", { name: "Fila de agora" })).toBeVisible();
-  await expect(gerente.getByTestId("fila-area-cafeteria")).toBeVisible();
+  // Modelo painel (decisão 0042, parte 12b): a fila de cada área num cartão com o número.
+  await expect(gerente.getByTestId("numero-fila-area-cafeteria")).toBeVisible();
   const prometido = gerente.getByTestId("prometido-x-realizado");
   await expect(prometido.getByRole("heading", { name: "Prometido x realizado" })).toBeVisible();
   await prometido.getByRole("button", { name: "Últimos 30 dias" }).click();
-  await expect(prometido.getByRole("button", { name: "Últimos 30 dias" })).toHaveAttribute("aria-pressed", "true");
+  await expect(prometido.getByRole("button", { name: "Últimos 30 dias" })).toHaveAttribute("aria-current", "page");
   await expect(prometido.getByText(/ainda na produção|Nenhum pedido enviado/)).toBeVisible();
   await semEstouroDeLargura(gerente);
   await gerente.context().close();
