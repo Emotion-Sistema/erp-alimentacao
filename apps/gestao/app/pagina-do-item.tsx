@@ -11,7 +11,8 @@ import "./caixa/caixa.css";
  * sem nenhum conteúdo do item.
  *
  * Layout novo (decisão 0042, parte 12a): o topo de sempre (título e frase) e um aviso de "Em construção" com a etapa e
- * o que a tela vai fazer, no lugar do cartão antigo. Hoje só Motoboys (caixa) e Minhas entregas (motoboy) usam esta página.
+ * o que a tela vai fazer, no lugar do cartão antigo. Usam esta página: Motoboys (caixa), Minhas entregas (motoboy), Contas,
+ * Pacote contábil e Faturamento (financeiro; o Faturamento põe o painel dele em `depois`) e Compras de materiais (estoque).
  */
 export async function paginaDoItem(codigoApp: string, caminho: string, oQueVem: string, depois?: ReactNode) {
   const ator = await carregarAtor();

@@ -1349,7 +1349,8 @@ celular, com os mesmos itens.
    "Tentar de novo". **Vale também para `/atendimento`** (parte 12b): a 12b deve manter isso.
 8. **Motoboys e Minhas entregas:** as duas telas **ainda não existem** (são a página provisória do catálogo, etapas E18 e E29).
    Ganharam o topo de sempre e um aviso com o selo **"Em construção"**, a etapa e o que a tela vai fazer, no lugar do cartão
-   antigo (`pagina-do-item.tsx`, usada só por elas).
+   antigo (`pagina-do-item.tsx`). A mesma página provisória também serve Contas, Pacote contábil e Faturamento (o Faturamento
+   põe o painel dele embaixo do aviso) e Compras de materiais: elas ganharam o mesmo aviso novo, sem outra mudança.
 9. **Bloqueio por inatividade:** o mesmo comportamento (camada sobre a tela, Esc e o voltar não tiram, recarregar não tira, a
    senha do próprio operador); o formulário ganhou o cartão e o botão "Desbloquear" na largura toda.
 10. **A contagem por cédula e moeda** (`ContagemDeDinheiro`, também na contagem surpresa dos Fechamentos e na recontagem do Cofre)
