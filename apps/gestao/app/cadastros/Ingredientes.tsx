@@ -1,24 +1,52 @@
 "use client";
 
 /**
- * Tela de Ingredientes (E07): a lista vem primeiro, com busca e filtro. Quem tem cadastros.gerenciar
- * vê o botão "Adicionar ingrediente" (atalho: tecla A), que abre uma janela por cima da tela com
- * duas abas: Rápido (catálogo pronto e lista colada, vários de uma vez) e Comum (um ingrediente por
- * vez). Editar, Duplicar e "Adicionar embalagem" abrem a mesma janela, no formulário Comum.
- * Ao gravar, a lista atualiza e os ingredientes novos ou salvos ficam em destaque.
- * Na janela de editar, o bloco "Alergênicos" (S1) marca e confere os alergênicos do ingrediente.
- * "?ingrediente=ID" (link "Conferir" das fichas) abre direto a janela daquele ingrediente.
- * A tela só esconde botões: o servidor confere a permissão em cada chamada.
+ * Tela de Ingredientes na LISTA PADRÃO (decisão 0042, parte 11a; o exemplo é Produtos).
+ * - Visões: Todos, Ativos, Sem embalagem (ativos sem embalagem de compra) e Desativados, com a contagem já com a busca
+ *   e os filtros. Busca sem acento (nome e código da etiqueta); chips Área e Fornecedor.
+ * - Colunas: ingrediente (com o código da etiqueta), unidade do estoque, área, fornecedor, embalagens de compra (com a
+ *   conta "1 saco 25 kg = 25 kg"), validade mínima e alergênicos (começam escondidas), situação e "Duplicar". Colunas,
+ *   visão e ordem ficam neste aparelho, por pessoa.
+ * - Quem tem cadastros.gerenciar vê "Adicionar ingrediente" (atalho: tecla A), que abre a GAVETA com as abas Rápido
+ *   (catálogo pronto e lista colada, vários de uma vez) e Comum (um por vez). A linha abre a gaveta de editar, com as
+ *   abas Dados, Embalagens e Alergênicos (S1). Duplicar e "Adicionar embalagem" abrem a mesma gaveta.
+ * - Ao gravar, a lista atualiza e os ingredientes novos ou salvos ficam em destaque.
+ * - "?ingrediente=ID" (link "Conferir" das fichas) abre direto a gaveta daquele ingrediente, na aba Alergênicos.
+ * - No celular: cartões e o "+" flutuante; a gaveta vira a folha de baixo.
+ * A tela só esconde botões: o servidor confere a permissão em cada chamada. Rotas e regras de antes, sem mudança.
  */
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Aviso, Botao, Cartao, ChipDeEmbalagem, GrupoDeChips, Icone, ItemDeLista } from "@erp/interface";
-import { ResumoDoItem } from "./ResumoDoItem";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type MutableRefObject } from "react";
+import { Aviso, Botao, Cartao, ChipDeEmbalagem, GrupoDeChips, Icone, SeloDeSituacao } from "@erp/interface";
 import { chaveDeBusca, type ItemDoCatalogo } from "@erp/dominio/catalogo";
-import { BotaoExemplos, Campo, Marcador, Selecao } from "../Campo";
+import { AjudaRecolhida, Campo, Marcador, Selecao } from "../Campo";
 import { chamar } from "../chamar";
 import { baseDaUnidade } from "@erp/dominio/unidades";
-import { unidadePorExtenso, type UnidadeBase, type UnidadePadrao } from "./auxiliares";
+import {
+  AbasDaGaveta,
+  AbasDeVisoes,
+  achaNaBusca,
+  BarraDaLista,
+  BotaoColunas,
+  BotaoFlutuante,
+  BuscaDaLista,
+  CartaoQueAbre,
+  CartoesDaLista,
+  ChipDeFiltro,
+  EstadoDaLista,
+  NomeQueAbre,
+  ordenarLinhas,
+  Paginacao,
+  PainelDaAba,
+  TabelaPadrao,
+  TopoDaLista,
+  usarCelular,
+  usarPreferenciaDaLista,
+  validadorDePreferencias,
+  type ColunaDaLista,
+  type PreferenciasDaLista,
+} from "../lista-padrao";
+import { equivalenciaNaUnidade, unidadePorExtenso, type UnidadeBase, type UnidadePadrao } from "./auxiliares";
 import { CadastroRapido } from "./CadastroRapido";
 import { CampoNomeComSugestao } from "./CampoNomeComSugestao";
 import { OPCOES_DA_UNIDADE, EXEMPLO_DA_UNIDADE, EXPLICACAO_DA_UNIDADE, opcoesDaFamilia, embalagensDe, faltaNasEmbalagens, itemParaServidor, type LinhaDeEmbalagem } from "./Embalagens";
@@ -60,19 +88,34 @@ type Mensagem = { tipo: "sucesso" | "perigo"; texto: string } | null;
 type Modelo = { nome: string; unidadeExibicao: string; area: string; fornecedorId: number | null; embalagens: (readonly [string, string])[] };
 
 type Aba = "rapido" | "comum";
-/** O que a janela mostra: adicionar (abas Rápido e Comum) ou editar um ingrediente que já existe. */
-type Janela = { modo: "novo"; aba: Aba; modelo?: Modelo } | { modo: "editar"; id: number; abrirEmbalagens: boolean };
+type AbaDeEditar = "dados" | "embalagens" | "alergenicos";
+/** O que a gaveta mostra: adicionar (abas Rápido e Comum) ou editar um ingrediente que já existe. */
+type Janela = { modo: "novo"; aba: Aba; modelo?: Modelo } | { modo: "editar"; id: number; aba: AbaDeEditar };
 
-type Props = { areas: Opcao[]; podeGerenciar: boolean };
+type Props = { areas: Opcao[]; podeGerenciar: boolean; usuarioId: number };
 
 const BASE_DA_GRANDEZA: Record<string, string> = { massa: "g", volume: "ml", contagem: "un" };
-/** Última aba usada na janela (só uma comodidade deste aparelho). */
+/** Última aba usada na gaveta de adicionar (só uma comodidade deste aparelho). */
 const CHAVE_DA_ABA = "erp.ingredientes.aba";
 const ABAS: { id: Aba; nome: string; texto: string }[] = [
   { id: "rapido", nome: "Rápido", texto: "Vários de uma vez, do catálogo pronto ou de uma lista colada." },
   { id: "comum", nome: "Comum", texto: "Um ingrediente por vez, digitando cada campo." },
 ];
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+const POR_PAGINA = 50;
+const ID_DA_LISTA = "lista-ingredientes";
+const VISOES = ["todos", "ativos", "sem-embalagem", "desativados"] as const;
+type VisaoDeIngredientes = (typeof VISOES)[number];
+const NOME_DA_VISAO: Record<VisaoDeIngredientes, string> = { todos: "Todos", ativos: "Ativos", "sem-embalagem": "Sem embalagem", desativados: "Desativados" };
+const PADRAO: PreferenciasDaLista<VisaoDeIngredientes> = { visao: "todos", escondidas: ["validade", "alergenicos"], ordem: null };
+const validar = validadorDePreferencias(VISOES, PADRAO);
+const ativasDe = (i: Ingrediente) => i.conversoes.filter((c) => c.ativo);
+function naVisao(i: Ingrediente, v: VisaoDeIngredientes): boolean {
+  if (v === "ativos") return i.ativo;
+  if (v === "desativados") return !i.ativo;
+  if (v === "sem-embalagem") return i.ativo && ativasDe(i).length === 0;
+  return true;
+}
 
 function lerAbaGuardada(): Aba {
   try {
@@ -98,46 +141,81 @@ function atalhoLivre(e: KeyboardEvent): boolean {
   return !(alvo.isContentEditable || alvo instanceof HTMLInputElement || alvo instanceof HTMLTextAreaElement || alvo instanceof HTMLSelectElement);
 }
 
-export function Ingredientes({ areas, podeGerenciar }: Props) {
+function BotaoCancelar() {
+  const pedirFechar = usarPedirFechar();
+  return (
+    <Botao variante="secundario" onClick={pedirFechar}>
+      Cancelar
+    </Botao>
+  );
+}
+
+/** As embalagens ativas na lista: "caixa = 30 un", uma por linha. */
+function EmbalagensNaLista({ i }: { i: Ingrediente }) {
+  const ativas = ativasDe(i);
+  if (ativas.length === 0) return null;
+  return (
+    <ul className="cad-lista-curta" aria-label={`Embalagens de ${i.nome}`}>
+      {ativas.map((c) => (
+        <li key={c.id}>
+          {c.nome} = {equivalenciaNaUnidade(c.quantidadeBase, i.unidadeBase, i.unidadeExibicao) ?? c.quantidadeBase}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function Ingredientes({ areas, podeGerenciar, usuarioId }: Props) {
   const [dados, setDados] = useState<Lista | null>(null);
   const [fornecedores, setFornecedores] = useState<Fornecedor[]>([]);
+  const [erroDaLista, setErroDaLista] = useState("");
   const [busca, setBusca] = useState("");
   const [areaFiltro, setAreaFiltro] = useState("");
+  const [fornecedorFiltro, setFornecedorFiltro] = useState("");
+  const [pagina, setPagina] = useState(1);
+  const [prefs, setPrefs] = usarPreferenciaDaLista(`ingredientes.${usuarioId}`, PADRAO, validar);
+  const celular = usarCelular();
   const [mensagem, setMensagem] = useState<Mensagem>(null);
   const [janela, setJanela] = useState<Janela | null>(null);
-  /** Abas da janela já abertas desta vez: continuam montadas (escondidas) para não perder o que foi digitado. */
+  /** Abas da gaveta de adicionar já abertas desta vez: continuam montadas (escondidas) para não perder o que foi digitado. */
   const [visitadas, setVisitadas] = useState<ReadonlySet<Aba>>(new Set());
-  /** Há algo digitado na janela e ainda não gravado (fechar pergunta antes). */
+  /** Há algo digitado na gaveta e ainda não gravado (fechar pergunta antes). */
   const [sujo, setSujo] = useState(false);
   /** O bloco de alergênicos mudou e ainda não foi conferido (fechar pergunta antes). */
   const [sujoAlergenicos, setSujoAlergenicos] = useState(false);
-  /** "?ingrediente=ID" já foi atendido (abre a janela uma vez só). */
+  /** O formulário está gravando (os botões do rodapé esperam). */
+  const [enviando, setEnviando] = useState(false);
+  /** "Salvar e cadastrar o próximo" do rodapé chama o envio do formulário. */
+  const enviarDoFormulario = useRef<((proximo: boolean) => void) | null>(null);
+  /** "?ingrediente=ID" já foi atendido (abre a gaveta uma vez só). */
   const pedidoDoEndereco = useRef(false);
-  /** Aviso dentro da janela (ex.: "salvar e cadastrar o próximo"). */
+  /** Aviso dentro da gaveta (ex.: "salvar e cadastrar o próximo"). */
   const [avisoDaJanela, setAvisoDaJanela] = useState<Mensagem>(null);
   /** Ingredientes em destaque na lista (os novos ou o que acabou de ser salvo). */
   const [realce, setRealce] = useState<ReadonlySet<number>>(new Set());
   const conhecidos = useRef<Set<number> | null>(null);
   const novosNaJanela = useRef(0);
+  const prefixo = useId().replace(/:/g, "");
   /** Catálogo de embalagens, compartilhado por todos os blocos desta tela (formulário e cadastro rápido). */
   const catalogo = usarCatalogo();
   const recarregarCatalogo = catalogo.recarregar;
-  const nomeDaArea = (a: string) => areas.find((x) => x.valor === a)?.texto ?? a;
+  const nomeDaArea = useCallback((a: string) => areas.find((x) => x.valor === a)?.texto ?? a, [areas]);
 
   const carregar = useCallback(async () => {
     const [i, f] = await Promise.all([chamar<Lista>("/api/cadastros/ingredientes"), chamar<Fornecedor[]>("/api/cadastros/fornecedores")]);
     if (i.ok && i.dados) {
-      // Quem apareceu agora (cadastrado na janela) fica em destaque na lista.
+      // Quem apareceu agora (cadastrado na gaveta) fica em destaque na lista.
       const ids = i.dados.ingredientes.map((x) => x.id);
       const antes = conhecidos.current;
       const novos = antes ? ids.filter((id) => !antes.has(id)) : [];
       conhecidos.current = new Set(ids);
       setDados(i.dados);
+      setErroDaLista("");
       if (novos.length) {
         setRealce(new Set(novos));
         novosNaJanela.current += novos.length;
       }
-    } else setMensagem({ tipo: "perigo", texto: i.mensagem });
+    } else setErroDaLista(i.mensagem);
     if (f.ok && f.dados) setFornecedores(f.dados);
   }, []);
   /** Depois de mexer nas embalagens de um ingrediente: a lista e o "em uso" do catálogo mudam. */
@@ -153,14 +231,16 @@ export function Ingredientes({ areas, podeGerenciar }: Props) {
     setAvisoDaJanela(null);
     setSujo(false);
     setSujoAlergenicos(false);
+    setEnviando(false);
     setRealce(new Set());
     novosNaJanela.current = 0;
     setVisitadas(new Set(nova.modo === "novo" ? [nova.aba] : []));
     setJanela(nova);
   }, []);
   const abrirNovo = useCallback(() => abrir({ modo: "novo", aba: lerAbaGuardada() }), [abrir]);
+  const abrirEditar = useCallback((id: number, aba: AbaDeEditar = "dados") => abrir({ modo: "editar", id, aba }), [abrir]);
 
-  /** Fecha a janela de vez. Sem texto próprio, avisa quantos ingredientes novos entraram na lista. */
+  /** Fecha a gaveta de vez. Sem texto próprio, avisa quantos ingredientes novos entraram na lista. */
   const fechar = useCallback((texto?: string) => {
     const novos = novosNaJanela.current;
     novosNaJanela.current = 0;
@@ -178,7 +258,7 @@ export function Ingredientes({ areas, podeGerenciar }: Props) {
     setJanela((j) => (j?.modo === "novo" ? { ...j, aba } : j));
   }
 
-  // Atalho: tecla A abre a janela de adicionar (só quem pode gerenciar).
+  // Atalho: tecla A abre a gaveta de adicionar (só quem pode gerenciar).
   useEffect(() => {
     if (!podeGerenciar) return;
     function aoTeclar(e: KeyboardEvent) {
@@ -190,7 +270,7 @@ export function Ingredientes({ areas, podeGerenciar }: Props) {
     return () => document.removeEventListener("keydown", aoTeclar);
   }, [podeGerenciar, abrirNovo]);
 
-  // "?ingrediente=ID" (vindo de "Conferir" numa ficha): abre a janela dele no bloco de alergênicos.
+  // "?ingrediente=ID" (vindo de "Conferir" numa ficha): abre a gaveta dele na aba Alergênicos.
   // Quem só vê cadastros ganha o ingrediente em destaque na lista.
   useEffect(() => {
     if (!dados || pedidoDoEndereco.current) return;
@@ -203,16 +283,12 @@ export function Ingredientes({ areas, podeGerenciar }: Props) {
     }
     if (!Number.isSafeInteger(pedido) || pedido <= 0 || !dados.ingredientes.some((i) => i.id === pedido)) return;
     if (podeGerenciar) {
-      abrir({ modo: "editar", id: pedido, abrirEmbalagens: false });
-      window.setTimeout(() => {
-        const bloco = document.getElementById("alergenicos-do-ingrediente");
-        bloco?.scrollIntoView({ block: "start" });
-        bloco?.querySelector<HTMLElement>("h3")?.focus();
-      }, 50);
+      abrirEditar(pedido, "alergenicos");
+      window.setTimeout(() => document.getElementById("alergenicos-do-ingrediente")?.querySelector<HTMLElement>("h3")?.focus(), 50);
     } else setRealce(new Set([pedido]));
-  }, [dados, podeGerenciar, abrir]);
+  }, [dados, podeGerenciar, abrirEditar]);
 
-  // Com a janela fechada, o primeiro destacado aparece na tela.
+  // Com a gaveta fechada, o primeiro destacado aparece na tela (e na página certa da lista).
   useEffect(() => {
     if (janela || realce.size === 0) return;
     const primeiro = document.querySelector<HTMLElement>('[data-realce="sim"]');
@@ -220,22 +296,120 @@ export function Ingredientes({ areas, podeGerenciar }: Props) {
     primeiro?.scrollIntoView({ block: "nearest", behavior: calmo ? "auto" : "smooth" });
   }, [janela, realce]);
 
-  const visiveis = useMemo(() => {
-    const termo = busca.trim().toLowerCase();
-    return (dados?.ingredientes ?? []).filter(
-      (i) => (!termo || i.nome.toLowerCase().includes(termo)) && (!areaFiltro || i.area === areaFiltro),
-    );
-  }, [dados, busca, areaFiltro]);
+  const todos = useMemo(() => dados?.ingredientes ?? [], [dados]);
+  const filtrados = todos.filter(
+    (i) => (!areaFiltro || i.area === areaFiltro) && (!fornecedorFiltro || String(i.fornecedorId ?? "sem") === fornecedorFiltro) && achaNaBusca(busca, i.nome, i.usaEtiqueta ? i.codigoEtiqueta : null),
+  );
+  const visao = prefs.visao;
+  const naAba = filtrados.filter((i) => naVisao(i, visao));
+
+  // Mudou filtro, busca ou visão: volta à página 1.
+  const chaveDoFiltro = `${visao}|${areaFiltro}|${fornecedorFiltro}|${busca.trim()}`;
+  const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
+  if (filtroAnterior !== chaveDoFiltro) {
+    setFiltroAnterior(chaveDoFiltro);
+    setPagina(1);
+  }
 
   const dica = (dados?.unidades ?? [])
     .filter((u) => u.fator !== "1")
     .map((u) => ({ codigo: u.codigo, fator: u.fator, base: BASE_DA_GRANDEZA[u.grandeza] ?? "" }));
 
-  const nomesExistentes = useMemo(() => new Set((dados?.ingredientes ?? []).filter((i) => i.ativo).map((i) => chaveDeBusca(i.nome))), [dados]);
+  const nomesExistentes = useMemo(() => new Set(todos.filter((i) => i.ativo).map((i) => chaveDeBusca(i.nome))), [todos]);
+  const emEdicao = janela?.modo === "editar" ? todos.find((i) => i.id === janela.id) : undefined;
 
-  const emEdicao = janela?.modo === "editar" ? dados?.ingredientes.find((i) => i.id === janela.id) : undefined;
+  const duplicar = (i: Ingrediente) =>
+    abrir({
+      modo: "novo",
+      aba: "comum",
+      modelo: {
+        nome: `${i.nome} (cópia)`,
+        unidadeExibicao: i.unidadeExibicao,
+        area: i.area,
+        fornecedorId: i.fornecedorId,
+        embalagens: ativasDe(i).map((c) => [c.nome, c.quantidadeBase] as const),
+      },
+    });
 
-  const formulario = (ingrediente?: Ingrediente, modelo?: Modelo, abrirEmbalagens = false) => (
+  // ---------------------------------------------------------------- colunas
+  const abrirLinha = podeGerenciar ? (i: Ingrediente) => abrirEditar(i.id) : undefined;
+  const codigo = (i: Ingrediente) =>
+    i.codigoEtiqueta && i.usaEtiqueta ? (
+      <span className="ingredientes__codigo" data-testid="codigo-da-etiqueta">
+        <span className="ajuda__so-leitor">{TEXTOS_DA_ETIQUETA.codigoNaLista} </span>
+        {i.codigoEtiqueta}
+      </span>
+    ) : undefined;
+  const unidade = (i: Ingrediente) => unidadePorExtenso(i.unidadeExibicao || i.unidadeBase);
+  const embalagens = (i: Ingrediente) =>
+    ativasDe(i).length > 0 ? (
+      <EmbalagensNaLista i={i} />
+    ) : podeGerenciar && i.ativo ? (
+      <Botao variante="secundario" className="cad-acao-da-linha" aria-label={`Adicionar embalagem a ${i.nome}`} onClick={() => abrirEditar(i.id, "embalagens")}>
+        Adicionar embalagem
+      </Botao>
+    ) : (
+      <span className="lp-suave">Nenhuma</span>
+    );
+  const alergenicos = (i: Ingrediente) =>
+    !i.alergenicosConferidosEm ? (
+      <SeloDeSituacao situacao="atencao">A conferir</SeloDeSituacao>
+    ) : i.alergenicosNovosNaLista.length > 0 ? (
+      <SeloDeSituacao situacao="atencao">Conferir de novo</SeloDeSituacao>
+    ) : (
+      <SeloDeSituacao situacao="ok">Conferidos</SeloDeSituacao>
+    );
+  const situacao = (i: Ingrediente) => <SeloDeSituacao situacao={i.ativo ? "ok" : "inativo"}>{i.ativo ? "Ativo" : "Desativado"}</SeloDeSituacao>;
+  const botaoDuplicar = (i: Ingrediente) => (
+    <Botao variante="secundario" className="cad-acao-da-linha" aria-label={`Duplicar ${i.nome}`} onClick={() => duplicar(i)}>
+      Duplicar
+    </Botao>
+  );
+  const todasAsColunas: ColunaDaLista<Ingrediente>[] = [
+    { id: "ingrediente", titulo: "Ingrediente", fixa: true, celula: (i) => <NomeQueAbre nome={i.nome} rotulo={`Editar ${i.nome}`} aoAbrir={abrirLinha && (() => abrirLinha(i))} detalhe={codigo(i)} />, ordenar: (i) => i.nome },
+    { id: "unidade", titulo: "Unidade do estoque", celula: (i) => <span className="lp-suave">{unidade(i)}</span>, ordenar: unidade },
+    { id: "area", titulo: "Área", celula: (i) => <span className="lp-suave">{nomeDaArea(i.area)}</span>, ordenar: (i) => nomeDaArea(i.area) },
+    { id: "fornecedor", titulo: "Fornecedor", celula: (i) => (i.fornecedor ? <span className="lp-suave">{i.fornecedor}</span> : <span className="lp-suave">Sem fornecedor</span>), ordenar: (i) => i.fornecedor },
+    { id: "embalagens", titulo: "Embalagens de compra", celula: embalagens, ordenar: (i) => ativasDe(i).length },
+    { id: "validade", titulo: "Validade mínima", escondidaPorPadrao: true, celula: (i) => <span className="lp-numero">{i.validadeMinimaDias === null ? "—" : plural(i.validadeMinimaDias, "dia", "dias")}</span>, ordenar: (i) => i.validadeMinimaDias },
+    { id: "alergenicos", titulo: "Alergênicos", escondidaPorPadrao: true, celula: alergenicos, ordenar: (i) => (i.alergenicosConferidosEm ? 1 : 0) },
+    { id: "situacao", titulo: "Situação", celula: situacao, ordenar: (i) => (i.ativo ? 0 : 1) },
+    ...(podeGerenciar ? [{ id: "acoes", titulo: "Ações", tituloOculto: true, fixa: true, alinhar: "fim", celula: botaoDuplicar } satisfies ColunaDaLista<Ingrediente>] : []),
+  ];
+  const escondidas = new Set(prefs.escondidas);
+  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const ordenadas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
+  const paginas = Math.max(1, Math.ceil(ordenadas.length / POR_PAGINA));
+  // O destacado aparece mesmo se estiver em outra página.
+  const paginaDoRealce = realce.size ? Math.floor(ordenadas.findIndex((i) => realce.has(i.id)) / POR_PAGINA) + 1 : 0;
+  const paginaValida = Math.min(paginaDoRealce > 0 && !janela ? paginaDoRealce : pagina, paginas);
+  const daPagina = celular ? ordenadas : ordenadas.slice((paginaValida - 1) * POR_PAGINA, paginaValida * POR_PAGINA);
+  const propsDaLinha = (i: Ingrediente) => ({
+    "data-testid": `ingrediente-${i.nome}`,
+    "data-realce": realce.has(i.id) ? "sim" : undefined,
+    className: [realce.has(i.id) && "cad-realce", !i.ativo && "lp-linha--desligada"].filter(Boolean).join(" ") || undefined,
+  });
+
+  const opcoesDeFornecedor = [
+    ...fornecedores.filter((f) => f.ativo || todos.some((i) => i.fornecedorId === f.id)).map((f) => ({ valor: String(f.id), texto: f.nome })),
+    { valor: "sem", texto: "Sem fornecedor" },
+  ];
+  const filtrando = !!(busca.trim() || areaFiltro || fornecedorFiltro);
+  const vazio = !dados
+    ? null
+    : todos.length === 0
+      ? podeGerenciar
+        ? "Nenhum ingrediente cadastrado. Toque em Adicionar ingrediente: o Rápido cadastra vários de uma vez, do catálogo pronto."
+        : "Nenhum ingrediente cadastrado."
+      : ordenadas.length === 0
+        ? busca.trim()
+          ? `Nenhum ingrediente com "${busca.trim()}".`
+          : filtrando
+            ? "Nenhum ingrediente encontrado com estes filtros."
+            : "Nenhum ingrediente nesta visão."
+        : null;
+
+  const formulario = (ingrediente?: Ingrediente, modelo?: Modelo, aba?: AbaDeEditar) => (
     <FormularioIngrediente
       ingrediente={ingrediente}
       modelo={modelo}
@@ -243,6 +417,12 @@ export function Ingredientes({ areas, podeGerenciar }: Props) {
       unidades={dados?.unidades ?? []}
       fornecedores={fornecedores}
       nomesExistentes={nomesExistentes}
+      idDoForm={`${prefixo}-form`}
+      prefixo={prefixo}
+      aba={aba}
+      aoIrParaAba={(a) => setJanela((j) => (j?.modo === "editar" ? { ...j, aba: a } : j))}
+      aoMudarEnviando={setEnviando}
+      enviarRef={enviarDoFormulario}
       aoSalvar={async (id, texto) => {
         await carregar();
         setRealce(new Set([id]));
@@ -259,198 +439,174 @@ export function Ingredientes({ areas, podeGerenciar }: Props) {
         setAvisoDaJanela({ tipo: "sucesso", texto });
       }}
       aoSujoAlergenicos={setSujoAlergenicos}
-      abrirEmbalagens={abrirEmbalagens}
       unidadeDoEstoque={ingrediente ? { base: ingrediente.unidadeBase, exibicao: ingrediente.unidadeExibicao } : undefined}
     />
   );
+  const avisoNaGaveta = <div aria-live="polite">{avisoDaJanela && <Aviso tipo={avisoDaJanela.tipo}>{avisoDaJanela.texto}</Aviso>}</div>;
 
   return (
     <ProvedorDoCatalogo catalogo={catalogo}>
-      <h1>Ingredientes</h1>
-      <p className="hor-tela__intro">Tudo que entra nas receitas, com a unidade, a área da casa, o fornecedor e as embalagens de compra.</p>
-      <BotaoExemplos />
-      <div className="balcao-barra">
-        <div className="balcao-chips" role="group" aria-label="Filtrar por área">
-          <button type="button" className="balcao-chip" aria-pressed={!areaFiltro} onClick={() => setAreaFiltro("")}>
-            Todas {dados && <em>{dados.ingredientes.length}</em>}
-          </button>
-          {areas.map((a) => (
-            <button key={a.valor} type="button" className="balcao-chip" aria-pressed={areaFiltro === a.valor} onClick={() => setAreaFiltro(a.valor)}>
-              {a.texto}
-            </button>
-          ))}
-        </div>
-        <div className="balcao-acoes">
-          <label className="balcao-busca">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
-            </svg>
-            <input
-              type="search"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              autoComplete="off"
-              placeholder="Buscar ingrediente (ex.: fari acha Farinha)"
-              aria-label="Buscar por nome"
-            />
-          </label>
-          {podeGerenciar && (
-            <>
-              <Link className="erp-botao erp-botao--secundario" href="/cadastros/importar?tipo=ingredientes">
-                <Icone nome="documento" />
-                Importar planilha
-              </Link>
-              <Botao className="ingredientes__adicionar" aria-keyshortcuts="A" title="Atalho: tecla A" onClick={abrirNovo}>
-                <Icone nome="mais" />
-                Adicionar ingrediente
-              </Botao>
-            </>
-          )}
-        </div>
-      </div>
-      <div aria-live="polite">{mensagem && <Aviso tipo={mensagem.tipo}>{mensagem.texto}</Aviso>}</div>
-      {!dados ? (
-        !mensagem && <p>Carregando...</p>
-      ) : visiveis.length === 0 ? (
-        <p className="hor-vazio">Nenhum ingrediente encontrado.</p>
-      ) : (
-        <div className="balcao-lista">
-        <ul className="lista-simples" data-testid="lista-ingredientes" aria-label="Ingredientes">
-          {visiveis.map((i) => (
-            <li
-              key={i.id}
-              data-testid={`ingrediente-${i.nome}`}
-              data-realce={realce.has(i.id) ? "sim" : undefined}
-              className={realce.has(i.id) ? "ingredientes__realce" : undefined}
+      <div className="hor-tela lp-tela">
+        <TopoDaLista
+          titulo="Ingredientes"
+          intro="Tudo que entra nas receitas, com a unidade, a área da casa, o fornecedor e as embalagens de compra."
+          acoes={
+            podeGerenciar && (
+              <>
+                <Link className="erp-botao erp-botao--secundario" href="/cadastros/importar?tipo=ingredientes">
+                  <Icone nome="documento" />
+                  Importar planilha
+                </Link>
+                {/* Um laranja só: com a gaveta aberta, o forte é o dela. */}
+                <Botao variante={janela ? "secundario" : "primario"} className="ingredientes__adicionar" aria-keyshortcuts="A" title="Atalho: tecla A" onClick={abrirNovo}>
+                  <Icone nome="mais" />
+                  Adicionar ingrediente
+                </Botao>
+              </>
+            )
+          }
+        />
+        {todos.length > 0 && (
+          <>
+            <BarraDaLista
+              direita={
+                !celular && (
+                  <BotaoColunas
+                    colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
+                    aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
+                  />
+                )
+              }
             >
-              <ItemDeLista
-                titulo={
-                  i.codigoEtiqueta && i.usaEtiqueta ? (
-                    <>
-                      {i.nome}{" "}
-                      <span className="ingredientes__codigo" data-testid="codigo-da-etiqueta">
-                        <span className="ajuda__so-leitor">{TEXTOS_DA_ETIQUETA.codigoNaLista} </span>
-                        {i.codigoEtiqueta}
-                      </span>
-                    </>
-                  ) : (
-                    i.nome
-                  )
-                }
-                ativo={i.ativo}
-                acoes={
-                  podeGerenciar && (
-                    <>
-                      <Botao variante="secundario" aria-label={`Editar ${i.nome}`} onClick={() => abrir({ modo: "editar", id: i.id, abrirEmbalagens: false })}>
-                        Editar
-                      </Botao>
-                      <Botao
-                        variante="secundario"
-                        aria-label={`Duplicar ${i.nome}`}
-                        onClick={() =>
-                          abrir({
-                            modo: "novo",
-                            aba: "comum",
-                            modelo: {
-                              nome: `${i.nome} (cópia)`,
-                              unidadeExibicao: i.unidadeExibicao,
-                              area: i.area,
-                              fornecedorId: i.fornecedorId,
-                              embalagens: i.conversoes.filter((c) => c.ativo).map((c) => [c.nome, c.quantidadeBase] as const),
-                            },
-                          })
-                        }
-                      >
-                        Duplicar
-                      </Botao>
-                    </>
-                  )
-                }
+              <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar por nome" exemplo="Buscar ingrediente (ex.: fari acha Farinha; acucar acha Açúcar)" />
+              <ChipDeFiltro rotulo="Área" todosTexto="Todas as áreas" opcoes={areas} valor={areaFiltro} aoMudar={setAreaFiltro} />
+              <ChipDeFiltro rotulo="Fornecedor" todosTexto="Todos os fornecedores" opcoes={opcoesDeFornecedor} valor={fornecedorFiltro} aoMudar={setFornecedorFiltro} />
+            </BarraDaLista>
+            <AbasDeVisoes
+              rotulo="Visões dos ingredientes"
+              controla={ID_DA_LISTA}
+              atual={visao}
+              aoEscolher={(v) => setPrefs({ ...prefs, visao: v as VisaoDeIngredientes })}
+              visoes={VISOES.map((v) => ({ id: v, nome: NOME_DA_VISAO[v], contagem: filtrados.filter((i) => naVisao(i, v)).length }))}
+            />
+          </>
+        )}
+        <div aria-live="polite">{mensagem && <Aviso tipo={mensagem.tipo}>{mensagem.texto}</Aviso>}</div>
+        <EstadoDaLista
+          carregando={!dados && !erroDaLista}
+          erro={dados ? "" : erroDaLista}
+          textoCarregando="Carregando os ingredientes..."
+          aoTentarDeNovo={() => void carregar()}
+          vazio={vazio}
+          acao={
+            filtrando && (
+              <Botao
+                variante="secundario"
+                onClick={() => {
+                  setBusca("");
+                  setAreaFiltro("");
+                  setFornecedorFiltro("");
+                }}
               >
-                <ResumoDoItem
-                  unidadeBase={i.unidadeBase}
-                  unidadeExibicao={i.unidadeExibicao}
-                  area={i.area}
-                  nomeDaArea={nomeDaArea}
-                  fornecedor={i.fornecedor}
-                  mostrarFornecedor
-                  embalagens={i.conversoes.filter((c) => c.ativo).map((c) => ({ chave: c.id, nome: c.nome, quantidade: c.quantidadeBase }))}
-                  acaoDasEmbalagens={
-                    podeGerenciar && i.conversoes.filter((c) => c.ativo).length === 0 ? (
-                      <div>
-                        <Botao
-                          variante="secundario"
-                          aria-label={`Adicionar embalagem a ${i.nome}`}
-                          onClick={() => abrir({ modo: "editar", id: i.id, abrirEmbalagens: true })}
-                        >
-                          Adicionar embalagem
-                        </Botao>
-                      </div>
-                    ) : undefined
+                Limpar a busca e os filtros
+              </Botao>
+            )
+          }
+        >
+          {celular ? (
+            <CartoesDaLista
+              rotulo="Ingredientes"
+              id={ID_DA_LISTA}
+              linhas={daPagina}
+              chave={(i) => i.id}
+              propsDaLinha={propsDaLinha}
+              cartao={(i) => (
+                <CartaoQueAbre
+                  titulo={i.nome}
+                  rotulo={`Editar ${i.nome}`}
+                  aoAbrir={abrirLinha && (() => abrirLinha(i))}
+                  lado={situacao(i)}
+                  depois={
+                    podeGerenciar && (
+                      <>
+                        {ativasDe(i).length === 0 && i.ativo && embalagens(i)}
+                        {botaoDuplicar(i)}
+                      </>
+                    )
                   }
-                />
-              </ItemDeLista>
-            </li>
-          ))}
-        </ul>
-        </div>
-      )}
-      {dica.length > 0 && (
-        <Cartao>
-          <div className="cadastros__dica">
-            <p>Estas unidades já convertem sozinhas, não precisa cadastrar:</p>
-            <GrupoDeChips rotulo="Unidades que já convertem sozinhas">
-              {dica.map((u) => (
-                <ChipDeEmbalagem key={u.codigo} nome={`1 ${u.codigo}`} quantidade={u.fator} unidade={u.base} />
-              ))}
-            </GrupoDeChips>
-            <p>Para caixa, saco, pacote e outras embalagens de compra, use o bloco Embalagens de compra do ingrediente (o catálogo fica em Cadastros, Embalagens).</p>
-          </div>
-        </Cartao>
-      )}
+                >
+                  {codigo(i)}
+                  <span>
+                    {unidade(i)}, {nomeDaArea(i.area)}
+                  </span>
+                  <EmbalagensNaLista i={i} />
+                </CartaoQueAbre>
+              )}
+            />
+          ) : (
+            <div className="lp-lista">
+              <TabelaPadrao
+                rotulo="Ingredientes"
+                id={ID_DA_LISTA}
+                colunas={colunas}
+                linhas={daPagina}
+                chave={(i) => i.id}
+                ordem={prefs.ordem}
+                aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })}
+                aoAbrir={abrirLinha}
+                linhaAberta={janela?.modo === "editar" ? janela.id : null}
+                propsDaLinha={propsDaLinha}
+              />
+              <Paginacao pagina={paginaValida} total={ordenadas.length} porPagina={POR_PAGINA} nome={["ingrediente", "ingredientes"]} aoMudar={(p) => {
+                setRealce(new Set());
+                setPagina(p);
+              }} />
+            </div>
+          )}
+        </EstadoDaLista>
+        {dica.length > 0 && (
+          <Cartao>
+            <div className="cadastros__dica">
+              <p>Estas unidades já convertem sozinhas, não precisa cadastrar:</p>
+              <GrupoDeChips rotulo="Unidades que já convertem sozinhas">
+                {dica.map((u) => (
+                  <ChipDeEmbalagem key={u.codigo} nome={`1 ${u.codigo}`} quantidade={u.fator} unidade={u.base} />
+                ))}
+              </GrupoDeChips>
+              <p>Para caixa, saco, pacote e outras embalagens de compra, use a aba Embalagens do ingrediente (o catálogo fica em Cadastros, Embalagens).</p>
+            </div>
+          </Cartao>
+        )}
+        {celular && podeGerenciar && !janela && <BotaoFlutuante rotulo="Adicionar ingrediente" aoClicar={abrirNovo} />}
+      </div>
 
       {podeGerenciar && janela?.modo === "novo" && (
         <JanelaModal
           titulo="Adicionar ingrediente"
+          className="lp-gaveta cad-gaveta--larga"
+          tituloVisivel={<span className="cad-gaveta__titulo">Adicionar ingrediente</span>}
           sujo={sujo}
           aoMexer={() => setSujo(true)}
           aoFechar={() => fechar()}
           data-testid="janela-ingrediente"
-          topo={
-            <div role="tablist" aria-label="Jeito de adicionar" className="janela__abas">
-              {ABAS.map((a, n) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  role="tab"
-                  id={`janela-aba-${a.id}`}
-                  aria-selected={janela.aba === a.id}
-                  aria-controls={`janela-painel-${a.id}`}
-                  aria-labelledby={`janela-aba-${a.id}-nome`}
-                  aria-describedby={`janela-aba-${a.id}-texto`}
-                  tabIndex={janela.aba === a.id ? 0 : -1}
-                  className="janela__aba"
-                  onClick={() => trocarAba(a.id)}
-                  onKeyDown={(e) => {
-                    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-                    const outra = ABAS[(n + 1) % ABAS.length]!;
-                    trocarAba(outra.id);
-                    document.getElementById(`janela-aba-${outra.id}`)?.focus();
-                  }}
-                >
-                  <span id={`janela-aba-${a.id}-nome`} className="janela__aba-nome">
-                    {a.nome}
-                  </span>
-                  <span id={`janela-aba-${a.id}-texto`} className="janela__aba-texto">
-                    {a.texto}
-                  </span>
-                </button>
-              ))}
-            </div>
+          topo={<AbasDaGaveta abas={ABAS} atual={janela.aba} aoEscolher={(a) => trocarAba(a as Aba)} prefixo={`${prefixo}-novo`} />}
+          rodape={
+            janela.aba === "comum" ? (
+              <>
+                <BotaoCancelar />
+                <Botao variante="secundario" disabled={enviando} onClick={() => enviarDoFormulario.current?.(true)}>
+                  Salvar e cadastrar o próximo
+                </Botao>
+                <Botao type="submit" form={`${prefixo}-form`} disabled={enviando}>
+                  <Icone nome="ok" />
+                  Criar ingrediente
+                </Botao>
+              </>
+            ) : undefined
           }
         >
-          <BotaoExemplos />
-          <div role="tabpanel" id="janela-painel-rapido" aria-labelledby="janela-aba-rapido" hidden={janela.aba !== "rapido"}>
+          <PainelDaAba id="rapido" atual={janela.aba} prefixo={`${prefixo}-novo`}>
+            <p className="cad-gaveta__intro">{ABAS[0]!.texto}</p>
             {visitadas.has("rapido") && (
               <CadastroRapido
                 areas={areas}
@@ -461,18 +617,60 @@ export function Ingredientes({ areas, podeGerenciar }: Props) {
                 }}
               />
             )}
-          </div>
-          <div role="tabpanel" id="janela-painel-comum" aria-labelledby="janela-aba-comum" hidden={janela.aba !== "comum"}>
-            <div aria-live="polite">{avisoDaJanela && <Aviso tipo={avisoDaJanela.tipo}>{avisoDaJanela.texto}</Aviso>}</div>
+          </PainelDaAba>
+          <PainelDaAba id="comum" atual={janela.aba} prefixo={`${prefixo}-novo`}>
+            <p className="cad-gaveta__intro">{ABAS[1]!.texto}</p>
+            {avisoNaGaveta}
             {visitadas.has("comum") && formulario(undefined, janela.modelo)}
-          </div>
+          </PainelDaAba>
         </JanelaModal>
       )}
       {podeGerenciar && janela?.modo === "editar" && emEdicao && (
-        <JanelaModal titulo={`Editar ${emEdicao.nome}`} sujo={sujo || sujoAlergenicos} aoMexer={() => setSujo(true)} aoFechar={() => fechar()} data-testid="janela-ingrediente">
-          <BotaoExemplos />
-          <div aria-live="polite">{avisoDaJanela && <Aviso tipo={avisoDaJanela.tipo}>{avisoDaJanela.texto}</Aviso>}</div>
-          {formulario(emEdicao, undefined, janela.abrirEmbalagens)}
+        <JanelaModal
+          titulo={`Editar ${emEdicao.nome}`}
+          className="lp-gaveta cad-gaveta--larga"
+          tituloVisivel={
+            <>
+              <span className="cad-gaveta__olho">Editar ingrediente</span>
+              <span className="cad-gaveta__nome">
+                <span className="cad-gaveta__titulo">{emEdicao.nome}</span>
+                <span className="cad-gaveta__sub">
+                  {unidade(emEdicao)}, {nomeDaArea(emEdicao.area)}
+                  {emEdicao.ativo ? "" : ", desativado"}
+                </span>
+              </span>
+            </>
+          }
+          topo={
+            <AbasDaGaveta
+              abas={[
+                { id: "dados", nome: "Dados" },
+                { id: "embalagens", nome: `Embalagens (${ativasDe(emEdicao).length})` },
+                { id: "alergenicos", nome: "Alergênicos" },
+              ]}
+              atual={janela.aba}
+              aoEscolher={(a) => setJanela({ ...janela, aba: a as AbaDeEditar })}
+              prefixo={prefixo}
+            />
+          }
+          rodape={
+            <>
+              <BotaoCancelar />
+              {janela.aba === "dados" && (
+                <Botao type="submit" form={`${prefixo}-form`} disabled={enviando}>
+                  <Icone nome="ok" />
+                  Salvar ingrediente
+                </Botao>
+              )}
+            </>
+          }
+          sujo={sujo || sujoAlergenicos}
+          aoMexer={() => setSujo(true)}
+          aoFechar={() => fechar()}
+          data-testid="janela-ingrediente"
+        >
+          {avisoNaGaveta}
+          {formulario(emEdicao, undefined, janela.aba)}
         </JanelaModal>
       )}
     </ProvedorDoCatalogo>
@@ -494,7 +692,12 @@ function FormularioIngrediente({
   aoMudarConversao,
   aoGravarAlergenicos,
   aoSujoAlergenicos,
-  abrirEmbalagens,
+  idDoForm,
+  prefixo,
+  aba,
+  aoIrParaAba,
+  aoMudarEnviando,
+  enviarRef,
 }: {
   ingrediente?: Ingrediente;
   modelo?: Modelo;
@@ -510,9 +713,23 @@ function FormularioIngrediente({
   aoMudarConversao: () => Promise<void>;
   aoGravarAlergenicos: (texto: string) => Promise<void>;
   aoSujoAlergenicos: (sujo: boolean) => void;
-  abrirEmbalagens?: boolean;
+  /** O formulário (os botões do rodapé da gaveta apontam para ele). */
+  idDoForm: string;
+  /** Prefixo das abas da gaveta de editar (Dados, Embalagens, Alergênicos). */
+  prefixo: string;
+  /** Aba aberta na gaveta de editar (sem ela, é o ingrediente novo: só o formulário). */
+  aba?: AbaDeEditar;
+  aoIrParaAba: (a: AbaDeEditar) => void;
+  aoMudarEnviando: (v: boolean) => void;
+  /** Onde o rodapé acha o envio ("Salvar e cadastrar o próximo"). */
+  enviarRef: MutableRefObject<((proximo: boolean) => void) | null>;
 }) {
-  const pedirFechar = usarPedirFechar();
+  /** "Adicionar embalagem" da lista abre a gaveta já na aba Embalagens, com o bloco aberto. */
+  const [abrirEmbalagens] = useState(aba === "embalagens");
+  // O rodapé da gaveta ("Salvar e cadastrar o próximo") chama o envio daqui.
+  useEffect(() => {
+    enviarRef.current = (p: boolean) => void enviar(p);
+  });
   const [nome, setNome] = useState(ingrediente?.nome ?? modelo?.nome ?? "");
   /** Como a pessoa vê a quantidade (kg, g, l, ml, un, dz); a unidade de dentro sai dela. */
   const [unidadeExibicao, setUnidadeExibicao] = useState(ingrediente?.unidadeExibicao ?? modelo?.unidadeExibicao ?? "kg");
@@ -528,7 +745,16 @@ function FormularioIngrediente({
   const [etiqueta, setEtiqueta] = useState<EtiquetaDoCadastro>({ codigo: ingrediente?.codigoEtiqueta ?? "", usaEtiqueta: ingrediente?.usaEtiqueta ?? true });
   const [sugerido, setSugerido] = useState("");
   const [erro, setErro] = useState("");
-  const [enviando, setEnviando] = useState(false);
+  const [enviando, setEnviandoAqui] = useState(false);
+  const setEnviando = (v: boolean) => {
+    setEnviandoAqui(v);
+    aoMudarEnviando(v);
+  };
+  /** Erro de um campo dos Dados: volta para a aba Dados, onde o erro aparece. */
+  const mostrarErro = (texto: string) => {
+    setErro(texto);
+    if (aba && aba !== "dados") aoIrParaAba("dados");
+  };
 
   // Cópia de outro ingrediente: o nome já vem selecionado para a pessoa só digitar por cima.
   useEffect(() => {
@@ -561,13 +787,14 @@ function FormularioIngrediente({
   }
 
   async function enviar(proximo: boolean) {
+    if (enviando) return;
     setErro("");
     if (ingrediente) {
       // Vazio = não avisar (null). Só número inteiro; o servidor confere de 1 a 365.
       const minimo = validadeMinima.trim();
-      if (minimo && !/^\d+$/.test(minimo)) return setErro("Validade mínima: um número inteiro de dias, de 1 a 365. Deixe vazio para não avisar.");
+      if (minimo && !/^\d+$/.test(minimo)) return mostrarErro("Validade mínima: um número inteiro de dias, de 1 a 365. Deixe vazio para não avisar.");
       const mudouEtiqueta = mudancasDaEtiqueta({ codigo: ingrediente.codigoEtiqueta, usaEtiqueta: ingrediente.usaEtiqueta }, etiqueta);
-      if (mudouEtiqueta.erro) return setErro(mudouEtiqueta.erro);
+      if (mudouEtiqueta.erro) return mostrarErro(mudouEtiqueta.erro);
       setEnviando(true);
       const r = await chamar<{ id: number }>("/api/cadastros/ingredientes", "POST", {
         id: ingrediente.id,
@@ -580,7 +807,7 @@ function FormularioIngrediente({
       });
       if (!r.ok || !r.dados) {
         setEnviando(false);
-        return setErro(r.mensagem);
+        return mostrarErro(r.mensagem);
       }
       // A etiqueta grava à parte (uma chamada a mais, só se mudou).
       const falha = await gravarEtiqueta({ ingredienteId: ingrediente.id }, mudouEtiqueta.corpo);
@@ -588,12 +815,12 @@ function FormularioIngrediente({
       if (falha) {
         // O ingrediente já foi salvo: a janela fica aberta para acertar o código.
         await aoMudarConversao();
-        return setErro(TEXTOS_DA_ETIQUETA.ingredienteSemEtiqueta(falha));
+        return mostrarErro(TEXTOS_DA_ETIQUETA.ingredienteSemEtiqueta(falha));
       }
       return aoSalvar(r.dados.id, "Ingrediente salvo.");
     }
     const faltas = faltaNasEmbalagens({ nome, unidadeBase: unidadeBase as UnidadeBase, unidadeExibicao, area, embalagens });
-    if (faltas.length) return setErro(faltas[0]!);
+    if (faltas.length) return mostrarErro(faltas[0]!);
     setEnviando(true);
     // Criação sempre pelo cadastro em lote (um item): grava o ingrediente e as embalagens de uma vez, tudo ou nada.
     const r = await chamar<{ criados: number; ids: number[] }>("/api/cadastros/ingredientes/lote", "POST", [
@@ -601,7 +828,7 @@ function FormularioIngrediente({
     ]);
     setEnviando(false);
     const id = r.dados?.ids?.[0];
-    if (!r.ok || id === undefined) return setErro(r.mensagem);
+    if (!r.ok || id === undefined) return mostrarErro(r.mensagem);
     const gravado = nome.trim();
     if (!proximo) return aoSalvar(id, `Ingrediente criado: ${gravado}. Ele está em destaque na lista.`);
     // Salvar e cadastrar o próximo: limpa o que é de cada ingrediente, mantém unidade e área.
@@ -613,7 +840,7 @@ function FormularioIngrediente({
     document.getElementById(ID_NOME)?.focus();
   }
 
-  return (
+  const campos = (
     <div className="ingredientes__form">
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       {sugerido && !ingrediente && (
@@ -621,97 +848,102 @@ function FormularioIngrediente({
           <Aviso tipo="info">{sugerido}</Aviso>
         </div>
       )}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void enviar(false);
-        }}
-        noValidate
-      >
-        <div className="cadastros__form-linha">
-          <CampoNomeComSugestao
-            id={ID_NOME}
-            valor={nome}
-            aoMudar={(v) => {
-              setNome(v);
-              setSugerido("");
-            }}
-            aoEscolher={aplicarSugestao}
-            jaCadastrados={nomesExistentes}
-            nomeDaArea={nomeDaArea}
-            ativa={!ingrediente}
-          />
-          <Selecao
-            rotulo="Unidade do estoque"
-            explicacao={EXPLICACAO_DA_UNIDADE}
-            exemplo={EXEMPLO_DA_UNIDADE}
-            value={unidadeExibicao}
-            onChange={(e) => {
-              const codigo = e.target.value;
-              const novaBase = baseDaUnidade(codigo);
-              if (!ingrediente && novaBase) setEmbalagens((l) => ajustarLinhasParaBase(l, unidadeBase as UnidadeBase, novaBase, unidades));
-              setUnidadeExibicao(codigo);
-            }}
-            opcoes={unidadeDoEstoque ? opcoesDaFamilia(unidadeDoEstoque.base) : OPCOES_DA_UNIDADE}
-          />
-          <Selecao
-            rotulo="Área"
-            explicacao="O setor onde o ingrediente é usado e guardado."
-            exemplo="Cozinha para farinha e ovo. Bar para café em grão."
-            value={area} onChange={(e) => setArea(e.target.value)} opcoes={areas} />
-          <Selecao
-            rotulo="Fornecedor"
-            explicacao="De quem você costuma comprar. Pode deixar sem fornecedor e escolher depois."
-            exemplo="Distribuidora Boa Safra (nome inventado). Cadastre antes em Fornecedores."
-            value={fornecedorId} onChange={(e) => setFornecedorId(e.target.value)} opcoes={opcoesFornecedor} />
-        </div>
-        {!ingrediente && (
-          <EmbalagensDoIngrediente
-            modo="local"
-            linhas={embalagens}
-            aoMudar={setEmbalagens}
-            base={unidadeBase as UnidadeBase}
-            exibicao={unidadeExibicao}
-            unidades={unidades}
-            fornecedorId={fornecedorId ? Number(fornecedorId) : null}
-          />
-        )}
-        {ingrediente && (
-          <Campo
-            rotulo="Validade mínima na entrada (dias)"
-            explicacao="Se a compra chegar com menos dias de validade que isto, o sistema avisa. Deixe vazio para não avisar."
-            exemplo="5 para o requeijão: se chegar vencendo em 3 dias, aparece o aviso para falar com o fornecedor."
-            inputMode="numeric"
-            maxLength={3}
-            value={validadeMinima}
-            onChange={(e) => setValidadeMinima(e.target.value)}
-          />
-        )}
-        {ingrediente && <CamposDaEtiqueta valor={etiqueta} aoMudar={setEtiqueta} />}
-        {ingrediente && (
-          <Marcador
-            rotulo="Ativo (desmarque para tirar de uso; nada é apagado)"
-            explicacao="Marcado, o ingrediente aparece para uso. Desmarcado, deixa de ser usado, mas o histórico fica guardado."
-            exemplo="Desmarque um ingrediente que a casa parou de comprar."
-            checked={ativo}
-            onChange={(e) => setAtivo(e.target.checked)}
-          />
-        )}
-        <div className="cadastros__botoes">
-          <Botao type="submit" disabled={enviando}>
-            {ingrediente ? "Salvar ingrediente" : "Criar ingrediente"}
-          </Botao>
+      <AjudaRecolhida>
+        <form
+          id={idDoForm}
+          className="hor-form"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            void enviar(false);
+          }}
+          noValidate
+        >
+          <div className="cadastros__form-linha">
+            <CampoNomeComSugestao
+              id={ID_NOME}
+              valor={nome}
+              aoMudar={(v) => {
+                setNome(v);
+                setSugerido("");
+              }}
+              aoEscolher={aplicarSugestao}
+              jaCadastrados={nomesExistentes}
+              nomeDaArea={nomeDaArea}
+              ativa={!ingrediente}
+            />
+            <Selecao
+              rotulo="Unidade do estoque"
+              explicacao={EXPLICACAO_DA_UNIDADE}
+              exemplo={EXEMPLO_DA_UNIDADE}
+              value={unidadeExibicao}
+              onChange={(e) => {
+                const codigo = e.target.value;
+                const novaBase = baseDaUnidade(codigo);
+                if (!ingrediente && novaBase) setEmbalagens((l) => ajustarLinhasParaBase(l, unidadeBase as UnidadeBase, novaBase, unidades));
+                setUnidadeExibicao(codigo);
+              }}
+              opcoes={unidadeDoEstoque ? opcoesDaFamilia(unidadeDoEstoque.base) : OPCOES_DA_UNIDADE}
+            />
+            <Selecao
+              rotulo="Área"
+              explicacao="O setor onde o ingrediente é usado e guardado."
+              exemplo="Cozinha para farinha e ovo. Bar para café em grão."
+              value={area}
+              onChange={(e) => setArea(e.target.value)}
+              opcoes={areas}
+            />
+            <Selecao
+              rotulo="Fornecedor"
+              explicacao="De quem você costuma comprar. Pode deixar sem fornecedor e escolher depois."
+              exemplo="Distribuidora Boa Safra (nome inventado). Cadastre antes em Fornecedores."
+              value={fornecedorId}
+              onChange={(e) => setFornecedorId(e.target.value)}
+              opcoes={opcoesFornecedor}
+            />
+          </div>
           {!ingrediente && (
-            <Botao variante="secundario" disabled={enviando} onClick={() => void enviar(true)}>
-              Salvar e cadastrar o próximo
-            </Botao>
+            <EmbalagensDoIngrediente
+              modo="local"
+              linhas={embalagens}
+              aoMudar={setEmbalagens}
+              base={unidadeBase as UnidadeBase}
+              exibicao={unidadeExibicao}
+              unidades={unidades}
+              fornecedorId={fornecedorId ? Number(fornecedorId) : null}
+            />
           )}
-          <Botao variante="secundario" onClick={pedirFechar}>
-            Cancelar
-          </Botao>
-        </div>
-      </form>
-      {ingrediente && (
+          {ingrediente && (
+            <Campo
+              rotulo="Validade mínima na entrada (dias)"
+              explicacao="Se a compra chegar com menos dias de validade que isto, o sistema avisa. Deixe vazio para não avisar."
+              exemplo="5 para o requeijão: se chegar vencendo em 3 dias, aparece o aviso para falar com o fornecedor."
+              inputMode="numeric"
+              maxLength={3}
+              value={validadeMinima}
+              onChange={(e) => setValidadeMinima(e.target.value)}
+            />
+          )}
+          {ingrediente && <CamposDaEtiqueta valor={etiqueta} aoMudar={setEtiqueta} />}
+          {ingrediente && (
+            <Marcador
+              rotulo="Ativo (desmarque para tirar de uso; nada é apagado)"
+              explicacao="Marcado, o ingrediente aparece para uso. Desmarcado, deixa de ser usado, mas o histórico fica guardado."
+              exemplo="Desmarque um ingrediente que a casa parou de comprar."
+              checked={ativo}
+              onChange={(e) => setAtivo(e.target.checked)}
+            />
+          )}
+        </form>
+      </AjudaRecolhida>
+    </div>
+  );
+  if (!ingrediente || !aba) return campos;
+  return (
+    <>
+      <PainelDaAba id="dados" atual={aba} prefixo={prefixo}>
+        {campos}
+      </PainelDaAba>
+      <PainelDaAba id="embalagens" atual={aba} prefixo={prefixo}>
         <EmbalagensDoIngrediente
           modo="servidor"
           ingredienteId={ingrediente.id}
@@ -723,8 +955,10 @@ function FormularioIngrediente({
           fornecedorId={fornecedorId ? Number(fornecedorId) : null}
           abertoNoInicio={abrirEmbalagens}
         />
-      )}
-      {ingrediente && <AlergenicosDoIngrediente key={ingrediente.alergenicosConferidosEm ?? "nao"} ingrediente={ingrediente} aoGravado={aoGravarAlergenicos} aoSujo={aoSujoAlergenicos} />}
-    </div>
+      </PainelDaAba>
+      <PainelDaAba id="alergenicos" atual={aba} prefixo={prefixo}>
+        <AlergenicosDoIngrediente key={ingrediente.alergenicosConferidosEm ?? "nao"} ingrediente={ingrediente} aoGravado={aoGravarAlergenicos} aoSujo={aoSujoAlergenicos} />
+      </PainelDaAba>
+    </>
   );
 }

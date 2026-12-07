@@ -31,3 +31,9 @@
   .cad-gaveta__dados { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .cad-gaveta__dados dd { margin-bottom: var(--espaco-2); }
 }
+
+/* Ingredientes: a gaveta é mais larga (o cadastro rápido e o formulário têm mais coisas); no celular, a folha de baixo. */
+@media (min-width: 40.0625rem) {
+  .casca dialog.janela.lp-gaveta.cad-gaveta--larga { width: min(42rem, 100vw); }
+}
+.cad-gaveta--larga .ingredientes__form { gap: var(--espaco-2); }
