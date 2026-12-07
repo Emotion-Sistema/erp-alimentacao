@@ -351,16 +351,23 @@ test.describe("telas internas do administrador", () => {
   });
 
   test("turnos, comunicados, estações, minha conta, auditoria e histórico de pedidos", async ({ page }) => {
+    // Comunicados e Auditoria (lista padrão, decisão 0042, parte 11b): os campos ficam na gaveta (Novo comunicado; Ação e
+    // período), com a ajuda recolhida no "?".
+    const gavetas: Record<string, string> = { "/comunicados": "Novo comunicado", "/auditoria": "Ação e período" };
     for (const [url, minimo] of [
       ["/turnos", 1],
       ["/comunicados", 14],
       ["/estacoes", 1],
       ["/minha-conta", 1],
-      ["/auditoria", 4],
+      ["/auditoria", 3],
       ["/historico", 3],
       ["/ajustes-do-caixa", 2],
     ] as const) {
       await page.goto(url);
+      if (gavetas[url]) {
+        await page.getByRole("button", { name: gavetas[url] }).click();
+        await expect(page.locator("dialog[open]")).toBeVisible();
+      }
       await expect(page.getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
       // Os campos de algumas telas chegam depois da resposta da API: espera a rede ficar quieta.
       await page.waitForLoadState("networkidle");
@@ -433,6 +440,7 @@ test.describe("telas internas do administrador", () => {
     await page.goto("/turnos");
     await page.getByRole("button", { name: "Mostrar todos os exemplos" }).click();
     await page.goto("/comunicados");
+    await page.getByRole("button", { name: "Novo comunicado" }).click();
     await expect(page.getByRole("button", { name: "Esconder todos os exemplos" })).toBeVisible();
     await expect(page.locator("p.ajuda__exemplo:visible").first()).toBeVisible();
     await page.getByRole("button", { name: "Esconder todos os exemplos" }).click();

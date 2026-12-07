@@ -1,6 +1,8 @@
 import { Casca } from "../Casca";
 import { carregarAtor } from "../sessao-servidor";
 import { Alteracoes } from "./Alteracoes";
+// A janela (gaveta) e a base visual dos cadastros (decisão 0012).
+import "../cadastros/ingredientes.css";
 import "../cadastros/horarios/horarios.css";
 import "../cadastros/cadastros-lista.css";
 

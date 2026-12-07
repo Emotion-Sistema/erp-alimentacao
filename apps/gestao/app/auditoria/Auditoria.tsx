@@ -9,7 +9,7 @@
  * - A linha abre a gaveta com o registro inteiro (todos os detalhes, sem cortar). Colunas guardadas neste aparelho.
  * A página confere `auditoria.ver` no servidor e a rota confere de novo.
  */
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { AjudaRecolhida, BotaoExemplos, Campo } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
@@ -90,7 +90,7 @@ function ResumoDosDetalhes({ d }: { d: unknown }) {
 export function Auditoria({ usuarioId }: { usuarioId: number }) {
   const [prefs, setPrefs] = usarPreferenciaDaLista(`auditoria.${usuarioId}`, PADRAO, validar);
   const [filtros, setFiltros] = useState<Filtros>(SEM_FILTROS);
-  const [registros, setRegistros] = useState<Registro[] | null>(null);
+  const [lidos, setLidos] = useState<{ chave: string; linhas: Registro[] } | null>(null);
   const [temMais, setTemMais] = useState(false);
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(false);
@@ -100,7 +100,15 @@ export function Auditoria({ usuarioId }: { usuarioId: number }) {
   const celular = usarCelular();
   const visao = prefs.visao;
 
+  // A lista é a da visão e dos filtros pedidos por último: trocar de visão já mostra "carregando" (sem as linhas da visão
+  // anterior), e uma resposta que chega atrasada, de um pedido antigo, é deixada de lado.
+  const chave = JSON.stringify([visao, filtros]);
+  const pedido = useRef(chave);
+  pedido.current = chave;
+  const registros = lidos && lidos.chave === chave ? lidos.linhas : null;
+
   const buscar = useCallback(async (v: VisaoDaAuditoria, f: Filtros, antesDe?: string | number) => {
+    const daVez = JSON.stringify([v, f]);
     const p = new URLSearchParams({ limite: String(POR_PAGINA) });
     if (v !== "todos") p.set("resultado", v);
     if (f.acao.trim()) p.set("acao", f.acao.trim());
@@ -110,13 +118,13 @@ export function Auditoria({ usuarioId }: { usuarioId: number }) {
     if (antesDe !== undefined) p.set("antesDe", String(antesDe));
     setCarregando(true);
     setErro("");
-    if (antesDe === undefined) setRegistros(null);
     const r = await chamar<Registro[]>(`/api/auditoria?${p}`);
+    if (pedido.current !== daVez) return;
     setCarregando(false);
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     const novos = r.dados;
     setTemMais(novos.length === POR_PAGINA);
-    setRegistros((antes) => (antesDe !== undefined && antes ? [...antes, ...novos] : novos));
+    setLidos((antes) => ({ chave: daVez, linhas: antesDe !== undefined && antes && antes.chave === daVez ? [...antes.linhas, ...novos] : novos }));
   }, []);
 
   useEffect(() => {
@@ -158,16 +166,7 @@ export function Auditoria({ usuarioId }: { usuarioId: number }) {
 
   return (
     <div className="hor-tela lp-tela">
-      <TopoDaLista
-        titulo="Auditoria"
-        intro="Tudo o que foi feito no sistema, com quem fez e quando. Nada aqui pode ser apagado."
-        acoes={
-          <Botao variante="secundario" onClick={() => setFiltrando(true)}>
-            <Icone nome="calendario" />
-            Ação e período
-          </Botao>
-        }
-      />
+      <TopoDaLista titulo="Auditoria" intro="Tudo o que foi feito no sistema, com quem fez e quando. Nada aqui pode ser apagado." />
       <BarraDaLista
         direita={
           !celular && (
@@ -179,15 +178,15 @@ export function Auditoria({ usuarioId }: { usuarioId: number }) {
         }
       >
         <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar nos registros carregados" exemplo="Buscar, ex.: Teste gerente" />
+        {/* Na barra (e não no topo), para também estar à mão no celular. */}
+        <button type="button" className="lp-chip" data-ativo={comFiltro ? "true" : undefined} onClick={() => setFiltrando(true)} data-testid="filtros-da-auditoria">
+          <Icone nome="calendario" className="lp-chip__icone" />
+          {comFiltro ? `Filtro: ${resumoDosFiltros}` : "Ação e período"}
+        </button>
         {comFiltro && (
-          <button type="button" className="lp-chip" data-ativo="true" onClick={() => setFiltrando(true)} data-testid="filtros-da-auditoria">
-            Filtro: {resumoDosFiltros}
-          </button>
-        )}
-        {comFiltro && (
-          <Botao variante="secundario" onClick={() => setFiltros(SEM_FILTROS)}>
+          <button type="button" className="lp-chip" onClick={() => setFiltros(SEM_FILTROS)}>
             Tirar o filtro
-          </Botao>
+          </button>
         )}
       </BarraDaLista>
       <AbasDeVisoes

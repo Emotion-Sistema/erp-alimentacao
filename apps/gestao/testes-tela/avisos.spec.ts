@@ -22,6 +22,8 @@ const unico = (rotulo: string) => `${rotulo} ${Date.now()}`;
 
 async function enviarPelaTela(page: Page, texto: string, cargoRotulo: string) {
   await page.goto("/comunicados");
+  // Lista padrão (decisão 0042, parte 11b): o formulário fica na gaveta "Novo comunicado".
+  await page.getByRole("button", { name: "Novo comunicado" }).click();
   await page.getByLabel("Recado").fill(texto);
   await page.getByLabel(cargoRotulo, { exact: true }).check();
   await page.getByRole("button", { name: "Enviar comunicado" }).click();
@@ -49,10 +51,12 @@ test("gerente envia, o caixa vê no sino, confirma, e o gerente vê quem confirm
     await expect(caixa.page.getByTestId("avisos-contador")).toHaveCount(0);
 
     await gerente.page.reload();
-    const enviado = gerente.page.getByTestId("comunicado-enviado").filter({ hasText: texto });
+    const enviado = gerente.page.getByTestId("comunicado-enviado").filter({ hasText: texto.slice(0, 20) });
     await expect(enviado).toContainText(/1 de \d+ confirmaram/);
-    await enviado.getByText("Ver quem leu").click();
-    await expect(enviado.getByText(/Confirmou/)).toBeVisible();
+    await enviado.getByRole("button", { name: /^Ver o comunicado de / }).click();
+    const gaveta = gerente.page.getByTestId("gaveta-do-comunicado");
+    await expect(gaveta).toContainText(texto);
+    await expect(gaveta.getByTestId("quem-leu").getByText("Confirmou")).toBeVisible();
   } finally {
     await gerente.context.close();
     await caixa.context.close();
