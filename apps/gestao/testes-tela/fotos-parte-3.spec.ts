@@ -47,7 +47,7 @@ async function abrirBusca(page: Page) {
     return;
   }
   await page.keyboard.press("Control+k");
-  const caixa = page.getByRole("combobox", { name: "Buscar" });
+  const caixa = page.getByRole("combobox", { name: "Busca geral" });
   await expect(caixa).toBeFocused();
   await caixa.fill("sal");
   await expect(page.getByTestId("busca-resultado").first()).toBeVisible();

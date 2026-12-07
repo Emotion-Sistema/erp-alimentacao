@@ -115,7 +115,7 @@ export function BuscaGeral() {
   const vazio = termo.trim() && !carregando && !erro && resposta && itens.length === 0;
   return (
     <>
-      <button type="button" className="busca__abrir" onClick={abrir} aria-label="Buscar (Ctrl+K)" aria-keyshortcuts="Control+K" data-testid="abrir-busca">
+      <button type="button" className="busca__abrir" onClick={abrir} aria-label="Busca geral (Ctrl+K)" aria-keyshortcuts="Control+K" data-testid="abrir-busca">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="busca__lupa">
           <path d={ICONES_DO_MENU.lupa} />
         </svg>
@@ -159,7 +159,7 @@ export function BuscaGeral() {
               ref={campo}
               type="text"
               role="combobox"
-              aria-label="Buscar"
+              aria-label="Busca geral"
               aria-expanded={itens.length > 0}
               aria-controls={`${base}-lista`}
               aria-autocomplete="list"
@@ -185,7 +185,7 @@ export function BuscaGeral() {
               Nada encontrado para “{termo.trim()}”.
             </p>
           )}
-          <div className="busca__resultados" id={`${base}-lista`} role="listbox" aria-label="Resultados" hidden={!itens.length}>
+          <div className="busca__resultados" id={`${base}-lista`} role="listbox" aria-labelledby={`${base}-titulo`} hidden={!itens.length}>
             {resposta?.grupos.map((g) => (
               <div key={g.codigo} role="group" aria-labelledby={`${base}-g-${g.codigo}`} className="busca__grupo" data-grupo={g.codigo}>
                 <p id={`${base}-g-${g.codigo}`} className="busca__grupo-nome" role="presentation">

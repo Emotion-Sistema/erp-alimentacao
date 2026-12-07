@@ -33,7 +33,10 @@ as abas que forem criadas", "quero exatamente igual ao protótipo". Decisões 00
    no endereço). Tudo guardado por pessoa no banco.
 3. **Celular (até 640 px):** barra de baixo fixa com **Hoje, Alertas, Buscar, ★ e Mais**. ★ = primeiro
    favorito (sem favorito, Estoque; para o supervisor, Novo pedido). **Mais** abre o menu agrupado em tela cheia.
-4. **Item aberto** em fundo marrom suave (`--menu-ativo-fundo`), nunca laranja. **Um só laranja forte por
+   **Alertas** abre a central de alertas (`/avisos`) e **Buscar** abre a busca geral (parte 3).
+4. **Busca geral (Ctrl+K) e sino:** em toda tela, o topo tem "Buscar" (Ctrl+K; no celular, a lupa dos
+   aplicativos de função) e o sino, que leva à central de alertas. Nenhuma tela monta busca ou sino próprios.
+5. **Item aberto** em fundo marrom suave (`--menu-ativo-fundo`), nunca laranja. **Um só laranja forte por
    tela: o botão principal.**
 
 ## Os 4 modelos de tela (decisão 0042)

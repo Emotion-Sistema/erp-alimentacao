@@ -134,7 +134,7 @@ test("celular: barra de baixo fixa com Hoje, Alertas, Buscar, ★ e Mais; Mais a
   await expect(page.getByTestId("barra-alertas")).toHaveAttribute("href", "/avisos");
   // Buscar abre a busca geral (decisão 0042, parte 3).
   await page.getByTestId("barra-buscar").click();
-  await expect(page.getByRole("combobox", { name: "Buscar" })).toBeFocused();
+  await expect(page.getByRole("combobox", { name: "Busca geral" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("busca")).toBeHidden();
   for (const b of await barra.locator(".barra__item").all()) {

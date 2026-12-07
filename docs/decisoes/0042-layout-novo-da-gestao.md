@@ -41,8 +41,8 @@ de vendas e o modo escuro) e o plano em partes ("ok", 07/12/2026).
    navegação). Até 12 favoritos.
 4. **Barra de baixo no celular** (até 640 px), fixa, para os mesmos cargos: **Hoje, Alertas, Buscar, ★ e
    Mais**. ★ é o primeiro favorito da pessoa; sem favorito, o Estoque (o da cozinha; quem só cuida do
-   salão, o do salão). O supervisor, sem favorito, fica com o **Novo pedido** (ele lança pelo celular). Mais abre o menu agrupado em tela cheia. Alertas leva aos avisos de hoje e Buscar
-   à busca de pedidos (Histórico); as telas de verdade vêm na parte 3. Alvos de 48 px no celular e de
+   salão, o do salão). O supervisor, sem favorito, fica com o **Novo pedido** (ele lança pelo celular). Mais abre o menu agrupado em tela cheia. Alertas leva à central de alertas e Buscar
+   abre a busca geral (parte 3; na parte 1 levavam aos avisos e ao Histórico). Alvos de 48 px no celular e de
    44 px no computador.
 5. **Cores de situação com palavra**, regra única: verde = ok, âmbar = atenção, vermelho = urgente, azul
    = informação, cinza = inativo. Variáveis `--situacao-*` no `tema.css` (claro e escuro) e o componente

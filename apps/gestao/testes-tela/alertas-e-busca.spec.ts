@@ -116,7 +116,7 @@ test("busca no computador: Ctrl+K, setas, Enter e Esc (gerente)", async ({ page 
   await page.setViewportSize({ width: 1440, height: 900 });
   await entrar(page, "gerente");
   await page.keyboard.press("Control+k");
-  const caixa = page.getByRole("combobox", { name: "Buscar" });
+  const caixa = page.getByRole("combobox", { name: "Busca geral" });
   await expect(caixa).toBeFocused();
   await expect(page.getByTestId("busca")).toBeVisible();
   // Esc fecha.
@@ -152,7 +152,7 @@ test("busca por cargo: o caixa não acha pessoas e acha Abrir o caixa; o supervi
   await page.setViewportSize({ width: 1280, height: 800 });
   await entrar(page, "caixa");
   await page.keyboard.press("Control+k");
-  const caixa = page.getByRole("combobox", { name: "Buscar" });
+  const caixa = page.getByRole("combobox", { name: "Busca geral" });
   await caixa.fill("teste");
   await expect(page.getByTestId("busca-resultado").first().or(page.getByTestId("busca-nada"))).toBeVisible();
   await expect(page.getByRole("group", { name: "Pessoas" })).toHaveCount(0);
@@ -163,11 +163,11 @@ test("busca por cargo: o caixa não acha pessoas e acha Abrir o caixa; o supervi
   await page.context().clearCookies();
   await entrar(page, "supervisor");
   await page.keyboard.press("Control+k");
-  await page.getByRole("combobox", { name: "Buscar" }).fill("fechamento");
+  await page.getByRole("combobox", { name: "Busca geral" }).fill("fechamento");
   await expect(page.getByTestId("busca-nada").or(page.getByTestId("busca-resultado").first())).toBeVisible();
   await expect(page.getByRole("option", { name: /Fechamentos do caixa/ })).toHaveCount(0);
   await expect(page.getByTestId("busca")).not.toContainText("R$");
-  await page.getByRole("combobox", { name: "Buscar" }).fill("teste gerente");
+  await page.getByRole("combobox", { name: "Busca geral" }).fill("teste gerente");
   await expect(page.getByRole("group", { name: "Pessoas" }).getByRole("option", { name: /^Teste gerente Gerente/ })).toBeVisible();
 });
 
@@ -175,8 +175,8 @@ test("busca no celular: o caixa abre pela lupa do topo; a caixa cabe na tela", a
   await page.setViewportSize({ width: 390, height: 844 });
   await entrar(page, "caixa");
   await page.getByTestId("abrir-busca").click();
-  await expect(page.getByRole("combobox", { name: "Buscar" })).toBeFocused();
-  await page.getByRole("combobox", { name: "Buscar" }).fill("receber");
+  await expect(page.getByRole("combobox", { name: "Busca geral" })).toBeFocused();
+  await page.getByRole("combobox", { name: "Busca geral" }).fill("receber");
   await expect(page.getByTestId("busca-resultado").first()).toBeVisible();
   expect((await page.getByTestId("busca-resultado").first().boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await semEstouroDeLargura(page);
