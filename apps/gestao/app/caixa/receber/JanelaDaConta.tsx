@@ -10,7 +10,7 @@
  * cada passo (Receber, Dividir, Aplicar, Estornar, Marcar Pago) fica no rodapé fixo, sempre à vista; Desconto e Dividir
  * ficam no corpo, como botões claros. A ajuda dos campos fica no "?" (recolhida). Só layout: os mesmos envios.
  */
-import { createContext, useCallback, useContext, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import {
@@ -32,6 +32,27 @@ import { chamarComRepeticao, novaChave } from "../../atendimento/acoes-do-pedido
 import { PedirAoGerente } from "../PedirAoGerente";
 
 const emTexto = (c: number) => reais(c).replace("R$ ", "");
+
+/**
+ * Trava contra clique duplo: enquanto um envio espera a resposta, outro não sai (a trava por ref vale já no segundo
+ * clique, antes de a tela redesenhar; o `ocupado` desabilita o botão). O servidor continua conferindo tudo.
+ */
+function usarEnvioUnico() {
+  const trava = useRef(false);
+  const [ocupado, setOcupado] = useState(false);
+  const enviar = useCallback(async (fazer: () => Promise<void>) => {
+    if (trava.current) return;
+    trava.current = true;
+    setOcupado(true);
+    try {
+      await fazer();
+    } finally {
+      trava.current = false;
+      setOcupado(false);
+    }
+  }, []);
+  return { ocupado, enviar };
+}
 
 /** O rodapé fixo da gaveta: cada passo põe ali o próprio botão forte (e o erro), fora do formulário (`form=`). */
 const ContextoDoRodape = createContext<HTMLElement | null>(null);
@@ -336,12 +357,14 @@ function FormularioDeReceber({
     aoMudar(r.dados, `${NOME_DA_FORMA[forma]} de ${reais(v)} recebido${troco ? `. Troco: ${reais(troco)}` : ""}.`);
   }
 
-  async function quitarZerada() {
-    setErro("");
-    const r = await chamar<ContaNoCaixa>("/api/caixa/quitar", "POST", { pedidoId: conta.pedidoId });
-    if (!r.ok || !r.dados) return setErro(r.mensagem);
-    aoMudar(r.dados, "Conta fechada sem valor.");
-  }
+  const zerada = usarEnvioUnico();
+  const quitarZerada = () =>
+    zerada.enviar(async () => {
+      setErro("");
+      const r = await chamar<ContaNoCaixa>("/api/caixa/quitar", "POST", { pedidoId: conta.pedidoId });
+      if (!r.ok || !r.dados) return setErro(r.mensagem);
+      aoMudar(r.dados, "Conta fechada sem valor.");
+    });
 
   if (conta.divisao && !pagador && conta.saldoCentavos > 0)
     return (
@@ -363,7 +386,9 @@ function FormularioDeReceber({
           Desconto ou cortesia
         </Botao>
         <NoRodape erro={erro}>
-          <Botao onClick={() => void quitarZerada()}>Marcar Pago (conta zerada)</Botao>
+          <Botao onClick={() => void quitarZerada()} disabled={zerada.ocupado} data-testid="marcar-pago-zerada">
+            {zerada.ocupado ? "Marcando..." : "Marcar Pago (conta zerada)"}
+          </Botao>
         </NoRodape>
       </div>
     );
@@ -627,6 +652,7 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
   const [erro, setErro] = useState("");
   const [chave, setChave] = useState(() => novaChave("caixa-desconto"));
   const idDoForm = useId();
+  const envio = usarEnvioUnico();
 
   /** O que o desconto leva (o mesmo que o pedido pelo celular leva): erro em texto se faltar algo. */
   function extraDoDesconto(): Record<string, unknown> | string {
@@ -655,7 +681,8 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
     await enviar({ login, senha });
   }
 
-  async function enviar(autorizacao: { login: string; senha: string } | { autorizacaoId: number }) {
+  const enviar = (autorizacao: { login: string; senha: string } | { autorizacaoId: number }) => envio.enviar(() => enviarDesconto(autorizacao));
+  async function enviarDesconto(autorizacao: { login: string; senha: string } | { autorizacaoId: number }) {
     setErro("");
     const extra = extraDoDesconto();
     if (typeof extra === "string") return setErro(extra);
@@ -736,8 +763,8 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
         <Botao variante="secundario" onClick={aoVoltar}>
           Voltar
         </Botao>
-        <Botao type="submit" form={idDoForm}>
-          Aplicar
+        <Botao type="submit" form={idDoForm} disabled={envio.ocupado} data-testid="aplicar-desconto">
+          {envio.ocupado ? "Aplicando..." : "Aplicar"}
         </Botao>
       </NoRodape>
     </form>
@@ -750,6 +777,7 @@ function FormularioDeEstorno({ pagamento, aoMudar, aoVoltar }: { pagamento: Paga
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
   const idDoForm = useId();
+  const envio = usarEnvioUnico();
 
   async function estornar(e: FormEvent) {
     e.preventDefault();
@@ -757,13 +785,14 @@ function FormularioDeEstorno({ pagamento, aoMudar, aoVoltar }: { pagamento: Paga
     await enviar({ login, senha });
   }
 
-  async function enviar(autorizacao: { login: string; senha: string } | { autorizacaoId: number }) {
-    setErro("");
-    const r = await chamar<ContaNoCaixa>("/api/caixa/estorno", "POST", { pagamentoId: pagamento.id, motivo, autorizacao });
-    setSenha("");
-    if (!r.ok || !r.dados) return setErro(r.mensagem);
-    aoMudar(r.dados, `${NOME_DA_FORMA[pagamento.forma]} de ${reais(pagamento.valorCentavos)} estornado.`);
-  }
+  const enviar = (autorizacao: { login: string; senha: string } | { autorizacaoId: number }) =>
+    envio.enviar(async () => {
+      setErro("");
+      const r = await chamar<ContaNoCaixa>("/api/caixa/estorno", "POST", { pagamentoId: pagamento.id, motivo, autorizacao });
+      setSenha("");
+      if (!r.ok || !r.dados) return setErro(r.mensagem);
+      aoMudar(r.dados, `${NOME_DA_FORMA[pagamento.forma]} de ${reais(pagamento.valorCentavos)} estornado.`);
+    });
 
   return (
     <form id={idDoForm} className="hor-form cx-parte" onSubmit={(e) => void estornar(e)} data-testid="estorno">
@@ -789,8 +818,8 @@ function FormularioDeEstorno({ pagamento, aoMudar, aoVoltar }: { pagamento: Paga
         <Botao variante="secundario" onClick={aoVoltar}>
           Voltar
         </Botao>
-        <Botao type="submit" form={idDoForm}>
-          Estornar
+        <Botao type="submit" form={idDoForm} disabled={envio.ocupado} data-testid="confirmar-estorno">
+          {envio.ocupado ? "Estornando..." : "Estornar"}
         </Botao>
       </NoRodape>
     </form>

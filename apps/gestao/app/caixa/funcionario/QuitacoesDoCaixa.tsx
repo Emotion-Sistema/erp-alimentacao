@@ -7,7 +7,7 @@
  * Layout novo (decisão 0042, parte 12a): a lista num bloco, com o selo "Estornada" (cinza, com a palavra), e o estorno
  * na gaveta (no celular, folha de baixo), com o "Estornar a quitação" no rodapé. A mesma rota e o mesmo corpo de antes.
  */
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import { chamar } from "../../chamar";
@@ -90,12 +90,21 @@ function GavetaDoEstorno({ quitacao: q, aoFechar, aoEstornar }: { quitacao: Quit
   const [login, setLogin] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
+  const [gravando, setGravando] = useState(false);
+  // Trava contra clique duplo: a ref vale já no segundo clique, antes de a tela desabilitar o botão.
+  const trava = useRef(false);
   const idDoForm = useId();
 
   async function estornar(e: FormEvent) {
     e.preventDefault();
+    if (trava.current) return;
+    trava.current = true;
+    setGravando(true);
     setErro("");
-    const r = await chamar<Quitacao[]>("/api/caixa/funcionario/estornar-quitacao", "POST", { quitacaoId: q.id, motivo, autorizacao: { login, senha } });
+    const r = await chamar<Quitacao[]>("/api/caixa/funcionario/estornar-quitacao", "POST", { quitacaoId: q.id, motivo, autorizacao: { login, senha } }).finally(() => {
+      trava.current = false;
+      setGravando(false);
+    });
     setSenha("");
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     aoEstornar(
@@ -123,8 +132,8 @@ function GavetaDoEstorno({ quitacao: q, aoFechar, aoEstornar }: { quitacao: Quit
             {erro && <Aviso tipo="perigo">{erro}</Aviso>}
           </div>
           <Cancelar />
-          <Botao type="submit" form={idDoForm}>
-            Estornar a quitação
+          <Botao type="submit" form={idDoForm} disabled={gravando} data-testid="confirmar-estorno-quitacao">
+            {gravando ? "Estornando..." : "Estornar a quitação"}
           </Botao>
         </>
       }
