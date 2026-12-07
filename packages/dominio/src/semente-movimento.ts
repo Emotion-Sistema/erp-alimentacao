@@ -1,6 +1,7 @@
 /**
  * Movimento FICTÍCIO para a tela Hoje ficar viva no desenvolvimento (`pnpm banco:semente`; decisão 0042,
- * parte 2): vendas de hoje e do mesmo dia da semana passada, com o tempo de preparo, um fechamento do
+ * parte 2): vendas de hoje e dos 34 dias antes (parte 10, para o Relatório de vendas ter 7 dias e mês com
+ * movimento; balcão, retirada e delivery), com o tempo de preparo, um fechamento do
  * caixa para conferir (com o envelope para recontar), um caixa aberto e um item do estoque abaixo do
  * mínimo. Nada de dado real. Nunca roda em produção nem nos testes automáticos (que usam só `semear`).
  * Pode rodar de novo: o que já existe não é criado outra vez.
@@ -114,14 +115,21 @@ export async function semearMovimentoDeExemplo(db: Banco): Promise<void> {
   await exigirBancoDeExemplo(db);
   const admin = await atorFicticio(db, "administrador");
   const unidadeId = admin.unidadeId!;
-  const ja = await sql`SELECT 1 FROM pedido WHERE unidade_id = ${unidadeId} AND nome = 'Cliente exemplo'
-    AND (aberto_em AT TIME ZONE 'America/Sao_Paulo')::date = (now() AT TIME ZONE 'America/Sao_Paulo')::date LIMIT 1`.execute(db);
-  if (!ja.rows.length) await vendasDeExemplo(db, admin, unidadeId);
+  await vendasDeExemplo(db, admin, unidadeId);
   await caixasDeExemplo(db, admin, unidadeId);
   await estoqueDeExemplo(db, admin);
 }
 
-/** Vendas das 9h até agora (hoje) e das 9h às 22h do mesmo dia da semana passada. */
+/** Dias de movimento de exemplo: hoje e os 34 antes (5 semanas). */
+const DIAS_DE_EXEMPLO = 35;
+/** Movimento de cada dia da semana (domingo a sábado), em relação ao de hoje e ao da semana passada. */
+const PESO_DO_DIA = [0.9, 0.5, 0.6, 0.65, 0.7, 0.85, 1] as const;
+
+/**
+ * Vendas das 9h até agora (hoje) e das 9h às 22h de cada um dos 34 dias antes. Hoje e o mesmo dia da semana
+ * passada têm o movimento cheio (a tela Hoje compara os dois); os outros dias, um pouco menos, conforme o dia da
+ * semana. Dia que já tem venda de exemplo não ganha outra (pode rodar de novo sem duplicar).
+ */
 async function vendasDeExemplo(db: Banco, admin: Ator, unidadeId: number) {
   const produtos = (
     await sql<{ id: number; preco: number; tipo: number | null }>`
@@ -140,10 +148,19 @@ async function vendasDeExemplo(db: Banco, admin: Ator, unidadeId: number) {
   const agora = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
   // Movimento por hora: pouco de manhã, pico no almoço, outro à noite.
   const porHora: Record<number, number> = { 9: 3, 10: 4, 11: 7, 12: 12, 13: 10, 14: 5, 15: 3, 16: 3, 17: 4, 18: 6, 19: 8, 20: 7, 21: 4 };
-  for (const [dias, semente] of [[7, 7], [0, 11]] as const) {
-    const sorte = numeros(semente);
-    const dia = (await sql<{ d: Date }>`SELECT (date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') - make_interval(days => ${dias})) AT TIME ZONE 'America/Sao_Paulo' AS d`.execute(db)).rows[0]!.d;
-    for (const [h, quantos] of Object.entries(porHora)) {
+  for (let dias = DIAS_DE_EXEMPLO - 1; dias >= 0; dias--) {
+    const sorte = numeros(dias === 0 ? 11 : dias === 7 ? 7 : 100 + dias);
+    const { d: dia, dow, ja } = (
+      await sql<{ d: Date; dow: number; ja: boolean }>`
+        WITH x AS (SELECT date_trunc('day', now() AT TIME ZONE 'America/Sao_Paulo') - make_interval(days => ${dias}) AS l)
+        SELECT l AT TIME ZONE 'America/Sao_Paulo' AS d, extract(dow FROM l)::int AS dow,
+          EXISTS (SELECT 1 FROM pedido WHERE unidade_id = ${unidadeId} AND nome = 'Cliente exemplo' AND (aberto_em AT TIME ZONE 'America/Sao_Paulo')::date = l::date) AS ja
+        FROM x`.execute(db)
+    ).rows[0]!;
+    if (ja) continue;
+    const peso = dias === 0 || dias === 7 ? 1 : PESO_DO_DIA[dow]!;
+    for (const [h, cheio] of Object.entries(porHora)) {
+      const quantos = Math.round(cheio * peso);
       for (let k = 0; k < quantos; k++) {
         const em = new Date(dia.getTime() + Number(h) * 3600_000 + Math.floor(sorte.next().value! * 3600_000));
         if (em.getTime() >= agora.getTime() - 60_000) continue;
@@ -154,7 +171,10 @@ async function vendasDeExemplo(db: Banco, admin: Ator, unidadeId: number) {
         const preparoMin = 6 + Math.floor(sorte.next().value! * 14);
         // Os dos últimos 20 minutos ficam na cozinha (fila de agora); os outros já saíram prontos e entregues.
         const naCozinha = dias === 0 && agora.getTime() - em.getTime() < 20 * 60_000;
-        await venda(db, { unidadeId, autor: admin.usuarioId, em, itens, preparoMin, estacao, cozinheira, atendente, naCozinha });
+        // Canal: a maioria no balcão; um pouco de retirada e de delivery (para o Relatório de vendas por canal).
+        const c = sorte.next().value!;
+        const canal = c < 0.7 ? "balcao" : c < 0.85 ? "retirada" : "delivery";
+        await venda(db, { unidadeId, autor: admin.usuarioId, em, itens, preparoMin, estacao, cozinheira, atendente, naCozinha, canal });
       }
     }
   }
@@ -162,11 +182,23 @@ async function vendasDeExemplo(db: Banco, admin: Ator, unidadeId: number) {
 
 async function venda(
   db: Banco,
-  v: { unidadeId: number; autor: number; em: Date; itens: { p: { id: number; preco: number; tipo: number | null }; q: number }[]; preparoMin: number; estacao: number; cozinheira: number; atendente: number; naCozinha: boolean },
+  v: {
+    unidadeId: number;
+    autor: number;
+    em: Date;
+    itens: { p: { id: number; preco: number; tipo: number | null }; q: number }[];
+    preparoMin: number;
+    estacao: number;
+    cozinheira: number;
+    atendente: number;
+    naCozinha: boolean;
+    canal: "balcao" | "retirada" | "delivery";
+  },
 ) {
   await db.transaction().execute(async (trx) => {
     const pedido = (
-      await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, nome, aberto_por, aberto_em) VALUES (${v.unidadeId}, 'balcao', 'Cliente exemplo', ${v.autor}, ${v.em}) RETURNING id`.execute(trx)
+      await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, nome, canal, aberto_por, aberto_em)
+        VALUES (${v.unidadeId}, ${v.canal === "balcao" ? "balcao" : "retirada"}, 'Cliente exemplo', ${v.canal === "delivery" ? "delivery" : "loja"}, ${v.autor}, ${v.em}) RETURNING id`.execute(trx)
     ).rows[0]!.id;
     const rodada = (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por, criada_em) VALUES (${pedido}, 1, ${v.autor}, ${v.em}) RETURNING id`.execute(trx)).rows[0]!.id;
     const ticketItens: number[] = [];
