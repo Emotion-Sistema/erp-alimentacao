@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { avisoNaTela, entrar, janelaSemEstouro, semEstouroDeLargura } from "./ajudas";
+import { avisoNaTela, entrar, janelaSemEstouro, mostrarColuna, semEstouroDeLargura } from "./ajudas";
 
 // Combos na tela de Produtos (decisão 0023): criar um combo com 2 partes (uma opção com tamanho,
 // outra com acréscimo) e conferir pela API; erro do servidor na janela (o mesmo produto duas vezes
@@ -51,19 +51,22 @@ async function resumoDoCombo(page: Page, nome: string) {
 test("gerente cria um combo com 2 partes; o servidor recusa opção repetida", async ({ page }) => {
   await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
-  await expect(page.getByTestId("categoria-Hambúrgueres").getByTestId("produto-X-Salada")).toBeVisible();
+  await expect(page.getByTestId("produto-X-Salada")).toBeVisible();
 
   await page.getByRole("button", { name: "Novo produto" }).click();
   const janela = page.getByRole("dialog", { name: "Novo produto" });
   await janela.getByLabel("Nome", { exact: true }).fill(COMBO);
   await janela.getByLabel("Categoria", { exact: true }).selectOption({ label: "Hambúrgueres" });
+  // Preço e delivery na aba "Preço por canal" da gaveta (decisão 0042, parte 4); as partes ficam em Dados.
+  await janela.getByRole("tab", { name: "Preço por canal" }).click();
   await janela.getByLabel("Preço (R$)").fill("30,00");
   await janela.getByLabel("Mesmo preço da loja").uncheck();
   await janela.getByLabel("Preço no delivery (R$)").fill("33,00");
 
   // Sem marcar, é um produto comum: tipo de produção e tamanhos aparecem.
-  await expect(janela.getByLabel("Passa pela produção?")).toBeVisible();
   await expect(janela.getByRole("group", { name: "Tamanhos (opcional)" })).toBeVisible();
+  await janela.getByRole("tab", { name: "Dados" }).click();
+  await expect(janela.getByLabel("Passa pela produção?")).toBeVisible();
   await expect(janela.getByRole("group", { name: "Partes do combo" })).toHaveCount(0);
 
   // Marcado: some o tipo, o tempo e os tamanhos; aparece "Partes do combo" com uma parte vazia.
@@ -73,6 +76,7 @@ test("gerente cria um combo com 2 partes; o servidor recusa opção repetida", a
   await expect(janela.getByRole("group", { name: "Tamanhos (opcional)" })).toHaveCount(0);
   const partes = janela.getByRole("group", { name: "Partes do combo" });
   await expect(partes).toBeVisible();
+  await partes.getByRole("button", { name: "Ajuda de Partes do combo" }).click();
   await expect(
     partes.getByText("Ex.: Lanche, Bebida, Acompanhamento. Em cada parte o cliente escolhe uma opção. Cada produto escolhido vai para a tela da cozinha dele."),
   ).toBeVisible();
@@ -124,8 +128,10 @@ test("gerente cria um combo com 2 partes; o servidor recusa opção repetida", a
   await expect(janela).toBeHidden();
   await expect(page.getByTestId("aviso-rapido")).toContainText(`Produto ${COMBO} criado.`);
 
-  // Cartão: selo Combo, as partes e o preço "a partir de".
-  const cartao = page.getByTestId("categoria-Hambúrgueres").getByTestId(`produto-${COMBO}`);
+  // Linha: setor Combo, as partes e o preço "a partir de".
+  await mostrarColuna(page, "Setor");
+  const cartao = page.getByTestId(`produto-${COMBO}`);
+  await expect(cartao.locator("td[data-coluna=categoria]")).toHaveText("Hambúrgueres");
   await expect(cartao.getByTestId("producao-do-produto")).toHaveText("Combo");
   await expect(cartao.getByTestId("partes-do-produto")).toHaveText("Partes: Lanche, Acompanhamento");
   await expect(cartao.getByTestId("preco-do-produto")).toHaveText("a partir de R$ 30,00");
@@ -276,10 +282,13 @@ test("desmarcar \"É um combo?\" pede confirmação e desmonta o combo", async (
   await editar.getByRole("button", { name: "Sim, deixar de ser combo" }).click();
   await expect(eCombo).not.toBeChecked();
   await expect(editar.getByRole("group", { name: "Partes do combo" })).toHaveCount(0);
+  await editar.getByRole("tab", { name: "Preço por canal" }).click();
   await expect(editar.getByRole("group", { name: "Tamanhos (opcional)" })).toBeVisible();
   // Era combo: a pessoa escolhe de novo se passa pela produção.
   await editar.getByRole("button", { name: "Salvar alteração" }).click();
   await expect(avisoNaTela(page)).toHaveText("Escolha se passa pela produção (e em qual tipo) ou que não passa.");
+  // O erro é de um campo da aba Dados: a gaveta volta para ela.
+  await expect(editar.getByRole("tab", { name: "Dados" })).toHaveAttribute("aria-selected", "true");
   await editar.getByLabel("Passa pela produção?").selectOption({ label: "Não passa pela produção (ex.: bebida da geladeira)" });
   await editar.getByRole("button", { name: "Salvar alteração" }).click();
   await expect(editar).toBeHidden();
@@ -287,6 +296,7 @@ test("desmarcar \"É um combo?\" pede confirmação e desmonta o combo", async (
   const salvo = (await produtoDaApi(page, COMBO))!;
   expect(salvo.combo).toBeNull();
   expect(salvo.tipoProducaoId).toBeNull();
+  await mostrarColuna(page, "Setor");
   const cartao = page.getByTestId(`produto-${COMBO}`);
   await expect(cartao.getByTestId("producao-do-produto")).toHaveText("Não passa pela produção");
   await expect(cartao.getByTestId("partes-do-produto")).toHaveCount(0);

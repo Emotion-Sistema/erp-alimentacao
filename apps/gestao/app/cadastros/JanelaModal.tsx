@@ -26,6 +26,9 @@ export function JanelaModal({
   aoMexer,
   aoFechar,
   topo,
+  tituloVisivel,
+  rodape,
+  className,
   children,
   ...resto
 }: {
@@ -38,6 +41,15 @@ export function JanelaModal({
   aoFechar: () => void;
   /** Fica no cabeçalho, abaixo do título (ex.: as abas Rápido e Comum). */
   topo?: ReactNode;
+  /**
+   * Gaveta da lista padrão (decisão 0042, parte 4): o que aparece no lugar do título (ex.: "Editar produto",
+   * a foto e o nome). O `titulo` continua sendo o nome da janela para o leitor de tela.
+   */
+  tituloVisivel?: ReactNode;
+  /** Rodapé fixo embaixo do corpo (ex.: Cancelar e Salvar da gaveta), sempre à vista. */
+  rodape?: ReactNode;
+  /** Classe a mais no <dialog> (ex.: `lp-gaveta`, a folha que sobe de baixo no celular). */
+  className?: string;
   children: ReactNode;
   "data-testid"?: string;
 }) {
@@ -80,7 +92,7 @@ export function JanelaModal({
     <ContextoDaJanela.Provider value={pedirFechar}>
       <dialog
         ref={dialogo}
-        className="janela"
+        className={["janela", className].filter(Boolean).join(" ")}
         aria-labelledby={idTitulo}
         aria-modal="true"
         data-testid={resto["data-testid"]}
@@ -105,7 +117,16 @@ export function JanelaModal({
         <header className="janela__cabeca">
           <div className="janela__linha">
             <h2 id={idTitulo} className="janela__titulo">
-              {titulo}
+              {tituloVisivel ? (
+                <>
+                  <span className="lp-so-leitor">{titulo}</span>
+                  <span aria-hidden="true" className="janela__titulo-visivel">
+                    {tituloVisivel}
+                  </span>
+                </>
+              ) : (
+                titulo
+              )}
             </h2>
             <Botao variante="secundario" className="janela__fechar" onClick={pedirFechar}>
               <Icone nome="fechar" />
@@ -131,6 +152,7 @@ export function JanelaModal({
           {topo}
         </header>
         <div className="janela__corpo">{children}</div>
+        {rodape && <footer className="janela__rodape">{rodape}</footer>}
       </dialog>
     </ContextoDaJanela.Provider>
   );

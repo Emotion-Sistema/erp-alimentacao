@@ -1,7 +1,7 @@
 # 0042: layout novo da gestão (menu agrupado, tela Hoje e 4 modelos de tela)
 
 - Data: 07/12/2026
-- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 e 2 construídas)
+- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 4 construídas)
 - Assunto da sessão: layout novo da gestão (frente `cerebro/frentes/layout-gestao/`)
 - Altera: decisão 0028 (visual Balcão). **A identidade fica; a organização muda.** Também cumpre o
   item 8 da decisão 0041 ("cada sócio pode esconder do menu o que não usa").
@@ -352,3 +352,103 @@ Pedido aprovado pelo responsável, com os ajustes da tela `alertas-celular-v1` e
   todos.)
 - "Tirar X de venda" (ação da imagem aprovada da busca) não entrou: a ação existe só na tela da Produção, para a
   cozinheira; entra quando houver a ação por produto fora dela.
+
+## Parte 4: a lista padrão, com Produtos como exemplo (07/12/2026)
+Pedido aprovado pelo responsável (imagens `produtos-computador-v2`, `produtos-celular-v1`, `produtos-celular-gaveta-v1`
+e `produtos-previa.html`), com o ajuste "Novo produto laranja só com a gaveta fechada; com ela aberta, o forte é o Salvar".
+
+### Componentes comuns (para a parte 11 aplicar às outras listas)
+Em `apps/gestao/app/lista-padrao/` (estilo em `lista-padrao.css`, importado no layout raiz). API e receita em
+`docs/visual-balcao.md` ("Lista padrão: os componentes") e na skill `tela-da-gestao`. Nenhum tem regra: a tela diz as
+visões, os filtros, as colunas e as ações, e o servidor confere tudo de novo.
+- `TopoDaLista`, `AbasDeVisoes` (visões salvas com contagem; setas, Home e End; no celular rolam para o lado),
+  `BarraDaLista` com `BuscaDaLista`, `ChipDeFiltro` e `BotaoColunas` (menus sem `<input>`), `TabelaPadrao` (ordenação
+  por coluna com `aria-sort`, seleção com caixas de papel "checkbox", a linha abre a gaveta), `CartoesDaLista` (celular),
+  `BarraDeSelecao` ("N selecionados: ações… Desfazer"), `Paginacao`, `Interruptor`, `EstadoDaLista` (carregando, erro
+  com "Tentar de novo", vazio com o próximo passo), `BotaoFlutuante` ("+" do celular, com espaço no fim da lista),
+  `AbasDaGaveta` e `PainelDaAba`, `MenuDeEscolha`, `ordenarLinhas`, `usarCelular` e `usarPreferenciaDaLista`.
+- **Preferências da lista** (colunas, visão escolhida e ordem): **no navegador, por pessoa** (`erp.lista.<lista>.<usuário>`,
+  com try/catch; sem armazenamento a lista funciona e só não lembra). Escolha da construção: é conveniência de tela, não
+  regra nem dado da empresa, e não pede migração; a decisão de guardar favoritos no banco (item 3) continua para o menu.
+- **Gaveta:** a `JanelaModal` ganhou `tituloVisivel` (o alto da gaveta, ex.: foto e nome; o nome da janela para o leitor
+  de tela continua o mesmo), `rodape` (Cancelar e o Salvar fixos embaixo) e `className` (`lp-gaveta`: fundo quase
+  transparente no computador; **no celular, folha que sobe de baixo**, 92% da altura, com a alça).
+- **Ajuda recolhida (decisão 0012 continua):** dentro de `<AjudaRecolhida>` (`Campo.tsx`), cada campo mostra um "?" ao
+  lado do rótulo; ele abre a explicação e o exemplo. A explicação **continua existindo e ligada ao campo** por
+  `aria-describedby` (o teste `ajuda-nos-campos` confere). Fora da gaveta nada muda.
+
+### Produtos
+1. **Visões:** Todos, À venda, Fora de venda, Sem ficha técnica e Margem baixa, com a contagem já com os filtros e a busca.
+   Regra única em `packages/dominio/src/lista-de-produtos-comum.ts` (`naVisao`, `contarVisoes`):
+   - **À venda / Fora de venda** = a situação de venda **agora** (RC-09: `calcularDisponibilidade`, a mesma conta do
+     cardápio, da Produção e do "À venda X de Y" da tela Hoje: estoque pela ficha, "acabou" da cozinha e horário de venda),
+     no canal do filtro (sem filtro: à venda em pelo menos um canal). As duas somam Todos. Produto desligado e categoria
+     desativada ficam em Fora de venda.
+   - **Sem ficha técnica** = a regra da tela de fichas (produto ligado, não combo, sem ficha ativa nem ficha em todos os
+     tamanhos).
+   - **Margem baixa** = custo da porção acima do **limite que já existe** na tela de fichas (Fichas › Custos, "Limite do
+     alerta", `ficha_config.limite_custo_pb`, padrão 35%). Nenhuma constante nova. Margem = 100% − custo sobre o preço da
+     loja; com tamanhos, a do tamanho mais barato (a ficha dele, senão a do produto); combo não tem custo próprio.
+2. **Filtros:** Categoria, Setor (tipo de produção, "Não passa pela produção" e "Combo") e Canal (Loja ou Delivery: de qual
+   canal é a situação). **Colunas:** produto (foto ou a inicial), categoria, setor (começa escondida), preço (com a linha
+   discreta do delivery, tamanhos e grupos), custo e margem com selo (só quem vê custo), situação (com a palavra; o motivo
+   ao passar o mouse) e o interruptor **Vende**. 50 por página. O selo da margem diz "62%, boa" ou "39%, baixa" (a
+   imagem tinha "62% · boa"; o ponto do meio não entra no texto da gestão, regra da decisão 0012).
+3. **"Vende" é o mecanismo que já existia: o produto ativo** (o "Desativar/Reativar" de antes, `POST
+   /api/cadastros/produtos { id, ativo }`, `cadastros.gerenciar`, auditado com antes e depois). Não é a pausa (que é por
+   canal ou categoria) nem o "acabou" (só a cozinha, `producao.sensivel`). **Ligar não passa por cima do estoque:** a
+   situação continua "Sem estoque", "Acabou na cozinha" ou "Fora do horário", e a gaveta diz o motivo numa frase
+   (`motivoForaDeVenda`).
+4. **Custo e margem só para quem tem `custos.ver`** (a mesma ação da tela Custos do estoque e do custo das fichas: sócios,
+   administrador, gerente e financeiro). Para os outros (supervisor, cozinheira), `GET /api/cadastros/produtos/lista` **não
+   manda** o campo `custo` nem o limite, e a tela não mostra as colunas, a visão "Margem baixa" nem as opções no "Colunas".
+5. **Ação em massa** (computador, `cadastros.gerenciar`): **Tirar de venda, Pôr à venda e Mudar categoria**, até 100
+   produtos por pedido (zod, e o corpo limitado a 4 KB). Usam a **mesma gravação do produto** (`gravarProdutoNaTransacao`,
+   com as mesmas conferências), **todos numa transação só** (ou vai tudo ou nada; o erro diz qual produto travou), um
+   registro de auditoria por produto com autor, horário, antes, depois e o número do lote. O que já estava como pedido não
+   muda nem gera registro.
+6. **Desfazer:** só a **última** ação em massa **da própria pessoa**, por até **10 minutos**, **uma vez**. Cada produto
+   volta ao valor de antes (e ao **mesmo lugar na categoria**) com uma gravação nova, auditada (`em_massa_desfazer`, com o
+   lote desfeito). Nada é apagado. Se algum produto mudou depois da ação, nada é desfeito (conflito, com o nome): vale o
+   valor diferente **e também qualquer gravação do produto na auditoria depois do lote** (ex.: alguém desligou e religou;
+   mudou de categoria, preço ou foto), mesmo que o valor tenha voltado ao mesmo. Assim o "Desfazer" de "Tirar de venda"
+   nunca põe um produto que mudou de categoria no lugar que ele tinha na categoria antiga (e, por garantia, o lugar só
+   é usado se a categoria ainda for a mesma). Dois "Desfazer" ao mesmo tempo: a trava das gravações de produto deixa
+   passar um; o outro recebe conflito. O lote é lido da própria auditoria (só inserção), sem tabela nova.
+7. **"Ajustar preço" em massa ficou de fora.** O preço de cada produto já muda com segurança (um por vez na gaveta, ou pela
+   importação de planilha, numa transação), e o preço aplicado na venda continua versionado no pedido. Mas o ajuste em
+   massa pede uma regra de dinheiro que não existe (percentual ou valor fixo, arredondamento para ",90", delivery e
+   tamanhos juntos ou não): **pendência para o responsável decidir** antes de construir.
+8. **Gaveta do produto** com as abas **Dados** (nome, categoria, é combo e as partes, setor e tempo, descrição, posição na
+   categoria e a situação de venda), **Preço por canal** (preço, delivery, tamanhos, adicionais e a prévia "Quanto fica"),
+   **Ficha técnica** (tem ou não, completa ou com pendência, custo e margem para quem vê custo, e o botão para abrir a ficha)
+   e **Foto**. Os formulários, as conferências e as rotas são os mesmos; só o layout mudou. Os painéis ficam montados (trocar
+   de aba não perde nada) e um erro de um campo de outra aba leva até ela.
+9. **Celular:** cartões (foto, nome, preço, margem e o Vende), busca no topo, abas que rolam, filtros embaixo da busca, o
+   "+" flutuante acima da barra de baixo e espaço no fim da lista; a gaveta vira a folha de baixo, com as abas. A seleção
+   em massa fica no computador.
+10. **Rotas novas** (na `matriz-api.teste.ts`): `GET /api/cadastros/produtos/lista` (`cadastros.ver`), `POST
+    /api/cadastros/produtos/em-massa` e `POST /api/cadastros/produtos/em-massa/desfazer` (`cadastros.gerenciar`).
+
+### Critério de aceite e evidência (parte 4)
+- `packages/dominio/testes/lista-de-produtos.teste.ts` (PostgreSQL real): preço, ficha, situação por canal e custo de cada
+  produto; contagens das visões (À venda + Fora de venda = Todos); motivo do "Sem estoque" com o Vende ligado; gerente com
+  custo; supervisor e cozinheira **sem o campo de custo na resposta**; recusa de quem não vê cadastros; ação em massa com
+  auditoria por produto e lote; desfazer volta ao lugar na categoria; mudar categoria e desfazer; tudo ou nada; só a última,
+  só a própria, uma vez, e recusa quando outra pessoa mudou depois; janela de 10 minutos (lote de 11 minutos atrás
+  recusado); dois "Desfazer" ao mesmo tempo (um desfaz, o outro conflito); desligar e religar depois do lote (conflito);
+  mudar de categoria depois do lote (conflito, o produto fica onde está); permissão; limite de 100, repetidos e formato.
+- `apps/gestao/testes/matriz-api.teste.ts`: as três rotas por cargo, a lista sem custo para o supervisor, 101 produtos
+  recusados, corpo grande recusado.
+- Testes de tela `produtos.spec.ts` (criar, posição, editar, Vende com Desfazer, supervisor sem custo, visões, ordem,
+  colunas guardadas, seleção em massa com Desfazer, teclado, carregando, erro, celular com a folha e o "+"), e os ajustados
+  `adicionais`, `combos`, `foto-do-produto`, `ajuda-nos-campos` e `importar`, mais `cascas`, `menu-agrupado`, `trilho`,
+  `cargos` e a suíte inteira.
+- Fotos antes e depois (1440, 1280 e 390; claro e escuro; lista e gaveta aberta): `FOTOS_LAYOUT=<pasta> pnpm teste:tela
+  fotos-parte-4.spec.ts`.
+
+### Pendências da parte 4 (para o responsável decidir)
+- **"Ajustar preço" em massa** (item 7): como ajustar (percentual ou valor), arredondamento, e se vale para o delivery e os
+  tamanhos.
+- As preferências da lista ficam no aparelho. Se o responsável quiser que acompanhem a pessoa de um aparelho para outro,
+  passam para o banco (como o menu), com uma migração.

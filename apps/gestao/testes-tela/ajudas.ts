@@ -271,3 +271,15 @@ export function fecharPedidosAbertos(): void {
        SELECT p.id, 'fechado', (SELECT id FROM usuario ORDER BY id LIMIT 1) FROM pedido p
        WHERE NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`);
 }
+
+/**
+ * Lista padrão (decisão 0042, parte 4): liga uma coluna que começa escondida (ex.: "Setor" em Produtos) pelo
+ * botão "Colunas". A escolha fica no aparelho; cada teste começa num navegador limpo.
+ */
+export async function mostrarColuna(page: Page, titulo: string) {
+  if ((await page.getByRole("columnheader", { name: new RegExp(`^${titulo}`) }).count()) > 0) return;
+  await page.getByRole("button", { name: "Colunas" }).click();
+  await page.getByRole("menuitemcheckbox", { name: titulo, exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("columnheader", { name: new RegExp(`^${titulo}`) })).toBeVisible();
+}

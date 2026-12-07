@@ -13,9 +13,17 @@
  * A foto (decisão 0022) fica em `FotoDoProduto.tsx`: no produto que já existe vai na hora; no novo,
  * vai logo depois de criar. Se a foto falhar, o produto fica criado e a janela continua aberta,
  * com o erro e "Tentar de novo" (salvar de novo altera o mesmo produto, não cria outro).
+ *
+ * Layout (decisão 0042, parte 4): é a GAVETA da lista padrão, com as abas Dados, Preço por canal, Ficha técnica
+ * e Foto (os painéis ficam montados: trocar de aba não perde o que foi digitado), a ajuda de cada campo recolhida
+ * num "?" e o rodapé fixo com Cancelar e o Salvar (o botão forte). Erro de um campo de outra aba leva até ela.
+ * Os campos, as conferências e a gravação são os mesmos de antes.
  */
-import { useState, type FormEvent } from "react";
-import { Aviso, Botao } from "@erp/interface";
+type AbaDoProduto = "dados" | "preco" | "ficha" | "foto";
+import Link from "next/link";
+import { useId, useState, type FormEvent } from "react";
+import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
+import { motivoForaDeVenda, seloDaMargem, type LinhaDaListaDeProdutos } from "@erp/dominio/lista-de-produtos";
 import {
   centavosDoTexto,
   PRECO_MAXIMO_CENTAVOS,
@@ -27,12 +35,13 @@ import {
 } from "@erp/dominio/produtos";
 import { NOME_DA_AREA_DE_PRODUCAO, type TipoDeProducao } from "@erp/dominio/tipos-producao";
 import { chamar } from "../../chamar";
-import { AreaDeTexto, BotaoExemplos, Campo, Grupo, Marcador, OpcaoDoGrupo, Selecao } from "../../Campo";
+import { AjudaRecolhida, AreaDeTexto, Campo, Grupo, Marcador, OpcaoDoGrupo, Selecao } from "../../Campo";
+import { AbasDaGaveta, PainelDaAba } from "../../lista-padrao";
 import { PosicaoNaLista } from "../PosicaoNaLista";
 import { JanelaModal, usarPedirFechar } from "../JanelaModal";
 import type { Categoria } from "../horarios/contas";
 import { AdicionaisDoProduto } from "./AdicionaisDoProduto";
-import { FotoDoProduto } from "./FotoDoProduto";
+import { enderecoDaFoto, FotoDoProduto } from "./FotoDoProduto";
 import { nomeDaOpcao, nomeDaParte, novaChaveDoCombo, opcaoForaDeVenda, PartesDoCombo, type LinhaDaParte } from "./PartesDoCombo";
 import { PreviaDoPreco } from "./PreviaDoPreco";
 import { nomeDoTamanho, novaChaveDeTamanho, TamanhosDoProduto, type LinhaDoTamanho } from "./TamanhosDoProduto";
@@ -68,9 +77,15 @@ export function JanelaDoProduto({
   aoFechar,
   aoSalvo,
   aoMudouSemFechar,
+  linha,
+  limiteCustoPb,
 }: {
   /** Sem ele, cria um novo. */
   produto?: Produto;
+  /** A linha da lista (situação de venda, ficha e, para quem vê custo, o custo). */
+  linha?: LinhaDaListaDeProdutos;
+  /** Limite do custo das fichas (só para quem vê custo). */
+  limiteCustoPb?: number;
   /** Todos os produtos, na ordem do cardápio (para a posição dentro da categoria). */
   produtos: Produto[];
   /** Todas as categorias, na ordem do cardápio. */
@@ -87,6 +102,14 @@ export function JanelaDoProduto({
   aoMudouSemFechar: () => void;
 }) {
   const [sujo, setSujo] = useState(false);
+  const [aba, setAba] = useState<AbaDoProduto>("dados");
+  const prefixo = useId().replace(/:/g, "");
+  const idDoForm = `${prefixo}-form`;
+  /** Erro de um campo: abre a aba dele, para a pessoa ver o que corrigir. */
+  const erroNa = (qual: AbaDoProduto, mensagem: string) => {
+    setAba(qual);
+    setErro(mensagem);
+  };
   const [nome, setNome] = useState(produto?.nome ?? "");
   const [categoriaId, setCategoriaId] = useState<number | null>(produto?.categoriaId ?? null);
   const [preco, setPreco] = useState(produto ? textoDosCentavos(produto.precoCentavos).replace("R$ ", "") : "");
@@ -269,50 +292,50 @@ export function JanelaDoProduto({
   async function salvar(e: FormEvent) {
     e.preventDefault();
     setErro("");
-    if (nome.trim().length < 2) return setErro(TP.janela.faltaNome);
-    if (categoriaId === null) return setErro(TP.janela.faltaCategoria);
+    if (nome.trim().length < 2) return erroNa("dados", TP.janela.faltaNome);
+    if (categoriaId === null) return erroNa("dados", TP.janela.faltaCategoria);
     const centavos = centavosDoTexto(preco);
-    if (centavos === null) return setErro(TP.janela.precoInvalido);
-    if (centavos < 1 || centavos > PRECO_MAXIMO_CENTAVOS) return setErro(TP.janela.precoForaDoLimite(textoDosCentavos(PRECO_MAXIMO_CENTAVOS)));
+    if (centavos === null) return erroNa("preco", TP.janela.precoInvalido);
+    if (centavos < 1 || centavos > PRECO_MAXIMO_CENTAVOS) return erroNa("preco", TP.janela.precoForaDoLimite(textoDosCentavos(PRECO_MAXIMO_CENTAVOS)));
     let centavosDelivery: number | null = null;
     if (!mesmoPreco) {
       centavosDelivery = centavosDoTexto(precoDelivery);
-      if (centavosDelivery === null) return setErro(TP.janela.precoDeliveryInvalido);
-      if (centavosDelivery < 1 || centavosDelivery > PRECO_MAXIMO_CENTAVOS) return setErro(TP.janela.precoDeliveryForaDoLimite(textoDosCentavos(PRECO_MAXIMO_CENTAVOS)));
+      if (centavosDelivery === null) return erroNa("preco", TP.janela.precoDeliveryInvalido);
+      if (centavosDelivery < 1 || centavosDelivery > PRECO_MAXIMO_CENTAVOS) return erroNa("preco", TP.janela.precoDeliveryForaDoLimite(textoDosCentavos(PRECO_MAXIMO_CENTAVOS)));
     }
     const listaDeTamanhos = [];
     for (const [k, t] of (eCombo ? [] : tamanhos).entries()) {
-      if (!t.nome.trim()) return setErro(TP.janela.faltaNomeTamanho(k + 1));
+      if (!t.nome.trim()) return erroNa("preco", TP.janela.faltaNomeTamanho(k + 1));
       const acrescimo = dinheiro(t.acrescimo);
-      if (acrescimo === null) return setErro(TP.janela.acrescimoInvalido(t.nome.trim()));
+      if (acrescimo === null) return erroNa("preco", TP.janela.acrescimoInvalido(t.nome.trim()));
       let noDelivery: number | null = null;
       if (deliveryNosTamanhos && t.delivery.trim()) {
         noDelivery = dinheiro(t.delivery);
-        if (noDelivery === null) return setErro(TP.janela.acrescimoDeliveryInvalido(t.nome.trim()));
+        if (noDelivery === null) return erroNa("preco", TP.janela.acrescimoDeliveryInvalido(t.nome.trim()));
       }
       listaDeTamanhos.push({ ...(t.id ? { id: t.id } : {}), nome: t.nome.trim(), acrescimoCentavos: acrescimo, acrescimoDeliveryCentavos: noDelivery });
     }
     // Combo: a lista completa de partes e opções, na ordem, com os ids que já existiam.
     let combo: unknown = undefined;
     if (eCombo) {
-      if (partes.length === 0) return setErro(TP.janela.faltaParte);
+      if (partes.length === 0) return erroNa("dados", TP.janela.faltaParte);
       const listaDePartes = [];
       for (const [k, p] of partes.entries()) {
         const nomeP = p.nome.trim();
-        if (!nomeP) return setErro(TP.janela.faltaNomeParte(k + 1));
-        if (p.opcoes.length === 0) return setErro(TP.janela.faltaOpcao(nomeP));
+        if (!nomeP) return erroNa("dados", TP.janela.faltaNomeParte(k + 1));
+        if (p.opcoes.length === 0) return erroNa("dados", TP.janela.faltaOpcao(nomeP));
         const opcoes = [];
         for (const [j, o] of p.opcoes.entries()) {
-          if (!o.produtoId) return setErro(TP.janela.faltaProdutoOpcao(nomeP, j + 1));
-          if (opcaoForaDeVenda(o, porId, idGravado)) return setErro(TP.janela.opcaoForaDeVenda(nomeP, nomeDaOpcao(o, j, porId)));
+          if (!o.produtoId) return erroNa("dados", TP.janela.faltaProdutoOpcao(nomeP, j + 1));
+          if (opcaoForaDeVenda(o, porId, idGravado)) return erroNa("dados", TP.janela.opcaoForaDeVenda(nomeP, nomeDaOpcao(o, j, porId)));
           const prod = porId.get(Number(o.produtoId));
-          if (prod && prod.tamanhos.length > 0 && !o.tamanhoId) return setErro(TP.janela.faltaTamanhoOpcao(nomeP, prod.nome));
+          if (prod && prod.tamanhos.length > 0 && !o.tamanhoId) return erroNa("dados", TP.janela.faltaTamanhoOpcao(nomeP, prod.nome));
           const acrescimo = dinheiro(o.acrescimo);
-          if (acrescimo === null) return setErro(TP.janela.acrescimoOpcaoInvalido(nomeP, j + 1));
+          if (acrescimo === null) return erroNa("dados", TP.janela.acrescimoOpcaoInvalido(nomeP, j + 1));
           let noDelivery: number | null = null;
           if (deliveryNasOpcoes && o.delivery.trim()) {
             noDelivery = dinheiro(o.delivery);
-            if (noDelivery === null) return setErro(TP.janela.acrescimoDeliveryOpcaoInvalido(nomeP, j + 1));
+            if (noDelivery === null) return erroNa("dados", TP.janela.acrescimoDeliveryOpcaoInvalido(nomeP, j + 1));
           }
           opcoes.push({
             ...(o.id ? { id: o.id } : {}),
@@ -326,9 +349,9 @@ export function JanelaDoProduto({
       }
       combo = { partes: listaDePartes };
     } else if ((produto ?? criado)?.combo) combo = null; // desmonta o combo (também o recém-criado)
-    if (!eCombo && tipo === "") return setErro(TP.janela.faltaTipo);
+    if (!eCombo && tipo === "") return erroNa("dados", TP.janela.faltaTipo);
     const min = tempo.trim();
-    if (passaPelaProducao && (!/^\d{1,3}$/.test(min) || Number(min) < 1 || Number(min) > TEMPO_DE_PREPARO_MAXIMO)) return setErro(TP.janela.tempoInvalido(TEMPO_DE_PREPARO_MAXIMO));
+    if (passaPelaProducao && (!/^\d{1,3}$/.test(min) || Number(min) < 1 || Number(min) > TEMPO_DE_PREPARO_MAXIMO)) return erroNa("dados", TP.janela.tempoInvalido(TEMPO_DE_PREPARO_MAXIMO));
     const mudouDeCategoria = !!produto && categoriaId !== produto.categoriaId;
     setGravando(true);
     const r = await chamar<Produto>("/api/cadastros/produtos", "POST", {
@@ -370,79 +393,178 @@ export function JanelaDoProduto({
     aoMudouSemFechar();
   }
 
+  const atual = produto ?? criado ?? undefined;
+  const nomeDaCategoria = categorias.find((c) => c.id === categoriaId)?.nome ?? "";
+  const fotoDoTopo = atual?.fotoId ?? null;
+  const selo = linha?.custo ? seloDaMargem(linha.custo, limiteCustoPb) : null;
+  const motivo = linha ? motivoForaDeVenda(linha) : null;
+  const abas = [
+    { id: "dados", nome: TP.gaveta.abas.dados },
+    { id: "preco", nome: TP.gaveta.abas.preco },
+    { id: "ficha", nome: TP.gaveta.abas.ficha },
+    { id: "foto", nome: TP.gaveta.abas.foto },
+  ];
+
   return (
-    <JanelaModal titulo={produto ? TP.janela.editar(produto.nome) : TP.janela.novo} sujo={sujo} aoMexer={() => setSujo(true)} aoFechar={aoFechar} data-testid="janela-produto">
-      <BotaoExemplos />
-      <form className="hor-form" onSubmit={(e) => void salvar(e)} noValidate>
-        <Campo rotulo={TP.janela.nome} explicacao={TP.janela.nomeAjuda} exemplo={TP.janela.nomeExemplo} value={nome} maxLength={60} onChange={(e) => setNome(e.target.value)} required autoComplete="off" />
-        <FotoDoProduto
-          nomeDoProduto={nome}
-          produtoId={idGravado}
-          fotoId={produto?.fotoId ?? null}
-          podeGerenciar={podeGerenciar}
-          pedidoDeEnvio={pedidoDeEnvio}
-          aoMudarPendente={(tem) => {
-            setTemFotoPendente(tem);
-            if (tem && idGravado === null) setSujo(true);
-          }}
-          aoGravada={fotoGravada}
-        />
-        <Selecao rotulo={TP.janela.categoria} explicacao={TP.janela.categoriaAjuda} exemplo={TP.janela.categoriaExemplo} opcoes={opcoesDeCategoria} value={categoriaId === null ? "" : String(categoriaId)} onChange={(e) => mudarCategoria(e.target.value)} />
-        <Campo rotulo={TP.janela.preco} explicacao={TP.janela.precoAjuda} exemplo={TP.janela.precoExemplo} value={preco} inputMode="decimal" maxLength={14} onChange={(e) => setPreco(e.target.value)} autoComplete="off" />
-        <Grupo legenda={TP.janela.delivery} explicacao={TP.janela.deliveryAjuda} exemplo={TP.janela.deliveryExemplo} className="linha-editavel" ajudaNoTopo>
-          <OpcaoDoGrupo rotulo={TP.janela.mesmoPreco} className="cadastros__opcao" checked={mesmoPreco} onChange={(e) => setMesmoPreco(e.target.checked)} />
-          {!mesmoPreco && (
-            <Campo rotulo={TP.janela.precoDelivery} explicacao={TP.janela.precoDeliveryAjuda} exemplo={TP.janela.precoDeliveryExemplo} value={precoDelivery} inputMode="decimal" maxLength={14} onChange={(e) => setPrecoDelivery(e.target.value)} autoComplete="off" />
+    <JanelaModal
+      titulo={produto ? TP.janela.editar(produto.nome) : TP.janela.novo}
+      className="lp-gaveta"
+      tituloVisivel={
+        <>
+          <span className="prod-gaveta__olho">{produto ? TP.gaveta.editarProduto : TP.gaveta.novoProduto}</span>
+          {produto && (
+            <span className="prod-gaveta__heroi">
+              {fotoDoTopo !== null ? (
+                <img src={enderecoDaFoto(fotoDoTopo)} alt="" className="prod-gaveta__foto" width={48} height={48} />
+              ) : (
+                <span className="prod-gaveta__foto prod-miniatura--vazia">{produto.nome.trim().charAt(0).toUpperCase()}</span>
+              )}
+              <span className="prod-gaveta__nome">
+                <span className="prod-gaveta__titulo">{produto.nome}</span>
+                <span className="prod-gaveta__categoria">{nomeDaCategoria}</span>
+              </span>
+            </span>
           )}
-        </Grupo>
-        <Marcador rotulo={TP.janela.eCombo} explicacao={TP.janela.eComboAjuda} exemplo={TP.janela.eComboExemplo} checked={eCombo} onChange={(e) => marcarCombo(e.target.checked)} />
-        {confirmandoDesfazerCombo && (
-          <div className="hor-confirmar" role="alertdialog" aria-label={TP.janela.deixarDeSerCombo}>
-            <p>{TP.janela.deixarDeSerCombo}</p>
-            <div className="cadastros__botoes">
-              <Botao variante="perigo" onClick={desfazerCombo}>
-                {TP.janela.simDeixar}
-              </Botao>
-              <Botao variante="secundario" onClick={() => setConfirmandoDesfazerCombo(false)}>
-                {TP.janela.naoDeixar}
-              </Botao>
-            </div>
+        </>
+      }
+      topo={<AbasDaGaveta abas={abas} atual={aba} aoEscolher={(a) => setAba(a as AbaDoProduto)} prefixo={prefixo} />}
+      rodape={
+        <>
+          <div className="lp-gaveta-erro" aria-live="polite">
+            {erro && <Aviso tipo="perigo">{erro}</Aviso>}
           </div>
-        )}
-        {eCombo ? (
-          <PartesDoCombo
-            partes={partes}
-            aoMudar={mudarPartes}
-            produtos={produtos}
-            categorias={categorias}
-            comboId={idGravado}
-            precoProprioNoDelivery={!mesmoPreco}
-            acrescimoDiferente={acrescimoDiferenteCombo}
-            aoMudarAcrescimoDiferente={setAcrescimoDiferenteCombo}
-          />
-        ) : (
-          <>
-            <Selecao rotulo={TP.janela.tipo} explicacao={TP.janela.tipoAjuda} exemplo={TP.janela.tipoExemplo} opcoes={opcoesDeTipo} value={tipo} onChange={(e) => setTipo(e.target.value)} />
-            {passaPelaProducao && (
-              <Campo rotulo={TP.janela.tempo} explicacao={TP.janela.tempoAjuda(TEMPO_DE_PREPARO_MAXIMO)} exemplo={TP.janela.tempoExemplo} value={tempo} inputMode="numeric" maxLength={3} onChange={(e) => setTempo(e.target.value)} autoComplete="off" />
-            )}
-            <TamanhosDoProduto tamanhos={tamanhos} aoMudar={mudarTamanhos} precoProprioNoDelivery={!mesmoPreco} acrescimoDiferente={acrescimoDiferente} aoMudarAcrescimoDiferente={setAcrescimoDiferente} />
-          </>
-        )}
-        <AdicionaisDoProduto ligados={gruposLigados} grupos={grupos} aoMudar={mudarGrupos} />
-        <PreviaDoPreco produto={previa.produto} motivo={previa.motivo} grupos={grupos} produtos={produtos} />
-        <AreaDeTexto rotulo={TP.janela.descricao} explicacao={TP.janela.descricaoAjuda} exemplo={TP.janela.descricaoExemplo} value={descricao} maxLength={300} rows={2} onChange={(e) => setDescricao(e.target.value)} />
-        {categoriaId !== null && (!produto || produto.ativo) && (
-          <PosicaoNaLista key={categoriaId} rotulo={TP.janela.posicao} itens={daCategoria(categoriaId)} atualId={idGravado ?? undefined} nomeDoAtual={nome.trim()} posicao={posicao} aoMudar={setPosicao} />
-        )}
-        <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
-        <div className="cadastros__botoes">
-          <Botao type="submit" disabled={gravando}>
+          <BotaoCancelar />
+          <Botao type="submit" form={idDoForm} disabled={gravando}>
+            <Icone nome="ok" />
             {produto ? TP.janela.salvar : TP.janela.criar}
           </Botao>
-          <BotaoCancelar />
-        </div>
-      </form>
+        </>
+      }
+      sujo={sujo}
+      aoMexer={() => setSujo(true)}
+      aoFechar={aoFechar}
+      data-testid="janela-produto"
+    >
+      <AjudaRecolhida>
+        <form id={idDoForm} className="hor-form" onSubmit={(e) => void salvar(e)} noValidate>
+          <PainelDaAba id="dados" atual={aba} prefixo={prefixo}>
+            <Campo rotulo={TP.janela.nome} explicacao={TP.janela.nomeAjuda} exemplo={TP.janela.nomeExemplo} value={nome} maxLength={60} onChange={(e) => setNome(e.target.value)} required autoComplete="off" />
+            <Selecao rotulo={TP.janela.categoria} explicacao={TP.janela.categoriaAjuda} exemplo={TP.janela.categoriaExemplo} opcoes={opcoesDeCategoria} value={categoriaId === null ? "" : String(categoriaId)} onChange={(e) => mudarCategoria(e.target.value)} />
+            <Marcador rotulo={TP.janela.eCombo} explicacao={TP.janela.eComboAjuda} exemplo={TP.janela.eComboExemplo} checked={eCombo} onChange={(e) => marcarCombo(e.target.checked)} />
+            {confirmandoDesfazerCombo && (
+              <div className="hor-confirmar" role="alertdialog" aria-label={TP.janela.deixarDeSerCombo}>
+                <p>{TP.janela.deixarDeSerCombo}</p>
+                <div className="cadastros__botoes">
+                  <Botao variante="perigo" onClick={desfazerCombo}>
+                    {TP.janela.simDeixar}
+                  </Botao>
+                  <Botao variante="secundario" onClick={() => setConfirmandoDesfazerCombo(false)}>
+                    {TP.janela.naoDeixar}
+                  </Botao>
+                </div>
+              </div>
+            )}
+            {eCombo ? (
+              <PartesDoCombo
+                partes={partes}
+                aoMudar={mudarPartes}
+                produtos={produtos}
+                categorias={categorias}
+                comboId={idGravado}
+                precoProprioNoDelivery={!mesmoPreco}
+                acrescimoDiferente={acrescimoDiferenteCombo}
+                aoMudarAcrescimoDiferente={setAcrescimoDiferenteCombo}
+              />
+            ) : (
+              <div className="prod-gaveta__par">
+                <Selecao rotulo={TP.janela.tipo} explicacao={TP.janela.tipoAjuda} exemplo={TP.janela.tipoExemplo} opcoes={opcoesDeTipo} value={tipo} onChange={(e) => setTipo(e.target.value)} />
+                {passaPelaProducao && (
+                  <Campo rotulo={TP.janela.tempo} explicacao={TP.janela.tempoAjuda(TEMPO_DE_PREPARO_MAXIMO)} exemplo={TP.janela.tempoExemplo} value={tempo} inputMode="numeric" maxLength={3} onChange={(e) => setTempo(e.target.value)} autoComplete="off" />
+                )}
+              </div>
+            )}
+            <AreaDeTexto rotulo={TP.janela.descricao} explicacao={TP.janela.descricaoAjuda} exemplo={TP.janela.descricaoExemplo} value={descricao} maxLength={300} rows={2} onChange={(e) => setDescricao(e.target.value)} />
+            {categoriaId !== null && (!produto || produto.ativo) && (
+              <PosicaoNaLista key={categoriaId} rotulo={TP.janela.posicao} itens={daCategoria(categoriaId)} atualId={idGravado ?? undefined} nomeDoAtual={nome.trim()} posicao={posicao} aoMudar={setPosicao} />
+            )}
+            {produto && (
+              <div className="prod-gaveta__vende" data-testid="vende-na-gaveta">
+                <strong>{TP.gaveta.vende}</strong>
+                <span>{produto.ativo ? (motivo ?? TP.gaveta.vendeAgora) : TP.gaveta.vendeDesligado}</span>
+              </div>
+            )}
+          </PainelDaAba>
+          <PainelDaAba id="preco" atual={aba} prefixo={prefixo}>
+            <Campo rotulo={TP.janela.preco} explicacao={TP.janela.precoAjuda} exemplo={TP.janela.precoExemplo} value={preco} inputMode="decimal" maxLength={14} onChange={(e) => setPreco(e.target.value)} autoComplete="off" />
+            <Grupo legenda={TP.janela.delivery} explicacao={TP.janela.deliveryAjuda} exemplo={TP.janela.deliveryExemplo} className="linha-editavel" ajudaNoTopo>
+              <OpcaoDoGrupo rotulo={TP.janela.mesmoPreco} className="cadastros__opcao" checked={mesmoPreco} onChange={(e) => setMesmoPreco(e.target.checked)} />
+              {!mesmoPreco && (
+                <Campo rotulo={TP.janela.precoDelivery} explicacao={TP.janela.precoDeliveryAjuda} exemplo={TP.janela.precoDeliveryExemplo} value={precoDelivery} inputMode="decimal" maxLength={14} onChange={(e) => setPrecoDelivery(e.target.value)} autoComplete="off" />
+              )}
+            </Grupo>
+            {!eCombo && <TamanhosDoProduto tamanhos={tamanhos} aoMudar={mudarTamanhos} precoProprioNoDelivery={!mesmoPreco} acrescimoDiferente={acrescimoDiferente} aoMudarAcrescimoDiferente={setAcrescimoDiferente} />}
+            <AdicionaisDoProduto ligados={gruposLigados} grupos={grupos} aoMudar={mudarGrupos} />
+            <PreviaDoPreco produto={previa.produto} motivo={previa.motivo} grupos={grupos} produtos={produtos} />
+          </PainelDaAba>
+          <PainelDaAba id="ficha" atual={aba} prefixo={prefixo}>
+            <section className="prod-gaveta__ficha" data-testid="ficha-na-gaveta">
+              <h3>{TP.gaveta.fichaTitulo}</h3>
+              {!atual ? (
+                <p>{TP.gaveta.fichaSalvarAntes}</p>
+              ) : eCombo || atual.combo ? (
+                <p>{TP.gaveta.fichaCombo}</p>
+              ) : !linha || (!linha.ficha.tem && linha.ficha.tamanhosComFicha === 0 && linha.ficha.fichaId === null) ? (
+                <>
+                  <p>{TP.gaveta.fichaSem}</p>
+                  <Link className="erp-botao erp-botao--secundario" href="/cadastros/fichas">
+                    {TP.gaveta.fichaCriar}
+                  </Link>
+                </>
+              ) : (
+                <>
+                  {linha.ficha.tem === false && <p>{TP.gaveta.fichaTamanhos(linha.ficha.tamanhosComFicha, atual.tamanhos.length)}</p>}
+                  <p>
+                    <SeloDeSituacao situacao={linha.ficha.completa ? "ok" : "atencao"}>{linha.ficha.completa ? TP.gaveta.fichaCompleta : TP.gaveta.fichaPendente}</SeloDeSituacao>
+                  </p>
+                  {linha.custo && (
+                    <dl className="prod-gaveta__custo">
+                      <dt>{TP.gaveta.custo}</dt>
+                      <dd data-testid="custo-na-gaveta">{linha.custo.custoCentavos === null ? TP.lista.semCusto : textoDosCentavos(linha.custo.custoCentavos)}</dd>
+                      {selo && (
+                        <>
+                          <dt>{TP.gaveta.margem}</dt>
+                          <dd>
+                            <SeloDeSituacao situacao={selo.situacao}>{selo.texto}</SeloDeSituacao>
+                          </dd>
+                        </>
+                      )}
+                    </dl>
+                  )}
+                  {linha.ficha.fichaId !== null && (
+                    <Link className="erp-botao erp-botao--secundario" href={`/cadastros/fichas/${linha.ficha.fichaId}`}>
+                      {TP.gaveta.fichaAbrir}
+                    </Link>
+                  )}
+                </>
+              )}
+            </section>
+          </PainelDaAba>
+          <PainelDaAba id="foto" atual={aba} prefixo={prefixo}>
+            <FotoDoProduto
+              nomeDoProduto={nome}
+              produtoId={idGravado}
+              fotoId={produto?.fotoId ?? null}
+              podeGerenciar={podeGerenciar}
+              pedidoDeEnvio={pedidoDeEnvio}
+              aoMudarPendente={(tem) => {
+                setTemFotoPendente(tem);
+                if (tem && idGravado === null) setSujo(true);
+              }}
+              aoGravada={fotoGravada}
+            />
+          </PainelDaAba>
+        </form>
+      </AjudaRecolhida>
     </JanelaModal>
   );
 }

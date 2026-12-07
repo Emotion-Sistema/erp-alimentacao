@@ -22,11 +22,19 @@ Hoje, barra de baixo fixa no celular, situações com palavra e **4 modelos de t
    (o teste `inventario-das-telas.teste.ts` quebra sem ela).
 4. Página dentro da `Casca` (com `exige`). `h1` com o mesmo nome do item (o topo mostra; o h1 fica
    para o leitor de tela). Logo abaixo `<p className="hor-tela__intro">` com uma frase.
-5. **Lista padrão:** `balcao-barra` > `balcao-chips` (botões `balcao-chip` com `aria-pressed`) +
-   `balcao-acoes` (`balcao-busca` com `<input type="search">`, botão secundário, principal por último);
-   `balcao-lista` com `balcao-lista__cab` e linhas `hor-cat`; no celular, cartões.
-6. **Gaveta:** `<dialog className="janela">` (vira gaveta à direita sozinho) e campos do `Campo.tsx`
-   (ajuda recolhida). "Salvar" é o botão forte da gaveta; o que é sério tem revisar antes de salvar.
+5. **Lista padrão (parte 4):** monte com `apps/gestao/app/lista-padrao/` (API em `docs/visual-balcao.md`,
+   "Lista padrão: os componentes"; exemplo `cadastros/produtos/ListaDeProdutos.tsx`): `TopoDaLista`,
+   `BarraDaLista` (`BuscaDaLista`, `ChipDeFiltro`, `BotaoColunas` à direita), `AbasDeVisoes` com contagem,
+   `TabelaPadrao` (colunas `ColunaDaLista`, ordem com `ordenarLinhas`, `selecao`, `aoAbrir`) dentro de
+   `<div className="lp-lista">` + `Paginacao`, `BarraDeSelecao` para a ação em massa, `EstadoDaLista` e, no
+   celular (`usarCelular`), `CartoesDaLista` + `BotaoFlutuante`. Preferências por pessoa com
+   `usarPreferenciaDaLista`. A regra das visões mora no domínio (`*-comum.ts`, testada contra o banco); custo
+   e dado sensível o servidor nem manda para quem não pode. Ação em massa: rota com zod e limite de itens,
+   a função do domínio de um item numa transação, auditoria por item, "Desfazer" como gravação nova.
+6. **Gaveta:** `JanelaModal` com `className="lp-gaveta"` (à direita; no celular, folha de baixo),
+   `tituloVisivel`, `topo={<AbasDaGaveta …/>}` com `PainelDaAba`, e `rodape` com Cancelar e o Salvar (o forte;
+   com a gaveta aberta o botão principal da tela vira secundário). Campos do `Campo.tsx` dentro de
+   `<AjudaRecolhida>` (a ajuda vira o "?"). O que é sério tem revisar antes de salvar.
 7. **Situação:** `SeloDeSituacao` (`@erp/interface`) com `ok`, `atencao`, `urgente`, `info` ou `inativo`,
    sempre com a palavra. Nada de cor sem palavra.
 8. Estados: carregando, vazio (`hor-vazio` com o próximo passo) e erro (`Aviso tipo="perigo"`).
@@ -36,6 +44,9 @@ Hoje, barra de baixo fixa no celular, situações com palavra e **4 modelos de t
 
 ## Antes do PR
 - `pnpm teste:tela cascas.spec.ts menu-agrupado.spec.ts` e olhe as fotos nos 3 tamanhos.
+- Lista padrão: teste de tela com visões, ordem, colunas, seleção em massa com Desfazer, teclado (Enter abre a
+  gaveta, setas nas abas, Esc fecha e o foco volta), carregando, erro e celular (ver `produtos.spec.ts`). Coluna
+  que começa escondida: `mostrarColuna(page, "Setor")` (`testes-tela/ajudas.ts`).
 - Fotos antes/depois no claro e no escuro: `FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-do-layout.spec.ts`
   na main e na branch; depois `pnpm exec tsx scripts/comparar-telas.ts <antes> <depois> <saida.html>`.
 - Tela nova entra no `cascas.spec.ts` (já entra sozinha se estiver no catálogo dos aplicativos).

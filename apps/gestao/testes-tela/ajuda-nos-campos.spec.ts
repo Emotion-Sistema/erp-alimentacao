@@ -193,8 +193,12 @@ test.describe("telas internas do administrador", () => {
     const janela = page.getByRole("dialog", { name: "Novo produto" });
     await janela.getByLabel("Categoria", { exact: true }).selectOption({ label: "Hambúrgueres" });
     await janela.getByLabel("Passa pela produção?").selectOption({ label: "Hambúrgueres (Cozinha)" });
-    // Nome, categoria, preço, tipo, tempo, descrição e posição na categoria.
-    await conferirAjuda(page, "novo produto", 7);
+    // Gaveta com abas (decisão 0042, parte 4): a ajuda fica recolhida no "?", mas existe e está ligada.
+    // Dados: nome, categoria, é combo, tipo, tempo, descrição e posição na categoria.
+    await conferirAjuda(page, "novo produto (dados)", 7);
+    // Preço por canal: preço e mesmo preço da loja.
+    await janela.getByRole("tab", { name: "Preço por canal" }).click();
+    await conferirAjuda(page, "novo produto (preço)", 2);
     await semEstouroDeLargura(page);
   });
 
@@ -211,10 +215,14 @@ test.describe("telas internas do administrador", () => {
     await page.goto("/cadastros/produtos");
     await page.getByRole("button", { name: "Novo produto" }).click();
     const produto = page.getByRole("dialog", { name: "Novo produto" });
+    await produto.getByRole("tab", { name: "Preço por canal" }).click();
     await produto.getByLabel("Mesmo preço da loja").uncheck();
     await produto.getByRole("button", { name: "Adicionar tamanho" }).click();
-    // Nome, categoria, preço, mesmo preço, preço no delivery, tamanho (nome, acréscimo, delivery), grupo, tipo, descrição.
-    await conferirAjuda(page, "novo produto com tamanhos", 11);
+    // Preço, mesmo preço, preço no delivery, tamanho (nome, acréscimo, delivery) e grupo.
+    await conferirAjuda(page, "novo produto com tamanhos (preço)", 7);
+    // Nome, categoria, é combo, tipo e descrição.
+    await produto.getByRole("tab", { name: "Dados" }).click();
+    await conferirAjuda(page, "novo produto com tamanhos (dados)", 5);
   });
 
   test("cadastros: fichas técnicas (filtros, editor e custos)", async ({ page }) => {
@@ -257,9 +265,11 @@ test.describe("telas internas do administrador", () => {
     await produto.getByLabel("É um combo?").check();
     await produto.getByLabel("Produto da opção 1 da parte 1", { exact: true }).selectOption({ label: "Porção de batata frita" });
     await expect(produto.getByLabel("Tamanho da opção 1 da parte 1", { exact: true })).toBeVisible();
-    // Nome, categoria, preço, mesmo preço, é combo, nome da parte, produto, tamanho, acréscimo,
-    // acréscimo diferente no delivery, grupo para adicionar e descrição.
-    await conferirAjuda(page, "novo produto combo", 12);
+    // Nome, categoria, é combo, nome da parte, produto, tamanho, acréscimo, acréscimo diferente no delivery e descrição.
+    await conferirAjuda(page, "novo produto combo (dados)", 9);
+    // Preço, mesmo preço e grupo para adicionar.
+    await produto.getByRole("tab", { name: "Preço por canal" }).click();
+    await conferirAjuda(page, "novo produto combo (preço)", 3);
     await semEstouroDeLargura(page);
   });
 
