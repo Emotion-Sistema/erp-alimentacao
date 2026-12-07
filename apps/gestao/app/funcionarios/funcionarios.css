@@ -2,6 +2,7 @@
  * Funcionários e cargos (decisão 0042, parte 9). Imagens: cerebro/frentes/layout-gestao/funcionarios-v1.png e cargos-v1.png.
  * Só o que é desta tela; o resto é da lista padrão (lista-padrao.css). Só variáveis do tema.
  * ========================================================================================== */
+.fun-tela .hor-abas { display: grid; gap: var(--espaco-3); min-width: 0; }
 .fun-tela .hor-abas__painel { display: grid; gap: var(--espaco-3); min-width: 0; }
 .fun-tela .hor-abas__painel > * { min-width: 0; margin: 0; }
 .fun-suave { color: var(--cor-texto-suave); font-size: 0.8125rem; font-weight: 400; }
@@ -60,6 +61,8 @@
 .fun-dar > * { margin: 0; }
 .fun-dar > :not(.erp-botao) { justify-self: stretch; }
 .fun-linha-do-selo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); margin: 0; }
+/* O primeiro passo do desligar é claro, com a letra vermelha; o forte fica na confirmação. */
+.casca .janela__rodape .erp-botao.fun-desligar { color: var(--situacao-urgente-texto); }
 .fun-confirmar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--espaco-2); flex: 1 1 100%; }
 .fun-confirmar p { margin: 0; flex: 1 1 100%; font-weight: var(--peso-forte); }
 
@@ -67,12 +70,15 @@
 .fun-permissoes__topo { display: grid; gap: var(--espaco-1); }
 .fun-permissoes__topo > * { margin: 0; }
 .fun-permissoes__topo h2 { font-size: 1.125rem; }
-.fun-pode { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-size: 0.8125rem; color: var(--cor-texto-suave); }
-.fun-pode svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.fun-pode { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.fun-permissoes__tabela .fun-pode { font-size: 0.75rem; }
+.fun-pode svg { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .fun-pode[data-pode="sim"] { color: var(--situacao-ok-texto); font-weight: var(--peso-forte); }
 .fun-permissoes__tabela th[data-cargo], .fun-permissoes__tabela td[data-cargo] { text-align: center; }
-.fun-permissoes__tabela thead th[data-cargo] { white-space: normal; min-width: 5.5rem; vertical-align: bottom; }
-.fun-permissoes__frase { text-align: left; font-weight: var(--peso-forte); font-size: 0.875rem; min-width: 16rem; }
+/* Doze cargos cabem lado a lado em 1440: cabeçalho sem versalete, que quebra em duas linhas, e células justas. */
+.fun-permissoes__tabela thead th[data-cargo] { white-space: normal; vertical-align: bottom; padding: var(--espaco-2) 4px; text-transform: none; letter-spacing: 0; font-size: 0.75rem; line-height: 1.25; }
+.fun-permissoes__tabela td[data-cargo] { padding: 6px 4px; }
+.fun-permissoes__frase { text-align: left; font-weight: var(--peso-forte); font-size: 0.875rem; min-width: 13rem; }
 .fun-permissoes__tabela tbody th.fun-permissoes__frase { padding: 8px var(--espaco-2); border-bottom: 1px solid var(--cor-linha); text-transform: none; letter-spacing: 0; color: var(--cor-texto); white-space: normal; }
 .fun-permissoes__nota { display: block; font-size: 0.75rem; font-weight: 400; color: var(--cor-texto-suave); }
 .fun-permissoes__grupo th {

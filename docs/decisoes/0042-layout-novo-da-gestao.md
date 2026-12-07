@@ -1,7 +1,7 @@
 # 0042: layout novo da gestão (menu agrupado, tela Hoje e 4 modelos de tela)
 
 - Data: 07/12/2026
-- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas; parte 8 construída em 07/12/2026, em revisão)
+- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas; parte 8 construída em 07/12/2026; parte 9 construída em 07/12/2026, em revisão)
 - Assunto da sessão: layout novo da gestão (frente `cerebro/frentes/layout-gestao/`)
 - Altera: decisão 0028 (visual Balcão). **A identidade fica; a organização muda.** Também cumpre o
   item 8 da decisão 0041 ("cada sócio pode esconder do menu o que não usa").
@@ -131,7 +131,7 @@ estação): só recebe a identidade nova na conferência final.
 | 41 | `/financeiro/contabil` | Pacote contábil | 11 | Lista padrão |
 | 42 | `/financeiro/faturamento` | Faturamento | 10 | Painel |
 | 43 | `/financeiro` | Contas | 11 | Lista padrão |
-| 44 | `/funcionarios` | Funcionários | 9 | Lista padrão + gaveta |
+| 44 | `/funcionarios` | Funcionários (abas Funcionários e Cargos; `?aba=cargos` abre na tabela de cargos) | 9 | Lista padrão + gaveta |
 | 45 | `/gestao` | Resumo da Gestão | 2 | Painel (absorvida pela tela Hoje) |
 | 46 | `/historico/[id]` | Pedido (linha do tempo) | 3 | Gaveta |
 | 47 | `/historico` | Histórico de pedidos (busca) | 3 | Lista padrão |
@@ -143,7 +143,8 @@ estação): só recebe a identidade nova na conferência final.
 | 53 | `/configuracoes` | Configurações (a tela única, com as seções Caixa, Loja e horários, Cozinha e previsão, Cardápio e site) | 8 | Configurações |
 
 Telas desenhadas que ainda não existem (Cargos, Relatório de vendas, Busca geral, a tela única de
-Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos.
+Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos. Cargos (parte 9) nasceu como aba de `/funcionarios`, sem
+endereço novo.
 
 ## Parte 2: a tela Hoje (o que foi decidido na construção, 07/12/2026)
 Tudo vem do banco, montado no servidor por `painelDeHoje` (`packages/dominio/src/painel-hoje.ts`). Cada
@@ -829,4 +830,84 @@ junta as telas que já existiam e cada gravação continua na rota de sempre, co
   pergunta neles numa conferência do casco.
 - O aviso de quem recebe o alerta da tolerância diz os três cargos que o servidor avisa hoje (os dois sócios e o
   administrador). Se o responsável quiser que só o sócio investidor seja avisado, é mudança de regra.
+
+## Parte 9: Funcionários e cargos (07/12/2026)
+Pedido aprovado pelo responsável (imagens `funcionarios-v1` e `cargos-v1`; o formato da tabela de cargos está aprovado, os
+valores da imagem estavam errados). **Só o layout mudou e nasceu uma leitura.** Nenhuma permissão, cargo, regra de quem dá
+cada cargo (decisão 0041: o sócio gerente dá todos menos o de sócio investidor), regra de senha, de segundo fator ou de
+auditoria mudou. As rotas de antes continuam (`/api/usuarios`, `/api/usuarios/[id]/cargos`, `/codigo`,
+`/desbloquear-codigo`, `/reiniciar-segundo-fator`, `/desligar`), com a mesma permissão. Nenhuma rota nova e nenhuma migração.
+
+### O que foi decidido na construção
+1. **Lista padrão** (`apps/gestao/app/funcionarios/Funcionarios.tsx`), aba **Funcionários**: visões **Todos, Ativos e
+   Desligados** (com contagem; eram os chips de antes), busca por nome ou usuário (sem acento), chip **Cargo**, **Colunas** e
+   ordem por coluna. Colunas: a pessoa (**iniciais** no lugar da foto, que o cadastro não tem; nome e usuário), **cargos em
+   pílula**, **situação** com `SeloDeSituacao` ("Ativo" verde, "Desligado" cinza e, se o código da cozinha travou, "Código
+   bloqueado" vermelho junto) e **último acesso** ("Hoje / 13h42", "Ontem", a data, ou "Nunca entrou"). Escondidas no começo:
+   código da cozinha e segundo fator (este só para quem tem segundo fator, como antes). Colunas, visão e ordem ficam no
+   aparelho, por pessoa. 50 por página. No celular, cartões, o "+" flutuante e a folha de baixo.
+2. **Gaveta da pessoa** (`lp-gaveta`), com as abas **Dados** (nome, usuário, situação, último acesso), **Cargos** (os cargos
+   com "Tirar", e "Dar cargo") e **Acesso** (código da cozinha com "Definir código" e "Desbloquear código", o segundo fator com
+   "Reiniciar segundo fator"). Rodapé: **"Desligar"** (claro, com a letra vermelha), que pede a confirmação "Desligar corta o
+   acesso na hora. Confirmar?" e só então mostra o botão forte "Sim, desligar". Desligado continua na lista (visão
+   Desligados) e a gaveta fica só de leitura: nada é apagado (RC-17). "Novo funcionário" abre outra gaveta (nome, usuário,
+   senha inicial e cargo, com a ajuda recolhida no "?"); com uma gaveta aberta, o botão do topo deixa de ser o laranja.
+   Cada ação é gravada na hora pela rota de sempre (não há "Salvar" único, como antes).
+3. **A tela só esconde o que o servidor recusaria** (hipótese reversível; o servidor continua conferindo tudo): "Dar cargo" e
+   o cargo do "Novo funcionário" oferecem só os cargos que o cargo ativo dá (`QUEM_ATRIBUI`, mandado pela página); "Tirar",
+   "Dar cargo", código, "Reiniciar segundo fator" e "Desligar" só aparecem para quem tem `usuarios.gerenciar` e pode mexer em
+   **todos** os cargos da pessoa, e nunca na própria pessoa. No lugar, uma frase diz por quê ("Seu cargo não mexe nesta
+   pessoa…", "Você não muda os seus próprios cargos…"). Antes a tela oferecia todos os cargos e o servidor recusava.
+4. **Último acesso:** já era gravado; não nasceu tabela. É a entrada mais recente da pessoa com usuário e senha
+   (`sessao.criada_em`) **ou** com o código no tablet da cozinha (`estacao_presenca.entrou_em`), lida em `listarUsuarios`
+   (campo novo `ultimoAcesso`, só a data e a hora; nada de IP nem aparelho). A gaveta diz isso numa linha. Usa o índice que já
+   existia (`sessao_usuario`).
+5. **Aba Cargos, a tabela "Pode / Não pode"** (`TabelaDosCargos.tsx`), **só para leitura**, montada **no servidor, na
+   própria página** (`tabelaDeCargos()`, `packages/dominio/src/tabela-de-cargos.ts`), sem rota nova: cada célula pergunta a
+   `pode()` (o mesmo do servidor em cada rota), e a parte **"Dar cargos"** lê `QUEM_ATRIBUI`. Nenhum valor é escrito à mão.
+   Colunas: os 12 cargos com o nome de exibição (Sócio investidor, Administrador, Sócio gerente, Gerente…), na ordem da
+   matriz. Linhas: as ações em frases simples, em grupos (Pessoas e acesso, Vendas e atendimento, Caixa, Cozinha e estoque,
+   Cardápio e site, Financeiro, Configurações e Dar cargos). As ações que só quem faz o trabalho tem (`ACOES_EXCLUSIVAS`: marcar
+   Pago, operar o caixa, a fila da cozinha…) dizem "Só quem faz o trabalho (nem os sócios)". O topo diz quem entra também com
+   o código do aplicativo (os cargos de `CARGOS_COM_SEGUNDO_FATOR`). Busca nas frases e "Colunas" para esconder cargos. Em
+   1440 os 12 cargos cabem; em 1280 a tabela rola para o lado dentro do cartão, com a primeira coluna parada. No celular, uma
+   aba por cargo e a lista do que ele pode.
+6. **Catálogo das frases** (`FRASE_DA_ACAO`, junto da matriz, em `tabela-de-cargos.ts`): uma frase e um grupo por ação. O tipo
+   é `Record<Acao, …>`, então ação nova sem frase não compila, e o teste falha se faltar ou sobrar frase. Mudar a matriz não
+   pede mudar o catálogo, só acrescentar a frase da ação nova.
+7. **Onde fica (hipótese reversível):** a tabela é uma **aba de `/funcionarios`** (como na imagem), não uma página própria:
+   nenhum endereço novo, nenhum item novo no menu, o inventário continua com 53 telas. `?aba=cargos` abre direto nela.
+   **Quem vê:** os mesmos de Funcionários, `usuarios.ver` (sócios, administrador, gerente e supervisor). A página só monta a
+   tabela para quem tem a ação; para os outros a casca recusa e nada vai ao navegador.
+
+### Critério de aceite e evidência (parte 9)
+- `packages/dominio/testes/tabela-de-cargos.teste.ts`: toda ação da matriz tem frase e aparece uma vez (falha se nascer ação
+  sem frase); frases sem código interno, sem repetir; cargos na ordem e com o nome de exibição; **cada célula igual a
+  `PERMISSOES`** e a parte "Dar cargos" igual a `QUEM_ATRIBUI` (lidas direto, não pelo `pode()` da tabela); só o caixa marca
+  Pago, o gerente não vê o faturamento, só a cozinha marca pronto, o sócio gerente não dá o cargo de sócio investidor. Contra o
+  PostgreSQL real: último acesso vazio para quem nunca entrou, a hora da sessão depois de entrar, a do tablet quando é mais
+  nova, e a resposta só com o resumo (sem hash, segredo, IP nem aparelho).
+- Testes de tela `funcionarios.spec.ts`: colunas da imagem, visões que somam, busca sem acento, chip Cargo, Colunas guardadas,
+  ordem; gaveta por teclado (Enter abre, setas nas abas, Esc fecha e o foco volta), um laranja só; o sócio gerente não mexe no
+  sócio investidor nem em si; **a tabela de cargos comparada com `permissoes.ts`** (cada célula, as ações e o "Dar cargos");
+  busca e Colunas da tabela; `?aba=cargos`; supervisor só lê; **caixa, atendente e cozinheira recusados** (sem a tabela no
+  HTML, e a API em 403); a resposta de `/api/usuarios` sem dado sensível; carregando e erro com "Tentar de novo"; celular com
+  cartões, "+" e folha de baixo, e a aba Cargos por cargo. Ajustados: `gerente.spec.ts` (criar, só os cargos que dá, código
+  só da cozinha, dar cargo, desligar com confirmação), `estacao.spec.ts` (desbloquear pelo Acesso), `ajuda-nos-campos.spec.ts`
+  (as duas gavetas); mais `cascas`, `menu-agrupado`, `cargos`, `configuracoes` e a suíte inteira.
+- Fotos antes e depois (1440, 1280 e 390; claro e escuro; lista, pessoa aberta e a aba Cargos): `FOTOS_LAYOUT=<pasta> pnpm
+  teste:tela fotos-parte-9.spec.ts`.
+
+### Pendências da parte 9 (para o responsável decidir)
+- **"Redefinir senha"** (botão da imagem): não existe no servidor: hoje o sistema não tem troca de senha (nem pela própria
+  pessoa; a senha é a do cadastro). Pede rota nova e regra (quem pode, senha provisória, obrigar a trocar no próximo
+  acesso, auditoria).
+- **Editar nome e usuário de um funcionário:** também não existe no servidor (a tela antiga só criava). Pede rota nova.
+- **Reativar quem foi desligado:** não existe; hoje desligar é definitivo (cria-se outro usuário). Pede regra.
+- **Foto do funcionário:** o cadastro não tem foto; a lista usa as iniciais.
+- **"Cargos por loja"** da imagem: o sistema tem uma loja; a gaveta diz "Cargos nesta loja".
+- **"Bloqueado" na situação** (imagem): aqui é "Código bloqueado", só do código da cozinha. A senha bloqueada por erros (15
+  minutos) não aparece na lista; mostrar seria uma leitura a mais.
+- **Último acesso** conta a entrada com senha e a do tablet; não conta só abrir o sistema com a sessão já aberta (o sistema
+  não grava cada uso). Se o responsável quiser "último uso", pede gravação nova.
 

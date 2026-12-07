@@ -338,7 +338,7 @@ export function Funcionarios(props: Props) {
                     )
                   }
                 >
-                  <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar funcionário pelo nome ou usuário" exemplo="Buscar por nome ou usuário (ex.: Maria)" />
+                  <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar funcionário pelo nome ou usuário" exemplo="Buscar (ex.: Maria)" />
                   <ChipDeFiltro rotulo="Cargo" todosTexto="Todos os cargos" opcoes={opcoesDeCargo} valor={cargo} aoMudar={setCargo} />
                 </BarraDaLista>
                 <AbasDeVisoes
@@ -611,7 +611,7 @@ function GavetaDaPessoa({
           </div>
         ) : podeMexer ? (
           // O "Fechar" fica no alto da gaveta; aqui só a ação séria, com confirmação.
-          <Botao variante="perigo" onClick={() => setConfirmando(true)}>
+          <Botao variante="secundario" className="fun-desligar" onClick={() => setConfirmando(true)}>
             Desligar
           </Botao>
         ) : undefined
@@ -735,7 +735,7 @@ function GavetaDaPessoa({
               )}
             </>
           )}
-          {propria && <p className="fun-nota">Para trocar o seu código ou a sua senha, use Minha conta.</p>}
+          {propria && <p className="fun-nota">Para trocar o seu código da cozinha, use Minha conta.</p>}
         </PainelDaAba>
       </AjudaRecolhida>
     </JanelaModal>
