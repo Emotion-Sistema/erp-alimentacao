@@ -212,6 +212,7 @@ export function Comunicados({ cargos, usuarioId }: { cargos: { valor: string; te
         </>
       )}
       <EstadoDaLista
+        id={ID_DA_LISTA}
         carregando={!lista && !erro}
         erro={lista ? "" : erro}
         textoCarregando="Carregando os comunicados…"

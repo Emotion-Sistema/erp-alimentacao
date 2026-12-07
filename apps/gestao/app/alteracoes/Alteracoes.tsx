@@ -185,6 +185,7 @@ export function Alteracoes({ usuarioId }: { usuarioId: number }) {
         </p>
       )}
       <EstadoDaLista
+        id={ID_DA_LISTA}
         carregando={!lista && !erro}
         erro={erro}
         textoCarregando="Carregando as alterações…"

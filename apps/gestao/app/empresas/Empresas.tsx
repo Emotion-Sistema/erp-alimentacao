@@ -202,6 +202,7 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
       )}
       {todos.length >= LIMITE_DA_ROTA && <Aviso tipo="atencao">Mostrando os {LIMITE_DA_ROTA} pedidos mais recentes.</Aviso>}
       <EstadoDaLista
+        id={ID_DA_LISTA}
         carregando={!lista && !erro}
         erro={lista ? "" : erro}
         textoCarregando="Carregando os pedidos…"

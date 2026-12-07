@@ -193,6 +193,7 @@ export function AbaCampanhas({ painel, podeGerenciar, avisar, recarregar, usuari
           </>
         )}
         <EstadoDaLista
+          id={ID_DA_LISTA}
           carregando={false}
           erro=""
           textoCarregando=""

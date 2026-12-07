@@ -197,6 +197,7 @@ export function Auditoria({ usuarioId }: { usuarioId: number }) {
         visoes={VISOES.map((v) => ({ id: v, nome: NOME_DA_VISAO[v] }))}
       />
       <EstadoDaLista
+        id={ID_DA_LISTA}
         carregando={!registros && !erro}
         erro={registros ? "" : erro}
         textoCarregando="Carregando os registros…"

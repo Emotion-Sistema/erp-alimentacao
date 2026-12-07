@@ -268,6 +268,30 @@ test.describe("Comunicados", () => {
     await expect(page.getByTestId("comunicado-enviado").first()).toBeVisible();
   });
 
+  test("releitura que falha depois de enviar: a lista fica, com o aviso e \"Tentar de novo\"", async ({ page }) => {
+    await entrar(page, "gerente");
+    await page.goto("/comunicados");
+    await expect(page.getByTestId("comunicado-enviado").first()).toBeVisible();
+    let falhar = true;
+    await page.route("**/api/comunicados", (rota) =>
+      rota.request().method() === "GET" && falhar
+        ? rota.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ mensagem: "Falha de teste ao reler." }) })
+        : rota.fallback(),
+    );
+    await page.getByRole("button", { name: "Novo comunicado" }).click();
+    const novo = page.getByTestId("gaveta-novo-comunicado");
+    await novo.getByLabel("Recado").fill(`Releitura ${SUFIXO}`);
+    await novo.getByLabel("Caixa", { exact: true }).check();
+    await novo.getByRole("button", { name: "Enviar comunicado" }).click();
+    await expect(page.getByTestId("aviso-rapido")).toContainText("Comunicado enviado.");
+    await expect(page.getByTestId("erro-da-releitura")).toContainText("Falha de teste ao reler.");
+    await expect(page.getByTestId("comunicado-enviado").first()).toBeVisible();
+    falhar = false;
+    await page.getByTestId("erro-da-releitura").getByRole("button", { name: "Tentar de novo" }).click();
+    await expect(page.getByTestId("erro-da-releitura")).toHaveCount(0);
+    await expect(page.getByTestId("comunicado-enviado").filter({ hasText: `Releitura ${SUFIXO}` })).toBeVisible();
+  });
+
   test("celular: cartões, o \"+\" e a folha de baixo", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await entrar(page, "gerente");

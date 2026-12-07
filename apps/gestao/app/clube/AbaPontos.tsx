@@ -187,6 +187,7 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId
         )}
         <div aria-live="polite">{erroPremio && <Aviso tipo="perigo">{erroPremio}</Aviso>}</div>
         <EstadoDaLista
+          id={ID_DA_LISTA}
           carregando={false}
           erro=""
           textoCarregando=""
