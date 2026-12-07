@@ -741,7 +741,8 @@ export type PreviaDaFicha = {
   /** Preço do que a ficha descreve (nulo no preparo). Não muda aqui: muda em Produtos. */
   precoLojaCentavos: number | null;
   precoDeliveryCentavos: number | null;
-  limiteCustoPb: number;
+  /** O "Limite do alerta" (Fichas › Custos). Como na lista de Produtos: só para quem tem `custos.ver`; senão nulo. */
+  limiteCustoPb: number | null;
   /** Só para quem tem `custos.ver`; para os outros, nulo (o servidor nem calcula o que mandaria). */
   custo: {
     antes: CustoDaPrevia | null;
@@ -751,6 +752,20 @@ export type PreviaDaFicha = {
     semCusto: AnaliseDaFicha["semCusto"];
   } | null;
 };
+
+/**
+ * Monta a resposta da prévia. Custo e limite do alerta só com `custos.ver` (o mesmo padrão da lista de Produtos):
+ * sem a permissão, os dois vêm nulos e nem são calculados (`calcularCusto` e `lerLimite` não são chamados).
+ */
+export async function respostaDaPrevia(
+  base: Omit<PreviaDaFicha, "limiteCustoPb" | "custo">,
+  verCusto: boolean,
+  calcularCusto: () => NonNullable<PreviaDaFicha["custo"]>,
+  lerLimite: () => Promise<number>,
+): Promise<PreviaDaFicha> {
+  if (!verCusto) return { ...base, limiteCustoPb: null, custo: null };
+  return { ...base, limiteCustoPb: await lerLimite(), custo: calcularCusto() };
+}
 
 /** Centavos de uma fração, ou nulo se não cabe num número exato. */
 function centavosDe(f: Fracao): number | null {
@@ -849,8 +864,7 @@ export async function previaDaFicha(db: Banco, ator: Ator | null, dados: unknown
   const a = depois.get(fichaId)!;
   const { precos } = await precosDosAlvos(db, [linha]);
   const preco = precos.get(fichaId);
-  const config = await db.selectFrom("ficha_config").select("limite_custo_pb").where("id", "=", 1).executeTakeFirstOrThrow();
-  return {
+  const base: Omit<PreviaDaFicha, "limiteCustoPb" | "custo"> = {
     fichaId,
     versaoAtual: gravada?.numero ?? null,
     diferenca: diferencaDaFicha(gravada, editada, {
@@ -861,16 +875,18 @@ export async function previaDaFicha(db: Banco, ator: Ator | null, dados: unknown
     pendencias: a.pendencias,
     precoLojaCentavos: preco?.loja ?? null,
     precoDeliveryCentavos: preco?.delivery ?? null,
-    limiteCustoPb: config.limite_custo_pb,
-    custo: verCusto
-      ? {
-          antes: gravada ? custoDaPrevia(antes, gravada, linha, preco) : null,
-          depois: custoDaPrevia(a, editada, linha, preco),
-          custoDosItens: editada.itens.map((i) => custoDoItem(i, ingredientes, depois)),
-          semCusto: a.semCusto,
-        }
-      : null,
   };
+  return respostaDaPrevia(
+    base,
+    verCusto,
+    () => ({
+      antes: gravada ? custoDaPrevia(antes, gravada, linha, preco) : null,
+      depois: custoDaPrevia(a, editada, linha, preco),
+      custoDosItens: editada.itens.map((i) => custoDoItem(i, ingredientes, depois)),
+      semCusto: a.semCusto,
+    }),
+    async () => (await db.selectFrom("ficha_config").select("limite_custo_pb").where("id", "=", 1).executeTakeFirstOrThrow()).limite_custo_pb,
+  );
 }
 
 // ---------------------------------------------------------------- gravar

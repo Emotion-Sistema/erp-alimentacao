@@ -514,7 +514,8 @@ export function diferencaDaFicha(
       continue;
     }
     const antesDeMudar = linhas.itens.length;
-    if (!mesmoDecimal(x.quantidade, i.quantidade))
+    // Quantidade ou unidade diferente ("100 ml, era 100 g" também é mudança).
+    if (!mesmoDecimal(x.quantidade, i.quantidade) || (x.quantidade !== null && x.unidade !== i.unidade))
       linhas.itens.push({ tipo: "mudou", texto: `${i.nome}: ${quantidadeNaTela(i.quantidade, i.unidade)}, era ${quantidadeNaTela(x.quantidade, x.unidade)}` });
     if (x.opcional !== i.opcional) linhas.itens.push({ tipo: "mudou", texto: `${i.nome}: ${i.opcional ? "passou a ser opcional" : "deixou de ser opcional"}` });
     if (ouNada(x.medidaCaseira) !== ouNada(i.medidaCaseira))
@@ -574,6 +575,8 @@ export function diferencaDaFicha(
   const pd = new Set(depois.pendencias);
   for (const p of depois.pendencias) if (!pa.has(p)) linhas.pendencias.push({ tipo: "entrou", texto: `Pendência anotada: ${p}` });
   for (const p of a.pendencias) if (!pd.has(p)) linhas.pendencias.push({ tipo: "saiu", texto: `Pendência resolvida: ${p}` });
+  if (a.pendencias.filter((p) => pd.has(p)).join("|") !== depois.pendencias.filter((p) => pa.has(p)).join("|"))
+    linhas.pendencias.push({ tipo: "mudou", texto: "A ordem das pendências mudou" });
 
   // Observações.
   const oa = ouNada(a.observacoes);

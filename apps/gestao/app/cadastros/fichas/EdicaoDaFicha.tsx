@@ -216,7 +216,7 @@ export function EdicaoDaFicha({
   const antes = custo?.antes ?? null;
   const custoDaLinha = new Map<number, number | null>();
   if (previa && custo) previa.chaves.forEach((k, i) => custoDaLinha.set(k, custo.custoDosItens[i] ?? null));
-  const limite = dados?.limiteCustoPb;
+  const limite = dados?.limiteCustoPb ?? undefined;
   const seloDe = (pb: number | null | undefined, parcial: boolean) =>
     pb === null || pb === undefined || limite === undefined ? null : seloDaMargem({ custoCentavos: null, custoParcial: parcial, custoPb: pb }, limite);
   const selo = depois ? seloDe(depois.custoPbLoja, depois.custoParcial) : null;

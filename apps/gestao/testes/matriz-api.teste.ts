@@ -394,6 +394,33 @@ describe("matriz pela API: cada cargo x cada rota protegida", () => {
     expect((await r.desfazerProdutosEmMassa(req("/api/cadastros/produtos/em-massa/desfazer", "POST", gerente, { lote: "00000000-0000-4000-8000-000000000000" }))).status).toBe(404);
   });
 
+  it("prévia da ficha: corpo limitado (cabe a receita no máximo: 80 itens, 40 etapas; grande demais é recusado)", async () => {
+    const gerente = await entrarComo("gerente");
+    // A maior receita que o servidor aceita, com acentos (2 bytes) nos textos: passa do limite de leitura e chega à
+    // regra (a ficha não existe: 404), sem ser cortada pelo tamanho.
+    const texto = (n: number) => "ã".repeat(n);
+    const maxima = {
+      id: Number(INEXISTENTE),
+      receita: {
+        rende: "1",
+        observacoes: texto(2000),
+        motivo: texto(200),
+        itens: Array.from({ length: 80 }, (_, i) => ({ ingredienteId: 900000 + i, quantidade: "1234567890.1234", opcional: true, medidaCaseira: texto(60), observacao: texto(120) })),
+        etapas: Array.from({ length: 40 }, () => ({ texto: texto(500), minutos: 1440 })),
+        equipamentos: Array.from({ length: 20 }, (_, i) => `${texto(58)}${String(i).padStart(2, "0")}`),
+        pendencias: Array.from({ length: 30 }, (_, i) => `${texto(196)}${String(i).padStart(4, "0")}`),
+      },
+    };
+    expect(Buffer.byteLength(JSON.stringify(maxima))).toBeLessThan(r.LIMITE_DA_PREVIA_DA_FICHA);
+    expect((await r.verPreviaDaFicha(req("/api/fichas/previa", "POST", gerente, maxima))).status).toBe(404);
+    // Grande demais: recusado antes de chegar à regra, com a mensagem do limite.
+    const enorme = await r.verPreviaDaFicha(
+      req("/api/fichas/previa", "POST", gerente, { id: Number(INEXISTENTE), receita: { rende: "1", itens: [], observacoes: "x".repeat(r.LIMITE_DA_PREVIA_DA_FICHA) } }),
+    );
+    expect(enorme.status).toBe(400);
+    expect(((await enorme.json()) as { mensagem: string }).mensagem).toContain("Receita grande demais");
+  });
+
   it("sem sessão: toda rota protegida volta 401", async () => {
     for (const rota of protegidas) expect((await rota.chamar("")).status, rota.caminho).toBe(401);
     expect((await r.quemSouEu(req("/api/eu", "GET"))).status).toBe(401);

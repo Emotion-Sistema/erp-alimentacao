@@ -488,8 +488,9 @@ continua uma vez só (RC-01). Nenhuma migração.
    da porção (no preparo, o da receita inteira e o de 1 kg ou 1 L), **rendimento**, **preço de venda** (só mostra; muda em
    Produtos) e **margem** com o selo. Custo e margem só com `custos.ver`. Rodapé fixo com Cancelar e **"Revisar e salvar"**
    (o laranja). Sair com mudança pede confirmação na própria tela.
-5. **Custo ao vivo pela prévia do servidor:** `POST /api/fichas/previa` (`previaDaFicha`, `cadastros.gerenciar`; custo só com
-   `custos.ver`) usa a mesma validação e a mesma conta da gravação (`analisarFichas`, com os preparos da casa), **sem gravar
+5. **Custo ao vivo pela prévia do servidor:** `POST /api/fichas/previa` (`previaDaFicha`, `cadastros.gerenciar`; custo e o
+   limite do alerta só com `custos.ver`, senão os dois vêm nulos, como na lista de Produtos: `respostaDaPrevia`; corpo
+   limitado a 128 KB, que cabe a maior receita aceita, ~95 KB com 80 itens e 40 etapas) usa a mesma validação e a mesma conta da gravação (`analisarFichas`, com os preparos da casa), **sem gravar
    nada** (nenhuma versão nova e nenhuma auditoria; o teste confere). A tela não refaz conta de dinheiro: mostra a do servidor.
    Escolha da construção: o custo de um preparo da casa por grama não cabe em centavos (a tela antiga já dizia isso), então
    uma conta na tela daria diferente da gravada.
@@ -499,7 +500,8 @@ continua uma vez só (RC-01). Nenhuma migração.
 
 ### Revisão antes de salvar
 7. **Só o que mudou**, por parte, com o valor de antes: "Queijo mussarela: 80 g, era 60 g", "Entrou", "Saiu", ordem, opcional,
-   medida caseira; rendimento, porção, tempo e validade; etapas e equipamentos; pendências anotadas e resolvidas; observações.
+   medida caseira, e a unidade quando a quantidade é a mesma ("100 ml, era 100 g"); rendimento, porção, tempo e validade; etapas
+   (comparadas por posição) e equipamentos; pendências anotadas, resolvidas e a ordem delas; observações.
    Regra única no domínio: `diferencaDaFicha` (`@erp/dominio/fichas`; quantidades comparadas como decimal exato, então "1" e
    "1.000" são iguais). Os itens iguais ficam num "N itens sem mudança" recolhido. Cada parte tem **"Alterar"**, que volta à
    edição naquela parte sem perder nada.
@@ -525,7 +527,8 @@ continua uma vez só (RC-01). Nenhuma migração.
   (cozinheira, atendente, financeiro e sem sessão recusados); recusa do que a gravação recusaria (ficha ou ingrediente que não
   existe, repetido, quantidade inválida, sem id, sem receita, preparo usando a si mesmo, nome em ficha que não é preparo);
   visões da lista contra o painel de verdade (gerente e cozinheira, que não vê custo).
-- `apps/gestao/testes/matriz-api.teste.ts`: `POST /api/fichas/previa` por cargo.
+- `apps/gestao/testes/matriz-api.teste.ts`: `POST /api/fichas/previa` por cargo; a maior receita aceita passa do limite de
+  leitura e o corpo grande demais é recusado com a mensagem do limite. `respostaDaPrevia` testada com e sem `custos.ver`.
 - Testes de tela `fichas.spec.ts` (lista com visões, Tipo e busca; edição com custo ao vivo; revisão com só o que mudou, "1 item
   sem mudança", variação do custo, frase do versionamento, Alterar, salvar a versão 2; item novo e tirado; quantidade inválida
   leva ao campo; nada mudou não grava; sair sem salvar; conflito com "Abrir a versão mais nova"; cozinheira sem custo, sem

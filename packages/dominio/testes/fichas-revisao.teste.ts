@@ -16,6 +16,7 @@ import {
   nomeDaVisaoDeFichas,
   painelDeFichas,
   previaDaFicha,
+  respostaDaPrevia,
   salvarCategoria,
   salvarCustoDeReferencia,
   salvarFicha,
@@ -186,6 +187,28 @@ describe("diferença entre a versão gravada e a editada (sem banco)", () => {
     ]);
   });
 
+  it("mesma quantidade com outra unidade é mudança; só a ordem das pendências também", () => {
+    const comDuas = { ...base, pendencias: ["Pesar o molho", "Trocar o pão"] };
+    const editada: ReceitaParaComparar = {
+      ...comDuas,
+      itens: base.itens.map((i) => (i.ingredienteId === 3 ? { ...i, unidade: "ml" as const } : i)),
+      pendencias: ["Trocar o pão", "Pesar o molho"],
+    };
+    const d = diferencaDaFicha(comDuas, editada, { rendeEm: null });
+    expect(d.partes).toEqual([
+      { parte: "itens", linhas: [{ tipo: "mudou", texto: "Alface: 15 ml, era 15 g" }] },
+      { parte: "pendencias", linhas: [{ tipo: "mudou", texto: "A ordem das pendências mudou" }] },
+    ]);
+    expect(d.itensSemMudanca).not.toContain("Alface: 15 g");
+    // Sem quantidade nos dois lados, a unidade não diz nada: não é mudança.
+    const semQtd = { ...base, itens: base.itens.map((i) => (i.ingredienteId === 3 ? { ...i, quantidade: null } : i)) };
+    const semQtdMl = { ...semQtd, itens: semQtd.itens.map((i) => (i.ingredienteId === 3 ? { ...i, unidade: "ml" as const } : i)) };
+    expect(diferencaDaFicha(semQtd, semQtdMl, { rendeEm: null }).nadaMudou).toBe(true);
+    // Porção com a mesma quantidade e outra unidade.
+    const porcao = diferencaDaFicha({ ...base, porcaoQuantidade: "200", porcaoUnidade: "g" }, { ...base, porcaoQuantidade: "200", porcaoUnidade: "ml" }, { rendeEm: null });
+    expect(porcao.partes).toEqual([{ parte: "rendimento", linhas: [{ tipo: "mudou", texto: "Porção: 200 ml, era 200 g" }] }]);
+  });
+
   it("ficha sem receita ainda: tudo entra", () => {
     const d = diferencaDaFicha(null, base, { rendeEm: null });
     expect(d.nadaMudou).toBe(false);
@@ -282,7 +305,7 @@ describe("prévia da ficha (PostgreSQL real)", () => {
     expect(salva.custoDosItens).toEqual([271, 90, null]);
   });
 
-  it("permissão: só quem edita fichas; sem custos.ver, sem custo", async () => {
+  it("permissão: só quem edita fichas vê a prévia (cozinheira, atendente, financeiro e sem sessão recusados); o gerente recebe custo e limite", async () => {
     const { pao, ficha } = await cenarioLanche();
     const r = { id: ficha.resumo.id, receita: receita([{ ingredienteId: pao.id, quantidade: "2" }]) };
     for (const a of [cozinheira, atendente, financeiro]) expect((await erroDe(previaDaFicha(db, a, r))).codigo).toBe("sem_permissao");
@@ -290,6 +313,34 @@ describe("prévia da ficha (PostgreSQL real)", () => {
     // Quem edita fichas hoje (sócios, administrador e gerente) também vê custo; a prévia só manda custo com custos.ver.
     const p = await previaDaFicha(db, gerente, r);
     expect(p.custo).not.toBeNull();
+    expect(p.limiteCustoPb).toBe(3500);
+  });
+
+  it("resposta da prévia: com custos.ver vêm o custo e o limite; sem, os dois nulos e nem são calculados", async () => {
+    const base = {
+      fichaId: 1,
+      versaoAtual: 1,
+      diferenca: { nadaMudou: true, partes: [], itensSemMudanca: [] },
+      completa: true,
+      pendencias: [],
+      precoLojaCentavos: 2000,
+      precoDeliveryCentavos: 2200,
+    };
+    const custo = {
+      antes: null,
+      depois: { custoCentavos: 500, custoParcial: false, custoPbLoja: 2500, custoPbDelivery: 2273, receitaCentavos: 500, porMilCentavos: null },
+      custoDosItens: [500],
+      semCusto: [],
+    };
+    const chamadas: string[] = [];
+    const calcular = () => (chamadas.push("custo"), custo);
+    const limite = async () => (chamadas.push("limite"), 3500);
+    const sem = await respostaDaPrevia(base, false, calcular, limite);
+    expect(sem).toEqual({ ...base, limiteCustoPb: null, custo: null });
+    expect(chamadas).toEqual([]);
+    const com = await respostaDaPrevia(base, true, calcular, limite);
+    expect(com).toEqual({ ...base, limiteCustoPb: 3500, custo });
+    expect(chamadas.sort()).toEqual(["custo", "limite"]);
   });
 
   it("recusa o que a gravação recusaria", async () => {
