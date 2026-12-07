@@ -1,0 +1,87 @@
+/* ==========================================================================================
+ * Fechamentos do caixa e Cofre (decisão 0042, parte 7; imagem aprovada cerebro/frentes/layout-gestao/fechamentos-v1.png).
+ * A lista e a gaveta são as da LISTA PADRÃO (lista-padrao.css); aqui só o que é destas telas. Só variáveis do tema.
+ * ========================================================================================== */
+.fc-suave { color: var(--cor-texto-suave); font-size: 0.8125rem; }
+.fc-numero { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fc-nota { margin: 0; color: var(--cor-texto-suave); font-size: 0.8125rem; }
+
+/* ---------- Lista ---------- */
+.fc-abrir {
+  min-height: var(--alvo-controle); padding: 0; border: 0; background: none; color: var(--cor-texto); font: inherit;
+  font-weight: var(--peso-forte); text-align: left; cursor: pointer;
+}
+.fc-abrir:hover { text-decoration: underline; }
+.fc-abrir:focus-visible { outline: 0; box-shadow: var(--anel-foco); border-radius: 4px; }
+.fc-data { display: grid; line-height: 1.3; white-space: nowrap; }
+
+/* Cartão do celular: o cartão inteiro abre a folha. */
+.fc-cartao {
+  display: grid; gap: 4px; justify-items: start; width: 100%; min-height: var(--alvo-toque, 48px); padding: var(--espaco-3);
+  border: 0; border-radius: inherit; background: none; color: var(--cor-texto); font: inherit; text-align: left; cursor: pointer;
+}
+.fc-cartao:focus-visible { outline: 0; box-shadow: var(--anel-foco); }
+.fc-cartao__cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); width: 100%; }
+.fc-cartao__numeros { display: flex; flex-wrap: wrap; gap: 2px var(--espaco-3); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+
+/* ---------- Blocos de baixo: caixas abertos e resumo do dia ---------- */
+.fc-secao {
+  display: grid; gap: var(--espaco-2); padding: var(--espaco-3) var(--espaco-4); min-width: 0;
+  background: var(--cor-cartao); border-radius: var(--raio-cartao, 16px); box-shadow: var(--sombra-cartao, var(--sombra-1));
+}
+.fc-secao__cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); }
+.fc-secao__cabeca h2 { margin: 0; font-size: 1rem; display: inline-flex; align-items: center; gap: var(--espaco-2); }
+.fc-secao > .erp-aviso { margin: 0; }
+.fc-abertos { list-style: none; margin: 0; padding: 0; display: grid; }
+.fc-aberto {
+  display: grid; grid-template-columns: auto minmax(8rem, 1fr) minmax(6rem, 1fr) auto auto; align-items: center;
+  gap: var(--espaco-2) var(--espaco-3); padding: var(--espaco-2) 0; border-top: 1px solid var(--cor-linha);
+}
+.fc-aberto__icone { display: grid; place-items: center; color: var(--cor-texto-suave); }
+.fc-aberto__icone svg { width: 20px; height: 20px; }
+.fc-aberto__nome { display: grid; line-height: 1.3; min-width: 0; }
+.fc-resumo { padding-top: var(--espaco-1); }
+
+/* ---------- Gaveta: o alto e o relatório ---------- */
+.fc-gaveta__olho { font-size: 0.8125rem; font-weight: 400; color: var(--cor-texto-suave); }
+.fc-gaveta__heroi { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); }
+.fc-gaveta__titulo { font-size: 1.25rem; }
+.fc-gaveta .janela__titulo-visivel { gap: 4px; }
+.fc-gaveta .janela__titulo-visivel .fc-suave { font-weight: 400; }
+.fc-relatorio { display: grid; gap: var(--espaco-1); min-width: 0; }
+.fc-bloco { display: grid; gap: var(--espaco-2); padding: var(--espaco-3) 0; border-bottom: 1px solid var(--cor-linha); min-width: 0; }
+.fc-bloco:last-of-type { border-bottom: 0; }
+.fc-bloco > p { margin: 0; }
+.fc-bloco__cabeca { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--espaco-2); }
+.fc-bloco__cabeca h3 { margin: 0; font-size: 1rem; }
+.fc-linhas { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-2); }
+.fc-linha { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--espaco-3); font-size: 0.875rem; }
+.fc-linha__texto { display: grid; gap: 2px; justify-items: start; min-width: 0; }
+.fc-linha > .fc-numero { font-weight: var(--peso-forte); }
+.fc-total {
+  display: flex; justify-content: space-between; gap: var(--espaco-3); margin: 0; padding-top: var(--espaco-2);
+  border-top: 1px solid var(--cor-linha); font-size: 0.875rem; font-weight: var(--peso-forte);
+}
+/* Esperado, contado e a diferença num quadro suave (como na imagem). */
+.fc-apuracao {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-5); padding: var(--espaco-3);
+  border-radius: var(--raio-controle, 10px); background: var(--cor-superficie);
+}
+.fc-apuracao__item { display: grid; gap: 2px; }
+.fc-apuracao__item strong { font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
+.fc-apuracao > .erp-situacao { margin-left: auto; }
+.fc-conferir { padding-top: var(--espaco-2); }
+
+/* Sem o botão flutuante nestas telas: a lista de cartões não precisa do espaço no fim. */
+.fc-tela .lp-cartoes { padding-bottom: 0; }
+
+@media (max-width: 40rem) {
+  /* A barra vira grade no celular, mas com "space-between" a coluna não estica: aqui a busca ocupa a linha toda. */
+  .fc-tela .lp-barra { justify-content: stretch; }
+  .fc-tela .lp-busca input { flex: 1; width: auto; }
+  .fc-secao { padding: var(--espaco-3); }
+  .fc-aberto { grid-template-columns: auto 1fr auto; }
+  .fc-aberto__desde { grid-column: 2 / -1; grid-row: 2; }
+  .fc-aberto .erp-botao { grid-column: 1 / -1; min-height: var(--alvo-toque, 48px); }
+  .fc-apuracao > .erp-situacao { margin-left: 0; }
+}

@@ -1,7 +1,7 @@
 # 0042: layout novo da gestão (menu agrupado, tela Hoje e 4 modelos de tela)
 
 - Data: 07/12/2026
-- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 6 construídas)
+- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas)
 - Assunto da sessão: layout novo da gestão (frente `cerebro/frentes/layout-gestao/`)
 - Altera: decisão 0028 (visual Balcão). **A identidade fica; a organização muda.** Também cumpre o
   item 8 da decisão 0041 ("cada sócio pode esconder do menu o que não usa").
@@ -630,3 +630,85 @@ continuam como estavam. Nenhuma migração.
   responsável preferir sempre o **último preço pago**, troca-se só a ordem da estimativa da Reposição.
 - O topo da casca diz "Compras do estoque" e a primeira aba "Reposição"; a imagem tinha o caminho "Cozinha e estoque ›
   Reposição". Se o responsável quiser a Reposição como item próprio do menu, é um endereço novo.
+
+## Parte 7: Fechamentos do caixa e Cofre (07/12/2026)
+Pedido aprovado pelo responsável (imagem `fechamentos-v1`), com os ajustes do README da frente: "Contagem surpresa" em cada
+caixa aberto, o envelope do fechamento junto com os das sangrias, a situação da recontagem de cada envelope e "Para conferir"
+como aba inicial. **Só o layout mudou.** As regras da decisão 0039 continuam iguais: apuração no fechamento, tolerância,
+alertas, ninguém confere o próprio fechamento (código e banco), recontagem cega no Cofre, contagem surpresa às cegas,
+permissões (`caixa.fechamentos_ver` para ver, `caixa.conferir` para conferir, recontar e contar) e dinheiro em centavos.
+Nenhuma rota nova e nenhuma migração.
+
+### Fechamentos do caixa (`/fechamentos-do-caixa`)
+1. **Lista padrão** (`FechamentosDoCaixa.tsx`): abas **Para conferir (N)** (a inicial; a tela sempre abre nela) e **Todos**;
+   busca por terminal ou operador; **Colunas** (Aberto em começa escondida). Colunas: terminal, operador, data (dia e hora),
+   esperado, contado, **diferença** (selo com a palavra: "Sem diferença" verde, "Falta R$ 20,00" vermelho, "Sobra R$ 2,00"
+   âmbar) e situação ("Para conferir" âmbar, "Conferido pelo gerente" azul, "Conferido pelo sistema" verde). Os números vêm
+   prontos de `GET /api/caixa/fechamentos` (as duas listas, `situacao=para_conferir` e `todos`, como antes); a tela não faz
+   conta. Colunas e ordem ficam no aparelho, por pessoa; a aba, não.
+2. **Gaveta do relatório** (`lp-gaveta`; no celular, folha de baixo), com o que o relatório já trazia
+   (`GET /api/caixa/fechamentos/relatorio`, leitura auditada): dinheiro na gaveta (fundo, o que ficou de troco, o quadro
+   esperado, contado e diferença, e uma frase com a conta que o sistema faz, sem refazer a conta na tela), recebido por forma e
+   bandeira (antes dos estornos, com o total), contas de funcionário quitadas, **sangrias com o envelope** e a situação da
+   recontagem, **envelope do fechamento** com a situação da recontagem, estornos e descontos com **quem autorizou**, contagens
+   surpresa, quitações estornadas, pendência e conferência.
+   **Recontagem cega no relatório (correção da revisão):** quem confere também reconta, então enquanto o envelope espera no
+   cofre o servidor não manda o número nem o valor da sangria (a tela mostra "Sangria (envelope no cofre, para recontar)") nem o
+   valor declarado do envelope (`envelopes[].declaradoCentavos` vem `null`). Depois da recontagem vêm o número, o valor, o
+   declarado e o selo. Esperado, contado e diferença do fechamento continuam aparecendo: são totais. Antes desta parte o
+   relatório mandava o valor de cada sangria e o declarado de cada envelope (a tela antiga mostrava o valor da sangria); agora
+   não manda mais.
+3. **Justificativa e "Conferir o fechamento"** ficam na gaveta (o botão laranja no rodapé), só quando o servidor diz
+   `podeConferir` (tem `caixa.conferir`, não é quem fechou e o fechamento espera). Para os outros, a frase de sempre ("nunca de
+   quem fechou"). A gravação é a mesma (`POST /api/caixa/fechamentos/conferir`).
+4. **Caixas abertos agora (N)**: uma linha por caixa (terminal, operador, desde quando, contagens surpresa feitas, selo
+   "Aberto") e o botão **Contagem surpresa** em cada um, para quem tem `caixa.conferir`. A contagem abre na gaveta, às cegas
+   como antes (`/api/caixa/fechamentos/surpresa/iniciar` e `/surpresa`; o esperado só aparece depois de gravar). Sem caixa
+   aberto, o bloco diz "Nenhum caixa aberto agora".
+5. O **Resumo do dia** (decisão 0039, item 24) continua, num bloco embaixo.
+6. **Leitura nova no domínio:** cada sangria do relatório leva o número do envelope (`movimentos[].envelope`, `null` no
+   suprimento) e `paraRecontar`, lidos do `caixa_envelope` da própria sangria e da recontagem, na mesma função e com a mesma
+   permissão (`relatorioDoFechamento`, `caixa.fechamentos_ver`). Com o envelope para recontar, `envelope` e `valorCentavos`
+   vêm `null`. Não é rota nova. O relatório só é lido pela gestão (Fechamentos do caixa e a resposta da conferência); o
+   aplicativo do caixa usa outra leitura (`situacaoDoCaixa`, que já não manda valor nenhum ao operador), então nada fora desta
+   tela dependia desses valores.
+
+### Cofre (`/cofre`)
+7. **Lista padrão** (`Cofre.tsx`): visões **Para recontar (N)** (a inicial, mais antigos primeiro, como o servidor manda) e
+   **Todos**; busca por número, terminal ou operador; Colunas (Recontado por começa escondida). Colunas: envelope, origem
+   (sangria ou fechamento), terminal, operador, data e recontagem (Para recontar, Sem diferença, Falta, Sobra, Não encontrado).
+8. **Gaveta:** envelope esperando e quem pode recontar → a **recontagem cega** de sempre (contagem cédula por cédula, "não está
+   no cofre", observação; `POST /api/caixa/envelopes/recontar`), com "Gravar a recontagem" no rodapé. Antes de gravar o
+   servidor nem manda o valor do envelope. Envelope já recontado (ou quem não reconta) → gaveta só de leitura, com o resultado
+   (contado, declarado, quem recontou, quando e a observação), o que a lista já mostrava antes.
+
+### Critério de aceite e evidência (parte 7)
+- `packages/dominio/testes/caixa-fechamento.teste.ts` (PostgreSQL real): com o envelope para recontar, a sangria vem sem
+  número e sem valor, o envelope sem o declarado e nada na resposta liga um número a um valor (os totais continuam);
+  depois da recontagem vêm o número, o valor e o declarado (e o envelope ainda não recontado continua cego); o suprimento
+  vem com o valor e sem envelope; a leitura continua recusada ao caixa e ao supervisor; a lista do cofre continua sem valor. Os testes de fechamento, cofre e contagem surpresa que já existiam continuam passando.
+- Testes de tela `caixa.spec.ts`: o caixa fecha às cegas; o financeiro vê o relatório sem justificativa nem botão; o gerente vê
+  a aba "Para conferir" aberta, esperado, contado e "Falta R$ 20,00", o envelope do fechamento "Para recontar" sem valor, a
+  sangria "envelope no cofre, para recontar" sem número e sem valor (e com os dois depois da recontagem),
+  confere com justificativa e o fechamento passa para "Todos" como "Conferido pelo gerente"; no Cofre, a recontagem cega sem
+  valor antes de gravar, o envelope sai de "Para recontar", aparece em "Todos" com "Sem diferença" e a gaveta só de leitura; o
+  relatório passa a mostrar a recontagem; a contagem surpresa sem o esperado antes de gravar; celular com cartões e a folha de
+  baixo. Mais `cascas`, `menu-agrupado`, `trilho`, `cargos`, `hoje`, `alertas-e-busca` e a suíte inteira.
+- Fotos antes e depois (1440, 1280 e 390; claro e escuro; Fechamentos com e sem a gaveta, Cofre com e sem a gaveta):
+  `FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-parte-7.spec.ts`.
+
+### Pendências da parte 7 (para o responsável decidir)
+- **A conta do esperado em linhas** (como na imagem: fundo + recebido em dinheiro − sangria = esperado): a tela mostra o
+  esperado gravado no fechamento e uma frase com a conta, sem refazê-la. Para mostrar cada parcela, o servidor teria de
+  devolver a composição gravada na apuração (hoje só grava o total); refazer na tela poderia dar diferente.
+- **Valor do envelope deduzível pelos totais** (limite já aceito na decisão 0039, item 16, como regra de processo "recontar
+  antes de abrir o relatório"): a gaveta mostra contado, ficou de troco, esperado e diferença, então dá para deduzir o valor
+  do envelope do fechamento (contado menos o troco). Com poucas parcelas (ex.: só fundo e uma sangria), o esperado também
+  deixa deduzir o total das sangrias. Fechar isso exigiria esconder os totais até a recontagem, o que muda a conferência do
+  fechamento: fica para o responsável decidir.
+  O mesmo vale para um caminho que já existia antes desta parte: a auditoria e a lista de Autorizações mostram "Sangria de
+  R$ X" com o caixa e a hora, e quem vê uma delas pode cruzar pelo horário com o envelope do Cofre.
+- A imagem tinha "Caixa 1 · Balcão" (nome do terminal e local); o terminal tem só o nome. O ponto do meio não entra no texto
+  da gestão (decisão 0012).
+- Fechamentos: a lista traz os 100 mais novos (como antes); a busca por dia continua só no Resumo do dia.
+

@@ -1,6 +1,9 @@
 "use client";
 
-/** Resumo do caixa num dia (E18 parte 4; decisão 0039): recebido por forma, descontos, estornos e diferenças. */
+/**
+ * Resumo do caixa num dia (E18 parte 4; decisão 0039): recebido por forma, descontos, estornos e diferenças.
+ * Layout novo (decisão 0042, parte 7): um bloco embaixo dos caixas abertos; o conteúdo é o mesmo.
+ */
 import { useEffect, useState } from "react";
 import { Aviso } from "@erp/interface";
 import { NOME_DA_FORMA, reais, type ResumoDoDia as Resumo } from "@erp/dominio/caixa";
@@ -23,12 +26,14 @@ export function ResumoDoDia() {
     });
   }, [dia]);
   return (
-    <section className="hor-secao" aria-labelledby="resumo-dia" data-testid="resumo-do-dia">
-      <h2 id="resumo-dia">Resumo do dia</h2>
+    <section className="fc-secao" aria-labelledby="resumo-dia" data-testid="resumo-do-dia">
+      <header className="fc-secao__cabeca">
+        <h2 id="resumo-dia">Resumo do dia</h2>
+      </header>
       <Campo rotulo="Dia" explicacao="Escolha o dia do resumo." exemplo="2026-12-05" type="date" value={dia} onChange={(e) => setDia(e.target.value)} />
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       {r && (
-        <dl className="cx-resumo">
+        <dl className="cx-resumo fc-resumo">
           <div>
             <dt>Recebido (já sem os estornos)</dt>
             <dd data-testid="resumo-recebido">{reais(r.recebidoCentavos)}</dd>

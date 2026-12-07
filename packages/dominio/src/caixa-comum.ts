@@ -356,7 +356,19 @@ export type RelatorioDoFechamento = FechamentoNaLista & {
   /** Estornos feitos nesta sessão (o pagamento pode ser de outra; o dinheiro sai desta gaveta). */
   estornos: { pedidoId: number; forma: FormaDePagamento; centavos: number; motivo: string; autorizadoPor: string; em: string }[];
   descontos: { pedidoId: number; tipo: string; motivo: string; autorizadoPor: string; em: string }[];
-  movimentos: { tipo: "sangria" | "suprimento"; valorCentavos: number; motivo: string; autorizadoPor: string; em: string }[];
+  /**
+   * Sangrias e suprimentos. A sangria leva o número do envelope (parte 2), o suprimento vem com `null`. Recontagem cega:
+   * enquanto o envelope da sangria espera no cofre (`paraRecontar`), o número e o valor vêm `null`.
+   */
+  movimentos: {
+    tipo: "sangria" | "suprimento";
+    valorCentavos: number | null;
+    motivo: string;
+    autorizadoPor: string;
+    em: string;
+    envelope: string | null;
+    paraRecontar: boolean;
+  }[];
   conferencia: { automatica: boolean; justificativa: string | null; por: string | null; em: string } | null;
   /** Contagens surpresa feitas pelo gerente com o caixa aberto (E18 parte 4). */
   surpresas: { contadoCentavos: number; esperadoCentavos: number; diferencaCentavos: number; por: string; em: string }[];
@@ -364,8 +376,8 @@ export type RelatorioDoFechamento = FechamentoNaLista & {
   pendencia: { pedidos: number[]; motivo: string } | null;
   /** Quitações da conta do funcionário estornadas neste caixa (E18 parte 4). */
   estornosDeQuitacao: { funcionario: string; forma: string; centavos: number; motivo: string; autorizadoPor: string; em: string }[];
-  /** Envelopes deste caixa (sangrias e fechamento), com o valor declarado e a recontagem do gerente. */
-  envelopes: { numero: string; origem: "sangria" | "fechamento"; declaradoCentavos: number; recontagem: RecontagemDoEnvelope | null }[];
+  /** Envelopes deste caixa (sangrias e fechamento) e a recontagem do gerente. O declarado só vem depois da recontagem. */
+  envelopes: { numero: string; origem: "sangria" | "fechamento"; declaradoCentavos: number | null; recontagem: RecontagemDoEnvelope | null }[];
   /** Quem está vendo pode conferir este (tem a ação, não é o operador e ele espera conferência). */
   podeConferir: boolean;
 };

@@ -1,149 +1,288 @@
 "use client";
 
 /**
- * Fechamentos do caixa (E18 parte 1; RC-13 §5; decisão 0039): a lista dos fechamentos da loja com a
- * situação (conferido pelo sistema, pelo gerente ou para conferir) e, na gaveta, o relatório completo:
- * abertura, recebido por forma e bandeira, estornos, descontos, sangrias, esperado, contado e diferença.
- * O gerente confere o que passou da tolerância, com justificativa. O caixa não vê esta tela.
+ * Fechamentos do caixa (E18 parte 1; RC-13 §5; decisão 0039) na LISTA PADRÃO com a gaveta (decisão 0042, parte 7;
+ * imagem aprovada `fechamentos-v1` em cerebro/frentes/layout-gestao/).
+ * - Abas "Para conferir (N)" (a inicial) e "Todos". Colunas: terminal, operador, data, esperado, contado, diferença
+ *   (selo com a palavra) e situação. Tudo vem pronto do servidor (GET /api/caixa/fechamentos, `caixa.fechamentos_ver`):
+ *   a tela não faz conta de dinheiro.
+ * - A linha abre a gaveta com o relatório (GET /api/caixa/fechamentos/relatorio, a leitura fica na auditoria) e, para
+ *   quem pode conferir (`caixa.conferir`, nunca quem fechou: o servidor diz em `podeConferir` e recusa de novo), a
+ *   justificativa e "Conferir o fechamento" (POST /api/caixa/fechamentos/conferir).
+ * - Embaixo, "Caixas abertos agora" com a contagem surpresa (E18 parte 4) e o resumo do dia.
+ * O caixa não vê esta tela (a casca e a API conferem `caixa.fechamentos_ver`).
  */
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Aviso, Botao, Selo } from "@erp/interface";
-import {
-  NOME_DA_FORMA,
-  NOME_DA_SITUACAO_DO_FECHAMENTO,
-  reais,
-  type FechamentoNaLista,
-  type RelatorioDoFechamento,
-  type SituacaoDoFechamento,
-  type TotalPorForma,
-} from "@erp/dominio/caixa";
+import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { Aviso, Botao, Icone } from "@erp/interface";
+import { NOME_DA_FORMA, reais, type FechamentoNaLista, type RelatorioDoFechamento, type TotalPorForma } from "@erp/dominio/caixa";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamar } from "../chamar";
-import { AreaDeTexto } from "../Campo";
-import { formatarDataHora } from "../formatar";
+import { AjudaRecolhida, AreaDeTexto } from "../Campo";
+import {
+  AbasDeVisoes,
+  BarraDaLista,
+  BotaoColunas,
+  BuscaDaLista,
+  CartoesDaLista,
+  EstadoDaLista,
+  ordenarLinhas,
+  TabelaPadrao,
+  usarCelular,
+  usarPreferenciaDaLista,
+  type ColunaDaLista,
+  type Ordem,
+} from "../lista-padrao";
 import { CaixasAbertos } from "./CaixasAbertos";
+import { diaDe, horaDe, quandoDe, Selo, seloDaDiferenca, seloDaRecontagem, seloDoFechamento, somar } from "./comum";
 import { ResumoDoDia } from "./ResumoDoDia";
 
-type Filtro = "para_conferir" | "todos";
-const FILTROS: { valor: Filtro; texto: string }[] = [
-  { valor: "para_conferir", texto: "Para conferir" },
-  { valor: "todos", texto: "Todos" },
-];
-const VARIANTE: Record<SituacaoDoFechamento, "sucesso" | "info" | "alerta"> = { conferido: "sucesso", conferido_pelo_gerente: "info", para_conferir: "alerta" };
+type Visao = "para_conferir" | "todos";
+const ID_DA_LISTA = "lista-de-fechamentos";
 
-/** "Sobra de R$ 2,00", "Falta de R$ 20,00" ou "Sem diferença". */
-export const textoDaDiferenca = (c: number) => (c === 0 ? "Sem diferença" : `${c > 0 ? "Sobra" : "Falta"} de ${reais(Math.abs(c))}`);
+/** Colunas e ordem ficam neste aparelho, por pessoa. A aba não: a tela sempre abre em "Para conferir". */
+type Preferencias = { escondidas: string[]; ordem: Ordem };
+const PADRAO: Preferencias = { escondidas: ["aberto"], ordem: null };
+function validarPreferencias(v: unknown): Preferencias | null {
+  if (!v || typeof v !== "object") return null;
+  const x = v as Partial<Preferencias>;
+  const escondidas = Array.isArray(x.escondidas) ? x.escondidas.filter((c): c is string => typeof c === "string").slice(0, 20) : PADRAO.escondidas;
+  const o = x.ordem as Ordem;
+  const ordem = o && typeof o.coluna === "string" && (o.sentido === "asc" || o.sentido === "desc") ? { coluna: o.coluna, sentido: o.sentido } : null;
+  return { escondidas, ordem };
+}
 
-export function FechamentosDoCaixa({ podeConferir = false }: { podeConferir?: boolean }) {
-  const [filtro, setFiltro] = useState<Filtro>("para_conferir");
-  const [lista, setLista] = useState<FechamentoNaLista[] | null>(null);
+const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+const rotuloDaLinha = (f: FechamentoNaLista) => `Ver o fechamento do ${f.terminal}, ${f.operador}`;
+
+export function FechamentosDoCaixa({ podeConferir = false, usuarioId }: { podeConferir?: boolean; usuarioId: number }) {
+  const [visao, setVisao] = useState<Visao>("para_conferir");
+  const [paraConferir, setParaConferir] = useState<FechamentoNaLista[] | null>(null);
+  const [todos, setTodos] = useState<FechamentoNaLista[] | null>(null);
   const [erro, setErro] = useState("");
-  const [aberto, setAberto] = useState<number | null>(null);
+  const [busca, setBusca] = useState("");
+  const [aberto, setAberto] = useState<FechamentoNaLista | null>(null);
   const [ok, setOk] = useState("");
+  const [prefs, setPrefs] = usarPreferenciaDaLista<Preferencias>(`fechamentos.${usuarioId}`, PADRAO, validarPreferencias);
+  const celular = usarCelular();
 
-  const carregar = useCallback(async (f: Filtro) => {
-    const r = await chamar<FechamentoNaLista[]>(`/api/caixa/fechamentos?situacao=${f}`);
-    if (r.ok && r.dados) {
-      setLista(r.dados);
+  const carregar = useCallback(async (vivo: () => boolean = () => true) => {
+    const [a, b] = await Promise.all([chamar<FechamentoNaLista[]>("/api/caixa/fechamentos?situacao=para_conferir"), chamar<FechamentoNaLista[]>("/api/caixa/fechamentos?situacao=todos")]);
+    if (!vivo()) return;
+    if (a.ok && a.dados && b.ok && b.dados) {
+      setParaConferir(a.dados);
+      setTodos(b.dados);
       setErro("");
-    } else setErro(r.mensagem);
+    } else setErro(!a.ok ? a.mensagem : b.mensagem);
   }, []);
   useEffect(() => {
-    setLista(null);
-    void carregar(filtro);
-  }, [filtro, carregar]);
+    let vivo = true;
+    void carregar(() => vivo);
+    return () => {
+      vivo = false;
+    };
+  }, [carregar]);
+
+  const termo = semAcento(busca.trim());
+  const filtrar = (l: FechamentoNaLista[]) => (termo ? l.filter((f) => semAcento(`${f.terminal} ${f.operador}`).includes(termo)) : l);
+  const daVisao = (visao === "para_conferir" ? paraConferir : todos) ?? [];
+  const linhas = filtrar(daVisao);
+  const abrir = (f: FechamentoNaLista) => (setOk(""), setAberto(f));
+
+  const numero = (v: number) => <span className="fc-numero">{reais(v)}</span>;
+  const todasAsColunas: ColunaDaLista<FechamentoNaLista>[] = [
+    {
+      id: "terminal",
+      titulo: "Terminal",
+      fixa: true,
+      celula: (f) => (
+        <button type="button" className="fc-abrir" aria-label={rotuloDaLinha(f)} onClick={() => abrir(f)}>
+          {f.terminal}
+        </button>
+      ),
+      ordenar: (f) => f.terminal,
+    },
+    { id: "operador", titulo: "Operador", celula: (f) => f.operador, ordenar: (f) => f.operador },
+    {
+      id: "data",
+      titulo: "Data",
+      celula: (f) => (
+        <span className="fc-data">
+          {diaDe(f.fechadaEm)}
+          <span className="fc-suave">{horaDe(f.fechadaEm)}</span>
+        </span>
+      ),
+      ordenar: (f) => f.fechadaEm,
+    },
+    { id: "aberto", titulo: "Aberto em", escondidaPorPadrao: true, celula: (f) => <span className="fc-suave">{quandoDe(f.abertaEm)}</span>, ordenar: (f) => f.abertaEm },
+    { id: "esperado", titulo: "Esperado", alinhar: "fim", celula: (f) => numero(f.esperadoCentavos), ordenar: (f) => f.esperadoCentavos },
+    { id: "contado", titulo: "Contado", alinhar: "fim", celula: (f) => numero(f.contadoCentavos), ordenar: (f) => f.contadoCentavos },
+    { id: "diferenca", titulo: "Diferença", fixa: true, celula: (f) => <Selo s={seloDaDiferenca(f.diferencaCentavos)} />, ordenar: (f) => f.diferencaCentavos },
+    { id: "situacao", titulo: "Situação", celula: (f) => <Selo s={seloDoFechamento(f.situacao)} />, ordenar: (f) => ({ para_conferir: 0, conferido_pelo_gerente: 1, conferido: 2 })[f.situacao] },
+  ];
+  const escondidas = new Set(prefs.escondidas);
+  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const ordenadas = ordenarLinhas(linhas, todasAsColunas, prefs.ordem);
+  const carregando = paraConferir === null || todos === null;
+  const vazio = carregando
+    ? null
+    : ordenadas.length > 0
+      ? null
+      : termo
+        ? "Nenhum fechamento com esse terminal ou operador."
+        : visao === "para_conferir"
+          ? "Nenhum fechamento esperando conferência. Os que passarem da tolerância aparecem aqui e chegam como alerta."
+          : "Nenhum caixa foi fechado ainda.";
 
   return (
-    <>
-      <div className="balcao-barra">
-        <div className="balcao-chips" role="group" aria-label="Mostrar">
-          {FILTROS.map((f) => (
-            <button key={f.valor} type="button" className="balcao-chip" aria-pressed={filtro === f.valor} onClick={() => (setOk(""), setFiltro(f.valor))}>
-              {f.texto}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className="lp-tela fc-tela">
       {ok && (
         <Aviso tipo="sucesso">
           <span role="status">{ok}</span>
         </Aviso>
       )}
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      <ResumoDoDia />
-      <CaixasAbertos podeContar={podeConferir} />
-      {!lista && !erro && <p className="hor-vazio">Carregando os fechamentos…</p>}
-      {lista &&
-        (lista.length === 0 ? (
-          <p className="hor-vazio">
-            {filtro === "para_conferir" ? "Nenhum fechamento esperando conferência. Os que passarem da tolerância aparecem aqui e chegam como alerta." : "Nenhum caixa foi fechado ainda."}
-          </p>
+      <AbasDeVisoes
+        rotulo="Mostrar"
+        controla={ID_DA_LISTA}
+        atual={visao}
+        aoEscolher={(v) => (setOk(""), setVisao(v as Visao))}
+        visoes={[
+          { id: "para_conferir", nome: "Para conferir", contagem: paraConferir ? filtrar(paraConferir).length : undefined },
+          { id: "todos", nome: "Todos" },
+        ]}
+      />
+      <BarraDaLista
+        direita={
+          !celular && (
+            <BotaoColunas
+              colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
+              aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
+            />
+          )
+        }
+      >
+        <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar fechamento" exemplo="Buscar por terminal ou operador" />
+      </BarraDaLista>
+      <EstadoDaLista
+        carregando={carregando}
+        erro={erro}
+        textoCarregando="Carregando os fechamentos…"
+        aoTentarDeNovo={() => void carregar()}
+        vazio={vazio}
+        acao={
+          termo && (
+            <Botao variante="secundario" onClick={() => setBusca("")}>
+              Limpar a busca
+            </Botao>
+          )
+        }
+      >
+        {celular ? (
+          <CartoesDaLista
+            rotulo="Fechamentos"
+            id={ID_DA_LISTA}
+            linhas={ordenadas}
+            chave={(f) => f.sessaoId}
+            propsDaLinha={(f) => ({ "data-testid": `fechamento-${f.sessaoId}` })}
+            cartao={(f) => (
+              <button type="button" className="fc-cartao" aria-label={rotuloDaLinha(f)} onClick={() => abrir(f)}>
+                <span className="fc-cartao__cabeca">
+                  <strong>{f.terminal}</strong>
+                  <Selo s={seloDaDiferenca(f.diferencaCentavos)} />
+                </span>
+                <span className="fc-suave">
+                  {f.operador}, {quandoDe(f.fechadaEm)}
+                </span>
+                <span className="fc-cartao__numeros">
+                  <span>Esperado {reais(f.esperadoCentavos)}</span>
+                  <span>Contado {reais(f.contadoCentavos)}</span>
+                </span>
+                <Selo s={seloDoFechamento(f.situacao)} />
+              </button>
+            )}
+          />
         ) : (
-          <div className="balcao-lista" data-testid="fechamentos">
-            <div className="balcao-lista__cab" aria-hidden="true">
-              <span>Caixa</span>
-              <span>Diferença</span>
-            </div>
-            <ul className="hor-cats">
-              {lista.map((f) => (
-                <li key={f.sessaoId} className="hor-cats__item">
-                  <article className="hor-cat" data-testid={`fechamento-${f.sessaoId}`}>
-                    <header className="hor-cat__cabeca">
-                      <h3 className="hor-cat__nome">
-                        {f.terminal}, {f.operador}
-                      </h3>
-                      <Selo variante={VARIANTE[f.situacao]}>{NOME_DA_SITUACAO_DO_FECHAMENTO[f.situacao]}</Selo>
-                    </header>
-                    <p className="hor-cat__descricao">
-                      Fechado em {formatarDataHora(f.fechadaEm)}. {textoDaDiferenca(f.diferencaCentavos)}.
-                    </p>
-                    <span className="hor-cat__acoes">
-                      <Botao variante="secundario" onClick={() => (setOk(""), setAberto(f.sessaoId))} aria-label={`Ver o fechamento do ${f.terminal}, ${f.operador}`}>
-                        Ver
-                      </Botao>
-                    </span>
-                  </article>
-                </li>
-              ))}
-            </ul>
+          <div className="lp-lista" data-testid="fechamentos">
+            <TabelaPadrao
+              rotulo="Fechamentos"
+              id={ID_DA_LISTA}
+              colunas={colunas}
+              linhas={ordenadas}
+              chave={(f) => f.sessaoId}
+              ordem={prefs.ordem}
+              aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })}
+              aoAbrir={abrir}
+              linhaAberta={aberto?.sessaoId ?? null}
+              propsDaLinha={(f) => ({ "data-testid": `fechamento-${f.sessaoId}` })}
+            />
           </div>
-        ))}
-      {aberto !== null && (
-        <JanelaDoFechamento
-          sessaoId={aberto}
+        )}
+      </EstadoDaLista>
+      <CaixasAbertos podeContar={podeConferir} />
+      <ResumoDoDia />
+      {aberto && (
+        <GavetaDoFechamento
+          linha={aberto}
           aoFechar={() => setAberto(null)}
           aoConferir={() => {
             setAberto(null);
             setOk("Fechamento conferido. A justificativa ficou registrada.");
-            void carregar(filtro);
+            void carregar();
           }}
         />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- gaveta do relatório
+
+function Bloco({ titulo, apoio, testid, children }: { titulo: string; apoio?: string; testid?: string; children: ReactNode }) {
+  return (
+    <section className="fc-bloco" data-testid={testid}>
+      <header className="fc-bloco__cabeca">
+        <h3>{titulo}</h3>
+        {apoio && <span className="fc-suave">{apoio}</span>}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** Uma linha do relatório: o que é (e o apoio embaixo, suave) e o valor à direita. */
+function Linha({ rotulo, apoio, valor, selo, testid }: { rotulo: ReactNode; apoio?: ReactNode; valor?: ReactNode; selo?: ReactNode; testid?: string }) {
+  return (
+    <li className="fc-linha" data-testid={testid}>
+      <span className="fc-linha__texto">
+        <span>{rotulo}</span>
+        {apoio && <span className="fc-suave">{apoio}</span>}
+        {selo}
+      </span>
+      {valor !== undefined && <span className="fc-numero">{valor}</span>}
+    </li>
+  );
+}
+
+function Totais({ linhas, total }: { linhas: TotalPorForma[]; total?: boolean }) {
+  return (
+    <>
+      <ul className="fc-linhas">
+        {linhas.map((l) => (
+          <Linha key={`${l.forma}-${l.bandeira ?? ""}`} rotulo={`${NOME_DA_FORMA[l.forma]}${l.bandeira ? ` ${l.bandeira}` : ""} (${l.quantidade})`} valor={reais(l.centavos)} />
+        ))}
+      </ul>
+      {total && linhas.length > 1 && (
+        <p className="fc-total">
+          <span>Total recebido</span>
+          <strong className="fc-numero" data-testid="total-recebido">
+            {reais(somar(linhas.map((l) => l.centavos)))}
+          </strong>
+        </p>
       )}
     </>
   );
 }
 
-function Totais({ titulo, linhas }: { titulo: string; linhas: TotalPorForma[] }) {
-  if (linhas.length === 0) return null;
-  return (
-    <section className="hor-secao">
-      <h3>{titulo}</h3>
-      <dl className="cx-resumo">
-        {linhas.map((l) => (
-          <div key={`${l.forma}-${l.bandeira ?? ""}`}>
-            <dt>
-              {NOME_DA_FORMA[l.forma]}
-              {l.bandeira ? ` ${l.bandeira}` : ""} ({l.quantidade})
-            </dt>
-            <dd>{reais(l.centavos)}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
-}
-
-function Cancelar() {
+function BotaoCancelar() {
   const pedirFechar = usarPedirFechar();
   return (
     <Botao type="button" variante="secundario" onClick={pedirFechar}>
@@ -152,12 +291,14 @@ function Cancelar() {
   );
 }
 
-function JanelaDoFechamento({ sessaoId, aoFechar, aoConferir }: { sessaoId: number; aoFechar: () => void; aoConferir: () => void }) {
+function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: FechamentoNaLista; aoFechar: () => void; aoConferir: () => void }) {
+  const sessaoId = linha.sessaoId;
   const [r, setR] = useState<RelatorioDoFechamento | null>(null);
   const [erro, setErro] = useState("");
   const [sujo, setSujo] = useState(false);
   const [justificativa, setJustificativa] = useState("");
   const [gravando, setGravando] = useState(false);
+  const idDoForm = useId();
 
   useEffect(() => {
     void chamar<RelatorioDoFechamento>(`/api/caixa/fechamentos/relatorio?id=${sessaoId}`).then((x) => (x.ok && x.dados ? setR(x.dados) : setErro(x.mensagem)));
@@ -173,151 +314,225 @@ function JanelaDoFechamento({ sessaoId, aoFechar, aoConferir }: { sessaoId: numb
     aoConferir();
   }
 
+  const situacao = seloDoFechamento(r?.situacao ?? linha.situacao);
+  const recontagemDe = (numero: string | null) => (numero ? (r?.envelopes.find((e) => e.numero === numero) ?? null) : null);
+  const envelopesDoFechamento = r?.envelopes.filter((e) => e.origem === "fechamento") ?? [];
+  const autorizou = (quem: string) => `Autorizou: ${quem}`;
+
   return (
-    <JanelaModal titulo="Fechamento do caixa" sujo={sujo} aoMexer={() => setSujo(true)} aoFechar={aoFechar} data-testid="janela-fechamento">
+    <JanelaModal
+      titulo={`Fechamento do caixa: ${linha.terminal}, ${linha.operador}`}
+      className="lp-gaveta fc-gaveta"
+      tituloVisivel={
+        <>
+          <span className="fc-gaveta__olho">Relatório do fechamento</span>
+          <span className="fc-gaveta__heroi">
+            <span className="fc-gaveta__titulo">{linha.terminal}</span>
+            <Selo s={situacao} />
+          </span>
+          <span className="fc-suave">
+            {linha.operador}, fechado em {quandoDe(linha.fechadaEm)}
+          </span>
+        </>
+      }
+      rodape={
+        r?.podeConferir ? (
+          <>
+            <div className="lp-gaveta-erro" aria-live="polite">
+              {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+            </div>
+            <BotaoCancelar />
+            <Botao type="submit" form={idDoForm} variante="primario" disabled={gravando} data-testid="conferir">
+              <Icone nome="ok" />
+              {gravando ? "Conferindo..." : "Conferir o fechamento"}
+            </Botao>
+          </>
+        ) : undefined
+      }
+      sujo={sujo}
+      aoMexer={() => setSujo(true)}
+      aoFechar={aoFechar}
+      data-testid="janela-fechamento"
+    >
       {!r && !erro && <p className="hor-vazio">Carregando o relatório…</p>}
+      {!r && erro && <Aviso tipo="perigo">{erro}</Aviso>}
       {r && (
-        <div data-testid="relatorio">
-          <p>
-            {r.terminal}, {r.operador}. Aberto em {formatarDataHora(r.abertaEm)}, fechado em {formatarDataHora(r.fechadaEm)}.
-          </p>
-          <section className="hor-secao">
-            <h3>Dinheiro na gaveta</h3>
-            <dl className="cx-resumo">
-              <div>
-                <dt>Fundo de troco</dt>
-                <dd>{reais(r.fundoCentavos)}</dd>
-              </div>
-              <div>
-                <dt>Esperado</dt>
-                <dd data-testid="esperado">{reais(r.esperadoCentavos)}</dd>
-              </div>
-              <div>
-                <dt>Contado</dt>
-                <dd data-testid="contado">{reais(r.contadoCentavos)}</dd>
-              </div>
-              <div>
-                <dt>Diferença</dt>
-                <dd data-testid="diferenca">{textoDaDiferenca(r.diferencaCentavos)}</dd>
-              </div>
-              <div>
-                <dt>Ficou de troco</dt>
-                <dd>{reais(r.deixadoCentavos)}</dd>
-              </div>
-            </dl>
+        <div className="fc-relatorio" data-testid="relatorio">
+          <Bloco titulo="Dinheiro na gaveta">
+            <ul className="fc-linhas">
+              <Linha rotulo="Fundo de troco" apoio={`Aberto em ${quandoDe(r.abertaEm)}`} valor={reais(r.fundoCentavos)} />
+              <Linha rotulo="Ficou de troco" apoio="Para o próximo caixa" valor={reais(r.deixadoCentavos)} />
+            </ul>
             {r.anteriorCentavos !== null && r.anteriorCentavos !== r.fundoCentavos && (
-              <p>
+              <p className="fc-nota">
                 O fechamento anterior deixou {reais(r.anteriorCentavos)}. Motivo da diferença na abertura: {r.justificativaDaAbertura}
               </p>
             )}
-            <p>Tolerância da loja: {reais(r.toleranciaCentavos)}.</p>
-          </section>
-          <Totais titulo="Recebido nos pedidos (antes dos estornos)" linhas={r.recebido} />
-          <Totais titulo="Contas de funcionário quitadas" linhas={r.quitacoes} />
+            <div className="fc-apuracao">
+              <span className="fc-apuracao__item">
+                <span className="fc-suave">Esperado</span>
+                <strong data-testid="esperado">{reais(r.esperadoCentavos)}</strong>
+              </span>
+              <span className="fc-apuracao__item">
+                <span className="fc-suave">Contado</span>
+                <strong data-testid="contado">{reais(r.contadoCentavos)}</strong>
+              </span>
+              <Selo s={seloDaDiferenca(r.diferencaCentavos)} testid="diferenca" />
+            </div>
+            <p className="fc-nota">
+              O esperado é a conta do sistema no fechamento: fundo, mais suprimentos e o recebido em dinheiro, menos sangrias e estornos em dinheiro,
+              mais contas de funcionário quitadas em dinheiro. Tolerância da loja: {reais(r.toleranciaCentavos)}.
+            </p>
+          </Bloco>
+
+          <Bloco titulo="Recebido por forma" apoio="Antes dos estornos">
+            {r.recebido.length === 0 ? <p className="fc-suave">Nada recebido neste caixa.</p> : <Totais linhas={r.recebido} total />}
+          </Bloco>
+
+          {r.quitacoes.length > 0 && (
+            <Bloco titulo="Contas de funcionário quitadas">
+              <Totais linhas={r.quitacoes} />
+            </Bloco>
+          )}
+
           {r.movimentos.length > 0 && (
-            <section className="hor-secao">
-              <h3>Sangrias e suprimentos</h3>
-              <ul>
-                {r.movimentos.map((m, i) => (
-                  <li key={i}>
-                    {m.tipo === "sangria" ? "Sangria" : "Suprimento"} de {reais(m.valorCentavos)} às {formatarDataHora(m.em)}: {m.motivo} (autorizada por {m.autorizadoPor})
-                  </li>
+            <Bloco titulo="Sangrias e suprimentos" testid="sangrias">
+              <ul className="fc-linhas">
+                {r.movimentos.map((m, i) => {
+                  // Recontagem cega: enquanto o envelope espera no cofre, o servidor não manda o número nem o valor.
+                  if (m.paraRecontar || m.valorCentavos === null)
+                    return (
+                      <Linha
+                        key={i}
+                        rotulo="Sangria (envelope no cofre, para recontar)"
+                        apoio={`${horaDe(m.em)}. ${m.motivo}. ${autorizou(m.autorizadoPor)}`}
+                        selo={<Selo s={seloDaRecontagem(null)} />}
+                        testid="sangria-para-recontar"
+                      />
+                    );
+                  const env = recontagemDe(m.envelope);
+                  return (
+                    <Linha
+                      key={i}
+                      rotulo={m.tipo === "sangria" ? (m.envelope ? `Sangria, envelope ${m.envelope}` : "Sangria") : "Suprimento"}
+                      apoio={`${horaDe(m.em)}. ${m.motivo}. ${autorizou(m.autorizadoPor)}`}
+                      valor={`${m.tipo === "sangria" ? "− " : "+ "}${reais(m.valorCentavos)}`}
+                      selo={m.envelope && <Selo s={seloDaRecontagem(env?.recontagem ?? null)} testid={`recontagem-${m.envelope}`} />}
+                      testid={m.envelope ? `sangria-${m.envelope}` : undefined}
+                    />
+                  );
+                })}
+              </ul>
+            </Bloco>
+          )}
+
+          <Bloco titulo="Envelope do fechamento" testid="envelope-do-fechamento">
+            {envelopesDoFechamento.length === 0 ? (
+              <p className="fc-suave">Sem envelope: todo o dinheiro contado ficou de troco.</p>
+            ) : (
+              <ul className="fc-linhas">
+                {envelopesDoFechamento.map((e) => (
+                  <Linha
+                    key={e.numero}
+                    rotulo={`Envelope ${e.numero}`}
+                    apoio={
+                      e.recontagem
+                        ? `Recontado por ${e.recontagem.por} em ${quandoDe(e.recontagem.em)}${e.recontagem.observacao ? `. ${e.recontagem.observacao}` : ""}`
+                        : "Espera a recontagem no Cofre."
+                    }
+                    selo={<Selo s={seloDaRecontagem(e.recontagem)} testid={`recontagem-${e.numero}`} />}
+                  />
                 ))}
               </ul>
-            </section>
-          )}
-          {r.estornos.length > 0 && (
-            <section className="hor-secao">
-              <h3>Estornos feitos neste caixa</h3>
-              <ul>
+            )}
+          </Bloco>
+
+          {(r.estornos.length > 0 || r.descontos.length > 0) && (
+            <Bloco titulo="Estornos e descontos">
+              <ul className="fc-linhas">
                 {r.estornos.map((x, i) => (
-                  <li key={i}>
-                    Comanda {x.pedidoId}: {NOME_DA_FORMA[x.forma]} {reais(x.centavos)} às {formatarDataHora(x.em)}. {x.motivo} (autorizado por {x.autorizadoPor})
-                  </li>
+                  <Linha
+                    key={`e${i}`}
+                    rotulo={`Estorno ${NOME_DA_FORMA[x.forma]}, comanda ${x.pedidoId}`}
+                    apoio={`${horaDe(x.em)}. ${x.motivo}. ${autorizou(x.autorizadoPor)}`}
+                    valor={reais(x.centavos)}
+                  />
                 ))}
-              </ul>
-            </section>
-          )}
-          {r.descontos.length > 0 && (
-            <section className="hor-secao">
-              <h3>Descontos e cortesias</h3>
-              <ul>
                 {r.descontos.map((x, i) => (
-                  <li key={i}>
-                    Comanda {x.pedidoId} às {formatarDataHora(x.em)}: {x.motivo} (autorizado por {x.autorizadoPor})
-                  </li>
+                  <Linha key={`d${i}`} rotulo={`Desconto, comanda ${x.pedidoId}`} apoio={`${horaDe(x.em)}. ${x.motivo}. ${autorizou(x.autorizadoPor)}`} />
                 ))}
               </ul>
-            </section>
+            </Bloco>
           )}
+
           {r.surpresas.length > 0 && (
-            <section className="hor-secao">
-              <h3>Contagens surpresa</h3>
-              <ul>
+            <Bloco titulo="Contagens surpresa">
+              <ul className="fc-linhas">
                 {r.surpresas.map((x, i) => (
-                  <li key={i}>
-                    {formatarDataHora(x.em)}, por {x.por}: contou {reais(x.contadoCentavos)}, esperado {reais(x.esperadoCentavos)} ({textoDaDiferenca(x.diferencaCentavos).toLowerCase()}).
-                  </li>
+                  <Linha
+                    key={i}
+                    rotulo={`${quandoDe(x.em)}, por ${x.por}`}
+                    apoio={`Contou ${reais(x.contadoCentavos)}, esperado ${reais(x.esperadoCentavos)}`}
+                    selo={<Selo s={seloDaDiferenca(x.diferencaCentavos)} />}
+                  />
                 ))}
               </ul>
-            </section>
+            </Bloco>
           )}
+
           {r.estornosDeQuitacao.length > 0 && (
-            <section className="hor-secao">
-              <h3>Quitações de funcionário estornadas</h3>
-              <ul>
+            <Bloco titulo="Quitações de funcionário estornadas">
+              <ul className="fc-linhas">
                 {r.estornosDeQuitacao.map((x, i) => (
-                  <li key={i}>
-                    {x.funcionario}: {x.forma} {reais(x.centavos)} às {formatarDataHora(x.em)}. {x.motivo} (autorizado por {x.autorizadoPor})
-                  </li>
+                  <Linha key={i} rotulo={`${x.funcionario}, ${x.forma}`} apoio={`${horaDe(x.em)}. ${x.motivo}. ${autorizou(x.autorizadoPor)}`} valor={reais(x.centavos)} />
                 ))}
               </ul>
-            </section>
+            </Bloco>
           )}
+
           {r.pendencia && (
-            <section className="hor-secao" data-testid="pendencia">
-              <h3>Contas deixadas pendentes</h3>
+            <Bloco titulo="Contas deixadas pendentes" testid="pendencia">
               <p>
                 Comanda {r.pendencia.pedidos.join(", ")}. {r.pendencia.motivo}
               </p>
-            </section>
+            </Bloco>
           )}
+
           {r.conferencia && (
-            <section className="hor-secao" data-testid="conferencia">
-              <h3>Conferência</h3>
+            <Bloco titulo="Conferência" testid="conferencia">
               <p>
                 {r.conferencia.automatica
                   ? "Conferido pelo sistema: a diferença ficou dentro da tolerância."
-                  : `Conferido por ${r.conferencia.por} em ${formatarDataHora(r.conferencia.em)}. Justificativa: ${r.conferencia.justificativa}`}
+                  : `Conferido por ${r.conferencia.por} em ${quandoDe(r.conferencia.em)}. Justificativa: ${r.conferencia.justificativa}`}
               </p>
-            </section>
+            </Bloco>
           )}
+
           {r.podeConferir ? (
-            <form className="hor-form" onSubmit={(e) => void conferir(e)}>
-              <AreaDeTexto
-                rotulo="Justificativa"
-                explicacao="Diga o que explica a diferença e o que foi feito. Fica registrado com o seu nome."
-                exemplo="Troco dado a mais numa venda das 14h; o operador foi orientado."
-                value={justificativa}
-                onChange={(e) => setJustificativa(e.target.value)}
-                maxLength={500}
-                required
-                data-testid="justificativa"
-              />
-              {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-              <div className="cadastros__botoes">
-                <Cancelar />
-                <Botao type="submit" variante="primario" disabled={gravando} data-testid="conferir">
-                  {gravando ? "Conferindo..." : "Conferir o fechamento"}
-                </Botao>
-              </div>
-            </form>
+            <AjudaRecolhida>
+              <form id={idDoForm} className="hor-form fc-conferir" onSubmit={(e) => void conferir(e)}>
+                <AreaDeTexto
+                  rotulo="Justificativa"
+                  explicacao="Diga o que explica a diferença e o que foi feito. Fica registrado com o seu nome."
+                  exemplo="Troco dado a mais numa venda das 14h; o operador foi orientado."
+                  value={justificativa}
+                  onChange={(e) => setJustificativa(e.target.value)}
+                  maxLength={500}
+                  required
+                  data-testid="justificativa"
+                />
+              </form>
+            </AjudaRecolhida>
           ) : (
-            r.situacao === "para_conferir" && <p>Este fechamento espera a conferência de um sócio, do administrador ou do gerente (nunca de quem fechou).</p>
+            r.situacao === "para_conferir" && (
+              <p className="fc-nota" data-testid="espera-conferencia">
+                Este fechamento espera a conferência de um sócio, do administrador ou do gerente (nunca de quem fechou).
+              </p>
+            )
           )}
+          {erro && !r.podeConferir && <Aviso tipo="perigo">{erro}</Aviso>}
         </div>
       )}
-      {erro && !r?.podeConferir && <Aviso tipo="perigo">{erro}</Aviso>}
     </JanelaModal>
   );
 }

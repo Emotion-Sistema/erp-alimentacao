@@ -65,6 +65,9 @@ componente tem regra: a tela diz o que é cada visão, filtro, coluna e ação; 
 Outros exemplos (parte 6): lista sem ação em massa, com a gaveta de antes (`estoque/PainelDoEstoque.tsx`); lista paginada
 pelo servidor, sem contagem nas visões (`estoque/compras/ListaDeEntradas.tsx`); e seleção que abre uma gaveta só de leitura,
 com números do topo em cartões (`estoque/compras/Reposicao.tsx`, os pedidos por fornecedor).
+Parte 7: lista com duas visões e um bloco embaixo, gaveta só de leitura com o rodapé de uma ação séria (conferir com
+justificativa) e selos de dinheiro com a palavra (`fechamentos-do-caixa/FechamentosDoCaixa.tsx` e `cofre/Cofre.tsx`; os selos
+em `fechamentos-do-caixa/comum.tsx`).
 
 | Peça | Para quê | Principais props |
 |---|---|---|
