@@ -16,6 +16,7 @@ import {
   analisarFichas,
   Fracao,
   custoSobrePreco,
+  diferencaDaFicha,
   EQUIPAMENTOS_POR_FICHA,
   ETAPAS_POR_FICHA,
   ITENS_POR_FICHA,
@@ -23,6 +24,7 @@ import {
   TIPOS_DE_FICHA,
   UNIDADES_DA_FICHA,
   type AnaliseDaFicha,
+  type DiferencaDaFicha,
   type FichaParaConta,
   type IngredienteParaConta,
   type ItemDaFicha,
@@ -712,6 +714,181 @@ export async function verVersaoDaFicha(db: Banco, ator: Ator | null, idDaVersao:
   return { ...v, fichaId: linha.ficha_id };
 }
 
+// ---------------------------------------------------------------- prévia (revisar antes de salvar)
+
+/** Custo de uma receita na prévia, em centavos (arredondados só no fim). */
+export type CustoDaPrevia = {
+  /** Uma porção (ou 1 unidade do rendimento do preparo). */
+  custoCentavos: number | null;
+  custoParcial: boolean;
+  /** Custo sobre o preço, em pontos-base (produto, tamanho, adicional). */
+  custoPbLoja: number | null;
+  custoPbDelivery: number | null;
+  /** A receita inteira (o que ela rende). */
+  receitaCentavos: number | null;
+  /** Preparo em g ou ml: o custo de 1 kg ou 1 L (o centavo por grama não diz nada). */
+  porMilCentavos: number | null;
+};
+
+export type PreviaDaFicha = {
+  fichaId: number;
+  /** Versão que a pessoa abriu (a gravação confere de novo pela `versaoBase`). */
+  versaoAtual: number | null;
+  diferenca: DiferencaDaFicha;
+  /** Como a ficha fica com a receita editada. */
+  completa: boolean;
+  pendencias: Pendencia[];
+  /** Preço do que a ficha descreve (nulo no preparo). Não muda aqui: muda em Produtos. */
+  precoLojaCentavos: number | null;
+  precoDeliveryCentavos: number | null;
+  /** O "Limite do alerta" (Fichas › Custos). Como na lista de Produtos: só para quem tem `custos.ver`; senão nulo. */
+  limiteCustoPb: number | null;
+  /** Só para quem tem `custos.ver`; para os outros, nulo (o servidor nem calcula o que mandaria). */
+  custo: {
+    antes: CustoDaPrevia | null;
+    depois: CustoDaPrevia;
+    /** Custo de cada item da receita editada (receita inteira), na ordem dos itens. */
+    custoDosItens: (number | null)[];
+    semCusto: AnaliseDaFicha["semCusto"];
+  } | null;
+};
+
+/**
+ * Monta a resposta da prévia. Custo e limite do alerta só com `custos.ver` (o mesmo padrão da lista de Produtos):
+ * sem a permissão, os dois vêm nulos e nem são calculados (`calcularCusto` e `lerLimite` não são chamados).
+ */
+export async function respostaDaPrevia(
+  base: Omit<PreviaDaFicha, "limiteCustoPb" | "custo">,
+  verCusto: boolean,
+  calcularCusto: () => NonNullable<PreviaDaFicha["custo"]>,
+  lerLimite: () => Promise<number>,
+): Promise<PreviaDaFicha> {
+  if (!verCusto) return { ...base, limiteCustoPb: null, custo: null };
+  return { ...base, limiteCustoPb: await lerLimite(), custo: calcularCusto() };
+}
+
+/** Centavos de uma fração, ou nulo se não cabe num número exato. */
+function centavosDe(f: Fracao): number | null {
+  const c = f.arredondado();
+  return c > BigInt(Number.MAX_SAFE_INTEGER) || c < -BigInt(Number.MAX_SAFE_INTEGER) ? null : Number(c);
+}
+
+function custoDaPrevia(a: AnaliseDaFicha, v: VersaoDaFicha | null, linha: LinhaDaFicha, preco: Precos | undefined): CustoDaPrevia {
+  const porMil = linha.tipo === "preparo" && linha.unidadeRendimento !== "un" && a.custoExato ? centavosDe(a.custoExato.vezes(new Fracao(1000n))) : null;
+  return {
+    custoCentavos: a.custoCentavos,
+    custoParcial: a.custoParcial,
+    custoPbLoja: preco ? custoSobrePreco(a.custoCentavos, preco.loja) : null,
+    custoPbDelivery: preco ? custoSobrePreco(a.custoCentavos, preco.delivery) : null,
+    receitaCentavos: a.custoExato && v?.rende ? centavosDe(a.custoExato.vezes(Fracao.decimal(v.rende))) : null,
+    porMilCentavos: porMil,
+  };
+}
+
+/**
+ * Prévia da receita editada, SEM gravar nada (decisão 0042, parte 5): o custo ao vivo da tela de edição e a
+ * revisão antes de salvar. Mesma validação e mesma conta da gravação (`analisarFichas`): o que a tela mostra é
+ * o que a ficha vai ter. Pede `cadastros.gerenciar` (só quem edita vê a prévia); custo só com `custos.ver`.
+ * A gravação continua sendo `salvarFicha` (versão nova, com a `versaoBase`), que confere tudo de novo.
+ */
+export async function previaDaFicha(db: Banco, ator: Ator | null, dados: unknown): Promise<PreviaDaFicha> {
+  const quem = await exigir(db, ator, "cadastros.gerenciar", { tipo: "ficha" });
+  const verCusto = pode(quem.cargoAtivo, "custos.ver");
+  const d = validar(esquemaFicha, dados);
+  if (!d.id || !d.receita) throw new ErroDeRegra("dados_invalidos", "Mande a ficha e a receita editada.");
+  if (d.tipo !== undefined || d.produtoId !== undefined || d.tamanhoId !== undefined || d.adicionalId !== undefined || d.unidadeRendimento !== undefined || d.ativo !== undefined)
+    throw new ErroDeRegra("dados_invalidos", "A prévia só olha a receita de uma ficha que já existe.");
+  conferirReceita(d.receita);
+  const r = d.receita;
+  const fichaId = d.id;
+  const [linha] = await linhasDasFichas(db, [fichaId]);
+  if (!linha) throw new ErroDeRegra("nao_encontrado", "Ficha não encontrada.");
+  if (d.nome !== undefined && linha.tipo !== "preparo") throw new ErroDeRegra("dados_invalidos", "Só o preparo tem nome próprio.");
+
+  const preparosDoRascunho = r.itens.flatMap((i) => (i.preparoId ? [i.preparoId] : []));
+  if (preparosDoRascunho.includes(fichaId)) throw new ErroDeRegra("dados_invalidos", "O preparo não pode usar a si mesmo.");
+  const { fichas, ingredientes, versoes } = await carregarParaConta(db, [fichaId, ...preparosDoRascunho]);
+  for (const p of preparosDoRascunho) if (fichas.get(p)?.tipo !== "preparo") throw new ErroDeRegra("nao_encontrado", "Preparo não encontrado.");
+  // Ingredientes que só a receita editada usa (os da gravada já vieram).
+  const novos = r.itens.flatMap((i) => (i.ingredienteId && !ingredientes.has(i.ingredienteId) ? [i.ingredienteId] : []));
+  const unidades = new Map<number, UnidadeDaFicha>();
+  const todosOsIngredientes = r.itens.flatMap((i) => (i.ingredienteId ? [i.ingredienteId] : []));
+  if (todosOsIngredientes.length) {
+    const achados = await db
+      .selectFrom("ingrediente")
+      .select(["id", "nome", "ativo", "unidade_base", "custo_ref_centavos as custoCentavos", "custo_ref_quantidade as custoQuantidade"])
+      .where("id", "in", todosOsIngredientes)
+      .execute();
+    if (achados.length !== new Set(todosOsIngredientes).size) throw new ErroDeRegra("nao_encontrado", "Ingrediente não encontrado.");
+    for (const g of achados) {
+      unidades.set(g.id, g.unidade_base);
+      if (novos.includes(g.id)) ingredientes.set(g.id, { id: g.id, nome: g.nome, ativo: g.ativo, custoCentavos: g.custoCentavos, custoQuantidade: g.custoQuantidade });
+    }
+  }
+
+  const atual = fichas.get(fichaId)!;
+  const gravada = linha.versaoAtualId ? (versoes.get(linha.versaoAtualId) ?? null) : null;
+  const decimalLimpo = (v: string | null | undefined) => (v === null || v === undefined ? null : limpo(v));
+  const editada: VersaoDaFicha = {
+    id: 0,
+    numero: (gravada?.numero ?? 0) + 1,
+    rende: decimalLimpo(r.rende),
+    porcaoQuantidade: decimalLimpo(r.porcaoQuantidade),
+    porcaoUnidade: r.porcaoUnidade ?? null,
+    tempoMin: r.tempoMin ?? null,
+    validadeDias: r.validadeDias ?? null,
+    etapas: (r.etapas ?? []).map((e) => ({ texto: e.texto, minutos: e.minutos ?? null })),
+    equipamentos: r.equipamentos ?? [],
+    observacoes: r.observacoes ?? null,
+    motivo: r.motivo ?? null,
+    criadaPor: quem.nome,
+    criadaEm: new Date().toISOString(),
+    itens: r.itens.map((i, k) => ({
+      ordem: k + 1,
+      ingredienteId: i.ingredienteId ?? null,
+      preparoId: i.preparoId ?? null,
+      nome: i.ingredienteId ? ingredientes.get(i.ingredienteId)!.nome : fichas.get(i.preparoId!)!.nome,
+      unidade: i.ingredienteId ? unidades.get(i.ingredienteId)! : (fichas.get(i.preparoId!)!.unidadeRendimento ?? "un"),
+      quantidade: decimalLimpo(i.quantidade),
+      opcional: i.opcional ?? false,
+      medidaCaseira: i.medidaCaseira ?? null,
+      observacao: i.observacao ?? null,
+    })),
+    pendencias: r.pendencias ?? [],
+  };
+  const nomeEditado = linha.tipo === "preparo" && d.nome !== undefined ? d.nome : atual.nome;
+  const comRascunho = new Map(fichas);
+  comRascunho.set(fichaId, { ...atual, nome: nomeEditado, versao: editada });
+  const depois = analisarFichas(comRascunho, ingredientes, [fichaId, ...preparosDoRascunho]);
+  const antes = analisarFichas(fichas, ingredientes, [fichaId]).get(fichaId)!;
+  const a = depois.get(fichaId)!;
+  const { precos } = await precosDosAlvos(db, [linha]);
+  const preco = precos.get(fichaId);
+  const base: Omit<PreviaDaFicha, "limiteCustoPb" | "custo"> = {
+    fichaId,
+    versaoAtual: gravada?.numero ?? null,
+    diferenca: diferencaDaFicha(gravada, editada, {
+      rendeEm: linha.tipo === "preparo" ? linha.unidadeRendimento : null,
+      ...(linha.tipo === "preparo" ? { nome: { antes: atual.nome, depois: nomeEditado } } : {}),
+    }),
+    completa: a.completa,
+    pendencias: a.pendencias,
+    precoLojaCentavos: preco?.loja ?? null,
+    precoDeliveryCentavos: preco?.delivery ?? null,
+  };
+  return respostaDaPrevia(
+    base,
+    verCusto,
+    () => ({
+      antes: gravada ? custoDaPrevia(antes, gravada, linha, preco) : null,
+      depois: custoDaPrevia(a, editada, linha, preco),
+      custoDosItens: editada.itens.map((i) => custoDoItem(i, ingredientes, depois)),
+      semCusto: a.semCusto,
+    }),
+    async () => (await db.selectFrom("ficha_config").select("limite_custo_pb").where("id", "=", 1).executeTakeFirstOrThrow()).limite_custo_pb,
+  );
+}
+
 // ---------------------------------------------------------------- gravar
 
 export async function travarFichas(trx: Banco): Promise<void> {
@@ -750,19 +927,7 @@ export const validarDadosDaFicha = (dados: unknown): DadosDaFicha => validar(esq
 export async function gravarFichaNaTransacao(trx: Banco, quem: Ator, d: DadosDaFicha): Promise<number> {
   if (!d.id && !d.tipo) throw new ErroDeRegra("dados_invalidos", "Escolha o tipo da ficha.");
   if (!d.id && !d.receita) throw new ErroDeRegra("dados_invalidos", "Mande a receita da ficha.");
-  if (d.receita) {
-    const r = d.receita;
-    if ((r.porcaoQuantidade == null) !== (r.porcaoUnidade == null)) throw new ErroDeRegra("dados_invalidos", "A porção precisa da quantidade e da unidade.");
-    const chaves = new Set<string>();
-    for (const i of r.itens) {
-      if ((i.ingredienteId === undefined) === (i.preparoId === undefined))
-        throw new ErroDeRegra("dados_invalidos", "Cada item é um ingrediente ou um preparo.");
-      const k = i.ingredienteId ? `i${i.ingredienteId}` : `p${i.preparoId}`;
-      if (chaves.has(k)) throw new ErroDeRegra("dados_invalidos", "O mesmo ingrediente ou preparo veio duas vezes. Some as quantidades numa linha.");
-      chaves.add(k);
-    }
-    if (new Set(r.pendencias ?? []).size !== (r.pendencias ?? []).length) throw new ErroDeRegra("dados_invalidos", "Pendência repetida.");
-  }
+  if (d.receita) conferirReceita(d.receita);
   {
     {
       let atual: LinhaDaFicha | undefined;
@@ -916,6 +1081,19 @@ export async function gravarFichaNaTransacao(trx: Banco, quem: Ator, d: DadosDaF
       return id;
     }
   }
+}
+
+/** O que a receita precisa ter antes de qualquer conta (a gravação e a prévia conferem igual). */
+function conferirReceita(r: NonNullable<DadosDaFicha["receita"]>): void {
+  if ((r.porcaoQuantidade == null) !== (r.porcaoUnidade == null)) throw new ErroDeRegra("dados_invalidos", "A porção precisa da quantidade e da unidade.");
+  const chaves = new Set<string>();
+  for (const i of r.itens) {
+    if ((i.ingredienteId === undefined) === (i.preparoId === undefined)) throw new ErroDeRegra("dados_invalidos", "Cada item é um ingrediente ou um preparo.");
+    const k = i.ingredienteId ? `i${i.ingredienteId}` : `p${i.preparoId}`;
+    if (chaves.has(k)) throw new ErroDeRegra("dados_invalidos", "O mesmo ingrediente ou preparo veio duas vezes. Some as quantidades numa linha.");
+    chaves.add(k);
+  }
+  if (new Set(r.pendencias ?? []).size !== (r.pendencias ?? []).length) throw new ErroDeRegra("dados_invalidos", "Pendência repetida.");
 }
 
 export function traduzirErroDaFicha(e: unknown): never {

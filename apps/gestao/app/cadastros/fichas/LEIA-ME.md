@@ -10,13 +10,16 @@ Os tipos do painel e da ficha (`PainelDeFichas`, `FichaCompleta`, `ResumoDaFicha
 |---|---|
 | `page.tsx` | Página da lista (servidor): a Casca confere `cadastros.ver`. |
 | `[id]/page.tsx` | Ficha aberta (servidor): confere `cadastros.ver` e passa `podeGerenciar` (`cadastros.gerenciar`) e `podeVerCusto` (`custos.ver`), que só escondem botões e colunas. |
-| `PainelDasFichas.tsx` | Abas: Fichas (busca, tipo, situação; desativadas e fora do cardápio no fim), No cardápio sem ficha ("Criar ficha"), Nomes parecidos, Alergênicos (catálogo), Custos (só quem vê custo). `?aba=custos` (ou `alergenicos`) abre direto; a situação tem também "Alergênicos em conferência". |
-| `CartaoDaFicha.tsx` | Uma ficha na lista: selo Completa / Incompleta (n pendências), versão, custo por porção ("parcial") e % do preço na loja e no delivery, com alerta acima do limite. |
+| `PainelDasFichas.tsx` | Topo da lista padrão (Importar fichas, Nova ficha) e as abas: Fichas (`ListaDeFichas`), No cardápio sem ficha ("Criar ficha"), Nomes parecidos, Alergênicos (catálogo), Custos (só quem vê custo). `?aba=custos` (ou `alergenicos`) abre direto; `?situacao=alergenicos` abre a visão "Alergênicos em conferência". |
+| `ListaDeFichas.tsx` | Aba Fichas na LISTA PADRÃO (decisão 0042, parte 5): busca, chip Tipo, visões (regra em `fichaNaVisao`, `@erp/dominio/fichas`), colunas (custo da porção e margem só com `custos.ver`), cartões no celular; a linha abre a ficha. |
+| `CartaoDaFicha.tsx` | Peças da ficha aberta: selo Completa / Incompleta (n pendências), custo por porção ("parcial") e % do preço na loja e no delivery, com alerta acima do limite. |
 | `AlergenicosDaFicha.tsx` | Selos dos alergênicos (S1, decisão 0026; ícone + texto) e o bloco da ficha aberta com "Alergênicos em conferência" e o link "Conferir X" para `/cadastros?ingrediente=ID` (abre a janela do ingrediente no bloco Alergênicos, `../AlergenicosDoIngrediente.tsx`). |
 | `CatalogoDeAlergenicos.tsx` | Aba Alergênicos: lista, adicionar (código sai do nome), editar nome e descrição, desativar e reativar. |
 | `CustosDeReferencia.tsx` | Limite do alerta (%) e o custo de referência de cada ingrediente ("R$ 45,90 por 1 kg"), com "Sem preço". |
 | `FichaAberta.tsx` | Cabeçalho, pendências, itens (com custo por item para quem vê custo), rendimento, porção, tempo, validade, modo de preparo, equipamentos, observações, consumo por porção, "usado em", histórico; Editar, Desativar/Reativar e Versão para a cozinha. |
-| `EditorDaFicha.tsx` | Janela que monta a receita inteira (nova ficha ou versão nova com `versaoBase`). |
+| `EditorDaFicha.tsx` | Janela da ficha NOVA (escolhe o que ela descreve e monta a receita; grava a versão 1). |
+| `EdicaoDaFicha.tsx` | Versão nova de uma ficha, na própria página (decisão 0042, parte 5): edição (ingredientes em linhas com o custo da linha, resumo fixo com custo, rendimento, preço e margem) e REVISÃO antes de salvar (só o que mudou, "Alterar" por parte, frase do versionamento; nada mudou não grava). Custo ao vivo pela prévia do servidor. No celular, cartões e faixa fixa embaixo. |
+| `rascunho.ts` | O rascunho da receita na edição e a montagem do pedido (para a prévia e para gravar), sem float. |
 | `HistoricoDaFicha.tsx` | Versões; compara uma antiga com a atual (`compararVersoes`), com ícone e palavra. |
 | `VersaoDaCozinha.tsx` | Receita limpa e imprimível, sem custo, com "fazer 1x / 2x / 3x / outro" (`escalarQuantidade`). |
 | `ImportarFichas.tsx` | Janela "Importar fichas" (só quem gerencia): arquivo .csv/.xlsx, Conferir, resultado por ficha (criar, versão nova, sem mudança, erro) com erros por linha, ingredientes que serão criados, "Criar os ingredientes que faltam" (muda a conferência: confere de novo) e "Gravar as boas e deixar de fora as com erro", Gravar. Bloco com as colunas e modelo .csv gerado na tela. |
@@ -31,6 +34,8 @@ com `id` e `receita` grava versão nova (`versaoBase` = versão aberta; se outra
 volta 409 e a janela oferece abrir a mais nova); `{ id, ativo }` liga ou desliga. `POST /api/fichas/custo`
 `{ ingredienteId, custoCentavos | null, quantidade }` (pede também `custos.ver`). `POST /api/fichas/limite`
 `{ limiteCustoPb }` (35% = 3500). Erro volta como `{ mensagem }` e aparece na tela.
+`POST /api/fichas/previa` `{ id, nome?, receita }` (`cadastros.gerenciar`; custo só com `custos.ver`): a prévia da receita
+editada, SEM gravar (custo antes e depois, custo de cada linha, preço, pendências e `diferenca` = só o que mudou, por parte).
 
 Importar: `POST /api/fichas/importar` `{ arquivo: { nome, conteudo (base64) }, aplicar, criarIngredientes, pularComErro, versoes }`
 (regra em `packages/dominio/src/fichas-importar.ts`). `versoes` vai SEMPRE, com a chave `"tipo:nome"` e a

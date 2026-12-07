@@ -12,7 +12,7 @@ export default async function PaginaDasFichas() {
   const ator = await carregarAtor();
   return (
     <Casca ator={ator} app="cadastros" exige="cadastros.ver">
-      <PainelDasFichas />
+      <PainelDasFichas usuarioId={ator.usuarioId} />
     </Casca>
   );
 }

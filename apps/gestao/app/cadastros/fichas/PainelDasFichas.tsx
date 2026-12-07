@@ -2,8 +2,8 @@
 
 /**
  * Tela "Fichas técnicas": lê tudo de GET /api/fichas (`cadastros.ver`). Abas:
- * - Fichas: busca, filtro por tipo e por situação; ativas primeiro (por nome) e, num bloco no fim,
- *   as desativadas e as "fora do cardápio" (esmaecidas).
+ * - Fichas: a LISTA PADRÃO (decisão 0042, parte 5; `ListaDeFichas.tsx`): busca, tipo, visões (Todas, Sem custo
+ *   ou incompletas, Custo acima do limite, Alergênicos em conferência, Desativadas ou fora do cardápio), colunas.
  * - No cardápio sem ficha: produtos à venda sem ficha, com "Criar ficha" (quem gerencia).
  * - Nomes parecidos: pares de ingredientes que podem ser o mesmo.
  * - Alergênicos: o catálogo (adicionar, editar, desativar e reativar só quem gerencia).
@@ -14,35 +14,30 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Aviso, Botao, Icone, Selo } from "@erp/interface";
-import type { PainelDeFichas, ResumoDaFicha } from "@erp/dominio";
-import { NOME_DO_TIPO_DE_FICHA, TIPOS_DE_FICHA, type TipoDeFicha } from "@erp/dominio/fichas";
-import { nomeComparavel } from "@erp/dominio/produtos";
+import type { PainelDeFichas } from "@erp/dominio";
+import type { VisaoDeFichas } from "@erp/dominio/fichas";
 import { chamar } from "../../chamar";
 import { BotaoExemplos } from "../../Campo";
+import { EstadoDaLista, TopoDaLista } from "../../lista-padrao";
 import { AvisoComDesfazer, type AvisoRapido } from "../embalagens/AvisoComDesfazer";
-import { CartaoDaFicha } from "./CartaoDaFicha";
 import { CatalogoDeAlergenicos } from "./CatalogoDeAlergenicos";
 import { CustosDeReferencia } from "./CustosDeReferencia";
 import { ImportarFichas } from "./ImportarFichas";
 import { EditorDaFicha, type AlvoInicial } from "./EditorDaFicha";
+import { ListaDeFichas } from "./ListaDeFichas";
 import { TF } from "./textos";
 
 let numeroDoAviso = 0;
 
 type Aba = "fichas" | "sem-ficha" | "parecidos" | "alergenicos" | "custos";
-type Situacao = "todas" | "completas" | "incompletas" | "inativas" | "alergenicos";
 
-const esmaecida = (f: ResumoDaFicha) => !f.ativo || f.foraDoCardapio;
-
-export function PainelDasFichas() {
+export function PainelDasFichas({ usuarioId }: { usuarioId: number }) {
   const base = useId();
   const router = useRouter();
   const [painel, setPainel] = useState<PainelDeFichas | null>(null);
   const [erro, setErro] = useState("");
   const [aba, setAba] = useState<Aba>("fichas");
-  const [busca, setBusca] = useState("");
-  const [tipo, setTipo] = useState<"todos" | TipoDeFicha>("todos");
-  const [situacao, setSituacao] = useState<Situacao>("todas");
+  const [visaoInicial, setVisaoInicial] = useState<VisaoDeFichas | undefined>(undefined);
   const [editor, setEditor] = useState<{ alvo?: AlvoInicial } | null>(null);
   const [importando, setImportando] = useState(false);
   const [aviso, setAviso] = useState<AvisoRapido | null>(null);
@@ -64,7 +59,7 @@ export function PainelDasFichas() {
     try {
       const pedida = new URLSearchParams(window.location.search).get("aba");
       if (pedida === "custos" || pedida === "sem-ficha" || pedida === "parecidos" || pedida === "alergenicos") setAba(pedida);
-      if (new URLSearchParams(window.location.search).get("situacao") === "alergenicos") setSituacao("alergenicos");
+      if (new URLSearchParams(window.location.search).get("situacao") === "alergenicos") setVisaoInicial("alergenicos");
     } catch {
       /* sem endereço: fica na primeira aba */
     }
@@ -86,47 +81,33 @@ export function PainelDasFichas() {
             ? TF.pagina.aba.alergenicos(painel?.alergenicos.filter((x) => x.ativo).length ?? 0)
             : TF.pagina.aba.custos;
 
-  const termo = nomeComparavel(busca);
-  const filtradas = (painel?.fichas ?? []).filter(
-    (f) =>
-      (!termo || nomeComparavel(f.nome).includes(termo)) &&
-      (tipo === "todos" || f.tipo === tipo) &&
-      (situacao === "todas" ||
-        (situacao === "completas" && f.completa && !esmaecida(f)) ||
-        (situacao === "incompletas" && !f.completa && !esmaecida(f)) ||
-        (situacao === "inativas" && esmaecida(f)) ||
-        (situacao === "alergenicos" && f.alergenicos.situacao === "em_conferencia" && !esmaecida(f))),
-  );
-  const emUso = filtradas.filter((f) => !esmaecida(f));
-  const noFim = filtradas.filter(esmaecida);
-  const cartao = (f: ResumoDaFicha) => (
-    <li key={f.id} className="hor-cats__item">
-      <CartaoDaFicha resumo={f} limiteCustoPb={painel!.limiteCustoPb} />
-    </li>
-  );
-
   return (
-    <div className="hor-tela fichas">
-      <header className="hor-tela__cabeca hor-tela__cabeca--com-botao">
-        <div>
-          <h1>{TF.pagina.titulo}</h1>
-          <p className="hor-tela__intro">{TF.pagina.intro}</p>
-        </div>
-        {painel?.podeGerenciar && (
-          <div className="hor-secao__botoes">
-            <Botao variante="secundario" onClick={() => setImportando(true)} className="hor-secao__acao">
-              <Icone nome="documento" />
-              {TF.importar.botao}
-            </Botao>
-            <Botao onClick={() => setEditor({})} className="hor-secao__acao">
-              <Icone nome="mais" />
-              {TF.pagina.nova}
-            </Botao>
-          </div>
-        )}
-      </header>
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      {!painel && !erro && <p aria-live="polite">{TF.pagina.carregando}</p>}
+    <div className="hor-tela lp-tela fichas">
+      <TopoDaLista
+        titulo={TF.pagina.titulo}
+        intro={TF.pagina.intro}
+        acoes={
+          painel?.podeGerenciar && (
+            <>
+              <Botao variante="secundario" onClick={() => setImportando(true)}>
+                <Icone nome="documento" />
+                {TF.importar.botao}
+              </Botao>
+              {/* Um laranja só: com a janela da ficha nova aberta, o forte é o dela. */}
+              <Botao variante={editor || importando ? "secundario" : "primario"} onClick={() => setEditor({})}>
+                <Icone nome="mais" />
+                {TF.pagina.nova}
+              </Botao>
+            </>
+          )
+        }
+      />
+      {!painel && (
+        <EstadoDaLista carregando={!erro} erro={erro} textoCarregando={TF.pagina.carregando} aoTentarDeNovo={() => void recarregar()} vazio={null}>
+          {null}
+        </EstadoDaLista>
+      )}
+      {painel && erro && <Aviso tipo="perigo">{erro}</Aviso>}
       {painel && (
         <>
           {!painel.podeGerenciar && (
@@ -160,62 +141,7 @@ export function PainelDasFichas() {
             </div>
             <div role="tabpanel" id={`${base}-painel`} aria-labelledby={`${base}-aba-${abaVisivel}`} className="hor-abas__painel">
               {abaVisivel === "fichas" && (
-                <>
-                  <BotaoExemplos />
-                  <div className="balcao-barra">
-                    <div className="balcao-chips" role="group" aria-label={TF.filtros.tipo}>
-                      {[{ valor: "todos" as const, texto: TF.filtros.todos }, ...TIPOS_DE_FICHA.map((t) => ({ valor: t, texto: NOME_DO_TIPO_DE_FICHA[t] }))].map((o) => (
-                        <button key={o.valor} type="button" className="balcao-chip" aria-pressed={tipo === o.valor} onClick={() => setTipo(o.valor)}>
-                          {o.texto}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="balcao-acoes">
-                      <label className="balcao-busca">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                          <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
-                        </svg>
-                        <input type="search" value={busca} maxLength={60} autoComplete="off" onChange={(e) => setBusca(e.target.value)} placeholder={`${TF.filtros.busca} (ex.: bacon)`} aria-label={TF.filtros.busca} />
-                      </label>
-                    </div>
-                  </div>
-                  <div className="balcao-chips fichas__situacao" role="group" aria-label={TF.filtros.situacao}>
-                    {(
-                      [
-                        ["todas", TF.filtros.todas],
-                        ["completas", TF.filtros.completas],
-                        ["incompletas", TF.filtros.incompletas],
-                        ["alergenicos", TF.filtros.alergenicosEmConferencia],
-                        ["inativas", TF.filtros.inativas],
-                      ] as const
-                    ).map(([valor, texto]) => (
-                      <button key={valor} type="button" className="balcao-chip" aria-pressed={situacao === valor} onClick={() => setSituacao(valor)}>
-                        {texto}
-                      </button>
-                    ))}
-                  </div>
-                  {painel.fichas.length === 0 ? (
-                    <p className="hor-vazio">{TF.filtros.nenhumaCadastrada}</p>
-                  ) : filtradas.length === 0 ? (
-                    <p className="hor-vazio">{TF.filtros.nenhuma}</p>
-                  ) : null}
-                  {filtradas.length > 0 && (
-                    <div className="balcao-lista">
-                      {emUso.length > 0 && (
-                        <ul className="hor-cats" data-testid="fichas-em-uso">
-                          {emUso.map(cartao)}
-                        </ul>
-                      )}
-                      {noFim.length > 0 && (
-                        <section className="hor-secao hor-secao--discreta" aria-labelledby={`${base}-fim`} data-testid="fichas-no-fim">
-                          <h2 id={`${base}-fim`}>{TF.filtros.noFim}</h2>
-                          <p className="hor-secao__intro">{TF.filtros.noFimExplicacao}</p>
-                          <ul className="hor-cats">{noFim.map(cartao)}</ul>
-                        </section>
-                      )}
-                    </div>
-                  )}
-                </>
+                <ListaDeFichas fichas={painel.fichas} limiteCustoPb={painel.limiteCustoPb} podeVerCusto={painel.podeVerCusto} usuarioId={usuarioId} visaoInicial={visaoInicial} />
               )}
               {abaVisivel === "sem-ficha" && (
                 <>

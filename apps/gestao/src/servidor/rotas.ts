@@ -49,6 +49,7 @@ import {
   verFicha,
   verVersaoDaFicha,
   salvarFicha,
+  previaDaFicha,
   salvarCustoDeReferencia,
   salvarLimiteDeCusto,
   listarAlergenicos,
@@ -555,6 +556,16 @@ export const verPainelDeFichas = seguro(async (req) => json(await painelDeFichas
 export const verUmaFicha = seguroComId(async (req, p) => json(await verFicha(obterBanco(), await ator(req), p.id)));
 export const verUmaVersaoDaFicha = seguroComId(async (req, p) => json(await verVersaoDaFicha(obterBanco(), await ator(req), p.id)));
 export const gravarFicha = seguro(async (req) => json(await salvarFicha(obterBanco(), await ator(req), await corpoJson(req))));
+// Revisar antes de salvar (decisão 0042, parte 5): a mesma conta da gravação, sem gravar.
+/**
+ * Corpo da prévia: a receita inteira no pior caso cabe com folga. 80 itens x ~400 bytes (ids, quantidade, medida caseira de
+ * 60 letras, observação de 120, acentos em 2 bytes) = 32 KB; 40 etapas x ~1 KB (500 letras) = 40 KB; 30 pendências x ~400 =
+ * 12 KB; 20 equipamentos x ~120 = 2,4 KB; observações (2000 letras) ~4 KB; nome e motivo ~1 KB. Total ~92 KB: limite de 128 KB.
+ */
+export const LIMITE_DA_PREVIA_DA_FICHA = 128 * 1024;
+export const verPreviaDaFicha = seguro(async (req) =>
+  json(await previaDaFicha(obterBanco(), await ator(req), await corpoJsonLimitado(req, LIMITE_DA_PREVIA_DA_FICHA, "Receita grande demais para conferir. Confira o número de itens e o tamanho dos textos."))),
+);
 export const gravarCustoDeReferencia = seguro(async (req) => json(await salvarCustoDeReferencia(obterBanco(), await ator(req), await corpoJson(req))));
 export const gravarLimiteDeCusto = seguro(async (req) => json(await salvarLimiteDeCusto(obterBanco(), await ator(req), await corpoJson(req))));
 
