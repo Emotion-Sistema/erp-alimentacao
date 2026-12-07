@@ -15,16 +15,16 @@ test("abrir um aplicativo pelo lançador não recarrega a página", async ({
   page,
 }) => {
   await entrar(page, "gerente");
-  await expect(page.locator("a.erp-ladrilho").first()).toBeVisible();
+  await expect(page.getByTestId("tela-hoje")).toBeVisible();
   await page.evaluate(
     () =>
       ((window as unknown as { __mesmaPagina: boolean }).__mesmaPagina = true),
   );
   await page
-    // Tela Hoje do gerente (menu agrupado, decisão 0042): o atalho do grupo Cardápio.
-    .getByRole("link", { name: /^Cardápio/ })
-    .first()
+    // Tela Hoje do gerente (decisão 0042, parte 2): o atalho "Produção" do bloco Cozinha agora.
+    .getByTestId("bloco-cozinha")
+    .getByRole("link", { name: "Produção" })
     .click();
-  await page.waitForURL("**/cadastros/produtos");
+  await page.waitForURL("**/producao");
   await naoRecarregou(page);
 });

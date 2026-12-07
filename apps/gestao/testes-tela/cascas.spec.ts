@@ -4,6 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { APLICATIVOS, aplicativosDoCargo, itensVisiveis } from "../../../packages/dominio/src/aplicativos";
 import { menuAgrupadoDoCargo, usaMenuAgrupado } from "../../../packages/dominio/src/menu-da-gestao";
 import { CARGOS, exigeSegundoFator } from "../../../packages/dominio/src/permissoes";
+import { NOME_DO_PERIODO, periodosDoCargo } from "../../../packages/dominio/src/painel-hoje-comum";
 import { entrar, loginDoCargo, semEstouroDeLargura } from "./ajudas";
 
 const TAMANHOS = [
@@ -57,11 +58,12 @@ for (const cargo of CARGOS) {
 
     // Tela Hoje (menu agrupado, decisão 0042), lançador ou o redirecionamento, se o cargo tem um aplicativo só.
     if (usaMenuAgrupado(cargo)) {
+      // A tela Hoje de verdade (parte 2): o painel do dia, com os períodos que o cargo pode ver.
       expect(new URL(page.url()).pathname).toBe("/");
-      const grupos = menuAgrupadoDoCargo(cargo).filter((g) => g.codigo !== "hoje");
-      expect(await page.locator(".erp-ladrilho__titulo").allTextContents()).toEqual(grupos.map((g) => g.nome));
-      const destinos = await page.locator("a.erp-ladrilho").evaluateAll((els) => els.map((e) => e.getAttribute("href")));
-      expect(destinos).toEqual(grupos.map((g) => g.itens[0]!.caminho));
+      await expect(page.getByTestId("tela-hoje")).toBeVisible();
+      await expect(page.getByTestId("precisa-de-voce")).toBeVisible();
+      expect(await page.locator(".hoje__periodo").allTextContents()).toEqual(periodosDoCargo(cargo).map((p) => NOME_DO_PERIODO[p]));
+      expect(menuAgrupadoDoCargo(cargo)[0]!.codigo).toBe("hoje");
     } else if (apps.length === 1) {
       const itens = itensVisiveis(apps[0]!, cargo);
       expect(new URL(page.url()).pathname).toBe(itens[0]!.caminho);

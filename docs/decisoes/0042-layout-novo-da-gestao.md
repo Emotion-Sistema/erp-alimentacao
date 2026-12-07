@@ -1,7 +1,7 @@
 # 0042: layout novo da gestão (menu agrupado, tela Hoje e 4 modelos de tela)
 
 - Data: 07/12/2026
-- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; parte 1 construída)
+- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 e 2 construídas)
 - Assunto da sessão: layout novo da gestão (frente `cerebro/frentes/layout-gestao/`)
 - Altera: decisão 0028 (visual Balcão). **A identidade fica; a organização muda.** Também cumpre o
   item 8 da decisão 0041 ("cada sócio pode esconder do menu o que não usa").
@@ -143,6 +143,80 @@ estação): só recebe a identidade nova na conferência final.
 
 Telas desenhadas que ainda não existem (Cargos, Relatório de vendas, Busca geral, a tela única de
 Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos.
+
+## Parte 2: a tela Hoje (o que foi decidido na construção, 07/12/2026)
+Tudo vem do banco, montado no servidor por `painelDeHoje` (`packages/dominio/src/painel-hoje.ts`). Cada
+bloco só é lido se o cargo ativo tem a ação da matriz que **já protege aquele dado** na tela de origem; o
+bloco que o cargo não pode ver nem é consultado (volta nulo). Não há rota de API nova: a página é do
+servidor e chama o domínio.
+
+| Bloco | Ação da matriz | De onde vem a regra |
+|---|---|---|
+| Vendas, tíquete médio e gráfico (Hoje, Ontem, 7 dias) | `caixa.fechamentos_ver` | O movimento do dia em dinheiro já é desta ação (Fechamentos do caixa, Resumo do dia; decisões 0039 e 0041). O gerente tem; o supervisor, não. |
+| Período "Mês" e qualquer número do mês | `faturamento.ver` | Faturamento do mês é financeiro (decisão 0041): sócios, administrador e financeiro. O botão nem aparece; pedir pelo endereço é recusado e fica na auditoria. |
+| Pedidos (quantidade) | `pedidos.ver_todos` | Histórico de pedidos. O supervisor conta só os do salão, como no Histórico (RC-17). |
+| Tempo médio de preparo, "À venda X de Y", Cozinha agora | `producao.ver` | Tela Produção (o que está à venda é o `painelDeVenda`, RC-09). |
+| Caixas abertos | `caixa.fechamentos_ver` | Seção "Caixas abertos agora" dos Fechamentos. |
+| Quem está trabalhando | `usuarios.ver` | Funcionários. |
+| Autorização no "Precisa de você", com o valor (ex.: "Sangria de R$ 20,00") | `caixa.autorizar` | Autorizações: quem aprova precisa ver o valor e já o vê lá. |
+| A tela inteira | menu agrupado (sócios, administrador, gerente, supervisor) | Os outros cargos são recusados (auditoria `painel.hoje`). |
+
+1. **Vendas** = o valor dos itens enviados para a produção no período, pelo preço aplicado no envio (as
+   mesmas linhas que a conta do caixa soma), já sem os itens cancelados; **sem a taxa de serviço e antes de
+   descontos**. Pedido cancelado não conta. A hora da venda é a do envio, no fuso da loja
+   (`unidade.fuso_horario`, São Paulo). Tíquete médio = vendas ÷ pedidos, em centavos inteiros. A tela diz
+   isso numa linha embaixo dos números. *Hipótese a confirmar com o responsável:* se ele preferir "vendas"
+   como o recebido no caixa (pagamentos), troca-se só a consulta.
+2. **Comparação com o período anterior equivalente:** Hoje (até agora) contra o mesmo dia da semana passada
+   até a mesma hora; Ontem contra o mesmo dia da semana anterior; 7 dias contra os 7 dias antes; Mês (do dia
+   1 até agora) contra o mesmo trecho do mês passado. No gráfico de Hoje, as horas que ainda não chegaram
+   mostram só a barra da semana passada. Hoje e Ontem: por hora; 7 dias e Mês: por dia.
+3. **Tempo médio de preparo:** de cada envio à cozinha (ticket) até o último item dele ficar pronto (o
+   primeiro "Pronto" não desfeito), só dos tickets com tudo pronto.
+4. **"Precisa de você"**, cada item só para quem tem a ação da tela de destino, urgentes primeiro, até 3 de
+   cada tipo (o resto vira uma linha "Mais N"): fechamentos para conferir (`caixa.fechamentos_ver` e
+   `caixa.conferir` → Fechamentos do caixa), itens do estoque esgotados ou abaixo do mínimo de emergência e
+   o total para repor (`compras.gerenciar` → Compras do estoque), envelopes para recontar (só a quantidade,
+   nunca o valor: a recontagem é cega → Cofre), autorizações do caixa esperando (`caixa.autorizar` →
+   Autorizações; o botão diz "Aprovar" para quem aprova e "Ver" para os outros) e alertas urgentes ainda não
+   vistos (→ Todos os avisos; o da diferença do fechamento e o do pedido de autorização não se repetem).
+   Lista vazia: "Tudo em dia". Só o primeiro botão é o laranja.
+5. **Ações rápidas (só no celular):** só telas que já existem e que o cargo abre, no máximo 3: Pausar venda
+   (Horários de venda), Mandar comunicado, Novo pedido, Contar um caixa (Fechamentos). "Tirar item de
+   venda" do desenho não entrou: o "acabou" é só da cozinha (`producao.sensivel`).
+6. **Gráfico:** barras simples em CSS (sem biblioteca), com legenda, valor ao passar o mouse e uma tabela
+   para leitor de tela. Cores novas `--grafico-atual` (laranja da marca) e `--grafico-anterior` (cinza
+   quente) no `tema.css`, claro e escuro, com contraste de 3:1 ou mais sobre o cartão (teste).
+7. **Celular:** números em 2 colunas, "Precisa de você" em linhas com botão de 48 px, ações rápidas. O topo
+   não corta mais o cargo ("Sócio investid…"): no celular o nome da pessoa sai do topo (fica no botão da
+   conta) e a pílula do cargo fica inteira.
+8. **Dados fictícios:** `pnpm banco:semente` (`semente-cli.ts`) cria, só no desenvolvimento, vendas de hoje e
+   do mesmo dia da semana passada com tempos de preparo, um fechamento para conferir com o envelope, um
+   caixa aberto e o queijo abaixo do mínimo (`semente-movimento.ts`). Os testes automáticos usam só `semear`.
+   Os pedidos de exemplo ficam entregues e **sem fechar** (sem pagamento inventado; só o caixa marca Pago).
+   **Trava:** além do `NODE_ENV`, o movimento só roda em banco `..._teste` ou em banco de desenvolvimento
+   (`erp` ou `..._dev`) que tenha apenas os usuários fictícios da semente. A homologação e a produção também
+   usam o banco `erp`, mas têm gente de verdade: ali o comando avisa e não cria nada.
+9. **Desempenho:** as somas do período (totais e gráfico) saem numa consulta só, com os cancelamentos somados
+   uma vez por item; os blocos são lidos ao mesmo tempo; índice parcial novo (migração 0056).
+
+### Critério de aceite e evidência (parte 2)
+- **O supervisor não vê valores de vendas nem de caixa; vê só o valor da autorização que ele mesmo pode
+  aprovar** (a mesma linha que ele vê em Autorizações).
+- `packages/dominio/testes/painel-hoje.teste.ts` (PostgreSQL real): somas e comparação nos 4 períodos,
+  pedido e item cancelados fora, fuso de São Paulo (virada do dia e hora da venda), período sem venda,
+  caminho real (abrir, lançar, enviar, Pronto), pendências por cargo, o gerente sem o Mês (recusa na
+  auditoria), o supervisor (numa loja com vendas, fechamento com falta, caixa aberto e autorização
+  pendente) recebendo como único "R$" o da autorização que ele aprova, e os cargos de função recusados.
+- `packages/dominio/testes/semente-movimento.teste.ts`: a trava do movimento de exemplo.
+- Migração 0056 (índice parcial `pedido_rodada (enviada_em) WHERE estado = 'enviada'`, usado pelas
+  somas do período) aplicada, revertida e aplicada de novo.
+- `packages/interface/testes/situacoes.teste.ts`: contraste das cores do gráfico nos dois modos.
+- Testes de tela `hoje.spec.ts` (sócio investidor, sócio gerente, gerente, supervisor, celular e caixa),
+  `cascas.spec.ts`, `cargos.spec.ts`, `menu-agrupado.spec.ts`, `trilho.spec.ts`, `tela-cheia.spec.ts` e a
+  suíte inteira.
+- Fotos antes e depois da tela Hoje (computador 1440, tablet 1280 e celular 390; claro e escuro; sócio
+  investidor e gerente): `FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-do-layout.spec.ts -g "tela Hoje"`.
 
 ## Alternativas descartadas
 - **Manter os 8 aplicativos e só redesenhar cada tela:** não resolve o labirinto de quem usa tudo.

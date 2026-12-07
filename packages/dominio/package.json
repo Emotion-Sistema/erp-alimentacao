@@ -19,10 +19,11 @@
     "./producao": "./src/producao-comum.ts",
     "./estimativa": "./src/estimativa-comum.ts",
     "./caixa": "./src/caixa-comum.ts",
-    "./empresas": "./src/empresas-comum.ts"
+    "./empresas": "./src/empresas-comum.ts",
+    "./painel": "./src/painel-hoje-comum.ts"
   },
   "scripts": {
-    "semente": "tsx src/semente.ts",
+    "semente": "tsx src/semente-cli.ts",
     "tipos": "tsc -p ."
   },
   "dependencies": {

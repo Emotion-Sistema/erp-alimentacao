@@ -1,0 +1,158 @@
+/* ==========================================================================================
+ * Tela Hoje (decisão 0042, parte 2; modelo Painel). Igual às telas aprovadas da frente layout-gestao:
+ * `hoje-computador-v2`, `hoje-celular-v2` e `hoje-computador-escuro-v1`. Só variáveis do tema.
+ * Um só laranja forte: o primeiro botão do "Precisa de você". As barras usam --grafico-*.
+ * ========================================================================================== */
+.hoje { display: grid; gap: var(--espaco-4); }
+.hoje-so-leitor { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hoje-icone { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- Cabeça: data e período ---------- */
+.hoje__cabeca { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--espaco-3); }
+.casca .hoje__data { margin: 0; }
+.hoje__periodos { display: flex; gap: 2px; padding: 4px; border-radius: 12px; background: var(--cor-superficie); }
+.hoje__periodo {
+  display: inline-flex; align-items: center; justify-content: center; min-height: var(--alvo-controle); padding: 0 var(--espaco-4);
+  border-radius: 9px; color: var(--cor-texto-suave); font-size: 0.875rem; font-weight: var(--peso-forte); text-decoration: none; white-space: nowrap;
+}
+.hoje__periodo:hover { color: var(--cor-texto); background: var(--cor-superficie-forte); }
+.hoje__periodo[aria-current="page"] { background: var(--cor-cartao); color: var(--cor-texto); box-shadow: var(--sombra-cartao); }
+.hoje__periodo:focus-visible { outline: none; box-shadow: var(--anel-foco); }
+
+/* ---------- Números do período: um cartão, divisões finas ---------- */
+.hoje-numeros {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); margin: 0; padding: var(--espaco-2) 0; list-style: none;
+  background: var(--cor-cartao); border-radius: var(--raio-cartao); box-shadow: var(--sombra-cartao);
+}
+.hoje-numero { min-width: 0; padding: var(--espaco-2) var(--espaco-4); }
+.hoje-numero + .hoje-numero { border-left: 1px solid var(--cor-linha); }
+.hoje-numero__link { display: grid; gap: 6px; color: inherit; text-decoration: none; border-radius: var(--raio-controle); }
+.hoje-numero > .hoje-numero__rotulo { margin-bottom: 6px; }
+.hoje-numero__link:hover .hoje-numero__valor { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.hoje-numero__link:focus-visible { outline: none; box-shadow: var(--anel-foco); }
+.hoje-numero__rotulo { display: flex; align-items: center; gap: 6px; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.hoje-numero__rotulo .hoje-icone { width: 16px; height: 16px; }
+.hoje-numero__curto { display: none; }
+.hoje-numero__valor { display: block; font-size: 1.375rem; line-height: 1.15; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.hoje-numero > .hoje-numero__valor { margin-bottom: 6px; }
+.hoje-numero__comparacao { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 0.75rem; color: var(--cor-texto-suave); }
+.hoje-numero__comparacao .erp-situacao { font-size: 0.75rem; padding: 1px 8px; }
+.casca .hoje__nota { margin: calc(var(--espaco-2) * -1) 0 0; font-size: 0.75rem; color: var(--cor-texto-suave); }
+
+/* ---------- Blocos (cartões) ---------- */
+.hoje-bloco { min-width: 0; padding: var(--espaco-4) calc(var(--espaco-4) + 2px); background: var(--cor-cartao); border-radius: var(--raio-cartao); box-shadow: var(--sombra-cartao); }
+.casca .hoje-bloco__titulo {
+  display: flex; align-items: center; gap: var(--espaco-2); margin: 0 0 var(--espaco-2); padding-bottom: var(--espaco-3);
+  border-bottom: 1px solid var(--cor-linha); font-size: 1.0625rem;
+}
+.hoje-bloco__mais { margin-left: auto; font-size: 0.8125rem; font-weight: var(--peso-forte); color: var(--cor-texto-suave); }
+.hoje-bloco__mais:hover { color: var(--cor-texto); }
+
+.hoje__meio { display: grid; gap: var(--espaco-4); align-items: start; }
+.hoje__baixo { display: grid; gap: var(--espaco-4); align-items: start; }
+@media (min-width: 64rem) {
+  .hoje__meio { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .hoje__meio--sem-grafico { grid-template-columns: minmax(0, 1fr); }
+  .hoje__baixo { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+}
+
+/* ---------- Precisa de você ---------- */
+.hoje-precisa__conta {
+  display: inline-grid; place-items: center; min-width: 1.6em; height: 1.6em; padding: 0 6px; border-radius: 999px;
+  background: var(--cor-superficie); color: var(--cor-texto); font-size: 0.75rem;
+}
+.hoje-precisa__lista { margin: 0; padding: 0; list-style: none; }
+.hoje-precisa__item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--espaco-3); padding: var(--espaco-2) 0; }
+.hoje-precisa__item + .hoje-precisa__item { border-top: 1px solid var(--cor-linha); }
+.hoje-precisa__item .erp-situacao { font-size: 0.75rem; padding: 1px 8px; }
+.hoje-precisa__texto { font-size: 0.9375rem; overflow-wrap: anywhere; }
+.casca .hoje-precisa__botao { min-width: 6.5rem; }
+.hoje-precisa:not([data-todas]) .hoje-precisa__item[data-extra="sempre"] { display: none; }
+.hoje-precisa__todas {
+  display: block; width: 100%; min-height: var(--alvo-controle); margin-top: var(--espaco-1); border: 0; border-top: 1px solid var(--cor-linha);
+  background: transparent; color: var(--cor-texto); font: inherit; font-size: 0.875rem; font-weight: var(--peso-forte); cursor: pointer;
+}
+.hoje-precisa__todas:hover { background: var(--cor-superficie); }
+.hoje-precisa__todas--celular { display: none; }
+.hoje-precisa__vazio { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); margin: var(--espaco-2) 0 0; font-size: 0.875rem; color: var(--cor-texto-suave); }
+
+/* ---------- Ações rápidas (só no celular) ---------- */
+.hoje-acoes { display: none; }
+.hoje-acoes__lista { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--espaco-2); margin: 0; padding: 0; list-style: none; }
+.hoje-acoes__acao {
+  display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 5.25rem; height: 100%; padding: var(--espaco-2);
+  border-radius: 14px; background: var(--cor-cartao); box-shadow: var(--sombra-cartao); color: var(--cor-texto);
+  font-size: 0.875rem; font-weight: var(--peso-forte); line-height: 1.2; text-align: center; text-decoration: none;
+}
+.hoje-acoes__acao:hover { background: var(--cor-superficie); }
+.hoje-acoes__acao:focus-visible { outline: none; box-shadow: var(--anel-foco); }
+
+/* ---------- Gráfico ---------- */
+.hoje-grafico__legenda { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 var(--espaco-3); font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.hoje-grafico__chave { width: 10px; height: 10px; border-radius: 3px; }
+.hoje-grafico__chave + * { margin-right: var(--espaco-3); }
+.hoje-grafico__chave--atual { background: var(--grafico-atual); }
+.hoje-grafico__chave--anterior { background: var(--grafico-anterior); margin-left: var(--espaco-3); }
+.hoje-grafico__area { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr); grid-template-rows: auto 11rem auto; column-gap: var(--espaco-2); }
+.hoje-grafico__unidade { grid-column: 1; font-size: 0.6875rem; font-weight: var(--peso-forte); color: var(--cor-texto-suave); margin-bottom: 6px; }
+.hoje-grafico__eixo { grid-column: 1; grid-row: 2; position: relative; }
+.hoje-grafico__eixo > span { position: absolute; right: 0; transform: translateY(50%); font-size: 0.6875rem; color: var(--cor-texto-suave); font-variant-numeric: tabular-nums; }
+.hoje-grafico__plot { grid-column: 2; grid-row: 2; position: relative; display: flex; align-items: flex-end; border-bottom: 1px solid var(--cor-borda-suave); }
+.hoje-grafico__linha { position: absolute; left: 0; right: 0; height: 1px; background: var(--cor-linha); }
+.hoje-grafico__grupo { position: relative; flex: 1 1 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
+.hoje-grafico__grupo:hover { background: color-mix(in srgb, var(--cor-texto) 4%, transparent); }
+.hoje-grafico__barra { width: clamp(3px, 30%, 14px); border-radius: 4px 4px 0 0; }
+.hoje-grafico__barra--atual { background: var(--grafico-atual); }
+.hoje-grafico__barra--anterior { background: var(--grafico-anterior); }
+.hoje-grafico__rotulos { grid-column: 2; grid-row: 3; display: flex; padding-top: 6px; }
+.hoje-grafico__rotulos > span { flex: 1 1 0; min-width: 0; text-align: center; font-size: 0.6875rem; color: var(--cor-texto-suave); white-space: nowrap; }
+.casca .hoje-grafico__rodape { margin: var(--espaco-3) 0 0; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+
+/* ---------- Linhas (cozinha, caixas) e equipe ---------- */
+.hoje-linhas { margin: 0; padding: 0; list-style: none; }
+.hoje-linha { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--espaco-3); min-height: 3.25rem; padding: var(--espaco-2) 0; }
+.hoje-linha + .hoje-linha { border-top: 1px solid var(--cor-linha); }
+.hoje-linha .hoje-icone { color: var(--cor-texto-suave); }
+.hoje-linha__nome { display: grid; font-weight: var(--peso-forte); font-size: 0.9375rem; min-width: 0; overflow-wrap: anywhere; }
+.hoje-linha__nome small, .hoje-pessoa__nome small { font-weight: 400; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.hoje-linha__apoio { font-size: 0.875rem; color: var(--cor-texto-suave); white-space: nowrap; }
+.hoje-linha__fim { font-weight: var(--peso-forte); font-size: 0.9375rem; white-space: nowrap; text-align: right; }
+.hoje-linha__fim .erp-situacao { font-size: 0.75rem; padding: 1px 8px; }
+.hoje-equipe { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: var(--espaco-3) var(--espaco-4); margin: var(--espaco-2) 0 0; padding: 0; list-style: none; }
+.hoje-pessoa { display: flex; align-items: center; gap: var(--espaco-3); min-width: 0; }
+.hoje-pessoa__inicial {
+  display: grid; place-items: center; flex: none; width: 2.25rem; height: 2.25rem; border-radius: 50%;
+  background: var(--cor-superficie); color: var(--cor-texto); font-size: 0.8125rem; font-weight: var(--peso-forte);
+}
+.hoje-pessoa__nome { display: grid; min-width: 0; font-weight: var(--peso-forte); font-size: 0.9375rem; overflow-wrap: anywhere; }
+
+/* ---------- Celular (até 640 px): números em 2 colunas, cartões, botões grandes, ações rápidas ---------- */
+@media (max-width: 40rem) {
+  .hoje { gap: var(--espaco-4); }
+  .hoje__cabeca { align-items: stretch; }
+  .hoje__periodos { width: 100%; }
+  .hoje__periodo { flex: 1; padding: 0 var(--espaco-2); min-height: var(--alvo-toque); }
+  .hoje-numeros { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: var(--espaco-1) var(--espaco-3); }
+  .hoje-numero { padding: var(--espaco-3) var(--espaco-2); }
+  .hoje-numero + .hoje-numero { border-left: 0; }
+  .hoje-numero:nth-child(even) { border-left: 1px solid var(--cor-linha); padding-left: var(--espaco-3); }
+  .hoje-numero:nth-child(n + 3) { border-top: 1px solid var(--cor-linha); }
+  /* O último sozinho na linha (À venda) ocupa as duas colunas. */
+  .hoje-numero:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .hoje-numero__valor { font-size: 1.25rem; }
+  .hoje-numero__longo { display: none; }
+  .hoje-numero__curto { display: inline; }
+  .hoje-precisa:not([data-todas]) .hoje-precisa__item[data-extra="celular"] { display: none; }
+  .hoje-precisa__todas--celular { display: block; }
+  /* Linhas compactas, como a tela aprovada (hoje-celular-v2): selo, texto e o botão de 48 px à direita. */
+  .hoje-precisa__item { gap: var(--espaco-2); }
+  .hoje-precisa__texto { font-size: 0.875rem; }
+  .casca .hoje-precisa__botao { min-width: 5.5rem; min-height: var(--alvo-toque); padding: 0 var(--espaco-3); }
+  .hoje-acoes { display: block; }
+  .hoje-grafico__area { grid-template-columns: 2.25rem minmax(0, 1fr); grid-template-rows: auto 9rem auto; }
+  .hoje-linha { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .hoje-linha__apoio { grid-column: 2; grid-row: 2; }
+  .hoje-linha .hoje-icone { grid-row: 1 / span 2; }
+  .hoje-linha__fim { grid-column: 3; grid-row: 1 / span 2; }
+  .hoje-equipe { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
