@@ -461,6 +461,185 @@ export function compararVersoes(antes: VersaoDaFicha, depois: VersaoDaFicha): Mu
   return m;
 }
 
+// ---------------------------------------------------------------- revisar antes de salvar (decisão 0042, parte 5)
+
+/** O que conta numa receita para dizer se ela mudou (autor, data, número e motivo não contam). */
+export type ReceitaParaComparar = Pick<
+  VersaoDaFicha,
+  "rende" | "porcaoQuantidade" | "porcaoUnidade" | "tempoMin" | "validadeDias" | "etapas" | "equipamentos" | "observacoes" | "itens" | "pendencias"
+>;
+
+/** As partes da revisão, na ordem da tela; cada uma tem o seu "Alterar". */
+export const PARTES_DA_FICHA = ["itens", "rendimento", "preparo", "pendencias", "observacoes"] as const;
+export type ParteDaFicha = (typeof PARTES_DA_FICHA)[number];
+export type LinhaDaDiferenca = { tipo: "entrou" | "saiu" | "mudou"; texto: string };
+export type DiferencaDaFicha = {
+  /** Nada que a receita guarda mudou: a tela avisa e não grava. */
+  nadaMudou: boolean;
+  /** Só as partes que mudaram, na ordem de `PARTES_DA_FICHA`, cada uma só com as linhas que mudaram. */
+  partes: { parte: ParteDaFicha; linhas: LinhaDaDiferenca[] }[];
+  /** Itens que ficaram iguais ("Pão: 1 un"), para o "N itens sem mudança" recolhido. */
+  itensSemMudanca: string[];
+};
+
+/** "20.50" -> "20,5"; "1500" -> "1500" (exato, até 4 casas, sem float). */
+const decimalNaTela = (q: string) => Fracao.decimal(q).texto(4).replace(".", ",");
+const quantidadeNaTela = (q: string | null, unidade: string) => (q === null ? "sem quantidade" : `${decimalNaTela(q)} ${unidade}`);
+const mesmoDecimal = (a: string | null, b: string | null) => (a === null || b === null ? a === b : Fracao.decimal(a).texto(4) === Fracao.decimal(b).texto(4));
+const ouNada = (t: string | null | undefined) => (t ?? "").trim();
+
+/**
+ * O que mudou da receita gravada (`antes`) para a editada (`depois`), por parte, em frases curtas:
+ * "Hambúrguer: 120 g, era 100 g". `rendeEm` é a unidade do rendimento do preparo (nulo = porções).
+ * `nome` só para o preparo, que tem nome próprio. Sem `antes` (ficha sem receita), tudo entra.
+ */
+export function diferencaDaFicha(
+  antes: ReceitaParaComparar | null,
+  depois: ReceitaParaComparar,
+  opcoes: { rendeEm: UnidadeDaFicha | null; nome?: { antes: string; depois: string } },
+): DiferencaDaFicha {
+  const vazia: ReceitaParaComparar = { rende: null, porcaoQuantidade: null, porcaoUnidade: null, tempoMin: null, validadeDias: null, etapas: [], equipamentos: [], observacoes: null, itens: [], pendencias: [] };
+  const a = antes ?? vazia;
+  const linhas: Record<ParteDaFicha, LinhaDaDiferenca[]> = { itens: [], rendimento: [], preparo: [], pendencias: [], observacoes: [] };
+  const iguais: string[] = [];
+
+  // Itens: o mesmo ingrediente (ou preparo) é a mesma linha, esteja onde estiver.
+  const ia = new Map(a.itens.map((i) => [chaveDoItem(i), i]));
+  const id = new Map(depois.itens.map((i) => [chaveDoItem(i), i]));
+  for (const i of depois.itens) {
+    const x = ia.get(chaveDoItem(i));
+    const opc = i.opcional ? ", opcional" : "";
+    if (!x) {
+      linhas.itens.push({ tipo: "entrou", texto: `${i.nome}: ${quantidadeNaTela(i.quantidade, i.unidade)}${opc}` });
+      continue;
+    }
+    const antesDeMudar = linhas.itens.length;
+    if (!mesmoDecimal(x.quantidade, i.quantidade))
+      linhas.itens.push({ tipo: "mudou", texto: `${i.nome}: ${quantidadeNaTela(i.quantidade, i.unidade)}, era ${quantidadeNaTela(x.quantidade, x.unidade)}` });
+    if (x.opcional !== i.opcional) linhas.itens.push({ tipo: "mudou", texto: `${i.nome}: ${i.opcional ? "passou a ser opcional" : "deixou de ser opcional"}` });
+    if (ouNada(x.medidaCaseira) !== ouNada(i.medidaCaseira))
+      linhas.itens.push({
+        tipo: "mudou",
+        texto: i.medidaCaseira ? `${i.nome}: medida caseira "${i.medidaCaseira}", era ${x.medidaCaseira ? `"${x.medidaCaseira}"` : "sem medida"}` : `${i.nome}: sem medida caseira, era "${x.medidaCaseira}"`,
+      });
+    if (ouNada(x.observacao) !== ouNada(i.observacao)) linhas.itens.push({ tipo: "mudou", texto: `${i.nome}: observação do item mudou` });
+    if (linhas.itens.length === antesDeMudar) iguais.push(`${i.nome}: ${quantidadeNaTela(i.quantidade, i.unidade)}${opc}`);
+  }
+  for (const x of a.itens) if (!id.has(chaveDoItem(x))) linhas.itens.push({ tipo: "saiu", texto: `${x.nome}: ${quantidadeNaTela(x.quantidade, x.unidade)}` });
+  const ordemA = a.itens.map(chaveDoItem).filter((k) => id.has(k));
+  const ordemD = depois.itens.map(chaveDoItem).filter((k) => ia.has(k));
+  if (ordemA.join("|") !== ordemD.join("|")) linhas.itens.push({ tipo: "mudou", texto: "A ordem dos itens mudou" });
+
+  // Nome (preparo), rendimento, porção, tempo e validade.
+  const campo = (rotulo: string, va: string | null, vd: string | null) => {
+    if (va === vd) return;
+    linhas.rendimento.push({ tipo: "mudou", texto: `${rotulo}: ${vd ?? "sem valor"}, era ${va ?? "sem valor"}` });
+  };
+  if (opcoes.nome && opcoes.nome.antes !== opcoes.nome.depois) campo("Nome", opcoes.nome.antes, opcoes.nome.depois);
+  const rende = (v: string | null) => {
+    if (v === null) return null;
+    if (opcoes.rendeEm) return `${decimalNaTela(v)} ${opcoes.rendeEm}`;
+    return `${decimalNaTela(v)} ${Fracao.decimal(v).n === Fracao.decimal(v).d ? "porção" : "porções"}`;
+  };
+  if (!mesmoDecimal(a.rende, depois.rende)) campo("Rende", rende(a.rende), rende(depois.rende));
+  const porcao = (q: string | null, u: string | null) => (q === null ? null : `${decimalNaTela(q)} ${u ?? ""}`.trim());
+  if (!mesmoDecimal(a.porcaoQuantidade, depois.porcaoQuantidade) || (a.porcaoQuantidade !== null && a.porcaoUnidade !== depois.porcaoUnidade))
+    campo("Porção", porcao(a.porcaoQuantidade, a.porcaoUnidade), porcao(depois.porcaoQuantidade, depois.porcaoUnidade));
+  campo("Tempo de preparo", a.tempoMin === null ? null : `${a.tempoMin} min`, depois.tempoMin === null ? null : `${depois.tempoMin} min`);
+  const dias = (n: number | null) => (n === null ? null : `${n} ${n === 1 ? "dia" : "dias"}`);
+  campo("Validade", dias(a.validadeDias), dias(depois.validadeDias));
+
+  // Modo de preparo (etapa por posição) e equipamentos.
+  const etapaNaTela = (e: Etapa) => `${e.texto}${e.minutos === null ? "" : ` (${e.minutos} min)`}`;
+  for (let k = 0; k < Math.max(a.etapas.length, depois.etapas.length); k++) {
+    const ea = a.etapas[k];
+    const ed = depois.etapas[k];
+    if (ea && !ed) linhas.preparo.push({ tipo: "saiu", texto: `Etapa ${k + 1}: ${etapaNaTela(ea)}` });
+    else if (!ea && ed) linhas.preparo.push({ tipo: "entrou", texto: `Etapa ${k + 1}: ${etapaNaTela(ed)}` });
+    else if (ea && ed && ea.texto !== ed.texto) linhas.preparo.push({ tipo: "mudou", texto: `Etapa ${k + 1}: ${etapaNaTela(ed)}` });
+    else if (ea && ed && ea.minutos !== ed.minutos)
+      linhas.preparo.push({ tipo: "mudou", texto: `Etapa ${k + 1}: ${ed.minutos === null ? "sem minutos" : `${ed.minutos} min`}, era ${ea.minutos === null ? "sem minutos" : `${ea.minutos} min`}` });
+  }
+  const qa = new Set(a.equipamentos);
+  const qd = new Set(depois.equipamentos);
+  for (const e of depois.equipamentos) if (!qa.has(e)) linhas.preparo.push({ tipo: "entrou", texto: `Equipamento: ${e}` });
+  for (const e of a.equipamentos) if (!qd.has(e)) linhas.preparo.push({ tipo: "saiu", texto: `Equipamento: ${e}` });
+  if (
+    a.equipamentos.filter((e) => qd.has(e)).join("|") !== depois.equipamentos.filter((e) => qa.has(e)).join("|")
+  )
+    linhas.preparo.push({ tipo: "mudou", texto: "A ordem dos equipamentos mudou" });
+
+  // Pendências anotadas.
+  const pa = new Set(a.pendencias);
+  const pd = new Set(depois.pendencias);
+  for (const p of depois.pendencias) if (!pa.has(p)) linhas.pendencias.push({ tipo: "entrou", texto: `Pendência anotada: ${p}` });
+  for (const p of a.pendencias) if (!pd.has(p)) linhas.pendencias.push({ tipo: "saiu", texto: `Pendência resolvida: ${p}` });
+
+  // Observações.
+  const oa = ouNada(a.observacoes);
+  const od = ouNada(depois.observacoes);
+  if (oa !== od) linhas.observacoes.push(od ? { tipo: oa ? "mudou" : "entrou", texto: od } : { tipo: "saiu", texto: "Observações apagadas" });
+
+  const partes = PARTES_DA_FICHA.filter((p) => linhas[p].length > 0).map((parte) => ({ parte, linhas: linhas[parte] }));
+  return { nadaMudou: partes.length === 0, partes, itensSemMudanca: iguais };
+}
+
+// ---------------------------------------------------------------- visões da lista de fichas (decisão 0042, parte 5)
+
+/**
+ * Visões da lista de fichas, todas com dado que já existe:
+ * - todas;
+ * - pendentes: incompletas (pendência) e, para quem vê custo, sem custo ou com custo parcial;
+ * - acima_do_limite (só quem vê custo): custo passou do "Limite do alerta" (Fichas › Custos) na loja ou no delivery;
+ * - alergenicos: alergênicos em conferência;
+ * - fora_de_uso: desativadas ou fora do cardápio.
+ * As visões de trabalho (pendentes, acima do limite, alergênicos) só olham as fichas em uso.
+ */
+export const VISOES_DE_FICHAS = ["todas", "pendentes", "acima_do_limite", "alergenicos", "fora_de_uso"] as const;
+export type VisaoDeFichas = (typeof VISOES_DE_FICHAS)[number];
+
+/** O que a visão olha de cada ficha (o resumo do painel). */
+export type FichaParaVisao = {
+  ativo: boolean;
+  foraDoCardapio: boolean;
+  completa: boolean;
+  custoCentavos: number | null;
+  custoParcial: boolean;
+  custoPbLoja: number | null;
+  custoPbDelivery: number | null;
+  alergenicos: { situacao: "conferido" | "em_conferencia" };
+};
+
+export const fichaForaDeUso = (f: Pick<FichaParaVisao, "ativo" | "foraDoCardapio">) => !f.ativo || f.foraDoCardapio;
+
+/** As visões que a pessoa vê: sem `custos.ver`, nada que dependa do custo. */
+export const visoesDeFichas = (podeVerCusto: boolean): VisaoDeFichas[] => VISOES_DE_FICHAS.filter((v) => podeVerCusto || v !== "acima_do_limite");
+
+export function nomeDaVisaoDeFichas(v: VisaoDeFichas, podeVerCusto: boolean): string {
+  if (v === "pendentes") return podeVerCusto ? "Sem custo ou incompletas" : "Incompletas";
+  return { todas: "Todas", acima_do_limite: "Custo acima do limite", alergenicos: "Alergênicos em conferência", fora_de_uso: "Desativadas ou fora do cardápio" }[v];
+}
+
+/** Custo passou do limite na loja ou no delivery (nulo não passa). */
+export const custoAcimaDoLimite = (f: Pick<FichaParaVisao, "custoPbLoja" | "custoPbDelivery">, limiteCustoPb: number) =>
+  (f.custoPbLoja !== null && f.custoPbLoja > limiteCustoPb) || (f.custoPbDelivery !== null && f.custoPbDelivery > limiteCustoPb);
+
+export function fichaNaVisao(f: FichaParaVisao, v: VisaoDeFichas, limiteCustoPb: number, podeVerCusto: boolean): boolean {
+  if (v === "todas") return true;
+  if (v === "fora_de_uso") return fichaForaDeUso(f);
+  if (fichaForaDeUso(f)) return false;
+  if (v === "pendentes") return !f.completa || (podeVerCusto && (f.custoCentavos === null || f.custoParcial));
+  if (v === "acima_do_limite") return podeVerCusto && custoAcimaDoLimite(f, limiteCustoPb);
+  return f.alergenicos.situacao === "em_conferencia";
+}
+
+/** Quantas fichas em cada visão (as que a pessoa vê). */
+export function contarVisoesDeFichas(fichas: readonly FichaParaVisao[], limiteCustoPb: number, podeVerCusto: boolean): Partial<Record<VisaoDeFichas, number>> {
+  const saida: Partial<Record<VisaoDeFichas, number>> = {};
+  for (const v of visoesDeFichas(podeVerCusto)) saida[v] = fichas.filter((f) => fichaNaVisao(f, v, limiteCustoPb, podeVerCusto)).length;
+  return saida;
+}
+
 // ---------------------------------------------------------------- alergênicos (S1; decisão 0026)
 
 /**

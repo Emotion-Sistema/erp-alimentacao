@@ -120,6 +120,7 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/producao/voltou", acao: "producao.sensivel", chamar: (c) => r.marcarProdutoVoltou(req("/api/producao/voltou", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/fichas", acao: "cadastros.ver", chamar: (c) => r.verPainelDeFichas(req("/api/fichas", "GET", c)) },
   { metodo: "POST", caminho: "/api/fichas", acao: "cadastros.gerenciar", chamar: (c) => r.gravarFicha(req("/api/fichas", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/fichas/previa", acao: "cadastros.gerenciar", chamar: (c) => r.verPreviaDaFicha(req("/api/fichas/previa", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/fichas/[id]", acao: "cadastros.ver", chamar: (c) => r.verUmaFicha(req(`/api/fichas/${INEXISTENTE}`, "GET", c), { id: INEXISTENTE }) },
   { metodo: "GET", caminho: "/api/fichas/versao/[id]", acao: "cadastros.ver", chamar: (c) => r.verUmaVersaoDaFicha(req(`/api/fichas/versao/${INEXISTENTE}`, "GET", c), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/fichas/importar", acao: "cadastros.gerenciar", chamar: (c) => r.importarFichasDaPlanilha(req("/api/fichas/importar", "POST", c, {})) },

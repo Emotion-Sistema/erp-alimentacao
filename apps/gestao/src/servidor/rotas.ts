@@ -49,6 +49,7 @@ import {
   verFicha,
   verVersaoDaFicha,
   salvarFicha,
+  previaDaFicha,
   salvarCustoDeReferencia,
   salvarLimiteDeCusto,
   listarAlergenicos,
@@ -554,6 +555,8 @@ export const verPainelDeFichas = seguro(async (req) => json(await painelDeFichas
 export const verUmaFicha = seguroComId(async (req, p) => json(await verFicha(obterBanco(), await ator(req), p.id)));
 export const verUmaVersaoDaFicha = seguroComId(async (req, p) => json(await verVersaoDaFicha(obterBanco(), await ator(req), p.id)));
 export const gravarFicha = seguro(async (req) => json(await salvarFicha(obterBanco(), await ator(req), await corpoJson(req))));
+// Revisar antes de salvar (decisão 0042, parte 5): a mesma conta da gravação, sem gravar.
+export const verPreviaDaFicha = seguro(async (req) => json(await previaDaFicha(obterBanco(), await ator(req), await corpoJson(req))));
 export const gravarCustoDeReferencia = seguro(async (req) => json(await salvarCustoDeReferencia(obterBanco(), await ator(req), await corpoJson(req))));
 export const gravarLimiteDeCusto = seguro(async (req) => json(await salvarLimiteDeCusto(obterBanco(), await ator(req), await corpoJson(req))));
 
