@@ -15,7 +15,7 @@ import { Aviso, Botao, Faixa, Icone } from "@erp/interface";
 import { Campo, Grupo, Marcador, Selecao } from "../../Campo";
 import { TIPOS_DE_EMBALAGEM } from "../auxiliares";
 import { nomeDoModeloParaMostrar, ordenarTipos, problemaDoRascunho, procurarIgual, siglaDaUnidade, tamanhoNormalizado, type ModeloDeEmbalagem, type Rascunho } from "./contas";
-import { CartaoDoModelo } from "./CartaoDoModelo";
+import { CartaoDoModelo, type UsoDoModelo } from "./CartaoDoModelo";
 import type { Catalogo } from "./usarCatalogo";
 import { T } from "./textos";
 
@@ -28,11 +28,14 @@ export type InicioDoPainel = { modelo?: ModeloDeEmbalagem | null; inicial?: Part
 export function PainelDoModelo({
   catalogo,
   inicio,
+  uso,
   aoSalvo,
   aoFechar,
 }: {
   catalogo: Pick<Catalogo, "modelos" | "fornecedores" | "unidades" | "salvarModelo">;
   inicio: InicioDoPainel;
+  /** Ingredientes que usam o modelo (só na aba Embalagens; no bloco do ingrediente não vem). */
+  uso?: UsoDoModelo;
   /** Depois de gravar: o modelo como o servidor devolveu e se foi criado agora. */
   aoSalvo: (m: ModeloDeEmbalagem, criado: boolean) => void;
   aoFechar: () => void;
@@ -216,6 +219,19 @@ export function PainelDoModelo({
             onChange={(e) => setFornecedorId(e.target.value)}
             opcoes={opcoesFornecedor}
           />
+          {modelo && uso && uso.length > 0 && (
+            <section className="emb-painel__uso" aria-label={T.cartao.usadaEmRotulo(nomeDoModeloParaMostrar(modelo))}>
+              <p className="emb-painel__rotulo">{T.cartao.usadaEm(uso.length)}</p>
+              <ul className="cad-lista-curta">
+                {uso.map((u) => (
+                  <li key={u.nome}>
+                    {u.nome}
+                    {!u.ativo && <span className="emb-uso__inativo"> {T.cartao.ingredienteDesativado}</span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {modelo && (
             <Marcador rotulo={T.painel.ativa.rotulo} explicacao={T.painel.ativa.explicacao} exemplo={T.painel.ativa.exemplo} checked={ativo} onChange={(e) => setAtivo(e.target.checked)} />
           )}
@@ -256,12 +272,13 @@ export function PainelDoModelo({
             )}
             {!problema && !igual.ativa && !igual.desativada && igual.geral && nomeDoFornecedor && <Faixa tipo="info">{T.painel.geral(nomePrevia, nomeDoFornecedor)}</Faixa>}
           </div>
+          {/* Como o rodapé da gaveta da lista padrão: Cancelar e, por último, o Salvar (o botão forte). */}
           <div className="emb-painel__botoes">
-            <Botao type="submit" disabled={gravando || bloqueado}>
-              {gravando ? T.painel.salvando : modelo ? T.painel.salvar : T.painel.criar}
-            </Botao>
             <Botao variante="secundario" onClick={aoFechar}>
               {T.painel.cancelar}
+            </Botao>
+            <Botao type="submit" disabled={gravando || bloqueado}>
+              {gravando ? T.painel.salvando : modelo ? T.painel.salvar : T.painel.criar}
             </Botao>
           </div>
         </footer>

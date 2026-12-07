@@ -25,13 +25,12 @@ const TELAS = [
   { id: "ingredientes", caminho: "/cadastros", abrir: "Editar Farinha de trigo", espera: "Ovo" },
   { id: "adicionais", caminho: "/cadastros/adicionais", abrir: "Editar Turbine seu lanche", espera: "Ponto da carne" },
   { id: "categorias", caminho: "/cadastros/categorias", abrir: "Editar Almoço", espera: "Cafeteria" },
-  { id: "embalagens", caminho: "/cadastros/embalagens", abrir: "Editar Saco 25 kg", espera: "Embalagens" },
+  { id: "embalagens", caminho: "/cadastros/embalagens", abrir: "Editar Saco 25 kg", espera: "Saco 25 kg" },
   { id: "fornecedores", caminho: "/cadastros/fornecedores", abrir: "Editar Atacado Exemplo (fictício)", espera: "Atacado Exemplo (fictício)" },
 ] as const;
 
 async function foto(page: Page, pasta: string, nome: string, inteira = true) {
-  await page.waitForLoadState("networkidle");
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(600);
   await page.screenshot({ path: join(pasta, `${nome}.png`), fullPage: inteira });
 }
 
@@ -47,15 +46,11 @@ test("cadastros: lista e cadastro aberto, mais a importação", async ({ page })
       for (const tela of TELAS) {
         await page.goto(tela.caminho);
         await expect(page.getByTestId("cargo-ativo")).toBeVisible();
-        await page.waitForLoadState("networkidle");
         await expect(page.getByText(tela.espera).first()).toBeAttached();
         await foto(page, pasta, `${tela.id}-lista-${tema}`);
         const botao = page.getByRole("button", { name: tela.abrir, exact: true }).first();
-        // No celular antigo das embalagens os corredores começam fechados: abre o dos sacos.
-        if (!(await botao.isVisible())) {
-          const corredor = page.getByRole("button", { name: /^Sacos/ });
-          if (await corredor.count()) await corredor.first().click();
-        }
+        // No celular antigo das embalagens os corredores começam fechados: a busca abre o que tem resultado.
+        if (tela.id === "embalagens") await page.getByLabel("Procurar embalagem").fill("saco 25");
         await botao.waitFor({ state: "visible" });
         await botao.click();
         // Antes: janela, painel ou o formulário na própria página. Agora: a gaveta.
