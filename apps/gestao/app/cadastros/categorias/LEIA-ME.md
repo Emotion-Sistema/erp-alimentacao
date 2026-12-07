@@ -6,7 +6,6 @@ O guia completo (regra, mapa dos arquivos, contratos da API, testes) está em
 | Arquivo | Faz |
 |---|---|
 | `page.tsx` | Página (servidor): confere `cadastros.ver` e passa `podeGerenciar` (`cadastros.gerenciar`). |
-| `ListaDeCategorias.tsx` | Lista (ativas e desativadas), nova, editar, desativar com "Desfazer". |
-| `CartaoDaCategoria.tsx` | Um cartão: posição no cardápio (1ª, 2ª...), nome, descrição, situação agora e o horário da categoria (`GradeDeVenda`). |
-| `JanelaDaCategoria.tsx` | Janela de nova ou editar (nome, descrição, posição na lista com `../PosicaoNaLista.tsx`). |
+| `ListaDeCategorias.tsx` | Lista padrão (decisão 0042, parte 11a): visões Todas, No cardápio e Desativadas, busca sem acento, Colunas, ordem do cardápio, situação agora, o interruptor "Ativa" (desativar e reativar com "Desfazer") e, no celular, cartões e o "+". |
+| `JanelaDaCategoria.tsx` | Gaveta: aba Dados (nome, descrição, posição no cardápio com `../PosicaoNaLista.tsx`) e aba Horário (a grade de 7 dias por canal, `GradeDeVenda`, que grava pelo botão dela). Quem só vê abre para ler. |
 | `textos.ts` | Textos desta tela. |
