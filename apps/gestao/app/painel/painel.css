@@ -10,10 +10,10 @@
 
 /* ---------- Cabeça: título, intervalo, botões; período e comparação ---------- */
 .pn__cabeca { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--espaco-3); }
-.pn__titulo { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--espaco-1) var(--espaco-3); min-width: 0; }
-.casca .pn__titulo h1 { margin: 0; }
-.pn__intervalo { font-size: 0.9375rem; color: var(--cor-texto-suave); font-variant-numeric: tabular-nums; }
-.casca .pn__titulo .hor-tela__intro { flex-basis: 100%; margin: 0; }
+.pn__titulo { display: block; min-width: 0; }
+.casca .pn__titulo h1 { display: inline; margin: 0 var(--espaco-3) 0 0; }
+.pn__intervalo { display: inline-block; font-size: 0.9375rem; color: var(--cor-texto-suave); font-variant-numeric: tabular-nums; }
+.casca .pn__titulo .hor-tela__intro { display: block; margin: var(--espaco-1) 0 0; }
 .pn__botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
 .pn__filtros { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-3); }
 .pn-comparar { display: inline-flex; align-items: center; gap: var(--espaco-2); font-size: 0.875rem; font-weight: var(--peso-forte); }
@@ -144,6 +144,12 @@
   .pn-linha__area { grid-template-columns: 3.5rem minmax(0, 1fr); grid-template-rows: 9rem auto; }
   .pn-bloco__mais { min-height: var(--alvo-toque); }
   .pn-tabela { font-size: 0.875rem; }
+  /* Tabela que vira cartões no celular: cada linha um bloco, cada célula "rótulo ... valor". */
+  .pn-tabela--cartoes thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pn-tabela--cartoes tr { display: grid; padding: var(--espaco-2) 0; border-bottom: 1px solid var(--cor-linha); }
+  .pn-tabela--cartoes tfoot tr { padding: var(--espaco-2); border-radius: var(--raio-controle); background: var(--cor-superficie); border-bottom: 0; }
+  .pn-tabela--cartoes th, .pn-tabela--cartoes td { display: flex; justify-content: space-between; gap: var(--espaco-3); padding: 2px 0; border: 0; background: transparent; text-align: right; }
+  .pn-tabela--cartoes td::before { content: attr(data-rotulo); color: var(--cor-texto-suave); font-weight: 400; text-align: left; }
 }
 
 /* ---------- Impressão: só o conteúdo, sem menu nem botões ---------- */

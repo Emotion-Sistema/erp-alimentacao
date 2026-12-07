@@ -198,7 +198,7 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
           <p className="hor-vazio">Sem vendas neste período.</p>
         ) : (
           <div className="pn-tabela__rolagem">
-            <table className="pn-tabela" data-testid="tabela-canais">
+            <table className="pn-tabela pn-tabela--cartoes" data-testid="tabela-canais">
               <thead>
                 <tr>
                   <th scope="col">Canal</th>
@@ -212,22 +212,22 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
                 {r.canais.map((c) => (
                   <tr key={c.canal} data-canal={c.canal}>
                     <th scope="row">{c.nome}</th>
-                    <td>{numero(c.pedidos)}</td>
-                    <td>
+                    <td data-rotulo="Pedidos">{numero(c.pedidos)}</td>
+                    <td data-rotulo="Vendas">
                       <strong>{reais(c.valorCentavos)}</strong>
                     </td>
-                    <td>{textoDecimos(c.participacaoDecimos)}</td>
-                    <td>{reais(c.ticketCentavos)}</td>
+                    <td data-rotulo="Participação">{textoDecimos(c.participacaoDecimos)}</td>
+                    <td data-rotulo="Tíquete médio">{reais(c.ticketCentavos)}</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr>
                   <th scope="row">Total</th>
-                  <td>{numero(r.pedidos.atual)}</td>
-                  <td>{reais(r.vendasCentavos.atual)}</td>
-                  <td>100,0%</td>
-                  <td>{reais(r.ticketCentavos.atual)}</td>
+                  <td data-rotulo="Pedidos">{numero(r.pedidos.atual)}</td>
+                  <td data-rotulo="Vendas">{reais(r.vendasCentavos.atual)}</td>
+                  <td data-rotulo="Participação">100,0%</td>
+                  <td data-rotulo="Tíquete médio">{reais(r.ticketCentavos.atual)}</td>
                 </tr>
               </tfoot>
             </table>

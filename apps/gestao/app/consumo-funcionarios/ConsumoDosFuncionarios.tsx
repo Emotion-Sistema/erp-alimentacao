@@ -141,7 +141,7 @@ export function ConsumoDosFuncionarios() {
       {linhas && linhas.length > 0 && (
         <BlocoDoPainel id="tabela" titulo="Por funcionário">
           <div className="pn-tabela__rolagem">
-            <table className="pn-tabela" data-testid="consumo">
+            <table className="pn-tabela pn-tabela--cartoes" data-testid="consumo">
               <thead>
                 <tr>
                   <th scope="col">Funcionário</th>
@@ -157,24 +157,24 @@ export function ConsumoDosFuncionarios() {
                 {linhas.map((x) => (
                   <tr key={x.funcionarioId}>
                     <th scope="row">{x.nome}</th>
-                    <td>{x.compras}</td>
-                    <td>{reais(x.consumoCentavos)}</td>
-                    <td>{reais(x.descontoCentavos)}</td>
-                    <td>{reais(x.naContaCentavos)}</td>
-                    <td>{reais(x.quitadoCentavos)}</td>
-                    <td>{reais(x.saldoCentavos)}</td>
+                    <td data-rotulo="Compras">{x.compras}</td>
+                    <td data-rotulo="Consumo">{reais(x.consumoCentavos)}</td>
+                    <td data-rotulo="Desconto">{reais(x.descontoCentavos)}</td>
+                    <td data-rotulo="Na conta">{reais(x.naContaCentavos)}</td>
+                    <td data-rotulo="Pagou da conta">{reais(x.quitadoCentavos)}</td>
+                    <td data-rotulo="Deve hoje">{reais(x.saldoCentavos)}</td>
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr>
                   <th scope="row">Total</th>
-                  <td>{soma(linhas, (x) => x.compras)}</td>
-                  <td>{reais(soma(linhas, (x) => x.consumoCentavos))}</td>
-                  <td>{reais(soma(linhas, (x) => x.descontoCentavos))}</td>
-                  <td>{reais(soma(linhas, (x) => x.naContaCentavos))}</td>
-                  <td>{reais(soma(linhas, (x) => x.quitadoCentavos))}</td>
-                  <td>{reais(soma(linhas, (x) => x.saldoCentavos))}</td>
+                  <td data-rotulo="Compras">{soma(linhas, (x) => x.compras)}</td>
+                  <td data-rotulo="Consumo">{reais(soma(linhas, (x) => x.consumoCentavos))}</td>
+                  <td data-rotulo="Desconto">{reais(soma(linhas, (x) => x.descontoCentavos))}</td>
+                  <td data-rotulo="Na conta">{reais(soma(linhas, (x) => x.naContaCentavos))}</td>
+                  <td data-rotulo="Pagou da conta">{reais(soma(linhas, (x) => x.quitadoCentavos))}</td>
+                  <td data-rotulo="Deve hoje">{reais(soma(linhas, (x) => x.saldoCentavos))}</td>
                 </tr>
               </tfoot>
             </table>
