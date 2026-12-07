@@ -12,6 +12,7 @@
  * - Autorização: mostra quando vence (10 min) e some da lista quando vence sem resposta.
  * - Nada é apagado: Resolvidos mostra quem resolveu e quando.
  */
+import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { entregarAvisos, exigirQuemEntrou, RESOLVIDO_EM } from "./avisos";
 import {
@@ -25,16 +26,16 @@ import {
   type CentralDeAlertas,
   type SituacaoDoAlerta,
 } from "./central-de-alertas-comum";
+import { ErroDeRegra } from "./erros";
 import { pode } from "./permissoes";
 import type { Ator } from "./sessao";
 
 export * from "./central-de-alertas-comum";
 
-/** Quantos dias de avisos a central lê e quantos avisos no máximo (os mais novos). */
+/** A central lê os avisos dos últimos 30 dias (no máximo 500); os mais antigos vêm em páginas de 100. */
 const DIAS_DA_CENTRAL = 30;
-const MAXIMO_DE_AVISOS = 300;
-/** Quantos cartões já resolvidos ou vencidos vão para a tela (os mais novos). */
-const MAXIMO_FECHADOS = 40;
+const MAXIMO_DE_AVISOS = 500;
+const POR_PAGINA = 100;
 /** Tipos que viram um cartão só quando há vários em aberto (como no sino: "avisos mais calmos", E10). */
 const TIPOS_QUE_SE_JUNTAM: Readonly<Record<string, (n: number) => string>> = {
   "estoque.repor": (n) => `${n} itens entraram em reposição. Coloque na lista de compras.`,
@@ -53,7 +54,16 @@ type LinhaDoAviso = {
   resolvido_em: Date | null;
 };
 
-type Resolucao = { por: string | null; em: Date };
+type Resolucao = { por: string | null; em: Date; justificativa?: string };
+
+/** Ciências dadas (uma por alerta). */
+async function ciencias(db: Banco, ids: string[]): Promise<Map<string, Resolucao>> {
+  if (!ids.length) return new Map();
+  const r = await sql<{ aviso_id: string; nome: string; em: Date; justificativa: string }>`
+    SELECT c.aviso_id::text AS aviso_id, u.nome, c.em, c.justificativa FROM aviso_ciencia c JOIN usuario u ON u.id = c.por
+    WHERE c.aviso_id = ANY(${ids}::bigint[])`.execute(db);
+  return new Map(r.rows.map((x) => [x.aviso_id, { por: x.nome, em: x.em, justificativa: x.justificativa }]));
+}
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 const numero = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : typeof v === "string" && /^\d{1,10}$/.test(v) ? Number(v) : null);
@@ -103,43 +113,58 @@ async function envelopesParaRecontar(db: Banco, unidadeId: number): Promise<{ nu
 
 const PESO: Readonly<Record<SituacaoDoAlerta, number>> = { urgente: 0, atencao: 1, info: 2 };
 
-/**
- * A central de alertas de quem está vendo, no cargo ativo. Qualquer pessoa que entrou (cada um vê só o
- * que chegou a ele). A consulta também entrega os avisos novos, como a do sino.
- */
-export async function centralDeAlertas(db: Banco, ator: Ator | null): Promise<CentralDeAlertas> {
-  const quem = await exigirQuemEntrou(db, ator, "avisos.ver");
-  const agora = (await sql<{ agora: Date }>`SELECT clock_timestamp() AS agora`.execute(db)).rows[0]!.agora;
-  const vazio: CentralDeAlertas = { agora: agora.toISOString(), cartoes: [], contagem: { urgentes: 0, abertos: 0, resolvidos: 0 } };
-  if (!quem.cargoAtivo || !quem.unidadeId) return vazio;
-  const cargo = quem.cargoAtivo;
-  const unidadeId = quem.unidadeId;
-  await entregarAvisos(db, { ...quem, cargoAtivo: cargo, unidadeId });
-  const p = (a: Parameters<typeof pode>[1]) => pode(cargo, a);
+type Quem = Ator & { cargoAtivo: string; unidadeId: number };
 
+/**
+ * Os avisos da pessoa no cargo ativo: os dos últimos 30 dias (sem `antesDe`) ou os 100 anteriores ao aviso
+ * `antesDe` (o "Ver mais antigos"). Devolve também se há mais antigos.
+ */
+async function lerAvisos(db: Banco, quem: Quem, agora: Date, antesDe: string | null): Promise<{ linhas: LinhaDoAviso[]; proximo: string | null }> {
+  const filtro = sql`d.usuario_id = ${quem.usuarioId} AND a.unidade_id = ${quem.unidadeId} AND ${quem.cargoAtivo} = ANY (a.para_cargos)
+    -- Contagem cega (como no sino): aviso do estoque sobre um item em contagem aberta naquela área some
+    -- para quem conta; volta quando a contagem fechar.
+    AND (${pode(quem.cargoAtivo, "estoque.desfazer")} OR NOT EXISTS (
+      SELECT 1 FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
+      WHERE ci.item_id::text = a.dados->>'itemId' AND c.area = a.dados->>'area'
+        AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)))`;
+  // Sem página: do primeiro aviso dos últimos 30 dias em diante (pelo número, para a página seguinte continuar
+  // exatamente de onde esta parou). Com página: os anteriores ao `antesDe`.
+  let corte: string | null = antesDe;
+  if (antesDe === null) {
+    const r = await sql<{ desde: string | null; maior: string | null }>`
+      SELECT (SELECT min(a.id)::text FROM aviso_destino d JOIN aviso a ON a.id = d.aviso_id
+              WHERE ${filtro} AND a.criado_em > ${agora}::timestamptz - make_interval(days => ${DIAS_DA_CENTRAL})) AS desde,
+             (SELECT (max(a.id) + 1)::text FROM aviso_destino d JOIN aviso a ON a.id = d.aviso_id WHERE ${filtro}) AS maior`.execute(db);
+    corte = r.rows[0]!.desde ?? r.rows[0]!.maior ?? "1";
+  }
+  const recorte = antesDe === null ? sql`a.id >= ${corte}::bigint` : sql`a.id < ${antesDe}::bigint`;
+  const limite = antesDe === null ? MAXIMO_DE_AVISOS : POR_PAGINA;
   const linhas = (
     await sql<LinhaDoAviso>`
       SELECT a.id::text AS id, a.criado_em, a.tipo, a.texto, a.prioridade, a.natureza, a.expira_em, a.dados, d.visto_em, ${RESOLVIDO_EM} AS resolvido_em
       FROM aviso_destino d JOIN aviso a ON a.id = d.aviso_id
-      WHERE d.usuario_id = ${quem.usuarioId} AND a.unidade_id = ${unidadeId} AND ${cargo} = ANY (a.para_cargos)
-        AND a.criado_em > ${agora}::timestamptz - make_interval(days => ${DIAS_DA_CENTRAL})
-        -- Contagem cega (como no sino): aviso do estoque sobre um item em contagem aberta naquela área some
-        -- para quem conta; volta quando a contagem fechar.
-        AND (${p("estoque.desfazer")} OR NOT EXISTS (
-          SELECT 1 FROM estoque_contagem c JOIN estoque_contagem_item ci ON ci.contagem_id = c.id
-          WHERE ci.item_id::text = a.dados->>'itemId' AND c.area = a.dados->>'area'
-            AND NOT EXISTS (SELECT 1 FROM estoque_contagem_fim f WHERE f.contagem_id = c.id)))
-      ORDER BY a.id DESC LIMIT ${MAXIMO_DE_AVISOS}`.execute(db)
+      WHERE ${filtro} AND ${recorte}
+      ORDER BY a.id DESC LIMIT ${limite}`.execute(db)
   ).rows;
+  const menor = linhas.length ? linhas[linhas.length - 1]!.id : corte;
+  const haMais =
+    menor !== null &&
+    (await sql<{ ha: boolean }>`SELECT EXISTS (SELECT 1 FROM aviso_destino d JOIN aviso a ON a.id = d.aviso_id WHERE ${filtro} AND a.id < ${menor}::bigint) AS ha`.execute(db)).rows[0]!.ha;
+  return { linhas, proximo: haMais ? menor : null };
+}
 
-  // O que resolve os alertas de dinheiro e de autorização, numa consulta por tipo.
+/** Monta os cartões dos avisos, com o que resolve cada alerta de dinheiro e de autorização. */
+async function montarCartoes(db: Banco, quem: Quem, agora: Date, linhas: LinhaDoAviso[]): Promise<CartaoDeAlerta[]> {
+  const cargo = quem.cargoAtivo;
+  const unidadeId = quem.unidadeId;
   const sessoesDe = (tipo: string) => [...new Set(linhas.filter((l) => l.tipo === tipo).map((l) => numero(l.dados?.sessaoId)).filter((x): x is number => x !== null))];
-  const [conferidas, recontados, pedidos] = await Promise.all([
+  const [conferidas, recontados, pedidos, cientes] = await Promise.all([
     conferencias(db, unidadeId, sessoesDe("caixa.diferenca")),
     recontagens(db, unidadeId, sessoesDe("caixa.sangria_alem")),
     autorizacoes(db, unidadeId, [...new Set(linhas.filter((l) => l.tipo === "caixa.autorizacao").map((l) => numero(l.dados?.pedidoId)).filter((x): x is number => x !== null))]),
+    ciencias(db, linhas.filter((l) => comoSaiDoAviso(l.tipo, l.natureza) === "ciencia").map((l) => l.id)),
   ]);
-
+  const podeConferir = pode(cargo, "caixa.conferir");
   const cartoes: CartaoDeAlerta[] = [];
   for (const l of linhas) {
     const dados = l.dados ?? {};
@@ -163,8 +188,11 @@ export async function centralDeAlertas(db: Banco, ator: Ator | null): Promise<Ce
         else venceEm = pedido.expiraEm;
       }
       if (resolucao) estado = "resolvido";
-    } else if (como === "prazo") {
-      if (l.expira_em && l.expira_em <= agora) {
+    } else if (como === "ciencia") {
+      resolucao = cientes.get(l.id) ?? null;
+      if (resolucao) estado = "resolvido";
+      else if (l.expira_em && l.expira_em <= agora) {
+        // Venceu sem ninguém dar ciência: aparece em Resolvidos, em vermelho.
         estado = "encerrado";
         resolucao = { por: null, em: l.expira_em };
       }
@@ -194,12 +222,74 @@ export async function centralDeAlertas(db: Banco, ator: Ator | null): Promise<Ce
       resolvidoEm: iso(resolucao?.em),
       podeDesfazerAte: podeDesfazer ? new Date(l.resolvido_em!.getTime() + MINUTOS_PARA_DESFAZER * 60_000).toISOString() : null,
       novo: !l.visto_em,
+      podeDarCiencia: como === "ciencia" && estado === "aberto" && podeConferir,
+      justificativa: resolucao?.justificativa ?? null,
     });
   }
+  return cartoes;
+}
+
+/** Vários itens em reposição em aberto viram um cartão só (urgentes nunca se juntam). */
+function juntarReposicoes(cartoes: CartaoDeAlerta[]): CartaoDeAlerta[] {
+  const juntos = new Map<string, CartaoDeAlerta[]>();
+  for (const c of cartoes)
+    if (c.estado === "aberto" && c.situacao !== "urgente" && Object.hasOwn(TIPOS_QUE_SE_JUNTAM, c.tipo)) juntos.set(c.tipo, [...(juntos.get(c.tipo) ?? []), c]);
+  const final: CartaoDeAlerta[] = [];
+  const postos = new Set<string>();
+  for (const c of cartoes) {
+    const grupo = juntos.get(c.tipo);
+    if (!grupo || grupo.length < 2 || !grupo.includes(c)) {
+      final.push(c);
+      continue;
+    }
+    if (postos.has(c.tipo)) continue;
+    postos.add(c.tipo);
+    final.push({ ...c, chave: `grupo-${c.tipo}`, ids: grupo.flatMap((g) => g.ids), texto: TIPOS_QUE_SE_JUNTAM[c.tipo]!(grupo.length), novo: grupo.some((g) => g.novo) });
+  }
+  return final;
+}
+
+/** Em aberto primeiro (urgentes antes, mais novos antes); depois os resolvidos e vencidos, mais novos antes. */
+function ordenar(cartoes: CartaoDeAlerta[]): CartaoDeAlerta[] {
+  const abertos = cartoes.filter((c) => c.estado === "aberto").sort((a, b) => PESO[a.situacao] - PESO[b.situacao] || b.criadoEm.localeCompare(a.criadoEm));
+  const fechados = cartoes.filter((c) => c.estado !== "aberto").sort((a, b) => (b.resolvidoEm ?? b.criadoEm).localeCompare(a.resolvidoEm ?? a.criadoEm));
+  return [...abertos, ...fechados];
+}
+
+/** Conta como a tela: em aberto, urgentes em aberto e o que vai para Resolvidos (inclusive "Venceu sem ciência"). */
+function contar(cartoes: CartaoDeAlerta[]): CentralDeAlertas["contagem"] {
+  const abertos = cartoes.filter((c) => c.estado === "aberto");
+  return {
+    urgentes: abertos.filter((c) => c.situacao === "urgente").length,
+    abertos: abertos.length,
+    resolvidos: cartoes.filter((c) => c.estado === "resolvido" || (c.estado === "encerrado" && c.comoSai === "ciencia")).length,
+  };
+}
+
+const esquemaPagina = z.object({ antesDe: z.string().regex(/^[1-9]\d{0,17}$/, "Página inválida.").optional() }).strict();
+
+/**
+ * A central de alertas de quem está vendo, no cargo ativo. Qualquer pessoa que entrou (cada um vê só o
+ * que chegou a ele). Sem página: os últimos 30 dias, mais o cartão dos envelopes, e a consulta também entrega
+ * os avisos novos, como a do sino. Com `antesDe` (o "Ver mais antigos"): os 100 avisos anteriores a ele.
+ */
+export async function centralDeAlertas(db: Banco, ator: Ator | null, filtro: unknown = {}): Promise<CentralDeAlertas> {
+  const quem0 = await exigirQuemEntrou(db, ator, "avisos.ver");
+  const pagina = esquemaPagina.safeParse(filtro ?? {});
+  if (!pagina.success) throw new ErroDeRegra("dados_invalidos", "Página inválida.");
+  const antesDe = pagina.data.antesDe ?? null;
+  const agora = (await sql<{ agora: Date }>`SELECT clock_timestamp() AS agora`.execute(db)).rows[0]!.agora;
+  const vazio: CentralDeAlertas = { agora: agora.toISOString(), cartoes: [], proximo: null, contagem: { urgentes: 0, abertos: 0, resolvidos: 0 } };
+  if (!quem0.cargoAtivo || !quem0.unidadeId) return vazio;
+  const quem: Quem = { ...quem0, cargoAtivo: quem0.cargoAtivo, unidadeId: quem0.unidadeId };
+  if (antesDe === null) await entregarAvisos(db, quem);
+
+  const { linhas, proximo } = await lerAvisos(db, quem, agora, antesDe);
+  const cartoes = await montarCartoes(db, quem, agora, linhas);
 
   // Envelopes para recontar (do Cofre): um cartão, só para quem reconta. Sai quando todos forem recontados.
-  if (DESTINO_DOS_ENVELOPES.exige.every((a) => p(a))) {
-    const e = await envelopesParaRecontar(db, unidadeId);
+  if (antesDe === null && DESTINO_DOS_ENVELOPES.exige.every((a) => pode(quem.cargoAtivo, a))) {
+    const e = await envelopesParaRecontar(db, quem.unidadeId);
     if (e.total > 0)
       cartoes.push({
         chave: "envelopes",
@@ -221,38 +311,11 @@ export async function centralDeAlertas(db: Banco, ator: Ator | null): Promise<Ce
         resolvidoEm: null,
         podeDesfazerAte: null,
         novo: false,
+        podeDarCiencia: false,
+        justificativa: null,
       });
   }
 
-  // Vários itens em reposição em aberto viram um cartão só (urgentes nunca se juntam).
-  const juntos = new Map<string, CartaoDeAlerta[]>();
-  for (const c of cartoes)
-    if (c.estado === "aberto" && c.situacao !== "urgente" && Object.hasOwn(TIPOS_QUE_SE_JUNTAM, c.tipo)) juntos.set(c.tipo, [...(juntos.get(c.tipo) ?? []), c]);
-  const final: CartaoDeAlerta[] = [];
-  const postos = new Set<string>();
-  for (const c of cartoes) {
-    const grupo = juntos.get(c.tipo);
-    if (!grupo || grupo.length < 2 || !grupo.includes(c)) {
-      final.push(c);
-      continue;
-    }
-    if (postos.has(c.tipo)) continue;
-    postos.add(c.tipo);
-    final.push({ ...c, chave: `grupo-${c.tipo}`, ids: grupo.flatMap((g) => g.ids), texto: TIPOS_QUE_SE_JUNTAM[c.tipo]!(grupo.length), novo: grupo.some((g) => g.novo) });
-  }
-
-  const abertos = final.filter((c) => c.estado === "aberto").sort((a, b) => PESO[a.situacao] - PESO[b.situacao] || b.criadoEm.localeCompare(a.criadoEm));
-  const fechados = final
-    .filter((c) => c.estado !== "aberto")
-    .sort((a, b) => (b.resolvidoEm ?? b.criadoEm).localeCompare(a.resolvidoEm ?? a.criadoEm))
-    .slice(0, MAXIMO_FECHADOS);
-  return {
-    agora: agora.toISOString(),
-    cartoes: [...abertos, ...fechados],
-    contagem: {
-      urgentes: abertos.filter((c) => c.situacao === "urgente").length,
-      abertos: abertos.length,
-      resolvidos: fechados.filter((c) => c.estado === "resolvido").length,
-    },
-  };
+  const final = ordenar(antesDe === null ? juntarReposicoes(cartoes) : cartoes);
+  return { agora: agora.toISOString(), cartoes: final, proximo, contagem: contar(final) };
 }

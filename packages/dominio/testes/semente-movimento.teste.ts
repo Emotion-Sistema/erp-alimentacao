@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import { CARGOS } from "../src/index";
-import { bancoAceitaMovimentoDeExemplo, exigirBancoDaSemente, exigirBancoDeExemplo, LOGINS_DA_SEMENTE, semearMovimentoDeExemplo } from "../src/semente-movimento";
+import { bancoAceitaMovimentoDeExemplo, exigirBancoDaSemente, exigirBancoDeExemplo, LOGINS_DA_SEMENTE, semearComTrava, semearMovimentoDeExemplo } from "../src/semente-movimento";
 import { bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -91,6 +91,27 @@ describe("trava da semente (pnpm banco:semente), antes do semear (decisão 0042,
     await comBanco(`erp_trava_${sufixo}_producao`, [], async (outro) => {
       await expect(exigirBancoDaSemente(outro)).rejects.toThrow(/^Semente recusada: .*não é de desenvolvimento/);
     });
+  });
+
+  it("pnpm banco:semente (e o pnpm dev): banco recusado avisa e pula tudo, sem parar e sem gravar nada", async () => {
+    await comBanco(`erp_trava_${sufixo}_dev`, ["pessoa.de.verdade"], async (outro) => {
+      const avisos: string[] = [];
+      // O banco de mentira só tem a tabela de usuários: se o semear rodasse, daria erro.
+      await expect(semearComTrava(outro, (t) => avisos.push(t))).resolves.toEqual({ semente: false, movimento: false });
+      expect(avisos).toEqual([expect.stringMatching(/^Semente recusada: .*não são da semente.*não foram criados\.$/)]);
+      const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM usuario`.execute(outro);
+      expect(r.rows[0]!.n).toBe(1);
+    });
+  });
+
+  it("pnpm banco:semente com NODE_ENV de produção: para com erro", async () => {
+    const antes = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      await expect(semearComTrava(db, () => undefined)).rejects.toThrow("Semente de dados fictícios não roda em produção.");
+    } finally {
+      process.env.NODE_ENV = antes;
+    }
   });
 
   it("com NODE_ENV de produção: recusa", async () => {

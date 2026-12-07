@@ -16,7 +16,6 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { caixaDeAvisos } from "./avisos";
-import { destinoDoAviso } from "./central-de-alertas-comum";
 import { listarAutorizacoes } from "./caixa-autorizacao";
 import { caixasAbertos, listarEnvelopes, listarFechamentos } from "./caixa-fechamento";
 import { reais } from "./caixa-comum";
@@ -306,14 +305,8 @@ async function pendencias(db: Banco, quem: Ator & { unidadeId: number }): Promis
   // Alertas urgentes ainda não vistos (os que já têm linha acima não se repetem).
   const linhaPropria = { fechamentos: verFechamentos, autorizacoes: verAutorizacoes, estoque: verEstoque };
   const coberto = (tipo: string) => !!ALERTA_COBERTO[tipo] && linhaPropria[ALERTA_COBERTO[tipo]!];
-  const urgentes = (await caixaDeAvisos(db, quem)).filter((a) => a.prioridade === "urgente" && a.situacao === "novo" && !coberto(a.tipo));
-  // A mesma regra da central de alertas (parte 3): só o alerta cuja tela de destino o cargo abre.
-  const areas = urgentes.length
-    ? new Map(
-        (await sql<{ id: string; area: string | null }>`SELECT id::text AS id, dados->>'area' AS area FROM aviso WHERE id = ANY(${urgentes.map((a) => a.id)}::bigint[])`.execute(db)).rows.map((x) => [x.id, x.area]),
-      )
-    : new Map<string, string | null>();
-  const alertas = urgentes.filter((a) => destinoDoAviso(quem.cargoAtivo, a.tipo, a.natureza, { area: areas.get(String(a.id)) ?? undefined }).visivel);
+  // A caixa de avisos já vem só com o que o cargo abre (a mesma regra da central de alertas, parte 3).
+  const alertas = (await caixaDeAvisos(db, quem)).filter((a) => a.prioridade === "urgente" && a.situacao === "novo" && !coberto(a.tipo));
   for (const a of alertas.slice(0, LINHAS_POR_TIPO))
     lista.push({ chave: `aviso-${a.id}`, situacao: "urgente", selo: "Urgente", texto: a.texto.length > 140 ? `${a.texto.slice(0, 137)}...` : a.texto, botao: "Ver", caminho: "/avisos" });
   mais("avisos-mais", alertas.length - LINHAS_POR_TIPO, `Mais ${alertas.length - LINHAS_POR_TIPO} alerta(s) urgente(s)`, "Ver", "/avisos", "urgente");

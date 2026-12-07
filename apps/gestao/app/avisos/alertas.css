@@ -58,6 +58,16 @@
 .casca .alerta__acao { flex: 1 1 12rem; justify-content: center; text-decoration: none; }
 .casca .alerta__resolver { flex: 0 0 auto; }
 
+/* "Dar ciência": a justificativa no próprio cartão. */
+.alerta__ciencia { display: grid; gap: var(--espaco-2); }
+.alerta__ciencia label { font-size: 0.8125rem; font-weight: var(--peso-forte); }
+.alerta__ciencia textarea {
+  width: 100%; min-height: 5rem; padding: var(--espaco-2) var(--espaco-3); border: 1px solid var(--cor-borda); border-radius: var(--raio-controle, 10px);
+  background: var(--cor-cartao); color: var(--cor-texto); font: inherit; font-size: 0.875rem; resize: vertical; user-select: text; -webkit-user-select: text;
+}
+.alerta__ciencia textarea:focus-visible { outline: none; box-shadow: var(--anel-foco); }
+.casca .alertas__mais { justify-self: center; }
+
 /* "Desfazer" logo depois de resolver: faixa fixa embaixo (acima da barra de baixo no celular). */
 .alertas__desfazer {
   position: fixed; z-index: 30; left: 50%; bottom: var(--espaco-5); transform: translateX(-50%);

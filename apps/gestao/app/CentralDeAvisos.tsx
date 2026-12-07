@@ -178,7 +178,10 @@ export function CentralDeAvisos() {
     else setErro(r.mensagem);
   }
 
-  const novos = avisos.filter((a) => a.situacao === "novo").length;
+  // O servidor já manda só os avisos que o cargo abre (a regra da central). Os itens em reposição contam como
+  // um só, como o cartão da central ("avisos mais calmos", E10).
+  const juntaveis = (a: AvisoDaCaixa) => a.tipo === "estoque.repor" && a.prioridade !== "urgente" && a.situacao !== "resolvido";
+  const novos = avisos.filter((a) => a.situacao === "novo" && !juntaveis(a)).length + (avisos.some((a) => a.situacao === "novo" && juntaveis(a)) ? 1 : 0);
   const rotulo = novos > 0 ? `Alertas: ${novos} ${novos === 1 ? "alerta novo" : "alertas novos"}` : "Alertas: nenhum alerta novo";
   return (
     <div className="avisos">

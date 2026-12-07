@@ -148,6 +148,14 @@ export interface AvisoResolucaoTabela {
   em: Generated<Instante>;
 }
 
+/** "Dar ciência" num alerta de dinheiro sem ação no sistema (migração 0058): uma por alerta, só inserção. */
+export interface AvisoCienciaTabela {
+  aviso_id: string;
+  por: number;
+  justificativa: string;
+  em: Generated<Instante>;
+}
+
 /** Aviso urgente do estoque que subiu para o superior (migração 0028). */
 export interface AvisoSubidaTabela {
   aviso_id: string;
@@ -888,6 +896,7 @@ export interface BancoTabelas {
   aviso_destino: AvisoDestinoTabela;
   aviso_subida: AvisoSubidaTabela;
   aviso_resolucao: AvisoResolucaoTabela;
+  aviso_ciencia: AvisoCienciaTabela;
   turno: TurnoTabela;
   unidade_medida: UnidadeMedidaTabela;
   fornecedor: FornecedorTabela;

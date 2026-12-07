@@ -63,6 +63,8 @@ const ROTAS: Rota[] = [
   // resultado com a permissão dele, no domínio (testes em central-de-alertas.teste.ts e busca-geral.teste.ts).
   { metodo: "GET", caminho: "/api/avisos/central", acao: "sessao" },
   { metodo: "POST", caminho: "/api/avisos/[id]/desfazer", acao: "sessao" },
+  // "Dar ciência" num alerta de dinheiro sem ação no sistema: caixa.conferir (decisão do coordenador, 07/12/2026).
+  { metodo: "POST", caminho: "/api/avisos/[id]/ciencia", acao: "caixa.conferir", chamar: (c) => r.darCienciaNoAviso(req(`/api/avisos/${INEXISTENTE}/ciencia`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "GET", caminho: "/api/busca", acao: "sessao" },
   { metodo: "GET", caminho: "/api/eu/turno", acao: "sessao" },
   { metodo: "POST", caminho: "/api/eu/turno", acao: "sessao" },
@@ -345,10 +347,13 @@ describe("matriz pela API: cada cargo x cada rota protegida", () => {
     expect((await r.verCentralDeAlertas(req("/api/avisos/central", "GET", cookie))).status).toBe(200);
   });
 
-  it("busca geral: todo cargo busca; termo vazio ou longo demais é recusado; o caixa não acha pessoas", async () => {
+  it("busca geral: todo cargo busca; vinda de outro site, termo vazio ou longo demais é recusado; o caixa não acha pessoas", async () => {
     const cookie = await entrarComo("caixa");
     expect((await r.buscarGeral(req("/api/busca?q=", "GET", cookie))).status).toBe(400);
     expect((await r.buscarGeral(req(`/api/busca?q=${"a".repeat(61)}`, "GET", cookie))).status).toBe(400);
+    const deFora = req("/api/busca?q=teste", "GET", cookie);
+    deFora.headers.set("sec-fetch-site", "cross-site");
+    expect((await r.buscarGeral(deFora)).status).toBe(403);
     const ok = await r.buscarGeral(req("/api/busca?q=teste", "GET", cookie));
     expect(ok.status).toBe(200);
     const corpo = (await ok.json()) as { grupos: { codigo: string }[] };

@@ -95,6 +95,19 @@ describe("telas: só as do menu do cargo", () => {
     expect(titulos(await buscar(dono, "faturamento"), "telas")).toContain("Faturamento");
   });
 
+  it("cargos de função acham as telas do menu deles", async () => {
+    const motoboy = await atorDoCargo(db, "motoboy");
+    const caminhos = async (a: Ator, q: string) => grupo(await buscar(a, q), "telas").map((t) => t.caminho);
+    expect(await caminhos(atendente, "novo pedido")).toContain("/atendimento/novo-pedido");
+    expect(await caminhos(motoboy, "entregas")).toContain("/entregas");
+    // "Produção" é o nome do aplicativo: a cozinheira acha a Visão geral dele.
+    expect(await caminhos(cozinheira, "producao")).toContain("/producao");
+    expect(await caminhos(caixa, "inicio do turno")).toContain("/caixa");
+    // E só as do menu dela: o atendente não acha o Início do turno do caixa, o motoboy não acha Novo pedido.
+    expect(await caminhos(atendente, "inicio do turno")).not.toContain("/caixa");
+    expect(await caminhos(motoboy, "novo pedido")).not.toContain("/atendimento/novo-pedido");
+  });
+
   it("caixa: as telas do aplicativo dele (Receber), sem acento e em qualquer ordem", async () => {
     const r = await buscar(caixa, "RECEBER");
     expect(grupo(r, "telas").map((t) => t.caminho)).toContain("/caixa/receber");

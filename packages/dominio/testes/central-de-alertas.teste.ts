@@ -24,7 +24,9 @@ import {
   criarAlerta,
   criarTerminal,
   criarUsuario,
+  darCiencia,
   desfazerResolucao,
+  enviarComunicado,
   DESTINOS_DO_CATALOGO,
   destinoDoAviso,
   fecharCaixa,
@@ -125,6 +127,11 @@ describe("quem vê cada alerta: só quem abre a tela de destino", () => {
     expect(cartaoDo(c.cartoes, diferenca)).toBeUndefined();
     expect(cartaoDo(c.cartoes, repor)).toBeUndefined();
     expect(c.cartoes.some((x) => x.chave === "envelopes")).toBe(false);
+    // O sino (número e bipe) segue a mesma regra: a caixa de avisos dele também não traz esses alertas.
+    const sino = (await caixaDeAvisos(db, na(supervisor, u))).map((a) => a.id);
+    expect(sino).not.toContain(diferenca);
+    expect(sino).not.toContain(repor);
+    expect((await caixaDeAvisos(db, na(gerente, u))).map((a) => a.id)).toEqual(expect.arrayContaining([diferenca, repor]));
   });
 
   it("sócio investidor: a tolerância com Ver nos Ajustes do caixa", async () => {
@@ -289,17 +296,127 @@ describe("dinheiro e autorização: só saem quando a ação é feita", () => {
     expect(cartaoDo((await central(gerente, u)).cartoes, alerta)).toBeUndefined();
   });
 
-  it("diferença na recontagem (dinheiro sem ação no sistema): não sai à mão; quando o alerta vence, vai para Venceu", async () => {
-    const dentro = await criarAlerta(db, { unidadeId: u, paraCargos: ["gerente"], tipo: "caixa.envelope", texto: "Envelope com falta (teste)." });
-    expect(cartaoDo((await central(gerente, u)).cartoes, dentro)).toMatchObject({ estado: "aberto", comoSai: "prazo", acao: { texto: "Ver", caminho: "/cofre" } });
-    expect((await erroDe(resolverAviso(db, na(gerente, u), Number(dentro)))).codigo).toBe("conflito");
-    // Um alerta que já venceu (entregue antes de vencer).
+  it("Desfazer em alerta de dinheiro: conflito; e quem não abre a tela de destino não resolve pela API", async () => {
+    const dif = await criarAlerta(db, { unidadeId: u, paraCargos: ["gerente", "supervisor"], tipo: "caixa.diferenca", texto: "Diferença (teste do desfazer).", dados: { sessaoId: 999998 } });
+    await central(gerente, u);
+    await central(supervisor, u);
+    expect((await erroDe(desfazerResolucao(db, na(gerente, u), Number(dif)))).codigo).toBe("conflito");
+    // O supervisor recebeu o aviso, mas não o vê na central: nem resolve, nem desfaz, nem dá ciência.
+    expect((await erroDe(resolverAviso(db, na(supervisor, u), Number(dif)))).codigo).toBe("nao_encontrado");
+    expect((await erroDe(desfazerResolucao(db, na(supervisor, u), Number(dif)))).codigo).toBe("nao_encontrado");
+  });
+});
+
+describe("Dar ciência (envelope, contagem surpresa e vigia do caixa)", () => {
+  let u: number;
+  let outroGerente: Ator;
+  beforeAll(async () => {
+    u = await loja();
+    const login = `central.ger2.${sufixo}.${++n}`;
+    await criarUsuario(db, na(socioGerente, u), { nome: `Gerente ciência ${n}`, login, senha: SENHA_DE_TESTE, cargo: "gerente" });
+    outroGerente = await atorDoCargo(db, "gerente", login);
+  });
+  const PARA = ["gerente_geral", "gerente", "dono", "administrador", "supervisor"] as const;
+
+  it("os tipos de ciência: sem Resolver, sem deslize, sem Desfazer; o botão só para quem tem caixa.conferir", async () => {
+    for (const tipo of ["caixa.envelope", "caixa.surpresa", "caixa.diferenca_repetida", "caixa.estorno_rapido", "caixa.muitos_descontos"]) {
+      const id = await criarAlerta(db, { unidadeId: u, paraCargos: [...PARA], tipo, texto: `${tipo} (teste).` });
+      const c = cartaoDo((await central(gerente, u)).cartoes, id)!;
+      expect(c, tipo).toMatchObject({ estado: "aberto", comoSai: "ciencia", podeDarCiencia: true });
+      expect((await erroDe(resolverAviso(db, na(gerente, u), Number(id)))).codigo, tipo).toBe("conflito");
+      expect((await erroDe(desfazerResolucao(db, na(gerente, u), Number(id)))).codigo, tipo).toBe("conflito");
+    }
+    expect(comoSaiDoAviso("caixa.diferenca_repetida", "alerta")).toBe("ciencia");
+  });
+
+  it("sem caixa.conferir: recusado e registrado na auditoria", async () => {
+    const id = await criarAlerta(db, { unidadeId: u, paraCargos: [...PARA], tipo: "caixa.surpresa", texto: "Surpresa com falta (teste da recusa)." });
+    await central(supervisor, u);
+    expect((await erroDe(darCiencia(db, na(supervisor, u), Number(id), { justificativa: "Conferi com o operador do caixa." }))).codigo).toBe("sem_permissao");
+    const recusa = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${supervisor.usuarioId} AND acao = 'caixa.conferir' AND resultado = 'recusado' AND alvo_tipo = 'aviso' AND alvo_id = ${id}`.execute(db);
+    expect(recusa.rows[0]!.n).toBe(1);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso_ciencia WHERE aviso_id = ${id}`.execute(db)).rows[0]!.n).toBe(0);
+  });
+
+  it("sem justificativa (ou com menos de 10 letras): recusado", async () => {
+    const id = await criarAlerta(db, { unidadeId: u, paraCargos: [...PARA], tipo: "caixa.envelope", texto: "Envelope com falta (teste da justificativa)." });
+    await central(gerente, u);
+    for (const dados of [{}, { justificativa: "" }, { justificativa: "  curta   " }, { justificativa: "123456789" }, { justificativa: "x".repeat(501) }, { justificativa: "Conferi tudo certo.", extra: 1 }])
+      expect((await erroDe(darCiencia(db, na(gerente, u), Number(id), dados))).codigo, JSON.stringify(dados).slice(0, 40)).toBe("dados_invalidos");
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso_ciencia WHERE aviso_id = ${id}`.execute(db)).rows[0]!.n).toBe(0);
+  });
+
+  it("com tudo certo: grava quem, quando e o texto, vai para a auditoria e sai da lista para todos", async () => {
+    const id = await criarAlerta(db, { unidadeId: u, paraCargos: [...PARA], tipo: "caixa.diferenca_repetida", texto: "Teste caixa teve diferença 3 vezes (teste)." });
+    await central(outroGerente, u);
+    await central(gerente, u);
+    const texto = "Conversei com o operador; foi troco errado.";
+    await darCiencia(db, na(gerente, u), Number(id), { justificativa: `  ${texto}  ` });
+    await darCiencia(db, na(gerente, u), Number(id), { justificativa: texto }); // toque duplo
+    const linha = await sql<{ por: number; justificativa: string; em: Date }>`SELECT por, justificativa, em FROM aviso_ciencia WHERE aviso_id = ${id}`.execute(db);
+    expect(linha.rows).toEqual([{ por: gerente.usuarioId, justificativa: texto, em: expect.any(Date) }]);
+    const auditoria = await sql<{ detalhes: Record<string, unknown> }>`SELECT detalhes FROM auditoria WHERE usuario_id = ${gerente.usuarioId} AND acao = 'caixa.conferir' AND resultado = 'permitido' AND alvo_tipo = 'aviso' AND alvo_id = ${id}`.execute(db);
+    expect(auditoria.rows).toEqual([{ detalhes: { ciencia: true, tipo: "caixa.diferenca_repetida", justificativa: texto } }]);
+    // Para o outro gerente também saiu, com quem deu ciência e o texto.
+    expect(cartaoDo((await central(outroGerente, u)).cartoes, id)).toMatchObject({ estado: "resolvido", resolvidoPor: gerente.nome, justificativa: texto, podeDarCiencia: false });
+    // Outra ciência com outro texto: conflito; nada se apaga nem muda.
+    expect((await erroDe(darCiencia(db, na(outroGerente, u), Number(id), { justificativa: "Outra justificativa qualquer." }))).codigo).toBe("conflito");
+    await expect(sql`UPDATE aviso_ciencia SET justificativa = 'mudou aqui de propósito' WHERE aviso_id = ${id}`.execute(db)).rejects.toThrow();
+    await expect(sql`DELETE FROM aviso_ciencia WHERE aviso_id = ${id}`.execute(db)).rejects.toThrow();
+  });
+
+  it("sem ciência, vence em 7 dias: \"Venceu sem ciência\", conta em Resolvidos e não aceita mais ciência", async () => {
     const vencido = (
       await sql<{ id: string }>`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, expira_em, criado_em)
         VALUES (${u}, ARRAY['gerente']::text[], 'caixa.envelope', 'Envelope antigo (teste).', 'urgente', 'alerta', now() - interval '1 hour', now() - interval '8 days') RETURNING id::text AS id`.execute(db)
     ).rows[0]!.id;
     await sql`INSERT INTO aviso_destino (aviso_id, usuario_id, cargo, entregue_em) VALUES (${vencido}, ${gerente.usuarioId}, 'gerente', now() - interval '8 days')`.execute(db);
-    expect(cartaoDo((await central(gerente, u)).cartoes, vencido)).toMatchObject({ estado: "encerrado", resolvidoPor: null });
+    const c = await central(gerente, u);
+    expect(cartaoDo(c.cartoes, vencido)).toMatchObject({ estado: "encerrado", comoSai: "ciencia", resolvidoPor: null, podeDarCiencia: false });
+    expect(c.contagem.resolvidos).toBe(c.cartoes.filter((x) => x.estado === "resolvido" || (x.estado === "encerrado" && x.comoSai === "ciencia")).length);
+    expect((await erroDe(darCiencia(db, na(gerente, u), Number(vencido), { justificativa: "Tarde demais para isto." }))).codigo).toBe("conflito");
+  });
+});
+
+describe("Desfazer em comunicado", () => {
+  it("\"Li e entendi\" não se desfaz (conflito)", async () => {
+    const { id } = await enviarComunicado(db, gerente, { texto: `Comunicado do teste ${sufixo}`, cargos: ["supervisor"] });
+    const c = cartaoDo((await centralDeAlertas(db, supervisor)).cartoes, id)!;
+    expect(c).toMatchObject({ comoSai: "leitura", estado: "aberto" });
+    await resolverAviso(db, supervisor, Number(id));
+    expect((await erroDe(desfazerResolucao(db, supervisor, Number(id)))).codigo).toBe("conflito");
+    expect(cartaoDo((await centralDeAlertas(db, supervisor)).cartoes, id)).toMatchObject({ estado: "resolvido", podeDesfazerAte: null });
+  });
+});
+
+describe("Ver mais antigos: nenhum aviso fica sem lugar", () => {
+  it("o que tem mais de 30 dias vem na página seguinte; no fim, não há próxima", async () => {
+    const u = await loja();
+    const velho = (
+      await sql<{ id: string }>`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, expira_em, criado_em)
+        VALUES (${u}, ARRAY['gerente']::text[], 'estoque.repor', 'Aviso de 40 dias (teste).', 'normal', 'alerta', now() - interval '33 days', now() - interval '40 days') RETURNING id::text AS id`.execute(db)
+    ).rows[0]!.id;
+    await sql`INSERT INTO aviso_destino (aviso_id, usuario_id, cargo, entregue_em, visto_em, resolvido_em) VALUES (${velho}, ${gerente.usuarioId}, 'gerente', now() - interval '40 days', now() - interval '40 days', now() - interval '39 days')`.execute(db);
+    const novo = await criarAlerta(db, { unidadeId: u, paraCargos: ["gerente"], tipo: "estoque.repor", prioridade: "normal", texto: "Aviso de hoje (teste)." });
+    const primeira = await central(gerente, u);
+    expect(cartaoDo(primeira.cartoes, novo)).toBeTruthy();
+    expect(cartaoDo(primeira.cartoes, velho)).toBeUndefined();
+    expect(primeira.proximo).toBe(novo);
+    // Sem nada nos últimos 30 dias, a primeira página vem vazia, mas aponta para os antigos.
+    const u2 = await loja();
+    const soVelho = (
+      await sql<{ id: string }>`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, expira_em, criado_em)
+        VALUES (${u2}, ARRAY['gerente']::text[], 'estoque.repor', 'Só antigo (teste).', 'normal', 'alerta', now() - interval '33 days', now() - interval '40 days') RETURNING id::text AS id`.execute(db)
+    ).rows[0]!.id;
+    await sql`INSERT INTO aviso_destino (aviso_id, usuario_id, cargo, entregue_em) VALUES (${soVelho}, ${gerente.usuarioId}, 'gerente', now() - interval '40 days')`.execute(db);
+    const vazia = await central(gerente, u2);
+    expect(vazia.cartoes).toEqual([]);
+    expect(cartaoDo((await centralDeAlertas(db, na(gerente, u2), { antesDe: vazia.proximo! })).cartoes, soVelho)).toMatchObject({ estado: "encerrado" });
+    const segunda = await centralDeAlertas(db, na(gerente, u), { antesDe: primeira.proximo });
+    expect(cartaoDo(segunda.cartoes, velho)).toMatchObject({ estado: "resolvido", resolvidoPor: gerente.nome });
+    expect(segunda.proximo).toBeNull();
+    expect((await erroDe(centralDeAlertas(db, na(gerente, u), { antesDe: "abc" }))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(centralDeAlertas(db, na(gerente, u), { antesDe: "1", outro: "x" }))).codigo).toBe("dados_invalidos");
   });
 });
 
@@ -336,7 +453,16 @@ describe("contagem: \"N em aberto\" e a aba Todos contam só o que está em aber
 
 describe("catálogo", () => {
   it("dinheiro e autorização não saem à mão; comunicado sai com a leitura", () => {
-    expect([...TIPOS_SEM_RESOLVER_A_MAO].sort()).toEqual(["caixa.autorizacao", "caixa.diferenca", "caixa.envelope", "caixa.sangria_alem", "caixa.surpresa"]);
+    expect([...TIPOS_SEM_RESOLVER_A_MAO].sort()).toEqual([
+      "caixa.autorizacao",
+      "caixa.diferenca",
+      "caixa.diferenca_repetida",
+      "caixa.envelope",
+      "caixa.estorno_rapido",
+      "caixa.muitos_descontos",
+      "caixa.sangria_alem",
+      "caixa.surpresa",
+    ]);
     expect(comoSaiDoAviso("comunicado", "comunicado")).toBe("leitura");
     expect(comoSaiDoAviso("tipo.novo", "alerta")).toBe("mao");
   });

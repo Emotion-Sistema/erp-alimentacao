@@ -9,16 +9,22 @@
  * - "acao": dinheiro e autorização (diferença no fechamento, sangria acima do esperado, autorização pedida).
  *   Só sai quando a ação é feita de verdade: conferir o fechamento, recontar o envelope, responder a
  *   autorização. Não desliza e não tem "Resolver"; o servidor recusa resolver à mão.
- * - "prazo": dinheiro sem uma ação no sistema que o resolva (diferença achada na recontagem de um envelope ou
- *   numa contagem surpresa). Também não sai à mão; fica em aberto enquanto o alerta vale (7 dias).
+ * - "ciencia": dinheiro sem uma ação no sistema que o resolva (diferença achada na recontagem de um envelope ou
+ *   numa contagem surpresa) e os padrões do vigia do caixa. Sai com "Dar ciência": quem tem `caixa.conferir`
+ *   escreve uma justificativa (10 letras ou mais); fica gravado e vai para a auditoria (decisão do
+ *   coordenador, 07/12/2026, hipótese reversível). Sem ciência, vence em 7 dias ("Venceu sem ciência").
  * - "leitura": comunicado da gerência. Sai com "Li e entendi" (a confirmação de leitura), sem desfazer.
  */
 import { pode, type Acao } from "./permissoes";
 
 export type SituacaoDoAlerta = "urgente" | "atencao" | "info";
-export type ComoSai = "mao" | "acao" | "prazo" | "leitura";
+export type ComoSai = "mao" | "acao" | "ciencia" | "leitura";
 export type EstadoDoAlerta = "aberto" | "resolvido" | "encerrado";
 export type IconeDoAlerta = "dinheiro" | "envelope" | "escudo" | "caixa" | "mesa" | "relogio" | "chama" | "pessoa" | "megafone" | "sino" | "recibo";
+
+/** Justificativa do "Dar ciência": de 10 a 500 letras. */
+export const CIENCIA_MINIMO = 10;
+export const CIENCIA_MAXIMO = 500;
 
 /** Minutos para "Desfazer" depois de resolver (o botão some da tela antes; o servidor confere de novo). */
 export const MINUTOS_PARA_DESFAZER = 10;
@@ -47,12 +53,18 @@ export type CartaoDeAlerta = {
   podeDesfazerAte: string | null;
   /** Ainda não visto pela pessoa. */
   novo: boolean;
+  /** Alerta de ciência em aberto e a pessoa tem `caixa.conferir`: mostra "Dar ciência". */
+  podeDarCiencia: boolean;
+  /** A justificativa da ciência dada (só nos alertas de ciência resolvidos). */
+  justificativa: string | null;
 };
 
 export type CentralDeAlertas = {
   /** Agora, no relógio do servidor (a tela conta o tempo da autorização a partir dele). */
   agora: string;
   cartoes: CartaoDeAlerta[];
+  /** Há avisos mais antigos: o id para pedir a próxima página ("Ver mais antigos"); nulo quando acabou. */
+  proximo: string | null;
   /** "abertos" é o número da aba Todos e do "N em aberto": só o que está em aberto. */
   contagem: { urgentes: number; abertos: number; resolvidos: number };
 };
@@ -88,17 +100,17 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "caixa.diferenca": { icone: "dinheiro", titulo: "Diferença no fechamento", comoSai: "acao", destinos: [CONFERIR] },
   "caixa.sangria_alem": { icone: "envelope", titulo: "Sangria acima do esperado", comoSai: "acao", destinos: [RECONTAR] },
   "caixa.autorizacao": { icone: "escudo", titulo: "Autorização para aprovar", comoSai: "acao", destinos: [{ texto: "Aprovar", caminho: "/autorizacoes", exige: ["caixa.autorizar"] }] },
-  // Dinheiro sem ação no sistema que o resolva: fica enquanto o alerta vale.
-  "caixa.envelope": { icone: "envelope", titulo: "Diferença num envelope", comoSai: "prazo", destinos: [COFRE] },
-  "caixa.surpresa": { icone: "dinheiro", titulo: "Diferença na contagem surpresa", comoSai: "prazo", destinos: [FECHAMENTOS] },
+  // Dinheiro sem ação no sistema que o resolva, e os padrões do vigia: "Dar ciência" com justificativa.
+  "caixa.envelope": { icone: "envelope", titulo: "Diferença num envelope", comoSai: "ciencia", destinos: [COFRE] },
+  "caixa.surpresa": { icone: "dinheiro", titulo: "Diferença na contagem surpresa", comoSai: "ciencia", destinos: [FECHAMENTOS] },
+  "caixa.diferenca_repetida": { icone: "dinheiro", titulo: "Diferença repetida no caixa", comoSai: "ciencia", destinos: [FECHAMENTOS] },
+  "caixa.estorno_rapido": { icone: "dinheiro", titulo: "Estorno logo depois do pagamento", comoSai: "ciencia", destinos: [FECHAMENTOS] },
+  "caixa.muitos_descontos": { icone: "dinheiro", titulo: "Muitos descontos ou estornos", comoSai: "ciencia", destinos: [FECHAMENTOS] },
   // Avisos do caixa que só informam.
   "caixa.pendencia": { icone: "recibo", titulo: "Caixa fechado com conta pela metade", comoSai: "mao", destinos: [FECHAMENTOS] },
   "caixa.sem_caixa_aberto": { icone: "dinheiro", titulo: "Loja sem caixa aberto", comoSai: "mao", destinos: [FECHAMENTOS] },
   "caixa.tolerancia": { icone: "dinheiro", titulo: "Tolerância do caixa mudou", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/ajustes-do-caixa", exige: ["caixa.configurar"] }] },
   "caixa.resumo_do_dia": { icone: "recibo", titulo: "Resumo do caixa", comoSai: "mao", destinos: [FECHAMENTOS] },
-  "caixa.diferenca_repetida": { icone: "dinheiro", titulo: "Diferença repetida no caixa", comoSai: "mao", destinos: [FECHAMENTOS] },
-  "caixa.estorno_rapido": { icone: "dinheiro", titulo: "Estorno logo depois do pagamento", comoSai: "mao", destinos: [FECHAMENTOS] },
-  "caixa.muitos_descontos": { icone: "dinheiro", titulo: "Muitos descontos ou estornos", comoSai: "mao", destinos: [FECHAMENTOS] },
   "caixa.caixa_aberto_demais": { icone: "relogio", titulo: "Caixa aberto há muito tempo", comoSai: "mao", destinos: [FECHAMENTOS] },
   "caixa.conta_sem_pagar": { icone: "relogio", titulo: "Conta pedida e não paga", comoSai: "mao", destinos: [FECHAMENTOS] },
   // Estoque (RC-09).
@@ -127,9 +139,9 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   codigo_bloqueado: { icone: "pessoa", titulo: "Código pessoal bloqueado", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/funcionarios", exige: ["usuarios.ver"] }] },
 };
 
-/** Tipos que só saem da lista quando a ação é feita ou o prazo acaba (o servidor recusa "Resolver"). */
+/** Tipos que só saem da lista com a ação feita ou com "Dar ciência" (o servidor recusa "Resolver"). */
 export const TIPOS_SEM_RESOLVER_A_MAO: readonly string[] = Object.entries(REGRAS)
-  .filter(([, r]) => r.comoSai === "acao" || r.comoSai === "prazo")
+  .filter(([, r]) => r.comoSai === "acao" || r.comoSai === "ciencia")
   .map(([t]) => t);
 
 /** Como o aviso sai da lista em aberto. Comunicado: "Li e entendi". Tipo sem regra: à mão. */

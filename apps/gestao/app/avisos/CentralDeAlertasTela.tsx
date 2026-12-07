@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as EventoDePonteiro } from "react";
 import { Aviso, SeloDeSituacao, type Situacao } from "@erp/interface";
-import { PALAVRA_DA_SITUACAO, type CartaoDeAlerta, type CentralDeAlertas, type IconeDoAlerta } from "@erp/dominio/alertas";
+import { CIENCIA_MAXIMO, CIENCIA_MINIMO, PALAVRA_DA_SITUACAO, type CartaoDeAlerta, type CentralDeAlertas, type IconeDoAlerta } from "@erp/dominio/alertas";
 import { chamar } from "../chamar";
 import { EVENTO_AVISOS_MUDARAM } from "../CentralDeAvisos";
 import { ICONES_DO_MENU } from "../icones-do-menu";
@@ -53,7 +53,8 @@ function faltaParaVencer(iso: string, agora: Date): string {
 }
 
 function seloDoCartao(c: CartaoDeAlerta): { situacao: Situacao; texto: string } {
-  if (c.estado === "resolvido") return { situacao: "ok", texto: "Resolvido" };
+  if (c.estado === "resolvido") return { situacao: "ok", texto: c.comoSai === "ciencia" ? "Ciente" : "Resolvido" };
+  if (c.estado === "encerrado" && c.comoSai === "ciencia") return { situacao: "urgente", texto: "Venceu sem ciência" };
   if (c.estado === "encerrado") return { situacao: "inativo", texto: "Venceu" };
   return { situacao: c.situacao, texto: PALAVRA_DA_SITUACAO[c.situacao] };
 }
@@ -62,7 +63,7 @@ function seloDoCartao(c: CartaoDeAlerta): { situacao: Situacao; texto: string } 
 function regraDoCartao(c: CartaoDeAlerta): string | null {
   if (c.estado !== "aberto") return null;
   if (c.comoSai === "acao") return c.tipo === "caixa.autorizacao" ? "Sai da lista quando alguém responder." : "Sai da lista quando a ação for feita.";
-  if (c.comoSai === "prazo") return "Alerta de dinheiro: fica na lista por 7 dias.";
+  if (c.comoSai === "ciencia") return "Alerta de dinheiro: sai com \"Dar ciência\", com a justificativa. Sem ciência, vence em 7 dias.";
   return null;
 }
 
@@ -74,6 +75,9 @@ function regraDoCartao(c: CartaoDeAlerta): string | null {
  */
 export function CentralDeAlertasTela() {
   const [central, setCentral] = useState<CentralDeAlertas | null>(null);
+  /** Páginas mais antigas já pedidas ("Ver mais antigos"), e de onde continuar. */
+  const [antigos, setAntigos] = useState<{ cartoes: CartaoDeAlerta[]; proximo: string | null } | null>(null);
+  const [carregandoAntigos, setCarregandoAntigos] = useState(false);
   const [aba, setAba] = useState<Aba>("todos");
   const [erro, setErro] = useState("");
   const [desfazer, setDesfazer] = useState<{ ids: string[]; titulo: string } | null>(null);
@@ -162,6 +166,28 @@ export function CentralDeAlertasTela() {
     await carregar();
   }
 
+  async function verMaisAntigos(desde: string) {
+    setCarregandoAntigos(true);
+    const r = await chamar<CentralDeAlertas>(`/api/avisos/central?antesDe=${encodeURIComponent(desde)}`);
+    setCarregandoAntigos(false);
+    if (!r.ok || !r.dados) return setErro(r.mensagem);
+    const pagina = r.dados;
+    setAntigos((a) => ({ cartoes: [...(a?.cartoes ?? []), ...pagina.cartoes], proximo: pagina.proximo }));
+  }
+
+  async function darCiencia(c: CartaoDeAlerta, justificativa: string): Promise<boolean> {
+    setErro("");
+    const r = await chamar(`/api/avisos/${c.ids[0]}/ciencia`, "POST", { justificativa });
+    if (!r.ok) {
+      setErro(r.mensagem);
+      return false;
+    }
+    await carregar();
+    setAntigos((a) => (a ? { ...a, cartoes: a.cartoes.filter((x) => x.chave !== c.chave) } : a));
+    window.dispatchEvent(new Event(EVENTO_AVISOS_MUDARAM));
+    return true;
+  }
+
   async function ativarNoAparelho() {
     try {
       setPermissao(await Notification.requestPermission());
@@ -172,14 +198,18 @@ export function CentralDeAlertasTela() {
   }
 
   // Autorização vencida some na hora (o servidor também não devolve mais).
-  const cartoes = (central?.cartoes ?? []).filter((c) => !(c.estado === "aberto" && c.venceEm && new Date(c.venceEm) <= agora));
+  const naTela = new Set((central?.cartoes ?? []).map((c) => c.chave));
+  const todosOsCartoes = [...(central?.cartoes ?? []), ...(antigos?.cartoes ?? []).filter((c) => !naTela.has(c.chave))];
+  const cartoes = todosOsCartoes.filter((c) => !(c.estado === "aberto" && c.venceEm && new Date(c.venceEm) <= agora));
+  const proximo = antigos ? antigos.proximo : (central?.proximo ?? null);
+  const vaiParaResolvidos = (c: CartaoDeAlerta) => c.estado === "resolvido" || (c.estado === "encerrado" && c.comoSai === "ciencia");
   const abertos = cartoes.filter((c) => c.estado === "aberto");
   const contagem = {
     urgentes: abertos.filter((c) => c.situacao === "urgente").length,
     todos: abertos.length,
-    resolvidos: cartoes.filter((c) => c.estado === "resolvido").length,
+    resolvidos: cartoes.filter(vaiParaResolvidos).length,
   };
-  const visiveis = aba === "urgentes" ? abertos.filter((c) => c.situacao === "urgente") : aba === "resolvidos" ? cartoes.filter((c) => c.estado === "resolvido") : cartoes;
+  const visiveis = aba === "urgentes" ? abertos.filter((c) => c.situacao === "urgente") : aba === "resolvidos" ? cartoes.filter(vaiParaResolvidos) : cartoes;
   const primeiro = visiveis[0];
 
   return (
@@ -235,10 +265,16 @@ export function CentralDeAlertasTela() {
               principal={c === primeiro && c.estado === "aberto"}
               aoResolver={() => void resolver(c)}
               aoDesfazer={() => void desfazerResolucao(c.ids)}
+              aoDarCiencia={(texto) => darCiencia(c, texto)}
             />
           ))
         )}
       </div>
+      {central && aba !== "urgentes" && proximo && (
+        <button type="button" className="erp-botao erp-botao--secundario alertas__mais" disabled={carregandoAntigos} onClick={() => void verMaisAntigos(proximo)} data-testid="ver-mais-antigos">
+          {carregandoAntigos ? "Carregando..." : "Ver mais antigos"}
+        </button>
+      )}
       {desfazer && (
         <div className="alertas__desfazer" role="status" data-testid="desfazer">
           <span>Alerta resolvido: {desfazer.titulo}</span>
@@ -260,13 +296,17 @@ function CartaoDoAlerta({
   principal,
   aoResolver,
   aoDesfazer,
+  aoDarCiencia,
 }: {
   cartao: CartaoDeAlerta;
   agora: Date;
   principal: boolean;
   aoResolver: () => void;
   aoDesfazer: () => void;
+  aoDarCiencia: (justificativa: string) => Promise<boolean>;
 }) {
+  const [ciencia, setCiencia] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
   const desliza = c.estado === "aberto" && c.comoSai === "mao";
   const [deslocamento, setDeslocamento] = useState(0);
   const [pronto, setPronto] = useState(false);
@@ -356,12 +396,53 @@ function CartaoDoAlerta({
         )}
         {c.estado === "resolvido" && c.resolvidoEm && (
           <p className="alerta__quem" data-testid="quem-resolveu">
-            Resolvido por {c.resolvidoPor ?? "alguém da equipe"}, {quando(c.resolvidoEm, agora).toLocaleLowerCase("pt-BR")}.
+            {c.comoSai === "ciencia" ? "Ciência dada por" : "Resolvido por"} {c.resolvidoPor ?? "alguém da equipe"}, {quando(c.resolvidoEm, agora).toLocaleLowerCase("pt-BR")}.
           </p>
         )}
-        {c.estado === "encerrado" && c.resolvidoEm && <p className="alerta__quem">Venceu sem ninguém resolver, {quando(c.resolvidoEm, agora).toLocaleLowerCase("pt-BR")}.</p>}
+        {c.justificativa && (
+          <p className="alerta__quem" data-testid="justificativa">
+            Justificativa: {c.justificativa}
+          </p>
+        )}
+        {c.estado === "encerrado" && c.resolvidoEm && (
+          <p className={c.comoSai === "ciencia" ? "alerta__vence" : "alerta__quem"}>
+            {c.comoSai === "ciencia" ? "Venceu sem ninguém dar ciência" : "Venceu sem ninguém resolver"}, {quando(c.resolvidoEm, agora).toLocaleLowerCase("pt-BR")}.
+          </p>
+        )}
         {regra && <p className="alerta__regra">{regra}</p>}
-        {(c.acao || desliza || (c.estado === "aberto" && c.comoSai === "leitura") || desfazAte) && (
+        {ciencia !== null && (
+          <form
+            className="alerta__ciencia"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setEnviando(true);
+              const ok = await aoDarCiencia(ciencia);
+              setEnviando(false);
+              if (ok) setCiencia(null);
+            }}
+          >
+            <label htmlFor={`ciencia-${c.chave}`}>Justificativa (o que foi verificado)</label>
+            <textarea
+              id={`ciencia-${c.chave}`}
+              value={ciencia}
+              onChange={(e) => setCiencia(e.target.value)}
+              minLength={CIENCIA_MINIMO}
+              maxLength={CIENCIA_MAXIMO}
+              required
+              rows={3}
+              placeholder="Ex.: conversei com o operador; o troco foi dado a mais."
+            />
+            <div className="alerta__acoes">
+              <button type="submit" className="erp-botao erp-botao--secundario" disabled={enviando || [...ciencia.trim()].length < CIENCIA_MINIMO}>
+                Confirmar ciência
+              </button>
+              <button type="button" className="erp-botao erp-botao--secundario" onClick={() => setCiencia(null)}>
+                Cancelar
+              </button>
+            </div>
+          </form>
+        )}
+        {(c.acao || desliza || (c.estado === "aberto" && c.comoSai === "leitura") || desfazAte || (c.podeDarCiencia && ciencia === null)) && (
           <div className="alerta__acoes">
             {c.acao && (
               <Link href={c.acao.caminho} className={`erp-botao ${principal ? "erp-botao--primario" : "erp-botao--secundario"} alerta__acao`} aria-label={`${c.acao.texto}: ${c.titulo}`}>
@@ -376,6 +457,11 @@ function CartaoDoAlerta({
             {c.estado === "aberto" && c.comoSai === "leitura" && (
               <button type="button" className="erp-botao erp-botao--secundario alerta__resolver" onClick={aoResolver}>
                 Li e entendi
+              </button>
+            )}
+            {c.podeDarCiencia && ciencia === null && (
+              <button type="button" className="erp-botao erp-botao--secundario alerta__resolver" onClick={() => setCiencia("")} aria-label={`Dar ciência: ${c.titulo}`}>
+                Dar ciência
               </button>
             )}
             {desfazAte && (

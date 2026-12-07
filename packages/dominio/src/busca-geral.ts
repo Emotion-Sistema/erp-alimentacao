@@ -59,14 +59,18 @@ function todasAsPalavras(coluna: ReturnType<typeof sql>, termo: string) {
   );
 }
 
-/** Telas do menu do cargo (o mesmo que ele vê no menu), sem repetir endereço. */
-function telasDoCargo(cargo: string): ResultadoDaBusca[] {
+/**
+ * Telas do menu do cargo, as mesmas que ele vê no menu (o agrupado, ou o do aplicativo de função: atendente,
+ * caixa, cozinha, motoboy), sem repetir endereço. O nome do aplicativo vai no detalhe e também é procurado
+ * (a cozinheira acha "Produção" e vê a Visão geral).
+ */
+export function telasDoCargo(cargo: string): ResultadoDaBusca[] {
   if (usaMenuAgrupado(cargo))
     return ITENS_DO_MENU_AGRUPADO.filter((i) => podeVerItemDoMenu(cargo, i)).map((i) => ({ chave: `tela:${i.caminho}`, titulo: i.texto, detalhe: null, caminho: i.caminho, icone: i.icone }));
   const vistos = new Set<string>();
   return APLICATIVOS.flatMap((a) =>
     itensVisiveis(a, cargo)
-      .filter((i) => !i.etapa && !vistos.has(i.caminho) && vistos.add(i.caminho))
+      .filter((i) => !vistos.has(i.caminho) && vistos.add(i.caminho))
       .map((i) => ({ chave: `tela:${i.caminho}`, titulo: i.texto, detalhe: a.nome, caminho: i.caminho, icone: i.icone })),
   );
 }
@@ -158,7 +162,9 @@ export async function buscarNaGestao(db: Banco, ator: Ator | null, dados: unknow
     verPessoas ? pessoas(db, quem.unidadeId!, termo) : [],
   ]);
   const porGrupo: Record<GrupoDaBusca, ResultadoDaBusca[]> = {
-    telas: telasDoCargo(cargo).filter((t) => combinaComBusca(t.titulo, termo)).slice(0, POR_GRUPO),
+    telas: telasDoCargo(cargo)
+      .filter((t) => combinaComBusca(`${t.titulo} ${t.detalhe ?? ""}`, termo))
+      .slice(0, POR_GRUPO),
     produtos: prod,
     fichas: fich,
     pedidos: ped,

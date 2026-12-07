@@ -102,6 +102,38 @@ test("gerente no celular: deslizar para a direita resolve o aviso simples; a bar
   await semEstouroDeLargura(page);
 });
 
+test("gerente: Dar ciência com justificativa num alerta de dinheiro; Ver mais antigos traz o que tem mais de 30 dias", async ({ page }) => {
+  const SURPRESA = `Contagem surpresa com falta (${marca}).`;
+  alerta("caixa.surpresa", SURPRESA, ["gerente", "supervisor"], "urgente");
+  // Um aviso de 40 dias, já resolvido pelo gerente (entregue naquela época). O número dele vem antes de todos,
+  // como seria se tivesse sido gravado há 40 dias (só no teste: número abaixo do primeiro).
+  sql(`WITH a AS (INSERT INTO aviso (id, unidade_id, para_cargos, tipo, texto, prioridade, natureza, expira_em, criado_em)
+      OVERRIDING SYSTEM VALUE
+      VALUES ((SELECT least(min(id), 1) - 1 FROM aviso), ${UNIDADE}, ARRAY['gerente']::text[], 'estoque.repor', 'Aviso antigo (${marca}).', 'normal', 'alerta', now() - interval '33 days', now() - interval '40 days') RETURNING id)
+    INSERT INTO aviso_destino (aviso_id, usuario_id, cargo, entregue_em, visto_em, resolvido_em)
+    SELECT a.id, u.id, 'gerente', now() - interval '40 days', now() - interval '40 days', now() - interval '39 days' FROM a, usuario u WHERE u.login = 'gerente'`);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await entrar(page, "gerente");
+  await page.goto("/avisos");
+  const c = cartao(page, SURPRESA);
+  await expect(c.getByRole("button", { name: /^Resolver/ })).toHaveCount(0);
+  await c.getByRole("button", { name: /^Dar ciência/ }).click();
+  const campo = c.getByLabel("Justificativa (o que foi verificado)");
+  await campo.fill("curta");
+  await expect(c.getByRole("button", { name: "Confirmar ciência" })).toBeDisabled();
+  await campo.fill("Conferi a gaveta com o operador.");
+  await c.getByRole("button", { name: "Confirmar ciência" }).click();
+  await expect(c).toHaveAttribute("data-estado", "resolvido");
+  await expect(c.getByTestId("quem-resolveu")).toContainText("Ciência dada por Teste gerente");
+  await expect(c.getByTestId("justificativa")).toHaveText("Justificativa: Conferi a gaveta com o operador.");
+
+  await page.getByRole("tab", { name: /Resolvidos/ }).click();
+  await expect(cartao(page, `Aviso antigo (${marca}).`)).toHaveCount(0);
+  await page.getByTestId("ver-mais-antigos").click();
+  await expect(cartao(page, `Aviso antigo (${marca}).`)).toBeVisible();
+  await semEstouroDeLargura(page);
+});
+
 test("supervisor: o alerta de dinheiro que nasceu para ele não aparece (ele não abre Fechamentos)", async ({ page }) => {
   await entrar(page, "supervisor");
   await page.goto("/avisos");
