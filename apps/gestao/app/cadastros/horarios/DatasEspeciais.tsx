@@ -46,12 +46,15 @@ export function DatasEspeciais({
   podeMudar,
   gravar,
   avisar,
+  noBloco,
 }: {
   horarios: Horarios;
   categorias: Categoria[];
   podeMudar: boolean;
   gravar: Gravar;
   avisar: (texto: string) => void;
+  /** Dentro de um bloco de Configurações (decisão 0042, parte 8): o bloco já tem o título e a explicação. */
+  noBloco?: boolean;
 }) {
   const [janela, setJanela] = useState(false);
   const [confirmando, setConfirmando] = useState<string | null>(null);
@@ -66,18 +69,26 @@ export function DatasEspeciais({
     avisar(T.datas.cancelada(dataCurta(i.data)));
   }
 
+  const nova = podeMudar && (
+    <Botao variante={noBloco ? "secundario" : "primario"} onClick={() => setJanela(true)} className="hor-secao__acao">
+      <Icone nome="calendario" />
+      {T.datas.nova}
+    </Botao>
+  );
+  const Raiz = noBloco ? "div" : "section";
   return (
-    <section className="hor-secao" aria-labelledby="hor-datas-titulo" data-testid="datas-especiais">
-      <div className="hor-secao__cabeca">
-        <h2 id="hor-datas-titulo">{T.datas.titulo}</h2>
-        {podeMudar && (
-          <Botao onClick={() => setJanela(true)} className="hor-secao__acao">
-            <Icone nome="calendario" />
-            {T.datas.nova}
-          </Botao>
-        )}
-      </div>
-      <p className="hor-secao__intro">{T.datas.explicacao}</p>
+    <Raiz className={noBloco ? "hor-no-bloco" : "hor-secao"} aria-labelledby={noBloco ? undefined : "hor-datas-titulo"} data-testid="datas-especiais">
+      {noBloco ? (
+        nova && <div className="cfg-botoes">{nova}</div>
+      ) : (
+        <>
+          <div className="hor-secao__cabeca">
+            <h2 id="hor-datas-titulo">{T.datas.titulo}</h2>
+            {nova}
+          </div>
+          <p className="hor-secao__intro">{T.datas.explicacao}</p>
+        </>
+      )}
       <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
       {itens.length === 0 ? (
         <p className="hor-vazio">{T.datas.nenhuma}</p>
@@ -134,6 +145,6 @@ export function DatasEspeciais({
           }}
         />
       )}
-    </section>
+    </Raiz>
   );
 }

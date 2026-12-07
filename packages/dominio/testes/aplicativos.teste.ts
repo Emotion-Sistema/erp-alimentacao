@@ -54,10 +54,12 @@ describe("aplicativos por cargo", () => {
     expect(itens("gestao", "dono")).toContain("/comunicados");
     expect(itens("gestao", "gerente_geral")).toContain("/comunicados");
     expect(itens("gestao", "supervisor")).not.toContain("/comunicados");
-    expect(itens("gestao", "gerente_geral")).toContain("/turnos");
-    expect(itens("gestao", "supervisor")).not.toContain("/turnos");
+    // Turnos, Preços no site, Estações e Ajustes do caixa viraram seções de Configurações (decisão 0042, parte 8).
+    for (const c of ["/turnos", "/site/precos", "/estacoes", "/ajustes-do-caixa"]) expect(itens("gestao", "dono")).not.toContain(c);
+    // No aplicativo Cadastros (cozinheira e financeiro), Horários de venda e Tipos de produção viraram "Configurações".
+    for (const c of ["cozinheira", "financeiro", "gerente"] as const) expect(itens("cadastros", c)).toContain("/configuracoes");
+    for (const c of ["/cadastros/horarios", "/cadastros/tipos-producao"]) expect(itens("cadastros", "cozinheira")).not.toContain(c);
     for (const c of ["dono", "administrador", "gerente_geral", "gerente"] as const) expect(itens("gestao", c)).toContain("/clube");
-    expect(itens("gestao", "gerente")).toContain("/turnos");
     for (const c of ["supervisor", "atendente", "caixa", "financeiro"] as const) expect(itens("gestao", c)).not.toContain("/clube");
     // Fichas técnicas (E08): logo depois de Produtos; a cozinheira também consulta (sem custo, o servidor tira).
     const cadastros = itens("cadastros", "gerente_geral");

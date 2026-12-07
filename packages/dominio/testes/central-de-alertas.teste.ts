@@ -136,7 +136,7 @@ describe("quem vê cada alerta: só quem abre a tela de destino", () => {
 
   it("sócio investidor: a tolerância com Ver nos Ajustes do caixa", async () => {
     const c = await central(dono, u);
-    expect(cartaoDo(c.cartoes, tolerancia)).toMatchObject({ titulo: "Tolerância do caixa mudou", acao: { texto: "Ver", caminho: "/ajustes-do-caixa" } });
+    expect(cartaoDo(c.cartoes, tolerancia)).toMatchObject({ titulo: "Tolerância do caixa mudou", acao: { texto: "Ver", caminho: "/configuracoes?secao=caixa&tela=caixa" } });
   });
 
   it("atendente: nada da gestão; a mesa que chamou, com Ver mesa", async () => {
@@ -493,12 +493,14 @@ describe("catálogo", () => {
   });
 
   it("cada tela de destino existe e pede pelo menos a ação que a página confere", () => {
-    const telas = [...ITENS_DO_MENU_AGRUPADO.map((i) => ({ caminho: i.caminho, acao: i.acao })), ...APLICATIVOS.flatMap((a) => a.itens.map((i) => ({ caminho: i.caminho, acao: i.acao as string | null })))];
+    // Uma tela pode pedir uma lista de ações (Configurações, parte 8: basta uma); o destino pode ter "?secao=".
+    const lista = (a: string | readonly string[] | null) => (a === null ? null : typeof a === "string" ? [a] : [...a]);
+    const telas = [...ITENS_DO_MENU_AGRUPADO.map((i) => ({ caminho: i.caminho, acao: lista(i.acao) })), ...APLICATIVOS.flatMap((a) => a.itens.map((i) => ({ caminho: i.caminho, acao: lista(i.acao) })))];
     for (const d of DESTINOS_DO_CATALOGO) {
-      const daTela = telas.filter((t) => t.caminho === d.caminho);
+      const daTela = telas.filter((t) => t.caminho === d.caminho.split("?")[0]);
       expect(daTela.length, d.caminho).toBeGreaterThan(0);
       expect(
-        daTela.some((t) => t.acao === null || (d.exige as readonly string[]).includes(t.acao)),
+        daTela.some((t) => t.acao === null || t.acao.some((a) => (d.exige as readonly string[]).includes(a))),
         `${d.caminho} pede ${d.exige.join(", ")}`,
       ).toBe(true);
     }

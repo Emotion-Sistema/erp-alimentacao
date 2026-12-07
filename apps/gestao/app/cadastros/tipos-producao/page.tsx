@@ -1,16 +1,12 @@
-import { pode } from "@erp/dominio";
-import { Casca } from "../../Casca";
-import { carregarAtor } from "../../sessao-servidor";
-import { ListaDeTipos } from "./ListaDeTipos";
+import { redirect } from "next/navigation";
+import { enderecoDaTela } from "@erp/dominio";
 
 export const dynamic = "force-dynamic";
 
-/** Tipos de produção (RC-10, decisão 0017). Quem só vê não recebe os botões; o servidor confere de novo. */
-export default async function PaginaTiposDeProducao() {
-  const ator = await carregarAtor();
-  return (
-    <Casca ator={ator} app="cadastros" exige="cadastros.ver">
-      <ListaDeTipos podeGerenciar={pode(ator.cargoAtivo, "cadastros.gerenciar")} />
-    </Casca>
-  );
+/**
+ * Tipos de produção: virou parte da tela de Configurações (decisão 0042, parte 8). O endereço antigo continua funcionando e
+ * leva à seção e ao ponto certos; quem pode ver continua o mesmo (a página de Configurações confere no servidor).
+ */
+export default function Pagina() {
+  redirect(enderecoDaTela("tipos-producao"));
 }

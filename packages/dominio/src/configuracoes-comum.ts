@@ -1,0 +1,115 @@
+/**
+ * Configurações num lugar só (decisão 0042, parte 8). As telas de ajuste que estavam espalhadas viram seções de
+ * uma tela só (`/configuracoes`). Isto é só o catálogo: que seção junta quais telas antigas e qual AÇÃO da matriz
+ * cada uma pede. **A ação é a mesma que a tela antiga conferia**: nenhuma permissão muda. Cada gravação continua na
+ * rota de sempre, que confere a permissão de novo no servidor.
+ *
+ * Sem banco: serve à página (servidor), à tela (navegador), ao menu e aos testes.
+ */
+import type { IconeDoMenu } from "./aplicativos";
+import { CARGOS, NOME_DO_CARGO, pode, type Acao, type Cargo } from "./permissoes";
+
+export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio"] as const;
+export type CodigoDaSecao = (typeof CODIGOS_DAS_SECOES)[number];
+
+export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site"] as const;
+export type CodigoDaTela = (typeof CODIGOS_DAS_TELAS)[number];
+
+export type TelaDeConfiguracao = {
+  codigo: CodigoDaTela;
+  /** Nome da tela antiga (vira o subtítulo dentro da seção). */
+  nome: string;
+  /** Endereço antigo: continua funcionando e leva a esta seção e a este ponto. */
+  caminhoAntigo: string;
+  /** A mesma ação que a página antiga conferia (`exige` da Casca). */
+  acao: Acao;
+};
+
+export type SecaoDeConfiguracoes = {
+  codigo: CodigoDaSecao;
+  nome: string;
+  icone: IconeDoMenu;
+  telas: readonly TelaDeConfiguracao[];
+};
+
+export const SECOES_DE_CONFIGURACOES: readonly SecaoDeConfiguracoes[] = [
+  {
+    codigo: "caixa",
+    nome: "Caixa",
+    icone: "dinheiro",
+    telas: [{ codigo: "caixa", nome: "Ajustes do caixa", caminhoAntigo: "/ajustes-do-caixa", acao: "caixa.configurar" }],
+  },
+  {
+    codigo: "loja",
+    nome: "Loja e horários",
+    icone: "calendario",
+    telas: [
+      { codigo: "horarios", nome: "Horários de venda", caminhoAntigo: "/cadastros/horarios", acao: "cadastros.ver" },
+      { codigo: "turnos", nome: "Turnos", caminhoAntigo: "/turnos", acao: "horarios.gerenciar" },
+    ],
+  },
+  {
+    codigo: "cozinha",
+    nome: "Cozinha e previsão",
+    icone: "chama",
+    telas: [
+      { codigo: "tipos-producao", nome: "Tipos de produção", caminhoAntigo: "/cadastros/tipos-producao", acao: "cadastros.ver" },
+      { codigo: "estacoes", nome: "Estações", caminhoAntigo: "/estacoes", acao: "estacoes.ver" },
+    ],
+  },
+  {
+    codigo: "cardapio",
+    nome: "Cardápio e site",
+    icone: "livro",
+    telas: [{ codigo: "precos-site", nome: "Preços no site", caminhoAntigo: "/site/precos", acao: "site.precos" }],
+  },
+];
+
+export const TELAS_DE_CONFIGURACAO: readonly TelaDeConfiguracao[] = SECOES_DE_CONFIGURACOES.flatMap((s) => s.telas);
+
+/** Quem tem qualquer uma destas ações abre a tela de Configurações (e vê o item no menu). */
+export const ACOES_DAS_CONFIGURACOES: readonly Acao[] = [...new Set(TELAS_DE_CONFIGURACAO.map((t) => t.acao))];
+
+export const ehSecao = (v: unknown): v is CodigoDaSecao => typeof v === "string" && (CODIGOS_DAS_SECOES as readonly string[]).includes(v);
+export const ehTelaDeConfiguracao = (v: unknown): v is CodigoDaTela => typeof v === "string" && (CODIGOS_DAS_TELAS as readonly string[]).includes(v);
+
+/** Seções que o cargo vê, cada uma só com as telas que ele já abria (seção sem tela some). */
+export function secoesDoCargo(cargoAtivo: string | null | undefined): SecaoDeConfiguracoes[] {
+  return SECOES_DE_CONFIGURACOES.map((s) => ({ ...s, telas: s.telas.filter((t) => pode(cargoAtivo, t.acao)) })).filter((s) => s.telas.length > 0);
+}
+
+export function secaoDaTela(tela: CodigoDaTela): SecaoDeConfiguracoes {
+  return SECOES_DE_CONFIGURACOES.find((s) => s.telas.some((t) => t.codigo === tela))!;
+}
+
+/** Para onde vai o endereço antigo: a seção da tela e o ponto da tela dentro dela. */
+export function enderecoDaTela(tela: CodigoDaTela): string {
+  return `/configuracoes?secao=${secaoDaTela(tela).codigo}&tela=${tela}`;
+}
+
+/** Nomes dos cargos que têm a ação, na ordem da matriz ("Sócio investidor, Sócio gerente ou Administrador"). */
+export function quemPode(acao: Acao): string {
+  return emFrase(CARGOS.filter((c) => pode(c, acao)).map((c) => NOME_DO_CARGO[c]), "ou");
+}
+
+/** Nomes dos cargos de uma lista, numa frase ("Sócio investidor, Sócio gerente e Administrador"). */
+export function nomesDosCargos(cargos: readonly Cargo[], junta: "e" | "ou" = "e"): string {
+  return emFrase(cargos.map((c) => NOME_DO_CARGO[c]), junta);
+}
+
+function emFrase(nomes: string[], junta: string): string {
+  if (nomes.length <= 1) return nomes[0] ?? "";
+  return `${nomes.slice(0, -1).join(", ")} ${junta} ${nomes[nomes.length - 1]}`;
+}
+
+/** Busca dentro das configurações: sem acento e sem diferença de maiúscula; todas as palavras precisam aparecer. */
+export function semAcento(t: string): string {
+  return t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+export function blocoCombina(termo: string, ...textos: string[]): boolean {
+  const palavras = semAcento(termo).split(/\s+/).filter(Boolean);
+  if (palavras.length === 0) return true;
+  const alvo = semAcento(textos.join(" "));
+  return palavras.every((p) => alvo.includes(p));
+}

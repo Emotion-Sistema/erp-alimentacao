@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ITENS_DO_MENU_AGRUPADO } from "../../../packages/dominio/src/menu-da-gestao";
-import { pode } from "../../../packages/dominio/src/permissoes";
+import { ITENS_DO_MENU_AGRUPADO, temAcaoDoItem } from "../../../packages/dominio/src/menu-da-gestao";
 import { entrar, itensDoMenuAgrupado, loginDoCargo, semEstouroDeLargura, sql } from "./ajudas";
 
 /**
@@ -13,10 +12,10 @@ test.describe.configure({ mode: "serial" });
 const acaoDe = (texto: string) => ITENS_DO_MENU_AGRUPADO.find((i) => i.texto === texto)!.acao;
 
 const CASOS: { cargo: string; doisFatores: boolean; ve: string[]; naoVe: string[] }[] = [
-  { cargo: "dono", doisFatores: true, ve: ["Contas", "Faturamento", "Pacote contábil", "Auditoria", "Ajustes do caixa"], naoVe: [] },
-  { cargo: "gerente_geral", doisFatores: true, ve: ["Contas", "Faturamento", "Pacote contábil", "Auditoria", "Ajustes do caixa"], naoVe: [] },
-  { cargo: "gerente", doisFatores: false, ve: ["Fechamentos do caixa", "Cofre", "Auditoria", "Turnos"], naoVe: ["Contas", "Faturamento", "Pacote contábil"] },
-  { cargo: "supervisor", doisFatores: false, ve: ["Autorizações", "Histórico de pedidos", "Estoque do salão", "Funcionários", "Estações"], naoVe: ["Auditoria", "Cofre", "Fechamentos do caixa", "Estoque da cozinha", "Turnos", "Contas", "Comunicados"] },
+  { cargo: "dono", doisFatores: true, ve: ["Contas", "Faturamento", "Pacote contábil", "Auditoria", "Configurações"], naoVe: ["Ajustes do caixa", "Turnos"] },
+  { cargo: "gerente_geral", doisFatores: true, ve: ["Contas", "Faturamento", "Pacote contábil", "Auditoria", "Configurações"], naoVe: [] },
+  { cargo: "gerente", doisFatores: false, ve: ["Fechamentos do caixa", "Cofre", "Auditoria", "Configurações"], naoVe: ["Contas", "Faturamento", "Pacote contábil"] },
+  { cargo: "supervisor", doisFatores: false, ve: ["Autorizações", "Histórico de pedidos", "Estoque do salão", "Funcionários", "Configurações"], naoVe: ["Auditoria", "Cofre", "Fechamentos do caixa", "Estoque da cozinha", "Turnos", "Contas", "Comunicados"] },
 ];
 
 const zerarMenu = (login: string) => sql(`UPDATE menu_preferencia SET favoritos = '{}', escondidos = '{}', visitados = '{}' WHERE usuario_id = (SELECT id FROM usuario WHERE login = '${login}')`);
@@ -30,7 +29,7 @@ for (const caso of CASOS) {
     expect(itens.length).toBeGreaterThan(0);
     for (const t of itens) {
       const acao = acaoDe(t);
-      expect(acao === null || pode(caso.cargo, acao), `${caso.cargo} vê ${t}`).toBe(true);
+      expect(temAcaoDoItem(caso.cargo, acao), `${caso.cargo} vê ${t}`).toBe(true);
     }
     for (const t of caso.ve) expect(itens, `${caso.cargo} vê ${t}`).toContain(t);
     for (const t of caso.naoVe) expect(itens, `${caso.cargo} não vê ${t}`).not.toContain(t);

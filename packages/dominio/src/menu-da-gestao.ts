@@ -9,14 +9,19 @@
  * Nenhum endereço muda: o menu só reorganiza as telas que já existem.
  */
 import type { IconeDoMenu } from "./aplicativos";
+import { ACOES_DAS_CONFIGURACOES } from "./configuracoes-comum";
 import { pode, type Acao, type Cargo } from "./permissoes";
 
 export type ItemDoMenuAgrupado = {
   /** Endereço da tela (o mesmo de sempre). Também é a chave do item nas preferências da pessoa. */
   caminho: string;
   texto: string;
-  /** Ação que o cargo ativo precisa ter para ver o item (a mesma que a página confere). Null: todos do menu. */
-  acao: Acao | null;
+  /**
+   * Ação que o cargo ativo precisa ter para ver o item (a mesma que a página confere). Null: todos do menu.
+   * Uma lista: basta ter UMA delas (tela de Configurações, decisão 0042 parte 8: cada seção pede a ação da
+   * tela antiga, e quem não tem nenhuma não vê o item).
+   */
+  acao: Acao | readonly Acao[] | null;
   icone: IconeDoMenu;
   /** Nome curto (barra de baixo do celular), quando o inteiro não cabe. */
   curto?: string;
@@ -90,7 +95,6 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/cadastros", texto: "Ingredientes", curto: "Insumos", acao: "cadastros.ver", icone: "folha" },
       { caminho: "/cadastros/embalagens", texto: "Embalagens", acao: "cadastros.ver", icone: "pacote" },
       { caminho: "/cadastros/fornecedores", texto: "Fornecedores", acao: "cadastros.ver", icone: "caminhao" },
-      { caminho: "/site/precos", texto: "Preços no site", curto: "Preços", acao: "site.precos", icone: "moeda" },
       { caminho: "/clube", texto: "Clube E-MOTION", curto: "Clube", acao: "clube.ver", icone: "estrela" },
     ],
   },
@@ -100,7 +104,6 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
     icone: "pessoas",
     itens: [
       { caminho: "/funcionarios", texto: "Funcionários", acao: "usuarios.ver", icone: "pessoas" },
-      { caminho: "/turnos", texto: "Turnos", acao: "horarios.gerenciar", icone: "turno" },
       { caminho: "/comunicados", texto: "Comunicados", acao: "comunicados.enviar", icone: "megafone" },
     ],
   },
@@ -121,10 +124,9 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
     nome: "Configurações",
     icone: "engrenagem",
     itens: [
-      { caminho: "/ajustes-do-caixa", texto: "Ajustes do caixa", curto: "Caixa", acao: "caixa.configurar", icone: "dinheiro" },
-      { caminho: "/cadastros/horarios", texto: "Horários de venda", curto: "Horários", acao: "cadastros.ver", icone: "calendario" },
-      { caminho: "/cadastros/tipos-producao", texto: "Tipos de produção", curto: "Tipos", acao: "cadastros.ver", icone: "chama" },
-      { caminho: "/estacoes", texto: "Estações", acao: "estacoes.ver", icone: "tablet" },
+      // Configurações num lugar só (parte 8): Ajustes do caixa, Horários de venda, Turnos, Tipos de produção,
+      // Estações e Preços no site viraram seções desta tela; os endereços antigos levam à seção certa.
+      { caminho: "/configuracoes", texto: "Configurações", curto: "Ajustes", acao: ACOES_DAS_CONFIGURACOES, icone: "engrenagem" },
     ],
   },
 ];
@@ -139,9 +141,15 @@ export function ehItemDoMenu(caminho: string): boolean {
   return CAMINHOS.has(caminho);
 }
 
+/** O cargo tem a ação do item (lista: basta uma; null: todos). */
+export function temAcaoDoItem(cargoAtivo: string | null | undefined, acao: ItemDoMenuAgrupado["acao"]): boolean {
+  if (acao === null) return true;
+  return typeof acao === "string" ? pode(cargoAtivo, acao) : acao.some((a) => pode(cargoAtivo, a));
+}
+
 /** O item só aparece se o cargo usa o menu agrupado e tem a ação da matriz. */
 export function podeVerItemDoMenu(cargoAtivo: string | null | undefined, item: ItemDoMenuAgrupado): boolean {
-  return usaMenuAgrupado(cargoAtivo) && (item.acao === null || pode(cargoAtivo, item.acao));
+  return usaMenuAgrupado(cargoAtivo) && temAcaoDoItem(cargoAtivo, item.acao);
 }
 
 /** Grupos com só os itens que o cargo pode ver (grupo vazio some). */

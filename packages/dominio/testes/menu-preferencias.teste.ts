@@ -83,24 +83,24 @@ describe("preferências do menu (decisão 0042)", () => {
     await mudarPreferenciasDoMenu(db, p.ator, { favorito: "/cofre", marcar: false });
     const primeira = await gravadoEm();
     await new Promise((r) => setTimeout(r, 20));
-    await mudarPreferenciasDoMenu(db, p.ator, { esconder: "/turnos", escondido: false });
+    await mudarPreferenciasDoMenu(db, p.ator, { esconder: "/configuracoes", escondido: false });
     expect(await regs()).toEqual([]);
     expect(await gravadoEm()).toEqual(primeira);
     // Esconder e marcar duas vezes: um registro por mudança de verdade, com o antes e o depois.
-    await mudarPreferenciasDoMenu(db, p.ator, { esconder: "/turnos", escondido: true });
-    await mudarPreferenciasDoMenu(db, p.ator, { esconder: "/turnos", escondido: true });
+    await mudarPreferenciasDoMenu(db, p.ator, { esconder: "/configuracoes", escondido: true });
+    await mudarPreferenciasDoMenu(db, p.ator, { esconder: "/configuracoes", escondido: true });
     await mudarPreferenciasDoMenu(db, p.ator, { favorito: "/cofre", marcar: true });
     await mudarPreferenciasDoMenu(db, p.ator, { favorito: "/cofre", marcar: true });
     expect((await regs()).map((r) => [r.detalhes.de, r.detalhes.para])).toEqual([
-      [{ favoritos: [], escondidos: [] }, { favoritos: [], escondidos: ["/turnos"] }],
-      [{ favoritos: [], escondidos: ["/turnos"] }, { favoritos: ["/cofre"], escondidos: ["/turnos"] }],
+      [{ favoritos: [], escondidos: [] }, { favoritos: [], escondidos: ["/configuracoes"] }],
+      [{ favoritos: [], escondidos: ["/configuracoes"] }, { favoritos: ["/cofre"], escondidos: ["/configuracoes"] }],
     ]);
   });
 
   it("os 3 visitados por último, o mais recente primeiro, sem repetir; a visita não vai para a auditoria", async () => {
     const p = await pessoaDentro();
-    for (const c of ["/cadastros/produtos", "/cofre", "/turnos", "/cofre", "/auditoria", "/auditoria"]) await mudarPreferenciasDoMenu(db, p.ator, { visitou: c });
-    expect((await preferenciasDoMenu(db, p.id)).visitados).toEqual(["/auditoria", "/cofre", "/turnos"]);
+    for (const c of ["/cadastros/produtos", "/cofre", "/configuracoes", "/cofre", "/auditoria", "/auditoria"]) await mudarPreferenciasDoMenu(db, p.ator, { visitou: c });
+    expect((await preferenciasDoMenu(db, p.id)).visitados).toEqual(["/auditoria", "/cofre", "/configuracoes"]);
     const regs = await db.selectFrom("auditoria").select("id").where("usuario_id", "=", p.id).where("acao", "=", "menu.preferencias").execute();
     expect(regs).toEqual([]);
   });
@@ -116,8 +116,8 @@ describe("preferências do menu (decisão 0042)", () => {
     expect(pode(p.ator.cargoAtivo, "auditoria.ver")).toBe(true);
     expect((await mudarPreferenciasDoMenu(db, p.ator, { esconder: "/auditoria", escondido: false })).escondidos).toEqual([]);
     // Marcar a estrela num escondido traz de volta.
-    await mudarPreferenciasDoMenu(db, p.ator, { esconder: "/turnos", escondido: true });
-    expect(await mudarPreferenciasDoMenu(db, p.ator, { favorito: "/turnos", marcar: true })).toMatchObject({ favoritos: ["/turnos"], escondidos: [] });
+    await mudarPreferenciasDoMenu(db, p.ator, { esconder: "/configuracoes", escondido: true });
+    expect(await mudarPreferenciasDoMenu(db, p.ator, { favorito: "/configuracoes", marcar: true })).toMatchObject({ favoritos: ["/configuracoes"], escondidos: [] });
   });
 
   it(`no máximo ${MAXIMO_DE_FAVORITOS} favoritos`, async () => {
@@ -139,7 +139,7 @@ describe("preferências do menu (decisão 0042)", () => {
       { visitou: "/cadastros/produtos?x=1" },
       { visitou: "x".repeat(500) },
       { favorito: "/cofre", marcar: "sim" },
-      { favorito: "/cofre", marcar: true, esconder: "/turnos", escondido: true },
+      { favorito: "/cofre", marcar: true, esconder: "/configuracoes", escondido: true },
       { favorito: "/cofre" },
       {},
       null,
@@ -182,15 +182,15 @@ describe("preferências do menu (decisão 0042)", () => {
 
   it("várias mudanças ao mesmo tempo não se apagam (linha travada)", async () => {
     const p = await pessoaDentro();
-    const marcar = ["/cadastros/produtos", "/cofre", "/turnos", "/auditoria", "/comunicados", "/funcionarios"];
+    const marcar = ["/cadastros/produtos", "/cofre", "/configuracoes", "/auditoria", "/comunicados", "/funcionarios"];
     await Promise.all([
       ...marcar.map((c) => mudarPreferenciasDoMenu(db, p.ator, { favorito: c, marcar: true })),
-      mudarPreferenciasDoMenu(db, p.ator, { esconder: "/estacoes", escondido: true }),
+      mudarPreferenciasDoMenu(db, p.ator, { esconder: "/cadastros/fornecedores", escondido: true }),
       mudarPreferenciasDoMenu(db, p.ator, { visitou: "/clube" }),
     ]);
     const final = await preferenciasDoMenu(db, p.id);
     expect([...final.favoritos].sort()).toEqual([...marcar].sort());
-    expect(final.escondidos).toEqual(["/estacoes"]);
+    expect(final.escondidos).toEqual(["/cadastros/fornecedores"]);
     expect(final.visitados).toEqual(["/clube"]);
     // Uma linha só por pessoa.
     const linhas = await db.selectFrom("menu_preferencia").select("usuario_id").where("usuario_id", "=", p.id).execute();
@@ -211,8 +211,8 @@ describe("preferências do menu (decisão 0042)", () => {
   });
 
   it("regras sem banco: visitar o mais recente de novo não muda nada", () => {
-    const antes = { favoritos: [], escondidos: [], visitados: ["/cofre", "/turnos"] };
+    const antes = { favoritos: [], escondidos: [], visitados: ["/cofre", "/configuracoes"] };
     expect(aplicarMudancaNoMenu(antes, { visitou: "/cofre" })).toBe(antes);
-    expect(aplicarMudancaNoMenu(antes, { visitou: "/turnos" }).visitados).toEqual(["/turnos", "/cofre"]);
+    expect(aplicarMudancaNoMenu(antes, { visitou: "/configuracoes" }).visitados).toEqual(["/configuracoes", "/cofre"]);
   });
 });

@@ -1,15 +1,12 @@
-import { Casca } from "../Casca";
-import { carregarAtor } from "../sessao-servidor";
-import { Turnos } from "./Turnos";
+import { redirect } from "next/navigation";
+import { enderecoDaTela } from "@erp/dominio";
 
 export const dynamic = "force-dynamic";
 
-/** Turnos da equipe e margem de troca (decisão 0013). Só sócios, administrador e gerente. */
-export default async function PaginaTurnos() {
-  const ator = await carregarAtor();
-  return (
-    <Casca ator={ator} app="gestao" exige="horarios.gerenciar">
-      <Turnos />
-    </Casca>
-  );
+/**
+ * Turnos: virou parte da tela de Configurações (decisão 0042, parte 8). O endereço antigo continua funcionando e
+ * leva à seção e ao ponto certos; quem pode ver continua o mesmo (a página de Configurações confere no servidor).
+ */
+export default function Pagina() {
+  redirect(enderecoDaTela("turnos"));
 }

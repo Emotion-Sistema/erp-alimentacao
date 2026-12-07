@@ -1,16 +1,12 @@
-import { Casca } from "../../Casca";
-import { carregarAtor } from "../../sessao-servidor";
-import { PrecosNoSite } from "./PrecosNoSite";
-import "../../cadastros/horarios/horarios.css";
+import { redirect } from "next/navigation";
+import { enderecoDaTela } from "@erp/dominio";
 
 export const dynamic = "force-dynamic";
 
-/** Preços no site (E25.2, decisão 0040 item 4): em que página do site o preço aparece. */
-export default async function PaginaPrecosNoSite() {
-  const ator = await carregarAtor();
-  return (
-    <Casca ator={ator} app="gestao" exige="site.precos">
-      <PrecosNoSite />
-    </Casca>
-  );
+/**
+ * Preços no site: virou parte da tela de Configurações (decisão 0042, parte 8). O endereço antigo continua funcionando e
+ * leva à seção e ao ponto certos; quem pode ver continua o mesmo (a página de Configurações confere no servidor).
+ */
+export default function Pagina() {
+  redirect(enderecoDaTela("precos-site"));
 }

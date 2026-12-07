@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ITENS_DO_MENU_AGRUPADO } from "../../../packages/dominio/src/menu-da-gestao";
+import { ITENS_DO_MENU_AGRUPADO, temAcaoDoItem } from "../../../packages/dominio/src/menu-da-gestao";
 import { NOME_DO_PERIODO, acaoDoDinheiro } from "../../../packages/dominio/src/painel-hoje-comum";
 import { exigeSegundoFator, pode } from "../../../packages/dominio/src/permissoes";
 import { entrar, loginDoCargo, semEstouroDeLargura } from "./ajudas";
@@ -77,9 +77,9 @@ for (const caso of CASOS) {
     const destinos = await precisa.locator(".hoje-precisa__botao").evaluateAll((els) => els.map((e) => e.getAttribute("href")!));
     if (destinos.length === 0) await expect(page.getByTestId("tudo-em-dia")).toBeVisible();
     for (const d of destinos) {
-      const item = ITENS_DO_MENU_AGRUPADO.find((i) => i.caminho === d);
+      const item = ITENS_DO_MENU_AGRUPADO.find((i) => i.caminho === d.split("?")[0]);
       expect(item, `destino ${d} é uma tela do menu`).toBeTruthy();
-      expect(item!.acao === null || pode(caso.cargo, item!.acao), `${caso.cargo} abre ${d}`).toBe(true);
+      expect(temAcaoDoItem(caso.cargo, item!.acao), `${caso.cargo} abre ${d}`).toBe(true);
     }
     // Um só laranja forte: no máximo um botão principal no "Precisa de você".
     expect(await precisa.locator(".erp-botao--primario").count()).toBeLessThanOrEqual(1);
@@ -132,9 +132,10 @@ test("celular: números em 2 colunas, ações rápidas que existem e o cargo do 
   const acoes = page.locator(".hoje-acoes__acao");
   await expect(acoes.first()).toBeVisible();
   for (const href of await acoes.evaluateAll((els) => els.map((e) => e.getAttribute("href")!))) {
-    const item = ITENS_DO_MENU_AGRUPADO.find((i) => i.caminho === href);
+    // A ação pode levar a uma seção (ex.: Pausar venda → Configurações, Loja e horários).
+    const item = ITENS_DO_MENU_AGRUPADO.find((i) => i.caminho === href.split("?")[0]);
     expect(item, `ação rápida ${href} é uma tela que existe`).toBeTruthy();
-    expect(item!.acao === null || pode("dono", item!.acao)).toBe(true);
+    expect(temAcaoDoItem("dono", item!.acao)).toBe(true);
   }
   // Botões do "Precisa de você" com 48 px no celular.
   for (const a of await page.locator(".hoje-precisa__botao:visible").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height)))

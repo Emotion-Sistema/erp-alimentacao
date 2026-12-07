@@ -115,7 +115,7 @@ export function ticketMedio(totalCentavos: number, pedidos: number): number {
 
 /** Ações rápidas do celular: só telas que já existem, cada uma com a ação que a tela de destino pede. */
 const ACOES_RAPIDAS: readonly (AcaoRapida & { exige: readonly Acao[] })[] = [
-  { texto: "Pausar venda", caminho: "/cadastros/horarios", icone: "pausa", exige: ["cadastros.ver", "horarios.gerenciar"] },
+  { texto: "Pausar venda", caminho: "/configuracoes?secao=loja&tela=horarios", icone: "pausa", exige: ["cadastros.ver", "horarios.gerenciar"] },
   { texto: "Mandar comunicado", caminho: "/comunicados", icone: "megafone", exige: ["comunicados.enviar"] },
   { texto: "Novo pedido", caminho: "/atendimento/novo-pedido", icone: "recibo", exige: ["pedidos.lancar"] },
   { texto: "Contar um caixa", caminho: "/fechamentos-do-caixa", icone: "dinheiro", exige: ["caixa.fechamentos_ver", "caixa.conferir"] },
