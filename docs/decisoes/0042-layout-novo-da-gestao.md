@@ -1397,5 +1397,7 @@ celular, com os mesmos itens.
   que o Cofre e a contagem surpresa também usam; ficou para a conferência da 12b.
 - **Senha local dos papéis do site nos testes em paralelo:** cada cópia do repositório sorteia a própria senha local do
   `erp_site` (`.env.site`), e o papel é um só no PostgreSQL; duas suítes de tela rodando ao mesmo tempo em cópias diferentes
-  trocam a senha uma da outra (o site cai para a vitrine guardada). Não é desta parte, mas apareceu aqui.
+  trocam a senha uma da outra (o site cai para a vitrine guardada). Combinado nas obras em paralelo: todo comando de teste
+  exporta as mesmas senhas fictícias (`ERP_SENHA_SITE` e `ERP_SENHA_SITE_ORCAMENTO`). Um jeito fixo (ex.: no `CLAUDE.md` ou no
+  próprio `papel-do-site.ts`) fica para decidir. Não é desta parte, mas apareceu aqui.
 
