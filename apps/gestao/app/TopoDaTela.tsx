@@ -15,7 +15,8 @@ export function TituloDaTela({
   pessoa,
   cargo,
 }: {
-  secoes: { href: string; texto: string }[];
+  /** `grupo`: no menu agrupado (decisão 0042), o nome do grupo aparece no lugar do aplicativo. */
+  secoes: { href: string; texto: string; grupo?: string }[];
   app?: string;
   pessoa: string;
   cargo: string;
@@ -23,6 +24,7 @@ export function TituloDaTela({
   const atual = usePathname();
   const secao = secoes.find((s) => s.href === atual);
   const titulo = secao?.texto ?? app ?? "Início";
+  const embaixo = secao?.grupo ? (secao.grupo === secao.texto ? undefined : secao.grupo) : secao ? app : undefined;
 
   // O h1 pode chegar depois (página que carrega dados): confere de novo quando o conteúdo muda.
   useEffect(() => {
@@ -54,9 +56,9 @@ export function TituloDaTela({
         {titulo}
       </p>
       <div className="casca__quem">
-        {app && secao && (
+        {embaixo && (
           <span className="casca__app-nome" data-testid="nome-do-app">
-            {app}
+            {embaixo}
           </span>
         )}
         <strong data-testid="nome-da-pessoa">{pessoa}</strong>

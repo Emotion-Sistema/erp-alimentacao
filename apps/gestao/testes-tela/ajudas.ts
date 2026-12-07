@@ -57,6 +57,7 @@ export async function abrirConta(page: Page) {
  * cartões dos aplicativos. A ordem da barra pode ser outra (as mais usadas primeiro).
  */
 export async function nomesDoMenu(page: Page): Promise<string[]> {
+  if ((await page.locator(".menu-g").count()) > 0) return itensDoMenuAgrupado(page);
   const nav = page.getByRole("navigation", { name: "Menu" });
   if ((await nav.count()) === 0)
     return page.locator(".erp-ladrilho__titulo").allTextContents();
@@ -81,6 +82,25 @@ export async function nomesDoMenu(page: Page): Promise<string[]> {
     await expect(page.locator("#barra-mais")).toBeHidden();
   }
   return nomes;
+}
+
+/**
+ * Menu agrupado (decisão 0042): os nomes de todos os itens dos grupos, na ordem, abertos ou não (sem os
+ * Favoritos nem os Visitados, que repetem itens). No computador lê o menu lateral; no celular, o "Mais".
+ */
+export async function itensDoMenuAgrupado(page: Page): Promise<string[]> {
+  const lado = page.locator(".menu-g__lado");
+  const onde = (await lado.isVisible()) ? lado : page.locator("#menu-mais");
+  return onde
+    .locator(".menu-g__lista--grupo .menu-g__link")
+    .evaluateAll((els) => els.map((e) => (e.textContent ?? "").trim()));
+}
+
+/** Menu agrupado: os nomes dos grupos, na ordem. */
+export async function gruposDoMenuAgrupado(page: Page): Promise<string[]> {
+  const lado = page.locator(".menu-g__lado");
+  const onde = (await lado.isVisible()) ? lado : page.locator("#menu-mais");
+  return onde.locator(".menu-g__cabeca").evaluateAll((els) => els.map((e) => (e.textContent ?? "").trim()));
 }
 
 /** Entra pela tela. Dono e administrador também configuram o segundo fator, como uma pessoa faria. */

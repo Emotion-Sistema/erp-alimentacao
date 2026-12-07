@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { APLICATIVOS, aplicativosDoCargo, itensVisiveis } from "../../../packages/dominio/src/aplicativos";
+import { menuAgrupadoDoCargo, usaMenuAgrupado } from "../../../packages/dominio/src/menu-da-gestao";
 import { CARGOS, exigeSegundoFator } from "../../../packages/dominio/src/permissoes";
 import { entrar, loginDoCargo, semEstouroDeLargura } from "./ajudas";
 
@@ -28,7 +29,9 @@ async function conferirCasca(page: Page) {
     .getByRole("navigation", { name: "Menu" })
     .getByRole("link")
     .evaluateAll((els) => els.map((e) => ({ texto: e.textContent, altura: e.getBoundingClientRect().height })));
-  for (const l of alturas) expect(l.altura, `link "${l.texto}" com altura ${l.altura}`).toBeGreaterThanOrEqual(48);
+  // Alvos (05-marca-e-regras, decisão 0042): 48 px no celular, 44 px no computador e no tablet.
+  const minimo = page.viewportSize()!.width <= 640 ? 48 : 44;
+  for (const l of alturas) expect(l.altura, `link "${l.texto}" com altura ${l.altura}`).toBeGreaterThanOrEqual(minimo);
 }
 
 test.describe.configure({ mode: "serial" });
@@ -42,8 +45,14 @@ for (const cargo of CARGOS) {
     await entrar(page, loginDoCargo(cargo), exigeSegundoFator([cargo]));
     const apps = aplicativosDoCargo(cargo);
 
-    // Lançador (ou o redirecionamento, se o cargo tem um aplicativo só).
-    if (apps.length === 1) {
+    // Tela Hoje (menu agrupado, decisão 0042), lançador ou o redirecionamento, se o cargo tem um aplicativo só.
+    if (usaMenuAgrupado(cargo)) {
+      expect(new URL(page.url()).pathname).toBe("/");
+      const grupos = menuAgrupadoDoCargo(cargo).filter((g) => g.codigo !== "hoje");
+      expect(await page.locator(".erp-ladrilho__titulo").allTextContents()).toEqual(grupos.map((g) => g.nome));
+      const destinos = await page.locator("a.erp-ladrilho").evaluateAll((els) => els.map((e) => e.getAttribute("href")));
+      expect(destinos).toEqual(grupos.map((g) => g.itens[0]!.caminho));
+    } else if (apps.length === 1) {
       const itens = itensVisiveis(apps[0]!, cargo);
       expect(new URL(page.url()).pathname).toBe(itens[0]!.caminho);
     } else if (apps.length > 1) {

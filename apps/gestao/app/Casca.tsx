@@ -1,7 +1,15 @@
 import Link from "next/link";
 import { Cartao } from "@erp/interface";
+import { banco } from "@erp/banco";
 import {
   aplicativoPorCodigo,
+  atalhoDaEstrela,
+  menuAgrupadoDoCargo,
+  podeVerItemDoMenu,
+  PREFERENCIAS_DO_MENU_PADRAO,
+  preferenciasDoMenu,
+  usaMenuAgrupado,
+  ITENS_DO_MENU_AGRUPADO,
   aplicativosDoCargo,
   itensDaBarra,
   itensVisiveis,
@@ -20,6 +28,7 @@ import { minhasPreferencias } from "./preferencias-servidor";
 import { entradaDoAplicativo } from "./aplicativos-ui";
 import { ICONE_DO_APP } from "./icones-do-menu";
 import { Menu } from "./Menu";
+import { MenuDaGestao } from "./MenuDaGestao";
 import { BarraDeBaixo } from "./BarraDeBaixo";
 import { TrocarCargo } from "./TrocarCargo";
 import { Relogio, TituloDaTela } from "./TopoDaTela";
@@ -30,9 +39,20 @@ export function nomeDoCargo(codigo: string | null): string {
     : "Sem cargo";
 }
 
+/** Preferências do menu de quem está dentro; se o banco não responder, o menu abre completo. */
+async function prefsDoMenu(usuarioId: number) {
+  try {
+    return await preferenciasDoMenu(banco(), usuarioId);
+  } catch {
+    return PREFERENCIAS_DO_MENU_PADRAO;
+  }
+}
+
 /**
  * Moldura das páginas internas: nome, cargo ativo sempre visível e menu.
  * O menu só ESCONDE o que o cargo não permite; quem decide é o servidor.
+ * Quem usa a gestão inteira (sócios, administrador, gerente e supervisor) vê o menu agrupado (decisão
+ * 0042); os aplicativos de função (caixa, atendente, cozinha, motoboy) continuam com o menu simples.
  */
 export async function Casca({
   ator,
@@ -66,13 +86,38 @@ export async function Casca({
     aplicativo && dosCargo.length > 1
       ? [{ href: "/", texto: "Aplicativos" }]
       : [];
+  const agrupado = usaMenuAgrupado(ator.cargoAtivo);
+  const grupos = agrupado ? menuAgrupadoDoCargo(ator.cargoAtivo) : [];
+  const prefsMenu = agrupado ? await prefsDoMenu(ator.usuarioId) : PREFERENCIAS_DO_MENU_PADRAO;
+  // Título do topo: o nome do item no menu agrupado e, embaixo, o grupo dele (no lugar do aplicativo).
+  const secoes = agrupado
+    ? [
+        ...grupos.flatMap((g) => g.itens.map((i) => ({ href: i.caminho, texto: i.texto, grupo: g.nome }))),
+        ...links.map((l) => ({ ...l, grupo: aplicativo?.nome })),
+      ]
+    : links;
+  const atalho = (c: string) => {
+    const i = ITENS_DO_MENU_AGRUPADO.find((x) => x.caminho === c && podeVerItemDoMenu(ator.cargoAtivo, x));
+    return i ? { caminho: i.caminho, texto: i.curto ?? i.texto, icone: i.icone } : undefined;
+  };
+  const estrela = agrupado ? atalhoDaEstrela(ator.cargoAtivo, []) : undefined;
   return (
     <div
-      className="casca"
+      className={`casca${agrupado ? " casca--agrupada" : ""}`}
       data-aparelho={aplicativo?.aparelho ?? "computador"}
       data-app={aplicativo?.codigo}
     >
-      <Menu links={links} outros={outros} />
+      {agrupado ? (
+        <MenuDaGestao
+          grupos={grupos.map((g) => ({ codigo: g.codigo, nome: g.nome, icone: g.icone, itens: g.itens.map((i) => ({ caminho: i.caminho, texto: i.texto, icone: i.icone, curto: i.curto })) }))}
+          preferencias={prefsMenu}
+          alertas={atalho("/avisos") ?? { caminho: "/avisos", texto: "Avisos", icone: "sino" }}
+          buscar={atalho("/historico")}
+          estrela={estrela ? { caminho: estrela.caminho, texto: estrela.curto ?? estrela.texto, icone: estrela.icone } : undefined}
+        />
+      ) : (
+        <Menu links={links} outros={outros} />
+      )}
       <div className="casca__coluna">
         <header className="casca__topo">
           <div className="casca__faixa">
@@ -91,8 +136,8 @@ export async function Casca({
               />
             </Link>
             <TituloDaTela
-              secoes={links}
-              app={aplicativo?.nome}
+              secoes={secoes}
+              app={agrupado ? undefined : aplicativo?.nome}
               pessoa={ator.nome}
               cargo={nomeDoCargo(ator.cargoAtivo)}
             />
@@ -142,7 +187,7 @@ export async function Casca({
           {/* Pedido pronto esperando alguém buscar (E15): faixa fixa no topo, para quem lança pedido. */}
           {pode(ator.cargoAtivo, "pedidos.lancar") && <Retiradas />}
         </header>
-        {aplicativo && permitido && (
+        {!agrupado && aplicativo && permitido && (
           <BarraDoAplicativo
             app={aplicativo}
             cargo={ator.cargoAtivo}

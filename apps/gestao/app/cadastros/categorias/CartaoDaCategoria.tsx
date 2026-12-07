@@ -6,7 +6,7 @@
  * por canal (a mesma da tela de horários; "Igual ao canal" = segue).
  */
 import { useId, useState } from "react";
-import { Botao, Selo } from "@erp/interface";
+import { Botao, Selo, SeloDeSituacao } from "@erp/interface";
 import { NOME_DO_CANAL, textoDaSituacao, type Canal } from "@erp/dominio/horarios";
 import { AbasDoCanal } from "../horarios/AbasDoCanal";
 import { GradeDeVenda } from "../horarios/GradeDeVenda";
@@ -44,7 +44,7 @@ export function CartaoDaCategoria({
       <header className="hor-cat__cabeca">
         {posicao !== null && <Selo>{TC.cartao.posicao(posicao)}</Selo>}
         <h3 className="hor-cat__nome">{c.nome}</h3>
-        {!c.ativo && <Selo variante="alerta">{TC.cartao.desativada}</Selo>}
+        {!c.ativo && <SeloDeSituacao situacao="inativo">{TC.cartao.desativada}</SeloDeSituacao>}
       </header>
       <p className={c.descricao ? "hor-cat__descricao" : "hor-cat__descricao hor-cat__descricao--vazia"}>{c.descricao ?? TC.cartao.semDescricao}</p>
       {c.ativo && agora && (

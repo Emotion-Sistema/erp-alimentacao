@@ -41,7 +41,21 @@ export const ICONES_DO_MENU: Record<IconeDoMenu, string> = {
   receita: "M5 3h10l3 3v15H5zM8 8h6M8 12h6M8 16h4M20 4v8M19 4v4a1 1 0 0 0 2 0V4",
   // Maleta de trabalho: Para empresas (pedidos de orçamento).
   maleta: "M3 8h18v12H3zM9 8V5h6v3M3 13h18M11 13v2h2v-2",
+  // Menu agrupado (decisão 0042).
+  casa: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
+  sino: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0",
+  lupa: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4",
+  cofre: "M4 4h16v16H4zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 12h3M7 20v1M17 20v1",
+  livro: "M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6z",
+  engrenagem:
+    "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1",
 };
+
+/** Estrela cheia (favorito marcado) e olho (esconder ou mostrar no menu). */
+export const ICONE_ESTRELA = ICONES_DO_MENU.estrela;
+export const ICONE_OLHO = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z";
+export const ICONE_OLHO_FECHADO = "M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2";
+export const ICONE_SETA = "M9 6l6 6-6 6";
 
 export const ICONE_MAIS = "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z";
 export const ICONE_INICIO = "M4 11l8-7 8 7v9h-5v-6H9v6H4z";

@@ -202,7 +202,11 @@ describe("escuro da gestão (decisão 0030): mesma paleta do cliente e contraste
   it("cada cor do escuro do cliente tem o mesmo valor no escuro da gestão", () => {
     const nomes = [...blocoEscuro.matchAll(/--([a-z0-9-]+):\s*#[0-9a-f]{6}/gi)].map((m) => m[1]!);
     expect(nomes.length).toBeGreaterThan(20);
-    for (const n of nomes) expect(valorEscuroGestao(n), n).toBe(valorEscuro(n));
+    // Exceção registrada na decisão 0042: na gestão o botão principal do escuro é o laranja da marca (com
+    // letra café escura); no cliente continua o âmbar. O contraste dos dois é conferido abaixo.
+    const soNaGestao = new Set(["cor-primaria", "cor-primaria-texto", "cor-primaria-hover"]);
+    for (const n of nomes.filter((x) => !soNaGestao.has(x))) expect(valorEscuroGestao(n), n).toBe(valorEscuro(n));
+    expect(valorEscuroGestao("cor-primaria")).toBe("#e77019");
   });
   for (const v of ["neutro", "info", "sucesso", "alerta", "perigo", "cozinha", "bebidas-salao", "cafeteria", "sorvete"]) {
     it(`selo ${v}`, () =>

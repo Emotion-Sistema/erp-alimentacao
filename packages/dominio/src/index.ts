@@ -11,6 +11,8 @@ export * from "./avisos";
 export { semear, SENHA_DE_TESTE, CODIGO_DE_TESTE } from "./semente";
 export * from "./turnos";
 export * from "./aplicativos";
+export * from "./menu-da-gestao";
+export * from "./menu-preferencias";
 export { prepararPrimeiroAcesso, dadosPrimeiroAcesso, TURNOS_PADRAO, SETORES_PADRAO } from "./primeiro-acesso";
 export * from "./cadastros";
 export * from "./catalogo-ingredientes";

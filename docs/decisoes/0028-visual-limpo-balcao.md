@@ -1,7 +1,8 @@
 # 0028: visual limpo da gestão ("Balcão", protótipo A)
 
 - Data: 25/11/2026
-- Status: aceita (frente visual-limpo, parte 1)
+- Status: aceita (frente visual-limpo, parte 1); **alterada pela 0042** (layout novo da gestão: a
+  identidade fica, a organização muda: menu agrupado, tela Hoje, barra de baixo fixa e 4 modelos de tela)
 - Assunto da sessão: novo visual do ERP
 - Revê: decisão 0019, item 5 (casca da gestão) e o tamanho de letra da equipe; decisão 0012, "gestão
   sempre clara" (passa a ser escolha de cada pessoa, na parte 4). Mantém tudo o mais da 0012 e da 0019

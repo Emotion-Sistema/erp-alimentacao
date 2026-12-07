@@ -53,6 +53,9 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/eu/cargo", acao: "sessao" },
   { metodo: "POST", caminho: "/api/eu/codigo", acao: "sessao" },
   { metodo: "POST", caminho: "/api/eu/preferencias", acao: "sessao" },
+  // Menu da pessoa (decisão 0042): qualquer cargo, só as próprias preferências (testes em menu-api.teste.ts).
+  { metodo: "GET", caminho: "/api/eu/menu", acao: "sessao" },
+  { metodo: "POST", caminho: "/api/eu/menu", acao: "sessao" },
   { metodo: "GET", caminho: "/api/avisos", acao: "sessao" },
   { metodo: "POST", caminho: "/api/avisos/vistos", acao: "sessao" },
   { metodo: "POST", caminho: "/api/avisos/[id]/resolver", acao: "sessao" },
@@ -341,6 +344,8 @@ describe("matriz pela API: cada cargo x cada rota protegida", () => {
     expect((await r.resolverUmAviso(req("/api/avisos/1/resolver", "POST", undefined, {}), { id: "1" })).status).toBe(401);
     expect((await r.verMeuTurno(req("/api/eu/turno", "GET"))).status).toBe(401);
     expect((await r.continuarMeuTurno(req("/api/eu/turno", "POST", undefined, {}))).status).toBe(401);
+    expect((await r.verMeuMenu(req("/api/eu/menu", "GET"))).status).toBe(401);
+    expect((await r.mudarMeuMenu(req("/api/eu/menu", "POST", undefined, { visitou: "/" }))).status).toBe(401);
   });
 
   it("administrador que só digitou a senha (sem o segundo fator) é barrado em tudo", async () => {

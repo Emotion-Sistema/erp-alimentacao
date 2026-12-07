@@ -81,6 +81,11 @@
 
 /* ---------- Selos (pílulas): pequenos e leves ---------- */
 .casca .erp-selo { font-size: 0.75rem; padding: 2px var(--espaco-2); line-height: 1.5; box-shadow: none; border: 0; }
+/* Regra única de situação (decisão 0042): os selos antigos de situação seguem as mesmas variáveis. */
+.casca .erp-selo--sucesso { background: var(--situacao-ok-fundo); color: var(--situacao-ok-texto); }
+.casca .erp-selo--alerta { background: var(--situacao-atencao-fundo); color: var(--situacao-atencao-texto); }
+.casca .erp-selo--perigo { background: var(--situacao-urgente-fundo); color: var(--situacao-urgente-texto); }
+.casca .erp-selo--info { background: var(--situacao-info-fundo); color: var(--situacao-info-texto); }
 .casca .erp-etiqueta { font-size: 0.75rem; }
 
 /* ---------- Abas: controle segmentado (fundo de nata, aba aberta em leite com sombra) ---------- */

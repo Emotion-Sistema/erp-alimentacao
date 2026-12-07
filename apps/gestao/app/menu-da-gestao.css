@@ -1,0 +1,103 @@
+/* ---------- Menu agrupado da gestão (decisão 0042, layout novo, parte 1) ----------
+ * Quem usa a gestão inteira (sócios, administrador, gerente, supervisor). Computador e tablet: menu
+ * lateral com Favoritos, os grupos e Visitados por último (imagens hoje-computador-v2 e o escuro).
+ * Celular: barra de baixo fixa (Hoje, Alertas, Buscar, ★, Mais) e o menu inteiro em tela cheia no "Mais".
+ * Item aberto em fundo marrom suave (--menu-ativo-*): o único laranja forte da tela é o botão principal.
+ * Só variáveis do tema. Alvos: 44 px no computador, 48 px no celular. */
+.menu-g { display: contents; }
+
+.menu-g__lado {
+  position: sticky; top: 0; height: 100dvh; width: 15rem; overflow-y: auto; scrollbar-width: thin;
+  display: flex; flex-direction: column;
+  background: color-mix(in srgb, var(--cor-superficie) 45%, var(--cor-fundo)); border-right: 1px solid var(--cor-linha);
+}
+.menu-g__marca {
+  display: flex; align-items: center; gap: var(--espaco-2); flex: none; min-height: 64px; padding: 0 var(--espaco-5);
+  border-bottom: 1px solid var(--cor-linha); color: var(--cor-texto); text-decoration: none;
+  font-weight: var(--peso-forte); font-size: 1.125rem; letter-spacing: 0.01em;
+}
+.menu-g__marca:hover { color: var(--cor-texto); }
+.menu-g__marca img { width: 40px; height: auto; display: block; }
+.menu-g__nav { display: flex; flex-direction: column; gap: 2px; padding: var(--espaco-3) var(--espaco-3) var(--espaco-2); }
+.menu-g__secao { padding-bottom: var(--espaco-2); margin-bottom: var(--espaco-1); border-bottom: 1px solid var(--cor-linha); }
+.menu-g__secao:last-of-type { border-bottom: 0; }
+.menu-g__secao[aria-label="Visitados por último"] { border-top: 1px solid var(--cor-linha); border-bottom: 0; padding-top: var(--espaco-2); margin-top: var(--espaco-2); }
+.menu-g__titulo { margin: var(--espaco-2) var(--espaco-3) var(--espaco-1); font-size: 0.8125rem; font-weight: var(--peso-forte); color: var(--cor-texto-suave); }
+.menu-g__lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.menu-g__lista--grupo { padding-left: var(--espaco-3); margin-bottom: var(--espaco-1); }
+.menu-g__lista[hidden] { display: none; }
+.menu-g__item { position: relative; display: flex; align-items: center; min-width: 0; }
+.menu-g__item[data-escondido] .menu-g__link { opacity: 0.6; text-decoration: line-through; }
+
+.menu-g__link, .menu-g__cabeca {
+  flex: 1; width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--espaco-3);
+  min-height: 44px; padding: 0 var(--espaco-3); border: 0; border-radius: 10px;
+  background: transparent; color: var(--cor-texto); font: inherit; font-size: 0.9375rem; text-align: left; text-decoration: none;
+  cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color var(--transicao);
+}
+.menu-g__link:hover, .menu-g__cabeca:hover { background: var(--cor-superficie); color: var(--cor-texto); }
+.menu-g__link[aria-current="page"] { background: var(--menu-ativo-fundo); color: var(--menu-ativo-texto); font-weight: var(--peso-forte); }
+.menu-g__link:focus-visible, .menu-g__cabeca:focus-visible, .menu-g__acao:focus-visible, .menu-g__arrumar:focus-visible { outline: 3px solid var(--cor-primaria); outline-offset: -3px; }
+.menu-g__cabeca[data-atual] { font-weight: var(--peso-forte); }
+.menu-g__texto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-g__svg, .menu-g__seta { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.menu-g__link .menu-g__svg, .menu-g__cabeca .menu-g__svg { color: var(--cor-texto-suave); }
+.menu-g__link[aria-current="page"] .menu-g__svg { color: currentColor; }
+.menu-g__seta { width: 16px; height: 16px; margin-left: auto; color: var(--cor-texto-suave); transition: transform var(--transicao); }
+.menu-g__cabeca[aria-expanded="true"] .menu-g__seta { transform: rotate(90deg); }
+
+/* Estrela e olho: por cima da ponta direita da linha (a linha inteira continua clicável); aparecem ao passar
+ * o mouse ou com o foco, e a estrela marcada fica sempre à vista. */
+.menu-g__lista--grupo .menu-g__link { padding-right: 44px; }
+.menu-g__nav[data-editando] .menu-g__lista--grupo .menu-g__link { padding-right: 84px; }
+.menu-g__acao {
+  position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
+  display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px;
+  background: transparent; color: var(--cor-texto-suave); cursor: pointer; opacity: 0; transition: opacity var(--transicao), background-color var(--transicao);
+}
+.menu-g__acao .menu-g__svg { width: 18px; height: 18px; }
+.menu-g__olho { right: 42px; }
+.menu-g__item:hover .menu-g__acao, .menu-g__item:focus-within .menu-g__acao, .menu-g__acao[aria-pressed="true"], .menu-g__nav[data-editando] .menu-g__acao { opacity: 1; }
+.menu-g__acao:hover { background: var(--cor-superficie); color: var(--cor-texto); }
+.menu-g__estrela[aria-pressed="true"] { color: var(--cor-texto); }
+.menu-g__estrela[aria-pressed="true"] .menu-g__svg { fill: var(--cor-marca); stroke: var(--cor-marca); }
+.menu-g__olho[aria-pressed="true"] { color: var(--cor-texto); }
+
+.menu-g__arrumar {
+  margin: auto var(--espaco-3) var(--espaco-3); min-height: 44px; padding: 0 var(--espaco-3); border: 0; border-radius: 10px;
+  background: transparent; color: var(--cor-texto-suave); font: inherit; font-size: 0.875rem; font-weight: var(--peso-forte); text-align: left; cursor: pointer;
+}
+.menu-g__arrumar:hover, .menu-g__arrumar[aria-pressed="true"] { background: var(--cor-superficie); color: var(--cor-texto); }
+.menu-g__dica { margin: var(--espaco-2) var(--espaco-3) 0; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.menu-g__erro { margin: 0 var(--espaco-3) var(--espaco-2); font-size: 0.8125rem; color: var(--cor-perigo); }
+
+/* "Mais" do celular: o mesmo menu em tela cheia. No computador o botão não aparece. */
+.menu-g__mais {
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: 100%; max-height: 100%; margin: 0;
+  padding: 0 var(--espaco-3) calc(var(--espaco-5) + env(safe-area-inset-bottom)); border: 0; overflow-y: auto;
+  background: var(--cor-fundo); color: var(--cor-texto);
+}
+.menu-g__mais:popover-open { display: flex; flex-direction: column; animation: gaveta-sobe 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.menu-g__mais-topo {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3);
+  min-height: 60px; padding: env(safe-area-inset-top) var(--espaco-2) 0; background: var(--cor-fundo); border-bottom: 1px solid var(--cor-linha);
+}
+.menu-g__mais-titulo { margin: 0; font-size: 1.25rem; font-weight: var(--peso-forte); }
+.menu-g__fechar {
+  min-height: 48px; padding: 0 var(--espaco-4); border: 1px solid var(--cor-borda); border-radius: 10px;
+  background: var(--cor-cartao); color: var(--cor-texto); font: inherit; font-weight: var(--peso-forte); cursor: pointer;
+}
+.menu-g__mais .menu-g__nav { padding: var(--espaco-3) 0; }
+.menu-g__mais .menu-g__link, .menu-g__mais .menu-g__cabeca { min-height: 48px; font-size: 1rem; }
+.menu-g__mais .menu-g__acao { width: 48px; height: 48px; right: 0; opacity: 1; }
+.menu-g__mais .menu-g__olho { right: 50px; }
+.menu-g__mais .menu-g__lista--grupo .menu-g__link { padding-right: 56px; }
+.menu-g__mais .menu-g__nav[data-editando] .menu-g__lista--grupo .menu-g__link { padding-right: 106px; }
+.menu-g__mais .menu-g__arrumar { margin: var(--espaco-2) 0 0; min-height: 48px; }
+
+/* Barra de baixo da gestão: 5 botões do mesmo tamanho (os estilos de .barra estão em gestao.css). */
+.barra--gestao .barra__item { min-height: 60px; }
+
+@media (max-width: 40rem) {
+  .menu-g__lado { display: none; }
+}

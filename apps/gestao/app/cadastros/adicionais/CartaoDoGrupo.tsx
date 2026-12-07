@@ -5,7 +5,7 @@
  * os itens com preço ("grátis" quando 0), em quantos produtos ativos é usado e, para quem
  * gerencia, Editar e Desativar/Reativar.
  */
-import { Botao, Selo } from "@erp/interface";
+import { Botao, Selo, SeloDeSituacao } from "@erp/interface";
 import type { GrupoDeAdicionais } from "@erp/dominio/produtos";
 import { precoDoAdicional, regraDoGrupo, TA } from "./textos";
 
@@ -29,7 +29,7 @@ export function CartaoDoGrupo({
     <article className={["hor-cat", !g.ativo && "hor-cat--inativa"].filter(Boolean).join(" ")} data-testid={`grupo-${g.nome}`}>
       <header className="hor-cat__cabeca">
         <h3 className="hor-cat__nome">{g.nome}</h3>
-        {!g.ativo && <Selo variante="alerta">{TA.cartao.desativado}</Selo>}
+        {!g.ativo && <SeloDeSituacao situacao="inativo">{TA.cartao.desativado}</SeloDeSituacao>}
       </header>
       <div className="hor-cat__selos">
         <Selo variante={g.minimo > 0 ? "info" : undefined} data-testid="regra-do-grupo">

@@ -3,6 +3,8 @@ import {
   abrirConta,
   avisoNaTela,
   entrar,
+  gruposDoMenuAgrupado,
+  itensDoMenuAgrupado,
   loginDoCargo,
   nomesDoMenu,
   semEstouroDeLargura,
@@ -11,41 +13,35 @@ import {
 // Resultado esperado escrito à mão (independente do código), conforme as decisões 0011 e 0041.
 // Entram com segundo fator: os dois sócios e o administrador.
 const COM_SEGUNDO_FATOR = ["dono", "gerente_geral", "administrador"];
-const TODOS = [
-  "Caixa",
-  "Atendimento",
-  "Produção",
-  "Estoque e compras",
-  "Gestão",
-  "Cadastros",
-  "Financeiro",
-];
+const GRUPOS = ["Hoje", "Vendas e caixa", "Cozinha e estoque", "Cardápio", "Pessoas", "Relatórios", "Configurações"];
 type Esperado = {
   nome: string;
   /** Aplicativos do lançador (cargo com mais de um). */
   apps?: string[];
+  /** Quem usa a gestão inteira (decisão 0042): menu agrupado, com os grupos e alguns itens que tem e não tem. */
+  menu?: { grupos: string[]; tem: string[]; naoTem: string[] };
   /** Cargo com um só aplicativo: cai direto nele (caminho e itens do menu). */
   direto?: { caminho: string; itens: string[] };
   funcionarios: boolean;
   auditoria: boolean;
 };
 const MENU: Record<string, Esperado> = {
-  dono: { nome: "Sócio investidor", apps: TODOS, funcionarios: true, auditoria: true },
+  dono: { nome: "Sócio investidor", menu: { grupos: GRUPOS, tem: ["Contas", "Pacote contábil", "Auditoria", "Ajustes do caixa", "Produtos"], naoTem: ["Receber", "Início do turno", "Minhas entregas"] }, funcionarios: true, auditoria: true },
   administrador: {
     nome: "Administrador",
-    apps: TODOS,
+    menu: { grupos: GRUPOS, tem: ["Contas", "Pacote contábil", "Auditoria", "Ajustes do caixa"], naoTem: ["Receber", "Início do turno"] },
     funcionarios: true,
     auditoria: true,
   },
   gerente_geral: {
     nome: "Sócio gerente",
-    apps: TODOS,
+    menu: { grupos: GRUPOS, tem: ["Contas", "Faturamento", "Pacote contábil", "Auditoria", "Ajustes do caixa"], naoTem: ["Receber", "Início do turno"] },
     funcionarios: true,
     auditoria: true,
   },
   gerente: {
     nome: "Gerente",
-    apps: TODOS.filter((a) => a !== "Financeiro"),
+    menu: { grupos: GRUPOS, tem: ["Auditoria", "Fechamentos do caixa", "Cofre", "Turnos"], naoTem: ["Contas", "Faturamento", "Pacote contábil", "Receber"] },
     funcionarios: true,
     auditoria: true,
   },
@@ -57,14 +53,11 @@ const MENU: Record<string, Esperado> = {
   },
   supervisor: {
     nome: "Supervisor",
-    apps: [
-      "Caixa",
-      "Atendimento",
-      "Produção",
-      "Estoque e compras",
-      "Gestão",
-      "Cadastros",
-    ],
+    menu: {
+      grupos: GRUPOS.filter((g) => g !== "Relatórios"),
+      tem: ["Autorizações", "Estoque do salão", "Funcionários", "Histórico de pedidos"],
+      naoTem: ["Auditoria", "Fechamentos do caixa", "Cofre", "Estoque da cozinha", "Turnos", "Contas"],
+    },
     funcionarios: true,
     auditoria: false,
   },
@@ -127,6 +120,15 @@ for (const [cargo, esperado] of Object.entries(MENU)) {
       expect(ordenado(await nomesDoMenu(page))).toEqual(
         ordenado(esperado.direto.itens),
       );
+    } else if (esperado.menu) {
+      // Menu agrupado (decisão 0042): entra na tela Hoje; no celular, a barra fixa e o "Mais".
+      expect(new URL(page.url()).pathname).toBe("/");
+      await expect(page.getByRole("heading", { level: 1, name: "Hoje" })).toBeAttached();
+      expect(await gruposDoMenuAgrupado(page)).toEqual(esperado.menu.grupos);
+      const itens = await itensDoMenuAgrupado(page);
+      for (const t of esperado.menu.tem) expect(itens, `${cargo} tem ${t}`).toContain(t);
+      for (const t of esperado.menu.naoTem) expect(itens, `${cargo} não tem ${t}`).not.toContain(t);
+      await expect(page.locator(".erp-ladrilho__titulo")).toHaveText(esperado.menu.grupos.filter((g) => g !== "Hoje"));
     } else {
       expect(new URL(page.url()).pathname).toBe("/");
       expect(await nomesDoMenu(page)).toEqual(esperado.apps);
