@@ -119,9 +119,9 @@ export const margemBaixa = (custo: CustoDaLinha | undefined, limiteCustoPb: numb
 export function seloDaMargem(custo: CustoDaLinha, limiteCustoPb: number | undefined): { situacao: "ok" | "atencao" | "inativo"; texto: string } | null {
   const m = margemPb(custo.custoPb);
   if (m === null) return null;
-  if (margemBaixa(custo, limiteCustoPb)) return { situacao: "atencao", texto: `${percentualInteiro(m)} · baixa` };
-  if (custo.custoParcial) return { situacao: "atencao", texto: `${percentualInteiro(m)} · custo incompleto` };
-  return { situacao: "ok", texto: `${percentualInteiro(m)} · boa` };
+  if (margemBaixa(custo, limiteCustoPb)) return { situacao: "atencao", texto: `${percentualInteiro(m)}, baixa` };
+  if (custo.custoParcial) return { situacao: "atencao", texto: `${percentualInteiro(m)}, custo incompleto` };
+  return { situacao: "ok", texto: `${percentualInteiro(m)}, boa` };
 }
 
 // ---------------------------------------------------------------- situação de venda

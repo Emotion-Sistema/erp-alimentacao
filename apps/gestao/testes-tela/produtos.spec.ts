@@ -34,6 +34,13 @@ async function quantosComNome(page: Page, nome: string) {
 const tabela = (page: Page) => page.getByRole("table", { name: "Produtos" });
 /** Nomes das linhas da tabela, na ordem em que aparecem. */
 const nomesNaTabela = (page: Page) => tabela(page).locator("tbody tr .prod-celula__nome").allTextContents();
+/** Só os ligados ("Vende" ligado), na ordem: os desligados vêm depois, como no cardápio. */
+const nomesLigados = (page: Page) =>
+  tabela(page)
+    .locator("tbody tr")
+    .filter({ has: page.locator('[role=switch][aria-checked="true"]') })
+    .locator(".prod-celula__nome")
+    .allTextContents();
 
 async function filtrar(page: Page, chip: string, opcao: string) {
   await page.locator(".lp-barra").getByRole("button", { name: new RegExp(`^${chip}`) }).click();
@@ -61,9 +68,9 @@ test("gerente cria, edita o preço, desliga o Vende e desfaz; a posição na cat
   await expect(xSalada.getByTestId("producao-do-produto")).toContainText("12 min");
   await expect(page.getByTestId("produto-Refrigerante lata").getByTestId("producao-do-produto")).toHaveText("Não passa pela produção");
 
-  // Só os hambúrgueres, na ordem do cardápio.
+  // Só os hambúrgueres, na ordem do cardápio (outros testes podem ter posto produtos no fim da categoria).
   await filtrar(page, "Categoria", "Hambúrgueres");
-  await expect.poll(() => nomesNaTabela(page)).toEqual(["X-Salada", "X-Bacon"]);
+  await expect.poll(async () => (await nomesNaTabela(page)).slice(0, 2)).toEqual(["X-Salada", "X-Bacon"]);
 
   // Novo produto: a gaveta abre; o "Novo produto" deixa de ser o botão forte (o forte é o Salvar).
   const novo = page.getByRole("button", { name: "Novo produto" });
@@ -136,7 +143,7 @@ test("gerente cria, edita o preço, desliga o Vende e desfaz; a posição na cat
   await expect(linha.getByTestId("producao-do-produto")).toContainText("Hambúrgueres (Cozinha)");
   await expect(linha.getByTestId("producao-do-produto")).toContainText("10 min");
   // 1º na categoria: na ordem do cardápio, antes do X-Salada.
-  await expect.poll(() => nomesNaTabela(page)).toEqual([BURGER, "X-Salada", "X-Bacon"]);
+  await expect.poll(async () => (await nomesNaTabela(page)).slice(0, 3)).toEqual([BURGER, "X-Salada", "X-Bacon"]);
 
   // Nome igual a um ativo: o servidor recusa e a mensagem aparece.
   await page.getByRole("button", { name: "Novo produto" }).click();
@@ -169,7 +176,7 @@ test("gerente cria, edita o preço, desliga o Vende e desfaz; a posição na cat
   const linhaSuco = page.getByTestId(`produto-${SUCO}`);
   await expect(linhaSuco.getByTestId("preco-do-produto")).toHaveText("R$ 7,50");
   await expect(linhaSuco.getByTestId("producao-do-produto")).toHaveText("Não passa pela produção");
-  expect((await nomesNaTabela(page)).at(-1)).toBe(SUCO);
+  expect((await nomesLigados(page)).at(-1)).toBe(SUCO);
 
   // Editar o preço pela linha: o resto (e o lugar na categoria) fica como está.
   await filtrar(page, "Categoria", "Hambúrgueres");
@@ -189,7 +196,7 @@ test("gerente cria, edita o preço, desliga o Vende e desfaz; a posição na cat
   await editar.getByRole("button", { name: "Salvar alteração" }).click();
   await expect(page.getByTestId("aviso-rapido")).toContainText(`Produto ${BURGER} salvo.`);
   await expect(linha.getByTestId("preco-do-produto")).toHaveText("R$ 27,00");
-  await expect.poll(() => nomesNaTabela(page)).toEqual([BURGER, "X-Salada", "X-Bacon"]);
+  await expect.poll(async () => (await nomesNaTabela(page)).slice(0, 3)).toEqual([BURGER, "X-Salada", "X-Bacon"]);
   await expect(linha.getByTestId("producao-do-produto")).toContainText("10 min");
 
   // "Vende" desligado (o mesmo desativar de antes) com Desfazer: nada se apaga, o preço fica.
@@ -291,19 +298,21 @@ test("lista padrão: visões com contagem, ordem, colunas guardadas, seleção e
   await page.keyboard.press("Escape");
   await expect(page.getByRole("columnheader", { name: /Categoria/ })).toBeVisible();
 
-  // Seleção em massa: as bebidas; tira de venda e desfaz (voltam na mesma ordem).
+  // Seleção em massa: as bebidas; tira de venda e desfaz (os ligados voltam, na mesma ordem; os que já estavam
+  // desligados ficam como estavam).
   await filtrar(page, "Categoria", "Bebidas");
   const ordemAntes = await nomesNaTabela(page);
-  expect(ordemAntes.length).toBeGreaterThanOrEqual(2);
+  const ligadosAntes = await nomesLigados(page);
+  expect(ligadosAntes.length).toBeGreaterThanOrEqual(2);
   await page.getByRole("checkbox", { name: "Selecionar todos desta página" }).click();
   const barra = page.getByTestId("barra-de-selecao");
   await expect(barra).toContainText(`${ordemAntes.length} selecionados:`);
   await barra.getByRole("button", { name: "Tirar de venda" }).click();
-  await expect(barra).toContainText(`${ordemAntes.length} produtos tirados de venda.`);
+  await expect(barra).toContainText(`${ligadosAntes.length} produtos tirados de venda.`);
   for (const nome of ordemAntes) await expect(page.getByRole("switch", { name: `Vende ${nome}` })).toHaveAttribute("aria-checked", "false");
   await barra.getByRole("button", { name: "Desfazer" }).click();
-  await expect(barra).toContainText(`Desfeito: ${ordemAntes.length} produtos voltaram como estavam.`);
-  for (const nome of ordemAntes) await expect(page.getByRole("switch", { name: `Vende ${nome}` })).toHaveAttribute("aria-checked", "true");
+  await expect(barra).toContainText(`Desfeito: ${ligadosAntes.length} produtos voltaram como estavam.`);
+  await expect.poll(() => nomesLigados(page)).toEqual(ligadosAntes);
   expect(await nomesNaTabela(page)).toEqual(ordemAntes);
   await expect(barra.getByRole("button", { name: "Desfazer" })).toHaveCount(0);
 

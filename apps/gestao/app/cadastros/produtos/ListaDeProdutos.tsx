@@ -243,7 +243,7 @@ export function ListaDeProdutos({ podeGerenciar, usuarioId }: { podeGerenciar: b
     if (p.tipoProducaoId === null) return TP.cartao.semProducao;
     const t = tipoPorId.get(p.tipoProducaoId);
     const nome = t ? TP.cartao.tipo(t.nome, NOME_DA_AREA_DE_PRODUCAO[t.area]) : TP.cartao.comProducao;
-    return p.tempoPreparoMin !== null ? `${nome} · ${TP.cartao.tempo(p.tempoPreparoMin)}` : nome;
+    return p.tempoPreparoMin !== null ? `${nome}, ${TP.cartao.tempo(p.tempoPreparoMin)}` : nome;
   };
   const nomeDoProduto = (l: Linha) => {
     const p = l.produto;

@@ -392,7 +392,8 @@ visões, os filtros, as colunas e as ações, e o servidor confere tudo de novo.
 2. **Filtros:** Categoria, Setor (tipo de produção, "Não passa pela produção" e "Combo") e Canal (Loja ou Delivery: de qual
    canal é a situação). **Colunas:** produto (foto ou a inicial), categoria, setor (começa escondida), preço (com a linha
    discreta do delivery, tamanhos e grupos), custo e margem com selo (só quem vê custo), situação (com a palavra; o motivo
-   ao passar o mouse) e o interruptor **Vende**. 50 por página.
+   ao passar o mouse) e o interruptor **Vende**. 50 por página. O selo da margem diz "62%, boa" ou "39%, baixa" (a
+   imagem tinha "62% · boa"; o ponto do meio não entra no texto da gestão, regra da decisão 0012).
 3. **"Vende" é o mecanismo que já existia: o produto ativo** (o "Desativar/Reativar" de antes, `POST
    /api/cadastros/produtos { id, ativo }`, `cadastros.gerenciar`, auditado com antes e depois). Não é a pausa (que é por
    canal ou categoria) nem o "acabou" (só a cozinha, `producao.sensivel`). **Ligar não passa por cima do estoque:** a

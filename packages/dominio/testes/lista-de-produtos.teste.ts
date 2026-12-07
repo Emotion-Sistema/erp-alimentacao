@@ -112,12 +112,12 @@ describe("lista: visões, contagens e situação de venda (RC-09)", () => {
     expect(barato.venda?.loja.situacao).toBe("disponivel");
     expect(barato.ficha).toMatchObject({ tem: true, completa: true });
     expect(barato.custo).toEqual({ custoCentavos: 100, custoParcial: false, custoPb: 500 });
-    expect(seloDaMargem(barato.custo!, limiteCustoPb)).toEqual({ situacao: "ok", texto: "95% · boa" });
+    expect(seloDaMargem(barato.custo!, limiteCustoPb)).toEqual({ situacao: "ok", texto: "95%, boa" });
     const caro = linha(linhas, "Caro");
     expect(caro.venda?.loja.situacao).toBe("esgotado");
     expect(caro.venda?.delivery.situacao).toBe("esgotado");
     expect(caro.custo).toMatchObject({ custoCentavos: 500, custoPb: 5000 });
-    expect(seloDaMargem(caro.custo!, limiteCustoPb)).toEqual({ situacao: "atencao", texto: "50% · baixa" });
+    expect(seloDaMargem(caro.custo!, limiteCustoPb)).toEqual({ situacao: "atencao", texto: "50%, baixa" });
     // Ligado e sem estoque: a lista diz o motivo; o "Vende" (ativo) continua ligado.
     expect(caro.produto.ativo).toBe(true);
     expect(motivoForaDeVenda(caro)).toBe("Não está à venda: o estoque não dá para mais nenhuma porção.");
