@@ -31,7 +31,7 @@ import {
   QUANTIDADE_MAXIMA,
   textoQ4,
   valorDaSaida,
-  valorPeloCusto,
+  estimarValor,
   type LocalDoEstoque,
   type LocalDoSaldo,
 } from "./estoque-comum";
@@ -390,11 +390,9 @@ class Lancamento {
   estimar(itemId: number, q: bigint): bigint {
     const e = this.estado(itemId);
     const i = this.item(itemId);
-    if (e.q > 0n) return valorPeloCusto(q, e.v, e.q);
-    const u = e.ultimo ?? (i.ultimoC !== null && i.ultimoQ !== null ? { c: i.ultimoC, q: i.ultimoQ } : null);
-    if (u) return valorPeloCusto(q, u.c, u.q);
-    if (i.refC !== null && i.refQ !== null) return valorPeloCusto(q, i.refC, i.refQ);
-    return 0n;
+    const ultimo = e.ultimo ?? (i.ultimoC !== null && i.ultimoQ !== null ? { c: i.ultimoC, q: i.ultimoQ } : null);
+    const referencia = i.refC !== null && i.refQ !== null ? { c: i.refC, q: i.refQ } : null;
+    return estimarValor(q, { quantidade: e.q, valor: e.v, ultimo, referencia }) ?? 0n;
   }
 
   quantidadeAtual(itemId: number): bigint {

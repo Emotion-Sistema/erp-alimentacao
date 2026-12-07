@@ -161,6 +161,7 @@ import {
   quemRecebeNaArea,
   definirLinhas,
   itensParaRepor,
+  reposicao,
   linhasDoItem,
   sugerirLinhas,
   recebimentosPendentes,
@@ -982,6 +983,8 @@ export const verSugestaoDeLinhas = seguro(async (req) => {
   return json(await sugerirLinhas(db, a, filtroDaUrl(req, [...ITEM_DA_URL, "dias", "prazoDias", "folgaDias"])));
 });
 export const verItensParaRepor = seguro(async (req) => json(await itensParaRepor(obterBanco(), await ator(req), filtroDaUrl(req))));
+/** Tela Reposição (decisão 0042, parte 6): os mesmos itens, com em uso, guardado, dias até acabar e (só com custos.ver) o valor sugerido. */
+export const verReposicao = seguro(async (req) => json(await reposicao(obterBanco(), await ator(req), filtroDaUrl(req))));
 
 // ---------- caixa: sessão (E17 parte 1, decisão 0038) ----------
 export const verCaixa = seguro(async (req) => json(await situacaoDoCaixa(obterBanco(), await ator(req))));
