@@ -26,22 +26,22 @@ type Esperado = {
   auditoria: boolean;
 };
 const MENU: Record<string, Esperado> = {
-  dono: { nome: "Sócio investidor", menu: { grupos: GRUPOS, tem: ["Contas", "Pacote contábil", "Auditoria", "Ajustes do caixa", "Produtos"], naoTem: ["Receber", "Início do turno", "Minhas entregas"] }, funcionarios: true, auditoria: true },
+  dono: { nome: "Sócio investidor", menu: { grupos: GRUPOS, tem: ["Contas", "Pacote contábil", "Auditoria", "Configurações", "Produtos"], naoTem: ["Receber", "Início do turno", "Minhas entregas"] }, funcionarios: true, auditoria: true },
   administrador: {
     nome: "Administrador",
-    menu: { grupos: GRUPOS, tem: ["Contas", "Pacote contábil", "Auditoria", "Ajustes do caixa"], naoTem: ["Receber", "Início do turno"] },
+    menu: { grupos: GRUPOS, tem: ["Contas", "Pacote contábil", "Auditoria", "Configurações"], naoTem: ["Receber", "Início do turno"] },
     funcionarios: true,
     auditoria: true,
   },
   gerente_geral: {
     nome: "Sócio gerente",
-    menu: { grupos: GRUPOS, tem: ["Contas", "Faturamento", "Pacote contábil", "Auditoria", "Ajustes do caixa"], naoTem: ["Receber", "Início do turno"] },
+    menu: { grupos: GRUPOS, tem: ["Contas", "Faturamento", "Pacote contábil", "Auditoria", "Configurações"], naoTem: ["Receber", "Início do turno"] },
     funcionarios: true,
     auditoria: true,
   },
   gerente: {
     nome: "Gerente",
-    menu: { grupos: GRUPOS, tem: ["Auditoria", "Fechamentos do caixa", "Cofre", "Turnos"], naoTem: ["Contas", "Faturamento", "Pacote contábil", "Receber"] },
+    menu: { grupos: GRUPOS, tem: ["Auditoria", "Fechamentos do caixa", "Cofre", "Configurações"], naoTem: ["Contas", "Faturamento", "Pacote contábil", "Receber"] },
     funcionarios: true,
     auditoria: true,
   },

@@ -1,0 +1,171 @@
+/* ==========================================================================================
+ * CONFIGURAÇÕES NUM LUGAR SÓ (decisão 0042, parte 8). Imagem aprovada:
+ * cerebro/frentes/layout-gestao/configuracoes-caixa-v1.png. Só variáveis do tema (o teste sem-cor-fixa falha com
+ * cor escrita). Alvos: 44 px no computador, 48 no celular. Um só laranja forte: o Salvar da barra.
+ * ========================================================================================== */
+.cfg { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: var(--espaco-5); align-items: start; min-width: 0; }
+.cfg [hidden] { display: none !important; }
+.cfg__titulo-pagina { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- lado: título, busca e seções ---------- */
+.cfg__lado { position: sticky; top: var(--espaco-4); display: grid; gap: var(--espaco-3); min-width: 0; }
+.cfg__lado-titulo { margin: 0; font-family: var(--fonte-titulo); font-size: 1.25rem; font-weight: var(--peso-forte); color: var(--cor-texto); }
+.cfg__lado .lp-busca, .cfg__lado .lp-busca input { width: 100%; }
+.cfg-nav__lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.cfg-nav__item {
+  display: flex; align-items: center; gap: var(--espaco-3); width: 100%; min-height: var(--alvo-controle);
+  padding: 0 var(--espaco-3); border: 0; border-radius: var(--raio-pequeno); background: none; color: var(--cor-texto);
+  font: inherit; font-size: 0.9375rem; text-align: left; cursor: pointer;
+}
+.cfg-nav__item:hover { background: var(--cor-superficie); }
+.cfg-nav__item:focus-visible { outline: 0; box-shadow: var(--anel-foco); }
+.cfg-nav__item[aria-current="page"] { background: var(--menu-ativo-fundo); color: var(--menu-ativo-texto); font-weight: var(--peso-forte); }
+.cfg-nav__item[data-vazia="true"] { color: var(--cor-texto-suave); }
+.cfg-nav__nome { flex: 1; min-width: 0; }
+.cfg-nav__icone, .cfg-nav__item .erp-icone { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.cfg-nav__contagem { font-size: 0.75rem; font-weight: var(--peso-forte); padding: 1px 8px; border-radius: 999px; background: var(--cor-superficie); color: var(--cor-texto); font-variant-numeric: tabular-nums; }
+
+/* ---------- conteúdo: caminho, título da seção, cartão com os blocos ---------- */
+.cfg__conteudo { display: grid; gap: var(--espaco-3); min-width: 0; padding-bottom: var(--espaco-4); }
+.cfg__conteudo > * { margin: 0; min-width: 0; }
+.cfg__intro { margin: 0; }
+.cfg__avisos:empty { display: none; }
+.cfg-secao { display: grid; gap: var(--espaco-3); min-width: 0; }
+.cfg-secao > * { margin: 0; }
+.cfg-caminho { font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.cfg-caminho span { padding: 0 6px; }
+.cfg-secao__titulo { font-size: 1.375rem; margin: 0; }
+.cfg-tela { display: grid; gap: var(--espaco-2); min-width: 0; scroll-margin-top: var(--espaco-4); }
+.cfg-tela__titulo { margin: var(--espaco-2) 0 0; font-size: 0.75rem; font-weight: var(--peso-forte); letter-spacing: 0.06em; text-transform: uppercase; color: var(--cor-texto-suave); }
+.cfg-cartao { background: var(--cor-cartao); border-radius: var(--raio-grande); box-shadow: var(--sombra-cartao); padding: 0 var(--espaco-5); min-width: 0; }
+.cfg-cartao > .erp-aviso, .cfg-cartao > .cfg-carregando { margin: var(--espaco-4) 0; }
+.cfg-conjunto { display: contents; }
+
+/* ---------- bloco: título e explicação à esquerda, campo à direita ---------- */
+.cfg-bloco {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--espaco-2) var(--espaco-5);
+  padding: var(--espaco-4) 0; border-top: 1px solid var(--cor-linha); min-width: 0; scroll-margin-top: var(--espaco-5);
+}
+.cfg-cartao .cfg-bloco:not([hidden]) ~ .cfg-bloco { border-top: 1px solid var(--cor-linha); }
+.cfg-cartao > .cfg-bloco:first-child, .cfg-cartao > .cfg-conjunto:first-child > .cfg-bloco:first-child { border-top: 0; }
+.cfg-bloco:focus { outline: 0; }
+.cfg-bloco--largo { grid-template-columns: minmax(0, 1fr); }
+.cfg-bloco--largo .cfg-bloco__explicacao { max-width: 46rem; }
+.cfg-bloco__texto { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.cfg-bloco__cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); }
+.cfg-bloco__titulo { margin: 0; font-size: 1rem; font-weight: var(--peso-forte); }
+.cfg-bloco__explicacao { margin: 0; font-size: 0.875rem; color: var(--cor-texto-suave); }
+.cfg-bloco__campo { display: grid; gap: var(--espaco-2); align-content: start; min-width: 0; }
+.cfg-bloco__campo > * { margin: 0; min-width: 0; }
+.cfg-bloco__campo > [aria-live]:empty { display: none; }
+.cfg-bloco--erro .cfg-bloco__titulo { color: var(--cor-perigo); }
+/* A explicação do campo é a mesma do bloco: fica para o leitor de tela (ligada ao campo), sem repetir na tela. */
+.cfg-bloco__campo > .erp-campo > .erp-campo__rotulo,
+.cfg-bloco__campo > .cfg-novo > .erp-campo .ajuda__explicacao,
+.cfg-bloco__campo > .erp-campo .ajuda__explicacao {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.cfg-bloco__campo > .cfg-novo > .erp-campo > .erp-campo__rotulo { position: static; }
+.cfg-bloco__campo .erp-campo { gap: 4px; }
+.cfg-dinheiro, .cfg-porcento, .cfg-minutos { max-width: 14rem; text-align: right; font-variant-numeric: tabular-nums; }
+
+.cfg-botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.casca .cfg-botoes .erp-botao, .casca .cfg-bloco__cabeca .erp-botao { display: inline-flex; align-items: center; gap: var(--espaco-2); width: auto; margin: 0; }
+.cfg-subtitulo { margin: 0; font-size: 0.8125rem; font-weight: var(--peso-forte); color: var(--cor-texto-suave); }
+.cfg-nota { margin: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.cfg-carregando { color: var(--cor-texto-suave); }
+.cfg-grupo { display: grid; gap: var(--espaco-2); min-width: 0; }
+.cfg-grupo + .cfg-grupo { padding-top: var(--espaco-3); }
+.cfg-novo { display: grid; gap: var(--espaco-2); max-width: 26rem; }
+
+/* lista do início do turno */
+.cfg-lista { border: 0; margin: 0; padding: 0; min-width: 0; }
+.cfg-lista > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.cfg-lista__itens { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-2); }
+.cfg-lista__item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--espaco-2); }
+.cfg-lista__item .erp-campo__rotulo { font-size: 0.75rem; color: var(--cor-texto-suave); }
+.cfg-icone-botao {
+  display: inline-grid; place-items: center; width: var(--alvo-controle); height: var(--alvo-controle); border: 0;
+  border-radius: var(--raio-pequeno); background: none; color: var(--cor-texto-suave); cursor: pointer;
+}
+.cfg-icone-botao:hover { background: var(--cor-superficie); color: var(--cor-texto); }
+.cfg-icone-botao:focus-visible { outline: 0; box-shadow: var(--anel-foco); }
+
+/* linhas (terminais, páginas fixas) */
+.cfg-linhas { list-style: none; margin: 0; padding: 0; display: grid; }
+.cfg-linha { display: flex; align-items: center; gap: var(--espaco-3); min-height: var(--alvo-controle); padding: var(--espaco-2) 0; border-bottom: 1px solid var(--cor-linha); }
+.cfg-linha:last-child { border-bottom: 0; }
+.cfg-linha > .erp-icone { width: 20px; height: 20px; flex: none; color: var(--cor-texto-suave); }
+.cfg-linha__nome { flex: 1; min-width: 0; font-weight: var(--peso-forte); overflow-wrap: anywhere; }
+.cfg-linha--inativa .cfg-linha__nome { color: var(--cor-texto-suave); font-weight: normal; }
+.casca .cfg-linha .erp-botao { width: auto; margin: 0; }
+
+/* estações */
+.cfg-linhas--cartoes { gap: var(--espaco-3); }
+.cfg-estacao { display: grid; gap: var(--espaco-2); padding: var(--espaco-3) 0; border-bottom: 1px solid var(--cor-linha); }
+.cfg-estacao:last-child { border-bottom: 0; }
+.cfg-estacao > * { margin: 0; }
+.cfg-estacao__nome { font-weight: var(--peso-forte); }
+.casca .cfg-estacao > .erp-botao { width: auto; justify-self: start; }
+
+/* só para ler (o gerente vê o desconto de funcionário) */
+.cfg-leitura { display: grid; gap: 4px; }
+.cfg-leitura > * { margin: 0; }
+.cfg-leitura__valor { font-size: 1.125rem; font-weight: var(--peso-forte); font-variant-numeric: tabular-nums; }
+.cfg-leitura__quem { font-size: 0.875rem; color: var(--cor-texto-suave); }
+
+.cfg-interruptor { display: flex; align-items: center; gap: var(--espaco-3); min-height: var(--alvo-controle); }
+
+/* componentes dos horários dentro de um bloco */
+.hor-no-bloco { display: grid; gap: var(--espaco-3); min-width: 0; }
+.hor-no-bloco > * { margin: 0; }
+
+/* ---------- barra "Alterações não salvas" ---------- */
+.cfg-barra {
+  grid-column: 2; position: sticky; bottom: 0; z-index: 6; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: var(--espaco-2) var(--espaco-4); padding: var(--espaco-3) 0;
+  background: var(--cor-fundo); border-top: 1px solid var(--cor-linha);
+}
+.cfg-barra__texto { margin: 0; display: flex; align-items: center; gap: var(--espaco-3); min-width: 0; }
+.cfg-barra__texto > span:last-child { display: grid; min-width: 0; }
+.cfg-barra__sinal {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 999px;
+  background: var(--situacao-atencao-fundo); color: var(--situacao-atencao-texto); font-weight: var(--peso-forte);
+}
+.cfg-barra__detalhe { font-size: 0.8125rem; color: var(--cor-texto-suave); overflow-wrap: anywhere; }
+.cfg-barra__falha { margin: 0; width: 100%; font-size: 0.875rem; color: var(--cor-perigo); order: 3; }
+.cfg-barra__botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); margin-left: auto; }
+.casca .cfg-barra__botoes .erp-botao { display: inline-flex; align-items: center; justify-content: center; gap: var(--espaco-2); width: auto; min-width: 8rem; margin: 0; }
+.cfg-barra__pergunta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2) var(--espaco-4); width: 100%; }
+
+/* ---------- tablet e celular ---------- */
+@media (max-width: 960px) {
+  .cfg { grid-template-columns: 12rem minmax(0, 1fr); gap: var(--espaco-4); }
+  .cfg-cartao { padding: 0 var(--espaco-4); }
+}
+@media (max-width: 640px) {
+  .cfg { grid-template-columns: minmax(0, 1fr); gap: var(--espaco-3); }
+  .cfg__lado { position: static; }
+  .cfg__lado-titulo { display: none; }
+  .cfg-nav__lista { display: flex; gap: var(--espaco-2); overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .cfg-nav__lista::-webkit-scrollbar { display: none; }
+  .cfg-nav__item { flex: none; width: auto; min-height: var(--alvo-toque); border-radius: 999px; padding: 0 var(--espaco-3); box-shadow: 0 0 0 1px var(--cor-borda-suave); white-space: nowrap; }
+  .cfg-nav__item[aria-current="page"] { box-shadow: none; }
+  .cfg-nav__item > .erp-icone { display: none; }
+  .cfg-cartao { padding: 0 var(--espaco-3); border-radius: var(--raio); }
+  .cfg-bloco { grid-template-columns: minmax(0, 1fr); }
+  .cfg-dinheiro, .cfg-porcento, .cfg-minutos { max-width: none; }
+  .cfg-icone-botao { width: var(--alvo-toque); height: var(--alvo-toque); }
+  .cfg-barra {
+    grid-column: 1; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0;
+    padding: var(--espaco-2) var(--espaco-4) calc(var(--espaco-2) + env(safe-area-inset-bottom));
+    background: var(--cor-cartao); border-top: 0; box-shadow: 0 -8px 24px -12px color-mix(in srgb, var(--cor-texto) 30%, transparent);
+  }
+  .cfg-barra__botoes { width: 100%; margin: 0; flex-wrap: nowrap; }
+  .casca .cfg-barra__botoes .erp-botao { flex: 1 1 0; min-width: 0; min-height: var(--alvo-toque); }
+  .cfg-barra__pergunta .cfg-barra__botoes { flex-wrap: wrap; }
+  .casca .cfg-barra__pergunta .erp-botao { flex: 1 1 8rem; }
+  /* Com mudança pendente, a barra de baixo da casca dá lugar à barra de salvar. */
+  body:has(.cfg-barra) .barra { display: none; }
+  body:has(.cfg-barra) .cfg__conteudo { padding-bottom: 9rem; }
+}

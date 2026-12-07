@@ -25,6 +25,7 @@ import {
   type ModoDoDia,
 } from "./contas";
 import type { Gravar } from "./usarHorarios";
+import { usarPendencia } from "../../configuracoes/contexto";
 import { T } from "./textos";
 
 export function GradeDeVenda({
@@ -65,16 +66,31 @@ export function GradeDeVenda({
   const problemas = dias.map(problemaDoDiaDeVenda);
   const mudar = (dia: number, parte: Partial<DiaDeVenda>) => setDias((ds) => ds.map((d) => (d.dia === dia ? { ...d, ...parte } : d)));
 
-  async function salvar() {
+  async function salvar(): Promise<boolean> {
     setTentou(true);
     setErro("");
-    if (problemas.some(Boolean)) return setErro(T.grade.corrigir);
+    if (problemas.some(Boolean)) {
+      setErro(T.grade.corrigir);
+      return false;
+    }
     setGravando(true);
     const r = await gravar("/api/horarios/venda", corpoDaVenda(canal, categoriaId, dias));
     setGravando(false);
-    if (!r.ok) return setErro(r.mensagem);
-    avisar(T.grade.salvo(alvo));
+    if (!r.ok) {
+      setErro(r.mensagem);
+      return false;
+    }
+    if (!naBarra) avisar(T.grade.salvo(alvo));
+    return true;
   }
+  function descartar() {
+    setDias(base);
+    setTentou(false);
+    setErro("");
+  }
+  // Em Configurações (decisão 0042, parte 8) a grade entra na barra "Alterações não salvas"; na tela de
+  // Categorias (sem a barra) continua com os botões próprios.
+  const naBarra = usarPendencia(`venda-${canal}-${categoriaId ?? "canal"}`, `Horário ${alvo}`, podeMudar && mudou, salvar, descartar);
 
   const opcoes: { modo: ModoDoDia; texto: string }[] = [
     { modo: "segue", texto: segue },
@@ -155,20 +171,13 @@ export function GradeDeVenda({
         </ul>
       </Grupo>
       <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
-      {podeMudar && (
+      {podeMudar && !naBarra && (
         <div className="hor-secao__botoes">
           <Botao onClick={() => void salvar()} disabled={!mudou || gravando}>
             {T.grade.salvar(alvo)}
           </Botao>
           {mudou && (
-            <Botao
-              variante="secundario"
-              onClick={() => {
-                setDias(base);
-                setTentou(false);
-                setErro("");
-              }}
-            >
+            <Botao variante="secundario" onClick={descartar}>
               {T.grade.desfazer}
             </Botao>
           )}

@@ -53,7 +53,7 @@ export const ACOES_DA_BUSCA: readonly AcaoDaBusca[] = [
   { texto: "Novo pedido", caminho: "/atendimento/novo-pedido", exige: ["pedidos.lancar"], palavras: "lancar pedido comanda mesa", icone: "recibo" },
   { texto: "Mandar comunicado", caminho: "/comunicados", exige: ["comunicados.enviar"], palavras: "recado aviso equipe", icone: "megafone" },
   { texto: "Novo funcionário", caminho: "/funcionarios", exige: ["usuarios.ver", "usuarios.gerenciar"], palavras: "cadastrar pessoa funcionario", icone: "pessoas" },
-  { texto: "Pausar a venda", caminho: "/cadastros/horarios", exige: ["cadastros.ver", "horarios.gerenciar"], palavras: "pausa parar venda horario", icone: "calendario" },
+  { texto: "Pausar a venda", caminho: "/configuracoes?secao=loja&tela=horarios", exige: ["cadastros.ver", "horarios.gerenciar"], palavras: "pausa parar venda horario", icone: "calendario" },
   { texto: "Contagem surpresa do caixa", caminho: "/fechamentos-do-caixa", exige: ["caixa.fechamentos_ver", "caixa.conferir"], palavras: "contar caixa surpresa", icone: "dinheiro" },
 ];
 

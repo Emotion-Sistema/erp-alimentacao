@@ -1,0 +1,70 @@
+/**
+ * Configurações num lugar só (decisão 0042, parte 8): cada seção pede a MESMA ação que a tela antiga conferia (nenhuma
+ * permissão muda), cada cargo vê só as seções e telas que já abria, os endereços antigos levam à seção certa e a busca
+ * acha sem acento. Sem banco (catálogo puro).
+ */
+import { describe, expect, it } from "vitest";
+import {
+  ACOES_DAS_CONFIGURACOES,
+  blocoCombina,
+  CARGOS,
+  CARGOS_AVISADOS_DA_TOLERANCIA,
+  enderecoDaTela,
+  nomesDosCargos,
+  pode,
+  quemPode,
+  secoesDoCargo,
+  TELAS_DE_CONFIGURACAO,
+} from "../src/index";
+
+const telasDo = (cargo: string) => secoesDoCargo(cargo).flatMap((s) => s.telas.map((t) => t.codigo));
+
+describe("configurações num lugar só (decisão 0042, parte 8)", () => {
+  it("cada tela antiga pede a mesma ação de antes (escrito à mão, do exige de cada page.tsx antiga)", () => {
+    expect(Object.fromEntries(TELAS_DE_CONFIGURACAO.map((t) => [t.caminhoAntigo, t.acao]))).toEqual({
+      "/ajustes-do-caixa": "caixa.configurar",
+      "/cadastros/horarios": "cadastros.ver",
+      "/turnos": "horarios.gerenciar",
+      "/cadastros/tipos-producao": "cadastros.ver",
+      "/estacoes": "estacoes.ver",
+      "/site/precos": "site.precos",
+    });
+    expect([...ACOES_DAS_CONFIGURACOES].sort()).toEqual(["cadastros.ver", "caixa.configurar", "estacoes.ver", "horarios.gerenciar", "site.precos"]);
+  });
+
+  it("cada cargo vê só as telas que já abria; seção sem tela some", () => {
+    for (const cargo of CARGOS) {
+      const esperadas = TELAS_DE_CONFIGURACAO.filter((t) => pode(cargo, t.acao)).map((t) => t.codigo);
+      expect(telasDo(cargo), cargo).toEqual(esperadas);
+      for (const s of secoesDoCargo(cargo)) expect(s.telas.length, `${cargo} ${s.codigo}`).toBeGreaterThan(0);
+    }
+    // Escrito à mão (matriz de permissoes.ts, decisões 0011 e 0041).
+    expect(secoesDoCargo("gerente").map((s) => s.codigo)).toEqual(["caixa", "loja", "cozinha", "cardapio"]);
+    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site"]);
+    expect(telasDo("supervisor")).toEqual(["horarios", "tipos-producao", "estacoes"]);
+    expect(telasDo("cozinheira")).toEqual(["horarios", "tipos-producao"]);
+    expect(telasDo("financeiro")).toEqual(["horarios", "tipos-producao"]);
+    for (const c of ["caixa", "atendente", "auxiliar_cozinha", "motoboy", "contador", null, "", "inventado"]) expect(secoesDoCargo(c), String(c)).toEqual([]);
+  });
+
+  it("o endereço antigo leva à seção e à tela", () => {
+    expect(enderecoDaTela("caixa")).toBe("/configuracoes?secao=caixa&tela=caixa");
+    expect(enderecoDaTela("turnos")).toBe("/configuracoes?secao=loja&tela=turnos");
+    expect(enderecoDaTela("horarios")).toBe("/configuracoes?secao=loja&tela=horarios");
+    expect(enderecoDaTela("tipos-producao")).toBe("/configuracoes?secao=cozinha&tela=tipos-producao");
+    expect(enderecoDaTela("estacoes")).toBe("/configuracoes?secao=cozinha&tela=estacoes");
+    expect(enderecoDaTela("precos-site")).toBe("/configuracoes?secao=cardapio&tela=precos-site");
+  });
+
+  it("quem muda o desconto de funcionário e quem é avisado da tolerância: os nomes reais dos cargos", () => {
+    expect(quemPode("configuracao.gerenciar")).toBe("Sócio investidor, Administrador ou Sócio gerente");
+    expect(nomesDosCargos(CARGOS_AVISADOS_DA_TOLERANCIA)).toBe("Sócio investidor, Sócio gerente e Administrador");
+  });
+
+  it("a busca acha pelo título ou pela explicação, sem acento e sem diferença de maiúscula", () => {
+    expect(blocoCombina("tolerancia", "Tolerância do fechamento", "Diferença aceita")).toBe(true);
+    expect(blocoCombina("DIFERENÇA aceita", "Tolerância do fechamento", "Diferença aceita sozinha")).toBe(true);
+    expect(blocoCombina("estação", "Tolerância do fechamento", "Diferença aceita")).toBe(false);
+    expect(blocoCombina("  ", "qualquer", "coisa")).toBe(true);
+  });
+});

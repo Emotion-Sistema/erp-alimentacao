@@ -17,12 +17,15 @@ export function Pausas({
   podeMudar,
   gravar,
   avisar,
+  noBloco,
 }: {
   horarios: Horarios;
   categorias: Categoria[];
   podeMudar: boolean;
   gravar: Gravar;
   avisar: (texto: string) => void;
+  /** Dentro de um bloco de Configurações (decisão 0042, parte 8): o bloco já tem o título e a explicação. */
+  noBloco?: boolean;
 }) {
   const [janela, setJanela] = useState(false);
   const [erro, setErro] = useState("");
@@ -34,18 +37,26 @@ export function Pausas({
     avisar(T.pausas.retomada(nomeDoAlvo(p.canal, p.categoriaId, categorias)));
   }
 
+  const pausar = podeMudar && (
+    <Botao variante={noBloco ? "secundario" : "primario"} onClick={() => setJanela(true)} className="hor-secao__acao">
+      <Icone nome="relogio" />
+      {T.pausas.pausar}
+    </Botao>
+  );
+  const Raiz = noBloco ? "div" : "section";
   return (
-    <section className="hor-secao" aria-labelledby="hor-pausas-titulo" data-testid="pausas">
-      <div className="hor-secao__cabeca">
-        <h2 id="hor-pausas-titulo">{T.pausas.titulo}</h2>
-        {podeMudar && (
-          <Botao onClick={() => setJanela(true)} className="hor-secao__acao">
-            <Icone nome="relogio" />
-            {T.pausas.pausar}
-          </Botao>
-        )}
-      </div>
-      <p className="hor-secao__intro">{T.pausas.explicacao}</p>
+    <Raiz className={noBloco ? "hor-no-bloco" : "hor-secao"} aria-labelledby={noBloco ? undefined : "hor-pausas-titulo"} data-testid="pausas">
+      {noBloco ? (
+        pausar && <div className="cfg-botoes">{pausar}</div>
+      ) : (
+        <>
+          <div className="hor-secao__cabeca">
+            <h2 id="hor-pausas-titulo">{T.pausas.titulo}</h2>
+            {pausar}
+          </div>
+          <p className="hor-secao__intro">{T.pausas.explicacao}</p>
+        </>
+      )}
       <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
       {horarios.pausas.length === 0 ? (
         <p className="hor-vazio">{T.pausas.nenhuma}</p>
@@ -65,7 +76,7 @@ export function Pausas({
                 <p className="hor-item__motivo">{p.motivo}</p>
                 {podeMudar && (
                   <div className="hor-item__acoes">
-                    <Botao aria-label={T.pausas.retomarNome(alvo)} onClick={() => void retomar(p)}>
+                    <Botao variante={noBloco ? "secundario" : "primario"} aria-label={T.pausas.retomarNome(alvo)} onClick={() => void retomar(p)}>
                       {T.pausas.retomar}
                     </Botao>
                   </div>
@@ -86,6 +97,6 @@ export function Pausas({
           }}
         />
       )}
-    </section>
+    </Raiz>
   );
 }

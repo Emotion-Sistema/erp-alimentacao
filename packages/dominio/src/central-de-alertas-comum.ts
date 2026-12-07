@@ -109,7 +109,7 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // Avisos do caixa que só informam.
   "caixa.pendencia": { icone: "recibo", titulo: "Caixa fechado com conta pela metade", comoSai: "mao", destinos: [FECHAMENTOS] },
   "caixa.sem_caixa_aberto": { icone: "dinheiro", titulo: "Loja sem caixa aberto", comoSai: "mao", destinos: [FECHAMENTOS] },
-  "caixa.tolerancia": { icone: "dinheiro", titulo: "Tolerância do caixa mudou", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/ajustes-do-caixa", exige: ["caixa.configurar"] }] },
+  "caixa.tolerancia": { icone: "dinheiro", titulo: "Tolerância do caixa mudou", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/configuracoes?secao=caixa&tela=caixa", exige: ["caixa.configurar"] }] },
   "caixa.resumo_do_dia": { icone: "recibo", titulo: "Resumo do caixa", comoSai: "mao", destinos: [FECHAMENTOS] },
   "caixa.caixa_aberto_demais": { icone: "relogio", titulo: "Caixa aberto há muito tempo", comoSai: "mao", destinos: [FECHAMENTOS] },
   "caixa.conta_sem_pagar": { icone: "relogio", titulo: "Conta pedida e não paga", comoSai: "mao", destinos: [FECHAMENTOS] },

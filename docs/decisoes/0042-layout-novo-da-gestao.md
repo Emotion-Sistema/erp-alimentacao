@@ -82,14 +82,14 @@ de vendas e o modo escuro) e o plano em partes ("ok", 07/12/2026).
 
    As partes 2 a 10 são as 10 telas desenhadas e aprovadas (Alertas e Busca juntas na parte 3).
 
-## Inventário das 52 telas (`apps/gestao/app/**/page.tsx`)
+## Inventário das telas (`apps/gestao/app/**/page.tsx`; eram 52, a parte 8 somou a 53)
 Cada tela tem uma parte e um modelo. "Sem casca" = tela fora do menu (entrada, segundo fator, tablet da
 estação): só recebe a identidade nova na conferência final.
 
 | # | Endereço | Tela | Parte | Modelo |
 |---|---|---|---|---|
 | 1 | `/` | Hoje (lançador para os outros cargos) | 2 | Painel |
-| 2 | `/ajustes-do-caixa` | Ajustes do caixa | 8 | Configurações |
+| 2 | `/ajustes-do-caixa` | Ajustes do caixa (leva a `/configuracoes`, seção Caixa) | 8 | Configurações (endereço antigo, redireciona) |
 | 3 | `/alteracoes` | Alterações de pedidos | 11 | Lista padrão |
 | 4 | `/atendimento` | Mesas (atendente) | 12 | Aplicativo de função (atendente) |
 | 5 | `/atendimento/novo-pedido` | Novo pedido | 12 | Aplicativo de função (atendente) |
@@ -103,11 +103,11 @@ estação): só recebe a identidade nova na conferência final.
 | 13 | `/cadastros/fichas/[id]` | Ficha técnica aberta | 5 | Gaveta (edição na própria página, com revisão antes de salvar) |
 | 14 | `/cadastros/fichas` | Fichas técnicas | 5 | Lista padrão |
 | 15 | `/cadastros/fornecedores` | Fornecedores | 11 | Lista padrão + gaveta |
-| 16 | `/cadastros/horarios` | Horários de venda | 8 | Configurações (Loja e horários) |
+| 16 | `/cadastros/horarios` | Horários de venda (leva a `/configuracoes`, seção Loja e horários) | 8 | Configurações (endereço antigo, redireciona) |
 | 17 | `/cadastros/importar` | Importar planilha | 11 | Gaveta |
 | 18 | `/cadastros` | Ingredientes | 11 | Lista padrão + gaveta |
 | 19 | `/cadastros/produtos` | Produtos | 4 | Lista padrão + gaveta |
-| 20 | `/cadastros/tipos-producao` | Tipos de produção | 8 | Configurações (Cozinha e previsão) |
+| 20 | `/cadastros/tipos-producao` | Tipos de produção (leva a `/configuracoes`, seção Cozinha e previsão) | 8 | Configurações (endereço antigo, redireciona) |
 | 21 | `/caixa/funcionario` | Conta do funcionário | 12 | Aplicativo de função (caixa) |
 | 22 | `/caixa/mesas` | Mapa de mesas do caixa | 12 | Aplicativo de função (caixa) |
 | 23 | `/caixa/motoboys` | Motoboys | 12 | Aplicativo de função (caixa) |
@@ -121,7 +121,7 @@ estação): só recebe a identidade nova na conferência final.
 | 31 | `/entrar` | Entrada | 12 | Sem casca |
 | 32 | `/entregas` | Minhas entregas | 12 | Aplicativo de função (motoboy) |
 | 33 | `/estacao` | Tablet da estação | 12 | Sem casca (aplicativo de função da cozinha) |
-| 34 | `/estacoes` | Estações | 8 | Configurações (Cozinha e previsão) |
+| 34 | `/estacoes` | Estações (leva a `/configuracoes`, seção Cozinha e previsão) | 8 | Configurações (endereço antigo, redireciona) |
 | 35 | `/estoque/compras` | Compras do estoque (Reposição e Entradas) | 6 | Lista padrão (+ gaveta da entrada e dos pedidos) |
 | 36 | `/estoque/custos` | Custos do estoque | 10 | Painel |
 | 37 | `/estoque/materiais` | Compras de materiais | 11 | Lista padrão |
@@ -138,8 +138,9 @@ estação): só recebe a identidade nova na conferência final.
 | 48 | `/minha-conta` | Minha conta | 11 | Configurações (da pessoa) |
 | 49 | `/producao` | Produção | 12 | Aplicativo de função (cozinha), painel |
 | 50 | `/segundo-fator` | Segundo fator | 12 | Sem casca |
-| 51 | `/site/precos` | Preços no site | 8 | Configurações (Cardápio e site) |
-| 52 | `/turnos` | Turnos | 8 | Configurações (Loja e horários) |
+| 51 | `/site/precos` | Preços no site (leva a `/configuracoes`, seção Cardápio e site) | 8 | Configurações (endereço antigo, redireciona) |
+| 52 | `/turnos` | Turnos (leva a `/configuracoes`, seção Loja e horários) | 8 | Configurações (endereço antigo, redireciona) |
+| 53 | `/configuracoes` | Configurações (a tela única, com as seções Caixa, Loja e horários, Cozinha e previsão, Cardápio e site) | 8 | Configurações |
 
 Telas desenhadas que ainda não existem (Cargos, Relatório de vendas, Busca geral, a tela única de
 Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos.

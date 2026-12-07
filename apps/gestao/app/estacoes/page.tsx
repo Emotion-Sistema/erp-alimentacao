@@ -1,15 +1,12 @@
-import { pode } from "@erp/dominio";
-import { Casca } from "../Casca";
-import { carregarAtor } from "../sessao-servidor";
-import { Estacoes } from "./Estacoes";
+import { redirect } from "next/navigation";
+import { enderecoDaTela } from "@erp/dominio";
 
 export const dynamic = "force-dynamic";
 
-export default async function PaginaEstacoes() {
-  const ator = await carregarAtor();
-  return (
-    <Casca ator={ator} app="gestao" exige="estacoes.ver">
-      <Estacoes podeGerenciar={pode(ator.cargoAtivo, "estacoes.gerenciar")} />
-    </Casca>
-  );
+/**
+ * Estações: virou parte da tela de Configurações (decisão 0042, parte 8). O endereço antigo continua funcionando e
+ * leva à seção e ao ponto certos; quem pode ver continua o mesmo (a página de Configurações confere no servidor).
+ */
+export default function Pagina() {
+  redirect(enderecoDaTela("estacoes"));
 }

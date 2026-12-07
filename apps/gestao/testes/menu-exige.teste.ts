@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { aplicativoPorCodigo, itemDoCaminho, ITENS_DO_MENU_AGRUPADO } from "@erp/dominio";
+import { ACOES_DAS_CONFIGURACOES, aplicativoPorCodigo, itemDoCaminho, ITENS_DO_MENU_AGRUPADO } from "@erp/dominio";
 
 const APP = join(import.meta.dirname, "..", "app");
 
@@ -30,7 +30,10 @@ function exigeDaPagina(caminho: string): string | null {
 describe("menu agrupado: ação do item = exige da página (decisão 0042)", () => {
   for (const item of ITENS_DO_MENU_AGRUPADO) {
     it(`${item.caminho} (${item.texto})`, () => {
-      expect(item.acao).toBe(exigeDaPagina(item.caminho));
+      if (typeof item.acao === "string" || item.acao === null) return expect(item.acao).toBe(exigeDaPagina(item.caminho));
+      // Configurações (parte 8): a página pede a mesma lista do item (basta uma das ações).
+      expect(item.acao).toEqual(ACOES_DAS_CONFIGURACOES);
+      expect(readFileSync(join(APP, item.caminho, "page.tsx"), "utf8")).toContain("exige={ACOES_DAS_CONFIGURACOES}");
     });
   }
 });

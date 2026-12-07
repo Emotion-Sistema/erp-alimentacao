@@ -303,31 +303,11 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "megafone",
       },
       {
-        caminho: "/turnos",
-        texto: "Turnos",
-        acao: "horarios.gerenciar",
-        icone: "turno",
-      },
-      {
-        // Site (E25.2, decisão 0040 item 4): ligar o preço no Início, no Cardápio e na página do Produto.
-        caminho: "/site/precos",
-        texto: "Preços no site",
-        curto: "Preços",
-        acao: "site.precos",
-        icone: "moeda",
-      },
-      {
         // Para empresas (E25.3, RC-07 §3.3): pedidos de orçamento que chegam pelo site, com situação.
         caminho: "/empresas",
         texto: "Empresas",
         acao: "empresas.ver",
         icone: "maleta",
-      },
-      {
-        caminho: "/estacoes",
-        texto: "Estações",
-        acao: "estacoes.ver",
-        icone: "tablet",
       },
       {
         // Na Gestão o item aparece para quem tem auditoria.ver (dono, administrador, gerente geral; o
@@ -355,13 +335,6 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "dinheiro",
       },
       {
-        caminho: "/ajustes-do-caixa",
-        texto: "Ajustes do caixa",
-        curto: "Caixa",
-        acao: "caixa.configurar",
-        icone: "dinheiro",
-      },
-      {
         caminho: "/clube",
         texto: "Clube E-MOTION",
         acao: "clube.ver",
@@ -369,7 +342,9 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         curto: "Clube",
       },
     ],
-    naBarra: ["/gestao", "/funcionarios", "/turnos", "/comunicados"],
+    // Turnos, Preços no site, Estações e Ajustes do caixa viraram seções de Configurações (decisão 0042, parte 8),
+    // que fica no menu agrupado (quem tem essas ações usa o menu agrupado).
+    naBarra: ["/gestao", "/funcionarios", "/comunicados"],
   },
   {
     codigo: "cadastros",
@@ -424,25 +399,20 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "etiqueta",
       },
       {
-        caminho: "/cadastros/tipos-producao",
-        texto: "Tipos de produção",
+        // Horários de venda e Tipos de produção viraram seções de Configurações (decisão 0042, parte 8). Quem tem só
+        // cadastros.ver (cozinheira, financeiro) vê nelas só o que já via, para ler.
+        caminho: "/configuracoes",
+        texto: "Configurações",
         acao: "cadastros.ver",
-        icone: "chama",
-        curto: "Tipos",
-      },
-      {
-        caminho: "/cadastros/horarios",
-        texto: "Horários de venda",
-        acao: "cadastros.ver",
-        icone: "calendario",
-        curto: "Horários",
+        icone: "engrenagem",
+        curto: "Ajustes",
       },
     ],
     naBarra: [
       "/cadastros/produtos",
       "/cadastros",
       "/cadastros/categorias",
-      "/cadastros/horarios",
+      "/configuracoes",
     ],
   },
   {

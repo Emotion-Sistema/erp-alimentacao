@@ -1,15 +1,12 @@
-import { Casca } from "../../Casca";
-import { carregarAtor } from "../../sessao-servidor";
-import { TelaDeHorarios } from "./TelaDeHorarios";
+import { redirect } from "next/navigation";
+import { enderecoDaTela } from "@erp/dominio";
 
 export const dynamic = "force-dynamic";
 
-/** Horários de venda (E07 parte 2, decisão 0016). Quem pode mudar vem do servidor (`podeMudar`); o servidor confere de novo. */
-export default async function PaginaHorarios() {
-  const ator = await carregarAtor();
-  return (
-    <Casca ator={ator} app="cadastros" exige="cadastros.ver">
-      <TelaDeHorarios />
-    </Casca>
-  );
+/**
+ * Horários de venda: virou parte da tela de Configurações (decisão 0042, parte 8). O endereço antigo continua funcionando e
+ * leva à seção e ao ponto certos; quem pode ver continua o mesmo (a página de Configurações confere no servidor).
+ */
+export default function Pagina() {
+  redirect(enderecoDaTela("horarios"));
 }
