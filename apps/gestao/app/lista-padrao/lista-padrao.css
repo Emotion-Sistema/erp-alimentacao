@@ -100,7 +100,9 @@
 
 /* ---------- Tabela limpa num cartão só ---------- */
 .lp-lista { background: var(--cor-cartao); border-radius: var(--raio-cartao, 16px); box-shadow: var(--sombra-cartao, var(--sombra-1)); padding: var(--espaco-1) var(--espaco-3) 0; min-width: 0; }
-.lp-tabela-rolagem { overflow-x: auto; }
+/* position: relative prende aqui o texto só para o leitor de tela (posição absoluta) das células: sem ela, ele escapa da
+   rolagem e alarga a página. */
+.lp-tabela-rolagem { overflow-x: auto; position: relative; }
 .lp-tabela { width: 100%; border-collapse: collapse; font-size: 0.875rem; table-layout: auto; }
 .lp-tabela__col-caixa { width: 48px; }
 .lp-tabela th {
@@ -157,6 +159,34 @@ th[aria-sort="ascending"] .lp-tabela__seta, th[aria-sort="descending"] .lp-tabel
 .lp-flutuante:focus-visible { outline: 0; box-shadow: var(--anel-foco), var(--sombra-3); }
 /* Sem a barra de baixo (aplicativos de função), o "+" desce. */
 .casca:not(:has(.barra)) .lp-flutuante { bottom: calc(var(--espaco-4) + env(safe-area-inset-bottom)); }
+
+/* ---------- Nome que abre (primeira coluna) e cartão do celular (parte 11a) ---------- */
+.lp-nome { display: flex; align-items: center; gap: var(--espaco-3); min-width: 0; }
+.lp-nome__texto { display: grid; gap: 2px; min-width: 0; justify-items: start; }
+.lp-nome__botao {
+  padding: 0; border: 0; background: none; font: inherit; font-weight: var(--peso-forte); color: var(--cor-texto);
+  text-align: left; cursor: pointer; overflow-wrap: anywhere; min-height: 32px;
+}
+strong.lp-nome__botao { display: inline-flex; align-items: center; cursor: default; }
+button.lp-nome__botao:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lp-nome__botao:focus-visible { outline: 0; box-shadow: var(--anel-foco); border-radius: 4px; }
+.lp-nome__detalhe { font-size: 0.75rem; color: var(--cor-texto-suave); overflow-wrap: anywhere; }
+.lp-suave { color: var(--cor-texto-suave); }
+.lp-numero { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lp-linha--desligada .lp-nome__botao { color: var(--cor-texto-suave); }
+.lp-cartao-item { display: grid; gap: var(--espaco-2); padding: var(--espaco-3); min-width: 0; }
+.lp-cartao-item__linha { display: flex; align-items: center; gap: var(--espaco-2); min-width: 0; }
+.lp-cartao-item__abrir {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--espaco-3); min-height: var(--alvo-toque); padding: 0; border: 0;
+  background: none; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+div.lp-cartao-item__abrir { cursor: default; }
+.lp-cartao-item__abrir:focus-visible { outline: 0; box-shadow: var(--anel-foco); border-radius: var(--raio-pequeno); }
+.lp-cartao-item__texto { display: grid; gap: 3px; min-width: 0; justify-items: start; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.lp-cartao-item__titulo { font-size: 0.9375rem; color: var(--cor-texto); overflow-wrap: anywhere; }
+.lp-cartao-item__lado { flex: none; display: grid; justify-items: center; gap: 2px; font-size: 0.75rem; color: var(--cor-texto-suave); }
+.lp-cartao-item__depois { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.lp-cartao-item__depois:empty { display: none; }
 
 /* ---------- Gaveta da lista: abas no cabeçalho, rodapé fixo com o Salvar ---------- */
 .lp-gaveta-abas { display: flex; gap: var(--espaco-1); overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--cor-linha); margin-bottom: calc(-1 * var(--espaco-3)); }

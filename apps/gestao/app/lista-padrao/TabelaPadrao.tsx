@@ -300,9 +300,11 @@ export function Paginacao({ pagina, total, porPagina, nome, aoMudar }: { pagina:
 
 /**
  * Carregando, erro e vazio. Erro tem "Tentar de novo"; vazio diz o próximo passo (`acao`). Fora desses três,
- * mostra `children` (a lista).
+ * mostra `children` (a lista). `id` (opcional) é o mesmo id da lista: fica no aviso quando ele aparece no lugar dela,
+ * para o `aria-controls` das visões sempre apontar para algo que existe.
  */
 export function EstadoDaLista({
+  id,
   carregando,
   erro,
   vazio,
@@ -311,6 +313,7 @@ export function EstadoDaLista({
   acao,
   children,
 }: {
+  id?: string;
   carregando: boolean;
   erro: string;
   vazio: string | null;
@@ -321,7 +324,7 @@ export function EstadoDaLista({
 }) {
   if (erro)
     return (
-      <div className="lp-estado" data-testid="lista-erro">
+      <div className="lp-estado" data-testid="lista-erro" id={id}>
         <Aviso tipo="perigo">{erro}</Aviso>
         {aoTentarDeNovo && (
           <Botao variante="secundario" onClick={aoTentarDeNovo}>
@@ -332,7 +335,7 @@ export function EstadoDaLista({
     );
   if (carregando)
     return (
-      <div className="lp-estado lp-estado--carregando" aria-busy="true" data-testid="lista-carregando">
+      <div className="lp-estado lp-estado--carregando" aria-busy="true" data-testid="lista-carregando" id={id}>
         <p>{textoCarregando}</p>
         <span className="lp-esqueleto" aria-hidden="true" />
         <span className="lp-esqueleto" aria-hidden="true" />
@@ -341,12 +344,66 @@ export function EstadoDaLista({
     );
   if (vazio)
     return (
-      <div className="hor-vazio lp-estado" data-testid="lista-vazia">
+      <div className="hor-vazio lp-estado" data-testid="lista-vazia" id={id}>
         <p>{vazio}</p>
         {acao}
       </div>
     );
   return <>{children}</>;
+}
+
+// ---------------------------------------------------------------- nome que abre e cartão do celular (parte 11a)
+
+/**
+ * A primeira coluna de uma lista: o nome (botão que abre a gaveta, para o teclado; texto forte para quem só vê), uma
+ * linha discreta embaixo (`detalhe`) e, antes, uma miniatura ou as iniciais (`inicio`). `rotulo` é o nome do botão
+ * para o leitor de tela (ex.: "Editar Farinha de trigo").
+ */
+export function NomeQueAbre({ nome, rotulo, aoAbrir, detalhe, inicio }: { nome: ReactNode; rotulo: string; aoAbrir?: () => void; detalhe?: ReactNode; inicio?: ReactNode }) {
+  return (
+    <span className="lp-nome">
+      {inicio}
+      <span className="lp-nome__texto">
+        {aoAbrir ? (
+          <button type="button" className="lp-nome__botao" aria-label={rotulo} onClick={aoAbrir}>
+            {nome}
+          </button>
+        ) : (
+          <strong className="lp-nome__botao">{nome}</strong>
+        )}
+        {detalhe && <span className="lp-nome__detalhe">{detalhe}</span>}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Cartão de uma linha no celular (dentro de `CartoesDaLista`): o cartão inteiro abre a gaveta (`aoAbrir`), com o
+ * título e as linhas de baixo (`children`); `lado` fica à direita, fora do botão (ex.: um interruptor ou um selo).
+ * `depois` fica embaixo, fora do botão (ex.: um botão de ação da linha).
+ */
+export function CartaoQueAbre({ titulo, rotulo, aoAbrir, lado, depois, children }: { titulo: ReactNode; rotulo: string; aoAbrir?: () => void; lado?: ReactNode; depois?: ReactNode; children?: ReactNode }) {
+  const corpo = (
+    <span className="lp-cartao-item__texto">
+      <strong className="lp-cartao-item__titulo">{titulo}</strong>
+      {children}
+    </span>
+  );
+  return (
+    <div className="lp-cartao-item">
+      <div className="lp-cartao-item__linha">
+        {aoAbrir ? (
+          <button type="button" className="lp-cartao-item__abrir" aria-label={rotulo} onClick={aoAbrir}>
+            {corpo}
+          </button>
+        ) : (
+          <div className="lp-cartao-item__abrir">{corpo}</div>
+        )}
+        {lado && <span className="lp-cartao-item__lado">{lado}</span>}
+      </div>
+      {depois && <div className="lp-cartao-item__depois">{depois}</div>}
+    </div>
+  );
 }
 
 /** "+" redondo do celular, acima da barra de baixo. A lista deixa espaço no fim para ele (CSS). */

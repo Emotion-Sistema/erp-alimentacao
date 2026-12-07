@@ -6,6 +6,7 @@ import "./produtos/produtos.css";
 import "./adicionais/adicionais.css";
 import "./fichas/fichas.css";
 import "./importar/importar.css";
+import "./cadastros-lista.css";
 
 export const metadata = metadadosDoApp("cadastros");
 

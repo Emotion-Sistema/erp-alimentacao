@@ -77,14 +77,17 @@ export function BarraDaLista({ children, direita }: { children: ReactNode; direi
   );
 }
 
-/** Busca da lista (a mesma `balcao-busca`: lupa, nome acessível e o exemplo no texto de dentro). */
-export function BuscaDaLista({ valor, aoMudar, rotulo, exemplo }: { valor: string; aoMudar: (v: string) => void; rotulo: string; exemplo: string }) {
+/**
+ * Busca da lista (a mesma `balcao-busca`: lupa, nome acessível e o exemplo no texto de dentro). `id` e `atalho`
+ * (aria-keyshortcuts) são opcionais, para a tela que leva o foco até a busca por uma tecla (ex.: "/" em Embalagens).
+ */
+export function BuscaDaLista({ valor, aoMudar, rotulo, exemplo, id, atalho }: { valor: string; aoMudar: (v: string) => void; rotulo: string; exemplo: string; id?: string; atalho?: string }) {
   return (
     <label className="balcao-busca lp-busca">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
       </svg>
-      <input type="search" value={valor} onChange={(e) => aoMudar(e.target.value)} placeholder={exemplo} aria-label={rotulo} />
+      <input id={id} type="search" value={valor} onChange={(e) => aoMudar(e.target.value)} placeholder={exemplo} aria-label={rotulo} aria-keyshortcuts={atalho} autoComplete="off" />
     </label>
   );
 }

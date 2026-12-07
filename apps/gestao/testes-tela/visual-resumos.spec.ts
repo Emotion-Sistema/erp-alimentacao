@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { entrar, semEstouroDeLargura } from "./ajudas";
+import { entrar, mostrarColuna, semEstouroDeLargura } from "./ajudas";
 
 // Padrão visual dos resumos (decisão 0012): ficha de dados, selos, chips, itens de lista.
 // Fundo sempre claro, mesmo com o aparelho no modo escuro (pedido do responsável, 15/11/2026).
@@ -38,11 +38,8 @@ test.describe("fundo sempre claro", () => {
     await page.goto("/cadastros");
     await expect(page.getByTestId("ingrediente-Ovo")).toBeVisible();
     expect(await fundo()).toBe("rgb(253, 248, 240)");
-    // A linha fica dentro do cartão único da lista (visual Balcão, decisão 0028).
-    const cartao = await page
-      .locator(".balcao-lista")
-      .filter({ has: page.getByTestId("ingrediente-Ovo") })
-      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    // No celular cada ingrediente é um cartão da lista padrão (decisão 0042, parte 11a).
+    const cartao = await page.getByTestId("ingrediente-Ovo").evaluate((el) => getComputedStyle(el).backgroundColor);
     // Leite Fresco (#FFFDF9), o cartão claro da marca.
     expect(cartao).toBe("rgb(255, 253, 249)");
   });
@@ -51,42 +48,29 @@ test.describe("fundo sempre claro", () => {
 test.describe("resumos organizados", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("ingrediente vira cartão com rótulos, selo da área e chips; sem ponto do meio", async ({
+  test("ingrediente vira cartão (lista padrão): unidade, área, embalagens e situação com a palavra; sem ponto do meio", async ({
     page,
   }) => {
     await entrar(page, "gerente");
     await page.goto("/cadastros");
     const ovo = page.getByTestId("ingrediente-Ovo");
-    await expect(
-      ovo.getByRole("heading", { level: 2, name: "Ovo" }),
-    ).toBeVisible();
+    await expect(ovo).toContainText("Ovo");
     await expect(ovo.getByText("Ativo", { exact: true })).toBeVisible();
-    await expect(ovo.locator("dt")).toHaveText([
-      "Unidade do estoque",
-      "Área",
-      "Fornecedor",
-    ]);
-    await expect(ovo.locator("dd").first()).toContainText("Unidades (un)");
-    await expect(ovo.locator(".erp-selo--cozinha")).toContainText(
-      "Alimentos da cozinha",
-    );
-    await expect(ovo.getByRole("list", { name: "Embalagens" })).toContainText(
-      "caixa = 30 un",
-    );
+    await expect(ovo).toContainText("Unidades (un), Alimentos da cozinha");
+    await expect(ovo.getByRole("list", { name: "Embalagens de Ovo" })).toContainText("caixa = 30 un");
     expect(await ovo.innerText()).not.toContain("·");
-    // Ações lado a lado na linha (visual Balcão, decisão 0028), com alvo de toque grande.
-    const editar = await ovo
-      .getByRole("button", { name: "Editar Ovo" })
-      .boundingBox();
+    // O cartão inteiro abre a gaveta; Duplicar fica embaixo; alvos de toque grandes.
+    const editar = await ovo.getByRole("button", { name: "Editar Ovo" }).boundingBox();
     expect(editar!.height).toBeGreaterThanOrEqual(44);
-    expect(editar!.width).toBeGreaterThanOrEqual(44);
     const duplicar = await ovo.getByRole("button", { name: "Duplicar Ovo" }).boundingBox();
-    expect(Math.abs(duplicar!.y - editar!.y)).toBeLessThan(4);
+    expect(duplicar!.y).toBeGreaterThan(editar!.y);
+    expect(duplicar!.height).toBeGreaterThanOrEqual(36);
   });
 
   test("fornecedor completo para o gerente; a cozinheira vê só nome, prazo e situação", async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
     await entrar(page, "gerente");
     const r = await page.request.post("/api/cadastros/fornecedores", {
       data: {
@@ -103,38 +87,35 @@ test.describe("resumos organizados", () => {
     });
     expect(r.ok(), await r.text()).toBe(true);
     await page.goto("/cadastros/fornecedores");
-    const cartao = page.getByTestId("fornecedor-Distribuidora Aurora (tela)");
-    await expect(cartao.locator("dt")).toHaveText([
-      "CPF/CNPJ",
-      "Contato",
-      "Telefone",
-      "E-mail",
-      "Prazo de entrega",
-      "Endereço",
-    ]);
-    await expect(
-      cartao.getByRole("link", { name: "(19) 3333-4444" }),
-    ).toHaveAttribute("href", "tel:1933334444");
-    await expect(
-      cartao.getByRole("link", { name: "vendas@aurora.exemplo.com" }),
-    ).toHaveAttribute("href", "mailto:vendas@aurora.exemplo.com");
-    await expect(cartao).toContainText("2 dias");
-    // Fornecedor da semente, sem telefone: o gerente vê "Não informado" (nunca texto solto).
-    await expect(
-      page
-        .getByTestId("fornecedor-Atacado Exemplo (fictício)")
-        .getByText("Não informado")
-        .first(),
-    ).toBeVisible();
+    const linha = page.getByTestId("fornecedor-Distribuidora Aurora (tela)");
+    await expect(linha).toBeVisible();
+    // Lista padrão (decisão 0042, parte 11a): colunas com os dados de contato só para quem gerencia.
+    await expect(page.getByRole("columnheader")).toHaveText(["Fornecedor", "Contato", "Telefone", "Prazo de entrega", "Endereço", "Situação"].map((t) => new RegExp(`^${t}`)));
+    await mostrarColuna(page, "E-mail");
+    await expect(linha.getByTestId("documento-do-fornecedor")).toHaveText("11.444.777/0001-61");
+    await expect(linha.getByRole("link", { name: "(19) 3333-4444" })).toHaveAttribute("href", "tel:1933334444");
+    await expect(linha.getByRole("link", { name: "vendas@aurora.exemplo.com" })).toHaveAttribute("href", "mailto:vendas@aurora.exemplo.com");
+    await expect(linha).toContainText("2 dias");
+    // Fornecedor da semente, sem telefone: o gerente vê "Não informado" (nunca célula em branco).
+    await expect(page.getByTestId("fornecedor-Atacado Exemplo (fictício)").getByText("Não informado").first()).toBeVisible();
 
     await page.context().clearCookies();
     await entrar(page, "cozinheira");
     await page.goto("/cadastros/fornecedores");
     const vista = page.getByTestId("fornecedor-Distribuidora Aurora (tela)");
     await expect(vista).toBeVisible();
-    await expect(vista.locator("dt")).toHaveText(["Prazo de entrega"]);
+    await expect(page.getByRole("columnheader")).toHaveText([/^Fornecedor/, /^Prazo de entrega/, /^Situação/]);
     await expect(vista).not.toContainText("Não informado");
-    await expect(vista).not.toContainText("CPF/CNPJ");
+    await expect(vista).not.toContainText("11.444.777");
+    await expect(vista).not.toContainText("Carlos");
+    // Nem pelo "Colunas" aparecem os dados de contato.
+    await page.getByRole("button", { name: "Colunas" }).click();
+    await expect(page.getByRole("menuitemcheckbox")).toHaveText([/Fornecedor/, /Prazo de entrega/, /Situação/]);
+    await page.keyboard.press("Escape");
+    // O servidor nem manda o contato para a cozinheira.
+    const lista = (await (await page.request.get("/api/cadastros/fornecedores")).json()) as { nome: string; documento: unknown; telefone: unknown; contato: unknown }[];
+    const aurora = lista.find((f) => f.nome === "Distribuidora Aurora (tela)")!;
+    expect([aurora.documento, aurora.telefone, aurora.contato]).toEqual([null, null, null]);
   });
 
   for (const [largura, altura] of [

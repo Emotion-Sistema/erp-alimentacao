@@ -72,10 +72,18 @@ test("produtos: planilha de exemplo com os erros apontados, nada gravado até Gr
   await expect(page.getByText("Para gravar, corrija 3 linhas com erro")).toBeVisible();
 
   // Filtro por situação.
-  await page.getByRole("radio", { name: "Com erro (3)" }).check();
+  // As visões por situação (lista padrão, decisão 0042, parte 11a), com a contagem.
+  await page.getByRole("tab", { name: /^Com erro/ }).click();
+  await expect(page.getByRole("tab", { name: /^Com erro/ })).toHaveText("Com erro3");
   await expect(page.locator(".imp-linha")).toHaveCount(3);
-  await page.getByRole("radio", { name: "Todas (6)" }).check();
+  await page.getByRole("tab", { name: /^Todas/ }).click();
   await expect(page.locator(".imp-linha")).toHaveCount(6);
+  // O resumo fixo ao lado diz o mesmo, com a palavra.
+  const lado = page.getByTestId("resumo-da-importacao");
+  await expect(lado).toContainText("Prontas: 2");
+  await expect(lado).toContainText("Com erro: 3");
+  await expect(lado).toContainText("Já cadastradas: 1");
+  await expect(lado).toContainText("produtos-com-erros.csv");
 
   // Relatório de erros (.csv) com linha, coluna e motivo.
   const [relatorio] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Baixar relatório de erros (.csv)" }).click()]);

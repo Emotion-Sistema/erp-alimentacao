@@ -17,8 +17,12 @@ export {
   BotaoFlutuante,
   AbasDaGaveta,
   PainelDaAba,
+  NomeQueAbre,
+  CartaoQueAbre,
   ordenarLinhas,
   proximaOrdem,
 } from "./TabelaPadrao";
 export type { ColunaDaLista, Ordem, SelecaoDaLista, AbaDaGaveta } from "./TabelaPadrao";
-export { usarPreferenciaDaLista, usarCelular } from "./preferencias";
+export { usarPreferenciaDaLista, usarCelular, semAcento, achaNaBusca, validadorDePreferencias } from "./preferencias";
+export type { PreferenciasDaLista } from "./preferencias";
+export { atalhoLivre } from "./atalhos";

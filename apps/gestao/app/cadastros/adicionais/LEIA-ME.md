@@ -8,9 +8,8 @@ Componente cliente nunca importa `@erp/dominio` raiz.
 | Arquivo | Faz |
 |---|---|
 | `page.tsx` | Página (servidor): confere `cadastros.ver` e passa `podeGerenciar` (`cadastros.gerenciar`). |
-| `ListaDeGrupos.tsx` | Grupos em uso (por nome) e, num bloco "Fora de uso", os desativados; novo, editar, desativar com "Desfazer". Conta em quantos produtos ativos cada grupo é usado (pela lista de produtos). |
-| `CartaoDoGrupo.tsx` | Um cartão: nome, regra ("Opcional, até 3", "Obrigatório: escolha 1", "Escolha de 2 a 4"), itens com preço ("grátis" quando 0), uso, Editar e Desativar/Reativar. |
-| `JanelaDoGrupo.tsx` | Janela de novo ou editar: nome, "Escolha obrigatória?" (mínimo só se marcada), máximo, itens (nome, preço, preço no delivery opcional, vezes por item) com subir, descer e remover. |
+| `ListaDeGrupos.tsx` | Lista padrão (decisão 0042, parte 11a): visões Todos, Em uso e Fora de uso; busca sem acento (grupo e itens); chip Escolha; colunas grupo, escolha ("Opcional, até 3", "Obrigatório: escolha 1", "Escolha de 2 a 4"), itens com preço ("grátis" quando 0), em quantos produtos ativos é usado (pela lista de produtos), situação e o interruptor "Em uso" (desativar e reativar com "Desfazer"); no celular, cartões e o "+". |
+| `JanelaDoGrupo.tsx` | Gaveta de novo ou editar: aba Grupo (nome, "Escolha obrigatória?" com o mínimo só se marcada, máximo, itens com nome, preço, preço no delivery opcional e vezes por item, com subir, descer e remover) e aba Produtos (onde o grupo é usado, só para ler). |
 | `textos.ts` | Textos desta tela e `regraDoGrupo` (também usado na janela do produto). |
 | `adicionais.css` | O pouco que é só desta tela e das listas editáveis (`linha-editavel`), também usadas na janela do produto. |
 

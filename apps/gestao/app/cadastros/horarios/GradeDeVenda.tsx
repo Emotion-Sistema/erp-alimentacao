@@ -36,6 +36,7 @@ export function GradeDeVenda({
   podeMudar,
   gravar,
   avisar,
+  aoMudar,
 }: {
   canal: Canal;
   /** null = o canal inteiro. */
@@ -46,6 +47,8 @@ export function GradeDeVenda({
   podeMudar: boolean;
   gravar: Gravar;
   avisar: (texto: string) => void;
+  /** Avisa quem está em volta se há mudança ainda não gravada (ex.: a gaveta da categoria pergunta antes de fechar). */
+  aoMudar?: (mudou: boolean) => void;
 }) {
   const nomeDoGrupo = useId();
   const base = useMemo(() => vendaParaEditar(horarios.venda, canal, categoriaId), [horarios.venda, canal, categoriaId]);
@@ -63,6 +66,11 @@ export function GradeDeVenda({
 
   const segue = categoriaId === null ? T.grade.segueLoja : T.grade.segueCanal;
   const mudou = !mesmaVenda(dias, base);
+  useEffect(() => {
+    aoMudar?.(mudou);
+  }, [mudou, aoMudar]);
+  // Saiu da tela (ex.: trocou de canal): a grade some e o que não foi gravado com ela.
+  useEffect(() => () => aoMudar?.(false), [aoMudar]);
   const problemas = dias.map(problemaDoDiaDeVenda);
   const mudar = (dia: number, parte: Partial<DiaDeVenda>) => setDias((ds) => ds.map((d) => (d.dia === dia ? { ...d, ...parte } : d)));
 

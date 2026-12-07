@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { abrirAdicionar, entrar, janelaSemEstouro, semEstouroDeLargura } from "./ajudas";
 import { URL_GESTAO } from "./playwright.config";
 
-// Tela de Ingredientes com a lista primeiro e a janela (popup) "Adicionar ingrediente" (pedido do
+// Tela de Ingredientes com a lista primeiro e a gaveta "Adicionar ingrediente" (pedido do
 // responsável, 15/11/2026): botão no topo da lista, abas Rápido e Comum, Esc fecha e o foco volta,
 // pergunta antes de descartar, gravar fecha e realça, editar abre na mesma janela.
 
@@ -23,15 +23,16 @@ test("a lista vem primeiro; os formulários não ficam mais fixos na página", a
   await abrirTela(page);
   // Nenhum campo de cadastro na página: só busca e filtro junto da lista.
   await expect(page.getByRole("combobox", { name: "Nome" })).toHaveCount(0);
-  await expect(page.getByRole("tab")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: /^(Rápido|Comum)$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Cadastro rápido" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Novo ingrediente" })).toHaveCount(0);
-  // O botão fica na barra de ferramentas, na mesma linha da busca (visual Balcão, decisão 0028),
-  // e a lista aparece antes da dica das unidades.
+  // Lista padrão (decisão 0042, parte 11a): o botão fica no topo da tela, a busca e os filtros logo abaixo, e a lista
+  // aparece antes da dica das unidades.
+  await expect(page.locator(".lp-topo").getByRole("button", { name: "Adicionar ingrediente" })).toBeVisible();
   const busca = (await page.getByRole("searchbox", { name: "Buscar por nome" }).boundingBox())!;
   const botao = (await botaoAdicionar(page).boundingBox())!;
-  expect(Math.abs(botao.y + botao.height / 2 - (busca.y + busca.height / 2))).toBeLessThan(24);
-  const lista = (await page.getByTestId("lista-ingredientes").boundingBox())!;
+  expect(botao.y).toBeLessThan(busca.y);
+  const lista = (await page.locator("#lista-ingredientes").boundingBox())!;
   const dica = (await page.locator(".cadastros__dica").filter({ hasText: "já convertem sozinhas" }).boundingBox())!;
   expect(lista.y).toBeLessThan(dica.y);
   expect(lista.y).toBeLessThan(900);
@@ -167,11 +168,16 @@ test("editar abre na mesma janela (Comum, modo edição); o painel de embalagem 
   await editar.click();
   const dialogo = page.getByRole("dialog", { name: "Editar Farinha de trigo" });
   await expect(dialogo).toBeVisible();
-  await expect(dialogo.getByRole("tab")).toHaveCount(0);
+  // Gaveta de editar com as abas Dados, Embalagens e Alergênicos (decisão 0042, parte 11a); abre em Dados.
+  await expect(dialogo.getByRole("tab")).toHaveText(["Dados", /^Embalagens/, "Alergênicos"]);
+  await expect(dialogo.getByRole("tab", { name: "Dados" })).toHaveAttribute("aria-selected", "true");
   await expect(dialogo.getByRole("textbox", { name: "Nome" }).or(dialogo.getByRole("combobox", { name: "Nome" }))).toHaveValue("Farinha de trigo");
   await expect(dialogo.getByRole("button", { name: "Salvar ingrediente" })).toBeVisible();
 
   // Painel de embalagem do catálogo, por cima da janela: Esc fecha só o painel.
+  await dialogo.getByRole("tab", { name: /^Embalagens/ }).click();
+  // Na aba Embalagens o forte é o da própria aba: o "Salvar ingrediente" do rodapé fica só nos Dados.
+  await expect(dialogo.getByRole("button", { name: "Salvar ingrediente" })).toHaveCount(0);
   const bloco = dialogo.getByTestId("bloco-embalagens");
   await bloco.getByRole("button", { name: /^Mostrar Embalagens/ }).click();
   await bloco.getByRole("button", { name: "Criar nova embalagem" }).click();
@@ -221,9 +227,10 @@ for (const tela of [
     await janelaSemEstouro(page);
     const caixa = (await janela(page).boundingBox())!;
     if (tela.largura === 390) {
-      // No celular ocupa a tela inteira.
+      // No celular é a folha que sobe de baixo (lista padrão): a largura toda e quase a altura toda.
       expect(Math.round(caixa.width)).toBe(390);
-      expect(Math.round(caixa.height)).toBe(844);
+      expect(Math.round(caixa.y + caixa.height)).toBe(844);
+      expect(caixa.height).toBeGreaterThan(844 * 0.85);
     } else {
       expect(caixa.width).toBeLessThan(tela.largura);
     }

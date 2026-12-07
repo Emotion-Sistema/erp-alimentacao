@@ -225,18 +225,35 @@ test("gerente cria um produto com delivery, 2 tamanhos e os 2 grupos; depois tir
   expect(salvo.gruposAdicionais).toEqual([idExtras, idPonto]);
   await expect(cartao.getByTestId("extras-do-produto")).toHaveText("Delivery a partir de R$ 23,00. 2 tamanhos. 2 grupos de adicionais");
 
-  // Na tela Adicionais, os dois grupos contam o produto.
+  // Na tela Adicionais, os dois grupos contam o produto; a aba Produtos da gaveta diz qual.
   await page.goto("/cadastros/adicionais");
   await expect(page.getByTestId(`grupo-${PONTO}`).getByTestId("uso-do-grupo")).toHaveText("Usado em 1 produto");
+  await page.getByRole("button", { name: `Editar ${PONTO}` }).click();
+  const gaveta = page.getByRole("dialog", { name: `Editar ${PONTO}` });
+  await gaveta.getByRole("tab", { name: "Produtos (1)" }).click();
+  await expect(gaveta.getByTestId("produtos-do-grupo")).toHaveText(LANCHE);
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
 });
 
 test("grupo desativado: vai para Fora de uso e, no produto, aparece marcado e pode ser tirado", async ({ page }) => {
   await entrar(page, "gerente");
   await page.goto("/cadastros/adicionais");
-  await page.getByRole("button", { name: `Desativar ${EXTRAS}` }).click();
+  // O interruptor "Em uso" da lista padrão (decisão 0042, parte 11a) é o Desativar/Reativar de antes.
+  await page.getByRole("switch", { name: `Grupo ${EXTRAS} em uso` }).click();
   await expect(page.getByTestId("aviso-rapido")).toContainText(`Grupo ${EXTRAS} desativado.`);
-  await expect(page.getByTestId("grupos-fora-de-uso").getByTestId(`grupo-${EXTRAS}`)).toContainText("Desativado");
-  await expect(page.getByTestId("grupos-ativos").getByTestId(`grupo-${EXTRAS}`)).toHaveCount(0);
+  // "Desfazer" do aviso: volta a ficar em uso (gravação nova; nada se apaga).
+  await page.getByTestId("aviso-rapido").getByRole("button", { name: "Desfazer" }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText(`Pronto: ${EXTRAS} voltou.`);
+  await expect(page.getByRole("switch", { name: `Grupo ${EXTRAS} em uso` })).toHaveAttribute("aria-checked", "true");
+  expect((await grupoDaApi(page, EXTRAS))!.ativo).toBe(true);
+  // Desativa de novo para seguir.
+  await page.getByRole("switch", { name: `Grupo ${EXTRAS} em uso` }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText(`Grupo ${EXTRAS} desativado.`);
+  expect((await grupoDaApi(page, EXTRAS))!.ativo).toBe(false);
+  await page.getByRole("tab", { name: /^Em uso/ }).click();
+  await expect(page.getByTestId(`grupo-${EXTRAS}`)).toHaveCount(0);
+  await page.getByRole("tab", { name: /^Fora de uso/ }).click();
+  await expect(page.getByTestId(`grupo-${EXTRAS}`)).toContainText("Fora de uso");
 
   await page.goto("/cadastros/produtos");
   await page.getByRole("button", { name: `Editar ${LANCHE}` }).click();
@@ -254,9 +271,11 @@ test("grupo desativado: vai para Fora de uso e, no produto, aparece marcado e po
 
   // Reativar pelo cartão.
   await page.goto("/cadastros/adicionais");
-  await page.getByRole("button", { name: `Reativar ${EXTRAS}` }).click();
+  await page.getByRole("switch", { name: `Grupo ${EXTRAS} em uso` }).click();
   await expect(page.getByTestId("aviso-rapido")).toContainText(`Grupo ${EXTRAS} reativado.`);
-  await expect(page.getByTestId("grupos-ativos").getByTestId(`grupo-${EXTRAS}`)).toBeVisible();
+  await page.getByRole("tab", { name: /^Em uso/ }).click();
+  await expect(page.getByTestId(`grupo-${EXTRAS}`)).toBeVisible();
+  await expect(page.getByTestId(`grupo-${EXTRAS}`)).toContainText("Em uso");
 });
 
 test("supervisor vê os adicionais só para ler", async ({ page }) => {
@@ -266,6 +285,7 @@ test("supervisor vê os adicionais só para ler", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Novo grupo" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: `Editar ${PONTO}` })).toHaveCount(0);
   await expect(page.getByRole("button", { name: `Desativar ${PONTO}` })).toHaveCount(0);
+  await expect(page.getByRole("switch")).toHaveCount(0);
   // O servidor recusa mesmo se alguém mandar direto.
   const r = await page.request.post("/api/cadastros/adicionais", { data: { nome: "Proibido tela", minimo: 0, maximo: 1 } });
   expect(r.status()).toBe(403);
@@ -275,11 +295,58 @@ test("supervisor vê os adicionais só para ler", async ({ page }) => {
   await expect(page.getByRole("button", { name: `Editar ${LANCHE}` })).toHaveCount(0);
 });
 
+test("lista padrão: busca sem acento, chip Escolha, visões que somam e Colunas guardadas", async ({ page }) => {
+  await entrar(page, "gerente");
+  await page.goto("/cadastros/adicionais");
+  await expect(page.getByTestId("grupo-Ponto da carne")).toBeVisible();
+  const numero = async (v: RegExp) => Number(((await page.getByRole("tab", { name: v }).textContent()) ?? "").replace(/\D/g, ""));
+  expect(await numero(/^Todos/)).toBe((await numero(/^Em uso/)) + (await numero(/^Fora de uso/)));
+  // A busca acha pelo item do grupo, sem acento.
+  await page.getByLabel("Buscar grupo ou item").fill("passado");
+  await expect(page.getByTestId("grupo-Ponto da carne")).toBeVisible();
+  await expect(page.getByTestId("grupo-Turbine seu lanche")).toHaveCount(0);
+  await page.getByLabel("Buscar grupo ou item").fill("");
+  await page.locator(".lp-barra").getByRole("button", { name: "Escolha", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "Opcional", exact: true }).click();
+  await expect(page.getByTestId("grupo-Turbine seu lanche")).toBeVisible();
+  await expect(page.getByTestId("grupo-Ponto da carne")).toHaveCount(0);
+  await page.getByRole("button", { name: "Escolha: Opcional" }).click();
+  await page.getByRole("menuitemradio", { name: "Obrigatória e opcional" }).click();
+  await mostrarColunaEscondida(page);
+});
+
+/** Esconde a coluna "Itens" pelo botão Colunas e confere que a escolha fica depois de recarregar. */
+async function mostrarColunaEscondida(page: Page) {
+  await page.getByRole("button", { name: "Colunas" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Itens", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("columnheader", { name: "Itens" })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("grupo-Ponto da carne")).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Itens" })).toHaveCount(0);
+}
+
+test("cozinheira só lê; o atendente nem entra e o servidor recusa", async ({ page }) => {
+  await entrar(page, "cozinheira");
+  await page.goto("/cadastros/adicionais");
+  await expect(page.getByTestId("grupo-Ponto da carne")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Novo grupo|Editar )/ })).toHaveCount(0);
+  await expect(page.getByRole("switch")).toHaveCount(0);
+  await page.context().clearCookies();
+  await entrar(page, "atendente");
+  await page.goto("/cadastros/adicionais");
+  await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
+  expect((await page.request.post("/api/cadastros/adicionais", { data: { nome: "Proibido", minimo: 0, maximo: 1 } })).status()).toBe(403);
+});
+
 test("celular (390 px): janela do grupo e do produto cabem, sem rolagem de lado, com botões grandes", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await entrar(page, "gerente");
   await page.goto("/cadastros/adicionais");
   await expect(page.getByTestId(`grupo-${EXTRAS}`)).toBeVisible();
+  // Cartões e o "+" no celular.
+  await expect(page.locator("ul#lista-de-grupos")).toBeVisible();
+  await expect(page.locator(".lp-flutuante")).toBeVisible();
   await semEstouroDeLargura(page);
   await page.getByRole("button", { name: `Editar ${EXTRAS}` }).click();
   const grupo = page.getByRole("dialog", { name: `Editar ${EXTRAS}` });

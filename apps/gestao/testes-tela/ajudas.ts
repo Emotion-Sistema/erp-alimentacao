@@ -142,17 +142,21 @@ export const avisoNaTela = (page: Page) =>
  */
 export async function janelaNoCentro(page: Page, janela: Locator) {
   const tela = page.viewportSize()!;
+  // Gaveta da lista padrão no celular (decisão 0042, parte 4): folha que sobe de baixo, da largura da tela,
+  // encostada embaixo (não chega ao alto: a alça e um pedaço da tela ficam à vista).
+  const folhaDeBaixo = tela.width <= 640 && (await janela.evaluate((d) => d.classList.contains("lp-gaveta")));
   // Espera a animação de entrada terminar (ela desliza alguns pixels).
   await expect
     .poll(
       async () => {
         const c = (await janela.boundingBox())!;
         const direita = Math.abs(tela.width - (c.x + c.width));
+        if (folhaDeBaixo) return Math.max(direita, Math.abs(c.x), Math.abs(tela.height - (c.y + c.height)));
         const alto = Math.abs(c.y);
         const altura = Math.abs(tela.height - c.height);
         return Math.max(direita, alto, altura);
       },
-      { message: "janela em gaveta, encostada na direita e da altura da tela" },
+      { message: folhaDeBaixo ? "gaveta no celular: folha de baixo, da largura da tela" : "janela em gaveta, encostada na direita e da altura da tela" },
     )
     .toBeLessThanOrEqual(2);
 }
@@ -176,7 +180,8 @@ export async function semEstouroDeLargura(page: Page) {
  * Rápido = catálogo pronto e lista colada; Comum = um ingrediente por vez.
  */
 export async function abrirAdicionar(page: Page, aba: "Rápido" | "Comum") {
-  await expect(page.getByTestId("lista-ingredientes")).toBeVisible();
+  // A lista padrão (decisão 0042, parte 11a): tabela no computador, cartões no celular, com o mesmo id.
+  await expect(page.locator("#lista-ingredientes")).toBeVisible();
   await page
     .getByRole("button", { name: "Adicionar ingrediente", exact: true })
     .click();

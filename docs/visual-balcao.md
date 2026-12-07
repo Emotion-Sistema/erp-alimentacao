@@ -76,13 +76,20 @@ na hora (sem "Salvar" único; a ação séria, Desligar, é clara com a letra ve
 por quê numa frase. **Tabela só de leitura gerada da matriz** (`funcionarios/TabelaDosCargos.tsx`): "Pode / Não pode" com o
 ícone e a palavra, grupos em linhas de título, primeira coluna parada ao rolar para o lado e, no celular, uma aba por coluna.
 Os valores vêm do servidor (nunca escritos na tela).
+Parte 11a (os cadastros): cinco listas no mesmo molde, com `NomeQueAbre` e `CartaoQueAbre` (`cadastros/Ingredientes.tsx`,
+`adicionais/ListaDeGrupos.tsx`, `categorias/ListaDeCategorias.tsx`, `embalagens/CatalogoDeEmbalagens.tsx` e
+`fornecedores/Fornecedores.tsx`; o estilo comum dos cadastros em `cadastros/cadastros-lista.css`). Interruptor na lista só onde a
+rota já muda só o "ativo" (categorias, adicionais e embalagens); quem só vê pode abrir a gaveta para ler ("Ver X", sem campos nem
+Salvar), quando ela tem algo que a lista não mostra (o horário da categoria). Gaveta com abas cujo conteúdo grava na hora (ex.:
+Embalagens e Alergênicos do ingrediente, Horário da categoria): o "Salvar" do rodapé só aparece na aba do formulário.
+A tela de importar é o modelo gaveta (passos à esquerda, resumo fixo com o botão forte à direita): `cadastros/importar/`.
 
 | Peça | Para quê | Principais props |
 |---|---|---|
 | `TopoDaLista` | h1 (o topo da casca o esconde quando repete), a frase curta e os botões | `titulo`, `intro`, `acoes` (secundário primeiro, principal por último) |
 | `AbasDeVisoes` | visões salvas em abas com o número; setas, Home e End; rolam no celular | `rotulo`, `visoes: {id, nome, contagem?}[]`, `atual`, `aoEscolher`, `controla` (id da lista) |
 | `BarraDaLista` | a linha da busca e dos chips; `direita` para o "Colunas" | `children`, `direita` |
-| `BuscaDaLista` | a busca (lupa, nome e "ex.:" dentro) | `valor`, `aoMudar`, `rotulo`, `exemplo` |
+| `BuscaDaLista` | a busca (lupa, nome e "ex.:" dentro) | `valor`, `aoMudar`, `rotulo`, `exemplo`, `id?` e `atalho?` (para a tecla que leva o foco até ela) |
 | `ChipDeFiltro` | "Categoria ▾"; escolhido vira "Categoria: Bebidas" | `rotulo`, `opcoes: {valor, texto}[]`, `valor` ("" = todos), `aoMudar`, `todosTexto` |
 | `BotaoColunas` | liga e desliga colunas (as fixas ficam) | `colunas: {id, titulo, visivel, fixa?}[]`, `aoMudar(id, visivel)` |
 | `TabelaPadrao<T>` | tabela limpa, ordenação (`aria-sort`), seleção, a linha abre a gaveta | `rotulo`, `id`, `colunas: ColunaDaLista<T>[]`, `linhas`, `chave`, `ordem`, `aoOrdenar`, `selecao?`, `aoAbrir?`, `linhaAberta?`, `propsDaLinha?` |
@@ -94,11 +101,16 @@ Os valores vêm do servidor (nunca escritos na tela).
 | `Interruptor` | liga e desliga (papel "switch"); sem `aoMudar`, só mostra | `ligado`, `rotulo`, `aoMudar?`, `ocupado?` |
 | `CaixaDeSelecao` | caixa de marcar sem `<input>` | `marcada`, `misto?`, `rotulo`, `aoMudar` |
 | `Paginacao` | "1–50 de 128 produtos", página anterior e próxima | `pagina`, `total`, `porPagina`, `nome: [singular, plural]`, `aoMudar` |
-| `EstadoDaLista` | carregando, erro com "Tentar de novo" e vazio com o próximo passo; senão a lista | `carregando`, `erro`, `vazio`, `textoCarregando`, `aoTentarDeNovo?`, `acao?` |
+| `EstadoDaLista` | carregando, erro com "Tentar de novo" e vazio com o próximo passo; senão a lista | `carregando`, `erro`, `vazio`, `textoCarregando`, `aoTentarDeNovo?`, `acao?`, `id?` (o id da lista, para o `aria-controls` das visões ter alvo também com a lista vazia) |
 | `BotaoFlutuante` | o "+" do celular (a lista de cartões já deixa espaço no fim) | `rotulo`, `aoClicar` |
 | `AbasDaGaveta`, `PainelDaAba` | abas dentro da gaveta (painéis ficam montados) | `abas`, `atual`, `aoEscolher`, `prefixo` / `id`, `atual`, `prefixo` |
 | `usarPreferenciaDaLista` | visão, colunas e ordem por pessoa, neste aparelho (try/catch) | `(chave com o id da pessoa, padrao, validar)` |
 | `usarCelular` | até 640 px: cartões e folha de baixo | — |
+| `NomeQueAbre` | a primeira coluna: o nome que abre a gaveta (botão, para o teclado), com uma linha de apoio | `nome`, `rotulo` (ex.: "Editar X"), `aoAbrir?` (sem ele, só o texto), `detalhe?`, `inicio?` (miniatura ou ícone) |
+| `CartaoQueAbre` | o cartão do celular que abre a gaveta | `titulo`, `rotulo`, `aoAbrir?`, `lado?` (interruptor ou selo, fora do botão), `depois?` (ações embaixo), `children` (as linhas) |
+| `achaNaBusca`, `semAcento` | busca sem acento e sem maiúscula ("acucar" acha "Açúcar") | `(termo, ...textos)` / `(texto)` |
+| `atalhoLivre` | atalho de tecla da lista só fora de campo, sem modificador e sem janela, menu ou popover aberto | `(evento do teclado)` |
+| `validadorDePreferencias`, `PreferenciasDaLista` | o `validar` do `usarPreferenciaDaLista` (visão, colunas escondidas e ordem) | `(visoes, padrao)` |
 
 Gaveta da lista: `JanelaModal` com `className="lp-gaveta"`, `tituloVisivel` (foto e nome no alto), `topo` (as
 `AbasDaGaveta`) e `rodape` (Cancelar e o Salvar, que é o forte; o "Novo" da tela vira secundário com a gaveta aberta).

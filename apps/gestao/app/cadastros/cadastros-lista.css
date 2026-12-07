@@ -1,0 +1,41 @@
+/*
+ * Cadastros na LISTA PADRÃO (decisão 0042, parte 11a): o que é comum a Ingredientes, Adicionais, Categorias,
+ * Embalagens e Fornecedores. O resto (tabela, abas, chips, gaveta) vem de ../lista-padrao/lista-padrao.css.
+ * Só variáveis do tema (o teste sem-cor-fixa falha com cor escrita).
+ */
+.cad-selos { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.cad-texto-curto { display: block; max-width: 22rem; overflow-wrap: anywhere; }
+.cad-lista-curta { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 0.8125rem; }
+.cad-lista-curta li { overflow-wrap: anywhere; }
+.casca .erp-botao.cad-acao-da-linha { white-space: nowrap; }
+.cad-dica { margin: 0; }
+.cad-realce td { background: color-mix(in srgb, var(--cor-ouro) 22%, var(--cor-cartao)); }
+.lp-cartao.cad-realce { outline: 3px solid var(--cor-primaria); outline-offset: 2px; }
+
+/* Gaveta: "Editar ..." pequeno em cima, o nome grande e uma linha de apoio. */
+.cad-gaveta__olho { font-size: 0.8125rem; font-weight: 400; color: var(--cor-texto-suave); }
+.cad-gaveta__nome { display: grid; min-width: 0; }
+.cad-gaveta__titulo { font-size: 1.25rem; line-height: 1.2; overflow-wrap: anywhere; }
+.cad-gaveta__sub { font-size: 0.8125rem; font-weight: 400; color: var(--cor-texto-suave); }
+.cad-gaveta__bloco { display: grid; gap: var(--espaco-2); padding-top: var(--espaco-3); margin-top: var(--espaco-2); border-top: 1px solid var(--cor-linha); font-size: 0.875rem; }
+.cad-gaveta__bloco > * { margin: 0; }
+.cad-gaveta__agora { display: flex; flex-wrap: wrap; gap: 4px; }
+.cad-gaveta__horario { display: grid; gap: var(--espaco-3); min-width: 0; }
+.cad-gaveta__horario > * { margin: 0; min-width: 0; }
+.cad-gaveta__dados { display: grid; grid-template-columns: minmax(7rem, auto) 1fr; gap: var(--espaco-2) var(--espaco-4); margin: 0; font-size: 0.875rem; }
+.cad-gaveta__dados dt { color: var(--cor-texto-suave); }
+.cad-gaveta__dados dd { margin: 0; overflow-wrap: anywhere; }
+.cad-gaveta__intro { margin: 0 0 var(--espaco-2); font-size: 0.8125rem; color: var(--cor-texto-suave); }
+@media (max-width: 40rem) {
+  .cad-gaveta__dados { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .cad-gaveta__dados dd { margin-bottom: var(--espaco-2); }
+}
+
+/* Ingredientes: a gaveta é mais larga (o cadastro rápido e o formulário têm mais coisas); no celular, a folha de baixo. */
+@media (min-width: 40.0625rem) {
+  .casca dialog.janela.lp-gaveta.cad-gaveta--larga { width: min(42rem, 100vw); }
+}
+.cad-gaveta--larga .ingredientes__form { gap: var(--espaco-2); }
+/* Nome com sugestão do catálogo dentro da gaveta (ajuda recolhida): o "?" fica depois do rótulo, como nos outros campos. */
+.sugestao .erp-campo__titulo { order: 1; }
+.sugestao .erp-campo__titulo > .erp-campo__rotulo { order: 0; }

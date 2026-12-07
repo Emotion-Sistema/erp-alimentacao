@@ -2,7 +2,24 @@
  * Importar planilha (E07 parte 3, decisão 0020). Só variáveis do tema (packages/interface/src/tema.css);
  * nenhuma cor escrita aqui. Prefixo "imp-". A base (seções, escolhas em pílula) vem de ../horarios/horarios.css.
  */
-.imp-voltar { margin: var(--espaco-2) 0 0; }
+/* Layout (decisão 0042, parte 11a): os passos à esquerda e o resumo fixo à direita, com o "Gravar" (o forte). */
+.imp-grade { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); gap: var(--espaco-4); align-items: start; min-width: 0; }
+.imp-principal { display: grid; gap: var(--espaco-3); min-width: 0; }
+.imp-principal > * { margin: 0; min-width: 0; }
+.imp-lado {
+  position: sticky; top: var(--espaco-4); display: grid; gap: var(--espaco-3); min-width: 0; padding: var(--espaco-4);
+  background: var(--cor-cartao); border-radius: var(--raio-cartao, 16px); box-shadow: var(--sombra-cartao, var(--sombra-1));
+}
+.imp-lado > * { margin: 0; min-width: 0; }
+.imp-lado__titulo { font-size: 1rem; }
+.imp-lado__passo { display: grid; gap: var(--espaco-2); padding-top: var(--espaco-3); border-top: 1px solid var(--cor-linha); }
+.imp-lado__passo > * { margin: 0; }
+.imp-lado__passo h2 { font-size: 0.9375rem; }
+.imp-lado__gravar { width: 100%; justify-content: center; }
+@media (max-width: 60rem) {
+  .imp-grade { grid-template-columns: minmax(0, 1fr); }
+  .imp-lado { position: static; }
+}
 .imp-situacao:empty { display: none; }
 .imp-situacao > * { margin: 0; }
 .imp-arquivo { min-height: 44px; padding: var(--espaco-2); background: var(--cor-cartao); cursor: pointer; }

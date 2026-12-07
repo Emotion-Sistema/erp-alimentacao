@@ -4,9 +4,11 @@ Guia curto para quem for mexer nestas telas depois (pessoa ou outro modelo). Lei
 
 ## O que existe
 
-- **Aba Embalagens** (`/cadastros/embalagens`): catálogo por tipo em corredores recolhíveis,
-  busca com realce, filtros em chips (tipo, fornecedor, medida) com contadores, painel para criar
-  e editar, desativar com "Desfazer". Atalhos: `/` busca, `N` nova (só quem gerencia), `Esc` fecha.
+- **Aba Embalagens** (`/cadastros/embalagens`), na lista padrão (decisão 0042, parte 11a): visões
+  Ativas, Desativadas e Todas; busca com realce; chips Tipo, Fornecedor e Medida; Colunas; em quais
+  ingredientes cada uma é usada; o interruptor "Ativa" (desativar e reativar com "Desfazer"); a linha
+  abre o painel para editar (a gaveta). Atalhos: `/` busca, `N` nova (só quem gerencia), `Esc` fecha.
+  No celular, cartões e o "+".
 - **Bloco "Embalagens de compra (opcional)"** no ingrediente (novo, existente, cadastro rápido e
   lista colada): recolhido por padrão, "Escolher do catálogo" (várias de uma vez) e "Criar nova
   embalagem" (o mesmo painel da aba).
@@ -16,11 +18,9 @@ Guia curto para quem for mexer nestas telas depois (pessoa ou outro modelo). Lei
 | Arquivo | Faz |
 |---|---|
 | `page.tsx` | Página da aba (servidor): confere `cadastros.ver` e passa `podeGerenciar`. |
-| `CatalogoDeEmbalagens.tsx` | A aba inteira: estado da busca, filtros, corredores, painel, aviso, atalhos. |
-| `FiltrosDoCatalogo.tsx` | Chips de filtro com contador. |
-| `CorredorDoTipo.tsx` | Corredor recolhível ("Sacos (5)"). |
-| `CartaoDoModelo.tsx` | Cartão de um modelo (também é a prévia do painel). |
-| `PainelDoModelo.tsx` | Painel lateral / folha de baixo (`<dialog>` em portal, com o próprio `<form>`). |
+| `CatalogoDeEmbalagens.tsx` | A aba inteira na lista padrão: visões, busca, chips, tabela (ou cartões no celular), painel, aviso, atalhos. |
+| `CartaoDoModelo.tsx` | Cartão de um modelo: hoje é a prévia "Como vai ficar" do painel. |
+| `PainelDoModelo.tsx` | Painel lateral / folha de baixo (`<dialog>` em portal, com o próprio `<form>`): a gaveta da embalagem, com Cancelar e o Salvar (o forte) no rodapé e, ao editar pela aba, os ingredientes que usam. |
 | `AvisoComDesfazer.tsx` | Aviso que some sozinho, com "Desfazer" (`role="status"`). |
 | `Realce.tsx` | Marca o trecho buscado. |
 | `EmbalagensDoIngrediente.tsx` | Bloco do ingrediente, modos `local` e `servidor`. |

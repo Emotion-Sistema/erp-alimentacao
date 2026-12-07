@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import { abrirAdicionar, entrar, semEstouroDeLargura } from "./ajudas";
+import { abrirAdicionar, entrar, mostrarColuna, semEstouroDeLargura } from "./ajudas";
 import { URL_GESTAO } from "./playwright.config";
 
-// Catálogo de embalagens (ideia nº 6): aba Embalagens em Cadastros e o bloco de embalagens do
-// ingrediente (recolhido, escolher do catálogo, criar nova). Roda contra o banco de tela real.
+// Catálogo de embalagens (ideia nº 6): aba Embalagens em Cadastros (lista padrão, decisão 0042, parte 11a) e o bloco
+// de embalagens do ingrediente (recolhido, escolher do catálogo, criar nova). Roda contra o banco de tela real.
 
 test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 1280, height: 900 } });
@@ -13,56 +13,73 @@ const LATICINIOS = "Laticínios Exemplo (fictício)";
 
 async function abrirAba(page: Page) {
   await page.goto("/cadastros/embalagens");
-  await expect(page.getByTestId("contagem-do-catalogo")).toContainText("no catálogo");
+  await expect(page.getByTestId("modelo-Saco 25 kg")).toBeVisible();
 }
 
-const corredor = (page: Page, titulo: RegExp) => page.locator("section.emb-corredor").filter({ has: page.getByRole("button", { name: titulo }) });
+/** Escolhe uma opção num chip de filtro da lista padrão ("Medida ▾" abre o menu). */
+async function filtrar(page: Page, chip: RegExp, opcao: string) {
+  await page.locator(".lp-barra").getByRole("button", { name: chip }).click();
+  await page.getByRole("menuitemradio", { name: opcao, exact: true }).click();
+}
 
-test("aba: corredores recolhíveis por tipo, cartões com selo do fornecedor e de uso", async ({ page }) => {
+/** Número da aba de visão ("Ativas 31" vira 31). */
+async function contagem(page: Page, visao: string) {
+  const texto = (await page.getByRole("tab", { name: new RegExp(`^${visao}`) }).textContent()) ?? "";
+  return Number(texto.replace(/\D/g, ""));
+}
+
+test("aba: lista padrão com visões, colunas e o selo do fornecedor e de uso (decisão 0042, parte 11a)", async ({ page }) => {
   await entrar(page, "gerente");
   await abrirAba(page);
-  await expect(page.getByRole("heading", { name: "Embalagens", level: 1 })).toBeVisible();
-  const sacos = page.getByRole("button", { name: /^Sacos \(\d+\)$/ });
-  await expect(sacos).toHaveAttribute("aria-expanded", "true");
-  const cartao = page.getByTestId("modelo-Saco 25 kg");
-  await expect(cartao).toBeVisible();
-  await expect(cartao).toContainText("Qualquer fornecedor");
+  await expect(page.getByRole("heading", { name: "Embalagens", level: 1 })).toBeAttached();
+  const linha = page.getByTestId("modelo-Saco 25 kg");
+  await expect(linha).toContainText("Qualquer fornecedor");
+  await expect(linha).toContainText("Ativa");
+  await expect(linha.getByRole("button", { name: "Editar Saco 25 kg" })).toBeVisible();
   await expect(page.getByTestId("modelo-Galão 5 L")).toContainText("volume");
-  // Recolher esconde os cartões; abrir de novo mostra.
-  await sacos.click();
-  await expect(sacos).toHaveAttribute("aria-expanded", "false");
-  await expect(cartao).toBeHidden();
-  await sacos.click();
-  await expect(cartao).toBeVisible();
+  // Visões com a contagem; Ativas é a padrão.
+  await expect(page.getByRole("tab", { name: /^Ativas/ })).toHaveAttribute("aria-selected", "true");
+  const ativas = await contagem(page, "Ativas");
+  expect(ativas).toBeGreaterThan(5);
+  expect(await contagem(page, "Todas")).toBe(ativas + (await contagem(page, "Desativadas")));
+  // Colunas: a "Medida" começa escondida e a escolha fica guardada neste aparelho.
+  await expect(page.getByRole("columnheader", { name: /^Medida/ })).toHaveCount(0);
+  await mostrarColuna(page, "Medida");
+  await page.reload();
+  await expect(page.getByRole("columnheader", { name: /^Medida/ })).toBeVisible();
+  // Ordena pelo nome da embalagem.
+  await page.getByRole("button", { name: /^Embalagem/ }).click();
+  await expect(page.getByRole("columnheader", { name: /^Embalagem/ })).toHaveAttribute("aria-sort", "ascending");
   await semEstouroDeLargura(page);
 });
 
-test("aba: busca instantânea com realce, filtros em chips com contadores e estado vazio", async ({ page }) => {
+test("aba: busca instantânea com realce, filtros em chips e estado vazio", async ({ page }) => {
   await entrar(page, "gerente");
   await abrirAba(page);
-  const total = Number(/(\d+) embalagens no catálogo/.exec((await page.getByTestId("contagem-do-catalogo").textContent()) ?? "")![1]);
+  const total = await contagem(page, "Ativas");
   const busca = page.getByLabel("Procurar embalagem");
   await busca.fill("galao");
-  await expect(page.getByTestId("contagem-do-catalogo")).toHaveText(`2 de ${total} embalagens`);
+  await expect.poll(() => contagem(page, "Ativas")).toBe(2);
   await expect(page.locator("mark.emb-realce").first()).toHaveText("Galão");
-  await expect(page.getByTestId("corredores").getByRole("button", { name: /^Sacos/ })).toHaveCount(0);
-  // Filtro de medida com contador ao vivo (mantém a busca).
+  await expect(page.getByTestId("modelo-Saco 25 kg")).toHaveCount(0);
+  // Filtro de medida (mantém a busca).
   await busca.fill("");
-  const volume = page.getByRole("group", { name: "Filtrar por medida" }).getByRole("button", { name: /^Volume \d+$/ });
-  const quantos = Number(((await volume.textContent()) ?? "").replace(/\D/g, ""));
-  await volume.click();
-  await expect(volume).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("contagem-do-catalogo")).toHaveText(`${quantos} de ${total} embalagens`);
-  // Com Volume ligado, o chip "Sacos" (só peso) fica sem nada e desligado.
-  await expect(page.getByRole("group", { name: "Filtrar por tipo" }).getByRole("button", { name: /^Sacos 0$/ })).toBeDisabled();
-  await page.getByRole("group", { name: "Filtrar por tipo" }).getByRole("button", { name: /^Galões/ }).click();
-  await expect(page.getByTestId("contagem-do-catalogo")).toHaveText(`2 de ${total} embalagens`);
-  await page.getByRole("button", { name: "Limpar a busca e os filtros" }).first().click();
-  await expect(page.getByTestId("contagem-do-catalogo")).toHaveText(`${total} embalagens no catálogo`);
+  await filtrar(page, /^Medida/, "Volume");
+  await expect(page.getByRole("button", { name: "Medida: Volume" })).toBeVisible();
+  await expect(page.getByTestId("modelo-Saco 25 kg")).toHaveCount(0);
+  const volume = await contagem(page, "Ativas");
+  expect(volume).toBeLessThan(total);
+  await filtrar(page, /^Tipo/, "Galões");
+  await expect.poll(() => contagem(page, "Ativas")).toBe(2);
+  // Sem resultado: o próximo passo é limpar.
+  await filtrar(page, /^Medida/, "Peso");
+  await expect(page.getByTestId("lista-vazia")).toContainText("Nada achado.");
+  await page.getByRole("button", { name: "Limpar a busca e os filtros" }).click();
+  await expect.poll(() => contagem(page, "Ativas")).toBe(total);
 
-  // Nada achado: oferece criar o que foi digitado.
+  // Nada achado na busca: oferece criar o que foi digitado.
   await busca.fill("saco 30 kg");
-  await expect(page.getByTestId("catalogo-vazio")).toContainText("Nada achado.");
+  await expect(page.getByTestId("lista-vazia")).toContainText("Nada achado.");
   await expect(page.getByRole("button", { name: 'Criar "saco 30 kg"' })).toBeVisible();
   await semEstouroDeLargura(page);
 });
@@ -108,7 +125,7 @@ test("aba: criar com fornecedor pela busca vazia, aviso de repetido na hora e ed
   await nova.getByRole("button", { name: "Cancelar" }).click();
   await expect(nova).toBeHidden();
 
-  // Editar: muda o fornecedor do Fardo 12 un (não está em uso: tudo livre).
+  // Editar pela linha: muda o fornecedor do Fardo 12 un (não está em uso: tudo livre).
   await page.getByTestId("modelo-Fardo 12 un").getByRole("button", { name: "Editar Fardo 12 un" }).click();
   const editar = page.getByRole("dialog", { name: "Editar Fardo 12 un" });
   await expect(editar.getByLabel("Tamanho (opcional)")).toBeEnabled();
@@ -130,52 +147,54 @@ test("aba: modelo em uso mostra os ingredientes e trava tipo e tamanho (o servid
   expect(((await r.json()) as { quantidadeBase: string }).quantidadeBase).toBe("1000");
 
   await abrirAba(page);
-  const cartao = page.getByTestId("modelo-Pacote 1 kg");
-  const uso = cartao.getByRole("button", { name: /^Usada em \d+ ingredientes?/ });
-  await expect(uso).toHaveAttribute("aria-expanded", "false");
-  await uso.click();
-  await expect(cartao.getByRole("list", { name: "Ingredientes que usam Pacote 1 kg" })).toContainText("Açúcar");
+  const linha = page.getByTestId("modelo-Pacote 1 kg");
+  await expect(linha.getByTestId("uso-do-modelo")).toHaveText(/^Usada em \d+ ingredientes?$/);
+  await expect(linha.getByRole("list", { name: "Ingredientes que usam Pacote 1 kg" })).toContainText("Açúcar");
 
-  await cartao.getByRole("button", { name: "Editar Pacote 1 kg" }).click();
+  await linha.getByRole("button", { name: "Editar Pacote 1 kg" }).click();
   const painel = page.getByRole("dialog", { name: "Editar Pacote 1 kg" });
   await expect(painel).toContainText("o tipo e o tamanho não mudam");
+  // O painel também diz quem usa.
+  await expect(painel.getByRole("region", { name: "Ingredientes que usam Pacote 1 kg" })).toContainText("Açúcar");
   await expect(painel.getByRole("button", { name: "pacote", exact: true })).toBeDisabled();
   await expect(painel.getByLabel("Tamanho (opcional)")).toBeDisabled();
   await expect(painel.getByLabel("Fornecedor (opcional)")).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(painel).toBeHidden();
   // Foco volta para quem abriu.
-  await expect(cartao.getByRole("button", { name: "Editar Pacote 1 kg" })).toBeFocused();
+  await expect(linha.getByRole("button", { name: "Editar Pacote 1 kg" })).toBeFocused();
   // E o servidor recusa mudar o tamanho mesmo pedindo direto.
   const recusa = await page.request.post("/api/cadastros/embalagens", { data: { id: pacote.id, tipo: "pacote", tamanho: "2", unidade: "kg", fornecedorId: null } });
   expect(recusa.status()).toBeGreaterThanOrEqual(400);
 });
 
-test("aba: desativar com Desfazer, desativadas à parte e Reativar; nada se apaga", async ({ page }) => {
+test("aba: desativar pelo interruptor com Desfazer, visão Desativadas e reativar; nada se apaga", async ({ page }) => {
   await entrar(page, "gerente");
   await abrirAba(page);
-  await page.getByRole("button", { name: "Desativar Balde 2 kg" }).click();
+  const ativas = await contagem(page, "Ativas");
+  await page.getByRole("switch", { name: "Embalagem Balde 2 kg ativa" }).click();
   const aviso = page.getByTestId("aviso-rapido");
   await expect(aviso).toHaveAttribute("role", "status");
   await expect(aviso).toContainText("Balde 2 kg desativada.");
-  // O foco vai para o Desfazer (não se perde quando o cartão some).
+  // O foco vai para o Desfazer (não se perde quando a linha some).
   await expect(aviso.getByRole("button", { name: "Desfazer" })).toBeFocused();
-  await expect(corredor(page, /^Baldes/).getByTestId("modelo-Balde 2 kg")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^Desativadas \(\d+\)$/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("modelo-Balde 2 kg")).toHaveCount(0);
+  await expect.poll(() => contagem(page, "Ativas")).toBe(ativas - 1);
   await page.keyboard.press("Enter");
   await expect(aviso).toContainText("Pronto: Balde 2 kg voltou ao catálogo.");
-  await expect(corredor(page, /^Baldes/).getByTestId("modelo-Balde 2 kg")).toBeVisible();
+  await expect(page.getByTestId("modelo-Balde 2 kg")).toBeVisible();
 
-  // Desativa de novo e reativa pela seção das desativadas.
-  await page.getByRole("button", { name: "Desativar Balde 2 kg" }).click();
+  // Desativa de novo e reativa pela visão Desativadas.
+  await page.getByRole("switch", { name: "Embalagem Balde 2 kg ativa" }).click();
   await expect(aviso).toContainText("Balde 2 kg desativada.");
-  await page.getByRole("button", { name: /^Desativadas/ }).click();
+  await page.getByRole("tab", { name: /^Desativadas/ }).click();
   const desativada = page.getByTestId("modelo-Balde 2 kg");
-  await expect(desativada).toHaveClass(/emb-cartao--inativo/);
-  await expect(desativada).toContainText("desativada");
-  await desativada.getByRole("button", { name: "Reativar Balde 2 kg" }).click();
+  await expect(desativada).toContainText("Desativada");
+  await expect(desativada.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+  await desativada.getByRole("switch", { name: "Embalagem Balde 2 kg ativa" }).click();
   await expect(aviso).toContainText("Balde 2 kg reativada.");
-  await expect(corredor(page, /^Baldes/).getByTestId("modelo-Balde 2 kg")).toBeVisible();
+  await page.getByRole("tab", { name: /^Ativas/ }).click();
+  await expect(page.getByTestId("modelo-Balde 2 kg")).toBeVisible();
 });
 
 test("aba: atalhos do teclado (/, N, Esc) e movimento reduzido", async ({ page }) => {
@@ -208,8 +227,9 @@ for (const largura of [390, 768]) {
     await page.setViewportSize({ width: largura, height: 844 });
     await entrar(page, "gerente");
     await abrirAba(page);
-    // No celular os corredores começam fechados (lista curta); no tablet, abertos.
-    await expect(page.getByTestId("corredores").getByRole("button", { name: /^Sacos/ })).toHaveAttribute("aria-expanded", largura === 390 ? "false" : "true");
+    // No celular, cartões e o "+" flutuante; no tablet, a tabela.
+    if (largura === 390) await expect(page.locator("ul#catalogo-de-embalagens")).toBeVisible();
+    else await expect(page.locator("table#catalogo-de-embalagens")).toBeVisible();
     await semEstouroDeLargura(page);
     await page.getByRole("button", { name: "Nova embalagem" }).click();
     const painel = page.getByRole("dialog", { name: "Nova embalagem" });
@@ -234,12 +254,13 @@ test("cozinheira vê o catálogo, mas não cria, não edita e o servidor recusa"
   await expect(page.getByTestId("modelo-Saco 25 kg")).toBeVisible();
   await expect(page.getByRole("button", { name: "Nova embalagem" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^(Editar|Desativar|Reativar) / })).toHaveCount(0);
+  await expect(page.getByRole("switch")).toHaveCount(0);
   await page.locator("body").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("n");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   // Busca vazia sem permissão: não oferece criar.
   await page.getByLabel("Procurar embalagem").fill("tonel 200 l");
-  await expect(page.getByTestId("catalogo-vazio")).toContainText("Limpe a busca ou os filtros");
+  await expect(page.getByTestId("lista-vazia")).toContainText("Limpe a busca ou os filtros");
   await expect(page.getByRole("button", { name: /^Criar/ })).toHaveCount(0);
   const r = await page.request.post("/api/cadastros/embalagens", { data: { tipo: "tonel", tamanho: "200", unidade: "l" } });
   expect(r.status()).toBe(403);
@@ -310,6 +331,7 @@ test("ingrediente existente: 'Criar nova embalagem' no bloco grava no catálogo,
   await entrar(page, "gerente");
   await page.goto("/cadastros");
   await page.getByRole("button", { name: "Editar Arroz (tela embalagens)", exact: true }).click();
+  await page.getByRole("dialog", { name: "Editar Arroz (tela embalagens)" }).getByRole("tab", { name: /^Embalagens/ }).click();
   const bloco = page.getByTestId("bloco-embalagens");
   // Gravado, vem em ordem de nome.
   await expect(bloco.getByTestId("resumo-das-embalagens")).toHaveText("2 embalagens: Caixa 12 un, Saco 30 kg");
@@ -350,7 +372,7 @@ test("ingrediente existente: 'Criar nova embalagem' no bloco grava no catálogo,
   await expect(page.getByTestId("ingrediente-Arroz (tela embalagens)")).toContainText("fardo 6 un = 3 kg");
 });
 
-test("lista: 'Adicionar embalagem' abre o ingrediente com o bloco já aberto", async ({ page }) => {
+test("lista: 'Adicionar embalagem' abre o ingrediente na aba Embalagens, com o bloco já aberto", async ({ page }) => {
   await entrar(page, "gerente");
   await page.goto("/cadastros");
   await abrirAdicionar(page, "Comum");
@@ -359,6 +381,7 @@ test("lista: 'Adicionar embalagem' abre o ingrediente com o bloco já aberto", a
   await expect(page.getByText(/Ingrediente criado/)).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Adicionar embalagem a Sal grosso (tela embalagens)" }).click();
+  await expect(page.getByRole("dialog", { name: "Editar Sal grosso (tela embalagens)" }).getByRole("tab", { name: /^Embalagens/ })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("bloco-embalagens").getByRole("button", { name: /^Esconder Embalagens/ })).toBeVisible();
   await expect(page.getByTestId("bloco-embalagens").getByRole("button", { name: "Escolher do catálogo" })).toBeVisible();
 });
@@ -378,9 +401,9 @@ test.describe("capturas", () => {
       await salvar(page, `aba-${largura}`, true);
       if (largura === 1280) {
         await page.getByLabel("Procurar embalagem").fill("saco");
-        await page.getByRole("group", { name: "Filtrar por fornecedor" }).getByRole("button", { name: /^Qualquer fornecedor/ }).click();
+        await filtrar(page, /^Fornecedor/, "Qualquer fornecedor");
         await salvar(page, "busca-filtro-1280");
-        await page.getByRole("button", { name: "Limpar a busca e os filtros" }).first().click();
+        await page.getByLabel("Procurar embalagem").fill("");
       }
       await page.getByRole("button", { name: "Nova embalagem" }).click();
       const painel = page.getByRole("dialog", { name: "Nova embalagem" });
@@ -393,6 +416,7 @@ test.describe("capturas", () => {
 
       await page.goto("/cadastros");
       await page.getByRole("button", { name: "Editar Arroz (tela embalagens)", exact: true }).click();
+      await page.getByRole("tab", { name: /^Embalagens/ }).click();
       const bloco = page.getByTestId("bloco-embalagens");
       if (largura === 1280) {
         await bloco.evaluate((e) => e.scrollIntoView({ block: "center" }));

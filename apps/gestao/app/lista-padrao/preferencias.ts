@@ -56,3 +56,33 @@ export function usarCelular(): boolean {
     () => false,
   );
 }
+
+// ---------------------------------------------------------------- ajudas comuns das listas (parte 11a)
+
+/** Texto para comparar na busca: sem acento e sem maiúscula ("pao" acha "Pão", "acucar" acha "Açúcar"). */
+export const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+
+/** A busca da lista: algum dos textos tem o termo (sem acento). Termo vazio acha tudo. */
+export function achaNaBusca(termo: string, ...textos: (string | null | undefined)[]): boolean {
+  const t = semAcento(termo.trim());
+  return !t || textos.some((x) => !!x && semAcento(x).includes(t));
+}
+
+/** O que a lista guarda neste aparelho, por pessoa: a visão, as colunas escondidas e a ordem. */
+export type PreferenciasDaLista<V extends string> = { visao: V; escondidas: string[]; ordem: { coluna: string; sentido: "asc" | "desc" } | null };
+
+/**
+ * Confere o valor guardado (pode vir estragado ou de uma versão antiga): visão que não existe volta à padrão,
+ * colunas só texto, ordem só com coluna e sentido. Para usar com `usarPreferenciaDaLista`.
+ */
+export function validadorDePreferencias<V extends string>(visoes: readonly V[], padrao: PreferenciasDaLista<V>) {
+  return (v: unknown): PreferenciasDaLista<V> | null => {
+    if (!v || typeof v !== "object") return null;
+    const x = v as Partial<PreferenciasDaLista<V>>;
+    const visao = visoes.includes(x.visao as V) ? (x.visao as V) : padrao.visao;
+    const escondidas = Array.isArray(x.escondidas) ? x.escondidas.filter((c): c is string => typeof c === "string").slice(0, 20) : padrao.escondidas;
+    const o = x.ordem;
+    const ordem = o && typeof o.coluna === "string" && (o.sentido === "asc" || o.sentido === "desc") ? { coluna: o.coluna, sentido: o.sentido } : null;
+    return { visao, escondidas, ordem };
+  };
+}
