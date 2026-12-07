@@ -9,7 +9,7 @@ coluna aceitos, tipos da conferência, `resumir`, `relatorioDeErros`). Component
 | Arquivo | Faz |
 |---|---|
 | `page.tsx` | Página (servidor): exige `cadastros.gerenciar`; `?tipo=ingredientes` ou `produtos` escolhe o tipo inicial. |
-| `ImportarPlanilha.tsx` | Os 5 passos: tipo e modelo, arquivo, mapa de colunas, resultado (resumo, filtro, linhas, Pular, relatório) e Gravar. |
+| `ImportarPlanilha.tsx` | Os 5 passos: tipo e modelo, arquivo, mapa de colunas, resultado (visões por situação com a contagem, linhas, Pular, relatório) e, no resumo fixo à direita (decisão 0042, parte 11a), o Gravar. |
 | `CorrigirNoPainel.tsx` | "Corrigir aqui" (ideia nº 13): campos de uma linha (um por coluna, a com problema destacada, lista de opções nas colunas de escolha), "n correções feitas" com Desfazer e "Baixar a planilha corrigida". Usado também por `../fichas/ImportarFichas.tsx`. |
 | `textos.ts` | Textos desta tela (`TI`) e de Corrigir no painel (`TC`). |
 | `importar.css` | Estilo próprio (prefixo `imp-`); a base vem de `../horarios/horarios.css`. Só variáveis do tema. |

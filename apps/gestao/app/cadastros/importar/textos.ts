@@ -55,6 +55,13 @@ export const TI = {
     relatorio: "Baixar relatório de erros (.csv)",
     jaExiste: "Já está cadastrado: esta linha será pulada.",
   },
+  resumo: {
+    titulo: "Resumo da importação",
+    tipo: "Tipo",
+    arquivo: "Arquivo",
+    semArquivo: "Nenhum arquivo ainda. Escolha a planilha no passo 2.",
+    visoes: "Linhas por situação",
+  },
   passo5: {
     titulo: "5. Gravar",
     explicacao: "Grava tudo de uma vez: ou entra tudo, ou nada. Antes de gravar, o sistema confere tudo de novo.",

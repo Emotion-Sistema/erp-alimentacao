@@ -8,10 +8,15 @@
  * importar duas vezes. Linha com erro: "Corrigir aqui" (ideia nº 13) abre os campos da linha; a
  * tela guarda a lista de correções e reenvia o arquivo + todas elas a cada conferência e ao
  * gravar (o servidor aplica e confere de novo). Componente cliente: nunca importa `@erp/dominio` raiz.
+ *
+ * Layout (decisão 0042, parte 11a, modelo "gaveta" com revisar antes de gravar, como a edição da ficha): o topo da lista
+ * padrão; à esquerda os passos 1 a 4 (o resultado com as visões por situação, com a contagem); à direita o resumo fixo
+ * (tipo, arquivo, prontas, com erro, já cadastradas e puladas, com a palavra) e o passo 5, com o "Gravar" (o botão
+ * forte). No celular o resumo vem depois dos passos. Regras, rotas e conferências de sempre.
  */
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
-import { Aviso, Botao, Selo, type VarianteDoSelo } from "@erp/interface";
+import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import {
   CAMPOS,
   EXTENSOES_ACEITAS,
@@ -30,6 +35,7 @@ import {
   type TipoDeImportacao,
 } from "@erp/dominio/importar";
 import { BotaoExemplos, Campo, Grupo, OpcaoDoGrupo, Selecao } from "../../Campo";
+import { AbasDeVisoes, TopoDaLista } from "../../lista-padrao";
 import { chamar } from "../../chamar";
 import { BotaoCorrigir, CorrecoesFeitas, CorrigirLinha, baixarCsv, juntarCorrecoes, nomeDaCorrigida, paraEnviar, type ColunaParaCorrigir, type CorrecaoFeita } from "./CorrigirNoPainel";
 import { TC, TI } from "./textos";
@@ -38,7 +44,8 @@ type Arquivo = { nome: string; conteudo: string };
 type Filtro = "todas" | "ok" | "erro" | "ja_existe" | "pulada";
 const FILTROS: Filtro[] = ["todas", "ok", "erro", "ja_existe", "pulada"];
 const POR_VEZ = 100;
-const SELO: Record<LinhaConferida["situacao"] | "pulada", VarianteDoSelo> = { ok: "sucesso", erro: "perigo", ja_existe: "info", pulada: "neutro" };
+/** Situação da linha com a palavra (decisão 0042): pronta = ok, com erro = urgente, já cadastrada = informação, pulada = inativo. */
+const SELO: Record<LinhaConferida["situacao"] | "pulada", "ok" | "urgente" | "info" | "inativo"> = { ok: "ok", erro: "urgente", ja_existe: "info", pulada: "inativo" };
 const CAMINHO_DO_TIPO: Record<TipoDeImportacao, string> = { ingredientes: "/cadastros", produtos: "/cadastros/produtos" };
 
 type Opcoes = { mapa?: MapaDeColunas; pulando?: Set<number>; correcoes?: CorrecaoFeita[]; manterSeFalhar?: boolean };
@@ -213,15 +220,49 @@ export function ImportarPlanilha({ tipoInicial }: { tipoInicial: TipoDeImportaca
     });
   }, [conf]);
 
+  const passo5 = conf && (
+    <section className="imp-lado__passo" aria-labelledby="imp-passo5">
+      <h2 id="imp-passo5">{TI.passo5.titulo}</h2>
+      {resultado ? (
+        <>
+          <Aviso tipo="sucesso" data-testid="importacao-gravada">
+            {resultado.repetida ? TI.passo5.repetida : TI.passo5.pronto(resultado, nomeDoTipo)}
+          </Aviso>
+          <div className="hor-secao__botoes">
+            <Link className="erp-botao erp-botao--primario" href={CAMINHO_DO_TIPO[tipo]}>
+              {TI.passo5.ver[tipo]}
+            </Link>
+            <Botao variante="secundario" onClick={recomecar}>
+              {TI.passo5.outra}
+            </Botao>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="hor-secao__intro">{TI.passo5.explicacao}</p>
+          {resumo.erros > 0 && <Aviso tipo="atencao">{TI.passo5.corrija(resumo.erros)}</Aviso>}
+          {resumo.erros === 0 && resumo.prontas === 0 && <Aviso tipo="atencao">{TI.passo5.nadaPronto}</Aviso>}
+          <Botao className="imp-lado__gravar" onClick={() => void gravar()} disabled={!pronto || !!ocupado} aria-busy={ocupado === "gravando"}>
+            {ocupado === "gravando" ? TI.passo5.gravando : TI.passo5.gravar(resumo.prontas, nomeDoTipo)}
+          </Botao>
+        </>
+      )}
+    </section>
+  );
+
   return (
-    <div className="hor-tela imp-tela">
-      <header className="hor-tela__cabeca">
-        <h1>{TI.pagina.titulo}</h1>
-        <p className="hor-tela__intro">{TI.pagina.intro}</p>
-        <p className="imp-voltar">
-          <Link href={CAMINHO_DO_TIPO[tipo]}>{TI.pagina.voltar[tipo]}</Link>
-        </p>
-      </header>
+    <div className="hor-tela lp-tela imp-tela">
+      <TopoDaLista
+        titulo={TI.pagina.titulo}
+        intro={TI.pagina.intro}
+        acoes={
+          <Link className="erp-botao erp-botao--secundario" href={CAMINHO_DO_TIPO[tipo]}>
+            {TI.pagina.voltar[tipo]}
+          </Link>
+        }
+      />
+      <div className="imp-grade">
+      <div className="imp-principal">
       <BotaoExemplos />
 
       <section className="hor-secao" aria-labelledby="imp-passo1">
@@ -324,34 +365,28 @@ export function ImportarPlanilha({ tipoInicial }: { tipoInicial: TipoDeImportaca
             </Aviso>
           )}
           {!resultado && <CorrecoesFeitas lista={correcoes} ocupado={!!ocupado} aoDesfazer={(c) => void mudarCorrecoes(correcoes.filter((x) => x !== c))} aoBaixar={() => void baixarCorrigida()} />}
-          <Grupo legenda={TI.passo4.filtro} explicacao={TI.passo4.filtroAjuda} exemplo={TI.passo4.filtroExemplo} className="hor-escolhas">
-            {FILTROS.map((f) => (
-              <OpcaoDoGrupo
-                key={f}
-                tipo="radio"
-                name="imp-filtro"
-                className="hor-escolha"
-                rotulo={`${TI.passo4.filtros[f]} (${contagem[f].toLocaleString("pt-BR")})`}
-                checked={filtro === f}
-                onChange={() => {
-                  setFiltro(f);
-                  setQuantos(POR_VEZ);
-                }}
-              />
-            ))}
-          </Grupo>
+          <AbasDeVisoes
+            rotulo={TI.resumo.visoes}
+            controla="imp-linhas"
+            atual={filtro}
+            aoEscolher={(f) => {
+              setFiltro(f as Filtro);
+              setQuantos(POR_VEZ);
+            }}
+            visoes={FILTROS.map((f) => ({ id: f, nome: TI.passo4.filtros[f], contagem: contagem[f] }))}
+          />
           <Grupo legenda={TI.passo4.linhas} explicacao={TI.passo4.linhasAjuda} exemplo={TI.passo4.linhasExemplo} className="imp-grupo" ajudaNoTopo>
             {filtradas.length === 0 ? (
               <p className="hor-vazio">{TI.passo4.nenhuma}</p>
             ) : (
-              <ul className="imp-linhas">
+              <ul className="imp-linhas" id="imp-linhas">
                 {filtradas.slice(0, quantos).map((l) => {
                   const situacao = l.pulada ? "pulada" : l.situacao;
                   return (
                     <li key={l.numero} className={`imp-linha imp-linha--${situacao}`} data-testid={`linha-${l.numero}`}>
                       <div className="imp-linha__cabeca">
                         <span className="imp-linha__numero">{TI.passo4.linha(l.numero)}</span>
-                        <Selo variante={SELO[situacao]}>{NOME_DA_SITUACAO[situacao]}</Selo>
+                        <SeloDeSituacao situacao={SELO[situacao]}>{NOME_DA_SITUACAO[situacao]}</SeloDeSituacao>
                         <span className="imp-linha__nome">{l.nome}</span>
                       </div>
                       {l.resumo.length > 0 && l.situacao !== "ja_existe" && <p className="imp-linha__resumo">{l.resumo.join(", ")}</p>}
@@ -412,37 +447,28 @@ export function ImportarPlanilha({ tipoInicial }: { tipoInicial: TipoDeImportaca
         </section>
       )}
 
-      {conf && (
-        <section className="hor-secao" aria-labelledby="imp-passo5">
-          <h2 id="imp-passo5">{TI.passo5.titulo}</h2>
-          {resultado ? (
-            <>
-              <Aviso tipo="sucesso" data-testid="importacao-gravada">
-                {resultado.repetida ? TI.passo5.repetida : TI.passo5.pronto(resultado, nomeDoTipo)}
-              </Aviso>
-              <div className="hor-secao__botoes">
-                <Link className="erp-botao erp-botao--primario" href={CAMINHO_DO_TIPO[tipo]}>
-                  {TI.passo5.ver[tipo]}
-                </Link>
-                <Botao variante="secundario" onClick={recomecar}>
-                  {TI.passo5.outra}
-                </Botao>
-              </div>
-            </>
-          ) : (
-            <>
-              <p className="hor-secao__intro">{TI.passo5.explicacao}</p>
-              {resumo.erros > 0 && <Aviso tipo="atencao">{TI.passo5.corrija(resumo.erros)}</Aviso>}
-              {resumo.erros === 0 && resumo.prontas === 0 && <Aviso tipo="atencao">{TI.passo5.nadaPronto}</Aviso>}
-              <div className="hor-secao__botoes">
-                <Botao onClick={() => void gravar()} disabled={!pronto || !!ocupado} aria-busy={ocupado === "gravando"}>
-                  {ocupado === "gravando" ? TI.passo5.gravando : TI.passo5.gravar(resumo.prontas, nomeDoTipo)}
-                </Botao>
-              </div>
-            </>
-          )}
-        </section>
-      )}
+      </div>
+      <aside className="imp-lado" aria-labelledby="imp-resumo" data-testid="resumo-da-importacao">
+        <h2 id="imp-resumo" className="imp-lado__titulo">
+          {TI.resumo.titulo}
+        </h2>
+        <dl className="cad-gaveta__dados">
+          <dt>{TI.resumo.tipo}</dt>
+          <dd>{TI.passo1.opcao[tipo]}</dd>
+          <dt>{TI.resumo.arquivo}</dt>
+          <dd>{arquivo ? arquivo.nome : TI.resumo.semArquivo}</dd>
+        </dl>
+        {conf && (
+          <div className="cad-selos imp-lado__selos">
+            <SeloDeSituacao situacao="ok">{`${TI.passo4.filtros.ok}: ${resumo.prontas}`}</SeloDeSituacao>
+            {resumo.erros > 0 && <SeloDeSituacao situacao="urgente">{`${TI.passo4.filtros.erro}: ${resumo.erros}`}</SeloDeSituacao>}
+            {resumo.jaExistem > 0 && <SeloDeSituacao situacao="info">{`${TI.passo4.filtros.ja_existe}: ${resumo.jaExistem}`}</SeloDeSituacao>}
+            {resumo.puladas > 0 && <SeloDeSituacao situacao="inativo">{`${TI.passo4.filtros.pulada}: ${resumo.puladas}`}</SeloDeSituacao>}
+          </div>
+        )}
+        {passo5}
+      </aside>
+      </div>
     </div>
   );
 }
