@@ -15,7 +15,7 @@
 import { randomBytes } from "node:crypto";
 import { sql, type Banco } from "@erp/banco";
 // Pelo índice do pacote: os módulos do caixa se importam entre si numa ordem certa.
-import { abrirCaixa, CARGOS, criarTerminal, definirLinhas, fecharCaixa, hashToken, registrarEntrada, situacaoDoCaixa, type Ator } from "./index";
+import { abrirCaixa, CARGOS, criarTerminal, definirLinhas, fecharCaixa, hashToken, registrarEntrada, semear, situacaoDoCaixa, type Ator } from "./index";
 
 /** Logins dos usuários fictícios da semente (um por cargo: o código com "_" trocado por "."). */
 export const LOGINS_DA_SEMENTE: readonly string[] = CARGOS.map((c) => c.replace("_", "."));
@@ -33,14 +33,48 @@ export function bancoAceitaMovimentoDeExemplo(nomeDoBanco: string, usuariosDeFor
 }
 
 /** Confere no banco de verdade (nome e usuários) e recusa com o motivo. */
-export async function exigirBancoDeExemplo(db: Banco): Promise<void> {
-  if (process.env.NODE_ENV === "production") throw new Error("Movimento de exemplo não roda em produção.");
+export async function exigirBancoDeExemplo(db: Banco, oQue: "Movimento de exemplo" | "Semente de dados fictícios" = "Movimento de exemplo"): Promise<void> {
+  if (process.env.NODE_ENV === "production") throw new Error(`${oQue} não roda em produção.`);
   const r = (
     await sql<{ nome: string; de_fora: number }>`
       SELECT current_database() AS nome, (SELECT count(*)::int FROM usuario WHERE NOT (login = ANY(${[...LOGINS_DA_SEMENTE]}::text[]))) AS de_fora`.execute(db)
   ).rows[0]!;
   const c = bancoAceitaMovimentoDeExemplo(r.nome, r.de_fora);
-  if (!c.ok) throw new Error(`Movimento de exemplo recusado: ${c.motivo}.`);
+  if (!c.ok) throw new Error(`${oQue === "Movimento de exemplo" ? "Movimento de exemplo recusado" : "Semente recusada"}: ${c.motivo}.`);
+}
+
+/**
+ * A mesma trava antes dos dados fictícios (`semear`) no `pnpm banco:semente` (decisão 0042, parte 3): pelo
+ * nome do banco e pelos usuários fora da semente. Assim o comando nunca cria os usuários de teste (com a senha
+ * conhecida) num banco com gente de verdade, como o da homologação ou o de produção (os dois se chamam `erp`).
+ */
+export async function exigirBancoDaSemente(db: Banco): Promise<void> {
+  await exigirBancoDeExemplo(db, "Semente de dados fictícios");
+}
+
+/**
+ * O `pnpm banco:semente` (e o `pnpm dev`): a trava primeiro. Se ela recusa o banco (nome ou usuários de fora),
+ * avisa e pula os dados fictícios e o movimento de exemplo, sem parar o comando. Com NODE_ENV de produção,
+ * recusa com erro. Banco aceito: semente e, se puder, o movimento de exemplo.
+ */
+export async function semearComTrava(db: Banco, avisar: (texto: string) => void = console.warn): Promise<{ semente: boolean; movimento: boolean }> {
+  const recusada = (e: unknown, prefixo: string) => process.env.NODE_ENV !== "production" && e instanceof Error && e.message.startsWith(prefixo);
+  try {
+    await exigirBancoDaSemente(db);
+  } catch (e) {
+    if (!recusada(e, "Semente recusada")) throw e;
+    avisar(`${(e as Error).message} Os dados fictícios e o movimento de exemplo não foram criados.`);
+    return { semente: false, movimento: false };
+  }
+  await semear(db);
+  try {
+    await semearMovimentoDeExemplo(db);
+    return { semente: true, movimento: true };
+  } catch (e) {
+    if (!recusada(e, "Movimento de exemplo recusado")) throw e;
+    avisar((e as Error).message);
+    return { semente: true, movimento: false };
+  }
 }
 
 /** Quem "fez" o movimento de exemplo: o usuário fictício do cargo, agindo com ele. */

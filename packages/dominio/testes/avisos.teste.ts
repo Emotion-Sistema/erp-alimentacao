@@ -600,7 +600,9 @@ describe("contagem cega: aviso do estoque sobre o item em contagem", () => {
     const ger = await pessoa("gerente");
     const para = ["cozinheira", "gerente"] as const;
     await criarAviso(db, { unidadeId, paraCargos: para, tipo: "estoque.perto_do_vencimento", texto: `Da cozinha ${m}`, dados: { itemId: item, area: "cozinha" } });
-    await criarAviso(db, { unidadeId, paraCargos: para, tipo: "estoque.perto_do_vencimento", texto: `Do salão ${m}`, dados: { itemId: item, area: "cafeteria" } });
+    // Tipo sem tela de destino: a cozinheira não abre o estoque do salão, e o aviso de validade do salão nem
+    // chegaria a ela (central de alertas, decisão 0042 parte 3). Aqui só importa a área nos dados.
+    await criarAviso(db, { unidadeId, paraCargos: para, tipo: "teste.outra_area", texto: `Do salão ${m}`, dados: { itemId: item, area: "cafeteria" } });
     await criarAviso(db, { unidadeId, paraCargos: para, tipo: "teste", texto: `Sem item ${m}` });
     const outro = await salvarIngrediente(db, gerente, { nome: `Sal ${m}`, unidadeBase: "g", area: "cozinha" });
     await registrarEntrada(db, gerente, { itens: [{ ingredienteId: outro.id, quantidade: "500", local: "em_uso" }] });

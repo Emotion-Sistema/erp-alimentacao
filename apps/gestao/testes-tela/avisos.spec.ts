@@ -35,17 +35,17 @@ test("gerente envia, o caixa vê no sino, confirma, e o gerente vê quem confirm
   try {
     await enviarPelaTela(gerente.page, texto, "Caixa");
 
-    // O caixa vê o aviso na próxima consulta (ou ao voltar ao foco).
+    // O caixa vê o aviso na próxima consulta (ou ao voltar ao foco); o sino abre a central de alertas.
     await caixa.page.reload();
     await expect(caixa.page.getByTestId("avisos-contador")).toBeVisible();
-    await caixa.page.getByRole("button", { name: /Avisos: \d+ avisos? novos?/ }).click();
-    const painel = caixa.page.getByTestId("painel-avisos");
-    await expect(painel).toBeVisible();
-    const item = painel.getByTestId("aviso-item").filter({ hasText: texto });
-    await expect(item).toContainText(/De\s*\S+/);
-    await expect(item.getByRole("button", { name: "Li e entendi" })).toBeVisible();
+    await caixa.page.getByRole("link", { name: /Alertas: \d+ alertas? novos?/ }).click();
+    await caixa.page.waitForURL("**/avisos");
+    const item = caixa.page.getByTestId("alerta").filter({ hasText: texto });
+    await expect(item).toContainText("Comunicado");
+    await expect(item).toHaveAttribute("data-estado", "aberto");
     await item.getByRole("button", { name: "Li e entendi" }).click();
-    await expect(item).toContainText("Leitura confirmada");
+    await expect(item).toHaveAttribute("data-estado", "resolvido");
+    await expect(item.getByTestId("quem-resolveu")).toContainText("Resolvido por Teste caixa");
     await expect(caixa.page.getByTestId("avisos-contador")).toHaveCount(0);
 
     await gerente.page.reload();
@@ -71,7 +71,8 @@ test("o comunicado para o caixa não aparece para atendente nem supervisor", asy
         expect(r.status()).toBe(200);
         expect(JSON.stringify(await r.json())).not.toContain(texto);
         await outro.page.goto("/avisos");
-        await expect(outro.page.getByRole("heading", { name: "Todos os avisos" })).toBeVisible();
+        await expect(outro.page.getByRole("heading", { name: "Alertas" })).toBeAttached();
+        await expect(outro.page.getByTestId("alertas-abertos")).toBeVisible();
         await expect(outro.page.getByText(texto)).toHaveCount(0);
       } finally {
         await outro.context.close();
@@ -88,9 +89,11 @@ test("o aviso chega sem recarregar a página", async ({ browser }) => {
   const gerente = await pessoa(browser, "gerente");
   try {
     const texto = unico("Chegou sozinho");
-    // Zera o contador atual: abre o painel (marca como visto) e fecha.
-    await caixa.page.getByRole("button", { name: /^Avisos:/ }).click();
-    await caixa.page.getByRole("button", { name: "Fechar" }).click();
+    // Zera o contador atual: abre a central de alertas (marca como visto) e volta.
+    await caixa.page.goto("/avisos");
+    await expect(caixa.page.getByTestId("alertas-abertos")).toBeVisible();
+    await expect(caixa.page.getByTestId("avisos-contador")).toHaveCount(0);
+    await caixa.page.goto("/caixa");
     await expect(caixa.page.getByTestId("avisos-contador")).toHaveCount(0);
 
     const r = await gerente.context.request.post("/api/comunicados", { data: { texto, cargos: ["caixa"] } });
@@ -116,7 +119,7 @@ test("supervisor e caixa não abrem a tela de comunicados", async ({ browser }) 
   }
 });
 
-test("sino e painel cabem nos 3 tamanhos", async ({ browser }) => {
+test("sino e central de alertas cabem nos 3 tamanhos", async ({ browser }) => {
   const gerente = await pessoa(browser, "gerente");
   const caixa = await pessoa(browser, "caixa");
   try {
@@ -129,12 +132,9 @@ test("sino e painel cabem nos 3 tamanhos", async ({ browser }) => {
       await caixa.page.goto("/caixa");
       await expect(caixa.page.getByTestId("avisos-contador")).toBeVisible();
       await semEstouroDeLargura(caixa.page);
-      await semEstouroDeLargura(caixa.page);
-      await caixa.page.getByRole("button", { name: /^Avisos:/ }).click();
-      await expect(caixa.page.getByTestId("painel-avisos")).toBeVisible();
-      await semEstouroDeLargura(caixa.page);
-      await caixa.page.getByRole("button", { name: "Fechar" }).click();
-      await caixa.page.goto("/avisos");
+      await caixa.page.getByRole("link", { name: /^Alertas:/ }).click();
+      await caixa.page.waitForURL("**/avisos");
+      await expect(caixa.page.getByTestId("alerta").first()).toBeVisible();
       await semEstouroDeLargura(caixa.page);
     }
   } finally {

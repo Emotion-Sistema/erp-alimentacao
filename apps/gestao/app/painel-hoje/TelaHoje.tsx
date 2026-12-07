@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Aviso, SeloDeSituacao, type Situacao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
-import { NOME_DO_PERIODO, variacaoPorcento, type NumeroComparado, type PainelDeHoje } from "@erp/dominio/painel";
+import { NOME_DO_PERIODO, seloDoAVenda, variacaoPorcento, type NumeroComparado, type PainelDeHoje } from "@erp/dominio/painel";
 import type { IconeDoMenu } from "@erp/dominio";
 import { ICONES_DO_MENU } from "../icones-do-menu";
 import { GraficoDeVendas } from "./GraficoDeVendas";
@@ -102,6 +102,7 @@ export function TelaHoje({ p, erro, links }: { p: PainelDeHoje; erro?: string; l
         ? `Cada barra é um dia; a cinza é o mesmo dia de ${p.comparacao}.`
         : `Vendas de ontem, hora a hora.`;
   const temNumeros = p.vendas || p.pedidos || p.preparo || p.aVenda;
+  const selo = p.aVenda ? seloDoAVenda(p.aVenda) : null;
   return (
     <div className="hor-tela hoje" data-testid="tela-hoje" data-periodo={p.periodo}>
       <div className="hoje__cabeca">
@@ -180,12 +181,15 @@ export function TelaHoje({ p, erro, links }: { p: PainelDeHoje; erro?: string; l
                   {p.aVenda.aVenda} de {p.aVenda.total}
                 </strong>
                 <span className="hoje-numero__comparacao">
-                  {p.aVenda.acabando > 0 ? (
-                    <SeloDeSituacao situacao="atencao">{p.aVenda.acabando === 1 ? "1 acabando" : `${p.aVenda.acabando} acabando`}</SeloDeSituacao>
-                  ) : (
-                    <SeloDeSituacao situacao="ok">Nada acabando</SeloDeSituacao>
-                  )}
+                  <SeloDeSituacao situacao={selo!.situacao} data-testid="selo-a-venda">
+                    {selo!.texto}
+                  </SeloDeSituacao>
                 </span>
+                {selo!.motivo && (
+                  <span className="hoje-numero__motivo" data-testid="motivo-a-venda">
+                    {selo!.motivo}
+                  </span>
+                )}
               </Link>
             </li>
           )}

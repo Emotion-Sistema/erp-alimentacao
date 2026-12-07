@@ -139,6 +139,23 @@ export interface AvisoDestinoTabela {
   resolvido_em: Instante | null;
 }
 
+/** "Resolver" e "Desfazer" da central de alertas (migração 0057): só inserção; vale a última linha da pessoa. */
+export interface AvisoResolucaoTabela {
+  id: Generated<string>;
+  aviso_id: string;
+  usuario_id: number;
+  resolvido: boolean;
+  em: Generated<Instante>;
+}
+
+/** "Dar ciência" num alerta de dinheiro sem ação no sistema (migração 0058): uma por alerta, só inserção. */
+export interface AvisoCienciaTabela {
+  aviso_id: string;
+  por: number;
+  justificativa: string;
+  em: Generated<Instante>;
+}
+
 /** Aviso urgente do estoque que subiu para o superior (migração 0028). */
 export interface AvisoSubidaTabela {
   aviso_id: string;
@@ -878,6 +895,8 @@ export interface BancoTabelas {
   aviso: AvisoTabela;
   aviso_destino: AvisoDestinoTabela;
   aviso_subida: AvisoSubidaTabela;
+  aviso_resolucao: AvisoResolucaoTabela;
+  aviso_ciencia: AvisoCienciaTabela;
   turno: TurnoTabela;
   unidade_medida: UnidadeMedidaTabela;
   fornecedor: FornecedorTabela;

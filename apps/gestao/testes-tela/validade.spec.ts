@@ -206,9 +206,9 @@ test("D4a: quem não é de compras dá entrada curta e o gerente vê o aviso na 
   try {
     const gerente = await contexto.newPage();
     await entrar(gerente, "gerente");
-    await gerente.getByRole("button", { name: /Avisos: \d+ avisos? novos?/ }).click();
-    const painel = gerente.getByTestId("painel-avisos");
-    await expect(painel.getByTestId("aviso-item").filter({ hasText: `Entrada com validade curta: "${REQUEIJAO}" vence ${ddmm(dia(2))} (mínimo 5 dias). Fale com o fornecedor.` })).toBeVisible();
+    await gerente.getByRole("link", { name: /Alertas: \d+ alertas? novos?/ }).click();
+    await gerente.waitForURL("**/avisos");
+    await expect(gerente.getByTestId("alerta").filter({ hasText: `Entrada com validade curta: "${REQUEIJAO}" vence ${ddmm(dia(2))} (mínimo 5 dias). Fale com o fornecedor.` })).toBeVisible();
   } finally {
     await contexto.close();
   }

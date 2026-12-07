@@ -35,6 +35,7 @@ import {
   salvarIngrediente,
   salvarProduto,
   salvarTipoDeProducao,
+  seloDoAVenda,
   situacaoDoCaixa,
   variacaoPorcento,
   type Ator,
@@ -438,5 +439,40 @@ describe("quem está trabalhando", () => {
     const depois = await painelDeHoje(db, socioGerente);
     expect(depois.equipe!.some((x) => x.usuarioId === atendente.usuarioId)).toBe(false);
     atendente = await atorDoCargo(db, "atendente");
+  });
+});
+
+describe("À venda: selo coerente com o motivo (decisão 0042, parte 3)", () => {
+  const base = { aVenda: 9, total: 9, acabando: 0, semFicha: 0, foraDoHorario: 0, esgotados: 0 };
+  it("\"Nada acabando\" só com produto à venda e todos com ficha técnica", () => {
+    expect(seloDoAVenda(base)).toEqual({ situacao: "ok", texto: "Nada acabando", motivo: null });
+    expect(seloDoAVenda({ ...base, semFicha: 9 })).toMatchObject({ situacao: "info", texto: "Sem ficha técnica", motivo: expect.stringContaining("ficha técnica") });
+    expect(seloDoAVenda({ ...base, semFicha: 2 })).toMatchObject({ situacao: "info", texto: "2 sem ficha técnica" });
+    expect(seloDoAVenda({ ...base, acabando: 1, semFicha: 2 })).toMatchObject({ situacao: "atencao", texto: "1 acabando" });
+  });
+
+  it("0 à venda nunca diz \"Nada acabando\": diz por quê", () => {
+    expect(seloDoAVenda({ ...base, aVenda: 0, semFicha: 9, foraDoHorario: 9 })).toMatchObject({ situacao: "info", texto: "Fora do horário" });
+    expect(seloDoAVenda({ ...base, aVenda: 0, esgotados: 3, foraDoHorario: 6 })).toMatchObject({ situacao: "urgente", texto: "Nada à venda", motivo: expect.stringContaining("3 produtos esgotados") });
+    expect(seloDoAVenda({ ...base, aVenda: 0, total: 0 })).toMatchObject({ situacao: "inativo", texto: "Sem produtos" });
+  });
+
+  it("o painel conta os produtos sem ficha técnica (a semente não tem ficha)", async () => {
+    const p = await painelDeHoje(db, socioGerente);
+    const semFicha = await sql<{ n: number }>`SELECT count(*)::int AS n FROM produto p JOIN categoria c ON c.id = p.categoria_id
+      WHERE p.ativo AND c.ativo AND NOT p.combo AND NOT EXISTS (SELECT 1 FROM ficha f WHERE f.ativo AND f.produto_id = p.id)
+      AND NOT EXISTS (SELECT 1 FROM ficha f JOIN produto_tamanho t ON t.id = f.tamanho_id WHERE f.ativo AND t.produto_id = p.id)`.execute(db);
+    expect(p.aVenda!.semFicha).toBe(semFicha.rows[0]!.n);
+    expect(p.aVenda!.total).toBeGreaterThanOrEqual(p.aVenda!.semFicha);
+    expect(p.aVenda!.foraDoHorario + p.aVenda!.esgotados + p.aVenda!.aVenda).toBeLessThanOrEqual(p.aVenda!.total);
+  });
+});
+
+describe("Precisa de você: alerta solto só para quem abre a tela de destino (a mesma regra da central, parte 3)", () => {
+  it("diferença num envelope: o gerente vê; o supervisor, para quem o alerta também nasceu, não", async () => {
+    const u = await loja();
+    await criarAlerta(db, { unidadeId: u, paraCargos: ["gerente", "supervisor"], tipo: "caixa.envelope", texto: "Envelope com falta no teste do painel" });
+    expect((await painelDeHoje(db, na(gerente, u))).precisa.some((x) => x.texto === "Envelope com falta no teste do painel")).toBe(true);
+    expect((await painelDeHoje(db, na(supervisor, u))).precisa.some((x) => x.texto === "Envelope com falta no teste do painel")).toBe(false);
   });
 });

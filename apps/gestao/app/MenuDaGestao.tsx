@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import type { IconeDoMenu, PreferenciasDoMenu } from "@erp/dominio";
 import { chamar } from "./chamar";
+import { EVENTO_ABRIR_BUSCA } from "./BuscaGeral";
 import { ICONE_MAIS, ICONE_OLHO, ICONE_OLHO_FECHADO, ICONE_SETA, ICONES_DO_MENU } from "./icones-do-menu";
 
 export type ItemDoMenuNaTela = { caminho: string; texto: string; icone: IconeDoMenu; curto?: string };
@@ -14,7 +15,7 @@ type Atalho = { caminho: string; texto: string; icone: IconeDoMenu };
 /**
  * Menu agrupado de quem usa a gestão inteira (decisão 0042). Computador e tablet: menu lateral com
  * Favoritos, os grupos e Visitados por último. Celular: barra de baixo fixa (Hoje, Alertas, Buscar, ★ e
- * Mais); "Mais" abre o mesmo menu em tela cheia.
+ * Mais); "Buscar" abre a busca geral (parte 3) e "Mais" abre o mesmo menu em tela cheia.
  * Só mostra o que o servidor mandou (o cargo já filtrado pela matriz); cada pessoa marca favoritos e
  * esconde o que não usa, guardado no banco (/api/eu/menu). Esconder só muda o menu: a tela continua no
  * endereço e a permissão é a mesma.
@@ -23,13 +24,11 @@ export function MenuDaGestao({
   grupos,
   preferencias,
   alertas,
-  buscar,
   estrela,
 }: {
   grupos: GrupoNaTela[];
   preferencias: PreferenciasDoMenu;
   alertas: Atalho;
-  buscar?: Atalho;
   /** Atalho ★ quando a pessoa ainda não tem favorito (o Estoque); sem ele, a barra fica com 4. */
   estrela?: Atalho;
 }) {
@@ -124,7 +123,21 @@ export function MenuDaGestao({
         <nav aria-label="Menu" className="barra__nav">
           {botao({ caminho: "/", texto: "Hoje", icone: "casa" }, "Hoje", ICONES_DO_MENU.casa, "hoje")}
           {botao(alertas, "Alertas", ICONES_DO_MENU.sino, "alertas")}
-          {buscar && botao(buscar, "Buscar", ICONES_DO_MENU.lupa, "buscar")}
+          <button
+            type="button"
+            className="barra__item"
+            data-testid="barra-buscar"
+            aria-keyshortcuts="Control+K"
+            onClick={() => {
+              navigator.vibrate?.(8);
+              window.dispatchEvent(new Event(EVENTO_ABRIR_BUSCA));
+            }}
+          >
+            <span className="barra__icone" aria-hidden="true">
+              <Desenho d={ICONES_DO_MENU.lupa} className="barra__svg" />
+            </span>
+            <span className="barra__texto">Buscar</span>
+          </button>
           {atalho && botao(atalho, favoritos[0] ? (favoritos[0].curto ?? favoritos[0].texto) : atalho.texto, ICONES_DO_MENU.estrela, "estrela")}
           <button type="button" className="barra__item" popoverTarget="menu-mais" onClick={() => navigator.vibrate?.(8)} data-testid="botao-mais">
             <span className="barra__icone" aria-hidden="true">

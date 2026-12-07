@@ -4,9 +4,9 @@
  * homologação e o de produção também se chamam `erp`, mas têm gente de verdade.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type Banco } from "@erp/banco";
+import { criarBanco, sql, type Banco } from "@erp/banco";
 import { CARGOS } from "../src/index";
-import { bancoAceitaMovimentoDeExemplo, exigirBancoDeExemplo, LOGINS_DA_SEMENTE, semearMovimentoDeExemplo } from "../src/semente-movimento";
+import { bancoAceitaMovimentoDeExemplo, exigirBancoDaSemente, exigirBancoDeExemplo, LOGINS_DA_SEMENTE, semearComTrava, semearMovimentoDeExemplo } from "../src/semente-movimento";
 import { bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -51,6 +51,74 @@ describe("onde o movimento de exemplo pode rodar", () => {
     try {
       await expect(exigirBancoDeExemplo(db)).rejects.toThrow("não roda em produção");
       await expect(semearMovimentoDeExemplo(db)).rejects.toThrow("não roda em produção");
+    } finally {
+      process.env.NODE_ENV = antes;
+    }
+  });
+});
+
+describe("trava da semente (pnpm banco:semente), antes do semear (decisão 0042, parte 3)", () => {
+  /** Um banco de verdade com outro nome, só com a tabela de usuários, para a trava ler. */
+  async function comBanco(nome: string, logins: string[], fn: (outro: Banco) => Promise<void>) {
+    await sql`CREATE DATABASE ${sql.id(nome)} TEMPLATE template0`.execute(db);
+    const url = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+    url.pathname = `/${nome}`;
+    const outro = criarBanco(url.href, 1);
+    try {
+      await sql`CREATE TABLE usuario (login text NOT NULL)`.execute(outro);
+      for (const l of logins) await sql`INSERT INTO usuario (login) VALUES (${l})`.execute(outro);
+      await fn(outro);
+    } finally {
+      await outro.destroy();
+      await sql`DROP DATABASE IF EXISTS ${sql.id(nome)}`.execute(db);
+    }
+  }
+  const sufixo = `${process.pid}_${Date.now().toString(36)}`;
+
+  it("banco de teste: passa", async () => {
+    await expect(exigirBancoDaSemente(db)).resolves.toBeUndefined();
+  });
+
+  it("banco de desenvolvimento só com a semente: passa; com alguém de fora: recusa", async () => {
+    await comBanco(`erp_trava_${sufixo}_dev`, [...LOGINS_DA_SEMENTE], async (outro) => {
+      await expect(exigirBancoDaSemente(outro)).resolves.toBeUndefined();
+      await sql`INSERT INTO usuario (login) VALUES ('pessoa.de.verdade')`.execute(outro);
+      await expect(exigirBancoDaSemente(outro)).rejects.toThrow(/^Semente recusada: .*não são da semente/);
+    });
+  });
+
+  it("banco com outro nome (nem _teste, nem _dev, nem erp): recusa, mesmo vazio", async () => {
+    await comBanco(`erp_trava_${sufixo}_producao`, [], async (outro) => {
+      await expect(exigirBancoDaSemente(outro)).rejects.toThrow(/^Semente recusada: .*não é de desenvolvimento/);
+    });
+  });
+
+  it("pnpm banco:semente (e o pnpm dev): banco recusado avisa e pula tudo, sem parar e sem gravar nada", async () => {
+    await comBanco(`erp_trava_${sufixo}_dev`, ["pessoa.de.verdade"], async (outro) => {
+      const avisos: string[] = [];
+      // O banco de mentira só tem a tabela de usuários: se o semear rodasse, daria erro.
+      await expect(semearComTrava(outro, (t) => avisos.push(t))).resolves.toEqual({ semente: false, movimento: false });
+      expect(avisos).toEqual([expect.stringMatching(/^Semente recusada: .*não são da semente.*não foram criados\.$/)]);
+      const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM usuario`.execute(outro);
+      expect(r.rows[0]!.n).toBe(1);
+    });
+  });
+
+  it("pnpm banco:semente com NODE_ENV de produção: para com erro", async () => {
+    const antes = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      await expect(semearComTrava(db, () => undefined)).rejects.toThrow("Semente de dados fictícios não roda em produção.");
+    } finally {
+      process.env.NODE_ENV = antes;
+    }
+  });
+
+  it("com NODE_ENV de produção: recusa", async () => {
+    const antes = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      await expect(exigirBancoDaSemente(db)).rejects.toThrow("Semente de dados fictícios não roda em produção.");
     } finally {
       process.env.NODE_ENV = antes;
     }

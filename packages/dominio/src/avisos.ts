@@ -12,6 +12,7 @@
 import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
+import { CIENCIA_MAXIMO, CIENCIA_MINIMO, comoSaiDoAviso, destinoDoAviso, MINUTOS_PARA_DESFAZER } from "./central-de-alertas-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS, NOME_DO_CARGO, pode, type Cargo } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
@@ -103,6 +104,16 @@ async function recusarSemEntrada(db: Banco, ator: Ator | null, acao: string) {
 }
 
 /**
+ * Qualquer pessoa que entrou (com o segundo fator, se o cargo pede). Sem isso: recusa na auditoria e erro.
+ * Para as telas de todos os cargos (central de alertas, busca geral).
+ */
+export async function exigirQuemEntrou(db: Banco, ator: Ator | null, acao: string): Promise<Ator> {
+  await recusarSemEntrada(db, ator, acao);
+  exigirEntrada(ator);
+  return ator;
+}
+
+/**
  * Entrega à pessoa os avisos que valem para ela AGORA. Pode rodar muitas vezes ao mesmo
  * tempo: cada pessoa recebe cada aviso uma vez só.
  *
@@ -111,7 +122,7 @@ async function recusarSemEntrada(db: Banco, ator: Ator | null, acao: string) {
  * veja turnos.ts). Fora disso não recebe aviso operacional nem comunicado "só
  * neste turno". Comunicado "até confirmar" chega a quem já tinha o cargo quando ele foi enviado.
  */
-async function entregar(db: Banco, ator: Ator & { cargoAtivo: string; unidadeId: number }) {
+export async function entregarAvisos(db: Banco, ator: Ator & { cargoAtivo: string; unidadeId: number }) {
   if (!ator.sessaoId) return; // estação da cozinha: avisos na tela de produção (E14)
   await sql`
     WITH turno AS (
@@ -165,7 +176,7 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
   if (!pagina.success) throw new ErroDeRegra("dados_invalidos", "Página inválida.");
   const antesDe = pagina.data.antesDe;
   const quem = { ...ator, cargoAtivo: ator.cargoAtivo, unidadeId: ator.unidadeId };
-  if (antesDe === undefined) await entregar(db, quem);
+  if (antesDe === undefined) await entregarAvisos(db, quem);
   const linhas = await db
     .selectFrom("aviso_destino as d")
     .innerJoin("aviso as a", "a.id", "d.aviso_id")
@@ -179,7 +190,8 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
       "a.natureza",
       "autor.nome as autorNome",
       "d.visto_em as vistoEm",
-      "d.resolvido_em as resolvidoEm",
+      sql<Date | null>`${RESOLVIDO_EM}`.as("resolvidoEm"),
+      sql<string | null>`a.dados->>'area'`.as("area"),
     ])
     .where("d.usuario_id", "=", ator.usuarioId)
     .where("a.unidade_id", "=", quem.unidadeId)
@@ -198,11 +210,26 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
     .orderBy("a.id", "desc")
     .limit(50)
     .execute();
-  return linhas.map((l) => ({
-    ...l,
-    situacao: l.resolvidoEm ? "resolvido" : l.vistoEm ? "visto" : "novo",
-  }));
+  // A mesma regra da central de alertas (decisão 0042, parte 3): só o aviso cuja tela de destino o cargo
+  // abre. Assim o número do sino, o bipe e o "Precisa de você" batem com a central.
+  return linhas
+    .filter((l) => destinoDoAviso(quem.cargoAtivo, l.tipo, l.natureza, { area: l.area ?? undefined }).visivel)
+    .map(({ area: _area, ...l }) => ({
+      ...l,
+      situacao: l.resolvidoEm ? "resolvido" : l.vistoEm ? "visto" : "novo",
+    }));
 }
+
+/**
+ * Quando a pessoa resolveu o aviso, hoje (ou nulo): a última linha dela em aviso_resolucao ("Resolver" ou
+ * "Desfazer" da central de alertas, migração 0057); sem linha, a data de aviso_destino (resolvido antes da
+ * central). Usa o apelido `d` para aviso_destino.
+ */
+export const RESOLVIDO_EM = sql`(CASE
+  WHEN EXISTS (SELECT 1 FROM aviso_resolucao r WHERE r.aviso_id = d.aviso_id AND r.usuario_id = d.usuario_id)
+  THEN (SELECT CASE WHEN r.resolvido THEN r.em END FROM aviso_resolucao r
+        WHERE r.aviso_id = d.aviso_id AND r.usuario_id = d.usuario_id ORDER BY r.id DESC LIMIT 1)
+  ELSE d.resolvido_em END)`;
 
 /** Compatível com a E03 (lançador e testes antigos): a mesma caixa de avisos. */
 export const avisosDoCargo = (db: Banco, ator: Ator | null) => caixaDeAvisos(db, ator);
@@ -235,32 +262,120 @@ export async function marcarVistos(db: Banco, ator: Ator | null, dados: unknown)
   return Number(r.numUpdatedRows);
 }
 
+/** O aviso que chegou à pessoa, no cargo ativo, travado para a mudança (ou nada: "não encontrado"). */
+async function avisoDaPessoa(trx: Banco, ator: Ator, avisoId: number) {
+  if (!ator.cargoAtivo || !ator.unidadeId) return undefined;
+  const linha = (
+    await sql<{ tipo: string; natureza: string; dados: Record<string, unknown> | null; expira_em: Date | null; resolvido_em: Date | null; agora: Date }>`
+      SELECT a.tipo, a.natureza, a.dados, a.expira_em, ${RESOLVIDO_EM} AS resolvido_em, clock_timestamp() AS agora
+      FROM aviso_destino d JOIN aviso a ON a.id = d.aviso_id
+      WHERE d.usuario_id = ${ator.usuarioId} AND d.aviso_id = ${String(avisoId)}
+        AND a.unidade_id = ${ator.unidadeId} AND ${ator.cargoAtivo} = ANY (a.para_cargos)
+      FOR UPDATE OF d`.execute(trx)
+  ).rows[0];
+  // Quem não vê o alerta na central (não abre a tela de destino) também não mexe nele pela API.
+  if (!linha || !destinoDoAviso(ator.cargoAtivo, linha.tipo, linha.natureza, linha.dados ?? {}).visivel) return undefined;
+  return linha;
+}
+
 /**
  * Resolve um aviso da pessoa (no comunicado: "Li e entendi"). Repetir não muda nada.
  * Aviso que não é dela: "não encontrado", sem dizer se existe.
+ * Alerta de dinheiro ou de autorização (decisão 0042, parte 3) não sai à mão: só quando a ação é feita
+ * (conferir, recontar, responder) ou, sem ação no sistema, quando o alerta vence.
+ * Grava quem e quando (aviso_resolucao) e, na primeira vez, a data em aviso_destino.
  */
 export async function resolverAviso(db: Banco, ator: Ator | null, avisoId: number): Promise<void> {
   await recusarSemEntrada(db, ator, "avisos.resolver");
   exigirEntrada(ator);
-  const linha =
-    ator.cargoAtivo && ator.unidadeId
-      ? await db
-          .selectFrom("aviso_destino")
-          .select(["resolvido_em"])
-          .where("usuario_id", "=", ator.usuarioId)
-          .where("aviso_id", "=", String(avisoId))
-          .where("aviso_id", "in", doCargoAtivo(db, ator.cargoAtivo, ator.unidadeId))
-          .executeTakeFirst()
-      : undefined;
-  if (!linha) throw new ErroDeRegra("nao_encontrado", "Aviso não encontrado.");
-  if (linha.resolvido_em) return;
-  await db
-    .updateTable("aviso_destino")
-    .set({ visto_em: sql<Date>`coalesce(visto_em, now())`, resolvido_em: sql<Date>`now()` })
-    .where("usuario_id", "=", ator.usuarioId)
-    .where("aviso_id", "=", String(avisoId))
-    .where("resolvido_em", "is", null)
-    .execute();
+  await db.transaction().execute(async (trx) => {
+    const linha = await avisoDaPessoa(trx, ator, avisoId);
+    if (!linha) throw new ErroDeRegra("nao_encontrado", "Aviso não encontrado.");
+    const como = comoSaiDoAviso(linha.tipo, linha.natureza);
+    if (como === "acao" || como === "ciencia")
+      throw new ErroDeRegra(
+        "conflito",
+        como === "acao" ? "Este alerta só sai da lista quando a ação for feita (conferir, recontar ou responder)." : "Este alerta de dinheiro sai com \"Dar ciência\", com a justificativa.",
+      );
+    if (linha.resolvido_em) return;
+    await sql`INSERT INTO aviso_resolucao (aviso_id, usuario_id, resolvido) VALUES (${String(avisoId)}, ${ator.usuarioId}, true)`.execute(trx);
+    await sql`UPDATE aviso_destino SET visto_em = coalesce(visto_em, now()), resolvido_em = coalesce(resolvido_em, now())
+      WHERE usuario_id = ${ator.usuarioId} AND aviso_id = ${String(avisoId)} AND resolvido_em IS NULL`.execute(trx);
+  });
+}
+
+/**
+ * "Desfazer" logo depois de resolver (central de alertas, decisão 0042 parte 3): só o aviso simples que a
+ * própria pessoa resolveu há no máximo 10 minutos. Nada é apagado: entra uma linha nova (resolvido = false).
+ * Comunicado não desfaz (a leitura confirmada vale). Repetir não muda nada.
+ */
+export async function desfazerResolucao(db: Banco, ator: Ator | null, avisoId: number): Promise<void> {
+  await recusarSemEntrada(db, ator, "avisos.resolver");
+  exigirEntrada(ator);
+  await db.transaction().execute(async (trx) => {
+    const linha = await avisoDaPessoa(trx, ator, avisoId);
+    if (!linha) throw new ErroDeRegra("nao_encontrado", "Aviso não encontrado.");
+    if (comoSaiDoAviso(linha.tipo, linha.natureza) !== "mao") throw new ErroDeRegra("conflito", "Este aviso não pode ser desfeito.");
+    if (!linha.resolvido_em) return;
+    if (linha.agora.getTime() - linha.resolvido_em.getTime() > MINUTOS_PARA_DESFAZER * 60_000)
+      throw new ErroDeRegra("conflito", `Só dá para desfazer até ${MINUTOS_PARA_DESFAZER} minutos depois de resolver.`);
+    await sql`INSERT INTO aviso_resolucao (aviso_id, usuario_id, resolvido) VALUES (${String(avisoId)}, ${ator.usuarioId}, false)`.execute(trx);
+  });
+}
+
+const esquemaCiencia = z
+  .object({
+    justificativa: z
+      .string({ error: "Escreva a justificativa." })
+      // Quebra de linha (o campo é de várias linhas) vira espaço antes de validar e gravar.
+      .transform((v) => v.replace(/\r\n|\r|\n/g, " ").trim())
+      .pipe(
+        z
+          .string()
+          .refine((v) => [...v].length >= CIENCIA_MINIMO, `Justificativa: escreva pelo menos ${CIENCIA_MINIMO} letras.`)
+          .refine((v) => [...v].length <= CIENCIA_MAXIMO, `Justificativa: no máximo ${CIENCIA_MAXIMO} letras.`)
+          .refine((v) => !/\p{Cc}/u.test(v), "Justificativa com caractere inválido."),
+      ),
+  })
+  .strict();
+
+/**
+ * "Dar ciência" num alerta de dinheiro sem ação no sistema (diferença na recontagem de um envelope, na
+ * contagem surpresa e os padrões do vigia do caixa; decisão do coordenador, 07/12/2026, hipótese reversível):
+ * só quem tem `caixa.conferir`, com justificativa (10 a 500 letras; quebra de linha vira espaço), enquanto o
+ * alerta vale. `dados` pode ser uma função que lê o corpo da requisição: só é chamada depois da permissão. Uma ciência por
+ * alerta, para todos que o recebem; grava quem, quando e o texto, e vai para a auditoria. Não se desfaz.
+ * Repetir com o mesmo texto não muda nada.
+ */
+export async function darCiencia(db: Banco, ator: Ator | null, avisoId: number, dados: unknown | (() => Promise<unknown>)): Promise<void> {
+  // A permissão primeiro (a recusa fica na auditoria uma vez só); o corpo da requisição só é lido depois.
+  const quem = await exigir(db, ator, "caixa.conferir", { tipo: "aviso", id: avisoId });
+  const corpo = typeof dados === "function" ? await (dados as () => Promise<unknown>)() : dados;
+  const p = esquemaCiencia.safeParse(corpo ?? {});
+  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
+  const justificativa = p.data.justificativa;
+  await db.transaction().execute(async (trx) => {
+    const linha = await avisoDaPessoa(trx, quem, avisoId);
+    if (!linha) throw new ErroDeRegra("nao_encontrado", "Aviso não encontrado.");
+    if (comoSaiDoAviso(linha.tipo, linha.natureza) !== "ciencia") throw new ErroDeRegra("conflito", "Este alerta não pede ciência.");
+    await sql`SELECT 1 FROM aviso WHERE id = ${String(avisoId)} FOR NO KEY UPDATE`.execute(trx); // duas ciências ao mesmo tempo viram uma só
+    const ja = (await sql<{ por: number; justificativa: string }>`SELECT por, justificativa FROM aviso_ciencia WHERE aviso_id = ${String(avisoId)}`.execute(trx)).rows[0];
+    if (ja) {
+      if (ja.por === quem.usuarioId && ja.justificativa === justificativa) return; // toque duplo
+      throw new ErroDeRegra("conflito", "Este alerta já tem ciência.");
+    }
+    if (linha.expira_em && linha.expira_em <= linha.agora) throw new ErroDeRegra("conflito", "Este alerta venceu sem ciência.");
+    await sql`INSERT INTO aviso_ciencia (aviso_id, por, justificativa) VALUES (${String(avisoId)}, ${quem.usuarioId}, ${justificativa})`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "caixa.conferir",
+      resultado: "permitido",
+      alvoTipo: "aviso",
+      alvoId: String(avisoId),
+      detalhes: { ciencia: true, tipo: linha.tipo, justificativa },
+      ip: quem.ip,
+    });
+  });
 }
 
 // ---------- comunicados da gerência ----------

@@ -1,0 +1,186 @@
+/**
+ * Busca geral da gestão (decisão 0042, layout novo, parte 3): uma caixa que acha telas, produtos, fichas
+ * técnicas, pedidos, pessoas e ações. Roda no servidor, com a permissão conferida por grupo de resultado:
+ * - telas: só as do menu do cargo (o agrupado ou o do aplicativo de função), as mesmas que ele abre;
+ * - produtos e fichas técnicas: `cadastros.ver` (a ação das telas Produtos e Fichas técnicas);
+ * - pedidos e comandas por número ou mesa: a mesma regra do Histórico (`buscarPedidos`): quem vê todos vê a
+ *   loja, o supervisor só o salão, o atendente só os que atendeu;
+ * - pessoas: `usuarios.ver` (a tela Funcionários), só gente com cargo na unidade;
+ * - ações: só as que já existem numa tela e que o cargo pode fazer.
+ * Nenhum resultado leva valor em dinheiro, custo, login ou dado de acesso. Termo de 1 a 60 letras (com 1
+ * letra, só telas e ações), até 5 por grupo e 25 no total, e até 60 buscas por minuto por pessoa.
+ */
+import { z } from "zod";
+import { sql, type Banco } from "@erp/banco";
+import { APLICATIVOS, itensVisiveis } from "./aplicativos";
+import { exigirQuemEntrou } from "./avisos";
+import {
+  acoesDaBuscaDoCargo,
+  BUSCAS_POR_MINUTO,
+  combinaComBusca,
+  MAXIMO_DE_RESULTADOS,
+  NOME_DO_GRUPO_DA_BUSCA,
+  normalizarBusca,
+  numerosDaBusca,
+  POR_GRUPO,
+  TERMO_MAXIMO,
+  TERMO_MINIMO_NO_BANCO,
+  type GrupoDaBusca,
+  type RespostaDaBusca,
+  type ResultadoDaBusca,
+} from "./busca-geral-comum";
+import { ErroDeRegra } from "./erros";
+import { limitarRequisicoes } from "./mesa-qr";
+import { ITENS_DO_MENU_AGRUPADO, podeVerItemDoMenu, usaMenuAgrupado } from "./menu-da-gestao";
+import { NOME_DA_SITUACAO_DO_HISTORICO, NOME_DO_CANAL_DO_HISTORICO, type PedidoDoHistorico } from "./pedidos-comum";
+import { buscarPedidos } from "./pedidos-historico";
+import { NOME_DO_CARGO, pode, type Cargo } from "./permissoes";
+import type { Ator } from "./sessao";
+
+export * from "./busca-geral-comum";
+
+const esquema = z
+  .object({
+    q: z
+      .string({ error: "Digite o que procura." })
+      .transform((v) => v.replace(/\p{Cc}/gu, " ").trim())
+      .pipe(z.string().min(1, "Digite o que procura.").max(TERMO_MAXIMO, `Digite até ${TERMO_MAXIMO} letras.`)),
+  })
+  .strict();
+
+/** Sem acento e minúsculo, no banco (sem a extensão unaccent): o mesmo que `normalizarBusca`. */
+const semAcento = (coluna: ReturnType<typeof sql>) => sql`translate(lower(${coluna}), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn')`;
+/** Cada palavra do termo aparece na coluna (LIKE sem curinga do usuário). */
+function todasAsPalavras(coluna: ReturnType<typeof sql>, termo: string) {
+  const palavras = normalizarBusca(termo).split(" ").filter(Boolean).slice(0, 6);
+  return sql.join(
+    palavras.map((p) => sql`${semAcento(coluna)} LIKE ${`%${p.replace(/[\\%_]/g, (c) => `\\${c}`)}%`}`),
+    sql` AND `,
+  );
+}
+
+/**
+ * Telas do menu do cargo, as mesmas que ele vê no menu (o agrupado, ou o do aplicativo de função: atendente,
+ * caixa, cozinha, motoboy), sem repetir endereço. O nome do aplicativo vai no detalhe e também é procurado
+ * (a cozinheira acha "Produção" e vê a Visão geral).
+ */
+export function telasDoCargo(cargo: string): ResultadoDaBusca[] {
+  if (usaMenuAgrupado(cargo))
+    return ITENS_DO_MENU_AGRUPADO.filter((i) => podeVerItemDoMenu(cargo, i)).map((i) => ({ chave: `tela:${i.caminho}`, titulo: i.texto, detalhe: null, caminho: i.caminho, icone: i.icone }));
+  const vistos = new Set<string>();
+  return APLICATIVOS.flatMap((a) =>
+    itensVisiveis(a, cargo)
+      .filter((i) => !vistos.has(i.caminho) && vistos.add(i.caminho))
+      .map((i) => ({ chave: `tela:${i.caminho}`, titulo: i.texto, detalhe: a.nome, caminho: i.caminho, icone: i.icone })),
+  );
+}
+
+async function produtos(db: Banco, termo: string): Promise<ResultadoDaBusca[]> {
+  const r = await sql<{ id: number; nome: string; categoria: string; ativo: boolean }>`
+    SELECT p.id, p.nome, c.nome AS categoria, p.ativo AND c.ativo AS ativo FROM produto p JOIN categoria c ON c.id = p.categoria_id
+    WHERE ${todasAsPalavras(sql`p.nome`, termo)}
+    ORDER BY (p.ativo AND c.ativo) DESC, length(p.nome), p.nome LIMIT ${POR_GRUPO}`.execute(db);
+  return r.rows.map((x) => ({
+    chave: `produto:${x.id}`,
+    titulo: x.nome,
+    detalhe: x.ativo ? x.categoria : `${x.categoria} · desativado`,
+    caminho: "/cadastros/produtos",
+    icone: "xicara",
+  }));
+}
+
+async function fichas(db: Banco, termo: string): Promise<ResultadoDaBusca[]> {
+  const nome = sql`CASE f.tipo WHEN 'produto' THEN p.nome WHEN 'tamanho' THEN pt.nome || ' ' || t.nome WHEN 'adicional' THEN ad.nome ELSE f.nome END`;
+  const r = await sql<{ id: number; nome: string; tipo: string }>`
+    SELECT f.id, ${nome} AS nome, f.tipo FROM ficha f
+    LEFT JOIN produto p ON p.id = f.produto_id
+    LEFT JOIN produto_tamanho t ON t.id = f.tamanho_id LEFT JOIN produto pt ON pt.id = t.produto_id
+    LEFT JOIN adicional ad ON ad.id = f.adicional_id
+    WHERE f.ativo AND ${todasAsPalavras(nome, termo)}
+    ORDER BY length(${nome}), ${nome} LIMIT ${POR_GRUPO}`.execute(db);
+  const TIPO: Record<string, string> = { produto: "Ficha do produto", tamanho: "Ficha do tamanho", adicional: "Ficha do adicional", preparo: "Preparo" };
+  return r.rows.map((x) => ({ chave: `ficha:${x.id}`, titulo: x.nome, detalhe: TIPO[x.tipo] ?? null, caminho: `/cadastros/fichas/${x.id}`, icone: "receita" }));
+}
+
+async function pessoas(db: Banco, unidadeId: number, termo: string): Promise<ResultadoDaBusca[]> {
+  const r = await sql<{ id: number; nome: string; cargos: string[] }>`
+    SELECT u.id, u.nome, array_agg(DISTINCT up.perfil_codigo ORDER BY up.perfil_codigo) AS cargos
+    FROM usuario u JOIN usuario_perfil up ON up.usuario_id = u.id AND up.unidade_id = ${unidadeId} AND up.removido_em IS NULL
+    WHERE u.ativo AND ${todasAsPalavras(sql`u.nome`, termo)}
+    GROUP BY u.id, u.nome ORDER BY u.nome LIMIT ${POR_GRUPO}`.execute(db);
+  return r.rows.map((x) => ({
+    chave: `pessoa:${x.id}`,
+    titulo: x.nome,
+    detalhe: x.cargos.map((c) => NOME_DO_CARGO[c as Cargo] ?? c).join(", "),
+    caminho: "/funcionarios",
+    icone: "pessoas",
+  }));
+}
+
+/** Pedidos por número (qualquer dia) ou por mesa (hoje), com a regra do Histórico. Sem valor. */
+async function pedidos(db: Banco, ator: Ator, termo: string): Promise<ResultadoDaBusca[]> {
+  const n = numerosDaBusca(termo);
+  if (n.pedido === null && n.mesa === null) return [];
+  const achados = new Map<number, PedidoDoHistorico>();
+  try {
+    if (n.pedido !== null) for (const p of (await buscarPedidos(db, ator, { numero: n.pedido })).pedidos) achados.set(p.id, p);
+    if (n.mesa !== null) for (const p of (await buscarPedidos(db, ator, { mesa: n.mesa })).pedidos) achados.set(p.id, p);
+  } catch (e) {
+    if (e instanceof ErroDeRegra && e.codigo === "dados_invalidos") return [];
+    throw e;
+  }
+  return [...achados.values()].slice(0, POR_GRUPO).map((p) => ({
+    chave: `pedido:${p.id}`,
+    titulo: `Pedido ${p.id}`,
+    detalhe: `${p.rotulo} · ${NOME_DO_CANAL_DO_HISTORICO[p.canal]} · ${NOME_DA_SITUACAO_DO_HISTORICO[p.situacao]}`,
+    caminho: `/historico/${p.id}`,
+    icone: "recibo",
+  }));
+}
+
+/**
+ * Busca de quem está vendo, no cargo ativo. Qualquer pessoa que entrou; cada grupo só com a permissão dele.
+ * `dados`: { q: "termo" }.
+ */
+export async function buscarNaGestao(db: Banco, ator: Ator | null, dados: unknown): Promise<RespostaDaBusca> {
+  const quem = await exigirQuemEntrou(db, ator, "busca.geral");
+  const p = esquema.safeParse(dados ?? {});
+  if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
+  const termo = p.data.q;
+  await limitarRequisicoes(db, [{ chave: `busca:${quem.usuarioId}`, maximo: BUSCAS_POR_MINUTO }]);
+  const cargo = quem.cargoAtivo;
+  if (!cargo) return { termo, grupos: [] };
+  const noBanco = normalizarBusca(termo).length >= TERMO_MINIMO_NO_BANCO || /^\d+$/.test(termo);
+  const verCadastros = noBanco && pode(cargo, "cadastros.ver");
+  const verPedidos = noBanco && (pode(cargo, "pedidos.ver_todos") || pode(cargo, "pedidos.ver_proprios")) && !!quem.unidadeId;
+  const verPessoas = noBanco && pode(cargo, "usuarios.ver") && !!quem.unidadeId;
+
+  const [prod, fich, ped, pess] = await Promise.all([
+    verCadastros ? produtos(db, termo) : [],
+    verCadastros ? fichas(db, termo) : [],
+    verPedidos ? pedidos(db, quem, termo) : [],
+    verPessoas ? pessoas(db, quem.unidadeId!, termo) : [],
+  ]);
+  const porGrupo: Record<GrupoDaBusca, ResultadoDaBusca[]> = {
+    telas: telasDoCargo(cargo)
+      .filter((t) => combinaComBusca(`${t.titulo} ${t.detalhe ?? ""}`, termo))
+      .slice(0, POR_GRUPO),
+    produtos: prod,
+    fichas: fich,
+    pedidos: ped,
+    pessoas: pess,
+    acoes: acoesDaBuscaDoCargo(cargo)
+      .filter((a) => combinaComBusca(`${a.texto} ${a.palavras}`, termo))
+      .slice(0, POR_GRUPO)
+      .map((a) => ({ chave: `acao:${a.texto}`, titulo: a.texto, detalhe: null, caminho: a.caminho, icone: a.icone })),
+  };
+  let restam = MAXIMO_DE_RESULTADOS;
+  const grupos: RespostaDaBusca["grupos"] = [];
+  // Ordem da tela aprovada: o que se procura mais (produtos e pedidos) antes das telas e das ações.
+  for (const codigo of ["produtos", "fichas", "pedidos", "pessoas", "telas", "acoes"] as const) {
+    const itens = porGrupo[codigo].slice(0, restam);
+    restam -= itens.length;
+    if (itens.length) grupos.push({ codigo, nome: NOME_DO_GRUPO_DA_BUSCA[codigo], itens });
+  }
+  return { termo, grupos };
+}

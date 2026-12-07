@@ -70,7 +70,7 @@ describe("menu agrupado (decisão 0042)", () => {
     expect(nomes("supervisor")).toEqual([
       "Hoje",
       "Autorizações",
-      "Todos os avisos",
+      "Alertas",
       "Histórico de pedidos",
       "Mesas",
       "Novo pedido",
