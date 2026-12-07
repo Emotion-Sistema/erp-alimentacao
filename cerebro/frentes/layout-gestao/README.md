@@ -38,3 +38,8 @@ O fluxo é o seguinte:
   3. Em Resolvidos, cada cartão mostra quem resolveu e quando; nada é apagado.
   4. O número da aba Todos conta só os alertas em aberto, para bater com o "5 em aberto".
   5. Só o primeiro cartão tem o botão laranja, como na prévia.
+- **`hoje-computador-escuro-v1.webp`:** a tela Hoje no modo escuro, com as cores da marca. **Aprovada, com 2 ajustes:**
+  1. O item ativo do menu ("Hoje") usa um fundo marrom suave, e não um laranja forte, para manter um só destaque laranja por tela.
+  2. Os selos (Urgente, Atenção, Aberto) e o texto de apoio passam na conferência de contraste (WCAG AA) nos dois modos.
+
+**Todas as telas estão revisadas (07/12/2026).** Próximo passo: a decisão nova que atualiza a 0028 e a construção em partes, começando pela tela Hoje.
