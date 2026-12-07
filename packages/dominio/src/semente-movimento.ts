@@ -4,11 +4,44 @@
  * caixa para conferir (com o envelope para recontar), um caixa aberto e um item do estoque abaixo do
  * mínimo. Nada de dado real. Nunca roda em produção nem nos testes automáticos (que usam só `semear`).
  * Pode rodar de novo: o que já existe não é criado outra vez.
+ *
+ * Os pedidos de exemplo ficam entregues e SEM fechar (sem pagamento inventado): pedido só fecha com Pago e
+ * Entregue, e só o caixa marca Pago. Eles aparecem como contas abertas no caixa de desenvolvimento.
+ *
+ * Trava de segurança (além do NODE_ENV): só roda em banco de teste (nome terminado em `_teste`) ou de
+ * desenvolvimento (`erp` ou terminado em `_dev`) que só tenha os usuários fictícios da semente. O banco da
+ * homologação e o de produção também se chamam `erp`, mas têm gente de verdade: ali é recusado.
  */
 import { randomBytes } from "node:crypto";
 import { sql, type Banco } from "@erp/banco";
 // Pelo índice do pacote: os módulos do caixa se importam entre si numa ordem certa.
-import { abrirCaixa, criarTerminal, definirLinhas, fecharCaixa, hashToken, registrarEntrada, situacaoDoCaixa, type Ator } from "./index";
+import { abrirCaixa, CARGOS, criarTerminal, definirLinhas, fecharCaixa, hashToken, registrarEntrada, situacaoDoCaixa, type Ator } from "./index";
+
+/** Logins dos usuários fictícios da semente (um por cargo: o código com "_" trocado por "."). */
+export const LOGINS_DA_SEMENTE: readonly string[] = CARGOS.map((c) => c.replace("_", "."));
+
+/**
+ * O banco aceita o movimento de exemplo? Banco de teste (`..._teste`, apagado a cada execução): sim. Banco de
+ * desenvolvimento (`erp` ou `..._dev`): só se todos os usuários forem os da semente. Qualquer outro: não.
+ */
+export function bancoAceitaMovimentoDeExemplo(nomeDoBanco: string, usuariosDeFora: number): { ok: boolean; motivo: string } {
+  if (/^[a-z0-9_]+_teste$/.test(nomeDoBanco)) return { ok: true, motivo: "banco de teste" };
+  if (nomeDoBanco !== "erp" && !/^[a-z0-9_]+_dev$/.test(nomeDoBanco))
+    return { ok: false, motivo: `o banco "${nomeDoBanco}" não é de desenvolvimento (use erp, ..._dev ou ..._teste)` };
+  if (usuariosDeFora > 0) return { ok: false, motivo: `o banco "${nomeDoBanco}" tem ${usuariosDeFora} usuário(s) que não são da semente (pode ser a homologação ou a produção)` };
+  return { ok: true, motivo: "banco de desenvolvimento só com a semente" };
+}
+
+/** Confere no banco de verdade (nome e usuários) e recusa com o motivo. */
+export async function exigirBancoDeExemplo(db: Banco): Promise<void> {
+  if (process.env.NODE_ENV === "production") throw new Error("Movimento de exemplo não roda em produção.");
+  const r = (
+    await sql<{ nome: string; de_fora: number }>`
+      SELECT current_database() AS nome, (SELECT count(*)::int FROM usuario WHERE NOT (login = ANY(${[...LOGINS_DA_SEMENTE]}::text[]))) AS de_fora`.execute(db)
+  ).rows[0]!;
+  const c = bancoAceitaMovimentoDeExemplo(r.nome, r.de_fora);
+  if (!c.ok) throw new Error(`Movimento de exemplo recusado: ${c.motivo}.`);
+}
 
 /** Quem "fez" o movimento de exemplo: o usuário fictício do cargo, agindo com ele. */
 async function atorFicticio(db: Banco, cargo: string): Promise<Ator> {
@@ -44,7 +77,7 @@ function* numeros(semente: number) {
 }
 
 export async function semearMovimentoDeExemplo(db: Banco): Promise<void> {
-  if (process.env.NODE_ENV === "production") throw new Error("Movimento de exemplo não roda em produção.");
+  await exigirBancoDeExemplo(db);
   const admin = await atorFicticio(db, "administrador");
   const unidadeId = admin.unidadeId!;
   const ja = await sql`SELECT 1 FROM pedido WHERE unidade_id = ${unidadeId} AND nome = 'Cliente exemplo'
@@ -61,12 +94,15 @@ async function vendasDeExemplo(db: Banco, admin: Ator, unidadeId: number) {
       SELECT id, preco_centavos AS preco, tipo_producao_id AS tipo FROM produto WHERE ativo AND NOT combo ORDER BY id`.execute(db)
   ).rows;
   if (!produtos.length) return;
-  const estacao = (
-    await sql<{ id: number }>`INSERT INTO estacao (unidade_id, nome, token_hash, criada_por)
-      VALUES (${unidadeId}, 'Tablet de exemplo', ${hashToken(randomBytes(32).toString("base64url"))}, ${admin.usuarioId})
-      ON CONFLICT DO NOTHING RETURNING id`.execute(db)
-  ).rows[0]?.id ?? (await sql<{ id: number }>`SELECT id FROM estacao WHERE unidade_id = ${unidadeId} AND revogada_em IS NULL ORDER BY id LIMIT 1`.execute(db)).rows[0]!.id;
+  // Um tablet só: o de exemplo que já existe é reaproveitado (o token nunca é usado; ninguém entra nele).
+  const estacao =
+    (await sql<{ id: number }>`SELECT id FROM estacao WHERE unidade_id = ${unidadeId} AND nome = 'Tablet de exemplo' AND revogada_em IS NULL`.execute(db)).rows[0]?.id ??
+    (
+      await sql<{ id: number }>`INSERT INTO estacao (unidade_id, nome, token_hash, criada_por)
+        VALUES (${unidadeId}, 'Tablet de exemplo', ${hashToken(randomBytes(32).toString("base64url"))}, ${admin.usuarioId}) RETURNING id`.execute(db)
+    ).rows[0]!.id;
   const cozinheira = (await atorFicticio(db, "cozinheira")).usuarioId;
+  const atendente = (await atorFicticio(db, "atendente")).usuarioId;
   const agora = (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
   // Movimento por hora: pouco de manhã, pico no almoço, outro à noite.
   const porHora: Record<number, number> = { 9: 3, 10: 4, 11: 7, 12: 12, 13: 10, 14: 5, 15: 3, 16: 3, 17: 4, 18: 6, 19: 8, 20: 7, 21: 4 };
@@ -82,9 +118,9 @@ async function vendasDeExemplo(db: Banco, admin: Ator, unidadeId: number) {
           q: 1 + Math.floor(sorte.next().value! * 2),
         }));
         const preparoMin = 6 + Math.floor(sorte.next().value! * 14);
-        // Os dois últimos de hoje ficam na cozinha (fila de agora); os outros já saíram prontos e fechados.
+        // Os dos últimos 20 minutos ficam na cozinha (fila de agora); os outros já saíram prontos e entregues.
         const naCozinha = dias === 0 && agora.getTime() - em.getTime() < 20 * 60_000;
-        await venda(db, { unidadeId, autor: admin.usuarioId, em, itens, preparoMin, estacao, cozinheira, naCozinha });
+        await venda(db, { unidadeId, autor: admin.usuarioId, em, itens, preparoMin, estacao, cozinheira, atendente, naCozinha });
       }
     }
   }
@@ -92,7 +128,7 @@ async function vendasDeExemplo(db: Banco, admin: Ator, unidadeId: number) {
 
 async function venda(
   db: Banco,
-  v: { unidadeId: number; autor: number; em: Date; itens: { p: { id: number; preco: number; tipo: number | null }; q: number }[]; preparoMin: number; estacao: number; cozinheira: number; naCozinha: boolean },
+  v: { unidadeId: number; autor: number; em: Date; itens: { p: { id: number; preco: number; tipo: number | null }; q: number }[]; preparoMin: number; estacao: number; cozinheira: number; atendente: number; naCozinha: boolean },
 ) {
   await db.transaction().execute(async (trx) => {
     const pedido = (
@@ -124,7 +160,8 @@ async function venda(
     const pronto = new Date(v.em.getTime() + v.preparoMin * 60_000);
     for (const ti of ticketItens)
       await sql`INSERT INTO producao_item_evento (ticket_item_id, situacao, por, estacao_id, em) VALUES (${ti}, 'pronto', ${v.cozinheira}, ${v.estacao}, ${pronto})`.execute(trx);
-    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por, em) VALUES (${pedido}, 'fechado', ${v.autor}, ${new Date(pronto.getTime() + 30 * 60_000)})`.execute(trx);
+    // Entregue pelo atendente; NÃO fecha: sem pagamento, o pedido fica aberto (só o caixa marca Pago).
+    await sql`INSERT INTO pedido_rodada_entregue (rodada_id, por, em) VALUES (${rodada}, ${v.atendente}, ${new Date(pronto.getTime() + 2 * 60_000)})`.execute(trx);
   });
 }
 

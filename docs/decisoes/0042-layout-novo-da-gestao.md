@@ -158,6 +158,7 @@ servidor e chama o domínio.
 | Tempo médio de preparo, "À venda X de Y", Cozinha agora | `producao.ver` | Tela Produção (o que está à venda é o `painelDeVenda`, RC-09). |
 | Caixas abertos | `caixa.fechamentos_ver` | Seção "Caixas abertos agora" dos Fechamentos. |
 | Quem está trabalhando | `usuarios.ver` | Funcionários. |
+| Autorização no "Precisa de você", com o valor (ex.: "Sangria de R$ 20,00") | `caixa.autorizar` | Autorizações: quem aprova precisa ver o valor e já o vê lá. |
 | A tela inteira | menu agrupado (sócios, administrador, gerente, supervisor) | Os outros cargos são recusados (auditoria `painel.hoje`). |
 
 1. **Vendas** = o valor dos itens enviados para a produção no período, pelo preço aplicado no envio (as
@@ -192,12 +193,24 @@ servidor e chama o domínio.
 8. **Dados fictícios:** `pnpm banco:semente` (`semente-cli.ts`) cria, só no desenvolvimento, vendas de hoje e
    do mesmo dia da semana passada com tempos de preparo, um fechamento para conferir com o envelope, um
    caixa aberto e o queijo abaixo do mínimo (`semente-movimento.ts`). Os testes automáticos usam só `semear`.
+   Os pedidos de exemplo ficam entregues e **sem fechar** (sem pagamento inventado; só o caixa marca Pago).
+   **Trava:** além do `NODE_ENV`, o movimento só roda em banco `..._teste` ou em banco de desenvolvimento
+   (`erp` ou `..._dev`) que tenha apenas os usuários fictícios da semente. A homologação e a produção também
+   usam o banco `erp`, mas têm gente de verdade: ali o comando avisa e não cria nada.
+9. **Desempenho:** as somas do período (totais e gráfico) saem numa consulta só, com os cancelamentos somados
+   uma vez por item; os blocos são lidos ao mesmo tempo; índice parcial novo (migração 0056).
 
 ### Critério de aceite e evidência (parte 2)
+- **O supervisor não vê valores de vendas nem de caixa; vê só o valor da autorização que ele mesmo pode
+  aprovar** (a mesma linha que ele vê em Autorizações).
 - `packages/dominio/testes/painel-hoje.teste.ts` (PostgreSQL real): somas e comparação nos 4 períodos,
   pedido e item cancelados fora, fuso de São Paulo (virada do dia e hora da venda), período sem venda,
   caminho real (abrir, lançar, enviar, Pronto), pendências por cargo, o gerente sem o Mês (recusa na
-  auditoria), o supervisor sem dinheiro nenhum e os cargos de função recusados.
+  auditoria), o supervisor (numa loja com vendas, fechamento com falta, caixa aberto e autorização
+  pendente) recebendo como único "R$" o da autorização que ele aprova, e os cargos de função recusados.
+- `packages/dominio/testes/semente-movimento.teste.ts`: a trava do movimento de exemplo.
+- Migração 0056 (índice parcial `pedido_rodada (enviada_em) WHERE estado = 'enviada'`, usado pelas
+  somas do período) aplicada, revertida e aplicada de novo.
 - `packages/interface/testes/situacoes.teste.ts`: contraste das cores do gráfico nos dois modos.
 - Testes de tela `hoje.spec.ts` (sócio investidor, sócio gerente, gerente, supervisor, celular e caixa),
   `cascas.spec.ts`, `cargos.spec.ts`, `menu-agrupado.spec.ts`, `trilho.spec.ts`, `tela-cheia.spec.ts` e a

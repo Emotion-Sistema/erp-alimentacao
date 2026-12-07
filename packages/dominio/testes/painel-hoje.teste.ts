@@ -2,7 +2,8 @@
  * Tela Hoje (decisão 0042, parte 2), contra PostgreSQL real: somas e comparação com o período anterior
  * equivalente, pedido cancelado fora, fuso de São Paulo para o "hoje" e para a hora de cada venda,
  * período sem venda, pendências por cargo e o dinheiro só para quem tem a ação da matriz (o gerente,
- * que não é sócio, fica sem o faturamento do mês; o supervisor, sem dinheiro nenhum).
+ * que não é sócio, fica sem o faturamento do mês; o supervisor não vê valores de vendas nem de caixa,
+ * só o valor da autorização que ele mesmo pode aprovar).
  *
  * Cada teste usa uma loja própria (as vendas de outros arquivos de teste não entram nas somas). O
  * histórico (semana passada, virada do dia) é gravado direto no banco, como o envio grava; um teste
@@ -121,6 +122,33 @@ async function venda(u: number, em: string, itens: { centavos: number; qtd?: num
       VALUES (${c.item}, ${c.quantidade}, false, 'Cancelado no teste', ${ch()}, ${autor}, ${em}::timestamptz)`.execute(db);
   if (o.pedidoCancelado) await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${p}, 'cancelado', ${autor})`.execute(db);
   return p;
+}
+
+/** Só no teste: um caixa novo, com o caixa aberto num terminal novo da loja (fundo de R$ 100,00). */
+async function caixaAberto(u: number): Promise<Ator> {
+  const sg = na(socioGerente, u);
+  const login = `painel.cx.${sufixo}.${++n}`;
+  await criarUsuario(db, sg, { nome: `Caixa painel ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  const a = await atorDoCargo(db, "caixa", login);
+  const t = (await criarTerminal(db, sg, { nome: `Painel ${sufixo} ${n}` })).id;
+  await abrirCaixa(db, a, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, a)).checklist, chave: ch() });
+  return a;
+}
+
+/** Todos os textos com "R$" que a pessoa recebe, com o caminho de onde estão. */
+function textosComReais(v: unknown, onde = ""): { onde: string; texto: string }[] {
+  if (typeof v === "string") return /R\$/.test(v) ? [{ onde, texto: v }] : [];
+  if (Array.isArray(v)) return v.flatMap((x, k) => textosComReais(x, `${onde}[${k}]`));
+  if (v && typeof v === "object") return Object.entries(v).flatMap(([k, x]) => textosComReais(x, `${onde}.${k}`));
+  return [];
+}
+
+/** O único dinheiro que o supervisor recebe é o da autorização que ele mesmo pode aprovar. */
+function soDinheiroDaAutorizacao(p: PainelDeHoje) {
+  const reais = textosComReais(p);
+  const daAutorizacao = new Set(p.precisa.filter((x) => x.chave.startsWith("autorizacao-") && x.botao === "Aprovar").map((x) => x.texto));
+  expect(reais.length, "ele recebe a autorização com o valor").toBeGreaterThan(0);
+  for (const r of reais) expect(daAutorizacao.has(r.texto), `${r.onde}: ${r.texto}`).toBe(true);
 }
 
 const barra = (pn: PainelDeHoje, rotulo: string) => pn.grafico!.barras.find((b) => b.rotulo === rotulo);
@@ -291,11 +319,20 @@ describe("quem vê o quê (RC-12; decisões 0039, 0041 e 0042)", () => {
     expect(recusa.rows[0]!.n).toBeGreaterThan(0);
   });
 
-  it("o supervisor não vê dinheiro nenhum nem os caixas; vê pedidos do salão, cozinha, o que está à venda e a equipe", async () => {
+  it("o supervisor não vê valores de vendas nem de caixa; vê só o valor da autorização que ele mesmo pode aprovar", async () => {
     const u = await loja();
     await venda(u, new Date().toISOString(), [{ centavos: 1000 }]);
     await venda(u, new Date().toISOString(), [{ centavos: 1000 }], { canal: "delivery" });
+    // A loja tem dinheiro em todo lugar: um fechamento com falta, um caixa aberto e uma sangria esperando aprovação.
+    const fechou = await caixaAberto(u);
+    await fecharCaixa(db, fechou, { contado: { "5000": 1 }, deixado: {}, envelope: `S${Date.now().toString(36)}`.slice(-20), chave: ch() });
+    const aberto = await caixaAberto(u);
+    await pedirAutorizacao(db, aberto, { contexto: { operacao: "sangria", valorCentavos: 3500 }, chave: ch() });
     const p = await painelDeHoje(db, na(supervisor, u));
+    expect(p.precisa.find((x) => x.chave.startsWith("autorizacao-"))).toMatchObject({ botao: "Aprovar", texto: expect.stringContaining("Sangria de R$ 35,00") });
+    // Nada de vendas, tíquete, gráfico, caixas, fechamento ou envelope.
+    soDinheiroDaAutorizacao(p);
+    expect(p.precisa.some((x) => x.caminho === "/fechamentos-do-caixa" || x.caminho === "/cofre")).toBe(false);
     expect(p.periodos).toEqual(["hoje", "ontem", "7dias"]);
     expect(p.vendas).toBeNull();
     expect(p.grafico).toBeNull();
@@ -305,8 +342,6 @@ describe("quem vê o quê (RC-12; decisões 0039, 0041 e 0042)", () => {
     expect(p.aVenda).not.toBeNull();
     expect(p.cozinha).not.toBeNull();
     expect(p.equipe).not.toBeNull();
-    // Nenhum valor em reais em nada que ele recebe.
-    expect(JSON.stringify(p)).not.toMatch(/R\$/);
     expect((await erroDe(painelDeHoje(db, na(supervisor, u), { periodo: "mes" }))).codigo).toBe("sem_permissao");
   });
 
@@ -337,15 +372,7 @@ describe("Precisa de você: pendências reais, cada uma só para quem tem a aç�
   let caixa2: Ator;
   beforeAll(async () => {
     u = await loja();
-    const sg = na(socioGerente, u);
-    const novoCaixa = async () => {
-      const login = `painel.cx.${sufixo}.${++n}`;
-      await criarUsuario(db, sg, { nome: `Caixa painel ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
-      const a = await atorDoCargo(db, "caixa", login);
-      const t = (await criarTerminal(db, sg, { nome: `Painel ${sufixo} ${n}` })).id;
-      await abrirCaixa(db, a, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, a)).checklist, chave: ch() });
-      return a;
-    };
+    const novoCaixa = () => caixaAberto(u);
     // Caixa 1 fecha com R$ 50,00 a menos: fechamento para conferir e o envelope para recontar.
     const caixa1 = await novoCaixa();
     await fecharCaixa(db, caixa1, { contado: { "5000": 1 }, deixado: {}, envelope: `P${Date.now().toString(36)}`.slice(-20), chave: ch() });
@@ -386,6 +413,8 @@ describe("Precisa de você: pendências reais, cada uma só para quem tem a aç�
     expect(p.some((x) => x.caminho === "/fechamentos-do-caixa" || x.caminho === "/cofre" || x.caminho === "/estoque/compras")).toBe(false);
     expect(p.find((x) => x.chave.startsWith("autorizacao-"))).toMatchObject({ botao: "Aprovar" });
     expect(p.some((x) => x.texto === "Mesa 7 pediu a conta há 35 min")).toBe(true);
+    // A loja tem fechamento com falta e caixa aberto: o único "R$" que ele recebe é o da autorização.
+    soDinheiroDaAutorizacao(await painelDeHoje(db, na(supervisor, u)));
   });
 
   it("sócio investidor: vê a autorização, mas o botão é Ver (quem aprova é o supervisor ou a gerência)", async () => {

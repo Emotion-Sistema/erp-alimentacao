@@ -43,8 +43,20 @@ for (const caso of CASOS) {
     await expect(page.getByTestId("numero-a-venda")).toHaveText(/^\d+ de \d+$/);
     if (caso.dinheiro) await expect(page.getByTestId("numero-vendas")).toHaveText(/^R\$ [\d.]+,\d{2}$/);
     else {
+      // Supervisor: nenhum valor de vendas nem de caixa; o único "R$" possível é o da autorização que ele aprova.
       await expect(page.locator(".hoje-numeros")).not.toContainText("R$");
       await expect(numero(page, "pedidos")).toContainText("Pedidos do salão");
+      const foraDaAutorizacao = await page.locator(".casca__conteudo").evaluate((main) => {
+        const achados: string[] = [];
+        const andar = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+        for (let t = andar.nextNode(); t; t = andar.nextNode()) {
+          if (!/R\$/.test(t.textContent ?? "")) continue;
+          const linha = t.parentElement?.closest('.hoje-precisa__item[data-chave^="autorizacao-"]');
+          if (!linha || !linha.querySelector(".hoje-precisa__botao")?.textContent?.includes("Aprovar")) achados.push((t.textContent ?? "").trim());
+        }
+        return achados;
+      });
+      expect(foraDaAutorizacao).toEqual([]);
     }
     // Gráfico de vendas (dinheiro) com legenda e a tabela para leitor de tela.
     await expect(page.getByTestId("grafico-de-vendas")).toHaveCount(caso.dinheiro ? 1 : 0);

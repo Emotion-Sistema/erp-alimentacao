@@ -8,8 +8,16 @@ import { semearMovimentoDeExemplo } from "./semente-movimento";
 
 const db = process.env.DATABASE_URL ? criarBanco() : banco();
 await semear(db);
-await semearMovimentoDeExemplo(db);
+let comMovimento = false;
+try {
+  await semearMovimentoDeExemplo(db);
+  comMovimento = true;
+} catch (e) {
+  // Banco que não é só de desenvolvimento: não cria o movimento e avisa (o `pnpm dev` continua).
+  if (!(e instanceof Error) || !e.message.startsWith("Movimento de exemplo recusado")) throw e;
+  console.warn(e.message);
+}
 console.log(`dados fictícios prontos. Logins: um por cargo (ex.: administrador, gerente.geral, gerente, caixa). Senha: ${SENHA_DE_TESTE}`);
 console.log(`Cozinha: código pessoal ${CODIGO_DE_TESTE}. Sócios (dono e gerente.geral) e administrador configuram o segundo fator no primeiro acesso.`);
-console.log("Tela Hoje: vendas de exemplo de hoje e da semana passada, um fechamento para conferir, um caixa aberto e um item abaixo do mínimo.");
+if (comMovimento) console.log("Tela Hoje: vendas de exemplo de hoje e da semana passada, um fechamento para conferir, um caixa aberto e um item abaixo do mínimo.");
 await db.destroy();

@@ -32,6 +32,7 @@ import {
   periodosDoCargo,
   ticketMedio,
   type BarraDoPainel,
+  type NumeroComparado,
   type PainelDeHoje,
   type PendenciaDoPainel,
   type PeriodoDoPainel,
@@ -105,62 +106,69 @@ async function intervalos(db: Banco, unidadeId: number, periodo: PeriodoDoPainel
   return { fuso: x.fuso, de: x.de, ate: x.ate, antDe: x.ant_de, antAte: x.ant_ate, antAteGrafico: x.ant_ate_g, diaDe: x.dia_de, dowAnterior: x.dow, horaAgora: x.hora, dias: x.dias };
 }
 
-/** As duas séries (o período e o anterior) para as consultas; `grafico`: o anterior vai até o fim do gráfico. */
-const series = (i: Intervalos, grafico = false) =>
-  sql`(VALUES ('atual', ${i.de}::timestamptz, ${i.ate}::timestamptz), ('anterior', ${i.antDe}::timestamptz, ${grafico ? i.antAteGrafico : i.antAte}::timestamptz)) AS s(serie, de, ate)`;
+/**
+ * As duas séries: o período e o anterior equivalente. `ate` fecha os números; `ate_g` fecha o gráfico (em
+ * Hoje, o dia comparado inteiro; nos outros períodos, o mesmo `ate`).
+ */
+const series = (i: Intervalos) =>
+  sql`(VALUES ('atual', ${i.de}::timestamptz, ${i.ate}::timestamptz, ${i.ate}::timestamptz),
+    ('anterior', ${i.antDe}::timestamptz, ${i.antAte}::timestamptz, ${i.antAteGrafico}::timestamptz)) AS s(serie, de, ate, ate_g)`;
+
+type Totais = { centavos: NumeroComparado; pedidos: NumeroComparado; pedidosSalao: NumeroComparado };
 
 /**
- * Itens vendidos de uma série: rodada enviada no intervalo, preço aplicado, menos o que foi cancelado
- * (as mesmas linhas que a conta do caixa soma). Pedido cancelado não entra.
+ * Vendas do período e do anterior numa consulta só: os totais (valor, pedidos, pedidos do salão) e as somas
+ * do gráfico, por hora (Hoje, Ontem) ou por dia (7 dias, Mês), no fuso da loja. Cada item vendido: rodada
+ * enviada no intervalo, preço aplicado, menos o que foi cancelado (somado uma vez por item; as mesmas linhas
+ * que a conta do caixa soma). Pedido cancelado não entra.
  */
-const vendidos = (unidadeId: number) => sql`
-  SELECT r.pedido_id, p.canal, r.enviada_em,
-    i.unitario_centavos::bigint * (i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)) AS valor
-  FROM pedido_rodada r
-  JOIN pedido p ON p.id = r.pedido_id
-  JOIN pedido_item i ON i.rodada_id = r.id
-  WHERE r.estado = 'enviada' AND p.unidade_id = ${unidadeId} AND r.enviada_em >= s.de AND r.enviada_em < s.ate
-    AND i.unitario_centavos IS NOT NULL
-    AND i.quantidade > coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)
-    AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id AND f.situacao = 'cancelado')`;
-
-async function totaisDeVenda(db: Banco, unidadeId: number, i: Intervalos) {
-  const r = await sql<{ serie: "atual" | "anterior"; centavos: string; pedidos: number; pedidos_salao: number }>`
-    SELECT s.serie, coalesce(sum(v.valor), 0)::text AS centavos, count(DISTINCT v.pedido_id)::int AS pedidos,
-      count(DISTINCT v.pedido_id) FILTER (WHERE v.canal = 'loja')::int AS pedidos_salao
-    FROM ${series(i)} LEFT JOIN LATERAL (${vendidos(unidadeId)}) v ON true
-    GROUP BY s.serie`.execute(db);
-  const de = (serie: "atual" | "anterior") => r.rows.find((x) => x.serie === serie) ?? { centavos: "0", pedidos: 0, pedidos_salao: 0 };
-  const a = de("atual");
-  const b = de("anterior");
-  return {
+async function vendasDoPeriodo(db: Banco, unidadeId: number, periodo: PeriodoDoPainel, i: Intervalos): Promise<{ totais: Totais; grafico: NonNullable<PainelDeHoje["grafico"]> }> {
+  const porHora = periodo === "hoje" || periodo === "ontem";
+  const balde = porHora
+    ? sql`extract(hour FROM v.enviada_em AT TIME ZONE ${i.fuso})::int`
+    : sql`((v.enviada_em AT TIME ZONE ${i.fuso})::date - (v.de AT TIME ZONE ${i.fuso})::date)::int`;
+  const r = await sql<{ serie: "atual" | "anterior"; b: number | null; centavos: string; pedidos: number; pedidos_salao: number }>`
+    WITH v AS (
+      SELECT s.serie, s.de, s.ate, x.pedido_id, x.canal, x.enviada_em, x.valor
+      FROM ${series(i)} JOIN LATERAL (
+        SELECT r.pedido_id, p.canal, r.enviada_em, it.unitario_centavos::bigint * (it.quantidade - c.cancelado) AS valor
+        FROM pedido_rodada r
+        JOIN pedido p ON p.id = r.pedido_id
+        JOIN pedido_item it ON it.rodada_id = r.id
+        CROSS JOIN LATERAL (SELECT coalesce(sum(x.quantidade), 0) AS cancelado FROM pedido_item_cancelamento x WHERE x.pedido_item_id = it.id) c
+        WHERE r.estado = 'enviada' AND r.enviada_em >= s.de AND r.enviada_em < s.ate_g AND p.unidade_id = ${unidadeId}
+          AND it.unitario_centavos IS NOT NULL AND it.quantidade > c.cancelado
+          AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id AND f.situacao = 'cancelado')
+      ) x ON true
+    )
+    SELECT t.serie, NULL::int AS b,
+      coalesce(sum(v.valor) FILTER (WHERE v.enviada_em < v.ate), 0)::text AS centavos,
+      count(DISTINCT v.pedido_id) FILTER (WHERE v.enviada_em < v.ate)::int AS pedidos,
+      count(DISTINCT v.pedido_id) FILTER (WHERE v.enviada_em < v.ate AND v.canal = 'loja')::int AS pedidos_salao
+    FROM (VALUES ('atual'), ('anterior')) AS t(serie) LEFT JOIN v ON v.serie = t.serie
+    GROUP BY t.serie
+    UNION ALL
+    SELECT v.serie, ${balde}, sum(v.valor)::text, 0, 0 FROM v GROUP BY 1, 2`.execute(db);
+  const total = (serie: "atual" | "anterior") => r.rows.find((x) => x.serie === serie && x.b === null) ?? { centavos: "0", pedidos: 0, pedidos_salao: 0 };
+  const a = total("atual");
+  const b = total("anterior");
+  const totais: Totais = {
     centavos: { atual: Number(a.centavos), anterior: Number(b.centavos) },
     pedidos: { atual: a.pedidos, anterior: b.pedidos },
     pedidosSalao: { atual: a.pedidos_salao, anterior: b.pedidos_salao },
   };
-}
-
-/** Somas por hora (Hoje, Ontem) ou por dia do período (7 dias, Mês), no fuso da loja. */
-async function grafico(db: Banco, unidadeId: number, periodo: PeriodoDoPainel, i: Intervalos): Promise<NonNullable<PainelDeHoje["grafico"]>> {
-  const porHora = periodo === "hoje" || periodo === "ontem";
-  const balde = porHora
-    ? sql`extract(hour FROM v.enviada_em AT TIME ZONE ${i.fuso})::int`
-    : sql`((v.enviada_em AT TIME ZONE ${i.fuso})::date - (s.de AT TIME ZONE ${i.fuso})::date)::int`;
-  const r = await sql<{ serie: "atual" | "anterior"; b: number; centavos: string }>`
-    SELECT s.serie, ${balde} AS b, sum(v.valor)::text AS centavos
-    FROM ${series(i, true)} JOIN LATERAL (${vendidos(unidadeId)}) v ON true
-    GROUP BY 1, 2`.execute(db);
-  const valor = (serie: "atual" | "anterior", b: number) => Number(r.rows.find((x) => x.serie === serie && x.b === b)?.centavos ?? 0);
+  const baldes = r.rows.filter((x) => x.b !== null);
+  const valor = (serie: "atual" | "anterior", k: number) => Number(baldes.find((x) => x.serie === serie && x.b === k)?.centavos ?? 0);
   if (porHora) {
     // Das horas com venda (do período ou da comparação, mais a hora de agora); sem nenhuma venda, das 9h às 22h.
-    const horas = r.rows.map((x) => x.b);
+    const horas = baldes.map((x) => x.b!);
     if (horas.length && periodo === "hoje") horas.push(i.horaAgora);
     const de = horas.length ? Math.min(...horas) : 9;
     const ate = horas.length ? Math.max(...horas) : 22;
     const barras: BarraDoPainel[] = [];
     for (let h = de; h <= ate; h++)
       barras.push({ rotulo: `${h}h`, atual: periodo === "hoje" && h > i.horaAgora ? null : valor("atual", h), anterior: valor("anterior", h) });
-    return { tipo: "hora", barras, ate: periodo === "hoje" ? i.ate.toISOString() : null };
+    return { totais, grafico: { tipo: "hora", barras, ate: periodo === "hoje" ? i.ate.toISOString() : null } };
   }
   const [ano, mes, dia] = i.diaDe.split("-").map(Number) as [number, number, number];
   const barras: BarraDoPainel[] = [];
@@ -168,7 +176,7 @@ async function grafico(db: Banco, unidadeId: number, periodo: PeriodoDoPainel, i
     const d = new Date(Date.UTC(ano, mes - 1, dia + k));
     barras.push({ rotulo: periodo === "mes" ? String(d.getUTCDate()) : `${DIA_CURTO[d.getUTCDay()]} ${d.getUTCDate()}`, atual: valor("atual", k), anterior: valor("anterior", k) });
   }
-  return { tipo: "dia", barras, ate: i.ate.toISOString() };
+  return { totais, grafico: { tipo: "dia", barras, ate: i.ate.toISOString() } };
 }
 
 /**
@@ -190,8 +198,9 @@ async function tempoDePreparo(db: Banco, unidadeId: number, i: Intervalos) {
         JOIN pedido p ON p.id = r.pedido_id
         JOIN producao_ticket_item ti ON ti.ticket_id = t.id
         JOIN pedido_item pi ON pi.id = ti.pedido_item_id
-        WHERE p.unidade_id = ${unidadeId} AND r.enviada_em >= s.de AND r.enviada_em < s.ate
-          AND pi.quantidade > coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id), 0)
+        CROSS JOIN LATERAL (SELECT coalesce(sum(c.quantidade), 0) AS cancelado FROM pedido_item_cancelamento c WHERE c.pedido_item_id = pi.id) c
+        WHERE r.estado = 'enviada' AND r.enviada_em >= s.de AND r.enviada_em < s.ate AND p.unidade_id = ${unidadeId}
+          AND pi.quantidade > c.cancelado
           AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id AND f.situacao = 'cancelado')
       ) x
       GROUP BY x.ticket_id, x.enviada_em
@@ -330,7 +339,17 @@ export async function painelDeHoje(db: Banco, ator: Ator | null, dados: unknown 
   const soSalao = quem.cargoAtivo === "supervisor";
   const verProducao = p("producao.ver");
 
-  const totais = verDinheiro || verPedidos ? await totaisDeVenda(db, quem.unidadeId, i) : null;
+  // Os blocos não dependem uns dos outros: lidos ao mesmo tempo (cada um só se o cargo pode ver).
+  const [vendasLidas, linhasDeVenda, preparo, precisa, fila, caixas, equipe] = await Promise.all([
+    verDinheiro || verPedidos ? vendasDoPeriodo(db, quem.unidadeId, periodo, i) : null,
+    verProducao ? painelDeVenda(db, quem) : null,
+    verProducao ? tempoDePreparo(db, quem.unidadeId, i) : null,
+    pendencias(db, quem),
+    verProducao ? lerCenario(db, quem.unidadeId) : null,
+    p("caixa.fechamentos_ver") ? caixasAbertos(db, quem) : null,
+    p("usuarios.ver") ? equipeAgora(db, quem.unidadeId, agora) : null,
+  ]);
+  const totais = vendasLidas?.totais ?? null;
   const vendas =
     verDinheiro && totais
       ? {
@@ -339,12 +358,9 @@ export async function painelDeHoje(db: Banco, ator: Ator | null, dados: unknown 
         }
       : null;
   const pedidos = verPedidos && totais ? { ...(soSalao ? totais.pedidosSalao : totais.pedidos), soSalao } : null;
-
-  let aVenda: PainelDeHoje["aVenda"] = null;
-  if (verProducao) {
-    const linhas = await painelDeVenda(db, quem);
-    aVenda = { aVenda: linhas.filter((l) => vendavel(l.situacao)).length, total: linhas.length, acabando: linhas.filter((l) => l.situacao === "ultimas").length };
-  }
+  const aVenda = linhasDeVenda
+    ? { aVenda: linhasDeVenda.filter((l) => vendavel(l.situacao)).length, total: linhasDeVenda.length, acabando: linhasDeVenda.filter((l) => l.situacao === "ultimas").length }
+    : null;
 
   return {
     periodo,
@@ -354,13 +370,13 @@ export async function painelDeHoje(db: Banco, ator: Ator | null, dados: unknown 
     comparacao: periodo === "hoje" || periodo === "ontem" ? diaPassado(i.dowAnterior) : periodo === "7dias" ? "7 dias antes" : "mês passado",
     vendas,
     pedidos,
-    preparo: verProducao ? await tempoDePreparo(db, quem.unidadeId, i) : null,
+    preparo,
     aVenda,
-    grafico: verDinheiro ? await grafico(db, quem.unidadeId, periodo, i) : null,
-    precisa: await pendencias(db, quem),
-    cozinha: verProducao ? filaNoCenario(await lerCenario(db, quem.unidadeId)).tipos.map((t) => ({ tipoId: t.tipoId, nome: t.nome, area: t.area, pedidos: t.pedidos, esperaS: t.esperaS })) : null,
-    caixas: p("caixa.fechamentos_ver") ? (await caixasAbertos(db, quem)).map((c) => ({ sessaoId: c.sessaoId, terminal: c.terminal, operador: c.operador, abertaEm: c.abertaEm })) : null,
-    equipe: p("usuarios.ver") ? await equipeAgora(db, quem.unidadeId, agora) : null,
+    grafico: verDinheiro && vendasLidas ? vendasLidas.grafico : null,
+    precisa,
+    cozinha: fila ? filaNoCenario(fila).tipos.map((t) => ({ tipoId: t.tipoId, nome: t.nome, area: t.area, pedidos: t.pedidos, esperaS: t.esperaS })) : null,
+    caixas: caixas ? caixas.map((c) => ({ sessaoId: c.sessaoId, terminal: c.terminal, operador: c.operador, abertaEm: c.abertaEm })) : null,
+    equipe,
     acoesRapidas: acoesRapidasDoCargo(quem.cargoAtivo),
   };
 }
