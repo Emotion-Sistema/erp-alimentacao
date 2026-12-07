@@ -43,7 +43,7 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
     nome: "Hoje",
     icone: "casa",
     itens: [
-      // Tela Hoje provisória: a página inicial. A de verdade (painel do dia) é a parte 2.
+      // Tela Hoje: a página inicial (painel do dia, decisão 0042 parte 2).
       { caminho: "/", texto: "Hoje", acao: null, icone: "casa" },
       { caminho: "/autorizacoes", texto: "Autorizações", acao: "caixa.autorizar", icone: "escudo" },
       { caminho: "/avisos", texto: "Todos os avisos", curto: "Avisos", acao: null, icone: "sino" },

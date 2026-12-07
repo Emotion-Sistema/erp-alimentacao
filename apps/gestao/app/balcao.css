@@ -217,6 +217,11 @@
 @media (max-width: 40rem) {
   .relogio { display: none; }
   .casca .casca__quem { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+  /* O cargo nunca corta ("Sócio investid…", parte 2 da decisão 0042): no celular o nome da pessoa sai do
+   * topo (está no botão da conta) e o grupo encolhe com reticências; a pílula do cargo fica inteira. */
+  .casca .casca__quem > [data-testid="nome-da-pessoa"] { display: none; }
+  .casca .casca__quem > .casca__app-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .casca .casca__quem > .casca__cargo { flex: none; }
 }
 
 /* Cabeçalho de colunas da lista (versalete pequeno), como o da tabela do protótipo. */

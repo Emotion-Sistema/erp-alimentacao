@@ -48,6 +48,11 @@ describe("contraste das situações e do menu (decisão 0042)", () => {
       it("as cinco situações têm cores diferentes entre si", () => {
         expect(new Set(SITUACOES.map((s) => valor(`situacao-${s}-fundo`))).size).toBe(5);
       });
+      it("gráficos: as duas séries com 3:1 ou mais sobre o cartão e o fundo, e diferentes entre si", () => {
+        for (const serie of ["grafico-atual", "grafico-anterior"])
+          for (const f of ["cor-cartao", "cor-fundo"]) expect(contraste(valor(serie)!, valor(f)!), `${serie} sobre ${f}`).toBeGreaterThanOrEqual(3);
+        expect(valor("grafico-atual")).not.toBe(valor("grafico-anterior"));
+      });
       it("item aberto do menu: letra sobre o fundo marrom suave", () =>
         expect(contraste(valor("menu-ativo-texto")!, valor("menu-ativo-fundo")!)).toBeGreaterThanOrEqual(4.5));
       it("texto de apoio sobre fundo, superfície e cartão", () => {

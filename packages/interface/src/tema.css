@@ -48,6 +48,10 @@
    * por tela: o botão principal. */
   --menu-ativo-fundo: #f3e3d3;
   --menu-ativo-texto: #351e17;
+  /* Gráficos da gestão (decisão 0042, parte 2): o período em laranja da marca e a comparação em cinza
+   * quente. Contraste de 3:1 ou mais sobre o cartão (testes/situacoes.teste.ts), com legenda e tabela. */
+  --grafico-atual: #d9620f;
+  --grafico-anterior: #8f877f;
 
   /* Selos (pílulas): par fundo + texto, contraste AA conferido por teste. Uma cor por área de estoque. */
   --selo-neutro-fundo: #efe4d3;
@@ -229,6 +233,8 @@ html {
   --situacao-inativo-texto: #cbc5c0;
   --menu-ativo-fundo: #4a3022;
   --menu-ativo-texto: #f6eadb;
+  --grafico-atual: #e06a17;
+  --grafico-anterior: #a39a92;
   --cor-brasa-suave: #42230f; /* seção aberta no trilho; letra em --cor-primaria-hover */
   --cor-ouro-texto: #2a1710;
   --mesa-ocupada-fundo: #f6eadb;

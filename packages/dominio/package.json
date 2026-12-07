@@ -23,7 +23,7 @@
     "./painel": "./src/painel-hoje-comum.ts"
   },
   "scripts": {
-    "semente": "tsx src/semente.ts",
+    "semente": "tsx src/semente-cli.ts",
     "tipos": "tsc -p ."
   },
   "dependencies": {
