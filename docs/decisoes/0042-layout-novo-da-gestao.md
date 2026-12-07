@@ -1,7 +1,7 @@
 # 0042: layout novo da gestão (menu agrupado, tela Hoje e 4 modelos de tela)
 
 - Data: 07/12/2026
-- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas; parte 8 construída em 07/12/2026; parte 9 construída em 07/12/2026; parte 10 construída em 07/12/2026, em revisão, sem o lucro bruto e a margem, que esperam a regra do custo)
+- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas; parte 8 construída em 07/12/2026; parte 9 construída em 07/12/2026; parte 10 construída em 07/12/2026, em revisão, sem o lucro bruto e a margem, que esperam a regra do custo; parte 11a, os cadastros, construída em 07/12/2026, em revisão)
 - Assunto da sessão: layout novo da gestão (frente `cerebro/frentes/layout-gestao/`)
 - Altera: decisão 0028 (visual Balcão). **A identidade fica; a organização muda.** Também cumpre o
   item 8 da decisão 0041 ("cada sócio pode esconder do menu o que não usa").
@@ -1057,4 +1057,101 @@ domínio; trocar de período é um link (o Next troca sem recarregar a página e
   estornos?). A tela continua "em construção", com o caminho para o Relatório de vendas.
 - **Custos do estoque:** a comparação de "Sobrou nas contagens" aparece só como o valor do período anterior (sobrar não é
   bom nem ruim). O detalhe das perdas e das diferenças lista tudo o que o relatório traz (até 2.000 linhas, como antes).
+
+## Parte 11a: os cadastros (07/12/2026)
+A parte 11 (todas as telas restantes nos 4 modelos) foi dividida em duas: **11a, os cadastros** (esta) e **11b, as outras
+listas** (depois). Telas: Ingredientes (`/cadastros`), Adicionais, Categorias, Embalagens e Fornecedores na **lista padrão
+com gaveta**, e Importar planilha no modelo **gaveta** (edição na própria página com revisar antes de gravar). **Só o layout
+mudou.** Nenhuma rota, ação da matriz, permissão, migração, regra de dinheiro, de estoque ou de auditoria mudou; os endereços
+são os mesmos; cada gravação usa a rota de sempre, com as conferências de sempre. Nada se apaga (RC-17): desativar continua
+sendo desativar.
+
+### O que foi decidido na construção (hipóteses reversíveis)
+1. **O mesmo molde em todas** (as peças de `apps/gestao/app/lista-padrao/`): topo com o título, a frase e o botão principal
+   (com a gaveta aberta ele vira secundário: um laranja só); busca **sem acento**; chips; visões com a contagem (já com a busca e
+   os filtros); "Colunas" com a escolha guardada no aparelho, por pessoa (`erp.lista.<tela>.<usuário>`); ordem por coluna; a
+   linha (ou o nome, pelo teclado) abre a gaveta; carregando, vazio com o próximo passo e erro com "Tentar de novo"; situação
+   com `SeloDeSituacao` e a palavra; no celular, cartões, o "+" flutuante e a gaveta como folha de baixo.
+2. **Ingredientes:** visões **Todos, Ativos, Sem embalagem** (ativos sem embalagem de compra) e **Desativados**; chips **Área** e
+   **Fornecedor**; colunas ingrediente (com o código da etiqueta), unidade do estoque, área, fornecedor, embalagens de compra
+   (com a conta "saco 25 kg = 25 kg"; sem nenhuma, o botão "Adicionar embalagem"), situação e "Duplicar"; **validade mínima** e
+   **alergênicos** (Conferidos / A conferir / Conferir de novo, dado que já existia) começam escondidas. 50 por página. A gaveta
+   de adicionar tem as abas **Rápido** e **Comum** (a última fica lembrada, como antes; a tecla A continua); a de editar tem
+   **Dados** (o formulário de antes, com validade, etiqueta e "Ativo"), **Embalagens** (o bloco de antes, que grava na hora) e
+   **Alergênicos** (o bloco de antes, com "Conferido"). O "Salvar ingrediente" do rodapé só aparece na aba Dados (nas outras o
+   forte é o da própria aba). "Adicionar embalagem" abre direto em Embalagens e "Conferir" das fichas (`?ingrediente=ID`)
+   abre direto em Alergênicos. A gaveta dos ingredientes é mais larga (42rem) por causa do cadastro rápido.
+3. **Adicionais:** visões **Todos, Em uso e Fora de uso**; chip **Escolha** (obrigatória ou opcional); busca no nome do grupo e
+   dos itens; colunas grupo, escolha ("Opcional, até 3"), itens com preço, em quantos produtos ativos é usado, situação e o
+   interruptor **"Em uso"** (o Desativar/Reativar de antes, `{ id, ativo }`, com "Desfazer"). Gaveta com as abas **Grupo** (os
+   campos e os itens de antes) e **Produtos** (onde o grupo é usado, só para ler).
+4. **Categorias:** visões **Todas, No cardápio e Desativadas**; colunas **ordem** ("2ª", a ordem do cardápio é a ordem padrão
+   da lista; ordenar por outra coluna e voltar devolve a ordem do cardápio), categoria (com a descrição), **agora** (loja e
+   delivery, com a palavra), situação e o interruptor **"Ativa"** (o Desativar/Reativar de antes, com "Desfazer"). A **posição no
+   cardápio** continua na gaveta, aba **Dados** (a mesma `PosicaoNaLista`, que só manda a posição se a pessoa mudou). O **horário
+   da categoria** foi para a aba **Horário** da gaveta (a mesma grade de 7 dias por canal, que grava pelo botão dela, na hora).
+   **Quem só vê** (supervisor, cozinheira) também abre a gaveta, para ler os dados e o horário (antes abria o horário no cartão);
+   o botão chama "Ver X" e não há campos nem Salvar. Sem filtro em chip: não há dado que ajude a filtrar poucas categorias.
+5. **Embalagens:** os corredores recolhíveis por tipo viraram a tabela; os filtros de antes (tipo, fornecedor, medida) viraram
+   chips; visões **Ativas** (a padrão), **Desativadas** e **Todas**; colunas embalagem (com a medida embaixo), tipo, medida
+   (escondida no começo), fornecedor ("Padrão de X" ou "Qualquer fornecedor"), **em quais ingredientes é usada** (os nomes à vista,
+   antes num botão que abria a lista), situação e o interruptor **"Ativa"**. A busca continua com o realce e os atalhos "/" e "N".
+   Sem resultado, o vazio oferece **criar o que foi digitado**, como antes. A gaveta é o **painel de sempre** (`PainelDoModelo`, que
+   o ingrediente também usa em "Criar nova embalagem"; fica num portal com o próprio formulário, por isso não virou a
+   `JanelaModal`): ganhou a ordem do rodapé da lista padrão (Cancelar e, por último, o Salvar) e, ao editar pela aba, a lista dos
+   ingredientes que usam.
+6. **Fornecedores:** visões **Todos, Ativos e Desativados**; chip **Prazo de entrega** (no mesmo dia, 1 ou 2 dias, 3 ou mais, sem
+   prazo); busca no nome, contato, e-mail e nos números do CPF ou CNPJ; colunas fornecedor (com o CPF ou CNPJ embaixo), contato,
+   telefone (liga), e-mail e observação (escondidas no começo), prazo, endereço e situação. **Contato, telefone, e-mail, endereço e
+   documento só para quem gerencia cadastros:** o servidor já mandava nulos para os outros e a tela agora nem mostra essas colunas
+   (nem no "Colunas"). A gaveta é o formulário de antes (com a busca do CNPJ e a pergunta antes de trocar o que foi digitado), sem
+   abas (os campos cabem num painel); "Ativo" continua no formulário (não ganhou interruptor na lista: a rota grava o fornecedor
+   inteiro, e o interruptor pediria mandar tudo de novo).
+7. **Importar planilha (modelo gaveta):** o mesmo endereço e os mesmos 5 passos. À esquerda, os passos 1 a 4; o filtro do resultado
+   virou as **visões por situação** (Todas, Prontas, Com erro, Já cadastradas, Puladas, com a contagem); a situação de cada linha
+   usa `SeloDeSituacao` (pronta = ok, com erro = urgente, já cadastrada = informação, pulada = inativo). À direita, o **resumo fixo**
+   (tipo, arquivo e as contagens com a palavra) e o passo 5, com o **"Gravar"** (o botão forte), como a revisão da ficha. No celular
+   (até 60rem) o resumo vem depois dos passos. Rotas, chave da conferência, Pular, "Corrigir aqui" e o relatório de erros: os de
+   sempre.
+8. **Ação em massa:** nenhuma. Não existe rota de ação em massa para estes cadastros e esta parte não cria regra nova.
+9. **Custo:** nenhuma destas telas mostra custo (custo é da ficha, de Produtos e de Custos do estoque, com `custos.ver`). O teste
+   confere que as respostas destas listas não trazem custo.
+10. **Componentes comuns (melhorados com cuidado, sem mudar o que as outras telas fazem):** `NomeQueAbre` (a primeira coluna: o
+    nome que abre a gaveta, com uma linha de apoio), `CartaoQueAbre` (o cartão do celular que abre a gaveta, com um lado à
+    direita e uma linha de ações embaixo), `achaNaBusca` e `semAcento` (busca sem acento), `validadorDePreferencias` e o tipo
+    `PreferenciasDaLista` (o que cada tela guardava com uma função própria); `BuscaDaLista` ganhou `id` e `atalho` opcionais e o
+    `autoComplete="off"`; a rolagem da tabela (`.lp-tabela-rolagem`) ganhou `position: relative`, que prende o texto só para o
+    leitor de tela das células (sem ela, esse texto escapava da rolagem e alargava a página no tablet). O gancho
+    `usarHorarios` ganhou `erroDasCategorias` e `categoriasLidas` (antes, a falha ao ler as categorias aparecia como "Nenhuma
+    categoria"). Conferidas as telas que já usam a lista padrão: Produtos, Fichas, Estoque, Fechamentos, Cofre e Funcionários
+    (testes de tela abaixo), e Configurações (que usa `usarHorarios`).
+
+### Critério de aceite e evidência (parte 11a)
+- Teste de tela novo `cadastros-lista.spec.ts`: Ingredientes com as visões que somam, busca sem acento ("acucar" acha Açúcar), chip
+  Fornecedor, "Colunas" guardada depois de recarregar, ordem, um laranja só (com a gaveta aberta, o forte é o Salvar), teclado
+  (Enter abre na aba Dados, seta troca de aba, Esc fecha e o foco volta); **carregando e erro com "Tentar de novo" nas cinco
+  listas**; celular com cartões, o "+" e a folha de baixo; **permissão**: supervisor e cozinheira só leem (sem criar, sem
+  interruptor, sem Editar, sem "+"), Importar recusado para eles, gravações recusadas pelo servidor (403), nenhuma resposta com
+  custo; atendente recusado nas seis telas e nas APIs (403).
+- Ajustados: `cadastros` (visões, chip Área, "Desativado"), `ingredientes-janela` (topo, abas da gaveta, folha de baixo),
+  `embalagens` (reescrito: visões, chips, Colunas, ordem, interruptor com Desfazer, uso à vista, criar pela busca vazia, atalhos,
+  celular), `categorias` (ordem do cardápio e volta a ela, aba Horário, supervisor lendo pela gaveta, busca, Colunas, teclado,
+  cozinheira e atendente, celular), `adicionais` (interruptor, visões, aba Produtos, busca pelo item, chip Escolha, Colunas,
+  cozinheira e atendente, celular), `importar` (visões por situação e o resumo fixo), `alergenicos` (aba Alergênicos),
+  `ajuda-nos-campos` (gavetas com abas; a busca da barra), `visual-resumos` (cartão do ingrediente e colunas do fornecedor por
+  cargo, com a resposta da API sem contato para a cozinheira), `cadastro-rapido` (cartão do fornecedor no celular); mais
+  `etiqueta`, `validade`, `capturas`, `cascas`, `menu-agrupado`, `produtos`, `fichas`, `estoque` e a suíte inteira.
+- Fotos antes e depois (1440, 1280 e 390; claro e escuro; a lista e o cadastro aberto de cada tela, e a importação antes e depois
+  de escolher a planilha): `FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-parte-11a.spec.ts`, e a página
+  `scripts/comparar-telas.ts`.
+
+### Pendências da parte 11a (para o responsável decidir)
+- **Ação em massa nos cadastros** (ex.: desativar vários ingredientes ou mudar o fornecedor de vários): não existe no servidor.
+  Pede rota nova com a mesma regra de Produtos (zod, limite, uma transação, auditoria por item e "Desfazer" como gravação nova).
+- **Interruptor "Ativo" na lista de Ingredientes e de Fornecedores:** hoje o "Ativo" fica no formulário da gaveta, porque as rotas
+  gravam o cadastro inteiro. Um interruptor na lista pede uma rota que mude só o "ativo" (como a de categorias, adicionais e
+  embalagens).
+- **Importar planilha como gaveta aberta de Produtos e Ingredientes** (em vez da página própria): hoje é a página de sempre, com o
+  resumo e o Gravar à direita. Abrir por cima da lista seria só layout, mas muda o caminho que o responsável já conhece.
+- **Categorias com a contagem de produtos** (quantos produtos em cada uma): seria uma leitura a mais da lista de produtos na tela.
 
