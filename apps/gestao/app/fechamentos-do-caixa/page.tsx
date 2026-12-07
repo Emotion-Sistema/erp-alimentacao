@@ -2,6 +2,7 @@ import { pode } from "@erp/dominio";
 import { Casca } from "../Casca";
 import { carregarAtor } from "../sessao-servidor";
 import { FechamentosDoCaixa } from "./FechamentosDoCaixa";
+import "../cadastros/ingredientes.css";
 import "../caixa/caixa.css";
 import "./fechamentos.css";
 

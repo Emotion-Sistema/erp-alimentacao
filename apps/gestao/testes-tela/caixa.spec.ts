@@ -128,6 +128,8 @@ test("o gerente vê o fechamento com diferença, confere com justificativa e o s
   await expect(envelopeDoFechamento).toContainText(`Envelope ${numero}`);
   await expect(janela.getByTestId(`recontagem-${numero}`)).toHaveText("Para recontar");
   await expect(envelopeDoFechamento).not.toContainText("R$");
+  // O botão fica no rodapé fixo da gaveta, sempre à vista (o relatório rola por cima dele).
+  await expect(janela.getByTestId("conferir")).toBeInViewport();
   await janela.getByTestId("justificativa").fill("Teste de tela: troco dado a mais");
   await janela.getByTestId("conferir").click();
   await expect(page.getByText("Fechamento conferido.")).toBeVisible();
@@ -183,6 +185,7 @@ test("fechamentos e cofre no celular: cartões e a gaveta de baixo para cima", a
   const folha = page.getByTestId("janela-fechamento");
   await expect(folha.getByTestId("relatorio")).toBeVisible();
   // Folha de baixo: encostada no fim da tela, com a largura toda.
+  await expect(folha.locator(".janela__fechar")).toBeInViewport();
   const caixa = (await folha.boundingBox())!;
   expect(Math.round(caixa.y + caixa.height)).toBeGreaterThanOrEqual(843);
   expect(Math.round(caixa.width)).toBeGreaterThanOrEqual(389);
