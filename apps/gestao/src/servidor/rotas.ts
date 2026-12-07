@@ -35,6 +35,9 @@ import {
   listarCategorias,
   listarTiposDeProducao,
   listarProdutos,
+  listaDeProdutosDaGestao,
+  acaoEmMassaNosProdutos,
+  desfazerAcaoEmMassa,
   arquivoDaFoto,
   removerFotoDoProduto,
   salvarFotoDoProduto,
@@ -533,6 +536,15 @@ export const saude = seguro(async () => {
 // ---------- produtos (E07 parte 2, decisão 0018) ----------
 export const verProdutos = seguro(async (req) => json(await listarProdutos(obterBanco(), await ator(req))));
 export const gravarProduto = seguro(async (req) => json(await salvarProduto(obterBanco(), await ator(req), await corpoJson(req))));
+// Lista padrão de Produtos (decisão 0042, parte 4): situação de venda (RC-09) e, só com custos.ver, custo e margem.
+export const verListaDeProdutos = seguro(async (req) => json(await listaDeProdutosDaGestao(obterBanco(), await ator(req))));
+// Ação em massa (até 100 produtos) e o "Desfazer" da última: cadastros.gerenciar, conferido no domínio.
+export const produtosEmMassa = seguro(async (req) =>
+  json(await acaoEmMassaNosProdutos(obterBanco(), await ator(req), await corpoJsonLimitado(req, 4 * 1024, "Escolha no máximo 100 produtos de uma vez."))),
+);
+export const desfazerProdutosEmMassa = seguro(async (req) =>
+  json(await desfazerAcaoEmMassa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Ação não encontrada."))),
+);
 // Grupos de adicionais (decisão 0021).
 export const verGruposDeAdicionais = seguro(async (req) => json(await listarGruposDeAdicionais(obterBanco(), await ator(req))));
 export const gravarGrupoDeAdicionais = seguro(async (req) => json(await salvarGrupoDeAdicionais(obterBanco(), await ator(req), await corpoJson(req))));

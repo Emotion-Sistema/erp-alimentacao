@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { entrar, sql } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, sql, voltarHorarioDaLoja } from "./ajudas";
 
 /**
  * Fotos de antes e depois da parte 4 do layout novo (decisão 0042): Produtos na lista padrão, com a gaveta.
@@ -13,6 +13,9 @@ import { entrar, sql } from "./ajudas";
 const PASTA = process.env.FOTOS_LAYOUT;
 test.skip(!PASTA, "só com FOTOS_LAYOUT=<pasta>");
 test.describe.configure({ mode: "serial" });
+// Fotos com a loja aberta (a situação de venda não depende da hora em que a foto é tirada).
+test.beforeAll(() => abrirLojaParaOTeste());
+test.afterAll(() => voltarHorarioDaLoja());
 
 const TAMANHOS = [
   { nome: "computador", width: 1440, height: 900 },

@@ -42,6 +42,16 @@ export function ProvedorDeAjuda({ children }: { children: ReactNode }) {
   return <ContextoDeAjuda.Provider value={valor}>{children}</ContextoDeAjuda.Provider>;
 }
 
+/**
+ * Ajuda recolhida (decisão 0042, parte 4: gaveta da lista padrão). Dentro deste bloco, cada campo mostra
+ * só um "?" ao lado do rótulo; tocar nele abre a explicação e o exemplo. A explicação continua existindo
+ * (decisão 0012) e ligada ao campo por aria-describedby: só fica recolhida para a gaveta caber.
+ */
+const ContextoAjudaRecolhida = createContext(false);
+export function AjudaRecolhida({ children }: { children: ReactNode }) {
+  return <ContextoAjudaRecolhida.Provider value={true}>{children}</ContextoAjudaRecolhida.Provider>;
+}
+
 /** Botão do topo das telas com formulário. */
 export function BotaoExemplos() {
   const { todos, definir } = useContext(ContextoDeAjuda);
@@ -99,6 +109,46 @@ function Ajuda({
   );
 }
 
+/** O "?" da ajuda recolhida: abre e fecha a explicação e o exemplo do campo. */
+function BotaoDaAjuda({ id, rotulo, aberto, alternar }: { id: string; rotulo: string; aberto: boolean; alternar: () => void }) {
+  return (
+    <button type="button" className="ajuda__interrogacao" aria-expanded={aberto} aria-controls={`${id}-ajuda`} onClick={alternar}>
+      <span aria-hidden="true">?</span>
+      <span className="ajuda__so-leitor">Ajuda de {rotulo}</span>
+    </button>
+  );
+}
+
+/** Explicação e exemplo recolhidos (abertos pelo "?"). A explicação segue ligada ao campo mesmo fechada. */
+function AjudaFechada({ id, explicacao, exemplo, aberto }: TextoDeAjuda & { id: string; aberto: boolean }) {
+  return (
+    <div id={`${id}-ajuda`} className="ajuda ajuda--recolhida" hidden={!aberto}>
+      <p id={`${id}-explicacao`} className="ajuda__explicacao">
+        {explicacao}
+      </p>
+      <p id={`${id}-exemplo`} className="ajuda__exemplo">
+        <strong>Exemplo:</strong> {exemplo}
+      </p>
+    </div>
+  );
+}
+
+/** Rótulo do campo, com o "?" ao lado quando a ajuda está recolhida. */
+function Rotulo({ idCampo, rotulo, recolhida, aberto, alternar }: { idCampo: string; rotulo: string; recolhida: boolean; aberto: boolean; alternar: () => void }) {
+  const label = (
+    <label className="erp-campo__rotulo" htmlFor={idCampo}>
+      {rotulo}
+    </label>
+  );
+  if (!recolhida) return label;
+  return (
+    <div className="erp-campo__titulo">
+      {label}
+      <BotaoDaAjuda id={idCampo} rotulo={rotulo} aberto={aberto} alternar={alternar} />
+    </div>
+  );
+}
+
 /** Liga o campo à explicação (e ao exemplo, quando aberto). */
 const ligacao = (id: string, aberto: boolean) => (aberto ? `${id}-explicacao ${id}-exemplo` : `${id}-explicacao`);
 
@@ -108,13 +158,16 @@ export function Campo({ rotulo, explicacao, exemplo, id, className, ...resto }: 
   const gerado = useId();
   const idCampo = id ?? gerado;
   const { aberto, alternar } = useAbertura();
+  const recolhida = useContext(ContextoAjudaRecolhida);
   return (
     <div className="erp-campo" data-campo-ajuda>
-      <label className="erp-campo__rotulo" htmlFor={idCampo}>
-        {rotulo}
-      </label>
+      <Rotulo idCampo={idCampo} rotulo={rotulo} recolhida={recolhida} aberto={aberto} alternar={alternar} />
       <input id={idCampo} className={["erp-campo__entrada", className].filter(Boolean).join(" ")} aria-describedby={ligacao(idCampo, aberto)} {...resto} />
-      <Ajuda id={idCampo} rotulo={rotulo} explicacao={explicacao} exemplo={exemplo} aberto={aberto} alternar={alternar} />
+      {recolhida ? (
+        <AjudaFechada id={idCampo} explicacao={explicacao} exemplo={exemplo} aberto={aberto} />
+      ) : (
+        <Ajuda id={idCampo} rotulo={rotulo} explicacao={explicacao} exemplo={exemplo} aberto={aberto} alternar={alternar} />
+      )}
     </div>
   );
 }
@@ -128,11 +181,10 @@ export function Selecao({ rotulo, opcoes, explicacao, exemplo, id, className, ..
   const gerado = useId();
   const idCampo = id ?? gerado;
   const { aberto, alternar } = useAbertura();
+  const recolhida = useContext(ContextoAjudaRecolhida);
   return (
     <div className="erp-campo" data-campo-ajuda>
-      <label className="erp-campo__rotulo" htmlFor={idCampo}>
-        {rotulo}
-      </label>
+      <Rotulo idCampo={idCampo} rotulo={rotulo} recolhida={recolhida} aberto={aberto} alternar={alternar} />
       <select id={idCampo} className={["erp-campo__entrada", className].filter(Boolean).join(" ")} aria-describedby={ligacao(idCampo, aberto)} {...resto}>
         {opcoes.map((o) => (
           <option key={o.valor} value={o.valor}>
@@ -140,7 +192,11 @@ export function Selecao({ rotulo, opcoes, explicacao, exemplo, id, className, ..
           </option>
         ))}
       </select>
-      <Ajuda id={idCampo} rotulo={rotulo} explicacao={explicacao} exemplo={exemplo} aberto={aberto} alternar={alternar} />
+      {recolhida ? (
+        <AjudaFechada id={idCampo} explicacao={explicacao} exemplo={exemplo} aberto={aberto} />
+      ) : (
+        <Ajuda id={idCampo} rotulo={rotulo} explicacao={explicacao} exemplo={exemplo} aberto={aberto} alternar={alternar} />
+      )}
     </div>
   );
 }
@@ -151,13 +207,16 @@ export function AreaDeTexto({ rotulo, explicacao, exemplo, id, className, ...res
   const gerado = useId();
   const idCampo = id ?? gerado;
   const { aberto, alternar } = useAbertura();
+  const recolhida = useContext(ContextoAjudaRecolhida);
   return (
     <div className="erp-campo" data-campo-ajuda>
-      <label className="erp-campo__rotulo" htmlFor={idCampo}>
-        {rotulo}
-      </label>
+      <Rotulo idCampo={idCampo} rotulo={rotulo} recolhida={recolhida} aberto={aberto} alternar={alternar} />
       <textarea id={idCampo} className={["erp-campo__entrada", className].filter(Boolean).join(" ")} aria-describedby={ligacao(idCampo, aberto)} {...resto} />
-      <Ajuda id={idCampo} rotulo={rotulo} explicacao={explicacao} exemplo={exemplo} aberto={aberto} alternar={alternar} />
+      {recolhida ? (
+        <AjudaFechada id={idCampo} explicacao={explicacao} exemplo={exemplo} aberto={aberto} />
+      ) : (
+        <Ajuda id={idCampo} rotulo={rotulo} explicacao={explicacao} exemplo={exemplo} aberto={aberto} alternar={alternar} />
+      )}
     </div>
   );
 }
@@ -175,13 +234,29 @@ export function Marcador({
   const gerado = useId();
   const idCampo = id ?? gerado;
   const { aberto, alternar } = useAbertura();
+  const recolhida = useContext(ContextoAjudaRecolhida);
+  const caixa = (
+    <label className={className ?? "cadastros__opcao"}>
+      <input id={idCampo} type={tipo} aria-describedby={ligacao(idCampo, aberto)} {...resto} />
+      {rotulo}
+    </label>
+  );
   return (
     <div className="ajuda__marcador" data-campo-ajuda>
-      <label className={className ?? "cadastros__opcao"}>
-        <input id={idCampo} type={tipo} aria-describedby={ligacao(idCampo, aberto)} {...resto} />
-        {rotulo}
-      </label>
-      <Ajuda id={idCampo} rotulo={rotulo} explicacao={explicacao} exemplo={exemplo} aberto={aberto} alternar={alternar} />
+      {recolhida ? (
+        <>
+          <div className="erp-campo__titulo">
+            {caixa}
+            <BotaoDaAjuda id={idCampo} rotulo={rotulo} aberto={aberto} alternar={alternar} />
+          </div>
+          <AjudaFechada id={idCampo} explicacao={explicacao} exemplo={exemplo} aberto={aberto} />
+        </>
+      ) : (
+        <>
+          {caixa}
+          <Ajuda id={idCampo} rotulo={rotulo} explicacao={explicacao} exemplo={exemplo} aberto={aberto} alternar={alternar} />
+        </>
+      )}
     </div>
   );
 }
@@ -205,6 +280,22 @@ export function Grupo({
 } & TextoDeAjuda) {
   const id = useId();
   const { aberto, alternar } = useAbertura();
+  const recolhida = useContext(ContextoAjudaRecolhida);
+  if (recolhida)
+    return (
+      <fieldset className={className} data-campo-ajuda aria-describedby={ligacao(id, aberto)}>
+        {/* A legenda de verdade (nome do grupo) fica para o leitor de tela; a visível leva o "?" ao lado. */}
+        <legend className="ajuda__so-leitor">{legenda}</legend>
+        <div className="erp-campo__titulo">
+          <span aria-hidden="true" className="erp-grupo__legenda">
+            {legenda}
+          </span>
+          <BotaoDaAjuda id={id} rotulo={legenda} aberto={aberto} alternar={alternar} />
+        </div>
+        <AjudaFechada id={id} explicacao={explicacao} exemplo={exemplo} aberto={aberto} />
+        <ContextoDoGrupo.Provider value={ligacao(id, aberto)}>{children}</ContextoDoGrupo.Provider>
+      </fieldset>
+    );
   return (
     <fieldset className={className} data-campo-ajuda aria-describedby={ligacao(id, aberto)}>
       <legend>{legenda}</legend>

@@ -77,6 +77,10 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/cadastros/fornecedores", acao: "cadastros.gerenciar", chamar: (c) => r.gravarFornecedor(req("/api/cadastros/fornecedores", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/produtos", acao: "cadastros.ver", chamar: (c) => r.verProdutos(req("/api/cadastros/produtos", "GET", c)) },
   { metodo: "POST", caminho: "/api/cadastros/produtos", acao: "cadastros.gerenciar", chamar: (c) => r.gravarProduto(req("/api/cadastros/produtos", "POST", c, {})) },
+  // Lista padrão de Produtos (decisão 0042, parte 4): custo e margem só com custos.ver, no domínio (lista-de-produtos.teste.ts).
+  { metodo: "GET", caminho: "/api/cadastros/produtos/lista", acao: "cadastros.ver", chamar: (c) => r.verListaDeProdutos(req("/api/cadastros/produtos/lista", "GET", c)) },
+  { metodo: "POST", caminho: "/api/cadastros/produtos/em-massa", acao: "cadastros.gerenciar", chamar: (c) => r.produtosEmMassa(req("/api/cadastros/produtos/em-massa", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/cadastros/produtos/em-massa/desfazer", acao: "cadastros.gerenciar", chamar: (c) => r.desfazerProdutosEmMassa(req("/api/cadastros/produtos/em-massa/desfazer", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/cadastros/produtos/foto", acao: "cadastros.gerenciar", chamar: (c) => r.enviarFotoDoProduto(req("/api/cadastros/produtos/foto", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/cadastros/produtos/foto/tirar", acao: "cadastros.gerenciar", chamar: (c) => r.tirarFotoDoProduto(req("/api/cadastros/produtos/foto/tirar", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/produtos/foto/[id]", acao: "cadastros.ver", ou: ["pedidos.lancar"], chamar: (c) => r.verFotoDoProduto(req(`/api/cadastros/produtos/foto/${INEXISTENTE}`, "GET", c), { id: INEXISTENTE }) },
@@ -368,6 +372,25 @@ describe("matriz pela API: cada cargo x cada rota protegida", () => {
     expect(ok.status).toBe(200);
     const corpo = (await ok.json()) as { grupos: { codigo: string }[] };
     expect(corpo.grupos.map((g) => g.codigo)).not.toContain("pessoas");
+  });
+
+  it("lista de Produtos: custo e margem só para quem tem custos.ver; ação em massa com limite de 100 produtos", async () => {
+    const supervisor = await entrarComo("supervisor");
+    const semCusto = await r.verListaDeProdutos(req("/api/cadastros/produtos/lista", "GET", supervisor));
+    expect(semCusto.status).toBe(200);
+    const texto = await semCusto.text();
+    expect(texto).toContain('"linhas"');
+    expect(texto).not.toMatch(/"custo"|custoCentavos|custoPb|limiteCustoPb/);
+    const gerente = await entrarComo("gerente");
+    const comCusto = (await (await r.verListaDeProdutos(req("/api/cadastros/produtos/lista", "GET", gerente))).json()) as { podeVerCusto: boolean; linhas: { custo?: unknown }[] };
+    expect(comCusto.podeVerCusto).toBe(true);
+    expect(comCusto.linhas.every((l) => l.custo !== undefined)).toBe(true);
+    // 101 produtos: recusado pelo zod (400); corpo grande demais: recusado antes de ler (413 ou 400).
+    const muitos = Array.from({ length: 101 }, (_, i) => i + 1);
+    expect((await r.produtosEmMassa(req("/api/cadastros/produtos/em-massa", "POST", gerente, { acao: "tirar_de_venda", ids: muitos }))).status).toBe(400);
+    const enorme = await r.produtosEmMassa(req("/api/cadastros/produtos/em-massa", "POST", gerente, { acao: "tirar_de_venda", ids: Array.from({ length: 2000 }, (_, i) => i + 1) }));
+    expect([400, 413]).toContain(enorme.status);
+    expect((await r.desfazerProdutosEmMassa(req("/api/cadastros/produtos/em-massa/desfazer", "POST", gerente, { lote: "00000000-0000-4000-8000-000000000000" }))).status).toBe(404);
   });
 
   it("sem sessão: toda rota protegida volta 401", async () => {

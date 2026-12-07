@@ -65,28 +65,65 @@
   .prod-combo__produto, .prod-combo__tamanho { width: 100%; }
 }
 
-/* ---------- Linha do produto (visual Balcão, decisão 0028) ----------
- * Foto | nome, preparo e descrição | preço (e o do delivery) | Editar e Desativar. */
-.casca .hor-cat.prod-linha { grid-template-columns: 48px minmax(0, 1fr) 9rem 10.5rem; align-items: center; column-gap: var(--espaco-3); }
-.casca .hor-cat.prod-linha > .prod-miniatura { grid-column: 1; grid-row: 1; align-self: start; width: 48px; height: 48px; border-radius: 10px; border: 0; }
-.casca .hor-cat.prod-linha > .prod-linha__corpo { grid-column: 2; grid-row: 1; display: grid; gap: 4px; min-width: 0; }
-.casca .hor-cat.prod-linha > .prod-linha__preco { grid-column: 3; grid-row: 1; text-align: right; }
-.casca .hor-cat.prod-linha > .hor-cat__acoes { grid-column: 4; grid-row: 1; }
-.prod-linha__corpo > * { margin: 0; min-width: 0; }
-.prod-linha__preco > * { margin: 0; }
+/* ---------- Lista padrão (decisão 0042, parte 4): o que é só de Produtos ----------
+ * O resto (tabela, abas, chips, seleção, gaveta) vem de ../../lista-padrao/lista-padrao.css. */
 .prod-miniatura--vazia {
   display: grid; place-items: center; background: var(--cor-superficie); color: var(--cor-texto-suave);
   font-weight: var(--peso-forte); font-size: 1rem;
 }
-.casca .prod-linha .prod-preco { font-family: var(--fonte-interna); font-size: 0.9375rem; white-space: nowrap; }
-.casca .prod-linha .prod-extras { margin: 2px 0 0; font-size: 0.75rem; }
-.casca .prod-linha .hor-cat__descricao { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
-@media (max-width: 40rem) {
-  .casca .hor-cat.prod-linha { grid-template-columns: 48px minmax(0, 1fr) auto; }
-  .casca .hor-cat.prod-linha > .hor-cat__acoes { grid-column: 1 / -1; grid-row: 2; }
+.prod-celula { display: flex; align-items: center; gap: var(--espaco-3); min-width: 0; }
+.casca .prod-celula .prod-miniatura { width: 40px; height: 40px; border-radius: 8px; border: 0; }
+.prod-celula__texto { display: grid; gap: 2px; min-width: 0; }
+.prod-celula__nome {
+  padding: 0; border: 0; background: none; font: inherit; font-weight: var(--peso-forte); color: var(--cor-texto);
+  text-align: left; cursor: pointer; overflow-wrap: anywhere; min-height: 32px;
 }
-/* Cabeçalho: "Preço" alinhado com a coluna de preço; o vão das ações à direita. */
-.casca .prod-cab { display: grid; grid-template-columns: 48px minmax(0, 1fr) 9rem 10.5rem; column-gap: var(--espaco-3); }
-.casca .prod-cab > :first-child { grid-column: 1 / 3; }
-.casca .prod-cab > span:nth-child(2) { text-align: right; }
-@media (max-width: 40rem) { .casca .prod-cab { display: none; } }
+.prod-celula__nome:hover { text-decoration: underline; text-underline-offset: 3px; }
+.prod-celula__nome:focus-visible { outline: 0; box-shadow: var(--anel-foco); border-radius: 4px; }
+.prod-suave { color: var(--cor-texto-suave); }
+.prod-numero { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.prod-asterisco { margin-left: 2px; color: var(--situacao-atencao-texto); font-weight: var(--peso-forte); }
+.prod-sem { color: var(--cor-texto-suave); }
+.prod-preco-celula { display: grid; justify-items: end; gap: 2px; }
+.casca .prod-preco-celula .prod-preco { font-family: var(--fonte-interna); font-size: 0.9375rem; white-space: nowrap; }
+.casca .prod-preco-celula .prod-extras { margin: 0; font-size: 0.75rem; text-align: right; max-width: 14rem; }
+.prod-situacao { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.prod-linha--desligada .prod-celula__nome, .prod-linha--desligada .prod-preco { color: var(--cor-texto-suave); }
+.prod-linha--desligada .prod-miniatura { opacity: 0.6; }
+
+/* Cartão do celular: foto, nome, preço, margem e o "Vende" à direita. */
+.prod-cartao { display: flex; align-items: center; gap: var(--espaco-1); padding: var(--espaco-2) var(--espaco-2) var(--espaco-2) var(--espaco-3); min-height: 88px; }
+.prod-cartao__abrir {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--espaco-3); padding: 0; border: 0; background: none;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.prod-cartao__abrir:focus-visible { outline: 0; box-shadow: var(--anel-foco); border-radius: var(--raio-pequeno); }
+.casca .prod-cartao .prod-miniatura { width: 64px; height: 64px; border-radius: 8px; border: 0; font-size: 1.25rem; }
+.prod-cartao__texto { display: grid; gap: 3px; min-width: 0; justify-items: start; }
+.prod-cartao__nome { font-size: 0.9375rem; overflow-wrap: anywhere; }
+.casca .prod-cartao .prod-preco-celula { justify-items: start; }
+.casca .prod-cartao .prod-preco-celula .prod-preco { font-size: 1rem; }
+.casca .prod-cartao .prod-preco-celula .prod-extras { text-align: left; }
+.prod-cartao__motivo { font-size: 0.75rem; color: var(--situacao-atencao-texto); }
+.prod-cartao__vende { display: grid; justify-items: center; gap: 0; font-size: 0.75rem; color: var(--cor-texto-suave); flex: none; }
+
+/* Gaveta do produto: "Editar produto", a foto e o nome no alto; tipo e tempo lado a lado. */
+.prod-gaveta__olho { font-size: 0.8125rem; font-weight: 400; color: var(--cor-texto-suave); }
+.prod-gaveta__heroi { display: flex; align-items: center; gap: var(--espaco-3); min-width: 0; }
+.prod-gaveta__foto { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; flex: none; }
+.prod-gaveta__nome { display: grid; min-width: 0; }
+.prod-gaveta__titulo { font-size: 1.25rem; line-height: 1.2; overflow-wrap: anywhere; }
+.prod-gaveta__categoria { font-size: 0.8125rem; font-weight: 400; color: var(--cor-texto-suave); }
+.prod-gaveta__par { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 var(--espaco-3); align-items: start; }
+.prod-gaveta__par > :only-child { grid-column: 1 / -1; }
+.prod-gaveta__vende { display: grid; gap: 2px; padding-top: var(--espaco-3); border-top: 1px solid var(--cor-linha); font-size: 0.875rem; }
+.prod-gaveta__vende > span { color: var(--cor-texto-suave); font-size: 0.8125rem; }
+.prod-gaveta__ficha { display: grid; gap: var(--espaco-3); justify-items: start; }
+.prod-gaveta__ficha > * { margin: 0; }
+.prod-gaveta__ficha h3 { font-size: 0.9375rem; }
+.prod-gaveta__custo { display: grid; grid-template-columns: auto auto; gap: var(--espaco-1) var(--espaco-4); margin: 0; font-size: 0.875rem; }
+.prod-gaveta__custo dt { color: var(--cor-texto-suave); }
+.prod-gaveta__custo dd { margin: 0; font-weight: var(--peso-forte); font-variant-numeric: tabular-nums; }
+@media (max-width: 40rem) {
+  .prod-gaveta__par { grid-template-columns: minmax(0, 1fr); }
+}
