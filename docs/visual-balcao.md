@@ -94,6 +94,15 @@ interruptores são botões com papel); a seleção em massa só age no que está
 ação em massa usa a função do domínio de um item, numa transação, com auditoria por item, e o "Desfazer" é uma gravação
 nova (nada se apaga).
 
+## Revisar antes de salvar (decisão 0042, parte 5)
+O que é sério (receita, dinheiro, estoque) passa por dois passos na própria página: **1 Edição** e **2 Revisão**. Exemplo:
+`apps/gestao/app/cadastros/fichas/EdicaoDaFicha.tsx`. Edição com os blocos à esquerda, o resumo fixo à direita e um rodapé
+fixo com Cancelar e "Revisar e salvar" (o laranja). A revisão mostra **só o que mudou**, com o valor de antes ("120 g, era 100
+g"), "Alterar" em cada parte, o efeito (ex.: versão nova; pedidos antigos continuam com a antiga) e o botão de salvar; **nada
+mudou = avisa e não grava**. O "o que mudou" vem de uma função do domínio (ex.: `diferencaDaFicha`), nunca da tela, e o número
+do resumo vem do servidor (ex.: a prévia `POST /api/fichas/previa`, que não grava). No celular, a página vira cartões e o resumo
+vira uma faixa fixa embaixo com o botão.
+
 ## Situações (decisão 0042)
 Verde = ok, âmbar = atenção, vermelho = urgente, azul = informação, cinza = inativo. **Sempre com a palavra
 junto**, nunca só a cor: use `<SeloDeSituacao situacao="urgente">Falta R$ 20</SeloDeSituacao>`. Os selos

@@ -1,7 +1,7 @@
 # 0042: layout novo da gestão (menu agrupado, tela Hoje e 4 modelos de tela)
 
 - Data: 07/12/2026
-- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 4 construídas)
+- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 5 construídas)
 - Assunto da sessão: layout novo da gestão (frente `cerebro/frentes/layout-gestao/`)
 - Altera: decisão 0028 (visual Balcão). **A identidade fica; a organização muda.** Também cumpre o
   item 8 da decisão 0041 ("cada sócio pode esconder do menu o que não usa").
@@ -100,7 +100,7 @@ estação): só recebe a identidade nova na conferência final.
 | 10 | `/cadastros/adicionais` | Adicionais | 11 | Lista padrão + gaveta |
 | 11 | `/cadastros/categorias` | Categorias | 11 | Lista padrão + gaveta |
 | 12 | `/cadastros/embalagens` | Embalagens | 11 | Lista padrão + gaveta |
-| 13 | `/cadastros/fichas/[id]` | Ficha técnica aberta | 5 | Gaveta (edição e revisão) |
+| 13 | `/cadastros/fichas/[id]` | Ficha técnica aberta | 5 | Gaveta (edição na própria página, com revisão antes de salvar) |
 | 14 | `/cadastros/fichas` | Fichas técnicas | 5 | Lista padrão |
 | 15 | `/cadastros/fornecedores` | Fornecedores | 11 | Lista padrão + gaveta |
 | 16 | `/cadastros/horarios` | Horários de venda | 8 | Configurações (Loja e horários) |
@@ -452,3 +452,96 @@ visões, os filtros, as colunas e as ações, e o servidor confere tudo de novo.
   tamanhos.
 - As preferências da lista ficam no aparelho. Se o responsável quiser que acompanhem a pessoa de um aparelho para outro,
   passam para o banco (como o menu), com uma migração.
+
+## Parte 5: ficha técnica, com revisar antes de salvar (07/12/2026)
+Pedido aprovado pelo responsável (imagens `ficha-edicao-v1` e `ficha-revisao-v1`), com os dois ajustes do README da frente:
+a revisão mostra **só o que mudou** ("4 itens sem mudança" recolhido) e avisa que a ficha nova vale para os pedidos a partir
+de agora. **Só a tela e o fluxo de revisão mudaram:** a gravação é a mesma de antes (`POST /api/fichas` com `versaoBase`,
+versão nova; a antiga fica no histórico), a receita aplicada na venda continua versionada no pedido e a baixa do estoque
+continua uma vez só (RC-01). Nenhuma migração.
+
+### Lista de fichas (`/cadastros/fichas`, aba Fichas)
+1. **Lista padrão** (`ListaDeFichas.tsx`): busca, chip **Tipo** (produto, tamanho, adicional, preparo da casa), **Colunas**
+   e as **visões**, todas com dado que já existe. Regra única em `@erp/dominio/fichas` (`fichaNaVisao`, `contarVisoesDeFichas`,
+   `visoesDeFichas`), testada contra o banco:
+   - **Todas** (as em uso primeiro; as desativadas e fora do cardápio no fim, esmaecidas);
+   - **Sem custo ou incompletas**: ficha em uso com pendência, ou (só para quem vê custo) sem custo ou com custo parcial.
+     Para quem não tem `custos.ver` a visão se chama **Incompletas** e não olha o custo;
+   - **Custo acima do limite** (só com `custos.ver`): custo da porção acima do **limite que já existe** (Fichas › Custos,
+     `ficha_config.limite_custo_pb`) na loja **ou** no delivery. Nenhuma constante nova;
+   - **Alergênicos em conferência** (era um filtro; `?situacao=alergenicos` continua abrindo direto nela);
+   - **Desativadas ou fora do cardápio** (era o bloco do fim da lista).
+2. **Colunas:** ficha (abre a ficha), tipo, situação (Completa, Incompleta (n pendências), Desativada, Fora do cardápio, sempre
+   com a palavra), versão, e escondidas no começo: atualizada em, alergênicos (os selos de antes) e margem no delivery. Para
+   quem tem `custos.ver`: **custo da porção** (com `*` quando parcial) e **margem na loja** com o selo da mesma regra de
+   Produtos ("62%, boa" ou "39%, baixa"). Sem `custos.ver`, o servidor **não manda** o custo (já era assim) e a tela não
+   mostra as colunas, a visão de custo nem as opções no "Colunas". Preferências (visão, colunas, ordem) no aparelho, por pessoa.
+3. **Sem ação em massa:** não existe gravação de várias fichas de uma vez (fora a importação de planilha). As outras abas
+   (No cardápio sem ficha, Nomes parecidos, Alergênicos e Custos) ficaram como estavam. No celular: cartões, e "Importar fichas"
+   e "Nova ficha" continuam no topo (a importação também se faz pelo celular).
+
+### Edição (`/cadastros/fichas/[id]`, botão "Editar receita")
+4. A edição troca a página da ficha (como na imagem, com os passos **1 Edição, 2 Revisão**), em vez da janela antiga.
+   À esquerda: **ingredientes em linhas** (item, quantidade, unidade e **custo da linha**; "Mais" abre medida caseira, opcional
+   e subir/descer; "Adicionar ingrediente" abre a busca), porção, tempo e validade, modo de preparo e equipamentos,
+   pendências anotadas e observações (nada do que a janela antiga editava ficou de fora). À direita, **fixo ao rolar**: custo
+   da porção (no preparo, o da receita inteira e o de 1 kg ou 1 L), **rendimento**, **preço de venda** (só mostra; muda em
+   Produtos) e **margem** com o selo. Custo e margem só com `custos.ver`. Rodapé fixo com Cancelar e **"Revisar e salvar"**
+   (o laranja). Sair com mudança pede confirmação na própria tela.
+5. **Custo ao vivo pela prévia do servidor:** `POST /api/fichas/previa` (`previaDaFicha`, `cadastros.gerenciar`; custo e o
+   limite do alerta só com `custos.ver`, senão os dois vêm nulos, como na lista de Produtos: `respostaDaPrevia`; corpo
+   limitado a 128 KB, que cabe a maior receita aceita, ~95 KB com 80 itens e 40 etapas) usa a mesma validação e a mesma conta da gravação (`analisarFichas`, com os preparos da casa), **sem gravar
+   nada** (nenhuma versão nova e nenhuma auditoria; o teste confere). A tela não refaz conta de dinheiro: mostra a do servidor.
+   Escolha da construção: o custo de um preparo da casa por grama não cabe em centavos (a tela antiga já dizia isso), então
+   uma conta na tela daria diferente da gravada.
+6. **Embalagens:** a ficha não tem uma lista separada de embalagens (a imagem tinha). Caixa, papel e copo entram como itens da
+   receita, como hoje; a ajuda do bloco diz isso. Separar exigiria marcar o que é embalagem no cadastro (mudança de regra e de
+   banco): fica como pendência.
+
+### Revisão antes de salvar
+7. **Só o que mudou**, por parte, com o valor de antes: "Queijo mussarela: 80 g, era 60 g", "Entrou", "Saiu", ordem, opcional,
+   medida caseira, e a unidade quando a quantidade é a mesma ("100 ml, era 100 g"); rendimento, porção, tempo e validade; etapas
+   (comparadas por posição) e equipamentos; pendências anotadas, resolvidas e a ordem delas; observações.
+   Regra única no domínio: `diferencaDaFicha` (`@erp/dominio/fichas`; quantidades comparadas como decimal exato, então "1" e
+   "1.000" são iguais). Os itens iguais ficam num "N itens sem mudança" recolhido. Cada parte tem **"Alterar"**, que volta à
+   edição naquela parte sem perder nada.
+8. **Versionamento dito na tela:** "Os pedidos já feitos continuam com a receita antiga. Os pedidos novos usam esta, que vira a
+   versão N. A versão de agora fica guardada no histórico." O resumo mostra a **variação do custo** ("+ R$ 0,36, de R$ 2,84
+   para R$ 3,20") e a **margem anterior**. Se a receita nova deixa a ficha incompleta, a revisão avisa (não baixa o estoque até
+   resolver). O campo **"O que mudou"** (para o histórico) fica na revisão.
+9. **Nada mudou:** a revisão avisa "Nada mudou nesta ficha. Não há o que salvar." e **não oferece salvar** (só o "O que mudou"
+   diferente não conta como mudança). A rota de gravação não mudou: quem chamar a API direto com a mesma receita ainda cria
+   uma versão nova (como antes).
+10. **"Salvar a ficha"** grava pela rota de sempre, com a `versaoBase` aberta: se outra pessoa gravou antes, o servidor recusa
+    (conflito) e a tela oferece "Abrir a versão mais nova".
+11. **Celular:** as linhas viram cartões (item em cima; quantidade e unidade lado a lado; custo e os botões embaixo) e o resumo
+    do custo vira uma **faixa fixa embaixo**, com a margem e o botão ("Revisar e salvar", depois "Salvar a ficha"). Enquanto se
+    edita, a barra de baixo da casca dá lugar a essa faixa. O resumo completo vem depois dos blocos.
+12. **Nova ficha** continua na janela de antes (escolher o que a ficha descreve; versão 1, sem nada para comparar).
+
+### Critério de aceite e evidência (parte 5)
+- `packages/dominio/testes/fichas-revisao.teste.ts` (PostgreSQL real): diferença sem banco (igual, só o que mudou por parte,
+  preparo com nome e rendimento em g, ficha sem receita); prévia com o custo antes e depois feito à mão, **sem gravar** (versões
+  e auditoria iguais; a ficha continua na versão 1) e o custo da prévia igual ao gravado depois; mesma receita (e só o motivo
+  diferente) = nada mudou; preparo dentro (custo da linha exato, item novo, custo parcial, 1 kg do preparo); permissão
+  (cozinheira, atendente, financeiro e sem sessão recusados); recusa do que a gravação recusaria (ficha ou ingrediente que não
+  existe, repetido, quantidade inválida, sem id, sem receita, preparo usando a si mesmo, nome em ficha que não é preparo);
+  visões da lista contra o painel de verdade (gerente e cozinheira, que não vê custo).
+- `apps/gestao/testes/matriz-api.teste.ts`: `POST /api/fichas/previa` por cargo; a maior receita aceita passa do limite de
+  leitura e o corpo grande demais é recusado com a mensagem do limite. `respostaDaPrevia` testada com e sem `custos.ver`.
+- Testes de tela `fichas.spec.ts` (lista com visões, Tipo e busca; edição com custo ao vivo; revisão com só o que mudou, "1 item
+  sem mudança", variação do custo, frase do versionamento, Alterar, salvar a versão 2; item novo e tirado; quantidade inválida
+  leva ao campo; nada mudou não grava; sair sem salvar; conflito com "Abrir a versão mais nova"; cozinheira sem custo, sem
+  colunas e sem a visão de custo; prévia recusada para ela; celular com cartões e a faixa fixa), `alergenicos.spec.ts` e
+  `ajuda-nos-campos.spec.ts` (a edição e a revisão), mais `cascas`, `menu-agrupado`, `trilho`, `cargos` e a suíte inteira.
+- Fotos antes e depois (1440, 1280 e 390; claro e escuro; lista, edição e revisão): `FOTOS_LAYOUT=<pasta> pnpm teste:tela
+  fotos-parte-5.spec.ts`.
+
+### Pendências da parte 5 (para o responsável decidir)
+- **Embalagens separadas na ficha** (item 6): marcar no cadastro do ingrediente o que é embalagem, para a ficha mostrar
+  "Ingredientes" e "Embalagens" em blocos e o custo de cada um, como na imagem.
+- **Preço de venda editável na ficha:** a imagem tinha o campo; hoje o preço só muda em Produtos (preço é dinheiro e é de outro
+  cadastro). Se o responsável quiser mudar o preço pela ficha, a revisão teria de mostrar as duas gravações.
+- O topo da casca mostra "Início" na página de uma ficha aberta (o título vem só das telas do menu; a imagem tinha o caminho
+  "Cardápio › Fichas técnicas › X-Salada"). Vale para todas as páginas de detalhe; fica para a conferência do casco.
+

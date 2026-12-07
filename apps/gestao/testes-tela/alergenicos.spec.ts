@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { entrar, semEstouroDeLargura, sql } from "./ajudas";
+import { entrar, mostrarColuna, semEstouroDeLargura, sql } from "./ajudas";
 
 // Alergênicos calculados da ficha (S1, migração 0020, decisão 0026). Um lanche com farinha (num preparo
 // da casa) e leite começa "Alergênicos em conferência"; o gerente segue o link "Conferir" de cada
@@ -50,8 +50,9 @@ test.beforeAll(() => {
   fichaPorSql(`(tipo, produto_id) SELECT 'produto', id FROM produto WHERE nome = '${OUTRO}'`, [{ ingrediente: FRUTA, quantidade: "300" }]);
 });
 
+// As partes da tela (Fichas, No cardápio sem ficha, ..., Custos); as visões da lista são outra fileira de abas.
 async function abrirAba(page: Page, nome: RegExp | string) {
-  const aba = page.getByRole("tab", { name: nome });
+  const aba = page.getByRole("tablist", { name: "Partes da tela de fichas" }).getByRole("tab", { name: nome });
   await aba.click();
   await expect(aba).toHaveAttribute("aria-selected", "true");
 }
@@ -76,6 +77,8 @@ async function conferir(page: Page, ingrediente: string, marcas: Record<string, 
 test("ficha com ingrediente não conferido fica em conferência; conferir pelo link mostra os selos", async ({ page }) => {
   await entrar(page, "gerente");
   await page.goto("/cadastros/fichas");
+  // Lista padrão (decisão 0042, parte 5): a coluna dos alergênicos começa escondida; liga em "Colunas".
+  await mostrarColuna(page, "Alergênicos");
   const cartao = page.getByTestId(`ficha-${LANCHE}`);
   await expect(cartao.getByTestId("alergenicos-em-conferencia")).toHaveText("Alergênicos em conferência");
   await cartao.getByRole("link", { name: `Abrir a ficha de ${LANCHE}` }).click();
@@ -116,11 +119,14 @@ test("filtro 'Alergênicos em conferência' no painel", async ({ page }) => {
   await page.goto("/cadastros/fichas");
   await page.getByLabel("Procurar ficha").fill("alergia");
   await expect(page.getByTestId(`ficha-${LANCHE}`)).toBeVisible();
-  await page.getByRole("group", { name: "Situação" }).getByRole("button", { name: "Alergênicos em conferência" }).click();
+  // Lista padrão (decisão 0042, parte 5): o filtro virou a visão "Alergênicos em conferência".
+  const visoes = page.getByRole("tablist", { name: "Visões das fichas" });
+  await visoes.getByRole("tab", { name: /^Alergênicos em conferência/ }).click();
   await expect(page.getByTestId(`ficha-${OUTRO}`)).toBeVisible();
   await expect(page.getByTestId(`ficha-${LANCHE}`)).toHaveCount(0);
-  // Cartão da lista: selos compactos do lanche.
-  await page.getByRole("group", { name: "Situação" }).getByRole("button", { name: "Todas", exact: true }).click();
+  // Linha da lista: selos compactos do lanche (coluna Alergênicos).
+  await visoes.getByRole("tab", { name: /^Todas/ }).click();
+  await mostrarColuna(page, "Alergênicos");
   await expect(page.getByTestId(`ficha-${LANCHE}`).getByTestId("contem-gluten")).toBeVisible();
 });
 
