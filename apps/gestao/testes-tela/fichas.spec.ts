@@ -221,6 +221,10 @@ test("versão 2 resolve a pendência; comparar com a 1; versão para a cozinha e
   // Custo ao vivo (a prévia do servidor, sem gravar): R$ 2,84 e o custo de cada linha.
   await expect(edicao.getByTestId("custo-total")).toHaveText("R$ 2,84");
   await expect(edicao.getByTestId(`linha-${MOLHO}`).getByTestId("custo-da-linha")).toContainText("R$ 1,84");
+  // 1280 px: a linha cabe no bloco (o botão de tirar não passa da borda).
+  const lista = (await edicao.getByTestId("itens-da-ficha").boundingBox())!;
+  const tirar = (await edicao.getByRole("button", { name: `Tirar ${PAO} da receita` }).boundingBox())!;
+  expect(tirar.x + tirar.width).toBeLessThanOrEqual(lista.x + lista.width + 1);
   await edicao.getByRole("button", { name: "Tirar a pendência 1" }).click();
   await edicao.getByLabel(`Quantidade de ${MOLHO}`).fill("60");
   // 60 g de molho = R$ 2,2032 + pão R$ 1,00 = R$ 3,20, antes de gravar.
