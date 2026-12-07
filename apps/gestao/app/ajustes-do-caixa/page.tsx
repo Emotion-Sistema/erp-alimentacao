@@ -1,17 +1,12 @@
-import { Casca } from "../Casca";
-import { carregarAtor } from "../sessao-servidor";
-import { AjustesDoCaixa } from "./AjustesDoCaixa";
-import "../caixa/caixa.css";
-import "../cadastros/ingredientes.css";
+import { redirect } from "next/navigation";
+import { enderecoDaTela } from "@erp/dominio";
 
 export const dynamic = "force-dynamic";
 
-/** Ajustes do caixa (E17, decisão 0038): limite da gaveta, lista do início do turno e terminais. */
-export default async function PaginaAjustesDoCaixa() {
-  const ator = await carregarAtor();
-  return (
-    <Casca ator={ator} app="gestao" exige="caixa.configurar">
-      <AjustesDoCaixa />
-    </Casca>
-  );
+/**
+ * Ajustes do caixa: virou parte da tela de Configurações (decisão 0042, parte 8). O endereço antigo continua funcionando e
+ * leva à seção e ao ponto certos; quem pode ver continua o mesmo (a página de Configurações confere no servidor).
+ */
+export default function Pagina() {
+  redirect(enderecoDaTela("caixa"));
 }

@@ -51,7 +51,8 @@ Toda tela da gestão é um destes. O inventário (qual tela, qual parte, qual mo
    ser o da tela. O que é sério (ficha, fechamento, permissões) tem **revisar antes de salvar**, mostrando só
    o que mudou. Exemplo: ficha técnica.
 3. **Configurações num lugar só:** uma tela com seções, busca dentro das configurações, blocos de título e
-   explicação mais o campo, e a barra "Alterações não salvas". Exemplo: Configurações › Caixa.
+   explicação mais o campo, e a barra "Alterações não salvas". Exemplo: Configurações › Caixa
+   (`/configuracoes?secao=caixa`, `apps/gestao/app/configuracoes/SecaoCaixa.tsx`; peças abaixo).
 4. **Painel:** números do período com comparação (ontem, mesmo dia da semana passada), gráficos simples
    (barras e linhas; nada de pizza, velocímetro ou 3D), filtro rápido de período e tocar no número para o
    detalhe. Exemplos: Hoje, Relatório de vendas. Barras em CSS ou SVG, sem biblioteca, nas cores
@@ -99,6 +100,28 @@ existindo e ligada ao campo, decisão 0012). Regras da lista: nada de `<input>` 
 interruptores são botões com papel); a seleção em massa só age no que está à vista (mudar filtro limpa a seleção);
 ação em massa usa a função do domínio de um item, numa transação, com auditoria por item, e o "Desfazer" é uma gravação
 nova (nada se apaga).
+
+## Configurações num lugar só: as peças (decisão 0042, parte 8)
+Tela única `/configuracoes` (`apps/gestao/app/configuracoes/`), com as seções **Caixa**, **Loja e horários**, **Cozinha e
+previsão** e **Cardápio e site**. O catálogo (que seção junta quais telas e a ação da matriz de cada uma) é
+`@erp/dominio/configuracoes` (`SECOES_DE_CONFIGURACOES`, `secoesDoCargo`): **cada seção pede a mesma ação da tela que ela
+substituiu**, a página só mostra as seções do cargo e cada gravação usa a rota de sempre. Os endereços antigos
+(`/ajustes-do-caixa`, `/turnos`...) redirecionam para a seção e rolam até a tela (`enderecoDaTela`).
+
+| Peça | Para quê | Como usar |
+|---|---|---|
+| `Bloco` (`contexto.tsx`) | título e explicação à esquerda, campo à direita (no celular, um embaixo do outro); some quando a busca não acha | `id`, `titulo`, `explicacao`, `erro` (o erro do servidor, no próprio bloco), `largo` (listas e grades: o conteúdo embaixo, largura toda), `acao` (botão ao lado do título) |
+| `usarPendencia` | põe o bloco na barra "Alterações não salvas" enquanto ele tiver mudança | `(id, título, mudou, salvar, descartar)`; `salvar` grava pela rota de sempre e devolve `true`, ou mostra o erro no bloco e devolve `false`. Devolve `true` dentro de Configurações (o bloco esconde o botão próprio) |
+| `usarAvisoRapido` | o aviso que some sozinho, com "Desfazer", um só na tela | `(texto, { desfazer, focar })` |
+| Barra "Alterações não salvas" | junta o que mudou em todas as seções; **Salvar** chama só as rotas dos blocos que mudaram, um por vez (o envio leva o que a rota pede: só o campo, quando ele é opcional na rota; senão, o bloco inteiro), e diz o que salvou ou o que falhou (e leva ao bloco com erro); **Descartar** volta tudo | vem da tela; no celular fica fixa embaixo no lugar da barra de baixo da casca |
+
+Regras: o campo do bloco é o `Campo` de sempre (a explicação dele é a do bloco e fica ligada ao campo para o leitor de
+tela; o "Ver exemplo" continua). O que é cadastro com janela própria (terminal, tipo de produção, data especial, pausa,
+capacidade por turno, estação) **grava na hora**, como antes, com o aviso e o "Desfazer"; a barra é dos campos. Todas as
+seções ficam montadas (as outras escondidas): trocar de seção ou buscar não perde o que não foi salvo, mas sair da seção
+com mudança pergunta antes (**Salvar e ir**, **Descartar e ir**, **Continuar aqui**), e sair da tela também (link: a
+mesma pergunta; fechar ou recarregar a aba: o aviso do navegador). Um só laranja: o Salvar da barra (os botões dos blocos
+são secundários). Quem só lê vê o valor e quem pode mudar, com o nome real do cargo (`quemPode`, da matriz).
 
 ## Revisar antes de salvar (decisão 0042, parte 5)
 O que é sério (receita, dinheiro, estoque) passa por dois passos na própria página: **1 Edição** e **2 Revisão**. Exemplo:

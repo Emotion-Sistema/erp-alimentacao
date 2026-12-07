@@ -163,7 +163,8 @@ test.describe("telas internas do administrador", () => {
     await conferirAjuda(page, "horários de venda (semana e canal)", 18);
     await page.getByTestId("canais").getByRole("group", { name: "Sexta" }).getByRole("radio", { name: "Horário próprio" }).check();
     await conferirAjuda(page, "horários de venda (canal com horário próprio)", 20);
-    await page.getByRole("button", { name: "Desfazer mudanças" }).click();
+    // Em Configurações (decisão 0042, parte 8) o "Desfazer mudanças" da grade virou o Descartar da barra.
+    await page.getByTestId("barra-nao-salvas").getByRole("button", { name: "Descartar" }).click();
     await page.getByRole("button", { name: "Nova data especial" }).click();
     const data = page.getByRole("dialog", { name: "Nova data especial" });
     await data.getByRole("radio", { name: "Horário diferente" }).check();
@@ -375,10 +376,12 @@ test.describe("telas internas do administrador", () => {
   });
 
   test("exemplo abre e fecha, 'todos' vale para a tela e a escolha sobrevive ao recarregar", async ({ page }) => {
+    // /turnos leva a Configurações › Loja e horários (decisão 0042, parte 8): o teste olha o bloco da margem.
     await page.goto("/turnos");
-    const campo = page.getByLabel("Minutos (0 a 120)");
-    const botao = page.getByRole("button", { name: /^Ver exemplo/ });
-    const exemplo = page.locator("p.ajuda__exemplo");
+    const bloco = page.getByTestId("bloco-margem");
+    const campo = bloco.getByLabel("Minutos (0 a 120)");
+    const botao = bloco.getByRole("button", { name: /^Ver exemplo/ });
+    const exemplo = bloco.locator("p.ajuda__exemplo");
     await expect(exemplo).toBeHidden();
     await expect(botao).toHaveAttribute("aria-expanded", "false");
     // Alvo de toque grande.
@@ -387,9 +390,9 @@ test.describe("telas internas do administrador", () => {
     await botao.click();
     await expect(exemplo).toBeVisible();
     await expect(exemplo).toContainText("30 =");
-    await expect(page.getByRole("button", { name: /^Esconder exemplo/ })).toHaveAttribute("aria-expanded", "true");
+    await expect(bloco.getByRole("button", { name: /^Esconder exemplo/ })).toHaveAttribute("aria-expanded", "true");
     await expect(campo).toHaveAttribute("aria-describedby", /exemplo/);
-    await page.getByRole("button", { name: /^Esconder exemplo/ }).click();
+    await bloco.getByRole("button", { name: /^Esconder exemplo/ }).click();
     await expect(exemplo).toBeHidden();
 
     // "Mostrar todos" abre tudo e a escolha fica guardada no aparelho.
@@ -401,7 +404,7 @@ test.describe("telas internas do administrador", () => {
     await expect(exemplo).toBeVisible();
 
     // Um toque individual continua possível depois do "todos".
-    await page.getByRole("button", { name: /^Esconder exemplo/ }).click();
+    await bloco.getByRole("button", { name: /^Esconder exemplo/ }).click();
     await expect(exemplo).toBeHidden();
 
     // "Esconder todos" fecha tudo e também fica guardado.

@@ -225,19 +225,22 @@ test("fechamentos e cofre no celular: cartões e a gaveta de baixo para cima", a
 
 test("o gerente muda o limite da gaveta e a lista; tudo volta ao que era", async ({ page }) => {
   await entrar(page, "gerente");
+  // Ajustes do caixa virou a seção Caixa de Configurações (decisão 0042, parte 8); o endereço antigo leva até ela.
   await page.goto("/ajustes-do-caixa");
   const limite = page.getByTestId("limite-gaveta");
   const antes = await limite.inputValue();
+  const salvar = page.getByTestId("salvar-configuracoes");
   await limite.fill("abc");
-  await page.getByRole("button", { name: "Salvar ajustes" }).click();
+  await salvar.click();
   await expect(page.getByText("Digite o limite em reais")).toBeVisible();
   await limite.fill("300,00");
-  await page.getByRole("button", { name: "Salvar ajustes" }).click();
-  await expect(page.getByText("Ajustes do caixa salvos.")).toBeVisible();
+  await salvar.click();
+  await expect(page.getByTestId("configuracoes-salvas")).toHaveText("Salvo: Limite da gaveta.");
   await page.reload();
   await expect(page.getByTestId("limite-gaveta")).toHaveValue("300,00");
   // Terminal novo, desativado e desfeito pela própria mensagem.
   const nome = `Tela ${Date.now() % 100000}`;
+  await page.getByRole("button", { name: "Novo terminal" }).click();
   await page.getByTestId("novo-terminal").fill(nome);
   await page.getByRole("button", { name: "Criar terminal" }).click();
   await page.getByRole("button", { name: `Desativar o terminal ${nome}` }).click();
@@ -247,8 +250,8 @@ test("o gerente muda o limite da gaveta e a lista; tudo volta ao que era", async
   await page.getByRole("button", { name: `Desativar o terminal ${nome}` }).click();
   await expect(page.getByTestId("terminais-desativados")).toContainText(nome);
   await page.getByTestId("limite-gaveta").fill(antes);
-  await page.getByRole("button", { name: "Salvar ajustes" }).click();
-  await expect(page.getByText("Ajustes do caixa salvos.")).toBeVisible();
+  await salvar.click();
+  await expect(page.getByTestId("configuracoes-salvas")).toHaveText("Salvo: Limite da gaveta.");
   await semEstouroDeLargura(page);
 });
 

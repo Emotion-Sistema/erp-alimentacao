@@ -47,6 +47,12 @@ export const CHECKLIST_PADRAO: readonly string[] = [
   "Troco contado e guardado na gaveta",
 ];
 
+/**
+ * Quem recebe o alerta quando a tolerância do fechamento muda (decisões 0039 e 0041): os dois sócios e o
+ * administrador. A tela de Configurações avisa isso antes de salvar.
+ */
+export const CARGOS_AVISADOS_DA_TOLERANCIA = ["dono", "gerente_geral", "administrador"] as const;
+
 export type AjustesDoCaixa = {
   limiteGavetaCentavos: number;
   /** Até esta diferença o fechamento é conferido sozinho; acima, alerta e conferência do gerente (E18). */

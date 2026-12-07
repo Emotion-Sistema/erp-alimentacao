@@ -64,12 +64,13 @@ export async function Casca({
   children,
 }: {
   ator: Ator;
-  exige?: Acao;
+  /** Ação que a tela pede. Uma lista: basta UMA delas (Configurações, decisão 0042 parte 8). */
+  exige?: Acao | readonly Acao[];
   /** Código do aplicativo (catálogo do domínio). Sem ele, o menu lista os aplicativos do cargo. */
   app?: string;
   children: React.ReactNode;
 }) {
-  const permitido = !exige || pode(ator.cargoAtivo, exige);
+  const permitido = !exige || (typeof exige === "string" ? pode(ator.cargoAtivo, exige) : exige.some((a) => pode(ator.cargoAtivo, a)));
   const preferencias = await minhasPreferencias();
   const aplicativo = app ? aplicativoPorCodigo(app) : undefined;
   const dosCargo = aplicativosDoCargo(ator.cargoAtivo);

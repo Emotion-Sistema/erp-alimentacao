@@ -7,8 +7,9 @@ Regra e motivo: `docs/decisoes/0017-tipos-de-producao.md`. Regra no servidor:
 
 | Arquivo | Faz |
 |---|---|
-| `page.tsx` | Página (servidor): confere `cadastros.ver` e passa `podeGerenciar` (`cadastros.gerenciar`). |
-| `ListaDeTipos.tsx` | Lista por área (Cozinha, Cafeteria, com a frase de saída), desativados no fim; novo, editar, desativar com "Desfazer". |
+| `page.tsx` | Endereço antigo: leva a Configurações › Cozinha e previsão (decisão 0042, parte 8). |
+| `../../configuracoes/SecaoCozinha.tsx` | A tela de verdade agora: lista por área (Cozinha, Cafeteria, com a frase de saída), desativados no fim; novo, editar, desativar com "Desfazer"; a capacidade por turno e a previsão de tempo (um bloco por campo, salvos pela barra "Alterações não salvas"). A página de Configurações passa `podeGerenciar` (`cadastros.gerenciar`). |
+| `CapacidadePorTurno.tsx` | Tabela da capacidade em cada turno e a janela "Ajustar" (`noBloco`: sem o título, dentro do bloco). |
 | `CartaoDoTipo.tsx` | Um cartão: nome, área, "Faz N ao mesmo tempo", Editar e Desativar/Reativar. |
 | `JanelaDoTipo.tsx` | Janela de novo ou editar (nome, área, capacidade, posição na lista com `../PosicaoNaLista.tsx`). |
 | `textos.ts` | Textos desta tela. |
@@ -21,4 +22,4 @@ O estilo vem de `../horarios/horarios.css` (`hor-tela`, `hor-secao`, `hor-cat`, 
 A janela é o `<dialog class="janela">` de `../JanelaModal.tsx`: nenhuma regra `> *` pode zerar a
 margem dele (use `> :not(dialog)`, PR 54).
 
-Teste de tela: `apps/gestao/testes-tela/tipos-producao.spec.ts`.
+Teste de tela: `apps/gestao/testes-tela/tipos-producao.spec.ts` (e `configuracoes.spec.ts`).

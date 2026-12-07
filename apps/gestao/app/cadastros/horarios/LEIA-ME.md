@@ -5,7 +5,8 @@ A tela de Categorias fica em `../categorias/` e usa as peças desta pasta (grade
 
 ## O que existe
 
-- **Horários de venda** (`/cadastros/horarios`): faixa **Agora** (Loja e Delivery, atualiza a cada
+- **Horários de venda** (desde a decisão 0042, parte 8, é parte de Configurações › Loja e horários; o endereço
+  `/cadastros/horarios` leva até lá): faixa **Agora** (Loja e Delivery, atualiza a cada
   60 s), **Semana da loja** (7 dias: Aberta, Abre, Último pedido da cozinha, Fecha; copiar para os
   outros dias abertos), **Canais** (abas Loja | Delivery com a grade de 7 dias), **Datas especiais**
   (lista + janela "Nova data especial", cancelar com confirmação) e **Pausas** (lista + janela
@@ -25,12 +26,11 @@ especial troca um dia; a pausa tira de venda na hora. Quem decide "pode vender a
 
 | Arquivo | Faz |
 |---|---|
-| `page.tsx` | Página (servidor): confere `cadastros.ver`. |
-| `TelaDeHorarios.tsx` | Junta as seções; o aviso rápido. |
+| `page.tsx` | Endereço antigo: leva a Configurações › Loja e horários (`../../configuracoes/SecaoLoja.tsx`, que junta as seções em blocos e confere `cadastros.ver` na página). |
 | `usarHorarios.tsx` | Único lugar que fala com `/api/horarios` (e lê as categorias). Recarrega a cada 60 s só `agora` e `pausas`. |
 | `FaixaAgora.tsx` | Faixa "Agora" (selo verde ou cinza + `textoDaSituacao`). |
-| `SemanaDaLoja.tsx` | Semana da loja (7 linhas), validação, copiar, Salvar semana. |
-| `GradeDeVenda.tsx` | **Componente reutilizável** da grade de 7 dias de um canal ou de uma categoria. Mostra "Vale" (horário de fato). |
+| `SemanaDaLoja.tsx` | Semana da loja (7 linhas), validação, copiar. Em Configurações entra na barra "Alterações não salvas" (`usarPendencia`); fora dela, o botão Salvar semana. |
+| `GradeDeVenda.tsx` | **Componente reutilizável** da grade de 7 dias de um canal ou de uma categoria. Mostra "Vale" (horário de fato). Em Configurações entra na barra; na tela de Categorias, botões próprios. |
 | `AbasDoCanal.tsx` | Abas Loja / Delivery (setas trocam). |
 | `DatasEspeciais.tsx`, `JanelaDataEspecial.tsx` | Lista e janela de data especial. |
 | `Pausas.tsx`, `JanelaPausa.tsx` | Lista e janela de pausa. |

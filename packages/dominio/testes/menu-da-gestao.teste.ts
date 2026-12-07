@@ -11,7 +11,10 @@ import {
   GRUPOS_DO_MENU,
   ITENS_DO_MENU_AGRUPADO,
   menuAgrupadoDoCargo,
+  ACOES_DAS_CONFIGURACOES,
   pode,
+  secoesDoCargo,
+  temAcaoDoItem,
   usaMenuAgrupado,
   type Acao,
 } from "../src/index";
@@ -52,14 +55,15 @@ describe("menu agrupado (decisão 0042)", () => {
 
   it("item nunca depende de ação exclusiva (o menu agrupado não é o aplicativo do caixa, da cozinha ou do motoboy)", () => {
     const exclusivas = Object.keys(ACOES_EXCLUSIVAS) as Acao[];
-    expect(ITENS_DO_MENU_AGRUPADO.filter((i) => i.acao && exclusivas.includes(i.acao))).toEqual([]);
+    const acoes = (a: (typeof ITENS_DO_MENU_AGRUPADO)[number]["acao"]): Acao[] => (a === null ? [] : typeof a === "string" ? [a] : [...a]);
+    expect(ITENS_DO_MENU_AGRUPADO.filter((i) => acoes(i.acao).some((a) => exclusivas.includes(a)))).toEqual([]);
   });
 
   it("cada cargo vê só o que a matriz deixa; grupo vazio some", () => {
     for (const cargo of CARGOS.filter(usaMenuAgrupado)) {
       for (const g of menuAgrupadoDoCargo(cargo)) {
         expect(g.itens.length, `${cargo} ${g.nome}`).toBeGreaterThan(0);
-        for (const i of g.itens) expect(i.acao === null || pode(cargo, i.acao), `${cargo} ${i.caminho}`).toBe(true);
+        for (const i of g.itens) expect(temAcaoDoItem(cargo, i.acao), `${cargo} ${i.caminho}`).toBe(true);
       }
     }
     // Escrito à mão (decisões 0011 e 0041): o gerente não vê o financeiro; o supervisor vê pouco.
@@ -85,9 +89,7 @@ describe("menu agrupado (decisão 0042)", () => {
       "Embalagens",
       "Fornecedores",
       "Funcionários",
-      "Horários de venda",
-      "Tipos de produção",
-      "Estações",
+      "Configurações",
     ]);
     expect(menuAgrupadoDoCargo("supervisor").map((g) => g.nome)).not.toContain("Relatórios");
   });
@@ -98,7 +100,18 @@ describe("menu agrupado (decisão 0042)", () => {
     expect(atalhoDaEstrela("supervisor", [])?.caminho).toBe("/atendimento/novo-pedido");
     expect(atalhoDaEstrela("gerente", ["/cadastros/produtos", "/cofre"])?.caminho).toBe("/cadastros/produtos");
     // Favorito que o cargo ativo não vê (a pessoa tem outro cargo) não vira atalho.
-    expect(atalhoDaEstrela("supervisor", ["/auditoria", "/turnos", "/funcionarios"])?.caminho).toBe("/funcionarios");
+    expect(atalhoDaEstrela("supervisor", ["/auditoria", "/cofre", "/funcionarios"])?.caminho).toBe("/funcionarios");
     expect(atalhoDaEstrela("caixa", ["/cadastros/produtos"])).toBeUndefined();
+  });
+
+  it("Configurações (parte 8): um item só, para quem tem a ação de pelo menos uma das telas antigas", () => {
+    const item = ITENS_DO_MENU_AGRUPADO.find((i) => i.caminho === "/configuracoes")!;
+    expect(item.acao).toEqual(ACOES_DAS_CONFIGURACOES);
+    // As telas antigas saíram do menu (os endereços continuam e levam à seção certa).
+    for (const c of ["/ajustes-do-caixa", "/cadastros/horarios", "/turnos", "/cadastros/tipos-producao", "/estacoes", "/site/precos"])
+      expect(ITENS_DO_MENU_AGRUPADO.map((i) => i.caminho), c).not.toContain(c);
+    // O item aparece se e só se o cargo tem alguma seção.
+    for (const cargo of CARGOS.filter(usaMenuAgrupado)) expect(nomes(cargo).includes("Configurações"), cargo).toBe(secoesDoCargo(cargo).length > 0);
+    expect(menuAgrupadoDoCargo("gerente").map((g) => g.nome)).toContain("Configurações");
   });
 });

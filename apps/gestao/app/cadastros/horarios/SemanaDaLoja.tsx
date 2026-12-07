@@ -11,9 +11,14 @@ import { NOME_DO_DIA } from "@erp/dominio/horarios";
 import { CampoDoGrupo, Grupo, OpcaoDoGrupo } from "../../Campo";
 import { arrumarHora, corpoDaSemana, mesmaSemana, problemaDoDiaDaLoja, semanaParaEditar, type DiaDaLoja, type Horarios } from "./contas";
 import type { Gravar } from "./usarHorarios";
+import { usarPendencia } from "../../configuracoes/contexto";
 import { T } from "./textos";
 
-export function SemanaDaLoja({ semana, podeMudar, gravar, avisar }: { semana: Horarios["semana"]; podeMudar: boolean; gravar: Gravar; avisar: (texto: string) => void }) {
+/**
+ * Em Configurações (decisão 0042, parte 8) a semana entra na barra "Alterações não salvas" e não mostra os botões
+ * próprios; `noBloco` tira o título e a explicação (o bloco já tem).
+ */
+export function SemanaDaLoja({ semana, podeMudar, gravar, avisar, noBloco }: { semana: Horarios["semana"]; podeMudar: boolean; gravar: Gravar; avisar: (texto: string) => void; noBloco?: boolean }) {
   const base = useMemo(() => semanaParaEditar(semana), [semana]);
   const chaveBase = JSON.stringify(base);
   const [dias, setDias] = useState<DiaDaLoja[]>(base);
@@ -36,21 +41,39 @@ export function SemanaDaLoja({ semana, podeMudar, gravar, avisar }: { semana: Ho
     avisar(T.semana.copiado(NOME_DO_DIA[origem.dia]!));
   }
 
-  async function salvar() {
+  async function salvar(): Promise<boolean> {
     setTentou(true);
     setErro("");
-    if (problemas.some(Boolean)) return setErro(T.semana.corrigir);
+    if (problemas.some(Boolean)) {
+      setErro(T.semana.corrigir);
+      return false;
+    }
     setGravando(true);
     const r = await gravar("/api/horarios/semana", corpoDaSemana(dias));
     setGravando(false);
-    if (!r.ok) return setErro(r.mensagem);
-    avisar(T.semana.salva);
+    if (!r.ok) {
+      setErro(r.mensagem);
+      return false;
+    }
+    if (!naBarra) avisar(T.semana.salva);
+    return true;
   }
+  function descartar() {
+    setDias(base);
+    setTentou(false);
+    setErro("");
+  }
+  const naBarra = usarPendencia("semana-da-loja", T.semana.titulo, podeMudar && mudou, salvar, descartar);
 
+  const Raiz = noBloco ? "div" : "section";
   return (
-    <section className="hor-secao" aria-labelledby="hor-semana-titulo" data-testid="semana-da-loja">
-      <h2 id="hor-semana-titulo">{T.semana.titulo}</h2>
-      <p className="hor-secao__intro">{T.semana.explicacao}</p>
+    <Raiz className={noBloco ? "hor-no-bloco" : "hor-secao"} aria-labelledby={noBloco ? undefined : "hor-semana-titulo"} data-testid="semana-da-loja">
+      {!noBloco && (
+        <>
+          <h2 id="hor-semana-titulo">{T.semana.titulo}</h2>
+          <p className="hor-secao__intro">{T.semana.explicacao}</p>
+        </>
+      )}
       <Grupo legenda={T.semana.legenda} explicacao={T.semana.ajuda} exemplo={T.semana.exemplo} className="hor-grade" ajudaNoTopo>
         <ul className="hor-grade__dias">
           {dias.map((d) => {
@@ -113,18 +136,18 @@ export function SemanaDaLoja({ semana, podeMudar, gravar, avisar }: { semana: Ho
         </ul>
       </Grupo>
       <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
-      {podeMudar && (
+      {podeMudar && !naBarra && (
         <div className="hor-secao__botoes">
           <Botao onClick={() => void salvar()} disabled={!mudou || gravando} data-testid="salvar-semana">
             {T.semana.salvar}
           </Botao>
           {mudou && (
-            <Botao variante="secundario" onClick={() => { setDias(base); setTentou(false); setErro(""); }}>
+            <Botao variante="secundario" onClick={descartar}>
               {T.semana.desfazer}
             </Botao>
           )}
         </div>
       )}
-    </section>
+    </Raiz>
   );
 }

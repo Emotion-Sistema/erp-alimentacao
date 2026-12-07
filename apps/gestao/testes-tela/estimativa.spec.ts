@@ -15,7 +15,8 @@ test("gerente ajusta a capacidade de um turno e os tempos da previsão; tudo vol
   await entrar(page, "gerente");
   await page.goto("/cadastros/tipos-producao");
   const turnos = page.getByTestId("capacidade-por-turno");
-  await expect(turnos.getByRole("heading", { name: "Capacidade em cada turno", level: 2 })).toBeVisible();
+  // Configurações › Cozinha e previsão (decisão 0042, parte 8): a capacidade é um bloco da seção.
+  await expect(page.getByTestId("bloco-capacidade").getByRole("heading", { name: "Capacidade em cada turno" })).toBeVisible();
   const linha = turnos.getByRole("row").filter({ hasText: "Hambúrgueres" });
   await linha.getByRole("button", { name: "Ajustar" }).click();
   const janela = page.getByRole("dialog", { name: "Capacidade de Hambúrgueres por turno" });
@@ -36,17 +37,18 @@ test("gerente ajusta a capacidade de um turno e os tempos da previsão; tudo vol
   await expect(linha.getByRole("cell").nth(2)).toHaveText("igual");
 
   const ajustes = page.getByTestId("ajustes-da-estimativa");
-  await expect(ajustes.getByRole("heading", { name: "Previsão de tempo", level: 2 })).toBeVisible();
+  // Cada tempo da previsão é um bloco; Salvar fica na barra "Alterações não salvas".
+  await expect(ajustes.getByRole("heading", { name: "Conferência e elevador" })).toBeVisible();
   const elevador = ajustes.getByLabel("Conferência e elevador (min)");
   await expect(elevador).toHaveValue("2");
   await elevador.fill("3");
-  await ajustes.getByRole("button", { name: "Salvar ajustes" }).click();
-  await expect(page.getByText("Ajustes da previsão de tempo salvos.")).toBeVisible();
+  await page.getByTestId("salvar-configuracoes").click();
+  await expect(page.getByTestId("configuracoes-salvas")).toHaveText("Salvo: Conferência e elevador.");
   await page.reload();
   await expect(page.getByTestId("ajustes-da-estimativa").getByLabel("Conferência e elevador (min)")).toHaveValue("3");
   await page.getByTestId("ajustes-da-estimativa").getByLabel("Conferência e elevador (min)").fill("2");
-  await page.getByTestId("ajustes-da-estimativa").getByRole("button", { name: "Salvar ajustes" }).click();
-  await expect(page.getByText("Ajustes da previsão de tempo salvos.")).toBeVisible();
+  await page.getByTestId("salvar-configuracoes").click();
+  await expect(page.getByTestId("configuracoes-salvas")).toHaveText("Salvo: Conferência e elevador.");
   await semEstouroDeLargura(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await semEstouroDeLargura(page);
@@ -58,7 +60,7 @@ test("supervisor só vê: sem Ajustar e sem Salvar ajustes", async ({ page }) =>
   await expect(page.getByTestId("capacidade-por-turno")).toBeVisible();
   await expect(page.getByRole("button", { name: "Ajustar" })).toHaveCount(0);
   await expect(page.getByTestId("ajustes-da-estimativa").getByLabel("Conferência e elevador (min)")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Salvar ajustes" })).toHaveCount(0);
+  await expect(page.getByTestId("salvar-configuracoes")).toHaveCount(0);
 });
 
 test("o atendente vê a fila antes de lançar e a previsão ao lançar e depois de enviar; a Produção mostra fila e prometido", async ({ page, browser }) => {

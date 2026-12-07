@@ -24,7 +24,7 @@ import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { conferirAutorizacaoDoCelular, consumirAutorizacao } from "./caixa-autorizacao";
 import { vigiarDiferenca } from "./caixa-vigia";
-import { CHECKLIST_PADRAO, DINHEIRO, LIMITE_GAVETA_PADRAO, TOLERANCIA_PADRAO, MAX_POR_CEDULA, reais, somarContagem, type AjustesDoCaixa, type Contagem, type SessaoDoCaixa, type SituacaoDoCaixa } from "./caixa-comum";
+import { CARGOS_AVISADOS_DA_TOLERANCIA, CHECKLIST_PADRAO, DINHEIRO, LIMITE_GAVETA_PADRAO, TOLERANCIA_PADRAO, MAX_POR_CEDULA, reais, somarContagem, type AjustesDoCaixa, type Contagem, type SessaoDoCaixa, type SituacaoDoCaixa } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
@@ -159,7 +159,7 @@ export async function salvarAjustesDoCaixa(db: Banco, ator: Ator | null, dados: 
     if (atual.toleranciaCentavos !== d.toleranciaCentavos)
       await criarAlerta(db, {
         unidadeId: quem.unidadeId,
-        paraCargos: ["dono", "gerente_geral", "administrador"],
+        paraCargos: [...CARGOS_AVISADOS_DA_TOLERANCIA],
         tipo: "caixa.tolerancia",
         prioridade: "normal",
         texto: `${quem.nome} mudou a tolerância do fechamento do caixa de ${reais(atual.toleranciaCentavos)} para ${reais(d.toleranciaCentavos)}.`,

@@ -6,12 +6,14 @@ import { CANAIS, NOME_DO_CANAL, textoDaSituacao } from "@erp/dominio/horarios";
 import type { Horarios } from "./contas";
 import { T } from "./textos";
 
-export function FaixaAgora({ agora, lidoAs }: { agora: Horarios["agora"]; lidoAs: string }) {
+export function FaixaAgora({ agora, lidoAs, noBloco }: { agora: Horarios["agora"]; lidoAs: string; noBloco?: boolean }) {
   return (
-    <section className="hor-agora" aria-labelledby="hor-agora-titulo" data-testid="faixa-agora">
-      <h2 id="hor-agora-titulo" className="hor-agora__titulo">
-        {T.agora.titulo}
-      </h2>
+    <section className="hor-agora" aria-labelledby={noBloco ? undefined : "hor-agora-titulo"} aria-label={noBloco ? T.agora.titulo : undefined} data-testid="faixa-agora">
+      {!noBloco && (
+        <h2 id="hor-agora-titulo" className="hor-agora__titulo">
+          {T.agora.titulo}
+        </h2>
+      )}
       <ul className="hor-agora__lista">
         {CANAIS.map((c) => {
           const s = agora.canais[c];

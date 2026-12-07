@@ -15,7 +15,10 @@ import { JanelaModal } from "../JanelaModal";
 
 type Tipo = CapacidadesPorTurno["tipos"][number];
 
-export function CapacidadePorTurno({ podeGerenciar, versao, aoSalvo }: { podeGerenciar: boolean; versao: number; aoSalvo: (texto: string) => void }) {
+export const EXPLICACAO_DA_CAPACIDADE =
+  "Quantos itens cada tipo faz ao mesmo tempo em cada turno. Em branco vale a capacidade do tipo. A previsão de tempo usa a do turno em andamento.";
+
+export function CapacidadePorTurno({ podeGerenciar, versao, aoSalvo, noBloco }: { podeGerenciar: boolean; versao: number; aoSalvo: (texto: string) => void; noBloco?: boolean }) {
   const [dados, setDados] = useState<CapacidadesPorTurno | null>(null);
   const [erro, setErro] = useState("");
   const [editando, setEditando] = useState<Tipo | null>(null);
@@ -39,11 +42,13 @@ export function CapacidadePorTurno({ podeGerenciar, versao, aoSalvo }: { podeGer
 
   const ativos = dados?.tipos.filter((t) => t.ativo) ?? [];
   return (
-    <section className="hor-secao" aria-labelledby="tp-turnos" data-testid="capacidade-por-turno">
-      <h2 id="tp-turnos">Capacidade em cada turno</h2>
-      <p className="hor-secao__intro">
-        Quantos itens cada tipo faz ao mesmo tempo em cada turno. Em branco vale a capacidade do tipo. A previsão de tempo usa a do turno em andamento.
-      </p>
+    <section className={noBloco ? "hor-no-bloco" : "hor-secao"} aria-labelledby={noBloco ? undefined : "tp-turnos"} aria-label={noBloco ? "Capacidade em cada turno" : undefined} data-testid="capacidade-por-turno">
+      {!noBloco && (
+        <>
+          <h2 id="tp-turnos">Capacidade em cada turno</h2>
+          <p className="hor-secao__intro">{EXPLICACAO_DA_CAPACIDADE}</p>
+        </>
+      )}
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       {!dados && !erro && <p>Carregando...</p>}
       {dados && dados.turnos.length === 0 && <p className="hor-vazio">Nenhum turno cadastrado nesta unidade. Cadastre os turnos para ajustar a capacidade de cada um.</p>}
