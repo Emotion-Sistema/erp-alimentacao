@@ -706,6 +706,8 @@ Nenhuma rota nova e nenhuma migração.
   do envelope do fechamento (contado menos o troco). Com poucas parcelas (ex.: só fundo e uma sangria), o esperado também
   deixa deduzir o total das sangrias. Fechar isso exigiria esconder os totais até a recontagem, o que muda a conferência do
   fechamento: fica para o responsável decidir.
+  O mesmo vale para um caminho que já existia antes desta parte: a auditoria e a lista de Autorizações mostram "Sangria de
+  R$ X" com o caixa e a hora, e quem vê uma delas pode cruzar pelo horário com o envelope do Cofre.
 - A imagem tinha "Caixa 1 · Balcão" (nome do terminal e local); o terminal tem só o nome. O ponto do meio não entra no texto
   da gestão (decisão 0012).
 - Fechamentos: a lista traz os 100 mais novos (como antes); a busca por dia continua só no Resumo do dia.
