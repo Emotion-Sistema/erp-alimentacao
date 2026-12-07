@@ -437,6 +437,16 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "recibo",
       },
       {
+        // Relatório de vendas (decisão 0042, parte 10). No aplicativo Financeiro o item segue o faturamento (o
+        // gerente, que tem a ação da tela, não pode ganhar o aplicativo Financeiro; ele vê pelo menu agrupado).
+        // A página confere caixa.fechamentos_ver, e Mês e Personalizado, faturamento.ver.
+        caminho: "/relatorios/vendas",
+        texto: "Relatório de vendas",
+        curto: "Vendas",
+        acao: "faturamento.ver",
+        icone: "grafico",
+      },
+      {
         // No aplicativo Financeiro o item segue o acesso ao financeiro (o gerente geral vê pela Gestão e
         // não pode ganhar o aplicativo Financeiro); a página confere funcionarios.consumo.
         caminho: "/consumo-funcionarios",
