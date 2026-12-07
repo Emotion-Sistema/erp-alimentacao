@@ -70,7 +70,7 @@ import { JanelaDoProduto } from "./JanelaDoProduto";
 import { TP } from "./textos";
 
 let numeroDoAviso = 0;
-const POR_PAGINA = 25;
+const POR_PAGINA = 50;
 const ID_DA_LISTA = "lista-de-produtos";
 
 type Dados = { lista: ListaDeProdutosDaGestao; categorias: Categoria[]; tipos: TipoDeProducao[]; grupos: GrupoDeAdicionais[] };
@@ -488,19 +488,12 @@ export function ListaDeProdutos({ podeGerenciar, usuarioId }: { podeGerenciar: b
         aoTentarDeNovo={() => void recarregar()}
         vazio={vazio}
         acao={
-          linhas.length === 0 ? (
-            novo && (
-              <Botao onClick={abrirNovo}>
-                <Icone nome="mais" />
-                {TP.pagina.novo}
-              </Botao>
-            )
-          ) : (
-            filtrando && (
-              <Botao variante="secundario" onClick={limparFiltros}>
-                {TP.lista.limparFiltros}
-              </Botao>
-            )
+          // Sem produto nenhum, o próximo passo é o "Novo produto" do topo (ou o "+" no celular): um laranja só.
+          linhas.length > 0 &&
+          filtrando && (
+            <Botao variante="secundario" onClick={limparFiltros}>
+              {TP.lista.limparFiltros}
+            </Botao>
           )
         }
       >

@@ -105,7 +105,7 @@ test("produtos: planilha de exemplo com os erros apontados, nada gravado até Gr
   expect(await quantosProdutos(page, "Suco de uva da tela")).toBe(1);
   expect(await quantosProdutos(page, "Pastel da tela")).toBe(0);
   await page.getByRole("link", { name: "Ver os produtos" }).click();
-  await expect(page.getByTestId("categoria-Salgados").getByTestId("produto-Misto quente da tela")).toContainText("R$ 9,50");
+  await expect(page.getByTestId("produto-Misto quente da tela")).toContainText("R$ 9,50");
 });
 
 test("ingredientes em .xlsx: unidade, área e fornecedor apontados; grava com as embalagens", async ({ page }) => {

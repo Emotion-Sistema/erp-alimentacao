@@ -41,10 +41,11 @@ as abas que forem criadas", "quero exatamente igual ao protótipo". Decisões 00
 
 ## Os 4 modelos de tela (decisão 0042)
 Toda tela da gestão é um destes. O inventário (qual tela, qual parte, qual modelo) está na decisão 0042.
-1. **Lista padrão:** frase curta; barra com visões salvas em abas ou filtros em chips (`balcao-chips`),
-   busca (`balcao-busca`) e botões (secundário, depois o principal); lista num cartão só (`balcao-lista`,
-   cabeçalho de colunas em versalete); ação em massa com desfazer; no celular, cartões e o "+" flutuante,
-   com espaço no fim da lista para ele não cobrir o último item. Exemplo: Produtos.
+1. **Lista padrão:** topo com o título, a frase e os botões (secundário, depois o principal); abas de visões
+   salvas com contagem; barra com busca, filtros em chips e "Colunas"; tabela limpa com ordenação; seleção em
+   massa com "N selecionados: ações… Desfazer"; a linha abre a gaveta; estados de carregando, vazio e erro; no
+   celular, cartões, abas que rolam e o "+" flutuante, com espaço no fim da lista. Use os componentes de
+   `apps/gestao/app/lista-padrao/` (abaixo). Exemplo: Produtos.
 2. **Gaveta:** cadastro e detalhe abrem à direita (`<dialog className="janela">`; no celular sobe de
    baixo), nunca numa página nova. "Salvar" é o botão forte da gaveta; com ela fechada, o botão forte volta a
    ser o da tela. O que é sério (ficha, fechamento, permissões) tem **revisar antes de salvar**, mostrando só
@@ -56,6 +57,42 @@ Toda tela da gestão é um destes. O inventário (qual tela, qual parte, qual mo
    detalhe. Exemplos: Hoje, Relatório de vendas. Barras em CSS ou SVG, sem biblioteca, nas cores
    `--grafico-atual` (o período) e `--grafico-anterior` (a comparação), sempre com legenda, valor ao passar o
    mouse e uma tabela para leitor de tela (exemplo: `apps/gestao/app/painel-hoje/GraficoDeVendas.tsx`).
+
+## Lista padrão: os componentes (decisão 0042, parte 4)
+Tudo em `apps/gestao/app/lista-padrao/` (`import { ... } from "../../lista-padrao"`), estilo em `lista-padrao.css`
+(já carregado no layout raiz). Exemplo completo: `apps/gestao/app/cadastros/produtos/ListaDeProdutos.tsx`. Nenhum
+componente tem regra: a tela diz o que é cada visão, filtro, coluna e ação; o servidor confere de novo.
+
+| Peça | Para quê | Principais props |
+|---|---|---|
+| `TopoDaLista` | h1 (o topo da casca o esconde quando repete), a frase curta e os botões | `titulo`, `intro`, `acoes` (secundário primeiro, principal por último) |
+| `AbasDeVisoes` | visões salvas em abas com o número; setas, Home e End; rolam no celular | `rotulo`, `visoes: {id, nome, contagem?}[]`, `atual`, `aoEscolher`, `controla` (id da lista) |
+| `BarraDaLista` | a linha da busca e dos chips; `direita` para o "Colunas" | `children`, `direita` |
+| `BuscaDaLista` | a busca (lupa, nome e "ex.:" dentro) | `valor`, `aoMudar`, `rotulo`, `exemplo` |
+| `ChipDeFiltro` | "Categoria ▾"; escolhido vira "Categoria: Bebidas" | `rotulo`, `opcoes: {valor, texto}[]`, `valor` ("" = todos), `aoMudar`, `todosTexto` |
+| `BotaoColunas` | liga e desliga colunas (as fixas ficam) | `colunas: {id, titulo, visivel, fixa?}[]`, `aoMudar(id, visivel)` |
+| `TabelaPadrao<T>` | tabela limpa, ordenação (`aria-sort`), seleção, a linha abre a gaveta | `rotulo`, `id`, `colunas: ColunaDaLista<T>[]`, `linhas`, `chave`, `ordem`, `aoOrdenar`, `selecao?`, `aoAbrir?`, `linhaAberta?`, `propsDaLinha?` |
+| `ColunaDaLista<T>` | uma coluna | `id`, `titulo`, `celula(l)`, `ordenar?(l)` (com ela, ordena), `alinhar?`, `largura?`, `fixa?`, `escondidaPorPadrao?`, `tituloOculto?` |
+| `ordenarLinhas`, `proximaOrdem` | ordena pela coluna (sem acento; nulo no fim); clique: sobe, desce, volta ao padrão | `(linhas, colunas, ordem)` |
+| `CartoesDaLista<T>` | a lista no celular, em cartões | `rotulo`, `linhas`, `chave`, `cartao(l)`, `propsDaLinha?` |
+| `BarraDeSelecao` | "N selecionados: ações… Desfazer" | `quantidade`, `acoes`, `aoLimpar`, `desfazer?: {aoDesfazer, ocupado?}`, `mensagem?` (anunciada) |
+| `MenuDeEscolha` | ação que pede uma escolha (ex.: Mudar categoria) | `rotulo`, `opcoes`, `aoEscolher(valor)` |
+| `Interruptor` | liga e desliga (papel "switch"); sem `aoMudar`, só mostra | `ligado`, `rotulo`, `aoMudar?`, `ocupado?` |
+| `CaixaDeSelecao` | caixa de marcar sem `<input>` | `marcada`, `misto?`, `rotulo`, `aoMudar` |
+| `Paginacao` | "1–50 de 128 produtos", página anterior e próxima | `pagina`, `total`, `porPagina`, `nome: [singular, plural]`, `aoMudar` |
+| `EstadoDaLista` | carregando, erro com "Tentar de novo" e vazio com o próximo passo; senão a lista | `carregando`, `erro`, `vazio`, `textoCarregando`, `aoTentarDeNovo?`, `acao?` |
+| `BotaoFlutuante` | o "+" do celular (a lista de cartões já deixa espaço no fim) | `rotulo`, `aoClicar` |
+| `AbasDaGaveta`, `PainelDaAba` | abas dentro da gaveta (painéis ficam montados) | `abas`, `atual`, `aoEscolher`, `prefixo` / `id`, `atual`, `prefixo` |
+| `usarPreferenciaDaLista` | visão, colunas e ordem por pessoa, neste aparelho (try/catch) | `(chave com o id da pessoa, padrao, validar)` |
+| `usarCelular` | até 640 px: cartões e folha de baixo | — |
+
+Gaveta da lista: `JanelaModal` com `className="lp-gaveta"`, `tituloVisivel` (foto e nome no alto), `topo` (as
+`AbasDaGaveta`) e `rodape` (Cancelar e o Salvar, que é o forte; o "Novo" da tela vira secundário com a gaveta aberta).
+Os campos ficam dentro de `<AjudaRecolhida>` (`Campo.tsx`): a ajuda vira um "?" ao lado do rótulo (a explicação continua
+existindo e ligada ao campo, decisão 0012). Regras da lista: nada de `<input>` fora dos campos com ajuda (caixas e
+interruptores são botões com papel); a seleção em massa só age no que está à vista (mudar filtro limpa a seleção);
+ação em massa usa a função do domínio de um item, numa transação, com auditoria por item, e o "Desfazer" é uma gravação
+nova (nada se apaga).
 
 ## Situações (decisão 0042)
 Verde = ok, âmbar = atenção, vermelho = urgente, azul = informação, cinza = inativo. **Sempre com a palavra

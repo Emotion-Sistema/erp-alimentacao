@@ -116,7 +116,7 @@ test("gerente cria um grupo obrigatório e um opcional", async ({ page }) => {
 test("gerente cria um produto com delivery, 2 tamanhos e os 2 grupos; depois tira um tamanho e reordena", async ({ page }) => {
   await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
-  await expect(page.getByTestId("categoria-Hambúrgueres").getByTestId("produto-X-Salada")).toBeVisible();
+  await expect(page.getByTestId("produto-X-Salada")).toBeVisible();
   const idPonto = (await grupoDaApi(page, PONTO))!.id;
   const idExtras = (await grupoDaApi(page, EXTRAS))!.id;
 
@@ -124,8 +124,10 @@ test("gerente cria um produto com delivery, 2 tamanhos e os 2 grupos; depois tir
   const janela = page.getByRole("dialog", { name: "Novo produto" });
   await janela.getByLabel("Nome", { exact: true }).fill(LANCHE);
   await janela.getByLabel("Categoria", { exact: true }).selectOption({ label: "Hambúrgueres" });
-  await janela.getByLabel("Preço (R$)").fill("20,00");
   await janela.getByLabel("Passa pela produção?").selectOption({ label: "Não passa pela produção (ex.: bebida da geladeira)" });
+  // Preço, delivery, tamanhos, adicionais e a prévia ficam na aba "Preço por canal" da gaveta.
+  await janela.getByRole("tab", { name: "Preço por canal" }).click();
+  await janela.getByLabel("Preço (R$)").fill("20,00");
 
   // Preço no delivery: "Mesmo preço da loja" vem marcado; desmarcado, aparece o campo.
   const mesmo = janela.getByLabel("Mesmo preço da loja");
@@ -141,6 +143,8 @@ test("gerente cria um produto com delivery, 2 tamanhos e os 2 grupos; depois tir
   await janela.getByLabel("Preço no delivery (R$)").fill("23,00");
 
   // Dois tamanhos; com preço próprio no delivery, o acréscimo do delivery aparece.
+  // A explicação dos tamanhos fica recolhida no "?" (decisão 0042, parte 4).
+  await janela.getByRole("button", { name: "Ajuda de Tamanhos (opcional)" }).click();
   await expect(janela.getByText("Ex.: P, M, G ou 300 ml, 500 ml. O tamanho soma um acréscimo ao preço do produto (0 no menor).")).toBeVisible();
   await janela.getByRole("button", { name: "Adicionar tamanho" }).click();
   await janela.getByLabel("Tamanho 1", { exact: true }).fill("Simples");
@@ -172,7 +176,8 @@ test("gerente cria um produto com delivery, 2 tamanhos e os 2 grupos; depois tir
   await janela.getByRole("button", { name: "Criar produto" }).click();
   await expect(janela).toBeHidden();
   await expect(page.getByTestId("aviso-rapido")).toContainText(`Produto ${LANCHE} criado.`);
-  const cartao = page.getByTestId("categoria-Hambúrgueres").getByTestId(`produto-${LANCHE}`);
+  const cartao = page.getByTestId(`produto-${LANCHE}`);
+  await expect(cartao.locator("td[data-coluna=categoria]")).toHaveText("Hambúrgueres");
   await expect(cartao.getByTestId("preco-do-produto")).toHaveText("a partir de R$ 20,00");
   await expect(cartao.getByTestId("extras-do-produto")).toHaveText("Delivery a partir de R$ 23,00. 2 tamanhos. 2 grupos de adicionais");
   // Produto sem nada disso continua só com o preço.
@@ -193,6 +198,7 @@ test("gerente cria um produto com delivery, 2 tamanhos e os 2 grupos; depois tir
   // Editar: tira o Simples, cria o Kids e sobe para o primeiro lugar; o Extras passa na frente.
   await page.getByRole("button", { name: `Editar ${LANCHE}` }).click();
   const editar = page.getByRole("dialog", { name: `Editar ${LANCHE}` });
+  await editar.getByRole("tab", { name: "Preço por canal" }).click();
   await expect(editar.getByLabel("Mesmo preço da loja")).not.toBeChecked();
   await expect(editar.getByLabel("Preço no delivery (R$)")).toHaveValue("23,00");
   await expect(editar.getByLabel("Tamanho 1", { exact: true })).toHaveValue("Simples");
@@ -235,6 +241,7 @@ test("grupo desativado: vai para Fora de uso e, no produto, aparece marcado e po
   await page.goto("/cadastros/produtos");
   await page.getByRole("button", { name: `Editar ${LANCHE}` }).click();
   const editar = page.getByRole("dialog", { name: `Editar ${LANCHE}` });
+  await editar.getByRole("tab", { name: "Preço por canal" }).click();
   const ligado = editar.getByRole("group", { name: EXTRAS });
   await expect(ligado).toContainText("desativado");
   await expect(editar.getByLabel("Grupo para adicionar").locator("option", { hasText: EXTRAS })).toHaveCount(0);
@@ -291,6 +298,7 @@ test("celular (390 px): janela do grupo e do produto cabem, sem rolagem de lado,
   await page.goto("/cadastros/produtos");
   await page.getByRole("button", { name: `Editar ${LANCHE}` }).click();
   const produto = page.getByRole("dialog", { name: `Editar ${LANCHE}` });
+  await produto.getByRole("tab", { name: "Preço por canal" }).click();
   await expect(produto.getByLabel("Tamanho 1", { exact: true })).toHaveValue("Kids");
   await expect(produto.getByTestId("previa-do-preco")).toBeVisible();
   await janelaSemEstouro(page);

@@ -7,10 +7,9 @@ de tempo). Componente cliente nunca importa `@erp/dominio` raiz.
 
 | Arquivo | Faz |
 |---|---|
-| `page.tsx` | Página (servidor): confere `cadastros.ver` e passa `podeGerenciar` (`cadastros.gerenciar`). |
-| `ListaDeProdutos.tsx` | Lista por categoria (na ordem do cardápio), desativados no fim; novo, editar, desativar com "Desfazer". Sem categoria ativa, explica e leva para Categorias. |
-| `CartaoDoProduto.tsx` | Um cartão: miniatura da foto (56 px, só se tiver; `alt=""` porque o nome está ao lado), "Nº na categoria", nome, preço, tipo de produção (ou "Não passa pela produção"; no combo, o selo "Combo" e a linha "Partes: ..."), tempo de preparo, descrição, Editar e Desativar/Reativar. |
-| `JanelaDoProduto.tsx` | Janela de novo ou editar: nome, categoria (só as ativas), preço em reais, delivery, "É um combo?", tipo de produção (ou não passa) e tempo (só com tipo), tamanhos (ou, no combo, as partes), adicionais, prévia, descrição e posição na categoria com `../PosicaoNaLista.tsx`. |
+| `page.tsx` | Página (servidor): confere `cadastros.ver` e passa `podeGerenciar` (`cadastros.gerenciar`) e o id da pessoa (só para as preferências da lista). |
+| `ListaDeProdutos.tsx` | LISTA PADRÃO (decisão 0042, parte 4) com as peças de `../../lista-padrao`: visões (Todos, À venda, Fora de venda, Sem ficha técnica, Margem baixa) com contagem, busca, filtros Categoria, Setor e Canal, "Colunas", tabela com ordenação, o interruptor "Vende" (o ativo de antes) com "Desfazer", seleção em massa (Tirar de venda, Pôr à venda, Mudar categoria) com "Desfazer", estados e, no celular, cartões e o "+". Lê `GET /api/cadastros/produtos/lista`. |
+| `JanelaDoProduto.tsx` | A GAVETA de novo ou editar, com as abas Dados (nome, categoria, é combo e as partes, setor e tempo, descrição, posição com `../PosicaoNaLista.tsx`, situação de venda), Preço por canal (preço, delivery, tamanhos, adicionais, prévia), Ficha técnica (tem ou não, custo e margem para quem vê custo, abrir a ficha) e Foto. Ajuda recolhida no "?". Rodapé com Cancelar e o Salvar. |
 | `FotoDoProduto.tsx` | Seção "Foto" da janela (logo depois do nome): quadro 4:3 com a foto ou "Sem foto", "Escolher foto" e "Tirar foto do produto" (com confirmação). Quem só vê: a foto, sem botões. |
 | `reduzirFoto.ts` | Reduz a foto no navegador antes de enviar (máx. 1600 px, JPEG 0,88; abre HEIC no Safari) e recusa lado menor < 200 px. |
 | `TamanhosDoProduto.tsx` | Seção "Tamanhos" da janela: nome e acréscimo (e acréscimo no delivery, se o produto tem preço próprio lá ou a pessoa pedir), subir, descer, remover, até 10. |
@@ -18,10 +17,13 @@ de tempo). Componente cliente nunca importa `@erp/dominio` raiz.
 | `AdicionaisDoProduto.tsx` | Seção "Adicionais" da janela: os grupos ligados, na ordem; para adicionar, só os ativos; um ligado e depois desativado aparece "desativado" e pode ser tirado. |
 | `PreviaDoPreco.tsx` | Quadro "Quanto fica": preço de cada tamanho na loja e no delivery com `precoDoItem` (a regra do servidor), "a partir de" com a escolha obrigatória mais barata. No combo, "A partir de" (menor acréscimo de cada parte) e "Até" (maior), só com as opções à venda. Só leitura. |
 | `textos.ts` | Textos desta tela. |
-| `produtos.css` | O pouco que é só desta tela (o preço). O resto vem de `../horarios/horarios.css`. |
+| `produtos.css` | O pouco que é só desta tela (célula do produto, cartão do celular, alto da gaveta, foto, combo). O resto vem de `../../lista-padrao/lista-padrao.css` e `../horarios/horarios.css`. |
 
-A tela lê três rotas: `GET /api/cadastros/produtos`, `GET /api/cadastros/categorias` e
-`GET /api/cadastros/tipos-producao` (todas `cadastros.ver`). Grava em `POST /api/cadastros/produtos`
+A tela lê `GET /api/cadastros/produtos/lista` (`cadastros.ver`; os produtos com a situação de venda do RC-09, a
+ficha e, só para quem tem `custos.ver`, o custo e o limite da margem: `packages/dominio/src/lista-de-produtos.ts`),
+`GET /api/cadastros/categorias`, `GET /api/cadastros/tipos-producao` e `GET /api/cadastros/adicionais`. A ação em
+massa vai em `POST /api/cadastros/produtos/em-massa` (`{ acao, ids (até 100), categoriaId? }`) e o "Desfazer" em
+`POST /api/cadastros/produtos/em-massa/desfazer` (`{ lote }`), ambas `cadastros.gerenciar`. Grava em `POST /api/cadastros/produtos`
 (`cadastros.gerenciar`): sem `id` cria (nome, categoria e preço obrigatórios), com `id` altera e o
 campo ausente fica como está; desativar manda só `{ id, ativo }`. `tipoProducaoId: null` = não passa
 pela produção (o servidor tira o tempo junto). Erro volta como `{ mensagem }`.
@@ -33,7 +35,7 @@ Delivery, tamanhos e adicionais (decisão 0021): "Mesmo preço da loja" marcado 
 `precoDeliveryCentavos: null`. Ao salvar, a janela manda SEMPRE `tamanhos` (lista completa, na ordem,
 com o `id` dos que já existiam; acréscimo do delivery vazio = `null`, igual à loja) e
 `gruposAdicionais` (ids na ordem). O que não vier fica inativo no servidor. A janela também lê
-`GET /api/cadastros/adicionais`. O cartão mostra, discreto, "Delivery R$ X" (se for outro), "N
+`GET /api/cadastros/adicionais`. A linha mostra, discreto embaixo do preço, "Delivery R$ X" (se for outro), "N
 tamanhos" (o preço vira "a partir de") e "N grupos de adicionais". Os grupos têm tela própria:
 `../adicionais/`.
 
@@ -73,7 +75,8 @@ A janela é o `<dialog class="janela">` de `../JanelaModal.tsx`: nenhuma regra `
 margem dele (use `> :not(dialog)`, PR 54).
 
 Dados fictícios: `packages/dominio/src/semente.ts` cria alguns produtos inventados.
-Testes de tela: `apps/gestao/testes-tela/produtos.spec.ts`, `adicionais.spec.ts` (tamanhos, grupos,
+Testes do domínio: `packages/dominio/testes/lista-de-produtos.teste.ts`.
+Testes de tela: `apps/gestao/testes-tela/produtos.spec.ts` (lista padrão, gaveta, massa, teclado, celular), `adicionais.spec.ts` (tamanhos, grupos,
 prévia), `combos.spec.ts` (criar com 2 partes, opção repetida recusada pelo servidor, prévia, editar
 mantendo ids, opção fora de venda, celular, desmontar) e `foto-do-produto.spec.ts` (escolher, trocar, tirar, produto novo, falha e "Tentar de novo",
 arquivo que não é foto, quem só vê, celular; imagens geradas no teste).

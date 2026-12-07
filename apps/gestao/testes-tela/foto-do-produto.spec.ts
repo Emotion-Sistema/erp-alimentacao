@@ -49,10 +49,25 @@ async function produtoPeloNome(page: Page, nome: string): Promise<ProdutoDaApi |
 }
 const fotoIdDe = async (page: Page, nome: string) => (await produtoPeloNome(page, nome))?.fotoId ?? null;
 
+/** Abre a gaveta do produto na aba Foto (decisão 0042, parte 4). */
 async function abrirEdicao(page: Page, nome: string) {
   await page.getByRole("button", { name: `Editar ${nome}` }).click();
   const janela = page.getByRole("dialog", { name: `Editar ${nome}` });
   await expect(janela).toBeVisible();
+  await janela.getByRole("tab", { name: "Foto" }).click();
+  return janela;
+}
+
+/** Novo produto pela gaveta: nome e categoria (Dados), preço (Preço por canal), sem produção e a aba Foto. */
+async function novoProduto(page: Page, nome: string, preco: string) {
+  await page.getByRole("button", { name: "Novo produto" }).click();
+  const janela = page.getByRole("dialog", { name: "Novo produto" });
+  await janela.getByLabel("Nome").fill(nome);
+  await janela.getByLabel("Categoria", { exact: true }).selectOption({ label: "Bebidas" });
+  await janela.getByLabel("Passa pela produção?").selectOption({ label: "Não passa pela produção (ex.: bebida da geladeira)" });
+  await janela.getByRole("tab", { name: "Preço por canal" }).click();
+  await janela.getByLabel("Preço (R$)").fill(preco);
+  await janela.getByRole("tab", { name: "Foto" }).click();
   return janela;
 }
 
@@ -65,13 +80,15 @@ test("produto que já existe: escolher, trocar e tirar a foto", async ({ page })
   expect(criado.ok()).toBe(true);
 
   await page.goto("/cadastros/produtos");
-  const cartao = page.getByTestId("categoria-Bebidas").getByTestId(`produto-${EXISTENTE}`);
+  const cartao = page.getByTestId(`produto-${EXISTENTE}`);
   await expect(cartao).toBeVisible();
   // Sem foto, o cartão não tem miniatura.
   await expect(cartao.getByTestId("miniatura-do-produto")).toHaveCount(0);
 
   const janela = await abrirEdicao(page, EXISTENTE);
   await expect(janela.getByTestId("quadro-da-foto")).toHaveText("Sem foto");
+  // A explicação fica recolhida no "?" da gaveta.
+  await janela.getByRole("button", { name: "Ajuda de Foto" }).click();
   await expect(janela.getByText("Foto quadrada ou deitada, bem iluminada. O sistema ajusta o tamanho sozinho.")).toBeVisible();
   await expect(janela.getByRole("button", { name: "Tirar foto do produto" })).toHaveCount(0);
   const seletor = janela.getByTestId("arquivo-da-foto");
@@ -135,12 +152,7 @@ test("produto que já existe: escolher, trocar e tirar a foto", async ({ page })
 test("produto novo: a foto escolhida antes vai depois de criar", async ({ page }) => {
   await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
-  await page.getByRole("button", { name: "Novo produto" }).click();
-  const janela = page.getByRole("dialog", { name: "Novo produto" });
-  await janela.getByLabel("Nome").fill(NOVO);
-  await janela.getByLabel("Categoria", { exact: true }).selectOption({ label: "Bebidas" });
-  await janela.getByLabel("Preço (R$)").fill("8,00");
-  await janela.getByLabel("Passa pela produção?").selectOption({ label: "Não passa pela produção (ex.: bebida da geladeira)" });
+  const janela = await novoProduto(page, NOVO, "8,00");
   await janela.getByTestId("arquivo-da-foto").setInputFiles(FOTO_A);
   // Prévia local (ainda não foi para o servidor).
   await expect(janela.getByTestId("foto-do-produto")).toHaveAttribute("src", /^blob:/);
@@ -163,12 +175,7 @@ test("produto novo: se a foto falhar, o produto fica criado e dá para tentar de
     falhou = true;
     await rota.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ mensagem: "Servidor ocupado. Tente de novo." }) });
   });
-  await page.getByRole("button", { name: "Novo produto" }).click();
-  const janela = page.getByRole("dialog", { name: "Novo produto" });
-  await janela.getByLabel("Nome").fill(NOVO_FALHA);
-  await janela.getByLabel("Categoria", { exact: true }).selectOption({ label: "Bebidas" });
-  await janela.getByLabel("Preço (R$)").fill("9,00");
-  await janela.getByLabel("Passa pela produção?").selectOption({ label: "Não passa pela produção (ex.: bebida da geladeira)" });
+  const janela = await novoProduto(page, NOVO_FALHA, "9,00");
   await janela.getByTestId("arquivo-da-foto").setInputFiles(FOTO_B);
   await janela.getByRole("button", { name: "Criar produto" }).click();
   await expect(avisoNaTela(page)).toHaveText("O produto foi criado, mas a foto não foi enviada. Servidor ocupado. Tente de novo.");
@@ -186,7 +193,7 @@ test("produto novo: se a foto falhar, o produto fica criado e dá para tentar de
 test("quem só vê: a miniatura aparece e não há botões; o servidor recusa o envio", async ({ page }) => {
   await entrar(page, "supervisor");
   await page.goto("/cadastros/produtos");
-  const cartao = page.getByTestId("categoria-Bebidas").getByTestId(`produto-${EXISTENTE}`);
+  const cartao = page.getByTestId(`produto-${EXISTENTE}`);
   await expect(cartao.getByTestId("miniatura-do-produto")).toBeVisible();
   await expect(cartao.getByTestId("miniatura-do-produto")).toHaveAttribute("alt", "");
   // A miniatura carregou de verdade (não ficou um quadrado vazio).
@@ -211,7 +218,7 @@ test("celular (390 px): foto na janela e no cartão sem estouro, botões grandes
   await page.setViewportSize({ width: 390, height: 844 });
   await entrar(page, "gerente");
   await page.goto("/cadastros/produtos");
-  const cartao = page.getByTestId("categoria-Bebidas").getByTestId(`produto-${EXISTENTE}`);
+  const cartao = page.getByTestId(`produto-${EXISTENTE}`);
   await expect(cartao.getByTestId("miniatura-do-produto")).toBeVisible();
   await semEstouroDeLargura(page);
   const janela = await abrirEdicao(page, EXISTENTE);

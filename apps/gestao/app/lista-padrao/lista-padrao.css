@@ -119,7 +119,9 @@
 [data-alinhar="fim"] > .lp-tabela__ordenar { flex-direction: row-reverse; }
 .lp-tabela__ordenar:hover { color: var(--cor-texto); }
 .lp-tabela__ordenar:focus-visible { outline: 0; box-shadow: var(--anel-foco); border-radius: 4px; }
-.lp-tabela__seta { font-size: 0.75rem; opacity: 0.6; }
+/* A seta só aparece ao passar o mouse, no foco e na coluna que ordena (a tabela fica limpa). */
+.lp-tabela__seta { font-size: 0.75rem; opacity: 0; transition: opacity var(--transicao); }
+.lp-tabela__ordenar:hover .lp-tabela__seta, .lp-tabela__ordenar:focus-visible .lp-tabela__seta { opacity: 0.6; }
 th[aria-sort="ascending"] .lp-tabela__seta, th[aria-sort="descending"] .lp-tabela__seta { opacity: 1; }
 .lp-tabela__linha { cursor: pointer; transition: background-color var(--transicao); }
 .lp-tabela__linha:hover td { background: color-mix(in srgb, var(--cor-superficie) 50%, transparent); }
@@ -168,7 +170,7 @@ th[aria-sort="ascending"] .lp-tabela__seta, th[aria-sort="descending"] .lp-tabel
 .lp-gaveta-painel[hidden] { display: none; }
 .lp-gaveta-painel > * { min-width: 0; }
 .casca dialog.janela.lp-gaveta { width: min(30rem, 100vw); }
-.lp-gaveta::backdrop { background: color-mix(in srgb, var(--cor-texto) 14%, transparent); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.lp-gaveta::backdrop { background: color-mix(in srgb, var(--cor-texto) 8%, transparent); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .lp-gaveta .janela__cabeca { gap: var(--espaco-2); }
 .janela__titulo-visivel { display: grid; gap: var(--espaco-2); }
 .janela__rodape {
@@ -203,9 +205,8 @@ th[aria-sort="ascending"] .lp-tabela__seta, th[aria-sort="descending"] .lp-tabel
 @media (max-width: 40rem) {
   .lp-topo__acoes { display: none; }
   .lp-busca, .lp-busca input { width: 100%; }
-  .lp-barra__filtros { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; width: 100%; }
-  .lp-barra__filtros::-webkit-scrollbar { display: none; }
-  .lp-barra__filtros > .lp-busca { flex: none; }
+  .lp-barra__filtros { width: 100%; }
+  .lp-barra__filtros > .lp-busca { flex: 1 1 100%; }
   .lp-barra { display: grid; gap: var(--espaco-2); }
   .lp-visoes { margin-right: calc(-1 * var(--espaco-4)); }
   .lp-lista { background: none; box-shadow: none; padding: 0; }
