@@ -4,7 +4,16 @@
 .np { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: var(--espaco-5); align-items: start; min-width: 0; }
 .np-cardapio { display: grid; gap: var(--espaco-3); min-width: 0; align-content: start; }
 .casca .np-cardapio > .hor-tela__intro { margin: 0; }
-.np-carregando { margin: 0; font-size: 0.875rem; color: var(--cor-texto-suave); }
+/* Busca e categorias (parte 12b): a busca da lista padrão e os chips; no celular os chips rolam para o lado numa linha. */
+.np-barra { display: grid; gap: var(--espaco-2); min-width: 0; }
+.np-barra .lp-busca { max-width: 22rem; }
+.np-categorias { min-width: 0; }
+/* A fila de agora (E16): uma linha de informação, com o relógio. */
+.np-fila {
+  display: inline-flex; align-items: center; justify-self: start; gap: 6px; margin: 0; padding: 4px 12px; border-radius: 999px;
+  background: var(--situacao-info-fundo); color: var(--situacao-info-texto); font-size: 0.8125rem; font-weight: var(--peso-forte);
+}
+.np-fila .erp-icone { width: 15px; height: 15px; flex: none; }
 
 /* Cartões de produto: foto (ou a inicial), nome e preço. */
 .np-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 12px; }
@@ -138,7 +147,22 @@
   .np-resumo__texto b { font-size: 0.9375rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .np-resumo__texto small { font-size: 0.75rem; color: var(--cor-texto-suave); }
   .casca:has(.np-resumo) .casca__conteudo { padding-bottom: calc(200px + env(safe-area-inset-bottom)); }
+  /* Total da comanda à vista: o resumo some (um botão forte por vez). */
+  .np-resumo--escondido { display: none; }
+  .np-categorias { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--espaco-4)); padding: 2px var(--espaco-4); }
+  .np-categorias::-webkit-scrollbar { display: none; }
+  .np-categorias .balcao-chip { flex: none; }
+  .np-barra .lp-busca { max-width: none; }
 }
+
+/* Gavetas do novo pedido (escolher, alterar e conferir): o aviso do que falta fica no rodapé, junto do botão forte. */
+.casca dialog.np-gaveta { width: min(34rem, 100vw); }
+.np-gaveta__avisos { display: grid; gap: 2px; }
+
+/* Meus pedidos na lista padrão (decisão 0042, parte 12b): o nome do pedido é um link para a comanda. */
+.mp-abrir { display: inline-flex; align-items: center; text-decoration: none; }
+.mp-abrir:hover { text-decoration: underline; text-underline-offset: 3px; }
+.casca .mp-abrir-cartao { width: 100%; text-decoration: none; }
 
 /* Meus pedidos: taxa de serviço (dono e administrador). */
 .np-servico { display: grid; gap: var(--espaco-3); margin-top: var(--espaco-5); }
@@ -167,8 +191,7 @@
 .np-receber__texto { font-size: var(--texto-pequeno); font-weight: var(--peso-forte); }
 .np-rodada__confirmar { display: grid; gap: var(--espaco-2); width: 100%; }
 
-/* Previsão de tempo (E16): fila de agora, previsão da rodada e "se enviar agora". */
-.np-fila { margin: 0 0 var(--espaco-3); color: var(--cor-texto-suave); }
+/* Previsão de tempo (E16): previsão da rodada e "se enviar agora". */
 .np-previsao { margin: var(--espaco-1) 0 var(--espaco-2); color: var(--cor-texto-suave); }
 .np-previsao b { color: var(--cor-texto); }
 .np-previsao--piorou { color: var(--cor-perigo); font-weight: var(--peso-forte); }

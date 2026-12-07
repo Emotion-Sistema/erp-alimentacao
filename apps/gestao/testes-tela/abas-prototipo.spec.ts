@@ -283,7 +283,8 @@ test.describe("Novo pedido", () => {
 
     // O pedido aparece em Meus pedidos e abre de volta pela lista.
     await page.goto("/atendimento/pedidos");
-    const linha = page.locator("article.hor-cat").filter({ hasText: "Retirada: Ana" });
+    // Meus pedidos na lista padrão (decisão 0042, parte 12b): no celular, um cartão por pedido.
+    const linha = page.getByTestId(/^pedido-\d+$/).filter({ hasText: "Retirada: Ana" });
     await expect(linha).toContainText("1 item sem enviar");
     await linha.getByRole("link", { name: /^Abrir a comanda/ }).click();
     await page.waitForURL(/\/atendimento\/novo-pedido\?pedido=\d+$/);
@@ -316,7 +317,7 @@ test.describe("Novo pedido", () => {
 });
 
 test.describe("Produção", () => {
-  test("cozinheira vê as 3 colunas com a legenda (os pedidos andam sozinhos, E14)", async ({ page }) => {
+  test("cozinheira vê as 3 colunas com o que cada uma quer dizer (os pedidos andam sozinhos, E14)", async ({ page }) => {
     await entrar(page, "cozinheira");
     for (const t of TAMANHOS) {
       await page.setViewportSize(t);
@@ -324,7 +325,8 @@ test.describe("Produção", () => {
       for (const nome of ["Na fila", "Em preparo", "Pronto"])
         await expect(page.getByRole("heading", { level: 2, name: new RegExp(`^${nome}`) })).toBeVisible();
       await expect(page.locator(".prod-coluna")).toHaveCount(3);
-      await expect(page.getByRole("list", { name: "Cores das etapas" }).getByRole("listitem")).toHaveCount(3);
+      // O que cada coluna quer dizer fica embaixo do nome dela (parte 12b; antes, numa legenda à parte).
+      for (const legenda of ["Esperando começar.", "A cozinha está fazendo.", "Chamar o atendente."]) await expect(page.getByText(legenda, { exact: true })).toBeVisible();
       // Cada coluna: o número de pedidos e, sem nenhum, o aviso de vazio (sem cartão inventado).
       for (const e of ["fila", "preparo", "pronto"]) {
         const col = page.getByTestId(`coluna-${e}`);
