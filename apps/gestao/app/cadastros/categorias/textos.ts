@@ -12,7 +12,7 @@ export const TC = {
     nenhumaSemPermissao: "Nenhuma categoria cadastrada.",
     soLerHorario: "Só os sócios, o administrador e o gerente mudam horários.",
     buscar: "Buscar categoria",
-    buscarExemplo: "Buscar categoria (ex.: almoco acha Almoço)",
+    buscarExemplo: "Buscar (ex.: almoco acha Almoço)",
     nadaNaBusca: (termo: string) => `Nenhuma categoria com "${termo}".`,
     nadaNaVisao: "Nenhuma categoria nesta visão.",
     limparBusca: "Limpar a busca",

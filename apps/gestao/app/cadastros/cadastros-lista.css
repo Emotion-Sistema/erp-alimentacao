@@ -7,8 +7,7 @@
 .cad-texto-curto { display: block; max-width: 22rem; overflow-wrap: anywhere; }
 .cad-lista-curta { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 0.8125rem; }
 .cad-lista-curta li { overflow-wrap: anywhere; }
-.cad-acao-da-linha { display: inline-flex; gap: var(--espaco-1); }
-.casca .cad-acao-da-linha .erp-botao { min-height: 36px; padding-inline: var(--espaco-3); font-size: 0.8125rem; }
+.casca .erp-botao.cad-acao-da-linha { white-space: nowrap; }
 .cad-dica { margin: 0; }
 .cad-realce td { background: color-mix(in srgb, var(--cor-ouro) 22%, var(--cor-cartao)); }
 .lp-cartao.cad-realce { outline: 3px solid var(--cor-primaria); outline-offset: 2px; }
@@ -37,3 +36,6 @@
   .casca dialog.janela.lp-gaveta.cad-gaveta--larga { width: min(42rem, 100vw); }
 }
 .cad-gaveta--larga .ingredientes__form { gap: var(--espaco-2); }
+/* Nome com sugestão do catálogo dentro da gaveta (ajuda recolhida): o "?" fica depois do rótulo, como nos outros campos. */
+.sugestao .erp-campo__titulo { order: 1; }
+.sugestao .erp-campo__titulo > .erp-campo__rotulo { order: 0; }

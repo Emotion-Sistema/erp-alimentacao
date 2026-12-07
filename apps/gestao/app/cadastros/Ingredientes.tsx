@@ -478,7 +478,7 @@ export function Ingredientes({ areas, podeGerenciar, usuarioId }: Props) {
                 )
               }
             >
-              <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar por nome" exemplo="Buscar ingrediente (ex.: fari acha Farinha; acucar acha Açúcar)" />
+              <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar por nome" exemplo="Buscar (ex.: acucar acha Açúcar)" />
               <ChipDeFiltro rotulo="Área" todosTexto="Todas as áreas" opcoes={areas} valor={areaFiltro} aoMudar={setAreaFiltro} />
               <ChipDeFiltro rotulo="Fornecedor" todosTexto="Todos os fornecedores" opcoes={opcoesDeFornecedor} valor={fornecedorFiltro} aoMudar={setFornecedorFiltro} />
             </BarraDaLista>

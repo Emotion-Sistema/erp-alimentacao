@@ -22,7 +22,7 @@ export const TA = {
     nenhumSemPermissao: "Nenhum grupo de adicionais cadastrado.",
     irParaProdutos: "Ir para Produtos",
     buscar: "Buscar grupo ou item",
-    buscarExemplo: "Buscar grupo ou item (ex.: bacon)",
+    buscarExemplo: "Buscar (ex.: bacon)",
     nadaNaBusca: (termo: string) => `Nenhum grupo com "${termo}".`,
     nadaNosFiltros: "Nenhum grupo com estes filtros.",
     nadaNaVisao: "Nenhum grupo nesta visão.",

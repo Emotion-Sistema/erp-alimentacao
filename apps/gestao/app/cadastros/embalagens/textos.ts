@@ -50,7 +50,7 @@ export const T = {
     nome: ["embalagem", "embalagens"] as [string, string],
   },
   busca: {
-    exemploDaBarra: "Procurar embalagem (ex.: galao acha Galão 5 L)",
+    exemploDaBarra: "Procurar (ex.: galao acha Galão)",
     rotulo: "Procurar embalagem",
     explicacao: "Digite parte do nome, do tamanho ou do fornecedor. Não precisa de acento.",
     exemplo: "galao acha Galão 5 L; 25 kg acha Saco 25 kg; atacado acha as do Atacado.",

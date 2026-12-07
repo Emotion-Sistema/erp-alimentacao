@@ -177,7 +177,7 @@ export function Fornecedores({ podeGerenciar, usuarioId }: { podeGerenciar: bool
               )
             }
           >
-            <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar fornecedor" exemplo="Buscar fornecedor (ex.: laticinios acha Laticínios)" />
+            <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar fornecedor" exemplo="Buscar (ex.: atacado)" />
             <ChipDeFiltro rotulo="Prazo de entrega" todosTexto="Qualquer prazo" opcoes={PRAZOS.map(({ valor, texto }) => ({ valor, texto }))} valor={prazo} aoMudar={setPrazo} />
           </BarraDaLista>
           <AbasDeVisoes
