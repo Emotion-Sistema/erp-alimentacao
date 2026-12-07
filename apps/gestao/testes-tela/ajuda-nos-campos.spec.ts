@@ -327,13 +327,18 @@ test.describe("telas internas do administrador", () => {
 
   test("funcionários", async ({ page }) => {
     await page.goto("/funcionarios");
-    await expect(page.getByRole("table", { name: "Funcionários" })).toBeVisible();
+    // No celular a lista vira cartões (decisão 0042, parte 9).
+    await expect(page.getByRole("list", { name: "Funcionários" })).toBeVisible();
     await page.getByRole("button", { name: "Novo funcionário" }).click();
     await conferirAjuda(page, "funcionários (novo)", 4);
     await page.getByRole("button", { name: "Cancelar" }).click();
-    const gerenciar = page.locator("details.acoes > summary");
-    for (let i = 0; i < (await gerenciar.count()); i++) await gerenciar.nth(i).click();
-    await conferirAjuda(page, "funcionários (gerenciar)", 6);
+    // Gaveta da pessoa: o "Dar cargo" (aba Cargos) e o código (aba Acesso).
+    await page.getByTestId("linha-cozinheira").getByRole("button", { name: /^Abrir / }).click();
+    const gaveta = page.getByTestId("gaveta-da-pessoa");
+    await gaveta.getByRole("tab", { name: "Cargos" }).click();
+    await conferirAjuda(page, "funcionários (cargos da pessoa)", 1);
+    await gaveta.getByRole("tab", { name: "Acesso" }).click();
+    await conferirAjuda(page, "funcionários (acesso da pessoa)", 1);
   });
 
   test("turnos, comunicados, estações, minha conta, auditoria e histórico de pedidos", async ({ page }) => {

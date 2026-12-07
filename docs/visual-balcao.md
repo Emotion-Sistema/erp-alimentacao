@@ -69,6 +69,12 @@ com números do topo em cartões (`estoque/compras/Reposicao.tsx`, os pedidos po
 Parte 7: lista com duas visões e um bloco embaixo, gaveta só de leitura com o rodapé de uma ação séria (conferir com
 justificativa) e selos de dinheiro com a palavra (`fechamentos-do-caixa/FechamentosDoCaixa.tsx` e `cofre/Cofre.tsx`; os selos
 em `fechamentos-do-caixa/comum.tsx`).
+Parte 9: lista de pessoas com **iniciais** no lugar da foto, cargos em pílula e "último acesso", e uma gaveta com ações que gravam
+na hora (sem "Salvar" único; a ação séria, Desligar, é clara com a letra vermelha e pede confirmação antes do botão forte)
+(`funcionarios/Funcionarios.tsx`). A tela só esconde o que o servidor recusaria (ex.: só os cargos que o cargo ativo dá) e diz
+por quê numa frase. **Tabela só de leitura gerada da matriz** (`funcionarios/TabelaDosCargos.tsx`): "Pode / Não pode" com o
+ícone e a palavra, grupos em linhas de título, primeira coluna parada ao rolar para o lado e, no celular, uma aba por coluna.
+Os valores vêm do servidor (nunca escritos na tela).
 
 | Peça | Para quê | Principais props |
 |---|---|---|
