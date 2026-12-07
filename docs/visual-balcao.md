@@ -83,6 +83,14 @@ rota já muda só o "ativo" (categorias, adicionais e embalagens); quem só vê 
 Salvar), quando ela tem algo que a lista não mostra (o horário da categoria). Gaveta com abas cujo conteúdo grava na hora (ex.:
 Embalagens e Alergênicos do ingrediente, Horário da categoria): o "Salvar" do rodapé só aparece na aba do formulário.
 A tela de importar é o modelo gaveta (passos à esquerda, resumo fixo com o botão forte à direita): `cadastros/importar/`.
+Parte 11b (nenhuma peça nova): lista só de leitura sem gaveta, com um chip que vai na rota (`alteracoes/Alteracoes.tsx`); lista
+paginada pelo servidor com visões sem contagem, os filtros que vão na rota numa gaveta aberta por um botão **na barra** (no celular o
+topo esconde os botões) e uma gaveta só de leitura com o registro inteiro (`auditoria/Auditoria.tsx`); gaveta de detalhe só de
+leitura mais a gaveta do formulário de criar (`comunicados/Comunicados.tsx`); gaveta de detalhe com uma ação forte no rodapé
+(`empresas/Empresas.tsx`); listas dentro de uma aba de uma tela de regras (`clube/AbaPontos.tsx` e `clube/AbaCampanhas.tsx`). Uma
+página fora de `cadastros/` que usa a gaveta importa `cadastros/ingredientes.css` (o estilo da janela) e `cadastros-lista.css`.
+Minha conta é o modelo Configurações sem o menu de seções: o `Bloco` de `configuracoes/contexto.tsx` dentro de um `cfg-cartao`
+(`minha-conta/page.tsx`).
 Parte 12a (aplicativos de função do caixa e do motoboy): o **menu simples** continua (trilho e barra de baixo), mas a tela segue a
 identidade nova com as mesmas peças. Tela de operação rápida: os botões do topo **à vista também no celular** (a `lp-topo__acoes`
 some no celular; use uma barra própria, ex.: `.cx-acoes`), passos numerados com o **resumo fixo e o forte** à direita (Início do

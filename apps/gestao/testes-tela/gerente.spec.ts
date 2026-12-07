@@ -166,15 +166,16 @@ test("auditoria mostra as recusas em destaque e filtra por resultado", async ({
 }) => {
   await entrar(page, "gerente");
   await page.goto("/auditoria");
+  // Lista padrão (decisão 0042, parte 11b): no celular, cartões; o resultado virou a visão "Recusados", com a palavra no selo.
   await expect(
-    page.getByRole("table", { name: "Registros de auditoria" }),
+    page.getByRole("list", { name: "Registros de auditoria" }),
   ).toBeVisible();
-  await page.getByLabel("Resultado").selectOption("recusado");
-  await page.getByRole("button", { name: "Filtrar" }).click();
-  const etiquetas = page.locator(".erp-etiqueta");
-  await expect(etiquetas.first()).toHaveText("Recusado");
-  expect(await etiquetas.allTextContents()).toEqual(
-    Array(await etiquetas.count()).fill("Recusado"),
+  await page.getByRole("tab", { name: "Recusados" }).click();
+  const linhas = page.locator("#lista-da-auditoria [data-resultado]");
+  await expect(linhas.first()).toHaveAttribute("data-resultado", "recusado");
+  await expect(linhas.first()).toContainText("Recusado");
+  expect(await linhas.evaluateAll((l) => l.map((e) => e.getAttribute("data-resultado")))).toEqual(
+    Array(await linhas.count()).fill("recusado"),
   );
   await semEstouroDeLargura(page);
 });

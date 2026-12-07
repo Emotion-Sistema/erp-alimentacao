@@ -1,37 +1,57 @@
-import { Cartao, Dado, FichaDeDados, Selo } from "@erp/interface";
+import { SeloDeSituacao } from "@erp/interface";
 import { Casca, nomeDoCargo } from "../Casca";
+import { BotaoExemplos } from "../Campo";
+import { Bloco } from "../configuracoes/contexto";
+import { TopoDaLista } from "../lista-padrao";
 import { carregarAtor } from "../sessao-servidor";
 import { MeuCodigo } from "./MeuCodigo";
 import { MinhaContaNaLoja } from "./MinhaContaNaLoja";
+import "../cadastros/horarios/horarios.css";
+import "../configuracoes/configuracoes.css";
+import "./minha-conta.css";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Minha conta no modelo Configurações, da própria pessoa (decisão 0042, parte 11b): blocos com o título e a explicação à
+ * esquerda e o campo à direita (no celular, um embaixo do outro). Seus dados (só para ler), o código da cozinha (grava na
+ * hora, pelo botão do bloco) e as compras na conta do funcionário (só quando há). Qualquer pessoa que entrou abre; cada
+ * rota mostra e muda só o que é dela.
+ */
 export default async function PaginaMinhaConta() {
   const ator = await carregarAtor();
   return (
     <Casca ator={ator}>
-      <h1>Minha conta</h1>
-      <Cartao>
-        <FichaDeDados>
-          <Dado rotulo="Nome" icone="pessoa">
-            {ator.nome}
-          </Dado>
-          <Dado rotulo="Usuário">{ator.login}</Dado>
-          <Dado rotulo="Cargos">
-            {ator.cargos.length > 0 ? (
-              <span className="erp-chips">
-                {ator.cargos.map((c) => (
-                  <Selo key={c} variante="info">
-                    {nomeDoCargo(c)}
-                  </Selo>
-                ))}
-              </span>
-            ) : null}
-          </Dado>
-        </FichaDeDados>
-      </Cartao>
-      <MeuCodigo />
-      <MinhaContaNaLoja />
+      <div className="hor-tela mc">
+        <TopoDaLista titulo="Minha conta" intro="Seus dados, o seu código do tablet da cozinha e as compras na conta do funcionário." />
+        <BotaoExemplos />
+        <section className="cfg-cartao mc-cartao" aria-label="Seus dados e o seu código">
+          <Bloco id="dados" titulo="Seus dados" explicacao="Quem você é no sistema. Para mudar o nome, o usuário ou os cargos, fale com quem cuida dos funcionários.">
+            <dl className="mc-dados" data-testid="meus-dados">
+              <dt>Nome</dt>
+              <dd>{ator.nome}</dd>
+              <dt>Usuário</dt>
+              <dd>{ator.login}</dd>
+              <dt>Cargos</dt>
+              <dd>
+                {ator.cargos.length > 0 ? (
+                  <span className="mc-cargos">
+                    {ator.cargos.map((c) => (
+                      <SeloDeSituacao key={c} situacao="info">
+                        {nomeDoCargo(c)}
+                      </SeloDeSituacao>
+                    ))}
+                  </span>
+                ) : (
+                  "Nenhum"
+                )}
+              </dd>
+            </dl>
+          </Bloco>
+          <MeuCodigo />
+        </section>
+        <MinhaContaNaLoja />
+      </div>
     </Casca>
   );
 }

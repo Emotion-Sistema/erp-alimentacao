@@ -183,7 +183,7 @@ function CartaoDoPresente({
         <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
         {podeGerenciar && (
           <div className="hor-secao__botoes">
-            <Botao onClick={() => void salvar()} disabled={gravando}>
+            <Botao variante="secundario" onClick={() => void salvar()} disabled={gravando}>
               {TC.presentes.salvar(curto)}
             </Botao>
           </div>

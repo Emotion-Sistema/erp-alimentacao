@@ -13,7 +13,7 @@ export default async function PaginaDoClube() {
   const ator = await carregarAtor();
   return (
     <Casca ator={ator} app="gestao" exige="clube.ver">
-      <TelaDoClube podeGerenciar={pode(ator.cargoAtivo, "clube.gerenciar")} />
+      <TelaDoClube podeGerenciar={pode(ator.cargoAtivo, "clube.gerenciar")} usuarioId={ator.usuarioId} />
     </Casca>
   );
 }
