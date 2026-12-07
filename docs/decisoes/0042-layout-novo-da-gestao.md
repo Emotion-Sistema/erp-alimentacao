@@ -96,7 +96,7 @@ estação): só recebe a identidade nova na conferência final.
 | 6 | `/atendimento/pedidos` | Meus pedidos | 12 | Aplicativo de função (atendente) |
 | 7 | `/auditoria` | Auditoria | 11 | Lista padrão + gaveta |
 | 8 | `/autorizacoes` | Autorizações | 3 | Lista padrão (cartões com ação) |
-| 9 | `/avisos` | Todos os avisos (vira Alertas) | 3 | Lista padrão (cartões com ação) |
+| 9 | `/avisos` | Alertas (central de alertas; antes "Todos os avisos") | 3 | Lista padrão (cartões com ação) |
 | 10 | `/cadastros/adicionais` | Adicionais | 11 | Lista padrão + gaveta |
 | 11 | `/cadastros/categorias` | Categorias | 11 | Lista padrão + gaveta |
 | 12 | `/cadastros/embalagens` | Embalagens | 11 | Lista padrão + gaveta |
@@ -251,3 +251,89 @@ servidor e chama o domínio.
 - Fotos antes e depois (computador 1440, tablet 1280 e celular 390; claro e escuro) da tela inicial,
   Produtos, Fechamentos do caixa e Início do turno do caixa (`fotos-do-layout.spec.ts`).
 - Migração 0055 aplicada, revertida e aplicada de novo.
+
+## Parte 3: central de alertas e busca geral (07/12/2026)
+Pedido aprovado pelo responsável, com os ajustes da tela `alertas-celular-v1` e da `busca-computador-v1`.
+
+### Central de alertas (`/avisos`, o mesmo endereço; o item do menu passa a se chamar "Alertas")
+1. **Fonte:** os avisos e alertas que já chegam a cada pessoa (tabelas `aviso` e `aviso_destino`, a mesma caixa
+   do sino, decisão 0013), mais um cartão do Cofre com os envelopes que esperam recontagem (sem valor: a
+   recontagem é cega). Domínio: `packages/dominio/src/central-de-alertas.ts`; catálogo de cada tipo (ícone,
+   título curto, botão e tela de destino) em `central-de-alertas-comum.ts`. Rota `GET /api/avisos/central`.
+2. **Quem vê:** o aviso continua nascendo para cargos; além disso, **cada alerta e cada botão só aparecem se o
+   cargo ativo tem as ações que a tela de destino confere no servidor** (ex.: a diferença no fechamento pede
+   `caixa.fechamentos_ver` e `caixa.conferir`; o supervisor não vê, mesmo que o aviso tenha nascido para ele).
+   O estoque leva à tela da área do aviso (cozinha ou salão). Tipo sem tela de destino (comunicado, tipo novo
+   sem regra): aparece sem botão.
+3. **Como sai da lista em aberto:**
+   - aviso simples (estoque, mesa, cozinha, avisos do caixa que só informam): **"Resolver" ou deslizar** para a
+     direita, com **"Desfazer"** logo depois (até 10 minutos; só a própria pessoa);
+   - **dinheiro e autorização** (diferença no fechamento, sangria acima do esperado, envelopes para recontar,
+     autorização pedida): **só quando a ação é feita** (conferência do fechamento, recontagem do envelope,
+     resposta da autorização), com quem fez e quando. Sem deslize e sem "Resolver"; o servidor recusa
+     (`resolverAviso` responde "conflito");
+   - **dinheiro sem ação no sistema** (diferença achada na recontagem de um envelope, `caixa.envelope`, e na
+     contagem surpresa, `caixa.surpresa`): também não sai à mão; fica em aberto enquanto o alerta vale (7 dias)
+     e depois aparece como "Venceu". **Hipótese a confirmar** com o responsável (veja Pendências);
+   - comunicado da gerência: "Li e entendi" (sem desfazer).
+   Aviso do turno que acabou sem ninguém resolver também vira "Venceu".
+4. **Autorização:** mostra quanto falta para vencer (10 min) e **some** de todas as abas quando vence sem
+   resposta (continua na tela Autorizações e no banco).
+5. **Abas:** Urgentes (só os urgentes em aberto), Todos (em aberto primeiro, depois resolvidos e vencidos) e
+   Resolvidos (com **quem resolveu e quando**). **O número da aba Todos e o "N em aberto" contam só o que está
+   em aberto.** Só o primeiro cartão tem o botão laranja. Vários itens para repor viram um cartão só.
+6. **Nada é apagado:** cada "Resolver" e cada "Desfazer" é uma linha nova em `aviso_resolucao` (migração 0057,
+   só inserção; vale a última linha da pessoa). A data antiga de `aviso_destino.resolvido_em` continua (só anda
+   para a frente) e o sino passa a ler a situação pela última linha. A resolução continua **por pessoa**
+   (decisão 0013): o que o gerente resolve continua em aberto para o sócio.
+7. **Sino e barra:** o sino do topo vira um link para a central (com o número de alertas novos) e o botão
+   Alertas da barra do celular já levava a ela. O painel que abria no sino saiu; "Ativar avisos no aparelho"
+   passou para a central. O bipe, a vibração e o aviso de fim de turno continuam no sino.
+
+### Busca geral (Ctrl+K)
+1. Caixa no meio da tela, resultados por grupo, setas, Enter, Alt+1 a 9 e Esc. Abre com Ctrl+K (ou ⌘K) em
+   qualquer tela, com o botão "Buscar" do topo (no celular, a lupa, para os aplicativos de função) e com o
+   Buscar da barra de baixo do celular. Componente `apps/gestao/app/BuscaGeral.tsx`.
+2. Roda no servidor (`GET /api/busca?q=`, `packages/dominio/src/busca-geral.ts`), para qualquer pessoa que
+   entrou, com **permissão por grupo de resultado**:
+   - telas: só as do menu do cargo (o agrupado ou o do aplicativo de função);
+   - produtos e fichas técnicas: `cadastros.ver`;
+   - pedidos e comandas por número ("1245", "pedido 1245", "#1245") ou mesa ("mesa 4", "m4"): a mesma regra do
+     Histórico (`buscarPedidos`: o supervisor só o salão, o atendente só os que atendeu);
+   - pessoas: `usuarios.ver` (só gente com cargo na unidade; sem login);
+   - ações: só as que já existem numa tela e que o cargo pode fazer (Novo produto, Criar ficha técnica, Abrir o
+     caixa, Novo pedido, Mandar comunicado, Novo funcionário, Pausar a venda, Contagem surpresa do caixa).
+3. **Nenhum resultado leva valor em dinheiro, custo, login ou dado de acesso** (o supervisor não acha valores;
+   ninguém acha pela busca: o valor fica na tela de destino, para quem pode).
+4. **Limites:** termo de 1 a 60 letras (zod; com 1 letra só, telas e ações), até 5 por grupo e 25 no total, sem
+   curinga do usuário no LIKE, e **até 60 buscas por minuto por pessoa** (o mesmo `limitarRequisicoes` da comanda
+   pela mesa; acima disso, 429).
+
+### Ajustes junto
+- **Tela Hoje, "À venda":** o selo agora é coerente e diz o motivo: "Nada acabando" só quando há produto à
+  venda e todos têm ficha técnica; sem ficha, "Sem ficha técnica" (ou "N sem ficha técnica") com a explicação;
+  com nada à venda, "Fora do horário" ou "Nada à venda" com o motivo (`seloDoAVenda`).
+- **Semente:** a mesma trava do movimento de exemplo (nome do banco e usuários fora da semente) roda antes do
+  `semear` no `pnpm banco:semente` (`exigirBancoDaSemente`).
+
+### Critério de aceite e evidência (parte 3)
+- `packages/dominio/testes/central-de-alertas.teste.ts` e `busca-geral.teste.ts` (PostgreSQL real): alertas por
+  cargo, resolver grava autor e horário, desfazer só logo depois e só o próprio, dois toques viram uma linha,
+  dinheiro não resolve à mão e sai com a conferência, a recontagem ou a resposta, autorização vencida some,
+  contagem só do que está em aberto, busca com permissão por grupo (o caixa não acha pessoas, o supervisor não
+  acha valores nem Fechamentos), limites do termo, dos resultados e de buscas por minuto.
+- `semente-movimento.teste.ts`: a trava da semente com bancos de verdade de outro nome.
+- Rotas novas em `matriz-api.teste.ts`; testes de tela `alertas-e-busca.spec.ts` (gerente, supervisor e caixa;
+  computador, tablet e celular; Ctrl+K, setas, Enter, Esc, deslizar, Desfazer).
+- Migração 0057 aplicada, revertida e aplicada de novo.
+- Fotos antes e depois da central e da busca (computador 1440, tablet 1280, celular 390; claro e escuro):
+  `fotos-parte-3.spec.ts`.
+
+### Pendências da parte 3 (para o responsável decidir)
+- `caixa.envelope` e `caixa.surpresa` (diferença já achada numa recontagem ou contagem surpresa): não existe no
+  sistema uma ação que "resolva" essas diferenças. Ficaram sem deslize e saem sozinhas quando o alerta vence (7
+  dias). Alternativas: deixar resolver à mão com justificativa, ou criar uma ação de "dar ciência".
+- A resolução é por pessoa (decisão 0013). Se o responsável preferir que um aviso simples resolvido por uma
+  pessoa saia para todos do cargo, é uma mudança de regra.
+- "Tirar X de venda" (ação da imagem aprovada da busca) não entrou: a ação existe só na tela da Produção, para a
+  cozinheira; entra quando houver a ação por produto fora dela.

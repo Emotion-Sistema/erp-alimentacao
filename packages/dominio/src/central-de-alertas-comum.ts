@@ -123,6 +123,7 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "producao.ticket_nao_recebido": { icone: "chama", titulo: "Cozinha não recebeu o pedido", comoSai: "mao", destinos: [PRODUCAO] },
   "producao.entrega_falhou": { icone: "chama", titulo: "Pedido não chegou à cozinha", comoSai: "mao", destinos: [PRODUCAO] },
   "pedido.item_cancelado": { icone: "recibo", titulo: "Item cancelado", comoSai: "mao", destinos: [HISTORICO] },
+  "empresas.orcamento": { icone: "recibo", titulo: "Pedido de orçamento pelo site", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/empresas", exige: ["empresas.ver"] }] },
   codigo_bloqueado: { icone: "pessoa", titulo: "Código pessoal bloqueado", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/funcionarios", exige: ["usuarios.ver"] }] },
 };
 

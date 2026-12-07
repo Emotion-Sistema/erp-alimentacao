@@ -128,9 +128,9 @@ test("avisos e comunicados", async ({ browser, page }) => {
   const caixa = await contexto.newPage();
   await entrar(caixa, "caixa");
   await caixa.goto("/caixa");
-  await caixa.getByRole("button", { name: /^Avisos:/ }).click();
-  await expect(caixa.getByTestId("painel-avisos")).toBeVisible();
-  await expect(caixa.getByTestId("aviso-item").first()).toBeVisible();
-  await salvar(caixa, "11-avisos-celular", caixa.getByTestId("painel-avisos"));
+  await caixa.getByRole("link", { name: /^Alertas:/ }).click();
+  await caixa.waitForURL("**/avisos");
+  await expect(caixa.getByTestId("alerta").first()).toBeVisible();
+  await salvar(caixa, "11-avisos-celular", caixa.getByTestId("central-de-alertas"));
   await contexto.close();
 });

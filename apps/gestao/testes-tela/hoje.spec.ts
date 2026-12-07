@@ -41,6 +41,12 @@ for (const caso of CASOS) {
     await expect(numero(page, "preparo")).toBeVisible();
     await expect(numero(page, "a-venda")).toBeVisible();
     await expect(page.getByTestId("numero-a-venda")).toHaveText(/^\d+ de \d+$/);
+    // Parte 3: o selo do À venda é coerente; com nada à venda ou sem ficha técnica, diz o motivo (nunca "Nada acabando").
+    const selo = (await page.getByTestId("selo-a-venda").textContent())!.trim();
+    if ((await page.getByTestId("numero-a-venda").textContent())!.startsWith("0 de") || /ficha/.test(selo)) {
+      expect(selo).not.toBe("Nada acabando");
+      await expect(page.getByTestId("motivo-a-venda")).toBeVisible();
+    }
     if (caso.dinheiro) await expect(page.getByTestId("numero-vendas")).toHaveText(/^R\$ [\d.]+,\d{2}$/);
     else {
       // Supervisor: nenhum valor de vendas nem de caixa; o único "R$" possível é o da autorização que ele aprova.
