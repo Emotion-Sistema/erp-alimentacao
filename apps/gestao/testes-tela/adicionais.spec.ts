@@ -241,6 +241,15 @@ test("grupo desativado: vai para Fora de uso e, no produto, aparece marcado e po
   // O interruptor "Em uso" da lista padrão (decisão 0042, parte 11a) é o Desativar/Reativar de antes.
   await page.getByRole("switch", { name: `Grupo ${EXTRAS} em uso` }).click();
   await expect(page.getByTestId("aviso-rapido")).toContainText(`Grupo ${EXTRAS} desativado.`);
+  // "Desfazer" do aviso: volta a ficar em uso (gravação nova; nada se apaga).
+  await page.getByTestId("aviso-rapido").getByRole("button", { name: "Desfazer" }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText(`Pronto: ${EXTRAS} voltou.`);
+  await expect(page.getByRole("switch", { name: `Grupo ${EXTRAS} em uso` })).toHaveAttribute("aria-checked", "true");
+  expect((await grupoDaApi(page, EXTRAS))!.ativo).toBe(true);
+  // Desativa de novo para seguir.
+  await page.getByRole("switch", { name: `Grupo ${EXTRAS} em uso` }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText(`Grupo ${EXTRAS} desativado.`);
+  expect((await grupoDaApi(page, EXTRAS))!.ativo).toBe(false);
   await page.getByRole("tab", { name: /^Em uso/ }).click();
   await expect(page.getByTestId(`grupo-${EXTRAS}`)).toHaveCount(0);
   await page.getByRole("tab", { name: /^Fora de uso/ }).click();

@@ -377,7 +377,9 @@ export function ImportarPlanilha({ tipoInicial }: { tipoInicial: TipoDeImportaca
           />
           <Grupo legenda={TI.passo4.linhas} explicacao={TI.passo4.linhasAjuda} exemplo={TI.passo4.linhasExemplo} className="imp-grupo" ajudaNoTopo>
             {filtradas.length === 0 ? (
-              <p className="hor-vazio">{TI.passo4.nenhuma}</p>
+              <p className="hor-vazio" id="imp-linhas">
+                {TI.passo4.nenhuma}
+              </p>
             ) : (
               <ul className="imp-linhas" id="imp-linhas">
                 {filtradas.slice(0, quantos).map((l) => {

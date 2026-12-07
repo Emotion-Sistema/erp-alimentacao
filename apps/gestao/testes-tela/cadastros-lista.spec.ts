@@ -1,5 +1,6 @@
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { entrar, janelaNoCentro, janelaSemEstouro, mostrarColuna, semEstouroDeLargura } from "./ajudas";
+import { entrar, janelaNoCentro, janelaSemEstouro, mostrarColuna, semEstouroDeLargura, sql } from "./ajudas";
 
 // Cadastros na LISTA PADRÃO (decisão 0042, parte 11a): Ingredientes, Adicionais, Categorias, Embalagens e Fornecedores.
 // O que é igual em todas (visões que somam, busca sem acento, chips, Colunas guardadas, teclado, um laranja só,
@@ -124,11 +125,13 @@ test("permissão: supervisor e cozinheira só leem; atendente não entra; ningu�
     // As gravações são recusadas pelo servidor mesmo se alguém mandar direto.
     expect((await page.request.post("/api/cadastros/fornecedores", { data: { nome: "Proibido (tela)" } })).status()).toBe(403);
     expect((await page.request.post("/api/cadastros/embalagens", { data: { tipo: "tonel" } })).status()).toBe(403);
-    // Custo não aparece em nenhuma destas listas (é só da ficha, de Produtos e de Custos do estoque, com custos.ver).
-    for (const l of LISTAS) {
-      const r = await page.request.get(l.api);
-      expect(r.ok()).toBe(true);
-      expect(await r.text()).not.toMatch(/"custo/i);
+    // Custo não aparece em nenhuma destas listas nem nas leituras que elas fazem (produtos, para o "usado em" dos
+    // adicionais, e horários, para as categorias). Custo é só da ficha, da lista de Produtos e de Custos do estoque,
+    // com custos.ver.
+    for (const api of [...LISTAS.map((l) => l.api), "/api/cadastros/produtos", "/api/horarios"]) {
+      const r = await page.request.get(api);
+      expect(r.ok(), `${cargo} ${api}`).toBe(true);
+      expect(await r.text(), `${cargo} ${api}`).not.toMatch(/"custo/i);
     }
   }
   await page.context().clearCookies();
@@ -138,4 +141,141 @@ test("permissão: supervisor e cozinheira só leem; atendente não entra; ningu�
     await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
   }
   for (const l of LISTAS) expect((await page.request.get(l.api)).status()).toBe(403);
+});
+
+test("atalhos não disparam com um menu de filtro aberto (Ingredientes e Embalagens)", async ({ page }) => {
+  await entrar(page, "gerente");
+  await page.goto("/cadastros");
+  await expect(page.getByTestId("ingrediente-Ovo")).toBeVisible();
+  await page.locator(".lp-barra").getByRole("button", { name: "Área", exact: true }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("a");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  // Fechado o menu, a tecla A abre de novo.
+  await page.locator("body").press("a");
+  await expect(page.getByRole("dialog", { name: "Adicionar ingrediente" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.goto("/cadastros/embalagens");
+  await expect(page.getByTestId("modelo-Saco 25 kg")).toBeVisible();
+  await page.locator(".lp-barra").getByRole("button", { name: "Tipo", exact: true }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("n");
+  await page.keyboard.press("/");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(page.getByLabel("Procurar embalagem")).not.toBeFocused();
+});
+
+test("ingredientes: mudar a busca, o filtro ou a visão volta à página 1 e tira o destaque do que foi salvo", async ({ page }) => {
+  // 55 ingredientes fictícios a mais: a lista passa de uma página (50 por página).
+  sql(`INSERT INTO ingrediente (nome, unidade_base, unidade_exibicao, area_estoque) SELECT 'Item de página ' || lpad(g::text, 2, '0') || ' (tela)', 'g', 'g', 'cozinha' FROM generate_series(1, 55) g ON CONFLICT DO NOTHING`);
+  await entrar(page, "gerente");
+  await page.goto("/cadastros");
+  await expect(page.getByTestId("ingrediente-Ovo")).toBeVisible();
+  // Um ingrediente da página 2: salvar mostra a página dele, em destaque.
+  await page.getByRole("button", { name: "Próxima página" }).click();
+  const nome = ((await page.locator("#lista-ingredientes .lp-nome__botao").first().getAttribute("aria-label")) ?? "").replace(/^Editar /, "");
+  await page.getByRole("button", { name: `Editar ${nome}`, exact: true }).click();
+  await page.getByRole("dialog", { name: `Editar ${nome}` }).getByRole("button", { name: "Salvar ingrediente" }).click();
+  await expect(page.getByTestId(`ingrediente-${nome}`)).toHaveAttribute("data-realce", "sim");
+  await expect(page.locator(".lp-paginacao")).toContainText(/Página 2 de \d/);
+  // Mudar a visão: página 1 e sem destaque.
+  await page.getByRole("tab", { name: /^Ativos/ }).click();
+  await expect(page.locator(".lp-paginacao")).toContainText(/Página 1 de \d/);
+  await expect(page.locator('[data-realce="sim"]')).toHaveCount(0);
+  // Na página 2 de novo, a busca também volta à 1.
+  await page.getByRole("button", { name: "Próxima página" }).click();
+  await expect(page.locator(".lp-paginacao")).toContainText(/Página 2 de \d/);
+  await page.getByLabel("Buscar por nome").fill("e");
+  await expect(page.locator(".lp-paginacao")).toContainText(/Página 1 de \d/);
+  sql(`UPDATE ingrediente SET ativo = false WHERE nome LIKE 'Item de página % (tela)'`);
+});
+
+test("categorias: releitura que falha com a lista na tela mostra o aviso e o Tentar de novo", async ({ page }) => {
+  await entrar(page, "gerente");
+  await page.goto("/cadastros/categorias");
+  await expect(page.getByTestId("categoria-Almoço")).toBeVisible();
+  let falhar = true;
+  await page.route("**/api/cadastros/categorias", (rota) =>
+    rota.request().method() === "GET" && falhar ? rota.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ mensagem: "Falha de teste ao reler." }) }) : rota.fallback(),
+  );
+  // Desativar grava e relê: a releitura falha, a lista continua e o aviso aparece.
+  await page.getByRole("switch", { name: "Categoria Porções ativa" }).click();
+  const aviso = page.getByTestId("erro-da-releitura");
+  await expect(aviso).toContainText("Falha de teste ao reler.");
+  await expect(page.getByTestId("categoria-Almoço")).toBeVisible();
+  falhar = false;
+  await aviso.getByRole("button", { name: "Tentar de novo" }).click();
+  await expect(aviso).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "Categoria Porções ativa" })).toHaveAttribute("aria-checked", "false");
+  // Volta como estava.
+  await page.getByRole("switch", { name: "Categoria Porções ativa" }).click();
+  await expect(page.getByRole("switch", { name: "Categoria Porções ativa" })).toHaveAttribute("aria-checked", "true");
+});
+
+test("categorias: horário mexido e não gravado faz a gaveta perguntar antes de fechar", async ({ page }) => {
+  await entrar(page, "gerente");
+  await page.goto("/cadastros/categorias");
+  await page.getByRole("button", { name: "Editar Almoço", exact: true }).click();
+  const gaveta = page.getByRole("dialog", { name: "Editar Almoço" });
+  await gaveta.getByRole("tab", { name: "Horário" }).click();
+  await gaveta.getByRole("group", { name: "Terça", exact: true }).getByRole("radio", { name: "Fechado" }).check();
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+  const pergunta = page.getByRole("alertdialog", { name: "Descartar o que foi digitado?" });
+  await expect(pergunta).toBeVisible();
+  await pergunta.getByRole("button", { name: "Continuar editando" }).click();
+  // Volta como estava: sem mudança, fecha sem perguntar.
+  await gaveta.getByRole("group", { name: "Terça", exact: true }).getByRole("radio", { name: "Igual ao canal" }).check();
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+  await expect(gaveta).toHaveCount(0);
+});
+
+test("embalagens: gravar pela gaveta não troca a visão guardada da pessoa", async ({ page }) => {
+  await entrar(page, "gerente");
+  await page.goto("/cadastros/embalagens");
+  await expect(page.getByRole("tab", { name: /^Ativas/ })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "Editar Balde 5 kg" }).click();
+  const painel = page.getByRole("dialog", { name: "Editar Balde 5 kg" });
+  await painel.getByLabel(/^Ativa/).uncheck();
+  await painel.getByRole("button", { name: "Salvar alteração" }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText("Balde 5 kg desativada.");
+  await expect(page.getByRole("tab", { name: /^Ativas/ })).toHaveAttribute("aria-selected", "true");
+  await page.reload();
+  await expect(page.getByRole("tab", { name: /^Ativas/ })).toHaveAttribute("aria-selected", "true");
+  // Volta como estava.
+  await page.getByRole("tab", { name: /^Desativadas/ }).click();
+  await page.getByRole("switch", { name: "Embalagem Balde 5 kg ativa" }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText("Balde 5 kg reativada.");
+});
+
+test("as visões sempre controlam algo que existe, mesmo com a lista vazia (e na importação)", async ({ page }) => {
+  await entrar(page, "gerente");
+  const alvoExiste = () =>
+    page.evaluate(() =>
+      Array.from(document.querySelectorAll('[role="tab"][aria-controls]')).every((t) => !!document.getElementById(t.getAttribute("aria-controls") ?? "")),
+    );
+  const busca: Record<string, string> = {
+    "/cadastros": "Buscar por nome",
+    "/cadastros/adicionais": "Buscar grupo ou item",
+    "/cadastros/categorias": "Buscar categoria",
+    "/cadastros/embalagens": "Procurar embalagem",
+    "/cadastros/fornecedores": "Buscar fornecedor",
+  };
+  for (const l of LISTAS) {
+    await page.goto(l.caminho);
+    await expect(page.getByTestId(l.linha)).toBeVisible();
+    expect(await alvoExiste(), l.caminho).toBe(true);
+    await page.getByLabel(busca[l.caminho]!).fill("zzz nada parecido");
+    await expect(page.getByTestId("lista-vazia")).toBeVisible();
+    await expect(page.getByTestId("lista-vazia")).toHaveAttribute("id", l.id);
+    expect(await alvoExiste(), l.caminho).toBe(true);
+  }
+  // Importação: a visão "Puladas" sem nenhuma linha.
+  await page.goto("/cadastros/importar?tipo=produtos");
+  await page.getByLabel("Arquivo da planilha").setInputFiles(join(import.meta.dirname, "arquivos", "produtos-com-erros.csv"));
+  await page.getByRole("tab", { name: /^Puladas/ }).click();
+  await expect(page.getByText("Nenhuma linha neste filtro.")).toBeVisible();
+  expect(await alvoExiste()).toBe(true);
 });

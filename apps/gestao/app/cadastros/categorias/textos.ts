@@ -16,6 +16,7 @@ export const TC = {
     nadaNaBusca: (termo: string) => `Nenhuma categoria com "${termo}".`,
     nadaNaVisao: "Nenhuma categoria nesta visão.",
     limparBusca: "Limpar a busca",
+    tentarDeNovo: "Tentar de novo",
   },
   lista: {
     visoes: "Visões das categorias",
@@ -63,7 +64,7 @@ export const TC = {
     noCardapio: "No cardápio",
     foraDoCardapio: "Desativada: não aparece no cardápio. Nada foi apagado; ligue pelo interruptor da lista para reativar.",
     horarioDesativada: "Categoria desativada não tem horário. Reative para mudar o horário.",
-    horarioIntro: "Por canal. \"Igual ao canal\" segue o horário da loja ou do delivery.",
+    horarioIntro: "Por canal. \"Igual ao canal\" segue o horário da loja ou do delivery. Grave cada canal no botão dele.",
   },
   avisos: {
     criada: (nome: string) => `Categoria ${nome} criada.`,

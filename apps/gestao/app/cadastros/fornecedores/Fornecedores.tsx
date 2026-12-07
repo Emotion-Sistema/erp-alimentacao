@@ -5,8 +5,8 @@
  * - Visões: Todos, Ativos e Desativados, com a contagem já com a busca e o filtro.
  * - Busca sem acento (nome, contato, e-mail e os números do CPF ou CNPJ) e o chip "Prazo de entrega".
  * - Colunas: fornecedor (com o CPF ou CNPJ embaixo), contato, telefone (liga), e-mail, prazo, endereço, observação e a
- *   situação. Os dados de contato e o documento só para quem gerencia cadastros: o servidor manda nulos para os outros
- *   (ex.: cozinheira), e a tela nem mostra essas colunas.
+ *   situação. Os dados de contato, a observação e o documento só para quem gerencia cadastros: o servidor manda nulos
+ *   para os outros (ex.: cozinheira), e a tela nem mostra essas colunas (nem no "Colunas").
  * - "Novo fornecedor" e a linha abrem a gaveta (o formulário de antes, com a busca do CNPJ). "Ativo" continua no
  *   formulário (desmarcar tira de uso; nada é apagado). Rotas e conferências de sempre: `/api/cadastros/fornecedores`.
  * - No celular: cartões e o "+" flutuante. Colunas, visão e ordem ficam neste aparelho, por pessoa.
@@ -127,7 +127,10 @@ export function Fornecedores({ podeGerenciar, usuarioId }: { podeGerenciar: bool
       : []),
     { id: "prazo", titulo: "Prazo de entrega", celula: (f) => <span className="lp-numero">{textoDoPrazo(f.prazoEntregaDias) ?? "—"}</span>, ordenar: (f) => f.prazoEntregaDias },
     ...(podeGerenciar ? ([{ id: "endereco", titulo: "Endereço", celula: (f) => (f.endereco ? <span className="cad-texto-curto">{f.endereco}</span> : naoInformado), ordenar: (f) => f.endereco }] satisfies ColunaDaLista<Fornecedor>[]) : []),
-    { id: "observacao", titulo: "Observação", celula: (f) => (f.observacao ? <span className="cad-texto-curto">{f.observacao}</span> : <span className="lp-suave">—</span>) },
+    // A observação também é só de quem gerencia: o servidor já apaga para os outros.
+    ...(podeGerenciar
+      ? ([{ id: "observacao", titulo: "Observação", celula: (f) => (f.observacao ? <span className="cad-texto-curto">{f.observacao}</span> : <span className="lp-suave">—</span>) }] satisfies ColunaDaLista<Fornecedor>[])
+      : []),
     { id: "situacao", titulo: "Situação", celula: situacao, ordenar: (f) => (f.ativo ? 0 : 1) },
   ];
   const escondidas = new Set(prefs.escondidas);
@@ -190,6 +193,7 @@ export function Fornecedores({ podeGerenciar, usuarioId }: { podeGerenciar: bool
         </>
       )}
       <EstadoDaLista
+        id={ID_DA_LISTA}
         carregando={!lista && !erro}
         erro={lista ? "" : erro}
         textoCarregando="Carregando os fornecedores..."
