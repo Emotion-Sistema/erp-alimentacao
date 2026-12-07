@@ -422,9 +422,12 @@ test.describe("telas do estoque (gerente)", () => {
     await semEstouroDeLargura(page);
 
     await page.getByRole("tab", { name: "Entradas" }).click();
-    const entrada = page.getByTestId("lista-de-entradas").locator("li.est-linha", { hasText: ITEM }).first();
-    await expect(entrada).toBeVisible();
-    await conferirAjuda(page, "compras (lista de entradas)", 1);
+    // Lista padrão (decisão 0042, parte 6): só a busca (com "ex.:") e chips, sem campo; a entrada abre na gaveta.
+    const linha = page.getByTestId("lista-de-entradas").getByRole("listitem").filter({ hasText: ITEM }).first();
+    await expect(linha).toBeVisible();
+    await conferirAjuda(page, "compras (lista de entradas)", 0);
+    await linha.getByRole("button", { name: /^Abrir compra de/ }).click();
+    const entrada = page.getByTestId("gaveta-da-entrada");
     await entrada.getByRole("button", { name: "Anexar foto da nota" }).click();
     await entrada.getByRole("button", { name: "Corrigir o custo" }).click();
     await expect(entrada.getByLabel(`Valor certo de ${ITEM} (R$)`).first()).toBeVisible();

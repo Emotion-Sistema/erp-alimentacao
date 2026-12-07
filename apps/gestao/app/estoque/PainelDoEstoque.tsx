@@ -456,8 +456,8 @@ function CartaoDoItem({ item, areas, contexto, limite, aoAbrir }: { item: ItemDo
             </>
           )}
         </span>
-        <span className="est-item__livre">
-          <span className="est-item__rotulo">{TE.painel.livre}</span> <span data-testid="livre">{n(s.livre)}</span>
+        <span className="est-item__livre" data-testid="livre">
+          <span className="est-item__rotulo">{TE.painel.livre}</span> {n(s.livre)}
         </span>
       </span>
       <span className="est-item__selos">

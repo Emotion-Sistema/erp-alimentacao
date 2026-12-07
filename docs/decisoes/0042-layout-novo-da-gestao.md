@@ -1,7 +1,7 @@
 # 0042: layout novo da gestão (menu agrupado, tela Hoje e 4 modelos de tela)
 
 - Data: 07/12/2026
-- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 4 construídas)
+- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 4 e 6 construídas)
 - Assunto da sessão: layout novo da gestão (frente `cerebro/frentes/layout-gestao/`)
 - Altera: decisão 0028 (visual Balcão). **A identidade fica; a organização muda.** Também cumpre o
   item 8 da decisão 0041 ("cada sócio pode esconder do menu o que não usa").
@@ -122,7 +122,7 @@ estação): só recebe a identidade nova na conferência final.
 | 32 | `/entregas` | Minhas entregas | 12 | Aplicativo de função (motoboy) |
 | 33 | `/estacao` | Tablet da estação | 12 | Sem casca (aplicativo de função da cozinha) |
 | 34 | `/estacoes` | Estações | 8 | Configurações (Cozinha e previsão) |
-| 35 | `/estoque/compras` | Compras do estoque (reposição) | 6 | Lista padrão |
+| 35 | `/estoque/compras` | Compras do estoque (Reposição e Entradas) | 6 | Lista padrão (+ gaveta da entrada e dos pedidos) |
 | 36 | `/estoque/custos` | Custos do estoque | 10 | Painel |
 | 37 | `/estoque/materiais` | Compras de materiais | 11 | Lista padrão |
 | 38 | `/estoque` | Estoque da cozinha | 6 | Lista padrão + gaveta |
@@ -452,3 +452,85 @@ visões, os filtros, as colunas e as ações, e o servidor confere tudo de novo.
   tamanhos.
 - As preferências da lista ficam no aparelho. Se o responsável quiser que acompanhem a pessoa de um aparelho para outro,
   passam para o banco (como o menu), com uma migração.
+
+## Parte 6: Estoque e Reposição (07/12/2026)
+Pedido aprovado pelo responsável (imagem `reposicao-v1`), com o ajuste do README da frente: os itens marcados de
+fornecedores diferentes geram **um pedido por fornecedor**. **Nenhuma regra de saldo mudou:** os dois locais (em uso e
+guardado), o consumo do em uso e depois do guardado, o livre para venda `L = F - B - R` e a baixa uma vez só (RC-01)
+continuam como estavam. Nenhuma migração.
+
+### Reposição (`/estoque/compras`, primeira aba, antes "Para repor"; o endereço não mudou)
+1. **Quem vê:** a mesma permissão de antes, `compras.gerenciar` (sócios, administrador e gerente). Rota nova
+   `GET /api/estoque/reposicao` (`reposicao`, `packages/dominio/src/estoque-reposicao.ts`), que só lê.
+2. **O que aparece:** só o que está abaixo do mínimo, que é a **linha saudável** de cada item (RC-09): os mesmos itens,
+   na mesma ordem, de `itensParaRepor` (o teste confere). Abas **Cozinha** e **Salão** (bebidas, cafeteria e sorvete),
+   com a contagem.
+3. **Colunas:** ingrediente, em uso, guardado (o livre de cada local: sem bloqueado nem vencido), mínimo, **dias até
+   acabar**, fornecedor, **"Pedir X"** (o `paraRepor` de sempre: quanto falta para voltar à linha saudável) com o valor
+   embaixo, e a seleção. Área e "Desde" começam escondidas.
+4. **Dias até acabar existe e é a mesma conta do "dura até"** da gaveta do item (`calcularSugestao`: livre ÷ consumo médio
+   dos últimos 28 dias, dias inteiros para baixo). A consulta do consumo foi tirada de `sugerirLinhas` para uma função só
+   (`consumoELivre`), usada pelos dois. Selo com a palavra: "Esgotado" e "Acaba hoje" (vermelho), "1 dia" e "2 dias"
+   (âmbar), "N dias" sem cor e "Sem consumo" (cinza).
+5. **Números do topo** (da aba aberta): **itens em falta** (esgotados), **acabam em até 2 dias** (não esgotados, no
+   consumo dos últimos 28 dias) e **valor sugerido de compra** (só com `custos.ver`).
+6. **Valor sugerido = a estimativa que já existia** para a entrada sem preço (E09): custo médio do estoque; sem saldo, o
+   último custo de compra; sem ele, o custo de referência do ingrediente (Fichas › Custos). Virou uma função só
+   (`estimarValor`, `estoque-comum.ts`), usada pela entrada e pela Reposição. Sem nenhum custo, o item fica "sem custo
+   conhecido" e fora da soma (a tela diz quantos). **Sem `custos.ver`, o servidor nem manda o campo**
+   (`respostaDaReposicao`). Hoje todo cargo com `compras.gerenciar` tem `custos.ver`, então a regra está testada na
+   função pura.
+7. **"Gerar pedido de compra"** (com itens marcados; "Gerar 2 pedidos de compra" com dois fornecedores): abre uma gaveta
+   com **um pedido por fornecedor** (`pedidosPorFornecedor`, `@erp/dominio/reposicao`), cada um com os itens, o total
+   estimado e o botão para **baixar a planilha** do pedido. Item **sem fornecedor** no cadastro e item **sem mínimo** (sem
+   quanto pedir) ficam de fora, com aviso.
+   - **O pedido não é gravado.** Não existe "pedido de compra" no sistema: a única função de compras é a **entrada de
+     mercadoria** (compra recebida), que põe a quantidade no estoque. Usá-la para o pedido lançaria estoque que não
+     chegou. Fazer só o que é seguro (o que a delegação pedia nesse caso): o pedido é a planilha para mandar ao
+     fornecedor, como a "lista de compras automática, agrupada por fornecedor" do RC-09 (seção 5, item 1; "compra nunca é
+     automática"). A gaveta diz isso: "O sistema não guarda o pedido nem mexe no estoque. Quando a mercadoria chegar, use
+     Dar entrada." Por isso não há auditoria nem transação nova (nada é gravado; o teste confere).
+8. "Baixar lista" (a planilha de tudo da aba) continua, com as colunas novas.
+
+### Estoque da cozinha e do salão (`/estoque` e `/estoque/salao`, aba Itens)
+9. **Lista padrão:** visões **Todos, Para repor e Vence logo** (antes os chips "Para repor" e "Só o que vence logo ou já
+   venceu"), com contagem; busca (nome, código BAC ou etiqueta do pacote, como antes); chip **Área** quando a tela tem mais
+   de uma (salão); **Colunas**: item, área (escondida na cozinha), em uso, guardado, livre, bloqueado, vencido e a receber
+   (escondidas no começo), situação (Repor, Emergência, Esgotou, Tem vencido, Vence logo, Em contagem, Trazer do guardado,
+   Sem saldo, sempre com a palavra), próxima validade e, só com `custos.ver`, valor e custo médio. A linha abre a **gaveta**
+   do item (a mesma de antes, agora `lp-gaveta`: à direita no computador, de baixo no celular). No celular, cartões.
+10. Contagem cega, "Dinheiro em risco", "A receber", Contagem e Dar entrada ficaram como estavam. Preferências (visão,
+    colunas, ordem) no aparelho, por pessoa e por tela.
+
+### Compras do estoque (aba Entradas)
+11. **Lista padrão:** visões **Todas** e **Custo estimado** (o antigo "Só as com custo estimado", pedido ao servidor), busca
+    (nota, fornecedor, item, quem lançou), chips **Tipo** (compra ou saldo inicial) e **Fornecedor**, colunas (quando, tipo,
+    fornecedor, nota, itens, custo com selo, fotos e quem lançou). A linha abre a **gaveta da entrada** com os itens, as
+    fotos da nota, "Anexar foto da nota" e "Corrigir o custo" (a mesma gravação e as mesmas conferências). As visões não
+    mostram número: a lista vem de 20 em 20 ("Mostrar mais antigas") e um número contaria só o que já veio.
+
+### Critério de aceite e evidência (parte 6)
+- `packages/dominio/testes/reposicao.teste.ts` (PostgreSQL real): mesma lista de `itensParaRepor`; em uso e guardado; dias
+  até acabar igual ao "dura até" da sugestão, "Acaba hoje" e "1 dia"; valor pelo custo médio, pelo último custo, pelo custo
+  de referência e sem custo; um pedido por fornecedor (com o total), sem fornecedor e sem mínimo de fora; resumo do topo;
+  o campo do valor fora da resposta sem `custos.ver`; permissão (cozinheira, supervisor, atendente e sem sessão recusados,
+  com a recusa na auditoria); filtro por área; nada gravado. Os testes de estoque, reposição e sugestão que já existiam
+  continuam passando (a sugestão usa a consulta nova).
+- `apps/gestao/testes/matriz-api.teste.ts`: `GET /api/estoque/reposicao` por cargo e a resposta do gerente.
+- Testes de tela `reposicao.spec.ts` (visão Para repor no estoque; Reposição com em uso, guardado, mínimo, fornecedor,
+  Pedir, Esgotado e "Sem consumo"; abas Cozinha e Salão; Baixar lista; marcar e "Gerar pedido de compra" com a planilha do
+  fornecedor e o sem fornecedor de fora, sem gravar nada; cozinheira recusada), os ajustados `estoque`, `etiqueta`,
+  `validade` e `ajuda-nos-campos`, mais `cascas`, `menu-agrupado`, `trilho`, `cargos` e a suíte inteira.
+- Fotos antes e depois (1440, 1280 e 390; claro e escuro; Reposição, Entradas, Estoque da cozinha com e sem a gaveta e
+  Estoque do salão): `FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-parte-6.spec.ts`.
+
+### Pendências da parte 6 (para o responsável decidir)
+- **Pedido de compra gravado no sistema** (com situação "pedido feito", "a caminho", "recebido" e a ligação com a entrada
+  de mercadoria): pede tabela nova, regra de quem pede e quem aprova, e o "a caminho" na reposição. Hoje o pedido é só a
+  planilha.
+- O "Pedir X" é exato (quanto falta para a linha saudável), sem arredondar para a embalagem do fornecedor (caixa, saco,
+  fardo). Arredondar é regra nova.
+- O valor sugerido usa a estimativa da entrada sem preço (custo médio do que há; sem saldo, o último custo). Se o
+  responsável preferir sempre o **último preço pago**, troca-se só a ordem da estimativa da Reposição.
+- O topo da casca diz "Compras do estoque" e a primeira aba "Reposição"; a imagem tinha o caminho "Cozinha e estoque ›
+  Reposição". Se o responsável quiser a Reposição como item próprio do menu, é um endereço novo.

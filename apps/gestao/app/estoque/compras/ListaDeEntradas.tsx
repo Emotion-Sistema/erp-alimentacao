@@ -199,30 +199,32 @@ export function ListaDeEntradas({ contexto, usuarioId, versao }: { contexto: Con
         }
       >
         {celular ? (
-          <CartoesDaLista
-            rotulo={T.rotulo}
-            id={ID_DA_LISTA}
-            linhas={ordenadas}
-            chave={(e) => e.movimentoId}
-            propsDaLinha={propsDaLinha}
-            cartao={(e) => {
-              const c = custoDe(e);
-              return (
-                <button type="button" className="rep-cartao rep-cartao--botao" aria-label={T.abrir(tipoDe(e), formatarDataHora(e.quando))} onClick={() => abrir(e)}>
-                  <span className="rep-cartao__corpo">
-                    <span className="rep-cartao__cabeca">
-                      <strong>{tipoDe(e)}</strong>
-                      {c && <SeloDeSituacao situacao={c.situacao}>{c.texto}</SeloDeSituacao>}
+          <div data-testid="lista-de-entradas">
+            <CartoesDaLista
+              rotulo={T.rotulo}
+              id={ID_DA_LISTA}
+              linhas={ordenadas}
+              chave={(e) => e.movimentoId}
+              propsDaLinha={propsDaLinha}
+              cartao={(e) => {
+                const c = custoDe(e);
+                return (
+                  <button type="button" className="rep-cartao rep-cartao--botao" aria-label={T.abrir(tipoDe(e), formatarDataHora(e.quando))} onClick={() => abrir(e)}>
+                    <span className="rep-cartao__corpo">
+                      <span className="rep-cartao__cabeca">
+                        <strong>{tipoDe(e)}</strong>
+                        {c && <SeloDeSituacao situacao={c.situacao}>{c.texto}</SeloDeSituacao>}
+                      </span>
+                      <span className="rep-suave">{[formatarDataHora(e.quando), e.fornecedor, e.notaNumero && T.nota(e.notaNumero)].filter(Boolean).join(". ")}</span>
+                      <span>{resumoDosItens(e)}</span>
                     </span>
-                    <span className="rep-suave">{[formatarDataHora(e.quando), e.fornecedor, e.notaNumero && T.nota(e.notaNumero)].filter(Boolean).join(". ")}</span>
-                    <span>{resumoDosItens(e)}</span>
-                  </span>
-                </button>
-              );
-            }}
-          />
+                  </button>
+                );
+              }}
+            />
+          </div>
         ) : (
-          <div className="lp-lista">
+          <div className="lp-lista" data-testid="lista-de-entradas">
             <TabelaPadrao
               rotulo={T.rotulo}
               id={ID_DA_LISTA}

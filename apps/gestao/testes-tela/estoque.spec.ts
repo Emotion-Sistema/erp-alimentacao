@@ -36,7 +36,7 @@ test("gerente dá entrada pela nota e vê no painel e no detalhe", async ({ page
   await entrar(page, "gerente");
   await page.goto("/estoque/compras");
   await expect(page.getByRole("heading", { level: 1, name: "Compras do estoque" })).toBeVisible();
-  // A primeira aba é "Para repor" (E10); a entrada fica na segunda.
+  // A primeira aba é a Reposição (E10; decisão 0042, parte 6); a entrada fica em outra aba.
   await page.getByRole("tab", { name: "Dar entrada" }).click();
   const form = page.getByTestId("form-entrada");
   await form.getByLabel("Fornecedor").selectOption({ label: FORNECEDOR });
