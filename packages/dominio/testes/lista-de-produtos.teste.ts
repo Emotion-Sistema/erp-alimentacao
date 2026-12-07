@@ -248,6 +248,29 @@ describe("ação em massa e Desfazer", () => {
     await acaoEmMassaNosProdutos(db, socio, { acao: "por_a_venda", ids: [ids.Barato, ids.SemFicha] });
   });
 
+  it("desfazer: a última é a de número maior, mesmo quando o número ganha uma casa (9999 antes de 10000)", async () => {
+    // Pula a numeração da auditoria para depois de uma casa nova (p = 10, 100, 1000...) e grava, com o número
+    // p - 1 (livre, porque a numeração pulou por cima dele), uma ação em massa de agora. A ação seguinte recebe
+    // um número maior que p: em texto, "p - 1" viria depois dela e o Desfazer recusaria a última de verdade.
+    const seq = (await sql<{ s: string }>`SELECT pg_get_serial_sequence('auditoria', 'id') AS s`.execute(db)).rows[0]!.s;
+    const atual = Number((await sql<{ n: string }>`SELECT last_value::text AS n FROM pg_sequences WHERE schemaname || '.' || sequencename = ${seq}`.execute(db)).rows[0]!.n ?? 0);
+    let p = 10;
+    while (p <= atual + 1000) p *= 10;
+    await sql`SELECT setval(${seq}::regclass, ${p + 5})`.execute(db);
+    const anterior = randomUUID();
+    const s = (await listarProdutos(db, socio)).find((x) => x.id === ids.SemFicha)!;
+    await sql`INSERT INTO auditoria (id, usuario_id, acao, resultado, alvo_tipo, alvo_id, detalhes) OVERRIDING SYSTEM VALUE
+      VALUES (${p - 1}, ${socio.usuarioId}, 'cadastros.gerenciar', 'permitido', 'produto', ${String(ids.SemFicha)},
+        ${JSON.stringify({ operacao: "em_massa", lote: anterior, acaoEmMassa: "tirar_de_venda", lugarAntes: 1, antes: s, depois: s })}::jsonb)`.execute(db);
+    const r = await acaoEmMassaNosProdutos(db, socio, { acao: "tirar_de_venda", ids: [ids.Barato] });
+    const n = (await sql<{ id: string }>`SELECT id::text AS id FROM auditoria WHERE detalhes->>'lote' = ${r.lote}`.execute(db)).rows[0]!.id;
+    expect(Number(n)).toBeGreaterThan(p);
+    expect(String(p - 1) > n).toBe(true); // em texto, a anterior "viria depois"
+    expect((await erroDe(desfazerAcaoEmMassa(db, socio, { lote: anterior }))).codigo).toBe("conflito");
+    await desfazerAcaoEmMassa(db, socio, { lote: r.lote! });
+    expect(linha((await minhas(socio)).linhas, "Barato").produto.ativo).toBe(true);
+  });
+
   it("desfazer: a janela é de 10 minutos (uma ação em massa de 11 minutos atrás é recusada)", async () => {
     const antiga = randomUUID();
     const p = (await listarProdutos(db, socio)).find((x) => x.id === ids.Barato)!;
