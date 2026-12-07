@@ -1130,6 +1130,50 @@ export async function consumosDiretosDasFichas(db: Banco, ids: number[]): Promis
   return saida;
 }
 
+/** Uma ficha ativa (de produto ou de tamanho) com o custo de uma porção, como a tela de fichas calcula. */
+export type CustoDaFichaAtiva = {
+  fichaId: number;
+  tipo: "produto" | "tamanho";
+  /** O produto da ficha (no tamanho, o produto do tamanho). */
+  produtoId: number;
+  tamanhoId: number | null;
+  completa: boolean;
+  custoCentavos: number | null;
+  custoParcial: boolean;
+};
+
+/**
+ * As fichas ATIVAS dos produtos pedidos e dos tamanhos deles, com o custo de uma porção (a mesma conta de
+ * `painelDeFichas`: `analisarFichas`). Para a lista de Produtos (decisão 0042, parte 4). Uso interno: quem
+ * chama já conferiu a permissão e só repassa o custo a quem tem `custos.ver`.
+ */
+export async function fichasAtivasDosProdutos(db: Banco, produtoIds: number[]): Promise<CustoDaFichaAtiva[]> {
+  const ids = [...new Set(produtoIds.filter((i) => Number.isSafeInteger(i) && i > 0 && i <= MAIOR_ID))];
+  if (!ids.length) return [];
+  const linhas = await sql<{ id: number; tipo: "produto" | "tamanho"; produto_id: number; tamanho_id: number | null }>`
+    SELECT f.id, f.tipo, coalesce(f.produto_id, t.produto_id) AS produto_id, f.tamanho_id
+    FROM ficha f LEFT JOIN produto_tamanho t ON t.id = f.tamanho_id
+    WHERE f.ativo AND ((f.tipo = 'produto' AND f.produto_id = ANY(${ids}::int[]))
+      OR (f.tipo = 'tamanho' AND t.ativo AND t.produto_id = ANY(${ids}::int[])))
+    ORDER BY f.id`.execute(db);
+  if (!linhas.rows.length) return [];
+  const fichaIds = linhas.rows.map((l) => l.id);
+  const { fichas, ingredientes } = await carregarParaConta(db, fichaIds);
+  const analise = analisarFichas(fichas, ingredientes, fichaIds);
+  return linhas.rows.map((l) => {
+    const a = analise.get(l.id);
+    return {
+      fichaId: l.id,
+      tipo: l.tipo,
+      produtoId: l.produto_id,
+      tamanhoId: l.tamanho_id,
+      completa: a?.completa ?? false,
+      custoCentavos: a?.custoCentavos ?? null,
+      custoParcial: a?.custoParcial ?? false,
+    };
+  });
+}
+
 /**
  * Alergênicos de um item do cardápio (para o cardápio, o site e o delivery). Com tamanho: a ficha
  * ativa do tamanho, se houver; senão, a do produto (decisão 0025). Sem ficha ativa: em conferência
