@@ -115,7 +115,7 @@ export function DetalheDoItem({
   ];
 
   return (
-    <JanelaModal titulo={resumo.nome} sujo={false} aoMexer={() => undefined} aoFechar={aoFechar} data-testid="detalhe-do-item">
+    <JanelaModal titulo={resumo.nome} sujo={false} aoMexer={() => undefined} aoFechar={aoFechar} className="lp-gaveta est-gaveta" data-testid="detalhe-do-item">
       <div className="est-detalhe">
         {erro && <Aviso tipo="perigo">{erro}</Aviso>}
         {!item && !erro && <p>{TE.carregando}</p>}

@@ -108,7 +108,9 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: 
   const [aba, setAba] = useState<Aba>("itens");
   const [busca, setBusca] = useState("");
   const [area, setArea] = useState("");
-  const [prefs, setPrefs] = usarPreferenciaDaLista<Preferencias>(`estoque.${areasDaPagina.join("-")}.${usuarioId}`, PADRAO, validarPreferencias);
+  // Na cozinha (uma área só) a coluna Área começa escondida; no salão (bebidas, cafeteria e sorvete), à vista.
+  const padrao = useMemo<Preferencias>(() => ({ ...PADRAO, escondidas: areasDaPagina.length <= 1 ? [...PADRAO.escondidas, "area"] : PADRAO.escondidas }), [areasDaPagina]);
+  const [prefs, setPrefs] = usarPreferenciaDaLista<Preferencias>(`estoque.${areasDaPagina.join("-")}.${usuarioId}`, padrao, validarPreferencias);
   const celular = usarCelular();
   const [aberto, setAberto] = useState<string | null>(null);
   /** Lote achado pela etiqueta (marcado na gaveta). */
@@ -213,7 +215,7 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: 
     {
       id: "area",
       titulo: TE.painel.area,
-      escondidaPorPadrao: minhas.length <= 1,
+      escondidaPorPadrao: areasDaPagina.length <= 1,
       celula: (i) => <Selo variante={varianteDaArea(i.areaPadrao)}>{contexto.nomeDaArea[i.areaPadrao] ?? i.areaPadrao}</Selo>,
       ordenar: (i) => contexto.nomeDaArea[i.areaPadrao] ?? i.areaPadrao,
     },
@@ -232,8 +234,7 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: 
         ] satisfies ColunaDaLista<ItemDoPainel>[])
       : []),
   ];
-  const escondidas = new Set(prefs.escondidas.filter((c) => c !== "area" || minhas.length <= 1));
-  if (minhas.length <= 1 && !prefs.escondidas.includes("area-visivel")) escondidas.add("area");
+  const escondidas = new Set(prefs.escondidas);
   const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
   const ordenados = ordenarLinhas(filtrados, todasAsColunas, prefs.ordem);
 

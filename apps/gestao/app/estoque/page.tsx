@@ -14,7 +14,7 @@ export default async function PaginaDoEstoque() {
   const ator = await carregarAtor();
   return (
     <Casca ator={ator} app="estoque" exige="estoque.cozinha">
-      <PainelDoEstoque contexto={contextoDoEstoque(ator)} areasDaPagina={AREAS_DA_COZINHA} titulo={TE.painel.tituloCozinha} />
+      <PainelDoEstoque contexto={contextoDoEstoque(ator)} areasDaPagina={AREAS_DA_COZINHA} titulo={TE.painel.tituloCozinha} usuarioId={ator.usuarioId} />
     </Casca>
   );
 }
