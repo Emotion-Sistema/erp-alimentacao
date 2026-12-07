@@ -18,6 +18,10 @@ export type DadosDeHorarios = {
   horarios: Horarios | null;
   categorias: Categoria[];
   erro: string;
+  /** A leitura das categorias falhou (a lista de Categorias mostra o erro com "Tentar de novo"). */
+  erroDasCategorias: string;
+  /** As categorias já foram lidas uma vez (lista vazia de verdade, não "ainda carregando"). */
+  categoriasLidas: boolean;
   /** Hora local (deste aparelho) da última leitura, "14h05". */
   lidoAs: string;
   gravar: Gravar;
@@ -35,11 +39,17 @@ export function usarHorarios(): DadosDeHorarios {
   const [horarios, setHorarios] = useState<Horarios | null>(null);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [erro, setErro] = useState("");
+  const [erroDasCategorias, setErroDasCategorias] = useState("");
+  const [categoriasLidas, setCategoriasLidas] = useState(false);
   const [lidoAs, setLidoAs] = useState("");
 
   const recarregarCategorias = useCallback(async () => {
     const r = await chamar<Categoria[]>("/api/cadastros/categorias");
-    if (r.ok && r.dados) setCategorias(r.dados);
+    if (r.ok && r.dados) {
+      setCategorias(r.dados);
+      setCategoriasLidas(true);
+      setErroDasCategorias("");
+    } else setErroDasCategorias(r.mensagem);
   }, []);
 
   const lerTudo = useCallback(async (vivo: () => boolean = () => true) => {
@@ -78,5 +88,5 @@ export function usarHorarios(): DadosDeHorarios {
   }, []);
 
   const recarregar = useCallback(() => lerTudo(), [lerTudo]);
-  return { horarios, categorias, erro, lidoAs, gravar, recarregar };
+  return { horarios, categorias, erro, erroDasCategorias, categoriasLidas, lidoAs, gravar, recarregar };
 }

@@ -53,7 +53,7 @@ const validar = validadorDePreferencias(VISOES, PADRAO);
 const naVisao = (c: Categoria, v: VisaoDeCategorias) => v === "todas" || (v === "ativas" ? c.ativo : !c.ativo);
 
 export function ListaDeCategorias({ podeGerenciar, usuarioId }: { podeGerenciar: boolean; usuarioId: number }) {
-  const { horarios, categorias, erro, gravar, recarregar } = usarHorarios();
+  const { horarios, categorias, erro, erroDasCategorias, categoriasLidas, gravar, recarregar } = usarHorarios();
   const [janela, setJanela] = useState<{ categoria?: Categoria } | null>(null);
   const [aviso, setAviso] = useState<AvisoRapido | null>(null);
   const [erroAcao, setErroAcao] = useState("");
@@ -131,7 +131,7 @@ export function ListaDeCategorias({ podeGerenciar, usuarioId }: { podeGerenciar:
   const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
   const propsDaLinha = (c: Categoria) => ({ "data-testid": `categoria-${c.nome}`, className: c.ativo ? undefined : "lp-linha--desligada" });
 
-  const carregado = categorias.length > 0 || !!horarios || !!erro;
+  const carregado = categoriasLidas || !!erroDasCategorias;
   const vazio = !carregado
     ? null
     : categorias.length === 0
@@ -185,7 +185,7 @@ export function ListaDeCategorias({ podeGerenciar, usuarioId }: { podeGerenciar:
       <div aria-live="polite">{erroAcao && <Aviso tipo="perigo">{erroAcao}</Aviso>}</div>
       <EstadoDaLista
         carregando={!carregado}
-        erro={categorias.length === 0 ? erro : ""}
+        erro={categorias.length === 0 ? erroDasCategorias || erro : ""}
         textoCarregando={TC.pagina.carregando}
         aoTentarDeNovo={() => void recarregar()}
         vazio={vazio}

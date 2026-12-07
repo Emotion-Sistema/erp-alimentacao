@@ -209,6 +209,7 @@ export function Fornecedores({ podeGerenciar, usuarioId }: { podeGerenciar: bool
           )
         }
       >
+        {lista && erro && <Aviso tipo="perigo">{erro}</Aviso>}
         {celular ? (
           <CartoesDaLista
             rotulo="Fornecedores"

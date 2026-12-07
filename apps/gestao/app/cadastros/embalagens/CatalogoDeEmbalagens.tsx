@@ -324,7 +324,7 @@ export function CatalogoDeEmbalagens({ podeGerenciar, usuarioId }: { podeGerenci
       <div aria-live="polite">{erroAcao && <Aviso tipo="perigo">{erroAcao}</Aviso>}</div>
       <EstadoDaLista
         carregando={!carregado && !erro}
-        erro={carregado ? "" : erro}
+        erro={modelos.length === 0 ? erro : ""}
         textoCarregando={T.aba.carregando}
         aoTentarDeNovo={() => void recarregar()}
         vazio={vazio}
@@ -345,7 +345,7 @@ export function CatalogoDeEmbalagens({ podeGerenciar, usuarioId }: { podeGerenci
           )
         }
       >
-        {carregado && erro && <Aviso tipo="perigo">{erro}</Aviso>}
+        {modelos.length > 0 && erro && <Aviso tipo="perigo">{erro}</Aviso>}
         {celular ? (
           <CartoesDaLista
             rotulo={T.lista.rotulo}

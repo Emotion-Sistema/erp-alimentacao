@@ -513,6 +513,7 @@ export function Ingredientes({ areas, podeGerenciar, usuarioId }: Props) {
             )
           }
         >
+          {dados && erroDaLista && <Aviso tipo="perigo">{erroDaLista}</Aviso>}
           {celular ? (
             <CartoesDaLista
               rotulo="Ingredientes"
