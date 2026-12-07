@@ -9,9 +9,12 @@
  * A planta vem do desenho da loja (`MESAS_DA_LOJA`, com os números escolhidos, que vêm do servidor).
  * Usado em Atendimento (/atendimento) e no Caixa (/caixa/mesas). `podeAbrirPedido` (pedidos.lancar)
  * vem do servidor; sem ele, nada de botão.
+ *
+ * Layout novo (decisão 0042, parte 12a, junto com o caixa): enquanto a primeira leitura não chega, o mapa avisa que está
+ * carregando (antes mostrava todas as mesas como livres); a leitura que falha mostra o aviso com "Tentar de novo".
  */
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { tempoDesde, type MesaOcupada } from "@erp/dominio/pedidos";
 import { chamar } from "../chamar";
 import { Aviso, Botao, Icone } from "@erp/interface";
@@ -56,27 +59,33 @@ export function MapaDeMesas({
   const [aberta, setAberta] = useState<Mesa | null>(null);
   const [ocupadas, setOcupadas] = useState<MesaOcupada[]>([]);
   const [erro, setErro] = useState("");
+  const [lida, setLida] = useState(false);
   const [, setRelogio] = useState(0);
   const janela = useRef<HTMLDialogElement>(null);
+  const vivo = useRef(true);
 
-  useEffect(() => {
-    let vivo = true;
-    const carregar = () =>
+  const carregar = useCallback(
+    () =>
       void chamar<MesaOcupada[]>("/api/pedidos/mesas").then((r) => {
-        if (!vivo) return;
+        if (!vivo.current) return;
         if (r.ok && r.dados) {
           setOcupadas(r.dados);
+          setLida(true);
           setErro("");
         } else setErro(r.mensagem);
         setRelogio((n) => n + 1);
-      });
+      }),
+    [],
+  );
+  useEffect(() => {
+    vivo.current = true;
     carregar();
     const relogio = setInterval(carregar, ATUALIZAR_MS);
     return () => {
-      vivo = false;
+      vivo.current = false;
       clearInterval(relogio);
     };
-  }, []);
+  }, [carregar]);
 
   const ocupacao = (m: Mesa) => ocupadas.find((o) => o.codigo === m.codigo);
   const situacaoDe = (m: Mesa): Situacao => (ocupacao(m) ? "ocupada" : "livre");
@@ -120,7 +129,19 @@ export function MapaDeMesas({
           )}
         </div>
       </div>
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+      {erro && (
+        <div className="lp-estado" data-testid="mesas-erro">
+          <Aviso tipo="perigo">{erro}</Aviso>
+          <Botao variante="secundario" onClick={carregar}>
+            Tentar de novo
+          </Botao>
+        </div>
+      )}
+      {!lida && !erro && (
+        <p className="mesas-nota" role="status" data-testid="mesas-carregando">
+          Carregando a situação das mesas...
+        </p>
+      )}
       {numerando && <NumerarMesas mesas={mesas} aoFechar={() => setNumerando(false)} />}
 
       <section className="mesas-zona" aria-labelledby="mesas-loja">
