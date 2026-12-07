@@ -49,7 +49,7 @@
 
 /* Estrela e olho: por cima da ponta direita da linha (a linha inteira continua clicável); aparecem ao passar
  * o mouse ou com o foco, e a estrela marcada fica sempre à vista. */
-.menu-g__lista--grupo .menu-g__link { padding-right: 44px; }
+.menu-g__item:has(.menu-g__estrela[aria-pressed="true"]) .menu-g__link { padding-right: 44px; }
 .menu-g__nav[data-editando] .menu-g__lista--grupo .menu-g__link { padding-right: 84px; }
 .menu-g__acao {
   position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
@@ -59,7 +59,8 @@
 .menu-g__acao .menu-g__svg { width: 18px; height: 18px; }
 .menu-g__olho { right: 42px; }
 .menu-g__item:hover .menu-g__acao, .menu-g__item:focus-within .menu-g__acao, .menu-g__acao[aria-pressed="true"], .menu-g__nav[data-editando] .menu-g__acao { opacity: 1; }
-.menu-g__acao:hover { background: var(--cor-superficie); color: var(--cor-texto); }
+.menu-g__item:hover .menu-g__acao, .menu-g__item:focus-within .menu-g__acao { background: var(--cor-superficie); }
+.menu-g__acao:hover { background: var(--cor-borda-suave); color: var(--cor-texto); }
 .menu-g__estrela[aria-pressed="true"] { color: var(--cor-texto); }
 .menu-g__estrela[aria-pressed="true"] .menu-g__svg { fill: var(--cor-marca); stroke: var(--cor-marca); }
 .menu-g__olho[aria-pressed="true"] { color: var(--cor-texto); }

@@ -192,6 +192,7 @@ function Conteudo({
     <Link
       href={i.caminho}
       className="menu-g__link"
+      title={i.texto}
       aria-current={atual === i.caminho ? "page" : undefined}
       onClick={aoNavegar}
       data-secao={secao}
