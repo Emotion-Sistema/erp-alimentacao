@@ -472,7 +472,8 @@ test.describe("telas do estoque (gerente)", () => {
     await entrada.getByRole("button", { name: "Anexar foto da nota" }).click();
     await entrada.getByRole("button", { name: "Corrigir o custo" }).click();
     await expect(entrada.getByLabel(`Valor certo de ${ITEM} (R$)`).first()).toBeVisible();
-    await conferirAjuda(page, "compras (foto e correção de custo)", 3);
+    // Foto da nota e o valor certo (o antigo campo "Só as com custo estimado" virou a visão Custo estimado).
+    await conferirAjuda(page, "compras (foto e correção de custo)", 2);
     await semEstouroDeLargura(page);
   });
 
