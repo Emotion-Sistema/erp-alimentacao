@@ -2,7 +2,7 @@
  * Textos e selos comuns das telas Fechamentos do caixa e Cofre (decisão 0042, parte 7). Nenhuma conta de dinheiro:
  * só escrevem o que o servidor mandou (centavos inteiros) com a palavra e a cor da situação.
  */
-import type { Situacao } from "@erp/interface";
+import { SeloDeSituacao, type Situacao } from "@erp/interface";
 import { NOME_DA_SITUACAO_DO_FECHAMENTO, reais, type RecontagemDoEnvelope, type SituacaoDoFechamento } from "@erp/dominio/caixa";
 
 const FUSO = "America/Sao_Paulo";
@@ -39,5 +39,14 @@ export function seloDaRecontagem(r: RecontagemDoEnvelope | null): { situacao: Si
   return seloDaDiferenca(r.diferencaCentavos);
 }
 
-/** Soma exata de centavos (BigInt), para o total de uma lista que o servidor mandou. */
-export const somar = (valores: number[]) => valores.reduce((s, v) => s + BigInt(v), 0n).toString();
+/** Soma de centavos inteiros (exata), para o total de uma lista que o servidor mandou. */
+export const somar = (valores: number[]) => Number(valores.reduce((s, v) => s + BigInt(v), 0n));
+
+/** Selo de situação com a palavra (as funções acima dizem qual e o texto). */
+export function Selo({ s, testid }: { s: { situacao: Situacao; texto: string }; testid?: string }) {
+  return (
+    <SeloDeSituacao situacao={s.situacao} data-testid={testid}>
+      {s.texto}
+    </SeloDeSituacao>
+  );
+}

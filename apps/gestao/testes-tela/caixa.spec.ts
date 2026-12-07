@@ -96,31 +96,102 @@ test("o gerente vê o fechamento com diferença, confere com justificativa e o s
   const { sessaoId } = (await fim.json()) as { sessaoId: number };
   await ctx.close();
 
+  // O financeiro vê o relatório, mas não confere (sem `caixa.conferir`): a gaveta não tem justificativa nem botão.
+  const ctxFin = await browser.newContext();
+  const fin = await ctxFin.newPage();
+  await entrar(fin, "financeiro");
+  await fin.goto("/fechamentos-do-caixa");
+  await fin.getByTestId(`fechamento-${sessaoId}`).getByRole("button", { name: /^Ver o fechamento/ }).click();
+  const janelaFin = fin.getByTestId("janela-fechamento");
+  await expect(janelaFin.getByTestId("relatorio")).toBeVisible();
+  await expect(janelaFin.getByTestId("espera-conferencia")).toContainText("nunca de quem fechou");
+  await expect(janelaFin.getByTestId("justificativa")).toHaveCount(0);
+  await expect(janelaFin.getByTestId("conferir")).toHaveCount(0);
+  await ctxFin.close();
+
   await entrar(page, "gerente");
   await page.goto("/fechamentos-do-caixa");
+  // Layout novo (decisão 0042, parte 7): a aba inicial é "Para conferir", com o número.
+  await expect(page.getByRole("tab", { name: /^Para conferir/ })).toHaveAttribute("aria-selected", "true");
   const linha = page.getByTestId(`fechamento-${sessaoId}`);
   await expect(linha).toContainText("Para conferir");
+  await expect(linha).toContainText("Falta R$ 20,00");
+  await expect(linha).toContainText("R$ 50,00"); // esperado
+  await expect(linha).toContainText("R$ 30,00"); // contado
   await linha.getByRole("button", { name: /^Ver o fechamento/ }).click();
   const janela = page.getByTestId("janela-fechamento");
-  await expect(janela.getByTestId("diferenca")).toContainText(/Falta de R\$/);
+  await expect(janela.getByTestId("diferenca")).toHaveText("Falta R$ 20,00");
+  await expect(janela.getByTestId("esperado")).toHaveText("R$ 50,00");
+  await expect(janela.getByTestId("contado")).toHaveText("R$ 30,00");
+  // O envelope do fechamento, com a situação da recontagem (e sem o valor declarado).
+  const envelopeDoFechamento = janela.getByTestId("envelope-do-fechamento");
+  await expect(envelopeDoFechamento).toContainText(`Envelope ${numero}`);
+  await expect(janela.getByTestId(`recontagem-${numero}`)).toHaveText("Para recontar");
+  await expect(envelopeDoFechamento).not.toContainText("R$");
   await janela.getByTestId("justificativa").fill("Teste de tela: troco dado a mais");
   await janela.getByTestId("conferir").click();
   await expect(page.getByText("Fechamento conferido.")).toBeVisible();
   await expect(page.getByTestId(`fechamento-${sessaoId}`)).toHaveCount(0);
-  await page.getByRole("button", { name: "Todos" }).click();
+  await page.getByRole("tab", { name: /^Todos/ }).click();
   await expect(page.getByTestId(`fechamento-${sessaoId}`)).toContainText("Conferido pelo gerente");
   await semEstouroDeLargura(page);
 
   // Cofre (parte 2): o gerente reconta o envelope às cegas; o valor só aparece depois de gravar.
   await page.goto("/cofre");
+  await expect(page.getByRole("tab", { name: /^Para recontar/ })).toHaveAttribute("aria-selected", "true");
   const envelope = page.getByTestId(`envelope-${numero}`);
   await expect(envelope).toContainText("Para recontar");
   await expect(envelope).not.toContainText("R$");
   await envelope.getByRole("button", { name: `Recontar o envelope ${numero}` }).click();
   const recontar = page.getByTestId("janela-recontar");
+  // Às cegas: a gaveta da recontagem não mostra valor nenhum antes de gravar.
+  await expect(recontar).toBeVisible();
+  await expect(recontar.locator(".janela__cabeca")).not.toContainText("R$");
   await recontar.getByTestId("recontado-1000").fill("3");
   await recontar.getByTestId("gravar-recontagem").click();
   await expect(page.getByText(`Envelope ${numero} conferido: R$ 30,00, igual ao declarado.`)).toBeVisible();
+  // Recontado, sai de "Para recontar" e aparece em "Todos" com o resultado; a gaveta só mostra.
+  await expect(page.getByTestId(`envelope-${numero}`)).toHaveCount(0);
+  await page.getByRole("tab", { name: /^Todos/ }).click();
+  const recontado = page.getByTestId(`envelope-${numero}`);
+  await expect(recontado).toContainText("Sem diferença");
+  await recontado.getByRole("button", { name: `Ver o envelope ${numero}` }).click();
+  const verEnvelope = page.getByTestId("janela-envelope");
+  await expect(verEnvelope).toContainText("Declarado pelo caixa");
+  await expect(verEnvelope).toContainText("R$ 30,00");
+  await expect(verEnvelope.getByTestId("gravar-recontagem")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(verEnvelope).toBeHidden();
+  await semEstouroDeLargura(page);
+
+  // O relatório do fechamento passa a mostrar a recontagem do envelope.
+  await page.goto("/fechamentos-do-caixa");
+  await page.getByRole("tab", { name: /^Todos/ }).click();
+  await page.getByTestId(`fechamento-${sessaoId}`).getByRole("button", { name: /^Ver o fechamento/ }).click();
+  await expect(page.getByTestId("janela-fechamento").getByTestId(`recontagem-${numero}`)).toHaveText("Sem diferença");
+});
+
+test("fechamentos e cofre no celular: cartões e a gaveta de baixo para cima", async ({ page }) => {
+  await entrar(page, "gerente");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/fechamentos-do-caixa");
+  await page.getByRole("tab", { name: /^Todos/ }).click();
+  const cartao = page.locator(".lp-cartoes [data-testid^='fechamento-']").first();
+  await expect(cartao).toBeVisible();
+  await expect(page.locator(".lp-tabela")).toHaveCount(0);
+  await cartao.getByRole("button", { name: /^Ver o fechamento/ }).click();
+  const folha = page.getByTestId("janela-fechamento");
+  await expect(folha.getByTestId("relatorio")).toBeVisible();
+  // Folha de baixo: encostada no fim da tela, com a largura toda.
+  const caixa = (await folha.boundingBox())!;
+  expect(Math.round(caixa.y + caixa.height)).toBeGreaterThanOrEqual(843);
+  expect(Math.round(caixa.width)).toBeGreaterThanOrEqual(389);
+  await page.keyboard.press("Escape");
+  await expect(folha).toBeHidden();
+  await semEstouroDeLargura(page);
+  await page.goto("/cofre");
+  await page.getByRole("tab", { name: /^Todos/ }).click();
+  await expect(page.locator(".lp-cartoes [data-testid^='envelope-']").first()).toBeVisible();
   await semEstouroDeLargura(page);
 });
 
@@ -322,6 +393,11 @@ test("contagem surpresa do gerente e passagem de caixa", async ({ page, browser 
   await expect(abertos).toBeVisible();
   await abertos.getByRole("button", { name: /^Contagem surpresa no/ }).first().click();
   const janela = page.getByTestId("janela-surpresa");
+  // Às cegas: antes de gravar, a gaveta não mostra o esperado (só a soma do que o gerente digita, que começa em zero).
+  await expect(janela).toBeVisible();
+  await expect(janela.getByTestId("surpresa-total")).toHaveText("R$ 0,00");
+  await expect(janela).not.toContainText(/esperado:? R\$/i);
+  await expect(janela.locator(".janela__cabeca")).not.toContainText("R$");
   await janela.getByTestId("surpresa-5000").fill("2");
   await janela.getByTestId("gravar-surpresa").click();
   await expect(page.getByRole("status").filter({ hasText: /contou R\$ 100,00, esperado/ })).toBeVisible();

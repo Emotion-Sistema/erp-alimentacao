@@ -3,6 +3,7 @@ import { Casca } from "../Casca";
 import { carregarAtor } from "../sessao-servidor";
 import { Cofre } from "./Cofre";
 import "../caixa/caixa.css";
+import "../fechamentos-do-caixa/fechamentos.css";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export default async function Pagina() {
       <div className="hor-tela">
         <h1>Cofre</h1>
         <p className="hor-tela__intro">Os envelopes das sangrias e dos fechamentos. Abra cada um, conte e registre: o sistema compara depois.</p>
-        <Cofre podeRecontar={pode(ator.cargoAtivo, "caixa.conferir")} />
+        <Cofre podeRecontar={pode(ator.cargoAtivo, "caixa.conferir")} usuarioId={ator.usuarioId} />
       </div>
     </Casca>
   );
