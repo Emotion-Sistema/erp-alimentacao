@@ -34,8 +34,10 @@ test("o caixa abre com o troco contado, faz uma sangria autorizada e fecha às c
   for (const caixa of await page.getByTestId("checklist").getByRole("checkbox").all()) await caixa.check();
   await page.getByTestId("abrir").click();
   // Se o último fechamento do terminal deixou outro valor, pede o motivo.
+  // Espera a resposta: ou o caixa abre, ou o servidor pede o motivo (sem isso, a conferência corria antes da resposta).
   const motivo = page.getByTestId("motivo-fundo");
-  if (await motivo.isVisible().catch(() => false)) {
+  await expect(page.getByTestId("caixa-aberto").or(motivo)).toBeVisible();
+  if (await motivo.isVisible()) {
     await motivo.fill("Teste de tela");
     await page.getByTestId("abrir").click();
   }
