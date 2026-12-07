@@ -202,24 +202,24 @@ test("ingredientes: mudar a busca, o filtro ou a visão volta à página 1 e tir
 
 test("categorias: releitura que falha com a lista na tela mostra o aviso e o Tentar de novo", async ({ page }) => {
   await entrar(page, "gerente");
+  // Uma categoria só deste teste (reativar põe a categoria no fim do cardápio: as da semente ficam onde estão).
+  const NOME = `Releitura ${Math.random().toString(36).slice(2, 7)} (tela)`;
+  expect((await page.request.post("/api/cadastros/categorias", { data: { nome: NOME } })).ok()).toBe(true);
   await page.goto("/cadastros/categorias");
-  await expect(page.getByTestId("categoria-Almoço")).toBeVisible();
+  await expect(page.getByTestId(`categoria-${NOME}`)).toBeVisible();
   let falhar = true;
   await page.route("**/api/cadastros/categorias", (rota) =>
     rota.request().method() === "GET" && falhar ? rota.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ mensagem: "Falha de teste ao reler." }) }) : rota.fallback(),
   );
   // Desativar grava e relê: a releitura falha, a lista continua e o aviso aparece.
-  await page.getByRole("switch", { name: "Categoria Porções ativa" }).click();
+  await page.getByRole("switch", { name: `Categoria ${NOME} ativa` }).click();
   const aviso = page.getByTestId("erro-da-releitura");
   await expect(aviso).toContainText("Falha de teste ao reler.");
   await expect(page.getByTestId("categoria-Almoço")).toBeVisible();
   falhar = false;
   await aviso.getByRole("button", { name: "Tentar de novo" }).click();
   await expect(aviso).toHaveCount(0);
-  await expect(page.getByRole("switch", { name: "Categoria Porções ativa" })).toHaveAttribute("aria-checked", "false");
-  // Volta como estava.
-  await page.getByRole("switch", { name: "Categoria Porções ativa" }).click();
-  await expect(page.getByRole("switch", { name: "Categoria Porções ativa" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("switch", { name: `Categoria ${NOME} ativa` })).toHaveAttribute("aria-checked", "false");
 });
 
 test("categorias: horário mexido e não gravado faz a gaveta perguntar antes de fechar", async ({ page }) => {

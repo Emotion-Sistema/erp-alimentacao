@@ -1126,13 +1126,26 @@ sendo desativar.
     categoria"). Conferidas as telas que já usam a lista padrão: Produtos, Fichas, Estoque, Fechamentos, Cofre e Funcionários
     (testes de tela abaixo), e Configurações (que usa `usarHorarios`).
 
+11. **Ajustes da revisão (07/12/2026):** a coluna "Observação" de Fornecedores também é só de quem gerencia (o servidor já
+    apagava para os outros); os atalhos de tecla ("A" em Ingredientes, "N" e "/" em Embalagens) não disparam com um menu
+    aberto (filtro, Colunas) nem com popover, numa conferência comum (`atalhoLivre`, na lista padrão); em Ingredientes, mudar
+    visão, filtro ou busca volta à página 1 e tira o destaque do que foi salvo; em Categorias, a releitura que falha com a lista
+    na tela mostra o aviso com "Tentar de novo"; o horário mexido e não gravado faz a gaveta da categoria perguntar antes de
+    fechar (a grade avisa pela `aoMudar`); gravar pela gaveta de Embalagens não troca a visão guardada da pessoa; e as visões
+    nunca apontam (`aria-controls`) para um id que não existe: com a lista vazia, o aviso ganha o id dela
+    (`EstadoDaLista id`), e na importação também.
+
 ### Critério de aceite e evidência (parte 11a)
 - Teste de tela novo `cadastros-lista.spec.ts`: Ingredientes com as visões que somam, busca sem acento ("acucar" acha Açúcar), chip
   Fornecedor, "Colunas" guardada depois de recarregar, ordem, um laranja só (com a gaveta aberta, o forte é o Salvar), teclado
   (Enter abre na aba Dados, seta troca de aba, Esc fecha e o foco volta); **carregando e erro com "Tentar de novo" nas cinco
   listas**; celular com cartões, o "+" e a folha de baixo; **permissão**: supervisor e cozinheira só leem (sem criar, sem
   interruptor, sem Editar, sem "+"), Importar recusado para eles, gravações recusadas pelo servidor (403), nenhuma resposta com
-  custo; atendente recusado nas seis telas e nas APIs (403).
+  custo (também em `/api/cadastros/produtos` e `/api/horarios`, que estas telas leem); atendente recusado nas seis telas e nas
+  APIs (403). Da revisão: atalho com menu aberto não abre nada; página 1 e sem destaque ao mudar visão ou busca (com 55
+  ingredientes a mais só na resposta, nada no banco); releitura com erro e a lista na tela; horário não gravado pergunta antes
+  de fechar; gravar pela gaveta não troca a visão; `aria-controls` sempre com alvo, também na lista vazia e na importação; e o
+  "Desfazer" do interruptor de Adicionais.
 - Ajustados: `cadastros` (visões, chip Área, "Desativado"), `ingredientes-janela` (topo, abas da gaveta, folha de baixo),
   `embalagens` (reescrito: visões, chips, Colunas, ordem, interruptor com Desfazer, uso à vista, criar pela busca vazia, atalhos,
   celular), `categorias` (ordem do cardápio e volta a ela, aba Horário, supervisor lendo pela gaveta, busca, Colunas, teclado,

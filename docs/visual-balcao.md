@@ -101,7 +101,7 @@ A tela de importar é o modelo gaveta (passos à esquerda, resumo fixo com o bot
 | `Interruptor` | liga e desliga (papel "switch"); sem `aoMudar`, só mostra | `ligado`, `rotulo`, `aoMudar?`, `ocupado?` |
 | `CaixaDeSelecao` | caixa de marcar sem `<input>` | `marcada`, `misto?`, `rotulo`, `aoMudar` |
 | `Paginacao` | "1–50 de 128 produtos", página anterior e próxima | `pagina`, `total`, `porPagina`, `nome: [singular, plural]`, `aoMudar` |
-| `EstadoDaLista` | carregando, erro com "Tentar de novo" e vazio com o próximo passo; senão a lista | `carregando`, `erro`, `vazio`, `textoCarregando`, `aoTentarDeNovo?`, `acao?` |
+| `EstadoDaLista` | carregando, erro com "Tentar de novo" e vazio com o próximo passo; senão a lista | `carregando`, `erro`, `vazio`, `textoCarregando`, `aoTentarDeNovo?`, `acao?`, `id?` (o id da lista, para o `aria-controls` das visões ter alvo também com a lista vazia) |
 | `BotaoFlutuante` | o "+" do celular (a lista de cartões já deixa espaço no fim) | `rotulo`, `aoClicar` |
 | `AbasDaGaveta`, `PainelDaAba` | abas dentro da gaveta (painéis ficam montados) | `abas`, `atual`, `aoEscolher`, `prefixo` / `id`, `atual`, `prefixo` |
 | `usarPreferenciaDaLista` | visão, colunas e ordem por pessoa, neste aparelho (try/catch) | `(chave com o id da pessoa, padrao, validar)` |
@@ -109,6 +109,7 @@ A tela de importar é o modelo gaveta (passos à esquerda, resumo fixo com o bot
 | `NomeQueAbre` | a primeira coluna: o nome que abre a gaveta (botão, para o teclado), com uma linha de apoio | `nome`, `rotulo` (ex.: "Editar X"), `aoAbrir?` (sem ele, só o texto), `detalhe?`, `inicio?` (miniatura ou ícone) |
 | `CartaoQueAbre` | o cartão do celular que abre a gaveta | `titulo`, `rotulo`, `aoAbrir?`, `lado?` (interruptor ou selo, fora do botão), `depois?` (ações embaixo), `children` (as linhas) |
 | `achaNaBusca`, `semAcento` | busca sem acento e sem maiúscula ("acucar" acha "Açúcar") | `(termo, ...textos)` / `(texto)` |
+| `atalhoLivre` | atalho de tecla da lista só fora de campo, sem modificador e sem janela, menu ou popover aberto | `(evento do teclado)` |
 | `validadorDePreferencias`, `PreferenciasDaLista` | o `validar` do `usarPreferenciaDaLista` (visão, colunas escondidas e ordem) | `(visoes, padrao)` |
 
 Gaveta da lista: `JanelaModal` com `className="lp-gaveta"`, `tituloVisivel` (foto e nome no alto), `topo` (as
