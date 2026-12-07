@@ -1,15 +1,15 @@
 "use client";
 
 /**
- * Janela para criar ou editar um prêmio: nome, pontos para trocar, descrição e produto (opcional,
+ * Gaveta (lista padrão, decisão 0042, parte 11b) para criar ou editar um prêmio: nome, pontos para trocar, descrição e produto (opcional,
  * só produtos em uso; o atual aparece mesmo desativado, marcado). Grava em POST /api/clube/premios
  * (sem id cria, com id altera). A tela confere o básico; quem decide é o servidor.
  */
-import { useState, type FormEvent } from "react";
-import { Aviso, Botao } from "@erp/interface";
+import { useId, useState, type FormEvent } from "react";
+import { Aviso, Botao, Icone } from "@erp/interface";
 import { PONTOS_DO_PREMIO_MAXIMO, type Premio } from "@erp/dominio/clube";
 import { chamar } from "../chamar";
-import { AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../Campo";
+import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Campo, Selecao } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { inteiroDoTexto, type PainelDoClube } from "./contas";
 import { TC } from "./textos";
@@ -51,6 +51,7 @@ export function JanelaDoPremio({
   const [produto, setProduto] = useState(premio?.produtoId ? String(premio.produtoId) : "");
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
+  const idDoForm = useId();
 
   async function salvar(e: FormEvent) {
     e.preventDefault();
@@ -72,28 +73,53 @@ export function JanelaDoPremio({
   }
 
   return (
-    <JanelaModal titulo={premio ? TC.premio.editar(premio.nome) : TC.premio.novo} sujo={sujo} aoMexer={() => setSujo(true)} aoFechar={aoFechar} data-testid="janela-premio">
-      <BotaoExemplos />
-      <form className="hor-form" onSubmit={(e) => void salvar(e)} noValidate>
-        <Campo rotulo={TC.premio.nome} explicacao={TC.premio.nomeAjuda} exemplo={TC.premio.nomeExemplo} value={nome} maxLength={60} autoComplete="off" required onChange={(e) => setNome(e.target.value)} />
-        <Campo rotulo={TC.premio.pontos} explicacao={TC.premio.pontosAjuda} exemplo={TC.premio.pontosExemplo} value={pontos} inputMode="numeric" maxLength={7} autoComplete="off" className="linha-editavel__numero" onChange={(e) => setPontos(e.target.value)} />
-        <AreaDeTexto rotulo={TC.premio.descricao} explicacao={TC.premio.descricaoAjuda} exemplo={TC.premio.descricaoExemplo} value={descricao} maxLength={200} rows={2} onChange={(e) => setDescricao(e.target.value)} />
-        <Selecao
-          rotulo={TC.premio.produto}
-          explicacao={TC.premio.produtoAjuda}
-          exemplo={TC.premio.produtoExemplo}
-          opcoes={opcoesDeProduto(produtos, premio?.produtoId ?? null, TC.premio.nenhumProduto)}
-          value={produto}
-          onChange={(e) => setProduto(e.target.value)}
-        />
-        <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
-        <div className="cadastros__botoes">
-          <Botao type="submit" disabled={gravando}>
+    <JanelaModal
+      titulo={premio ? TC.premio.editar(premio.nome) : TC.premio.novo}
+      className="lp-gaveta"
+      tituloVisivel={
+        <>
+          <span className="cad-gaveta__olho">{premio ? "Editar prêmio" : TC.premio.novo}</span>
+          {premio && (
+            <span className="cad-gaveta__nome">
+              <span className="cad-gaveta__titulo">{premio.nome}</span>
+              <span className="cad-gaveta__sub">{TC.pontos.pontosDoPremio(premio.pontos)}</span>
+            </span>
+          )}
+        </>
+      }
+      sujo={sujo}
+      aoMexer={() => setSujo(true)}
+      aoFechar={aoFechar}
+      data-testid="janela-premio"
+      rodape={
+        <>
+          <div className="lp-gaveta-erro" aria-live="polite">
+            {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+          </div>
+          <BotaoCancelar />
+          <Botao type="submit" form={idDoForm} disabled={gravando}>
+            <Icone nome="ok" />
             {premio ? TC.premio.salvar : TC.premio.criar}
           </Botao>
-          <BotaoCancelar />
-        </div>
-      </form>
+        </>
+      }
+    >
+      <BotaoExemplos />
+      <AjudaRecolhida>
+        <form id={idDoForm} className="hor-form" onSubmit={(e) => void salvar(e)} noValidate>
+          <Campo rotulo={TC.premio.nome} explicacao={TC.premio.nomeAjuda} exemplo={TC.premio.nomeExemplo} value={nome} maxLength={60} autoComplete="off" required onChange={(e) => setNome(e.target.value)} />
+          <Campo rotulo={TC.premio.pontos} explicacao={TC.premio.pontosAjuda} exemplo={TC.premio.pontosExemplo} value={pontos} inputMode="numeric" maxLength={7} autoComplete="off" className="linha-editavel__numero" onChange={(e) => setPontos(e.target.value)} />
+          <AreaDeTexto rotulo={TC.premio.descricao} explicacao={TC.premio.descricaoAjuda} exemplo={TC.premio.descricaoExemplo} value={descricao} maxLength={200} rows={2} onChange={(e) => setDescricao(e.target.value)} />
+          <Selecao
+            rotulo={TC.premio.produto}
+            explicacao={TC.premio.produtoAjuda}
+            exemplo={TC.premio.produtoExemplo}
+            opcoes={opcoesDeProduto(produtos, premio?.produtoId ?? null, TC.premio.nenhumProduto)}
+            value={produto}
+            onChange={(e) => setProduto(e.target.value)}
+          />
+        </form>
+      </AjudaRecolhida>
     </JanelaModal>
   );
 }

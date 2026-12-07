@@ -1,7 +1,7 @@
 # 0042: layout novo da gestão (menu agrupado, tela Hoje e 4 modelos de tela)
 
 - Data: 07/12/2026
-- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas; parte 8 construída em 07/12/2026; parte 9 construída em 07/12/2026; parte 10 construída em 07/12/2026, em revisão, sem o lucro bruto e a margem, que esperam a regra do custo; parte 11a, os cadastros, construída em 07/12/2026, em revisão)
+- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas; parte 8 construída em 07/12/2026; parte 9 construída em 07/12/2026; parte 10 construída em 07/12/2026, em revisão, sem o lucro bruto e a margem, que esperam a regra do custo; parte 11a, os cadastros, construída em 07/12/2026, em revisão; parte 11b, as outras listas, construída em 07/12/2026, em revisão)
 - Assunto da sessão: layout novo da gestão (frente `cerebro/frentes/layout-gestao/`)
 - Altera: decisão 0028 (visual Balcão). **A identidade fica; a organização muda.** Também cumpre o
   item 8 da decisão 0041 ("cada sócio pode esconder do menu o que não usa").
@@ -1167,4 +1167,135 @@ sendo desativar.
 - **Importar planilha como gaveta aberta de Produtos e Ingredientes** (em vez da página própria): hoje é a página de sempre, com o
   resumo e o Gravar à direita. Abrir por cima da lista seria só layout, mas muda o caminho que o responsável já conhece.
 - **Categorias com a contagem de produtos** (quantos produtos em cada uma): seria uma leitura a mais da lista de produtos na tela.
+
+## Parte 11b: as outras listas e Minha conta (07/12/2026)
+O resto da parte 11. Telas: Alterações de pedidos (`/alteracoes`) na **lista padrão**; Auditoria (`/auditoria`), Comunicados
+(`/comunicados`), Empresas (`/empresas`) e o Clube E-MOTION (`/clube`, os prêmios e as campanhas) na **lista padrão com gaveta**;
+Minha conta (`/minha-conta`) no modelo **Configurações** (da pessoa). **Só o layout mudou.** Nenhuma rota, ação da matriz,
+permissão, migração, regra de dinheiro ou de auditoria mudou; os endereços são os mesmos; cada gravação usa a rota de sempre,
+com as conferências de sempre. Nada se apaga (RC-17); a auditoria continua só de leitura. O inventário continua com 54 telas.
+
+### O que foi decidido na construção (hipóteses reversíveis)
+1. **O mesmo molde da parte 11a** (peças de `apps/gestao/app/lista-padrao/`, com `NomeQueAbre`, `CartaoQueAbre`, `achaNaBusca`
+   e `validadorDePreferencias`): topo com o título e a frase; visões com a contagem (já com a busca e os filtros); busca sem
+   acento; chips; "Colunas", visão e ordem guardadas no aparelho, por pessoa (`erp.lista.<tela>.<usuário>`); o nome abre a gaveta
+   (Enter pelo teclado; Esc fecha e o foco volta); carregando, vazio com o próximo passo e erro com "Tentar de novo"; situação com
+   `SeloDeSituacao` e a palavra; no celular, cartões, a gaveta como folha de baixo e, onde há o que criar, o "+".
+2. **Alterações de pedidos** (só leitura, sem gaveta: a linha já mostra tudo o que a rota manda): os chips de motivo viraram as
+   **visões** Todas, Lançado errado, Cliente trocou e Outro motivo; o período (7, 30 ou 90 dias, a mesma rota com `?dias=`) virou o
+   chip **Período** (sem escolha = 7 dias); chip novo **Estoque** (voltou ou virou perda, dado que já vinha); colunas item (com a
+   comanda), motivo, estoque, valor, quem tirou e quando, e o motivo escrito. A linha do resumo ("N alterações nos últimos X dias,
+   R$ ... em itens tirados; R$ ... viraram perda") e o aviso de lista cortada continuam, agora sobre a visão escolhida.
+3. **Auditoria** (só leitura): o filtro **Resultado** virou as **visões** Todos, Permitidos, Recusados e Falharam. Como a rota
+   devolve de 50 em 50 ("Carregar mais", como antes), **as visões não têm contagem** (contar pediria rota nova; o mesmo das
+   Entradas do estoque) e cada visão pede à rota o seu `resultado`. Os filtros de antes (**ação pelo nome exato, de e até**) ficaram
+   na gaveta **"Ação e período"**, aberta por um botão na barra (no celular o topo esconde os botões); o filtro escolhido aparece
+   no botão ("Filtro: ação usuarios.gerenciar, de 01/11/2026") com "Tirar o filtro". A busca procura nos registros já carregados
+   (quem, ação, alvo e detalhes). A linha mostra até 2 detalhes; **a gaveta do registro mostra todos, sem cortar** (antes eram 4
+   cortados em 80 letras; o detalhe que é objeto aparece formatado, quebrando a linha e rolando para baixo, nunca para o lado), com
+   o aviso "Só para ler". Troca de visão ou de filtro mostra "carregando" na hora e ignora resposta
+   atrasada de um pedido antigo.
+4. **Comunicados**: visões **Todos, Esperando leitura** (alguém ainda não confirmou) e **Todos leram** (`confirmaram >= total`; sem
+   ninguém para ler também conta, "0 de 0"); chips **Prioridade** e **Para** (cargo); busca no recado, em quem mandou e nos cargos.
+   Colunas recado (com "De X"), para, prioridade (Urgente em vermelho, Normal em azul, Informativo em cinza, sempre com a palavra),
+   vale (escondida no começo), quando e leitura ("1 de 3 confirmaram" com o selo). A linha abre a gaveta do comunicado: o recado
+   inteiro, para, prioridade, até quando vale e **quem leu**, cada pessoa com a situação de antes (Confirmou, Viu e não confirmou,
+   Recebeu e não abriu, Ainda não recebeu) e a hora. **"Novo comunicado"** (o botão forte; no celular, o "+") abre a gaveta com o
+   formulário de antes e "Enviar comunicado" no rodapé; a rota (`POST /api/comunicados`) é a mesma, e o erro dela aparece na gaveta.
+   A rota continua trazendo os 30 mais recentes.
+5. **Empresas**: os chips de situação viraram as **visões** Todos, Novo, Em conversa, Proposta enviada, Fechado e Perdido, com a
+   contagem. **De onde vêm as contagens (correção da revisão):** a tela lê `?situacao=todos` (a mesma rota, que traz até 500
+   pedidos). Com menos de 500, essa lista tem tudo e as visões e os números saem dela, exatos. Com 500 (a rota cortou), um pedido
+   antigo de uma situação ficaria de fora: então a visão escolhida pede a situação ao servidor (`?situacao=novo`, como antes da
+   parte 11b), as visões **ficam sem número** (nenhum número enganoso; só a visão carregada mostra quantos achou, se forem menos de
+   500) e a tela avisa "São mais de 500 pedidos". Chips **Serviço** e **Prazo** (curto ou no prazo do site); busca na empresa,
+   no serviço e no pacote. Colunas pedido (empresa, serviço e pacote), data do evento, pessoas, chegou em e situação (Novo em âmbar,
+   Em conversa e Proposta enviada em azul, Fechado em verde, Perdido em cinza; "Prazo curto" em vermelho). A gaveta é o detalhe de
+   antes (o pedido, o contato com "Chamar no WhatsApp" e "Responder por e-mail", o consentimento, o histórico e a troca de situação),
+   sem abas, com **"Mudar a situação"** como o botão forte do rodapé (só para quem gerencia, como antes).
+6. **Clube E-MOTION**: o Clube é quase todo **regra** (desconto, pontos por real, presentes, limite de campanhas), que continua nas
+   quatro abas, como estava. O que é **lista** virou lista padrão:
+   - **Prêmios** (aba Pontos e prêmios): visões Todos, Ativos e Desativados; busca no nome, na descrição e no produto; colunas
+     prêmio, pontos para trocar, produto, situação e o interruptor **"Ativo"** (o Desativar/Reativar de antes, `{ id, ativo }`, com
+     "Desfazer"). O nome abre a gaveta do prêmio (o formulário de antes, com "Salvar alteração" no rodapé).
+   - **Campanhas** (aba Campanhas): visões Todas, Agendadas, Enviadas e Canceladas; chip **Para quem**; busca no título, no texto, em
+     quem criou e no motivo. Ordem padrão de antes (agendadas primeiro). Colunas campanha, quando sai, para quem, loja (só com mais
+     de uma), situação, envio (para quantos saiu ou o motivo do cancelamento) e criada por (escondida no começo). A agendada (para
+     quem gerencia) abre a gaveta de editar, com **"Cancelar esta campanha"** no fim (motivo obrigatório, como antes, que ficava no
+     cartão; o "Cancelar campanha" trava enquanto grava, sem pedido em dobro, e o botão de fechar do rodapé se chama "Fechar", para
+     não confundir com "Cancelar esta campanha"); enviada e cancelada abrem uma gaveta só de leitura.
+   - **Um laranja por aba:** "Adicionar prêmio" e "Agendar campanha" são os fortes das listas; **"Salvar pontos" e o "Salvar" de cada
+     presente passaram a secundários** (como o "Salvar limite", que já era). O selo Ligado/Desligado do Clube usa `SeloDeSituacao`. A
+     primeira leitura ganhou carregando e erro com "Tentar de novo".
+7. **Minha conta** (modelo Configurações, da pessoa): blocos com título e explicação à esquerda e o campo à direita (no celular, um
+   embaixo do outro), usando o `Bloco` de Configurações: **Seus dados** (nome, usuário e cargos, só para ler, com quem muda), **Meu
+   código** (o código do tablet da cozinha; **grava na hora pelo botão do bloco**, porque é um segredo, e não entra numa barra de
+   "Alterações não salvas") e **Compras na conta do funcionário** (o extrato de antes, só quando há compras; erro com "Tentar de
+   novo"). Sem menu de seções e sem busca: são dois ou três blocos (hipótese; se a tela crescer, ganha as duas peças de Configurações).
+8. **Contas (`/financeiro`), Pacote contábil (`/financeiro/contabil`) e Compras de materiais (`/estoque/materiais`) continuam "em
+   construção"**, como o Faturamento na parte 10: não têm dado nem rota (são das etapas do financeiro e das compras de materiais).
+   Ficam com a mesma casca, a mesma permissão (financeiro fora para o caixa e o gerente não sócio, decisão 0041) e entram na lista
+   padrão quando a etapa delas construir a regra e a rota.
+9. **Ação em massa:** nenhuma. Nenhuma destas telas tem rota de ação em massa e esta parte não cria regra nova.
+10. **Permissão:** cada tela pede a mesma ação de antes (`auditoria.ver` em Alterações e Auditoria, `comunicados.enviar`,
+    `empresas.ver` (mudar a situação: `empresas.gerenciar`), `clube.ver` (gravar: `clube.gerenciar`); Minha conta, qualquer pessoa,
+    só o que é dela). Os botões de gravar só aparecem para quem pode (como antes) e o servidor recusa os outros (403).
+11. **Peças comuns:** nenhuma mudou. As telas usam o estilo da gaveta e dos cadastros (`cadastros/ingredientes.css`, `horarios.css`
+    e `cadastros-lista.css`, importados pela página) e um CSS pequeno próprio (`auditoria.css`, `comunicados.css`, `empresas.css`,
+    `minha-conta.css`); Minha conta usa `configuracoes.css` (o `Bloco`). As listas passam o `id` da lista ao `EstadoDaLista`
+    (o `aria-controls` das visões sempre aponta para algo que existe) e, se uma releitura falha com a lista na tela, a lista fica,
+    com o aviso e "Tentar de novo" (o mesmo ajuste da revisão da 11a). Nenhuma destas telas tem atalho de tecla (nem tinha antes);
+    se ganhar, usa o `atalhoLivre` da lista padrão. Empresas e Alterações mostram 50 por página no computador (no celular, todas).
+
+### O que mudou de lugar (nenhum comportamento saiu)
+- Alterações: chips de motivo → visões; chips de período → chip Período; o resumo continua, sobre a visão.
+- Auditoria: "Resultado" → visões; Ação, De e Até → gaveta "Ação e período" (botão na barra); o botão "Filtrar" → rodapé da gaveta;
+  detalhes cortados na linha → inteiros na gaveta do registro; "Carregar mais" continua embaixo da lista.
+- Comunicados: o formulário que ficava no alto da tela → gaveta "Novo comunicado"; os cartões dos enviados → tabela; "Ver quem leu"
+  (que abria embaixo do cartão) → gaveta do comunicado; a mensagem "Comunicado enviado." → aviso rápido.
+- Empresas: chips de situação → visões; o botão "Ver" → o nome da empresa (o mesmo nome para o leitor de tela, "Ver o pedido de X");
+  "Mudar a situação" → rodapé da gaveta.
+- Clube: "Editar", "Desativar" e "Reativar" dos cartões de prêmio → o nome abre a gaveta e o interruptor "Ativo"; "Editar" e
+  "Cancelar" dos cartões de campanha → o nome abre a gaveta, com "Cancelar esta campanha" dentro dela.
+- Minha conta: o cartão de dados e o cartão do código → blocos de Configurações.
+
+### Critério de aceite e evidência (parte 11b)
+- Teste de tela novo `telas-11b.spec.ts`: Alterações (visões que somam, busca sem acento, chips Estoque e Período com o `?dias=` na
+  rota, Colunas e visão guardadas depois de recarregar, o resumo com os valores, carregando e erro com "Tentar de novo", celular em
+  cartões, atendente e supervisor recusados com a API em 403); Auditoria (visão Recusados pedindo `resultado=recusado`, busca,
+  filtro de ação na rota, gaveta do registro pelo teclado, só leitura, sem campo nem botão de mudar, carregando e erro, celular com
+  a folha de baixo, supervisor e caixa recusados com 403); Comunicados (visões que somam, busca sem acento, chips, a gaveta de quem
+  leu pelo teclado, um laranja só com e sem gaveta, o erro do servidor na gaveta sem gravar, o envio gravado, carregando e erro,
+  celular com o "+" e a folha, supervisor e caixa recusados, ler e enviar em 403); Empresas (visões que somam, busca sem acento,
+  chip Serviço, Colunas guardadas, gaveta pelo teclado com um laranja só, carregando e erro, celular, supervisor e caixa recusados,
+  ler e mudar a situação em 403 sem gravar nada); Clube (prêmios: visões, busca, um laranja só, Colunas guardadas, gaveta pelo
+  teclado; carregando e erro; celular; atendente recusado, gravar prêmio e cancelar campanha em 403); Minha conta (os blocos para a
+  cozinheira, um laranja só, erro das compras com "Tentar de novo", celular um bloco embaixo do outro); Contas, Pacote contábil e
+  Compras de materiais em construção para o financeiro e recusadas para o gerente.
+- Ajustados: `alterar-pedido` (visões), `gerente` (auditoria pela visão Recusados, no celular), `avisos` (Novo comunicado e a gaveta
+  de quem leu), `ajuda-nos-campos` (os campos de Comunicados e Auditoria nas gavetas), `clube` (interruptor do prêmio com Desfazer,
+  visões, gaveta do prêmio; cancelar a campanha pela gaveta; a cancelada só de leitura; "Criada por" pelas Colunas), `empresas`
+  (visões e busca); mais `cascas`, `menu-agrupado`, `cargos`, `visual-resumos`, `capturas` e a suíte inteira.
+- `pnpm lint`, `pnpm tipos` e `pnpm teste` verdes; nenhuma rota nova (`matriz-api.teste.ts` não mudou).
+- Fotos antes e depois (1440, 1280 e 390; claro e escuro; a tela e um item aberto): `FOTOS_LAYOUT=<pasta> pnpm teste:tela
+  fotos-parte-11b.spec.ts`, e a página `scripts/comparar-telas.ts`.
+
+### Pendências da parte 11b (para o responsável decidir)
+- **Contagem nas visões da Auditoria:** pede uma rota que conte por resultado (com os mesmos filtros). Hoje as visões não mostram
+  número, porque a lista vem de 50 em 50.
+- **Ação em massa** em Comunicados, Empresas e no Clube (ex.: mudar a situação de vários pedidos, desativar vários prêmios): não
+  existe no servidor. Pede rota nova com a regra de Produtos (zod, limite, uma transação, auditoria por item, "Desfazer" como
+  gravação nova).
+- **Contagem das visões de Empresas com mais de 500 pedidos:** sem número (item 5). Mostrar o número de cada situação pede uma rota que
+  conte por situação; ver mais de 500 de uma mesma situação pede a rota a paginar.
+- **Comunicados mais antigos:** a rota traz os 30 mais recentes (como antes); "Ver mais antigos" pede rota com paginação.
+- **Contas, Pacote contábil e Compras de materiais:** entram na lista padrão junto com a etapa que construir a regra e a rota.
+- **Presentes do Clube:** continuam como três cartões, cada um com o seu "Salvar" (agora secundário). Se o responsável quiser,
+  podem virar blocos de Configurações com a barra "Alterações não salvas".
+- **Clube e Empresas "só para ver":** nenhum cargo tem `clube.ver` sem `clube.gerenciar` (nem `empresas.ver` sem
+  `empresas.gerenciar`), e esta parte não muda a matriz. O caminho de quem só vê é testado sem cargo novo: em Empresas, o teste de tela
+  troca no navegador a resposta do detalhe para `podeMudar: false` e confere que não há "Mudar a situação" nem campo; no Clube, onde o
+  `podeGerenciar` vem da página (servidor), `apps/gestao/testes/clube-so-ver.teste.ts` monta as abas Pontos e prêmios e Campanhas fora do
+  Next com `podeGerenciar` falso e confere que não há Salvar, Adicionar, Agendar, interruptor nem "Editar" (e que com verdadeiro eles
+  aparecem). Se nascer um cargo só de leitura, vale um teste de tela com ele.
 

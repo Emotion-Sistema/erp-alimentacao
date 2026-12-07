@@ -49,14 +49,15 @@ test("atendente tira 1 café já enviado (cliente trocou, volta ao estoque) e o 
   await entrar(page, "gerente");
   await page.goto("/alteracoes");
   await expect(page.getByRole("heading", { name: "Alterações de pedidos" })).toBeVisible();
-  const linha = page.locator("article", { hasText: `comanda ${pedidoId}` });
+  // Lista padrão (decisão 0042, parte 11b): os motivos viraram visões com a contagem.
+  const linha = page.getByRole("row").filter({ hasText: `comanda ${pedidoId}` });
   await expect(linha).toContainText("1x Café expresso");
   await expect(linha).toContainText("Cliente trocou");
   await expect(linha).toContainText("Voltou ao estoque");
-  await page.getByRole("button", { name: /^Lançado errado/ }).click();
-  await expect(page.locator("article", { hasText: `comanda ${pedidoId}` })).toHaveCount(0);
-  await page.getByRole("button", { name: /^Cliente trocou/ }).click();
-  await expect(page.locator("article", { hasText: `comanda ${pedidoId}` })).toHaveCount(1);
+  await page.getByRole("tab", { name: /^Lançado errado/ }).click();
+  await expect(page.getByRole("row").filter({ hasText: `comanda ${pedidoId}` })).toHaveCount(0);
+  await page.getByRole("tab", { name: /^Cliente trocou/ }).click();
+  await expect(page.getByRole("row").filter({ hasText: `comanda ${pedidoId}` })).toHaveCount(1);
   for (const largura of [390, 1440]) {
     await page.setViewportSize({ width: largura, height: 900 });
     await semEstouroDeLargura(page);

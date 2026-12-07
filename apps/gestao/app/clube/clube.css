@@ -49,3 +49,8 @@
   .clube__abas .hor-abas__aba { padding: 0 var(--espaco-2); }
   .clube .hor-secao { padding: var(--espaco-3); }
 }
+
+/* Prêmios e campanhas na lista padrão (decisão 0042, parte 11b). */
+.clube__lista-padrao { display: grid; gap: var(--espaco-3); min-width: 0; }
+.clube__lista-padrao > * { margin: 0; min-width: 0; }
+.casca .erp-botao.clube__cancelar { width: auto; color: var(--cor-perigo); }

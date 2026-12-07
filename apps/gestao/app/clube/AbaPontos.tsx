@@ -1,29 +1,61 @@
 "use client";
 
 /**
- * Aba "Pontos e prêmios": pontos por real pago (0 a 100, com a frase "R$ 25,90 pago = 25 pontos"
- * calculada pela regra do servidor, `pontosDoPagamento`) e o catálogo de prêmios. Prêmio novo e
- * Editar abrem a janela; Desativar tem "Desfazer". Nada se apaga: inativos ficam esmaecidos no fim.
+ * Aba "Pontos e prêmios": pontos por real pago (0 a 100, com a frase "R$ 25,90 pago = 25 pontos" calculada pela regra do
+ * servidor, `pontosDoPagamento`) e o catálogo de prêmios na LISTA PADRÃO (decisão 0042, parte 11b): visões Todos, Ativos e
+ * Desativados com a contagem, busca sem acento, Colunas guardadas neste aparelho, a linha abre a gaveta do prêmio
+ * (`JanelaDoPremio`) e o interruptor "Ativo" é o Desativar/Reativar de antes (`POST /api/clube/premios { id, ativo }`),
+ * com "Desfazer". Nada se apaga: inativos ficam esmaecidos no fim. No celular, cartões.
  */
 import { useState } from "react";
-import { Aviso, Botao, Icone, Selo } from "@erp/interface";
+import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { PONTOS_POR_REAL_MAXIMO, pontosDoPagamento, type Premio } from "@erp/dominio/clube";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { Campo } from "../Campo";
+import {
+  AbasDeVisoes,
+  achaNaBusca,
+  BarraDaLista,
+  BotaoColunas,
+  BuscaDaLista,
+  CartaoQueAbre,
+  CartoesDaLista,
+  EstadoDaLista,
+  Interruptor,
+  NomeQueAbre,
+  ordenarLinhas,
+  TabelaPadrao,
+  usarCelular,
+  usarPreferenciaDaLista,
+  validadorDePreferencias,
+  type ColunaDaLista,
+  type PreferenciasDaLista,
+} from "../lista-padrao";
 import { inteiroDoTexto } from "./contas";
 import { JanelaDoPremio } from "./JanelaDoPremio";
 import type { PropsDaAba } from "./TelaDoClube";
 import { TC } from "./textos";
 
 const EXEMPLO_PAGO = 2590;
+const ID_DA_LISTA = "lista-de-premios";
+const VISOES = ["todos", "ativos", "desativados"] as const;
+type VisaoDePremios = (typeof VISOES)[number];
+const NOME_DA_VISAO: Record<VisaoDePremios, string> = { todos: "Todos", ativos: "Ativos", desativados: "Desativados" };
+const PADRAO: PreferenciasDaLista<VisaoDePremios> = { visao: "todos", escondidas: [], ordem: null };
+const validar = validadorDePreferencias(VISOES, PADRAO);
+const naVisao = (p: Premio, v: VisaoDePremios) => v === "todos" || (v === "ativos" ? p.ativo : !p.ativo);
 
-export function AbaPontos({ painel, podeGerenciar, avisar, recarregar }: PropsDaAba) {
+export function AbaPontos({ painel, podeGerenciar, avisar, recarregar, usuarioId }: PropsDaAba) {
   const [porReal, setPorReal] = useState(String(painel.regras.pontosPorReal));
   const [erro, setErro] = useState("");
   const [erroPremio, setErroPremio] = useState("");
   const [gravando, setGravando] = useState(false);
   const [janela, setJanela] = useState<{ premio?: Premio } | null>(null);
+  const [mudando, setMudando] = useState<number | null>(null);
+  const [busca, setBusca] = useState("");
+  const [prefs, setPrefs] = usarPreferenciaDaLista(`clube-premios.${usuarioId}`, PADRAO, validar);
+  const celular = usarCelular();
   const n = inteiroDoTexto(porReal, 0, PONTOS_POR_REAL_MAXIMO);
   const mudou = n !== painel.regras.pontosPorReal;
   const premios = [...painel.premios.filter((p) => p.ativo), ...painel.premios.filter((p) => !p.ativo)];
@@ -42,13 +74,50 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar }: PropsDa
 
   async function mudarAtivo(p: Premio, ativo: boolean, desfazendo = false) {
     setErroPremio("");
+    setMudando(p.id);
     const r = await chamar<Premio>("/api/clube/premios", "POST", { id: p.id, ativo });
+    setMudando(null);
     if (!r.ok) return setErroPremio(r.mensagem);
     await recarregar();
     if (desfazendo) return avisar(`Pronto: ${p.nome} voltou.`);
     if (ativo) return avisar(`Prêmio ${p.nome} reativado.`);
     avisar(`Prêmio ${p.nome} desativado.`, { desfazer: () => void mudarAtivo(p, true, true), focar: true });
   }
+
+  const filtrados = premios.filter((p) => achaNaBusca(busca, p.nome, p.descricao, nomeDoProduto(p.produtoId)));
+  const visao = prefs.visao;
+  const naAba = filtrados.filter((p) => naVisao(p, visao));
+  const abrir = podeGerenciar ? (p: Premio) => setJanela({ premio: p }) : undefined;
+
+  const pontos = (p: Premio) => (
+    <span className="lp-numero" data-testid="pontos-do-premio">
+      {TC.pontos.pontosDoPremio(p.pontos)}
+    </span>
+  );
+  const situacao = (p: Premio) => <SeloDeSituacao situacao={p.ativo ? "ok" : "inativo"}>{p.ativo ? "Ativo" : TC.pontos.desativado}</SeloDeSituacao>;
+  const interruptor = (p: Premio) => (
+    <Interruptor ligado={p.ativo} rotulo={`Ativo: ${p.nome}`} ocupado={mudando === p.id} aoMudar={(v) => void mudarAtivo(p, v)} testid="ativo-do-premio" />
+  );
+
+  const todasAsColunas: ColunaDaLista<Premio>[] = [
+    {
+      id: "premio",
+      titulo: "Prêmio",
+      fixa: true,
+      celula: (p) => <NomeQueAbre nome={p.nome} rotulo={TC.pontos.editar(p.nome)} aoAbrir={abrir && (() => abrir(p))} detalhe={p.descricao || undefined} />,
+      ordenar: (p) => p.nome,
+    },
+    { id: "pontos", titulo: "Pontos para trocar", alinhar: "fim", celula: pontos, ordenar: (p) => p.pontos },
+    { id: "produto", titulo: "Produto", celula: (p) => nomeDoProduto(p.produtoId) ?? <span className="lp-suave">Não é um produto</span>, ordenar: (p) => nomeDoProduto(p.produtoId) },
+    { id: "situacao", titulo: "Situação", celula: situacao, ordenar: (p) => (p.ativo ? 0 : 1) },
+    ...(podeGerenciar ? [{ id: "ativo", titulo: "Ativo", fixa: true, alinhar: "centro", largura: "5.5rem", celula: interruptor } satisfies ColunaDaLista<Premio>] : []),
+  ];
+  const escondidas = new Set(prefs.escondidas);
+  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
+  const propsDaLinha = (p: Premio) => ({ "data-testid": `premio-${p.nome}`, className: p.ativo ? undefined : "lp-linha--desligada" });
+  const vazio =
+    premios.length === 0 ? TC.pontos.nenhum : linhas.length === 0 ? (busca.trim() ? `Nada encontrado para "${busca.trim()}".` : "Nenhum prêmio nesta visão.") : null;
 
   return (
     <>
@@ -74,67 +143,95 @@ export function AbaPontos({ painel, podeGerenciar, avisar, recarregar }: PropsDa
           <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
           {podeGerenciar && (
             <div className="hor-secao__botoes">
-              <Botao onClick={() => void salvarPontos()} disabled={!mudou || gravando}>
+              {/* Secundário: o botão forte da aba é o "Adicionar prêmio" (um laranja só). */}
+              <Botao variante="secundario" onClick={() => void salvarPontos()} disabled={!mudou || gravando}>
                 {TC.pontos.salvar}
               </Botao>
             </div>
           )}
         </div>
       </section>
-      <section className="hor-secao" aria-labelledby="clube-premios-titulo" data-testid="premios">
+      <section className="hor-secao clube__lista-padrao" aria-labelledby="clube-premios-titulo" data-testid="premios">
         <div className="hor-secao__cabeca">
           <h2 id="clube-premios-titulo">{TC.pontos.premios}</h2>
           {podeGerenciar && (
-            <Botao onClick={() => setJanela({})} className="hor-secao__acao">
+            <Botao variante={janela ? "secundario" : "primario"} onClick={() => setJanela({})} className="hor-secao__acao">
               <Icone nome="mais" />
               {TC.pontos.novo}
             </Botao>
           )}
         </div>
         <p className="hor-secao__intro">{TC.pontos.premiosIntro}</p>
-        <div aria-live="polite">{erroPremio && <Aviso tipo="perigo">{erroPremio}</Aviso>}</div>
-        {premios.length === 0 ? (
-          <p className="hor-vazio">{TC.pontos.nenhum}</p>
-        ) : (
-          <ul className="hor-cats clube__lista">
-            {premios.map((p) => {
-              const produto = nomeDoProduto(p.produtoId);
-              return (
-                <li key={p.id} className="hor-cats__item">
-                  <article className={["hor-cat", !p.ativo && "hor-cat--inativa"].filter(Boolean).join(" ")} data-testid={`premio-${p.nome}`}>
-                    <header className="hor-cat__cabeca">
-                      <h3 className="hor-cat__nome">{p.nome}</h3>
-                      {!p.ativo && <Selo variante="alerta">{TC.pontos.desativado}</Selo>}
-                    </header>
-                    <div className="hor-cat__selos">
-                      <Selo variante={p.ativo ? "info" : undefined} data-testid="pontos-do-premio">
-                        {TC.pontos.pontosDoPremio(p.pontos)}
-                      </Selo>
-                      {produto && <Selo>{TC.pontos.produto(produto)}</Selo>}
-                    </div>
-                    {p.descricao && <p className="hor-cat__descricao">{p.descricao}</p>}
-                    {podeGerenciar && (
-                      <div className="hor-cat__acoes">
-                        <Botao variante="secundario" aria-label={TC.pontos.editar(p.nome)} onClick={() => setJanela({ premio: p })}>
-                          Editar
-                        </Botao>
-                        {p.ativo ? (
-                          <Botao variante="secundario" aria-label={TC.pontos.desativar(p.nome)} onClick={() => void mudarAtivo(p, false)}>
-                            Desativar
-                          </Botao>
-                        ) : (
-                          <Botao variante="secundario" aria-label={TC.pontos.reativar(p.nome)} onClick={() => void mudarAtivo(p, true)}>
-                            Reativar
-                          </Botao>
-                        )}
-                      </div>
-                    )}
-                  </article>
-                </li>
-              );
-            })}
-          </ul>
+        {premios.length > 0 && (
+          <>
+            <BarraDaLista
+              direita={
+                !celular && (
+                  <BotaoColunas
+                    colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
+                    aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
+                  />
+                )
+              }
+            >
+              <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar prêmio" exemplo="Buscar, ex.: café" />
+            </BarraDaLista>
+            <AbasDeVisoes
+              rotulo="Visões dos prêmios"
+              controla={ID_DA_LISTA}
+              atual={visao}
+              aoEscolher={(v) => setPrefs({ ...prefs, visao: v as VisaoDePremios })}
+              visoes={VISOES.map((v) => ({ id: v, nome: NOME_DA_VISAO[v], contagem: filtrados.filter((p) => naVisao(p, v)).length }))}
+            />
+          </>
         )}
+        <div aria-live="polite">{erroPremio && <Aviso tipo="perigo">{erroPremio}</Aviso>}</div>
+        <EstadoDaLista
+          id={ID_DA_LISTA}
+          carregando={false}
+          erro=""
+          textoCarregando=""
+          vazio={vazio}
+          acao={
+            busca.trim() && (
+              <Botao variante="secundario" onClick={() => setBusca("")}>
+                Limpar a busca
+              </Botao>
+            )
+          }
+        >
+          {celular ? (
+            <CartoesDaLista
+              rotulo={TC.pontos.premios}
+              id={ID_DA_LISTA}
+              linhas={linhas}
+              chave={(p) => p.id}
+              propsDaLinha={propsDaLinha}
+              cartao={(p) => (
+                <CartaoQueAbre titulo={p.nome} rotulo={TC.pontos.editar(p.nome)} aoAbrir={abrir && (() => abrir(p))} lado={podeGerenciar ? interruptor(p) : situacao(p)}>
+                  {pontos(p)}
+                  {nomeDoProduto(p.produtoId) && <span className="lp-suave">{TC.pontos.produto(nomeDoProduto(p.produtoId)!)}</span>}
+                  {p.descricao && <span className="lp-suave">{p.descricao}</span>}
+                </CartaoQueAbre>
+              )}
+            />
+          ) : (
+            <div className="lp-lista">
+              <TabelaPadrao
+                rotulo={TC.pontos.premios}
+                id={ID_DA_LISTA}
+                colunas={colunas}
+                linhas={linhas}
+                chave={(p) => p.id}
+                ordem={prefs.ordem}
+                aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })}
+                aoAbrir={abrir}
+                linhaAberta={janela?.premio?.id ?? null}
+                propsDaLinha={propsDaLinha}
+              />
+            </div>
+          )}
+        </EstadoDaLista>
       </section>
       {janela && (
         <JanelaDoPremio

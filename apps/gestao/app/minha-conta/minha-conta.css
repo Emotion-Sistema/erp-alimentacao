@@ -1,0 +1,15 @@
+/* Minha conta (modelo Configurações, decisão 0042, parte 11b): só o que é desta tela, com as variáveis do tema. */
+.mc { max-width: 64rem; }
+.mc .ajuda__todos { margin: 0; }
+.mc-dados { display: grid; grid-template-columns: minmax(5rem, auto) 1fr; gap: var(--espaco-2) var(--espaco-4); margin: 0; font-size: 0.9375rem; }
+.mc-dados dt { color: var(--cor-texto-suave); }
+.mc-dados dd { margin: 0; overflow-wrap: anywhere; }
+.mc-cargos { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.mc-codigo { display: flex; flex-wrap: wrap; align-items: end; gap: var(--espaco-2) var(--espaco-3); }
+.mc-codigo .erp-campo { flex: 0 1 12rem; }
+.casca .mc-codigo .erp-botao { width: auto; margin: 0; }
+.mc-erro { padding: var(--espaco-4) 0; }
+@media (max-width: 40rem) {
+  .cfg-bloco { grid-template-columns: minmax(0, 1fr); }
+  .mc-cartao { padding: 0 var(--espaco-4); }
+}

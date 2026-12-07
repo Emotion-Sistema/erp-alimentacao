@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { consultar, entrar, semEstouroDeLargura, sql } from "./ajudas";
+import { consultar, entrar, janelaEmGaveta, semEstouroDeLargura, sql } from "./ajudas";
 
 // Gestão → Empresas (E25.3): pedidos de orçamento do site, situação com histórico (nada se apaga), filtro,
 // detalhe com links de WhatsApp e e-mail, e só para quem tem empresas.ver. Dados fictícios.
@@ -28,16 +28,21 @@ for (const t of [
     await expect(linha).toContainText("Novo");
     await semEstouroDeLargura(page);
 
-    // Filtro por situação.
-    await page.getByRole("button", { name: "Em conversa", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Em conversa", exact: true })).toHaveAttribute("aria-pressed", "true");
+    // Visões pela situação (lista padrão, decisão 0042, parte 11b; eram os chips).
+    await page.getByRole("tab", { name: /^Em conversa/ }).click();
+    await expect(page.getByRole("tab", { name: /^Em conversa/ })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId(`orcamento-${id}`)).toHaveCount(0);
-    await page.getByRole("button", { name: "Novo", exact: true }).click();
+    await page.getByRole("tab", { name: /^Novo/ }).click();
     await expect(page.getByTestId(`orcamento-${id}`)).toBeVisible();
+    // A busca acha pela empresa, sem acento e sem maiúscula.
+    await page.getByLabel("Buscar pedido").fill(empresa.toUpperCase());
+    await expect(page.getByTestId(`orcamento-${id}`)).toBeVisible();
+    await page.getByLabel("Buscar pedido").fill("");
 
     // Detalhe: contatos, links (só links: quem envia é a pessoa), consentimento e histórico.
     await page.getByRole("button", { name: `Ver o pedido de ${empresa}` }).click();
     const janela = page.getByTestId("janela-orcamento");
+    await janelaEmGaveta(page, janela);
     await expect(janela).toContainText("11.222.333/0001-81");
     await expect(janela).toContainText("Sem lactose para 2 pessoas.");
     await expect(janela.getByRole("link", { name: "Chamar no WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/5532988880000\?text=/);

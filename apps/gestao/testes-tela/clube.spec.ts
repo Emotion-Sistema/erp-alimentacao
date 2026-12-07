@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { avisoNaTela, entrar, janelaNoCentro, janelaSemEstouro, loginDoCargo, nomesDoMenu, semEstouroDeLargura, sql } from "./ajudas";
+import { avisoNaTela, entrar, janelaNoCentro, janelaSemEstouro, loginDoCargo, mostrarColuna, nomesDoMenu, semEstouroDeLargura, sql } from "./ajudas";
 
 // Base do Clube E-MOTION na gestão (RC-21 seção 2, decisão 0024): o gerente muda o percentual
 // e vê a prévia; marca só uma categoria; cria e desativa um prêmio; liga um presente com produto
@@ -170,20 +170,49 @@ test("cria e desativa um prêmio", async ({ page }) => {
   await expect(page.getByTestId("aviso-rapido")).toContainText(`Prêmio ${PREMIO} criado.`);
   const cartao = page.getByTestId(`premio-${PREMIO}`);
   await expect(cartao.getByTestId("pontos-do-premio")).toHaveText("100 pontos");
-  await expect(cartao).toContainText("Produto: Café expresso");
+  await expect(cartao).toContainText("Café expresso");
   const p = (await painel(page)).premios.find((x) => x.nome === PREMIO)!;
   const cafe = (await painel(page)).produtos.find((x) => x.nome === "Café expresso")!;
   expect(p).toMatchObject({ pontos: 100, produtoId: cafe.id, ativo: true });
 
-  await page.getByRole("button", { name: `Desativar ${PREMIO}` }).click();
+  // Lista padrão (decisão 0042, parte 11b): o interruptor "Ativo" é o Desativar/Reativar de antes, com "Desfazer".
+  const ativo = page.getByRole("switch", { name: `Ativo: ${PREMIO}` });
+  await expect(ativo).toHaveAttribute("aria-checked", "true");
+  await ativo.click();
   await expect(page.getByTestId("aviso-rapido")).toContainText(`Prêmio ${PREMIO} desativado.`);
-  await expect(cartao).toHaveClass(/hor-cat--inativa/);
+  await expect(cartao).toHaveClass(/lp-linha--desligada/);
   await expect(cartao).toContainText("Desativado");
-  await expect(page.getByRole("button", { name: `Reativar ${PREMIO}` })).toBeVisible();
+  await expect(ativo).toHaveAttribute("aria-checked", "false");
   expect((await painel(page)).premios.find((x) => x.id === p.id)!.ativo).toBe(false);
-  // O desativado fica no fim da lista e continua lá (nada se apaga).
-  const nomes = await page.getByTestId("premios").locator(".hor-cat__nome").allTextContents();
-  expect(nomes.at(-1)).toBe(PREMIO);
+  // "Desfazer" do aviso volta o prêmio (gravação nova, nada se apaga): confere na API.
+  await page.getByTestId("aviso-rapido").getByRole("button", { name: "Desfazer" }).click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText(`Pronto: ${PREMIO} voltou.`);
+  await expect(ativo).toHaveAttribute("aria-checked", "true");
+  await expect.poll(async () => (await painel(page)).premios.find((x) => x.id === p.id)!.ativo).toBe(true);
+  // Desativa de novo para ver o desativado na lista.
+  await ativo.click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText(`Prêmio ${PREMIO} desativado.`);
+  await expect(ativo).toHaveAttribute("aria-checked", "false");
+  // O desativado fica no fim da lista e continua lá (nada se apaga), e na visão Desativados.
+  const nomes = await page.getByTestId("premios").locator("tbody tr").evaluateAll((l) => l.map((e) => e.getAttribute("data-testid")));
+  expect(nomes.at(-1)).toBe(`premio-${PREMIO}`);
+  await page.getByRole("tab", { name: /^Desativados/ }).click();
+  await expect(cartao).toBeVisible();
+  await page.getByRole("tab", { name: /^Ativos/ }).click();
+  await expect(cartao).toHaveCount(0);
+  await page.getByRole("tab", { name: /^Todos/ }).click();
+  // Reativar pelo interruptor também volta (e desativa de novo).
+  await ativo.click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText(`Prêmio ${PREMIO} reativado.`);
+  await ativo.click();
+  await expect(page.getByTestId("aviso-rapido")).toContainText(`Prêmio ${PREMIO} desativado.`);
+  // Abrir pela linha: a gaveta do prêmio, já preenchida.
+  await page.getByRole("button", { name: `Editar ${PREMIO}` }).click();
+  const edicao = page.getByRole("dialog", { name: `Editar ${PREMIO}` });
+  await janelaNoCentro(page, edicao);
+  await expect(edicao.getByLabel("Pontos para trocar")).toHaveValue("100");
+  await page.keyboard.press("Escape");
+  await expect(edicao).toBeHidden();
   // Os pontos digitados e não salvos ficam na tela; salva agora.
   await page.getByRole("button", { name: "Salvar pontos" }).click();
   await expect(page.getByTestId("aviso-rapido")).toContainText("Pontos por real salvos.");
@@ -251,9 +280,11 @@ test("agenda uma campanha na terça às 15h, edita e cancela com motivo; segunda
   const cartao = page.getByTestId(`campanha-${CAMPANHA}`);
   await expect(cartao.getByTestId("situacao-da-campanha")).toHaveText("Agendada");
   await expect(cartao.getByTestId("quando-da-campanha")).toHaveText(`Terça, ${brasileiro(terca)} às 15:00`);
-  await expect(cartao).toContainText("Criada por");
   await expect(cartao).toContainText("Aniversariantes do mês");
   const c = (await painel(page)).campanhas.find((x) => x.titulo === CAMPANHA)!;
+  // "Criada por" começa escondida (Colunas).
+  await mostrarColuna(page, "Criada por");
+  await expect(cartao).toContainText((c as unknown as { criadaPor: string }).criadaPor);
   expect(c).toMatchObject({ enviarEm: `${terca}T15:00`, situacao: "agendada" });
 
   // Editar: título e hora.
@@ -269,17 +300,40 @@ test("agenda uma campanha na terça às 15h, edita e cancela com motivo; segunda
   await expect(editada.getByTestId("quando-da-campanha")).toHaveText(`Terça, ${brasileiro(terca)} às 16:30`);
   expect((await painel(page)).campanhas.find((x) => x.id === c.id)).toMatchObject({ titulo: CAMPANHA_NOVA, enviarEm: `${terca}T16:30` });
 
-  // Cancelar pede o motivo.
-  await page.getByRole("button", { name: `Cancelar ${CAMPANHA_NOVA}` }).click();
-  const confirmar = editada.getByTestId("cancelar-campanha");
+  // Cancelar (na gaveta da campanha agendada) pede o motivo.
+  await page.getByRole("button", { name: `Editar ${CAMPANHA_NOVA}` }).click();
+  const gaveta = page.getByRole("dialog", { name: `Editar ${CAMPANHA_NOVA}` });
+  // O rodapé fecha com "Fechar" (não "Cancelar"), para não confundir com "Cancelar esta campanha".
+  await expect(gaveta.locator(".janela__rodape").getByRole("button", { name: "Fechar" })).toBeVisible();
+  await expect(gaveta.locator(".janela__rodape").getByRole("button", { name: /^Cancelar/ })).toHaveCount(0);
+  await gaveta.getByRole("button", { name: `Cancelar ${CAMPANHA_NOVA}` }).click();
+  const confirmar = gaveta.getByTestId("cancelar-campanha");
   await confirmar.getByRole("button", { name: "Cancelar campanha" }).click();
   await expect(avisoNaTela(page)).toHaveText("Escreva o motivo do cancelamento (pelo menos 2 letras).");
   await confirmar.getByLabel("Motivo do cancelamento").fill("A promoção mudou de data.");
-  await confirmar.getByRole("button", { name: "Cancelar campanha" }).click();
+  // O botão trava enquanto grava: dois cliques seguidos mandam um pedido só.
+  let pedidosDeCancelar = 0;
+  await page.route("**/api/clube/campanhas/cancelar", async (rota) => {
+    pedidosDeCancelar++;
+    await new Promise((r) => setTimeout(r, 400));
+    await rota.fallback();
+  });
+  await confirmar.getByRole("button", { name: "Cancelar campanha" }).dblclick();
   await expect(page.getByTestId("aviso-rapido")).toContainText(`Campanha "${CAMPANHA_NOVA}" cancelada.`);
+  await expect(gaveta).toBeHidden();
+  expect(pedidosDeCancelar).toBe(1);
+  await page.unroute("**/api/clube/campanhas/cancelar");
   await expect(editada.getByTestId("situacao-da-campanha")).toHaveText("Cancelada");
   await expect(editada.getByTestId("motivo-do-cancelamento")).toHaveText("Motivo do cancelamento: A promoção mudou de data.");
   await expect(page.getByRole("button", { name: `Editar ${CAMPANHA_NOVA}` })).toHaveCount(0);
+  // A cancelada abre só para ler, e fica na visão Canceladas.
+  await page.getByRole("tab", { name: /^Canceladas/ }).click();
+  await page.getByRole("button", { name: `Ver ${CAMPANHA_NOVA}` }).click();
+  const leitura = page.getByTestId("gaveta-da-campanha");
+  await expect(leitura).toContainText("Motivo do cancelamento: A promoção mudou de data.");
+  await expect(leitura.getByRole("textbox")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: /^Todas/ }).click();
   expect((await painel(page)).campanhas.find((x) => x.id === c.id)).toMatchObject({ situacao: "cancelada", motivoCancelamento: "A promoção mudou de data." });
 
   // Limite por semana: fica nas regras.
