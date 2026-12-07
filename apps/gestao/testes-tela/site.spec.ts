@@ -366,13 +366,16 @@ test.describe("cardápio do site", () => {
 
   test("preço por página: o gerente liga na gestão e o site mostra só onde está ligado", async ({ page }) => {
     await entrar(page, "gerente");
+    // Configurações › Cardápio e site (decisão 0042, parte 8): o interruptor vai pela barra "Alterações não salvas".
     await page.goto("/site/precos");
-    await expect(page.getByRole("heading", { level: 1, name: "Preços no site" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Cardápio e site" })).toBeVisible();
     await expect(page.getByTestId("preco-sacola")).toContainText("Sempre");
     await expect(page.getByTestId("preco-empresas")).toContainText("Nunca");
     const cardapio = page.getByTestId("preco-cardapio");
     await expect(cardapio).toContainText("Sem preço");
-    await page.getByRole("button", { name: "Ligar o preço em Cardápio" }).click();
+    await page.getByRole("switch", { name: "Preço em Cardápio" }).click();
+    await page.getByTestId("salvar-configuracoes").click();
+    await expect(page.getByTestId("configuracoes-salvas")).toBeVisible();
     await expect(cardapio).toContainText("Preço aparece");
     await expect(cardapio).toContainText(/Última mudança: .+, \d{2}\/\d{2}\/\d{4}/);
     await semEstouroDeLargura(page);
@@ -388,7 +391,9 @@ test.describe("cardápio do site", () => {
     expect(JSON.stringify(menu)).toContain('"priceCurrency":"BRL"');
 
     await page.goto("/site/precos");
-    await page.getByRole("button", { name: "Desligar o preço em Cardápio" }).click();
+    await page.getByRole("switch", { name: "Preço em Cardápio" }).click();
+    await page.getByTestId("salvar-configuracoes").click();
+    await expect(page.getByTestId("configuracoes-salvas")).toBeVisible();
     await expect(cardapio).toContainText("Sem preço");
     await page.goto(URL_SITE + "/cardapio/hamburgueres");
     await expect(page.locator(".site-preco")).toHaveCount(0);
@@ -400,7 +405,8 @@ test.describe("cardápio do site", () => {
     await entrar(page, "supervisor");
     const r = await page.goto("/site/precos");
     expect(r?.status()).toBeLessThan(500);
-    await expect(page.getByTestId("precos-no-site")).toHaveCount(0);
+    await expect(page.getByTestId("preco-inicio")).toHaveCount(0);
+    await expect(page.getByTestId("tela-negada")).toContainText("Seu cargo não permite Preços no site.");
   });
 });
 

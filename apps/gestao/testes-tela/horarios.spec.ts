@@ -50,9 +50,11 @@ const curta = (data: string) => {
 };
 
 async function abrir(page: Page) {
+  // Horários de venda virou parte de Configurações › Loja e horários (decisão 0042, parte 8): o endereço antigo
+  // leva até lá; a semana e o horário de cada canal salvam pela barra "Alterações não salvas".
   await page.goto("/cadastros/horarios");
   await expect(
-    page.getByRole("heading", { name: "Horários de venda", level: 1 }),
+    page.getByRole("heading", { name: "Horários de venda", level: 3 }),
   ).toBeVisible();
   await expect(page.getByTestId("semana-da-loja")).toBeVisible();
 }
@@ -158,8 +160,8 @@ test("gerente salva a semana: confere a ordem, copia para os outros dias e a fai
 }) => {
   await entrar(page, "gerente");
   await abrir(page);
-  const salvar = page.getByRole("button", { name: "Salvar semana" });
-  await expect(salvar).toBeDisabled();
+  const salvar = page.getByTestId("salvar-configuracoes");
+  await expect(salvar).toHaveCount(0);
   // A segunda vem fechada (semana padrão).
   const segunda = diaDaSemana(page, "Segunda");
   await expect(
@@ -176,6 +178,7 @@ test("gerente salva a semana: confere a ordem, copia para os outros dias e a fai
   );
   await expect(salvar).toBeEnabled();
   await salvar.click();
+  await expect(page.getByTestId("barra-nao-salvas")).toContainText("Não deu para salvar: Semana da loja.");
   await expect(
     page.getByTestId("semana-da-loja").getByRole("alert").last(),
   ).toContainText("Corrija os dias marcados");
@@ -200,10 +203,10 @@ test("gerente salva a semana: confere a ordem, copia para os outros dias e a fai
       ),
     ).toHaveValue("24:00");
   await salvar.click();
-  await expect(page.getByTestId("aviso-rapido")).toContainText(
-    "Semana da loja salva.",
+  await expect(page.getByTestId("configuracoes-salvas")).toHaveText(
+    "Salvo: Semana da loja.",
   );
-  await expect(salvar).toBeDisabled();
+  await expect(salvar).toHaveCount(0);
   await expect(page.getByTestId("agora-loja")).toContainText("Vendendo agora");
 
   // Gravou de verdade.
@@ -253,11 +256,9 @@ test("delivery com horário próprio: escolhas por dia, o que vale de fato e sal
     "O início precisa ser antes do fim.",
   );
   await quinta.getByRole("radio", { name: "Igual à loja" }).check();
-  await page
-    .getByRole("button", { name: "Salvar horário do delivery" })
-    .click();
-  await expect(page.getByTestId("aviso-rapido")).toContainText(
-    "Horário do delivery salvo.",
+  await page.getByTestId("salvar-configuracoes").click();
+  await expect(page.getByTestId("configuracoes-salvas")).toHaveText(
+    "Salvo: Horário do delivery.",
   );
 
   await page.reload();

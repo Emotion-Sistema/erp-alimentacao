@@ -12,13 +12,14 @@ const NOME = `Salgados tela ${Math.random().toString(36).slice(2, 7)}`;
 test("gerente vê os tipos por área, cria um, edita a capacidade, desativa e desfaz", async ({ page }) => {
   await entrar(page, "gerente");
   await page.goto("/cadastros/tipos-producao");
-  await expect(page.getByRole("heading", { name: "Tipos de produção", level: 1 })).toBeVisible();
+  // Configurações › Cozinha e previsão (decisão 0042, parte 8): os tipos são um bloco da seção.
+  await expect(page.getByTestId("bloco-tipos").getByRole("heading", { name: "Tipos de produção" })).toBeVisible();
   await expect(page.getByText("Produto sem tipo não passa pela produção")).toBeVisible();
 
   // Os iniciais, cada um na sua área, com a frase de onde sai.
   const cozinha = page.getByTestId("area-cozinha");
   const cafeteria = page.getByTestId("area-cafeteria");
-  await expect(cozinha.getByRole("heading", { name: "Cozinha", level: 2 })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Cozinha", exact: true })).toBeVisible();
   await expect(cozinha).toContainText("Sai pelo elevador.");
   await expect(cafeteria).toContainText("Sai no balcão da cafeteria.");
   await expect.poll(async () => (await cozinha.locator(".hor-cat__nome").allTextContents()).slice(0, 5)).toEqual(["Hambúrgueres", "Pratos e grelhados", "Porções", "Salgados", "Almoço"]);

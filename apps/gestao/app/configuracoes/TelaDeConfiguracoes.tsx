@@ -16,7 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useRouter } from "next/navigation";
 import { Aviso, Botao, Icone } from "@erp/interface";
 import type { CodigoDaSecao, CodigoDaTela, SecaoDeConfiguracoes } from "@erp/dominio/configuracoes";
-import { blocoCombina } from "@erp/dominio/configuracoes";
+import { blocoCombina, SECOES_DE_CONFIGURACOES } from "@erp/dominio/configuracoes";
 import { BotaoExemplos } from "../Campo";
 import { ICONES_DO_MENU } from "../icones-do-menu";
 import { BuscaDaLista } from "../lista-padrao";
@@ -167,7 +167,7 @@ export function TelaDeConfiguracoes({
       setFalha(`Não deu para salvar: ${emFrase(falhas)}. Veja o aviso no bloco.`);
       // Leva até o primeiro bloco com erro (depois de a tela mostrar o erro).
       window.setTimeout(() => {
-        const bloco = document.querySelector<HTMLElement>(".cfg-bloco--erro:not([hidden])");
+        const bloco = document.querySelector<HTMLElement>(".cfg-secao:not([hidden]) .cfg-bloco--erro:not([hidden]), .cfg-secao:not([hidden]) .cfg-bloco:not([hidden]):has(.erp-aviso--perigo)");
         bloco?.scrollIntoView({ block: "center" });
         bloco?.focus({ preventScroll: true });
       }, 50);
@@ -225,7 +225,7 @@ export function TelaDeConfiguracoes({
           <p className="cfg__lado-titulo" aria-hidden="true">
             Configurações
           </p>
-          <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar configuração" exemplo="Buscar configuração (ex.: tolerância)" />
+          <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar configuração" exemplo="ex.: tolerância" />
           <nav aria-label="Seções das configurações" className="cfg-nav">
             <ul className="cfg-nav__lista">
               {secoes.map((s) => {
@@ -272,7 +272,8 @@ export function TelaDeConfiguracoes({
           )}
           {secoes.map((s) => {
             const visivel = buscando ? (contagem.porSecao.get(s.codigo) ?? 0) > 0 : s.codigo === secao;
-            const varias = s.telas.length > 1;
+            // O nome da tela antiga aparece quando a seção junta mais de uma (mesmo que o cargo veja só uma).
+            const varias = (SECOES_DE_CONFIGURACOES.find((x) => x.codigo === s.codigo)?.telas.length ?? 0) > 1;
             return (
               <section key={s.codigo} className="cfg-secao" aria-labelledby={`cfg-secao-${s.codigo}`} hidden={!visivel} data-testid={`conteudo-${s.codigo}`}>
                 {!buscando && (

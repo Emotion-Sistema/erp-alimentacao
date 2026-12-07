@@ -8,7 +8,7 @@
 .cfg__titulo-pagina { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---------- lado: título, busca e seções ---------- */
-.cfg__lado { position: sticky; top: var(--espaco-4); display: grid; gap: var(--espaco-3); min-width: 0; }
+.cfg__lado { position: sticky; top: var(--espaco-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-3); min-width: 0; }
 .cfg__lado-titulo { margin: 0; font-family: var(--fonte-titulo); font-size: 1.25rem; font-weight: var(--peso-forte); color: var(--cor-texto); }
 .cfg__lado .lp-busca, .cfg__lado .lp-busca input { width: 100%; }
 .cfg-nav__lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
@@ -34,7 +34,7 @@
 .cfg-secao > * { margin: 0; }
 .cfg-caminho { font-size: 0.8125rem; color: var(--cor-texto-suave); }
 .cfg-caminho span { padding: 0 6px; }
-.cfg-secao__titulo { font-size: 1.375rem; margin: 0; }
+.cfg .cfg-secao__titulo { font-size: 1.375rem; margin: 0; }
 .cfg-tela { display: grid; gap: var(--espaco-2); min-width: 0; scroll-margin-top: var(--espaco-4); }
 .cfg-tela__titulo { margin: var(--espaco-2) 0 0; font-size: 0.75rem; font-weight: var(--peso-forte); letter-spacing: 0.06em; text-transform: uppercase; color: var(--cor-texto-suave); }
 .cfg-cartao { background: var(--cor-cartao); border-radius: var(--raio-grande); box-shadow: var(--sombra-cartao); padding: 0 var(--espaco-5); min-width: 0; }
@@ -61,12 +61,12 @@
 .cfg-bloco--erro .cfg-bloco__titulo { color: var(--cor-perigo); }
 /* A explicação do campo é a mesma do bloco: fica para o leitor de tela (ligada ao campo), sem repetir na tela. */
 .cfg-bloco__campo > .erp-campo > .erp-campo__rotulo,
-.cfg-bloco__campo > .cfg-novo > .erp-campo .ajuda__explicacao,
-.cfg-bloco__campo > .erp-campo .ajuda__explicacao {
+.cfg-bloco__campo .ajuda__explicacao {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 .cfg-bloco__campo > .cfg-novo > .erp-campo > .erp-campo__rotulo { position: static; }
 .cfg-bloco__campo .erp-campo { gap: 4px; }
+.cfg-bloco__campo .ajuda { gap: 0; margin: 0; }
 .cfg-dinheiro, .cfg-porcento, .cfg-minutos { max-width: 14rem; text-align: right; font-variant-numeric: tabular-nums; }
 
 .cfg-botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
