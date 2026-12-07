@@ -926,3 +926,7 @@ auditoria mudou. As rotas de antes continuam (`/api/usuarios`, `/api/usuarios/[i
   `estacao_presenca (usuario_id, entrou_em DESC)`, para a consulta ler só a entrada mais nova de cada pessoa quando o
   histórico crescer.
 
+- **Último acesso olha os cargos de hoje, não os da época de cada entrada.** Quem deixou de ser sócio volta a ter contadas
+  entradas antigas que pararam no segundo fator; quem virou sócio há pouco perde as antigas, que eram válidas, até entrar
+  de novo. Só muda o que aparece na tela, para quem vê a Auditoria. Correção exata: gravar na sessão se ela exigia
+  segundo fator (pede migração).
