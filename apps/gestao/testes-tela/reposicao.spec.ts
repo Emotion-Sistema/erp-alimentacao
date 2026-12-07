@@ -5,10 +5,11 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { entrar, semEstouroDeLargura, sql } from "./ajudas";
 import { BANCO } from "./playwright.config";
 
-// Reposição (E10, decisão 0029), no celular: o gerente define as linhas de um item pela gaveta do
-// detalhe (com a sugestão sem consumo e o erro do servidor quando a emergência passa da saudável);
-// o painel mostra o selo "Repor" e o chip "Para repor" filtra; a aba Para repor das compras mostra
-// quanto comprar, o fornecedor e o prazo, e baixa a lista. Só itens inventados.
+// Reposição (E10, decisão 0029; tela nova na decisão 0042, parte 6), no celular e no computador: o gerente
+// define as linhas de um item pela gaveta do detalhe (com a sugestão sem consumo e o erro do servidor quando a
+// emergência passa da saudável); o painel mostra o selo "Repor" e a visão "Para repor" filtra; a aba Reposição
+// das compras mostra em uso, guardado, mínimo, fornecedor e "Pedir X", os números do topo, baixa a lista e gera
+// um pedido por fornecedor (o item sem fornecedor fica de fora, com aviso). Só itens inventados.
 // Com CAPTURAS=<pasta>, salva as telas (celular e computador) para conferir.
 
 test.describe.configure({ mode: "serial" });
@@ -17,6 +18,7 @@ test.use({ viewport: { width: 390, height: 844 } });
 const SUFIXO = Math.random().toString(36).slice(2, 9).replace(/[0-9]/g, (c) => "qrstuvwxyz"[Number(c)]!);
 const FARINHA = `Farinha repor ${SUFIXO}`;
 const ACUCAR = `Açúcar repor ${SUFIXO}`;
+const SAL = `Sal repor ${SUFIXO}`;
 const FORNECEDOR = `Moinho repor ${SUFIXO}`;
 const PASTA = process.env.CAPTURAS;
 
@@ -46,12 +48,15 @@ async function darEntrada(page: Page, ingredienteId: number, quantidade: string)
 
 let farinhaId = 0;
 let acucarId = 0;
+let salId = 0;
 
 test.beforeAll(() => {
   sql(`INSERT INTO fornecedor (nome, prazo_entrega_dias) VALUES ('${FORNECEDOR}', 2)`);
   sql(`INSERT INTO ingrediente (nome, unidade_base, unidade_exibicao, area_estoque, fornecedor_id) VALUES ('${FARINHA}', 'g', 'kg', 'cozinha', (SELECT id FROM fornecedor WHERE nome = '${FORNECEDOR}'))`);
   sql(`INSERT INTO ingrediente (nome, unidade_base, unidade_exibicao, area_estoque) VALUES ('${ACUCAR}', 'g', 'kg', 'cozinha')`);
+  sql(`INSERT INTO ingrediente (nome, unidade_base, unidade_exibicao, area_estoque) VALUES ('${SAL}', 'g', 'kg', 'cozinha')`);
   farinhaId = numero(`SELECT id FROM ingrediente WHERE nome = '${FARINHA}'`);
+  salId = numero(`SELECT id FROM ingrediente WHERE nome = '${SAL}'`);
   acucarId = numero(`SELECT id FROM ingrediente WHERE nome = '${ACUCAR}'`);
 });
 
@@ -120,52 +125,107 @@ test("gerente define as linhas na gaveta do item e vê o selo no painel", async 
   await expect(acucar).toBeVisible();
   await expect(acucar.getByTestId("situacao")).toHaveCount(0);
 
-  // Chip "Para repor": só o que não está saudável.
-  const chip = page.getByRole("button", { name: "Para repor" });
-  await expect(chip).toHaveAttribute("aria-pressed", "false");
-  await chip.click();
-  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  // Visão "Para repor": só o que não está saudável.
+  const visao = page.getByRole("tab", { name: /^Para repor/ });
+  await expect(visao).toHaveAttribute("aria-selected", "false");
+  await visao.click();
+  await expect(visao).toHaveAttribute("aria-selected", "true");
   await expect(farinha).toBeVisible();
   await expect(acucar).toHaveCount(0);
   await semEstouroDeLargura(page);
   await capturar(page, "painel");
-  await chip.click();
+  await page.getByRole("tab", { name: /^Todos/ }).click();
   await expect(acucar).toBeVisible();
 });
 
-test("aba Para repor das compras: quanto comprar, fornecedor e prazo; baixa a lista", async ({ page }) => {
+test("Reposição das compras: em uso, guardado, mínimo, fornecedor e Pedir; baixa a lista", async ({ page }) => {
   await entrar(page, "gerente");
+  // O sal: sem fornecedor, sem estoque e com mínimo de 1 kg (esgotado).
+  const r = await page.request.post("/api/estoque/linhas", { data: { ingredienteId: salId, saudavel: "1", unidade: "kg" } });
+  expect(r.ok(), await r.text()).toBe(true);
   await page.goto("/estoque/compras");
-  // É a primeira aba e já vem aberta.
-  await expect(page.getByRole("tab", { name: "Para repor" })).toHaveAttribute("aria-selected", "true");
-  const lista = page.getByTestId("para-repor");
-  const linha = lista.getByTestId("secao-repor").getByTestId(`repor-${FARINHA}`);
-  await expect(linha).toContainText("Alimentos da cozinha");
-  await expect(linha).toContainText("Há agora: 2 kg. Linha saudável: 5 kg.");
-  await expect(linha).toContainText(`Fornecedor: ${FORNECEDOR} (entrega em 2 dias)`);
-  await expect(linha).toContainText("Desde ");
-  await expect(linha.getByTestId("comprar")).toHaveText("Comprar 3 kg");
-  await expect(lista.getByTestId(`repor-${ACUCAR}`)).toHaveCount(0);
-
-  // Chips por área: a cozinha mostra a farinha.
-  await lista.getByRole("button", { name: /^Alimentos da cozinha/ }).click();
-  await expect(linha).toBeVisible();
+  // É a primeira aba e já vem aberta, na visão Cozinha.
+  await expect(page.getByRole("tab", { name: "Reposição" })).toHaveAttribute("aria-selected", "true");
+  const tela = page.getByTestId("reposicao");
+  await expect(tela.getByRole("tab", { name: /^Cozinha/ })).toHaveAttribute("aria-selected", "true");
+  await tela.getByLabel("Buscar item ou fornecedor").fill(SUFIXO);
+  const linha = tela.getByTestId(`repor-${FARINHA}`);
+  await expect(linha).toContainText("Em uso 0 g");
+  await expect(linha).toContainText("Guardado 2 kg");
+  await expect(linha).toContainText("Mínimo 5 kg");
+  await expect(linha).toContainText(FORNECEDOR);
+  await expect(linha.getByTestId("situacao-da-reposicao")).toHaveText("Repor");
+  await expect(linha.getByTestId("dias-ate-acabar")).toHaveText("Sem consumo");
+  await expect(linha.getByTestId("pedir")).toHaveText("Pedir 3 kg");
+  await expect(tela.getByTestId(`repor-${SAL}`).getByTestId("situacao-da-reposicao")).toHaveText("Esgotado");
+  await expect(tela.getByTestId(`repor-${SAL}`).getByTestId("dias-ate-acabar")).toHaveCount(0);
+  // Em uso e guardado: antes das reservas dos pedidos (a tela diz).
+  await expect(tela.getByTestId("nota-das-reservas")).toContainText("antes das reservas dos pedidos");
+  await expect(tela.getByTestId(`repor-${SAL}`)).toContainText("Sem fornecedor no cadastro");
+  await expect(tela.getByTestId(`repor-${ACUCAR}`)).toHaveCount(0);
+  // No Salão, nada disso.
+  await tela.getByRole("tab", { name: /^Salão/ }).click();
+  await expect(tela.getByTestId(`repor-${FARINHA}`)).toHaveCount(0);
+  await tela.getByRole("tab", { name: /^Cozinha/ }).click();
   await semEstouroDeLargura(page);
   await capturar(page, "compras");
 
   const baixou = page.waitForEvent("download");
-  await lista.getByRole("button", { name: "Baixar lista" }).click();
+  await tela.getByRole("button", { name: "Baixar lista" }).click();
   const arquivo = await baixou;
   expect(arquivo.suggestedFilename()).toMatch(/^para-repor-\d{4}-\d{2}-\d{2}\.csv$/);
   const texto = readFileSync((await arquivo.path())!, "utf8");
-  expect(texto).toContain("Situação;Item;Área;Há agora;Linha saudável;Comprar;A receber;Unidade;Fornecedor;Prazo de entrega (dias);Desde");
-  expect(texto).toContain(`Repor;${FARINHA};Alimentos da cozinha;2000;5000;3000;0;g;${FORNECEDOR};2;`);
+  expect(texto).toContain("Situação;Dias até acabar;Item;Área;Em uso;Guardado;A receber;Mínimo;Pedir;Unidade;Fornecedor;Prazo de entrega (dias);Desde;Valor sugerido (R$)");
+  expect(texto).toMatch(new RegExp(`Repor;Sem consumo;${FARINHA};Alimentos da cozinha;0;2000;0;5000;3000;g;${FORNECEDOR};2;"?\\d{2}/\\d{2}/\\d{4}`));
+  expect(texto).toContain(`Esgotado;;${SAL};Alimentos da cozinha;0;0;0;1000;1000;g;;;`);
+});
+
+test("Reposição: marcar itens e gerar um pedido por fornecedor (o sem fornecedor fica de fora)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await entrar(page, "gerente");
+  await page.goto("/estoque/compras");
+  const tela = page.getByTestId("reposicao");
+  // Números do topo: contam a aba aberta (o sal está esgotado: pelo menos 1 em falta).
+  await expect(tela.getByTestId("em-falta")).toContainText("Itens em falta");
+  await expect(tela.getByTestId("acabam-logo")).toContainText("Acabam em 2 dias");
+  await expect(tela.getByTestId("valor-sugerido-total")).toContainText("Valor sugerido de compra");
+  await tela.getByLabel("Buscar item ou fornecedor").fill(SUFIXO);
+  await tela.getByRole("checkbox", { name: `Selecionar ${FARINHA}` }).click();
+  await tela.getByRole("checkbox", { name: `Selecionar ${SAL}` }).click();
+  const barra = page.getByTestId("barra-de-selecao");
+  await expect(barra).toContainText("2 selecionados");
+  await expect(barra.getByTestId("total-marcado")).toContainText("Total estimado");
+  await barra.getByRole("button", { name: "Gerar pedido de compra" }).click();
+  const gaveta = page.getByTestId("pedidos-de-compra");
+  await expect(gaveta).toBeVisible();
+  await expect(gaveta.getByTestId(`pedido-${FORNECEDOR}`)).toContainText(FARINHA);
+  await expect(gaveta.getByTestId(`pedido-${FORNECEDOR}`)).toContainText("Entrega em 2 dias");
+  await expect(gaveta.getByTestId("fora-sem-fornecedor")).toContainText(SAL);
+  await expect(gaveta).toContainText("O sistema não guarda o pedido nem mexe no estoque.");
+  await semEstouroDeLargura(page);
+  await capturar(page, "pedidos");
+  const baixou = page.waitForEvent("download");
+  await gaveta.getByRole("button", { name: `Baixar o pedido de ${FORNECEDOR}` }).click();
+  const arquivo = await baixou;
+  expect(arquivo.suggestedFilename()).toMatch(/^pedido-moinho-repor-[a-z]+-\d{4}-\d{2}-\d{2}\.csv$/);
+  const texto = readFileSync((await arquivo.path())!, "utf8");
+  expect(texto).toContain(`Fornecedor;${FORNECEDOR}`);
+  expect(texto).toContain(`${FARINHA};3 kg;Alimentos da cozinha;`);
+  expect(texto).not.toContain(SAL);
+  // Nada foi gravado: o estoque do sal continua zerado e nenhuma entrada nova.
+  expect(numero(`SELECT count(*) FROM estoque_movimento m JOIN estoque_movimento_item mi ON mi.movimento_id = m.id JOIN estoque_item e ON e.id = mi.item_id WHERE e.ingrediente_id = ${salId}`)).toBe(0);
+  await page.keyboard.press("Escape");
+  await expect(gaveta).toHaveCount(0);
 });
 
 test("quem não compra não vê a lista para repor (o servidor recusa)", async ({ page }) => {
   await entrar(page, "cozinheira");
   const r = await page.request.get("/api/estoque/repor");
   expect(r.status()).toBe(403);
+  expect((await page.request.get("/api/estoque/reposicao")).status()).toBe(403);
+  // A tela das compras nem abre para ela (a casca confere compras.gerenciar).
+  await page.goto("/estoque/compras");
+  await expect(page.getByTestId("reposicao")).toHaveCount(0);
   // A cozinheira cuida da cozinha: vê as linhas da farinha no detalhe.
   await page.goto("/estoque");
   await page.getByLabel("Buscar item").fill(FARINHA);

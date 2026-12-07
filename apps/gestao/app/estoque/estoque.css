@@ -120,3 +120,63 @@
 .est-lote__etiqueta { font-weight: var(--peso-forte); letter-spacing: 0.04em; padding: 0 var(--espaco-2); border-radius: var(--raio); background: color-mix(in srgb, var(--cor-ouro) 45%, var(--cor-cartao)); color: var(--cor-texto); }
 .est-lote--destaque { outline: 3px solid var(--cor-primaria); outline-offset: 2px; background: color-mix(in srgb, var(--cor-ouro) 22%, var(--cor-cartao)); }
 .est-busca__aviso { margin: 0; font-size: var(--texto-pequeno); color: var(--cor-texto-suave); }
+
+/* ==========================================================================================
+ * Parte 6 do layout novo (decisão 0042): estoque, entradas e Reposição na LISTA PADRÃO. Só variáveis do tema.
+ * ========================================================================================== */
+/* A gaveta do item é mais larga que a do cadastro (lotes, histórico e os formulários de lançamento). */
+.casca dialog.janela.lp-gaveta.est-gaveta { width: min(40rem, 100vw); }
+.est-qtd, .rep-numero { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.est-qtd--destaque { color: var(--cor-perigo); font-weight: var(--peso-forte); }
+.est-suave, .rep-suave { color: var(--cor-texto-suave); font-size: 0.8125rem; }
+.est-nome { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--espaco-2); min-width: 0; }
+.est-nome__botao, .rep-abrir {
+  padding: 0; border: 0; background: none; font: inherit; font-weight: var(--peso-forte); color: var(--cor-texto); text-align: left; cursor: pointer; overflow-wrap: anywhere;
+}
+.est-nome__botao:hover, .rep-abrir:hover { text-decoration: underline; text-underline-offset: 3px; }
+.est-nome__botao:focus-visible, .rep-abrir:focus-visible { outline: 0; box-shadow: var(--anel-foco); border-radius: var(--raio-pequeno); }
+/* No celular, o cartão do item já é o cartão da lista (sem cartão dentro de cartão). */
+.lp-cartao .est-item__botao { border: 0; box-shadow: none; background: transparent; border-radius: var(--raio-cartao, 16px); }
+.lp-cartao .est-item__nome, .lp-cartao .est-item__livre { font-size: 1rem; }
+
+/* ---------- Reposição ---------- */
+.rep-tela { gap: var(--espaco-3); }
+.rep-numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--espaco-3); margin: 0; padding: 0; list-style: none; }
+.rep-numero-cartao { display: grid; gap: var(--espaco-2); min-width: 0; padding: var(--espaco-3) var(--espaco-4); background: var(--cor-cartao); border-radius: var(--raio-cartao, 16px); box-shadow: var(--sombra-cartao, var(--sombra-1)); }
+.rep-numero-cartao__rotulo { display: flex; align-items: center; gap: var(--espaco-2); font-size: 0.875rem; color: var(--cor-texto-suave); }
+.rep-numero-cartao__rotulo svg { width: 18px; height: 18px; }
+.rep-numero-cartao__linha { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--espaco-3); min-width: 0; }
+.rep-numero-cartao__valor { font-size: 1.375rem; line-height: 1.15; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.rep-numero-cartao__apoio { font-size: 0.8125rem; color: var(--cor-texto-suave); min-width: 0; }
+.rep-item { display: grid; gap: 2px; min-width: 0; }
+.rep-item__nome { overflow-wrap: anywhere; }
+.rep-item__extra { font-size: 0.75rem; color: var(--cor-texto-suave); }
+.rep-sugestao { display: grid; gap: 2px; justify-items: start; }
+.rep-sugestao strong { white-space: nowrap; }
+.rep-selecao { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-4); }
+.rep-selecao__total { font-size: 0.875rem; white-space: nowrap; }
+.casca .rep-selecao .erp-botao { display: inline-flex; align-items: center; gap: var(--espaco-2); }
+.rep-cartao { display: flex; align-items: flex-start; gap: var(--espaco-1); padding: var(--espaco-2) var(--espaco-3) var(--espaco-3) var(--espaco-1); min-width: 0; }
+.rep-cartao--botao { width: 100%; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; padding: var(--espaco-3); border-radius: var(--raio-cartao, 16px); min-height: var(--alvo-toque); }
+.rep-cartao--botao:focus-visible { outline: 0; box-shadow: var(--anel-foco); }
+.rep-cartao__corpo { display: grid; gap: var(--espaco-1); min-width: 0; flex: 1; padding-top: var(--espaco-2); }
+.rep-cartao__cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-1) var(--espaco-2); }
+.rep-cartao__numeros { display: flex; flex-wrap: wrap; gap: var(--espaco-1) var(--espaco-3); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.rep-pedidos { display: grid; gap: var(--espaco-3); min-width: 0; }
+.rep-pedidos > * { margin: 0; min-width: 0; }
+.rep-pedido { display: grid; gap: var(--espaco-2); padding: var(--espaco-3) 0; border-top: 1px solid var(--cor-linha); }
+.rep-pedido > * { margin: 0; min-width: 0; }
+.rep-pedido__cabeca { display: grid; gap: 2px; }
+.casca .rep-pedido__cabeca h2 { margin: 0; font-size: 1rem; }
+.rep-pedido__itens { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-1); }
+.rep-pedido__itens li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--espaco-3); align-items: baseline; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.rep-pedido__total { font-size: 0.875rem; }
+.casca .rep-pedido .erp-botao { justify-self: start; display: inline-flex; align-items: center; gap: var(--espaco-2); }
+/* A busca do estoque acha também a etiqueta (BAC-002) e a da reposição, o fornecedor: o exemplo inteiro cabe. */
+@media (min-width: 40.0625rem) {
+  .est-tela .lp-busca input { width: 20rem; }
+}
+.rep-direita { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
+.casca .rep-direita .erp-botao { display: inline-flex; align-items: center; gap: var(--espaco-2); }
+.casca .rep-nota { margin: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.rep-cartao__selos { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1); }

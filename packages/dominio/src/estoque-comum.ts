@@ -104,6 +104,23 @@ export function valorPeloCusto(q: bigint, custoCentavos: bigint, custoQuantidade
   return dividirArredondado(q * custoCentavos, custoQuantidade);
 }
 
+/** Custo de uma quantidade: centavos por `q` (dez-milésimos da unidade do estoque). */
+export type CustoPorQuantidade = { c: bigint; q: bigint };
+
+/**
+ * Valor estimado (centavos) de `q` quando não há preço informado: a regra da entrada sem valor (E09, decisão
+ * 0027). Pelo custo médio do que há no estoque; sem saldo, pelo último custo de compra; sem ele, pelo custo de
+ * referência do ingrediente (Fichas › Custos). Sem nenhum dos três, nulo (não dá para estimar).
+ * A entrada sem valor usa esta mesma conta (`Lancamento.estimar`, com zero quando é nulo); a Reposição também
+ * (o "Pedir X" e o valor sugerido de compra, decisão 0042, parte 6).
+ */
+export function estimarValor(q: bigint, item: { quantidade: bigint; valor: bigint; ultimo: CustoPorQuantidade | null; referencia: CustoPorQuantidade | null }): bigint | null {
+  if (item.quantidade > 0n) return valorPeloCusto(q, item.valor, item.quantidade);
+  if (item.ultimo) return valorPeloCusto(q, item.ultimo.c, item.ultimo.q);
+  if (item.referencia) return valorPeloCusto(q, item.referencia.c, item.referencia.q);
+  return null;
+}
+
 /** Custo médio em centavos por 1 unidade do estoque, com 4 casas (para mostrar). Nulo sem saldo. */
 export function custoMedioPorUnidade(qTotal: bigint, vTotal: bigint): string | null {
   if (qTotal <= 0n) return null;
