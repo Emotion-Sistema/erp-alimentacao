@@ -1,7 +1,7 @@
 # 0042: layout novo da gestão (menu agrupado, tela Hoje e 4 modelos de tela)
 
 - Data: 07/12/2026
-- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 6 construídas)
+- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 6 construídas; parte 8 construída em 07/12/2026, em revisão)
 - Assunto da sessão: layout novo da gestão (frente `cerebro/frentes/layout-gestao/`)
 - Altera: decisão 0028 (visual Balcão). **A identidade fica; a organização muda.** Também cumpre o
   item 8 da decisão 0041 ("cada sócio pode esconder do menu o que não usa").
@@ -631,3 +631,101 @@ continuam como estavam. Nenhuma migração.
   responsável preferir sempre o **último preço pago**, troca-se só a ordem da estimativa da Reposição.
 - O topo da casca diz "Compras do estoque" e a primeira aba "Reposição"; a imagem tinha o caminho "Cozinha e estoque ›
   Reposição". Se o responsável quiser a Reposição como item próprio do menu, é um endereço novo.
+
+## Parte 8: Configurações num lugar só (07/12/2026)
+Pedido aprovado pelo responsável (imagem `configuracoes-caixa-v1`), com os três ajustes do README da frente: o gerente vê o
+desconto de funcionário só para leitura, com quem pode mudar; os terminais têm "Novo terminal" e "Desativar"; mudar a
+tolerância avisa que o sócio investidor será alertado. **Nenhuma regra, rota, ação, permissão ou migração nova:** a tela
+junta as telas que já existiam e cada gravação continua na rota de sempre, com autor e horário.
+
+### O que foi decidido na construção (hipóteses reversíveis)
+1. **Endereço:** uma tela só, `/configuracoes`, com `?secao=caixa|loja|cozinha|cardapio`. As seis telas antigas viraram
+   **redirecionamento** para a seção e o ponto certos (`?tela=`, a tela rola até lá): `/ajustes-do-caixa` → Caixa;
+   `/cadastros/horarios` e `/turnos` → Loja e horários; `/cadastros/tipos-producao` e `/estacoes` → Cozinha e previsão;
+   `/site/precos` → Cardápio e site. O inventário acima marca as seis como "endereço antigo, redireciona" e soma a 53
+   (`/configuracoes`). Os links internos que levavam a elas (alerta "Tolerância do caixa mudou", "Pausar venda" da tela
+   Hoje e da busca geral) apontam direto para a seção.
+2. **Catálogo:** `packages/dominio/src/configuracoes-comum.ts` (`@erp/dominio/configuracoes`): as seções, as telas antigas
+   de cada uma e **a mesma ação que cada página antiga conferia**: Caixa = `caixa.configurar`; Horários de venda =
+   `cadastros.ver` (mudar continua com `horarios.gerenciar` no servidor, como antes); Turnos = `horarios.gerenciar`; Tipos
+   de produção = `cadastros.ver` (gerenciar = `cadastros.gerenciar`); Estações = `estacoes.ver` (gerenciar =
+   `estacoes.gerenciar`); Preços no site = `site.precos`. `secoesDoCargo` mostra a seção só com as telas que o cargo já
+   abria; seção sem tela some.
+3. **Menu:** no grupo Configurações do menu agrupado (`menu-da-gestao.ts`), os itens Ajustes do caixa, Horários de venda,
+   Tipos de produção e Estações, e também Turnos (de Pessoas) e Preços no site (de Cardápio), viraram **um item
+   "Configurações"**. O item pede "uma das ações" (`acao` aceita uma lista; `temAcaoDoItem`): quem não tem nenhuma seção
+   não vê o item. No aplicativo Cadastros (`aplicativos.ts`, o da cozinheira e do financeiro), Horários de venda e Tipos
+   de produção viraram o item "Configurações" (`cadastros.ver`); no aplicativo Gestão saíram Turnos, Preços no site,
+   Estações e Ajustes do caixa (nenhum cargo de função tinha essas ações; quem tem usa o menu agrupado). Favorito ou
+   item escondido que apontava para uma tela antiga some sozinho das preferências (o menu só aceita itens do catálogo).
+4. **A página confere no servidor:** a `Casca` aceita uma lista em `exige` (basta uma ação) e a página monta só as seções
+   do cargo; o navegador nem pede as rotas das outras. Endereço antigo de uma tela que o cargo não abre (ex.: o supervisor
+   em `/turnos`) mostra "Seu cargo não permite Turnos" e as seções que ele pode ver.
+5. **Bloco:** título e explicação à esquerda, o campo à direita (no celular, um embaixo do outro); listas e grades usam o
+   bloco "largo" (conteúdo embaixo, largura toda). O campo é o `Campo` de sempre: a explicação é a do bloco, ligada ao
+   campo para o leitor de tela, e o "Ver exemplo" continua (decisão 0012).
+6. **Busca:** filtra os blocos pelo título e pela explicação, sem acento e sem diferença de maiúscula, em todas as seções
+   ao mesmo tempo (o menu de seções mostra quantos achou em cada uma; nada achado diz isso). Limpar volta à seção aberta.
+7. **"Alterações não salvas":** os campos entram na barra (`usarPendencia`): limite da gaveta, tolerância, lista do início
+   do turno e desconto de funcionário (Caixa); semana da loja, horário da loja e do delivery e margem de troca de turno
+   (Loja e horários); os cinco tempos da previsão (Cozinha e previsão); o preço em cada página do site (Cardápio e site).
+   **Salvar grava só o que mudou**, um bloco por vez, pela rota de sempre, e diz o que salvou ("Salvo: Tolerância do
+   fechamento."); o erro do servidor aparece **no próprio bloco** e a barra diz o que não salvou e leva até ele.
+   **Descartar** volta tudo. Limite, tolerância e lista vão juntos na mesma rota (`POST /api/caixa/ajustes`, como antes; o
+   servidor só grava se algo mudou). O que é cadastro com janela própria **grava na hora, como antes**, com o aviso e o
+   "Desfazer": terminais, tipos de produção, capacidade por turno, datas especiais, pausas e estações.
+8. **Sair com mudança pendente:** trocar de seção pergunta (Salvar e ir, Descartar e ir, Continuar aqui); clicar num link
+   para outra tela (menu, marca) pergunta (Salvar e sair, Sair sem salvar, Continuar aqui); fechar ou recarregar a aba
+   mostra o aviso do navegador. As seções ficam todas montadas (as outras escondidas), então buscar ou trocar de aba do
+   canal não perde nada.
+9. **Um só laranja:** o Salvar da barra. Os botões dos blocos ("Novo tipo", "Pausar agora", "Nova data especial",
+   "Retomar", "Cadastrar este aparelho", "Salvar a tela" da estação) ficaram secundários dentro de Configurações (na tela de Categorias, a grade de
+   horário continua como era).
+10. **Caixa, os ajustes do README:**
+    - **Desconto de funcionário só para leitura** para quem não tem `configuracao.gerenciar` (o gerente): mostra o valor e
+      "Só para ler. Quem muda: Sócio investidor, Administrador ou Sócio gerente." Os nomes saem da matriz (`quemPode`), não
+      são escritos à mão. O servidor já dizia `podeMudar` e já recusava a gravação.
+    - **Terminais:** "Novo terminal" e "Desativar" **já existiam** (`POST /api/caixa/terminais` e `POST
+      /api/caixa/terminais/ativo`, `caixa.configurar`) e foram ligados, com "Desfazer" e "Reativar" como antes. Desativar
+      terminal com caixa aberto continua recusado pelo servidor. O "Editar" da imagem (trocar o nome) **não existe** no
+      servidor: ficou de fora (pendência abaixo).
+    - **Tolerância:** mudar a tolerância **já gerava alerta** para os dois sócios e o administrador (`caixa.tolerancia`,
+      decisões 0039 e 0041). Antes de salvar, o bloco avisa: "Ao salvar, Sócio investidor, Sócio gerente e Administrador
+      recebem um alerta com a tolerância de antes e a nova." A lista de cargos virou uma constante só
+      (`CARGOS_AVISADOS_DA_TOLERANCIA`, em `caixa-comum.ts`), usada pelo servidor e pela frase (mesmo valor de antes).
+11. **Celular:** uma coluna; as seções viram pílulas que rolam para o lado, abaixo da busca; com mudança pendente a barra de
+    salvar fica fixa embaixo, no lugar da barra de baixo da casca, com botões de 48 px.
+
+### Critério de aceite e evidência (parte 8)
+- **Nenhuma permissão mudou:** `packages/dominio/testes/configuracoes.teste.ts` confere, escrito à mão, que cada tela antiga
+  pede a mesma ação de antes e que cada cargo vê exatamente as telas que já abria (gerente: as 4 seções; supervisor:
+  horários, tipos e estações; cozinheira e financeiro: horários e tipos; caixa, atendente, auxiliar, motoboy e contador:
+  nada). Nenhuma rota nova: `matriz-api.teste.ts` não mudou e continua passando.
+- `menu-da-gestao.teste.ts` (item "Configurações" só para quem tem alguma seção; as telas antigas fora do menu),
+  `menu-exige.teste.ts` (a página pede a mesma lista do item), `aplicativos.teste.ts`, `central-de-alertas.teste.ts`,
+  `menu-preferencias.teste.ts` e `inventario-das-telas.teste.ts` ajustados e verdes; `pnpm teste` inteiro verde.
+- Teste de tela novo `configuracoes.spec.ts`: cada cargo vê só as suas seções (gerente, sócio investidor, supervisor,
+  cozinheira, caixa recusado e sem o item); o gerente vê o desconto só para leitura e o sócio investidor muda; a barra
+  aparece e some (e volta ao valor de antes tira a barra); Salvar grava só a rota do que mudou; erro da tela e do servidor
+  no bloco; a tolerância avisa e o alerta nasce no banco; terminais com Novo, Desativar, Desfazer e Reativar sem apagar o
+  que se digita em outro bloco; sair da seção e da tela pergunta; a busca filtra; os 6 endereços antigos levam à seção e
+  à tela; Loja e horários (semana e delivery juntos na barra, margem); Cardápio e site (grava só a página que mudou);
+  celular (uma coluna, barra fixa embaixo, 48 px, sem estouro). Ajustados: `horarios`, `tipos-producao`, `estimativa`,
+  `caixa`, `avisos`, `site`, `ajuda-nos-campos`, `menu-agrupado`, `cargos` e `hoje`; mais `cascas`, `alertas-e-busca` e a
+  suíte inteira.
+- Fotos antes e depois (1440, 1280 e 390; claro e escuro; as seis telas antigas e, só no depois, a barra e a busca):
+  `FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-parte-8.spec.ts`, comparação com `scripts/comparar-telas.ts`.
+
+### Pendências da parte 8 (para o responsável decidir)
+- **"Editar" terminal (trocar o nome),** que está na imagem: não existe no servidor. Pede uma rota nova e a regra (pode
+  trocar o nome com caixa aberto? o histórico guarda o nome antigo?). Hoje dá para criar um novo e desativar o antigo.
+- **Ordem da lista do início do turno** (a imagem tem a alça de arrastar): hoje dá para acrescentar e tirar itens; mudar a
+  ordem é só tela, mas ficou para depois para não mexer no que o caixa já vê. Se quiser, entra sem regra nova.
+- **Seções "Pessoas e cargos" e "Avisos"** da imagem: não existem como configurações hoje. Pessoas e cargos é a parte 9;
+  a margem de troca de turno (que é sobre avisos) ficou em Loja e horários, junto dos turnos.
+- **A busca geral (Ctrl+K) e o "Trocar cargo" não perguntam** antes de sair com mudança pendente (eles navegam por dentro do
+  aplicativo, sem link). A mudança não se perde do banco (nada foi gravado), mas some da tela. Dá para ligar a mesma
+  pergunta neles numa conferência do casco.
+- O aviso de quem recebe o alerta da tolerância diz os três cargos que o servidor avisa hoje (os dois sócios e o
+  administrador). Se o responsável quiser que só o sócio investidor seja avisado, é mudança de regra.
+

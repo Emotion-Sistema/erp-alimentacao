@@ -111,7 +111,7 @@ export function EscolherTela({
             <Botao variante="secundario" onClick={() => setAberto(false)}>
               Cancelar
             </Botao>
-            <Botao disabled={salvando || (tela === "tipos" && marcados.length === 0)} onClick={() => void salvar()}>
+            <Botao variante="secundario" disabled={salvando || (tela === "tipos" && marcados.length === 0)} onClick={() => void salvar()}>
               Salvar a tela
             </Botao>
           </div>

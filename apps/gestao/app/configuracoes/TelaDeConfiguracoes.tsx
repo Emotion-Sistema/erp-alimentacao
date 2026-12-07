@@ -126,6 +126,7 @@ export function TelaDeConfiguracoes({
   useEffect(() => {
     if (!temPendencia) {
       setFalha("");
+      setConfirmacao(null);
       return;
     }
     setMensagem("");
