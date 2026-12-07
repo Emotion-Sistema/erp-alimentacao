@@ -50,7 +50,9 @@ Toda tela da gestão é um destes. O inventário (qual tela, qual parte, qual mo
    explicação mais o campo, e a barra "Alterações não salvas". Exemplo: Configurações › Caixa.
 4. **Painel:** números do período com comparação (ontem, mesmo dia da semana passada), gráficos simples
    (barras e linhas; nada de pizza, velocímetro ou 3D), filtro rápido de período e tocar no número para o
-   detalhe. Exemplos: Hoje, Relatório de vendas.
+   detalhe. Exemplos: Hoje, Relatório de vendas. Barras em CSS ou SVG, sem biblioteca, nas cores
+   `--grafico-atual` (o período) e `--grafico-anterior` (a comparação), sempre com legenda, valor ao passar o
+   mouse e uma tabela para leitor de tela (exemplo: `apps/gestao/app/painel-hoje/GraficoDeVendas.tsx`).
 
 ## Situações (decisão 0042)
 Verde = ok, âmbar = atenção, vermelho = urgente, azul = informação, cinza = inativo. **Sempre com a palavra

@@ -128,7 +128,9 @@ for (const [cargo, esperado] of Object.entries(MENU)) {
       const itens = await itensDoMenuAgrupado(page);
       for (const t of esperado.menu.tem) expect(itens, `${cargo} tem ${t}`).toContain(t);
       for (const t of esperado.menu.naoTem) expect(itens, `${cargo} não tem ${t}`).not.toContain(t);
-      await expect(page.locator(".erp-ladrilho__titulo")).toHaveText(esperado.menu.grupos.filter((g) => g !== "Hoje"));
+      // A tela Hoje de verdade (parte 2): o painel do dia com o "Precisa de você".
+      await expect(page.getByTestId("tela-hoje")).toBeVisible();
+      await expect(page.getByTestId("precisa-de-voce")).toBeVisible();
     } else {
       expect(new URL(page.url()).pathname).toBe("/");
       expect(await nomesDoMenu(page)).toEqual(esperado.apps);

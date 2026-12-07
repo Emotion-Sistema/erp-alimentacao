@@ -2,7 +2,7 @@
  * Tela Hoje (decisão 0042, parte 2): o que o servidor devolve e as contas pequenas que a tela faz.
  * Sem banco: serve à tela e ao servidor. Dinheiro sempre em centavos inteiros.
  */
-import type { Acao } from "./permissoes";
+import { pode, type Acao } from "./permissoes";
 
 export const PERIODOS_DO_PAINEL = ["hoje", "ontem", "7dias", "mes"] as const;
 export type PeriodoDoPainel = (typeof PERIODOS_DO_PAINEL)[number];
@@ -84,4 +84,25 @@ export function variacaoPorcento(n: NumeroComparado): number | null {
 /** Tíquete médio em centavos inteiros (arredondado); zero sem pedido. */
 export function ticketMedio(totalCentavos: number, pedidos: number): number {
   return pedidos > 0 ? Math.round(totalCentavos / pedidos) : 0;
+}
+
+/** Ações rápidas do celular: só telas que já existem, cada uma com a ação que a tela de destino pede. */
+const ACOES_RAPIDAS: readonly (AcaoRapida & { exige: readonly Acao[] })[] = [
+  { texto: "Pausar venda", caminho: "/cadastros/horarios", icone: "pausa", exige: ["cadastros.ver", "horarios.gerenciar"] },
+  { texto: "Mandar comunicado", caminho: "/comunicados", icone: "megafone", exige: ["comunicados.enviar"] },
+  { texto: "Novo pedido", caminho: "/atendimento/novo-pedido", icone: "recibo", exige: ["pedidos.lancar"] },
+  { texto: "Contar um caixa", caminho: "/fechamentos-do-caixa", icone: "dinheiro", exige: ["caixa.fechamentos_ver", "caixa.conferir"] },
+];
+const MAX_ACOES_RAPIDAS = 3;
+
+/** As ações rápidas que o cargo pode usar (no máximo 3, na ordem do catálogo). */
+export function acoesRapidasDoCargo(cargoAtivo: string | null | undefined): AcaoRapida[] {
+  return ACOES_RAPIDAS.filter((a) => a.exige.every((x) => pode(cargoAtivo, x)))
+    .slice(0, MAX_ACOES_RAPIDAS)
+    .map(({ texto, caminho, icone }) => ({ texto, caminho, icone }));
+}
+
+/** Os períodos que o cargo pode pedir ("Mês" só com o faturamento). */
+export function periodosDoCargo(cargoAtivo: string | null | undefined): PeriodoDoPainel[] {
+  return PERIODOS_DO_PAINEL.filter((p) => p !== "mes" || pode(cargoAtivo, acaoDoDinheiro("mes")));
 }

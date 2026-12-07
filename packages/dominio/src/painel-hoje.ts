@@ -27,10 +27,10 @@ import { filaNoCenario, lerCenario } from "./estimativa";
 import { usaMenuAgrupado } from "./menu-da-gestao";
 import {
   acaoDoDinheiro,
+  acoesRapidasDoCargo,
   ehPeriodoDoPainel,
-  PERIODOS_DO_PAINEL,
+  periodosDoCargo,
   ticketMedio,
-  type AcaoRapida,
   type BarraDoPainel,
   type PainelDeHoje,
   type PendenciaDoPainel,
@@ -56,27 +56,6 @@ const DIA_CURTO = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"] as const;
 
 /** "sábado passado", "segunda passada". */
 const diaPassado = (dow: number) => `${DIAS_DA_SEMANA[dow]} ${dow === 0 || dow === 6 ? "passado" : "passada"}`;
-
-/** Ações rápidas do celular: só telas que já existem, cada uma com a ação que a tela de destino pede. */
-const ACOES_RAPIDAS: readonly (AcaoRapida & { exige: readonly Acao[] })[] = [
-  { texto: "Pausar venda", caminho: "/cadastros/horarios", icone: "pausa", exige: ["cadastros.ver", "horarios.gerenciar"] },
-  { texto: "Mandar comunicado", caminho: "/comunicados", icone: "megafone", exige: ["comunicados.enviar"] },
-  { texto: "Novo pedido", caminho: "/atendimento/novo-pedido", icone: "recibo", exige: ["pedidos.lancar"] },
-  { texto: "Contar um caixa", caminho: "/fechamentos-do-caixa", icone: "dinheiro", exige: ["caixa.fechamentos_ver", "caixa.conferir"] },
-];
-const MAX_ACOES_RAPIDAS = 3;
-
-/** As ações rápidas que o cargo pode usar (no máximo 3, na ordem do catálogo). */
-export function acoesRapidasDoCargo(cargoAtivo: string | null | undefined): AcaoRapida[] {
-  return ACOES_RAPIDAS.filter((a) => a.exige.every((x) => pode(cargoAtivo, x)))
-    .slice(0, MAX_ACOES_RAPIDAS)
-    .map(({ texto, caminho, icone }) => ({ texto, caminho, icone }));
-}
-
-/** Os períodos que o cargo pode pedir ("Mês" só com o faturamento). */
-export function periodosDoCargo(cargoAtivo: string | null | undefined): PeriodoDoPainel[] {
-  return PERIODOS_DO_PAINEL.filter((p) => p !== "mes" || pode(cargoAtivo, acaoDoDinheiro("mes")));
-}
 
 type Intervalos = {
   fuso: string;

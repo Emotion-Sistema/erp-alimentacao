@@ -1,7 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { entrar, sql } from "./ajudas";
+import { BANCO } from "./playwright.config";
 
 /**
  * Fotos de antes e depois do layout novo da gestão (decisão 0042). Só roda quando pedido:
@@ -48,12 +50,22 @@ test("sócio investidor: tela inicial, Produtos e Fechamentos do caixa", async (
 
 // Parte 2 (tela Hoje): o sócio investidor vê tudo; o gerente (não sócio) fica sem o financeiro do mês.
 // Só esta parte: FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-do-layout.spec.ts -g "tela Hoje"
+// Antes das fotos, o movimento fictício do `pnpm banco:semente` (vendas, fechamento, caixa aberto, estoque).
+let comMovimento = false;
+function movimentoDeExemplo() {
+  if (comMovimento) return;
+  execFileSync("pnpm", ["exec", "tsx", "packages/dominio/src/semente-cli.ts"], { cwd: join(import.meta.dirname, "..", "..", ".."), env: { ...process.env, DATABASE_URL: BANCO }, stdio: "pipe" });
+  comMovimento = true;
+}
+
 test("tela Hoje: sócio investidor", async ({ page }) => {
+  movimentoDeExemplo();
   await entrar(page, "dono", true);
   await fotografar(page, "dono", [{ nome: "hoje-socio-investidor", caminho: "/" }]);
 });
 
 test("tela Hoje: gerente", async ({ page }) => {
+  movimentoDeExemplo();
   await entrar(page, "gerente");
   await fotografar(page, "gerente", [{ nome: "hoje-gerente", caminho: "/" }]);
 });

@@ -12,7 +12,7 @@
 .casca .hoje__data { margin: 0; }
 .hoje__periodos { display: flex; gap: 2px; padding: 4px; border-radius: 12px; background: var(--cor-superficie); }
 .hoje__periodo {
-  display: inline-flex; align-items: center; justify-content: center; min-height: calc(var(--alvo-controle) - 4px); padding: 0 var(--espaco-4);
+  display: inline-flex; align-items: center; justify-content: center; min-height: var(--alvo-controle); padding: 0 var(--espaco-4);
   border-radius: 9px; color: var(--cor-texto-suave); font-size: 0.875rem; font-weight: var(--peso-forte); text-decoration: none; white-space: nowrap;
 }
 .hoje__periodo:hover { color: var(--cor-texto); background: var(--cor-superficie-forte); }
