@@ -226,9 +226,14 @@ test.describe("telas internas do administrador", () => {
   });
 
   test("cadastros: fichas técnicas (filtros, editor e custos)", async ({ page }) => {
+    // A barra da lista padrão (busca, Tipo) aparece quando há alguma ficha: uma de exemplo, só deste teste.
+    const sufixo = Math.random().toString(36).slice(2, 7);
+    sql(`INSERT INTO ingrediente (nome, unidade_base, unidade_exibicao, area_estoque) VALUES ('Sal ajuda ${sufixo}', 'g', 'g', 'cozinha')`);
+    const ing = ((await (await page.request.get("/api/fichas")).json()) as { ingredientes: { id: number; nome: string }[] }).ingredientes.find((g) => g.nome === `Sal ajuda ${sufixo}`)!;
+    await page.request.post("/api/fichas", { data: { tipo: "preparo", nome: `Tempero ajuda ${sufixo}`, unidadeRendimento: "g", receita: { rende: "100", itens: [{ ingredienteId: ing.id, quantidade: "100" }] } } });
     await page.goto("/cadastros/fichas");
     await expect(page.getByLabel("Procurar ficha")).toBeVisible();
-    // Barra do Balcão (decisão 0028): busca com "ex.:"; tipo e situação em chips.
+    // Lista padrão (decisão 0042, parte 5): busca com "ex.:"; tipo no chip; situação nas visões.
     await expect(page.getByRole("searchbox", { name: "Procurar ficha" })).toHaveAttribute("placeholder", /ex\.:/);
     await page.getByRole("button", { name: "Nova ficha" }).click();
     const janela = page.getByRole("dialog", { name: "Nova ficha técnica" });

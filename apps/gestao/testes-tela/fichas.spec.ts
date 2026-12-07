@@ -41,8 +41,9 @@ test.afterAll(() => {
   sql(`UPDATE ficha_config SET limite_custo_pb = 3500 WHERE id = 1`);
 });
 
+// As partes da tela (Fichas, No cardápio sem ficha, ..., Custos); as visões da lista são outra fileira de abas.
 async function abrirAba(page: Page, nome: RegExp | string) {
-  const aba = page.getByRole("tab", { name: nome });
+  const aba = page.getByRole("tablist", { name: "Partes da tela de fichas" }).getByRole("tab", { name: nome });
   await aba.click();
   await expect(aba).toHaveAttribute("aria-selected", "true");
 }
