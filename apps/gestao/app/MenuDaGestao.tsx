@@ -108,10 +108,13 @@ export function MenuDaGestao({
   return (
     <div className="menu-g">
       <aside className="menu-g__lado">
-        <Link href="/" className="menu-g__marca" aria-label="E-MOTION: Hoje">
-          <img src="/marca/simbolo.webp" alt="" width={256} height={158} />
-          <span aria-hidden="true">E-MOTION</span>
-        </Link>
+        {/* Só o símbolo e o nome são o link: o resto da faixa é fundo (clicar ali não navega). */}
+        <div className="menu-g__marca">
+          <Link href="/" className="menu-g__marca-link" aria-label="E-MOTION: Hoje">
+            <img src="/marca/simbolo.webp" alt="" width={256} height={158} />
+            <span aria-hidden="true">E-MOTION</span>
+          </Link>
+        </div>
         {conteudo("lado")}
         <BotaoArrumar editando={editando} setEditando={setEditando} />
       </aside>
@@ -248,10 +251,12 @@ function Conteudo({
                       type="button"
                       className="menu-g__acao menu-g__estrela"
                       aria-pressed={fav}
-                      aria-label={fav ? `Tirar ${i.texto} dos favoritos` : `Marcar ${i.texto} como favorito`}
                       title={fav ? "Tirar dos favoritos" : "Marcar como favorito"}
                       onClick={() => favoritar(i.caminho, !fav)}
                     >
+                      {/* Nome no texto escondido (não em aria-label): assim um campo "Fornecedor" da tela
+                          não se confunde com a estrela de "Fornecedores" do menu. */}
+                      <span className="menu-g__so-leitor">{fav ? `Tirar ${i.texto} dos favoritos` : `Marcar ${i.texto} como favorito`}</span>
                       <Desenho d={ICONES_DO_MENU.estrela} className="menu-g__svg" />
                     </button>
                     {editando && (
@@ -259,10 +264,10 @@ function Conteudo({
                         type="button"
                         className="menu-g__acao menu-g__olho"
                         aria-pressed={escondido}
-                        aria-label={escondido ? `Mostrar ${i.texto} no menu` : `Esconder ${i.texto} do menu`}
                         title={escondido ? "Mostrar no menu" : "Esconder do menu"}
                         onClick={() => esconder(i.caminho, !escondido)}
                       >
+                        <span className="menu-g__so-leitor">{escondido ? `Mostrar ${i.texto} no menu` : `Esconder ${i.texto} do menu`}</span>
                         <Desenho d={escondido ? ICONE_OLHO_FECHADO : ICONE_OLHO} className="menu-g__svg" />
                       </button>
                     )}

@@ -78,7 +78,7 @@ test("favoritos, visitados por último e esconder ficam guardados por pessoa", a
   // Favorito: marca a estrela no item; aparece em Favoritos e continua depois de recarregar.
   await lado.getByRole("button", { name: "Cardápio" }).click();
   const marcar = await estrela(page, "Fichas técnicas");
-  await expect(marcar).toHaveAttribute("aria-label", "Marcar Fichas técnicas como favorito");
+  await expect(marcar).toHaveAccessibleName("Marcar Fichas técnicas como favorito");
   await marcar.click();
   const favoritos = lado.getByRole("region", { name: "Favoritos" });
   await expect(favoritos.getByRole("link", { name: "Fichas técnicas" })).toBeVisible();
