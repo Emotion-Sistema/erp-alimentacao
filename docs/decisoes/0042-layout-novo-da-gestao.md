@@ -409,8 +409,12 @@ visões, os filtros, as colunas e as ações, e o servidor confere tudo de novo.
    muda nem gera registro.
 6. **Desfazer:** só a **última** ação em massa **da própria pessoa**, por até **10 minutos**, **uma vez**. Cada produto
    volta ao valor de antes (e ao **mesmo lugar na categoria**) com uma gravação nova, auditada (`em_massa_desfazer`, com o
-   lote desfeito). Nada é apagado. Se algum produto mudou depois da ação, nada é desfeito (conflito, com o nome). O lote é
-   lido da própria auditoria (só inserção), sem tabela nova.
+   lote desfeito). Nada é apagado. Se algum produto mudou depois da ação, nada é desfeito (conflito, com o nome): vale o
+   valor diferente **e também qualquer gravação do produto na auditoria depois do lote** (ex.: alguém desligou e religou;
+   mudou de categoria, preço ou foto), mesmo que o valor tenha voltado ao mesmo. Assim o "Desfazer" de "Tirar de venda"
+   nunca põe um produto que mudou de categoria no lugar que ele tinha na categoria antiga (e, por garantia, o lugar só
+   é usado se a categoria ainda for a mesma). Dois "Desfazer" ao mesmo tempo: a trava das gravações de produto deixa
+   passar um; o outro recebe conflito. O lote é lido da própria auditoria (só inserção), sem tabela nova.
 7. **"Ajustar preço" em massa ficou de fora.** O preço de cada produto já muda com segurança (um por vez na gaveta, ou pela
    importação de planilha, numa transação), e o preço aplicado na venda continua versionado no pedido. Mas o ajuste em
    massa pede uma regra de dinheiro que não existe (percentual ou valor fixo, arredondamento para ",90", delivery e
@@ -431,7 +435,9 @@ visões, os filtros, as colunas e as ações, e o servidor confere tudo de novo.
   produto; contagens das visões (À venda + Fora de venda = Todos); motivo do "Sem estoque" com o Vende ligado; gerente com
   custo; supervisor e cozinheira **sem o campo de custo na resposta**; recusa de quem não vê cadastros; ação em massa com
   auditoria por produto e lote; desfazer volta ao lugar na categoria; mudar categoria e desfazer; tudo ou nada; só a última,
-  só a própria, uma vez, e recusa quando outra pessoa mudou depois; permissão; limite de 100, repetidos e formato.
+  só a própria, uma vez, e recusa quando outra pessoa mudou depois; janela de 10 minutos (lote de 11 minutos atrás
+  recusado); dois "Desfazer" ao mesmo tempo (um desfaz, o outro conflito); desligar e religar depois do lote (conflito);
+  mudar de categoria depois do lote (conflito, o produto fica onde está); permissão; limite de 100, repetidos e formato.
 - `apps/gestao/testes/matriz-api.teste.ts`: as três rotas por cargo, a lista sem custo para o supervisor, 101 produtos
   recusados, corpo grande recusado.
 - Testes de tela `produtos.spec.ts` (criar, posição, editar, Vende com Desfazer, supervisor sem custo, visões, ordem,

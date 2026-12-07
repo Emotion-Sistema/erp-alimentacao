@@ -248,6 +248,63 @@ describe("ação em massa e Desfazer", () => {
     await acaoEmMassaNosProdutos(db, socio, { acao: "por_a_venda", ids: [ids.Barato, ids.SemFicha] });
   });
 
+  it("desfazer: a janela é de 10 minutos (uma ação em massa de 11 minutos atrás é recusada)", async () => {
+    const antiga = randomUUID();
+    const p = (await listarProdutos(db, socio)).find((x) => x.id === ids.Barato)!;
+    await sql`INSERT INTO auditoria (usuario_id, acao, resultado, alvo_tipo, alvo_id, detalhes, ocorrido_em)
+      VALUES (${socio.usuarioId}, 'cadastros.gerenciar', 'permitido', 'produto', ${String(ids.Barato)},
+        ${JSON.stringify({ operacao: "em_massa", lote: antiga, acaoEmMassa: "tirar_de_venda", lugarAntes: 1, antes: p, depois: { ...p, ativo: false } })}::jsonb,
+        now() - interval '11 minutes')`.execute(db);
+    const e = await erroDe(desfazerAcaoEmMassa(db, socio, { lote: antiga }));
+    expect(e.codigo).toBe("nao_encontrado");
+    expect(e.message).toContain("10 minutos");
+    expect(linha((await minhas(socio)).linhas, "Barato").produto.ativo).toBe(true);
+  });
+
+  it("dois Desfazer ao mesmo tempo: um desfaz e o outro dá conflito (uma volta só, auditada uma vez)", async () => {
+    const r = await acaoEmMassaNosProdutos(db, socio, { acao: "tirar_de_venda", ids: [ids.SemFicha, ids.Barato] });
+    const [a, b] = await Promise.allSettled([desfazerAcaoEmMassa(db, socio, { lote: r.lote }), desfazerAcaoEmMassa(db, socio, { lote: r.lote })]);
+    const certos = [a, b].filter((x) => x.status === "fulfilled");
+    const recusados = [a, b].filter((x): x is PromiseRejectedResult => x.status === "rejected");
+    expect(certos).toHaveLength(1);
+    expect(recusados).toHaveLength(1);
+    expect(recusados[0]!.reason).toBeInstanceOf(ErroDeRegra);
+    expect((recusados[0]!.reason as ErroDeRegra).codigo).toBe("conflito");
+    const n = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE detalhes->>'desfazLote' = ${r.lote}`.execute(db);
+    expect(n.rows[0]!.n).toBe(2); // um registro por produto, de um Desfazer só
+    const ls = (await minhas(socio)).linhas;
+    expect(linha(ls, "Barato").produto.ativo).toBe(true);
+    expect(linha(ls, "SemFicha").produto.ativo).toBe(true);
+  });
+
+  it("desfazer: alguém desligou e religou depois (o valor é o mesmo, mas há gravação depois do lote): conflito", async () => {
+    const r = await acaoEmMassaNosProdutos(db, socio, { acao: "tirar_de_venda", ids: [ids.Barato] });
+    await salvarProduto(db, gerente, { id: ids.Barato, ativo: true });
+    await salvarProduto(db, gerente, { id: ids.Barato, ativo: false });
+    const e = await erroDe(desfazerAcaoEmMassa(db, socio, { lote: r.lote }));
+    expect(e.codigo).toBe("conflito");
+    expect(e.message).toContain(`Barato ${sufixo}`);
+    expect(e.message).toContain("nada foi desfeito");
+    expect(linha((await minhas(socio)).linhas, "Barato").produto.ativo).toBe(false);
+    const desf = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE detalhes->>'desfazLote' = ${r.lote}`.execute(db);
+    expect(desf.rows[0]!.n).toBe(0);
+    await salvarProduto(db, socio, { id: ids.Barato, ativo: true });
+  });
+
+  it("desfazer Tirar de venda depois de mudar de categoria: conflito, e o produto fica onde está (sem o lugar da categoria antiga)", async () => {
+    const r = await acaoEmMassaNosProdutos(db, socio, { acao: "tirar_de_venda", ids: [ids.Barato] });
+    await salvarProduto(db, gerente, { id: ids.Barato, categoriaId: catB });
+    const ordemB = await ordemDa(catB);
+    const e = await erroDe(desfazerAcaoEmMassa(db, socio, { lote: r.lote }));
+    expect(e.codigo).toBe("conflito");
+    const p = linha((await minhas(socio)).linhas, "Barato").produto;
+    expect(p).toMatchObject({ ativo: false, categoriaId: catB });
+    expect(await ordemDa(catB)).toEqual(ordemB);
+    // Arruma para os próximos testes: volta à categoria A e à venda.
+    await salvarProduto(db, socio, { id: ids.Barato, categoriaId: catA });
+    await salvarProduto(db, socio, { id: ids.Barato, ativo: true });
+  });
+
   it("permissão: quem só vê não faz nem desfaz; a recusa fica na auditoria", async () => {
     for (const ator of [supervisor, cozinheira, atendente]) {
       expect((await erroDe(acaoEmMassaNosProdutos(db, ator, { acao: "tirar_de_venda", ids: [ids.Barato] }))).codigo).toBe("sem_permissao");

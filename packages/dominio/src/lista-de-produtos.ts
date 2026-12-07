@@ -9,7 +9,7 @@
  *   (ou vai tudo ou nada), um registro de auditoria por produto com antes e depois e o número do lote.
  * - `desfazerAcaoEmMassa` (`cadastros.gerenciar`): só a ÚLTIMA ação em massa da própria pessoa, por até 10
  *   minutos, uma vez. Volta cada produto ao valor de antes (e ao lugar na categoria) com uma gravação nova,
- *   também auditada. Nada é apagado. Se algum produto mudou depois da ação, nada é desfeito (conflito).
+ *   também auditada. Nada é apagado. Se algum produto mudou depois da ação (valor diferente ou qualquer gravação dele na auditoria depois do lote), nada é desfeito (conflito).
  *
  * "Vende" é o produto ativo (o mesmo "Desativar" de antes): desligar tira do cardápio de todos os canais.
  * Ligar NÃO passa por cima do estoque: a situação continua vindo do estoque, da cozinha e do horário.
@@ -234,8 +234,19 @@ export async function desfazerAcaoEmMassa(db: Banco, ator: Ator | null, dados: u
       const itens = doLote.map((r) => {
         const antes = r.detalhes.antes as Produto;
         const depois = r.detalhes.depois as Produto;
-        return { id: Number(r.alvo_id), antes, depois, lugar: (r.detalhes.lugarAntes as number | null) ?? null };
+        return { id: Number(r.alvo_id), registro: r.id, antes, depois, lugar: (r.detalhes.lugarAntes as number | null) ?? null };
       });
+      // Qualquer gravação do produto depois do lote (de qualquer pessoa: desligar e religar, mudar de categoria, preço,
+      // foto) também é "mudou depois": o valor pode ter voltado ao mesmo, mas a história não. Nada é desfeito.
+      const depoisDoLote = await sql<{ alvo_id: string }>`
+        SELECT DISTINCT a.alvo_id FROM auditoria a
+        JOIN unnest(${itens.map((i) => String(i.id))}::text[], ${itens.map((i) => i.registro)}::bigint[]) AS x(alvo, registro) ON a.alvo_id = x.alvo
+        WHERE a.acao = 'cadastros.gerenciar' AND a.ocorrido_em >= (SELECT ocorrido_em FROM auditoria WHERE id = ${doLote[0]!.id}::bigint)
+          AND a.resultado = 'permitido' AND a.alvo_tipo = 'produto' AND a.id > x.registro`.execute(trx);
+      if (depoisDoLote.rows.length) {
+        const nome = itens.find((i) => String(i.id) === depoisDoLote.rows[0]!.alvo_id)!.antes.nome;
+        throw new ErroDeRegra("conflito", `${nome} mudou depois da ação em massa; nada foi desfeito. Ajuste à mão.`);
+      }
       // Mudou depois da ação? Então não desfaz nada (o "Desfazer" não passa por cima de outra mudança).
       const agora = new Map(
         (await trx.selectFrom("produto").select(["id", "nome", "ativo", "categoria_id as categoriaId"]).where("id", "in", itens.map((i) => i.id)).forNoKeyUpdate().execute()).map((p) => [p.id, p]),
@@ -250,8 +261,10 @@ export async function desfazerAcaoEmMassa(db: Banco, ator: Ator | null, dados: u
       const desfeitos: { id: number; nome: string }[] = [];
       for (const i of itens) {
         const volta = acao === "mudar_categoria" ? { categoriaId: i.antes.categoriaId } : { ativo: i.antes.ativo };
-        // O lugar só vale para quem volta a ficar ativo (ou volta ativo para a categoria de antes).
-        const comLugar = i.antes.ativo && i.lugar !== null ? { posicao: i.lugar } : {};
+        // O lugar só vale para quem volta a ficar ativo na categoria em que tinha esse lugar. Se a categoria agora é
+        // outra (só possível sem o conflito acima), fica onde está: o lugar antigo seria de outra lista.
+        const naCategoriaDoLugar = acao === "mudar_categoria" || agora.get(i.id)!.categoriaId === i.antes.categoriaId;
+        const comLugar = i.antes.ativo && i.lugar !== null && naCategoriaDoLugar ? { posicao: i.lugar } : {};
         try {
           const salvo = await gravarProdutoNaTransacao(trx, quem, validarDadosDoProduto({ id: i.id, ...volta, ...comLugar }), {
             operacao: "em_massa_desfazer",
