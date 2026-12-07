@@ -46,6 +46,7 @@ export * from "./estoque-contagem";
 export * from "./estoque-relatorios";
 export * from "./estoque-recebimento";
 export * from "./estoque-reposicao";
+export * from "./reposicao-comum";
 export * from "./estoque-reposicao-estado";
 export * from "./estoque-avisos-subir";
 export * from "./estoque-validade";

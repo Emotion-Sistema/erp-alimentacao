@@ -1,0 +1,3 @@
+import { verReposicao } from "@/src/servidor/rotas";
+
+export const GET = verReposicao;

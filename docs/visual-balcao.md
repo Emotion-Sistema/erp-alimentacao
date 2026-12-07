@@ -62,6 +62,9 @@ Toda tela da gestão é um destes. O inventário (qual tela, qual parte, qual mo
 Tudo em `apps/gestao/app/lista-padrao/` (`import { ... } from "../../lista-padrao"`), estilo em `lista-padrao.css`
 (já carregado no layout raiz). Exemplo completo: `apps/gestao/app/cadastros/produtos/ListaDeProdutos.tsx`. Nenhum
 componente tem regra: a tela diz o que é cada visão, filtro, coluna e ação; o servidor confere de novo.
+Outros exemplos (parte 6): lista sem ação em massa, com a gaveta de antes (`estoque/PainelDoEstoque.tsx`); lista paginada
+pelo servidor, sem contagem nas visões (`estoque/compras/ListaDeEntradas.tsx`); e seleção que abre uma gaveta só de leitura,
+com números do topo em cartões (`estoque/compras/Reposicao.tsx`, os pedidos por fornecedor).
 
 | Peça | Para quê | Principais props |
 |---|---|---|

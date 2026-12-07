@@ -16,7 +16,7 @@ import { sql, type Banco } from "@erp/banco";
 import { AREAS_ESTOQUE, type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
 import { motorDoEstoque } from "./estoque";
-import { acaoDaArea, q4, q4DoBanco, QUANTIDADE_MAXIMA, textoQ4 } from "./estoque-comum";
+import { acaoDaArea, estimarValor, q4, q4DoBanco, QUANTIDADE_MAXIMA, textoQ4, type CustoPorQuantidade } from "./estoque-comum";
 import {
   AVISOS_DO_GUARDADO,
   avaliarReposicao,
@@ -28,6 +28,7 @@ import {
 import { Fracao } from "./fichas-comum";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
+import { respostaDaReposicao, type ItemDaReposicao, type Reposicao } from "./reposicao-comum";
 
 const { garantirItens, travarItens, exigirAreas, exigirAlgumaArea, quantidadeNaBase, areasPadrao, hoje } = motorDoEstoque;
 
@@ -345,6 +346,64 @@ export async function itensParaRepor(db: Banco, ator: Ator | null, filtro: unkno
     .sort((a, b) => gravidade(b.situacao) - gravidade(a.situacao) || a.nome.localeCompare(b.nome, "pt-BR") || a.area.localeCompare(b.area));
 }
 
+// ---------------------------------------------------------------- tela Reposição (decisão 0042, parte 6)
+
+/**
+ * A tela Reposição: os itens de `itensParaRepor` (mesma permissão, `compras.gerenciar`, e mesma regra do que
+ * está abaixo da linha saudável), cada um com em uso e guardado, os dias até acabar (a conta do "dura até",
+ * no consumo dos últimos `DIAS_DA_SUGESTAO` dias) e, só para quem tem `custos.ver`, o valor estimado do
+ * "Pedir X" (`estimarValor`: custo médio, último custo ou custo de referência). Só lê; nada é gravado.
+ */
+export async function reposicao(db: Banco, ator: Ator | null, filtro: unknown = {}): Promise<Reposicao> {
+  const itens = await itensParaRepor(db, ator, filtro);
+  // itensParaRepor já recusou (e registrou) quem não compra; aqui o ator existe.
+  const podeVerCusto = pode(ator!.cargoAtivo, "custos.ver");
+  const ate = await hoje(db);
+  const de = somarDias(ate, -(DIAS_DA_SUGESTAO - 1));
+  const pares = itens.map((i) => ({ itemId: i.itemId, area: i.area }));
+  const ritmo = await consumoELivre(db, pares, de, ate);
+  const extras = new Map<string, { emUso: bigint; guardado: bigint; quantidade: bigint; valor: bigint; ultimo: CustoPorQuantidade | null; referencia: CustoPorQuantidade | null }>();
+  if (pares.length > 0) {
+    const r = await sql<{ item_id: number; area: AreaEstoque; em_uso: string; guardado: string; quantidade: string; valor: string; ultimo_c: string | null; ultimo_q: string | null; ref_c: string | null; ref_q: string | null }>`
+      WITH pares AS (SELECT DISTINCT p.item_id, p.area FROM unnest(${pares.map((x) => x.itemId)}::int[], ${pares.map((x) => x.area)}::text[]) AS p(item_id, area))
+      SELECT p.item_id, p.area, e.quantidade::text AS quantidade, e.valor_centavos::text AS valor,
+        e.ultimo_custo_centavos::text AS ultimo_c, e.ultimo_custo_quantidade::text AS ultimo_q,
+        i.custo_ref_centavos::text AS ref_c, i.custo_ref_quantidade::text AS ref_q,
+        coalesce((SELECT sum(s.quantidade) FROM estoque_saldo s JOIN estoque_lote l ON l.id = s.lote_id
+          WHERE s.item_id = p.item_id AND s.area = p.area AND s.local = 'em_uso' AND s.quantidade > 0 AND NOT s.bloqueado
+            AND coalesce(l.validade >= hoje_na_loja(), true)), 0)::text AS em_uso,
+        coalesce((SELECT sum(s.quantidade) FROM estoque_saldo s JOIN estoque_lote l ON l.id = s.lote_id
+          WHERE s.item_id = p.item_id AND s.area = p.area AND s.local = 'guardado' AND s.quantidade > 0 AND NOT s.bloqueado
+            AND coalesce(l.validade >= hoje_na_loja(), true)), 0)::text AS guardado
+      FROM pares p JOIN estoque_item e ON e.id = p.item_id LEFT JOIN ingrediente i ON i.id = e.ingrediente_id`.execute(db);
+    const custo = (c: string | null, q: string | null) => (c === null || q === null ? null : { c: BigInt(c), q: q4DoBanco(q) });
+    for (const x of r.rows)
+      extras.set(`${x.item_id}:${x.area}`, {
+        emUso: q4DoBanco(x.em_uso),
+        guardado: q4DoBanco(x.guardado),
+        quantidade: q4DoBanco(x.quantidade),
+        valor: BigInt(x.valor),
+        ultimo: custo(x.ultimo_c, x.ultimo_q),
+        referencia: custo(x.ref_c, x.ref_q),
+      });
+  }
+  const completos = itens.map((i): ItemDaReposicao => {
+    const k = `${i.itemId}:${i.area}`;
+    const x = extras.get(k);
+    const m = ritmo.get(k);
+    const duraDias = m ? calcularSugestao({ consumo: m.consumo, dias: DIAS_DA_SUGESTAO, prazoDias: 0, folgaDias: 0, total: m.total }).duraDias : null;
+    const valor = podeVerCusto && x && i.paraRepor !== null ? estimarValor(q4DoBanco(i.paraRepor), x) : null;
+    return {
+      ...i,
+      emUso: textoQ4(x?.emUso ?? 0n),
+      guardado: textoQ4(x?.guardado ?? 0n),
+      duraDias,
+      valorSugeridoCentavos: valor === null ? null : valor.toString(),
+    };
+  });
+  return respostaDaReposicao(completos, podeVerCusto, DIAS_DA_SUGESTAO);
+}
+
 // ---------------------------------------------------------------- virada do dia (worker)
 
 /** Itens por transação na reavaliação da virada do dia: poucos, para não segurar a venda. */
@@ -492,30 +551,9 @@ export async function sugerirLinhas(db: Banco, ator: Ator | null, dados: unknown
     .select("id")
     .where(d.ingredienteId !== undefined ? "ingrediente_id" : "preparo_id", "=", (d.ingredienteId ?? d.preparoId)!)
     .executeTakeFirst();
-  let consumo = 0n;
-  let total = 0n;
-  if (item) {
-    // Por movimento, o saldo líquido do item na área: consumo e produção que gastaram (líquido
-    // negativo; a passagem automática se anula dentro da área) e o desfazer deles (líquido positivo).
-    const r = await sql<{ consumo: string; total: string }>`
-      WITH por_mov AS (
-        SELECT m.id, m.tipo, sum(l.quantidade) AS q
-        FROM estoque_movimento m JOIN estoque_movimento_linha l ON l.movimento_id = m.id
-        LEFT JOIN estoque_movimento o ON o.id = m.estorno_de
-        WHERE l.item_id = ${item.id} AND l.area = ${ar}
-          AND (m.tipo IN ('consumo', 'producao', 'devolucao') OR (m.tipo = 'estorno' AND o.tipo IN ('consumo', 'producao')))
-          AND (m.criado_em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date BETWEEN ${de}::date AND ${ate}::date
-        GROUP BY m.id, m.tipo
-      )
-      SELECT coalesce(-sum(q) FILTER (WHERE (tipo NOT IN ('estorno', 'devolucao') AND q < 0) OR (tipo IN ('estorno', 'devolucao') AND q > 0)), 0)::text AS consumo,
-        coalesce((SELECT sum(s.quantidade) FROM estoque_saldo s JOIN estoque_lote lo ON lo.id = s.lote_id
-          WHERE s.item_id = ${item.id} AND s.area = ${ar} AND s.local IN ('em_uso', 'guardado') AND s.quantidade > 0 AND NOT s.bloqueado
-            AND coalesce(lo.validade >= hoje_na_loja(), true)), 0)::text AS total
-      FROM por_mov`.execute(db);
-    consumo = q4DoBanco(r.rows[0]!.consumo);
-    if (consumo < 0n) consumo = 0n;
-    total = q4DoBanco(r.rows[0]!.total);
-  }
+  const medido = item ? (await consumoELivre(db, [{ itemId: item.id, area: ar }], de, ate)).get(`${item.id}:${ar}`) : undefined;
+  const consumo = medido?.consumo ?? 0n;
+  const total = medido?.total ?? 0n;
   const conta = calcularSugestao({ consumo, dias, prazoDias, folgaDias, total });
   const cego = item && !pode(quem.cargoAtivo, "estoque.desfazer") ? (await areasEmContagem(db, item.id)).has(ar) : false;
   const atuais = item ? await db.selectFrom("estoque_linha").select(["saudavel", "emergencia"]).where("item_id", "=", item.id).where("area", "=", ar).executeTakeFirst() : undefined;
@@ -541,6 +579,43 @@ export async function sugerirLinhas(db: Banco, ator: Ator | null, dados: unknown
       emergencia: atuais?.emergencia == null ? null : textoQ4(q4DoBanco(atuais.emergencia)),
     },
   };
+}
+
+/**
+ * Consumo de cada (item, área) de `de` a `ate` (dias da loja, inclusive) e o livre agora (em uso + guardado, sem
+ * bloqueado nem vencido): a base da sugestão e do "dura até". Consumo = consumo de venda e gasto em produção, menos
+ * o que foi desfeito (estorno deles) e o devolvido; por movimento, o saldo líquido do item na área (a passagem
+ * automática do guardado para o em uso se anula dentro da área). Nunca negativo.
+ */
+async function consumoELivre(db: Banco, pares: readonly { itemId: number; area: AreaEstoque }[], de: string, ate: string): Promise<Map<string, { consumo: bigint; total: bigint }>> {
+  const r = new Map<string, { consumo: bigint; total: bigint }>();
+  if (pares.length === 0) return r;
+  const linhas = await sql<{ item_id: number; area: AreaEstoque; consumo: string; total: string }>`
+    WITH pares AS (SELECT DISTINCT p.item_id, p.area FROM unnest(${pares.map((x) => x.itemId)}::int[], ${pares.map((x) => x.area)}::text[]) AS p(item_id, area)),
+    por_mov AS (
+      SELECT l.item_id, l.area, m.id, m.tipo, sum(l.quantidade) AS q
+      FROM pares p JOIN estoque_movimento_linha l ON l.item_id = p.item_id AND l.area = p.area
+      JOIN estoque_movimento m ON m.id = l.movimento_id
+      LEFT JOIN estoque_movimento o ON o.id = m.estorno_de
+      WHERE (m.tipo IN ('consumo', 'producao', 'devolucao') OR (m.tipo = 'estorno' AND o.tipo IN ('consumo', 'producao')))
+        AND (m.criado_em AT TIME ZONE coalesce((SELECT fuso_horario FROM unidade ORDER BY id LIMIT 1), 'America/Sao_Paulo'))::date BETWEEN ${de}::date AND ${ate}::date
+      GROUP BY l.item_id, l.area, m.id, m.tipo
+    ),
+    consumo AS (
+      SELECT item_id, area,
+        coalesce(-sum(q) FILTER (WHERE (tipo NOT IN ('estorno', 'devolucao') AND q < 0) OR (tipo IN ('estorno', 'devolucao') AND q > 0)), 0) AS c
+      FROM por_mov GROUP BY item_id, area
+    )
+    SELECT p.item_id, p.area, coalesce(c.c, 0)::text AS consumo,
+      coalesce((SELECT sum(s.quantidade) FROM estoque_saldo s JOIN estoque_lote lo ON lo.id = s.lote_id
+        WHERE s.item_id = p.item_id AND s.area = p.area AND s.local IN ('em_uso', 'guardado') AND s.quantidade > 0 AND NOT s.bloqueado
+          AND coalesce(lo.validade >= hoje_na_loja(), true)), 0)::text AS total
+    FROM pares p LEFT JOIN consumo c ON c.item_id = p.item_id AND c.area = p.area`.execute(db);
+  for (const x of linhas.rows) {
+    const c = q4DoBanco(x.consumo);
+    r.set(`${x.item_id}:${x.area}`, { consumo: c < 0n ? 0n : c, total: q4DoBanco(x.total) });
+  }
+  return r;
 }
 
 function somarDias(dia: string, n: number): string {
