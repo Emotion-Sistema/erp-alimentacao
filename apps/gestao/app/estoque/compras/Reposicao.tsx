@@ -244,7 +244,7 @@ export function Reposicao({ contexto, usuarioId, versao }: { contexto: ContextoD
       {dados && daAbaAtual.length > 0 && (
         <ul className="rep-numeros" aria-label={T.numeros} data-testid="numeros-da-reposicao">
           <Numero icone="caixa" rotulo={T.emFalta} valor={String(resumo.emFalta)} apoio={T.emFaltaApoio} testid="em-falta" />
-          <Numero icone="relogio" rotulo={T.acabamLogo(DIAS_ACABAM_LOGO)} valor={String(resumo.acabamLogo)} apoio={T.acabamLogoApoio(DIAS_ACABAM_LOGO, dados.diasDoRitmo)} testid="acabam-logo" />
+          <Numero icone="relogio" rotulo={T.acabamLogo(DIAS_ACABAM_LOGO)} valor={String(resumo.acabamLogo)} apoio={T.acabamLogoApoio(DIAS_ACABAM_LOGO)} explicacao={T.acabamLogoExplicacao(dados.diasDoRitmo)} testid="acabam-logo" />
           {podeVerCusto && resumo.valorCentavos !== null && (
             <Numero icone="caminhao" rotulo={T.valor} valor={reais(resumo.valorCentavos)} apoio={resumo.semCusto > 0 ? `${T.valorApoio}. ${T.semCusto(resumo.semCusto)}` : T.valorApoio} testid="valor-sugerido-total" />
           )}
@@ -253,7 +253,7 @@ export function Reposicao({ contexto, usuarioId, versao }: { contexto: ContextoD
       {dados && itens.length > 0 && (
         <BarraDaLista
           direita={
-            <>
+            <span className="rep-direita">
               <Botao variante="secundario" disabled={ordenadas.length === 0} onClick={baixarLista}>
                 <Icone nome="documento" />
                 {T.baixar}
@@ -264,7 +264,7 @@ export function Reposicao({ contexto, usuarioId, versao }: { contexto: ContextoD
                   aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
                 />
               )}
-            </>
+            </span>
           }
         >
           <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo={T.buscar} exemplo={T.buscarExemplo} />
@@ -364,9 +364,9 @@ export function Reposicao({ contexto, usuarioId, versao }: { contexto: ContextoD
   );
 }
 
-function Numero({ icone, rotulo, valor, apoio, testid }: { icone: NomeDeIcone; rotulo: string; valor: string; apoio: string; testid: string }) {
+function Numero({ icone, rotulo, valor, apoio, explicacao, testid }: { icone: NomeDeIcone; rotulo: string; valor: string; apoio: string; explicacao?: string; testid: string }) {
   return (
-    <li className="rep-numero-cartao" data-testid={testid}>
+    <li className="rep-numero-cartao" data-testid={testid} title={explicacao}>
       <span className="rep-numero-cartao__rotulo">
         <Icone nome={icone} />
         {rotulo}

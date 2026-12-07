@@ -294,7 +294,7 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: 
                   )
                 }
               >
-                <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo={TE.painel.busca} exemplo={`${TE.painel.busca} (ex.: ${TE.painel.buscaExemplo})`} />
+                <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo={TE.painel.busca} exemplo={TE.painel.buscaPlaceholder} />
                 {minhas.length > 1 && <ChipDeFiltro rotulo={TE.painel.area} todosTexto={TE.painel.todas} opcoes={minhas} valor={area} aoMudar={setArea} />}
               </BarraDaLista>
               {buscaNoServidor && (

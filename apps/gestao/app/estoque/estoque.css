@@ -172,3 +172,9 @@
 .rep-pedido__itens li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--espaco-3); align-items: baseline; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .rep-pedido__total { font-size: 0.875rem; }
 .casca .rep-pedido .erp-botao { justify-self: start; display: inline-flex; align-items: center; gap: var(--espaco-2); }
+/* A busca do estoque acha também a etiqueta (BAC-002) e a da reposição, o fornecedor: o exemplo inteiro cabe. */
+@media (min-width: 40.0625rem) {
+  .est-tela .lp-busca input { width: 20rem; }
+}
+.rep-direita { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
+.casca .rep-direita .erp-botao { display: inline-flex; align-items: center; gap: var(--espaco-2); }
