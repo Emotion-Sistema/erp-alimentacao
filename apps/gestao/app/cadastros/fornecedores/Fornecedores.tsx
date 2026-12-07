@@ -1,9 +1,43 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Aviso, Botao, Cartao, Dado, FichaDeDados, ItemDeLista, Selo } from "@erp/interface";
-import { BotaoExemplos, Campo, Marcador } from "../../Campo";
+/**
+ * Tela "Fornecedores" na LISTA PADRÃO (decisão 0042, parte 11a; o exemplo é Produtos):
+ * - Visões: Todos, Ativos e Desativados, com a contagem já com a busca e o filtro.
+ * - Busca sem acento (nome, contato, e-mail e os números do CPF ou CNPJ) e o chip "Prazo de entrega".
+ * - Colunas: fornecedor (com o CPF ou CNPJ embaixo), contato, telefone (liga), e-mail, prazo, endereço, observação e a
+ *   situação. Os dados de contato e o documento só para quem gerencia cadastros: o servidor manda nulos para os outros
+ *   (ex.: cozinheira), e a tela nem mostra essas colunas.
+ * - "Novo fornecedor" e a linha abrem a gaveta (o formulário de antes, com a busca do CNPJ). "Ativo" continua no
+ *   formulário (desmarcar tira de uso; nada é apagado). Rotas e conferências de sempre: `/api/cadastros/fornecedores`.
+ * - No celular: cartões e o "+" flutuante. Colunas, visão e ordem ficam neste aparelho, por pessoa.
+ */
+import { useCallback, useEffect, useId, useState } from "react";
+import { Aviso, Botao, Cartao, Dado, FichaDeDados, Icone, Selo, SeloDeSituacao } from "@erp/interface";
+import { AjudaRecolhida, Campo, Marcador } from "../../Campo";
 import { chamar } from "../../chamar";
+import {
+  AbasDeVisoes,
+  achaNaBusca,
+  BarraDaLista,
+  BotaoColunas,
+  BotaoFlutuante,
+  BuscaDaLista,
+  CartaoQueAbre,
+  CartoesDaLista,
+  ChipDeFiltro,
+  EstadoDaLista,
+  NomeQueAbre,
+  ordenarLinhas,
+  TabelaPadrao,
+  TopoDaLista,
+  usarCelular,
+  usarPreferenciaDaLista,
+  validadorDePreferencias,
+  type ColunaDaLista,
+  type PreferenciasDaLista,
+} from "../../lista-padrao";
+import { AvisoComDesfazer, type AvisoRapido } from "../embalagens/AvisoComDesfazer";
+import { JanelaModal, usarPedirFechar } from "../JanelaModal";
 import { cnpjValido, digitarComMascara, mascararDocumento, mascararTelefone, soDigitos } from "../auxiliares";
 
 type Fornecedor = {
@@ -18,110 +52,217 @@ type Fornecedor = {
   endereco: string | null;
   ativo: boolean;
 };
-type Mensagem = { tipo: "sucesso" | "perigo"; texto: string } | null;
 
-export function Fornecedores({ podeGerenciar }: { podeGerenciar: boolean }) {
+let numeroDoAviso = 0;
+const ID_DA_LISTA = "lista-fornecedores";
+const VISOES = ["todos", "ativos", "desativados"] as const;
+type VisaoDeFornecedores = (typeof VISOES)[number];
+const NOME_DA_VISAO: Record<VisaoDeFornecedores, string> = { todos: "Todos", ativos: "Ativos", desativados: "Desativados" };
+const PADRAO: PreferenciasDaLista<VisaoDeFornecedores> = { visao: "todos", escondidas: ["email", "observacao"], ordem: null };
+const validar = validadorDePreferencias(VISOES, PADRAO);
+const naVisao = (f: Fornecedor, v: VisaoDeFornecedores) => v === "todos" || (v === "ativos" ? f.ativo : !f.ativo);
+const PRAZOS = [
+  { valor: "mesmo-dia", texto: "No mesmo dia", vale: (d: number | null) => d === 0 },
+  { valor: "ate-2", texto: "1 ou 2 dias", vale: (d: number | null) => d !== null && d >= 1 && d <= 2 },
+  { valor: "3-ou-mais", texto: "3 dias ou mais", vale: (d: number | null) => d !== null && d >= 3 },
+  { valor: "sem", texto: "Sem prazo informado", vale: (d: number | null) => d === null },
+];
+const textoDoPrazo = (d: number | null) => (d === null ? null : `${d} ${d === 1 ? "dia" : "dias"}`);
+
+export function Fornecedores({ podeGerenciar, usuarioId }: { podeGerenciar: boolean; usuarioId: number }) {
   const [lista, setLista] = useState<Fornecedor[] | null>(null);
-  const [mensagem, setMensagem] = useState<Mensagem>(null);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState<AvisoRapido | null>(null);
   /** "novo" = criação; número = id em edição. */
   const [editando, setEditando] = useState<"novo" | number | null>(null);
+  const [busca, setBusca] = useState("");
+  const [prazo, setPrazo] = useState("");
+  const [prefs, setPrefs] = usarPreferenciaDaLista(`fornecedores.${usuarioId}`, PADRAO, validar);
+  const celular = usarCelular();
 
   const carregar = useCallback(async () => {
     const r = await chamar<Fornecedor[]>("/api/cadastros/fornecedores");
-    if (r.ok && r.dados) setLista(r.dados);
-    else setMensagem({ tipo: "perigo", texto: r.mensagem });
+    if (r.ok && r.dados) {
+      setLista(r.dados);
+      setErro("");
+    } else setErro(r.mensagem);
   }, []);
   useEffect(() => {
     void carregar();
   }, [carregar]);
 
-  const emEdicao = typeof editando === "number" ? lista?.find((f) => f.id === editando) : undefined;
+  const todos = lista ?? [];
+  const emEdicao = typeof editando === "number" ? todos.find((f) => f.id === editando) : undefined;
+  const regraDoPrazo = PRAZOS.find((p) => p.valor === prazo);
+  const filtrados = todos.filter((f) => (!regraDoPrazo || regraDoPrazo.vale(f.prazoEntregaDias)) && achaNaBusca(busca, f.nome, f.contato, f.email, f.documento ? soDigitos(f.documento) : null, f.documento ? mascararDocumento(f.documento) : null));
+  const visao = prefs.visao;
+  const naAba = filtrados.filter((f) => naVisao(f, visao));
+  const abrir = podeGerenciar ? (f: Fornecedor) => setEditando(f.id) : undefined;
+  const naoInformado = <span className="lp-suave">Não informado</span>;
+
+  const telefone = (f: Fornecedor) => (f.telefone ? <a href={`tel:${soDigitos(f.telefone)}`}>{mascararTelefone(f.telefone)}</a> : naoInformado);
+  const email = (f: Fornecedor) => (f.email ? <a href={`mailto:${f.email}`}>{f.email}</a> : naoInformado);
+  const situacao = (f: Fornecedor) => <SeloDeSituacao situacao={f.ativo ? "ok" : "inativo"}>{f.ativo ? "Ativo" : "Desativado"}</SeloDeSituacao>;
+  const todasAsColunas: ColunaDaLista<Fornecedor>[] = [
+    {
+      id: "fornecedor",
+      titulo: "Fornecedor",
+      fixa: true,
+      celula: (f) => (
+        <NomeQueAbre
+          nome={f.nome}
+          rotulo={`Editar ${f.nome}`}
+          aoAbrir={abrir && (() => abrir(f))}
+          detalhe={f.documento ? <span data-testid="documento-do-fornecedor">{mascararDocumento(f.documento)}</span> : undefined}
+        />
+      ),
+      ordenar: (f) => f.nome,
+    },
+    ...(podeGerenciar
+      ? ([
+          { id: "contato", titulo: "Contato", celula: (f) => f.contato ?? naoInformado, ordenar: (f) => f.contato },
+          { id: "telefone", titulo: "Telefone", celula: telefone },
+          { id: "email", titulo: "E-mail", celula: email, ordenar: (f) => f.email },
+        ] satisfies ColunaDaLista<Fornecedor>[])
+      : []),
+    { id: "prazo", titulo: "Prazo de entrega", celula: (f) => <span className="lp-numero">{textoDoPrazo(f.prazoEntregaDias) ?? "—"}</span>, ordenar: (f) => f.prazoEntregaDias },
+    ...(podeGerenciar ? ([{ id: "endereco", titulo: "Endereço", celula: (f) => (f.endereco ? <span className="cad-texto-curto">{f.endereco}</span> : naoInformado), ordenar: (f) => f.endereco }] satisfies ColunaDaLista<Fornecedor>[]) : []),
+    { id: "observacao", titulo: "Observação", celula: (f) => (f.observacao ? <span className="cad-texto-curto">{f.observacao}</span> : <span className="lp-suave">—</span>) },
+    { id: "situacao", titulo: "Situação", celula: situacao, ordenar: (f) => (f.ativo ? 0 : 1) },
+  ];
+  const escondidas = new Set(prefs.escondidas);
+  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
+  const propsDaLinha = (f: Fornecedor) => ({ "data-testid": `fornecedor-${f.nome}`, className: f.ativo ? undefined : "lp-linha--desligada" });
+
+  const filtrando = !!(busca.trim() || prazo);
+  const vazio = !lista
+    ? null
+    : todos.length === 0
+      ? podeGerenciar
+        ? "Nenhum fornecedor cadastrado. Toque em Novo fornecedor para cadastrar de quem a casa compra."
+        : "Nenhum fornecedor cadastrado."
+      : linhas.length === 0
+        ? busca.trim()
+          ? `Nenhum fornecedor com "${busca.trim()}".`
+          : prazo
+            ? "Nenhum fornecedor com este prazo."
+            : "Nenhum fornecedor nesta visão."
+        : null;
+  const abrirNovo = () => setEditando("novo");
 
   return (
-    <>
-      <h1>Fornecedores</h1>
-      <BotaoExemplos />
-      <div aria-live="polite">{mensagem && <Aviso tipo={mensagem.tipo}>{mensagem.texto}</Aviso>}</div>
-      {podeGerenciar && editando === null && (
-        <p>
-          <Botao
-            onClick={() => {
-              setMensagem(null);
-              setEditando("novo");
-            }}
+    <div className="hor-tela lp-tela">
+      <TopoDaLista
+        titulo="Fornecedores"
+        intro="De quem a casa compra: contato, prazo de entrega e o CPF ou CNPJ. Os ingredientes e as embalagens apontam para cá."
+        acoes={
+          podeGerenciar && (
+            <Botao variante={editando !== null ? "secundario" : "primario"} onClick={abrirNovo}>
+              <Icone nome="mais" />
+              Novo fornecedor
+            </Botao>
+          )
+        }
+      />
+      {todos.length > 0 && (
+        <>
+          <BarraDaLista
+            direita={
+              !celular && (
+                <BotaoColunas
+                  colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
+                  aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
+                />
+              )
+            }
           >
-            Novo fornecedor
-          </Botao>
-        </p>
+            <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar fornecedor" exemplo="Buscar fornecedor (ex.: laticinios acha Laticínios)" />
+            <ChipDeFiltro rotulo="Prazo de entrega" todosTexto="Qualquer prazo" opcoes={PRAZOS.map(({ valor, texto }) => ({ valor, texto }))} valor={prazo} aoMudar={setPrazo} />
+          </BarraDaLista>
+          <AbasDeVisoes
+            rotulo="Visões dos fornecedores"
+            controla={ID_DA_LISTA}
+            atual={visao}
+            aoEscolher={(v) => setPrefs({ ...prefs, visao: v as VisaoDeFornecedores })}
+            visoes={VISOES.map((v) => ({ id: v, nome: NOME_DA_VISAO[v], contagem: filtrados.filter((f) => naVisao(f, v)).length }))}
+          />
+        </>
       )}
+      <EstadoDaLista
+        carregando={!lista && !erro}
+        erro={lista ? "" : erro}
+        textoCarregando="Carregando os fornecedores..."
+        aoTentarDeNovo={() => void carregar()}
+        vazio={vazio}
+        acao={
+          filtrando && (
+            <Botao
+              variante="secundario"
+              onClick={() => {
+                setBusca("");
+                setPrazo("");
+              }}
+            >
+              Limpar a busca e os filtros
+            </Botao>
+          )
+        }
+      >
+        {celular ? (
+          <CartoesDaLista
+            rotulo="Fornecedores"
+            id={ID_DA_LISTA}
+            linhas={linhas}
+            chave={(f) => f.id}
+            propsDaLinha={propsDaLinha}
+            cartao={(f) => (
+              <CartaoQueAbre
+                titulo={f.nome}
+                rotulo={`Editar ${f.nome}`}
+                aoAbrir={abrir && (() => abrir(f))}
+                lado={situacao(f)}
+                depois={podeGerenciar && f.telefone ? telefone(f) : undefined}
+              >
+                {podeGerenciar && f.contato && <span>{f.contato}</span>}
+                {f.prazoEntregaDias !== null && <span>Prazo de entrega: {textoDoPrazo(f.prazoEntregaDias)}</span>}
+              </CartaoQueAbre>
+            )}
+          />
+        ) : (
+          <div className="lp-lista">
+            <TabelaPadrao
+              rotulo="Fornecedores"
+              id={ID_DA_LISTA}
+              colunas={colunas}
+              linhas={linhas}
+              chave={(f) => f.id}
+              ordem={prefs.ordem}
+              aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })}
+              aoAbrir={abrir}
+              linhaAberta={typeof editando === "number" ? editando : null}
+              propsDaLinha={propsDaLinha}
+            />
+          </div>
+        )}
+      </EstadoDaLista>
+      {celular && podeGerenciar && editando === null && <BotaoFlutuante rotulo="Novo fornecedor" aoClicar={abrirNovo} />}
       {podeGerenciar && editando !== null && (editando === "novo" || emEdicao) && (
         <FormularioFornecedor
           key={editando === "novo" ? "novo" : emEdicao!.id}
           fornecedor={emEdicao}
           aoSalvar={async (texto) => {
-            await carregar();
-            setMensagem({ tipo: "sucesso", texto });
             setEditando(null);
+            setBusca("");
+            setPrazo("");
+            await carregar();
+            setAviso({ id: ++numeroDoAviso, texto });
           }}
           aoFechar={() => setEditando(null)}
         />
       )}
-      {!lista ? (
-        !mensagem && <p>Carregando...</p>
-      ) : lista.length === 0 ? (
-        <p>Nenhum fornecedor cadastrado.</p>
-      ) : (
-        <ul className="lista-simples" data-testid="lista-fornecedores" aria-label="Fornecedores">
-          {lista.map((f) => (
-            <li key={f.id} data-testid={`fornecedor-${f.nome}`}>
-              <ItemDeLista
-                titulo={f.nome}
-                ativo={f.ativo}
-                acoes={
-                  podeGerenciar && (
-                    <Botao
-                      variante="secundario"
-                      aria-label={`Editar ${f.nome}`}
-                      onClick={() => {
-                        setMensagem(null);
-                        setEditando(f.id);
-                      }}
-                    >
-                      Editar
-                    </Botao>
-                  )
-                }
-              >
-                {/* Quem só consulta (ex.: cozinheira) recebe estes campos nulos do servidor: não mostramos o Dado. */}
-                <FichaDeDados>
-                  <Dado rotulo="CPF/CNPJ" icone="documento" ocultarSeVazio={!podeGerenciar}>
-                    {f.documento ? mascararDocumento(f.documento) : null}
-                  </Dado>
-                  <Dado rotulo="Contato" icone="pessoa" ocultarSeVazio={!podeGerenciar}>
-                    {f.contato}
-                  </Dado>
-                  <Dado rotulo="Telefone" icone="telefone" ocultarSeVazio={!podeGerenciar}>
-                    {f.telefone ? <a href={`tel:${soDigitos(f.telefone)}`}>{mascararTelefone(f.telefone)}</a> : null}
-                  </Dado>
-                  <Dado rotulo="E-mail" icone="email" ocultarSeVazio={!podeGerenciar}>
-                    {f.email ? <a href={`mailto:${f.email}`}>{f.email}</a> : null}
-                  </Dado>
-                  <Dado rotulo="Prazo de entrega" icone="relogio">
-                    {f.prazoEntregaDias !== null ? `${f.prazoEntregaDias} ${f.prazoEntregaDias === 1 ? "dia" : "dias"}` : null}
-                  </Dado>
-                  <Dado rotulo="Endereço" icone="local" largo ocultarSeVazio={!podeGerenciar}>
-                    {f.endereco}
-                  </Dado>
-                  <Dado rotulo="Observação" largo ocultarSeVazio>
-                    {f.observacao}
-                  </Dado>
-                </FichaDeDados>
-              </ItemDeLista>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
+      <AvisoComDesfazer aviso={aviso} aoFechar={() => setAviso(null)} />
+    </div>
   );
 }
 
@@ -136,6 +277,19 @@ type DadosDoCnpj = {
   email: string | null;
 };
 
+function BotaoCancelar() {
+  const pedirFechar = usarPedirFechar();
+  return (
+    <Botao variante="secundario" onClick={pedirFechar}>
+      Cancelar
+    </Botao>
+  );
+}
+
+/**
+ * Gaveta do fornecedor (o formulário de antes): nome, CPF ou CNPJ com a busca dos dados do CNPJ, prazo, contato,
+ * telefone, e-mail, endereço, observação e, ao editar, "Ativo". Rodapé fixo com Cancelar e o Salvar (o botão forte).
+ */
 function FormularioFornecedor({
   fornecedor,
   aoSalvar,
@@ -161,6 +315,8 @@ function FormularioFornecedor({
   const [buscando, setBuscando] = useState(false);
   const [erroCnpj, setErroCnpj] = useState("");
   const [conflitos, setConflitos] = useState<string[] | null>(null);
+  const [sujo, setSujo] = useState(false);
+  const idDoForm = `${useId().replace(/:/g, "")}-form`;
 
   const digitosDoDocumento = soDigitos(documento);
   const podeBuscarCnpj = digitosDoDocumento.length === 14 && cnpjValido(digitosDoDocumento);
@@ -234,10 +390,39 @@ function FormularioFornecedor({
   }
 
   return (
-    <Cartao>
-      <h2>{fornecedor ? `Editar ${fornecedor.nome}` : "Novo fornecedor"}</h2>
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      <form onSubmit={enviar} noValidate>
+    <JanelaModal
+      titulo={fornecedor ? `Editar ${fornecedor.nome}` : "Novo fornecedor"}
+      className="lp-gaveta"
+      tituloVisivel={
+        <>
+          <span className="cad-gaveta__olho">{fornecedor ? "Editar fornecedor" : "Novo fornecedor"}</span>
+          {fornecedor && (
+            <span className="cad-gaveta__nome">
+              <span className="cad-gaveta__titulo">{fornecedor.nome}</span>
+              <span className="cad-gaveta__sub">{fornecedor.ativo ? "Ativo" : "Desativado"}</span>
+            </span>
+          )}
+        </>
+      }
+      rodape={
+        <>
+          <div className="lp-gaveta-erro" aria-live="polite">
+            {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+          </div>
+          <BotaoCancelar />
+          <Botao type="submit" form={idDoForm} disabled={enviando}>
+            <Icone nome="ok" />
+            {fornecedor ? "Salvar fornecedor" : "Criar fornecedor"}
+          </Botao>
+        </>
+      }
+      sujo={sujo}
+      aoMexer={() => setSujo(true)}
+      aoFechar={aoFechar}
+      data-testid="janela-fornecedor"
+    >
+      <AjudaRecolhida>
+      <form id={idDoForm} className="hor-form" onSubmit={enviar} noValidate>
         <div className="cadastros__form-linha">
           <Campo
             rotulo="Nome"
@@ -368,15 +553,8 @@ function FormularioFornecedor({
             onChange={(e) => setAtivo(e.target.checked)}
           />
         )}
-        <div className="cadastros__botoes">
-          <Botao type="submit" disabled={enviando}>
-            {fornecedor ? "Salvar fornecedor" : "Criar fornecedor"}
-          </Botao>
-          <Botao variante="secundario" onClick={aoFechar}>
-            {fornecedor ? "Fechar" : "Cancelar"}
-          </Botao>
-        </div>
       </form>
-    </Cartao>
+      </AjudaRecolhida>
+    </JanelaModal>
   );
 }
