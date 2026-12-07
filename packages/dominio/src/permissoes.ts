@@ -72,7 +72,7 @@ export const ACOES = [
   // Produção (telas da cozinha)
   "producao.ver",
   "producao.operar", // fila, iniciar, pronto
-  "producao.sensivel", // perda, ajuste, "acabou" (pede o código de novo na estação)
+  "producao.sensivel", // "acabou" e "voltou" de um produto (pede o código de novo na estação)
   // Estoque por área (decisão 0008, item 2)
   "estoque.cozinha",
   "estoque.salao", // bebidas do salão, cafeteria e potes de sorvete

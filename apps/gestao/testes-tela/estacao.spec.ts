@@ -114,11 +114,16 @@ test.describe("tablet da cozinha", () => {
     await entrar(page, "gerente");
     await page.goto("/funcionarios");
     const linha = page.getByTestId("linha-auxiliar.cozinha");
-    await expect(linha).toContainText("Bloqueado");
-    await linha.getByText("Gerenciar Teste auxiliar cozinha").click();
-    await linha.getByRole("button", { name: "Desbloquear código" }).click();
-    await expect(page.getByText("Código desbloqueado.")).toBeVisible();
-    await expect(page.getByTestId("linha-auxiliar.cozinha")).toContainText("Definido");
+    await expect(linha).toContainText("Código bloqueado");
+    // A gaveta da pessoa (decisão 0042, parte 9): aba Acesso.
+    await linha.getByRole("button", { name: "Abrir Teste auxiliar cozinha" }).click();
+    const gaveta = page.getByTestId("gaveta-da-pessoa");
+    await gaveta.getByRole("tab", { name: "Acesso" }).click();
+    await gaveta.getByRole("button", { name: "Desbloquear código" }).click();
+    await expect(gaveta.getByText("Código desbloqueado.")).toBeVisible();
+    await expect(gaveta.getByRole("tabpanel")).toContainText("Definido");
+    await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+    await expect(page.getByTestId("linha-auxiliar.cozinha")).not.toContainText("Código bloqueado");
 
     // Este aparelho vira a estação "Cozinha 3".
     await page.goto("/estacoes");

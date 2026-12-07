@@ -25,7 +25,8 @@
     "./alertas": "./src/central-de-alertas-comum.ts",
     "./busca": "./src/busca-geral-comum.ts",
     "./reposicao": "./src/reposicao-comum.ts",
-    "./configuracoes": "./src/configuracoes-comum.ts"
+    "./configuracoes": "./src/configuracoes-comum.ts",
+    "./tabela-de-cargos": "./src/tabela-de-cargos.ts"
   },
   "scripts": {
     "semente": "tsx src/semente-cli.ts",

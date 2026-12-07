@@ -1,0 +1,95 @@
+/* ==========================================================================================
+ * Funcionários e cargos (decisão 0042, parte 9). Imagens: cerebro/frentes/layout-gestao/funcionarios-v1.png e cargos-v1.png.
+ * Só o que é desta tela; o resto é da lista padrão (lista-padrao.css). Só variáveis do tema.
+ * ========================================================================================== */
+.fun-tela .hor-abas { display: grid; gap: var(--espaco-3); min-width: 0; }
+.fun-tela .hor-abas__painel { display: grid; gap: var(--espaco-3); min-width: 0; }
+.fun-tela .hor-abas__painel > * { min-width: 0; margin: 0; }
+.fun-suave { color: var(--cor-texto-suave); font-size: 0.8125rem; font-weight: 400; }
+.fun-nota { margin: 0; color: var(--cor-texto-suave); font-size: 0.8125rem; }
+
+/* Iniciais no lugar da foto (o cadastro não tem foto). */
+.fun-iniciais {
+  flex: none; display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+  background: var(--cor-superficie); color: var(--cor-texto-suave); font-weight: var(--peso-forte); font-size: 0.875rem; letter-spacing: 0.02em;
+}
+.fun-iniciais--grande { width: 52px; height: 52px; font-size: 1.0625rem; }
+
+/* Linha da lista */
+.fun-pessoa { display: flex; align-items: center; gap: var(--espaco-3); min-width: 0; }
+.fun-pessoa__texto { display: grid; gap: 1px; min-width: 0; }
+.fun-pessoa__nome {
+  padding: 0; border: 0; background: none; font: inherit; font-weight: var(--peso-forte); color: var(--cor-texto);
+  text-align: left; cursor: pointer; overflow-wrap: anywhere; min-height: 28px;
+}
+.fun-pessoa__nome:hover { text-decoration: underline; text-underline-offset: 3px; }
+.fun-pessoa__nome:focus-visible { outline: 0; box-shadow: var(--anel-foco); border-radius: 4px; }
+.fun-cargos-pilulas { display: flex; flex-wrap: wrap; gap: 4px; }
+.fun-cargo {
+  display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; background: var(--cor-superficie);
+  color: var(--cor-texto); font-size: 0.75rem; font-weight: var(--peso-forte); white-space: nowrap;
+}
+.fun-situacao { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.fun-acesso { display: grid; gap: 1px; font-variant-numeric: tabular-nums; }
+.fun-linha--desligada .fun-pessoa__nome, .fun-linha--desligada .fun-iniciais { opacity: 0.7; }
+
+/* Cartão do celular */
+.fun-cartao {
+  display: flex; align-items: flex-start; gap: var(--espaco-3); width: 100%; min-height: 88px; padding: var(--espaco-3);
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--raio-cartao, 16px);
+}
+.fun-cartao:focus-visible { outline: 0; box-shadow: var(--anel-foco); }
+.fun-cartao__texto { display: grid; gap: 6px; min-width: 0; justify-items: start; }
+.fun-cartao__nome { font-size: 0.9375rem; overflow-wrap: anywhere; }
+.fun-cartao__linha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
+
+/* Gaveta da pessoa */
+.fun-gaveta__olho { font-size: 0.8125rem; font-weight: 400; color: var(--cor-texto-suave); }
+.fun-gaveta__titulo { font-size: 1.25rem; line-height: 1.2; overflow-wrap: anywhere; }
+.fun-gaveta__heroi { display: flex; align-items: center; gap: var(--espaco-3); min-width: 0; }
+.fun-gaveta__nome { display: grid; gap: 4px; min-width: 0; justify-items: start; }
+.fun-gaveta__aviso:empty { display: none; }
+.fun-gaveta__aviso .erp-aviso { margin: 0 0 var(--espaco-2); }
+.fun-gaveta__secao { margin: var(--espaco-3) 0 var(--espaco-1); font-size: 0.9375rem; }
+.lp-gaveta-painel > .fun-gaveta__secao:first-child { margin-top: var(--espaco-1); }
+.fun-dados { display: grid; grid-template-columns: minmax(7rem, auto) minmax(0, 1fr); gap: var(--espaco-3) var(--espaco-4); margin: var(--espaco-2) 0; font-size: 0.9375rem; }
+.fun-dados dt { color: var(--cor-texto-suave); font-size: 0.875rem; }
+.fun-dados dd { margin: 0; overflow-wrap: anywhere; }
+.fun-lista-de-cargos { list-style: none; margin: 0; padding: 0; display: grid; }
+.fun-lista-de-cargos li { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-2); min-height: var(--alvo-controle); border-bottom: 1px solid var(--cor-linha); }
+.fun-dar { display: grid; gap: var(--espaco-2); justify-items: start; padding-top: var(--espaco-2); }
+.fun-dar > * { margin: 0; }
+.fun-dar > :not(.erp-botao) { justify-self: stretch; }
+.fun-linha-do-selo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); margin: 0; }
+/* O primeiro passo do desligar é claro, com a letra vermelha; o forte fica na confirmação. */
+.casca .janela__rodape .erp-botao.fun-desligar { color: var(--situacao-urgente-texto); }
+.fun-confirmar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--espaco-2); flex: 1 1 100%; }
+.fun-confirmar p { margin: 0; flex: 1 1 100%; font-weight: var(--peso-forte); }
+
+/* Aba Cargos: a tabela "Pode / Não pode" */
+.fun-permissoes__topo { display: grid; gap: var(--espaco-1); }
+.fun-permissoes__topo > * { margin: 0; }
+.fun-permissoes__topo h2 { font-size: 1.125rem; }
+.fun-pode { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.fun-permissoes__tabela .fun-pode { font-size: 0.75rem; }
+.fun-pode svg { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.fun-pode[data-pode="sim"] { color: var(--situacao-ok-texto); font-weight: var(--peso-forte); }
+.fun-permissoes__tabela th[data-cargo], .fun-permissoes__tabela td[data-cargo] { text-align: center; }
+/* Doze cargos cabem lado a lado em 1440: cabeçalho sem versalete, que quebra em duas linhas, e células justas. */
+.fun-permissoes__tabela thead th[data-cargo] { white-space: normal; vertical-align: bottom; padding: var(--espaco-2) 4px; text-transform: none; letter-spacing: 0; font-size: 0.75rem; line-height: 1.25; }
+.fun-permissoes__tabela td[data-cargo] { padding: 6px 4px; }
+.fun-permissoes__frase { text-align: left; font-weight: var(--peso-forte); font-size: 0.875rem; min-width: 13rem; }
+.fun-permissoes__tabela tbody th.fun-permissoes__frase { padding: 8px var(--espaco-2); border-bottom: 1px solid var(--cor-linha); text-transform: none; letter-spacing: 0; color: var(--cor-texto); white-space: normal; }
+.fun-permissoes__nota { display: block; font-size: 0.75rem; font-weight: 400; color: var(--cor-texto-suave); }
+.fun-permissoes__grupo th {
+  padding-top: var(--espaco-3); background: var(--cor-cartao); color: var(--cor-texto-suave);
+}
+/* A primeira coluna fica parada ao rolar para o lado. */
+.fun-permissoes__tabela tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--cor-cartao); }
+.fun-permissoes__tabela .fun-permissoes__grupo > th { position: sticky; left: 0; }
+.fun-permissoes__celular { display: grid; gap: var(--espaco-3); padding-bottom: var(--espaco-5); }
+.fun-permissoes__bloco { background: var(--cor-cartao); border-radius: var(--raio-cartao, 16px); box-shadow: var(--sombra-cartao, var(--sombra-1)); padding: var(--espaco-2) var(--espaco-3); }
+.fun-permissoes__bloco h3 { margin: var(--espaco-1) 0; font-size: 0.75rem; letter-spacing: 0.07em; text-transform: uppercase; color: var(--cor-texto-suave); }
+.fun-permissoes__bloco ul { list-style: none; margin: 0; padding: 0; }
+.fun-permissoes__bloco li { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); min-height: var(--alvo-controle); padding: 6px 0; border-top: 1px solid var(--cor-linha); }
+.fun-permissoes__bloco .fun-permissoes__frase { min-width: 0; font-weight: 400; }
