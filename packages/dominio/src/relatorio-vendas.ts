@@ -17,15 +17,18 @@ import { sql, type Banco } from "@erp/banco";
 import { ErroDeRegra } from "./erros";
 import { intervalosDoPainel, type IntervalosDoPainel } from "./painel-hoje";
 import { ticketMedio, type NumeroComparado } from "./painel-hoje-comum";
+import { pode } from "./permissoes";
 import {
   ACAO_DO_RELATORIO_DE_VENDAS,
   CANAIS_DO_RELATORIO,
+  DATA_MINIMA_DO_RELATORIO,
   DIAS_MAXIMOS_DO_RELATORIO,
   MAIS_VENDIDOS_NO_DETALHE,
   NOME_DO_CANAL_DO_RELATORIO,
   PERIODOS_DO_RELATORIO,
   acaoDoPeriodoDoRelatorio,
   diaCurto,
+  diaLongo,
   participacaoEmDecimos,
   periodosDoRelatorio,
   type CanalDoRelatorio,
@@ -59,6 +62,7 @@ const esquema = z
       return;
     }
     if (!d.de || !d.ate) return ctx.addIssue({ code: "custom", message: "Escolha a data inicial e a final." });
+    if (d.de < DATA_MINIMA_DO_RELATORIO) return ctx.addIssue({ code: "custom", message: `A data inicial não pode ser antes de ${diaLongo(DATA_MINIMA_DO_RELATORIO)}.` });
     if (d.de > d.ate) return ctx.addIssue({ code: "custom", message: "A data inicial vem antes da final." });
     const dias = (Date.parse(d.ate) - Date.parse(d.de)) / 86_400_000 + 1;
     if (dias > DIAS_MAXIMOS_DO_RELATORIO) ctx.addIssue({ code: "custom", message: `Período de no máximo ${DIAS_MAXIMOS_DO_RELATORIO} dias.` });
@@ -100,7 +104,7 @@ type Linha = { tipo: "total" | "balde" | "canal" | "produto"; serie: "atual" | "
  * gráfico (por hora num dia só; senão por dia), os canais e os produtos do período.
  * `ate` fecha os números; `ate_g` fecha o gráfico (em Hoje, o dia comparado inteiro).
  */
-async function somas(db: Banco, unidadeId: number, i: IntervalosDoPainel, porHora: boolean): Promise<Linha[]> {
+async function somas(db: Banco, unidadeId: number, i: IntervalosDoPainel, porHora: boolean, comProdutos: boolean): Promise<Linha[]> {
   const balde = porHora
     ? sql`extract(hour FROM v.enviada_em AT TIME ZONE ${i.fuso})::int`
     : sql`((v.enviada_em AT TIME ZONE ${i.fuso})::date - (v.de AT TIME ZONE ${i.fuso})::date)::int`;
@@ -120,9 +124,9 @@ async function somas(db: Banco, unidadeId: number, i: IntervalosDoPainel, porHor
     UNION ALL
     SELECT 'canal', n.serie, CASE WHEN n.canal = 'delivery' THEN 'delivery' ELSE n.tipo END, sum(n.valor)::text, count(DISTINCT n.pedido_id)::int, 0
     FROM n WHERE n.serie = 'atual' GROUP BY 2, 3
-    UNION ALL
+    ${comProdutos ? sql`UNION ALL
     SELECT 'produto', n.serie, n.produto_id::text, sum(n.valor)::text, 0, sum(n.quantidade)::int
-    FROM n WHERE n.serie = 'atual' GROUP BY 2, 3`.execute(db);
+    FROM n WHERE n.serie = 'atual' GROUP BY 2, 3` : sql``}`.execute(db);
   return r.rows;
 }
 
@@ -130,7 +134,7 @@ async function somas(db: Banco, unidadeId: number, i: IntervalosDoPainel, porHor
  * Monta o Relatório de vendas. `dados`: `{ periodo?, de?, ate? }` (o personalizado com as duas datas).
  * `opcoes.agora` só para testes (o instante de "agora"; sem ele, o relógio do banco).
  */
-export async function relatorioDeVendas(db: Banco, ator: Ator | null, dados: unknown = {}, opcoes: { agora?: Date } = {}): Promise<RelatorioDeVendas> {
+export async function relatorioDeVendas(db: Banco, ator: Ator | null, dados: unknown = {}, opcoes: { agora?: Date; tempoMaximoMs?: number } = {}): Promise<RelatorioDeVendas> {
   const quem = await exigir(db, ator, ACAO_DO_RELATORIO_DE_VENDAS, { tipo: "relatorio_vendas" });
   if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
   const unidadeId = quem.unidadeId;
@@ -140,7 +144,38 @@ export async function relatorioDeVendas(db: Banco, ator: Ator | null, dados: unk
   // Mês e Personalizado são faturamento: quem não tem é recusado (e fica na auditoria).
   if (acaoDoPeriodoDoRelatorio(periodo) !== ACAO_DO_RELATORIO_DE_VENDAS) await exigir(db, quem, acaoDoPeriodoDoRelatorio(periodo), { tipo: "relatorio_vendas" });
 
-  const agora = opcoes.agora ?? (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
+  // Quantidades (pedidos, tíquete, mais vendidos e pedidos por canal): a mesma regra da tela Hoje, só com
+  // `pedidos.ver_todos`. O financeiro vê o dinheiro, mas não a contagem dos pedidos.
+  const verPedidos = pode(quem.cargoAtivo, "pedidos.ver_todos");
+
+  // Só leitura, com tempo máximo: um período pesado não segura o banco (vira o aviso "tente um menor").
+  const tempo = Math.max(1, Math.floor(opcoes.tempoMaximoMs ?? TEMPO_MAXIMO_MS));
+  try {
+    return await db.transaction().execute(async (trx) => {
+      await sql`SET TRANSACTION READ ONLY`.execute(trx);
+      await sql.raw(`SET LOCAL statement_timeout = ${tempo}`).execute(trx);
+      return montar(trx, { unidadeId, cargoAtivo: quem.cargoAtivo }, periodo, d.data, verPedidos, opcoes.agora);
+    });
+  } catch (e) {
+    if ((e as { code?: string })?.code === "57014") throw new ErroDeRegra("dados_invalidos", "O período é grande demais para ler agora. Tente um período menor.");
+    throw e;
+  }
+}
+
+/** Tempo máximo das consultas do relatório (15 s). */
+const TEMPO_MAXIMO_MS = 15_000;
+
+async function montar(
+  db: Banco,
+  quem: { unidadeId: number; cargoAtivo: string | null },
+  periodo: PeriodoDoRelatorio,
+  pedido: { de?: string; ate?: string },
+  verPedidos: boolean,
+  agoraDoTeste: Date | undefined,
+): Promise<RelatorioDeVendas> {
+  const unidadeId = quem.unidadeId;
+  const d = { data: pedido };
+  const agora = agoraDoTeste ?? (await sql<{ agora: Date }>`SELECT now() AS agora`.execute(db)).rows[0]!.agora;
   let i: IntervalosDoPainel;
   let hoje: string;
   if (periodo === "personalizado") {
@@ -154,7 +189,7 @@ export async function relatorioDeVendas(db: Banco, ator: Ator | null, dados: unk
   }
 
   const porHora = i.dias === 1;
-  const linhas = await somas(db, unidadeId, i, porHora);
+  const linhas = await somas(db, unidadeId, i, porHora, verPedidos);
   const total = (serie: "atual" | "anterior") => linhas.find((x) => x.tipo === "total" && x.serie === serie)!;
   const a = total("atual");
   const b = total("anterior");
@@ -183,7 +218,14 @@ export async function relatorioDeVendas(db: Banco, ator: Ator | null, dados: unk
   const canais: LinhaDoCanal[] = CANAIS_DO_RELATORIO.filter((c) => doCanal.has(c)).map((c) => {
     const x = doCanal.get(c)!;
     const v = Number(x.centavos);
-    return { canal: c, nome: NOME_DO_CANAL_DO_RELATORIO[c], pedidos: x.pedidos, valorCentavos: v, participacaoDecimos: participacaoEmDecimos(v, vendasCentavos.atual), ticketCentavos: ticketMedio(v, x.pedidos) };
+    return {
+      canal: c,
+      nome: NOME_DO_CANAL_DO_RELATORIO[c],
+      pedidos: verPedidos ? x.pedidos : null,
+      valorCentavos: v,
+      participacaoDecimos: participacaoEmDecimos(v, vendasCentavos.atual),
+      ticketCentavos: verPedidos ? ticketMedio(v, x.pedidos) : null,
+    };
   });
 
   const produtos = linhas
@@ -215,10 +257,10 @@ export async function relatorioDeVendas(db: Banco, ator: Ator | null, dados: unk
     fuso: i.fuso,
     hoje,
     vendasCentavos,
-    pedidos,
-    ticketCentavos: { atual: ticketMedio(vendasCentavos.atual, pedidos.atual), anterior: ticketMedio(vendasCentavos.anterior, pedidos.anterior) },
+    pedidos: verPedidos ? pedidos : null,
+    ticketCentavos: verPedidos ? { atual: ticketMedio(vendasCentavos.atual, pedidos.atual), anterior: ticketMedio(vendasCentavos.anterior, pedidos.anterior) } : null,
     grafico: { tipo: porHora ? "hora" : "dia", pontos },
-    maisVendidos,
+    maisVendidos: verPedidos ? maisVendidos : null,
     canais,
   };
 }

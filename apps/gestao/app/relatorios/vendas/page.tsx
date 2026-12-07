@@ -23,22 +23,27 @@ export default async function PaginaRelatorioDeVendas({ searchParams }: { search
     Object.entries({ periodo: texto(sp.periodo), de: texto(sp.de), ate: texto(sp.ate) }).filter(([, v]) => v !== undefined),
   );
   const db = banco();
+  // Sem a ação da tela, ou quando nem o de hoje pôde ser lido (ex.: tempo máximo): a Casca mostra a recusa ou o
+  // aviso, sem erro 500 (a recusa do domínio já ficou na auditoria).
+  const soAviso = (texto: string) => (
+    <Casca ator={ator} app={app} exige="caixa.fechamentos_ver">
+      <Aviso texto={texto} />
+    </Casca>
+  );
   let erro: string | undefined;
   let r;
   try {
     r = await relatorioDeVendas(db, ator, pedido);
   } catch (e) {
     if (!(e instanceof ErroDeRegra)) throw e;
-    // Sem a ação da tela: a Casca mostra a recusa (a do domínio já ficou na auditoria).
-    if (!pode(ator.cargoAtivo, ACAO_DO_RELATORIO_DE_VENDAS) || Object.keys(pedido).length === 0) {
-      return (
-        <Casca ator={ator} app={app} exige="caixa.fechamentos_ver">
-          <Aviso texto={e.message} />
-        </Casca>
-      );
-    }
+    if (!pode(ator.cargoAtivo, ACAO_DO_RELATORIO_DE_VENDAS) || Object.keys(pedido).length === 0) return soAviso(e.message);
     erro = e.codigo === "sem_permissao" ? "Seu cargo não vê este período. Mostrando o de hoje." : `${e.message} Mostrando o de hoje.`;
-    r = await relatorioDeVendas(db, ator, {});
+    try {
+      r = await relatorioDeVendas(db, ator, {});
+    } catch (e2) {
+      if (!(e2 instanceof ErroDeRegra)) throw e2;
+      return soAviso(e2.message);
+    }
   }
   return (
     <Casca ator={ator} app={app} exige="caixa.fechamentos_ver">

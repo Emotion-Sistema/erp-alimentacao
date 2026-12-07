@@ -947,10 +947,15 @@ domínio; trocar de período é um link (o Next troca sem recarregar a página e
    | A tela (Hoje, Ontem e 7 dias) | `caixa.fechamentos_ver` (a mesma das vendas da tela Hoje) | sócios, administrador, gerente e financeiro |
    | Mês e Personalizado | `faturamento.ver` (como o Mês da tela Hoje) | sócios, administrador e financeiro |
    | Lucro bruto e margem por categoria | `custos.ver` **e** `faturamento.ver` (`podeVerLucroBruto`) | sócios, administrador e financeiro |
+   | Quantidades: pedidos, tíquete médio, mais vendidos e pedidos e tíquete por canal | `pedidos.ver_todos` (a mesma regra dos pedidos da tela Hoje) | sócios, administrador e gerente |
 
    O gerente tem `custos.ver` (custo do prato da área dele, RC-16), mas não `faturamento.ver`: a combinação das duas é a que
    deixa só ele de fora, sem mudar nenhuma permissão (o teste confere cargo por cargo). O botão do período que o cargo não
    pode nem aparece; pedido pelo endereço é recusado e a tela volta ao Hoje com o aviso.
+   **Quantidades (revisão):** o financeiro tem o dinheiro do dia (`caixa.fechamentos_ver`) mas não `pedidos.ver_todos`. Para
+   ele o servidor nem monta a contagem: pedidos, tíquete médio (que revela a contagem), mais vendidos (nem a consulta dos
+   produtos roda) e pedidos e tíquete por canal vêm `null`; ele vê as vendas, a linha e as vendas por canal só com o valor e
+   a participação. A tela esconde os números e o bloco.
    **Supervisor (hipótese reversível):** não vê valor em dinheiro (regra da tela Hoje), então **não abre a tela** (sem item
    no menu, recusado pelo endereço). Mostrar só quantidades (pedidos do salão e mais vendidos em unidades) seria uma tela
    a mais para ele; se o responsável quiser, entra sem regra nova. Caixa, atendente, cozinha, motoboy e contador: recusados.
@@ -961,9 +966,10 @@ domínio; trocar de período é um link (o Next troca sem recarregar a página e
    vendas ÷ pedidos, arredondado ao centavo.
 3. **Períodos e comparação:** Hoje (até agora, contra o mesmo dia da semana passada até a mesma hora), Ontem, 7 dias e Mês
    como na tela Hoje; **Personalizado** com dias inteiros, **até 366 dias**, a data final no máximo hoje, contra os mesmos
-   tantos dias logo antes. O dia é o da loja (`unidade.fuso_horario`). O período é validado com zod (período que não
-   existe, campo a mais, datas fora do personalizado, data que não existe, inicial depois da final, mais de 366 dias, final
-   depois de hoje: recusados). "Comparar com o período anterior" liga e desliga as variações e a linha tracejada.
+   tantos dias logo antes, **a partir de 01/01/2020** (antes disso não há venda no sistema; o ano 0000 derrubava a página).
+   O dia é o da loja (`unidade.fuso_horario`). O período é validado com zod (período que não existe, campo a mais, datas fora
+   do personalizado, data que não existe, antes de 01/01/2020, inicial depois da final, mais de 366 dias, final depois de
+   hoje: recusados). "Comparar com o período anterior" liga e desliga as variações e a linha tracejada.
 4. **O que a tela mostra** (como a imagem): Vendas, Pedidos e Tíquete médio com a variação em porcentagem com uma casa
    (décimos de ponto, inteiros: `variacaoEmDecimos`); a linha por hora (um dia) ou por dia, com a do período anterior
    tracejada; os **mais vendidos** em unidades (já sem as canceladas; o bloco mostra 5 e "Ver todos" abre os 20 primeiros);
@@ -971,13 +977,17 @@ domínio; trocar de período é um link (o Next troca sem recarregar a página e
    busca de pedidos (Histórico): **Mesa, Balcão, Retirada e Delivery**.
 5. **Tocar no número abre o detalhe** na gaveta (à direita; no celular, de baixo): o valor, o período, o que o número
    significa, o período anterior e a variação, a conta do tíquete e o valor por canal. "Baixar planilha" (o botão forte)
-   gera a planilha (.csv) do que está na tela; "Imprimir" usa a impressão do navegador (sem botões).
+   gera a planilha (.csv) do que está na tela, com os valores formatados só com inteiros (`centavosNaPlanilha`,
+   `decimosNaPlanilha`: divisão inteira e resto, sinal na frente); "Imprimir" usa a impressão do navegador (sem botões).
 6. **Menu:** item "Relatório de vendas" no grupo Relatórios do menu agrupado (`caixa.fechamentos_ver`) e no aplicativo
    Financeiro (`aplicativos.ts`, com `faturamento.ver` para o gerente não ganhar o aplicativo Financeiro; a página confere
    `caixa.fechamentos_ver`).
 7. **Desempenho:** a consulta usa o índice parcial da parte 2 (`pedido_rodada (enviada_em) WHERE estado = 'enviada'`); tudo
    (totais, linha, canais e produtos) sai de uma consulta só. Medido com 119 mil pedidos e 357 mil itens (mais que o dobro
-   do movimento esperado) num personalizado de 105 dias mais o anterior: 1,4 s. Por isso nenhum índice novo.
+   do movimento esperado) num personalizado de 105 dias mais o anterior: 1,4 s. Por isso nenhum índice novo. **Tempo
+   máximo (revisão):** a leitura roda numa transação só de leitura com `SET LOCAL statement_timeout = 15s`; se passar, a tela
+   diz "O período é grande demais para ler agora. Tente um período menor." (e mostra o de hoje), sem erro 500. A recusa e a
+   auditoria ficam fora dessa transação.
 8. **Dados fictícios:** o movimento de exemplo do `pnpm banco:semente` passou a ter **5 semanas** de vendas (hoje e os 34
    dias antes, balcão, retirada e delivery), com a mesma trava da parte 2; dia que já tem venda de exemplo não ganha outra.
 
@@ -1005,7 +1015,11 @@ domínio; trocar de período é um link (o Next troca sem recarregar a página e
   valor, participação, tíquete; a soma fecha com o total); mais vendidos sem as canceladas; linha por hora com as horas que
   não chegaram e por dia; **bate com a tela Hoje** (vendas, tíquete, pedidos, comparação e cada ponto da linha nos 4
   períodos); **fuso e meia-noite** (venda de 23h59 é de ontem às 00h30, 00h01 é de hoje, o personalizado usa o dia da loja,
-  23h50 de sábado ainda é sábado); **11 pedidos inválidos recusados** e 366 dias aceito; **permissão**: sócios, administrador e
+  23h50 de sábado ainda é sábado); **13 pedidos inválidos recusados** (inclusive o ano 0000 e antes de 01/01/2020, com a
+  mensagem clara) e 366 dias e 01/01/2020 aceitos; **o financeiro sem pedidos, tíquete, mais vendidos nem pedidos por canal**
+  (e os sócios, o administrador e o gerente com eles); **o tempo máximo** (outra conexão trava a tabela das rodadas, a leitura
+  passa do tempo e vira o aviso; depois funciona de novo e nada fica na conexão); a planilha com inteiros (negativos e o
+  maior inteiro seguro); **permissão**: sócios, administrador e
   financeiro com todos os períodos, gerente sem Mês e Personalizado (recusa na auditoria), supervisor, caixa, atendente e sem
   sessão recusados (na auditoria), o lucro bruto só para quem tem `custos.ver` e `faturamento.ver` (o gerente de fora) e
   nenhum campo de custo, margem ou lucro na resposta; as contas de porcentagem.
@@ -1015,7 +1029,8 @@ domínio; trocar de período é um link (o Next troca sem recarregar a página e
   rota nova).
 - Teste de tela novo `relatorio-vendas.spec.ts`: sócio investidor, sócio gerente e gerente (períodos de cada um, sem Lucro
   bruto; o gerente recusado no Mês e no Personalizado pelo endereço, com a recusa na auditoria), financeiro pelo aplicativo
-  Financeiro, supervisor e caixa recusados e sem o item; trocar o período, Comparar, o detalhe (o mesmo valor do número; Esc
+  Financeiro (só o número das vendas, sem o bloco dos mais vendidos e a tabela por canal sem pedidos e tíquete), supervisor
+  e caixa recusados e sem o item; o ano 0000 pelo endereço responde 200 com o aviso; trocar o período, Comparar, o detalhe (o mesmo valor do número; Esc
   fecha e o foco volta), a conta do tíquete, a planilha, o personalizado (datas conferidas, endereço com as duas datas),
   período inválido pelo endereço, o mesmo número da tela Hoje; celular (uma coluna, sem estouro, 48 px); Custos do estoque
   (pílulas, número com detalhe, personalizado), Consumo dos funcionários (pílulas, outro mês) e Faturamento (o caminho para

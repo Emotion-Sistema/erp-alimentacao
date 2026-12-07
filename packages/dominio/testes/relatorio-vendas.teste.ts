@@ -13,6 +13,8 @@ import { sql, type Banco } from "@erp/banco";
 import {
   ErroDeRegra,
   PERMISSOES,
+  centavosNaPlanilha,
+  decimosNaPlanilha,
   CARGOS,
   painelDeHoje,
   participacaoEmDecimos,
@@ -161,7 +163,7 @@ describe("somas, canais e mais vendidos", () => {
     expect(r.vendasCentavos).toEqual({ atual: 5780 + 1650 + 1800 + 2990, anterior: 4000 });
     expect(r.pedidos).toEqual({ atual: 4, anterior: 1 });
     expect(r.ticketCentavos).toEqual({ atual: Math.round(12220 / 4), anterior: 4000 });
-    for (const v of [r.vendasCentavos.atual, r.ticketCentavos.atual, ...r.canais.map((c) => c.valorCentavos)]) expect(Number.isInteger(v)).toBe(true);
+    for (const v of [r.vendasCentavos.atual, r.ticketCentavos!.atual, ...r.canais.map((c) => c.valorCentavos)]) expect(Number.isInteger(v)).toBe(true);
   });
 
   it("vendas por canal: pedidos, valor, participação em décimos de ponto e tíquete", async () => {
@@ -174,18 +176,18 @@ describe("somas, canais e mais vendidos", () => {
     ]);
     // A soma dos canais fecha com o total.
     expect(r.canais.reduce((t, c) => t + c.valorCentavos, 0)).toBe(r.vendasCentavos.atual);
-    expect(r.canais.reduce((t, c) => t + c.pedidos, 0)).toBe(r.pedidos.atual);
+    expect(r.canais.reduce((t, c) => t + c.pedidos!, 0)).toBe(r.pedidos!.atual);
   });
 
   it("mais vendidos: unidades sem as canceladas, do maior para o menor", async () => {
     const r = await relatorioDeVendas(db, na(dono, u), {}, { agora: SABADO_13H });
-    expect(r.maisVendidos.map((p) => [p.produtoId, p.quantidade, p.valorCentavos])).toEqual([
+    expect(r.maisVendidos!.map((p) => [p.produtoId, p.quantidade, p.valorCentavos])).toEqual([
       [cafe, 4, 600 + 1800],
       [lanche, 3, 5180 + 2990],
       [pao, 3, 1650],
     ]);
-    expect(r.maisVendidos[0]!.nome).toContain("Café");
-    expect(r.maisVendidos[0]!.categoria).toContain("Relatório");
+    expect(r.maisVendidos![0]!.nome).toContain("Café");
+    expect(r.maisVendidos![0]!.categoria).toContain("Relatório");
   });
 
   it("linha por hora em Hoje: as horas que ainda não chegaram só com a semana passada", async () => {
@@ -234,7 +236,7 @@ describe("somas, canais e mais vendidos", () => {
       const h = await painelDeHoje(db, na(dono, u), periodo === "hoje" ? {} : { periodo }, { agora: SABADO_13H });
       expect(r.vendasCentavos, periodo).toEqual(h.vendas!.totalCentavos);
       expect(r.ticketCentavos, periodo).toEqual(h.vendas!.ticketMedioCentavos);
-      expect({ atual: r.pedidos.atual, anterior: r.pedidos.anterior }, periodo).toEqual({ atual: h.pedidos!.atual, anterior: h.pedidos!.anterior });
+      expect({ atual: r.pedidos!.atual, anterior: r.pedidos!.anterior }, periodo).toEqual({ atual: h.pedidos!.atual, anterior: h.pedidos!.anterior });
       expect(r.comparacao, periodo).toBe(h.comparacao);
       // A mesma linha do gráfico, ponto a ponto.
       expect(r.grafico.pontos.map((x) => [x.atual, x.anterior]), periodo).toEqual(h.grafico!.barras.map((x) => [x.atual, x.anterior]));
@@ -294,6 +296,8 @@ describe("período inválido é recusado no servidor", () => {
     ["inicial depois da final", { periodo: "personalizado", de: "2026-11-10", ate: "2026-11-01" }],
     ["mais de 366 dias", { periodo: "personalizado", de: "2025-11-01", ate: "2026-11-02" }],
     ["final depois de hoje", { periodo: "personalizado", de: "2026-11-10", ate: "2026-11-15" }],
+    ["ano zero (antes derrubava a página)", { periodo: "personalizado", de: "0000-01-01", ate: "0000-12-31" }],
+    ["antes da data mínima", { periodo: "personalizado", de: "2019-12-31", ate: "2020-01-05" }],
     ["não é objeto", "hoje"],
   ];
   for (const [caso, dados] of casos)
@@ -301,6 +305,13 @@ describe("período inválido é recusado no servidor", () => {
       const e = await erroDe(relatorioDeVendas(db, dono, dados, { agora: SABADO_13H }));
       expect(e.codigo).toBe("dados_invalidos");
     });
+
+  it("a data mínima tem mensagem clara e 01/01/2020 passa", async () => {
+    const e = await erroDe(relatorioDeVendas(db, dono, { periodo: "personalizado", de: "0000-01-01", ate: "0000-01-02" }, { agora: SABADO_13H }));
+    expect(e.message).toBe("A data inicial não pode ser antes de 01/01/2020.");
+    const r = await relatorioDeVendas(db, dono, { periodo: "personalizado", de: "2020-01-01", ate: "2020-01-31" }, { agora: SABADO_13H });
+    expect(r.anteriorDe).toBe("2019-12-01");
+  });
 
   it("366 dias é o limite e passa", async () => {
     const r = await relatorioDeVendas(db, dono, { periodo: "personalizado", de: "2025-11-14", ate: "2026-11-14" }, { agora: SABADO_13H });
@@ -364,6 +375,79 @@ describe("permissão por bloco e por cargo (decisões 0041 e 0042)", () => {
   });
 });
 
+describe("quantidades só com pedidos.ver_todos (a regra da tela Hoje)", () => {
+  let u: number;
+  beforeAll(async () => {
+    u = await loja();
+    await venda(u, "2026-11-14T14:00:00Z", [{ produto: lanche, centavos: 2590, qtd: 2 }], { tipo: "mesa" });
+    await venda(u, "2026-11-14T15:00:00Z", [{ produto: cafe, centavos: 600 }], { tipo: "delivery" });
+  });
+
+  it("o financeiro vê o dinheiro, sem pedidos, tíquete, mais vendidos nem pedidos por canal", async () => {
+    expect(PERMISSOES.financeiro).toContain("caixa.fechamentos_ver");
+    expect(PERMISSOES.financeiro).not.toContain("pedidos.ver_todos");
+    const r = await relatorioDeVendas(db, na(financeiro, u), { periodo: "personalizado", de: "2026-11-14", ate: "2026-11-14" }, { agora: SABADO_13H });
+    expect(r.vendasCentavos.atual).toBe(5180 + 600);
+    expect(r.pedidos).toBeNull();
+    expect(r.ticketCentavos).toBeNull();
+    expect(r.maisVendidos).toBeNull();
+    expect(r.canais).toEqual([
+      { canal: "mesa", nome: "Mesa", pedidos: null, valorCentavos: 5180, participacaoDecimos: 896, ticketCentavos: null },
+      { canal: "delivery", nome: "Delivery", pedidos: null, valorCentavos: 600, participacaoDecimos: 104, ticketCentavos: null },
+    ]);
+    // Nada de quantidade escondido em outro lugar da resposta (nem o nome dos produtos).
+    expect(JSON.stringify(r)).not.toMatch(/Café|X-Salada/);
+  });
+
+  it("os sócios, o administrador e o gerente veem as quantidades", async () => {
+    for (const a of [dono, socioGerente, admin, gerente]) {
+      const r = await relatorioDeVendas(db, na(a, u), {}, { agora: SABADO_13H });
+      expect(r.pedidos, a.cargoAtivo!).toEqual({ atual: 2, anterior: 0 });
+      expect(r.ticketCentavos!.atual).toBe(Math.round(5780 / 2));
+      expect(r.maisVendidos!.length).toBe(2);
+      expect(r.canais.every((c) => c.pedidos !== null && c.ticketCentavos !== null)).toBe(true);
+    }
+  });
+});
+
+describe("tempo máximo da consulta", () => {
+  it("consulta que passa do tempo vira o aviso de período grande (sem erro 500) e nada fica preso", async () => {
+    const u = await loja();
+    await venda(u, "2026-11-14T14:00:00Z", [{ centavos: 1000 }]);
+    // Outra conexão segura a tabela das rodadas: a leitura do relatório espera e o tempo máximo a cancela.
+    const outro = bancoDeTeste();
+    try {
+      let soltar!: () => void;
+      const solto = new Promise<void>((ok) => (soltar = ok));
+      let travou!: () => void;
+      const travada = new Promise<void>((ok) => (travou = ok));
+      const trava = outro.transaction().execute(async (trx) => {
+        await sql`LOCK TABLE pedido_rodada IN ACCESS EXCLUSIVE MODE`.execute(trx);
+        travou();
+        await solto;
+      });
+      await travada;
+      const e = await erroDe(relatorioDeVendas(db, na(dono, u), {}, { agora: SABADO_13H, tempoMaximoMs: 300 }));
+      expect(e.codigo).toBe("dados_invalidos");
+      expect(e.message).toBe("O período é grande demais para ler agora. Tente um período menor.");
+      soltar();
+      await trava;
+    } finally {
+      await outro.destroy();
+    }
+    // Depois, a mesma leitura funciona (a transação só de leitura não deixou nada preso).
+    const r = await relatorioDeVendas(db, na(dono, u), {}, { agora: SABADO_13H });
+    expect(r.vendasCentavos.atual).toBe(1000);
+  });
+
+  it("o tempo máximo vale só dentro da leitura: não fica nas conexões depois", async () => {
+    await relatorioDeVendas(db, dono, {}, { agora: SABADO_13H, tempoMaximoMs: 5000 });
+    // Várias ao mesmo tempo: passa por mais de uma conexão do grupo.
+    const t = await Promise.all(Array.from({ length: 5 }, () => sql<{ t: string }>`SELECT current_setting('statement_timeout') AS t, pg_sleep(0.05)`.execute(db)));
+    for (const x of t) expect(x.rows[0]!.t).toBe("0");
+  });
+});
+
 describe("contas pequenas da tela", () => {
   it("variação e participação em décimos de ponto, sem float no resultado", () => {
     expect(variacaoEmDecimos({ atual: 3037925, anterior: 2860565 })).toBe(62);
@@ -376,5 +460,18 @@ describe("contas pequenas da tela", () => {
     expect(textoDecimos(62, true)).toBe("+6,2%");
     expect(textoDecimos(-13, true)).toBe("−1,3%");
     expect(textoDecimos(1000)).toBe("100,0%");
+  });
+
+  it("planilha: centavos e décimos com divisão inteira, negativos com o sinal na frente", () => {
+    expect(centavosNaPlanilha(1250)).toBe("12,50");
+    expect(centavosNaPlanilha(5)).toBe("0,05");
+    expect(centavosNaPlanilha(0)).toBe("0,00");
+    expect(centavosNaPlanilha(-5)).toBe("-0,05");
+    expect(centavosNaPlanilha(-123456)).toBe("-1234,56");
+    // Valor que dá errado com (c / 100).toFixed(2) não existe aqui; o maior inteiro seguro também sai certo.
+    expect(centavosNaPlanilha(Number.MAX_SAFE_INTEGER)).toBe("90071992547409,91");
+    expect(decimosNaPlanilha(395)).toBe("39,5");
+    expect(decimosNaPlanilha(-13)).toBe("-1,3");
+    expect(decimosNaPlanilha(-3)).toBe("-0,3");
   });
 });

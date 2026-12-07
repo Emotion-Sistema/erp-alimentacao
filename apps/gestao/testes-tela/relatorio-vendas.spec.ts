@@ -84,6 +84,23 @@ test("financeiro: acha o relatório no aplicativo Financeiro e vê todos os per�
   await expect(page.getByTestId("relatorio-vendas")).toBeVisible();
   expect(await periodos(page)).toEqual(["Hoje", "Ontem", "7 dias", "Mês", "Personalizado"]);
   await expect(page.getByRole("navigation", { name: "Menu" }).getByRole("link", { name: "Relatório de vendas" }).first()).toBeAttached();
+  // Quantidades seguem a regra da tela Hoje (pedidos.ver_todos): o financeiro vê o dinheiro, não a contagem.
+  await expect(page.getByTestId("numero-vendas")).toHaveText(/^R\$ [\d.]+,\d{2}$/);
+  await expect(page.locator(".pn-numero")).toHaveCount(1);
+  await expect(page.getByTestId("numero-pedidos")).toHaveCount(0);
+  await expect(page.getByTestId("numero-ticket")).toHaveCount(0);
+  await expect(page.getByTestId("bloco-mais-vendidos")).toHaveCount(0);
+  const canais = page.getByTestId("tabela-canais");
+  await expect(canais).toContainText("Balcão");
+  expect(await canais.locator("thead th").allTextContents()).toEqual(["Canal", "Vendas", "Participação"]);
+  // A linha do gráfico ocupa a largura toda (sem o bloco ao lado).
+  const linha = await page.getByTestId("bloco-linha").boundingBox();
+  const canal = await page.getByTestId("bloco-canais").boundingBox();
+  expect(Math.round(linha!.width)).toBe(Math.round(canal!.width));
+  // O detalhe das vendas não mostra pedidos por canal (só o valor).
+  await page.locator('.pn-numero[data-numero="vendas"] button').click();
+  await expect(page.getByTestId("detalhe")).toContainText("Por canal");
+  await expect(page.getByTestId("detalhe")).not.toContainText("Como é calculado");
 });
 
 for (const cargo of ["supervisor", "caixa"] as const)
@@ -160,6 +177,10 @@ test("trocar o período, personalizado, comparação, detalhe, planilha e o mesm
   // Período inválido pelo endereço: o servidor recusa e mostra o de hoje.
   await page.goto(`${TELA}?periodo=personalizado&de=2024-01-01&ate=2026-11-16`);
   await expect(page.getByText(/Período de no máximo 366 dias\. Mostrando o de hoje\./)).toBeVisible();
+  // Ano zero (antes derrubava a página com erro 500): a data mínima avisa.
+  const resposta = await page.goto(`${TELA}?periodo=personalizado&de=0000-01-01&ate=0000-12-31`);
+  expect(resposta?.status()).toBe(200);
+  await expect(page.getByText("A data inicial não pode ser antes de 01/01/2020. Mostrando o de hoje.")).toBeVisible();
   await page.goto(`${TELA}?periodo=semana`);
   await expect(page.getByText(/Período inválido\. Mostrando o de hoje\./)).toBeVisible();
 });

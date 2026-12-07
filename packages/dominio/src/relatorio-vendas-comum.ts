@@ -25,6 +25,9 @@ export const NOME_DO_PERIODO_DO_RELATORIO: Readonly<Record<PeriodoDoRelatorio, s
   personalizado: "Personalizado",
 };
 
+/** O período personalizado não começa antes desta data (antes dela não há venda no sistema). */
+export const DATA_MINIMA_DO_RELATORIO = "2020-01-01";
+
 /** O período personalizado tem no máximo este número de dias (um ano, com o dia 29 de fevereiro). */
 export const DIAS_MAXIMOS_DO_RELATORIO = 366;
 
@@ -69,11 +72,13 @@ export type PontoDoRelatorio = { rotulo: string; atual: number | null; anterior:
 export type LinhaDoCanal = {
   canal: CanalDoRelatorio;
   nome: string;
-  pedidos: number;
+  /** Nulo para quem não tem `pedidos.ver_todos` (a regra das quantidades da tela Hoje). */
+  pedidos: number | null;
   valorCentavos: number;
   /** Participação nas vendas, em décimos de ponto (395 = 39,5%). */
   participacaoDecimos: number;
-  ticketCentavos: number;
+  /** Nulo junto com `pedidos`. */
+  ticketCentavos: number | null;
 };
 
 export type MaisVendido = { produtoId: number; nome: string; categoria: string; quantidade: number; valorCentavos: number };
@@ -95,12 +100,16 @@ export type RelatorioDeVendas = {
   /** Hoje no fuso da loja (AAAA-MM-DD): o limite do período personalizado. */
   hoje: string;
   vendasCentavos: NumeroComparado;
-  pedidos: NumeroComparado;
-  ticketCentavos: NumeroComparado;
+  /**
+   * Pedidos e tíquete médio (que revela a quantidade de pedidos): só com `pedidos.ver_todos`, como na tela Hoje.
+   * Nulos para quem vê o dinheiro sem ver os pedidos (o financeiro).
+   */
+  pedidos: NumeroComparado | null;
+  ticketCentavos: NumeroComparado | null;
   /** Linha por hora (um dia só) ou por dia, em centavos. */
   grafico: { tipo: "hora" | "dia"; pontos: PontoDoRelatorio[] };
-  /** Os mais vendidos (em unidades), do maior para o menor; até MAIS_VENDIDOS_NO_DETALHE. */
-  maisVendidos: MaisVendido[];
+  /** Os mais vendidos (em unidades), do maior para o menor; até MAIS_VENDIDOS_NO_DETALHE. Nulo sem `pedidos.ver_todos`. */
+  maisVendidos: MaisVendido[] | null;
   /** Vendas por canal, só os canais com venda, na ordem do catálogo. */
   canais: LinhaDoCanal[];
 };
@@ -117,6 +126,18 @@ export function variacaoEmDecimos(n: NumeroComparado): number | null {
 export function participacaoEmDecimos(parte: number, total: number): number {
   return total > 0 ? Math.round((parte * 1000) / total) : 0;
 }
+
+/**
+ * Uma célula da planilha (o Excel brasileiro lê como número), só com inteiros: centavos viram "12,50" e décimos de
+ * ponto viram "39,5"; o sinal vai na frente quando é negativo ("-0,05"). Nada de divisão com vírgula flutuante.
+ */
+function inteiroNaPlanilha(n: number, casas: 1 | 2): string {
+  const base = casas === 2 ? 100 : 10;
+  const a = Math.abs(Math.trunc(n));
+  return `${n < 0 ? "-" : ""}${Math.trunc(a / base)},${String(a % base).padStart(casas, "0")}`;
+}
+export const centavosNaPlanilha = (centavos: number) => inteiroNaPlanilha(centavos, 2);
+export const decimosNaPlanilha = (decimos: number) => inteiroNaPlanilha(decimos, 1);
 
 /** "39,5%"; com sinal: "+6,2%" e "−1,3%". */
 export function textoDecimos(decimos: number, comSinal = false): string {

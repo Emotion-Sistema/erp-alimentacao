@@ -11,9 +11,13 @@ import { Aviso, Botao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
 import { linhasParaCsv } from "@erp/dominio/importar";
 import {
+  centavosNaPlanilha as reaisNaPlanilha,
+  decimosNaPlanilha,
+  DATA_MINIMA_DO_RELATORIO,
   DIAS_MAXIMOS_DO_RELATORIO,
   MAIS_VENDIDOS_NO_BLOCO,
   NOME_DO_PERIODO_DO_RELATORIO,
+  diaLongo,
   enderecoDoRelatorio,
   textoDecimos,
   textoDoIntervalo,
@@ -46,9 +50,7 @@ function variacao(n: NumeroComparado): Variacao {
   return { texto: textoDecimos(d, true), bom: d >= 0 };
 }
 
-/** Uma célula da planilha: centavos viram "12,50" (o Excel brasileiro lê como número). */
-const reaisNaPlanilha = (c: number) => (c / 100).toFixed(2).replace(".", ",");
-const decimosNaPlanilha = (d: number) => (d / 10).toFixed(1).replace(".", ",");
+
 
 export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?: string }) {
   const router = useRouter();
@@ -62,7 +64,10 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
   const intervaloAnterior = textoDoIntervalo(r.anteriorDe, r.anteriorAte);
   const nomeAnterior = r.comparacao.charAt(0).toUpperCase() + r.comparacao.slice(1);
   const valorDe = (m: Metrica, v: number) => (m === "pedidos" ? numero(v) : reais(v));
-  const comparado: Record<Metrica, NumeroComparado> = { vendas: r.vendasCentavos, pedidos: r.pedidos, ticket: r.ticketCentavos };
+  // Pedidos e tíquete só chegam para quem vê os pedidos (a regra da tela Hoje); sem eles, só o dinheiro.
+  const comparado: Record<Metrica, NumeroComparado | null> = { vendas: r.vendasCentavos, pedidos: r.pedidos, ticket: r.ticketCentavos };
+  const metricas = (["vendas", "pedidos", "ticket"] as const).filter((m) => comparado[m] !== null);
+  const verPedidos = r.pedidos !== null;
   const doCanal = (m: Metrica, c: RelatorioDeVendas["canais"][number]) => (m === "vendas" ? c.valorCentavos : m === "pedidos" ? c.pedidos : c.ticketCentavos);
   const titulo = r.grafico.tipo === "hora" ? "Vendas por hora" : "Vendas por dia";
 
@@ -73,8 +78,8 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
       ...(comparar ? [["Período anterior", intervaloAnterior]] : []),
       [],
       ["Indicador", "Este período", ...(comparar ? ["Período anterior", "Variação (%)"] : [])],
-      ...(["vendas", "pedidos", "ticket"] as const).map((m) => {
-        const n = comparado[m];
+      ...metricas.map((m) => {
+        const n = comparado[m]!;
         const v = (x: number) => (m === "pedidos" ? String(x) : reaisNaPlanilha(x));
         const d = variacaoEmDecimos(n);
         return [m === "pedidos" ? "Pedidos" : `${NOME_DA_METRICA[m]} (R$)`, v(n.atual), ...(comparar ? [v(n.anterior), d === null ? "sem base" : decimosNaPlanilha(d)] : [])];
@@ -82,19 +87,26 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
       [],
       [r.grafico.tipo === "hora" ? "Hora" : "Dia", "Vendas (R$)", ...(comparar ? ["Período anterior (R$)"] : [])],
       ...r.grafico.pontos.map((p) => [p.rotulo, p.atual === null ? "" : reaisNaPlanilha(p.atual), ...(comparar ? [reaisNaPlanilha(p.anterior)] : [])]),
+      ...(r.maisVendidos
+        ? [[], ["Mais vendidos", "Categoria", "Unidades", "Vendas (R$)"], ...r.maisVendidos.map((p) => [p.nome, p.categoria, String(p.quantidade), reaisNaPlanilha(p.valorCentavos)])]
+        : []),
       [],
-      ["Mais vendidos", "Categoria", "Unidades", "Vendas (R$)"],
-      ...r.maisVendidos.map((p) => [p.nome, p.categoria, String(p.quantidade), reaisNaPlanilha(p.valorCentavos)]),
-      [],
-      ["Canal", "Pedidos", "Vendas (R$)", "Participação (%)", "Tíquete médio (R$)"],
-      ...r.canais.map((c) => [c.nome, String(c.pedidos), reaisNaPlanilha(c.valorCentavos), decimosNaPlanilha(c.participacaoDecimos), reaisNaPlanilha(c.ticketCentavos)]),
-      ["Total", String(r.pedidos.atual), reaisNaPlanilha(r.vendasCentavos.atual), r.canais.length ? "100,0" : "0,0", reaisNaPlanilha(r.ticketCentavos.atual)],
+      verPedidos ? ["Canal", "Pedidos", "Vendas (R$)", "Participação (%)", "Tíquete médio (R$)"] : ["Canal", "Vendas (R$)", "Participação (%)"],
+      ...r.canais.map((c) =>
+        verPedidos
+          ? [c.nome, String(c.pedidos), reaisNaPlanilha(c.valorCentavos), decimosNaPlanilha(c.participacaoDecimos), reaisNaPlanilha(c.ticketCentavos!)]
+          : [c.nome, reaisNaPlanilha(c.valorCentavos), decimosNaPlanilha(c.participacaoDecimos)],
+      ),
+      verPedidos
+        ? ["Total", String(r.pedidos!.atual), reaisNaPlanilha(r.vendasCentavos.atual), r.canais.length ? "100,0" : "0,0", reaisNaPlanilha(r.ticketCentavos!.atual)]
+        : ["Total", reaisNaPlanilha(r.vendasCentavos.atual), r.canais.length ? "100,0" : "0,0"],
     ];
     baixarArquivo(`vendas-${r.de}-a-${r.ate}.csv`, linhasParaCsv(linhas));
   };
 
   const verPersonalizado = () => {
     if (!de || !ate) return setErroDoPeriodo("Escolha a data inicial e a final.");
+    if (de < DATA_MINIMA_DO_RELATORIO) return setErroDoPeriodo(`A data inicial não pode ser antes de ${diaLongo(DATA_MINIMA_DO_RELATORIO)}.`);
     if (de > ate) return setErroDoPeriodo("A data inicial vem antes da final.");
     if (ate > r.hoje) return setErroDoPeriodo("A data final não pode passar de hoje.");
     setErroDoPeriodo("");
@@ -102,7 +114,9 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
     router.push(enderecoDoRelatorio("personalizado", { de, ate }));
   };
 
-  const metrica = detalhe === "vendas" || detalhe === "pedidos" || detalhe === "ticket" ? detalhe : null;
+  const aberta = detalhe === "vendas" || detalhe === "pedidos" || detalhe === "ticket" ? detalhe : null;
+  const metrica = aberta && comparado[aberta] ? aberta : null;
+  const numeroAberto = metrica ? comparado[metrica]! : null;
 
   return (
     <div className="hor-tela pn" data-testid="relatorio-vendas" data-periodo={r.periodo}>
@@ -142,14 +156,14 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
 
       <NumerosDoPainel rotulo="Números do período">
-        {(["vendas", "pedidos", "ticket"] as const).map((m) => (
+        {metricas.map((m) => (
           <NumeroDoPainel
             key={m}
             id={m}
             rotulo={NOME_DA_METRICA[m]}
             icone={m === "vendas" ? "dinheiro" : m === "pedidos" ? "recibo" : "moeda"}
-            valor={valorDe(m, comparado[m].atual)}
-            variacao={comparar ? variacao(comparado[m]) : null}
+            valor={valorDe(m, comparado[m]!.atual)}
+            variacao={comparar ? variacao(comparado[m]!) : null}
             comparacao={`vs. ${r.comparacao}`}
             aoAbrir={() => setDetalhe(m)}
           />
@@ -157,7 +171,7 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
       </NumerosDoPainel>
       <p className="pn__nota">Vendas: o valor dos itens enviados para a produção, já sem os cancelados, antes de descontos e sem a taxa de serviço.</p>
 
-      <div className="pn__meio">
+      <div className={r.maisVendidos ? "pn__meio" : "pn__meio pn__meio--um"}>
         <BlocoDoPainel id="linha" titulo={titulo}>
           <GraficoDeLinha
             id="vendas"
@@ -171,6 +185,7 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
             vazio="Sem vendas neste período."
           />
         </BlocoDoPainel>
+        {r.maisVendidos && (
         <BlocoDoPainel
           id="mais-vendidos"
           titulo="Mais vendidos"
@@ -191,6 +206,7 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
             />
           )}
         </BlocoDoPainel>
+        )}
       </div>
 
       <BlocoDoPainel id="canais" titulo="Vendas por canal">
@@ -202,32 +218,32 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
               <thead>
                 <tr>
                   <th scope="col">Canal</th>
-                  <th scope="col">Pedidos</th>
+                  {verPedidos && <th scope="col">Pedidos</th>}
                   <th scope="col">Vendas</th>
                   <th scope="col">Participação</th>
-                  <th scope="col">Tíquete médio</th>
+                  {verPedidos && <th scope="col">Tíquete médio</th>}
                 </tr>
               </thead>
               <tbody>
                 {r.canais.map((c) => (
                   <tr key={c.canal} data-canal={c.canal}>
                     <th scope="row">{c.nome}</th>
-                    <td data-rotulo="Pedidos">{numero(c.pedidos)}</td>
+                    {c.pedidos !== null && <td data-rotulo="Pedidos">{numero(c.pedidos)}</td>}
                     <td data-rotulo="Vendas">
                       <strong>{reais(c.valorCentavos)}</strong>
                     </td>
                     <td data-rotulo="Participação">{textoDecimos(c.participacaoDecimos)}</td>
-                    <td data-rotulo="Tíquete médio">{reais(c.ticketCentavos)}</td>
+                    {c.ticketCentavos !== null && <td data-rotulo="Tíquete médio">{reais(c.ticketCentavos)}</td>}
                   </tr>
                 ))}
               </tbody>
               <tfoot>
                 <tr>
                   <th scope="row">Total</th>
-                  <td data-rotulo="Pedidos">{numero(r.pedidos.atual)}</td>
+                  {r.pedidos && <td data-rotulo="Pedidos">{numero(r.pedidos.atual)}</td>}
                   <td data-rotulo="Vendas">{reais(r.vendasCentavos.atual)}</td>
                   <td data-rotulo="Participação">100,0%</td>
-                  <td data-rotulo="Tíquete médio">{reais(r.ticketCentavos.atual)}</td>
+                  {r.ticketCentavos && <td data-rotulo="Tíquete médio">{reais(r.ticketCentavos.atual)}</td>}
                 </tr>
               </tfoot>
             </table>
@@ -243,7 +259,7 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
           <div className="pn-detalhe">
             <div>
               <p className="pn-detalhe__valor" data-testid="detalhe-valor">
-                {valorDe(metrica, comparado[metrica].atual)}
+                {valorDe(metrica, numeroAberto!.atual)}
               </p>
               <p>{intervalo}</p>
             </div>
@@ -251,11 +267,11 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
             {comparar && (
               <div className="pn-detalhe__parte">
                 <h3>Período anterior ({r.comparacao})</h3>
-                <LinhaDoDetalhe nome={intervaloAnterior} valor={valorDe(metrica, comparado[metrica].anterior)} />
-                <LinhaDoDetalhe nome="Variação" valor={variacao(comparado[metrica]).texto} />
+                <LinhaDoDetalhe nome={intervaloAnterior} valor={valorDe(metrica, numeroAberto!.anterior)} />
+                <LinhaDoDetalhe nome="Variação" valor={variacao(numeroAberto!).texto} />
               </div>
             )}
-            {metrica === "ticket" && (
+            {metrica === "ticket" && r.pedidos && (
               <div className="pn-detalhe__parte">
                 <h3>Como é calculado</h3>
                 <p>
@@ -265,13 +281,13 @@ export function TelaRelatorioDeVendas({ r, erro }: { r: RelatorioDeVendas; erro?
             )}
             <div className="pn-detalhe__parte">
               <h3>Por canal</h3>
-              {r.canais.length === 0 ? <p>Sem vendas neste período.</p> : r.canais.map((c) => <LinhaDoDetalhe key={c.canal} nome={c.nome} valor={valorDe(metrica, doCanal(metrica, c))} />)}
+              {r.canais.length === 0 ? <p>Sem vendas neste período.</p> : r.canais.map((c) => <LinhaDoDetalhe key={c.canal} nome={c.nome} valor={valorDe(metrica, doCanal(metrica, c) ?? 0)} />)}
             </div>
           </div>
         </JanelaModal>
       )}
 
-      {detalhe === "mais-vendidos" && (
+      {detalhe === "mais-vendidos" && r.maisVendidos && (
         <JanelaModal
           titulo="Mais vendidos"
           tituloVisivel={<TopoDaGaveta olho="Relatório de vendas" titulo="Mais vendidos" />}

@@ -62,6 +62,7 @@
 @media (min-width: 64rem) {
   .pn__meio { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
   .pn__meio--tres { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .pn__meio--um { grid-template-columns: minmax(0, 1fr); }
 }
 .casca .pn__nota { margin: calc(var(--espaco-2) * -1) 0 0; font-size: 0.75rem; color: var(--cor-texto-suave); }
 
