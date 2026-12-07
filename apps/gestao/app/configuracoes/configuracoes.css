@@ -34,7 +34,7 @@
 .cfg-secao > * { margin: 0; }
 .cfg-caminho { font-size: 0.8125rem; color: var(--cor-texto-suave); }
 .cfg-caminho span { padding: 0 6px; }
-.cfg .cfg-secao__titulo { font-size: 1.375rem; margin: 0; }
+.casca .casca__conteudo .cfg-secao__titulo { font-size: 1.375rem; margin: 0; }
 .cfg-tela { display: grid; gap: var(--espaco-2); min-width: 0; scroll-margin-top: var(--espaco-4); }
 .cfg-tela__titulo { margin: var(--espaco-2) 0 0; font-size: 0.75rem; font-weight: var(--peso-forte); letter-spacing: 0.06em; text-transform: uppercase; color: var(--cor-texto-suave); }
 .cfg-cartao { background: var(--cor-cartao); border-radius: var(--raio-grande); box-shadow: var(--sombra-cartao); padding: 0 var(--espaco-5); min-width: 0; }
