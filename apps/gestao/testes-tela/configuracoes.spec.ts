@@ -146,7 +146,8 @@ test("salvar só o limite não leva a tolerância: a mudança de outra pessoa fi
   await expect(barra(page)).toHaveCount(0);
 
   // Volta ao que era.
-  const volta = await page.request.post("/api/caixa/ajustes", { data: original });
+  // (A rota só aceita os três campos; a leitura traz também os terminais.)
+  const volta = await page.request.post("/api/caixa/ajustes", { data: { limiteGavetaCentavos: original.limiteGavetaCentavos, toleranciaCentavos: original.toleranciaCentavos, checklist: original.checklist } });
   expect(volta.ok()).toBe(true);
 });
 
