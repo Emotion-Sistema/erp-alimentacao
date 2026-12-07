@@ -1,0 +1,126 @@
+/**
+ * Tabela "Pode / Não pode" da aba Cargos de Funcionários (decisão 0042, parte 9; imagem `cargos-v1`).
+ *
+ * Só LEITURA da matriz de `permissoes.ts` (decisão 0011): nenhum valor é escrito aqui. Este arquivo guarda só a
+ * FRASE de cada ação, em linguagem simples, e o grupo em que ela aparece. Quem pode cada coisa vem sempre de
+ * `pode()` e de `QUEM_ATRIBUI`, então a tela nunca fica diferente do que o servidor confere.
+ *
+ * Ação nova na matriz: o TypeScript recusa este catálogo até a ação ganhar a frase (o tipo é `Record<Acao, ...>`),
+ * e o teste `tabela-de-cargos.teste.ts` confere que toda ação aparece uma vez, com frase.
+ */
+import { ACOES, ACOES_EXCLUSIVAS, CARGOS, CARGOS_COM_SEGUNDO_FATOR, NOME_DO_CARGO, QUEM_ATRIBUI, pode, type Acao, type Cargo } from "./permissoes";
+
+/** Grupos da tabela, nesta ordem (os mesmos nomes do menu agrupado, quando existem). */
+export const GRUPOS_DA_TABELA_DE_CARGOS = [
+  "Pessoas e acesso",
+  "Vendas e atendimento",
+  "Caixa",
+  "Cozinha e estoque",
+  "Cardápio e site",
+  "Financeiro",
+  "Configurações",
+] as const;
+export type GrupoDaTabelaDeCargos = (typeof GRUPOS_DA_TABELA_DE_CARGOS)[number];
+
+/** A frase de cada ação da matriz, para quem não é programador, e o grupo dela. */
+export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos; frase: string }>> = {
+  // Pessoas e acesso
+  "usuarios.ver": { grupo: "Pessoas e acesso", frase: "Ver os funcionários e os cargos" },
+  "usuarios.gerenciar": { grupo: "Pessoas e acesso", frase: "Cadastrar funcionário, dar ou tirar cargo, definir o código da cozinha e desligar" },
+  "codigos.desbloquear": { grupo: "Pessoas e acesso", frase: "Desbloquear o código da cozinha de alguém" },
+  "estacoes.ver": { grupo: "Pessoas e acesso", frase: "Ver quem está em cada tablet da cozinha (estações)" },
+  "estacoes.gerenciar": { grupo: "Pessoas e acesso", frase: "Cadastrar e desligar os tablets da cozinha (estações)" },
+  "auditoria.ver": { grupo: "Pessoas e acesso", frase: "Ver a auditoria: quem fez o quê e quando" },
+  "comunicados.enviar": { grupo: "Pessoas e acesso", frase: "Mandar comunicados para a equipe" },
+  "funcionarios.consumo": { grupo: "Pessoas e acesso", frase: "Ver e acertar o consumo dos funcionários" },
+  // Vendas e atendimento
+  "pedidos.lancar": { grupo: "Vendas e atendimento", frase: "Lançar pedido" },
+  "pedidos.ver_proprios": { grupo: "Vendas e atendimento", frase: "Ver os próprios pedidos" },
+  "pedidos.ver_todos": { grupo: "Vendas e atendimento", frase: "Ver todos os pedidos (histórico)" },
+  "pedidos.alterar": { grupo: "Vendas e atendimento", frase: "Alterar um pedido" },
+  "pedidos.cancelar": { grupo: "Vendas e atendimento", frase: "Cancelar um pedido" },
+  "pedidos.marcar_entregue": { grupo: "Vendas e atendimento", frase: "Marcar o pedido como entregue" },
+  "mesas.numerar": { grupo: "Vendas e atendimento", frase: "Escolher o número de cada mesa" },
+  "entregas.proprias": { grupo: "Vendas e atendimento", frase: "Ver e fazer as próprias entregas (motoboy)" },
+  "motoboys.organizar": { grupo: "Vendas e atendimento", frase: "Organizar os motoboys" },
+  "empresas.ver": { grupo: "Vendas e atendimento", frase: "Ver os pedidos de orçamento das empresas (site)" },
+  "empresas.gerenciar": { grupo: "Vendas e atendimento", frase: "Mudar a situação dos pedidos de orçamento das empresas" },
+  // Caixa
+  "caixa.operar": { grupo: "Caixa", frase: "Trabalhar no caixa: abrir, receber e fechar" },
+  "pagamento.marcar_pago": { grupo: "Caixa", frase: "Marcar um pedido como pago" },
+  "caixa.autorizar": { grupo: "Caixa", frase: "Autorizar sangria, desconto e estorno pedidos pelo caixa ou pelo atendimento" },
+  "caixa.fechamentos_ver": { grupo: "Caixa", frase: "Ver os fechamentos do caixa, o cofre e o movimento do dia" },
+  "caixa.conferir": { grupo: "Caixa", frase: "Conferir fechamento, recontar envelope e fazer contagem surpresa" },
+  "caixa.configurar": { grupo: "Caixa", frase: "Configurar o caixa: terminais, limite da gaveta e o início do turno" },
+  // Cozinha e estoque
+  "producao.ver": { grupo: "Cozinha e estoque", frase: "Ver a fila da cozinha (Produção)" },
+  "producao.operar": { grupo: "Cozinha e estoque", frase: "Trabalhar na fila da cozinha: começar o preparo e marcar pronto" },
+  "producao.sensivel": { grupo: "Cozinha e estoque", frase: "Lançar perda e ajuste, e marcar que um item acabou" },
+  "estoque.cozinha": { grupo: "Cozinha e estoque", frase: "Cuidar do estoque da cozinha" },
+  "estoque.salao": { grupo: "Cozinha e estoque", frase: "Cuidar do estoque do salão (bebidas, cafeteria e sorvete)" },
+  "compras.gerenciar": { grupo: "Cozinha e estoque", frase: "Fazer as compras do estoque e dar entrada de mercadoria" },
+  "compras.materiais": { grupo: "Cozinha e estoque", frase: "Lançar compras de materiais (utensílios e equipamentos)" },
+  "custos.ver": { grupo: "Cozinha e estoque", frase: "Ver os custos: do estoque, dos itens e do prato" },
+  "estoque.desfazer": { grupo: "Cozinha e estoque", frase: "Desfazer um movimento de estoque lançado errado" },
+  // Cardápio e site
+  "cadastros.ver": { grupo: "Cardápio e site", frase: "Ver produtos, ingredientes, fichas técnicas e fornecedores" },
+  "cadastros.gerenciar": { grupo: "Cardápio e site", frase: "Criar e mudar produtos, preços, ingredientes e fichas técnicas" },
+  "clube.ver": { grupo: "Cardápio e site", frase: "Ver o Clube E-MOTION" },
+  "clube.gerenciar": { grupo: "Cardápio e site", frase: "Mudar o Clube E-MOTION: desconto, pontos, prêmios e campanhas" },
+  "site.precos": { grupo: "Cardápio e site", frase: "Mostrar ou esconder os preços no site" },
+  // Financeiro
+  "financeiro.ver": { grupo: "Financeiro", frase: "Ver o financeiro (contas)" },
+  "financeiro.gerenciar": { grupo: "Financeiro", frase: "Lançar e mudar contas no financeiro" },
+  "faturamento.ver": { grupo: "Financeiro", frase: "Ver o faturamento do mês" },
+  "contabil.ver": { grupo: "Financeiro", frase: "Ver e baixar o pacote para o contador" },
+  // Configurações
+  "horarios.gerenciar": { grupo: "Configurações", frase: "Mudar os turnos e os horários" },
+  "configuracao.gerenciar": { grupo: "Configurações", frase: "Mudar as configurações do sistema (taxa de serviço e desconto de funcionário)" },
+};
+
+/** Uma linha da tabela: a frase e, na ordem de `cargos`, se cada cargo pode. */
+export type LinhaDaTabelaDeCargos = {
+  /** A ação da matriz (ex.: `pagamento.marcar_pago`) ou `dar:<cargo>` na parte de quem dá cada cargo. */
+  id: string;
+  frase: string;
+  /** Só quem faz o trabalho tem esta ação, nem os sócios (`ACOES_EXCLUSIVAS`). */
+  soQuemFaz: boolean;
+  pode: boolean[];
+};
+export type GrupoDaTabela = { nome: string; linhas: LinhaDaTabelaDeCargos[] };
+export type TabelaDeCargos = {
+  cargos: { codigo: Cargo; nome: string; comSegundoFator: boolean }[];
+  grupos: GrupoDaTabela[];
+};
+
+/** Grupo da tabela com a regra de quem dá cada cargo (`QUEM_ATRIBUI`), depois dos grupos das ações. */
+export const GRUPO_DAR_CARGOS = "Dar cargos";
+
+/**
+ * Monta a tabela a partir da matriz real: cada linha pergunta a `pode()` (o mesmo que o servidor usa em cada rota)
+ * e a parte "Dar cargos" lê `QUEM_ATRIBUI`. Só leitura; não toca no banco.
+ */
+export function tabelaDeCargos(): TabelaDeCargos {
+  const grupos: GrupoDaTabela[] = GRUPOS_DA_TABELA_DE_CARGOS.map((nome) => ({
+    nome,
+    linhas: ACOES.filter((a) => FRASE_DA_ACAO[a].grupo === nome).map((a) => ({
+      id: a,
+      frase: FRASE_DA_ACAO[a].frase,
+      soQuemFaz: a in ACOES_EXCLUSIVAS,
+      pode: CARGOS.map((c) => pode(c, a)),
+    })),
+  })).filter((g) => g.linhas.length > 0);
+  grupos.push({
+    nome: GRUPO_DAR_CARGOS,
+    linhas: CARGOS.map((alvo) => ({
+      id: `dar:${alvo}`,
+      frase: `Dar ou tirar o cargo ${NOME_DO_CARGO[alvo]}`,
+      soQuemFaz: false,
+      pode: CARGOS.map((c) => QUEM_ATRIBUI[c].includes(alvo)),
+    })),
+  });
+  return {
+    cargos: CARGOS.map((c) => ({ codigo: c, nome: NOME_DO_CARGO[c], comSegundoFator: CARGOS_COM_SEGUNDO_FATOR.includes(c) })),
+    grupos,
+  };
+}

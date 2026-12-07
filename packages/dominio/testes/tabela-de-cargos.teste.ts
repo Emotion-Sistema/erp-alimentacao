@@ -1,0 +1,133 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sql, type Banco } from "@erp/banco";
+import {
+  ACOES,
+  ACOES_EXCLUSIVAS,
+  cadastrarEstacao,
+  CARGOS,
+  CARGOS_COM_SEGUNDO_FATOR,
+  criarUsuario,
+  entrar,
+  FRASE_DA_ACAO,
+  GRUPO_DAR_CARGOS,
+  listarUsuarios,
+  NOME_DO_CARGO,
+  PERMISSOES,
+  QUEM_ATRIBUI,
+  tabelaDeCargos,
+  type Cargo,
+} from "../src/index";
+import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+
+// Decisão 0042, parte 9: a aba Cargos de Funcionários mostra a matriz REAL (permissoes.ts), só para leitura.
+// As expectativas aqui saem de PERMISSOES e QUEM_ATRIBUI direto (outro caminho que o `pode()` da tabela), nunca
+// de uma lista escrita à mão.
+
+const tabela = tabelaDeCargos();
+const linhasDasAcoes = tabela.grupos.filter((g) => g.nome !== GRUPO_DAR_CARGOS).flatMap((g) => g.linhas);
+const coluna = (c: Cargo) => tabela.cargos.findIndex((x) => x.codigo === c);
+const linha = (id: string) => tabela.grupos.flatMap((g) => g.linhas).find((l) => l.id === id)!;
+
+describe("tabela de cargos: frases das ações", () => {
+  it("toda ação da matriz tem frase e aparece uma vez só (falha se nascer ação sem frase)", () => {
+    for (const a of ACOES) {
+      const f = (FRASE_DA_ACAO as Record<string, { frase: string } | undefined>)[a];
+      expect(f?.frase?.trim(), `a ação ${a} precisa de frase em tabela-de-cargos.ts`).toBeTruthy();
+    }
+    expect(linhasDasAcoes.map((l) => l.id).sort()).toEqual([...ACOES].sort());
+    // O catálogo não tem frase de ação que não existe mais.
+    expect(Object.keys(FRASE_DA_ACAO).sort()).toEqual([...ACOES].sort());
+  });
+
+  it("as frases são simples: sem código interno, sem repetir, começam com maiúscula e sem ponto no fim", () => {
+    const frases = linhasDasAcoes.map((l) => l.frase);
+    expect(new Set(frases).size).toBe(frases.length);
+    for (const f of frases) {
+      expect(f, f).not.toMatch(/[a-z]+[._][a-z]+/); // nada de "pagamento.marcar_pago"
+      expect(f, f).not.toContain("·");
+      expect(f, f).toMatch(/^[A-ZÁÉÍÓÚÂÊÔÃÕÇ]/);
+      expect(f, f).not.toMatch(/\.$/);
+    }
+  });
+
+  it("os cargos aparecem todos, na ordem da matriz, com o nome de exibição e o segundo fator", () => {
+    expect(tabela.cargos.map((c) => c.codigo)).toEqual([...CARGOS]);
+    expect(tabela.cargos.map((c) => c.nome)).toEqual(CARGOS.map((c) => NOME_DO_CARGO[c]));
+    expect(tabela.cargos.find((c) => c.codigo === "dono")?.nome).toBe("Sócio investidor");
+    expect(tabela.cargos.find((c) => c.codigo === "gerente_geral")?.nome).toBe("Sócio gerente");
+    expect(tabela.cargos.filter((c) => c.comSegundoFator).map((c) => c.codigo)).toEqual(CARGOS.filter((c) => CARGOS_COM_SEGUNDO_FATOR.includes(c)));
+  });
+});
+
+describe("tabela de cargos: bate com a matriz", () => {
+  it("cada Pode e cada Não pode é o que PERMISSOES diz", () => {
+    for (const l of linhasDasAcoes) {
+      CARGOS.forEach((c, i) => {
+        expect(l.pode[i], `${NOME_DO_CARGO[c]} / ${l.id}`).toBe((PERMISSOES[c] as readonly string[]).includes(l.id));
+      });
+      expect(l.soQuemFaz).toBe(l.id in ACOES_EXCLUSIVAS);
+    }
+  });
+
+  it("a parte Dar cargos é o QUEM_ATRIBUI", () => {
+    const dar = tabela.grupos.find((g) => g.nome === GRUPO_DAR_CARGOS)!;
+    expect(dar.linhas.map((l) => l.id)).toEqual(CARGOS.map((c) => `dar:${c}`));
+    for (const alvo of CARGOS) {
+      CARGOS.forEach((c, i) => expect(linha(`dar:${alvo}`).pode[i], `${c} dá ${alvo}`).toBe(QUEM_ATRIBUI[c].includes(alvo)));
+    }
+  });
+
+  it("as regras que a imagem tinha erradas saem certas da matriz", () => {
+    // Só o caixa marca Pago (nem os sócios).
+    const pago = linha("pagamento.marcar_pago");
+    expect(CARGOS.filter((c) => pago.pode[coluna(c)])).toEqual(["caixa"]);
+    expect(pago.soQuemFaz).toBe(true);
+    // O gerente (não sócio) não vê o faturamento do mês; os sócios veem (decisão 0041).
+    const fat = linha("faturamento.ver");
+    expect(fat.pode[coluna("gerente")]).toBe(false);
+    expect(fat.pode[coluna("dono")]).toBe(true);
+    expect(fat.pode[coluna("gerente_geral")]).toBe(true);
+    // Só a cozinha marca pronto.
+    expect(CARGOS.filter((c) => linha("producao.operar").pode[coluna(c)])).toEqual(["cozinheira", "auxiliar_cozinha"]);
+    // O sócio gerente dá todos os cargos menos o de sócio investidor.
+    expect(linha("dar:dono").pode[coluna("gerente_geral")]).toBe(false);
+    expect(linha("dar:gerente").pode[coluna("gerente_geral")]).toBe(true);
+  });
+});
+
+describe("último acesso na lista de funcionários", () => {
+  let db: Banco;
+  let unidadeId: number;
+  beforeAll(async () => {
+    db = bancoDeTeste();
+    ({ unidadeId } = await prepararDados(db));
+  });
+  afterAll(() => db.destroy());
+
+  it("nunca entrou: vazio; depois vale a entrada mais recente, pela senha ou pelo tablet da cozinha; nada de IP", async () => {
+    const gerente = await atorDoCargo(db, "gerente");
+    const nova = await criarUsuario(db, gerente, { nome: "Pessoa do acesso", login: "acesso.p9", senha: "uma-senha-longa-123", cargo: "cozinheira", unidadeId });
+    expect(nova.ultimoAcesso).toBeNull();
+    const daLista = async () => (await listarUsuarios(db, gerente)).find((u) => u.id === nova.id)!;
+    expect((await daLista()).ultimoAcesso).toBeNull();
+
+    // Entrou com usuário e senha: a hora da sessão.
+    await entrar(db, { login: "acesso.p9", senha: "uma-senha-longa-123" }, { ip: "10.0.0.9", agente: "teste" });
+    const sessao = await db.selectFrom("sessao").select(sql<Date>`max(criada_em)`.as("q")).where("usuario_id", "=", nova.id).executeTakeFirstOrThrow();
+    const u = await daLista();
+    expect(u.ultimoAcesso).toBe(new Date(sessao.q).toISOString());
+
+    // Depois entrou pelo tablet da cozinha (mais tarde): vale essa.
+    const e = await cadastrarEstacao(db, await atorDoCargo(db, "gerente_geral"), { nome: "Acesso parte 9" });
+    const depois = new Date(new Date(sessao.q).getTime() + 60 * 60 * 1000);
+    await db
+      .insertInto("estacao_presenca")
+      .values({ estacao_id: e.id, usuario_id: nova.id, cargo: "cozinheira", entrou_em: depois, expira_em: new Date(depois.getTime() + 60_000), saiu_em: new Date(depois.getTime() + 30_000), motivo_saida: "saiu" })
+      .execute();
+    expect((await daLista()).ultimoAcesso).toBe(depois.toISOString());
+
+    // O que sai para a tela: só o resumo, sem hash, segredo, IP ou aparelho.
+    expect(Object.keys(await daLista()).sort()).toEqual(["ativo", "cargos", "codigoBloqueado", "codigoDefinido", "id", "login", "nome", "segundoFatorConfigurado", "ultimoAcesso"]);
+    expect(JSON.stringify(await listarUsuarios(db, gerente))).not.toContain("10.0.0.9");
+  });
+});

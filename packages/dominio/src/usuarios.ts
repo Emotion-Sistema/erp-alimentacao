@@ -21,6 +21,11 @@ export interface UsuarioResumo {
   codigoDefinido: boolean;
   codigoBloqueado: boolean;
   segundoFatorConfigurado: boolean;
+  /**
+   * Última vez que a pessoa entrou (decisão 0042, parte 9): a entrada mais recente com usuário e senha (`sessao`) ou
+   * com o código no tablet da cozinha (`estacao_presenca`). Só lê o que já é gravado; `null` = nunca entrou. ISO.
+   */
+  ultimoAcesso: string | null;
 }
 
 export async function listarUsuarios(db: Banco, ator: Ator | null): Promise<UsuarioResumo[]> {
@@ -35,6 +40,7 @@ export async function listarUsuarios(db: Banco, ator: Ator | null): Promise<Usua
     .orderBy("nome")
     .execute();
   const perfis = await db.selectFrom("usuario_perfil").select(["usuario_id", "perfil_codigo"]).where("removido_em", "is", null).where("unidade_id", "in", unidades).execute();
+  const acessos = await ultimosAcessos(db, usuarios.map((u) => u.id));
   // Nenhum hash ou segredo sai daqui: só se existe ou não.
   return usuarios.map((u) => ({
     id: u.id,
@@ -45,7 +51,20 @@ export async function listarUsuarios(db: Banco, ator: Ator | null): Promise<Usua
     codigoDefinido: !!u.codigo_hash,
     codigoBloqueado: !!u.codigo_bloqueado_em,
     segundoFatorConfigurado: !!u.totp_segredo,
+    ultimoAcesso: acessos.get(u.id) ?? null,
   }));
+}
+
+/** A entrada mais recente de cada pessoa (sessão da gestão ou tablet da cozinha). Nada de IP nem aparelho. */
+async function ultimosAcessos(db: Banco, ids: number[]): Promise<Map<number, string>> {
+  if (ids.length === 0) return new Map();
+  const r = await sql<{ usuario_id: number; quando: Date }>`
+    SELECT usuario_id, max(quando) AS quando FROM (
+      SELECT usuario_id, max(criada_em) AS quando FROM sessao WHERE usuario_id = ANY(${ids}::int[]) GROUP BY usuario_id
+      UNION ALL
+      SELECT usuario_id, max(entrou_em) AS quando FROM estacao_presenca WHERE usuario_id = ANY(${ids}::int[]) GROUP BY usuario_id
+    ) x GROUP BY usuario_id`.execute(db);
+  return new Map(r.rows.map((l) => [l.usuario_id, new Date(l.quando).toISOString()]));
 }
 
 export const dadosNovoUsuario = z.object({
@@ -97,7 +116,7 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
         detalhes: { operacao: "criar", login: d.login, cargo: d.cargo },
         ip: quem.ip,
       });
-      return { ...u, cargos: [d.cargo], codigoDefinido: false, codigoBloqueado: false, segundoFatorConfigurado: false };
+      return { ...u, cargos: [d.cargo], codigoDefinido: false, codigoBloqueado: false, segundoFatorConfigurado: false, ultimoAcesso: null };
     });
   } catch (e) {
     const codigo = (e as { code?: string }).code;
