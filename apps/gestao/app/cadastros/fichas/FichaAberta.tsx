@@ -7,6 +7,7 @@
  * para quem vê custo (o servidor manda nulo para os outros), o custo de cada item; rendimento,
  * porção, tempo, validade, modo de preparo, equipamentos, observações, consumo por porção,
  * "usado em" (preparos) e o histórico; os alergênicos herdados (S1), com os ingredientes a conferir. Quem gerencia edita (versão nova), desativa e reativa.
+ * "Editar receita" troca a página pela edição com revisão antes de salvar (`EdicaoDaFicha`, decisão 0042, parte 5).
  * "Versão para a cozinha" abre a receita limpa e imprimível.
  */
 import Link from "next/link";
@@ -21,7 +22,7 @@ import { BlocoDaEtiqueta } from "../CodigoDaEtiqueta";
 import { BlocoDeAlergenicos } from "./AlergenicosDaFicha";
 import { PercentualDoPreco, SeloDaSituacao } from "./CartaoDaFicha";
 import { quando, quantidadeAmigavel, quantidadeLegivel, textoDoCusto } from "./contas";
-import { EditorDaFicha } from "./EditorDaFicha";
+import { EdicaoDaFicha } from "./EdicaoDaFicha";
 import { HistoricoDaFicha } from "./HistoricoDaFicha";
 import { TF } from "./textos";
 import { VersaoDaCozinha } from "./VersaoDaCozinha";
@@ -92,6 +93,30 @@ export function FichaAberta({ id, podeGerenciar, podeVerCusto }: { id: string; p
   const comCusto = podeVerCusto && ficha.custoDosItens.some((c) => c !== null);
   const custoDaReceita = ficha.custoDosItens.reduce<number>((s, c) => s + (c ?? 0), 0);
   const etiquetaDoPreparo = painel.etiquetasDosPreparos.find((e) => e.preparoId === r.id);
+
+  if (editando)
+    return (
+      <EdicaoDaFicha
+        ficha={ficha}
+        painel={painel}
+        podeVerCusto={podeVerCusto}
+        aoSair={() => {
+          setEditando(false);
+          window.scrollTo({ top: 0 });
+        }}
+        aoRecarregar={() => {
+          setEditando(false);
+          void recarregar();
+        }}
+        aoSalvo={(f) => {
+          setEditando(false);
+          setFicha(f);
+          window.scrollTo({ top: 0 });
+          void recarregar();
+          avisar(F.salva(f.resumo.versao ?? 1));
+        }}
+      />
+    );
 
   if (cozinha)
     return (
@@ -321,23 +346,6 @@ export function FichaAberta({ id, podeGerenciar, podeVerCusto }: { id: string; p
 
       <HistoricoDaFicha key={ficha.versao?.id ?? 0} ficha={ficha} />
 
-      {editando && (
-        <EditorDaFicha
-          painel={painel}
-          ficha={ficha}
-          aoFechar={() => setEditando(false)}
-          aoRecarregar={() => {
-            setEditando(false);
-            void recarregar();
-          }}
-          aoSalvo={(f) => {
-            setEditando(false);
-            setFicha(f);
-            void recarregar();
-            avisar(F.salva(f.resumo.versao ?? 1));
-          }}
-        />
-      )}
       <AvisoComDesfazer aviso={aviso} aoFechar={() => setAviso(null)} />
     </div>
   );

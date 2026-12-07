@@ -8,6 +8,8 @@ import { avisoNaTela, entrar, janelaNoCentro, janelaSemEstouro, nomesDoMenu, sem
 // o limite do alerta põe a ficha em destaque; grava a versão 2 resolvendo a pendência, compara com a 1
 // e abre a versão para a cozinha multiplicando por 2. A cozinheira consulta sem custo e sem editar;
 // o atendente é bloqueado (tela e API); celular sem rolagem de lado. Só dados fictícios.
+// Layout novo, parte 5 (decisão 0042): a lista é a lista padrão (visões, Tipo, busca) e a versão nova passa
+// pela edição na página da ficha e pela revisão antes de salvar (só o que mudou; nada mudou não grava).
 
 test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 1280, height: 900 } });
@@ -44,6 +46,14 @@ async function abrirAba(page: Page, nome: RegExp | string) {
   await aba.click();
   await expect(aba).toHaveAttribute("aria-selected", "true");
 }
+
+async function filtrar(page: Page, chip: string, opcao: string) {
+  await page.locator(".lp-barra").getByRole("button", { name: new RegExp(`^${chip}`) }).click();
+  await page.getByRole("menuitemradio", { name: opcao, exact: true }).click();
+}
+
+const visao = (page: Page, nome: string) => page.getByRole("tablist", { name: "Visões das fichas" }).getByRole("tab", { name: new RegExp(`^${nome}`) });
+const edicaoDe = (page: Page, nome: string) => page.getByRole("region", { name: `Editar a receita de ${nome}` });
 
 async function porItem(janela: Locator, busca: string, nome: string, unidade: string) {
   await janela.getByLabel("Procurar ingrediente ou preparo").fill(busca);
@@ -170,18 +180,24 @@ test("custo de referência em R$ 45,90 por 1 kg muda o custo, e o limite põe a 
   await abrirAba(page, /^Fichas \(/);
   const cartao = page.getByTestId(`ficha-${LANCHE}`);
   await expect(cartao.getByTestId("custo-da-ficha")).toContainText("R$ 2,84");
-  await expect(cartao.getByTestId("custo-loja")).toHaveAttribute("data-acima", "sim");
-  await expect(cartao.getByTestId("custo-loja")).toHaveText("Na loja: 9,47% do preço, acima do limite de 5%");
+  // Custo 9,47% do preço = margem de 91%, mas o custo passou do limite de 5%: "baixa" (com a palavra).
+  await expect(cartao.getByTestId("margem-loja")).toHaveAttribute("data-acima", "sim");
+  await expect(cartao.getByTestId("margem-loja")).toHaveText("91%, baixa");
   await expect(cartao.getByTestId("situacao-da-ficha")).toHaveText("Incompleta (1 pendência)");
-  // Filtros: incompletas mostra o lanche; preparos mostra só o molho.
-  await page.getByRole("group", { name: "Situação" }).getByRole("button", { name: "Incompletas" }).click();
+  // Visões: "Sem custo ou incompletas" mostra o lanche (tem pendência) e não o molho (completo, com custo);
+  // "Custo acima do limite" mostra o lanche; o preparo não tem preço, então não entra.
+  await visao(page, "Sem custo ou incompletas").click();
   await expect(cartao).toBeVisible();
   await expect(page.getByTestId(`ficha-${MOLHO}`)).toHaveCount(0);
-  await page.getByRole("group", { name: "Situação" }).getByRole("button", { name: "Todas", exact: true }).click();
-  await page.getByRole("group", { name: "Tipo" }).getByRole("button", { name: "Preparo da casa" }).click();
+  await visao(page, "Custo acima do limite").click();
+  await expect(cartao).toBeVisible();
+  await expect(page.getByTestId(`ficha-${MOLHO}`)).toHaveCount(0);
+  await visao(page, "Todas").click();
+  // Tipo: preparos mostra só o molho.
+  await filtrar(page, "Tipo", "Preparo da casa");
   await expect(page.getByTestId(`ficha-${MOLHO}`)).toBeVisible();
   await expect(cartao).toHaveCount(0);
-  await page.getByRole("group", { name: "Tipo" }).getByRole("button", { name: "Todos os tipos" }).click();
+  await filtrar(page, "Tipo", "Todos os tipos");
   await page.getByLabel("Procurar ficha").fill(`lanche ficha ${SUFIXO}`);
   await expect(cartao).toBeVisible();
   await expect(page.getByTestId(`ficha-${MOLHO}`)).toHaveCount(0);
@@ -196,15 +212,46 @@ test("versão 2 resolve a pendência; comparar com a 1; versão para a cozinha e
   await entrar(page, "gerente");
   await page.goto(`/cadastros/fichas/${idDoLanche}`);
   await page.getByRole("button", { name: "Editar receita" }).click();
-  const janela = page.getByRole("dialog", { name: `Editar a receita de ${LANCHE}` });
-  await janelaNoCentro(page, janela);
-  await expect(janela.getByLabel(`Quantidade de ${MOLHO}`)).toHaveValue("50");
-  await expect(janela.getByRole("textbox", { name: "Pendência 1", exact: true })).toHaveValue(PENDENCIA);
-  await janela.getByRole("button", { name: "Tirar a pendência 1" }).click();
-  await janela.getByLabel(`Quantidade de ${MOLHO}`).fill("60");
-  await janela.getByLabel("O que mudou").fill("Mais molho, peso confirmado");
-  await janela.getByRole("button", { name: "Gravar versão nova" }).click();
-  await expect(janela).toHaveCount(0);
+  // A edição é a própria página (não uma janela): ingredientes em linhas, resumo à direita, "Revisar e salvar".
+  const edicao = edicaoDe(page, LANCHE);
+  await expect(edicao.getByRole("heading", { name: "Editar ficha técnica", level: 1 })).toBeVisible();
+  await expect(edicao.getByLabel(`Quantidade de ${MOLHO}`)).toHaveValue("50");
+  await expect(edicao.getByRole("textbox", { name: "Pendência 1", exact: true })).toHaveValue(PENDENCIA);
+  // Custo ao vivo (a prévia do servidor, sem gravar): R$ 2,84 e o custo de cada linha.
+  await expect(edicao.getByTestId("custo-total")).toHaveText("R$ 2,84");
+  await expect(edicao.getByTestId(`linha-${MOLHO}`).getByTestId("custo-da-linha")).toContainText("R$ 1,84");
+  await edicao.getByRole("button", { name: "Tirar a pendência 1" }).click();
+  await edicao.getByLabel(`Quantidade de ${MOLHO}`).fill("60");
+  // 60 g de molho = R$ 2,2032 + pão R$ 1,00 = R$ 3,20, antes de gravar.
+  await expect(edicao.getByTestId("custo-total")).toHaveText("R$ 3,20");
+  await expect(edicao.getByTestId(`linha-${MOLHO}`).getByTestId("custo-da-linha")).toContainText("R$ 2,20");
+  expect(((await (await page.request.get(`/api/fichas/${idDoLanche}`)).json()) as { resumo: { versao: number } }).resumo.versao).toBe(1);
+
+  // Revisão: só o que mudou, com o valor de antes, a variação do custo e a frase do versionamento.
+  await edicao.getByRole("button", { name: "Revisar e salvar" }).click();
+  await expect(edicao.getByRole("heading", { name: "Revisão da ficha técnica", level: 1 })).toBeVisible();
+  await expect(edicao.getByTestId("mudou-itens")).toContainText(`${MOLHO}: 60 g, era 50 g`);
+  // Só a linha que mudou; o pão (igual) fica no "1 item sem mudança", recolhido.
+  await expect(edicao.getByTestId("mudou-itens").locator("[data-tipo]")).toHaveCount(1);
+  await expect(edicao.getByTestId("itens-sem-mudanca")).toContainText("1 item sem mudança");
+  await expect(edicao.getByText(`${PAO}: 1 un`)).toBeHidden();
+  await edicao.getByText("1 item sem mudança").click();
+  await expect(edicao.getByText(`${PAO}: 1 un`)).toBeVisible();
+  await expect(edicao.getByTestId("mudou-pendencias")).toContainText(`Pendência resolvida: ${PENDENCIA}`);
+  await expect(edicao.getByTestId("mudou-rendimento")).toHaveCount(0);
+  await expect(edicao.getByTestId("variacao-do-custo")).toContainText("+ R$ 0,36");
+  await expect(edicao.getByTestId("variacao-do-custo")).toContainText("De R$ 2,84 para R$ 3,20");
+  await expect(edicao.getByTestId("versionamento")).toContainText("Os pedidos já feitos continuam com a receita antiga");
+  await expect(edicao.getByTestId("versionamento")).toContainText("versão 2");
+  // "Alterar" volta para a edição sem perder nada; revisar de novo.
+  await edicao.getByRole("button", { name: "Alterar ingredientes" }).click();
+  await expect(edicao.getByLabel(`Quantidade de ${MOLHO}`)).toHaveValue("60");
+  await expect(edicao.getByRole("textbox", { name: "Pendência 1", exact: true })).toHaveCount(0);
+  await edicao.getByRole("button", { name: "Revisar e salvar" }).click();
+  await edicao.getByLabel("O que mudou").fill("Mais molho, peso confirmado");
+  await edicao.getByRole("button", { name: "Salvar a ficha" }).click();
+  await expect(edicao).toHaveCount(0);
+  await expect(page.getByTestId("aviso-rapido")).toContainText("Versão 2 gravada.");
   await expect(page.getByTestId("versao-da-ficha")).toHaveText("Versão 2");
   await expect(page.getByTestId("situacao-da-ficha")).toHaveText("Completa");
   await expect(page.getByTestId("pendencias")).toContainText("nada pendente");
@@ -248,6 +295,75 @@ test("versão 2 resolve a pendência; comparar com a 1; versão para a cozinha e
   await expect(page.getByRole("heading", { name: LANCHE, level: 1 })).toBeVisible();
 });
 
+test("revisão: item novo e tirado com custo ao vivo; nada mudou não grava; sair sem salvar; conflito", async ({ page }) => {
+  await entrar(page, "gerente");
+  await page.goto(`/cadastros/fichas/${idDoLanche}`);
+  await expect(page.getByTestId("versao-da-ficha")).toHaveText("Versão 2");
+  await page.getByRole("button", { name: "Editar receita" }).click();
+  const edicao = edicaoDe(page, LANCHE);
+  await expect(edicao.getByTestId("custo-total")).toHaveText("R$ 3,20");
+
+  // Pôr a carne (10 g x R$ 45,90/kg = R$ 0,46): o custo sobe na hora; tirar: volta.
+  await edicao.getByRole("button", { name: "Adicionar ingrediente" }).click();
+  await porItem(edicao, "carne tela", CARNE, "g");
+  await expect(edicao.getByLabel(`Quantidade de ${CARNE}`)).toBeFocused();
+  await edicao.getByLabel(`Quantidade de ${CARNE}`).fill("10");
+  await expect(edicao.getByTestId("custo-total")).toHaveText("R$ 3,66");
+  await expect(edicao.getByTestId(`linha-${CARNE}`).getByTestId("custo-da-linha")).toContainText("R$ 0,46");
+  // Quantidade inválida: a conta espera e "Revisar" leva até o campo.
+  await edicao.getByLabel(`Quantidade de ${CARNE}`).fill("abc");
+  await edicao.getByRole("button", { name: "Revisar e salvar" }).click();
+  await expect(edicao.locator(".erp-aviso--perigo")).toContainText(`${CARNE}: quantidade inválida`);
+  await expect(edicao.getByLabel(`Quantidade de ${CARNE}`)).toBeFocused();
+  await edicao.getByRole("button", { name: `Tirar ${CARNE} da receita` }).click();
+  await expect(edicao.getByTestId("custo-total")).toHaveText("R$ 3,20");
+
+  // Voltou ao que era: a revisão avisa que nada mudou e não oferece salvar.
+  await edicao.getByRole("button", { name: "Revisar e salvar" }).click();
+  await expect(edicao.getByTestId("nada-mudou")).toHaveText("Nada mudou nesta ficha. Não há o que salvar.");
+  await expect(edicao.getByRole("button", { name: "Salvar a ficha" })).toHaveCount(0);
+  await expect(edicao.getByTestId("versionamento")).toHaveCount(0);
+
+  // Sair com mudança pede confirmação; "Continuar editando" não perde nada.
+  await edicao.getByRole("button", { name: "Voltar à edição" }).click();
+  await edicao.getByLabel(`Quantidade de ${PAO}`).fill("2");
+  await edicao.getByRole("button", { name: "Cancelar" }).click();
+  await expect(edicao.getByTestId("sair-sem-salvar")).toBeVisible();
+  await edicao.getByRole("button", { name: "Continuar editando" }).click();
+  await expect(edicao.getByLabel(`Quantidade de ${PAO}`)).toHaveValue("2");
+  await edicao.getByRole("button", { name: "Cancelar" }).click();
+  await edicao.getByRole("button", { name: "Sair sem salvar" }).click();
+  await expect(edicao).toHaveCount(0);
+  await expect(page.getByTestId("versao-da-ficha")).toHaveText("Versão 2");
+
+  // Conflito: outra pessoa grava a versão 3 enquanto esta revisa; salvar é recusado e oferece abrir a mais nova.
+  await page.getByRole("button", { name: "Editar receita" }).click();
+  await edicao.getByLabel(`Quantidade de ${PAO}`).fill("2");
+  await edicao.getByRole("button", { name: "Revisar e salvar" }).click();
+  await expect(edicao.getByTestId("mudou-itens")).toContainText(`${PAO}: 2 un, era 1 un`);
+  const atual = (await (await page.request.get(`/api/fichas/${idDoLanche}`)).json()) as {
+    versao: { rende: string; itens: { ingredienteId: number | null; preparoId: number | null; quantidade: string | null; medidaCaseira: string | null }[] };
+  };
+  const outra = await page.request.post("/api/fichas", {
+    data: {
+      id: idDoLanche,
+      versaoBase: 2,
+      receita: {
+        rende: atual.versao.rende,
+        motivo: "Outra pessoa",
+        itens: atual.versao.itens.map((i) => ({ ...(i.ingredienteId ? { ingredienteId: i.ingredienteId } : { preparoId: i.preparoId }), quantidade: i.quantidade, medidaCaseira: i.medidaCaseira })),
+      },
+    },
+  });
+  expect(outra.status()).toBe(200);
+  await edicao.getByRole("button", { name: "Salvar a ficha" }).click();
+  await expect(edicao.locator(".erp-aviso--perigo")).toContainText("mudou enquanto você editava");
+  await edicao.getByRole("button", { name: "Abrir a versão mais nova" }).click();
+  await expect(edicao).toHaveCount(0);
+  await expect(page.getByTestId("versao-da-ficha")).toHaveText("Versão 3");
+  await expect(page.getByTestId(`item-${PAO}`)).toContainText("1 un");
+});
+
 test("preparo em uso não desativa; a ficha do lanche desativa e reativa", async ({ page }) => {
   await entrar(page, "gerente");
   await page.goto(`/cadastros/fichas/${idDoPreparo}`);
@@ -258,7 +374,10 @@ test("preparo em uso não desativa; a ficha do lanche desativa e reativa", async
   await expect(page.getByText("Esta ficha está desativada")).toBeVisible();
   await expect(page.getByRole("button", { name: "Editar receita" })).toHaveCount(0);
   await page.goto("/cadastros/fichas");
-  await expect(page.getByTestId("fichas-no-fim").getByTestId(`ficha-${LANCHE}`)).toBeVisible();
+  // Desativada: fica na visão "Desativadas ou fora do cardápio" (e no fim de "Todas"), com a palavra.
+  await visao(page, "Desativadas ou fora do cardápio").click();
+  await expect(page.getByTestId(`ficha-${LANCHE}`).getByTestId("situacao-da-ficha")).toHaveText("Desativada");
+  await expect(page.getByTestId(`ficha-${MOLHO}`)).toHaveCount(0);
   await page.goto(`/cadastros/fichas/${idDoLanche}`);
   await page.getByRole("button", { name: "Reativar ficha" }).click();
   await expect(page.getByRole("button", { name: "Editar receita" })).toBeVisible();
@@ -273,6 +392,14 @@ test("cozinheira consulta a ficha sem custo e sem editar", async ({ page }) => {
   await expect(page.getByRole("tab", { name: "Custos" })).toHaveCount(0);
   await expect(page.getByTestId(`ficha-${LANCHE}`)).toBeVisible();
   await expect(page.getByTestId(`ficha-${LANCHE}`)).not.toContainText("R$");
+  // Sem custos.ver: nada de coluna de custo ou margem, nem a visão de custo; "Incompletas" no lugar de "Sem custo ou incompletas".
+  await expect(page.getByRole("columnheader", { name: /^Custo/ })).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: /^Margem/ })).toHaveCount(0);
+  await expect(visao(page, "Custo acima do limite")).toHaveCount(0);
+  await expect(visao(page, "Incompletas")).toBeVisible();
+  await page.getByRole("button", { name: "Colunas" }).click();
+  await expect(page.getByRole("menuitemcheckbox", { name: /Custo|Margem/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
 
   await page.goto(`/cadastros/fichas/${idDoLanche}`);
   await expect(page.getByRole("heading", { name: LANCHE, level: 1 })).toBeVisible();
@@ -292,6 +419,8 @@ test("cozinheira consulta a ficha sem custo e sem editar", async ({ page }) => {
   const p = (await (await page.request.get("/api/fichas")).json()) as { podeVerCusto: boolean; podeGerenciar: boolean };
   expect(p).toMatchObject({ podeVerCusto: false, podeGerenciar: false });
   expect((await page.request.post("/api/fichas", { data: { id: idDoLanche, ativo: false } })).status()).toBe(403);
+  // A prévia (custo ao vivo da edição) também é só de quem edita.
+  expect((await page.request.post("/api/fichas/previa", { data: { id: idDoLanche, receita: { rende: "1", itens: [] } } })).status()).toBe(403);
   expect((await page.request.post("/api/fichas/custo", { data: { ingredienteId: 1, custoCentavos: null } })).status()).toBe(403);
 });
 
@@ -453,11 +582,25 @@ test("celular (390 px): lista, ficha, editor e cozinha sem rolagem de lado", asy
   await page.getByRole("button", { name: "Comparar a versão 1 com a atual" }).click();
   await expect(page.getByTestId("comparacao")).toBeVisible();
   await semEstouroDeLargura(page);
+  // Edição no celular: as linhas viram cartões; o custo e o botão ficam numa faixa fixa embaixo (no lugar da barra de baixo).
   await page.getByRole("button", { name: "Editar receita" }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await janelaSemEstouro(page);
-  await page.getByRole("button", { name: "Cancelar" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const edicao = edicaoDe(page, LANCHE);
+  await expect(edicao.getByTestId("custo-total")).toHaveText("R$ 3,20");
+  await semEstouroDeLargura(page);
+  const rodape = edicao.getByTestId("rodape-da-ficha");
+  await expect(rodape).toBeInViewport();
+  await expect(rodape).toContainText("R$ 3,20");
+  await expect(rodape.getByRole("button", { name: "Revisar e salvar" })).toBeInViewport();
+  await expect(page.locator(".barra")).toBeHidden();
+  const linha = edicao.getByTestId(`linha-${MOLHO}`);
+  const caixa = (await linha.boundingBox())!;
+  expect(caixa.width).toBeLessThanOrEqual(390);
+  await rodape.getByRole("button", { name: "Revisar e salvar" }).click();
+  await expect(edicao.getByTestId("nada-mudou")).toBeVisible();
+  await semEstouroDeLargura(page);
+  await rodape.getByRole("button", { name: "Voltar à edição" }).click();
+  await rodape.getByRole("button", { name: "Cancelar" }).click();
+  await expect(edicao).toHaveCount(0);
   await page.getByRole("button", { name: "Versão para a cozinha" }).click();
   await expect(page.getByTestId("versao-cozinha")).toBeVisible();
   await semEstouroDeLargura(page);

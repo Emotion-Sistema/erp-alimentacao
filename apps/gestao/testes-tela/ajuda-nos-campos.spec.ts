@@ -258,6 +258,42 @@ test.describe("telas internas do administrador", () => {
     await conferirAjuda(page, "importar fichas", 3);
   });
 
+  test("cadastros: edição da ficha técnica com revisão (decisão 0042, parte 5)", async ({ page }) => {
+    // Ingrediente e produto só deste teste (dados fictícios).
+    const sufixo = Math.random().toString(36).slice(2, 7);
+    sql(`INSERT INTO ingrediente (nome, unidade_base, unidade_exibicao, area_estoque) VALUES ('Farinha ajuda ${sufixo}', 'g', 'g', 'cozinha')`);
+    sql(`INSERT INTO produto (nome, categoria_id, preco_centavos, ordem) SELECT 'Bolo ajuda ${sufixo}', id, 1500, 0 FROM categoria WHERE ativo ORDER BY id LIMIT 1`);
+    const painel = (await (await page.request.get("/api/fichas")).json()) as { ingredientes: { id: number; nome: string }[]; semFicha: { id: number; nome: string }[] };
+    const criada = await page.request.post("/api/fichas", {
+      data: {
+        tipo: "produto",
+        produtoId: painel.semFicha.find((p) => p.nome === `Bolo ajuda ${sufixo}`)!.id,
+        receita: { rende: "1", itens: [{ ingredienteId: painel.ingredientes.find((g) => g.nome === `Farinha ajuda ${sufixo}`)!.id, quantidade: "200" }] },
+      },
+    });
+    const id = ((await criada.json()) as { resumo: { id: number } }).resumo.id;
+    await page.goto(`/cadastros/fichas/${id}`);
+    await page.getByRole("button", { name: "Editar receita" }).click();
+    const edicao = page.getByRole("region", { name: `Editar a receita de Bolo ajuda ${sufixo}` });
+    await edicao.getByRole("button", { name: "Adicionar ingrediente" }).click();
+    await edicao.getByRole("button", { name: `Mais de Farinha ajuda ${sufixo}` }).click();
+    await edicao.getByRole("button", { name: "Adicionar etapa" }).click();
+    await edicao.getByRole("button", { name: "Adicionar equipamento" }).click();
+    await edicao.getByRole("button", { name: "Anotar pendência" }).click();
+    // Rende, procurar, item, quantidade, unidade, medida caseira, opcional, porção e unidade, tempo, validade, etapa e
+    // minutos, equipamento, pendência e observações.
+    await conferirAjuda(page, "edição da ficha", 16);
+    await semEstouroDeLargura(page);
+    // A revisão tem o "O que mudou" (vai para o histórico).
+    await edicao.getByRole("button", { name: "Remover Etapa 1" }).click();
+    await edicao.getByRole("button", { name: "Tirar o equipamento 1" }).click();
+    await edicao.getByRole("button", { name: "Tirar a pendência 1" }).click();
+    await edicao.getByLabel(`Quantidade de Farinha ajuda ${sufixo}`).fill("250");
+    await edicao.getByRole("button", { name: "Revisar e salvar" }).click();
+    await expect(edicao.getByLabel("O que mudou")).toBeVisible();
+    await conferirAjuda(page, "revisão da ficha", 1);
+  });
+
   test("cadastros: produto combo (partes e opções)", async ({ page }) => {
     await page.goto("/cadastros/produtos");
     await page.getByRole("button", { name: "Novo produto" }).click();

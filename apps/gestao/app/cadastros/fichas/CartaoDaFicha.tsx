@@ -1,16 +1,13 @@
 "use client";
 
 /**
- * Uma linha da lista de fichas: nome (abre a ficha), tipo, selo Completa ou Incompleta (com
- * quantas pendências), versão e, só para quem vê custo (o servidor manda nulo para os outros),
- * o custo por porção e quanto ele é do preço na loja e no delivery. Passou do limite: selo de
- * alerta com ícone e texto (nunca só a cor). Embaixo, os selos dos alergênicos (S1).
+ * Peças da ficha aberta: selo Completa ou Incompleta (com quantas pendências), o custo por porção e
+ * quanto ele é do preço na loja e no delivery (só para quem vê custo; o servidor manda nulo para os
+ * outros). Passou do limite: selo de alerta com ícone e texto (nunca só a cor). A lista de fichas é a
+ * lista padrão (`ListaDeFichas.tsx`, decisão 0042, parte 5).
  */
-import Link from "next/link";
 import { Selo } from "@erp/interface";
 import type { ResumoDaFicha } from "@erp/dominio";
-import { NOME_DO_TIPO_DE_FICHA } from "@erp/dominio/fichas";
-import { SelosDeAlergenicos } from "./AlergenicosDaFicha";
 import { textoDoCusto, textoDoPb } from "./contas";
 import { TF } from "./textos";
 
@@ -55,36 +52,5 @@ export function CustoDaFicha({ resumo }: { resumo: ResumoDaFicha }) {
         </Selo>
       )}
     </p>
-  );
-}
-
-export function CartaoDaFicha({ resumo, limiteCustoPb }: { resumo: ResumoDaFicha; limiteCustoPb: number }) {
-  const r = resumo;
-  const esmaecida = !r.ativo || r.foraDoCardapio;
-  return (
-    <article className={["hor-cat", "fichas-cartao", esmaecida && "hor-cat--inativa"].filter(Boolean).join(" ")} data-testid={`ficha-${r.nome}`}>
-      <header className="hor-cat__cabeca">
-        <h3 className="hor-cat__nome">
-          <Link href={`/cadastros/fichas/${r.id}`} aria-label={C.abrir(r.nome)}>
-            {r.nome}
-          </Link>
-        </h3>
-      </header>
-      <div className="hor-cat__selos">
-        <Selo variante="info">{NOME_DO_TIPO_DE_FICHA[r.tipo]}</Selo>
-        <SeloDaSituacao resumo={r} />
-        <Selo data-testid="versao-da-ficha">{r.versao === null ? C.semReceita : C.versao(r.versao)}</Selo>
-        {!r.ativo && <Selo variante="alerta">{C.desativada}</Selo>}
-        {r.ativo && r.foraDoCardapio && <Selo variante="alerta">{C.foraDoCardapio}</Selo>}
-      </div>
-      <SelosDeAlergenicos alergenicos={r.alergenicos} compacto />
-      <CustoDaFicha resumo={r} />
-      {(r.custoPbLoja !== null || r.custoPbDelivery !== null) && (
-        <div className="hor-cat__selos">
-          <PercentualDoPreco rotulo={C.loja} pb={r.custoPbLoja} limite={limiteCustoPb} testid="custo-loja" />
-          <PercentualDoPreco rotulo={C.delivery} pb={r.custoPbDelivery} limite={limiteCustoPb} testid="custo-delivery" />
-        </div>
-      )}
-    </article>
   );
 }
