@@ -3,3 +3,6 @@
 .aud-mais { display: flex; justify-content: center; margin: var(--espaco-3) 0 0; }
 .aud-detalhe { display: contents; }
 .aud-subtitulo { margin: 0; font-size: 0.8125rem; font-weight: var(--peso-forte); color: var(--cor-texto-suave); }
+/* Detalhe longo na gaveta: quebra a linha e rola para baixo, nunca para o lado (também no celular). */
+.aud-detalhe dd { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.aud-json { margin: 0; max-height: 16rem; overflow-y: auto; overflow-x: hidden; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; font-family: ui-monospace, monospace; font-size: 0.8125rem; }

@@ -323,7 +323,7 @@ function GavetaDoRegistro({ r, aoFechar }: { r: Registro; aoFechar: () => void }
             {itens.map(([k, v]) => (
               <div key={k} className="aud-detalhe">
                 <dt>{k}</dt>
-                <dd>{textoDoValor(v)}</dd>
+                <dd>{v !== null && typeof v === "object" ? <pre className="aud-json">{JSON.stringify(v, null, 2)}</pre> : String(v)}</dd>
               </div>
             ))}
           </dl>
