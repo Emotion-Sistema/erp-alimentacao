@@ -185,7 +185,7 @@ export function TabelaPadrao<T>({
               <tr
                 key={k}
                 {...extra}
-                className={["lp-tabela__linha", extra.className].filter(Boolean).join(" ")}
+                className={["lp-tabela__linha", aoAbrir && "lp-tabela__linha--abre", extra.className].filter(Boolean).join(" ")}
                 data-selecionada={marcada || undefined}
                 data-aberta={linhaAberta === k || undefined}
                 onClick={aoAbrir ? (e) => !cliqueEmControle(e) && aoAbrir(l) : undefined}

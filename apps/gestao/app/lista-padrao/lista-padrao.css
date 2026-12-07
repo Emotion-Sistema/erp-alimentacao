@@ -123,7 +123,8 @@
 .lp-tabela__seta { font-size: 0.75rem; opacity: 0; transition: opacity var(--transicao); }
 .lp-tabela__ordenar:hover .lp-tabela__seta, .lp-tabela__ordenar:focus-visible .lp-tabela__seta { opacity: 0.6; }
 th[aria-sort="ascending"] .lp-tabela__seta, th[aria-sort="descending"] .lp-tabela__seta { opacity: 1; }
-.lp-tabela__linha { cursor: pointer; transition: background-color var(--transicao); }
+.lp-tabela__linha { transition: background-color var(--transicao); }
+.lp-tabela__linha--abre { cursor: pointer; }
 .lp-tabela__linha:hover td { background: color-mix(in srgb, var(--cor-superficie) 50%, transparent); }
 .lp-tabela__linha[data-selecionada] td { background: color-mix(in srgb, var(--menu-ativo-fundo) 55%, transparent); }
 .lp-tabela__linha[data-aberta] td { background: var(--menu-ativo-fundo); }

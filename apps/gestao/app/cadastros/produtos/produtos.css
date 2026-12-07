@@ -80,6 +80,7 @@
 }
 .prod-celula__nome:hover { text-decoration: underline; text-underline-offset: 3px; }
 .prod-celula__nome:focus-visible { outline: 0; box-shadow: var(--anel-foco); border-radius: 4px; }
+.casca .prod-celula__texto .prod-extras { margin: 0; font-size: 0.75rem; }
 .prod-suave { color: var(--cor-texto-suave); }
 .prod-numero { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .prod-asterisco { margin-left: 2px; color: var(--situacao-atencao-texto); font-weight: var(--peso-forte); }
