@@ -31,4 +31,10 @@ O fluxo é o seguinte:
   - só o caixa marca Pago;
   - o gerente geral não vê o financeiro do mês;
   - só a cozinha marca pronto.
-- **`relatorio-vendas-v1.png` e `relatorio-vendas-previa.html`:** período, comparação, linha por dia, mais vendidos, margem por categoria e vendas por canal. **Aprovada.** Depende da pergunta 20 do roteiro: se o gerente geral não vê o faturamento do mês, para ele os botões "Mês" e "Personalizado" ficam limitados, e "Lucro bruto" fica só com dono, administrador e financeiro.
+- **`relatorio-vendas-v1.png` e `relatorio-vendas-previa.html`:** período, comparação, linha por dia, mais vendidos, margem por categoria e vendas por canal. **Aprovada.** Pela decisão 0041, os dois sócios veem tudo; o cargo `gerente` (não sócio) fica sem "Mês", "Personalizado" e "Lucro bruto".
+- **`alertas-celular-v1.png` e `alertas-celular-previa.html`:** abas Urgentes, Todos e Resolvidos, cartões com selo e um botão de ação, deslizar para resolver com "Desfazer", e a barra de baixo igual à da tela Hoje. **Aprovada, com 5 ajustes na construção:**
+  1. Deslizar resolve só os alertas de aviso (estoque recebido, mesa atendida). Os que mexem com dinheiro ou autorização (diferença no caixa, sangria, envelopes) só saem da lista quando a ação é feita: conferir, aprovar ou recontar. Para esses, o cartão não desliza.
+  2. A aprovação mostra quanto tempo falta para vencer (10 min) e some da lista sozinha quando vence.
+  3. Em Resolvidos, cada cartão mostra quem resolveu e quando; nada é apagado.
+  4. O número da aba Todos conta só os alertas em aberto, para bater com o "5 em aberto".
+  5. Só o primeiro cartão tem o botão laranja, como na prévia.
