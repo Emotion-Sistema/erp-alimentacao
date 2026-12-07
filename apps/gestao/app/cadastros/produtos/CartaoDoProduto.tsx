@@ -7,7 +7,7 @@
  * Combo (decisão 0023): selo "Combo" no lugar do tipo, uma linha discreta com as partes e o preço
  * "a partir de" (combo + menor acréscimo de cada parte) quando alguma parte tem acréscimos diferentes.
  */
-import { Botao, Selo } from "@erp/interface";
+import { Botao, Selo, SeloDeSituacao } from "@erp/interface";
 import { acrescimoNoCanal, precoNoCanal, textoDosCentavos, type Produto } from "@erp/dominio/produtos";
 import { NOME_DA_AREA_DE_PRODUCAO, type TipoDeProducao } from "@erp/dominio/tipos-producao";
 import { enderecoDaFoto } from "./FotoDoProduto";
@@ -63,7 +63,7 @@ export function CartaoDoProduto({
         <header className="hor-cat__cabeca">
           <h3 className="hor-cat__nome">{p.nome}</h3>
           {posicao !== null && <Selo>{TP.cartao.posicao(posicao)}</Selo>}
-          {!p.ativo && <Selo variante="alerta">{TP.cartao.desativado}</Selo>}
+          {!p.ativo && <SeloDeSituacao situacao="inativo">{TP.cartao.desativado}</SeloDeSituacao>}
         </header>
         <div className="hor-cat__selos" data-testid="producao-do-produto">
           {p.combo ? (

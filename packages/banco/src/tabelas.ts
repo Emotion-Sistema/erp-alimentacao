@@ -853,12 +853,22 @@ export interface EstoqueMovimentoLinhaTabela {
   automatica: Generated<boolean>;
 }
 
+/** Preferências do menu de cada pessoa (migração 0055, decisão 0042). Itens = endereços do catálogo. */
+export interface MenuPreferenciaTabela {
+  usuario_id: number;
+  favoritos: Generated<string[]>;
+  escondidos: Generated<string[]>;
+  visitados: Generated<string[]>;
+  atualizado_em: Generated<Instante>;
+}
+
 export interface BancoTabelas {
   empresa: EmpresaTabela;
   unidade: UnidadeTabela;
   setor: SetorTabela;
   perfil: PerfilTabela;
   usuario: UsuarioTabela;
+  menu_preferencia: MenuPreferenciaTabela;
   mesa_numero: MesaNumeroTabela;
   usuario_perfil: UsuarioPerfilTabela;
   sessao: SessaoTabela;

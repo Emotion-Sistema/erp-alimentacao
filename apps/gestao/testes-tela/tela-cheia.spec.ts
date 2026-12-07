@@ -21,9 +21,10 @@ test("abrir um aplicativo pelo lançador não recarrega a página", async ({
       ((window as unknown as { __mesmaPagina: boolean }).__mesmaPagina = true),
   );
   await page
-    .getByRole("link", { name: /^Cadastros/ })
+    // Tela Hoje do gerente (menu agrupado, decisão 0042): o atalho do grupo Cardápio.
+    .getByRole("link", { name: /^Cardápio/ })
     .first()
     .click();
-  await page.waitForURL("**/cadastros");
+  await page.waitForURL("**/cadastros/produtos");
   await naoRecarregou(page);
 });

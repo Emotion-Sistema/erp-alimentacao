@@ -1,0 +1,168 @@
+/**
+ * Menu agrupado da gestão (decisão 0042, layout novo, parte 1). Para quem usa a gestão inteira
+ * (sócios, administrador, gerente e supervisor) os 8 "aplicativos" viram um menu só, por assunto.
+ * Os aplicativos de função (caixa, atendente, cozinha, motoboy) continuam com o menu simples
+ * (`aplicativos.ts`, decisão 0012).
+ *
+ * Isto só decide o que APARECE. Cada item pede a mesma ação que a página confere no servidor; quem
+ * decide se a ação acontece é sempre o servidor, em cada rota, com `exigir(acao)`.
+ * Nenhum endereço muda: o menu só reorganiza as telas que já existem.
+ */
+import type { IconeDoMenu } from "./aplicativos";
+import { pode, type Acao, type Cargo } from "./permissoes";
+
+export type ItemDoMenuAgrupado = {
+  /** Endereço da tela (o mesmo de sempre). Também é a chave do item nas preferências da pessoa. */
+  caminho: string;
+  texto: string;
+  /** Ação que o cargo ativo precisa ter para ver o item (a mesma que a página confere). Null: todos do menu. */
+  acao: Acao | null;
+  icone: IconeDoMenu;
+  /** Nome curto (barra de baixo do celular), quando o inteiro não cabe. */
+  curto?: string;
+};
+
+export type GrupoDoMenu = {
+  codigo: string;
+  nome: string;
+  icone: IconeDoMenu;
+  itens: readonly ItemDoMenuAgrupado[];
+};
+
+/** Quem vê o menu agrupado: quem usa a gestão inteira (pedido do responsável, layout novo). */
+export const CARGOS_DO_MENU_AGRUPADO: readonly Cargo[] = ["dono", "gerente_geral", "administrador", "gerente", "supervisor"];
+
+export function usaMenuAgrupado(cargoAtivo: string | null | undefined): boolean {
+  return !!cargoAtivo && (CARGOS_DO_MENU_AGRUPADO as readonly string[]).includes(cargoAtivo);
+}
+
+/** Grupos e itens, na ordem do menu (cerebro/frentes/layout-gestao/03-nova-organizacao.md). */
+export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
+  {
+    codigo: "hoje",
+    nome: "Hoje",
+    icone: "casa",
+    itens: [
+      // Tela Hoje provisória: a página inicial. A de verdade (painel do dia) é a parte 2.
+      { caminho: "/", texto: "Hoje", acao: null, icone: "casa" },
+      { caminho: "/autorizacoes", texto: "Autorizações", acao: "caixa.autorizar", icone: "escudo" },
+      { caminho: "/avisos", texto: "Todos os avisos", curto: "Avisos", acao: null, icone: "sino" },
+    ],
+  },
+  {
+    codigo: "vendas",
+    nome: "Vendas e caixa",
+    icone: "dinheiro",
+    itens: [
+      { caminho: "/historico", texto: "Histórico de pedidos", curto: "Pedidos", acao: "pedidos.cancelar", icone: "relogio" },
+      { caminho: "/atendimento", texto: "Mesas", acao: "pedidos.lancar", icone: "mesa" },
+      { caminho: "/atendimento/novo-pedido", texto: "Novo pedido", acao: "pedidos.lancar", icone: "recibo" },
+      { caminho: "/atendimento/pedidos", texto: "Meus pedidos", acao: "pedidos.lancar", icone: "lista" },
+      { caminho: "/fechamentos-do-caixa", texto: "Fechamentos do caixa", curto: "Fechamentos", acao: "caixa.fechamentos_ver", icone: "dinheiro" },
+      { caminho: "/cofre", texto: "Cofre", acao: "caixa.fechamentos_ver", icone: "cofre" },
+      { caminho: "/caixa/motoboys", texto: "Motoboys", acao: "motoboys.organizar", icone: "moto" },
+      { caminho: "/empresas", texto: "Empresas", acao: "empresas.ver", icone: "maleta" },
+      { caminho: "/financeiro", texto: "Contas", acao: "financeiro.ver", icone: "grafico" },
+      { caminho: "/financeiro/faturamento", texto: "Faturamento", acao: "faturamento.ver", icone: "recibo" },
+    ],
+  },
+  {
+    codigo: "cozinha",
+    nome: "Cozinha e estoque",
+    icone: "caixa",
+    itens: [
+      { caminho: "/producao", texto: "Produção agora", curto: "Produção", acao: "producao.ver", icone: "chama" },
+      { caminho: "/estoque", texto: "Estoque da cozinha", curto: "Estoque", acao: "estoque.cozinha", icone: "caixa" },
+      { caminho: "/estoque/salao", texto: "Estoque do salão", curto: "Salão", acao: "estoque.salao", icone: "salao" },
+      { caminho: "/estoque/compras", texto: "Compras do estoque", curto: "Compras", acao: "compras.gerenciar", icone: "carrinho" },
+      { caminho: "/estoque/materiais", texto: "Compras de materiais", curto: "Materiais", acao: "compras.materiais", icone: "ferramenta" },
+    ],
+  },
+  {
+    codigo: "cardapio",
+    nome: "Cardápio",
+    icone: "livro",
+    itens: [
+      { caminho: "/cadastros/produtos", texto: "Produtos", acao: "cadastros.ver", icone: "xicara" },
+      { caminho: "/cadastros/fichas", texto: "Fichas técnicas", curto: "Fichas", acao: "cadastros.ver", icone: "receita" },
+      { caminho: "/cadastros/adicionais", texto: "Adicionais", acao: "cadastros.ver", icone: "adicional" },
+      { caminho: "/cadastros/categorias", texto: "Categorias", acao: "cadastros.ver", icone: "etiqueta" },
+      { caminho: "/cadastros", texto: "Ingredientes", curto: "Insumos", acao: "cadastros.ver", icone: "folha" },
+      { caminho: "/cadastros/embalagens", texto: "Embalagens", acao: "cadastros.ver", icone: "pacote" },
+      { caminho: "/cadastros/fornecedores", texto: "Fornecedores", acao: "cadastros.ver", icone: "caminhao" },
+      { caminho: "/site/precos", texto: "Preços no site", curto: "Preços", acao: "site.precos", icone: "moeda" },
+      { caminho: "/clube", texto: "Clube E-MOTION", curto: "Clube", acao: "clube.ver", icone: "estrela" },
+    ],
+  },
+  {
+    codigo: "pessoas",
+    nome: "Pessoas",
+    icone: "pessoas",
+    itens: [
+      { caminho: "/funcionarios", texto: "Funcionários", acao: "usuarios.ver", icone: "pessoas" },
+      { caminho: "/turnos", texto: "Turnos", acao: "horarios.gerenciar", icone: "turno" },
+      { caminho: "/comunicados", texto: "Comunicados", acao: "comunicados.enviar", icone: "megafone" },
+    ],
+  },
+  {
+    codigo: "relatorios",
+    nome: "Relatórios",
+    icone: "grafico",
+    itens: [
+      { caminho: "/estoque/custos", texto: "Custos do estoque", curto: "Custos", acao: "custos.ver", icone: "moeda" },
+      { caminho: "/consumo-funcionarios", texto: "Consumo dos funcionários", curto: "Consumo", acao: "funcionarios.consumo", icone: "recibo" },
+      { caminho: "/alteracoes", texto: "Alterações de pedidos", curto: "Alterações", acao: "auditoria.ver", icone: "recibo" },
+      { caminho: "/auditoria", texto: "Auditoria", acao: "auditoria.ver", icone: "escudo" },
+      { caminho: "/financeiro/contabil", texto: "Pacote contábil", curto: "Contábil", acao: "contabil.ver", icone: "documento" },
+    ],
+  },
+  {
+    codigo: "configuracoes",
+    nome: "Configurações",
+    icone: "engrenagem",
+    itens: [
+      { caminho: "/ajustes-do-caixa", texto: "Ajustes do caixa", curto: "Caixa", acao: "caixa.configurar", icone: "dinheiro" },
+      { caminho: "/cadastros/horarios", texto: "Horários de venda", curto: "Horários", acao: "cadastros.ver", icone: "calendario" },
+      { caminho: "/cadastros/tipos-producao", texto: "Tipos de produção", curto: "Tipos", acao: "cadastros.ver", icone: "chama" },
+      { caminho: "/estacoes", texto: "Estações", acao: "estacoes.ver", icone: "tablet" },
+    ],
+  },
+];
+
+/** Todos os itens do menu agrupado, na ordem (é o catálogo que as preferências aceitam). */
+export const ITENS_DO_MENU_AGRUPADO: readonly ItemDoMenuAgrupado[] = GRUPOS_DO_MENU.flatMap((g) => g.itens);
+
+const CAMINHOS = new Set(ITENS_DO_MENU_AGRUPADO.map((i) => i.caminho));
+
+/** Verdadeiro se o caminho é um item do catálogo do menu agrupado. */
+export function ehItemDoMenu(caminho: string): boolean {
+  return CAMINHOS.has(caminho);
+}
+
+/** O item só aparece se o cargo usa o menu agrupado e tem a ação da matriz. */
+export function podeVerItemDoMenu(cargoAtivo: string | null | undefined, item: ItemDoMenuAgrupado): boolean {
+  return usaMenuAgrupado(cargoAtivo) && (item.acao === null || pode(cargoAtivo, item.acao));
+}
+
+/** Grupos com só os itens que o cargo pode ver (grupo vazio some). */
+export function menuAgrupadoDoCargo(cargoAtivo: string | null | undefined): GrupoDoMenu[] {
+  if (!usaMenuAgrupado(cargoAtivo)) return [];
+  return GRUPOS_DO_MENU.map((g) => ({ ...g, itens: g.itens.filter((i) => podeVerItemDoMenu(cargoAtivo, i)) })).filter((g) => g.itens.length > 0);
+}
+
+/** ★ sem favorito, por cargo: o supervisor lança pedido pelo celular e não perde o "Novo pedido" (revisão da parte 1). */
+const ESTRELA_DO_CARGO: Partial<Record<Cargo, string>> = { supervisor: "/atendimento/novo-pedido" };
+
+/**
+ * Atalho ★ da barra de baixo do celular: o primeiro favorito que a pessoa pode ver; sem favorito, o do
+ * cargo (supervisor: Novo pedido) ou o Estoque (o da cozinha; se o cargo não cuida dela, o do salão).
+ */
+export function atalhoDaEstrela(cargoAtivo: string | null | undefined, favoritos: readonly string[]): ItemDoMenuAgrupado | undefined {
+  const visivel = (c: string) => ITENS_DO_MENU_AGRUPADO.find((i) => i.caminho === c && podeVerItemDoMenu(cargoAtivo, i));
+  for (const f of favoritos) {
+    const item = visivel(f);
+    if (item) return item;
+  }
+  const doCargo = cargoAtivo ? ESTRELA_DO_CARGO[cargoAtivo as Cargo] : undefined;
+  return (doCargo ? visivel(doCargo) : undefined) ?? visivel("/estoque") ?? visivel("/estoque/salao");
+}

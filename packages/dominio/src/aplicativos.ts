@@ -53,7 +53,14 @@ export type IconeDoMenu =
   | "adicional"
   | "estrela"
   | "receita"
-  | "maleta";
+  | "maleta"
+  // Menu agrupado (decisão 0042): grupos e barra de baixo de quem usa a gestão inteira.
+  | "casa"
+  | "sino"
+  | "lupa"
+  | "cofre"
+  | "livro"
+  | "engrenagem";
 
 /** Ação principal do aplicativo: o botão redondo grande no meio da barra de baixo, no celular. */
 export type AcaoPrincipal = { texto: string; caminho: string; acao: Acao };

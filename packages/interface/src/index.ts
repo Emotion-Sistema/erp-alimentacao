@@ -19,6 +19,8 @@ export { Icone } from "./Icone";
 export type { NomeDeIcone } from "./Icone";
 export { Selo, varianteDaArea } from "./Selo";
 export type { VarianteDoSelo } from "./Selo";
+export { SeloDeSituacao, PALAVRA_DA_SITUACAO } from "./SeloDeSituacao";
+export type { Situacao } from "./SeloDeSituacao";
 export { FichaDeDados, Dado } from "./FichaDeDados";
 export { ChipDeEmbalagem } from "./ChipDeEmbalagem";
 export { ItemDeLista, SecaoDoItem, GrupoDeChips } from "./ItemDeLista";

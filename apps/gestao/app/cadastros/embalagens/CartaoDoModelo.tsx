@@ -6,7 +6,7 @@
  * ações de quem gerencia. Também serve de prévia no painel (sem ações).
  */
 import { useId, useState } from "react";
-import { Botao, Icone, Selo } from "@erp/interface";
+import { Botao, Icone, Selo, SeloDeSituacao } from "@erp/interface";
 import type { UnidadePadrao } from "../auxiliares";
 import { medidaDoModelo, nomeDoModeloParaMostrar, type ModeloDeEmbalagem } from "./contas";
 import { Realce } from "./Realce";
@@ -74,7 +74,7 @@ export function CartaoDoModelo({
         ) : (
           <Selo>{T.cartao.qualquer}</Selo>
         )}
-        {!modelo.ativo && <Selo variante="alerta">{T.cartao.desativada}</Selo>}
+        {!modelo.ativo && <SeloDeSituacao situacao="inativo">{T.cartao.desativada}</SeloDeSituacao>}
         {!previa &&
           (modelo.emUso > 0 ? (
             <button type="button" className="emb-uso" aria-expanded={verUso} aria-controls={idUso} onClick={() => setVerUso(!verUso)}>

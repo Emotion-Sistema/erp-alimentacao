@@ -32,6 +32,23 @@
   --cor-brasa-suave: #fbe6d6; /* fundo da seção aberta no trilho da gestão (decisão 0028); letra em --cor-primaria-hover */
   --cor-linha: color-mix(in srgb, var(--cor-texto) 10%, transparent); /* divisão leve da casca (enfeite, nunca borda de campo) */
 
+  /* Situações (decisão 0042): uma regra única, sempre com a palavra junto. Verde = ok, âmbar = atenção,
+   * vermelho = urgente, azul = informação, cinza = inativo. Contraste AA nos dois modos em testes/situacoes.teste.ts. */
+  --situacao-ok-fundo: #e3f0df;
+  --situacao-ok-texto: #2f6b3a;
+  --situacao-atencao-fundo: #fbebc4;
+  --situacao-atencao-texto: #7f5300;
+  --situacao-urgente-fundo: #fbe1da;
+  --situacao-urgente-texto: #a3261a;
+  --situacao-info-fundo: #e1ecf3;
+  --situacao-info-texto: #244b66;
+  --situacao-inativo-fundo: #ebe8e5;
+  --situacao-inativo-texto: #57514c;
+  /* Item aberto do menu agrupado (decisão 0042): fundo marrom suave, letra café. Um só laranja forte
+   * por tela: o botão principal. */
+  --menu-ativo-fundo: #f3e3d3;
+  --menu-ativo-texto: #351e17;
+
   /* Selos (pílulas): par fundo + texto, contraste AA conferido por teste. Uma cor por área de estoque. */
   --selo-neutro-fundo: #efe4d3;
   --selo-neutro-texto: #351e17;
@@ -154,9 +171,11 @@ html {
     --cor-texto-suave: #cdb8a3;
     --cor-borda: #8a735f;
     --cor-borda-suave: #4a382e;
-    --cor-primaria: #f6a52b;
+    /* Botão principal no laranja da marca (decisão 0042; 05-marca-e-regras.md da frente layout-gestao),
+     * com letra café escura (AA). No cliente (publico.css) o escuro continua com o âmbar. */
+    --cor-primaria: #e77019;
     --cor-primaria-texto: #2a1710;
-    --cor-primaria-hover: #ffb948;
+    --cor-primaria-hover: #f08a3c;
     --cor-preco: #f6b54a;
     --cor-marca: #f7750e;
     --cor-ambar: #f6a52b;
@@ -198,6 +217,18 @@ html {
       0 24px 56px -12px color-mix(in srgb, #000000 70%, transparent);
     --brilho-botao: inset 0 1px 0 color-mix(in srgb, #ffffff 30%, transparent);
   /* Só da gestão. */
+  --situacao-ok-fundo: #1f3324;
+  --situacao-ok-texto: #8fcb98;
+  --situacao-atencao-fundo: #3a2e14;
+  --situacao-atencao-texto: #f2c063;
+  --situacao-urgente-fundo: #3e1e18;
+  --situacao-urgente-texto: #f49a86;
+  --situacao-info-fundo: #1c2d38;
+  --situacao-info-texto: #9cc4de;
+  --situacao-inativo-fundo: #33302e;
+  --situacao-inativo-texto: #cbc5c0;
+  --menu-ativo-fundo: #4a3022;
+  --menu-ativo-texto: #f6eadb;
   --cor-brasa-suave: #42230f; /* seção aberta no trilho; letra em --cor-primaria-hover */
   --cor-ouro-texto: #2a1710;
   --mesa-ocupada-fundo: #f6eadb;
@@ -780,6 +811,34 @@ input[type="radio"] {
 .erp-selo--perigo {
   background: var(--selo-perigo-fundo);
   color: var(--selo-perigo-texto);
+}
+/* Situação (decisão 0042): ponto + palavra, nas variáveis --situacao-*. */
+.erp-situacao__ponto {
+  width: 0.45em;
+  height: 0.45em;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.erp-situacao--ok {
+  background: var(--situacao-ok-fundo);
+  color: var(--situacao-ok-texto);
+}
+.erp-situacao--atencao {
+  background: var(--situacao-atencao-fundo);
+  color: var(--situacao-atencao-texto);
+}
+.erp-situacao--urgente {
+  background: var(--situacao-urgente-fundo);
+  color: var(--situacao-urgente-texto);
+}
+.erp-situacao--info {
+  background: var(--situacao-info-fundo);
+  color: var(--situacao-info-texto);
+}
+.erp-situacao--inativo {
+  background: var(--situacao-inativo-fundo);
+  color: var(--situacao-inativo-texto);
 }
 .erp-selo--cozinha {
   background: var(--selo-cozinha-fundo);
