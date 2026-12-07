@@ -54,6 +54,7 @@ export function JanelaDaCampanha({
   const [cancelando, setCancelando] = useState(false);
   const [motivo, setMotivo] = useState("");
   const [erroCancelar, setErroCancelar] = useState("");
+  const [gravandoCancelamento, setGravandoCancelamento] = useState(false);
   const idDoForm = useId();
 
   async function salvar(e: FormEvent) {
@@ -77,10 +78,13 @@ export function JanelaDaCampanha({
   }
 
   async function cancelar() {
-    if (!campanha) return;
+    // Trava enquanto grava: dois cliques não mandam dois pedidos.
+    if (!campanha || gravandoCancelamento) return;
     setErroCancelar("");
     if (motivo.trim().length < 2) return setErroCancelar(TC.campanhas.erroMotivo);
+    setGravandoCancelamento(true);
     const r = await chamar<Campanha>("/api/clube/campanhas/cancelar", "POST", { id: campanha.id, motivo: motivo.trim() });
+    setGravandoCancelamento(false);
     if (!r.ok) return setErroCancelar(r.mensagem);
     aoCancelada?.(campanha);
   }
@@ -195,7 +199,7 @@ export function JanelaDaCampanha({
                 />
                 <div aria-live="polite">{erroCancelar && <Aviso tipo="perigo">{erroCancelar}</Aviso>}</div>
                 <div className="cadastros__botoes">
-                  <Botao variante="perigo" onClick={() => void cancelar()}>
+                  <Botao variante="perigo" onClick={() => void cancelar()} disabled={gravandoCancelamento} aria-busy={gravandoCancelamento}>
                     {TC.campanhas.confirmarCancelar}
                   </Botao>
                   <Botao variante="secundario" onClick={() => setCancelando(false)}>

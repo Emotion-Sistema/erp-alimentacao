@@ -203,7 +203,8 @@ export const TC = {
     previaTexto: "O texto da campanha aparece aqui.",
     agendar: "Agendar",
     salvar: "Salvar alteração",
-    cancelar: "Cancelar",
+    // O botão de fechar a gaveta: "Fechar" (e não "Cancelar"), para não confundir com "Cancelar esta campanha".
+    cancelar: "Fechar",
     erroTitulo: "Escreva o título (de 2 a 50 letras).",
     erroTexto: "Escreva o texto (de 2 a 180 letras).",
     erroQuando: "Escolha o dia e a hora do envio.",
