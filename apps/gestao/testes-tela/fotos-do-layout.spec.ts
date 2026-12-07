@@ -46,6 +46,18 @@ test("sócio investidor: tela inicial, Produtos e Fechamentos do caixa", async (
   ]);
 });
 
+// Parte 2 (tela Hoje): o sócio investidor vê tudo; o gerente (não sócio) fica sem o financeiro do mês.
+// Só esta parte: FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-do-layout.spec.ts -g "tela Hoje"
+test("tela Hoje: sócio investidor", async ({ page }) => {
+  await entrar(page, "dono", true);
+  await fotografar(page, "dono", [{ nome: "hoje-socio-investidor", caminho: "/" }]);
+});
+
+test("tela Hoje: gerente", async ({ page }) => {
+  await entrar(page, "gerente");
+  await fotografar(page, "gerente", [{ nome: "hoje-gerente", caminho: "/" }]);
+});
+
 test("caixa: início do turno", async ({ page }) => {
   await entrar(page, "caixa");
   await fotografar(page, "caixa", [{ nome: "caixa", caminho: "/caixa" }]);

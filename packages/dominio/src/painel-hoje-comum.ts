@@ -1,0 +1,87 @@
+/**
+ * Tela Hoje (decisão 0042, parte 2): o que o servidor devolve e as contas pequenas que a tela faz.
+ * Sem banco: serve à tela e ao servidor. Dinheiro sempre em centavos inteiros.
+ */
+import type { Acao } from "./permissoes";
+
+export const PERIODOS_DO_PAINEL = ["hoje", "ontem", "7dias", "mes"] as const;
+export type PeriodoDoPainel = (typeof PERIODOS_DO_PAINEL)[number];
+
+export const NOME_DO_PERIODO: Readonly<Record<PeriodoDoPainel, string>> = {
+  hoje: "Hoje",
+  ontem: "Ontem",
+  "7dias": "7 dias",
+  mes: "Mês",
+};
+
+export function ehPeriodoDoPainel(v: unknown): v is PeriodoDoPainel {
+  return typeof v === "string" && (PERIODOS_DO_PAINEL as readonly string[]).includes(v);
+}
+
+/**
+ * Ação que dá acesso ao dinheiro do período (decisão 0042, parte 2; decisões 0039 e 0041). É a mesma
+ * regra de hoje: o movimento do dia (Fechamentos do caixa, Resumo do dia) é de `caixa.fechamentos_ver`,
+ * que o gerente tem; o faturamento do mês é de `faturamento.ver`, que só os sócios, o administrador e o
+ * financeiro têm. Por isso o "Mês" só aparece para quem vê o faturamento.
+ */
+export function acaoDoDinheiro(periodo: PeriodoDoPainel): Acao {
+  return periodo === "mes" ? "faturamento.ver" : "caixa.fechamentos_ver";
+}
+
+/** Um número do período e o do período anterior equivalente. */
+export type NumeroComparado = { atual: number; anterior: number };
+
+/** Uma barra do gráfico: hora do dia (0 a 23) ou dia do período (1, 2, ...). `atual` nulo = ainda não chegou. */
+export type BarraDoPainel = { rotulo: string; atual: number | null; anterior: number };
+
+export type PendenciaDoPainel = {
+  /** Chave estável (para a lista na tela). */
+  chave: string;
+  situacao: "urgente" | "atencao" | "info";
+  /** Palavra do selo (Urgente, Atenção...). */
+  selo: string;
+  texto: string;
+  /** Texto do botão e a tela que faz a ação. */
+  botao: string;
+  caminho: string;
+};
+
+export type AcaoRapida = { texto: string; caminho: string; icone: "pausa" | "megafone" | "recibo" | "dinheiro" };
+
+export type PainelDeHoje = {
+  periodo: PeriodoDoPainel;
+  /** Os botões de período que o cargo pode usar ("Mês" só com o faturamento). */
+  periodos: PeriodoDoPainel[];
+  /** Agora, no relógio do servidor (ISO). */
+  agora: string;
+  /** Fuso da loja (o "hoje" e a hora de cada venda são deste fuso). */
+  fuso: string;
+  /** Com o que se compara ("sábado passado", "os 7 dias anteriores"...). */
+  comparacao: string;
+  /** Valores das vendas: nulo para quem não vê o dinheiro do período. */
+  vendas: { totalCentavos: NumeroComparado; ticketMedioCentavos: NumeroComparado } | null;
+  /** Quantos pedidos (o supervisor conta só os do salão, como no Histórico). Nulo sem a ação. */
+  pedidos: (NumeroComparado & { soSalao: boolean }) | null;
+  /** Tempo médio do envio à cozinha até ficar pronto (segundos). Nulo sem a ação; `atual` nulo sem medida. */
+  preparo: { atual: number | null; anterior: number | null; medidos: number } | null;
+  /** O que está à venda agora na loja (RC-09). */
+  aVenda: { aVenda: number; total: number; acabando: number } | null;
+  /** Gráfico: por hora (Hoje e Ontem) ou por dia (7 dias e Mês), em centavos. Nulo sem o dinheiro. */
+  grafico: { tipo: "hora" | "dia"; barras: BarraDoPainel[]; ate: string | null } | null;
+  precisa: PendenciaDoPainel[];
+  cozinha: { tipoId: number; nome: string; area: string; pedidos: number; esperaS: number }[] | null;
+  caixas: { sessaoId: number; terminal: string; operador: string; abertaEm: string }[] | null;
+  equipe: { usuarioId: number; nome: string; cargo: string; onde: "aparelho" | "estacao" }[] | null;
+  acoesRapidas: AcaoRapida[];
+};
+
+/** Variação em porcentagem inteira; nulo quando o anterior é zero (não há base para comparar). */
+export function variacaoPorcento(n: NumeroComparado): number | null {
+  if (n.anterior === 0) return null;
+  return Math.round(((n.atual - n.anterior) * 100) / n.anterior);
+}
+
+/** Tíquete médio em centavos inteiros (arredondado); zero sem pedido. */
+export function ticketMedio(totalCentavos: number, pedidos: number): number {
+  return pedidos > 0 ? Math.round(totalCentavos / pedidos) : 0;
+}

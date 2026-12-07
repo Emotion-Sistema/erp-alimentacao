@@ -73,3 +73,4 @@ export * from "./caixa-funcionario";
 export * from "./caixa-fechamento";
 export * from "./caixa-autorizacao";
 export * from "./caixa-vigia";
+export * from "./painel-hoje";
