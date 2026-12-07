@@ -356,7 +356,8 @@ export type RelatorioDoFechamento = FechamentoNaLista & {
   /** Estornos feitos nesta sessão (o pagamento pode ser de outra; o dinheiro sai desta gaveta). */
   estornos: { pedidoId: number; forma: FormaDePagamento; centavos: number; motivo: string; autorizadoPor: string; em: string }[];
   descontos: { pedidoId: number; tipo: string; motivo: string; autorizadoPor: string; em: string }[];
-  movimentos: { tipo: "sangria" | "suprimento"; valorCentavos: number; motivo: string; autorizadoPor: string; em: string }[];
+  /** Sangrias e suprimentos; a sangria leva o número do envelope (parte 2), o suprimento vem com `null`. */
+  movimentos: { tipo: "sangria" | "suprimento"; valorCentavos: number; motivo: string; autorizadoPor: string; em: string; envelope: string | null }[];
   conferencia: { automatica: boolean; justificativa: string | null; por: string | null; em: string } | null;
   /** Contagens surpresa feitas pelo gerente com o caixa aberto (E18 parte 4). */
   surpresas: { contadoCentavos: number; esperadoCentavos: number; diferencaCentavos: number; por: string; em: string }[];

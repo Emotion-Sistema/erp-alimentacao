@@ -297,6 +297,29 @@ describe("cofre e envelopes (parte 2)", () => {
     expect((await listarEnvelopes(db, gerente)).some((e) => e.sessaoId === sessaoId)).toBe(false);
   });
 
+  it("o relatório leva o envelope de cada sangria (layout parte 7); o suprimento vem sem; a lista do cofre continua sem valor", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    const [s1, s2] = [env(), env()];
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 2000, motivo: "Cofre 1", autorizacao: sup, envelope: s1, chave: ch() });
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "suprimento", valorCentavos: 1000, motivo: "Troco", autorizacao: sup, chave: ch() });
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 3000, motivo: "Cofre 2", autorizacao: sup, envelope: s2, chave: ch() });
+    // 100 - 20 + 10 - 30 = 60; deixa tudo de troco.
+    await fecharCaixa(db, ator, { contado: { "5000": 1, "1000": 1 }, deixado: { "5000": 1, "1000": 1 }, chave: ch() });
+    const r = await relatorioDoFechamento(db, gerente, { sessaoId });
+    expect(r.movimentos.map((m) => [m.tipo, m.valorCentavos, m.envelope])).toEqual([
+      ["sangria", 2000, s1],
+      ["suprimento", 1000, null],
+      ["sangria", 3000, s2],
+    ]);
+    expect(r.diferencaCentavos).toBe(0);
+    // A leitura continua com a mesma permissão: o caixa e o supervisor não leem o relatório.
+    for (const quem of [ator, await atorDoCargo(db, "supervisor")]) expect((await erroDe(relatorioDoFechamento(db, quem, { sessaoId }))).codigo).toBe("sem_permissao");
+    // No cofre, os mesmos envelopes seguem sem valor antes da recontagem.
+    const doCaixa = (await listarEnvelopes(db, gerente)).filter((e) => e.sessaoId === sessaoId);
+    expect(doCaixa.map((e) => e.numero)).toEqual([s1, s2]);
+    expect(JSON.stringify(doCaixa)).not.toMatch(/2000|3000|Centavos/);
+  });
+
   it("envelope não encontrado pede observação e alerta; o banco segura o operador e a conta errada", async () => {
     const { ator, sessaoId } = await caixaAberto();
     const numero = env();

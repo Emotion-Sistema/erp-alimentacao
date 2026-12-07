@@ -154,9 +154,11 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
       WHERE d.por = s.operador_id AND d.em BETWEEN s.aberta_em AND s.fechada_em ORDER BY d.em`.execute(db)
   ).rows;
   const movimentos = (
-    await sql<{ tipo: "sangria" | "suprimento"; valor: number; motivo: string; autorizou: string; em: Date }>`
-      SELECT m.tipo, m.valor_centavos AS valor, m.motivo, u.nome AS autorizou, m.em
-      FROM caixa_movimento m JOIN usuario u ON u.id = m.autorizado_por WHERE m.sessao_id = ${id} ORDER BY m.id`.execute(db)
+    await sql<{ tipo: "sangria" | "suprimento"; valor: number; motivo: string; autorizou: string; em: Date; envelope: string | null }>`
+      SELECT m.tipo, m.valor_centavos AS valor, m.motivo, u.nome AS autorizou, m.em, en.numero AS envelope
+      FROM caixa_movimento m JOIN usuario u ON u.id = m.autorizado_por
+      LEFT JOIN caixa_envelope en ON en.movimento_id = m.id
+      WHERE m.sessao_id = ${id} ORDER BY m.id`.execute(db)
   ).rows;
   const conf = (
     await sql<{ automatica: boolean; justificativa: string | null; por: string | null; em: Date }>`
@@ -193,7 +195,7 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
     quitacoes,
     estornos: estornos.map((e) => ({ pedidoId: e.pedido_id, forma: e.forma, centavos: e.centavos, motivo: e.motivo, autorizadoPor: e.autorizou, em: e.em.toISOString() })),
     descontos: descontos.map((d) => ({ pedidoId: d.pedido_id, tipo: d.tipo, motivo: d.motivo, autorizadoPor: d.autorizou, em: d.em.toISOString() })),
-    movimentos: movimentos.map((m) => ({ tipo: m.tipo, valorCentavos: m.valor, motivo: m.motivo, autorizadoPor: m.autorizou, em: m.em.toISOString() })),
+    movimentos: movimentos.map((m) => ({ tipo: m.tipo, valorCentavos: m.valor, motivo: m.motivo, autorizadoPor: m.autorizou, em: m.em.toISOString(), envelope: m.envelope })),
     envelopes,
     surpresas,
     pendencia: pend ? { pedidos: pend.pedidos, motivo: pend.motivo } : null,

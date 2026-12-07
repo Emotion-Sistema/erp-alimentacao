@@ -1,0 +1,43 @@
+/**
+ * Textos e selos comuns das telas Fechamentos do caixa e Cofre (decisão 0042, parte 7). Nenhuma conta de dinheiro:
+ * só escrevem o que o servidor mandou (centavos inteiros) com a palavra e a cor da situação.
+ */
+import type { Situacao } from "@erp/interface";
+import { NOME_DA_SITUACAO_DO_FECHAMENTO, reais, type RecontagemDoEnvelope, type SituacaoDoFechamento } from "@erp/dominio/caixa";
+
+const FUSO = "America/Sao_Paulo";
+const formatoDia = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: FUSO });
+const formatoHora = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: FUSO });
+
+/** "05/12/2026" no fuso da loja. */
+export const diaDe = (v: string) => formatoDia.format(new Date(v));
+/** "15h30" no fuso da loja. */
+export const horaDe = (v: string) => formatoHora.format(new Date(v)).replace(":", "h");
+/** "05/12/2026 às 15h30". */
+export const quandoDe = (v: string) => `${diaDe(v)} às ${horaDe(v)}`;
+/** Hora só, se for hoje; senão, dia e hora. */
+export const desdeDe = (v: string) => (diaDe(v) === formatoDia.format(new Date()) ? horaDe(v) : quandoDe(v));
+
+/** "Sobra de R$ 2,00", "Falta de R$ 20,00" ou "Sem diferença" (frases do relatório e das mensagens). */
+export const textoDaDiferenca = (c: number) => (c === 0 ? "Sem diferença" : `${c > 0 ? "Sobra" : "Falta"} de ${reais(Math.abs(c))}`);
+
+/** Selo da diferença: "Sem diferença" (verde), "Falta R$ 20,00" (vermelho) ou "Sobra R$ 2,00" (âmbar). */
+export function seloDaDiferenca(c: number): { situacao: Situacao; texto: string } {
+  if (c === 0) return { situacao: "ok", texto: "Sem diferença" };
+  return c < 0 ? { situacao: "urgente", texto: `Falta ${reais(-c)}` } : { situacao: "atencao", texto: `Sobra ${reais(c)}` };
+}
+
+const SITUACAO_DO_FECHAMENTO: Record<SituacaoDoFechamento, Situacao> = { conferido: "ok", conferido_pelo_gerente: "info", para_conferir: "atencao" };
+
+/** Selo da situação do fechamento, com a palavra de sempre ("Para conferir", "Conferido pelo gerente"...). */
+export const seloDoFechamento = (s: SituacaoDoFechamento) => ({ situacao: SITUACAO_DO_FECHAMENTO[s], texto: NOME_DA_SITUACAO_DO_FECHAMENTO[s] });
+
+/** Selo da recontagem do envelope: "Para recontar", "Não encontrado" ou a diferença achada pelo gerente. */
+export function seloDaRecontagem(r: RecontagemDoEnvelope | null): { situacao: Situacao; texto: string } {
+  if (!r) return { situacao: "atencao", texto: "Para recontar" };
+  if (!r.encontrado) return { situacao: "urgente", texto: "Não encontrado" };
+  return seloDaDiferenca(r.diferencaCentavos);
+}
+
+/** Soma exata de centavos (BigInt), para o total de uma lista que o servidor mandou. */
+export const somar = (valores: number[]) => valores.reduce((s, v) => s + BigInt(v), 0n).toString();
