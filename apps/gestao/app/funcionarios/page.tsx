@@ -28,6 +28,7 @@ export default async function PaginaFuncionarios({ searchParams }: { searchParam
           verSegundoFator={!!ator.cargoAtivo && (CARGOS_COM_SEGUNDO_FATOR as readonly string[]).includes(ator.cargoAtivo)}
           podeGerenciar={pode(ator.cargoAtivo, "usuarios.gerenciar")}
           podeDesbloquear={pode(ator.cargoAtivo, "codigos.desbloquear")}
+          verUltimoAcesso={pode(ator.cargoAtivo, "auditoria.ver")}
           tabela={tabelaDeCargos()}
         />
       )}

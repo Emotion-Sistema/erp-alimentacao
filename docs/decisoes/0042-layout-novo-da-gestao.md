@@ -843,7 +843,8 @@ auditoria mudou. As rotas de antes continuam (`/api/usuarios`, `/api/usuarios/[i
    Desligados** (com contagem; eram os chips de antes), busca por nome ou usuário (sem acento), chip **Cargo**, **Colunas** e
    ordem por coluna. Colunas: a pessoa (**iniciais** no lugar da foto, que o cadastro não tem; nome e usuário), **cargos em
    pílula**, **situação** com `SeloDeSituacao` ("Ativo" verde, "Desligado" cinza e, se o código da cozinha travou, "Código
-   bloqueado" vermelho junto) e **último acesso** ("Hoje / 13h42", "Ontem", a data, ou "Nunca entrou"). Escondidas no começo:
+   bloqueado" vermelho junto) e **último acesso** ("Hoje / 13h42", "Ontem", a data, ou "Nunca entrou"; só para quem tem
+   `auditoria.ver`, item 4). Escondidas no começo:
    código da cozinha e segundo fator (este só para quem tem segundo fator, como antes). Colunas, visão e ordem ficam no
    aparelho, por pessoa. 50 por página. No celular, cartões, o "+" flutuante e a folha de baixo.
 2. **Gaveta da pessoa** (`lp-gaveta`), com as abas **Dados** (nome, usuário, situação, último acesso), **Cargos** (os cargos
@@ -860,8 +861,16 @@ auditoria mudou. As rotas de antes continuam (`/api/usuarios`, `/api/usuarios/[i
    pessoa…", "Você não muda os seus próprios cargos…"). Antes a tela oferecia todos os cargos e o servidor recusava.
 4. **Último acesso:** já era gravado; não nasceu tabela. É a entrada mais recente da pessoa com usuário e senha
    (`sessao.criada_em`) **ou** com o código no tablet da cozinha (`estacao_presenca.entrou_em`), lida em `listarUsuarios`
-   (campo novo `ultimoAcesso`, só a data e a hora; nada de IP nem aparelho). A gaveta diz isso numa linha. Usa o índice que já
-   existia (`sessao_usuario`).
+   (campo novo `ultimoAcesso`, só a data e a hora; nada de IP nem aparelho). A gaveta diz isso numa linha.
+   - **Quem vê (regra, correção da revisão):** quem entrou e quando é dado de **auditoria**, então o último acesso só é
+     montado para quem tem **`auditoria.ver`** (sócios, administrador e gerente). Para os outros que veem Funcionários (o
+     supervisor) o servidor nem consulta e manda `null` de todos, inclusive dos sócios; a tela não mostra a coluna, o texto do
+     cartão nem o campo da gaveta. Não muda a matriz: é a ação que já protegia esse dado na tela Auditoria.
+   - **Segundo fator:** de quem tem cargo que exige segundo fator, só conta a sessão que passou dele (`sessao.segundo_fator_ok`).
+     Senha certa parada no código do aplicativo não é acesso.
+   - **Desempenho:** a consulta **não tem índice próprio**. Em `sessao` o índice `sessao_usuario` acha as sessões de cada
+     pessoa, mas lê todas para achar a mais nova; em `estacao_presenca` só há índices parciais (presença aberta), que não
+     servem. Com o volume de hoje (uma loja, poucas dezenas de pessoas) é rápido; os índices ficam como pendência.
 5. **Aba Cargos, a tabela "Pode / Não pode"** (`TabelaDosCargos.tsx`), **só para leitura**, montada **no servidor, na
    própria página** (`tabelaDeCargos()`, `packages/dominio/src/tabela-de-cargos.ts`), sem rota nova: cada célula pergunta a
    `pode()` (o mesmo do servidor em cada rota), e a parte **"Dar cargos"** lê `QUEM_ATRIBUI`. Nenhum valor é escrito à mão.
@@ -886,11 +895,14 @@ auditoria mudou. As rotas de antes continuam (`/api/usuarios`, `/api/usuarios/[i
   `PERMISSOES`** e a parte "Dar cargos" igual a `QUEM_ATRIBUI` (lidas direto, não pelo `pode()` da tabela); só o caixa marca
   Pago, o gerente não vê o faturamento, só a cozinha marca pronto, o sócio gerente não dá o cargo de sócio investidor. Contra o
   PostgreSQL real: último acesso vazio para quem nunca entrou, a hora da sessão depois de entrar, a do tablet quando é mais
-  nova, e a resposta só com o resumo (sem hash, segredo, IP nem aparelho).
+  nova, e a resposta só com o resumo (sem hash, segredo, IP nem aparelho); **o supervisor recebe `null` de todos** e quem tem
+  `auditoria.ver` recebe a data; de um administrador, a senha sem o segundo fator **não** vira último acesso, a sessão que
+  passou dele vira, e uma nova entrada só com a senha não muda.
 - Testes de tela `funcionarios.spec.ts`: colunas da imagem, visões que somam, busca sem acento, chip Cargo, Colunas guardadas,
   ordem; gaveta por teclado (Enter abre, setas nas abas, Esc fecha e o foco volta), um laranja só; o sócio gerente não mexe no
   sócio investidor nem em si; **a tabela de cargos comparada com `permissoes.ts`** (cada célula, as ações e o "Dar cargos");
-  busca e Colunas da tabela; `?aba=cargos`; supervisor só lê; **caixa, atendente e cozinheira recusados** (sem a tabela no
+  busca e Colunas da tabela; `?aba=cargos`; supervisor só lê e **não vê o último acesso** (nem coluna, nem campo, nem na
+  resposta da API); **caixa, atendente e cozinheira recusados** (sem a tabela no
   HTML, e a API em 403); a resposta de `/api/usuarios` sem dado sensível; carregando e erro com "Tentar de novo"; celular com
   cartões, "+" e folha de baixo, e a aba Cargos por cargo. Ajustados: `gerente.spec.ts` (criar, só os cargos que dá, código
   só da cozinha, dar cargo, desligar com confirmação), `estacao.spec.ts` (desbloquear pelo Acesso), `ajuda-nos-campos.spec.ts`
@@ -908,6 +920,9 @@ auditoria mudou. As rotas de antes continuam (`/api/usuarios`, `/api/usuarios/[i
 - **"Cargos por loja"** da imagem: o sistema tem uma loja; a gaveta diz "Cargos nesta loja".
 - **"Bloqueado" na situação** (imagem): aqui é "Código bloqueado", só do código da cozinha. A senha bloqueada por erros (15
   minutos) não aparece na lista; mostrar seria uma leitura a mais.
-- **Último acesso** conta a entrada com senha e a do tablet; não conta só abrir o sistema com a sessão já aberta (o sistema
-  não grava cada uso). Se o responsável quiser "último uso", pede gravação nova.
+- **Último acesso** conta a entrada com senha (com o segundo fator, para quem tem) e a do tablet; não conta só abrir o
+  sistema com a sessão já aberta (o sistema não grava cada uso). Se o responsável quiser "último uso", pede gravação nova.
+- **Índices para o último acesso** (pedem migração; não feita agora): `sessao (usuario_id, criada_em DESC)` e
+  `estacao_presenca (usuario_id, entrou_em DESC)`, para a consulta ler só a entrada mais nova de cada pessoa quando o
+  histórico crescer.
 

@@ -4,6 +4,7 @@ import {
   ACOES,
   ACOES_EXCLUSIVAS,
   cadastrarEstacao,
+  pode,
   CARGOS,
   CARGOS_COM_SEGUNDO_FATOR,
   criarUsuario,
@@ -17,7 +18,7 @@ import {
   tabelaDeCargos,
   type Cargo,
 } from "../src/index";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDeTeste, passarSegundoFator, prepararDados } from "./apoio";
 
 // Decisão 0042, parte 9: a aba Cargos de Funcionários mostra a matriz REAL (permissoes.ts), só para leitura.
 // As expectativas aqui saem de PERMISSOES e QUEM_ATRIBUI direto (outro caminho que o `pode()` da tabela), nunca
@@ -129,5 +130,38 @@ describe("último acesso na lista de funcionários", () => {
     // O que sai para a tela: só o resumo, sem hash, segredo, IP ou aparelho.
     expect(Object.keys(await daLista()).sort()).toEqual(["ativo", "cargos", "codigoBloqueado", "codigoDefinido", "id", "login", "nome", "segundoFatorConfigurado", "ultimoAcesso"]);
     expect(JSON.stringify(await listarUsuarios(db, gerente))).not.toContain("10.0.0.9");
+  });
+
+  it("só quem tem auditoria.ver recebe o último acesso: o supervisor recebe null de todos, inclusive dos sócios", async () => {
+    const supervisor = await atorDoCargo(db, "supervisor");
+    const gerente = await atorDoCargo(db, "gerente");
+    expect(pode("supervisor", "auditoria.ver")).toBe(false);
+    expect(pode("gerente", "auditoria.ver")).toBe(true);
+    // O gerente acabou de entrar: quem tem auditoria.ver vê a data dele.
+    const doGerente = (await listarUsuarios(db, gerente)).find((u) => u.id === gerente.usuarioId)!;
+    expect(doGerente.ultimoAcesso).not.toBeNull();
+    // O supervisor também entrou, mas nada vem para ele: nem o dele, nem o dos outros.
+    const vistos = await listarUsuarios(db, supervisor);
+    expect(vistos.length).toBeGreaterThan(1);
+    expect(vistos.every((u) => u.ultimoAcesso === null)).toBe(true);
+    expect(vistos.find((u) => u.id === gerente.usuarioId)!.ultimoAcesso).toBeNull();
+  });
+
+  it("de quem exige segundo fator, a senha certa sem o código não vira último acesso", async () => {
+    const dono = await atorDoCargo(db, "dono");
+    const adm = await criarUsuario(db, dono, { nome: "Administração p9", login: "adm.acesso.p9", senha: "uma-senha-longa-123", cargo: "administrador", unidadeId });
+    const daLista = async () => (await listarUsuarios(db, dono)).find((u) => u.id === adm.id)!.ultimoAcesso;
+    // Entrou com a senha, mas parou no segundo fator: não conta.
+    const metade = await entrar(db, { login: "adm.acesso.p9", senha: "uma-senha-longa-123" }, { ip: "10.0.0.8", agente: "teste" });
+    expect(metade.ator.segundoFator).toBe("pendente");
+    expect(await daLista()).toBeNull();
+    // Passou do segundo fator: agora conta, com a hora da entrada dessa sessão.
+    await passarSegundoFator(db, metade.ator);
+    const s = await db.selectFrom("sessao").select(["criada_em", "segundo_fator_ok"]).where("usuario_id", "=", adm.id).executeTakeFirstOrThrow();
+    expect(s.segundo_fator_ok).toBe(true);
+    expect(await daLista()).toBe(new Date(s.criada_em).toISOString());
+    // Outra entrada só com a senha, depois: o último acesso continua o da sessão completa.
+    await entrar(db, { login: "adm.acesso.p9", senha: "uma-senha-longa-123" }, { ip: "10.0.0.8", agente: "teste" });
+    expect(await daLista()).toBe(new Date(s.criada_em).toISOString());
   });
 });

@@ -74,6 +74,8 @@ type Props = {
   verSegundoFator: boolean;
   podeGerenciar: boolean;
   podeDesbloquear: boolean;
+  /** Último acesso é dado de auditoria: só com `auditoria.ver` (o servidor manda `null` para os outros). */
+  verUltimoAcesso: boolean;
   tabela: TabelaDeCargos;
 };
 
@@ -149,7 +151,7 @@ function SeloDoCodigo({ u }: { u: Usuario }) {
 }
 
 export function Funcionarios(props: Props) {
-  const { cargos, podeGerenciar, verSegundoFator, usuarioId } = props;
+  const { cargos, podeGerenciar, verSegundoFator, verUltimoAcesso, usuarioId } = props;
   const [aba, setAba] = useState<AbaDaTela>(props.abaInicial);
   const [lista, setLista] = useState<Usuario[] | null>(null);
   const [erro, setErro] = useState("");
@@ -266,7 +268,9 @@ export function Funcionarios(props: Props) {
     },
     { id: "cargos", titulo: "Cargos", celula: cargosDe, ordenar: (u) => u.cargos.map(nomeDoCargo).join(" ") || null },
     { id: "situacao", titulo: "Situação", celula: (u) => <Situacao u={u} />, ordenar: (u) => (u.ativo ? (u.codigoBloqueado ? 1 : 0) : 2) },
-    { id: "acesso", titulo: "Último acesso", celula: acessoDe, ordenar: (u) => (u.ultimoAcesso ? -new Date(u.ultimoAcesso).getTime() : null) },
+    ...(verUltimoAcesso
+      ? ([{ id: "acesso", titulo: "Último acesso", celula: acessoDe, ordenar: (u) => (u.ultimoAcesso ? -new Date(u.ultimoAcesso).getTime() : null) }] satisfies ColunaDaLista<Usuario>[])
+      : []),
     { id: "codigo", titulo: "Código da cozinha", escondidaPorPadrao: true, celula: (u) => <SeloDoCodigo u={u} />, ordenar: (u) => (u.codigoBloqueado ? 0 : u.codigoDefinido ? 1 : 2) },
     ...(verSegundoFator
       ? ([{ id: "segundoFator", titulo: "Segundo fator", escondidaPorPadrao: true, celula: segundoFatorDe }] satisfies ColunaDaLista<Usuario>[])
@@ -386,7 +390,7 @@ export function Funcionarios(props: Props) {
                         {cargosDe(u)}
                         <span className="fun-cartao__linha">
                           <Situacao u={u} />
-                          <span className="fun-suave">{textoDoAcesso(u.ultimoAcesso)}</span>
+                          {verUltimoAcesso && <span className="fun-suave">{textoDoAcesso(u.ultimoAcesso)}</span>}
                         </span>
                       </span>
                     </button>
@@ -534,6 +538,7 @@ function GavetaDaPessoa({
   cargosQueDa,
   cargosComSegundoFator,
   verSegundoFator,
+  verUltimoAcesso,
   podeGerenciar,
   podeDesbloquear,
 }: Props & { u: Usuario; nomeDoCargo: (c: string) => string; agir: Agir; aoFechar: () => void }) {
@@ -633,10 +638,14 @@ function GavetaDaPessoa({
             <dd>{u.login}</dd>
             <dt>Situação</dt>
             <dd>{u.ativo ? "Ativo" : "Desligado"}</dd>
-            <dt>Último acesso</dt>
-            <dd data-testid="ultimo-acesso-da-pessoa">{textoDoAcesso(u.ultimoAcesso)}</dd>
+            {verUltimoAcesso && (
+              <>
+                <dt>Último acesso</dt>
+                <dd data-testid="ultimo-acesso-da-pessoa">{textoDoAcesso(u.ultimoAcesso)}</dd>
+              </>
+            )}
           </dl>
-          <p className="fun-nota">Último acesso é a última entrada com usuário e senha, ou com o código no tablet da cozinha.</p>
+          {verUltimoAcesso && <p className="fun-nota">Último acesso é a última entrada com usuário e senha (com o segundo fator, para quem tem), ou com o código no tablet da cozinha.</p>}
         </PainelDaAba>
 
         <PainelDaAba id="cargos" atual={aba} prefixo={prefixo}>

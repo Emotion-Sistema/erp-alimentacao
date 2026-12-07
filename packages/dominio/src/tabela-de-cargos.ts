@@ -51,17 +51,17 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "caixa.autorizar": { grupo: "Caixa", frase: "Autorizar sangria, desconto e estorno pedidos pelo caixa ou pelo atendimento" },
   "caixa.fechamentos_ver": { grupo: "Caixa", frase: "Ver os fechamentos do caixa, o cofre e o movimento do dia" },
   "caixa.conferir": { grupo: "Caixa", frase: "Conferir fechamento, recontar envelope e fazer contagem surpresa" },
-  "caixa.configurar": { grupo: "Caixa", frase: "Configurar o caixa: terminais, limite da gaveta e o início do turno" },
+  "caixa.configurar": { grupo: "Caixa", frase: "Configurar o caixa: terminais, limite da gaveta, tolerância do fechamento e a lista do início do turno" },
   // Cozinha e estoque
   "producao.ver": { grupo: "Cozinha e estoque", frase: "Ver a fila da cozinha (Produção)" },
   "producao.operar": { grupo: "Cozinha e estoque", frase: "Trabalhar na fila da cozinha: começar o preparo e marcar pronto" },
-  "producao.sensivel": { grupo: "Cozinha e estoque", frase: "Lançar perda e ajuste, e marcar que um item acabou" },
+  "producao.sensivel": { grupo: "Cozinha e estoque", frase: "Marcar que um item acabou ou voltou (no tablet, com o código)" },
   "estoque.cozinha": { grupo: "Cozinha e estoque", frase: "Cuidar do estoque da cozinha" },
   "estoque.salao": { grupo: "Cozinha e estoque", frase: "Cuidar do estoque do salão (bebidas, cafeteria e sorvete)" },
   "compras.gerenciar": { grupo: "Cozinha e estoque", frase: "Fazer as compras do estoque e dar entrada de mercadoria" },
   "compras.materiais": { grupo: "Cozinha e estoque", frase: "Lançar compras de materiais (utensílios e equipamentos)" },
   "custos.ver": { grupo: "Cozinha e estoque", frase: "Ver os custos: do estoque, dos itens e do prato" },
-  "estoque.desfazer": { grupo: "Cozinha e estoque", frase: "Desfazer um movimento de estoque lançado errado" },
+  "estoque.desfazer": { grupo: "Cozinha e estoque", frase: "Desfazer um movimento de estoque lançado errado e ver o saldo, inclusive durante uma contagem (para quem não tem, a contagem é cega)" },
   // Cardápio e site
   "cadastros.ver": { grupo: "Cardápio e site", frase: "Ver produtos, ingredientes, fichas técnicas e fornecedores" },
   "cadastros.gerenciar": { grupo: "Cardápio e site", frase: "Criar e mudar produtos, preços, ingredientes e fichas técnicas" },
@@ -74,7 +74,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "faturamento.ver": { grupo: "Financeiro", frase: "Ver o faturamento do mês" },
   "contabil.ver": { grupo: "Financeiro", frase: "Ver e baixar o pacote para o contador" },
   // Configurações
-  "horarios.gerenciar": { grupo: "Configurações", frase: "Mudar os turnos e os horários" },
+  "horarios.gerenciar": { grupo: "Configurações", frase: "Mudar os horários da loja e de venda, pausar a venda e mudar a margem de troca de turno" },
   "configuracao.gerenciar": { grupo: "Configurações", frase: "Mudar as configurações do sistema (taxa de serviço e desconto de funcionário)" },
 };
 

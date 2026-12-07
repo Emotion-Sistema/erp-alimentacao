@@ -2,7 +2,7 @@ import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
-import { CARGOS, podeAtribuir } from "./permissoes";
+import { CARGOS, CARGOS_COM_SEGUNDO_FATOR, pode, podeAtribuir } from "./permissoes";
 import { hashSenha, SENHA_MINIMO } from "./senha";
 import { ajustarAtivas } from "./estacao";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
@@ -22,8 +22,9 @@ export interface UsuarioResumo {
   codigoBloqueado: boolean;
   segundoFatorConfigurado: boolean;
   /**
-   * Última vez que a pessoa entrou (decisão 0042, parte 9): a entrada mais recente com usuário e senha (`sessao`) ou
-   * com o código no tablet da cozinha (`estacao_presenca`). Só lê o que já é gravado; `null` = nunca entrou. ISO.
+   * Última vez que a pessoa entrou (decisão 0042, parte 9): a entrada mais recente com usuário e senha (`sessao`; para
+   * quem exige segundo fator, só a que passou dele) ou com o código no tablet da cozinha (`estacao_presenca`). Só lê o que
+   * já é gravado. ISO. `null` = nunca entrou, ou quem consulta não tem `auditoria.ver` (não pode saber).
    */
   ultimoAcesso: string | null;
 }
@@ -40,7 +41,9 @@ export async function listarUsuarios(db: Banco, ator: Ator | null): Promise<Usua
     .orderBy("nome")
     .execute();
   const perfis = await db.selectFrom("usuario_perfil").select(["usuario_id", "perfil_codigo"]).where("removido_em", "is", null).where("unidade_id", "in", unidades).execute();
-  const acessos = await ultimosAcessos(db, usuarios.map((u) => u.id));
+  // Último acesso é dado de auditoria (quem entrou e quando): só para quem tem `auditoria.ver` (decisão 0042, parte 9).
+  // Para os outros (ex.: o supervisor) nem é consultado e vai `null`.
+  const acessos = pode(quem.cargoAtivo, "auditoria.ver") ? await ultimosAcessos(db, usuarios.map((u) => u.id)) : new Map<number, string>();
   // Nenhum hash ou segredo sai daqui: só se existe ou não.
   return usuarios.map((u) => ({
     id: u.id,
@@ -55,12 +58,20 @@ export async function listarUsuarios(db: Banco, ator: Ator | null): Promise<Usua
   }));
 }
 
-/** A entrada mais recente de cada pessoa (sessão da gestão ou tablet da cozinha). Nada de IP nem aparelho. */
+/**
+ * A entrada mais recente de cada pessoa (sessão da gestão ou tablet da cozinha). Nada de IP nem aparelho. Quem tem cargo
+ * que exige segundo fator só conta a sessão que passou dele (`segundo_fator_ok`): senha certa sem o código não é acesso.
+ */
 async function ultimosAcessos(db: Banco, ids: number[]): Promise<Map<number, string>> {
   if (ids.length === 0) return new Map();
   const r = await sql<{ usuario_id: number; quando: Date }>`
     SELECT usuario_id, max(quando) AS quando FROM (
-      SELECT usuario_id, max(criada_em) AS quando FROM sessao WHERE usuario_id = ANY(${ids}::int[]) GROUP BY usuario_id
+      SELECT s.usuario_id, max(s.criada_em) AS quando FROM sessao s
+      WHERE s.usuario_id = ANY(${ids}::int[])
+        AND (s.segundo_fator_ok OR NOT EXISTS (
+          SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = s.usuario_id AND p.removido_em IS NULL
+            AND p.perfil_codigo = ANY(${[...CARGOS_COM_SEGUNDO_FATOR]}::text[])))
+      GROUP BY s.usuario_id
       UNION ALL
       SELECT usuario_id, max(entrou_em) AS quando FROM estacao_presenca WHERE usuario_id = ANY(${ids}::int[]) GROUP BY usuario_id
     ) x GROUP BY usuario_id`.execute(db);

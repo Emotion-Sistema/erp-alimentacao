@@ -186,12 +186,22 @@ test("supervisor vê a lista e os cargos, mas não cadastra, não dá cargo e n�
   await abrirFuncionarios(page);
   await expect(page.getByTestId("linha-caixa")).toBeVisible();
   await expect(page.getByRole("button", { name: "Novo funcionário" })).toHaveCount(0);
+  // Último acesso é dado de auditoria (auditoria.ver): o supervisor não vê a coluna nem o campo, e o servidor manda null.
+  await expect(page.getByRole("columnheader", { name: /Último acesso/ })).toHaveCount(0);
+  await expect(page.getByTestId("ultimo-acesso")).toHaveCount(0);
+  const daApi = (await (await page.request.get("/api/usuarios")).json()) as { ultimoAcesso: string | null }[];
+  expect(daApi.length).toBeGreaterThan(1);
+  expect(daApi.every((u) => u.ultimoAcesso === null)).toBe(true);
   // Não é sócio: não vê a coluna do segundo fator.
   await page.getByRole("button", { name: "Colunas" }).click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Código da cozinha" })).toBeVisible();
   await expect(page.getByRole("menuitemcheckbox", { name: "Segundo fator" })).toHaveCount(0);
+  await expect(page.getByRole("menuitemcheckbox", { name: "Último acesso" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.getByTestId("linha-caixa").click();
   const gaveta = page.getByTestId("gaveta-da-pessoa");
+  await expect(gaveta.getByTestId("ultimo-acesso-da-pessoa")).toHaveCount(0);
+  await expect(gaveta.getByRole("tabpanel")).not.toContainText("Último acesso");
   await gaveta.getByRole("tab", { name: "Cargos" }).click();
   await expect(gaveta.getByRole("button", { name: /^Tirar|^Dar cargo/ })).toHaveCount(0);
   await expect(gaveta.getByRole("button", { name: "Desligar" })).toHaveCount(0);
