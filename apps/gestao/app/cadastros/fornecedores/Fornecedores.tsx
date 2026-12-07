@@ -224,8 +224,10 @@ export function Fornecedores({ podeGerenciar, usuarioId }: { podeGerenciar: bool
                 lado={situacao(f)}
                 depois={podeGerenciar && f.telefone ? telefone(f) : undefined}
               >
+                {podeGerenciar && f.documento && <span>{mascararDocumento(f.documento)}</span>}
                 {podeGerenciar && f.contato && <span>{f.contato}</span>}
                 {f.prazoEntregaDias !== null && <span>Prazo de entrega: {textoDoPrazo(f.prazoEntregaDias)}</span>}
+                {podeGerenciar && f.endereco && <span>{f.endereco}</span>}
               </CartaoQueAbre>
             )}
           />

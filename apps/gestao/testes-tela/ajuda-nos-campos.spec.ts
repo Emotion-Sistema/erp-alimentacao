@@ -80,9 +80,13 @@ test.describe("telas internas do administrador", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.getByRole("button", { name: "Editar Ovo", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Editar Ovo" })).toBeVisible();
-    // Os 5 campos do ingrediente e os 10 alergênicos da lista inicial (S1).
+    // Gaveta com abas (decisão 0042, parte 11a). Dados: nome, unidade, área, fornecedor, validade, etiqueta e ativo.
+    await conferirAjuda(page, "editar ingrediente (dados)", 6);
+    // Alergênicos: os 10 da lista inicial (S1).
+    await page.getByRole("tab", { name: "Alergênicos" }).click();
     await expect(page.getByTestId("alergenicos-do-ingrediente").getByRole("combobox", { name: "Glúten" })).toBeVisible();
-    await conferirAjuda(page, "editar ingrediente", 13);
+    await conferirAjuda(page, "editar ingrediente (alergênicos)", 10);
+    await page.getByRole("tab", { name: /^Embalagens/ }).click();
     await page.getByRole("button", { name: /^Mostrar Embalagens/ }).click();
     await page.getByRole("button", { name: "Escolher do catálogo" }).click();
     await page.getByRole("checkbox", { name: "Saco 25 kg" }).check();
@@ -136,19 +140,21 @@ test.describe("telas internas do administrador", () => {
     await conferirAjuda(page, "importar planilha (antes do arquivo)", 3);
     await page.getByLabel("Arquivo da planilha").setInputFiles(join(import.meta.dirname, "arquivos", "produtos-com-erros.csv"));
     await expect(page.getByTestId("resumo-da-conferencia")).toBeVisible();
-    await conferirAjuda(page, "importar planilha (mapa de colunas e resultado)", 15);
+    // O filtro do resultado virou as visões por situação (abas, decisão 0042, parte 11a): 5 campos a menos.
+    await conferirAjuda(page, "importar planilha (mapa de colunas e resultado)", 10);
     await semEstouroDeLargura(page);
     // Corrigir no painel (ideia nº 13): um campo por coluna, todos com ajuda.
     await page.getByRole("button", { name: "Corrigir aqui a linha 4" }).click();
     await expect(page.getByTestId("corrigindo-4")).toBeVisible();
-    await conferirAjuda(page, "importar planilha (corrigir no painel)", 21);
+    await conferirAjuda(page, "importar planilha (corrigir no painel)", 16);
     await semEstouroDeLargura(page);
   });
 
   test("cadastros: aba Embalagens e o painel de editar", async ({ page }) => {
     await page.goto("/cadastros/embalagens");
-    await expect(page.getByTestId("contagem-do-catalogo")).toContainText("no catálogo");
-    await conferirAjuda(page, "embalagens (busca)", 1);
+    await expect(page.getByTestId("modelo-Saco 25 kg")).toBeVisible();
+    // Lista padrão (decisão 0042, parte 11a): a busca é a da barra (lupa, nome e "ex.:"), sem outro campo.
+    await conferirAjuda(page, "embalagens (busca)", 0);
     // No celular os corredores começam fechados; a busca abre os que têm resultado.
     await page.getByLabel("Procurar embalagem").fill("saco 25");
     await page.getByRole("button", { name: "Editar Saco 25 kg" }).first().click();
@@ -181,9 +187,12 @@ test.describe("telas internas do administrador", () => {
     await semEstouroDeLargura(page);
 
     await page.goto("/cadastros/categorias");
-    await page.getByRole("button", { name: "Horário de Almoço", exact: true }).click();
+    // O horário da categoria fica na aba Horário da gaveta (decisão 0042, parte 11a).
+    await page.getByRole("button", { name: "Editar Almoço", exact: true }).click();
+    await page.getByRole("dialog", { name: "Editar Almoço" }).getByRole("tab", { name: "Horário" }).click();
     await conferirAjuda(page, "categorias (horário da categoria)", 7);
-    await page.getByRole("button", { name: "Nova categoria" }).click();
+    await page.getByRole("dialog", { name: "Editar Almoço" }).getByRole("button", { name: "Fechar", exact: true }).click();
+    await page.locator(".lp-flutuante").click();
     await conferirAjuda(page, "nova categoria", 3);
     await semEstouroDeLargura(page);
   });
