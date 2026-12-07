@@ -100,7 +100,9 @@
 
 /* ---------- Tabela limpa num cartão só ---------- */
 .lp-lista { background: var(--cor-cartao); border-radius: var(--raio-cartao, 16px); box-shadow: var(--sombra-cartao, var(--sombra-1)); padding: var(--espaco-1) var(--espaco-3) 0; min-width: 0; }
-.lp-tabela-rolagem { overflow-x: auto; }
+/* position: relative prende aqui o texto só para o leitor de tela (posição absoluta) das células: sem ela, ele escapa da
+   rolagem e alarga a página. */
+.lp-tabela-rolagem { overflow-x: auto; position: relative; }
 .lp-tabela { width: 100%; border-collapse: collapse; font-size: 0.875rem; table-layout: auto; }
 .lp-tabela__col-caixa { width: 48px; }
 .lp-tabela th {

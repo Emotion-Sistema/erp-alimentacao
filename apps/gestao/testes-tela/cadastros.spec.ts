@@ -29,7 +29,8 @@ test("gerente cria um ingrediente com conversão e vê '1 caixa = 30 un'", async
   await expect(page.getByRole("dialog", { name: "Editar Ovo caipira (tela)" })).toBeVisible();
   await expect(page.getByLabel("Unidade do estoque").locator("option")).toHaveText(["Unidades (un)", "Dúzias (dz)"]);
 
-  // Embalagens: o bloco vem recolhido; escolhe do catálogo (mesma família faz a conta sozinha).
+  // Embalagens (aba da gaveta): o bloco vem recolhido; escolhe do catálogo (mesma família faz a conta sozinha).
+  await page.getByRole("dialog", { name: "Editar Ovo caipira (tela)" }).getByRole("tab", { name: /^Embalagens/ }).click();
   const bloco = page.getByTestId("bloco-embalagens");
   await expect(bloco.getByTestId("resumo-das-embalagens")).toHaveText("Nenhuma");
   await bloco.getByRole("button", { name: /^Mostrar Embalagens/ }).click();
@@ -85,18 +86,25 @@ test("gerente busca, filtra e desativa um ingrediente", async ({ page }) => {
   await entrar(page, "gerente");
   await page.goto("/cadastros");
   await page.getByLabel("Buscar por nome").fill("caipira");
-  await expect(page.getByTestId("lista-ingredientes").locator("> li")).toHaveCount(1);
-  const areas = page.getByRole("group", { name: "Filtrar por área" });
-  await areas.getByRole("button", { name: "Bebidas do salão" }).click();
-  await expect(page.getByText("Nenhum ingrediente encontrado.")).toBeVisible();
-  await areas.getByRole("button", { name: /^Todas/ }).click();
+  await expect(page.locator("#lista-ingredientes > li")).toHaveCount(1);
+  // Filtro em chip (lista padrão, decisão 0042, parte 11a): "Área ▾" abre as opções.
+  await page.getByRole("button", { name: "Área", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "Bebidas do salão" }).click();
+  await expect(page.getByTestId("lista-vazia")).toContainText('Nenhum ingrediente com "caipira".');
+  await page.getByRole("button", { name: "Área: Bebidas do salão" }).click();
+  await page.getByRole("menuitemradio", { name: "Todas as áreas" }).click();
   await page.getByRole("button", { name: "Editar Ovo caipira (tela)" }).click();
   await page.getByLabel(/^Ativo/).uncheck();
   await page.getByRole("button", { name: "Salvar ingrediente" }).click();
   await expect(page.getByText("Ingrediente salvo.")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByTestId("ingrediente-Ovo caipira (tela)")).toHaveAttribute("data-realce", "sim");
-  await expect(page.getByTestId("ingrediente-Ovo caipira (tela)")).toContainText("Inativo");
+  await expect(page.getByTestId("ingrediente-Ovo caipira (tela)")).toContainText("Desativado");
+  // A visão Desativados acha; a Ativos não.
+  await page.getByRole("tab", { name: /^Ativos/ }).click();
+  await expect(page.getByTestId("ingrediente-Ovo caipira (tela)")).toHaveCount(0);
+  await page.getByRole("tab", { name: /^Desativados/ }).click();
+  await expect(page.getByTestId("ingrediente-Ovo caipira (tela)")).toBeVisible();
 });
 
 test("gerente cria um fornecedor e o servidor recusa CNPJ inválido", async ({ page }) => {
@@ -111,7 +119,7 @@ test("gerente cria um fornecedor e o servidor recusa CNPJ inválido", async ({ p
   await page.getByLabel("Prazo de entrega (dias)").fill("3");
   await page.getByRole("button", { name: "Criar fornecedor" }).click();
   await expect(page.getByText("Fornecedor criado.")).toBeVisible();
-  await expect(page.getByTestId("fornecedor-Hortifruti da tela (fictício)")).toContainText(/Prazo de entrega\s*3 dias/);
+  await expect(page.getByTestId("fornecedor-Hortifruti da tela (fictício)")).toContainText(/Prazo de entrega:?\s*3 dias/);
   await semEstouroDeLargura(page);
 });
 
