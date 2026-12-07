@@ -40,6 +40,7 @@ import {
   EstadoDaLista,
   NomeQueAbre,
   ordenarLinhas,
+  Paginacao,
   TabelaPadrao,
   TopoDaLista,
   usarCelular,
@@ -50,6 +51,7 @@ import {
 } from "../lista-padrao";
 
 const LIMITE_DA_ROTA = 500;
+const POR_PAGINA = 50;
 const ID_DA_LISTA = "orcamentos";
 const VISOES = ["todos", ...SITUACOES_DO_ORCAMENTO] as const;
 type VisaoDeEmpresas = (typeof VISOES)[number];
@@ -88,6 +90,7 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
   const [busca, setBusca] = useState("");
   const [servico, setServico] = useState("");
   const [prazo, setPrazo] = useState("");
+  const [pagina, setPagina] = useState(1);
   const [prefs, setPrefs] = usarPreferenciaDaLista(`empresas.${usuarioId}`, PADRAO, validar);
   const celular = usarCelular();
 
@@ -128,6 +131,15 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
   const escondidas = new Set(prefs.escondidas);
   const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
   const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
+  // Mudou a busca, um filtro, a visão ou a ordem: volta à página 1.
+  const chaveDoFiltro = JSON.stringify([busca, servico, prazo, visao, prefs.ordem]);
+  const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
+  if (filtroAnterior !== chaveDoFiltro) {
+    setFiltroAnterior(chaveDoFiltro);
+    setPagina(1);
+  }
+  const paginaValida = Math.min(pagina, Math.max(1, Math.ceil(linhas.length / POR_PAGINA)));
+  const daPagina = linhas.slice((paginaValida - 1) * POR_PAGINA, paginaValida * POR_PAGINA);
   const propsDaLinha = (o: OrcamentoNaLista) => ({ "data-testid": `orcamento-${o.id}` });
 
   const filtrando = !!(busca.trim() || servico || prazo);
@@ -191,7 +203,7 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
       {todos.length >= LIMITE_DA_ROTA && <Aviso tipo="atencao">Mostrando os {LIMITE_DA_ROTA} pedidos mais recentes.</Aviso>}
       <EstadoDaLista
         carregando={!lista && !erro}
-        erro={erro}
+        erro={lista ? "" : erro}
         textoCarregando="Carregando os pedidos…"
         aoTentarDeNovo={() => void carregar()}
         vazio={vazio}
@@ -210,6 +222,15 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
           )
         }
       >
+        {/* Releitura que falhou com a lista já na tela: a lista fica, com o aviso e o "Tentar de novo". */}
+        {lista && erro && (
+          <div className="lp-estado" data-testid="erro-da-releitura">
+            <Aviso tipo="perigo">{erro}</Aviso>
+            <Botao variante="secundario" onClick={() => void carregar()}>
+              Tentar de novo
+            </Botao>
+          </div>
+        )}
         {celular ? (
           <CartoesDaLista
             rotulo="Pedidos de orçamento"
@@ -233,7 +254,7 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
               rotulo="Pedidos de orçamento"
               id={ID_DA_LISTA}
               colunas={colunas}
-              linhas={linhas}
+              linhas={daPagina}
               chave={(o) => o.id}
               ordem={prefs.ordem}
               aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })}
@@ -241,6 +262,7 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
               linhaAberta={aberto}
               propsDaLinha={propsDaLinha}
             />
+            <Paginacao pagina={paginaValida} total={linhas.length} porPagina={POR_PAGINA} nome={["pedido", "pedidos"]} aoMudar={setPagina} />
           </div>
         )}
       </EstadoDaLista>

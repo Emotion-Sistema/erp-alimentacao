@@ -213,7 +213,7 @@ export function Comunicados({ cargos, usuarioId }: { cargos: { valor: string; te
       )}
       <EstadoDaLista
         carregando={!lista && !erro}
-        erro={erro}
+        erro={lista ? "" : erro}
         textoCarregando="Carregando os comunicados…"
         aoTentarDeNovo={() => void carregar()}
         vazio={vazio}
@@ -232,6 +232,15 @@ export function Comunicados({ cargos, usuarioId }: { cargos: { valor: string; te
           )
         }
       >
+        {/* Releitura que falhou com a lista já na tela: a lista fica, com o aviso e o "Tentar de novo". */}
+        {lista && erro && (
+          <div className="lp-estado" data-testid="erro-da-releitura">
+            <Aviso tipo="perigo">{erro}</Aviso>
+            <Botao variante="secundario" onClick={() => void carregar()}>
+              Tentar de novo
+            </Botao>
+          </div>
+        )}
         {celular ? (
           <CartoesDaLista
             rotulo="Comunicados enviados"

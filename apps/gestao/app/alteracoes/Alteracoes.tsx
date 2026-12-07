@@ -27,6 +27,7 @@ import {
   EstadoDaLista,
   NomeQueAbre,
   ordenarLinhas,
+  Paginacao,
   TabelaPadrao,
   TopoDaLista,
   usarCelular,
@@ -37,6 +38,7 @@ import {
 } from "../lista-padrao";
 
 const ID_DA_LISTA = "lista-de-alteracoes";
+const POR_PAGINA = 50;
 const VISOES = ["todas", "lancado_errado", "cliente_trocou", "outro"] as const;
 type VisaoDeAlteracoes = (typeof VISOES)[number];
 const NOME_DA_VISAO: Record<VisaoDeAlteracoes, string> = { todas: "Todas", lancado_errado: "Lançado errado", cliente_trocou: "Cliente trocou", outro: "Outro motivo" };
@@ -58,6 +60,7 @@ export function Alteracoes({ usuarioId }: { usuarioId: number }) {
   const [erro, setErro] = useState("");
   const [busca, setBusca] = useState("");
   const [estoque, setEstoque] = useState("");
+  const [pagina, setPagina] = useState(1);
   const [prefs, setPrefs] = usarPreferenciaDaLista(`alteracoes.${usuarioId}`, PADRAO, validar);
   const celular = usarCelular();
 
@@ -117,6 +120,15 @@ export function Alteracoes({ usuarioId }: { usuarioId: number }) {
   const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
   // Padrão: as mais recentes primeiro (a ordem do servidor).
   const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
+  // Mudou a busca, um filtro, a visão, a ordem ou o período: volta à página 1.
+  const chaveDoFiltro = JSON.stringify([busca, estoque, periodo, visao, prefs.ordem]);
+  const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
+  if (filtroAnterior !== chaveDoFiltro) {
+    setFiltroAnterior(chaveDoFiltro);
+    setPagina(1);
+  }
+  const paginaValida = Math.min(pagina, Math.max(1, Math.ceil(linhas.length / POR_PAGINA)));
+  const daPagina = linhas.slice((paginaValida - 1) * POR_PAGINA, paginaValida * POR_PAGINA);
   const propsDaLinha = (a: AlteracaoDePedido) => ({ "data-testid": `alteracao-${a.id}` });
 
   const filtrando = !!(busca.trim() || estoque);
@@ -214,7 +226,8 @@ export function Alteracoes({ usuarioId }: { usuarioId: number }) {
           />
         ) : (
           <div className="lp-lista">
-            <TabelaPadrao rotulo="Alterações de pedidos" id={ID_DA_LISTA} colunas={colunas} linhas={linhas} chave={(a) => a.id} ordem={prefs.ordem} aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })} propsDaLinha={propsDaLinha} />
+            <TabelaPadrao rotulo="Alterações de pedidos" id={ID_DA_LISTA} colunas={colunas} linhas={daPagina} chave={(a) => a.id} ordem={prefs.ordem} aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })} propsDaLinha={propsDaLinha} />
+            <Paginacao pagina={paginaValida} total={linhas.length} porPagina={POR_PAGINA} nome={["alteração", "alterações"]} aoMudar={setPagina} />
           </div>
         )}
       </EstadoDaLista>

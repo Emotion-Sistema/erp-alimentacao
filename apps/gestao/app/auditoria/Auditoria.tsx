@@ -10,7 +10,7 @@
  * A página confere `auditoria.ver` no servidor e a rota confere de novo.
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { Botao, Icone, SeloDeSituacao } from "@erp/interface";
+import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { AjudaRecolhida, BotaoExemplos, Campo } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamar } from "../chamar";
@@ -198,7 +198,7 @@ export function Auditoria({ usuarioId }: { usuarioId: number }) {
       />
       <EstadoDaLista
         carregando={!registros && !erro}
-        erro={erro}
+        erro={registros ? "" : erro}
         textoCarregando="Carregando os registros…"
         aoTentarDeNovo={() => void buscar(visao, filtros)}
         vazio={vazio}
@@ -242,6 +242,8 @@ export function Auditoria({ usuarioId }: { usuarioId: number }) {
             />
           </div>
         )}
+        {/* "Carregar mais" que falhou: o que já veio fica, com o aviso. */}
+        {registros && erro && <Aviso tipo="perigo">{erro}</Aviso>}
         {temMais && registros && (
           <p className="aud-mais">
             <Botao variante="secundario" disabled={carregando} onClick={() => void buscar(visao, filtros, registros[registros.length - 1]!.id)}>
