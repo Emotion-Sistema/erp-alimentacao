@@ -168,7 +168,7 @@ test("busca por cargo: o caixa não acha pessoas e acha Abrir o caixa; o supervi
   await expect(page.getByRole("option", { name: /Fechamentos do caixa/ })).toHaveCount(0);
   await expect(page.getByTestId("busca")).not.toContainText("R$");
   await page.getByRole("combobox", { name: "Buscar" }).fill("teste gerente");
-  await expect(page.getByRole("group", { name: "Pessoas" }).getByRole("option", { name: /Teste gerente/ })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Pessoas" }).getByRole("option", { name: /^Teste gerente Gerente/ })).toBeVisible();
 });
 
 test("busca no celular: o caixa abre pela lupa do topo; a caixa cabe na tela", async ({ page }) => {

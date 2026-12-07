@@ -467,3 +467,12 @@ describe("À venda: selo coerente com o motivo (decisão 0042, parte 3)", () => 
     expect(p.aVenda!.foraDoHorario + p.aVenda!.esgotados + p.aVenda!.aVenda).toBeLessThanOrEqual(p.aVenda!.total);
   });
 });
+
+describe("Precisa de você: alerta solto só para quem abre a tela de destino (a mesma regra da central, parte 3)", () => {
+  it("diferença num envelope: o gerente vê; o supervisor, para quem o alerta também nasceu, não", async () => {
+    const u = await loja();
+    await criarAlerta(db, { unidadeId: u, paraCargos: ["gerente", "supervisor"], tipo: "caixa.envelope", texto: "Envelope com falta no teste do painel" });
+    expect((await painelDeHoje(db, na(gerente, u))).precisa.some((x) => x.texto === "Envelope com falta no teste do painel")).toBe(true);
+    expect((await painelDeHoje(db, na(supervisor, u))).precisa.some((x) => x.texto === "Envelope com falta no teste do painel")).toBe(false);
+  });
+});
