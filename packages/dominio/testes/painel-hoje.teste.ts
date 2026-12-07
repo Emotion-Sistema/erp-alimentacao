@@ -356,7 +356,7 @@ describe("Precisa de você: pendências reais, cada uma só para quem tem a aç�
     // Um item do estoque abaixo do mínimo (o estado de reposição é da casa toda).
     const ing = (await salvarIngrediente(db, socioGerente, { nome: nome("Queijo painel"), unidadeBase: "g", area: "cozinha" })).id;
     await registrarEntrada(db, socioGerente, { itens: [{ ingredienteId: ing, quantidade: "50", local: "em_uso" }] });
-    await definirLinhas(db, socioGerente, { ingredienteId: ing, saudavel: "1000" });
+    await definirLinhas(db, socioGerente, { ingredienteId: ing, emergencia: "100", saudavel: "1000" });
   });
 
   const precisa = async (a: Ator) => (await painelDeHoje(db, na(a, u))).precisa;
@@ -370,8 +370,8 @@ describe("Precisa de você: pendências reais, cada uma só para quem tem a aç�
     expect(p.find((x) => x.chave.startsWith("autorizacao-"))!.texto).toContain("Sangria de R$ 20,00");
     expect(p.some((x) => x.caminho === "/estoque/compras" && x.botao === "Repor")).toBe(true);
     expect(p.find((x) => x.texto === "Mesa 7 pediu a conta há 35 min")).toMatchObject({ situacao: "urgente", botao: "Ver", caminho: "/avisos" });
-    // O alerta da diferença e o do pedido de autorização já têm a própria linha: não repetem.
-    expect(p.some((x) => x.chave.startsWith("aviso-") && /tolerância|pede autorização/.test(x.texto))).toBe(false);
+    // O alerta da diferença, o do pedido de autorização e os de reposição do estoque já têm a própria linha: não repetem.
+    expect(p.some((x) => x.chave.startsWith("aviso-") && /tolerância|pede autorização|Queijo painel/.test(x.texto))).toBe(false);
     // Urgentes primeiro.
     const ordem = p.map((x) => x.situacao);
     expect(ordem.lastIndexOf("urgente")).toBeLessThan(ordem.indexOf("atencao"));

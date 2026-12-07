@@ -46,9 +46,12 @@ export * from "./painel-hoje-comum";
 const LINHAS_POR_TIPO = 3;
 
 /** Alertas que já têm a própria linha no "Precisa de você" (não repetem como alerta solto). */
-const ALERTA_COBERTO: Readonly<Record<string, "fechamentos" | "autorizacoes">> = {
+const ALERTA_COBERTO: Readonly<Record<string, "fechamentos" | "autorizacoes" | "estoque">> = {
   "caixa.diferenca": "fechamentos",
   "caixa.autorizacao": "autorizacoes",
+  "estoque.esgotado": "estoque",
+  "estoque.emergencia": "estoque",
+  "estoque.repor": "estoque",
 };
 
 const DIAS_DA_SEMANA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"] as const;
@@ -231,6 +234,7 @@ async function pendencias(db: Banco, quem: Ator & { unidadeId: number }): Promis
   };
   const verFechamentos = p("caixa.fechamentos_ver") && p("caixa.conferir");
   const verAutorizacoes = p("caixa.autorizar");
+  const verEstoque = p("compras.gerenciar");
 
   if (verFechamentos) {
     const f = await listarFechamentos(db, quem, { situacao: "para_conferir" });
@@ -246,7 +250,7 @@ async function pendencias(db: Banco, quem: Ator & { unidadeId: number }): Promis
     mais("fechamentos-mais", f.length - LINHAS_POR_TIPO, `Mais ${f.length - LINHAS_POR_TIPO} fechamento(s) para conferir`, "Conferir", "/fechamentos-do-caixa", "urgente");
   }
 
-  if (p("compras.gerenciar")) {
+  if (verEstoque) {
     const itens = await itensParaRepor(db, quem);
     const graves = itens.filter((x) => x.situacao === "esgotado" || x.situacao === "emergencia");
     for (const x of graves.slice(0, LINHAS_POR_TIPO))
@@ -277,7 +281,8 @@ async function pendencias(db: Banco, quem: Ator & { unidadeId: number }): Promis
   }
 
   // Alertas urgentes ainda não vistos (os que já têm linha acima não se repetem).
-  const coberto = (tipo: string) => (ALERTA_COBERTO[tipo] === "fechamentos" && verFechamentos) || (ALERTA_COBERTO[tipo] === "autorizacoes" && verAutorizacoes);
+  const linhaPropria = { fechamentos: verFechamentos, autorizacoes: verAutorizacoes, estoque: verEstoque };
+  const coberto = (tipo: string) => !!ALERTA_COBERTO[tipo] && linhaPropria[ALERTA_COBERTO[tipo]!];
   const alertas = (await caixaDeAvisos(db, quem)).filter((a) => a.prioridade === "urgente" && a.situacao === "novo" && !coberto(a.tipo));
   for (const a of alertas.slice(0, LINHAS_POR_TIPO))
     lista.push({ chave: `aviso-${a.id}`, situacao: "urgente", selo: "Urgente", texto: a.texto.length > 140 ? `${a.texto.slice(0, 137)}...` : a.texto, botao: "Ver", caminho: "/avisos" });

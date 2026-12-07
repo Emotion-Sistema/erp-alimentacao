@@ -34,7 +34,7 @@ function diferenca(n: NumeroComparado): Comparado {
 
 const minutos = (s: number) => `${Math.max(1, Math.round(s / 60))} min`;
 
-function Numero({ id, rotulo, icone, valor, comparado, comparacao, href }: { id: string; rotulo: string; icone: IconeDoMenu; valor: string; comparado: Comparado; comparacao: string; href?: string }) {
+function Numero({ id, rotulo, icone, valor, comparado, comparacao, href }: { id: string; rotulo: ReactNode; icone: IconeDoMenu; valor: string; comparado: Comparado; comparacao: string; href?: string }) {
   const corpo = (
     <>
       <span className="hoje-numero__rotulo">
@@ -148,7 +148,12 @@ export function TelaHoje({ p, erro, links }: { p: PainelDeHoje; erro?: string; l
           {p.preparo && (
             <Numero
               id="preparo"
-              rotulo="Tempo médio de preparo"
+              rotulo={
+                <>
+                  <span className="hoje-numero__longo">Tempo médio de preparo</span>
+                  <span className="hoje-numero__curto">Preparo médio</span>
+                </>
+              }
               icone="relogio"
               valor={p.preparo.atual === null ? "—" : minutos(p.preparo.atual)}
               comparado={
@@ -244,9 +249,8 @@ export function TelaHoje({ p, erro, links }: { p: PainelDeHoje; erro?: string; l
                     <Desenho icone="dinheiro" />
                     <span className="hoje-linha__nome">
                       {c.terminal}
-                      <small>
-                        {c.operador} · desde {hora(c.abertaEm, p.fuso)}
-                      </small>
+                      <small>{c.operador}</small>
+                      <small>Aberto às {hora(c.abertaEm, p.fuso)}</small>
                     </span>
                     <span className="hoje-linha__fim">
                       <SeloDeSituacao situacao="ok">Aberto</SeloDeSituacao>
@@ -272,7 +276,7 @@ export function TelaHoje({ p, erro, links }: { p: PainelDeHoje; erro?: string; l
                       {x.nome}
                       <small>
                         {x.cargo}
-                        {x.onde === "estacao" ? " · no tablet" : ""}
+                        {x.onde === "estacao" ? " (no tablet)" : ""}
                       </small>
                     </span>
                   </li>

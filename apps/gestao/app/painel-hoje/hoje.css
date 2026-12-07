@@ -32,6 +32,7 @@
 .hoje-numero__link:focus-visible { outline: none; box-shadow: var(--anel-foco); }
 .hoje-numero__rotulo { display: flex; align-items: center; gap: 6px; font-size: 0.8125rem; color: var(--cor-texto-suave); }
 .hoje-numero__rotulo .hoje-icone { width: 16px; height: 16px; }
+.hoje-numero__curto { display: none; }
 .hoje-numero__valor { display: block; font-size: 1.375rem; line-height: 1.15; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .hoje-numero > .hoje-numero__valor { margin-bottom: 6px; }
 .hoje-numero__comparacao { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 0.75rem; color: var(--cor-texto-suave); }
@@ -139,6 +140,8 @@
   /* O último sozinho na linha (À venda) ocupa as duas colunas. */
   .hoje-numero:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .hoje-numero__valor { font-size: 1.25rem; }
+  .hoje-numero__longo { display: none; }
+  .hoje-numero__curto { display: inline; }
   .hoje-precisa:not([data-todas]) .hoje-precisa__item[data-extra="celular"] { display: none; }
   .hoje-precisa__todas--celular { display: block; }
   /* Linhas compactas, como a tela aprovada (hoje-celular-v2): selo, texto e o botão de 48 px à direita. */
