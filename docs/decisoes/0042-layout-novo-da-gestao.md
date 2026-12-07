@@ -1192,7 +1192,8 @@ com as conferências de sempre. Nada se apaga (RC-17); a auditoria continua só 
    na gaveta **"Ação e período"**, aberta por um botão na barra (no celular o topo esconde os botões); o filtro escolhido aparece
    no botão ("Filtro: ação usuarios.gerenciar, de 01/11/2026") com "Tirar o filtro". A busca procura nos registros já carregados
    (quem, ação, alvo e detalhes). A linha mostra até 2 detalhes; **a gaveta do registro mostra todos, sem cortar** (antes eram 4
-   cortados em 80 letras), com o aviso "Só para ler". Troca de visão ou de filtro mostra "carregando" na hora e ignora resposta
+   cortados em 80 letras; o detalhe que é objeto aparece formatado, quebrando a linha e rolando para baixo, nunca para o lado), com
+   o aviso "Só para ler". Troca de visão ou de filtro mostra "carregando" na hora e ignora resposta
    atrasada de um pedido antigo.
 4. **Comunicados**: visões **Todos, Esperando leitura** (alguém ainda não confirmou) e **Todos leram** (`confirmaram >= total`; sem
    ninguém para ler também conta, "0 de 0"); chips **Prioridade** e **Para** (cargo); busca no recado, em quem mandou e nos cargos.
@@ -1203,8 +1204,11 @@ com as conferências de sempre. Nada se apaga (RC-17); a auditoria continua só 
    formulário de antes e "Enviar comunicado" no rodapé; a rota (`POST /api/comunicados`) é a mesma, e o erro dela aparece na gaveta.
    A rota continua trazendo os 30 mais recentes.
 5. **Empresas**: os chips de situação viraram as **visões** Todos, Novo, Em conversa, Proposta enviada, Fechado e Perdido, com a
-   contagem; para contar, a tela lê a lista inteira uma vez (`?situacao=todos`, a mesma rota, que traz até 500 pedidos; com 500, a
-   tela avisa "Mostrando os 500 pedidos mais recentes"). Chips **Serviço** e **Prazo** (curto ou no prazo do site); busca na empresa,
+   contagem. **De onde vêm as contagens (correção da revisão):** a tela lê `?situacao=todos` (a mesma rota, que traz até 500
+   pedidos). Com menos de 500, essa lista tem tudo e as visões e os números saem dela, exatos. Com 500 (a rota cortou), um pedido
+   antigo de uma situação ficaria de fora: então a visão escolhida pede a situação ao servidor (`?situacao=novo`, como antes da
+   parte 11b), as visões **ficam sem número** (nenhum número enganoso; só a visão carregada mostra quantos achou, se forem menos de
+   500) e a tela avisa "São mais de 500 pedidos". Chips **Serviço** e **Prazo** (curto ou no prazo do site); busca na empresa,
    no serviço e no pacote. Colunas pedido (empresa, serviço e pacote), data do evento, pessoas, chegou em e situação (Novo em âmbar,
    Em conversa e Proposta enviada em azul, Fechado em verde, Perdido em cinza; "Prazo curto" em vermelho). A gaveta é o detalhe de
    antes (o pedido, o contato com "Chamar no WhatsApp" e "Responder por e-mail", o consentimento, o histórico e a troca de situação),
@@ -1218,7 +1222,8 @@ com as conferências de sempre. Nada se apaga (RC-17); a auditoria continua só 
      quem criou e no motivo. Ordem padrão de antes (agendadas primeiro). Colunas campanha, quando sai, para quem, loja (só com mais
      de uma), situação, envio (para quantos saiu ou o motivo do cancelamento) e criada por (escondida no começo). A agendada (para
      quem gerencia) abre a gaveta de editar, com **"Cancelar esta campanha"** no fim (motivo obrigatório, como antes, que ficava no
-     cartão); enviada e cancelada abrem uma gaveta só de leitura.
+     cartão; o "Cancelar campanha" trava enquanto grava, sem pedido em dobro, e o botão de fechar do rodapé se chama "Fechar", para
+     não confundir com "Cancelar esta campanha"); enviada e cancelada abrem uma gaveta só de leitura.
    - **Um laranja por aba:** "Adicionar prêmio" e "Agendar campanha" são os fortes das listas; **"Salvar pontos" e o "Salvar" de cada
      presente passaram a secundários** (como o "Salvar limite", que já era). O selo Ligado/Desligado do Clube usa `SeloDeSituacao`. A
      primeira leitura ganhou carregando e erro com "Tentar de novo".
@@ -1281,13 +1286,16 @@ com as conferências de sempre. Nada se apaga (RC-17); a auditoria continua só 
 - **Ação em massa** em Comunicados, Empresas e no Clube (ex.: mudar a situação de vários pedidos, desativar vários prêmios): não
   existe no servidor. Pede rota nova com a regra de Produtos (zod, limite, uma transação, auditoria por item, "Desfazer" como
   gravação nova).
-- **Empresas com mais de 500 pedidos:** a rota traz os 500 mais recentes; para contar e ver os mais antigos de uma situação, a lista
-  passaria a pedir a situação ao servidor (como antes) ou a rota a paginar.
+- **Contagem das visões de Empresas com mais de 500 pedidos:** sem número (item 5). Mostrar o número de cada situação pede uma rota que
+  conte por situação; ver mais de 500 de uma mesma situação pede a rota a paginar.
 - **Comunicados mais antigos:** a rota traz os 30 mais recentes (como antes); "Ver mais antigos" pede rota com paginação.
 - **Contas, Pacote contábil e Compras de materiais:** entram na lista padrão junto com a etapa que construir a regra e a rota.
 - **Presentes do Clube:** continuam como três cartões, cada um com o seu "Salvar" (agora secundário). Se o responsável quiser,
   podem virar blocos de Configurações com a barra "Alterações não salvas".
 - **Clube e Empresas "só para ver":** nenhum cargo tem `clube.ver` sem `clube.gerenciar` (nem `empresas.ver` sem
-  `empresas.gerenciar`); o caminho de quem só vê continua no código (sem botões, sem interruptor), mas não há cargo para testá-lo na
-  tela.
+  `empresas.gerenciar`), e esta parte não muda a matriz. O caminho de quem só vê é testado sem cargo novo: em Empresas, o teste de tela
+  troca no navegador a resposta do detalhe para `podeMudar: false` e confere que não há "Mudar a situação" nem campo; no Clube, onde o
+  `podeGerenciar` vem da página (servidor), `apps/gestao/testes/clube-so-ver.teste.ts` monta as abas Pontos e prêmios e Campanhas fora do
+  Next com `podeGerenciar` falso e confere que não há Salvar, Adicionar, Agendar, interruptor nem "Editar" (e que com verdadeiro eles
+  aparecem). Se nascer um cargo só de leitura, vale um teste de tela com ele.
 
