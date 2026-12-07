@@ -266,6 +266,8 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/estoque/margem", acao: "compras.gerenciar", chamar: (c) => r.gravarMargemDoDelivery(req("/api/estoque/margem", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/estoque/linhas/sugestao", ...AREA, chamar: (c) => r.verSugestaoDeLinhas(req(`/api/estoque/linhas/sugestao?ingredienteId=${INEXISTENTE}`, "GET", c)) },
   { metodo: "GET", caminho: "/api/estoque/repor", acao: "compras.gerenciar", chamar: (c) => r.verItensParaRepor(req("/api/estoque/repor?area=inventada", "GET", c)) },
+  // Tela Reposição (decisão 0042, parte 6): a mesma permissão das compras; o valor sugerido só com custos.ver (reposicao.teste.ts).
+  { metodo: "GET", caminho: "/api/estoque/reposicao", acao: "compras.gerenciar", chamar: (c) => r.verReposicao(req("/api/estoque/reposicao?area=inventada", "GET", c)) },
   { metodo: "GET", caminho: "/api/estacao", acao: "estacao" },
   { metodo: "POST", caminho: "/api/estacao/entrar", acao: "estacao" },
   { metodo: "POST", caminho: "/api/estacao/ativar", acao: "estacao" },
@@ -372,6 +374,18 @@ describe("matriz pela API: cada cargo x cada rota protegida", () => {
     expect(ok.status).toBe(200);
     const corpo = (await ok.json()) as { grupos: { codigo: string }[] };
     expect(corpo.grupos.map((g) => g.codigo)).not.toContain("pessoas");
+  });
+
+  it("Reposição: quem compra recebe a lista com o valor sugerido; quem cuida da cozinha (sem compras) é recusado", async () => {
+    const gerente = await entrarComo("gerente");
+    const resp = await r.verReposicao(req("/api/estoque/reposicao", "GET", gerente));
+    expect(resp.status).toBe(200);
+    const corpo = (await resp.json()) as { podeVerCusto: boolean; diasDoRitmo: number; itens: unknown[] };
+    expect(corpo.podeVerCusto).toBe(true);
+    expect(corpo.diasDoRitmo).toBe(28);
+    expect(Array.isArray(corpo.itens)).toBe(true);
+    expect((await r.verReposicao(req("/api/estoque/reposicao", "GET", await entrarComo("cozinheira")))).status).toBe(403);
+    expect((await r.verReposicao(req("/api/estoque/reposicao?area=inventada", "GET", gerente))).status).toBe(400);
   });
 
   it("lista de Produtos: custo e margem só para quem tem custos.ver; ação em massa com limite de 100 produtos", async () => {
