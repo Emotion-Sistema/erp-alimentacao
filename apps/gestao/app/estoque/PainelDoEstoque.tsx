@@ -1,12 +1,14 @@
 "use client";
 
 /**
- * Painel do estoque (E09, decisão 0027): cada item das áreas da pessoa nesta tela (Cozinha ou
- * Salão), com em uso, guardado, bloqueado, vencido e livre; "vence logo"; valor e custo médio só
- * quando o servidor manda (custos.ver). Filtro por área e busca. Tocar num item abre o detalhe
- * (lotes, histórico e lançamentos). A aba Contagem tem a contagem rápida, o inventário e a lista.
+ * Painel do estoque (E09, decisão 0027), com a aba Itens na LISTA PADRÃO (decisão 0042, parte 6): cada item das
+ * áreas da pessoa nesta tela (Cozinha ou Salão), com em uso, guardado e livre (e, nas colunas que se ligam,
+ * bloqueado, vencido e a receber); "vence logo"; valor e custo médio só quando o servidor manda (custos.ver).
+ * Visões Todos, Para repor e Vence logo; busca, chip de área e colunas. A linha abre a gaveta do item (lotes,
+ * histórico e lançamentos). A aba Contagem tem a contagem rápida, o inventário e a lista. Nenhuma regra de saldo
+ * mudou: os números vêm somados do servidor por área (os dois locais, em uso e guardado).
  * Reposição (E10, decisão 0029): selo da pior situação nas áreas vistas (Repor, Emergência,
- * Esgotou) e "Trazer do guardado"; o chip "Para repor" mostra só o que não está saudável.
+ * Esgotou) e "Trazer do guardado"; a visão "Para repor" mostra só o que não está saudável.
  * Lê tudo de GET /api/estoque, que confere a área no servidor.
  * Etiqueta do lote (ideia nº 16): a busca acha também pelo código do produto (BAC) e pela etiqueta
  * do pacote (BAC-002, "bac 2", "bac2"). Etiqueta que não está na lista carregada vai a GET
@@ -14,11 +16,24 @@
  * do item com o lote marcado.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Aviso, Selo, varianteDaArea } from "@erp/interface";
+import { Aviso, Botao, Selo, varianteDaArea } from "@erp/interface";
 import type { ItemDoPainel } from "@erp/dominio";
 import { nomeComparavel } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
-import { BotaoExemplos } from "../Campo";
+import {
+  AbasDeVisoes,
+  BarraDaLista,
+  BotaoColunas,
+  BuscaDaLista,
+  CartoesDaLista,
+  ChipDeFiltro,
+  ordenarLinhas,
+  TabelaPadrao,
+  usarCelular,
+  usarPreferenciaDaLista,
+  type ColunaDaLista,
+  type Ordem,
+} from "../lista-padrao";
 import { Abas } from "./Abas";
 import { consulta, custoMedio, dia, hojeNaLoja, leiturasDaBusca, q4, qtd, reais, somarDias, textoQ4 } from "./comum";
 import type { ContextoDoEstoque } from "./contexto";
@@ -30,6 +45,7 @@ import { Recebimentos } from "./Recebimentos";
 import { TE } from "./textos";
 
 type Aba = "itens" | "contagem" | "entrada";
+const ID_DA_LISTA = "itens-do-estoque-lista";
 const DIAS_DO_VENCE_LOGO = 3;
 
 /** Soma das áreas visíveis nesta tela (o servidor já manda só as áreas da pessoa). */
@@ -70,7 +86,21 @@ export function reposicaoDasAreas(i: Pick<ItemDoPainel, "reposicao">, areas: rea
 
 export const chaveDoItem = (i: Pick<ItemDoPainel, "ingredienteId" | "preparoId">) => (i.ingredienteId !== null ? `i${i.ingredienteId}` : `p${i.preparoId}`);
 
-export function PainelDoEstoque({ contexto, areasDaPagina, titulo }: { contexto: ContextoDoEstoque; areasDaPagina: readonly string[]; titulo: string }) {
+type VisaoDoEstoque = "todos" | "repor" | "vence";
+const VISOES: VisaoDoEstoque[] = ["todos", "repor", "vence"];
+type Preferencias = { visao: VisaoDoEstoque; escondidas: string[]; ordem: Ordem };
+const PADRAO: Preferencias = { visao: "todos", escondidas: ["bloqueado", "vencido", "aReceber", "custoMedio"], ordem: null };
+function validarPreferencias(v: unknown): Preferencias | null {
+  if (!v || typeof v !== "object") return null;
+  const x = v as Partial<Preferencias>;
+  const visao = VISOES.includes(x.visao as VisaoDoEstoque) ? (x.visao as VisaoDoEstoque) : "todos";
+  const escondidas = Array.isArray(x.escondidas) ? x.escondidas.filter((c): c is string => typeof c === "string").slice(0, 20) : PADRAO.escondidas;
+  const o = x.ordem as Ordem;
+  const ordem = o && typeof o.coluna === "string" && (o.sentido === "asc" || o.sentido === "desc") ? { coluna: o.coluna, sentido: o.sentido } : null;
+  return { visao, escondidas, ordem };
+}
+
+export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: { contexto: ContextoDoEstoque; areasDaPagina: readonly string[]; titulo: string; usuarioId: number }) {
   const minhas = useMemo(() => contexto.areas.filter((a) => areasDaPagina.includes(a.valor)), [contexto.areas, areasDaPagina]);
   const codigos = useMemo(() => minhas.map((a) => a.valor), [minhas]);
   const [itens, setItens] = useState<ItemDoPainel[] | null>(null);
@@ -78,8 +108,8 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo }: { contexto:
   const [aba, setAba] = useState<Aba>("itens");
   const [busca, setBusca] = useState("");
   const [area, setArea] = useState("");
-  const [soVence, setSoVence] = useState(false);
-  const [soRepor, setSoRepor] = useState(false);
+  const [prefs, setPrefs] = usarPreferenciaDaLista<Preferencias>(`estoque.${areasDaPagina.join("-")}.${usuarioId}`, PADRAO, validarPreferencias);
+  const celular = usarCelular();
   const [aberto, setAberto] = useState<string | null>(null);
   /** Lote achado pela etiqueta (marcado na gaveta). */
   const [destaque, setDestaque] = useState<LoteEmDestaque | null>(null);
@@ -118,16 +148,19 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo }: { contexto:
   const areasVistas = area ? [area] : codigos;
   const achaNaBusca = (i: ItemDoPainel) =>
     nomeComparavel(i.nome).includes(termo) || (i.codigo !== null && i.codigo === codigoBuscado) || etiquetaDoItem(i) !== null;
-  const filtrados = daPagina.filter((i) => {
+  const venceLogoOuVencido = (i: ItemDoPainel) => {
+    const soma = somaDasAreas(i, areasVistas);
+    return soma.vencido > 0n || (i.proximaValidade !== null && i.proximaValidade <= limite);
+  };
+  const naVisao = (i: ItemDoPainel, v: VisaoDoEstoque) => (v === "repor" ? reposicaoDasAreas(i, areasVistas).pior !== "saudavel" : v === "vence" ? venceLogoOuVencido(i) : true);
+  // Busca e área (as contagens das visões já levam em conta), depois a visão.
+  const buscados = daPagina.filter((i) => {
     if (termo && !achaNaBusca(i)) return false;
     if (area && i.areaPadrao !== area && !i.areas.some((a) => a.area === area)) return false;
-    if (soVence) {
-      const s = somaDasAreas(i, areasVistas);
-      if (!(s.vencido > 0n || (i.proximaValidade !== null && i.proximaValidade <= limite))) return false;
-    }
-    if (soRepor && reposicaoDasAreas(i, areasVistas).pior === "saudavel") return false;
     return true;
   });
+  const visao = prefs.visao;
+  const filtrados = buscados.filter((i) => naVisao(i, visao));
   // A gaveta pode abrir um item achado pela etiqueta que não está nesta tela (está em outra área da pessoa).
   const itemAberto = aberto ? (daPagina.find((i) => chaveDoItem(i) === aberto) ?? itens?.find((i) => chaveDoItem(i) === aberto)) : undefined;
   const etiquetaNaLista = leituras.length > 0 && daPagina.some((i) => etiquetaDoItem(i) !== null);
@@ -164,6 +197,45 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo }: { contexto:
     setDestaque(etiqueta !== null ? { loteId: null, etiqueta } : null);
     setAberto(chaveDoItem(i));
   };
+
+  // ---------------------------------------------------------------- colunas (a soma das áreas vistas, por item)
+  const somaDe = (i: ItemDoPainel) => somaDasAreas(i, areasVistas);
+  const cegoDe = (i: ItemDoPainel) => estaCego(i, areasVistas);
+  const n = (i: ItemDoPainel, v: bigint) => (cegoDe(i) ? TE.painel.emContagem : qtd(textoQ4(v), i.unidade));
+  const ordemQtd = (f: (s: ReturnType<typeof somaDasAreas>) => bigint) => (i: ItemDoPainel) => (cegoDe(i) ? null : Number(f(somaDe(i))));
+  const numero = (i: ItemDoPainel, v: bigint, destaque = false, testid?: string) => (
+    <span className={`est-qtd${destaque && v > 0n ? " est-qtd--destaque" : ""}`} data-testid={testid}>
+      {n(i, v)}
+    </span>
+  );
+  const todasAsColunas: ColunaDaLista<ItemDoPainel>[] = [
+    { id: "item", titulo: TE.painel.colItem, fixa: true, celula: (i) => <NomeDoItem item={i} aoAbrir={() => abrirItem(i)} />, ordenar: (i) => i.nome },
+    {
+      id: "area",
+      titulo: TE.painel.area,
+      escondidaPorPadrao: minhas.length <= 1,
+      celula: (i) => <Selo variante={varianteDaArea(i.areaPadrao)}>{contexto.nomeDaArea[i.areaPadrao] ?? i.areaPadrao}</Selo>,
+      ordenar: (i) => contexto.nomeDaArea[i.areaPadrao] ?? i.areaPadrao,
+    },
+    { id: "emUso", titulo: TE.painel.emUso, alinhar: "fim", celula: (i) => numero(i, somaDe(i).emUso), ordenar: ordemQtd((x) => x.emUso) },
+    { id: "guardado", titulo: TE.painel.guardado, alinhar: "fim", celula: (i) => numero(i, somaDe(i).guardado), ordenar: ordemQtd((x) => x.guardado) },
+    { id: "livre", titulo: TE.painel.livre, alinhar: "fim", celula: (i) => <strong>{numero(i, somaDe(i).livre, false, "livre")}</strong>, ordenar: ordemQtd((x) => x.livre) },
+    { id: "bloqueado", titulo: TE.painel.bloqueado, alinhar: "fim", escondidaPorPadrao: true, celula: (i) => numero(i, somaDe(i).bloqueado, true), ordenar: ordemQtd((x) => x.bloqueado) },
+    { id: "vencido", titulo: TE.painel.vencido, alinhar: "fim", escondidaPorPadrao: true, celula: (i) => numero(i, somaDe(i).vencido, true), ordenar: ordemQtd((x) => x.vencido) },
+    { id: "aReceber", titulo: TE.painel.aReceber, alinhar: "fim", escondidaPorPadrao: true, celula: (i) => numero(i, somaDe(i).aReceber, true), ordenar: ordemQtd((x) => x.aReceber) },
+    { id: "situacao", titulo: TE.painel.colSituacao, celula: (i) => <SelosDoItem item={i} areas={areasVistas} limite={limite} />, ordenar: (i) => -GRAVIDADE[reposicaoDasAreas(i, areasVistas).pior]! },
+    { id: "validade", titulo: TE.painel.colValidade, celula: (i) => <span className="est-suave">{i.proximaValidade ? dia(i.proximaValidade) : "—"}</span>, ordenar: (i) => i.proximaValidade },
+    ...(contexto.podeVerCusto
+      ? ([
+          { id: "valor", titulo: TE.painel.valor, alinhar: "fim", celula: (i) => <span className="est-qtd">{somaDe(i).valor === null ? "—" : reais(somaDe(i).valor!.toString())}</span>, ordenar: (i) => (somaDe(i).valor === null ? null : Number(somaDe(i).valor)) },
+          { id: "custoMedio", titulo: TE.painel.custoMedio, alinhar: "fim", escondidaPorPadrao: true, celula: (i) => <span className="est-suave">{custoMedio(i.custoMedioCentavos, i.unidade) || "—"}</span> },
+        ] satisfies ColunaDaLista<ItemDoPainel>[])
+      : []),
+  ];
+  const escondidas = new Set(prefs.escondidas.filter((c) => c !== "area" || minhas.length <= 1));
+  if (minhas.length <= 1 && !prefs.escondidas.includes("area-visivel")) escondidas.add("area");
+  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const ordenados = ordenarLinhas(filtrados, todasAsColunas, prefs.ordem);
 
   return (
     <div className="hor-tela est-tela">
@@ -203,38 +275,27 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo }: { contexto:
           aoTrocar={setAba}
         >
           {aba === "itens" && (
-            <>
-              <BotaoExemplos />
-              <div className="balcao-barra">
-                <div className="balcao-chips" role="group" aria-label={TE.painel.area}>
-                  {minhas.length > 1 && (
-                    <>
-                      <button type="button" className="balcao-chip" aria-pressed={!area} onClick={() => setArea("")}>
-                        {TE.painel.todas}
-                      </button>
-                      {minhas.map((m) => (
-                        <button key={m.valor} type="button" className="balcao-chip" aria-pressed={area === m.valor} onClick={() => setArea(m.valor)}>
-                          {m.texto}
-                        </button>
-                      ))}
-                    </>
-                  )}
-                  <button type="button" className="balcao-chip" aria-pressed={soVence} onClick={() => setSoVence(!soVence)} title={TE.painel.filtroVenceAjuda}>
-                    {TE.painel.filtroVence}
-                  </button>
-                  <button type="button" className="balcao-chip" aria-pressed={soRepor} onClick={() => setSoRepor(!soRepor)} title={TE.painel.filtroReporAjuda}>
-                    {TE.painel.filtroRepor}
-                  </button>
-                </div>
-                <div className="balcao-acoes">
-                  <label className="balcao-busca">
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
-                    </svg>
-                    <input type="search" value={busca} maxLength={60} autoComplete="off" onChange={(e) => setBusca(e.target.value)} placeholder={`${TE.painel.busca} (ex.: ${TE.painel.buscaExemplo})`} aria-label={TE.painel.busca} />
-                  </label>
-                </div>
-              </div>
+            <div className="lp-tela">
+              <AbasDeVisoes
+                rotulo={TE.painel.visoes}
+                controla={ID_DA_LISTA}
+                atual={visao}
+                aoEscolher={(v) => setPrefs({ ...prefs, visao: v as VisaoDoEstoque })}
+                visoes={VISOES.map((v) => ({ id: v, nome: TE.painel.visao[v], contagem: buscados.filter((i) => naVisao(i, v)).length }))}
+              />
+              <BarraDaLista
+                direita={
+                  !celular && (
+                    <BotaoColunas
+                      colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
+                      aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
+                    />
+                  )
+                }
+              >
+                <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo={TE.painel.busca} exemplo={`${TE.painel.busca} (ex.: ${TE.painel.buscaExemplo})`} />
+                {minhas.length > 1 && <ChipDeFiltro rotulo={TE.painel.area} todosTexto={TE.painel.todas} opcoes={minhas} valor={area} aoMudar={setArea} />}
+              </BarraDaLista>
               {buscaNoServidor && (
                 <p className="est-busca__aviso" aria-live="polite" data-testid="busca-da-etiqueta">
                   {buscaNoServidor.mensagem}
@@ -242,18 +303,49 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo }: { contexto:
               )}
               {daPagina.length === 0 ? (
                 <p className="hor-vazio">{TE.painel.vazio}</p>
-              ) : filtrados.length === 0 ? (
-                <p className="hor-vazio">{TE.painel.nenhum}</p>
+              ) : ordenados.length === 0 ? (
+                <div className="hor-vazio lp-estado" data-testid="lista-vazia">
+                  <p>{termo || area ? TE.painel.nenhum : TE.painel.nadaNaVisao}</p>
+                  {(termo || area) && (
+                    <Botao
+                      variante="secundario"
+                      onClick={() => {
+                        setBusca("");
+                        setArea("");
+                      }}
+                    >
+                      {TE.painel.limpar}
+                    </Botao>
+                  )}
+                </div>
+              ) : celular ? (
+                <div data-testid="itens-do-estoque">
+                  <CartoesDaLista
+                    rotulo={TE.painel.rotuloLista}
+                    id={ID_DA_LISTA}
+                    linhas={ordenados}
+                    chave={chaveDoItem}
+                    propsDaLinha={(i) => ({ "data-testid": `item-${i.nome}` })}
+                    cartao={(i) => <CartaoDoItem item={i} areas={areasVistas} contexto={contexto} limite={limite} aoAbrir={() => abrirItem(i)} />}
+                  />
+                </div>
               ) : (
-                <div className="balcao-lista">
-                  <ul className="est-itens" data-testid="itens-do-estoque">
-                    {filtrados.map((i) => (
-                      <CartaoDoItem key={chaveDoItem(i)} item={i} areas={areasVistas} contexto={contexto} limite={limite} aoAbrir={() => abrirItem(i)} />
-                    ))}
-                  </ul>
+                <div className="lp-lista" data-testid="itens-do-estoque">
+                  <TabelaPadrao
+                    rotulo={TE.painel.rotuloLista}
+                    id={ID_DA_LISTA}
+                    colunas={colunas}
+                    linhas={ordenados}
+                    chave={chaveDoItem}
+                    ordem={prefs.ordem}
+                    aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })}
+                    aoAbrir={abrirItem}
+                    linhaAberta={aberto}
+                    propsDaLinha={(i) => ({ "data-testid": `item-${i.nome}` })}
+                  />
                 </div>
               )}
-            </>
+            </div>
           )}
           {/* Quem recebe a mercadoria (cozinha ou salão) dá entrada aqui, nas áreas desta tela. Valor só com custos.ver. */}
           {aba === "entrada" && <EntradaDeMercadoria contexto={{ ...contexto, areas: minhas }} aoGravar={() => void recarregar()} />}
@@ -277,90 +369,124 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo }: { contexto:
   );
 }
 
-function CartaoDoItem({ item, areas, contexto, limite, aoAbrir }: { item: ItemDoPainel; areas: readonly string[]; contexto: ContextoDoEstoque; limite: string; aoAbrir: () => void }) {
+/** Contagem cega: com contagem aberta do item nas áreas vistas, no lugar dos números, "Em contagem". */
+function estaCego(item: ItemDoPainel, areas: readonly string[]) {
   const s = somaDasAreas(item, areas);
-  // Em contagem (cega): no lugar dos números, "Em contagem".
-  const cego = s.emContagem || (item.emContagem && areas.includes(item.areaPadrao) && item.areas.every((a) => !areas.includes(a.area) || a.emContagem));
-  const n = (v: bigint) => (cego ? TE.painel.emContagem : qtd(textoQ4(v), item.unidade));
+  return s.emContagem || (item.emContagem && areas.includes(item.areaPadrao) && item.areas.every((a) => !areas.includes(a.area) || a.emContagem));
+}
+
+/** Nome (botão que abre a gaveta, pelo teclado) e o código do produto para a etiqueta. */
+function NomeDoItem({ item, aoAbrir }: { item: ItemDoPainel; aoAbrir: () => void }) {
+  return (
+    <span className="est-nome">
+      <button type="button" className="est-nome__botao" onClick={aoAbrir} aria-label={TE.painel.abrir(item.nome)}>
+        {item.nome}
+      </button>
+      {item.codigo && item.usaEtiqueta && (
+        <span className="est-item__codigo" data-testid="codigo-do-item">
+          <span className="ajuda__so-leitor">{TE.etiqueta.codigoDoItem} </span>
+          {item.codigo}
+        </span>
+      )}
+      {item.preparoId !== null && <span className="est-suave">{TE.painel.preparo}</span>}
+    </span>
+  );
+}
+
+/** Selos do item: reposição (pior situação nas áreas vistas), validade, contagem e "trazer do guardado". Sempre com a palavra. */
+function SelosDoItem({ item, areas, limite }: { item: ItemDoPainel; areas: readonly string[]; limite: string }) {
+  const s = somaDasAreas(item, areas);
+  const cego = estaCego(item, areas);
   const total = s.emUso + s.guardado + s.aReceber;
   const venceLogo = item.proximaValidade !== null && item.proximaValidade <= limite;
   const rep = reposicaoDasAreas(item, areas);
   return (
-    <li className="est-item" data-testid={`item-${item.nome}`}>
-      <button type="button" className="est-item__botao" onClick={aoAbrir} aria-label={TE.painel.abrir(item.nome)}>
-        <span className="est-item__cabeca">
-          <span className="est-item__nome">
-            {item.nome}
-            {item.codigo && item.usaEtiqueta && (
-              <>
-                {" "}
-                <span className="est-item__codigo" data-testid="codigo-do-item">
-                  <span className="ajuda__so-leitor">{TE.etiqueta.codigoDoItem} </span>
-                  {item.codigo}
-                </span>
-              </>
-            )}
-          </span>
-          <span className="est-item__livre" data-testid="livre">
-            <span className="est-item__rotulo">{TE.painel.livre}</span> {n(s.livre)}
-          </span>
-        </span>
-        <span className="est-item__selos">
-          <Selo variante={varianteDaArea(item.areaPadrao)}>{contexto.nomeDaArea[item.areaPadrao] ?? item.areaPadrao}</Selo>
-          {item.preparoId !== null && <Selo variante="info">{TE.painel.preparo}</Selo>}
-          {s.vencido > 0n && (
-            <Selo variante="perigo" icone="alerta">
-              {TE.painel.venceu}
-            </Selo>
-          )}
-          {venceLogo && s.vencido === 0n && (
-            <Selo variante="alerta" icone="relogio">
-              {TE.painel.venceLogo(dia(item.proximaValidade))}
-            </Selo>
-          )}
-          {cego && <Selo variante="info">{TE.painel.emContagem}</Selo>}
-          {rep.pior === "esgotado" && (
-            <Selo variante="perigo" icone="alerta" data-testid="situacao">
-              {TE.painel.esgotou}
-            </Selo>
-          )}
-          {rep.pior === "emergencia" && (
-            <Selo variante="perigo" data-testid="situacao">
-              {TE.painel.emergencia}
-            </Selo>
-          )}
-          {rep.pior === "repor" && (
-            <Selo variante="alerta" data-testid="situacao">
-              {TE.painel.repor}
-            </Selo>
-          )}
-          {rep.abastecer && <Selo variante="info">{TE.painel.trazerDoGuardado}</Selo>}
-          {total === 0n && !cego && rep.pior !== "esgotado" && <Selo>{TE.painel.zerado}</Selo>}
-        </span>
-        <span className="est-item__numeros">
-          <Numero rotulo={TE.painel.emUso} valor={n(s.emUso)} />
-          <Numero rotulo={TE.painel.guardado} valor={n(s.guardado)} />
-          <Numero rotulo={TE.painel.bloqueado} valor={n(s.bloqueado)} destaque={s.bloqueado > 0n} />
-          <Numero rotulo={TE.painel.vencido} valor={n(s.vencido)} destaque={s.vencido > 0n} />
-          {s.aReceber > 0n && <Numero rotulo={TE.painel.aReceber} valor={n(s.aReceber)} destaque />}
-        </span>
-        {(item.proximaValidade || s.valor !== null || item.custoMedioCentavos) && (
-          <span className="est-item__rodape">
-            {item.proximaValidade && !venceLogo && <span>{TE.painel.proxima(dia(item.proximaValidade))}</span>}
-            {s.valor !== null && (
-              <span>
-                {TE.painel.valor}: {reais(s.valor.toString())}
+    <span className="est-item__selos">
+      {rep.pior === "esgotado" && (
+        <Selo variante="perigo" icone="alerta" data-testid="situacao">
+          {TE.painel.esgotou}
+        </Selo>
+      )}
+      {rep.pior === "emergencia" && (
+        <Selo variante="perigo" data-testid="situacao">
+          {TE.painel.emergencia}
+        </Selo>
+      )}
+      {rep.pior === "repor" && (
+        <Selo variante="alerta" data-testid="situacao">
+          {TE.painel.repor}
+        </Selo>
+      )}
+      {s.vencido > 0n && (
+        <Selo variante="perigo" icone="alerta">
+          {TE.painel.venceu}
+        </Selo>
+      )}
+      {venceLogo && s.vencido === 0n && (
+        <Selo variante="alerta" icone="relogio">
+          {TE.painel.venceLogo(dia(item.proximaValidade))}
+        </Selo>
+      )}
+      {cego && <Selo variante="info">{TE.painel.emContagem}</Selo>}
+      {rep.abastecer && <Selo variante="info">{TE.painel.trazerDoGuardado}</Selo>}
+      {total === 0n && !cego && rep.pior !== "esgotado" && <Selo>{TE.painel.zerado}</Selo>}
+    </span>
+  );
+}
+
+/** O item no celular (cartão): nome, livre, selos e os números. Tocar abre a gaveta. */
+function CartaoDoItem({ item, areas, contexto, limite, aoAbrir }: { item: ItemDoPainel; areas: readonly string[]; contexto: ContextoDoEstoque; limite: string; aoAbrir: () => void }) {
+  const s = somaDasAreas(item, areas);
+  const cego = estaCego(item, areas);
+  const n = (v: bigint) => (cego ? TE.painel.emContagem : qtd(textoQ4(v), item.unidade));
+  const venceLogo = item.proximaValidade !== null && item.proximaValidade <= limite;
+  return (
+    <button type="button" className="est-item__botao" onClick={aoAbrir} aria-label={TE.painel.abrir(item.nome)}>
+      <span className="est-item__cabeca">
+        <span className="est-item__nome">
+          {item.nome}
+          {item.codigo && item.usaEtiqueta && (
+            <>
+              {" "}
+              <span className="est-item__codigo" data-testid="codigo-do-item">
+                <span className="ajuda__so-leitor">{TE.etiqueta.codigoDoItem} </span>
+                {item.codigo}
               </span>
-            )}
-            {item.custoMedioCentavos && (
-              <span>
-                {TE.painel.custoMedio}: {custoMedio(item.custoMedioCentavos, item.unidade)}
-              </span>
-            )}
-          </span>
-        )}
-      </button>
-    </li>
+            </>
+          )}
+        </span>
+        <span className="est-item__livre">
+          <span className="est-item__rotulo">{TE.painel.livre}</span> <span data-testid="livre">{n(s.livre)}</span>
+        </span>
+      </span>
+      <span className="est-item__selos">
+        <Selo variante={varianteDaArea(item.areaPadrao)}>{contexto.nomeDaArea[item.areaPadrao] ?? item.areaPadrao}</Selo>
+        {item.preparoId !== null && <Selo variante="info">{TE.painel.preparo}</Selo>}
+        <SelosDoItem item={item} areas={areas} limite={limite} />
+      </span>
+      <span className="est-item__numeros">
+        <Numero rotulo={TE.painel.emUso} valor={n(s.emUso)} />
+        <Numero rotulo={TE.painel.guardado} valor={n(s.guardado)} />
+        <Numero rotulo={TE.painel.bloqueado} valor={n(s.bloqueado)} destaque={s.bloqueado > 0n} />
+        <Numero rotulo={TE.painel.vencido} valor={n(s.vencido)} destaque={s.vencido > 0n} />
+        {s.aReceber > 0n && <Numero rotulo={TE.painel.aReceber} valor={n(s.aReceber)} destaque />}
+      </span>
+      {(item.proximaValidade || s.valor !== null || item.custoMedioCentavos) && (
+        <span className="est-item__rodape">
+          {item.proximaValidade && !venceLogo && <span>{TE.painel.proxima(dia(item.proximaValidade))}</span>}
+          {s.valor !== null && (
+            <span>
+              {TE.painel.valor}: {reais(s.valor.toString())}
+            </span>
+          )}
+          {item.custoMedioCentavos && (
+            <span>
+              {TE.painel.custoMedio}: {custoMedio(item.custoMedioCentavos, item.unidade)}
+            </span>
+          )}
+        </span>
+      )}
+    </button>
   );
 }
 

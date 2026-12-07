@@ -14,7 +14,7 @@ export default async function PaginaDeCompras() {
   const ator = await carregarAtor();
   return (
     <Casca ator={ator} app="estoque" exige="compras.gerenciar">
-      <Compras contexto={contextoDoEstoque(ator)} />
+      <Compras contexto={contextoDoEstoque(ator)} usuarioId={ator.usuarioId} />
     </Casca>
   );
 }
