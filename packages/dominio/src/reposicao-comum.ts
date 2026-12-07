@@ -71,6 +71,14 @@ export function resumoDaReposicao(itens: readonly ItemDaReposicao[], podeVerCust
   };
 }
 
+/** Nome de cada situação de reposição (RC-09), o mesmo dos avisos e da gaveta do item. */
+export const NOME_DA_SITUACAO_NA_REPOSICAO: Readonly<Record<ItemDaReposicao["situacao"], string>> = { esgotado: "Esgotado", emergencia: "Emergência", repor: "Repor" };
+
+/** Situação de reposição que vem do servidor, sempre com a palavra: Esgotado e Emergência em vermelho, Repor em âmbar. */
+export function situacaoDoItem(i: Pick<ItemDaReposicao, "situacao">): { situacao: "urgente" | "atencao"; texto: string } {
+  return { situacao: i.situacao === "repor" ? "atencao" : "urgente", texto: NOME_DA_SITUACAO_NA_REPOSICAO[i.situacao] };
+}
+
 /** O que aparece em "Dias até acabar": a situação de cada item, sempre com a palavra (decisão 0042, item 5). */
 export function prazoDoItem(i: Pick<ItemDaReposicao, "situacao" | "duraDias">): { situacao: "urgente" | "atencao" | "inativo" | null; texto: string } {
   if (i.situacao === "esgotado") return { situacao: "urgente", texto: "Esgotado" };

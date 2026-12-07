@@ -154,9 +154,13 @@ test("Reposição das compras: em uso, guardado, mínimo, fornecedor e Pedir; ba
   await expect(linha).toContainText("Guardado 2 kg");
   await expect(linha).toContainText("Mínimo 5 kg");
   await expect(linha).toContainText(FORNECEDOR);
+  await expect(linha.getByTestId("situacao-da-reposicao")).toHaveText("Repor");
   await expect(linha.getByTestId("dias-ate-acabar")).toHaveText("Sem consumo");
   await expect(linha.getByTestId("pedir")).toHaveText("Pedir 3 kg");
-  await expect(tela.getByTestId(`repor-${SAL}`).getByTestId("dias-ate-acabar")).toHaveText("Esgotado");
+  await expect(tela.getByTestId(`repor-${SAL}`).getByTestId("situacao-da-reposicao")).toHaveText("Esgotado");
+  await expect(tela.getByTestId(`repor-${SAL}`).getByTestId("dias-ate-acabar")).toHaveCount(0);
+  // Em uso e guardado: antes das reservas dos pedidos (a tela diz).
+  await expect(tela.getByTestId("nota-das-reservas")).toContainText("antes das reservas dos pedidos");
   await expect(tela.getByTestId(`repor-${SAL}`)).toContainText("Sem fornecedor no cadastro");
   await expect(tela.getByTestId(`repor-${ACUCAR}`)).toHaveCount(0);
   // No Salão, nada disso.
@@ -171,8 +175,9 @@ test("Reposição das compras: em uso, guardado, mínimo, fornecedor e Pedir; ba
   const arquivo = await baixou;
   expect(arquivo.suggestedFilename()).toMatch(/^para-repor-\d{4}-\d{2}-\d{2}\.csv$/);
   const texto = readFileSync((await arquivo.path())!, "utf8");
-  expect(texto).toContain("Situação;Item;Área;Em uso;Guardado;Mínimo;Pedir;Unidade;Fornecedor;Prazo de entrega (dias);Valor sugerido (R$)");
-  expect(texto).toContain(`Sem consumo;${FARINHA};Alimentos da cozinha;0;2000;5000;3000;g;${FORNECEDOR};2;`);
+  expect(texto).toContain("Situação;Dias até acabar;Item;Área;Em uso;Guardado;A receber;Mínimo;Pedir;Unidade;Fornecedor;Prazo de entrega (dias);Desde;Valor sugerido (R$)");
+  expect(texto).toMatch(new RegExp(`Repor;Sem consumo;${FARINHA};Alimentos da cozinha;0;2000;0;5000;3000;g;${FORNECEDOR};2;"?\\d{2}/\\d{2}/\\d{4}`));
+  expect(texto).toContain(`Esgotado;;${SAL};Alimentos da cozinha;0;0;0;1000;1000;g;;;`);
 });
 
 test("Reposição: marcar itens e gerar um pedido por fornecedor (o sem fornecedor fica de fora)", async ({ page }) => {

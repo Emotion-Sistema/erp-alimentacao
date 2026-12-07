@@ -178,3 +178,5 @@
 }
 .rep-direita { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
 .casca .rep-direita .erp-botao { display: inline-flex; align-items: center; gap: var(--espaco-2); }
+.casca .rep-nota { margin: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.rep-cartao__selos { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1); }

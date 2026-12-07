@@ -22,6 +22,7 @@ import {
   pedidosPorFornecedor,
   prazoDoItem,
   resumoDaReposicao,
+  situacaoDoItem,
   type AbaDaReposicao,
   type ItemDaReposicao,
   type PedidoDoFornecedor,
@@ -143,7 +144,22 @@ export function Reposicao({ contexto, usuarioId, versao }: { contexto: ContextoD
       )}
     </span>
   );
+  const situacao = (i: Linha) => {
+    const x = situacaoDoItem(i);
+    return (
+      <SeloDeSituacao situacao={x.situacao} data-testid="situacao-da-reposicao">
+        {x.texto}
+      </SeloDeSituacao>
+    );
+  };
   const dias = (i: Linha) => {
+    // Esgotado já diz tudo na situação: o prazo fica vazio.
+    if (i.situacao === "esgotado")
+      return (
+        <span className="rep-suave" data-testid="dias-ate-acabar">
+          —
+        </span>
+      );
     const p = prazoDoItem(i);
     return p.situacao ? (
       <SeloDeSituacao situacao={p.situacao} data-testid="dias-ate-acabar">
@@ -177,6 +193,7 @@ export function Reposicao({ contexto, usuarioId, versao }: { contexto: ContextoD
     { id: "emUso", titulo: T.colEmUso, alinhar: "fim", celula: (i) => numero(qtd(i.emUso, i.unidade)), ordenar: (i) => Number(q4(i.emUso)) },
     { id: "guardado", titulo: T.colGuardado, alinhar: "fim", celula: (i) => numero(qtd(i.guardado, i.unidade)), ordenar: (i) => Number(q4(i.guardado)) },
     { id: "minimo", titulo: T.colMinimo, alinhar: "fim", celula: (i) => numero(i.saudavel === null ? "—" : qtd(i.saudavel, i.unidade)), ordenar: (i) => (i.saudavel === null ? null : Number(q4(i.saudavel))) },
+    { id: "situacao", titulo: T.colSituacao, celula: situacao, ordenar: (i) => ({ esgotado: 0, emergencia: 1, repor: 2 })[i.situacao] },
     { id: "dias", titulo: T.colDias, celula: dias, ordenar: ordemDeDias },
     {
       id: "fornecedor",
@@ -195,18 +212,21 @@ export function Reposicao({ contexto, usuarioId, versao }: { contexto: ContextoD
     baixarArquivo(
       `para-repor-${hojeNaLoja()}.csv`,
       linhasParaCsv([
-        ["Situação", "Item", "Área", "Em uso", "Guardado", "Mínimo", "Pedir", "Unidade", "Fornecedor", "Prazo de entrega (dias)", ...(podeVerCusto ? ["Valor sugerido (R$)"] : [])],
+        ["Situação", "Dias até acabar", "Item", "Área", "Em uso", "Guardado", "A receber", "Mínimo", "Pedir", "Unidade", "Fornecedor", "Prazo de entrega (dias)", "Desde", ...(podeVerCusto ? ["Valor sugerido (R$)"] : [])],
         ...ordenadas.map((i) => [
-          prazoDoItem(i).texto,
+          situacaoDoItem(i).texto,
+          i.situacao === "esgotado" ? "" : prazoDoItem(i).texto,
           i.nome,
           nomeDaArea(i.area),
           qtdNaPlanilha(i.emUso),
           qtdNaPlanilha(i.guardado),
+          qtdNaPlanilha(i.aReceber),
           qtdNaPlanilha(i.saudavel),
           qtdNaPlanilha(i.paraRepor),
           i.unidade,
           i.fornecedor?.nome ?? "",
           i.fornecedor?.prazoEntregaDias == null ? "" : String(i.fornecedor.prazoEntregaDias),
+          i.desde ? formatarDataHora(i.desde) : "",
           ...(podeVerCusto ? [i.valorSugeridoCentavos ? reais(i.valorSugeridoCentavos).replace("R$ ", "") : ""] : []),
         ]),
       ]),
@@ -249,6 +269,11 @@ export function Reposicao({ contexto, usuarioId, versao }: { contexto: ContextoD
             <Numero icone="caminhao" rotulo={T.valor} valor={reais(resumo.valorCentavos)} apoio={resumo.semCusto > 0 ? `${T.valorApoio}. ${T.semCusto(resumo.semCusto)}` : T.valorApoio} testid="valor-sugerido-total" />
           )}
         </ul>
+      )}
+      {dados && daAbaAtual.length > 0 && (
+        <p className="rep-nota" data-testid="nota-das-reservas">
+          {T.notaReservas}
+        </p>
       )}
       {dados && itens.length > 0 && (
         <BarraDaLista
@@ -324,7 +349,10 @@ export function Reposicao({ contexto, usuarioId, versao }: { contexto: ContextoD
                 <div className="rep-cartao__corpo">
                   <span className="rep-cartao__cabeca">
                     {nomeDoItem(i)}
-                    {dias(i)}
+                    <span className="rep-cartao__selos">
+                      {situacao(i)}
+                      {i.situacao !== "esgotado" && dias(i)}
+                    </span>
                   </span>
                   <span className="rep-cartao__numeros">
                     <span>

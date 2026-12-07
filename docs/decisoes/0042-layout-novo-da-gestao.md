@@ -557,18 +557,20 @@ continuam como estavam. Nenhuma migração.
 2. **O que aparece:** só o que está abaixo do mínimo, que é a **linha saudável** de cada item (RC-09): os mesmos itens,
    na mesma ordem, de `itensParaRepor` (o teste confere). Abas **Cozinha** e **Salão** (bebidas, cafeteria e sorvete),
    com a contagem.
-3. **Colunas:** ingrediente, em uso, guardado (o livre de cada local: sem bloqueado nem vencido), mínimo, **dias até
-   acabar**, fornecedor, **"Pedir X"** (o `paraRepor` de sempre: quanto falta para voltar à linha saudável) com o valor
-   embaixo, e a seleção. Área e "Desde" começam escondidas.
+3. **Colunas:** ingrediente, em uso, guardado (o livre de cada local: sem bloqueado nem vencido; **antes das reservas dos
+   pedidos**, o que a tela diz numa linha), mínimo, **situação** (a do servidor, com `SeloDeSituacao`: Esgotado e
+   Emergência em vermelho, Repor em âmbar), **dias até acabar**, fornecedor, **"Pedir X"** (o `paraRepor` de sempre: quanto
+   falta para voltar à linha saudável) com o valor embaixo, e a seleção. Área e "Desde" começam escondidas.
 4. **Dias até acabar existe e é a mesma conta do "dura até"** da gaveta do item (`calcularSugestao`: livre ÷ consumo médio
    dos últimos 28 dias, dias inteiros para baixo). A consulta do consumo foi tirada de `sugerirLinhas` para uma função só
-   (`consumoELivre`), usada pelos dois. Selo com a palavra: "Esgotado" e "Acaba hoje" (vermelho), "1 dia" e "2 dias"
-   (âmbar), "N dias" sem cor e "Sem consumo" (cinza).
+   (`consumoELivre`), usada pelos dois. Selo com a palavra: "Acaba hoje" (vermelho), "1 dia" e "2 dias"
+   (âmbar), "N dias" sem cor e "Sem consumo" (cinza). No esgotado o prazo fica vazio (a situação já diz).
 5. **Números do topo** (da aba aberta): **itens em falta** (esgotados), **acabam em até 2 dias** (não esgotados, no
    consumo dos últimos 28 dias) e **valor sugerido de compra** (só com `custos.ver`).
 6. **Valor sugerido = a estimativa que já existia** para a entrada sem preço (E09): custo médio do estoque; sem saldo, o
    último custo de compra; sem ele, o custo de referência do ingrediente (Fichas › Custos). Virou uma função só
-   (`estimarValor`, `estoque-comum.ts`), usada pela entrada e pela Reposição. Sem nenhum custo, o item fica "sem custo
+   (`estimarValor`, `estoque-comum.ts`), usada pela entrada e pela Reposição. A ordem está travada por teste nas duas:
+   com saldo, vale o custo médio mesmo quando o último custo é outro. Sem nenhum custo, o item fica "sem custo
    conhecido" e fora da soma (a tela diz quantos). **Sem `custos.ver`, o servidor nem manda o campo**
    (`respostaDaReposicao`). Hoje todo cargo com `compras.gerenciar` tem `custos.ver`, então a regra está testada na
    função pura.
@@ -582,7 +584,8 @@ continuam como estavam. Nenhuma migração.
      fornecedor, como a "lista de compras automática, agrupada por fornecedor" do RC-09 (seção 5, item 1; "compra nunca é
      automática"). A gaveta diz isso: "O sistema não guarda o pedido nem mexe no estoque. Quando a mercadoria chegar, use
      Dar entrada." Por isso não há auditoria nem transação nova (nada é gravado; o teste confere).
-8. "Baixar lista" (a planilha de tudo da aba) continua, com as colunas novas.
+8. "Baixar lista" (a planilha de tudo da aba) continua: situação, dias até acabar, item, área, em uso, guardado, a
+   receber, mínimo, pedir, unidade, fornecedor, prazo de entrega, desde e (só com `custos.ver`) o valor sugerido.
 
 ### Estoque da cozinha e do salão (`/estoque` e `/estoque/salao`, aba Itens)
 9. **Lista padrão:** visões **Todos, Para repor e Vence logo** (antes os chips "Para repor" e "Só o que vence logo ou já
@@ -605,7 +608,8 @@ continuam como estavam. Nenhuma migração.
 - `packages/dominio/testes/reposicao.teste.ts` (PostgreSQL real): mesma lista de `itensParaRepor`; em uso e guardado; dias
   até acabar igual ao "dura até" da sugestão, "Acaba hoje" e "1 dia"; valor pelo custo médio, pelo último custo, pelo custo
   de referência e sem custo; um pedido por fornecedor (com o total), sem fornecedor e sem mínimo de fora; resumo do topo;
-  o campo do valor fora da resposta sem `custos.ver`; permissão (cozinheira, supervisor, atendente e sem sessão recusados,
+  a ordem da estimativa (último custo diferente do custo médio: vale o médio, na Reposição e na entrada sem preço; o teste
+  falha com a ordem trocada); o campo do valor fora da resposta sem `custos.ver`; permissão (cozinheira, supervisor, atendente e sem sessão recusados,
   com a recusa na auditoria); filtro por área; nada gravado. Os testes de estoque, reposição e sugestão que já existiam
   continuam passando (a sugestão usa a consulta nova).
 - `apps/gestao/testes/matriz-api.teste.ts`: `GET /api/estoque/reposicao` por cargo e a resposta do gerente.

@@ -142,6 +142,28 @@ describe("tela Reposição: lista, dias até acabar e valor sugerido", () => {
     expect(de(lista, bebida)).toMatchObject({ area: "bebidas_salao", emUso: "4", guardado: "6", paraRepor: "14", valorSugeridoCentavos: "12600" });
   });
 
+  it("ordem da estimativa: com saldo, vale o custo médio, mesmo com o último custo diferente (Reposição e entrada sem preço)", async () => {
+    const m = await ingrediente("Mussarela", { fornecedorId: fornB });
+    // 1 kg a R$ 20,00 e depois 1 kg a R$ 60,00: custo médio 4 centavos por grama; último custo 6 centavos por grama.
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: m, quantidade: "1000", local: "guardado", valorCentavos: 2000 }] });
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: m, quantidade: "1000", local: "guardado", valorCentavos: 6000 }] });
+    const item = (await sql<{ ultimo_c: string; ultimo_q: string; valor: string; quantidade: string }>`
+      SELECT e.ultimo_custo_centavos::text AS ultimo_c, e.ultimo_custo_quantidade::text AS ultimo_q, e.valor_centavos::text AS valor, e.quantidade::text AS quantidade
+      FROM estoque_item e WHERE e.ingrediente_id = ${m}`.execute(db)).rows[0]!;
+    expect(item).toMatchObject({ ultimo_c: "6000", valor: "8000" });
+    expect(Number(item.ultimo_q)).toBe(1000);
+    expect(Number(item.quantidade)).toBe(2000);
+    await linhas(m, { saudavel: "5000" });
+    // Reposição: pede 3 kg. Pelo custo médio, R$ 120,00 (pelo último custo seria R$ 180,00).
+    expect(de((await reposicao(db, gerente)).itens, m)).toMatchObject({ paraRepor: "3000", valorSugeridoCentavos: "12000" });
+    // Entrada de mercadoria sem preço (500 g): estimada pelo custo médio, R$ 20,00 (pelo último seria R$ 30,00).
+    const e = await registrarEntrada(db, gerente, { itens: [{ ingredienteId: m, quantidade: "500", local: "guardado" }] });
+    const linha = (await sql<{ valor: string; estimado: boolean }>`
+      SELECT mi.valor_centavos::text AS valor, mi.custo_estimado AS estimado FROM estoque_movimento_item mi JOIN estoque_item e ON e.id = mi.item_id
+      WHERE mi.movimento_id = ${e.movimentoId}::bigint AND e.ingrediente_id = ${m}`.execute(db)).rows[0]!;
+    expect(linha).toEqual({ valor: "2000", estimado: true });
+  });
+
   it("dias até acabar = o 'dura até' da sugestão (mesmo consumo, mesmo período)", async () => {
     const lista = meus(await reposicao(db, gerente));
     const sug = await sugerirLinhas(db, gerente, { ingredienteId: x });
