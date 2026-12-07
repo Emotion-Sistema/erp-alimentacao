@@ -1237,7 +1237,10 @@ com as conferências de sempre. Nada se apaga (RC-17); a auditoria continua só 
     só o que é dela). Os botões de gravar só aparecem para quem pode (como antes) e o servidor recusa os outros (403).
 11. **Peças comuns:** nenhuma mudou. As telas usam o estilo da gaveta e dos cadastros (`cadastros/ingredientes.css`, `horarios.css`
     e `cadastros-lista.css`, importados pela página) e um CSS pequeno próprio (`auditoria.css`, `comunicados.css`, `empresas.css`,
-    `minha-conta.css`); Minha conta usa `configuracoes.css` (o `Bloco`).
+    `minha-conta.css`); Minha conta usa `configuracoes.css` (o `Bloco`). As listas passam o `id` da lista ao `EstadoDaLista`
+    (o `aria-controls` das visões sempre aponta para algo que existe) e, se uma releitura falha com a lista na tela, a lista fica,
+    com o aviso e "Tentar de novo" (o mesmo ajuste da revisão da 11a). Nenhuma destas telas tem atalho de tecla (nem tinha antes);
+    se ganhar, usa o `atalhoLivre` da lista padrão. Empresas e Alterações mostram 50 por página no computador (no celular, todas).
 
 ### O que mudou de lugar (nenhum comportamento saiu)
 - Alterações: chips de motivo → visões; chips de período → chip Período; o resumo continua, sobre a visão.
