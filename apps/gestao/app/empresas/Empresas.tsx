@@ -9,7 +9,8 @@
  *   envia é a pessoa), o histórico da situação com autor e hora e a troca de situação ("Mudar a situação", o botão forte
  *   da gaveta). Nada se apaga: cada troca é uma linha nova.
  * - Colunas guardadas neste aparelho, por pessoa; no celular, cartões.
- * A rota de sempre traz até 500 pedidos (os mais recentes); o servidor confere empresas.ver e empresas.gerenciar de novo.
+ * A rota de sempre traz até 500 pedidos (os mais recentes); com mais que isso, a visão pede a situação ao servidor e as
+ * contagens somem. O servidor confere empresas.ver e empresas.gerenciar de novo.
  */
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
@@ -83,7 +84,8 @@ function SeloDoPedido({ o }: { o: Pick<OrcamentoNaLista, "situacao" | "prazoCurt
 }
 
 export function Empresas({ usuarioId }: { usuarioId: number }) {
-  const [lista, setLista] = useState<OrcamentoNaLista[] | null>(null);
+  // Listas lidas da rota, por visão ("todos" ou a situação). A rota traz até 500 pedidos de cada vez.
+  const [lidas, setLidas] = useState<Partial<Record<VisaoDeEmpresas, OrcamentoNaLista[]>>>({});
   const [erro, setErro] = useState("");
   const [ok, setOk] = useState("");
   const [aberto, setAberto] = useState<number | null>(null);
@@ -93,28 +95,53 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
   const [pagina, setPagina] = useState(1);
   const [prefs, setPrefs] = usarPreferenciaDaLista(`empresas.${usuarioId}`, PADRAO, validar);
   const celular = usarCelular();
+  const visao = prefs.visao;
 
-  const carregar = useCallback(async (vivo: () => boolean = () => true) => {
+  const carregar = useCallback(async (v: VisaoDeEmpresas, vivo: () => boolean = () => true) => {
     setErro("");
-    const r = await chamar<OrcamentoNaLista[]>("/api/empresas/orcamentos?situacao=todos");
+    const r = await chamar<OrcamentoNaLista[]>(`/api/empresas/orcamentos?situacao=${v}`);
     if (!vivo()) return;
-    if (r.ok && r.dados) setLista(r.dados);
+    if (r.ok && r.dados) setLidas((antes) => ({ ...antes, [v]: r.dados! }));
     else setErro(r.mensagem);
   }, []);
   useEffect(() => {
     let vivo = true;
-    void carregar(() => vivo);
+    void carregar("todos", () => vivo);
     return () => {
       vivo = false;
     };
   }, [carregar]);
 
-  const todos = lista ?? [];
-  const filtrados = todos.filter(
-    (o) => (!servico || o.servico === servico) && (!prazo || (prazo === "curto") === o.prazoCurto) && achaNaBusca(busca, o.empresa, NOME_DO_SERVICO[o.servico], o.pacote),
-  );
-  const visao = prefs.visao;
-  const naAba = filtrados.filter((o) => naVisao(o, visao));
+  /**
+   * Até 500 pedidos, a lista "todos" tem tudo: as visões e as contagens saem dela, exatas. Com 500 (a rota cortou), um
+   * pedido antigo de uma situação pode ficar de fora: a visão escolhida pede a situação ao servidor (como antes da parte
+   * 11b) e as contagens somem (nenhum número enganoso); só a visão carregada mostra quantos achou, se forem menos de 500.
+   */
+  const cortado = (lidas.todos?.length ?? 0) >= LIMITE_DA_ROTA;
+  useEffect(() => {
+    if (!cortado || visao === "todos" || lidas[visao]) return;
+    let vivo = true;
+    void carregar(visao, () => vivo);
+    return () => {
+      vivo = false;
+    };
+  }, [cortado, visao, lidas, carregar]);
+  const recarregar = () => {
+    void carregar("todos");
+    if (cortado && visao !== "todos") void carregar(visao);
+  };
+
+  const lista = cortado ? (lidas[visao] ?? null) : (lidas.todos ?? null);
+  const todos = lidas.todos ?? [];
+  const filtrar = (l: OrcamentoNaLista[]) =>
+    l.filter((o) => (!servico || o.servico === servico) && (!prazo || (prazo === "curto") === o.prazoCurto) && achaNaBusca(busca, o.empresa, NOME_DO_SERVICO[o.servico], o.pacote));
+  const filtrados = filtrar(todos);
+  const contagem = (v: VisaoDeEmpresas): number | undefined => {
+    if (!cortado) return filtrados.filter((o) => naVisao(o, v)).length;
+    const daVisao = v === visao ? lidas[v] : undefined;
+    return daVisao && daVisao.length < LIMITE_DA_ROTA ? filtrar(daVisao).length : undefined;
+  };
+  const naAba = filtrar(lista ?? []).filter((o) => naVisao(o, visao));
   const abrir = (o: OrcamentoNaLista) => {
     setOk("");
     setAberto(o.id);
@@ -191,7 +218,7 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
               setOk("");
               setPrefs({ ...prefs, visao: v as VisaoDeEmpresas });
             }}
-            visoes={VISOES.map((v) => ({ id: v, nome: nomeDaVisao(v), contagem: filtrados.filter((o) => naVisao(o, v)).length }))}
+            visoes={VISOES.map((v) => ({ id: v, nome: nomeDaVisao(v), contagem: contagem(v) }))}
           />
         </>
       )}
@@ -200,13 +227,17 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
           <span role="status">{ok}</span>
         </Aviso>
       )}
-      {todos.length >= LIMITE_DA_ROTA && <Aviso tipo="atencao">Mostrando os {LIMITE_DA_ROTA} pedidos mais recentes.</Aviso>}
+      {cortado && (
+        <Aviso tipo="atencao">
+          São mais de {LIMITE_DA_ROTA} pedidos: cada visão mostra os {LIMITE_DA_ROTA} mais recentes daquela situação, e as visões ficam sem o número.
+        </Aviso>
+      )}
       <EstadoDaLista
         id={ID_DA_LISTA}
         carregando={!lista && !erro}
         erro={lista ? "" : erro}
         textoCarregando="Carregando os pedidos…"
-        aoTentarDeNovo={() => void carregar()}
+        aoTentarDeNovo={recarregar}
         vazio={vazio}
         acao={
           filtrando && (
@@ -227,7 +258,7 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
         {lista && erro && (
           <div className="lp-estado" data-testid="erro-da-releitura">
             <Aviso tipo="perigo">{erro}</Aviso>
-            <Botao variante="secundario" onClick={() => void carregar()}>
+            <Botao variante="secundario" onClick={recarregar}>
               Tentar de novo
             </Botao>
           </div>
@@ -273,7 +304,10 @@ export function Empresas({ usuarioId }: { usuarioId: number }) {
           aoFechar={() => setAberto(null)}
           aoMudar={(d) => {
             setOk(`Situação de ${d.empresa}: ${NOME_DA_SITUACAO_DO_ORCAMENTO[d.situacao]}. Ficou no histórico.`);
-            void carregar();
+            // A situação mudou: as listas por situação já lidas ficaram velhas.
+            // (a visão escolhida é lida de novo sozinha, se precisar).
+            setLidas((antes) => ({ todos: antes.todos }));
+            void carregar("todos");
           }}
         />
       )}
