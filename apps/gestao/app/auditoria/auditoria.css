@@ -1,0 +1,5 @@
+/* Auditoria (decisão 0042, parte 11b): só o que é desta tela, com as variáveis do tema. */
+.aud-acao { font-family: ui-monospace, monospace; font-size: 0.8125rem; overflow-wrap: anywhere; }
+.aud-mais { display: flex; justify-content: center; margin: var(--espaco-3) 0 0; }
+.aud-detalhe { display: contents; }
+.aud-subtitulo { margin: 0; font-size: 0.8125rem; font-weight: var(--peso-forte); color: var(--cor-texto-suave); }

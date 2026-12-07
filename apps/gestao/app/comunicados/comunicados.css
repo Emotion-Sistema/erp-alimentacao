@@ -1,0 +1,8 @@
+/* Comunicados (decisão 0042, parte 11b): só o que é desta tela, com as variáveis do tema. */
+.com-leitura { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px var(--espaco-2); }
+.com-texto { margin: 0 0 var(--espaco-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.com-subtitulo { margin: 0; font-size: 0.8125rem; font-weight: var(--peso-forte); color: var(--cor-texto-suave); }
+.com-pessoas { list-style: none; margin: 0; padding: 0; display: grid; }
+.com-pessoa { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--espaco-2); min-height: var(--alvo-controle); padding: var(--espaco-2) 0; border-bottom: 1px solid var(--cor-linha); }
+.com-pessoa:last-child { border-bottom: 0; }
+.com-pessoa__nome { flex: 1 1 10rem; min-width: 0; font-weight: var(--peso-forte); overflow-wrap: anywhere; }

@@ -1,31 +1,83 @@
 "use client";
 
 /**
- * Aba "Campanhas": limite por semana (gravado nas regras), o aviso fixo de como as campanhas saem,
- * a lista (agendadas primeiro; depois enviadas e canceladas, com quem criou e o motivo) e
- * "Agendar campanha" (janela). Agendada pode ser editada ou cancelada, com motivo (nada se apaga).
- * Quem confere dia, hora, casa aberta e limite da semana é o servidor; a mensagem dele aparece aqui.
+ * Aba "Campanhas": limite por semana (gravado nas regras), o aviso fixo de como as campanhas saem e a lista das campanhas na
+ * LISTA PADRÃO (decisão 0042, parte 11b): visões Todas, Agendadas, Enviadas e Canceladas com a contagem, chip Para quem,
+ * busca sem acento, Colunas guardadas neste aparelho; no celular, cartões. Ordem padrão: agendadas primeiro (a próxima no
+ * alto), depois enviadas e canceladas (a mais nova no alto).
+ * A linha abre a gaveta: a agendada (para quem gerencia) abre para editar, com "Cancelar esta campanha" (com motivo; nada se
+ * apaga); as outras abrem só para ler. "Agendar campanha" (o botão forte) abre a gaveta vazia. Quem confere dia, hora, casa
+ * aberta e limite da semana é o servidor; a mensagem dele aparece na gaveta.
  */
 import { useState } from "react";
-import { Aviso, Botao, Icone, Selo } from "@erp/interface";
-import { NOME_DO_PUBLICO, type Campanha } from "@erp/dominio/clube";
+import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
+import { NOME_DO_PUBLICO, PUBLICOS, type Campanha } from "@erp/dominio/clube";
 import { chamar } from "../chamar";
 import { Campo } from "../Campo";
+import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import {
+  AbasDeVisoes,
+  achaNaBusca,
+  BarraDaLista,
+  BotaoColunas,
+  BuscaDaLista,
+  CartaoQueAbre,
+  CartoesDaLista,
+  ChipDeFiltro,
+  EstadoDaLista,
+  NomeQueAbre,
+  ordenarLinhas,
+  TabelaPadrao,
+  usarCelular,
+  usarPreferenciaDaLista,
+  validadorDePreferencias,
+  type ColunaDaLista,
+  type PreferenciasDaLista,
+} from "../lista-padrao";
 import { inteiroDoTexto, ordenarCampanhas } from "./contas";
 import { JanelaDaCampanha } from "./JanelaDaCampanha";
 import type { PropsDaAba } from "./TelaDoClube";
 import { TC, textoDoEnvio } from "./textos";
 
-const VARIANTE = { agendada: "info", enviada: "sucesso", cancelada: "neutro" } as const;
+const SITUACAO = { agendada: "info", enviada: "ok", cancelada: "inativo" } as const;
+const ID_DA_LISTA = "lista-de-campanhas";
+const VISOES = ["todas", "agendada", "enviada", "cancelada"] as const;
+type VisaoDeCampanhas = (typeof VISOES)[number];
+const NOME_DA_VISAO: Record<VisaoDeCampanhas, string> = { todas: "Todas", agendada: "Agendadas", enviada: "Enviadas", cancelada: "Canceladas" };
+const PADRAO: PreferenciasDaLista<VisaoDeCampanhas> = { visao: "todas", escondidas: ["criada"], ordem: null };
+const validar = validadorDePreferencias(VISOES, PADRAO);
+const naVisao = (c: Campanha, v: VisaoDeCampanhas) => v === "todas" || c.situacao === v;
 
-export function AbaCampanhas({ painel, podeGerenciar, avisar, recarregar }: PropsDaAba) {
+function Situacao({ c }: { c: Campanha }) {
+  return (
+    <SeloDeSituacao situacao={SITUACAO[c.situacao]} data-testid="situacao-da-campanha">
+      {TC.campanhas.situacao[c.situacao]}
+    </SeloDeSituacao>
+  );
+}
+
+/** O que aconteceu com a campanha: para quantos saiu ou o motivo do cancelamento. */
+function Desfecho({ c }: { c: Campanha }) {
+  if (c.motivoCancelamento)
+    return (
+      <span className="cad-texto-curto lp-suave" data-testid="motivo-do-cancelamento">
+        {TC.campanhas.motivo(c.motivoCancelamento)}
+      </span>
+    );
+  if (c.destinatarios !== null) return <span className="lp-suave">{TC.campanhas.enviadaPara(c.destinatarios)}</span>;
+  return <span className="lp-suave">Ainda não saiu</span>;
+}
+
+export function AbaCampanhas({ painel, podeGerenciar, avisar, recarregar, usuarioId }: PropsDaAba) {
   const [limite, setLimite] = useState(String(painel.regras.campanhasPorSemana));
   const [erroLimite, setErroLimite] = useState("");
   const [gravando, setGravando] = useState(false);
   const [janela, setJanela] = useState<{ campanha?: Campanha } | null>(null);
-  const [cancelando, setCancelando] = useState<number | null>(null);
-  const [motivo, setMotivo] = useState("");
-  const [erroCancelar, setErroCancelar] = useState("");
+  const [vendo, setVendo] = useState<Campanha | null>(null);
+  const [busca, setBusca] = useState("");
+  const [publico, setPublico] = useState("");
+  const [prefs, setPrefs] = usarPreferenciaDaLista(`clube-campanhas.${usuarioId}`, PADRAO, validar);
+  const celular = usarCelular();
   const n = inteiroDoTexto(limite, 1, 7);
   const campanhas = ordenarCampanhas(painel.campanhas);
   const variasUnidades = painel.unidades.length > 1;
@@ -42,24 +94,50 @@ export function AbaCampanhas({ painel, podeGerenciar, avisar, recarregar }: Prop
     await recarregar();
   }
 
-  async function cancelar(c: Campanha) {
-    setErroCancelar("");
-    if (motivo.trim().length < 2) return setErroCancelar(TC.campanhas.erroMotivo);
-    const r = await chamar<Campanha>("/api/clube/campanhas/cancelar", "POST", { id: c.id, motivo: motivo.trim() });
-    if (!r.ok) return setErroCancelar(r.mensagem);
-    setCancelando(null);
-    setMotivo("");
-    avisar(TC.campanhas.cancelada(c.titulo));
-    await recarregar();
-  }
+  const filtrados = campanhas.filter((c) => (!publico || c.publico === publico) && achaNaBusca(busca, c.titulo, c.texto, c.criadaPor, c.motivoCancelamento));
+  const visao = prefs.visao;
+  const naAba = filtrados.filter((c) => naVisao(c, visao));
+  const editavel = (c: Campanha) => podeGerenciar && c.situacao === "agendada";
+  const abrir = (c: Campanha) => (editavel(c) ? setJanela({ campanha: c }) : setVendo(c));
+  const rotuloDe = (c: Campanha) => (editavel(c) ? TC.campanhas.editar(c.titulo) : `Ver ${c.titulo}`);
+
+  const quando = (c: Campanha) => (
+    <span className="lp-numero" data-testid="quando-da-campanha">
+      {textoDoEnvio(c.enviarEm)}
+    </span>
+  );
+  const todasAsColunas: ColunaDaLista<Campanha>[] = [
+    { id: "campanha", titulo: "Campanha", fixa: true, celula: (c) => <NomeQueAbre nome={c.titulo} rotulo={rotuloDe(c)} aoAbrir={() => abrir(c)} detalhe={c.texto} />, ordenar: (c) => c.titulo },
+    { id: "quando", titulo: "Quando sai", celula: quando, ordenar: (c) => c.enviarEm },
+    { id: "publico", titulo: "Para quem", celula: (c) => NOME_DO_PUBLICO[c.publico], ordenar: (c) => NOME_DO_PUBLICO[c.publico] },
+    ...(variasUnidades ? [{ id: "loja", titulo: "Loja", celula: (c) => nomeDaUnidade(c.unidadeId), ordenar: (c) => nomeDaUnidade(c.unidadeId) } satisfies ColunaDaLista<Campanha>] : []),
+    { id: "situacao", titulo: "Situação", celula: (c) => <Situacao c={c} />, ordenar: (c) => VISOES.indexOf(c.situacao) },
+    { id: "desfecho", titulo: "Envio", celula: (c) => <Desfecho c={c} /> },
+    { id: "criada", titulo: "Criada por", celula: (c) => c.criadaPor, ordenar: (c) => c.criadaPor },
+  ];
+  const escondidas = new Set(prefs.escondidas);
+  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
+  const propsDaLinha = (c: Campanha) => ({ "data-testid": `campanha-${c.titulo}`, className: c.situacao === "agendada" ? undefined : "lp-linha--desligada" });
+  const filtrando = !!(busca.trim() || publico);
+  const vazio =
+    campanhas.length === 0
+      ? TC.campanhas.nenhuma
+      : linhas.length === 0
+        ? busca.trim()
+          ? `Nada encontrado para "${busca.trim()}".`
+          : filtrando
+            ? "Nenhuma campanha com esse filtro."
+            : "Nenhuma campanha nesta visão."
+        : null;
 
   return (
     <>
-      <section className="hor-secao" aria-labelledby="clube-campanhas-titulo" data-testid="aba-campanhas">
+      <section className="hor-secao clube__lista-padrao" aria-labelledby="clube-campanhas-titulo" data-testid="aba-campanhas">
         <div className="hor-secao__cabeca">
           <h2 id="clube-campanhas-titulo">{TC.campanhas.titulo}</h2>
           {podeGerenciar && (
-            <Botao onClick={() => setJanela({})} className="hor-secao__acao">
+            <Botao variante={janela ? "secundario" : "primario"} onClick={() => setJanela({})} className="hor-secao__acao">
               <Icone nome="mais" />
               {TC.campanhas.agendar}
             </Botao>
@@ -90,82 +168,84 @@ export function AbaCampanhas({ painel, podeGerenciar, avisar, recarregar }: Prop
             </div>
           )}
         </div>
-        {campanhas.length === 0 ? (
-          <p className="hor-vazio">{TC.campanhas.nenhuma}</p>
-        ) : (
-          <ul className="hor-cats clube__lista" data-testid="lista-de-campanhas">
-            {campanhas.map((c) => (
-              <li key={c.id} className="hor-cats__item">
-                <article className={["hor-cat", c.situacao !== "agendada" && "hor-cat--inativa"].filter(Boolean).join(" ")} data-testid={`campanha-${c.titulo}`}>
-                  <header className="hor-cat__cabeca">
-                    <h3 className="hor-cat__nome">{c.titulo}</h3>
-                    <Selo variante={VARIANTE[c.situacao]} data-testid="situacao-da-campanha">
-                      {TC.campanhas.situacao[c.situacao]}
-                    </Selo>
-                  </header>
-                  <p className="hor-cat__descricao">{c.texto}</p>
-                  <div className="hor-cat__selos">
-                    <Selo icone="calendario" data-testid="quando-da-campanha">
-                      {textoDoEnvio(c.enviarEm)}
-                    </Selo>
-                    <Selo>{NOME_DO_PUBLICO[c.publico]}</Selo>
-                    {variasUnidades && <Selo icone="local">{nomeDaUnidade(c.unidadeId)}</Selo>}
-                  </div>
-                  <p className="clube__nota">{TC.campanhas.criadaPor(c.criadaPor)}</p>
-                  {c.destinatarios !== null && <p className="clube__nota">{TC.campanhas.enviadaPara(c.destinatarios)}</p>}
-                  {c.motivoCancelamento && (
-                    <p className="clube__nota" data-testid="motivo-do-cancelamento">
-                      {TC.campanhas.motivo(c.motivoCancelamento)}
-                    </p>
-                  )}
-                  {podeGerenciar && c.situacao === "agendada" && cancelando !== c.id && (
-                    <div className="hor-cat__acoes">
-                      <Botao variante="secundario" aria-label={TC.campanhas.editar(c.titulo)} onClick={() => setJanela({ campanha: c })}>
-                        Editar
-                      </Botao>
-                      <Botao
-                        variante="secundario"
-                        aria-label={TC.campanhas.cancelar(c.titulo)}
-                        onClick={() => {
-                          setCancelando(c.id);
-                          setMotivo("");
-                          setErroCancelar("");
-                        }}
-                      >
-                        Cancelar
-                      </Botao>
-                    </div>
-                  )}
-                  {podeGerenciar && cancelando === c.id && (
-                    <div className="hor-confirmar" role="group" aria-label={TC.campanhas.cancelarPergunta(c.titulo)} data-testid="cancelar-campanha">
-                      <p>{TC.campanhas.cancelarPergunta(c.titulo)}</p>
-                      <span>{TC.campanhas.cancelarExplicacao}</span>
-                      <Campo
-                        rotulo={TC.campanhas.motivoCampo}
-                        explicacao={TC.campanhas.motivoAjuda}
-                        exemplo={TC.campanhas.motivoExemplo}
-                        value={motivo}
-                        maxLength={120}
-                        autoComplete="off"
-                        autoFocus
-                        onChange={(e) => setMotivo(e.target.value)}
-                      />
-                      <div aria-live="polite">{erroCancelar && <Aviso tipo="perigo">{erroCancelar}</Aviso>}</div>
-                      <div className="cadastros__botoes">
-                        <Botao variante="perigo" onClick={() => void cancelar(c)}>
-                          {TC.campanhas.confirmarCancelar}
-                        </Botao>
-                        <Botao variante="secundario" onClick={() => setCancelando(null)}>
-                          {TC.campanhas.voltar}
-                        </Botao>
-                      </div>
-                    </div>
-                  )}
-                </article>
-              </li>
-            ))}
-          </ul>
+        {campanhas.length > 0 && (
+          <>
+            <BarraDaLista
+              direita={
+                !celular && (
+                  <BotaoColunas
+                    colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
+                    aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
+                  />
+                )
+              }
+            >
+              <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar campanha" exemplo="Buscar, ex.: pontos em dobro" />
+              <ChipDeFiltro rotulo="Para quem" todosTexto="Todos os públicos" opcoes={PUBLICOS.map((p) => ({ valor: p, texto: NOME_DO_PUBLICO[p] }))} valor={publico} aoMudar={setPublico} />
+            </BarraDaLista>
+            <AbasDeVisoes
+              rotulo="Visões das campanhas"
+              controla={ID_DA_LISTA}
+              atual={visao}
+              aoEscolher={(v) => setPrefs({ ...prefs, visao: v as VisaoDeCampanhas })}
+              visoes={VISOES.map((v) => ({ id: v, nome: NOME_DA_VISAO[v], contagem: filtrados.filter((c) => naVisao(c, v)).length }))}
+            />
+          </>
         )}
+        <EstadoDaLista
+          carregando={false}
+          erro=""
+          textoCarregando=""
+          vazio={vazio}
+          acao={
+            filtrando && (
+              <Botao
+                variante="secundario"
+                onClick={() => {
+                  setBusca("");
+                  setPublico("");
+                }}
+              >
+                Limpar a busca e o filtro
+              </Botao>
+            )
+          }
+        >
+          {celular ? (
+            <CartoesDaLista
+              rotulo={TC.campanhas.titulo}
+              id={ID_DA_LISTA}
+              linhas={linhas}
+              chave={(c) => c.id}
+              propsDaLinha={propsDaLinha}
+              cartao={(c) => (
+                <CartaoQueAbre titulo={c.titulo} rotulo={rotuloDe(c)} aoAbrir={() => abrir(c)} lado={<Situacao c={c} />}>
+                  {quando(c)}
+                  <span className="lp-suave">
+                    {NOME_DO_PUBLICO[c.publico]}
+                    {variasUnidades ? `, ${nomeDaUnidade(c.unidadeId)}` : ""}
+                  </span>
+                  <Desfecho c={c} />
+                </CartaoQueAbre>
+              )}
+            />
+          ) : (
+            <div className="lp-lista">
+              <TabelaPadrao
+                rotulo={TC.campanhas.titulo}
+                id={ID_DA_LISTA}
+                colunas={colunas}
+                linhas={linhas}
+                chave={(c) => c.id}
+                ordem={prefs.ordem}
+                aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })}
+                aoAbrir={abrir}
+                linhaAberta={janela?.campanha?.id ?? vendo?.id ?? null}
+                propsDaLinha={propsDaLinha}
+              />
+            </div>
+          )}
+        </EstadoDaLista>
       </section>
       {janela && (
         <JanelaDaCampanha
@@ -177,8 +257,69 @@ export function AbaCampanhas({ painel, podeGerenciar, avisar, recarregar }: Prop
             void recarregar();
             avisar(criada ? TC.campanhas.agendada(c.titulo) : TC.campanhas.salva(c.titulo));
           }}
+          aoCancelada={(c) => {
+            setJanela(null);
+            void recarregar();
+            avisar(TC.campanhas.cancelada(c.titulo));
+          }}
         />
       )}
+      {vendo && <GavetaDaCampanha c={vendo} loja={variasUnidades ? nomeDaUnidade(vendo.unidadeId) : null} aoFechar={() => setVendo(null)} />}
     </>
+  );
+}
+
+function BotaoFechar() {
+  const pedirFechar = usarPedirFechar();
+  return (
+    <Botao variante="secundario" onClick={pedirFechar}>
+      Fechar
+    </Botao>
+  );
+}
+
+/** Campanha enviada ou cancelada (ou, para quem só vê, qualquer uma): só para ler. */
+function GavetaDaCampanha({ c, loja, aoFechar }: { c: Campanha; loja: string | null; aoFechar: () => void }) {
+  return (
+    <JanelaModal
+      titulo={`Campanha ${c.titulo}`}
+      className="lp-gaveta"
+      sujo={false}
+      aoMexer={() => undefined}
+      aoFechar={aoFechar}
+      data-testid="gaveta-da-campanha"
+      tituloVisivel={
+        <>
+          <span className="cad-gaveta__olho">Campanha</span>
+          <span className="cad-gaveta__nome">
+            <span className="cad-gaveta__titulo">{c.titulo}</span>
+            <span className="cad-gaveta__sub">{textoDoEnvio(c.enviarEm)}</span>
+          </span>
+        </>
+      }
+      rodape={<BotaoFechar />}
+    >
+      <Situacao c={c} />
+      <dl className="cad-gaveta__dados">
+        <dt>Texto</dt>
+        <dd>{c.texto}</dd>
+        <dt>Para quem</dt>
+        <dd>{NOME_DO_PUBLICO[c.publico]}</dd>
+        {loja && (
+          <>
+            <dt>Loja</dt>
+            <dd>{loja}</dd>
+          </>
+        )}
+        <dt>Quando sai</dt>
+        <dd>{textoDoEnvio(c.enviarEm)}</dd>
+        <dt>Envio</dt>
+        <dd>
+          <Desfecho c={c} />
+        </dd>
+        <dt>Quem criou</dt>
+        <dd>{c.criadaPor}</dd>
+      </dl>
+    </JanelaModal>
   );
 }

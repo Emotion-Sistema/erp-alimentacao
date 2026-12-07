@@ -7,7 +7,7 @@
  * O servidor confere a permissão e as regras de novo em cada gravação.
  */
 import { useCallback, useEffect, useId, useState } from "react";
-import { Aviso, Selo } from "@erp/interface";
+import { Aviso, SeloDeSituacao } from "@erp/interface";
 import { chamar } from "../chamar";
 import { BotaoExemplos } from "../Campo";
 import { AvisoComDesfazer, type AvisoRapido } from "../cadastros/embalagens/AvisoComDesfazer";
@@ -25,7 +25,7 @@ type Aba = (typeof ABAS)[number];
 
 export type Avisar = (texto: string, extra?: Partial<AvisoRapido>) => void;
 
-export function TelaDoClube({ podeGerenciar }: { podeGerenciar: boolean }) {
+export function TelaDoClube({ podeGerenciar, usuarioId }: { podeGerenciar: boolean; usuarioId: number }) {
   const base = useId();
   const [painel, setPainel] = useState<PainelDoClube | null>(null);
   const [erro, setErro] = useState("");
@@ -50,7 +50,7 @@ export function TelaDoClube({ podeGerenciar }: { podeGerenciar: boolean }) {
     };
   }, [recarregar]);
 
-  const props = { podeGerenciar, avisar, recarregar: () => recarregar() };
+  const props = { podeGerenciar, avisar, recarregar: () => recarregar(), usuarioId };
 
   return (
     <div className="hor-tela clube">
@@ -58,9 +58,13 @@ export function TelaDoClube({ podeGerenciar }: { podeGerenciar: boolean }) {
         <div className="clube__titulo">
           <h1>{TC.pagina.titulo}</h1>
           {painel && (
-            <Selo variante={painel.regras.ligado ? "sucesso" : "neutro"} data-testid="selo-do-clube" aria-label={`${TC.pagina.situacao}: ${painel.regras.ligado ? TC.pagina.ligado : TC.pagina.desligado}`}>
+            <SeloDeSituacao
+              situacao={painel.regras.ligado ? "ok" : "inativo"}
+              data-testid="selo-do-clube"
+              aria-label={`${TC.pagina.situacao}: ${painel.regras.ligado ? TC.pagina.ligado : TC.pagina.desligado}`}
+            >
               {painel.regras.ligado ? TC.pagina.ligado : TC.pagina.desligado}
-            </Selo>
+            </SeloDeSituacao>
           )}
         </div>
         <p className="hor-tela__intro">{TC.pagina.intro}</p>
@@ -116,4 +120,4 @@ export function TelaDoClube({ podeGerenciar }: { podeGerenciar: boolean }) {
   );
 }
 
-export type PropsDaAba = { painel: PainelDoClube; podeGerenciar: boolean; avisar: Avisar; recarregar: () => Promise<void> };
+export type PropsDaAba = { painel: PainelDoClube; podeGerenciar: boolean; avisar: Avisar; recarregar: () => Promise<void>; usuarioId: number };

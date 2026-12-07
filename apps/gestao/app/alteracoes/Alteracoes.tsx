@@ -1,124 +1,223 @@
 "use client";
 
 /**
- * Alterações de pedidos (E13 parte 2; decisões 0011 e 0034): cada item tirado depois de enviado para a
- * cozinha, com quem tirou, quando, o motivo, se voltou ao estoque ou virou perda e o valor. Chips pelo
- * motivo (para separar "lançado errado" de "cliente trocou"), período e busca. Só leitura.
+ * Alterações de pedidos (E13 parte 2; decisões 0011 e 0034) na LISTA PADRÃO (decisão 0042, parte 11b): cada item tirado
+ * depois de enviado para a cozinha, com quem tirou, quando, o motivo, se voltou ao estoque ou virou perda e o valor.
+ * Só leitura (não há gaveta: a linha já mostra tudo o que o servidor manda).
+ * - Visões pelo motivo (Todas, Lançado errado, Cliente trocou, Outro motivo), com a contagem já com a busca e os filtros.
+ * - Chips: Período (7, 30 ou 90 dias; a mesma rota, `?dias=`) e Estoque (voltou ou virou perda). Busca sem acento.
+ * - Colunas guardadas neste aparelho, por pessoa; ordem por coluna. No celular, cartões.
+ * A página confere `auditoria.ver` no servidor e a rota confere de novo.
  */
-import { useEffect, useState } from "react";
-import { Aviso, Selo } from "@erp/interface";
+import { useCallback, useEffect, useState } from "react";
+import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { NOME_DO_MOTIVO, type AlteracaoDePedido, type TipoDeMotivo } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { formatarDataHora } from "../formatar";
+import {
+  AbasDeVisoes,
+  achaNaBusca,
+  BarraDaLista,
+  BotaoColunas,
+  BuscaDaLista,
+  CartaoQueAbre,
+  CartoesDaLista,
+  ChipDeFiltro,
+  EstadoDaLista,
+  NomeQueAbre,
+  ordenarLinhas,
+  TabelaPadrao,
+  TopoDaLista,
+  usarCelular,
+  usarPreferenciaDaLista,
+  validadorDePreferencias,
+  type ColunaDaLista,
+  type PreferenciasDaLista,
+} from "../lista-padrao";
 
-type Filtro = "todos" | TipoDeMotivo;
-const FILTROS: { valor: Filtro; texto: string }[] = [
-  { valor: "todos", texto: "Todas" },
-  { valor: "lancado_errado", texto: "Lançado errado" },
-  { valor: "cliente_trocou", texto: "Cliente trocou" },
-  { valor: "outro", texto: "Outro motivo" },
+const ID_DA_LISTA = "lista-de-alteracoes";
+const VISOES = ["todas", "lancado_errado", "cliente_trocou", "outro"] as const;
+type VisaoDeAlteracoes = (typeof VISOES)[number];
+const NOME_DA_VISAO: Record<VisaoDeAlteracoes, string> = { todas: "Todas", lancado_errado: "Lançado errado", cliente_trocou: "Cliente trocou", outro: "Outro motivo" };
+const PADRAO: PreferenciasDaLista<VisaoDeAlteracoes> = { visao: "todas", escondidas: [], ordem: null };
+const validar = validadorDePreferencias(VISOES, PADRAO);
+const tipoDe = (a: AlteracaoDePedido): TipoDeMotivo => a.motivoTipo ?? "outro";
+const naVisao = (a: AlteracaoDePedido, v: VisaoDeAlteracoes) => v === "todas" || tipoDe(a) === v;
+/** Período: "" é o padrão (7 dias); os outros vão na rota como `?dias=`. */
+const PERIODOS = [
+  { valor: "30", texto: "Últimos 30 dias" },
+  { valor: "90", texto: "Últimos 90 dias" },
 ];
-const PERIODOS = [7, 30, 90] as const;
-const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
-const doFiltro = (a: AlteracaoDePedido, f: Filtro) => f === "todos" || (a.motivoTipo ?? "outro") === f;
 
-export function Alteracoes() {
-  const [dias, setDias] = useState<(typeof PERIODOS)[number]>(7);
+export function Alteracoes({ usuarioId }: { usuarioId: number }) {
+  const [periodo, setPeriodo] = useState("");
+  const dias = Number(periodo || 7);
   const [lista, setLista] = useState<AlteracaoDePedido[] | null>(null);
   const [cortado, setCortado] = useState(false);
   const [erro, setErro] = useState("");
-  const [filtro, setFiltro] = useState<Filtro>("todos");
   const [busca, setBusca] = useState("");
+  const [estoque, setEstoque] = useState("");
+  const [prefs, setPrefs] = usarPreferenciaDaLista(`alteracoes.${usuarioId}`, PADRAO, validar);
+  const celular = usarCelular();
+
+  const carregar = useCallback(async (d: number, vivo: () => boolean = () => true) => {
+    setLista(null);
+    setErro("");
+    const r = await chamar<{ alteracoes: AlteracaoDePedido[]; cortado: boolean }>(`/api/pedidos/alteracoes?dias=${d}`);
+    if (!vivo()) return;
+    if (r.ok && r.dados) {
+      setLista(r.dados.alteracoes);
+      setCortado(r.dados.cortado);
+    } else setErro(r.mensagem);
+  }, []);
 
   useEffect(() => {
     let vivo = true;
-    setLista(null);
-    setErro("");
-    void chamar<{ alteracoes: AlteracaoDePedido[]; cortado: boolean }>(`/api/pedidos/alteracoes?dias=${dias}`).then((r) => {
-      if (!vivo) return;
-      if (r.ok && r.dados) {
-        setLista(r.dados.alteracoes);
-        setCortado(r.dados.cortado);
-      } else setErro(r.mensagem);
-    });
+    void carregar(dias, () => vivo);
     return () => {
       vivo = false;
     };
-  }, [dias]);
+  }, [dias, carregar]);
 
   const todos = lista ?? [];
-  const termo = semAcento(busca.trim());
-  const vistos = todos.filter((a) => doFiltro(a, filtro) && (!termo || semAcento(`${a.produto} ${a.pedido} ${a.por} ${a.motivo}`).includes(termo)));
+  const filtrados = todos.filter(
+    (a) => (!estoque || (estoque === "voltou") === a.materialServe) && achaNaBusca(busca, a.produto, a.pedido, String(a.pedidoId), a.por, a.motivo, NOME_DO_MOTIVO[tipoDe(a)]),
+  );
+  const visao = prefs.visao;
+  const naAba = filtrados.filter((a) => naVisao(a, visao));
   const soma = (l: AlteracaoDePedido[]) => l.reduce((s, a) => s + a.valorCentavos, 0);
-  const perda = soma(vistos.filter((a) => !a.materialServe));
+  const perda = soma(naAba.filter((a) => !a.materialServe));
+
+  const motivo = (a: AlteracaoDePedido) => (
+    <SeloDeSituacao situacao={tipoDe(a) === "lancado_errado" ? "atencao" : "info"}>{NOME_DO_MOTIVO[tipoDe(a)]}</SeloDeSituacao>
+  );
+  const destino = (a: AlteracaoDePedido) => (
+    <SeloDeSituacao situacao={a.materialServe ? "ok" : "urgente"}>{a.materialServe ? "Voltou ao estoque" : "Virou perda"}</SeloDeSituacao>
+  );
+  const valor = (a: AlteracaoDePedido) => <span className="lp-numero">{textoDosCentavos(a.valorCentavos)}</span>;
+  const quem = (a: AlteracaoDePedido) => (
+    <span>
+      {a.por}
+      <span className="lp-nome__detalhe">{formatarDataHora(a.em)}</span>
+    </span>
+  );
+  const nomeDoItem = (a: AlteracaoDePedido) => `${a.quantidade}x ${a.produto}`;
+  const comanda = (a: AlteracaoDePedido) => `${a.pedido} (comanda ${a.pedidoId})`;
+
+  const todasAsColunas: ColunaDaLista<AlteracaoDePedido>[] = [
+    { id: "item", titulo: "Item tirado", fixa: true, celula: (a) => <NomeQueAbre nome={nomeDoItem(a)} rotulo={nomeDoItem(a)} detalhe={comanda(a)} />, ordenar: (a) => a.produto },
+    { id: "motivo", titulo: "Motivo", celula: motivo, ordenar: (a) => NOME_DO_MOTIVO[tipoDe(a)] },
+    { id: "estoque", titulo: "Estoque", celula: destino, ordenar: (a) => (a.materialServe ? 0 : 1) },
+    { id: "valor", titulo: "Valor", alinhar: "fim", celula: valor, ordenar: (a) => a.valorCentavos },
+    { id: "quem", titulo: "Quem tirou e quando", celula: quem, ordenar: (a) => String(a.em) },
+    { id: "explicacao", titulo: "Motivo escrito", celula: (a) => <span className="cad-texto-curto">{a.motivo}</span>, ordenar: (a) => a.motivo },
+  ];
+  const escondidas = new Set(prefs.escondidas);
+  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  // Padrão: as mais recentes primeiro (a ordem do servidor).
+  const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
+  const propsDaLinha = (a: AlteracaoDePedido) => ({ "data-testid": `alteracao-${a.id}` });
+
+  const filtrando = !!(busca.trim() || estoque);
+  const vazio = !lista
+    ? null
+    : todos.length === 0
+      ? `Nenhum item foi tirado depois de enviado nos últimos ${dias} dias.`
+      : linhas.length === 0
+        ? busca.trim()
+          ? `Nada encontrado para "${busca.trim()}".`
+          : filtrando
+            ? "Nenhuma alteração com esses filtros."
+            : "Nenhuma alteração nesta visão."
+        : null;
 
   return (
-    <>
-      <div className="balcao-barra">
-        <div className="balcao-chips" role="group" aria-label="Mostrar pelo motivo">
-          {FILTROS.map((f) => (
-            <button key={f.valor} type="button" className="balcao-chip" aria-pressed={filtro === f.valor} onClick={() => setFiltro(f.valor)}>
-              {f.texto} <em>{todos.filter((a) => doFiltro(a, f.valor)).length}</em>
-            </button>
-          ))}
-        </div>
-        <div className="balcao-acoes">
-          <div className="balcao-chips" role="group" aria-label="Período">
-            {PERIODOS.map((p) => (
-              <button key={p} type="button" className="balcao-chip" aria-pressed={dias === p} onClick={() => setDias(p)}>
-                {p} dias
-              </button>
-            ))}
-          </div>
-          <label className="balcao-busca">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
-            </svg>
-            <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar, ex.: Mesa 5" aria-label="Buscar alteração" />
-          </label>
-        </div>
-      </div>
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+    <div className="hor-tela lp-tela">
+      <TopoDaLista titulo="Alterações de pedidos" intro="Cada item tirado depois de ir para a cozinha: quem tirou, por quê e se voltou ao estoque ou virou perda." />
+      <BarraDaLista
+        direita={
+          !celular && (
+            <BotaoColunas
+              colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
+              aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
+            />
+          )
+        }
+      >
+        <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar alteração" exemplo="Buscar, ex.: Mesa 5" />
+        <ChipDeFiltro rotulo="Período" todosTexto="Últimos 7 dias" opcoes={PERIODOS} valor={periodo} aoMudar={setPeriodo} />
+        <ChipDeFiltro
+          rotulo="Estoque"
+          todosTexto="Voltou ou virou perda"
+          opcoes={[
+            { valor: "voltou", texto: "Voltou ao estoque" },
+            { valor: "perda", texto: "Virou perda" },
+          ]}
+          valor={estoque}
+          aoMudar={setEstoque}
+        />
+      </BarraDaLista>
+      <AbasDeVisoes
+        rotulo="Visões das alterações"
+        controla={ID_DA_LISTA}
+        atual={visao}
+        aoEscolher={(v) => setPrefs({ ...prefs, visao: v as VisaoDeAlteracoes })}
+        visoes={VISOES.map((v) => ({ id: v, nome: NOME_DA_VISAO[v], contagem: filtrados.filter((a) => naVisao(a, v)).length }))}
+      />
       {cortado && <Aviso tipo="atencao">Mostrando só as {todos.length} mais recentes: escolha um período menor para ver todas e somar certo.</Aviso>}
-      {!lista && !erro && <p className="hor-vazio">Carregando as alterações…</p>}
-      {lista &&
-        (vistos.length === 0 ? (
-          <p className="hor-vazio">
-            {todos.length === 0 ? `Nenhum item foi tirado depois de enviado nos últimos ${dias} dias.` : "Nenhuma alteração com esse filtro ou busca."}
-          </p>
+      {lista && linhas.length > 0 && (
+        <p className="hor-tela__intro" data-testid="alteracoes-resumo">
+          {linhas.length === 1 ? "1 alteração" : `${linhas.length} alterações`} nos últimos {dias} dias, {textoDosCentavos(soma(linhas))} em itens tirados
+          {perda ? `; ${textoDosCentavos(perda)} viraram perda` : "; nada virou perda"}.
+        </p>
+      )}
+      <EstadoDaLista
+        carregando={!lista && !erro}
+        erro={erro}
+        textoCarregando="Carregando as alterações…"
+        aoTentarDeNovo={() => void carregar(dias)}
+        vazio={vazio}
+        acao={
+          filtrando && (
+            <Botao
+              variante="secundario"
+              onClick={() => {
+                setBusca("");
+                setEstoque("");
+              }}
+            >
+              Limpar a busca e os filtros
+            </Botao>
+          )
+        }
+      >
+        {celular ? (
+          <CartoesDaLista
+            rotulo="Alterações de pedidos"
+            id={ID_DA_LISTA}
+            linhas={linhas}
+            chave={(a) => a.id}
+            propsDaLinha={propsDaLinha}
+            cartao={(a) => (
+              <CartaoQueAbre titulo={nomeDoItem(a)} rotulo={nomeDoItem(a)} lado={valor(a)}>
+                <span className="lp-suave">{comanda(a)}</span>
+                <span className="cad-selos">
+                  {motivo(a)}
+                  {destino(a)}
+                </span>
+                <span className="lp-suave">
+                  {a.por}, {formatarDataHora(a.em)}. Motivo: {a.motivo}
+                </span>
+              </CartaoQueAbre>
+            )}
+          />
         ) : (
-          <>
-            <p className="hor-tela__intro" data-testid="alteracoes-resumo">
-              {vistos.length === 1 ? "1 alteração" : `${vistos.length} alterações`}, {textoDosCentavos(soma(vistos))} em itens tirados
-              {perda ? `; ${textoDosCentavos(perda)} viraram perda` : "; nada virou perda"}.
-            </p>
-            <div className="balcao-lista">
-              <div className="balcao-lista__cab" aria-hidden="true">
-                <span>Item tirado</span>
-                <span>Motivo</span>
-              </div>
-              <ul className="hor-cats">
-                {vistos.map((a) => (
-                  <li key={a.id} className="hor-cats__item">
-                    <article className="hor-cat" data-testid={`alteracao-${a.id}`}>
-                      <header className="hor-cat__cabeca">
-                        <h3 className="hor-cat__nome">
-                          {a.quantidade}x {a.produto}
-                        </h3>
-                        <Selo variante={a.motivoTipo === "lancado_errado" ? "alerta" : "info"}>{NOME_DO_MOTIVO[a.motivoTipo ?? "outro"]}</Selo>
-                        <Selo variante={a.materialServe ? "sucesso" : "perigo"}>{a.materialServe ? "Voltou ao estoque" : "Virou perda"}</Selo>
-                      </header>
-                      <p className="hor-cat__descricao">
-                        {a.pedido} (comanda {a.pedidoId}). {a.por} em {formatarDataHora(a.em)}. {textoDosCentavos(a.valorCentavos)}. Motivo: {a.motivo}
-                      </p>
-                    </article>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </>
-        ))}
-    </>
+          <div className="lp-lista">
+            <TabelaPadrao rotulo="Alterações de pedidos" id={ID_DA_LISTA} colunas={colunas} linhas={linhas} chave={(a) => a.id} ordem={prefs.ordem} aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })} propsDaLinha={propsDaLinha} />
+          </div>
+        )}
+      </EstadoDaLista>
+    </div>
   );
 }

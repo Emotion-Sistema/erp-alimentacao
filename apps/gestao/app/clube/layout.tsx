@@ -4,6 +4,7 @@ import "../cadastros/ingredientes.css";
 import "../cadastros/horarios/horarios.css";
 import "../cadastros/adicionais/adicionais.css";
 import "../cadastros/embalagens/embalagens.css";
+import "../cadastros/cadastros-lista.css";
 import "./clube.css";
 
 export const metadata = metadadosDoApp("gestao");
