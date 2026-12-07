@@ -163,6 +163,8 @@ test("catálogo: adicionar, desativar e reativar (nada se apaga)", async ({ page
   await expect(linha).toContainText("Desativado");
   await page.goto("/cadastros");
   await page.getByRole("button", { name: `Editar ${FRUTA}`, exact: true }).click();
+  // Gaveta do ingrediente (decisão 0042, parte 11a): os alergênicos ficam na aba deles.
+  await page.getByRole("dialog", { name: `Editar ${FRUTA}` }).getByRole("tab", { name: "Alergênicos" }).click();
   const bloco = page.getByRole("dialog", { name: `Editar ${FRUTA}` }).getByTestId("alergenicos-do-ingrediente");
   await expect(bloco.getByRole("combobox", { name: "Glúten", exact: true })).toBeVisible();
   await expect(bloco.getByRole("combobox", { name: new RegExp(`^${NOVO}`) })).toHaveCount(0);
