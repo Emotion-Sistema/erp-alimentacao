@@ -327,7 +327,8 @@ const esquemaCiencia = z
   .object({
     justificativa: z
       .string({ error: "Escreva a justificativa." })
-      .transform((v) => v.trim())
+      // Quebra de linha (o campo é de várias linhas) vira espaço antes de validar e gravar.
+      .transform((v) => v.replace(/\r\n|\r|\n/g, " ").trim())
       .pipe(
         z
           .string()
@@ -341,13 +342,16 @@ const esquemaCiencia = z
 /**
  * "Dar ciência" num alerta de dinheiro sem ação no sistema (diferença na recontagem de um envelope, na
  * contagem surpresa e os padrões do vigia do caixa; decisão do coordenador, 07/12/2026, hipótese reversível):
- * só quem tem `caixa.conferir`, com justificativa (10 a 500 letras), enquanto o alerta vale. Uma ciência por
+ * só quem tem `caixa.conferir`, com justificativa (10 a 500 letras; quebra de linha vira espaço), enquanto o
+ * alerta vale. `dados` pode ser uma função que lê o corpo da requisição: só é chamada depois da permissão. Uma ciência por
  * alerta, para todos que o recebem; grava quem, quando e o texto, e vai para a auditoria. Não se desfaz.
  * Repetir com o mesmo texto não muda nada.
  */
-export async function darCiencia(db: Banco, ator: Ator | null, avisoId: number, dados: unknown): Promise<void> {
+export async function darCiencia(db: Banco, ator: Ator | null, avisoId: number, dados: unknown | (() => Promise<unknown>)): Promise<void> {
+  // A permissão primeiro (a recusa fica na auditoria uma vez só); o corpo da requisição só é lido depois.
   const quem = await exigir(db, ator, "caixa.conferir", { tipo: "aviso", id: avisoId });
-  const p = esquemaCiencia.safeParse(dados ?? {});
+  const corpo = typeof dados === "function" ? await (dados as () => Promise<unknown>)() : dados;
+  const p = esquemaCiencia.safeParse(corpo ?? {});
   if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
   const justificativa = p.data.justificativa;
   await db.transaction().execute(async (trx) => {

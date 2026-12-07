@@ -347,6 +347,16 @@ describe("matriz pela API: cada cargo x cada rota protegida", () => {
     expect((await r.verCentralDeAlertas(req("/api/avisos/central", "GET", cookie))).status).toBe(200);
   });
 
+  it("Dar ciência sem caixa.conferir: 403 e a recusa registrada uma vez só", async () => {
+    const cookie = await entrarComo("supervisor");
+    const eu = (await (await r.quemSouEu(req("/api/eu", "GET", cookie))).json()) as { id: number };
+    const alvo = "424242";
+    const resposta = await r.darCienciaNoAviso(req(`/api/avisos/${alvo}/ciencia`, "POST", cookie, { justificativa: "Conferi com o operador." }), { id: alvo });
+    expect(resposta.status).toBe(403);
+    const n = await db.selectFrom("auditoria").select((eb) => eb.fn.countAll<string>().as("n")).where("usuario_id", "=", eu.id).where("acao", "=", "caixa.conferir").where("alvo_id", "=", alvo).executeTakeFirstOrThrow();
+    expect(Number(n.n)).toBe(1);
+  });
+
   it("busca geral: todo cargo busca; vinda de outro site, termo vazio ou longo demais é recusado; o caixa não acha pessoas", async () => {
     const cookie = await entrarComo("caixa");
     expect((await r.buscarGeral(req("/api/busca?q=", "GET", cookie))).status).toBe(400);

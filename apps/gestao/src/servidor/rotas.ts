@@ -375,10 +375,8 @@ export const verCentralDeAlertas = seguro(async (req) => {
  * ler o corpo), com justificativa de 10 a 500 letras. Fica na auditoria.
  */
 export const darCienciaNoAviso = seguroComId(async (req, p) => {
-  const id = idDe(p);
-  const a = await ator(req);
-  await exigir(obterBanco(), a, "caixa.conferir", { tipo: "aviso", id });
-  await darCiencia(obterBanco(), a, id, await corpoJsonLimitado(req, 4 * 1024, "Justificativa longa demais."));
+  // O domínio confere a permissão (e registra a recusa uma vez) antes de ler o corpo.
+  await darCiencia(obterBanco(), await ator(req), idDe(p), () => corpoJsonLimitado(req, 4 * 1024, "Justificativa longa demais."));
   return json({ ok: true });
 });
 

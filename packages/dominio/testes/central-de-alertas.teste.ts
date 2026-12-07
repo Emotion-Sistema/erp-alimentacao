@@ -365,6 +365,31 @@ describe("Dar ciência (envelope, contagem surpresa e vigia do caixa)", () => {
     await expect(sql`DELETE FROM aviso_ciencia WHERE aviso_id = ${id}`.execute(db)).rejects.toThrow();
   });
 
+  it("justificativa com quebra de linha: vira espaço antes de validar e de gravar", async () => {
+    const id = await criarAlerta(db, { unidadeId: u, paraCargos: [...PARA], tipo: "caixa.estorno_rapido", texto: "Estorno rápido (teste da quebra de linha)." });
+    await central(gerente, u);
+    // Só quebras de linha e poucas letras: continua curta demais.
+    expect((await erroDe(darCiencia(db, na(gerente, u), Number(id), { justificativa: "abc\n\r\ndef" }))).codigo).toBe("dados_invalidos");
+    await darCiencia(db, na(gerente, u), Number(id), { justificativa: "Conferi a gaveta\ncom o operador\r\ne estava certo." });
+    const r = await sql<{ justificativa: string }>`SELECT justificativa FROM aviso_ciencia WHERE aviso_id = ${id}`.execute(db);
+    expect(r.rows[0]!.justificativa).toBe("Conferi a gaveta com o operador e estava certo.");
+  });
+
+  it("três pessoas com caixa.conferir dão ciência ao mesmo tempo: uma fica, as outras dão conflito, uma linha de auditoria", async () => {
+    const id = await criarAlerta(db, { unidadeId: u, paraCargos: [...PARA], tipo: "caixa.muitos_descontos", texto: "Muitos descontos (teste de concorrência)." });
+    const pessoas = [na(gerente, u), na(socioGerente, u), na(outroGerente, u)];
+    for (const a of pessoas) await centralDeAlertas(db, a);
+    const r = await Promise.allSettled(pessoas.map((a, k) => darCiencia(db, a, Number(id), { justificativa: `Ciência ao mesmo tempo, pessoa ${k + 1}.` })));
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    const recusas = r.filter((x): x is PromiseRejectedResult => x.status === "rejected");
+    expect(recusas).toHaveLength(2);
+    for (const x of recusas) expect(x.reason).toBeInstanceOf(ErroDeRegra);
+    expect(recusas.map((x) => (x.reason as ErroDeRegra).codigo)).toEqual(["conflito", "conflito"]);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso_ciencia WHERE aviso_id = ${id}`.execute(db)).rows[0]!.n).toBe(1);
+    const auditoria = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE acao = 'caixa.conferir' AND alvo_tipo = 'aviso' AND alvo_id = ${id} AND resultado = 'permitido'`.execute(db);
+    expect(auditoria.rows[0]!.n).toBe(1);
+  });
+
   it("sem ciência, vence em 7 dias: \"Venceu sem ciência\", conta em Resolvidos e não aceita mais ciência", async () => {
     const vencido = (
       await sql<{ id: string }>`INSERT INTO aviso (unidade_id, para_cargos, tipo, texto, prioridade, natureza, expira_em, criado_em)
