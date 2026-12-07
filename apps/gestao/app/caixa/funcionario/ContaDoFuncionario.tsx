@@ -3,9 +3,13 @@
 /**
  * Conta do funcionário no caixa (E17 parte 4; RC-13 §3a; decisão 0038): o caixa digita o usuário do
  * funcionário, vê o extrato e o que ele deve e recebe a conta inteira ou em partes. Nunca mais do que deve.
+ *
+ * Layout novo (decisão 0042, parte 12a): a busca num bloco, a conta noutro (o nome, o selo "Deve" ou "Em dia", o extrato
+ * e o receber, com o "Receber" como o forte) e as quitações deste caixa embaixo. Antes de achar a conta, o forte é o
+ * "Ver a conta". Só layout: as mesmas rotas e os mesmos corpos.
  */
 import { useState, type FormEvent } from "react";
-import { Aviso, Botao } from "@erp/interface";
+import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { BANDEIRAS, reais, type ExtratoDoFuncionario } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
@@ -74,14 +78,23 @@ export function ContaDoFuncionario() {
     setVersaoQuitacoes((x) => x + 1);
   }
 
+  const recebendo = !!extrato && extrato.saldoCentavos > 0;
   return (
-    <>
-      <h1>Conta do funcionário</h1>
-      <p className="hor-tela__intro">Veja o que o funcionário deve e receba a conta dele, inteira ou em partes.</p>
+    <div className="cx-tela cx-funcionario">
+      <header className="lp-topo">
+        <div className="lp-topo__texto">
+          <h1>Conta do funcionário</h1>
+          <p className="hor-tela__intro">Veja o que o funcionário deve e receba a conta dele, inteira ou em partes.</p>
+        </div>
+      </header>
       <BotaoExemplos />
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      {ok && <Aviso tipo="sucesso">{ok}</Aviso>}
-      <form className="hor-form" onSubmit={(e) => void buscar(e)}>
+      {ok && (
+        <Aviso tipo="sucesso">
+          <span role="status">{ok}</span>
+        </Aviso>
+      )}
+      <form className="hor-form hor-secao cx-busca-func" onSubmit={(e) => void buscar(e)} aria-label="Procurar a conta">
         <Campo
           rotulo="Usuário do funcionário"
           explicacao="O usuário com que ele entra no sistema."
@@ -92,25 +105,29 @@ export function ContaDoFuncionario() {
           data-testid="login-funcionario"
         />
         <div className="cadastros__botoes">
-          <Botao type="submit" variante="secundario">
+          {/* Um laranja só: com a conta à vista para receber, o forte é o "Receber". */}
+          <Botao type="submit" variante={recebendo ? "secundario" : "primario"}>
             Ver a conta
           </Botao>
         </div>
       </form>
       {extrato && (
-        <section className="hor-secao" aria-labelledby="cf-conta" data-testid="conta-funcionario">
-          <h2 id="cf-conta">
-            {extrato.nome}: deve {reais(extrato.saldoCentavos)}
-          </h2>
+        <section className="hor-secao cx-conta-func" aria-labelledby="cf-conta" data-testid="conta-funcionario">
+          <div className="cx-conta-func__cabeca">
+            <h2 id="cf-conta">
+              {extrato.nome}: deve {reais(extrato.saldoCentavos)}
+            </h2>
+            {extrato.saldoCentavos > 0 ? <SeloDeSituacao situacao="atencao">Deve</SeloDeSituacao> : <SeloDeSituacao situacao="ok">Em dia</SeloDeSituacao>}
+          </div>
           {extrato.lancamentos.length > 0 ? (
             <ExtratoDaConta extrato={extrato} />
           ) : (
             <p className="hor-secao__intro">Os itens de cada compra ficam com o funcionário (Minha conta), o gerente e o financeiro.</p>
           )}
           {extrato.saldoCentavos > 0 && (
-            <form className="hor-form" onSubmit={(e) => void receber(e)}>
+            <form className="hor-form cx-parte" onSubmit={(e) => void receber(e)}>
               <h3>Receber</h3>
-              <div className="balcao-chips" role="group" aria-label="Forma de pagamento">
+              <div className="balcao-chips cx-formas" role="group" aria-label="Forma de pagamento">
                 {FORMAS.map(([f, t]) => (
                   <button key={f} type="button" className="balcao-chip" aria-pressed={forma === f} onClick={() => setForma(f)}>
                     {t}
@@ -144,6 +161,6 @@ export function ContaDoFuncionario() {
         </section>
       )}
       <QuitacoesDoCaixa versao={versaoQuitacoes} />
-    </>
+    </div>
   );
 }
