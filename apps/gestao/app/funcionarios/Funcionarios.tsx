@@ -1,10 +1,46 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState } from "react";
-import { Aviso, Botao, Celula, Etiqueta, Icone, Selo, Tabela } from "@erp/interface";
-import { BotaoExemplos, Campo, Selecao } from "../Campo";
+/**
+ * Tela "Funcionários" na LISTA PADRÃO (decisão 0042, parte 9; imagens aprovadas `funcionarios-v1` e `cargos-v1` em
+ * cerebro/frentes/layout-gestao/). Duas abas:
+ * - **Funcionários:** visões Todos, Ativos e Desligados (com contagem), busca por nome ou usuário, chip Cargo,
+ *   Colunas e ordem. Colunas: a pessoa (iniciais, nome e usuário), cargos em pílula, situação (com a palavra), último
+ *   acesso e, escondidas no começo, o código da cozinha e o segundo fator. A linha abre a gaveta da pessoa (abas Dados,
+ *   Cargos e Acesso). No celular, cartões, a folha de baixo e o "+" flutuante.
+ * - **Cargos:** a tabela "Pode / Não pode" da matriz real (`TabelaDosCargos.tsx`), só para leitura.
+ *
+ * Nada mudou nas regras: as mesmas rotas de antes (`/api/usuarios...`), a mesma permissão (`usuarios.ver` para ver,
+ * `usuarios.gerenciar` para mexer, `codigos.desbloquear` para desbloquear) e o servidor confere tudo de novo.
+ * `cargosQueDa` (o QUEM_ATRIBUI do cargo ativo) só esconde o que o servidor recusaria.
+ */
+import { useCallback, useEffect, useId, useState } from "react";
+import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
+import type { TabelaDeCargos } from "@erp/dominio/tabela-de-cargos";
+import { Campo, AjudaRecolhida, Selecao } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamar } from "../chamar";
+import { Abas } from "../estoque/Abas";
+import {
+  AbasDaGaveta,
+  AbasDeVisoes,
+  BarraDaLista,
+  BotaoColunas,
+  BotaoFlutuante,
+  BuscaDaLista,
+  CartoesDaLista,
+  ChipDeFiltro,
+  EstadoDaLista,
+  ordenarLinhas,
+  PainelDaAba,
+  Paginacao,
+  TabelaPadrao,
+  TopoDaLista,
+  usarCelular,
+  usarPreferenciaDaLista,
+  type ColunaDaLista,
+  type Ordem,
+} from "../lista-padrao";
+import { TabelaDosCargos } from "./TabelaDosCargos";
 
 type Usuario = {
   id: number;
@@ -15,305 +51,651 @@ type Usuario = {
   codigoDefinido: boolean;
   codigoBloqueado: boolean;
   segundoFatorConfigurado: boolean;
+  ultimoAcesso: string | null;
 };
 type Opcao = { valor: string; texto: string };
 type Mensagem = { tipo: "sucesso" | "perigo"; texto: string } | null;
-type Filtro = "todos" | "ativos" | "desligados";
+type AbaDaTela = "funcionarios" | "cargos";
 
-// Busca sem acento e sem maiúscula ("joao" acha "João").
-const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+const VISOES = ["todos", "ativos", "desligados"] as const;
+type VisaoDeFuncionarios = (typeof VISOES)[number];
+const NOME_DA_VISAO: Record<VisaoDeFuncionarios, string> = { todos: "Todos", ativos: "Ativos", desligados: "Desligados" };
+const naVisao = (u: Usuario, v: VisaoDeFuncionarios) => v === "todos" || (v === "ativos" ? u.ativo : !u.ativo);
+
+const POR_PAGINA = 50;
+const ID_DA_LISTA = "lista-de-funcionarios";
 
 type Props = {
+  usuarioId: number;
+  abaInicial: AbaDaTela;
   cargos: Opcao[];
+  cargosQueDa: string[];
   cargosComSegundoFator: string[];
   verSegundoFator: boolean;
   podeGerenciar: boolean;
   podeDesbloquear: boolean;
+  tabela: TabelaDeCargos;
 };
 
-export function Funcionarios(props: Props) {
-  const { cargos, podeGerenciar, verSegundoFator } = props;
-  const [lista, setLista] = useState<Usuario[] | null>(null);
-  const [mensagem, setMensagem] = useState<Mensagem>(null);
-  const [filtro, setFiltro] = useState<Filtro>("todos");
-  const [busca, setBusca] = useState("");
-  const [novo, setNovo] = useState(false);
-  const nomeDoCargo = (c: string) => cargos.find((x) => x.valor === c)?.texto ?? c;
+/** O que fica guardado neste aparelho, por pessoa. */
+type Preferencias = { visao: VisaoDeFuncionarios; escondidas: string[]; ordem: Ordem };
+const PADRAO: Preferencias = { visao: "todos", escondidas: ["codigo", "segundoFator"], ordem: null };
+function validarPreferencias(v: unknown): Preferencias | null {
+  if (!v || typeof v !== "object") return null;
+  const x = v as Partial<Preferencias>;
+  const visao = VISOES.includes(x.visao as VisaoDeFuncionarios) ? (x.visao as VisaoDeFuncionarios) : "todos";
+  const escondidas = Array.isArray(x.escondidas) ? x.escondidas.filter((c): c is string => typeof c === "string").slice(0, 20) : PADRAO.escondidas;
+  const o = x.ordem as Ordem;
+  const ordem = o && typeof o.coluna === "string" && (o.sentido === "asc" || o.sentido === "desc") ? { coluna: o.coluna, sentido: o.sentido } : null;
+  return { visao, escondidas, ordem };
+}
 
-  const carregar = useCallback(async () => {
-    const r = await chamar<Usuario[]>("/api/usuarios");
-    if (r.ok && r.dados) setLista(r.dados);
-    else setMensagem({ tipo: "perigo", texto: r.mensagem });
-  }, []);
-  useEffect(() => {
-    void carregar();
-  }, [carregar]);
+// Busca sem acento e sem maiúscula ("joao" acha "João").
+const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 
-  /** Faz uma ação, mostra o resultado (ou a recusa do servidor) e recarrega a lista. */
-  async function agir(url: string, metodo: string, corpo: unknown, sucesso: string): Promise<boolean> {
-    setMensagem(null);
-    const r = await chamar(url, metodo, corpo);
-    setMensagem(r.ok ? { tipo: "sucesso", texto: sucesso } : { tipo: "perigo", texto: r.mensagem });
-    if (r.ok) await carregar();
-    return r.ok;
-  }
+// ---------------------------------------------------------------- último acesso (no fuso da loja)
 
-  const termo = semAcento(busca.trim());
-  const visiveis = (lista ?? []).filter(
-    (u) =>
-      (filtro === "todos" || (filtro === "ativos" ? u.ativo : !u.ativo)) &&
-      (!termo || semAcento(`${u.nome} ${u.login}`).includes(termo)),
-  );
-  const quantos = (f: Filtro) => (lista ?? []).filter((u) => f === "todos" || (f === "ativos" ? u.ativo : !u.ativo)).length;
-  const chips: { valor: Filtro; texto: string }[] = [
-    { valor: "todos", texto: "Todos" },
-    { valor: "ativos", texto: "Ativos" },
-    { valor: "desligados", texto: "Desligados" },
-  ];
+const FUSO = "America/Sao_Paulo";
+const formatoDia = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: FUSO });
+const formatoHora = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: FUSO });
+/** "Hoje", "Ontem" ou "04/12/2026", e a hora "13h42". */
+function partesDoAcesso(v: string): { dia: string; hora: string } {
+  const d = new Date(v);
+  const dia = formatoDia.format(d);
+  const hoje = formatoDia.format(new Date());
+  const ontem = formatoDia.format(new Date(Date.now() - 24 * 60 * 60 * 1000));
+  return { dia: dia === hoje ? "Hoje" : dia === ontem ? "Ontem" : dia, hora: formatoHora.format(d).replace(":", "h") };
+}
+const textoDoAcesso = (v: string | null) => {
+  if (!v) return "Nunca entrou";
+  const p = partesDoAcesso(v);
+  return `${p.dia}, às ${p.hora}`;
+};
 
+/** Iniciais do nome (sem foto no cadastro): "Luciana Rocha" vira "LR". */
+function iniciais(nome: string): string {
+  const partes = nome.trim().split(/\s+/).filter(Boolean);
+  const primeira = partes[0]?.charAt(0) ?? "";
+  const ultima = partes.length > 1 ? partes[partes.length - 1]!.charAt(0) : "";
+  return (primeira + ultima).toUpperCase();
+}
+
+function Iniciais({ nome, grande }: { nome: string; grande?: boolean }) {
+  // Decorativa: o nome está logo ao lado.
   return (
-    <>
-      <h1>Funcionários</h1>
-      <p className="hor-tela__intro">Quem usa o sistema, com o cargo de cada um, o código da cozinha e a situação.</p>
-      <BotaoExemplos />
-      <div className="balcao-barra">
-        <div className="balcao-chips" role="group" aria-label="Mostrar">
-          {chips.map((c) => (
-            <button key={c.valor} type="button" className="balcao-chip" aria-pressed={filtro === c.valor} onClick={() => setFiltro(c.valor)}>
-              {c.texto} {lista && <em>{quantos(c.valor)}</em>}
-            </button>
-          ))}
-        </div>
-        <div className="balcao-acoes">
-          <label className="balcao-busca">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
-            </svg>
-            <input
-              type="search"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar pessoa (ex.: Maria)"
-              aria-label="Buscar funcionário pelo nome ou usuário"
-            />
-          </label>
-          {podeGerenciar && (
-            <Botao onClick={() => setNovo(true)}>
-              <Icone nome="mais" />
-              Novo funcionário
-            </Botao>
-          )}
-        </div>
-      </div>
-      <div aria-live="polite">{mensagem && <Aviso tipo={mensagem.tipo}>{mensagem.texto}</Aviso>}</div>
-      {novo && <NovoFuncionario cargos={cargos} agir={agir} aoFechar={() => setNovo(false)} />}
-      {!lista ? (
-        <p>Carregando...</p>
-      ) : visiveis.length === 0 ? (
-        <p className="hor-vazio" data-testid="nada-na-busca">
-          Ninguém aparece com esse filtro ou busca. Toque em Todos ou apague a busca.
-        </p>
-      ) : (
-        <div className="balcao-lista">
-        <Tabela aria-label="Funcionários">
-          <thead>
-            <tr>
-              <th>Nome</th>
-              <th>Usuário</th>
-              <th>Cargos</th>
-              <th>Situação</th>
-              <th>Código</th>
-              {verSegundoFator && <th>Segundo fator</th>}
-              {(podeGerenciar || props.podeDesbloquear) && <th>Ações</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {visiveis.map((u) => (
-              <tr key={u.id} data-testid={`linha-${u.login}`}>
-                <Celula rotulo="Nome">{u.nome}</Celula>
-                <Celula rotulo="Usuário">{u.login}</Celula>
-                <Celula rotulo="Cargos">
-                  {u.cargos.length === 0 ? (
-                    <span className="erp-vazio">Nenhum cargo</span>
-                  ) : (
-                    <span className="erp-chips">
-                      {u.cargos.map((c) => (
-                        <Fragment key={c}>
-                          <Selo variante="info">{nomeDoCargo(c)}</Selo>{" "}
-                        </Fragment>
-                      ))}
-                    </span>
-                  )}
-                </Celula>
-                <Celula rotulo="Situação">
-                  <Etiqueta tipo={u.ativo ? "sucesso" : "neutro"}>{u.ativo ? "Ativo" : "Desligado"}</Etiqueta>
-                </Celula>
-                <Celula rotulo="Código">
-                  {u.codigoBloqueado ? (
-                    <Etiqueta tipo="perigo">Bloqueado</Etiqueta>
-                  ) : u.codigoDefinido ? (
-                    <Etiqueta tipo="sucesso">Definido</Etiqueta>
-                  ) : (
-                    <Etiqueta>Não definido</Etiqueta>
-                  )}
-                </Celula>
-                {verSegundoFator && (
-                  <Celula rotulo="Segundo fator">
-                    {u.cargos.some((c) => props.cargosComSegundoFator.includes(c)) ? (
-                      u.segundoFatorConfigurado ? (
-                        <Etiqueta tipo="sucesso">Configurado</Etiqueta>
-                      ) : (
-                        <Etiqueta tipo="atencao">Não configurado</Etiqueta>
-                      )
-                    ) : (
-                      "Não se aplica"
-                    )}
-                  </Celula>
-                )}
-                {(podeGerenciar || props.podeDesbloquear) && (
-                  <Celula rotulo="Ações">
-                    {u.ativo && <Acoes usuario={u} nomeDoCargo={nomeDoCargo} agir={agir} {...props} />}
-                  </Celula>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </Tabela>
-        </div>
-      )}
-    </>
+    <span className={grande ? "fun-iniciais fun-iniciais--grande" : "fun-iniciais"} aria-hidden="true">
+      {iniciais(nome)}
+    </span>
   );
 }
 
-type Agir = (url: string, metodo: string, corpo: unknown, sucesso: string) => Promise<boolean>;
-
-function NovoFuncionario({ cargos, agir, aoFechar }: { cargos: Opcao[]; agir: Agir; aoFechar: () => void }) {
-  const [sujo, setSujo] = useState(false);
+function Situacao({ u }: { u: Usuario }) {
   return (
-    <JanelaModal titulo="Novo funcionário" sujo={sujo} aoMexer={() => setSujo(true)} aoFechar={aoFechar} data-testid="janela-funcionario">
-      <FormularioNovo cargos={cargos} agir={agir} aoFechar={aoFechar} />
+    <span className="fun-situacao" data-testid="situacao-da-pessoa">
+      <SeloDeSituacao situacao={u.ativo ? "ok" : "inativo"}>{u.ativo ? "Ativo" : "Desligado"}</SeloDeSituacao>
+      {u.ativo && u.codigoBloqueado && <SeloDeSituacao situacao="urgente">Código bloqueado</SeloDeSituacao>}
+    </span>
+  );
+}
+
+function SeloDoCodigo({ u }: { u: Usuario }) {
+  return u.codigoBloqueado ? (
+    <SeloDeSituacao situacao="urgente">Bloqueado</SeloDeSituacao>
+  ) : u.codigoDefinido ? (
+    <SeloDeSituacao situacao="ok">Definido</SeloDeSituacao>
+  ) : (
+    <SeloDeSituacao situacao="inativo">Não definido</SeloDeSituacao>
+  );
+}
+
+export function Funcionarios(props: Props) {
+  const { cargos, podeGerenciar, verSegundoFator, usuarioId } = props;
+  const [aba, setAba] = useState<AbaDaTela>(props.abaInicial);
+  const [lista, setLista] = useState<Usuario[] | null>(null);
+  const [erro, setErro] = useState("");
+  const [mensagem, setMensagem] = useState<Mensagem>(null);
+  const [busca, setBusca] = useState("");
+  const [cargo, setCargo] = useState("");
+  const [pagina, setPagina] = useState(1);
+  // Gaveta: "novo" (cadastro) ou o id da pessoa aberta.
+  const [gaveta, setGaveta] = useState<"novo" | number | null>(null);
+  const [prefs, setPrefs] = usarPreferenciaDaLista<Preferencias>(`funcionarios.${usuarioId}`, PADRAO, validarPreferencias);
+  const celular = usarCelular();
+  const nomeDoCargo = useCallback((c: string) => cargos.find((x) => x.valor === c)?.texto ?? c, [cargos]);
+
+  const carregar = useCallback(async (vivo: () => boolean = () => true) => {
+    const r = await chamar<Usuario[]>("/api/usuarios");
+    if (!vivo()) return;
+    if (r.ok && r.dados) {
+      setLista(r.dados);
+      setErro("");
+    } else setErro(r.mensagem);
+  }, []);
+  useEffect(() => {
+    let vivo = true;
+    void carregar(() => vivo);
+    return () => {
+      vivo = false;
+    };
+  }, [carregar]);
+
+  /** Troca de aba e deixa o endereço com ela (?aba=cargos), para o link abrir no mesmo lugar. */
+  function trocarAba(a: AbaDaTela) {
+    setAba(a);
+    try {
+      const url = new URL(window.location.href);
+      if (a === "cargos") url.searchParams.set("aba", "cargos");
+      else url.searchParams.delete("aba");
+      window.history.replaceState(null, "", url);
+    } catch {
+      /* sem history: só não lembra no endereço */
+    }
+  }
+
+  /** Faz uma ação na API e recarrega a lista. Devolve a mensagem para quem chamou mostrar (página ou gaveta). */
+  const agir: Agir = async (url, metodo, corpo, sucesso) => {
+    const r = await chamar(url, metodo, corpo);
+    if (r.ok) await carregar();
+    return r.ok ? { tipo: "sucesso", texto: sucesso } : { tipo: "perigo", texto: r.mensagem };
+  };
+
+  // ---------------------------------------------------------------- filtros, visão, ordem e página
+  const todos = lista ?? [];
+  const visao = prefs.visao;
+  const termo = semAcento(busca.trim());
+  const filtrados = todos.filter((u) => (!cargo || u.cargos.includes(cargo)) && (!termo || semAcento(`${u.nome} ${u.login}`).includes(termo)));
+  const naAba = filtrados.filter((u) => naVisao(u, visao));
+  const chaveDoFiltro = `${visao}|${cargo}|${termo}`;
+  const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
+  if (filtroAnterior !== chaveDoFiltro) {
+    setFiltroAnterior(chaveDoFiltro);
+    setPagina(1);
+  }
+
+  const abrir = (u: Usuario) => setGaveta(u.id);
+  const cargosDe = (u: Usuario) =>
+    u.cargos.length === 0 ? (
+      <span className="fun-suave">Nenhum cargo</span>
+    ) : (
+      <span className="fun-cargos-pilulas" data-testid="cargos-da-pessoa">
+        {u.cargos.map((c) => (
+          <span key={c} className="fun-cargo">
+            {nomeDoCargo(c)}
+          </span>
+        ))}
+      </span>
+    );
+  const acessoDe = (u: Usuario) => {
+    if (!u.ultimoAcesso) return <span className="fun-suave">Nunca entrou</span>;
+    const p = partesDoAcesso(u.ultimoAcesso);
+    return (
+      <span className="fun-acesso" data-testid="ultimo-acesso">
+        <span>{p.dia}</span>
+        <span className="fun-suave">{p.hora}</span>
+      </span>
+    );
+  };
+  const segundoFatorDe = (u: Usuario) =>
+    u.cargos.some((c) => props.cargosComSegundoFator.includes(c)) ? (
+      u.segundoFatorConfigurado ? (
+        <SeloDeSituacao situacao="ok">Configurado</SeloDeSituacao>
+      ) : (
+        <SeloDeSituacao situacao="atencao">Não configurado</SeloDeSituacao>
+      )
+    ) : (
+      <span className="fun-suave">Não se aplica</span>
+    );
+
+  const todasAsColunas: ColunaDaLista<Usuario>[] = [
+    {
+      id: "pessoa",
+      titulo: "Funcionário",
+      fixa: true,
+      celula: (u) => (
+        <span className="fun-pessoa">
+          <Iniciais nome={u.nome} />
+          <span className="fun-pessoa__texto">
+            <button type="button" className="fun-pessoa__nome" aria-label={`Abrir ${u.nome}`} onClick={() => abrir(u)}>
+              {u.nome}
+            </button>
+            <span className="fun-suave">{u.login}</span>
+          </span>
+        </span>
+      ),
+      ordenar: (u) => u.nome,
+    },
+    { id: "cargos", titulo: "Cargos", celula: cargosDe, ordenar: (u) => u.cargos.map(nomeDoCargo).join(" ") || null },
+    { id: "situacao", titulo: "Situação", celula: (u) => <Situacao u={u} />, ordenar: (u) => (u.ativo ? (u.codigoBloqueado ? 1 : 0) : 2) },
+    { id: "acesso", titulo: "Último acesso", celula: acessoDe, ordenar: (u) => (u.ultimoAcesso ? -new Date(u.ultimoAcesso).getTime() : null) },
+    { id: "codigo", titulo: "Código da cozinha", escondidaPorPadrao: true, celula: (u) => <SeloDoCodigo u={u} />, ordenar: (u) => (u.codigoBloqueado ? 0 : u.codigoDefinido ? 1 : 2) },
+    ...(verSegundoFator
+      ? ([{ id: "segundoFator", titulo: "Segundo fator", escondidaPorPadrao: true, celula: segundoFatorDe }] satisfies ColunaDaLista<Usuario>[])
+      : []),
+  ];
+  const escondidas = new Set(prefs.escondidas);
+  const colunas = todasAsColunas.filter((c) => c.fixa || !escondidas.has(c.id));
+  const ordenadas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
+  const paginas = Math.max(1, Math.ceil(ordenadas.length / POR_PAGINA));
+  const paginaValida = Math.min(pagina, paginas);
+  const daPagina = celular ? ordenadas : ordenadas.slice((paginaValida - 1) * POR_PAGINA, paginaValida * POR_PAGINA);
+  const propsDaLinha = (u: Usuario) => ({ "data-testid": `linha-${u.login}`, className: u.ativo ? undefined : "fun-linha--desligada" });
+
+  const opcoesDeCargo = cargos.filter((c) => todos.some((u) => u.cargos.includes(c.valor)));
+  const filtrando = !!(cargo || termo);
+  const vazio = !lista
+    ? null
+    : todos.length === 0
+      ? "Ninguém cadastrado ainda."
+      : ordenadas.length === 0
+        ? termo
+          ? `Ninguém com "${busca.trim()}" nesta visão. Apague a busca ou escolha Todos.`
+          : "Ninguém aparece com esse filtro. Toque em Todos ou tire o filtro."
+        : null;
+  const aberta = typeof gaveta === "number" ? todos.find((u) => u.id === gaveta) : undefined;
+  const abrirNovo = () => {
+    setMensagem(null);
+    setGaveta("novo");
+  };
+
+  return (
+    <div className="hor-tela lp-tela fun-tela">
+      <TopoDaLista
+        titulo="Funcionários"
+        intro="Quem usa o sistema, os cargos de cada um e o que cada cargo pode fazer."
+        acoes={
+          aba === "funcionarios" &&
+          podeGerenciar && (
+            // Um laranja só: com a gaveta aberta, o forte é o dela.
+            <Botao variante={gaveta ? "secundario" : "primario"} onClick={abrirNovo}>
+              <Icone nome="mais" />
+              Novo funcionário
+            </Botao>
+          )
+        }
+      />
+      <Abas
+        rotulo="Partes da tela Funcionários"
+        abas={[
+          { valor: "funcionarios", texto: "Funcionários" },
+          { valor: "cargos", texto: "Cargos" },
+        ]}
+        atual={aba}
+        aoTrocar={trocarAba}
+      >
+        {aba === "cargos" ? (
+          <TabelaDosCargos tabela={props.tabela} usuarioId={usuarioId} />
+        ) : (
+          <div className="lp-tela">
+            {lista && todos.length > 0 && (
+              <>
+                <BarraDaLista
+                  direita={
+                    !celular && (
+                      <BotaoColunas
+                        colunas={todasAsColunas.map((c) => ({ id: c.id, titulo: c.titulo, visivel: c.fixa || !escondidas.has(c.id), fixa: c.fixa }))}
+                        aoMudar={(id, visivel) => setPrefs({ ...prefs, escondidas: visivel ? prefs.escondidas.filter((x) => x !== id) : [...prefs.escondidas, id] })}
+                      />
+                    )
+                  }
+                >
+                  <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar funcionário pelo nome ou usuário" exemplo="Buscar por nome ou usuário (ex.: Maria)" />
+                  <ChipDeFiltro rotulo="Cargo" todosTexto="Todos os cargos" opcoes={opcoesDeCargo} valor={cargo} aoMudar={setCargo} />
+                </BarraDaLista>
+                <AbasDeVisoes
+                  rotulo="Visões dos funcionários"
+                  controla={ID_DA_LISTA}
+                  atual={visao}
+                  aoEscolher={(v) => setPrefs({ ...prefs, visao: v as VisaoDeFuncionarios })}
+                  visoes={VISOES.map((v) => ({ id: v, nome: NOME_DA_VISAO[v], contagem: filtrados.filter((u) => naVisao(u, v)).length }))}
+                />
+              </>
+            )}
+            <div aria-live="polite">{mensagem && !gaveta && <Aviso tipo={mensagem.tipo}>{mensagem.texto}</Aviso>}</div>
+            <EstadoDaLista
+              carregando={!lista && !erro}
+              erro={erro}
+              textoCarregando="Carregando os funcionários..."
+              aoTentarDeNovo={() => void carregar()}
+              vazio={vazio}
+              acao={
+                filtrando && (
+                  <Botao
+                    variante="secundario"
+                    onClick={() => {
+                      setBusca("");
+                      setCargo("");
+                    }}
+                  >
+                    Limpar a busca e o filtro
+                  </Botao>
+                )
+              }
+            >
+              {celular ? (
+                <CartoesDaLista
+                  rotulo="Funcionários"
+                  id={ID_DA_LISTA}
+                  linhas={daPagina}
+                  chave={(u) => u.id}
+                  propsDaLinha={propsDaLinha}
+                  cartao={(u) => (
+                    <button type="button" className="fun-cartao" aria-label={`Abrir ${u.nome}`} onClick={() => abrir(u)}>
+                      <Iniciais nome={u.nome} grande />
+                      <span className="fun-cartao__texto">
+                        <strong className="fun-cartao__nome">{u.nome}</strong>
+                        {cargosDe(u)}
+                        <span className="fun-cartao__linha">
+                          <Situacao u={u} />
+                          <span className="fun-suave">{textoDoAcesso(u.ultimoAcesso)}</span>
+                        </span>
+                      </span>
+                    </button>
+                  )}
+                />
+              ) : (
+                <div className="lp-lista">
+                  <TabelaPadrao
+                    rotulo="Funcionários"
+                    id={ID_DA_LISTA}
+                    colunas={colunas}
+                    linhas={daPagina}
+                    chave={(u) => u.id}
+                    ordem={prefs.ordem}
+                    aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })}
+                    aoAbrir={abrir}
+                    linhaAberta={typeof gaveta === "number" ? gaveta : null}
+                    propsDaLinha={propsDaLinha}
+                  />
+                  <Paginacao pagina={paginaValida} total={ordenadas.length} porPagina={POR_PAGINA} nome={["funcionário", "funcionários"]} aoMudar={setPagina} />
+                </div>
+              )}
+            </EstadoDaLista>
+            {celular && podeGerenciar && !gaveta && <BotaoFlutuante rotulo="Novo funcionário" aoClicar={abrirNovo} />}
+          </div>
+        )}
+      </Abas>
+      {gaveta === "novo" && (
+        <NovoFuncionario
+          cargos={cargos.filter((c) => props.cargosQueDa.includes(c.valor))}
+          agir={agir}
+          aoFechar={() => setGaveta(null)}
+          aoCriar={(texto) => {
+            setGaveta(null);
+            setMensagem({ tipo: "sucesso", texto });
+          }}
+        />
+      )}
+      {aberta && <GavetaDaPessoa key={aberta.id} u={aberta} nomeDoCargo={nomeDoCargo} agir={agir} aoFechar={() => setGaveta(null)} {...props} />}
+    </div>
+  );
+}
+
+type Agir = (url: string, metodo: string, corpo: unknown, sucesso: string) => Promise<NonNullable<Mensagem>>;
+
+// ---------------------------------------------------------------- novo funcionário (gaveta)
+
+function NovoFuncionario({ cargos, agir, aoFechar, aoCriar }: { cargos: Opcao[]; agir: Agir; aoFechar: () => void; aoCriar: (texto: string) => void }) {
+  const [sujo, setSujo] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState("");
+  const idDoForm = useId();
+  async function enviar(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const d = new FormData(e.currentTarget);
+    setEnviando(true);
+    setErro("");
+    const r = await agir("/api/usuarios", "POST", { nome: d.get("nome"), login: d.get("login"), senha: d.get("senha"), cargo: d.get("cargo") }, "Funcionário criado.");
+    setEnviando(false);
+    if (r.tipo === "sucesso") aoCriar(r.texto);
+    else setErro(r.texto);
+  }
+  return (
+    <JanelaModal
+      titulo="Novo funcionário"
+      className="lp-gaveta"
+      tituloVisivel={
+        <>
+          <span className="fun-gaveta__olho">Cadastro</span>
+          <span className="fun-gaveta__titulo">Novo funcionário</span>
+        </>
+      }
+      rodape={
+        <>
+          <div className="lp-gaveta-erro" aria-live="polite">
+            {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+          </div>
+          <BotaoCancelar />
+          <Botao type="submit" form={idDoForm} disabled={enviando}>
+            <Icone nome="ok" />
+            Criar funcionário
+          </Botao>
+        </>
+      }
+      sujo={sujo}
+      aoMexer={() => setSujo(true)}
+      aoFechar={aoFechar}
+      data-testid="janela-funcionario"
+    >
+      <AjudaRecolhida>
+        <form id={idDoForm} className="hor-form" onSubmit={(e) => void enviar(e)} noValidate>
+          <Campo rotulo="Nome" explicacao="Nome da pessoa como vai aparecer nas telas e nos registros." exemplo="Maria Silva (nome inventado)." name="nome" autoComplete="off" required />
+          <Campo
+            rotulo="Usuário (para entrar)"
+            explicacao="O nome que a pessoa digita para entrar. Sem espaços e sem letra maiúscula. Cada pessoa tem o seu."
+            exemplo="maria.silva"
+            name="login"
+            autoComplete="off"
+            autoCapitalize="none"
+            required
+          />
+          <Campo
+            rotulo="Senha inicial"
+            explicacao="Senha para o primeiro acesso. Entregue em mãos, sem escrever em mensagem."
+            exemplo="Use letras e números misturados, com pelo menos 10 caracteres, como cafe-Quente-482."
+            name="senha"
+            type="password"
+            autoComplete="new-password"
+            required
+          />
+          <Selecao
+            rotulo="Cargo"
+            explicacao="O cargo define o que a pessoa pode ver e fazer no sistema (veja a aba Cargos). Aparecem só os cargos que o seu cargo pode dar."
+            exemplo="Atendente para quem serve as mesas. Caixa para quem recebe os pagamentos."
+            name="cargo"
+            defaultValue={cargos.some((c) => c.valor === "atendente") ? "atendente" : cargos[0]?.valor}
+            opcoes={cargos}
+          />
+        </form>
+      </AjudaRecolhida>
     </JanelaModal>
   );
 }
 
-function FormularioNovo({ cargos, agir, aoFechar }: { cargos: Opcao[]; agir: Agir; aoFechar: () => void }) {
+function BotaoCancelar({ texto = "Cancelar" }: { texto?: string }) {
   const pedirFechar = usarPedirFechar();
-  const [enviando, setEnviando] = useState(false);
-  async function enviar(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const d = new FormData(form);
-    setEnviando(true);
-    const ok = await agir(
-      "/api/usuarios",
-      "POST",
-      { nome: d.get("nome"), login: d.get("login"), senha: d.get("senha"), cargo: d.get("cargo") },
-      "Funcionário criado.",
-    );
-    setEnviando(false);
-    if (ok) aoFechar();
-  }
   return (
-    <>
-      <form onSubmit={enviar} noValidate>
-        <Campo
-          rotulo="Nome"
-          explicacao="Nome da pessoa como vai aparecer nas telas e nos registros."
-          exemplo="Maria Silva (nome inventado)."
-          name="nome"
-          autoComplete="off"
-          required
-        />
-        <Campo
-          rotulo="Usuário (para entrar)"
-          explicacao="O nome que a pessoa digita para entrar. Sem espaços e sem letra maiúscula. Cada pessoa tem o seu."
-          exemplo="maria.silva"
-          name="login"
-          autoComplete="off"
-          autoCapitalize="none"
-          required
-        />
-        <Campo
-          rotulo="Senha inicial"
-          explicacao="Senha para o primeiro acesso. Entregue em mãos, sem escrever em mensagem."
-          exemplo="Use letras e números misturados, com pelo menos 10 caracteres, como cafe-Quente-482."
-          name="senha"
-          type="password"
-          autoComplete="new-password"
-          required
-        />
-        <Selecao
-          rotulo="Cargo"
-          explicacao="O cargo define o que a pessoa pode ver e fazer no sistema."
-          exemplo="Atendente para quem serve as mesas. Caixa para quem recebe os pagamentos."
-          name="cargo"
-          defaultValue="atendente"
-          opcoes={cargos}
-        />
-        <div className="cadastros__botoes">
-          <Botao variante="secundario" onClick={pedirFechar}>
-            Cancelar
-          </Botao>
-          <Botao type="submit" disabled={enviando}>
-            Criar funcionário
-          </Botao>
-        </div>
-      </form>
-    </>
+    <Botao variante="secundario" onClick={pedirFechar}>
+      {texto}
+    </Botao>
   );
 }
 
-function Acoes({
-  usuario: u,
-  cargos,
+// ---------------------------------------------------------------- gaveta da pessoa
+
+type AbaDaPessoa = "dados" | "cargos" | "acesso";
+
+function GavetaDaPessoa({
+  u,
   nomeDoCargo,
   agir,
+  aoFechar,
+  usuarioId,
+  cargos,
+  cargosQueDa,
+  cargosComSegundoFator,
+  verSegundoFator,
   podeGerenciar,
   podeDesbloquear,
-}: Props & { usuario: Usuario; nomeDoCargo: (c: string) => string; agir: Agir }) {
-  const [cargoNovo, setCargoNovo] = useState("atendente");
-  const [codigo, setCodigo] = useState("");
+}: Props & { u: Usuario; nomeDoCargo: (c: string) => string; agir: Agir; aoFechar: () => void }) {
+  const [aba, setAba] = useState<AbaDaPessoa>("dados");
+  const [mensagem, setMensagem] = useState<Mensagem>(null);
+  const [ocupado, setOcupado] = useState(false);
   const [confirmando, setConfirmando] = useState(false);
+  const [codigo, setCodigo] = useState("");
+  const prefixo = useId();
   const rota = `/api/usuarios/${u.id}`;
+  const propria = u.id === usuarioId;
+  // A tela só esconde o que o servidor recusaria (QUEM_ATRIBUI e "ninguém mexe nos próprios cargos").
+  const podeMexer = podeGerenciar && u.ativo && !propria && u.cargos.every((c) => cargosQueDa.includes(c));
+  const paraDar = cargos.filter((c) => cargosQueDa.includes(c.valor) && !u.cargos.includes(c.valor));
+  const [cargoNovo, setCargoNovo] = useState(paraDar.some((c) => c.valor === "atendente") ? "atendente" : (paraDar[0]?.valor ?? ""));
+  const cargoNovoValido = paraDar.some((c) => c.valor === cargoNovo) ? cargoNovo : (paraDar[0]?.valor ?? "");
+  const exigeSegundoFator = u.cargos.some((c) => cargosComSegundoFator.includes(c));
+
+  async function fazer(url: string, metodo: string, corpo: unknown, sucesso: string): Promise<boolean> {
+    setOcupado(true);
+    setMensagem(null);
+    const r = await agir(url, metodo, corpo, sucesso);
+    setOcupado(false);
+    setMensagem(r);
+    return r.tipo === "sucesso";
+  }
+
+  const abas = [
+    { id: "dados", nome: "Dados" },
+    { id: "cargos", nome: "Cargos" },
+    { id: "acesso", nome: "Acesso" },
+  ];
+  const porQueNaoMexe = !u.ativo
+    ? `${u.nome} está desligado(a). Nada é apagado: o histórico continua.`
+    : propria
+      ? "Você não muda os seus próprios cargos nem se desliga. Peça a outra pessoa da gerência."
+      : podeGerenciar
+        ? "Seu cargo não mexe nesta pessoa: ela tem um cargo que o seu cargo não dá."
+        : null;
 
   return (
-    <details className="acoes">
-      <summary>Gerenciar {u.nome}</summary>
-      <div className="acoes__corpo">
-        {podeGerenciar && (
+    <JanelaModal
+      titulo={`Detalhes de ${u.nome}`}
+      className="lp-gaveta"
+      tituloVisivel={
+        <>
+          <span className="fun-gaveta__olho">Detalhes da pessoa</span>
+          <span className="fun-gaveta__heroi">
+            <Iniciais nome={u.nome} grande />
+            <span className="fun-gaveta__nome">
+              <span className="fun-gaveta__titulo">{u.nome}</span>
+              <Situacao u={u} />
+            </span>
+          </span>
+        </>
+      }
+      topo={<AbasDaGaveta abas={abas} atual={aba} aoEscolher={(a) => setAba(a as AbaDaPessoa)} prefixo={prefixo} />}
+      rodape={
+        confirmando ? (
+          <div className="fun-confirmar" role="alertdialog" aria-label="Confirmar o desligamento">
+            <p>Desligar corta o acesso na hora. Confirmar?</p>
+            <Botao variante="secundario" onClick={() => setConfirmando(false)}>
+              Cancelar
+            </Botao>
+            <Botao
+              variante="perigo"
+              disabled={ocupado}
+              onClick={async () => {
+                await fazer(`${rota}/desligar`, "POST", undefined, `${u.nome} foi desligado(a).`);
+                setConfirmando(false);
+              }}
+            >
+              Sim, desligar {u.nome}
+            </Botao>
+          </div>
+        ) : (
           <>
-            <div>
-              <strong>Cargos</strong>
-              <ul className="lista-simples">
-                {u.cargos.map((c) => (
-                  <li key={c} className="acoes__linha">
-                    <span>{nomeDoCargo(c)}</span>
+            <BotaoCancelar texto="Fechar" />
+            {podeMexer && (
+              <Botao variante="perigo" onClick={() => setConfirmando(true)}>
+                Desligar
+              </Botao>
+            )}
+          </>
+        )
+      }
+      sujo={false}
+      aoMexer={() => undefined}
+      aoFechar={aoFechar}
+      data-testid="gaveta-da-pessoa"
+    >
+      <div aria-live="polite" className="fun-gaveta__aviso">
+        {mensagem && <Aviso tipo={mensagem.tipo}>{mensagem.texto}</Aviso>}
+      </div>
+      <AjudaRecolhida>
+        <PainelDaAba id="dados" atual={aba} prefixo={prefixo}>
+          <dl className="fun-dados">
+            <dt>Nome</dt>
+            <dd>{u.nome}</dd>
+            <dt>Usuário</dt>
+            <dd>{u.login}</dd>
+            <dt>Situação</dt>
+            <dd>{u.ativo ? "Ativo" : "Desligado"}</dd>
+            <dt>Último acesso</dt>
+            <dd data-testid="ultimo-acesso-da-pessoa">{textoDoAcesso(u.ultimoAcesso)}</dd>
+          </dl>
+          <p className="fun-nota">Último acesso é a última entrada com usuário e senha, ou com o código no tablet da cozinha.</p>
+        </PainelDaAba>
+
+        <PainelDaAba id="cargos" atual={aba} prefixo={prefixo}>
+          <h3 className="fun-gaveta__secao">Cargos nesta loja</h3>
+          {u.cargos.length === 0 ? (
+            <p className="fun-suave">Nenhum cargo.</p>
+          ) : (
+            <ul className="fun-lista-de-cargos" data-testid="cargos-na-gaveta">
+              {u.cargos.map((c) => (
+                <li key={c}>
+                  <span className="fun-cargo">{nomeDoCargo(c)}</span>
+                  {podeMexer && (
                     <Botao
                       variante="secundario"
+                      disabled={ocupado}
                       aria-label={`Tirar o cargo ${nomeDoCargo(c)} de ${u.nome}`}
-                      onClick={() => void agir(`${rota}/cargos`, "DELETE", { cargo: c }, "Cargo retirado.")}
+                      onClick={() => void fazer(`${rota}/cargos`, "DELETE", { cargo: c }, "Cargo retirado.")}
                     >
                       Tirar
                     </Botao>
-                  </li>
-                ))}
-              </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {podeMexer && paraDar.length > 0 && (
+            <div className="fun-dar">
               <Selecao
                 rotulo={`Dar cargo a ${u.nome}`}
-                explicacao="Escolha um cargo a mais para esta pessoa e toque em Dar cargo. Ela pode ter vários."
+                explicacao="Escolha um cargo a mais para esta pessoa e toque em Dar cargo. Ela pode ter vários. Aparecem só os cargos que o seu cargo pode dar."
                 exemplo="Quem já é atendente e também ajuda no caixa recebe o cargo Caixa."
-                value={cargoNovo}
-                opcoes={cargos}
+                value={cargoNovoValido}
+                opcoes={paraDar}
                 onChange={(e) => setCargoNovo(e.target.value)}
               />
-              <Botao variante="secundario" onClick={() => void agir(`${rota}/cargos`, "POST", { cargo: cargoNovo }, "Cargo dado.")}>
+              <Botao variante="secundario" disabled={ocupado} onClick={() => void fazer(`${rota}/cargos`, "POST", { cargo: cargoNovoValido }, "Cargo dado.")}>
                 Dar cargo
               </Botao>
             </div>
-            <div>
+          )}
+          {!podeMexer && porQueNaoMexe && <p className="fun-nota">{porQueNaoMexe}</p>}
+          <p className="fun-nota">O que cada cargo pode fazer está na aba Cargos da tela.</p>
+        </PainelDaAba>
+
+        <PainelDaAba id="acesso" atual={aba} prefixo={prefixo}>
+          <h3 className="fun-gaveta__secao">Código da cozinha</h3>
+          <p className="fun-linha-do-selo">
+            <SeloDoCodigo u={u} />
+            <span className="fun-suave">O código de 4 números que a pessoa usa no tablet da cozinha.</span>
+          </p>
+          {podeMexer && (
+            <div className="fun-dar">
               <Campo
                 rotulo={`Código de 4 números de ${u.nome}`}
-                explicacao="O código que a pessoa usa no tablet da cozinha. Só números, sem repetir nem sequência."
+                explicacao="O código que a pessoa usa no tablet da cozinha. Só números, sem repetir nem sequência. Só quem trabalha na cozinha usa."
                 exemplo="4827 (não use 1111 nem 1234)."
                 inputMode="numeric"
                 maxLength={4}
@@ -323,43 +705,43 @@ function Acoes({
               />
               <Botao
                 variante="secundario"
+                disabled={ocupado}
                 onClick={async () => {
-                  if (await agir(`${rota}/codigo`, "POST", { codigo }, "Código definido.")) setCodigo("");
+                  if (await fazer(`${rota}/codigo`, "POST", { codigo }, "Código definido.")) setCodigo("");
                 }}
               >
                 Definir código
               </Botao>
             </div>
-            <Botao
-              variante="secundario"
-              onClick={() => void agir(`${rota}/reiniciar-segundo-fator`, "POST", undefined, "Segundo fator reiniciado: a pessoa configura de novo no próximo acesso.")}
-            >
-              Reiniciar segundo fator
+          )}
+          {podeDesbloquear && u.ativo && u.codigoBloqueado && (
+            <Botao variante="secundario" disabled={ocupado} onClick={() => void fazer(`${rota}/desbloquear-codigo`, "POST", undefined, "Código desbloqueado.")}>
+              Desbloquear código
             </Botao>
-          </>
-        )}
-        {podeDesbloquear && u.codigoBloqueado && (
-          <Botao variante="secundario" onClick={() => void agir(`${rota}/desbloquear-codigo`, "POST", undefined, "Código desbloqueado.")}>
-            Desbloquear código
-          </Botao>
-        )}
-        {podeGerenciar &&
-          (confirmando ? (
-            <Aviso tipo="atencao">
-              <p>Desligar corta o acesso na hora. Confirmar?</p>
-              <Botao variante="perigo" onClick={() => void agir(`${rota}/desligar`, "POST", undefined, `${u.nome} foi desligado(a).`)}>
-                Sim, desligar {u.nome}
-              </Botao>{" "}
-              <Botao variante="secundario" onClick={() => setConfirmando(false)}>
-                Cancelar
-              </Botao>
-            </Aviso>
-          ) : (
-            <Botao variante="perigo" onClick={() => setConfirmando(true)}>
-              Desligar
-            </Botao>
-          ))}
-      </div>
-    </details>
+          )}
+          {(exigeSegundoFator || u.segundoFatorConfigurado) && (
+            <>
+              <h3 className="fun-gaveta__secao">Segundo fator</h3>
+              {verSegundoFator && (
+                <p className="fun-linha-do-selo" data-testid="segundo-fator-da-pessoa">
+                  {u.segundoFatorConfigurado ? <SeloDeSituacao situacao="ok">Configurado</SeloDeSituacao> : <SeloDeSituacao situacao="atencao">Não configurado</SeloDeSituacao>}
+                </p>
+              )}
+              <p className="fun-suave">Sócios e administrador entram também com o código do aplicativo autenticador.</p>
+              {podeMexer && (
+                <Botao
+                  variante="secundario"
+                  disabled={ocupado}
+                  onClick={() => void fazer(`${rota}/reiniciar-segundo-fator`, "POST", undefined, "Segundo fator reiniciado: a pessoa configura de novo no próximo acesso.")}
+                >
+                  Reiniciar segundo fator
+                </Botao>
+              )}
+            </>
+          )}
+          {propria && <p className="fun-nota">Para trocar o seu código ou a sua senha, use Minha conta.</p>}
+        </PainelDaAba>
+      </AjudaRecolhida>
+    </JanelaModal>
   );
 }
