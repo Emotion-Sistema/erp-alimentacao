@@ -15,24 +15,20 @@ import type { ConfigDaEstimativa } from "@erp/dominio/estimativa";
 import { AREAS_DE_PRODUCAO, NOME_DA_AREA_DE_PRODUCAO, SAIDA_DA_AREA_DE_PRODUCAO, type TipoDeProducao } from "@erp/dominio/tipos-producao";
 import { chamar } from "../chamar";
 import { Campo } from "../Campo";
-import { AvisoComDesfazer, type AvisoRapido } from "../cadastros/embalagens/AvisoComDesfazer";
 import { CapacidadePorTurno, EXPLICACAO_DA_CAPACIDADE } from "../cadastros/tipos-producao/CapacidadePorTurno";
 import { CartaoDoTipo } from "../cadastros/tipos-producao/CartaoDoTipo";
 import { JanelaDoTipo } from "../cadastros/tipos-producao/JanelaDoTipo";
 import { TT } from "../cadastros/tipos-producao/textos";
 import { EscolherTela, type Estacao, type TelaDaEstacao, type TipoDaEstacao } from "./EscolherTela";
-import { Bloco, emFrase, usarPendencia } from "./contexto";
-
-let numeroDoAviso = 0;
+import { Bloco, emFrase, usarAvisoRapido, usarPendencia } from "./contexto";
 
 export function TiposDeProducao({ podeGerenciar }: { podeGerenciar: boolean }) {
   const [tipos, setTipos] = useState<TipoDeProducao[] | null>(null);
   const [erro, setErro] = useState("");
   const [janela, setJanela] = useState<{ tipo?: TipoDeProducao } | null>(null);
-  const [aviso, setAviso] = useState<AvisoRapido | null>(null);
   const [erroAcao, setErroAcao] = useState("");
   const [versao, setVersao] = useState(0);
-  const avisar = useCallback((texto: string, extra: Partial<AvisoRapido> = {}) => setAviso({ id: ++numeroDoAviso, texto, ...extra }), []);
+  const avisar = usarAvisoRapido();
 
   const recarregar = useCallback(async (vivo: () => boolean = () => true) => {
     const r = await chamar<TipoDeProducao[]>("/api/cadastros/tipos-producao");
@@ -129,7 +125,6 @@ export function TiposDeProducao({ podeGerenciar }: { podeGerenciar: boolean }) {
           }}
         />
       )}
-      <AvisoComDesfazer aviso={aviso} aoFechar={() => setAviso(null)} />
     </>
   );
 }

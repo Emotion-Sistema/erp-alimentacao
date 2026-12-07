@@ -6,12 +6,11 @@
  * vê tudo travado. A semana da loja, o horário de cada canal e a margem de troca entram na barra "Alterações não
  * salvas"; datas especiais e pausas têm a janela delas e valem na hora, como antes.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Aviso, Dado, FichaDeDados } from "@erp/interface";
 import { CANAIS, type Canal } from "@erp/dominio/horarios";
 import { chamar } from "../chamar";
 import { Campo } from "../Campo";
-import { AvisoComDesfazer, type AvisoRapido } from "../cadastros/embalagens/AvisoComDesfazer";
 import { AbasDoCanal } from "../cadastros/horarios/AbasDoCanal";
 import { DatasEspeciais } from "../cadastros/horarios/DatasEspeciais";
 import { FaixaAgora } from "../cadastros/horarios/FaixaAgora";
@@ -20,15 +19,12 @@ import { Pausas } from "../cadastros/horarios/Pausas";
 import { SemanaDaLoja } from "../cadastros/horarios/SemanaDaLoja";
 import { usarHorarios } from "../cadastros/horarios/usarHorarios";
 import { T } from "../cadastros/horarios/textos";
-import { Bloco, usarPendencia } from "./contexto";
-
-let numeroDoAviso = 0;
+import { Bloco, usarAvisoRapido, usarPendencia } from "./contexto";
 
 export function HorariosDeVenda() {
   const { horarios, categorias, erro, lidoAs, gravar } = usarHorarios();
   const [canal, setCanal] = useState<Canal>("loja");
-  const [aviso, setAviso] = useState<AvisoRapido | null>(null);
-  const avisar = useCallback((texto: string) => setAviso({ id: ++numeroDoAviso, texto }), []);
+  const avisar = usarAvisoRapido();
 
   if (erro) return <Aviso tipo="perigo">{erro}</Aviso>;
   if (!horarios) return <p className="cfg-carregando">{T.pagina.carregando}</p>;
@@ -71,7 +67,6 @@ export function HorariosDeVenda() {
       <Bloco id="pausas" titulo={T.pausas.titulo} explicacao={T.pausas.explicacao} largo>
         <Pausas horarios={horarios} categorias={categorias} podeMudar={horarios.podeMudar} gravar={gravar} avisar={avisar} noBloco />
       </Bloco>
-      <AvisoComDesfazer aviso={aviso} aoFechar={() => setAviso(null)} />
     </>
   );
 }

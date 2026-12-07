@@ -20,7 +20,8 @@ import { blocoCombina, SECOES_DE_CONFIGURACOES } from "@erp/dominio/configuracoe
 import { BotaoExemplos } from "../Campo";
 import { ICONES_DO_MENU } from "../icones-do-menu";
 import { BuscaDaLista } from "../lista-padrao";
-import { ContextoDasConfiguracoes, ContextoDoLugar, emFrase, type InfoDoBloco, type Pendencia } from "./contexto";
+import { AvisoComDesfazer, type AvisoRapido } from "../cadastros/embalagens/AvisoComDesfazer";
+import { ContextoDasConfiguracoes, ContextoDoLugar, emFrase, type AvisoDaTela, type InfoDoBloco, type Pendencia } from "./contexto";
 import { SecaoCaixa } from "./SecaoCaixa";
 import { PrecosNoSite } from "./SecaoCardapio";
 import { Estacoes, TiposDeProducao } from "./SecaoCozinha";
@@ -85,6 +86,9 @@ export function TelaDeConfiguracoes({
   const [falha, setFalha] = useState("");
   const [confirmacao, setConfirmacao] = useState<Confirmacao | null>(null);
   const liberado = useRef(false);
+  const [aviso, setAviso] = useState<AvisoRapido | null>(null);
+  const numeroDoAviso = useRef(0);
+  const avisar = useCallback((a: AvisoDaTela) => setAviso({ id: ++numeroDoAviso.current, ...a }), []);
 
   const marcarPendencia = useCallback((id: string, p: Pendencia | null) => {
     setPendencias((lista) => {
@@ -100,7 +104,7 @@ export function TelaDeConfiguracoes({
       return novo;
     });
   }, []);
-  const contexto = useMemo(() => ({ busca, marcarPendencia, registrarBloco }), [busca, marcarPendencia, registrarBloco]);
+  const contexto = useMemo(() => ({ busca, avisar, marcarPendencia, registrarBloco }), [busca, avisar, marcarPendencia, registrarBloco]);
 
   // Endereço antigo: rola até a tela pedida (de novo depois que os dados chegam e a página cresce).
   useEffect(() => {
@@ -304,6 +308,7 @@ export function TelaDeConfiguracoes({
             );
           })}
         </div>
+        <AvisoComDesfazer aviso={aviso} aoFechar={() => setAviso(null)} />
         {temPendencia && (
           <div className="cfg-barra" role="region" aria-label="Alterações não salvas" data-testid="barra-nao-salvas">
             {confirmacao ? (

@@ -2,8 +2,6 @@ import { ACOES_DAS_CONFIGURACOES, ehSecao, ehTelaDeConfiguracao, pode, secaoDaTe
 import { Casca } from "../Casca";
 import { carregarAtor } from "../sessao-servidor";
 import { TelaDeConfiguracoes } from "./TelaDeConfiguracoes";
-import "../cadastros/horarios/horarios.css";
-import "./configuracoes.css";
 
 export const dynamic = "force-dynamic";
 

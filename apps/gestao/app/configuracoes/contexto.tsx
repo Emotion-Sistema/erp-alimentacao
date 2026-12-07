@@ -10,15 +10,19 @@
  *   tela de Categorias), devolve `false` e nada muda.
  * - `salvar` devolve `true` se gravou; se não, o próprio bloco mostra o erro do servidor (classe `cfg-bloco--erro`).
  */
-import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, type ReactNode } from "react";
 import { Aviso } from "@erp/interface";
 import { blocoCombina, type CodigoDaSecao, type CodigoDaTela } from "@erp/dominio/configuracoes";
 
 export type Pendencia = { id: string; secao: CodigoDaSecao; titulo: string; salvar: () => Promise<boolean>; descartar: () => void };
 export type InfoDoBloco = { secao: CodigoDaSecao; tela: CodigoDaTela; titulo: string; explicacao: string };
 
+/** Aviso que some sozinho (com "Desfazer" quando dá): um só na tela, para todas as seções. */
+export type AvisoDaTela = { texto: string; desfazer?: () => void; focar?: boolean };
+
 type ContextoDaTela = {
   busca: string;
+  avisar: (a: AvisoDaTela) => void;
   marcarPendencia: (id: string, p: Pendencia | null) => void;
   registrarBloco: (id: string, info: InfoDoBloco | null) => void;
 };
@@ -27,6 +31,12 @@ export const ContextoDasConfiguracoes = createContext<ContextoDaTela | null>(nul
 
 type Lugar = { secao: CodigoDaSecao; tela: CodigoDaTela; nivel: 3 | 4 };
 export const ContextoDoLugar = createContext<Lugar | null>(null);
+
+/** O aviso rápido da tela (o "Salvo", o "desativado" com Desfazer). Fora de Configurações, não faz nada. */
+export function usarAvisoRapido(): (texto: string, extra?: Omit<AvisoDaTela, "texto">) => void {
+  const avisar = useContext(ContextoDasConfiguracoes)?.avisar;
+  return useCallback((texto, extra) => avisar?.({ texto, ...extra }), [avisar]);
+}
 
 /** O bloco entra na barra "Alterações não salvas" enquanto `mudou` for verdadeiro. */
 export function usarPendencia(id: string, titulo: string, mudou: boolean, salvar: () => Promise<boolean>, descartar: () => void): boolean {
