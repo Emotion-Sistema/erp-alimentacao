@@ -298,6 +298,107 @@ test("conta do funcionário: o forte muda com a conta à vista e o estorno da qu
   fecharCaixaAberto();
 });
 
+test("clique duplo com o servidor demorando: um só estorno do pagamento e um só estorno da quitação", async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await entrar(page, "caixa");
+  await abrirPelaApi(page.request);
+
+  // Um pagamento de R$ 1,00 no Pix numa conta pedida; o estorno sai pela tela, com o servidor segurando a resposta.
+  const pedidoId = await contaPedida(browser);
+  const pix = await page.request.post("/api/caixa/receber", { data: { pedidoId, forma: "pix", valorCentavos: 100, chave: `tela12a-pix-${Date.now()}` } });
+  expect(pix.ok(), await pix.text()).toBe(true);
+  let estornos = 0;
+  await page.route("**/api/caixa/estorno", async (rota) => {
+    estornos++;
+    await new Promise((r) => setTimeout(r, 1500));
+    await rota.continue();
+  });
+  await page.goto(`/caixa/receber?pedido=${pedidoId}`);
+  const conta = page.getByTestId("janela-conta");
+  await conta.getByRole("button", { name: "Estornar Pix de R$ 1,00" }).click();
+  await conta.getByTestId("motivo-estorno").fill("Clique duplo (teste 12a)");
+  await conta.getByTestId("login-autoriza").fill("supervisor");
+  await conta.getByTestId("senha-autoriza").fill(SENHA);
+  const botao = conta.getByTestId("confirmar-estorno");
+  await botao.dblclick();
+  await expect(botao).toBeDisabled();
+  await expect(conta.getByText("Pix de R$ 1,00 estornado.")).toBeVisible();
+  expect(estornos).toBe(1);
+  await page.unroute("**/api/caixa/estorno");
+  await page.keyboard.press("Escape");
+
+  // Uma quitação da conta do atendente; o estorno dela, com dois cliques e a resposta demorando.
+  const outro = await contaPedida(browser);
+  const c = await (await page.request.get(`/api/caixa/conta?id=${outro}`)).json();
+  const fiado = await page.request.post("/api/caixa/receber", {
+    data: { pedidoId: outro, forma: "conta_funcionario", valorCentavos: c.saldoCentavos, funcionario: { login: "atendente", senha: SENHA }, chave: `tela12a-fiado-${Date.now()}` },
+  });
+  expect(fiado.ok(), await fiado.text()).toBe(true);
+  await page.goto("/caixa/funcionario");
+  await page.getByTestId("login-funcionario").fill("atendente");
+  await page.getByRole("button", { name: "Ver a conta" }).click();
+  await page.getByTestId("conta-funcionario").getByRole("button", { name: "Pix", exact: true }).click();
+  await page.getByTestId("confirmar-quitar").click();
+  await expect(page.getByTestId("conta-funcionario")).toContainText("deve R$ 0,00");
+  let estornosDaQuitacao = 0;
+  await page.route("**/api/caixa/funcionario/estornar-quitacao", async (rota) => {
+    estornosDaQuitacao++;
+    await new Promise((r) => setTimeout(r, 1500));
+    await rota.continue();
+  });
+  await page.getByTestId("quitacoes-do-caixa").getByRole("button", { name: /^Estornar a quitação de/ }).first().click();
+  const gaveta = page.getByTestId("janela-estornar-quitacao");
+  await gaveta.getByLabel("Motivo").fill("Clique duplo (teste 12a)");
+  await gaveta.getByLabel("Usuário de quem autoriza").fill("supervisor");
+  await gaveta.getByLabel("Senha de quem autoriza").fill(SENHA);
+  const estornar = gaveta.getByTestId("confirmar-estorno-quitacao");
+  await estornar.dblclick();
+  await expect(estornar).toBeDisabled();
+  await expect(page.getByText(/Quitação de .* estornada\./)).toBeVisible();
+  expect(estornosDaQuitacao).toBe(1);
+  fecharCaixaAberto();
+});
+
+test("contagem surpresa e recontagem do Cofre continuam cegas com o acabamento novo da contagem", async ({ page, browser }) => {
+  // O caixa abre e faz uma sangria de R$ 40,00 com envelope (dados fictícios, pela API).
+  const ctx = await browser.newContext();
+  const caixa = await ctx.newPage();
+  await entrar(caixa, "caixa");
+  await abrirPelaApi(caixa.request);
+  const envelope = `K${Date.now() % 1000000000}`;
+  const s = await caixa.request.post("/api/caixa/movimento", {
+    data: { tipo: "sangria", valorCentavos: 4000, motivo: "Teste 12a", envelope, autorizacao: { login: "supervisor", senha: SENHA }, chave: `tela12a-sangria-${Date.now()}` },
+  });
+  expect(s.ok(), await s.text()).toBe(true);
+  await ctx.close();
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await entrar(page, "gerente");
+  await page.goto("/fechamentos-do-caixa");
+  await page.getByTestId("caixas-abertos").getByRole("button", { name: /^Contagem surpresa no/ }).first().click();
+  const surpresa = page.getByTestId("janela-surpresa");
+  await expect(surpresa.locator("table.cx-contagem")).toBeVisible();
+  // O acabamento novo vale aqui (números à direita), e nada do esperado aparece antes de gravar.
+  expect(await surpresa.getByTestId("surpresa-5000").evaluate((e) => getComputedStyle(e).textAlign)).toBe("right");
+  await expect(surpresa.getByTestId("surpresa-total")).toHaveText("R$ 0,00");
+  await expect(surpresa).not.toContainText(/esperado|deveria/i);
+  await expect(surpresa.locator(".janela__cabeca")).not.toContainText("R$");
+  await page.keyboard.press("Escape");
+  await expect(surpresa).toBeHidden();
+
+  await page.goto("/cofre");
+  await page.getByTestId(`envelope-${envelope}`).getByRole("button", { name: `Recontar o envelope ${envelope}` }).click();
+  const recontar = page.getByTestId("janela-recontar");
+  await expect(recontar.locator("table.cx-contagem")).toBeVisible();
+  await expect(recontar.getByTestId("recontado-total")).toHaveText("R$ 0,00");
+  // Às cegas: nem o declarado nem o valor da sangria (R$ 40,00) aparecem antes de gravar.
+  await expect(recontar).not.toContainText(/declarado|esperado/i);
+  await expect(recontar).not.toContainText("R$ 40,00");
+  await page.keyboard.press("Escape");
+  fecharCaixaAberto();
+});
+
 test.describe("permissões: só o caixa opera o caixa; o motoboy só tem as entregas dele", () => {
   const TELAS_DO_CAIXA = ["/caixa", "/caixa/receber", "/caixa/funcionario"];
   for (const login of ["gerente", "supervisor", "atendente", "motoboy"]) {
