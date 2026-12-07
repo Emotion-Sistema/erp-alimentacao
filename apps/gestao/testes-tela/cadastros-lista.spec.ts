@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { entrar, janelaNoCentro, janelaSemEstouro, mostrarColuna, semEstouroDeLargura, sql } from "./ajudas";
+import { entrar, janelaNoCentro, janelaSemEstouro, mostrarColuna, semEstouroDeLargura } from "./ajudas";
 
 // Cadastros na LISTA PADRÃO (decisão 0042, parte 11a): Ingredientes, Adicionais, Categorias, Embalagens e Fornecedores.
 // O que é igual em todas (visões que somam, busca sem acento, chips, Colunas guardadas, teclado, um laranja só,
@@ -169,14 +169,22 @@ test("atalhos não disparam com um menu de filtro aberto (Ingredientes e Embalag
 });
 
 test("ingredientes: mudar a busca, o filtro ou a visão volta à página 1 e tira o destaque do que foi salvo", async ({ page }) => {
-  // 55 ingredientes fictícios a mais: a lista passa de uma página (50 por página).
-  sql(`INSERT INTO ingrediente (nome, unidade_base, unidade_exibicao, area_estoque) SELECT 'Item de página ' || lpad(g::text, 2, '0') || ' (tela)', 'g', 'g', 'cozinha' FROM generate_series(1, 55) g ON CONFLICT DO NOTHING`);
+  // 55 ingredientes fictícios a mais, só na resposta que a tela lê (nada no banco): a lista passa de uma página.
+  await page.route("**/api/cadastros/ingredientes", async (rota) => {
+    if (rota.request().method() !== "GET") return rota.fallback();
+    const resposta = await rota.fetch();
+    const corpo = (await resposta.json()) as { ingredientes: Record<string, unknown>[] };
+    const modelo = corpo.ingredientes[0]!;
+    const extras = Array.from({ length: 55 }, (_, i) => ({ ...modelo, id: 900000 + i, nome: `Item de página ${String(i + 1).padStart(2, "0")} (tela)`, codigoEtiqueta: null, conversoes: [] }));
+    await rota.fulfill({ response: resposta, json: { ...corpo, ingredientes: [...corpo.ingredientes, ...extras].sort((x, y) => String(x.nome).localeCompare(String(y.nome), "pt-BR")) } });
+  });
   await entrar(page, "gerente");
   await page.goto("/cadastros");
-  await expect(page.getByTestId("ingrediente-Ovo")).toBeVisible();
-  // Um ingrediente da página 2: salvar mostra a página dele, em destaque.
+  await expect(page.getByTestId("ingrediente-Açúcar")).toBeVisible();
+  // "Refrigerante lata" fica na página 2 (os 55 "Item de página" vêm antes, pelo nome): salvar mostra a página dele.
+  // (Os falsos ficam só na tela; o que é gravado é um ingrediente de verdade.)
   await page.getByRole("button", { name: "Próxima página" }).click();
-  const nome = ((await page.locator("#lista-ingredientes .lp-nome__botao").first().getAttribute("aria-label")) ?? "").replace(/^Editar /, "");
+  const nome = "Refrigerante lata";
   await page.getByRole("button", { name: `Editar ${nome}`, exact: true }).click();
   await page.getByRole("dialog", { name: `Editar ${nome}` }).getByRole("button", { name: "Salvar ingrediente" }).click();
   await expect(page.getByTestId(`ingrediente-${nome}`)).toHaveAttribute("data-realce", "sim");
@@ -190,7 +198,6 @@ test("ingredientes: mudar a busca, o filtro ou a visão volta à página 1 e tir
   await expect(page.locator(".lp-paginacao")).toContainText(/Página 2 de \d/);
   await page.getByLabel("Buscar por nome").fill("e");
   await expect(page.locator(".lp-paginacao")).toContainText(/Página 1 de \d/);
-  sql(`UPDATE ingrediente SET ativo = false WHERE nome LIKE 'Item de página % (tela)'`);
 });
 
 test("categorias: releitura que falha com a lista na tela mostra o aviso e o Tentar de novo", async ({ page }) => {
