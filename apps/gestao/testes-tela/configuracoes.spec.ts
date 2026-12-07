@@ -107,6 +107,49 @@ test("gerente salva: só o que mudou, o erro fica no bloco e a tolerância avisa
   await expect(page.getByTestId("configuracoes-salvas")).toBeVisible();
 });
 
+test("salvar só o limite não leva a tolerância: a mudança de outra pessoa fica e ninguém é alertado", async ({ page }) => {
+  await entrar(page, "gerente");
+  await page.goto("/configuracoes?secao=caixa");
+  const limite = page.getByTestId("limite-gaveta");
+  const tolerancia = page.getByTestId("tolerancia");
+  await expect(limite).toBeVisible();
+  const original = (await (await page.request.get("/api/caixa/ajustes")).json()) as { limiteGavetaCentavos: number; toleranciaCentavos: number; checklist: string[] };
+  // "2" e "2,00" são o mesmo valor: nada a salvar e nenhum aviso de alerta.
+  const tolTexto = await tolerancia.inputValue();
+  await tolerancia.fill(tolTexto.replace(/,00$/, ""));
+  await expect(barra(page)).toHaveCount(0);
+  await expect(page.getByTestId("aviso-tolerancia")).toHaveCount(0);
+  await tolerancia.fill(tolTexto);
+
+  // Outra pessoa muda a tolerância depois que a tela abriu (aqui, pela rota, com a mesma lista e o mesmo limite).
+  const outra = original.toleranciaCentavos === 500 ? 600 : 500;
+  const b = await page.request.post("/api/caixa/ajustes", { data: { limiteGavetaCentavos: original.limiteGavetaCentavos, toleranciaCentavos: outra, checklist: original.checklist } });
+  expect(b.ok()).toBe(true);
+  const alertas = Number(consultar(`SELECT count(*) FROM aviso WHERE tipo = 'caixa.tolerancia'`));
+
+  // A tela ainda mostra a tolerância antiga; a pessoa muda só o limite e salva.
+  const corpos: Record<string, unknown>[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/api/caixa/ajustes")) corpos.push(r.postDataJSON());
+  });
+  await limite.fill("654,00");
+  await expect(barra(page).getByTestId("pendencias")).toHaveText("Limite da gaveta");
+  await page.getByTestId("salvar-configuracoes").click();
+  await expect(page.getByTestId("configuracoes-salvas")).toHaveText("Salvo: Limite da gaveta.");
+  expect(corpos).toHaveLength(1);
+  expect(corpos[0]).not.toHaveProperty("toleranciaCentavos");
+  const depois = (await (await page.request.get("/api/caixa/ajustes")).json()) as { limiteGavetaCentavos: number; toleranciaCentavos: number };
+  expect(depois).toMatchObject({ limiteGavetaCentavos: 65400, toleranciaCentavos: outra });
+  expect(Number(consultar(`SELECT count(*) FROM aviso WHERE tipo = 'caixa.tolerancia'`))).toBe(alertas);
+  // A tela passa a mostrar a tolerância da outra pessoa (sem virar mudança pendente).
+  await expect(tolerancia).toHaveValue(`${outra / 100},00`);
+  await expect(barra(page)).toHaveCount(0);
+
+  // Volta ao que era.
+  const volta = await page.request.post("/api/caixa/ajustes", { data: original });
+  expect(volta.ok()).toBe(true);
+});
+
 test("terminais: Novo terminal e Desativar valem na hora, com Desfazer", async ({ page }) => {
   await entrar(page, "gerente");
   await page.goto("/configuracoes?secao=caixa");
@@ -264,6 +307,27 @@ test("Cardápio e site: o interruptor vai pela barra e grava só a página que m
   await expect(produto).toHaveAttribute("aria-checked", String(ligado));
 });
 
+test("Cardápio e site: a página que outra pessoa mudou acompanha o servidor, sem mudança fantasma", async ({ page }) => {
+  await entrar(page, "gerente");
+  await page.goto("/configuracoes?secao=cardapio");
+  const inicio = page.getByRole("switch", { name: "Preço em Início" });
+  const produto = page.getByRole("switch", { name: "Preço em Produto" });
+  await expect(inicio).toBeVisible();
+  const inicioAntes = (await inicio.getAttribute("aria-checked")) === "true";
+  const produtoAntes = (await produto.getAttribute("aria-checked")) === "true";
+  // Outra pessoa muda o Início depois que a tela abriu.
+  expect((await page.request.post("/api/site/precos", { data: { pagina: "inicio", ligado: !inicioAntes } })).ok()).toBe(true);
+  // Esta pessoa muda só o Produto e salva: o Início passa a mostrar o valor novo e não fica pendente.
+  await produto.click();
+  await page.getByTestId("salvar-configuracoes").click();
+  await expect(page.getByTestId("configuracoes-salvas")).toHaveText("Salvo: Preço no site: Produto.");
+  await expect(inicio).toHaveAttribute("aria-checked", String(!inicioAntes));
+  await expect(barra(page)).toHaveCount(0);
+  // Volta ao que era.
+  for (const [pagina, ligado] of [["inicio", inicioAntes], ["produto", produtoAntes]] as const)
+    expect((await page.request.post("/api/site/precos", { data: { pagina, ligado } })).ok()).toBe(true);
+});
+
 test("sócio investidor muda o desconto de funcionário (e volta)", async ({ page }) => {
   await entrar(page, "dono", true);
   await page.goto("/configuracoes?secao=caixa");
@@ -299,6 +363,12 @@ test("supervisor: só Loja e horários e Cozinha e previsão, para ler; o servid
   expect((await page.request.post("/api/caixa/ajustes", { data: { limiteGavetaCentavos: 50000, checklist: [] } })).status()).toBe(403);
   expect((await page.request.post("/api/turnos", { data: { minutos: 10 } })).status()).toBe(403);
   expect((await page.request.post("/api/site/precos", { data: { pagina: "inicio", ligado: true } })).status()).toBe(403);
+  // Nem ler os ajustes do caixa.
+  expect((await page.request.get("/api/caixa/ajustes")).status()).toBe(403);
+  // Seção pedida pelo endereço sem a tela: diz que o cargo não permite (não abre outra seção calada).
+  await page.goto("/configuracoes?secao=caixa");
+  await expect(page.getByTestId("tela-negada")).toContainText("Seu cargo não permite a seção Caixa.");
+  await expect(page.getByTestId("secao-loja")).toHaveAttribute("aria-current", "page");
 });
 
 test("cozinheira: Configurações no aplicativo Cadastros, só horários e tipos para ler", async ({ page }) => {
@@ -308,7 +378,39 @@ test("cozinheira: Configurações no aplicativo Cadastros, só horários e tipos
   await expect(page.getByTestId("tela-turnos")).toHaveCount(0);
   await expect(page.getByTestId("tela-estacoes")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Configurações" }).first()).toBeVisible();
+  expect((await page.request.get("/api/caixa/ajustes")).status()).toBe(403);
+  expect((await page.request.get("/api/caixa/desconto-funcionario/config")).status()).toBe(403);
 });
+
+test("financeiro: Configurações pelo aplicativo Cadastros, só horários e tipos, para ler", async ({ page }) => {
+  await entrar(page, "financeiro");
+  await page.goto("/cadastros");
+  // O item "Configurações" do aplicativo Cadastros leva à tela.
+  await page.getByRole("link", { name: "Configurações" }).first().click();
+  await expect(page).toHaveURL(/\/configuracoes/);
+  await expect(secoes(page)).toHaveText(["Loja e horários", "Cozinha e previsão"]);
+  await expect(page.getByTestId("tela-turnos")).toHaveCount(0);
+  await expect(page.getByTestId("tela-estacoes")).toHaveCount(0);
+  await expect(visivel(page, "so-ler")).toBeVisible();
+  expect((await page.request.get("/api/caixa/ajustes")).status()).toBe(403);
+});
+
+for (const cargo of ["administrador", "gerente_geral"] as const) {
+  test(`${cargo}: as 4 seções e o desconto de funcionário para mudar`, async ({ page }) => {
+    await entrar(page, cargo.replace("_", "."), true);
+    await page.goto("/configuracoes");
+    await expect(secoes(page)).toHaveText(["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site"]);
+    await expect(page.getByTestId("porcento-funcionario")).toBeVisible();
+    await expect(page.getByTestId("desconto-so-leitura")).toHaveCount(0);
+    await page.getByTestId("secao-loja").click();
+    await expect(visivel(page, "margem-minutos")).toBeVisible();
+    await expect(visivel(page, "so-ler")).toHaveCount(0);
+    await page.getByTestId("secao-cozinha").click();
+    await expect(page.getByRole("button", { name: "Novo tipo" })).toBeVisible();
+    await page.getByTestId("secao-cardapio").click();
+    await expect(page.getByRole("switch", { name: "Preço em Início" })).toBeEnabled();
+  });
+}
 
 test("caixa: não abre Configurações e não vê o item", async ({ page }) => {
   await entrar(page, "caixa");

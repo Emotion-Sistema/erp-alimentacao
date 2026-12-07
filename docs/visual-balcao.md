@@ -113,7 +113,7 @@ substituiu**, a página só mostra as seções do cargo e cada gravação usa a 
 | `Bloco` (`contexto.tsx`) | título e explicação à esquerda, campo à direita (no celular, um embaixo do outro); some quando a busca não acha | `id`, `titulo`, `explicacao`, `erro` (o erro do servidor, no próprio bloco), `largo` (listas e grades: o conteúdo embaixo, largura toda), `acao` (botão ao lado do título) |
 | `usarPendencia` | põe o bloco na barra "Alterações não salvas" enquanto ele tiver mudança | `(id, título, mudou, salvar, descartar)`; `salvar` grava pela rota de sempre e devolve `true`, ou mostra o erro no bloco e devolve `false`. Devolve `true` dentro de Configurações (o bloco esconde o botão próprio) |
 | `usarAvisoRapido` | o aviso que some sozinho, com "Desfazer", um só na tela | `(texto, { desfazer, focar })` |
-| Barra "Alterações não salvas" | junta o que mudou em todas as seções; **Salvar** grava só o que mudou, um bloco por vez, e diz o que salvou ou o que falhou (e leva ao bloco com erro); **Descartar** volta tudo | vem da tela; no celular fica fixa embaixo no lugar da barra de baixo da casca |
+| Barra "Alterações não salvas" | junta o que mudou em todas as seções; **Salvar** chama só as rotas dos blocos que mudaram, um por vez (o envio leva o que a rota pede: só o campo, quando ele é opcional na rota; senão, o bloco inteiro), e diz o que salvou ou o que falhou (e leva ao bloco com erro); **Descartar** volta tudo | vem da tela; no celular fica fixa embaixo no lugar da barra de baixo da casca |
 
 Regras: o campo do bloco é o `Campo` de sempre (a explicação dele é a do bloco e fica ligada ao campo para o leitor de
 tela; o "Ver exemplo" continua). O que é cadastro com janela própria (terminal, tipo de produção, data especial, pausa,

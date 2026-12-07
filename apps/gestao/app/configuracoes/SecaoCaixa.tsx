@@ -54,8 +54,9 @@ export function SecaoCaixa() {
     };
   }, [aplicar]);
 
-  const mudouLimite = !!dados && limite !== emTexto(dados.limiteGavetaCentavos);
-  const mudouTolerancia = !!dados && tolerancia !== emTexto(dados.toleranciaCentavos);
+  // Comparados em centavos: "2" e "2,00" são o mesmo valor (texto que não é dinheiro conta como mudança).
+  const mudouLimite = !!dados && centavosDoTexto(limite) !== dados.limiteGavetaCentavos;
+  const mudouTolerancia = !!dados && centavosDoTexto(tolerancia) !== dados.toleranciaCentavos;
   const mudouLista = !!dados && JSON.stringify(itens.map((i) => i.texto)) !== JSON.stringify(dados.checklist);
   const partes = [mudouLimite && "Limite da gaveta", mudouTolerancia && "Tolerância do fechamento", mudouLista && "Lista do início do turno"].filter(Boolean) as string[];
 
@@ -64,13 +65,15 @@ export function SecaoCaixa() {
     const novos: typeof erros = {};
     const c = centavosDoTexto(limite);
     if (c === null) novos.limite = "Digite o limite em reais, como 500,00.";
-    const t = centavosDoTexto(tolerancia);
-    if (t === null) novos.tolerancia = "Digite a tolerância em reais, como 2,00.";
+    const t = mudouTolerancia ? centavosDoTexto(tolerancia) : null;
+    if (mudouTolerancia && t === null) novos.tolerancia = "Digite a tolerância em reais, como 2,00.";
     setErros(novos);
-    if (c === null || t === null) return false;
+    if (c === null || (mudouTolerancia && t === null)) return false;
     const checklist = itens.map((i) => i.texto.trim()).filter(Boolean);
-    // A rota grava os três juntos (uma linha nova com autor e horário); o que não mudou vai como está.
-    const r = await chamar<Ajustes>("/api/caixa/ajustes", "POST", { limiteGavetaCentavos: c, toleranciaCentavos: t, checklist });
+    // A tolerância só vai quando a pessoa a mudou (o servidor mantém a gravada quando ela não vem): assim salvar o
+    // limite não desfaz a tolerância que outra pessoa mudou nem gera alerta em nome de quem não mexeu nela. Limite e
+    // lista são obrigatórios na rota (vão os dois; pendência da conferência de versão na decisão 0042, parte 8).
+    const r = await chamar<Ajustes>("/api/caixa/ajustes", "POST", { limiteGavetaCentavos: c, checklist, ...(mudouTolerancia ? { toleranciaCentavos: t } : {}) });
     if (!r.ok || !r.dados) {
       // O erro aparece no bloco a que ele se refere.
       const m = r.mensagem;

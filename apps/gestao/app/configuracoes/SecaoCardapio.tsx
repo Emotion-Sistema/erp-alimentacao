@@ -46,16 +46,20 @@ export function PrecosNoSite() {
 
   async function salvar(): Promise<boolean> {
     setErros({});
+    // Só as páginas que a pessoa mexeu; as outras acompanham o que o servidor devolve (se outra pessoa mudou uma
+    // delas, o interruptor mostra o valor novo, sem virar uma "mudança" que desfaria a dela).
+    const faltam = new Set(mudaram.map((p) => p.pagina));
     for (const p of mudaram) {
       const r = await chamar<Dados>("/api/site/precos", "POST", { pagina: p.pagina, ligado: ligados[p.pagina] });
       if (!r.ok || !r.dados) {
         setErros({ [p.pagina]: r.mensagem });
         return false;
       }
-      // O que já gravou fica gravado; as outras páginas continuam como a pessoa deixou.
-      const gravada = r.dados.paginas.find((x) => x.pagina === p.pagina);
-      setDados(r.dados);
-      if (gravada) setLigados((l) => ({ ...l, [p.pagina]: gravada.ligado }));
+      faltam.delete(p.pagina);
+      const novos = r.dados;
+      setDados(novos);
+      const aindaFaltam = new Set(faltam);
+      setLigados((l) => Object.fromEntries(novos.paginas.map((x) => [x.pagina, aindaFaltam.has(x.pagina) ? l[x.pagina] : x.ligado])));
     }
     return true;
   }

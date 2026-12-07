@@ -1,4 +1,4 @@
-import { ACOES_DAS_CONFIGURACOES, ehSecao, ehTelaDeConfiguracao, pode, secaoDaTela, secoesDoCargo, TELAS_DE_CONFIGURACAO } from "@erp/dominio";
+import { ACOES_DAS_CONFIGURACOES, ehSecao, ehTelaDeConfiguracao, pode, SECOES_DE_CONFIGURACOES, secaoDaTela, secoesDoCargo, TELAS_DE_CONFIGURACAO } from "@erp/dominio";
 import { Casca } from "../Casca";
 import { carregarAtor } from "../sessao-servidor";
 import { TelaDeConfiguracoes } from "./TelaDeConfiguracoes";
@@ -22,7 +22,15 @@ export default async function PaginaConfiguracoes({ searchParams }: { searchPara
   const tela = ehTelaDeConfiguracao(pedida) ? pedida : null;
   const permitida = tela !== null && secoes.some((s) => s.telas.some((t) => t.codigo === tela));
   const pedidaSecao = um(b.secao);
-  const secao = (permitida ? secaoDaTela(tela).codigo : null) ?? (ehSecao(pedidaSecao) && secoes.some((s) => s.codigo === pedidaSecao) ? pedidaSecao : secoes[0]?.codigo);
+  const secaoPermitida = ehSecao(pedidaSecao) && secoes.some((s) => s.codigo === pedidaSecao);
+  const secao = (permitida ? secaoDaTela(tela).codigo : null) ?? (secaoPermitida ? pedidaSecao : secoes[0]?.codigo);
+  // Tela ou seção pedida que o cargo não abre: a página diz isso (em vez de abrir outra seção calada).
+  const negada =
+    tela && !permitida
+      ? (TELAS_DE_CONFIGURACAO.find((t) => t.codigo === tela)?.nome ?? null)
+      : !tela && ehSecao(pedidaSecao) && !secaoPermitida
+        ? `a seção ${SECOES_DE_CONFIGURACOES.find((s) => s.codigo === pedidaSecao)!.nome}`
+        : null;
   return (
     <Casca ator={ator} app="cadastros" exige={ACOES_DAS_CONFIGURACOES}>
       {secao && (
@@ -30,7 +38,7 @@ export default async function PaginaConfiguracoes({ searchParams }: { searchPara
           secoes={secoes}
           inicial={secao}
           telaPedida={permitida ? tela : null}
-          telaNegada={tela && !permitida ? (TELAS_DE_CONFIGURACAO.find((t) => t.codigo === tela)?.nome ?? null) : null}
+          telaNegada={negada}
           permissoes={{ tiposGerenciar: pode(ator.cargoAtivo, "cadastros.gerenciar"), estacoesGerenciar: pode(ator.cargoAtivo, "estacoes.gerenciar") }}
         />
       )}

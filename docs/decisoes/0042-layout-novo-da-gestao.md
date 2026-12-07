@@ -741,7 +741,8 @@ junta as telas que já existiam e cada gravação continua na rota de sempre, co
    item escondido que apontava para uma tela antiga some sozinho das preferências (o menu só aceita itens do catálogo).
 4. **A página confere no servidor:** a `Casca` aceita uma lista em `exige` (basta uma ação) e a página monta só as seções
    do cargo; o navegador nem pede as rotas das outras. Endereço antigo de uma tela que o cargo não abre (ex.: o supervisor
-   em `/turnos`) mostra "Seu cargo não permite Turnos" e as seções que ele pode ver.
+   em `/turnos`) mostra "Seu cargo não permite Turnos" e as seções que ele pode ver; o mesmo para uma seção pedida por
+   `?secao=` ("Seu cargo não permite a seção Caixa").
 5. **Bloco:** título e explicação à esquerda, o campo à direita (no celular, um embaixo do outro); listas e grades usam o
    bloco "largo" (conteúdo embaixo, largura toda). O campo é o `Campo` de sempre: a explicação é a do bloco, ligada ao
    campo para o leitor de tela, e o "Ver exemplo" continua (decisão 0012).
@@ -750,11 +751,22 @@ junta as telas que já existiam e cada gravação continua na rota de sempre, co
 7. **"Alterações não salvas":** os campos entram na barra (`usarPendencia`): limite da gaveta, tolerância, lista do início
    do turno e desconto de funcionário (Caixa); semana da loja, horário da loja e do delivery e margem de troca de turno
    (Loja e horários); os cinco tempos da previsão (Cozinha e previsão); o preço em cada página do site (Cardápio e site).
-   **Salvar grava só o que mudou**, um bloco por vez, pela rota de sempre, e diz o que salvou ("Salvo: Tolerância do
-   fechamento."); o erro do servidor aparece **no próprio bloco** e a barra diz o que não salvou e leva até ele.
-   **Descartar** volta tudo. Limite, tolerância e lista vão juntos na mesma rota (`POST /api/caixa/ajustes`, como antes; o
-   servidor só grava se algo mudou). O que é cadastro com janela própria **grava na hora, como antes**, com o aviso e o
-   "Desfazer": terminais, tipos de produção, capacidade por turno, datas especiais, pausas e estações.
+   **Salvar chama só as rotas dos blocos que mudaram**, um por vez, pela rota de sempre, e diz o que salvou ("Salvo:
+   Tolerância do fechamento."); o erro do servidor aparece **no próprio bloco** e a barra diz o que não salvou e leva até
+   ele. **Descartar** volta tudo. O que vai em cada envio é o que a rota de sempre pede (nenhuma rota mudou):
+   - **só o que mudou:** a **tolerância** (opcional na rota; só vai quando a pessoa a mudou, então salvar o limite não
+     desfaz a tolerância que outra pessoa gravou nem gera alerta), o **desconto de funcionário**, a **margem de troca de
+     turno** e o **preço de cada página do site** (uma página por envio; as que a pessoa não mexeu passam a mostrar o que
+     o servidor devolveu);
+   - **o conjunto inteiro daquele bloco, porque a rota exige:** **limite da gaveta e lista do início do turno** (vão os
+     dois juntos, mesmo que só um tenha mudado), a **semana da loja** (os 7 dias), o **horário de cada canal** (os 7 dias)
+     e os **cinco tempos da previsão**. Nesses, o valor que a tela carregou vai junto do que mudou: se outra pessoa gravou
+     o mesmo bloco depois que a tela abriu, o salvar desta pessoa grava por cima (como já era nas telas antigas). Ver a
+     pendência da conferência de versão abaixo.
+   Os números são comparados em centavos ("2" e "2,00" são o mesmo valor; o aviso do alerta da tolerância só aparece se
+   o valor mudou). O servidor só grava uma linha nova quando algo mudou. O que é cadastro com janela própria **grava na
+   hora, como antes**, com o aviso e o "Desfazer": terminais, tipos de produção, capacidade por turno, datas especiais,
+   pausas e estações.
 8. **Sair com mudança pendente:** trocar de seção pergunta (Salvar e ir, Descartar e ir, Continuar aqui); clicar num link
    para outra tela (menu, marca) pergunta (Salvar e sair, Sair sem salvar, Continuar aqui); fechar ou recarregar a aba
    mostra o aviso do navegador. As seções ficam todas montadas (as outras escondidas), então buscar ou trocar de aba do
@@ -785,8 +797,11 @@ junta as telas que já existiam e cada gravação continua na rota de sempre, co
 - `menu-da-gestao.teste.ts` (item "Configurações" só para quem tem alguma seção; as telas antigas fora do menu),
   `menu-exige.teste.ts` (a página pede a mesma lista do item), `aplicativos.teste.ts`, `central-de-alertas.teste.ts`,
   `menu-preferencias.teste.ts` e `inventario-das-telas.teste.ts` ajustados e verdes; `pnpm teste` inteiro verde.
-- Teste de tela novo `configuracoes.spec.ts`: cada cargo vê só as suas seções (gerente, sócio investidor, supervisor,
-  cozinheira, caixa recusado e sem o item); o gerente vê o desconto só para leitura e o sócio investidor muda; a barra
+- Teste de tela novo `configuracoes.spec.ts`: cada cargo vê só as suas seções (gerente, sócio investidor, sócio gerente,
+  administrador, supervisor, cozinheira, financeiro pelo aplicativo Cadastros, caixa recusado e sem o item; cozinheira e
+  supervisor recusados em `GET /api/caixa/ajustes`; seção pedida sem permissão avisa "Seu cargo não permite a seção
+  Caixa"); salvar só o limite não leva a tolerância (a de outra pessoa fica e nenhum alerta nasce); "2" e "2,00" iguais;
+  a página do site que outra pessoa mudou acompanha o servidor sem mudança fantasma; o gerente vê o desconto só para leitura e o sócio investidor muda; a barra
   aparece e some (e volta ao valor de antes tira a barra); Salvar grava só a rota do que mudou; erro da tela e do servidor
   no bloco; a tolerância avisa e o alerta nasce no banco; terminais com Novo, Desativar, Desfazer e Reativar sem apagar o
   que se digita em outro bloco; sair da seção e da tela pergunta; a busca filtra; os 6 endereços antigos levam à seção e
@@ -804,6 +819,11 @@ junta as telas que já existiam e cada gravação continua na rota de sempre, co
   ordem é só tela, mas ficou para depois para não mexer no que o caixa já vê. Se quiser, entra sem regra nova.
 - **Seções "Pessoas e cargos" e "Avisos"** da imagem: não existem como configurações hoje. Pessoas e cargos é a parte 9;
   a margem de troca de turno (que é sobre avisos) ficou em Loja e horários, junto dos turnos.
+- **Conferência de versão no servidor (revisor, 07/12/2026):** as rotas de limite e lista do caixa, da semana da loja, do
+  horário de cada canal e dos tempos da previsão recebem o bloco inteiro e não conferem se ele mudou desde que a tela
+  abriu. Duas pessoas editando o mesmo bloco ao mesmo tempo: vale a última, e a mudança da outra some (fica na auditoria).
+  A solução é a rota receber a versão que a tela leu e recusar com "outra pessoa mudou; recarregue" (como a ficha técnica
+  faz com `versaoBase`). É regra nova no servidor: não foi feita agora, fica para o responsável decidir.
 - **A busca geral (Ctrl+K) e o "Trocar cargo" não perguntam** antes de sair com mudança pendente (eles navegam por dentro do
   aplicativo, sem link). A mudança não se perde do banco (nada foi gravado), mas some da tela. Dá para ligar a mesma
   pergunta neles numa conferência do casco.
