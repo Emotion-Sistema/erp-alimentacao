@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { abrirLojaParaOTeste, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, SENHA, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 // Caixa (E17 parte 1, decisão 0038): o caixa confere a lista, conta o troco, abre, faz uma sangria com a
 // senha do supervisor e fecha às cegas. O gerente muda o limite da gaveta. Só dados fictícios.
@@ -80,17 +80,23 @@ test("o caixa abre com o troco contado, faz uma sangria autorizada e fecha às c
 });
 
 test("o gerente vê o fechamento com diferença, confere com justificativa e o sistema já conferiu o exato", async ({ page, browser }) => {
-  // Um caixa abre com R$ 50,00 e fecha contando R$ 30,00 (falta R$ 20,00, acima da tolerância).
+  // Um caixa abre com R$ 70,00, faz uma sangria de R$ 20,00 (envelope) e fecha contando R$ 30,00: esperado R$ 50,00,
+  // falta R$ 20,00 (acima da tolerância).
   const ctx = await browser.newContext();
   const caixa = await ctx.newPage();
   await entrar(caixa, "caixa");
   const sit = await (await caixa.request.get("/api/caixa")).json();
   if (!sit.sessao) {
     const livre = sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id;
-    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: livre, fundo: { "5000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
+    const r = await caixa.request.post("/api/caixa/abrir", { data: { terminalId: livre, fundo: { "5000": 1, "2000": 1 }, checklist: sit.checklist, justificativa: "Teste de tela", chave: `tela-abrir-${Date.now()}` } });
     expect(r.ok()).toBe(true);
   }
   const numero = `T${Date.now() % 1000000000}`;
+  const daSangria = `G${Date.now() % 1000000000}`;
+  const sangria = await caixa.request.post("/api/caixa/movimento", {
+    data: { tipo: "sangria", valorCentavos: 2000, motivo: "Teste de tela", envelope: daSangria, autorizacao: { login: "supervisor", senha: SENHA }, chave: `tela-sangria-${Date.now()}` },
+  });
+  expect(sangria.ok()).toBe(true);
   const fim = await caixa.request.post("/api/caixa/fechar", { data: { contado: { "1000": 3 }, deixado: {}, envelope: numero, chave: `tela-fechar-${Date.now()}` } });
   expect(fim.ok()).toBe(true);
   const { sessaoId } = (await fim.json()) as { sessaoId: number };
@@ -128,6 +134,12 @@ test("o gerente vê o fechamento com diferença, confere com justificativa e o s
   await expect(envelopeDoFechamento).toContainText(`Envelope ${numero}`);
   await expect(janela.getByTestId(`recontagem-${numero}`)).toHaveText("Para recontar");
   await expect(envelopeDoFechamento).not.toContainText("R$");
+  // Recontagem cega: a sangria com o envelope no cofre aparece sem o número do envelope e sem o valor.
+  const sangrias = janela.getByTestId("sangrias");
+  await expect(sangrias.getByTestId("sangria-para-recontar")).toContainText("Sangria (envelope no cofre, para recontar)");
+  await expect(sangrias.getByTestId("sangria-para-recontar")).toContainText("Para recontar");
+  await expect(sangrias).not.toContainText("R$");
+  await expect(sangrias).not.toContainText(daSangria);
   // O botão fica no rodapé fixo da gaveta, sempre à vista (o relatório rola por cima dele).
   await expect(janela.getByTestId("conferir")).toBeInViewport();
   await janela.getByTestId("justificativa").fill("Teste de tela: troco dado a mais");
@@ -152,6 +164,13 @@ test("o gerente vê o fechamento com diferença, confere com justificativa e o s
   await recontar.getByTestId("recontado-1000").fill("3");
   await recontar.getByTestId("gravar-recontagem").click();
   await expect(page.getByText(`Envelope ${numero} conferido: R$ 30,00, igual ao declarado.`)).toBeVisible();
+  // O envelope da sangria também, às cegas.
+  await page.getByTestId(`envelope-${daSangria}`).getByRole("button", { name: `Recontar o envelope ${daSangria}` }).click();
+  await expect(recontar).toBeVisible();
+  await expect(recontar.locator(".janela__cabeca")).not.toContainText("R$");
+  await recontar.getByTestId("recontado-2000").fill("1");
+  await recontar.getByTestId("gravar-recontagem").click();
+  await expect(page.getByText(`Envelope ${daSangria} conferido: R$ 20,00, igual ao declarado.`)).toBeVisible();
   // Recontado, sai de "Para recontar" e aparece em "Todos" com o resultado; a gaveta só mostra.
   await expect(page.getByTestId(`envelope-${numero}`)).toHaveCount(0);
   await page.getByRole("tab", { name: /^Todos/ }).click();
@@ -170,7 +189,13 @@ test("o gerente vê o fechamento com diferença, confere com justificativa e o s
   await page.goto("/fechamentos-do-caixa");
   await page.getByRole("tab", { name: /^Todos/ }).click();
   await page.getByTestId(`fechamento-${sessaoId}`).getByRole("button", { name: /^Ver o fechamento/ }).click();
-  await expect(page.getByTestId("janela-fechamento").getByTestId(`recontagem-${numero}`)).toHaveText("Sem diferença");
+  const depois = page.getByTestId("janela-fechamento");
+  await expect(depois.getByTestId(`recontagem-${numero}`)).toHaveText("Sem diferença");
+  // Recontada, a sangria mostra o número do envelope, o valor e o selo.
+  await expect(depois.getByTestId(`sangria-${daSangria}`)).toContainText(`Sangria, envelope ${daSangria}`);
+  await expect(depois.getByTestId(`sangria-${daSangria}`)).toContainText("R$ 20,00");
+  await expect(depois.getByTestId(`recontagem-${daSangria}`)).toHaveText("Sem diferença");
+  await expect(depois.getByTestId("sangria-para-recontar")).toHaveCount(0);
 });
 
 test("fechamentos e cofre no celular: cartões e a gaveta de baixo para cima", async ({ page }) => {

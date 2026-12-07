@@ -154,10 +154,12 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
       WHERE d.por = s.operador_id AND d.em BETWEEN s.aberta_em AND s.fechada_em ORDER BY d.em`.execute(db)
   ).rows;
   const movimentos = (
-    await sql<{ tipo: "sangria" | "suprimento"; valor: number; motivo: string; autorizou: string; em: Date; envelope: string | null }>`
-      SELECT m.tipo, m.valor_centavos AS valor, m.motivo, u.nome AS autorizou, m.em, en.numero AS envelope
+    await sql<{ tipo: "sangria" | "suprimento"; valor: number; motivo: string; autorizou: string; em: Date; envelope: string | null; para_recontar: boolean }>`
+      SELECT m.tipo, m.valor_centavos AS valor, m.motivo, u.nome AS autorizou, m.em, en.numero AS envelope,
+        (en.id IS NOT NULL AND r.envelope_id IS NULL) AS para_recontar
       FROM caixa_movimento m JOIN usuario u ON u.id = m.autorizado_por
       LEFT JOIN caixa_envelope en ON en.movimento_id = m.id
+      LEFT JOIN caixa_envelope_recontagem r ON r.envelope_id = en.id
       WHERE m.sessao_id = ${id} ORDER BY m.id`.execute(db)
   ).rows;
   const conf = (
@@ -180,7 +182,8 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
   ).rows.map((x) => ({ funcionario: x.funcionario, forma: x.forma, centavos: x.centavos, motivo: x.motivo, autorizadoPor: x.autorizou, em: x.em.toISOString() }));
   const envelopes = (await lerEnvelopes(db, sql`en.sessao_id = ${id}`))
     .reverse()
-    .map((e) => ({ numero: e.numero, origem: e.origem, declaradoCentavos: e.valor, recontagem: e.recontagem }));
+    // Recontagem cega (decisão 0039; revisão da parte 7 da 0042): sem a recontagem, o relatório não traz o valor declarado.
+    .map((e) => ({ numero: e.numero, origem: e.origem, declaradoCentavos: e.recontagem ? e.valor : null, recontagem: e.recontagem }));
   await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.fechamentos_ver", resultado: "permitido", alvoTipo: "caixa_sessao", alvoId: id, ip: quem.ip });
   return {
     ...naLista(l),
@@ -195,7 +198,16 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
     quitacoes,
     estornos: estornos.map((e) => ({ pedidoId: e.pedido_id, forma: e.forma, centavos: e.centavos, motivo: e.motivo, autorizadoPor: e.autorizou, em: e.em.toISOString() })),
     descontos: descontos.map((d) => ({ pedidoId: d.pedido_id, tipo: d.tipo, motivo: d.motivo, autorizadoPor: d.autorizou, em: d.em.toISOString() })),
-    movimentos: movimentos.map((m) => ({ tipo: m.tipo, valorCentavos: m.valor, motivo: m.motivo, autorizadoPor: m.autorizou, em: m.em.toISOString(), envelope: m.envelope })),
+    // Sangria com o envelope ainda no cofre: nem o número nem o valor (quem confere também reconta, às cegas).
+    movimentos: movimentos.map((m) => ({
+      tipo: m.tipo,
+      valorCentavos: m.para_recontar ? null : m.valor,
+      motivo: m.motivo,
+      autorizadoPor: m.autorizou,
+      em: m.em.toISOString(),
+      envelope: m.para_recontar ? null : m.envelope,
+      paraRecontar: m.para_recontar,
+    })),
     envelopes,
     surpresas,
     pendencia: pend ? { pedidos: pend.pedidos, motivo: pend.motivo } : null,

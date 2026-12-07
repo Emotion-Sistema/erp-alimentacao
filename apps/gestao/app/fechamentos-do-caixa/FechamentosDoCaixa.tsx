@@ -399,6 +399,17 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
             <Bloco titulo="Sangrias e suprimentos" testid="sangrias">
               <ul className="fc-linhas">
                 {r.movimentos.map((m, i) => {
+                  // Recontagem cega: enquanto o envelope espera no cofre, o servidor não manda o número nem o valor.
+                  if (m.paraRecontar || m.valorCentavos === null)
+                    return (
+                      <Linha
+                        key={i}
+                        rotulo="Sangria (envelope no cofre, para recontar)"
+                        apoio={`${horaDe(m.em)}. ${m.motivo}. ${autorizou(m.autorizadoPor)}`}
+                        selo={<Selo s={seloDaRecontagem(null)} />}
+                        testid="sangria-para-recontar"
+                      />
+                    );
                   const env = recontagemDe(m.envelope);
                   return (
                     <Linha
@@ -407,6 +418,7 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
                       apoio={`${horaDe(m.em)}. ${m.motivo}. ${autorizou(m.autorizadoPor)}`}
                       valor={`${m.tipo === "sangria" ? "− " : "+ "}${reais(m.valorCentavos)}`}
                       selo={m.envelope && <Selo s={seloDaRecontagem(env?.recontagem ?? null)} testid={`recontagem-${m.envelope}`} />}
+                      testid={m.envelope ? `sangria-${m.envelope}` : undefined}
                     />
                   );
                 })}
