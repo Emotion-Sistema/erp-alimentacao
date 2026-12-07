@@ -216,13 +216,14 @@ export async function desfazerAcaoEmMassa(db: Banco, ator: Ator | null, dados: u
     return await db.transaction().execute(async (trx) => {
       // A mesma trava de toda gravação de produto: dois "Desfazer" ao mesmo tempo viram um só.
       await sql`SELECT pg_advisory_xact_lock(hashtext(${"posicao:produto"}))`.execute(trx);
+      // ORDER BY auditoria.id (o número), não "id": o "id" da lista é texto, e em texto "10000" vem antes de "9999".
       const registros = (
         await sql<Registro>`
           SELECT id::text, alvo_id, detalhes FROM auditoria
           WHERE usuario_id = ${quem.usuarioId} AND ocorrido_em > now() - make_interval(mins => ${MINUTOS_PARA_DESFAZER_EM_MASSA})
             AND acao = 'cadastros.gerenciar' AND resultado = 'permitido' AND alvo_tipo = 'produto'
             AND detalhes->>'operacao' IN ('em_massa', 'em_massa_desfazer')
-          ORDER BY id`.execute(trx)
+          ORDER BY auditoria.id`.execute(trx)
       ).rows;
       const doLote = registros.filter((r) => r.detalhes.operacao === "em_massa" && r.detalhes.lote === lote);
       if (!doLote.length) throw new ErroDeRegra("nao_encontrado", `Não há o que desfazer: o "Desfazer" vale por ${MINUTOS_PARA_DESFAZER_EM_MASSA} minutos, só para a sua última ação em massa.`);

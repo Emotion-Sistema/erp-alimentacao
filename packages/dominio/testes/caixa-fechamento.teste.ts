@@ -125,7 +125,8 @@ describe("fechamento conferido pelo sistema", () => {
       { forma: "dinheiro", bandeira: null, quantidade: 1, centavos: 3000 },
     ]);
     expect(r.descontos).toEqual([expect.objectContaining({ pedidoId: pedidoB, tipo: "valor", motivo: "Cliente fiel" })]);
-    expect(r.movimentos).toEqual([expect.objectContaining({ tipo: "sangria", valorCentavos: 4000 })]);
+    // Recontagem cega: com o envelope da sangria ainda no cofre, o relatório não traz o número nem o valor (parte 7 da 0042).
+    expect(r.movimentos).toEqual([expect.objectContaining({ tipo: "sangria", valorCentavos: null, envelope: null, paraRecontar: true })]);
     expect(r.conferencia).toMatchObject({ automatica: true, por: null });
     // Conferir de novo o que já está conferido: recusado, e o evento continua único.
     expect((await erroDe(conferirFechamento(db, gerente, { sessaoId, justificativa: "Tudo certo" }))).codigo).toBe("conflito");
@@ -295,6 +296,53 @@ describe("cofre e envelopes (parte 2)", () => {
       expect.objectContaining({ numero: envFecha, declaradoCentavos: 5000, recontagem: expect.objectContaining({ diferencaCentavos: 0 }) }),
     ]);
     expect((await listarEnvelopes(db, gerente)).some((e) => e.sessaoId === sessaoId)).toBe(false);
+  });
+
+  it("recontagem cega no relatório (layout parte 7): envelope para recontar sem número nem valor; depois da recontagem, tudo", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    const [s1, s2, fe] = [env(), env(), env()];
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 2000, motivo: "Cofre 1", autorizacao: sup, envelope: s1, chave: ch() });
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "suprimento", valorCentavos: 1000, motivo: "Troco", autorizacao: sup, chave: ch() });
+    await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 3000, motivo: "Cofre 2", autorizacao: sup, envelope: s2, chave: ch() });
+    // 100 - 20 + 10 - 30 = 60; deixa 10 de troco: envelope do fechamento de 50.
+    await fecharCaixa(db, ator, { contado: { "5000": 1, "1000": 1 }, deixado: { "1000": 1 }, envelope: fe, chave: ch() });
+    const antes = await relatorioDoFechamento(db, gerente, { sessaoId });
+    // Para recontar: a sangria não traz o número nem o valor, e o envelope não traz o declarado.
+    expect(antes.movimentos.map((m) => [m.tipo, m.valorCentavos, m.envelope, m.paraRecontar])).toEqual([
+      ["sangria", null, null, true],
+      ["suprimento", 1000, null, false],
+      ["sangria", null, null, true],
+    ]);
+    expect(antes.envelopes.map((e) => [e.numero, e.origem, e.declaradoCentavos, e.recontagem])).toEqual([
+      [s1, "sangria", null, null],
+      [s2, "sangria", null, null],
+      [fe, "fechamento", null, null],
+    ]);
+    // Nada na resposta liga um número de envelope a um valor (os totais do fechamento continuam: são totais).
+    expect(JSON.stringify(antes.movimentos)).not.toMatch(/2000|3000/);
+    expect(JSON.stringify(antes.envelopes)).not.toMatch(/2000|3000|5000/);
+    expect(antes).toMatchObject({ esperadoCentavos: 6000, contadoCentavos: 6000, diferencaCentavos: 0 });
+    // A leitura continua com a mesma permissão: o caixa e o supervisor não leem o relatório.
+    for (const quem of [ator, await atorDoCargo(db, "supervisor")]) expect((await erroDe(relatorioDoFechamento(db, quem, { sessaoId }))).codigo).toBe("sem_permissao");
+    // No cofre, os mesmos envelopes seguem sem valor antes da recontagem.
+    const doCaixa = (await listarEnvelopes(db, gerente)).filter((e) => e.sessaoId === sessaoId);
+    expect(doCaixa.map((e) => e.numero)).toEqual([s1, s2, fe]);
+    expect(JSON.stringify(doCaixa)).not.toMatch(/2000|3000|5000|Centavos/);
+    // Recontados s1 e o do fechamento: o relatório passa a trazer número, valor e o declarado deles; s2 continua cego.
+    const id = (n: string) => doCaixa.find((e) => e.numero === n)!.id;
+    await recontarEnvelope(db, gerente, { envelopeId: id(s1), encontrado: true, contado: { "2000": 1 } });
+    await recontarEnvelope(db, gerente, { envelopeId: id(fe), encontrado: true, contado: { "5000": 1 } });
+    const depois = await relatorioDoFechamento(db, gerente, { sessaoId });
+    expect(depois.movimentos.map((m) => [m.tipo, m.valorCentavos, m.envelope, m.paraRecontar])).toEqual([
+      ["sangria", 2000, s1, false],
+      ["suprimento", 1000, null, false],
+      ["sangria", null, null, true],
+    ]);
+    expect(depois.envelopes.map((e) => [e.numero, e.declaradoCentavos, e.recontagem?.diferencaCentavos ?? null])).toEqual([
+      [s1, 2000, 0],
+      [s2, null, null],
+      [fe, 5000, 0],
+    ]);
   });
 
   it("envelope não encontrado pede observação e alerta; o banco segura o operador e a conta errada", async () => {
