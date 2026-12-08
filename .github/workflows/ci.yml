@@ -99,9 +99,20 @@ jobs:
       - name: Navegador dos testes de tela
         if: steps.cache-pw.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --with-deps chromium
+      # O espelho do apt às vezes trava (08/12/2026: esta etapa levou 13 min e depois 20 min, e o job estourou o
+      # prazo com os testes já verdes). Cada tentativa tem 3 min; até 3 tentativas.
       - name: Bibliotecas do navegador
         if: steps.cache-pw.outputs.cache-hit == 'true'
-        run: pnpm exec playwright install-deps chromium
+        timeout-minutes: 11
+        run: |
+          for i in 1 2 3; do
+            timeout --kill-after=15 180 pnpm exec playwright install-deps chromium && exit 0
+            echo "Tentativa $i das bibliotecas do navegador não terminou em 3 min; tentando de novo."
+            # A tentativa interrompida solta as travas do apt ao terminar; o dpkg termina o que ficou pela metade.
+            sudo pkill -x apt-get || true
+            sudo dpkg --configure -a || true
+          done
+          exit 1
       - name: Testes de tela (cada cargo pela tela)
         run: pnpm teste:tela --shard=${{ matrix.parte }}/2
       # Falha de tela: guarda o retrato da página e o resumo de cada teste que falhou (7 dias), para achar a
