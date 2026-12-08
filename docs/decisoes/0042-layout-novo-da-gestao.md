@@ -1485,6 +1485,23 @@ O atendente marca Entregue, nunca Pago. O inventário continua com 54 telas.
    cardápio fica travado até a comanda chegar** (os cartões ficam claros, como os que não vendem) e, **se a primeira leitura falha**
    (a da comanda ou a do pedido da mesa), continua travado com o erro e **"Tentar de novo"**: sem a comanda, não se lança no escuro.
    As releituras que falham depois continuam só avisando (a última comanda lida vale). Nenhuma rota nem regra do servidor mudou.
+10. **Ajustes da revisão (08/12/2026):**
+    - **Pedido da mesa que fecha com a tela aberta** (o caixa recebeu e foi entregue, ou desistiram em outro aparelho): antes a tela
+      travava em "Pedido não encontrado." e o "Tentar de novo" pedia o mesmo pedido fechado. Agora, na mesa, a leitura da comanda
+      que volta "não encontrado" (ou fechado, para quem vê todos) **volta a procurar a comanda aberta da mesa** (outra, ou a mesa
+      livre), com o aviso "A comanda anterior desta mesa foi fechada."; vale na primeira leitura, na releitura de 10 em 10 s e no
+      "Tentar de novo" (que, na mesa, sempre procura pela mesa). O próximo item abre outro pedido com uma **chave nova** (a de antes é
+      do pedido fechado e cairia nele). Resposta atrasada de um pedido que já não é o da tela é ignorada.
+    - **Sugestões de tempo de preparo** aparecem também quando o período não tem envio (vêm das medidas, não do período; o estado
+      vazio do Prometido x realizado escondia as duas coisas).
+    - **Senha e código nunca no endereço, mesmo sem JavaScript** (o problema já existia antes da 12b): antes de o JavaScript carregar,
+      o Enter mandava o formulário de entrar (e o do código do segundo fator) pelo jeito padrão do navegador, um GET com
+      `?login=...&senha=...` (ou `?codigo=...`) no endereço, que fica no histórico do aparelho. Agora os dois formulários são **POST**
+      para a própria página com `?sem-js=1` (`/entrar?sem-js=1`, `/segundo-fator?sem-js=1`): a senha e o código vão no corpo, a página
+      **não confere nada** e só mostra "A página ainda não tinha terminado de carregar... tente de novo". Quem entra continua sendo só a
+      API de sessão (`POST /api/sessao` e `/api/sessao/segundo-fator`), com o limite de tentativas; nenhuma rota de API mudou. Os outros
+      campos de senha da gestão (liberar venda, caixa, funcionários) só aparecem depois de o JavaScript carregar e não têm `name`: não
+      vão para o endereço.
 
 ### Peças
 - **Nova:** `apps/gestao/app/sem-casca.css` (carregada no layout raiz): o acabamento de `balcao.css` (botões, campos, cartão,
@@ -1525,6 +1542,14 @@ O atendente marca Entregue, nunca Pago. O inventário continua com 54 telas.
   pedidos); Entrar e Segundo fator (sem menu, no celular e no tablet sem estouro; **a mesma mensagem para usuário inexistente e
   senha errada**; nada de senha no endereço; a logo do escuro; o dono configura pelo QR e entra; código errado recusado, sem ir para
   o endereço); o tablet sem menu, deitado e em pé sem estouro.
+- Da revisão (08/12/2026), no mesmo `apps-12b.spec.ts`: a **baixa de verdade** (um bolo de teste com ficha e 2 kg de farinha na área
+  da cafeteria: o envio baixa uma vez, e alterar, Iniciar, Pronto, Peguei e Entregue não baixam de novo); o **"Tentar de novo" da
+  Produção e da comanda com os relógios da página parados** (`page.clock`): só o clique lê de novo, e a contagem de leituras sobe 1;
+  com o botão quebrado de propósito, os dois testes falham; as **sugestões de tempo** com o período vazio (resposta da API com `total
+  0` e uma sugestão); o **pedido da mesa que fecha** (antes da primeira leitura, na releitura de 10 em 10 s e com o "Tentar de novo"),
+  que falha sem a correção; e **Entrar e Segundo fator com o JavaScript desligado** (`javaScriptEnabled: false`): o Enter leva a
+  `/entrar?sem-js=1` e a `/segundo-fator?sem-js=1`, sem senha, usuário nem código no endereço, sem sessão aberta (na versão de antes
+  o endereço ficava `/entrar?login=atendente&senha=...`).
 - Ajustados: `abas-prototipo` (Meus pedidos pelo cartão; a Produção pelo que cada coluna quer dizer) e `estimativa` (o número da fila
   por área e o período com `aria-current`). Passaram sem mudança: `estacao`, `producao-telas`, `retiradas`, `alterar-pedido`,
   `disponibilidade`, `mesa-qr`, `historico`, `combos`, `ajuda-nos-campos`, `tela-cheia` e a suíte inteira.
