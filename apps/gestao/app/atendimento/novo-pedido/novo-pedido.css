@@ -84,6 +84,8 @@
 .np-total__l--total { padding-top: 4px; font-size: 1.0625rem; font-weight: var(--peso-forte); color: var(--cor-texto); }
 .casca .np-total .erp-botao { width: 100%; margin-top: 6px; }
 .np-aviso { margin: 0; font-size: 0.78125rem; color: var(--cor-texto-suave); }
+/* A comanda anterior da mesa fechou com a tela aberta: o aviso no alto da comanda (some no próximo toque). */
+.np-itens__aviso { padding: 10px 0 2px; }
 
 /* Comanda gravada (E13): tipo do pedido, rodadas enviadas, detalhe e ações de cada item. */
 .np-tipo { display: grid; gap: var(--espaco-2); padding: 12px 18px 0; }

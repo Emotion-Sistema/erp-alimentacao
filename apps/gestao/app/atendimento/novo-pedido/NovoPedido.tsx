@@ -19,6 +19,9 @@
  * pela lista) não chega, o cardápio fica travado. Antes, um toque nesse meio tempo não achava a linha que já estava na
  * comanda e lançava outra linha do mesmo produto, em vez de somar (o servidor reaproveita o pedido aberto da mesa). Se a
  * primeira leitura falha, o cardápio continua travado, com o erro e "Tentar de novo": sem a comanda, não se lança no escuro.
+ * Na mesa, se o pedido fecha com a tela aberta (o caixa recebeu e foi entregue, ou desistiram em outro aparelho), a leitura
+ * volta a procurar a comanda aberta da mesa (outra, ou a mesa livre) em vez de travar no pedido fechado; "Tentar de novo"
+ * também procura de novo pela mesa.
  *
  * Disponibilidade (E12, decisão 0033): cada cartão mostra o selo da situação. Esgotado, acabou e fora
  * do horário ficam visíveis mas não lançam. O cardápio se atualiza a cada 30 s; a comanda, a cada 10 s
@@ -86,6 +89,14 @@ export function NovoPedido({
   const [busca, setBusca] = useState("");
 
   const [pedidoId, setPedidoId] = useState<number | null>(pedidoInicial);
+  /** O pedido que a tela está mostrando agora (para ignorar a resposta atrasada de um pedido que já não é o da tela). */
+  const pedidoAtual = useRef<number | null>(pedidoInicial);
+  const usarPedido = useCallback((id: number | null) => {
+    pedidoAtual.current = id;
+    setPedidoId(id);
+  }, []);
+  /** A comanda anterior da mesa fechou com a tela aberta e a tela voltou à mesa (aviso até o próximo toque). */
+  const [anteriorFechada, setAnteriorFechada] = useState(false);
   const [comanda, setComanda] = useState<ComandaDoPedido | null>(null);
   const [carregandoComanda, setCarregandoComanda] = useState(pedidoInicial !== null || mesa !== null);
   /** A primeira leitura da comanda (ou do pedido da mesa) falhou: sem ela, um toque lançaria uma linha repetida. */
@@ -166,16 +177,8 @@ export function NovoPedido({
     };
   }, []);
 
-  const recarregar = useCallback(async (id: number) => {
-    const r = await chamar<ComandaDoPedido>(`/api/pedidos/comanda?id=${id}`);
-    if (r.ok && r.dados) {
-      comandaLida.current = true;
-      setComanda(r.dados);
-      setErroDaComanda("");
-    } else if (!comandaLida.current) setErroDaComanda(r.mensagem);
-    else if (r.status !== 0) setErro(r.mensagem);
-    setCarregandoComanda(false);
-  }, []);
+  /** Na mesa (e não num pedido aberto pela lista): a tela sabe procurar a comanda aberta dela. */
+  const daMesa = mesa !== null && pedidoInicial === null;
 
   /** Mesa: a comanda aberta dela, se houver (com ela, a leitura da comanda continua pelo efeito do pedido). */
   const buscarDaMesa = useCallback(
@@ -184,15 +187,54 @@ export function NovoPedido({
       const r = await chamar<{ pedidoId: number | null }>(`/api/pedidos/mesa?codigo=${encodeURIComponent(mesa.codigo)}`);
       if (!vivo()) return;
       if (r.ok && r.dados?.pedidoId) {
-        setPedidoId(r.dados.pedidoId);
+        usarPedido(r.dados.pedidoId);
         return;
       }
       // Sem resposta, não se sabe se a mesa já tem comanda: trava o cardápio até ler de novo.
       setErroDaComanda(r.ok ? "" : r.mensagem);
       setCarregandoComanda(false);
     },
-    [mesa],
+    [mesa, usarPedido],
   );
+
+  /**
+   * Procura de novo a comanda aberta da mesa, do zero: o pedido que a tela tinha fechou (ou a leitura falhou). O próximo
+   * item abre outro pedido com uma chave nova (a de antes é do pedido fechado e cairia nele).
+   */
+  const procurarNaMesa = useCallback(
+    (fechou: boolean) => {
+      comandaLida.current = false;
+      chaveAbrir.current = novaChave("abrir");
+      usarPedido(null);
+      setComanda(null);
+      setDepois(new Set());
+      setAgoraMesmo(new Set());
+      setErroDaComanda("");
+      setAnteriorFechada(fechou);
+      setCarregandoComanda(true);
+      void buscarDaMesa();
+    },
+    [buscarDaMesa, usarPedido],
+  );
+
+  const recarregar = useCallback(
+    async (id: number) => {
+      const r = await chamar<ComandaDoPedido>(`/api/pedidos/comanda?id=${id}`);
+      // Resposta de um pedido que já não é o da tela (a tela voltou à mesa, ou abriu outro): não vale mais.
+      if (id !== pedidoAtual.current) return;
+      // Mesa: o pedido fechou (ou não existe mais para quem só lança): volta a procurar a comanda aberta da mesa.
+      if (daMesa && (r.status === 404 || (r.ok && r.dados?.fechado))) return procurarNaMesa(true);
+      if (r.ok && r.dados) {
+        comandaLida.current = true;
+        setComanda(r.dados);
+        setErroDaComanda("");
+      } else if (!comandaLida.current) setErroDaComanda(r.mensagem);
+      else if (r.status !== 0) setErro(r.mensagem);
+      setCarregandoComanda(false);
+    },
+    [daMesa, procurarNaMesa],
+  );
+
   useEffect(() => {
     if (pedidoInicial !== null || !mesa) return;
     let vivo = true;
@@ -202,12 +244,12 @@ export function NovoPedido({
     };
   }, [mesa, pedidoInicial, buscarDaMesa]);
 
-  /** "Tentar de novo" da comanda que não chegou: lê o pedido (ou procura o da mesa) outra vez. */
+  /** "Tentar de novo" da comanda que não chegou: na mesa, procura a comanda aberta dela de novo; fora dela, lê o pedido. */
   function lerComandaDeNovo() {
+    if (daMesa) return procurarNaMesa(false);
     setErroDaComanda("");
     setCarregandoComanda(true);
     if (pedidoId !== null) void recarregar(pedidoId);
-    else void buscarDaMesa();
   }
 
   useEffect(() => {
@@ -258,7 +300,7 @@ export function NovoPedido({
       setErro(r.mensagem);
       return null;
     }
-    setPedidoId(r.dados.pedidoId);
+    usarPedido(r.dados.pedidoId);
     return r.dados.pedidoId;
   }
 
@@ -267,6 +309,7 @@ export function NovoPedido({
     setOcupado(true);
     setErro("");
     setEnviado(null);
+    setAnteriorFechada(false);
     try {
       const falha = await acao();
       if (falha) setErro(falha);
@@ -567,6 +610,11 @@ export function NovoPedido({
           <ClientesDaMesa pedidoId={pedidoId} clientes={clientes} itens={naComanda} ocupado={ocupado} aoConferir={setConferindo} aoMudar={() => void recarregar(pedidoId)} />
         )}
         <div className="np-itens" data-testid="comanda-itens">
+          {anteriorFechada && (
+            <p className="np-aviso np-itens__aviso" data-testid="comanda-anterior-fechada">
+              A comanda anterior desta mesa foi fechada. Esta é a mesa agora.
+            </p>
+          )}
           {carregandoComanda && <p className="np-vazio">Carregando a comanda…</p>}
           {enviadas.map((r) => (
             <section key={r.id} className="np-rodada" aria-label={`Enviado às ${hora(r.enviadaEm!)}`}>
