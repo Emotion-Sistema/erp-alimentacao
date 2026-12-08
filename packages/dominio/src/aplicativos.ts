@@ -220,15 +220,19 @@ export const APLICATIVOS: readonly Aplicativo[] = [
     aparelho: "celular",
     itens: [
       {
+        // O nome inteiro é o título da tela (segunda conferência da decisão 0042: o topo dizia "Cozinha" e o título "Estoque
+        // da cozinha"); na barra de baixo do celular fica o curto.
         caminho: "/estoque",
-        texto: "Cozinha",
+        texto: "Estoque da cozinha",
+        curto: "Cozinha",
         acao: "estoque.cozinha",
         etapa: "E09",
         icone: "caixa",
       },
       {
         caminho: "/estoque/salao",
-        texto: "Salão",
+        texto: "Estoque do salão",
+        curto: "Salão",
         acao: "estoque.salao",
         etapa: "E09",
         icone: "salao",
@@ -368,7 +372,7 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         texto: "Ingredientes",
         acao: "cadastros.ver",
         icone: "folha",
-        curto: "Insumos",
+        curto: "Ingred.",
       },
       {
         caminho: "/cadastros/embalagens",
