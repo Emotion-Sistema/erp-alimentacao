@@ -604,7 +604,8 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 }
 .cartao-sel > input { position: absolute; left: var(--espaco-3); top: var(--espaco-2); width: 1.125rem; height: 1.125rem; margin: 0.15rem 0 0; accent-color: var(--cor-texto); }
 .cartao-sel:hover { background: var(--cor-superficie); }
-.cartao-sel:focus-within { outline: 0; box-shadow: var(--anel-foco); }
+/* Foco: o anel do layout novo; o contorno transparente aparece no modo de alto contraste do sistema. */
+.cartao-sel:focus-within { outline: 2px solid transparent; outline-offset: 2px; box-shadow: var(--anel-foco); }
 .cartao-sel--marcado, .cartao-sel--marcado:hover { border-color: transparent; background: var(--menu-ativo-fundo); color: var(--menu-ativo-texto); }
 .cartao-sel--marcado .erp-icone { color: var(--selo-sucesso-texto); }
 .cartao-sel--ja, .cartao-sel--ja:hover { opacity: 0.8; cursor: not-allowed; background: var(--cor-superficie); box-shadow: none; border-color: var(--cor-borda-suave); }
