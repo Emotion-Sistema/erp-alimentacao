@@ -1,0 +1,71 @@
+/*
+ * Aba Potes de sorvete (E21 parte 2, decisão 0045). Só variáveis do tema; nenhuma cor escrita. Prefixo "pts-".
+ * Alvos de 44 px no computador e 48 px no celular (decisão 0042).
+ */
+.pts-sabores { display: grid; gap: var(--espaco-4); min-width: 0; }
+.pts-sabores > * { margin: 0; min-width: 0; }
+.pts-vivo:empty { display: none; }
+.pts-suave { color: var(--cor-texto-suave); font-size: var(--texto-pequeno); }
+.pts-numero { font-variant-numeric: tabular-nums; }
+.pts-selos { display: inline-flex; flex-wrap: wrap; gap: var(--espaco-1) var(--espaco-2); align-items: center; }
+.pts-tela td[data-coluna="guardado"] .pts-numero { display: inline-grid; justify-items: end; gap: 2px; }
+
+/* Barra própria no celular (os botões do topo somem lá). */
+.pts-acoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.pts-acoes .erp-botao { flex: 1 1 9rem; display: inline-flex; align-items: center; justify-content: center; gap: var(--espaco-2); min-height: var(--alvo-toque); }
+
+/* Troca de pote: o botão da linha (um toque) e o "Com sobra" ao lado. */
+.pts-troca { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--espaco-2); }
+.casca .pts-troca__botao { display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: 44px; font-weight: var(--peso-forte); white-space: nowrap; }
+.pts-troca__sobra {
+  min-height: 44px; min-width: 44px; padding: 0 var(--espaco-2); border: 0; background: none; cursor: pointer;
+  color: var(--cor-texto); font: inherit; font-size: var(--texto-pequeno); text-decoration: underline; text-underline-offset: 3px;
+}
+.pts-troca__sobra:hover { color: var(--cor-primaria); }
+.pts-troca__sobra:focus-visible { outline: 3px solid var(--anel-foco, var(--cor-primaria)); outline-offset: 2px; border-radius: var(--raio-pequeno); }
+
+/* Cartões do celular. */
+.pts-cartao__linha { display: flex; flex-wrap: wrap; gap: var(--espaco-1); font-size: var(--texto-pequeno); color: var(--cor-texto-suave); }
+.pts-cartao__linha strong, .pts-cartao__linha .pts-numero { color: var(--cor-texto); }
+
+/* Gavetas. */
+.pts-gaveta { display: grid; gap: var(--espaco-4); min-width: 0; }
+.pts-gaveta > * { margin: 0; min-width: 0; }
+.pts-bloco { display: grid; gap: var(--espaco-3); min-width: 0; padding-bottom: var(--espaco-4); border-bottom: 1px solid var(--cor-linha); }
+.pts-bloco:last-child { border-bottom: 0; padding-bottom: 0; }
+.pts-bloco > * { margin: 0; min-width: 0; }
+.pts-bloco h3 { font-size: 1rem; font-weight: var(--peso-forte); }
+.pts-bloco > .erp-botao { justify-self: start; min-height: 44px; }
+.pts-pote { display: grid; gap: 2px; }
+.pts-potes { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
+.pts-potes__item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-1) var(--espaco-3); padding: var(--espaco-2) 0; border-top: 1px solid var(--cor-linha); }
+.pts-potes__item:first-child { border-top: 0; }
+.pts-form { display: grid; gap: var(--espaco-3); min-width: 0; }
+.pts-form > * { margin: 0; min-width: 0; }
+.pts-form__linha { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--espaco-3); align-items: start; min-width: 0; }
+.pts-linha-receber { display: grid; gap: var(--espaco-3); min-width: 0; margin: 0; padding: var(--espaco-3); border: 1px solid var(--cor-borda-suave); border-radius: var(--raio); }
+.pts-linha-receber > legend { font-weight: var(--peso-forte); padding: 0 var(--espaco-1); }
+.pts-linha-receber > .erp-botao { justify-self: start; }
+.pts-contar { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
+.pts-contar__item { display: grid; gap: var(--espaco-2); padding: var(--espaco-3) 0; border-top: 1px solid var(--cor-linha); min-width: 0; }
+.pts-contar__item:first-child { border-top: 0; padding-top: 0; }
+.pts-contar__cabeca { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--espaco-1) var(--espaco-3); }
+
+/* Pedido à franquia. */
+.pts-resumo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-3); }
+.pts-resumo > .erp-botao { display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: 44px; margin-left: auto; }
+.pts-resumo__numero { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--espaco-1) var(--espaco-2); margin: 0; }
+.pts-resumo__numero strong { font-size: 1.375rem; font-variant-numeric: tabular-nums; }
+
+/* Consumo: barra simples (CSS), com o número ao lado. */
+.pts-barra { display: flex; align-items: center; gap: var(--espaco-2); min-width: 0; }
+.pts-barra__trilho { flex: 1 1 6rem; max-width: 12rem; height: 8px; border-radius: 4px; background: var(--grafico-anterior); overflow: hidden; }
+.pts-barra__cheio { display: block; height: 100%; background: var(--grafico-atual); border-radius: 4px; }
+
+@media (max-width: 40rem) {
+  .casca .pts-troca { width: 100%; justify-content: stretch; }
+  .casca .pts-troca__botao { flex: 1 1 auto; justify-content: center; min-height: var(--alvo-toque); }
+  .pts-troca__sobra { min-height: var(--alvo-toque); }
+  .pts-resumo > .erp-botao { margin-left: 0; width: 100%; justify-content: center; min-height: var(--alvo-toque); }
+  .pts-bloco > .erp-botao { justify-self: stretch; min-height: var(--alvo-toque); }
+}

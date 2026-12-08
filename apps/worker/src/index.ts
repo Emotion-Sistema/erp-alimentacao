@@ -6,7 +6,8 @@
  * da reposição na virada do dia (E10; decisão 0029), de hora em hora no fuso da loja,
  * com a primeira logo depois da meia-noite dela; e, a cada 5 minutos, o aviso urgente do
  * estoque que ninguém viu sobe para o superior (E10 parte 2, migração 0028); e, de hora em hora, os
- * avisos de validade por lote: "perto do vencimento" e "vencido sem perda" (ideia nº 15, migração 0029).
+ * avisos de validade por lote: "perto do vencimento" e "vencido sem perda" (ideia nº 15, migração 0029); e, de hora
+ * em hora, os potes de sorvete da 60 Sabores (reavaliação e validade; E21 parte 2, migração 0061).
  * Entrega à produção (E11 parte 2, decisão 0031): a cada segundo, trata a outbox (oferece os tickets
  * novos às telas) e repete ou alerta os que nenhuma tela confirmou. Ao subir, entrega o que ficou
  * pendente enquanto ele estava fora (RC-01 critério 5).
@@ -19,7 +20,7 @@
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
-import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa, enviarResumosDoDia, atualizarVitrine } from "@erp/dominio";
+import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarPotes, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa, enviarResumosDoDia, atualizarVitrine } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -99,6 +100,18 @@ await boss.work(FILA_VALIDADE, async () => {
 });
 await boss.schedule(FILA_VALIDADE, "10 * * * *", null, { tz: fuso });
 await boss.send(FILA_VALIDADE, null);
+
+// Potes de sorvete da 60 Sabores (E21 parte 2, decisão 0045): minuto 15 de toda hora. Reavalia os sabores (pote
+// guardado que venceu sai da conta das linhas) e, com a loja em turno, avisa os potes perto do vencimento ou vencidos;
+// cada pote avisa uma vez só (chave primária de sorvete_pote_aviso, sob uma trava).
+const FILA_POTES = "sorvete-potes";
+await boss.createQueue(FILA_POTES, { policy: "stately" });
+await boss.work(FILA_POTES, async () => {
+  const r = await avisarPotes(db);
+  if (r.avisos > 0) log("info", "avisos dos potes de sorvete enviados", r);
+});
+await boss.schedule(FILA_POTES, "15 * * * *", null, { tz: fuso, missed: "once" });
+await boss.send(FILA_POTES, null);
 
 // Entrega à produção: laço próprio de 1 s (o agendador do pg-boss vai de minuto em minuto e a meta do
 // RC-01 é o ticket chegar em 3 s). Uma volta por vez; erro numa volta não para o laço.

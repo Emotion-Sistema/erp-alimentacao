@@ -59,6 +59,7 @@ export type IconeDoMenu =
   | "estrela"
   | "receita"
   | "maleta"
+  | "sorvete"
   // Menu agrupado (decisão 0042): grupos e barra de baixo de quem usa a gestão inteira.
   | "casa"
   | "sino"
@@ -236,6 +237,16 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         acao: "estoque.salao",
         etapa: "E09",
         icone: "salao",
+      },
+      {
+        // Potes de sorvete da 60 Sabores (E21 parte 2, RC-11, decisão 0045): o supervisor cuida; separado do estoque de
+        // ingredientes (o sorvete fica fora do RC-01).
+        caminho: "/estoque/sorvete",
+        texto: "Potes de sorvete",
+        curto: "Sorvete",
+        acao: "estoque.salao",
+        etapa: "E21",
+        icone: "sorvete",
       },
       {
         caminho: "/estoque/compras",

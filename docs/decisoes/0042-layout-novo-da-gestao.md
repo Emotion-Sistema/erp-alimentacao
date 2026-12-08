@@ -82,7 +82,7 @@ de vendas e o modo escuro) e o plano em partes ("ok", 07/12/2026).
 
    As partes 2 a 10 são as 10 telas desenhadas e aprovadas (Alertas e Busca juntas na parte 3).
 
-## Inventário das telas (`apps/gestao/app/**/page.tsx`; eram 52, a parte 8 somou a 53 e a parte 10, a 54)
+## Inventário das telas (`apps/gestao/app/**/page.tsx`; eram 52, a parte 8 somou a 53, a parte 10, a 54, e a E21 parte 2, a 55)
 Cada tela tem uma parte e um modelo. "Sem casca" = tela fora do menu (entrada, segundo fator, tablet da
 estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 
@@ -142,6 +142,7 @@ estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 | 52 | `/turnos` | Turnos (leva a `/configuracoes`, seção Loja e horários) | 8 | Configurações (endereço antigo, redireciona) |
 | 53 | `/configuracoes` | Configurações (a tela única, com as seções Caixa, Loja e horários, Cozinha e previsão, Cardápio e site) | 8 | Configurações |
 | 54 | `/relatorios/vendas` | Relatório de vendas | 10 | Painel |
+| 55 | `/estoque/sorvete` | Potes de sorvete (60 Sabores; E21 parte 2, decisão 0045) | 6 | Lista padrão + gaveta |
 
 Telas desenhadas que ainda não existem (Cargos, Relatório de vendas, Busca geral, a tela única de
 Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos. Cargos (parte 9) nasceu como aba de `/funcionarios`, sem
