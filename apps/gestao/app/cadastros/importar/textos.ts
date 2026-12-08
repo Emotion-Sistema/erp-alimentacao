@@ -10,7 +10,8 @@ export const TI = {
   },
   passo1: {
     titulo: "1. O que vai importar",
-    tipo: "O que vai importar",
+    // Não repete o título do passo (segunda conferência da decisão 0042).
+    tipo: "Tipo da planilha",
     tipoAjuda: "Uma planilha é de um tipo só: ingredientes do estoque ou produtos do cardápio.",
     tipoExemplo: "Produtos, para uma lista com nome, categoria e preço de cada item do cardápio.",
     opcao: { ingredientes: "Ingredientes", produtos: "Produtos" },

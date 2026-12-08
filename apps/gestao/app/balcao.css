@@ -256,6 +256,7 @@
 .casca .casca__recusa { display: grid; gap: var(--espaco-2); max-width: 46rem; padding: var(--espaco-4) calc(var(--espaco-4) + 2px); background: var(--cor-cartao); border-radius: var(--raio-cartao); box-shadow: var(--sombra-cartao); }
 .casca .casca__recusa > * { margin: 0; }
 .casca .casca__recusa p { color: var(--cor-texto-suave); font-size: 0.9375rem; }
+.casca .casca__recusa-voltar { justify-self: start; }
 
 /* Cabeçalho de colunas da lista (versalete pequeno), como o da tabela do protótipo. */
 .balcao-lista__cab {

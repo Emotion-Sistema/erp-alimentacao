@@ -48,7 +48,7 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 .trilho__nav { display: flex; flex-direction: column; align-items: stretch; gap: var(--espaco-1); width: 100%; }
 .trilho__item {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  min-height: 56px; padding: 6px 2px; border-radius: var(--raio);
+  min-height: 56px; padding: 6px 0; border-radius: var(--raio);
   color: var(--cor-texto-suave); text-decoration: none; font-size: 0.75rem; font-weight: var(--peso-forte); line-height: 1.15;
   text-align: center; -webkit-tap-highlight-color: transparent;
   transition: background-color var(--transicao), color var(--transicao);
@@ -466,12 +466,12 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
     display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
     background: var(--cor-cartao); border-top: 1px solid var(--cor-borda-suave);
     box-shadow: 0 -8px 24px -12px color-mix(in srgb, var(--cor-texto) 30%, transparent);
-    padding: 6px 6px calc(8px + env(safe-area-inset-bottom));
+    --barra-lado: 6px; --barra-entre: 2px;
+    padding: 6px var(--barra-lado) calc(8px + env(safe-area-inset-bottom));
   }
   /* Teclado aberto: a barra sai da frente do campo. */
   body:has(input:focus, textarea:focus, select:focus) .barra { display: none; }
-  .barra__nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; }
-  .barra__vao { width: 84px; }
+  .barra__nav { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--barra-entre); }
   .barra__item {
     appearance: none; border: 0; background: none; font: inherit; cursor: pointer;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
@@ -492,11 +492,16 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
   .barra__svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
   /* Botão grande do meio (ação principal): brasa, saltado da barra, com o nome embaixo. */
+  /* Fica exatamente em cima do vão: a coluna --vao (a contar de 0) das --colunas da barra, com a mesma largura. Antes
+   * ficava no meio da tela, o que só acerta o vão com um número par de espaços (segunda conferência da decisão 0042). */
   .barra__principal {
-    position: absolute; left: 50%; top: -30px; transform: translateX(-50%);
+    --coluna: calc((100% - 2 * var(--barra-lado) - (var(--colunas, 1) - 1) * var(--barra-entre)) / var(--colunas, 1));
+    position: absolute; top: -30px;
+    left: calc(var(--barra-lado) + var(--vao, 0) * (var(--coluna) + var(--barra-entre))); width: var(--coluna);
     display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none;
     color: var(--cor-primaria); font-size: 0.8125rem; font-weight: var(--peso-forte); -webkit-tap-highlight-color: transparent;
   }
+  .barra__principal-texto { max-width: 100%; text-align: center; line-height: 1.2; }
   .barra__principal-botao {
     display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%;
     background: var(--cor-primaria); color: var(--cor-primaria-texto);

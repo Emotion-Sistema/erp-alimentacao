@@ -1,5 +1,6 @@
 import { aplicativoPorCodigo, itemDoCaminho, pode } from "@erp/dominio";
 import { Casca } from "../Casca";
+import { nomeDaTela } from "../nome-da-tela";
 import { carregarAtor } from "../sessao-servidor";
 import { OQueEstaAVenda } from "./OQueEstaAVenda";
 import { PainelDaProducao } from "./PainelDaProducao";
@@ -18,7 +19,8 @@ export default async function Pagina() {
   return (
     <Casca ator={ator} app="producao" exige={item.acao}>
       <div className="prod">
-        <h1>{item.texto}</h1>
+        {/* O nome do item no menu de quem vê: "Produção agora" no menu agrupado, "Visão geral" no aplicativo da cozinha. */}
+        <h1>{nomeDaTela(ator.cargoAtivo, "producao", "/producao")}</h1>
         <p className="hor-tela__intro">Os pedidos chegam sozinhos e andam de uma coluna para a outra: na fila, em preparo e pronto.</p>
         <PainelDaProducao />
         <TemposDaProducao />

@@ -99,7 +99,7 @@ const BASE_DA_GRANDEZA: Record<string, string> = { massa: "g", volume: "ml", con
 /** Última aba usada na gaveta de adicionar (só uma comodidade deste aparelho). */
 const CHAVE_DA_ABA = "erp.ingredientes.aba";
 const ABAS: { id: Aba; nome: string; texto: string }[] = [
-  { id: "rapido", nome: "Rápido", texto: "Vários de uma vez, do catálogo pronto ou de uma lista colada." },
+  { id: "rapido", nome: "Rápido", texto: "Vários de uma vez, do catálogo pronto ou de uma lista colada. Para um ingrediente só, use a aba Comum." },
   { id: "comum", nome: "Comum", texto: "Um ingrediente por vez, digitando cada campo." },
 ];
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;

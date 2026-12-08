@@ -122,6 +122,8 @@ export async function Casca({
     return i ? { caminho: i.caminho, texto: i.curto ?? i.texto, icone: i.icone } : undefined;
   };
   const estrela = agrupado ? atalhoDaEstrela(ator.cargoAtivo, []) : undefined;
+  // Sem menu agrupado e sem aplicativo aberto, o celular não tem barra de baixo (o trilho só aparece no computador).
+  const semMenuNoCelular = !agrupado && !aplicativo;
   return (
     <div
       className={`casca${agrupado ? " casca--agrupada" : ""}`}
@@ -229,9 +231,20 @@ export async function Casca({
           ) : (
             <section className="casca__recusa" data-testid="tela-recusada">
               <h1>Seu cargo não permite esta tela</h1>
-              <p>
-                Se você precisa dela, peça ao gerente para ajustar seu cargo. As telas do seu cargo estão no menu.
-              </p>
+              {semMenuNoCelular ? (
+                // Quem tem mais de um aplicativo e abriu uma tela de fora deles fica sem a barra de baixo no celular (não há
+                // um aplicativo a mostrar): o caminho de volta é o início, com os aplicativos do cargo (segunda conferência).
+                <>
+                  <p>Se você precisa dela, peça ao gerente para ajustar seu cargo. As telas do seu cargo estão no início.</p>
+                  <Link href="/" className="erp-botao erp-botao--secundario casca__recusa-voltar">
+                    Voltar ao início
+                  </Link>
+                </>
+              ) : (
+                <p>
+                  Se você precisa dela, peça ao gerente para ajustar seu cargo. As telas do seu cargo estão no menu.
+                </p>
+              )}
             </section>
           )}
         </main>

@@ -233,6 +233,7 @@ export const TF = {
     semItens: "Nenhum ingrediente ainda.",
     colIngrediente: "Ingrediente ou preparo",
     colQuantidade: "Quantidade",
+    colQuantidadeCurto: "Qtd.",
     colMedida: "Medida caseira",
     colCusto: "Custo",
     preparo: "preparo da casa",

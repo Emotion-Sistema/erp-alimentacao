@@ -6,13 +6,13 @@
  * páginas que mudaram, uma por vez, pela rota de sempre (POST /api/site/precos, site.precos), cada uma com quem e
  * quando. O site leva até 1 minuto para mostrar a mudança.
  */
-import { useEffect, useState } from "react";
-import { Aviso, SeloDeSituacao } from "@erp/interface";
+import { useCallback, useEffect, useState } from "react";
+import { SeloDeSituacao } from "@erp/interface";
 import type { PaginaComPreco, PrecosNoSite as Dados } from "@erp/dominio";
 import { chamar } from "../chamar";
 import { formatarDataHora } from "../formatar";
 import { Interruptor } from "../lista-padrao";
-import { Bloco, emFrase, usarPendencia } from "./contexto";
+import { Bloco, emFrase, ErroDaLeitura, usarPendencia } from "./contexto";
 
 const NOME: Record<PaginaComPreco, { nome: string; descricao: string }> = {
   inicio: { nome: "Início", descricao: "A página de entrada do site, com os produtos de agora." },
@@ -26,21 +26,28 @@ export function PrecosNoSite() {
   const [erroGeral, setErroGeral] = useState("");
   const [erros, setErros] = useState<Partial<Record<PaginaComPreco, string>>>({});
 
-  const aplicar = (d: Dados) => {
+  const aplicar = useCallback((d: Dados) => {
     setDados(d);
     setLigados(Object.fromEntries(d.paginas.map((p) => [p.pagina, p.ligado])));
-  };
-  useEffect(() => {
-    let vivo = true;
-    void chamar<Dados>("/api/site/precos").then((r) => {
-      if (!vivo) return;
+  }, []);
+  // A leitura que falha mostra o aviso com "Tentar de novo", como as outras seções (segunda conferência, 0042).
+  const carregar = useCallback(
+    async (vivo: () => boolean = () => true) => {
+      setErroGeral("");
+      const r = await chamar<Dados>("/api/site/precos");
+      if (!vivo()) return;
       if (r.ok && r.dados) aplicar(r.dados);
       else setErroGeral(r.mensagem);
-    });
+    },
+    [aplicar],
+  );
+  useEffect(() => {
+    let vivo = true;
+    void carregar(() => vivo);
     return () => {
       vivo = false;
     };
-  }, []);
+  }, [carregar]);
 
   const mudaram = dados ? dados.paginas.filter((p) => ligados[p.pagina] !== p.ligado) : [];
 
@@ -68,7 +75,7 @@ export function PrecosNoSite() {
     setErros({});
   });
 
-  if (erroGeral) return <Aviso tipo="perigo">{erroGeral}</Aviso>;
+  if (erroGeral) return <ErroDaLeitura mensagem={erroGeral} aoTentarDeNovo={() => void carregar()} />;
   if (!dados) return <p className="cfg-carregando">Carregando...</p>;
   return (
     <>

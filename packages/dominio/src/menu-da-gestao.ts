@@ -92,7 +92,7 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/cadastros/fichas", texto: "Fichas técnicas", curto: "Fichas", acao: "cadastros.ver", icone: "receita" },
       { caminho: "/cadastros/adicionais", texto: "Adicionais", acao: "cadastros.ver", icone: "adicional" },
       { caminho: "/cadastros/categorias", texto: "Categorias", acao: "cadastros.ver", icone: "etiqueta" },
-      { caminho: "/cadastros", texto: "Ingredientes", curto: "Insumos", acao: "cadastros.ver", icone: "folha" },
+      { caminho: "/cadastros", texto: "Ingredientes", curto: "Ingred.", acao: "cadastros.ver", icone: "folha" },
       { caminho: "/cadastros/embalagens", texto: "Embalagens", acao: "cadastros.ver", icone: "pacote" },
       { caminho: "/cadastros/fornecedores", texto: "Fornecedores", acao: "cadastros.ver", icone: "caminhao" },
       { caminho: "/clube", texto: "Clube E-MOTION", curto: "Clube", acao: "clube.ver", icone: "estrela" },

@@ -59,18 +59,25 @@ async function bordasGrossasECartoesDentro(page: Page) {
 }
 
 test.describe("Configurações no layout novo (conferência C)", () => {
-  for (const [largura, modo] of [[1440, "light"], [1440, "dark"], [390, "dark"]] as const) {
-    test(`Loja e horários: sem borda grossa colorida e sem cartão dentro de cartão (${largura}, ${modo})`, async ({ page }) => {
-      await page.emulateMedia({ colorScheme: modo });
-      await page.setViewportSize({ width: largura, height: 900 });
-      await entrar(page, "gerente");
-      await page.goto("/configuracoes?secao=loja&tela=horarios");
-      await expect(page.locator(".hor-dia:visible").first()).toBeVisible();
-      await page.waitForLoadState("networkidle");
-      const { grossas, dentro } = await bordasGrossasECartoesDentro(page);
-      expect(grossas, "bordas grossas").toEqual([]);
-      expect(dentro, "cartão dentro de cartão").toEqual([]);
-      await semEstouroDeLargura(page);
+  // O escuro de verdade: o tema é da pessoa (decisão 0030), não do aparelho (`emulateMedia` não ligava o escuro: a página
+  // diz `color-scheme: only light` e o atributo data-tema). Volta ao claro no fim, mesmo se o teste falhar.
+  for (const [largura, tema] of [[1440, "claro"], [1440, "escuro"], [390, "escuro"]] as const) {
+    test(`Loja e horários: sem borda grossa colorida e sem cartão dentro de cartão (${largura}, ${tema})`, async ({ page }) => {
+      sql(`UPDATE usuario SET tema = '${tema}' WHERE login = 'gerente'`);
+      try {
+        await page.setViewportSize({ width: largura, height: 900 });
+        await entrar(page, "gerente");
+        await page.goto("/configuracoes?secao=loja&tela=horarios");
+        await expect(page.locator("html")).toHaveAttribute("data-tema", tema);
+        await expect(page.locator(".hor-dia:visible").first()).toBeVisible();
+        await page.waitForLoadState("networkidle");
+        const { grossas, dentro } = await bordasGrossasECartoesDentro(page);
+        expect(grossas, "bordas grossas").toEqual([]);
+        expect(dentro, "cartão dentro de cartão").toEqual([]);
+        await semEstouroDeLargura(page);
+      } finally {
+        sql("UPDATE usuario SET tema = 'claro' WHERE login = 'gerente'");
+      }
     });
   }
 
