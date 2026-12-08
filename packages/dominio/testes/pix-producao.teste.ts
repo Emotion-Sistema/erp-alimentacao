@@ -44,6 +44,9 @@ describe("a produção nunca liga o simulador Pix", () => {
         ["duas.env", "ERP_AMBIENTE=producao\nERP_AMBIENTE=desenvolvimento\n", 1],
         // Comentário não atribui nada (o próprio fluxo de produção explica a trava num comentário).
         ["comentario.env", "# nunca: ERP_AMBIENTE=homologacao nem ERP_PIX_PROVEDOR=simulador\nERP_AMBIENTE=producao\n", 0],
+        // Declaração dentro de comentário, no fim da linha, não vale.
+        ["comentario-no-fim.yml", "      NODE_ENV: production # ERP_AMBIENTE: producao\n", 1],
+        ["valor-com-comentario.env", "ERP_AMBIENTE=producao # trava do Pix\n", 0],
       ];
       for (const [nome, conteudo, esperado] of casos) {
         const arq = join(pasta, nome);

@@ -48,7 +48,11 @@ Hipóteses (numeradas abaixo, a confirmar com o responsável).
     (homologação, desenvolvimento, `${VARIAVEL}`, valor em várias linhas), também em JSON;
   - não entende YAML/JSON por inteiro (é busca de texto): por isso a exigência é o que protege, e na dúvida reprova.
   Roda no CI (`pix-producao.teste.ts`, no `pnpm teste`), como passo do `implantar-producao.yml` e no passo 1 da skill
-  `publicar`. `infra/homologacao/` fica de fora de propósito (ali o simulador é ligado).
+  `publicar`. `infra/homologacao/` fica de fora de propósito (ali o simulador é ligado). Texto depois de `#` é
+  comentário e não conta (nem como declaração).
+- **Para a E23 (produção):** criar `infra/producao/` com a configuração dos serviços declarando `ERP_AMBIENTE=producao`
+  (gestão e worker), e o arquivo de segredos do servidor também. Sem `infra/producao/`, a exigência não tem arquivo a
+  conferir no repositório (hoje só a recusa roda).
 
 ### 2. Estados e o que se grava (migração 0059)
 - `pix_cobranca`: unidade, pedido, parte da conta dividida (se houver), o caixa aberto de quem gerou, valor em

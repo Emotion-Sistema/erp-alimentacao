@@ -29,8 +29,11 @@ async function caixaAberto(): Promise<Ator> {
   await abrirCaixa(db, a, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, a)).checklist, chave: ch() });
   return a;
 }
+/** Pedidos deste arquivo (encerrados no fim, para não poluir os outros arquivos). */
+const criados: number[] = [];
 async function pedido(preco: number) {
   const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao" })).pedidoId;
+  criados.push(pedidoId);
   const p = await salvarProduto(db, gerente, { nome: `Rev ${suf} ${++n}`, categoriaId: cat, precoCentavos: preco, tipoProducaoId: tipo, tempoPreparoMin: 5 });
   const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: p.id, quantidade: 1 });
   await enviarRodada(db, atendente, { pedidoId, rodadaId });
@@ -48,7 +51,14 @@ beforeAll(async () => {
   tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Rev ${suf}`, area: "cozinha" })).id;
   caixa = await caixaAberto();
 });
-afterAll(async () => { for (const b of bancos) await b.destroy(); await db.destroy(); });
+afterAll(async () => {
+  // Não polui os outros arquivos (o banco de teste é o mesmo): os pedidos deste arquivo ainda abertos são encerrados
+  // (o painel de contas e a tela da produção leem os abertos da loja, em lotes de 200 a 300). Regra de produção: igual.
+  await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT unnest(${criados}::int[]), 'cancelado', ${gerente.usuarioId}
+    ON CONFLICT (pedido_id) DO NOTHING`.execute(db);
+  for (const b of bancos) await b.destroy();
+  await db.destroy();
+});
 
 describe("Pix: concorrência e entradas estranhas", () => {
   it("20 avisos simultâneos em 5 conexões: 1 pago", async () => {

@@ -75,8 +75,11 @@ async function novoCaixaAberto(): Promise<Ator> {
   return ator;
 }
 
+/** Pedidos deste arquivo (encerrados no fim, para não poluir os outros arquivos). */
+const criados: number[] = [];
 async function pedidoEnviado(itens: [number, number][]) {
   const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao" })).pedidoId;
+  criados.push(pedidoId);
   let rodadaId = 0;
   for (const [preco, quantidade] of itens) {
     const p = await salvarProduto(db, gerente, { nome: `Prod pix ${sufixo} ${++n}`, categoriaId: cat, precoCentavos: preco, tipoProducaoId: tipo, tempoPreparoMin: 5 });
@@ -109,6 +112,10 @@ beforeAll(async () => {
   caixa = await novoCaixaAberto();
 });
 afterAll(async () => {
+  // Não polui os outros arquivos (o banco de teste é o mesmo): os pedidos deste arquivo ainda abertos são encerrados
+  // (o painel de contas e a tela da produção leem os abertos da loja, em lotes de 200 a 300). Regra de produção: igual.
+  await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT unnest(${criados}::int[]), 'cancelado', ${gerente.usuarioId}
+    ON CONFLICT (pedido_id) DO NOTHING`.execute(db);
   await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
     SELECT s.id, 0, '{}', 0, '{}', 'fim-pix-' || s.id, s.operador_id FROM caixa_sessao s JOIN usuario u ON u.id = s.operador_id
     WHERE s.fechada_em IS NULL AND u.login LIKE ${`pix.cx.${sufixo}.%`}`.execute(db);
@@ -524,6 +531,13 @@ describe("banco que não responde (revisão)", () => {
     expect(r.falhas).toBeGreaterThanOrEqual(1);
     expect(r.expiradas).toBeGreaterThanOrEqual(1);
     expect((await verCobrancaPix(db, caixa, { id: c.id })).estado).toBe("expirada");
+    expect(await recebimentos(pedidoId)).toBe(0);
+    // O cliente tinha pago dentro do prazo (a confirmação atrasou): o alerta não diz "já tinha vencido".
+    const pago = await provedor.pagar(await txidDe(c));
+    expect((await tratarAvisoPix(db, provedor, pago.aviso)).resultados).toEqual(["cobranca_expirada"]);
+    const [alerta] = await alertasDoPix(pago.pagamento.idPagamento);
+    expect(alerta!.texto).toContain("pago dentro do prazo");
+    expect(alerta!.texto).not.toContain("já tinha vencido");
     expect(await recebimentos(pedidoId)).toBe(0);
   });
 

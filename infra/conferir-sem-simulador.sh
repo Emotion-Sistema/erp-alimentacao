@@ -44,9 +44,14 @@ nome_amb="${q}ERP_AMBIENTE${q}"
 nome_prov="${q}ERP_PIX_PROVEDOR${q}"
 sep="[[:space:]]*[:=][[:space:]]*"
 
+# Tudo depois de # é comentário: não declara nem atribui nada (nem "... # ERP_AMBIENTE: producao" no fim da linha).
+# Os números de linha continuam os do arquivo.
+sem_comentario() { sed -E 's/#.*$//' "$1"; }
+valor_producao="${nome_amb}${sep}${q}producao${q}[[:space:]]*,?[[:space:]]*$"
+
 # 1. Exigência: cada arquivo de produção declara ERP_AMBIENTE=producao, literal, numa linha.
 for f in "${exigir[@]}"; do
-  if ! grep -qE "${nome_amb}${sep}${q}producao${q}[[:space:]]*,?[[:space:]]*(#.*)?$" "$f"; then
+  if ! sem_comentario "$f" | grep -qE "$valor_producao"; then
     erros+="$f: falta declarar ERP_AMBIENTE=producao (literal, numa linha só)."$'\n'
   fi
 done
@@ -54,16 +59,15 @@ done
 # 2. Recusa: simulador, ou ERP_AMBIENTE com qualquer valor que não seja o literal producao.
 for f in "${recusar[@]}"; do
   [ -f "$f" ] || continue
-  # Linhas de comentário (# no começo) não atribuem nada e ficam de fora.
-  achados="$(grep -nIiE "${nome_prov}${sep}${q}simulador" "$f" | grep -vE '^[0-9]+:[[:space:]]*#' || true)"
+  achados="$(sem_comentario "$f" | grep -nIiE "${nome_prov}${sep}${q}simulador" || true)"
   [ -n "$achados" ] && erros+="$f: liga o simulador Pix:"$'\n'"$achados"$'\n'
   # Toda linha que atribui ERP_AMBIENTE precisa atribuir exatamente producao.
   while IFS= read -r linha; do
     [ -z "$linha" ] && continue
-    if ! grep -qE "${nome_amb}${sep}${q}producao${q}[[:space:]]*,?[[:space:]]*(#.*)?$" <<<"${linha#*:}"; then
+    if ! grep -qE "$valor_producao" <<<"${linha#*:}"; then
       erros+="$f: ERP_AMBIENTE diferente do literal producao (homologação, desenvolvimento, variável ou várias linhas):"$'\n'"$linha"$'\n'
     fi
-  done < <(grep -nIE "${nome_amb}${sep}" "$f" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
+  done < <(sem_comentario "$f" | grep -nE "${nome_amb}${sep}" || true)
 done
 
 if [ -n "$erros" ]; then

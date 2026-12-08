@@ -446,7 +446,8 @@ export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: Pa
     const c = (await lerCobranca(trx, achada.id, true))!;
     let d: Desfecho;
     if (c.estado === "paga") d = { resultado: "conta_ja_paga", cobranca: c, texto: "esta cobrança já tinha sido paga por outro pagamento" };
-    else if (c.estado === "expirada") d = { resultado: "cobranca_expirada", cobranca: c };
+    // Vencida aqui, mas paga dentro do prazo (a confirmação do banco atrasou): o alerta diz isso.
+    else if (c.estado === "expirada") d = { resultado: "cobranca_expirada", cobranca: c, texto: pg.pagoEm.getTime() <= c.expira_em.getTime() ? "no_prazo" : undefined };
     else if (c.estado === "cancelada") d = { resultado: "cobranca_cancelada", cobranca: c, texto: c.motivo_fim ?? undefined };
     else if (pg.pagoEm.getTime() > c.expira_em.getTime()) d = { resultado: "cobranca_expirada", cobranca: c, fim: { estado: "expirada", motivo: "expirada" } };
     else if (pg.valorCentavos !== c.valor_centavos) d = { resultado: "valor_diferente", cobranca: c, fim: { estado: "cancelada", motivo: "pagamento_para_conferir" } };
@@ -517,7 +518,9 @@ function textoDoAlerta(r: ResultadoDoPix, rotulo: string, pago: number, cobrado:
     case "valor_diferente":
       return `${base}, mas a cobrança era de ${reais(cobrado)}. A conta não foi marcada como paga. ${decidir}`;
     case "cobranca_expirada":
-      return `${base} numa cobrança que já tinha vencido. Não entrou na conta. ${decidir}`;
+      return extra === "no_prazo"
+        ? `${base}, pago dentro do prazo, mas a confirmação do banco chegou depois que o sistema deu a cobrança como vencida. Não entrou na conta. ${decidir}`
+        : `${base} numa cobrança que já tinha vencido. Não entrou na conta. ${decidir}`;
     case "cobranca_cancelada":
       return `${base} numa cobrança que tinha sido cancelada (${PORQUE_CANCELOU[extra ?? ""] ?? "o caixa gerou outra ou recebeu de outro jeito"}). Não entrou na conta. ${decidir}`;
     case "conta_ja_paga":

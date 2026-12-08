@@ -60,6 +60,8 @@ BEGIN
     EXECUTE format('ALTER INDEX pix_cobranca_pedido RENAME TO %I', 'pix_cobranca_pedido_' || sufixo);
     EXECUTE format('ALTER INDEX pix_aviso_um_efeito RENAME TO %I', 'pix_aviso_um_efeito_' || sufixo);
     EXECUTE format('ALTER INDEX pix_aviso_quando RENAME TO %I', 'pix_aviso_quando_' || sufixo);
+    EXECUTE format('ALTER INDEX pix_aviso_cobranca RENAME TO %I', 'pix_aviso_cobranca_' || sufixo);
+    EXECUTE format('ALTER INDEX pix_cobranca_encerradas RENAME TO %I', 'pix_cobranca_encerradas_' || sufixo);
     EXECUTE format('ALTER INDEX pix_cobranca_pkey RENAME TO %I', 'pix_cobranca_pkey_' || sufixo);
     EXECUTE format('ALTER INDEX pix_cobranca_txid_key RENAME TO %I', 'pix_cobranca_txid_key_' || sufixo);
     EXECUTE format('ALTER INDEX pix_cobranca_chave_key RENAME TO %I', 'pix_cobranca_chave_key_' || sufixo);

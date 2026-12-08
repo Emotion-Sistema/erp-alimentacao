@@ -20,7 +20,8 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    **Pix (decisão 0043):** `bash infra/conferir-sem-simulador.sh` tem que passar no repositório, e a implantação confere
    no SERVIDOR o arquivo de segredos (que não está no Git): `bash infra/conferir-sem-simulador.sh --exigir
    /opt/erp/segredos/erp.env` (ele precisa declarar `ERP_AMBIENTE=producao`; com isso o código recusa o simulador
-   sempre). Se qualquer um falhar, não publique.
+   sempre). Se qualquer um falhar, não publique. **Na E23:** criar `infra/producao/` com `ERP_AMBIENTE=producao` nos
+   serviços (sem essa pasta, a exigência não tem arquivo a conferir no repositório).
 2. **Listar** em linguagem simples o que vai entrar no ar (diferença entre `producao` e `main`).
 3. **Publicar:** atualizar a branch `producao` com a `main` e enviar. O GitHub Actions
    faz a implantação no servidor com as credenciais guardadas no GitHub. Você nunca usa

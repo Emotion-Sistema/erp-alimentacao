@@ -66,8 +66,11 @@ async function entrarComo(login: string): Promise<string> {
   return cookie;
 }
 
+/** Pedidos deste arquivo (encerrados no fim, para não poluir os outros arquivos). */
+const criados: number[] = [];
 async function pedidoEnviado(preco: number): Promise<number> {
   const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao" })).pedidoId;
+  criados.push(pedidoId);
   const p = await salvarProduto(db, gerente, { nome: `Prod pix api ${sufixo} ${++n}`, categoriaId: cat, precoCentavos: preco, tipoProducaoId: tipo, tempoPreparoMin: 5 });
   const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: p.id, quantidade: 1 });
   await enviarRodada(db, atendente, { pedidoId, rodadaId });
@@ -103,6 +106,10 @@ beforeAll(async () => {
 afterAll(async () => {
   r.usarProvedorPix(() => null);
   delete process.env.CONFIAR_PROXY;
+  // Não polui os outros arquivos (o banco de teste é o mesmo): os pedidos deste arquivo ainda abertos são encerrados
+  // (o painel de contas e a tela da produção leem os abertos da loja, em lotes de 200 a 300). Regra de produção: igual.
+  await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT unnest(${criados}::int[]), 'cancelado', ${gerente.usuarioId}
+    ON CONFLICT (pedido_id) DO NOTHING`.execute(db);
   await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
     SELECT s.id, 0, '{}', 0, '{}', 'fim-pix-api-' || s.id, s.operador_id FROM caixa_sessao s WHERE s.fechada_em IS NULL AND s.operador_id = ${caixa.usuarioId}`.execute(db);
   await sql`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE fechada_em IS NULL AND operador_id = ${caixa.usuarioId}`.execute(db);

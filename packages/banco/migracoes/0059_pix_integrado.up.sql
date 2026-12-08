@@ -55,6 +55,8 @@ CREATE UNIQUE INDEX pix_cobranca_pagamento ON pix_cobranca (provedor, id_pagamen
 CREATE UNIQUE INDEX pix_cobranca_uma_aguardando ON pix_cobranca (pedido_id, lower(coalesce(pagador, ''))) WHERE estado = 'aguardando';
 CREATE INDEX pix_cobranca_conferir ON pix_cobranca (provedor, coalesce(conferida_em, gerada_em)) WHERE estado = 'aguardando';
 CREATE INDEX pix_cobranca_pedido ON pix_cobranca (pedido_id, id DESC);
+-- A conferência do worker também olha as encerradas sem pagamento até 30 min depois da validade.
+CREATE INDEX pix_cobranca_encerradas ON pix_cobranca (provedor, expira_em) WHERE estado IN ('cancelada', 'expirada');
 
 CREATE OR REPLACE FUNCTION pix_cobranca_muda_uma_vez() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -112,6 +114,7 @@ CREATE TABLE pix_aviso (
 -- Cada pagamento do provedor tem UM tratamento com efeito (pagou ou alertou); os outros são "repetido".
 CREATE UNIQUE INDEX pix_aviso_um_efeito ON pix_aviso (provedor, id_pagamento) WHERE resultado NOT IN ('repetido', 'recusado');
 CREATE INDEX pix_aviso_quando ON pix_aviso (recebido_em);
+CREATE INDEX pix_aviso_cobranca ON pix_aviso (cobranca_id) WHERE cobranca_id IS NOT NULL;
 CREATE TRIGGER pix_aviso_imutavel BEFORE UPDATE OR DELETE ON pix_aviso FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER pix_aviso_sem_truncate BEFORE TRUNCATE ON pix_aviso FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
