@@ -49,6 +49,17 @@ gerente contratado, que não é sócio e não deve ver o financeiro.
 8. **Fica para depois** (novo layout da gestão, personalizar o menu): "cada sócio pode esconder do
    menu o que não usa". Nada foi feito agora.
 
+## Adendo (08/12/2026, decisão 0044): a conta do funcionário é do financeiro
+Decidido pelo responsável: "A conta do funcionário é dado do financeiro. O gerente (não sócio) não vê nada de
+financeiro de funcionários" e "quem define o limite do aviso são os sócios".
+- `funcionarios.consumo` (consumo, saldo e extrato da conta dos funcionários) entrou em `ACOES_FINANCEIRAS`: o
+  `gerente` deixou de ter; sócios, administrador e financeiro continuam. O gerente vê só a própria conta (Minha conta).
+  O desconto de funcionário no caixa (o próprio funcionário se identifica) não depende dessa ação.
+- Ação nova `funcionarios.aviso_conta` (definir o valor do aviso da conta), exclusiva dos dois sócios (`dono` e
+  `gerente_geral`): nem o administrador. Fica entre as ações exclusivas porque o administrador dá o cargo de sócio
+  gerente e a regra "quem dá um cargo tem todo o poder dele" não vale para ações exclusivas.
+- O aviso da conta acima do valor vai aos sócios, ao administrador e ao financeiro (o `gerente` saiu).
+
 ## Alternativas descartadas
 - Criar códigos novos (`socio_investidor`, `socio_gerente`): mudaria dados, auditoria e avisos já
   gravados sem ganho real; o nome na tela resolve.

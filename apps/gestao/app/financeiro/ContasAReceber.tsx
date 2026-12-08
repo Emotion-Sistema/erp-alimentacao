@@ -191,7 +191,7 @@ export function ContasAReceber({ usuarioId }: { usuarioId: number }) {
             visoes={VISOES.map((v) => ({ id: v, nome: NOME_DA_VISAO[v], contagem: filtradas.filter((c) => naVisao(c, v)).length }))}
           />
           <p className="lp-suave ct-resumo">
-            Aviso ao gerente quando a conta passa de {reais(dados.limiteDoAvisoCentavos)} (muda em Configurações, Caixa). Mês: {nomeDoMesEscolhido}.
+            Os sócios, o administrador e o financeiro recebem um aviso quando a conta passa de {reais(dados.limiteDoAvisoCentavos)} (os sócios mudam o valor em Configurações, Caixa). Mês: {nomeDoMesEscolhido}.
           </p>
         </>
       )}

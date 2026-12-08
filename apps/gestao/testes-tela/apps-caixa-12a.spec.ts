@@ -422,8 +422,9 @@ test.describe("permissões: só o caixa opera o caixa; o motoboy só tem as entr
       for (const item of ["Início do turno", "Receber", "Conta do funcionário"]) expect(menu).not.toContain(item);
       expect((await page.request.get("/api/caixa")).status()).toBe(403);
       expect((await page.request.get("/api/caixa/contas")).status()).toBe(403);
-      // A leitura da conta de um funcionário (GET /api/caixa/funcionario) também é do gerente (funcionarios.consumo,
-      // Consumo dos funcionários); receber nela e as quitações do caixa, não.
+      // A conta de outro funcionário é dado do financeiro (decisão 0044): o gerente não lê, não recebe nela nem vê as
+      // quitações do caixa.
+      if (login === "gerente") expect((await page.request.get("/api/caixa/funcionario?login=atendente")).status()).toBe(403);
       expect((await page.request.post("/api/caixa/funcionario/quitar", { data: {} })).status()).toBe(403);
       expect((await page.request.get("/api/caixa/funcionario/quitacoes")).status()).toBe(403);
       expect((await page.request.post("/api/caixa/movimento", { data: {} })).status()).toBe(403);

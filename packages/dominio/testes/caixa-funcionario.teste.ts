@@ -147,10 +147,10 @@ describe("conta do funcionário", () => {
     const pedidoId = await pedidoEnviado(2000);
     await aplicarDescontoFuncionario(db, caixa, { pedidoId, identificacao: ana, chave: ch() });
     expect((await erroDe(receberPagamento(db, caixa, { pedidoId, forma: "conta_funcionario", valorCentavos: 1700, chave: ch() }))).codigo).toBe("dados_invalidos");
-    const antes = (await extratoDoFuncionario(db, gerente, { login: ana.login })).saldoCentavos;
+    const antes = (await extratoDoFuncionario(db, dono, { login: ana.login })).saldoCentavos;
     const c = await receberPagamento(db, caixa, { pedidoId, forma: "conta_funcionario", valorCentavos: 1700, funcionario: ana, chave: ch() });
     expect(c.quitada).toBe(true);
-    const ex = await extratoDoFuncionario(db, gerente, { login: ana.login });
+    const ex = await extratoDoFuncionario(db, dono, { login: ana.login });
     expect(ex.saldoCentavos - antes).toBe(1700);
     // O caixa vê só nome e saldo (os itens não), e a consulta fica na auditoria.
     const peloCaixa = await extratoDoFuncionario(db, caixa, { login: ana.login });
@@ -163,7 +163,7 @@ describe("conta do funcionário", () => {
     const gaveta = await dinheiroEsperado(db, sessaoId);
     await quitarContaDoFuncionario(db, caixa, { funcionarioId: anaId, forma: "dinheiro", valorCentavos: 1000, recebidoCentavos: 1000, chave: ch() });
     expect((await dinheiroEsperado(db, sessaoId)) - gaveta).toBe(1000);
-    const depois = await extratoDoFuncionario(db, gerente, { login: ana.login });
+    const depois = await extratoDoFuncionario(db, dono, { login: ana.login });
     expect(depois.saldoCentavos).toBe(ex.saldoCentavos - 1000);
     expect((await erroDe(quitarContaDoFuncionario(db, caixa, { funcionarioId: anaId, forma: "pix", valorCentavos: depois.saldoCentavos + 1, chave: ch() }))).message).toMatch(/maior do que ele deve/);
     // Duas quitações ao mesmo tempo que juntas passam do saldo: só uma entra.
@@ -181,10 +181,10 @@ describe("conta do funcionário", () => {
     expect((await erroDe(quitarContaDoFuncionario(db, caixa, { funcionarioId: caixa.usuarioId, forma: "pix", valorCentavos: 1, chave: ch() }))).message).toMatch(/própria conta/);
   });
 
-  it("relatório do mês para o gestor e o financeiro; o atendente não vê", async () => {
+  it("relatório do mês para os sócios e o financeiro; o atendente e o gerente (não sócio) não veem", async () => {
     const agora = new Date();
     const mes = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit" }).format(agora).slice(0, 7);
-    const linhas = await relatorioDeConsumo(db, gerente, { mes });
+    const linhas = await relatorioDeConsumo(db, dono, { mes });
     const minha = linhas.find((x) => x.funcionarioId === anaId)!;
     expect(minha.compras).toBeGreaterThanOrEqual(4);
     expect(minha.descontoCentavos).toBeGreaterThan(0);
@@ -193,6 +193,9 @@ describe("conta do funcionário", () => {
     expect(minha.saldoCentavos).toBe(0);
     expect((await relatorioDeConsumo(db, await atorDoCargo(db, "financeiro"), { mes })).length).toBe(linhas.length);
     expect((await erroDe(relatorioDeConsumo(db, atendente, { mes }))).codigo).toBe("sem_permissao");
+    // A conta do funcionário é dado do financeiro (decisão 0044): o gerente (não sócio) não vê o relatório nem o extrato.
+    expect((await erroDe(relatorioDeConsumo(db, gerente, { mes }))).codigo).toBe("sem_permissao");
+    expect((await erroDe(extratoDoFuncionario(db, gerente, { login: ana.login }))).codigo).toBe("sem_permissao");
     await expect(sql`DELETE FROM funcionario_conta_quitacao`.execute(db)).rejects.toThrow();
     await expect(sql`UPDATE funcionario_desconto_config SET porcento = 1`.execute(db)).rejects.toThrow();
   });

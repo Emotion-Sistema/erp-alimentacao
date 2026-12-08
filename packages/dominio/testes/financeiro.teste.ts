@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   ErroDeRegra,
+  ProvedorPixSimulado,
   SENHA_DE_TESTE,
   abrirCaixa,
   abrirPedido,
@@ -21,24 +22,30 @@ import {
   desligarUsuario,
   enviarRodada,
   estornarPagamento,
+  estornarQuitacao,
   extratoDoFuncionario,
   extratoParaOFinanceiro,
   faturamentoDoPeriodo,
   fecharCaixa,
+  gerarCobrancaPix,
   lancarFechamento,
   lancarFechamentosConferidos,
   lancarItem,
   lancarOrigem,
   linhasDoFechamento,
+  meuExtrato,
   mudarAvisoDaConta,
   origemDoFaturamento,
+  quitacoesDoMeuCaixa,
   quitarContaDoFuncionario,
   receberPagamento,
+  relatorioDeConsumo,
   relatorioDoFechamento,
   saldoDoFuncionario,
   salvarCategoria,
   salvarProduto,
   salvarTipoDeProducao,
+  simularPagamentoPix,
   situacaoDoCaixa,
   verAvisoDaConta,
   type Ator,
@@ -49,6 +56,8 @@ import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 let db: Banco;
 let db2: Banco;
 let gerente: Ator;
+/** Sócio gerente: só os sócios mudam o valor do aviso da conta do funcionário (decisão 0044). */
+let socio: Ator;
 let atendente: Ator;
 let financeiro: Ator;
 let cat: number;
@@ -61,6 +70,8 @@ const env = () => `F${Date.now().toString(36)}${++n}`.slice(-20);
 const sup = { login: `fin.sup.${sufixo}`, senha: SENHA_DE_TESTE };
 const ana = { login: `fin.ana.${sufixo}`, senha: SENHA_DE_TESTE };
 let anaId: number;
+/** Pedidos criados aqui: encerrados no fim, para não pesar nos outros arquivos (a produção lê os abertos em lotes de 200). */
+const criados: number[] = [];
 
 async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
   try {
@@ -87,6 +98,7 @@ async function pedidoEnviado(preco: number, tipoPedido: "balcao" | "retirada" = 
   const p = await salvarProduto(db, gerente, { nome: `Prod fin ${sufixo} ${++n}`, categoriaId: cat, precoCentavos: preco, tipoProducaoId: tipo, tempoPreparoMin: 5 });
   const r = await lancarItem(db, atendente, { pedidoId, produtoId: p.id, quantidade: 1 });
   await enviarRodada(db, atendente, { pedidoId, rodadaId: r.rodadaId });
+  criados.push(pedidoId);
   return pedidoId;
 }
 
@@ -119,6 +131,7 @@ beforeAll(async () => {
   db2 = bancoDeTeste();
   await prepararDados(db);
   gerente = await atorDoCargo(db, "gerente");
+  socio = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
   financeiro = await atorDoCargo(db, "financeiro");
   await criarUsuario(db, gerente, { nome: `Sup fin ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
@@ -128,6 +141,14 @@ beforeAll(async () => {
   hoje = (await sql<{ d: string }>`SELECT to_char((now() AT TIME ZONE 'America/Sao_Paulo')::date, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
 });
 afterAll(async () => {
+  // Não polui os outros arquivos (o banco de teste é o mesmo; como o Pix faz): os pedidos daqui são encerrados e os
+  // caixas que ficaram abertos, fechados.
+  await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT unnest(${criados}::int[]), 'cancelado', ${gerente.usuarioId}
+    ON CONFLICT (pedido_id) DO NOTHING`.execute(db);
+  await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
+    SELECT s.id, 0, '{}', 0, '{}', 'fim-fin-' || s.id, s.operador_id FROM caixa_sessao s JOIN usuario u ON u.id = s.operador_id
+    WHERE s.fechada_em IS NULL AND u.login LIKE ${`fin.cx.${sufixo}.%`}`.execute(db);
+  await sql`UPDATE caixa_sessao s SET fechada_em = clock_timestamp() FROM usuario u WHERE u.id = s.operador_id AND s.fechada_em IS NULL AND u.login LIKE ${`fin.cx.${sufixo}.%`}`.execute(db);
   await db2.destroy();
   await db.destroy();
 });
@@ -238,6 +259,94 @@ describe("o fechamento conferido entra no financeiro sozinho", () => {
     await expect(
       sql`INSERT INTO fin_lancamento (unidade_id, origem_tipo, origem_id, versao, natureza, motivo) VALUES (${unidadeId}, 'caixa_fechamento', ${String(sessaoId)}, 9, 'compensacao', 'Fora de ordem')`.execute(db),
     ).rejects.toThrow(/fora de ordem/);
+  });
+});
+
+describe("casos do caixa que entram no lançamento", () => {
+  const l = (competencia: string, tipoL: string, forma: string, bandeira: string | null, canal: string | null, quantidade: number, valorCentavos: number) => ({ competencia, tipo: tipoL, forma, bandeira, canal, quantidade, valorCentavos });
+
+  it("Pix confirmado pelo banco (autor = o provedor, no caixa da cobrança) entra como forma Pix", async () => {
+    const provedor = new ProvedorPixSimulado(db, { segredo: "segredo-ficticio-so-para-o-teste-do-financeiro", env: { NODE_ENV: "test" } });
+    const { ator, sessaoId } = await caixaAberto();
+    const pedidoId = await pedidoEnviado(2750);
+    const c = await gerarCobrancaPix(db, ator, { pedidoId, chave: ch() }, provedor);
+    await simularPagamentoPix(db, ator, { id: c.id }, provedor);
+    const pg = (await sql<{ por: number | null; forma: string; sessao_id: number }>`SELECT por, forma, sessao_id FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`.execute(db)).rows;
+    expect(pg).toEqual([{ por: null, forma: "pix", sessao_id: sessaoId }]);
+    await fecharCaixa(db, ator, { contado: { "5000": 2 }, deixado: {}, envelope: env(), chave: ch() });
+    await lancarFechamentosConferidos(db);
+    expect(await lancado(sessaoId)).toEqual([l(hoje, "venda", "pix", null, "balcao", 1, 2750)]);
+    const o = await origemDoFaturamento(db, financeiro, { de: hoje, ate: hoje, grupo: "faturamento", forma: "pix", sessaoId });
+    expect(o.itens.map((i) => [i.pedidoId, i.valorCentavos])).toEqual([[pedidoId, 2750]]);
+  });
+
+  it("estorno feito em outro caixa, estorno de quitação, estorno na conta do funcionário e pagamento misto", async () => {
+    // Caixa A recebe um Pix e fecha; o lançamento dele não muda depois.
+    const a = await caixaAberto();
+    const pa = await pedidoEnviado(1100);
+    const pix = await receberPagamento(db, a.ator, { pedidoId: pa, forma: "pix", valorCentavos: 1100, chave: ch() });
+    await fecharCaixa(db, a.ator, { contado: { "5000": 2 }, deixado: {}, envelope: env(), chave: ch() });
+    await lancarFechamento(db, a.sessaoId);
+    const deA = await lancado(a.sessaoId);
+    expect(deA).toEqual([l(hoje, "venda", "pix", null, "balcao", 1, 1100)]);
+
+    // Caixa B: pagamento misto, compra na conta estornada, quitação estornada e o estorno do Pix do caixa A.
+    const b = await caixaAberto();
+    const misto = await pedidoEnviado(5000);
+    await receberPagamento(db, b.ator, { pedidoId: misto, forma: "dinheiro", valorCentavos: 2000, recebidoCentavos: 2000, chave: ch() });
+    await receberPagamento(db, b.ator, { pedidoId: misto, forma: "credito", valorCentavos: 3000, bandeira: "Visa", comprovante: "5151", chave: ch() });
+    const pc = await pedidoEnviado(1500);
+    const conta = await receberPagamento(db, b.ator, { pedidoId: pc, forma: "conta_funcionario", valorCentavos: 1500, funcionario: ana, chave: ch() });
+    await estornarPagamento(db, b.ator, { pagamentoId: conta.pagamentos.find((x) => x.forma === "conta_funcionario")!.id, motivo: "Lançado na conta errada", autorizacao: sup });
+    await quitarContaDoFuncionario(db, b.ator, { funcionarioId: anaId, forma: "dinheiro", valorCentavos: 300, recebidoCentavos: 300, chave: ch() });
+    const q = (await quitacoesDoMeuCaixa(db, b.ator)).find((x) => !x.estornada)!;
+    await estornarQuitacao(db, b.ator, { quitacaoId: q.id, motivo: "Valor digitado errado", autorizacao: sup });
+    await estornarPagamento(db, b.ator, { pagamentoId: pix.pagamentos[0]!.id, motivo: "Pix devolvido ao cliente", autorizacao: sup });
+    // Esperado: 100 + 20 + 3 - 3 = 120,00.
+    await fecharCaixa(db, b.ator, { contado: { "10000": 1, "2000": 1 }, deixado: {}, envelope: env(), chave: ch() });
+    await lancarFechamento(db, b.sessaoId);
+    expect(await lancado(b.sessaoId)).toEqual([
+      l(hoje, "estorno_quitacao", "dinheiro", null, null, 1, -300),
+      l(hoje, "estorno_venda", "conta_funcionario", null, "balcao", 1, -1500),
+      l(hoje, "estorno_venda", "pix", null, "balcao", 1, -1100),
+      l(hoje, "quitacao_funcionario", "dinheiro", null, null, 1, 300),
+      l(hoje, "venda", "conta_funcionario", null, "balcao", 1, 1500),
+      l(hoje, "venda", "credito", "Visa", "balcao", 1, 3000),
+      l(hoje, "venda", "dinheiro", null, "balcao", 1, 2000),
+    ]);
+    // O estorno ficou no caixa em que foi feito (B); o lançamento de A não mudou e não ganha compensação.
+    expect(await lancado(a.sessaoId)).toEqual(deA);
+    expect((await lancarFechamento(db, a.sessaoId)).criado).toBe(false);
+    const f = await faturamentoDoPeriodo(db, financeiro, { de: hoje, ate: hoje });
+    expect(f.fechamentos.find((x) => x.sessaoId === b.sessaoId)).toMatchObject({ faturamentoCentavos: 3900, totalCentavos: 3900, diferencaCentavos: 0 });
+    // O pagamento misto abre os dois pagamentos do mesmo pedido.
+    const o = await origemDoFaturamento(db, financeiro, { de: hoje, ate: hoje, grupo: "faturamento", sessaoId: b.sessaoId });
+    expect(o.itens.filter((i) => i.pedidoId === misto).map((i) => [i.forma, i.valorCentavos]).sort()).toEqual([["credito", 3000], ["dinheiro", 2000]]);
+    expect(o.totalCentavos).toBe(3900);
+  });
+
+  it("fechamento que passa da meia-noite: cada pagamento no dia em que entrou; a diferença no dia do fechamento", async () => {
+    const { ator, sessaoId } = await caixaAberto();
+    const ontem = (await sql<{ d: string }>`SELECT to_char(${hoje}::date - 1, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+    // Simulado pelo banco de teste: um pagamento às 23h50 de ontem (hora da loja) no caixa aberto; o resto, hoje.
+    const antigo = await pedidoEnviado(800);
+    await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, em)
+      VALUES (${antigo}, ${sessaoId}, 'pix', 800, ${ch()}, ${ator.usuarioId}, (${ontem}::date + time '23:50') AT TIME ZONE 'America/Sao_Paulo')`.execute(db);
+    const novo = await pedidoEnviado(900);
+    await receberPagamento(db, ator, { pedidoId: novo, forma: "pix", valorCentavos: 900, chave: ch() });
+    // Sobra de R$ 1,00 (dentro da tolerância). O pedido de ontem ficou pela metade para o caixa: vai com a pendência.
+    await fecharCaixa(db, ator, { contado: { "5000": 2, "100": 1 }, deixado: {}, envelope: env(), pendencia: "Teste da virada do dia", chave: ch() });
+    await lancarFechamento(db, sessaoId);
+    expect(await lancado(sessaoId)).toEqual([
+      l(ontem, "venda", "pix", null, "balcao", 1, 800),
+      l(hoje, "diferenca_caixa", "dinheiro", null, null, 1, 100),
+      l(hoje, "venda", "pix", null, "balcao", 1, 900),
+    ]);
+    const deOntem = await faturamentoDoPeriodo(db, financeiro, { de: ontem, ate: ontem });
+    expect(deOntem.fechamentos.find((x) => x.sessaoId === sessaoId)).toMatchObject({ faturamentoCentavos: 800, diferencaCentavos: 0 });
+    const deHoje = await faturamentoDoPeriodo(db, financeiro, { de: hoje, ate: hoje });
+    expect(deHoje.fechamentos.find((x) => x.sessaoId === sessaoId)).toMatchObject({ faturamentoCentavos: 900, diferencaCentavos: 100 });
+    expect((await origemDoFaturamento(db, financeiro, { de: ontem, ate: hoje, grupo: "recebido", sessaoId })).totalCentavos).toBe(1800);
   });
 });
 
@@ -353,9 +462,33 @@ describe("permissões (RC-15 critério 5; decisão 0041)", () => {
       await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${gerente.usuarioId} AND acao = 'faturamento.ver' AND resultado = 'recusado'`.execute(db)
     ).rows[0]!.n;
     expect(recusas).toBeGreaterThan(0);
-    // O limite do aviso: quem configura o caixa (o gerente define); financeiro, caixa e supervisor não.
-    expect((await verAvisoDaConta(db, gerente)).podeMudar).toBe(true);
-    for (const a of [financeiro, caixa, await atorDoCargo(db, "supervisor")]) expect((await erroDe(mudarAvisoDaConta(db, a, { limiteCentavos: 5000 }))).codigo).toBe("sem_permissao");
+    // O limite do aviso: só os sócios mudam (decisão 0044); o gerente e o administrador veem só para ler; financeiro,
+    // caixa e supervisor nem leem (não têm a seção Caixa das Configurações).
+    expect((await verAvisoDaConta(db, socio)).podeMudar).toBe(true);
+    expect((await verAvisoDaConta(db, await atorDoCargo(db, "dono"))).podeMudar).toBe(true);
+    const adm = await atorDoCargo(db, "administrador");
+    for (const a of [gerente, adm]) {
+      expect((await verAvisoDaConta(db, a)).podeMudar).toBe(false);
+      expect((await erroDe(mudarAvisoDaConta(db, a, { limiteCentavos: 5000 }))).codigo).toBe("sem_permissao");
+    }
+    for (const a of [financeiro, caixa, await atorDoCargo(db, "supervisor")]) {
+      expect((await erroDe(verAvisoDaConta(db, a))).codigo).toBe("sem_permissao");
+      expect((await erroDe(mudarAvisoDaConta(db, a, { limiteCentavos: 5000 }))).codigo).toBe("sem_permissao");
+    }
+    const recusaDoGerente = (
+      await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${gerente.usuarioId} AND acao = 'funcionarios.aviso_conta' AND resultado = 'recusado'`.execute(db)
+    ).rows[0]!.n;
+    expect(recusaDoGerente).toBeGreaterThan(0);
+  });
+
+  it("a conta do funcionário é dado do financeiro: o gerente (não sócio) não vê consumo, saldo nem extrato de ninguém; vê a própria conta", async () => {
+    expect((await erroDe(relatorioDeConsumo(db, gerente, { mes: hoje.slice(0, 7) }))).codigo).toBe("sem_permissao");
+    expect((await erroDe(extratoDoFuncionario(db, gerente, { login: ana.login }))).codigo).toBe("sem_permissao");
+    expect((await erroDe(contasAReceberDosFuncionarios(db, gerente, {}))).codigo).toBe("sem_permissao");
+    expect((await meuExtrato(db, gerente)).funcionarioId).toBe(gerente.usuarioId);
+    // Quem tem: sócios, administrador e financeiro.
+    for (const a of [socio, financeiro, await atorDoCargo(db, "dono"), await atorDoCargo(db, "administrador")])
+      expect((await extratoDoFuncionario(db, a, { login: ana.login })).funcionarioId).toBe(anaId);
   });
 });
 
@@ -387,20 +520,25 @@ describe("contas a receber dos funcionários", () => {
     expect((await erroDe(contasAReceberDosFuncionarios(db, financeiro, { mes: "2099-01" }))).codigo).toBe("dados_invalidos");
 
     // Aviso acima de R$ 25,00 (o gerente define): um só, mesmo rodando de novo e ao mesmo tempo.
-    const antes = (await verAvisoDaConta(db, gerente)).limiteCentavos;
-    await mudarAvisoDaConta(db, gerente, { limiteCentavos: 2500 });
+    const antes = (await verAvisoDaConta(db, socio)).limiteCentavos;
+    await mudarAvisoDaConta(db, socio, { limiteCentavos: 2500 });
+    // Mudar o valor avisa os sócios e o administrador (como a tolerância do caixa); o mesmo valor de novo, não.
+    const mudancas = async () =>
+      (await sql<{ texto: string; para_cargos: string[] }>`SELECT texto, para_cargos FROM aviso WHERE tipo = 'funcionario.conta_limite' AND (dados->>'por')::int = ${socio.usuarioId} AND (dados->>'para')::int = 2500`.execute(db)).rows;
+    await mudarAvisoDaConta(db, socio, { limiteCentavos: 2500 });
+    expect(await mudancas()).toEqual([{ texto: expect.stringMatching(/mudou o aviso da conta do funcionário de R\$ [\d.,]+ para R\$ 25,00/), para_cargos: ["dono", "gerente_geral", "administrador"] }]);
     expect((await contasAReceberDosFuncionarios(db, financeiro, { mes })).contas.find((x) => x.funcionarioId === bia.id)!.acimaDoAviso).toBe(true);
     await Promise.all([avisarContasDosFuncionarios(db), avisarContasDosFuncionarios(db2)]);
     await avisarContasDosFuncionarios(db);
     const avisos = async () =>
       (await sql<{ texto: string; para_cargos: string[] }>`SELECT texto, para_cargos FROM aviso WHERE tipo = 'funcionario.conta_acima' AND (dados->>'funcionarioId')::int = ${bia.id}`.execute(db)).rows;
-    expect(await avisos()).toEqual([{ texto: expect.stringMatching(/passou de R\$ 25,00: deve R\$ 30,00/), para_cargos: ["gerente_geral", "gerente", "financeiro"] }]);
+    expect(await avisos()).toEqual([{ texto: expect.stringMatching(/passou de R\$ 25,00: deve R\$ 30,00/), para_cargos: ["dono", "gerente_geral", "administrador", "financeiro"] }]);
     // Pagou uma parte e continua acima: avisa de novo (uma vez).
     await quitarContaDoFuncionario(db, ator, { funcionarioId: bia.id, forma: "pix", valorCentavos: 100, chave: ch() });
     await avisarContasDosFuncionarios(db);
     await avisarContasDosFuncionarios(db);
     expect((await avisos()).length).toBe(2);
-    await mudarAvisoDaConta(db, gerente, { limiteCentavos: antes });
+    await mudarAvisoDaConta(db, socio, { limiteCentavos: antes });
 
     // Desligado com saldo aberto: aparece para o financeiro.
     await desligarUsuario(db, gerente, bia.id);

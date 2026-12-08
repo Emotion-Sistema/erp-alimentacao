@@ -323,12 +323,14 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "maleta",
       },
       {
-        // Na Gestão o item aparece para quem tem auditoria.ver (dono, administrador, gerente geral; o
-        // financeiro vê pelo aplicativo Financeiro); a página confere funcionarios.consumo.
+        // Na Gestão o item aparece para quem tem auditoria.ver E funcionarios.consumo (sócios e administrador; o
+        // gerente não sócio não vê, decisão 0044; o financeiro vê pelo aplicativo Financeiro). A página confere
+        // funcionarios.consumo.
         caminho: "/consumo-funcionarios",
         texto: "Consumo dos funcionários",
         curto: "Consumo",
         acao: "auditoria.ver",
+        exigeUmaDe: ["funcionarios.consumo"],
         icone: "recibo",
       },
       {

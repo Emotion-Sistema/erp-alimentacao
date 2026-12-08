@@ -1,7 +1,8 @@
 # 0044: financeiro básico, parte 1 (faturamento vindo do fechamento e contas a receber dos funcionários)
 
 - Data: 08/12/2026
-- Status: proposta (construída na branch `feat/e21-financeiro`, esperando revisão e o "ok" do responsável nas hipóteses)
+- Status: proposta (construída na branch `feat/e21-financeiro`; H6 e H7 decididas pelo responsável em 08/12/2026; as
+  outras hipóteses esperam o "ok")
 - Assunto da sessão: E21 parte 1, financeiro básico (RC-15 critérios 2, 3 e 5; RC-13 §3a)
 
 ## Contexto
@@ -29,11 +30,15 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
 - **H4. Canal** = o do Histórico e do Relatório de vendas (Mesa, Balcão, Retirada, Delivery).
 - **H5. O mês da conta do funcionário fecha no último dia** (fuso de São Paulo, como o relatório de consumo da E17): para
   cada pessoa, saldo no início, o que comprou, o que pagou e o que ficou em aberto. Estorno conta no mês em que foi feito.
-- **H6. Aviso acima de R$ 200,00** (o gerente muda em Configurações › Caixa). O alerta vai à gerência (sócio gerente e
-  gerente) e ao financeiro, uma vez por funcionário até a próxima quitação (se pagar uma parte e continuar acima, avisa
-  de novo). Não há limite de compra: é só o aviso (RC-13 §3a).
-- **H7. Quem define o valor do aviso:** quem configura o caixa (`caixa.configurar`: sócios, administrador e gerente),
-  porque o RC-13 diz "um valor que ele [o gerente] define". O financeiro vê o valor na tela das Contas, mas não muda.
+- **H6. Aviso acima de R$ 200,00** (valor inicial, hipótese). O alerta vai uma vez por funcionário até a próxima
+  quitação (se pagar uma parte e continuar acima, avisa de novo). Não há limite de compra: é só o aviso (RC-13 §3a).
+  **Decidido pelo responsável (08/12/2026):** "A conta do funcionário é dado do financeiro. O gerente (não sócio) não
+  vê nada de financeiro de funcionários." O aviso vai aos sócios, ao administrador e ao financeiro (o gerente não); o
+  gerente perdeu `funcionarios.consumo` (Consumo dos funcionários, extrato e saldo de outros; ver o adendo da 0041).
+- **H7. Quem define o valor do aviso.** **Decidido pelo responsável (08/12/2026):** "quem define o limite do aviso são
+  os sócios". Ação nova `funcionarios.aviso_conta`, exclusiva de `dono` e `gerente_geral`. Quem tem a seção Caixa das
+  Configurações (administrador, gerente) vê o valor só para ler; a rota recusa no servidor. Mudar o valor manda um
+  alerta aos sócios e ao administrador (como a tolerância do caixa, decisão 0041 item 5).
 - **H8. Desligado com saldo:** aparece em destaque para o financeiro (aviso no alto, selo e visão própria). O acerto
   (desconto em folha ou outro) é com o contador; o sistema não decide (RC-13 §3a).
 
@@ -69,13 +74,25 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
    O total a receber, o que ficou em aberto no mês e os desligados com saldo no alto. As contas a pagar ficam para depois.
 6. **Aviso da conta** (H6 e H7): tabela de histórico do limite (`funcionario_conta_aviso_config`) e de avisos dados
    (`funcionario_conta_aviso`, chave primária = funcionário + última quitação). Bloco novo em Configurações › Caixa
-   (rota `/api/caixa/conta-funcionario/aviso`). O worker confere a cada 5 minutos. As regras da E17 não mudaram.
-7. **Permissões (nenhuma ação nova):** faturamento e a origem com `faturamento.ver`; contas a receber e o extrato com
-   `financeiro.ver`; o limite com `caixa.configurar`. Gerente (não sócio), caixa, supervisor, atendente e contador:
-   recusados no menu, na tela e na API, com a recusa na auditoria. A leitura do extrato fica na auditoria.
+   (rota `/api/caixa/conta-funcionario/aviso`). O worker confere a cada 5 minutos, lendo o saldo e a última quitação
+   de novo depois da mesma trava da quitação (sem corrida). As regras de venda e quitação da E17 não mudaram.
+7. **Permissões:** faturamento e a origem com `faturamento.ver`; contas a receber e o extrato com `financeiro.ver` (o
+   extrato vem da própria função da E17, que confere `funcionarios.consumo` e grava a leitura na auditoria; nenhuma
+   função sem permissão fica exportada); ler o limite com `caixa.configurar` e mudar com `funcionarios.aviso_conta`
+   (só os sócios). Gerente (não sócio), caixa, supervisor, atendente e contador: recusados no menu, na tela e na API,
+   com a recusa na auditoria. `funcionarios.consumo` passou a ser ação do financeiro (o gerente perdeu; adendo da 0041).
 8. **Ponto de encaixe da sorveteria (outra parte da E21):** a origem `sorveteria_dia` e o canal `sorveteria` já são
    aceitos, e `lancarOrigem` lança qualquer origem com as mesmas regras (versão, compensação, chave única). A parte da
    sorveteria só precisa montar as linhas do dia e chamar `lancarOrigem`.
+   **`lancarOrigem`, `lancarFechamento` e `lancarFechamentosConferidos` são de uso interno, sem permissão** (worker e a
+   parte da sorveteria). Nenhuma rota pode chamá-las: `apps/gestao/testes/financeiro-rotas.teste.ts` lê o código das
+   rotas e das páginas e quebra se aparecerem.
+9. **Pix integrado (E19):** o Pago que o banco confirma (autor = o provedor, no caixa em que a cobrança foi gerada) é um
+   pagamento da sessão como os outros e entra no lançamento do fechamento como forma Pix (teste).
+10. **A origem que a tela abre é recalculada das tabelas do caixa** (pagamentos, estornos, quitações e apuração),
+   não das linhas lançadas. Hoje as duas somas são iguais (o teste confere), porque o fechamento conferido não muda.
+   Quando houver compensação (correção da origem), o lançamento tem as versões e a origem mostra o caixa como está
+   agora: elas continuam batendo, mas o "antes" fica só nas versões do lançamento.
 
 ## Fica para depois
 - Contas a pagar, conciliação bancária, fluxo de caixa, resultado do mês e movimentação dos sócios (RC-15).
@@ -87,6 +104,8 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
 - Correção de um fechamento já conferido (reabrir ou reconferir) não existe hoje (decisão 0039: "conferido não muda
   mais"). Quando existir, a compensação já está pronta: basta lançar de novo a origem.
 - Período do Faturamento: o filtro por dia de competência usa o índice novo; medir com a loja cheia.
+- A Auditoria (que o gerente vê) ainda mostra o valor das quitações da conta do funcionário nos detalhes dos registros
+  do caixa. Pela decisão do responsável, filtrar isso para o gerente (como a 0011 já prevê para o financeiro).
 
 ## Alternativas descartadas
 - **Somar direto das tabelas do caixa na hora da tela, sem lançamento:** não daria para provar "uma vez só", nem guardar
@@ -113,6 +132,12 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
   supervisor, atendente e contador recusados, com auditoria); contas a receber com o saldo igual ao da E17 para todos,
   fechamento do mês que fecha a conta, mês passado, aviso uma vez por quitação (também com duas conexões) e o desligado.
 - `apps/gestao/testes/matriz-api.teste.ts`: as 6 rotas novas, cargo por cargo.
+- Mais no `financeiro.teste.ts` (revisão): Pix confirmado pelo banco; estorno feito em outro caixa (fica no caixa que
+  estornou; o lançamento do outro não muda); estorno de quitação; estorno de compra na conta do funcionário; pagamento
+  misto no mesmo pedido; fechamento que passa da meia-noite (cada pagamento no dia dele; simulado no banco de teste);
+  só os sócios mudam o valor do aviso (gerente e administrador leem; recusa na auditoria) e a mudança avisa sócios e
+  administrador; o gerente não vê consumo, saldo nem extrato de ninguém, só a própria conta; o arquivo encerra os
+  pedidos que criou (não pesa nos outros arquivos).
 - Teste de tela `financeiro.spec.ts`: o fechamento conferido aparece sem digitação e o não conferido espera; cada número
   abre a origem com a mesma soma; do fechamento ao relatório; carregando, erro com "Tentar de novo" e vazio; Contas com o
   desligado, a busca, o extrato pelo teclado e o mês passado; 390, 1280 e 1440 no claro e no escuro; sócios e

@@ -25,8 +25,8 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
-import { reais, type ExtratoDoFuncionario, type FormaDePagamento } from "./caixa-comum";
-import { montarExtrato } from "./caixa-funcionario";
+import { CARGOS_AVISADOS_DA_TOLERANCIA, reais, type ExtratoDoFuncionario, type FormaDePagamento } from "./caixa-comum";
+import { extratoDoFuncionario } from "./caixa-funcionario";
 import { ErroDeRegra } from "./erros";
 import {
   DATA_MINIMA_DO_FATURAMENTO,
@@ -49,6 +49,7 @@ import {
   type TipoDeLinha,
   type TotaisDoFaturamento,
 } from "./financeiro-comum";
+import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./financeiro-comum";
@@ -145,6 +146,9 @@ const esquemaOrigem = z
  * a origem diz com o que já está lançado e grava só a diferença. Primeira vez: o original (versão 1). Sem diferença:
  * nada (idempotente). Com diferença: compensação (versão seguinte, com motivo). Uma origem por vez (trava consultiva);
  * a chave única (origem, versão) é a garantia final no banco.
+ *
+ * USO INTERNO, SEM PERMISSÃO: só o worker (e a parte da sorveteria) chamam. Nenhuma rota pode chamar esta função nem
+ * `lancarOrigem`, `lancarFechamento` ou `lancarFechamentosConferidos` (o teste `financeiro-rotas.teste.ts` confere).
  */
 export async function lancarOrigemNa(
   trx: Banco,
@@ -540,7 +544,6 @@ export async function origemDoFaturamento(db: Banco, ator: Ator | null, dados: u
 
 // ---------------------------------------------------------------- contas a receber dos funcionários
 
-const mesAtualSP = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
 const esquemaMes = z.object({ mes: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Mês no formato 2026-12.").optional() }).strict();
 
 /** O limite do aviso da conta do funcionário (o último gravado; sem nenhum, a hipótese da decisão 0044). */
@@ -569,11 +572,14 @@ const movimentosDaConta = sql`
  * desligado com saldo em destaque e quem passou do limite do aviso. Só leitura da conta da E17.
  */
 export async function contasAReceberDosFuncionarios(db: Banco, ator: Ator | null, dados: unknown = {}): Promise<ContasAReceber> {
-  await daUnidade(db, ator, "financeiro.ver", "funcionario_conta");
+  const quem = await daUnidade(db, ator, "financeiro.ver", "funcionario_conta");
   const d = validar(esquemaMes, dados);
-  const mes = d.mes ?? mesAtualSP();
+  // O mês é o da loja (o mesmo fuso do Faturamento).
+  const u = (await sql<{ fuso: string; mes: string }>`SELECT fuso_horario AS fuso, to_char(now() AT TIME ZONE fuso_horario, 'YYYY-MM') AS mes FROM unidade WHERE id = ${quem.unidadeId}`.execute(db)).rows[0];
+  if (!u) throw new ErroDeRegra("nao_encontrado", "Loja não encontrada.");
+  const mes = d.mes ?? u.mes;
   if (mes < DATA_MINIMA_DO_FATURAMENTO.slice(0, 7)) throw new ErroDeRegra("dados_invalidos", "O mês não pode ser antes de 2020.");
-  if (mes > mesAtualSP()) throw new ErroDeRegra("dados_invalidos", "O mês ainda não começou.");
+  if (mes > u.mes) throw new ErroDeRegra("dados_invalidos", "O mês ainda não começou.");
   const limite = await limiteDoAvisoDaConta(db);
   const r = await sql<{
     id: number;
@@ -590,9 +596,9 @@ export async function contasAReceberDosFuncionarios(db: Banco, ator: Ator | null
     aberto: boolean;
   }>`
     WITH periodo AS (
-      SELECT (${`${mes}-01`}::date)::timestamp AT TIME ZONE 'America/Sao_Paulo' AS ini,
-             least(((${`${mes}-01`}::date + interval '1 month')::timestamp) AT TIME ZONE 'America/Sao_Paulo', clock_timestamp()) AS fim,
-             ((${`${mes}-01`}::date + interval '1 month')::timestamp) AT TIME ZONE 'America/Sao_Paulo' > clock_timestamp() AS aberto
+      SELECT (${`${mes}-01`}::date)::timestamp AT TIME ZONE ${u.fuso} AS ini,
+             least(((${`${mes}-01`}::date + interval '1 month')::timestamp) AT TIME ZONE ${u.fuso}, clock_timestamp()) AS fim,
+             ((${`${mes}-01`}::date + interval '1 month')::timestamp) AT TIME ZONE ${u.fuso} > clock_timestamp() AS aberto
     ), m AS (${movimentosDaConta})
     SELECT u.id, u.nome, u.login, (NOT u.ativo OR u.desligado_em IS NOT NULL) AS desligado, u.desligado_em,
       sum(m.v)::text AS saldo,
@@ -619,27 +625,32 @@ export async function contasAReceberDosFuncionarios(db: Banco, ator: Ator | null
     ultimaCompraEm: x.ultima ? x.ultima.toISOString() : null,
     acimaDoAviso: Number(x.saldo) > limite,
   }));
-  const mesAberto = r.rows[0]?.aberto ?? mes === mesAtualSP();
+  const mesAberto = r.rows[0]?.aberto ?? mes === u.mes;
   return { mes, mesAberto, limiteDoAvisoCentavos: limite, contas };
 }
 
 /** O extrato de um funcionário para o financeiro (o mesmo da E17: compras com itens e pagamentos). A leitura fica na auditoria. */
 export async function extratoParaOFinanceiro(db: Banco, ator: Ator | null, dados: unknown): Promise<ExtratoDoFuncionario> {
-  const quem = await daUnidade(db, ator, "financeiro.ver", "funcionario_conta");
+  await daUnidade(db, ator, "financeiro.ver", "funcionario_conta");
   const d = validar(z.object({ funcionarioId: z.number({ error: "Funcionário inválido." }).int().positive().max(MAIOR_ID) }).strict(), dados);
-  const e = await montarExtrato(db, d.funcionarioId);
-  await auditar(db, { usuarioId: quem.usuarioId, acao: "financeiro.ver", resultado: "permitido", alvoTipo: "funcionario_conta", alvoId: d.funcionarioId, detalhes: { operacao: "ver_extrato" }, ip: quem.ip });
-  return e;
+  const u = (await sql<{ login: string }>`SELECT login FROM usuario WHERE id = ${d.funcionarioId}`.execute(db)).rows[0];
+  if (!u) throw new ErroDeRegra("nao_encontrado", "Funcionário não encontrado.");
+  // O mesmo extrato da E17, pela função dela (que confere funcionarios.consumo, que quem tem financeiro.ver também tem,
+  // e grava a leitura na auditoria). Assim nenhuma função sem permissão fica exportada.
+  return extratoDoFuncionario(db, ator, { login: u.login });
 }
 
 // ---------------------------------------------------------------- aviso acima de um valor (RC-13 §3a)
 
 export type AvisoDaConta = { limiteCentavos: number; podeMudar: boolean };
 
-/** O limite do aviso. Ver e mudar: quem configura o caixa (sócios, administrador e gerente; RC-13 §3a "que ele define"). */
+/**
+ * O limite do aviso. Vê quem configura o caixa (a seção Caixa das Configurações); muda só quem tem
+ * `funcionarios.aviso_conta`: os sócios (responsável, 08/12/2026; decisão 0044).
+ */
 export async function verAvisoDaConta(db: Banco, ator: Ator | null): Promise<AvisoDaConta> {
-  await exigir(db, ator, "caixa.configurar", { tipo: "funcionario_conta_aviso" });
-  return { limiteCentavos: await limiteDoAvisoDaConta(db), podeMudar: true };
+  const quem = await exigir(db, ator, "caixa.configurar", { tipo: "funcionario_conta_aviso" });
+  return { limiteCentavos: await limiteDoAvisoDaConta(db), podeMudar: pode(quem.cargoAtivo, "funcionarios.aviso_conta") };
 }
 
 const esquemaLimite = z
@@ -649,20 +660,36 @@ const esquemaLimite = z
   .strict();
 
 export async function mudarAvisoDaConta(db: Banco, ator: Ator | null, dados: unknown): Promise<AvisoDaConta> {
-  const quem = await exigir(db, ator, "caixa.configurar", { tipo: "funcionario_conta_aviso" });
+  const quem = await exigir(db, ator, "funcionarios.aviso_conta", { tipo: "funcionario_conta_aviso" });
   const d = validar(esquemaLimite, dados);
   const antes = await limiteDoAvisoDaConta(db);
   if (antes !== d.limiteCentavos) {
     await db.transaction().execute(async (trx) => {
       await sql`INSERT INTO funcionario_conta_aviso_config (limite_centavos, por) VALUES (${d.limiteCentavos}, ${quem.usuarioId})`.execute(trx);
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.configurar", resultado: "permitido", alvoTipo: "funcionario_conta_aviso", detalhes: { antes, depois: d.limiteCentavos }, ip: quem.ip });
+      // Como a tolerância do caixa (decisões 0039 e 0041): o gerente não muda o aviso sem os sócios e o administrador saberem.
+      if (quem.unidadeId)
+        await criarAlerta(trx, {
+          unidadeId: quem.unidadeId,
+          paraCargos: [...CARGOS_AVISADOS_DO_LIMITE],
+          tipo: "funcionario.conta_limite",
+          prioridade: "normal",
+          texto: `${quem.nome} mudou o aviso da conta do funcionário de ${reais(antes)} para ${reais(d.limiteCentavos)}.`,
+          dados: { de: antes, para: d.limiteCentavos, por: quem.usuarioId },
+        });
     });
   }
   return { limiteCentavos: d.limiteCentavos, podeMudar: true };
 }
 
-/** Quem recebe o aviso: a gerência (sócio gerente e gerente) e o financeiro, que cobra. */
-export const CARGOS_DO_AVISO_DA_CONTA = ["gerente_geral", "gerente", "financeiro"] as const;
+/** Quem é avisado quando o limite do aviso muda: os sócios e o administrador (como a tolerância do caixa). */
+export const CARGOS_AVISADOS_DO_LIMITE = CARGOS_AVISADOS_DA_TOLERANCIA;
+
+/**
+ * Quem recebe o aviso: os sócios, o administrador e o financeiro, que cobra. O gerente (não sócio) não: a conta do
+ * funcionário é dado do financeiro (responsável, 08/12/2026; decisão 0044).
+ */
+export const CARGOS_DO_AVISO_DA_CONTA = ["dono", "gerente_geral", "administrador", "financeiro"] as const;
 
 /**
  * Worker: avisa quando a conta de um funcionário passa do limite. Uma vez só por funcionário até a próxima quitação
@@ -681,15 +708,23 @@ export async function avisarContasDosFuncionarios(db: Banco): Promise<{ avisados
   let avisados = 0;
   for (const a of acima) {
     const feito = await db.transaction().execute(async (trx) => {
-      await sql`SELECT pg_advisory_xact_lock(hashtext(${`conta_funcionario_aviso:${a.f}`}))`.execute(trx);
-      if ((await sql`SELECT 1 FROM funcionario_conta_aviso WHERE funcionario_id = ${a.f} AND desde_quitacao_id = ${a.desde}`.execute(trx)).rows.length) return false;
+      // A mesma trava da quitação (E17): o saldo e a última quitação são lidos de novo depois dela, sem corrida.
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`conta_funcionario:${a.f}`}))`.execute(trx);
+      const agora = (
+        await sql<{ saldo: string; desde: number }>`
+          WITH m AS (${movimentosDaConta})
+          SELECT coalesce((SELECT sum(m.v) FROM m WHERE m.f = ${a.f}), 0)::text AS saldo,
+            coalesce((SELECT max(q.id) FROM funcionario_conta_quitacao q WHERE q.funcionario_id = ${a.f}), 0) AS desde`.execute(trx)
+      ).rows[0]!;
+      const saldo = Number(agora.saldo);
+      if (saldo <= limite) return false;
+      if ((await sql`SELECT 1 FROM funcionario_conta_aviso WHERE funcionario_id = ${a.f} AND desde_quitacao_id = ${agora.desde}`.execute(trx)).rows.length) return false;
       const u = (
         await sql<{ nome: string; unidade_id: number | null }>`
           SELECT u.nome, (SELECT x.unidade_id FROM pedido_pagamento p JOIN pedido x ON x.id = p.pedido_id WHERE p.funcionario_id = u.id ORDER BY p.id DESC LIMIT 1) AS unidade_id
           FROM usuario u WHERE u.id = ${a.f}`.execute(trx)
       ).rows[0];
       if (!u?.unidade_id) return false;
-      const saldo = Number(a.saldo);
       const avisoId = await criarAlerta(trx, {
         unidadeId: u.unidade_id,
         paraCargos: CARGOS_DO_AVISO_DA_CONTA,
@@ -699,7 +734,7 @@ export async function avisarContasDosFuncionarios(db: Banco): Promise<{ avisados
         dados: { funcionarioId: a.f, saldoCentavos: saldo, limiteCentavos: limite },
       });
       await sql`INSERT INTO funcionario_conta_aviso (funcionario_id, desde_quitacao_id, saldo_centavos, limite_centavos, aviso_id)
-        VALUES (${a.f}, ${a.desde}, ${saldo}, ${limite}, ${avisoId}::bigint)`.execute(trx);
+        VALUES (${a.f}, ${agora.desde}, ${saldo}, ${limite}, ${avisoId}::bigint)`.execute(trx);
       return true;
     });
     if (feito) avisados++;

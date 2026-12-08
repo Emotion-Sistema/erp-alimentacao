@@ -32,7 +32,6 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "estacoes.gerenciar": { grupo: "Pessoas e acesso", frase: "Cadastrar e desligar os tablets da cozinha (estações)" },
   "auditoria.ver": { grupo: "Pessoas e acesso", frase: "Ver a auditoria: quem fez o quê e quando" },
   "comunicados.enviar": { grupo: "Pessoas e acesso", frase: "Mandar comunicados para a equipe" },
-  "funcionarios.consumo": { grupo: "Pessoas e acesso", frase: "Ver e acertar o consumo dos funcionários" },
   // Vendas e atendimento
   "pedidos.lancar": { grupo: "Vendas e atendimento", frase: "Lançar pedido" },
   "pedidos.ver_proprios": { grupo: "Vendas e atendimento", frase: "Ver os próprios pedidos" },
@@ -73,6 +72,8 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "financeiro.gerenciar": { grupo: "Financeiro", frase: "Lançar e mudar contas no financeiro" },
   "faturamento.ver": { grupo: "Financeiro", frase: "Ver o faturamento do mês" },
   "contabil.ver": { grupo: "Financeiro", frase: "Ver e baixar o pacote para o contador" },
+  "funcionarios.consumo": { grupo: "Financeiro", frase: "Ver o consumo, o saldo e o extrato da conta dos funcionários" },
+  "funcionarios.aviso_conta": { grupo: "Financeiro", frase: "Definir o valor que gera o aviso da conta do funcionário" },
   // Configurações
   "horarios.gerenciar": { grupo: "Configurações", frase: "Mudar os horários da loja e de venda, pausar a venda e mudar a margem de troca de turno" },
   "configuracao.gerenciar": { grupo: "Configurações", frase: "Mudar as configurações do sistema (taxa de serviço e desconto de funcionário)" },

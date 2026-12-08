@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { abrirLojaParaOTeste, entrar, janelaEmGaveta, loginDoCargo, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, consultar, entrar, janelaEmGaveta, loginDoCargo, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 import { BANCO } from "./playwright.config";
 
 // Financeiro básico (E21 parte 1, decisão 0044): Faturamento (modelo Painel) e Contas a receber dos funcionários (lista
@@ -221,9 +221,59 @@ test.describe("quem pode", () => {
     });
 });
 
-test("Configurações, Caixa: o gerente define o valor do aviso da conta do funcionário", async ({ page }) => {
+test.describe("Configurações, Caixa: o valor do aviso da conta do funcionário (só os sócios mudam)", () => {
+  test("o sócio gerente salva o valor, os sócios e o administrador recebem o alerta, e volta", async ({ page }) => {
+    await entrar(page, loginDoCargo("gerente_geral"), true);
+    await page.goto("/configuracoes?secao=caixa");
+    const campo = page.getByTestId("aviso-conta-funcionario").getByTestId("limite-aviso-conta");
+    await expect(campo).toBeVisible();
+    const antes = await campo.inputValue();
+    const novo = antes === "321,00" ? "322,00" : "321,00";
+    await campo.fill(novo);
+    await expect(page.getByTestId("aviso-limite-conta")).toContainText("recebem um alerta");
+    await expect(page.getByTestId("barra-nao-salvas").getByTestId("pendencias")).toHaveText("Aviso da conta do funcionário");
+    await page.getByTestId("salvar-configuracoes").click();
+    await expect(page.getByTestId("configuracoes-salvas")).toHaveText("Salvo: Aviso da conta do funcionário.");
+    await page.reload();
+    await expect(campo).toHaveValue(novo);
+    const centavos = Number(novo.replace(",", ""));
+    expect(consultar(`SELECT array_to_string(para_cargos, ',') FROM aviso WHERE tipo = 'funcionario.conta_limite' AND (dados->>'para')::int = ${centavos} ORDER BY id DESC LIMIT 1`)).toBe(
+      "dono,gerente_geral,administrador",
+    );
+    await campo.fill(antes);
+    await page.getByTestId("salvar-configuracoes").click();
+    await expect(page.getByTestId("configuracoes-salvas")).toBeVisible();
+  });
+
+  test("o gerente e o administrador veem só para ler; a API recusa quem não é sócio", async ({ page }) => {
+    for (const [cargo, doisFatores] of [
+      ["gerente", false],
+      ["administrador", true],
+    ] as const) {
+      await entrar(page, loginDoCargo(cargo), doisFatores);
+      await page.goto("/configuracoes?secao=caixa");
+      const bloco = page.getByTestId("aviso-conta-funcionario");
+      await expect(bloco.getByTestId("aviso-conta-so-leitura")).toContainText("Quem muda: Sócio investidor ou Sócio gerente.");
+      await expect(bloco.getByTestId("limite-aviso-conta")).toHaveCount(0);
+      expect((await page.request.post("/api/caixa/conta-funcionario/aviso", { data: { limiteCentavos: 5000 } })).status()).toBe(403);
+      await page.context().clearCookies();
+    }
+  });
+
+  test("o financeiro não vê o bloco (nem a seção Caixa) e a API recusa", async ({ page }) => {
+    await entrar(page, loginDoCargo("financeiro"));
+    await page.goto("/configuracoes?secao=caixa");
+    await expect(page.getByTestId("aviso-conta-funcionario")).toHaveCount(0);
+    expect((await page.request.get("/api/caixa/conta-funcionario/aviso")).status()).toBe(403);
+    expect((await page.request.post("/api/caixa/conta-funcionario/aviso", { data: { limiteCentavos: 5000 } })).status()).toBe(403);
+  });
+});
+
+test("o gerente (não sócio) não vê o Consumo dos funcionários nem a conta de outra pessoa; vê a própria", async ({ page }) => {
   await entrar(page, loginDoCargo("gerente"));
-  await page.goto("/configuracoes?secao=caixa");
-  const bloco = page.getByTestId("aviso-conta-funcionario");
-  await expect(bloco.getByTestId("limite-aviso-conta")).toHaveValue(/\d+,\d{2}/);
+  await page.goto("/consumo-funcionarios");
+  await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
+  expect((await page.request.get("/api/funcionarios/consumo?mes=2026-12")).status()).toBe(403);
+  expect((await page.request.get(`/api/caixa/funcionario?login=${encodeURIComponent("atendente")}`)).status()).toBe(403);
+  expect((await page.request.get("/api/minha-conta/extrato")).status()).toBe(200);
 });

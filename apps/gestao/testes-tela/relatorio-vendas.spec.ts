@@ -226,7 +226,15 @@ test("telas de painel da parte 10: Custos do estoque, Consumo dos funcionários 
   await expect(page.getByTestId("intervalo")).toHaveText("01/11 a 30/11/2026");
   await semEstouroDeLargura(page);
 
-  // Consumo dos funcionários: mês em pílulas, números e o detalhe por pessoa.
+  // O gerente (não sócio) não abre o Faturamento nem o Consumo dos funcionários (dado do financeiro, decisão 0044).
+  await page.goto("/financeiro/faturamento");
+  await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
+  await page.goto("/consumo-funcionarios");
+  await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
+  await page.context().clearCookies();
+  await entrar(page, "financeiro");
+
+  // Consumo dos funcionários (financeiro): mês em pílulas, números e o detalhe por pessoa.
   await page.goto("/consumo-funcionarios");
   await expect(page.getByTestId("consumo-dos-funcionarios")).toBeVisible();
   await expect(page.locator('.pn-periodo[data-periodo="este"]')).toHaveAttribute("aria-current", "page");
@@ -239,10 +247,6 @@ test("telas de painel da parte 10: Custos do estoque, Consumo dos funcionários 
   await semEstouroDeLargura(page);
 
   // Faturamento (E21, decisão 0044): tem o caminho para o Relatório de vendas (só para quem vê o faturamento).
-  await page.goto("/financeiro/faturamento");
-  await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
-  await page.context().clearCookies();
-  await entrar(page, "financeiro");
   await page.goto("/financeiro/faturamento");
   await page.getByTestId("ver-relatorio-de-vendas").getByRole("link", { name: "Relatório de vendas" }).click();
   await page.waitForURL(`**${TELA}`);

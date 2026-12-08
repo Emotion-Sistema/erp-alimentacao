@@ -6,8 +6,8 @@
  *   mudar a tolerância avisa os sócios e o administrador (o servidor cria o alerta, decisões 0039 e 0041);
  * - desconto de funcionário: POST /api/caixa/desconto-funcionario/config (configuracao.gerenciar). Quem não pode
  *   mudar vê só para ler, com o nome de quem pode (da matriz);
- * - aviso da conta do funcionário (E21, decisão 0044; RC-13 §3a "acima de um valor que ele define"): POST
- *   /api/caixa/conta-funcionario/aviso (caixa.configurar, a mesma ação da seção);
+ * - aviso da conta do funcionário (E21, decisão 0044): lê quem tem a seção (caixa.configurar); muda só quem tem
+ *   funcionarios.aviso_conta (os sócios) em POST /api/caixa/conta-funcionario/aviso; os outros veem só para ler;
  * - terminais: criar (POST /api/caixa/terminais) e desativar ou reativar (POST /api/caixa/terminais/ativo) valem na
  *   hora, como antes (cada um é um registro com autor e horário), com "Desfazer".
  * Dinheiro sempre em centavos inteiros; o texto da tela vira centavos por `centavosDoTexto`.
@@ -424,7 +424,8 @@ function AvisoDaConta() {
       vivo = false;
     };
   }, [carregar]);
-  const mudou = !!dados && centavosDoTexto(valor) !== dados.limiteCentavos;
+  const mudou = !!dados?.podeMudar && centavosDoTexto(valor) !== dados.limiteCentavos;
+  const quemMuda = useMemo(() => quemPode("funcionarios.aviso_conta"), []);
 
   async function salvar(): Promise<boolean> {
     setErro("");
@@ -451,13 +452,19 @@ function AvisoDaConta() {
     <Bloco
       id="aviso-conta-funcionario"
       titulo="Aviso da conta do funcionário"
-      explicacao="Quando o que um funcionário deve na conta passa deste valor, a gerência e o financeiro recebem um alerta. Não há limite de compra: é só o aviso."
+      explicacao="Quando o que um funcionário deve na conta passa deste valor, os sócios, o administrador e o financeiro recebem um alerta. Não há limite de compra: é só o aviso. Só os sócios mudam o valor."
       erro={erro}
       testid="aviso-conta-funcionario"
     >
       {!dados && !erroLeitura && <p className="cfg-carregando">Carregando...</p>}
       {!dados && erroLeitura && <ErroDaLeitura mensagem={erroLeitura} aoTentarDeNovo={() => void carregar()} />}
-      {dados && (
+      {dados && !dados.podeMudar && (
+        <div className="cfg-leitura" data-testid="aviso-conta-so-leitura">
+          <p className="cfg-leitura__valor">{reais(dados.limiteCentavos)}</p>
+          <p className="cfg-leitura__quem">Só para ler. Quem muda: {quemMuda}.</p>
+        </div>
+      )}
+      {dados?.podeMudar && (
         <Campo
           rotulo="Avisar acima de (R$)"
           explicacao="O valor da conta do funcionário que gera o alerta."
@@ -469,6 +476,11 @@ function AvisoDaConta() {
           onChange={(e) => setValor(e.target.value)}
           data-testid="limite-aviso-conta"
         />
+      )}
+      {mudou && dados && (
+        <Aviso tipo="atencao" data-testid="aviso-limite-conta">
+          Ao salvar, {nomesDosCargos(CARGOS_AVISADOS_DA_TOLERANCIA)} recebem um alerta com o valor de antes ({reais(dados.limiteCentavos)}) e o novo.
+        </Aviso>
       )}
     </Bloco>
   );

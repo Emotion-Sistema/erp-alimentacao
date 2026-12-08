@@ -85,7 +85,11 @@ export const ACOES = [
   "pagamento.marcar_pago",
   "caixa.autorizar", // autorizações do caixa e do atendimento
   "caixa.configurar", // terminais, limite da gaveta e lista do início do turno (E17)
-  "funcionarios.consumo", // relatório e contas do consumo de funcionários (E17; gestor e financeiro)
+  // Consumo, saldo e extrato da conta dos funcionários (E17). É dado do financeiro (responsável, 08/12/2026; decisão
+  // 0044): sócios, administrador e financeiro; o gerente (não sócio) não vê. Cada pessoa vê a própria conta em Minha conta.
+  "funcionarios.consumo",
+  // Definir o valor que gera o aviso da conta do funcionário: só os sócios (responsável, 08/12/2026; decisão 0044).
+  "funcionarios.aviso_conta",
   // Movimento do dia e fechamentos do caixa: gerente para cima e financeiro (E18, decisão 0039). O caixa
   // fecha às cegas e não vê.
   "caixa.fechamentos_ver",
@@ -113,7 +117,7 @@ export type Acao = (typeof ACOES)[number];
  * do caixa saíram daqui em 05/12/2026 (E18, decisão 0039): o gerente vê o movimento do dia e confere.
  * Os dois sócios (investidor = `dono`, gerente = `gerente_geral`) têm tudo (decisão 0041).
  */
-export const ACOES_FINANCEIRAS: readonly Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver"];
+export const ACOES_FINANCEIRAS: readonly Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver", "funcionarios.consumo", "funcionarios.aviso_conta"];
 
 /**
  * Ações exclusivas de quem faz o trabalho. Nem o dono as tem pelo próprio cargo: quem
@@ -127,6 +131,9 @@ export const ACOES_EXCLUSIVAS: Readonly<Partial<Record<Acao, readonly Cargo[]>>>
   "producao.sensivel": ["cozinheira"],
   "pedidos.marcar_entregue": ["atendente", "motoboy"],
   "entregas.proprias": ["motoboy"],
+  // Só os sócios definem o valor do aviso da conta do funcionário (responsável, 08/12/2026; decisão 0044): nem o
+  // administrador, que dá o cargo de sócio gerente (por isso fica entre as exclusivas, como as de quem faz o trabalho).
+  "funcionarios.aviso_conta": ["dono", "gerente_geral"],
 };
 
 const ehExclusiva = (a: Acao) => a in ACOES_EXCLUSIVAS;
@@ -137,9 +144,9 @@ const sem = (lista: readonly Acao[], ...tirar: (readonly Acao[] | Acao)[]) => {
 };
 
 export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
-  dono: TUDO, // Sócio investidor
+  dono: [...TUDO, "funcionarios.aviso_conta"], // Sócio investidor
   administrador: TUDO,
-  gerente_geral: TUDO, // Sócio gerente: o mesmo que o sócio investidor (decisão 0041)
+  gerente_geral: [...TUDO, "funcionarios.aviso_conta"], // Sócio gerente: o mesmo que o sócio investidor (decisão 0041)
   // Gerente que não é sócio: tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
   // É o que o gerente geral tinha até a decisão 0041.
   gerente: sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar"),
