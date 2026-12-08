@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { entrar, nomesDoMenu, semEstouroDeLargura } from "./ajudas";
+import { entrar, nomesDoMenu, semEstouroDeLargura, sql } from "./ajudas";
 
 /**
  * Conferência final do layout novo (decisão 0042, seção "Conferência final"): o que a conferência achou e foi corrigido,
@@ -188,4 +188,34 @@ test.describe("Menus e recusa (conferência A e B)", () => {
     expect(menu).toContain("Cofre");
     expect(menu.filter((n) => n.startsWith("Custos"))).toEqual([]);
   });
+});
+
+test.describe("Aviso do fim do turno (casca comum)", () => {
+  /**
+   * Força o fim do turno só na sessão de quem entrou, sem depender do relógio: a entrada passa a ser de dois dias atrás
+   * (o turno daquela entrada já acabou) e sem "continuo". Há sempre um turno em andamento na semente de tela (00-12 e
+   * 12-24), então o aviso vem com o campo "Precisa ficar? Digite sua senha".
+   */
+  function terminarOTurnoDe(login: string) {
+    sql(`UPDATE sessao SET criada_em = now() - interval '2 days', turno_ate = NULL
+      WHERE revogada_em IS NULL AND usuario_id = (SELECT id FROM usuario WHERE login = '${login}')`);
+  }
+
+  for (const largura of [390, 1440]) {
+    test(`"Seu turno acabou" fica no começo do conteúdo e não passa da tela (${largura})`, async ({ page }) => {
+      await page.setViewportSize({ width: largura, height: 844 });
+      await entrar(page, "atendente");
+      terminarOTurnoDe("atendente");
+      await page.reload();
+      const aviso = page.getByTestId("turno-acabou");
+      await expect(aviso).toBeVisible();
+      await expect(aviso).toContainText("fora do seu turno");
+      // No conteúdo, não no topo.
+      await expect(page.locator(".casca__conteudo").getByTestId("turno-acabou")).toBeVisible();
+      await expect(page.locator(".casca__lado").getByTestId("turno-acabou")).toHaveCount(0);
+      await expect(aviso.getByLabel("Precisa ficar? Digite sua senha")).toBeVisible();
+      await expect(aviso.getByRole("button", { name: /^Continuo no / })).toBeVisible();
+      await semEstouroDeLargura(page);
+    });
+  }
 });
