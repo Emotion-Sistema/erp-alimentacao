@@ -5,11 +5,31 @@
  * mais tempo no topo, mudando de cor) e a janela da conta: itens, desconto, serviço, pagamentos e
  * receber em dinheiro (com troco), Pix, cartão ou vale (maquininha avulsa: bandeira e comprovante).
  * Pagamento misto: vários até quitar. Só o caixa marca Pago; o servidor confere tudo de novo.
+ *
+ * Layout novo (decisão 0042, parte 12a), com o menu simples do aplicativo de função: as visões em abas com a contagem
+ * (Esperando pagamento, Em atendimento, Pagas, Todas), a busca sem acento, a tabela (no celular, cartões) com a situação
+ * em selo com a palavra e a cor da espera, e a conta na gaveta. Na visão "Esperando pagamento", só a primeira conta (a que
+ * espera há mais tempo) tem o botão forte; com a gaveta aberta, o forte é o dela. A mesma leitura (GET /api/caixa/contas,
+ * a cada 15 s) e a mesma ordem do servidor; a tela não faz conta de dinheiro.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Aviso, Botao, Selo, type VarianteDoSelo } from "@erp/interface";
+import { Aviso, Botao, SeloDeSituacao, type Situacao } from "@erp/interface";
 import { reais, type ContaNoPainel, type SituacaoNoPainel } from "@erp/dominio/caixa";
 import { chamar } from "../../chamar";
+import {
+  AbasDeVisoes,
+  achaNaBusca,
+  BarraDaLista,
+  BuscaDaLista,
+  CartaoQueAbre,
+  CartoesDaLista,
+  EstadoDaLista,
+  ordenarLinhas,
+  TabelaPadrao,
+  usarCelular,
+  type ColunaDaLista,
+  type Ordem,
+} from "../../lista-padrao";
 import { JanelaDaConta } from "./JanelaDaConta";
 
 const NOME: Record<SituacaoNoPainel, string> = {
@@ -18,7 +38,8 @@ const NOME: Record<SituacaoNoPainel, string> = {
   em_atendimento: "Em atendimento",
   pago_aguardando_entrega: "Pago, aguardando entrega",
 };
-const FILTROS: { valor: SituacaoNoPainel | "todas" | "esperando"; texto: string }[] = [
+type Filtro = SituacaoNoPainel | "todas" | "esperando";
+const FILTROS: { valor: Filtro; texto: string }[] = [
   { valor: "esperando", texto: "Esperando pagamento" },
   { valor: "em_atendimento", texto: "Em atendimento" },
   { valor: "pago_aguardando_entrega", texto: "Pagas" },
@@ -27,19 +48,32 @@ const FILTROS: { valor: SituacaoNoPainel | "todas" | "esperando"; texto: string 
 /** Hipótese da decisão 0038: amarelo com 10 min esperando pagamento, vermelho com 20. */
 const AMARELO_MIN = 10;
 const VERMELHO_MIN = 20;
+const ID_DA_LISTA = "lista-de-contas";
 
 function minutosDesde(iso: string | null, agora: number): number | null {
   return iso ? Math.max(0, Math.floor((agora - new Date(iso).getTime()) / 60000)) : null;
+}
+
+const daVisao = (c: ContaNoPainel, filtro: Filtro) =>
+  filtro === "todas" || (filtro === "esperando" ? c.situacao === "conta_pedida" || c.situacao === "aguardando_pagamento" : c.situacao === filtro);
+
+/** A cor do selo: a conta paga fica verde; as outras seguem a espera (as mesmas faixas de antes). */
+function situacaoDaConta(c: ContaNoPainel, min: number | null): Situacao {
+  if (c.situacao === "pago_aguardando_entrega") return "ok";
+  if (min === null) return "info";
+  return min >= VERMELHO_MIN ? "urgente" : min >= AMARELO_MIN ? "atencao" : "info";
 }
 
 export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
   const [contas, setContas] = useState<ContaNoPainel[] | null>(null);
   const [erro, setErro] = useState("");
   const [ok, setOk] = useState("");
-  const [filtro, setFiltro] = useState<(typeof FILTROS)[number]["valor"]>("esperando");
+  const [filtro, setFiltro] = useState<Filtro>("esperando");
   const [busca, setBusca] = useState("");
+  const [ordem, setOrdem] = useState<Ordem>(null);
   const [aberta, setAberta] = useState<number | null>(pedidoInicial);
   const [agora, setAgora] = useState(() => Date.now());
+  const celular = usarCelular();
 
   const recarregar = useCallback(async () => {
     const r = await chamar<ContaNoPainel[]>("/api/caixa/contas");
@@ -55,72 +89,115 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
     return () => clearInterval(t);
   }, [recarregar]);
 
-  const visiveis = (contas ?? []).filter(
-    (c) =>
-      (filtro === "todas" ||
-        (filtro === "esperando" ? c.situacao === "conta_pedida" || c.situacao === "aguardando_pagamento" : c.situacao === filtro)) &&
-      (!busca.trim() || c.rotulo.toLowerCase().includes(busca.trim().toLowerCase()) || String(c.pedidoId) === busca.trim()),
+  const termo = busca.trim();
+  const daBusca = (contas ?? []).filter((c) => !termo || achaNaBusca(termo, c.rotulo) || String(c.pedidoId) === termo);
+  const visiveis = daBusca.filter((c) => daVisao(c, filtro));
+  const abrir = (c: ContaNoPainel) => (setOk(""), setAberta(c.pedidoId));
+  const acao = (c: ContaNoPainel) => (c.situacao === "pago_aguardando_entrega" ? "Ver" : "Receber");
+  // Um laranja só: a conta que espera há mais tempo (a primeira da visão "Esperando pagamento", na ordem do servidor).
+  const forte = aberta === null && filtro === "esperando" && ordem === null ? (visiveis[0]?.pedidoId ?? null) : null;
+  const botao = (c: ContaNoPainel) => (
+    <Botao variante={c.pedidoId === forte ? "primario" : "secundario"} aria-label={`${acao(c)} ${c.rotulo}`} onClick={() => abrir(c)}>
+      {acao(c)}
+    </Botao>
   );
+  const selo = (c: ContaNoPainel, min: number | null) => <SeloDeSituacao situacao={situacaoDaConta(c, min)}>{NOME[c.situacao]}</SeloDeSituacao>;
+  const espera = (min: number | null) => (min === null ? "" : `há ${min} min`);
+
+  const colunas: ColunaDaLista<ContaNoPainel>[] = [
+    { id: "conta", titulo: "Conta", fixa: true, celula: (c) => <strong className="cx-conta-nome">{c.rotulo}</strong>, ordenar: (c) => c.rotulo },
+    { id: "situacao", titulo: "Situação", celula: (c) => selo(c, minutosDesde(c.esperandoDesde, agora)) },
+    {
+      id: "espera",
+      titulo: "Esperando",
+      celula: (c) => <span className="lp-numero lp-suave">{espera(minutosDesde(c.esperandoDesde, agora))}</span>,
+      ordenar: (c) => (c.esperandoDesde ? -new Date(c.esperandoDesde).getTime() : null),
+    },
+    { id: "total", titulo: "Total", alinhar: "fim", celula: (c) => <span className="lp-numero">{reais(c.totalCentavos)}</span>, ordenar: (c) => c.totalCentavos },
+    { id: "falta", titulo: "Falta pagar", alinhar: "fim", celula: (c) => <strong className="lp-numero">{reais(c.saldoCentavos)}</strong>, ordenar: (c) => c.saldoCentavos },
+    { id: "acao", titulo: "Ação", tituloOculto: true, alinhar: "fim", celula: botao },
+  ];
+  const linhas = ordenarLinhas(visiveis, colunas, ordem);
 
   return (
-    <>
-      <h1>Receber</h1>
-      <p className="hor-tela__intro">As contas que esperam pagamento há mais tempo ficam no topo. Toque em Receber para abrir a conta.</p>
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      {ok && <Aviso tipo="sucesso">{ok}</Aviso>}
-      <div className="balcao-barra">
-        <div className="balcao-chips" role="group" aria-label="Mostrar">
-          {FILTROS.map((f) => (
-            <button key={f.valor} type="button" className="balcao-chip" aria-pressed={filtro === f.valor} onClick={() => setFiltro(f.valor)}>
-              {f.texto}
-            </button>
-          ))}
+    <div className="cx-tela cx-receber">
+      <header className="lp-topo">
+        <div className="lp-topo__texto">
+          <h1>Receber</h1>
+          <p className="hor-tela__intro">As contas que esperam pagamento há mais tempo ficam no topo. Toque em Receber para abrir a conta.</p>
         </div>
-        <div className="balcao-acoes">
-          <label className="balcao-busca">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
-            </svg>
-            <span className="ajuda__so-leitor">Procurar conta</span>
-            <input type="search" placeholder="Mesa, nome ou número" value={busca} onChange={(e) => setBusca(e.target.value)} />
-          </label>
-        </div>
-      </div>
-      {!contas && !erro && <p>Carregando...</p>}
-      {contas && visiveis.length === 0 && <p className="hor-vazio">Nenhuma conta aqui agora. Quando o atendente pedir a conta ou entregar um pedido, ela aparece no topo.</p>}
-      {visiveis.length > 0 && (
-        <div className="balcao-lista" data-testid="painel-de-contas">
-          <div className="balcao-lista__cab" aria-hidden="true">
-            <span>Conta</span>
-            <span>Falta pagar</span>
-          </div>
-          <ul className="hor-cats">
-            {visiveis.map((c) => {
-              const min = minutosDesde(c.esperandoDesde, agora);
-              const cor: VarianteDoSelo = min === null ? "neutro" : min >= VERMELHO_MIN ? "perigo" : min >= AMARELO_MIN ? "alerta" : "info";
-              return (
-                <li key={c.pedidoId} className="hor-cats__item">
-                  <div className="hor-cat" data-testid={`conta-${c.pedidoId}`}>
-                    <span className="hor-cat__nome">
-                      <strong>{c.rotulo}</strong> <Selo variante={cor}>{NOME[c.situacao]}</Selo>
-                    </span>
-                    <span className="hor-cat__descricao">
-                      Total {reais(c.totalCentavos)}
-                      {min !== null ? `, esperando há ${min} min` : ""}
-                    </span>
-                    <span className="hor-cat__acoes">
-                      <strong>{reais(c.saldoCentavos)}</strong>
-                      <Botao variante="secundario" aria-label={`${c.situacao === "pago_aguardando_entrega" ? "Ver" : "Receber"} ${c.rotulo}`} onClick={() => (setOk(""), setAberta(c.pedidoId))}>
-                        {c.situacao === "pago_aguardando_entrega" ? "Ver" : "Receber"}
-                      </Botao>
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+      </header>
+      {ok && (
+        <Aviso tipo="sucesso">
+          <span role="status">{ok}</span>
+        </Aviso>
+      )}
+      {/* A releitura que falha com as contas na tela: o aviso com "Tentar de novo", sem tirar a lista. */}
+      {erro && contas && (
+        <div className="lp-estado">
+          <Aviso tipo="perigo">{erro}</Aviso>
+          <Botao variante="secundario" onClick={() => void recarregar()}>
+            Tentar de novo
+          </Botao>
         </div>
       )}
+      <AbasDeVisoes
+        rotulo="Mostrar"
+        visoes={FILTROS.map((f) => ({ id: f.valor, nome: f.texto, contagem: contas ? daBusca.filter((c) => daVisao(c, f.valor)).length : undefined }))}
+        atual={filtro}
+        aoEscolher={(v) => setFiltro(v as Filtro)}
+        controla={ID_DA_LISTA}
+      />
+      <BarraDaLista>
+        <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Procurar conta" exemplo="ex.: Mesa 4, nome ou número" />
+      </BarraDaLista>
+      <EstadoDaLista
+        id={ID_DA_LISTA}
+        carregando={!contas && !erro}
+        erro={contas ? "" : erro}
+        vazio={contas && visiveis.length === 0 ? "Nenhuma conta aqui agora. Quando o atendente pedir a conta ou entregar um pedido, ela aparece no topo." : null}
+        textoCarregando="Carregando as contas..."
+        aoTentarDeNovo={() => void recarregar()}
+      >
+        <div className="lp-lista" data-testid="painel-de-contas">
+          {celular ? (
+            <CartoesDaLista
+              rotulo="Contas"
+              id={ID_DA_LISTA}
+              linhas={linhas}
+              chave={(c) => c.pedidoId}
+              propsDaLinha={(c) => ({ "data-testid": `conta-${c.pedidoId}` })}
+              cartao={(c) => {
+                const min = minutosDesde(c.esperandoDesde, agora);
+                return (
+                  <CartaoQueAbre titulo={c.rotulo} rotulo={`Abrir a conta ${c.rotulo}`} lado={selo(c, min)} depois={botao(c)}>
+                    <span>
+                      Total {reais(c.totalCentavos)}
+                      {min !== null ? `, esperando ${espera(min)}` : ""}
+                    </span>
+                    <span className="cx-cartao__falta">
+                      Falta pagar <strong>{reais(c.saldoCentavos)}</strong>
+                    </span>
+                  </CartaoQueAbre>
+                );
+              }}
+            />
+          ) : (
+            <TabelaPadrao
+              rotulo="Contas"
+              id={ID_DA_LISTA}
+              colunas={colunas}
+              linhas={linhas}
+              chave={(c) => c.pedidoId}
+              ordem={ordem}
+              aoOrdenar={setOrdem}
+              aoAbrir={abrir}
+              linhaAberta={aberta}
+              propsDaLinha={(c) => ({ "data-testid": `conta-${c.pedidoId}` })}
+            />
+          )}
+        </div>
+      </EstadoDaLista>
       {aberta !== null && (
         <JanelaDaConta
           pedidoId={aberta}
@@ -135,6 +212,6 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
           }}
         />
       )}
-    </>
+    </div>
   );
 }

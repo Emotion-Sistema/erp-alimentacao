@@ -728,8 +728,17 @@ describe("corrigir no painel (ideia nº 13): correções por célula, conferidas
     // A auditoria registra QUANTAS correções vieram, nunca o conteúdo delas.
     const aud = await db.selectFrom("auditoria").select("detalhes").where("alvo_tipo", "=", "importacao_planilha").where("alvo_id", "=", String(r1.importacaoId)).executeTakeFirstOrThrow();
     expect(aud.detalhes).toMatchObject({ operacao: "importar_planilha", correcoes: 3, criados: 3 });
-    expect(JSON.stringify(aud.detalhes)).not.toContain("7,77");
-    expect(JSON.stringify(aud.detalhes)).not.toContain("5,25");
+    // Só os textos do registro: no JSON inteiro, os números dos produtos criados (ex.: [255,256,257]) já contêm
+    // "5,25" e o teste falhava conforme a sequência do banco (CI da main, 07/12/2026).
+    const textos: string[] = [];
+    const juntarTextos = (v: unknown): void => {
+      if (typeof v === "string") textos.push(v);
+      else if (Array.isArray(v)) v.forEach(juntarTextos);
+      else if (v && typeof v === "object") Object.entries(v).forEach(([k, x]) => (textos.push(k), juntarTextos(x)));
+    };
+    juntarTextos(aud.detalhes);
+    expect(textos.length).toBeGreaterThan(0);
+    for (const valor of ["7,77", "5,25"]) expect(textos.filter((t) => t.includes(valor))).toEqual([]);
   });
 
   it("tipo trocado: planilha de produtos com Ingredientes escolhido (e o contrário) traz o aviso com o tipo certo", async () => {
