@@ -32,7 +32,9 @@ const linhaVazia = (): Linha => ({ id: proxima++, ingredienteId: "", quantidade:
 export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: ContextoDoEstoque; aoGravar: () => void }) {
   const [fornecedores, setFornecedores] = useState<Fornecedor[] | null>(null);
   const [ingredientes, setIngredientes] = useState<Ingrediente[] | null>(null);
-  const [erroDasListas, setErroDasListas] = useState<{ mensagem: string; repetir: boolean } | null>(null);
+  // Sem ingredientes não dá para lançar; sem a lista de fornecedores dá (o fornecedor é opcional): o aviso fica no campo.
+  const [erroDosIngredientes, setErroDosIngredientes] = useState<{ mensagem: string; repetir: boolean } | null>(null);
+  const [erroDosFornecedores, setErroDosFornecedores] = useState<{ mensagem: string; repetir: boolean } | null>(null);
   const [erro, setErro] = useState("");
   const [fornecedorId, setFornecedorId] = useState("");
   const [numero, setNumero] = useState("");
@@ -45,18 +47,23 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
   // As áreas desta tela (só as da pessoa): a lista de ingredientes é lida uma vez, ao abrir a aba.
   const minhas = useRef(contexto.areas.map((a) => a.valor));
 
-  const carregarListas = useCallback(async () => {
-    const [f, i] = await Promise.all([chamar<Fornecedor[]>("/api/cadastros/fornecedores"), chamar<{ ingredientes: Ingrediente[] }>("/api/cadastros/ingredientes")]);
-    const falhou = !f.ok || !f.dados ? f : !i.ok || !i.dados ? i : null;
-    if (falhou) return setErroDasListas({ mensagem: falhou.mensagem, repetir: podeTentarDeNovo(falhou.status) });
-    setFornecedores(f.dados!.filter((x) => x.ativo));
-    setIngredientes(i.dados!.ingredientes.filter((x) => x.ativo && minhas.current.includes(x.area)));
-    setErroDasListas(null);
+  const carregarFornecedores = useCallback(async () => {
+    const f = await chamar<Fornecedor[]>("/api/cadastros/fornecedores");
+    if (!f.ok || !f.dados) return setErroDosFornecedores({ mensagem: f.mensagem, repetir: podeTentarDeNovo(f.status) });
+    setFornecedores(f.dados.filter((x) => x.ativo));
+    setErroDosFornecedores(null);
+  }, []);
+  const carregarIngredientes = useCallback(async () => {
+    const i = await chamar<{ ingredientes: Ingrediente[] }>("/api/cadastros/ingredientes");
+    if (!i.ok || !i.dados) return setErroDosIngredientes({ mensagem: i.mensagem, repetir: podeTentarDeNovo(i.status) });
+    setIngredientes(i.dados.ingredientes.filter((x) => x.ativo && minhas.current.includes(x.area)));
+    setErroDosIngredientes(null);
   }, []);
 
   useEffect(() => {
-    void carregarListas();
-  }, [carregarListas]);
+    void carregarFornecedores();
+    void carregarIngredientes();
+  }, [carregarFornecedores, carregarIngredientes]);
 
   const mudar = (id: number, campo: keyof Linha, valor: string) =>
     setLinhas((ls) =>
@@ -142,19 +149,20 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
       </div>
     );
 
-  // Sem a lista de fornecedores e de ingredientes não dá para lançar: carregando ou erro com "Tentar de novo".
-  if (!fornecedores || !ingredientes)
+  // Sem a lista de ingredientes não dá para lançar: carregando ou erro com "Tentar de novo". A de fornecedores só
+  // segura o formulário enquanto carrega; se falhar, dá para lançar sem fornecedor (o aviso fica no campo).
+  if (!ingredientes || (!fornecedores && !erroDosFornecedores))
     return (
       <EstadoDaLista
-        carregando={!erroDasListas}
-        erro={erroDasListas?.mensagem ?? ""}
+        carregando={!erroDosIngredientes}
+        erro={erroDosIngredientes?.mensagem ?? ""}
         vazio={null}
         textoCarregando={T.carregando}
         aoTentarDeNovo={
-          erroDasListas?.repetir
+          erroDosIngredientes?.repetir
             ? () => {
-                setErroDasListas(null);
-                void carregarListas();
+                setErroDosIngredientes(null);
+                void carregarIngredientes();
               }
             : undefined
         }
@@ -167,7 +175,7 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
     const ing = ingredientes.find((x) => String(x.id) === l.ingredienteId);
     return ing ? unidadesDoItem(ing.unidadeBase, ing.conversoes.filter((c) => c.ativo).map((c) => c.nome)) : [];
   };
-  const fornecedor = fornecedores.find((f) => String(f.id) === fornecedorId);
+  const fornecedor = (fornecedores ?? []).find((f) => String(f.id) === fornecedorId);
 
   return (
     <form
@@ -190,8 +198,24 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
                   exemplo={T.fornecedorExemplo}
                   value={fornecedorId}
                   onChange={(e) => setFornecedorId(e.target.value)}
-                  opcoes={[{ valor: "", texto: T.semFornecedor }, ...fornecedores.map((f) => ({ valor: String(f.id), texto: f.nome }))]}
+                  opcoes={[{ valor: "", texto: T.semFornecedor }, ...(fornecedores ?? []).map((f) => ({ valor: String(f.id), texto: f.nome }))]}
                 />
+                {erroDosFornecedores && (
+                  <div className="lp-estado est-entrada__aviso" data-testid="erro-dos-fornecedores">
+                    <Aviso tipo="atencao">{T.semListaDeFornecedores(erroDosFornecedores.mensagem)}</Aviso>
+                    {erroDosFornecedores.repetir && (
+                      <Botao
+                        variante="secundario"
+                        onClick={() => {
+                          setErroDosFornecedores(null);
+                          void carregarFornecedores();
+                        }}
+                      >
+                        Tentar de novo
+                      </Botao>
+                    )}
+                  </div>
+                )}
               </div>
               <div className="est-entrada__campo est-entrada__campo--numero">
                 <Campo rotulo={T.numero} explicacao={T.numeroAjuda} exemplo={T.numeroExemplo} value={numero} maxLength={60} onChange={(e) => setNumero(e.target.value)} />

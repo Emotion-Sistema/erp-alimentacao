@@ -86,6 +86,13 @@ test("estoque da cozinha e do salão: carregando com o esqueleto, erro com Tenta
   await expect(page.getByTestId("lista-vazia")).toContainText("Peça ao gerente para cadastrar os ingredientes da área.");
   await expect(page.getByRole("link", { name: "Abrir Ingredientes" })).toHaveCount(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
+
+  // Recusa por permissão: a mensagem do servidor, sem "Tentar de novo" (ler de novo não muda nada).
+  await page.route(caminho("/api/estoque"), (rota) => rota.fulfill(falha("Seu cargo não permite esta ação.", 403)));
+  await page.goto("/estoque");
+  await expect(page.getByTestId("lista-erro")).toContainText("Seu cargo não permite esta ação.");
+  await expect(page.getByTestId("lista-erro").getByRole("button", { name: "Tentar de novo" })).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("contagem: um laranja só, itens para contar de borda fina, campos na largura certa e a lista com Tentar de novo", async ({ page }) => {
@@ -152,12 +159,24 @@ test("contagem: um laranja só, itens para contar de borda fina, campos na largu
   await expect(fortes(page)).toHaveCount(1);
   await expect(fortes(page)).toHaveText("Começar a contar 1 item");
 
-  // A lista das contagens: erro com "Tentar de novo".
+  // A lista das contagens: carregando dentro do bloco (sem outro cartão) e erro com "Tentar de novo".
+  let soltar: () => void = () => undefined;
+  const presa = new Promise<void>((r) => (soltar = r));
   let falhar = true;
   const daLista = /\/api\/estoque\/contagens\?limite=30$/;
-  await page.route(daLista, (rota) => (falhar ? rota.fulfill(falha("Falha de teste ao ler as contagens.")) : rota.continue()));
+  await page.route(daLista, async (rota) => {
+    if (!falhar) return rota.continue();
+    await presa;
+    return rota.fulfill(falha("Falha de teste ao ler as contagens."));
+  });
   await page.goto("/estoque");
   await page.getByRole("tab", { name: "Contagem" }).click();
+  const blocoDaLista = page.locator("section", { has: page.getByRole("heading", { name: "Contagens", exact: true }) });
+  const carregandoLista = blocoDaLista.getByTestId("lista-carregando");
+  await expect(carregandoLista).toContainText("Carregando as contagens...");
+  await expect(carregandoLista).toHaveCSS("box-shadow", "none");
+  await expect(carregandoLista).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  soltar();
   const erro = page.getByTestId("lista-erro");
   await expect(erro).toContainText("Falha de teste ao ler as contagens.");
   falhar = false;
@@ -243,6 +262,49 @@ test("dar entrada: um laranja só no resumo, itens sem cartão dentro de cartão
   expect((await noCelular.getByRole("button", { name: "Dar entrada em 1 item" }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
 
+test("dar entrada: sem a lista de fornecedores ainda dá para lançar; com a releitura do estoque falhando, o erro aparece e a tela fica", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await entrar(page, "gerente");
+
+  // A lista de fornecedores falha: o formulário abre (o fornecedor é opcional) e o aviso com "Tentar de novo" fica no campo.
+  let falharFornecedores = true;
+  await page.route(caminho("/api/cadastros/fornecedores"), (rota) => (falharFornecedores ? rota.fulfill(falha("Falha de teste ao ler os fornecedores.")) : rota.continue()));
+  await page.goto("/estoque");
+  await page.getByRole("tab", { name: "Dar entrada" }).click();
+  const form = page.getByTestId("form-entrada");
+  await expect(form).toBeVisible();
+  const aviso = form.getByTestId("erro-dos-fornecedores");
+  await expect(aviso).toContainText("Falha de teste ao ler os fornecedores.");
+  await expect(aviso).toContainText("Dá para dar entrada sem fornecedor.");
+  await expect(form.getByLabel("Fornecedor", { exact: true }).locator("option")).toHaveText(["Sem fornecedor"]);
+
+  // Lança sem fornecedor; a releitura do estoque depois de gravar falha: o erro aparece em cima, com "Tentar de novo",
+  // e a tela continua (o aviso da entrada gravada, as abas e a foto da nota).
+  const item1 = page.getByTestId("linha-da-entrada-1");
+  await item1.getByLabel("Ingrediente", { exact: true }).selectOption({ label: ITEM });
+  await item1.getByLabel("Quantidade", { exact: true }).fill("1");
+  let falharEstoque = true;
+  await page.route(caminho("/api/estoque"), (rota) => (falharEstoque ? rota.fulfill(falha("Falha de teste ao reler o estoque.")) : rota.continue()));
+  await page.getByRole("button", { name: "Dar entrada em 1 item" }).click();
+  await expect(page.getByTestId("entrada-gravada")).toHaveText("Entrada gravada: 1 item.");
+  const erro = page.getByTestId("lista-erro");
+  await expect(erro).toContainText("Falha de teste ao reler o estoque.");
+  await expect(page.getByRole("tab", { name: "Dar entrada" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByLabel("Foto da nota")).toBeVisible();
+  falharEstoque = false;
+  await erro.getByRole("button", { name: "Tentar de novo" }).click();
+  await expect(page.getByTestId("lista-erro")).toHaveCount(0);
+  await expect(page.getByTestId("entrada-gravada")).toBeVisible();
+
+  // Na próxima compra, "Tentar de novo" lê a lista de fornecedores e o aviso some.
+  await page.getByRole("button", { name: "Dar entrada em outra compra" }).click();
+  falharFornecedores = false;
+  await form.getByTestId("erro-dos-fornecedores").getByRole("button", { name: "Tentar de novo" }).click();
+  await expect(form.getByTestId("erro-dos-fornecedores")).toHaveCount(0);
+  await expect(form.getByLabel("Fornecedor", { exact: true }).locator("option", { hasText: FORNECEDOR })).toHaveCount(1);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("custos do estoque: um nome só, a área em pílulas, carregando e erro de cada bloco e o detalhe com a frase", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await entrar(page, "gerente");
@@ -317,6 +379,36 @@ test("custos do estoque: um nome só, a área em pílulas, carregando e erro de 
   const valor = page.getByTestId("relatorio-valor");
   await expect(valor.getByTestId("lista-erro")).toContainText("Seu cargo não permite esta ação.");
   await expect(valor.getByRole("button", { name: "Tentar de novo" })).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+
+  // Só vale a resposta do último período pedido: as perdas de "Este mês" demoram e chegam depois das de "Mês passado";
+  // o número continua o do mês passado (antes a resposta antiga trocava o valor e ficava com o nome do período novo).
+  const perdasDe = (centavos: string) => ({ status: 200, contentType: "application/json", body: JSON.stringify({ porMotivo: [], itens: [], totalCentavos: centavos }) });
+  let soltarAntigas: () => void = () => undefined;
+  const antigas = new Promise<void>((r) => (soltarAntigas = r));
+  let pedidos = 0;
+  let antigasEntregues = 0;
+  await page.route(caminho("/api/estoque/relatorios/perdas"), async (rota) => {
+    pedidos++;
+    // As duas primeiras (o período e o anterior de "Este mês") ficam presas e voltam com um valor diferente.
+    if (pedidos <= 2) {
+      await antigas;
+      await rota.fulfill(perdasDe("999900"));
+      antigasEntregues++;
+      return;
+    }
+    return rota.fulfill(perdasDe("12300"));
+  });
+  await page.goto("/estoque/custos");
+  await expect.poll(() => pedidos).toBe(2);
+  await page.locator('.pn-periodo[data-periodo="mes-passado"]').click();
+  await expect(page.getByTestId("numero-perdas")).toHaveText("R$ 123,00");
+  soltarAntigas();
+  await expect.poll(() => antigasEntregues).toBe(2);
+  // Dá tempo de a tela processar as respostas antigas antes de conferir que nada mudou.
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("numero-perdas")).toHaveText("R$ 123,00");
+  await expect(page.locator('.pn-periodo[data-periodo="mes-passado"]')).toHaveAttribute("aria-current", "page");
   await page.unrouteAll({ behavior: "ignoreErrors" });
 
   // Celular: uma coluna, as pílulas rolam para o lado dentro delas, sem rolagem da página.

@@ -85,6 +85,7 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
   const [detalhe, setDetalhe] = useState<Detalhe>(null);
   /** Só a resposta do último período pedido vale (trocar de pílula depressa não mistura dois períodos). */
   const pedido = useRef(0);
+  const pedidoDoValor = useRef(0);
   const nomeDoMotivo = (m: string) => contexto.motivosDePerda.find((x) => x.valor === m)?.texto ?? m;
 
   // Trocar de período ou de área: tudo volta ao carregando (nada do período anterior fica com o nome do novo).
@@ -109,8 +110,11 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
     setAntes({ perdas: pa.ok ? pa.dados : null, difs: da.ok ? da.dados : null });
   }, []);
   const carregarValor = useCallback(async () => {
+    const n = ++pedidoDoValor.current;
     setValor(carregando());
-    setValor(parteDe(await chamar<Valor>("/api/estoque/relatorios/valor")));
+    const r = await chamar<Valor>("/api/estoque/relatorios/valor");
+    // Só a última leitura vale (um "Tentar de novo" mais novo não é trocado por uma resposta antiga).
+    if (n === pedidoDoValor.current) setValor(parteDe(r));
   }, []);
 
   useEffect(() => {

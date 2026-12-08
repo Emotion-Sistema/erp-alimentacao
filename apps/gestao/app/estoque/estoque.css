@@ -270,9 +270,15 @@
   .est-entrada__lado { position: static; }
 }
 
+/* A lista de fornecedores não carregou: o aviso fica no campo (dá para lançar sem fornecedor). */
+.est-entrada__aviso { margin-top: var(--espaco-2); }
+.est-entrada__aviso .erp-aviso { margin: 0; }
+
 /* ---------- Custos do estoque ---------- */
-/* Dentro de um bloco do painel, o carregando não vira outro cartão (o bloco já é o cartão). */
-.casca .est-custos .pn-bloco .lp-estado--carregando { padding: 0; background: none; box-shadow: none; }
+/* Dentro de um bloco (dos Custos ou de uma seção do estoque, ex.: a lista das contagens), o carregando não vira outro
+ * cartão: o bloco já é o cartão. */
+.casca .est-custos .pn-bloco .lp-estado--carregando,
+.casca .est-tela .hor-secao .lp-estado--carregando { padding: 0; background: none; box-shadow: none; }
 
 /* ---------- Celular (até 640 px): campos dois a dois, botões na largura toda, alvos de 48 px ---------- */
 @media (max-width: 40rem) {

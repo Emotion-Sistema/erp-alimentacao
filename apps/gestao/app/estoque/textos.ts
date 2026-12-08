@@ -437,6 +437,7 @@ export const TE = {
     fornecedorAjuda: "Quem vendeu. Está na lista de fornecedores do cadastro.",
     fornecedorExemplo: "Distribuidora Boa Massa",
     semFornecedor: "Sem fornecedor",
+    semListaDeFornecedores: (m: string) => `A lista de fornecedores não carregou: ${m} Dá para dar entrada sem fornecedor.`,
     numero: "Número da nota",
     numeroAjuda: "Opcional. O número impresso na nota ou no cupom.",
     numeroExemplo: "000123",

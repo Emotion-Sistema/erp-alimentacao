@@ -39,7 +39,7 @@ import {
   type Ordem,
 } from "../lista-padrao";
 import { Abas } from "./Abas";
-import { consulta, custoMedio, dia, hojeNaLoja, leiturasDaBusca, q4, qtd, reais, somarDias, textoQ4 } from "./comum";
+import { consulta, custoMedio, podeTentarDeNovo, dia, hojeNaLoja, leiturasDaBusca, q4, qtd, reais, somarDias, textoQ4 } from "./comum";
 import type { ContextoDoEstoque } from "./contexto";
 import { Contagens } from "./Contagens";
 import { DetalheDoItem, type LoteEmDestaque } from "./DetalheDoItem";
@@ -109,6 +109,8 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: 
   const codigos = useMemo(() => minhas.map((a) => a.valor), [minhas]);
   const [itens, setItens] = useState<ItemDoPainel[] | null>(null);
   const [erro, setErro] = useState("");
+  /** "Tentar de novo" só quando ler de novo pode dar certo (não numa recusa por permissão ou pedido inválido). */
+  const [repetir, setRepetir] = useState(false);
   const [aba, setAba] = useState<Aba>("itens");
   const [busca, setBusca] = useState("");
   const [area, setArea] = useState("");
@@ -132,7 +134,10 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: 
     if (r.ok && r.dados) {
       setItens(r.dados);
       setErro("");
-    } else setErro(r.mensagem);
+    } else {
+      setErro(r.mensagem);
+      setRepetir(podeTentarDeNovo(r.status));
+    }
   }, []);
 
   useEffect(() => {
@@ -258,7 +263,7 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: 
       {/* Carregando (esqueleto) e erro com "Tentar de novo", como na lista padrão. Se uma recarga falha com a lista já
           na tela (depois de um lançamento), o erro fica em cima e o resto continua (nada do que foi digitado se perde). */}
       {(!itens || erro) && (
-        <EstadoDaLista carregando={!itens} erro={erro} vazio={null} textoCarregando={TE.painel.carregando} aoTentarDeNovo={tentarDeNovo}>
+        <EstadoDaLista carregando={!itens} erro={erro} vazio={null} textoCarregando={TE.painel.carregando} aoTentarDeNovo={repetir ? tentarDeNovo : undefined}>
           {null}
         </EstadoDaLista>
       )}
