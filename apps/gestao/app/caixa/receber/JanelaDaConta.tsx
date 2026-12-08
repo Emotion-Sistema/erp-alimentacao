@@ -9,9 +9,11 @@
  * nome e o selo no alto ("Paga" ou "Falta pagar"), a conta em linhas e o "Falta pagar" em destaque. O botão forte de
  * cada passo (Receber, Dividir, Aplicar, Estornar, Marcar Pago) fica no rodapé fixo, sempre à vista; Desconto e Dividir
  * ficam no corpo, como botões claros. A ajuda dos campos fica no "?" (recolhida). Só layout: os mesmos envios.
+ *
+ * Pix integrado (E19 parte 1, decisão 0043): com o Pix ligado no servidor, a forma Pix ganha "Gerar Pix" (o QR, o
+ * copia e cola e a espera do aviso do banco, no PainelDoPix). O Pix manual, conferindo o comprovante, continua.
  */
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import {
   BANDEIRAS,
@@ -25,58 +27,32 @@ import {
   type PagamentoDaConta,
 } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
+import type { CobrancaPix, PixNoCaixa } from "@erp/dominio/pix";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, Campo, Selecao } from "../../Campo";
 import { JanelaModal } from "../../cadastros/JanelaModal";
 import { chamarComRepeticao, novaChave } from "../../atendimento/acoes-do-pedido";
 import { PedirAoGerente } from "../PedirAoGerente";
+import { PainelDoPix } from "./PainelDoPix";
+import { ContextoDoRodape, NoRodape, usarEnvioUnico } from "./rodape-da-gaveta";
 
 const emTexto = (c: number) => reais(c).replace("R$ ", "");
 
-/**
- * Trava contra clique duplo: enquanto um envio espera a resposta, outro não sai (a trava por ref vale já no segundo
- * clique, antes de a tela redesenhar; o `ocupado` desabilita o botão). O servidor continua conferindo tudo.
- */
-function usarEnvioUnico() {
-  const trava = useRef(false);
-  const [ocupado, setOcupado] = useState(false);
-  const enviar = useCallback(async (fazer: () => Promise<void>) => {
-    if (trava.current) return;
-    trava.current = true;
-    setOcupado(true);
-    try {
-      await fazer();
-    } finally {
-      trava.current = false;
-      setOcupado(false);
-    }
-  }, []);
-  return { ocupado, enviar };
-}
-
-/** O rodapé fixo da gaveta: cada passo põe ali o próprio botão forte (e o erro), fora do formulário (`form=`). */
-const ContextoDoRodape = createContext<HTMLElement | null>(null);
-function NoRodape({ erro, children }: { erro?: string; children: ReactNode }) {
-  const alvo = useContext(ContextoDoRodape);
-  if (!alvo) return null;
-  return createPortal(
-    <>
-      <div className="lp-gaveta-erro" aria-live="polite">
-        {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      </div>
-      {children}
-    </>,
-    alvo,
-  );
-}
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number; aoFechar: () => void; aoPago: (texto: string) => void }) {
   const [conta, setConta] = useState<ContaNoCaixa | null>(null);
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
-  const [modo, setModo] = useState<"receber" | "desconto" | "dividir" | { estorno: PagamentoDaConta }>("receber");
+  // Atenção que não é erro (ex.: o banco não respondeu ao cancelar o Pix: pergunte ao cliente).
+  const [alerta, setAlerta] = useState("");
+  const [modo, setModo] = useState<"receber" | "desconto" | "dividir" | { estorno: PagamentoDaConta } | { pix: CobrancaPix }>("receber");
   const [pagador, setPagador] = useState<string | null>(null);
+  // Pix integrado ligado neste servidor? (Sem provedor: só o Pix manual.)
+  const [pix, setPix] = useState<PixNoCaixa | null>(null);
+  useEffect(() => {
+    void chamar<PixNoCaixa>("/api/caixa/pix").then((r) => r.ok && r.dados && setPix(r.dados));
+  }, []);
 
   const recarregar = useCallback(async () => {
     const r = await chamar<ContaNoCaixa>(`/api/caixa/conta?id=${pedidoId}`);
@@ -91,6 +67,7 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
     setConta(c);
     setModo("receber");
     setErro("");
+    setAlerta("");
     if (c.quitada && !conta?.quitada) {
       aoPago(c.fechado ? `${c.rotulo}: conta paga e pedido fechado.` : `${c.rotulo}: conta paga. O pedido fecha quando tudo for entregue.`);
       return;
@@ -121,6 +98,13 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
       <ContextoDoRodape.Provider value={rodape}>
         <AjudaRecolhida>
           {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+          {alerta && (
+            <Aviso tipo="atencao">
+              <span role="status" data-testid="conta-alerta">
+                {alerta}
+              </span>
+            </Aviso>
+          )}
           {aviso && (
             <Aviso tipo="sucesso">
               <span role="status">{aviso}</span>
@@ -269,7 +253,17 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
                   </ul>
                 </section>
               )}
-              {typeof modo === "object" ? (
+              {typeof modo === "object" && "pix" in modo ? (
+                <PainelDoPix
+                  key={modo.pix.id}
+                  inicial={modo.pix}
+                  aoVoltar={(avisoDoBanco) => (setModo("receber"), setAlerta(avisoDoBanco ?? ""))}
+                  aoPago={async (c) => {
+                    const r = await chamar<ContaNoCaixa>(`/api/caixa/conta?id=${pedidoId}`);
+                    if (r.ok && r.dados) depois(r.dados, `Pix de ${reais(c.valorCentavos)}${c.pagador ? ` de ${c.pagador}` : ""} recebido (confirmado pelo banco).`);
+                  }}
+                />
+              ) : typeof modo === "object" ? (
                 <FormularioDeEstorno pagamento={modo.estorno} aoMudar={depois} aoVoltar={() => setModo("receber")} />
               ) : conta.quitada ? (
                 <Aviso tipo="sucesso">{conta.fechado ? "Conta paga e pedido fechado." : "Conta paga. O pedido fecha sozinho quando tudo for entregue."}</Aviso>
@@ -278,6 +272,8 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
                   key={pagador ?? ""}
                   conta={conta}
                   pagador={pagador}
+                  pix={pix}
+                  aoGerarPix={(c) => (setPagador(null), setAviso(""), setModo({ pix: c }))}
                   aoMudar={(c, t) => (setPagador(null), depois(c, t))}
                   aoDesconto={() => setModo("desconto")}
                   aoDividir={() => setModo("dividir")}
@@ -299,6 +295,8 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
 function FormularioDeReceber({
   conta,
   pagador,
+  pix,
+  aoGerarPix,
   aoMudar,
   aoDesconto,
   aoDividir,
@@ -306,6 +304,8 @@ function FormularioDeReceber({
 }: {
   conta: ContaNoCaixa;
   pagador: string | null;
+  pix: PixNoCaixa | null;
+  aoGerarPix: (c: CobrancaPix) => void;
   aoMudar: (c: ContaNoCaixa, texto: string) => void;
   aoDesconto: () => void;
   aoDividir: () => void;
@@ -356,6 +356,20 @@ function FormularioDeReceber({
     setComprovante("");
     aoMudar(r.dados, `${NOME_DA_FORMA[forma]} de ${reais(v)} recebido${troco ? `. Troco: ${reais(troco)}` : ""}.`);
   }
+
+  // Pix gerado pelo sistema: do que falta (da conta ou da parte de quem paga). Chave nova só depois da resposta.
+  const pixGerado = usarEnvioUnico();
+  const [chavePix, setChavePix] = useState(() => novaChave("caixa-pix"));
+  const comPix = forma === "pix" && pix?.disponivel === true;
+  const faltaPix = parte ? Math.min(parte.saldoCentavos, conta.saldoCentavos) : conta.saldoCentavos;
+  const gerarPix = () =>
+    pixGerado.enviar(async () => {
+      setErro("");
+      const r = await chamar<CobrancaPix>("/api/caixa/pix", "POST", { pedidoId: conta.pedidoId, ...(pagador ? { pagador } : {}), chave: chavePix });
+      if (r.ok || (r.status >= 400 && r.status < 500)) setChavePix(novaChave("caixa-pix"));
+      if (!r.ok || !r.dados) return setErro(r.mensagem);
+      aoGerarPix(r.dados);
+    });
 
   const zerada = usarEnvioUnico();
   const quitarZerada = () =>
@@ -416,6 +430,12 @@ function FormularioDeReceber({
           </button>
         ))}
       </div>
+      {comPix && (
+        <p className="cx-nota" data-testid="pix-explica">
+          Gerar Pix: o cliente lê o QR Code e a confirmação do banco chega sozinha, no valor do que falta ({reais(faltaPix)}). Para receber à mão, confira o
+          comprovante do cliente e toque em Receber.
+        </p>
+      )}
       <Campo
         rotulo="Valor a pagar nesta forma (R$)"
         explicacao="Já vem com o que falta. Para pagar parte em cada forma, diminua."
@@ -474,9 +494,14 @@ function FormularioDeReceber({
         </fieldset>
       )}
       <NoRodape erro={erro}>
-        <Botao type="submit" form={idDoForm} disabled={gravando} data-testid="confirmar-receber">
+        <Botao type="submit" form={idDoForm} variante={comPix ? "secundario" : "primario"} disabled={gravando || pixGerado.ocupado} data-testid="confirmar-receber">
           {gravando ? "Recebendo..." : "Receber"}
         </Botao>
+        {comPix && (
+          <Botao onClick={() => void gerarPix()} disabled={gravando || pixGerado.ocupado} data-testid="gerar-pix">
+            {pixGerado.ocupado ? "Gerando..." : "Gerar Pix"}
+          </Botao>
+        )}
       </NoRodape>
     </form>
   );
@@ -799,8 +824,13 @@ function FormularioDeEstorno({ pagamento, aoMudar, aoVoltar }: { pagamento: Paga
       <h3>
         Estornar {NOME_DA_FORMA[pagamento.forma]} de {reais(pagamento.valorCentavos)}
       </h3>
-      <p className="hor-secao__intro">
-        {pagamento.forma === "dinheiro" ? "Devolva o dinheiro ao cliente: ele sai da sua gaveta." : "Faça o estorno também na maquininha ou no banco."} O registro do pagamento fica.
+      <p className="hor-secao__intro" data-testid="estorno-explica">
+        {pagamento.forma === "dinheiro"
+          ? "Devolva o dinheiro ao cliente: ele sai da sua gaveta."
+          : pagamento.doBanco
+            ? "Este Pix foi confirmado pelo banco: estornar aqui só desfaz o Pago no sistema. A devolução do dinheiro ao cliente é feita no banco (por enquanto, à mão)."
+            : "Faça o estorno também na maquininha ou no banco."}{" "}
+        O registro do pagamento fica.
       </p>
       <Campo
         rotulo="Motivo"

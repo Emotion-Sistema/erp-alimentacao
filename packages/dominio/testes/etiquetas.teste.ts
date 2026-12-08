@@ -404,7 +404,12 @@ describe("achar pela etiqueta", () => {
 
   it("sem o traço, acha o lote do código com número (LO1-005)", async () => {
     const x = await ingrediente(raiz());
-    const cod = `X${CONSOANTES[randomInt(CONSOANTES.length)]}${randomInt(10)}`;
+    // Só há 180 códigos "X + consoante + dígito": sorteia um que nenhum outro teste já usou neste banco (antes, o
+    // sorteio às vezes caía num código de outro ingrediente e o teste falhava por acaso).
+    const livres = [...CONSOANTES].flatMap((c) => Array.from({ length: 10 }, (_, d) => `X${c}${d}`));
+    const usados = new Set((await sql<{ codigo: string }>`SELECT codigo FROM etiqueta_produto WHERE codigo = ANY(${livres}::text[])`.execute(db)).rows.map((r) => r.codigo));
+    const disponiveis = livres.filter((c) => !usados.has(c));
+    const cod = disponiveis[randomInt(disponiveis.length)]!;
     await mudarCodigoDaEtiqueta(db, gerente, { ingredienteId: x, codigo: cod });
     for (let i = 0; i < 5; i++) await entrada(x);
     expect(await acharPelaEtiqueta(db, cozinheira, `${cod.toLowerCase()}005`)).toMatchObject({ ingredienteId: x, etiqueta: `${cod}-005` });

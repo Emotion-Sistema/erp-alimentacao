@@ -24,6 +24,11 @@ export DATABASE_URL_SITE
 DATABASE_URL_SITE_ORCAMENTO="$(pnpm -s --filter @erp/banco papel-do-orcamento)"
 export DATABASE_URL_SITE_ORCAMENTO
 
+# Pix integrado (decisão 0043): no desenvolvimento local, o provedor de SIMULAÇÃO (declarado aqui; sem isso fica
+# desligado). Nunca em servidor exposto.
+export ERP_AMBIENTE="${ERP_AMBIENTE:-desenvolvimento}"
+export ERP_PIX_PROVEDOR="${ERP_PIX_PROVEDOR:-simulador}"
+
 echo
 echo "Gestão: http://localhost:3000   Loja: http://localhost:3001   Site: http://localhost:3002"
 echo "Entre na gestão com um usuário fictício (ex.: administrador). Senha: senha-de-teste-123"

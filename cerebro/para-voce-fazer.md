@@ -92,7 +92,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] 👉 Provedor do Pix escolhido: Itaú (08/12/2026; a loja também recebe no Mercado Pago e na Unicred).
 - [ ] 👉 Mandar ao dono a mensagem pronta (08/12/2026) para ele pedir ao gerente do Itaú a "API Pix Recebimentos" com sandbox (contato técnico: você) e perguntar à Unicred se há API Pix no padrão do Banco Central. Quando o banco responder, avisar o Claude; credenciais e certificado nunca no chat.
 - [ ] 👉 Cartão online (E27): escolher o provedor depois.
-- [ ] 👉 Escolher com o contador o provedor fiscal e abrir conta de testes.
+- [ ] 👉 E20 (08/12/2026): mandar ao dono a mensagem pronta (dados da empresa; contato do contador; sistema que emite nota hoje, série e último número; CNPJ da sorveteria; certificado A1 — nunca por e-mail/WhatsApp/chat) e o pedido ao contador (regime e tipo de nota por venda; emissor de notas por API; cadastro fiscal dos produtos: NCM, CFOP, situação tributária; habilitação NFC-e e CSC de homologação e produção; cancelamento e contingência; formato do XML e relatórios para o escritório). Nada contratado sem comparar custos.
 
 ## Agora (E06)
 - [x] 👉 Preparar o servidor de testes e criar o login (feito em 15/11/2026).

@@ -282,6 +282,7 @@ async function lerSessao(db: Banco, sessaoId: number, limite: number): Promise<S
     // O fundo e o valor das sangrias não voltam para a tela depois de lançados (E18, decisão 0039).
     movimentos: movimentos.map((m) => ({ id: m.id, tipo: m.tipo, motivo: m.motivo, autorizadoPor: m.autorizou, em: m.em.toISOString() })),
     gavetaCheia: (await dinheiroEsperado(db, sessaoId)) > limite,
+    pixAguardando: Number((await sql<{ n: string }>`SELECT count(*)::text AS n FROM pix_cobranca WHERE sessao_id = ${sessaoId} AND estado = 'aguardando'`.execute(db)).rows[0]!.n),
   };
 }
 
@@ -580,7 +581,7 @@ async function apurarFechamento(trx: Banco, sessaoId: number, unidadeId: number,
  * Fecha o caixa às cegas: o operador informa o dinheiro contado e o que fica de troco (cédula por
  * cédula, nunca mais do que contou). A resposta não diz o esperado nem a diferença (E18).
  */
-export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown): Promise<{ sessaoId: number }> {
+export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown): Promise<{ sessaoId: number; pixCancelados: number }> {
   const quem = await daUnidade(db, ator, "caixa.operar");
   const d = validar(esquemaFechar, dados);
   for (const [k, q] of Object.entries(d.deixado))
@@ -595,7 +596,7 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
   const repetido = (await sql<{ sessao_id: number; por: number }>`SELECT sessao_id, por FROM caixa_fechamento WHERE chave = ${d.chave}`.execute(db)).rows[0];
   if (repetido) {
     if (repetido.por !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
-    return { sessaoId: repetido.sessao_id };
+    return { sessaoId: repetido.sessao_id, pixCancelados: 0 };
   }
   const aberta = await sessaoAbertaDe(db, quem.usuarioId);
   if (!aberta || aberta.unidade_id !== quem.unidadeId) throw new ErroDeRegra("conflito", "Não há caixa aberto para fechar.");
@@ -612,7 +613,7 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
     const junto = (await sql<{ por: number }>`SELECT por FROM caixa_fechamento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
     if (junto) {
       if (junto.por !== quem.usuarioId) throw new ErroDeRegra("conflito", "Chave já usada.");
-      return { sessaoId: aberta.id };
+      return { sessaoId: aberta.id, pixCancelados: 0 };
     }
     if (s.fechada_em) throw new ErroDeRegra("conflito", "Este caixa já foi fechado.");
     await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
@@ -637,6 +638,13 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
       });
     }
     await sql`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE id = ${aberta.id}`.execute(trx);
+    // Pix gerado neste caixa e ainda esperando (E19, decisão 0043): o banco já foi consultado antes de fechar
+    // (conferirPixAntesDeFechar); o que não foi pago é cancelado aqui, com o caixa travado. Se o cliente pagar
+    // depois, o aviso vira alerta ao gerente.
+    const pixCancelados = (
+      await sql`UPDATE pix_cobranca SET estado = 'cancelada', motivo_fim = 'caixa_fechado', encerrada_em = clock_timestamp(), encerrada_por = ${quem.usuarioId}
+        WHERE sessao_id = ${aberta.id} AND estado = 'aguardando' RETURNING id`.execute(trx)
+    ).rows.length;
     await apurarFechamento(trx, aberta.id, quem.unidadeId, contado);
     // Último caixa da loja fechou com comandas abertas: o gerente fica sabendo (não impede o fechamento).
     const outros = await sql`SELECT 1 FROM caixa_sessao WHERE unidade_id = ${quem.unidadeId} AND fechada_em IS NULL`.execute(trx);
@@ -665,10 +673,10 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
       resultado: "permitido",
       alvoTipo: "caixa_sessao",
       alvoId: aberta.id,
-      detalhes: { operacao: d.passagem ? "passagem" : "fechar", contadoCentavos: contado, deixadoCentavos: deixado, envelope: contado > deixado ? d.envelope : null, pendencia: d.pendencia ?? null },
+      detalhes: { operacao: d.passagem ? "passagem" : "fechar", contadoCentavos: contado, deixadoCentavos: deixado, envelope: contado > deixado ? d.envelope : null, pendencia: d.pendencia ?? null, pixCancelados },
       ip: quem.ip,
     });
-    return { sessaoId: aberta.id };
+    return { sessaoId: aberta.id, pixCancelados };
   }).catch((e: unknown) => {
     throw envelopeRepetido(e);
   });

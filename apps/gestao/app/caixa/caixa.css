@@ -176,3 +176,24 @@
   /* O botão do cartão ocupa a largura do cartão (a busca na linha toda agora vem da lista padrão). */
   .casca .cx-receber .lp-cartao-item__depois .erp-botao { flex: 1 1 100%; justify-content: center; min-height: var(--alvo-toque); }
 }
+
+/* Pix gerado pelo sistema (E19 parte 1, decisão 0043): QR à esquerda, espera e copia e cola ao lado; no celular, um
+   embaixo do outro. A imagem do QR já vem com o próprio fundo claro (os aplicativos de banco leem melhor no escuro). */
+.cx-pix__corpo { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--espaco-4); align-items: start; min-width: 0; }
+.cx-pix__qr { width: 13rem; max-width: 100%; padding: var(--espaco-2); background: var(--cor-cartao); border: 1px solid var(--cor-linha); border-radius: 12px; line-height: 0; }
+.cx-pix__qr svg { width: 100%; height: auto; display: block; }
+.cx-pix__lado { display: grid; gap: var(--espaco-2); min-width: 0; }
+.cx-pix__lado > * { margin: 0; }
+.cx-pix__situacao { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); margin: 0; }
+.cx-pix__dados { display: flex; flex-wrap: wrap; gap: var(--espaco-2) var(--espaco-6); margin: 0; }
+.cx-pix__dados dt { font-size: 0.75rem; color: var(--cor-texto-suave); }
+.cx-pix__dados dd { margin: 0; font-size: 1.125rem; font-weight: var(--peso-forte); font-variant-numeric: tabular-nums; }
+.cx-pix__rotulo { font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.casca .cx-pix__codigo { width: 100%; min-width: 0; resize: none; font: inherit; font-size: 0.8125rem; overflow-wrap: anywhere; padding: var(--espaco-2); border: 1px solid var(--cor-linha); border-radius: 8px; background: var(--cor-fundo); color: var(--cor-texto); }
+/* Botão discreto, só no ambiente de teste: parece um link, longe do botão forte. */
+.casca .cx-pix__simular { justify-self: start; min-height: var(--alvo-controle); padding: 0 var(--espaco-1); background: none; border: 0; font: inherit; font-size: 0.8125rem; color: var(--cor-texto-suave); text-decoration: underline; cursor: pointer; }
+.casca .cx-pix__simular:disabled { cursor: default; opacity: 0.6; }
+@media (max-width: 640px) {
+  .cx-pix__corpo { grid-template-columns: minmax(0, 1fr); }
+  .cx-pix__qr { justify-self: center; }
+}

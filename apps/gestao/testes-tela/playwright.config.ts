@@ -60,6 +60,9 @@ export default defineConfig({
         ERP_SENHA_SITE: process.env.ERP_SENHA_SITE!,
         ERP_SENHA_SITE_ORCAMENTO: process.env.ERP_SENHA_SITE_ORCAMENTO!,
         ERP_CHAVE_SEGREDOS: Buffer.alloc(32, 7).toString("base64") /* chave de mentira, só para teste */,
+        // Pix integrado (decisão 0043): o servidor de teste roda como a homologação, com o provedor de simulação.
+        ERP_AMBIENTE: "homologacao",
+        ERP_PIX_PROVEDOR: "simulador",
       },
       url: `http://localhost:${PORTA}/api/saude`,
       timeout: 300_000,

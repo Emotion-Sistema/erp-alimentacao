@@ -109,6 +109,9 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "caixa.diferenca_repetida": { icone: "dinheiro", titulo: "Diferença repetida no caixa", comoSai: "ciencia", destinos: [FECHAMENTOS] },
   "caixa.estorno_rapido": { icone: "dinheiro", titulo: "Estorno logo depois do pagamento", comoSai: "ciencia", destinos: [FECHAMENTOS] },
   "caixa.muitos_descontos": { icone: "dinheiro", titulo: "Muitos descontos ou estornos", comoSai: "ciencia", destinos: [FECHAMENTOS] },
+  // Pix integrado (E19, decisão 0043): dinheiro entrou pelo banco e não virou Pago (valor diferente, cobrança vencida
+  // ou cancelada, conta já paga, txid desconhecido). Alguém decide devolver ou aceitar, fora do sistema.
+  "caixa.pix": { icone: "dinheiro", titulo: "Pix para conferir", comoSai: "ciencia", destinos: [FECHAMENTOS] },
   // Avisos do caixa que só informam.
   "caixa.pendencia": { icone: "recibo", titulo: "Caixa fechado com conta pela metade", comoSai: "mao", destinos: [FECHAMENTOS] },
   "caixa.sem_caixa_aberto": { icone: "dinheiro", titulo: "Loja sem caixa aberto", comoSai: "mao", destinos: [FECHAMENTOS] },
