@@ -5,8 +5,11 @@ import { Aviso, Botao } from "@erp/interface";
 import { Campo } from "./Campo";
 import { chamar } from "./chamar";
 
-/** Pede os 6 números do aplicativo autenticador e confirma no servidor. */
-export function ConfirmarCodigoDoAplicativo({ aoConfirmar }: { aoConfirmar: () => void }) {
+/**
+ * Pede os 6 números do aplicativo autenticador e confirma no servidor. `semJs`: para onde o navegador manda o formulário se
+ * o JavaScript ainda não carregou (POST, com o código no corpo, nunca no endereço); a página de lá só pede para tentar de novo.
+ */
+export function ConfirmarCodigoDoAplicativo({ aoConfirmar, semJs = "/segundo-fator?sem-js=1" }: { aoConfirmar: () => void; semJs?: string }) {
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
 
@@ -22,7 +25,7 @@ export function ConfirmarCodigoDoAplicativo({ aoConfirmar }: { aoConfirmar: () =
   }
 
   return (
-    <form onSubmit={enviar} noValidate>
+    <form method="post" action={semJs} onSubmit={enviar} noValidate>
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       <Campo
         rotulo="Código do aplicativo autenticador"

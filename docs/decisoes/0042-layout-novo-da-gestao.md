@@ -1,7 +1,7 @@
 # 0042: layout novo da gestão (menu agrupado, tela Hoje e 4 modelos de tela)
 
 - Data: 07/12/2026
-- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas; parte 8 construída em 07/12/2026; parte 9 construída em 07/12/2026; parte 10 construída em 07/12/2026, em revisão, sem o lucro bruto e a margem, que esperam a regra do custo; parte 11a, os cadastros, construída em 07/12/2026, em revisão; parte 11b, as outras listas, construída em 07/12/2026, em revisão; parte 12a, os aplicativos do caixa e do motoboy, construída em 07/12/2026, em revisão; telas faltantes da conferência final (Histórico, o pedido na gaveta, Autorizações e /gestao) construídas em 08/12/2026, em revisão)
+- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas; parte 8 construída em 07/12/2026; parte 9 construída em 07/12/2026; parte 10 construída em 07/12/2026, em revisão, sem o lucro bruto e a margem, que esperam a regra do custo; parte 11a, os cadastros, construída em 07/12/2026, em revisão; parte 11b, as outras listas, construída em 07/12/2026, em revisão; parte 12a, os aplicativos do caixa e do motoboy, construída em 07/12/2026, em revisão; parte 12b, atendente, cozinha e as telas sem casca, construída em 07/12/2026, em revisão; telas faltantes da conferência final (Histórico, o pedido na gaveta, Autorizações e /gestao) construídas em 08/12/2026, em revisão)
 - Assunto da sessão: layout novo da gestão (frente `cerebro/frentes/layout-gestao/`)
 - Altera: decisão 0028 (visual Balcão). **A identidade fica; a organização muda.** Também cumpre o
   item 8 da decisão 0041 ("cada sócio pode esconder do menu o que não usa").
@@ -84,7 +84,7 @@ de vendas e o modo escuro) e o plano em partes ("ok", 07/12/2026).
 
 ## Inventário das telas (`apps/gestao/app/**/page.tsx`; eram 52, a parte 8 somou a 53 e a parte 10, a 54)
 Cada tela tem uma parte e um modelo. "Sem casca" = tela fora do menu (entrada, segundo fator, tablet da
-estação): só recebe a identidade nova na conferência final.
+estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 
 | # | Endereço | Tela | Parte | Modelo |
 |---|---|---|---|---|
@@ -1402,6 +1402,173 @@ celular, com os mesmos itens.
   trocam a senha uma da outra (o site cai para a vitrine guardada). Combinado nas obras em paralelo: todo comando de teste
   exporta as mesmas senhas fictícias (`ERP_SENHA_SITE` e `ERP_SENHA_SITE_ORCAMENTO`). Um jeito fixo (ex.: no `CLAUDE.md` ou no
   próprio `papel-do-site.ts`) fica para decidir. Não é desta parte, mas apareceu aqui.
+
+## Parte 12b: atendente, cozinha e as telas sem casca (07/12/2026)
+A parte 12 (aplicativos de função no visual novo) foi dividida em duas: **12a, o caixa e o motoboy** (outra obra) e **12b,
+esta**: o aplicativo do **atendente** (Mesas `/atendimento`, Novo pedido `/atendimento/novo-pedido`, Meus pedidos
+`/atendimento/pedidos`), o da **cozinha** (Produção `/producao`, modelo painel; o tablet da estação `/estacao`, sem casca) e as
+telas sem casca **Entrar** (`/entrar`) e **Segundo fator** (`/segundo-fator`). **Só o layout mudou.** Nenhuma rota, corpo de
+rota, ação da matriz, permissão, migração, regra de dinheiro, de estoque, de pedido ou de produção mudou; os endereços são os
+mesmos. O RC-01 está intocado: lançar, alterar com motivo, QR da mesa, comanda, Peguei/Entregue, situações por item,
+elevador, temporizador, estimativa, sons e avisos da produção, tudo pelo caminho de sempre; a baixa continua uma só, no envio.
+O atendente marca Entregue, nunca Pago. O inventário continua com 54 telas.
+
+### O que foi decidido na construção (hipóteses reversíveis)
+1. **O menu simples do aplicativo de função continua** (decisão 0012, item 1 desta decisão): trilho de ícones no computador e no
+   tablet, barra de baixo no celular com o botão redondo "Novo pedido" do atendente. A casca, o trilho, a barra de baixo, a faixa
+   de retiradas (Peguei) e o **mapa de mesas** (`mesas/MapaDeMesas.tsx` e `PaginaDeMesas.tsx`) são **peças comuns com o caixa**
+   (`/caixa/mesas`, parte 12a) e **não mudaram** aqui, para não mexer nas telas da outra obra.
+2. **Mesas (atendente):** nenhuma mudança nesta parte. O mapa já é o do protótipo A na identidade da parte 1: situação com a
+   palavra (Livre, Ocupada com o tempo, Pedindo a conta) e legenda, filtros por situação, a mesa abre uma janela no meio (no
+   celular, uma folha de baixo) com um botão forte ("Abrir pedido" ou "Ver a comanda"), claro e escuro pelas variáveis. O carregando
+   ("Carregando a situação das mesas...") e o erro com "Tentar de novo" vieram da parte 12a, na peça comum, e valem aqui também
+   (mantidos, conferidos pelos testes de Mesas do `abas-prototipo.spec.ts`).
+3. **Novo pedido:** a busca é a da lista padrão (`BuscaDaLista`, **sem acento**: "pao" acha "Pão de queijo"); as categorias
+   continuam em chips (no celular rolam para o lado numa linha); o cardápio tem **carregando** (esqueleto), **erro com "Tentar de
+   novo"** (antes só o aviso) e vazio com o próximo passo, pelo `EstadoDaLista`; se uma releitura falha com o cardápio na tela, ele
+   fica, com o aviso e "Tentar de novo". O selo do produto virou `SeloDeSituacao` com a palavra de antes (Últimas unidades =
+   atenção; Esgotado e Acabou = urgente; "Volta às ..." e Fora do horário = inativo, cinza, antes vermelho). A fila de agora virou
+   uma pílula de informação com o relógio. As janelas **Escolher** (tamanho, combo, adicionais, quantidade, observação),
+   **Alterar** (o que já foi para a cozinha, com motivo) e **Conferir com o cliente** (QR da mesa) viraram a **gaveta da lista
+   padrão** (`lp-gaveta`: à direita no computador, folha de baixo no celular), com o nome e o preço no alto e o rodapé fixo com o
+   que falta escolher, o erro do servidor, "Cancelar" e o botão forte ("Lançar R$ ...", "Tirar Nx (R$ ...)", "Enviar os de ...")
+   sempre à vista (`atendimento/novo-pedido/RodapeDaJanela.tsx`). **Comanda:** a mesma (rodadas, situação de cada item na produção
+   com as cores das etapas, Marcar entregue com a confirmação, liberar com a senha, como receber, previsão, pedir a conta,
+   desistir). **No celular**, o resumo fixo ("Mesa 7, 3 itens" e "Enviar") **some quando o total da comanda está à vista**: um
+   botão forte por vez (antes os dois "Enviar" apareciam juntos no fim da página). A comanda continua na própria página no celular,
+   embaixo do cardápio (ver pendências).
+4. **Meus pedidos** virou a **lista padrão**: topo com a frase e o botão forte "Pedido no balcão" (no celular o topo esconde o
+   botão: vale o "Novo pedido" redondo da barra); **visões por tipo** (Todos, Mesas, Balcão, Retirada) **com a contagem** (antes
+   chips); busca sem acento (no nome, no número da comanda e em quem abriu); tabela com pedido (o nome é o link para a comanda,
+   "Comanda N" embaixo), situação com a palavra (**"N itens sem enviar"** em âmbar, **"Tudo na cozinha"** em verde, "Sem itens" em
+   cinza), aberta há, quem abriu (só para quem vê todos, como antes), o que está na cozinha (itens e valor) e "Abrir"; ordem por
+   coluna. Visão e ordem guardadas neste aparelho, por pessoa (`erp.lista.meus-pedidos.<usuário>`). Carregando, erro com "Tentar de
+   novo", vazio com o próximo passo ("Ver as mesas" ou "Limpar a busca"); a releitura de 15 em 15 s que falha deixa a lista na tela
+   com o aviso. No celular, **cartões** com a situação ao lado e "Abrir" embaixo. A taxa de serviço (dono e administrador) continua
+   embaixo, igual.
+5. **Produção** no **modelo painel** (peças da parte 10): as três colunas ao vivo continuam (Na fila, Em preparo, Pronto, com as
+   **mesmas cores fortes das etapas**, atualizando a cada 3 s); a legenda à parte saiu e **o que cada coluna quer dizer ficou
+   embaixo do nome dela** ("Esperando começar.", "A cozinha está fazendo.", "Chamar o atendente."); o cartão atrasado ou perto do
+   prazo leva a palavra num selo ("Atrasado", "Perto do prazo"), além da faixa de cor; o erro tem "Tentar de novo". **Fila de
+   agora** virou um `BlocoDoPainel` com um número por área (Cozinha e Cafeteria: "12 min de fila" ou "sem fila") e a tabela por
+   tipo. **Prometido x realizado** virou um bloco com o período em pílulas (`PeriodosDoPainel`: últimas 24 horas, 7 e 30 dias) e os
+   números em cartões (No prazo "de N envios", Atrasadas com o atraso médio e o maior, Ainda na produção), mais as tabelas de antes
+   (os mais atrasados, com o selo "Atrasou N min", e as sugestões de tempo de preparo). **O que está à venda agora** virou a lista
+   padrão dentro de um bloco: visões Todos e Com aviso com a contagem, busca sem acento, tabela (produto com a categoria, situação
+   com a palavra, estoque e quem marcou, "Acabou"/"Voltou" só para quem pode, como antes) e cartões no celular. Cada bloco tem
+   carregando e erro com "Tentar de novo". A letra maior do tablet continua (`data-aparelho="tablet"`).
+6. **Tablet da estação (sem casca):** o topo virou uma barra fina (o símbolo da marca, o nome da estação, quem está aqui com a foto
+   menor e "(ativa)", e "Tela cheia" à direita), sem o filete colorido. Os cartões dos pedidos e os itens **mantêm as cores de
+   situação da produção** (RC-10 §3: Novo branco, Na fila azul, Em preparo verde/amarelo/vermelho pelo tempo, Pronto verde forte,
+   tirado riscado), agora como faixas por dentro (sem borda grossa), e **o cartão leva a palavra**: "Atrasado", "Atenção ao tempo",
+   "Tudo pronto" e "Prioridade". O gargalo virou cartões pequenos com "Maior fila" na pior. A equipe: cartões com a situação num
+   selo (Ativa agora / Está aqui em verde, Em outra estação em cinza, "Código bloqueado: chame o supervisor" em vermelho). O teclado
+   do código: números grandes (76 px) claros em vez de laranja (um laranja só: as bolinhas preenchidas), Apagar e Cancelar mais
+   discretos. O aviso "Som desligado" continua fixo embaixo, e a página ganhou um espaço fixo no fim para ele não cobrir a última
+   linha (fixo de propósito: o aviso some no primeiro toque, e mudar a altura da página nesse toque faria o clique cair em outro
+   botão). O erro antes da primeira leitura ganhou "Tentar de novo". Sons, campainha, sem conexão, desfazer em 30 s, elevador,
+   prioridade, tela cheia e o aviso de desligamento (estender 30 min) são os mesmos.
+7. **Entrar e Segundo fator (sem casca):** a marca em cima e um cartão só, no acabamento Balcão (campos de borda fina, botão forte
+   de largura inteira, aviso com filete, "Mostrar todos os exemplos" discreto); no escuro aparece a logo de fundo escuro. Entrar
+   ganhou embaixo do cartão a frase "Esqueceu a senha? Peça ao gerente para criar outra." (o mesmo que o exemplo do campo já dizia).
+   **A segurança é a mesma:** o limite de tentativas e a mensagem única ("Usuário ou senha incorretos.", que não diz se o usuário
+   existe) vêm do servidor; a senha e o código só vão no corpo do POST, nunca em preferência, registro ou endereço. O segundo fator
+   é o **código do aplicativo autenticador** (QR na primeira vez, código à mão e os 6 números). A "aprovação pelo celular" que
+   existe no sistema é a das autorizações do caixa (sangria, estorno; telas da parte 12a), não a da entrada: nada disso mudou aqui.
+8. **Tema escuro sem sessão:** Entrar e o tablet da estação não têm pessoa com sessão; o tema vem da escolha da pessoa (decisão
+   0030), então abrem no claro, como antes. As duas telas ficaram certas no escuro (só variáveis do tema), conferido nas fotos com
+   o escuro ligado na página (ver pendências). O Segundo fator já segue o tema de quem está entrando.
+9. **Correção junto (pedida pelo maestro): o toque antes de a comanda chegar.** Causa da falha intermitente do CI de 06/12/2026
+   (`abas-prototipo.spec.ts`, "alvos de 44 px": 3 linhas em vez de 2): com a comanda da mesa (ou do pedido aberto pela lista) ainda
+   chegando, o toque no produto não achava a linha que já estava na comanda e lançava **outra linha do mesmo produto** em vez de
+   somar (o servidor reaproveita o pedido aberto da mesa, então o item entrava, só que repetido). O teste já esperava a comanda
+   desde 06/12 ("Carregando a comanda…"), mas o defeito de uso continuava (o atendente abre a mesa e toca rápido). Agora **o
+   cardápio fica travado até a comanda chegar** (os cartões ficam claros, como os que não vendem) e, **se a primeira leitura falha**
+   (a da comanda ou a do pedido da mesa), continua travado com o erro e **"Tentar de novo"**: sem a comanda, não se lança no escuro.
+   As releituras que falham depois continuam só avisando (a última comanda lida vale). Nenhuma rota nem regra do servidor mudou.
+10. **Ajustes da revisão (08/12/2026):**
+    - **Pedido da mesa que fecha com a tela aberta** (o caixa recebeu e foi entregue, ou desistiram em outro aparelho): antes a tela
+      travava em "Pedido não encontrado." e o "Tentar de novo" pedia o mesmo pedido fechado. Agora, na mesa, a leitura da comanda
+      que volta "não encontrado" (ou fechado, para quem vê todos) **volta a procurar a comanda aberta da mesa** (outra, ou a mesa
+      livre), com o aviso "A comanda anterior desta mesa foi fechada."; vale na primeira leitura, na releitura de 10 em 10 s e no
+      "Tentar de novo" (que, na mesa, sempre procura pela mesa). O próximo item abre outro pedido com uma **chave nova** (a de antes é
+      do pedido fechado e cairia nele). Resposta atrasada de um pedido que já não é o da tela é ignorada.
+    - **Sugestões de tempo de preparo** aparecem também quando o período não tem envio (vêm das medidas, não do período; o estado
+      vazio do Prometido x realizado escondia as duas coisas).
+    - **Senha e código nunca no endereço, mesmo sem JavaScript** (o problema já existia antes da 12b): antes de o JavaScript carregar,
+      o Enter mandava o formulário de entrar (e o do código do segundo fator) pelo jeito padrão do navegador, um GET com
+      `?login=...&senha=...` (ou `?codigo=...`) no endereço, que fica no histórico do aparelho. Agora os dois formulários são **POST**
+      para a própria página com `?sem-js=1` (`/entrar?sem-js=1`, `/segundo-fator?sem-js=1`): a senha e o código vão no corpo, a página
+      **não confere nada** e só mostra "A página ainda não tinha terminado de carregar... tente de novo". Quem entra continua sendo só a
+      API de sessão (`POST /api/sessao` e `/api/sessao/segundo-fator`), com o limite de tentativas; nenhuma rota de API mudou. Os outros
+      campos de senha da gestão (liberar venda, caixa, criar funcionário) só aparecem depois de o JavaScript carregar, numa gaveta ou
+      num bloco aberto por um toque, e são enviados pelo próprio JavaScript (`onSubmit` com `preventDefault`): não vão para o endereço.
+      A maioria não tem `name`; o de criar funcionário (`funcionarios/Funcionarios.tsx`) tem `name="senha"` porque o formulário é lido
+      com `FormData`, mas a gaveta dele não existe sem o JavaScript.
+
+### Peças
+- **Nova:** `apps/gestao/app/sem-casca.css` (carregada no layout raiz): o acabamento de `balcao.css` (botões, campos, cartão,
+  avisos, selos, ajuda dos campos) para as telas fora da casca, pela classe `sem-casca` no elemento de fora; e o estilo da entrada
+  (marca, cartão, logo por tema). Usada em Entrar, Segundo fator e no tablet da estação.
+- **Do tablet:** o estilo da estação, da produção no tablet, do teclado e do aviso de desligamento saiu de `gestao.css` para
+  `apps/gestao/app/estacao/estacao.css` (importado pela própria tela), refeito sem borda grossa.
+- **Comuns, sem mudança:** `lista-padrao/` (TopoDaLista, AbasDeVisoes, BarraDaLista, BuscaDaLista, TabelaPadrao, CartoesDaLista,
+  CartaoQueAbre, NomeQueAbre, EstadoDaLista, usarPreferenciaDaLista, achaNaBusca), `painel/Painel.tsx` (BlocoDoPainel,
+  NumerosDoPainel, NumeroDoPainel, PeriodosDoPainel), `JanelaModal`, `SeloDeSituacao`, a casca, o menu simples e o mapa de mesas.
+  Nenhum atalho de tecla novo (as telas não tinham); se ganharem, usam o `atalhoLivre`.
+
+### O que mudou de lugar (nenhum comportamento saiu)
+- Novo pedido: o botão "Lançar"/"Gravar observação" da janela de escolher, o "Tirar Nx" da janela de alterar e os "Enviar" da
+  conferência com o cliente → rodapé fixo da gaveta, com "Cancelar"; o "o que falta escolher" e o erro → o mesmo rodapé; a busca →
+  antes das categorias; no celular, o resumo fixo some com o total da comanda à vista.
+- Meus pedidos: chips por tipo → visões com a contagem; "Pedido no balcão" (que ficava ao lado da busca) → topo da lista; o cartão de
+  cada pedido → linha da tabela (computador) ou cartão (celular); "Abrir" → o nome do pedido (e o "Abrir" no fim da linha).
+- Produção: a legenda das cores → embaixo do nome de cada coluna; "Cozinha: 12 min de fila" → cartões do bloco Fila de agora; os
+  números do prometido → cartões; os chips de período → pílulas (`aria-current` em vez de `aria-pressed`); os chips Todos e Com aviso
+  → visões com a contagem; a lista de produtos → tabela (cartões no celular).
+- Tablet: "Tela cheia" → o fim do topo; a palavra da cor do cartão → selo no cartão; o estado da pessoa → selo.
+- Entrar e Segundo fator: nada saiu; o Segundo fator ganhou a marca em cima.
+
+### Critério de aceite e evidência (parte 12b)
+- Teste de tela novo `apps-12b.spec.ts`: o pedido inteiro (atendente no celular lança café e pão de queijo e envia; **altera com
+  motivo** pela gaveta, que é a folha de baixo no celular, com o "Tirar" travado até escolher; a cozinha recebe no tablet com o item
+  riscado, Iniciar, Pronto e "Tudo pronto"; a Produção mostra na coluna Pronto; o atendente recebe o aviso, Peguei e Entregue; a
+  comanda mostra "Entregue às"; **Pago pela API do caixa recusado (403)** e nenhum pagamento gravado; **nenhuma baixa nova** depois
+  do envio e **um ticket só**); Meus pedidos (erro com "Tentar de novo", visões que somam, situação com a palavra, busca sem acento,
+  visão guardada depois de recarregar, um laranja só, cartões no celular que abrem a comanda); Novo pedido (erro do cardápio com
+  "Tentar de novo", busca sem acento, a gaveta de escolher à direita com um laranja só, o que falta escolher no rodapé e o lançamento
+  com a observação); **a comanda que demora** (o toque logo ao abrir a mesa espera e soma na mesma linha: 1 linha com 2, conferido no
+  banco; este teste falha sem a correção do item 9, com 2 linhas), a leitura da comanda e a do pedido da mesa que falham (cardápio
+  travado, erro e "Tentar de novo", depois soma de novo na mesma linha); Produção (erro com "Tentar de novo", os três blocos, o número da fila por área, o período em pílula, visões e
+  "Acabou" da cozinheira, celular em cartões; **permissões**: cozinheira recusada em Meus pedidos e em `POST /api/pedidos` (403);
+  atendente recusado na Produção, em `GET /api/producao/painel` e `POST /api/producao/acabou` (403); caixa recusado em Meus
+  pedidos); Entrar e Segundo fator (sem menu, no celular e no tablet sem estouro; **a mesma mensagem para usuário inexistente e
+  senha errada**; nada de senha no endereço; a logo do escuro; o dono configura pelo QR e entra; código errado recusado, sem ir para
+  o endereço); o tablet sem menu, deitado e em pé sem estouro.
+- Da revisão (08/12/2026), no mesmo `apps-12b.spec.ts`: a **baixa de verdade** (um bolo de teste com ficha e 2 kg de farinha na área
+  da cafeteria: o envio baixa uma vez, e alterar, Iniciar, Pronto, Peguei e Entregue não baixam de novo); o **"Tentar de novo" da
+  Produção e da comanda com os relógios da página parados** (`page.clock`): só o clique lê de novo, e a contagem de leituras sobe 1;
+  com o botão quebrado de propósito, os dois testes falham; as **sugestões de tempo** com o período vazio (resposta da API com `total
+  0` e uma sugestão); o **pedido da mesa que fecha** (antes da primeira leitura, na releitura de 10 em 10 s e com o "Tentar de novo"),
+  que falha sem a correção; e **Entrar e Segundo fator com o JavaScript desligado** (`javaScriptEnabled: false`): o Enter leva a
+  `/entrar?sem-js=1` e a `/segundo-fator?sem-js=1`, sem senha, usuário nem código no endereço, sem sessão aberta (na versão de antes
+  o endereço ficava `/entrar?login=atendente&senha=...`).
+- Ajustados: `abas-prototipo` (Meus pedidos pelo cartão; a Produção pelo que cada coluna quer dizer) e `estimativa` (o número da fila
+  por área e o período com `aria-current`). Passaram sem mudança: `estacao`, `producao-telas`, `retiradas`, `alterar-pedido`,
+  `disponibilidade`, `mesa-qr`, `historico`, `combos`, `ajuda-nos-campos`, `tela-cheia` e a suíte inteira.
+- `pnpm lint`, `pnpm tipos` e `pnpm teste` verdes; nenhuma rota nova (`matriz-api.teste.ts` não mudou).
+- Fotos antes e depois (1440, 1280 e 390; claro e escuro; Mesas e a mesa aberta, Novo pedido da mesa, do balcão e a gaveta de
+  escolher, Meus pedidos, Produção, o tablet e o teclado, Entrar, Entrar com erro e o Segundo fator):
+  `FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-parte-12b.spec.ts`, e a página `scripts/comparar-telas.ts`.
+
+### Pendências da parte 12b (para o responsável decidir)
+- **Comanda como folha de baixo no celular:** hoje a comanda fica na página, embaixo do cardápio, com o resumo fixo que leva até ela.
+  Numa folha de baixo o atendente veria a comanda por cima do cardápio, mas com um toque a mais para ver o que já lançou. Só layout;
+  muda o caminho que a equipe já conhece.
+- **Tema escuro no tablet da estação:** o tablet não tem pessoa com sessão, e o tema é da pessoa (decisão 0030). Ligar o escuro no
+  tablet pede guardar a escolha por aparelho ou por estação (rota nova) ou seguir a pessoa ativa.
+- **Item aberto do trilho dos aplicativos de função** ainda usa a brasa suave (`--cor-brasa-suave` com a letra laranja), não o marrom
+  suave do menu agrupado (`--menu-ativo-*`). É peça comum com o caixa e o motoboy: vale decidir junto, na conferência final.
 
 ## Conferência final — Estoque (08/12/2026)
 A conferência final do layout novo (grupo B) achou problemas nas telas do Estoque. A promessa ao responsável é que **toda

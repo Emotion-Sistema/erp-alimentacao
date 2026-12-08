@@ -6,11 +6,12 @@
  * letra grande para ler em voz alta), Voltar ao cardápio (destrava o Encerrei) e Tirar da mesa.
  */
 import { useState } from "react";
-import { Botao, Selo } from "@erp/interface";
+import { Botao, SeloDeSituacao } from "@erp/interface";
 import { NOME_DO_CHAMADO, type ClienteNaMesa, type ItemDaComanda } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { JanelaModal } from "../../cadastros/JanelaModal";
+import { RodapeDaJanela } from "./RodapeDaJanela";
 
 export function ClientesDaMesa({
   pedidoId,
@@ -58,7 +59,7 @@ export function ClientesDaMesa({
           <div key={c.sessaoId} className="np-cliente" data-testid="cliente-da-mesa">
             <div className="np-cliente__linha">
               <b>{c.rotulo}</b>
-              <Selo variante={c.encerrou ? "sucesso" : "neutro"}>{c.encerrou ? "Encerrou" : "Marcando"}</Selo>
+              <SeloDeSituacao situacao={c.encerrou ? "ok" : "info"}>{c.encerrou ? "Encerrou" : "Marcando"}</SeloDeSituacao>
               <span className="np-item__cada">{qtd === 1 ? "1 item" : `${qtd} itens`}</span>
             </div>
             {c.chamou && (
@@ -130,7 +131,35 @@ export function ConferirCliente({
   const total = itens.reduce((s, i) => s + (i.totalCentavos ?? 0), 0);
   const problema = itens.find((i) => i.problema);
   return (
-    <JanelaModal titulo={`Conferir com ${cliente.rotulo}`} sujo={false} aoMexer={() => {}} aoFechar={aoFechar} data-testid="janela-conferir">
+    <JanelaModal
+      titulo={`Conferir com ${cliente.rotulo}`}
+      className="lp-gaveta np-gaveta"
+      sujo={false}
+      aoMexer={() => {}}
+      aoFechar={aoFechar}
+      data-testid="janela-conferir"
+      tituloVisivel={
+        <>
+          <span className="cad-gaveta__olho">Conferir com o cliente</span>
+          <span className="cad-gaveta__nome">
+            <span className="cad-gaveta__titulo">{cliente.rotulo}</span>
+            <span className="cad-gaveta__sub">Total {textoDosCentavos(total)}</span>
+          </span>
+        </>
+      }
+      rodape={
+        <RodapeDaJanela erro={erro}>
+          {comOutros > 0 && (
+            <Botao type="button" variante="secundario" disabled={ocupado || !!problema || outrosComProblema} onClick={() => aoEnviarTudo(itens.map((i) => i.id))}>
+              Enviar junto com os outros marcados ({comOutros})
+            </Botao>
+          )}
+          <Botao type="button" disabled={ocupado || !!problema || itens.length === 0} onClick={() => aoEnviarDele(itens.map((i) => i.id))} data-testid="enviar-do-cliente">
+            Enviar os de {cliente.rotulo}
+          </Botao>
+        </RodapeDaJanela>
+      }
+    >
       <div className="np-escolher">
         <p className="np-alterar__texto">Leia em voz alta e confirme com o cliente.</p>
         <ul className="np-conferir">
@@ -145,21 +174,6 @@ export function ConferirCliente({
           ))}
         </ul>
         <p className="np-conferir__total">Total de {cliente.rotulo}: {textoDosCentavos(total)}</p>
-        {erro && (
-          <p className="np-erro" role="alert">
-            {erro}
-          </p>
-        )}
-        <div className="cadastros__botoes">
-          {comOutros > 0 && (
-            <Botao type="button" variante="secundario" disabled={ocupado || !!problema || outrosComProblema} onClick={() => aoEnviarTudo(itens.map((i) => i.id))}>
-              Enviar junto com os outros marcados ({comOutros})
-            </Botao>
-          )}
-          <Botao type="button" disabled={ocupado || !!problema || itens.length === 0} onClick={() => aoEnviarDele(itens.map((i) => i.id))} data-testid="enviar-do-cliente">
-            Enviar os de {cliente.rotulo}
-          </Botao>
-        </div>
       </div>
     </JanelaModal>
   );

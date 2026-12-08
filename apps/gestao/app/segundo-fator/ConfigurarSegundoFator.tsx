@@ -41,12 +41,12 @@ export function ConfigurarSegundoFator({ jaConfigurado }: { jaConfigurado: boole
         <li>Digite aqui os 6 números que o aplicativo mostrar.</li>
       </ol>
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      {!dados && !erro && <p>Preparando...</p>}
+      {!dados && !erro && <p aria-busy="true">Preparando...</p>}
       {dados && (
         <>
           {/* O SVG é gerado pelo nosso servidor (biblioteca qrcode), não vem de usuário. */}
           <div className="qr" aria-label="QR do aplicativo autenticador" dangerouslySetInnerHTML={{ __html: dados.qrSvg }} />
-          <p>
+          <p className="segundo-fator__codigo">
             Código para digitar à mão: <code data-testid="segredo-2fa" className="segredo">{dados.segredo}</code>
           </p>
           <BotaoExemplos />

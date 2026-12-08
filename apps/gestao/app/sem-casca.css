@@ -1,0 +1,88 @@
+/* ==========================================================================================
+ * SEM CASCA: a identidade Balcão nas telas fora do menu (decisão 0042, parte 12b): Entrar, Segundo fator e o tablet
+ * da estação. O acabamento é o mesmo de `balcao.css` (que só vale dentro da `.casca`): botões preenchidos sem borda
+ * grossa, campos de borda fina, cartão com a sombra curta, avisos com filete e selos leves. A tela põe a classe
+ * `sem-casca` no elemento de fora. Só variáveis do tema: nenhuma cor escrita aqui.
+ * ========================================================================================== */
+.sem-casca {
+  --sombra-cartao:
+    0 0 0 1px var(--cor-linha),
+    0 1px 2px -1px color-mix(in srgb, var(--cor-texto) 8%, transparent),
+    0 2px 6px color-mix(in srgb, var(--cor-texto) 4%, transparent);
+  --raio-cartao: 16px;
+  --raio-controle: 10px;
+  /* Telas de toque (tablet, celular) e de entrada: alvos de 48 px sempre. */
+  --alvo-controle: var(--alvo-toque);
+  --letra-controle: 0.9375rem;
+  line-height: 1.45;
+}
+
+/* Títulos: até 22 px (o tablet da cozinha usa a letra maior, no próprio CSS dele). */
+.sem-casca h1 { font-size: 1.375rem; letter-spacing: -0.015em; }
+.sem-casca h2 { font-size: 1.0625rem; letter-spacing: -0.01em; }
+
+/* Botões: preenchidos, sem borda grossa; o primário com o brilho de sempre, o secundário claro com a sombra curta. */
+.sem-casca .erp-botao {
+  min-height: var(--alvo-controle); min-width: var(--alvo-controle); padding: 0 var(--espaco-4);
+  border: 0; border-radius: var(--raio-controle); font-size: var(--letra-controle); letter-spacing: 0;
+}
+.sem-casca .erp-botao--primario, .sem-casca .erp-botao--perigo { box-shadow: var(--brilho-botao); }
+.sem-casca .erp-botao--secundario { background: var(--cor-cartao); color: var(--cor-texto); box-shadow: var(--sombra-cartao); }
+.sem-casca .erp-botao--secundario:hover:not(:disabled) { background: var(--cor-superficie); }
+
+/* Campos: borda fina (3:1), cantos de 9 px. */
+.sem-casca .erp-campo { gap: 5px; }
+.sem-casca .erp-campo__rotulo { font-size: var(--letra-controle); }
+.sem-casca .erp-campo__entrada {
+  min-height: var(--alvo-controle); padding: 6px 12px; border-width: 1px; border-radius: 9px; font-size: 1rem; box-shadow: none;
+}
+.sem-casca .erp-campo__entrada:focus-visible { border-color: var(--cor-primaria); box-shadow: 0 0 0 1px var(--cor-primaria), var(--anel-foco); }
+.sem-casca .ajuda__explicacao { font-size: 0.8125rem; }
+
+/* Cartão: um só por bloco, com a sombra curta. */
+.sem-casca .erp-cartao { border: 0; border-radius: var(--raio-cartao); box-shadow: var(--sombra-cartao); }
+
+/* Avisos: filete fino, sem moldura. */
+.sem-casca .erp-aviso { border: 0; border-left: 3px solid var(--cor-info); border-radius: var(--raio-controle); font-size: 0.9375rem; }
+.sem-casca .erp-aviso--sucesso { border-left-color: var(--cor-sucesso); }
+.sem-casca .erp-aviso--atencao { border-left-color: var(--cor-atencao); }
+.sem-casca .erp-aviso--perigo { border-left-color: var(--cor-perigo); }
+
+/* Selos: pequenos e leves, nas cores de situação (sempre com a palavra). */
+.sem-casca .erp-selo { font-size: 0.8125rem; padding: 2px var(--espaco-2); line-height: 1.5; box-shadow: none; border: 0; }
+
+/* Ajuda dos campos: discreta. */
+.sem-casca .ajuda__botao, .sem-casca .ajuda__botao-todos { font-size: 0.8125rem; text-decoration-thickness: 1px; }
+.sem-casca .ajuda__botao-todos {
+  min-height: var(--alvo-controle); padding: 0 var(--espaco-4); border: 0; border-radius: 999px; text-decoration: none;
+  background: var(--cor-superficie); color: var(--cor-texto); box-shadow: none;
+}
+.sem-casca .ajuda__botao-todos:hover { background: var(--cor-superficie-forte); color: var(--cor-texto); }
+
+/* ---------- Entrar e Segundo fator: a marca em cima, um cartão só ---------- */
+.sem-casca.pagina-centro {
+  background:
+    radial-gradient(56rem 26rem at 50% -12%, color-mix(in srgb, var(--cor-ouro) 30%, transparent), transparent 70%),
+    var(--cor-fundo);
+}
+.sem-casca .entrada { gap: var(--espaco-4); }
+.sem-casca .entrada > .erp-cartao { padding: var(--espaco-5); box-shadow: var(--sombra-cartao); }
+.sem-casca .entrada__logo { width: min(12rem, 60%); filter: none; }
+/* A logo certa para o tema (o escuro vem da escolha da pessoa, `data-tema`). */
+.entrada__logo--escuro { display: none; }
+:root[data-tema="escuro"] .entrada__logo--claro { display: none; }
+:root[data-tema="escuro"] .entrada__logo--escuro { display: block; }
+.entrada__cab { display: grid; gap: var(--espaco-1); margin-bottom: var(--espaco-4); }
+.entrada__cab > * { margin: 0; }
+.entrada__cab p { font-size: 0.9375rem; color: var(--cor-texto-suave); }
+.sem-casca .entrada form { gap: var(--espaco-3); }
+.sem-casca .entrada form > .erp-botao { width: 100%; margin-top: var(--espaco-2); }
+/* Mandado antes de a página carregar (sem JavaScript): o aviso para tentar de novo, acima do formulário. */
+.sem-casca .entrada .erp-cartao > .erp-aviso { margin: 0 0 var(--espaco-3); }
+.entrada__rodape { margin: 0; text-align: center; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+/* Segundo fator: passos numerados, o QR num quadro claro (o leitor do celular precisa do fundo claro), o código à mão. */
+.sem-casca .segundo-fator { width: 100%; max-width: 30rem; }
+.sem-casca .passos { margin: 0 0 var(--espaco-4); }
+.sem-casca .qr { border: 0; box-shadow: var(--sombra-cartao); border-radius: var(--raio-cartao); }
+.segundo-fator__codigo { display: grid; gap: 2px; margin: 0 0 var(--espaco-4); font-size: 0.875rem; color: var(--cor-texto-suave); }
+.segundo-fator__codigo .segredo { font-size: 1rem; color: var(--cor-texto); }

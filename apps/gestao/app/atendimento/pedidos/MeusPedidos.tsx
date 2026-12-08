@@ -1,124 +1,240 @@
 "use client";
 
 /**
- * Meus pedidos (E13, decisão 0034): os pedidos abertos da loja que a pessoa abriu ou em que lançou
- * (quem vê todos, como o supervisor, vê todos). Chips por tipo, busca e uma linha por pedido com o
- * que já foi para a cozinha e o que espera na comanda; tocar abre a comanda. Atualiza a cada 15 s.
- * Embaixo, para dono e administrador, a taxa de serviço da mesa (a casa hoje não cobra).
+ * Meus pedidos (E13, decisão 0034) na LISTA PADRÃO (decisão 0042, parte 12b): os pedidos abertos da loja que a pessoa
+ * abriu ou em que lançou (quem vê todos, como o supervisor, vê todos). Visões por tipo com a contagem (Todos, Mesas,
+ * Balcão, Retirada), busca sem acento, ordem por coluna e uma linha por pedido com o que já foi para a cozinha e o que
+ * espera na comanda (situação com a palavra); o nome abre a comanda. No celular, cartões. Atualiza a cada 15 s; se a
+ * releitura falhar, a lista fica na tela com o aviso e "Tentar de novo". A visão e a ordem ficam guardadas neste
+ * aparelho, por pessoa. Embaixo, para dono e administrador, a taxa de serviço da mesa (a casa hoje não cobra).
  */
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { Aviso, Botao, Icone, Selo } from "@erp/interface";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { tempoDesde, tituloDoPedido, type PedidoAbertoDaLista } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { Campo } from "../../Campo";
+import {
+  AbasDeVisoes,
+  achaNaBusca,
+  BarraDaLista,
+  BuscaDaLista,
+  CartaoQueAbre,
+  CartoesDaLista,
+  EstadoDaLista,
+  ordenarLinhas,
+  TabelaPadrao,
+  TopoDaLista,
+  usarCelular,
+  usarPreferenciaDaLista,
+  validadorDePreferencias,
+  type ColunaDaLista,
+  type PreferenciasDaLista,
+} from "../../lista-padrao";
 
-type Filtro = "todos" | "mesa" | "balcao" | "retirada";
-const FILTROS: { valor: Filtro; texto: string }[] = [
-  { valor: "todos", texto: "Todos" },
-  { valor: "mesa", texto: "Mesas" },
-  { valor: "balcao", texto: "Balcão" },
-  { valor: "retirada", texto: "Retirada" },
-];
+const ID_DA_LISTA = "lista-meus-pedidos";
+const VISOES = ["todos", "mesa", "balcao", "retirada"] as const;
+type VisaoDosPedidos = (typeof VISOES)[number];
+const NOME_DA_VISAO: Record<VisaoDosPedidos, string> = { todos: "Todos", mesa: "Mesas", balcao: "Balcão", retirada: "Retirada" };
+const PADRAO: PreferenciasDaLista<VisaoDosPedidos> = { visao: "todos", escondidas: [], ordem: null };
+const validar = validadorDePreferencias(VISOES, PADRAO);
 const ATUALIZAR_MS = 15_000;
 const itensTexto = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
-const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+const naVisao = (p: PedidoAbertoDaLista, v: VisaoDosPedidos) => v === "todos" || p.tipo === v;
 
-export function MeusPedidos({ veTodos }: { veTodos: boolean }) {
+/** Em que pé está a comanda, sempre com a palavra: o que espera para ir à cozinha vem primeiro. */
+function Situacao({ p }: { p: PedidoAbertoDaLista }) {
+  if (p.esperando > 0) return <SeloDeSituacao situacao="atencao">{itensTexto(p.esperando)} sem enviar</SeloDeSituacao>;
+  if (p.enviados > 0) return <SeloDeSituacao situacao="ok">Tudo na cozinha</SeloDeSituacao>;
+  return <SeloDeSituacao situacao="inativo">Sem itens</SeloDeSituacao>;
+}
+
+export function MeusPedidos({ veTodos, usuarioId }: { veTodos: boolean; usuarioId: number }) {
   const [lista, setLista] = useState<PedidoAbertoDaLista[] | null>(null);
   const [erro, setErro] = useState("");
-  const [filtro, setFiltro] = useState<Filtro>("todos");
   const [busca, setBusca] = useState("");
+  const [prefs, setPrefs] = usarPreferenciaDaLista(`meus-pedidos.${usuarioId}`, PADRAO, validar);
+  const celular = usarCelular();
+  const vivo = useRef(true);
 
-  useEffect(() => {
-    let vivo = true;
-    const carregar = () =>
-      void chamar<PedidoAbertoDaLista[]>("/api/pedidos").then((r) => {
-        if (!vivo) return;
-        if (r.ok && r.dados) {
-          setLista(r.dados);
-          setErro("");
-        } else setErro(r.mensagem);
-      });
-    carregar();
-    const relogio = setInterval(carregar, ATUALIZAR_MS);
-    return () => {
-      vivo = false;
-      clearInterval(relogio);
-    };
+  const carregar = useCallback(async () => {
+    const r = await chamar<PedidoAbertoDaLista[]>("/api/pedidos");
+    if (!vivo.current) return;
+    if (r.ok && r.dados) {
+      setLista(r.dados);
+      setErro("");
+    } else setErro(r.mensagem);
   }, []);
 
+  useEffect(() => {
+    vivo.current = true;
+    void carregar();
+    const relogio = setInterval(() => void carregar(), ATUALIZAR_MS);
+    return () => {
+      vivo.current = false;
+      clearInterval(relogio);
+    };
+  }, [carregar]);
+
   const todos = lista ?? [];
-  const termo = semAcento(busca.trim());
-  const vistos = todos.filter((p) => (filtro === "todos" || p.tipo === filtro) && (!termo || semAcento(`${tituloDoPedido(p)} ${p.id} ${p.abertoPor}`).includes(termo)));
+  const achados = todos.filter((p) => achaNaBusca(busca, tituloDoPedido(p), String(p.id), p.abertoPor));
+  const visao = prefs.visao;
+  const naAba = achados.filter((p) => naVisao(p, visao));
+
+  const titulo = (p: PedidoAbertoDaLista) => tituloDoPedido(p);
+  const rotulo = (p: PedidoAbertoDaLista) => `Abrir a comanda ${p.id}, ${tituloDoPedido(p)}`;
+  const href = (p: PedidoAbertoDaLista) => `/atendimento/novo-pedido?pedido=${p.id}`;
+  const naCozinha = (p: PedidoAbertoDaLista) => (
+    <span className="lp-numero">
+      {itensTexto(p.enviados)} <span className="lp-suave">({textoDosCentavos(p.enviadoCentavos)})</span>
+    </span>
+  );
+
+  const todasAsColunas: ColunaDaLista<PedidoAbertoDaLista>[] = [
+    {
+      id: "pedido",
+      titulo: "Pedido",
+      fixa: true,
+      celula: (p) => (
+        <span className="lp-nome">
+          <span className="lp-nome__texto">
+            <Link className="lp-nome__botao mp-abrir" href={href(p)} aria-label={rotulo(p)}>
+              {titulo(p)}
+            </Link>
+            <span className="lp-nome__detalhe">Comanda {p.id}</span>
+          </span>
+        </span>
+      ),
+      ordenar: (p) => titulo(p),
+    },
+    { id: "situacao", titulo: "Situação", celula: (p) => <Situacao p={p} />, ordenar: (p) => (p.esperando > 0 ? 0 : p.enviados > 0 ? 1 : 2) },
+    { id: "aberta", titulo: "Aberta há", celula: (p) => <span className="lp-numero">{tempoDesde(p.abertoEm)}</span>, ordenar: (p) => p.abertoEm },
+    ...(veTodos ? [{ id: "quem", titulo: "Quem abriu", celula: (p: PedidoAbertoDaLista) => p.abertoPor, ordenar: (p: PedidoAbertoDaLista) => p.abertoPor }] : []),
+    { id: "cozinha", titulo: "Na cozinha", alinhar: "fim", celula: naCozinha, ordenar: (p) => p.enviadoCentavos },
+    {
+      id: "abrir",
+      titulo: "Abrir",
+      tituloOculto: true,
+      alinhar: "fim",
+      celula: (p) => (
+        <Link className="erp-botao erp-botao--secundario" href={href(p)} tabIndex={-1} aria-hidden="true">
+          Abrir
+        </Link>
+      ),
+    },
+  ];
+  // Padrão: a ordem do servidor (os mais antigos primeiro).
+  const linhas = ordenarLinhas(naAba, todasAsColunas, prefs.ordem);
+  const propsDaLinha = (p: PedidoAbertoDaLista) => ({ "data-testid": `pedido-${p.id}` });
+
+  const vazio = !lista
+    ? null
+    : todos.length === 0
+      ? veTodos
+        ? "Nenhum pedido aberto na loja agora."
+        : "Você não tem pedido aberto. Abra uma mesa em Mesas ou faça um pedido no balcão."
+      : linhas.length === 0
+        ? busca.trim()
+          ? `Nenhum pedido com "${busca.trim()}".`
+          : "Nenhum pedido aberto deste tipo agora."
+        : null;
 
   return (
     <>
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      {!lista && !erro && <p className="np-carregando">Carregando os pedidos…</p>}
-      {lista && (
-        <>
-          <div className="balcao-barra">
-            <div className="balcao-chips" role="group" aria-label="Mostrar os pedidos">
-              {FILTROS.map((f) => (
-                <button key={f.valor} type="button" className="balcao-chip" aria-pressed={filtro === f.valor} onClick={() => setFiltro(f.valor)}>
-                  {f.texto} <em>{f.valor === "todos" ? todos.length : todos.filter((p) => p.tipo === f.valor).length}</em>
-                </button>
-              ))}
-            </div>
-            <div className="balcao-acoes">
-              <label className="balcao-busca">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
-                </svg>
-                <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar, ex.: Mesa 5" aria-label="Buscar pedido" />
-              </label>
-              <Link className="erp-botao erp-botao--primario" href="/atendimento/novo-pedido">
-                <Icone nome="mais" />
-                Pedido no balcão
-              </Link>
-            </div>
-          </div>
-          {vistos.length === 0 ? (
-            <p className="hor-vazio">
-              {todos.length === 0
-                ? veTodos
-                  ? "Nenhum pedido aberto na loja agora."
-                  : "Você não tem pedido aberto. Abra uma mesa em Mesas ou faça um pedido no balcão."
-                : "Nenhum pedido com essa busca."}
-            </p>
-          ) : (
-            <div className="balcao-lista">
-              <div className="balcao-lista__cab" aria-hidden="true">
-                <span>Pedido</span>
-                <span>Na cozinha</span>
-              </div>
-              <ul className="hor-cats">
-                {vistos.map((p) => (
-                  <li key={p.id} className="hor-cats__item">
-                    <article className="hor-cat" data-testid={`pedido-${p.id}`}>
-                      <header className="hor-cat__cabeca">
-                        <h3 className="hor-cat__nome">{tituloDoPedido(p)}</h3>
-                        {p.esperando > 0 && <Selo variante="alerta">{itensTexto(p.esperando)} sem enviar</Selo>}
-                      </header>
-                      <p className="hor-cat__descricao">
-                        Comanda {p.id}. Aberta há {tempoDesde(p.abertoEm)}
-                        {veTodos ? ` por ${p.abertoPor}` : ""}. {itensTexto(p.enviados)} na cozinha ({textoDosCentavos(p.enviadoCentavos)}).
-                      </p>
-                      <div className="hor-cat__acoes">
-                        <Link className="erp-botao erp-botao--secundario" href={`/atendimento/novo-pedido?pedido=${p.id}`} aria-label={`Abrir a comanda ${p.id}, ${tituloDoPedido(p)}`}>
-                          Abrir
-                        </Link>
-                      </div>
-                    </article>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </>
+      <TopoDaLista
+        titulo="Meus pedidos"
+        intro="Os pedidos abertos. Toque no pedido para ver a comanda, lançar mais ou enviar."
+        acoes={
+          <Link className="erp-botao erp-botao--primario" href="/atendimento/novo-pedido">
+            <Icone nome="mais" />
+            Pedido no balcão
+          </Link>
+        }
+      />
+      <BarraDaLista>
+        <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar pedido" exemplo="Buscar, ex.: Mesa 5" />
+      </BarraDaLista>
+      <AbasDeVisoes
+        rotulo="Tipos de pedido"
+        controla={ID_DA_LISTA}
+        atual={visao}
+        aoEscolher={(v) => setPrefs({ ...prefs, visao: v as VisaoDosPedidos })}
+        visoes={VISOES.map((v) => ({ id: v, nome: NOME_DA_VISAO[v], contagem: achados.filter((p) => naVisao(p, v)).length }))}
+      />
+      {lista && erro && (
+        <div className="lp-estado" data-testid="releitura-erro">
+          <Aviso tipo="perigo">{erro}</Aviso>
+          <Botao variante="secundario" onClick={() => void carregar()}>
+            Tentar de novo
+          </Botao>
+        </div>
       )}
+      <EstadoDaLista
+        id={ID_DA_LISTA}
+        carregando={!lista && !erro}
+        erro={lista ? "" : erro}
+        textoCarregando="Carregando os pedidos…"
+        aoTentarDeNovo={() => {
+          setErro("");
+          void carregar();
+        }}
+        vazio={vazio}
+        acao={
+          busca.trim() ? (
+            <Botao variante="secundario" onClick={() => setBusca("")}>
+              Limpar a busca
+            </Botao>
+          ) : (
+            todos.length === 0 && (
+              <Link className="erp-botao erp-botao--secundario" href="/atendimento">
+                Ver as mesas
+              </Link>
+            )
+          )
+        }
+      >
+        {celular ? (
+          <CartoesDaLista
+            rotulo="Pedidos abertos"
+            id={ID_DA_LISTA}
+            linhas={linhas}
+            chave={(p) => p.id}
+            propsDaLinha={propsDaLinha}
+            cartao={(p) => (
+              <CartaoQueAbre
+                titulo={titulo(p)}
+                rotulo={rotulo(p)}
+                lado={<Situacao p={p} />}
+                depois={
+                  <Link className="erp-botao erp-botao--secundario mp-abrir-cartao" href={href(p)} aria-label={rotulo(p)}>
+                    Abrir
+                  </Link>
+                }
+              >
+                <span className="lp-suave">
+                  Comanda {p.id}. Aberta há {tempoDesde(p.abertoEm)}
+                  {veTodos ? ` por ${p.abertoPor}` : ""}.
+                </span>
+                <span>Na cozinha: {naCozinha(p)}</span>
+              </CartaoQueAbre>
+            )}
+          />
+        ) : (
+          <div className="lp-lista">
+            <TabelaPadrao
+              rotulo="Pedidos abertos"
+              id={ID_DA_LISTA}
+              colunas={todasAsColunas}
+              linhas={linhas}
+              chave={(p) => p.id}
+              ordem={prefs.ordem}
+              aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })}
+              propsDaLinha={propsDaLinha}
+            />
+          </div>
+        )}
+      </EstadoDaLista>
     </>
   );
 }
