@@ -12,10 +12,12 @@
  * - A busca da barra (sem acento) procura nos pedidos carregados; sem achar, oferece procurar o número em todos os dias ou o
  *   nome do cliente (os filtros de sempre, no servidor).
  * - O pedido abre na gaveta (a linha do tempo, imprimir e baixar a planilha), com `?pedido=` no endereço: o topo e o menu
- *   mostram o Histórico. Colunas e ordem ficam neste aparelho, por pessoa; a aba fica no endereço.
+ *   mostram o Histórico. Fechar (e abrir de novo o mesmo pedido) só troca o endereço, sem ler a página de novo. As páginas
+ *   de 50 da busca que coube na tela também vão no endereço (`?pagina=`) sem nova leitura: "voltar" e o link guardado valem.
+ *   Colunas e ordem ficam neste aparelho, por pessoa; a aba fica no endereço.
  * Quem vê o quê é do domínio (quem vê todos vê a loja, o supervisor só o salão; o atendente, só os dele): nenhum dado a mais.
  */
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import {
@@ -115,9 +117,23 @@ export function ListaDoHistorico({ usuarioId, todos, parametros, lista, opcoes, 
   const [abrindo, comecarGaveta] = useTransition();
   const [filtrando, setFiltrando] = useState<"periodo" | "mais" | null>(null);
 
+  // O endereço de agora. Fechar a gaveta e trocar a página de 50 mudam o endereço sem pedir a página de novo ao servidor
+  // (o histórico do navegador do Next acompanha); o resto (abas, filtros, abrir outro pedido) pede a página de novo.
+  const atual = useSearchParams();
+  const daRota = (k: string) => atual.get(k) ?? "";
+  const endereco = (mudar: Record<string, string | null>) => {
+    const p = new URLSearchParams();
+    for (const k of [...FILTROS_DO_HISTORICO, "pagina", "pedido"]) if (daRota(k)) p.set(k, daRota(k));
+    for (const [k, v] of Object.entries(mudar)) if (v) p.set(k, v);
+    else p.delete(k);
+    const q = p.toString();
+    return q ? `/historico?${q}` : "/historico";
+  };
+  const trocarEndereco = (url: string, novaEntrada: boolean) => (novaEntrada ? window.history.pushState(null, "", url) : window.history.replaceState(null, "", url));
+
   // A gaveta do pedido segue o endereço (?pedido=): abre na hora do clique (carregando) e o servidor manda a linha do tempo.
   // Se o endereço muda por fora (voltar do navegador, a busca geral), a gaveta acompanha.
-  const naRota = pedido?.id ?? null;
+  const naRota = daRota("pedido") || null;
   const [aberto, setAberto] = useState<string | null>(naRota);
   const [rotaVista, setRotaVista] = useState<string | null>(naRota);
   if (naRota !== rotaVista) {
@@ -128,26 +144,27 @@ export function ListaDoHistorico({ usuarioId, todos, parametros, lista, opcoes, 
   const visao: Visao = (VISOES as readonly string[]).includes(parametros.situacao ?? "") ? (parametros.situacao as Visao) : "todos";
   const comFiltro = FILTROS_SEM_ABA.some((k) => !!parametros[k]);
 
-  const endereco = (mudar: Record<string, string | null>) => {
-    const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ ...parametros, ...mudar })) if (v) p.set(k, v);
-    const q = p.toString();
-    return q ? `/historico?${q}` : "/historico";
-  };
-  /** Troca os filtros do endereço (volta à primeira página); o servidor busca de novo. */
+  /** Troca os filtros do endereço (volta à primeira página e fecha a gaveta); o servidor busca de novo. */
   function ir(mudar: Record<string, string | null>, { rolar = false, limparBusca = false } = {}) {
     if (limparBusca) setBusca("");
-    comecarNavegacao(() => router.push(endereco({ pagina: null, ...mudar }), { scroll: rolar }));
+    comecarNavegacao(() => router.push(endereco({ pagina: null, pedido: null, ...mudar }), { scroll: rolar }));
   }
   const recarregar = () => comecarNavegacao(() => router.refresh());
   function abrir(p: PedidoDoHistorico) {
     const id = String(p.id);
     setAberto(id);
-    comecarGaveta(() => router.replace(endereco({ pedido: id }), { scroll: false }));
+    // O mesmo pedido que o servidor já mandou (fechou e abriu de novo): só o endereço muda.
+    if (pedido?.id === id) trocarEndereco(endereco({ pedido: id }), false);
+    else comecarGaveta(() => router.replace(endereco({ pedido: id }), { scroll: false }));
   }
   function fechar() {
     setAberto(null);
-    comecarGaveta(() => router.replace(endereco({ pedido: null }), { scroll: false }));
+    trocarEndereco(endereco({ pedido: null }), false);
+  }
+  // A busca e a ordem são da tela: mudar uma delas volta à primeira página (tira a página do endereço, sem nova leitura).
+  function mudarBusca(v: string) {
+    setBusca(v);
+    if (daRota("pagina")) trocarEndereco(endereco({ pagina: null }), false);
   }
 
   const fuso = lista?.fuso ?? "America/Sao_Paulo";
@@ -182,21 +199,17 @@ export function ListaDoHistorico({ usuarioId, todos, parametros, lista, opcoes, 
   const linhas = ordenarLinhas(daVisao, todasAsColunas, prefs.ordem);
   const propsDaLinha = (p: PedidoDoHistorico) => ({ "data-testid": `historico-${p.id}`, "data-situacao": p.situacao });
 
-  // Com a busca inteira na tela, as páginas de 50 passam aqui (a ordem e a busca valem para todas); mudar a aba, um filtro,
-  // a busca ou a ordem volta à página do endereço (a primeira, se não veio outra).
-  const chaveDaPagina = JSON.stringify([parametros, termo, prefs.ordem]);
-  const [paginaNaTela, setPaginaNaTela] = useState(() => (lista?.completo ? lista.pagina : 0));
-  const [chaveVista, setChaveVista] = useState(chaveDaPagina);
-  if (chaveDaPagina !== chaveVista) {
-    setChaveVista(chaveDaPagina);
-    setPaginaNaTela(lista?.completo ? lista.pagina : 0);
-  }
+  // Com a busca inteira na tela, as páginas de 50 passam aqui (a ordem e a busca valem para todas) e a página vai no endereço
+  // (`?pagina=`, como antes), sem ler de novo: "voltar" e o link guardado caem na mesma página. Mudar a aba, um filtro, a
+  // busca ou a ordem volta à primeira.
+  const daPagina = Number(daRota("pagina"));
+  const paginaNaTela = Number.isInteger(daPagina) && daPagina > 0 ? daPagina : 0;
   const ultimaPagina = Math.max(0, Math.ceil(linhas.length / POR_PAGINA) - 1);
   const pagina = Math.min(paginaNaTela, ultimaPagina);
   const linhasDaPagina = lista?.completo ? linhas.slice(pagina * POR_PAGINA, (pagina + 1) * POR_PAGINA) : linhas;
   const irParaPagina = (n: number) => {
     if (lista?.completo) {
-      setPaginaNaTela(n);
+      trocarEndereco(endereco({ pagina: n > 0 ? String(n) : null, pedido: null }), true);
       document.getElementById(ID_DA_LISTA)?.scrollIntoView({ block: "start" });
     } else ir({ pagina: n > 0 ? String(n) : null }, { rolar: true });
   };
@@ -230,7 +243,7 @@ export function ListaDoHistorico({ usuarioId, todos, parametros, lista, opcoes, 
           </Botao>
         )
       )}
-      <Botao variante="secundario" onClick={() => setBusca("")}>
+      <Botao variante="secundario" onClick={() => mudarBusca("")}>
         Limpar a busca
       </Botao>
     </div>
@@ -252,7 +265,7 @@ export function ListaDoHistorico({ usuarioId, todos, parametros, lista, opcoes, 
           )
         }
       >
-        <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar nos pedidos da lista" exemplo="Buscar, ex.: Ana, Mesa 4 ou 1234" />
+        <BuscaDaLista valor={busca} aoMudar={mudarBusca} rotulo="Buscar nos pedidos da lista" exemplo="Buscar, ex.: Ana, Mesa 4 ou 1234" />
         <button type="button" className="lp-chip" data-ativo={parametros.de || parametros.ate ? "true" : undefined} onClick={() => setFiltrando("periodo")} data-testid="chip-periodo">
           <Icone nome="calendario" className="lp-chip__icone" />
           {textoDoPeriodo(lista)}
@@ -344,7 +357,10 @@ export function ListaDoHistorico({ usuarioId, todos, parametros, lista, opcoes, 
                 linhas={linhasDaPagina}
                 chave={(p) => p.id}
                 ordem={prefs.ordem}
-                aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })}
+                aoOrdenar={(o) => {
+                  setPrefs({ ...prefs, ordem: o });
+                  if (daRota("pagina")) trocarEndereco(endereco({ pagina: null }), false);
+                }}
                 aoAbrir={abrir}
                 linhaAberta={aberto !== null && /^\d+$/.test(aberto) ? Number(aberto) : null}
                 propsDaLinha={propsDaLinha}

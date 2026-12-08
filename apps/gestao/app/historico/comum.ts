@@ -34,7 +34,14 @@ export const SITUACAO_DO_PEDIDO: Readonly<Record<SituacaoDoHistorico, Situacao>>
 const partes = (iso: string, fuso: string): Record<string, string> | null => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
-  const f = new Intl.DateTimeFormat("en-GB", { timeZone: fuso, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+  const opcoes = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" } as const;
+  let f: Intl.DateTimeFormat;
+  try {
+    f = new Intl.DateTimeFormat("en-GB", { ...opcoes, timeZone: fuso });
+  } catch {
+    // Fuso que o navegador não conhece: mostra no de São Paulo (o da loja) em vez de quebrar a tela.
+    f = new Intl.DateTimeFormat("en-GB", { ...opcoes, timeZone: "America/Sao_Paulo" });
+  }
   return Object.fromEntries(f.formatToParts(d).map((p) => [p.type, p.value]));
 };
 
