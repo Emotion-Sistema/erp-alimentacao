@@ -155,6 +155,13 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/caixa/contas", acao: "caixa.operar", chamar: (c) => r.verContasDoCaixa(req("/api/caixa/contas", "GET", c)) },
   { metodo: "GET", caminho: "/api/caixa/conta", acao: "caixa.operar", chamar: (c) => r.verContaDoPedido(req(`/api/caixa/conta?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "POST", caminho: "/api/caixa/receber", acao: "pagamento.marcar_pago", chamar: (c) => r.receberNoCaixa(req("/api/caixa/receber", "POST", c, {})) },
+  // Pix integrado (E19 parte 1, decisão 0043): só o caixa gera, vê, cancela e (no simulador) simula; o aviso do
+  // provedor é público (autenticidade pela assinatura; testes em pix-api.teste.ts).
+  { metodo: "GET", caminho: "/api/caixa/pix", acao: "caixa.operar", chamar: (c) => r.verPixDoCaixa(req(`/api/caixa/pix?id=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/pix", acao: "pagamento.marcar_pago", chamar: (c) => r.gerarPixNoCaixa(req("/api/caixa/pix", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/caixa/pix/cancelar", acao: "pagamento.marcar_pago", chamar: (c) => r.cancelarPixNoCaixa(req("/api/caixa/pix/cancelar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/caixa/pix/simular", acao: "pagamento.marcar_pago", chamar: (c) => r.simularPixNoCaixa(req("/api/caixa/pix/simular", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/pix/aviso/[provedor]", acao: "publica" },
   { metodo: "POST", caminho: "/api/caixa/quitar", acao: "pagamento.marcar_pago", chamar: (c) => r.quitarContaZerada(req("/api/caixa/quitar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/estorno", acao: "pagamento.marcar_pago", chamar: (c) => r.estornarNoCaixa(req("/api/caixa/estorno", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/desconto", acao: "caixa.operar", chamar: (c) => r.descontoNoCaixa(req("/api/caixa/desconto", "POST", c, {})) },

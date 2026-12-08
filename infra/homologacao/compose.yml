@@ -70,6 +70,10 @@ services:
       ENDERECO_DA_LOJA: https://loja.${ERP_DOMINIO:?}
       # O Caddy sobrescreve o X-Forwarded-For; só por isso o IP dele é confiável.
       CONFIAR_PROXY: "1"
+      # Pix integrado (E19, decisão 0043): provedor de SIMULAÇÃO, só nesta homologação (código de mentira,
+      # nenhum banco aceita). NUNCA copiar estas duas linhas para a produção: lá o código recusa o simulador.
+      ERP_AMBIENTE: homologacao
+      ERP_PIX_PROVEDOR: simulador
 
   loja:
     <<: *app
@@ -99,6 +103,9 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: postgres://erp_worker:${ERP_SENHA_WORKER}@banco:5432/erp
+      # Conferência de segurança do Pix (decisão 0043): só consulta o simulador; nunca na produção.
+      ERP_AMBIENTE: homologacao
+      ERP_PIX_PROVEDOR: simulador
 
   caddy:
     image: caddy:2
