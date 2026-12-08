@@ -239,9 +239,14 @@ test("carregando e erro com Tentar de novo no Início do turno e no Receber", as
   // Início do turno: carregando enquanto a leitura não chega; depois, erro com "Tentar de novo".
   let liberar: () => void = () => undefined;
   const espera = new Promise<void>((r) => (liberar = r));
+  // A leitura só sai depois que a tela "acorda" no navegador; o "Carregando" já vem pronto do servidor. Sem esperar a
+  // leitura chegar aqui, o teste trocava o modo antes e ela passava direto (falhou uma vez na suíte inteira, 08/12/2026).
+  let chegou: () => void = () => undefined;
+  const leituraChegou = new Promise<void>((r) => (chegou = r));
   let modo: "lento" | "falha" | "normal" = "lento";
   await page.route("**/api/caixa", async (rota) => {
     if (modo === "lento") {
+      chegou();
       await espera;
       return rota.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ erro: "Falha de teste." }) });
     }
@@ -249,6 +254,7 @@ test("carregando e erro com Tentar de novo no Início do turno e no Receber", as
   });
   await page.goto("/caixa");
   await expect(page.getByTestId("lista-carregando")).toBeVisible();
+  await leituraChegou;
   modo = "falha";
   liberar();
   await expect(page.getByTestId("lista-erro")).toBeVisible();
