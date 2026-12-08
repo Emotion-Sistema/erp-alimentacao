@@ -6,12 +6,14 @@
  * - Abas com a contagem: Esperando (a inicial), Respondidos (aprovados, recusados, vencidos e usados) e Todos.
  * - Esperando vem do que vence primeiro ao último. Um laranja só: o "Aprovar" do primeiro (o mais antigo), como o "Precisa
  *   de você" da tela Hoje; os outros botões ficam claros.
+ * - Toque rápido: quando um pedido sai de Esperando (alguém respondeu ou venceu) e os de baixo sobem, os botões ficam travados
+ *   por 1 segundo, para o toque que ia no de cima não aprovar o que subiu para o lugar dele.
  * - A lista se atualiza sozinha a cada 5 segundos; carregando e erro com "Tentar de novo" (a releitura que falha deixa a lista
  *   na tela, com o aviso).
  * As mesmas rotas e corpos (GET /api/caixa/autorizacoes/pendentes; POST /api/caixa/autorizacoes/responder { id, aprovado });
  * o servidor confere tudo de novo (caixa.autorizar, quem libera, quem pediu não responde, uma resposta por pedido).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao, type Situacao } from "@erp/interface";
 import type { PedidoDeAutorizacao } from "@erp/dominio/caixa";
 import { chamar } from "../chamar";
@@ -48,6 +50,8 @@ const ID_DA_LISTA = "lista-de-autorizacoes";
  * em 10 minutos, então os que esperam estão sempre entre os mais novos).
  */
 const LIMITE_DA_ROTA = 50;
+/** Quanto tempo os botões ficam travados depois que os cartões que esperam mudam de lugar. */
+const TRAVA_AO_SUBIR_MS = 1000;
 
 /** Esperando: o que vence primeiro no alto (o mais antigo). Respondidos: os mais novos no alto, como o servidor manda. */
 function ordenar(lista: PedidoDeAutorizacao[]) {
@@ -85,6 +89,24 @@ export function Autorizacoes({ podeResponder, quemLibera }: { podeResponder: boo
   }
 
   const { esperando, respondidos } = ordenar(lista ?? []);
+
+  // Algum pedido que espera subiu de lugar (o de cima saiu): trava os botões por 1 segundo, antes de a tela aparecer.
+  const ordemDosQueEsperam = esperando.map((p) => p.id).join(",");
+  const ordemVista = useRef<number[] | null>(null);
+  const [travado, setTravado] = useState(false);
+  const destravar = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useLayoutEffect(() => {
+    const agora = ordemDosQueEsperam ? ordemDosQueEsperam.split(",").map(Number) : [];
+    const antes = ordemVista.current;
+    ordemVista.current = agora;
+    if (!antes || !agora.some((id, i) => antes.includes(id) && antes.indexOf(id) > i)) return;
+    setTravado(true);
+    if (destravar.current) clearTimeout(destravar.current);
+    destravar.current = setTimeout(() => setTravado(false), TRAVA_AO_SUBIR_MS);
+  }, [ordemDosQueEsperam]);
+  useEffect(() => () => {
+    if (destravar.current) clearTimeout(destravar.current);
+  }, []);
   const daVisao = visao === "esperando" ? esperando : visao === "respondidos" ? respondidos : [...esperando, ...respondidos];
   // Um laranja só: o "Aprovar" do pedido que vence primeiro (fica no alto de Esperando e de Todos).
   const forte = podeResponder ? (esperando[0]?.id ?? null) : null;
@@ -103,10 +125,10 @@ export function Autorizacoes({ podeResponder, quemLibera }: { podeResponder: boo
       depois={
         p.situacao === "esperando" && podeResponder ? (
           <div className="aut-acoes">
-            <Botao variante="secundario" disabled={gravando === p.id} onClick={() => void responder(p, false)} aria-label={`Recusar: ${p.resumo}`}>
+            <Botao variante="secundario" disabled={travado || gravando === p.id} onClick={() => void responder(p, false)} aria-label={`Recusar: ${p.resumo}`}>
               Recusar
             </Botao>
-            <Botao variante={p.id === forte ? "primario" : "secundario"} disabled={gravando === p.id} onClick={() => void responder(p, true)} aria-label={`Aprovar: ${p.resumo}`} data-testid={`aprovar-${p.id}`}>
+            <Botao variante={p.id === forte ? "primario" : "secundario"} disabled={travado || gravando === p.id} onClick={() => void responder(p, true)} aria-label={`Aprovar: ${p.resumo}`} data-testid={`aprovar-${p.id}`}>
               Aprovar
             </Botao>
           </div>
