@@ -4,19 +4,31 @@
  * Início do turno do caixa (E17 parte 1; RC-13 §1 e §4; decisão 0038): abrir o caixa (terminal, lista de
  * conferência e fundo de troco contado por cédula), sangria e suprimento com autorização e fechar às
  * cegas. A tela nunca mostra quanto deveria haver na gaveta: só avisa quando passou do limite da casa.
+ *
+ * Layout novo (decisão 0042, parte 12a), com o menu simples do aplicativo de função (decisão 0012):
+ * - caixa fechado: os 3 passos à esquerda e o resumo fixo à direita, com o "Abrir o caixa" (o forte); no tablet
+ *   estreito e no celular o resumo desce para depois dos passos;
+ * - caixa aberto: o selo "Aberto" (e "Gaveta cheia"), os números do turno (sem valor nenhum), os botões no alto
+ *   (Suprimento, Sangria e o forte, Fechar o caixa) e a lista das sangrias e suprimentos (tabela; cartões no celular);
+ * - sangria, suprimento e fechamento abrem na gaveta (no celular, folha de baixo), com o botão forte no rodapé.
+ * Só layout: as mesmas rotas, os mesmos corpos e as mesmas conferências de antes (o servidor confere tudo de novo).
  */
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Aviso, Botao } from "@erp/interface";
+import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { reais, type SituacaoDoCaixa } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
-import { AreaDeTexto, BotaoExemplos, Campo, Marcador } from "../Campo";
+import { AjudaRecolhida, AreaDeTexto, BotaoExemplos, Campo, Marcador } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamarComRepeticao, novaChave } from "../atendimento/acoes-do-pedido";
-import { ContagemDeDinheiro, contagemParaEnviar, type Quantidades } from "./ContagemDeDinheiro";
+import { CartoesDaLista, EstadoDaLista, TabelaPadrao, usarCelular, type ColunaDaLista } from "../lista-padrao";
+import { NumeroDoPainel, NumerosDoPainel } from "../painel/Painel";
+import { ContagemDeDinheiro, contagemParaEnviar, somaDaTela, type Quantidades } from "./ContagemDeDinheiro";
 import { PedirAoGerente } from "./PedirAoGerente";
 
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
+type Movimento = NonNullable<SituacaoDoCaixa["sessao"]>["movimentos"][number];
 
 export function InicioDoTurno() {
   const [dados, setDados] = useState<SituacaoDoCaixa | null>(null);
@@ -41,85 +53,82 @@ export function InicioDoTurno() {
   }, [recarregar]);
 
   const s = dados?.sessao ?? null;
+  const abrirJanela = (j: "sangria" | "suprimento" | "fechar") => (setOk(""), setJanela(j));
   return (
-    <>
-      <h1>Início do turno</h1>
-      <p className="hor-tela__intro">
-        {s ? "Seu caixa está aberto. Sangria e suprimento pedem a senha do supervisor ou do gerente." : "Confira a lista, conte o troco da gaveta e abra o caixa."}
-      </p>
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      {ok && <Aviso tipo="sucesso">{ok}</Aviso>}
-      {!dados && !erro && <p>Carregando...</p>}
-      {dados && !s && (
-        <AbrirCaixa
-          dados={dados}
-          aoAbrir={(d) => {
-            setDados(d);
-            setOk("Caixa aberto. Bom turno!");
-          }}
-        />
-      )}
-      {dados && s && (
-        <>
-          {s.gavetaCheia && (
-            <Aviso tipo="atencao">
-              <span data-testid="gaveta-cheia">A gaveta passou do limite da casa ({reais(dados.limiteGavetaCentavos)}). Faça uma sangria.</span>
-            </Aviso>
-          )}
-          <div className="balcao-barra">
-            <div className="balcao-acoes">
-              <Botao variante="secundario" onClick={() => (setOk(""), setJanela("suprimento"))}>
-                Suprimento
-              </Botao>
-              <Botao variante="secundario" onClick={() => (setOk(""), setJanela("sangria"))}>
-                Sangria
-              </Botao>
-              <Botao variante="primario" onClick={() => (setOk(""), setJanela("fechar"))}>
-                Fechar o caixa
-              </Botao>
-            </div>
+    <div className="cx-tela cx-turno">
+      <header className="lp-topo cx-topo">
+        <div className="lp-topo__texto">
+          <h1>Início do turno</h1>
+          <p className="hor-tela__intro">
+            {s ? "Seu caixa está aberto. Sangria e suprimento pedem a senha do supervisor ou do gerente." : "Confira a lista, conte o troco da gaveta e abra o caixa."}
+          </p>
+        </div>
+        {dados && s && (
+          <div className="cx-acoes" role="group" aria-label="Ações do caixa">
+            <Botao variante="secundario" onClick={() => abrirJanela("suprimento")}>
+              <Icone nome="mais" />
+              Suprimento
+            </Botao>
+            <Botao variante="secundario" onClick={() => abrirJanela("sangria")}>
+              <Icone nome="menos" />
+              Sangria
+            </Botao>
+            {/* O forte da tela; com uma gaveta aberta, o forte é o dela (um laranja só). */}
+            <Botao variante={janela ? "secundario" : "primario"} onClick={() => abrirJanela("fechar")}>
+              Fechar o caixa
+            </Botao>
           </div>
-          <section className="hor-secao" aria-labelledby="cx-aberto" data-testid="caixa-aberto">
-            <h2 id="cx-aberto">Caixa aberto</h2>
-            <dl className="cx-resumo">
-              <div>
-                <dt>Terminal</dt>
-                <dd>{s.terminal.nome}</dd>
-              </div>
-              <div>
-                <dt>Aberto às</dt>
-                <dd>{hora(s.abertaEm)}</dd>
-              </div>
-            </dl>
-          </section>
-          <section className="hor-secao" aria-labelledby="cx-mov">
-            <h2 id="cx-mov">Sangrias e suprimentos</h2>
-            {s.movimentos.length === 0 ? (
-              <p className="hor-vazio">Nada lançado neste caixa. Gaveta cheia? Toque em Sangria.</p>
-            ) : (
-              <div className="balcao-lista" data-testid="movimentos">
-                <div className="balcao-lista__cab" aria-hidden="true">
-                  <span>O quê</span>
-                  <span>Quando</span>
-                </div>
-                <ul className="hor-cats">
-                  {s.movimentos.map((m) => (
-                    <li key={m.id} className="hor-cats__item">
-                      <div className="hor-cat">
-                        <span className="hor-cat__nome">
-                          <strong>{m.tipo === "sangria" ? "Sangria" : "Suprimento"}:</strong> {m.motivo}
-                        </span>
-                        <span className="hor-cat__descricao">Autorizada por {m.autorizadoPor}</span>
-                        <span className="hor-cat__acoes">Às {hora(m.em)}</span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </section>
-        </>
+        )}
+      </header>
+      {/* A releitura que falha com o caixa já na tela: o aviso com "Tentar de novo", sem tirar o que está à vista. */}
+      {erro && dados && (
+        <div className="lp-estado">
+          <Aviso tipo="perigo">{erro}</Aviso>
+          <Botao variante="secundario" onClick={() => void recarregar()}>
+            Tentar de novo
+          </Botao>
+        </div>
       )}
+      {ok && (
+        <Aviso tipo="sucesso">
+          <span role="status">{ok}</span>
+        </Aviso>
+      )}
+      <EstadoDaLista carregando={!dados && !erro} erro={dados ? "" : erro} vazio={null} textoCarregando="Carregando o seu caixa..." aoTentarDeNovo={() => void recarregar()}>
+        {dados && !s && (
+          <AbrirCaixa
+            dados={dados}
+            aoAbrir={(d) => {
+              setDados(d);
+              setOk("Caixa aberto. Bom turno!");
+            }}
+          />
+        )}
+        {dados && s && (
+          <>
+            {s.gavetaCheia && (
+              <Aviso tipo="atencao">
+                <span data-testid="gaveta-cheia">A gaveta passou do limite da casa ({reais(dados.limiteGavetaCentavos)}). Faça uma sangria.</span>
+              </Aviso>
+            )}
+            <section className="cx-aberto" aria-labelledby="cx-aberto" data-testid="caixa-aberto">
+              <div className="cx-aberto__cabeca">
+                <h2 id="cx-aberto">Caixa aberto</h2>
+                <SeloDeSituacao situacao="ok">Aberto</SeloDeSituacao>
+                {s.gavetaCheia && <SeloDeSituacao situacao="atencao">Gaveta cheia</SeloDeSituacao>}
+              </div>
+              {/* Só o que não é dinheiro: o operador não vê o fundo nem o valor das sangrias (E18). */}
+              <NumerosDoPainel rotulo="Este turno">
+                <NumeroDoPainel id="terminal" rotulo="Terminal" icone="caixa" valor={s.terminal.nome} />
+                <NumeroDoPainel id="aberto" rotulo="Aberto às" icone="relogio" valor={hora(s.abertaEm)} />
+                <NumeroDoPainel id="sangrias" rotulo="Sangrias" icone="cofre" valor={String(s.movimentos.filter((m) => m.tipo === "sangria").length)} />
+                <NumeroDoPainel id="suprimentos" rotulo="Suprimentos" icone="moeda" valor={String(s.movimentos.filter((m) => m.tipo !== "sangria").length)} />
+              </NumerosDoPainel>
+            </section>
+            <Movimentos movimentos={s.movimentos} />
+          </>
+        )}
+      </EstadoDaLista>
       {janela && janela !== "fechar" && (
         <JanelaDoMovimento
           tipo={janela}
@@ -141,7 +150,50 @@ export function InicioDoTurno() {
           }}
         />
       )}
-    </>
+    </div>
+  );
+}
+
+/** Sangrias e suprimentos do caixa aberto: tabela no computador e no tablet, cartões no celular. Sem valor. */
+function Movimentos({ movimentos }: { movimentos: Movimento[] }) {
+  const celular = usarCelular();
+  const nome = (m: Movimento) => (m.tipo === "sangria" ? "Sangria" : "Suprimento");
+  const colunas: ColunaDaLista<Movimento>[] = [
+    { id: "tipo", titulo: "O quê", celula: (m) => <strong>{nome(m)}</strong> },
+    { id: "motivo", titulo: "Motivo", celula: (m) => m.motivo },
+    { id: "autorizou", titulo: "Autorizada por", celula: (m) => m.autorizadoPor },
+    { id: "hora", titulo: "Quando", alinhar: "fim", celula: (m) => <span className="lp-numero">Às {hora(m.em)}</span> },
+  ];
+  return (
+    <section className="cx-secao" aria-labelledby="cx-mov">
+      <h2 id="cx-mov" className="cx-secao__titulo">
+        Sangrias e suprimentos <span className="lp-contagem">{movimentos.length}</span>
+      </h2>
+      <EstadoDaLista carregando={false} erro="" vazio={movimentos.length === 0 ? "Nada lançado neste caixa. Gaveta cheia? Toque em Sangria." : null} textoCarregando="">
+        <div className="lp-lista" data-testid="movimentos">
+          {celular ? (
+            <CartoesDaLista
+              rotulo="Sangrias e suprimentos"
+              linhas={movimentos}
+              chave={(m) => m.id}
+              cartao={(m) => (
+                <div className="lp-cartao-item">
+                  <div className="cx-cartao__linha">
+                    <strong>
+                      {nome(m)}: {m.motivo}
+                    </strong>
+                    <span className="lp-numero lp-suave">Às {hora(m.em)}</span>
+                  </div>
+                  <span className="lp-suave">Autorizada por {m.autorizadoPor}</span>
+                </div>
+              )}
+            />
+          ) : (
+            <TabelaPadrao rotulo="Sangrias e suprimentos" colunas={colunas} linhas={movimentos} chave={(m) => m.id} ordem={null} aoOrdenar={() => undefined} />
+          )}
+        </div>
+      </EstadoDaLista>
+    </section>
   );
 }
 
@@ -181,64 +233,114 @@ function AbrirCaixa({ dados, aoAbrir }: { dados: SituacaoDoCaixa; aoAbrir: (d: S
     aoAbrir(r.dados);
   }
 
+  const escolhido = dados.terminais.find((t) => t.id === terminal);
+  const conferidos = marcados.filter(Boolean).length;
+  const listaOk = conferidos === dados.checklist.length;
   return (
-    <form onSubmit={(e) => void abrir(e)} data-testid="abrir-caixa">
-      <BotaoExemplos />
-      <section className="hor-secao" aria-labelledby="cx-terminal">
-        <h2 id="cx-terminal">Terminal</h2>
-        <div className="balcao-chips" role="group" aria-label="Terminal">
-          {dados.terminais.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              className="balcao-chip"
-              aria-pressed={terminal === t.id}
-              disabled={!!t.ocupadoPor}
-              onClick={() => setTerminal(t.id)}
-            >
-              {t.nome}
-              {t.ocupadoPor ? ` (aberto por ${t.ocupadoPor})` : ""}
-            </button>
-          ))}
-        </div>
-      </section>
-      <section className="hor-secao" aria-labelledby="cx-lista">
-        <h2 id="cx-lista">Lista do início do turno</h2>
-        {dados.checklist.length === 0 ? (
-          <p className="hor-vazio">A casa não tem lista de conferência. Pode seguir.</p>
-        ) : (
-          <ul className="cx-lista" data-testid="checklist">
-            {dados.checklist.map((item, i) => (
-              <li key={i}>
-                <label>
-                  <input type="checkbox" checked={marcados[i]} onChange={(e) => setMarcados(marcados.map((m, j) => (j === i ? e.target.checked : m)))} /> {item}
-                </label>
-              </li>
+    <form className="cx-abrir" onSubmit={(e) => void abrir(e)} data-testid="abrir-caixa">
+      <div className="cx-abrir__passos">
+        <BotaoExemplos />
+        <section className="hor-secao cx-passo" aria-labelledby="cx-terminal">
+          <h2 id="cx-terminal" className="cx-passo__titulo">
+            <span className="cx-passo__numero" aria-hidden="true">
+              1
+            </span>
+            Terminal
+          </h2>
+          <div className="balcao-chips cx-escolhas" role="group" aria-label="Terminal">
+            {dados.terminais.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className="balcao-chip"
+                aria-pressed={terminal === t.id}
+                disabled={!!t.ocupadoPor}
+                onClick={() => setTerminal(t.id)}
+              >
+                {t.nome}
+                {t.ocupadoPor ? ` (aberto por ${t.ocupadoPor})` : ""}
+              </button>
             ))}
-          </ul>
-        )}
-      </section>
-      <section className="hor-secao" aria-labelledby="cx-fundo">
-        <h2 id="cx-fundo">Fundo de troco</h2>
-        <p className="hor-secao__intro">Conte o dinheiro da gaveta e digite quantas tem de cada cédula e moeda. O sistema soma.</p>
-        <ContagemDeDinheiro legenda="Contagem do fundo de troco" colunas={[{ titulo: "Quantidade", valores: fundo, aoMudar: setFundo, testid: "fundo" }]} />
-        {pedeMotivo && (
-          <Campo
-            rotulo="Motivo da diferença"
-            explicacao="O troco contado é diferente do que ficou no último fechamento deste terminal. Diga o porquê."
-            exemplo="Gerente levou R$ 20,00 de troco para o balcão da sorveteria."
-            value={motivo}
-            maxLength={300}
-            required
-            onChange={(e) => setMotivo(e.target.value)}
-            data-testid="motivo-fundo"
-          />
-        )}
-      </section>
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      <Botao type="submit" variante="primario" disabled={gravando} data-testid="abrir">
-        {gravando ? "Abrindo..." : "Abrir o caixa"}
-      </Botao>
+          </div>
+        </section>
+        <section className="hor-secao cx-passo" aria-labelledby="cx-lista">
+          <h2 id="cx-lista" className="cx-passo__titulo">
+            <span className="cx-passo__numero" aria-hidden="true">
+              2
+            </span>
+            Lista do início do turno
+          </h2>
+          {dados.checklist.length === 0 ? (
+            <p className="hor-vazio">A casa não tem lista de conferência. Pode seguir.</p>
+          ) : (
+            <ul className="cx-lista cx-lista--conferir" data-testid="checklist">
+              {dados.checklist.map((item, i) => (
+                <li key={i}>
+                  <label>
+                    <input type="checkbox" checked={marcados[i]} onChange={(e) => setMarcados(marcados.map((m, j) => (j === i ? e.target.checked : m)))} /> {item}
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="hor-secao cx-passo" aria-labelledby="cx-fundo">
+          <h2 id="cx-fundo" className="cx-passo__titulo">
+            <span className="cx-passo__numero" aria-hidden="true">
+              3
+            </span>
+            Fundo de troco
+          </h2>
+          <p className="hor-secao__intro">Conte o dinheiro da gaveta e digite quantas tem de cada cédula e moeda. O sistema soma.</p>
+          <ContagemDeDinheiro legenda="Contagem do fundo de troco" colunas={[{ titulo: "Quantidade", valores: fundo, aoMudar: setFundo, testid: "fundo" }]} />
+          {pedeMotivo && (
+            <Campo
+              rotulo="Motivo da diferença"
+              explicacao="O troco contado é diferente do que ficou no último fechamento deste terminal. Diga o porquê."
+              exemplo="Gerente levou R$ 20,00 de troco para o balcão da sorveteria."
+              value={motivo}
+              maxLength={300}
+              required
+              onChange={(e) => setMotivo(e.target.value)}
+              data-testid="motivo-fundo"
+            />
+          )}
+        </section>
+      </div>
+      {/* Resumo fixo com o botão forte (como a importação e a ficha): o que falta para abrir. */}
+      <aside className="cx-lado" aria-labelledby="cx-resumo-abrir">
+        <h2 id="cx-resumo-abrir" className="cx-lado__titulo">
+          Para abrir o caixa
+        </h2>
+        <dl className="cx-resumo-abrir">
+          <div>
+            <dt>Terminal</dt>
+            <dd>{escolhido ? escolhido.nome : <SeloDeSituacao situacao="atencao">Falta escolher</SeloDeSituacao>}</dd>
+          </div>
+          <div>
+            <dt>Lista</dt>
+            <dd>
+              {dados.checklist.length === 0 ? (
+                "Sem lista"
+              ) : (
+                <SeloDeSituacao situacao={listaOk ? "ok" : "atencao"}>
+                  {listaOk ? "Conferida" : `${conferidos} de ${dados.checklist.length} conferidos`}
+                </SeloDeSituacao>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>Fundo de troco contado</dt>
+            <dd className="cx-resumo-abrir__valor" data-testid="resumo-fundo">
+              {reais(somaDaTela(fundo))}
+            </dd>
+          </div>
+        </dl>
+        {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+        <Botao type="submit" variante="primario" disabled={gravando} className="cx-lado__botao" data-testid="abrir">
+          {gravando ? "Abrindo..." : "Abrir o caixa"}
+        </Botao>
+      </aside>
     </form>
   );
 }
@@ -261,6 +363,7 @@ function JanelaDoMovimento({
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   const [chave, setChave] = useState(() => novaChave(`caixa-${tipo}`));
+  const idDoForm = useId();
   const nome = tipo === "sangria" ? "Sangria" : "Suprimento";
 
   async function salvar(e: FormEvent) {
@@ -291,79 +394,98 @@ function JanelaDoMovimento({
   }
 
   return (
-    <JanelaModal titulo={nome} sujo={sujo} aoMexer={() => setSujo(true)} aoFechar={aoFechar} data-testid="janela-movimento">
-      <form className="hor-form" onSubmit={(e) => void salvar(e)}>
-        <p>{tipo === "sangria" ? "Tirar dinheiro da gaveta (vai para o cofre)." : "Pôr troco na gaveta."}</p>
-        <Campo
-          rotulo="Valor (R$)"
-          explicacao="Quanto sai da gaveta (sangria) ou entra nela (suprimento)."
-          exemplo="200,00"
-          inputMode="decimal"
-          required
-          value={valor}
-          onChange={(e) => setValor(e.target.value)}
-          data-testid="valor"
-        />
-        <Campo
-          rotulo="Motivo"
-          explicacao="Por que o dinheiro sai ou entra."
-          exemplo={tipo === "sangria" ? "Gaveta cheia; levado ao cofre." : "Troco miúdo para a noite."}
-          required
-          maxLength={200}
-          value={motivo}
-          onChange={(e) => setMotivo(e.target.value)}
-          data-testid="motivo"
-        />
-        {tipo === "sangria" && (
-          <Campo
-            rotulo="Número do envelope"
-            explicacao="O dinheiro vai num envelope novo, lacrado, para o cofre. Digite o número impresso nele."
-            exemplo="A0153"
-            required
-            maxLength={20}
-            autoComplete="off"
-            value={envelope}
-            onChange={(e) => setEnvelope(e.target.value)}
-            data-testid="envelope"
-          />
-        )}
-        <PedirAoGerente
-          contexto={centavosDoTexto(valor) ? { operacao: tipo, valorCentavos: centavosDoTexto(valor) } : null}
-          falta={motivo.trim().length < 3 ? "Escreva o motivo antes de pedir." : tipo === "sangria" && !envelope.trim() ? "Digite o número do envelope antes de pedir." : undefined}
-          aoAprovar={(id) => void enviar({ autorizacaoId: id })}
-        />
-        <fieldset className="cx-autoriza">
-          <legend>Ou quem está ao lado autoriza (supervisor ou gerente)</legend>
-          <Campo
-            rotulo="Usuário de quem autoriza"
-            explicacao="A pessoa digita o próprio usuário e a senha aqui, na sua frente."
-            exemplo="maria.supervisora"
-            autoComplete="off"
-            required
-            value={login}
-            onChange={(e) => setLogin(e.target.value)}
-            data-testid="login-autoriza"
-          />
-          <Campo
-            rotulo="Senha de quem autoriza"
-            explicacao="A senha não fica guardada neste aparelho."
-            exemplo="A senha de entrar no sistema."
-            type="password"
-            autoComplete="off"
-            required
-            value={senha}
-            onChange={(e) => setSenha(e.target.value)}
-            data-testid="senha-autoriza"
-          />
-        </fieldset>
-        {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-        <div className="cadastros__botoes">
+    <JanelaModal
+      titulo={nome}
+      className="lp-gaveta cx-gaveta"
+      tituloVisivel={
+        <>
+          <span className="cx-gaveta__olho">Caixa aberto</span>
+          <span className="cx-gaveta__titulo">{nome}</span>
+          <span className="cx-gaveta__apoio">{tipo === "sangria" ? "Tirar dinheiro da gaveta (vai para o cofre)." : "Pôr troco na gaveta."}</span>
+        </>
+      }
+      rodape={
+        <>
+          <div className="lp-gaveta-erro" aria-live="polite">
+            {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+          </div>
           <Cancelar />
-          <Botao type="submit" variante="primario" disabled={gravando}>
+          <Botao type="submit" form={idDoForm} variante="primario" disabled={gravando}>
             {gravando ? "Lançando..." : `Lançar ${nome.toLowerCase()}`}
           </Botao>
-        </div>
-      </form>
+        </>
+      }
+      sujo={sujo}
+      aoMexer={() => setSujo(true)}
+      aoFechar={aoFechar}
+      data-testid="janela-movimento"
+    >
+      <AjudaRecolhida>
+        <form id={idDoForm} className="hor-form" onSubmit={(e) => void salvar(e)}>
+          <Campo
+            rotulo="Valor (R$)"
+            explicacao="Quanto sai da gaveta (sangria) ou entra nela (suprimento)."
+            exemplo="200,00"
+            inputMode="decimal"
+            required
+            value={valor}
+            onChange={(e) => setValor(e.target.value)}
+            data-testid="valor"
+          />
+          <Campo
+            rotulo="Motivo"
+            explicacao="Por que o dinheiro sai ou entra."
+            exemplo={tipo === "sangria" ? "Gaveta cheia; levado ao cofre." : "Troco miúdo para a noite."}
+            required
+            maxLength={200}
+            value={motivo}
+            onChange={(e) => setMotivo(e.target.value)}
+            data-testid="motivo"
+          />
+          {tipo === "sangria" && (
+            <Campo
+              rotulo="Número do envelope"
+              explicacao="O dinheiro vai num envelope novo, lacrado, para o cofre. Digite o número impresso nele."
+              exemplo="A0153"
+              required
+              maxLength={20}
+              autoComplete="off"
+              value={envelope}
+              onChange={(e) => setEnvelope(e.target.value)}
+              data-testid="envelope"
+            />
+          )}
+          <PedirAoGerente
+            contexto={centavosDoTexto(valor) ? { operacao: tipo, valorCentavos: centavosDoTexto(valor) } : null}
+            falta={motivo.trim().length < 3 ? "Escreva o motivo antes de pedir." : tipo === "sangria" && !envelope.trim() ? "Digite o número do envelope antes de pedir." : undefined}
+            aoAprovar={(id) => void enviar({ autorizacaoId: id })}
+          />
+          <fieldset className="cx-autoriza">
+            <legend>Ou quem está ao lado autoriza (supervisor ou gerente)</legend>
+            <Campo
+              rotulo="Usuário de quem autoriza"
+              explicacao="A pessoa digita o próprio usuário e a senha aqui, na sua frente."
+              exemplo="maria.supervisora"
+              autoComplete="off"
+              required
+              value={login}
+              onChange={(e) => setLogin(e.target.value)}
+              data-testid="login-autoriza"
+            />
+            <Campo
+              rotulo="Senha de quem autoriza"
+              explicacao="A senha não fica guardada neste aparelho."
+              exemplo="A senha de entrar no sistema."
+              type="password"
+              autoComplete="off"
+              required
+              value={senha}
+              onChange={(e) => setSenha(e.target.value)}
+              data-testid="senha-autoriza"
+            />
+          </fieldset>
+        </form>
+      </AjudaRecolhida>
     </JanelaModal>
   );
 }
@@ -388,6 +510,7 @@ function JanelaDeFechar({ aoFechar, aoFechado }: { aoFechar: () => void; aoFecha
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   const [chave, setChave] = useState(() => novaChave("caixa-fechar"));
+  const idDoForm = useId();
 
   async function fechar(e: FormEvent) {
     e.preventDefault();
@@ -415,53 +538,72 @@ function JanelaDeFechar({ aoFechar, aoFechado }: { aoFechar: () => void; aoFecha
   }
 
   return (
-    <JanelaModal titulo="Fechar o caixa" sujo={sujo} aoMexer={() => setSujo(true)} aoFechar={aoFechar} data-testid="janela-fechar">
-      <form className="hor-form" onSubmit={(e) => void fechar(e)}>
-        <p>Conte todo o dinheiro da gaveta e diga quanto fica de troco para o próximo turno. O sistema não mostra quanto deveria haver: a conferência é do gerente.</p>
-        <ContagemDeDinheiro
-          legenda="Contagem do fechamento"
-          colunas={[
-            { titulo: "Contei", valores: contado, aoMudar: setContado, testid: "contado" },
-            { titulo: "Fica de troco", valores: deixado, aoMudar: setDeixado, testid: "deixado" },
-          ]}
-        />
-        <Marcador
-          rotulo="Passagem de caixa: todo o dinheiro fica para o próximo operador"
-          explicacao="Marque quando outro operador vai assumir este terminal agora. Ele abre contando o mesmo dinheiro; nada vai para o cofre."
-          exemplo="Troca de turno: a Ana sai e o João assume o Caixa 1."
-          checked={passagem}
-          onChange={(e) => setPassagem(e.target.checked)}
-          data-testid="passagem"
-        />
-        {pedePendencia && (
-          <AreaDeTexto
-            rotulo="Pendência das contas pela metade"
-            explicacao="Diga por que fecha com essas contas sem receber o resto. O gerente é avisado."
-            exemplo="Cliente da mesa 4 volta amanhã para pagar o resto; nome e telefone anotados."
-            maxLength={300}
-            value={pendencia}
-            onChange={(e) => setPendencia(e.target.value)}
-            data-testid="pendencia"
-          />
-        )}
-        <Campo
-          rotulo="Número do envelope do cofre"
-          explicacao="O dinheiro que não fica de troco vai num envelope novo, lacrado, para o cofre. O gerente reconta depois."
-          exemplo="A0154"
-          maxLength={20}
-          autoComplete="off"
-          value={envelope}
-          onChange={(e) => setEnvelope(e.target.value)}
-          data-testid="envelope-fechar"
-        />
-        {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-        <div className="cadastros__botoes">
+    <JanelaModal
+      titulo="Fechar o caixa"
+      className="lp-gaveta cx-gaveta cx-gaveta--larga"
+      tituloVisivel={
+        <>
+          <span className="cx-gaveta__olho">Contagem cega</span>
+          <span className="cx-gaveta__titulo">Fechar o caixa</span>
+        </>
+      }
+      rodape={
+        <>
+          <div className="lp-gaveta-erro" aria-live="polite">
+            {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+          </div>
           <Cancelar />
-          <Botao type="submit" variante="primario" disabled={gravando} data-testid="confirmar-fechar">
+          <Botao type="submit" form={idDoForm} variante="primario" disabled={gravando} data-testid="confirmar-fechar">
             {gravando ? "Fechando..." : "Fechar o caixa"}
           </Botao>
-        </div>
-      </form>
+        </>
+      }
+      sujo={sujo}
+      aoMexer={() => setSujo(true)}
+      aoFechar={aoFechar}
+      data-testid="janela-fechar"
+    >
+      <AjudaRecolhida>
+        <form id={idDoForm} className="hor-form" onSubmit={(e) => void fechar(e)}>
+          <p className="cx-nota">Conte todo o dinheiro da gaveta e diga quanto fica de troco para o próximo turno. O sistema não mostra quanto deveria haver: a conferência é do gerente.</p>
+          <ContagemDeDinheiro
+            legenda="Contagem do fechamento"
+            colunas={[
+              { titulo: "Contei", valores: contado, aoMudar: setContado, testid: "contado" },
+              { titulo: "Fica de troco", valores: deixado, aoMudar: setDeixado, testid: "deixado" },
+            ]}
+          />
+          <Marcador
+            rotulo="Passagem de caixa: todo o dinheiro fica para o próximo operador"
+            explicacao="Marque quando outro operador vai assumir este terminal agora. Ele abre contando o mesmo dinheiro; nada vai para o cofre."
+            exemplo="Troca de turno: a Ana sai e o João assume o Caixa 1."
+            checked={passagem}
+            onChange={(e) => setPassagem(e.target.checked)}
+            data-testid="passagem"
+          />
+          {pedePendencia && (
+            <AreaDeTexto
+              rotulo="Pendência das contas pela metade"
+              explicacao="Diga por que fecha com essas contas sem receber o resto. O gerente é avisado."
+              exemplo="Cliente da mesa 4 volta amanhã para pagar o resto; nome e telefone anotados."
+              maxLength={300}
+              value={pendencia}
+              onChange={(e) => setPendencia(e.target.value)}
+              data-testid="pendencia"
+            />
+          )}
+          <Campo
+            rotulo="Número do envelope do cofre"
+            explicacao="O dinheiro que não fica de troco vai num envelope novo, lacrado, para o cofre. O gerente reconta depois."
+            exemplo="A0154"
+            maxLength={20}
+            autoComplete="off"
+            value={envelope}
+            onChange={(e) => setEnvelope(e.target.value)}
+            data-testid="envelope-fechar"
+          />
+        </form>
+      </AjudaRecolhida>
     </JanelaModal>
   );
 }

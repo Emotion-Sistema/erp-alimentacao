@@ -1,18 +1,21 @@
 /* Caixa (E17, decisão 0038). Só o que é da tela; o resto vem do balcao.css. */
-.casca .cx-contagem { width: 100%; max-width: 32rem; border-collapse: collapse; font-size: 0.875rem; margin: var(--espaco-2) 0 var(--espaco-4); }
+/* Contagem por cédula e moeda: também usada na contagem surpresa (Fechamentos) e na recontagem do Cofre. */
+.casca .cx-contagem { width: 100%; max-width: 32rem; border-collapse: collapse; font-size: 0.875rem; margin: var(--espaco-2) 0 var(--espaco-4); font-variant-numeric: tabular-nums; }
 .casca .cx-contagem caption { text-align: left; font-size: 0.8125rem; color: var(--cor-texto-suave); padding-bottom: var(--espaco-2); }
 .casca .cx-contagem th, .casca .cx-contagem td { padding: 4px var(--espaco-2); text-align: left; border-bottom: 1px solid var(--cor-linha); }
+.casca .cx-contagem tbody th[scope="row"] { font-weight: 400; }
 .casca .cx-contagem thead th, .casca .cx-contagem__grupo th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--cor-texto-suave); font-weight: 600; }
-.casca .cx-contagem tfoot th, .casca .cx-contagem tfoot td { border-bottom: 0; padding-top: var(--espaco-2); }
-.casca .cx-contagem__campo { width: 5.5rem; min-height: var(--alvo-controle); }
+.casca .cx-contagem__grupo th { padding-top: var(--espaco-3); }
+.casca .cx-contagem tfoot th, .casca .cx-contagem tfoot td { border-bottom: 0; padding-top: var(--espaco-3); font-size: 0.9375rem; }
+.casca .cx-contagem__campo { width: 5.5rem; min-height: var(--alvo-controle); text-align: right; }
 .casca .cx-resumo { display: flex; flex-wrap: wrap; gap: var(--espaco-4) var(--espaco-6); margin: 0; }
 .casca .cx-resumo dt { font-size: 0.75rem; color: var(--cor-texto-suave); }
 .casca .cx-resumo dd { margin: 0; font-size: 0.9375rem; }
 .casca .cx-lista { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--espaco-2); }
 .casca .cx-lista label { display: flex; gap: var(--espaco-2); align-items: center; min-height: var(--alvo-controle); }
-.casca .cx-autoriza { border: 1px solid var(--cor-linha); border-radius: 12px; padding: var(--espaco-3); margin: var(--espaco-3) 0; }
+.casca .cx-autoriza { border: 1px solid var(--cor-linha); border-radius: 12px; padding: var(--espaco-3); margin: var(--espaco-3) 0; display: grid; gap: var(--espaco-2); min-width: 0; }
 .casca .cx-autoriza legend { font-size: 0.8125rem; color: var(--cor-texto-suave); padding: 0 var(--espaco-1); }
-.casca .cx-conta { width: 100%; border-collapse: collapse; font-size: 0.875rem; margin-bottom: var(--espaco-3); }
+.casca .cx-conta { width: 100%; border-collapse: collapse; font-size: 0.875rem; margin-bottom: var(--espaco-3); font-variant-numeric: tabular-nums; }
 .casca .cx-conta td, .casca .cx-conta th { padding: 6px var(--espaco-1); border-bottom: 1px solid var(--cor-linha); text-align: left; font-weight: normal; }
 .casca .cx-conta td:last-child { text-align: right; white-space: nowrap; }
 .casca .cx-conta tfoot th { color: var(--cor-texto-suave); }
@@ -33,4 +36,143 @@
 }
 .cx-bloqueio > form {
   width: min(420px, 100%);
+  display: grid;
+  gap: var(--espaco-3);
+  padding: var(--espaco-5);
+  background: var(--cor-cartao);
+  border-radius: var(--raio-cartao, 16px);
+  box-shadow: var(--sombra-cartao, var(--sombra));
+}
+.cx-bloqueio > form > * { margin: 0; }
+.cx-bloqueio .cadastros__botoes .erp-botao { width: 100%; justify-content: center; min-height: var(--alvo-toque); }
+
+/* ==========================================================================================
+ * Layout novo do aplicativo do caixa e do motoboy (decisão 0042, parte 12a). Menu simples do aplicativo de função
+ * (decisão 0012); a identidade é a da parte 1: um laranja só por área, situações com a palavra, gaveta à direita (no
+ * celular, folha de baixo), carregando, vazio e erro com "Tentar de novo". Só variáveis do tema.
+ * ========================================================================================== */
+.cx-tela { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-4); min-width: 0; }
+.cx-tela > * { margin: 0; min-width: 0; }
+.cx-nota { margin: 0; color: var(--cor-texto-suave); font-size: 0.8125rem; }
+.cx-tela .ajuda__todos { margin: 0; }
+
+/* Os botões do alto do caixa aberto (Suprimento, Sangria e o forte, Fechar o caixa). */
+.cx-acoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.casca .cx-acoes .erp-botao { display: inline-flex; align-items: center; justify-content: center; gap: var(--espaco-2); }
+
+/* ---------- Caixa fechado: os 3 passos à esquerda e o resumo fixo à direita ---------- */
+.cx-abrir { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); gap: var(--espaco-4); align-items: start; min-width: 0; }
+.cx-abrir__passos { display: grid; gap: var(--espaco-3); min-width: 0; }
+.cx-abrir__passos > * { margin: 0; min-width: 0; }
+.casca .cx-passo { display: grid; gap: var(--espaco-3); }
+.casca .cx-passo > * { margin: 0; }
+.casca .cx-passo .cx-contagem { margin: 0; }
+.casca .casca__conteudo .cx-passo__titulo { display: flex; align-items: center; gap: var(--espaco-2); margin: 0; font-size: 1rem; }
+.cx-passo__numero {
+  display: inline-grid; place-items: center; flex: none; width: 1.75rem; height: 1.75rem; border-radius: 50%;
+  background: var(--menu-ativo-fundo); color: var(--menu-ativo-texto); font-size: 0.8125rem; font-weight: var(--peso-forte);
+}
+.casca .cx-escolhas .balcao-chip { min-height: var(--alvo-controle); }
+.casca .cx-lista--conferir { gap: 0; }
+.casca .cx-lista--conferir li + li { border-top: 1px solid var(--cor-linha); }
+.casca .cx-lista--conferir label { min-height: var(--alvo-toque); cursor: pointer; }
+.casca .cx-lista--conferir input { width: 1.25rem; height: 1.25rem; flex: none; accent-color: var(--cor-texto); }
+.cx-lado {
+  position: sticky; top: var(--espaco-4); display: grid; gap: var(--espaco-3); min-width: 0; padding: var(--espaco-4);
+  background: var(--cor-cartao); border-radius: var(--raio-cartao, 16px); box-shadow: var(--sombra-cartao, var(--sombra));
+}
+.cx-lado > * { margin: 0; min-width: 0; }
+.casca .casca__conteudo .cx-lado__titulo { margin: 0; font-size: 1rem; }
+.cx-resumo-abrir { display: grid; gap: 0; margin: 0; }
+.cx-resumo-abrir > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-1) var(--espaco-3); padding: var(--espaco-2) 0; border-top: 1px solid var(--cor-linha); }
+.cx-resumo-abrir > div:first-child { border-top: 0; }
+.cx-resumo-abrir dt { font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.cx-resumo-abrir dd { margin: 0; font-weight: var(--peso-forte); text-align: right; }
+.cx-resumo-abrir__valor { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.casca .cx-lado__botao { width: 100%; justify-content: center; min-height: var(--alvo-toque); }
+
+/* ---------- Caixa aberto: selos, números do turno e a lista das sangrias e suprimentos ---------- */
+.cx-aberto { display: grid; gap: var(--espaco-3); min-width: 0; }
+.cx-aberto__cabeca { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
+.casca .casca__conteudo .cx-aberto__cabeca h2 { margin: 0 var(--espaco-1) 0 0; font-size: 1rem; }
+.cx-secao { display: grid; gap: var(--espaco-2); min-width: 0; }
+.casca .casca__conteudo .cx-secao__titulo { display: inline-flex; align-items: center; gap: var(--espaco-2); margin: 0; font-size: 1rem; }
+.cx-secao .lp-cartoes { padding-bottom: 0; }
+.cx-cartao__linha { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--espaco-1) var(--espaco-3); font-size: 0.9375rem; }
+.cx-cartao__linha > strong { overflow-wrap: anywhere; }
+
+/* ---------- Receber: lista padrão e a conta na gaveta ---------- */
+.cx-receber .lp-cartoes { padding-bottom: 0; }
+.cx-conta-nome { overflow-wrap: anywhere; }
+.cx-cartao__falta { color: var(--cor-texto); font-size: 0.875rem; }
+.casca .cx-receber .lp-tabela td[data-coluna="acao"] .erp-botao { min-width: 6.5rem; justify-content: center; }
+
+.casca dialog.janela.cx-gaveta { width: min(32rem, 100vw); }
+.casca dialog.janela.cx-gaveta--larga, .casca dialog.janela.cx-gaveta--conta { width: min(36rem, 100vw); }
+.cx-gaveta__olho { font-size: 0.8125rem; font-weight: 400; color: var(--cor-texto-suave); }
+.cx-gaveta__titulo { font-size: 1.25rem; overflow-wrap: anywhere; }
+.cx-gaveta__apoio { font-size: 0.8125rem; font-weight: 400; color: var(--cor-texto-suave); }
+.cx-gaveta__heroi { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); }
+.cx-gaveta .janela__titulo-visivel { gap: 4px; }
+.cx-gaveta .janela__corpo > .erp-aviso, .cx-gaveta .janela__corpo .hor-form > * { margin: 0; }
+.cx-gaveta .hor-form { display: grid; gap: var(--espaco-3); }
+/* O rodapé da conta recebe o botão forte de cada passo; sem botão (conta paga), some. */
+.cx-rodape { display: contents; }
+.janela__rodape:has(> .cx-rodape:empty) { display: none; }
+.casca .cx-conta tbody td:first-child { padding-right: var(--espaco-3); }
+.casca .cx-conta tfoot tr:first-child th, .casca .cx-conta tfoot tr:first-child td { padding-top: var(--espaco-2); }
+.casca .cx-conta .cx-conta__falta th, .casca .cx-conta .cx-conta__falta td { border-bottom: 0; padding-top: var(--espaco-2); color: var(--cor-texto); font-size: 1.125rem; font-weight: var(--peso-forte); }
+.cx-parte { display: grid; gap: var(--espaco-2); padding-top: var(--espaco-3); border-top: 1px solid var(--cor-linha); min-width: 0; }
+.cx-parte > * { margin: 0; }
+.casca .casca__conteudo .cx-parte h3, .cx-gaveta .cx-parte h3 { margin: 0; font-size: 0.9375rem; }
+.cx-mais-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
+.cx-mais-acoes > p { flex: 1 1 100%; margin: 0; }
+.casca .cx-formas { gap: var(--espaco-1); }
+.casca .cx-formas .balcao-chip { min-height: var(--alvo-controle); }
+.casca .cx-troco {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--espaco-3); padding: var(--espaco-3);
+  border-radius: var(--raio-pequeno, 10px); background: var(--cor-superficie); font-variant-numeric: tabular-nums;
+}
+.casca .cx-troco strong { font-size: 1.375rem; }
+
+/* ---------- Conta do funcionário ---------- */
+.cx-funcionario { max-width: 52rem; }
+.casca .cx-busca-func { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--espaco-3); }
+.casca .cx-busca-func > * { margin: 0; min-width: 0; }
+.casca .cx-busca-func .cadastros__botoes { margin: 0; padding-bottom: 2px; }
+.casca .cx-conta-func { display: grid; gap: var(--espaco-3); }
+.casca .cx-conta-func > * { margin: 0; }
+.cx-conta-func__cabeca { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); }
+.casca .casca__conteudo .cx-conta-func__cabeca h2 { margin: 0; font-size: 1.0625rem; }
+.casca .cx-quitacoes { display: grid; gap: var(--espaco-2); }
+.casca .casca__conteudo .cx-quitacoes h2 { display: inline-flex; align-items: center; gap: var(--espaco-2); margin: 0; }
+
+/* ---------- Telas que ainda não existem (Motoboys, Minhas entregas) ---------- */
+.casca .cx-em-construcao { display: grid; gap: var(--espaco-2); justify-items: start; padding: var(--espaco-5); border-radius: var(--raio-cartao, 16px); }
+.casca .cx-em-construcao > p { margin: 0; }
+
+/* ---------- Tablet estreito: o resumo desce para depois dos passos ---------- */
+@media (max-width: 60rem) {
+  .cx-abrir { grid-template-columns: minmax(0, 1fr); }
+  .cx-lado { position: static; }
+}
+
+/* ---------- Celular ---------- */
+@media (max-width: 40rem) {
+  /* Os botões do caixa aberto ficam à vista (a lista padrão esconde os do topo): dois em cima, o forte embaixo. */
+  .cx-topo .cx-acoes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .casca .cx-topo .cx-acoes .erp-botao { min-height: var(--alvo-toque); }
+  .casca .cx-topo .cx-acoes .erp-botao:last-child { grid-column: 1 / -1; }
+  .cx-turno .pn-numeros { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cx-lado { padding: var(--espaco-3); }
+  .casca .cx-contagem { max-width: none; }
+  .casca .cx-contagem__campo { width: 100%; min-width: 4.5rem; min-height: var(--alvo-toque); }
+  .casca .cx-busca-func { grid-template-columns: minmax(0, 1fr); }
+  .casca .cx-busca-func .erp-botao { width: 100%; justify-content: center; min-height: var(--alvo-toque); }
+  .casca .cx-formas .balcao-chip, .casca .cx-escolhas .balcao-chip, .casca .cx-mais-acoes .erp-botao { min-height: var(--alvo-toque); }
+  .casca .cx-mais-acoes .erp-botao { flex: 1 1 0; justify-content: center; }
+  /* Como em Fechamentos: a busca ocupa a linha toda e o botão do cartão, a largura do cartão. */
+  .cx-tela .lp-barra { justify-content: stretch; }
+  .cx-tela .lp-busca input { flex: 1; width: auto; }
+  .casca .cx-receber .lp-cartao-item__depois .erp-botao { flex: 1 1 100%; justify-content: center; min-height: var(--alvo-toque); }
 }

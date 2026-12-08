@@ -4,9 +4,15 @@
  * A conta de um pedido no caixa (E17 parte 2; decisão 0038): itens, desconto, serviço, pagamentos e o
  * formulário de receber. Pagamento misto: cada pagamento abate o que falta; o que quita marca Pago.
  * Desconto, cortesia e estorno pedem o usuário e a senha do supervisor ou do gerente.
+ *
+ * Layout novo (decisão 0042, parte 12a): a conta abre na gaveta da lista padrão (no celular, folha de baixo), com o
+ * nome e o selo no alto ("Paga" ou "Falta pagar"), a conta em linhas e o "Falta pagar" em destaque. O botão forte de
+ * cada passo (Receber, Dividir, Aplicar, Estornar, Marcar Pago) fica no rodapé fixo, sempre à vista; Desconto e Dividir
+ * ficam no corpo, como botões claros. A ajuda dos campos fica no "?" (recolhida). Só layout: os mesmos envios.
  */
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Aviso, Botao } from "@erp/interface";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import {
   BANDEIRAS,
   FORMAS_DA_MAQUININHA,
@@ -20,12 +26,49 @@ import {
 } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
-import { BotaoExemplos, Campo, Selecao } from "../../Campo";
+import { AjudaRecolhida, Campo, Selecao } from "../../Campo";
 import { JanelaModal } from "../../cadastros/JanelaModal";
 import { chamarComRepeticao, novaChave } from "../../atendimento/acoes-do-pedido";
 import { PedirAoGerente } from "../PedirAoGerente";
 
 const emTexto = (c: number) => reais(c).replace("R$ ", "");
+
+/**
+ * Trava contra clique duplo: enquanto um envio espera a resposta, outro não sai (a trava por ref vale já no segundo
+ * clique, antes de a tela redesenhar; o `ocupado` desabilita o botão). O servidor continua conferindo tudo.
+ */
+function usarEnvioUnico() {
+  const trava = useRef(false);
+  const [ocupado, setOcupado] = useState(false);
+  const enviar = useCallback(async (fazer: () => Promise<void>) => {
+    if (trava.current) return;
+    trava.current = true;
+    setOcupado(true);
+    try {
+      await fazer();
+    } finally {
+      trava.current = false;
+      setOcupado(false);
+    }
+  }, []);
+  return { ocupado, enviar };
+}
+
+/** O rodapé fixo da gaveta: cada passo põe ali o próprio botão forte (e o erro), fora do formulário (`form=`). */
+const ContextoDoRodape = createContext<HTMLElement | null>(null);
+function NoRodape({ erro, children }: { erro?: string; children: ReactNode }) {
+  const alvo = useContext(ContextoDoRodape);
+  if (!alvo) return null;
+  return createPortal(
+    <>
+      <div className="lp-gaveta-erro" aria-live="polite">
+        {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+      </div>
+      {children}
+    </>,
+    alvo,
+  );
+}
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number; aoFechar: () => void; aoPago: (texto: string) => void }) {
@@ -55,162 +98,200 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
     setAviso(texto);
   }
 
+  const [rodape, setRodape] = useState<HTMLDivElement | null>(null);
   return (
-    <JanelaModal titulo={conta ? `Conta: ${conta.rotulo}` : "Conta"} sujo={false} aoMexer={() => undefined} aoFechar={aoFechar} data-testid="janela-conta">
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      {aviso && <Aviso tipo="sucesso">{aviso}</Aviso>}
-      {!conta && !erro && <p>Carregando...</p>}
-      {conta && (
+    <JanelaModal
+      titulo={conta ? `Conta: ${conta.rotulo}` : "Conta"}
+      className="lp-gaveta cx-gaveta cx-gaveta--conta"
+      tituloVisivel={
         <>
-          <table className="cx-conta" data-testid="itens-da-conta">
-            <caption className="ajuda__so-leitor">Itens da conta</caption>
-            <tbody>
-              {conta.linhas.map((l) => (
-                <tr key={l.itemId}>
-                  <td>
-                    {l.quantidade}x {l.produto}
-                    {l.cliente ? <small> ({l.cliente})</small> : null}
-                  </td>
-                  <td>{reais(l.totalCentavos)}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <th scope="row">Itens</th>
-                <td>{reais(conta.itensCentavos)}</td>
-              </tr>
-              {conta.desconto && (
-                <tr>
-                  <th scope="row">
-                    {conta.desconto.tipo === "cortesia"
-                      ? "Cortesia"
-                      : conta.desconto.tipo === "funcionario"
-                        ? `Desconto de funcionário (${conta.desconto.porcento}%)`
-                        : conta.desconto.tipo === "porcento"
-                          ? `Desconto de ${conta.desconto.porcento}%`
-                          : "Desconto"}
-                    <small> ({conta.desconto.motivo}; autorizou {conta.desconto.autorizadoPor})</small>
-                  </th>
-                  <td>− {reais(conta.desconto.centavos)}</td>
-                </tr>
-              )}
-              {conta.servicoPorcento > 0 && (
-                <tr>
-                  <th scope="row">Serviço ({conta.servicoPorcento}%)</th>
-                  <td>{reais(conta.servicoCentavos)}</td>
-                </tr>
-              )}
-              <tr>
-                <th scope="row">Total</th>
-                <td data-testid="total-da-conta">
-                  <strong>{reais(conta.totalCentavos)}</strong>
-                </td>
-              </tr>
-              {conta.pagoCentavos > 0 && (
-                <tr>
-                  <th scope="row">Já pago</th>
-                  <td>{reais(conta.pagoCentavos)}</td>
-                </tr>
-              )}
-              <tr>
-                <th scope="row">Falta pagar</th>
-                <td data-testid="falta-pagar">
-                  <strong>{reais(conta.saldoCentavos)}</strong>
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-          {conta.naoEnviados > 0 && (
-            <Aviso tipo="atencao">
-              {conta.naoEnviados === 1 ? "Há 1 item marcado que não foi para a cozinha" : `Há ${conta.naoEnviados} itens marcados que não foram para a cozinha`}: não entra na conta. Para
-              fechar, o atendente envia ou tira.
+          <span className="cx-gaveta__olho">Conta</span>
+          <span className="cx-gaveta__heroi">
+            <span className="cx-gaveta__titulo">{conta ? conta.rotulo : "Carregando..."}</span>
+            {conta && (conta.quitada ? <SeloDeSituacao situacao="ok">Paga</SeloDeSituacao> : <SeloDeSituacao situacao="atencao">Falta pagar</SeloDeSituacao>)}
+          </span>
+        </>
+      }
+      rodape={<div ref={setRodape} className="cx-rodape" />}
+      sujo={false}
+      aoMexer={() => undefined}
+      aoFechar={aoFechar}
+      data-testid="janela-conta"
+    >
+      <ContextoDoRodape.Provider value={rodape}>
+        <AjudaRecolhida>
+          {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+          {aviso && (
+            <Aviso tipo="sucesso">
+              <span role="status">{aviso}</span>
             </Aviso>
           )}
-          {conta.pagadores.length > 1 && (
-            <section aria-labelledby="cx-quem">
-              <h3 id="cx-quem">Quem paga</h3>
-              {conta.divisaoParaRevisar && <Aviso tipo="atencao">Um item mudou depois da divisão: confira e divida de novo.</Aviso>}
-              {conta.pagoSemDonoCentavos > 0 && (
+          {!conta && !erro && (
+            <div className="lp-estado lp-estado--carregando" aria-busy="true">
+              <p>Carregando a conta...</p>
+              <span className="lp-esqueleto" aria-hidden="true" />
+              <span className="lp-esqueleto" aria-hidden="true" />
+            </div>
+          )}
+          {conta && (
+            <>
+              <table className="cx-conta" data-testid="itens-da-conta">
+                <caption className="ajuda__so-leitor">Itens da conta</caption>
+                <tbody>
+                  {conta.linhas.map((l) => (
+                    <tr key={l.itemId}>
+                      <td>
+                        {l.quantidade}x {l.produto}
+                        {l.cliente ? <small> ({l.cliente})</small> : null}
+                      </td>
+                      <td>{reais(l.totalCentavos)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th scope="row">Itens</th>
+                    <td>{reais(conta.itensCentavos)}</td>
+                  </tr>
+                  {conta.desconto && (
+                    <tr>
+                      <th scope="row">
+                        {conta.desconto.tipo === "cortesia"
+                          ? "Cortesia"
+                          : conta.desconto.tipo === "funcionario"
+                            ? `Desconto de funcionário (${conta.desconto.porcento}%)`
+                            : conta.desconto.tipo === "porcento"
+                              ? `Desconto de ${conta.desconto.porcento}%`
+                              : "Desconto"}
+                        <small> ({conta.desconto.motivo}; autorizou {conta.desconto.autorizadoPor})</small>
+                      </th>
+                      <td>− {reais(conta.desconto.centavos)}</td>
+                    </tr>
+                  )}
+                  {conta.servicoPorcento > 0 && (
+                    <tr>
+                      <th scope="row">Serviço ({conta.servicoPorcento}%)</th>
+                      <td>{reais(conta.servicoCentavos)}</td>
+                    </tr>
+                  )}
+                  <tr>
+                    <th scope="row">Total</th>
+                    <td data-testid="total-da-conta">
+                      <strong>{reais(conta.totalCentavos)}</strong>
+                    </td>
+                  </tr>
+                  {conta.pagoCentavos > 0 && (
+                    <tr>
+                      <th scope="row">Já pago</th>
+                      <td>{reais(conta.pagoCentavos)}</td>
+                    </tr>
+                  )}
+                  <tr className="cx-conta__falta">
+                    <th scope="row">Falta pagar</th>
+                    <td data-testid="falta-pagar">
+                      <strong>{reais(conta.saldoCentavos)}</strong>
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+              {conta.naoEnviados > 0 && (
                 <Aviso tipo="atencao">
-                  {reais(conta.pagoSemDonoCentavos)} foram pagos sem dizer de quem: a mesa deve {reais(conta.saldoCentavos)} no total. Ajuste a divisão para quem pagou.
+                  {conta.naoEnviados === 1 ? "Há 1 item marcado que não foi para a cozinha" : `Há ${conta.naoEnviados} itens marcados que não foram para a cozinha`}: não entra na conta. Para
+                  fechar, o atendente envia ou tira.
                 </Aviso>
               )}
-              <ul className="hor-cats" data-testid="quem-paga">
-                {conta.pagadores.map((p) => (
-                  <li key={p.pagador} className="hor-cats__item">
-                    <div className="hor-cat">
-                      <span className="hor-cat__nome">
-                        <strong>{p.pagador}</strong>: {reais(p.totalCentavos)}
-                      </span>
-                      <span className="hor-cat__descricao">
-                        {p.pagoCentavos > 0 ? `Pagou ${reais(p.pagoCentavos)}. ` : ""}
-                        {p.saldoCentavos > 0 ? `Falta ${reais(p.saldoCentavos)}.` : "Parte paga."}
-                      </span>
-                      {!conta.quitada && p.saldoCentavos > 0 && (
-                        <span className="hor-cat__acoes">
-                          <Botao variante="secundario" aria-label={`Receber de ${p.pagador}`} onClick={() => (setModo("receber"), setPagador(p.pagador))}>
-                            Receber
-                          </Botao>
-                        </span>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
+              {conta.pagadores.length > 1 && (
+                <section className="cx-parte" aria-labelledby="cx-quem">
+                  <h3 id="cx-quem">Quem paga</h3>
+                  {conta.divisaoParaRevisar && <Aviso tipo="atencao">Um item mudou depois da divisão: confira e divida de novo.</Aviso>}
+                  {conta.pagoSemDonoCentavos > 0 && (
+                    <Aviso tipo="atencao">
+                      {reais(conta.pagoSemDonoCentavos)} foram pagos sem dizer de quem: a mesa deve {reais(conta.saldoCentavos)} no total. Ajuste a divisão para quem pagou.
+                    </Aviso>
+                  )}
+                  <ul className="hor-cats" data-testid="quem-paga">
+                    {conta.pagadores.map((p) => (
+                      <li key={p.pagador} className="hor-cats__item">
+                        <div className="hor-cat">
+                          <span className="hor-cat__nome">
+                            <strong>{p.pagador}</strong>: {reais(p.totalCentavos)}
+                          </span>
+                          <span className="hor-cat__descricao">
+                            {p.pagoCentavos > 0 ? `Pagou ${reais(p.pagoCentavos)}. ` : ""}
+                            {p.saldoCentavos > 0 ? `Falta ${reais(p.saldoCentavos)}.` : "Parte paga."}
+                          </span>
+                          {!conta.quitada && p.saldoCentavos > 0 && (
+                            <span className="hor-cat__acoes">
+                              <Botao variante="secundario" aria-label={`Receber de ${p.pagador}`} onClick={() => (setModo("receber"), setPagador(p.pagador))}>
+                                Receber
+                              </Botao>
+                            </span>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {conta.pagamentos.length > 0 && (
+                <section className="cx-parte" aria-labelledby="cx-pagos">
+                  <h3 id="cx-pagos">Pagamentos</h3>
+                  <ul className="hor-cats" data-testid="pagamentos">
+                    {conta.pagamentos.map((p) => (
+                      <li key={p.id} className="hor-cats__item">
+                        <div className={p.estorno ? "hor-cat hor-cat--inativa" : "hor-cat"}>
+                          <span className="hor-cat__nome">
+                            {NOME_DA_FORMA[p.forma]}
+                            {p.bandeira ? ` ${p.bandeira}` : ""}: {reais(p.valorCentavos)}
+                            {p.trocoCentavos > 0 ? `, troco ${reais(p.trocoCentavos)}` : ""}
+                            {p.estorno && (
+                              <>
+                                {" "}
+                                <SeloDeSituacao situacao="inativo">Estornado</SeloDeSituacao>
+                              </>
+                            )}
+                          </span>
+                          <span className="hor-cat__descricao">
+                            {hora(p.em)}, {p.por}
+                            {p.comprovante ? `, comprovante ${p.comprovante}` : ""}
+                            {p.estorno ? `. Estornado às ${hora(p.estorno.em)} (${p.estorno.motivo}; autorizou ${p.estorno.autorizadoPor})` : ""}
+                          </span>
+                          {!p.estorno && !conta.fechado && (
+                            <span className="hor-cat__acoes">
+                              <Botao variante="secundario" aria-label={`Estornar ${NOME_DA_FORMA[p.forma]} de ${reais(p.valorCentavos)}`} onClick={() => setModo({ estorno: p })}>
+                                Estornar
+                              </Botao>
+                            </span>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {typeof modo === "object" ? (
+                <FormularioDeEstorno pagamento={modo.estorno} aoMudar={depois} aoVoltar={() => setModo("receber")} />
+              ) : conta.quitada ? (
+                <Aviso tipo="sucesso">{conta.fechado ? "Conta paga e pedido fechado." : "Conta paga. O pedido fecha sozinho quando tudo for entregue."}</Aviso>
+              ) : modo === "receber" ? (
+                <FormularioDeReceber
+                  key={pagador ?? ""}
+                  conta={conta}
+                  pagador={pagador}
+                  aoMudar={(c, t) => (setPagador(null), depois(c, t))}
+                  aoDesconto={() => setModo("desconto")}
+                  aoDividir={() => setModo("dividir")}
+                  aoTirarPagador={() => setPagador(null)}
+                />
+              ) : modo === "dividir" ? (
+                <FormularioDeDividir conta={conta} aoMudar={depois} aoVoltar={() => setModo("receber")} />
+              ) : (
+                <FormularioDeDesconto conta={conta} aoMudar={depois} aoVoltar={() => setModo("receber")} />
+              )}
+            </>
           )}
-          {conta.pagamentos.length > 0 && (
-            <section aria-labelledby="cx-pagos">
-              <h3 id="cx-pagos">Pagamentos</h3>
-              <ul className="hor-cats" data-testid="pagamentos">
-                {conta.pagamentos.map((p) => (
-                  <li key={p.id} className="hor-cats__item">
-                    <div className={p.estorno ? "hor-cat hor-cat--inativa" : "hor-cat"}>
-                      <span className="hor-cat__nome">
-                        {NOME_DA_FORMA[p.forma]}
-                        {p.bandeira ? ` ${p.bandeira}` : ""}: {reais(p.valorCentavos)}
-                        {p.trocoCentavos > 0 ? `, troco ${reais(p.trocoCentavos)}` : ""}
-                      </span>
-                      <span className="hor-cat__descricao">
-                        {hora(p.em)}, {p.por}
-                        {p.comprovante ? `, comprovante ${p.comprovante}` : ""}
-                        {p.estorno ? `. Estornado às ${hora(p.estorno.em)} (${p.estorno.motivo}; autorizou ${p.estorno.autorizadoPor})` : ""}
-                      </span>
-                      {!p.estorno && !conta.fechado && (
-                        <span className="hor-cat__acoes">
-                          <Botao variante="secundario" aria-label={`Estornar ${NOME_DA_FORMA[p.forma]} de ${reais(p.valorCentavos)}`} onClick={() => setModo({ estorno: p })}>
-                            Estornar
-                          </Botao>
-                        </span>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {typeof modo === "object" ? (
-            <FormularioDeEstorno pagamento={modo.estorno} aoMudar={depois} aoVoltar={() => setModo("receber")} />
-          ) : conta.quitada ? (
-            <Aviso tipo="sucesso">{conta.fechado ? "Conta paga e pedido fechado." : "Conta paga. O pedido fecha sozinho quando tudo for entregue."}</Aviso>
-          ) : modo === "receber" ? (
-            <FormularioDeReceber
-              key={pagador ?? ""}
-              conta={conta}
-              pagador={pagador}
-              aoMudar={(c, t) => (setPagador(null), depois(c, t))}
-              aoDesconto={() => setModo("desconto")}
-              aoDividir={() => setModo("dividir")}
-              aoTirarPagador={() => setPagador(null)}
-            />
-          ) : modo === "dividir" ? (
-            <FormularioDeDividir conta={conta} aoMudar={depois} aoVoltar={() => setModo("receber")} />
-          ) : (
-            <FormularioDeDesconto conta={conta} aoMudar={depois} aoVoltar={() => setModo("receber")} />
-          )}
-        </>
-      )}
+        </AjudaRecolhida>
+      </ContextoDoRodape.Provider>
     </JanelaModal>
   );
 }
@@ -241,6 +322,7 @@ function FormularioDeReceber({
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   const [chave, setChave] = useState(() => novaChave("caixa-receber"));
+  const idDoForm = useId();
   const maquininha = FORMAS_DA_MAQUININHA.includes(forma);
   const v = centavosDoTexto(valor);
   const rec = centavosDoTexto(recebido);
@@ -275,16 +357,18 @@ function FormularioDeReceber({
     aoMudar(r.dados, `${NOME_DA_FORMA[forma]} de ${reais(v)} recebido${troco ? `. Troco: ${reais(troco)}` : ""}.`);
   }
 
-  async function quitarZerada() {
-    setErro("");
-    const r = await chamar<ContaNoCaixa>("/api/caixa/quitar", "POST", { pedidoId: conta.pedidoId });
-    if (!r.ok || !r.dados) return setErro(r.mensagem);
-    aoMudar(r.dados, "Conta fechada sem valor.");
-  }
+  const zerada = usarEnvioUnico();
+  const quitarZerada = () =>
+    zerada.enviar(async () => {
+      setErro("");
+      const r = await chamar<ContaNoCaixa>("/api/caixa/quitar", "POST", { pedidoId: conta.pedidoId });
+      if (!r.ok || !r.dados) return setErro(r.mensagem);
+      aoMudar(r.dados, "Conta fechada sem valor.");
+    });
 
   if (conta.divisao && !pagador && conta.saldoCentavos > 0)
     return (
-      <div className="cadastros__botoes" data-testid="escolha-quem-paga">
+      <div className="cx-mais-acoes" data-testid="escolha-quem-paga">
         <p className="hor-secao__intro">A conta está dividida: toque em Receber ao lado de quem vai pagar.</p>
         <Botao variante="secundario" onClick={aoDesconto}>
           Desconto ou cortesia
@@ -297,25 +381,35 @@ function FormularioDeReceber({
 
   if (conta.linhas.length > 0 && conta.saldoCentavos === 0)
     return (
-      <div className="cadastros__botoes">
-        {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-        <Botao onClick={() => void quitarZerada()}>Marcar Pago (conta zerada)</Botao>
+      <div className="cx-mais-acoes">
         <Botao variante="secundario" onClick={aoDesconto}>
           Desconto ou cortesia
         </Botao>
+        <NoRodape erro={erro}>
+          <Botao onClick={() => void quitarZerada()} disabled={zerada.ocupado} data-testid="marcar-pago-zerada">
+            {zerada.ocupado ? "Marcando..." : "Marcar Pago (conta zerada)"}
+          </Botao>
+        </NoRodape>
       </div>
     );
 
   return (
-    <form className="hor-form" onSubmit={(e) => void receber(e)} data-testid="receber">
+    <form id={idDoForm} className="hor-form cx-parte" onSubmit={(e) => void receber(e)} data-testid="receber">
+      <div className="cx-mais-acoes">
+        <Botao variante="secundario" onClick={aoDesconto}>
+          Desconto ou cortesia
+        </Botao>
+        <Botao variante="secundario" onClick={aoDividir} data-testid="dividir">
+          Dividir a conta
+        </Botao>
+      </div>
       <h3>{pagador ? `Receber de ${pagador}` : "Receber"}</h3>
       {pagador && (
         <button type="button" className="np-item__link" onClick={aoTirarPagador}>
           Receber da mesa toda
         </button>
       )}
-      <BotaoExemplos />
-      <div className="balcao-chips" role="group" aria-label="Forma de pagamento">
+      <div className="balcao-chips cx-formas" role="group" aria-label="Forma de pagamento">
         {FORMAS_DE_PAGAMENTO.map((f) => (
           <button key={f} type="button" className="balcao-chip" aria-pressed={forma === f} onClick={() => setForma(f)}>
             {NOME_DA_FORMA[f]}
@@ -346,7 +440,7 @@ function FormularioDeReceber({
       )}
       {troco !== null && (
         <p className="cx-troco" data-testid="troco">
-          Troco: <strong>{reais(troco)}</strong>
+          <span>Troco:</span> <strong>{reais(troco)}</strong>
         </p>
       )}
       {maquininha && (
@@ -379,18 +473,11 @@ function FormularioDeReceber({
           <Campo rotulo="Senha do funcionário" explicacao="A senha não fica guardada neste aparelho." exemplo="A senha de entrar no sistema." type="password" autoComplete="off" required value={funcSenha} onChange={(e) => setFuncSenha(e.target.value)} data-testid="senha-funcionario" />
         </fieldset>
       )}
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      <div className="cadastros__botoes">
-        <Botao type="submit" disabled={gravando} data-testid="confirmar-receber">
+      <NoRodape erro={erro}>
+        <Botao type="submit" form={idDoForm} disabled={gravando} data-testid="confirmar-receber">
           {gravando ? "Recebendo..." : "Receber"}
         </Botao>
-        <Botao variante="secundario" onClick={aoDesconto}>
-          Desconto ou cortesia
-        </Botao>
-        <Botao variante="secundario" onClick={aoDividir} data-testid="dividir">
-          Dividir a conta
-        </Botao>
-      </div>
+      </NoRodape>
     </form>
   );
 }
@@ -410,6 +497,7 @@ function FormularioDeDividir({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaixa
   );
   const [erro, setErro] = useState("");
   const [chave, setChave] = useState(() => novaChave("caixa-dividir"));
+  const idDoForm = useId();
 
   /** As regras como estão na tela (para a prévia; incompletas ficam de fora). */
   function regrasDaTela(): { itemId: number | null; modo: "iguais"; pagadores: string[]; pesos: null }[] {
@@ -445,7 +533,7 @@ function FormularioDeDividir({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaixa
   }
 
   return (
-    <form className="hor-form" onSubmit={(e) => void dividir(e)} data-testid="formulario-dividir">
+    <form id={idDoForm} className="hor-form cx-parte" onSubmit={(e) => void dividir(e)} data-testid="formulario-dividir">
       <h3>Dividir a conta</h3>
       <p className="hor-secao__intro">Os centavos que sobram vão um de cada vez para os primeiros da lista. Quem já pagou não fica com parte menor.</p>
       <div className="balcao-chips" role="group" aria-label="Como dividir">
@@ -512,15 +600,14 @@ function FormularioDeDividir({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaixa
         </table>
       )}
       <Previa conta={conta} regras={regrasDaTela()} />
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      <div className="cadastros__botoes">
-        <Botao type="submit" data-testid="confirmar-dividir">
-          Dividir
-        </Botao>
+      <NoRodape erro={erro}>
         <Botao variante="secundario" onClick={aoVoltar}>
           Voltar
         </Botao>
-      </div>
+        <Botao type="submit" form={idDoForm} data-testid="confirmar-dividir">
+          Dividir
+        </Botao>
+      </NoRodape>
     </form>
   );
 }
@@ -564,6 +651,8 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
   const [chave, setChave] = useState(() => novaChave("caixa-desconto"));
+  const idDoForm = useId();
+  const envio = usarEnvioUnico();
 
   /** O que o desconto leva (o mesmo que o pedido pelo celular leva): erro em texto se faltar algo. */
   function extraDoDesconto(): Record<string, unknown> | string {
@@ -592,7 +681,8 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
     await enviar({ login, senha });
   }
 
-  async function enviar(autorizacao: { login: string; senha: string } | { autorizacaoId: number }) {
+  const enviar = (autorizacao: { login: string; senha: string } | { autorizacaoId: number }) => envio.enviar(() => enviarDesconto(autorizacao));
+  async function enviarDesconto(autorizacao: { login: string; senha: string } | { autorizacaoId: number }) {
     setErro("");
     const extra = extraDoDesconto();
     if (typeof extra === "string") return setErro(extra);
@@ -607,7 +697,7 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
   }
 
   return (
-    <form className="hor-form" onSubmit={(e) => void aplicar(e)} data-testid="desconto">
+    <form id={idDoForm} className="hor-form cx-parte" onSubmit={(e) => void aplicar(e)} data-testid="desconto">
       <h3>Desconto ou cortesia</h3>
       <p className="hor-secao__intro">Um por conta: o novo substitui o anterior.</p>
       <div className="balcao-chips" role="group" aria-label="Tipo de desconto">
@@ -669,13 +759,14 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
           <Autorizacao login={login} senha={senha} setLogin={setLogin} setSenha={setSenha} />
         </>
       )}
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      <div className="cadastros__botoes">
-        <Botao type="submit">Aplicar</Botao>
+      <NoRodape erro={erro}>
         <Botao variante="secundario" onClick={aoVoltar}>
           Voltar
         </Botao>
-      </div>
+        <Botao type="submit" form={idDoForm} disabled={envio.ocupado} data-testid="aplicar-desconto">
+          {envio.ocupado ? "Aplicando..." : "Aplicar"}
+        </Botao>
+      </NoRodape>
     </form>
   );
 }
@@ -685,6 +776,8 @@ function FormularioDeEstorno({ pagamento, aoMudar, aoVoltar }: { pagamento: Paga
   const [login, setLogin] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState("");
+  const idDoForm = useId();
+  const envio = usarEnvioUnico();
 
   async function estornar(e: FormEvent) {
     e.preventDefault();
@@ -692,16 +785,17 @@ function FormularioDeEstorno({ pagamento, aoMudar, aoVoltar }: { pagamento: Paga
     await enviar({ login, senha });
   }
 
-  async function enviar(autorizacao: { login: string; senha: string } | { autorizacaoId: number }) {
-    setErro("");
-    const r = await chamar<ContaNoCaixa>("/api/caixa/estorno", "POST", { pagamentoId: pagamento.id, motivo, autorizacao });
-    setSenha("");
-    if (!r.ok || !r.dados) return setErro(r.mensagem);
-    aoMudar(r.dados, `${NOME_DA_FORMA[pagamento.forma]} de ${reais(pagamento.valorCentavos)} estornado.`);
-  }
+  const enviar = (autorizacao: { login: string; senha: string } | { autorizacaoId: number }) =>
+    envio.enviar(async () => {
+      setErro("");
+      const r = await chamar<ContaNoCaixa>("/api/caixa/estorno", "POST", { pagamentoId: pagamento.id, motivo, autorizacao });
+      setSenha("");
+      if (!r.ok || !r.dados) return setErro(r.mensagem);
+      aoMudar(r.dados, `${NOME_DA_FORMA[pagamento.forma]} de ${reais(pagamento.valorCentavos)} estornado.`);
+    });
 
   return (
-    <form className="hor-form" onSubmit={(e) => void estornar(e)} data-testid="estorno">
+    <form id={idDoForm} className="hor-form cx-parte" onSubmit={(e) => void estornar(e)} data-testid="estorno">
       <h3>
         Estornar {NOME_DA_FORMA[pagamento.forma]} de {reais(pagamento.valorCentavos)}
       </h3>
@@ -720,13 +814,14 @@ function FormularioDeEstorno({ pagamento, aoMudar, aoVoltar }: { pagamento: Paga
       />
       <PedirAoGerente contexto={{ operacao: "estorno", pagamentoId: pagamento.id }} falta={motivo.trim().length < 3 ? "Escreva o motivo antes de pedir." : undefined} aoAprovar={(id) => void enviar({ autorizacaoId: id })} />
       <Autorizacao login={login} senha={senha} setLogin={setLogin} setSenha={setSenha} />
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      <div className="cadastros__botoes">
-        <Botao type="submit">Estornar</Botao>
+      <NoRodape erro={erro}>
         <Botao variante="secundario" onClick={aoVoltar}>
           Voltar
         </Botao>
-      </div>
+        <Botao type="submit" form={idDoForm} disabled={envio.ocupado} data-testid="confirmar-estorno">
+          {envio.ocupado ? "Estornando..." : "Estornar"}
+        </Botao>
+      </NoRodape>
     </form>
   );
 }

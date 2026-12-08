@@ -91,6 +91,11 @@ leitura mais a gaveta do formulário de criar (`comunicados/Comunicados.tsx`); g
 página fora de `cadastros/` que usa a gaveta importa `cadastros/ingredientes.css` (o estilo da janela) e `cadastros-lista.css`.
 Minha conta é o modelo Configurações sem o menu de seções: o `Bloco` de `configuracoes/contexto.tsx` dentro de um `cfg-cartao`
 (`minha-conta/page.tsx`).
+Parte 12a (aplicativos de função do caixa e do motoboy): o **menu simples** continua (trilho e barra de baixo), mas a tela segue a
+identidade nova com as mesmas peças. Tela de operação rápida: os botões do topo **à vista também no celular** (a `lp-topo__acoes`
+some no celular; use uma barra própria, ex.: `.cx-acoes`), passos numerados com o **resumo fixo e o forte** à direita (Início do
+turno), lista padrão com a primeira linha urgente como o único forte (Receber) e a gaveta com o **forte de cada passo no rodapé**
+(um portal para o rodapé, com `form=` no botão: `caixa/receber/JanelaDaConta.tsx`). Estilo em `caixa/caixa.css` (prefixo `cx-`).
 
 | Peça | Para quê | Principais props |
 |---|---|---|
