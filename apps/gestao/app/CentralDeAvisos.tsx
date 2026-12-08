@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Aviso } from "@erp/interface";
+import { createPortal } from "react-dom";
+import { Aviso, Botao } from "@erp/interface";
 import { Campo } from "./Campo";
 import { chamar } from "./chamar";
+import { LUGAR_DO_AVISO_DO_TURNO } from "./lugares-da-casca";
 
 /** Um aviso da caixa da pessoa (GET /api/avisos), como o servidor devolve. */
 export type AvisoDaCaixa = {
@@ -99,6 +101,10 @@ export function CentralDeAvisos() {
   const parou = useRef(false);
   const audio = useRef<AudioContext | null>(null);
   const atual = usePathname();
+  // O aviso do fim do turno vai para o começo do conteúdo (o lugar fica na Casca), não para o topo: no topo ele
+  // esticava a fileira de ícones e a página passava da tela no celular (conferência final da decisão 0042).
+  const [lugarDoAvisoDoTurno, setLugarDoAvisoDoTurno] = useState<HTMLElement | null>(null);
+  useEffect(() => setLugarDoAvisoDoTurno(document.getElementById(LUGAR_DO_AVISO_DO_TURNO)), [atual]);
 
   const consultar = useCallback(async () => {
     if (parou.current) return;
@@ -185,37 +191,40 @@ export function CentralDeAvisos() {
   const rotulo = novos > 0 ? `Alertas: ${novos} ${novos === 1 ? "alerta novo" : "alertas novos"}` : "Alertas: nenhum alerta novo";
   return (
     <div className="avisos">
-      {turno?.turnoAcabou && (
-        <Aviso tipo="atencao" data-testid="turno-acabou">
-          {turno.noTurno && turno.recebeAte
-            ? `Seu turno acabou. Você ainda recebe avisos até ${hora(turno.recebeAte)} para passar o turno; depois, saia para a próxima pessoa entrar.`
-            : "Você está fora do seu turno: os avisos do turno não chegam mais para você. Saia para a próxima pessoa entrar."}
-          {turno.podeContinuar && turno.turnoAtual && (
-            <form
-              className="avisos__continuar"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void continuar();
-              }}
-            >
-              <Campo
-                rotulo="Precisa ficar? Digite sua senha"
-                explicacao="Só quem precisa continuar depois do fim do turno digita a própria senha. Serve para confirmar que é você."
-                exemplo="A mesma senha que você usa para entrar no sistema."
-                type="password"
-                autoComplete="current-password"
-                value={senha}
-                onChange={(e) => setSenha(e.target.value)}
-                required
-              />
-              <button type="submit" className="avisos__ativar">
-                Continuo no {turno.turnoAtual.nome}
-              </button>
-              {erro && <span role="alert">{erro}</span>}
-            </form>
-          )}
-        </Aviso>
-      )}
+      {turno?.turnoAcabou &&
+        lugarDoAvisoDoTurno &&
+        createPortal(
+          <Aviso tipo="atencao" data-testid="turno-acabou">
+            {turno.noTurno && turno.recebeAte
+              ? `Seu turno acabou. Você ainda recebe avisos até ${hora(turno.recebeAte)} para passar o turno; depois, saia para a próxima pessoa entrar.`
+              : "Você está fora do seu turno: os avisos do turno não chegam mais para você. Saia para a próxima pessoa entrar."}
+            {turno.podeContinuar && turno.turnoAtual && (
+              <form
+                className="avisos__continuar"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void continuar();
+                }}
+              >
+                <Campo
+                  rotulo="Precisa ficar? Digite sua senha"
+                  explicacao="Só quem precisa continuar depois do fim do turno digita a própria senha. Serve para confirmar que é você."
+                  exemplo="A mesma senha que você usa para entrar no sistema."
+                  type="password"
+                  autoComplete="current-password"
+                  value={senha}
+                  onChange={(e) => setSenha(e.target.value)}
+                  required
+                />
+                <Botao type="submit" variante="secundario">
+                  Continuo no {turno.turnoAtual.nome}
+                </Botao>
+                {erro && <span role="alert">{erro}</span>}
+              </form>
+            )}
+          </Aviso>,
+          lugarDoAvisoDoTurno,
+        )}
       {/* O sino abre a central de alertas (decisão 0042, parte 3). */}
       <Link href="/avisos" className="avisos__sino" aria-label={rotulo} aria-current={atual === "/avisos" ? "page" : undefined} data-testid="sino">
         <span aria-hidden="true">Alertas</span>

@@ -409,8 +409,12 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 .comunicados__opcao { display: flex; align-items: center; gap: var(--espaco-3); min-height: var(--alvo-toque); }
 .comunicados__opcao input { width: 1.5rem; height: 1.5rem; flex: 0 0 auto; }
 
-.avisos__continuar { display: flex; flex-direction: column; gap: var(--espaco-2); margin-top: var(--espaco-2); }
+.avisos__continuar { display: flex; flex-direction: column; align-items: flex-start; gap: var(--espaco-2); margin-top: var(--espaco-2); min-width: 0; max-width: 28rem; }
+.avisos__continuar > * { max-width: 100%; }
 .avisos__continuar input { width: 100%; max-width: 100%; }
+/* O lugar do aviso do fim do turno, no começo do conteúdo: vazio não ocupa espaço. */
+.casca__aviso-do-turno:empty { display: none; }
+.casca__aviso-do-turno { margin-bottom: var(--espaco-4); min-width: 0; }
 
 /* ---------- Cadastros (ingredientes e fornecedores) ---------- */
 .cadastros__filtros { display: grid; gap: var(--espaco-3); grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); align-items: end; }

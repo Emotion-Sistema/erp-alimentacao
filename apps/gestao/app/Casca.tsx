@@ -19,6 +19,7 @@ import {
   type Ator,
 } from "@erp/dominio";
 import { CentralDeAvisos } from "./CentralDeAvisos";
+import { LUGAR_DO_AVISO_DO_TURNO } from "./lugares-da-casca";
 import { BuscaGeral } from "./BuscaGeral";
 import { Retiradas } from "./Retiradas";
 import { BotaoSair } from "./BotaoSair";
@@ -221,6 +222,8 @@ export async function Casca({
           />
         )}
         <main className="casca__conteudo">
+          {/* O aviso "Seu turno acabou" (CentralDeAvisos) aparece aqui, no começo do conteúdo. */}
+          <div id={LUGAR_DO_AVISO_DO_TURNO} className="casca__aviso-do-turno" />
           {permitido ? (
             children
           ) : (
