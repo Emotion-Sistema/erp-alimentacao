@@ -59,6 +59,14 @@ export const DIAS_PERTO_DO_VENCIMENTO_DO_POTE = 7;
 /** O recebimento pode ser lançado até 7 dias depois de chegar (hipótese H5 da decisão 0045); mais antigo é engano. */
 export const DIAS_DO_RECEBIMENTO_ATRASADO = 7;
 
+/** Teto da validade de um pote (hipótese H5 da decisão 0045): até 2 anos à frente; mais que isso é engano de data. */
+export const DIAS_MAXIMOS_DA_VALIDADE = 730;
+
+/** Data AAAA-MM-DD somada de `dias` (sem fuso: conta só com o dia). */
+export function somarDiasAoDia(iso: string, dias: number): string {
+  return new Date(Date.parse(`${iso}T12:00:00Z`) + dias * 86_400_000).toISOString().slice(0, 10);
+}
+
 export const SITUACOES_DO_SABOR = ["saudavel", "repor", "emergencia", "esgotado"] as const;
 export type SituacaoDoSabor = (typeof SITUACOES_DO_SABOR)[number];
 const GRAVIDADE: Readonly<Record<SituacaoDoSabor, number>> = { saudavel: 0, repor: 1, emergencia: 2, esgotado: 3 };

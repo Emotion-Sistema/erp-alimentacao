@@ -138,7 +138,15 @@ test.describe("computador (1280)", () => {
     await contar.getByTestId("gravar-contagem").click();
     await expect(contar.getByTestId("erro-da-contagem")).toContainText(`Os potes de "${MORANGO}" mudaram enquanto você contava`);
     await expect(item.getByTestId("no-sistema")).toHaveText("No sistema: 3 potes");
-    await expect(item.getByLabel(`Contados de ${MORANGO}`)).toHaveValue("4");
+    // O número digitado era de antes: some, junto com a justificativa e a validade, e a gaveta pede para contar de novo.
+    await expect(item.getByTestId("recontar")).toContainText("Conte de novo");
+    await expect(item.getByLabel(`Contados de ${MORANGO}`)).toHaveValue("");
+    await expect(item.getByLabel(`Justificativa de ${MORANGO}`)).toHaveCount(0);
+    await item.getByLabel(`Contados de ${MORANGO}`).fill("4");
+    await expect(item.getByTestId("recontar")).toHaveCount(0);
+    await expect(item.getByLabel(`Justificativa de ${MORANGO}`)).toHaveValue("");
+    await item.getByLabel(`Justificativa de ${MORANGO}`).fill("Pote achado atrás da caixa.");
+    await item.getByLabel(`Validade dos potes a mais de ${MORANGO}`).fill(somar(hoje(), 45));
     await contar.getByTestId("gravar-contagem").click();
     await expect(page.getByTestId("mensagem-dos-potes")).toHaveText("Contagem gravada: 1 sabor com diferença, já ajustado.");
     await expect(m.getByTestId("guardado")).toHaveText("4 potes");

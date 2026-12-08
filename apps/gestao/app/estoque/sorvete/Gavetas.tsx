@@ -9,17 +9,18 @@
  */
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
-import { DIAS_DO_RECEBIMENTO_ATRASADO, MOTIVOS_DE_PERDA_DO_POTE, NOME_DA_SOBRA, NOME_DO_MOTIVO_DO_POTE, NOME_DO_MOVIMENTO_DO_POTE, SOBRAS, type MovimentoDoSabor, type PainelDosPotes, type SaborNoPainel } from "@erp/dominio/potes";
+import { DIAS_DO_RECEBIMENTO_ATRASADO, DIAS_MAXIMOS_DA_VALIDADE, MOTIVOS_DE_PERDA_DO_POTE, NOME_DA_SOBRA, NOME_DO_MOTIVO_DO_POTE, NOME_DO_MOVIMENTO_DO_POTE, SOBRAS, type MovimentoDoSabor, type PainelDosPotes, type SaborNoPainel } from "@erp/dominio/potes";
 import { AjudaRecolhida, AreaDeTexto, Campo, Marcador, Selecao } from "../../Campo";
 import { chamar } from "../../chamar";
 import { JanelaModal } from "../../cadastros/JanelaModal";
 import { formatarDataHora } from "../../formatar";
 import { AbasDaGaveta, PainelDaAba } from "../../lista-padrao";
-import { somarDias } from "../comum";
+import { hojeNaLoja, somarDias } from "../comum";
 import { useEnvio } from "../envio";
 import { TP } from "./textos";
 
 type AoGravar = (mensagem: string) => void;
+const hojeMais = (dias: number) => somarDias(hojeNaLoja(), dias);
 const inteiroOuNulo = (t: string) => (t.trim() === "" ? null : Number(t));
 const ehInteiro = (t: string) => /^\d{1,3}$/.test(t.trim());
 
@@ -407,7 +408,7 @@ export function GavetaDeReceber({ sabores, hoje, aoFechar, aoGravar }: { sabores
                 <Campo rotulo={TP.quantidade} explicacao={TP.quantidadeExplicacao} exemplo={TP.quantidadeExemplo} inputMode="numeric" value={l.quantidade} onChange={(e) => mudar(l.chave, { quantidade: e.target.value })} />
               </div>
               <div className="pts-form__linha">
-                <Campo rotulo={TP.validade} explicacao={TP.validadeExplicacao} exemplo={TP.validadeExemplo} type="date" min={hoje} value={l.validade} onChange={(e) => mudar(l.chave, { validade: e.target.value })} />
+                <Campo rotulo={TP.validade} explicacao={TP.validadeExplicacao} exemplo={TP.validadeExemplo} type="date" min={hoje} max={somarDias(hoje, DIAS_MAXIMOS_DA_VALIDADE)} value={l.validade} onChange={(e) => mudar(l.chave, { validade: e.target.value })} />
                 <Campo rotulo={TP.lote} explicacao={TP.loteExplicacao} exemplo={TP.loteExemplo} maxLength={40} value={l.lote} onChange={(e) => mudar(l.chave, { lote: e.target.value })} />
               </div>
               {linhas.length > 1 && (
@@ -446,6 +447,7 @@ export function GavetaDeContar({ sabores: iniciais, aoFechar, aoGravar }: { sabo
   const [contados, setContados] = useState<Record<number, string>>({});
   const [justificativas, setJustificativas] = useState<Record<number, string>>({});
   const [validades, setValidades] = useState<Record<number, string>>({});
+  const [recontar, setRecontar] = useState<Set<number>>(new Set());
   const envio = useEnvio();
   // O sistema espera TODOS os potes fechados no freezer (também os vencidos: eles estão lá).
   const esperado = (s: SaborNoPainel) => s.guardado + s.vencidos;
@@ -473,9 +475,21 @@ export function GavetaDeContar({ sabores: iniciais, aoFechar, aoGravar }: { sabo
       aoFechar();
       return;
     }
-    // Recusou (ex.: o sabor mudou no meio): lê de novo o número do sistema; o que foi digitado fica.
+    // Recusou (ex.: o sabor mudou no meio): lê de novo o número do sistema. O sabor que mudou perde o contado, a
+    // justificativa e a validade (o número digitado era de antes e pode parecer que bate): a pessoa conta de novo. Os
+    // outros sabores ficam como foram digitados.
     const novo = await chamar<PainelDosPotes>("/api/estoque/sorvete");
-    if (novo.ok && novo.dados) setSabores(novo.dados.sabores.filter((s) => s.ativo));
+    if (!novo.ok || !novo.dados) return;
+    const agora = novo.dados.sabores.filter((s) => s.ativo);
+    const mudou = new Set(agora.filter((s) => sabores.find((x) => x.id === s.id)?.versao !== s.versao).map((s) => s.id));
+    if (mudou.size > 0) {
+      const sem = <T,>(m: Record<number, T>) => Object.fromEntries(Object.entries(m).filter(([k]) => !mudou.has(Number(k)))) as Record<number, T>;
+      setContados(sem);
+      setJustificativas(sem);
+      setValidades(sem);
+      setRecontar(mudou);
+    }
+    setSabores(agora);
   }
   return (
     <JanelaModal
@@ -520,8 +534,16 @@ export function GavetaDeContar({ sabores: iniciais, aoFechar, aoGravar }: { sabo
                   exemplo={TP.contadoExemplo}
                   inputMode="numeric"
                   value={contados[s.id] ?? ""}
-                  onChange={(e) => setContados((c) => ({ ...c, [s.id]: e.target.value }))}
+                  onChange={(e) => {
+                    setContados((c) => ({ ...c, [s.id]: e.target.value }));
+                    if (recontar.has(s.id)) setRecontar((r) => new Set([...r].filter((x) => x !== s.id)));
+                  }}
                 />
+                {recontar.has(s.id) && (
+                  <Aviso tipo="atencao" data-testid="recontar">
+                    {TP.recontar}
+                  </Aviso>
+                )}
                 {difere(s) && (
                   <AreaDeTexto
                     rotulo={TP.justificativa(s.nome)}
@@ -539,6 +561,7 @@ export function GavetaDeContar({ sabores: iniciais, aoFechar, aoGravar }: { sabo
                     explicacao={TP.validadeDaSobraExplicacao}
                     exemplo={TP.validadeExemplo}
                     type="date"
+                    max={hojeMais(DIAS_MAXIMOS_DA_VALIDADE)}
                     value={validades[s.id] ?? ""}
                     onChange={(e) => setValidades((v) => ({ ...v, [s.id]: e.target.value }))}
                   />

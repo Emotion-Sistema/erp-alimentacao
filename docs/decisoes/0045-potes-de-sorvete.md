@@ -1,7 +1,8 @@
 # 0045: potes de sorvete da 60 Sabores (E21 parte 2)
 
 - Data: 08/12/2026
-- Status: proposta. As hipóteses abaixo são reversíveis e esperam o "ok" do responsável.
+- Status: proposta. As hipóteses abaixo são reversíveis e esperam o "ok" do responsável, menos a H4 (contagem que
+  mostra o esperado), confirmada por ele em 08/12/2026.
 - Assunto da sessão: E21 parte 2, aba "Potes de sorvete" (RC-11)
 
 ## Contexto
@@ -34,7 +35,8 @@ Pix e a 0060 é da obra do financeiro, que roda ao mesmo tempo). Decisão: 0045.
    - **A contagem leva a versão de cada sabor que a pessoa viu ao começar** (o último movimento que mexeu nos potes
      dele ou o contou), como a contagem do estoque (decisão 0027). Se algo mudou nele depois (troca, recebimento,
      perda, outra contagem), o servidor recusa ("Os potes de X mudaram enquanto você contava... conte esse sabor de
-     novo"), nada é gravado e a gaveta mostra o número novo sem perder o que foi digitado. Assim uma troca no meio
+     novo"), nada é gravado e a gaveta mostra o número novo. No sabor que mudou, ela apaga o contado, a justificativa e
+     a validade digitados (eram de antes e podiam parecer que batem) e pede para contar de novo; os outros ficam. Assim uma troca no meio
      nunca apaga uma falta nem cria uma falsa. A virada do dia não muda a versão (a contagem conta também os vencidos).
    - Dois cadastros com o mesmo nome ao mesmo tempo: o índice único segura e a segunda pessoa recebe "Já existe o
      sabor X".
@@ -84,17 +86,19 @@ Pix e a 0060 é da obra do financeiro, que roda ao mesmo tempo). Decisão: 0045.
 - H2. **Um toque** troca com o pote antigo vazio ("Acabou"); para registrar sobra, "Com sobra" abre a gaveta. A sobra é
   em quartos de pote (vazio, 1/4, metade, 3/4), só registro: não volta ao estoque e o sistema não pesa.
 - H3. As linhas contam só os **potes guardados dentro da validade**; o pote aberto não conta (já está sendo vendido).
-- H4. Contagem rápida **não é cega**: a gaveta mostra quantos o sistema tem (o supervisor já vê o número na lista).
-  **Isto é diferente do estoque de ingredientes** (decisão 0027: contagem cega para quem não é da gestão) e é
-  **decisão do responsável** (a pergunta foi levada a ele); por ora fica como está. Ela conta todos os potes fechados
-  do freezer, também os vencidos.
+- H4. **Deixou de ser hipótese: confirmada pelo responsável em 08/12/2026.** A contagem rápida **não é cega**: a
+  gaveta mostra quantos o sistema tem (o supervisor já vê o número na lista). **Isto é diferente do estoque de
+  ingredientes** (decisão 0027: contagem cega para quem não é da gestão), por escolha do responsável. Ela conta todos
+  os potes fechados do freezer, também os vencidos.
   - Falta: saem os NÃO vencidos, o que vence primeiro antes (quem pegou sem registrar pegou o da frente). Vencido só
     sai por perda: se a contagem dá menos que os vencidos do sistema, recusa e pede a perda deles antes.
   - Sobra: pede a validade escrita no pote achado (uma por sabor; se forem várias, a mais próxima) e entra sem lote.
+    Validade já passada é aceita: o pote achado entra como vencido (não conta nas linhas e pede a perda).
     Escolhido por ser o mais simples e coerente: todo pote tem validade (o banco exige), a troca segue a ordem da
     validade e os avisos de validade valem também para ele.
 - H5. Validade obrigatória no recebimento; data do recebimento de até 7 dias atrás até hoje (o recebimento esquecido
-  num fim de semana; mais antigo é engano de data); pote vencido não entra.
+  num fim de semana; mais antigo é engano de data); pote vencido não entra. Validade com teto de 2 anos à frente
+  (730 dias), no recebimento e no pote a mais da contagem: mais que isso é engano de digitação.
 - H6. "Perto do vencimento" = de hoje até 7 dias (no estoque de ingredientes são 2; sorvete dura meses).
 - H7. Inativar o sabor só sem pote guardado nem em uso. Sabor inativo não é avaliado nem entra no pedido.
 - H8. Quem opera a aba é o supervisor e a gerência (`estoque.salao`); o pedido à franquia é de quem compra
@@ -142,7 +146,8 @@ Pix e a 0060 é da obra do financeiro, que roda ao mesmo tempo). Decisão: 0045.
   ao supervisor e ao gerente e item na lista, trocas seguintes não repetem, recuperar rearma; sem reposição avisa o
   supervisor; começo calado; virada do dia pelo worker; avisos de validade um de cada tipo por pote (perto e depois
   vencido), também com duas execuções juntas; mesmo nome criado ao mesmo tempo (3 rodadas) = um sabor e "Já existe";
-  data do recebimento até 7 dias atrás; consumo por dia e semana em quartos; permissões (cozinheira, caixa, atendente,
+  data do recebimento até 7 dias atrás; validade até 2 anos à frente (recebimento e pote a mais) e pote a mais vencido
+  entrando como vencido; consumo por dia e semana em quartos; permissões (cozinheira, caixa, atendente,
   auxiliar, motoboy, financeiro e contador recusados em todas as funções, com auditoria; supervisor sem o pedido);
   histórico imutável. `conferirPotes` sem problema no fim.
 - Prova de mutação (12; cada uma derruba pelo menos um teste): sem conferir o pote em uso; sem a trava do sabor;
@@ -152,7 +157,8 @@ Pix e a 0060 é da obra do financeiro, que roda ao mesmo tempo). Decisão: 0045.
 - `apps/gestao/testes/matriz-api.teste.ts`: as 10 rotas novas, cada cargo × cada rota.
 - `apps/gestao/testes-tela/potes-de-sorvete.spec.ts`: o fluxo do supervisor (sabor novo, receber, abrir e trocar em um
   toque, troca sem guardado recusada, acabou com sobra, contagem com justificativa e validade do pote a mais,
-  contagem recusada porque chegou pote no meio, com o número novo na gaveta e o digitado guardado, perda, histórico,
+  contagem recusada porque chegou pote no meio, com o número novo na gaveta e o contado desse sabor apagado com o
+  pedido de contar de novo, perda, histórico,
   consumo), o pedido do gerente com a planilha, a cozinheira recusada, carregando, erro com "Tentar de novo" e vazio,
   celular com alvos de 48 px, e 390, 1280 e 1440 no claro e no escuro sem estouro. `cascas.spec.ts` e
   `menu-agrupado.spec.ts` passam pela tela nova sozinhos (catálogo).

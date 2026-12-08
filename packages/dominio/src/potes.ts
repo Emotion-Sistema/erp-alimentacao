@@ -25,6 +25,8 @@ import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { pode, type Cargo } from "./permissoes";
 import {
   DIAS_DO_RECEBIMENTO_ATRASADO,
+  DIAS_MAXIMOS_DA_VALIDADE,
+  somarDiasAoDia,
   DIAS_PERTO_DO_VENCIMENTO_DO_POTE,
   gravidadeDoSabor,
   MOTIVOS_DE_PERDA_DO_POTE,
@@ -444,12 +446,14 @@ export async function receberPotes(db: Banco, ator: Ator | null, dados: unknown)
     const recebidoEm = d.recebidoEm ?? hoje;
     if (recebidoEm > hoje) throw new ErroDeRegra("dados_invalidos", "A data do recebimento não pode ser depois de hoje.");
     // Hipótese (decisão 0045, H5): até 7 dias para trás (o recebimento esquecido no fim de semana); mais antigo é engano.
-    const limite = new Date(Date.parse(`${hoje}T12:00:00Z`) - DIAS_DO_RECEBIMENTO_ATRASADO * 86_400_000).toISOString().slice(0, 10);
+    const limite = somarDiasAoDia(hoje, -DIAS_DO_RECEBIMENTO_ATRASADO);
     if (recebidoEm < limite) throw new ErroDeRegra("dados_invalidos", `A data do recebimento pode ser de até ${DIAS_DO_RECEBIMENTO_ATRASADO} dias atrás. Confira a data.`);
     for (const i of d.itens) {
       const s = sabores.get(i.saborId)!;
       if (!s.ativo) throw new ErroDeRegra("conflito", `"${s.nome}" está inativo. Reative o sabor antes de receber.`);
       if (i.validade < hoje) throw new ErroDeRegra("dados_invalidos", `A validade de "${s.nome}" (${i.validade.split("-").reverse().join("/")}) já passou. Pote vencido não entra.`);
+      if (i.validade > somarDiasAoDia(hoje, DIAS_MAXIMOS_DA_VALIDADE))
+        throw new ErroDeRegra("dados_invalidos", `A validade de "${s.nome}" (${i.validade.split("-").reverse().join("/")}) passa de 2 anos. Confira a data.`);
     }
     const total = d.itens.reduce((n, i) => n + i.quantidade, 0);
     if (total > POTES_POR_LANCAMENTO * 10) throw new ErroDeRegra("dados_invalidos", "Potes demais num recebimento: divida em partes.");
@@ -676,6 +680,9 @@ export async function contarPotes(db: Banco, ator: Ator | null, dados: unknown):
       if (!s.ativo && item.contado > 0) throw new ErroDeRegra("conflito", `"${s.nome}" está inativo. Reative o sabor antes de contar potes dele.`);
       if (esperado !== item.contado && !item.justificativa) problemas.push(`Escreva a justificativa de "${s.nome}": o sistema tem ${esperado} e a contagem deu ${item.contado}`);
       if (item.contado > esperado && !item.validadeDaSobra) problemas.push(`Escreva a validade dos potes a mais de "${s.nome}"`);
+      // A validade do pote achado pode já ter passado (entra vencido, para a perda); mais de 2 anos à frente é engano.
+      if (item.contado > esperado && item.validadeDaSobra && item.validadeDaSobra > somarDiasAoDia(hoje, DIAS_MAXIMOS_DA_VALIDADE))
+        problemas.push(`A validade dos potes a mais de "${s.nome}" passa de 2 anos. Confira a data`);
       const vencidos = lista.filter((p) => p.vencido).length;
       if (item.contado < vencidos)
         problemas.push(`"${s.nome}" tem ${vencidos} ${vencidos === 1 ? "pote vencido" : "potes vencidos"} no sistema: registre a perda deles (motivo Venceu) antes de contar`);

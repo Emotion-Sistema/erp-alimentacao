@@ -155,6 +155,9 @@ describe("saldo por sabor (critério do RC-11)", () => {
     // Até 7 dias atrás (hipótese H5): o dia 8 é recusado.
     expect((await erroDe(receberPotes(db, supervisor, { chave: ch(), recebidoEm: mais(hoje, -8), itens: [{ saborId: a, quantidade: 1, validade: mais(hoje, 9) }] }))).message).toMatch(/até 7 dias atrás/);
     await receberPotes(db, supervisor, { chave: ch(), recebidoEm: mais(hoje, -7), itens: [{ saborId: a, quantidade: 1, validade: mais(hoje, 9) }] });
+    // Validade até 2 anos à frente (H5): 731 dias é recusado; 730 entra.
+    expect((await erroDe(receber(a, 1, mais(hoje, 731)))).message).toMatch(/passa de 2 anos/);
+    await receber(a, 1, mais(hoje, 730));
     const c = await novoSabor("Coco");
     await salvarSabor(db, supervisor, { id: c, ativo: false });
     expect((await erroDe(receber(c, 1))).message).toMatch(/inativo/);
@@ -282,6 +285,12 @@ describe("perda e contagem", () => {
       { sabor_id: b, esperado: 2, contado: 1, justificativa: "Pote derretido jogado fora sem registro." },
     ]);
     expect((await erroDe(contar([{ saborId: a, contado: 3 }, { saborId: a, contado: 3 }]))).message).toMatch(/uma vez só/);
+    // Pote a mais com validade de mais de 2 anos é recusado; já vencido entra como vencido (para a perda).
+    expect((await erroDe(contar([{ saborId: a, contado: 4, justificativa: "Achei um.", validadeDaSobra: mais(hoje, 731) }]))).message).toMatch(/passa de 2 anos/);
+    await contar([{ saborId: a, contado: 4, justificativa: "Achei um vencido no fundo.", validadeDaSobra: mais(hoje, -2) }]);
+    expect(await doSabor(a)).toMatchObject({ guardado: 3, vencidos: 1 });
+    await perderPotes(db, supervisor, { chave: ch(), saborId: a, lugar: "guardado", quantidade: 1, motivo: "venceu" });
+    expect(await doSabor(a)).toMatchObject({ guardado: 3, vencidos: 0 }); // a perda levou o vencido primeiro
     // Pote a mais pede a validade escrita nele.
     expect((await erroDe(contar([{ saborId: a, contado: 4, justificativa: "Achei um." }]))).message).toMatch(/Escreva a validade dos potes a mais de ".*Ameixa.*"/);
     // O banco também exige a justificativa.
