@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { entrar, nomesDoMenu, semEstouroDeLargura, sql } from "./ajudas";
+import { entrar, nomesDoMenu, SENHA, semEstouroDeLargura, sql } from "./ajudas";
 
 /**
  * Conferência final do layout novo (decisão 0042, seção "Conferência final"): o que a conferência achou e foi corrigido,
@@ -179,14 +179,55 @@ test.describe("Menus e recusa (conferência A e B)", () => {
     expect(await nomesDoMenu(page)).toContain("Receber");
   });
 
-  test("financeiro: o menu tem o Cofre e não tem Custos (a tela exige uma área do estoque)", async ({ page }) => {
+  test("financeiro: no aplicativo Estoque e compras, Compras de materiais sem Custos do estoque (a tela exige uma área)", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
+    await entrar(page, "financeiro");
+    // Custos do estoque é item do aplicativo Estoque e compras; para o financeiro, esse aplicativo só tem Compras de
+    // materiais. Sem o `exigeUmaDe` do item, Custos apareceria aqui (o financeiro tem custos.ver, mas nenhuma área).
+    await page.goto("/estoque/materiais");
+    await expect(page.getByTestId("tela-recusada")).toHaveCount(0);
+    await expect(page.getByTestId("nome-do-app")).toContainText("Estoque");
+    const menu = await nomesDoMenu(page);
+    expect(menu).toContain("Compras de materiais");
+    expect(menu.filter((n) => n.startsWith("Custos"))).toEqual([]);
+  });
+
+  test("financeiro: o Cofre no menu do aplicativo Financeiro, só para ver (nada de Recontar)", async ({ page, browser }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Um envelope no cofre: o caixa fictício abre o caixa, lança uma sangria com envelope (o supervisor autoriza) e fecha.
+    const numero = `CF${Date.now() % 1000000000}`;
+    const ctx = await browser.newContext();
+    const doCaixa = await ctx.newPage();
+    await entrar(doCaixa, "caixa");
+    const api = doCaixa.request;
+    const sit = await (await api.get("/api/caixa")).json();
+    if (!sit.sessao) {
+      const livre = sit.terminais.find((t: { ocupadoPor: string | null }) => !t.ocupadoPor).id;
+      const r = await api.post("/api/caixa/abrir", {
+        data: { terminalId: livre, fundo: { "5000": 2 }, checklist: sit.checklist, justificativa: "Teste da conferência", chave: `cf-abrir-${numero}` },
+      });
+      expect(r.ok(), await r.text()).toBe(true);
+    }
+    const s = await api.post("/api/caixa/movimento", {
+      data: { tipo: "sangria", valorCentavos: 4000, motivo: "Gaveta cheia, levado ao cofre", envelope: numero, autorizacao: { login: "supervisor", senha: SENHA }, chave: `cf-sangria-${numero}` },
+    });
+    expect(s.ok(), await s.text()).toBe(true);
+    const f = await api.post("/api/caixa/fechar", { data: { contado: {}, deixado: {}, chave: `cf-fechar-${numero}` } });
+    expect(f.ok(), await f.text()).toBe(true);
+    await ctx.close();
+
     await entrar(page, "financeiro");
     await page.goto("/cofre");
     await expect(page.getByTestId("tela-recusada")).toHaveCount(0);
-    const menu = await nomesDoMenu(page);
-    expect(menu).toContain("Cofre");
-    expect(menu.filter((n) => n.startsWith("Custos"))).toEqual([]);
+    expect(await nomesDoMenu(page)).toContain("Cofre");
+    await expect(page.locator(".hor-tela__intro").first()).not.toContainText("conte e registre");
+    const envelope = page.getByTestId(`envelope-${numero}`);
+    await expect(envelope).toBeVisible();
+    await expect(envelope.getByRole("button", { name: `Ver o envelope ${numero}` })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Recontar/ })).toHaveCount(0);
+    await envelope.getByRole("button", { name: `Ver o envelope ${numero}` }).click();
+    await expect(page.getByTestId("janela-recontar")).toHaveCount(0);
+    await expect(page.getByTestId("gravar-recontagem")).toHaveCount(0);
   });
 });
 

@@ -1635,16 +1635,20 @@ outras obras.
 
 **Grupo B**
 1. **(revisor)** O item **Custos do estoque** (antes "Custos da área"; o nome agora bate com o título da tela) do
-   aplicativo Financeiro só aparece para quem tem uma área do estoque
+   aplicativo **Estoque e compras** só aparece para quem tem uma área do estoque
    (`exigeUmaDe: ["estoque.cozinha", "estoque.salao"]`, o mesmo critério do servidor, `exigirAlgumaArea`); a regra do
-   servidor não mudou. Teste: o financeiro não vê o item (domínio e tela).
+   servidor não mudou. Para o financeiro, esse aplicativo fica só com Compras de materiais. Testes: domínio
+   (`aplicativos.teste.ts`: os itens do Estoque para o financeiro) e tela (`conferencia-final.spec.ts`: o financeiro em
+   Compras de materiais não vê Custos; sem o `exigeUmaDe` o teste falha, conferido).
 2. Gaveta com estilo em toda tela (`janela.css` global; antes faltava no Consumo dos funcionários e no Relatório de vendas).
    Consumo: carregando e erro com "Tentar de novo"; cartões do painel alinhados no alto ("Deve hoje", "Perdas").
 3. Fechamentos: "Caixas abertos agora" e "Resumo do dia" com erro e "Tentar de novo"; data do resumo do tamanho certo; a
    frase do topo segue a permissão (quem não confere não lê "esperam a sua conferência").
 4. **(revisor, hipótese reversível)** O aplicativo Financeiro ganhou o item **Cofre** (só ver: a ação `financeiro.ver`,
    que o servidor já aceitava pelo endereço); a frase do Cofre segue a permissão (quem não reconta não lê "conte e
-   registre"); exemplo da busca "Buscar (ex.: Caixa 1)".
+   registre"); exemplo da busca "Buscar (ex.: Caixa 1)". Recontar continua só de quem tem a ação (o servidor recusa o
+   financeiro, `caixa-fechamento.teste.ts`); teste de tela curto: o financeiro vê o Cofre no menu, o envelope abre só
+   para ver e não há "Recontar".
 5. Caixa: na gaveta "Fechar o caixa" o botão de sair é "Voltar" (`JanelaModal` com `textoDoFechar`); ícones sem repetir
    (Turno, Contas, Vendas, Faturamento e Consumo com ícones próprios).
 6. Receber: páginas de 50 como a lista padrão; espera longa em horas e dias ("há 34 dias", não "há 49687 min";
