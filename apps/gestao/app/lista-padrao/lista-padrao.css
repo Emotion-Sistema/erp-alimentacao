@@ -148,6 +148,8 @@ th[aria-sort="ascending"] .lp-tabela__seta, th[aria-sort="descending"] .lp-tabel
 /* ---------- Estados: carregando, erro e vazio ---------- */
 .lp-estado { display: grid; gap: var(--espaco-2); justify-items: start; }
 .lp-estado > p { margin: 0; }
+/* Vazio: o texto é centrado (hor-vazio); o botão do próximo passo também (antes ficava encostado à esquerda). */
+.lp-estado.hor-vazio { justify-items: center; }
 .lp-estado--carregando { padding: var(--espaco-3); background: var(--cor-cartao); border-radius: var(--raio-cartao, 16px); box-shadow: var(--sombra-cartao, var(--sombra-1)); justify-items: stretch; color: var(--cor-texto-suave); }
 .lp-esqueleto { display: block; height: 40px; border-radius: var(--raio-pequeno); background: linear-gradient(90deg, var(--cor-superficie), color-mix(in srgb, var(--cor-superficie) 40%, var(--cor-cartao)), var(--cor-superficie)); background-size: 200% 100%; animation: lp-brilho 1.4s linear infinite; }
 @keyframes lp-brilho { from { background-position: 100% 0; } to { background-position: -100% 0; } }

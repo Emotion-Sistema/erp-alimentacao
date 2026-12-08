@@ -58,7 +58,7 @@ export function CadastroRapido({ areas, unidades, aoGravar }: Props) {
 
   return (
     <div className="rapido">
-      <p className="cadastros__dica">Cadastre vários ingredientes de uma vez, sem digitar um por um. Para digitar um ingrediente só, use a aba Comum.</p>
+      {/* A frase de introdução é a da aba Rápido da gaveta (uma só; segunda conferência da decisão 0042). */}
       {erroCatalogo && <Aviso tipo="perigo">{erroCatalogo}</Aviso>}
       <div role="tablist" aria-label="Jeito de cadastrar" className="rapido__abas">
         {abas.map((a, n) => (

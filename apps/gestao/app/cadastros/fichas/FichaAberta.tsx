@@ -200,7 +200,14 @@ export function FichaAberta({ id, podeGerenciar, podeVerCusto }: { id: string; p
               <thead>
                 <tr>
                   <th scope="col">{F.colIngrediente}</th>
-                  <th scope="col">{F.colQuantidade}</th>
+                  {/* No celular o nome inteiro não cabe sem quebrar no meio da palavra: aparece "Qtd." e o inteiro fica para o
+                      leitor de tela (segunda conferência da decisão 0042). */}
+                  <th scope="col">
+                    <span className="fichas-tabela__inteiro">{F.colQuantidade}</span>
+                    <span className="fichas-tabela__curto" aria-hidden="true">
+                      {F.colQuantidadeCurto}
+                    </span>
+                  </th>
                   <th scope="col">{F.colMedida}</th>
                   {podeVerCusto && <th scope="col">{F.colCusto}</th>}
                 </tr>
@@ -218,7 +225,7 @@ export function FichaAberta({ id, podeGerenciar, podeVerCusto }: { id: string; p
                         </>
                       )}
                     </th>
-                    <td>{i.quantidade === null ? <SeloDeSituacao situacao="atencao">{F.semQuantidade}</SeloDeSituacao> : quantidadeAmigavel(i.quantidade, i.unidade)}</td>
+                    <td className={i.quantidade === null ? undefined : "fichas-tabela__qtd"}>{i.quantidade === null ? <SeloDeSituacao situacao="atencao">{F.semQuantidade}</SeloDeSituacao> : quantidadeAmigavel(i.quantidade, i.unidade)}</td>
                     <td>{i.medidaCaseira ?? ""}</td>
                     {podeVerCusto && <td data-testid="custo-do-item">{ficha.custoDosItens[k] === null || ficha.custoDosItens[k] === undefined ? F.semCustoItem : textoDoCusto(ficha.custoDosItens[k]!)}</td>}
                   </tr>
