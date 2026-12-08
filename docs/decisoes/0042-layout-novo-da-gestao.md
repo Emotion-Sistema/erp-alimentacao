@@ -1402,3 +1402,102 @@ celular, com os mesmos itens.
   exporta as mesmas senhas fictícias (`ERP_SENHA_SITE` e `ERP_SENHA_SITE_ORCAMENTO`). Um jeito fixo (ex.: no `CLAUDE.md` ou no
   próprio `papel-do-site.ts`) fica para decidir. Não é desta parte, mas apareceu aqui.
 
+
+## Conferência final (08/12/2026)
+Três revisores conferiram todas as telas no layout novo (grupos A, B e C; retratos e medidas na pasta da conferência). A
+correção foi feita na branch `fix/layout-conferencia`, **só layout e acabamento**: nenhuma rota, migração nem regra de
+negócio nova. As três exceções que mexem em dado ou em menu por permissão estão marcadas **(revisor)** abaixo. As quatro
+telas nunca convertidas (Histórico, linha do tempo do pedido, Autorizações e `/gestao`) e as telas do Estoque ficaram com
+outras obras.
+
+### O que foi corrigido
+**Grupo C**
+1. **Configurações › Loja e horários no layout novo** (bloqueante): a faixa "Vendendo agora", os dias da grade, as datas
+   especiais e as pausas viraram **linhas** com a linha fina (antes, cartões com filete laranja de 6 px dentro do cartão da
+   seção); as escolhas (Aberta, Igual à loja, Fechado…) são pílulas de 1 px com a escolhida em marrom suave. A mesma grade
+   serve a gaveta da categoria e o desconto do Clube. Teste: nenhuma borda de 2 px ou mais com cor e nenhum cartão dentro de
+   cartão (1440 claro e escuro, 390 escuro).
+2. **Tipos de produção** (bloqueante): o vão de ~115 px por tipo vinha de `grid-row: 1 / span 20` com `row-gap` na linha
+   `hor-cat` (peça comum). A linha usa só a coluna das ações e o espaço entre os textos é margem; as outras telas com
+   `hor-cat` (Categorias, Clube, quitações do caixa…) ficam iguais. Teste: cada linha com até 110 px (hoje 68).
+3. Configurações: toda seção que falha ao ler mostra o aviso com **"Tentar de novo"** (`ErroDaLeitura`); em Estações, o
+   "Carregando..." eterno junto do erro saiu.
+4. A coluna da esquerda e a rolagem até o bloco respeitam a altura do topo (`--altura-topo`).
+5. "Capacidade em cada turno" sem a tabela com sombra dentro do cartão; "Escolher a tela" do tamanho do texto; campos com
+   "R$", "%" e "min" dentro da caixa (`Campo` com `prefixo`/`sufixo`); ícone novo do terminal.
+6. Relatório de vendas: valor do detalhe com 22 px; no celular o nome do grupo aparece inteiro ou não aparece.
+7. Alterações: "Quem tirou e quando" separados; lista vazia sugere 30 ou 90 dias.
+8. Auditoria: o vazio diz o certo com e sem filtro e dá o próximo passo.
+9. Clube: selos não quebram ("Cancelada"); "Clube desligado" diz de quê; Prêmios e Campanhas no molde da lista padrão (sem
+   cartão dentro de cartão); "Desconto do app" no layout novo (sem bordas de 6 e de 2 px).
+10. Minha conta: topo "Minha conta"; cargos em pílula neutra, como em Funcionários.
+11. Funcionários: lista vazia com o próximo passo.
+12. Menu: nomes compridos quebram em duas linhas; "Arrumar o menu" e a barra de baixo usam o nome curto; o topo do celular
+    usa até duas linhas.
+13. **Busca Ctrl+K pelos nomes de antes:** as seis telas que viraram Configurações ("turnos", "estações", "preços no site",
+    "ajustes do caixa", "tipos de produção", "horários de venda"…), "cargos", "permissões" e "minha conta", **com a
+    permissão da tela de destino** (o supervisor não acha Turnos nem Ajustes do caixa; o caixa não acha Configurações nem
+    Cargos). Testes contra PostgreSQL em `busca-geral.teste.ts`.
+14. Tela recusada: o menu e a barra de baixo do aplicativo da própria pessoa e o topo **"Sem acesso"**.
+15. Fundo atrás da gaveta da lista padrão quase transparente (8%) também no escuro; a janela de pergunta segue com 45%.
+16. "?" da ajuda com 44 px no computador e 48 no celular.
+
+**Grupo A**
+1. Topo das páginas fora do menu: a página informa `titulo` e/ou `pai` à `Casca` (ficha aberta acende "Fichas técnicas",
+   Importar planilha, Minha conta, Alertas da cozinheira). O mecanismo é genérico; `/historico/[id]` fica com a obra das
+   telas faltantes.
+2. Hoje: os links dos blocos com alvo de 44/48 px. O **lançador** dos cargos com mais de um aplicativo passou ao visual novo
+   (um cartão com uma linha por aplicativo: ícone, nome e para que serve), com a mesma função.
+3. Alertas: carregando e erro com "Tentar de novo"; as contagens das abas só aparecem depois de ler.
+4. Busca da lista padrão na largura toda no celular (a causa era o `space-between` da barra); saíram os remendos de
+   Fechamentos e do Caixa (B11).
+5. Alvos de 44/48 px no ordenar, no nome que abre e no "?".
+6. **Gaveta de Embalagens** convertida para a gaveta padrão (também dentro do ingrediente): sem tipo pintado de laranja,
+   sem bordas de 2 px, sem faixa laranja; no celular, folha de baixo com alça.
+7. Ingredientes › Adicionar › Rápido: o "?" no lugar de "Ver exemplo", sem caixa dentro de caixa; o texto aponta o menu
+   atual (Cardápio › Embalagens).
+8. Produtos: vazio com o próximo passo. Fichas: busca "Buscar (ex.: …)".
+9. Ficha aberta só para ler no visual novo (pílulas neutras, selo de situação, sem filete grosso); "Tamanho da porção
+   (opcional)" alinhado aos outros campos.
+10. Importar: opções em pílula de 1 px (a mesma peça das outras telas), resultado em linhas dentro do cartão do passo 4,
+    introdução de uma frase.
+11. Cargo de aplicativo de função numa tela recusada no celular: a barra de baixo continua (junto com o C14).
+12. **(revisor)** `/api/fichas` não manda mais o limite do alerta de custo (`limiteCustoPb`) para quem não tem
+    `custos.ver` (vai nulo), como Produtos e a prévia já faziam. Teste contra PostgreSQL em `fichas.teste.ts`.
+13. Adicionais: cada item do grupo é uma linha (sem o cartão com faixa laranja), em Adicionais e em Produtos.
+
+**Grupo B**
+1. **(revisor)** O item **Custos** do aplicativo Financeiro só aparece para quem tem uma área do estoque
+   (`exigeUmaDe: ["estoque.cozinha", "estoque.salao"]`, o mesmo critério do servidor, `exigirAlgumaArea`); a regra do
+   servidor não mudou. Teste: o financeiro não vê o item (domínio e tela).
+2. Gaveta com estilo em toda tela (`janela.css` global; antes faltava no Consumo dos funcionários e no Relatório de vendas).
+   Consumo: carregando e erro com "Tentar de novo"; cartões do painel alinhados no alto ("Deve hoje", "Perdas").
+3. Fechamentos: "Caixas abertos agora" e "Resumo do dia" com erro e "Tentar de novo"; data do resumo do tamanho certo; a
+   frase do topo segue a permissão (quem não confere não lê "esperam a sua conferência").
+4. **(revisor, hipótese reversível)** O aplicativo Financeiro ganhou o item **Cofre** (só ver: a ação `financeiro.ver`,
+   que o servidor já aceitava pelo endereço); a frase do Cofre segue a permissão (quem não reconta não lê "conte e
+   registre"); exemplo da busca "Buscar (ex.: Caixa 1)".
+5. Caixa: na gaveta "Fechar o caixa" o botão de sair é "Voltar" (`JanelaModal` com `textoDoFechar`); ícones sem repetir
+   (Turno, Contas, Vendas, Faturamento e Consumo com ícones próprios).
+6. Receber: páginas de 50 como a lista padrão; espera longa em horas e dias ("há 34 dias", não "há 49687 min";
+   `textoDaEspera`, com teste); no celular o selo fica embaixo do nome e o valor nunca quebra ("Falta pagar R$ 97,20").
+7. Mapa de mesas (Caixa e Atendimento): sem a primeira leitura nenhuma mesa aparece "Livre": cinza com "Lendo..." ou "Sem
+   leitura", o resumo diz só quantas mesas há e os filtros por situação esperam a leitura (a 12a dava como resolvido, mas o
+   mapa ainda pintava tudo de livre).
+8. Conta do funcionário: "Quitações feitas neste caixa" com erro e "Tentar de novo" (antes sumia calada).
+9. Barra de baixo: o "Mais" mostra o nome curto da tela aberta; menu lateral sem nomes cortados (junto com o C12).
+10. e 11. Iguais ao C14/A11 e ao A4.
+
+Testes novos: `conferencia-final.spec.ts` (tela), `busca-geral.teste.ts` (sinônimos), `caixa-espera.teste.ts`,
+`aplicativos.teste.ts` e `fichas.teste.ts` (ajustados). Fotos antes e depois: `FOTOS_LAYOUT=<pasta> pnpm teste:tela
+fotos-conferencia.spec.ts` e `scripts/comparar-telas.ts`.
+
+### Pendências da conferência final (para o responsável decidir)
+- **O financeiro deve ver os custos do estoque?** Hoje o servidor exige uma área do estoque para os relatórios de custo; o
+  item saiu do menu do financeiro até a decisão. Se sim, muda a regra do servidor (permissão) e o item volta.
+- **Cofre no aplicativo Financeiro, só para ver:** hipótese reversível; se o financeiro não deve ver o cofre, tira-se o item
+  e a ação do servidor numa mudança de permissão.
+- **Receber no celular:** os cartões seguem em sequência, sem páginas, como em toda lista padrão. Com centenas de contas a
+  página fica longa; páginas (ou "ver mais") nos cartões seriam para todas as listas de uma vez.
+- **Mapa sem leitura:** a mesa abre a janela com "Abrir a mesa", que leva ao novo pedido daquela mesa (a página confere se já
+  há comanda). Se preferir, a mesa pode ficar sem toque até a leitura chegar.

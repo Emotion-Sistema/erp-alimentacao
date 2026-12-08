@@ -184,6 +184,33 @@ mudou = avisa e não grava**. O "o que mudou" vem de uma função do domínio (e
 do resumo vem do servidor (ex.: a prévia `POST /api/fichas/previa`, que não grava). No celular, a página vira cartões e o resumo
 vira uma faixa fixa embaixo com o botão.
 
+## Peças comuns acertadas na conferência final (decisão 0042, seção "Conferência final")
+- **Janela (gaveta) é global:** o estilo de `<dialog className="janela">` está em `apps/gestao/app/janela.css`, carregado no
+  layout raiz (antes só em `cadastros/ingredientes.css`, e a gaveta abria sem estilo nas telas que não importavam essa folha).
+  O fundo atrás da gaveta da lista padrão (`.lp-gaveta`) é quase transparente (8%, sem desfoque); a janela de pergunta
+  e as outras janelas seguem com o fundo de 45%.
+- **`JanelaModal`** aceita `textoDoFechar` (padrão "Fechar"). Use "Voltar" quando o botão forte também começa com "Fechar"
+  (ex.: a gaveta "Fechar o caixa").
+- **`Campo`** aceita `prefixo` e `sufixo` ("R$", "%", "min"): a unidade aparece dentro da caixa do campo.
+- **Topo de página fora do menu:** a página passa `titulo` (ex.: "Minha conta", "Importar planilha") e/ou `pai` (o
+  endereço do item do menu que fica aceso, ex.: a ficha aberta acende "Fichas técnicas") para a `Casca`. Nunca "Início"
+  numa tela que não é o Início.
+- **Tela recusada:** a casca mostra o menu e a barra de baixo do próprio aplicativo da pessoa e o topo "Sem acesso";
+  nunca o menu vazio de um aplicativo que ela não tem.
+- **Item de aplicativo condicionado:** em `aplicativos.ts`, `exigeUmaDe: [ações]` mostra o item só para quem tem ao
+  menos uma delas, além da `acao` do item (ex.: Custos exige uma área do estoque, como o servidor).
+- **Nomes no menu:** o nome comprido quebra em duas linhas (nunca "Consumo dos funcio…"); no "Arrumar o menu" e na barra
+  de baixo do celular vai o `curto` do catálogo.
+- **Erro de leitura com saída:** toda leitura que falha mostra o aviso e "Tentar de novo" (na lista, `EstadoDaLista`; nas
+  seções de Configurações, `ErroDaLeitura` de `configuracoes/contexto.tsx`). Contagem de aba só depois de ler.
+- **Escolhas em pílula** (Aberta, Igual à loja, Ingredientes/Produtos…): pílula de 1 px, a escolhida em marrom suave
+  (`--menu-ativo-*`), nunca laranja cheio nem borda de 2 px. Dias, canais, datas e pausas são **linhas** com a linha fina,
+  não cartões.
+- **Topo fixo e rolagem:** o topo publica a altura dele em `--altura-topo`; coluna grudada (`sticky`) e
+  `scroll-margin-top` usam essa variável para não passar por baixo dele.
+- **Alvos da lista padrão:** ordenar, nome que abre e o "?" da ajuda com 44 px no computador e 48 no celular (a área de
+  toque cresce com margem negativa, sem mudar o desenho).
+
 ## Situações (decisão 0042)
 Verde = ok, âmbar = atenção, vermelho = urgente, azul = informação, cinza = inativo. **Sempre com a palavra
 junto**, nunca só a cor: use `<SeloDeSituacao situacao="urgente">Falta R$ 20</SeloDeSituacao>`. Os selos
