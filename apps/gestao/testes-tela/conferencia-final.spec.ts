@@ -158,7 +158,7 @@ test.describe("Caixa (conferência B)", () => {
     await page.goto("/atendimento");
     await expect(page.getByTestId("mesas-erro")).toBeVisible();
     await expect(page.locator("button.mesa.mesa--livre")).toHaveCount(0);
-    await expect(page.locator("button.mesa.mesa--sem-leitura").first()).toContainText("Sem leitura");
+    await expect(page.locator("button.mesa.mesa--sem-leitura").first()).toContainText("Não lida");
     await expect(page.getByTestId("mesas-livres")).not.toContainText("livres");
     await expect(page.getByRole("button", { name: /^Livres/ })).toBeDisabled();
     falhar = false;

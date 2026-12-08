@@ -14,7 +14,7 @@
  * carregando (antes mostrava todas as mesas como livres); a leitura que falha mostra o aviso com "Tentar de novo".
  *
  * Conferência final (0042, grupo B): sem a primeira leitura (carregando ou falhou), nenhuma mesa aparece "Livre": cada uma
- * fica cinza com "Lendo..." (ou "Sem leitura"), o resumo diz só quantas mesas há (sem "11 livres de 11" em verde) e os
+ * fica cinza com "Lendo..." (ou "Não lida", curto para caber na mesa de 2 no celular), o resumo diz só quantas mesas há (sem "11 livres de 11" em verde) e os
  * filtros por situação esperam a leitura. Depois de lida, uma releitura que falha mantém o último mapa e mostra o aviso.
  */
 import Link from "next/link";
@@ -94,7 +94,7 @@ export function MapaDeMesas({
   const ocupacao = (m: Mesa) => ocupadas.find((o) => o.codigo === m.codigo);
   const situacaoDe = (m: Mesa): Situacao => (ocupacao(m) ? "ocupada" : "livre");
   // Sem a primeira leitura não se sabe a situação: a mesa fica cinza, sem "Livre" (a palavra diz se lê ou se falhou).
-  const semLeitura = erro ? "Sem leitura" : "Lendo...";
+  const semLeitura = erro ? "Não lida" : "Lendo...";
   const classeDe = (m: Mesa) => (lida ? `mesa--${situacaoDe(m)}` : "mesa--sem-leitura");
   const nomeDaSituacao = (m: Mesa) => (lida ? ROTULO[situacaoDe(m)] : semLeitura);
 

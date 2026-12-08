@@ -1482,8 +1482,8 @@ outras obras.
    (Turno, Contas, Vendas, Faturamento e Consumo com ícones próprios).
 6. Receber: páginas de 50 como a lista padrão; espera longa em horas e dias ("há 34 dias", não "há 49687 min";
    `textoDaEspera`, com teste); no celular o selo fica embaixo do nome e o valor nunca quebra ("Falta pagar R$ 97,20").
-7. Mapa de mesas (Caixa e Atendimento): sem a primeira leitura nenhuma mesa aparece "Livre": cinza com "Lendo..." ou "Sem
-   leitura", o resumo diz só quantas mesas há e os filtros por situação esperam a leitura (a 12a dava como resolvido, mas o
+7. Mapa de mesas (Caixa e Atendimento): sem a primeira leitura nenhuma mesa aparece "Livre": cinza com "Lendo..." ou "Não
+   lida", o resumo diz só quantas mesas há e os filtros por situação esperam a leitura (a 12a dava como resolvido, mas o
    mapa ainda pintava tudo de livre).
 8. Conta do funcionário: "Quitações feitas neste caixa" com erro e "Tentar de novo" (antes sumia calada).
 9. Barra de baixo: o "Mais" mostra o nome curto da tela aberta; menu lateral sem nomes cortados (junto com o C12).
