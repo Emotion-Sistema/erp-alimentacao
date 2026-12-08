@@ -10,8 +10,10 @@ Fatos confirmados:
   recebimento só". O RC-13 recomenda o Pix integrado desde o início, porque acaba com a conferência de comprovante.
 - O caixa já marca Pago (E17, decisão 0038) e o fechamento mostra o Pix "como o sistema registrou" (E18, decisão 0039).
   Hoje o Pix é manual: o caixa confere o comprovante do cliente e toca em Receber.
-- O banco do Pix **ainda não foi escolhido** (pergunta 14 do roteiro de testes, sem resposta). Não se inventa API de
-  banco (regra inegociável).
+- O banco do Pix **ainda não foi escolhido**. Não se inventa API de banco (regra inegociável).
+- Respostas do responsável às perguntas 14 e 15 do roteiro (08/12/2026): a loja recebe Pix hoje no **Itaú**, no
+  **Mercado Pago** e na **Unicred**, e a casa **aceita abrir conta em outro lugar** se precisar. Isso não muda a parte 1:
+  o núcleo continua independente do provedor (candidatos na seção "Parte 2" abaixo).
 
 Hipóteses (numeradas abaixo, a confirmar com o responsável).
 
@@ -117,9 +119,22 @@ manual (Receber, conferindo o comprovante) continua.
 - Reverter a migração 0059 é recusado se o provedor já marcou algum Pago (apagaria dinheiro recebido); sem isso, as
   cobranças e os avisos ficam guardados em tabelas de arquivo.
 
+## Parte 2: candidatos ao primeiro adaptador (informação de 08/12/2026)
+A loja recebe Pix hoje no Itaú, no Mercado Pago e na Unicred e aceita abrir conta em outro lugar (respostas às perguntas
+14 e 15 do roteiro). **A escolha final e os custos são do responsável.** O que se sabe até aqui:
+- **Itaú: candidato principal.** API Pix no padrão do Banco Central, com ambiente de testes; as credenciais e o
+  certificado (mTLS) são pedidos ao banco. Os segredos e o certificado vão só para o cofre.
+- **Mercado Pago:** API própria (fora do padrão do Banco Central); a documentação diz que o Pix não funciona com as
+  credenciais de teste, o que dificulta testar antes de usar dinheiro de verdade.
+- **Unicred:** nenhuma documentação pública achada. Perguntar ao gerente da conta se a API segue o padrão do Banco Central
+  e se há ambiente de testes.
+- **Hipótese a confirmar:** um adaptador feito no padrão do Banco Central poderia servir a mais de um banco que siga o
+  mesmo padrão (mudando endereço, credenciais e certificado). Só vale depois de conferir na documentação de cada banco;
+  nenhum detalhe foi presumido.
+
 ## Perguntas ao responsável
-1. Qual banco recebe o Pix da loja (pergunta 14)? Ele tem Pix Cobrança (QR dinâmico) com aviso automático e conta de
-   testes?
+1. Confirma o Itaú como o primeiro banco do Pix integrado? Para isso: pedir ao Itaú as credenciais e o certificado do
+   ambiente de testes da API Pix (o passo a passo vem com a parte 2).
 2. A validade de 15 minutos serve no balcão e na mesa?
 3. Pix que entra fora do prazo ou com valor diferente: a casa prefere devolver sempre, ou o gerente decide caso a caso?
 4. Quem pode ver e dar ciência a esses alertas: os mesmos do caixa (sócios, gerente e administrador)?
