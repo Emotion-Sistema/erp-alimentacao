@@ -36,10 +36,13 @@ function sorteio(n: number): string {
   return s;
 }
 
-/** Segredo do HMAC: da chave do cofre (homologação) ou, fora de produção, um de mentira. */
+/**
+ * Segredo do HMAC: derivado da chave do cofre (obrigatória na homologação). Só nos testes automáticos e no
+ * `pnpm dev` (máquina local, nada exposto) há um segredo fixo de mentira.
+ */
 function segredoDoAmbiente(env: Ambiente): string {
   if (env.ERP_CHAVE_SEGREDOS) return createHmac("sha256", Buffer.from(env.ERP_CHAVE_SEGREDOS, "base64")).update("pix-simulador-v1").digest("hex");
-  if (env.NODE_ENV !== "production") return "segredo-de-mentira-do-simulador-pix-so-desenvolvimento";
+  if (env.ERP_AMBIENTE === "desenvolvimento" || (env.NODE_ENV === "test" && env.ERP_AMBIENTE === undefined)) return "segredo-de-mentira-do-simulador-pix-so-desenvolvimento";
   throw new Error("Simulador Pix sem segredo: ERP_CHAVE_SEGREDOS não configurada.");
 }
 

@@ -19,6 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: producao
     steps:
+      - uses: actions/checkout@v4
+      # Trava do Pix (decisão 0043): a configuração de produção nunca liga o provedor de simulação.
+      - name: Conferir que a produção não liga o simulador Pix
+        run: bash infra/conferir-sem-simulador.sh
       - name: Ainda não ativado
         run: |
           echo "Implantação em producao ainda não está ativada (etapa E23)."

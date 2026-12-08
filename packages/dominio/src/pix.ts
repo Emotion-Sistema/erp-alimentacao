@@ -20,6 +20,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { reais } from "./caixa-comum";
+import { sessaoAbertaDe } from "./caixa";
 import { calcularConta, fecharPedidoNaTransacao, gravarPagamentoNaConta, sessaoDoCaixa, tentarFecharPedido, travar } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
 import { contaQuitada } from "./pedidos";
@@ -31,8 +32,40 @@ import { exigir, type Ator } from "./sessao";
 const MAIOR_ID = 2_147_483_647;
 /** Quem recebe os alertas do Pix (os mesmos dos alertas do caixa, decisão 0039). */
 const PARA = ["gerente_geral", "gerente", "dono", "administrador"] as const;
-/** Tempo máximo esperando o provedor criar a cobrança (o pedido fica travado enquanto isso). */
-const ESPERA_DO_PROVEDOR_MS = 10_000;
+/** Tempo máximo esperando o provedor em qualquer chamada (criar e consultar): um banco mudo não prende nada. */
+export const ESPERA_DO_PROVEDOR_MS = 10_000;
+/** Avisos recusados (sem autenticidade) gravados por minuto e por provedor; além disso, só contados (hipótese 9). */
+export const RECUSAS_REGISTRADAS_POR_MINUTO = 20;
+
+/** O provedor tem até `ms` para responder; depois, erro (a chamada fica para trás, sem prender quem esperava). */
+async function comLimite<T>(p: Promise<T>, ms: number): Promise<T> {
+  let relogio: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([p, new Promise<never>((_, nao) => (relogio = setTimeout(() => nao(new Error("o provedor Pix não respondeu a tempo")), ms)))]);
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+
+/**
+ * Antes de cancelar ou trocar uma cobrança aguardando: pergunta ao banco se ela já foi paga (o aviso pode estar a
+ * caminho). Paga: trata como pagamento (não cancela). Sem resposta: segue, e um pagamento que chegar depois vira
+ * alerta. Devolve os ids que ficaram pagos. (A porta ainda não tem "remover a cobrança no banco": parte 2.)
+ */
+async function pagasNoProvedor(db: Banco, provedor: ProvedorPix, cobrancas: { id: number; txid: string }[], espera: number): Promise<number[]> {
+  const pagas: number[] = [];
+  for (const c of cobrancas) {
+    try {
+      const s = await comLimite(provedor.consultarCobranca(c.txid), espera);
+      if (s?.situacao !== "paga") continue;
+      await tratarPagamentoPix(db, provedor.nome, s.pagamento, "conferencia");
+      if ((await lerCobranca(db, c.id))?.estado === "paga") pagas.push(c.id);
+    } catch (e) {
+      console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao consultar a cobrança Pix antes de encerrar", cobrancaId: c.id, erro: (e as Error)?.message }));
+    }
+  }
+  return pagas;
+}
 
 export type ResultadoDoPix =
   | "pago"
@@ -126,7 +159,7 @@ export async function gerarCobrancaPix(
   ator: Ator | null,
   dados: unknown,
   provedor: ProvedorPix | null,
-  opcoes: { validadeMinutos?: number } = {},
+  opcoes: { validadeMinutos?: number; esperaDoProvedorMs?: number } = {},
 ): Promise<CobrancaPix> {
   const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
   const d = validar(esquemaGerar, dados);
@@ -140,6 +173,15 @@ export async function gerarCobrancaPix(
   if (ja !== null) return paraTela((await lerCobranca(db, ja))!);
   const sessaoId = await sessaoDoCaixa(db, quem);
   const validadeMinutos = opcoes.validadeMinutos ?? validadeDoPixEmMinutos();
+  const espera = opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS;
+  // "Gerar outro": a anterior (da mesma conta ou parte) pode ter sido paga agora. Pergunta ao banco antes de trocar;
+  // paga, o Pago entra e a tela recebe a cobrança paga (não gera outra).
+  const anteriores0 = (
+    await sql<{ id: number; txid: string }>`SELECT id, txid FROM pix_cobranca WHERE pedido_id = ${d.pedidoId} AND estado = 'aguardando'
+      AND provedor = ${provedor.nome} AND lower(coalesce(pagador, '')) = lower(${d.pagador ?? ""})`.execute(db)
+  ).rows;
+  const jaPaga = (await pagasNoProvedor(db, provedor, anteriores0, espera))[0];
+  if (jaPaga !== undefined) return paraTela((await lerCobranca(db, jaPaga))!);
   const cobrancaId = await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
     const junto = await repetida(trx);
@@ -170,11 +212,7 @@ export async function gerarCobrancaPix(
       WHERE pedido_id = ${d.pedidoId} AND estado = 'aguardando' AND lower(coalesce(pagador, '')) = lower(${nome ?? ""}) RETURNING id`.execute(trx);
     let criada: { txid: string; copiaECola: string; expiraEm: Date };
     try {
-      let relogio: ReturnType<typeof setTimeout> | undefined;
-      criada = await Promise.race([
-        provedor.criarCobranca({ valorCentavos: valor, validadeSegundos: validadeMinutos * 60, descricao: `${c.rotulo} (pedido ${d.pedidoId})` }),
-        new Promise<never>((_, nao) => (relogio = setTimeout(() => nao(new Error("o provedor Pix não respondeu a tempo")), ESPERA_DO_PROVEDOR_MS))),
-      ]).finally(() => clearTimeout(relogio));
+      criada = await comLimite(provedor.criarCobranca({ valorCentavos: valor, validadeSegundos: validadeMinutos * 60, descricao: `${c.rotulo} (pedido ${d.pedidoId})` }), espera);
       conferirCobrancaCriada(criada);
     } catch (e) {
       console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao gerar a cobrança Pix", provedor: provedor.nome, erro: (e as Error)?.message }));
@@ -214,11 +252,33 @@ export async function verCobrancaPix(db: Banco, ator: Ator | null, dados: unknow
   return paraTela(await cobrancaDaUnidade(db, quem.unidadeId, d.id));
 }
 
-/** "Receber de outro jeito": cancela a cobrança aguardando. Repetir não muda nada; paga continua paga. */
-export async function cancelarCobrancaPix(db: Banco, ator: Ator | null, dados: unknown): Promise<CobrancaPix> {
+/**
+ * Cancelar e simular: só o operador do caixa em que o Pix foi gerado, com esse caixa aberto (como o receber).
+ * Cobrança já encerrada: devolve a situação (repetir não muda nada).
+ */
+async function doMeuCaixa(db: Banco, quem: Ator & { unidadeId: number }, c: LinhaDaCobranca): Promise<void> {
+  const sessaoId = await sessaoDoCaixa(db, quem);
+  if (c.sessao_id !== sessaoId) throw new ErroDeRegra("conflito", "Este Pix foi gerado em outro caixa: só quem gerou cancela ou simula (ou gere outro aqui).");
+}
+
+/**
+ * "Receber de outro jeito": cancela a cobrança aguardando. Antes, pergunta ao banco se ela já foi paga (o aviso
+ * pode estar a caminho): paga, o Pago entra e a cobrança continua paga. Repetir não muda nada.
+ */
+export async function cancelarCobrancaPix(
+  db: Banco,
+  ator: Ator | null,
+  dados: unknown,
+  provedor: ProvedorPix | null,
+  opcoes: { esperaDoProvedorMs?: number } = {},
+): Promise<CobrancaPix> {
   const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
   const d = validar(esquemaCobranca, dados);
   const c0 = await cobrancaDaUnidade(db, quem.unidadeId, d.id);
+  if (c0.estado !== "aguardando") return paraTela(c0);
+  await doMeuCaixa(db, quem, c0);
+  if (provedor && provedor.nome === c0.provedor && (await pagasNoProvedor(db, provedor, [{ id: c0.id, txid: c0.txid }], opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS)).length)
+    return paraTela((await lerCobranca(db, d.id))!);
   await db.transaction().execute(async (trx) => {
     await travar(trx, quem.unidadeId, c0.pedido_id);
     const r = await sql`UPDATE pix_cobranca SET estado = 'cancelada', motivo_fim = 'receber_de_outro_jeito', encerrada_em = clock_timestamp(), encerrada_por = ${quem.usuarioId}
@@ -227,6 +287,25 @@ export async function cancelarCobrancaPix(db: Banco, ator: Ator | null, dados: u
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "pagamento.marcar_pago", resultado: "permitido", alvoTipo: "pedido", alvoId: c0.pedido_id, detalhes: { operacao: "cancelar_pix", cobrancaId: d.id }, ip: quem.ip });
   });
   return paraTela((await lerCobranca(db, d.id))!);
+}
+
+/**
+ * Antes de fechar o caixa (a rota de fechar chama, antes de fecharCaixa): pergunta ao banco por cada Pix deste caixa
+ * ainda esperando. Pago: o Pago entra agora, neste caixa aberto. O resto o fechamento cancela ("caixa fechado").
+ */
+export async function conferirPixAntesDeFechar(
+  db: Banco,
+  ator: Ator | null,
+  provedor: ProvedorPix | null,
+  opcoes: { esperaDoProvedorMs?: number } = {},
+): Promise<{ pagos: number; esperando: number }> {
+  const quem = await daUnidade(db, ator, "caixa.operar");
+  const s = await sessaoAbertaDe(db, quem.usuarioId);
+  if (!s || s.unidade_id !== quem.unidadeId) return { pagos: 0, esperando: 0 };
+  const lista = (await sql<{ id: number; txid: string; provedor: string }>`SELECT id, txid, provedor FROM pix_cobranca WHERE sessao_id = ${s.id} AND estado = 'aguardando' ORDER BY id`.execute(db)).rows;
+  const doProvedor = provedor ? lista.filter((c) => c.provedor === provedor.nome) : [];
+  const pagos = provedor ? (await pagasNoProvedor(db, provedor, doProvedor, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS)).length : 0;
+  return { pagos, esperando: lista.length - pagos };
 }
 
 const esquemaSimular = z.object({ id: id("Cobrança"), semAviso: z.boolean().optional() }).strict();
@@ -242,6 +321,8 @@ export async function simularPagamentoPix(db: Banco, ator: Ator | null, dados: u
   if (!(provedor instanceof ProvedorPixSimulado)) throw new ErroDeRegra("nao_encontrado", "Simulação de pagamento só existe no ambiente de testes.");
   const c = await cobrancaDaUnidade(db, quem.unidadeId, d.id);
   if (c.provedor !== provedor.nome) throw new ErroDeRegra("nao_encontrado", "Cobrança Pix não encontrada.");
+  if (c.estado !== "aguardando") return paraTela(c);
+  await doMeuCaixa(db, quem, c);
   let pago: Awaited<ReturnType<ProvedorPixSimulado["pagar"]>>;
   try {
     pago = await provedor.pagar(c.txid);
@@ -263,7 +344,16 @@ export async function tratarAvisoPix(db: Banco, provedor: ProvedorPix, aviso: Av
   const conferido = await provedor.conferirAviso(aviso);
   if (!conferido.autentico || !conferido.pagamentos.every(pagamentoValido)) {
     const motivo = conferido.autentico ? "dados_invalidos" : /^[a-z_]{3,40}$/.test(conferido.motivo) ? conferido.motivo : "nao_autentico";
-    await sql`INSERT INTO pix_aviso (provedor, origem, autentico, motivo, resultado) VALUES (${provedor.nome}, 'aviso', false, ${motivo}, 'recusado')`.execute(db);
+    // Recusas: no máximo 20 linhas por minuto e provedor (quem bombardeia a rota não enche a tabela); as outras só
+    // contam (limite_publico). As cortadas pelo limite de requisições nem chegam aqui.
+    const n = (
+      await sql<{ contagem: number }>`INSERT INTO limite_publico (chave, janela, contagem) VALUES (${`pix-recusa:${provedor.nome}`}, date_trunc('minute', now()), 1)
+        ON CONFLICT (chave, janela) DO UPDATE SET contagem = limite_publico.contagem + 1 RETURNING contagem`.execute(db)
+    ).rows[0]!.contagem;
+    if (n <= RECUSAS_REGISTRADAS_POR_MINUTO)
+      await sql`INSERT INTO pix_aviso (provedor, origem, autentico, motivo, resultado) VALUES (${provedor.nome}, 'aviso', false, ${motivo}, 'recusado')`.execute(db);
+    else if (n === RECUSAS_REGISTRADAS_POR_MINUTO + 1)
+      console.error(JSON.stringify({ nivel: "erro", mensagem: "muitos avisos Pix recusados neste minuto; os próximos só são contados", provedor: provedor.nome }));
     return { autentico: false, resultados: [] };
   }
   const resultados: ResultadoDoPix[] = [];
@@ -276,8 +366,8 @@ type Desfecho = { resultado: ResultadoDoPix; cobranca: LinhaDaCobranca | null; t
 /**
  * Um pagamento do provedor (de um aviso autêntico ou achado pela conferência). Idempotente pelo
  * identificador do pagamento: trava pelo identificador e confere se ele já teve um tratamento com efeito
- * (o índice único pix_aviso_um_efeito garante o mesmo no banco). Ordem das travas: pedido, cobrança, caixa
- * (a mesma do receber).
+ * (o índice único pix_aviso_um_efeito garante o mesmo no banco). Ordem das travas: pedido, caixa, cobrança
+ * (pedido primeiro como o receber; caixa antes da cobrança como o fechamento).
  */
 export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: PagamentoDoProvedor, origem: "aviso" | "conferencia"): Promise<ResultadoDoPix> {
   if (!pagamentoValido(pg)) throw new Error("Pagamento Pix com dados inválidos.");
@@ -300,7 +390,10 @@ export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: Pa
 
     // 2. De qual cobrança?
     const achada = pg.txid
-      ? (await sql<{ id: number; pedido_id: number; unidade_id: number }>`SELECT id, pedido_id, unidade_id FROM pix_cobranca WHERE txid = ${pg.txid} AND provedor = ${provedorNome}`.execute(trx)).rows[0]
+      ? (
+          await sql<{ id: number; pedido_id: number; unidade_id: number; sessao_id: number }>`
+            SELECT id, pedido_id, unidade_id, sessao_id FROM pix_cobranca WHERE txid = ${pg.txid} AND provedor = ${provedorNome}`.execute(trx)
+        ).rows[0]
       : undefined;
     if (!achada) {
       const texto = `Pix de ${reais(pg.valorCentavos)} recebido sem cobrança do sistema (pagamento ${pg.idPagamento}). Não entrou em nenhuma conta: confira no banco e decida se devolve ou aceita.`;
@@ -312,10 +405,10 @@ export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: Pa
       return { resultado: "txid_desconhecido", fechar: null };
     }
 
-    // 3. Trava pedido, cobrança e caixa, e decide.
+    // 3. Trava pedido, caixa e cobrança (nesta ordem: o fechamento do caixa trava o caixa e depois as cobranças), e decide.
     const pedido = (await sql<{ canal: string }>`SELECT canal FROM pedido WHERE id = ${achada.pedido_id} FOR UPDATE`.execute(trx)).rows[0]!;
+    const caixaFechado = (await sql<{ fechada_em: Date | null }>`SELECT fechada_em FROM caixa_sessao WHERE id = ${achada.sessao_id} FOR SHARE`.execute(trx)).rows[0]!.fechada_em !== null;
     const c = (await lerCobranca(trx, achada.id, true))!;
-    const caixaFechado = (await sql<{ fechada_em: Date | null }>`SELECT fechada_em FROM caixa_sessao WHERE id = ${c.sessao_id} FOR SHARE`.execute(trx)).rows[0]!.fechada_em !== null;
     let d: Desfecho;
     if (c.estado === "paga") d = { resultado: "conta_ja_paga", cobranca: c, texto: "esta cobrança já tinha sido paga por outro pagamento" };
     else if (c.estado === "expirada") d = { resultado: "cobranca_expirada", cobranca: c };
@@ -408,9 +501,9 @@ export const CONFERENCIA_PIX = { porVolta: 20, intervaloSegundos: 60, esperaInic
 export async function conferirCobrancasPix(
   db: Banco,
   provedor: ProvedorPix,
-  opcoes: { porVolta?: number; intervaloSegundos?: number; esperaInicialSegundos?: number; margemDeExpiracaoSegundos?: number } = {},
+  opcoes: { porVolta?: number; intervaloSegundos?: number; esperaInicialSegundos?: number; margemDeExpiracaoSegundos?: number; esperaDoProvedorMs?: number } = {},
 ): Promise<{ consultadas: number; pagas: number; alertas: number; expiradas: number; falhas: number }> {
-  const o = { ...CONFERENCIA_PIX, ...opcoes };
+  const o = { ...CONFERENCIA_PIX, esperaDoProvedorMs: ESPERA_DO_PROVEDOR_MS, ...opcoes };
   const r = { consultadas: 0, pagas: 0, alertas: 0, expiradas: 0, falhas: 0 };
   const lista = (
     await sql<{ id: number; txid: string; vencida: boolean }>`
@@ -421,32 +514,39 @@ export async function conferirCobrancasPix(
         AND gerada_em <= clock_timestamp() - make_interval(secs => ${o.esperaInicialSegundos})
       ORDER BY coalesce(conferida_em, gerada_em), id LIMIT ${o.porVolta}`.execute(db)
   ).rows;
+  const log = (c: { id: number }, erro: unknown) =>
+    console.error(JSON.stringify({ nivel: "erro", mensagem: "falha na conferência do Pix", cobrancaId: c.id, erro: (erro as Error)?.message }));
   for (const c of lista) {
+    // 1. Consulta, com limite de tempo: um banco mudo conta como falha e a volta segue.
+    let s: Awaited<ReturnType<ProvedorPix["consultarCobranca"]>> | undefined;
     try {
-      const s = await provedor.consultarCobranca(c.txid);
+      s = await comLimite(provedor.consultarCobranca(c.txid), o.esperaDoProvedorMs);
       r.consultadas++;
+    } catch (erro) {
+      r.falhas++;
+      log(c, erro);
+    }
+    try {
       if (s?.situacao === "paga") {
         const res = await tratarPagamentoPix(db, provedor.nome, s.pagamento, "conferencia");
         if (res === "pago") r.pagas++;
         else if (res !== "repetido") r.alertas++;
         continue;
       }
-      if (c.vencida || s?.situacao === "expirada" || s?.situacao === "removida" || s === null) {
-        if (!c.vencida && s?.situacao !== "expirada") {
-          // Removida ou desconhecida no provedor antes de vencer aqui: só marca a consulta (a validade decide).
-          await sql`UPDATE pix_cobranca SET conferida_em = clock_timestamp() WHERE id = ${c.id} AND estado = 'aguardando'`.execute(db);
-          continue;
-        }
+      // 2. Vencida (com a margem) expira mesmo se a consulta falhou: nunca como paga; um pagamento que o banco
+      //    avisar depois vira alerta. O banco dizer "expirada" também expira.
+      if (c.vencida || s?.situacao === "expirada") {
         const e = await sql`UPDATE pix_cobranca SET estado = 'expirada', motivo_fim = 'expirada', encerrada_em = clock_timestamp(), conferida_em = clock_timestamp()
           WHERE id = ${c.id} AND estado = 'aguardando' RETURNING id`.execute(db);
         r.expiradas += e.rows.length;
         continue;
       }
-      await sql`UPDATE pix_cobranca SET conferida_em = clock_timestamp() WHERE id = ${c.id} AND estado = 'aguardando'`.execute(db);
     } catch (erro) {
-      r.falhas++;
-      console.error(JSON.stringify({ nivel: "erro", mensagem: "falha na conferência do Pix", cobrancaId: c.id, erro: (erro as Error)?.message }));
+      if (s !== undefined) r.falhas++;
+      log(c, erro);
     }
+    // 3. Consultada (ou tentada): vai para o fim da fila, com ou sem falha.
+    await sql`UPDATE pix_cobranca SET conferida_em = clock_timestamp() WHERE id = ${c.id} AND estado = 'aguardando'`.execute(db).catch((erro: unknown) => log(c, erro));
   }
   return r;
 }

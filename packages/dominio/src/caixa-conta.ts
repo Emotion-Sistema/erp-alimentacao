@@ -203,8 +203,9 @@ async function pagamentosDoPedido(db: Banco, pedidoId: number): Promise<Pagament
     e_por: string | null;
     e_em: Date | null;
     pagador: string | null;
+    pix_cobranca_id: number | null;
   }>`
-    SELECT p.id, p.forma, p.bandeira, p.comprovante, p.valor_centavos AS valor, p.recebido_centavos AS recebido,
+    SELECT p.id, p.forma, p.pix_cobranca_id, p.bandeira, p.comprovante, p.valor_centavos AS valor, p.recebido_centavos AS recebido,
       coalesce(u.nome, ${AUTOR_DO_PROVEDOR_PIX}) AS por, p.em, p.pagador,
       e.motivo AS e_motivo, ua.nome AS e_autorizou, ue.nome AS e_por, e.em AS e_em
     -- Sem pessoa: o Pago veio do provedor Pix (decisão 0043).
@@ -224,6 +225,7 @@ async function pagamentosDoPedido(db: Banco, pedidoId: number): Promise<Pagament
     em: x.em.toISOString(),
     estorno: x.e_em ? { motivo: x.e_motivo!, autorizadoPor: x.e_autorizou!, por: x.e_por!, em: x.e_em.toISOString() } : null,
     pagador: x.pagador,
+    ...(x.pix_cobranca_id === null ? {} : { doBanco: true }),
   }));
 }
 

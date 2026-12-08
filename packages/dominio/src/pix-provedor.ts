@@ -47,22 +47,22 @@ export interface ProvedorPix {
 export type Ambiente = Partial<Record<"NODE_ENV" | "ERP_AMBIENTE" | "ERP_PIX_PROVEDOR" | "ERP_PIX_VALIDADE_MINUTOS" | "ERP_CHAVE_SEGREDOS", string>>;
 
 /**
- * O simulador só liga fora da produção: no desenvolvimento e nos testes (NODE_ENV diferente de
- * "production") ou na homologação declarada (ERP_AMBIENTE=homologacao). Qualquer servidor com
- * NODE_ENV=production sem essa declaração é tratado como PRODUÇÃO (o padrão é o lado seguro), e
- * ERP_AMBIENTE=producao recusa sempre.
+ * O simulador só liga onde isso foi DECLARADO: nos testes automáticos (NODE_ENV=test, que o vitest põe) ou com
+ * ERP_AMBIENTE=desenvolvimento (o `pnpm dev`) ou ERP_AMBIENTE=homologacao. Qualquer outro servidor (inclusive um sem
+ * NODE_ENV nenhum) é tratado como PRODUÇÃO: o padrão é o lado seguro. ERP_AMBIENTE=producao recusa sempre.
+ * A trava verificável de que a produção não declara homologação nem simulador: infra/conferir-sem-simulador.sh.
  */
 export function ambientePermiteSimulador(env: Ambiente = process.env as Ambiente): boolean {
   if (env.ERP_AMBIENTE === "producao") return false;
-  if (env.NODE_ENV !== "production") return true;
-  return env.ERP_AMBIENTE === "homologacao";
+  if (env.ERP_AMBIENTE === "homologacao" || env.ERP_AMBIENTE === "desenvolvimento") return true;
+  return env.NODE_ENV === "test" && env.ERP_AMBIENTE === undefined;
 }
 
-/** Qual provedor a configuração pede. No desenvolvimento e nos testes, o simulador é o padrão. */
+/** Qual provedor a configuração pede. Só nos testes automáticos o simulador é o padrão; nos outros, é declarado. */
 export function provedorPedido(env: Ambiente = process.env as Ambiente): string | null {
   const v = env.ERP_PIX_PROVEDOR?.trim();
   if (v) return v;
-  return env.NODE_ENV !== "production" && env.ERP_AMBIENTE !== "producao" ? "simulador" : null;
+  return env.NODE_ENV === "test" && env.ERP_AMBIENTE === undefined ? "simulador" : null;
 }
 
 /** Validade da cobrança em minutos (1 a 60; o padrão é a hipótese de 15 minutos). */

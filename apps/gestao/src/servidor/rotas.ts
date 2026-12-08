@@ -182,6 +182,7 @@ import { aplicarDesconto, dividirConta, estornarPagamento, painelDeContas, pedir
 import {
   cancelarCobrancaPix,
   chaveDoLimite,
+  conferirPixAntesDeFechar,
   gerarCobrancaPix,
   limitarRequisicoes,
   pixNoCaixa,
@@ -203,6 +204,7 @@ import {
   corpoJson,
   corpoJsonLimitado,
   corpoTextoLimitado,
+  CORPO_GRANDE_DEMAIS,
   ipDaRequisicao,
   json,
   respostaDeErro,
@@ -1015,7 +1017,16 @@ export const verReposicao = seguro(async (req) => json(await reposicao(obterBanc
 export const verCaixa = seguro(async (req) => json(await situacaoDoCaixa(obterBanco(), await ator(req))));
 export const abrirOCaixa = seguro(async (req) => json(await abrirCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."))));
 export const lancarNoCaixa = seguro(async (req) => json(await lancarMovimentoDoCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
-export const fecharOCaixa = seguro(async (req) => json(await fecharCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 4096, "Dados inválidos."))));
+/**
+ * Fechar: antes, pergunta ao banco pelos Pix deste caixa ainda esperando (pago entra agora, neste caixa); o fechamento
+ * cancela o resto (decisão 0043). A resposta diz quantos entraram e quantos foram cancelados.
+ */
+export const fecharOCaixa = seguro(async (req) => {
+  const a = await ator(req);
+  const corpo = await corpoJsonLimitado(req, 4096, "Dados inválidos.");
+  const pix = await conferirPixAntesDeFechar(obterBanco(), a, obterProvedorPix());
+  return json({ ...(await fecharCaixa(obterBanco(), a, corpo)), pixPagos: pix.pagos });
+});
 export const verAjustesDoCaixa = seguro(async (req) => json(await lerAjustesDoCaixa(obterBanco(), await ator(req))));
 export const gravarAjustesDoCaixa = seguro(async (req) => json(await salvarAjustesDoCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."))));
 export const criarTerminalDoCaixa = seguro(async (req) => json(await criarTerminal(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
@@ -1054,7 +1065,9 @@ export const verPixDoCaixa = seguro(async (req) => {
 export const gerarPixNoCaixa = seguro(async (req) =>
   json(await comQr(await gerarCobrancaPix(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), obterProvedorPix()))),
 );
-export const cancelarPixNoCaixa = seguro(async (req) => json(await cancelarCobrancaPix(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const cancelarPixNoCaixa = seguro(async (req) =>
+  json(await cancelarCobrancaPix(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), obterProvedorPix())),
+);
 /** Só com o provedor de simulação (homologação e testes); em qualquer outro, 404. */
 export const simularPixNoCaixa = seguro(async (req) =>
   json(await comQr(await simularPagamentoPix(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), obterProvedorPix()))),
@@ -1086,7 +1099,8 @@ export const receberAvisoPix = async (req: Request, p: Parametros): Promise<Resp
     return r.autentico ? json({ ok: true }) : json({ erro: "recusado" }, 401);
   } catch (e) {
     if (e instanceof ErroDeRegra && e.codigo === "bloqueado") return json({ erro: "muitas_requisicoes" }, 429);
-    if (e instanceof ErroDeRegra && e.codigo === "dados_invalidos") return json({ erro: "recusado" }, 413);
+    // Grande demais: 413; corpo que nem é texto UTF-8: 400. Sem dizer mais nada.
+    if (e instanceof ErroDeRegra && e.codigo === "dados_invalidos") return json({ erro: "recusado" }, e.message === CORPO_GRANDE_DEMAIS ? 413 : 400);
     console.error(JSON.stringify({ nivel: "erro", mensagem: "falha no aviso do Pix", erro: (e as Error)?.message }));
     // Erro nosso: o provedor manda de novo (e o aviso repetido não paga duas vezes).
     return json({ erro: "interno" }, 500);

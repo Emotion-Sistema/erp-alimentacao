@@ -23,6 +23,7 @@ import {
   criarUsuario,
   dividirConta,
   enviarRodada,
+  conferirPixAntesDeFechar,
   fecharCaixa,
   gerarCobrancaPix,
   lancarItem,
@@ -39,6 +40,7 @@ import {
   verCobrancaPix,
   type Ator,
   type CobrancaPix,
+  type ProvedorPix,
 } from "../src/index";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
@@ -92,9 +94,13 @@ const alertasDoPix = async (idPagamento: string) =>
   (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'caixa.pix' AND dados ->> 'idPagamento' = ${idPagamento}`.execute(db)).rows;
 const fechado = async (pedidoId: number) => (await sql<{ situacao: string }>`SELECT situacao FROM pedido_fim WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]?.situacao ?? null;
 
+/** Zera a contagem das recusas do minuto (no máximo 20 linhas por minuto): outro arquivo pode ter recusado agora. */
+const zerarRecusas = () => sql`DELETE FROM limite_publico WHERE chave LIKE 'pix-recusa:%'`.execute(db);
+
 beforeAll(async () => {
   db = bancoDeTeste();
   await prepararDados(db);
+  await zerarRecusas();
   provedor = new ProvedorPixSimulado(db, { segredo: SEGREDO_FICTICIO, env: { NODE_ENV: "test" } });
   gerente = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
@@ -137,8 +143,8 @@ describe("gerar a cobrança", () => {
     expect(await recebimentos(pedidoId)).toBe(0);
     expect(await alertasDoPix(pago.pagamento.idPagamento)).toHaveLength(1);
     // "Receber de outro jeito" cancela; repetir não muda nada.
-    expect((await cancelarCobrancaPix(db, caixa, { id: b.id })).motivoFim).toBe("receber_de_outro_jeito");
-    expect((await cancelarCobrancaPix(db, caixa, { id: b.id })).estado).toBe("cancelada");
+    expect((await cancelarCobrancaPix(db, caixa, { id: b.id }, provedor)).motivoFim).toBe("receber_de_outro_jeito");
+    expect((await cancelarCobrancaPix(db, caixa, { id: b.id }, provedor)).estado).toBe("cancelada");
   });
 
   it("recusa: atendente, cozinha e sócio (só o caixa), caixa fechado, sem provedor, conta paga, item sem enviar", async () => {
@@ -291,6 +297,7 @@ describe("o aviso do provedor", () => {
     const { pedidoId } = await pedidoEnviado([[900, 1]]);
     const c = await gerar(pedidoId);
     const pago = await provedor.pagar(await txidDe(c));
+    await zerarRecusas();
     const antes = Number((await sql<{ n: string }>`SELECT count(*)::text AS n FROM pix_aviso WHERE resultado = 'recusado'`.execute(db)).rows[0]!.n);
     const assinatura = pago.aviso.cabecalhos["x-simulacao-assinatura"]!;
     const errada = { ...pago.aviso, cabecalhos: { ...pago.aviso.cabecalhos, "x-simulacao-assinatura": (assinatura[0] === "a" ? "b" : "a") + assinatura.slice(1) } };
@@ -338,15 +345,26 @@ describe("o aviso do provedor", () => {
     expect((await alertasDoPix(pago.pagamento.idPagamento))[0]!.texto).toContain("Não foi cobrado duas vezes");
   });
 
-  it("caixa de quem gerou já fechou: não entra, alerta", async () => {
+  it("caixa de quem gerou já fechou: não entra, alerta (pelo fechamento, a cobrança já foi cancelada)", async () => {
     const outroCaixa = await novoCaixaAberto();
     const { pedidoId } = await pedidoEnviado([[600, 1]]);
     const c = await gerar(pedidoId, {}, outroCaixa);
     await fecharCaixa(db, outroCaixa, { contado: {}, deixado: {}, chave: ch() });
     const pago = await provedor.pagar(await txidDe(c));
-    expect((await tratarAvisoPix(db, provedor, pago.aviso)).resultados).toEqual(["caixa_fechado"]);
+    expect((await tratarAvisoPix(db, provedor, pago.aviso)).resultados).toEqual(["cobranca_cancelada"]);
     expect(await recebimentos(pedidoId)).toBe(0);
     expect(await alertasDoPix(pago.pagamento.idPagamento)).toHaveLength(1);
+    // Defesa: caixa fechado por fora do fechamento (a cobrança ficou esperando): também não entra, alerta.
+    const terceiro = await novoCaixaAberto();
+    const outro = await pedidoEnviado([[650, 1]]);
+    const c2 = await gerar(outro.pedidoId, {}, terceiro);
+    const sessao = (await sql<{ sessao_id: number }>`SELECT sessao_id FROM pix_cobranca WHERE id = ${c2.id}`.execute(db)).rows[0]!.sessao_id;
+    await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
+      VALUES (${sessao}, 0, '{}', 0, '{}', ${ch()}, ${terceiro.usuarioId})`.execute(db);
+    await sql`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE id = ${sessao}`.execute(db);
+    const pago2 = await provedor.pagar(await txidDe(c2));
+    expect((await tratarAvisoPix(db, provedor, pago2.aviso)).resultados).toEqual(["caixa_fechado"]);
+    expect(await recebimentos(outro.pedidoId)).toBe(0);
   });
 
   it("conta dividida: o Pix de cada parte paga a parte; a conta fecha com as duas; dividir depois de gerar vira alerta", async () => {
@@ -425,12 +443,23 @@ describe("simulador nunca em produção", () => {
     expect(ambientePermiteSimulador({ NODE_ENV: "production", ERP_AMBIENTE: "homologacao" })).toBe(true);
     expect(ambientePermiteSimulador({ NODE_ENV: "development", ERP_AMBIENTE: "producao" })).toBe(false);
     expect(ambientePermiteSimulador({ NODE_ENV: "test" })).toBe(true);
+    // Desligado por padrão: servidor sem NODE_ENV, ou "development" sem declarar, é tratado como produção.
+    expect(ambientePermiteSimulador({})).toBe(false);
+    expect(ambientePermiteSimulador({ NODE_ENV: "development" })).toBe(false);
+    expect(ambientePermiteSimulador({ ERP_AMBIENTE: "desenvolvimento" })).toBe(true);
+    expect(ambientePermiteSimulador({ NODE_ENV: "test", ERP_AMBIENTE: "producao" })).toBe(false);
     expect(provedorPixDoAmbiente(db, { NODE_ENV: "production", ERP_PIX_PROVEDOR: "simulador" })).toEqual({ provedor: null, motivo: "simulador_em_producao" });
     expect(provedorPixDoAmbiente(db, { NODE_ENV: "production" })).toEqual({ provedor: null, motivo: "nao_configurado" });
     expect(provedorPixDoAmbiente(db, { NODE_ENV: "production", ERP_AMBIENTE: "homologacao" })).toEqual({ provedor: null, motivo: "nao_configurado" });
     expect(provedorPixDoAmbiente(db, { NODE_ENV: "production", ERP_PIX_PROVEDOR: "banco_qualquer" })).toEqual({ provedor: null, motivo: "provedor_desconhecido" });
     expect(provedorPixDoAmbiente(db, { NODE_ENV: "production", ERP_AMBIENTE: "homologacao", ERP_PIX_PROVEDOR: "simulador", ERP_CHAVE_SEGREDOS: Buffer.alloc(32, 3).toString("base64") }).motivo).toBe("ok");
-    expect(provedorPixDoAmbiente(db, { NODE_ENV: "development" }).provedor?.nome).toBe("simulador");
+    expect(provedorPixDoAmbiente(db, { NODE_ENV: "development" })).toEqual({ provedor: null, motivo: "nao_configurado" });
+    expect(provedorPixDoAmbiente(db, { NODE_ENV: "development", ERP_PIX_PROVEDOR: "simulador" })).toEqual({ provedor: null, motivo: "simulador_em_producao" });
+    expect(provedorPixDoAmbiente(db, {}).motivo).toBe("nao_configurado");
+    expect(provedorPixDoAmbiente(db, { ERP_AMBIENTE: "desenvolvimento", ERP_PIX_PROVEDOR: "simulador" }).provedor?.nome).toBe("simulador");
+    expect(provedorPixDoAmbiente(db, { NODE_ENV: "test" }).provedor?.nome).toBe("simulador");
+    // Segredo fixo de mentira só no teste e no desenvolvimento local; na homologação, só com a chave do cofre.
+    expect(() => new ProvedorPixSimulado(db, { env: { NODE_ENV: "development", ERP_AMBIENTE: "desenvolvimento" } }).assinarAviso([])).not.toThrow();
     expect(() => new ProvedorPixSimulado(db, { env: { NODE_ENV: "production" } })).toThrow("nunca liga em produção");
     // Homologação sem a chave do cofre: consultar funciona (o worker), assinar e conferir aviso não.
     const semChave = new ProvedorPixSimulado(db, { env: { NODE_ENV: "production", ERP_AMBIENTE: "homologacao" } });
@@ -463,5 +492,130 @@ describe("nada se apaga (RC-17)", () => {
     ).rejects.toThrow("pedido da cobrança");
     // Sem pessoa e sem cobrança: recusado pela restrição.
     await expect(sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por) VALUES (${outro.pedidoId}, ${sessao}, 'pix', 300, ${ch()}, NULL)`.execute(db)).rejects.toThrow();
+  });
+});
+
+/** O simulador com a consulta trocada: um banco que nunca responde, ou que dá erro. */
+function provedorQue(consultar: ProvedorPix["consultarCobranca"]): ProvedorPix {
+  return { nome: "simulador", simulacao: true, criarCobranca: (e) => provedor.criarCobranca(e), consultarCobranca: consultar, conferirAviso: (a) => provedor.conferirAviso(a) };
+}
+const mudo = provedorQue(() => new Promise(() => undefined));
+const comErro = provedorQue(() => Promise.reject(new Error("banco fora do ar (teste)")));
+
+describe("banco que não responde (revisão)", () => {
+  it("a conferência não trava: consulta sem resposta é falha, a volta termina e a cobrança vai para o fim da fila", async () => {
+    const { pedidoId } = await pedidoEnviado([[910, 1]]);
+    const c = await gerar(pedidoId);
+    const inicio = Date.now();
+    const r = await conferirCobrancasPix(db, mudo, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1000, esperaDoProvedorMs: 150 });
+    expect(Date.now() - inicio).toBeLessThan(150 * (r.falhas + 2) + 3000);
+    expect(r.falhas).toBeGreaterThanOrEqual(1);
+    expect(r.pagas).toBe(0);
+    const s = (await sql<{ estado: string; conferida: boolean }>`SELECT estado, conferida_em IS NOT NULL AS conferida FROM pix_cobranca WHERE id = ${c.id}`.execute(db)).rows[0];
+    expect(s).toEqual({ estado: "aguardando", conferida: true });
+    // Consultada (mesmo com falha): espera o intervalo antes de tentar de novo.
+    expect((await conferirCobrancasPix(db, comErro, { esperaInicialSegundos: 0, esperaDoProvedorMs: 150 })).consultadas + (await conferirCobrancasPix(db, comErro, { esperaInicialSegundos: 0, esperaDoProvedorMs: 150 })).falhas).toBe(0);
+  });
+
+  it("vencida expira mesmo com a consulta falhando (nunca como paga); o pagamento que o banco avisar depois vira alerta", async () => {
+    const { pedidoId } = await pedidoEnviado([[920, 1]]);
+    const c = await gerar(pedidoId);
+    const r = await conferirCobrancasPix(db, comErro, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1000, margemDeExpiracaoSegundos: -3600, esperaDoProvedorMs: 150 });
+    expect(r.falhas).toBeGreaterThanOrEqual(1);
+    expect(r.expiradas).toBeGreaterThanOrEqual(1);
+    expect((await verCobrancaPix(db, caixa, { id: c.id })).estado).toBe("expirada");
+    expect(await recebimentos(pedidoId)).toBe(0);
+  });
+
+  it("gerar com o banco mudo: recusa em pouco tempo e não grava nada", async () => {
+    const { pedidoId } = await pedidoEnviado([[930, 1]]);
+    const lento: ProvedorPix = { ...provedorQue((t) => provedor.consultarCobranca(t)), criarCobranca: () => new Promise(() => undefined) };
+    const e = await erroDe(gerarCobrancaPix(db, caixa, { pedidoId, chave: ch() }, lento, { esperaDoProvedorMs: 150 }));
+    expect(e.message).toContain("não respondeu");
+    expect((await sql`SELECT 1 FROM pix_cobranca WHERE pedido_id = ${pedidoId}`.execute(db)).rows).toHaveLength(0);
+  });
+});
+
+describe("antes de cancelar ou trocar, pergunta ao banco (revisão)", () => {
+  it("Gerar outro com a anterior já paga no banco: o Pago entra e não gera outra", async () => {
+    const { pedidoId } = await pedidoEnviado([[1600, 1]]);
+    const a = await gerar(pedidoId);
+    await provedor.pagar(await txidDe(a)); // pago "por fora": o aviso ainda não chegou
+    const b = await gerar(pedidoId);
+    expect(b).toMatchObject({ id: a.id, estado: "paga" });
+    expect(await recebimentos(pedidoId)).toBe(1);
+    expect((await calcularConta(db, pedidoId)).quitada).toBe(true);
+    expect((await sql`SELECT 1 FROM pix_cobranca WHERE pedido_id = ${pedidoId}`.execute(db)).rows).toHaveLength(1);
+  });
+
+  it("Receber de outro jeito com o Pix já pago no banco: não cancela, o Pago entra", async () => {
+    const { pedidoId } = await pedidoEnviado([[1700, 1]]);
+    const c = await gerar(pedidoId);
+    await provedor.pagar(await txidDe(c));
+    expect(await cancelarCobrancaPix(db, caixa, { id: c.id }, provedor)).toMatchObject({ estado: "paga" });
+    expect(await recebimentos(pedidoId)).toBe(1);
+    // Com o banco mudo, o cancelamento segue (e um pagamento que chegar depois vira alerta).
+    const outro = await pedidoEnviado([[1800, 1]]);
+    const c2 = await gerar(outro.pedidoId);
+    expect(await cancelarCobrancaPix(db, caixa, { id: c2.id }, mudo, { esperaDoProvedorMs: 150 })).toMatchObject({ estado: "cancelada", motivoFim: "receber_de_outro_jeito" });
+  });
+
+  it("cancelar e simular só no caixa que gerou, com ele aberto", async () => {
+    const { pedidoId } = await pedidoEnviado([[1900, 1]]);
+    const c = await gerar(pedidoId);
+    const outroCaixa = await novoCaixaAberto();
+    expect((await erroDe(cancelarCobrancaPix(db, outroCaixa, { id: c.id }, provedor))).message).toContain("outro caixa");
+    expect((await erroDe(simularPagamentoPix(db, outroCaixa, { id: c.id }, provedor))).message).toContain("outro caixa");
+    const login = `pix.fechado.${sufixo}`;
+    await criarUsuario(db, gerente, { nome: `Caixa fechado ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    const semSessao = await atorDoCargo(db, "caixa", login);
+    expect((await erroDe(cancelarCobrancaPix(db, semSessao, { id: c.id }, provedor))).message).toContain("Abra o caixa");
+    expect((await verCobrancaPix(db, caixa, { id: c.id })).estado).toBe("aguardando");
+    await cancelarCobrancaPix(db, caixa, { id: c.id }, provedor);
+  });
+});
+
+describe("fechar o caixa com Pix esperando (revisão)", () => {
+  it("pergunta ao banco: o pago entra neste caixa; o resto é cancelado; o pagamento que vier depois alerta", async () => {
+    const cx = await novoCaixaAberto();
+    const a = await pedidoEnviado([[2100, 1]]);
+    const b = await pedidoEnviado([[2200, 1]]);
+    const ca = await gerar(a.pedidoId, {}, cx);
+    const cb = await gerar(b.pedidoId, {}, cx);
+    expect((await situacaoDoCaixa(db, cx)).sessao?.pixAguardando).toBe(2);
+    await provedor.pagar(await txidDe(ca)); // pago, aviso perdido
+    expect(await conferirPixAntesDeFechar(db, cx, provedor)).toEqual({ pagos: 1, esperando: 1 });
+    expect(await recebimentos(a.pedidoId)).toBe(1);
+    const sessao = (await sql<{ sessao_id: number }>`SELECT sessao_id FROM pix_cobranca WHERE id = ${ca.id}`.execute(db)).rows[0]!.sessao_id;
+    expect((await sql<{ sessao_id: number }>`SELECT sessao_id FROM pedido_pagamento WHERE pedido_id = ${a.pedidoId}`.execute(db)).rows[0]!.sessao_id).toBe(sessao);
+    expect((await fecharCaixa(db, cx, { contado: {}, deixado: {}, chave: ch() })).pixCancelados).toBe(1);
+    expect(await verCobrancaPix(db, caixa, { id: cb.id })).toMatchObject({ estado: "cancelada", motivoFim: "caixa_fechado" });
+    const tarde = await provedor.pagar(await txidDe(cb));
+    expect((await tratarAvisoPix(db, provedor, tarde.aviso)).resultados).toEqual(["cobranca_cancelada"]);
+    expect(await recebimentos(b.pedidoId)).toBe(0);
+    expect(await alertasDoPix(tarde.pagamento.idPagamento)).toHaveLength(1);
+  });
+
+  it("fechar direto (sem consultar antes) também não deixa Pix esperando num caixa fechado", async () => {
+    const cx = await novoCaixaAberto();
+    const { pedidoId } = await pedidoEnviado([[2300, 1]]);
+    const c = await gerar(pedidoId, {}, cx);
+    expect((await fecharCaixa(db, cx, { contado: {}, deixado: {}, chave: ch() })).pixCancelados).toBe(1);
+    expect((await verCobrancaPix(db, caixa, { id: c.id })).motivoFim).toBe("caixa_fechado");
+  });
+});
+
+describe("avisos recusados não enchem a tabela (revisão)", () => {
+  it("acima de 20 recusas no minuto, as outras só são contadas", async () => {
+    // A janela de agora e a próxima já cheias: nenhuma linha nova, mesmo se o minuto virar no meio do teste.
+    await sql`INSERT INTO limite_publico (chave, janela, contagem) VALUES
+      ('pix-recusa:simulador', date_trunc('minute', now()), 100), ('pix-recusa:simulador', date_trunc('minute', now()) + interval '1 minute', 100)
+      ON CONFLICT (chave, janela) DO UPDATE SET contagem = 100`.execute(db);
+    const antes = Number((await sql<{ n: string }>`SELECT count(*)::text AS n FROM pix_aviso WHERE resultado = 'recusado'`.execute(db)).rows[0]!.n);
+    for (let i = 0; i < 5; i++) expect((await tratarAvisoPix(db, provedor, { corpo: "{}", cabecalhos: {} })).autentico).toBe(false);
+    expect(Number((await sql<{ n: string }>`SELECT count(*)::text AS n FROM pix_aviso WHERE resultado = 'recusado'`.execute(db)).rows[0]!.n)).toBe(antes);
+    await zerarRecusas();
+    await tratarAvisoPix(db, provedor, { corpo: "{}", cabecalhos: {} });
+    expect(Number((await sql<{ n: string }>`SELECT count(*)::text AS n FROM pix_aviso WHERE resultado = 'recusado'`.execute(db)).rows[0]!.n)).toBe(antes + 1);
   });
 });

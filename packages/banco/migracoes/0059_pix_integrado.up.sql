@@ -37,7 +37,8 @@ CREATE TABLE pix_cobranca (
   -- Fim: quando, por quem (nulo = o sistema ou o provedor) e por quê.
   encerrada_em        timestamptz,
   encerrada_por       integer REFERENCES usuario (id),
-  motivo_fim          text CHECK (motivo_fim IN ('paga', 'expirada', 'substituida', 'receber_de_outro_jeito', 'pagamento_para_conferir')),
+  -- caixa_fechado: o caixa de quem gerou fechou sem o pagamento (o fechamento consulta o banco antes).
+  motivo_fim          text CHECK (motivo_fim IN ('paga', 'expirada', 'substituida', 'receber_de_outro_jeito', 'pagamento_para_conferir', 'caixa_fechado')),
   CONSTRAINT pix_cobranca_validade CHECK (expira_em > gerada_em),
   CONSTRAINT pix_cobranca_paga CHECK ((estado = 'paga') = (id_pagamento IS NOT NULL AND valor_pago_centavos IS NOT NULL AND pago_em IS NOT NULL)),
   CONSTRAINT pix_cobranca_pago_igual CHECK (estado <> 'paga' OR valor_pago_centavos = valor_centavos),
@@ -46,7 +47,7 @@ CREATE TABLE pix_cobranca (
     estado = 'aguardando'
     OR (estado = 'paga' AND motivo_fim = 'paga')
     OR (estado = 'expirada' AND motivo_fim = 'expirada')
-    OR (estado = 'cancelada' AND motivo_fim IN ('substituida', 'receber_de_outro_jeito', 'pagamento_para_conferir')))
+    OR (estado = 'cancelada' AND motivo_fim IN ('substituida', 'receber_de_outro_jeito', 'pagamento_para_conferir', 'caixa_fechado')))
 );
 -- Um pagamento do provedor baixa uma cobrança só.
 CREATE UNIQUE INDEX pix_cobranca_pagamento ON pix_cobranca (provedor, id_pagamento) WHERE id_pagamento IS NOT NULL;

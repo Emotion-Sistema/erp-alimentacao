@@ -199,6 +199,10 @@ describe("rota pública do aviso", () => {
     // No limite exato ainda é lido (e recusado pela assinatura).
     const noLimite = await r.receberAvisoPix(new Request(`${BASE}/api/pix/aviso/simulador`, { method: "POST", body: "x".repeat(r.AVISO_PIX_BYTES) }), { provedor: "simulador" });
     expect(noLimite.status).toBe(401);
+    // Corpo que nem é texto UTF-8: 400 (não é "grande demais").
+    const binario = await r.receberAvisoPix(new Request(`${BASE}/api/pix/aviso/simulador`, { method: "POST", body: new Uint8Array([0x7b, 0xff, 0xfe, 0x7d]) }), { provedor: "simulador" });
+    expect(binario.status).toBe(400);
+    expect(await binario.text()).toBe('{"erro":"recusado"}');
   });
 
   it("muitas requisições do mesmo endereço: 429 (outro endereço continua)", async () => {
@@ -218,5 +222,26 @@ describe("rota pública do aviso", () => {
     expect(passou).toBeGreaterThanOrEqual(r.AVISOS_PIX_POR_MINUTO_POR_ENDERECO);
     expect((await avisoPelaRede({ corpo: "{}", cabecalhos: { "x-forwarded-for": "198.51.100.9" } })).status).toBe(401);
     delete process.env.CONFIAR_PROXY;
+  });
+});
+
+describe("fechar o caixa com Pix esperando", () => {
+  it("a rota de fechar pergunta ao banco antes: o pago entra, o resto é cancelado, e a resposta diz quantos", async () => {
+    const pago = await pedidoEnviado(2500);
+    const naoPago = await pedidoEnviado(2600);
+    const cp = await gerarPelaApi(pago);
+    const cn = await gerarPelaApi(naoPago);
+    await provedor.pagar(await txidDe(cp.id)); // pago no banco, aviso perdido
+    const sit = (await (await r.verCaixa(req("/api/caixa", "GET", cookieDoCaixa))).json()) as { sessao: { pixAguardando: number } };
+    expect(sit.sessao.pixAguardando).toBeGreaterThanOrEqual(2);
+    const resp = await r.fecharOCaixa(req("/api/caixa/fechar", "POST", cookieDoCaixa, { contado: {}, deixado: {}, chave: ch() }));
+    expect(resp.status).toBe(200);
+    const corpo = (await resp.json()) as { pixPagos: number; pixCancelados: number };
+    // Pelo menos este (um teste anterior deixou outro Pix pago no banco só com avisos inválidos: ele também entra).
+    expect(corpo.pixPagos).toBeGreaterThanOrEqual(1);
+    expect(corpo.pixCancelados).toBeGreaterThanOrEqual(1);
+    expect(await recebimentos(pago)).toBe(1);
+    expect(await recebimentos(naoPago)).toBe(0);
+    expect((await sql<{ motivo_fim: string }>`SELECT motivo_fim FROM pix_cobranca WHERE id = ${cn.id}`.execute(db)).rows[0]!.motivo_fim).toBe("caixa_fechado");
   });
 });

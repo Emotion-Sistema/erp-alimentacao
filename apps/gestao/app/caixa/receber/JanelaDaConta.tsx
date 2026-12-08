@@ -814,8 +814,13 @@ function FormularioDeEstorno({ pagamento, aoMudar, aoVoltar }: { pagamento: Paga
       <h3>
         Estornar {NOME_DA_FORMA[pagamento.forma]} de {reais(pagamento.valorCentavos)}
       </h3>
-      <p className="hor-secao__intro">
-        {pagamento.forma === "dinheiro" ? "Devolva o dinheiro ao cliente: ele sai da sua gaveta." : "Faça o estorno também na maquininha ou no banco."} O registro do pagamento fica.
+      <p className="hor-secao__intro" data-testid="estorno-explica">
+        {pagamento.forma === "dinheiro"
+          ? "Devolva o dinheiro ao cliente: ele sai da sua gaveta."
+          : pagamento.doBanco
+            ? "Este Pix foi confirmado pelo banco: estornar aqui só desfaz o Pago no sistema. A devolução do dinheiro ao cliente é feita no banco (por enquanto, à mão)."
+            : "Faça o estorno também na maquininha ou no banco."}{" "}
+        O registro do pagamento fica.
       </p>
       <Campo
         rotulo="Motivo"

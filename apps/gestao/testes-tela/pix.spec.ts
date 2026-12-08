@@ -101,6 +101,27 @@ test("gerar outro, receber de outro jeito e simular pagamento (teste)", async ({
   await janela.getByTestId("simular-pix").click();
   await expect(caixa.getByText(/conta paga\. O pedido fecha quando tudo for entregue/)).toBeVisible();
   expect(consultar(`SELECT count(*) FROM pedido_fim WHERE pedido_id = ${pedidoId}`)).toBe("0");
+  // Estornar um Pix confirmado pelo banco: a tela avisa que a devolução do dinheiro é no banco (à mão, por enquanto).
+  await caixa.goto(`/caixa/receber?pedido=${pedidoId}`);
+  await janela.getByRole("button", { name: /^Estornar Pix de/ }).click();
+  await expect(janela.getByTestId("estorno-explica")).toContainText("A devolução do dinheiro ao cliente é feita no banco");
+  await caixa.context().close();
+});
+
+test("fechar o caixa com Pix esperando: a tela avisa e o fechamento cancela o que não foi pago", async ({ page, browser }) => {
+  const pedidoId = await pedidoDoAtendente(page, false);
+  const caixa = await caixaAberto(browser);
+  await caixa.goto(`/caixa/receber?pedido=${pedidoId}`);
+  const janela = caixa.getByTestId("janela-conta");
+  await janela.getByRole("button", { name: "Pix", exact: true }).click();
+  await janela.getByTestId("gerar-pix").click();
+  await expect(janela.getByTestId("painel-pix")).toBeVisible();
+  await caixa.goto("/caixa");
+  await caixa.getByRole("button", { name: "Fechar o caixa" }).click();
+  await expect(caixa.getByTestId("pix-pendente-fechar")).toContainText("Há 1 Pix gerado neste caixa esperando pagamento");
+  await caixa.getByTestId("confirmar-fechar").click();
+  await expect(caixa.getByText(/1 Pix sem pagamento foi cancelado/)).toBeVisible();
+  expect(consultar(`SELECT estado || ':' || motivo_fim FROM pix_cobranca WHERE pedido_id = ${pedidoId}`)).toBe("cancelada:caixa_fechado");
   await caixa.context().close();
 });
 
