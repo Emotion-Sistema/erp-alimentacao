@@ -31,7 +31,6 @@
 .estacao__aqui > li { margin: 0; }
 .estacao__aqui-vazio { color: var(--cor-texto-suave); font-size: 1rem; }
 .sem-casca .estacao__topo .tela-cheia { gap: var(--espaco-2); }
-.tela-cheia__icone { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 .aqui { display: flex; align-items: center; gap: var(--espaco-2); }
 .aqui__foto, .aqui__nome, .pessoa { font: inherit; color: var(--cor-texto); background: none; cursor: pointer; }
