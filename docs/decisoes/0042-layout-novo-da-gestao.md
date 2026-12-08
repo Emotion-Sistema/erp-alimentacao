@@ -1489,6 +1489,17 @@ outras obras.
 9. Barra de baixo: o "Mais" mostra o nome curto da tela aberta; menu lateral sem nomes cortados (junto com o C12).
 10. e 11. Iguais ao C14/A11 e ao A4.
 
+**Pedidos extras do coordenador**
+- **Aviso "Seu turno acabou"** (casca comum): ficava dentro da fileira de ícones do topo e, com o campo de senha, deixava
+  a página com 931 px no celular de 390. Agora aparece no começo do conteúdo (um lugar na `Casca`), com o botão claro
+  "Continuo no …". Teste que força o fim do turno só na sessão do teste (sem depender do relógio), no celular e no
+  computador, com `semEstouroDeLargura`. **Hora do dia nos testes de tela:** a semente troca de turno às 12:00 e à
+  meia-noite de São Paulo; quem entrava pouco antes via o aviso no meio do teste (a suíte desta branch falhou assim às
+  12:00). No banco de tela (só nele, `preparar-banco.ts`), toda sessão nova fica no turno por um dia.
+- **`cascas.spec.ts`:** a visita das telas foi dividida por aplicativo, em partes de até 5 telas (antes, um teste por cargo;
+  o do sócio investidor visitava ~35 telas em 3 tamanhos e passava de 60 s). A mesma cobertura: o último teste confere
+  que todo item do catálogo foi visitado.
+
 Testes novos: `conferencia-final.spec.ts` (tela), `busca-geral.teste.ts` (sinônimos), `caixa-espera.teste.ts`,
 `aplicativos.teste.ts` e `fichas.teste.ts` (ajustados). Fotos antes e depois: `FOTOS_LAYOUT=<pasta> pnpm teste:tela
 fotos-conferencia.spec.ts` e `scripts/comparar-telas.ts`.
