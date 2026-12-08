@@ -1,7 +1,7 @@
 # 0042: layout novo da gestão (menu agrupado, tela Hoje e 4 modelos de tela)
 
 - Data: 07/12/2026
-- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas; parte 8 construída em 07/12/2026; parte 9 construída em 07/12/2026; parte 10 construída em 07/12/2026, em revisão, sem o lucro bruto e a margem, que esperam a regra do custo; parte 11a, os cadastros, construída em 07/12/2026, em revisão; parte 11b, as outras listas, construída em 07/12/2026, em revisão; parte 12a, os aplicativos do caixa e do motoboy, construída em 07/12/2026, em revisão)
+- Status: aceita (plano aprovado pelo responsável com "ok" em 07/12/2026; partes 1 a 7 construídas; parte 8 construída em 07/12/2026; parte 9 construída em 07/12/2026; parte 10 construída em 07/12/2026, em revisão, sem o lucro bruto e a margem, que esperam a regra do custo; parte 11a, os cadastros, construída em 07/12/2026, em revisão; parte 11b, as outras listas, construída em 07/12/2026, em revisão; parte 12a, os aplicativos do caixa e do motoboy, construída em 07/12/2026, em revisão; telas faltantes da conferência final (Histórico, o pedido na gaveta, Autorizações e /gestao) construídas em 08/12/2026, em revisão)
 - Assunto da sessão: layout novo da gestão (frente `cerebro/frentes/layout-gestao/`)
 - Altera: decisão 0028 (visual Balcão). **A identidade fica; a organização muda.** Também cumpre o
   item 8 da decisão 0041 ("cada sócio pode esconder do menu o que não usa").
@@ -95,7 +95,7 @@ estação): só recebe a identidade nova na conferência final.
 | 5 | `/atendimento/novo-pedido` | Novo pedido | 12 | Aplicativo de função (atendente) |
 | 6 | `/atendimento/pedidos` | Meus pedidos | 12 | Aplicativo de função (atendente) |
 | 7 | `/auditoria` | Auditoria | 11 | Lista padrão + gaveta |
-| 8 | `/autorizacoes` | Autorizações | 3 | Lista padrão (cartões com ação) |
+| 8 | `/autorizacoes` | Autorizações (abas Esperando, Respondidos e Todos; telas faltantes) | 3 | Lista padrão (cartões com ação) |
 | 9 | `/avisos` | Alertas (central de alertas; antes "Todos os avisos") | 3 | Lista padrão (cartões com ação) |
 | 10 | `/cadastros/adicionais` | Adicionais | 11 | Lista padrão + gaveta |
 | 11 | `/cadastros/categorias` | Categorias | 11 | Lista padrão + gaveta |
@@ -132,9 +132,9 @@ estação): só recebe a identidade nova na conferência final.
 | 42 | `/financeiro/faturamento` | Faturamento | 10 | Painel |
 | 43 | `/financeiro` | Contas | 11 | Lista padrão |
 | 44 | `/funcionarios` | Funcionários (abas Funcionários e Cargos; `?aba=cargos` abre na tabela de cargos) | 9 | Lista padrão + gaveta |
-| 45 | `/gestao` | Resumo da Gestão | 2 | Painel (absorvida pela tela Hoje) |
-| 46 | `/historico/[id]` | Pedido (linha do tempo) | 3 | Gaveta |
-| 47 | `/historico` | Histórico de pedidos (busca) | 3 | Lista padrão |
+| 45 | `/gestao` | Resumo da Gestão (leva à tela Hoje, `/`; entrada do atalho instalado da Gestão) | 2 | Painel (absorvida pela tela Hoje; endereço antigo, redireciona) |
+| 46 | `/historico/[id]` | Pedido (linha do tempo; leva a `/historico?pedido=N`, a lista com a gaveta do pedido aberta) | 3 | Gaveta (endereço antigo, redireciona) |
+| 47 | `/historico` | Histórico de pedidos (busca; o pedido abre na gaveta, `?pedido=`) | 3 | Lista padrão + gaveta |
 | 48 | `/minha-conta` | Minha conta | 11 | Configurações (da pessoa) |
 | 49 | `/producao` | Produção | 12 | Aplicativo de função (cozinha), painel |
 | 50 | `/segundo-fator` | Segundo fator | 12 | Sem casca |
@@ -1401,4 +1401,106 @@ celular, com os mesmos itens.
   trocam a senha uma da outra (o site cai para a vitrine guardada). Combinado nas obras em paralelo: todo comando de teste
   exporta as mesmas senhas fictícias (`ERP_SENHA_SITE` e `ERP_SENHA_SITE_ORCAMENTO`). Um jeito fixo (ex.: no `CLAUDE.md` ou no
   próprio `papel-do-site.ts`) fica para decidir. Não é desta parte, mas apareceu aqui.
+
+## Telas faltantes (conferência final, 08/12/2026)
+A conferência final do layout novo achou quatro telas do inventário que nunca tinham sido convertidas (partes 2 e 3): o
+Histórico de pedidos (`/historico`), o pedido aberto com a linha do tempo (`/historico/[id]`), Autorizações (`/autorizacoes`) e
+o Resumo da Gestão (`/gestao`). **Só layout e navegação:** nenhuma rota de API, ação da matriz, permissão, regra de negócio ou
+migração mudou, e o domínio (`packages/`) não mudou: as leituras, os corpos das gravações e os parâmetros do endereço são os de
+sempre. Nenhuma peça comum mudou (`lista-padrao/`, `balcao.css`, `lista-padrao.css`, `horarios.css`, `Casca.tsx` e o topo
+ficaram como estavam; outra obra cuida deles).
+
+### O que foi feito (hipóteses reversíveis)
+1. **Histórico de pedidos na lista padrão, montada no servidor.** A página continua do servidor e chama o domínio
+   (`buscarPedidos`, `opcoesDaBusca`), com o mesmo alcance de cada cargo (quem vê todos vê a loja, o supervisor só o salão, o
+   atendente só os dele), sem rota nova. A lista (`historico/ListaDoHistorico.tsx`) só troca o endereço: o Next pede a página de
+   novo, sem recarregar, e a tela mostra "carregando".
+   - **Abas pela situação** (Todos, Abertos, Entregues, Fechados, Cancelados): é o filtro `situacao` de antes, no endereço.
+   - **O número das abas:** o domínio devolve a busca de 50 em 50, como antes. Para contar, a página lê a busca sem a situação,
+     de 50 em 50, **até 200 pedidos** (até 4 leituras da mesma função, com a mesma permissão): cabendo, a tela tem todos os
+     pedidos dos filtros, conta cada aba (já com a busca da barra) e mostra 50 por página com o total ("1–50 de 111 pedidos").
+     Passando de 200, como antes: a aba e a página vão ao domínio (`?situacao=`, `?pagina=`), a página diz "Pedidos 51 a 100 (há
+     mais)" e as abas ficam sem número (só a aberta mostra quantos achou, se couber numa página), como em Empresas. Nenhum
+     número pela metade. Um pedido novo entre uma leitura e outra não aparece duas vezes.
+   - **Chips no lugar do formulário:** "Período" (diz "Período: hoje", o dia, o intervalo ou "todos os dias") e "Mais filtros"
+     abrem a gaveta "Filtros do histórico" com os campos de antes (de, até, número, cliente, mesa, produto, aberto a partir das e
+     até as, valor a partir de e até), com a ajuda recolhida no "?" e os mesmos textos de explicação e exemplo; **Canal,
+     Atendente e Cozinha** viraram chips de escolha (Atendente e Cozinha só para quem vê todos, como antes). "Filtrar" põe tudo no
+     endereço, como o "Buscar" de antes (o link continua dando para guardar e mandar); "Tirar os filtros" volta a hoje (a aba
+     fica). O chip "Mais filtros" diz o que está valendo ("Mais filtros: número 1234, cliente Ana").
+   - **Busca da barra, sem acento,** nos pedidos carregados (nome, número, quem abriu e canal). Sem achar, oferece o filtro de
+     sempre: "Procurar o pedido 1234 em todos os dias" (para um número) ou "Procurar "ana" no nome do cliente".
+   - **Colunas** pedido (o nome que abre a gaveta e o número), canal, aberto em, aberto por, itens, situação (com
+     `SeloDeSituacao` e a palavra, nas cores dos selos de antes) e valor; colunas e ordem guardadas no aparelho, por pessoa
+     (`erp.lista.historico.<usuário>`); a aba fica no endereço. No celular, cartões.
+   - **Estados:** carregando (ao trocar de aba, de filtro ou de página), vazio com as mensagens de antes ("Nenhum pedido hoje
+     ainda. Mude a data para ver os de outros dias."; "Nenhum pedido com esses filtros. Tire um filtro ou mude a data."; e por
+     aba, "Nenhum pedido cancelado hoje."), a recusa do domínio com a mensagem de sempre ("Data inválida.", "A data inicial é
+     depois da data final (ou depois de hoje).", "Escolha um período de até um ano.") e o botão "Mudar os filtros", e a falha ao
+     ler com "Tentar de novo". **Mudança pequena de comportamento:** antes, uma falha que não era recusa do domínio (ex.: o banco
+     não respondeu) virava a página de erro do Next; agora fica no registro do servidor (sem dado pessoal além do id) e a tela diz
+     "Não deu para ler os pedidos agora." com "Tentar de novo", dentro da casca.
+   - As datas aparecem montadas à mão (dia, mês, ano, hora e minuto, no fuso da loja), para o texto do servidor e o do navegador
+     serem iguais (`historico/comum.ts`).
+2. **O pedido (linha do tempo) na gaveta.** O nome do pedido (ou o cartão, no celular) abre a gaveta à direita (no celular, a
+   folha de baixo) com tudo o que a página tinha: o resumo (canal, quem abriu e quando, valor enviado e a situação), Imprimir e
+   Baixar planilha (a mesma planilha), os tempos de cada parte com o padrão e o atraso, e cada evento com a hora gravada, quem,
+   onde, a parte e o tempo desde o anterior. A gaveta fica no endereço (`/historico?pedido=N`, junto dos filtros da lista):
+   **o endereço antigo `/historico/N` continua** (a busca geral leva para ele, e links guardados também) e vai para a lista com
+   a gaveta aberta. Assim o topo diz "Histórico de pedidos" e o item do menu fica aceso (antes, "Início"), sem mexer no topo
+   comum. A leitura continua no servidor (`linhaDoTempo`, a mesma permissão; fora dela, "Pedido não encontrado."). **Imprimir**
+   imprime só o pedido (sem o menu, o topo, a lista e os botões), em quantas folhas precisar. Esc fecha e o foco volta ao nome.
+3. **Autorizações em cartões com ação** (as peças da lista padrão; nada depende do `horarios.css`, então as bolinhas sumiram):
+   abas com a contagem **Esperando** (a inicial), **Respondidos** (aprovados, recusados, vencidos e usados; antes, a lista
+   "Respondidos nas últimas 24 horas" embaixo) e **Todos**. Esperando vem do que vence primeiro ao último; **um laranja só: o
+   "Aprovar" do primeiro** (o mais antigo), como o "Precisa de você" da tela Hoje (antes, cada pedido tinha o seu laranja). O
+   cartão mostra quem pediu, no caixa, quando e até quando vale; o respondido mostra quem respondeu. Carregando e erro com
+   "Tentar de novo"; a releitura (a cada 5 segundos) que falha deixa a lista na tela com o aviso e "Tentar de novo". As mesmas
+   rotas e corpos (`GET /api/caixa/autorizacoes/pendentes`, `POST /api/caixa/autorizacoes/responder { id, aprovado }`), as
+   mesmas permissões e a mesma lista para cada cargo (a rota devolve os 50 mais novos das últimas 24 horas: vindo 50,
+   Respondidos e Todos ficam sem número). Quem acompanha sem aprovar (sócio investidor e administrador) vê "Esperando
+   resposta", sem botões, e a frase do topo diz quem libera (os nomes saem de `CARGOS_QUE_LIBERAM`).
+4. **`/gestao` leva à tela Hoje.** O endereço continua: é a entrada (`start_url`) do atalho instalado da Gestão, com o escopo
+   "/". Quem podia abrir o Resumo (a mesma ação de antes, `usuarios.ver`: sócios, administrador, gerente e supervisor, todos do
+   menu agrupado) vai para `/` (redirecionamento temporário, 307), dentro do escopo do atalho. Os outros cargos continuam com a
+   recusa de sempre ("Seu cargo não permite esta tela"). O item "Resumo" continua no catálogo do aplicativo Gestão (é o endereço
+   do atalho; o menu agrupado já não o mostrava).
+
+### O que mudou de lugar (nenhum comportamento saiu)
+- Histórico: o formulário → os chips (Canal, Atendente, Cozinha) e a gaveta "Mais filtros" (o Período e os campos de digitar);
+  Situação → as abas; "Buscar" → "Filtrar" (no rodapé da gaveta); "Limpar" → "Tirar os filtros"; "Ver mais pedidos" → as
+  páginas (anterior e seguinte); os cartões da lista → a tabela (no celular, cartões); a página do pedido → a gaveta; "Voltar ao
+  histórico" → "Fechar" (ou Esc). Na gaveta de filtros, as datas não vêm mais preenchidas com hoje (antes, procurar só pelo
+  número com as datas preenchidas procurava só em hoje); sem data, vale a regra do domínio (hoje; com o número, todos os dias), e
+  a gaveta diz isso numa frase.
+- Autorizações: a lista "Respondidos nas últimas 24 horas" → a aba Respondidos; o "Aprovar" laranja de cada pedido → um só.
+- `/gestao`: a lista de atalhos → a tela Hoje.
+
+### Critério de aceite e evidência (telas faltantes)
+- Teste de tela novo `telas-faltantes.spec.ts`: Histórico (abas que somam, também com a busca; busca sem acento e a oferta de
+  procurar no servidor; chips e a gaveta dos filtros com o foco certo; Período; "Tirar os filtros"; Colunas guardadas depois de
+  recarregar; "Data inválida." com "Mudar os filtros"; vazio com a mensagem de sempre; carregando ao trocar de aba; a falha ao ler
+  com "Tentar de novo" na lista e na gaveta; mais de 200 pedidos com as páginas do servidor e as abas sem número, e até 200 com o
+  total; celular com cartões e a folha de baixo); a gaveta do pedido (clique, Enter, Esc com o foco de volta, `/historico/N`
+  levando à lista com a gaveta, topo e menu no Histórico, imprimir só o pedido, a planilha, "Pedido não encontrado."); quem vê o
+  quê (o supervisor sem o pedido do delivery, nem pela gaveta; a cozinheira recusada, também pelo endereço do pedido);
+  Autorizações (sem bolinha, abas que somam, um laranja só no que vence primeiro, recusar e aprovar com os mesmos corpos,
+  Respondidos sem botão, carregando, erro e a releitura que falha, celular com botões de 48 px, o administrador sem botões, e
+  atendente, caixa e cozinheira recusados com a API em 403); `/gestao` (gerente e supervisor na tela Hoje com 307, o manifesto
+  com o escopo "/", o caixa recusado).
+- Ajustados: `historico.spec.ts` (os filtros na gaveta e nos chips; o pedido na gaveta), `caixa.spec.ts` (o cartão da
+  autorização) e `ajuda-nos-campos.spec.ts` (os campos do Histórico na gaveta "Mais filtros"); mais `cascas`, `menu-agrupado`,
+  `cargos`, `hoje`, `avisos`, `clube` e a suíte inteira. `menu-exige.teste.ts` e `inventario-das-telas.teste.ts` continuam
+  verdes (nenhuma tela nova; as linhas 8, 45, 46 e 47 do inventário foram atualizadas).
+- Fotos antes e depois (1440, 1280 e 390; claro e escuro; a lista, o pedido aberto, os filtros, Autorizações, a aba
+  Respondidos e `/gestao`): `FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-telas-faltantes.spec.ts` e `scripts/comparar-telas.ts`.
+
+### Pendências das telas faltantes (para o responsável decidir)
+- **Número exato nas abas do Histórico com mais de 200 pedidos** (ex.: um mês inteiro): pede uma leitura no domínio que conte
+  por situação, com o mesmo alcance de cada cargo (o supervisor só o salão, o atendente só os dele). Hoje, até 200 o número é
+  exato; acima, só a aba aberta mostra quantos achou, se couber numa página.
+- **Filtro de cliente e de produto sem acento:** no domínio, "joao" não acha "João" (a busca da barra é sem acento, mas só nos
+  pedidos carregados). Igualar pede mudar a consulta do domínio.
+- **Autorizações com mais de 50 pedidos em 24 horas:** a rota devolve os 50 mais novos (como antes); vindo 50, as abas
+  Respondidos e Todos ficam sem número e a tela avisa. Ver os mais antigos pede a rota a paginar.
 

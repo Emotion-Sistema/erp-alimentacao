@@ -96,6 +96,14 @@ identidade nova com as mesmas peças. Tela de operação rápida: os botões do 
 some no celular; use uma barra própria, ex.: `.cx-acoes`), passos numerados com o **resumo fixo e o forte** à direita (Início do
 turno), lista padrão com a primeira linha urgente como o único forte (Receber) e a gaveta com o **forte de cada passo no rodapé**
 (um portal para o rodapé, com `form=` no botão: `caixa/receber/JanelaDaConta.tsx`). Estilo em `caixa/caixa.css` (prefixo `cx-`).
+Telas faltantes (nenhuma peça nova): lista padrão **montada no servidor**, quando a leitura não tem rota (a página do servidor
+chama o domínio; a lista só troca o endereço com `router.push` dentro de `useTransition`, que dá o "carregando"; a falha que não
+é recusa do domínio vira "Tentar de novo" com `router.refresh()`): `historico/ListaDoHistorico.tsx`. A gaveta de detalhe também
+pode ficar no endereço (`?pedido=`): o endereço antigo do detalhe redireciona para a lista com a gaveta aberta, e o topo e o menu
+ficam certos sem mexer na casca. Filtros de digitar numa gaveta aberta por chips na barra (`historico/FiltrosDoHistorico.tsx`).
+**Cartões com ação:** `CartaoQueAbre` sem `aoAbrir`, o selo no `lado` e os botões no `depois`, com o forte só no primeiro
+(`autorizacoes/Autorizacoes.tsx`). Data desenhada no servidor e no navegador: montada peça por peça (`quando` em
+`historico/comum.ts`), para os dois textos serem iguais.
 
 | Peça | Para quê | Principais props |
 |---|---|---|
