@@ -29,6 +29,8 @@ export type ContextoDoEstoque = {
   podeMargem: boolean;
   /** Cuida de todas as áreas (só então a lista de entradas traz valores). */
   todasAsAreas: boolean;
+  /** Cadastra ingredientes (cadastros.gerenciar): o estoque vazio mostra o caminho para Ingredientes. */
+  podeCadastrar: boolean;
   motivosDePerda: Opcao[];
   motivosDeBloqueio: Opcao[];
   /** Colunas da planilha de saldo inicial (para o modelo e a ajuda). */
@@ -44,6 +46,7 @@ export function contextoDoEstoque(ator: Ator): ContextoDoEstoque {
     podeDesfazer: pode(ator.cargoAtivo, "estoque.desfazer"),
     podeMargem: pode(ator.cargoAtivo, "compras.gerenciar"),
     todasAsAreas: minhas.length === AREAS_ESTOQUE.length,
+    podeCadastrar: pode(ator.cargoAtivo, "cadastros.gerenciar"),
     motivosDePerda: MOTIVOS_DE_PERDA.map((m) => ({ valor: m, texto: NOME_DO_MOTIVO_DE_PERDA[m] })),
     motivosDeBloqueio: MOTIVOS_DE_BLOQUEIO.map((m) => ({ valor: m, texto: NOME_DO_MOTIVO_DE_BLOQUEIO[m] })),
     camposDoSaldo: CAMPOS_DO_SALDO_INICIAL.map((c) => ({ campo: c.campo, rotulo: c.rotulo, obrigatorio: c.obrigatorio, explicacao: c.explicacao, exemplo: c.exemplo })),

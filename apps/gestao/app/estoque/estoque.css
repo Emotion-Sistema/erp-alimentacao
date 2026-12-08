@@ -43,7 +43,6 @@
 .est-saldos__area dd { margin: var(--espaco-1) 0 0; font-variant-numeric: tabular-nums; }
 .est-acoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
 .est-acoes > * { flex: 1 1 10rem; justify-content: center; }
-.est-acoes--grandes > * { min-height: calc(var(--alvo-toque) * 1.25); font-size: var(--texto-grande); }
 .est-lotes, .est-historico, .est-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-2); min-width: 0; }
 .est-lote, .est-mov, .est-linha {
   display: grid; gap: var(--espaco-1); min-width: 0; padding: var(--espaco-3);
@@ -65,9 +64,7 @@
 .est-contar > * { margin: 0; min-width: 0; }
 .est-contar__linha { margin: 0; min-width: 0; }
 .est-contar__grupo { border: 0; margin: 0; padding: 0; display: grid; gap: var(--espaco-2); min-width: 0; }
-.est-contar__grupo > legend { font-weight: var(--peso-forte); font-size: var(--texto-grande); padding: 0; }
-.est-entrada__campos { border: 0; margin: 0; padding: 0; display: grid; gap: var(--espaco-3); min-width: 0; }
-.est-entrada__campos > legend { font-weight: var(--peso-forte); padding: 0; margin-bottom: var(--espaco-2); }
+.est-contar__grupo > legend { font-weight: var(--peso-forte); font-size: 0.9375rem; padding: 0; }
 .est-foto { display: grid; gap: var(--espaco-2); min-width: 0; }
 .est-destaque { font-size: var(--texto-grande); }
 .est-total { margin: 0; font-weight: var(--peso-forte); font-variant-numeric: tabular-nums; }
@@ -180,3 +177,110 @@
 .casca .rep-direita .erp-botao { display: inline-flex; align-items: center; gap: var(--espaco-2); }
 .casca .rep-nota { margin: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); }
 .rep-cartao__selos { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1); }
+
+/* ==========================================================================================
+ * Conferência final do layout novo (decisão 0042, "Conferência final — Estoque"): as abas Contagem e Dar entrada e
+ * os estados. Um laranja só por área, nada de cartão dentro de cartão nem borda de 2 px, campos na largura certa (a
+ * ajuda fica no "?"). Só variáveis do tema; nenhuma peça da tela de horários (os itens para contar são daqui).
+ * ========================================================================================== */
+
+/* ---------- Contagem ---------- */
+.est-contagem { display: grid; gap: var(--espaco-4); min-width: 0; }
+.est-contagem > * { margin: 0; min-width: 0; }
+/* Contagem rápida e inventário lado a lado no computador; um embaixo do outro no celular. */
+.est-contagem__comecar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--espaco-4); min-width: 0; }
+.casca .est-contagem__comecar > .hor-secao { align-content: start; }
+.est-contagem__botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); min-width: 0; }
+/* Campos na largura certa (não a largura toda). */
+.est-contagem__campos { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--espaco-3); min-width: 0; }
+.casca .est-contagem__campos > .erp-campo { flex: 0 1 20rem; min-width: 0; margin: 0; }
+.casca .est-contagem__campos--largo > .erp-campo { flex-basis: 32rem; }
+/* Os itens para contar: pílulas de borda fina; marcado, o fundo marrom suave (o laranja é só do botão forte). */
+.est-escolhas { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--espaco-2); min-width: 0; }
+.est-escolhas > .erp-campo__titulo, .est-escolhas > .ajuda, .est-escolhas > .est-contagem__nada { flex-basis: 100%; }
+.est-escolha {
+  display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: var(--alvo-controle); padding: 0 var(--espaco-3);
+  border: 1px solid var(--cor-borda); border-radius: 999px; background: var(--cor-cartao); color: var(--cor-texto);
+  font-size: var(--letra-controle, 0.875rem); font-weight: var(--peso-forte); cursor: pointer;
+  transition: background-color var(--transicao), border-color var(--transicao);
+}
+.est-escolha:hover { background: var(--cor-superficie); }
+.est-escolha input { width: 1.125rem; height: 1.125rem; margin: 0; flex: none; accent-color: var(--cor-texto); cursor: pointer; }
+.est-escolha:has(input:checked) { background: var(--menu-ativo-fundo); color: var(--menu-ativo-texto); border-color: var(--cor-texto-suave); }
+.est-escolha:has(input:focus-visible) { box-shadow: var(--anel-foco); }
+.est-contagem__nada { margin: 0; font-size: 0.875rem; color: var(--cor-texto-suave); }
+/* A lista das contagens: linhas no mesmo bloco, com uma linha fina entre elas. */
+.est-contagem__lista { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
+.est-contagem__linha { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2) var(--espaco-4); padding: var(--espaco-3) 0; min-width: 0; }
+.est-contagem__linha:first-child { padding-top: var(--espaco-1); }
+.est-contagem__linha + .est-contagem__linha { border-top: 1px solid var(--cor-linha); }
+.est-contagem__texto { display: grid; gap: 2px; flex: 1 1 18rem; min-width: 0; }
+/* Tela de contar: quanto contou e a unidade na largura certa, com o Gravar (claro) ao lado. */
+.est-contar__campos { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--espaco-2) var(--espaco-3); min-width: 0; }
+.casca .est-contar__campos > .erp-campo { flex: 0 1 11rem; min-width: 0; margin: 0; }
+.casca .est-contar__campos > .erp-botao { flex: none; }
+
+/* ---------- Dar entrada: os blocos à esquerda e o resumo fixo com o botão forte à direita ---------- */
+.est-entrada { display: grid; grid-template-columns: minmax(0, 1fr) minmax(15rem, 17rem); gap: var(--espaco-4); align-items: start; min-width: 0; }
+.est-entrada__blocos { display: grid; gap: var(--espaco-4); min-width: 0; }
+.est-entrada__blocos > * { margin: 0; min-width: 0; }
+.casca .hor-secao.est-entrada__bloco { gap: var(--espaco-3); }
+.casca .est-entrada .erp-campo { margin: 0; min-width: 0; }
+.est-entrada__linha { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--espaco-3); min-width: 0; }
+/* Cada campo com a largura do que se escreve nele (o rótulo com o "?" cabe numa linha); as duas linhas do item cabem
+ * lado a lado no computador (1440) e no tablet (1280), com o resumo à direita. */
+.est-entrada__campo { flex: 0 1 10rem; min-width: 0; }
+.est-entrada__campo--largo { flex: 1 1 11rem; max-width: 26rem; }
+.est-entrada__campo--curto { flex-basis: 7rem; }
+.est-entrada__campo--numero, .est-entrada__campo--unidade { flex-basis: 9rem; }
+.est-entrada__campo--valor, .est-entrada__campo--lote { flex-basis: 8.5rem; }
+.est-entrada__campo--local { flex-basis: 8rem; }
+.est-entrada__campo--data { flex-basis: 10rem; }
+.est-entrada__campo--area { flex-basis: 12rem; }
+.casca .est-entrada__campo .erp-campo__entrada { width: 100%; }
+/* Os itens: partes do mesmo bloco, com uma linha fina entre elas (sem cartão dentro de cartão). */
+.est-entrada__itens { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
+.est-entrada__item { padding: var(--espaco-3) 0; min-width: 0; }
+.est-entrada__item:first-child { padding-top: 0; }
+.est-entrada__item + .est-entrada__item { border-top: 1px solid var(--cor-linha); }
+.est-entrada__campos { border: 0; margin: 0; padding: 0; display: grid; gap: var(--espaco-3); min-width: 0; }
+.est-entrada__cabeca-do-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); min-width: 0; }
+.est-entrada__titulo-do-item { font-size: 0.875rem; font-weight: var(--peso-forte); color: var(--cor-texto-suave); }
+.casca .est-entrada__tirar { background: transparent; box-shadow: none; color: var(--cor-texto-suave); padding: 0 var(--espaco-2); }
+.casca .est-entrada__tirar:hover:not(:disabled) { background: var(--cor-superficie); color: var(--cor-texto); }
+.est-entrada__lado {
+  position: sticky; top: var(--espaco-4); display: grid; gap: var(--espaco-3); min-width: 0; padding: var(--espaco-4) calc(var(--espaco-4) + 2px);
+  background: var(--cor-cartao); border-radius: var(--raio-cartao, 16px); box-shadow: var(--sombra-cartao, var(--sombra-1));
+}
+.est-entrada__lado > * { margin: 0; min-width: 0; }
+.casca .casca__conteudo .est-entrada__lado-titulo { margin: 0; font-size: 1rem; }
+.est-entrada__resumo { display: grid; margin: 0; }
+.est-entrada__resumo > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--espaco-1) var(--espaco-3); padding: var(--espaco-2) 0; border-top: 1px solid var(--cor-linha); }
+.est-entrada__resumo > div:first-child { border-top: 0; padding-top: 0; }
+.est-entrada__resumo dt { font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.est-entrada__resumo dd { margin: 0; min-width: 0; font-weight: var(--peso-forte); text-align: right; overflow-wrap: anywhere; }
+.casca .est-entrada__botao { width: 100%; justify-content: center; min-height: var(--alvo-toque); }
+/* Depois de gravar: o aviso, as etiquetas, a foto da nota (campo na largura certa) e "Dar entrada em outra compra". */
+.est-entrada-feita { display: grid; gap: var(--espaco-4); min-width: 0; }
+.est-entrada-feita > * { margin: 0; min-width: 0; }
+.casca .est-entrada-feita .est-foto { max-width: 32rem; }
+.casca .est-entrada-feita .erp-campo { margin: 0; }
+@media (max-width: 64rem) {
+  .est-entrada { grid-template-columns: minmax(0, 1fr); }
+  .est-entrada__lado { position: static; }
+}
+
+/* ---------- Custos do estoque ---------- */
+/* Dentro de um bloco do painel, o carregando não vira outro cartão (o bloco já é o cartão). */
+.casca .est-custos .pn-bloco .lp-estado--carregando { padding: 0; background: none; box-shadow: none; }
+
+/* ---------- Celular (até 640 px): campos dois a dois, botões na largura toda, alvos de 48 px ---------- */
+@media (max-width: 40rem) {
+  .est-entrada__campo { flex: 1 1 8.5rem; }
+  .est-entrada__campo--largo { flex-basis: 100%; max-width: none; }
+  .casca .est-contagem__campos > .erp-campo, .casca .est-contagem__campos--largo > .erp-campo { flex-basis: 100%; }
+  .casca .est-contagem__botoes .erp-botao, .casca .est-contagem__linha > .erp-botao { width: 100%; justify-content: center; min-height: var(--alvo-toque); }
+  .casca .est-contar__campos > .erp-campo { flex: 1 1 8rem; }
+  .casca .est-contar__campos > .erp-botao { width: 100%; justify-content: center; min-height: var(--alvo-toque); }
+  .est-escolha { min-height: var(--alvo-toque); }
+}
