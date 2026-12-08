@@ -1,7 +1,7 @@
 # 0043: Pix integrado, parte 1 (o núcleo, sem escolher o banco)
 
 - Data: 08/12/2026
-- Status: proposta (parte 1 pronta para revisão; a parte 2 depende do banco escolhido)
+- Status: proposta (parte 1 pronta para revisão; parte 2: Itaú escolhido em 08/12/2026, aguardando o sandbox)
 - Assunto da sessão: E19, Pix integrado (RC-13 §3, critério 7; RC-14 "Pix na entrega")
 
 ## Contexto
@@ -121,9 +121,16 @@ manual (Receber, conferindo o comprovante) continua.
 
 ## Parte 2: candidatos ao primeiro adaptador (informação de 08/12/2026)
 A loja recebe Pix hoje no Itaú, no Mercado Pago e na Unicred e aceita abrir conta em outro lugar (respostas às perguntas
-14 e 15 do roteiro). **A escolha final e os custos são do responsável.** O que se sabe até aqui:
-- **Itaú: candidato principal.** API Pix no padrão do Banco Central, com ambiente de testes; as credenciais e o
-  certificado (mTLS) são pedidos ao banco. Os segredos e o certificado vão só para o cofre.
+14 e 15 do roteiro). Os custos são do responsável.
+
+**Escolha do responsável (08/12/2026): o primeiro adaptador é o do Itaú.** Ele vai pedir ao dono da empresa que
+solicite ao Itaú a **API Pix Recebimentos com sandbox** (ambiente de testes); a Unicred será consultada sobre uma API
+Pix no padrão do Banco Central. O código da parte 1 continua independente do provedor; o adaptador do Itaú só começa
+com as credenciais e o certificado do sandbox no cofre.
+
+O que se sabe de cada um:
+- **Itaú: escolhido.** API Pix no padrão do Banco Central, com ambiente de testes; as credenciais e o certificado
+  (mTLS) são pedidos ao banco. Os segredos e o certificado vão só para o cofre.
 - **Mercado Pago:** API própria (fora do padrão do Banco Central); a documentação diz que o Pix não funciona com as
   credenciais de teste, o que dificulta testar antes de usar dinheiro de verdade.
 - **Unicred:** nenhuma documentação pública achada. Perguntar ao gerente da conta se a API segue o padrão do Banco Central
@@ -133,8 +140,8 @@ A loja recebe Pix hoje no Itaú, no Mercado Pago e na Unicred e aceita abrir con
   nenhum detalhe foi presumido.
 
 ## Perguntas ao responsável
-1. Confirma o Itaú como o primeiro banco do Pix integrado? Para isso: pedir ao Itaú as credenciais e o certificado do
-   ambiente de testes da API Pix (o passo a passo vem com a parte 2).
+1. ~~Qual banco primeiro?~~ Respondido em 08/12/2026: Itaú. Falta: o Itaú liberar a API Pix Recebimentos com sandbox
+   (pedido pelo dono da empresa) e a Unicred responder se tem API Pix no padrão do Banco Central.
 2. A validade de 15 minutos serve no balcão e na mesa?
 3. Pix que entra fora do prazo ou com valor diferente: a casa prefere devolver sempre, ou o gerente decide caso a caso?
 4. Quem pode ver e dar ciência a esses alertas: os mesmos do caixa (sócios, gerente e administrador)?
