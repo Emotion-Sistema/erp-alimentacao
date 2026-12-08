@@ -209,6 +209,17 @@ export function NovoPedido({
       setComanda(null);
       setDepois(new Set());
       setAgoraMesmo(new Set());
+      // Nada do pedido de antes fica aberto na tela: uma pergunta ("Desistir da comanda?", "Já entregou?"), a liberação sem
+      // saldo, uma gaveta ou um aviso de antes valeria, num toque, para o pedido novo da mesa.
+      setDesistindo(false);
+      setContaPedida(false);
+      setLiberar(null);
+      setEnviado(null);
+      setErro("");
+      setConfirmandoEntrega(null);
+      setConferindo(null);
+      setAlterando(null);
+      setJanela(null);
       setErroDaComanda("");
       setAnteriorFechada(fechou);
       setCarregandoComanda(true);
