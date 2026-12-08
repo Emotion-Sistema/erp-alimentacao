@@ -89,7 +89,9 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] (respondido em 03/12/2026: supervisor ou gerente libera; sim) E11: responder quem autoriza vender um prato quando o estoque do sistema diz que acabou, e se o prato sem ficha completa pode ir para a cozinha sem baixar estoque.
 
 ## Antes de pagamento e fiscal (etapas E19 e E20)
-- [ ] 👉 Escolher com o cliente o provedor de pagamento (Pix e cartão online) e abrir conta de testes.
+- [x] 👉 Provedor do Pix escolhido: Itaú (08/12/2026; a loja também recebe no Mercado Pago e na Unicred).
+- [ ] 👉 Mandar ao dono a mensagem pronta (08/12/2026) para ele pedir ao gerente do Itaú a "API Pix Recebimentos" com sandbox (contato técnico: você) e perguntar à Unicred se há API Pix no padrão do Banco Central. Quando o banco responder, avisar o Claude; credenciais e certificado nunca no chat.
+- [ ] 👉 Cartão online (E27): escolher o provedor depois.
 - [ ] 👉 Escolher com o contador o provedor fiscal e abrir conta de testes.
 
 ## Agora (E06)
