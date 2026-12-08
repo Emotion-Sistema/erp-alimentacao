@@ -77,6 +77,8 @@
 .entrada__cab p { font-size: 0.9375rem; color: var(--cor-texto-suave); }
 .sem-casca .entrada form { gap: var(--espaco-3); }
 .sem-casca .entrada form > .erp-botao { width: 100%; margin-top: var(--espaco-2); }
+/* Mandado antes de a página carregar (sem JavaScript): o aviso para tentar de novo, acima do formulário. */
+.sem-casca .entrada .erp-cartao > .erp-aviso { margin: 0 0 var(--espaco-3); }
 .entrada__rodape { margin: 0; text-align: center; font-size: 0.8125rem; color: var(--cor-texto-suave); }
 /* Segundo fator: passos numerados, o QR num quadro claro (o leitor do celular precisa do fundo claro), o código à mão. */
 .sem-casca .segundo-fator { width: 100%; max-width: 30rem; }
