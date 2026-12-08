@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as EventoDePonteiro } from "react";
-import { Aviso, SeloDeSituacao, type Situacao } from "@erp/interface";
+import { Aviso, Botao, SeloDeSituacao, type Situacao } from "@erp/interface";
 import { CIENCIA_MAXIMO, CIENCIA_MINIMO, PALAVRA_DA_SITUACAO, type CartaoDeAlerta, type CentralDeAlertas, type IconeDoAlerta } from "@erp/dominio/alertas";
 import { chamar } from "../chamar";
 import { EVENTO_AVISOS_MUDARAM } from "../CentralDeAvisos";
@@ -234,9 +234,12 @@ export function CentralDeAlertasTela() {
             onClick={() => setAba(x.aba)}
           >
             {x.nome}
-            <span className="alertas__conta" data-testid={`conta-${x.aba}`}>
-              {contagem[x.aba]}
-            </span>
+            {/* Só com a lista lida: carregando ou com erro, a aba não diz "0" (seria mentira). */}
+            {central && (
+              <span className="alertas__conta" data-testid={`conta-${x.aba}`}>
+                {contagem[x.aba]}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -248,10 +251,17 @@ export function CentralDeAlertasTela() {
           Ativar avisos no aparelho
         </button>
       )}
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      <div id="lista-de-alertas" role="tabpanel" aria-labelledby={`aba-${aba}`} className="alertas__lista">
+      {erro && (
+        <div className="alertas__erro" data-testid="alertas-erro">
+          <Aviso tipo="perigo">{erro}</Aviso>
+          <Botao variante="secundario" onClick={() => void carregar()}>
+            Tentar de novo
+          </Botao>
+        </div>
+      )}
+      <div id="lista-de-alertas" role="tabpanel" aria-labelledby={`aba-${aba}`} className="alertas__lista" aria-busy={!central && !erro ? true : undefined}>
         {!central ? (
-          !erro && <p className="hor-vazio">Carregando...</p>
+          !erro && <p className="hor-vazio">Carregando os alertas...</p>
         ) : visiveis.length === 0 ? (
           <p className="hor-vazio" data-testid="alertas-vazio">
             {aba === "urgentes" ? "Nenhum alerta urgente em aberto." : aba === "resolvidos" ? "Nenhum alerta resolvido nos últimos dias." : "Nenhum alerta por enquanto. Tudo em dia."}

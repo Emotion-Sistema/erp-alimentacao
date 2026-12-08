@@ -114,6 +114,40 @@ describe("telas: só as do menu do cargo", () => {
   });
 });
 
+describe("telas pelos nomes de antes (conferência final da 0042): Configurações, Cargos e Minha conta", () => {
+  const caminhos = async (a: Ator, q: string) => grupo(await buscar(a, q), "telas").map((t) => t.caminho);
+
+  it("o gerente acha cada seção de Configurações pelo nome antigo e pelo que tem nela", async () => {
+    expect(await caminhos(gerente, "turnos")).toContain("/configuracoes?secao=loja&tela=turnos");
+    expect(await caminhos(gerente, "estações")).toContain("/configuracoes?secao=cozinha&tela=estacoes");
+    expect(await caminhos(gerente, "preços no site")).toContain("/configuracoes?secao=cardapio&tela=precos-site");
+    expect(await caminhos(gerente, "ajustes do caixa")).toContain("/configuracoes?secao=caixa&tela=caixa");
+    expect(await caminhos(gerente, "tolerancia")).toContain("/configuracoes?secao=caixa&tela=caixa");
+    expect(await caminhos(gerente, "tipos de produção")).toContain("/configuracoes?secao=cozinha&tela=tipos-producao");
+    expect(await caminhos(gerente, "feriado")).toContain("/configuracoes?secao=loja&tela=horarios");
+  });
+
+  it("Cargos e permissões levam à aba Cargos de Funcionários (quem tem usuarios.ver); o caixa não acha", async () => {
+    expect(await caminhos(gerente, "cargos")).toContain("/funcionarios?aba=cargos");
+    expect(await caminhos(gerente, "permissões")).toContain("/funcionarios?aba=cargos");
+    expect(await caminhos(supervisor, "permissoes")).toContain("/funcionarios?aba=cargos");
+    expect(await caminhos(caixa, "cargos")).not.toContain("/funcionarios?aba=cargos");
+    expect(await caminhos(atendente, "permissoes")).not.toContain("/funcionarios?aba=cargos");
+  });
+
+  it("Minha conta: qualquer pessoa com cargo acha", async () => {
+    for (const a of [gerente, caixa, atendente, cozinheira]) expect(await caminhos(a, "minha conta"), a.cargoAtivo!).toContain("/minha-conta");
+  });
+
+  it("a mesma permissão da tela de destino: o supervisor não acha Turnos nem Ajustes do caixa; o caixa, nenhuma Configuração", async () => {
+    expect(await caminhos(supervisor, "turnos")).not.toContain("/configuracoes?secao=loja&tela=turnos");
+    expect(await caminhos(supervisor, "ajustes do caixa")).not.toContain("/configuracoes?secao=caixa&tela=caixa");
+    expect(await caminhos(supervisor, "estações")).toContain("/configuracoes?secao=cozinha&tela=estacoes");
+    expect((await caminhos(caixa, "configuracoes")).filter((c) => c.startsWith("/configuracoes"))).toEqual([]);
+    expect((await caminhos(atendente, "turnos")).filter((c) => c.startsWith("/configuracoes"))).toEqual([]);
+  });
+});
+
 describe("produtos, fichas e pessoas: com a ação de cada tela", () => {
   it("produtos e fichas: quem tem cadastros.ver (cozinheira, gerente); o atendente e o caixa, não", async () => {
     expect(titulos(await buscar(cozinheira, "agua"), "produtos")).toContain("Água mineral 500 ml");

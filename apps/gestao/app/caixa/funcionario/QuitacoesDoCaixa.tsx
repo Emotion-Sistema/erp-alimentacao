@@ -6,6 +6,9 @@
  *
  * Layout novo (decisão 0042, parte 12a): a lista num bloco, com o selo "Estornada" (cinza, com a palavra), e o estorno
  * na gaveta (no celular, folha de baixo), com o "Estornar a quitação" no rodapé. A mesma rota e o mesmo corpo de antes.
+ *
+ * Conferência final (0042, grupo B): a leitura que falha não some calada; o bloco aparece com o aviso e "Tentar de novo"
+ * (numa releitura que falha, a lista que já estava fica).
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
@@ -21,45 +24,59 @@ export function QuitacoesDoCaixa({ versao }: { versao: number }) {
   const [lista, setLista] = useState<Quitacao[]>([]);
   const [aberta, setAberta] = useState<Quitacao | null>(null);
   const [ok, setOk] = useState("");
+  const [erro, setErro] = useState("");
 
   const carregar = useCallback(async () => {
     const r = await chamar<Quitacao[]>("/api/caixa/funcionario/quitacoes");
-    if (r.ok && r.dados) setLista(r.dados);
+    if (r.ok && r.dados) {
+      setLista(r.dados);
+      setErro("");
+    } else setErro(r.mensagem);
   }, []);
   useEffect(() => {
     void carregar();
   }, [carregar, versao]);
 
-  if (lista.length === 0) return null;
+  if (lista.length === 0 && !erro) return null;
   return (
     <section className="hor-secao cx-quitacoes" aria-labelledby="quit-caixa" data-testid="quitacoes-do-caixa">
       <h2 id="quit-caixa">
-        Quitações feitas neste caixa <span className="lp-contagem">{lista.length}</span>
+        Quitações feitas neste caixa {lista.length > 0 && <span className="lp-contagem">{lista.length}</span>}
       </h2>
+      {erro && (
+        <div className="lp-estado" data-testid="quitacoes-erro">
+          <Aviso tipo="perigo">{erro}</Aviso>
+          <Botao variante="secundario" onClick={() => void carregar()}>
+            Tentar de novo
+          </Botao>
+        </div>
+      )}
       {ok && (
         <Aviso tipo="sucesso">
           <span role="status">{ok}</span>
         </Aviso>
       )}
-      <ul className="hor-cats">
-        {lista.map((q) => (
-          <li key={q.id} className="hor-cats__item">
-            <div className={q.estornada ? "hor-cat hor-cat--inativa" : "hor-cat"}>
-              <span className="hor-cat__nome">
-                {q.funcionario}: {reais(q.valorCentavos)} ({q.forma})
-              </span>
-              <span className="hor-cat__descricao">{q.estornada ? <SeloDeSituacao situacao="inativo">Estornada</SeloDeSituacao> : `Às ${formatarDataHora(q.em)}`}</span>
-              {!q.estornada && (
-                <span className="hor-cat__acoes">
-                  <Botao variante="secundario" onClick={() => (setOk(""), setAberta(q))} aria-label={`Estornar a quitação de ${q.funcionario}`}>
-                    Estornar
-                  </Botao>
+      {lista.length > 0 && (
+        <ul className="hor-cats">
+          {lista.map((q) => (
+            <li key={q.id} className="hor-cats__item">
+              <div className={q.estornada ? "hor-cat hor-cat--inativa" : "hor-cat"}>
+                <span className="hor-cat__nome">
+                  {q.funcionario}: {reais(q.valorCentavos)} ({q.forma})
                 </span>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
+                <span className="hor-cat__descricao">{q.estornada ? <SeloDeSituacao situacao="inativo">Estornada</SeloDeSituacao> : `Às ${formatarDataHora(q.em)}`}</span>
+                {!q.estornada && (
+                  <span className="hor-cat__acoes">
+                    <Botao variante="secundario" onClick={() => (setOk(""), setAberta(q))} aria-label={`Estornar a quitação de ${q.funcionario}`}>
+                      Estornar
+                    </Botao>
+                  </span>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
       {aberta && (
         <GavetaDoEstorno
           quitacao={aberta}

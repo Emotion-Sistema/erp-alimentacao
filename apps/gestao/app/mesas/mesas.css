@@ -43,6 +43,8 @@
 }
 .mesa--ocupada { --m-fundo: var(--mesa-ocupada-fundo); --m-texto: var(--mesa-ocupada-texto); --m-borda: var(--mesa-ocupada-borda); --m-cadeira: var(--mesa-ocupada-cadeira); }
 .mesa--conta { --m-fundo: var(--mesa-conta-fundo); --m-texto: var(--mesa-conta-texto); --m-borda: var(--mesa-conta-borda); --m-cadeira: var(--mesa-conta-cadeira); }
+/* Sem a primeira leitura (carregando ou falhou): cinza e sem "Livre" (conferência final da 0042, grupo B). */
+.mesa--sem-leitura { --m-fundo: var(--situacao-inativo-fundo); --m-texto: var(--situacao-inativo-texto); --m-borda: var(--cor-borda); --m-cadeira: var(--cor-borda); }
 .mesa:active { transform: scale(0.97); }
 .mesa--apagada { opacity: 0.28; }
 .mesa__cadeiras { display: flex; justify-content: space-evenly; padding: 0 14%; }
@@ -96,6 +98,7 @@
 .mesas-pop__cab.mesa--livre { --m-fundo: var(--mesa-livre-fundo); --m-texto: var(--mesa-livre-texto); --m-borda: var(--mesa-livre-borda); }
 .mesas-pop__cab.mesa--ocupada { --m-fundo: var(--mesa-ocupada-fundo); --m-texto: var(--mesa-ocupada-texto); --m-borda: var(--mesa-ocupada-borda); }
 .mesas-pop__cab.mesa--conta { --m-fundo: var(--mesa-conta-fundo); --m-texto: var(--mesa-conta-texto); --m-borda: var(--mesa-conta-borda); }
+.mesas-pop__cab.mesa--sem-leitura { --m-fundo: var(--situacao-inativo-fundo); --m-texto: var(--situacao-inativo-texto); --m-borda: var(--cor-borda); }
 .casca .casca__conteudo .mesas-pop__cab h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 1.125rem; }
 .mesas-pop__cab p { margin: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); }
 .mesas-pop__onde { display: flex; flex-wrap: wrap; gap: 2px 12px; }

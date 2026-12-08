@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function PaginaDaFicha({ params }: { params: Promise<{ id: string }> }) {
   const [ator, { id }] = await Promise.all([carregarAtor(), params]);
   return (
-    <Casca ator={ator} app="cadastros" exige="cadastros.ver">
+    <Casca ator={ator} app="cadastros" exige="cadastros.ver" pai="/cadastros/fichas">
       <FichaAberta id={id} podeGerenciar={pode(ator.cargoAtivo, "cadastros.gerenciar")} podeVerCusto={pode(ator.cargoAtivo, "custos.ver")} />
     </Casca>
   );

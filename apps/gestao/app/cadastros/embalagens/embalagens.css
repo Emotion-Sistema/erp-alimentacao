@@ -37,7 +37,7 @@
 }
 .emb-chip {
   display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: 44px; max-width: 100%;
-  padding: 0 var(--espaco-2) 0 var(--espaco-4); border: 2px solid var(--cor-borda); border-radius: 999px;
+  padding: 0 var(--espaco-2) 0 var(--espaco-4); border: 1px solid var(--cor-borda-suave); border-radius: 999px;
   background: var(--cor-cartao); color: var(--cor-texto); font: inherit; font-size: var(--texto-pequeno); font-weight: var(--peso-forte); cursor: pointer;
   transition: background-color var(--transicao), border-color var(--transicao), color var(--transicao), box-shadow var(--transicao);
 }
@@ -46,9 +46,10 @@
   display: inline-grid; place-items: center; min-width: 1.75rem; height: 1.75rem; padding: 0 var(--espaco-2); border-radius: 999px;
   background: var(--selo-neutro-fundo); color: var(--selo-neutro-texto); font-weight: var(--peso-forte); font-variant-numeric: tabular-nums;
 }
-.emb-chip:hover:not(:disabled) { background: var(--cor-superficie); border-color: var(--cor-texto-suave); }
-.emb-chip[aria-pressed="true"], .emb-chip[aria-pressed="true"]:hover:not(:disabled) { background: var(--cor-primaria); border-color: var(--cor-primaria); color: var(--cor-primaria-texto); box-shadow: var(--brilho-botao); }
-.emb-chip[aria-pressed="true"] .emb-chip__conta { background: var(--cor-cartao); color: var(--cor-primaria); }
+/* Layout novo (conferência final da decisão 0042): pílula de 1 px e a escolhida em marrom suave, nunca laranja cheio. */
+.emb-chip:hover:not(:disabled) { background: var(--cor-superficie); }
+.emb-chip[aria-pressed="true"], .emb-chip[aria-pressed="true"]:hover:not(:disabled) { background: var(--menu-ativo-fundo); border-color: transparent; color: var(--menu-ativo-texto); }
+.emb-chip[aria-pressed="true"] .emb-chip__conta { background: var(--cor-cartao); color: var(--cor-texto); }
 .emb-chip:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* ---------- corredores ---------- */
@@ -140,15 +141,17 @@
 .emb-toast--perigo { border-left-color: var(--cor-perigo); }
 .emb-toast--perigo > .erp-icone { color: var(--cor-perigo); }
 .emb-toast__texto { flex: 1 1 12rem; font-weight: var(--peso-forte); overflow-wrap: anywhere; }
+/* "Desfazer" e o fechar do aviso rápido: botões claros, sem borda grossa nem letra laranja (conferência final). */
 .emb-toast__botao, .emb-toast__fechar {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--espaco-2); min-height: 44px; min-width: 44px;
-  padding: 0 var(--espaco-3); background: var(--cor-cartao); border: 2px solid var(--cor-borda); border-radius: var(--raio);
-  color: var(--cor-primaria); font: inherit; font-weight: var(--peso-forte); cursor: pointer;
-  transition: background-color var(--transicao), border-color var(--transicao);
+  padding: 0 var(--espaco-3); background: var(--cor-superficie); border: 0; border-radius: var(--raio-controle, 10px);
+  color: var(--cor-texto); font: inherit; font-weight: var(--peso-forte); cursor: pointer;
+  transition: background-color var(--transicao);
 }
-.emb-toast__botao:hover { background: var(--cor-superficie); border-color: var(--cor-texto-suave); }
-.emb-toast__fechar { background: transparent; border-color: transparent; color: var(--cor-texto-suave); padding: 0; }
-.emb-toast__fechar:hover { background: var(--cor-superficie); border-color: var(--cor-borda-suave); }
+.emb-toast__botao:hover { background: var(--cor-superficie-forte, var(--cor-superficie)); }
+.emb-toast__botao:focus-visible, .emb-toast__fechar:focus-visible { outline: 0; box-shadow: var(--anel-foco); }
+.emb-toast__fechar { background: transparent; color: var(--cor-texto-suave); padding: 0; }
+.emb-toast__fechar:hover { background: var(--cor-superficie); }
 /* No computador o aviso fica no canto, longe do meio da tela; a página ganha folga embaixo. */
 @media (min-width: 64rem) {
   .emb-toast__regiao { justify-content: flex-end; padding-right: var(--espaco-5); }
@@ -160,75 +163,83 @@
   to { transform: none; opacity: 1; }
 }
 
-/* ---------- painel lateral / folha de baixo ---------- */
+/* ---------- painel lateral / folha de baixo ----------
+ * Desde a conferência final da decisão 0042, a mesma cara da gaveta da lista padrão (lista-padrao.css, `.lp-gaveta`): à
+ * direita com 30rem, sem faixa laranja no alto, o "Fechar" de sempre, véu quase transparente, rodapé com Cancelar e o
+ * Salvar (o único laranja) e, no celular, a folha de baixo com a alça. Os tipos são pílulas de 1 px, a escolhida em
+ * marrom suave (antes: laranja cheio, o segundo laranja da gaveta, e bordas de 2 px). */
 .emb-painel {
-  position: fixed; inset: 0 0 0 auto; margin: 0; padding: 0; border: 0; border-left: 1px solid var(--cor-borda-suave); overflow: hidden;
-  width: min(34rem, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh;
-  background: var(--cor-cartao); color: var(--cor-texto); box-shadow: var(--sombra-3);
+  position: fixed; inset: 0 0 0 auto; margin: 0 0 0 auto; padding: 0; border: 0; overflow: hidden;
+  width: min(30rem, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh;
+  background: var(--cor-fundo); color: var(--cor-texto); border-radius: var(--raio-cartao, 16px) 0 0 var(--raio-cartao, 16px);
+  box-shadow: -20px 0 50px -20px color-mix(in srgb, var(--cor-faixa-escura) 40%, transparent);
   animation: emb-lado 0.22s ease-out;
 }
-.emb-painel::backdrop {
-  background: color-mix(in srgb, var(--cor-texto) 45%, transparent);
-  backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
-}
+.emb-painel::backdrop { background: color-mix(in srgb, var(--cor-faixa-escura) 8%, transparent); }
 .emb-painel[open] { display: flex; flex-direction: column; }
-.emb-painel__form { display: flex; flex-direction: column; flex: 1 1 auto; height: 100%; min-height: 0; }
+.emb-painel__form { display: flex; flex-direction: column; flex: 1 1 auto; height: 100%; min-height: 0; position: relative; }
 .emb-painel__cabeca, .emb-painel__rodape { flex: none; }
-.emb-painel__corpo { flex: 1 1 auto; min-height: 0; position: relative; }
-.emb-painel__form { position: relative; }
 .emb-painel__cabeca {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); padding: calc(var(--espaco-3) + 4px) var(--espaco-4) var(--espaco-3);
-  border-bottom: 1px solid var(--cor-borda-suave);
-  background: linear-gradient(90deg, var(--cor-ambar), var(--cor-marca) 55%, var(--cor-primaria)) top / 100% 4px no-repeat, var(--cor-cartao);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); padding: var(--espaco-4) var(--espaco-5) var(--espaco-3);
+  border-bottom: 1px solid var(--cor-linha); background: var(--cor-fundo);
 }
-.emb-painel__cabeca h2 { margin: 0; font-size: var(--texto-grande); overflow-wrap: anywhere; min-width: 0; }
-.emb-painel__fechar {
-  display: inline-grid; place-items: center; flex: none; width: var(--alvo-toque); height: var(--alvo-toque);
-  background: var(--cor-cartao); border: 2px solid var(--cor-borda); border-radius: var(--raio); color: var(--cor-texto); cursor: pointer;
-  box-shadow: var(--sombra-1); transition: background-color var(--transicao), border-color var(--transicao);
+.emb-painel__cabeca h2 { margin: 0; font-size: 1.125rem; overflow-wrap: anywhere; min-width: 0; }
+.casca .emb-painel__fechar { display: inline-flex; align-items: center; gap: var(--espaco-2); flex: none; width: auto; margin: 0; padding-inline: var(--espaco-4); }
+.emb-painel__corpo {
+  flex: 1 1 auto; min-height: 0; position: relative; overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--espaco-4) var(--espaco-5) var(--espaco-5); display: grid; gap: var(--espaco-3); align-content: start; min-width: 0;
 }
-.emb-painel__fechar:hover { background: var(--cor-superficie); border-color: var(--cor-texto-suave); }
-.emb-painel__corpo { overflow-y: auto; overscroll-behavior: contain; padding: var(--espaco-4); display: grid; gap: var(--espaco-3); align-content: start; min-width: 0; }
 .emb-painel__corpo > * { min-width: 0; }
 .emb-painel__corpo .erp-campo { margin-bottom: 0; }
-.emb-painel__rodape { display: grid; gap: var(--espaco-2); padding: var(--espaco-3) var(--espaco-4); border-top: 1px solid var(--cor-borda-suave); background: var(--cor-superficie); box-shadow: 0 -8px 20px -12px color-mix(in srgb, var(--cor-texto) 28%, transparent); }
+.emb-painel__rodape { display: grid; gap: var(--espaco-2); padding: var(--espaco-3) var(--espaco-5); border-top: 1px solid var(--cor-linha); background: var(--cor-fundo); }
 .emb-painel__rodape [data-testid="situacao-do-painel"]:empty { display: none; }
 .emb-painel__rodape .erp-faixa { margin: 0; }
-.emb-painel__botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
-.emb-painel__botoes > * { flex: 1 1 9rem; }
+.emb-painel__botoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--espaco-2); }
+.casca .emb-painel__botoes .erp-botao { min-width: 8rem; display: inline-flex; align-items: center; justify-content: center; gap: var(--espaco-2); width: auto; margin: 0; }
+.casca .emb-painel__botoes .erp-botao--secundario { background: transparent; box-shadow: none; }
+/* "Como vai ficar": a linha do catálogo, sem cartão nem borda tracejada. */
 .emb-painel__previa { display: grid; gap: var(--espaco-1); }
-.emb-painel__previa .emb-cartao { padding: var(--espaco-2) var(--espaco-3); gap: var(--espaco-2); }
+.emb-painel__previa .emb-cartao, .emb-painel__previa .emb-cartao:hover { padding: 0; gap: var(--espaco-2); background: transparent; border: 0; border-radius: 0; box-shadow: none; }
+.emb-painel__previa .emb-cartao__nome { font-size: 0.9375rem; }
 .emb-painel__rotulo { margin: 0; font-size: 0.75rem; font-weight: var(--peso-forte); letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-texto-suave); }
-.emb-painel__previa-vazia { margin: 0; font-style: italic; color: var(--cor-texto-suave); }
+.emb-painel__previa-vazia { margin: 0; font-size: 0.875rem; color: var(--cor-texto-suave); }
 .emb-painel__erro:empty { display: none; }
 .emb-painel__erro:focus { outline: none; }
 .emb-painel__tipos { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: var(--espaco-2); }
-.emb-painel__tipos legend { font-weight: var(--peso-forte); padding: 0; margin-bottom: var(--espaco-2); }
+.emb-painel__tipos legend { font-weight: var(--peso-forte); font-size: 0.875rem; padding: 0; margin-bottom: var(--espaco-2); }
 .emb-painel__chips { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
 .emb-painel__medida { display: grid; gap: var(--espaco-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .emb-painel__medida select { min-width: 0; }
 .emb-painel__reativar { display: grid; gap: var(--espaco-2); justify-items: start; }
 .emb-tipo {
-  display: inline-flex; align-items: center; gap: var(--espaco-1); min-height: var(--alvo-toque); padding: 0 var(--espaco-4);
-  background: var(--cor-cartao); color: var(--cor-texto); border: 2px solid var(--cor-borda); border-radius: var(--raio);
-  font: inherit; font-weight: var(--peso-forte); cursor: pointer; box-shadow: var(--sombra-1);
+  display: inline-flex; align-items: center; gap: var(--espaco-1); min-height: var(--alvo-controle, 44px); padding: 0 var(--espaco-3);
+  background: var(--cor-cartao); color: var(--cor-texto); border: 1px solid var(--cor-borda-suave); border-radius: 999px;
+  font: inherit; font-size: 0.875rem; font-weight: var(--peso-forte); cursor: pointer;
   transition: background-color var(--transicao), border-color var(--transicao), color var(--transicao);
 }
 .emb-tipo:first-letter { text-transform: uppercase; }
-.emb-tipo:hover:not(:disabled) { background: var(--cor-superficie); border-color: var(--cor-texto-suave); }
-.emb-tipo[aria-pressed="true"], .emb-tipo[aria-pressed="true"]:hover:not(:disabled) { background: var(--cor-primaria); color: var(--cor-primaria-texto); border-color: var(--cor-primaria); box-shadow: var(--brilho-botao); }
+.emb-tipo:hover:not(:disabled) { background: var(--cor-superficie); }
+.emb-tipo[aria-pressed="true"], .emb-tipo[aria-pressed="true"]:hover:not(:disabled) { background: var(--menu-ativo-fundo); color: var(--menu-ativo-texto); border-color: transparent; }
+.emb-tipo:focus-visible { outline: 0; box-shadow: var(--anel-foco); }
 .emb-tipo:disabled { opacity: 0.55; cursor: not-allowed; }
 .emb-tipo--outro { border-style: dashed; }
 @keyframes emb-lado {
-  from { transform: translateX(2rem); opacity: 0; }
+  from { transform: translateX(40px); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
 @media (max-width: 40rem) {
   .emb-painel {
-    inset: auto 0 0 0; width: 100vw; height: auto; max-height: 92dvh; border-left: 0; border-top: 1px solid var(--cor-borda-suave);
-    border-radius: var(--raio-grande) var(--raio-grande) 0 0; animation-name: emb-baixo;
+    inset: auto 0 0 0; margin: auto 0 0; width: 100vw; height: 92dvh; max-height: 92dvh;
+    border-radius: var(--raio-cartao, 16px) var(--raio-cartao, 16px) 0 0; animation-name: emb-baixo;
   }
-  .emb-painel__form { height: auto; max-height: 92dvh; }
+  .emb-painel__form { height: 100%; }
+  .emb-painel__cabeca { position: relative; padding: var(--espaco-5) var(--espaco-3) var(--espaco-3); }
+  /* A alça da folha de baixo, como na gaveta da lista padrão. */
+  .emb-painel__cabeca::before { content: ""; position: absolute; top: 8px; left: 50%; width: 46px; height: 4px; margin-left: -23px; border-radius: 3px; background: var(--cor-borda-suave); }
+  .emb-painel__corpo { padding: var(--espaco-3); }
+  .emb-painel__rodape { padding: var(--espaco-3); }
+  .casca .emb-painel__botoes .erp-botao { flex: 1 1 0; min-height: var(--alvo-toque); }
+  .casca .emb-painel__botoes .erp-botao[type="submit"] { flex-grow: 1.8; }
   .emb-painel__medida { grid-template-columns: minmax(0, 1fr); }
 }
 @keyframes emb-baixo {

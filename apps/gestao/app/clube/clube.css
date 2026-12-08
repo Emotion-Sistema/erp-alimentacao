@@ -5,10 +5,11 @@
  */
 .clube__titulo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); margin-bottom: var(--espaco-2); }
 .clube__titulo h1 { margin: 0; }
+/* A faixa "o Clube começa com o aplicativo": o aviso de informação de sempre (filete fino, sem moldura nem ouro). */
 .clube__faixa {
-  margin: 0; padding: var(--espaco-3) var(--espaco-4); max-width: 60rem; overflow-wrap: anywhere;
-  background: color-mix(in srgb, var(--cor-ouro) 18%, var(--cor-cartao)); color: var(--cor-texto);
-  border: 1px solid var(--cor-borda-suave); border-left: 6px solid var(--cor-ouro); border-radius: var(--raio);
+  margin: 0; padding: var(--espaco-3) var(--espaco-4); max-width: 60rem; overflow-wrap: anywhere; font-size: 0.875rem;
+  background: var(--situacao-info-fundo); color: var(--cor-texto);
+  border: 0; border-left: 3px solid var(--cor-info); border-radius: var(--raio-controle, 10px);
 }
 .clube__painel { display: grid; gap: var(--espaco-4); min-width: 0; }
 .clube__painel > * { min-width: 0; margin: 0; }
@@ -16,14 +17,11 @@
 .clube__nota { margin: 0; font-size: var(--texto-pequeno); color: var(--cor-texto-suave); overflow-wrap: anywhere; }
 .clube__presente--desligado { border-style: dashed; }
 
-/* Prévia do desconto e frases calculadas. */
-.clube__previa {
-  display: grid; gap: var(--espaco-2); min-width: 0; padding: var(--espaco-4);
-  background: var(--cor-cartao); border: 1px solid var(--cor-borda-suave); border-left: 6px solid var(--cor-primaria); border-radius: var(--raio);
-}
+/* Prévia do desconto e frases calculadas: uma parte do mesmo cartão, separada por uma linha fina (layout novo). */
+.clube__previa { display: grid; gap: var(--espaco-2); min-width: 0; padding-top: var(--espaco-3); border-top: 1px solid var(--cor-linha); }
 .clube__previa > * { margin: 0; min-width: 0; }
 .clube__previa-titulo { font-size: 0.75rem; font-weight: var(--peso-forte); letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-texto-suave); }
-.clube__previa-frase { margin: 0; font-weight: var(--peso-forte); font-size: var(--texto-grande); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.clube__previa-frase { margin: 0; font-weight: var(--peso-forte); font-size: 0.9375rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 /* Contador de letras logo abaixo do campo. */
 .clube__com-contador { display: grid; gap: var(--espaco-1); min-width: 0; }
@@ -50,7 +48,10 @@
   .clube .hor-secao { padding: var(--espaco-3); }
 }
 
-/* Prêmios e campanhas na lista padrão (decisão 0042, parte 11b). */
+/* Prêmios e campanhas na lista padrão (decisão 0042, parte 11b). A seção não é cartão: o título, a busca e as visões ficam
+   no fundo da tela e a tabela (ou, no celular, os cartões) é o único cartão, como em toda lista padrão (conferência final:
+   antes era a tabela num cartão dentro do cartão da seção). */
 .clube__lista-padrao { display: grid; gap: var(--espaco-3); min-width: 0; }
 .clube__lista-padrao > * { margin: 0; min-width: 0; }
+.casca .hor-secao.clube__lista-padrao { padding: var(--espaco-2) 0 0; background: transparent; box-shadow: none; border-radius: 0; }
 .casca .erp-botao.clube__cancelar { width: auto; color: var(--cor-perigo); }

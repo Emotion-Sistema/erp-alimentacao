@@ -627,17 +627,18 @@ export function nomeDaVisaoDeFichas(v: VisaoDeFichas, podeVerCusto: boolean): st
 export const custoAcimaDoLimite = (f: Pick<FichaParaVisao, "custoPbLoja" | "custoPbDelivery">, limiteCustoPb: number) =>
   (f.custoPbLoja !== null && f.custoPbLoja > limiteCustoPb) || (f.custoPbDelivery !== null && f.custoPbDelivery > limiteCustoPb);
 
-export function fichaNaVisao(f: FichaParaVisao, v: VisaoDeFichas, limiteCustoPb: number, podeVerCusto: boolean): boolean {
+/** `limiteCustoPb`: nulo para quem não vê custo (o servidor nem manda o limite; ver `painelDeFichas`). */
+export function fichaNaVisao(f: FichaParaVisao, v: VisaoDeFichas, limiteCustoPb: number | null, podeVerCusto: boolean): boolean {
   if (v === "todas") return true;
   if (v === "fora_de_uso") return fichaForaDeUso(f);
   if (fichaForaDeUso(f)) return false;
   if (v === "pendentes") return !f.completa || (podeVerCusto && (f.custoCentavos === null || f.custoParcial));
-  if (v === "acima_do_limite") return podeVerCusto && custoAcimaDoLimite(f, limiteCustoPb);
+  if (v === "acima_do_limite") return podeVerCusto && limiteCustoPb !== null && custoAcimaDoLimite(f, limiteCustoPb);
   return f.alergenicos.situacao === "em_conferencia";
 }
 
 /** Quantas fichas em cada visão (as que a pessoa vê). */
-export function contarVisoesDeFichas(fichas: readonly FichaParaVisao[], limiteCustoPb: number, podeVerCusto: boolean): Partial<Record<VisaoDeFichas, number>> {
+export function contarVisoesDeFichas(fichas: readonly FichaParaVisao[], limiteCustoPb: number | null, podeVerCusto: boolean): Partial<Record<VisaoDeFichas, number>> {
   const saida: Partial<Record<VisaoDeFichas, number>> = {};
   for (const v of visoesDeFichas(podeVerCusto)) saida[v] = fichas.filter((f) => fichaNaVisao(f, v, limiteCustoPb, podeVerCusto)).length;
   return saida;

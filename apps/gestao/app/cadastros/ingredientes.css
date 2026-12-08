@@ -23,78 +23,13 @@
 .ingredientes__form > * { min-width: 0; }
 .ingredientes__form .erp-aviso { margin: 0; }
 
-/* ---------- janela (popup) ----------
- * Cartão leite fresco com sombra funda, filete da marca no alto e fundo café translúcido desfocado. */
-.janela {
-  margin: auto; padding: 0; border: 1px solid var(--cor-borda-suave); border-radius: var(--raio-grande); overflow: hidden; overflow: clip;
-  width: min(60rem, calc(100vw - 2rem)); max-width: calc(100vw - 2rem); max-height: min(90dvh, 60rem);
-  background: var(--cor-cartao); color: var(--cor-texto); box-shadow: var(--sombra-3);
-  animation: janela-entra 0.2s ease-out;
-}
-/* Sempre no centro da tela, mesmo dentro de um bloco que zera a margem dos filhos (ex.: .hor-tela > *). */
-dialog.janela { margin: auto; }
-.janela::backdrop {
-  background: color-mix(in srgb, var(--cor-texto) 45%, transparent);
-  backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
-}
-.janela[open] { display: flex; flex-direction: column; }
-.janela__cabeca {
-  flex: none; display: grid; gap: var(--espaco-3); padding: calc(var(--espaco-3) + 4px) var(--espaco-4) var(--espaco-3); min-width: 0;
-  background:
-    linear-gradient(90deg, var(--cor-ambar), var(--cor-marca) 55%, var(--cor-primaria)) top / 100% 4px no-repeat,
-    var(--cor-cartao);
-  border-bottom: 1px solid var(--cor-borda-suave);
-}
-.janela__linha { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); min-width: 0; }
-.janela__titulo { margin: 0; font-size: var(--texto-grande); overflow-wrap: anywhere; min-width: 0; }
-.janela__fechar { display: inline-flex; align-items: center; gap: var(--espaco-2); flex: none; padding-inline: var(--espaco-4); }
-.janela__corpo { position: relative; flex: 1 1 auto; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--espaco-4) var(--espaco-5) var(--espaco-5); }
-.janela__corpo > * { min-width: 0; }
-.janela__corpo .rapido__barra { margin-inline: calc(-1 * var(--espaco-5)); margin-bottom: calc(-1 * var(--espaco-5)); bottom: calc(-1 * var(--espaco-5)); padding-inline: var(--espaco-5); }
-
-/* Abas Rápido e Comum: pílulas (cores em gestao.css), nome forte e uma linha que explica. */
-.janela__abas { width: 100%; flex-wrap: nowrap; }
-.janela__aba {
-  flex: 1 1 0; min-width: 0; display: grid; gap: 2px; align-content: center; text-align: left;
-  padding: var(--espaco-2) var(--espaco-4);
-}
-.janela__aba-nome { font-weight: var(--peso-forte); }
-.janela__aba-texto { font-size: var(--texto-pequeno); font-weight: 400; color: var(--cor-texto-suave); overflow-wrap: anywhere; }
-.janela__aba[aria-selected="true"] .janela__aba-texto { color: var(--cor-primaria-texto); }
-
-/* "Descartar o que foi digitado?" */
-.janela__pergunta {
-  display: grid; gap: var(--espaco-2); padding: var(--espaco-3) var(--espaco-4);
-  border: 1px solid color-mix(in srgb, var(--cor-atencao) 30%, transparent); border-left: 6px solid var(--cor-atencao);
-  border-radius: var(--raio); background: var(--selo-alerta-fundo);
-}
-.janela__pergunta p { margin: 0; }
-.janela__pergunta-titulo { font-weight: var(--peso-forte); color: var(--selo-alerta-texto); }
-
-/* Celular: a janela ocupa a tela inteira e sobe de baixo. */
+/* A janela (gaveta) mudou para ../janela.css, carregada no layout raiz (conferência final da decisão 0042). */
 @media (max-width: 40rem) {
-  .janela {
-    width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; inset: 0;
-    border: 0; border-radius: 0; animation-name: janela-sobe;
-  }
-  .janela__cabeca { padding-inline: var(--espaco-3); }
-  .janela__corpo { padding: var(--espaco-3); }
-  .janela__corpo .rapido__barra { margin-inline: calc(-1 * var(--espaco-3)); margin-bottom: calc(-1 * var(--espaco-3)); bottom: calc(-1 * var(--espaco-3)); padding-inline: var(--espaco-3); }
-  .janela__aba { padding-inline: var(--espaco-3); }
-  .janela__aba-texto { display: none; }
   .ingredientes__acoes { flex: 1 1 100%; }
   .ingredientes__acoes > * { flex: 1 1 100%; }
 }
-@keyframes janela-entra {
-  from { transform: translateY(1rem); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
-@keyframes janela-sobe {
-  from { transform: translateY(3rem); opacity: 0; }
-  to { transform: none; opacity: 1; }
-}
 @media (prefers-reduced-motion: reduce) {
-  .janela, .ingredientes__realce > .erp-item, .ingredientes__realce > article { animation: none; }
+  .ingredientes__realce > .erp-item, .ingredientes__realce > article { animation: none; }
 }
 
 /* Posição na lista (PosicaoNaLista.tsx): a lista de como vai ficar, com o item destacado. */

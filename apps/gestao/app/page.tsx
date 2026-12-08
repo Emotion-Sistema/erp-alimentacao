@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { Cartao } from "@erp/interface";
 import { banco } from "@erp/banco";
 import { aplicativosDoCargo, ErroDeRegra, painelDeHoje, pode, usaMenuAgrupado } from "@erp/dominio";
 import { Casca } from "./Casca";
 import { entradaDoAplicativo } from "./aplicativos-ui";
+import { ICONE_DO_APP, ICONE_SETA, ICONES_DO_MENU } from "./icones-do-menu";
+import "./inicio.css";
 import { carregarAtor } from "./sessao-servidor";
 import { TelaHoje } from "./painel-hoje/TelaHoje";
 
@@ -23,32 +24,41 @@ export default async function Inicio({ searchParams }: { searchParams: Promise<R
   const apps = aplicativosDoCargo(ator.cargoAtivo);
   if (apps.length === 1)
     redirect(entradaDoAplicativo(apps[0]!, ator.cargoAtivo));
+  // Lançador no visual novo (conferência final da decisão 0042): o topo diz "Início" (o h1 igual fica só para o leitor
+  // de tela) e os aplicativos são linhas de um cartão só, com o ícone, o nome e para que serve.
   return (
-    <Casca ator={ator}>
-      <h1>Olá, {ator.nome}</h1>
-      {apps.length === 0 ? (
-        <Cartao>
-          <p>
-            Seu cargo ativo ainda não tem aplicativos. Peça ao gerente para
-            ajustar seu cargo.
-          </p>
-        </Cartao>
-      ) : (
-        <ul className="erp-grade-ladrilhos" aria-label="Aplicativos">
-          {apps.map((a) => (
-            <li key={a.codigo}>
-              {/* Link do Next (sem recarregar a página): a tela cheia continua ligada ao abrir o aplicativo. */}
-              <Link
-                href={entradaDoAplicativo(a, ator.cargoAtivo)}
-                className="erp-ladrilho"
-              >
-                <span className="erp-ladrilho__titulo">{a.nome}</span>
-                <span className="erp-ladrilho__descricao">{a.descricao}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+    <Casca ator={ator} titulo="Início">
+      <div className="hor-tela inicio">
+        <header className="inicio__topo">
+          <h1>Início</h1>
+          <p className="hor-tela__intro">Escolha onde trabalhar agora. Cada aplicativo mostra só o que o seu cargo usa.</p>
+        </header>
+        {apps.length === 0 ? (
+          <p className="hor-vazio">Seu cargo ativo ainda não tem aplicativos. Peça ao gerente para ajustar seu cargo.</p>
+        ) : (
+          <ul className="inicio-apps" aria-label="Aplicativos">
+            {apps.map((a) => (
+              <li key={a.codigo}>
+                {/* Link do Next (sem recarregar a página): a tela cheia continua ligada ao abrir o aplicativo. */}
+                <Link href={entradaDoAplicativo(a, ator.cargoAtivo)} className="inicio-app">
+                  <span className="inicio-app__icone" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" focusable="false">
+                      <path d={ICONES_DO_MENU[ICONE_DO_APP[a.codigo] ?? "painel"]} />
+                    </svg>
+                  </span>
+                  <span className="inicio-app__texto">
+                    <span className="inicio-app__nome">{a.nome}</span>
+                    <span className="inicio-app__descricao">{a.descricao}</span>
+                  </span>
+                  <svg className="inicio-app__seta" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d={ICONE_SETA} />
+                  </svg>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </Casca>
   );
 }

@@ -115,13 +115,16 @@ export function CustosDeReferencia({
   const ativos = painel.ingredientes.filter((g) => g.ativo);
   return (
     <div className="fichas-custos">
-      <section className="hor-secao" aria-labelledby="fichas-limite">
-        <h2 id="fichas-limite">{T.limiteTitulo}</h2>
-        <p className="hor-secao__intro" data-testid="limite-atual">
-          {T.limiteAtual(textoDoPb(painel.limiteCustoPb))}
-        </p>
-        {podeGerenciar && <Limite key={painel.limiteCustoPb} atual={painel.limiteCustoPb} aoSalvo={aoMudar} />}
-      </section>
+      {/* O limite só chega para quem vê custo (a aba Custos também só aparece para quem vê). */}
+      {painel.limiteCustoPb !== null && (
+        <section className="hor-secao" aria-labelledby="fichas-limite">
+          <h2 id="fichas-limite">{T.limiteTitulo}</h2>
+          <p className="hor-secao__intro" data-testid="limite-atual">
+            {T.limiteAtual(textoDoPb(painel.limiteCustoPb))}
+          </p>
+          {podeGerenciar && <Limite key={painel.limiteCustoPb} atual={painel.limiteCustoPb} aoSalvo={aoMudar} />}
+        </section>
+      )}
       <section className="hor-secao" aria-labelledby="fichas-precos">
         <h2 id="fichas-precos">{T.titulo}</h2>
         <p className="hor-secao__intro">{T.intro}</p>

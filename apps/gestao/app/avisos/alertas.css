@@ -25,6 +25,9 @@
   background: var(--cor-cartao); color: var(--cor-texto); font: inherit; font-size: var(--letra-controle); cursor: pointer;
 }
 .alertas__lista { display: grid; gap: var(--espaco-3); }
+/* Leitura que falhou: o erro e "Tentar de novo" (conferência final da decisão 0042). */
+.alertas__erro { display: grid; gap: var(--espaco-2); justify-items: start; }
+.alertas__erro > .erp-aviso { margin: 0; justify-self: stretch; }
 
 /* Cartão: a face desliza para a direita sobre o fundo verde "Resolver" (só aviso simples). */
 .alerta { position: relative; overflow: hidden; border-radius: var(--raio-grande); background: var(--situacao-ok-fundo); }

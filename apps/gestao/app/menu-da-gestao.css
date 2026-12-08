@@ -40,7 +40,9 @@
 .menu-g__link[aria-current="page"] { background: var(--menu-ativo-fundo); color: var(--menu-ativo-texto); font-weight: var(--peso-forte); }
 .menu-g__link:focus-visible, .menu-g__cabeca:focus-visible, .menu-g__acao:focus-visible, .menu-g__arrumar:focus-visible { outline: 3px solid var(--cor-primaria); outline-offset: -3px; }
 .menu-g__cabeca[data-atual] { font-weight: var(--peso-forte); }
-.menu-g__texto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Nome comprido quebra em duas linhas (nunca "Consumo dos funcio…"; conferência final da decisão 0042). */
+.menu-g__link, .menu-g__cabeca { padding-block: 4px; }
+.menu-g__texto { min-width: 0; overflow-wrap: break-word; line-height: 1.25; }
 .menu-g__svg, .menu-g__seta { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .menu-g__link .menu-g__svg, .menu-g__cabeca .menu-g__svg { color: var(--cor-texto-suave); }
 .menu-g__link[aria-current="page"] .menu-g__svg { color: currentColor; }
@@ -51,6 +53,17 @@
  * o mouse ou com o foco, e a estrela marcada fica sempre à vista. */
 .menu-g__item:has(.menu-g__estrela[aria-pressed="true"]) .menu-g__link { padding-right: 52px; }
 .menu-g__nav[data-editando] .menu-g__lista--grupo .menu-g__link { padding-right: 100px; }
+/* "Arrumar o menu" no menu lateral: o olho e a estrela tomam 100 px da linha. O menu fica um pouco mais largo enquanto
+   se arruma e cada item mostra o nome curto do catálogo (`curto`, o mesmo da barra do celular), para nenhum nome ficar
+   cortado até ficar igual a outro ("Estoqu…" da cozinha e do salão; conferência final). O nome inteiro continua no
+   texto do link (o leitor de tela e a busca usam ele); o curto entra só desenhado (::after, sem texto para o leitor). */
+.menu-g__lado:has(.menu-g__nav[data-editando]) { width: 18rem; }
+.menu-g__lado .menu-g__nav[data-editando] .menu-g__lista--grupo .menu-g__link[data-curto] .menu-g__texto {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.menu-g__lado .menu-g__nav[data-editando] .menu-g__lista--grupo .menu-g__link[data-curto]::after {
+  content: attr(data-curto) / ""; min-width: 0; overflow-wrap: break-word; line-height: 1.25;
+}
 .menu-g__acao {
   position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
   display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px;
@@ -97,8 +110,13 @@
 .menu-g__mais .menu-g__nav[data-editando] .menu-g__lista--grupo .menu-g__link { padding-right: 106px; }
 .menu-g__mais .menu-g__arrumar { margin: var(--espaco-2) 0 0; min-height: 48px; }
 
-/* Barra de baixo da gestão: 5 botões do mesmo tamanho (os estilos de .barra estão em gestao.css). */
+/* Barra de baixo da gestão: 5 botões do mesmo tamanho (os estilos de .barra estão em gestao.css). O botão ★ leva o nome
+   do favorito: a coluna dele cresce até caber o nome inteiro ("Comunica…" cortava; conferência final) e as outras
+   dividem o resto. Em tela muito estreita (abaixo de 360 px) volta às colunas iguais, com reticências. */
 .barra--gestao .barra__item { min-height: 60px; }
+@media (min-width: 22.5rem) {
+  .barra--gestao .barra__nav { grid-auto-columns: minmax(max-content, 1fr); }
+}
 
 @media (max-width: 40rem) {
   .menu-g__lado { display: none; }

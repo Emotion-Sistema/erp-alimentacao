@@ -6,7 +6,9 @@ export const TP = {
     novo: "Novo produto",
     importar: "Importar planilha",
     carregando: "Carregando os produtos...",
-    nenhum: "Nenhum produto cadastrado.",
+    // Lista vazia com o próximo passo (conferência final da decisão 0042).
+    nenhum: "Nenhum produto cadastrado ainda. Cadastre o primeiro em Novo produto ou traga o cardápio inteiro de uma planilha.",
+    nenhumSoLer: (quem: string) => `Nenhum produto cadastrado ainda. Quem cadastra: ${quem}.`,
     nenhumNaCategoria: "Nenhum produto ativo nesta categoria.",
     semCategoria: "Para cadastrar produtos, primeiro é preciso ter pelo menos uma categoria ativa (ex.: Almoço, Bebidas).",
     irParaCategorias: "Ir para Categorias",

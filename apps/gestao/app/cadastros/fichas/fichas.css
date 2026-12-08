@@ -8,7 +8,18 @@
 .fichas__filtros { display: flex; flex-wrap: wrap; gap: var(--espaco-3) var(--espaco-5); min-width: 0; }
 .fichas__filtros > .erp-campo { flex: 1 1 14rem; min-width: 0; margin: 0; }
 .fichas__voltar { margin: 0; }
-.fichas__voltar a { display: inline-flex; align-items: center; min-height: var(--alvo-toque); font-weight: var(--peso-forte); }
+/* "Todas as fichas": volta discreta (sem laranja; o único laranja da tela é o botão principal). */
+.fichas__voltar a {
+  display: inline-flex; align-items: center; gap: var(--espaco-1); min-height: var(--alvo-controle, 44px); padding: 0 var(--espaco-2); margin-left: calc(-1 * var(--espaco-2));
+  border-radius: var(--raio-controle, 10px); color: var(--cor-texto-suave); font-size: 0.875rem; font-weight: var(--peso-forte); text-decoration: none;
+}
+.fichas__voltar a::before { content: "←" / ""; }
+.fichas__voltar a:hover { color: var(--cor-texto); background: var(--cor-superficie); }
+/* Tipo, versão e equipamento: pílula neutra (não é situação, então sem cor). */
+.fichas-pilula {
+  display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; background: var(--cor-superficie);
+  color: var(--cor-texto); font-size: 0.75rem; font-weight: var(--peso-forte); white-space: nowrap;
+}
 
 /* ---------- cartão e custo ---------- */
 .fichas-cartao .hor-cat__nome a { color: inherit; overflow-wrap: anywhere; }
@@ -40,19 +51,20 @@
 .fichas-preco__form > * { margin: 0; min-width: 0; }
 
 /* ---------- ficha aberta ---------- */
-.fichas-pendencias { border-left: 6px solid var(--cor-atencao); }
+/* Pendências: a cor de atenção fica no texto (com o ícone e a palavra), sem filete grosso no cartão (layout novo). */
 .fichas-pendencias__lista { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-2); }
-.fichas-pendencias__lista > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); min-width: 0; font-weight: var(--peso-forte); color: var(--cor-atencao); }
+.fichas-pendencias__lista > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); min-width: 0; font-weight: var(--peso-forte); color: var(--situacao-atencao-texto); }
 .fichas-pendencias__lista > li > span { min-width: 0; overflow-wrap: anywhere; }
-.fichas-ok { display: flex; align-items: center; gap: var(--espaco-2); margin: 0; color: var(--cor-sucesso); font-weight: var(--peso-forte); }
+.fichas-ok { display: flex; align-items: center; gap: var(--espaco-2); margin: 0; color: var(--situacao-ok-texto); font-weight: var(--peso-forte); }
 .fichas-tabela__caixa { min-width: 0; overflow-x: auto; }
 .fichas-tabela { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.fichas-tabela th, .fichas-tabela td { padding: var(--espaco-2); text-align: left; vertical-align: top; border-bottom: 1px solid var(--cor-borda-suave); overflow-wrap: anywhere; }
-.fichas-tabela thead th { font-size: var(--texto-pequeno); color: var(--cor-texto-suave); background: var(--cor-superficie); }
+.fichas-tabela th, .fichas-tabela td { padding: var(--espaco-2); text-align: left; vertical-align: top; border-bottom: 1px solid var(--cor-linha); overflow-wrap: anywhere; }
+/* Cabeçalho como o da tabela da lista padrão: versalete pequeno, sem fundo. */
+.fichas-tabela thead th { font-size: 0.75rem; font-weight: var(--peso-forte); letter-spacing: 0.07em; text-transform: uppercase; color: var(--cor-texto-suave); background: transparent; }
 .fichas-tabela tbody th { font-weight: var(--peso-forte); }
 .fichas-tabela__nota { font-weight: 400; font-size: var(--texto-pequeno); color: var(--cor-texto-suave); }
 .fichas-etapas { margin: 0; padding-left: var(--espaco-5); display: grid; gap: var(--espaco-2); }
-.fichas-etapas__min { margin-left: var(--espaco-2); }
+.fichas-etapas__min { margin-left: var(--espaco-2); font-size: 0.8125rem; color: var(--cor-texto-suave); white-space: nowrap; }
 .fichas-obs { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 
 /* ---------- histórico e comparação ---------- */
@@ -147,7 +159,7 @@
 .fichas-alergenicos { margin: 0; }
 .fichas-alergenicos__conferir { display: grid; gap: var(--espaco-2); min-width: 0; }
 .fichas-alergenicos__conferir > * { margin: 0; min-width: 0; }
-.fichas-alergenicos__alerta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1) var(--espaco-2); color: var(--cor-atencao); overflow-wrap: anywhere; }
+.fichas-alergenicos__alerta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1) var(--espaco-2); color: var(--situacao-atencao-texto); overflow-wrap: anywhere; }
 .fichas-alergenicos__conferir a { display: inline-flex; align-items: center; min-height: var(--alvo-toque); font-weight: var(--peso-forte); }
 .ingrediente-alergenicos { display: grid; gap: var(--espaco-3); min-width: 0; margin-top: var(--espaco-4); }
 .ingrediente-alergenicos > * { margin: 0; min-width: 0; }
@@ -236,6 +248,11 @@
 .ficha-ed__nota { margin: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); overflow-wrap: anywhere; }
 .ficha-ed__campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--espaco-3); }
 .ficha-ed__campos > * { min-width: 0; margin: 0; }
+/* Rótulo comprido ("Tamanho da porção (opcional)") quebra em duas linhas: o rótulo e o "?" ficam juntos no alto e os campos
+   da linha ficam alinhados embaixo (conferência final da decisão 0042: o campo descia sozinho). */
+.ficha-ed__campos > .erp-campo { justify-content: flex-end; }
+.ficha-ed__campos > .erp-campo > .erp-campo__titulo { flex-wrap: nowrap; align-items: flex-end; }
+.ficha-ed__campos > .erp-campo > .erp-campo__titulo > .erp-campo__rotulo { min-width: 0; }
 .ficha-ed__mais { justify-self: start; display: inline-flex; align-items: center; gap: var(--espaco-2); }
 
 /* Linhas dos ingredientes: item, quantidade, unidade, custo e os botões */

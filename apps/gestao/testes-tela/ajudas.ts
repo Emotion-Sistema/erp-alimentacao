@@ -53,14 +53,14 @@ export async function abrirConta(page: Page) {
 
 /**
  * Nomes de tudo que o menu oferece. No computador, o trilho de ícones (decisão 0028). No celular (18/11/2026), a barra
- * de baixo mais a gaveta "Mais" (abre, lê e fecha); no lançador do celular não há barra: valem os
- * cartões dos aplicativos. A ordem da barra pode ser outra (as mais usadas primeiro).
+ * de baixo mais a gaveta "Mais" (abre, lê e fecha); no lançador do celular não há barra: valem as
+ * linhas dos aplicativos. A ordem da barra pode ser outra (as mais usadas primeiro).
  */
 export async function nomesDoMenu(page: Page): Promise<string[]> {
   if ((await page.locator(".menu-g").count()) > 0) return itensDoMenuAgrupado(page);
   const nav = page.getByRole("navigation", { name: "Menu" });
   if ((await nav.count()) === 0)
-    return page.locator(".erp-ladrilho__titulo").allTextContents();
+    return page.locator(".inicio-app__nome").allTextContents();
   // Na barra, o nome curto aparece e o nome inteiro fica no aria-label.
   const nomes = await nav
     .getByRole("link")

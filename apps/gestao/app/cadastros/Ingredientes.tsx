@@ -570,7 +570,7 @@ export function Ingredientes({ areas, podeGerenciar, usuarioId }: Props) {
                   <ChipDeEmbalagem key={u.codigo} nome={`1 ${u.codigo}`} quantidade={u.fator} unidade={u.base} />
                 ))}
               </GrupoDeChips>
-              <p>Para caixa, saco, pacote e outras embalagens de compra, use a aba Embalagens do ingrediente (o catálogo fica em Cadastros, Embalagens).</p>
+              <p>Para caixa, saco, pacote e outras embalagens de compra, use a aba Embalagens do ingrediente (o catálogo fica na tela Embalagens).</p>
             </div>
           </Cartao>
         )}
@@ -604,15 +604,18 @@ export function Ingredientes({ areas, podeGerenciar, usuarioId }: Props) {
         >
           <PainelDaAba id="rapido" atual={janela.aba} prefixo={`${prefixo}-novo`}>
             <p className="cad-gaveta__intro">{ABAS[0]!.texto}</p>
+            {/* A ajuda de cada campo no "?" (como na aba Comum e em toda gaveta; conferência final da decisão 0042). */}
             {visitadas.has("rapido") && (
-              <CadastroRapido
-                areas={areas}
-                unidades={dados?.unidades ?? []}
-                aoGravar={async () => {
-                  await carregarTudo();
-                  setSujo(false);
-                }}
-              />
+              <AjudaRecolhida>
+                <CadastroRapido
+                  areas={areas}
+                  unidades={dados?.unidades ?? []}
+                  aoGravar={async () => {
+                    await carregarTudo();
+                    setSujo(false);
+                  }}
+                />
+              </AjudaRecolhida>
             )}
           </PainelDaAba>
           <PainelDaAba id="comum" atual={janela.aba} prefixo={`${prefixo}-novo`}>

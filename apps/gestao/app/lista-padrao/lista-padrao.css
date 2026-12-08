@@ -111,11 +111,17 @@
 }
 .lp-tabela td { padding: 6px var(--espaco-2); border-bottom: 1px solid var(--cor-linha); vertical-align: middle; }
 .lp-tabela tbody tr:last-child td { border-bottom: 0; }
+/* Selo na tabela não quebra no meio da palavra ("Cancelad/a"): a coluna fica pelo menos da largura da palavra (a tabela
+   já rola para o lado quando precisa). */
+.lp-tabela .erp-selo { overflow-wrap: normal; }
 .lp-tabela [data-alinhar="fim"] { text-align: right; }
 .lp-tabela [data-alinhar="centro"] { text-align: center; }
 .lp-tabela__caixa { width: 48px; padding: 0 !important; text-align: center; }
+/* O alvo tem a altura de um controle (44 px; 48 no toque), mas ocupa só 32 px na linha: a margem negativa deixa o
+   cabeçalho da tabela com a mesma altura (conferência final da decisão 0042: alvos pequenos nas peças comuns). */
 .lp-tabela__ordenar {
-  display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0; border: 0; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; min-height: var(--alvo-controle, 44px); margin-block: calc((32px - var(--alvo-controle, 44px)) / 2);
+  padding: 0; border: 0; background: none; cursor: pointer;
   font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit;
 }
 [data-alinhar="fim"] > .lp-tabela__ordenar { flex-direction: row-reverse; }
@@ -167,6 +173,8 @@ th[aria-sort="ascending"] .lp-tabela__seta, th[aria-sort="descending"] .lp-tabel
   padding: 0; border: 0; background: none; font: inherit; font-weight: var(--peso-forte); color: var(--cor-texto);
   text-align: left; cursor: pointer; overflow-wrap: anywhere; min-height: 32px;
 }
+/* O nome que abre a gaveta: alvo de 44 px (48 no toque) que ocupa 32 px na linha (a linha da tabela não cresce). */
+button.lp-nome__botao { min-height: var(--alvo-controle, 44px); margin-block: calc((32px - var(--alvo-controle, 44px)) / 2); }
 strong.lp-nome__botao { display: inline-flex; align-items: center; cursor: default; }
 button.lp-nome__botao:hover { text-decoration: underline; text-underline-offset: 3px; }
 .lp-nome__botao:focus-visible { outline: 0; box-shadow: var(--anel-foco); border-radius: 4px; }
@@ -201,7 +209,10 @@ div.lp-cartao-item__abrir { cursor: default; }
 .lp-gaveta-painel[hidden] { display: none; }
 .lp-gaveta-painel > * { min-width: 0; }
 .casca dialog.janela.lp-gaveta { width: min(30rem, 100vw); }
-.lp-gaveta::backdrop { background: color-mix(in srgb, var(--cor-texto) 8%, transparent); backdrop-filter: none; -webkit-backdrop-filter: none; }
+/* Véu quase transparente atrás da gaveta (decisão 0042). Seletor mais forte que o `.janela::backdrop` (janela.css, 45%),
+   para valer em qualquer ordem de carga das folhas; o café da faixa escura, que no escuro é quase preto (nunca um véu
+   claro). */
+dialog.janela.lp-gaveta::backdrop { background: color-mix(in srgb, var(--cor-faixa-escura) 8%, transparent); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .lp-gaveta .janela__cabeca { gap: var(--espaco-2); }
 .janela__titulo-visivel { display: grid; gap: var(--espaco-2); }
 .janela__rodape {
@@ -217,8 +228,11 @@ div.lp-cartao-item__abrir { cursor: default; }
 /* ---------- Ajuda recolhida: rótulo com "?" ao lado (decisão 0042, parte 4) ---------- */
 .erp-campo__titulo { display: flex; align-items: center; gap: 2px; min-width: 0; flex-wrap: wrap; }
 .erp-grupo__legenda { font-weight: var(--peso-forte); font-size: var(--letra-controle, 0.875rem); }
+/* O "?" tem o alvo de um controle (44 px; 48 no toque), mas ocupa só 28 px ao lado do rótulo: a margem negativa deixa o
+   rótulo com a mesma altura (conferência final da decisão 0042: era 28 px no computador e 36 no celular). */
 .ajuda__interrogacao {
-  display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%;
+  display: inline-grid; place-items: center; width: var(--alvo-controle, 44px); height: var(--alvo-controle, 44px);
+  margin: calc((28px - var(--alvo-controle, 44px)) / 2); padding: 0; border: 0; border-radius: 50%;
   background: none; color: var(--cor-texto-suave); cursor: pointer; flex: none;
 }
 .ajuda__interrogacao > span[aria-hidden] {
@@ -230,15 +244,21 @@ div.lp-cartao-item__abrir { cursor: default; }
 .ajuda--recolhida { display: grid; gap: var(--espaco-1); padding: var(--espaco-2) var(--espaco-3); border-radius: var(--raio-pequeno); background: var(--cor-superficie); }
 .ajuda--recolhida[hidden] { display: none; }
 .ajuda--recolhida > p { margin: 0; }
-@media (pointer: coarse) { .ajuda__interrogacao { width: 36px; height: 36px; } }
+/* No celular o alvo é de 48 px mesmo com o mouse (o teste de tela não simula o toque). */
+@media (max-width: 40rem) {
+  .ajuda__interrogacao { width: var(--alvo-toque, 48px); height: var(--alvo-toque, 48px); margin: calc((28px - var(--alvo-toque, 48px)) / 2); }
+}
 
 /* ---------- Celular ---------- */
 @media (max-width: 40rem) {
   .lp-topo__acoes { display: none; }
   .lp-busca, .lp-busca input { width: 100%; }
+  .lp-busca input { flex: 1; }
   .lp-barra__filtros { width: 100%; }
   .lp-barra__filtros > .lp-busca { flex: 1 1 100%; }
-  .lp-barra { display: grid; gap: var(--espaco-2); }
+  /* A barra vira uma coluna da largura toda (o "space-between" do computador deixava a coluna da grade do tamanho do
+     conteúdo: a busca encolhia para ~200 px e cortava o exemplo quando havia zero ou um filtro; conferência final). */
+  .lp-barra { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; gap: var(--espaco-2); }
   .lp-visoes { margin-right: calc(-1 * var(--espaco-4)); }
   .lp-lista { background: none; box-shadow: none; padding: 0; }
   .lp-suspenso__menu { position: fixed; left: var(--espaco-4); right: var(--espaco-4); top: auto; bottom: calc(96px + env(safe-area-inset-bottom)); max-height: 50dvh; }

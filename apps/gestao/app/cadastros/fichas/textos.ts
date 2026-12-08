@@ -46,7 +46,8 @@ export const TF = {
     rotuloTabela: "Fichas técnicas",
     rotuloCartoes: "Fichas técnicas",
     nome: ["ficha", "fichas"] as [string, string],
-    buscaExemplo: "ex.: bacon",
+    // O padrão das buscas da lista: "Buscar (ex.: …)" (conferência final da decisão 0042).
+    buscaExemplo: "Buscar (ex.: bacon)",
     tipo: "Tipo",
     todosTipos: "Todos os tipos",
     colFicha: "Ficha",

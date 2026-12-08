@@ -1,6 +1,6 @@
 // Recria o banco de teste de TELA (erp_tela_teste), aplica migrações e dados fictícios.
 // Roda antes de subir o app (veja playwright.config.ts). Nunca mexe em outro banco.
-import { criarBanco, ligarPapelDoSite } from "../../../packages/banco/src/index";
+import { criarBanco, ligarPapelDoSite, sql } from "../../../packages/banco/src/index";
 import { recriarBancoDeTeste } from "../../../packages/banco/src/migrar";
 import { semear, turnosDoDiaTodo } from "../../../packages/dominio/src/semente";
 
@@ -10,6 +10,17 @@ await recriarBancoDeTeste(url);
 const db = criarBanco();
 // Turnos do dia todo: a tela é testada a qualquer hora.
 await turnosDoDiaTodo(db, (await semear(db)).unidadeId);
+// Só neste banco de tela: quem entra fica "no turno" por um dia. Sem isso, um teste que entrava pouco antes das 12:00
+// ou da meia-noite (a troca de turno da semente) via, no meio do caminho, o aviso "Seu turno acabou" com o campo de
+// senha, e o teste mudava de resultado conforme a hora. O teste do próprio aviso força o fim do turno na sessão dele.
+// "Continuo no turno" grava o próprio fim (não fica nulo) e não é trocado.
+await sql`
+  CREATE FUNCTION teste_sessao_no_turno() RETURNS trigger LANGUAGE plpgsql AS $$
+  BEGIN
+    NEW.turno_ate := coalesce(NEW.turno_ate, now() + interval '1 day');
+    RETURN NEW;
+  END $$`.execute(db);
+await sql`CREATE TRIGGER teste_sessao_no_turno BEFORE INSERT ON sessao FOR EACH ROW EXECUTE FUNCTION teste_sessao_no_turno()`.execute(db);
 await db.destroy();
 // Login do papel do site (só lê as visões vitrine_*), com a senha sorteada pelo playwright.config.ts.
 await ligarPapelDoSite(url, process.env.ERP_SENHA_SITE ?? "");

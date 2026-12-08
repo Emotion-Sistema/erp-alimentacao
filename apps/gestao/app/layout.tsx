@@ -4,6 +4,7 @@ import "@fontsource/atkinson-hyperlegible-next/latin-400.css";
 import "@fontsource/atkinson-hyperlegible-next/latin-700.css";
 import "@erp/interface/tema.css";
 import "./gestao.css";
+import "./janela.css";
 import "./balcao.css";
 import "./menu-da-gestao.css";
 import "./lista-padrao/lista-padrao.css";

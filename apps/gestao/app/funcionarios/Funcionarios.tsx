@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import type { TabelaDeCargos } from "@erp/dominio/tabela-de-cargos";
+import { quemPode } from "@erp/dominio/configuracoes";
 import { Campo, AjudaRecolhida, Selecao } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamar } from "../chamar";
@@ -289,7 +290,9 @@ export function Funcionarios(props: Props) {
   const vazio = !lista
     ? null
     : todos.length === 0
-      ? "Ninguém cadastrado ainda."
+      ? podeGerenciar
+        ? "Ninguém cadastrado ainda. Comece cadastrando a primeira pessoa da equipe."
+        : `Ninguém cadastrado ainda. Quem cadastra a equipe: ${quemPode("usuarios.gerenciar")}.`
       : ordenadas.length === 0
         ? termo
           ? `Ninguém com "${busca.trim()}" nesta visão. Apague a busca ou escolha Todos.`
@@ -362,7 +365,7 @@ export function Funcionarios(props: Props) {
               aoTentarDeNovo={() => void carregar()}
               vazio={vazio}
               acao={
-                filtrando && (
+                filtrando ? (
                   <Botao
                     variante="secundario"
                     onClick={() => {
@@ -372,6 +375,14 @@ export function Funcionarios(props: Props) {
                   >
                     Limpar a busca e o filtro
                   </Botao>
+                ) : (
+                  // Lista vazia: o próximo passo é cadastrar a primeira pessoa (só para quem cadastra).
+                  todos.length === 0 &&
+                  podeGerenciar && (
+                    <Botao variante="secundario" onClick={abrirNovo}>
+                      Cadastrar a primeira pessoa
+                    </Botao>
+                  )
                 )
               }
             >

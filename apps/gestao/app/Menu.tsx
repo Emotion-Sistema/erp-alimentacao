@@ -22,11 +22,15 @@ export type LinkDoMenu = {
 export function Menu({
   links,
   outros,
+  pai,
 }: {
   links: LinkDoMenu[];
   outros?: { href: string; texto: string }[];
+  /** Tela que não é item do menu mas pertence a um (ex.: a ficha aberta): esse item fica aceso. */
+  pai?: string;
 }) {
-  const atual = usePathname();
+  const caminho = usePathname();
+  const atual = pai && !links.some((l) => l.href === caminho) ? pai : caminho;
   const trilho = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

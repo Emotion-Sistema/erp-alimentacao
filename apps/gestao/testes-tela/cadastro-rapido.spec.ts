@@ -128,7 +128,10 @@ test("item marcado vem com a unidade sugerida já escolhida e a pessoa pode troc
   const item = page.getByTestId("catalogo-Laranja");
   const unidade = item.getByLabel("Unidade do estoque");
   await expect(unidade).toHaveValue("un");
-  // O campo tem a ajuda do padrão (explicação sempre à vista e exemplo).
+  // O campo tem a ajuda do padrão: o "?" ao lado do nome, como na aba Comum (conferência final da 0042; antes a
+  // explicação ficava sempre à vista).
+  await expect(item.getByText(/Por dentro o sistema conta em gramas/)).toBeHidden();
+  await item.getByRole("button", { name: "Ajuda de Unidade do estoque" }).click();
   await expect(item.getByText(/Por dentro o sistema conta em gramas/)).toBeVisible();
   await unidade.selectOption("kg");
   await expect(unidade).toHaveValue("kg");

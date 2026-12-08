@@ -27,7 +27,8 @@ export type NomeDeIcone =
   | "subir"
   | "descer"
   | "menos"
-  | "enviar";
+  | "enviar"
+  | "terminal";
 
 const DESENHOS: Record<NomeDeIcone, ReactNode> = {
   balanca: (
@@ -115,6 +116,13 @@ const DESENHOS: Record<NomeDeIcone, ReactNode> = {
   descer: <path d="M12 5v14M19 12l-7 7-7-7" />,
   menos: <path d="M5 12h14" />,
   enviar: <path d="M4 12h14M13 6l6 6-6 6" />,
+  // Terminal do caixa: a tela em cima e a base com a gaveta.
+  terminal: (
+    <>
+      <path d="M6 3h12v8H6zM12 11v3" />
+      <path d="M4 14h16l1 7H3zM9 17.5h6" />
+    </>
+  ),
 };
 
 export function Icone({

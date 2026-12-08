@@ -39,6 +39,7 @@ import {
   type VisaoDeProdutos,
   VISOES_DE_PRODUTOS,
 } from "@erp/dominio/lista-de-produtos";
+import { quemPode } from "@erp/dominio/configuracoes";
 import { textoDosCentavos, type GrupoDeAdicionais, type Produto } from "@erp/dominio/produtos";
 import { NOME_DA_AREA_DE_PRODUCAO, type TipoDeProducao } from "@erp/dominio/tipos-producao";
 import { chamar } from "../../chamar";
@@ -390,7 +391,9 @@ export function ListaDeProdutos({ podeGerenciar, usuarioId }: { podeGerenciar: b
   const vazio = !dados
     ? null
     : linhas.length === 0
-      ? TP.pagina.nenhum
+      ? podeGerenciar
+        ? TP.pagina.nenhum
+        : TP.pagina.nenhumSoLer(quemPode("cadastros.gerenciar"))
       : ordenadas.length === 0
         ? termo
           ? TP.pagina.nadaNaBusca(busca.trim())
@@ -488,13 +491,19 @@ export function ListaDeProdutos({ podeGerenciar, usuarioId }: { podeGerenciar: b
         aoTentarDeNovo={() => void recarregar()}
         vazio={vazio}
         acao={
-          // Sem produto nenhum, o próximo passo é o "Novo produto" do topo (ou o "+" no celular): um laranja só.
-          linhas.length > 0 &&
-          filtrando && (
-            <Botao variante="secundario" onClick={limparFiltros}>
-              {TP.lista.limparFiltros}
-            </Botao>
-          )
+          // Sem produto nenhum, o próximo passo é o "Novo produto" do topo (ou o "+" no celular; um laranja só) ou trazer
+          // o cardápio de uma planilha (o mesmo link do topo, que no celular fica escondido).
+          linhas.length > 0
+            ? filtrando && (
+                <Botao variante="secundario" onClick={limparFiltros}>
+                  {TP.lista.limparFiltros}
+                </Botao>
+              )
+            : novo && (
+                <Link className="erp-botao erp-botao--secundario" href="/cadastros/importar?tipo=produtos">
+                  {TP.pagina.importar}
+                </Link>
+              )
         }
       >
         {celular ? (

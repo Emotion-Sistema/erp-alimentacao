@@ -13,6 +13,11 @@ export type ItemDoMenu = {
   texto: string;
   /** Ação que o cargo ativo precisa ter para ver o item. */
   acao: Acao;
+  /**
+   * Além da `acao`, pelo menos uma destas (o mesmo critério que o servidor usa na tela). Ex.: Custos do estoque pede
+   * `custos.ver` e uma área do estoque (`exigirAlgumaArea`); sem área, a tela só diria "Seu cargo não permite".
+   */
+  exigeUmaDe?: readonly Acao[];
   /** Etapa em que a tela de verdade chega (enquanto isso, a tela diz isso). */
   etapa?: string;
   /** Ícone na barra de baixo do celular (desenhos em apps/gestao/app/icones-do-menu.ts). */
@@ -92,11 +97,12 @@ export const APLICATIVOS: readonly Aplicativo[] = [
     aparelho: "computador",
     itens: [
       {
+        // Ícone do turno (relógio com a seta), não o relógio do Histórico (conferência final: dois ícones iguais).
         caminho: "/caixa",
         texto: "Início do turno",
         acao: "caixa.operar",
         etapa: "E17",
-        icone: "relogio",
+        icone: "turno",
         curto: "Turno",
       },
       {
@@ -245,8 +251,11 @@ export const APLICATIVOS: readonly Aplicativo[] = [
       },
       {
         caminho: "/estoque/custos",
-        texto: "Custos da área",
+        texto: "Custos do estoque",
         acao: "custos.ver",
+        // Os relatórios de custo pedem uma área do estoque (servidor: `exigirAlgumaArea`). O financeiro tem custos.ver
+        // mas nenhuma área: não vê o item (conferência final da decisão 0042; se ele deve ver, é decisão do responsável).
+        exigeUmaDe: ["estoque.cozinha", "estoque.salao"],
         etapa: "E08",
         icone: "moeda",
         curto: "Custos",
@@ -423,11 +432,13 @@ export const APLICATIVOS: readonly Aplicativo[] = [
     aparelho: "computador",
     itens: [
       {
+        // Ícones sem repetir no aplicativo (conferência final da decisão 0042): Contas com a moeda, Vendas com o gráfico,
+        // Faturamento com o recibo e Consumo com as pessoas.
         caminho: "/financeiro",
         texto: "Contas",
         acao: "financeiro.ver",
         etapa: "E21",
-        icone: "grafico",
+        icone: "moeda",
       },
       {
         caminho: "/financeiro/faturamento",
@@ -453,7 +464,7 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         texto: "Consumo dos funcionários",
         curto: "Consumo",
         acao: "financeiro.ver",
-        icone: "recibo",
+        icone: "pessoas",
       },
       {
         // A mesma tela da Gestão (E18); no aplicativo Financeiro o item segue o acesso ao financeiro.
@@ -462,6 +473,15 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         acao: "financeiro.ver",
         icone: "dinheiro",
         curto: "Fechamentos",
+      },
+      {
+        // Cofre só para ver (conferência final da decisão 0042, hipótese reversível): o servidor já deixa o financeiro ver
+        // os envelopes (a página e a rota conferem caixa.fechamentos_ver), mas o aplicativo dele não tinha o item: só
+        // abria pelo endereço. Recontar continua com caixa.conferir, que o financeiro não tem.
+        caminho: "/cofre",
+        texto: "Cofre",
+        acao: "financeiro.ver",
+        icone: "cofre",
       },
       {
         caminho: "/financeiro/contabil",
@@ -497,7 +517,7 @@ export function itensVisiveis(
   app: Aplicativo,
   cargoAtivo: string | null | undefined,
 ): ItemDoMenu[] {
-  return app.itens.filter((i) => pode(cargoAtivo, i.acao));
+  return app.itens.filter((i) => pode(cargoAtivo, i.acao) && (!i.exigeUmaDe || i.exigeUmaDe.some((a) => pode(cargoAtivo, a))));
 }
 
 /** O aplicativo aparece se o cargo ativo pode ver pelo menos um item dele. */

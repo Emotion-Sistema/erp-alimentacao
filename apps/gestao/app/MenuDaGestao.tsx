@@ -25,32 +25,37 @@ export function MenuDaGestao({
   preferencias,
   alertas,
   estrela,
+  pai,
 }: {
   grupos: GrupoNaTela[];
   preferencias: PreferenciasDoMenu;
   alertas: Atalho;
   /** Atalho ★ quando a pessoa ainda não tem favorito (o Estoque); sem ele, a barra fica com 4. */
   estrela?: Atalho;
+  /** Tela que não é item do menu mas pertence a um (ex.: a ficha aberta): esse item fica aceso. */
+  pai?: string;
 }) {
-  const atual = usePathname();
+  const caminho = usePathname();
   const [prefs, setPrefs] = useState(preferencias);
   const [editando, setEditando] = useState(false);
   const [erro, setErro] = useState("");
   const todos = useMemo(() => grupos.flatMap((g) => g.itens), [grupos]);
   const doCaminho = (c: string) => todos.find((i) => i.caminho === c);
+  // O item aceso: o da tela; numa tela que não é item (detalhe), o item a que ela pertence.
+  const atual = pai && !todos.some((i) => i.caminho === caminho) ? pai : caminho;
 
   // Visitados por último: cada tela do menu aberta entra no topo da lista (guardado no servidor).
   useEffect(() => {
-    if (!todos.some((i) => i.caminho === atual) || prefs.escondidos.includes(atual) || prefs.visitados[0] === atual) return;
+    if (!todos.some((i) => i.caminho === caminho) || prefs.escondidos.includes(caminho) || prefs.visitados[0] === caminho) return;
     let vivo = true;
-    void chamar<PreferenciasDoMenu>("/api/eu/menu", "POST", { visitou: atual }).then((r) => {
+    void chamar<PreferenciasDoMenu>("/api/eu/menu", "POST", { visitou: caminho }).then((r) => {
       if (vivo && r.ok && r.dados) setPrefs(r.dados);
     });
     return () => {
       vivo = false;
     };
     // Só quando a tela muda: a lista nova vem da resposta.
-  }, [atual]);
+  }, [caminho]);
 
   async function mudar(corpo: Record<string, unknown>, otimista: PreferenciasDoMenu) {
     const antes = prefs;
@@ -209,6 +214,7 @@ function Conteudo({
       aria-current={atual === i.caminho ? "page" : undefined}
       onClick={aoNavegar}
       data-secao={secao}
+      data-curto={i.curto}
     >
       <Desenho d={icone} className="menu-g__svg" />
       <span className="menu-g__texto">{i.texto}</span>

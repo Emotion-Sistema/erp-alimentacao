@@ -17,7 +17,7 @@ import { nomesDosCargos, quemPode } from "@erp/dominio/configuracoes";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
 import { Campo, CampoDoGrupo, Grupo } from "../Campo";
-import { Bloco, emFrase, usarPendencia } from "./contexto";
+import { Bloco, emFrase, ErroDaLeitura, usarPendencia } from "./contexto";
 
 const emTexto = (c: number) => reais(c).replace("R$ ", "");
 type Item = { chave: number; texto: string };
@@ -42,17 +42,23 @@ export function SecaoCaixa() {
     setErros({});
   }, []);
 
-  useEffect(() => {
-    let vivo = true;
-    void chamar<Ajustes>("/api/caixa/ajustes").then((r) => {
-      if (!vivo) return;
+  const carregar = useCallback(
+    async (vivo: () => boolean = () => true) => {
+      setErroGeral("");
+      const r = await chamar<Ajustes>("/api/caixa/ajustes");
+      if (!vivo()) return;
       if (r.ok && r.dados) aplicar(r.dados);
       else setErroGeral(r.mensagem);
-    });
+    },
+    [aplicar],
+  );
+  useEffect(() => {
+    let vivo = true;
+    void carregar(() => vivo);
     return () => {
       vivo = false;
     };
-  }, [aplicar]);
+  }, [carregar]);
 
   // Comparados em centavos: "2" e "2,00" são o mesmo valor (texto que não é dinheiro conta como mudança).
   const mudouLimite = !!dados && centavosDoTexto(limite) !== dados.limiteGavetaCentavos;
@@ -88,7 +94,7 @@ export function SecaoCaixa() {
   }
   usarPendencia("caixa-ajustes", emFrase(partes), partes.length > 0, salvarAjustes, descartarAjustes);
 
-  if (erroGeral) return <Aviso tipo="perigo">{erroGeral}</Aviso>;
+  if (erroGeral) return <ErroDaLeitura mensagem={erroGeral} aoTentarDeNovo={() => void carregar()} />;
   if (!dados) return <p className="cfg-carregando">Carregando os ajustes do caixa...</p>;
 
   const avisados = nomesDosCargos(CARGOS_AVISADOS_DA_TOLERANCIA);
@@ -101,6 +107,7 @@ export function SecaoCaixa() {
           exemplo="500,00"
           inputMode="decimal"
           className="cfg-dinheiro"
+          prefixo="R$"
           value={limite}
           onChange={(e) => setLimite(e.target.value)}
           data-testid="limite-gaveta"
@@ -118,6 +125,7 @@ export function SecaoCaixa() {
           exemplo="2,00"
           inputMode="decimal"
           className="cfg-dinheiro"
+          prefixo="R$"
           value={tolerancia}
           onChange={(e) => setTolerancia(e.target.value)}
           data-testid="tolerancia"
@@ -234,7 +242,7 @@ function Terminais({ dados, aoMudar }: { dados: Ajustes; aoMudar: (d: Pick<Ajust
       <ul className="cfg-linhas" data-testid="terminais">
         {dados.terminais.map((t) => (
           <li key={t.id} className="cfg-linha">
-            <Icone nome="caixa" />
+            <Icone nome="terminal" />
             <span className="cfg-linha__nome">{t.nome}</span>
             <Botao variante="secundario" disabled={ocupado} aria-label={`Desativar o terminal ${t.nome}`} onClick={() => void mudar(t, false)}>
               Desativar
@@ -248,7 +256,7 @@ function Terminais({ dados, aoMudar }: { dados: Ajustes; aoMudar: (d: Pick<Ajust
           <ul className="cfg-linhas" data-testid="terminais-desativados">
             {dados.desativados.map((t) => (
               <li key={t.id} className="cfg-linha cfg-linha--inativa">
-                <Icone nome="caixa" />
+                <Icone nome="terminal" />
                 <span className="cfg-linha__nome">{t.nome}</span>
                 <Botao variante="secundario" disabled={ocupado} aria-label={`Reativar o terminal ${t.nome}`} onClick={() => void mudar(t, true)}>
                   Reativar
@@ -315,19 +323,23 @@ function DescontoDoFuncionario() {
   const [dados, setDados] = useState<Desconto | null>(null);
   const [valor, setValor] = useState("");
   const [erro, setErro] = useState("");
+  const [erroLeitura, setErroLeitura] = useState("");
+  const carregar = useCallback(async (vivo: () => boolean = () => true) => {
+    setErroLeitura("");
+    const r = await chamar<Desconto>("/api/caixa/desconto-funcionario/config");
+    if (!vivo()) return;
+    if (r.ok && r.dados) {
+      setDados(r.dados);
+      setValor(String(r.dados.porcento));
+    } else setErroLeitura(r.mensagem);
+  }, []);
   useEffect(() => {
     let vivo = true;
-    void chamar<Desconto>("/api/caixa/desconto-funcionario/config").then((r) => {
-      if (!vivo) return;
-      if (r.ok && r.dados) {
-        setDados(r.dados);
-        setValor(String(r.dados.porcento));
-      } else setErro(r.mensagem);
-    });
+    void carregar(() => vivo);
     return () => {
       vivo = false;
     };
-  }, []);
+  }, [carregar]);
   const mudou = !!dados?.podeMudar && valor !== String(dados.porcento);
   const quem = useMemo(() => quemPode("configuracao.gerenciar"), []);
 
@@ -359,7 +371,8 @@ function DescontoDoFuncionario() {
       erro={erro}
       testid="desconto-funcionario"
     >
-      {!dados && !erro && <p className="cfg-carregando">Carregando...</p>}
+      {!dados && !erroLeitura && <p className="cfg-carregando">Carregando...</p>}
+      {!dados && erroLeitura && <ErroDaLeitura mensagem={erroLeitura} aoTentarDeNovo={() => void carregar()} />}
       {dados && !dados.podeMudar && (
         <div className="cfg-leitura" data-testid="desconto-so-leitura">
           <p className="cfg-leitura__valor">{dados.porcento}%</p>
@@ -374,6 +387,7 @@ function DescontoDoFuncionario() {
           inputMode="numeric"
           maxLength={3}
           className="cfg-porcento"
+          sufixo="%"
           value={valor}
           onChange={(e) => setValor(e.target.value)}
           data-testid="porcento-funcionario"

@@ -49,8 +49,15 @@ export function CapacidadePorTurno({ podeGerenciar, versao, aoSalvo, noBloco }: 
           <p className="hor-secao__intro">{EXPLICACAO_DA_CAPACIDADE}</p>
         </>
       )}
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      {!dados && !erro && <p>Carregando...</p>}
+      {erro && (
+        <div className="cfg-erro-leitura" data-testid="erro-da-capacidade">
+          <Aviso tipo="perigo">{erro}</Aviso>
+          <Botao variante="secundario" onClick={() => void recarregar()}>
+            Tentar de novo
+          </Botao>
+        </div>
+      )}
+      {!dados && !erro && <p className="cfg-carregando">Carregando...</p>}
       {dados && dados.turnos.length === 0 && <p className="hor-vazio">Nenhum turno cadastrado nesta unidade. Cadastre os turnos para ajustar a capacidade de cada um.</p>}
       {dados && dados.turnos.length > 0 && ativos.length === 0 && <p className="hor-vazio">Nenhum tipo ativo.</p>}
       {dados && dados.turnos.length > 0 && ativos.length > 0 && (

@@ -385,7 +385,11 @@ export type ResumoDaFicha = {
 export type PainelDeFichas = {
   podeVerCusto: boolean;
   podeGerenciar: boolean;
-  limiteCustoPb: number;
+  /**
+   * Limite do alerta de custo (em centésimos de %). Só para quem tem `custos.ver`; para os outros, nulo (o limite diz
+   * quanto do preço o custo pode ser: é dado de custo, como na lista de Produtos e na prévia; conferência final da 0042).
+   */
+  limiteCustoPb: number | null;
   fichas: ResumoDaFicha[];
   /** Produtos ativos (que não são combo) sem ficha. */
   semFicha: { id: number; nome: string; categoria: string }[];
@@ -592,7 +596,7 @@ export async function painelDeFichas(db: Banco, ator: Ator | null): Promise<Pain
   return {
     podeVerCusto: verCusto,
     podeGerenciar: pode(quem.cargoAtivo, "cadastros.gerenciar"),
-    limiteCustoPb: config.limite_custo_pb,
+    limiteCustoPb: verCusto ? config.limite_custo_pb : null,
     fichas: resumo,
     semFicha,
     ingredientes: ings.map((g) => ({

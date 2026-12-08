@@ -133,16 +133,10 @@ export function AbaCampanhas({ painel, podeGerenciar, avisar, recarregar, usuari
 
   return (
     <>
-      <section className="hor-secao clube__lista-padrao" aria-labelledby="clube-campanhas-titulo" data-testid="aba-campanhas">
-        <div className="hor-secao__cabeca">
-          <h2 id="clube-campanhas-titulo">{TC.campanhas.titulo}</h2>
-          {podeGerenciar && (
-            <Botao variante={janela ? "secundario" : "primario"} onClick={() => setJanela({})} className="hor-secao__acao">
-              <Icone nome="mais" />
-              {TC.campanhas.agendar}
-            </Botao>
-          )}
-        </div>
+      {/* O limite por semana é regra: fica no seu cartão. A lista vem embaixo, no molde da lista padrão (sem cartão em
+          volta da tabela; conferência final da decisão 0042). */}
+      <section className="hor-secao" aria-labelledby="clube-campanhas-limite-titulo" data-testid="limite-das-campanhas">
+        <h2 id="clube-campanhas-limite-titulo">{TC.campanhas.limiteTitulo}</h2>
         <Aviso tipo="info" data-testid="aviso-das-campanhas">
           {TC.campanhas.aviso}
         </Aviso>
@@ -166,6 +160,17 @@ export function AbaCampanhas({ painel, podeGerenciar, avisar, recarregar, usuari
                 {TC.campanhas.salvarLimite}
               </Botao>
             </div>
+          )}
+        </div>
+      </section>
+      <section className="hor-secao clube__lista-padrao" aria-labelledby="clube-campanhas-titulo" data-testid="aba-campanhas">
+        <div className="hor-secao__cabeca">
+          <h2 id="clube-campanhas-titulo">{TC.campanhas.titulo}</h2>
+          {podeGerenciar && (
+            <Botao variante={janela ? "secundario" : "primario"} onClick={() => setJanela({})} className="hor-secao__acao">
+              <Icone nome="mais" />
+              {TC.campanhas.agendar}
+            </Botao>
           )}
         </div>
         {campanhas.length > 0 && (

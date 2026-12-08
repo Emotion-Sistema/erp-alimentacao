@@ -30,7 +30,7 @@ export const T = {
     abre: "Abre",
     ultimo: "Último pedido da cozinha",
     fecha: "Fecha",
-    copiar: "Copiar para os outros dias abertos",
+    copiar: "Copiar para os outros dias",
     copiarNome: (dia: string) => `Copiar o horário de ${dia.toLowerCase()} para os outros dias abertos`,
     copiado: (dia: string) => `Horário de ${dia.toLowerCase()} copiado para os outros dias abertos. Falta salvar.`,
     salvar: "Salvar semana",

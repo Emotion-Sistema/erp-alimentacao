@@ -7,8 +7,10 @@
 .cfg [hidden] { display: none !important; }
 .cfg__titulo-pagina { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* ---------- lado: título, busca e seções ---------- */
-.cfg__lado { position: sticky; top: var(--espaco-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-3); min-width: 0; }
+/* ---------- lado: título, busca e seções ----------
+ * Parado ao rolar, logo abaixo do topo da casca (que também fica parado): `--altura-topo` é medida pelo topo
+ * (TopoDaTela.tsx); sem ela, os 64 px de sempre (conferência final: a coluna passava por baixo do topo). */
+.cfg__lado { position: sticky; top: calc(var(--altura-topo, 65px) + var(--espaco-4)); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espaco-3); min-width: 0; }
 .cfg__lado-titulo { margin: 0; font-family: var(--fonte-titulo); font-size: 1.25rem; font-weight: var(--peso-forte); color: var(--cor-texto); }
 .cfg__lado .lp-busca, .cfg__lado .lp-busca input { width: 100%; }
 .cfg-nav__lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
@@ -35,16 +37,30 @@
 .cfg-caminho { font-size: 0.8125rem; color: var(--cor-texto-suave); }
 .cfg-caminho span { padding: 0 6px; }
 .casca .casca__conteudo .cfg-secao__titulo { font-size: 1.375rem; margin: 0; }
-.cfg-tela { display: grid; gap: var(--espaco-2); min-width: 0; scroll-margin-top: var(--espaco-4); }
+/* Endereço antigo (/turnos, /estacoes...) rola até a tela: o começo dela fica logo abaixo do topo parado. */
+.cfg-tela { display: grid; gap: var(--espaco-2); min-width: 0; scroll-margin-top: calc(var(--altura-topo, 65px) + var(--espaco-3)); }
 .cfg-tela__titulo { margin: var(--espaco-2) 0 0; font-size: 0.75rem; font-weight: var(--peso-forte); letter-spacing: 0.06em; text-transform: uppercase; color: var(--cor-texto-suave); }
 .cfg-cartao { background: var(--cor-cartao); border-radius: var(--raio-grande); box-shadow: var(--sombra-cartao); padding: 0 var(--espaco-5); min-width: 0; }
-.cfg-cartao > .erp-aviso, .cfg-cartao > .cfg-carregando { margin: var(--espaco-4) 0; }
+.cfg-cartao > .erp-aviso, .cfg-cartao > .cfg-carregando, .cfg-cartao > .cfg-erro-leitura { margin: var(--espaco-4) 0; }
+/* Leitura que falhou: o erro e "Tentar de novo" (ErroDaLeitura, em contexto.tsx). */
+.cfg-erro-leitura { display: grid; gap: var(--espaco-2); justify-items: start; min-width: 0; }
+.cfg-erro-leitura > .erp-aviso { margin: 0; justify-self: stretch; }
+.casca .cfg-erro-leitura > .erp-botao { width: auto; margin: 0; }
+/* Tabela dentro do cartão (Capacidade em cada turno): sem moldura, sombra nem fundo próprios; no celular, cada linha é
+   uma linha fina, não um cartão (conferência final: era cartão dentro de cartão). */
+.cfg-cartao .erp-tabela-rolagem { border: 0; border-radius: 0; background: none; box-shadow: none; }
+.cfg-cartao .erp-tabela th { background: transparent; }
+@media (max-width: 40rem) {
+  .cfg-cartao .erp-tabela tr { margin: 0; padding: var(--espaco-2) 0; border: 0; border-bottom: 1px solid var(--cor-linha); border-radius: 0; background: none; box-shadow: none; }
+  .cfg-cartao .erp-tabela tr:last-child { border-bottom: 0; }
+  .cfg-cartao .erp-tabela td { padding-inline: 0; }
+}
 .cfg-conjunto { display: contents; }
 
 /* ---------- bloco: título e explicação à esquerda, campo à direita ---------- */
 .cfg-bloco {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--espaco-2) var(--espaco-5);
-  padding: var(--espaco-4) 0; border-top: 1px solid var(--cor-linha); min-width: 0; scroll-margin-top: var(--espaco-5);
+  padding: var(--espaco-4) 0; border-top: 1px solid var(--cor-linha); min-width: 0; scroll-margin-top: calc(var(--altura-topo, 65px) + var(--espaco-3));
 }
 .cfg-cartao .cfg-bloco:not([hidden]) ~ .cfg-bloco { border-top: 1px solid var(--cor-linha); }
 .cfg-cartao > .cfg-bloco:first-child, .cfg-cartao > .cfg-conjunto:first-child > .cfg-bloco:first-child { border-top: 0; }
@@ -68,6 +84,8 @@
 .cfg-bloco__campo .erp-campo { gap: 4px; }
 .cfg-bloco__campo .ajuda { gap: 0; margin: 0; }
 .cfg-dinheiro, .cfg-porcento, .cfg-minutos { max-width: 14rem; text-align: right; font-variant-numeric: tabular-nums; }
+/* Com a unidade dentro do campo, a largura fica na caixa que junta a unidade e o campo. */
+.erp-campo__caixa:has(> .cfg-dinheiro, > .cfg-porcento, > .cfg-minutos) { max-width: 14rem; }
 
 .cfg-botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
 .casca .cfg-botoes .erp-botao, .casca .cfg-bloco__cabeca .erp-botao { display: inline-flex; align-items: center; gap: var(--espaco-2); width: auto; margin: 0; }
@@ -106,7 +124,7 @@
 .cfg-estacao:last-child { border-bottom: 0; }
 .cfg-estacao > * { margin: 0; }
 .cfg-estacao__nome { font-weight: var(--peso-forte); }
-.casca .cfg-estacao > .erp-botao { width: auto; justify-self: start; }
+.casca .cfg-estacao > .erp-botao, .casca .cfg-estacao .estacao-tela > .erp-botao { width: auto; justify-self: start; }
 
 /* só para ler (o gerente vê o desconto de funcionário) */
 .cfg-leitura { display: grid; gap: 4px; }
@@ -154,7 +172,7 @@
   .cfg-nav__item > .erp-icone { display: none; }
   .cfg-cartao { padding: 0 var(--espaco-3); border-radius: var(--raio); }
   .cfg-bloco { grid-template-columns: minmax(0, 1fr); }
-  .cfg-dinheiro, .cfg-porcento, .cfg-minutos { max-width: none; }
+  .cfg-dinheiro, .cfg-porcento, .cfg-minutos, .erp-campo__caixa:has(> .cfg-dinheiro, > .cfg-porcento, > .cfg-minutos) { max-width: none; }
   .cfg-icone-botao { width: var(--alvo-toque); height: var(--alvo-toque); }
   .cfg-barra {
     grid-column: 1; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0;

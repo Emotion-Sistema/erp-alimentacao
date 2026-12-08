@@ -144,10 +144,23 @@ test("supervisor: o alerta de dinheiro que nasceu para ele não aparece (ele nã
   expect(JSON.stringify(await r.json())).not.toContain(marca);
 });
 
+/**
+ * Ctrl+K logo depois de a página chegar: o atalho só existe depois que a tela "acorda" no navegador (o React liga o
+ * teclado). Sem esperar, o teste apertava antes e a busca não abria (falhou uma vez na suíte inteira, 08/12/2026).
+ * Apertar de novo com a busca aberta não fecha nada (só seleciona o campo), então repetir até abrir é seguro.
+ */
+async function ctrlK(page: Page) {
+  const caixa = page.getByRole("combobox", { name: "Busca geral" });
+  await expect(async () => {
+    await page.keyboard.press("Control+k");
+    await expect(caixa).toBeFocused({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
+}
+
 test("busca no computador: Ctrl+K, setas, Enter e Esc (gerente)", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await entrar(page, "gerente");
-  await page.keyboard.press("Control+k");
+  await ctrlK(page);
   const caixa = page.getByRole("combobox", { name: "Busca geral" });
   await expect(caixa).toBeFocused();
   await expect(page.getByTestId("busca")).toBeVisible();
@@ -183,7 +196,7 @@ test("busca no computador: Ctrl+K, setas, Enter e Esc (gerente)", async ({ page 
 test("busca por cargo: o caixa não acha pessoas e acha Abrir o caixa; o supervisor não acha Fechamentos", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await entrar(page, "caixa");
-  await page.keyboard.press("Control+k");
+  await ctrlK(page);
   const caixa = page.getByRole("combobox", { name: "Busca geral" });
   await caixa.fill("teste");
   await expect(page.getByTestId("busca-resultado").first().or(page.getByTestId("busca-nada"))).toBeVisible();
@@ -194,7 +207,7 @@ test("busca por cargo: o caixa não acha pessoas e acha Abrir o caixa; o supervi
 
   await page.context().clearCookies();
   await entrar(page, "supervisor");
-  await page.keyboard.press("Control+k");
+  await ctrlK(page);
   await page.getByRole("combobox", { name: "Busca geral" }).fill("fechamento");
   await expect(page.getByTestId("busca-nada").or(page.getByTestId("busca-resultado").first())).toBeVisible();
   await expect(page.getByRole("option", { name: /Fechamentos do caixa/ })).toHaveCount(0);

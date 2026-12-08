@@ -51,6 +51,17 @@
 .casca .erp-campo__entrada:focus-visible { border-color: var(--cor-primaria); box-shadow: 0 0 0 1px var(--cor-primaria), var(--anel-foco); }
 .casca .erp-campo--erro .erp-campo__entrada { box-shadow: 0 0 0 1px var(--cor-perigo); }
 .casca .erp-campo__erro { font-size: 0.8125rem; }
+/* Unidade escrita dentro do campo ("R$" no começo; "%" ou "min" no fim), como na imagem aprovada de Configurações. Só
+   enfeite: o rótulo do campo diz a unidade para o leitor de tela (Campo, props `prefixo` e `sufixo`). */
+.erp-campo__caixa { position: relative; display: flex; align-items: center; width: 100%; min-width: 0; }
+.casca .erp-campo__caixa > .erp-campo__entrada { flex: 1 1 auto; width: 100%; min-width: 0; max-width: none; }
+.erp-campo__unidade {
+  position: absolute; top: 0; bottom: 0; left: 10px; display: flex; align-items: center; pointer-events: none;
+  font-size: var(--letra-controle, 0.875rem); color: var(--cor-texto-suave);
+}
+.erp-campo__unidade--fim { left: auto; right: 10px; }
+.casca .erp-campo__caixa--prefixo > .erp-campo__entrada { padding-left: 2.5rem; }
+.casca .erp-campo__caixa--sufixo > .erp-campo__entrada { padding-right: 2.75rem; }
 .casca .ajuda__explicacao { font-size: 0.8125rem; }
 
 /* ---------- Cartões e seções: um cartão branco por bloco, nunca cartão dentro de cartão ---------- */
@@ -68,10 +79,15 @@
 .casca .hor-cats { gap: 0; }
 .casca .hor-cats__item + .hor-cats__item .hor-cat { border-top: 1px solid var(--cor-linha); }
 .casca .hor-cat {
-  grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--espaco-4); row-gap: 6px; align-items: start;
+  grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--espaco-4); row-gap: 0; align-items: start;
   padding: var(--espaco-3) var(--espaco-1); background: transparent; border: 0; border-radius: 0; box-shadow: none;
 }
 .casca .hor-cat > * { grid-column: 1; }
+/* O espaço entre as linhas do item vai na margem, não no row-gap: as ações ocupam as linhas 1 a 20 da grade (para ficar
+   à direita de tudo, seja quantas forem as linhas) e o row-gap das linhas vazias somava ~115 px embaixo de cada item
+   (Tipos de produção, conferência final da decisão 0042). Sem row-gap, linha vazia tem altura zero. */
+.casca .hor-cat > * + * { margin-top: 6px; }
+.casca .hor-cat > .hor-cat__acoes { margin-top: 0; }
 .casca .hor-cat:hover { box-shadow: none; background: color-mix(in srgb, var(--cor-superficie) 45%, transparent); }
 .casca .hor-cat--inativa, .casca .hor-cat--inativa:hover { background: transparent; border-style: solid; }
 .casca .hor-cat__nome { font-size: 0.9375rem; }
@@ -143,6 +159,7 @@
   .casca dialog.janela { width: 100vw; border-radius: 0; }
   .casca .hor-cat { grid-template-columns: minmax(0, 1fr); }
   .casca .hor-cat__acoes { grid-column: 1; grid-row: auto; justify-content: stretch; }
+  .casca .hor-cat > .hor-cat__acoes:not(:first-child) { margin-top: var(--espaco-2); }
   .casca .hor-secao { padding: var(--espaco-3); }
 }
 @media (prefers-reduced-motion: reduce) { .casca dialog.janela { animation: none; } }
@@ -157,6 +174,10 @@
 }
 .balcao-chip:hover { background: var(--cor-superficie); color: var(--cor-texto); }
 .balcao-chip[aria-pressed="true"] { background: var(--cor-texto); color: var(--cor-fundo); }
+/* Chip que ainda não vale (ex.: filtro das mesas antes da primeira leitura): apagado, sem o fundo do toque. */
+.balcao-chip:disabled { opacity: 0.55; cursor: default; }
+.balcao-chip:disabled:hover { background: transparent; color: var(--cor-texto-suave); }
+.balcao-chip[aria-pressed="true"]:disabled:hover { background: var(--cor-texto); color: var(--cor-fundo); }
 .balcao-chip em { font-style: normal; font-weight: 400; opacity: 0.75; }
 .balcao-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
 .balcao-busca {
@@ -216,13 +237,25 @@
 .casca .casca__conteudo h1.titulo-no-topo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
 @media (max-width: 40rem) {
   .relogio { display: none; }
-  .casca .casca__quem { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+  /* Nome da tela comprido ("Alterações de pedidos"): quebra em até duas linhas, nunca corta no meio. */
+  .casca .casca__tela { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
   /* O cargo nunca corta ("Sócio investid…", parte 2 da decisão 0042): no celular o nome da pessoa sai do
-   * topo (está no botão da conta) e o grupo encolhe com reticências; a pílula do cargo fica inteira. */
+   * topo (está no botão da conta). O grupo aparece INTEIRO ou não aparece (nunca "Relatóri…", conferência final): a
+   * linha é uma só (altura de uma pílula) e, se o grupo não cabe ao lado do cargo, ele desce para uma segunda linha,
+   * que fica escondida. A pílula vem primeiro na arrumação (`order`), mas a linha corre da direita para a esquerda,
+   * então o grupo continua à esquerda do cargo. */
+  .casca .casca__quem {
+    flex-direction: row-reverse; justify-content: flex-end; flex-wrap: wrap; overflow: hidden; white-space: nowrap;
+    max-height: 1.375rem; row-gap: 4px;
+  }
   .casca .casca__quem > [data-testid="nome-da-pessoa"] { display: none; }
-  .casca .casca__quem > .casca__app-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .casca .casca__quem > .casca__cargo { flex: none; }
+  .casca .casca__quem > .casca__cargo { flex: none; order: -1; }
+  .casca .casca__quem > .casca__app-nome { flex: none; }
 }
+/* Tela recusada pelo cargo: um cartão só, com a frase e o caminho de volta (o menu da pessoa continua ao lado). */
+.casca .casca__recusa { display: grid; gap: var(--espaco-2); max-width: 46rem; padding: var(--espaco-4) calc(var(--espaco-4) + 2px); background: var(--cor-cartao); border-radius: var(--raio-cartao); box-shadow: var(--sombra-cartao); }
+.casca .casca__recusa > * { margin: 0; }
+.casca .casca__recusa p { color: var(--cor-texto-suave); font-size: 0.9375rem; }
 
 /* Cabeçalho de colunas da lista (versalete pequeno), como o da tabela do protótipo. */
 .balcao-lista__cab {

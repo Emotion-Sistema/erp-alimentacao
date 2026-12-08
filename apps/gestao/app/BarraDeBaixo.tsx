@@ -19,13 +19,17 @@ export function BarraDeBaixo({
   noMais,
   outrosApps,
   principal,
+  pai,
 }: {
   naBarra: ItemDaBarra[];
   noMais: ItemDaBarra[];
   outrosApps: { href: string; texto: string }[];
   principal?: { href: string; texto: string };
+  /** Tela que não é item do menu mas pertence a um (ex.: a ficha aberta): esse item fica aceso. */
+  pai?: string;
 }) {
-  const atual = usePathname();
+  const caminho = usePathname();
+  const atual = pai && ![...naBarra, ...noMais].some((i) => i.href === caminho) ? pai : caminho;
   const temMais = noMais.length > 0 || outrosApps.length > 0;
   const atualNoMais = noMais.find((i) => i.href === atual);
   const tocar = () => navigator.vibrate?.(8);
@@ -54,6 +58,7 @@ export function BarraDeBaixo({
       className="barra__item"
       popoverTarget="barra-mais"
       aria-current={atualNoMais ? "page" : undefined}
+      title={atualNoMais?.texto}
       onClick={tocar}
     >
       <span className="barra__icone" aria-hidden="true">
@@ -61,8 +66,9 @@ export function BarraDeBaixo({
           d={atualNoMais ? ICONES_DO_MENU[atualNoMais.icone] : ICONE_MAIS}
         />
       </span>
+      {/* O nome curto da tela aberta (o inteiro não cabe: "Conta do f…"; conferência final da decisão 0042). */}
       <span className="barra__texto">
-        {atualNoMais ? atualNoMais.texto : "Mais"}
+        {atualNoMais ? (atualNoMais.curto ?? atualNoMais.texto) : "Mais"}
       </span>
     </button>
   ) : null;

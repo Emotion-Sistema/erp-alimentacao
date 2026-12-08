@@ -18,15 +18,33 @@ const diferenca = (c: number) => (c === 0 ? "sem diferença" : `${c > 0 ? "sobra
 
 export function CaixasAbertos({ podeContar }: { podeContar: boolean }) {
   const [lista, setLista] = useState<CaixaAberto[] | null>(null);
+  const [erro, setErro] = useState("");
   const [aberto, setAberto] = useState<CaixaAberto | null>(null);
   const [ok, setOk] = useState("");
   const carregar = useCallback(async () => {
+    setErro("");
     const r = await chamar<CaixaAberto[]>("/api/caixa/abertos");
     if (r.ok && r.dados) setLista(r.dados);
+    else setErro(r.mensagem);
   }, []);
   useEffect(() => {
     void carregar();
   }, [carregar]);
+  // A leitura falhou: o bloco fica, com o erro e "Tentar de novo" (antes sumia calado, junto da Contagem surpresa).
+  if (!lista && erro)
+    return (
+      <section className="fc-secao" aria-labelledby="cx-abertos" data-testid="caixas-abertos">
+        <header className="fc-secao__cabeca">
+          <h2 id="cx-abertos">Caixas abertos agora</h2>
+        </header>
+        <div className="fc-erro" data-testid="caixas-abertos-erro">
+          <Aviso tipo="perigo">{erro}</Aviso>
+          <Botao variante="secundario" onClick={() => void carregar()}>
+            Tentar de novo
+          </Botao>
+        </div>
+      </section>
+    );
   if (!lista) return null;
   return (
     <section className="fc-secao" aria-labelledby="cx-abertos" data-testid="caixas-abertos">
@@ -35,6 +53,14 @@ export function CaixasAbertos({ podeContar }: { podeContar: boolean }) {
           Caixas abertos agora <span className="lp-contagem">{lista.length}</span>
         </h2>
       </header>
+      {erro && (
+        <div className="fc-erro">
+          <Aviso tipo="perigo">{erro}</Aviso>
+          <Botao variante="secundario" onClick={() => void carregar()}>
+            Tentar de novo
+          </Botao>
+        </div>
+      )}
       {ok && (
         <Aviso tipo="info">
           <span role="status">{ok}</span>
