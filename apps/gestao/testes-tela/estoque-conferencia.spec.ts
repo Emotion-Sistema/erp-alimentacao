@@ -38,22 +38,23 @@ test("estoque da cozinha e do salão: carregando com o esqueleto, erro com Tenta
   // A primeira leitura demora (esqueleto) e falha (erro); "Tentar de novo" lê de novo e a lista aparece.
   let soltar: () => void = () => undefined;
   const presa = new Promise<void>((r) => (soltar = r));
-  let modo: "presa" | "normal" = "presa";
+  // Toda leitura falha até o "Tentar de novo": o esqueleto aparece antes de a leitura sair, e ela pode chegar à rota só
+  // depois de "soltar" (com a máquina carregada isso acontece; antes o teste já a deixava passar e o erro nunca aparecia).
+  let modo: "presa" | "falha" | "normal" = "presa";
   await page.route(caminho("/api/estoque"), async (rota: Route) => {
-    if (modo === "presa") {
-      await presa;
-      return rota.fulfill(falha("Falha de teste ao ler o estoque."));
-    }
-    return rota.continue();
+    if (modo === "normal") return rota.continue();
+    await presa;
+    return rota.fulfill(falha("Falha de teste ao ler o estoque."));
   });
   await page.goto("/estoque");
   const carregando = page.getByTestId("lista-carregando");
   await expect(carregando).toContainText("Carregando o estoque...");
   await expect(carregando.locator(".lp-esqueleto")).toHaveCount(3);
-  modo = "normal";
+  modo = "falha";
   soltar();
   const erro = page.getByTestId("lista-erro");
   await expect(erro).toContainText("Falha de teste ao ler o estoque.");
+  modo = "normal";
   await erro.getByRole("button", { name: "Tentar de novo" }).click();
   await expect(page.getByTestId("itens-do-estoque")).toBeVisible();
   await expect(page.getByTestId("lista-erro")).toHaveCount(0);
