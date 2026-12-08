@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { APLICATIVOS, aplicativosDoCargo, itensVisiveis } from "../../../packages/dominio/src/aplicativos";
+import { APLICATIVOS, aplicativosDoCargo, itensVisiveis, type Aplicativo, type ItemDoMenu } from "../../../packages/dominio/src/aplicativos";
 import { menuAgrupadoDoCargo, usaMenuAgrupado } from "../../../packages/dominio/src/menu-da-gestao";
 import { CARGOS, exigeSegundoFator } from "../../../packages/dominio/src/permissoes";
 import { NOME_DO_PERIODO, periodosDoCargo } from "../../../packages/dominio/src/painel-hoje-comum";
@@ -47,11 +47,27 @@ async function conferirCasca(page: Page) {
 
 test.describe.configure({ mode: "serial" });
 
-// Cada item é visitado, nos 3 tamanhos, pelo primeiro cargo (na ordem da lista) que o enxerga.
+// Cada item é visitado, nos 3 tamanhos, pelo primeiro cargo (na ordem da lista) que o enxerga. A divisão é calculada
+// antes, do catálogo: um teste para o início de cada cargo e um para cada parte de até ITENS_POR_PARTE itens de um
+// aplicativo. Antes era um teste só por cargo, e o do sócio investidor (~35 telas x 3 tamanhos) passava de 60 s com a
+// máquina carregada (falhou por tempo em duas obras, em telas diferentes).
+const ITENS_POR_PARTE = 5;
+type Parte = { cargo: (typeof CARGOS)[number]; app: Aplicativo; numero: number; itens: ItemDoMenu[] };
+const PARTES: Parte[] = (() => {
+  const atribuidos = new Set<string>();
+  const partes: Parte[] = [];
+  for (const cargo of CARGOS)
+    for (const app of APLICATIVOS) {
+      const itens = itensVisiveis(app, cargo).filter((i) => !atribuidos.has(i.caminho) && atribuidos.add(i.caminho));
+      for (let k = 0; k < itens.length; k += ITENS_POR_PARTE)
+        partes.push({ cargo, app, numero: k / ITENS_POR_PARTE + 1, itens: itens.slice(k, k + ITENS_POR_PARTE) });
+    }
+  return partes;
+})();
 const jaVisitados = new Set<string>();
 
 for (const cargo of CARGOS) {
-  test(`cascas do cargo ${cargo}`, async ({ page }) => {
+  test(`cascas do cargo ${cargo}: início`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await entrar(page, loginDoCargo(cargo), exigeSegundoFator([cargo]));
     const apps = aplicativosDoCargo(cargo);
@@ -76,12 +92,14 @@ for (const cargo of CARGOS) {
     }
     await conferirCasca(page);
     await capturar(page, "celular", cargo, "inicio");
+  });
 
-    // Itens ainda não vistos por outro cargo, nos 3 tamanhos.
-    for (const app of APLICATIVOS) {
-      for (const item of itensVisiveis(app, cargo)) {
-        if (jaVisitados.has(item.caminho)) continue;
-        jaVisitados.add(item.caminho);
+  // Itens que este cargo é o primeiro a enxergar, nos 3 tamanhos, em partes pequenas.
+  for (const parte of PARTES.filter((p) => p.cargo === cargo)) {
+    test(`cascas do cargo ${cargo}: ${parte.app.nome}, parte ${parte.numero}`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await entrar(page, loginDoCargo(cargo), exigeSegundoFator([cargo]));
+      for (const item of parte.itens) {
         for (const t of TAMANHOS) {
           await page.setViewportSize({ width: t.width, height: t.height });
           await page.goto(item.caminho);
@@ -89,9 +107,10 @@ for (const cargo of CARGOS) {
           await conferirCasca(page);
           await capturar(page, t.nome, cargo, item.caminho.slice(1).replaceAll("/", "-"));
         }
+        jaVisitados.add(item.caminho);
       }
-    }
-  });
+    });
+  }
 }
 
 test("todo item do catálogo foi visitado por algum cargo", () => {
