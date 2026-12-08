@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function PaginaAlertas() {
   const ator = await carregarAtor();
   return (
-    <Casca ator={ator}>
+    <Casca ator={ator} titulo="Alertas">
       <div className="hor-tela">
         <h1>Alertas</h1>
         <CentralDeAlertasTela />

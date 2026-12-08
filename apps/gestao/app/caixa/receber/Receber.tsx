@@ -11,10 +11,14 @@
  * em selo com a palavra e a cor da espera, e a conta na gaveta. Na visão "Esperando pagamento", só a primeira conta (a que
  * espera há mais tempo) tem o botão forte; com a gaveta aberta, o forte é o dela. A mesma leitura (GET /api/caixa/contas,
  * a cada 15 s) e a mesma ordem do servidor; a tela não faz conta de dinheiro.
+ *
+ * Conferência final (0042, grupo B): a tabela vem em páginas de 50, como a lista padrão (no celular, os cartões em
+ * sequência, como nas outras listas); a espera longa sai em horas e dias (`textoDaEspera`); no cartão do celular o selo
+ * fica embaixo do nome, para não espremer o valor ("Falta pagar R$ 97,20" numa linha só).
  */
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao, type Situacao } from "@erp/interface";
-import { reais, type ContaNoPainel, type SituacaoNoPainel } from "@erp/dominio/caixa";
+import { reais, textoDaEspera, type ContaNoPainel, type SituacaoNoPainel } from "@erp/dominio/caixa";
 import { chamar } from "../../chamar";
 import {
   AbasDeVisoes,
@@ -25,6 +29,7 @@ import {
   CartoesDaLista,
   EstadoDaLista,
   ordenarLinhas,
+  Paginacao,
   TabelaPadrao,
   usarCelular,
   type ColunaDaLista,
@@ -49,6 +54,7 @@ const FILTROS: { valor: Filtro; texto: string }[] = [
 const AMARELO_MIN = 10;
 const VERMELHO_MIN = 20;
 const ID_DA_LISTA = "lista-de-contas";
+const POR_PAGINA = 50;
 
 function minutosDesde(iso: string | null, agora: number): number | null {
   return iso ? Math.max(0, Math.floor((agora - new Date(iso).getTime()) / 60000)) : null;
@@ -72,6 +78,7 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
   const [busca, setBusca] = useState("");
   const [ordem, setOrdem] = useState<Ordem>(null);
   const [aberta, setAberta] = useState<number | null>(pedidoInicial);
+  const [pagina, setPagina] = useState(1);
   const [agora, setAgora] = useState(() => Date.now());
   const celular = usarCelular();
 
@@ -102,7 +109,7 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
     </Botao>
   );
   const selo = (c: ContaNoPainel, min: number | null) => <SeloDeSituacao situacao={situacaoDaConta(c, min)}>{NOME[c.situacao]}</SeloDeSituacao>;
-  const espera = (min: number | null) => (min === null ? "" : `há ${min} min`);
+  const espera = (min: number | null) => (min === null ? "" : textoDaEspera(min));
 
   const colunas: ColunaDaLista<ContaNoPainel>[] = [
     { id: "conta", titulo: "Conta", fixa: true, celula: (c) => <strong className="cx-conta-nome">{c.rotulo}</strong>, ordenar: (c) => c.rotulo },
@@ -118,6 +125,12 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
     { id: "acao", titulo: "Ação", tituloOculto: true, alinhar: "fim", celula: botao },
   ];
   const linhas = ordenarLinhas(visiveis, colunas, ordem);
+  // Páginas de 50 como a lista padrão (no celular, os cartões seguem em sequência, como nas outras listas).
+  const paginaValida = Math.min(pagina, Math.max(1, Math.ceil(linhas.length / POR_PAGINA)));
+  const daPagina = celular ? linhas : linhas.slice((paginaValida - 1) * POR_PAGINA, paginaValida * POR_PAGINA);
+  const mudarFiltro = (v: Filtro) => (setFiltro(v), setPagina(1));
+  const mudarBusca = (v: string) => (setBusca(v), setPagina(1));
+  const mudarOrdem = (o: Ordem) => (setOrdem(o), setPagina(1));
 
   return (
     <div className="cx-tela cx-receber">
@@ -145,11 +158,11 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
         rotulo="Mostrar"
         visoes={FILTROS.map((f) => ({ id: f.valor, nome: f.texto, contagem: contas ? daBusca.filter((c) => daVisao(c, f.valor)).length : undefined }))}
         atual={filtro}
-        aoEscolher={(v) => setFiltro(v as Filtro)}
+        aoEscolher={(v) => mudarFiltro(v as Filtro)}
         controla={ID_DA_LISTA}
       />
       <BarraDaLista>
-        <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Procurar conta" exemplo="ex.: Mesa 4, nome ou número" />
+        <BuscaDaLista valor={busca} aoMudar={mudarBusca} rotulo="Procurar conta" exemplo="ex.: Mesa 4, nome ou número" />
       </BarraDaLista>
       <EstadoDaLista
         id={ID_DA_LISTA}
@@ -169,8 +182,10 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
               propsDaLinha={(c) => ({ "data-testid": `conta-${c.pedidoId}` })}
               cartao={(c) => {
                 const min = minutosDesde(c.esperandoDesde, agora);
+                // O selo embaixo do nome (não ao lado): "Entregue, aguardando pagamento" é comprido e, ao lado, espremia o valor.
                 return (
-                  <CartaoQueAbre titulo={c.rotulo} rotulo={`Abrir a conta ${c.rotulo}`} lado={selo(c, min)} depois={botao(c)}>
+                  <CartaoQueAbre titulo={c.rotulo} rotulo={`Abrir a conta ${c.rotulo}`} depois={botao(c)}>
+                    {selo(c, min)}
                     <span>
                       Total {reais(c.totalCentavos)}
                       {min !== null ? `, esperando ${espera(min)}` : ""}
@@ -183,18 +198,21 @@ export function Receber({ pedidoInicial }: { pedidoInicial: number | null }) {
               }}
             />
           ) : (
-            <TabelaPadrao
-              rotulo="Contas"
-              id={ID_DA_LISTA}
-              colunas={colunas}
-              linhas={linhas}
-              chave={(c) => c.pedidoId}
-              ordem={ordem}
-              aoOrdenar={setOrdem}
-              aoAbrir={abrir}
-              linhaAberta={aberta}
-              propsDaLinha={(c) => ({ "data-testid": `conta-${c.pedidoId}` })}
-            />
+            <>
+              <TabelaPadrao
+                rotulo="Contas"
+                id={ID_DA_LISTA}
+                colunas={colunas}
+                linhas={daPagina}
+                chave={(c) => c.pedidoId}
+                ordem={ordem}
+                aoOrdenar={mudarOrdem}
+                aoAbrir={abrir}
+                linhaAberta={aberta}
+                propsDaLinha={(c) => ({ "data-testid": `conta-${c.pedidoId}` })}
+              />
+              <Paginacao pagina={paginaValida} total={linhas.length} porPagina={POR_PAGINA} nome={["conta", "contas"]} aoMudar={setPagina} />
+            </>
           )}
         </div>
       </EstadoDaLista>

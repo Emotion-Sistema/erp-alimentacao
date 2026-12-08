@@ -1,4 +1,3 @@
-import { SeloDeSituacao } from "@erp/interface";
 import { Casca, nomeDoCargo } from "../Casca";
 import { BotaoExemplos } from "../Campo";
 import { Bloco } from "../configuracoes/contexto";
@@ -21,7 +20,7 @@ export const dynamic = "force-dynamic";
 export default async function PaginaMinhaConta() {
   const ator = await carregarAtor();
   return (
-    <Casca ator={ator}>
+    <Casca ator={ator} titulo="Minha conta">
       <div className="hor-tela mc">
         <TopoDaLista titulo="Minha conta" intro="Seus dados, o seu código do tablet da cozinha e as compras na conta do funcionário." />
         <BotaoExemplos />
@@ -36,10 +35,11 @@ export default async function PaginaMinhaConta() {
               <dd>
                 {ator.cargos.length > 0 ? (
                   <span className="mc-cargos">
+                    {/* A pílula neutra de cargo, a mesma de Funcionários (cargo não é situação: sem cor). */}
                     {ator.cargos.map((c) => (
-                      <SeloDeSituacao key={c} situacao="info">
+                      <span key={c} className="mc-cargo">
                         {nomeDoCargo(c)}
-                      </SeloDeSituacao>
+                      </span>
                     ))}
                   </span>
                 ) : (

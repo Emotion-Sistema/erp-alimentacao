@@ -7,9 +7,9 @@ export const TC = {
     intro: "Benefícios para quem pede pelo aplicativo do cliente: desconto, pontos, prêmios, presentes e campanhas.",
     faixa:
       "O Clube começa a funcionar para os clientes junto com o aplicativo do cliente (delivery próprio). Aqui a equipe já deixa as regras prontas.",
-    ligado: "Ligado",
-    desligado: "Desligado",
-    situacao: "Situação do Clube",
+    // O título da página fica no topo (o h1 é só do leitor de tela): o selo diz de quê ("Clube desligado").
+    ligado: "Clube ligado",
+    desligado: "Clube desligado",
     carregando: "Carregando o Clube...",
     soLer: "Só para ver: seu cargo não muda as regras do Clube. Quem muda são os sócios, o administrador ou o gerente.",
     abas: "Partes do Clube",
@@ -38,7 +38,7 @@ export const TC = {
     categoriasAjuda: "Marque as categorias com desconto. Só aparecem as categorias em uso.",
     categoriasExemplo: "Cafeteria marcada; Almoço desmarcada.",
     semCategoriaAtiva: "O Clube está ligado, mas nenhuma categoria marcada está ativa. Sem categoria, o desconto não vale.",
-    semCategorias: "Nenhuma categoria em uso. Cadastre em Cadastros, Categorias.",
+    semCategorias: "Nenhuma categoria em uso. Cadastre na tela Categorias, do Cardápio.",
     teto: "Teto do desconto por pedido (R$)",
     tetoAjuda: "O desconto de um pedido nunca passa deste valor. Deixe vazio para não ter teto.",
     tetoExemplo: "15,00 (um pedido de R$ 300,00 com 10% ganha só R$ 15,00).",
@@ -149,6 +149,7 @@ export const TC = {
     erroDias: "Dias sem pedir: um número inteiro de 7 a 365.",
   },
   campanhas: {
+    limiteTitulo: "Quantas campanhas por semana",
     limite: "Campanhas por semana (no máximo)",
     limiteAjuda: "Para não incomodar: quantas campanhas podem sair na mesma semana (segunda a domingo). De 1 a 7.",
     limiteExemplo: "2.",

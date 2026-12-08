@@ -105,6 +105,8 @@
 .cx-receber .lp-cartoes { padding-bottom: 0; }
 .cx-conta-nome { overflow-wrap: anywhere; }
 .cx-cartao__falta { color: var(--cor-texto); font-size: 0.875rem; }
+/* O valor nunca quebra no meio ("R$ / 97,20"): vai inteiro para a linha de baixo, se faltar lugar. */
+.cx-cartao__falta strong { white-space: nowrap; }
 .casca .cx-receber .lp-tabela td[data-coluna="acao"] .erp-botao { min-width: 6.5rem; justify-content: center; }
 
 .casca dialog.janela.cx-gaveta { width: min(32rem, 100vw); }
@@ -171,8 +173,6 @@
   .casca .cx-busca-func .erp-botao { width: 100%; justify-content: center; min-height: var(--alvo-toque); }
   .casca .cx-formas .balcao-chip, .casca .cx-escolhas .balcao-chip, .casca .cx-mais-acoes .erp-botao { min-height: var(--alvo-toque); }
   .casca .cx-mais-acoes .erp-botao { flex: 1 1 0; justify-content: center; }
-  /* Como em Fechamentos: a busca ocupa a linha toda e o botão do cartão, a largura do cartão. */
-  .cx-tela .lp-barra { justify-content: stretch; }
-  .cx-tela .lp-busca input { flex: 1; width: auto; }
+  /* O botão do cartão ocupa a largura do cartão (a busca na linha toda agora vem da lista padrão). */
   .casca .cx-receber .lp-cartao-item__depois .erp-botao { flex: 1 1 100%; justify-content: center; min-height: var(--alvo-toque); }
 }

@@ -381,6 +381,9 @@ describe("permissões e custo", () => {
     const painel = await painelDeFichas(db, cozinheira);
     expect(painel.podeVerCusto).toBe(false);
     expect(painel.ingredientes.every((g) => g.custoCentavos === null && g.custoQuantidade === null)).toBe(true);
+    // O limite do alerta de custo também é dado de custo: sem custos.ver ele não vai (conferência final da 0042; antes ia).
+    expect(painel.limiteCustoPb).toBeNull();
+    expect(JSON.parse(JSON.stringify(painel)).limiteCustoPb).toBeNull();
     expect((await erroDe(verFicha(db, atendente, cheese.resumo.id))).codigo).toBe("sem_permissao");
     expect((await erroDe(salvarFicha(db, cozinheira, { id: cheese.resumo.id, ativo: false }))).codigo).toBe("sem_permissao");
     // Custo de referência: precisa gerenciar cadastros E ver custos.
@@ -388,6 +391,7 @@ describe("permissões e custo", () => {
     expect((await erroDe(salvarCustoDeReferencia(db, cozinheira, { ingredienteId: 1, custoCentavos: 1, quantidade: "1" }))).codigo).toBe("sem_permissao");
     const g = await painelDeFichas(db, gerente);
     expect(g.podeVerCusto).toBe(true);
+    expect(g.limiteCustoPb).toEqual(expect.any(Number));
     expect(g.fichas.find((f) => f.id === cheese.resumo.id)!.custoCentavos).toBe(491);
   });
 

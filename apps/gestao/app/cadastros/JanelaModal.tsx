@@ -29,6 +29,7 @@ export function JanelaModal({
   tituloVisivel,
   rodape,
   className,
+  textoDoFechar = "Fechar",
   children,
   ...resto
 }: {
@@ -50,6 +51,11 @@ export function JanelaModal({
   rodape?: ReactNode;
   /** Classe a mais no <dialog> (ex.: `lp-gaveta`, a folha que sobe de baixo no celular). */
   className?: string;
+  /**
+   * Nome do botão de sair do alto (padrão "Fechar"). Use "Voltar" quando o botão forte também começa com "Fechar" (ex.:
+   * "Fechar o caixa"), para os dois não se confundirem (conferência final da decisão 0042).
+   */
+  textoDoFechar?: string;
   children: ReactNode;
   "data-testid"?: string;
 }) {
@@ -130,7 +136,7 @@ export function JanelaModal({
             </h2>
             <Botao variante="secundario" className="janela__fechar" onClick={pedirFechar}>
               <Icone nome="fechar" />
-              Fechar
+              {textoDoFechar}
             </Botao>
           </div>
           {perguntando && (

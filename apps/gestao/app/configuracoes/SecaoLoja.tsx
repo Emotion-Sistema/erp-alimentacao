@@ -6,7 +6,7 @@
  * vê tudo travado. A semana da loja, o horário de cada canal e a margem de troca entram na barra "Alterações não
  * salvas"; datas especiais e pausas têm a janela delas e valem na hora, como antes.
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Aviso, Dado, FichaDeDados } from "@erp/interface";
 import { CANAIS, type Canal } from "@erp/dominio/horarios";
 import { chamar } from "../chamar";
@@ -19,17 +19,18 @@ import { Pausas } from "../cadastros/horarios/Pausas";
 import { SemanaDaLoja } from "../cadastros/horarios/SemanaDaLoja";
 import { usarHorarios } from "../cadastros/horarios/usarHorarios";
 import { T } from "../cadastros/horarios/textos";
-import { Bloco, usarAvisoRapido, usarPendencia } from "./contexto";
+import { Bloco, ErroDaLeitura, usarAvisoRapido, usarPendencia } from "./contexto";
 
 export function HorariosDeVenda() {
-  const { horarios, categorias, erro, lidoAs, gravar } = usarHorarios();
+  const { horarios, categorias, erro, lidoAs, gravar, recarregar } = usarHorarios();
   const [canal, setCanal] = useState<Canal>("loja");
   const avisar = usarAvisoRapido();
 
-  if (erro) return <Aviso tipo="perigo">{erro}</Aviso>;
+  if (erro && !horarios) return <ErroDaLeitura mensagem={erro} aoTentarDeNovo={() => void recarregar()} />;
   if (!horarios) return <p className="cfg-carregando">{T.pagina.carregando}</p>;
   return (
     <>
+      {erro && <ErroDaLeitura mensagem={erro} aoTentarDeNovo={() => void recarregar()} />}
       {!horarios.podeMudar && (
         <Aviso tipo="info" data-testid="so-ler">
           {T.pagina.soLer}
@@ -79,18 +80,21 @@ export function Turnos() {
   const [erroGeral, setErroGeral] = useState("");
   const [erro, setErro] = useState("");
 
+  const carregar = useCallback(async (vivo: () => boolean = () => true) => {
+    setErroGeral("");
+    const r = await chamar<DadosDosTurnos>("/api/turnos");
+    if (!vivo()) return;
+    if (!r.ok || !r.dados) return setErroGeral(r.mensagem);
+    setDados(r.dados);
+    setMargem(String(r.dados.margemMinutos));
+  }, []);
   useEffect(() => {
     let vivo = true;
-    void chamar<DadosDosTurnos>("/api/turnos").then((r) => {
-      if (!vivo) return;
-      if (!r.ok || !r.dados) return setErroGeral(r.mensagem);
-      setDados(r.dados);
-      setMargem(String(r.dados.margemMinutos));
-    });
+    void carregar(() => vivo);
     return () => {
       vivo = false;
     };
-  }, []);
+  }, [carregar]);
 
   async function salvar(): Promise<boolean> {
     setErro("");
@@ -112,7 +116,7 @@ export function Turnos() {
     setErro("");
   });
 
-  if (erroGeral) return <Aviso tipo="perigo">{erroGeral}</Aviso>;
+  if (erroGeral) return <ErroDaLeitura mensagem={erroGeral} aoTentarDeNovo={() => void carregar()} />;
   if (!dados) return <p className="cfg-carregando">Carregando os turnos...</p>;
   return (
     <>
@@ -142,6 +146,8 @@ export function Turnos() {
           min={0}
           max={120}
           step={1}
+          className="cfg-minutos"
+          sufixo="min"
           value={margem}
           onChange={(e) => setMargem(e.target.value)}
           data-testid="margem-minutos"

@@ -1,0 +1,29 @@
+/* ==========================================================================================
+ * Lançador dos aplicativos (página inicial de quem tem mais de um aplicativo de função, ex.: a cozinheira), no visual
+ * novo (conferência final da decisão 0042): os aplicativos são linhas de UM cartão (ícone, nome e para que serve), com
+ * a linha fina entre elas. Sem faixa laranja nem seta laranja: o único laranja da tela seria um botão principal, e aqui
+ * não há. Só variáveis do tema.
+ * ========================================================================================== */
+.inicio__topo { display: grid; gap: var(--espaco-1); }
+.inicio__topo > * { margin: 0; }
+.inicio-apps {
+  list-style: none; margin: 0; padding: var(--espaco-1) var(--espaco-4); max-width: 46rem; min-width: 0;
+  background: var(--cor-cartao); border-radius: var(--raio-cartao, 16px); box-shadow: var(--sombra-cartao, var(--sombra-1));
+}
+.inicio-apps > li + li { border-top: 1px solid var(--cor-linha); }
+.inicio-app {
+  display: flex; align-items: center; gap: var(--espaco-3); min-height: 4rem; padding: var(--espaco-3) var(--espaco-1);
+  border-radius: var(--raio-controle, 10px); color: var(--cor-texto); text-decoration: none;
+  transition: background-color var(--transicao);
+}
+.inicio-app:hover { background: color-mix(in srgb, var(--cor-superficie) 55%, transparent); color: var(--cor-texto); }
+.inicio-app:focus-visible { outline: 0; box-shadow: var(--anel-foco); }
+.inicio-app__icone { flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: var(--raio-controle, 10px); background: var(--cor-superficie); color: var(--cor-texto-suave); }
+.inicio-app__icone svg, .inicio-app__seta { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.inicio-app__texto { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.inicio-app__nome { font-size: 0.9375rem; font-weight: var(--peso-forte); overflow-wrap: anywhere; }
+.inicio-app__descricao { font-size: 0.8125rem; color: var(--cor-texto-suave); overflow-wrap: anywhere; }
+.inicio-app__seta { flex: none; width: 18px; height: 18px; color: var(--cor-texto-suave); }
+@media (max-width: 40rem) {
+  .inicio-apps { padding-inline: var(--espaco-3); }
+}

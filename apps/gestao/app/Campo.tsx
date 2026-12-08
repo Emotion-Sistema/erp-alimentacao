@@ -152,17 +152,42 @@ function Rotulo({ idCampo, rotulo, recolhida, aberto, alternar }: { idCampo: str
 /** Liga o campo à explicação (e ao exemplo, quando aberto). */
 const ligacao = (id: string, aberto: boolean) => (aberto ? `${id}-explicacao ${id}-exemplo` : `${id}-explicacao`);
 
-export type CampoProps = Omit<InputHTMLAttributes<HTMLInputElement>, "aria-describedby"> & { rotulo: string } & TextoDeAjuda;
+export type CampoProps = Omit<InputHTMLAttributes<HTMLInputElement>, "aria-describedby"> & {
+  rotulo: string;
+  /**
+   * Unidade escrita DENTRO do campo, no começo ("R$") ou no fim ("%", "min"). Só enfeite (aria-hidden): o rótulo do campo
+   * continua dizendo a unidade para o leitor de tela (ex.: "Limite da gaveta (R$)").
+   */
+  prefixo?: string;
+  sufixo?: string;
+} & TextoDeAjuda;
 
-export function Campo({ rotulo, explicacao, exemplo, id, className, ...resto }: CampoProps) {
+export function Campo({ rotulo, explicacao, exemplo, id, className, prefixo, sufixo, ...resto }: CampoProps) {
   const gerado = useId();
   const idCampo = id ?? gerado;
   const { aberto, alternar } = useAbertura();
   const recolhida = useContext(ContextoAjudaRecolhida);
+  const entrada = <input id={idCampo} className={["erp-campo__entrada", className].filter(Boolean).join(" ")} aria-describedby={ligacao(idCampo, aberto)} {...resto} />;
   return (
     <div className="erp-campo" data-campo-ajuda>
       <Rotulo idCampo={idCampo} rotulo={rotulo} recolhida={recolhida} aberto={aberto} alternar={alternar} />
-      <input id={idCampo} className={["erp-campo__entrada", className].filter(Boolean).join(" ")} aria-describedby={ligacao(idCampo, aberto)} {...resto} />
+      {prefixo || sufixo ? (
+        <span className={["erp-campo__caixa", prefixo && "erp-campo__caixa--prefixo", sufixo && "erp-campo__caixa--sufixo"].filter(Boolean).join(" ")}>
+          {prefixo && (
+            <span className="erp-campo__unidade" aria-hidden="true">
+              {prefixo}
+            </span>
+          )}
+          {entrada}
+          {sufixo && (
+            <span className="erp-campo__unidade erp-campo__unidade--fim" aria-hidden="true">
+              {sufixo}
+            </span>
+          )}
+        </span>
+      ) : (
+        entrada
+      )}
       {recolhida ? (
         <AjudaFechada id={idCampo} explicacao={explicacao} exemplo={exemplo} aberto={aberto} />
       ) : (

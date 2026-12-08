@@ -541,6 +541,7 @@ function JanelaDeFechar({ aoFechar, aoFechado }: { aoFechar: () => void; aoFecha
     <JanelaModal
       titulo="Fechar o caixa"
       className="lp-gaveta cx-gaveta cx-gaveta--larga"
+      textoDoFechar="Voltar"
       tituloVisivel={
         <>
           <span className="cx-gaveta__olho">Contagem cega</span>

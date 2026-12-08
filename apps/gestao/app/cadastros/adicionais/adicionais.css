@@ -8,13 +8,15 @@
 .linha-editavel { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: var(--espaco-3); }
 .linha-editavel > legend { font-weight: var(--peso-forte); padding: 0; margin-bottom: var(--espaco-1); }
 .linha-editavel > * { min-width: 0; margin: 0; }
-.linha-editavel__lista { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-2); min-width: 0; counter-reset: linha; }
+/* Layout novo (conferência final da decisão 0042): cada item é uma LINHA com a linha fina embaixo (antes, um cartão com
+   faixa laranja de 6 px dentro da gaveta: Adicionais, Produtos e Fichas usam a mesma peça). */
+.linha-editavel__lista { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; counter-reset: linha; }
 .linha-editavel__linha {
   display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--espaco-2) var(--espaco-3); min-width: 0;
-  padding: var(--espaco-3); background: var(--cor-cartao); border: 1px solid var(--cor-borda-suave); border-left: 6px solid var(--cor-primaria);
-  border-radius: var(--raio); box-shadow: var(--sombra-1);
+  padding: var(--espaco-3) 0; border-bottom: 1px solid var(--cor-linha);
 }
-.linha-editavel__linha--inativa { border-left-color: var(--cor-borda); background: color-mix(in srgb, var(--cor-cartao) 55%, var(--cor-superficie)); box-shadow: none; }
+.linha-editavel__linha:last-child { border-bottom: 0; }
+.linha-editavel__linha--inativa .linha-editavel__titulo, .linha-editavel__linha--inativa .erp-campo__entrada { color: var(--cor-texto-suave); }
 .linha-editavel__campos { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--espaco-2) var(--espaco-3); flex: 1 1 20rem; min-width: 0; }
 .linha-editavel__campos .erp-campo__rotulo { font-size: var(--texto-pequeno); }
 .linha-editavel__nome { width: 12rem; max-width: 100%; }
@@ -33,7 +35,7 @@
 .linha-editavel__numeros > .erp-campo { flex: 1 1 14rem; min-width: 0; margin: 0; }
 
 @media (max-width: 40rem) {
-  .linha-editavel__linha { display: grid; align-items: stretch; padding: var(--espaco-3) var(--espaco-2); }
+  .linha-editavel__linha { display: grid; align-items: stretch; padding: var(--espaco-3) 0; }
   .linha-editavel__campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); align-items: end; flex: none; }
   .linha-editavel__campos > .erp-campo:first-child { grid-column: 1 / -1; }
   .linha-editavel__nome, .linha-editavel__dinheiro, .linha-editavel__numero { width: 100%; }

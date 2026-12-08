@@ -3,8 +3,11 @@
 /**
  * Painel lateral (no celular, folha que sobe de baixo) para criar ou editar um modelo do
  * catálogo. Usa <dialog> nativo em modo modal: o foco fica dentro, Esc fecha e, ao fechar, o foco
- * volta para quem abriu. Fica num portal no <body> e tem o próprio <form>: Enter aqui nunca envia
- * o formulário do ingrediente que está atrás.
+ * volta para quem abriu. Fica num portal (na casca, para valer o acabamento de toda gaveta; sem casca, no
+ * <body>) e tem o próprio <form>: Enter aqui nunca envia o formulário do ingrediente que está atrás.
+ * Desde a conferência final da decisão 0042 tem a cara da gaveta padrão (`lp-gaveta`): à direita, o "Fechar"
+ * de sempre, os tipos em pílulas (o escolhido em marrom suave, nunca laranja), o rodapé com Cancelar e o
+ * Salvar (o único laranja) e, no celular, a folha de baixo com a alça.
  *
  * Mostra a prévia do cartão ao vivo e avisa na hora se já existe igual. Modelo em uso: tipo e
  * tamanho travados (o servidor também trava); fornecedor e ativa continuam livres.
@@ -154,9 +157,10 @@ export function PainelDoModelo({
       >
         <header className="emb-painel__cabeca">
           <h2 id="emb-painel-titulo">{titulo}</h2>
-          <button type="button" className="emb-painel__fechar" aria-label={T.painel.fechar} onClick={aoFechar}>
+          <Botao variante="secundario" className="emb-painel__fechar" onClick={aoFechar}>
             <Icone nome="fechar" />
-          </button>
+            {T.painel.fechar}
+          </Botao>
         </header>
         <div className="emb-painel__corpo">
           {travado && <Faixa tipo="info">{T.painel.travado(modelo!.emUso)}</Faixa>}
@@ -284,6 +288,6 @@ export function PainelDoModelo({
         </footer>
       </form>
     </dialog>,
-    document.body,
+    document.querySelector(".casca") ?? document.body,
   );
 }

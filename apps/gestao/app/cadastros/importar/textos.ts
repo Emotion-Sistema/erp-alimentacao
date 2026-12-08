@@ -4,8 +4,8 @@ const plural = (n: number, um: string, varios: string) => `${n.toLocaleString("p
 export const TI = {
   pagina: {
     titulo: "Importar planilha",
-    intro:
-      "Cadastre vários ingredientes ou produtos de uma vez a partir de uma planilha (.xlsx ou .csv) ou de uma página .html com tabela. Primeiro o sistema confere linha por linha e mostra o que está certo e o que precisa corrigir. Nada é gravado até você apertar Gravar.",
+    // Uma frase curta (conferência final da decisão 0042: eram três linhas); os formatos aceitos estão no passo 2.
+    intro: "Cadastre vários itens de uma vez com uma planilha. O sistema confere cada linha antes; nada é gravado até você apertar Gravar.",
     voltar: { ingredientes: "Voltar para Ingredientes", produtos: "Voltar para Produtos" },
   },
   passo1: {

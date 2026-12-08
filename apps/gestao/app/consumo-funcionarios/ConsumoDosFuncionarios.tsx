@@ -7,12 +7,13 @@
  * do mês anterior (a mesma rota, a mesma regra e a mesma permissão). Gestor e financeiro.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Aviso, Botao } from "@erp/interface";
+import { Botao } from "@erp/interface";
 import { reais, type ConsumoDoFuncionario } from "@erp/dominio/caixa";
 import { textoDecimos, variacaoEmDecimos } from "@erp/dominio/relatorio-vendas";
 import { chamar } from "../chamar";
 import { BotaoExemplos, Campo } from "../Campo";
 import { JanelaModal } from "../cadastros/JanelaModal";
+import { EstadoDaLista } from "../lista-padrao";
 import { BarrasDoPainel, BlocoDoPainel, LinhaDoDetalhe, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, TopoDaGaveta, type Variacao } from "../painel/Painel";
 
 const mesAtual = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
@@ -53,6 +54,7 @@ export function ConsumoDosFuncionarios() {
   const [erro, setErro] = useState("");
   const [detalhe, setDetalhe] = useState<Metrica | "outro" | null>(null);
   const carregar = useCallback(async (m: string) => {
+    setErro("");
     const [r, a] = await Promise.all([
       chamar<ConsumoDoFuncionario[]>(`/api/funcionarios/consumo?mes=${encodeURIComponent(m)}`),
       chamar<ConsumoDoFuncionario[]>(`/api/funcionarios/consumo?mes=${encodeURIComponent(somarMeses(m, -1))}`),
@@ -92,8 +94,12 @@ export function ConsumoDosFuncionarios() {
           ]}
         />
       </div>
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      {!linhas && !erro && <p>Carregando...</p>}
+      {/* Carregando com o esqueleto e erro com "Tentar de novo" (as peças da lista padrão; conferência final da 0042). */}
+      {(!linhas || erro) && (
+        <EstadoDaLista carregando={!linhas && !erro} erro={erro} vazio={null} textoCarregando="Carregando o consumo do mês..." aoTentarDeNovo={() => void carregar(mes)}>
+          {null}
+        </EstadoDaLista>
+      )}
       {linhas && (
         <NumerosDoPainel rotulo="Números do mês">
           {METRICAS.map((m) => (

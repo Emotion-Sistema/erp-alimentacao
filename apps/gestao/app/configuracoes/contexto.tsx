@@ -11,7 +11,7 @@
  * - `salvar` devolve `true` se gravou; se não, o próprio bloco mostra o erro do servidor (classe `cfg-bloco--erro`).
  */
 import { createContext, useCallback, useContext, useEffect, useId, useRef, type ReactNode } from "react";
-import { Aviso } from "@erp/interface";
+import { Aviso, Botao } from "@erp/interface";
 import { blocoCombina, type CodigoDaSecao, type CodigoDaTela } from "@erp/dominio/configuracoes";
 
 export type Pendencia = { id: string; secao: CodigoDaSecao; titulo: string; salvar: () => Promise<boolean>; descartar: () => void };
@@ -113,6 +113,22 @@ export function Bloco({
         <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
       </div>
     </section>
+  );
+}
+
+/**
+ * A leitura de um bloco (ou de uma seção inteira) falhou: o erro do servidor e "Tentar de novo", que lê de novo pela
+ * mesma rota (conferência final da decisão 0042: antes o erro ficava sem saída, e em Estações junto de um "Carregando..."
+ * eterno).
+ */
+export function ErroDaLeitura({ mensagem, aoTentarDeNovo, testid }: { mensagem: string; aoTentarDeNovo: () => void; testid?: string }) {
+  return (
+    <div className="cfg-erro-leitura" data-testid={testid ?? "erro-de-leitura"}>
+      <Aviso tipo="perigo">{mensagem}</Aviso>
+      <Botao variante="secundario" onClick={aoTentarDeNovo}>
+        Tentar de novo
+      </Botao>
+    </div>
   );
 }
 

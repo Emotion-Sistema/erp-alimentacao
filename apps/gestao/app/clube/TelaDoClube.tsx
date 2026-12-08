@@ -59,11 +59,7 @@ export function TelaDoClube({ podeGerenciar, usuarioId }: { podeGerenciar: boole
         <div className="clube__titulo">
           <h1>{TC.pagina.titulo}</h1>
           {painel && (
-            <SeloDeSituacao
-              situacao={painel.regras.ligado ? "ok" : "inativo"}
-              data-testid="selo-do-clube"
-              aria-label={`${TC.pagina.situacao}: ${painel.regras.ligado ? TC.pagina.ligado : TC.pagina.desligado}`}
-            >
+            <SeloDeSituacao situacao={painel.regras.ligado ? "ok" : "inativo"} data-testid="selo-do-clube">
               {painel.regras.ligado ? TC.pagina.ligado : TC.pagina.desligado}
             </SeloDeSituacao>
           )}

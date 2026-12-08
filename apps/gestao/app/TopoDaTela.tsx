@@ -14,17 +14,43 @@ export function TituloDaTela({
   app,
   pessoa,
   cargo,
+  titulo: tituloDaPagina,
+  pai,
+  recusada,
 }: {
   /** `grupo`: no menu agrupado (decisão 0042), o nome do grupo aparece no lugar do aplicativo. */
   secoes: { href: string; texto: string; grupo?: string }[];
   app?: string;
   pessoa: string;
   cargo: string;
+  /** Nome da tela que não é item do menu (a página diz; ex.: "Minha conta"). */
+  titulo?: string;
+  /** Item do menu a que a tela pertence (ex.: a ficha aberta, de "/cadastros/fichas"): dá o grupo e, sem título, o nome. */
+  pai?: string;
+  /** Tela recusada pelo cargo: topo neutro, sem o nome de um aplicativo ou grupo que a pessoa não tem. */
+  recusada?: boolean;
 }) {
   const atual = usePathname();
-  const secao = secoes.find((s) => s.href === atual);
-  const titulo = secao?.texto ?? app ?? "Início";
-  const embaixo = secao?.grupo ? (secao.grupo === secao.texto ? undefined : secao.grupo) : secao ? app : undefined;
+  const daTela = secoes.find((s) => s.href === atual);
+  const secao = recusada ? undefined : (daTela ?? (pai ? secoes.find((s) => s.href === pai) : undefined));
+  const titulo = recusada ? "Sem acesso" : (daTela?.texto ?? tituloDaPagina ?? secao?.texto ?? app ?? "Início");
+  const embaixo = secao?.grupo ? (secao.grupo === titulo ? undefined : secao.grupo) : secao ? app : undefined;
+
+  // Altura do topo (que fica parado ao rolar) numa variável, para o que também fica parado ou rola até um ponto parar logo
+  // abaixo dele (ex.: a coluna de Configurações e o bloco pedido por um endereço antigo).
+  useEffect(() => {
+    const topo = document.querySelector<HTMLElement>(".casca__topo");
+    if (!topo || typeof ResizeObserver === "undefined") return;
+    const raiz = document.documentElement;
+    const medir = () => raiz.style.setProperty("--altura-topo", `${Math.round(topo.getBoundingClientRect().height)}px`);
+    medir();
+    const obs = new ResizeObserver(medir);
+    obs.observe(topo);
+    return () => {
+      obs.disconnect();
+      raiz.style.removeProperty("--altura-topo");
+    };
+  }, []);
 
   // O h1 pode chegar depois (página que carrega dados): confere de novo quando o conteúdo muda.
   useEffect(() => {

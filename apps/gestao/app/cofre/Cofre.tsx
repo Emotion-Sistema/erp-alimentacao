@@ -155,7 +155,7 @@ export function Cofre({ podeRecontar, usuarioId }: { podeRecontar: boolean; usua
           )
         }
       >
-        <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar envelope" exemplo="Buscar por número, terminal ou operador" />
+        <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar envelope" exemplo="Buscar (ex.: Caixa 1)" />
       </BarraDaLista>
       <EstadoDaLista
         carregando={carregando}

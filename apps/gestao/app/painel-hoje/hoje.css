@@ -47,8 +47,13 @@
   display: flex; align-items: center; gap: var(--espaco-2); margin: 0 0 var(--espaco-2); padding-bottom: var(--espaco-3);
   border-bottom: 1px solid var(--cor-linha); font-size: 1.0625rem;
 }
-.hoje-bloco__mais { margin-left: auto; font-size: 0.8125rem; font-weight: var(--peso-forte); color: var(--cor-texto-suave); }
-.hoje-bloco__mais:hover { color: var(--cor-texto); }
+/* "Produção", "Fechamentos", "Funcionários": alvo de um controle (44 px; 48 no toque) que ocupa só a linha do título (a
+   margem negativa não deixa o título crescer; conferência final: o link tinha 16 px de altura). */
+.hoje-bloco__mais {
+  display: inline-flex; align-items: center; min-height: var(--alvo-controle, 44px); margin: calc((1.25rem - var(--alvo-controle, 44px)) / 2) calc(-1 * var(--espaco-2)) calc((1.25rem - var(--alvo-controle, 44px)) / 2) auto;
+  padding: 0 var(--espaco-2); border-radius: var(--raio-controle, 10px); font-size: 0.8125rem; font-weight: var(--peso-forte); color: var(--cor-texto-suave);
+}
+.hoje-bloco__mais:hover { color: var(--cor-texto); background: var(--cor-superficie); }
 
 .hoje__meio { display: grid; gap: var(--espaco-4); align-items: start; }
 .hoje__baixo { display: grid; gap: var(--espaco-4); align-items: start; }

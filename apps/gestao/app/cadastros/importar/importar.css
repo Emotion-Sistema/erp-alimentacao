@@ -25,7 +25,7 @@
 .imp-arquivo { min-height: 44px; padding: var(--espaco-2); background: var(--cor-cartao); cursor: pointer; }
 .imp-arquivo::file-selector-button {
   min-height: 40px; margin-right: var(--espaco-3); padding: 0 var(--espaco-4); font: inherit; font-weight: var(--peso-forte);
-  color: var(--cor-texto); background: var(--cor-superficie); border: 2px solid var(--cor-borda); border-radius: var(--raio); cursor: pointer;
+  color: var(--cor-texto); background: var(--cor-superficie); border: 0; border-radius: var(--raio-controle, 10px); cursor: pointer;
 }
 .imp-colunas summary { cursor: pointer; font-weight: var(--peso-forte); min-height: 44px; display: flex; align-items: center; }
 .imp-colunas ul { margin: var(--espaco-2) 0 0; padding-left: var(--espaco-5); display: grid; gap: var(--espaco-1); }
@@ -36,21 +36,16 @@
 .imp-mapa > * { min-width: 0; margin: 0; }
 .imp-mapa .erp-campo__entrada { width: 100%; }
 
-.imp-resumo { font-size: var(--texto-grande); font-weight: var(--peso-forte); font-variant-numeric: tabular-nums; }
+.imp-resumo { font-size: 1rem; font-weight: var(--peso-forte); font-variant-numeric: tabular-nums; }
 
-/* Lista de linhas: a cor da borda acompanha o selo, mas o texto do selo sempre diz a situação. */
+/* Lista de linhas: LINHAS com a linha fina entre elas, dentro do cartão do passo 4 (conferência final da decisão 0042:
+   eram cartões com filete grosso dentro do cartão). A situação fica no selo, com a palavra. */
 .imp-grupo { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: var(--espaco-3); }
 .imp-grupo > legend { font-weight: var(--peso-forte); padding: 0; margin-bottom: var(--espaco-1); }
-.imp-linhas { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-2); min-width: 0; }
-.imp-linha {
-  display: grid; gap: var(--espaco-2); min-width: 0; padding: var(--espaco-3) var(--espaco-4);
-  background: var(--cor-cartao); border: 1px solid var(--cor-borda-suave); border-left: 6px solid var(--cor-borda);
-  border-radius: var(--raio); box-shadow: var(--sombra-1);
-}
-.imp-linha--ok { border-left-color: var(--cor-sucesso); }
-.imp-linha--erro { border-left-color: var(--cor-perigo); }
-.imp-linha--ja_existe { border-left-color: var(--cor-info); }
-.imp-linha--pulada { background: color-mix(in srgb, var(--cor-cartao) 55%, transparent); box-shadow: none; }
+.imp-linhas { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
+.imp-linha { display: grid; gap: var(--espaco-1); min-width: 0; padding: var(--espaco-3) 0; border-bottom: 1px solid var(--cor-linha); }
+.imp-linha:last-child { border-bottom: 0; }
+.imp-linha--pulada .imp-linha__nome { color: var(--cor-texto-suave); }
 .imp-linha > * { margin: 0; min-width: 0; }
 .imp-linha__cabeca { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); }
 .imp-linha__numero { font-weight: var(--peso-forte); font-variant-numeric: tabular-nums; }

@@ -31,6 +31,7 @@ import {
 } from "./busca-geral-comum";
 import { ErroDeRegra } from "./erros";
 import { limitarRequisicoes } from "./mesa-qr";
+import { enderecoDaTela, secoesDoCargo, type CodigoDaTela } from "./configuracoes-comum";
 import { ITENS_DO_MENU_AGRUPADO, podeVerItemDoMenu, usaMenuAgrupado } from "./menu-da-gestao";
 import { NOME_DA_SITUACAO_DO_HISTORICO, NOME_DO_CANAL_DO_HISTORICO, type PedidoDoHistorico } from "./pedidos-comum";
 import { buscarPedidos } from "./pedidos-historico";
@@ -73,6 +74,50 @@ export function telasDoCargo(cargo: string): ResultadoDaBusca[] {
       .filter((i) => !vistos.has(i.caminho) && vistos.add(i.caminho))
       .map((i) => ({ chave: `tela:${i.caminho}`, titulo: i.texto, detalhe: a.nome, caminho: i.caminho, icone: i.icone })),
   );
+}
+
+/** Outros jeitos de pedir cada tela de Configurações (os nomes de antes e o que tem nela). */
+const PALAVRAS_DA_CONFIGURACAO: Readonly<Record<CodigoDaTela, string>> = {
+  caixa: "ajustes caixa limite gaveta tolerancia fechamento terminais terminal lista inicio turno desconto funcionario",
+  horarios: "horarios venda horario loja delivery abrir fechar semana datas especiais feriado pausa pausar",
+  turnos: "turnos turno equipe margem troca",
+  "tipos-producao": "tipos producao tipo capacidade previsao tempo estimativa",
+  estacoes: "estacoes estacao tablet tablets cozinha",
+  "precos-site": "precos preco site cardapio online",
+};
+
+/** Um atalho da busca: uma tela que não é item do menu, com outras palavras que também a acham. */
+type Atalho = ResultadoDaBusca & { palavras: string };
+
+/**
+ * Telas que não são item do menu, mas que a pessoa procura pelo nome (conferência final da decisão 0042): as seis telas
+ * que viraram seções de Configurações (pelo nome antigo: "turnos", "estações", "preços no site"...), a aba Cargos de
+ * Funcionários ("cargos", "permissões") e Minha conta. **A mesma permissão da tela de destino:** cada tela de
+ * Configurações só para quem a vê lá (`secoesDoCargo`, a ação da tela antiga), Cargos com `usuarios.ver` (a de
+ * Funcionários) e Minha conta para qualquer pessoa com cargo.
+ */
+export function atalhosDoCargo(cargo: string): Atalho[] {
+  const atalhos: Atalho[] = secoesDoCargo(cargo).flatMap((s) =>
+    s.telas.map((t) => ({
+      chave: `tela:${enderecoDaTela(t.codigo)}`,
+      titulo: t.nome,
+      detalhe: `Em Configurações, ${s.nome}`,
+      caminho: enderecoDaTela(t.codigo),
+      icone: "engrenagem" as const,
+      palavras: `configuracoes ${PALAVRAS_DA_CONFIGURACAO[t.codigo]}`,
+    })),
+  );
+  if (pode(cargo, "usuarios.ver"))
+    atalhos.push({
+      chave: "tela:/funcionarios?aba=cargos",
+      titulo: "Cargos",
+      detalhe: "Em Funcionários: o que cada cargo pode fazer",
+      caminho: "/funcionarios?aba=cargos",
+      icone: "pessoas",
+      palavras: "cargos permissoes permissao pode fazer acesso",
+    });
+  atalhos.push({ chave: "tela:/minha-conta", titulo: "Minha conta", detalhe: "Seus dados e o seu código da cozinha", caminho: "/minha-conta", icone: "pessoas", palavras: "meus dados meu codigo conta" });
+  return atalhos;
 }
 
 async function produtos(db: Banco, termo: string): Promise<ResultadoDaBusca[]> {
@@ -162,9 +207,12 @@ export async function buscarNaGestao(db: Banco, ator: Ator | null, dados: unknow
     verPessoas ? pessoas(db, quem.unidadeId!, termo) : [],
   ]);
   const porGrupo: Record<GrupoDaBusca, ResultadoDaBusca[]> = {
-    telas: telasDoCargo(cargo)
-      .filter((t) => combinaComBusca(`${t.titulo} ${t.detalhe ?? ""}`, termo))
-      .slice(0, POR_GRUPO),
+    telas: [
+      ...telasDoCargo(cargo).filter((t) => combinaComBusca(`${t.titulo} ${t.detalhe ?? ""}`, termo)),
+      ...atalhosDoCargo(cargo)
+        .filter((t) => combinaComBusca(`${t.titulo} ${t.detalhe ?? ""} ${t.palavras}`, termo))
+        .map((t): ResultadoDaBusca => ({ chave: t.chave, titulo: t.titulo, detalhe: t.detalhe, caminho: t.caminho, icone: t.icone })),
+    ].slice(0, POR_GRUPO),
     produtos: prod,
     fichas: fich,
     pedidos: ped,

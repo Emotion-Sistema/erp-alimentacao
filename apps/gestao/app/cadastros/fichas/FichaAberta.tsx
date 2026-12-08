@@ -12,7 +12,7 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Aviso, Botao, Dado, FichaDeDados, Icone, Selo } from "@erp/interface";
+import { Aviso, Botao, Dado, FichaDeDados, Icone, SeloDeSituacao } from "@erp/interface";
 import type { FichaCompleta, PainelDeFichas } from "@erp/dominio";
 import { NOME_DO_TIPO_DE_FICHA } from "@erp/dominio/fichas";
 import type { Produto } from "@erp/dominio/produtos";
@@ -133,11 +133,14 @@ export function FichaAberta({ id, podeGerenciar, podeVerCusto }: { id: string; p
       <header className="hor-tela__cabeca hor-tela__cabeca--com-botao">
         <div>
           <h1>{r.nome}</h1>
+          {/* Tipo e versão são informação (pílula neutra); a situação vem com a cor da regra única e a palavra. */}
           <div className="hor-cat__selos">
-            <Selo variante="info">{NOME_DO_TIPO_DE_FICHA[r.tipo]}</Selo>
+            <span className="fichas-pilula">{NOME_DO_TIPO_DE_FICHA[r.tipo]}</span>
             <SeloDaSituacao resumo={r} />
-            <Selo data-testid="versao-da-ficha">{r.versao === null ? TF.cartao.semReceita : TF.cartao.versao(r.versao)}</Selo>
-            {!r.ativo && <Selo variante="alerta">{TF.cartao.desativada}</Selo>}
+            <span className="fichas-pilula" data-testid="versao-da-ficha">
+              {r.versao === null ? TF.cartao.semReceita : TF.cartao.versao(r.versao)}
+            </span>
+            {!r.ativo && <SeloDeSituacao situacao="inativo">{TF.cartao.desativada}</SeloDeSituacao>}
           </div>
           {v && <p className="hor-tela__intro">{F.porQuem(v.criadaPor, quando(v.criadaEm))}</p>}
         </div>
@@ -176,7 +179,7 @@ export function FichaAberta({ id, podeGerenciar, podeVerCusto }: { id: string; p
                 <li key={k}>
                   <Icone nome="alerta" />
                   <span>{p.texto}</span>
-                  {p.tipo === "anotada" && <Selo>{F.anotada}</Selo>}
+                  {p.tipo === "anotada" && <span className="fichas-pilula">{F.anotada}</span>}
                 </li>
               ))}
             </ul>
@@ -211,11 +214,11 @@ export function FichaAberta({ id, podeGerenciar, podeVerCusto }: { id: string; p
                       {i.opcional && (
                         <>
                           {" "}
-                          <Selo>{F.opcional}</Selo>
+                          <span className="fichas-pilula">{F.opcional}</span>
                         </>
                       )}
                     </th>
-                    <td>{i.quantidade === null ? <Selo variante="alerta">{F.semQuantidade}</Selo> : quantidadeAmigavel(i.quantidade, i.unidade)}</td>
+                    <td>{i.quantidade === null ? <SeloDeSituacao situacao="atencao">{F.semQuantidade}</SeloDeSituacao> : quantidadeAmigavel(i.quantidade, i.unidade)}</td>
                     <td>{i.medidaCaseira ?? ""}</td>
                     {podeVerCusto && <td data-testid="custo-do-item">{ficha.custoDosItens[k] === null || ficha.custoDosItens[k] === undefined ? F.semCustoItem : textoDoCusto(ficha.custoDosItens[k]!)}</td>}
                   </tr>
@@ -258,7 +261,7 @@ export function FichaAberta({ id, podeGerenciar, podeVerCusto }: { id: string; p
             </Dado>
           )}
         </FichaDeDados>
-        {podeVerCusto && (r.custoPbLoja !== null || r.custoPbDelivery !== null) && (
+        {podeVerCusto && painel.limiteCustoPb !== null && (r.custoPbLoja !== null || r.custoPbDelivery !== null) && (
           <div className="hor-cat__selos">
             <PercentualDoPreco rotulo={TF.cartao.loja} pb={r.custoPbLoja} limite={painel.limiteCustoPb} testid="custo-loja" />
             <PercentualDoPreco rotulo={TF.cartao.delivery} pb={r.custoPbDelivery} limite={painel.limiteCustoPb} testid="custo-delivery" />
@@ -275,7 +278,7 @@ export function FichaAberta({ id, podeGerenciar, podeVerCusto }: { id: string; p
             {v.etapas.map((e, k) => (
               <li key={k}>
                 {e.texto}
-                {e.minutos !== null && <Selo className="fichas-etapas__min">{F.minutos(e.minutos)}</Selo>}
+                {e.minutos !== null && <span className="fichas-etapas__min">{F.minutos(e.minutos)}</span>}
               </li>
             ))}
           </ol>
@@ -285,7 +288,9 @@ export function FichaAberta({ id, podeGerenciar, podeVerCusto }: { id: string; p
             <h3>{F.equipamentos}</h3>
             <div className="hor-cat__selos">
               {v.equipamentos.map((e) => (
-                <Selo key={e}>{e}</Selo>
+                <span key={e} className="fichas-pilula">
+                  {e}
+                </span>
               ))}
             </div>
           </>

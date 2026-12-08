@@ -69,9 +69,9 @@ for (const cargo of CARGOS) {
       expect(new URL(page.url()).pathname).toBe(itens[0]!.caminho);
     } else if (apps.length > 1) {
       expect(new URL(page.url()).pathname).toBe("/");
-      const titulos = await page.locator(".erp-ladrilho__titulo").allTextContents();
+      const titulos = await page.locator(".inicio-app__nome").allTextContents();
       expect(titulos).toEqual(apps.map((a) => a.nome));
-      const destinos = await page.locator("a.erp-ladrilho").evaluateAll((els) => els.map((e) => e.getAttribute("href")));
+      const destinos = await page.locator("a.inicio-app").evaluateAll((els) => els.map((e) => e.getAttribute("href")));
       expect(destinos).toEqual(apps.map((a) => itensVisiveis(a, cargo)[0]!.caminho));
     }
     await conferirCasca(page);

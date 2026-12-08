@@ -10,7 +10,7 @@
  * Quem só vê (`podeGerenciar` falso, decidido no servidor) não recebe os botões; o servidor confere tudo de novo.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Aviso, Botao, Etiqueta, Icone } from "@erp/interface";
+import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import type { ConfigDaEstimativa } from "@erp/dominio/estimativa";
 import { AREAS_DE_PRODUCAO, NOME_DA_AREA_DE_PRODUCAO, SAIDA_DA_AREA_DE_PRODUCAO, type TipoDeProducao } from "@erp/dominio/tipos-producao";
 import { chamar } from "../chamar";
@@ -20,7 +20,7 @@ import { CartaoDoTipo } from "../cadastros/tipos-producao/CartaoDoTipo";
 import { JanelaDoTipo } from "../cadastros/tipos-producao/JanelaDoTipo";
 import { TT } from "../cadastros/tipos-producao/textos";
 import { EscolherTela, type Estacao, type TelaDaEstacao, type TipoDaEstacao } from "./EscolherTela";
-import { Bloco, emFrase, usarAvisoRapido, usarPendencia } from "./contexto";
+import { Bloco, emFrase, ErroDaLeitura, usarAvisoRapido, usarPendencia } from "./contexto";
 
 export function TiposDeProducao({ podeGerenciar }: { podeGerenciar: boolean }) {
   const [tipos, setTipos] = useState<TipoDeProducao[] | null>(null);
@@ -75,7 +75,7 @@ export function TiposDeProducao({ podeGerenciar }: { podeGerenciar: boolean }) {
         titulo={TT.pagina.titulo}
         explicacao={TT.pagina.intro}
         largo
-        erro={erro || erroAcao}
+        erro={tipos ? erro || erroAcao : erroAcao}
         acao={
           podeGerenciar && (
             <Botao variante="secundario" onClick={() => setJanela({})}>
@@ -86,6 +86,7 @@ export function TiposDeProducao({ podeGerenciar }: { podeGerenciar: boolean }) {
         }
       >
         {!tipos && !erro && <p className="cfg-carregando">{TT.pagina.carregando}</p>}
+        {!tipos && erro && <ErroDaLeitura mensagem={erro} aoTentarDeNovo={() => void recarregar()} />}
         {tipos && tipos.length === 0 && <p className="hor-vazio">{TT.pagina.nenhum}</p>}
         {tipos &&
           tipos.length > 0 &&
@@ -147,19 +148,22 @@ function PrevisaoDeTempo({ podeGerenciar }: { podeGerenciar: boolean }) {
   const [erroGeral, setErroGeral] = useState("");
   const [erros, setErros] = useState<Partial<Record<Chave, string>>>({});
 
+  const carregar = useCallback(async (vivo: () => boolean = () => true) => {
+    setErroGeral("");
+    const r = await chamar<ConfigDaEstimativa>("/api/cadastros/estimativa");
+    if (!vivo()) return;
+    if (r.ok && r.dados) {
+      setBase(paraTela(r.dados));
+      setValores(paraTela(r.dados));
+    } else setErroGeral(r.mensagem);
+  }, []);
   useEffect(() => {
     let vivo = true;
-    void chamar<ConfigDaEstimativa>("/api/cadastros/estimativa").then((r) => {
-      if (!vivo) return;
-      if (r.ok && r.dados) {
-        setBase(paraTela(r.dados));
-        setValores(paraTela(r.dados));
-      } else setErroGeral(r.mensagem);
-    });
+    void carregar(() => vivo);
     return () => {
       vivo = false;
     };
-  }, []);
+  }, [carregar]);
 
   const mudaram = base && valores ? CAMPOS.filter((x) => valores[x.chave] !== base[x.chave]) : [];
 
@@ -185,7 +189,12 @@ function PrevisaoDeTempo({ podeGerenciar }: { podeGerenciar: boolean }) {
     setErros({});
   });
 
-  if (erroGeral) return <Aviso tipo="perigo">{erroGeral}</Aviso>;
+  if (erroGeral)
+    return (
+      <Bloco id="previsao" titulo="Previsão de tempo" explicacao="Os tempos que a previsão de cada pedido soma e quando ela avisa." largo>
+        <ErroDaLeitura mensagem={erroGeral} aoTentarDeNovo={() => void carregar()} testid="erro-da-previsao" />
+      </Bloco>
+    );
   return (
     <div data-testid="ajustes-da-estimativa" className="cfg-conjunto">
       {CAMPOS.map((x) => (
@@ -199,6 +208,7 @@ function PrevisaoDeTempo({ podeGerenciar }: { podeGerenciar: boolean }) {
               inputMode="numeric"
               maxLength={3}
               className="cfg-minutos"
+              sufixo="min"
               disabled={!podeGerenciar}
               onChange={(e) => {
                 const v = e.target.value;
@@ -216,6 +226,7 @@ function PrevisaoDeTempo({ podeGerenciar }: { podeGerenciar: boolean }) {
 
 export function Estacoes({ podeGerenciar }: { podeGerenciar: boolean }) {
   const [lista, setLista] = useState<Estacao[] | null>(null);
+  const [erroLeitura, setErroLeitura] = useState("");
   const [mensagem, setMensagem] = useState<{ tipo: "sucesso" | "perigo"; texto: string } | null>(null);
   const [revogando, setRevogando] = useState<number | null>(null);
   const [telas, setTelas] = useState<Map<number, TelaDaEstacao>>(new Map());
@@ -223,9 +234,10 @@ export function Estacoes({ podeGerenciar }: { podeGerenciar: boolean }) {
   const [nome, setNome] = useState("");
 
   const carregar = useCallback(async () => {
+    setErroLeitura("");
     const r = await chamar<Estacao[]>("/api/estacoes");
     if (r.ok && r.dados) setLista(r.dados);
-    else setMensagem({ tipo: "perigo", texto: r.mensagem });
+    else setErroLeitura(r.mensagem);
     const t = await chamar<TelaDaEstacao[]>("/api/estacoes/telas");
     if (t.ok && t.dados) setTelas(new Map(t.dados.map((x) => [x.estacaoId, x])));
     const tp = await chamar<TipoDaEstacao[]>("/api/cadastros/tipos-producao");
@@ -257,8 +269,11 @@ export function Estacoes({ podeGerenciar }: { podeGerenciar: boolean }) {
     <>
       <Bloco id="estacoes" titulo="Estações da cozinha" explicacao="Cada estação é um tablet da cozinha: quem está nele agora e que tela ele mostra. Mudar a tela e desligar valem na hora." largo>
         <div aria-live="polite">{mensagem && <Aviso tipo={mensagem.tipo}>{mensagem.texto}</Aviso>}</div>
+        {erroLeitura ? (
+          <ErroDaLeitura mensagem={erroLeitura} aoTentarDeNovo={() => void carregar()} testid="erro-das-estacoes" />
+        ) : null}
         {!lista ? (
-          <p className="cfg-carregando">Carregando...</p>
+          !erroLeitura && <p className="cfg-carregando">Carregando...</p>
         ) : lista.length === 0 ? (
           <p className="hor-vazio">Nenhuma estação cadastrada ainda.</p>
         ) : (
@@ -272,7 +287,7 @@ export function Estacoes({ podeGerenciar }: { podeGerenciar: boolean }) {
                   <ul className="lista-simples">
                     {e.pessoas.map((p) => (
                       <li key={p.id} className={p.ativa ? "pessoa-ativa" : undefined}>
-                        {p.nome} {p.ativa && <Etiqueta tipo="sucesso">Ativa agora</Etiqueta>}
+                        {p.nome} {p.ativa && <SeloDeSituacao situacao="ok">Ativa agora</SeloDeSituacao>}
                       </li>
                     ))}
                   </ul>

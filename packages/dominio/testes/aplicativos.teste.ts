@@ -47,7 +47,9 @@ describe("aplicativos por cargo", () => {
     expect(itens("caixa", "gerente_geral")).toEqual(["/caixa/mesas", "/caixa/motoboys"]);
     expect(itens("caixa", "gerente")).toEqual(["/caixa/mesas", "/caixa/motoboys"]);
     expect(itens("caixa", "supervisor")).toEqual(["/caixa/mesas"]);
-    expect(itens("estoque", "financeiro")).toEqual(["/estoque/materiais", "/estoque/custos"]);
+    // Custos da área pede também uma área do estoque (o servidor exige): o financeiro, sem área, não vê o item.
+    expect(itens("estoque", "financeiro")).toEqual(["/estoque/materiais"]);
+    expect(itens("estoque", "gerente")).toContain("/estoque/custos");
     expect(itens("estoque", "cozinheira")).toEqual(["/estoque"]);
     expect(itens("estoque", "supervisor")).toEqual(["/estoque/salao"]);
     expect(itens("financeiro", "contador")).toEqual(["/financeiro/contabil"]);

@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Cartao } from "@erp/interface";
 import { banco } from "@erp/banco";
 import {
   aplicativoPorCodigo,
@@ -61,6 +60,8 @@ export async function Casca({
   ator,
   exige,
   app,
+  titulo,
+  pai,
   children,
 }: {
   ator: Ator;
@@ -68,12 +69,27 @@ export async function Casca({
   exige?: Acao | readonly Acao[];
   /** Código do aplicativo (catálogo do domínio). Sem ele, o menu lista os aplicativos do cargo. */
   app?: string;
+  /**
+   * Nome da tela no topo quando ela NÃO é um item do menu (ex.: Minha conta, Importar planilha, Alertas para quem não
+   * tem o item). Tela que é item do menu mostra o nome do item (conferência final da decisão 0042: antes o topo dizia
+   * "Início").
+   */
+  titulo?: string;
+  /**
+   * Endereço do item do menu a que esta tela pertence (ex.: a ficha aberta pertence a "/cadastros/fichas"): o topo mostra
+   * o grupo dele (e, sem `titulo`, o nome dele) e o menu deixa o item aceso.
+   */
+  pai?: string;
   children: React.ReactNode;
 }) {
   const permitido = !exige || (typeof exige === "string" ? pode(ator.cargoAtivo, exige) : exige.some((a) => pode(ator.cargoAtivo, a)));
   const preferencias = await minhasPreferencias();
-  const aplicativo = app ? aplicativoPorCodigo(app) : undefined;
+  const pedido = app ? aplicativoPorCodigo(app) : undefined;
   const dosCargo = aplicativosDoCargo(ator.cargoAtivo);
+  // Tela recusada: o menu é o do aplicativo de função da própria pessoa (nunca o menu vazio de um aplicativo que ela não
+  // tem) e a barra de baixo do celular continua; o topo diz "Sem acesso" (conferência final da decisão 0042).
+  const doCargo = pedido !== undefined && dosCargo.some((a) => a.codigo === pedido.codigo);
+  const aplicativo = permitido || doCargo ? pedido : dosCargo.length === 1 ? dosCargo[0] : undefined;
   const links = aplicativo
     ? itensVisiveis(aplicativo, ator.cargoAtivo).map((i) => ({
         href: i.caminho,
@@ -117,9 +133,10 @@ export async function Casca({
           preferencias={prefsMenu}
           alertas={atalho("/avisos") ?? { caminho: "/avisos", texto: "Alertas", icone: "sino" }}
           estrela={estrela ? { caminho: estrela.caminho, texto: estrela.curto ?? estrela.texto, icone: estrela.icone } : undefined}
+          pai={permitido ? pai : undefined}
         />
       ) : (
-        <Menu links={links} outros={outros} />
+        <Menu links={links} outros={outros} pai={permitido ? pai : undefined} />
       )}
       <div className="casca__coluna">
         <header className="casca__topo">
@@ -143,6 +160,9 @@ export async function Casca({
               app={agrupado ? undefined : aplicativo?.nome}
               pessoa={ator.nome}
               cargo={nomeDoCargo(ator.cargoAtivo)}
+              titulo={titulo}
+              pai={pai}
+              recusada={!permitido}
             />
             <div className="casca__lado">
               {/* Busca geral (decisão 0042, parte 3): Ctrl+K em qualquer tela; no celular, Buscar na barra de baixo. */}
@@ -192,23 +212,24 @@ export async function Casca({
           {/* Pedido pronto esperando alguém buscar (E15): faixa fixa no topo, para quem lança pedido. */}
           {pode(ator.cargoAtivo, "pedidos.lancar") && <Retiradas />}
         </header>
-        {!agrupado && aplicativo && permitido && (
+        {!agrupado && aplicativo && (
           <BarraDoAplicativo
             app={aplicativo}
             cargo={ator.cargoAtivo}
             dosCargo={dosCargo}
+            pai={permitido ? pai : undefined}
           />
         )}
         <main className="casca__conteudo">
           {permitido ? (
             children
           ) : (
-            <Cartao>
+            <section className="casca__recusa" data-testid="tela-recusada">
               <h1>Seu cargo não permite esta tela</h1>
               <p>
-                Se você precisa dela, peça ao gerente para ajustar seu cargo.
+                Se você precisa dela, peça ao gerente para ajustar seu cargo. As telas do seu cargo estão no menu.
               </p>
-            </Cartao>
+            </section>
           )}
         </main>
       </div>
@@ -221,10 +242,12 @@ function BarraDoAplicativo({
   app,
   cargo,
   dosCargo,
+  pai,
 }: {
   app: Aplicativo;
   cargo: string | null;
   dosCargo: Aplicativo[];
+  pai?: string;
 }) {
   const { naBarra, noMais } = itensDaBarra(app, cargo);
   const comoItem = (i: Aplicativo["itens"][number]) => ({
@@ -245,6 +268,7 @@ function BarraDoAplicativo({
         .filter((a) => a.codigo !== app.codigo)
         .map((a) => ({ href: entradaDoAplicativo(a, cargo), texto: a.nome }))}
       principal={principal}
+      pai={pai}
     />
   );
 }

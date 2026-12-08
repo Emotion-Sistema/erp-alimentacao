@@ -69,7 +69,7 @@ test("gerente muda o percentual e vê a prévia", async ({ page }) => {
   await expect(page.getByTestId("faixa-do-clube")).toHaveText(
     "O Clube começa a funcionar para os clientes junto com o aplicativo do cliente (delivery próprio). Aqui a equipe já deixa as regras prontas.",
   );
-  await expect(page.getByTestId("selo-do-clube")).toHaveText("Desligado");
+  await expect(page.getByTestId("selo-do-clube")).toHaveText("Clube desligado");
   await expect(page.getByTestId("so-ler")).toHaveCount(0);
 
   const frase = page.getByTestId("frase-da-previa");
@@ -93,7 +93,7 @@ test("gerente muda o percentual e vê a prévia", async ({ page }) => {
   await page.getByLabel("Desconto (%)").fill("12,5");
   await page.getByRole("button", { name: "Salvar desconto" }).click();
   await expect(page.getByTestId("aviso-rapido")).toContainText("Desconto do aplicativo salvo.");
-  await expect(page.getByTestId("selo-do-clube")).toHaveText("Ligado");
+  await expect(page.getByTestId("selo-do-clube")).toHaveText("Clube ligado");
   const r = (await painel(page)).regras;
   expect(r).toMatchObject({ ligado: true, descontoPb: 1250, tetoDescontoCentavos: 800, todasAsCategorias: true });
   // Recarregada, a tela mostra o que foi gravado.

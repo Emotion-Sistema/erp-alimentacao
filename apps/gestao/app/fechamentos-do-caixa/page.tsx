@@ -19,7 +19,12 @@ export default async function Pagina() {
     <Casca ator={ator} app={pode(ator.cargoAtivo, "auditoria.ver") ? "gestao" : "financeiro"} exige="caixa.fechamentos_ver">
       <div className="hor-tela">
         <h1>Fechamentos do caixa</h1>
-        <p className="hor-tela__intro">Cada fechamento com o esperado, o contado e a diferença. Os que passaram da tolerância esperam a sua conferência.</p>
+        {/* A frase segue a permissão: quem não confere (ex.: o financeiro) não "tem conferência esperando". */}
+        <p className="hor-tela__intro">
+          {pode(ator.cargoAtivo, "caixa.conferir")
+            ? "Cada fechamento com o esperado, o contado e a diferença. Os que passaram da tolerância esperam a sua conferência."
+            : "Cada fechamento com o esperado, o contado e a diferença. Os que passaram da tolerância esperam a conferência da gerência."}
+        </p>
         <FechamentosDoCaixa podeConferir={pode(ator.cargoAtivo, "caixa.conferir")} usuarioId={ator.usuarioId} />
       </div>
     </Casca>

@@ -12,6 +12,10 @@
  *
  * Layout novo (decisão 0042, parte 12a, junto com o caixa): enquanto a primeira leitura não chega, o mapa avisa que está
  * carregando (antes mostrava todas as mesas como livres); a leitura que falha mostra o aviso com "Tentar de novo".
+ *
+ * Conferência final (0042, grupo B): sem a primeira leitura (carregando ou falhou), nenhuma mesa aparece "Livre": cada uma
+ * fica cinza com "Lendo..." (ou "Sem leitura"), o resumo diz só quantas mesas há (sem "11 livres de 11" em verde) e os
+ * filtros por situação esperam a leitura. Depois de lida, uma releitura que falha mantém o último mapa e mostra o aviso.
  */
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -89,6 +93,10 @@ export function MapaDeMesas({
 
   const ocupacao = (m: Mesa) => ocupadas.find((o) => o.codigo === m.codigo);
   const situacaoDe = (m: Mesa): Situacao => (ocupacao(m) ? "ocupada" : "livre");
+  // Sem a primeira leitura não se sabe a situação: a mesa fica cinza, sem "Livre" (a palavra diz se lê ou se falhou).
+  const semLeitura = erro ? "Sem leitura" : "Lendo...";
+  const classeDe = (m: Mesa) => (lida ? `mesa--${situacaoDe(m)}` : "mesa--sem-leitura");
+  const nomeDaSituacao = (m: Mesa) => (lida ? ROTULO[situacaoDe(m)] : semLeitura);
 
   const total = mesas.length;
   const quantas = (s: Filtro) => (s === "todas" ? total : mesas.filter((m) => situacaoDe(m) === s).length);
@@ -112,15 +120,22 @@ export function MapaDeMesas({
               type="button"
               className="balcao-chip"
               aria-pressed={filtro === f.valor}
+              disabled={!lida && f.valor !== "todas"}
               onClick={() => setFiltro(f.valor)}
             >
-              {f.texto} <em>{quantas(f.valor)}</em>
+              {f.texto} {(lida || f.valor === "todas") && <em>{quantas(f.valor)}</em>}
             </button>
           ))}
         </div>
         <div className="balcao-acoes">
           <p className="mesas-resumo" data-testid="mesas-livres">
-            <b>{livres}</b> livres de {total}
+            {lida ? (
+              <>
+                <b>{livres}</b> livres de {total}
+              </>
+            ) : (
+              `${total} mesas`
+            )}
           </p>
           {podeNumerar && (
             <Botao variante="secundario" onClick={() => setNumerando(true)}>
@@ -169,15 +184,15 @@ export function MapaDeMesas({
           ))}
           {mesas.map((m) => {
             const s = situacaoDe(m);
-            const visivel = filtro === "todas" || filtro === s;
+            const visivel = !lida || filtro === "todas" || filtro === s;
             const meio = Math.ceil(m.lugares / 2);
             return (
               <button
                 key={m.codigo}
                 type="button"
-                className={`mesa mesa--${s} mesa--l${m.lugares}${visivel ? "" : " mesa--apagada"}${aberta?.numero === m.numero ? " mesa--escolhida" : ""}`}
+                className={`mesa ${classeDe(m)} mesa--l${m.lugares}${visivel ? "" : " mesa--apagada"}${aberta?.numero === m.numero ? " mesa--escolhida" : ""}`}
                 style={{ gridColumn: m.coluna, gridRow: m.linha }}
-                aria-label={`Mesa ${m.numero}${m.apelido ? ` (${m.apelido})` : ""}, ${ROTULO[s]}, ${m.lugares} lugares`}
+                aria-label={`Mesa ${m.numero}${m.apelido ? ` (${m.apelido})` : ""}, ${lida ? ROTULO[s] : `situação ainda não lida`}, ${m.lugares} lugares`}
                 data-testid={`mesa-${m.numero}`}
                 data-codigo={m.codigo}
                 onClick={() => abrir(m)}
@@ -185,7 +200,7 @@ export function MapaDeMesas({
                 <Cadeiras n={meio} />
                 <span className="mesa__tampo">
                   <span className="mesa__num">{m.numero}</span>
-                  <span className="mesa__situacao">{ocupacao(m) ? tempoDesde(ocupacao(m)!.abertoEm) : ROTULO[s]}</span>
+                  <span className="mesa__situacao">{ocupacao(m) ? tempoDesde(ocupacao(m)!.abertoEm) : nomeDaSituacao(m)}</span>
                   <span className="mesa__lugares">
                     <Icone nome="pessoa" />
                     {m.lugares} lugares
@@ -223,7 +238,7 @@ export function MapaDeMesas({
             <button type="button" className="mesas-pop__fechar" aria-label="Fechar" onClick={fechar}>
               <Icone nome="fechar" />
             </button>
-            <div className={`mesas-pop__cab mesa--${situacaoDe(aberta)}`}>
+            <div className={`mesas-pop__cab ${classeDe(aberta)}`}>
               <span className="mesas-pop__num" aria-hidden="true">
                 {aberta.numero}
               </span>
@@ -231,7 +246,7 @@ export function MapaDeMesas({
                 <h2 id="mesas-pop-titulo">
                   Mesa {aberta.numero}
                   {aberta.apelido ? ` (${aberta.apelido})` : ""}{" "}
-                  <span className="mesas-pop__situacao">{ROTULO[situacaoDe(aberta)]}</span>
+                  <span className="mesas-pop__situacao">{nomeDaSituacao(aberta)}</span>
                 </h2>
                 <p className="mesas-pop__onde">
                   <span>{NOME_DA_AREA_DA_MESA[aberta.area]}</span>
@@ -251,8 +266,8 @@ export function MapaDeMesas({
                 className="erp-botao erp-botao--primario mesas-pop__acao"
                 href={`/atendimento/novo-pedido?mesa=${aberta.numero}`}
               >
-                <Icone nome={ocupacao(aberta) ? "documento" : "mais"} />
-                {ocupacao(aberta) ? "Ver a comanda" : "Abrir pedido"}
+                <Icone nome={ocupacao(aberta) || !lida ? "documento" : "mais"} />
+                {ocupacao(aberta) ? "Ver a comanda" : lida ? "Abrir pedido" : "Abrir a mesa"}
               </Link>
             )}
             {podeReceber && ocupacao(aberta) && (

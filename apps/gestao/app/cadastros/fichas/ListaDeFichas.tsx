@@ -82,11 +82,11 @@ export function SituacaoDaFicha({ f }: { f: ResumoDaFicha }) {
 }
 
 /** Margem com a palavra ("62%, boa" ou "39%, baixa"), pela mesma regra da lista de Produtos. */
-function SeloDaMargemDaFicha({ pb, parcial, limite, testid }: { pb: number | null; parcial: boolean; limite: number; testid: string }) {
-  const s = pb === null ? null : seloDaMargem({ custoCentavos: null, custoParcial: parcial, custoPb: pb }, limite);
+function SeloDaMargemDaFicha({ pb, parcial, limite, testid }: { pb: number | null; parcial: boolean; limite: number | null; testid: string }) {
+  const s = pb === null || limite === null ? null : seloDaMargem({ custoCentavos: null, custoParcial: parcial, custoPb: pb }, limite);
   if (!s) return <span className="fl-sem">—</span>;
   return (
-    <SeloDeSituacao situacao={s.situacao} data-testid={testid} data-acima={pb !== null && pb > limite ? "sim" : "nao"}>
+    <SeloDeSituacao situacao={s.situacao} data-testid={testid} data-acima={pb !== null && limite !== null && pb > limite ? "sim" : "nao"}>
       {s.texto}
     </SeloDeSituacao>
   );
@@ -120,7 +120,8 @@ export function ListaDeFichas({
   visaoInicial,
 }: {
   fichas: ResumoDaFicha[];
-  limiteCustoPb: number;
+  /** Nulo para quem não vê custo (o servidor não manda o limite). */
+  limiteCustoPb: number | null;
   podeVerCusto: boolean;
   usuarioId: number;
   /** Do endereço (`?situacao=alergenicos`): vale só ao abrir, sem mudar a preferência guardada. */
@@ -271,7 +272,7 @@ export function ListaDeFichas({
             chave={(f) => f.id}
             propsDaLinha={propsDaLinha}
             cartao={(f) => {
-              const s = podeVerCusto && f.custoPbLoja !== null ? seloDaMargem({ custoCentavos: f.custoCentavos, custoParcial: f.custoParcial, custoPb: f.custoPbLoja }, limiteCustoPb) : null;
+              const s = podeVerCusto && f.custoPbLoja !== null ? seloDaMargem({ custoCentavos: f.custoCentavos, custoParcial: f.custoParcial, custoPb: f.custoPbLoja }, limiteCustoPb ?? undefined) : null;
               return (
                 <Link href={`/cadastros/fichas/${f.id}`} className="fl-cartao" aria-label={L.abrir(f.nome)}>
                   <strong className="fl-cartao__nome">{f.nome}</strong>

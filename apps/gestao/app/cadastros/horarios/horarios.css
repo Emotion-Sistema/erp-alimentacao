@@ -1,7 +1,11 @@
 /*
  * Horários de venda e Categorias (E07 parte 2). Só variáveis do tema (packages/interface/src/tema.css);
- * nenhuma cor escrita aqui. Prefixo "hor-" em tudo. Fundo sempre claro.
- * No celular (até 40rem) cada dia da grade vira um cartão empilhado.
+ * nenhuma cor escrita aqui. Prefixo "hor-" em tudo.
+ * Layout novo (decisão 0042, conferência final): a faixa Agora, os dias da grade, as datas especiais e as pausas
+ * são LINHAS com uma linha fina entre elas (nunca cartão dentro do cartão, nunca borda grossa), e as escolhas
+ * (Aberta, Igual à loja, Fechado...) são pílulas de 1 px com a escolhida em marrom suave (--menu-ativo-*), como os
+ * chips da lista padrão: o único laranja da tela continua sendo o botão principal.
+ * No celular (até 40rem) cada dia vira um bloco empilhado, ainda separado só pela linha fina.
  */
 
 /* ---------- tela ---------- */
@@ -13,22 +17,17 @@
 .hor-tela__cabeca--com-botao > div { flex: 1 1 24rem; min-width: 0; }
 .hor-tela .erp-aviso { margin: 0; }
 
-/* ---------- faixa Agora ---------- */
-.hor-agora {
-  display: grid; gap: var(--espaco-2); padding: var(--espaco-3) var(--espaco-4);
-  background: var(--cor-superficie); border: 1px solid var(--cor-borda-suave); border-radius: var(--raio-grande);
-}
+/* ---------- faixa Agora: uma linha por canal (nome, selo com a palavra e o porquê) ---------- */
+.hor-agora { display: grid; gap: var(--espaco-1); min-width: 0; }
 .hor-agora__titulo { margin: 0; font-size: 0.75rem; font-weight: var(--peso-forte); letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-texto-suave); }
-.hor-agora__lista { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: var(--espaco-3); }
+.hor-agora__lista { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
 .hor-agora__canal {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); min-width: 0;
-  padding: var(--espaco-3) var(--espaco-4); background: var(--cor-cartao); border: 1px solid var(--cor-borda-suave); border-left: 6px solid var(--cor-borda);
-  border-radius: var(--raio); box-shadow: var(--sombra-1);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-1) var(--espaco-3); min-width: 0;
+  padding: var(--espaco-2) 0; border-bottom: 1px solid var(--cor-linha);
 }
-.hor-agora__canal--aberto { border-left-color: var(--cor-sucesso); }
-.hor-agora__nome { font-weight: var(--peso-forte); font-size: var(--texto-grande); }
-.hor-agora__frase { flex-basis: 100%; font-weight: var(--peso-forte); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.hor-agora__nota { margin: 0; font-size: var(--texto-pequeno); color: var(--cor-texto-suave); font-variant-numeric: tabular-nums; }
+.hor-agora__nome { min-width: 5.5rem; font-weight: var(--peso-forte); font-size: 0.9375rem; }
+.hor-agora__frase { min-width: 0; font-size: 0.875rem; color: var(--cor-texto-suave); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.hor-agora__nota { margin: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); font-variant-numeric: tabular-nums; }
 
 /* ---------- seções ---------- */
 /* Seção = faixa de nata; os cartões e linhas dentro dela ficam em leite fresco, com sombra. */
@@ -46,46 +45,57 @@
   .hor-secao__acao, .hor-secao__botoes > * { width: 100%; justify-content: center; }
 }
 
-/* ---------- grade de 7 dias ---------- */
+/* ---------- grade de 7 dias: um dia por linha, com uma linha fina entre eles ---------- */
 .hor-grade { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: var(--espaco-2); }
 .hor-grade > legend { font-weight: var(--peso-forte); padding: 0; margin-bottom: var(--espaco-1); }
-.hor-grade__dias { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-2); min-width: 0; }
+.hor-grade__dias { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
 .hor-dia {
   display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--espaco-2) var(--espaco-4); min-width: 0;
-  padding: var(--espaco-3) var(--espaco-4); background: var(--cor-cartao); border: 1px solid var(--cor-borda-suave); border-left: 6px solid var(--cor-primaria);
-  border-radius: var(--raio); box-shadow: var(--sombra-1);
+  padding: var(--espaco-3) 0; border-bottom: 1px solid var(--cor-linha);
 }
-.hor-dia--fechado { background: color-mix(in srgb, var(--cor-cartao) 45%, transparent); border-left-color: var(--cor-borda); box-shadow: none; }
-.hor-dia--erro { border-color: var(--cor-perigo); border-left-color: var(--cor-perigo); box-shadow: 0 0 0 1px var(--cor-perigo); }
-.hor-dia__cabeca { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); flex: 0 0 13rem; min-width: 0; }
-.hor-dia__nome { font-weight: var(--peso-forte); font-size: var(--texto-grande); min-width: 6rem; }
+.hor-dia:last-child { border-bottom: 0; }
+/* Sem campos de hora (dia fechado, "Igual à loja", o desconto do Clube): o nome no meio da altura das escolhas. */
+.hor-dia:not(:has(.hor-dia__horas)) { align-items: center; }
+.hor-dia--fechado .hor-dia__nome { color: var(--cor-texto-suave); }
+/* Dia com problema: o fundo de urgente, sem moldura (a frase em vermelho diz o que corrigir). */
+.hor-dia--erro {
+  margin-inline: calc(-1 * var(--espaco-2)); padding-inline: var(--espaco-2); border-radius: var(--raio-controle, 10px);
+  background: color-mix(in srgb, var(--situacao-urgente-fundo) 70%, transparent);
+}
+.hor-dia__cabeca { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); flex: 0 0 11.5rem; min-width: 0; }
+.hor-dia__nome { font-weight: var(--peso-forte); font-size: 0.9375rem; min-width: 5rem; }
 .hor-dia__horas { display: flex; flex-wrap: wrap; gap: var(--espaco-2) var(--espaco-3); min-width: 0; }
-.hor-dia__fechado { margin: 0; color: var(--cor-texto-suave); align-self: center; }
+.hor-dia__fechado { margin: 0; font-size: 0.875rem; color: var(--cor-texto-suave); align-self: center; }
 .hor-dia__modos { display: flex; flex-wrap: wrap; gap: var(--espaco-2); min-width: 0; }
 .hor-dia__vale { display: inline-flex; align-items: center; gap: var(--espaco-2); }
 .hor-dia__vale-rotulo { font-size: 0.75rem; font-weight: var(--peso-forte); letter-spacing: 0.08em; text-transform: uppercase; color: var(--cor-texto-suave); }
+/* "Copiar para os outros dias abertos": ação discreta da linha (texto, sem laranja e sem moldura). */
 .hor-dia__copiar {
-  min-height: 44px; padding: 0 var(--espaco-3); background: transparent; color: var(--cor-primaria); font: inherit; font-size: var(--texto-pequeno); font-weight: var(--peso-forte);
-  border: 2px solid transparent; border-radius: var(--raio); text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 0.18em;
-  cursor: pointer; margin-left: auto; transition: background-color var(--transicao), border-color var(--transicao), color var(--transicao);
+  min-height: var(--alvo-controle, 44px); padding: 0 var(--espaco-3); margin-left: auto; border: 0; border-radius: var(--raio-controle, 10px);
+  background: transparent; color: var(--cor-texto-suave); font: inherit; font-size: 0.8125rem; font-weight: var(--peso-forte);
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; cursor: pointer;
+  transition: background-color var(--transicao), color var(--transicao);
 }
-.hor-dia__copiar:hover { background: var(--cor-superficie); border-color: var(--cor-borda-suave); color: var(--cor-primaria-hover); }
-.hor-dia__problema { flex-basis: 100%; display: flex; align-items: center; gap: var(--espaco-2); margin: 0; color: var(--cor-perigo); font-weight: var(--peso-forte); }
+.hor-dia__copiar:hover { background: var(--cor-superficie); color: var(--cor-texto); }
+.hor-dia__copiar:focus-visible { outline: 0; box-shadow: var(--anel-foco); }
+.hor-dia__problema { flex-basis: 100%; display: flex; align-items: center; gap: var(--espaco-2); margin: 0; font-size: 0.875rem; color: var(--situacao-urgente-texto); font-weight: var(--peso-forte); }
 .erp-campo--grade { margin: 0; gap: var(--espaco-1); }
 .hor-hora { width: 7.5rem; font-variant-numeric: tabular-nums; }
-.hor-dia .erp-campo__rotulo { font-size: var(--texto-pequeno); }
+.hor-dia .erp-campo__rotulo { font-size: 0.8125rem; }
 .hor-dia .erp-campo__entrada:disabled, .hor-dia input:disabled + * { cursor: not-allowed; }
 
-/* Chave Aberta/Fechada e as três escolhas do dia: alvo de toque grande. */
+/* Chave Aberta/Fechada, as três escolhas do dia e as escolhas soltas: pílulas de 1 px, a escolhida em marrom suave. */
 .hor-chave, .hor-modo, .hor-escolha {
-  display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: 44px; padding: 0 var(--espaco-3);
-  border: 2px solid var(--cor-borda); border-radius: 999px; background: var(--cor-cartao); font-weight: var(--peso-forte); cursor: pointer;
+  display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: var(--alvo-controle, 44px); padding: 0 var(--espaco-3);
+  border: 1px solid var(--cor-borda-suave); border-radius: 999px; background: var(--cor-cartao); color: var(--cor-texto);
+  font-size: 0.875rem; font-weight: var(--peso-forte); cursor: pointer;
   transition: background-color var(--transicao), border-color var(--transicao), color var(--transicao);
 }
-.hor-chave:hover, .hor-modo:hover, .hor-escolha:hover { background: var(--cor-superficie); border-color: var(--cor-texto-suave); }
-.hor-chave input, .hor-modo input, .hor-escolha input { width: 1.25rem; height: 1.25rem; margin: 0; flex: none; }
-.hor-chave:has(input:checked), .hor-modo:has(input:checked), .hor-escolha:has(input:checked) { border-color: var(--cor-primaria); background: color-mix(in srgb, var(--cor-ouro) 32%, var(--cor-cartao)); color: var(--cor-texto); }
-.hor-chave:has(input:disabled), .hor-modo:has(input:disabled) { cursor: not-allowed; opacity: 0.8; }
+.hor-chave:hover, .hor-modo:hover, .hor-escolha:hover { background: var(--cor-superficie); }
+.hor-chave input, .hor-modo input, .hor-escolha input { width: 1.125rem; height: 1.125rem; margin: 0; flex: none; accent-color: var(--cor-texto); }
+.hor-chave:has(input:checked), .hor-modo:has(input:checked), .hor-escolha:has(input:checked) { border-color: transparent; background: var(--menu-ativo-fundo); color: var(--menu-ativo-texto); }
+.hor-chave:has(input:focus-visible), .hor-modo:has(input:focus-visible), .hor-escolha:has(input:focus-visible) { box-shadow: var(--anel-foco); }
+.hor-chave:has(input:disabled), .hor-modo:has(input:disabled), .hor-escolha:has(input:disabled) { cursor: not-allowed; opacity: 0.8; }
 .hor-escolhas { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--espaco-2); min-width: 0; }
 .hor-escolhas > legend { font-weight: var(--peso-forte); padding: 0; margin-bottom: var(--espaco-2); }
 .hor-escolhas > .ajuda { flex-basis: 100%; }
@@ -108,17 +118,19 @@
 .hor-venda { display: grid; gap: var(--espaco-3); min-width: 0; }
 @media (max-width: 40rem) { .hor-abas__lista { width: 100%; flex-wrap: nowrap; } .hor-abas__aba { flex: 1 1 0; padding: 0 var(--espaco-2); } }
 
-/* ---------- listas de datas e pausas ---------- */
-.hor-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--espaco-2); }
-.hor-item { display: grid; gap: var(--espaco-2); min-width: 0; padding: var(--espaco-3) var(--espaco-4); background: var(--cor-cartao); border: 1px solid var(--cor-borda-suave); border-radius: var(--raio); box-shadow: var(--sombra-1); }
-.hor-item--pausa { border-left: 6px solid var(--cor-atencao); }
+/* ---------- listas de datas e pausas: linhas finas ---------- */
+.hor-lista { list-style: none; margin: 0; padding: 0; display: grid; min-width: 0; }
+.hor-item { display: grid; gap: var(--espaco-1); min-width: 0; padding: var(--espaco-3) 0; border-bottom: 1px solid var(--cor-linha); }
+.hor-item:last-child { border-bottom: 0; }
 .hor-item__linha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); min-width: 0; }
-.hor-item__quando { display: inline-flex; align-items: center; gap: var(--espaco-2); font-weight: var(--peso-forte); font-size: var(--texto-grande); font-variant-numeric: tabular-nums; }
-.hor-item__alvo { font-size: var(--texto-grande); overflow-wrap: anywhere; }
-.hor-item__motivo { margin: 0; overflow-wrap: anywhere; }
+.hor-item__quando { display: inline-flex; align-items: center; gap: var(--espaco-2); font-weight: var(--peso-forte); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+.hor-item__alvo { font-size: 0.9375rem; overflow-wrap: anywhere; }
+.hor-item__motivo { margin: 0; font-size: 0.875rem; color: var(--cor-texto-suave); overflow-wrap: anywhere; }
 .hor-item__acoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
-.hor-confirmar { display: grid; gap: var(--espaco-2); padding: var(--espaco-3) var(--espaco-4); border: 1px solid color-mix(in srgb, var(--cor-perigo) 30%, transparent); border-left: 6px solid var(--cor-perigo); border-radius: var(--raio); background: var(--selo-perigo-fundo); }
-.hor-confirmar p { margin: 0; font-weight: var(--peso-forte); color: var(--selo-perigo-texto); }
+/* Pergunta antes de uma ação séria (cancelar a data, tirar a foto, deixar de ser combo, cancelar a campanha): o fundo de
+   urgente, sem moldura e sem filete grosso. */
+.hor-confirmar { display: grid; gap: var(--espaco-2); padding: var(--espaco-3) var(--espaco-4); border-radius: var(--raio-controle, 10px); background: var(--situacao-urgente-fundo); }
+.hor-confirmar p { margin: 0; font-weight: var(--peso-forte); color: var(--situacao-urgente-texto); }
 @media (max-width: 40rem) { .hor-item__acoes > * { width: 100%; } }
 
 /* ---------- janelas ---------- */

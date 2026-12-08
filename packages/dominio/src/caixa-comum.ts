@@ -149,6 +149,22 @@ export type ContaNoCaixa = {
   divisaoParaRevisar: boolean;
 };
 
+/**
+ * A espera do painel de contas em palavras: "há 12 min", "há 2 h 05 min", "há 3 dias". Espera longa vai em horas e em
+ * dias, nunca em milhares de minutos ("há 49687 min" vira "há 34 dias"). Só texto: a ordem e a cor seguem os minutos.
+ */
+export function textoDaEspera(minutos: number): string {
+  const min = Math.max(0, Math.floor(minutos));
+  if (min < 60) return `há ${min} min`;
+  if (min < 24 * 60) {
+    const horas = Math.floor(min / 60);
+    const resto = min % 60;
+    return resto === 0 ? `há ${horas} h` : `há ${horas} h ${String(resto).padStart(2, "0")} min`;
+  }
+  const dias = Math.floor(min / (24 * 60));
+  return dias === 1 ? "há 1 dia" : `há ${dias} dias`;
+}
+
 export type SituacaoNoPainel = "em_atendimento" | "conta_pedida" | "aguardando_pagamento" | "pago_aguardando_entrega";
 export type ContaNoPainel = {
   pedidoId: number;

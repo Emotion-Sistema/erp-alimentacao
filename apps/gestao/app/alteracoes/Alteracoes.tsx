@@ -99,9 +99,10 @@ export function Alteracoes({ usuarioId }: { usuarioId: number }) {
     <SeloDeSituacao situacao={a.materialServe ? "ok" : "urgente"}>{a.materialServe ? "Voltou ao estoque" : "Virou perda"}</SeloDeSituacao>
   );
   const valor = (a: AlteracaoDePedido) => <span className="lp-numero">{textoDosCentavos(a.valorCentavos)}</span>;
+  // Nome e, embaixo, a data (antes ficavam grudados: "Teste caixa07/12/2026").
   const quem = (a: AlteracaoDePedido) => (
-    <span>
-      {a.por}
+    <span className="lp-nome__texto">
+      <span>{a.por}</span>
       <span className="lp-nome__detalhe">{formatarDataHora(a.em)}</span>
     </span>
   );
@@ -135,7 +136,9 @@ export function Alteracoes({ usuarioId }: { usuarioId: number }) {
   const vazio = !lista
     ? null
     : todos.length === 0
-      ? `Nenhum item foi tirado depois de enviado nos últimos ${dias} dias.`
+      ? dias < 90
+        ? `Nenhum item foi tirado depois de enviado nos últimos ${dias} dias. Veja um período maior:`
+        : "Nenhum item foi tirado depois de enviado nos últimos 90 dias. Quando alguém tirar um item já enviado para a cozinha, ele aparece aqui."
       : linhas.length === 0
         ? busca.trim()
           ? `Nada encontrado para "${busca.trim()}".`
@@ -192,7 +195,7 @@ export function Alteracoes({ usuarioId }: { usuarioId: number }) {
         aoTentarDeNovo={() => void carregar(dias)}
         vazio={vazio}
         acao={
-          filtrando && (
+          filtrando ? (
             <Botao
               variante="secundario"
               onClick={() => {
@@ -202,6 +205,21 @@ export function Alteracoes({ usuarioId }: { usuarioId: number }) {
             >
               Limpar a busca e os filtros
             </Botao>
+          ) : (
+            // Nada no período: o próximo passo é olhar um período maior (a mesma rota, com ?dias=).
+            todos.length === 0 &&
+            dias < 90 && (
+              <span className="cad-selos">
+                {dias < 30 && (
+                  <Botao variante="secundario" onClick={() => setPeriodo("30")}>
+                    Ver os últimos 30 dias
+                  </Botao>
+                )}
+                <Botao variante="secundario" onClick={() => setPeriodo("90")}>
+                  Ver os últimos 90 dias
+                </Botao>
+              </span>
+            )
           )
         }
       >

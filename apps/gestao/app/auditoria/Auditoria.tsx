@@ -54,6 +54,13 @@ const ID_DA_LISTA = "lista-da-auditoria";
 const VISOES = ["todos", "permitido", "recusado", "falhou"] as const;
 type VisaoDaAuditoria = (typeof VISOES)[number];
 const NOME_DA_VISAO: Record<VisaoDaAuditoria, string> = { todos: "Todos", permitido: "Permitidos", recusado: "Recusados", falhou: "Falharam" };
+/** Lista vazia sem busca nem filtro: o que a visão quer dizer (antes dizia "com esses filtros" mesmo sem filtro). */
+const VAZIO_DA_VISAO: Record<VisaoDaAuditoria, string> = {
+  todos: "Nenhum registro ainda.",
+  permitido: "Nenhuma ação permitida registrada.",
+  recusado: "Nenhuma ação recusada: ninguém tentou o que o próprio cargo não permite.",
+  falhou: "Nenhuma ação falhou.",
+};
 const PADRAO: PreferenciasDaLista<VisaoDaAuditoria> = { visao: "todos", escondidas: [], ordem: null };
 const validar = validadorDePreferencias(VISOES, PADRAO);
 const SEM_FILTROS: Filtros = { acao: "", de: "", ate: "" };
@@ -155,7 +162,15 @@ export function Auditoria({ usuarioId }: { usuarioId: number }) {
   const propsDaLinha = (r: Registro) => ({ "data-testid": `registro-${r.id}`, "data-resultado": r.resultado });
 
   const comFiltro = !!(filtros.acao.trim() || filtros.de || filtros.ate);
-  const vazio = !registros ? null : linhas.length === 0 ? (busca.trim() ? `Nada encontrado para "${busca.trim()}" nos registros carregados.` : "Nada encontrado com esses filtros.") : null;
+  const vazio = !registros
+    ? null
+    : linhas.length === 0
+      ? busca.trim()
+        ? `Nada encontrado para "${busca.trim()}" nos registros carregados.`
+        : comFiltro
+          ? "Nenhum registro com esse filtro de ação e período."
+          : VAZIO_DA_VISAO[visao]
+      : null;
   const resumoDosFiltros = [
     filtros.acao.trim() && `ação ${filtros.acao.trim()}`,
     filtros.de && `de ${dataBr(filtros.de)}`,
@@ -204,10 +219,21 @@ export function Auditoria({ usuarioId }: { usuarioId: number }) {
         aoTentarDeNovo={() => void buscar(visao, filtros)}
         vazio={vazio}
         acao={
-          busca.trim() && (
+          // O próximo passo: limpar a busca, tirar o filtro ou ver todos os registros.
+          busca.trim() ? (
             <Botao variante="secundario" onClick={() => setBusca("")}>
               Limpar a busca
             </Botao>
+          ) : comFiltro ? (
+            <Botao variante="secundario" onClick={() => setFiltros(SEM_FILTROS)}>
+              Tirar o filtro
+            </Botao>
+          ) : (
+            visao !== "todos" && (
+              <Botao variante="secundario" onClick={() => setPrefs({ ...prefs, visao: "todos" })}>
+                Ver todos os registros
+              </Botao>
+            )
           )
         }
       >

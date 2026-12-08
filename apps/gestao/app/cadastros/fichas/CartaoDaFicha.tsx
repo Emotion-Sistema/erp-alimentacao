@@ -6,23 +6,23 @@
  * outros). Passou do limite: selo de alerta com ícone e texto (nunca só a cor). A lista de fichas é a
  * lista padrão (`ListaDeFichas.tsx`, decisão 0042, parte 5).
  */
-import { Selo } from "@erp/interface";
+import { Selo, SeloDeSituacao } from "@erp/interface";
 import type { ResumoDaFicha } from "@erp/dominio";
 import { textoDoCusto, textoDoPb } from "./contas";
 import { TF } from "./textos";
 
 const C = TF.cartao;
 
-/** Selo de situação: Completa / Incompleta (n pendências). */
+/** Selo de situação (decisão 0042): Completa (ok) / Incompleta, n pendências (atenção), sempre com a palavra. */
 export function SeloDaSituacao({ resumo }: { resumo: ResumoDaFicha }) {
   return resumo.completa ? (
-    <Selo variante="sucesso" icone="ok" data-testid="situacao-da-ficha">
+    <SeloDeSituacao situacao="ok" data-testid="situacao-da-ficha">
       {C.completa}
-    </Selo>
+    </SeloDeSituacao>
   ) : (
-    <Selo variante="alerta" icone="alerta" data-testid="situacao-da-ficha">
+    <SeloDeSituacao situacao="atencao" data-testid="situacao-da-ficha">
       {C.incompleta(resumo.pendencias)}
-    </Selo>
+    </SeloDeSituacao>
   );
 }
 
