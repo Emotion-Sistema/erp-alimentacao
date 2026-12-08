@@ -3,16 +3,18 @@
 /**
  * Produção ao vivo na gestão (E14): os cartões andam sozinhos entre Na fila, Em preparo e Pronto (a cada
  * 3 s). Só para ver: quem toca é a cozinha, no tablet da estação.
+ * Visual novo (decisão 0042, parte 12b): o que cada coluna quer dizer fica embaixo do nome dela (antes, numa legenda à
+ * parte), o cartão atrasado ou perto do prazo leva a palavra num selo, e o erro tem "Tentar de novo".
  */
 import { useCallback, useEffect, useState } from "react";
-import { Aviso } from "@erp/interface";
+import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { corDoItem, NOME_DA_SITUACAO, ORDEM_DA_SITUACAO, type CartaoNaTela, type FilaDaTela, type Situacao } from "@erp/dominio/producao";
 import { chamar } from "../chamar";
 
 const ETAPAS = [
-  { chave: "fila", nome: "Na fila", legenda: "esperando começar", icone: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" },
-  { chave: "preparo", nome: "Em preparo", legenda: "a cozinha está fazendo", icone: "M12 3c2 3 5 4.5 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5.5 1.5 1.5 2.5 3 2.5-1-2-1-4.5 0-7z" },
-  { chave: "pronto", nome: "Pronto", legenda: "chamar o atendente", icone: "M5 12l5 5 9-10" },
+  { chave: "fila", nome: "Na fila", legenda: "Esperando começar.", icone: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" },
+  { chave: "preparo", nome: "Em preparo", legenda: "A cozinha está fazendo.", icone: "M12 3c2 3 5 4.5 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5.5 1.5 1.5 2.5 3 2.5-1-2-1-4.5 0-7z" },
+  { chave: "pronto", nome: "Pronto", legenda: "Chamar o atendente.", icone: "M5 12l5 5 9-10" },
 ] as const;
 type Etapa = (typeof ETAPAS)[number]["chave"];
 
@@ -70,15 +72,14 @@ export function PainelDaProducao() {
 
   return (
     <>
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      <div className="prod-legenda" role="list" aria-label="Cores das etapas">
-        {ETAPAS.map((e) => (
-          <span key={e.chave} role="listitem" className={`prod-etapa prod-etapa--${e.chave}`}>
-            <Desenho d={e.icone} />
-            {e.nome} <small>{e.legenda}</small>
-          </span>
-        ))}
-      </div>
+      {erro && (
+        <div className="lp-estado" data-testid="producao-erro">
+          <Aviso tipo="perigo">{erro}</Aviso>
+          <Botao variante="secundario" onClick={() => void carregar()}>
+            Tentar de novo
+          </Botao>
+        </div>
+      )}
       <div className="prod-colunas">
         {ETAPAS.map((e) => {
           const lista = porEtapa.get(e.chave)!;
@@ -89,8 +90,11 @@ export function PainelDaProducao() {
                 {e.nome}
                 <span className="prod-coluna__qtd">{lista.length}</span>
               </h2>
+              <p className="prod-coluna__legenda">{e.legenda}</p>
               {!fila ? (
-                <p className="prod-vazio">Carregando...</p>
+                <p className="prod-vazio" aria-busy="true">
+                  Carregando…
+                </p>
               ) : lista.length === 0 ? (
                 <p className="prod-vazio">Nenhum pedido aqui agora.</p>
               ) : (
@@ -103,6 +107,11 @@ export function PainelDaProducao() {
                         <b>{c.rotulo}</b>
                         <span>{c.tipoProducao}</span>
                       </div>
+                      {tempo && (
+                        <SeloDeSituacao situacao={tempo === "atraso" ? "urgente" : "atencao"} className="prod-tk__selo">
+                          {tempo === "atraso" ? "Atrasado" : "Perto do prazo"}
+                        </SeloDeSituacao>
+                      )}
                       <ul>
                         {c.itens.map((i) => (
                           <li key={i.id} className={i.cancelado ? "prod-tk__tirado" : undefined}>

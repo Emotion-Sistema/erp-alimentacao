@@ -4,9 +4,11 @@
  * Telas da produção no tablet (E14; RC-10; decisão 0035): cartões por pedido, cores e relógio, Fila,
  * Iniciar, Pronto, Desfazer, sons e a tela do Elevador. A situação vem do servidor a cada 2 s; o relógio
  * usa a hora do servidor (tablet que volta mostra o tempo certo).
+ * Visual novo (decisão 0042, parte 12b): a cor do cartão (atraso, atenção, tudo pronto, prioridade) vem com a palavra num
+ * selo; a maior fila do gargalo também; o erro antes da primeira fila tem "Tentar de novo".
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Aviso, Botao } from "@erp/interface";
+import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import {
   corDoItem,
   faltaDoPreparo,
@@ -222,7 +224,18 @@ export function Producao({ podeOperar }: { podeOperar: boolean }) {
     return (
       <section className="producao" aria-label="Produção">
         {faixaSemConexao}
-        {erroDoServidor ? <Aviso tipo="perigo">{erroDoServidor}</Aviso> : <p>Carregando a fila...</p>}
+        {erroDoServidor ? (
+          <div className="lp-estado">
+            <Aviso tipo="perigo">{erroDoServidor}</Aviso>
+            <Botao variante="secundario" onClick={() => void carregar()}>
+              Tentar de novo
+            </Botao>
+          </div>
+        ) : (
+          <p className="producao__dica" aria-busy="true">
+            Carregando a fila...
+          </p>
+        )}
       </section>
     );
   const titulo =
@@ -304,10 +317,19 @@ function Cartao({
       aria-label={`${cartao.rotulo}, ${cartao.tipoProducao}${cartao.prioridade ? ", com prioridade" : ""}`}
     >
       <div className="producao-cartao__cab">
-        {cartao.prioridade && <span className="producao-cartao__prioridade">Prioridade</span>}
         <strong className="producao-cartao__rotulo">{cartao.rotulo}</strong>
         {mostrarTipo && <span className="producao-cartao__tipo">{cartao.tipoProducao}</span>}
         <span className="producao-cartao__hora">pedido há {mmss((agora - Date.parse(cartao.criadoEm)) / 1000)}</span>
+      </div>
+      <div className="producao-cartao__selos">
+        {cartao.prioridade && (
+          <SeloDeSituacao situacao="info" className="producao-cartao__prioridade">
+            Prioridade
+          </SeloDeSituacao>
+        )}
+        {corDoCartao === "vermelho" && <SeloDeSituacao situacao="urgente">Atrasado</SeloDeSituacao>}
+        {corDoCartao === "amarelo" && <SeloDeSituacao situacao="atencao">Atenção ao tempo</SeloDeSituacao>}
+        {corDoCartao === "pronto" && <SeloDeSituacao situacao="ok">Tudo pronto</SeloDeSituacao>}
       </div>
       <ul className="lista-simples producao-cartao__itens">
         {cartao.itens.map((i) => {
@@ -379,6 +401,7 @@ function Gargalo({ tipos }: { tipos: NonNullable<FilaDaTela["gargalo"]> }) {
       {tipos.map((t) => (
         <li key={t.tipoId} className={t.esperaS > 0 && t.esperaS === pior ? "producao__gargalo-pior" : undefined}>
           <strong>{t.nome}</strong>
+          {t.esperaS > 0 && t.esperaS === pior && <SeloDeSituacao situacao="atencao">Maior fila</SeloDeSituacao>}
           <span>{t.esperaS < 60 ? "sem fila" : `${Math.ceil(t.esperaS / 60)} min de fila`}</span>
           <span className="producao__dica">
             {t.pedidos} pedido{t.pedidos === 1 ? "" : "s"}, {t.capacidade} ao mesmo tempo

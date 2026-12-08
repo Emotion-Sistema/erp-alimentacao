@@ -11,6 +11,18 @@
  * para depois). Faltou saldo: o supervisor ou o gerente libera com a senha. O preço da comanda aberta
  * é estimativa; o que vale é o que o servidor grava no envio (RC-01).
  *
+ * Visual novo (decisão 0042, parte 12b): busca sem acento, carregando com esqueleto e erro com "Tentar de novo", selo de
+ * situação com a palavra, gavetas (à direita; no celular, folha de baixo) para escolher, alterar e conferir, e no celular
+ * o resumo fixo some quando o total da comanda está à vista (um botão forte por vez).
+ *
+ * Comanda que ainda não chegou (falha intermitente do CI de 06/12/2026): enquanto a comanda da mesa (ou do pedido aberto
+ * pela lista) não chega, o cardápio fica travado. Antes, um toque nesse meio tempo não achava a linha que já estava na
+ * comanda e lançava outra linha do mesmo produto, em vez de somar (o servidor reaproveita o pedido aberto da mesa). Se a
+ * primeira leitura falha, o cardápio continua travado, com o erro e "Tentar de novo": sem a comanda, não se lança no escuro.
+ * Na mesa, se o pedido fecha com a tela aberta (o caixa recebeu e foi entregue, ou desistiram em outro aparelho), a leitura
+ * volta a procurar a comanda aberta da mesa (outra, ou a mesa livre) em vez de travar no pedido fechado; "Tentar de novo"
+ * também procura de novo pela mesa.
+ *
  * Disponibilidade (E12, decisão 0033): cada cartão mostra o selo da situação. Esgotado, acabou e fora
  * do horário ficam visíveis mas não lançam. O cardápio se atualiza a cada 30 s; a comanda, a cada 10 s
  * (outra pessoa pode lançar na mesma mesa).
@@ -18,12 +30,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Aviso, Botao, Icone, Selo } from "@erp/interface";
+import { Aviso, Botao, Icone, SeloDeSituacao, type Situacao } from "@erp/interface";
 import { vendavel, type ItemDoCardapio } from "@erp/dominio/cardapio";
 import { tituloDoPedido, type ClienteNaMesa, type ComandaDoPedido, type ItemDaComanda, type PrevisaoNaTela } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
 import { Campo } from "../../Campo";
+import { achaNaBusca, BuscaDaLista, EstadoDaLista } from "../../lista-padrao";
 import { chamarComRepeticao, novaChave } from "../acoes-do-pedido";
 import { AlterarItem, type Alteracao } from "./AlterarItem";
 import { ClientesDaMesa, ConferirCliente } from "./ClientesDaMesa";
@@ -38,13 +51,19 @@ export function textoDaSituacao(p: Pick<ItemDoCardapio, "situacao" | "voltaAs">)
   return null;
 }
 
+/** Cor do selo (sempre com a palavra): últimas = atenção; esgotado e acabou = urgente; fora do horário = inativo. */
+function corDaSituacao(p: Pick<ItemDoCardapio, "situacao">): Situacao {
+  if (p.situacao === "ultimas") return "atencao";
+  if (p.situacao === "fora_do_horario") return "inativo";
+  return "urgente";
+}
+
 const ATUALIZAR_CARDAPIO_MS = 30_000;
 const ATUALIZAR_COMANDA_MS = 10_000;
 /** Com clientes pelo QR na mesa, a comanda muda sozinha: olha mais vezes. */
 const ATUALIZAR_COM_CLIENTES_MS = 2_000;
 const PODE_LIBERAR = "O supervisor ou o gerente pode liberar com a senha.";
 
-const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 const itensTexto = (n: number) => (n === 1 ? "1 item" : `${n} itens`);
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
@@ -70,8 +89,20 @@ export function NovoPedido({
   const [busca, setBusca] = useState("");
 
   const [pedidoId, setPedidoId] = useState<number | null>(pedidoInicial);
+  /** O pedido que a tela está mostrando agora (para ignorar a resposta atrasada de um pedido que já não é o da tela). */
+  const pedidoAtual = useRef<number | null>(pedidoInicial);
+  const usarPedido = useCallback((id: number | null) => {
+    pedidoAtual.current = id;
+    setPedidoId(id);
+  }, []);
+  /** A comanda anterior da mesa fechou com a tela aberta e a tela voltou à mesa (aviso até o próximo toque). */
+  const [anteriorFechada, setAnteriorFechada] = useState(false);
   const [comanda, setComanda] = useState<ComandaDoPedido | null>(null);
   const [carregandoComanda, setCarregandoComanda] = useState(pedidoInicial !== null || mesa !== null);
+  /** A primeira leitura da comanda (ou do pedido da mesa) falhou: sem ela, um toque lançaria uma linha repetida. */
+  const [erroDaComanda, setErroDaComanda] = useState("");
+  /** A comanda já chegou uma vez (as releituras que falham depois só avisam: a última comanda lida continua valendo). */
+  const comandaLida = useRef(false);
   const [tipo, setTipo] = useState<"balcao" | "retirada">("balcao");
   const [nome, setNome] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -98,22 +129,34 @@ export function NovoPedido({
   /** A chave do "abrir" é criada uma vez por tela: repetir cai no mesmo pedido. */
   const chaveAbrir = useRef(novaChave("abrir"));
 
+  const telaViva = useRef(true);
+  const carregarCardapio = useCallback(async () => {
+    const r = await chamar<ItemDoCardapio[]>("/api/cardapio");
+    if (!telaViva.current) return;
+    if (r.ok && r.dados) {
+      setCardapio(r.dados);
+      setErroCardapio("");
+    } else setErroCardapio(r.mensagem);
+  }, []);
   useEffect(() => {
-    let vivo = true;
-    const carregar = () =>
-      void chamar<ItemDoCardapio[]>("/api/cardapio").then((r) => {
-        if (!vivo) return;
-        if (r.ok && r.dados) {
-          setCardapio(r.dados);
-          setErroCardapio("");
-        } else setErroCardapio(r.mensagem);
-      });
-    carregar();
-    const relogio = setInterval(carregar, ATUALIZAR_CARDAPIO_MS);
+    telaViva.current = true;
+    void carregarCardapio();
+    const relogio = setInterval(() => void carregarCardapio(), ATUALIZAR_CARDAPIO_MS);
     return () => {
-      vivo = false;
+      telaViva.current = false;
       clearInterval(relogio);
     };
+  }, [carregarCardapio]);
+
+  // Celular: com o total da comanda à vista, o resumo fixo some (o "Enviar" forte é o da comanda).
+  const totalDaComanda = useRef<HTMLDivElement>(null);
+  const [totalAVista, setTotalAVista] = useState(false);
+  useEffect(() => {
+    const alvo = totalDaComanda.current;
+    if (!alvo || typeof IntersectionObserver === "undefined") return;
+    const olho = new IntersectionObserver((e) => setTotalAVista(e.some((x) => x.isIntersecting)), { threshold: 0.35 });
+    olho.observe(alvo);
+    return () => olho.disconnect();
   }, []);
 
   const temClientes = (comanda?.clientes.length ?? 0) > 0;
@@ -134,29 +177,91 @@ export function NovoPedido({
     };
   }, []);
 
-  const recarregar = useCallback(async (id: number) => {
-    const r = await chamar<ComandaDoPedido>(`/api/pedidos/comanda?id=${id}`);
-    if (r.ok && r.dados) setComanda(r.dados);
-    else if (r.status !== 0) setErro(r.mensagem);
-    setCarregandoComanda(false);
-  }, []);
+  /** Na mesa (e não num pedido aberto pela lista): a tela sabe procurar a comanda aberta dela. */
+  const daMesa = mesa !== null && pedidoInicial === null;
 
-  // Mesa: a comanda aberta dela, se houver.
+  /** Mesa: a comanda aberta dela, se houver (com ela, a leitura da comanda continua pelo efeito do pedido). */
+  const buscarDaMesa = useCallback(
+    async (vivo: () => boolean = () => true) => {
+      if (!mesa) return;
+      const r = await chamar<{ pedidoId: number | null }>(`/api/pedidos/mesa?codigo=${encodeURIComponent(mesa.codigo)}`);
+      if (!vivo()) return;
+      if (r.ok && r.dados?.pedidoId) {
+        usarPedido(r.dados.pedidoId);
+        return;
+      }
+      // Sem resposta, não se sabe se a mesa já tem comanda: trava o cardápio até ler de novo.
+      setErroDaComanda(r.ok ? "" : r.mensagem);
+      setCarregandoComanda(false);
+    },
+    [mesa, usarPedido],
+  );
+
+  /**
+   * Procura de novo a comanda aberta da mesa, do zero: o pedido que a tela tinha fechou (ou a leitura falhou). O próximo
+   * item abre outro pedido com uma chave nova (a de antes é do pedido fechado e cairia nele).
+   */
+  const procurarNaMesa = useCallback(
+    (fechou: boolean) => {
+      comandaLida.current = false;
+      chaveAbrir.current = novaChave("abrir");
+      usarPedido(null);
+      setComanda(null);
+      setDepois(new Set());
+      setAgoraMesmo(new Set());
+      // Nada do pedido de antes fica aberto na tela: uma pergunta ("Desistir da comanda?", "Já entregou?"), a liberação sem
+      // saldo, uma gaveta ou um aviso de antes valeria, num toque, para o pedido novo da mesa.
+      setDesistindo(false);
+      setContaPedida(false);
+      setLiberar(null);
+      setEnviado(null);
+      setErro("");
+      setConfirmandoEntrega(null);
+      setConferindo(null);
+      setAlterando(null);
+      setJanela(null);
+      setErroDaComanda("");
+      setAnteriorFechada(fechou);
+      setCarregandoComanda(true);
+      void buscarDaMesa();
+    },
+    [buscarDaMesa, usarPedido],
+  );
+
+  const recarregar = useCallback(
+    async (id: number) => {
+      const r = await chamar<ComandaDoPedido>(`/api/pedidos/comanda?id=${id}`);
+      // Resposta de um pedido que já não é o da tela (a tela voltou à mesa, ou abriu outro): não vale mais.
+      if (id !== pedidoAtual.current) return;
+      // Mesa: o pedido fechou (ou não existe mais para quem só lança): volta a procurar a comanda aberta da mesa.
+      if (daMesa && (r.status === 404 || (r.ok && r.dados?.fechado))) return procurarNaMesa(true);
+      if (r.ok && r.dados) {
+        comandaLida.current = true;
+        setComanda(r.dados);
+        setErroDaComanda("");
+      } else if (!comandaLida.current) setErroDaComanda(r.mensagem);
+      else if (r.status !== 0) setErro(r.mensagem);
+      setCarregandoComanda(false);
+    },
+    [daMesa, procurarNaMesa],
+  );
+
   useEffect(() => {
     if (pedidoInicial !== null || !mesa) return;
     let vivo = true;
-    void chamar<{ pedidoId: number | null }>(`/api/pedidos/mesa?codigo=${encodeURIComponent(mesa.codigo)}`).then((r) => {
-      if (!vivo) return;
-      if (r.ok && r.dados?.pedidoId) setPedidoId(r.dados.pedidoId);
-      else {
-        if (!r.ok) setErro(r.mensagem);
-        setCarregandoComanda(false);
-      }
-    });
+    void buscarDaMesa(() => vivo);
     return () => {
       vivo = false;
     };
-  }, [mesa, pedidoInicial]);
+  }, [mesa, pedidoInicial, buscarDaMesa]);
+
+  /** "Tentar de novo" da comanda que não chegou: na mesa, procura a comanda aberta dela de novo; fora dela, lê o pedido. */
+  function lerComandaDeNovo() {
+    if (daMesa) return procurarNaMesa(false);
+    setErroDaComanda("");
+    setCarregandoComanda(true);
+    if (pedidoId !== null) void recarregar(pedidoId);
+  }
 
   useEffect(() => {
     if (pedidoId === null) return;
@@ -167,8 +272,7 @@ export function NovoPedido({
 
   const produtos = cardapio ?? [];
   const categorias = produtos.map((p) => p.categoria).filter((c, i, l) => l.findIndex((x) => x.id === c.id) === i);
-  const termo = semAcento(busca.trim());
-  const visiveis = produtos.filter((p) => (categoria === "todas" || p.categoria.id === categoria) && (!termo || semAcento(p.nome).includes(termo)));
+  const visiveis = produtos.filter((p) => (categoria === "todas" || p.categoria.id === categoria) && achaNaBusca(busca, p.nome));
 
   const fechado = comanda?.fechado ?? false;
   const aberta = comanda?.rodadas.find((r) => r.estado !== "enviada") ?? null;
@@ -190,6 +294,8 @@ export function NovoPedido({
   useEffect(() => {
     if (!comCaixa) setDepois((d) => (d.size ? new Set() : d));
   }, [comCaixa]);
+  /** Sem a comanda (chegando ou com erro), o cardápio fica travado: o toque não sabe o que já está lançado. */
+  const comandaDesconhecida = carregandoComanda || !!erroDaComanda;
   const titulo = comanda ? tituloDoPedido(comanda) : mesa ? mesa.nome : "Novo pedido";
   const contas = comanda?.contas ?? { itens: 0, servico: 0, total: 0, quantidade: 0 };
   const precisaDoTipo = !mesa && pedidoId === null;
@@ -205,7 +311,7 @@ export function NovoPedido({
       setErro(r.mensagem);
       return null;
     }
-    setPedidoId(r.dados.pedidoId);
+    usarPedido(r.dados.pedidoId);
     return r.dados.pedidoId;
   }
 
@@ -214,6 +320,7 @@ export function NovoPedido({
     setOcupado(true);
     setErro("");
     setEnviado(null);
+    setAnteriorFechada(false);
     try {
       const falha = await acao();
       if (falha) setErro(falha);
@@ -239,7 +346,7 @@ export function NovoPedido({
   }
 
   function tocarProduto(p: ItemDoCardapio) {
-    if (!vendavel(p.situacao) || fechado) return;
+    if (!vendavel(p.situacao) || fechado || comandaDesconhecida) return;
     if (p.escolhas) {
       setErroJanela("");
       setJanela({ produto: p });
@@ -378,83 +485,105 @@ export function NovoPedido({
         <p className="hor-tela__intro">Toque no item para lançar na comanda.</p>
         {filaAgora && (
           <p className="np-fila" data-testid="fila-agora">
-            {filaAgora.areas.map((a) => `${a.area === "cozinha" ? "Cozinha" : "Cafeteria"}: ${a.texto}`).join(". ")}.
+            <Icone nome="relogio" />
+            <span>{filaAgora.areas.map((a) => `${a.area === "cozinha" ? "Cozinha" : "Cafeteria"}: ${a.texto}`).join(". ")}.</span>
           </p>
         )}
-        {erroCardapio && <Aviso tipo="perigo">{erroCardapio}</Aviso>}
-        {!cardapio && !erroCardapio && <p className="np-carregando">Carregando o cardápio…</p>}
-        {cardapio && produtos.length === 0 && (
-          <p className="hor-vazio">Nenhum produto à venda no cardápio. Quem cuida dos cadastros ativa os produtos em Cadastros, Produtos.</p>
+        {erroDaComanda && (
+          <div className="lp-estado" data-testid="comanda-erro">
+            <Aviso tipo="perigo">
+              A comanda não carregou: {erroDaComanda} O cardápio fica travado até ela chegar, para não lançar de novo o que já está nela.
+            </Aviso>
+            <Botao variante="secundario" onClick={lerComandaDeNovo}>
+              Tentar de novo
+            </Botao>
+          </div>
         )}
-        {produtos.length > 0 && (
-          <>
-            <div className="balcao-barra">
-              <div className="balcao-chips" role="group" aria-label="Categorias do cardápio">
-                <button type="button" className="balcao-chip" aria-pressed={categoria === "todas"} onClick={() => setCategoria("todas")}>
-                  Todas <em>{produtos.length}</em>
+        {cardapio && erroCardapio && (
+          <div className="lp-estado" data-testid="releitura-erro">
+            <Aviso tipo="perigo">{erroCardapio}</Aviso>
+            <Botao variante="secundario" onClick={() => void carregarCardapio()}>
+              Tentar de novo
+            </Botao>
+          </div>
+        )}
+        <EstadoDaLista
+          id="cardapio-do-pedido"
+          carregando={!cardapio && !erroCardapio}
+          erro={cardapio ? "" : erroCardapio}
+          textoCarregando="Carregando o cardápio…"
+          aoTentarDeNovo={() => {
+            setErroCardapio("");
+            void carregarCardapio();
+          }}
+          vazio={cardapio && produtos.length === 0 ? "Nenhum produto à venda no cardápio. Quem cuida dos cadastros ativa os produtos em Cadastros, Produtos." : null}
+        >
+          <div className="np-barra">
+            <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar produto" exemplo="Buscar, ex.: café" />
+            <div className="balcao-chips np-categorias" role="group" aria-label="Categorias do cardápio">
+              <button type="button" className="balcao-chip" aria-pressed={categoria === "todas"} onClick={() => setCategoria("todas")}>
+                Todas <em>{produtos.length}</em>
+              </button>
+              {categorias.map((c) => (
+                <button key={c.id} type="button" className="balcao-chip" aria-pressed={categoria === c.id} onClick={() => setCategoria(c.id)}>
+                  {c.nome} <em>{produtos.filter((p) => p.categoria.id === c.id).length}</em>
                 </button>
-                {categorias.map((c) => (
-                  <button key={c.id} type="button" className="balcao-chip" aria-pressed={categoria === c.id} onClick={() => setCategoria(c.id)}>
-                    {c.nome} <em>{produtos.filter((p) => p.categoria.id === c.id).length}</em>
-                  </button>
-                ))}
-              </div>
-              <div className="balcao-acoes">
-                <label className="balcao-busca">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
-                  </svg>
-                  <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar, ex.: café" aria-label="Buscar produto" />
-                </label>
-              </div>
+              ))}
             </div>
-            {visiveis.length === 0 ? (
-              <p className="hor-vazio">Nenhum produto com &quot;{busca.trim()}&quot; nesta categoria.</p>
-            ) : (
-              <div className="np-grade">
-                {visiveis.map((p) => {
-                  const selo = textoDaSituacao(p);
-                  const pode = vendavel(p.situacao) && !fechado;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className="np-prod"
-                      disabled={!pode || ocupado}
-                      data-situacao={p.situacao}
-                      aria-label={
-                        pode
-                          ? `${p.escolhas ? "Escolher" : "Lançar"} ${p.nome}, ${textoDosCentavos(p.precoCentavos)}${selo ? `, ${selo.toLocaleLowerCase("pt-BR")}` : ""}`
-                          : `${p.nome}: ${selo ?? "pedido fechado"}`
-                      }
-                      onClick={() => tocarProduto(p)}
-                    >
-                      {podeVerFoto && p.fotoId ? (
-                        <img className="np-prod__foto" src={`/api/cadastros/produtos/foto/${p.fotoId}`} alt="" loading="lazy" />
-                      ) : (
-                        <span className="np-prod__foto np-prod__inicial" aria-hidden="true">
-                          {p.nome.trim().charAt(0).toLocaleUpperCase("pt-BR")}
-                        </span>
-                      )}
-                      <span className="np-prod__txt">
-                        <b>{p.nome}</b>
-                        {selo && (
-                          <Selo variante={vendavel(p.situacao) ? "alerta" : "perigo"} className="np-prod__selo" data-testid="selo-da-situacao">
-                            {selo}
-                          </Selo>
-                        )}
-                        <span className="np-prod__linha">
-                          <span className="np-prod__preco">{p.escolhas ? `a partir de ${textoDosCentavos(p.precoCentavos)}` : textoDosCentavos(p.precoCentavos)}</span>
-                          {pode && <span className="np-prod__add">{p.escolhas ? "+ escolher" : "+ lançar"}</span>}
-                        </span>
+          </div>
+          {visiveis.length === 0 ? (
+            <div className="hor-vazio lp-estado">
+              <p>Nenhum produto com &quot;{busca.trim()}&quot; nesta categoria.</p>
+              <Botao variante="secundario" onClick={() => setBusca("")}>
+                Limpar a busca
+              </Botao>
+            </div>
+          ) : (
+            // Sem a comanda, os cartões ficam travados (claros) até ela chegar; nenhuma linha entra ou sai em cima da grade, para o
+            // toque não cair noutro produto quando a comanda chega.
+            <div className="np-grade" id="cardapio-do-pedido" aria-busy={carregandoComanda || undefined}>
+              {visiveis.map((p) => {
+                const selo = textoDaSituacao(p);
+                const pode = vendavel(p.situacao) && !fechado;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="np-prod"
+                    disabled={!pode || ocupado || comandaDesconhecida}
+                    data-situacao={p.situacao}
+                    aria-label={
+                      pode
+                        ? `${p.escolhas ? "Escolher" : "Lançar"} ${p.nome}, ${textoDosCentavos(p.precoCentavos)}${selo ? `, ${selo.toLocaleLowerCase("pt-BR")}` : ""}`
+                        : `${p.nome}: ${selo ?? "pedido fechado"}`
+                    }
+                    onClick={() => tocarProduto(p)}
+                  >
+                    {podeVerFoto && p.fotoId ? (
+                      <img className="np-prod__foto" src={`/api/cadastros/produtos/foto/${p.fotoId}`} alt="" loading="lazy" />
+                    ) : (
+                      <span className="np-prod__foto np-prod__inicial" aria-hidden="true">
+                        {p.nome.trim().charAt(0).toLocaleUpperCase("pt-BR")}
                       </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </>
-        )}
+                    )}
+                    <span className="np-prod__txt">
+                      <b>{p.nome}</b>
+                      {selo && (
+                        <SeloDeSituacao situacao={corDaSituacao(p)} className="np-prod__selo" data-testid="selo-da-situacao">
+                          {selo}
+                        </SeloDeSituacao>
+                      )}
+                      <span className="np-prod__linha">
+                        <span className="np-prod__preco">{p.escolhas ? `a partir de ${textoDosCentavos(p.precoCentavos)}` : textoDosCentavos(p.precoCentavos)}</span>
+                        {pode && <span className="np-prod__add">{p.escolhas ? "+ escolher" : "+ lançar"}</span>}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </EstadoDaLista>
       </div>
 
       <aside className="np-comanda" id="comanda" aria-label="Comanda" aria-busy={ocupado}>
@@ -492,6 +621,11 @@ export function NovoPedido({
           <ClientesDaMesa pedidoId={pedidoId} clientes={clientes} itens={naComanda} ocupado={ocupado} aoConferir={setConferindo} aoMudar={() => void recarregar(pedidoId)} />
         )}
         <div className="np-itens" data-testid="comanda-itens">
+          {anteriorFechada && (
+            <p className="np-aviso np-itens__aviso" data-testid="comanda-anterior-fechada">
+              A comanda anterior desta mesa foi fechada. Esta é a mesa agora.
+            </p>
+          )}
           {carregandoComanda && <p className="np-vazio">Carregando a comanda…</p>}
           {enviadas.map((r) => (
             <section key={r.id} className="np-rodada" aria-label={`Enviado às ${hora(r.enviadaEm!)}`}>
@@ -565,7 +699,8 @@ export function NovoPedido({
               ))}
             </section>
           ))}
-          {!carregandoComanda && naComanda.length === 0 && enviadas.length === 0 && <p className="np-vazio">Toque num item do cardápio para lançar.</p>}
+          {erroDaComanda && <p className="np-vazio">A comanda não carregou.</p>}
+          {!carregandoComanda && !erroDaComanda && naComanda.length === 0 && enviadas.length === 0 && <p className="np-vazio">Toque num item do cardápio para lançar.</p>}
           {naComanda.length > 0 && (
             <section className="np-rodada" aria-label="Ainda não enviado">
               {enviadas.length > 0 && <h2 className="np-rodada__titulo">Ainda não enviado</h2>}
@@ -628,7 +763,7 @@ export function NovoPedido({
             </section>
           )}
         </div>
-        <div className="np-total">
+        <div className="np-total" ref={totalDaComanda}>
           <div className="np-total__l">
             <span>Itens</span>
             <span data-testid="comanda-itens-valor">{textoDosCentavos(contas.itens)}</span>
@@ -739,7 +874,7 @@ export function NovoPedido({
         </div>
       </aside>
 
-      <div className="np-resumo">
+      <div className={`np-resumo${totalAVista ? " np-resumo--escondido" : ""}`} aria-hidden={totalAVista || undefined}>
         <a href="#comanda" className="np-resumo__texto">
           <b>
             {titulo}, {itensTexto(contas.quantidade)}

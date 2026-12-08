@@ -8,6 +8,7 @@ import "./janela.css";
 import "./balcao.css";
 import "./menu-da-gestao.css";
 import "./lista-padrao/lista-padrao.css";
+import "./sem-casca.css";
 import { CORES_DO_TEMA_CLARO } from "@erp/interface";
 import { ProvedorDeAjuda } from "./Campo";
 import { minhasPreferencias } from "./preferencias-servidor";

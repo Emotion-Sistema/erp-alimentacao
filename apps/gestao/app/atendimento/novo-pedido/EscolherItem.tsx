@@ -4,13 +4,16 @@
  * Janela de escolher o item antes de lançar (E13): tamanho, opção de cada parte do combo, adicionais
  * (com mínimo e máximo do grupo), quantidade e observação para a cozinha. Também serve para mudar só a
  * observação de um item já na comanda. O preço mostrado é estimativa; o servidor confere e grava o dele.
+ * Gaveta da lista padrão (decisão 0042, parte 12b): à direita no computador, folha de baixo no celular, com o
+ * "Lançar" (o botão forte) no rodapé, sempre à vista.
  */
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Botao, Icone } from "@erp/interface";
 import { precoDaEscolha, type EscolhaNaTela, type ItemDoCardapio } from "@erp/dominio/cardapio";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { AreaDeTexto, Grupo, OpcaoDoGrupo } from "../../Campo";
 import { JanelaModal } from "../../cadastros/JanelaModal";
+import { RodapeDaJanela } from "./RodapeDaJanela";
 
 export type ItemEscolhido = { escolha: EscolhaNaTela; quantidade: number; observacao: string };
 
@@ -39,6 +42,7 @@ export function EscolherItem({
   const [quantidade, setQuantidade] = useState(1);
   const [observacao, setObservacao] = useState(observacaoInicial);
   const [sujo, setSujo] = useState(false);
+  const idDoForm = useId();
 
   const escolha: EscolhaNaTela = {
     ...(x?.tamanhos.length ? { tamanhoId } : {}),
@@ -59,8 +63,32 @@ export function EscolherItem({
   }
 
   return (
-    <JanelaModal titulo={soObservacao ? `Observação: ${produto.nome}` : produto.nome} sujo={sujo} aoMexer={() => setSujo(true)} aoFechar={aoFechar} data-testid="janela-escolher">
+    <JanelaModal
+      titulo={soObservacao ? `Observação: ${produto.nome}` : produto.nome}
+      className="lp-gaveta np-gaveta"
+      sujo={sujo}
+      aoMexer={() => setSujo(true)}
+      aoFechar={aoFechar}
+      data-testid="janela-escolher"
+      tituloVisivel={
+        <>
+          <span className="cad-gaveta__olho">{soObservacao ? "Observação do item" : "Escolher e lançar"}</span>
+          <span className="cad-gaveta__nome">
+            <span className="cad-gaveta__titulo">{produto.nome}</span>
+            {!soObservacao && <span className="cad-gaveta__sub">{x ? `A partir de ${textoDosCentavos(produto.precoCentavos)}` : textoDosCentavos(produto.precoCentavos)}</span>}
+          </span>
+        </>
+      }
+      rodape={
+        <RodapeDaJanela erro={erro} falta={soObservacao ? null : falta}>
+          <Botao type="submit" form={idDoForm} disabled={ocupado || (!soObservacao && !!falta)}>
+            {soObservacao ? "Gravar observação" : `Lançar ${quantidade > 1 ? `${quantidade}x ` : ""}${textoDosCentavos(unitarioCentavos * quantidade)}`}
+          </Botao>
+        </RodapeDaJanela>
+      }
+    >
       <form
+        id={idDoForm}
         className="np-escolher"
         onSubmit={(e) => {
           e.preventDefault();
@@ -174,13 +202,6 @@ export function EscolherItem({
           rows={2}
           onChange={(e) => setObservacao(e.target.value)}
         />
-        {erro && <p className="np-escolher__erro" role="alert">{erro}</p>}
-        {!soObservacao && falta && <p className="np-escolher__falta">{falta}</p>}
-        <div className="cadastros__botoes">
-          <Botao type="submit" disabled={ocupado || (!soObservacao && !!falta)}>
-            {soObservacao ? "Gravar observação" : `Lançar ${quantidade > 1 ? `${quantidade}x ` : ""}${textoDosCentavos(unitarioCentavos * quantidade)}`}
-          </Botao>
-        </div>
       </form>
     </JanelaModal>
   );

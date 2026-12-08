@@ -37,13 +37,16 @@ export function FormularioEntrada() {
       <>
         <p>Para sua segurança, digite o código que aparece no aplicativo autenticador do seu celular.</p>
         <BotaoExemplos />
-        <ConfirmarCodigoDoAplicativo aoConfirmar={() => window.location.assign("/")} />
+        <ConfirmarCodigoDoAplicativo aoConfirmar={() => window.location.assign("/")} semJs="/entrar?sem-js=1" />
       </>
     );
   }
 
+  // POST e um destino próprio: antes de a página carregar (ou sem JavaScript), o Enter mandaria o formulário pelo jeito
+  // padrão do navegador, um GET com o usuário e a SENHA no endereço (que fica no histórico do aparelho). Assim vão no corpo,
+  // e a página só avisa para tentar de novo; quem entra é sempre o `enviar` (a API de sessão, com o limite de tentativas).
   return (
-    <form onSubmit={enviar} noValidate>
+    <form method="post" action="/entrar?sem-js=1" onSubmit={enviar} noValidate>
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       <BotaoExemplos />
       <Campo
