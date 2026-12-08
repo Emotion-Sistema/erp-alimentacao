@@ -1902,3 +1902,51 @@ ficaram como estavam; outra obra cuida deles).
   a menos até a próxima leitura. Raro e passageiro; aceito.
 - **Mensagem de vazio por aba:** só com a aba escolhida e nenhum outro filtro, a tela diz "Nenhum pedido cancelado hoje." (antes,
   "Nenhum pedido com esses filtros. Tire um filtro ou mude a data."). Mudança aceita.
+
+## Segunda conferência (08/12/2026)
+Três revisores conferiram de novo as telas depois das correções da conferência final (retratos nas pastas `a2/`, `b2/` e `c2/`
+da conferência). A correção foi feita na branch `fix/layout-acabamentos-finais`, **só layout e textos**: nenhuma rota, corpo,
+permissão, ação da matriz ou migração mudou.
+
+### O que foi achado e corrigido
+1. **Barra de baixo do atendente no celular (bloqueante).** O botão redondo "Novo pedido" ficava no meio da tela (x ≈ 195 px
+   em 390) e não no vão (194 a 291 px): cobria metade de "Meus pedidos", os rótulos se sobrepunham e o toque na metade direita
+   de "Meus pedidos" abria o Novo pedido. **Origem:** nem a parte 12b nem o PR 274 mexeram na barra; o defeito vem da E15 parte
+   2 (PR 195, 04/12/2026), que pôs o Histórico no aplicativo Atendimento. O atendente passou a ter 3 espaços na barra (Mesas,
+   Meus pedidos e Histórico, sem "Mais"); a barra põe o vão depois da metade arredondada para cima (2 de um lado, 1 do outro), e
+   o botão ficava no meio da tela, que só coincide com o vão quando o número de espaços é par. **Correção** (`BarraDeBaixo.tsx`
+   e `gestao.css`): a barra informa ao CSS quantas colunas há e qual é o vão (`--colunas`, `--vao`), e o botão fica em cima da
+   coluna do vão, com a largura dela. Só a barra com botão grande (o aplicativo Atendimento) muda; a do caixa e a dos outros
+   cargos ficam iguais.
+2. Configurações › Cardápio e site: a leitura que falha mostra o aviso com **"Tentar de novo"** (`ErroDaLeitura`), como as
+   outras seções.
+3. **Título igual ao item do menu de quem vê:** a Produção diz "Produção agora" para quem usa o menu agrupado (o h1 dizia "Visão
+   geral") e continua "Visão geral" para a cozinheira e o auxiliar (`nome-da-tela.ts`, a mesma escolha do topo). No aplicativo
+   Estoque e compras os itens passaram a ter o nome inteiro, igual ao título da tela: **"Estoque da cozinha"** e **"Estoque do
+   salão"** (os curtos "Cozinha" e "Salão" ficam na barra de baixo).
+4. **Menu lateral dos aplicativos de função com o nome inteiro** (regra C12: os nomes compridos quebram em duas linhas, nunca
+   no meio da palavra; o curto é só da barra de baixo e do "Arrumar o menu"). O curto "Insumos" virou **"Ingred."**, abreviação
+   do mesmo nome, nos dois catálogos (o inteiro "Ingredientes" não cabe na coluna da barra de 390 px).
+5. **Tela recusada no celular para quem tem mais de um aplicativo** (ex.: a cozinheira em `/historico`): sem aplicativo aberto
+   não há barra de baixo; a recusa agora diz "As telas do seu cargo estão no início." e tem o botão **"Voltar ao início"**
+   (com um aplicativo só, continua a barra do aplicativo dele, como no A11).
+6. Novo pedido, gaveta de escolher: a ajuda de Tamanho, das partes do combo, dos adicionais e da Observação virou o **"?"**,
+   como nas outras gavetas (`AjudaRecolhida`).
+7. Importar planilha, passo 1: o grupo das opções se chama "Tipo da planilha" (não repete "1. O que vai importar").
+8. Ingredientes › Adicionar › Rápido: uma frase de introdução só (a da aba, com "Para um ingrediente só, use a aba Comum.").
+9. Ficha aberta no celular: o cabeçalho da tabela nunca quebra no meio da palavra; a coluna da quantidade aparece como
+   **"Qtd."** no celular (o nome inteiro fica para o leitor de tela) e a quantidade fica numa linha só ("400 g").
+10. Lista vazia com o próximo passo (Produtos e as outras listas da lista padrão): o botão fica centrado, como o texto.
+11. `conferencia-final.spec.ts`: os casos "escuro" ligam o escuro de verdade, pela preferência da pessoa (`usuario.tema`;
+    `emulateMedia` não liga, decisão 0030), conferem o `data-tema` e voltam ao claro no fim.
+
+### Critério de aceite e evidência
+- Teste de tela novo `acabamentos-finais.spec.ts`: a barra do atendente em Mesas, Novo pedido, Meus pedidos e Histórico (390,
+  claro e escuro): nenhum rótulo sobre outro, o botão grande sem cobrir ícone, rótulo ou item, o botão entre "Meus pedidos" e
+  "Histórico", alvos de 48 px, o toque no meio e nas duas metades de cada item vai para o próprio item, e o clique de verdade no
+  meio de "Meus pedidos" abre Meus pedidos; a barra do caixa sem botão grande e com os itens da mesma largura; os itens 2 a 10
+  acima (o "Tentar de novo" do Cardápio lê de novo uma vez; títulos da Produção e do Estoque para o gerente e para a
+  cozinheira; nenhuma palavra quebrada no menu lateral nem no cabeçalho da ficha; "Voltar ao início"; o "?" na gaveta; o
+  passo 1 sem repetição; uma frase no Rápido; o botão do vazio centrado).
+- Fotos antes e depois (1440 e 390, claro e escuro): `FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-acabamentos.spec.ts` na main e
+  na branch, e a página `scripts/comparar-telas.ts`.

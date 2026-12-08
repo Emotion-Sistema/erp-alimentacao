@@ -213,11 +213,16 @@ vira uma faixa fixa embaixo com o botão.
   endereço do item do menu que fica aceso, ex.: a ficha aberta acende "Fichas técnicas") para a `Casca`. Nunca "Início"
   numa tela que não é o Início.
 - **Tela recusada:** a casca mostra o menu e a barra de baixo do próprio aplicativo da pessoa e o topo "Sem acesso";
-  nunca o menu vazio de um aplicativo que ela não tem.
+  nunca o menu vazio de um aplicativo que ela não tem. Quem tem mais de um aplicativo (sem barra de baixo nessa tela)
+  ganha o botão "Voltar ao início".
 - **Item de aplicativo condicionado:** em `aplicativos.ts`, `exigeUmaDe: [ações]` mostra o item só para quem tem ao
   menos uma delas, além da `acao` do item (ex.: Custos exige uma área do estoque, como o servidor).
-- **Nomes no menu:** o nome comprido quebra em duas linhas (nunca "Consumo dos funcio…"); no "Arrumar o menu" e na barra
-  de baixo do celular vai o `curto` do catálogo.
+- **Nomes no menu:** o nome comprido quebra em duas linhas (nunca "Consumo dos funcio…" nem palavra partida), no menu
+  agrupado e no trilho dos aplicativos de função; no "Arrumar o menu" e na barra de baixo do celular vai o `curto` do
+  catálogo (abreviação do mesmo nome, ex.: "Ingred."). O título da tela (h1) é o nome do item no menu de quem vê
+  (`nome-da-tela.ts` quando os dois catálogos dão nomes diferentes).
+- **Botão grande da barra de baixo** (Novo pedido): fica em cima do vão, pela coluna dele (`--colunas`/`--vao`), com
+  qualquer número de itens; nunca no meio da tela por conta.
 - **Erro de leitura com saída:** toda leitura que falha mostra o aviso e "Tentar de novo" (na lista, `EstadoDaLista`; nas
   seções de Configurações, `ErroDaLeitura` de `configuracoes/contexto.tsx`). Contagem de aba só depois de ler.
 - **Escolhas em pílula** (Aberta, Igual à loja, Ingredientes/Produtos…): pílula de 1 px, a escolhida em marrom suave
