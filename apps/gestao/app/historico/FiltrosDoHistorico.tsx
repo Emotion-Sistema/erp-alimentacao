@@ -1,66 +1,95 @@
 "use client";
 
 /**
- * Filtros do Histórico de pedidos (RC-17): um formulário simples (vai no endereço da página, então dá
- * para guardar ou mandar o link da busca). Os mais usados à vista; o resto em "Mais filtros".
+ * Filtros do Histórico de pedidos (RC-17) na gaveta (decisão 0042, "Telas faltantes"; antes, o formulário no alto da tela): os
+ * campos de digitar de antes (período, número, cliente, mesa, produto, horário e valor), com a ajuda recolhida no "?". Canal,
+ * atendente e cozinha são chips na barra; a situação é a aba. "Filtrar" põe tudo no endereço, como o "Buscar" de antes (dá
+ * para guardar ou mandar o link); o domínio valida de novo e a lista mostra a recusa (ex.: "Data inválida.").
  */
-import Link from "next/link";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { Botao } from "@erp/interface";
-import { BotaoExemplos, Campo, Selecao } from "../Campo";
+import { AjudaRecolhida, BotaoExemplos, Campo } from "../Campo";
+import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { FILTROS_DA_GAVETA, type FiltroDaGaveta } from "./comum";
 
-type Opcao = { valor: string; texto: string };
+type Valores = Record<FiltroDaGaveta, string>;
+
+function BotaoCancelar() {
+  const pedirFechar = usarPedirFechar();
+  return (
+    <Botao variante="secundario" onClick={pedirFechar}>
+      Cancelar
+    </Botao>
+  );
+}
 
 export function FiltrosDoHistorico({
   valores,
-  atendentes,
-  cozinha,
-  canais,
-  situacoes,
+  foco,
+  aoFechar,
+  aoFiltrar,
 }: {
+  /** Os filtros do endereço, como vieram (só os da gaveta são usados). */
   valores: Record<string, string>;
-  atendentes: { id: number; nome: string }[];
-  cozinha: { id: number; nome: string }[];
-  canais: Opcao[];
-  situacoes: Opcao[];
+  /** Por onde a gaveta foi aberta: o chip do período (foco no "De") ou "Mais filtros" (foco no número). */
+  foco: "periodo" | "mais";
+  aoFechar: () => void;
+  aoFiltrar: (campos: Record<FiltroDaGaveta, string | null>) => void;
 }) {
-  const v = (k: string) => valores[k] ?? "";
-  const mais = ["mesa", "horaDe", "horaAte", "produto", "canal", "situacao", "valorDe", "valorAte", "atendente", "cozinha"].some((k) => v(k));
-  const todas = (lista: Opcao[]) => [{ valor: "", texto: "Todas" }, ...lista];
-  const pessoas = (lista: { id: number; nome: string }[]) => [{ valor: "", texto: "Todos" }, ...lista.map((p) => ({ valor: String(p.id), texto: p.nome }))];
+  const [v, setV] = useState<Valores>(() => Object.fromEntries(FILTROS_DA_GAVETA.map((k) => [k, valores[k] ?? ""])) as Valores);
+  const [sujo, setSujo] = useState(false);
+  const id = useId();
+  const idDoForm = `${id}-form`;
+  // A gaveta já pôs o foco no primeiro campo (o "De"); vindo de "Mais filtros", o foco vai para o número.
+  useEffect(() => {
+    if (foco === "mais") document.getElementById(`${id}-numero`)?.focus();
+  }, [foco, id]);
+
+  const campo = (k: FiltroDaGaveta) => ({ id: `${id}-${k}`, name: k, value: v[k], onChange: (e: { target: { value: string } }) => setV((x) => ({ ...x, [k]: e.target.value })) });
+  function enviar(e: FormEvent) {
+    e.preventDefault();
+    aoFiltrar(Object.fromEntries(FILTROS_DA_GAVETA.map((k) => [k, v[k].trim() || null])) as Record<FiltroDaGaveta, string | null>);
+  }
+
   return (
-    <form method="get" action="/historico" className="historico-filtros" aria-label="Filtros da busca">
+    <JanelaModal
+      titulo="Filtros do histórico"
+      className="lp-gaveta"
+      sujo={sujo}
+      aoMexer={() => setSujo(true)}
+      aoFechar={aoFechar}
+      data-testid="gaveta-dos-filtros"
+      rodape={
+        <>
+          <BotaoCancelar />
+          <Botao type="submit" form={idDoForm}>
+            Filtrar
+          </Botao>
+        </>
+      }
+    >
+      <p className="cad-gaveta__intro">Sem data, a busca mostra os pedidos de hoje; com o número do pedido e sem data, procura em todos os dias.</p>
       <BotaoExemplos />
-      <div className="historico-filtros__grade">
-        <Campo rotulo="Número do pedido" name="numero" inputMode="numeric" defaultValue={v("numero")} explicacao="O número que aparece na comanda." exemplo="1234" />
-        <Campo rotulo="Cliente" name="cliente" defaultValue={v("cliente")} maxLength={40} explicacao="Nome do cliente no balcão ou na mesa (pode ser só um pedaço)." exemplo="Ana" />
-        <Campo rotulo="De" name="de" type="date" defaultValue={v("de")} explicacao="Primeiro dia da busca." exemplo="01/12/2026" />
-        <Campo rotulo="Até" name="ate" type="date" defaultValue={v("ate")} explicacao="Último dia da busca." exemplo="04/12/2026" />
-      </div>
-      <details className="historico-filtros__mais" open={mais}>
-        <summary>Mais filtros</summary>
-        <div className="historico-filtros__grade">
-          <Campo rotulo="Mesa" name="mesa" inputMode="numeric" defaultValue={v("mesa")} explicacao="Número da mesa no mapa." exemplo="7" />
-          <Campo rotulo="Aberto a partir das" name="horaDe" type="time" defaultValue={v("horaDe")} explicacao="Hora em que o pedido foi aberto, a partir de." exemplo="12:00" />
-          <Campo rotulo="Aberto até as" name="horaAte" type="time" defaultValue={v("horaAte")} explicacao="Hora em que o pedido foi aberto, até." exemplo="14:30" />
-          <Campo rotulo="Produto" name="produto" defaultValue={v("produto")} maxLength={60} explicacao="Pedidos que tiveram este produto." exemplo="X-Salada" />
-          <Selecao rotulo="Canal" name="canal" defaultValue={v("canal")} opcoes={todas(canais)} explicacao="Mesa, balcão, retirada ou delivery." exemplo="Mesa" />
-          <Selecao rotulo="Situação" name="situacao" defaultValue={v("situacao")} opcoes={todas(situacoes)} explicacao="Aberto, entregue, fechado ou cancelado. Pago chega com o caixa." exemplo="Entregue" />
-          <Campo rotulo="Valor a partir de (R$)" name="valorDe" inputMode="decimal" defaultValue={v("valorDe")} explicacao="Valor do que foi enviado, a partir de." exemplo="50,00" />
-          <Campo rotulo="Valor até (R$)" name="valorAte" inputMode="decimal" defaultValue={v("valorAte")} explicacao="Valor do que foi enviado, até." exemplo="120,00" />
-          {atendentes.length > 0 && (
-            <Selecao rotulo="Atendente" name="atendente" defaultValue={v("atendente")} opcoes={pessoas(atendentes)} explicacao="Quem abriu, lançou ou enviou." exemplo="Maria" />
-          )}
-          {cozinha.length > 0 && (
-            <Selecao rotulo="Cozinha" name="cozinha" defaultValue={v("cozinha")} opcoes={pessoas(cozinha)} explicacao="Quem tocou algum item no tablet." exemplo="Joana" />
-          )}
-        </div>
-      </details>
-      <div className="historico-filtros__botoes">
-        <Link href="/historico" className="casca__link">
-          Limpar
-        </Link>
-        <Botao type="submit">Buscar</Botao>
-      </div>
-    </form>
+      <AjudaRecolhida>
+        <form id={idDoForm} className="hist-form" onSubmit={enviar} noValidate aria-label="Filtros da busca">
+          <div className="hist-form__dupla">
+            <Campo rotulo="De" type="date" {...campo("de")} explicacao="Primeiro dia da busca." exemplo="01/12/2026" />
+            <Campo rotulo="Até" type="date" {...campo("ate")} explicacao="Último dia da busca." exemplo="04/12/2026" />
+          </div>
+          <Campo rotulo="Número do pedido" inputMode="numeric" {...campo("numero")} explicacao="O número que aparece na comanda." exemplo="1234" />
+          <Campo rotulo="Cliente" maxLength={40} {...campo("cliente")} explicacao="Nome do cliente no balcão ou na mesa (pode ser só um pedaço)." exemplo="Ana" />
+          <Campo rotulo="Mesa" inputMode="numeric" {...campo("mesa")} explicacao="Número da mesa no mapa." exemplo="7" />
+          <Campo rotulo="Produto" maxLength={60} {...campo("produto")} explicacao="Pedidos que tiveram este produto." exemplo="X-Salada" />
+          <div className="hist-form__dupla">
+            <Campo rotulo="Aberto a partir das" type="time" {...campo("horaDe")} explicacao="Hora em que o pedido foi aberto, a partir de." exemplo="12:00" />
+            <Campo rotulo="Aberto até as" type="time" {...campo("horaAte")} explicacao="Hora em que o pedido foi aberto, até." exemplo="14:30" />
+          </div>
+          <div className="hist-form__dupla">
+            <Campo rotulo="Valor a partir de (R$)" inputMode="decimal" {...campo("valorDe")} explicacao="Valor do que foi enviado, a partir de." exemplo="50,00" />
+            <Campo rotulo="Valor até (R$)" inputMode="decimal" {...campo("valorAte")} explicacao="Valor do que foi enviado, até." exemplo="120,00" />
+          </div>
+        </form>
+      </AjudaRecolhida>
+    </JanelaModal>
   );
 }
