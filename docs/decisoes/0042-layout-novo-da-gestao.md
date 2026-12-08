@@ -1500,8 +1500,10 @@ O atendente marca Entregue, nunca Pago. O inventário continua com 54 telas.
       para a própria página com `?sem-js=1` (`/entrar?sem-js=1`, `/segundo-fator?sem-js=1`): a senha e o código vão no corpo, a página
       **não confere nada** e só mostra "A página ainda não tinha terminado de carregar... tente de novo". Quem entra continua sendo só a
       API de sessão (`POST /api/sessao` e `/api/sessao/segundo-fator`), com o limite de tentativas; nenhuma rota de API mudou. Os outros
-      campos de senha da gestão (liberar venda, caixa, funcionários) só aparecem depois de o JavaScript carregar e não têm `name`: não
-      vão para o endereço.
+      campos de senha da gestão (liberar venda, caixa, criar funcionário) só aparecem depois de o JavaScript carregar, numa gaveta ou
+      num bloco aberto por um toque, e são enviados pelo próprio JavaScript (`onSubmit` com `preventDefault`): não vão para o endereço.
+      A maioria não tem `name`; o de criar funcionário (`funcionarios/Funcionarios.tsx`) tem `name="senha"` porque o formulário é lido
+      com `FormData`, mas a gaveta dele não existe sem o JavaScript.
 
 ### Peças
 - **Nova:** `apps/gestao/app/sem-casca.css` (carregada no layout raiz): o acabamento de `balcao.css` (botões, campos, cartão,
