@@ -1473,11 +1473,11 @@ chave contra toque duplo). A contagem continua cega e cada cargo vê o mesmo de 
   fotos-layout-estoque.spec.ts` na main e na branch, e a página `scripts/comparar-telas.ts`.
 
 ### Pendências (para o responsável decidir ou para outra obra)
-- **Financeiro em Custos do estoque:** o topo dele ainda diz "Custos da área", que vem do catálogo do aplicativo de função
-  (`packages/dominio/src/aplicativos.ts`, arquivo de outra obra nesta conferência). Trocar o texto lá para "Custos do
-  estoque" fecha o "um nome só" também para o financeiro. Ele abre a tela (`custos.ver`), mas os relatórios respondem "Seu
-  cargo não permite esta ação." (eles conferem a área do estoque, que o financeiro não tem): é a regra de antes, não mudou;
-  agora a tela mostra a mensagem sem "Tentar de novo". Decidir se o financeiro deve ver os custos (regra nova) ou sair do
-  item do menu.
+- **Financeiro em Custos do estoque:** o item do aplicativo de função ainda se chama "Custos da área"
+  (`packages/dominio/src/aplicativos.ts`, arquivo da obra `fix/layout-conferencia`, que tira o item do menu do financeiro
+  até o responsável decidir). Trocar o texto lá para "Custos do estoque" fecha o "um nome só" para quem usa o menu do
+  aplicativo. O financeiro abre a tela (`custos.ver`), mas os relatórios respondem "Seu cargo não permite esta ação." (eles
+  conferem a área do estoque, que o financeiro não tem): é a regra de antes, não mudou; agora a tela mostra a mensagem sem
+  "Tentar de novo". Decidir se o financeiro deve ver os custos (regra nova, no servidor) ou ficar sem o item.
 - **Dar entrada no tablet (1280):** o resumo fica à direita e os campos cabem em duas linhas por item; nomes de área longos
   ("Potes de sorvete (60 Sabores)") aparecem cortados no campo fechado (a lista aberta mostra inteiro).
