@@ -38,7 +38,7 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
   (desconto em folha ou outro) é com o contador; o sistema não decide (RC-13 §3a).
 
 ## Decisão
-1. **Lançamento com origem e versão (migração 0061, `packages/dominio/src/financeiro.ts`).**
+1. **Lançamento com origem e versão (migração 0060, `packages/dominio/src/financeiro.ts`).**
    - `fin_lancamento` (cabeçalho: loja, **origem** `caixa_fechamento` ou `sorveteria_dia`, id da origem, **versão**,
      natureza, evento da outbox, motivo) e `fin_lancamento_linha` (dia de competência, tipo, forma, bandeira, canal,
      quantidade e valor em centavos, com sinal). Tipos: venda, estorno de venda, quitação da conta do funcionário, estorno
@@ -100,7 +100,7 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
 ## Consequências
 - O financeiro passa a ter números que não dependem de digitação e que abrem a origem.
 - A outbox ganha o segundo consumidor (`financeiro`), com a mesma marca de tratado e as mesmas tentativas.
-- Novas tabelas só de inserção; reverter a 0061 guarda tudo em tabelas de arquivo e, reaplicada, o worker lança de novo.
+- Novas tabelas só de inserção; reverter a 0060 guarda tudo em tabelas de arquivo e, reaplicada, o worker lança de novo.
 - A tela Fechamentos do caixa abre o relatório pelo endereço `?sessao=` (sem mudar permissão).
 
 ## Critério de aceite e evidência
@@ -117,4 +117,4 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
   abre a origem com a mesma soma; do fechamento ao relatório; carregando, erro com "Tentar de novo" e vazio; Contas com o
   desligado, a busca, o extrato pelo teclado e o mês passado; 390, 1280 e 1440 no claro e no escuro; sócios e
   administrador veem; gerente, caixa e supervisor recusados na tela e na API (403); o bloco do aviso em Configurações.
-- Migração 0061 aplicada, revertida (tabelas de arquivo) e aplicada de novo.
+- Migração 0060 aplicada, revertida (tabelas de arquivo) e aplicada de novo.
