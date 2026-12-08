@@ -165,35 +165,36 @@ export function TemposDaProducao() {
                   </tbody>
                 </Tabela>
               )}
-              {rel.sugestoes.length > 0 && (
-                <div className="prod-sugestoes" data-testid="sugestoes-de-tempo">
-                  <h3>Tempo de preparo para conferir no cadastro</h3>
-                  <p className="hor-secao__intro">O tempo real (o que a cozinha cumpre em 9 de cada 10 vezes) está bem diferente do cadastrado. A previsão já usa o real; corrija o cadastro em Produtos se fizer sentido.</p>
-                  <Tabela>
-                    <thead>
-                      <tr>
-                        <th scope="col">Produto</th>
-                        <th scope="col">No cadastro</th>
-                        <th scope="col">Real</th>
-                        <th scope="col">Medidas</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rel.sugestoes.map((s) => (
-                        <tr key={s.produtoId}>
-                          <Celula rotulo="Produto">{s.produto}</Celula>
-                          <Celula rotulo="No cadastro">{s.cadastroMin} min</Celula>
-                          <Celula rotulo="Real">{Math.ceil(s.medidoS / 60)} min</Celula>
-                          <Celula rotulo="Medidas">{s.amostras}</Celula>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </Tabela>
-                </div>
-              )}
             </>
           )}
         </EstadoDaLista>
+        {/* As sugestões vêm das medidas do tempo de preparo, não do período: aparecem também sem envio no período. */}
+        {rel && rel.sugestoes.length > 0 && (
+          <div className="prod-sugestoes" data-testid="sugestoes-de-tempo">
+            <h3>Tempo de preparo para conferir no cadastro</h3>
+            <p className="hor-secao__intro">O tempo real (o que a cozinha cumpre em 9 de cada 10 vezes) está bem diferente do cadastrado. A previsão já usa o real; corrija o cadastro em Produtos se fizer sentido.</p>
+            <Tabela>
+              <thead>
+                <tr>
+                  <th scope="col">Produto</th>
+                  <th scope="col">No cadastro</th>
+                  <th scope="col">Real</th>
+                  <th scope="col">Medidas</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rel.sugestoes.map((s) => (
+                  <tr key={s.produtoId}>
+                    <Celula rotulo="Produto">{s.produto}</Celula>
+                    <Celula rotulo="No cadastro">{s.cadastroMin} min</Celula>
+                    <Celula rotulo="Real">{Math.ceil(s.medidoS / 60)} min</Celula>
+                    <Celula rotulo="Medidas">{s.amostras}</Celula>
+                  </tr>
+                ))}
+              </tbody>
+            </Tabela>
+          </div>
+        )}
       </BlocoDoPainel>
     </>
   );
