@@ -5,14 +5,20 @@
  * os itens que chegaram (quantidade na unidade que veio: kg, g, L, ml, un, dz ou uma embalagem do
  * ingrediente), com local, área, validade, lote e, só para quem vê custos, o valor pago. Depois de
  * gravar, oferece anexar a foto da nota. O servidor confere tudo (área, custos, validade).
+ * Layout novo (conferência final, decisão 0042), como a ficha técnica e o início do turno: os blocos à esquerda (a nota
+ * e os itens, cada item uma parte do bloco com uma linha fina entre eles, sem cartão dentro de cartão), os campos na
+ * largura certa com a ajuda no "?", e o resumo fixo à direita com o único botão forte ("Dar entrada em N itens"). O
+ * resumo só repete o que a pessoa escolheu (nenhuma conta). Carregando e erro das listas com "Tentar de novo". A mesma
+ * chamada (POST /api/estoque/entradas), com o mesmo corpo e a mesma chave contra toque duplo.
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao } from "@erp/interface";
 import type { EtiquetaDoLote, Fornecedor, Ingrediente, ValidadeCurta } from "@erp/dominio";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import { chamar } from "../../chamar";
-import { BotaoExemplos, Campo, Selecao } from "../../Campo";
-import { dia, novaChave, unidadesDoItem } from "../comum";
+import { AjudaRecolhida, Campo, Selecao } from "../../Campo";
+import { EstadoDaLista } from "../../lista-padrao";
+import { dia, novaChave, podeTentarDeNovo, unidadesDoItem } from "../comum";
 import type { ContextoDoEstoque } from "../contexto";
 import { NOME_DO_LOCAL, TE } from "../textos";
 import { EscrevaNaEtiqueta } from "../EscrevaNaEtiqueta";
@@ -24,8 +30,11 @@ let proxima = 1;
 const linhaVazia = (): Linha => ({ id: proxima++, ingredienteId: "", quantidade: "", unidade: "", local: "guardado", area: "", validade: "", lote: "", valor: "" });
 
 export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: ContextoDoEstoque; aoGravar: () => void }) {
-  const [fornecedores, setFornecedores] = useState<Fornecedor[]>([]);
+  const [fornecedores, setFornecedores] = useState<Fornecedor[] | null>(null);
   const [ingredientes, setIngredientes] = useState<Ingrediente[] | null>(null);
+  // Sem ingredientes não dá para lançar; sem a lista de fornecedores dá (o fornecedor é opcional): o aviso fica no campo.
+  const [erroDosIngredientes, setErroDosIngredientes] = useState<{ mensagem: string; repetir: boolean } | null>(null);
+  const [erroDosFornecedores, setErroDosFornecedores] = useState<{ mensagem: string; repetir: boolean } | null>(null);
   const [erro, setErro] = useState("");
   const [fornecedorId, setFornecedorId] = useState("");
   const [numero, setNumero] = useState("");
@@ -35,17 +44,26 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
   const [ocupado, setOcupado] = useState(false);
   const [gravada, setGravada] = useState<{ movimentoId: string; repetido: boolean; itens: number; validadeCurta: ValidadeCurta[]; etiquetas: EtiquetaDoLote[] } | null>(null);
   const travado = useRef(false);
-  const minhas = contexto.areas.map((a) => a.valor);
+  // As áreas desta tela (só as da pessoa): a lista de ingredientes é lida uma vez, ao abrir a aba.
+  const minhas = useRef(contexto.areas.map((a) => a.valor));
+
+  const carregarFornecedores = useCallback(async () => {
+    const f = await chamar<Fornecedor[]>("/api/cadastros/fornecedores");
+    if (!f.ok || !f.dados) return setErroDosFornecedores({ mensagem: f.mensagem, repetir: podeTentarDeNovo(f.status) });
+    setFornecedores(f.dados.filter((x) => x.ativo));
+    setErroDosFornecedores(null);
+  }, []);
+  const carregarIngredientes = useCallback(async () => {
+    const i = await chamar<{ ingredientes: Ingrediente[] }>("/api/cadastros/ingredientes");
+    if (!i.ok || !i.dados) return setErroDosIngredientes({ mensagem: i.mensagem, repetir: podeTentarDeNovo(i.status) });
+    setIngredientes(i.dados.ingredientes.filter((x) => x.ativo && minhas.current.includes(x.area)));
+    setErroDosIngredientes(null);
+  }, []);
 
   useEffect(() => {
-    void (async () => {
-      const [f, i] = await Promise.all([chamar<Fornecedor[]>("/api/cadastros/fornecedores"), chamar<{ ingredientes: Ingrediente[] }>("/api/cadastros/ingredientes")]);
-      if (f.ok && f.dados) setFornecedores(f.dados.filter((x) => x.ativo));
-      else setErro(f.mensagem);
-      if (i.ok && i.dados) setIngredientes(i.dados.ingredientes.filter((x) => x.ativo && minhas.includes(x.area)));
-      else setErro(i.mensagem);
-    })();
-  }, []);
+    void carregarFornecedores();
+    void carregarIngredientes();
+  }, [carregarFornecedores, carregarIngredientes]);
 
   const mudar = (id: number, campo: keyof Linha, valor: string) =>
     setLinhas((ls) =>
@@ -107,7 +125,7 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
 
   if (gravada)
     return (
-      <div className="est-contagens">
+      <div className="est-entrada-feita">
         <Aviso tipo="sucesso" data-testid="entrada-gravada">
           {gravada.repetido ? T.repetida : T.gravada(gravada.itens)}
         </Aviso>
@@ -131,97 +149,186 @@ export function EntradaDeMercadoria({ contexto, aoGravar }: { contexto: Contexto
       </div>
     );
 
+  // Sem a lista de ingredientes não dá para lançar: carregando ou erro com "Tentar de novo". A de fornecedores só
+  // segura o formulário enquanto carrega; se falhar, dá para lançar sem fornecedor (o aviso fica no campo).
+  if (!ingredientes || (!fornecedores && !erroDosFornecedores))
+    return (
+      <EstadoDaLista
+        carregando={!erroDosIngredientes}
+        erro={erroDosIngredientes?.mensagem ?? ""}
+        vazio={null}
+        textoCarregando={T.carregando}
+        aoTentarDeNovo={
+          erroDosIngredientes?.repetir
+            ? () => {
+                setErroDosIngredientes(null);
+                void carregarIngredientes();
+              }
+            : undefined
+        }
+      >
+        {null}
+      </EstadoDaLista>
+    );
+
   const unidadesDe = (l: Linha) => {
-    const ing = ingredientes?.find((x) => String(x.id) === l.ingredienteId);
+    const ing = ingredientes.find((x) => String(x.id) === l.ingredienteId);
     return ing ? unidadesDoItem(ing.unidadeBase, ing.conversoes.filter((c) => c.ativo).map((c) => c.nome)) : [];
   };
+  const fornecedor = (fornecedores ?? []).find((f) => String(f.id) === fornecedorId);
 
   return (
     <form
-      className="est-contagens"
+      className="est-entrada"
       data-testid="form-entrada"
       onSubmit={(e) => {
         e.preventDefault();
         void gravar();
       }}
     >
-      <BotaoExemplos />
-      <section className="hor-secao" aria-labelledby="est-nota">
-        <h2 id="est-nota">{T.nota}</h2>
-        <Selecao
-          rotulo={T.fornecedor}
-          explicacao={T.fornecedorAjuda}
-          exemplo={T.fornecedorExemplo}
-          value={fornecedorId}
-          onChange={(e) => setFornecedorId(e.target.value)}
-          opcoes={[{ valor: "", texto: T.semFornecedor }, ...fornecedores.map((f) => ({ valor: String(f.id), texto: f.nome }))]}
-        />
-        <div className="est-form__linha">
-          <Campo rotulo={T.numero} explicacao={T.numeroAjuda} exemplo={T.numeroExemplo} value={numero} maxLength={60} onChange={(e) => setNumero(e.target.value)} />
-          <Campo rotulo={T.data} explicacao={T.dataAjuda} exemplo={T.dataExemplo} type="date" value={data} onChange={(e) => setData(e.target.value)} />
-        </div>
-      </section>
-      <section className="hor-secao" aria-labelledby="est-itens-da-nota">
-        <h2 id="est-itens-da-nota">{T.itens}</h2>
-        {!ingredientes && !erro && <p>{TE.carregando}</p>}
-        <ol className="est-lista">
-          {linhas.map((l, k) => (
-            <li key={l.id} className="est-linha est-entrada" data-testid={`linha-da-entrada-${k + 1}`}>
-              <fieldset className="est-entrada__campos">
-                <legend>{T.itemN(k + 1)}</legend>
+      <div className="est-entrada__blocos">
+        <AjudaRecolhida>
+          <section className="hor-secao est-entrada__bloco" aria-labelledby="est-nota">
+            <h2 id="est-nota">{T.nota}</h2>
+            <div className="est-entrada__linha">
+              <div className="est-entrada__campo est-entrada__campo--largo">
                 <Selecao
-                  rotulo={T.item}
-                  explicacao={T.itemAjuda}
-                  exemplo={T.itemExemplo}
-                  value={l.ingredienteId}
-                  onChange={(e) => mudar(l.id, "ingredienteId", e.target.value)}
-                  opcoes={[{ valor: "", texto: T.escolhaItem }, ...(ingredientes ?? []).map((i) => ({ valor: String(i.id), texto: i.nome }))]}
+                  rotulo={T.fornecedor}
+                  explicacao={T.fornecedorAjuda}
+                  exemplo={T.fornecedorExemplo}
+                  value={fornecedorId}
+                  onChange={(e) => setFornecedorId(e.target.value)}
+                  opcoes={[{ valor: "", texto: T.semFornecedor }, ...(fornecedores ?? []).map((f) => ({ valor: String(f.id), texto: f.nome }))]}
                 />
-                <div className="est-form__linha">
-                  <Campo rotulo={TE.form.quantidade} explicacao={TE.form.quantidadeAjuda} exemplo={TE.form.quantidadeExemplo} inputMode="decimal" value={l.quantidade} onChange={(e) => mudar(l.id, "quantidade", e.target.value)} />
-                  <Selecao rotulo={TE.form.unidade} explicacao={TE.form.unidadeAjuda} exemplo={TE.form.unidadeExemplo} value={l.unidade} onChange={(e) => mudar(l.id, "unidade", e.target.value)} opcoes={unidadesDe(l).length ? unidadesDe(l) : [{ valor: "", texto: "-" }]} />
-                </div>
-                <div className="est-form__linha">
-                  <Selecao
-                    rotulo={TE.form.local}
-                    explicacao={TE.form.localAjuda}
-                    exemplo={TE.form.localExemplo}
-                    value={l.local}
-                    onChange={(e) => mudar(l.id, "local", e.target.value)}
-                    opcoes={Object.entries(NOME_DO_LOCAL).map(([valor, texto]) => ({ valor, texto }))}
-                  />
-                  <Selecao rotulo={TE.form.area} explicacao={TE.form.areaAjuda} exemplo={TE.form.areaExemplo} value={l.area} onChange={(e) => mudar(l.id, "area", e.target.value)} opcoes={[{ valor: "", texto: "Área do cadastro" }, ...contexto.areas]} />
-                </div>
-                <div className="est-form__linha">
-                  <Campo rotulo={TE.form.validade} explicacao="Último dia em que pode ser usado. Vazia: sem validade." exemplo={TE.form.validadeExemplo} type="date" value={l.validade} onChange={(e) => mudar(l.id, "validade", e.target.value)} />
-                  <Campo rotulo={TE.form.codigoLote} explicacao={TE.form.codigoLoteAjuda} exemplo={TE.form.codigoLoteExemplo} value={l.lote} maxLength={60} onChange={(e) => mudar(l.id, "lote", e.target.value)} />
-                </div>
-                {contexto.podeVerCusto && <Campo rotulo={T.valor} explicacao={T.valorAjuda} exemplo={T.valorExemplo} inputMode="decimal" value={l.valor} maxLength={20} onChange={(e) => mudar(l.id, "valor", e.target.value)} />}
-              </fieldset>
-              {linhas.length > 1 && (
-                <Botao variante="secundario" onClick={() => setLinhas((ls) => ls.filter((x) => x.id !== l.id))}>
-                  {T.tirarItem(k + 1)}
-                </Botao>
-              )}
-            </li>
-          ))}
-        </ol>
-        <div className="hor-secao__botoes">
-          <Botao variante="secundario" onClick={() => setLinhas((ls) => [...ls, linhaVazia()])}>
-            {T.adicionarItem}
-          </Botao>
-        </div>
-      </section>
-      {erro && (
-        <Aviso tipo="perigo" data-testid="erro-da-entrada">
-          {erro}
-        </Aviso>
-      )}
-      <div className="hor-secao__botoes">
-        <Botao type="submit" disabled={ocupado} aria-busy={ocupado}>
+                {erroDosFornecedores && (
+                  <div className="lp-estado est-entrada__aviso" data-testid="erro-dos-fornecedores">
+                    <Aviso tipo="atencao">{T.semListaDeFornecedores(erroDosFornecedores.mensagem)}</Aviso>
+                    {erroDosFornecedores.repetir && (
+                      <Botao
+                        variante="secundario"
+                        onClick={() => {
+                          setErroDosFornecedores(null);
+                          void carregarFornecedores();
+                        }}
+                      >
+                        Tentar de novo
+                      </Botao>
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="est-entrada__campo est-entrada__campo--numero">
+                <Campo rotulo={T.numero} explicacao={T.numeroAjuda} exemplo={T.numeroExemplo} value={numero} maxLength={60} onChange={(e) => setNumero(e.target.value)} />
+              </div>
+              <div className="est-entrada__campo est-entrada__campo--data">
+                <Campo rotulo={T.data} explicacao={T.dataAjuda} exemplo={T.dataExemplo} type="date" value={data} onChange={(e) => setData(e.target.value)} />
+              </div>
+            </div>
+          </section>
+          <section className="hor-secao est-entrada__bloco" aria-labelledby="est-itens-da-nota">
+            <h2 id="est-itens-da-nota">{T.itens}</h2>
+            <ol className="est-entrada__itens">
+              {linhas.map((l, k) => (
+                <li key={l.id} className="est-entrada__item" data-testid={`linha-da-entrada-${k + 1}`}>
+                  <fieldset className="est-entrada__campos">
+                    <legend className="ajuda__so-leitor">{T.itemN(k + 1)}</legend>
+                    <div className="est-entrada__cabeca-do-item">
+                      <span className="est-entrada__titulo-do-item" aria-hidden="true">
+                        {T.itemN(k + 1)}
+                      </span>
+                      {linhas.length > 1 && (
+                        <Botao variante="secundario" className="est-entrada__tirar" onClick={() => setLinhas((ls) => ls.filter((x) => x.id !== l.id))}>
+                          {T.tirarItem(k + 1)}
+                        </Botao>
+                      )}
+                    </div>
+                    <div className="est-entrada__linha">
+                      <div className="est-entrada__campo est-entrada__campo--largo">
+                        <Selecao
+                          rotulo={T.item}
+                          explicacao={T.itemAjuda}
+                          exemplo={T.itemExemplo}
+                          value={l.ingredienteId}
+                          onChange={(e) => mudar(l.id, "ingredienteId", e.target.value)}
+                          opcoes={[{ valor: "", texto: T.escolhaItem }, ...ingredientes.map((i) => ({ valor: String(i.id), texto: i.nome }))]}
+                        />
+                      </div>
+                      <div className="est-entrada__campo est-entrada__campo--curto">
+                        <Campo rotulo={TE.form.quantidade} explicacao={TE.form.quantidadeAjuda} exemplo={TE.form.quantidadeExemplo} inputMode="decimal" value={l.quantidade} onChange={(e) => mudar(l.id, "quantidade", e.target.value)} />
+                      </div>
+                      <div className="est-entrada__campo est-entrada__campo--unidade">
+                        <Selecao rotulo={TE.form.unidade} explicacao={TE.form.unidadeAjuda} exemplo={TE.form.unidadeExemplo} value={l.unidade} onChange={(e) => mudar(l.id, "unidade", e.target.value)} opcoes={unidadesDe(l).length ? unidadesDe(l) : [{ valor: "", texto: "-" }]} />
+                      </div>
+                      {contexto.podeVerCusto && (
+                        <div className="est-entrada__campo est-entrada__campo--valor">
+                          <Campo rotulo={T.valor} explicacao={T.valorAjuda} exemplo={T.valorExemplo} inputMode="decimal" value={l.valor} maxLength={20} onChange={(e) => mudar(l.id, "valor", e.target.value)} />
+                        </div>
+                      )}
+                    </div>
+                    <div className="est-entrada__linha">
+                      <div className="est-entrada__campo est-entrada__campo--local">
+                        <Selecao
+                          rotulo={TE.form.local}
+                          explicacao={TE.form.localAjuda}
+                          exemplo={TE.form.localExemplo}
+                          value={l.local}
+                          onChange={(e) => mudar(l.id, "local", e.target.value)}
+                          opcoes={Object.entries(NOME_DO_LOCAL).map(([valor, texto]) => ({ valor, texto }))}
+                        />
+                      </div>
+                      <div className="est-entrada__campo est-entrada__campo--area">
+                        <Selecao rotulo={TE.form.area} explicacao={TE.form.areaAjuda} exemplo={TE.form.areaExemplo} value={l.area} onChange={(e) => mudar(l.id, "area", e.target.value)} opcoes={[{ valor: "", texto: "Área do cadastro" }, ...contexto.areas]} />
+                      </div>
+                      <div className="est-entrada__campo est-entrada__campo--data">
+                        <Campo rotulo={TE.form.validade} explicacao="Último dia em que pode ser usado. Vazia: sem validade." exemplo={TE.form.validadeExemplo} type="date" value={l.validade} onChange={(e) => mudar(l.id, "validade", e.target.value)} />
+                      </div>
+                      <div className="est-entrada__campo est-entrada__campo--lote">
+                        <Campo rotulo={TE.form.codigoLote} explicacao={TE.form.codigoLoteAjuda} exemplo={TE.form.codigoLoteExemplo} value={l.lote} maxLength={60} onChange={(e) => mudar(l.id, "lote", e.target.value)} />
+                      </div>
+                    </div>
+                  </fieldset>
+                </li>
+              ))}
+            </ol>
+            <div className="hor-secao__botoes">
+              <Botao variante="secundario" onClick={() => setLinhas((ls) => [...ls, linhaVazia()])}>
+                {T.adicionarItem}
+              </Botao>
+            </div>
+          </section>
+        </AjudaRecolhida>
+      </div>
+      {/* Resumo fixo com o botão forte (como a ficha técnica e o início do turno): só o que a pessoa escolheu. */}
+      <aside className="est-entrada__lado" aria-labelledby="est-entrada-resumo" data-testid="resumo-da-entrada">
+        <h2 id="est-entrada-resumo" className="est-entrada__lado-titulo">
+          {T.resumo}
+        </h2>
+        <dl className="est-entrada__resumo">
+          <div>
+            <dt>{T.resumoFornecedor}</dt>
+            <dd>{fornecedor?.nome ?? T.semFornecedor}</dd>
+          </div>
+          <div>
+            <dt>{T.resumoNota}</dt>
+            <dd>
+              {numero.trim() ? T.numeroDaNota(numero.trim()) : T.semNumero}
+              {data ? `, ${dia(data)}` : ""}
+            </dd>
+          </div>
+          <div>
+            <dt>{T.resumoItens}</dt>
+            <dd>{T.itensNaNota(linhas.length)}</dd>
+          </div>
+        </dl>
+        {erro && (
+          <Aviso tipo="perigo" data-testid="erro-da-entrada">
+            {erro}
+          </Aviso>
+        )}
+        <Botao type="submit" disabled={ocupado} aria-busy={ocupado} className="est-entrada__botao">
           {ocupado ? TE.form.gravando : T.gravar(linhas.length)}
         </Botao>
-      </div>
+      </aside>
     </form>
   );
 }

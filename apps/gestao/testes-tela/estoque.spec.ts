@@ -135,6 +135,9 @@ test("o supervisor da cafeteria confirma o que veio da cozinha", async ({ page }
   await expect(cartao.locator(".est-numero", { hasText: "A receber" })).toContainText("100 g");
   await linha.getByRole("button", { name: `Confirmar ${TOMATE}` }).click();
   const form = linha.getByTestId("form-confirmar-recebimento");
+  // Um laranja só (conferência final do layout novo): o botão que abriu o formulário fica claro; o forte é o do formulário.
+  await expect(page.locator(".erp-botao--primario:visible")).toHaveCount(1);
+  await expect(form.getByRole("button", { name: "Confirmar o recebimento" })).toHaveClass(/erp-botao--primario/);
   // A sugestão de quem mandou vem escolhida; quem recebe decide.
   await expect(form.getByLabel("Onde fica")).toHaveValue("em_uso");
   await form.getByLabel("Onde fica").selectOption("guardado");

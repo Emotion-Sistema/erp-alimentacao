@@ -84,6 +84,14 @@ export function novaChave(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+/**
+ * "Tentar de novo" só quando ler de novo pode dar certo: sem conexão, demora, limite de pedidos ou falha do servidor.
+ * Recusa por permissão (403) ou pedido errado (400, 404) não muda lendo de novo: a tela mostra só a mensagem.
+ */
+export function podeTentarDeNovo(status: number): boolean {
+  return status === 0 || status === 408 || status === 429 || status >= 500;
+}
+
 /** ?a=1&b=sim (vazios saem). */
 export function consulta(filtro: Record<string, string | number | boolean | null | undefined>): string {
   const p = new URLSearchParams();

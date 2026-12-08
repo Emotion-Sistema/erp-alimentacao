@@ -649,10 +649,11 @@ test.describe("telas do estoque (gerente)", () => {
   test("custos: relatórios (período e área)", async ({ page }) => {
     await page.goto("/estoque/custos");
     await expect(page.getByTestId("relatorio-valor")).toBeVisible();
-    // Modelo Painel (decisão 0042, parte 10): as datas ficam na janela do período personalizado.
+    // Modelo Painel (decisão 0042, parte 10): as datas ficam na janela do período personalizado. A área virou pílulas
+    // na conferência final do layout novo (não é mais campo): sobram as duas datas.
     await page.locator('.pn-periodo[data-periodo="personalizado"]').click();
     await expect(page.getByTestId("janela-personalizado").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
-    await conferirAjuda(page, "custos (relatórios)", 3);
+    await conferirAjuda(page, "custos (relatórios)", 2);
     await semEstouroDeLargura(page);
   });
 
