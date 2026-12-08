@@ -203,7 +203,12 @@ test.describe("Histórico de pedidos na lista padrão", () => {
     await expect(page.getByTestId(`historico-${p}`)).toHaveAttribute("data-aberta", "true");
     await expect(page.getByTestId("titulo-da-tela")).toHaveText("Histórico de pedidos");
     await expect(page.locator('.menu-g a[aria-current="page"]').first()).toHaveText("Histórico de pedidos");
-    // Esc fecha, o endereço volta e o foco volta ao nome.
+    // Esc fecha, o endereço volta e o foco volta ao nome; fechar e abrir de novo o mesmo pedido não lê a página de novo.
+    let leituras = 0;
+    const contar = (r: { url: () => string; headers: () => Record<string, string> }) => {
+      if (new URL(r.url()).pathname === "/historico" && !r.headers()["next-router-prefetch"]) leituras++;
+    };
+    page.on("request", contar);
     await page.keyboard.press("Escape");
     await expect(gaveta).toHaveCount(0);
     await expect(page).not.toHaveURL(/pedido=/);
@@ -211,7 +216,11 @@ test.describe("Histórico de pedidos na lista padrão", () => {
     // Pelo teclado: Enter no nome abre de novo.
     await page.keyboard.press("Enter");
     await expect(gaveta.getByTestId("linha-do-tempo")).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`pedido=${p}`));
     await page.keyboard.press("Escape");
+    await expect(gaveta).toHaveCount(0);
+    expect(leituras).toBe(0);
+    page.off("request", contar);
 
     // O endereço antigo do pedido (a busca geral usa) abre a lista com a gaveta: topo "Histórico de pedidos", não "Início".
     await page.goto(`/historico/${p}`);
@@ -249,7 +258,7 @@ test.describe("Histórico de pedidos na lista padrão", () => {
     await expect(gaveta.getByTestId("linha-do-tempo")).toHaveCount(0);
   });
 
-  test("carregando ao trocar de aba, e a falha ao ler com 'Tentar de novo' (lista e gaveta)", async ({ page }) => {
+  test("carregando ao trocar de aba, e a falha ao ler com 'Tentar de novo'", async ({ page }) => {
     const [p] = pedidos([`Falha ${MARCA}`]);
     await entrar(page, "gerente");
     await page.goto("/historico");
@@ -265,30 +274,25 @@ test.describe("Histórico de pedidos na lista padrão", () => {
     await expect(page).toHaveURL(/situacao=aberto/);
     await page.unroute(daLista);
 
-    // O banco recusa a leitura (só neste teste: tira e devolve a leitura do fim dos pedidos): erro com "Tentar de novo".
-    sql(`REVOKE SELECT ON pedido_fim FROM erp`);
+    // O banco recusa a leitura: só neste teste, a unidade fica com um fuso que o PostgreSQL não conhece (a consulta da busca
+    // usa o fuso e falha). É um dado, não permissão nem esquema: vale com qualquer papel, inclusive superusuário, e volta no
+    // fim. A gaveta do pedido não usa o fuso na consulta: o estado de falha dela está em historico-leitura.teste.ts.
+    const unidadeId = unidade();
+    const fuso = consultar(`SELECT fuso_horario FROM unidade WHERE id = ${unidadeId}`);
+    sql(`UPDATE unidade SET fuso_horario = 'Fuso/Que-Nao-Existe' WHERE id = ${unidadeId}`);
     try {
-      await page.goto("/historico");
+      await page.goto(`/historico?pedido=${p}`);
       await expect(page.getByTestId("lista-erro")).toContainText("Não deu para ler os pedidos agora.");
+      // A gaveta continua de pé (a hora cai no fuso de São Paulo em vez de quebrar a tela).
+      await expect(page.getByTestId("gaveta-do-pedido").getByTestId("linha-do-tempo")).toContainText(`Pedido ${p} aberto`);
+      await page.keyboard.press("Escape");
       await expect(page.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
     } finally {
-      sql(`GRANT SELECT ON pedido_fim TO erp`);
+      sql(`UPDATE unidade SET fuso_horario = '${fuso}' WHERE id = ${unidadeId}`);
     }
     await page.getByRole("button", { name: "Tentar de novo" }).click();
     await expect(page.locator("#lista-do-historico")).toBeVisible();
     await expect(page.getByTestId("lista-erro")).toHaveCount(0);
-
-    // A gaveta do pedido também: "Tentar de novo" lê de novo.
-    const gaveta = page.getByTestId("gaveta-do-pedido");
-    sql(`REVOKE SELECT ON pedido_fim FROM erp`);
-    try {
-      await page.goto(`/historico?pedido=${p}`);
-      await expect(gaveta.getByTestId("pedido-erro")).toContainText("Não deu para abrir o pedido agora.");
-    } finally {
-      sql(`GRANT SELECT ON pedido_fim TO erp`);
-    }
-    await gaveta.getByRole("button", { name: "Tentar de novo" }).click();
-    await expect(gaveta.getByTestId("linha-do-tempo")).toContainText(`Pedido ${p} aberto`);
   });
 
   test("mais de 200 pedidos: as páginas vêm do servidor, 50 por vez, e as abas ficam sem número (só a aberta, se couber)", async ({ page }) => {
@@ -317,9 +321,24 @@ test.describe("Histórico de pedidos na lista padrão", () => {
     // "Muitos X 1", "Muitos X 10..19", "Muitos X 100..199" = 1 + 10 + 100 = 111 pedidos.
     await expect(aba(page, "Todos").locator(".lp-contagem")).toHaveText("111");
     await expect(paginas).toContainText("1–50 de 111 pedidos");
+    // A página vai no endereço sem pedir a página de novo ao servidor; "voltar" e recarregar caem na mesma página.
+    // (O pré-carregamento do link do menu, `next-router-prefetch`, não é leitura da página.)
+    const leituras: string[] = [];
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname === "/historico" && !r.headers()["next-router-prefetch"]) leituras.push(r.url());
+    });
     await paginas.getByRole("button", { name: "Próxima página" }).click();
     await expect(paginas).toContainText("51–100 de 111 pedidos");
+    await expect(page).toHaveURL(/pagina=1/);
     await expect(page.locator("#lista-do-historico tbody tr")).toHaveCount(50);
+    await paginas.getByRole("button", { name: "Próxima página" }).click();
+    await expect(paginas).toContainText("101–111 de 111 pedidos");
+    expect(leituras).toEqual([]);
+    await page.goBack();
+    await expect(paginas).toContainText("51–100 de 111 pedidos");
+    await page.reload();
+    await expect(paginas).toContainText("51–100 de 111 pedidos");
+    await expect(page).toHaveURL(/pagina=1/);
   });
 
   test("celular: chips e abas no alto, cartões, a gaveta como folha de baixo e sem rolagem de lado", async ({ browser }) => {
@@ -367,6 +386,19 @@ test.describe("Histórico de pedidos na lista padrão", () => {
     await supervisor.goto(`/historico/${entrega}`);
     await expect(supervisor.getByTestId("gaveta-do-pedido")).toContainText("Pedido não encontrado.");
     await expect(supervisor.getByTestId("linha-do-tempo")).toHaveCount(0);
+    // Pelo número também não acha (nem em todos os dias), e as contagens dele não contam o delivery.
+    await supervisor.goto(`/historico?numero=${entrega}`);
+    await expect(supervisor.getByTestId("lista-vazia")).toHaveText("Nenhum pedido com esses filtros. Tire um filtro ou mude a data.");
+    await expect(aba(supervisor, "Todos").locator(".lp-contagem")).toHaveText("0");
+    const [sSalao] = pedidos([`Sup${MARCA} salão`]);
+    pedidos([`Sup${MARCA} entrega`], "delivery");
+    await gerente.goto(`/historico?cliente=Sup${MARCA}`);
+    await expect(aba(gerente, "Todos").locator(".lp-contagem")).toHaveText("2");
+    await expect(aba(gerente, "Abertos").locator(".lp-contagem")).toHaveText("2");
+    await supervisor.goto(`/historico?cliente=Sup${MARCA}`);
+    await expect(aba(supervisor, "Todos").locator(".lp-contagem")).toHaveText("1");
+    await expect(aba(supervisor, "Abertos").locator(".lp-contagem")).toHaveText("1");
+    await expect(supervisor.getByTestId(`historico-${sSalao}`)).toBeVisible();
 
     const cozinheira = await (await browser.newContext()).newPage();
     await entrar(cozinheira, "cozinheira");
@@ -383,34 +415,53 @@ test.describe("Histórico de pedidos na lista padrão", () => {
 test.describe("Autorizações em cartões com ação", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("cartões sem bolinha, abas com o número, um laranja só no que vence primeiro, recusar e aprovar com os mesmos corpos", async ({ page, browser }) => {
+  test("cartões sem bolinha, abas com os números certos, um laranja só no que vence primeiro, a trava de 1 s e os mesmos corpos", async ({ page, browser }) => {
+    await entrar(page, "gerente");
+    await page.goto("/autorizacoes");
+    await expect(page.locator("#lista-de-autorizacoes").or(page.getByTestId("lista-vazia"))).toBeVisible();
+    const antes = { esperando: await numeroDaAba(page, "Esperando"), respondidos: await numeroDaAba(page, "Respondidos"), todos: await numeroDaAba(page, "Todos") };
+
     const [primeiro, segundo, terceiro] = await pedirAutorizacoes(browser, [
       { operacao: "sangria", valorCentavos: 1234 },
       { operacao: "suprimento", valorCentavos: 567 },
       { operacao: "sangria", valorCentavos: 890 },
     ]);
-    await entrar(page, "gerente");
-    await page.goto("/autorizacoes");
+    // Um quarto pedido, criado depois dos três mas que vence antes deles (o caixa não escolhe o prazo; só no teste, direto no
+    // banco, como a rota grava): a ordem é a de vencer, não a de chegar.
+    const vencePrimeiro = Number(
+      consultar(`INSERT INTO caixa_autorizacao_pedido (unidade_id, sessao_id, pedido_por, operacao, contexto, resumo, chave, expira_em)
+        SELECT s.unidade_id, s.id, s.operador_id, 'sangria', '{"operacao": "sangria", "valorCentavos": 777}'::jsonb, 'Sangria de R$ 7,77',
+          'tf-vence-${MARCA}-${Date.now()}', clock_timestamp() + interval '4 minutes'
+        FROM caixa_sessao s WHERE s.fechada_em IS NULL AND s.operador_id = (SELECT id FROM usuario WHERE login = 'caixa') RETURNING id`),
+    );
+    expect(vencePrimeiro).toBeGreaterThan(terceiro!);
+    await page.reload();
     const lista = page.locator("#lista-de-autorizacoes");
-    await expect(page.getByTestId(`autorizacao-${terceiro}`)).toBeVisible();
+    await expect(page.getByTestId(`autorizacao-${vencePrimeiro}`)).toBeVisible();
     await expect(aba(page, "Esperando")).toHaveAttribute("aria-selected", "true");
     // Sem as bolinhas de antes (não depende do horarios.css).
     expect(await lista.evaluate((ul) => getComputedStyle(ul).listStyleType)).toBe("none");
-    expect(await numeroDaAba(page, "Todos")).toBe((await numeroDaAba(page, "Esperando")) + (await numeroDaAba(page, "Respondidos")));
-    // Um laranja só: o "Aprovar" do primeiro cartão, o que vence primeiro (o mais antigo esperando).
+    // Os números: os 4 novos esperam; nada mudou nos respondidos.
+    await expect(aba(page, "Esperando").locator(".lp-contagem")).toHaveText(String(antes.esperando + 4));
+    await expect(aba(page, "Respondidos").locator(".lp-contagem")).toHaveText(String(antes.respondidos));
+    await expect(aba(page, "Todos").locator(".lp-contagem")).toHaveText(String(antes.todos + 4));
+    // Ordem de vencer: o criado por último vem antes dos três.
+    const ordem = await lista.locator(':scope > li[data-situacao="esperando"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
+    const posicao = (id: number) => ordem.indexOf(`autorizacao-${id}`);
+    expect(posicao(vencePrimeiro)).toBeGreaterThanOrEqual(0);
+    expect(posicao(vencePrimeiro)).toBeLessThan(posicao(primeiro!));
+    expect(posicao(primeiro!)).toBeLessThan(posicao(segundo!));
+    expect(posicao(segundo!)).toBeLessThan(posicao(terceiro!));
+    // Um laranja só: o "Aprovar" do primeiro cartão (o que vence primeiro).
     await expect(fortes(page)).toHaveCount(1);
     await expect(lista.locator(":scope > li").first().locator(".erp-botao--primario")).toHaveText("Aprovar");
-    const ordem = await lista.locator(':scope > li[data-situacao="esperando"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
-    expect(ordem.indexOf(`autorizacao-${primeiro}`)).toBeLessThan(ordem.indexOf(`autorizacao-${segundo}`));
-    expect(ordem.indexOf(`autorizacao-${segundo}`)).toBeLessThan(ordem.indexOf(`autorizacao-${terceiro}`));
     const cartao = page.getByTestId(`autorizacao-${segundo}`);
     await expect(cartao).toContainText("Suprimento de R$ 5,67");
     await expect(cartao).toContainText("Teste caixa no");
     await expect(cartao).toContainText("Vence às");
     await expect(cartao).toContainText("Esperando você");
 
-    // Recusar: a mesma rota e o mesmo corpo de antes; o pedido passa para Respondidos.
-    const esperando = await numeroDaAba(page, "Esperando");
+    // Recusar: a mesma rota e o mesmo corpo de antes; o pedido passa para Respondidos e os números acompanham.
     const [pedido] = await Promise.all([
       page.waitForRequest((r) => r.url().endsWith("/api/caixa/autorizacoes/responder") && r.method() === "POST"),
       cartao.getByRole("button", { name: /^Recusar/ }).click(),
@@ -418,19 +469,27 @@ test.describe("Autorizações em cartões com ação", () => {
     expect(pedido.postDataJSON()).toEqual({ id: segundo, aprovado: false });
     await expect(page.getByTestId("tela-de-autorizacoes").getByRole("status")).toHaveText(/^Recusado: Suprimento de R\$ 5,67 \(Teste caixa\)\.$/);
     await expect(page.getByTestId(`autorizacao-${segundo}`)).toHaveCount(0);
-    await expect(aba(page, "Esperando").locator(".lp-contagem")).toHaveText(String(esperando - 1));
+    await expect(aba(page, "Esperando").locator(".lp-contagem")).toHaveText(String(antes.esperando + 3));
+    await expect(aba(page, "Respondidos").locator(".lp-contagem")).toHaveText(String(antes.respondidos + 1));
+    await expect(aba(page, "Todos").locator(".lp-contagem")).toHaveText(String(antes.todos + 4));
+    await expect(fortes(page)).toBeEnabled();
 
-    // Aprovar o do laranja (o primeiro): mesmo corpo de antes.
-    const forte = fortes(page);
+    // Aprovar o do laranja (o primeiro): mesmo corpo de antes. O de baixo sobe para o lugar dele com os botões travados por
+    // 1 segundo (o toque rápido que ia no de cima não aprova o que subiu); depois destrava.
     const idDoForte = Number((await lista.locator(":scope > li").first().getAttribute("data-testid"))!.replace("autorizacao-", ""));
     const [aprovar] = await Promise.all([
       page.waitForRequest((r) => r.url().endsWith("/api/caixa/autorizacoes/responder") && r.method() === "POST"),
-      forte.click(),
+      fortes(page).click(),
     ]);
     expect(aprovar.postDataJSON()).toEqual({ id: idDoForte, aprovado: true });
-    await expect(page.getByTestId("tela-de-autorizacoes").getByRole("status")).toContainText("Aprovado:");
+    await expect(page.getByTestId(`autorizacao-${idDoForte}`)).toHaveCount(0);
+    const subiu = lista.locator(":scope > li").first();
+    await expect(subiu.getByRole("button", { name: /^Aprovar/ })).toBeDisabled();
+    await expect(subiu.getByRole("button", { name: /^Recusar/ })).toBeDisabled();
+    await expect(subiu.getByRole("button", { name: /^Aprovar/ })).toBeEnabled({ timeout: 3000 });
     // Ainda um laranja só (agora no seguinte).
     await expect(fortes(page)).toHaveCount(1);
+    await expect(page.getByTestId("tela-de-autorizacoes").getByRole("status")).toContainText("Aprovado:");
 
     // Respondidos: quem respondeu, a situação com a palavra e nenhum botão.
     await aba(page, "Respondidos").click();
