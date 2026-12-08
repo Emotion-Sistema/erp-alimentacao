@@ -598,7 +598,8 @@ continuam como estavam. Nenhuma migração.
    Sem saldo, sempre com a palavra), próxima validade e, só com `custos.ver`, valor e custo médio. A linha abre a **gaveta**
    do item (a mesma de antes, agora `lp-gaveta`: à direita no computador, de baixo no celular). No celular, cartões.
 10. Contagem cega, "Dinheiro em risco", "A receber", Contagem e Dar entrada ficaram como estavam. Preferências (visão,
-    colunas, ordem) no aparelho, por pessoa e por tela.
+    colunas, ordem) no aparelho, por pessoa e por tela. **Na conferência final, as abas Contagem e Dar entrada também
+    passaram para o layout novo** (seção "Conferência final — Estoque", no fim desta decisão).
 
 ### Compras do estoque (aba Entradas)
 11. **Lista padrão:** visões **Todas** e **Custo estimado** (o antigo "Só as com custo estimado", pedido ao servidor), busca
@@ -1402,3 +1403,81 @@ celular, com os mesmos itens.
   exporta as mesmas senhas fictícias (`ERP_SENHA_SITE` e `ERP_SENHA_SITE_ORCAMENTO`). Um jeito fixo (ex.: no `CLAUDE.md` ou no
   próprio `papel-do-site.ts`) fica para decidir. Não é desta parte, mas apareceu aqui.
 
+## Conferência final — Estoque (08/12/2026)
+A conferência final do layout novo (grupo B) achou problemas nas telas do Estoque. A promessa ao responsável é que **toda
+aba** fica no layout novo: as abas **Contagem** e **Dar entrada**, que a parte 6 (item 10) tinha deixado "como estavam",
+também passaram para o layout novo. **Só layout e estados.** Nenhuma regra de estoque, de contagem ou de entrada, rota de
+API, corpo, ação da matriz, permissão ou migração mudou: as mesmas chamadas, com os mesmos corpos (a entrada com a mesma
+chave contra toque duplo). A contagem continua cega e cada cargo vê o mesmo de antes (valor e custo só com `custos.ver`).
+
+### O que mudou em cada tela (hipóteses reversíveis)
+1. **Estoque da cozinha e do salão** (`/estoque`, `/estoque/salao`): carregando com o **esqueleto** e erro com **"Tentar de
+   novo"** (`EstadoDaLista`, a peça da lista padrão), no lugar da palavra "Carregando..." e do aviso sem saída. Se uma recarga
+   falha com a lista já na tela (depois de um lançamento), o erro aparece em cima e o resto continua (nada do que foi
+   digitado se perde). **Vazio com o próximo passo:** "Cadastre os ingredientes da área e depois dê entrada no que chegou",
+   com o botão **"Abrir Ingredientes"** só para quem cadastra (`cadastros.gerenciar`, a ação de criar ingrediente; a tela de
+   Ingredientes confere de novo); quem não cadastra (cozinheira, supervisor) lê "Peça ao gerente para cadastrar os
+   ingredientes da área". No bloco **A receber**, os botões "Confirmar X" e "Recusar X" ficam claros também com o formulário
+   aberto (antes viravam laranja ao lado do "Confirmar o recebimento": dois laranjas).
+2. **Aba Contagem — um laranja só:** na cozinha (uma área), o **"Contar hoje"**; com itens marcados, o **"Começar a contar N
+   itens"** (e o "Contar hoje" fica claro); no salão (três áreas, nenhuma é a principal) os três "Contar hoje" ficam claros até
+   marcar um item. Na **tela de contar**, o forte é o **"Fechar e acertar o estoque"** (o "Gravar" de cada linha ficou claro)
+   e, cancelando, o forte é o da confirmação (vermelho). Contagem rápida e Inventário lado a lado no computador; os campos na
+   largura certa, com a ajuda no "?"; os **itens para contar em pílulas de borda fina** (1 px; marcado, o fundo marrom suave):
+   a aba **não usa mais a peça `hor-escolha` da tela de horários** (o estilo agora é do estoque, `est-escolha`). As contagens
+   viraram linhas no mesmo bloco (linha fina entre elas, sem cartão dentro de cartão), com carregando e erro com "Tentar de
+   novo" e o vazio "Nenhuma contagem ainda. Comece pela contagem rápida do dia.". Sem item na área ou na busca, a frase no
+   lugar das pílulas. A escolha dos itens volta ao começo depois de abrir uma contagem, como antes. Na tela de contar, o nome
+   da linha saiu da letra grande (15 px) e os campos ficaram na largura certa.
+3. **Aba Dar entrada** (no Estoque e nas Compras, o mesmo componente), no molde da ficha técnica e do início do turno: os
+   blocos à esquerda (**Nota da compra** e **Itens que chegaram**) e o **resumo fixo à direita** ("Para dar entrada":
+   fornecedor, nota e quantos itens, só o que a pessoa escolheu, **nenhuma conta**) com o **único botão forte** ("Dar entrada
+   em N itens") e o erro do servidor junto dele. Cada item é uma parte do bloco, com uma linha fina entre eles (**sem cartão
+   dentro de cartão**) e "Tirar o item N" claro no alto do item. **Campos na largura certa**, em duas linhas por item
+   (ingrediente, quantidade, unidade e valor pago; onde está, área, validade e código do lote), com a ajuda no "?". Até 1024
+   px o resumo desce para depois dos blocos; no celular, campos dois a dois e o botão na largura toda. Carregando e erro das
+   listas de fornecedores e de ingredientes com "Tentar de novo" (sem elas não dá para lançar). Depois de gravar, o mesmo de
+   antes (aviso, etiquetas, foto da nota e "Dar entrada em outra compra").
+4. **Custos do estoque** (`/estoque/custos`): **um nome só**, o do menu: "Custos do estoque" no título e nas gavetas (antes
+   "Custos da área"). A **Área virou pílulas** do painel, como o período (antes um campo com "Ver exemplo" solto à direita).
+   **Carregando** com o esqueleto nos números e em cada bloco; trocar de período ou de área volta tudo ao carregando (nada do
+   período anterior fica com o nome do novo) e só vale a resposta do último pedido. **Erro de cada bloco com "Tentar de
+   novo"**, menos quando o servidor recusa por permissão (403) ou o pedido é inválido (400, 404): ler de novo não muda nada,
+   e a tela mostra só a mensagem (`podeTentarDeNovo`). Número que não chegou não aparece (antes ficava "Perdas —"). O
+   **detalhe** ganhou a frase quando a parte está vazia ("Nenhuma perda no período." em Por motivo e em Por item; "Nada
+   faltou/sobrou nas contagens do período."; "Nada no estoque agora.").
+
+### O que mudou de lugar (nenhum comportamento saiu)
+- Dar entrada: "Dar entrada em N itens" e o erro do servidor foram para o resumo à direita (no celular, depois dos itens); o
+  valor pago foi para a primeira linha do item; "Tirar o item N" subiu para o alto do item; "Mostrar todos os exemplos" saiu
+  (a ajuda de cada campo ficou no "?").
+- Contagem: o Inventário subiu para o lado da Contagem rápida; "Mostrar todos os exemplos" saiu da escolha dos itens (a ajuda
+  ficou no "?"; a tela de contar continua com a ajuda à vista).
+- Custos: a área passou do campo de escolher para as pílulas; o aviso "Carregando o período..." virou o esqueleto.
+
+### Critério de aceite e evidência
+- Teste de tela novo `estoque-conferencia.spec.ts`: Estoque da cozinha com o esqueleto, o erro e o "Tentar de novo" (e o
+  salão também), o vazio com o próximo passo (o gerente com "Abrir Ingredientes"; a cozinheira com a quem pedir, sem o
+  botão); Contagem com um laranja só (cozinha: "Contar hoje"; marcado: "Começar a contar"; tela de contar: "Fechar e acertar
+  o estoque"; cancelando: nenhum laranja; salão: nenhum até marcar), as pílulas com 1 px e sem `hor-escolha`, os campos na
+  largura certa, a contagem continua cega, e a lista com erro e "Tentar de novo"; Dar entrada com o erro das listas e
+  "Tentar de novo", um laranja só no resumo à direita, os itens sem fundo nem sombra e com a linha fina, as larguras dos
+  campos, gravar com o resumo (fornecedor, nota e itens) e "Dar entrada em outra compra" como o único forte, a aba das
+  Compras e o celular (resumo depois dos itens, sem rolagem para o lado); Custos com um nome só (topo e título), nenhum
+  laranja, a área em pílulas (a leitura vai com a área), o detalhe de um período sem perda com a frase nas duas partes, o
+  esqueleto nos números e nos blocos (sem outro cartão dentro do bloco), o erro de um bloco com "Tentar de novo", a recusa
+  por permissão sem "Tentar de novo" e o celular.
+- Ajustados: `estoque.spec.ts` (A receber: um laranja só com o formulário aberto) e `ajuda-nos-campos.spec.ts` (Custos: a
+  área virou pílulas; sobram as duas datas do período personalizado).
+- Fotos antes e depois (1440, 1280 e 390; claro e escuro; os estados no claro): `FOTOS_LAYOUT=<pasta> pnpm teste:tela
+  fotos-layout-estoque.spec.ts` na main e na branch, e a página `scripts/comparar-telas.ts`.
+
+### Pendências (para o responsável decidir ou para outra obra)
+- **Financeiro em Custos do estoque:** o topo dele ainda diz "Custos da área", que vem do catálogo do aplicativo de função
+  (`packages/dominio/src/aplicativos.ts`, arquivo de outra obra nesta conferência). Trocar o texto lá para "Custos do
+  estoque" fecha o "um nome só" também para o financeiro. Ele abre a tela (`custos.ver`), mas os relatórios respondem "Seu
+  cargo não permite esta ação." (eles conferem a área do estoque, que o financeiro não tem): é a regra de antes, não mudou;
+  agora a tela mostra a mensagem sem "Tentar de novo". Decidir se o financeiro deve ver os custos (regra nova) ou sair do
+  item do menu.
+- **Dar entrada no tablet (1280):** o resumo fica à direita e os campos cabem em duas linhas por item; nomes de área longos
+  ("Potes de sorvete (60 Sabores)") aparecem cortados no campo fechado (a lista aberta mostra inteiro).
