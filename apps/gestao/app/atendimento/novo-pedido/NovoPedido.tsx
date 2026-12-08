@@ -15,6 +15,11 @@
  * situação com a palavra, gavetas (à direita; no celular, folha de baixo) para escolher, alterar e conferir, e no celular
  * o resumo fixo some quando o total da comanda está à vista (um botão forte por vez).
  *
+ * Comanda que ainda não chegou (falha intermitente do CI de 06/12/2026): enquanto a comanda da mesa (ou do pedido aberto
+ * pela lista) não chega, o cardápio fica travado. Antes, um toque nesse meio tempo não achava a linha que já estava na
+ * comanda e lançava outra linha do mesmo produto, em vez de somar (o servidor reaproveita o pedido aberto da mesa). Se a
+ * primeira leitura falha, o cardápio continua travado, com o erro e "Tentar de novo": sem a comanda, não se lança no escuro.
+ *
  * Disponibilidade (E12, decisão 0033): cada cartão mostra o selo da situação. Esgotado, acabou e fora
  * do horário ficam visíveis mas não lançam. O cardápio se atualiza a cada 30 s; a comanda, a cada 10 s
  * (outra pessoa pode lançar na mesma mesa).
@@ -83,6 +88,10 @@ export function NovoPedido({
   const [pedidoId, setPedidoId] = useState<number | null>(pedidoInicial);
   const [comanda, setComanda] = useState<ComandaDoPedido | null>(null);
   const [carregandoComanda, setCarregandoComanda] = useState(pedidoInicial !== null || mesa !== null);
+  /** A primeira leitura da comanda (ou do pedido da mesa) falhou: sem ela, um toque lançaria uma linha repetida. */
+  const [erroDaComanda, setErroDaComanda] = useState("");
+  /** A comanda já chegou uma vez (as releituras que falham depois só avisam: a última comanda lida continua valendo). */
+  const comandaLida = useRef(false);
   const [tipo, setTipo] = useState<"balcao" | "retirada">("balcao");
   const [nome, setNome] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -159,27 +168,47 @@ export function NovoPedido({
 
   const recarregar = useCallback(async (id: number) => {
     const r = await chamar<ComandaDoPedido>(`/api/pedidos/comanda?id=${id}`);
-    if (r.ok && r.dados) setComanda(r.dados);
+    if (r.ok && r.dados) {
+      comandaLida.current = true;
+      setComanda(r.dados);
+      setErroDaComanda("");
+    } else if (!comandaLida.current) setErroDaComanda(r.mensagem);
     else if (r.status !== 0) setErro(r.mensagem);
     setCarregandoComanda(false);
   }, []);
 
-  // Mesa: a comanda aberta dela, se houver.
+  /** Mesa: a comanda aberta dela, se houver (com ela, a leitura da comanda continua pelo efeito do pedido). */
+  const buscarDaMesa = useCallback(
+    async (vivo: () => boolean = () => true) => {
+      if (!mesa) return;
+      const r = await chamar<{ pedidoId: number | null }>(`/api/pedidos/mesa?codigo=${encodeURIComponent(mesa.codigo)}`);
+      if (!vivo()) return;
+      if (r.ok && r.dados?.pedidoId) {
+        setPedidoId(r.dados.pedidoId);
+        return;
+      }
+      // Sem resposta, não se sabe se a mesa já tem comanda: trava o cardápio até ler de novo.
+      setErroDaComanda(r.ok ? "" : r.mensagem);
+      setCarregandoComanda(false);
+    },
+    [mesa],
+  );
   useEffect(() => {
     if (pedidoInicial !== null || !mesa) return;
     let vivo = true;
-    void chamar<{ pedidoId: number | null }>(`/api/pedidos/mesa?codigo=${encodeURIComponent(mesa.codigo)}`).then((r) => {
-      if (!vivo) return;
-      if (r.ok && r.dados?.pedidoId) setPedidoId(r.dados.pedidoId);
-      else {
-        if (!r.ok) setErro(r.mensagem);
-        setCarregandoComanda(false);
-      }
-    });
+    void buscarDaMesa(() => vivo);
     return () => {
       vivo = false;
     };
-  }, [mesa, pedidoInicial]);
+  }, [mesa, pedidoInicial, buscarDaMesa]);
+
+  /** "Tentar de novo" da comanda que não chegou: lê o pedido (ou procura o da mesa) outra vez. */
+  function lerComandaDeNovo() {
+    setErroDaComanda("");
+    setCarregandoComanda(true);
+    if (pedidoId !== null) void recarregar(pedidoId);
+    else void buscarDaMesa();
+  }
 
   useEffect(() => {
     if (pedidoId === null) return;
@@ -212,6 +241,8 @@ export function NovoPedido({
   useEffect(() => {
     if (!comCaixa) setDepois((d) => (d.size ? new Set() : d));
   }, [comCaixa]);
+  /** Sem a comanda (chegando ou com erro), o cardápio fica travado: o toque não sabe o que já está lançado. */
+  const comandaDesconhecida = carregandoComanda || !!erroDaComanda;
   const titulo = comanda ? tituloDoPedido(comanda) : mesa ? mesa.nome : "Novo pedido";
   const contas = comanda?.contas ?? { itens: 0, servico: 0, total: 0, quantidade: 0 };
   const precisaDoTipo = !mesa && pedidoId === null;
@@ -261,7 +292,7 @@ export function NovoPedido({
   }
 
   function tocarProduto(p: ItemDoCardapio) {
-    if (!vendavel(p.situacao) || fechado) return;
+    if (!vendavel(p.situacao) || fechado || comandaDesconhecida) return;
     if (p.escolhas) {
       setErroJanela("");
       setJanela({ produto: p });
@@ -404,6 +435,16 @@ export function NovoPedido({
             <span>{filaAgora.areas.map((a) => `${a.area === "cozinha" ? "Cozinha" : "Cafeteria"}: ${a.texto}`).join(". ")}.</span>
           </p>
         )}
+        {erroDaComanda && (
+          <div className="lp-estado" data-testid="comanda-erro">
+            <Aviso tipo="perigo">
+              A comanda não carregou: {erroDaComanda} O cardápio fica travado até ela chegar, para não lançar de novo o que já está nela.
+            </Aviso>
+            <Botao variante="secundario" onClick={lerComandaDeNovo}>
+              Tentar de novo
+            </Botao>
+          </div>
+        )}
         {cardapio && erroCardapio && (
           <div className="lp-estado" data-testid="releitura-erro">
             <Aviso tipo="perigo">{erroCardapio}</Aviso>
@@ -444,7 +485,9 @@ export function NovoPedido({
               </Botao>
             </div>
           ) : (
-            <div className="np-grade" id="cardapio-do-pedido">
+            // Sem a comanda, os cartões ficam travados (claros) até ela chegar; nenhuma linha entra ou sai em cima da grade, para o
+            // toque não cair noutro produto quando a comanda chega.
+            <div className="np-grade" id="cardapio-do-pedido" aria-busy={carregandoComanda || undefined}>
               {visiveis.map((p) => {
                 const selo = textoDaSituacao(p);
                 const pode = vendavel(p.situacao) && !fechado;
@@ -453,7 +496,7 @@ export function NovoPedido({
                     key={p.id}
                     type="button"
                     className="np-prod"
-                    disabled={!pode || ocupado}
+                    disabled={!pode || ocupado || comandaDesconhecida}
                     data-situacao={p.situacao}
                     aria-label={
                       pode
@@ -597,7 +640,8 @@ export function NovoPedido({
               ))}
             </section>
           ))}
-          {!carregandoComanda && naComanda.length === 0 && enviadas.length === 0 && <p className="np-vazio">Toque num item do cardápio para lançar.</p>}
+          {erroDaComanda && <p className="np-vazio">A comanda não carregou.</p>}
+          {!carregandoComanda && !erroDaComanda && naComanda.length === 0 && enviadas.length === 0 && <p className="np-vazio">Toque num item do cardápio para lançar.</p>}
           {naComanda.length > 0 && (
             <section className="np-rodada" aria-label="Ainda não enviado">
               {enviadas.length > 0 && <h2 className="np-rodada__titulo">Ainda não enviado</h2>}

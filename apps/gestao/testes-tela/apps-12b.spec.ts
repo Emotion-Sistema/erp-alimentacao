@@ -209,6 +209,72 @@ test("Novo pedido: erro do cardápio com Tentar de novo, busca sem acento e a ga
   await expect(page.getByTestId("item-na-comanda").filter({ hasText: "X-Salada" })).toContainText("Obs.: sem cebola");
 });
 
+/**
+ * Falha intermitente do CI (06/12/2026, `abas-prototipo.spec.ts`, "alvos de 44 px": 3 linhas em vez de 2). Causa: tocar num
+ * produto enquanto a comanda da mesa ainda carregava. A tela não sabia que o produto já estava na comanda e lançava uma linha
+ * nova em vez de somar na que existia (o servidor reaproveita o pedido aberto da mesa). Na loja: o atendente abre a mesa e toca
+ * rápido. Agora o cardápio fica travado até a comanda chegar e, se ela não chegar, mostra o erro com "Tentar de novo".
+ */
+test("Novo pedido: com a comanda da mesa ainda carregando, tocar no produto não lança linha repetida; erro na leitura trava com Tentar de novo", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await entrar(page, "atendente");
+  const pao = page.getByRole("button", { name: /^Lançar Pão de queijo,/ });
+  const linhasDoPao = () =>
+    consultar(`SELECT count(*) || ':' || coalesce(sum(i.quantidade), 0) FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id JOIN produto pr ON pr.id = i.produto_id
+      WHERE r.pedido_id = ${mesaAberta("m9") || 0} AND pr.nome = 'Pão de queijo' AND i.removido_em IS NULL`);
+  await page.goto("/atendimento/novo-pedido?mesa=9");
+  await expect(page.getByText("Carregando a comanda…")).toHaveCount(0);
+  await pao.click();
+  await expect(page.getByTestId("item-na-comanda")).toHaveCount(1);
+  expect(linhasDoPao()).toBe("1:1");
+
+  // A comanda demora a chegar: o toque logo ao abrir a mesa espera por ela e soma na mesma linha.
+  const comanda = (u: URL) => u.pathname === "/api/pedidos/comanda";
+  await page.route(comanda, async (r) => {
+    await new Promise((ok) => setTimeout(ok, 1_500));
+    await r.continue();
+  });
+  await page.goto("/atendimento/novo-pedido?mesa=9");
+  await expect(page.getByText("Carregando a comanda…")).toBeVisible();
+  await expect(pao).toBeDisabled();
+  await pao.click();
+  await expect(page.getByLabel("Quantidade de Pão de queijo")).toHaveText("2");
+  await expect(page.getByTestId("item-na-comanda")).toHaveCount(1);
+  expect(linhasDoPao()).toBe("1:2");
+  await page.unroute(comanda);
+
+  // A leitura da comanda falha: o cardápio fica travado, com o erro e "Tentar de novo" (não lança no escuro).
+  let falhar = true;
+  await page.route(comanda, (r) => (falhar ? r.fulfill({ status: 500, json: { erro: "interno", mensagem: "Falha de teste." } }) : r.continue()));
+  await page.goto("/atendimento/novo-pedido?mesa=9");
+  const erro = page.getByTestId("comanda-erro");
+  await expect(erro).toContainText("Falha de teste.");
+  await expect(pao).toBeDisabled();
+  falhar = false;
+  await erro.getByRole("button", { name: "Tentar de novo" }).click();
+  await expect(erro).toHaveCount(0);
+  await expect(pao).toBeEnabled();
+  await pao.click();
+  await expect(page.getByLabel("Quantidade de Pão de queijo")).toHaveText("3");
+  expect(linhasDoPao()).toBe("1:3");
+  await page.unroute(comanda);
+
+  // A busca do pedido da mesa falha (sem saber se a mesa já tem comanda): também trava, e "Tentar de novo" acha a comanda.
+  falhar = true;
+  const daMesa = (u: URL) => u.pathname === "/api/pedidos/mesa";
+  await page.route(daMesa, (r) => (falhar ? r.fulfill({ status: 500, json: { erro: "interno", mensagem: "Falha de teste." } }) : r.continue()));
+  await page.goto("/atendimento/novo-pedido?mesa=9");
+  await expect(erro).toContainText("Falha de teste.");
+  await expect(pao).toBeDisabled();
+  falhar = false;
+  await erro.getByRole("button", { name: "Tentar de novo" }).click();
+  await expect(page.getByLabel("Quantidade de Pão de queijo")).toHaveText("3");
+  await expect(pao).toBeEnabled();
+  await pao.click();
+  await expect(page.getByLabel("Quantidade de Pão de queijo")).toHaveText("4");
+  expect(linhasDoPao()).toBe("1:4");
+});
+
 test("Produção no modelo painel: blocos, período, erro com Tentar de novo; e as permissões (403 na API)", async ({ page, browser }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await entrar(page, "cozinheira");
