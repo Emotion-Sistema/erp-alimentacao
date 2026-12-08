@@ -6,24 +6,39 @@
  * o produto acaba de verdade, mesmo que o sistema mostre saldo: ele sai de todos os canais e quem cuida
  * da área recebe o aviso para contar. "Voltou" devolve a decisão ao estoque. O servidor confere quem
  * pode (só a cozinheira) em cada toque. A lista se atualiza sozinha a cada 30 segundos.
+ * Lista padrão dentro de um bloco do painel (decisão 0042, parte 12b): visões Todos e Com aviso com a contagem, busca
+ * sem acento, situação com a palavra, carregando e erro com "Tentar de novo"; no celular, cartões.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Aviso, Botao, Selo } from "@erp/interface";
+import { Aviso, Botao, SeloDeSituacao, type Situacao } from "@erp/interface";
 import type { LinhaDoPainelDeVenda } from "@erp/dominio";
 import { chamar } from "../chamar";
 import { formatarDataHora } from "../formatar";
+import {
+  AbasDeVisoes,
+  achaNaBusca,
+  BarraDaLista,
+  BuscaDaLista,
+  CartaoQueAbre,
+  CartoesDaLista,
+  EstadoDaLista,
+  NomeQueAbre,
+  TabelaPadrao,
+  usarCelular,
+  type ColunaDaLista,
+} from "../lista-padrao";
+import { BlocoDoPainel } from "../painel/Painel";
 
 const ATUALIZAR_A_CADA_MS = 30_000;
+const ID_DA_LISTA = "lista-a-venda";
 
-const SITUACAO: Record<LinhaDoPainelDeVenda["situacao"], { texto: string; variante: "sucesso" | "alerta" | "perigo" | "neutro" }> = {
-  disponivel: { texto: "À venda", variante: "sucesso" },
-  ultimas: { texto: "Últimas unidades", variante: "alerta" },
-  esgotado: { texto: "Esgotado no estoque", variante: "perigo" },
-  acabou: { texto: "Acabou", variante: "perigo" },
-  fora_do_horario: { texto: "Fora do horário", variante: "neutro" },
+const SITUACAO: Record<LinhaDoPainelDeVenda["situacao"], { texto: string; situacao: Situacao }> = {
+  disponivel: { texto: "À venda", situacao: "ok" },
+  ultimas: { texto: "Últimas unidades", situacao: "atencao" },
+  esgotado: { texto: "Esgotado no estoque", situacao: "urgente" },
+  acabou: { texto: "Acabou", situacao: "urgente" },
+  fora_do_horario: { texto: "Fora do horário", situacao: "inativo" },
 };
-
-const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 
 export function OQueEstaAVenda({ podeMarcar }: { podeMarcar: boolean }) {
   const [lista, setLista] = useState<LinhaDoPainelDeVenda[] | null>(null);
@@ -32,6 +47,7 @@ export function OQueEstaAVenda({ podeMarcar }: { podeMarcar: boolean }) {
   const [busca, setBusca] = useState("");
   const [so, setSo] = useState<"todos" | "fora">("todos");
   const [ocupado, setOcupado] = useState<number | null>(null);
+  const celular = usarCelular();
 
   const carregar = useCallback(async () => {
     const r = await chamar<LinhaDoPainelDeVenda[]>("/api/producao/venda");
@@ -57,87 +73,116 @@ export function OQueEstaAVenda({ podeMarcar }: { podeMarcar: boolean }) {
     await carregar();
   }
 
-  const termo = semAcento(busca.trim());
   const todos = lista ?? [];
-  const fora = todos.filter((l) => l.situacao !== "disponivel");
-  const visiveis = (so === "fora" ? fora : todos).filter((l) => !termo || semAcento(l.nome).includes(termo));
+  const achados = todos.filter((l) => achaNaBusca(busca, l.nome, l.categoria));
+  const fora = (l: LinhaDoPainelDeVenda) => l.situacao !== "disponivel";
+  const visiveis = so === "fora" ? achados.filter(fora) : achados;
+
+  const selo = (l: LinhaDoPainelDeVenda) => (
+    <SeloDeSituacao situacao={SITUACAO[l.situacao].situacao} data-testid="situacao-de-venda">
+      {SITUACAO[l.situacao].texto}
+    </SeloDeSituacao>
+  );
+  const detalhe = (l: LinhaDoPainelDeVenda) =>
+    [
+      l.porcoes !== null && l.situacao !== "acabou" ? `O estoque dá para ${l.porcoes === 1 ? "1 porção" : `${l.porcoes} porções`}.` : null,
+      l.acabou ? `Marcado por ${l.acabou.por} em ${formatarDataHora(l.acabou.em)}.` : null,
+    ]
+      .filter(Boolean)
+      .join(" ");
+  const botao = (l: LinhaDoPainelDeVenda) =>
+    podeMarcar &&
+    (l.acabou ? (
+      <Botao variante="secundario" disabled={ocupado === l.produtoId} aria-label={`Voltou: ${l.nome}`} onClick={() => void marcar(l, "voltou")}>
+        Voltou
+      </Botao>
+    ) : (
+      <Botao variante="secundario" disabled={ocupado === l.produtoId} aria-label={`Acabou: ${l.nome}`} onClick={() => void marcar(l, "acabou")}>
+        Acabou
+      </Botao>
+    ));
+
+  const colunas: ColunaDaLista<LinhaDoPainelDeVenda>[] = [
+    { id: "produto", titulo: "Produto", fixa: true, celula: (l) => <NomeQueAbre nome={l.nome} rotulo={l.nome} detalhe={l.categoria} /> },
+    { id: "situacao", titulo: "Situação", celula: selo },
+    { id: "detalhe", titulo: "Estoque e quem marcou", celula: (l) => <span className="lp-suave">{detalhe(l)}</span> },
+    ...(podeMarcar ? [{ id: "acao", titulo: "Acabou ou voltou", tituloOculto: true, alinhar: "fim" as const, celula: botao }] : []),
+  ];
+  const propsDaLinha = (l: LinhaDoPainelDeVenda) => ({ "data-testid": `venda-${l.nome}` });
 
   return (
-    <section className="hor-secao prod-venda" aria-labelledby="prod-venda" data-testid="o-que-esta-a-venda">
-      <h2 id="prod-venda">O que está à venda agora</h2>
+    <BlocoDoPainel id="venda" titulo="O que está à venda agora" testid="o-que-esta-a-venda" className="prod-bloco prod-venda">
       <p className="hor-secao__intro">
         O sistema tira do cardápio sozinho o que o estoque não cobre. Se acabar de verdade antes, toque em &quot;Acabou&quot;: o produto sai do
         salão e do delivery na hora.
       </p>
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+      {lista && erro && (
+        <div className="lp-estado">
+          <Aviso tipo="perigo">{erro}</Aviso>
+          <Botao variante="secundario" onClick={() => void carregar()}>
+            Tentar de novo
+          </Botao>
+        </div>
+      )}
       {feito && (
         <Aviso tipo="sucesso" data-testid="venda-feito">
           {feito}
         </Aviso>
       )}
-      {!lista && !erro && <p className="hor-vazio">Carregando…</p>}
-      {lista && lista.length === 0 && <p className="hor-vazio">Nenhum produto à venda. Quem cuida dos cadastros ativa os produtos em Cadastros, Produtos.</p>}
       {todos.length > 0 && (
         <>
-          <div className="balcao-barra">
-            <div className="balcao-chips" role="group" aria-label="Quais produtos mostrar">
-              <button type="button" className="balcao-chip" aria-pressed={so === "todos"} onClick={() => setSo("todos")}>
-                Todos <em>{todos.length}</em>
-              </button>
-              <button type="button" className="balcao-chip" aria-pressed={so === "fora"} onClick={() => setSo("fora")}>
-                Com aviso <em>{fora.length}</em>
-              </button>
-            </div>
-            <div className="balcao-acoes">
-              <label className="balcao-busca">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" />
-                </svg>
-                <input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar, ex.: frango" aria-label="Buscar produto à venda" />
-              </label>
-            </div>
-          </div>
-          {visiveis.length === 0 ? (
-            <p className="hor-vazio">{so === "fora" && !termo ? "Tudo à venda agora." : `Nenhum produto com "${busca.trim()}".`}</p>
-          ) : (
-            <ul className="hor-cats" aria-label="Produtos da loja">
-              {visiveis.map((l) => {
-                const s = SITUACAO[l.situacao];
-                return (
-                  <li key={l.produtoId} className="hor-cats__item">
-                  <article className="hor-cat" data-testid={`venda-${l.nome}`}>
-                    <header className="hor-cat__cabeca">
-                      <h3 className="hor-cat__nome">{l.nome}</h3>
-                      <Selo variante={s.variante} data-testid="situacao-de-venda">
-                        {s.texto}
-                      </Selo>
-                    </header>
-                    <p className="hor-cat__descricao">
-                      {l.categoria}.
-                      {l.porcoes !== null && l.situacao !== "acabou" && ` O estoque dá para ${l.porcoes === 1 ? "1 porção" : `${l.porcoes} porções`}.`}
-                      {l.acabou && ` Marcado por ${l.acabou.por} em ${formatarDataHora(l.acabou.em)}.`}
-                    </p>
-                    {podeMarcar && (
-                      <div className="hor-cat__acoes">
-                        {l.acabou ? (
-                          <Botao variante="secundario" disabled={ocupado === l.produtoId} aria-label={`Voltou: ${l.nome}`} onClick={() => void marcar(l, "voltou")}>
-                            Voltou
-                          </Botao>
-                        ) : (
-                          <Botao variante="secundario" disabled={ocupado === l.produtoId} aria-label={`Acabou: ${l.nome}`} onClick={() => void marcar(l, "acabou")}>
-                            Acabou
-                          </Botao>
-                        )}
-                      </div>
-                    )}
-                  </article>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <BarraDaLista>
+            <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar produto à venda" exemplo="Buscar, ex.: frango" />
+          </BarraDaLista>
+          <AbasDeVisoes
+            rotulo="Quais produtos mostrar"
+            controla={ID_DA_LISTA}
+            atual={so}
+            aoEscolher={(v) => setSo(v as "todos" | "fora")}
+            visoes={[
+              { id: "todos", nome: "Todos", contagem: achados.length },
+              { id: "fora", nome: "Com aviso", contagem: achados.filter(fora).length },
+            ]}
+          />
         </>
       )}
-    </section>
+      <EstadoDaLista
+        id={ID_DA_LISTA}
+        carregando={!lista && !erro}
+        erro={lista ? "" : erro}
+        textoCarregando="Carregando o que está à venda…"
+        aoTentarDeNovo={() => void carregar()}
+        vazio={
+          !lista
+            ? null
+            : todos.length === 0
+              ? "Nenhum produto à venda. Quem cuida dos cadastros ativa os produtos em Cadastros, Produtos."
+              : visiveis.length === 0
+                ? so === "fora" && !busca.trim()
+                  ? "Tudo à venda agora."
+                  : `Nenhum produto com "${busca.trim()}".`
+                : null
+        }
+      >
+        {celular ? (
+          <CartoesDaLista
+            rotulo="Produtos da loja"
+            id={ID_DA_LISTA}
+            linhas={visiveis}
+            chave={(l) => l.produtoId}
+            propsDaLinha={propsDaLinha}
+            cartao={(l) => (
+              <CartaoQueAbre titulo={l.nome} rotulo={l.nome} lado={selo(l)} depois={botao(l) || undefined}>
+                <span className="lp-suave">{[l.categoria + ".", detalhe(l)].filter(Boolean).join(" ")}</span>
+              </CartaoQueAbre>
+            )}
+          />
+        ) : (
+          <div className="lp-lista">
+            <TabelaPadrao rotulo="Produtos da loja" id={ID_DA_LISTA} colunas={colunas} linhas={visiveis} chave={(l) => l.produtoId} ordem={null} aoOrdenar={() => {}} propsDaLinha={propsDaLinha} />
+          </div>
+        )}
+      </EstadoDaLista>
+    </BlocoDoPainel>
   );
 }

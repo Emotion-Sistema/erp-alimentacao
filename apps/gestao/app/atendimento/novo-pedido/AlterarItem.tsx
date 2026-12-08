@@ -6,12 +6,13 @@
  * ainda não começou) ou vira perda (já foi preparado ou começou) e um texto opcional. O supervisor
  * recebe o aviso; o gerente vê em Gestão, Alterações de pedidos. Para trocar, tire aqui e lance o novo.
  */
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Botao, Icone } from "@erp/interface";
 import { NOME_DO_MOTIVO, TIPOS_DE_MOTIVO, type ItemDaComanda, type TipoDeMotivo } from "@erp/dominio/pedidos";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { AreaDeTexto, Grupo, OpcaoDoGrupo } from "../../Campo";
 import { JanelaModal } from "../../cadastros/JanelaModal";
+import { RodapeDaJanela } from "./RodapeDaJanela";
 
 export type Alteracao = { quantidade: number; motivoTipo: TipoDeMotivo; motivo: string; materialServe: boolean };
 
@@ -34,6 +35,7 @@ export function AlterarItem({
   const [materialServe, setMaterialServe] = useState<boolean | null>(null);
   const [texto, setTexto] = useState("");
   const [sujo, setSujo] = useState(false);
+  const idDoForm = useId();
   // "Outro motivo" pede o texto; nos outros o texto é opcional (vai o nome do motivo).
   const falta =
     motivoTipo === null
@@ -45,8 +47,32 @@ export function AlterarItem({
           : null;
 
   return (
-    <JanelaModal titulo={`Alterar: ${item.nome}`} sujo={sujo} aoMexer={() => setSujo(true)} aoFechar={aoFechar} data-testid="janela-alterar">
+    <JanelaModal
+      titulo={`Alterar: ${item.nome}`}
+      className="lp-gaveta np-gaveta"
+      sujo={sujo}
+      aoMexer={() => setSujo(true)}
+      aoFechar={aoFechar}
+      data-testid="janela-alterar"
+      tituloVisivel={
+        <>
+          <span className="cad-gaveta__olho">Alterar o que já foi para a cozinha</span>
+          <span className="cad-gaveta__nome">
+            <span className="cad-gaveta__titulo">{item.nome}</span>
+            <span className="cad-gaveta__sub">{resta === 1 ? "1 na comanda" : `${resta} na comanda`}</span>
+          </span>
+        </>
+      }
+      rodape={
+        <RodapeDaJanela erro={erro} falta={falta}>
+          <Botao type="submit" form={idDoForm} variante="perigo" disabled={ocupado || !!falta}>
+            Tirar {quantidade}x ({textoDosCentavos((item.unitarioCentavos ?? 0) * quantidade)})
+          </Botao>
+        </RodapeDaJanela>
+      }
+    >
       <form
+        id={idDoForm}
         className="np-escolher"
         onSubmit={(e) => {
           e.preventDefault();
@@ -93,17 +119,6 @@ export function AlterarItem({
           rows={2}
           onChange={(e) => setTexto(e.target.value)}
         />
-        {erro && (
-          <p className="np-escolher__erro" role="alert">
-            {erro}
-          </p>
-        )}
-        {falta && <p className="np-escolher__falta">{falta}</p>}
-        <div className="cadastros__botoes">
-          <Botao type="submit" variante="perigo" disabled={ocupado || !!falta}>
-            Tirar {quantidade}x ({textoDosCentavos((item.unitarioCentavos ?? 0) * quantidade)})
-          </Botao>
-        </div>
       </form>
     </JanelaModal>
   );

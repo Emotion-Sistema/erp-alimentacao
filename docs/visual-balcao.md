@@ -20,6 +20,8 @@ as abas que forem criadas", "quero exatamente igual ao protótipo". Decisões 00
   - **Menu simples dos aplicativos de função** (`Menu.tsx` = trilho, `BarraDeBaixo.tsx`; catálogo em
     `packages/dominio/src/aplicativos.ts`): caixa, atendente, cozinha, motoboy, financeiro, contador.
 - `TopoDaTela.tsx` (topo: nome da tela, grupo · pessoa, cargo, relógio, tema, sino e conta).
+- `apps/gestao/app/sem-casca.css`: o acabamento Balcão das telas fora da casca (Entrar, Segundo fator, tablet da estação), pela
+  classe `sem-casca` (decisão 0042, parte 12b).
 - `packages/interface/src/tema.css`: cores e tokens, inclusive as situações (`--situacao-*`) e o item
   aberto do menu (`--menu-ativo-*`). Componente de selo de situação: `SeloDeSituacao` (`@erp/interface`).
 
@@ -89,6 +91,12 @@ topo esconde os botões) e uma gaveta só de leitura com o registro inteiro (`au
 leitura mais a gaveta do formulário de criar (`comunicados/Comunicados.tsx`); gaveta de detalhe com uma ação forte no rodapé
 (`empresas/Empresas.tsx`); listas dentro de uma aba de uma tela de regras (`clube/AbaPontos.tsx` e `clube/AbaCampanhas.tsx`). Uma
 página fora de `cadastros/` que usa a gaveta importa `cadastros/ingredientes.css` (o estilo da janela) e `cadastros-lista.css`.
+Parte 12b (atendente e cozinha): Meus pedidos na lista padrão com o nome do pedido como link para outra página (não gaveta) e
+cartões com "Abrir" embaixo (`atendimento/pedidos/MeusPedidos.tsx`); a lista padrão dentro de um bloco do painel
+(`producao/OQueEstaAVenda.tsx`); janelas de um fluxo rápido como gaveta da lista padrão, com o botão forte no rodapé ligado ao
+formulário (`form`) e o que falta escolher ao lado dele (`atendimento/novo-pedido/RodapeDaJanela.tsx`). **Telas sem casca**
+(Entrar, Segundo fator e o tablet da estação): a classe `sem-casca` no elemento de fora traz o mesmo acabamento de `balcao.css`
+(`sem-casca.css`); o tablet tem o próprio estilo em `estacao/estacao.css` (letra maior, faixas de cor por dentro, sem borda grossa).
 Minha conta é o modelo Configurações sem o menu de seções: o `Bloco` de `configuracoes/contexto.tsx` dentro de um `cfg-cartao`
 (`minha-conta/page.tsx`).
 Parte 12a (aplicativos de função do caixa e do motoboy): o **menu simples** continua (trilho e barra de baixo), mas a tela segue a
