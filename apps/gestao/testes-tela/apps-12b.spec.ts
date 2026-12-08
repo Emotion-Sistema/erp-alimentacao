@@ -395,6 +395,37 @@ test("Novo pedido: o pedido da mesa fecha com a tela aberta; a tela volta à mes
 });
 
 /**
+ * A pergunta aberta no pedido que fechou não pode passar para o pedido novo da mesa: "Desistir da comanda?" aberta no pedido N
+ * reaparecia aberta no pedido M, e um toque em "Sim, desistir" cancelava M (revisão da parte 12b, segunda rodada).
+ */
+test("Novo pedido: o que estava aberto no pedido que fechou não passa para o pedido novo da mesa", async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await entrar(page, "atendente");
+  const cafe = page.getByRole("button", { name: /^Lançar Café expresso,/ });
+  await page.goto("/atendimento/novo-pedido?mesa=11");
+  await expect(page.getByText("Carregando a comanda…")).toHaveCount(0);
+  await cafe.click();
+  await expect(page.getByTestId("item-na-comanda")).toHaveCount(1);
+  const anterior = mesaAberta("m11");
+  // A pergunta de desistir fica aberta e, enquanto isso, o caixa fecha o pedido; a releitura de 10 em 10 s volta à mesa.
+  await page.getByRole("button", { name: "Desistir da comanda" }).click();
+  await expect(page.getByRole("button", { name: "Sim, desistir" })).toBeVisible();
+  sql(`INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT ${anterior}, 'fechado', id FROM usuario WHERE login = 'caixa'`);
+  await page.clock.fastForward(10_500);
+  await expect(page.getByTestId("comanda-anterior-fechada")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sim, desistir" })).toHaveCount(0);
+  // O pedido novo da mesa nasce sem a pergunta: desistir pede o toque de novo.
+  await cafe.click();
+  await expect(page.getByTestId("item-na-comanda")).toHaveCount(1);
+  const novo = mesaAberta("m11");
+  expect(novo).not.toBe(anterior);
+  await expect(page.getByRole("button", { name: "Sim, desistir" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Desistir da comanda" })).toBeVisible();
+  expect(mesaAberta("m11")).toBe(novo);
+});
+
+/**
  * Antes de o JavaScript carregar (ou sem ele), o Enter manda o formulário pelo jeito padrão do navegador. Era um GET, com o usuário e
  * a senha (e o código do segundo fator) no endereço, que fica no histórico do aparelho. Agora é POST, com destino próprio: nada
  * entra, a página só pede para tentar de novo, e o endereço nunca leva a senha nem o código (revisão da parte 12b).
