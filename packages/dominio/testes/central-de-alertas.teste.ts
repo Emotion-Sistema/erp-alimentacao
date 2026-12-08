@@ -319,7 +319,7 @@ describe("Dar ciência (envelope, contagem surpresa e vigia do caixa)", () => {
   const PARA = ["gerente_geral", "gerente", "dono", "administrador", "supervisor"] as const;
 
   it("os tipos de ciência: sem Resolver, sem deslize, sem Desfazer; o botão só para quem tem caixa.conferir", async () => {
-    for (const tipo of ["caixa.envelope", "caixa.surpresa", "caixa.diferenca_repetida", "caixa.estorno_rapido", "caixa.muitos_descontos"]) {
+    for (const tipo of ["caixa.envelope", "caixa.surpresa", "caixa.diferenca_repetida", "caixa.estorno_rapido", "caixa.muitos_descontos", "caixa.pix"]) {
       const id = await criarAlerta(db, { unidadeId: u, paraCargos: [...PARA], tipo, texto: `${tipo} (teste).` });
       const c = cartaoDo((await central(gerente, u)).cartoes, id)!;
       expect(c, tipo).toMatchObject({ estado: "aberto", comoSai: "ciencia", podeDarCiencia: true });
@@ -485,6 +485,8 @@ describe("catálogo", () => {
       "caixa.envelope",
       "caixa.estorno_rapido",
       "caixa.muitos_descontos",
+      // Pix integrado (E19, decisão 0043): dinheiro que entrou pelo banco e não virou Pago.
+      "caixa.pix",
       "caixa.sangria_alem",
       "caixa.surpresa",
     ]);

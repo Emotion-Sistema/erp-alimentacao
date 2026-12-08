@@ -323,6 +323,11 @@ describe("elevador e geral (critério 6)", () => {
 
 describe("pedido parado (aviso ao supervisor)", () => {
   it("ticket com item em Novo há mais de 5 minutos avisa o supervisor uma vez; tocado ou tirado do pedido não avisa", async () => {
+    // Isola o teste: os tickets que outros arquivos deixaram parados (o banco de teste é o mesmo; o Pix, por exemplo,
+    // deixa centenas de pedidos enviados) são avisados antes, para os deste teste caberem na volta de 200 do worker.
+    // A regra de produção não muda.
+    const daquiA6min = () => new Date(Date.now() + 6 * 60_000);
+    for (let i = 0; i < 100 && (await avisarParados(db, { agora: daquiA6min() })).avisados > 0; i++);
     const parado = await enviarPedido();
     const andando = await enviarPedido();
     const tirado = await enviarPedido();

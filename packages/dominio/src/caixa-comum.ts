@@ -72,6 +72,8 @@ export type SessaoDoCaixa = {
   movimentos: MovimentoDoCaixa[];
   /** A gaveta passou do limite da casa: sugerir sangria (sem dizer quanto há). */
   gavetaCheia: boolean;
+  /** Pix gerados neste caixa ainda esperando pagamento (E19): a tela de fechar avisa. */
+  pixAguardando: number;
 };
 export type SituacaoDoCaixa = {
   sessao: SessaoDoCaixa | null;
@@ -115,6 +117,8 @@ export type PagamentoDaConta = {
   em: string;
   estorno: { motivo: string; autorizadoPor: string; por: string; em: string } | null;
   pagador: string | null;
+  /** Pix confirmado pelo banco (Pix integrado, E19): a devolução do dinheiro é feita no banco. */
+  doBanco?: boolean;
 };
 
 export type LinhaDaConta = { itemId: number; produto: string; quantidade: number; unitarioCentavos: number; totalCentavos: number; cliente: string | null };

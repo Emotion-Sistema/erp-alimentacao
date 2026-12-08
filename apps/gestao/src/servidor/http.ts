@@ -133,3 +133,32 @@ export async function corpoJsonLimitado(req: Request, maximo: number, mensagem: 
     throw new ErroDeRegra("dados_invalidos", "Corpo da requisição inválido.");
   }
 }
+
+/**
+ * Corpo em TEXTO, exatamente como veio, com tamanho máximo (aviso do provedor Pix: a assinatura é sobre os
+ * bytes recebidos). Recusa pelo Content-Length e, se ele mentir ou faltar, para de ler no limite.
+ */
+export const CORPO_GRANDE_DEMAIS = "Corpo grande demais.";
+export async function corpoTextoLimitado(req: Request, maximo: number): Promise<string> {
+  const declarado = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declarado) && declarado > maximo) throw new ErroDeRegra("dados_invalidos", CORPO_GRANDE_DEMAIS);
+  if (!req.body) return "";
+  const leitor = req.body.getReader();
+  const pedacos: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await leitor.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maximo) {
+      await leitor.cancel().catch(() => undefined);
+      throw new ErroDeRegra("dados_invalidos", CORPO_GRANDE_DEMAIS);
+    }
+    pedacos.push(value);
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(pedacos));
+  } catch {
+    throw new ErroDeRegra("dados_invalidos", "Corpo inválido.");
+  }
+}

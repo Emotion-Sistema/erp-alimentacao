@@ -116,7 +116,8 @@ describe("fechamento conferido pelo sistema", () => {
     await lancarMovimentoDoCaixa(db, ator, { tipo: "sangria", valorCentavos: 4000, motivo: "Cofre", autorizacao: sup, envelope: env(), chave: ch() });
     // Esperado: 100,00 + 30,00 - 40,00 = 90,00.
     const fim = await fecharCaixa(db, ator, { contado: { "5000": 1, "2000": 2 }, deixado: { "5000": 1 }, envelope: env(), chave: ch() });
-    expect(fim).toEqual({ sessaoId });
+    // O operador nunca vê o esperado nem a diferença; pixCancelados (E19) é só quantos Pix esperando foram cancelados.
+    expect(fim).toEqual({ sessaoId, pixCancelados: 0 });
     expect(await eventos(sessaoId)).toBe(1);
     const r = await relatorioDoFechamento(db, gerente, { sessaoId });
     expect(r).toMatchObject({ esperadoCentavos: 9000, contadoCentavos: 9000, diferencaCentavos: 0, situacao: "conferido", fundoCentavos: 10000, deixadoCentavos: 5000, podeConferir: false });
@@ -177,7 +178,7 @@ describe("fechamento com diferença acima da tolerância", () => {
     const { ator, sessaoId } = await caixaAberto();
     // Falta R$ 20,00.
     const fim = await fecharCaixa(db, ator, { contado: { "5000": 1, "1000": 3 }, deixado: {}, envelope: env(), chave: ch() });
-    expect(Object.keys(fim)).toEqual(["sessaoId"]);
+    expect(Object.keys(fim).sort()).toEqual(["pixCancelados", "sessaoId"]);
     expect(await eventos(sessaoId)).toBe(0);
     const pendentes = await listarFechamentos(db, gerente, { situacao: "para_conferir" });
     expect(pendentes.find((f) => f.sessaoId === sessaoId)).toMatchObject({ diferencaCentavos: -2000, situacao: "para_conferir" });

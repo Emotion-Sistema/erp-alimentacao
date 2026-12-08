@@ -142,10 +142,15 @@ export function InicioDoTurno() {
       )}
       {janela === "fechar" && (
         <JanelaDeFechar
+          pixAguardando={s?.pixAguardando ?? 0}
           aoFechar={() => setJanela(null)}
-          aoFechado={() => {
+          aoFechado={(r) => {
             setJanela(null);
-            setOk("Caixa fechado. A contagem ficou registrada; a conferência é do gerente.");
+            const pix = [
+              r.pixPagos > 0 ? `${r.pixPagos} Pix ${r.pixPagos === 1 ? "pago entrou" : "pagos entraram"} na conta` : "",
+              r.pixCancelados > 0 ? `${r.pixCancelados} Pix sem pagamento ${r.pixCancelados === 1 ? "foi cancelado" : "foram cancelados"}` : "",
+            ].filter(Boolean);
+            setOk(`Caixa fechado. A contagem ficou registrada; a conferência é do gerente.${pix.length ? ` ${pix.join("; ")}.` : ""}${r.pixAviso ? ` ${r.pixAviso}` : ""}`);
             void recarregar();
           }}
         />
@@ -499,7 +504,9 @@ function Cancelar() {
   );
 }
 
-function JanelaDeFechar({ aoFechar, aoFechado }: { aoFechar: () => void; aoFechado: () => void }) {
+type FechamentoFeito = { sessaoId: number; pixCancelados: number; pixPagos: number; pixAviso?: string };
+
+function JanelaDeFechar({ pixAguardando, aoFechar, aoFechado }: { pixAguardando: number; aoFechar: () => void; aoFechado: (r: FechamentoFeito) => void }) {
   const [sujo, setSujo] = useState(false);
   const [contado, setContado] = useState<Quantidades>({});
   const [deixado, setDeixado] = useState<Quantidades>({});
@@ -520,7 +527,7 @@ function JanelaDeFechar({ aoFechar, aoFechado }: { aoFechar: () => void; aoFecha
     const d = passagem ? c : contagemParaEnviar(deixado);
     if (!c || !d) return setErro("Digite só números inteiros na contagem (de 0 a 9999).");
     setGravando(true);
-    const r = await chamarComRepeticao<{ sessaoId: number }>("/api/caixa/fechar", {
+    const r = await chamarComRepeticao<FechamentoFeito>("/api/caixa/fechar", {
       contado: c,
       deixado: d,
       ...(envelope.trim() && !passagem ? { envelope } : {}),
@@ -534,7 +541,7 @@ function JanelaDeFechar({ aoFechar, aoFechado }: { aoFechar: () => void; aoFecha
       if (/pela metade/.test(r.mensagem)) setPedePendencia(true);
       return setErro(r.mensagem);
     }
-    aoFechado();
+    aoFechado(r.dados ?? { sessaoId: 0, pixCancelados: 0, pixPagos: 0 });
   }
 
   return (
@@ -567,6 +574,14 @@ function JanelaDeFechar({ aoFechar, aoFechado }: { aoFechar: () => void; aoFecha
       <AjudaRecolhida>
         <form id={idDoForm} className="hor-form" onSubmit={(e) => void fechar(e)}>
           <p className="cx-nota">Conte todo o dinheiro da gaveta e diga quanto fica de troco para o próximo turno. O sistema não mostra quanto deveria haver: a conferência é do gerente.</p>
+          {pixAguardando > 0 && (
+            <Aviso tipo="atencao">
+              <span data-testid="pix-pendente-fechar">
+                {pixAguardando === 1 ? "Há 1 Pix gerado neste caixa esperando pagamento" : `Há ${pixAguardando} Pix gerados neste caixa esperando pagamento`}. Ao fechar, o sistema
+                pergunta ao banco: o que já foi pago entra na conta; o resto é cancelado (se o cliente pagar depois, o gerente é avisado).
+              </span>
+            </Aviso>
+          )}
           <ContagemDeDinheiro
             legenda="Contagem do fechamento"
             colunas={[
