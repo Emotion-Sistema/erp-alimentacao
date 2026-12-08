@@ -1,31 +1,43 @@
 "use client";
 
 /**
- * Custos da área (E09 parte 5, decisão 0027), no modelo Painel (decisão 0042, parte 10): perdas, diferenças
+ * Custos do estoque (E09 parte 5, decisão 0027), no modelo Painel (decisão 0042, parte 10): perdas, diferenças
  * das contagens e valor do estoque por área, num período escolhido nas pílulas (Este mês, Mês passado, 30 dias
  * ou Personalizado), com a comparação com o período anterior de mesmo tamanho. Os números são os mesmos
  * relatórios de antes (as mesmas rotas, a mesma regra e a mesma permissão); a comparação é o mesmo relatório
  * pedido para o período anterior. Cada parte tem "Baixar planilha (.csv)". Quem não pode ver uma parte recebe
  * a mensagem do servidor no lugar dela.
+ * Conferência final do layout novo: um nome só ("Custos do estoque", o do menu), a área também em pílulas, carregando
+ * com o esqueleto e erro com "Tentar de novo" em cada bloco (sem ele quando o servidor recusa por permissão) e o
+ * detalhe com a frase quando uma parte está vazia.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Aviso, Botao, Selo } from "@erp/interface";
 import type { LinhaDeDiferenca, RelatorioDePerdas } from "@erp/dominio";
 import { linhasParaCsv } from "@erp/dominio/importar";
 import { textoDecimos, textoDoIntervalo, variacaoEmDecimos } from "@erp/dominio/relatorio-vendas";
-import { chamar } from "../../chamar";
-import { BotaoExemplos, Campo, Selecao } from "../../Campo";
+import { chamar, type Resposta } from "../../chamar";
+import { BotaoExemplos, Campo } from "../../Campo";
 import { JanelaModal } from "../../cadastros/JanelaModal";
 import { formatarDataHora } from "../../formatar";
+import { EstadoDaLista } from "../../lista-padrao";
 import { BarrasDoPainel, BlocoDoPainel, LinhaDoDetalhe, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, TopoDaGaveta, type Variacao } from "../../painel/Painel";
-import { baixarArquivo, consulta, dia, hojeNaLoja, qtd, qtdComSinal, reais, somarDias } from "../comum";
+import { baixarArquivo, consulta, dia, hojeNaLoja, podeTentarDeNovo, qtd, qtdComSinal, reais, somarDias } from "../comum";
 import type { ContextoDoEstoque } from "../contexto";
 import { NOME_DO_LOCAL, NOME_DO_TIPO_DE_CONTAGEM, TE } from "../textos";
 
 const T = TE.relatorios;
 type Diferencas = { linhas: LinhaDeDiferenca[]; cortado: boolean; faltaCentavos: string | null; sobraCentavos: string | null };
 type Valor = { areas: { area: string; valorCentavos: string; itens: number }[]; totalCentavos: string };
-type Parte<X> = { dados: X | null; erro: string };
+/** Uma parte do painel: os dados, ou o erro (e se ler de novo pode dar certo). Nem dados nem erro: carregando. */
+type Parte<X> = { dados: X | null; erro: string; repetir: boolean };
+const carregando = <X,>(): Parte<X> => ({ dados: null, erro: "", repetir: false });
+const parteDe = <X,>(r: Resposta<X>): Parte<X> =>
+  r.ok && r.dados !== null
+    ? { dados: r.dados, erro: "", repetir: false }
+    : { dados: null, erro: r.mensagem || "Não foi possível concluir. Tente de novo.", repetir: r.ok || podeTentarDeNovo(r.status) };
+/** A pílula "Todas as áreas" (a área vazia no filtro). */
+const TODAS = "todas";
 type Filtro = { desde: string; ate: string; area: string };
 type Periodo = "mes" | "mes-passado" | "30dias" | "personalizado";
 type Detalhe = "perdas" | "faltou" | "sobrou" | "valor" | "personalizado" | null;
@@ -65,16 +77,23 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
   const [desde, setDesde] = useState(filtro.desde);
   const [ate, setAte] = useState(filtro.ate);
   const [erroDoPeriodo, setErroDoPeriodo] = useState("");
-  const [perdas, setPerdas] = useState<Parte<RelatorioDePerdas>>({ dados: null, erro: "" });
-  const [difs, setDifs] = useState<Parte<Diferencas>>({ dados: null, erro: "" });
+  const [perdas, setPerdas] = useState<Parte<RelatorioDePerdas>>(carregando);
+  const [difs, setDifs] = useState<Parte<Diferencas>>(carregando);
   const [antes, setAntes] = useState<{ perdas: RelatorioDePerdas | null; difs: Diferencas | null }>({ perdas: null, difs: null });
-  const [valor, setValor] = useState<Parte<Valor>>({ dados: null, erro: "" });
-  const [ocupado, setOcupado] = useState(false);
+  const [valor, setValor] = useState<Parte<Valor>>(carregando);
+  const [ocupado, setOcupado] = useState(true);
   const [detalhe, setDetalhe] = useState<Detalhe>(null);
+  /** Só a resposta do último período pedido vale (trocar de pílula depressa não mistura dois períodos). */
+  const pedido = useRef(0);
   const nomeDoMotivo = (m: string) => contexto.motivosDePerda.find((x) => x.valor === m)?.texto ?? m;
 
+  // Trocar de período ou de área: tudo volta ao carregando (nada do período anterior fica com o nome do novo).
   const carregar = useCallback(async (f: Filtro) => {
+    const n = ++pedido.current;
     setOcupado(true);
+    setPerdas(carregando());
+    setDifs(carregando());
+    setAntes({ perdas: null, difs: null });
     const q = consulta(f);
     const qa = consulta(anteriorDe(f));
     const [p, d, pa, da] = await Promise.all([
@@ -83,23 +102,32 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
       chamar<RelatorioDePerdas>(`/api/estoque/relatorios/perdas${qa}`),
       chamar<Diferencas>(`/api/estoque/relatorios/contagens${qa}`),
     ]);
+    if (n !== pedido.current) return;
     setOcupado(false);
-    setPerdas({ dados: p.ok ? p.dados : null, erro: p.ok ? "" : p.mensagem });
-    setDifs({ dados: d.ok ? d.dados : null, erro: d.ok ? "" : d.mensagem });
+    setPerdas(parteDe(p));
+    setDifs(parteDe(d));
     setAntes({ perdas: pa.ok ? pa.dados : null, difs: da.ok ? da.dados : null });
+  }, []);
+  const carregarValor = useCallback(async () => {
+    setValor(carregando());
+    setValor(parteDe(await chamar<Valor>("/api/estoque/relatorios/valor")));
   }, []);
 
   useEffect(() => {
     void carregar(filtro);
   }, [carregar, filtro]);
   useEffect(() => {
-    if (contexto.podeVerCusto) void chamar<Valor>("/api/estoque/relatorios/valor").then((r) => setValor({ dados: r.ok ? r.dados : null, erro: r.ok ? "" : r.mensagem }));
-  }, [contexto.podeVerCusto]);
+    if (contexto.podeVerCusto) void carregarValor();
+  }, [contexto.podeVerCusto, carregarValor]);
 
   const escolher = (p: Exclude<Periodo, "personalizado">) => {
     setPeriodo(p);
-    setFiltro((f) => ({ ...f, ...diasDoPeriodo(p, hoje) }));
+    const dias = diasDoPeriodo(p, hoje);
+    setFiltro((f) => (f.desde === dias.desde && f.ate === dias.ate ? f : { ...f, ...dias }));
   };
+  const escolherArea = (area: string) => setFiltro((f) => (f.area === area ? f : { ...f, area }));
+  /** "Tentar de novo" das perdas e das diferenças: as duas vêm da mesma leitura do período. */
+  const tentarOPeriodo = () => void carregar(filtro);
   const verPersonalizado = () => {
     if (!desde || !ate) return setErroDoPeriodo("Escolha a data inicial e a final.");
     if (desde > ate) return setErroDoPeriodo("A data inicial vem antes da final.");
@@ -118,6 +146,8 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
   const comValor = p?.totalCentavos !== null && p?.totalCentavos !== undefined;
   const faltou = difs.dados?.faltaCentavos ?? null;
   const sobrou = difs.dados?.sobraCentavos ?? null;
+  /** O que faltou ou o que sobrou, para o detalhe das diferenças. */
+  const daDiferenca = (difs.dados?.linhas ?? []).filter((l) => (detalhe === "faltou" ? l.diferenca.startsWith("-") : !l.diferenca.startsWith("-")));
 
   const baixarPerdas = () =>
     baixarArquivo(
@@ -129,7 +159,7 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
     );
 
   return (
-    <div className="hor-tela pn est-tela" data-testid="custos-do-estoque">
+    <div className="hor-tela pn est-tela est-custos" data-testid="custos-do-estoque">
       <div className="pn__cabeca">
         <div className="pn__titulo">
           <h1>{T.titulo}</h1>
@@ -150,59 +180,64 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
             { id: "personalizado", texto: "Personalizado", icone: "calendario", aoEscolher: () => setDetalhe("personalizado") },
           ]}
         />
+        {/* A área também em pílulas, como o período (só para quem cuida de mais de uma). */}
         {contexto.areas.length > 1 && (
-          <div className="pn-area">
-            <Selecao
-              rotulo={T.area}
-              explicacao={T.areaAjuda}
-              exemplo={T.areaExemplo}
-              value={filtro.area}
-              onChange={(e) => setFiltro((f) => ({ ...f, area: e.target.value }))}
-              opcoes={[{ valor: "", texto: TE.painel.todas }, ...contexto.areas]}
-            />
-          </div>
-        )}
-      </div>
-      {ocupado && <p className="pn__nota" aria-live="polite">Carregando o período...</p>}
-
-      <NumerosDoPainel rotulo="Números do período">
-        <NumeroDoPainel
-          id="perdas"
-          rotulo={T.perdas}
-          icone="moeda"
-          valor={p ? (comValor ? reais(p.totalCentavos) : T.vezes(totalVezes(p) ?? 0)) : "—"}
-          variacao={
-            p
-              ? comValor
-                ? variacaoRuimSeSobe(numeroOuNulo(p.totalCentavos), numeroOuNulo(antes.perdas?.totalCentavos))
-                : variacaoRuimSeSobe(totalVezes(p), totalVezes(antes.perdas))
-              : null
-          }
-          comparacao={vsAnterior}
-          apoio={p ? `${T.itens(new Set(p.itens.map((i) => i.itemId)).size)} com perda` : undefined}
-          aoAbrir={p ? () => setDetalhe("perdas") : undefined}
-        />
-        {difs.dados && faltou !== null && (
-          <NumeroDoPainel
-            id="faltou"
-            rotulo="Faltou nas contagens"
-            icone="caixa"
-            valor={reais(faltou)}
-            variacao={variacaoRuimSeSobe(numeroOuNulo(faltou), numeroOuNulo(antes.difs?.faltaCentavos))}
-            comparacao={vsAnterior}
-            aoAbrir={() => setDetalhe("faltou")}
+          <PeriodosDoPainel
+            rotulo={T.area}
+            atual={filtro.area || TODAS}
+            opcoes={[
+              { id: TODAS, texto: TE.painel.todas, aoEscolher: () => escolherArea("") },
+              ...contexto.areas.map((a) => ({ id: a.valor, texto: a.texto, aoEscolher: () => escolherArea(a.valor) })),
+            ]}
           />
         )}
-        {difs.dados && sobrou !== null && (
-          <NumeroDoPainel id="sobrou" rotulo="Sobrou nas contagens" icone="caixa" valor={reais(sobrou)} apoio={`no período anterior: ${reais(antes.difs?.sobraCentavos ?? "0")}`} aoAbrir={() => setDetalhe("sobrou")} />
-        )}
-        {difs.dados && faltou === null && (
-          <NumeroDoPainel id="diferencas" rotulo={T.diferencas} icone="caixa" valor={T.itens(difs.dados.linhas.length)} apoio="sem valor: você não cuida de todas as áreas" aoAbrir={() => setDetalhe("faltou")} />
-        )}
-        {contexto.podeVerCusto && valor.dados && (
-          <NumeroDoPainel id="valor" rotulo="Valor do estoque" icone="caixa" valor={reais(valor.dados.totalCentavos)} apoio="agora, pelo custo médio" aoAbrir={() => setDetalhe("valor")} />
-        )}
-      </NumerosDoPainel>
+      </div>
+
+      {/* Os números: o esqueleto enquanto o período carrega; depois, só os que chegaram (o erro fica no bloco de cada um). */}
+      {ocupado ? (
+        <EstadoDaLista carregando erro="" vazio={null} textoCarregando={T.carregandoNumeros}>
+          {null}
+        </EstadoDaLista>
+      ) : (p || difs.dados || (contexto.podeVerCusto && valor.dados)) && (
+        <NumerosDoPainel rotulo="Números do período">
+          {p && (
+            <NumeroDoPainel
+              id="perdas"
+              rotulo={T.perdas}
+              icone="moeda"
+              valor={comValor ? reais(p.totalCentavos) : T.vezes(totalVezes(p) ?? 0)}
+              variacao={
+                comValor
+                  ? variacaoRuimSeSobe(numeroOuNulo(p.totalCentavos), numeroOuNulo(antes.perdas?.totalCentavos))
+                  : variacaoRuimSeSobe(totalVezes(p), totalVezes(antes.perdas))
+              }
+              comparacao={vsAnterior}
+              apoio={`${T.itens(new Set(p.itens.map((i) => i.itemId)).size)} com perda`}
+              aoAbrir={() => setDetalhe("perdas")}
+            />
+          )}
+          {difs.dados && faltou !== null && (
+            <NumeroDoPainel
+              id="faltou"
+              rotulo="Faltou nas contagens"
+              icone="caixa"
+              valor={reais(faltou)}
+              variacao={variacaoRuimSeSobe(numeroOuNulo(faltou), numeroOuNulo(antes.difs?.faltaCentavos))}
+              comparacao={vsAnterior}
+              aoAbrir={() => setDetalhe("faltou")}
+            />
+          )}
+          {difs.dados && sobrou !== null && (
+            <NumeroDoPainel id="sobrou" rotulo="Sobrou nas contagens" icone="caixa" valor={reais(sobrou)} apoio={`no período anterior: ${reais(antes.difs?.sobraCentavos ?? "0")}`} aoAbrir={() => setDetalhe("sobrou")} />
+          )}
+          {difs.dados && faltou === null && (
+            <NumeroDoPainel id="diferencas" rotulo={T.diferencas} icone="caixa" valor={T.itens(difs.dados.linhas.length)} apoio="sem valor: você não cuida de todas as áreas" aoAbrir={() => setDetalhe("faltou")} />
+          )}
+          {contexto.podeVerCusto && valor.dados && (
+            <NumeroDoPainel id="valor" rotulo="Valor do estoque" icone="caixa" valor={reais(valor.dados.totalCentavos)} apoio="agora, pelo custo médio" aoAbrir={() => setDetalhe("valor")} />
+          )}
+        </NumerosDoPainel>
+      )}
 
       <BlocoDoPainel
         id="perdas"
@@ -218,42 +253,48 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
       >
         <div>
           <p className="pn__nota pn__nota--bloco">{T.perdasIntro}</p>
-          {perdas.erro && <Aviso tipo="perigo">{perdas.erro}</Aviso>}
-          {p && p.itens.length === 0 && <p className="hor-vazio">{T.semPerdas}</p>}
-          {p && p.itens.length > 0 && (
-            <div className="pn__meio">
-              <div>
-                <h3 className="pn-subtitulo">{T.porMotivo}</h3>
-                <BarrasDoPainel
-                  rotulo="Perdas por motivo"
-                  linhas={p.porMotivo.map((m) => ({
-                    chave: m.motivo,
-                    nome: `${nomeDoMotivo(m.motivo)} (${T.vezes(m.vezes)})`,
-                    valor: m.valorCentavos !== null ? Number(m.valorCentavos) : m.vezes,
-                    texto: m.valorCentavos !== null ? reais(m.valorCentavos) : T.vezes(m.vezes),
-                  }))}
-                />
-                {p.totalCentavos !== null && <p className="est-total pn-total">{T.total(reais(p.totalCentavos))}</p>}
-              </div>
-              <div>
-                <h3 className="pn-subtitulo">{T.porItem}</h3>
-                <div className="pn-linhas">
-                  {p.itens.slice(0, 8).map((i) => (
-                    <LinhaDoDetalhe
-                      key={`${i.motivo}-${i.itemId}`}
-                      nome={`${i.nome}: ${qtd(i.quantidade, i.unidade)} (${nomeDoMotivo(i.motivo)})`}
-                      valor={i.valorCentavos !== null ? reais(i.valorCentavos) : T.vezes(i.vezes)}
-                    />
-                  ))}
+          <EstadoDaLista
+            carregando={!p && !perdas.erro}
+            erro={perdas.erro}
+            vazio={p && p.itens.length === 0 ? T.semPerdas : null}
+            textoCarregando={T.carregandoPerdas}
+            aoTentarDeNovo={perdas.repetir ? tentarOPeriodo : undefined}
+          >
+            {p && p.itens.length > 0 && (
+              <div className="pn__meio">
+                <div>
+                  <h3 className="pn-subtitulo">{T.porMotivo}</h3>
+                  <BarrasDoPainel
+                    rotulo="Perdas por motivo"
+                    linhas={p.porMotivo.map((m) => ({
+                      chave: m.motivo,
+                      nome: `${nomeDoMotivo(m.motivo)} (${T.vezes(m.vezes)})`,
+                      valor: m.valorCentavos !== null ? Number(m.valorCentavos) : m.vezes,
+                      texto: m.valorCentavos !== null ? reais(m.valorCentavos) : T.vezes(m.vezes),
+                    }))}
+                  />
+                  {p.totalCentavos !== null && <p className="est-total pn-total">{T.total(reais(p.totalCentavos))}</p>}
                 </div>
-                {p.itens.length > 8 && (
-                  <button type="button" className="pn-bloco__mais" onClick={() => setDetalhe("perdas")} aria-haspopup="dialog">
-                    Ver todos ({p.itens.length})
-                  </button>
-                )}
+                <div>
+                  <h3 className="pn-subtitulo">{T.porItem}</h3>
+                  <div className="pn-linhas">
+                    {p.itens.slice(0, 8).map((i) => (
+                      <LinhaDoDetalhe
+                        key={`${i.motivo}-${i.itemId}`}
+                        nome={`${i.nome}: ${qtd(i.quantidade, i.unidade)} (${nomeDoMotivo(i.motivo)})`}
+                        valor={i.valorCentavos !== null ? reais(i.valorCentavos) : T.vezes(i.vezes)}
+                      />
+                    ))}
+                  </div>
+                  {p.itens.length > 8 && (
+                    <button type="button" className="pn-bloco__mais" onClick={() => setDetalhe("perdas")} aria-haspopup="dialog">
+                      Ver todos ({p.itens.length})
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </EstadoDaLista>
         </div>
       </BlocoDoPainel>
 
@@ -294,24 +335,30 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
       >
         <div>
           <p className="pn__nota pn__nota--bloco">{T.diferencasIntro}</p>
-          {difs.erro && <Aviso tipo="perigo">{difs.erro}</Aviso>}
-          {difs.dados && difs.dados.linhas.length === 0 && <p className="hor-vazio">{T.semDiferencas}</p>}
-          {difs.dados?.cortado && <Aviso tipo="info">{T.cortado}</Aviso>}
-          {difs.dados && difs.dados.linhas.length > 0 && (
-            <>
-              {(faltou !== null || sobrou !== null) && (
-                <p className="est-total pn-total">
-                  {T.faltou(reais(faltou ?? "0"))}. {T.sobrou(reais(sobrou ?? "0"))}.
-                </p>
-              )}
-              <ListaDeDiferencas linhas={difs.dados.linhas.slice(0, 8)} contexto={contexto} />
-              {difs.dados.linhas.length > 8 && (
-                <button type="button" className="pn-bloco__mais" onClick={() => setDetalhe("faltou")} aria-haspopup="dialog">
-                  Ver todas ({difs.dados.linhas.length})
-                </button>
-              )}
-            </>
-          )}
+          <EstadoDaLista
+            carregando={!difs.dados && !difs.erro}
+            erro={difs.erro}
+            vazio={difs.dados && difs.dados.linhas.length === 0 ? T.semDiferencas : null}
+            textoCarregando={T.carregandoDiferencas}
+            aoTentarDeNovo={difs.repetir ? tentarOPeriodo : undefined}
+          >
+            {difs.dados?.cortado && <Aviso tipo="info">{T.cortado}</Aviso>}
+            {difs.dados && difs.dados.linhas.length > 0 && (
+              <>
+                {(faltou !== null || sobrou !== null) && (
+                  <p className="est-total pn-total">
+                    {T.faltou(reais(faltou ?? "0"))}. {T.sobrou(reais(sobrou ?? "0"))}.
+                  </p>
+                )}
+                <ListaDeDiferencas linhas={difs.dados.linhas.slice(0, 8)} contexto={contexto} />
+                {difs.dados.linhas.length > 8 && (
+                  <button type="button" className="pn-bloco__mais" onClick={() => setDetalhe("faltou")} aria-haspopup="dialog">
+                    Ver todas ({difs.dados.linhas.length})
+                  </button>
+                )}
+              </>
+            )}
+          </EstadoDaLista>
         </div>
       </BlocoDoPainel>
 
@@ -338,18 +385,24 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
         >
           <div>
             <p className="pn__nota pn__nota--bloco">{T.valorIntro}</p>
-            {valor.erro && <Aviso tipo="perigo">{valor.erro}</Aviso>}
-            {valor.dados && valor.dados.areas.length === 0 && <p className="hor-vazio">{T.semValor}</p>}
-            {valor.dados && valor.dados.areas.length > 0 && (
-              <>
-                <BarrasDoPainel
-                  rotulo="Valor do estoque por área"
-                  cor="neutra"
-                  linhas={valor.dados.areas.map((a) => ({ chave: a.area, nome: `${contexto.nomeDaArea[a.area] ?? a.area} (${T.itens(a.itens)})`, valor: Number(a.valorCentavos), texto: reais(a.valorCentavos) }))}
-                />
-                <p className="est-total pn-total">{T.totalGeral(reais(valor.dados.totalCentavos))}</p>
-              </>
-            )}
+            <EstadoDaLista
+              carregando={!valor.dados && !valor.erro}
+              erro={valor.erro}
+              vazio={valor.dados && valor.dados.areas.length === 0 ? T.semValor : null}
+              textoCarregando={T.carregandoValor}
+              aoTentarDeNovo={valor.repetir ? () => void carregarValor() : undefined}
+            >
+              {valor.dados && valor.dados.areas.length > 0 && (
+                <>
+                  <BarrasDoPainel
+                    rotulo="Valor do estoque por área"
+                    cor="neutra"
+                    linhas={valor.dados.areas.map((a) => ({ chave: a.area, nome: `${contexto.nomeDaArea[a.area] ?? a.area} (${T.itens(a.itens)})`, valor: Number(a.valorCentavos), texto: reais(a.valorCentavos) }))}
+                  />
+                  <p className="est-total pn-total">{T.totalGeral(reais(valor.dados.totalCentavos))}</p>
+                </>
+              )}
+            </EstadoDaLista>
           </div>
         </BlocoDoPainel>
       )}
@@ -357,7 +410,7 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
       {(detalhe === "perdas" || detalhe === "faltou" || detalhe === "sobrou" || detalhe === "valor") && (
         <JanelaModal
           titulo={detalhe === "perdas" ? T.perdas : detalhe === "valor" ? T.valor : T.diferencas}
-          tituloVisivel={<TopoDaGaveta olho={`Custos da área, ${detalhe === "valor" ? "agora" : intervalo}`} titulo={detalhe === "perdas" ? T.perdas : detalhe === "valor" ? T.valor : T.diferencas} />}
+          tituloVisivel={<TopoDaGaveta olho={`${T.titulo}, ${detalhe === "valor" ? "agora" : intervalo}`} titulo={detalhe === "perdas" ? T.perdas : detalhe === "valor" ? T.valor : T.diferencas} />}
           sujo={false}
           aoMexer={() => undefined}
           aoFechar={() => setDetalhe(null)}
@@ -376,14 +429,16 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
                     valor={antes.perdas ? (antes.perdas.totalCentavos !== null ? reais(antes.perdas.totalCentavos) : T.vezes(totalVezes(antes.perdas) ?? 0)) : "—"}
                   />
                 </div>
-                <div className="pn-detalhe__parte">
+                <div className="pn-detalhe__parte" data-testid="detalhe-por-motivo">
                   <h3>{T.porMotivo}</h3>
+                  {p.porMotivo.length === 0 && <p className="est-detalhe__vazio">{T.semPerdas}</p>}
                   {p.porMotivo.map((m) => (
                     <LinhaDoDetalhe key={m.motivo} nome={`${nomeDoMotivo(m.motivo)}, ${T.vezes(m.vezes)}`} valor={m.valorCentavos !== null ? reais(m.valorCentavos) : ""} />
                   ))}
                 </div>
-                <div className="pn-detalhe__parte">
+                <div className="pn-detalhe__parte" data-testid="detalhe-por-item">
                   <h3>{T.porItem}</h3>
+                  {p.itens.length === 0 && <p className="est-detalhe__vazio">{T.semPerdas}</p>}
                   {p.itens.map((i) => (
                     <LinhaDoDetalhe
                       key={`${i.motivo}-${i.itemId}`}
@@ -400,7 +455,7 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
                 <p>{T.diferencasIntro}</p>
                 <div className="pn-detalhe__parte">
                   <h3>{detalhe === "faltou" ? "O que faltou" : "O que sobrou"}</h3>
-                  <ListaDeDiferencas linhas={difs.dados.linhas.filter((l) => (detalhe === "faltou" ? l.diferenca.startsWith("-") : !l.diferenca.startsWith("-")))} contexto={contexto} />
+                  {daDiferenca.length === 0 ? <p className="est-detalhe__vazio">{detalhe === "faltou" ? T.nadaFaltou : T.nadaSobrou}</p> : <ListaDeDiferencas linhas={daDiferenca} contexto={contexto} />}
                 </div>
               </>
             )}
@@ -410,6 +465,7 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
                 <p>{T.valorIntro}</p>
                 <div className="pn-detalhe__parte">
                   <h3>Por área</h3>
+                  {valor.dados.areas.length === 0 && <p className="est-detalhe__vazio">{T.semValor}</p>}
                   {valor.dados.areas.map((a) => (
                     <LinhaDoDetalhe key={a.area} nome={`${contexto.nomeDaArea[a.area] ?? a.area} (${T.itens(a.itens)})`} valor={reais(a.valorCentavos)} />
                   ))}
@@ -424,7 +480,7 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
       {detalhe === "personalizado" && (
         <JanelaModal
           titulo="Período personalizado"
-          tituloVisivel={<TopoDaGaveta olho="Custos da área" titulo="Período personalizado" />}
+          tituloVisivel={<TopoDaGaveta olho={T.titulo} titulo="Período personalizado" />}
           sujo={false}
           aoMexer={() => undefined}
           aoFechar={() => setDetalhe(null)}
