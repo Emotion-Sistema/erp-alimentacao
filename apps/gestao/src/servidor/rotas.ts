@@ -174,6 +174,7 @@ import QRCode from "qrcode";
 import { listarAutorizacoes, pedirAutorizacao, responderAutorizacao, verMinhaAutorizacao } from "@erp/dominio";
 import { desbloquearCaixa, iniciarContagemSurpresa, resumoDoDia } from "@erp/dominio";
 import { mudarPrecoNoSite, verPrecosNoSite } from "@erp/dominio";
+import { contarPotes, historicoDeConsumo, movimentosDoSabor, painelDosPotes, pedidoAFranquia, perderPotes, poteAcabou, receberPotes, salvarSabor, trocarPote } from "@erp/dominio";
 import { listarOrcamentos, mudarSituacaoDoOrcamento, verOrcamento } from "@erp/dominio";
 import { caixasAbertos, contagemSurpresa, estornarQuitacao, quitacoesDoMeuCaixa } from "@erp/dominio";
 import { conferirFechamento, listarEnvelopes, listarFechamentos, recontarEnvelope, relatorioDoFechamento } from "@erp/dominio";
@@ -1014,6 +1015,28 @@ export const verSugestaoDeLinhas = seguro(async (req) => {
 export const verItensParaRepor = seguro(async (req) => json(await itensParaRepor(obterBanco(), await ator(req), filtroDaUrl(req))));
 /** Tela Reposição (decisão 0042, parte 6): os mesmos itens, com em uso, guardado, dias até acabar e (só com custos.ver) o valor sugerido. */
 export const verReposicao = seguro(async (req) => json(await reposicao(obterBanco(), await ator(req), filtroDaUrl(req))));
+
+// ---------- potes de sorvete da 60 Sabores (E21 parte 2, decisão 0045) ----------
+// Quem cuida dos potes (estoque.salao: supervisor e gerência) é conferido ANTES de ler o corpo; o domínio confere de
+// novo em cada função. O pedido à franquia é só de compras.gerenciar (conferido no domínio).
+const LIMITE_DOS_POTES = 64 * 1024;
+const dosPotes = (fn: (db: Banco, a: Ator | null, dados: unknown) => Promise<unknown>) =>
+  seguro(async (req) => {
+    const db = obterBanco();
+    const a = await ator(req);
+    await exigir(db, a, "estoque.salao", { tipo: "estoque_area", id: "sorvete" });
+    return json(await fn(db, a, await corpoJsonLimitado(req, LIMITE_DOS_POTES, "Pedido grande demais: divida em partes menores.")));
+  });
+export const verPotesDeSorvete = seguro(async (req) => json(await painelDosPotes(obterBanco(), await ator(req))));
+export const gravarSaborDeSorvete = dosPotes(salvarSabor);
+export const receberPotesDeSorvete = dosPotes(receberPotes);
+export const trocarPoteDeSorvete = dosPotes(trocarPote);
+export const poteDeSorveteAcabou = dosPotes(poteAcabou);
+export const perderPotesDeSorvete = dosPotes(perderPotes);
+export const contarPotesDeSorvete = dosPotes(contarPotes);
+export const verConsumoDeSorvete = seguro(async (req) => json(await historicoDeConsumo(obterBanco(), await ator(req), filtroDaUrl(req))));
+export const verMovimentosDoSabor = seguro(async (req) => json(await movimentosDoSabor(obterBanco(), await ator(req), filtroDaUrl(req))));
+export const verPedidoAFranquia = seguro(async (req) => json(await pedidoAFranquia(obterBanco(), await ator(req))));
 
 // ---------- caixa: sessão (E17 parte 1, decisão 0038) ----------
 export const verCaixa = seguro(async (req) => json(await situacaoDoCaixa(obterBanco(), await ator(req))));
