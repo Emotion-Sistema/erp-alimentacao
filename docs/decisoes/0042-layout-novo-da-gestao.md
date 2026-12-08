@@ -1523,5 +1523,12 @@ ficaram como estavam; outra obra cuida deles).
   Respondidos e Todos ficam sem número e a tela avisa. Ver os mais antigos pede a rota a paginar.
 - **Abrir um pedido sem reler a lista do Histórico:** pede uma leitura só da linha do tempo pelo navegador (rota nova ou ação
   do servidor, com a permissão de `linhaDoTempo`). Hoje abrir outro pedido relê a página (até 4 leituras da lista mais o
-  pedido); fechar e abrir de novo o mesmo não relê.
+  pedido); fechar e abrir de novo o mesmo não relê. **Fica como está** (decisão para depois, sem rota nova agora).
+
+### Observações aceitas na revisão (telas faltantes)
+- **Contagem das abas do Histórico não é um único retrato do banco:** as até 4 leituras de 50 são consultas separadas. Se um
+  pedido sair de um filtro no meio delas (ex.: com o filtro de valor, um item cancelado muda o total), as abas podem mostrar um
+  a menos até a próxima leitura. Raro e passageiro; aceito.
+- **Mensagem de vazio por aba:** só com a aba escolhida e nenhum outro filtro, a tela diz "Nenhum pedido cancelado hoje." (antes,
+  "Nenhum pedido com esses filtros. Tire um filtro ou mude a data."). Mudança aceita.
 
