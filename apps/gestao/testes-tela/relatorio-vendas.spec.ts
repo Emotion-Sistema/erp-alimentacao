@@ -238,7 +238,7 @@ test("telas de painel da parte 10: Custos do estoque, Consumo dos funcionários 
   await expect(page.getByTestId("mes")).toHaveText("outubro de 2026");
   await semEstouroDeLargura(page);
 
-  // Faturamento: continua para a E21, com o caminho para o Relatório de vendas (só para quem vê o faturamento).
+  // Faturamento (E21, decisão 0044): tem o caminho para o Relatório de vendas (só para quem vê o faturamento).
   await page.goto("/financeiro/faturamento");
   await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
   await page.context().clearCookies();

@@ -177,6 +177,7 @@ import { mudarPrecoNoSite, verPrecosNoSite } from "@erp/dominio";
 import { listarOrcamentos, mudarSituacaoDoOrcamento, verOrcamento } from "@erp/dominio";
 import { caixasAbertos, contagemSurpresa, estornarQuitacao, quitacoesDoMeuCaixa } from "@erp/dominio";
 import { conferirFechamento, listarEnvelopes, listarFechamentos, recontarEnvelope, relatorioDoFechamento } from "@erp/dominio";
+import { contasAReceberDosFuncionarios, extratoParaOFinanceiro, faturamentoDoPeriodo, mudarAvisoDaConta, origemDoFaturamento, verAvisoDaConta } from "@erp/dominio";
 import { aplicarDescontoFuncionario, extratoDoFuncionario, meuExtrato, mudarDescontoDoFuncionario, quitarContaDoFuncionario, relatorioDeConsumo, verDescontoDoFuncionario } from "@erp/dominio";
 import { aplicarDesconto, dividirConta, estornarPagamento, painelDeContas, pedirConta, quitarSemValor, receberPagamento, verConta } from "@erp/dominio";
 import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimentoDoCaixa, lerAjustesDoCaixa, salvarAjustesDoCaixa, situacaoDoCaixa } from "@erp/dominio";
@@ -1068,3 +1069,26 @@ export const mudarPrecoDoSite = seguro(async (req) => json(await mudarPrecoNoSit
 export const verOrcamentosDeEmpresas = seguro(async (req) => json(await listarOrcamentos(obterBanco(), await ator(req), { situacao: new URL(req.url).searchParams.get("situacao") ?? "todos" })));
 export const verOrcamentoDeEmpresa = seguro(async (req) => json(await verOrcamento(obterBanco(), await ator(req), { id: new URL(req.url).searchParams.get("id") ?? "" })));
 export const mudarSituacaoDeOrcamento = seguro(async (req) => json(await mudarSituacaoDoOrcamento(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+// ---------- financeiro básico (E21 parte 1, decisão 0044) ----------
+/** Só os parâmetros que vieram (o domínio recusa o que sobrar ou faltar). */
+function parametros(req: Request, nomes: readonly string[]): Record<string, string> {
+  const q = new URL(req.url).searchParams;
+  const saida: Record<string, string> = {};
+  for (const n of nomes) {
+    const v = q.get(n);
+    if (v !== null) saida[n] = v.slice(0, 60);
+  }
+  return saida;
+}
+export const verFaturamento = seguro(async (req) => json(await faturamentoDoPeriodo(obterBanco(), await ator(req), parametros(req, ["de", "ate"]))));
+export const verOrigemDoFaturamento = seguro(async (req) => {
+  const { sessao, ...resto } = parametros(req, ["de", "ate", "grupo", "dia", "forma", "bandeira", "canal", "sessao"]);
+  return json(await origemDoFaturamento(obterBanco(), await ator(req), { ...resto, ...(sessao !== undefined ? { sessaoId: /^[0-9]{1,10}$/.test(sessao) ? Number(sessao) : -1 } : {}) }));
+});
+export const verContasAReceber = seguro(async (req) => json(await contasAReceberDosFuncionarios(obterBanco(), await ator(req), parametros(req, ["mes"]))));
+export const verExtratoParaOFinanceiro = seguro(async (req) => {
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  return json(await extratoParaOFinanceiro(obterBanco(), await ator(req), { funcionarioId: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
+});
+export const verAvisoDaContaDoFuncionario = seguro(async (req) => json(await verAvisoDaConta(obterBanco(), await ator(req))));
+export const gravarAvisoDaContaDoFuncionario = seguro(async (req) => json(await mudarAvisoDaConta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));

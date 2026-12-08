@@ -1,18 +1,23 @@
-import Link from "next/link";
-import { paginaDoItem } from "../../pagina-do-item";
+import { pode } from "@erp/dominio";
+import { Casca } from "../../Casca";
+import { carregarAtor } from "../../sessao-servidor";
+import { Faturamento } from "./Faturamento";
+import "../../cadastros/ingredientes.css";
+import "../financeiro.css";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Faturamento (E21). Ainda sem tela: o faturamento por forma de pagamento é regra do financeiro (E21) e não
- * entrou na parte 10 do layout (decisão 0042). Enquanto isso, aponta para o Relatório de vendas, que quem vê
- * o faturamento também abre (os sócios, o administrador e o financeiro têm `caixa.fechamentos_ver`).
+ * Faturamento (E21 parte 1, decisão 0044; modelo Painel da decisão 0042): vem sozinho dos fechamentos de caixa conferidos.
+ * Sócios, administrador e financeiro (faturamento.ver); a Casca confere no servidor e a API confere de novo. O gerente
+ * (não sócio), o caixa e o supervisor são recusados (decisão 0041).
  */
-export default function Pagina() {
-  // Numa linha só: o teste menu-exige lê a ação da página daqui.
-  return paginaDoItem("financeiro", "/financeiro/faturamento", "faturamento da empresa por dia e por forma de pagamento.", (
-    <p className="hor-tela__intro" data-testid="ver-relatorio-de-vendas">
-      Enquanto isso, as vendas por dia, por canal e os mais vendidos estão no <Link href="/relatorios/vendas">Relatório de vendas</Link>.
-    </p>
-  ));
+export default async function Pagina() {
+  const ator = await carregarAtor();
+  return (
+    // Quem usa a gestão inteira (sócios, administrador) vê pelo menu agrupado; o financeiro, pelo aplicativo dele.
+    <Casca ator={ator} app={pode(ator.cargoAtivo, "auditoria.ver") ? "gestao" : "financeiro"} exige="faturamento.ver">
+      <Faturamento podeVerPedidos={pode(ator.cargoAtivo, "pedidos.ver_todos")} />
+    </Casca>
+  );
 }

@@ -1,0 +1,222 @@
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { entrar, janelaEmGaveta, loginDoCargo, semEstouroDeLargura, sql } from "./ajudas";
+import { BANCO } from "./playwright.config";
+
+// Financeiro básico (E21 parte 1, decisão 0044): Faturamento (modelo Painel) e Contas a receber dos funcionários (lista
+// padrão com gaveta). Os dados são feitos pelo caminho de verdade (o caixa recebe e fecha; a volta do worker lança): o
+// Faturamento mostra o fechamento conferido sem digitação, o não conferido como "esperando", e cada número abre a origem
+// com a mesma soma. Estados carregando, vazio e erro com "Tentar de novo"; 390, 1280 e 1440; claro e escuro; quem pode.
+
+test.describe.configure({ mode: "serial" });
+test.use({ viewport: { width: 1280, height: 900 } });
+
+type Dados = {
+  sessaoId: number;
+  terminal: string;
+  paraConferir: number;
+  terminalParaConferir: string;
+  faturamentoCentavos: number;
+  recebidoCentavos: number;
+  fernanda: { id: number; nome: string; saldoCentavos: number };
+  gustavo: { id: number; nome: string; saldoCentavos: number };
+};
+let d: Dados;
+
+test.beforeAll(() => {
+  const saida = execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/financeiro-dados.ts"], {
+    cwd: join(import.meta.dirname, "..", "..", ".."),
+    env: { ...process.env, DATABASE_URL: BANCO },
+    encoding: "utf8",
+  });
+  d = JSON.parse(saida.trim().split("\n").at(-1)!) as Dados;
+});
+
+const reais = (c: number) => `R$ ${Math.floor(c / 100).toLocaleString("pt-BR")},${String(c % 100).padStart(2, "0")}`;
+const numero = (page: Page, id: string) => page.getByTestId(`numero-${id}`);
+
+test.describe("Faturamento", () => {
+  test("o fechamento conferido aparece sem digitação; cada número abre a origem com a mesma soma; o não conferido espera", async ({ page }) => {
+    await entrar(page, loginDoCargo("financeiro"));
+    await page.goto("/financeiro/faturamento");
+    await expect(page.getByRole("heading", { level: 1, name: "Faturamento" })).toBeAttached();
+    await expect(page.getByText("Esta tela chega na etapa")).toHaveCount(0);
+    // O fechamento que espera o gerente aparece à parte (ainda não entrou).
+    await expect(page.getByTestId("esperando")).toContainText(d.terminalParaConferir);
+    await expect(page.getByTestId("esperando").getByRole("link", { name: "Ver em Fechamentos do caixa" })).toBeVisible();
+    // O conferido está na tabela dos fechamentos, com o recebido dele.
+    const linha = page.getByTestId("fechamentos").locator("tr", { hasText: d.terminal });
+    await expect(linha).toContainText(reais(d.recebidoCentavos));
+    await expect(linha).toContainText("Pelo sistema");
+    await expect(page.getByTestId("fechamentos")).not.toContainText(d.terminalParaConferir);
+
+    // Cada número abre a origem e a soma da origem é o número.
+    for (const id of ["faturamento", "recebido", "conta", "quitacoes"]) {
+      const valor = (await numero(page, id).textContent())!.trim();
+      await page.locator(`.pn-numero[data-numero="${id}"] button`).click();
+      const gaveta = page.getByTestId("origem");
+      await expect(gaveta).toBeVisible();
+      await janelaEmGaveta(page, gaveta);
+      await expect(gaveta.getByTestId("valor-da-origem")).toHaveText(valor);
+      await expect(gaveta.locator(".pn-detalhe__linha--forte")).toContainText(valor);
+      await page.keyboard.press("Escape");
+      await expect(gaveta).toHaveCount(0);
+    }
+
+    // Por forma: crédito Visa abre os pagamentos com o fechamento de cada um.
+    await page.getByTestId("por-forma").getByRole("button", { name: /Crédito Visa/ }).click();
+    const visa = page.getByTestId("origem");
+    await expect(visa.getByTestId("itens-da-origem")).toContainText(d.terminal);
+    await page.keyboard.press("Escape");
+
+    // O fechamento abre a origem dele e, dela, o relatório do fechamento (Fechamentos do caixa).
+    await linha.getByRole("button").first().click();
+    const origem = page.getByTestId("origem");
+    await expect(origem.getByTestId("valor-da-origem")).toHaveText(reais(d.recebidoCentavos));
+    await expect(origem.locator(".pn-detalhe__linha--forte")).toContainText(reais(d.recebidoCentavos));
+    // Recebido: o dinheiro, o crédito Visa e o pagamento da conta (as duas compras na conta ficam fora: o dinheiro não veio).
+    await expect(origem.getByTestId("itens-da-origem").locator("li")).toHaveCount(3);
+    await origem.getByRole("link", { name: "Abrir o relatório deste fechamento" }).click();
+    await page.waitForURL(`**/fechamentos-do-caixa?sessao=${d.sessaoId}`);
+    await expect(page.getByRole("dialog", { name: new RegExp(d.terminal) })).toBeVisible();
+    await semEstouroDeLargura(page);
+  });
+
+  test("carregando, erro com \"Tentar de novo\" e período sem fechamento", async ({ page }) => {
+    let falhar = true;
+    await page.route("**/api/financeiro/faturamento?*", async (rota) => {
+      if (!falhar) return rota.fallback();
+      await new Promise((r) => setTimeout(r, 600));
+      await rota.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ mensagem: "Falha de teste ao ler o faturamento." }) });
+    });
+    await entrar(page, loginDoCargo("financeiro"));
+    await page.goto("/financeiro/faturamento");
+    await expect(page.getByTestId("lista-carregando")).toBeVisible();
+    await expect(page.getByTestId("lista-erro")).toContainText("Falha de teste ao ler o faturamento.");
+    falhar = false;
+    await page.getByTestId("lista-erro").getByRole("button", { name: "Tentar de novo" }).click();
+    await expect(page.getByTestId("lista-erro")).toHaveCount(0);
+    await expect(numero(page, "faturamento")).toBeVisible();
+    // Outro período, sem fechamento: vazio com a explicação.
+    await page.getByRole("button", { name: "Outro período" }).click();
+    const janela = page.getByTestId("janela-periodo");
+    await janela.getByLabel("De").fill("2020-01-01");
+    await janela.getByLabel("Até").fill("2020-01-31");
+    await janela.getByRole("button", { name: "Ver o período" }).click();
+    await expect(page.getByTestId("intervalo")).toHaveText("01/01 a 31/01/2020");
+    await expect(page.getByTestId("vazio")).toContainText("Nenhum fechamento conferido neste período");
+    await expect(numero(page, "faturamento")).toHaveText("R$ 0,00");
+  });
+});
+
+test.describe("Contas a receber dos funcionários", () => {
+  test("o saldo de cada um, o fechamento do mês, o desligado em destaque e o extrato na gaveta", async ({ page }) => {
+    await entrar(page, loginDoCargo("financeiro"));
+    await page.goto("/financeiro");
+    await expect(page.getByRole("heading", { level: 1, name: "Contas" })).toBeAttached();
+    await expect(page.getByText("Esta tela chega na etapa")).toHaveCount(0);
+    const fer = page.getByTestId(`conta-${d.fernanda.id}`);
+    await expect(fer).toContainText(reais(d.fernanda.saldoCentavos));
+    // Comprou 18,00 e pagou 5,00 no mês.
+    await expect(fer).toContainText("R$ 18,00");
+    await expect(fer).toContainText("R$ 5,00");
+    // O desligado com saldo: aviso, selo e a visão própria.
+    await expect(page.getByTestId("aviso-desligados")).toContainText(d.gustavo.nome);
+    await page.getByRole("tab", { name: /^Desligados com saldo/ }).click();
+    await expect(page.getByTestId(`conta-${d.gustavo.id}`)).toContainText("Desligado");
+    await expect(page.getByTestId(`conta-${d.fernanda.id}`)).toHaveCount(0);
+    await page.getByRole("tab", { name: /^Devem/ }).click();
+    // Busca sem acento.
+    await page.getByLabel("Buscar funcionário").fill(d.fernanda.nome.toLowerCase());
+    await expect(page.locator("#contas-a-receber tbody tr")).toHaveCount(1);
+    // A gaveta com o extrato (pelo teclado: Enter no nome).
+    await fer.getByRole("button", { name: `Ver o extrato de ${d.fernanda.nome}` }).focus();
+    await page.keyboard.press("Enter");
+    const gaveta = page.getByTestId("janela-extrato");
+    await expect(gaveta).toBeVisible();
+    await janelaEmGaveta(page, gaveta);
+    await expect(gaveta.getByTestId("extrato").locator("li")).toHaveCount(2);
+    await page.keyboard.press("Escape");
+    await expect(gaveta).toHaveCount(0);
+    // Mês passado: o fechamento do mês anterior (a Fernanda ainda não devia).
+    await page.getByRole("button", { name: /^Mês/ }).click();
+    await page.getByRole("menuitemradio").nth(1).click();
+    await expect(fer).toContainText("R$ 0,00");
+  });
+
+  test("carregando, erro com \"Tentar de novo\" e vazio", async ({ page }) => {
+    let modo: "erro" | "vazio" | "normal" = "erro";
+    await page.route("**/api/financeiro/funcionarios*", async (rota) => {
+      if (new URL(rota.request().url()).pathname !== "/api/financeiro/funcionarios" || modo === "normal") return rota.fallback();
+      await new Promise((r) => setTimeout(r, 600));
+      if (modo === "erro") return rota.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ mensagem: "Falha de teste ao ler as contas." }) });
+      return rota.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ mes: "2026-12", mesAberto: true, limiteDoAvisoCentavos: 20000, contas: [] }) });
+    });
+    await entrar(page, loginDoCargo("financeiro"));
+    await page.goto("/financeiro");
+    await expect(page.getByTestId("lista-carregando")).toBeVisible();
+    await expect(page.getByTestId("lista-erro")).toContainText("Falha de teste ao ler as contas.");
+    modo = "vazio";
+    await page.getByTestId("lista-erro").getByRole("button", { name: "Tentar de novo" }).click();
+    await expect(page.getByText("Nenhum funcionário comprou na conta ainda.")).toBeVisible();
+  });
+});
+
+test("tamanhos (390, 1280, 1440) e temas (claro e escuro): sem estouro, uma coluna no celular", async ({ page }) => {
+  const login = loginDoCargo("financeiro");
+  await entrar(page, login);
+  for (const tema of ["claro", "escuro"] as const) {
+    sql(`UPDATE usuario SET tema = '${tema}' WHERE login = '${login}'`);
+    for (const largura of [390, 1280, 1440]) {
+      await page.setViewportSize({ width: largura, height: 900 });
+      for (const caminho of ["/financeiro/faturamento", "/financeiro"]) {
+        await page.goto(caminho);
+        await expect(page.locator("html")).toHaveAttribute("data-tema", tema);
+        await expect(caminho === "/financeiro" ? page.getByTestId(`conta-${d.fernanda.id}`) : numero(page, "faturamento")).toBeVisible();
+        await semEstouroDeLargura(page);
+        if (largura === 390 && caminho === "/financeiro") await expect(page.locator("#contas-a-receber tbody")).toHaveCount(0);
+      }
+    }
+  }
+  sql(`UPDATE usuario SET tema = 'claro' WHERE login = '${login}'`);
+});
+
+test.describe("quem pode", () => {
+  for (const [cargo, doisFatores] of [
+    ["dono", true],
+    ["gerente_geral", true],
+    ["administrador", true],
+  ] as const)
+    test(`${cargo} vê o Faturamento e as Contas`, async ({ page }) => {
+      await entrar(page, loginDoCargo(cargo), doisFatores);
+      await page.goto("/financeiro/faturamento");
+      await expect(numero(page, "faturamento")).toBeVisible();
+      await page.goto("/financeiro");
+      await expect(page.getByTestId(`conta-${d.fernanda.id}`)).toBeVisible();
+    });
+
+  for (const cargo of ["gerente", "caixa", "supervisor"])
+    test(`${cargo} é recusado na tela e na API`, async ({ page }) => {
+      await entrar(page, loginDoCargo(cargo));
+      for (const caminho of ["/financeiro/faturamento", "/financeiro"]) {
+        await page.goto(caminho);
+        await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
+      }
+      const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+      for (const api of [
+        `/api/financeiro/faturamento?de=${hoje}&ate=${hoje}`,
+        `/api/financeiro/faturamento/origem?de=${hoje}&ate=${hoje}&grupo=faturamento`,
+        "/api/financeiro/funcionarios",
+        `/api/financeiro/funcionarios/extrato?id=${d.fernanda.id}`,
+      ])
+        expect((await page.request.get(api)).status(), api).toBe(403);
+    });
+});
+
+test("Configurações, Caixa: o gerente define o valor do aviso da conta do funcionário", async ({ page }) => {
+  await entrar(page, loginDoCargo("gerente"));
+  await page.goto("/configuracoes?secao=caixa");
+  const bloco = page.getByTestId("aviso-conta-funcionario");
+  await expect(bloco.getByTestId("limite-aviso-conta")).toHaveValue(/\d+,\d{2}/);
+});

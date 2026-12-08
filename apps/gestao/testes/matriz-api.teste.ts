@@ -164,6 +164,14 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/caixa/desconto-funcionario/config", acao: "configuracao.gerenciar", chamar: (c) => r.gravarPorcentoDoFuncionario(req("/api/caixa/desconto-funcionario/config", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/caixa/funcionario", acao: "pagamento.marcar_pago", ou: ["funcionarios.consumo"], chamar: (c) => r.verContaDoFuncionario(req("/api/caixa/funcionario?login=ninguem-inexistente", "GET", c)) },
   { metodo: "POST", caminho: "/api/caixa/funcionario/quitar", acao: "pagamento.marcar_pago", chamar: (c) => r.quitarFuncionario(req("/api/caixa/funcionario/quitar", "POST", c, {})) },
+  // Financeiro básico (E21 parte 1, decisão 0044): faturamento com faturamento.ver; contas a receber dos funcionários com
+  // financeiro.ver; o limite do aviso da conta com caixa.configurar (o gerente define).
+  { metodo: "GET", caminho: "/api/financeiro/faturamento", acao: "faturamento.ver", chamar: (c) => r.verFaturamento(req("/api/financeiro/faturamento?de=x", "GET", c)) },
+  { metodo: "GET", caminho: "/api/financeiro/faturamento/origem", acao: "faturamento.ver", chamar: (c) => r.verOrigemDoFaturamento(req("/api/financeiro/faturamento/origem?de=x", "GET", c)) },
+  { metodo: "GET", caminho: "/api/financeiro/funcionarios", acao: "financeiro.ver", chamar: (c) => r.verContasAReceber(req("/api/financeiro/funcionarios?mes=x", "GET", c)) },
+  { metodo: "GET", caminho: "/api/financeiro/funcionarios/extrato", acao: "financeiro.ver", chamar: (c) => r.verExtratoParaOFinanceiro(req(`/api/financeiro/funcionarios/extrato?id=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "GET", caminho: "/api/caixa/conta-funcionario/aviso", acao: "caixa.configurar", chamar: (c) => r.verAvisoDaContaDoFuncionario(req("/api/caixa/conta-funcionario/aviso", "GET", c)) },
+  { metodo: "POST", caminho: "/api/caixa/conta-funcionario/aviso", acao: "caixa.configurar", chamar: (c) => r.gravarAvisoDaContaDoFuncionario(req("/api/caixa/conta-funcionario/aviso", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/funcionarios/consumo", acao: "funcionarios.consumo", chamar: (c) => r.verConsumoDosFuncionarios(req("/api/funcionarios/consumo?mes=x", "GET", c)) },
   { metodo: "GET", caminho: "/api/minha-conta/extrato", acao: "sessao" },
   // E18: fechamentos do caixa para o gerente.

@@ -1,0 +1,49 @@
+/* ==========================================================================================
+ * Financeiro (E21 parte 1, decisão 0044): só o que é das telas do Faturamento e das Contas. As peças são as do
+ * modelo Painel (`painel/painel.css`) e da lista padrão; aqui só variáveis do tema, sem cor escrita.
+ * ========================================================================================== */
+.fat-avisos { display: grid; gap: var(--espaco-2); }
+.fat-avisos a { color: inherit; font-weight: var(--peso-forte); }
+
+/* Lista "nome ... valor" que abre a origem (por forma e por canal). */
+.fat-lista { display: grid; margin: 0; padding: 0; list-style: none; }
+.fat-lista > li + li { border-top: 1px solid var(--cor-linha); }
+.fat-lista--discreta { margin-top: var(--espaco-3); }
+.fat-linha {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--espaco-3); width: 100%;
+  min-height: var(--alvo-controle); padding: var(--espaco-2) var(--espaco-1); border: 0; border-radius: var(--raio-controle);
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.fat-linha:hover { background: var(--cor-superficie); }
+.fat-linha:hover .fat-linha__nome { text-decoration: underline; text-underline-offset: 3px; }
+.fat-linha:focus-visible { outline: none; box-shadow: var(--anel-foco); }
+.fat-linha__nome { min-width: 0; overflow-wrap: anywhere; font-size: 0.9375rem; }
+.fat-linha__apoio { grid-column: 1; font-size: 0.75rem; color: var(--cor-texto-suave); }
+.fat-linha__valor { grid-column: 2; grid-row: 1 / span 2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* O nome da linha da tabela que abre a origem (botão com cara de link). */
+.fat-abrir {
+  display: inline-flex; align-items: center; min-height: var(--alvo-controle); padding: 0; border: 0; background: transparent;
+  color: var(--cor-texto); font: inherit; font-weight: var(--peso-forte); text-align: left; text-decoration: underline;
+  text-decoration-color: var(--cor-borda-suave); text-underline-offset: 3px; cursor: pointer;
+}
+.fat-abrir:hover { text-decoration-color: currentColor; }
+.fat-abrir:focus-visible { outline: none; box-shadow: var(--anel-foco); border-radius: 4px; }
+.fat-apoio { display: block; font-size: 0.75rem; font-weight: 400; color: var(--cor-texto-suave); }
+
+/* A origem na gaveta. */
+.fat-origem { display: grid; margin: 0; padding: 0; list-style: none; }
+.fat-origem > li + li { border-top: 1px solid var(--cor-linha); }
+.fat-origem__nome { display: grid; gap: 2px; color: var(--cor-texto); }
+.fat-origem a, .fat-origem__nome a { color: inherit; }
+
+.casca .fat-nota { margin: 0; }
+.fat-nota a { color: inherit; font-weight: var(--peso-forte); }
+
+/* Contas a receber: selos ao lado do nome; o resumo do mês. */
+.ct-selos { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.ct-resumo { margin: 0; }
+
+@media (max-width: 40rem) {
+  .fat-linha, .fat-abrir { min-height: 48px; }
+}

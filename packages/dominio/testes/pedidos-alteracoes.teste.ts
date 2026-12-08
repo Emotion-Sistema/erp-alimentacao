@@ -171,12 +171,14 @@ describe("desistir da comanda sem envio", () => {
       await travado;
       const des = desistirDoPedido(db, atendente, { pedidoId });
       await new Promise((r) => setTimeout(r, 150));
-      const outra = segunda === "enviar" ? enviarRodada(db, atendente, { pedidoId, rodadaId }) : lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 });
+      // erroDe já fica esperando a recusa: se ela chegar antes do "await" lá embaixo, não vira rejeição sem tratamento
+      // (era o "Unhandled Rejection: Este pedido já foi fechado." que aparecia às vezes na suíte inteira).
+      const outra = erroDe(segunda === "enviar" ? enviarRodada(db, atendente, { pedidoId, rodadaId }) : lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 }));
       await new Promise((r) => setTimeout(r, 150));
       soltar();
       await trava;
       expect((await des).repetido).toBe(false);
-      const e = await erroDe(outra);
+      const e = await outra;
       expect(e.message, segunda).toMatch(/já foi fechado/);
       const tickets = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'`.execute(db);
       expect(tickets.rows[0]!.n).toBe(0);

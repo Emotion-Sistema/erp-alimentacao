@@ -81,6 +81,20 @@ export function FechamentosDoCaixa({ podeConferir = false, usuarioId }: { podeCo
       vivo = false;
     };
   }, [carregar]);
+  // `?sessao=N` (vindo do Faturamento, E21: "todo número abre a origem"): abre o relatório daquele fechamento, mesmo
+  // fora dos 100 mais novos da lista. O servidor confere a permissão e a loja de novo.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("sessao");
+    if (!id || !/^[0-9]{1,10}$/.test(id)) return;
+    let vivo = true;
+    void chamar<RelatorioDoFechamento>(`/api/caixa/fechamentos/relatorio?id=${id}`).then((x) => {
+      if (vivo && x.ok && x.dados) setAberto(x.dados);
+      else if (vivo && !x.ok) setErro(x.mensagem);
+    });
+    return () => {
+      vivo = false;
+    };
+  }, []);
 
   const termo = semAcento(busca.trim());
   const filtrar = (l: FechamentoNaLista[]) => (termo ? l.filter((f) => semAcento(`${f.terminal} ${f.operador}`).includes(termo)) : l);

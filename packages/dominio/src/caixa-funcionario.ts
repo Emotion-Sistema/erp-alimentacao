@@ -61,7 +61,8 @@ export async function saldoDoFuncionario(db: Banco, funcionarioId: number): Prom
   return Number(r.rows[0]!.saldo);
 }
 
-async function montarExtrato(db: Banco, funcionarioId: number): Promise<ExtratoDoFuncionario> {
+/** O extrato montado (sem conferir permissão: quem chama confere). */
+export async function montarExtrato(db: Banco, funcionarioId: number): Promise<ExtratoDoFuncionario> {
   const u = (await sql<{ nome: string }>`SELECT nome FROM usuario WHERE id = ${funcionarioId}`.execute(db)).rows[0];
   if (!u) throw new ErroDeRegra("nao_encontrado", "Funcionário não encontrado.");
   const compras = (
