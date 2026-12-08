@@ -100,7 +100,8 @@ Telas faltantes (nenhuma peça nova): lista padrão **montada no servidor**, qua
 chama o domínio; a lista só troca o endereço com `router.push` dentro de `useTransition`, que dá o "carregando"; a falha que não
 é recusa do domínio vira "Tentar de novo" com `router.refresh()`): `historico/ListaDoHistorico.tsx`. A gaveta de detalhe também
 pode ficar no endereço (`?pedido=`): o endereço antigo do detalhe redireciona para a lista com a gaveta aberta, e o topo e o menu
-ficam certos sem mexer na casca. Filtros de digitar numa gaveta aberta por chips na barra (`historico/FiltrosDoHistorico.tsx`).
+ficam certos sem mexer na casca. O que não precisa de dado novo (fechar a gaveta, a página de 50 de uma lista que já está toda na
+tela) muda o endereço com `window.history.pushState`/`replaceState`, sem nova leitura (o Next acompanha em `useSearchParams`). Filtros de digitar numa gaveta aberta por chips na barra (`historico/FiltrosDoHistorico.tsx`).
 **Cartões com ação:** `CartaoQueAbre` sem `aoAbrir`, o selo no `lado` e os botões no `depois`, com o forte só no primeiro
 (`autorizacoes/Autorizacoes.tsx`). Data desenhada no servidor e no navegador: montada peça por peça (`quando` em
 `historico/comum.ts`), para os dois textos serem iguais.

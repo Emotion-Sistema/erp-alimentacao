@@ -1417,11 +1417,14 @@ ficaram como estavam; outra obra cuida deles).
    novo, sem recarregar, e a tela mostra "carregando".
    - **Abas pela situação** (Todos, Abertos, Entregues, Fechados, Cancelados): é o filtro `situacao` de antes, no endereço.
    - **O número das abas:** o domínio devolve a busca de 50 em 50, como antes. Para contar, a página lê a busca sem a situação,
-     de 50 em 50, **até 200 pedidos** (até 4 leituras da mesma função, com a mesma permissão): cabendo, a tela tem todos os
-     pedidos dos filtros, conta cada aba (já com a busca da barra) e mostra 50 por página com o total ("1–50 de 111 pedidos").
-     Passando de 200, como antes: a aba e a página vão ao domínio (`?situacao=`, `?pagina=`), a página diz "Pedidos 51 a 100 (há
-     mais)" e as abas ficam sem número (só a aberta mostra quantos achou, se couber numa página), como em Empresas. Nenhum
-     número pela metade. Um pedido novo entre uma leitura e outra não aparece duas vezes.
+     de 50 em 50, **até 200 pedidos** (`historico/leitura.ts`, com a mesma permissão). **Leituras por abertura da página:** de 1
+     a 4 (uma por página de 50 até a busca acabar, no máximo 4); cabendo, a tela tem todos os pedidos dos filtros, conta cada aba
+     (já com a busca da barra) e mostra 50 por página com o total ("1–50 de 111 pedidos"); a página escolhida vai no endereço
+     (`?pagina=`) **sem nova leitura** ("voltar" e o link guardado caem nela). Passando de 200, como antes: a aba Todos usa as
+     páginas já lidas (até a 4ª); só a aba de uma situação, ou uma página depois da 4ª, faz uma 5ª leitura, que é a lista
+     mostrada (nenhuma leitura é jogada fora); a página diz "Pedidos 51 a 100 (há mais)" e as abas ficam sem número (só a aberta
+     mostra quantos achou, se couber numa página), como em Empresas. Nenhum número pela metade. Um pedido novo entre uma leitura
+     e outra não aparece duas vezes.
    - **Chips no lugar do formulário:** "Período" (diz "Período: hoje", o dia, o intervalo ou "todos os dias") e "Mais filtros"
      abrem a gaveta "Filtros do histórico" com os campos de antes (de, até, número, cliente, mesa, produto, aberto a partir das e
      até as, valor a partir de e até), com a ajuda recolhida no "?" e os mesmos textos de explicação e exemplo; **Canal,
@@ -1448,12 +1451,17 @@ ficaram como estavam; outra obra cuida deles).
    onde, a parte e o tempo desde o anterior. A gaveta fica no endereço (`/historico?pedido=N`, junto dos filtros da lista):
    **o endereço antigo `/historico/N` continua** (a busca geral leva para ele, e links guardados também) e vai para a lista com
    a gaveta aberta. Assim o topo diz "Histórico de pedidos" e o item do menu fica aceso (antes, "Início"), sem mexer no topo
-   comum. A leitura continua no servidor (`linhaDoTempo`, a mesma permissão; fora dela, "Pedido não encontrado."). **Imprimir**
+   comum. A leitura continua no servidor (`linhaDoTempo`, a mesma permissão; fora dela, "Pedido não encontrado."). **Fechar** a
+   gaveta, e abrir de novo o mesmo pedido, só troca o endereço (sem ler a página de novo). **Abrir outro pedido ainda relê a
+   página inteira** (a lista e o pedido): não existe rota que leia só a linha do tempo, e criar uma (ou uma ação do servidor) é
+   rota nova com permissão, fora desta obra; ficou como pendência. **Imprimir**
    imprime só o pedido (sem o menu, o topo, a lista e os botões), em quantas folhas precisar. Esc fecha e o foco volta ao nome.
 3. **Autorizações em cartões com ação** (as peças da lista padrão; nada depende do `horarios.css`, então as bolinhas sumiram):
    abas com a contagem **Esperando** (a inicial), **Respondidos** (aprovados, recusados, vencidos e usados; antes, a lista
    "Respondidos nas últimas 24 horas" embaixo) e **Todos**. Esperando vem do que vence primeiro ao último; **um laranja só: o
-   "Aprovar" do primeiro** (o mais antigo), como o "Precisa de você" da tela Hoje (antes, cada pedido tinha o seu laranja). O
+   "Aprovar" do primeiro** (o mais antigo), como o "Precisa de você" da tela Hoje (antes, cada pedido tinha o seu laranja).
+   **Toque rápido:** quando um pedido sai de Esperando (alguém respondeu, ele venceu ou a releitura de 5 s o tirou) e os de
+   baixo sobem, os botões ficam travados por 1 segundo, para o toque que ia no de cima não aprovar o que subiu. O
    cartão mostra quem pediu, no caixa, quando e até quando vale; o respondido mostra quem respondeu. Carregando e erro com
    "Tentar de novo"; a releitura (a cada 5 segundos) que falha deixa a lista na tela com o aviso e "Tentar de novo". As mesmas
    rotas e corpos (`GET /api/caixa/autorizacoes/pendentes`, `POST /api/caixa/autorizacoes/responder { id, aprovado }`), as
@@ -1461,9 +1469,9 @@ ficaram como estavam; outra obra cuida deles).
    Respondidos e Todos ficam sem número). Quem acompanha sem aprovar (sócio investidor e administrador) vê "Esperando
    resposta", sem botões, e a frase do topo diz quem libera (os nomes saem de `CARGOS_QUE_LIBERAM`).
 4. **`/gestao` leva à tela Hoje.** O endereço continua: é a entrada (`start_url`) do atalho instalado da Gestão, com o escopo
-   "/". Quem podia abrir o Resumo (a mesma ação de antes, `usuarios.ver`: sócios, administrador, gerente e supervisor, todos do
-   menu agrupado) vai para `/` (redirecionamento temporário, 307), dentro do escopo do atalho. Os outros cargos continuam com a
-   recusa de sempre ("Seu cargo não permite esta tela"). O item "Resumo" continua no catálogo do aplicativo Gestão (é o endereço
+   "/". Quem tem a tela Hoje (a mesma condição dela: o menu agrupado; sócios, administrador, gerente e supervisor) vai para `/`
+   (redirecionamento temporário, 307), dentro do escopo do atalho. Os outros cargos continuam com a recusa de sempre ("Seu
+   cargo não permite esta tela"; a ação do item, `usuarios.ver`, que eles não têm). O item "Resumo" continua no catálogo do aplicativo Gestão (é o endereço
    do atalho; o menu agrupado já não o mostrava).
 
 ### O que mudou de lugar (nenhum comportamento saiu)
@@ -1480,11 +1488,14 @@ ficaram como estavam; outra obra cuida deles).
 - Teste de tela novo `telas-faltantes.spec.ts`: Histórico (abas que somam, também com a busca; busca sem acento e a oferta de
   procurar no servidor; chips e a gaveta dos filtros com o foco certo; Período; "Tirar os filtros"; Colunas guardadas depois de
   recarregar; "Data inválida." com "Mudar os filtros"; vazio com a mensagem de sempre; carregando ao trocar de aba; a falha ao ler
-  com "Tentar de novo" na lista e na gaveta; mais de 200 pedidos com as páginas do servidor e as abas sem número, e até 200 com o
-  total; celular com cartões e a folha de baixo); a gaveta do pedido (clique, Enter, Esc com o foco de volta, `/historico/N`
+  com "Tentar de novo"; mais de 200 pedidos com as páginas do servidor e as abas sem número, e até 200 com o total e a página no
+  endereço, sem nova leitura, com "voltar" e recarregar; celular com cartões e a folha de baixo); a gaveta do pedido (clique,
+  Enter, Esc com o foco de volta, fechar e abrir de novo sem nova leitura, `/historico/N`
   levando à lista com a gaveta, topo e menu no Histórico, imprimir só o pedido, a planilha, "Pedido não encontrado."); quem vê o
-  quê (o supervisor sem o pedido do delivery, nem pela gaveta; a cozinheira recusada, também pelo endereço do pedido);
-  Autorizações (sem bolinha, abas que somam, um laranja só no que vence primeiro, recusar e aprovar com os mesmos corpos,
+  quê (o supervisor sem o pedido do delivery, nem pela gaveta, nem pelo número, e com as abas sem contar o delivery; a cozinheira
+  recusada, também pelo endereço do pedido); Autorizações (sem bolinha, os números de cada aba conferidos contra o que havia
+  antes, a ordem de vencer com um pedido criado depois que vence antes, um laranja só nele, a trava de 1 segundo quando o de
+  baixo sobe, recusar e aprovar com os mesmos corpos,
   Respondidos sem botão, carregando, erro e a releitura que falha, celular com botões de 48 px, o administrador sem botões, e
   atendente, caixa e cozinheira recusados com a API em 403); `/gestao` (gerente e supervisor na tela Hoje com 307, o manifesto
   com o escopo "/", o caixa recusado).
@@ -1492,6 +1503,13 @@ ficaram como estavam; outra obra cuida deles).
   autorização) e `ajuda-nos-campos.spec.ts` (os campos do Histórico na gaveta "Mais filtros"); mais `cascas`, `menu-agrupado`,
   `cargos`, `hoje`, `avisos`, `clube` e a suíte inteira. `menu-exige.teste.ts` e `inventario-das-telas.teste.ts` continuam
   verdes (nenhuma tela nova; as linhas 8, 45, 46 e 47 do inventário foram atualizadas).
+- **A falha de leitura no teste (correção da revisão):** antes o teste tirava a permissão de leitura de uma tabela (`REVOKE`),
+  o que não vale com superusuário (o banco do CI é criado com `POSTGRES_USER=erp`, superusuário) e prendia o nome do papel.
+  Agora a unidade fica, só durante o teste, com um fuso que o PostgreSQL não conhece (a consulta da busca usa o fuso e falha);
+  é um dado da unidade do banco de teste, volta no `finally`, vale com qualquer papel e não mexe em permissão nem no esquema (a
+  suíte de tela roda um arquivo por vez, cada parte do CI no seu banco). A gaveta não usa o fuso na consulta: o estado de falha
+  dela e o registro sem dado pessoal estão em `apps/gestao/testes/historico-leitura.teste.ts` (sem o Next e sem banco). Os dois
+  specs foram rodados também com um papel superusuário local.
 - Fotos antes e depois (1440, 1280 e 390; claro e escuro; a lista, o pedido aberto, os filtros, Autorizações, a aba
   Respondidos e `/gestao`): `FOTOS_LAYOUT=<pasta> pnpm teste:tela fotos-telas-faltantes.spec.ts` e `scripts/comparar-telas.ts`.
 
@@ -1503,4 +1521,7 @@ ficaram como estavam; outra obra cuida deles).
   pedidos carregados). Igualar pede mudar a consulta do domínio.
 - **Autorizações com mais de 50 pedidos em 24 horas:** a rota devolve os 50 mais novos (como antes); vindo 50, as abas
   Respondidos e Todos ficam sem número e a tela avisa. Ver os mais antigos pede a rota a paginar.
+- **Abrir um pedido sem reler a lista do Histórico:** pede uma leitura só da linha do tempo pelo navegador (rota nova ou ação
+  do servidor, com a permissão de `linhaDoTempo`). Hoje abrir outro pedido relê a página (até 4 leituras da lista mais o
+  pedido); fechar e abrir de novo o mesmo não relê.
 
