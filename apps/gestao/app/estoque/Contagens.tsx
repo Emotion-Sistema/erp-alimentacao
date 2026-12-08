@@ -4,37 +4,58 @@
  * Contagem (E09 parte 4, decisão 0027): rápida do dia (um botão por área), inventário, itens
  * escolhidos e a lista. Na tela de contar NUNCA aparece o esperado enquanto a contagem está aberta
  * (o servidor nem manda). Fechar acerta o estoque e mostra as diferenças; cancelar pede o motivo.
+ * Layout novo (conferência final, decisão 0042): blocos sem cartão dentro de cartão, campos na largura certa com a
+ * ajuda no "?", os itens para contar com borda fina (sem as peças da tela de horários) e um laranja só: o "Contar hoje"
+ * quando a tela tem uma área só ou, com itens marcados, o "Começar a contar"; na tela de contar, o "Fechar e acertar o
+ * estoque". Carregando e erro da lista com "Tentar de novo". As chamadas e os corpos são os mesmos de antes.
  */
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, Selo, varianteDaArea } from "@erp/interface";
 import type { ContagemDaLista, ContagemVista, ItemDoPainel } from "@erp/dominio";
 import { nomeComparavel } from "@erp/dominio/produtos";
 import { chamar } from "../chamar";
-import { AreaDeTexto, BotaoExemplos, Campo, CampoDoGrupo, Grupo, OpcaoDoGrupo, Selecao, SelecaoDoGrupo } from "../Campo";
+import { AjudaRecolhida, AreaDeTexto, Campo, CampoDoGrupo, Grupo, OpcaoDoGrupo, Selecao, SelecaoDoGrupo } from "../Campo";
 import { formatarDataHora } from "../formatar";
-import { qtd, qtdComSinal, reais, unidadesDoItem } from "./comum";
+import { EstadoDaLista } from "../lista-padrao";
+import { podeTentarDeNovo, qtd, qtdComSinal, reais, unidadesDoItem } from "./comum";
 import type { ContextoDoEstoque, Opcao } from "./contexto";
 import { chaveDoItem } from "./PainelDoEstoque";
 import { MOTIVO_DO_ITEM_NA_RAPIDA, NOME_DA_SITUACAO, NOME_DO_LOCAL, NOME_DO_TIPO_DE_CONTAGEM, TE } from "./textos";
 
 const T = TE.contagem;
 
+/** O item é desta área (a padrão dele ou alguma em que tem saldo). */
+const ehDaArea = (i: ItemDoPainel, area: string) => i.areaPadrao === area || i.areas.some((a) => a.area === area);
+
 export function Contagens({ contexto, areas, itens, aoMudar }: { contexto: ContextoDoEstoque; areas: Opcao[]; itens: ItemDoPainel[]; aoMudar: () => void }) {
   const [lista, setLista] = useState<ContagemDaLista[] | null>(null);
+  const [erroDaLista, setErroDaLista] = useState<{ mensagem: string; repetir: boolean } | null>(null);
   const [aberta, setAberta] = useState<ContagemVista | null>(null);
   const [erro, setErro] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  // A escolha dos itens fica aqui (e não no bloco) para o botão forte saber se há itens marcados.
+  const [area, setArea] = useState(areas[0]!.valor);
+  const [marcados, setMarcados] = useState<Set<string>>(() => new Set());
   const codigos = areas.map((a) => a.valor);
 
   const recarregar = useCallback(async () => {
     const r = await chamar<ContagemDaLista[]>("/api/estoque/contagens?limite=30");
-    if (r.ok && r.dados) setLista(r.dados);
-    else setErro(r.mensagem);
+    if (r.ok && r.dados) {
+      setLista(r.dados);
+      setErroDaLista(null);
+    } else setErroDaLista({ mensagem: r.mensagem, repetir: podeTentarDeNovo(r.status) });
   }, []);
 
   useEffect(() => {
     void recarregar();
   }, [recarregar]);
+
+  /** Abriu uma contagem: a escolha dos itens volta ao começo (como antes, quando o bloco saía da tela). */
+  function mostrar(c: ContagemVista) {
+    setAberta(c);
+    setArea(areas[0]!.valor);
+    setMarcados(new Set());
+  }
 
   async function abrir(url: string, corpo: unknown) {
     if (ocupado) return;
@@ -43,7 +64,7 @@ export function Contagens({ contexto, areas, itens, aoMudar }: { contexto: Conte
     const r = await chamar<ContagemVista>(url, "POST", corpo);
     setOcupado(false);
     if (!r.ok || !r.dados) return setErro(r.mensagem);
-    setAberta(r.dados);
+    mostrar(r.dados);
     void recarregar();
   }
 
@@ -51,7 +72,7 @@ export function Contagens({ contexto, areas, itens, aoMudar }: { contexto: Conte
     setErro("");
     const r = await chamar<ContagemVista>(`/api/estoque/contagens/${id}`);
     if (!r.ok || !r.dados) return setErro(r.mensagem);
-    setAberta(r.dados);
+    mostrar(r.dados);
   }
 
   if (aberta)
@@ -72,54 +93,94 @@ export function Contagens({ contexto, areas, itens, aoMudar }: { contexto: Conte
     );
 
   const daTela = (lista ?? []).filter((c) => codigos.includes(c.area));
+  const escolhidos = itens.filter((i) => ehDaArea(i, area) && marcados.has(chaveDoItem(i)));
+  // Um laranja só: com itens marcados, o forte é o "Começar a contar"; senão, o "Contar hoje" quando a tela tem uma área
+  // só (no salão são três áreas, nenhuma é a principal: os três ficam claros).
+  const forteNaRapida = escolhidos.length === 0 && areas.length === 1;
   return (
-    <div className="est-contagens">
+    <div className="est-contagem">
       <p className="hor-secao__intro">{T.intro}</p>
       {erro && (
         <Aviso tipo="perigo" data-testid="erro-da-contagem">
           {erro}
         </Aviso>
       )}
-      <section className="hor-secao" aria-labelledby="est-rapida">
-        <h2 id="est-rapida">{T.rapida}</h2>
-        <p className="hor-secao__intro">{T.rapidaIntro}</p>
-        <div className="est-acoes est-acoes--grandes">
-          {areas.map((a) => (
-            <Botao key={a.valor} disabled={ocupado} onClick={() => void abrir("/api/estoque/contagens/rapida", { area: a.valor })}>
-              {T.rapidaDe(a.texto)}
-            </Botao>
-          ))}
-        </div>
-      </section>
-      <EscolherItens areas={areas} itens={itens} ocupado={ocupado} aoAbrir={(corpo) => void abrir("/api/estoque/contagens", corpo)} />
-      <section className="hor-secao" aria-labelledby="est-inventario">
-        <h2 id="est-inventario">{T.inventario}</h2>
-        <p className="hor-secao__intro">{T.inventarioIntro}</p>
-        <div className="est-acoes">
-          {areas.map((a) => (
-            <Botao key={a.valor} variante="secundario" disabled={ocupado} onClick={() => void abrir("/api/estoque/contagens", { tipo: "inventario", area: a.valor })}>
-              {T.inventarioDe(a.texto)}
-            </Botao>
-          ))}
-        </div>
-      </section>
+      <div className="est-contagem__comecar">
+        <section className="hor-secao" aria-labelledby="est-rapida" data-testid="contagem-rapida">
+          <h2 id="est-rapida">{T.rapida}</h2>
+          <p className="hor-secao__intro">{T.rapidaIntro}</p>
+          <div className="est-contagem__botoes">
+            {areas.map((a) => (
+              <Botao key={a.valor} variante={forteNaRapida ? "primario" : "secundario"} disabled={ocupado} onClick={() => void abrir("/api/estoque/contagens/rapida", { area: a.valor })}>
+                {T.rapidaDe(a.texto)}
+              </Botao>
+            ))}
+          </div>
+        </section>
+        <section className="hor-secao" aria-labelledby="est-inventario" data-testid="inventario">
+          <h2 id="est-inventario">{T.inventario}</h2>
+          <p className="hor-secao__intro">{T.inventarioIntro}</p>
+          <div className="est-contagem__botoes">
+            {areas.map((a) => (
+              <Botao key={a.valor} variante="secundario" disabled={ocupado} onClick={() => void abrir("/api/estoque/contagens", { tipo: "inventario", area: a.valor })}>
+                {T.inventarioDe(a.texto)}
+              </Botao>
+            ))}
+          </div>
+        </section>
+      </div>
+      <EscolherItens
+        areas={areas}
+        itens={itens}
+        area={area}
+        aoMudarArea={(a) => {
+          setArea(a);
+          setMarcados(new Set());
+        }}
+        marcados={marcados}
+        aoMarcar={(chave, marcado) =>
+          setMarcados((m) => {
+            const n = new Set(m);
+            if (marcado) n.add(chave);
+            else n.delete(chave);
+            return n;
+          })
+        }
+        escolhidos={escolhidos}
+        ocupado={ocupado}
+        aoAbrir={(corpo) => void abrir("/api/estoque/contagens", corpo)}
+      />
       <section className="hor-secao" aria-labelledby="est-lista-contagens">
         <h2 id="est-lista-contagens">{T.lista}</h2>
         <p className="hor-secao__intro">{T.listaIntro}</p>
-        {!lista && !erro && <p>{TE.carregando}</p>}
-        {lista && daTela.length === 0 && <p className="hor-vazio">{T.nenhuma}</p>}
-        {daTela.length > 0 && (
-          <ul className="est-lista" data-testid="lista-de-contagens">
+        <EstadoDaLista
+          carregando={!lista && !erroDaLista}
+          erro={erroDaLista?.mensagem ?? ""}
+          vazio={lista && daTela.length === 0 ? T.nenhuma : null}
+          textoCarregando={T.carregandoLista}
+          aoTentarDeNovo={
+            erroDaLista?.repetir
+              ? () => {
+                  setErroDaLista(null);
+                  void recarregar();
+                }
+              : undefined
+          }
+        >
+          {/* As contagens em linhas dentro do bloco, com uma linha fina entre elas (sem cartão dentro de cartão). */}
+          <ul className="est-contagem__lista" data-testid="lista-de-contagens">
             {daTela.map((c) => (
-              <li key={c.id} className="est-linha">
-                <span className="est-linha__cabeca">
-                  <strong>{NOME_DO_TIPO_DE_CONTAGEM[c.tipo]}</strong>
-                  <Selo variante={c.situacao === "aberta" ? "alerta" : c.situacao === "fechada" ? "sucesso" : "neutro"}>{NOME_DA_SITUACAO[c.situacao]}</Selo>
-                  <Selo variante={varianteDaArea(c.area)}>{contexto.nomeDaArea[c.area]}</Selo>
-                </span>
-                <span className="est-linha__texto">
-                  {T.contados(c.contados, c.itens)}. {formatarDataHora(c.abertaEm)}, {c.abertaPor}
-                  {c.motivo && c.tipo !== "rapida" ? `. ${c.motivo}` : ""}
+              <li key={c.id} className="est-contagem__linha">
+                <span className="est-contagem__texto">
+                  <span className="est-linha__cabeca">
+                    <strong>{NOME_DO_TIPO_DE_CONTAGEM[c.tipo]}</strong>
+                    <Selo variante={c.situacao === "aberta" ? "alerta" : c.situacao === "fechada" ? "sucesso" : "neutro"}>{NOME_DA_SITUACAO[c.situacao]}</Selo>
+                    <Selo variante={varianteDaArea(c.area)}>{contexto.nomeDaArea[c.area]}</Selo>
+                  </span>
+                  <span className="est-linha__texto">
+                    {T.contados(c.contados, c.itens)}. {formatarDataHora(c.abertaEm)}, {c.abertaPor}
+                    {c.motivo && c.tipo !== "rapida" ? `. ${c.motivo}` : ""}
+                  </span>
                 </span>
                 <Botao variante="secundario" onClick={() => void verUma(c.id)}>
                   {c.situacao === "aberta" ? "Continuar" : "Ver"}
@@ -128,61 +189,62 @@ export function Contagens({ contexto, areas, itens, aoMudar }: { contexto: Conte
               </li>
             ))}
           </ul>
-        )}
+        </EstadoDaLista>
       </section>
     </div>
   );
 }
 
-function EscolherItens({ areas, itens, ocupado, aoAbrir }: { areas: Opcao[]; itens: ItemDoPainel[]; ocupado: boolean; aoAbrir: (corpo: unknown) => void }) {
-  const [area, setArea] = useState(areas[0]!.valor);
+function EscolherItens({
+  areas,
+  itens,
+  area,
+  aoMudarArea,
+  marcados,
+  aoMarcar,
+  escolhidos,
+  ocupado,
+  aoAbrir,
+}: {
+  areas: Opcao[];
+  itens: ItemDoPainel[];
+  area: string;
+  aoMudarArea: (area: string) => void;
+  marcados: ReadonlySet<string>;
+  aoMarcar: (chave: string, marcado: boolean) => void;
+  escolhidos: ItemDoPainel[];
+  ocupado: boolean;
+  aoAbrir: (corpo: unknown) => void;
+}) {
   const [busca, setBusca] = useState("");
   const [motivo, setMotivo] = useState("");
-  const [marcados, setMarcados] = useState<Set<string>>(new Set());
   const termo = nomeComparavel(busca);
-  const daArea = itens.filter((i) => i.areaPadrao === area || i.areas.some((a) => a.area === area));
+  const daArea = itens.filter((i) => ehDaArea(i, area));
   const mostrados = daArea.filter((i) => marcados.has(chaveDoItem(i)) || !termo || nomeComparavel(i.nome).includes(termo)).slice(0, 60);
-  const escolhidos = daArea.filter((i) => marcados.has(chaveDoItem(i)));
   return (
-    <section className="hor-secao" aria-labelledby="est-escolhidos">
+    <section className="hor-secao est-contagem__escolher" aria-labelledby="est-escolhidos" data-testid="contar-escolhidos">
       <h2 id="est-escolhidos">{T.escolhidos}</h2>
       <p className="hor-secao__intro">{T.escolhidosIntro}</p>
-      <BotaoExemplos />
-      {areas.length > 1 && (
-        <Selecao
-          rotulo={T.areaDosEscolhidos}
-          explicacao={T.areaDosEscolhidosAjuda}
-          exemplo={T.areaDosEscolhidosExemplo}
-          value={area}
-          onChange={(e) => {
-            setArea(e.target.value);
-            setMarcados(new Set());
-          }}
-          opcoes={areas}
-        />
-      )}
-      <Campo rotulo={T.busca} explicacao={T.buscaAjuda} exemplo={T.buscaExemplo} type="search" value={busca} maxLength={60} autoComplete="off" onChange={(e) => setBusca(e.target.value)} />
-      <Grupo legenda={T.escolha} explicacao={T.escolhaAjuda} exemplo={T.escolhaExemplo} className="hor-escolhas">
-        {mostrados.map((i) => (
-          <OpcaoDoGrupo
-            key={chaveDoItem(i)}
-            className="hor-escolha"
-            rotulo={i.nome}
-            checked={marcados.has(chaveDoItem(i))}
-            onChange={(e) =>
-              setMarcados((m) => {
-                const n = new Set(m);
-                if (e.target.checked) n.add(chaveDoItem(i));
-                else n.delete(chaveDoItem(i));
-                return n;
-              })
-            }
-          />
-        ))}
-      </Grupo>
-      <Campo rotulo={T.motivo} explicacao={T.motivoAjuda} exemplo={T.motivoExemplo} value={motivo} maxLength={200} onChange={(e) => setMotivo(e.target.value)} />
+      <AjudaRecolhida>
+        <div className="est-contagem__campos">
+          {areas.length > 1 && (
+            <Selecao rotulo={T.areaDosEscolhidos} explicacao={T.areaDosEscolhidosAjuda} exemplo={T.areaDosEscolhidosExemplo} value={area} onChange={(e) => aoMudarArea(e.target.value)} opcoes={areas} />
+          )}
+          <Campo rotulo={T.busca} explicacao={T.buscaAjuda} exemplo={T.buscaExemplo} type="search" value={busca} maxLength={60} autoComplete="off" onChange={(e) => setBusca(e.target.value)} />
+        </div>
+        <Grupo legenda={T.escolha} explicacao={T.escolhaAjuda} exemplo={T.escolhaExemplo} className="est-escolhas">
+          {mostrados.length === 0 && <p className="est-contagem__nada">{termo ? T.nadaNaBusca : T.nadaNaArea}</p>}
+          {mostrados.map((i) => (
+            <OpcaoDoGrupo key={chaveDoItem(i)} className="est-escolha" rotulo={i.nome} checked={marcados.has(chaveDoItem(i))} onChange={(e) => aoMarcar(chaveDoItem(i), e.target.checked)} />
+          ))}
+        </Grupo>
+        <div className="est-contagem__campos est-contagem__campos--largo">
+          <Campo rotulo={T.motivo} explicacao={T.motivoAjuda} exemplo={T.motivoExemplo} value={motivo} maxLength={200} onChange={(e) => setMotivo(e.target.value)} />
+        </div>
+      </AjudaRecolhida>
       <div className="hor-secao__botoes">
         <Botao
+          variante={escolhidos.length > 0 ? "primario" : "secundario"}
           disabled={ocupado || escolhidos.length === 0}
           onClick={() =>
             aoAbrir({
@@ -289,7 +351,8 @@ function TelaDeContar({ contagem: c, preparos, contexto, aoVoltar, aoMudar }: { 
           <h3 id="est-fim">{T.fechar}</h3>
           <p className="hor-secao__intro">{T.fecharAjuda}</p>
           <div className="hor-secao__botoes">
-            <Botao disabled={ocupado} onClick={() => void enviar("/api/estoque/contagens/fechar", { contagemId: c.id })}>
+            {/* O forte da tela de contar; enquanto a pessoa cancela, o forte é o da confirmação (vermelho). */}
+            <Botao variante={cancelando ? "secundario" : "primario"} disabled={ocupado} onClick={() => void enviar("/api/estoque/contagens/fechar", { contagemId: c.id })}>
               {T.fechar}
             </Botao>
             {!cancelando && (
@@ -342,10 +405,11 @@ function LinhaParaContar({ linha: l, preparo, ocupado, aoContar }: { linha: Cont
         <p className="est-linha__texto" data-testid="ja-contado">
           {l.contado === null ? T.naoContado : `${T.contado(qtd(l.contado, l.unidade), l.contadoPor ?? "")}. ${T.recontar}`}
         </p>
-        <div className="est-form__linha">
+        <div className="est-contar__campos">
           <CampoDoGrupo rotulo={T.contei} complemento={nome} inputMode="decimal" value={quantidade} onChange={(e) => setQuantidade(e.target.value)} />
           {unidades.length > 1 && <SelecaoDoGrupo rotulo={TE.form.unidade} complemento={nome} value={unidade} onChange={(e) => setUnidade(e.target.value)} opcoes={unidades} />}
-          <Botao type="submit" disabled={ocupado || !quantidade.trim()}>
+          {/* Gravar cada linha é claro: o forte da tela de contar é o "Fechar e acertar o estoque" (um laranja só). */}
+          <Botao type="submit" variante="secundario" disabled={ocupado || !quantidade.trim()}>
             {T.gravarContagem}
             <span className="ajuda__so-leitor"> {nome}</span>
           </Botao>

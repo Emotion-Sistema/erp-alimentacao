@@ -14,7 +14,10 @@
  * do pacote (BAC-002, "bac 2", "bac2"). Etiqueta que não está na lista carregada vai a GET
  * /api/estoque/etiqueta (o servidor decide e a mensagem dele aparece como veio), que abre a gaveta
  * do item com o lote marcado.
+ * Estados (conferência final do layout novo, decisão 0042): carregando com o esqueleto, erro com "Tentar de novo" e o
+ * vazio com o próximo passo (cadastrar os ingredientes da área), as peças da lista padrão.
  */
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Aviso, Botao, Selo, varianteDaArea } from "@erp/interface";
 import type { ItemDoPainel } from "@erp/dominio";
@@ -27,6 +30,7 @@ import {
   BuscaDaLista,
   CartoesDaLista,
   ChipDeFiltro,
+  EstadoDaLista,
   ordenarLinhas,
   TabelaPadrao,
   usarCelular,
@@ -35,7 +39,7 @@ import {
   type Ordem,
 } from "../lista-padrao";
 import { Abas } from "./Abas";
-import { consulta, custoMedio, dia, hojeNaLoja, leiturasDaBusca, q4, qtd, reais, somarDias, textoQ4 } from "./comum";
+import { consulta, custoMedio, podeTentarDeNovo, dia, hojeNaLoja, leiturasDaBusca, q4, qtd, reais, somarDias, textoQ4 } from "./comum";
 import type { ContextoDoEstoque } from "./contexto";
 import { Contagens } from "./Contagens";
 import { DetalheDoItem, type LoteEmDestaque } from "./DetalheDoItem";
@@ -105,6 +109,8 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: 
   const codigos = useMemo(() => minhas.map((a) => a.valor), [minhas]);
   const [itens, setItens] = useState<ItemDoPainel[] | null>(null);
   const [erro, setErro] = useState("");
+  /** "Tentar de novo" só quando ler de novo pode dar certo (não numa recusa por permissão ou pedido inválido). */
+  const [repetir, setRepetir] = useState(false);
   const [aba, setAba] = useState<Aba>("itens");
   const [busca, setBusca] = useState("");
   const [area, setArea] = useState("");
@@ -128,12 +134,21 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: 
     if (r.ok && r.dados) {
       setItens(r.dados);
       setErro("");
-    } else setErro(r.mensagem);
+    } else {
+      setErro(r.mensagem);
+      setRepetir(podeTentarDeNovo(r.status));
+    }
   }, []);
 
   useEffect(() => {
     void recarregar();
   }, [recarregar]);
+
+  /** "Tentar de novo": tira o erro (sem lista, volta ao esqueleto) e lê de novo. */
+  const tentarDeNovo = () => {
+    setErro("");
+    void recarregar();
+  };
 
   const daPagina = useMemo(
     () => (itens ?? []).filter((i) => codigos.includes(i.areaPadrao) || i.areas.some((a) => codigos.includes(a.area))),
@@ -245,8 +260,13 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: 
         <p className="hor-tela__intro">{TE.painel.intro}</p>
       </header>
       {minhas.length === 0 && <Aviso tipo="atencao">{TE.painel.semArea}</Aviso>}
-      {erro && <Aviso tipo="perigo">{erro}</Aviso>}
-      {!itens && !erro && <p aria-live="polite">{TE.carregando}</p>}
+      {/* Carregando (esqueleto) e erro com "Tentar de novo", como na lista padrão. Se uma recarga falha com a lista já
+          na tela (depois de um lançamento), o erro fica em cima e o resto continua (nada do que foi digitado se perde). */}
+      {(!itens || erro) && (
+        <EstadoDaLista carregando={!itens} erro={erro} vazio={null} textoCarregando={TE.painel.carregando} aoTentarDeNovo={repetir ? tentarDeNovo : undefined}>
+          {null}
+        </EstadoDaLista>
+      )}
       {/* Veio de outra área para esta tela: quem recebe confirma ou recusa (25/11/2026). */}
       {itens && minhas.length > 0 && <Recebimentos contexto={contexto} areas={codigos} aoMudar={() => void recarregar()} />}
       {/* D1 (ideia nº 15): só quem vê custos; sem custos.ver a rota nem é chamada. */}
@@ -302,50 +322,72 @@ export function PainelDoEstoque({ contexto, areasDaPagina, titulo, usuarioId }: 
                   {buscaNoServidor.mensagem}
                 </p>
               )}
-              {daPagina.length === 0 ? (
-                <p className="hor-vazio">{TE.painel.vazio}</p>
-              ) : ordenados.length === 0 ? (
-                <div className="hor-vazio lp-estado" data-testid="lista-vazia">
-                  <p>{termo || area ? TE.painel.nenhum : TE.painel.nadaNaVisao}</p>
-                  {(termo || area) && (
-                    <Botao
-                      variante="secundario"
-                      onClick={() => {
-                        setBusca("");
-                        setArea("");
-                      }}
-                    >
-                      {TE.painel.limpar}
-                    </Botao>
-                  )}
-                </div>
-              ) : celular ? (
-                <div data-testid="itens-do-estoque">
-                  <CartoesDaLista
-                    rotulo={TE.painel.rotuloLista}
-                    id={ID_DA_LISTA}
-                    linhas={ordenados}
-                    chave={chaveDoItem}
-                    propsDaLinha={(i) => ({ "data-testid": `item-${i.nome}` })}
-                    cartao={(i) => <CartaoDoItem item={i} areas={areasVistas} contexto={contexto} limite={limite} aoAbrir={() => abrirItem(i)} />}
-                  />
-                </div>
-              ) : (
-                <div className="lp-lista" data-testid="itens-do-estoque">
-                  <TabelaPadrao
-                    rotulo={TE.painel.rotuloLista}
-                    id={ID_DA_LISTA}
-                    colunas={colunas}
-                    linhas={ordenados}
-                    chave={chaveDoItem}
-                    ordem={prefs.ordem}
-                    aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })}
-                    aoAbrir={abrirItem}
-                    linhaAberta={aberto}
-                    propsDaLinha={(i) => ({ "data-testid": `item-${i.nome}` })}
-                  />
-                </div>
-              )}
+              {/* Vazio com o próximo passo: sem item no cadastro, o caminho para cadastrar (quem cadastra) ou a quem pedir;
+                  com busca ou área, limpar. */}
+              <EstadoDaLista
+                id={ID_DA_LISTA}
+                carregando={false}
+                erro=""
+                textoCarregando={TE.painel.carregando}
+                vazio={
+                  daPagina.length === 0
+                    ? contexto.podeCadastrar
+                      ? TE.painel.vazio
+                      : TE.painel.vazioSemCadastro
+                    : ordenados.length === 0
+                      ? termo || area
+                        ? TE.painel.nenhum
+                        : TE.painel.nadaNaVisao
+                      : null
+                }
+                acao={
+                  daPagina.length === 0
+                    ? contexto.podeCadastrar && (
+                        <Link className="erp-botao erp-botao--secundario" href="/cadastros">
+                          {TE.painel.abrirIngredientes}
+                        </Link>
+                      )
+                    : (termo || area) && (
+                        <Botao
+                          variante="secundario"
+                          onClick={() => {
+                            setBusca("");
+                            setArea("");
+                          }}
+                        >
+                          {TE.painel.limpar}
+                        </Botao>
+                      )
+                }
+              >
+                {celular ? (
+                  <div data-testid="itens-do-estoque">
+                    <CartoesDaLista
+                      rotulo={TE.painel.rotuloLista}
+                      id={ID_DA_LISTA}
+                      linhas={ordenados}
+                      chave={chaveDoItem}
+                      propsDaLinha={(i) => ({ "data-testid": `item-${i.nome}` })}
+                      cartao={(i) => <CartaoDoItem item={i} areas={areasVistas} contexto={contexto} limite={limite} aoAbrir={() => abrirItem(i)} />}
+                    />
+                  </div>
+                ) : (
+                  <div className="lp-lista" data-testid="itens-do-estoque">
+                    <TabelaPadrao
+                      rotulo={TE.painel.rotuloLista}
+                      id={ID_DA_LISTA}
+                      colunas={colunas}
+                      linhas={ordenados}
+                      chave={chaveDoItem}
+                      ordem={prefs.ordem}
+                      aoOrdenar={(o) => setPrefs({ ...prefs, ordem: o })}
+                      aoAbrir={abrirItem}
+                      linhaAberta={aberto}
+                      propsDaLinha={(i) => ({ "data-testid": `item-${i.nome}` })}
+                    />
+                  </div>
+                )}
+              </EstadoDaLista>
             </div>
           )}
           {/* Quem recebe a mercadoria (cozinha ou salão) dá entrada aqui, nas áreas desta tela. Valor só com custos.ver. */}

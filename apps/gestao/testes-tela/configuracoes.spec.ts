@@ -107,6 +107,34 @@ test("gerente salva: só o que mudou, o erro fica no bloco e a tolerância avisa
   await expect(page.getByTestId("configuracoes-salvas")).toBeVisible();
 });
 
+test("erro ao salvar: a barra leva ao bloco com erro, mas não tira o foco de quem já voltou a digitar", async ({ page }) => {
+  // O relógio da página fica parado: o passo curto que leva ao bloco com erro corre só quando o teste manda, como
+  // num aparelho lento em que ele chega depois de a pessoa já ter clicado num campo (falha do CI no PR 268).
+  await page.clock.install();
+  await entrar(page, "gerente");
+  await page.goto("/configuracoes?secao=caixa");
+  const limite = page.getByTestId("limite-gaveta");
+  const antes = await limite.inputValue();
+  await page.clock.pauseAt(Date.now() + 1000);
+  await limite.fill("abc");
+  await page.getByTestId("salvar-configuracoes").click();
+  await expect(barra(page)).toContainText("Não deu para salvar: Limite da gaveta.");
+  // Ninguém mexeu: o foco vai para o bloco com erro.
+  await page.clock.runFor(200);
+  await expect(page.getByTestId("bloco-limite-gaveta")).toBeFocused();
+
+  // De novo, mas a pessoa clica no campo antes de esse passo correr e digita depois: o foco e o que ela digitou ficam.
+  await page.getByTestId("salvar-configuracoes").click();
+  await limite.click();
+  await page.clock.runFor(200);
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("650,00");
+  await expect(limite).toBeFocused();
+  await expect(limite).toHaveValue("650,00");
+  await barra(page).getByRole("button", { name: "Descartar" }).click();
+  await expect(limite).toHaveValue(antes);
+});
+
 test("salvar só o limite não leva a tolerância: a mudança de outra pessoa fica e ninguém é alertado", async ({ page }) => {
   await entrar(page, "gerente");
   await page.goto("/configuracoes?secao=caixa");

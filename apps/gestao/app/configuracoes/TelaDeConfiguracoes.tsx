@@ -157,6 +157,8 @@ export function TelaDeConfiguracoes({
 
   const salvarLista = useCallback(async (lista: Pendencia[]): Promise<boolean> => {
     if (lista.length === 0) return true;
+    // Onde estava o foco ao pedir para salvar (o botão Salvar da barra), para saber depois se a pessoa já foi adiante.
+    const focoAoSalvar = document.activeElement;
     setSalvando(true);
     setFalha("");
     setMensagem("");
@@ -170,8 +172,12 @@ export function TelaDeConfiguracoes({
     if (salvas.length) setMensagem(`Salvo: ${emFrase(salvas)}.`);
     if (falhas.length) {
       setFalha(`Não deu para salvar: ${emFrase(falhas)}. Veja o aviso no bloco.`);
-      // Leva até o primeiro bloco com erro (depois de a tela mostrar o erro).
+      // Leva até o primeiro bloco com erro (depois de a tela mostrar o erro). Só se a pessoa ainda não foi para outro
+      // campo: num aparelho lento este passo pode chegar quando ela já está digitando, e tirar o foco dali perde o que
+      // ela digita (o campo fica vazio).
       window.setTimeout(() => {
+        const foco = document.activeElement;
+        if (foco && foco !== focoAoSalvar && foco !== document.body) return;
         const bloco = document.querySelector<HTMLElement>(".cfg-secao:not([hidden]) .cfg-bloco--erro:not([hidden]), .cfg-secao:not([hidden]) .cfg-bloco:not([hidden]):has(.erp-aviso--perigo)");
         bloco?.scrollIntoView({ block: "center" });
         bloco?.focus({ preventScroll: true });

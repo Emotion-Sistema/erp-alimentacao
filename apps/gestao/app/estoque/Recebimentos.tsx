@@ -71,10 +71,12 @@ export function Recebimentos({ contexto, areas, aoMudar }: { contexto: ContextoD
               </span>
               {r.podeConfirmar ? (
                 <div className="est-acoes">
-                  <Botao variante={aberto?.id === r.recebimentoId && aberto.modo === "confirmar" ? "primario" : "secundario"} aria-expanded={aberto?.id === r.recebimentoId && aberto.modo === "confirmar"} onClick={() => abrir(r.recebimentoId, "confirmar")}>
+                  {/* Os botões que abrem o formulário ficam claros (aria-expanded diz qual está aberto): o forte é o do
+                      formulário (um laranja só, conferência final do layout novo). */}
+                  <Botao variante="secundario" aria-expanded={aberto?.id === r.recebimentoId && aberto.modo === "confirmar"} onClick={() => abrir(r.recebimentoId, "confirmar")}>
                     {T.confirmar(r.nome)}
                   </Botao>
-                  <Botao variante={aberto?.id === r.recebimentoId && aberto.modo === "recusar" ? "primario" : "secundario"} aria-expanded={aberto?.id === r.recebimentoId && aberto.modo === "recusar"} onClick={() => abrir(r.recebimentoId, "recusar")}>
+                  <Botao variante="secundario" aria-expanded={aberto?.id === r.recebimentoId && aberto.modo === "recusar"} onClick={() => abrir(r.recebimentoId, "recusar")}>
                     {T.recusar(r.nome)}
                   </Botao>
                 </div>
