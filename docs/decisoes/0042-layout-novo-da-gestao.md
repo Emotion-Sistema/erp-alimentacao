@@ -1467,7 +1467,8 @@ outras obras.
 13. Adicionais: cada item do grupo é uma linha (sem o cartão com faixa laranja), em Adicionais e em Produtos.
 
 **Grupo B**
-1. **(revisor)** O item **Custos** do aplicativo Financeiro só aparece para quem tem uma área do estoque
+1. **(revisor)** O item **Custos do estoque** (antes "Custos da área"; o nome agora bate com o título da tela) do
+   aplicativo Financeiro só aparece para quem tem uma área do estoque
    (`exigeUmaDe: ["estoque.cozinha", "estoque.salao"]`, o mesmo critério do servidor, `exigirAlgumaArea`); a regra do
    servidor não mudou. Teste: o financeiro não vê o item (domínio e tela).
 2. Gaveta com estilo em toda tela (`janela.css` global; antes faltava no Consumo dos funcionários e no Relatório de vendas).
