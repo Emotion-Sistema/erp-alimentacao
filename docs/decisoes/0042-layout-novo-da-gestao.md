@@ -1368,11 +1368,19 @@ O atendente marca Entregue, nunca Pago. O inventário continua com 54 telas.
    ganhou embaixo do cartão a frase "Esqueceu a senha? Peça ao gerente para criar outra." (o mesmo que o exemplo do campo já dizia).
    **A segurança é a mesma:** o limite de tentativas e a mensagem única ("Usuário ou senha incorretos.", que não diz se o usuário
    existe) vêm do servidor; a senha e o código só vão no corpo do POST, nunca em preferência, registro ou endereço. O segundo fator
-   é o **código do aplicativo autenticador** (QR na primeira vez, código à mão e os 6 números); no código de hoje **não existe
-   aprovação por notificação no celular** (o pedido da obra falava nisso; nada foi criado).
+   é o **código do aplicativo autenticador** (QR na primeira vez, código à mão e os 6 números). A "aprovação pelo celular" que
+   existe no sistema é a das autorizações do caixa (sangria, estorno; telas da parte 12a), não a da entrada: nada disso mudou aqui.
 8. **Tema escuro sem sessão:** Entrar e o tablet da estação não têm pessoa com sessão; o tema vem da escolha da pessoa (decisão
    0030), então abrem no claro, como antes. As duas telas ficaram certas no escuro (só variáveis do tema), conferido nas fotos com
    o escuro ligado na página (ver pendências). O Segundo fator já segue o tema de quem está entrando.
+9. **Correção junto (pedida pelo maestro): o toque antes de a comanda chegar.** Causa da falha intermitente do CI de 06/12/2026
+   (`abas-prototipo.spec.ts`, "alvos de 44 px": 3 linhas em vez de 2): com a comanda da mesa (ou do pedido aberto pela lista) ainda
+   chegando, o toque no produto não achava a linha que já estava na comanda e lançava **outra linha do mesmo produto** em vez de
+   somar (o servidor reaproveita o pedido aberto da mesa, então o item entrava, só que repetido). O teste já esperava a comanda
+   desde 06/12 ("Carregando a comanda…"), mas o defeito de uso continuava (o atendente abre a mesa e toca rápido). Agora **o
+   cardápio fica travado até a comanda chegar** (os cartões ficam claros, como os que não vendem) e, **se a primeira leitura falha**
+   (a da comanda ou a do pedido da mesa), continua travado com o erro e **"Tentar de novo"**: sem a comanda, não se lança no escuro.
+   As releituras que falham depois continuam só avisando (a última comanda lida vale). Nenhuma rota nem regra do servidor mudou.
 
 ### Peças
 - **Nova:** `apps/gestao/app/sem-casca.css` (carregada no layout raiz): o acabamento de `balcao.css` (botões, campos, cartão,
@@ -1405,7 +1413,9 @@ O atendente marca Entregue, nunca Pago. O inventário continua com 54 telas.
   do envio e **um ticket só**); Meus pedidos (erro com "Tentar de novo", visões que somam, situação com a palavra, busca sem acento,
   visão guardada depois de recarregar, um laranja só, cartões no celular que abrem a comanda); Novo pedido (erro do cardápio com
   "Tentar de novo", busca sem acento, a gaveta de escolher à direita com um laranja só, o que falta escolher no rodapé e o lançamento
-  com a observação); Produção (erro com "Tentar de novo", os três blocos, o número da fila por área, o período em pílula, visões e
+  com a observação); **a comanda que demora** (o toque logo ao abrir a mesa espera e soma na mesma linha: 1 linha com 2, conferido no
+  banco; este teste falha sem a correção do item 9, com 2 linhas), a leitura da comanda e a do pedido da mesa que falham (cardápio
+  travado, erro e "Tentar de novo", depois soma de novo na mesma linha); Produção (erro com "Tentar de novo", os três blocos, o número da fila por área, o período em pílula, visões e
   "Acabou" da cozinheira, celular em cartões; **permissões**: cozinheira recusada em Meus pedidos e em `POST /api/pedidos` (403);
   atendente recusado na Produção, em `GET /api/producao/painel` e `POST /api/producao/acabou` (403); caixa recusado em Meus
   pedidos); Entrar e Segundo fator (sem menu, no celular e no tablet sem estouro; **a mesma mensagem para usuário inexistente e
