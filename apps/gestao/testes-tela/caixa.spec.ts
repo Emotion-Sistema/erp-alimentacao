@@ -397,9 +397,10 @@ test("sem ninguém ao lado: o caixa pede a sangria pelo sistema e o gerente apro
   const gerente = await ctx.newPage();
   await entrar(gerente, "gerente");
   await gerente.goto("/autorizacoes");
-  const pedido = gerente.getByTestId("autorizacoes").locator("article", { hasText: "Sangria de R$ 12,00" }).first();
+  // Cartões com ação (decisão 0042, "Telas faltantes"): o pedido e os botões no cartão.
+  const pedido = gerente.getByTestId("tela-de-autorizacoes").locator('[data-testid^="autorizacao-"]', { hasText: "Sangria de R$ 12,00" }).first();
   await expect(pedido).toBeVisible();
-  await pedido.getByRole("button", { name: "Aprovar" }).click();
+  await pedido.getByRole("button", { name: /^Aprovar/ }).click();
   await expect(gerente.getByText(/Aprovado: Sangria de R\$ 12,00/)).toBeVisible();
   await semEstouroDeLargura(gerente);
   await ctx.close();
