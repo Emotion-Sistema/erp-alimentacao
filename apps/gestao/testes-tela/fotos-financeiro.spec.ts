@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { entrar, loginDoCargo, sql } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, loginDoCargo, sql, voltarHorarioDaLoja } from "./ajudas";
 import { BANCO } from "./playwright.config";
 
 /**
@@ -31,7 +31,12 @@ async function foto(page: Page, pasta: string, nome: string, inteira = true) {
 test.beforeAll(() => {
   const raiz = join(import.meta.dirname, "..", "..", "..");
   if (!existsSync(join(raiz, "packages", "dominio", "src", "financeiro.ts"))) return;
-  execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/financeiro-dados.ts"], { cwd: raiz, env: { ...process.env, DATABASE_URL: BANCO }, stdio: "pipe" });
+  abrirLojaParaOTeste();
+  try {
+    execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/financeiro-dados.ts"], { cwd: raiz, env: { ...process.env, DATABASE_URL: BANCO }, stdio: "pipe" });
+  } finally {
+    voltarHorarioDaLoja();
+  }
 });
 
 test("faturamento e contas do financeiro", async ({ page }) => {

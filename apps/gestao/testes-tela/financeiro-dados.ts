@@ -6,7 +6,7 @@
  * Uso: DATABASE_URL=<banco de teste> pnpm exec tsx apps/gestao/testes-tela/financeiro-dados.ts
  */
 import { randomUUID } from "node:crypto";
-import { criarBanco, sql } from "@erp/banco";
+import { criarBanco } from "@erp/banco";
 import {
   abrirCaixa,
   abrirPedido,
@@ -36,8 +36,7 @@ const ch = () => `tela-fin-${s}-${++n}`;
 const ator = async (login: string) => (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
 
 try {
-  // A loja aberta para lançar (como os outros testes de tela fazem).
-  await sql`UPDATE horario_unidade SET aberta = true, abre = '00:00', ultimo_pedido = '24:00', fecha = '24:00'`.execute(db);
+  // Quem chama abre a loja antes (abrirLojaParaOTeste) e devolve o horário depois (voltarHorarioDaLoja).
   const gerente = await ator("gerente");
   const atendente = await ator("atendente");
   const cat = (await salvarCategoria(db, gerente, { nome: `Fin tela ${s}` })).id;

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { entrar, janelaEmGaveta, loginDoCargo, semEstouroDeLargura, sql } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, janelaEmGaveta, loginDoCargo, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 import { BANCO } from "./playwright.config";
 
 // Financeiro básico (E21 parte 1, decisão 0044): Faturamento (modelo Painel) e Contas a receber dos funcionários (lista
@@ -25,11 +25,18 @@ type Dados = {
 let d: Dados;
 
 test.beforeAll(() => {
-  const saida = execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/financeiro-dados.ts"], {
-    cwd: join(import.meta.dirname, "..", "..", ".."),
-    env: { ...process.env, DATABASE_URL: BANCO },
-    encoding: "utf8",
-  });
+  // A loja aberta só enquanto os pedidos são lançados; o horário volta como estava (o horarios.spec conta com a segunda fechada).
+  abrirLojaParaOTeste();
+  let saida: string;
+  try {
+    saida = execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/financeiro-dados.ts"], {
+      cwd: join(import.meta.dirname, "..", "..", ".."),
+      env: { ...process.env, DATABASE_URL: BANCO },
+      encoding: "utf8",
+    });
+  } finally {
+    voltarHorarioDaLoja();
+  }
   d = JSON.parse(saida.trim().split("\n").at(-1)!) as Dados;
 });
 
