@@ -79,6 +79,7 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/producao", texto: "Produção agora", curto: "Produção", acao: "producao.ver", icone: "chama" },
       { caminho: "/estoque", texto: "Estoque da cozinha", curto: "Estoque", acao: "estoque.cozinha", icone: "caixa" },
       { caminho: "/estoque/salao", texto: "Estoque do salão", curto: "Salão", acao: "estoque.salao", icone: "salao" },
+      { caminho: "/estoque/sorvete", texto: "Potes de sorvete", curto: "Sorvete", acao: "estoque.salao", icone: "sorvete" },
       { caminho: "/estoque/compras", texto: "Compras do estoque", curto: "Compras", acao: "compras.gerenciar", icone: "carrinho" },
       { caminho: "/estoque/materiais", texto: "Compras de materiais", curto: "Materiais", acao: "compras.materiais", icone: "ferramenta" },
     ],

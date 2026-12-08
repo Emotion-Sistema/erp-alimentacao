@@ -81,6 +81,7 @@ describe("menu agrupado (decisão 0042)", () => {
       "Meus pedidos",
       "Produção agora",
       "Estoque do salão",
+      "Potes de sorvete", // E21 parte 2 (RC-11): o supervisor cuida dos potes
       "Produtos",
       "Fichas técnicas",
       "Adicionais",

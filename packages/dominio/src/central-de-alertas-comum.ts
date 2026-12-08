@@ -87,6 +87,9 @@ const COFRE: DestinoDoAlerta = { texto: "Ver", caminho: "/cofre", exige: ["caixa
 const REPOR: DestinoDoAlerta = { texto: "Repor", caminho: "/estoque/compras", exige: ["compras.gerenciar"] };
 const ESTOQUE_COZINHA: DestinoDoAlerta = { texto: "Ver", caminho: "/estoque", exige: ["estoque.cozinha"] };
 const ESTOQUE_SALAO: DestinoDoAlerta = { texto: "Ver", caminho: "/estoque/salao", exige: ["estoque.salao"] };
+// Potes de sorvete (E21 parte 2, decisão 0045): o pedido à franquia é de quem compra; a aba, de quem cuida dos potes.
+const PEDIDO_A_FRANQUIA: DestinoDoAlerta = { texto: "Pedir", caminho: "/estoque/sorvete?aba=pedido", exige: ["estoque.salao", "compras.gerenciar"] };
+const POTES: DestinoDoAlerta = { texto: "Ver", caminho: "/estoque/sorvete", exige: ["estoque.salao"] };
 const PRODUCAO: DestinoDoAlerta = { texto: "Ver", caminho: "/producao", exige: ["producao.ver"] };
 const MESAS: DestinoDoAlerta = { texto: "Ver mesa", caminho: "/atendimento", exige: ["pedidos.lancar"] };
 const MEUS_PEDIDOS: DestinoDoAlerta = { texto: "Ver", caminho: "/atendimento/pedidos", exige: ["pedidos.lancar"] };
@@ -128,6 +131,12 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "estoque.perto_do_vencimento": { icone: "relogio", titulo: "Perto do vencimento", comoSai: "mao", destinos: [DA_AREA] },
   "estoque.vencido_sem_perda": { icone: "relogio", titulo: "Vencido sem perda lançada", comoSai: "mao", destinos: [DA_AREA] },
   "estoque.validade_curta": { icone: "relogio", titulo: "Entrada com validade curta", comoSai: "mao", destinos: [REPOR, DA_AREA] },
+  // Potes de sorvete da 60 Sabores (RC-11; mesma lógica do RC-09).
+  "sorvete.repor": { icone: "caixa", titulo: "Sorvete para repor", comoSai: "mao", destinos: [PEDIDO_A_FRANQUIA, POTES] },
+  "sorvete.emergencia": { icone: "caixa", titulo: "Sorvete em emergência", comoSai: "mao", destinos: [PEDIDO_A_FRANQUIA, POTES] },
+  "sorvete.sem_guardado": { icone: "caixa", titulo: "Sabor sem pote guardado", comoSai: "mao", destinos: [PEDIDO_A_FRANQUIA, POTES] },
+  "sorvete.sem_reposicao": { icone: "caixa", titulo: "Sabor em exposição sem reposição", comoSai: "mao", destinos: [PEDIDO_A_FRANQUIA, POTES] },
+  "sorvete.vencimento": { icone: "relogio", titulo: "Pote perto do vencimento", comoSai: "mao", destinos: [POTES] },
   // Salão, cozinha e pedidos.
   "mesa.chamado": { icone: "mesa", titulo: "Mesa chamou", comoSai: "mao", destinos: [MESAS] },
   "mesa.cliente_encerrou": { icone: "mesa", titulo: "Cliente encerrou na mesa", comoSai: "mao", destinos: [MESAS] },

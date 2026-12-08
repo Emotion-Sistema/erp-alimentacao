@@ -858,6 +858,104 @@ export interface EstoqueReposicaoEventoTabela {
   em: Instante;
 }
 
+// ---- Potes de sorvete da 60 Sabores (migração 0061; RC-11; decisão 0045). Separado do estoque de ingredientes.
+type LugarDoPote = "guardado" | "em_uso" | "consumido" | "perdido" | "baixado";
+/** Data (sem hora): leia com to_char no SQL; grava com "AAAA-MM-DD". */
+type Dia = ColumnType<string, string, string>;
+
+export interface SorveteSaborTabela {
+  id: Generated<number>;
+  nome: string;
+  ativo: Generated<boolean>;
+  saudavel: number | null;
+  emergencia: number | null;
+  criado_em: Instante;
+  alterado_por: number;
+  alterado_em: Instante;
+}
+
+export interface SorveteSaborMudancaTabela {
+  id: Generated<string>;
+  sabor_id: number;
+  nome: string;
+  ativo: boolean;
+  saudavel: number | null;
+  emergencia: number | null;
+  por: number;
+  em: Instante;
+}
+
+export interface SorveteMovimentoTabela {
+  id: Generated<string>;
+  tipo: "recebimento" | "abertura" | "troca" | "fim" | "perda" | "contagem";
+  sabor_id: number | null;
+  autor_id: number;
+  em: Instante;
+  chave: string;
+  assinatura: string;
+  recebido_em: Dia | null;
+  motivo: "venceu" | "derreteu" | "contaminou" | "caiu" | "outro" | null;
+  observacao: string | null;
+}
+
+export interface SorvetePoteTabela {
+  id: Generated<string>;
+  sabor_id: number;
+  lote: string | null;
+  validade: Dia;
+  recebido_em: Dia;
+  movimento_id: Inteirao;
+  local: LugarDoPote;
+  atualizado_em: Instante;
+}
+
+export interface SorveteMovimentoPoteTabela {
+  movimento_id: Inteirao;
+  pote_id: Inteirao;
+  de: "guardado" | "em_uso" | null;
+  para: LugarDoPote;
+  sobra_quartos: number | null;
+}
+
+export interface SorveteContagemLinhaTabela {
+  movimento_id: Inteirao;
+  sabor_id: number;
+  esperado: number;
+  contado: number;
+  justificativa: string | null;
+}
+
+export interface SorveteEstadoTabela {
+  sabor_id: number;
+  situacao: "saudavel" | "repor" | "emergencia" | "esgotado";
+  sem_reposicao: Generated<boolean>;
+  guardado: number;
+  em_uso: number;
+  dia: Dia;
+  movimento_id: Inteirao | null;
+  atualizado_em: Instante;
+}
+
+export interface SorveteEstadoEventoTabela {
+  id: Generated<string>;
+  sabor_id: number;
+  tipo: "situacao" | "sem_reposicao";
+  de: string;
+  para: string;
+  guardado: number;
+  em_uso: number;
+  movimento_id: Inteirao | null;
+  aviso_id: Inteirao | null;
+  em: Instante;
+}
+
+export interface SorvetePoteAvisoTabela {
+  pote_id: Inteirao;
+  tipo: "perto" | "vencido";
+  aviso_id: Inteirao;
+  em: Instante;
+}
+
 export interface EstoqueMovimentoLinhaTabela {
   id: Generated<string>;
   movimento_id: Inteirao;
@@ -952,4 +1050,13 @@ export interface BancoTabelas {
   estoque_linha_mudanca: EstoqueLinhaMudancaTabela;
   estoque_reposicao_estado: EstoqueReposicaoEstadoTabela;
   estoque_reposicao_evento: EstoqueReposicaoEventoTabela;
+  sorvete_sabor: SorveteSaborTabela;
+  sorvete_sabor_mudanca: SorveteSaborMudancaTabela;
+  sorvete_movimento: SorveteMovimentoTabela;
+  sorvete_pote: SorvetePoteTabela;
+  sorvete_movimento_pote: SorveteMovimentoPoteTabela;
+  sorvete_contagem_linha: SorveteContagemLinhaTabela;
+  sorvete_estado: SorveteEstadoTabela;
+  sorvete_estado_evento: SorveteEstadoEventoTabela;
+  sorvete_pote_aviso: SorvetePoteAvisoTabela;
 }

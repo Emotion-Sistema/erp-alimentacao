@@ -51,7 +51,7 @@ describe("aplicativos por cargo", () => {
     expect(itens("estoque", "financeiro")).toEqual(["/estoque/materiais"]);
     expect(itens("estoque", "gerente")).toContain("/estoque/custos");
     expect(itens("estoque", "cozinheira")).toEqual(["/estoque"]);
-    expect(itens("estoque", "supervisor")).toEqual(["/estoque/salao"]);
+    expect(itens("estoque", "supervisor")).toEqual(["/estoque/salao", "/estoque/sorvete"]);
     expect(itens("financeiro", "contador")).toEqual(["/financeiro/contabil"]);
     expect(itens("gestao", "dono")).toContain("/comunicados");
     expect(itens("gestao", "gerente_geral")).toContain("/comunicados");

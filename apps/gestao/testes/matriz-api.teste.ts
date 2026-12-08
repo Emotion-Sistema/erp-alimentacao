@@ -276,6 +276,18 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/estoque/repor", acao: "compras.gerenciar", chamar: (c) => r.verItensParaRepor(req("/api/estoque/repor?area=inventada", "GET", c)) },
   // Tela Reposição (decisão 0042, parte 6): a mesma permissão das compras; o valor sugerido só com custos.ver (reposicao.teste.ts).
   { metodo: "GET", caminho: "/api/estoque/reposicao", acao: "compras.gerenciar", chamar: (c) => r.verReposicao(req("/api/estoque/reposicao?area=inventada", "GET", c)) },
+  // Potes de sorvete da 60 Sabores (E21 parte 2, decisão 0045): quem cuida dos potes (estoque.salao) opera; o pedido à
+  // franquia é de quem compra (compras.gerenciar). Testes do domínio em potes-de-sorvete.teste.ts.
+  { metodo: "GET", caminho: "/api/estoque/sorvete", acao: "estoque.salao", chamar: (c) => r.verPotesDeSorvete(req("/api/estoque/sorvete", "GET", c)) },
+  { metodo: "POST", caminho: "/api/estoque/sorvete/sabores", acao: "estoque.salao", chamar: (c) => r.gravarSaborDeSorvete(req("/api/estoque/sorvete/sabores", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/estoque/sorvete/receber", acao: "estoque.salao", chamar: (c) => r.receberPotesDeSorvete(req("/api/estoque/sorvete/receber", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/estoque/sorvete/trocar", acao: "estoque.salao", chamar: (c) => r.trocarPoteDeSorvete(req("/api/estoque/sorvete/trocar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/estoque/sorvete/acabou", acao: "estoque.salao", chamar: (c) => r.poteDeSorveteAcabou(req("/api/estoque/sorvete/acabou", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/estoque/sorvete/perda", acao: "estoque.salao", chamar: (c) => r.perderPotesDeSorvete(req("/api/estoque/sorvete/perda", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/estoque/sorvete/contagem", acao: "estoque.salao", chamar: (c) => r.contarPotesDeSorvete(req("/api/estoque/sorvete/contagem", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/estoque/sorvete/consumo", acao: "estoque.salao", chamar: (c) => r.verConsumoDeSorvete(req("/api/estoque/sorvete/consumo?periodo=dia", "GET", c)) },
+  { metodo: "GET", caminho: "/api/estoque/sorvete/movimentos", acao: "estoque.salao", chamar: (c) => r.verMovimentosDoSabor(req(`/api/estoque/sorvete/movimentos?saborId=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "GET", caminho: "/api/estoque/sorvete/pedido", acao: "compras.gerenciar", chamar: (c) => r.verPedidoAFranquia(req("/api/estoque/sorvete/pedido", "GET", c)) },
   { metodo: "GET", caminho: "/api/estacao", acao: "estacao" },
   { metodo: "POST", caminho: "/api/estacao/entrar", acao: "estacao" },
   { metodo: "POST", caminho: "/api/estacao/ativar", acao: "estacao" },
