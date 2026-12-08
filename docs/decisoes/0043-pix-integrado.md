@@ -1,0 +1,138 @@
+# 0043: Pix integrado, parte 1 (o núcleo, sem escolher o banco)
+
+- Data: 08/12/2026
+- Status: proposta (parte 1 pronta para revisão; a parte 2 depende do banco escolhido)
+- Assunto da sessão: E19, Pix integrado (RC-13 §3, critério 7; RC-14 "Pix na entrega")
+
+## Contexto
+Fatos confirmados:
+- O roteiro (E19) pede "Pix gerado pelo sistema com confirmação automática" e "aviso repetido do provedor gera um
+  recebimento só". O RC-13 recomenda o Pix integrado desde o início, porque acaba com a conferência de comprovante.
+- O caixa já marca Pago (E17, decisão 0038) e o fechamento mostra o Pix "como o sistema registrou" (E18, decisão 0039).
+  Hoje o Pix é manual: o caixa confere o comprovante do cliente e toca em Receber.
+- O banco do Pix **ainda não foi escolhido** (pergunta 14 do roteiro de testes, sem resposta). Não se inventa API de
+  banco (regra inegociável).
+
+Hipóteses (numeradas abaixo, a confirmar com o responsável).
+
+## Decisão
+
+### 1. Porta + simulador
+- O sistema fala com o banco por uma **porta** (`ProvedorPix`, em `packages/dominio/src/pix-provedor.ts`) com o mínimo
+  que todo Pix Cobrança (QR dinâmico, padrão do Banco Central) oferece: **criar** uma cobrança com valor e validade e
+  receber o `txid` e o "copia e cola"; **consultar** uma cobrança; **conferir** a autenticidade de um aviso de pagamento.
+  Nenhum nome de campo, endereço ou formato de banco foi copiado.
+- Só existe o **provedor de simulação** (`pix-simulador.ts`), para testes e homologação:
+  - o código é claramente de mentira ("PIX SIMULADO - NAO PAGUE - ..."), fora do formato do Banco Central: nenhum
+    aplicativo de banco aceita;
+  - assina os avisos com HMAC-SHA256 (hora + corpo, tolerância de 5 minutos). O segredo é derivado da chave do cofre
+    da homologação (`ERP_CHAVE_SEGREDOS`); nos testes, um segredo fictício escrito só no código de teste;
+  - guarda "o lado do banco" nas tabelas `pix_simulador_*` (para a consulta do worker funcionar entre processos).
+- **Nunca em produção:** o simulador só liga com `NODE_ENV` diferente de `production` (desenvolvimento e testes) ou
+  com `ERP_AMBIENTE=homologacao` declarado. Qualquer servidor com `NODE_ENV=production` sem essa declaração é tratado
+  como produção (o padrão é o lado seguro); `ERP_AMBIENTE=producao` recusa sempre. Em produção sem banco real, gerar
+  Pix fica **indisponível** e o caixa usa o Pix manual de hoje. Travado no código (configuração e construtor) e testado.
+- A homologação liga o simulador em `infra/homologacao/compose.yml` (gestão e worker), com o aviso "nunca copiar para a
+  produção".
+
+### 2. Estados e o que se grava (migração 0059)
+- `pix_cobranca`: unidade, pedido, parte da conta dividida (se houver), o caixa aberto de quem gerou, valor em
+  centavos, provedor, `txid` único, copia e cola, estado (`aguardando`, `paga`, `expirada`, `cancelada`), validade,
+  quem gerou e quando, e, quando paga, o identificador do pagamento no provedor (único por provedor), o valor pago e a
+  hora. Muda **uma vez só** (de aguardando para outro estado; gatilho no banco); nada se apaga.
+- `pix_aviso`: cada aviso recebido e cada pagamento achado pela conferência do worker, só inserção: provedor, origem,
+  hora, autêntico ou não (com o motivo curto da recusa), identificador do pagamento, txid, valor, hora do pagamento, a
+  cobrança, o resultado e o alerta gerado.
+- **Do pagador não se guarda nada** (nem nome, CPF, banco ou conta) e o corpo do aviso não é guardado. Para devolver um
+  Pix o banco usa o identificador do pagamento, que fica guardado (hipótese 4).
+- O Pago do provedor usa as **mesmas tabelas** do Pago do caixa (`pedido_pagamento`, "quitada" em
+  `pedido_conta_evento`, `pedido_fim`), com o autor nulo e a cobrança no lugar da pessoa (restrições no banco: sem
+  pessoa só Pix, só com a cobrança daquele caixa e daquele pedido). Nas telas aparece "Pix confirmado pelo banco".
+
+### 3. Gerar (só o caixa)
+- Ação `pagamento.marcar_pago` (exclusiva do caixa; nenhuma ação nova na matriz). Ver a situação: `caixa.operar`.
+- Mesmas travas do receber: caixa aberto do próprio operador, conta não paga nem fechada, nada marcado sem ir para a
+  cozinha quando o Pix fecharia a conta, conta dividida pede de quem é.
+- Valor = o que falta da conta ou da parte. Toque duplo e reenvio (mesma chave) devolvem a mesma cobrança.
+- O pedido fica travado enquanto o banco cria a cobrança (até 10 s): nada muda a conta no meio.
+
+### 4. O aviso (rota pública `POST /api/pix/aviso/<provedor>`)
+- Só o provedor ligado neste servidor (outro nome, ou nenhum ligado: 404). Corpo de até 16 KB; até 120 avisos por
+  minuto por endereço e 600 por minuto ao todo (hipótese 6). Resposta sem nada interno: `{"ok":true}`, `{"erro":"recusado"}`
+  (401 ou 413), `{"erro":"muitas_requisicoes"}` (429). O motivo da recusa fica só no `pix_aviso`.
+- **Sem autenticidade:** recusado e registrado, sem efeito.
+- **Idempotência:** cada pagamento é tratado UMA vez pelo identificador do pagamento no provedor: trava pelo
+  identificador, conferência do que já foi tratado e índice único no banco (`pix_aviso_um_efeito`), além de
+  `pedido_pagamento.pix_cobranca_id` único. Aviso repetido, em sequência ou ao mesmo tempo, e o aviso junto com a
+  conferência do worker: um recebimento só ("repetido", sem efeito).
+- **Valor igual:** registra o Pix na conta pelo MESMO caminho do Pago do caixa (`gravarPagamentoNaConta`), na mesma
+  transação da cobrança paga, do evento `pagamento.pix_recebido` na outbox e, se já estava tudo entregue, do fechamento
+  do pedido (Pago + Entregue, como hoje).
+- **Dinheiro que entrou e não vira Pago** (alerta `caixa.pix` ao sócio gerente, gerente, sócio investidor e
+  administrador, com "Dar ciência"; nunca paga duas vezes): valor diferente; cobrança vencida (ou paga depois da
+  validade); cobrança cancelada; conta (ou cobrança) já paga; caixa de quem gerou já fechado; conta que mudou depois de
+  gerar (dividida, ou o valor não cabe mais); txid desconhecido (ou Pix sem cobrança). A cobrança que estava aguardando
+  sai de espera ("pagamento para conferir") e a tela do caixa mostra isso.
+
+### 5. Conferência de segurança (worker, a cada 30 s)
+Consulta no banco as cobranças aguardando (no máximo 20 por volta, cada uma no máximo a cada 60 s, só depois de 20 s
+de vida), trata o pagamento achado como um aviso e expira as vencidas (só depois de consultar, com 60 s de margem: um
+pagamento do último segundo não se perde).
+
+### 6. Tela do caixa (Receber, visual Balcão)
+Na forma Pix, com o Pix ligado: "Gerar Pix" (o botão forte) abre, na gaveta da conta, o QR (SVG feito no servidor com
+a biblioteca `qrcode`, que o segundo fator já usa: nenhuma dependência nova), o copia e cola com "Copiar o código", o
+valor, o tempo que falta e "Esperando o pagamento…". A tela consulta a cada 2 s e vira Pago sozinha. "Gerar outro" e
+"Receber de outro jeito". Com o simulador: aviso "Pix de teste" e o botão discreto "Simular pagamento (teste)". O Pix
+manual (Receber, conferindo o comprovante) continua.
+
+### Hipóteses (a casa confirma ou muda)
+1. **Validade de 15 minutos** (`ERP_PIX_VALIDADE_MINUTOS`, de 1 a 60; tela de ajuste fica para depois).
+2. **Uma cobrança aguardando por conta (ou por parte) de cada vez:** gerar outra cancela a anterior; o pagamento que
+   chegar na anterior vira alerta (não entra sozinho).
+3. **Pix fora do prazo** (cobrança vencida ou cancelada, conta já paga, caixa fechado, conta mudada, txid desconhecido):
+   o dinheiro entrou, então o sistema registra e alerta; alguém decide devolver ou aceitar, fora do sistema por enquanto.
+4. **Do pagador, nada** além do identificador do pagamento, do valor e da hora.
+5. **Itens marcados depois de gerar o Pix:** o Pix entra (o dinheiro é real), mas a conta só fica paga quando nada
+   estiver marcado sem ir para a cozinha (o caixa envia ou tira e usa "Marcar Pago (conta zerada)").
+6. Limites da rota do aviso: 16 KB, 120 por minuto por endereço, 600 por minuto ao todo.
+7. Fechar o caixa com um Pix aguardando é permitido; se o cliente pagar depois, vira alerta "caixa fechado".
+8. **Pix sem cobrança (txid desconhecido):** não se sabe de que loja é; a conta Pix é da empresa, então vai UM alerta,
+   para a primeira loja cadastrada. Se cada loja tiver a própria conta Pix, a parte 2 manda para a loja da conta.
+
+## Alternativas descartadas
+- **Escrever já o adaptador de um banco "provável":** seria inventar API sem contrato nem conta de testes.
+- **Usuário "sistema" como autor do Pago do provedor:** misturaria uma conta falsa com as pessoas (listas, descontos,
+  auditoria). O autor nulo com a cobrança no lugar deixa claro que não foi uma pessoa.
+- **Simulador guardando o estado em memória:** a gestão e o worker são processos separados; a consulta do worker não
+  acharia o pagamento.
+- **Marcar a cobrança como paga com valor diferente:** pagaria a conta com o valor errado; vira alerta.
+
+## Consequências
+- O caixa da homologação já usa o Pix gerado, com o simulador, e o fechamento mostra esses Pix no caixa de quem gerou.
+- **Fica para a parte 2:** o adaptador do banco escolhido (criar, consultar, conferir aviso, com o formato dele), o
+  certificado e os segredos no cofre (nunca no Git), a conta de testes do banco, o endereço do aviso cadastrado no
+  banco, devolução de Pix pelo sistema, a conferência do fechamento com o extrato do banco (decisão 0039 item 11), o
+  Pix no delivery (E27) e na entrega (RC-14), e um ajuste de validade na tela.
+- Reverter a migração 0059 é recusado se o provedor já marcou algum Pago (apagaria dinheiro recebido); sem isso, as
+  cobranças e os avisos ficam guardados em tabelas de arquivo.
+
+## Perguntas ao responsável
+1. Qual banco recebe o Pix da loja (pergunta 14)? Ele tem Pix Cobrança (QR dinâmico) com aviso automático e conta de
+   testes?
+2. A validade de 15 minutos serve no balcão e na mesa?
+3. Pix que entra fora do prazo ou com valor diferente: a casa prefere devolver sempre, ou o gerente decide caso a caso?
+4. Quem pode ver e dar ciência a esses alertas: os mesmos do caixa (sócios, gerente e administrador)?
+
+## Critério de aceite e evidência
+- `packages/dominio/testes/pix.teste.ts` (PostgreSQL real): aviso repetido 2 e 10 vezes = 1 recebimento; dois e oito
+  avisos ao mesmo tempo em conexões separadas = 1; aviso e conferência do worker ao mesmo tempo = 1; valor diferente;
+  txid desconhecido e Pix sem cobrança; assinatura inválida, sem assinatura, corpo trocado, aviso velho e outro segredo;
+  cobrança vencida e expirada pelo worker; conta já paga à mão; caixa fechado; conta dividida (cada parte) e dividida
+  depois de gerar; gerar com caixa fechado e sem permissão (atendente, cozinha, sócio); conferência achando o
+  pagamento sem aviso; simulador recusado em produção; nada se apaga. Sem a trava pelo identificador, os testes de
+  concorrência falham (conferido).
+- `apps/gestao/testes/pix-api.teste.ts`: rotas do caixa, rota pública (provedor errado, assinatura inválida, corpo
+  grande pelo tamanho declarado e contando, muitas requisições, resposta sem nada interno) e `matriz-api.teste.ts`.
+- `apps/gestao/testes-tela/pix.spec.ts`: gerar, o banco confirma por fora e a tela vira Pago sozinha, a conta paga e
+  o pedido fecha; gerar outro; receber de outro jeito; simular; celular; atendente e cozinha recusados.
