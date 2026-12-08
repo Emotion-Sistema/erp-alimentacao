@@ -11,6 +11,7 @@
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { ErroDeRegra } from "./erros";
+import { AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
 import {
@@ -487,7 +488,7 @@ export async function linhaDoTempo(db: Banco, ator: Ator | null, pedidoId: unkno
   ).rows;
   for (const m of marcadas) add({ id: `entregue-${m.rodada_id}`, em: m.em, tipo: "entrega", texto: "Marcou entregue na comanda", quem: m.por, onde: null, parte: m.numero, atraso: false });
 
-  const fim = (await sql<{ situacao: string; por: string; em: Date }>`SELECT f.situacao, u.nome AS por, f.em FROM pedido_fim f JOIN usuario u ON u.id = f.por WHERE f.pedido_id = ${p.id}`.execute(db)).rows[0];
+  const fim = (await sql<{ situacao: string; por: string; em: Date }>`SELECT f.situacao, coalesce(u.nome, ${AUTOR_DO_PROVEDOR_PIX}) AS por, f.em FROM pedido_fim f LEFT JOIN usuario u ON u.id = f.por WHERE f.pedido_id = ${p.id}`.execute(db)).rows[0];
   if (fim) add({ id: `fim-${p.id}`, em: fim.em, tipo: "fim", texto: fim.situacao === "cancelado" ? "Pedido cancelado" : "Pedido fechado", quem: fim.por, onde: null, parte: null, atraso: false });
 
   ev.sort((a, b) => a.em.getTime() - b.em.getTime() || a.ordem - b.ordem);
