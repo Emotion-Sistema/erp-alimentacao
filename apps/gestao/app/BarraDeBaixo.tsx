@@ -73,13 +73,19 @@ export function BarraDeBaixo({
     </button>
   ) : null;
 
-  // Com ação principal: metade dos espaços de cada lado do botão grande.
+  // Com ação principal: metade dos espaços de cada lado do botão grande. Com um número ímpar de espaços (o atendente:
+  // Mesas, Meus pedidos e Histórico) o vão não fica no meio da barra; o botão vai para cima do vão, pela coluna dele
+  // (--colunas e --vao), e não para o meio da tela (segunda conferência da decisão 0042: cobria "Meus pedidos").
   const espacos = [...naBarra.map(item), ...(mais ? [mais] : [])];
   const metade = Math.ceil(espacos.length / 2);
+  const posicaoDoVao = principal
+    ? ({ "--colunas": espacos.length + 1, "--vao": metade } as React.CSSProperties)
+    : undefined;
   return (
     <div
       className={`barra${principal ? " barra--com-principal" : ""}`}
       data-itens={espacos.length}
+      style={posicaoDoVao}
     >
       <nav aria-label="Menu" className="barra__nav">
         {principal ? (

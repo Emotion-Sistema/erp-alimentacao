@@ -10,7 +10,7 @@ export type LinkDoMenu = {
   href: string;
   texto: string;
   icone: IconeDoMenu;
-  /** Nome curto embaixo do ícone, quando o inteiro não cabe (o inteiro fica para o leitor de tela). */
+  /** Nome curto da barra de baixo do celular (o trilho mostra o inteiro, em até duas linhas). */
   curto?: string;
 };
 
@@ -64,11 +64,11 @@ export function Menu({
             href={l.href}
             className="trilho__item"
             aria-current={atual === l.href ? "page" : undefined}
-            aria-label={l.curto ? l.texto : undefined}
-            title={l.texto}
           >
             <Desenho d={ICONES_DO_MENU[l.icone]} />
-            <span className="trilho__texto">{l.curto ?? l.texto}</span>
+            {/* O nome inteiro, em até duas linhas, igual ao topo da tela; o curto é só da barra de baixo do celular
+                (regra C12 da decisão 0042; segunda conferência: o trilho mostrava "Insumos" e o topo "Ingredientes"). */}
+            <span className="trilho__texto">{l.texto}</span>
           </Link>
         ))}
       </nav>
