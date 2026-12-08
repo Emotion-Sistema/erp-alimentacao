@@ -180,6 +180,21 @@ import { conferirFechamento, listarEnvelopes, listarFechamentos, recontarEnvelop
 import { contasAReceberDosFuncionarios, extratoParaOFinanceiro, faturamentoDoPeriodo, mudarAvisoDaConta, origemDoFaturamento, verAvisoDaConta } from "@erp/dominio";
 import { aplicarDescontoFuncionario, extratoDoFuncionario, meuExtrato, mudarDescontoDoFuncionario, quitarContaDoFuncionario, relatorioDeConsumo, verDescontoDoFuncionario } from "@erp/dominio";
 import { aplicarDesconto, dividirConta, estornarPagamento, painelDeContas, pedirConta, quitarSemValor, receberPagamento, verConta } from "@erp/dominio";
+import {
+  AVISO_SEM_RESPOSTA_DO_BANCO,
+  cancelarCobrancaPix,
+  chaveDoLimite,
+  conferirPixAntesDeFechar,
+  gerarCobrancaPix,
+  limitarRequisicoes,
+  pixNoCaixa,
+  provedorPixDoAmbiente,
+  simularPagamentoPix,
+  tratarAvisoPix,
+  verCobrancaPix,
+  type CobrancaPix,
+  type ProvedorPix,
+} from "@erp/dominio";
 import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimentoDoCaixa, lerAjustesDoCaixa, salvarAjustesDoCaixa, situacaoDoCaixa } from "@erp/dominio";
 import { relatorioDosTempos, gargaloDaEstacao, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
 import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
@@ -190,6 +205,8 @@ import {
   cookieSessao,
   corpoJson,
   corpoJsonLimitado,
+  corpoTextoLimitado,
+  CORPO_GRANDE_DEMAIS,
   ipDaRequisicao,
   json,
   respostaDeErro,
@@ -1002,7 +1019,18 @@ export const verReposicao = seguro(async (req) => json(await reposicao(obterBanc
 export const verCaixa = seguro(async (req) => json(await situacaoDoCaixa(obterBanco(), await ator(req))));
 export const abrirOCaixa = seguro(async (req) => json(await abrirCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."))));
 export const lancarNoCaixa = seguro(async (req) => json(await lancarMovimentoDoCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
-export const fecharOCaixa = seguro(async (req) => json(await fecharCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 4096, "Dados inválidos."))));
+/**
+ * Fechar: antes, pergunta ao banco pelos Pix deste caixa ainda esperando (pago entra agora, neste caixa); o fechamento
+ * cancela o resto (decisão 0043). A resposta diz quantos entraram e quantos foram cancelados.
+ */
+export const fecharOCaixa = seguro(async (req) => {
+  const a = await ator(req);
+  const corpo = await corpoJsonLimitado(req, 4096, "Dados inválidos.");
+  const pix = await conferirPixAntesDeFechar(obterBanco(), a, obterProvedorPix());
+  const fim = await fecharCaixa(obterBanco(), a, corpo);
+  // O banco não respondeu sobre algum Pix cancelado agora: a tela pede para perguntar ao cliente.
+  return json({ ...fim, pixPagos: pix.pagos, ...(pix.semResposta > 0 && fim.pixCancelados > 0 ? { pixAviso: AVISO_SEM_RESPOSTA_DO_BANCO } : {}) });
+});
 export const verAjustesDoCaixa = seguro(async (req) => json(await lerAjustesDoCaixa(obterBanco(), await ator(req))));
 export const gravarAjustesDoCaixa = seguro(async (req) => json(await salvarAjustesDoCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."))));
 export const criarTerminalDoCaixa = seguro(async (req) => json(await criarTerminal(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
@@ -1020,6 +1048,68 @@ export const estornarNoCaixa = seguro(async (req) => json(await estornarPagament
 export const descontoNoCaixa = seguro(async (req) => json(await aplicarDesconto(obterBanco(), await ator(req), await corpoJsonLimitado(req, 16384, "Dados inválidos."))));
 export const pedirAConta = seguro(async (req) => json(await pedirConta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const dividirAConta = seguro(async (req) => json(await dividirConta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 64 * 1024, "Dados inválidos."))));
+
+// ---------- caixa: Pix integrado (E19 parte 1, decisão 0043) ----------
+/** O provedor Pix pela configuração do servidor (simulador nunca em produção). Os testes trocam. */
+let obterProvedorPix: () => ProvedorPix | null = () => provedorPixDoAmbiente(obterBanco()).provedor;
+export function usarProvedorPix(fn: () => ProvedorPix | null) {
+  obterProvedorPix = fn;
+}
+/** A cobrança com a imagem do QR (SVG feito aqui, com a mesma biblioteca do segundo fator), só enquanto aguarda. */
+async function comQr(c: CobrancaPix): Promise<CobrancaPix> {
+  if (c.estado !== "aguardando") return c;
+  return { ...c, qrSvg: await QRCode.toString(c.copiaECola, { type: "svg", margin: 1, width: 240, errorCorrectionLevel: "M" }) };
+}
+/** GET sem nada: o Pix integrado está ligado? Com ?id=: a situação da cobrança (a tela consulta a cada 2 s). */
+export const verPixDoCaixa = seguro(async (req) => {
+  const id = new URL(req.url).searchParams.get("id");
+  if (id === null) return json(await pixNoCaixa(obterBanco(), await ator(req), obterProvedorPix()));
+  return json(await comQr(await verCobrancaPix(obterBanco(), await ator(req), { id: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 })));
+});
+export const gerarPixNoCaixa = seguro(async (req) =>
+  json(await comQr(await gerarCobrancaPix(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), obterProvedorPix()))),
+);
+export const cancelarPixNoCaixa = seguro(async (req) =>
+  json(await cancelarCobrancaPix(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), obterProvedorPix())),
+);
+/** Só com o provedor de simulação (homologação e testes); em qualquer outro, 404. */
+export const simularPixNoCaixa = seguro(async (req) =>
+  json(await comQr(await simularPagamentoPix(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), obterProvedorPix()))),
+);
+
+/** Aviso do provedor: no máximo 16 KB; 120 por minuto por endereço e 600 por minuto ao todo (hipóteses). */
+export const AVISO_PIX_BYTES = 16 * 1024;
+export const AVISOS_PIX_POR_MINUTO_POR_ENDERECO = 120;
+export const AVISOS_PIX_POR_MINUTO = 600;
+/**
+ * Rota PÚBLICA do aviso de pagamento do provedor (sem login: quem chama é o banco). A autenticidade é do
+ * provedor (assinatura conferida pela porta); limite de requisições, corpo com tamanho máximo e resposta
+ * sem nada interno (nem o porquê da recusa: isso fica no registro pix_aviso).
+ */
+export const receberAvisoPix = async (req: Request, p: Parametros): Promise<Response> => {
+  try {
+    const provedor = obterProvedorPix();
+    // Só o provedor ligado neste servidor; qualquer outro nome (ou nenhum ligado): 404, sem dizer por quê.
+    if (!provedor || p.provedor !== provedor.nome) return json({ erro: "nao_encontrado" }, 404);
+    const db = obterBanco();
+    await limitarRequisicoes(db, [
+      { chave: chaveDoLimite("pix-ip", ipDaRequisicao(req) ?? "sem-endereco"), maximo: AVISOS_PIX_POR_MINUTO_POR_ENDERECO },
+      { chave: `pix-aviso:${provedor.nome}`, maximo: AVISOS_PIX_POR_MINUTO },
+    ]);
+    const corpo = await corpoTextoLimitado(req, AVISO_PIX_BYTES);
+    const cabecalhos: Record<string, string> = {};
+    for (const [k, v] of req.headers) if (k !== "cookie" && k !== "authorization") cabecalhos[k] = v;
+    const r = await tratarAvisoPix(db, provedor, { corpo, cabecalhos });
+    return r.autentico ? json({ ok: true }) : json({ erro: "recusado" }, 401);
+  } catch (e) {
+    if (e instanceof ErroDeRegra && e.codigo === "bloqueado") return json({ erro: "muitas_requisicoes" }, 429);
+    // Grande demais: 413; corpo que nem é texto UTF-8: 400. Sem dizer mais nada.
+    if (e instanceof ErroDeRegra && e.codigo === "dados_invalidos") return json({ erro: "recusado" }, e.message === CORPO_GRANDE_DEMAIS ? 413 : 400);
+    console.error(JSON.stringify({ nivel: "erro", mensagem: "falha no aviso do Pix", erro: (e as Error)?.message }));
+    // Erro nosso: o provedor manda de novo (e o aviso repetido não paga duas vezes).
+    return json({ erro: "interno" }, 500);
+  }
+};
 
 // ---------- funcionário: desconto e conta (E17 parte 4, decisão 0038) ----------
 export const descontoDeFuncionario = seguro(async (req) => json(await aplicarDescontoFuncionario(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));

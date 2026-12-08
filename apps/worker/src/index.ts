@@ -19,10 +19,13 @@
  * Financeiro (E21 parte 1, decisão 0044): a cada 10 s (e ao subir), num temporizador próprio, lança no financeiro os
  * fechamentos de caixa conferidos (evento `caixa.fechamento_conferido` da outbox), um lançamento só por fechamento. A
  * cada 5 minutos, avisa a gerência e o financeiro quando a conta de um funcionário passa do limite.
+ * Pix integrado (E19, decisão 0043): a cada 30 s, num temporizador próprio, a conferência de segurança consulta
+ * no provedor as cobranças aguardando (aviso perdido) e expira as vencidas. Sem provedor ligado, não roda.
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
 import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa, enviarResumosDoDia, atualizarVitrine, lancarFechamentosConferidos, avisarContasDosFuncionarios } from "@erp/dominio";
+import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -199,6 +202,30 @@ function voltaDoFinanceiro() {
 }
 voltaDoFinanceiro();
 const relogioDoFinanceiro = setInterval(voltaDoFinanceiro, FINANCEIRO_A_CADA_MS);
+
+// Pix integrado (E19, decisão 0043): conferência de segurança a cada 30 s (no máximo 20 cobranças por volta,
+// cada uma no máximo a cada 60 s). Temporizador próprio, nunca duas voltas juntas; erro não para o worker.
+const pix = provedorPixDoAmbiente(db);
+log("info", pix.provedor ? "Pix integrado ligado" : "Pix integrado desligado", { provedor: pix.provedor?.nome ?? null, motivo: pix.motivo });
+const PIX_A_CADA_MS = 30_000;
+let pixEmAndamento: Promise<void> | null = null;
+let erroDoPix = { texto: "", em: 0 };
+function voltaDoPix() {
+  if (saindo || pixEmAndamento || !pix.provedor) return;
+  pixEmAndamento = conferirCobrancasPix(db, pix.provedor)
+    .then((r) => {
+      if (r.pagas + r.alertas + r.expiradas + r.falhas > 0) log(r.falhas > 0 ? "erro" : "info", "conferência do Pix", r);
+    })
+    .catch((erro: unknown) => {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDoPix.texto || Date.now() - erroDoPix.em > 60_000) {
+        log("erro", "falha na conferência do Pix", { erro: texto });
+        erroDoPix = { texto, em: Date.now() };
+      }
+    })
+    .finally(() => (pixEmAndamento = null));
+}
+const relogioDoPix = setInterval(voltaDoPix, PIX_A_CADA_MS);
 log("info", "worker no ar", { fuso });
 
 for (const sinal of ["SIGINT", "SIGTERM"] as const) {
@@ -208,7 +235,8 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     log("info", `encerrando (${sinal}); terminando o que está em andamento`);
     clearInterval(relogioDaVitrine);
     clearInterval(relogioDoFinanceiro);
-    await Promise.all([boss.stop({ graceful: true, timeout: 20000 }), voltaEmAndamento, vitrineEmAndamento, financeiroEmAndamento]);
+    clearInterval(relogioDoPix);
+    await Promise.all([boss.stop({ graceful: true, timeout: 20000 }), voltaEmAndamento, vitrineEmAndamento, financeiroEmAndamento, pixEmAndamento]);
     await db.destroy();
     process.exit(0);
   });

@@ -21,6 +21,7 @@
     "./estimativa": "./src/estimativa-comum.ts",
     "./caixa": "./src/caixa-comum.ts",
     "./financeiro": "./src/financeiro-comum.ts",
+    "./pix": "./src/pix-comum.ts",
     "./empresas": "./src/empresas-comum.ts",
     "./painel": "./src/painel-hoje-comum.ts",
     "./relatorio-vendas": "./src/relatorio-vendas-comum.ts",

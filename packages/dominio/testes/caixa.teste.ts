@@ -176,7 +176,8 @@ describe("sangria e suprimento", () => {
       const s2 = await lancarMovimentoDoCaixa(db, caixa, { tipo: "suprimento", valorCentavos: 1, motivo: "Moeda", autorizacao: sup, chave: ch() });
       expect(s2.sessao!.gavetaCheia).toBe(true);
       // O operador nunca vê o total que deveria haver na gaveta, nem o fundo e os valores depois de lançados (E18).
-      expect(Object.keys(s2.sessao!).sort()).toEqual(["abertaEm", "gavetaCheia", "id", "movimentos", "terminal"]);
+      // pixAguardando (E19): só quantos Pix esperam pagamento, nenhum valor.
+      expect(Object.keys(s2.sessao!).sort()).toEqual(["abertaEm", "gavetaCheia", "id", "movimentos", "pixAguardando", "terminal"]);
       expect(Object.keys(s2.sessao!.movimentos[0]!).sort()).toEqual(["autorizadoPor", "em", "id", "motivo", "tipo"]);
       expect(Object.keys(s2).sort()).toEqual(["checklist", "limiteGavetaCentavos", "sessao", "terminais"]);
     } finally {
@@ -192,7 +193,8 @@ describe("fechar o caixa", () => {
     await abrir(caixa, t, { "5000": 2 });
     expect((await erroDe(fecharCaixa(db, caixa, { contado: { "5000": 1 }, deixado: { "5000": 2 }, envelope: env(), chave: ch() }))).message).toMatch(/troco que fica/);
     const fim = await fecharCaixa(db, caixa, { contado: { "5000": 3, "1000": 2 }, deixado: { "5000": 1, "1000": 2 }, envelope: env(), chave: ch() });
-    expect(Object.keys(fim)).toEqual(["sessaoId"]);
+    // pixCancelados (E19): só quantos Pix esperando foram cancelados, nenhum valor.
+    expect(fim).toEqual({ sessaoId: fim.sessaoId, pixCancelados: 0 });
     expect((await situacaoDoCaixa(db, caixa)).sessao).toBeNull();
     // Próxima abertura do terminal: fundo diferente do deixado (R$ 70,00) pede o motivo.
     const outro = await novoCaixa();

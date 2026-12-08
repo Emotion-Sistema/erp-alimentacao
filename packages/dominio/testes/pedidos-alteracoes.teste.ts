@@ -171,8 +171,7 @@ describe("desistir da comanda sem envio", () => {
       await travado;
       const des = desistirDoPedido(db, atendente, { pedidoId });
       await new Promise((r) => setTimeout(r, 150));
-      // erroDe já fica esperando a recusa: se ela chegar antes do "await" lá embaixo, não vira rejeição sem tratamento
-      // (era o "Unhandled Rejection: Este pedido já foi fechado." que aparecia às vezes na suíte inteira).
+      // erroDe já na criação: a recusa pode chegar antes do `await` lá embaixo (sem isso, "Unhandled Rejection").
       const outra = erroDe(segunda === "enviar" ? enviarRodada(db, atendente, { pedidoId, rodadaId }) : lancarItem(db, atendente, { pedidoId, produtoId, quantidade: 1 }));
       await new Promise((r) => setTimeout(r, 150));
       soltar();

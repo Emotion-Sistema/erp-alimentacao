@@ -19,11 +19,17 @@ jobs:
     runs-on: ubuntu-latest
     environment: producao
     steps:
+      - uses: actions/checkout@v4
+      # Trava do Pix (decisão 0043): a configuração de produção nunca liga o provedor de simulação.
+      - name: Conferir que a produção não liga o simulador Pix
+        run: bash infra/conferir-sem-simulador.sh
       - name: Ainda não ativado
         run: |
           echo "Implantação em producao ainda não está ativada (etapa E23)."
           exit 1
       # Passos previstos para a ativação:
+      # 0. (Pix, decisão 0043) no servidor, antes de subir: bash infra/conferir-sem-simulador.sh --exigir
+      #    /opt/erp/segredos/erp.env (o arquivo de segredos, fora do Git, precisa declarar o ambiente producao);
       # 1. checkout; 2. build da imagem Docker; 3. enviar ao servidor por SSH com a chave
       #    guardada nos segredos do GitHub; 4. aplicar migrações; 5. trocar a versão;
       # 6. conferir /api/saude; 7. se falhar, voltar para a versão anterior.
