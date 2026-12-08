@@ -38,11 +38,17 @@ Hipóteses (numeradas abaixo, a confirmar com o responsável).
   automáticos e no desenvolvimento local; a homologação exige a chave do cofre. Em produção sem banco real, gerar Pix
   fica **indisponível** e o caixa usa o Pix manual de hoje. Travado no código (configuração e construtor) e testado.
 - A homologação liga o simulador em `infra/homologacao/compose.yml` (gestão e worker). **Essas linhas ligam o simulador
-  onde estiverem**: copiadas para a produção, ele ligaria lá. A trava verificável é `infra/conferir-sem-simulador.sh`:
-  falha se algum arquivo de produção (tudo em `infra/` fora de `infra/homologacao/`, e o fluxo
-  `implantar-producao.yml`) tiver `ERP_PIX_PROVEDOR=simulador` ou `ERP_AMBIENTE=homologacao`/`desenvolvimento`. Roda no
-  CI (`pix-producao.teste.ts`, dentro do `pnpm teste`), como passo do `implantar-producao.yml` e no passo 1 da skill
-  `publicar`. Ainda não há configuração de produção no repositório (E23); quando houver, ela já nasce conferida.
+  onde estiverem**: copiadas para a produção, ele ligaria lá.
+- **A trava (segunda revisão):** a configuração de produção **precisa declarar `ERP_AMBIENTE=producao`**; com isso o
+  código recusa o simulador sempre, pedindo ou não. `infra/conferir-sem-simulador.sh`:
+  - exige a declaração (literal, numa linha) em cada arquivo de configuração de `infra/producao/` (nasce na E23) e, com
+    `--exigir`, em qualquer arquivo dado, como o de segredos do servidor (`/opt/erp/segredos/erp.env`, que **não está no
+    Git**: a implantação e a skill `publicar` conferem lá);
+  - como reforço, recusa `ERP_PIX_PROVEDOR=simulador` e qualquer `ERP_AMBIENTE` que não seja o literal `producao`
+    (homologação, desenvolvimento, `${VARIAVEL}`, valor em várias linhas), também em JSON;
+  - não entende YAML/JSON por inteiro (é busca de texto): por isso a exigência é o que protege, e na dúvida reprova.
+  Roda no CI (`pix-producao.teste.ts`, no `pnpm teste`), como passo do `implantar-producao.yml` e no passo 1 da skill
+  `publicar`. `infra/homologacao/` fica de fora de propósito (ali o simulador é ligado).
 
 ### 2. Estados e o que se grava (migração 0059)
 - `pix_cobranca`: unidade, pedido, parte da conta dividida (se houver), o caixa aberto de quem gerou, valor em
@@ -68,8 +74,10 @@ Hipóteses (numeradas abaixo, a confirmar com o responsável).
   worker ou o desligamento dele.
 - **Antes de trocar ou cancelar, pergunta ao banco** (revisão): "Gerar outro" e "Receber de outro jeito" consultam a
   cobrança aguardando; se já foi paga (o aviso pode estar a caminho), o Pago entra e nada é cancelado. Sem resposta, o
-  cancelamento segue e um pagamento que chegar depois vira alerta. Ainda sobra uma janela pequena (pagamento entre a
-  consulta e o cancelamento): fecha-se na parte 2 com "remover a cobrança no banco" na porta.
+  cancelamento segue, a resposta e a tela dizem **"Não deu para confirmar com o banco se o cliente já pagou; pergunte ao
+  cliente"**, e a conferência do worker continua consultando a cobrança cancelada (seção 5): um pagamento achado vira
+  alerta. Ainda sobra uma janela pequena (pagamento entre a consulta e o cancelamento), também coberta pelo worker; a
+  parte 2 a fecha com "remover a cobrança no banco" na porta.
 - **Cancelar e simular só no caixa que gerou**, com ele aberto (como o receber). Supervisor não cancela: a ação é
   exclusiva do caixa; outro caixa usa "Gerar Pix" (que troca a cobrança).
 
@@ -99,12 +107,20 @@ de vida), trata o pagamento achado como um aviso e expira as vencidas (só depoi
 pagamento do último segundo não se perde). Consulta sem resposta em 10 s ou com erro conta como falha, a cobrança vai
 para o fim da fila (não volta sempre ao começo) e, se já venceu com a margem, **expira mesmo assim** (nunca como paga;
 um pagamento que o banco avisar depois vira alerta).
+**Encerradas ainda pagáveis (segunda revisão):** o QR continua pagável no banco até vencer, mesmo cancelado aqui. Por
+isso a conferência também consulta as cobranças **canceladas (por qualquer motivo) ou vencidas, sem pagamento tratado,
+até 30 minutos depois da validade** (as que esperam pagamento têm prioridade na volta). Pagamento achado vira o alerta
+de sempre, com o motivo real do cancelamento ("o caixa de quem gerou foi fechado antes de o banco confirmar", "o caixa
+gerou outro Pix", "recebeu de outro jeito"); nunca Pago, nunca duas vezes. Assim, banco fora do ar no fechamento ou no
+cancelamento **e** aviso perdido não fazem o dinheiro sumir sem alerta. (Com mais de 40 cobranças esperando ao mesmo
+tempo, as encerradas podem esperar a vez: aceito para o tamanho da loja; hipótese 11.)
 
 ### 5b. Fechar o caixa com Pix esperando (revisão; substitui a hipótese 7 antiga)
 A tela de fechar avisa quantos Pix deste caixa ainda esperam pagamento. Ao fechar, a rota primeiro pergunta ao banco por
-cada um: o que já foi pago entra agora, neste caixa ainda aberto; o resto é cancelado na mesma transação do fechamento
-("caixa fechado"). A resposta e a tela dizem quantos entraram e quantos foram cancelados. Se o cliente pagar depois,
-o aviso vira alerta ao gerente.
+cada um (até 5 ao mesmo tempo: o banco fora do ar não soma 10 s por cobrança): o que já foi pago entra agora, neste caixa
+ainda aberto; o resto é cancelado na mesma transação do fechamento ("caixa fechado"). A resposta e a tela dizem quantos
+entraram e quantos foram cancelados e, se o banco não respondeu, pedem para perguntar ao cliente. Se o cliente pagar
+depois, o aviso (ou a conferência do worker) vira alerta ao gerente.
 
 ### 6. Tela do caixa (Receber, visual Balcão)
 Na forma Pix, com o Pix ligado: "Gerar Pix" (o botão forte) abre, na gaveta da conta, o QR (SVG feito no servidor com
@@ -132,6 +148,8 @@ ao cliente é feita no banco, à mão por enquanto (devolução pelo sistema: pa
 9. **Recusas registradas:** no máximo 20 avisos recusados gravados por minuto e provedor; acima disso só a contagem.
 10. **Vencida com o banco fora do ar:** expira depois da margem mesmo sem resposta do banco (um pagamento que chegar
     depois vira alerta, nunca entra sozinho numa cobrança vencida).
+11. **Encerradas conferidas até 30 minutos depois da validade**, depois das que esperam pagamento. Passado isso, só o
+    aviso do banco (que os bancos repetem) traz um pagamento atrasado.
 
 ## Alternativas descartadas
 - **Escrever já o adaptador de um banco "provável":** seria inventar API sem contrato nem conta de testes.

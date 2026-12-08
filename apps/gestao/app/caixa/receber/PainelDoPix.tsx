@@ -22,8 +22,10 @@ function tempo(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-export function PainelDoPix({ inicial, aoPago, aoVoltar }: { inicial: CobrancaPix; aoPago: (c: CobrancaPix) => void; aoVoltar: () => void }) {
+export function PainelDoPix({ inicial, aoPago, aoVoltar }: { inicial: CobrancaPix; aoPago: (c: CobrancaPix) => void; aoVoltar: (aviso?: string) => void }) {
   const [c, setC] = useState(inicial);
+  // "O banco não respondeu: pergunte ao cliente" (fica à vista até a próxima ação).
+  const [avisoDoBanco, setAvisoDoBanco] = useState(inicial.aviso ?? "");
   const [erro, setErro] = useState("");
   const [copiado, setCopiado] = useState(false);
   const [agora, setAgora] = useState(() => Date.now());
@@ -76,6 +78,7 @@ export function PainelDoPix({ inicial, aoPago, aoVoltar }: { inicial: CobrancaPi
       if (!r.ok || !r.dados) return setErro(r.mensagem);
       desvio.current = Date.parse(r.dados.agora) - Date.now();
       setCopiado(false);
+      setAvisoDoBanco(r.dados.aviso ?? "");
       setC(r.dados);
     });
   const outroJeito = () =>
@@ -86,6 +89,7 @@ export function PainelDoPix({ inicial, aoPago, aoVoltar }: { inicial: CobrancaPi
         if (!r.ok || !r.dados) return setErro(r.mensagem);
         // Pago no meio do caminho: fica pago (o banco confirmou).
         if (r.dados.estado === "paga") return setC(r.dados);
+        return aoVoltar(r.dados.aviso);
       }
       aoVoltar();
     });
@@ -112,6 +116,11 @@ export function PainelDoPix({ inicial, aoPago, aoVoltar }: { inicial: CobrancaPi
         {c.pagador ? ` de ${c.pagador}` : ""}
       </h3>
       {c.simulacao && <Aviso tipo="atencao">Pix de teste: este código não vale em banco nenhum.</Aviso>}
+      {avisoDoBanco && (
+        <Aviso tipo="atencao">
+          <span data-testid="pix-aviso-banco">{avisoDoBanco}</span>
+        </Aviso>
+      )}
       {esperando && (
         <div className="cx-pix__corpo">
           {c.qrSvg && <div className="cx-pix__qr" role="img" aria-label={`QR Code do Pix de ${reais(c.valorCentavos)}`} dangerouslySetInnerHTML={{ __html: c.qrSvg }} />}

@@ -44,6 +44,8 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
   const [conta, setConta] = useState<ContaNoCaixa | null>(null);
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
+  // Atenção que não é erro (ex.: o banco não respondeu ao cancelar o Pix: pergunte ao cliente).
+  const [alerta, setAlerta] = useState("");
   const [modo, setModo] = useState<"receber" | "desconto" | "dividir" | { estorno: PagamentoDaConta } | { pix: CobrancaPix }>("receber");
   const [pagador, setPagador] = useState<string | null>(null);
   // Pix integrado ligado neste servidor? (Sem provedor: só o Pix manual.)
@@ -65,6 +67,7 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
     setConta(c);
     setModo("receber");
     setErro("");
+    setAlerta("");
     if (c.quitada && !conta?.quitada) {
       aoPago(c.fechado ? `${c.rotulo}: conta paga e pedido fechado.` : `${c.rotulo}: conta paga. O pedido fecha quando tudo for entregue.`);
       return;
@@ -95,6 +98,13 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
       <ContextoDoRodape.Provider value={rodape}>
         <AjudaRecolhida>
           {erro && <Aviso tipo="perigo">{erro}</Aviso>}
+          {alerta && (
+            <Aviso tipo="atencao">
+              <span role="status" data-testid="conta-alerta">
+                {alerta}
+              </span>
+            </Aviso>
+          )}
           {aviso && (
             <Aviso tipo="sucesso">
               <span role="status">{aviso}</span>
@@ -247,7 +257,7 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
                 <PainelDoPix
                   key={modo.pix.id}
                   inicial={modo.pix}
-                  aoVoltar={() => setModo("receber")}
+                  aoVoltar={(avisoDoBanco) => (setModo("receber"), setAlerta(avisoDoBanco ?? ""))}
                   aoPago={async (c) => {
                     const r = await chamar<ContaNoCaixa>(`/api/caixa/conta?id=${pedidoId}`);
                     if (r.ok && r.dados) depois(r.dados, `Pix de ${reais(c.valorCentavos)}${c.pagador ? ` de ${c.pagador}` : ""} recebido (confirmado pelo banco).`);

@@ -584,7 +584,7 @@ describe("fechar o caixa com Pix esperando (revisão)", () => {
     const cb = await gerar(b.pedidoId, {}, cx);
     expect((await situacaoDoCaixa(db, cx)).sessao?.pixAguardando).toBe(2);
     await provedor.pagar(await txidDe(ca)); // pago, aviso perdido
-    expect(await conferirPixAntesDeFechar(db, cx, provedor)).toEqual({ pagos: 1, esperando: 1 });
+    expect(await conferirPixAntesDeFechar(db, cx, provedor)).toEqual({ pagos: 1, esperando: 1, semResposta: 0 });
     expect(await recebimentos(a.pedidoId)).toBe(1);
     const sessao = (await sql<{ sessao_id: number }>`SELECT sessao_id FROM pix_cobranca WHERE id = ${ca.id}`.execute(db)).rows[0]!.sessao_id;
     expect((await sql<{ sessao_id: number }>`SELECT sessao_id FROM pedido_pagamento WHERE pedido_id = ${a.pedidoId}`.execute(db)).rows[0]!.sessao_id).toBe(sessao);

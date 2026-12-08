@@ -24,7 +24,7 @@ import { sessaoAbertaDe } from "./caixa";
 import { calcularConta, fecharPedidoNaTransacao, gravarPagamentoNaConta, sessaoDoCaixa, tentarFecharPedido, travar } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
 import { contaQuitada } from "./pedidos";
-import type { CobrancaPix, EstadoDaCobrancaPix, MotivoDoFimPix, PixNoCaixa } from "./pix-comum";
+import { AVISO_SEM_RESPOSTA_DO_BANCO, type CobrancaPix, type EstadoDaCobrancaPix, type MotivoDoFimPix, type PixNoCaixa } from "./pix-comum";
 import { conferirCobrancaCriada, pagamentoValido, validadeDoPixEmMinutos, type AvisoRecebido, type PagamentoDoProvedor, type ProvedorPix } from "./pix-provedor";
 import { ProvedorPixSimulado } from "./pix-simulador";
 import { exigir, type Ator } from "./sessao";
@@ -47,24 +47,46 @@ async function comLimite<T>(p: Promise<T>, ms: number): Promise<T> {
   }
 }
 
+/** Quantas consultas ao banco ao mesmo tempo (fechamento com vários Pix: não soma 10 s por cobrança). */
+const CONSULTAS_JUNTAS = 5;
+
 /**
- * Antes de cancelar ou trocar uma cobrança aguardando: pergunta ao banco se ela já foi paga (o aviso pode estar a
- * caminho). Paga: trata como pagamento (não cancela). Sem resposta: segue, e um pagamento que chegar depois vira
- * alerta. Devolve os ids que ficaram pagos. (A porta ainda não tem "remover a cobrança no banco": parte 2.)
+ * Antes de cancelar ou trocar cobranças aguardando: pergunta ao banco se já foram pagas (o aviso pode estar a
+ * caminho), até 5 de cada vez. Paga: trata como pagamento (não cancela). Sem resposta: segue, conta em `semResposta`
+ * (a tela pede para perguntar ao cliente) e a conferência do worker continua consultando a cobrança encerrada
+ * enquanto o QR pode ser pago: o pagamento achado vira alerta. (Remover a cobrança no banco: parte 2.)
  */
-async function pagasNoProvedor(db: Banco, provedor: ProvedorPix, cobrancas: { id: number; txid: string }[], espera: number): Promise<number[]> {
+async function pagasNoProvedor(
+  db: Banco,
+  provedor: ProvedorPix,
+  cobrancas: { id: number; txid: string }[],
+  espera: number,
+): Promise<{ pagas: number[]; semResposta: number }> {
+  const consultas: (Awaited<ReturnType<ProvedorPix["consultarCobranca"]>> | "sem_resposta")[] = [];
+  for (let i = 0; i < cobrancas.length; i += CONSULTAS_JUNTAS)
+    consultas.push(
+      ...(await Promise.all(
+        cobrancas.slice(i, i + CONSULTAS_JUNTAS).map((c) =>
+          comLimite(provedor.consultarCobranca(c.txid), espera).catch((e: unknown) => {
+            console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao consultar a cobrança Pix antes de encerrar", cobrancaId: c.id, erro: (e as Error)?.message }));
+            return "sem_resposta" as const;
+          }),
+        ),
+      )),
+    );
   const pagas: number[] = [];
-  for (const c of cobrancas) {
-    try {
-      const s = await comLimite(provedor.consultarCobranca(c.txid), espera);
-      if (s?.situacao !== "paga") continue;
-      await tratarPagamentoPix(db, provedor.nome, s.pagamento, "conferencia");
-      if ((await lerCobranca(db, c.id))?.estado === "paga") pagas.push(c.id);
-    } catch (e) {
-      console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao consultar a cobrança Pix antes de encerrar", cobrancaId: c.id, erro: (e as Error)?.message }));
+  let semResposta = 0;
+  for (const [i, c] of cobrancas.entries()) {
+    const s = consultas[i];
+    if (s === "sem_resposta") {
+      semResposta++;
+      continue;
     }
+    if (s?.situacao !== "paga") continue;
+    await tratarPagamentoPix(db, provedor.nome, s.pagamento, "conferencia");
+    if ((await lerCobranca(db, c.id))?.estado === "paga") pagas.push(c.id);
   }
-  return pagas;
+  return { pagas, semResposta };
 }
 
 export type ResultadoDoPix =
@@ -180,7 +202,8 @@ export async function gerarCobrancaPix(
     await sql<{ id: number; txid: string }>`SELECT id, txid FROM pix_cobranca WHERE pedido_id = ${d.pedidoId} AND estado = 'aguardando'
       AND provedor = ${provedor.nome} AND lower(coalesce(pagador, '')) = lower(${d.pagador ?? ""})`.execute(db)
   ).rows;
-  const jaPaga = (await pagasNoProvedor(db, provedor, anteriores0, espera))[0];
+  const conferidas = await pagasNoProvedor(db, provedor, anteriores0, espera);
+  const jaPaga = conferidas.pagas[0];
   if (jaPaga !== undefined) return paraTela((await lerCobranca(db, jaPaga))!);
   const cobrancaId = await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
@@ -234,7 +257,8 @@ export async function gerarCobrancaPix(
     });
     return r.rows[0]!.id;
   });
-  return paraTela((await lerCobranca(db, cobrancaId))!);
+  const nova = paraTela((await lerCobranca(db, cobrancaId))!);
+  return conferidas.semResposta > 0 ? { ...nova, aviso: AVISO_SEM_RESPOSTA_DO_BANCO } : nova;
 }
 
 const esquemaCobranca = z.object({ id: id("Cobrança") }).strict();
@@ -277,16 +301,26 @@ export async function cancelarCobrancaPix(
   const c0 = await cobrancaDaUnidade(db, quem.unidadeId, d.id);
   if (c0.estado !== "aguardando") return paraTela(c0);
   await doMeuCaixa(db, quem, c0);
-  if (provedor && provedor.nome === c0.provedor && (await pagasNoProvedor(db, provedor, [{ id: c0.id, txid: c0.txid }], opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS)).length)
-    return paraTela((await lerCobranca(db, d.id))!);
+  const conferida = provedor && provedor.nome === c0.provedor ? await pagasNoProvedor(db, provedor, [{ id: c0.id, txid: c0.txid }], opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS) : null;
+  if (conferida?.pagas.length) return paraTela((await lerCobranca(db, d.id))!);
   await db.transaction().execute(async (trx) => {
     await travar(trx, quem.unidadeId, c0.pedido_id);
     const r = await sql`UPDATE pix_cobranca SET estado = 'cancelada', motivo_fim = 'receber_de_outro_jeito', encerrada_em = clock_timestamp(), encerrada_por = ${quem.usuarioId}
       WHERE id = ${d.id} AND estado = 'aguardando' RETURNING id`.execute(trx);
     if (r.rows.length)
-      await auditar(trx, { usuarioId: quem.usuarioId, acao: "pagamento.marcar_pago", resultado: "permitido", alvoTipo: "pedido", alvoId: c0.pedido_id, detalhes: { operacao: "cancelar_pix", cobrancaId: d.id }, ip: quem.ip });
+      await auditar(trx, {
+        usuarioId: quem.usuarioId,
+        acao: "pagamento.marcar_pago",
+        resultado: "permitido",
+        alvoTipo: "pedido",
+        alvoId: c0.pedido_id,
+        detalhes: { operacao: "cancelar_pix", cobrancaId: d.id, bancoSemResposta: (conferida?.semResposta ?? 0) > 0 || conferida === null },
+        ip: quem.ip,
+      });
   });
-  return paraTela((await lerCobranca(db, d.id))!);
+  const fim = paraTela((await lerCobranca(db, d.id))!);
+  // Sem confirmação do banco (sem resposta, ou o Pix integrado desligado agora): a tela pede para perguntar ao cliente.
+  return conferida === null || conferida.semResposta > 0 ? { ...fim, aviso: AVISO_SEM_RESPOSTA_DO_BANCO } : fim;
 }
 
 /**
@@ -298,14 +332,15 @@ export async function conferirPixAntesDeFechar(
   ator: Ator | null,
   provedor: ProvedorPix | null,
   opcoes: { esperaDoProvedorMs?: number } = {},
-): Promise<{ pagos: number; esperando: number }> {
+): Promise<{ pagos: number; esperando: number; semResposta: number }> {
   const quem = await daUnidade(db, ator, "caixa.operar");
   const s = await sessaoAbertaDe(db, quem.usuarioId);
-  if (!s || s.unidade_id !== quem.unidadeId) return { pagos: 0, esperando: 0 };
+  if (!s || s.unidade_id !== quem.unidadeId) return { pagos: 0, esperando: 0, semResposta: 0 };
   const lista = (await sql<{ id: number; txid: string; provedor: string }>`SELECT id, txid, provedor FROM pix_cobranca WHERE sessao_id = ${s.id} AND estado = 'aguardando' ORDER BY id`.execute(db)).rows;
   const doProvedor = provedor ? lista.filter((c) => c.provedor === provedor.nome) : [];
-  const pagos = provedor ? (await pagasNoProvedor(db, provedor, doProvedor, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS)).length : 0;
-  return { pagos, esperando: lista.length - pagos };
+  const r = provedor ? await pagasNoProvedor(db, provedor, doProvedor, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS) : { pagas: [], semResposta: 0 };
+  // Sem resposta, ou de um provedor que não está ligado agora: o banco não confirmou.
+  return { pagos: r.pagas.length, esperando: lista.length - r.pagas.length, semResposta: r.semResposta + (lista.length - doProvedor.length) };
 }
 
 const esquemaSimular = z.object({ id: id("Cobrança"), semAviso: z.boolean().optional() }).strict();
@@ -412,7 +447,7 @@ export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: Pa
     let d: Desfecho;
     if (c.estado === "paga") d = { resultado: "conta_ja_paga", cobranca: c, texto: "esta cobrança já tinha sido paga por outro pagamento" };
     else if (c.estado === "expirada") d = { resultado: "cobranca_expirada", cobranca: c };
-    else if (c.estado === "cancelada") d = { resultado: "cobranca_cancelada", cobranca: c };
+    else if (c.estado === "cancelada") d = { resultado: "cobranca_cancelada", cobranca: c, texto: c.motivo_fim ?? undefined };
     else if (pg.pagoEm.getTime() > c.expira_em.getTime()) d = { resultado: "cobranca_expirada", cobranca: c, fim: { estado: "expirada", motivo: "expirada" } };
     else if (pg.valorCentavos !== c.valor_centavos) d = { resultado: "valor_diferente", cobranca: c, fim: { estado: "cancelada", motivo: "pagamento_para_conferir" } };
     else if (caixaFechado) d = { resultado: "caixa_fechado", cobranca: c, fim: { estado: "cancelada", motivo: "pagamento_para_conferir" } };
@@ -467,6 +502,14 @@ export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: Pa
   return fim.resultado;
 }
 
+/** O motivo real do cancelamento, no alerta do pagamento que chegou depois. */
+const PORQUE_CANCELOU: Record<string, string> = {
+  substituida: "o caixa gerou outro Pix para a mesma conta",
+  receber_de_outro_jeito: "o caixa recebeu de outro jeito",
+  caixa_fechado: "o caixa de quem gerou foi fechado antes de o banco confirmar",
+  pagamento_para_conferir: "já tinha chegado um pagamento para conferir nela",
+};
+
 function textoDoAlerta(r: ResultadoDoPix, rotulo: string, pago: number, cobrado: number, extra?: string): string {
   const base = `Pix de ${reais(pago)} recebido para ${rotulo}`;
   const decidir = "Confira no banco e decida se devolve ou aceita.";
@@ -476,7 +519,7 @@ function textoDoAlerta(r: ResultadoDoPix, rotulo: string, pago: number, cobrado:
     case "cobranca_expirada":
       return `${base} numa cobrança que já tinha vencido. Não entrou na conta. ${decidir}`;
     case "cobranca_cancelada":
-      return `${base} numa cobrança que tinha sido cancelada (o caixa gerou outra ou recebeu de outro jeito). Não entrou na conta. ${decidir}`;
+      return `${base} numa cobrança que tinha sido cancelada (${PORQUE_CANCELOU[extra ?? ""] ?? "o caixa gerou outra ou recebeu de outro jeito"}). Não entrou na conta. ${decidir}`;
     case "conta_ja_paga":
       return `${base}, mas ${extra ?? "a conta já estava paga"}. Não foi cobrado duas vezes. ${decidir}`;
     case "caixa_fechado":
@@ -491,28 +534,36 @@ function textoDoAlerta(r: ResultadoDoPix, rotulo: string, pago: number, cobrado:
 // ---------------------------------------------------------------- conferência de segurança (worker)
 
 /** Limites da conferência (hipóteses da decisão 0043). */
-export const CONFERENCIA_PIX = { porVolta: 20, intervaloSegundos: 60, esperaInicialSegundos: 20, margemDeExpiracaoSegundos: 60 } as const;
+export const CONFERENCIA_PIX = { porVolta: 20, intervaloSegundos: 60, esperaInicialSegundos: 20, margemDeExpiracaoSegundos: 60, encerradasMinutos: 30 } as const;
 
 /**
  * Aviso perdido: consulta no provedor as cobranças aguardando (no máximo 20 por volta, cada uma no máximo a
  * cada 60 s, e só depois de 20 s de vida), trata o pagamento achado como um aviso e expira as vencidas (só
  * depois de consultar: um pagamento do último segundo não se perde).
+ * Também as ENCERRADAS sem pagamento (canceladas por qualquer motivo, ou vencidas) até 30 minutos depois da
+ * validade: o QR continua pagável no banco até vencer e o aviso pode ter se perdido (ex.: banco fora do ar no
+ * fechamento do caixa). Pagamento achado numa encerrada vira o alerta de sempre; nunca Pago, nunca duas vezes.
  */
 export async function conferirCobrancasPix(
   db: Banco,
   provedor: ProvedorPix,
-  opcoes: { porVolta?: number; intervaloSegundos?: number; esperaInicialSegundos?: number; margemDeExpiracaoSegundos?: number; esperaDoProvedorMs?: number } = {},
+  opcoes: { porVolta?: number; intervaloSegundos?: number; esperaInicialSegundos?: number; margemDeExpiracaoSegundos?: number; encerradasMinutos?: number; esperaDoProvedorMs?: number } = {},
 ): Promise<{ consultadas: number; pagas: number; alertas: number; expiradas: number; falhas: number }> {
   const o = { ...CONFERENCIA_PIX, esperaDoProvedorMs: ESPERA_DO_PROVEDOR_MS, ...opcoes };
   const r = { consultadas: 0, pagas: 0, alertas: 0, expiradas: 0, falhas: 0 };
   const lista = (
-    await sql<{ id: number; txid: string; vencida: boolean }>`
-      SELECT id, txid, expira_em + make_interval(secs => ${o.margemDeExpiracaoSegundos}) < clock_timestamp() AS vencida
-      FROM pix_cobranca
-      WHERE estado = 'aguardando' AND provedor = ${provedor.nome}
-        AND coalesce(conferida_em, gerada_em) <= clock_timestamp() - make_interval(secs => ${o.intervaloSegundos})
-        AND gerada_em <= clock_timestamp() - make_interval(secs => ${o.esperaInicialSegundos})
-      ORDER BY coalesce(conferida_em, gerada_em), id LIMIT ${o.porVolta}`.execute(db)
+    await sql<{ id: number; txid: string; vencida: boolean; aguardando: boolean }>`
+      SELECT c.id, c.txid, c.expira_em + make_interval(secs => ${o.margemDeExpiracaoSegundos}) < clock_timestamp() AS vencida, c.estado = 'aguardando' AS aguardando
+      FROM pix_cobranca c
+      WHERE c.provedor = ${provedor.nome}
+        AND (c.estado = 'aguardando'
+          OR (c.estado IN ('cancelada', 'expirada') AND c.motivo_fim <> 'pagamento_para_conferir'
+            AND c.expira_em + make_interval(mins => ${o.encerradasMinutos}) >= clock_timestamp()
+            AND NOT EXISTS (SELECT 1 FROM pix_aviso a WHERE a.cobranca_id = c.id AND a.resultado NOT IN ('repetido', 'recusado'))))
+        AND coalesce(c.conferida_em, c.gerada_em) <= clock_timestamp() - make_interval(secs => ${o.intervaloSegundos})
+        AND c.gerada_em <= clock_timestamp() - make_interval(secs => ${o.esperaInicialSegundos})
+      -- As que esperam pagamento primeiro: as encerradas nunca tiram a vez delas.
+      ORDER BY (c.estado <> 'aguardando'), coalesce(c.conferida_em, c.gerada_em), c.id LIMIT ${o.porVolta}`.execute(db)
   ).rows;
   const log = (c: { id: number }, erro: unknown) =>
     console.error(JSON.stringify({ nivel: "erro", mensagem: "falha na conferência do Pix", cobrancaId: c.id, erro: (erro as Error)?.message }));
@@ -535,7 +586,7 @@ export async function conferirCobrancasPix(
       }
       // 2. Vencida (com a margem) expira mesmo se a consulta falhou: nunca como paga; um pagamento que o banco
       //    avisar depois vira alerta. O banco dizer "expirada" também expira.
-      if (c.vencida || s?.situacao === "expirada") {
+      if (c.aguardando && (c.vencida || s?.situacao === "expirada")) {
         const e = await sql`UPDATE pix_cobranca SET estado = 'expirada', motivo_fim = 'expirada', encerrada_em = clock_timestamp(), conferida_em = clock_timestamp()
           WHERE id = ${c.id} AND estado = 'aguardando' RETURNING id`.execute(db);
         r.expiradas += e.rows.length;
@@ -546,7 +597,7 @@ export async function conferirCobrancasPix(
       log(c, erro);
     }
     // 3. Consultada (ou tentada): vai para o fim da fila, com ou sem falha.
-    await sql`UPDATE pix_cobranca SET conferida_em = clock_timestamp() WHERE id = ${c.id} AND estado = 'aguardando'`.execute(db).catch((erro: unknown) => log(c, erro));
+    await sql`UPDATE pix_cobranca SET conferida_em = clock_timestamp() WHERE id = ${c.id} AND estado <> 'paga'`.execute(db).catch((erro: unknown) => log(c, erro));
   }
   return r;
 }

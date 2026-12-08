@@ -180,6 +180,7 @@ import { conferirFechamento, listarEnvelopes, listarFechamentos, recontarEnvelop
 import { aplicarDescontoFuncionario, extratoDoFuncionario, meuExtrato, mudarDescontoDoFuncionario, quitarContaDoFuncionario, relatorioDeConsumo, verDescontoDoFuncionario } from "@erp/dominio";
 import { aplicarDesconto, dividirConta, estornarPagamento, painelDeContas, pedirConta, quitarSemValor, receberPagamento, verConta } from "@erp/dominio";
 import {
+  AVISO_SEM_RESPOSTA_DO_BANCO,
   cancelarCobrancaPix,
   chaveDoLimite,
   conferirPixAntesDeFechar,
@@ -1025,7 +1026,9 @@ export const fecharOCaixa = seguro(async (req) => {
   const a = await ator(req);
   const corpo = await corpoJsonLimitado(req, 4096, "Dados inválidos.");
   const pix = await conferirPixAntesDeFechar(obterBanco(), a, obterProvedorPix());
-  return json({ ...(await fecharCaixa(obterBanco(), a, corpo)), pixPagos: pix.pagos });
+  const fim = await fecharCaixa(obterBanco(), a, corpo);
+  // O banco não respondeu sobre algum Pix cancelado agora: a tela pede para perguntar ao cliente.
+  return json({ ...fim, pixPagos: pix.pagos, ...(pix.semResposta > 0 && fim.pixCancelados > 0 ? { pixAviso: AVISO_SEM_RESPOSTA_DO_BANCO } : {}) });
 });
 export const verAjustesDoCaixa = seguro(async (req) => json(await lerAjustesDoCaixa(obterBanco(), await ator(req))));
 export const gravarAjustesDoCaixa = seguro(async (req) => json(await salvarAjustesDoCaixa(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."))));

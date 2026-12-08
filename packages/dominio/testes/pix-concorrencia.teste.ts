@@ -1,7 +1,8 @@
 /**
  * Pix integrado (E19; decisão 0043): concorrência e entradas estranhas, contra PostgreSQL real, em conexões separadas
  * (casos trazidos pela revisão). 20 avisos juntos; aviso junto do Pago manual do caixa; dois pagamentos no mesmo txid;
- * três "Gerar Pix" juntos; aviso junto do fechamento do caixa; dois workers e o aviso; valores e assinaturas estranhas.
+ * três "Gerar Pix" juntos; aviso junto do fechamento do caixa; dois workers e o aviso; valores e assinaturas estranhas;
+ * estresse (avisos, fechamento, gerar outro e cancelar juntos); banco fora no fechamento com o aviso perdido.
  * Segredo do simulador: fictício, só aqui.
  */
 import { randomUUID, createHmac } from "node:crypto";
@@ -10,7 +11,8 @@ import { sql, type Banco } from "@erp/banco";
 import {
   ProvedorPixSimulado, SENHA_DE_TESTE, abrirCaixa, abrirPedido, calcularConta, conferirCobrancasPix, criarTerminal, criarUsuario,
   enviarRodada, fecharCaixa, gerarCobrancaPix, lancarItem, receberPagamento, salvarCategoria, salvarProduto, salvarTipoDeProducao,
-  situacaoDoCaixa, tratarAvisoPix, tratarPagamentoPix, type Ator,
+  situacaoDoCaixa, tratarAvisoPix, tratarPagamentoPix, cancelarCobrancaPix, conferirPixAntesDeFechar, AVISO_SEM_RESPOSTA_DO_BANCO,
+  type Ator, type ProvedorPix,
 } from "../src/index";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
@@ -138,5 +140,87 @@ describe("Pix: concorrência e entradas estranhas", () => {
     // Momento no futuro distante, assinado: recusado.
     const fut = String(m + 10_000); const corpo = a.corpo;
     expect((await tratarAvisoPix(db, prov, { corpo, cabecalhos: { "x-simulacao-momento": fut, "x-simulacao-assinatura": createHmac("sha256", SEG).update(`${fut}.${corpo}`).digest("hex") } })).autentico).toBe(false);
+  });
+
+  it("estresse: 15 rodadas, 3 pedidos por caixa, avisos + fechamento + gerar outro + cancelar juntos: sem travamento nem pagamento a mais", async () => {
+    for (let k = 0; k < 15; k++) {
+      const cx = await caixaAberto();
+      const pids = [await pedido(500 + k), await pedido(600 + k), await pedido(700 + k)];
+      const cs = [] as { id: number }[];
+      for (const pid of pids) cs.push(await gerarCobrancaPix(db, cx, { pedidoId: pid, chave: ch() }, prov));
+      const pagos = await Promise.all(cs.slice(0, 2).map(async (c) => prov.pagar(await txid(c.id))));
+      const r = await Promise.allSettled([
+        tratarAvisoPix(bancos[0]!, prov, pagos[0]!.aviso),
+        tratarAvisoPix(bancos[1]!, prov, pagos[1]!.aviso),
+        fecharCaixa(bancos[2]!, cx, { contado: {}, deixado: {}, chave: ch() }),
+        gerarCobrancaPix(bancos[3]!, cx, { pedidoId: pids[2]!, chave: ch() }, prov),
+        cancelarCobrancaPix(bancos[4]!, cx, { id: cs[1]!.id }, prov),
+        tratarAvisoPix(bancos[2]!, prov, pagos[0]!.aviso),
+      ]);
+      for (const [i, x] of r.entries())
+        if (x.status === "rejected") expect(String((x as PromiseRejectedResult).reason), `rodada ${k} item ${i}`).not.toMatch(/deadlock|interno|violates/i);
+      for (const [i, pid] of pids.entries()) {
+        expect((await pagamentos(pid)).length, `pedido ${i}`).toBeLessThanOrEqual(1);
+        expect((await calcularConta(db, pid)).saldoCentavos).toBeGreaterThanOrEqual(0);
+      }
+      const ag = (
+        await sql<{ n: number }>`SELECT count(*)::int AS n FROM pix_cobranca c JOIN caixa_sessao s ON s.id = c.sessao_id
+          WHERE s.operador_id = ${cx.usuarioId} AND c.estado = 'aguardando' AND s.fechada_em IS NOT NULL`.execute(db)
+      ).rows[0]!.n;
+      expect(ag, `rodada ${k}: Pix aguardando num caixa fechado`).toBe(0);
+    }
+  });
+
+  it("banco fora no fechamento e aviso perdido: o worker acha o pagamento na cobrança cancelada e alerta, uma vez, sem Pago", async () => {
+    const cx = await caixaAberto();
+    const pid = await pedido(990);
+    const c = await gerarCobrancaPix(db, cx, { pedidoId: pid, chave: ch() }, prov);
+    await prov.pagar(await txid(c.id)); // pago no banco; o aviso se perde
+    const fora: ProvedorPix = { nome: prov.nome, simulacao: true, criarCobranca: (e) => prov.criarCobranca(e), consultarCobranca: () => Promise.reject(new Error("fora")), conferirAviso: (a) => prov.conferirAviso(a) };
+    expect(await conferirPixAntesDeFechar(db, cx, fora, { esperaDoProvedorMs: 100 })).toEqual({ pagos: 0, esperando: 1, semResposta: 1 });
+    expect((await fecharCaixa(db, cx, { contado: {}, deixado: {}, chave: ch() })).pixCancelados).toBe(1);
+    // O banco volta; o worker roda várias vezes.
+    for (let i = 0; i < 3; i++) await conferirCobrancasPix(db, prov, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1000 });
+    const alertas = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'caixa.pix' AND (dados ->> 'cobrancaId')::int = ${c.id}`.execute(db)).rows;
+    expect(alertas).toHaveLength(1);
+    expect(alertas[0]!.texto).toContain("o caixa de quem gerou foi fechado antes de o banco confirmar");
+    expect(await pagamentos(pid)).toHaveLength(0);
+    // Depois de tratado, a encerrada sai da conferência.
+    const r = await conferirCobrancasPix(db, prov, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1000 });
+    expect(r.alertas).toBe(0);
+  });
+
+  it("cancelar e gerar outro com o banco fora: avisam para perguntar ao cliente; o worker acha o pagamento depois", async () => {
+    const fora: ProvedorPix = { nome: prov.nome, simulacao: true, criarCobranca: (e) => prov.criarCobranca(e), consultarCobranca: () => new Promise(() => undefined), conferirAviso: (a) => prov.conferirAviso(a) };
+    const p1 = await pedido(1110);
+    const c1 = await gerarCobrancaPix(db, caixa, { pedidoId: p1, chave: ch() }, prov);
+    await prov.pagar(await txid(c1.id));
+    const cancelada = await cancelarCobrancaPix(db, caixa, { id: c1.id }, fora, { esperaDoProvedorMs: 100 });
+    expect(cancelada).toMatchObject({ estado: "cancelada", aviso: AVISO_SEM_RESPOSTA_DO_BANCO });
+    const p2 = await pedido(1120);
+    const a = await gerarCobrancaPix(db, caixa, { pedidoId: p2, chave: ch() }, prov);
+    await prov.pagar(await txid(a.id));
+    const b = await gerarCobrancaPix(db, caixa, { pedidoId: p2, chave: ch() }, fora, { esperaDoProvedorMs: 100 });
+    expect(b).toMatchObject({ estado: "aguardando", aviso: AVISO_SEM_RESPOSTA_DO_BANCO });
+    expect(b.id).not.toBe(a.id);
+    await conferirCobrancasPix(db, prov, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1000 });
+    for (const id of [c1.id, a.id])
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'caixa.pix' AND (dados ->> 'cobrancaId')::int = ${id}`.execute(db)).rows[0]!.n, `cobrança ${id}`).toBe(1);
+    expect(await pagamentos(p1)).toHaveLength(0);
+    expect(await pagamentos(p2)).toHaveLength(0);
+    // Com o banco respondendo, nenhum aviso.
+    const p3 = await pedido(1130);
+    const c3 = await gerarCobrancaPix(db, caixa, { pedidoId: p3, chave: ch() }, prov);
+    expect((await cancelarCobrancaPix(db, caixa, { id: c3.id }, prov)).aviso).toBeUndefined();
+  });
+
+  it("fechamento com o banco fora consulta as cobranças juntas (não soma o tempo de cada uma)", async () => {
+    const cx = await caixaAberto();
+    for (let i = 0; i < 6; i++) await gerarCobrancaPix(db, cx, { pedidoId: await pedido(1200 + i), chave: ch() }, prov);
+    const mudo: ProvedorPix = { nome: prov.nome, simulacao: true, criarCobranca: (e) => prov.criarCobranca(e), consultarCobranca: () => new Promise(() => undefined), conferirAviso: (a) => prov.conferirAviso(a) };
+    const inicio = Date.now();
+    expect(await conferirPixAntesDeFechar(db, cx, mudo, { esperaDoProvedorMs: 400 })).toEqual({ pagos: 0, esperando: 6, semResposta: 6 });
+    // 6 cobranças, 5 de cada vez: duas esperas de 400 ms, não seis.
+    expect(Date.now() - inicio).toBeLessThan(6 * 400);
   });
 });

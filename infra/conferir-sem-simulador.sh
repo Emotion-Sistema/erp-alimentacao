@@ -1,33 +1,74 @@
 #!/usr/bin/env bash
-# Trava do Pix (decisão 0043): a configuração de PRODUÇÃO nunca pode ligar o provedor de simulação.
-# O simulador liga com ERP_PIX_PROVEDOR=simulador junto de ERP_AMBIENTE=homologacao (ou desenvolvimento). Copiar essas
-# linhas do compose da homologação para a produção LIGARIA o simulador lá; por isso este script falha se achar
-# qualquer uma delas fora da homologação.
+# Trava do Pix (decisão 0043): a PRODUÇÃO nunca liga o provedor de simulação.
 #
-# Uso: bash infra/conferir-sem-simulador.sh [arquivo-ou-pasta ...]
-# Sem argumentos confere o que é (ou será) de produção: tudo em infra/ menos infra/homologacao/ e este script, e o
-# fluxo de implantação da produção. Roda no CI (pnpm teste, pix-producao.teste.ts), no fluxo implantar-producao.yml e
-# no passo 1 da skill publicar.
+# A regra que vale é a do código: com ERP_AMBIENTE=producao o simulador é recusado sempre (ambientePermiteSimulador).
+# Por isso a configuração de produção PRECISA declarar ERP_AMBIENTE=producao, literal, numa linha só. Este script:
+#   1. EXIGE essa declaração em cada arquivo de configuração de produção (os que dão variáveis aos serviços);
+#   2. como reforço, RECUSA em qualquer arquivo conferido ERP_PIX_PROVEDOR=simulador e ERP_AMBIENTE diferente de
+#      producao (homologacao, desenvolvimento, ${VARIAVEL}, valor em várias linhas: tudo que não for o literal).
+# Busca de texto não entende YAML ou JSON por inteiro; por isso a exigência (1) é o que protege, e a dúvida reprova.
+#
+# Uso:
+#   bash infra/conferir-sem-simulador.sh                 confere o repositório: os arquivos de infra/producao/ (se
+#                                                        existirem; nascem na E23) e, só com a recusa, o resto de infra/
+#                                                        fora da homologação e o fluxo implantar-producao.yml.
+#   bash infra/conferir-sem-simulador.sh --exigir ARQ... exige a declaração em ARQ (ex.: no servidor, o arquivo de
+#                                                        segredos /opt/erp/segredos/erp.env, que NÃO está no Git; a
+#                                                        skill publicar manda conferir).
+#   bash infra/conferir-sem-simulador.sh ARQ...          só a recusa, nos arquivos dados.
+# Roda no CI (pnpm teste, pix-producao.teste.ts), como passo do implantar-producao.yml e no passo 1 da skill publicar.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [ "$#" -gt 0 ]; then
-  alvos=("$@")
+exigir=()
+recusar=()
+if [ "${1:-}" = "--exigir" ]; then
+  shift
+  [ "$#" -gt 0 ] || { echo "uso: $0 --exigir ARQUIVO..." >&2; exit 2; }
+  exigir=("$@")
+  recusar=("$@")
+elif [ "$#" -gt 0 ]; then
+  recusar=("$@")
 else
-  alvos=()
-  while IFS= read -r -d '' f; do alvos+=("$f"); done < <(find infra -type f ! -path 'infra/homologacao/*' ! -path 'infra/conferir-sem-simulador.sh' -print0)
-  [ -f .github/workflows/implantar-producao.yml ] && alvos+=(.github/workflows/implantar-producao.yml)
+  if [ -d infra/producao ]; then
+    while IFS= read -r -d '' f; do exigir+=("$f"); done < <(find infra/producao -type f \( -name '*.yml' -o -name '*.yaml' -o -name '*.env' -o -name '*.json' -o -name '*.env.*' \) -print0)
+  fi
+  while IFS= read -r -d '' f; do recusar+=("$f"); done < <(find infra -type f ! -path 'infra/homologacao/*' ! -path 'infra/conferir-sem-simulador.sh' -print0)
+  [ -f .github/workflows/implantar-producao.yml ] && recusar+=(.github/workflows/implantar-producao.yml)
 fi
 
-# ERP_PIX_PROVEDOR: simulador | ERP_PIX_PROVEDOR=simulador | ERP_AMBIENTE: homologacao | ERP_AMBIENTE="desenvolvimento" ...
-padrao='ERP_PIX_PROVEDOR[[:space:]]*[:=][[:space:]]*["'"'"']?simulador|ERP_AMBIENTE[[:space:]]*[:=][[:space:]]*["'"'"']?(homologacao|desenvolvimento)'
-achados=""
-if [ "${#alvos[@]}" -gt 0 ]; then
-  achados="$(grep -rnIiE "$padrao" "${alvos[@]}" || true)"
-fi
-if [ -n "$achados" ]; then
-  echo "ERRO: configuração de produção liga o simulador Pix ou se declara homologação/desenvolvimento (decisão 0043):" >&2
-  echo "$achados" >&2
+erros=""
+# Aspas opcionais em volta do nome e do valor (YAML, .env, JSON, shell).
+q="[\"']?"
+nome_amb="${q}ERP_AMBIENTE${q}"
+nome_prov="${q}ERP_PIX_PROVEDOR${q}"
+sep="[[:space:]]*[:=][[:space:]]*"
+
+# 1. Exigência: cada arquivo de produção declara ERP_AMBIENTE=producao, literal, numa linha.
+for f in "${exigir[@]}"; do
+  if ! grep -qE "${nome_amb}${sep}${q}producao${q}[[:space:]]*,?[[:space:]]*(#.*)?$" "$f"; then
+    erros+="$f: falta declarar ERP_AMBIENTE=producao (literal, numa linha só)."$'\n'
+  fi
+done
+
+# 2. Recusa: simulador, ou ERP_AMBIENTE com qualquer valor que não seja o literal producao.
+for f in "${recusar[@]}"; do
+  [ -f "$f" ] || continue
+  # Linhas de comentário (# no começo) não atribuem nada e ficam de fora.
+  achados="$(grep -nIiE "${nome_prov}${sep}${q}simulador" "$f" | grep -vE '^[0-9]+:[[:space:]]*#' || true)"
+  [ -n "$achados" ] && erros+="$f: liga o simulador Pix:"$'\n'"$achados"$'\n'
+  # Toda linha que atribui ERP_AMBIENTE precisa atribuir exatamente producao.
+  while IFS= read -r linha; do
+    [ -z "$linha" ] && continue
+    if ! grep -qE "${nome_amb}${sep}${q}producao${q}[[:space:]]*,?[[:space:]]*(#.*)?$" <<<"${linha#*:}"; then
+      erros+="$f: ERP_AMBIENTE diferente do literal producao (homologação, desenvolvimento, variável ou várias linhas):"$'\n'"$linha"$'\n'
+    fi
+  done < <(grep -nIE "${nome_amb}${sep}" "$f" | grep -vE '^[0-9]+:[[:space:]]*#' || true)
+done
+
+if [ -n "$erros" ]; then
+  echo "ERRO: a configuração de produção pode ligar o simulador Pix (decisão 0043):" >&2
+  printf '%s' "$erros" >&2
   exit 1
 fi
-echo "ok: nenhuma configuração de produção liga o simulador Pix (${#alvos[@]} arquivo(s) conferido(s))."
+echo "ok: produção sem simulador Pix (${#exigir[@]} arquivo(s) com ERP_AMBIENTE=producao exigido, ${#recusar[@]} conferido(s))."

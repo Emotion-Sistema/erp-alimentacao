@@ -58,8 +58,13 @@ CREATE INDEX pix_cobranca_pedido ON pix_cobranca (pedido_id, id DESC);
 
 CREATE OR REPLACE FUNCTION pix_cobranca_muda_uma_vez() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  -- Encerrada: só a hora da última consulta ao banco muda (o worker continua conferindo a cancelada ou vencida
+  -- enquanto o QR ainda pode ser pago no banco: o pagamento achado vira alerta). O resto, nunca.
   IF OLD.estado <> 'aguardando' THEN
-    RAISE EXCEPTION 'Cobrança Pix encerrada não muda (RC-17).' USING ERRCODE = 'check_violation';
+    IF (to_jsonb(NEW) - 'conferida_em') IS DISTINCT FROM (to_jsonb(OLD) - 'conferida_em') THEN
+      RAISE EXCEPTION 'Cobrança Pix encerrada não muda (RC-17).' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
   END IF;
   IF (NEW.unidade_id, NEW.pedido_id, NEW.pagador, NEW.sessao_id, NEW.valor_centavos, NEW.provedor, NEW.txid, NEW.copia_e_cola,
       NEW.expira_em, NEW.gerada_por, NEW.gerada_em, NEW.chave)

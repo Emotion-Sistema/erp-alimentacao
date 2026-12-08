@@ -150,7 +150,7 @@ export function InicioDoTurno() {
               r.pixPagos > 0 ? `${r.pixPagos} Pix ${r.pixPagos === 1 ? "pago entrou" : "pagos entraram"} na conta` : "",
               r.pixCancelados > 0 ? `${r.pixCancelados} Pix sem pagamento ${r.pixCancelados === 1 ? "foi cancelado" : "foram cancelados"}` : "",
             ].filter(Boolean);
-            setOk(`Caixa fechado. A contagem ficou registrada; a conferência é do gerente.${pix.length ? ` ${pix.join("; ")}.` : ""}`);
+            setOk(`Caixa fechado. A contagem ficou registrada; a conferência é do gerente.${pix.length ? ` ${pix.join("; ")}.` : ""}${r.pixAviso ? ` ${r.pixAviso}` : ""}`);
             void recarregar();
           }}
         />
@@ -504,7 +504,7 @@ function Cancelar() {
   );
 }
 
-type FechamentoFeito = { sessaoId: number; pixCancelados: number; pixPagos: number };
+type FechamentoFeito = { sessaoId: number; pixCancelados: number; pixPagos: number; pixAviso?: string };
 
 function JanelaDeFechar({ pixAguardando, aoFechar, aoFechado }: { pixAguardando: number; aoFechar: () => void; aoFechado: (r: FechamentoFeito) => void }) {
   const [sujo, setSujo] = useState(false);
