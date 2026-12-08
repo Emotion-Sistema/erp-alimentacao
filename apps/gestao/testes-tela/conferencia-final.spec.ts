@@ -186,6 +186,6 @@ test.describe("Menus e recusa (conferência A e B)", () => {
     await expect(page.getByTestId("tela-recusada")).toHaveCount(0);
     const menu = await nomesDoMenu(page);
     expect(menu).toContain("Cofre");
-    expect(menu).not.toContain("Custos");
+    expect(menu.filter((n) => n.startsWith("Custos"))).toEqual([]);
   });
 });

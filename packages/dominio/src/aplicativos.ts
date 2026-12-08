@@ -14,7 +14,7 @@ export type ItemDoMenu = {
   /** Ação que o cargo ativo precisa ter para ver o item. */
   acao: Acao;
   /**
-   * Além da `acao`, pelo menos uma destas (o mesmo critério que o servidor usa na tela). Ex.: Custos da área pede
+   * Além da `acao`, pelo menos uma destas (o mesmo critério que o servidor usa na tela). Ex.: Custos do estoque pede
    * `custos.ver` e uma área do estoque (`exigirAlgumaArea`); sem área, a tela só diria "Seu cargo não permite".
    */
   exigeUmaDe?: readonly Acao[];
@@ -251,7 +251,7 @@ export const APLICATIVOS: readonly Aplicativo[] = [
       },
       {
         caminho: "/estoque/custos",
-        texto: "Custos da área",
+        texto: "Custos do estoque",
         acao: "custos.ver",
         // Os relatórios de custo pedem uma área do estoque (servidor: `exigirAlgumaArea`). O financeiro tem custos.ver
         // mas nenhuma área: não vê o item (conferência final da decisão 0042; se ele deve ver, é decisão do responsável).
