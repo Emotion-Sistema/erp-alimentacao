@@ -1,0 +1,14 @@
+/* Autorizações (decisão 0042, "Telas faltantes"): cartões com ação, na largura da central de alertas. O resto vem de
+   ../lista-padrao/lista-padrao.css (carregado no layout raiz); nada daqui depende de horarios.css. Só variáveis do tema. */
+.aut-tela { max-width: 46rem; }
+/* Sem o "+" do celular: a lista não precisa do espaço no fim (a casca já deixa o da barra de baixo). */
+.aut-tela .lp-cartoes { padding-bottom: 0; }
+.aut-vence { font-weight: var(--peso-forte); color: var(--cor-texto); }
+.aut-nota { margin: 0; font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.aut-acoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.casca .aut-acoes .erp-botao { min-width: 8rem; justify-content: center; }
+
+@media (max-width: 40rem) {
+  .casca .aut-acoes { width: 100%; }
+  .casca .aut-acoes .erp-botao { flex: 1 1 0; min-width: 0; min-height: var(--alvo-toque); }
+}

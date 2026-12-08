@@ -351,9 +351,9 @@ test.describe("telas internas do administrador", () => {
   });
 
   test("turnos, comunicados, estações, minha conta, auditoria e histórico de pedidos", async ({ page }) => {
-    // Comunicados e Auditoria (lista padrão, decisão 0042, parte 11b): os campos ficam na gaveta (Novo comunicado; Ação e
-    // período), com a ajuda recolhida no "?".
-    const gavetas: Record<string, string> = { "/comunicados": "Novo comunicado", "/auditoria": "Ação e período" };
+    // Comunicados e Auditoria (lista padrão, decisão 0042, parte 11b) e o Histórico de pedidos ("Telas faltantes"): os campos
+    // ficam na gaveta (Novo comunicado; Ação e período; Mais filtros), com a ajuda recolhida no "?".
+    const gavetas: Record<string, string> = { "/comunicados": "Novo comunicado", "/auditoria": "Ação e período", "/historico": "Mais filtros" };
     for (const [url, minimo] of [
       ["/turnos", 1],
       ["/comunicados", 14],
