@@ -122,26 +122,33 @@ test.describe("computador (1280)", () => {
     const m = linha(page, MORANGO);
     await expect(m.getByTestId("guardado")).toHaveText("2 potes");
 
-    // Contar: deu 3 (um a mais). Sem justificativa o servidor recusa; com ela, ajusta.
+    // Contar: deu 4. Sem justificativa nem validade do pote a mais, o servidor recusa.
     await page.getByTestId("contar-potes").click();
     const contar = page.getByTestId("gaveta-contar");
     const item = contar.getByTestId(`contar-${MORANGO}`);
-    await expect(item).toContainText("No sistema: 2 potes");
-    await item.getByLabel(`Contados de ${MORANGO}`).fill("3");
+    await expect(item.getByTestId("no-sistema")).toHaveText("No sistema: 2 potes");
+    await item.getByLabel(`Contados de ${MORANGO}`).fill("4");
     await expect(item.getByLabel(`Justificativa de ${MORANGO}`)).toBeVisible();
     await contar.getByTestId("gravar-contagem").click();
-    await expect(contar.getByTestId("erro-da-contagem")).toContainText(`Escreva a justificativa da diferença. "${MORANGO}": o sistema tem 2 e a contagem deu 3.`);
+    await expect(contar.getByTestId("erro-da-contagem")).toContainText(`Escreva a justificativa de "${MORANGO}": o sistema tem 2 e a contagem deu 4. Escreva a validade dos potes a mais de "${MORANGO}".`);
     await item.getByLabel(`Justificativa de ${MORANGO}`).fill("Pote achado atrás da caixa.");
+    await item.getByLabel(`Validade dos potes a mais de ${MORANGO}`).fill(somar(hoje(), 45));
+    // Enquanto ela contava, chegou um pote: a contagem é recusada e a gaveta mostra o número novo.
+    await receberPelaApi(page, MORANGO, 1);
+    await contar.getByTestId("gravar-contagem").click();
+    await expect(contar.getByTestId("erro-da-contagem")).toContainText(`Os potes de "${MORANGO}" mudaram enquanto você contava`);
+    await expect(item.getByTestId("no-sistema")).toHaveText("No sistema: 3 potes");
+    await expect(item.getByLabel(`Contados de ${MORANGO}`)).toHaveValue("4");
     await contar.getByTestId("gravar-contagem").click();
     await expect(page.getByTestId("mensagem-dos-potes")).toHaveText("Contagem gravada: 1 sabor com diferença, já ajustado.");
-    await expect(m.getByTestId("guardado")).toHaveText("3 potes");
+    await expect(m.getByTestId("guardado")).toHaveText("4 potes");
 
-    // Perda de 1 guardado (derreteu), pela gaveta do sabor.
+    // Perda de 2 guardados (derreteram), pela gaveta do sabor.
     await m.getByRole("button", { name: `Abrir ${MORANGO}`, exact: true }).click();
     const gaveta = page.getByTestId("gaveta-do-sabor");
-    await expect(gaveta.getByTestId("potes-guardados").locator("li")).toHaveCount(3);
+    await expect(gaveta.getByTestId("potes-guardados").locator("li")).toHaveCount(4);
     const perda = gaveta.getByTestId("formulario-de-perda");
-    await perda.getByLabel("Quantos potes").fill("1");
+    await perda.getByLabel("Quantos potes").fill("2");
     await perda.getByLabel("Motivo").selectOption({ label: "Derreteu" });
     await perda.getByTestId("registrar-perda").click();
     await expect(page.getByTestId("mensagem-dos-potes")).toHaveText(`${MORANGO}: perda registrada.`);
@@ -152,9 +159,9 @@ test.describe("computador (1280)", () => {
     await gaveta.getByRole("tab", { name: "Histórico" }).click();
     const historico = gaveta.getByTestId("historico-do-sabor");
     await expect(historico.locator("li").first()).toContainText("Perda");
-    await expect(historico.locator("li").first()).toContainText("1 pote: Derreteu");
+    await expect(historico.locator("li").first()).toContainText("2 potes: Derreteu");
     await expect(historico).toContainText("Contagem");
-    await expect(historico).toContainText("Sistema 2, contou 3: Pote achado atrás da caixa.");
+    await expect(historico).toContainText("Sistema 3, contou 4: Pote achado atrás da caixa.");
     await expect(historico).toContainText("Sobrou metade. O sabor saiu do buffet");
     await page.keyboard.press("Escape");
     await expect(gaveta).toHaveCount(0);

@@ -9,12 +9,13 @@
  */
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
-import { MOTIVOS_DE_PERDA_DO_POTE, NOME_DA_SOBRA, NOME_DO_MOTIVO_DO_POTE, NOME_DO_MOVIMENTO_DO_POTE, SOBRAS, type MovimentoDoSabor, type SaborNoPainel } from "@erp/dominio/potes";
+import { DIAS_DO_RECEBIMENTO_ATRASADO, MOTIVOS_DE_PERDA_DO_POTE, NOME_DA_SOBRA, NOME_DO_MOTIVO_DO_POTE, NOME_DO_MOVIMENTO_DO_POTE, SOBRAS, type MovimentoDoSabor, type PainelDosPotes, type SaborNoPainel } from "@erp/dominio/potes";
 import { AjudaRecolhida, AreaDeTexto, Campo, Marcador, Selecao } from "../../Campo";
 import { chamar } from "../../chamar";
 import { JanelaModal } from "../../cadastros/JanelaModal";
 import { formatarDataHora } from "../../formatar";
 import { AbasDaGaveta, PainelDaAba } from "../../lista-padrao";
+import { somarDias } from "../comum";
 import { useEnvio } from "../envio";
 import { TP } from "./textos";
 
@@ -397,7 +398,7 @@ export function GavetaDeReceber({ sabores, hoje, aoFechar, aoGravar }: { sabores
         <p className="hor-tela__intro">{TP.receberIntro}</p>
         {envio.erro && <Aviso tipo="perigo">{envio.erro}</Aviso>}
         <AjudaRecolhida>
-          <Campo rotulo={TP.dataDoRecebimento} explicacao={TP.dataExplicacao} exemplo={TP.dataExemplo} type="date" max={hoje} value={data} onChange={(e) => setData(e.target.value)} />
+          <Campo rotulo={TP.dataDoRecebimento} explicacao={TP.dataExplicacao} exemplo={TP.dataExemplo} type="date" min={somarDias(hoje, -DIAS_DO_RECEBIMENTO_ATRASADO)} max={hoje} value={data} onChange={(e) => setData(e.target.value)} />
           {linhas.map((l, i) => (
             <fieldset key={l.chave} className="pts-linha-receber" data-testid="linha-do-recebimento">
               <legend>{TP.linhaN(i + 1)}</legend>
@@ -436,29 +437,45 @@ export function GavetaDeReceber({ sabores, hoje, aoFechar, aoGravar }: { sabores
 
 // ---------------------------------------------------------------- contar
 
-export function GavetaDeContar({ sabores, aoFechar, aoGravar }: { sabores: SaborNoPainel[]; aoFechar: () => void; aoGravar: AoGravar }) {
+export function GavetaDeContar({ sabores: iniciais, aoFechar, aoGravar }: { sabores: SaborNoPainel[]; aoFechar: () => void; aoGravar: AoGravar }) {
   const idForm = useId();
   const [sujo, setSujo] = useState(false);
+  // O que a pessoa vê ao começar a contar (número do sistema e versão de cada sabor) é o que vai ao servidor. Se outra
+  // pessoa mexeu num sabor no meio, o servidor recusa; a gaveta lê de novo e mostra o número novo para contar de novo.
+  const [sabores, setSabores] = useState(iniciais);
   const [contados, setContados] = useState<Record<number, string>>({});
   const [justificativas, setJustificativas] = useState<Record<number, string>>({});
+  const [validades, setValidades] = useState<Record<number, string>>({});
   const envio = useEnvio();
   // O sistema espera TODOS os potes fechados no freezer (também os vencidos: eles estão lá).
   const esperado = (s: SaborNoPainel) => s.guardado + s.vencidos;
-  const difere = (s: SaborNoPainel) => {
+  const contado = (s: SaborNoPainel) => {
     const c = contados[s.id] ?? "";
-    return ehInteiro(c) && Number(c) !== esperado(s);
+    return ehInteiro(c) ? Number(c) : null;
   };
+  const difere = (s: SaborNoPainel) => contado(s) !== null && contado(s) !== esperado(s);
+  const sobrou = (s: SaborNoPainel) => (contado(s) ?? 0) > esperado(s);
   async function gravar(e: FormEvent) {
     e.preventDefault();
     const contadosAgora = sabores.filter((s) => (contados[s.id] ?? "").trim() !== "");
     if (contadosAgora.length === 0) return envio.setErro(TP.nadaContado);
     if (contadosAgora.some((s) => !ehInteiro(contados[s.id]!))) return envio.setErro("Contado: um número inteiro de potes, de 0 a 999.");
-    const itens = contadosAgora.map((s) => ({ saborId: s.id, contado: Number(contados[s.id]), ...(difere(s) ? { justificativa: (justificativas[s.id] ?? "").trim() } : {}) }));
+    const itens = contadosAgora.map((s) => ({
+      saborId: s.id,
+      versao: s.versao,
+      contado: Number(contados[s.id]),
+      ...(difere(s) ? { justificativa: (justificativas[s.id] ?? "").trim() } : {}),
+      ...(sobrou(s) && validades[s.id] ? { validadeDaSobra: validades[s.id] } : {}),
+    }));
     const r = await envio.enviar<{ diferencas: unknown[] }>("/api/estoque/sorvete/contagem", { itens });
     if (r) {
       aoGravar(TP.contagemFeita(r.diferencas.length));
       aoFechar();
+      return;
     }
+    // Recusou (ex.: o sabor mudou no meio): lê de novo o número do sistema; o que foi digitado fica.
+    const novo = await chamar<PainelDosPotes>("/api/estoque/sorvete");
+    if (novo.ok && novo.dados) setSabores(novo.dados.sabores.filter((s) => s.ativo));
   }
   return (
     <JanelaModal
@@ -493,7 +510,9 @@ export function GavetaDeContar({ sabores, aoFechar, aoGravar }: { sabores: Sabor
               <li key={s.id} className="pts-contar__item" data-testid={`contar-${s.nome}`}>
                 <div className="pts-contar__cabeca">
                   <strong>{s.nome}</strong>
-                  <span className="pts-suave">{TP.noSistema(esperado(s))}</span>
+                  <span className="pts-suave" data-testid="no-sistema">
+                    {TP.noSistema(esperado(s))}
+                  </span>
                 </div>
                 <Campo
                   rotulo={TP.contado(s.nome)}
@@ -512,6 +531,16 @@ export function GavetaDeContar({ sabores, aoFechar, aoGravar }: { sabores: Sabor
                     maxLength={500}
                     value={justificativas[s.id] ?? ""}
                     onChange={(e) => setJustificativas((j) => ({ ...j, [s.id]: e.target.value }))}
+                  />
+                )}
+                {sobrou(s) && (
+                  <Campo
+                    rotulo={TP.validadeDaSobra(s.nome)}
+                    explicacao={TP.validadeDaSobraExplicacao}
+                    exemplo={TP.validadeExemplo}
+                    type="date"
+                    value={validades[s.id] ?? ""}
+                    onChange={(e) => setValidades((v) => ({ ...v, [s.id]: e.target.value }))}
                   />
                 )}
               </li>

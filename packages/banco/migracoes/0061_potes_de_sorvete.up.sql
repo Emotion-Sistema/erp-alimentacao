@@ -93,9 +93,9 @@ CREATE INDEX sorvete_movimento_em ON sorvete_movimento (em);
 CREATE TABLE sorvete_pote (
   id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   sabor_id      integer NOT NULL REFERENCES sorvete_sabor (id),
-  -- Lote do fabricante (opcional) e validade (obrigatória no recebimento; nula só no pote achado na contagem).
+  -- Lote do fabricante (opcional) e validade (obrigatória: no recebimento e no pote a mais achado na contagem).
   lote          text CHECK (length(btrim(lote)) BETWEEN 1 AND 40 AND lote !~ '[\x01-\x1f\x7f]'),
-  validade      date,
+  validade      date NOT NULL,
   recebido_em   date NOT NULL,
   -- O movimento que trouxe o pote (recebimento ou sobra de contagem).
   movimento_id  bigint NOT NULL REFERENCES sorvete_movimento (id),
@@ -139,7 +139,7 @@ CREATE TABLE sorvete_movimento_pote (
   PRIMARY KEY (movimento_id, pote_id),
   CONSTRAINT sorvete_movimento_pote_sobra CHECK ((para = 'consumido') = (sobra_quartos IS NOT NULL))
 );
-CREATE INDEX sorvete_movimento_pote_pote ON sorvete_movimento_pote (pote_id);
+CREATE INDEX sorvete_movimento_pote_pote ON sorvete_movimento_pote (pote_id, movimento_id);
 
 -- Contagem rápida dos guardados: uma linha por sabor contado; a diferença exige justificativa.
 CREATE TABLE sorvete_contagem_linha (
@@ -151,6 +151,8 @@ CREATE TABLE sorvete_contagem_linha (
   PRIMARY KEY (movimento_id, sabor_id),
   CONSTRAINT sorvete_contagem_justificada CHECK (esperado = contado OR justificativa IS NOT NULL)
 );
+
+CREATE INDEX sorvete_contagem_linha_sabor ON sorvete_contagem_linha (sabor_id, movimento_id);
 
 CREATE TRIGGER sorvete_movimento_imutavel BEFORE UPDATE OR DELETE ON sorvete_movimento
   FOR EACH ROW EXECUTE FUNCTION sorvete_imutavel();
@@ -202,11 +204,14 @@ CREATE TRIGGER sorvete_estado_evento_imutavel BEFORE UPDATE OR DELETE ON sorvete
 CREATE TRIGGER sorvete_estado_evento_sem_truncate BEFORE TRUNCATE ON sorvete_estado_evento
   FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
--- Aviso de validade já mandado para o pote (um por pote, sob uma trava no worker).
+-- Aviso de validade já mandado para o pote: um "perto do vencimento" e um "vencido" por pote (como os lotes do
+-- estoque de ingredientes), sob uma trava no worker.
 CREATE TABLE sorvete_pote_aviso (
-  pote_id   bigint PRIMARY KEY REFERENCES sorvete_pote (id),
+  pote_id   bigint NOT NULL REFERENCES sorvete_pote (id),
+  tipo      text NOT NULL CHECK (tipo IN ('perto', 'vencido')),
   aviso_id  bigint NOT NULL REFERENCES aviso (id),
-  em        timestamptz NOT NULL DEFAULT clock_timestamp()
+  em        timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY (pote_id, tipo)
 );
 CREATE TRIGGER sorvete_pote_aviso_imutavel BEFORE UPDATE OR DELETE ON sorvete_pote_aviso
   FOR EACH ROW EXECUTE FUNCTION sorvete_imutavel();

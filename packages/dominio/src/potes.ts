@@ -24,6 +24,7 @@ import { ErroDeRegra } from "./erros";
 import { quemCuidaDaArea } from "./estoque-reposicao-estado";
 import { pode, type Cargo } from "./permissoes";
 import {
+  DIAS_DO_RECEBIMENTO_ATRASADO,
   DIAS_PERTO_DO_VENCIMENTO_DO_POTE,
   gravidadeDoSabor,
   MOTIVOS_DE_PERDA_DO_POTE,
@@ -61,7 +62,10 @@ export const TIPOS_DE_AVISO_DOS_POTES = {
   vencimento: "sorvete.vencimento",
 } as const;
 
-/** Quem compra (pedido à franquia): sócio gerente e gerente, como no estoque (decisão 0029, item 4). */
+/**
+ * Quem compra (pedido à franquia): sócio gerente e gerente, como no estoque (decisão 0029, item 4). Os avisos de linha
+ * vão também a quem cuida dos potes (RC-11, critério de aceite: "cruzar a linha gera aviso ao supervisor").
+ */
 const COMPRAS: readonly Cargo[] = ["gerente_geral", "gerente"];
 /** Quem cuida dos potes sem ser da gestão de compras: o supervisor (RC-09 seção 4; RC-11). */
 const quemCuida = (): Cargo[] => quemCuidaDaArea("sorvete");
@@ -70,7 +74,7 @@ export type LancamentoDoPote = {
   movimentoId: string;
   repetido: boolean;
   /** Troca: o pote que foi aberto (validade e lote, para a tela dizer "abra o de validade X"). */
-  aberto?: { poteId: string; lote: string | null; validade: string | null } | null;
+  aberto?: { poteId: string; lote: string | null; validade: string } | null;
 };
 
 // ---------------------------------------------------------------- validação
@@ -129,7 +133,7 @@ async function jaLancado(trx: Trx, ch: string, assinatura: string): Promise<Lanc
 }
 
 async function poteAbertoPor(trx: Trx, movimentoId: string): Promise<LancamentoDoPote["aberto"]> {
-  const r = await sql<{ id: string; lote: string | null; validade: string | null }>`
+  const r = await sql<{ id: string; lote: string | null; validade: string }>`
     SELECT p.id::text AS id, p.lote, to_char(p.validade, 'YYYY-MM-DD') AS validade
     FROM sorvete_movimento_pote mp JOIN sorvete_pote p ON p.id = mp.pote_id
     WHERE mp.movimento_id = ${movimentoId}::bigint AND mp.para = 'em_uso'`.execute(trx);
@@ -185,7 +189,7 @@ async function mover(trx: Trx, movimentoId: string, pote: string, de: "guardado"
   await trx.insertInto("sorvete_movimento_pote").values({ movimento_id: movimentoId, pote_id: pote, de, para, sobra_quartos: sobraQuartos }).execute();
 }
 
-async function novoPote(trx: Trx, movimentoId: string, p: { saborId: number; lote: string | null; validade: string | null; recebidoEm: string }): Promise<string> {
+async function novoPote(trx: Trx, movimentoId: string, p: { saborId: number; lote: string | null; validade: string; recebidoEm: string }): Promise<string> {
   const r = await trx
     .insertInto("sorvete_pote")
     .values({ sabor_id: p.saborId, lote: p.lote, validade: p.validade, recebido_em: p.recebidoEm, movimento_id: movimentoId, local: "guardado" })
@@ -196,14 +200,14 @@ async function novoPote(trx: Trx, movimentoId: string, p: { saborId: number; lot
   return id;
 }
 
-type PoteGuardado = { id: string; lote: string | null; validade: string | null; vencido: boolean };
+type PoteGuardado = { id: string; lote: string | null; validade: string; vencido: boolean };
 
-/** Potes guardados do sabor, o que vence primeiro antes (sem validade no fim; empate: o mais antigo). */
+/** Potes guardados do sabor, o que vence primeiro antes (empate: o mais antigo). */
 async function guardados(trx: Trx, sabor: number, hoje: string): Promise<PoteGuardado[]> {
   const r = await sql<PoteGuardado>`
     SELECT id::text AS id, lote, to_char(validade, 'YYYY-MM-DD') AS validade, coalesce(validade < ${hoje}::date, false) AS vencido
     FROM sorvete_pote WHERE sabor_id = ${sabor} AND local = 'guardado'
-    ORDER BY validade NULLS LAST, id`.execute(trx);
+    ORDER BY validade, id`.execute(trx);
   return r.rows;
 }
 
@@ -286,7 +290,7 @@ async function avaliarSabores(trx: Trx, ids: readonly number[], movimentoId: str
           avisoId = await avisar(
             TIPOS_DE_AVISO_DOS_POTES.repor,
             "normal",
-            COMPRAS,
+            [...COMPRAS, ...quemCuida()],
             `Sorvete "${a.nome}" entrou em reposição: ${potes(a.guardado)}, linha saudável ${a.saudavel}. Entra no pedido à franquia.`,
             "pedido_a_franquia",
           );
@@ -294,7 +298,7 @@ async function avaliarSabores(trx: Trx, ids: readonly number[], movimentoId: str
           avisoId = await avisar(
             TIPOS_DE_AVISO_DOS_POTES.emergencia,
             "urgente",
-            COMPRAS,
+            [...COMPRAS, ...quemCuida()],
             `Emergência: sorvete "${a.nome}" abaixo da linha de emergência: ${potes(a.guardado)}, linha ${a.emergencia}. Peça à franquia agora.`,
             "pedido_a_franquia",
           );
@@ -384,12 +388,18 @@ export async function salvarSabor(db: Banco, ator: Ator | null, dados: unknown):
       const tem = await sql<{ n: number }>`SELECT count(*)::int AS n FROM sorvete_pote WHERE sabor_id = ${atual.id} AND local IN ('guardado', 'em_uso')`.execute(trx);
       if (tem.rows[0]!.n > 0) throw new ErroDeRegra("conflito", `"${atual.nome}" ainda tem pote guardado ou em uso. Registre o fim, a perda ou a contagem antes de inativar.`);
     }
-    if (atual) {
-      await trx.updateTable("sorvete_sabor").set({ nome, ativo, saudavel, emergencia, alterado_por: a.usuarioId, alterado_em: sql`clock_timestamp()` }).where("id", "=", atual.id).execute();
-      id = atual.id;
-    } else {
-      const r = await trx.insertInto("sorvete_sabor").values({ nome, ativo, saudavel, emergencia, alterado_por: a.usuarioId }).returning("id").executeTakeFirstOrThrow();
-      id = r.id;
+    try {
+      if (atual) {
+        await trx.updateTable("sorvete_sabor").set({ nome, ativo, saudavel, emergencia, alterado_por: a.usuarioId, alterado_em: sql`clock_timestamp()` }).where("id", "=", atual.id).execute();
+        id = atual.id;
+      } else {
+        const r = await trx.insertInto("sorvete_sabor").values({ nome, ativo, saudavel, emergencia, alterado_por: a.usuarioId }).returning("id").executeTakeFirstOrThrow();
+        id = r.id;
+      }
+    } catch (e) {
+      // Duas pessoas criando o mesmo nome ao mesmo tempo: a segunda esbarra no índice único.
+      if ((e as { code?: string }).code === "23505") throw new ErroDeRegra("conflito", `Já existe o sabor "${nome}".`);
+      throw e;
     }
     await avaliarSabores(trx, [id], null);
     return { saborId: id };
@@ -433,6 +443,9 @@ export async function receberPotes(db: Banco, ator: Ator | null, dados: unknown)
     const hoje = await hojeNaLoja(trx);
     const recebidoEm = d.recebidoEm ?? hoje;
     if (recebidoEm > hoje) throw new ErroDeRegra("dados_invalidos", "A data do recebimento não pode ser depois de hoje.");
+    // Hipótese (decisão 0045, H5): até 7 dias para trás (o recebimento esquecido no fim de semana); mais antigo é engano.
+    const limite = new Date(Date.parse(`${hoje}T12:00:00Z`) - DIAS_DO_RECEBIMENTO_ATRASADO * 86_400_000).toISOString().slice(0, 10);
+    if (recebidoEm < limite) throw new ErroDeRegra("dados_invalidos", `A data do recebimento pode ser de até ${DIAS_DO_RECEBIMENTO_ATRASADO} dias atrás. Confira a data.`);
     for (const i of d.itens) {
       const s = sabores.get(i.saborId)!;
       if (!s.ativo) throw new ErroDeRegra("conflito", `"${s.nome}" está inativo. Reative o sabor antes de receber.`);
@@ -586,6 +599,10 @@ export async function perderPotes(db: Banco, ator: Ator | null, dados: unknown):
 
 // ---------------------------------------------------------------- contagem
 
+const versao = z
+  .string({ error: "Abra a contagem de novo (falta a versão do sabor)." })
+  .regex(/^\d{1,18}$/, "Abra a contagem de novo (falta a versão do sabor).");
+
 const esquemaContagem = z
   .object(
     {
@@ -595,8 +612,12 @@ const esquemaContagem = z
           z.object(
             {
               saborId,
+              // O que a pessoa viu ao começar a contar (`versao` do painel): se o sabor mudou depois, recusa.
+              versao,
               contado: z.number({ error: "Contado: um número inteiro de potes, de 0 a 999." }).int("Contado: um número inteiro de potes, de 0 a 999.").min(0, "Contado: um número inteiro de potes, de 0 a 999.").max(999, "Contado: um número inteiro de potes, de 0 a 999."),
               justificativa: textoLivre("Justificativa", 500).optional(),
+              // Pote a mais achado no freezer: a validade escrita nele (a mais próxima, se forem vários).
+              validadeDaSobra: data.optional(),
             },
             { error: "Sabor da contagem em formato inválido." },
           ),
@@ -610,8 +631,19 @@ const esquemaContagem = z
   .refine((c) => new Set(c.itens.map((i) => i.saborId)).size === c.itens.length, "Cada sabor aparece uma vez só na contagem.");
 
 /**
- * Contagem rápida dos potes GUARDADOS por sabor (RC-11). Diferença exige justificativa. Faltou: sai o pote que vence
- * primeiro (hipótese: quem pegou sem registrar pegou o da frente). Sobrou: entra pote sem lote nem validade.
+ * Versão do sabor: o último movimento que mexeu nos potes dele ou o contou. Muda a cada recebimento, troca, fim,
+ * perda ou contagem; não muda com a virada do dia (a contagem conta também os vencidos, que continuam no freezer).
+ */
+const SQL_DA_VERSAO = (saborId: unknown) => sql<string>`greatest(
+  coalesce((SELECT max(mp.movimento_id) FROM sorvete_movimento_pote mp JOIN sorvete_pote p ON p.id = mp.pote_id WHERE p.sabor_id = ${saborId}), 0),
+  coalesce((SELECT max(cl.movimento_id) FROM sorvete_contagem_linha cl WHERE cl.sabor_id = ${saborId}), 0))::text`;
+
+/**
+ * Contagem rápida dos potes GUARDADOS por sabor (RC-11). Como a contagem do estoque (decisão 0027), ela leva a versão
+ * de cada sabor que a pessoa viu ao começar: se algo mudou nele depois (uma troca, um recebimento, outra contagem), o
+ * servidor recusa e pede para contar de novo; assim uma troca no meio nunca apaga uma falta nem cria uma falsa.
+ * Diferença exige justificativa. Faltou: saem os NÃO vencidos, o que vence primeiro antes (quem pegou sem registrar
+ * pegou o da frente); vencido só sai por perda. Sobrou: entram potes com a validade informada (`validadeDaSobra`).
  */
 export async function contarPotes(db: Banco, ator: Ator | null, dados: unknown): Promise<LancamentoDoPote & { diferencas: { saborId: number; nome: string; esperado: number; contado: number }[] }> {
   const a = await exigirPotes(db, ator);
@@ -627,16 +659,29 @@ export async function contarPotes(db: Banco, ator: Ator | null, dados: unknown):
     }
     const sabores = await travarSabores(trx, d.itens.map((i) => i.saborId));
     const hoje = await hojeNaLoja(trx);
+    // Com os sabores travados: quem mexeu neles depois que a pessoa começou a contar?
+    const mudaram: string[] = [];
+    for (const item of d.itens) {
+      const v = await sql<{ versao: string }>`SELECT ${SQL_DA_VERSAO(item.saborId)} AS versao`.execute(trx);
+      if (v.rows[0]!.versao !== item.versao) mudaram.push(`"${sabores.get(item.saborId)!.nome}"`);
+    }
+    if (mudaram.length > 0)
+      throw new ErroDeRegra("conflito", `Os potes de ${mudaram.join(", ")} mudaram enquanto você contava (troca, recebimento, perda ou outra contagem). Confira o número do sistema e conte esse sabor de novo.`);
     const planos: { item: (typeof d.itens)[number]; s: SaborTravado; lista: PoteGuardado[] }[] = [];
-    const semJustificativa: string[] = [];
+    const problemas: string[] = [];
     for (const item of d.itens) {
       const s = sabores.get(item.saborId)!;
       const lista = await guardados(trx, s.id, hoje);
+      const esperado = lista.length;
       if (!s.ativo && item.contado > 0) throw new ErroDeRegra("conflito", `"${s.nome}" está inativo. Reative o sabor antes de contar potes dele.`);
-      if (lista.length !== item.contado && !item.justificativa) semJustificativa.push(`"${s.nome}": o sistema tem ${lista.length} e a contagem deu ${item.contado}`);
+      if (esperado !== item.contado && !item.justificativa) problemas.push(`Escreva a justificativa de "${s.nome}": o sistema tem ${esperado} e a contagem deu ${item.contado}`);
+      if (item.contado > esperado && !item.validadeDaSobra) problemas.push(`Escreva a validade dos potes a mais de "${s.nome}"`);
+      const vencidos = lista.filter((p) => p.vencido).length;
+      if (item.contado < vencidos)
+        problemas.push(`"${s.nome}" tem ${vencidos} ${vencidos === 1 ? "pote vencido" : "potes vencidos"} no sistema: registre a perda deles (motivo Venceu) antes de contar`);
       planos.push({ item, s, lista });
     }
-    if (semJustificativa.length > 0) throw new ErroDeRegra("dados_invalidos", `Escreva a justificativa da diferença. ${semJustificativa.join("; ")}.`);
+    if (problemas.length > 0) throw new ErroDeRegra("dados_invalidos", `${problemas.join(". ")}.`);
     const mov = await novoMovimento(trx, { tipo: "contagem", saborId: null, autorId: a.usuarioId, chave: d.chave, assinatura });
     const diferencas: { saborId: number; nome: string; esperado: number; contado: number }[] = [];
     for (const { item, s, lista } of planos) {
@@ -645,8 +690,10 @@ export async function contarPotes(db: Banco, ator: Ator | null, dados: unknown):
         .insertInto("sorvete_contagem_linha")
         .values({ movimento_id: mov, sabor_id: s.id, esperado, contado: item.contado, justificativa: esperado === item.contado ? null : item.justificativa! })
         .execute();
-      if (item.contado < esperado) for (const p of lista.slice(0, esperado - item.contado)) await mover(trx, mov, p.id, "guardado", "baixado");
-      if (item.contado > esperado) for (let k = 0; k < item.contado - esperado; k++) await novoPote(trx, mov, { saborId: s.id, lote: null, validade: null, recebidoEm: hoje });
+      // Falta: só os não vencidos, o que vence primeiro antes (a lista já vem nessa ordem).
+      if (item.contado < esperado) for (const p of lista.filter((x) => !x.vencido).slice(0, esperado - item.contado)) await mover(trx, mov, p.id, "guardado", "baixado");
+      if (item.contado > esperado)
+        for (let k = 0; k < item.contado - esperado; k++) await novoPote(trx, mov, { saborId: s.id, lote: null, validade: item.validadeDaSobra!, recebidoEm: hoje });
       if (item.contado !== esperado) diferencas.push({ saborId: s.id, nome: s.nome, esperado, contado: item.contado });
     }
     await avaliarSabores(trx, [...sabores.keys()], mov);
@@ -660,13 +707,14 @@ export async function contarPotes(db: Banco, ator: Ator | null, dados: unknown):
 export async function painelDosPotes(db: Banco, ator: Ator | null): Promise<PainelDosPotes> {
   const a = await exigirPotes(db, ator);
   const hoje = (await sql<{ dia: string }>`SELECT to_char(hoje_na_loja(), 'YYYY-MM-DD') AS dia`.execute(db)).rows[0]!.dia;
-  const sabores = await sql<{ id: number; nome: string; ativo: boolean; saudavel: number | null; emergencia: number | null }>`
-    SELECT id, nome, ativo, saudavel, emergencia FROM sorvete_sabor ORDER BY lower(nome), id`.execute(db);
+  const sabores = await sql<{ id: number; nome: string; ativo: boolean; saudavel: number | null; emergencia: number | null; versao: string }>`
+    SELECT s.id, s.nome, s.ativo, s.saudavel, s.emergencia, ${SQL_DA_VERSAO(sql.ref("s.id"))} AS versao
+    FROM sorvete_sabor s ORDER BY lower(s.nome), s.id`.execute(db);
   const potes = await sql<{
     id: string;
     sabor_id: number;
     lote: string | null;
-    validade: string | null;
+    validade: string;
     recebido_em: string;
     local: "guardado" | "em_uso";
     vencido: boolean;
@@ -683,7 +731,7 @@ export async function painelDosPotes(db: Banco, ator: Ator | null): Promise<Pain
       SELECT m.em, u.nome FROM sorvete_movimento_pote mp JOIN sorvete_movimento m ON m.id = mp.movimento_id JOIN usuario u ON u.id = m.autor_id
       WHERE mp.pote_id = p.id AND mp.para = 'em_uso' LIMIT 1) ab ON p.local = 'em_uso'
     WHERE p.local IN ('guardado', 'em_uso')
-    ORDER BY p.validade NULLS LAST, p.id`.execute(db);
+    ORDER BY p.validade, p.id`.execute(db);
   const porSabor = new Map<number, typeof potes.rows>();
   for (const p of potes.rows) porSabor.set(p.sabor_id, [...(porSabor.get(p.sabor_id) ?? []), p]);
   const pote = (p: (typeof potes.rows)[number]): PoteNoPainel => ({ id: p.id, lote: p.lote, validade: p.validade, recebidoEm: p.recebido_em, vencido: p.vencido, perto: p.perto });
@@ -696,6 +744,7 @@ export async function painelDosPotes(db: Banco, ator: Ator | null): Promise<Pain
       id: s.id,
       nome: s.nome,
       ativo: s.ativo,
+      versao: s.versao,
       saudavel: s.saudavel,
       emergencia: s.emergencia,
       guardado,
@@ -823,7 +872,7 @@ export async function movimentosDoSabor(db: Banco, ator: Ator | null, filtro: un
     SELECT m.id::text AS id, m.tipo, m.em, u.nome AS autor, m.motivo, m.observacao, to_char(m.recebido_em, 'DD/MM') AS recebido_em,
       (SELECT count(*) FROM sorvete_movimento_pote mp JOIN sorvete_pote p ON p.id = mp.pote_id WHERE mp.movimento_id = m.id AND p.sabor_id = ${id})::int AS potes,
       (SELECT max(mp.sobra_quartos) FROM sorvete_movimento_pote mp JOIN sorvete_pote p ON p.id = mp.pote_id WHERE mp.movimento_id = m.id AND p.sabor_id = ${id} AND mp.para = 'consumido')::int AS sobra,
-      (SELECT string_agg(DISTINCT coalesce('lote ' || p.lote || ', ', '') || coalesce('vence ' || to_char(p.validade, 'DD/MM/YYYY'), 'sem validade'), '; ')
+      (SELECT string_agg(DISTINCT coalesce('lote ' || p.lote || ', ', '') || 'vence ' || to_char(p.validade, 'DD/MM/YYYY'), '; ')
          FROM sorvete_movimento_pote mp JOIN sorvete_pote p ON p.id = mp.pote_id WHERE mp.movimento_id = m.id AND p.sabor_id = ${id} AND mp.para IN ('guardado', 'em_uso')) AS lotes,
       cl.esperado, cl.contado, cl.justificativa
     FROM sorvete_movimento m JOIN usuario u ON u.id = m.autor_id
@@ -836,8 +885,8 @@ export async function movimentosDoSabor(db: Banco, ator: Ator | null, filtro: un
   return r.rows.map((m) => {
     let detalhe: string;
     if (m.tipo === "recebimento") detalhe = `${plural(m.potes)} recebido${m.potes === 1 ? "" : "s"} em ${m.recebido_em}${m.lotes ? ` (${m.lotes})` : ""}`;
-    else if (m.tipo === "abertura") detalhe = `Abriu o pote (${m.lotes ?? "sem validade"})`;
-    else if (m.tipo === "troca") detalhe = `Pote anterior: ${NOME_DA_SOBRA[m.sobra ?? 0]!.toLowerCase()}. Abriu o pote (${m.lotes ?? "sem validade"})`;
+    else if (m.tipo === "abertura") detalhe = `Abriu o pote (${m.lotes})`;
+    else if (m.tipo === "troca") detalhe = `Pote anterior: ${NOME_DA_SOBRA[m.sobra ?? 0]!.toLowerCase()}. Abriu o pote (${m.lotes})`;
     else if (m.tipo === "fim") detalhe = `${NOME_DA_SOBRA[m.sobra ?? 0]}. O sabor saiu do buffet`;
     else if (m.tipo === "perda") detalhe = `${plural(m.potes)}: ${NOME_DO_MOTIVO_DO_POTE[m.motivo!].replace(" (escreva o motivo)", "")}${m.observacao ? ` (${m.observacao})` : ""}`;
     else detalhe = m.esperado === m.contado ? `Contou ${m.contado}: bateu` : `Sistema ${m.esperado}, contou ${m.contado}: ${m.justificativa}`;
@@ -853,7 +902,7 @@ const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
  * Roda no worker de hora em hora (e ao subir). (1) Reavalia os sabores ativos: pote guardado que venceu sai da
  * conta das linhas sem movimento nenhum (a virada do dia; decisão 0029, item 13). (2) Com a loja em turno (o aviso
  * vale até o fim do turno), manda UM aviso por sabor e validade para os potes guardados ou em uso que vencem até
- * DIAS_PERTO_DO_VENCIMENTO_DO_POTE dias, ou que já venceram e continuam lá; cada pote avisa uma vez só (chave
+ * DIAS_PERTO_DO_VENCIMENTO_DO_POTE dias, ou que já venceram e continuam lá; cada pote avisa uma vez de cada tipo, perto e vencido (chave
  * primária, sob uma trava: duas execuções ao mesmo tempo não repetem). `dia` e `agora` só para testes.
  */
 export async function avisarPotes(db: Banco, opcoes: { dia?: string; agora?: Date } = {}): Promise<{ reavaliados: number; avisos: number; foraDoTurno: boolean }> {
@@ -877,8 +926,10 @@ export async function avisarPotes(db: Banco, opcoes: { dia?: string; agora?: Dat
       SELECT p.sabor_id, s.nome, to_char(p.validade, 'YYYY-MM-DD') AS validade, p.validade < ${dia}::date AS vencido, (p.validade - ${dia}::date) AS dias,
         array_agg(p.id::text ORDER BY p.id) AS potes, bool_or(p.local = 'em_uso') AS em_uso
       FROM sorvete_pote p JOIN sorvete_sabor s ON s.id = p.sabor_id
-      WHERE p.local IN ('guardado', 'em_uso') AND p.validade IS NOT NULL AND p.validade <= ${dia}::date + ${DIAS_PERTO_DO_VENCIMENTO_DO_POTE}::int
-        AND NOT EXISTS (SELECT 1 FROM sorvete_pote_aviso a WHERE a.pote_id = p.id)
+      WHERE p.local IN ('guardado', 'em_uso') AND p.validade <= ${dia}::date + ${DIAS_PERTO_DO_VENCIMENTO_DO_POTE}::int
+        -- Um aviso de cada tipo por pote: "perto" (ainda não venceu) e, depois, "vencido" (como os lotes do estoque).
+        AND NOT EXISTS (SELECT 1 FROM sorvete_pote_aviso a WHERE a.pote_id = p.id
+          AND a.tipo = CASE WHEN p.validade < ${dia}::date THEN 'vencido' ELSE 'perto' END)
       GROUP BY p.sabor_id, s.nome, p.validade
       ORDER BY p.validade, s.nome`.execute(trx);
     let avisos = 0;
@@ -897,7 +948,7 @@ export async function avisarPotes(db: Banco, opcoes: { dia?: string; agora?: Dat
         texto,
         dados: { saborId: x.sabor_id, area: "sorvete", validade: x.validade, potes: n, vencido: x.vencido, acao: x.vencido ? "registrar_perda" : "usar_primeiro" },
       });
-      for (const p of x.potes) await trx.insertInto("sorvete_pote_aviso").values({ pote_id: p, aviso_id: avisoId }).execute();
+      for (const p of x.potes) await trx.insertInto("sorvete_pote_aviso").values({ pote_id: p, tipo: x.vencido ? "vencido" : "perto", aviso_id: avisoId }).execute();
       avisos++;
     }
     return { reavaliados: ativos.rows.length, avisos, foraDoTurno: false };

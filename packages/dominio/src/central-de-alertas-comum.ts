@@ -129,8 +129,8 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "estoque.vencido_sem_perda": { icone: "relogio", titulo: "Vencido sem perda lançada", comoSai: "mao", destinos: [DA_AREA] },
   "estoque.validade_curta": { icone: "relogio", titulo: "Entrada com validade curta", comoSai: "mao", destinos: [REPOR, DA_AREA] },
   // Potes de sorvete da 60 Sabores (RC-11; mesma lógica do RC-09).
-  "sorvete.repor": { icone: "caixa", titulo: "Sorvete para repor", comoSai: "mao", destinos: [PEDIDO_A_FRANQUIA] },
-  "sorvete.emergencia": { icone: "caixa", titulo: "Sorvete em emergência", comoSai: "mao", destinos: [PEDIDO_A_FRANQUIA] },
+  "sorvete.repor": { icone: "caixa", titulo: "Sorvete para repor", comoSai: "mao", destinos: [PEDIDO_A_FRANQUIA, POTES] },
+  "sorvete.emergencia": { icone: "caixa", titulo: "Sorvete em emergência", comoSai: "mao", destinos: [PEDIDO_A_FRANQUIA, POTES] },
   "sorvete.sem_guardado": { icone: "caixa", titulo: "Sabor sem pote guardado", comoSai: "mao", destinos: [PEDIDO_A_FRANQUIA, POTES] },
   "sorvete.sem_reposicao": { icone: "caixa", titulo: "Sabor em exposição sem reposição", comoSai: "mao", destinos: [PEDIDO_A_FRANQUIA, POTES] },
   "sorvete.vencimento": { icone: "relogio", titulo: "Pote perto do vencimento", comoSai: "mao", destinos: [POTES] },

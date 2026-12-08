@@ -56,6 +56,9 @@ export const SABORES_POR_LANCAMENTO = 200;
  */
 export const DIAS_PERTO_DO_VENCIMENTO_DO_POTE = 7;
 
+/** O recebimento pode ser lançado até 7 dias depois de chegar (hipótese H5 da decisão 0045); mais antigo é engano. */
+export const DIAS_DO_RECEBIMENTO_ATRASADO = 7;
+
 export const SITUACOES_DO_SABOR = ["saudavel", "repor", "emergencia", "esgotado"] as const;
 export type SituacaoDoSabor = (typeof SITUACOES_DO_SABOR)[number];
 const GRAVIDADE: Readonly<Record<SituacaoDoSabor, number>> = { saudavel: 0, repor: 1, emergencia: 2, esgotado: 3 };
@@ -79,13 +82,15 @@ export function potesParaRepor(guardado: number, saudavel: number | null): numbe
   return saudavel > guardado ? saudavel - guardado : 0;
 }
 
-export type PoteNoPainel = { id: string; lote: string | null; validade: string | null; recebidoEm: string; vencido: boolean; perto: boolean };
+export type PoteNoPainel = { id: string; lote: string | null; validade: string; recebidoEm: string; vencido: boolean; perto: boolean };
 export type PoteEmUso = PoteNoPainel & { abertoEm: string; abertoPor: string };
 
 export type SaborNoPainel = {
   id: number;
   nome: string;
   ativo: boolean;
+  /** O último movimento que mexeu nos potes do sabor: a contagem manda de volta (se mudou, o servidor recusa). */
+  versao: string;
   saudavel: number | null;
   emergencia: number | null;
   /** Potes guardados dentro da validade (o que conta para as linhas). */
@@ -93,7 +98,7 @@ export type SaborNoPainel = {
   /** Potes guardados já vencidos (ainda no freezer: registrar a perda). */
   vencidos: number;
   emUso: PoteEmUso | null;
-  /** Guardados, o que vence primeiro antes (é a ordem em que a troca abre). */
+  /** Guardados, o que vence primeiro antes (é a ordem em que a troca abre; o vencido nunca abre). */
   potes: PoteNoPainel[];
   situacao: SituacaoDoSabor;
   /** Em exposição (pote em uso) e nenhum guardado: quando o pote acabar, o sabor sai do buffet. */

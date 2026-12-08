@@ -64,6 +64,10 @@ async function doSabor(id: number, ator: Ator = supervisor): Promise<SaborNoPain
   return (await painelDosPotes(db, ator)).sabores.find((s) => s.id === id)!;
 }
 const emUsoDe = async (id: number) => (await doSabor(id)).emUso?.id ?? null;
+/** A versão do sabor que a tela mostra ao começar a contar. */
+const versaoDe = async (id: number) => (await doSabor(id)).versao;
+const contar = async (itens: { saborId: number; contado: number; justificativa?: string; validadeDaSobra?: string }[], ator: Ator = supervisor) =>
+  contarPotes(db, ator, { chave: ch(), itens: await Promise.all(itens.map(async (i) => ({ ...i, versao: await versaoDe(i.saborId) }))) });
 const trocar = async (saborId: number, sobraQuartos = 0, ator: Ator = supervisor) => trocarPote(db, ator, { chave: ch(), saborId, poteEmUsoId: await emUsoDe(saborId), sobraQuartos });
 async function erroDe(p: Promise<unknown>): Promise<{ codigo: string; message: string }> {
   try {
@@ -113,15 +117,15 @@ describe("saldo por sabor (critério do RC-11)", () => {
     await trocar(s);
     await poteAcabou(db, supervisor, { chave: ch(), saborId: s, poteEmUsoId: await emUsoDe(s), sobraQuartos: 2 });
     expect(await doSabor(s)).toMatchObject({ guardado: 1, emUso: null });
-    // Contagem: achou 3 (2 a mais, sem validade) e depois 2 (1 a menos).
-    const c1 = await contarPotes(db, supervisor, { chave: ch(), itens: [{ saborId: s, contado: 3, justificativa: "Dois potes no fundo do freezer." }] });
+    // Contagem: achou 3 (2 a mais, com a validade escrita neles) e depois 2 (1 a menos).
+    const c1 = await contar([{ saborId: s, contado: 3, justificativa: "Dois potes no fundo do freezer.", validadeDaSobra: mais(hoje, 20) }]);
     expect(c1.diferencas).toEqual([expect.objectContaining({ saborId: s, esperado: 1, contado: 3 })]);
     expect((await doSabor(s)).guardado).toBe(3);
-    await contarPotes(db, supervisor, { chave: ch(), itens: [{ saborId: s, contado: 2, justificativa: "Um pote sumiu." }] });
+    await contar([{ saborId: s, contado: 2, justificativa: "Um pote sumiu." }]);
     const fim = await doSabor(s);
     expect(fim.guardado).toBe(2);
-    // A falta levou o que vence primeiro (o L2); sobraram os sem validade.
-    expect(fim.potes.map((p) => p.validade)).toEqual([null, null]);
+    // A falta levou o que vence primeiro (um dos achados, de 20 dias); ficaram o outro achado e o L2 (50 dias).
+    expect(fim.potes.map((p) => p.validade)).toEqual([mais(hoje, 20), mais(hoje, 50)]);
     const lugares = await sql<{ local: string; n: number }>`SELECT local, count(*)::int AS n FROM sorvete_pote WHERE sabor_id = ${s} GROUP BY local ORDER BY local`.execute(db);
     expect(lugares.rows).toEqual([
       { local: "baixado", n: 1 },
@@ -148,6 +152,9 @@ describe("saldo por sabor (critério do RC-11)", () => {
     expect((await doSabor(a)).potes[0]).toMatchObject({ lote: "C9", recebidoEm: mais(hoje, -1) });
     expect((await erroDe(receber(a, 1, mais(hoje, -1)))).message).toMatch(/já passou. Pote vencido não entra/);
     expect((await erroDe(receberPotes(db, supervisor, { chave: ch(), recebidoEm: mais(hoje, 1), itens: [{ saborId: a, quantidade: 1, validade: mais(hoje, 9) }] }))).message).toMatch(/depois de hoje/);
+    // Até 7 dias atrás (hipótese H5): o dia 8 é recusado.
+    expect((await erroDe(receberPotes(db, supervisor, { chave: ch(), recebidoEm: mais(hoje, -8), itens: [{ saborId: a, quantidade: 1, validade: mais(hoje, 9) }] }))).message).toMatch(/até 7 dias atrás/);
+    await receberPotes(db, supervisor, { chave: ch(), recebidoEm: mais(hoje, -7), itens: [{ saborId: a, quantidade: 1, validade: mais(hoje, 9) }] });
     const c = await novoSabor("Coco");
     await salvarSabor(db, supervisor, { id: c, ativo: false });
     expect((await erroDe(receber(c, 1))).message).toMatch(/inativo/);
@@ -172,16 +179,16 @@ describe("troca de pote", () => {
     expect(await doSabor(s)).toMatchObject({ guardado: 0, vencidos: 1 });
   });
 
-  it("abre sempre o pote de validade mais próxima (sem validade por último; nunca o vencido)", async () => {
+  it("abre sempre o pote de validade mais próxima (nunca o vencido)", async () => {
     const s = await novoSabor("Flocos");
     await receber(s, 1, mais(hoje, 30), "A30");
     await receber(s, 1, mais(hoje, 10), "A10");
     await receber(s, 1, mais(hoje, 20), "A20");
     await poteVencido(s);
-    await contarPotes(db, supervisor, { chave: ch(), itens: [{ saborId: s, contado: 5, justificativa: "Achei um sem etiqueta." }] });
+    await contar([{ saborId: s, contado: 5, justificativa: "Achei um no fundo.", validadeDaSobra: mais(hoje, 90) }]);
     const abertos: (string | null)[] = [];
     for (let i = 0; i < 4; i++) abertos.push((await trocar(s)).aberto!.lote);
-    expect(abertos).toEqual(["A10", "A20", "A30", null]);
+    expect(abertos).toEqual(["A10", "A20", "A30", null]); // o achado na contagem (90 dias, sem lote) por último
     expect((await doSabor(s)).vencidos).toBe(1);
   });
 
@@ -262,11 +269,11 @@ describe("perda e contagem", () => {
     const b = await novoSabor("Banana");
     await receber(a, 3);
     await receber(b, 2);
-    const e = await erroDe(contarPotes(db, supervisor, { chave: ch(), itens: [{ saborId: a, contado: 3 }, { saborId: b, contado: 1 }] }));
+    const e = await erroDe(contar([{ saborId: a, contado: 3 }, { saborId: b, contado: 1 }]));
     expect(e.codigo).toBe("dados_invalidos");
-    expect(e.message).toMatch(/Escreva a justificativa da diferença\. ".*Banana.*": o sistema tem 2 e a contagem deu 1\./);
+    expect(e.message).toMatch(/^Escreva a justificativa de ".*Banana.*": o sistema tem 2 e a contagem deu 1\.$/);
     expect((await doSabor(b)).guardado).toBe(2);
-    const r = await contarPotes(db, supervisor, { chave: ch(), itens: [{ saborId: a, contado: 3, justificativa: "ignorada" }, { saborId: b, contado: 1, justificativa: "Pote derretido jogado fora sem registro." }] });
+    const r = await contar([{ saborId: a, contado: 3, justificativa: "ignorada" }, { saborId: b, contado: 1, justificativa: "Pote derretido jogado fora sem registro." }]);
     expect(r.diferencas.map((d) => d.saborId)).toEqual([b]);
     const linhas = await sql<{ sabor_id: number; esperado: number; contado: number; justificativa: string | null }>`
       SELECT sabor_id, esperado, contado, justificativa FROM sorvete_contagem_linha WHERE movimento_id = ${r.movimentoId}::bigint ORDER BY sabor_id`.execute(db);
@@ -274,14 +281,115 @@ describe("perda e contagem", () => {
       { sabor_id: a, esperado: 3, contado: 3, justificativa: null },
       { sabor_id: b, esperado: 2, contado: 1, justificativa: "Pote derretido jogado fora sem registro." },
     ]);
-    expect((await erroDe(contarPotes(db, supervisor, { chave: ch(), itens: [{ saborId: a, contado: 3 }, { saborId: a, contado: 3 }] }))).message).toMatch(/uma vez só/);
+    expect((await erroDe(contar([{ saborId: a, contado: 3 }, { saborId: a, contado: 3 }]))).message).toMatch(/uma vez só/);
+    // Pote a mais pede a validade escrita nele.
+    expect((await erroDe(contar([{ saborId: a, contado: 4, justificativa: "Achei um." }]))).message).toMatch(/Escreva a validade dos potes a mais de ".*Ameixa.*"/);
     // O banco também exige a justificativa.
     await expect(sql`INSERT INTO sorvete_contagem_linha (movimento_id, sabor_id, esperado, contado) VALUES (${r.movimentoId}::bigint, ${a}, 1, 2)`.execute(db)).rejects.toThrow(/sorvete_contagem_justificada/);
   });
 });
 
+describe("contagem ao mesmo tempo que a troca (conexões separadas)", () => {
+  const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  /** Segura a chave de um lançamento numa conexão própria: ele espera até `soltar`. */
+  async function segurarChave(chave: string, fn: () => Promise<void>) {
+    await db.connection().execute(async (c) => {
+      await sql`SELECT pg_advisory_lock(hashtext(${"sorvete:" + chave}))`.execute(c);
+      try {
+        await fn();
+      } finally {
+        await sql`SELECT pg_advisory_unlock(hashtext(${"sorvete:" + chave}))`.execute(c);
+      }
+    });
+  }
+  const lugares = async (s: number) =>
+    Object.fromEntries((await sql<{ local: string; n: number }>`SELECT local, count(*)::int AS n FROM sorvete_pote WHERE sabor_id = ${s} GROUP BY local`.execute(db)).rows.map((x) => [x.local, x.n]));
+
+  it("troca no meio da contagem: a contagem é recusada (não apaga a falta) e nada é gravado", async () => {
+    const s = await novoSabor("Avelã");
+    await receber(s, 3);
+    await trocar(s); // guardado 2: é o que a pessoa vê ao começar a contar
+    const visto = await versaoDe(s);
+    const chaveDaContagem = ch();
+    let contagem: Promise<unknown> = Promise.resolve();
+    await segurarChave(chaveDaContagem, async () => {
+      // Ela contou 1 (faltou um pote), mas a contagem chega depois de uma troca (guardado 1).
+      contagem = contarPotes(db, supervisor, { chave: chaveDaContagem, itens: [{ saborId: s, versao: visto, contado: 1, justificativa: "Faltou um pote." }] }).then(
+        () => null,
+        (e: Error) => e,
+      );
+      await esperar(200);
+      await trocar(s);
+    });
+    const erro = (await contagem) as Error | null;
+    expect(erro?.message).toMatch(/mudaram enquanto você contava/);
+    expect(await lugares(s)).toEqual({ consumido: 1, em_uso: 1, guardado: 1 });
+    const linhas = await sql<{ n: number }>`SELECT count(*)::int AS n FROM sorvete_contagem_linha WHERE sabor_id = ${s}`.execute(db);
+    expect(linhas.rows[0]!.n).toBe(0);
+    // Contando de novo, com o número novo, a falta vale.
+    await contar([{ saborId: s, contado: 0, justificativa: "Faltou um pote." }]);
+    expect(await lugares(s)).toEqual({ consumido: 1, em_uso: 1, baixado: 1 });
+  });
+
+  it("contagem antes da troca: a contagem vale e a troca que esperava abre o pote que sobrou", async () => {
+    const s = await novoSabor("Coco queimado");
+    await receber(s, 3);
+    await trocar(s); // guardado 2
+    const chaveDaTroca = ch();
+    const emUso = await emUsoDe(s);
+    let troca: Promise<unknown> = Promise.resolve();
+    await segurarChave(chaveDaTroca, async () => {
+      troca = trocarPote(db, gerente, { chave: chaveDaTroca, saborId: s, poteEmUsoId: emUso });
+      await esperar(200);
+      await contar([{ saborId: s, contado: 1, justificativa: "Faltou um pote." }]);
+    });
+    await troca;
+    expect(await lugares(s)).toEqual({ baixado: 1, consumido: 1, em_uso: 1 });
+    expect((await doSabor(s)).guardado).toBe(0);
+  });
+
+  it("corrida de verdade (3 rodadas): ou a contagem vale e a troca vem depois, ou a contagem é recusada; nunca uma falta apagada", async () => {
+    for (let rodada = 0; rodada < 3; rodada++) {
+      const s = await novoSabor("Paçoca");
+      await receber(s, 4);
+      await trocar(s); // guardado 3
+      const visto = await versaoDe(s);
+      const emUso = await emUsoDe(s);
+      const [c, t] = await Promise.allSettled([
+        contarPotes(db, supervisor, { chave: ch(), itens: [{ saborId: s, versao: visto, contado: 2, justificativa: "Faltou um pote." }] }),
+        trocarPote(db, gerente, { chave: ch(), saborId: s, poteEmUsoId: emUso }),
+      ]);
+      expect(t.status).toBe("fulfilled");
+      if (c.status === "fulfilled") expect(await lugares(s)).toEqual({ baixado: 1, consumido: 1, em_uso: 1, guardado: 1 });
+      else {
+        expect((c.reason as Error).message).toMatch(/mudaram enquanto você contava/);
+        expect(await lugares(s)).toEqual({ consumido: 1, em_uso: 1, guardado: 2 });
+      }
+    }
+  });
+
+  it("outra contagem no meio (mesmo sem diferença) também muda a versão", async () => {
+    const s = await novoSabor("Cereja");
+    await receber(s, 2);
+    const visto = await versaoDe(s);
+    await contar([{ saborId: s, contado: 2 }]);
+    expect((await erroDe(contarPotes(db, supervisor, { chave: ch(), itens: [{ saborId: s, versao: visto, contado: 1, justificativa: "x" }] }))).message).toMatch(/mudaram enquanto você contava/);
+    expect((await erroDe(contarPotes(db, supervisor, { chave: ch(), itens: [{ saborId: s, contado: 1, justificativa: "x" }] }))).message).toMatch(/versão do sabor/);
+  });
+
+  it("falta na contagem leva o não vencido que vence primeiro; vencido só sai por perda", async () => {
+    const s = await novoSabor("Jabuticaba");
+    await receber(s, 1, mais(hoje, 30), "J30");
+    await receber(s, 1, mais(hoje, 10), "J10");
+    await poteVencido(s);
+    await contar([{ saborId: s, contado: 2, justificativa: "Faltou um." }]);
+    expect((await doSabor(s)).potes.map((p) => p.lote)).toEqual([null, "J30"]); // o vencido (sem lote) e o J30
+    expect((await erroDe(contar([{ saborId: s, contado: 0, justificativa: "Sumiram." }]))).message).toMatch(/tem 1 pote vencido no sistema: registre a perda/);
+  });
+});
+
 describe("linhas de reposição e avisos (mesma lógica do RC-09, decisão 0029)", () => {
-  it("cruzar a linha gera UM aviso (ao gerente) e item na lista do gerente; as trocas seguintes não repetem; recuperar rearma", async () => {
+  it("cruzar a linha gera UM aviso (ao supervisor e ao gerente) e item na lista do gerente; as trocas seguintes não repetem; recuperar rearma", async () => {
     const s = await novoSabor("Doce de leite", { saudavel: 4, emergencia: 2 });
     await receber(s, 6);
     await trocar(s); // guardado 5
@@ -291,7 +399,8 @@ describe("linhas de reposição e avisos (mesma lógica do RC-09, decisão 0029)
     await trocar(s); // 2: ainda repor (não repete)
     const repor = await avisosDoSabor(s, TIPOS_DE_AVISO_DOS_POTES.repor);
     expect(repor).toHaveLength(1);
-    expect(repor[0]).toMatchObject({ prioridade: "normal", para_cargos: ["gerente_geral", "gerente"] });
+    // RC-11 (critério de aceite): cruzar a linha avisa o supervisor, e o item entra na lista do gerente.
+    expect(repor[0]).toMatchObject({ prioridade: "normal", para_cargos: ["gerente_geral", "gerente", "supervisor"] });
     expect(repor[0]!.texto).toMatch(/entrou em reposição: 3 potes guardados, linha saudável 4/);
     expect(repor[0]!.dados).toMatchObject({ saborId: s, guardado: 3, paraRepor: 1, area: "sorvete" });
     let lista = await pedidoAFranquia(db, gerente);
@@ -299,7 +408,7 @@ describe("linhas de reposição e avisos (mesma lógica do RC-09, decisão 0029)
     await trocar(s); // 1: emergência (urgente)
     const emerg = await avisosDoSabor(s, TIPOS_DE_AVISO_DOS_POTES.emergencia);
     expect(emerg).toHaveLength(1);
-    expect(emerg[0]).toMatchObject({ prioridade: "urgente", para_cargos: ["gerente_geral", "gerente"] });
+    expect(emerg[0]).toMatchObject({ prioridade: "urgente", para_cargos: ["gerente_geral", "gerente", "supervisor"] });
     await trocar(s); // 0 guardado, 1 em uso: em exposição sem reposição (urgente, também ao supervisor)
     const semRep = await avisosDoSabor(s, TIPOS_DE_AVISO_DOS_POTES.semReposicao);
     expect(semRep).toHaveLength(1);
@@ -307,7 +416,8 @@ describe("linhas de reposição e avisos (mesma lógica do RC-09, decisão 0029)
     expect(semRep[0]!.texto).toMatch(/em exposição sem reposição/);
     expect(await doSabor(s)).toMatchObject({ situacao: "esgotado", semReposicao: true });
     lista = await pedidoAFranquia(db, socioGerente);
-    expect(lista.itens[0]).toMatchObject({ saborId: s, semReposicao: true, pedir: 4 });
+    expect(lista.itens.find((i) => i.saborId === s)).toMatchObject({ semReposicao: true, pedir: 4 });
+    expect(lista.itens.findIndex((i) => i.saborId === s)).toBeLessThan(lista.itens.findIndex((i) => !i.semReposicao)); // sem reposição primeiro
     // O pote acaba: sai do buffet, sem aviso novo (já está sem guardado).
     await poteAcabou(db, supervisor, { chave: ch(), saborId: s, poteEmUsoId: await emUsoDe(s) });
     expect(await avisosDoSabor(s)).toHaveLength(3);
@@ -386,6 +496,17 @@ describe("avisos de validade (worker)", () => {
     expect(await avisosDoSabor(s, TIPOS_DE_AVISO_DOS_POTES.vencimento)).toHaveLength(2);
     expect((await doSabor(s)).pertoDoVencimento).toBe(2);
   });
+
+  it("o pote avisado perto do vencimento recebe também o aviso de vencido depois (um de cada)", async () => {
+    const s = await novoSabor("Manga");
+    await receber(s, 1, mais(hoje, 3));
+    await avisarPotes(db, { agora: meioDia });
+    await avisarPotes(db, { dia: mais(hoje, 4), agora: meioDia });
+    await avisarPotes(db, { dia: mais(hoje, 5), agora: meioDia });
+    const av = await avisosDoSabor(s, TIPOS_DE_AVISO_DOS_POTES.vencimento);
+    expect(av.map((a) => a.texto.split(":")[0])).toEqual(["Perto do vencimento", "Pote vencido"]);
+    await avisarPotes(db, { agora: meioDia }); // volta o estado de hoje
+  });
 });
 
 describe("histórico de consumo por sabor", () => {
@@ -429,6 +550,15 @@ describe("cadastro de sabores", () => {
     expect((await erroDe(salvarSabor(db, supervisor, { id, ativo: false }))).message).toMatch(/ainda tem pote guardado/);
     expect((await erroDe(salvarSabor(db, supervisor, { nome: "" }))).codigo).toBe("dados_invalidos");
   });
+
+  it("duas pessoas criando o mesmo nome ao mesmo tempo: um sabor só e a outra recebe \"Já existe\"", async () => {
+    for (let rodada = 0; rodada < 3; rodada++) {
+      const n = nome("Tamarindo");
+      const r = await Promise.allSettled([salvarSabor(db, supervisor, { nome: n }), salvarSabor(db, gerente, { nome: n })]);
+      expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+      expect(((r.find((x) => x.status === "rejected") as PromiseRejectedResult).reason as Error).message).toBe(`Já existe o sabor "${n}".`);
+    }
+  });
 });
 
 describe("permissões no servidor (hipóteses da decisão 0045)", () => {
@@ -444,7 +574,7 @@ describe("permissões no servidor (hipóteses da decisão 0045)", () => {
         () => trocarPote(db, a, { chave: ch(), saborId: s, poteEmUsoId: null }),
         () => poteAcabou(db, a, { chave: ch(), saborId: s, poteEmUsoId: "1" }),
         () => perderPotes(db, a, { chave: ch(), saborId: s, lugar: "guardado", quantidade: 1, motivo: "caiu" }),
-        () => contarPotes(db, a, { chave: ch(), itens: [{ saborId: s, contado: 0, justificativa: "x" }] }),
+        () => contarPotes(db, a, { chave: ch(), itens: [{ saborId: s, versao: "0", contado: 0, justificativa: "x" }] }),
         () => historicoDeConsumo(db, a, {}),
         () => movimentosDoSabor(db, a, { saborId: String(s) }),
         () => pedidoAFranquia(db, a),

@@ -902,7 +902,7 @@ export interface SorvetePoteTabela {
   id: Generated<string>;
   sabor_id: number;
   lote: string | null;
-  validade: Dia | null;
+  validade: Dia;
   recebido_em: Dia;
   movimento_id: Inteirao;
   local: LugarDoPote;
@@ -951,6 +951,7 @@ export interface SorveteEstadoEventoTabela {
 
 export interface SorvetePoteAvisoTabela {
   pote_id: Inteirao;
+  tipo: "perto" | "vencido";
   aviso_id: Inteirao;
   em: Instante;
 }
