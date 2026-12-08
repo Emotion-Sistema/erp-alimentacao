@@ -104,6 +104,18 @@ jobs:
         run: pnpm exec playwright install-deps chromium
       - name: Testes de tela (cada cargo pela tela)
         run: pnpm teste:tela --shard=${{ matrix.parte }}/2
+      # Falha de tela: guarda o retrato da página e o resumo de cada teste que falhou (7 dias), para achar a
+      # causa de uma falha que não se repete na sessão (só dados fictícios do banco de teste).
+      - name: Retratos das falhas de tela
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: falhas-de-tela-parte-${{ matrix.parte }}
+          path: |
+            apps/gestao/test-results/
+            apps/gestao/testes-tela/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
 
   verificar:
     name: Lint, tipos, testes e build

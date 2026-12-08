@@ -36,9 +36,14 @@ export function SemanaDaLoja({ semana, podeMudar, gravar, avisar, noBloco }: { s
   const problemas = dias.map(problemaDoDiaDaLoja);
   const mudar = (dia: number, parte: Partial<DiaDaLoja>) => setDias((ds) => ds.map((d) => (d.dia === dia ? { ...d, ...parte } : d)));
 
-  function copiar(origem: DiaDaLoja) {
-    setDias((ds) => ds.map((d) => (d.aberta && d.dia !== origem.dia ? { ...d, abre: origem.abre, ultimoPedido: origem.ultimoPedido, fecha: origem.fecha } : d)));
-    avisar(T.semana.copiado(NOME_DO_DIA[origem.dia]!));
+  // Copia o dia como está agora no estado (não o da hora em que a linha foi desenhada).
+  function copiar(dia: number) {
+    setDias((ds) => {
+      const origem = ds.find((d) => d.dia === dia);
+      if (!origem) return ds;
+      return ds.map((d) => (d.aberta && d.dia !== dia ? { ...d, abre: origem.abre, ultimoPedido: origem.ultimoPedido, fecha: origem.fecha } : d));
+    });
+    avisar(T.semana.copiado(NOME_DO_DIA[dia]!));
   }
 
   async function salvar(): Promise<boolean> {
@@ -120,7 +125,7 @@ export function SemanaDaLoja({ semana, podeMudar, gravar, avisar, noBloco }: { s
                   <p className="hor-dia__fechado">{T.semana.fechadoNoDia}</p>
                 )}
                 {podeMudar && d.aberta && (
-                  <button type="button" className="hor-dia__copiar" aria-label={T.semana.copiarNome(nome)} onClick={() => copiar(d)}>
+                  <button type="button" className="hor-dia__copiar" aria-label={T.semana.copiarNome(nome)} onClick={() => copiar(d.dia)}>
                     {T.semana.copiar}
                   </button>
                 )}

@@ -41,6 +41,8 @@ export default defineConfig({
     locale: "pt-BR",
     timezoneId: "America/Sao_Paulo",
     trace: "off",
+    // Retrato da página só quando o teste falha (barato; o CI guarda junto com o error-context.md).
+    screenshot: "only-on-failure",
     launchOptions: {
       // Na sessão na nuvem usa o Chromium já instalado; no CI, o que o Playwright instala.
       executablePath: process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined),

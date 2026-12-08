@@ -190,12 +190,22 @@ test("gerente salva a semana: confere a ordem, copia para os outros dias e a fai
   await terca.getByLabel("Fecha (terça)").fill("24h");
   await terca.getByLabel("Fecha (terça)").blur();
   await expect(terca.getByLabel("Abre (terça)")).toHaveValue("00:00");
+  await expect(
+    terca.getByLabel("Último pedido da cozinha (terça)"),
+  ).toHaveValue("24:00");
   await expect(terca.getByLabel("Fecha (terça)")).toHaveValue("24:00");
+  await expect(
+    segunda.getByRole("checkbox", { name: "Aberta" }),
+  ).toBeChecked();
   await terca
     .getByRole("button", {
       name: "Copiar o horário de terça para os outros dias abertos",
     })
     .click();
+  // O aviso confirma que a cópia rodou (se faltar, a falha diz que o clique não chegou ao botão).
+  await expect(page.getByTestId("aviso-rapido")).toContainText(
+    "Horário de terça copiado para os outros dias abertos.",
+  );
   for (const dia of ["Segunda", "Quarta", "Domingo"])
     await expect(
       diaDaSemana(page, dia).getByLabel(
