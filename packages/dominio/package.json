@@ -25,6 +25,8 @@
     "./pix": "./src/pix-comum.ts",
     "./fiscal": "./src/fiscal-comum.ts",
     "./empresas": "./src/empresas-comum.ts",
+    "./site-cms": "./src/site-cms-comum.ts",
+    "./site-cms-inicial": "./src/site-cms-inicial.ts",
     "./painel": "./src/painel-hoje-comum.ts",
     "./relatorio-vendas": "./src/relatorio-vendas-comum.ts",
     "./alertas": "./src/central-de-alertas-comum.ts",

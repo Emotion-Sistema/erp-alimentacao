@@ -69,8 +69,9 @@ const estado = (g.__vitrine ??= { pools: null, ultima: null, lendo: null, erroEm
 /**
  * Dois pools: um para a vitrine (até 2 conexões) e outro só para as fotos (1 conexão, os pedidos de
  * foto fazem fila nele e nunca tomam a vez da vitrine). Mudou o endereço do banco: pools novos.
+ * O painel do site (conteudo-do-site.ts, E25.4) usa os mesmos pools e o mesmo papel.
  */
-function pools(): Pools | null {
+export function pools(): Pools | null {
   const url = process.env.DATABASE_URL_SITE;
   if (!url) return null;
   if (estado.pools?.url !== url) {
@@ -91,7 +92,7 @@ function pools(): Pools | null {
 }
 
 /** Em produção o site só lê com o papel próprio: com qualquer outro usuário, recusa (nunca o dono do banco). */
-async function conferirPapel(c: { query: Pool["query"] }) {
+export async function conferirPapel(c: { query: Pool["query"] }) {
   if (process.env.NODE_ENV !== "production" || estado.papelConferido) return;
   const quem = (await c.query<{ u: string }>("SELECT current_user AS u")).rows[0]?.u;
   if (quem !== "erp_site") throw new Error("o site só lê o banco com o papel erp_site");

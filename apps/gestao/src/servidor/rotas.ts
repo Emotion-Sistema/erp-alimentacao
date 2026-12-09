@@ -3,7 +3,28 @@
  * chamando o servidor diretamente (sem tela). Toda rota protegida confere a
  * permissão no domínio (exigir), nunca só na tela.
  */
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { banco, sql, type Banco } from "@erp/banco";
+import {
+  arquivoDaFotoDoSite,
+  cancelarAgendamentoDoSite,
+  conferirVersaoDoSite,
+  criarPaginaDoSite,
+  criarPreviaDoSite,
+  devolverPedidoDoSite,
+  enviarFotoDoSite,
+  listarFotosDoSite,
+  listarPaginasDoSite,
+  pedirPublicacaoDoSite,
+  publicarVersaoDoSite,
+  restaurarVersaoDoSite,
+  salvarRascunhoDoSite,
+  tirarPaginaDoSiteDoAr,
+  verPaginaDoSite,
+  verVersaoDoSite,
+} from "@erp/dominio";
 import {
   ACOES,
   atorDaEstacao,
@@ -1311,3 +1332,89 @@ export const verConfiguracaoFiscal = seguro(async (req) => json(await verConfigF
 export const gravarConfiguracaoFiscal = seguro(async (req) => json(await salvarConfigFiscal(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."), obterEmissorFiscal())));
 export const verFiscalDeProduto = seguro(async (req) => json(await verFiscalDoProduto(obterBanco(), await ator(req), { produtoId: idDaUrl(req, "id") })));
 export const gravarFiscalDeProduto = seguro(async (req) => json(await salvarFiscalDoProduto(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+// ---------- painel do site, o CMS base (E25.4, decisão 0052; migração 0069) ----------
+// Ler e gravar rascunho: site.editar. Publicar, agendar, tirar do ar, cancelar e devolver: site.publicar (no domínio).
+const chaveDaUrl = (req: Request) => (new URL(req.url).searchParams.get("chave") ?? "").slice(0, 80);
+/** Uma página de conteúdo cabe em 200 mil letras (o domínio confere de novo); o resto do corpo é pouco. */
+const LIMITE_DO_RASCUNHO = 300 * 1024;
+export const verPaginasDoSite = seguro(async (req) => json(await listarPaginasDoSite(obterBanco(), await ator(req))));
+export const criarPaginaNoSite = seguro(async (req) => json(await criarPaginaDoSite(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos.")), 201));
+export const verUmaPaginaDoSite = seguro(async (req) => json(await verPaginaDoSite(obterBanco(), await ator(req), { chave: chaveDaUrl(req) })));
+export const verUmaVersaoDoSite = seguro(async (req) => {
+  const v = new URL(req.url).searchParams.get("versao") ?? "";
+  return json(await verVersaoDoSite(obterBanco(), await ator(req), { chave: chaveDaUrl(req), versao: /^[0-9]{1,9}$/.test(v) ? Number(v) : -1 }));
+});
+export const salvarRascunhoNoSite = seguro(async (req) => {
+  const db = obterBanco();
+  const a = await ator(req);
+  // Permissão antes de ler o corpo (o conteúdo de uma página pode ser grande).
+  await exigir(db, a, "site.editar", { tipo: "site_pagina" });
+  return json(await salvarRascunhoDoSite(db, a, await corpoJsonLimitado(req, LIMITE_DO_RASCUNHO, "Conteúdo grande demais para uma página.")));
+});
+export const restaurarVersaoNoSite = seguro(async (req) => json(await restaurarVersaoDoSite(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const conferirVersaoNoSite = seguro(async (req) => json(await conferirVersaoDoSite(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const pedirPublicacaoNoSite = seguro(async (req) => json(await pedirPublicacaoDoSite(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+export const devolverPedidoNoSite = seguro(async (req) => json(await devolverPedidoDoSite(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+export const publicarVersaoNoSite = seguro(async (req) => json(await publicarVersaoDoSite(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const tirarPaginaDoAr = seguro(async (req) => json(await tirarPaginaDoSiteDoAr(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const cancelarAgendamentoNoSite = seguro(async (req) => json(await cancelarAgendamentoDoSite(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+
+/** Endereço do site para o link da prévia: ENDERECO_DO_SITE ou, sem ele, o da gestão com "site." / porta + 2. */
+function enderecoDoSite(req: Request): string {
+  const fixo = process.env.ENDERECO_DO_SITE;
+  if (fixo && URL.canParse(fixo)) return new URL(fixo).origin;
+  const u = new URL(req.url);
+  const host = req.headers.get("host") ?? u.host;
+  const [nome, porta] = host.split(":");
+  const proto = req.headers.get("x-forwarded-proto") === "https" || u.protocol === "https:" ? "https:" : "http:";
+  if (nome!.startsWith("gestao.")) return `${proto}//site.${nome!.slice(7)}${porta ? `:${porta}` : ""}`;
+  return `${proto}//${nome}${porta ? `:${Number(porta) + 2}` : ""}`;
+}
+/** Link da prévia (30 minutos), já com o endereço do site. */
+export const criarPreviaNoSite = seguro(async (req) => {
+  const r = await criarPreviaDoSite(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."));
+  return json({ url: `${enderecoDoSite(req)}${r.caminho}`, expiraEm: r.expiraEm });
+});
+
+export const verFotosDoSite = seguro(async (req) => json(await listarFotosDoSite(obterBanco(), await ator(req))));
+/** Foto nova para a biblioteca: a permissão é conferida ANTES de ler o arquivo (até 8 MB em base64). */
+export const enviarFotoNoSite = seguro(async (req) => {
+  const db = obterBanco();
+  const a = await ator(req);
+  await exigir(db, a, "site.editar", { tipo: "site_foto" });
+  return json(await enviarFotoDoSite(db, a, await corpoJsonLimitado(req, LIMITE_DA_FOTO, "Foto grande demais: o máximo é 8 MB.")), 201);
+});
+
+/** A pasta das fotos que vieram com o site (apps/site/public/fotos), achada a partir da raiz do repositório. */
+function pastaDasFotosDaCasa(): string | null {
+  let d = process.cwd();
+  for (let i = 0; i < 6; i++) {
+    const p = join(d, "apps", "site", "public", "fotos");
+    if (existsSync(p)) return p;
+    d = dirname(d);
+  }
+  return null;
+}
+/** O arquivo de uma foto da biblioteca (para a miniatura no painel). A foto de um código nunca muda. */
+export const verFotoDoSite = seguro(async (req) => {
+  const f = await arquivoDaFotoDoSite(obterBanco(), await ator(req), new URL(req.url).searchParams.get("codigo"));
+  let conteudo = f.conteudo;
+  if (!conteudo && f.arquivo) {
+    const pasta = pastaDasFotosDaCasa();
+    // O nome vem do banco e o banco só aceita letras minúsculas, números e "-" (sem barra nem ponto).
+    conteudo = pasta && /^[a-z0-9-]+$/.test(f.arquivo) ? await readFile(join(pasta, `${f.arquivo}.webp`)).catch(() => null) : null;
+  }
+  if (!conteudo) throw new ErroDeRegra("nao_encontrado", "Foto não encontrada.");
+  return new Response(new Uint8Array(conteudo), {
+    status: 200,
+    headers: {
+      "content-type": "image/webp",
+      "content-length": String(conteudo.length),
+      "cache-control": "private, max-age=31536000, immutable",
+      etag: `"${f.codigo}"`,
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "content-disposition": "inline",
+    },
+  });
+});

@@ -346,6 +346,14 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "maleta",
       },
       {
+        // Painel do site (E25.4, decisão 0052): textos, fotos e páginas do site, com rascunho, prévia e publicar.
+        caminho: "/site",
+        texto: "Conteúdo do site",
+        curto: "Site",
+        acao: "site.editar",
+        icone: "documento",
+      },
+      {
         // Convênio de almoço para empresas (E21 parte 4, S9, decisão 0047): as regras de cada acordo e a lista de pessoas.
         // Sócios e administrador (convenios.gerenciar; hipótese). A fatura mensal fica no aplicativo Financeiro.
         caminho: "/convenios",

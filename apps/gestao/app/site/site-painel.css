@@ -1,0 +1,118 @@
+/*
+ * Conteúdo do site (E25.4, decisão 0052) no visual Balcão (decisões 0028 e 0042): só o que é desta tela, com as
+ * variáveis do tema. Cartões com a linha fina e a sombra curta; dentro deles, separação por linha (nada de cartão
+ * dentro de cartão).
+ */
+
+.cms-nota { margin: 0; font-size: 0.875rem; color: var(--cor-texto-suave); }
+.cms-subtitulo { margin: var(--espaco-3) 0 var(--espaco-2); font-size: 0.9375rem; }
+.cms-form { display: grid; gap: var(--espaco-3); }
+.cms-form > * { margin: 0; }
+
+/* ---------- biblioteca de fotos ---------- */
+.cms-fotos { display: grid; gap: var(--espaco-3); min-width: 0; }
+.cms-fotos__barra { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); }
+.cms-fotos__barra > :first-child { flex: 1 1 16rem; }
+.cms-fotos__envio { display: grid; gap: var(--espaco-3); padding: var(--espaco-4); background: var(--cor-cartao); border-radius: var(--raio-cartao); box-shadow: var(--sombra-cartao); }
+.cms-fotos__envio > * { margin: 0; }
+.cms-arquivo { display: grid; gap: var(--espaco-1); }
+.cms-arquivo input { min-height: var(--alvo-controle); font: inherit; }
+.cms-fotos__grade { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap: var(--espaco-3); }
+.cms-foto {
+  display: grid; gap: var(--espaco-2); align-content: start; padding: var(--espaco-2); min-width: 0;
+  background: var(--cor-cartao); border-radius: var(--raio-cartao); box-shadow: var(--sombra-cartao);
+}
+.cms-foto img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: var(--raio-pequeno); background: var(--cor-superficie); height: auto; }
+.cms-foto__texto { display: grid; gap: 2px; font-size: 0.875rem; overflow-wrap: anywhere; }
+.cms-gaveta-fotos .cms-fotos__grade { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); }
+
+/* ---------- edição da página ---------- */
+.cms-ed { display: flex; flex-direction: column; gap: var(--espaco-4); min-width: 0; min-height: calc(100dvh - 9rem); }
+.cms-ed > * { min-width: 0; margin: 0; }
+.cms-ed__topo { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--espaco-3); }
+.cms-ed__topo h1 { margin: 0; font-size: 1.375rem; }
+.cms-ed__topo .hor-tela__intro { margin: var(--espaco-1) 0 0; }
+.cms-voltar { display: inline-flex; align-items: center; min-height: var(--alvo-controle); color: var(--cor-primaria); font-weight: var(--peso-forte); }
+.cms-ed__grade { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem); gap: var(--espaco-4); align-items: start; }
+.cms-ed__principal { display: grid; gap: var(--espaco-4); min-width: 0; }
+.cms-secao {
+  display: grid; gap: var(--espaco-3); min-width: 0; padding: var(--espaco-4) calc(var(--espaco-4) + 4px);
+  background: var(--cor-cartao); border-radius: var(--raio-cartao); box-shadow: var(--sombra-cartao);
+  scroll-margin-top: calc(var(--altura-topo, 4rem) + var(--espaco-3));
+}
+.cms-secao > * { margin: 0; }
+.cms-secao__topo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); padding-bottom: var(--espaco-2); border-bottom: 1px solid var(--cor-linha); }
+.casca .cms-secao__topo h2 { margin: 0; font-size: 1.0625rem; }
+.cms-campos { display: grid; gap: var(--espaco-3); min-width: 0; }
+.cms-campos > *, .cms-campos .erp-campo { margin: 0; }
+.cms-grupo { display: grid; gap: var(--espaco-3); min-width: 0; margin: 0; padding: var(--espaco-3) 0 0; border: 0; border-top: 1px solid var(--cor-linha); }
+.cms-grupo > legend { padding: 0 var(--espaco-2) 0 0; font-weight: var(--peso-forte); font-size: 0.9375rem; }
+.cms-itens { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.cms-item { display: grid; gap: var(--espaco-2); padding: var(--espaco-3) 0; border-top: 1px solid var(--cor-linha); min-width: 0; }
+.cms-item:first-child { border-top: 0; padding-top: 0; }
+.cms-item--linha { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.cms-item__topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2); }
+.cms-item__nome { font-weight: var(--peso-forte); font-size: 0.875rem; color: var(--cor-texto-suave); }
+.cms-item__botoes { display: inline-flex; gap: var(--espaco-1); }
+.cms-botao-icone {
+  display: inline-grid; place-items: center; width: var(--alvo-controle); height: var(--alvo-controle);
+  border: 1px solid var(--cor-borda-suave); border-radius: var(--raio); background: transparent; color: var(--cor-texto); cursor: pointer;
+}
+.cms-botao-icone:hover:not(:disabled) { background: var(--cor-superficie); }
+.cms-botao-icone:disabled { opacity: 0.4; cursor: not-allowed; }
+.cms-botao-icone svg { width: 18px; height: 18px; }
+.cms-campo-foto { display: grid; gap: var(--espaco-2); }
+.cms-campo-foto__linha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-3); }
+.cms-campo-foto img { width: 5.5rem; height: 6.875rem; object-fit: cover; border-radius: var(--raio-pequeno); background: var(--cor-superficie); }
+.cms-campo-foto__vazia { color: var(--cor-texto-suave); font-size: 0.875rem; }
+.cms-blocos { display: grid; gap: var(--espaco-3); }
+.cms-blocos > * { margin: 0; }
+.cms-blocos__novo { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--espaco-2) var(--espaco-3); padding-top: var(--espaco-3); border-top: 1px solid var(--cor-linha); }
+.cms-blocos__novo .erp-campo { flex: 1 1 14rem; margin: 0; }
+
+/* Resumo à direita, fixo ao rolar */
+.cms-ed__resumo {
+  position: sticky; top: calc(var(--altura-topo, 4rem) + var(--espaco-3)); display: grid; gap: var(--espaco-3); min-width: 0;
+  padding: var(--espaco-4) calc(var(--espaco-4) + 4px); background: var(--cor-cartao); border-radius: var(--raio-cartao); box-shadow: var(--sombra-cartao);
+}
+.cms-ed__resumo > * { margin: 0; }
+.casca .cms-ed__resumo h2 { margin: 0; padding-bottom: var(--espaco-2); border-bottom: 1px solid var(--cor-linha); font-size: 1.0625rem; }
+.cms-ed__acoes { display: grid; gap: var(--espaco-2); }
+.casca .cms-ed__acoes .erp-botao { width: 100%; justify-content: center; }
+
+/* Rodapé fixo: a nota da versão e Salvar rascunho */
+.cms-ed__rodape {
+  position: sticky; bottom: 0; z-index: 5; margin-top: auto !important; display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--espaco-2) var(--espaco-4);
+  margin: 0 calc(-1 * (var(--espaco-5) + 4px)); padding: var(--espaco-3) calc(var(--espaco-5) + 4px);
+  background: var(--cor-fundo); border-top: 1px solid var(--cor-linha);
+}
+.cms-ed__rodape .erp-campo { flex: 1 1 18rem; margin: 0; }
+.casca .cms-ed__rodape .erp-botao { min-width: 10rem; }
+
+/* Histórico (na gaveta) */
+.cms-historico { display: grid; gap: var(--espaco-3); }
+.cms-historico > * { margin: 0; }
+.cms-historico__lista { list-style: none; margin: 0; padding: 0; display: grid; }
+.cms-historico__item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espaco-2) var(--espaco-3); padding: var(--espaco-3) 0; border-top: 1px solid var(--cor-linha); }
+.cms-historico__item:first-child { border-top: 0; }
+.cms-historico__texto { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; font-size: 0.9375rem; }
+.cms-historico__botoes { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.cms-historico__devolver { display: grid; gap: var(--espaco-2); width: 100%; }
+
+@media (max-width: 900px) {
+  .cms-ed__grade { grid-template-columns: minmax(0, 1fr); }
+  .cms-ed__resumo { position: static; }
+}
+@media (max-width: 40rem) {
+  .cms-secao { padding: var(--espaco-3); }
+  .cms-item--linha { grid-template-columns: minmax(0, 1fr); }
+  /* Editando, a barra de baixo da casca dá lugar ao rodapé com Salvar rascunho (como na ficha técnica). */
+  body:has(.cms-ed) .barra { display: none; }
+  .casca:has(.cms-ed) .casca__conteudo { padding-bottom: calc(200px + env(safe-area-inset-bottom)); }
+  .cms-ed__rodape {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; margin: 0;
+    padding: var(--espaco-2) var(--espaco-4) calc(var(--espaco-2) + env(safe-area-inset-bottom));
+    background: var(--cor-cartao); box-shadow: 0 -8px 24px -12px color-mix(in srgb, var(--cor-texto) 30%, transparent);
+  }
+  .casca .cms-ed__rodape .erp-botao { width: 100%; min-height: var(--alvo-toque); }
+}

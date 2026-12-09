@@ -1,0 +1,153 @@
+/**
+ * Leitura do painel do site (E25.4, decisão 0052, migração 0069). O site lê, com o papel `erp_site`, só o que está
+ * publicado e no ar (visões vitrine_site_pagina e vitrine_site_foto): nunca rascunho, versão agendada, autor ou nota.
+ * O rascunho só chega pela prévia (funções que exigem o link secreto).
+ *
+ * Atualização: como a vitrine, a leitura fica na memória por até VITRINE_CACHE_SEGUNDOS (padrão 30 s): a mudança
+ * publicada (ou o agendamento que entrou) aparece em até 1 minuto. Banco fora: a última leitura boa; sem nenhuma, nula
+ * (as páginas mostram o aviso de "fora do ar" e o rodapé usa os Dados da casa do conteúdo inicial).
+ * O site confere de novo cada página com o modelo: página que não passa é deixada de fora (e vira uma linha no
+ * registro), nunca desenhada pela metade.
+ */
+import { arrumarConteudo, type ConteudoQualquer, type Modelo, NOMES_DOS_MODELOS } from "@erp/dominio/site-cms";
+import { conferirPapel, pools } from "./vitrine";
+
+export type PaginaLida = { chave: string; modelo: Modelo; endereco: string | null; versao: number; conteudo: ConteudoQualquer };
+export type FotoLida = { codigo: string; arquivo: string | null; largura: number; altura: number };
+export type ConteudoLido = { paginas: Map<string, PaginaLida>; fotos: Map<string, FotoLida>; temProvisorio: boolean; lidaEm: number };
+
+const segundos = () => Math.max(0, Number(process.env.VITRINE_CACHE_SEGUNDOS ?? 30) || 0);
+/** Teto da memória das fotos do painel (bytes). Passou: sai a usada há mais tempo. */
+const TETO_DAS_FOTOS = 24 * 1024 * 1024;
+
+const g = globalThis as unknown as {
+  __conteudoDoSite?: { ultima: ConteudoLido | null; lendo: Promise<ConteudoLido | null> | null; erroEm: number; fotos: Map<string, Buffer>; bytes: number };
+};
+const estado = (g.__conteudoDoSite ??= { ultima: null, lendo: null, erroEm: 0, fotos: new Map(), bytes: 0 });
+
+function registrar(mensagem: string, erro?: unknown) {
+  if (Date.now() - estado.erroEm < 60_000) return;
+  estado.erroEm = Date.now();
+  console.error(JSON.stringify({ processo: "site", nivel: "erro", mensagem, ...(erro ? { erro: erro instanceof Error ? erro.message : String(erro) } : {}) }));
+}
+
+const ehModelo = (m: string): m is Modelo => (NOMES_DOS_MODELOS as string[]).includes(m);
+
+/** Confere a página com o modelo (o banco já conferiu na gravação; aqui é a segunda trava). */
+function conferida(x: { chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown }): PaginaLida | null {
+  if (!ehModelo(x.modelo)) return null;
+  const r = arrumarConteudo(x.modelo, x.conteudo);
+  if (!r.ok) {
+    registrar(`página ${x.chave} do painel não passou na conferência do site; fica de fora`);
+    return null;
+  }
+  return { chave: x.chave, modelo: x.modelo, endereco: x.endereco, versao: x.versao, conteudo: r.conteudo };
+}
+
+async function ler(): Promise<ConteudoLido> {
+  const p = pools();
+  if (!p) throw new Error("site sem banco (DATABASE_URL_SITE)");
+  const c = await p.dados.connect();
+  try {
+    await conferirPapel(c);
+    await c.query("BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ");
+    const paginas = await c.query<{ chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown; tem_provisorio: boolean }>(
+      "SELECT chave, modelo, endereco, versao, conteudo, tem_provisorio FROM vitrine_site_pagina",
+    );
+    const fotos = await c.query<FotoLida>("SELECT codigo, arquivo, largura, altura FROM vitrine_site_foto");
+    await c.query("COMMIT");
+    const mapa = new Map<string, PaginaLida>();
+    for (const x of paginas.rows) {
+      const pg = conferida(x);
+      if (pg) mapa.set(pg.chave, pg);
+    }
+    return {
+      paginas: mapa,
+      fotos: new Map(fotos.rows.map((f) => [f.codigo, f])),
+      temProvisorio: paginas.rows.some((x) => x.tem_provisorio),
+      lidaEm: Date.now(),
+    };
+  } catch (e) {
+    await c.query("ROLLBACK").catch(() => undefined);
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+/** O conteúdo publicado agora (até VITRINE_CACHE_SEGUNDOS de idade). Banco fora: a última leitura boa; nunca lida: nula. */
+export async function lerConteudoDoSite(): Promise<ConteudoLido | null> {
+  if (estado.ultima && Date.now() - estado.ultima.lidaEm < segundos() * 1000) return estado.ultima;
+  if (!pools()) return estado.ultima;
+  estado.lendo ??= ler()
+    .then((v) => (estado.ultima = v))
+    .catch((e: unknown) => {
+      registrar("painel do site fora do ar; usando a última versão", e);
+      return estado.ultima;
+    })
+    .finally(() => (estado.lendo = null));
+  return estado.lendo;
+}
+
+/** Os bytes de uma foto enviada ao painel e usada numa página no ar (nula: não está no ar). Banco fora: lança erro. */
+export async function lerFotoDoSite(codigo: string): Promise<Buffer | null> {
+  const guardada = estado.fotos.get(codigo);
+  if (guardada) {
+    estado.fotos.delete(codigo);
+    estado.fotos.set(codigo, guardada);
+    return guardada;
+  }
+  const p = pools();
+  if (!p) throw new Error("site sem banco (DATABASE_URL_SITE)");
+  await conferirPapel(p.fotos);
+  const r = await p.fotos.query<{ conteudo: Buffer | null }>("SELECT conteudo FROM vitrine_site_foto WHERE codigo = $1", [codigo]);
+  const conteudo = r.rows[0]?.conteudo ?? null;
+  if (conteudo && conteudo.length <= TETO_DAS_FOTOS) {
+    const antes = estado.fotos.get(codigo);
+    if (antes) estado.bytes -= antes.length;
+    estado.fotos.set(codigo, conteudo);
+    estado.bytes += conteudo.length;
+    for (const [k, x] of estado.fotos) {
+      if (estado.bytes <= TETO_DAS_FOTOS) break;
+      estado.fotos.delete(k);
+      estado.bytes -= x.length;
+    }
+  }
+  return conteudo;
+}
+
+/** O link da prévia: 43 letras de base64url (outro formato nem vai ao banco). */
+export const REGRA_DO_LINK_DA_PREVIA = /^[A-Za-z0-9_-]{43}$/;
+
+/**
+ * O rascunho de uma prévia (sem memória: a prévia é sempre a do banco). Nula: link errado, vencido ou versão que não
+ * passa na conferência. Banco fora: lança erro.
+ */
+export async function lerPrevia(token: string): Promise<{ pagina: PaginaLida; fotos: Map<string, FotoLida> } | null> {
+  if (!REGRA_DO_LINK_DA_PREVIA.test(token)) return null;
+  const p = pools();
+  if (!p) throw new Error("site sem banco (DATABASE_URL_SITE)");
+  const c = await p.dados.connect();
+  try {
+    await conferirPapel(c);
+    const r = await c.query<{ chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown }>("SELECT * FROM site_ler_previa($1)", [token]);
+    const x = r.rows[0];
+    if (!x) return null;
+    const pagina = conferida(x);
+    if (!pagina) return null;
+    const fotos = await c.query<FotoLida>("SELECT * FROM site_fotos_da_previa($1)", [token]);
+    return { pagina, fotos: new Map(fotos.rows.map((f) => [f.codigo, f])) };
+  } finally {
+    c.release();
+  }
+}
+
+/** Os bytes de uma foto da versão da prévia (nula: link inválido ou foto que não é dessa versão). */
+export async function lerFotoDaPrevia(token: string, codigo: string): Promise<Buffer | null> {
+  if (!REGRA_DO_LINK_DA_PREVIA.test(token)) return null;
+  const p = pools();
+  if (!p) throw new Error("site sem banco (DATABASE_URL_SITE)");
+  await conferirPapel(p.fotos);
+  const r = await p.fotos.query<{ conteudo: Buffer | null }>("SELECT site_foto_da_previa($1, $2) AS conteudo", [token, codigo]);
+  return r.rows[0]?.conteudo ?? null;
+}

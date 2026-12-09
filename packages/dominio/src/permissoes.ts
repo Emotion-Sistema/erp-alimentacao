@@ -101,6 +101,11 @@ export const ACOES = [
   // Site (E25.2, decisão 0040 item 4): ligar ou desligar o preço em cada página do site.
   // Gerência para cima: sócios, administrador e gerente (decisão 0041).
   "site.precos",
+  // Painel do site, o CMS base (E25.4, decisão 0052; confirmado pelo responsável em 18/11/2026, RC-07 §4.2): quem edita
+  // (sócios, administrador e o gerente, que era o "gerente geral" de 18/11) grava rascunho, vê a prévia e pede a
+  // publicação; quem publica (sócios e administrador) publica, agenda, tira do ar e tira o selo de provisório.
+  "site.editar",
+  "site.publicar",
   // Para empresas (E25.3, RC-07 §3.3): ver os pedidos de orçamento que chegam pelo site e trocar a situação.
   // HIPÓTESE do RC-07 (a confirmar): sócios, administrador e gerente (decisão 0041).
   "empresas.ver",
@@ -173,7 +178,8 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   // Gerente que não é sócio: tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
   // É o que o gerente geral tinha até a decisão 0041.
   // Decisão 0048 (hipótese): nem a configuração fiscal da loja nem o cadastro fiscal dos produtos.
-  gerente: sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar"),
+  // Decisão 0052 (RC-07 §4.2, 18/11/2026): edita o site, mas não publica.
+  gerente: sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar"),
   financeiro: ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "caixa.fechamentos_ver", "contabil.ver", "custos.ver", "compras.materiais", "cadastros.ver", "funcionarios.consumo", "fiscal.ver"],
   supervisor: [
     "usuarios.ver",

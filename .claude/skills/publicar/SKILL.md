@@ -15,8 +15,9 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
 ## Se a mensagem começa com "Publique tudo"
 1. **Conferir:** CI verde na `main`; nenhuma migração destrutiva; backup recente do banco
    de produção; itens 👉 que travam a publicação resolvidos. Se algo falhar, pare e explique.
-   **Site (decisão 0040):** `pnpm --filter @erp/site build && pnpm --filter @erp/site conferir:producao` tem que passar
-   (nenhum endereço, telefone ou texto de exemplo no ar). Se falhar, não publique o site: peça ao responsável os dados reais.
+   **Site (decisões 0040 e 0052):** `DATABASE_URL_SITE=<banco de produção, papel erp_site> pnpm --filter @erp/site conferir:producao`
+   tem que passar (nenhum endereço, telefone ou texto de exemplo no ar, e nenhuma página do painel do site no ar com o selo
+   "provisório"). Se falhar, não publique o site: peça ao responsável os dados reais ou que um sócio confirme os textos no painel.
    **Pix e nota fiscal (decisões 0043 e 0048):** `bash infra/conferir-sem-simulador.sh` tem que passar no repositório, e a implantação confere
    no SERVIDOR o arquivo de segredos (que não está no Git): `bash infra/conferir-sem-simulador.sh --exigir
    /opt/erp/segredos/erp.env` (ele precisa declarar `ERP_AMBIENTE=producao`; com isso o código recusa o simulador

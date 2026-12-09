@@ -73,7 +73,17 @@ afterAll(async () => {
   const nome = admin.pathname.slice(1);
   admin.pathname = "/postgres";
   const db = criarBanco(admin.href, 1);
-  await sql.raw(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`).execute(db);
+  // Onde o usuário dos testes não é superusuário (sessão na nuvem), o FORCE não derruba o autovacuum que às vezes acabou
+  // de começar no banco novo ("permission denied to terminate process"): espera ele terminar e tenta de novo.
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      await sql.raw(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`).execute(db);
+      break;
+    } catch (e) {
+      if (tentativa >= 10 || !/permission denied to terminate process/.test(String(e))) throw e;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
   await db.destroy();
 });
 
