@@ -63,7 +63,10 @@ Fatos:
    Buraco no registro: para dizer se o backup falhou (e para o proteger), conta só a partir do **último backup completo**.
    Buraco antes dele (ex.: o tempo entre a restauração e o proteger, com o envio desligado; segunda revisão) vira um
    aviso separado de atenção, "Janela do backup" ("não dá para voltar a um minuto entre X e Y"), uma vez por buraco,
-   sem bloquear nada. O aviso diz os horários da loja em que a janela começa (chegada ao destino do último pedaço antes
+   sem bloquear nada. O batimento do worker que vem no backup é do servidor ORIGINAL: a restauração o apaga logo depois
+   da recuperação, antes de ligar qualquer coisa, e a saúde e o vigia dizem "sem sinal" até o worker deste servidor
+   bater (achado no CI do PR 291: restaurando em 15 s, o batimento herdado tinha menos de 2 min e a saúde dizia "worker
+   ok" sem worker). O aviso diz os horários da loja em que a janela começa (chegada ao destino do último pedaço antes
    do buraco) e termina (fim do backup completo seguinte); a chave é só o buraco, então o mesmo buraco não volta a ser
    avisado a cada completo novo. O `--ligar` e o manual dizem: não lance pedidos antes do `erp backup proteger`; a
    cozinha não recebe pedidos até lá.
