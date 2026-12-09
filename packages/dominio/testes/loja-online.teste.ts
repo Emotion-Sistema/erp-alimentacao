@@ -183,6 +183,7 @@ describe("preço e taxa calculados no servidor (critério da E26)", () => {
       ],
     });
     expect(r.itens.map((i) => i.problema)).toEqual([null, expect.stringMatching(/escolha o tamanho/), expect.stringMatching(/adicional não disponível/), "Este produto não está mais no cardápio."]);
+    expect(r.itens[3]!.nome).toBe("Produto fora do cardápio");
     expect(r.subtotalCentavos).toBe(2400);
     expect(r.pronto).toBe(false);
     expect(r.impedimentos).toContain("Tire do carrinho o que não está disponível (ou troque a escolha).");
@@ -197,7 +198,7 @@ describe("preço e taxa calculados no servidor (critério da E26)", () => {
 });
 
 describe("disponibilidade, área, horário e limite", () => {
-  it("item esgotado (sem estoque) e item com 'acabou' não entram; a quantidade acima do que dá para vender também não", async () => {
+  it("item esgotado (sem estoque) e item com 'acabou' não entram", async () => {
     const carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
     const comFicha = await salvarProduto(db, gerente, { nome: nome("Bife"), categoriaId: cat, precoCentavos: 3000, tipoProducaoId: chapa, tempoPreparoMin: 12 });
     await salvarFicha(db, gerente, { tipo: "produto", produtoId: comFicha.id, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "100" }] } });
@@ -208,17 +209,45 @@ describe("disponibilidade, área, horário e limite", () => {
     const item = (await cardapioOnline(db)).itens.find((i) => i.id === comFicha.id)!;
     expect(item.situacao).toBe("esgotado");
     expect(Object.keys(item).sort()).toEqual(["categoria", "escolhas", "id", "nome", "precoCentavos", "situacao", "voltaAs"]);
-
     await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "300", local: "em_uso", valorCentavos: 1000 }] });
     expect((await revisar({ itens: [{ produtoId: comFicha.id, quantidade: 3 }] })).itens[0]!.problema).toBeNull();
-    // Duas linhas do mesmo produto somam: 2 + 2 = 4 > 3 porções.
-    const r2 = await revisar({ itens: [{ produtoId: comFicha.id, quantidade: 2 }, { produtoId: comFicha.id, quantidade: 2 }] });
-    expect(r2.itens.map((i) => i.problema)).toEqual(["Não temos essa quantidade agora. Diminua a quantidade.", "Não temos essa quantidade agora. Diminua a quantidade."]);
-    expect(JSON.stringify(r2)).not.toMatch(/\b3 porç/);
-
     // "Acabou" da produção tira de todos os canais na hora.
     await marcarAcabou(db, cozinheira, { produtoId: comFicha.id });
     expect((await revisar({ itens: [{ produtoId: comFicha.id, quantidade: 1 }] })).itens[0]!.problema).toBe("Acabou por hoje.");
+  });
+
+  it("a revisão não conta o estoque: 1 a mais e 100 a mais respondem igual (H9; o número de porções não vaza)", async () => {
+    const queijo = (await salvarIngrediente(db, gerente, { nome: nome("Queijo"), unidadeBase: "g", area: "cozinha" })).id;
+    const p = await salvarProduto(db, gerente, { nome: nome("Queijo quente"), categoriaId: cat, precoCentavos: 1000, tipoProducaoId: chapa, tempoPreparoMin: 5 });
+    await salvarFicha(db, gerente, { tipo: "produto", produtoId: p.id, receita: { rende: "1", itens: [{ ingredienteId: queijo, quantidade: "100" }] } });
+    // 3 porções à venda.
+    await registrarEntrada(db, gerente, { itens: [{ ingredienteId: queijo, quantidade: "300", local: "em_uso", valorCentavos: 1000 }] });
+    const linhas = (total: number) => Array.from({ length: Math.ceil(total / 20) }, (_, k) => ({ produtoId: p.id, quantidade: Math.min(20, total - k * 20) }));
+    const forma = (r: RevisaoDoPedidoOnline) => ({ problemas: [...new Set(r.itens.map((i) => i.problema))], impedimentos: r.impedimentos, pronto: r.pronto });
+    const certo = forma(await revisar({ itens: linhas(3) }));
+    const umAMais = forma(await revisar({ itens: linhas(4) }));
+    const cemAMais = forma(await revisar({ itens: linhas(103) }));
+    expect(umAMais).toEqual(certo);
+    expect(cemAMais).toEqual(certo);
+    expect(certo).toEqual({ problemas: [null], impedimentos: [], pronto: true });
+  });
+
+  it("produto desativado, de categoria desativada ou inexistente: a mesma frase, sem o nome; varrer ids não mostra o cadastro", async () => {
+    const escondida = (await salvarCategoria(db, gerente, { nome: nome("Escondida") })).id;
+    const daEscondida = await salvarProduto(db, gerente, { nome: nome("Interno da categoria"), categoriaId: escondida, precoCentavos: 1234, tipoProducaoId: chapa, tempoPreparoMin: 5 });
+    await sql`UPDATE categoria SET ativo = false WHERE id = ${escondida}`.execute(db);
+    const desativado = await salvarProduto(db, gerente, { nome: nome("Segredo desativado"), categoriaId: cat, precoCentavos: 999, tipoProducaoId: chapa, tempoPreparoMin: 5 });
+    await sql`UPDATE produto SET ativo = false WHERE id = ${desativado.id}`.execute(db);
+    const r = await revisar({ itens: [{ produtoId: daEscondida.id, quantidade: 1 }, { produtoId: desativado.id, quantidade: 1 }, { produtoId: 2_000_000_000, quantidade: 1 }] });
+    for (const i of r.itens) expect(i).toMatchObject({ nome: "Produto fora do cardápio", problema: "Este produto não está mais no cardápio.", unitarioCentavos: null, totalCentavos: 0, detalhe: [] });
+    expect(JSON.stringify(r)).not.toMatch(/Interno da categoria|Segredo desativado/);
+    // Varredura: só voltam nomes de produtos que estão no cardápio online.
+    const noCardapio = new Set((await cardapioOnline(db)).itens.map((i) => i.nome));
+    const maior = (await sql<{ m: number }>`SELECT max(id)::int AS m FROM produto`.execute(db)).rows[0]!.m;
+    for (let de = 1; de <= maior; de += 30) {
+      const v = await revisar({ itens: Array.from({ length: Math.min(30, maior - de + 1) }, (_, k) => ({ produtoId: de + k, quantidade: 1 })) });
+      for (const i of v.itens) if (i.nome !== "Produto fora do cardápio") expect(noCardapio.has(i.nome), i.nome).toBe(true);
+    }
   });
 
   it("endereço fora da área: bairro desativado, de mentira ou sem bairro; sem rua e número", async () => {

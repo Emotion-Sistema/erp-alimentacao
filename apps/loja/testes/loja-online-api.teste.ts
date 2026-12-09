@@ -139,6 +139,42 @@ describe("API pública da loja online", () => {
     }
   });
 
+  it("IPv6 conta pela faixa /64: trocar o fim do endereço não escapa do limite", async () => {
+    const antes = process.env.CONFIAR_PROXY;
+    process.env.CONFIAR_PROXY = "1";
+    const original = api.LIMITES.cardapio.ip;
+    try {
+      api.LIMITES.cardapio.ip = 2;
+      const faixa = `2001:db8:${Math.floor(Math.random() * 60000).toString(16)}:26`;
+      const s: number[] = [];
+      for (const fim of ["::1", ":ffff::9", "::abcd"]) s.push((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: `${faixa}${fim}` })).status);
+      expect(s).toEqual([200, 200, 429]);
+      // Outra faixa /64 continua entrando.
+      expect((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: `${faixa.slice(0, -2)}27::1` })).status).toBe(200);
+    } finally {
+      api.LIMITES.cardapio.ip = original;
+      if (antes === undefined) delete process.env.CONFIAR_PROXY;
+      else process.env.CONFIAR_PROXY = antes;
+    }
+  });
+
+  it("pagar sem o cabeçalho Origin é recusado (403); revisar sem Origin continua respondendo", async () => {
+    expect((await chamar(api.pedir, "/api/loja/pedir", { corpo: pedido(), origem: null })).status).toBe(403);
+    expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: pedido(), origem: null })).status).toBe(200);
+  });
+
+  it("o mesmo carrinho com outra chave: a mesma conta, devolvida com a chave de quem pediu", async () => {
+    const corpo = (chave: string) => JSON.stringify({ chave, receber: "retirada", itens: [{ produtoId, quantidade: 3 }] });
+    const a = await (await chamar(api.revisar, "/api/loja/revisar", { corpo: corpo("cache-a-12345678") })).json();
+    const b = await (await chamar(api.revisar, "/api/loja/revisar", { corpo: corpo("cache-b-12345678") })).json();
+    expect(a.chave).toBe("cache-a-12345678");
+    expect(b.chave).toBe("cache-b-12345678");
+    expect({ ...b, chave: null }).toEqual({ ...a, chave: null });
+    expect(b.totalCentavos).toBe(8400);
+    // Chave inválida nunca vem da memória: o formato é conferido de novo.
+    expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: corpo("x") })).status).toBe(400);
+  });
+
   it("erro inesperado: 500 com mensagem simples, sem o detalhe técnico", async () => {
     api.usarBanco(() => {
       throw new Error("senha do banco: segredo-interno");

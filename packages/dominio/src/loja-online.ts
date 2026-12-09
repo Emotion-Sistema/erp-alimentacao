@@ -282,6 +282,9 @@ const esquemaRevisar = z
   )
   .strict();
 
+/** Produto que não está no cardápio online (desativado, de categoria desativada ou que não existe): uma frase só. */
+export const FORA_DO_CARDAPIO = "Este produto não está mais no cardápio.";
+
 /** Mensagem curta do que impede um produto (sem número de estoque). */
 function problemaDaSituacao(s: SituacaoDoProduto, voltaAs: string | null): string {
   if (s === "fora_do_horario") return voltaAs ? `Fora do horário agora. Volta às ${voltaAs}.` : "Fora do horário agora.";
@@ -315,9 +318,21 @@ export async function revisarPedidoOnline(db: Banco, dados: unknown): Promise<Re
     else if (bairro) endereco = { bairroId: bairro.id, ...d.endereco };
   }
 
-  // Itens: preço do canal delivery e disponibilidade (com a margem de segurança), um por um.
+  // Só o que está no cardápio online (produto ativo de categoria ativa) é conferido e tem nome na resposta. O resto
+  // volta com uma mensagem única, sem nome: o cliente não descobre o cadastro (produto desativado, categoria escondida)
+  // passando ids.
+  const ids = [...new Set(d.itens.map((i) => i.produtoId))];
+  const noCardapio = new Map(
+    (
+      await sql<{ id: number; nome: string }>`
+        SELECT p.id, p.nome FROM produto p JOIN categoria c ON c.id = p.categoria_id
+        WHERE p.id = ANY(${ids}::int[]) AND p.ativo AND c.ativo`.execute(db)
+    ).rows.map((x) => [x.id, x.nome]),
+  );
+  // Itens: preço do canal delivery e situação de venda (com a margem de segurança), um por um.
   const precos = await Promise.all(
     d.itens.map(async (i) => {
+      if (!noCardapio.has(i.produtoId)) return { ok: false as const, motivo: FORA_DO_CARDAPIO };
       try {
         return { ok: true as const, preco: await calcularPrecoDoItem(db, i.produtoId, "delivery", (i.escolha ?? {}) as EscolhaDoItem) };
       } catch (e) {
@@ -326,33 +341,22 @@ export async function revisarPedidoOnline(db: Banco, dados: unknown): Promise<Re
       }
     }),
   );
-  const ids = [...new Set(d.itens.map((i) => i.produtoId))];
   const partes = [...new Set(precos.flatMap((p) => (p.ok ? p.preco.combo.map((c) => c.produtoId) : [])))];
-  const [nomes, disp] = await Promise.all([
-    sql<{ id: number; nome: string }>`SELECT id, nome FROM produto WHERE id = ANY(${ids}::int[])`.execute(db).then((r) => new Map(r.rows.map((x) => [x.id, x.nome]))),
-    calcularDisponibilidade(db, { unidadeId: u.id, canal: "delivery", produtoIds: [...new Set([...ids, ...partes])] }),
-  ]);
+  const disp = await calcularDisponibilidade(db, { unidadeId: u.id, canal: "delivery", produtoIds: [...new Set([...noCardapio.keys(), ...partes])] });
   const voltaAs = (produtoId: number) => {
     const a = disp.get(produtoId)?.horario?.abreAs;
     return a ? horaLocal(new Date(a), u.fuso) : null;
   };
 
-  // Quanto do carrinho pede de cada produto (o combo pede as partes): não passar das porções que dá para vender.
-  const pedido = new Map<number, number>();
-  d.itens.forEach((i, n) => {
-    const p = precos[n]!;
-    if (!p.ok) return;
-    for (const id of p.preco.combo.length ? p.preco.combo.map((c) => c.produtoId) : [i.produtoId]) pedido.set(id, (pedido.get(id) ?? 0) + i.quantidade);
-  });
-  const passou = new Set([...pedido].filter(([id, q]) => {
-    const porcoes = disp.get(id)?.porcoes;
-    return porcoes !== null && porcoes !== undefined && q > porcoes;
-  }).map(([id]) => id));
+  // A QUANTIDADE não é conferida contra o estoque aqui (H9, revisão da E26): só se o produto está à venda agora (pelo
+  // menos uma porção, como no cardápio) e o teto de cada linha. Conferir a quantidade exata deixaria o cliente descobrir
+  // o número de porções em poucas chamadas. A conferência exata é da transação do pedido (E27), com uma mensagem sem
+  // número.
 
   const itens: ItemRevisado[] = d.itens.map((i, indice) => {
     const p = precos[indice]!;
-    const base = { indice, produtoId: i.produtoId, nome: nomes.get(i.produtoId) ?? "Produto", quantidade: i.quantidade, observacao: i.observacao ?? null };
-    if (!p.ok) return { ...base, detalhe: [], unitarioCentavos: null, totalCentavos: 0, problema: nomes.has(i.produtoId) ? p.motivo : "Este produto não está mais no cardápio." };
+    const base = { indice, produtoId: i.produtoId, nome: noCardapio.get(i.produtoId) ?? "Produto fora do cardápio", quantidade: i.quantidade, observacao: i.observacao ?? null };
+    if (!p.ok) return { ...base, detalhe: [], unitarioCentavos: null, totalCentavos: 0, problema: p.motivo };
     const dd = disp.get(i.produtoId);
     let problema: string | null = null;
     if (dd && !vendavel(dd.situacao)) problema = problemaDaSituacao(dd.situacao, voltaAs(i.produtoId));
@@ -365,7 +369,6 @@ export async function revisarPedidoOnline(db: Banco, dados: unknown): Promise<Re
         return !x || !vendavel(x.situacao) || (c.tamanhoId !== null && x.tamanhosEsgotados.includes(c.tamanhoId));
       });
       if (parte) problema = `${parte.parte}: ${parte.produto} acabou. Escolha outra opção.`;
-      else if ([i.produtoId, ...p.preco.combo.map((c) => c.produtoId)].some((x) => passou.has(x))) problema = "Não temos essa quantidade agora. Diminua a quantidade.";
     }
     return {
       ...base,

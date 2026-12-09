@@ -67,4 +67,6 @@ CREATE TRIGGER loja_online_bairro_versao_sem_truncate BEFORE TRUNCATE ON loja_on
   FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- Limite de pedidos por faixa: conta os pedidos do delivery desde o começo da faixa de agora.
+-- Sem CONCURRENTLY: cada migração roda numa transação (migrar.ts) e o PostgreSQL não aceita CONCURRENTLY nela. As
+-- gravações em pedido esperam a criação; a tabela é pequena hoje (decisão 0051 item 6).
 CREATE INDEX pedido_delivery_aberto_em ON pedido (unidade_id, aberto_em) WHERE canal = 'delivery';

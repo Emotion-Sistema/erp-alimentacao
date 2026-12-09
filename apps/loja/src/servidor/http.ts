@@ -29,16 +29,37 @@ export function respostaDeErro(e: unknown, mensagemInterna = "Algo deu errado. T
   return json({ erro: "interno", mensagem: mensagemInterna }, 500);
 }
 
+/**
+ * O endereço de quem pediu, para o limite de requisições. Só atrás do nosso proxy (que sobrescreve o cabeçalho) o IP
+ * do cliente é confiável. IPv6 conta pela faixa /64: uma pessoa recebe a faixa inteira e trocaria de endereço a cada
+ * pedido (a mesma conta do site, apps/site/app/_partes/limite.ts).
+ */
 export function ipDe(req: Request): string | null {
-  // Só atrás do nosso proxy (que sobrescreve o cabeçalho) o IP do cliente é confiável.
   if (process.env.CONFIAR_PROXY !== "1") return null;
-  return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
+  return ip && ip.includes(":") ? blocoV6(ip) : ip;
 }
 
-/** POST de outra origem (outro site tentando usar o navegador do cliente) é recusado. */
-export function conferirOrigem(req: Request) {
+/** Os 4 primeiros grupos (/64) de um IPv6, já expandindo o "::". */
+export function blocoV6(ip: string): string {
+  const [esq = "", dir] = ip.toLowerCase().split("::");
+  const a = esq ? esq.split(":") : [];
+  const b = dir !== undefined && dir !== "" ? dir.split(":") : [];
+  const meio = dir !== undefined ? Array(Math.max(0, 8 - a.length - b.length)).fill("0") : [];
+  return [...a, ...meio, ...b].slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
+
+/**
+ * POST de outra origem (outro site tentando usar o navegador do cliente) é recusado. `exigir`: sem o cabeçalho Origin
+ * também é recusado (o "pagar" da loja online, que na E27 cria pedido e cobrança; todo navegador atual manda o Origin
+ * num POST feito pela página).
+ */
+export function conferirOrigem(req: Request, { exigir = false }: { exigir?: boolean } = {}) {
   const origem = req.headers.get("origin");
-  if (!origem) return;
+  if (!origem) {
+    if (exigir) throw new ErroDeRegra("sem_permissao", "Requisição sem origem recusada.");
+    return;
+  }
   const host = URL.canParse(origem) ? new URL(origem).host : null;
   const pedido = req.headers.get("host") || new URL(req.url).host;
   if (!host || host.toLowerCase() !== pedido.toLowerCase()) throw new ErroDeRegra("sem_permissao", "Requisição de outra origem recusada.");
