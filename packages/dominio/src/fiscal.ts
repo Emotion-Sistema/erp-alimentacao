@@ -1,0 +1,943 @@
+/**
+ * Núcleo fiscal com emissor simulado (E20 parte 1; RC-06; RC-13 §2 "Pago: emite o documento fiscal"; decisão 0048).
+ *
+ * O caminho de uma nota:
+ * 1. **Pago** (a conta quitada, pelo caixa ou pelo Pix do banco): o gatilho do banco põe `fiscal.emissao_pedida` na
+ *    outbox, na MESMA transação do Pago, se a emissão estiver ligada na loja (migração 0065). Um evento por Pago.
+ * 2. **Worker, `tratarPedidosDeNota`**: lê o evento e cria o documento fiscal (situação "pendente") com a venda como
+ *    estava no Pago. Um pedido nunca tem duas notas vivas: a trava do pedido, a conferência da nota que já existe e,
+ *    no banco, (pedido, sequência) única e a 2ª só depois de a 1ª ser cancelada. Evento repetido ou dois workers: um
+ *    documento só (o evento fica reservado por quem o pegou, SKIP LOCKED e `outbox_tratado`).
+ * 3. **Worker, `enviarNotasPendentes`**: confere o cadastro fiscal de cada produto (falta o NCM? rejeição LOCAL, sem
+ *    chamar o emissor, e alerta), grava "enviando" e o pedido ao emissor ANTES de chamar, chama com limite de tempo e
+ *    grava a resposta. A referência (chave de idempotência) é a mesma em toda tentativa do documento.
+ * 4. **Sem resposta** (demora acima do limite, erro, queda no meio): a resposta é desconhecida. O worker NUNCA reenvia
+ *    às cegas: `consultarNotasEmAberto` pergunta ao emissor pela referência; autorizada vira autorizada, rejeitada vira
+ *    rejeitada, "não conheço" volta a pendente (e vai de novo, com a mesma referência). Contingência: consulta até sair.
+ * 5. **Rejeitada**: alerta para quem cuida do fiscal; depois de corrigir (ex.: o NCM do produto), "Reenviar" põe de novo
+ *    em pendente (mesma referência). **Cancelar**: dentro do prazo configurado (a definir com o contador); o worker pede
+ *    ao emissor (`cancelarNotasPedidas`): cancelada ou cancelamento recusado (alerta).
+ * Tudo com autor e horário; nada se apaga (cada mudança é um evento novo). A baixa de estoque (RC-01) não passa por aqui.
+ *
+ * Permissões (decisão 0048, hipótese): ver com `fiscal.ver`; reenviar e cancelar com `fiscal.operar`; configuração e
+ * cadastro fiscal dos produtos com `fiscal.configurar`. O caixa vê só a situação na conta do pedido (caixa.operar).
+ */
+import { z } from "zod";
+import { sql, type Banco } from "@erp/banco";
+import { auditar } from "./auditoria";
+import { criarAlerta } from "./avisos";
+import { calcularConta } from "./caixa-conta";
+import { reais } from "./caixa-comum";
+import { ErroDeRegra } from "./erros";
+import {
+  CAMPOS_FISCAIS,
+  CONFIG_FISCAL_PADRAO,
+  FORMATO_FISCAL,
+  NOME_DO_CAMPO_FISCAL,
+  NUMERACOES,
+  REGIMES,
+  faltaNoFiscal,
+  referenciaDaNota,
+  textoDoQueFalta,
+  type ConfigFiscal,
+  type DetalheDaNota,
+  type EnvioDaNota,
+  type FiscalDoProduto,
+  type ItemDaNota,
+  type NotaNaLista,
+  type Numeracao,
+  type Regime,
+  type SituacaoDaNota,
+  type TelaDaConfigFiscal,
+  type TelaDoFiscalDoProduto,
+  type VendaDaNota,
+} from "./fiscal-comum";
+import { respostaInvalida, type EmissorFiscal, type NotaParaEmitir, type RespostaDoCancelamento, type RespostaDoEmissor } from "./fiscal-emissor";
+import { CARGOS, pode, type Cargo } from "./permissoes";
+import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
+import { exigir, type Ator } from "./sessao";
+
+export * from "./fiscal-comum";
+
+const MAIOR_ID = 2_147_483_647;
+const CONSUMIDOR = "fiscal";
+const LOTE = 50;
+/** Erros seguidos de um evento antes de desistir e alertar (como a entrega e o financeiro). */
+export const FALHAS_DO_FISCAL_NO_MAXIMO = 5;
+/** Toda chamada ao emissor tem limite: um emissor mudo vira "sem resposta", nunca prende o worker. */
+export const LIMITE_DO_EMISSOR_MS = 10_000;
+/** Depois de "sem resposta" (ou "processando", ou contingência), espera isto antes de consultar o emissor. */
+export const ESPERA_PARA_CONSULTAR_SEGUNDOS = 30;
+/** Pedido ao emissor sem resposta gravada há tanto tempo: o worker caiu no meio; consulta antes de reenviar. */
+export const ENVIO_PERDIDO_SEGUNDOS = 120;
+/** Nota enviando (sem resposta) há tanto tempo: alerta quem cuida do fiscal (uma vez por nota). */
+export const SEM_RESPOSTA_ALERTA_MINUTOS = 10;
+
+/** Quem recebe os alertas do fiscal: quem reenvia e cancela (fiscal.operar). Hipótese da decisão 0048. */
+export const CARGOS_DO_FISCAL: readonly Cargo[] = CARGOS.filter((c) => pode(c, "fiscal.operar"));
+
+function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
+  const r = esquema.safeParse(dados);
+  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
+  return r.data;
+}
+const id = (rotulo: string) => z.coerce.number({ error: `${rotulo} inválido.` }).int(`${rotulo} inválido.`).positive(`${rotulo} inválido.`).max(MAIOR_ID, `${rotulo} inválido.`);
+const texto = (v: string | null | undefined, max = 1000) => (v ? v.replace(/\p{Cc}+/gu, " ").trim().slice(0, max) || null : null);
+
+async function daUnidade(db: Banco, ator: Ator | null, acao: "fiscal.ver" | "fiscal.operar" | "fiscal.configurar", alvo: string, alvoId?: number) {
+  const quem = await exigir(db, ator, acao, { tipo: alvo, id: alvoId });
+  if (!quem.unidadeId) throw new ErroDeRegra("sem_permissao", "Escolha a unidade em que está trabalhando.");
+  return { ...quem, unidadeId: quem.unidadeId };
+}
+
+// ---------------------------------------------------------------- configuração da loja
+
+type LinhaDaConfig = {
+  emissao_ligada: boolean;
+  regime: Regime;
+  numeracao: Numeracao;
+  serie: number | null;
+  ultimo_numero: number | null;
+  prazo_cancelamento_minutos: number | null;
+  nome: string | null;
+  em: Date;
+};
+
+/** A configuração de agora (a última linha). Sem linha: emissão desligada e tudo a definir. */
+export async function configFiscalDaUnidade(db: Banco, unidadeId: number): Promise<ConfigFiscal> {
+  const c = (
+    await sql<LinhaDaConfig>`
+      SELECT c.emissao_ligada, c.regime, c.numeracao, c.serie, c.ultimo_numero, c.prazo_cancelamento_minutos, u.nome, c.em
+      FROM fiscal_config c JOIN usuario u ON u.id = c.por WHERE c.unidade_id = ${unidadeId} ORDER BY c.id DESC LIMIT 1`.execute(db)
+  ).rows[0];
+  if (!c) return { ...CONFIG_FISCAL_PADRAO };
+  return {
+    emissaoLigada: c.emissao_ligada,
+    ambiente: "homologacao",
+    regime: c.regime,
+    numeracao: c.numeracao,
+    serie: c.serie,
+    ultimoNumero: c.ultimo_numero,
+    prazoCancelamentoMinutos: c.prazo_cancelamento_minutos,
+    por: c.nome,
+    em: new Date(c.em).toISOString(),
+  };
+}
+
+/** Maior número que o sistema já deu na série (nulo: nenhum). */
+async function maiorNumeroDaSerie(db: Banco, unidadeId: number, serie: number): Promise<number | null> {
+  return (await sql<{ n: number | null }>`SELECT max(numero) AS n FROM fiscal_documento WHERE unidade_id = ${unidadeId} AND serie = ${serie}`.execute(db)).rows[0]!.n;
+}
+
+export async function verConfigFiscal(db: Banco, ator: Ator | null, emissor: EmissorFiscal | null): Promise<TelaDaConfigFiscal> {
+  const quem = await daUnidade(db, ator, "fiscal.ver", "fiscal_config");
+  const config = await configFiscalDaUnidade(db, quem.unidadeId);
+  const usado = config.serie === null ? null : await maiorNumeroDaSerie(db, quem.unidadeId, config.serie);
+  return {
+    config,
+    emissor: emissor ? { nome: emissor.nome, simulacao: emissor.simulacao } : null,
+    serieUsada: usado !== null,
+    proximoNumero: config.numeracao === "sistema" && config.serie !== null ? Math.max(usado ?? 0, config.ultimoNumero ?? 0) + 1 : null,
+    podeMudar: pode(quem.cargoAtivo, "fiscal.configurar"),
+  };
+}
+
+const inteiroOuNulo = (rotulo: string, min: number, max: number) =>
+  z
+    .number({ error: `${rotulo}: só números.` })
+    .int(`${rotulo}: só números inteiros.`)
+    .min(min, `${rotulo}: de ${min} a ${max.toLocaleString("pt-BR")}.`)
+    .max(max, `${rotulo}: de ${min} a ${max.toLocaleString("pt-BR")}.`)
+    .nullable();
+
+const esquemaConfig = z
+  .object({
+    emissaoLigada: z.boolean({ error: "Diga se a emissão fica ligada." }),
+    regime: z.enum(REGIMES, { error: "Escolha o regime (ou deixe a definir)." }),
+    numeracao: z.enum(NUMERACOES, { error: "Escolha quem numera a nota." }),
+    serie: inteiroOuNulo("Série", 0, 999999),
+    ultimoNumero: inteiroOuNulo("Último número", 0, 999999999),
+    prazoCancelamentoMinutos: inteiroOuNulo("Prazo de cancelamento", 1, 525600),
+  })
+  .strict()
+  .superRefine((d, ctx) => {
+    if (d.numeracao === "sistema" && (d.serie === null || d.ultimoNumero === null))
+      ctx.addIssue({ code: "custom", message: "Para o sistema numerar, informe a série e o último número usado hoje (vêm do dono e do contador)." });
+  });
+
+/**
+ * Muda a configuração fiscal da loja (uma linha nova; vale a última). O ambiente fica travado em homologação (o banco
+ * recusa outro). Com a numeração do sistema, o último número só vale até o sistema numerar a série: depois, mudar
+ * criaria buraco ou repetição, então é recusado.
+ */
+export async function salvarConfigFiscal(db: Banco, ator: Ator | null, dados: unknown, emissor: EmissorFiscal | null): Promise<TelaDaConfigFiscal> {
+  const quem = await daUnidade(db, ator, "fiscal.configurar", "fiscal_config");
+  const d = validar(esquemaConfig, dados);
+  await db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`fiscal_config:${quem.unidadeId}`}))`.execute(trx);
+    const antes = await configFiscalDaUnidade(trx, quem.unidadeId);
+    if (d.numeracao === "sistema") {
+      const usado = await maiorNumeroDaSerie(trx, quem.unidadeId, d.serie!);
+      const mesmaSerie = antes.numeracao === "sistema" && antes.serie === d.serie;
+      if (usado !== null && !(mesmaSerie && antes.ultimoNumero === d.ultimoNumero))
+        throw new ErroDeRegra("conflito", `O sistema já numerou a série ${d.serie} (até o número ${usado}): o último número não muda mais. O próximo é ${Math.max(usado, antes.ultimoNumero ?? 0) + 1}.`);
+    }
+    const igual =
+      antes.por !== null &&
+      antes.emissaoLigada === d.emissaoLigada &&
+      antes.regime === d.regime &&
+      antes.numeracao === d.numeracao &&
+      antes.serie === d.serie &&
+      antes.ultimoNumero === d.ultimoNumero &&
+      antes.prazoCancelamentoMinutos === d.prazoCancelamentoMinutos;
+    if (igual) return;
+    await sql`INSERT INTO fiscal_config (unidade_id, emissao_ligada, regime, numeracao, serie, ultimo_numero, prazo_cancelamento_minutos, por)
+      VALUES (${quem.unidadeId}, ${d.emissaoLigada}, ${d.regime}, ${d.numeracao}, ${d.serie}, ${d.ultimoNumero}, ${d.prazoCancelamentoMinutos}, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "fiscal.configurar",
+      resultado: "permitido",
+      alvoTipo: "fiscal_config",
+      alvoId: quem.unidadeId,
+      detalhes: { antes: { ...antes, por: undefined, em: undefined }, depois: d },
+      ip: quem.ip,
+    });
+  });
+  return verConfigFiscal(db, quem, emissor);
+}
+
+// ---------------------------------------------------------------- cadastro fiscal do produto
+
+async function fiscalAtual(db: Banco, produtoId: number): Promise<{ fiscal: FiscalDoProduto; por: string | null; em: string | null } | null> {
+  const f = (
+    await sql<FiscalDoProduto & { nome: string; em: Date }>`
+      SELECT f.ncm, f.cfop, f.cst, f.origem, u.nome, f.em FROM produto_fiscal f JOIN usuario u ON u.id = f.por
+      WHERE f.produto_id = ${produtoId} ORDER BY f.id DESC LIMIT 1`.execute(db)
+  ).rows[0];
+  return f ? { fiscal: { ncm: f.ncm, cfop: f.cfop, cst: f.cst, origem: f.origem }, por: f.nome, em: new Date(f.em).toISOString() } : null;
+}
+
+export async function verFiscalDoProduto(db: Banco, ator: Ator | null, dados: unknown): Promise<TelaDoFiscalDoProduto> {
+  const quem = await exigir(db, ator, "cadastros.ver", { tipo: "produto_fiscal" });
+  const d = validar(z.object({ produtoId: id("Produto") }).strict(), dados);
+  if (!(await sql`SELECT 1 FROM produto WHERE id = ${d.produtoId}`.execute(db)).rows.length) throw new ErroDeRegra("nao_encontrado", "Produto não encontrado.");
+  const f = await fiscalAtual(db, d.produtoId);
+  return { fiscal: f?.fiscal ?? { ncm: null, cfop: null, cst: null, origem: null }, por: f?.por ?? null, em: f?.em ?? null, podeMudar: pode(quem.cargoAtivo, "fiscal.configurar") };
+}
+
+/** Campo fiscal: vazio vira nulo; pontos, traços e espaços saem ("0901.21.00" vira "09012100"); só o formato é conferido. */
+const campoFiscal = (c: keyof typeof FORMATO_FISCAL) =>
+  z
+    .string({ error: `${NOME_DO_CAMPO_FISCAL[c]} inválido.` })
+    .max(20, `${NOME_DO_CAMPO_FISCAL[c]} inválido.`)
+    .nullable()
+    .transform((v) => (v === null ? null : v.replace(/[\s.-]/g, "") || null))
+    .refine((v) => v === null || FORMATO_FISCAL[c].regex.test(v), `${NOME_DO_CAMPO_FISCAL[c] === "origem" ? "Origem" : NOME_DO_CAMPO_FISCAL[c]}: ${FORMATO_FISCAL[c].texto}.`);
+
+const esquemaFiscalDoProduto = z.object({ produtoId: id("Produto"), ncm: campoFiscal("ncm"), cfop: campoFiscal("cfop"), cst: campoFiscal("cst"), origem: campoFiscal("origem") }).strict();
+
+/** Grava o cadastro fiscal do produto (uma linha nova, com autor e horário; igual ao de agora: nada muda). */
+export async function salvarFiscalDoProduto(db: Banco, ator: Ator | null, dados: unknown): Promise<TelaDoFiscalDoProduto> {
+  const quem = await exigir(db, ator, "fiscal.configurar", { tipo: "produto_fiscal" });
+  const d = validar(esquemaFiscalDoProduto, dados);
+  await db.transaction().execute(async (trx) => {
+    if (!(await sql`SELECT 1 FROM produto WHERE id = ${d.produtoId} FOR SHARE`.execute(trx)).rows.length) throw new ErroDeRegra("nao_encontrado", "Produto não encontrado.");
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`produto_fiscal:${d.produtoId}`}))`.execute(trx);
+    const antes = await fiscalAtual(trx, d.produtoId);
+    const novo: FiscalDoProduto = { ncm: d.ncm, cfop: d.cfop, cst: d.cst, origem: d.origem };
+    if (CAMPOS_FISCAIS.every((c) => (antes?.fiscal[c] ?? null) === novo[c])) return;
+    await sql`INSERT INTO produto_fiscal (produto_id, ncm, cfop, cst, origem, por) VALUES (${d.produtoId}, ${d.ncm}, ${d.cfop}, ${d.cst}, ${d.origem}, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, { usuarioId: quem.usuarioId, acao: "fiscal.configurar", resultado: "permitido", alvoTipo: "produto", alvoId: d.produtoId, detalhes: { operacao: "fiscal_do_produto", antes: antes?.fiscal ?? null, depois: novo }, ip: quem.ip });
+  });
+  return verFiscalDoProduto(db, quem, { produtoId: d.produtoId });
+}
+
+// ---------------------------------------------------------------- worker: o Pago vira documento
+
+async function situacaoAtual(db: Banco, documentoId: number): Promise<SituacaoDaNota | null> {
+  return (await sql<{ situacao: SituacaoDaNota }>`SELECT situacao FROM fiscal_documento_situacao WHERE documento_id = ${documentoId}`.execute(db)).rows[0]?.situacao ?? null;
+}
+
+async function evento(
+  trx: Banco,
+  documentoId: number,
+  situacao: SituacaoDaNota,
+  e: { origem: "sistema" | "pessoa" | "provedor" | "local"; por?: number | null; codigo?: string | null; motivo?: string | null; autorizacao?: { serie: number; numero: number; chave: string; protocolo: string; xml: string | null } | null; protocolo?: string | null },
+) {
+  const a = e.autorizacao ?? null;
+  await sql`INSERT INTO fiscal_documento_evento (documento_id, situacao, origem, por, codigo, motivo, serie, numero, chave, protocolo, xml)
+    VALUES (${documentoId}, ${situacao}, ${e.origem}, ${e.por ?? null}, ${texto(e.codigo, 40)}, ${texto(e.motivo)}, ${a?.serie ?? null}, ${a?.numero ?? null},
+      ${a?.chave ?? null}, ${a?.protocolo ?? e.protocolo ?? null}, ${a?.xml ?? null})`.execute(trx);
+}
+
+/** A venda como está agora (a conta do pedido), em centavos. */
+async function vendaDoPedido(trx: Banco, pedidoId: number): Promise<VendaDaNota & { quitada: boolean }> {
+  const conta = await calcularConta(trx, pedidoId);
+  const itens: ItemDaNota[] = (
+    await sql<{ produto_id: number; produto: string; qtd: number; unitario: number }>`
+      SELECT i.produto_id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario
+      FROM pedido_item i
+      JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada'
+      JOIN produto pr ON pr.id = i.produto_id
+      LEFT JOIN (SELECT pedido_item_id, sum(quantidade) AS q FROM pedido_item_cancelamento GROUP BY pedido_item_id) c ON c.pedido_item_id = i.id
+      WHERE r.pedido_id = ${pedidoId} AND i.unitario_centavos IS NOT NULL AND i.quantidade - coalesce(c.q, 0) > 0
+      ORDER BY r.numero, i.id`.execute(trx)
+  ).rows.map((l) => ({ produtoId: l.produto_id, produto: l.produto, quantidade: l.qtd, unitarioCentavos: l.unitario, totalCentavos: l.unitario * l.qtd }));
+  const porForma = new Map<string, number>();
+  for (const p of conta.pagamentos) if (!p.estorno) porForma.set(p.forma, (porForma.get(p.forma) ?? 0) + p.valorCentavos);
+  return {
+    itens,
+    itensCentavos: conta.itensCentavos,
+    descontoCentavos: conta.desconto?.centavos ?? 0,
+    descontoTipo: conta.desconto?.tipo ?? null,
+    servicoCentavos: conta.servicoCentavos,
+    totalCentavos: conta.totalCentavos,
+    pagamentos: [...porForma].map(([forma, valorCentavos]) => ({ forma, valorCentavos })),
+    quitada: conta.quitada,
+  };
+}
+
+/** O último documento do pedido e a situação dele (nulo: nenhum). */
+async function ultimoDocumento(trx: Banco, pedidoId: number) {
+  return (
+    (
+      await sql<{ id: number; unidade_id: number; sequencia: number; quitada_id: number; total_centavos: number; situacao: SituacaoDaNota }>`
+        SELECT d.id, d.unidade_id, d.sequencia, d.quitada_id, d.total_centavos, s.situacao
+        FROM fiscal_documento d JOIN fiscal_documento_situacao s ON s.documento_id = d.id
+        WHERE d.pedido_id = ${pedidoId} ORDER BY d.sequencia DESC LIMIT 1`.execute(trx)
+    ).rows[0] ?? null
+  );
+}
+
+async function rotuloDe(trx: Banco, pedidoId: number): Promise<string> {
+  const p = (await sql<{ unidade_id: number; tipo: "mesa" | "balcao" | "retirada"; mesa: string | null; nome: string | null }>`SELECT unidade_id, tipo, mesa, nome FROM pedido WHERE id = ${pedidoId}`.execute(trx)).rows[0];
+  if (!p) return `Pedido ${pedidoId}`;
+  return rotuloDoPedido({ tipo_pedido: p.tipo, mesa: p.mesa, nome: p.nome, pedido_id: pedidoId }, await nomesDasMesas(trx, p.unidade_id));
+}
+
+/** Cria o documento do Pago (dentro da transação do evento, com o pedido travado). Devolve se criou. */
+async function criarDocumento(trx: Banco, x: { quitadaId: number; pedidoId: number; eventoId: string }): Promise<"criado" | "sem_efeito" | "ja_tem"> {
+  const p = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${x.pedidoId}`.execute(trx)).rows[0];
+  if (!p) throw new Error(`Pedido ${x.pedidoId} não encontrado.`);
+  // Vale o Pago mais recente: se a conta foi reaberta depois (estorno), este Pago não pede mais nota.
+  const ultimoDaConta = (await sql<{ id: number; tipo: string }>`SELECT id, tipo FROM pedido_conta_evento WHERE pedido_id = ${x.pedidoId} ORDER BY id DESC LIMIT 1`.execute(trx)).rows[0];
+  if (!ultimoDaConta || ultimoDaConta.id !== x.quitadaId || ultimoDaConta.tipo !== "quitada") return "sem_efeito";
+  const venda = await vendaDoPedido(trx, x.pedidoId);
+  if (!venda.quitada || venda.totalCentavos <= 0) return "sem_efeito";
+  const doc = await ultimoDocumento(trx, x.pedidoId);
+  if (doc && doc.situacao !== "cancelada") {
+    // Nunca duas notas vivas: o Pago de novo (depois de um estorno) não pede outra. Se o valor mudou, avisa.
+    if (doc.quitada_id !== x.quitadaId && doc.total_centavos !== venda.totalCentavos)
+      await criarAlerta(trx, {
+        unidadeId: doc.unidade_id,
+        paraCargos: CARGOS_DO_FISCAL,
+        tipo: "fiscal.conta_mudou",
+        prioridade: "urgente",
+        texto: `${await rotuloDe(trx, x.pedidoId)}: a conta foi paga de novo com outro valor (${reais(venda.totalCentavos)}) e a nota pedida é de ${reais(doc.total_centavos)}. Confira se a nota precisa ser cancelada.`,
+        dados: { documentoId: doc.id, pedidoId: x.pedidoId, quitadaId: x.quitadaId },
+      });
+    return "ja_tem";
+  }
+  const config = await configFiscalDaUnidade(trx, p.unidade_id);
+  let numeracao: { serie: number; numero: number } | null = null;
+  if (config.numeracao === "sistema") {
+    // Sem buraco nem repetição: uma nota numerada por vez na série (trava), o número na MESMA transação do documento
+    // (se algo der errado, o número volta junto) e, no banco, (loja, série, número) único.
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`fiscal_numero:${p.unidade_id}:${config.serie}`}))`.execute(trx);
+    const usado = await maiorNumeroDaSerie(trx, p.unidade_id, config.serie!);
+    numeracao = { serie: config.serie!, numero: Math.max(usado ?? 0, config.ultimoNumero ?? 0) + 1 };
+  }
+  const sequencia = (doc?.sequencia ?? 0) + 1;
+  const guardar: VendaDaNota = { itens: venda.itens, itensCentavos: venda.itensCentavos, descontoCentavos: venda.descontoCentavos, descontoTipo: venda.descontoTipo, servicoCentavos: venda.servicoCentavos, totalCentavos: venda.totalCentavos, pagamentos: venda.pagamentos };
+  const novo = (
+    await sql<{ id: number }>`
+      INSERT INTO fiscal_documento (unidade_id, pedido_id, sequencia, quitada_id, evento_id, referencia, numeracao, serie, numero, total_centavos, venda)
+      VALUES (${p.unidade_id}, ${x.pedidoId}, ${sequencia}, ${x.quitadaId}, ${x.eventoId}::bigint, ${referenciaDaNota(p.unidade_id, x.pedidoId, sequencia)},
+        ${config.numeracao}, ${numeracao?.serie ?? null}, ${numeracao?.numero ?? null}, ${venda.totalCentavos}, ${JSON.stringify(guardar)}::jsonb)
+      RETURNING id`.execute(trx)
+  ).rows[0]!;
+  await evento(trx, novo.id, "pendente", { origem: "sistema" });
+  return "criado";
+}
+
+/** A conta foi reaberta (estorno) depois de pedir a nota: a nota não se cancela sozinha; avisa quem cuida do fiscal. */
+async function avisarContaReaberta(trx: Banco, pedidoId: number): Promise<void> {
+  const doc = await ultimoDocumento(trx, pedidoId);
+  if (!doc || doc.situacao === "cancelada") return;
+  await criarAlerta(trx, {
+    unidadeId: doc.unidade_id,
+    paraCargos: CARGOS_DO_FISCAL,
+    tipo: "fiscal.conta_reaberta",
+    prioridade: "urgente",
+    texto: `${await rotuloDe(trx, pedidoId)}: a conta foi reaberta (estorno) depois de a nota ser pedida (situação: ${doc.situacao}). Se o pagamento não voltar igual, confira se a nota precisa ser cancelada.`,
+    dados: { documentoId: doc.id, pedidoId },
+  });
+}
+
+/**
+ * Worker: trata os pedidos de nota da outbox (e as contas reabertas), do mais antigo ao mais novo, um por transação.
+ * Dois workers juntos: cada evento fica travado por quem o pegou (SKIP LOCKED) e reservado em `outbox_tratado` na mesma
+ * transação; o pedido fica travado enquanto a nota é criada. Erro: tenta de novo depois de 2, 4, 8, 16 s; no 5º, desiste
+ * e alerta.
+ */
+export async function tratarPedidosDeNota(db: Banco, opcoes: { limite?: number } = {}): Promise<{ criados: number; semEfeito: number; falhas: number; desistidos: number }> {
+  const limite = Math.min(opcoes.limite ?? LOTE, LOTE);
+  const r = { criados: 0, semEfeito: 0, falhas: 0, desistidos: 0 };
+  const pular: string[] = [];
+  for (let i = 0; i < limite; i++) {
+    let ev = null as { id: string; tipo: string; contaEventoId: number; pedidoId: number; unidadeId: number } | null;
+    let achou = false as boolean;
+    try {
+      await db.transaction().execute(async (trx) => {
+        const e = (
+          await sql<{ id: string; tipo: string; agregado_id: string; pedido_id: string | null; unidade_id: string | null }>`
+            SELECT e.id::text AS id, e.tipo, e.agregado_id, e.dados ->> 'pedidoId' AS pedido_id, e.dados ->> 'unidadeId' AS unidade_id FROM outbox_evento e
+            WHERE e.tipo IN ('fiscal.emissao_pedida', 'fiscal.conta_reaberta') AND e.agregado = 'pedido_conta_evento'
+              AND (SELECT 1 FROM outbox_tratado t WHERE t.consumidor = ${CONSUMIDOR} AND t.evento_id = e.id LIMIT 1) IS NULL
+              AND NOT (e.id = ANY(${pular}::bigint[]))
+              AND coalesce((SELECT max(f.em) + make_interval(secs => 2 ^ count(*)) FROM outbox_falha f
+                            WHERE f.consumidor = ${CONSUMIDOR} AND f.evento_id = e.id), '-infinity') <= clock_timestamp()
+            ORDER BY e.id LIMIT 1
+            FOR UPDATE OF e SKIP LOCKED`.execute(trx)
+        ).rows[0];
+        if (!e) return;
+        achou = true;
+        if (!/^\d{1,10}$/.test(e.agregado_id) || !/^\d{1,10}$/.test(e.pedido_id ?? "") || !/^\d{1,10}$/.test(e.unidade_id ?? "")) throw new Error(`Evento ${e.id} com dados inválidos.`);
+        ev = { id: e.id, tipo: e.tipo, contaEventoId: Number(e.agregado_id), pedidoId: Number(e.pedido_id), unidadeId: Number(e.unidade_id) };
+        // Reserva o evento: se outro worker já o tratou (entre a leitura e a trava), não faz nada.
+        const reservado = await sql`INSERT INTO outbox_tratado (consumidor, evento_id, resultado) VALUES (${CONSUMIDOR}, ${e.id}::bigint, 'entregue')
+          ON CONFLICT (consumidor, evento_id) DO NOTHING RETURNING evento_id`.execute(trx);
+        if (reservado.rows.length === 0) return;
+        await sql`SELECT pg_advisory_xact_lock(hashtext(${`fiscal_pedido:${ev.pedidoId}`}))`.execute(trx);
+        if (ev.tipo === "fiscal.conta_reaberta") {
+          await avisarContaReaberta(trx, ev.pedidoId);
+          r.semEfeito++;
+          return;
+        }
+        const feito = await criarDocumento(trx, { quitadaId: ev.contaEventoId, pedidoId: ev.pedidoId, eventoId: e.id });
+        if (feito === "criado") r.criados++;
+        else r.semEfeito++;
+      });
+    } catch (erro) {
+      if (!achou || ev === null) throw erro; // nem achou o evento (banco fora?): o worker registra e tenta de novo
+      r.falhas++;
+      pular.push((ev as { id: string }).id);
+      if (await registrarFalha(db, ev, erro)) r.desistidos++;
+      continue;
+    }
+    if (!achou) break;
+  }
+  return r;
+}
+
+async function registrarFalha(db: Banco, ev: { id: string; pedidoId: number; unidadeId: number }, erro: unknown): Promise<boolean> {
+  const t = (erro instanceof Error ? erro.message : String(erro)).slice(0, 500);
+  return db.transaction().execute(async (trx) => {
+    await sql`INSERT INTO outbox_falha (consumidor, evento_id, erro) VALUES (${CONSUMIDOR}, ${ev.id}::bigint, ${t})`.execute(trx);
+    const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM outbox_falha WHERE consumidor = ${CONSUMIDOR} AND evento_id = ${ev.id}::bigint`.execute(trx)).rows[0]!.n;
+    if (n < FALHAS_DO_FISCAL_NO_MAXIMO) return false;
+    const desistiu = await sql`INSERT INTO outbox_tratado (consumidor, evento_id, resultado) VALUES (${CONSUMIDOR}, ${ev.id}::bigint, 'falhou')
+      ON CONFLICT (consumidor, evento_id) DO NOTHING RETURNING evento_id`.execute(trx);
+    if (desistiu.rows.length === 0) return false;
+    await criarAlerta(trx, {
+      unidadeId: ev.unidadeId,
+      paraCargos: CARGOS_DO_FISCAL,
+      tipo: "fiscal.falhou",
+      prioridade: "urgente",
+      texto: `A nota do pedido ${ev.pedidoId} não foi criada (${FALHAS_DO_FISCAL_NO_MAXIMO} tentativas com erro). Chame o suporte.`,
+      dados: { eventoId: ev.id, pedidoId: ev.pedidoId },
+    });
+    return true;
+  });
+}
+
+// ---------------------------------------------------------------- worker: conversar com o emissor
+
+type Opcoes = { limite?: number; limiteMs?: number; esperaSegundos?: number; perdidoSegundos?: number };
+type Chamada<T> = { ok: true; valor: T; ms: number } | { ok: false; erro: string; ms: number };
+
+/** Chama o emissor com limite de tempo. Erro, demora ou resposta inválida: "sem resposta" (desconhecida). */
+async function comLimite<T extends RespostaDoEmissor | RespostaDoCancelamento>(fazer: () => Promise<T>, ms: number): Promise<Chamada<T>> {
+  const inicio = Date.now();
+  let relogio: ReturnType<typeof setTimeout> | undefined;
+  const p = Promise.resolve().then(fazer);
+  p.catch(() => undefined); // a chamada que passou do limite pode terminar depois: sem erro solto
+  try {
+    const valor = await Promise.race([p, new Promise<never>((_, nao) => (relogio = setTimeout(() => nao(new Error(`O emissor não respondeu em ${ms / 1000} s.`)), ms)))]);
+    const ruim = respostaInvalida(valor);
+    if (ruim) return { ok: false, erro: `Resposta inválida do emissor: ${ruim}.`, ms: Date.now() - inicio };
+    return { ok: true, valor, ms: Date.now() - inicio };
+  } catch (e) {
+    return { ok: false, erro: (e instanceof Error ? e.message : String(e)).slice(0, 300), ms: Date.now() - inicio };
+  } finally {
+    clearTimeout(relogio);
+  }
+}
+
+async function resposta(trx: Banco, envioId: string, resultado: string, detalhe: string | null, ms: number) {
+  await sql`INSERT INTO fiscal_resposta (envio_id, resultado, detalhe, duracao_ms) VALUES (${envioId}::bigint, ${resultado}, ${texto(detalhe)}, ${Math.max(0, Math.round(ms))})`.execute(trx);
+}
+
+async function alertaDaNota(trx: Banco, documentoId: number, tipo: string, montar: (rotulo: string) => string) {
+  const d = (await sql<{ unidade_id: number; pedido_id: number }>`SELECT unidade_id, pedido_id FROM fiscal_documento WHERE id = ${documentoId}`.execute(trx)).rows[0]!;
+  await criarAlerta(trx, { unidadeId: d.unidade_id, paraCargos: CARGOS_DO_FISCAL, tipo, prioridade: "urgente", texto: montar(await rotuloDe(trx, d.pedido_id)), dados: { documentoId, pedidoId: d.pedido_id } });
+}
+
+type Contagem = { autorizadas: number; rejeitadas: number; contingencia: number; semResposta: number; repetidas: number; voltaram: number; canceladas: number; recusados: number };
+const contagemVazia = (): Contagem => ({ autorizadas: 0, rejeitadas: 0, contingencia: 0, semResposta: 0, repetidas: 0, voltaram: 0, canceladas: 0, recusados: 0 });
+
+/** Grava a resposta de emitir ou consultar, sob a trava do documento, conferindo a situação de agora. */
+async function registrarEmissao(db: Banco, documentoId: number, envioId: string, ch: Chamada<RespostaDoEmissor>, c: Contagem): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    await sql`SELECT 1 FROM fiscal_documento WHERE id = ${documentoId} FOR UPDATE`.execute(trx);
+    const agora = await situacaoAtual(trx, documentoId);
+    if (!ch.ok) {
+      await resposta(trx, envioId, "sem_resposta", ch.erro, ch.ms);
+      c.semResposta++;
+      return;
+    }
+    const v = ch.valor;
+    const aberta = agora === "enviando" || agora === "contingencia";
+    switch (v.situacao) {
+      case "autorizada":
+        if (aberta) {
+          await evento(trx, documentoId, "autorizada", { origem: "provedor", autorizacao: v });
+          await resposta(trx, envioId, v.repetida ? "repetida" : "autorizada", null, ch.ms);
+          c.autorizadas++;
+        } else {
+          // Resposta duplicada: a nota já foi tratada (autorizada uma vez só; o banco também garante).
+          await resposta(trx, envioId, "repetida", `A nota já estava ${agora}.`, ch.ms);
+          c.repetidas++;
+        }
+        return;
+      case "rejeitada":
+        await resposta(trx, envioId, "rejeitada", `${v.codigo}: ${v.motivo}`, ch.ms);
+        if (!aberta) return;
+        await evento(trx, documentoId, "rejeitada", { origem: "provedor", codigo: v.codigo, motivo: v.motivo });
+        await alertaDaNota(trx, documentoId, "fiscal.rejeitada", (r) => `${r}: a nota foi rejeitada (${v.codigo}: ${v.motivo}). Corrija e reenvie em Notas fiscais.`);
+        c.rejeitadas++;
+        return;
+      case "contingencia":
+        await resposta(trx, envioId, "contingencia", v.motivo, ch.ms);
+        if (agora === "enviando") await evento(trx, documentoId, "contingencia", { origem: "provedor", motivo: v.motivo });
+        c.contingencia++;
+        return;
+      case "processando":
+        await resposta(trx, envioId, "processando", null, ch.ms);
+        c.semResposta++;
+        return;
+      case "desconhecida":
+        await resposta(trx, envioId, "desconhecida", null, ch.ms);
+        // O emissor não recebeu: volta a pendente e vai de novo, com a MESMA referência.
+        if (agora === "enviando") {
+          await evento(trx, documentoId, "pendente", { origem: "sistema", motivo: "O emissor não tinha recebido a nota: ela vai de novo, com a mesma referência." });
+          c.voltaram++;
+        }
+        return;
+      case "cancelada":
+        await resposta(trx, envioId, "cancelada", null, ch.ms);
+        if (agora === "cancelamento_pedido") {
+          await evento(trx, documentoId, "cancelada", { origem: "provedor", protocolo: v.protocolo });
+          c.canceladas++;
+        }
+        return;
+    }
+  });
+}
+
+function nomeDoEmissor(emissor: EmissorFiscal): string {
+  return /^[a-z][a-z0-9_]{1,29}$/.test(emissor.nome) ? emissor.nome : "desconhecido";
+}
+
+/** Monta a nota para emitir: a venda guardada e o cadastro fiscal de cada produto AGORA (o que falta vira rejeição local). */
+async function montarNota(trx: Banco, documentoId: number): Promise<{ nota: NotaParaEmitir } | { falta: string[] }> {
+  const d = (
+    await sql<{ unidade_id: number; referencia: string; serie: number | null; numero: number | null; venda: VendaDaNota }>`
+      SELECT unidade_id, referencia, serie, numero, venda FROM fiscal_documento WHERE id = ${documentoId}`.execute(trx)
+  ).rows[0]!;
+  const config = await configFiscalDaUnidade(trx, d.unidade_id);
+  const ids = [...new Set(d.venda.itens.map((i) => i.produtoId))];
+  const fiscais = new Map(
+    (
+      await sql<FiscalDoProduto & { produto_id: number }>`
+        SELECT DISTINCT ON (produto_id) produto_id, ncm, cfop, cst, origem FROM produto_fiscal WHERE produto_id = ANY(${ids}::int[]) ORDER BY produto_id, id DESC`.execute(trx)
+    ).rows.map((f) => [f.produto_id, f] as const),
+  );
+  const falta: string[] = [];
+  for (const i of d.venda.itens) {
+    const f = faltaNoFiscal(fiscais.get(i.produtoId) ?? null);
+    const frase = textoDoQueFalta(i.produto, f);
+    if (f.length > 0 && !falta.includes(frase)) falta.push(frase);
+  }
+  if (falta.length > 0) return { falta };
+  return {
+    nota: {
+      referencia: d.referencia,
+      ambiente: "homologacao",
+      regime: config.regime,
+      numeracao: d.serie !== null && d.numero !== null ? { serie: d.serie, numero: d.numero } : null,
+      itens: d.venda.itens.map((i) => {
+        const f = fiscais.get(i.produtoId)!;
+        return { produtoId: i.produtoId, descricao: i.produto, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos, totalCentavos: i.totalCentavos, ncm: f.ncm!, cfop: f.cfop!, cst: f.cst!, origem: f.origem! };
+      }),
+      itensCentavos: d.venda.itensCentavos,
+      descontoCentavos: d.venda.descontoCentavos,
+      descontoTipo: d.venda.descontoTipo,
+      servicoCentavos: d.venda.servicoCentavos,
+      totalCentavos: d.venda.totalCentavos,
+      pagamentos: d.venda.pagamentos,
+    },
+  };
+}
+
+/**
+ * Worker: envia as notas pendentes. Para cada uma, numa transação curta e com o documento travado (dois workers: um
+ * só pega), confere a situação de novo, monta a nota (cadastro fiscal faltando: rejeição local, sem chamar o emissor)
+ * e grava "enviando" e o pedido ao emissor. Depois chama o emissor FORA da transação, com limite de tempo, e grava a
+ * resposta.
+ */
+export async function enviarNotasPendentes(db: Banco, emissor: EmissorFiscal, opcoes: Opcoes = {}): Promise<Contagem> {
+  const c = contagemVazia();
+  const limite = Math.min(opcoes.limite ?? LOTE, LOTE);
+  const provedor = nomeDoEmissor(emissor);
+  const pular: number[] = [];
+  for (let i = 0; i < limite; i++) {
+    const pego = await db.transaction().execute(async (trx) => {
+      const d = (
+        await sql<{ id: number }>`
+          SELECT d.id FROM fiscal_documento d JOIN fiscal_documento_situacao s ON s.documento_id = d.id
+          WHERE s.situacao = 'pendente' AND NOT (d.id = ANY(${pular}::int[]))
+          ORDER BY d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED`.execute(trx)
+      ).rows[0];
+      if (!d) return null;
+      // Confere de novo depois da trava (outro worker pode ter acabado de pegar).
+      if ((await situacaoAtual(trx, d.id)) !== "pendente") return { tipo: "pular" as const, documentoId: d.id };
+      const m = await montarNota(trx, d.id);
+      if ("falta" in m) {
+        const motivo = m.falta.join(" ");
+        await evento(trx, d.id, "rejeitada", { origem: "local", codigo: "cadastro_fiscal", motivo });
+        await alertaDaNota(trx, d.id, "fiscal.rejeitada", (r) => `${r}: a nota não foi enviada. ${motivo} Corrija no cadastro do produto e reenvie em Notas fiscais.`);
+        return { tipo: "local" as const, documentoId: d.id };
+      }
+      await evento(trx, d.id, "enviando", { origem: "sistema" });
+      const envio = (
+        await sql<{ id: string }>`INSERT INTO fiscal_envio (documento_id, operacao, provedor, conteudo) VALUES (${d.id}, 'emitir', ${provedor}, ${JSON.stringify(m.nota)}::jsonb) RETURNING id::text AS id`.execute(trx)
+      ).rows[0]!;
+      return { tipo: "enviar" as const, documentoId: d.id, envioId: envio.id, nota: m.nota };
+    });
+    if (pego === null) break;
+    if (pego.tipo === "pular") {
+      pular.push(pego.documentoId);
+      continue;
+    }
+    if (pego.tipo === "local") {
+      c.rejeitadas++;
+      continue;
+    }
+    const ch = await comLimite(() => emissor.emitir(pego.nota), opcoes.limiteMs ?? LIMITE_DO_EMISSOR_MS);
+    await registrarEmissao(db, pego.documentoId, pego.envioId, ch, c);
+  }
+  return c;
+}
+
+/**
+ * Worker: consulta o emissor sobre as notas com resposta desconhecida (sem resposta, processando, queda no meio) e as
+ * em contingência. Nunca reenvia às cegas: a consulta diz se a nota foi autorizada, rejeitada ou se o emissor nem a
+ * recebeu (aí volta a pendente e vai de novo, com a mesma referência). Cada nota no máximo a cada `esperaSegundos`.
+ */
+export async function consultarNotasEmAberto(db: Banco, emissor: EmissorFiscal, opcoes: Opcoes = {}): Promise<Contagem> {
+  const c = contagemVazia();
+  const limite = Math.min(opcoes.limite ?? LOTE, LOTE);
+  const espera = opcoes.esperaSegundos ?? ESPERA_PARA_CONSULTAR_SEGUNDOS;
+  const perdido = opcoes.perdidoSegundos ?? ENVIO_PERDIDO_SEGUNDOS;
+  const provedor = nomeDoEmissor(emissor);
+  const pular: number[] = [];
+  const precisa = (trx: Banco, docId: number | null) => sql<{ id: number }>`
+    SELECT d.id FROM fiscal_documento d JOIN fiscal_documento_situacao s ON s.documento_id = d.id
+    CROSS JOIN LATERAL (SELECT e.em, r.em AS respondido_em FROM fiscal_envio e LEFT JOIN fiscal_resposta r ON r.envio_id = e.id
+                        WHERE e.documento_id = d.id ORDER BY e.id DESC LIMIT 1) u
+    WHERE s.situacao IN ('enviando', 'contingencia')
+      AND ((u.respondido_em IS NULL AND u.em <= clock_timestamp() - make_interval(secs => ${perdido}))
+           OR u.respondido_em <= clock_timestamp() - make_interval(secs => ${espera}))
+      AND ${docId === null ? sql`NOT (d.id = ANY(${pular}::int[]))` : sql`d.id = ${docId}`}
+    ORDER BY d.id LIMIT 1`.execute(trx);
+  for (let i = 0; i < limite; i++) {
+    const pego = await db.transaction().execute(async (trx) => {
+      const candidato = (await precisa(trx, null)).rows[0];
+      if (!candidato) return null;
+      const travado = (await sql<{ id: number }>`SELECT id FROM fiscal_documento WHERE id = ${candidato.id} FOR UPDATE SKIP LOCKED`.execute(trx)).rows[0];
+      if (!travado) return { tipo: "pular" as const, documentoId: candidato.id };
+      // Confere de novo depois da trava.
+      if (!(await precisa(trx, candidato.id)).rows[0]) return { tipo: "pular" as const, documentoId: candidato.id };
+      const ref = (await sql<{ referencia: string }>`SELECT referencia FROM fiscal_documento WHERE id = ${candidato.id}`.execute(trx)).rows[0]!.referencia;
+      const envio = (await sql<{ id: string }>`INSERT INTO fiscal_envio (documento_id, operacao, provedor) VALUES (${candidato.id}, 'consultar', ${provedor}) RETURNING id::text AS id`.execute(trx)).rows[0]!;
+      return { tipo: "consultar" as const, documentoId: candidato.id, envioId: envio.id, referencia: ref };
+    });
+    if (pego === null) break;
+    if (pego.tipo === "pular") {
+      pular.push(pego.documentoId);
+      continue;
+    }
+    pular.push(pego.documentoId);
+    const ch = await comLimite(() => emissor.consultar(pego.referencia), opcoes.limiteMs ?? LIMITE_DO_EMISSOR_MS);
+    await registrarEmissao(db, pego.documentoId, pego.envioId, ch, c);
+    if (!ch.ok || ch.valor.situacao === "processando") await alertarSemResposta(db, pego.documentoId);
+  }
+  return c;
+}
+
+/** Nota enviando sem resposta há mais de 10 minutos: alerta uma vez (quem cuida do fiscal fala com o emissor). */
+async function alertarSemResposta(db: Banco, documentoId: number): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`fiscal_sem_resposta:${documentoId}`}))`.execute(trx);
+    const s = (
+      await sql<{ situacao: string; velha: boolean }>`
+        SELECT situacao, desde <= clock_timestamp() - make_interval(mins => ${SEM_RESPOSTA_ALERTA_MINUTOS}) AS velha FROM fiscal_documento_situacao WHERE documento_id = ${documentoId}`.execute(trx)
+    ).rows[0];
+    if (!s || s.situacao !== "enviando" || !s.velha) return;
+    if ((await sql`SELECT 1 FROM aviso WHERE tipo = 'fiscal.sem_resposta' AND dados ->> 'documentoId' = ${String(documentoId)}`.execute(trx)).rows.length) return;
+    await alertaDaNota(trx, documentoId, "fiscal.sem_resposta", (r) => `${r}: o emissor não responde sobre a nota há mais de ${SEM_RESPOSTA_ALERTA_MINUTOS} minutos. O sistema continua consultando; se demorar, fale com o emissor.`);
+  });
+}
+
+/**
+ * Worker: pede ao emissor o cancelamento das notas com "cancelamento pedido". A porta exige que cancelar de novo a
+ * mesma referência devolva o mesmo cancelamento, então sem resposta é seguro tentar de novo (depois da espera).
+ */
+export async function cancelarNotasPedidas(db: Banco, emissor: EmissorFiscal, opcoes: Opcoes = {}): Promise<Contagem> {
+  const c = contagemVazia();
+  const limite = Math.min(opcoes.limite ?? LOTE, LOTE);
+  const espera = opcoes.esperaSegundos ?? ESPERA_PARA_CONSULTAR_SEGUNDOS;
+  const perdido = opcoes.perdidoSegundos ?? ENVIO_PERDIDO_SEGUNDOS;
+  const provedor = nomeDoEmissor(emissor);
+  const pular: number[] = [];
+  const precisa = (trx: Banco, docId: number | null) => sql<{ id: number; motivo: string; referencia: string }>`
+    SELECT d.id, ev.motivo, d.referencia FROM fiscal_documento d JOIN fiscal_documento_situacao s ON s.documento_id = d.id
+    JOIN fiscal_documento_evento ev ON ev.id = s.evento_id
+    LEFT JOIN LATERAL (SELECT e.em, r.em AS respondido_em FROM fiscal_envio e LEFT JOIN fiscal_resposta r ON r.envio_id = e.id
+                       WHERE e.documento_id = d.id ORDER BY e.id DESC LIMIT 1) u ON true
+    WHERE s.situacao = 'cancelamento_pedido'
+      AND (u.em IS NULL OR u.em < s.desde
+           OR (u.respondido_em IS NULL AND u.em <= clock_timestamp() - make_interval(secs => ${perdido}))
+           OR u.respondido_em <= clock_timestamp() - make_interval(secs => ${espera}))
+      AND ${docId === null ? sql`NOT (d.id = ANY(${pular}::int[]))` : sql`d.id = ${docId}`}
+    ORDER BY d.id LIMIT 1`.execute(trx);
+  for (let i = 0; i < limite; i++) {
+    const pego = await db.transaction().execute(async (trx) => {
+      const candidato = (await precisa(trx, null)).rows[0];
+      if (!candidato) return null;
+      if (!(await sql`SELECT id FROM fiscal_documento WHERE id = ${candidato.id} FOR UPDATE SKIP LOCKED`.execute(trx)).rows.length) return { tipo: "pular" as const, documentoId: candidato.id };
+      const agora = (await precisa(trx, candidato.id)).rows[0];
+      if (!agora) return { tipo: "pular" as const, documentoId: candidato.id };
+      const envio = (await sql<{ id: string }>`INSERT INTO fiscal_envio (documento_id, operacao, provedor) VALUES (${agora.id}, 'cancelar', ${provedor}) RETURNING id::text AS id`.execute(trx)).rows[0]!;
+      return { tipo: "cancelar" as const, documentoId: agora.id, envioId: envio.id, referencia: agora.referencia, motivo: agora.motivo };
+    });
+    if (pego === null) break;
+    if (pego.tipo === "pular") {
+      pular.push(pego.documentoId);
+      continue;
+    }
+    pular.push(pego.documentoId);
+    const ch = await comLimite(() => emissor.cancelar({ referencia: pego.referencia, motivo: pego.motivo }), opcoes.limiteMs ?? LIMITE_DO_EMISSOR_MS);
+    await db.transaction().execute(async (trx) => {
+      await sql`SELECT 1 FROM fiscal_documento WHERE id = ${pego.documentoId} FOR UPDATE`.execute(trx);
+      const agora = await situacaoAtual(trx, pego.documentoId);
+      if (!ch.ok) {
+        await resposta(trx, pego.envioId, "sem_resposta", ch.erro, ch.ms);
+        c.semResposta++;
+        return;
+      }
+      const v = ch.valor;
+      if (v.situacao === "cancelada") {
+        await resposta(trx, pego.envioId, "cancelada", null, ch.ms);
+        if (agora === "cancelamento_pedido") {
+          await evento(trx, pego.documentoId, "cancelada", { origem: "provedor", protocolo: v.protocolo });
+          c.canceladas++;
+        } else c.repetidas++;
+        return;
+      }
+      await resposta(trx, pego.envioId, "cancelamento_recusado", `${v.codigo}: ${v.motivo}`, ch.ms);
+      if (agora !== "cancelamento_pedido") return;
+      await evento(trx, pego.documentoId, "cancelamento_recusado", { origem: "provedor", codigo: v.codigo, motivo: v.motivo });
+      await alertaDaNota(trx, pego.documentoId, "fiscal.cancelamento_recusado", (r) => `${r}: o emissor recusou o cancelamento da nota (${v.codigo}: ${v.motivo}). A nota continua valendo.`);
+      c.recusados++;
+    });
+  }
+  return c;
+}
+
+/** Uma volta do worker: pedidos de nota da outbox, envio, consulta e cancelamento. Sem emissor: só cria os documentos. */
+export async function rodarFiscal(db: Banco, emissor: EmissorFiscal | null, opcoes: Opcoes = {}) {
+  const pedidos = await tratarPedidosDeNota(db);
+  if (!emissor) return { pedidos, envio: contagemVazia(), consulta: contagemVazia(), cancelamento: contagemVazia() };
+  const envio = await enviarNotasPendentes(db, emissor, opcoes);
+  const consulta = await consultarNotasEmAberto(db, emissor, opcoes);
+  const cancelamento = await cancelarNotasPedidas(db, emissor, opcoes);
+  return { pedidos, envio, consulta, cancelamento };
+}
+
+// ---------------------------------------------------------------- telas: lista, gaveta e ações
+
+type LinhaDaNota = {
+  id: number;
+  pedido_id: number;
+  tipo: "mesa" | "balcao" | "retirada";
+  mesa: string | null;
+  nome: string | null;
+  situacao: SituacaoDaNota;
+  serie_doc: number | null;
+  numero_doc: number | null;
+  serie_aut: number | null;
+  numero_aut: number | null;
+  total_centavos: number;
+  criado_em: Date;
+  desde: Date;
+  motivo: string | null;
+};
+
+const selectDaNota = (extra = sql``) => sql`
+  SELECT d.id, d.pedido_id, p.tipo, p.mesa, p.nome, s.situacao, d.serie AS serie_doc, d.numero AS numero_doc, a.serie AS serie_aut, a.numero AS numero_aut,
+    d.total_centavos, d.criado_em, s.desde,
+    CASE WHEN s.situacao IN ('rejeitada', 'cancelamento_recusado') THEN ult.motivo END AS motivo ${extra}
+  FROM fiscal_documento d
+  JOIN fiscal_documento_situacao s ON s.documento_id = d.id
+  JOIN fiscal_documento_evento ult ON ult.id = s.evento_id
+  JOIN pedido p ON p.id = d.pedido_id
+  LEFT JOIN fiscal_documento_evento a ON a.documento_id = d.id AND a.situacao = 'autorizada'`;
+
+const naLista = (x: LinhaDaNota, mesas: Map<string, string>): NotaNaLista => ({
+  id: x.id,
+  pedidoId: x.pedido_id,
+  rotulo: rotuloDoPedido({ tipo_pedido: x.tipo, mesa: x.mesa, nome: x.nome, pedido_id: x.pedido_id }, mesas),
+  situacao: x.situacao,
+  serie: x.serie_aut ?? x.serie_doc,
+  numero: x.numero_aut ?? x.numero_doc,
+  totalCentavos: x.total_centavos,
+  criadaEm: new Date(x.criado_em).toISOString(),
+  atualizadaEm: new Date(x.desde).toISOString(),
+  motivo: x.motivo,
+});
+
+const esquemaDaLista = z.object({ situacao: z.enum(["todas", "pendente", "enviando", "autorizada", "rejeitada", "contingencia", "cancelamento_pedido", "cancelada", "cancelamento_recusado"], { error: "Situação inválida." }).default("todas") }).strict();
+
+/** As notas da loja, da mais nova para a mais antiga (até 500), com a situação de agora. */
+export async function listarNotas(db: Banco, ator: Ator | null, filtro: unknown = {}): Promise<NotaNaLista[]> {
+  const quem = await daUnidade(db, ator, "fiscal.ver", "fiscal_documento");
+  const { situacao } = validar(esquemaDaLista, filtro ?? {});
+  const r = await sql<LinhaDaNota>`${selectDaNota()}
+    WHERE d.unidade_id = ${quem.unidadeId} ${situacao === "todas" ? sql`` : sql`AND s.situacao = ${situacao}`}
+    ORDER BY d.id DESC LIMIT 500`.execute(db);
+  const mesas = await nomesDasMesas(db, quem.unidadeId);
+  return r.rows.map((x) => naLista(x, mesas));
+}
+
+/** Prazo de cancelamento: até quando (nulo se não autorizada ou sem prazo definido). */
+function cancelarAte(autorizadaEm: Date | null, prazoMinutos: number | null): Date | null {
+  return autorizadaEm && prazoMinutos ? new Date(autorizadaEm.getTime() + prazoMinutos * 60_000) : null;
+}
+
+async function lerDetalhe(db: Banco, quem: Ator & { unidadeId: number }, documentoId: number, emissor: EmissorFiscal | null): Promise<DetalheDaNota> {
+  const x = (
+    await sql<LinhaDaNota & { referencia: string; numeracao: Numeracao; venda: VendaDaNota; chave: string | null; protocolo: string | null; autorizada_em: Date | null; agora: Date }>`
+      ${selectDaNota(sql`, d.referencia, d.numeracao, d.venda, a.chave, a.protocolo, a.em AS autorizada_em, clock_timestamp() AS agora`)}
+      WHERE d.id = ${documentoId} AND d.unidade_id = ${quem.unidadeId}`.execute(db)
+  ).rows[0];
+  if (!x) throw new ErroDeRegra("nao_encontrado", "Nota não encontrada.");
+  const historico = (
+    await sql<{ situacao: SituacaoDaNota; nome: string | null; origem: string; em: Date; codigo: string | null; motivo: string | null }>`
+      SELECT e.situacao, u.nome, e.origem, e.em, e.codigo, e.motivo FROM fiscal_documento_evento e LEFT JOIN usuario u ON u.id = e.por
+      WHERE e.documento_id = ${documentoId} ORDER BY e.id`.execute(db)
+  ).rows.map((h) => ({
+    situacao: h.situacao,
+    por: h.nome ?? (h.origem === "provedor" ? "o emissor" : h.origem === "local" ? "a conferência do cadastro" : "o sistema"),
+    em: new Date(h.em).toISOString(),
+    codigo: h.codigo,
+    motivo: h.motivo,
+  }));
+  const envios: EnvioDaNota[] = (
+    await sql<{ operacao: EnvioDaNota["operacao"]; em: Date; resultado: string | null; detalhe: string | null }>`
+      SELECT e.operacao, e.em, r.resultado, r.detalhe FROM fiscal_envio e LEFT JOIN fiscal_resposta r ON r.envio_id = e.id
+      WHERE e.documento_id = ${documentoId} ORDER BY e.id DESC LIMIT 50`.execute(db)
+  ).rows.map((e) => ({ operacao: e.operacao, em: new Date(e.em).toISOString(), resultado: e.resultado, detalhe: e.detalhe }));
+  const config = await configFiscalDaUnidade(db, quem.unidadeId);
+  const ate = cancelarAte(x.autorizada_em ? new Date(x.autorizada_em) : null, config.prazoCancelamentoMinutos);
+  const opera = pode(quem.cargoAtivo, "fiscal.operar");
+  const mesas = await nomesDasMesas(db, quem.unidadeId);
+  return {
+    ...naLista(x, mesas),
+    referencia: x.referencia,
+    numeracao: x.numeracao,
+    chave: x.chave,
+    protocolo: x.protocolo,
+    venda: x.venda,
+    historico,
+    envios,
+    autorizadaEm: x.autorizada_em ? new Date(x.autorizada_em).toISOString() : null,
+    cancelarAte: ate?.toISOString() ?? null,
+    prazoDefinido: config.prazoCancelamentoMinutos !== null,
+    podeReenviar: opera && x.situacao === "rejeitada",
+    podeCancelar: opera && (x.situacao === "autorizada" || x.situacao === "cancelamento_recusado") && ate !== null && new Date(x.agora) <= ate,
+    simulacao: emissor?.simulacao ?? false,
+  };
+}
+
+export async function verNota(db: Banco, ator: Ator | null, dados: unknown, emissor: EmissorFiscal | null): Promise<DetalheDaNota> {
+  const quem = await daUnidade(db, ator, "fiscal.ver", "fiscal_documento");
+  const d = validar(z.object({ id: id("Nota") }).strict(), dados);
+  return lerDetalhe(db, quem, d.id, emissor);
+}
+
+/**
+ * Reenviar depois de corrigir (ex.: o NCM do produto): a nota rejeitada volta a pendente, com a MESMA referência (o
+ * emissor nunca faz outra nota). Tocar duas vezes não faz nada a mais. A conta precisa continuar paga.
+ */
+export async function reenviarNota(db: Banco, ator: Ator | null, dados: unknown, emissor: EmissorFiscal | null): Promise<DetalheDaNota> {
+  const quem = await daUnidade(db, ator, "fiscal.operar", "fiscal_documento");
+  const d = validar(z.object({ id: id("Nota") }).strict(), dados);
+  await db.transaction().execute(async (trx) => {
+    const doc = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM fiscal_documento WHERE id = ${d.id} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
+    if (!doc) throw new ErroDeRegra("nao_encontrado", "Nota não encontrada.");
+    const agora = await situacaoAtual(trx, d.id);
+    if (agora === "pendente" || agora === "enviando") return; // já vai (toque duplo)
+    if (agora !== "rejeitada") throw new ErroDeRegra("conflito", "Só uma nota rejeitada pode ser reenviada.");
+    const conta = (await sql<{ tipo: string }>`SELECT tipo FROM pedido_conta_evento WHERE pedido_id = ${doc.pedido_id} ORDER BY id DESC LIMIT 1`.execute(trx)).rows[0];
+    if (conta?.tipo !== "quitada") throw new ErroDeRegra("conflito", "A conta deste pedido foi reaberta: a nota só vai de novo depois do Pago.");
+    await evento(trx, d.id, "pendente", { origem: "pessoa", por: quem.usuarioId, motivo: "Reenviada depois de corrigir." });
+    await auditar(trx, { usuarioId: quem.usuarioId, acao: "fiscal.operar", resultado: "permitido", alvoTipo: "fiscal_documento", alvoId: d.id, detalhes: { operacao: "reenviar" }, ip: quem.ip });
+  });
+  return lerDetalhe(db, quem, d.id, emissor);
+}
+
+const motivoDoCancelamento = z
+  .string({ error: "Escreva o motivo do cancelamento." })
+  .transform((s) => s.trim())
+  .pipe(z.string().min(3, "Motivo: escreva pelo menos 3 letras.").max(255, "Motivo: no máximo 255 letras."))
+  .refine((v) => !/\p{Cc}/u.test(v), "Motivo com caractere inválido.");
+
+/**
+ * Pedir o cancelamento de uma nota autorizada, dentro do prazo configurado (a definir com o contador; sem prazo, o
+ * sistema não cancela). O worker pede ao emissor. Tocar duas vezes não pede de novo.
+ */
+export async function pedirCancelamentoDaNota(db: Banco, ator: Ator | null, dados: unknown, emissor: EmissorFiscal | null): Promise<DetalheDaNota> {
+  const quem = await daUnidade(db, ator, "fiscal.operar", "fiscal_documento");
+  const d = validar(z.object({ id: id("Nota"), motivo: motivoDoCancelamento }).strict(), dados);
+  await db.transaction().execute(async (trx) => {
+    const doc = (await sql`SELECT 1 FROM fiscal_documento WHERE id = ${d.id} AND unidade_id = ${quem.unidadeId} FOR UPDATE`.execute(trx)).rows[0];
+    if (!doc) throw new ErroDeRegra("nao_encontrado", "Nota não encontrada.");
+    const agora = await situacaoAtual(trx, d.id);
+    if (agora === "cancelamento_pedido" || agora === "cancelada") return; // toque duplo
+    if (agora !== "autorizada" && agora !== "cancelamento_recusado") throw new ErroDeRegra("conflito", "Só uma nota autorizada pode ser cancelada.");
+    const config = await configFiscalDaUnidade(trx, quem.unidadeId);
+    if (config.prazoCancelamentoMinutos === null)
+      throw new ErroDeRegra("conflito", "O prazo de cancelamento ainda não foi definido (a definir com o contador). Configure em Configurações, Nota fiscal.");
+    const a = (
+      await sql<{ dentro: boolean }>`
+        SELECT em + make_interval(mins => ${config.prazoCancelamentoMinutos}) >= clock_timestamp() AS dentro
+        FROM fiscal_documento_evento WHERE documento_id = ${d.id} AND situacao = 'autorizada'`.execute(trx)
+    ).rows[0]!;
+    if (!a.dentro) throw new ErroDeRegra("conflito", `Passou do prazo de cancelamento (${config.prazoCancelamentoMinutos} minutos depois da autorização). Fale com o contador.`);
+    await evento(trx, d.id, "cancelamento_pedido", { origem: "pessoa", por: quem.usuarioId, motivo: d.motivo });
+    await auditar(trx, { usuarioId: quem.usuarioId, acao: "fiscal.operar", resultado: "permitido", alvoTipo: "fiscal_documento", alvoId: d.id, detalhes: { operacao: "cancelar", motivo: d.motivo }, ip: quem.ip });
+  });
+  return lerDetalhe(db, quem, d.id, emissor);
+}

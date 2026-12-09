@@ -9,18 +9,18 @@
 import type { IconeDoMenu } from "./aplicativos";
 import { CARGOS, NOME_DO_CARGO, pode, type Acao, type Cargo } from "./permissoes";
 
-export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio"] as const;
+export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio", "fiscal"] as const;
 export type CodigoDaSecao = (typeof CODIGOS_DAS_SECOES)[number];
 
-export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site"] as const;
+export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "fiscal"] as const;
 export type CodigoDaTela = (typeof CODIGOS_DAS_TELAS)[number];
 
 export type TelaDeConfiguracao = {
   codigo: CodigoDaTela;
   /** Nome da tela antiga (vira o subtítulo dentro da seção). */
   nome: string;
-  /** Endereço antigo: continua funcionando e leva a esta seção e a este ponto. */
-  caminhoAntigo: string;
+  /** Endereço antigo: continua funcionando e leva a esta seção e a este ponto. Nulo: tela que já nasceu aqui. */
+  caminhoAntigo: string | null;
   /** A mesma ação que a página antiga conferia (`exige` da Casca). */
   acao: Acao;
 };
@@ -62,6 +62,14 @@ export const SECOES_DE_CONFIGURACOES: readonly SecaoDeConfiguracoes[] = [
     nome: "Cardápio e site",
     icone: "livro",
     telas: [{ codigo: "precos-site", nome: "Preços no site", caminhoAntigo: "/site/precos", acao: "site.precos" }],
+  },
+  {
+    // Configuração fiscal da loja (E20 parte 1, decisão 0048): nasceu aqui, sem endereço antigo. Só quem muda
+    // (fiscal.configurar: sócios e administrador; hipótese da 0048) vê a seção.
+    codigo: "fiscal",
+    nome: "Nota fiscal",
+    icone: "documento",
+    telas: [{ codigo: "fiscal", nome: "Configuração fiscal", caminhoAntigo: null, acao: "fiscal.configurar" }],
   },
 ];
 

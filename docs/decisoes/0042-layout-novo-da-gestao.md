@@ -140,12 +140,13 @@ estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 | 50 | `/segundo-fator` | Segundo fator | 12 | Sem casca |
 | 51 | `/site/precos` | Preços no site (leva a `/configuracoes`, seção Cardápio e site) | 8 | Configurações (endereço antigo, redireciona) |
 | 52 | `/turnos` | Turnos (leva a `/configuracoes`, seção Loja e horários) | 8 | Configurações (endereço antigo, redireciona) |
-| 53 | `/configuracoes` | Configurações (a tela única, com as seções Caixa, Loja e horários, Cozinha e previsão, Cardápio e site) | 8 | Configurações |
+| 53 | `/configuracoes` | Configurações (a tela única, com as seções Caixa, Loja e horários, Cozinha e previsão, Cardápio e site e, desde a E20, Nota fiscal) | 8 | Configurações |
 | 54 | `/relatorios/vendas` | Relatório de vendas | 10 | Painel |
 | 55 | `/estoque/sorvete` | Potes de sorvete (60 Sabores; E21 parte 2, decisão 0045) | 6 | Lista padrão + gaveta |
 | 56 | `/convenios` | Convênios de empresas (convênio de almoço; E21 parte 4, decisão 0047) | 11 | Lista padrão + gaveta |
 | 57 | `/financeiro/faturas` | Faturas das empresas (conta a receber dos convênios; E21 parte 4, decisão 0047) | 11 | Lista padrão + gaveta |
 | 58 | `/estoque/sorvete/dia` | Fechamento da sorveteria (60 Sabores; E21 parte 3, decisão 0046) | 8 | Configurações (um formulário só, com revisão antes de gravar) |
+| 59 | `/notas-fiscais` | Notas fiscais (núcleo fiscal com emissor simulado; E20 parte 1, decisão 0048) | 11 | Lista padrão + gaveta |
 
 Telas desenhadas que ainda não existem (Cargos, Relatório de vendas, Busca geral, a tela única de
 Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos. Cargos (parte 9) nasceu como aba de `/funcionarios`, sem

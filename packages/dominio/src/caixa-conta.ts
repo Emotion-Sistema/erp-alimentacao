@@ -43,6 +43,7 @@ import {
 import { ErroDeRegra } from "./erros";
 import { AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
 import { descontoDoConvenio } from "./convenios-comum";
+import { notaDoPedidoNoCaixa } from "./fiscal-caixa";
 import { contaQuitada } from "./pedidos";
 import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
 import { entregasDoPedido } from "./retiradas";
@@ -153,6 +154,7 @@ export async function calcularConta(db: Banco, pedidoId: number): Promise<ContaN
     divisao,
     pagoSemDonoCentavos: porPagador.semDono,
     divisaoParaRevisar: porPagador.revisar,
+    notaFiscal: await notaDoPedidoNoCaixa(db, pedidoId),
   };
 }
 

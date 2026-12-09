@@ -13,7 +13,7 @@ export default async function PaginaProdutos() {
   const ator = await carregarAtor();
   return (
     <Casca ator={ator} app="cadastros" exige="cadastros.ver">
-      <ListaDeProdutos podeGerenciar={pode(ator.cargoAtivo, "cadastros.gerenciar")} usuarioId={ator.usuarioId} />
+      <ListaDeProdutos podeGerenciar={pode(ator.cargoAtivo, "cadastros.gerenciar")} podeFiscal={pode(ator.cargoAtivo, "fiscal.configurar")} usuarioId={ator.usuarioId} />
     </Casca>
   );
 }

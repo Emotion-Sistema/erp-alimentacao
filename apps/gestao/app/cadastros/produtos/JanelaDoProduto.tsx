@@ -18,10 +18,12 @@
  * e Foto (os painéis ficam montados: trocar de aba não perde o que foi digitado), a ajuda de cada campo recolhida
  * num "?" e o rodapé fixo com Cancelar e o Salvar (o botão forte). Erro de um campo de outra aba leva até ela.
  * Os campos, as conferências e a gravação são os mesmos de antes.
+ * Aba Fiscal (E20 parte 1, decisão 0048): NCM, CFOP, CST/CSOSN e origem (`FiscalDoProduto.tsx`), só formato; grava junto
+ * com o Salvar (depois do produto) para quem tem fiscal.configurar; os outros veem só para ler.
  */
-type AbaDoProduto = "dados" | "preco" | "ficha" | "foto";
+type AbaDoProduto = "dados" | "preco" | "ficha" | "foto" | "fiscal";
 import Link from "next/link";
-import { useId, useState, type FormEvent } from "react";
+import { useCallback, useId, useRef, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import { motivoForaDeVenda, seloDaMargem, type LinhaDaListaDeProdutos } from "@erp/dominio/lista-de-produtos";
 import {
@@ -41,6 +43,7 @@ import { PosicaoNaLista } from "../PosicaoNaLista";
 import { JanelaModal, usarPedirFechar } from "../JanelaModal";
 import type { Categoria } from "../horarios/contas";
 import { AdicionaisDoProduto } from "./AdicionaisDoProduto";
+import { FiscalDoProduto, type ControleDoFiscal } from "./FiscalDoProduto";
 import { enderecoDaFoto, FotoDoProduto } from "./FotoDoProduto";
 import { nomeDaOpcao, nomeDaParte, novaChaveDoCombo, opcaoForaDeVenda, PartesDoCombo, type LinhaDaParte } from "./PartesDoCombo";
 import { PreviaDoPreco } from "./PreviaDoPreco";
@@ -74,6 +77,7 @@ export function JanelaDoProduto({
   tipos,
   grupos,
   podeGerenciar,
+  podeFiscal = false,
   aoFechar,
   aoSalvo,
   aoMudouSemFechar,
@@ -96,6 +100,8 @@ export function JanelaDoProduto({
   grupos: GrupoDeAdicionais[];
   /** `cadastros.gerenciar`: sem ela, a foto aparece sem botões (o servidor confere de novo). */
   podeGerenciar: boolean;
+  /** `fiscal.configurar`: muda o cadastro fiscal (sem ela, a aba Fiscal é só para ler). */
+  podeFiscal?: boolean;
   aoFechar: () => void;
   aoSalvo: (p: Produto, criado: boolean) => void;
   /** Algo foi gravado e a janela continua aberta (foto trocada, ou produto criado com a foto falhando). */
@@ -162,6 +168,11 @@ export function JanelaDoProduto({
   const [posicao, setPosicao] = useState(posicaoInicial);
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
+  // O cadastro fiscal (aba Fiscal) grava depois do produto, no mesmo Salvar.
+  const fiscal = useRef<ControleDoFiscal | null>(null);
+  const registrarFiscal = useCallback((c: ControleDoFiscal | null) => {
+    fiscal.current = c;
+  }, []);
 
   const passaPelaProducao = !eCombo && tipo !== "" && tipo !== SEM_PRODUCAO;
   const deliveryNosTamanhos = !mesmoPreco || acrescimoDiferente;
@@ -352,6 +363,8 @@ export function JanelaDoProduto({
     if (!eCombo && tipo === "") return erroNa("dados", TP.janela.faltaTipo);
     const min = tempo.trim();
     if (passaPelaProducao && (!/^\d{1,3}$/.test(min) || Number(min) < 1 || Number(min) > TEMPO_DE_PREPARO_MAXIMO)) return erroNa("dados", TP.janela.tempoInvalido(TEMPO_DE_PREPARO_MAXIMO));
+    const formatoFiscal = fiscal.current?.conferir() ?? null;
+    if (formatoFiscal) return erroNa("fiscal", formatoFiscal);
     const mudouDeCategoria = !!produto && categoriaId !== produto.categoriaId;
     setGravando(true);
     const r = await chamar<Produto>("/api/cadastros/produtos", "POST", {
@@ -374,8 +387,19 @@ export function JanelaDoProduto({
       // editar o preço não desfaz a ordem que outra pessoa mudou.
       ...(!produto || (produto.ativo && (mudouDeCategoria || posicao !== posicaoInicial)) ? { posicao } : {}),
     });
+    if (!r.ok || !r.dados) {
+      setGravando(false);
+      return setErro(r.mensagem);
+    }
+    const falhaFiscal = fiscal.current ? await fiscal.current.salvar(r.dados.id) : null;
     setGravando(false);
-    if (!r.ok || !r.dados) return setErro(r.mensagem);
+    if (falhaFiscal) {
+      // O produto ficou gravado; o cadastro fiscal não. A janela continua aberta (salvar de novo altera o mesmo produto).
+      if (!produto) setCriado(r.dados);
+      erroNa("fiscal", `O produto foi salvo, mas o cadastro fiscal não: ${falhaFiscal}`);
+      aoMudouSemFechar();
+      return;
+    }
     if (!produto && temFotoPendente) {
       // Produto criado: agora a foto vai. Fechar a janela daqui em diante não perde o produto.
       setCriado(r.dados);
@@ -403,6 +427,7 @@ export function JanelaDoProduto({
     { id: "preco", nome: TP.gaveta.abas.preco },
     { id: "ficha", nome: TP.gaveta.abas.ficha },
     { id: "foto", nome: TP.gaveta.abas.foto },
+    { id: "fiscal", nome: TP.gaveta.abas.fiscal },
   ];
 
   return (
@@ -562,6 +587,9 @@ export function JanelaDoProduto({
               }}
               aoGravada={fotoGravada}
             />
+          </PainelDaAba>
+          <PainelDaAba id="fiscal" atual={aba} prefixo={prefixo}>
+            <FiscalDoProduto produtoId={idGravado} podeMudar={podeFiscal} aoRegistrar={registrarFiscal} aoMexer={() => setSujo(true)} />
           </PainelDaAba>
         </form>
       </AjudaRecolhida>

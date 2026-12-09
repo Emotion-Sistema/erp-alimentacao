@@ -187,3 +187,7 @@
   body:has(.cfg-barra) .barra { display: none; }
   body:has(.cfg-barra) .cfg__conteudo { padding-bottom: 9rem; }
 }
+/* Nota fiscal (E20 parte 1, decisão 0048): valor só para ler, os dois números lado a lado e o "quem mudou". */
+.casca .cfg-fiscal__valor { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
+.cfg-fiscal__par { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--espaco-3); }
+.casca .cfg-fiscal__quem { margin: var(--espaco-3) 0 0; font-size: 0.8125rem; }

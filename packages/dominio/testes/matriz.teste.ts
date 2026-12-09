@@ -13,27 +13,31 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   "producao.ver", "estoque.cozinha", "estoque.salao", "sorveteria.lancar", "compras.gerenciar", "compras.materiais", "custos.ver",
   "estoque.desfazer", "caixa.autorizar", "caixa.configurar", "motoboys.organizar",
   "caixa.fechamentos_ver", "caixa.conferir", "site.precos", "empresas.ver", "empresas.gerenciar",
+  // Notas fiscais (decisão 0048, hipótese): a gerência vê, reenvia e pede o cancelamento.
+  "fiscal.ver", "fiscal.operar",
 ];
 const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver", "funcionarios.consumo"];
 
 const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0044 (responsável, 08/12/2026): só os sócios definem o valor do aviso da conta do funcionário.
   // Decisão 0047 (hipótese): o cadastro dos convênios de empresas é dos sócios e do administrador.
-  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar"],
-  administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO, "convenios.gerenciar"],
+  // Decisão 0048 (hipótese): a configuração fiscal e o cadastro fiscal dos produtos, só sócios e administrador.
+  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar"],
+  administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", ...FINANCEIRO, "convenios.gerenciar"],
   // Decisão 0041: o sócio gerente tem o mesmo que o sócio investidor; o gerente (não sócio), o que o
   // gerente geral tinha antes.
-  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar"],
+  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar"],
   // Decisão 0044: a conta do funcionário é dado do financeiro; o gerente (não sócio) não vê.
   gerente: GESTAO_SEM_FINANCEIRO,
-  financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "compras.materiais", "cadastros.ver"],
+  // Decisão 0048 (hipótese): o financeiro e o contador veem as notas fiscais, sem reenviar nem cancelar.
+  financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "compras.materiais", "cadastros.ver", "fiscal.ver"],
   supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", "estoque.salao", "sorveteria.lancar", "caixa.autorizar", "mesas.numerar"],
   atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue"],
   caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos"],
   cozinheira: ["producao.ver", "producao.operar", "producao.sensivel", "estoque.cozinha", "cadastros.ver"],
   auxiliar_cozinha: ["producao.ver", "producao.operar"],
   motoboy: ["entregas.proprias", "pedidos.marcar_entregue"],
-  contador: ["contabil.ver"],
+  contador: ["contabil.ver", "fiscal.ver"],
 };
 
 describe("matriz de permissões", () => {
@@ -69,7 +73,7 @@ describe("matriz de permissões", () => {
 
   it("motoboy e contador só têm o que é deles", () => {
     expect(ESPERADO.motoboy).not.toContain("pedidos.ver_todos");
-    expect(PERMISSOES.contador).toEqual(["contabil.ver"]);
+    expect(PERMISSOES.contador).toEqual(["contabil.ver", "fiscal.ver"]);
   });
 
   it("quem dá um cargo já tem todo o poder dele (fora as ações exclusivas de quem faz o trabalho)", () => {

@@ -94,6 +94,8 @@ const PRODUCAO: DestinoDoAlerta = { texto: "Ver", caminho: "/producao", exige: [
 const MESAS: DestinoDoAlerta = { texto: "Ver mesa", caminho: "/atendimento", exige: ["pedidos.lancar"] };
 const MEUS_PEDIDOS: DestinoDoAlerta = { texto: "Ver", caminho: "/atendimento/pedidos", exige: ["pedidos.lancar"] };
 const HISTORICO: DestinoDoAlerta = { texto: "Ver", caminho: "/historico", exige: ["pedidos.cancelar"] };
+// Notas fiscais (E20 parte 1, decisão 0048): quem cuida do fiscal corrige e reenvia (ou cancela) na tela das notas.
+const NOTAS: DestinoDoAlerta = { texto: "Ver", caminho: "/notas-fiscais", exige: ["fiscal.ver"] };
 
 /** Marcador: o destino do estoque depende da área do aviso (cozinha ou salão). */
 const DA_AREA = "da_area" as const;
@@ -147,6 +149,13 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "producao.ticket_nao_recebido": { icone: "chama", titulo: "Cozinha não recebeu o pedido", comoSai: "mao", destinos: [PRODUCAO] },
   "producao.entrega_falhou": { icone: "chama", titulo: "Pedido não chegou à cozinha", comoSai: "mao", destinos: [PRODUCAO] },
   "pedido.item_cancelado": { icone: "recibo", titulo: "Item cancelado", comoSai: "mao", destinos: [HISTORICO] },
+  // Notas fiscais (decisão 0048): saem à mão (a ação é na tela das notas: reenviar ou cancelar).
+  "fiscal.rejeitada": { icone: "recibo", titulo: "Nota fiscal rejeitada", comoSai: "mao", destinos: [NOTAS] },
+  "fiscal.cancelamento_recusado": { icone: "recibo", titulo: "Cancelamento de nota recusado", comoSai: "mao", destinos: [NOTAS] },
+  "fiscal.conta_reaberta": { icone: "recibo", titulo: "Conta reaberta com nota pedida", comoSai: "mao", destinos: [NOTAS] },
+  "fiscal.conta_mudou": { icone: "recibo", titulo: "Conta paga de novo com outro valor", comoSai: "mao", destinos: [NOTAS] },
+  "fiscal.sem_resposta": { icone: "relogio", titulo: "Emissor fiscal sem resposta", comoSai: "mao", destinos: [NOTAS] },
+  "fiscal.falhou": { icone: "recibo", titulo: "Nota fiscal não criada", comoSai: "mao", destinos: [NOTAS] },
   "empresas.orcamento": { icone: "recibo", titulo: "Pedido de orçamento pelo site", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/empresas", exige: ["empresas.ver"] }] },
   codigo_bloqueado: { icone: "pessoa", titulo: "Código pessoal bloqueado", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/funcionarios", exige: ["usuarios.ver"] }] },
 };

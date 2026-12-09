@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Trava do Pix (decisão 0043): a PRODUÇÃO nunca liga o provedor de simulação.
+# Trava do Pix (decisão 0043) e do emissor fiscal (decisão 0048): a PRODUÇÃO nunca liga um simulador.
 #
-# A regra que vale é a do código: com ERP_AMBIENTE=producao o simulador é recusado sempre (ambientePermiteSimulador).
+# A regra que vale é a do código: com ERP_AMBIENTE=producao os simuladores são recusados sempre (ambientePermiteSimulador
+# e ambientePermiteEmissorSimulado).
 # Por isso a configuração de produção PRECISA declarar ERP_AMBIENTE=producao, literal, numa linha só. Este script:
 #   1. EXIGE essa declaração em cada arquivo de configuração de produção (os que dão variáveis aos serviços);
-#   2. como reforço, RECUSA em qualquer arquivo conferido ERP_PIX_PROVEDOR=simulador e ERP_AMBIENTE diferente de
+#   2. como reforço, RECUSA em qualquer arquivo conferido ERP_PIX_PROVEDOR=simulador, ERP_FISCAL_PROVEDOR=simulador e
+#      ERP_AMBIENTE diferente de
 #      producao (homologacao, desenvolvimento, ${VARIAVEL}, valor em várias linhas: tudo que não for o literal).
 # Busca de texto não entende YAML ou JSON por inteiro; por isso a exigência (1) é o que protege, e a dúvida reprova.
 #
@@ -42,6 +44,7 @@ erros=""
 q="[\"']?"
 nome_amb="${q}ERP_AMBIENTE${q}"
 nome_prov="${q}ERP_PIX_PROVEDOR${q}"
+nome_fiscal="${q}ERP_FISCAL_PROVEDOR${q}"
 sep="[[:space:]]*[:=][[:space:]]*"
 
 # Tudo depois de # é comentário: não declara nem atribui nada (nem "... # ERP_AMBIENTE: producao" no fim da linha).
@@ -61,6 +64,8 @@ for f in "${recusar[@]}"; do
   [ -f "$f" ] || continue
   achados="$(sem_comentario "$f" | grep -nIiE "${nome_prov}${sep}${q}simulador" || true)"
   [ -n "$achados" ] && erros+="$f: liga o simulador Pix:"$'\n'"$achados"$'\n'
+  achados="$(sem_comentario "$f" | grep -nIiE "${nome_fiscal}${sep}${q}simulador" || true)"
+  [ -n "$achados" ] && erros+="$f: liga o emissor fiscal de simulação:"$'\n'"$achados"$'\n'
   # Toda linha que atribui ERP_AMBIENTE precisa atribuir exatamente producao.
   while IFS= read -r linha; do
     [ -z "$linha" ] && continue
@@ -71,8 +76,8 @@ for f in "${recusar[@]}"; do
 done
 
 if [ -n "$erros" ]; then
-  echo "ERRO: a configuração de produção pode ligar o simulador Pix (decisão 0043):" >&2
+  echo "ERRO: a configuração de produção pode ligar um simulador (Pix, decisão 0043; fiscal, decisão 0048):" >&2
   printf '%s' "$erros" >&2
   exit 1
 fi
-echo "ok: produção sem simulador Pix (${#exigir[@]} arquivo(s) com ERP_AMBIENTE=producao exigido, ${#recusar[@]} conferido(s))."
+echo "ok: produção sem simulador Pix nem fiscal (${#exigir[@]} arquivo(s) com ERP_AMBIENTE=producao exigido, ${#recusar[@]} conferido(s))."
