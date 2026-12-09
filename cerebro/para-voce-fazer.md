@@ -96,6 +96,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] E21 (09/12/2026, "ok para as duas"): dar o "ok" (ou corrigir) nas escolhas do lançamento do dia da sorveteria (decisão 0046, H1 a H9: formas de pagamento da franquia, até 31 dias para trás, quem lança) e do convênio de almoço (decisão 0047, H1 a H11: cadastro separado de Empresas, limite por pessoa, fatura cobre só os itens da pessoa, 5 erros bloqueiam o caixa, alerta a partir de 20 convênios no dia por caixa).
 - [ ] 👉 E22 (09/12/2026): escolher o destino dos backups (A armazenamento S3, ensaiado; B outro servidor por SFTP; C Google/Azure), contratar e criar um balde com chave só dele; depois autorizar `erp backup ligar` na homologação, guardar o kit (`erp backup kit`) no gerenciador de senhas dos sócios e impresso no cofre, e responder H1-H12 da decisão 0049.
 - [ ] 👉 E20 (09/12/2026): dar o "ok" (ou corrigir) nas hipóteses da decisão 0048 (nota nasce no Pago; quem opera; estorno não cancela sozinho; números "a inutilizar" com o contador).
+- [ ] 👉 E24 (09/12/2026): dar o "ok" às hipóteses H1-H15 da decisão 0050 e autorizar ligar o treino no servidor de homologação (`erp treino ligar`, passo a passo em `docs/treinamento/servidor.md`); depois a equipe faz os roteiros até "10 de 10 cargos completos".
+- [ ] 👉 Backup (09/12/2026): recomendação = Backblaze B2 na faixa gratuita (alternativa com dados no Brasil: AWS S3 São Paulo). Criar a conta em nome da empresa, com 2 etapas; a chave nunca no chat.
 
 ## Agora (E06)
 - [x] 👉 Preparar o servidor de testes e criar o login (feito em 15/11/2026).
