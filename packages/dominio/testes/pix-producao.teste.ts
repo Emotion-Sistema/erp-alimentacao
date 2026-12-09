@@ -48,6 +48,10 @@ describe("a produção nunca liga o simulador Pix", () => {
         ["fiscal-simulador.json", '{ "ERP_AMBIENTE": "producao",\n  "ERP_FISCAL_PROVEDOR": "simulador" }\n', 1],
         ["fiscal-real.env", "ERP_AMBIENTE=producao\nERP_FISCAL_PROVEDOR=um_provedor\n", 0],
         ["fiscal-comentario.env", "# nunca ERP_FISCAL_PROVEDOR=simulador aqui\nERP_AMBIENTE=producao\n", 0],
+        // Envio do código da conta do cliente (E26 parte 2, decisão 0053).
+        ["codigo-simulador.env", "ERP_AMBIENTE=producao\nERP_CODIGO_ENVIO=simulador\n", 1],
+        ["codigo-simulador.yml", "      ERP_AMBIENTE: producao\n      ERP_CODIGO_ENVIO: \"simulador\"\n", 1],
+        ["codigo-real.env", "ERP_AMBIENTE=producao\nERP_CODIGO_ENVIO=um_servico\n", 0],
         // Comentário não atribui nada (o próprio fluxo de produção explica a trava num comentário).
         ["comentario.env", "# nunca: ERP_AMBIENTE=homologacao nem ERP_PIX_PROVEDOR=simulador\nERP_AMBIENTE=producao\n", 0],
         // Declaração dentro de comentário, no fim da linha, não vale.

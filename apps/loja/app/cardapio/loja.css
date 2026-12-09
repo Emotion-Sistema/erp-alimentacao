@@ -85,3 +85,16 @@
   .lo-so-celular { display: none; }
   .lo-janela { align-items: center; }
 }
+
+/* Conta do cliente (E26 parte 2, decisão 0053). */
+.lo-form { display: flex; flex-direction: column; gap: 12px; }
+.lo-botao--link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; align-self: flex-start; }
+.lo-botao--perigo { background: var(--cor-perigo); color: var(--cor-fundo); align-self: flex-start; }
+.lo-acoes--inicio { justify-content: flex-start; }
+.lo-opcao--texto { align-items: flex-start; min-height: 0; padding: 6px 0; }
+.lo-opcao--texto input { margin-top: 2px; flex: none; }
+.lo-aviso-teste { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--selo-info-fundo, var(--cor-superficie)); color: var(--selo-info-texto, var(--cor-texto)); }
+.lo-avisos { list-style: none; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--selo-info-fundo, var(--cor-superficie)); color: var(--selo-info-texto, var(--cor-texto)); display: flex; flex-direction: column; gap: 6px; }
+/* E-mail comprido (sem espaço) quebra a linha em vez de alargar a página no celular. */
+.lo-conta { max-width: 640px; overflow-wrap: anywhere; }
+.lo-conta .lo-cartao h2 { font-size: 1.125rem; }

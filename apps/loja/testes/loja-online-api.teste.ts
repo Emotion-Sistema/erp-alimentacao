@@ -40,7 +40,7 @@ function chamar(rota: (req: Request) => Promise<Response>, caminho: string, opco
   return rota(new Request(`${BASE}${caminho}`, { method: metodo, headers, body: opcoes.corpo }));
 }
 const pedido = (extra: Record<string, unknown> = {}) =>
-  JSON.stringify({ chave: `api-${randomUUID()}`, receber: "entrega", bairroId, endereco: { rua: "Rua A", numero: "1" }, itens: [{ produtoId, quantidade: 2 }], ...extra });
+  JSON.stringify({ chave: `api-${randomUUID()}`, receber: "entrega", bairroId, endereco: { rua: "Rua A", numero: "1" }, cliente: { nome: "Cliente API", telefone: "32999990000" }, itens: [{ produtoId, quantidade: 2 }], ...extra });
 
 /** Todas as chaves de um JSON, em qualquer nível. */
 function chavesDe(x: unknown, saida = new Set<string>()): Set<string> {

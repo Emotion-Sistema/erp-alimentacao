@@ -1,0 +1,9 @@
+/* Aplicativo instalável (E26 parte 2, decisão 0053): o aviso "sem conexão" e o convite para instalar, em toda página. */
+.lo-offline,
+.lo-instalar { box-sizing: border-box; max-width: 1200px; margin: 8px 16px; padding: 10px 12px; border-radius: 10px; }
+@media (min-width: 1248px) { .lo-offline, .lo-instalar { margin: 8px auto; } }
+.lo-offline { background: var(--selo-alerta-fundo, var(--cor-superficie)); color: var(--selo-alerta-texto, var(--cor-texto)); font-weight: 600; }
+.lo-instalar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; border: 1px solid var(--cor-borda-suave); background: var(--cor-cartao); color: var(--cor-texto); }
+.lo-instalar span { flex: 1 1 16rem; }
+.lo-instalar button { min-height: 44px; padding: 0 16px; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; border: 0; background: var(--cor-primaria); color: var(--cor-primaria-texto); }
+.lo-instalar button.lo-botao--secundario { background: transparent; color: var(--cor-texto); border: 1px solid var(--cor-borda); }

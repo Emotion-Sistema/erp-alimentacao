@@ -840,3 +840,55 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
   });
   return { ...(await calcularConta(db, d.pedidoId)), limiteTexto };
 }
+
+// ---------------------------------------------------------------- loja online (E26 parte 2, decisão 0053)
+
+/**
+ * Acha, entre os convênios VIGENTES que valem no delivery e se identificam por CPF ou por código (o modo "nome na lista"
+ * não serve a distância), a pessoa ativa com este documento. Sem trava nem auditoria: quem chama (a conta do cliente)
+ * limita as tentativas e registra a recusa sem o documento. Nulo: não achou (a mesma resposta para qualquer motivo).
+ */
+export async function pessoaDoConvenioNoDelivery(
+  db: Banco,
+  unidadeId: number,
+  ident: { cpf: string } | { codigo: string },
+): Promise<{ convenioId: number; pessoaId: number; empresa: string } | null> {
+  const tipo = "cpf" in ident ? "cpf" : "codigo";
+  const valor = "cpf" in ident ? cpfDigitado(ident.cpf) : codigoDigitado(ident.codigo);
+  if (!valor) return null;
+  const agora = await agoraNaLoja(db, unidadeId);
+  const candidatos = (await versoesAtuais(db, unidadeId))
+    .map((v) => ({ v, r: regrasDaVersao(v) }))
+    .filter(({ r }) => situacaoDoConvenio(r, agora.data) === "vigente" && r.canais.includes("delivery") && r.identificacao === tipo);
+  for (const { v, r } of candidatos) {
+    const { sal } = await convenioDaUnidade(db, unidadeId, v.convenio_id);
+    const comDoc = (await pessoasAtuais(db, v.convenio_id)).filter((p) => p.ativa && (tipo === "cpf" ? p.cpf_resumo : p.codigo_resumo) && p.resumo_parametros);
+    for (const parametros of new Set(comDoc.map((p) => p.resumo_parametros!))) {
+      const h = await resumo(sal, `${tipo}:${valor}`, parametros);
+      const p = comDoc.find((x) => x.resumo_parametros === parametros && (tipo === "cpf" ? x.cpf_resumo : x.codigo_resumo) === h);
+      if (p) return { convenioId: v.convenio_id, pessoaId: p.id, empresa: r.empresa };
+    }
+  }
+  return null;
+}
+
+/**
+ * A regra de agora do convênio de uma pessoa ligada à conta do cliente, no delivery: nulo se o convênio não existe mais,
+ * não está vigente ou a pessoa saiu da lista. `foraAgora`: o motivo de não valer neste momento (dia, horário, canal).
+ * O limite do convênio NÃO é conferido aqui: é da transação do pedido (E27).
+ */
+export async function convenioNoDeliveryAgora(
+  db: Banco,
+  unidadeId: number,
+  convenioId: number,
+  pessoaId: number,
+): Promise<{ regras: RegrasDoConvenio; foraAgora: string | null } | null> {
+  const [v] = await versoesAtuais(db, unidadeId, convenioId);
+  if (!v) return null;
+  const regras = regrasDaVersao(v);
+  const agora = await agoraNaLoja(db, unidadeId);
+  if (situacaoDoConvenio(regras, agora.data) !== "vigente") return null;
+  const pessoa = (await pessoasAtuais(db, convenioId)).find((p) => p.id === pessoaId);
+  if (!pessoa?.ativa) return null;
+  return { regras, foraAgora: foraDaRegra(regras, agora, "delivery") };
+}

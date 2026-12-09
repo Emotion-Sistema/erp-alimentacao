@@ -19,19 +19,28 @@ import {
   type RevisaoDoPedidoOnline,
 } from "@erp/dominio/loja-online";
 import { textoDosCentavos } from "@erp/dominio/produtos";
+import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 
 const GUARDADO = "emotion-loja-carrinho-v1";
 const ESPERA_REVISAO_MS = 400;
 
 type Linha = { id: string; produtoId: number; nome: string; quantidade: number; escolha?: EscolhaNaTela; detalhe: string[]; observacao?: string };
 type Endereco = { rua: string; numero: string; complemento: string; referencia: string; cep: string };
-type Carrinho = { chave: string; linhas: Linha[]; receber: FormaDeReceber; bairroId: number | null; endereco: Endereco };
+type Cliente = { nome: string; telefone: string };
+type Carrinho = { chave: string; linhas: Linha[]; receber: FormaDeReceber; bairroId: number | null; endereco: Endereco; cliente: Cliente };
+type SituacaoDaConta = { conta: ContaDoCliente | null; entrarDisponivel: boolean };
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
 
 const ENDERECO_VAZIO: Endereco = { rua: "", numero: "", complemento: "", referencia: "", cep: "" };
 const sorteio = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const novaChave = () => `c-${sorteio()}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
-const carrinhoNovo = (): Carrinho => ({ chave: novaChave(), linhas: [], receber: "entrega", bairroId: null, endereco: { ...ENDERECO_VAZIO } });
+const carrinhoNovo = (): Carrinho => ({ chave: novaChave(), linhas: [], receber: "entrega", bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });
+/** Nome e telefone do convidado no formato que o servidor aceita (ele confere de novo). */
+const clienteParaEnviar = (c: Cliente) => {
+  const nome = c.nome.trim().replace(/\s+/g, " ");
+  const telefone = c.telefone.replace(/\D/g, "");
+  return nome.length >= 2 && nome.length <= 80 && /^[1-9][0-9]{9,10}$/.test(telefone) ? { nome, telefone } : undefined;
+};
 const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
@@ -56,12 +65,14 @@ function lerGuardado(): Carrinho {
       .map((l) => ({ ...l, quantidade: Math.min(Math.max(1, l.quantidade), QUANTIDADE_POR_LINHA), detalhe: Array.isArray(l.detalhe) ? l.detalhe.filter((d) => typeof d === "string") : [] }));
     const e = (bruto.endereco ?? {}) as Partial<Endereco>;
     const texto = (v: unknown) => (typeof v === "string" ? v.slice(0, 120) : "");
+    const cl = (bruto.cliente ?? {}) as Partial<Cliente>;
     return {
       chave: /^[A-Za-z0-9_-]{8,100}$/.test(bruto.chave) ? bruto.chave : novaChave(),
       linhas,
       receber: bruto.receber === "retirada" ? "retirada" : "entrega",
       bairroId: Number.isSafeInteger(bruto.bairroId) ? (bruto.bairroId as number) : null,
       endereco: { rua: texto(e.rua), numero: texto(e.numero), complemento: texto(e.complemento), referencia: texto(e.referencia), cep: texto(e.cep) },
+      cliente: { nome: texto(cl.nome).slice(0, 80), telefone: texto(cl.telefone).slice(0, 20) },
     };
   } catch {
     return carrinhoNovo();
@@ -111,7 +122,10 @@ export function Loja() {
   const [vendo, setVendo] = useState<"cardapio" | "pedido">("cardapio");
   const [aviso, setAviso] = useState("");
   const [pagarTocado, setPagarTocado] = useState(false);
+  const [conta, setConta] = useState<SituacaoDaConta | null>(null);
   const ultimaRevisao = useRef(0);
+  const ultimoGuardado = useRef("");
+  const jaPreencheu = useRef(false);
 
   const carregar = useCallback(async () => {
     const r = await chamar<CardapioOnline>("/api/loja/cardapio");
@@ -123,6 +137,8 @@ export function Loja() {
   useEffect(() => {
     void carregar();
     setCarrinho(lerGuardado());
+    // A conta deste aparelho (opcional): sem ela, o cliente pede como convidado.
+    void chamar<SituacaoDaConta>("/api/loja/conta").then((r) => setConta(r.ok && r.dados ? r.dados : { conta: null, entrarDisponivel: false }));
     // O cardápio (situação dos produtos e da loja) se atualiza sozinho a cada minuto.
     const relogio = setInterval(() => void carregar(), 60_000);
     return () => clearInterval(relogio);
@@ -137,7 +153,42 @@ export function Loja() {
     });
   }, []);
 
+  // Logado: o endereço guardado preenche o carrinho vazio; "Pedir de novo" (?pedirDeNovo=1) traz o último carrinho.
+  useEffect(() => {
+    if (!cardapio || !carrinho || !conta?.conta || jaPreencheu.current) return;
+    jaPreencheu.current = true;
+    const c = conta.conta;
+    const pedirDeNovo = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("pedirDeNovo") === "1";
+    mudarCarrinho((atual) => {
+      let novo = atual;
+      if (c.endereco && !atual.endereco.rua && atual.bairroId === null)
+        novo = {
+          ...novo,
+          bairroId: c.endereco.bairroId,
+          endereco: { rua: c.endereco.rua, numero: c.endereco.numero, complemento: c.endereco.complemento ?? "", referencia: c.endereco.referencia ?? "", cep: c.endereco.cep ?? "" },
+        };
+      if (pedirDeNovo && c.carrinho?.length) {
+        const linhas = c.carrinho.flatMap((i) => {
+          const p = cardapio.itens.find((x) => x.id === i.produtoId);
+          if (!p) return [];
+          return [{ id: sorteio(), produtoId: p.id, nome: p.nome, quantidade: i.quantidade, ...(i.escolha ? { escolha: i.escolha as EscolhaNaTela } : {}), detalhe: detalheDaEscolha(p, i.escolha as EscolhaNaTela | undefined), ...(i.observacao ? { observacao: i.observacao } : {}) }];
+        });
+        novo = { ...novo, linhas };
+      }
+      return novo;
+    });
+    if (pedirDeNovo) {
+      setVendo("pedido");
+      try {
+        window.history.replaceState(null, "", "/cardapio");
+      } catch {
+        /* sem histórico: só não limpa o endereço */
+      }
+    }
+  }, [cardapio, carrinho, conta, mudarCarrinho]);
+
   // A cada mudança do carrinho, o servidor refaz a conta (com uma pequena espera para juntar os toques).
+  const logado = !!conta?.conta;
   const corpoDaRevisao = useMemo(() => {
     if (!carrinho || carrinho.linhas.length === 0) return null;
     return {
@@ -146,8 +197,9 @@ export function Loja() {
       itens: carrinho.linhas.map((l) => ({ produtoId: l.produtoId, quantidade: l.quantidade, ...(l.escolha ? { escolha: l.escolha } : {}), ...(l.observacao ? { observacao: l.observacao } : {}) })),
       ...(carrinho.receber === "entrega" && carrinho.bairroId !== null ? { bairroId: carrinho.bairroId } : {}),
       ...(carrinho.receber === "entrega" ? { endereco: enderecoParaEnviar(carrinho.endereco) } : {}),
+      ...(!logado ? { cliente: clienteParaEnviar(carrinho.cliente) } : {}),
     };
-  }, [carrinho]);
+  }, [carrinho, logado]);
   const textoDaRevisao = corpoDaRevisao ? JSON.stringify(corpoDaRevisao) : "";
   useEffect(() => {
     if (!textoDaRevisao) {
@@ -164,10 +216,20 @@ export function Loja() {
       if (r.ok && r.dados) {
         setRevisao(r.dados);
         setErroRevisao("");
+        // Logado: guarda o último carrinho e o endereço na conta ("pedir de novo"; só quando mudou).
+        if (logado) {
+          const corpo = JSON.parse(textoDaRevisao) as { itens: unknown[]; bairroId?: number; endereco?: Record<string, string> };
+          const guardar = { carrinho: corpo.itens, ...(corpo.bairroId !== undefined && corpo.endereco ? { endereco: { bairroId: corpo.bairroId, ...corpo.endereco } } : {}) };
+          const texto = JSON.stringify(guardar);
+          if (texto !== ultimoGuardado.current) {
+            ultimoGuardado.current = texto;
+            void chamar("/api/loja/conta/guardar", guardar);
+          }
+        }
       } else setErroRevisao(r.mensagem);
     }, ESPERA_REVISAO_MS);
     return () => clearTimeout(t);
-  }, [textoDaRevisao]);
+  }, [textoDaRevisao, logado]);
 
   useEffect(() => {
     if (!aviso) return;
@@ -381,6 +443,38 @@ export function Loja() {
                 </fieldset>
               )}
 
+              <fieldset className="lo-grupo" data-testid="quem-pede">
+                <legend>Quem está pedindo</legend>
+                {conta?.conta ? (
+                  <p>
+                    {conta.conta.nome}, pela sua conta. <a href="/entrar">Sua conta</a>
+                  </p>
+                ) : (
+                  <>
+                    <label className="lo-campo">
+                      Seu nome
+                      <input className="lo-entrada" autoComplete="name" maxLength={80} value={carrinho.cliente.nome} onChange={(e) => mudarCarrinho((c) => ({ ...c, cliente: { ...c.cliente, nome: e.target.value } }))} />
+                    </label>
+                    <label className="lo-campo">
+                      Telefone com DDD
+                      <input
+                        className="lo-entrada"
+                        type="tel"
+                        autoComplete="tel"
+                        inputMode="tel"
+                        maxLength={20}
+                        value={carrinho.cliente.telefone}
+                        onChange={(e) => mudarCarrinho((c) => ({ ...c, cliente: { ...c.cliente, telefone: e.target.value } }))}
+                      />
+                    </label>
+                    <p className="lo-suave">
+                      Só para o pedido: ficam neste aparelho.{" "}
+                      {conta?.entrarDisponivel && <a href="/entrar">Entrar na conta (opcional)</a>}
+                    </p>
+                  </>
+                )}
+              </fieldset>
+
               <section className="lo-resumo" aria-labelledby="lo-resumo-titulo" data-testid="resumo">
                 <h3 id="lo-resumo-titulo" className="lo-subtitulo">
                   Revisar o pedido
@@ -403,6 +497,12 @@ export function Loja() {
                           <dd data-testid="resumo-taxa">{revisao.freteGratis ? "Grátis" : revisao.bairro ? textoDosCentavos(revisao.taxaEntregaCentavos) : "Escolha o bairro"}</dd>
                         </>
                       )}
+                      {revisao.desconto && (
+                        <>
+                          <dt>{revisao.desconto.texto}</dt>
+                          <dd data-testid="resumo-desconto">− {textoDosCentavos(revisao.descontoCentavos)}</dd>
+                        </>
+                      )}
                       <dt className="lo-contas__total">Total</dt>
                       <dd className="lo-contas__total" data-testid="resumo-total">
                         {textoDosCentavos(revisao.totalCentavos)}
@@ -412,6 +512,13 @@ export function Loja() {
                       <p className="lo-previsao" data-testid="resumo-previsao">
                         {revisao.receber === "entrega" ? "Chega em" : "Pronto para retirar em"} {revisao.estimativa.texto}, previsto para {hora(revisao.estimativa.previstoPara)}.
                       </p>
+                    )}
+                    {revisao.avisos.length > 0 && (
+                      <ul className="lo-avisos" aria-label="Avisos do desconto" data-testid="avisos">
+                        {revisao.avisos.map((x) => (
+                          <li key={x}>{x}</li>
+                        ))}
+                      </ul>
                     )}
                     {revisao.impedimentos.length > 0 && (
                       <ul className="lo-impedimentos" aria-label="O que falta para fechar o pedido" data-testid="impedimentos">

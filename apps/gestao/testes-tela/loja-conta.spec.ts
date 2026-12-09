@@ -1,0 +1,131 @@
+import { expect, test, type Page } from "@playwright/test";
+import { URL_LOJA } from "./playwright.config";
+import { abrirLojaParaOTeste, avisoNaTela, consultar, semEstouroDeLargura, voltarHorarioDaLoja } from "./ajudas";
+
+/**
+ * Conta do cliente e aplicativo instalável da loja online (E26 parte 2, decisão 0053). No celular (390), no tablet (1280)
+ * e no computador (1440), no claro e no escuro. O código de entrada vem do simulador (a loja de teste roda como a
+ * homologação: o código aparece na tela, com o aviso de ambiente de teste).
+ */
+test.describe.configure({ mode: "serial" });
+
+const TAMANHOS = [
+  { nome: "celular", width: 390, height: 844 },
+  { nome: "tablet", width: 1280, height: 800 },
+  { nome: "computador", width: 1440, height: 900 },
+] as const;
+
+test.beforeAll(() => abrirLojaParaOTeste());
+test.afterAll(() => voltarHorarioDaLoja());
+
+const produto = (page: Page, nome: string) => page.locator(".lo-produto", { has: page.getByText(nome, { exact: true }) });
+async function abrirPedidoNoCelular(page: Page) {
+  if ((page.viewportSize()?.width ?? 1440) < 1000) await page.getByTestId("barra-do-carrinho").click();
+}
+
+/** Cria a conta pela tela: e-mail, código (do simulador), nome, telefone e o aceite. */
+async function criarConta(page: Page, email: string) {
+  await page.goto(URL_LOJA + "/entrar");
+  await expect(page.getByRole("heading", { level: 1, name: "Sua conta" })).toBeVisible();
+  await page.getByLabel("E-mail").fill(email);
+  await page.getByRole("button", { name: "Receber o código" }).click();
+  const codigo = (await page.getByTestId("codigo-de-teste").locator("strong").textContent())!.trim();
+  await page.getByLabel("Código").fill(codigo);
+  await page.getByRole("button", { name: "Entrar" }).click();
+  // Primeira vez: nome, telefone e o aceite (sem o aceite, o botão fica travado).
+  await expect(page.getByRole("group", { name: "Primeira vez por aqui" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Nome", exact: true }).fill("Cliente da Tela");
+  await page.getByLabel("Telefone com DDD").fill("(32) 98888-1234");
+  await expect(page.getByRole("button", { name: "Criar a conta" })).toBeDisabled();
+  await page.getByRole("checkbox", { name: /Autorizo a E-MOTION/ }).check();
+  await page.getByRole("button", { name: "Criar a conta" }).click();
+  await expect(page.getByRole("heading", { name: "Olá, Cliente da Tela" })).toBeVisible();
+}
+
+for (const t of TAMANHOS) {
+  for (const tema of ["claro", "escuro"] as const) {
+    test(`conta do cliente no ${t.nome}, ${tema}: cria pelo código, pede de novo e apaga`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: tema === "escuro" ? "dark" : "light" });
+      await page.setViewportSize({ width: t.width, height: t.height });
+      const email = `tela.${t.nome}.${tema}.${Date.now()}@exemplo.com`;
+      await criarConta(page, email);
+      await semEstouroDeLargura(page);
+
+      // No cardápio, o pedido sai pela conta (sem pedir nome e telefone de novo).
+      await page.goto(URL_LOJA + "/cardapio");
+      await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+      await abrirPedidoNoCelular(page);
+      await expect(page.getByTestId("quem-pede")).toContainText("Cliente da Tela, pela sua conta");
+      await page.getByLabel("Retirar na loja").check();
+      await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
+      // O carrinho vai para a conta: apagar o deste aparelho e pedir de novo pela conta.
+      await expect.poll(() => consultar(`SELECT jsonb_array_length(carrinho) FROM cliente_dados WHERE email = '${email}'`)).toBe("1");
+      await page.getByRole("button", { name: "Apagar o carrinho e o endereço deste aparelho" }).click();
+      await expect(page.getByTestId("carrinho-vazio")).toBeVisible();
+      await page.goto(URL_LOJA + "/entrar");
+      await page.getByTestId("pedir-de-novo").click();
+      await expect(page).toHaveURL(/\/cardapio$/);
+      await expect(page.getByTestId("linha-do-carrinho")).toHaveCount(1);
+      await expect(page.getByTestId("linha-do-carrinho")).toContainText("Refrigerante lata");
+      await semEstouroDeLargura(page);
+
+      // Apagar a conta: some do banco e a página volta para "Entrar ou criar conta".
+      await page.goto(URL_LOJA + "/entrar");
+      await expect(page.getByRole("button", { name: "Apagar a minha conta" })).toBeDisabled();
+      await page.getByTestId("confirmar-apagar").check();
+      await page.getByRole("button", { name: "Apagar a minha conta" }).click();
+      await expect(page.getByText("Sua conta foi apagada.")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Entrar ou criar conta" })).toBeVisible();
+      expect(consultar(`SELECT count(*) FROM cliente_dados WHERE email = '${email}'`)).toBe("0");
+      await semEstouroDeLargura(page);
+    });
+  }
+}
+
+test("funcionário liga a conta com o usuário e a senha do sistema: 15% sobre produtos e entrega no resumo", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await criarConta(page, `tela.func.${Date.now()}@exemplo.com`);
+  const bloco = page.getByTestId("conta-funcionario");
+  await bloco.getByLabel("Usuário do sistema").fill("atendente");
+  await bloco.getByLabel("Senha do sistema").fill("senha-errada-1");
+  await bloco.getByRole("button", { name: "Ligar o desconto" }).click();
+  await expect(avisoNaTela(page)).toContainText("Usuário ou senha do funcionário incorretos.");
+  await bloco.getByLabel("Senha do sistema").fill("senha-de-teste-123");
+  await bloco.getByRole("button", { name: "Ligar o desconto" }).click();
+  await expect(bloco).toContainText("Sua conta está ligada ao cadastro de funcionário");
+  await page.goto(URL_LOJA + "/cardapio");
+  await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+  await page.getByLabel("Retirar na loja").check();
+  // R$ 6,50 com 15%: R$ 0,98 de desconto (meio centavo para cima), total R$ 5,52.
+  await expect(page.getByTestId("resumo-desconto")).toHaveText("− R$ 0,98");
+  await expect(page.getByTestId("resumo-total")).toHaveText("R$ 5,52");
+  await expect(page.getByTestId("resumo")).toContainText("Desconto de funcionário (15%)");
+  // Desliga (o desconto some do resumo).
+  await page.goto(URL_LOJA + "/entrar");
+  await page.getByTestId("conta-funcionario").getByRole("button", { name: "Desligar" }).click();
+  await expect(page.getByTestId("conta-funcionario")).toContainText("Trabalha na E-MOTION?");
+});
+
+test("aplicativo instalável: sem conexão, o cardápio guardado aparece e avisa que não dá para pedir", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(URL_LOJA + "/cardapio");
+  await expect(produto(page, "Refrigerante lata")).toBeVisible();
+  // O service worker guardou a página, os arquivos dela e o cardápio.
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await expect.poll(() => page.evaluate(async () => (await caches.keys()).length)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(async () => !!(await caches.match("/api/loja/cardapio")))).toBe(true);
+  const r = await page.request.get(URL_LOJA + "/manifest.webmanifest");
+  expect((await r.json()).start_url).toBe("/cardapio");
+
+  await context.setOffline(true);
+  try {
+    await page.reload();
+    await expect(page.getByTestId("sem-conexao")).toContainText("não para pedir");
+    await expect(produto(page, "Refrigerante lata")).toBeVisible();
+    await semEstouroDeLargura(page);
+  } finally {
+    await context.setOffline(false);
+  }
+});

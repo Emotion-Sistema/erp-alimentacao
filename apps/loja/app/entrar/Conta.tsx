@@ -1,0 +1,327 @@
+"use client";
+
+/**
+ * Sua conta na loja online (E26 parte 2, decisão 0053; RC-21). Conta OPCIONAL: quem não quiser pede como convidado, só
+ * com nome e telefone. Entrar sem senha: um código de 6 números chega no e-mail (em ambiente de teste, o código aparece
+ * aqui, com o aviso). Na primeira vez: nome, telefone e o aceite. Na conta: os dados, "pedir de novo", o desconto de
+ * funcionário, o convênio da empresa, sair (deste ou de todos os aparelhos) e apagar a conta.
+ */
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { telefoneNaTela, TEXTO_DO_ACEITE, VERSAO_DO_ACEITE, type ContaDoCliente } from "@erp/dominio/cliente-conta";
+
+type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
+type Situacao = { conta: ContaDoCliente | null; entrarDisponivel: boolean; simulacao: boolean };
+
+async function chamar<T>(url: string, corpo?: unknown): Promise<Resposta<T>> {
+  try {
+    const r = await fetch(url, corpo === undefined ? { cache: "no-store" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corpo) });
+    const j = (await r.json().catch(() => ({}))) as { mensagem?: string };
+    return { ok: r.ok, status: r.status, dados: r.ok ? (j as T) : undefined, mensagem: r.ok ? "" : (j.mensagem ?? "Algo deu errado. Tente de novo.") };
+  } catch {
+    return { ok: false, status: 0, mensagem: "Sem conexão. Confira a internet e tente de novo." };
+  }
+}
+
+export function Conta() {
+  const [situacao, setSituacao] = useState<Situacao | null>(null);
+  const [erro, setErro] = useState("");
+  const [ok, setOk] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+
+  const carregar = useCallback(async () => {
+    const r = await chamar<Situacao>("/api/loja/conta");
+    if (r.ok && r.dados) setSituacao(r.dados);
+    else setErro(r.mensagem);
+  }, []);
+  useEffect(() => {
+    void carregar();
+  }, [carregar]);
+
+  /** Faz a ação e recarrega a conta. Devolve a resposta (para quem precisa do corpo). */
+  async function agir<T>(acao: string, corpo: unknown, sucesso = ""): Promise<Resposta<T>> {
+    setOcupado(true);
+    setErro("");
+    setOk("");
+    const r = await chamar<T>(`/api/loja/conta/${acao}`, corpo);
+    setOcupado(false);
+    if (!r.ok) setErro(r.mensagem);
+    else if (sucesso) setOk(sucesso);
+    await carregar();
+    return r;
+  }
+
+  if (!situacao)
+    return erro ? (
+      <p className="lo-erro" role="alert">
+        {erro}
+      </p>
+    ) : (
+      <p className="lo-suave">Carregando…</p>
+    );
+
+  return (
+    <div className="lo lo-conta">
+      <div aria-live="polite">
+        {erro && (
+          <p className="lo-erro" role="alert">
+            {erro}
+          </p>
+        )}
+        {ok && (
+          <p className="lo-ok" role="status">
+            {ok}
+          </p>
+        )}
+      </div>
+      {situacao.conta ? (
+        <Logado conta={situacao.conta} ocupado={ocupado} agir={agir} />
+      ) : situacao.entrarDisponivel ? (
+        <Entrar simulacao={situacao.simulacao} ocupado={ocupado} agir={agir} />
+      ) : (
+        <section className="lo-cartao">
+          <p>A conta ainda não está disponível. Você pode pedir sem conta, só com nome e telefone.</p>
+          <a className="lo-botao lo-botao--link" href="/cardapio">
+            Ver o cardápio
+          </a>
+        </section>
+      )}
+    </div>
+  );
+}
+
+type Agir = <T>(acao: string, corpo: unknown, sucesso?: string) => Promise<Resposta<T>>;
+
+function Entrar({ simulacao, ocupado, agir }: { simulacao: boolean; ocupado: boolean; agir: Agir }) {
+  const [email, setEmail] = useState("");
+  const [codigo, setCodigo] = useState("");
+  const [enviado, setEnviado] = useState(false);
+  const [codigoDeTeste, setCodigoDeTeste] = useState("");
+  const [cadastro, setCadastro] = useState(false);
+  const [nome, setNome] = useState("");
+  const [telefone, setTelefone] = useState("");
+  const [aceite, setAceite] = useState(false);
+
+  async function pedirCodigo(e: FormEvent) {
+    e.preventDefault();
+    const r = await agir<{ codigoDeTeste?: string }>("codigo", { email });
+    if (r.ok) {
+      setEnviado(true);
+      setCodigoDeTeste(r.dados?.codigoDeTeste ?? "");
+    }
+  }
+  async function entrar(e: FormEvent) {
+    e.preventDefault();
+    const r = await agir<{ entrou: boolean; precisaCadastro?: boolean }>("entrar", {
+      email,
+      codigo: codigo.trim(),
+      ...(cadastro ? { cadastro: { nome, telefone, aceite, versaoDoAceite: VERSAO_DO_ACEITE } } : {}),
+    });
+    if (r.ok && r.dados?.precisaCadastro) setCadastro(true);
+  }
+
+  return (
+    <section className="lo-cartao" aria-labelledby="lo-entrar-titulo">
+      <h2 id="lo-entrar-titulo">Entrar ou criar conta</h2>
+      <p className="lo-suave">A conta é opcional: guarda seu endereço e o último pedido. Sem senha: o código chega no seu e-mail.</p>
+      {!enviado ? (
+        <form className="lo-form" onSubmit={(e) => void pedirCodigo(e)}>
+          <label className="lo-campo">
+            E-mail
+            <input className="lo-entrada" type="email" autoComplete="email" inputMode="email" maxLength={120} required value={email} onChange={(e) => setEmail(e.target.value)} />
+          </label>
+          <button type="submit" className="lo-botao" disabled={ocupado}>
+            Receber o código
+          </button>
+        </form>
+      ) : (
+        <form className="lo-form" onSubmit={(e) => void entrar(e)}>
+          <p className="lo-suave">Mandamos um código de 6 números para {email}. Ele vale 10 minutos.</p>
+          {simulacao && codigoDeTeste && (
+            <p className="lo-aviso-teste" data-testid="codigo-de-teste">
+              Ambiente de teste (nenhum e-mail sai daqui): o código é <strong>{codigoDeTeste}</strong>.
+            </p>
+          )}
+          <label className="lo-campo">
+            Código
+            <input className="lo-entrada" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={codigo} onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ""))} />
+          </label>
+          {cadastro && (
+            <fieldset className="lo-grupo">
+              <legend>Primeira vez por aqui</legend>
+              <label className="lo-campo">
+                Nome
+                <input className="lo-entrada" autoComplete="name" maxLength={80} required value={nome} onChange={(e) => setNome(e.target.value)} />
+              </label>
+              <label className="lo-campo">
+                Telefone com DDD
+                <input className="lo-entrada" type="tel" autoComplete="tel" inputMode="tel" maxLength={20} required value={telefone} onChange={(e) => setTelefone(e.target.value)} />
+              </label>
+              <label className="lo-opcao lo-opcao--texto">
+                <input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} />
+                {TEXTO_DO_ACEITE}
+              </label>
+            </fieldset>
+          )}
+          <div className="lo-acoes">
+            <button type="button" className="lo-botao lo-botao--secundario" onClick={() => setEnviado(false)}>
+              Trocar o e-mail
+            </button>
+            <button type="submit" className="lo-botao" disabled={ocupado || (cadastro && !aceite)}>
+              {cadastro ? "Criar a conta" : "Entrar"}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: boolean; agir: Agir }) {
+  const [nome, setNome] = useState(conta.nome);
+  const [telefone, setTelefone] = useState(telefoneNaTela(conta.telefone));
+  const [login, setLogin] = useState("");
+  const [senha, setSenha] = useState("");
+  const [documento, setDocumento] = useState("");
+  const [tipoDoc, setTipoDoc] = useState<"cpf" | "codigo">("cpf");
+  const [apagar, setApagar] = useState(false);
+
+  return (
+    <>
+      <section className="lo-cartao" aria-labelledby="lo-dados-titulo" data-testid="conta-dados">
+        <h2 id="lo-dados-titulo">Olá, {conta.nome}</h2>
+        <p className="lo-suave">{conta.email}</p>
+        <form
+          className="lo-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void agir("dados", { nome, telefone }, "Dados salvos.");
+          }}
+        >
+          <label className="lo-campo">
+            Nome
+            <input className="lo-entrada" autoComplete="name" maxLength={80} value={nome} onChange={(e) => setNome(e.target.value)} />
+          </label>
+          <label className="lo-campo">
+            Telefone com DDD
+            <input className="lo-entrada" type="tel" autoComplete="tel" maxLength={20} value={telefone} onChange={(e) => setTelefone(e.target.value)} />
+          </label>
+          <button type="submit" className="lo-botao lo-botao--secundario" disabled={ocupado}>
+            Salvar os dados
+          </button>
+        </form>
+      </section>
+
+      <section className="lo-cartao" aria-labelledby="lo-pedir-titulo">
+        <h2 id="lo-pedir-titulo">Pedir de novo</h2>
+        {conta.carrinho?.length ? (
+          <>
+            <p className="lo-suave">
+              Seu último carrinho tem {conta.carrinho.reduce((t, i) => t + i.quantidade, 0)} {conta.carrinho.length === 1 && conta.carrinho[0]!.quantidade === 1 ? "item" : "itens"}.
+              {conta.endereco ? ` Endereço guardado: ${conta.endereco.rua}, ${conta.endereco.numero}.` : ""}
+            </p>
+            <a className="lo-botao lo-botao--link" href="/cardapio?pedirDeNovo=1" data-testid="pedir-de-novo">
+              Pedir de novo
+            </a>
+          </>
+        ) : (
+          <p className="lo-suave">Quando você montar um pedido logado, o último carrinho e o endereço ficam guardados aqui.</p>
+        )}
+      </section>
+
+      <section className="lo-cartao" aria-labelledby="lo-func-titulo" data-testid="conta-funcionario">
+        <h2 id="lo-func-titulo">Desconto de funcionário</h2>
+        {conta.funcionario ? (
+          <>
+            <p>Sua conta está ligada ao cadastro de funcionário: o desconto vale sobre os produtos e a entrega.</p>
+            <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("funcionario-desligar", {}, "Desconto de funcionário desligado.")}>
+              Desligar
+            </button>
+          </>
+        ) : (
+          <form
+            className="lo-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              // A senha sai do campo na hora do envio (não depois da resposta: quem já digitou de novo não perde o que digitou).
+              const s = senha;
+              setSenha("");
+              void agir("funcionario", { login, senha: s }, "Desconto de funcionário ligado.");
+            }}
+          >
+            <p className="lo-suave">Trabalha na E-MOTION? Ligue a conta uma vez com o seu usuário e a sua senha do sistema.</p>
+            <label className="lo-campo">
+              Usuário do sistema
+              <input className="lo-entrada" autoComplete="username" maxLength={80} value={login} onChange={(e) => setLogin(e.target.value)} />
+            </label>
+            <label className="lo-campo">
+              Senha do sistema
+              <input className="lo-entrada" type="password" autoComplete="current-password" maxLength={200} value={senha} onChange={(e) => setSenha(e.target.value)} />
+            </label>
+            <button type="submit" className="lo-botao lo-botao--secundario" disabled={ocupado || !login || !senha}>
+              Ligar o desconto
+            </button>
+          </form>
+        )}
+      </section>
+
+      <section className="lo-cartao" aria-labelledby="lo-conv-titulo" data-testid="conta-convenio">
+        <h2 id="lo-conv-titulo">Convênio da empresa</h2>
+        {conta.convenio ? (
+          <>
+            <p>Convênio de {conta.convenio.empresa}: o desconto aparece no resumo do pedido quando vale.</p>
+            <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("convenio-desligar", {}, "Convênio desligado.")}>
+              Desligar
+            </button>
+          </>
+        ) : (
+          <form
+            className="lo-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void agir("convenio", tipoDoc === "cpf" ? { cpf: documento } : { codigo: documento }, "Convênio ligado.").then((r) => r.ok && setDocumento(""));
+            }}
+          >
+            <p className="lo-suave">Sua empresa tem convênio com a E-MOTION? Ligue com o documento que a empresa cadastrou.</p>
+            <fieldset className="lo-grupo">
+              <legend>Documento</legend>
+              <label className="lo-opcao">
+                <input type="radio" name="tipo-doc" checked={tipoDoc === "cpf"} onChange={() => setTipoDoc("cpf")} />
+                CPF
+              </label>
+              <label className="lo-opcao">
+                <input type="radio" name="tipo-doc" checked={tipoDoc === "codigo"} onChange={() => setTipoDoc("codigo")} />
+                Código ou crachá
+              </label>
+            </fieldset>
+            <label className="lo-campo">
+              {tipoDoc === "cpf" ? "CPF" : "Código ou crachá"}
+              <input className="lo-entrada" inputMode={tipoDoc === "cpf" ? "numeric" : "text"} maxLength={40} autoComplete="off" value={documento} onChange={(e) => setDocumento(e.target.value)} />
+            </label>
+            <button type="submit" className="lo-botao lo-botao--secundario" disabled={ocupado || !documento.trim()}>
+              Ligar o convênio
+            </button>
+          </form>
+        )}
+      </section>
+
+      <section className="lo-cartao" aria-labelledby="lo-sair-titulo">
+        <h2 id="lo-sair-titulo">Aparelhos e conta</h2>
+        <div className="lo-acoes lo-acoes--inicio">
+          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("sair", {}, "Você saiu da conta neste aparelho.")}>
+            Sair deste aparelho
+          </button>
+          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("sair-de-todos", {}, "Você saiu da conta em todos os aparelhos.")}>
+            Sair de todos os aparelhos
+          </button>
+        </div>
+        <label className="lo-opcao lo-opcao--texto">
+          <input type="checkbox" checked={apagar} onChange={(e) => setApagar(e.target.checked)} data-testid="confirmar-apagar" />
+          Quero apagar a minha conta: nome, e-mail, telefone, endereço e carrinho somem para sempre.
+        </label>
+        <button type="button" className="lo-botao lo-botao--perigo" disabled={ocupado || !apagar} onClick={() => void agir("apagar", { confirmar: true }, "Sua conta foi apagada.")}>
+          Apagar a minha conta
+        </button>
+      </section>
+    </>
+  );
+}

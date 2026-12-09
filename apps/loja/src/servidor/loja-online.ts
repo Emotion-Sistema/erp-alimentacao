@@ -14,6 +14,7 @@
 import { createHash } from "node:crypto";
 import { banco, type Banco } from "@erp/banco";
 import { cardapioOnline, chaveDoLimite, limitarRequisicoes, pedirOnline, revisarPedidoOnline, type CardapioOnline, type RevisaoDoPedidoOnline } from "@erp/dominio";
+import { contaDoAparelho } from "./conta";
 import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro } from "./http";
 
 /** Carrinho com 30 linhas, cada uma com escolhas e observação, cabe com folga. */
@@ -81,12 +82,14 @@ export async function revisar(req: Request): Promise<Response> {
     const corpo = await corpoJson(req, CORPO_MAXIMO);
     const chave = chaveDoCorpo(corpo);
     await limitar(db, "revisar", req, chave);
+    // A conta logada do aparelho (desconto de funcionário ou convênio). Entra na chave da memória: cada conta, a sua conta.
+    const contaId = await contaDoAparelho(db, req);
     // O mesmo carrinho (sem a chave) revisado há poucos segundos: a mesma conta, com a chave de quem pediu agora.
-    const conteudo = corpo && typeof corpo === "object" ? createHash("sha256").update(JSON.stringify({ ...corpo, chave: null })).digest("base64url") : null;
+    const conteudo = corpo && typeof corpo === "object" ? createHash("sha256").update(JSON.stringify({ ...corpo, chave: null, conta: contaId })).digest("base64url") : null;
     const agora = Date.now();
     const guardada = conteudo ? revisoes.get(conteudo) : undefined;
     if (guardada && agora - guardada.em < cacheMs() && typeof chave === "string" && /^[A-Za-z0-9_-]{8,100}$/.test(chave)) return json({ ...guardada.dados, chave });
-    const dados = await revisarPedidoOnline(db, corpo);
+    const dados = await revisarPedidoOnline(db, corpo, { contaId });
     if (conteudo && cacheMs() > 0) {
       if (revisoes.size >= REVISOES_GUARDADAS) for (const [k, v] of revisoes) if (agora - v.em >= cacheMs() || revisoes.size >= REVISOES_GUARDADAS) revisoes.delete(k);
       revisoes.set(conteudo, { em: agora, dados });
