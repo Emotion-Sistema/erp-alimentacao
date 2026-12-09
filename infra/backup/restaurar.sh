@@ -58,6 +58,11 @@ backup_ligado || falha "falta o arquivo do backup ($ERP_BACKUP_ENV). Copie-o do 
 [ -f "$ERP_SEGREDOS" ] || falha "falta o arquivo de segredos do sistema ($ERP_SEGREDOS). Copie-o do kit de recuperação."
 [ -n "$ERP_VERSAO" ] || falha "não sei a versão do sistema (ERP_VERSAO ou $ERP_RAIZ/estado/atual)."
 docker image inspect "erp-app:$ERP_VERSAO" >/dev/null 2>&1 || falha "falta a imagem do sistema erp-app:$ERP_VERSAO (no servidor novo: rode o preparo antes)."
+# Servidor novo: a imagem do banco com o pgBackRest ainda não existe (o preparo sobe o postgres:16 puro).
+if ! docker image inspect erp-banco:16 >/dev/null 2>&1; then
+  docker build --quiet -t erp-banco:16 -f "$ERP_CODIGO/infra/backup/Dockerfile" "$ERP_CODIGO/infra/backup" >/dev/null ||
+    falha "não consegui montar a imagem do banco com o pgBackRest (internet do servidor?)."
+fi
 STANZA="$(grep -E '^PGBACKREST_STANZA=' "$ERP_BACKUP_ENV" | cut -d= -f2)"
 STANZA="${STANZA:-erp}"
 VOLUME="${ERP_PROJETO}_banco-dados"

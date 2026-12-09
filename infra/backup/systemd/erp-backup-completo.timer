@@ -1,0 +1,12 @@
+[Unit]
+Description=ERP: backup completo do banco, domingo de madrugada (loja fechada)
+
+[Timer]
+OnCalendar=Sun *-*-* 03:17:00 America/Sao_Paulo
+# Servidor desligado na hora: roda assim que ligar.
+Persistent=true
+RandomizedDelaySec=10min
+Unit=erp-backup@completo.service
+
+[Install]
+WantedBy=timers.target

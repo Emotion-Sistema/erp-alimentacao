@@ -1,0 +1,11 @@
+[Unit]
+Description=ERP: backup diferencial do banco, segunda a sábado de madrugada
+
+[Timer]
+OnCalendar=Mon..Sat *-*-* 03:17:00 America/Sao_Paulo
+Persistent=true
+RandomizedDelaySec=10min
+Unit=erp-backup@diferencial.service
+
+[Install]
+WantedBy=timers.target

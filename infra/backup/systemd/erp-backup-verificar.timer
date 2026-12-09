@@ -1,0 +1,10 @@
+[Unit]
+Description=ERP: confere cada arquivo do backup no destino, quarta de madrugada
+
+[Timer]
+OnCalendar=Wed *-*-* 04:47:00 America/Sao_Paulo
+Persistent=true
+Unit=erp-backup@verificar.service
+
+[Install]
+WantedBy=timers.target

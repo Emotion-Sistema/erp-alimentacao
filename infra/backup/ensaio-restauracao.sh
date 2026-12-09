@@ -12,6 +12,8 @@
 # Uso: bash infra/backup/ensaio-restauracao.sh   (na sessão: ERP_CA_EXTRA=/root/.ccr/ca-bundle.crt)
 #   ERP_ENSAIO_CURTO=1       versão curta (CI): menos pedidos e 40 s de movimento antes da falha
 #   ERP_ENSAIO_RELATORIO=arq grava os tempos medidos em Markdown nesse arquivo
+#   ERP_ENSAIO_VOLUME_MB=N   enche o banco original com ~N MB fictícios (tabela ensaio_volume, só do ensaio) antes do
+#                            backup, para medir backup e restauração com um banco do tamanho de anos de uso
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 . infra/backup/ensaio/comum-ensaio.sh
@@ -39,6 +41,12 @@ titulo "1. Servidor original: banco com backup contínuo, semente fictícia, wor
 medir subir_original subir_original "$ORIGINAL"
 [ "$(sql_no "$ORIGINAL" "SHOW archive_mode")" = on ] || falha "o banco original não está mandando o registro (archive_mode)"
 ok "banco original no ar com envio contínuo ligado ($(sql_no "$ORIGINAL" "SELECT pg_size_pretty(pg_database_size('erp'))"))"
+
+if [ "${ERP_ENSAIO_VOLUME_MB:-0}" -gt 0 ]; then
+  # ~6 mil linhas de 128 letras por MB; texto em hexadecimal, que comprime mais ou menos como dado real.
+  medir encher_volume sql_no "$ORIGINAL" "CREATE TABLE ensaio_volume AS SELECT g AS id, md5(g::text) || md5((g * 7)::text) || md5((g * 13)::text) || md5((g * 31)::text) AS texto FROM generate_series(1, ${ERP_ENSAIO_VOLUME_MB} * 6000) g" >/dev/null
+  ok "banco original com volume fictício: $(sql_no "$ORIGINAL" "SELECT pg_size_pretty(pg_database_size('erp'))")"
+fi
 
 titulo "2. Movimento, backup completo e mais movimento"
 medir movimento_1 movimento "$ORIGINAL" pedidos "$N1" 0 >/dev/null
