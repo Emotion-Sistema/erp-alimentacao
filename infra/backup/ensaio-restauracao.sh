@@ -10,7 +10,7 @@
 #   6. Reconciliação: o que aconteceu entre o PONTO e a falha (lido do disco do original, que aqui ainda existe).
 #   7. Terceiro servidor: restaura até o ÚLTIMO dado que chegou ao destino e mede a perda real (RPO).
 # Uso: bash infra/backup/ensaio-restauracao.sh   (na sessão: ERP_CA_EXTRA=/root/.ccr/ca-bundle.crt)
-#   ERP_ENSAIO_CURTO=1       versão curta (CI): menos pedidos e 40 s de movimento antes da falha
+#   ERP_ENSAIO_CURTO=1       versão curta (CI): menos pedidos e 90 s de movimento antes da falha
 #   ERP_ENSAIO_RELATORIO=arq grava os tempos medidos em Markdown nesse arquivo
 #   ERP_ENSAIO_VOLUME_MB=N   enche o banco original com ~N MB fictícios (tabela ensaio_volume, só do ensaio) antes do
 #                            backup, para medir backup e restauração com um banco do tamanho de anos de uso
@@ -18,7 +18,9 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 . infra/backup/ensaio/comum-ensaio.sh
 
-if [ "${ERP_ENSAIO_CURTO:-0}" = 1 ]; then N1=5 N2A=5 SEG_ATE_FALHA=40; else N1=20 N2A=30 SEG_ATE_FALHA=150; fi
+# Entre o ponto e a falha, mais que os 60 s do envio do registro: um ponto escolhido menos de ~1 min antes da falha
+# pode não ter chegado ao destino (o restaurar.sh recusa, com razão; visto no ensaio com 40 s).
+if [ "${ERP_ENSAIO_CURTO:-0}" = 1 ]; then N1=5 N2A=5 SEG_ATE_FALHA=90; else N1=20 N2A=30 SEG_ATE_FALHA=150; fi
 ORIGINAL=e22-original RESTAURADO=e22-restaurado ULTIMO=e22-ultimo
 declare -A T=()
 ORDEM=()

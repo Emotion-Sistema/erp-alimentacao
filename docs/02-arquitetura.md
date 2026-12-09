@@ -77,6 +77,8 @@ Metas a validar, não garantias: **RPO de até 15 minutos e RTO de até 2 horas.
 diário isolado não atende esse RPO. Para atender: arquivamento contínuo de logs do
 PostgreSQL para armazenamento externo, recuperação pontual e restauração ensaiada
 (decisão 0003, item 8). Sem isso, a meta honesta é a idade do último backup.
+Construído na E22 (decisão 0049, pgBackRest em `infra/backup`): no ensaio de 09/12/2026, RPO medido de ~45 s e
+restauração até o login num outro servidor em ~30 s (banco de 1,4 GB, destino local); falta ensaiar no servidor real.
 
 ## Segurança mínima
 Usuários individuais; MFA para administração; permissões no backend; auditoria; SSH por

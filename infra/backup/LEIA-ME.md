@@ -77,7 +77,7 @@ Ela **nunca deixa um banco pela metade de pé**: se der errado, o volume é esva
 |---|---|
 | "não consegui ler o destino do backup" | Destino fora do ar (veja o status do fornecedor), credencial errada ou **chave errada**: confira o `backup.env` com o kit |
 | "falta o pedaço ... do registro" | Um pedaço do registro sumiu do destino. Para restaurar até antes do buraco, sabendo que perde o resto: acrescente `--aceitar-lacuna` |
-| "não chega até o ponto pedido" | O horário pedido é depois do último dado salvo ou depois de um buraco: escolha um horário anterior ou use `--ultimo` |
+| "não chega até o ponto pedido" | O horário pedido é depois do último dado salvo ou depois de um buraco: escolha um horário anterior ou use `--ultimo`. Um horário menos de ~1 min antes do servidor sumir pode não ter chegado ao destino |
 | "não há backup terminado antes de ..." | O horário pedido é mais antigo que o backup mais antigo guardado (~4 semanas) |
 | "o pgBackRest não conseguiu restaurar" | Arquivo estragado no destino ou disco cheio. Mande a tela ao Claude |
 

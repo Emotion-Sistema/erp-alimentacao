@@ -190,14 +190,25 @@ comecar recuperar "Aplicando o registro contínuo até o ponto (o PostgreSQL con
 compose up -d --no-deps banco
 limite=$(($(agora_s) + ${ERP_RESTAURAR_LIMITE:-7200}))
 pronto=0
+# Falha = o PostgreSQL parou (o contêiner saiu ou está reiniciando), PANIC, ou o ponto não foi alcançado. As linhas
+# "FATAL: the database system is starting up" NÃO são falha: são as conferências deste script durante a recuperação
+# (achado do ensaio com 1,4 GB).
+banco_caiu() {
+  local id estado
+  id="$(compose ps -a -q banco)"
+  [ -n "$id" ] || return 0
+  estado="$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$id" 2>/dev/null)"
+  [ "$estado" != "running 0" ] && return 0
+  compose logs --no-log-prefix banco 2>/dev/null | grep -qE 'PANIC|recovery ended before configured recovery target'
+}
 while [ "$(agora_s)" -lt "$limite" ]; do
-  if compose logs --no-log-prefix banco 2>/dev/null | grep -qE 'FATAL|PANIC'; then break; fi
+  if banco_caiu; then break; fi
   if [ "$(compose exec -T banco psql -U postgres -d postgres -tAc 'SELECT pg_is_in_recovery()' 2>/dev/null)" = f ]; then pronto=1; break; fi
   sleep 2
 done
 registro="$(compose logs --no-log-prefix banco 2>/dev/null)"
 if [ "$pronto" != 1 ]; then
-  grep -E 'FATAL|PANIC|recovery|redo' <<<"$registro" | tail -8 | sed 's/^/    /'
+  grep -E 'FATAL|PANIC|recovery|redo' <<<"$registro" | grep -v 'starting up' | tail -8 | sed 's/^/    /'
   if grep -q 'recovery ended before configured recovery target was reached' <<<"$registro"; then
     falha "o registro contínuo no destino não chega até o ponto pedido (falta pedaço ou o ponto é depois do último dado salvo). Escolha um horário anterior ou use --ultimo."
   fi
