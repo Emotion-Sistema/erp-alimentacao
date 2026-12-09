@@ -178,7 +178,13 @@ export function FechamentoDaSorveteria({ diaInicial }: { diaInicial?: string }) 
         intro="Copie aqui os números do fechamento do dia que o sistema da franquia 60 Sabores mostra. Nada é escrito no sistema da franquia."
       />
       <BotaoExemplos />
-      <div aria-live="polite">{feito && <Aviso tipo={feito.tipo}>{feito.texto}</Aviso>}</div>
+      <div aria-live="polite">
+        {feito && (
+          <Aviso tipo={feito.tipo} data-testid="resultado-sorveteria">
+            {feito.texto}
+          </Aviso>
+        )}
+      </div>
 
       {erroLeitura && <ErroDaLeitura mensagem={erroLeitura} aoTentarDeNovo={() => void ler(dia)} testid="erro-sorveteria" />}
       {!tela && !erroLeitura && (

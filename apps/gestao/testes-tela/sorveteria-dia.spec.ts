@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { avisoNaTela, consultar, entrar, semEstouroDeLargura, sql } from "./ajudas";
+import { consultar, entrar, semEstouroDeLargura, sql } from "./ajudas";
 
 // Fechamento da sorveteria 60 Sabores (E21 parte 3, RC-11 caminho 5, decisão 0046). O supervisor lança o fechamento do
 // dia pela tela (com a soma das formas conferida na hora e a revisão antes de gravar) e corrige com motivo, sem ver o
@@ -68,7 +68,7 @@ test.describe("computador (1280)", () => {
     await expect(page.getByLabel("Total vendido (R$)")).toHaveValue("1.234,50");
     await page.getByRole("button", { name: "Revisar e lançar" }).click();
     await page.getByTestId("gravar-sorveteria").click();
-    await expect(avisoNaTela(page)).toContainText(`Fechamento de ${curta(dia)} lançado (versão 1). Origem: sistema da franquia (lançado à mão por ${supervisor} em ${curta(hoje())}).`);
+    await expect(page.getByTestId("resultado-sorveteria")).toContainText(`Fechamento de ${curta(dia)} lançado (versão 1). Origem: sistema da franquia (lançado à mão por ${supervisor} em ${curta(hoje())}).`);
     await expect(page.getByTestId("origem-do-dia")).toContainText(`lançado à mão por ${supervisor}`);
     // O supervisor lança, mas não vê o valor gravado (o servidor nem manda).
     await expect(page.getByTestId("sem-valores")).toBeVisible();
@@ -84,9 +84,9 @@ test.describe("computador (1280)", () => {
     await page.getByRole("button", { name: "Revisar a correção" }).click();
     await expect(page.getByTestId("revisao")).toContainText("Faltou um atendimento");
     // Sem o valor de antes, a revisão não diz "era".
-    await expect(page.getByTestId("revisao")).not.toContainText("era ");
+    await expect(page.getByTestId("revisao")).not.toContainText("(era ");
     await page.getByRole("button", { name: "Gravar a correção" }).click();
-    await expect(avisoNaTela(page)).toContainText(`Correção do fechamento de ${curta(dia)} gravada (versão 2).`);
+    await expect(page.getByTestId("resultado-sorveteria")).toContainText(`Correção do fechamento de ${curta(dia)} gravada (versão 2).`);
     await expect(page.getByTestId("situacao-do-dia")).toContainText("Versão 2 (1 correção; a última: Faltou um atendimento).");
   });
 
@@ -131,7 +131,7 @@ test.describe("computador (1280)", () => {
     await expect(page.getByTestId("revisao")).toContainText("R$ 1.284,50 (era R$ 1.234,50)");
     await expect(page.getByTestId("revisao")).toContainText("R$ 650,50 (era R$ 600,50)");
     await page.getByRole("button", { name: "Gravar a correção" }).click();
-    await expect(avisoNaTela(page)).toContainText("(versão 3)");
+    await expect(page.getByTestId("resultado-sorveteria")).toContainText("(versão 3)");
 
     // Faturamento: a sorveteria como linha própria, com a origem e a data; o dia abre as versões.
     await page.goto("/financeiro/faturamento");
@@ -166,7 +166,7 @@ test.describe("computador (1280)", () => {
     await preencher(page, { total: "50", atendimentos: "2", formas: { Crédito: "50" } });
     await page.getByRole("button", { name: "Revisar e lançar" }).click();
     await page.getByTestId("gravar-sorveteria").click();
-    await expect(avisoNaTela(page)).toContainText("(versão 1)");
+    await expect(page.getByTestId("resultado-sorveteria")).toContainText("(versão 1)");
     await expect(page.getByTestId("sem-valores")).toBeVisible();
     const api = await page.request.get(`/api/sorveteria/dia?dia=${atras(3)}`);
     expect(api.status()).toBe(200);
@@ -222,7 +222,7 @@ test.describe("celular (390)", () => {
     for (const b of await page.getByTestId("dias-recentes").getByRole("button").all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(48);
     const botao = page.getByRole("button", { name: "Revisar e lançar" });
     expect((await botao.boundingBox())!.height).toBeGreaterThanOrEqual(48);
-    for (const rotulo of ["Total vendido (R$)", "Atendimentos", "Pix (R$)"]) expect((await page.getByLabel(rotulo).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    for (const rotulo of ["Total vendido (R$)", "Atendimentos", "Pix (R$)"]) expect((await page.getByLabel(rotulo).boundingBox())!.height).toBeGreaterThanOrEqual(48);
     const [a, b] = [await page.getByLabel("Total vendido (R$)").boundingBox(), await page.getByLabel("Atendimentos").boundingBox()];
     expect(b!.y).toBeGreaterThan(a!.y);
     await semEstouroDeLargura(page);

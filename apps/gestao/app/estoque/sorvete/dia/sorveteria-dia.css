@@ -45,5 +45,7 @@
   .sd-outro .erp-campo { max-width: none; }
   .sd-grade { grid-template-columns: minmax(0, 1fr); }
   .sd-botoes { justify-content: stretch; }
-  .casca .sd-botoes .erp-botao { flex: 1 1 auto; justify-content: center; }
+  /* Alvos de 48 px no celular (os botões e campos da casca têm 44 px). */
+  .casca .sd-botoes .erp-botao { flex: 1 1 auto; justify-content: center; min-height: var(--alvo-toque); }
+  .casca .sd .erp-campo__entrada { min-height: var(--alvo-toque); }
 }
