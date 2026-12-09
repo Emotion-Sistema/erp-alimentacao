@@ -252,6 +252,10 @@ senha_postgres="$(grep -E '^ERP_SENHA_POSTGRES=' "$ERP_SEGREDOS" | cut -d= -f2-)
 [[ "$senha_postgres" =~ ^[A-Za-z0-9]+$ ]] || falha "ERP_SENHA_POSTGRES ausente ou com caractere estranho em $ERP_SEGREDOS."
 echo "ALTER ROLE postgres PASSWORD '$senha_postgres';" | compose exec -T banco psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 >/dev/null ||
   falha "não consegui acertar a senha do superusuário no banco restaurado."
+# O batimento que veio no backup é do worker do servidor ORIGINAL (gravado até 15 s antes do ponto): com ele, a saúde e o
+# vigia diriam "worker ok" por até 2 min sem worker nenhum aqui (visto no CI do PR 291). Sai antes de qualquer coisa
+# ligar: "sem sinal" até o worker DESTE servidor bater (só depois do proteger). É estado técnico, não histórico (0066).
+sql_banco "DELETE FROM processo_batimento" >/dev/null || falha "não consegui limpar o batimento herdado do servidor original."
 compose run --rm -T migrar >/dev/null || falha "as migrações não rodaram no banco restaurado."
 arquivos=$(find "$ERP_CODIGO/packages/banco/migracoes" -name '*.up.sql' | wc -l)
 aplicadas=$(sql_banco "SELECT count(*) FROM migracao_aplicada")
