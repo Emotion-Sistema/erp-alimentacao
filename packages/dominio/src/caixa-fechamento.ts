@@ -567,7 +567,7 @@ export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: strin
     await sql<{ forma: FormaDePagamento; quantidade: string; centavos: string }>`
       SELECT forma, count(*)::text AS quantidade, sum(valor)::text AS centavos FROM (
         SELECT p.forma, p.valor_centavos AS valor FROM pedido_pagamento p JOIN caixa_sessao s ON s.id = p.sessao_id
-        WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`p.em`)} AND p.forma <> 'conta_funcionario'
+        WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`p.em`)} AND p.forma NOT IN ('conta_funcionario', 'fatura_empresa')
           AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)
         UNION ALL
         SELECT q.forma, q.valor_centavos FROM funcionario_conta_quitacao q JOIN caixa_sessao s ON s.id = q.sessao_id
@@ -588,7 +588,7 @@ export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: strin
           + (SELECT coalesce(sum(q.valor_centavos), 0) FROM funcionario_quitacao_estorno e JOIN caixa_sessao s ON s.id = e.sessao_id
           JOIN funcionario_conta_quitacao q ON q.id = e.quitacao_id WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`e.em`)}))::text AS estornado,
         (SELECT count(*) FROM pedido_desconto d JOIN pedido p ON p.id = d.pedido_id
-          WHERE p.unidade_id = ${unidadeId} AND d.tipo IN ('porcento', 'valor', 'cortesia', 'funcionario') AND ${noDia(sql`d.em`)})::text AS descontos,
+          WHERE p.unidade_id = ${unidadeId} AND d.tipo IN ('porcento', 'valor', 'cortesia', 'funcionario', 'convenio') AND ${noDia(sql`d.em`)})::text AS descontos,
         (SELECT count(*) FROM caixa_sessao s WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`s.fechada_em`)})::text AS fechamentos,
         (SELECT coalesce(sum(a.diferenca_centavos), 0) FROM caixa_apuracao a JOIN caixa_sessao s ON s.id = a.sessao_id
           WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`s.fechada_em`)})::text AS diferenca,

@@ -43,6 +43,8 @@ export const ICONES_DO_MENU: Record<IconeDoMenu, string> = {
   receita: "M5 3h10l3 3v15H5zM8 8h6M8 12h6M8 16h4M20 4v8M19 4v4a1 1 0 0 0 2 0V4",
   // Maleta de trabalho: Para empresas (pedidos de orçamento).
   maleta: "M3 8h18v12H3zM9 8V5h6v3M3 13h18M11 13v2h2v-2",
+  // Crachá com a pessoa: convênio de almoço das empresas (decisão 0047).
+  cracha: "M5 5h14v16H5zM10 3h4v3h-4zM9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0M8 18c1.5-2 6.5-2 8 0",
   // Menu agrupado (decisão 0042).
   casa: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
   sino: "M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0",

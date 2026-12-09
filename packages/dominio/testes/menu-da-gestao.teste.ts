@@ -70,6 +70,10 @@ describe("menu agrupado (decisão 0042)", () => {
     // Escrito à mão (decisões 0011 e 0041): o gerente não vê o financeiro; o supervisor vê pouco.
     expect(nomes("gerente")).not.toContain("Contas");
     expect(nomes("gerente")).not.toContain("Pacote contábil");
+    // Decisão 0047: o cadastro dos convênios e as faturas das empresas são dos sócios (e do administrador e do financeiro).
+    expect(nomes("gerente")).not.toContain("Convênios de empresas");
+    expect(nomes("gerente")).not.toContain("Faturas das empresas");
+    expect(nomes("gerente_geral")).toEqual(expect.arrayContaining(["Convênios de empresas", "Faturas das empresas"]));
     expect(nomes("gerente_geral")).toContain("Contas");
     expect(nomes("dono")).toEqual(nomes("gerente_geral"));
     expect(nomes("supervisor")).toEqual([

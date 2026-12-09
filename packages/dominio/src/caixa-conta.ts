@@ -42,6 +42,7 @@ import {
 } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
+import { descontoDoConvenio } from "./convenios-comum";
 import { contaQuitada } from "./pedidos";
 import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
 import { entregasDoPedido } from "./retiradas";
@@ -116,6 +117,12 @@ export async function calcularConta(db: Banco, pedidoId: number): Promise<ContaN
   const totalCentavos = base + servicoCentavos;
   const pagamentos = await pagamentosDoPedido(db, pedidoId);
   const pagoCentavos = pagamentos.filter((x) => !x.estorno).reduce((t, x) => t + x.valorCentavos, 0);
+  if (desconto?.tipo === "convenio") {
+    // O que ainda pode ir para a fatura da empresa: os itens do convênio com o desconto, menos o que já foi na fatura.
+    const naFatura = pagamentos.filter((x) => !x.estorno && x.forma === "fatura_empresa").reduce((t, x) => t + x.valorCentavos, 0);
+    desconto.convenio.faturaDisponivelCentavos =
+      desconto.convenio.quemPaga === "empresa" ? Math.max(0, Math.min(desconto.convenio.elegivelCentavos - desconto.centavos - naFatura, totalCentavos - pagoCentavos)) : 0;
+  }
   const naoEnviados = Number(
     (
       await sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
@@ -160,11 +167,55 @@ async function divisaoGravada(db: Banco, pedidoId: number): Promise<RegraDeDivis
 
 async function descontoAtual(db: Banco, pedidoId: number, linhas: LinhaDaConta[], itens: number): Promise<DescontoDaConta | null> {
   const d = (
-    await sql<{ tipo: string; porcento: number | null; valor: number | null; itens: { itemId: number; quantidade: number }[] | null; motivo: string; autorizou: string }>`
-      SELECT d.tipo, d.porcento, d.valor_centavos AS valor, d.itens, d.motivo, u.nome AS autorizou
-      FROM pedido_desconto d JOIN usuario u ON u.id = d.autorizado_por WHERE d.pedido_id = ${pedidoId} ORDER BY d.id DESC LIMIT 1`.execute(db)
+    await sql<{
+      tipo: string;
+      porcento: number | null;
+      valor: number | null;
+      itens: { itemId: number; quantidade: number }[] | null;
+      motivo: string;
+      autorizou: string;
+      convenio_id: number | null;
+      versao: number | null;
+      empresa: string | null;
+      quem_paga: "pessoa" | "empresa" | null;
+      pessoa_id: number | null;
+      pessoa: string | null;
+    }>`
+      SELECT d.tipo, d.porcento, d.valor_centavos AS valor, d.itens, d.motivo, u.nome AS autorizou,
+        cv.convenio_id, cv.versao, cv.empresa, cv.quem_paga, d.convenio_pessoa_id AS pessoa_id,
+        (SELECT pv.nome FROM convenio_pessoa_versao pv WHERE pv.pessoa_id = d.convenio_pessoa_id AND pv.em <= d.em ORDER BY pv.id DESC LIMIT 1) AS pessoa
+      FROM pedido_desconto d JOIN usuario u ON u.id = d.autorizado_por
+      LEFT JOIN convenio_versao cv ON cv.id = d.convenio_versao_id
+      WHERE d.pedido_id = ${pedidoId} ORDER BY d.id DESC LIMIT 1`.execute(db)
   ).rows[0];
   if (!d || d.tipo === "nenhum") return null;
+  if (d.tipo === "convenio") {
+    // Convênio (decisão 0047): só sobre os itens que valiam quando entrou (item cancelado depois deixa de contar).
+    let elegivel = 0;
+    for (const x of d.itens ?? []) {
+      const l = linhas.find((y) => y.itemId === x.itemId);
+      if (l) elegivel += l.unitarioCentavos * Math.min(x.quantidade, l.quantidade);
+    }
+    const regra = d.porcento !== null ? { tipo: "porcento" as const, porcento: d.porcento } : { tipo: "valor" as const, valorCentavos: d.valor! };
+    return {
+      tipo: "convenio",
+      porcento: d.porcento,
+      valorFixoCentavos: d.valor,
+      centavos: Math.min(itens, descontoDoConvenio(elegivel, regra)),
+      motivo: d.motivo,
+      autorizadoPor: d.autorizou,
+      convenio: {
+        id: d.convenio_id!,
+        versao: d.versao!,
+        empresa: d.empresa!,
+        pessoa: d.pessoa ?? "",
+        pessoaId: d.pessoa_id!,
+        quemPaga: d.quem_paga!,
+        elegivelCentavos: elegivel,
+        faturaDisponivelCentavos: 0,
+      },
+    };
+  }
   return montarDesconto(d.tipo as "porcento" | "valor" | "cortesia" | "funcionario", { porcento: d.porcento, valor: d.valor, itens: d.itens }, linhas, itens, d.motivo, d.autorizou);
 }
 
@@ -385,10 +436,13 @@ export async function receberPagamento(db: Banco, ator: Ator | null, dados: unkn
       if (junto.por !== quem.usuarioId || junto.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
       return;
     }
+    // Fatura da empresa (convênio, decisão 0047): só com o convênio pago pela empresa na conta, até o que cabe na fatura.
+    const convenio = d.forma === "fatura_empresa" ? await conferirFaturaDaEmpresa(trx, d.pedidoId, d.valorCentavos) : null;
     await gravarPagamentoNaConta(trx, {
       pedidoId: d.pedidoId,
       canal: p.canal,
       sessaoId,
+      convenio,
       forma: d.forma,
       valorCentavos: d.valorCentavos,
       recebidoCentavos: d.recebidoCentavos ?? null,
@@ -428,6 +482,8 @@ export async function gravarPagamentoNaConta(
     pagador: string | null;
     chave: string;
     autor: { pessoa: number; ip: string | null } | { pixCobrancaId: number };
+    /** Só na forma "fatura da empresa" (convênio): de que convênio e de quem. */
+    convenio?: { convenioId: number; pessoaId: number } | null;
   },
 ): Promise<{ pagamentoId: number; quitou: boolean }> {
   const pessoa = "pessoa" in x.autor ? x.autor.pessoa : null;
@@ -452,8 +508,10 @@ export async function gravarPagamentoNaConta(
     throw new ErroDeRegra("conflito", `Há ${c.naoEnviados} ${c.naoEnviados === 1 ? "item marcado que não foi" : "itens marcados que não foram"} para a cozinha: envie ou tire antes de fechar a conta.`);
   const quita = zera && c.naoEnviados === 0;
   const pg = await sql<{ id: number }>`
-    INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, bandeira, comprovante, valor_centavos, recebido_centavos, funcionario_id, pagador, chave, por, pix_cobranca_id)
-    VALUES (${x.pedidoId}, ${x.sessaoId}, ${x.forma}, ${x.bandeira}, ${x.comprovante}, ${x.valorCentavos}, ${x.recebidoCentavos}, ${x.funcionarioId}, ${pagador}, ${x.chave}, ${pessoa}, ${pixCobrancaId})
+    INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, bandeira, comprovante, valor_centavos, recebido_centavos, funcionario_id, pagador, chave, por, pix_cobranca_id,
+      convenio_id, convenio_pessoa_id)
+    VALUES (${x.pedidoId}, ${x.sessaoId}, ${x.forma}, ${x.bandeira}, ${x.comprovante}, ${x.valorCentavos}, ${x.recebidoCentavos}, ${x.funcionarioId}, ${pagador}, ${x.chave}, ${pessoa}, ${pixCobrancaId},
+      ${x.convenio?.convenioId ?? null}, ${x.convenio?.pessoaId ?? null})
     RETURNING id`.execute(trx);
   if (quita)
     await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por, pix_cobranca_id) VALUES (${x.pedidoId}, 'quitada', ${c.totalCentavos}, ${pessoa}, ${pixCobrancaId})`.execute(trx);
@@ -521,7 +579,12 @@ export async function estornarPagamento(db: Banco, ator: Ator | null, dados: unk
     if ((await sql`SELECT 1 FROM pedido_pagamento_estorno WHERE pagamento_id = ${d.pagamentoId}`.execute(trx)).rows.length) return;
     if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${pg.pedido_id}`.execute(trx)).rows.length)
       throw new ErroDeRegra("conflito", "Este pedido já foi fechado: o estorno depois de fechado é pela reabertura da conta (E18).");
-    const v = (await sql<{ valor: number; forma: string; funcionario_id: number | null }>`SELECT valor_centavos AS valor, forma, funcionario_id FROM pedido_pagamento WHERE id = ${d.pagamentoId}`.execute(trx)).rows[0]!;
+    const v = (
+      await sql<{ valor: number; forma: string; funcionario_id: number | null; convenio_id: number | null }>`
+        SELECT valor_centavos AS valor, forma, funcionario_id, convenio_id FROM pedido_pagamento WHERE id = ${d.pagamentoId}`.execute(trx)
+    ).rows[0]!;
+    // Fatura da empresa: uma coisa por vez no convênio; mês com fatura fechada não recebe estorno (o banco também recusa).
+    if (v.convenio_id !== null) await travarMesDoConvenio(trx, v.convenio_id);
     // Conta do funcionário: o estorno tira do saldo dele; não pode ficar negativo (ele já quitou). Mesma
     // trava das quitações (uma coisa por vez na conta dele).
     if (v.funcionario_id !== null) {
@@ -607,6 +670,7 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga: para dar desconto, estorne o pagamento antes.");
     if (c.linhas.length === 0) throw new ErroDeRegra("conflito", "Nada deste pedido foi para a cozinha ainda.");
+    semPagamentoNaFatura(c);
     if (d.itens)
       for (const x of d.itens) {
         const l = c.linhas.find((y) => y.itemId === x.itemId);
@@ -615,10 +679,10 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
       }
     if (d.tipo === "valor" && d.valorCentavos! > c.itensCentavos) throw new ErroDeRegra("dados_invalidos", "O desconto é maior do que a conta.");
     const novo = d.tipo === "nenhum" ? 0 : montarDesconto(d.tipo, { porcento: d.porcento ?? null, valor: d.valorCentavos ?? null, itens: d.itens ?? null }, c.linhas, c.itensCentavos, d.motivo, autorizou.nome).centavos;
-    // Desconto de funcionário não acumula e vale o maior: um desconto comum menor não o substitui (para
+    // Desconto de funcionário e de convênio não acumulam e vale o maior: um desconto comum menor não os substitui (para
     // tirar, "Tirar o desconto" com motivo).
-    if (c.desconto?.tipo === "funcionario" && d.tipo !== "nenhum" && novo < c.desconto.centavos)
-      throw new ErroDeRegra("conflito", `O desconto de funcionário (${reais(c.desconto.centavos)}) é maior: vale o maior, fica o atual.`);
+    if ((c.desconto?.tipo === "funcionario" || c.desconto?.tipo === "convenio") && d.tipo !== "nenhum" && novo < c.desconto.centavos)
+      throw new ErroDeRegra("conflito", `O desconto ${c.desconto.tipo === "funcionario" ? "de funcionário" : "do convênio"} (${reais(c.desconto.centavos)}) é maior: vale o maior, fica o atual.`);
     const base = c.itensCentavos - novo;
     const novoTotal = base + parteEmCentavos(base, c.servicoPorcento);
     if (novoTotal < c.pagoCentavos) throw new ErroDeRegra("conflito", `Já foram pagos ${reais(c.pagoCentavos)}: o total não pode ficar abaixo disso. Estorne um pagamento antes.`);
@@ -641,6 +705,43 @@ export async function aplicarDesconto(db: Banco, ator: Ator | null, dados: unkno
     });
   });
   return calcularConta(db, d.pedidoId);
+}
+
+// ---------------------------------------------------------------- convênio (E21 parte 4; decisão 0047)
+
+/** Com pagamento na fatura da empresa, o desconto da conta não muda (estorne o pagamento na fatura antes). */
+export function semPagamentoNaFatura(c: ContaNoCaixa): void {
+  if (c.pagamentos.some((p) => p.forma === "fatura_empresa" && !p.estorno))
+    throw new ErroDeRegra("conflito", "Já há pagamento na fatura da empresa: para mudar o desconto, estorne esse pagamento antes.");
+}
+
+/**
+ * Uma coisa por vez na fatura do convênio (trava consultiva) e o mês de agora precisa estar aberto: a fatura fechada
+ * não recebe mais nada (o banco também recusa). Chamar dentro da transação.
+ */
+export async function travarMesDoConvenio(trx: Banco, convenioId: number): Promise<void> {
+  await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio_fatura:${convenioId}`}))`.execute(trx);
+  const fechada = await sql`
+    SELECT 1 FROM convenio_fatura f JOIN convenio c ON c.id = f.convenio_id JOIN unidade u ON u.id = c.unidade_id
+    WHERE f.convenio_id = ${convenioId} AND f.mes = to_char(clock_timestamp() AT TIME ZONE u.fuso_horario, 'YYYY-MM')`.execute(trx);
+  if (fechada.rows.length) throw new ErroDeRegra("conflito", "A fatura deste mês da empresa já foi fechada.");
+}
+
+/** Confere o pagamento na fatura da empresa (com o pedido travado) e devolve de que convênio e de quem. */
+async function conferirFaturaDaEmpresa(trx: Banco, pedidoId: number, valorCentavos: number): Promise<{ convenioId: number; pessoaId: number }> {
+  const c = await calcularConta(trx, pedidoId);
+  if (c.desconto?.tipo !== "convenio") throw new ErroDeRegra("conflito", "Fatura da empresa só com o convênio da empresa aplicado nesta conta.");
+  const cv = c.desconto.convenio;
+  if (cv.quemPaga !== "empresa") throw new ErroDeRegra("conflito", `No convênio de ${cv.empresa}, a pessoa paga na hora (com o desconto).`);
+  if (valorCentavos > cv.faturaDisponivelCentavos)
+    throw new ErroDeRegra(
+      "conflito",
+      cv.faturaDisponivelCentavos === 0
+        ? "Nada mais desta conta vai para a fatura da empresa: o resto a pessoa paga na hora."
+        : `Na fatura da empresa cabem só ${reais(cv.faturaDisponivelCentavos)} (os itens do convênio com o desconto). O resto a pessoa paga na hora.`,
+    );
+  await travarMesDoConvenio(trx, cv.id);
+  return { convenioId: cv.id, pessoaId: cv.pessoaId };
 }
 
 // ---------------------------------------------------------------- funcionário (parte 4; RC-13 §3a)
@@ -709,6 +810,7 @@ export async function aplicarDescontoFuncionario(db: Banco, ator: Ator | null, d
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga: para dar desconto, estorne o pagamento antes.");
     if (c.linhas.length === 0) throw new ErroDeRegra("conflito", "Nada deste pedido foi para a cozinha ainda.");
+    semPagamentoNaFatura(c);
     const valor = Math.min(c.itensCentavos, parteEmCentavos(c.itensCentavos, porcento));
     // Não acumula: vale o maior (o pedido guarda qual venceu e por quê).
     if (c.desconto && c.desconto.centavos >= valor)

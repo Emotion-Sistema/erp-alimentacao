@@ -20,7 +20,7 @@ import { JanelaModal } from "../../cadastros/JanelaModal";
 import { EstadoDaLista } from "../../lista-padrao";
 import { BarrasDoPainel, BlocoDoPainel, LinhaDoDetalhe, NumeroDoPainel, NumerosDoPainel, PeriodosDoPainel, TopoDaGaveta } from "../../painel/Painel";
 
-type Grupo = "faturamento" | "conta" | "quitacoes" | "diferenca" | "recebido";
+type Grupo = "faturamento" | "conta" | "fatura" | "quitacoes" | "diferenca" | "recebido";
 /** O que a gaveta abre: um número (grupo) e, se for o caso, só um dia, uma forma, um canal ou um fechamento. */
 type Detalhe = { titulo: string; grupo: Grupo; dia?: string; forma?: string; bandeira?: string; canal?: string; sessaoId?: number; valor: number };
 
@@ -38,7 +38,7 @@ const nomeDaForma = (f: Pick<FormaDoFaturamento, "forma" | "bandeira">) => `${NO
 
 type Periodo = "mes" | "passado" | "7dias" | "outro";
 
-const NUMEROS: { id: Grupo; rotulo: string; icone: "recibo" | "dinheiro" | "pessoas" | "moeda" | "cofre"; explicacao: string; valor: (d: DadosDoFaturamento) => number }[] = [
+const NUMEROS: { id: Grupo; rotulo: string; icone: "recibo" | "dinheiro" | "pessoas" | "moeda" | "cofre" | "cracha"; explicacao: string; valor: (d: DadosDoFaturamento) => number }[] = [
   {
     id: "faturamento",
     rotulo: "Faturamento",
@@ -50,7 +50,7 @@ const NUMEROS: { id: Grupo; rotulo: string; icone: "recibo" | "dinheiro" | "pess
     id: "recebido",
     rotulo: "Recebido nos caixas",
     icone: "dinheiro",
-    explicacao: "O que entrou de fato: o faturamento sem a conta do funcionário, mais o que os funcionários pagaram da conta e a diferença do dinheiro contado.",
+    explicacao: "O que entrou de fato: o faturamento sem a conta do funcionário (e sem a fatura das empresas), mais o que os funcionários pagaram da conta e a diferença do dinheiro contado.",
     valor: (d) => d.totais.recebidoCentavos,
   },
   {
@@ -59,6 +59,14 @@ const NUMEROS: { id: Grupo; rotulo: string; icone: "recibo" | "dinheiro" | "pess
     icone: "pessoas",
     explicacao: "Compras de funcionários para pagar depois. Entram no faturamento, mas o dinheiro ainda não veio: ficam em Contas a receber.",
     valor: (d) => d.totais.naContaCentavos,
+  },
+  {
+    // Convênio de almoço (decisão 0047): só aparece quando há venda na fatura das empresas no período.
+    id: "fatura",
+    rotulo: "Na fatura das empresas",
+    icone: "cracha",
+    explicacao: "Vendas do convênio pagas pela empresa no fim do mês. Entram no faturamento, mas o dinheiro vem quando a empresa paga a fatura (Faturas das empresas).",
+    valor: (d) => d.totais.naFaturaCentavos,
   },
   {
     id: "quitacoes",
@@ -165,7 +173,7 @@ export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
 
       {dados && (
         <NumerosDoPainel rotulo="Números do período">
-          {NUMEROS.map((x) => (
+          {NUMEROS.filter((x) => x.id !== "fatura" || x.valor(dados) !== 0).map((x) => (
             <NumeroDoPainel
               key={x.id}
               id={x.id}

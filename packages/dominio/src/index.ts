@@ -76,6 +76,8 @@ export * from "./caixa-comum";
 export * from "./caixa";
 export * from "./caixa-conta";
 export * from "./caixa-funcionario";
+export * from "./convenios";
+export * from "./convenios-fatura";
 export * from "./caixa-fechamento";
 export * from "./caixa-autorizacao";
 export * from "./caixa-vigia";

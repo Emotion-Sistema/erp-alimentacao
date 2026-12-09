@@ -176,6 +176,8 @@ import { desbloquearCaixa, iniciarContagemSurpresa, resumoDoDia } from "@erp/dom
 import { mudarPrecoNoSite, verPrecosNoSite } from "@erp/dominio";
 import { contarPotes, historicoDeConsumo, movimentosDoSabor, painelDosPotes, pedidoAFranquia, perderPotes, poteAcabou, receberPotes, salvarSabor, trocarPote } from "@erp/dominio";
 import { listarOrcamentos, mudarSituacaoDoOrcamento, verOrcamento } from "@erp/dominio";
+import { acrescentarPessoasEmLote, aplicarConvenio, conveniosNoCaixa, listarConvenios, salvarConvenio, salvarPessoaDoConvenio, verConvenio } from "@erp/dominio";
+import { estornarQuitacaoDaFatura, extratoDaFatura, faturasDoMes, fecharFatura, quitarFatura } from "@erp/dominio";
 import { caixasAbertos, contagemSurpresa, estornarQuitacao, quitacoesDoMeuCaixa } from "@erp/dominio";
 import { conferirFechamento, listarEnvelopes, listarFechamentos, recontarEnvelope, relatorioDoFechamento } from "@erp/dominio";
 import { contasAReceberDosFuncionarios, extratoParaOFinanceiro, faturamentoDoPeriodo, mudarAvisoDaConta, origemDoFaturamento, verAvisoDaConta } from "@erp/dominio";
@@ -1205,3 +1207,23 @@ export const verExtratoParaOFinanceiro = seguro(async (req) => {
 });
 export const verAvisoDaContaDoFuncionario = seguro(async (req) => json(await verAvisoDaConta(obterBanco(), await ator(req))));
 export const gravarAvisoDaContaDoFuncionario = seguro(async (req) => json(await mudarAvisoDaConta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+// ---------- convênio de almoço para empresas (E21 parte 4, S9, decisão 0047) ----------
+const idDaUrl = (req: Request, nome: string) => {
+  const v = new URL(req.url).searchParams.get(nome) ?? "";
+  return /^[0-9]{1,10}$/.test(v) ? Number(v) : -1;
+};
+export const verConvenios = seguro(async (req) => json(await listarConvenios(obterBanco(), await ator(req))));
+export const gravarConvenio = seguro(async (req) => json(await salvarConvenio(obterBanco(), await ator(req), await corpoJsonLimitado(req, 8192, "Dados inválidos."))));
+export const verUmConvenio = seguro(async (req) => json(await verConvenio(obterBanco(), await ator(req), { id: idDaUrl(req, "id") })));
+export const gravarPessoaDoConvenio = seguro(async (req) => json(await salvarPessoaDoConvenio(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+export const gravarPessoasDoConvenio = seguro(async (req) => json(await acrescentarPessoasEmLote(obterBanco(), await ator(req), await corpoJsonLimitado(req, 131072, "Lista grande demais."))));
+export const verConveniosNoCaixa = seguro(async (req) => json(await conveniosNoCaixa(obterBanco(), await ator(req))));
+export const aplicarConvenioNoCaixa = seguro(async (req) => json(await aplicarConvenio(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+export const verFaturasDasEmpresas = seguro(async (req) => json(await faturasDoMes(obterBanco(), await ator(req), parametros(req, ["mes"]))));
+export const verExtratoDaFatura = seguro(async (req) => {
+  const { mes } = parametros(req, ["mes"]);
+  return json(await extratoDaFatura(obterBanco(), await ator(req), { convenioId: idDaUrl(req, "convenio"), mes: mes ?? "" }));
+});
+export const fecharFaturaDaEmpresa = seguro(async (req) => json(await fecharFatura(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const quitarFaturaDaEmpresa = seguro(async (req) => json(await quitarFatura(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+export const estornarQuitacaoDaFaturaDaEmpresa = seguro(async (req) => json(await estornarQuitacaoDaFatura(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));

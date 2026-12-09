@@ -59,6 +59,8 @@ export type IconeDoMenu =
   | "estrela"
   | "receita"
   | "maleta"
+  // Crachá: convênio de almoço das empresas (decisão 0047).
+  | "cracha"
   | "sorvete"
   // Menu agrupado (decisão 0042): grupos e barra de baixo de quem usa a gestão inteira.
   | "casa"
@@ -334,6 +336,15 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "maleta",
       },
       {
+        // Convênio de almoço para empresas (E21 parte 4, S9, decisão 0047): as regras de cada acordo e a lista de pessoas.
+        // Sócios e administrador (convenios.gerenciar; hipótese). A fatura mensal fica no aplicativo Financeiro.
+        caminho: "/convenios",
+        texto: "Convênios de empresas",
+        curto: "Convênios",
+        acao: "convenios.gerenciar",
+        icone: "cracha",
+      },
+      {
         // Na Gestão o item aparece para quem tem auditoria.ver E funcionarios.consumo (sócios e administrador; o
         // gerente não sócio não vê, decisão 0044; o financeiro vê pelo aplicativo Financeiro). A página confere
         // funcionarios.consumo.
@@ -456,6 +467,14 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         texto: "Contas",
         acao: "financeiro.ver",
         icone: "moeda",
+      },
+      {
+        // Faturas mensais das empresas conveniadas (E21 parte 4, decisão 0047): conta a receber, fechamento do mês e quitação.
+        caminho: "/financeiro/faturas",
+        texto: "Faturas das empresas",
+        curto: "Faturas",
+        acao: "financeiro.ver",
+        icone: "calendario",
       },
       {
         // Vem sozinho dos fechamentos de caixa conferidos (E21 parte 1, decisão 0044).
