@@ -116,7 +116,7 @@ CREATE TRIGGER fiscal_documento_evento_imutavel BEFORE UPDATE OR DELETE ON fisca
 CREATE TRIGGER fiscal_documento_evento_sem_truncate BEFORE TRUNCATE ON fiscal_documento_evento FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- Só as mudanças que existem (o código confere antes; o banco repete, sob a trava do documento).
-CREATE FUNCTION fiscal_documento_evento_transicao() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION fiscal_documento_evento_transicao() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE antes text;
 BEGIN
   PERFORM 1 FROM fiscal_documento WHERE id = NEW.documento_id FOR UPDATE;
@@ -147,7 +147,7 @@ CREATE TABLE fiscal_documento_situacao (
 );
 CREATE INDEX fiscal_documento_situacao_aberta ON fiscal_documento_situacao (situacao, documento_id)
   WHERE situacao IN ('pendente', 'enviando', 'contingencia', 'cancelamento_pedido');
-CREATE FUNCTION fiscal_documento_situacao_so_pelo_evento() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION fiscal_documento_situacao_so_pelo_evento() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF pg_trigger_depth() < 2 THEN
     RAISE EXCEPTION 'A situação da nota só muda por um evento novo.' USING ERRCODE = 'check_violation';
@@ -158,7 +158,7 @@ CREATE TRIGGER fiscal_documento_situacao_so_pelo_evento BEFORE INSERT OR UPDATE 
 CREATE TRIGGER fiscal_documento_situacao_sem_apagar BEFORE DELETE ON fiscal_documento_situacao FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER fiscal_documento_situacao_sem_truncate BEFORE TRUNCATE ON fiscal_documento_situacao FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
-CREATE FUNCTION fiscal_documento_evento_espelho() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION fiscal_documento_evento_espelho() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   INSERT INTO fiscal_documento_situacao (documento_id, situacao, evento_id, desde) VALUES (NEW.documento_id, NEW.situacao, NEW.id, NEW.em)
   ON CONFLICT (documento_id) DO UPDATE SET situacao = EXCLUDED.situacao, evento_id = EXCLUDED.evento_id, desde = EXCLUDED.desde;
@@ -167,7 +167,7 @@ END $$;
 CREATE TRIGGER fiscal_documento_evento_espelho AFTER INSERT ON fiscal_documento_evento FOR EACH ROW EXECUTE FUNCTION fiscal_documento_evento_espelho();
 
 -- A nota nasce pendente; a 2ª do mesmo pedido só depois de a anterior ser cancelada (nunca duas vivas).
-CREATE FUNCTION fiscal_documento_regra() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION fiscal_documento_regra() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pedido p WHERE p.id = NEW.pedido_id AND p.unidade_id = NEW.unidade_id) THEN
     RAISE EXCEPTION 'Pedido de outra loja.' USING ERRCODE = 'check_violation';
@@ -217,7 +217,7 @@ CREATE TRIGGER fiscal_resposta_sem_truncate BEFORE TRUNCATE ON fiscal_resposta F
 --    estiver ligada na loja. Um evento por Pago (outbox_evento_um_por_fato). A conta reaberta (estorno) depois de pedir
 --    a nota também vira evento: o sistema avisa quem cuida do fiscal (a nota não se cancela sozinha). A baixa de estoque
 --    (RC-01) não passa por aqui: ela é na liberação para a produção.
-CREATE FUNCTION fiscal_pedir_nota_no_pago() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION fiscal_pedir_nota_no_pago() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE u integer;
 BEGIN
   SELECT unidade_id INTO u FROM pedido WHERE id = NEW.pedido_id;

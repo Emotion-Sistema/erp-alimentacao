@@ -80,7 +80,7 @@ test("gerente cria, edita o preço, desliga o Vende e desfaz; a posição na cat
   await janelaNoCentro(page, janela);
   await expect(novo).toHaveClass(/erp-botao--secundario/);
   await expect(janela.getByRole("tab", { name: "Dados" })).toHaveAttribute("aria-selected", "true");
-  for (const aba of ["Preço por canal", "Ficha técnica", "Foto"]) await expect(janela.getByRole("tab", { name: aba })).toBeVisible();
+  for (const aba of ["Preço por canal", "Ficha técnica", "Foto", "Fiscal"]) await expect(janela.getByRole("tab", { name: aba })).toBeVisible();
   // A ajuda fica recolhida no "?" (a explicação existe e abre ao tocar).
   const explicacao = janela.getByText("Aparece no site. Uma frase curta sobre o produto, até 300 letras.");
   await expect(explicacao).toBeHidden();
@@ -343,7 +343,8 @@ test("lista padrão: visões com contagem, ordem, colunas guardadas, seleção e
   await expect(gaveta.getByRole("tab", { name: "Preço por canal" })).toHaveAttribute("aria-selected", "true");
   await expect(gaveta.getByLabel("Preço (R$)")).toBeVisible();
   await page.keyboard.press("End");
-  await expect(gaveta.getByRole("tab", { name: "Foto" })).toHaveAttribute("aria-selected", "true");
+  // A última aba é a Fiscal (E20, decisão 0048).
+  await expect(gaveta.getByRole("tab", { name: "Fiscal" })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
   await expect(gaveta).toBeHidden();
   await expect(nome).toBeFocused();
