@@ -41,7 +41,7 @@ fi
 pgbr stanza-create || { log "FALHOU: não consegui preparar o destino (fora do ar? chave errada? mensagem acima)"; exit 1; }
 # Confere que o registro contínuo está chegando ao destino (força o envio de um pedaço e espera chegar).
 pgbr check || { log "FALHOU: o registro contínuo (WAL) não está chegando ao destino (mensagem acima)"; exit 1; }
-[ "$tipo" = completo ] && t=full || t=diff
+if [ "$tipo" = completo ]; then t="full"; else t="diff"; fi
 pgbr backup --type="$t" || { log "FALHOU: backup $tipo (mensagem acima)"; exit 1; }
 log "backup $tipo ok em $(duracao $(($(agora_s) - inicio)))"
 pgbr info

@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Ensaio de restauração CRONOMETRADO (E22, decisão 0049; skill ensaio-restauracao). Roda numa máquina qualquer com
+# Docker (sessão do Claude e CI), sem tocar em servidor nenhum. Tudo fictício.
+#   1. "Servidor original": banco com backup contínuo (pgBackRest), semente fictícia, worker e gestão.
+#   2. Movimento de verdade (pedidos, baixa de estoque pela ficha, outbox, foto), backup completo, mais movimento.
+#   3. Marca um PONTO no tempo e guarda a "impressão digital" do banco nele (contagens, dinheiro, estoque, outbox, fotos).
+#   4. Continua gravando; o vigia confere que está tudo em dia; e o servidor "some" (docker kill, sem desligar direito).
+#   5. "Outro servidor" (rede, volume e contêineres próprios; só o destino S3 em comum): restaura até o PONTO com
+#      infra/backup/restaurar.sh, liga o sistema e confere: impressão digital igual, migrações em dia, saúde, login.
+#   6. Reconciliação: o que aconteceu entre o PONTO e a falha (lido do disco do original, que aqui ainda existe).
+#   7. Terceiro servidor: restaura até o ÚLTIMO dado que chegou ao destino e mede a perda real (RPO).
+# Uso: bash infra/backup/ensaio-restauracao.sh   (na sessão: ERP_CA_EXTRA=/root/.ccr/ca-bundle.crt)
+#   ERP_ENSAIO_CURTO=1       versão curta (CI): menos pedidos e 40 s de movimento antes da falha
+#   ERP_ENSAIO_RELATORIO=arq grava os tempos medidos em Markdown nesse arquivo
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+. infra/backup/ensaio/comum-ensaio.sh
+
+if [ "${ERP_ENSAIO_CURTO:-0}" = 1 ]; then N1=5 N2A=5 SEG_ATE_FALHA=40; else N1=20 N2A=30 SEG_ATE_FALHA=150; fi
+ORIGINAL=e22-original RESTAURADO=e22-restaurado ULTIMO=e22-ultimo
+declare -A T=()
+ORDEM=()
+medir() { # medir <nome> <comando...>
+  local nome="$1" t0 c=0
+  shift
+  t0=$(agora_s)
+  "$@" || c=$?
+  T[$nome]=$(($(agora_s) - t0))
+  ORDEM+=("$nome")
+  echo "    [$nome: $(duracao "${T[$nome]}")]"
+  return "$c"
+}
+pedidos_no_log() { grep -cE '^pedido [0-9]+ ' "$1" || true; }
+
+titulo "Preparando (imagens, segredos fictícios, destino S3 de teste)"
+medir montar_imagens preparar_ensaio
+
+titulo "1. Servidor original: banco com backup contínuo, semente fictícia, worker e gestão"
+medir subir_original subir_original "$ORIGINAL"
+[ "$(sql_no "$ORIGINAL" "SHOW archive_mode")" = on ] || falha "o banco original não está mandando o registro (archive_mode)"
+ok "banco original no ar com envio contínuo ligado ($(sql_no "$ORIGINAL" "SELECT pg_size_pretty(pg_database_size('erp'))"))"
+
+titulo "2. Movimento, backup completo e mais movimento"
+medir movimento_1 movimento "$ORIGINAL" pedidos "$N1" 0 >/dev/null
+medir backup_completo script_no "$ORIGINAL" backup.sh completo >"$TEMP/backup.log" 2>&1 || { tail -20 "$TEMP/backup.log"; falha "backup completo"; }
+grep -E 'backup completo ok|full backup' "$TEMP/backup.log" | tail -2 | sed 's/^/    /'
+tamanho_backup="$(script_no "$ORIGINAL" backup.sh situacao | grep -E 'database size|repo1: backup set size' | head -2 | tr -s ' ' | tr '\n' ';')"
+ok "backup completo no destino ($tamanho_backup)"
+medir movimento_2 movimento "$ORIGINAL" pedidos "$N2A" 0 >/dev/null
+
+titulo "3. O PONTO no tempo"
+sleep 2
+PONTO_UTC="$(sql_no "$ORIGINAL" "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')")"
+DIGITAL_PONTO="$(sql_no "$ORIGINAL" "$DIGITAL")"
+MAIOR_PEDIDO_PONTO="$(sql_no "$ORIGINAL" "SELECT max(id) FROM pedido")"
+PONTO_LOJA="$(TZ=America/Sao_Paulo date -d "$PONTO_UTC UTC" '+%Y-%m-%d %H:%M:%S')"
+sleep 2
+ok "ponto escolhido: $PONTO_LOJA (horário da loja); impressão digital: $DIGITAL_PONTO"
+
+titulo "4. Continua gravando; o vigia confere; e o servidor original some"
+movimento "$ORIGINAL" pedidos 100000 1000 >"$TEMP/movimento-depois.log" 2>&1 &
+GERADOR=$!
+sleep $((SEG_ATE_FALHA / 2))
+if script_no "$ORIGINAL" vigia.sh >"$TEMP/vigia.log" 2>&1; then
+  ok "vigia com tudo em dia: $(tail -1 "$TEMP/vigia.log" | cut -c1-160)"
+else
+  cat "$TEMP/vigia.log"
+  falha "o vigia viu problema com tudo funcionando"
+fi
+sleep $((SEG_ATE_FALHA - SEG_ATE_FALHA / 2))
+# Sem desligar direito (como falta de energia ou o servidor sumir): o que não saiu para o destino, se perde.
+FALHA_UTC="$(date -u '+%Y-%m-%d %H:%M:%S')"
+mapfile -t conteineres < <(no "$ORIGINAL" ps -q banco worker gestao)
+docker kill "${conteineres[@]}" >/dev/null
+wait "$GERADOR" 2>/dev/null || true
+CONFIRMADOS=$(pedidos_no_log "$TEMP/movimento-depois.log")
+ULTIMO_CONFIRMADO="$(grep -E '^pedido [0-9]+ ' "$TEMP/movimento-depois.log" | tail -1)"
+ok "falha simulada em $FALHA_UTC UTC; $CONFIRMADOS pedido(s) confirmados depois do ponto; último confirmado: $ULTIMO_CONFIRMADO"
+
+titulo "5. Outro servidor: restaurar até o ponto, ligar e conferir"
+novo_servidor "$RESTAURADO"
+T0_RTO=$(agora_s)
+ERP_RESTAURAR_TEMPOS="$TEMP/tempos-ponto" medir restaurar_ate_o_ponto script_no "$RESTAURADO" restaurar.sh --ate "$PONTO_LOJA" --ligar --sim
+DIGITAL_RESTAURADO="$(sql_no "$RESTAURADO" "$DIGITAL")"
+[ "$DIGITAL_RESTAURADO" = "$DIGITAL_PONTO" ] || { echo "ponto:      $DIGITAL_PONTO"; echo "restaurado: $DIGITAL_RESTAURADO"; falha "o banco restaurado não bate com o original no ponto"; }
+ok "impressão digital igual à do ponto: contagens, dinheiro, estoque (total e por item), outbox, fotos (conteúdo), usuários e a fila"
+[ "$(sql_no "$RESTAURADO" "SELECT max(id) FROM pedido")" = "$MAIOR_PEDIDO_PONTO" ] || falha "o restaurado tem pedido depois do ponto"
+[ "$(sql_no "$RESTAURADO" "SHOW archive_mode")" = off ] || falha "o banco restaurado está mandando registro para o destino do original"
+ok "nenhum pedido depois do ponto; o restaurado NÃO manda registro ao destino do original"
+curlk() { curl -sk --connect-to "gestao.localhost:443:127.0.0.1:$PORTA_HTTPS" "$@"; }
+r="$(curlk -o "$TEMP/login" -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://gestao.localhost' \
+  -d '{"login":"gerente","senha":"senha-de-teste-123"}' https://gestao.localhost/api/sessao)"
+[ "$r" = 200 ] || { cat "$TEMP/login"; falha "login de teste no sistema restaurado ($r)"; }
+T[rto_ate_o_login]=$(($(agora_s) - T0_RTO))
+ORDEM+=(rto_ate_o_login)
+ok "login de teste (gerente) pelo HTTPS do servidor restaurado: 200 (do início da restauração ao login: $(duracao "${T[rto_ate_o_login]}"))"
+for _ in $(seq 1 30); do curlk https://gestao.localhost/api/saude | grep -q '"worker":"ok"' && break; sleep 2; done
+curlk https://gestao.localhost/api/saude | grep -q '"worker":"ok"' || { curlk https://gestao.localhost/api/saude; falha "saúde sem o worker no restaurado"; }
+ok "saúde do restaurado: $(curlk https://gestao.localhost/api/saude | sed -E 's/"versao":"[0-9a-f]+"/"versao":"…"/')"
+
+titulo "6. Reconciliação: o que ficou entre o ponto e a falha"
+# Aqui o disco do original ainda existe (num desastre de verdade, não): sobe só o banco dele, sem mandar registro.
+ERP_BACKUP_ARQUIVAR=off no "$ORIGINAL" up -d --no-deps --wait banco >/dev/null || falha "o banco do original não voltou para a reconciliação"
+DEPOIS="SELECT count(*) || ' pedido(s), R\$ ' || to_char(coalesce(sum(i.total_centavos), 0) / 100.0, 'FM999G990D00')
+  || ', do ' || coalesce(min(p.id)::text, '-') || ' ao ' || coalesce(max(p.id)::text, '-') FROM pedido p LEFT JOIN pedido_rodada r ON r.pedido_id = p.id
+  LEFT JOIN pedido_item i ON i.rodada_id = r.id WHERE p.id > $MAIOR_PEDIDO_PONTO"
+RECONCILIAR="$(sql_no "$ORIGINAL" "$DEPOIS")"
+MOV_DEPOIS="$(sql_no "$ORIGINAL" "SELECT count(*) FROM estoque_movimento WHERE origem_tipo = 'pedido' AND origem_id::int > $MAIOR_PEDIDO_PONTO")"
+OUT_DEPOIS="$(sql_no "$ORIGINAL" "SELECT count(*) FROM outbox_evento WHERE (dados->>'pedidoId')::int > $MAIOR_PEDIDO_PONTO")"
+ULT_ID="$(awk '{print $2}' <<<"$ULTIMO_CONFIRMADO")"
+[ "$(sql_no "$ORIGINAL" "SELECT count(*) FROM pedido WHERE id = ${ULT_ID:-0}")" = 1 ] || falha "o original perdeu um pedido confirmado (não devia: cada confirmação é gravada no disco)"
+ok "depois do ponto, só no original: $RECONCILIAR; $MOV_DEPOIS baixa(s) de estoque; $OUT_DEPOIS evento(s) da outbox (tickets da cozinha)"
+echo "    Num dia ruim, isto é o que se relança à mão (a baixa acontece de novo, uma vez, ao enviar) e se confere com"
+echo "    o extrato do banco/maquininha. O restaurado não tem nenhum desses pedidos: não há baixa nem ticket duplicado."
+no "$ORIGINAL" stop banco >/dev/null
+
+titulo "7. Terceiro servidor: restaurar até o último dado salvo e medir a perda (RPO)"
+novo_servidor "$ULTIMO"
+ERP_RESTAURAR_TEMPOS="$TEMP/tempos-ultimo" medir restaurar_ate_o_ultimo script_no "$ULTIMO" restaurar.sh --ultimo --sim
+read -r ULT_REC_ID ULT_REC_EM <<<"$(sql_no "$ULTIMO" "SELECT max(p.id), to_char(max(r.enviada_em) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM pedido p JOIN pedido_rodada r ON r.pedido_id = p.id")"
+ULT_CONF_EM="$(awk '{print $3}' <<<"$ULTIMO_CONFIRMADO")"
+PERDIDOS=$(awk -v m="$ULT_REC_ID" '/^pedido [0-9]+ / && $2 > m {n++} END {print n+0}' "$TEMP/movimento-depois.log")
+RPO_S=$(python3 -c "from datetime import datetime as d; f=lambda s: d.fromisoformat(s.replace('Z','+00:00')); print(round((f('$ULT_CONF_EM') - f('$ULT_REC_EM')).total_seconds(), 1))")
+# O que voltou tem de ser exatamente o original até o último pedido recuperado (nada pela metade).
+CONF="SELECT count(DISTINCT p.id) || ':' || coalesce(sum(i.total_centavos), 0) FROM pedido p JOIN pedido_rodada r ON r.pedido_id = p.id JOIN pedido_item i ON i.rodada_id = r.id WHERE p.id <= $ULT_REC_ID"
+ERP_BACKUP_ARQUIVAR=off no "$ORIGINAL" up -d --no-deps --wait banco >/dev/null
+[ "$(sql_no "$ULTIMO" "$CONF")" = "$(sql_no "$ORIGINAL" "$CONF")" ] || falha "o último restaurado não bate com o original até o pedido $ULT_REC_ID"
+ok "voltou até o pedido $ULT_REC_ID (enviado às $ULT_REC_EM); o último confirmado antes da falha foi às $ULT_CONF_EM"
+ok "perda medida (RPO): $RPO_S s de movimento, $PERDIDOS pedido(s) dos $CONFIRMADOS confirmados depois do ponto; tudo até ali idêntico ao original"
+
+titulo "Tempos medidos"
+{
+  echo "| Fase | Tempo |"
+  echo "|---|---|"
+  for f in "${ORDEM[@]}"; do echo "| $f | $(duracao "${T[$f]}") (${T[$f]} s) |"; done
+  echo
+  echo "Fases da restauração até o ponto (restaurar.sh):"
+  echo
+  echo "| Fase | Segundos |"
+  echo "|---|---|"
+  grep -vE '^(ultima_transacao|total) ' "$TEMP/tempos-ponto" | awk '{print "| " $1 " | " $2 " |"}'
+  echo
+  echo "- Banco original: $(sql_no "$ORIGINAL" "SELECT pg_size_pretty(pg_database_size('erp'))"); backup: $tamanho_backup"
+  echo "- RPO medido (falha sem desligar direito, envio a cada 60 s com movimento): $RPO_S s ($PERDIDOS de $CONFIRMADOS pedidos depois do ponto)"
+  echo "- RTO medido do início da restauração ao login no outro servidor: ${T[rto_ate_o_login]} s"
+  echo "- pgBackRest: $(docker run --rm --entrypoint pgbackrest erp-banco:16 version); $(docker run --rm --entrypoint postgres erp-banco:16 --version)"
+} | tee "$TEMP/relatorio.md"
+[ -n "${ERP_ENSAIO_RELATORIO:-}" ] && cp "$TEMP/relatorio.md" "$ERP_ENSAIO_RELATORIO"
+no "$ORIGINAL" stop banco >/dev/null 2>&1 || true
+echo
+echo "ENSAIO DE RESTAURAÇÃO: tudo certo."
