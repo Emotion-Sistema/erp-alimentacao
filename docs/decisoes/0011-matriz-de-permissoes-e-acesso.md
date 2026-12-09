@@ -52,6 +52,8 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Ver os pedidos de orçamento de empresas, com os contatos (E25.3, RC-07 §3.3; `empresas.ver`; hipótese) | ✓ | ✓ | | | | | | | | |
 | Trocar a situação de um pedido de orçamento, com histórico (E25.3; `empresas.gerenciar`; hipótese) | ✓ | ✓ | | | | | | | | |
 | Financeiro e faturamento | ✓ | | ✓ | | | | | | | |
+| Convênios de almoço das empresas: cadastrar e mudar as regras e a lista de pessoas (E21 parte 4, decisão 0047; `convenios.gerenciar`; hipótese) | ✓ | | | | | | | | | |
+| Faturas dos convênios: ver (`financeiro.ver`); fechar o mês e registrar o pagamento da empresa (`financeiro.gerenciar`) (decisão 0047) | ✓ | | ✓ | | | | | | | |
 | Pacote contábil | ✓ | | ✓ | | | | | | | ✓ |
 
 **Em negrito: ações exclusivas de quem faz o trabalho.** Nem o dono as tem pelo próprio

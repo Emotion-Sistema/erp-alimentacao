@@ -392,7 +392,8 @@ describe("o faturamento soma certo e cada número abre a origem", () => {
     const f = await faturamentoDoPeriodo(db, financeiro, { de: hoje, ate: hoje });
     const t = f.totais;
     expect(t.faturamentoCentavos).toBe(t.vendasCentavos + t.estornosCentavos);
-    expect(t.recebidoCentavos).toBe(t.faturamentoCentavos - t.naContaCentavos + t.quitacoesCentavos + t.diferencaCentavos);
+    // A fatura das empresas (convênio, decisão 0047) também fica fora do recebido: o dinheiro vem quando a empresa paga.
+    expect(t.recebidoCentavos).toBe(t.faturamentoCentavos - t.naContaCentavos - t.naFaturaCentavos + t.quitacoesCentavos + t.diferencaCentavos);
     const s = <T>(xs: T[], g: (x: T) => number) => xs.reduce((a, x) => a + g(x), 0);
     expect(s(f.porDia, (d) => d.recebidoCentavos)).toBe(t.recebidoCentavos);
     expect(s(f.porDia, (d) => d.faturamentoCentavos)).toBe(t.faturamentoCentavos);
@@ -400,10 +401,12 @@ describe("o faturamento soma certo e cada número abre a origem", () => {
     expect(s(f.porForma, (x) => x.centavos)).toBe(t.faturamentoCentavos);
     expect(s(f.porCanal, (x) => x.centavos)).toBe(t.faturamentoCentavos);
     expect(f.porForma.find((x) => x.forma === "conta_funcionario")?.centavos ?? 0).toBe(t.naContaCentavos);
+    expect(f.porForma.find((x) => x.forma === "fatura_empresa")?.centavos ?? 0).toBe(t.naFaturaCentavos);
     // Cada número abre a origem, e a origem soma o número.
     for (const [grupo, valor] of [
       ["faturamento", t.faturamentoCentavos],
       ["conta", t.naContaCentavos],
+      ["fatura", t.naFaturaCentavos],
       ["quitacoes", t.quitacoesCentavos],
       ["diferenca", t.diferencaCentavos],
       ["recebido", t.recebidoCentavos],

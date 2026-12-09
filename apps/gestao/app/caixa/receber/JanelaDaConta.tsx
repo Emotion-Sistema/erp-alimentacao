@@ -28,6 +28,7 @@ import {
 } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import type { CobrancaPix, PixNoCaixa } from "@erp/dominio/pix";
+import { NOME_DA_IDENTIFICACAO, type ConvenioNoCaixa } from "@erp/dominio/convenios";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, Campo, Selecao } from "../../Campo";
 import { JanelaModal } from "../../cadastros/JanelaModal";
@@ -142,7 +143,9 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
                       <th scope="row">
                         {conta.desconto.tipo === "cortesia"
                           ? "Cortesia"
-                          : conta.desconto.tipo === "funcionario"
+                          : conta.desconto.tipo === "convenio"
+                            ? `Convênio ${conta.desconto.convenio.empresa} (${conta.desconto.porcento !== null ? `${conta.desconto.porcento}%` : `${reais(conta.desconto.valorFixoCentavos ?? 0)} fixo`})`
+                            : conta.desconto.tipo === "funcionario"
                             ? `Desconto de funcionário (${conta.desconto.porcento}%)`
                             : conta.desconto.tipo === "porcento"
                               ? `Desconto de ${conta.desconto.porcento}%`
@@ -312,8 +315,16 @@ function FormularioDeReceber({
   aoTirarPagador: () => void;
 }) {
   const parte = pagador ? conta.pagadores.find((p) => p.pagador === pagador) : undefined;
-  const [forma, setForma] = useState<FormaDePagamento>("dinheiro");
-  const [valor, setValor] = useState(emTexto(parte ? Math.min(parte.saldoCentavos, conta.saldoCentavos) : conta.saldoCentavos));
+  // Convênio pago pela empresa (decisão 0047): a forma "Fatura da empresa" aparece e já vem escolhida, no valor que cabe nela.
+  const naFatura = conta.desconto?.tipo === "convenio" && conta.desconto.convenio.quemPaga === "empresa" ? conta.desconto.convenio : null;
+  const cabeNaFatura = naFatura ? Math.min(naFatura.faturaDisponivelCentavos, conta.saldoCentavos) : 0;
+  const formas = FORMAS_DE_PAGAMENTO.filter((f) => f !== "fatura_empresa" || cabeNaFatura > 0);
+  const [forma, setForma] = useState<FormaDePagamento>(cabeNaFatura > 0 ? "fatura_empresa" : "dinheiro");
+  const [valor, setValor] = useState(emTexto(cabeNaFatura > 0 ? cabeNaFatura : parte ? Math.min(parte.saldoCentavos, conta.saldoCentavos) : conta.saldoCentavos));
+  // Depois de lançar na fatura o que cabia, o resto vai em outra forma.
+  useEffect(() => {
+    if (forma === "fatura_empresa" && cabeNaFatura === 0) setForma("dinheiro");
+  }, [forma, cabeNaFatura]);
   const [recebido, setRecebido] = useState("");
   const [bandeira, setBandeira] = useState("");
   const [comprovante, setComprovante] = useState("");
@@ -424,12 +435,18 @@ function FormularioDeReceber({
         </button>
       )}
       <div className="balcao-chips cx-formas" role="group" aria-label="Forma de pagamento">
-        {FORMAS_DE_PAGAMENTO.map((f) => (
+        {formas.map((f) => (
           <button key={f} type="button" className="balcao-chip" aria-pressed={forma === f} onClick={() => setForma(f)}>
             {NOME_DA_FORMA[f]}
           </button>
         ))}
       </div>
+      {forma === "fatura_empresa" && naFatura && (
+        <p className="cx-nota" data-testid="fatura-explica">
+          Vai para a fatura de {naFatura.empresa} no fim do mês ({naFatura.pessoa}). Cabem {reais(cabeNaFatura)}: os itens do convênio com o desconto. O resto, se houver, a pessoa paga na
+          hora.
+        </p>
+      )}
       {comPix && (
         <p className="cx-nota" data-testid="pix-explica">
           Gerar Pix: o cliente lê o QR Code e a confirmação do banco chega sozinha, no valor do que falta ({reais(faltaPix)}). Para receber à mão, confira o
@@ -667,7 +684,12 @@ function Autorizacao({ login, senha, setLogin, setSenha }: { login: string; senh
 }
 
 function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaixa; aoMudar: (c: ContaNoCaixa, texto: string) => void; aoVoltar: () => void }) {
-  const [tipo, setTipo] = useState<"porcento" | "valor" | "cortesia" | "nenhum" | "funcionario">("porcento");
+  const [tipo, setTipo] = useState<"porcento" | "valor" | "cortesia" | "nenhum" | "funcionario" | "convenio">("porcento");
+  const [convenios, setConvenios] = useState<ConvenioNoCaixa[] | null>(null);
+  const [convenioId, setConvenioId] = useState("");
+  const [quem, setQuem] = useState("");
+  /** Itens da pessoa do convênio (itemId -> quantidade). */
+  const [daPessoa, setDaPessoa] = useState<Record<number, number>>({});
   const [porcento, setPorcento] = useState("");
   const [valor, setValor] = useState("");
   const [itens, setItens] = useState<Record<number, number>>({});
@@ -698,12 +720,45 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
     }
     return extra;
   }
-  const extraAgora = tipo === "funcionario" ? "" : extraDoDesconto();
+  const extraAgora = tipo === "funcionario" || tipo === "convenio" ? "" : extraDoDesconto();
+  useEffect(() => {
+    if (tipo !== "convenio" || convenios) return;
+    void chamar<ConvenioNoCaixa[]>("/api/caixa/convenios").then((r) => {
+      if (r.ok && r.dados) {
+        setConvenios(r.dados);
+        if (r.dados.length === 1) setConvenioId(String(r.dados[0]!.id));
+      } else setErro(r.mensagem);
+    });
+  }, [tipo, convenios]);
+  const convenio = convenios?.find((c) => String(c.id) === convenioId) ?? null;
+  // Os itens que valem no convênio escolhido; com um só (uma unidade), ele já vem marcado (B1 da revisão da 0047).
+  const valemNoConvenio = convenio ? conta.linhas.filter((l) => convenio.categorias === null || convenio.categorias.includes(l.categoriaId ?? -1)) : [];
+  useEffect(() => {
+    setDaPessoa(valemNoConvenio.length === 1 && valemNoConvenio[0]!.quantidade === 1 ? { [valemNoConvenio[0]!.itemId]: 1 } : {});
+  }, [convenioId]);
   const contextoDoCelular = typeof extraAgora === "string" ? null : { operacao: `desconto_${tipo}`, pedidoId: conta.pedidoId, ...extraAgora };
 
   async function aplicar(e: FormEvent) {
     e.preventDefault();
+    if (tipo === "convenio") return envio.enviar(() => aplicarConvenio());
     await enviar({ login, senha });
+  }
+
+  /** Convênio (decisão 0047): a pessoa se identifica e o servidor confere tudo e calcula (vale o maior). */
+  async function aplicarConvenio() {
+    setErro("");
+    if (!convenio) return setErro("Escolha a empresa do convênio.");
+    if (!quem.trim()) return setErro(`Digite ${convenio.identificacao === "cpf" ? "o CPF" : convenio.identificacao === "codigo" ? "o código" : "o nome completo"} da pessoa.`);
+    const identificacao = convenio.identificacao === "cpf" ? { cpf: quem } : convenio.identificacao === "codigo" ? { codigo: quem } : { nome: quem };
+    const itens = Object.entries(daPessoa)
+      .filter(([, q]) => q > 0)
+      .map(([itemId, quantidade]) => ({ itemId: Number(itemId), quantidade }));
+    if (itens.length === 0) return setErro("Marque os itens da pessoa do convênio (só a compra dela entra).");
+    const r = await chamar<ContaNoCaixa & { limiteTexto: string | null }>("/api/caixa/convenio", "POST", { pedidoId: conta.pedidoId, convenioId: convenio.id, identificacao, itens, chave });
+    if (r.ok || (r.status >= 400 && r.status < 500)) setChave(novaChave("caixa-desconto"));
+    setQuem("");
+    if (!r.ok || !r.dados) return setErro(r.mensagem);
+    aoMudar(r.dados, `Convênio de ${convenio.empresa} aplicado.${r.dados.limiteTexto ? ` ${r.dados.limiteTexto}` : ""}`);
   }
 
   const enviar = (autorizacao: { login: string; senha: string } | { autorizacaoId: number }) => envio.enviar(() => enviarDesconto(autorizacao));
@@ -732,6 +787,7 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
             ["valor", "Valor"],
             ["cortesia", "Cortesia de itens"],
             ["funcionario", "Funcionário"],
+            ["convenio", "Convênio"],
             ...(conta.desconto ? [["nenhum", "Tirar o desconto"]] : []),
           ] as [typeof tipo, string][]
         ).map(([t, texto]) => (
@@ -762,7 +818,83 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
           ))}
         </ul>
       )}
-      {tipo === "funcionario" ? (
+      {tipo === "convenio" ? (
+        <fieldset className="cx-autoriza" data-testid="convenio">
+          <legend>A pessoa se identifica (o servidor confere a lista, o dia, o horário e o limite; vale o maior)</legend>
+          {!convenios ? (
+            <p className="cx-nota">Carregando os convênios...</p>
+          ) : convenios.length === 0 ? (
+            <p className="cx-nota">Nenhum convênio vigente. Os sócios cadastram em Convênios de empresas.</p>
+          ) : (
+            <>
+              <Selecao
+                rotulo="Empresa"
+                explicacao="O convênio da empresa onde a pessoa trabalha."
+                exemplo="Construtora Horizonte"
+                opcoes={[{ valor: "", texto: "Escolha" }, ...convenios.map((c) => ({ valor: String(c.id), texto: c.empresa }))]}
+                value={convenioId}
+                onChange={(e) => setConvenioId(e.target.value)}
+                data-testid="convenio-empresa"
+              />
+              {convenio && (
+                <>
+                  <p className="cx-nota" data-testid="convenio-regra">
+                    {convenio.descontoTexto}; {convenio.quemPaga === "empresa" ? "a empresa paga na fatura do mês" : "a pessoa paga na hora"}; {convenio.limiteTexto.toLowerCase()}.
+                  </p>
+                  {convenio.foraAgora && (
+                    <Aviso tipo="atencao">
+                      <span data-testid="convenio-fora">{convenio.foraAgora}</span>
+                    </Aviso>
+                  )}
+                  <fieldset className="cx-autoriza" data-testid="itens-do-convenio">
+                    <legend>Itens de quem se identifica (o convênio vale só para eles)</legend>
+                    {valemNoConvenio.length === 0 ? (
+                      <p className="cx-nota">Nenhum item desta conta está no convênio.</p>
+                    ) : (
+                      <ul className="cx-lista">
+                        {valemNoConvenio.map((l) => (
+                          <li key={l.itemId}>
+                            <label>
+                              <input
+                                type="checkbox"
+                                checked={(daPessoa[l.itemId] ?? 0) > 0}
+                                onChange={(e) => setDaPessoa({ ...daPessoa, [l.itemId]: e.target.checked ? 1 : 0 })}
+                              />{" "}
+                              {l.produto} ({reais(l.unitarioCentavos)} cada)
+                            </label>
+                            {l.quantidade > 1 && (daPessoa[l.itemId] ?? 0) > 0 && (
+                              <Campo
+                                rotulo={`Quantos de ${l.produto} são dela (de ${l.quantidade})`}
+                                explicacao="Só o que é da pessoa do convênio."
+                                exemplo="1"
+                                inputMode="numeric"
+                                maxLength={2}
+                                value={String(daPessoa[l.itemId] ?? 1)}
+                                onChange={(e) => setDaPessoa({ ...daPessoa, [l.itemId]: Math.max(0, Math.min(l.quantidade, Number(e.target.value.replace(/\D/g, "")) || 0)) })}
+                              />
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </fieldset>
+                  <Campo
+                    rotulo={NOME_DA_IDENTIFICACAO[convenio.identificacao]}
+                    explicacao={convenio.identificacao === "lista" ? "O nome completo, como está na lista da empresa." : "A própria pessoa diz ou mostra. Não fica guardado neste aparelho."}
+                    exemplo={convenio.identificacao === "cpf" ? "529.982.247-25" : convenio.identificacao === "codigo" ? "CR-0042" : "Maria Aparecida Souza"}
+                    inputMode={convenio.identificacao === "cpf" ? "numeric" : "text"}
+                    autoComplete="off"
+                    maxLength={convenio.identificacao === "lista" ? 120 : 40}
+                    value={quem}
+                    onChange={(e) => setQuem(e.target.value)}
+                    data-testid="convenio-identificacao"
+                  />
+                </>
+              )}
+            </>
+          )}
+        </fieldset>
+      ) : tipo === "funcionario" ? (
         <fieldset className="cx-autoriza">
           <legend>O próprio funcionário se identifica (o servidor calcula o desconto; vale o maior)</legend>
           <Campo rotulo="Usuário do funcionário" explicacao="Ninguém aplica na própria compra: outro caixa lança." exemplo="maria.atendente" autoComplete="off" required value={login} onChange={(e) => setLogin(e.target.value)} data-testid="login-autoriza" />

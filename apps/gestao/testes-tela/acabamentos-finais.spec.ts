@@ -226,11 +226,10 @@ test.describe("Menores da segunda conferência", () => {
   });
 
   test("Novo pedido: na gaveta de escolher a ajuda é o ?, sem Ver exemplo", async ({ page }) => {
-    // A loja aberta só durante o teste: depois das 23h (o último pedido da semente) o produto fica "Fora do horário" e o
-    // botão de escolher nem existe (falhou rodando às 23h56, 08/12/2026).
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // A loja aberta o dia todo: fora do horário o produto aparece "Volta às 10:00" e não abre (falhava à noite).
     abrirLojaParaOTeste();
     try {
-      await page.setViewportSize({ width: 1440, height: 900 });
       await entrar(page, "atendente");
       await page.goto("/atendimento/novo-pedido");
       await page.getByRole("button", { name: /^Escolher Porção de batata frita,/ }).click();

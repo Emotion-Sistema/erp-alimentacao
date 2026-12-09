@@ -107,6 +107,10 @@ export const ACOES = [
   "empresas.gerenciar",
   // Entregas
   "entregas.proprias",
+  // Convênio de almoço para empresas (E21 parte 4, S9, decisão 0047): cadastrar e mudar as regras de cada acordo e a
+  // lista de pessoas da empresa. HIPÓTESE da 0047: sócios e administrador (é dinheiro da empresa: fica entre as financeiras,
+  // o gerente não sócio não tem). A fatura mensal usa financeiro.ver (ver) e financeiro.gerenciar (fechar e quitar).
+  "convenios.gerenciar",
   // Financeiro (nunca para caixa nem gerente; os sócios têm, decisão 0041)
   "financeiro.ver",
   "financeiro.gerenciar",
@@ -120,7 +124,15 @@ export type Acao = (typeof ACOES)[number];
  * do caixa saíram daqui em 05/12/2026 (E18, decisão 0039): o gerente vê o movimento do dia e confere.
  * Os dois sócios (investidor = `dono`, gerente = `gerente_geral`) têm tudo (decisão 0041).
  */
-export const ACOES_FINANCEIRAS: readonly Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver", "funcionarios.consumo", "funcionarios.aviso_conta"];
+export const ACOES_FINANCEIRAS: readonly Acao[] = [
+  "financeiro.ver",
+  "financeiro.gerenciar",
+  "faturamento.ver",
+  "contabil.ver",
+  "funcionarios.consumo",
+  "funcionarios.aviso_conta",
+  "convenios.gerenciar",
+];
 
 /**
  * Ações exclusivas de quem faz o trabalho. Nem o dono as tem pelo próprio cargo: quem

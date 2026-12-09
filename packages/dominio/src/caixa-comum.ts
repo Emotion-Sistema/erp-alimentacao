@@ -84,7 +84,7 @@ export type SituacaoDoCaixa = {
 
 // ---------------------------------------------------------------- conta e recebimento (parte 2)
 
-export const FORMAS_DE_PAGAMENTO = ["dinheiro", "pix", "debito", "credito", "vale_refeicao", "vale_alimentacao", "conta_funcionario"] as const;
+export const FORMAS_DE_PAGAMENTO = ["dinheiro", "pix", "debito", "credito", "vale_refeicao", "vale_alimentacao", "conta_funcionario", "fatura_empresa"] as const;
 export type FormaDePagamento = (typeof FORMAS_DE_PAGAMENTO)[number];
 export const NOME_DA_FORMA: Record<FormaDePagamento, string> = {
   dinheiro: "Dinheiro",
@@ -94,7 +94,11 @@ export const NOME_DA_FORMA: Record<FormaDePagamento, string> = {
   vale_refeicao: "Vale-refeição",
   vale_alimentacao: "Vale-alimentação",
   conta_funcionario: "Conta do funcionário",
+  // Convênio de almoço (E21 parte 4, decisão 0047): só aparece na conta com convênio pago pela empresa.
+  fatura_empresa: "Fatura da empresa",
 };
+/** Formas que não entram na gaveta nem no "recebido": o dinheiro vem depois (conta do funcionário e fatura da empresa). */
+export const FORMAS_A_RECEBER_DEPOIS: readonly FormaDePagamento[] = ["conta_funcionario", "fatura_empresa"];
 /** Formas passadas na maquininha avulsa: pedem bandeira e número do comprovante. */
 export const FORMAS_DA_MAQUININHA: readonly FormaDePagamento[] = ["debito", "credito", "vale_refeicao", "vale_alimentacao"];
 /** Bandeiras na tela (lista simples; "Outra" para o que faltar). */
@@ -104,7 +108,28 @@ export type DescontoDaConta =
   | { tipo: "porcento"; porcento: number; centavos: number; motivo: string; autorizadoPor: string }
   | { tipo: "valor"; centavos: number; motivo: string; autorizadoPor: string }
   | { tipo: "cortesia"; itens: { itemId: number; quantidade: number }[]; centavos: number; motivo: string; autorizadoPor: string }
-  | { tipo: "funcionario"; porcento: number; centavos: number; motivo: string; autorizadoPor: string };
+  | { tipo: "funcionario"; porcento: number; centavos: number; motivo: string; autorizadoPor: string }
+  | {
+      tipo: "convenio";
+      /** Percentual ou valor fixo da versão do convênio que valeu (um dos dois). */
+      porcento: number | null;
+      valorFixoCentavos: number | null;
+      centavos: number;
+      motivo: string;
+      autorizadoPor: string;
+      convenio: {
+        id: number;
+        versao: number;
+        empresa: string;
+        pessoa: string;
+        pessoaId: number;
+        quemPaga: "pessoa" | "empresa";
+        /** Valor dos itens do convênio agora (os que estão na conta). */
+        elegivelCentavos: number;
+        /** Quanto ainda pode ir para a fatura da empresa (itens do convênio menos o desconto menos o já lançado na fatura). */
+        faturaDisponivelCentavos: number;
+      };
+    };
 
 export type PagamentoDaConta = {
   id: number;
@@ -121,7 +146,16 @@ export type PagamentoDaConta = {
   doBanco?: boolean;
 };
 
-export type LinhaDaConta = { itemId: number; produto: string; quantidade: number; unitarioCentavos: number; totalCentavos: number; cliente: string | null };
+export type LinhaDaConta = {
+  itemId: number;
+  produto: string;
+  quantidade: number;
+  unitarioCentavos: number;
+  totalCentavos: number;
+  cliente: string | null;
+  /** Categoria do produto (o convênio vale por categoria; decisão 0047). */
+  categoriaId?: number | null;
+};
 
 export type ContaNoCaixa = {
   pedidoId: number;

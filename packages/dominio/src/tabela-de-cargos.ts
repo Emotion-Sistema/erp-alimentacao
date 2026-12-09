@@ -75,6 +75,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "contabil.ver": { grupo: "Financeiro", frase: "Ver e baixar o pacote para o contador" },
   "funcionarios.consumo": { grupo: "Financeiro", frase: "Ver o consumo, o saldo e o extrato da conta dos funcionários" },
   "funcionarios.aviso_conta": { grupo: "Financeiro", frase: "Definir o valor que gera o aviso da conta do funcionário" },
+  "convenios.gerenciar": { grupo: "Financeiro", frase: "Cadastrar os convênios de almoço das empresas: regras do acordo e lista de pessoas" },
   // Configurações
   "horarios.gerenciar": { grupo: "Configurações", frase: "Mudar os horários da loja e de venda, pausar a venda e mudar a margem de troca de turno" },
   "configuracao.gerenciar": { grupo: "Configurações", frase: "Mudar as configurações do sistema (taxa de serviço e desconto de funcionário)" },

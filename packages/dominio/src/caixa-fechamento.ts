@@ -145,6 +145,7 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
       FROM pedido_pagamento_estorno e JOIN pedido_pagamento p ON p.id = e.pagamento_id JOIN usuario u ON u.id = e.autorizado_por
       WHERE e.sessao_id = ${id} ORDER BY e.em`.execute(db)
   ).rows;
+  const veConvenio = pode(quem.cargoAtivo, "financeiro.ver") || pode(quem.cargoAtivo, "convenios.gerenciar");
   // Descontos não têm sessão: os lançados pelo operador enquanto o caixa dele estava aberto.
   const descontos = (
     await sql<{ pedido_id: number; tipo: string; motivo: string; autorizou: string; em: Date }>`
@@ -197,7 +198,14 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
     recebido,
     quitacoes,
     estornos: estornos.map((e) => ({ pedidoId: e.pedido_id, forma: e.forma, centavos: e.centavos, motivo: e.motivo, autorizadoPor: e.autorizou, em: e.em.toISOString() })),
-    descontos: descontos.map((d) => ({ pedidoId: d.pedido_id, tipo: d.tipo, motivo: d.motivo, autorizadoPor: d.autorizou, em: d.em.toISOString() })),
+    // Convênio de empresa (decisão 0047): empresa, pessoa e limite são do financeiro e dos sócios; o gerente vê só que houve.
+    descontos: descontos.map((d) => ({
+      pedidoId: d.pedido_id,
+      tipo: d.tipo,
+      motivo: d.tipo === "convenio" && !veConvenio ? "Convênio de empresa" : d.motivo,
+      autorizadoPor: d.autorizou,
+      em: d.em.toISOString(),
+    })),
     // Sangria com o envelope ainda no cofre: nem o número nem o valor (quem confere também reconta, às cegas).
     movimentos: movimentos.map((m) => ({
       tipo: m.tipo,
@@ -567,7 +575,7 @@ export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: strin
     await sql<{ forma: FormaDePagamento; quantidade: string; centavos: string }>`
       SELECT forma, count(*)::text AS quantidade, sum(valor)::text AS centavos FROM (
         SELECT p.forma, p.valor_centavos AS valor FROM pedido_pagamento p JOIN caixa_sessao s ON s.id = p.sessao_id
-        WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`p.em`)} AND p.forma <> 'conta_funcionario'
+        WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`p.em`)} AND p.forma NOT IN ('conta_funcionario', 'fatura_empresa')
           AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)
         UNION ALL
         SELECT q.forma, q.valor_centavos FROM funcionario_conta_quitacao q JOIN caixa_sessao s ON s.id = q.sessao_id
@@ -588,7 +596,7 @@ export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: strin
           + (SELECT coalesce(sum(q.valor_centavos), 0) FROM funcionario_quitacao_estorno e JOIN caixa_sessao s ON s.id = e.sessao_id
           JOIN funcionario_conta_quitacao q ON q.id = e.quitacao_id WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`e.em`)}))::text AS estornado,
         (SELECT count(*) FROM pedido_desconto d JOIN pedido p ON p.id = d.pedido_id
-          WHERE p.unidade_id = ${unidadeId} AND d.tipo IN ('porcento', 'valor', 'cortesia', 'funcionario') AND ${noDia(sql`d.em`)})::text AS descontos,
+          WHERE p.unidade_id = ${unidadeId} AND d.tipo IN ('porcento', 'valor', 'cortesia', 'funcionario', 'convenio') AND ${noDia(sql`d.em`)})::text AS descontos,
         (SELECT count(*) FROM caixa_sessao s WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`s.fechada_em`)})::text AS fechamentos,
         (SELECT coalesce(sum(a.diferenca_centavos), 0) FROM caixa_apuracao a JOIN caixa_sessao s ON s.id = a.sessao_id
           WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`s.fechada_em`)})::text AS diferenca,

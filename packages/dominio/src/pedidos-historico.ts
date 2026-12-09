@@ -186,7 +186,8 @@ export async function buscarPedidos(db: Banco, ator: Ator | null, dados: unknown
     periodo ? sql`p.aberto_em >= (${periodo.de}::date::timestamp AT TIME ZONE ${fuso.fuso})` : null,
     periodo ? sql`p.aberto_em < ((${periodo.ate}::date + 1)::timestamp AT TIME ZONE ${fuso.fuso})` : null,
     f.horaDe ? sql`${local}::time >= ${f.horaDe}::time` : null,
-    f.horaAte ? sql`${local}::time <= ${f.horaAte}::time` : null,
+    // "Até 10:30" inclui o minuto inteiro (10:30:59): compara só até o minuto.
+    f.horaAte ? sql`date_trunc('minute', ${local})::time <= ${f.horaAte}::time` : null,
     f.atendente !== undefined ? meus(f.atendente) : null,
     f.cozinha !== undefined
       ? sql`EXISTS (SELECT 1 FROM producao_item_evento e JOIN producao_ticket_item ti ON ti.id = e.ticket_item_id JOIN producao_ticket t ON t.id = ti.ticket_id

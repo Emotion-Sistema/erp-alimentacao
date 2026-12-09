@@ -60,11 +60,13 @@ export type TotaisDoFaturamento = {
   estornosCentavos: number;
   /** O que foi vendido na conta do funcionário (já com os estornos): entra no faturamento, mas não no caixa. */
   naContaCentavos: number;
+  /** O que foi vendido na fatura das empresas conveniadas (já com os estornos; decisão 0047): entra no faturamento, não no caixa. */
+  naFaturaCentavos: number;
   /** Funcionários pagando a conta no caixa (já com os estornos dessas quitações). */
   quitacoesCentavos: number;
   /** Sobra (+) ou falta (-) do dinheiro contado nos fechamentos. */
   diferencaCentavos: number;
-  /** O que entrou de fato nos caixas: faturamento - conta do funcionário + quitações + diferença. */
+  /** O que entrou de fato nos caixas: faturamento - conta do funcionário - fatura das empresas + quitações + diferença. */
   recebidoCentavos: number;
 };
 

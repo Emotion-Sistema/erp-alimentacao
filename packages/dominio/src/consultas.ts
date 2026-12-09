@@ -37,6 +37,19 @@ export function ehDaContaDoFuncionario(r: { acao: string; alvoTipo: string | nul
   );
 }
 
+/** Operações do convênio de empresas (decisão 0047): desconto no caixa, identificação e fatura. */
+const OPERACOES_DO_CONVENIO = new Set(["desconto_convenio", "identificar_convenio"]);
+
+/**
+ * O registro é do convênio de empresas (cadastro, lista de pessoas, fatura, desconto, identificação ou pagamento na fatura)?
+ * Valores da empresa e dados das pessoas: para quem não tem o financeiro nem o cadastro dos convênios (o gerente que não é
+ * sócio), o registro fica na lista sem os detalhes (decisão 0047).
+ */
+export function ehDoConvenio(r: { acao: string; alvoTipo: string | null; detalhes: unknown }): boolean {
+  const d = (r.detalhes ?? {}) as Record<string, unknown>;
+  return r.alvoTipo === "convenio" || r.alvoTipo === "convenio_fatura" || r.acao === "convenios.gerenciar" || OPERACOES_DO_CONVENIO.has(String(d.operacao)) || d.forma === "fatura_empresa";
+}
+
 /**
  * Auditoria (RC-17). A conta do funcionário é dado do financeiro (decisão 0044): para quem não tem
  * `funcionarios.consumo` (o gerente que não é sócio), o registro continua na lista (quem fez, o quê e quando), mas sem os
@@ -71,7 +84,8 @@ export async function consultarAuditoria(db: Banco, ator: Ator | null, filtros: 
   const veConta = pode(quem.cargoAtivo, "funcionarios.consumo");
   // O fechamento da sorveteria (decisão 0046): o motivo da correção pode ter um valor escrito; só quem vê o faturamento.
   const veFaturamento = pode(quem.cargoAtivo, "faturamento.ver");
-  if (veConta && veFaturamento) return linhas;
+  const veConvenio = pode(quem.cargoAtivo, "financeiro.ver") || pode(quem.cargoAtivo, "convenios.gerenciar");
+  if (veConta && veFaturamento && veConvenio) return linhas;
   return linhas.map((l) => {
     if (!veConta && ehDaContaDoFuncionario(l))
       return {
@@ -79,6 +93,8 @@ export async function consultarAuditoria(db: Banco, ator: Ator | null, filtros: 
         alvoId: l.alvoTipo === "funcionario_conta" ? null : l.alvoId,
         detalhes: { operacao: ((l.detalhes ?? {}) as Record<string, unknown>).operacao ?? null, oculto: "Conta do funcionário: só o financeiro e os sócios veem os detalhes." },
       };
+    if (!veConvenio && ehDoConvenio(l))
+      return { ...l, detalhes: { operacao: ((l.detalhes ?? {}) as Record<string, unknown>).operacao ?? null, oculto: "Convênio de empresa: só o financeiro e os sócios veem os detalhes." } };
     if (!veFaturamento && l.acao === "sorveteria.lancar" && l.resultado === "permitido" && l.detalhes && typeof l.detalhes === "object" && "motivo" in l.detalhes) {
       const resto = { ...(l.detalhes as Record<string, unknown>) };
       delete resto.motivo;
