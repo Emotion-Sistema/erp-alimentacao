@@ -20,6 +20,19 @@ autorizada. O sistema não substitui os portais oficiais.
 Critério de aceite: venda paga com nota rejeitada, timeout com resposta desconhecida,
 reenvio e cancelamento. Estados reais preservados, nenhum documento duplicado.
 
+### O que já existe (E20 parte 1, decisão 0048, 09/12/2026)
+- Núcleo independente do provedor: a porta `EmissorFiscal` (emitir, consultar, cancelar) e um emissor de
+  **simulação**, que nunca liga em produção. O provedor real entra na parte 2, escolhido com o contador.
+- O Pago (conta quitada) pede a nota pela outbox, na mesma transação, uma vez por Pago (se a emissão estiver ligada).
+- Estados: pendente, enviando, autorizada, rejeitada (com código e motivo), em contingência, cancelamento pedido,
+  cancelada e cancelamento recusado; histórico com autor e horário, XML, protocolo e cada conversa com o emissor.
+- Reenvio idempotente pela referência; depois de timeout, o sistema consulta antes de reenviar; nunca duas notas vivas
+  por pedido.
+- Cadastro fiscal do produto (NCM, CFOP, CST/CSOSN, origem) com histórico, só formato conferido; faltando, a nota é
+  rejeitada no sistema sem ir ao emissor. O caixa não altera tributação (só sócios e administrador mudam).
+- Ambiente travado em homologação (o banco recusa outro). Série, numeração, regime e prazo de cancelamento são
+  configuráveis e ficam "a definir com o contador". O que falta do dono e do contador está na decisão 0048.
+
 ## Evolução (ordem recomendada)
 1. **Compras documentadas:** importação manual de XML, deduplicação, vínculo entre pedido
    de compra, documento, recebimento físico, estoque e conta a pagar. Exemplo de

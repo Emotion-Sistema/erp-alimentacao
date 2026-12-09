@@ -1,0 +1,191 @@
+/**
+ * Notas fiscais pela API (E20 parte 1; decisão 0048), contra PostgreSQL real: a lista e a gaveta, reenviar depois de
+ * corrigir o cadastro fiscal do produto, cancelar dentro do prazo, a configuração fiscal (ambiente travado) e o que
+ * cada cargo recebe (a matriz completa, cargo por cargo, está em matriz-api.teste.ts). O emissor é o de simulação,
+ * injetado aqui; códigos fiscais FICTÍCIOS (só o formato vale).
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { TOTP } from "otpauth";
+import { criarBanco, sql, type Banco } from "@erp/banco";
+import {
+  abrirCaixa,
+  abrirPedido,
+  calcularConta,
+  criarTerminal,
+  criarUsuario,
+  EmissorFiscalSimulado,
+  enviarRodada,
+  lancarItem,
+  receberPagamento,
+  rodarFiscal,
+  salvarCategoria,
+  salvarConfigFiscal,
+  salvarProduto,
+  salvarTipoDeProducao,
+  semear,
+  SENHA_DE_TESTE,
+  situacaoDoCaixa,
+  type Ator,
+  type DetalheDaNota,
+  type NotaNaLista,
+  type TelaDaConfigFiscal,
+} from "@erp/dominio";
+import * as r from "../src/servidor/rotas";
+import { abrirSempre, atorDoCargo } from "../../../packages/dominio/testes/apoio";
+
+const BASE = "http://gestao.teste";
+const RAPIDO = { limiteMs: 300, esperaSegundos: 0, perdidoSegundos: 0 };
+let db: Banco;
+let emissor: EmissorFiscalSimulado;
+let socio: Ator;
+let atendente: Ator;
+let caixa: Ator;
+let cookies: Record<"socio" | "gerente" | "caixa" | "financeiro" | "contador", string>;
+let cat: number;
+let tipo: number;
+const sufixo = randomUUID().slice(0, 6);
+let n = 0;
+const ch = () => `fiscal-api-${sufixo}-${++n}`;
+const configPadrao = { emissaoLigada: true, regime: "a_definir", numeracao: "provedor", serie: null, ultimoNumero: null, prazoCancelamentoMinutos: 30 };
+
+function req(caminho: string, metodo: string, cookie?: string, corpo?: unknown) {
+  const headers = new Headers();
+  if (cookie) headers.set("cookie", cookie);
+  if (corpo !== undefined) headers.set("content-type", "application/json");
+  return new Request(BASE + caminho, { method: metodo, headers, body: corpo === undefined ? undefined : JSON.stringify(corpo) });
+}
+
+async function entrarComo(login: string): Promise<string> {
+  const e = await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login, senha: SENHA_DE_TESTE }));
+  expect(e.status, login).toBe(200);
+  const cookie = (e.headers.get("set-cookie") ?? "").split(";")[0]!;
+  const corpo = (await e.json()) as { segundoFator: string; id: number };
+  if (corpo.segundoFator !== "pendente") return cookie;
+  await db.updateTable("usuario").set({ totp_segredo: null, totp_pendente: null, totp_ultimo_passo: null }).where("id", "=", corpo.id).execute();
+  const { segredo } = (await (await r.novoSegundoFator(req("/api/segundo-fator", "POST", cookie, {}))).json()) as { segredo: string };
+  const codigo = TOTP.generate({ secret: new TOTP({ secret: segredo }).secret });
+  expect((await r.confirmarSegundo(req("/api/sessao/segundo-fator", "POST", cookie, { codigo }))).status).toBe(200);
+  return cookie;
+}
+
+const criados: number[] = [];
+/** Um pedido pago de um produto (com ou sem cadastro fiscal) e a nota criada pelo worker. */
+async function notaDeUmPedido(comFiscal: boolean): Promise<{ pedidoId: number; produtoId: number }> {
+  const p = await salvarProduto(db, socio, { nome: `Prod fiscal api ${sufixo} ${++n}`, categoriaId: cat, precoCentavos: 1800, tipoProducaoId: tipo, tempoPreparoMin: 5 });
+  if (comFiscal) await r.gravarFiscalDeProduto(req("/api/cadastros/produtos/fiscal", "POST", cookies.socio, { produtoId: p.id, ncm: "12345678", cfop: "1234", cst: "12", origem: "9" }));
+  const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao" })).pedidoId;
+  criados.push(pedidoId);
+  const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: p.id, quantidade: 1 });
+  await enviarRodada(db, atendente, { pedidoId, rodadaId });
+  const total = (await calcularConta(db, pedidoId)).totalCentavos;
+  await receberPagamento(db, caixa, { pedidoId, forma: "debito", valorCentavos: total, bandeira: "Teste", comprovante: "123456", chave: ch() });
+  await rodarFiscal(db, emissor, RAPIDO);
+  return { pedidoId, produtoId: p.id };
+}
+async function lista(cookie: string, situacao = "todas") {
+  const resp = await r.verNotasFiscais(req(`/api/fiscal/notas?situacao=${situacao}`, "GET", cookie));
+  return { status: resp.status, corpo: (await resp.json()) as NotaNaLista[] };
+}
+const idDaNota = async (pedidoId: number) => (await sql<{ id: number }>`SELECT id FROM fiscal_documento WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
+
+beforeAll(async () => {
+  db = criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 5);
+  r.usarBanco(() => db);
+  await semear(db);
+  await abrirSempre(db);
+  emissor = new EmissorFiscalSimulado(db, { env: { NODE_ENV: "test" } });
+  r.usarEmissorFiscal(() => emissor);
+  socio = await atorDoCargo(db, "gerente_geral");
+  atendente = await atorDoCargo(db, "atendente");
+  cat = (await salvarCategoria(db, socio, { nome: `Fiscal api ${sufixo}` })).id;
+  tipo = (await salvarTipoDeProducao(db, socio, { nome: `Chapa fiscal api ${sufixo}`, area: "cozinha" })).id;
+  const login = `fiscal.api.cx.${sufixo}`;
+  await criarUsuario(db, socio, { nome: `Caixa fiscal api ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  caixa = await atorDoCargo(db, "caixa", login);
+  const t = (await criarTerminal(db, socio, { nome: `Fiscal api ${sufixo}` })).id;
+  await abrirCaixa(db, caixa, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: ch() });
+  cookies = {
+    socio: await entrarComo("gerente.geral"),
+    gerente: await entrarComo("gerente"),
+    caixa: await entrarComo(login),
+    financeiro: await entrarComo("financeiro"),
+    contador: await entrarComo("contador"),
+  };
+  await salvarConfigFiscal(db, socio, configPadrao, emissor);
+});
+afterAll(async () => {
+  await salvarConfigFiscal(db, socio, { ...configPadrao, emissaoLigada: false, prazoCancelamentoMinutos: null }, emissor);
+  r.usarEmissorFiscal(() => null);
+  await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) SELECT unnest(${criados}::int[]), 'cancelado', ${socio.usuarioId}
+    ON CONFLICT (pedido_id) DO NOTHING`.execute(db);
+  await sql`INSERT INTO caixa_fechamento (sessao_id, contado_centavos, contado_detalhe, deixado_centavos, deixado_detalhe, chave, por)
+    SELECT s.id, 0, '{}', 0, '{}', 'fim-fiscal-api-' || s.id, s.operador_id FROM caixa_sessao s WHERE s.fechada_em IS NULL AND s.operador_id = ${caixa.usuarioId}`.execute(db);
+  await sql`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE fechada_em IS NULL AND operador_id = ${caixa.usuarioId}`.execute(db);
+  await db.destroy();
+});
+
+describe("notas fiscais pela API", () => {
+  it("produto sem NCM: a nota é rejeitada no sistema; corrige pelo cadastro, reenvia pela API e autoriza", async () => {
+    const { pedidoId, produtoId } = await notaDeUmPedido(false);
+    const id = await idDaNota(pedidoId);
+    const l = await lista(cookies.gerente, "rejeitada");
+    expect(l.status).toBe(200);
+    expect(l.corpo.find((x) => x.id === id)).toMatchObject({ situacao: "rejeitada", motivo: expect.stringMatching(/^Falta o NCM/) });
+    const g = (await (await r.verNotaFiscal(req(`/api/fiscal/nota?id=${id}`, "GET", cookies.gerente))).json()) as DetalheDaNota;
+    expect(g).toMatchObject({ podeReenviar: true, simulacao: true });
+    // O gerente (não sócio) não muda o cadastro fiscal; o sócio muda.
+    expect((await r.gravarFiscalDeProduto(req("/api/cadastros/produtos/fiscal", "POST", cookies.gerente, { produtoId, ncm: "12345678", cfop: "1234", cst: "12", origem: "9" }))).status).toBe(403);
+    const formato = await r.gravarFiscalDeProduto(req("/api/cadastros/produtos/fiscal", "POST", cookies.socio, { produtoId, ncm: "123", cfop: "1234", cst: "12", origem: "9" }));
+    expect(formato.status).toBe(400);
+    expect(((await formato.json()) as { erro: string; mensagem?: string }).mensagem ?? "").toMatch(/NCM: 8 números/);
+    expect((await r.gravarFiscalDeProduto(req("/api/cadastros/produtos/fiscal", "POST", cookies.socio, { produtoId, ncm: "1234.56.78", cfop: "1234", cst: "12", origem: "9" }))).status).toBe(200);
+    const lido = await (await r.verFiscalDeProduto(req(`/api/cadastros/produtos/fiscal?id=${produtoId}`, "GET", cookies.gerente))).json();
+    expect(lido).toMatchObject({ fiscal: { ncm: "12345678" }, podeMudar: false });
+    // O caixa e o financeiro não reenviam; o gerente reenvia.
+    expect((await r.reenviarNotaFiscal(req("/api/fiscal/nota/reenviar", "POST", cookies.caixa, { id }))).status).toBe(403);
+    expect((await r.reenviarNotaFiscal(req("/api/fiscal/nota/reenviar", "POST", cookies.financeiro, { id }))).status).toBe(403);
+    const re = await r.reenviarNotaFiscal(req("/api/fiscal/nota/reenviar", "POST", cookies.gerente, { id }));
+    expect(re.status).toBe(200);
+    expect(((await re.json()) as DetalheDaNota).situacao).toBe("pendente");
+    await rodarFiscal(db, emissor, RAPIDO);
+    const depois = (await (await r.verNotaFiscal(req(`/api/fiscal/nota?id=${id}`, "GET", cookies.contador))).json()) as DetalheDaNota;
+    expect(depois).toMatchObject({ situacao: "autorizada", podeReenviar: false, podeCancelar: false });
+    expect(depois.chave).toMatch(/^SIMULADA-/);
+  });
+
+  it("cancelar dentro do prazo pela API: só quem opera; o motivo é obrigatório; o worker cancela no emissor", async () => {
+    const { pedidoId } = await notaDeUmPedido(true);
+    const id = await idDaNota(pedidoId);
+    expect((await r.cancelarNotaFiscal(req("/api/fiscal/nota/cancelar", "POST", cookies.contador, { id, motivo: "Cliente desistiu" }))).status).toBe(403);
+    expect((await r.cancelarNotaFiscal(req("/api/fiscal/nota/cancelar", "POST", cookies.gerente, { id }))).status).toBe(400);
+    const c = await r.cancelarNotaFiscal(req("/api/fiscal/nota/cancelar", "POST", cookies.gerente, { id, motivo: "Cliente desistiu" }));
+    expect(c.status).toBe(200);
+    expect(((await c.json()) as DetalheDaNota).situacao).toBe("cancelamento_pedido");
+    await rodarFiscal(db, emissor, RAPIDO);
+    const d = (await (await r.verNotaFiscal(req(`/api/fiscal/nota?id=${id}`, "GET", cookies.socio))).json()) as DetalheDaNota;
+    expect(d.situacao).toBe("cancelada");
+    expect(d.historico.find((h) => h.situacao === "cancelamento_pedido")).toMatchObject({ motivo: "Cliente desistiu" });
+  });
+
+  it("o caixa vê só a situação da nota na conta; nunca a lista nem a gaveta", async () => {
+    const { pedidoId } = await notaDeUmPedido(true);
+    const conta = (await (await r.verContaDoPedido(req(`/api/caixa/conta?id=${pedidoId}`, "GET", cookies.caixa))).json()) as { notaFiscal: unknown };
+    expect(conta.notaFiscal).toEqual({ situacao: "autorizada", texto: "Nota autorizada.", motivo: null });
+    expect((await lista(cookies.caixa)).status).toBe(403);
+    expect((await r.verNotaFiscal(req(`/api/fiscal/nota?id=${await idDaNota(pedidoId)}`, "GET", cookies.caixa))).status).toBe(403);
+  });
+
+  it("configuração fiscal: o ambiente fica em homologação; o gerente lê e não muda; nota de outro id: não encontrada", async () => {
+    const t = (await (await r.verConfiguracaoFiscal(req("/api/fiscal/config", "GET", cookies.gerente))).json()) as TelaDaConfigFiscal;
+    expect(t).toMatchObject({ podeMudar: false, config: { ambiente: "homologacao" }, emissor: { simulacao: true } });
+    expect((await r.gravarConfiguracaoFiscal(req("/api/fiscal/config", "POST", cookies.gerente, configPadrao))).status).toBe(403);
+    expect((await r.gravarConfiguracaoFiscal(req("/api/fiscal/config", "POST", cookies.socio, { ...configPadrao, ambiente: "producao" }))).status).toBe(400);
+    const ok = await r.gravarConfiguracaoFiscal(req("/api/fiscal/config", "POST", cookies.socio, { ...configPadrao, regime: "simples_nacional" }));
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as TelaDaConfigFiscal).config).toMatchObject({ regime: "simples_nacional", por: expect.any(String) });
+    await r.gravarConfiguracaoFiscal(req("/api/fiscal/config", "POST", cookies.socio, configPadrao));
+    expect((await r.verNotaFiscal(req("/api/fiscal/nota?id=999999999", "GET", cookies.socio))).status).toBe(404);
+    expect((await r.verNotaFiscal(req("/api/fiscal/nota?id=abc", "GET", cookies.socio))).status).toBe(400);
+  });
+});

@@ -1,0 +1,207 @@
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { abrirLojaParaOTeste, consultar, entrar, janelaEmGaveta, loginDoCargo, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+import { BANCO } from "./playwright.config";
+
+// Notas fiscais (E20 parte 1, decisão 0048), com o emissor de simulação: a lista padrão com gaveta, a rejeição local por
+// falta do NCM, a correção na aba Fiscal do produto, o reenvio, o cancelamento dentro do prazo, a seção Nota fiscal das
+// Configurações, a situação da nota na conta do caixa, quem pode, e os tamanhos (390, 1280, 1440) no claro e no escuro.
+// Dados fictícios (códigos fiscais só no formato).
+
+type Nota = { pedidoId: number; produtoId: number; nome: string; notaId: number; rotulo: string };
+type Dados = { caixa: string; rejeitada: Nota; autorizada: Nota };
+let d: Dados;
+
+function dados(modo: "preparar" | "rodar" | "desligar"): string {
+  return execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/notas-fiscais-dados.ts", modo], {
+    cwd: join(import.meta.dirname, "..", "..", ".."),
+    env: { ...process.env, DATABASE_URL: BANCO },
+    encoding: "utf8",
+  });
+}
+/** Uma volta do worker fiscal (nenhum worker fica de pé nos testes de tela). */
+const worker = () => dados("rodar");
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(() => {
+  // A loja aberta só enquanto os pedidos são lançados; o horário volta como estava.
+  abrirLojaParaOTeste();
+  let saida: string;
+  try {
+    saida = dados("preparar");
+  } finally {
+    voltarHorarioDaLoja();
+  }
+  d = JSON.parse(saida.trim().split("\n").at(-1)!) as Dados;
+});
+test.afterAll(() => {
+  // Desliga a emissão e não deixa pedido nem caixa aberto para os outros arquivos.
+  dados("desligar");
+});
+
+async function abrirNota(page: Page, n: Nota) {
+  await page.goto("/notas-fiscais");
+  await expect(page.getByRole("heading", { level: 1, name: "Notas fiscais" })).toBeAttached();
+  await page.getByRole("button", { name: `Ver a nota de ${n.rotulo}` }).click();
+  const janela = page.getByTestId("janela-nota");
+  await expect(janela.getByTestId("detalhe-nota")).toBeVisible();
+  return janela;
+}
+
+test("sócio: a nota rejeitada por falta do NCM, corrige na aba Fiscal do produto, reenvia e é autorizada", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await entrar(page, loginDoCargo("gerente_geral"), true);
+  await page.goto("/notas-fiscais");
+  await expect(page.getByTestId(`nota-${d.rejeitada.notaId}`)).toContainText("Rejeitada");
+  await expect(page.getByTestId(`nota-${d.rejeitada.notaId}`)).toContainText(`Falta o NCM, o CFOP, o CST/CSOSN e a origem de ${d.rejeitada.nome}.`);
+  await expect(page.getByTestId(`nota-${d.autorizada.notaId}`)).toContainText("Autorizada");
+  // Visões: a rejeitada em "Precisam de você"; a autorizada não.
+  await page.getByRole("tab", { name: /^Precisam de você/ }).click();
+  await expect(page.getByTestId(`nota-${d.rejeitada.notaId}`)).toBeVisible();
+  await expect(page.getByTestId(`nota-${d.autorizada.notaId}`)).toHaveCount(0);
+  await page.getByRole("tab", { name: /^Todas/ }).click();
+  await semEstouroDeLargura(page);
+
+  let janela = await abrirNota(page, d.rejeitada);
+  await janelaEmGaveta(page, janela);
+  await expect(janela.getByTestId("motivo-da-nota")).toContainText("Falta o NCM");
+  await expect(janela).toContainText("Emissor de simulação");
+  await expect(janela.getByTestId("historico-nota").locator("li")).toHaveCount(2);
+  await expect(janela.getByTestId("reenviar-nota")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // A aba Fiscal da gaveta do produto: o formato é conferido; grava junto com o Salvar.
+  await page.goto("/cadastros/produtos");
+  await page.getByLabel("Buscar produto").fill(d.rejeitada.nome);
+  await page.getByRole("button", { name: `Editar ${d.rejeitada.nome}` }).first().click();
+  const produto = page.getByTestId("janela-produto");
+  await produto.getByRole("tab", { name: "Fiscal" }).click();
+  const fiscal = produto.getByTestId("fiscal-na-gaveta");
+  await expect(fiscal.getByTestId("fiscal-falta")).toContainText("Falta o NCM");
+  await fiscal.getByTestId("fiscal-ncm").fill("123");
+  await produto.getByRole("button", { name: "Salvar alteração" }).click();
+  await expect(produto).toContainText("NCM: 8 números.");
+  await fiscal.getByTestId("fiscal-ncm").fill("1234.56.78");
+  await fiscal.getByTestId("fiscal-cfop").fill("1234");
+  await fiscal.getByTestId("fiscal-cst").fill("12");
+  await fiscal.getByTestId("fiscal-origem").fill("9");
+  await expect(fiscal).toContainText("Cadastro fiscal completo.");
+  await produto.getByRole("button", { name: "Salvar alteração" }).click();
+  await expect(produto).toHaveCount(0);
+  expect(consultar(`SELECT ncm FROM produto_fiscal WHERE produto_id = ${d.rejeitada.produtoId} ORDER BY id DESC LIMIT 1`)).toBe("12345678");
+
+  janela = await abrirNota(page, d.rejeitada);
+  await janela.getByTestId("reenviar-nota").click();
+  await expect(janela.getByTestId("texto-da-situacao")).toContainText("vai ser enviada");
+  await expect(page.getByRole("status")).toContainText("reenviada");
+  worker();
+  // A gaveta lê de novo sozinha enquanto a nota anda.
+  await expect(janela.getByText("Nota autorizada.")).toBeVisible({ timeout: 15_000 });
+  await expect(janela).toContainText("SIMULADA-");
+  await expect(janela.getByTestId("cancelar-ate")).not.toContainText("a definir");
+  expect(consultar(`SELECT count(*) FROM fiscal_documento WHERE pedido_id = ${d.rejeitada.pedidoId}`)).toBe("1");
+});
+
+test("sócio: cancela a nota autorizada dentro do prazo, com motivo; o histórico guarda quem pediu", async ({ page }) => {
+  await entrar(page, loginDoCargo("gerente_geral"), true);
+  const janela = await abrirNota(page, d.autorizada);
+  await janela.getByTestId("cancelar-nota").click();
+  await janela.getByTestId("confirmar-cancelamento").click();
+  await expect(janela.getByTestId("motivo-cancelamento")).toBeVisible(); // sem motivo, o navegador não deixa enviar
+  await janela.getByTestId("motivo-cancelamento").fill("Cliente desistiu (teste)");
+  await janela.getByTestId("confirmar-cancelamento").click();
+  await expect(janela.getByTestId("texto-da-situacao")).toContainText("cancelamento da nota foi pedido");
+  worker();
+  await expect(janela.getByText("Nota cancelada.")).toBeVisible({ timeout: 15_000 });
+  await expect(janela.getByTestId("historico-nota")).toContainText("Cancelamento pedido: Cliente desistiu (teste)");
+  await expect(janela.getByTestId("cancelar-nota")).toHaveCount(0);
+});
+
+test("Configurações → Nota fiscal: ambiente travado em homologação, simulação avisada; muda o prazo e fica no histórico", async ({ page }) => {
+  await entrar(page, loginDoCargo("gerente_geral"), true);
+  await page.goto("/configuracoes?secao=fiscal");
+  await expect(page.getByTestId("fiscal-ambiente")).toContainText("Homologação");
+  await expect(page.getByTestId("fiscal-emissor")).toContainText("Emissor de simulação");
+  await expect(page.getByTestId("fiscal-ligada")).toBeChecked();
+  const prazo = page.getByTestId("fiscal-prazo");
+  await expect(prazo).toHaveValue("30");
+  await prazo.fill("45");
+  await page.getByTestId("fiscal-numeracao").selectOption("sistema");
+  await expect(page.getByTestId("fiscal-serie")).toBeVisible();
+  await page.getByTestId("barra-nao-salvas").getByRole("button", { name: "Salvar" }).click();
+  // Numeração do sistema sem série: o servidor recusa, e o erro fica no bloco.
+  await expect(page.locator("#bloco-fiscal-numeracao")).toContainText("informe a série");
+  await page.getByTestId("fiscal-numeracao").selectOption("provedor");
+  await page.getByTestId("barra-nao-salvas").getByRole("button", { name: "Salvar" }).click();
+  await expect(page.getByTestId("configuracoes-salvas")).toContainText("Nota fiscal");
+  await expect(page.getByTestId("fiscal-quem")).toContainText("Mudado por último por");
+  expect(consultar("SELECT prazo_cancelamento_minutos FROM fiscal_config ORDER BY id DESC LIMIT 1")).toBe("45");
+  expect(consultar("SELECT ambiente FROM fiscal_config ORDER BY id DESC LIMIT 1")).toBe("homologacao");
+  await semEstouroDeLargura(page);
+});
+
+test("o caixa vê a situação da nota na conta paga, sem lista de notas", async ({ page }) => {
+  await entrar(page, d.caixa);
+  await page.goto(`/caixa/receber?pedido=${d.autorizada.pedidoId}`);
+  const janela = page.getByTestId("janela-conta");
+  await expect(janela.getByTestId("nota-da-conta")).toContainText("Cancelada");
+  await page.goto("/notas-fiscais");
+  await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
+  expect((await page.request.get("/api/fiscal/notas")).status()).toBe(403);
+});
+
+test.describe("quem pode", () => {
+  for (const cargo of ["supervisor", "atendente"])
+    test(`${cargo} é recusado na tela e na API`, async ({ page }) => {
+      await entrar(page, loginDoCargo(cargo));
+      await page.goto("/notas-fiscais");
+      await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
+      expect((await page.request.get("/api/fiscal/notas")).status()).toBe(403);
+      expect((await page.request.post("/api/fiscal/nota/reenviar", { data: { id: d.rejeitada.notaId } })).status()).toBe(403);
+    });
+
+  test("o contador vê as notas pelo aplicativo Financeiro, sem reenviar nem cancelar", async ({ page }) => {
+    await entrar(page, loginDoCargo("contador"));
+    const janela = await abrirNota(page, d.rejeitada);
+    await expect(janela.getByText("Nota autorizada.")).toBeVisible();
+    await expect(janela.getByTestId("reenviar-nota")).toHaveCount(0);
+    await expect(janela.getByTestId("cancelar-nota")).toHaveCount(0);
+    expect((await page.request.post("/api/fiscal/config", { data: {} })).status()).toBe(403);
+  });
+
+  test("o gerente (não sócio) não vê a seção Nota fiscal das Configurações; vê a aba Fiscal do produto só para ler", async ({ page }) => {
+    await entrar(page, "gerente");
+    await page.goto("/configuracoes?secao=fiscal");
+    await expect(page.getByTestId("secao-fiscal")).toHaveCount(0);
+    await page.goto("/cadastros/produtos");
+    await page.getByLabel("Buscar produto").fill(d.rejeitada.nome);
+    await page.getByRole("button", { name: `Editar ${d.rejeitada.nome}` }).first().click();
+    const produto = page.getByTestId("janela-produto");
+    await produto.getByRole("tab", { name: "Fiscal" }).click();
+    await expect(produto.getByTestId("fiscal-ncm")).toBeDisabled();
+    await expect(produto.getByTestId("fiscal-ncm")).toHaveValue("12345678");
+  });
+});
+
+test("tamanhos (390, 1280, 1440) e temas (claro e escuro): sem estouro; cartões no celular; a gaveta cabe", async ({ page }) => {
+  const login = "gerente";
+  await entrar(page, login);
+  for (const tema of ["claro", "escuro"] as const) {
+    sql(`UPDATE usuario SET tema = '${tema}' WHERE login = '${login}'`);
+    for (const largura of [390, 1280, 1440]) {
+      await page.setViewportSize({ width: largura, height: 900 });
+      await page.goto("/notas-fiscais");
+      await expect(page.locator("html")).toHaveAttribute("data-tema", tema);
+      await expect(page.locator("#notas-fiscais")).toBeVisible();
+      await semEstouroDeLargura(page);
+      if (largura === 390) await expect(page.locator("#notas-fiscais tbody")).toHaveCount(0);
+      await page.getByRole("button", { name: `Ver a nota de ${d.autorizada.rotulo}` }).click();
+      await expect(page.getByTestId("detalhe-nota")).toBeVisible();
+      await semEstouroDeLargura(page);
+      await page.keyboard.press("Escape");
+    }
+  }
+  sql(`UPDATE usuario SET tema = 'claro' WHERE login = '${login}'`);
+});

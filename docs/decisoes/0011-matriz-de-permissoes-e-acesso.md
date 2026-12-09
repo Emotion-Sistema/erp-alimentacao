@@ -55,6 +55,9 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Convênios de almoço das empresas: cadastrar e mudar as regras e a lista de pessoas (E21 parte 4, decisão 0047; `convenios.gerenciar`; hipótese) | ✓ | | | | | | | | | |
 | Faturas dos convênios: ver (`financeiro.ver`); fechar o mês e registrar o pagamento da empresa (`financeiro.gerenciar`) (decisão 0047) | ✓ | | ✓ | | | | | | | |
 | Pacote contábil | ✓ | | ✓ | | | | | | | ✓ |
+| Notas fiscais: ver a lista, a situação, o motivo da rejeição e o histórico (E20 parte 1, decisão 0048; `fiscal.ver`; hipótese; o caixa vê só a situação na conta do pedido) | ✓ | ✓ | ✓ | | | | | | | ✓ |
+| Notas fiscais: reenviar depois de corrigir e pedir o cancelamento dentro do prazo (decisão 0048; `fiscal.operar`; hipótese) | ✓ | ✓ | | | | | | | | |
+| Configuração fiscal da loja e cadastro fiscal dos produtos: NCM, CFOP, CST e origem (decisão 0048; `fiscal.configurar`; hipótese) | ✓ | | | | | | | | | |
 
 **Em negrito: ações exclusivas de quem faz o trabalho.** Nem o dono as tem pelo próprio
 cargo: quem quiser marcar Pago precisa ter o cargo de caixa **ativo**. Assim cada registro
