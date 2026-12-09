@@ -1,0 +1,10 @@
+# SÓ PARA O ENSAIO: HTTPS do destino S3 de mentira (s3-teste.Dockerfile).
+{
+	auto_https off
+	admin off
+}
+
+:443 {
+	tls /certificado/s3.crt /certificado/s3.key
+	reverse_proxy 127.0.0.1:5000
+}

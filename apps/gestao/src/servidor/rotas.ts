@@ -174,6 +174,7 @@ import QRCode from "qrcode";
 import { listarAutorizacoes, pedirAutorizacao, responderAutorizacao, verMinhaAutorizacao } from "@erp/dominio";
 import { desbloquearCaixa, iniciarContagemSurpresa, resumoDoDia } from "@erp/dominio";
 import { mudarPrecoNoSite, verPrecosNoSite } from "@erp/dominio";
+import { saudeDoBanco, saudePublica } from "@erp/dominio";
 import { contarPotes, historicoDeConsumo, movimentosDoSabor, painelDosPotes, pedidoAFranquia, perderPotes, poteAcabou, receberPotes, salvarSabor, trocarPote } from "@erp/dominio";
 import { listarOrcamentos, mudarSituacaoDoOrcamento, verOrcamento } from "@erp/dominio";
 import { lancarDiaDaSorveteria, telaDoDiaDaSorveteria } from "@erp/dominio";
@@ -549,10 +550,20 @@ export const sairEstacao = seguro(async (req) => {
  * Saúde: sem dado interno. Usado pelo monitoramento e pela publicação, que confere se a
  * versão no ar é o commit que acabou de implantar (ERP_VERSAO, posto pela implantação).
  */
+/**
+ * Saúde (pública: a implantação e o vigia do servidor leem). "ok" = este aplicativo responde e o banco também (é o que a
+ * implantação confere antes de trocar a versão). Worker e outbox (E22, decisão 0049) vêm só como palavra, sem números:
+ * worker "ok" | "parado" | "sem_sinal"; outbox "ok" | "atrasada"; "desconhecido" se a conta falhar. Não mudam o "ok":
+ * um atraso da fila não pode fazer a implantação voltar uma versão boa.
+ */
 export const saude = seguro(async () => {
-  await sql`SELECT 1`.execute(obterBanco());
+  const db = obterBanco();
+  await sql`SELECT 1`.execute(db);
   const versao = process.env.ERP_VERSAO;
-  return json({ ok: true, versao: versao && /^[0-9a-f]{40}$/.test(versao) ? versao : "desenvolvimento" });
+  const operacao = await saudeDoBanco(db)
+    .then((s) => saudePublica(s))
+    .catch(() => ({ worker: "desconhecido", outbox: "desconhecido" }));
+  return json({ ok: true, versao: versao && /^[0-9a-f]{40}$/.test(versao) ? versao : "desenvolvimento", ...operacao });
 });
 
 // ---------- cadastros (E07, decisão 0015) ----------

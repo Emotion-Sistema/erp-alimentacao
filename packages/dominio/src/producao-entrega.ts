@@ -42,6 +42,8 @@ export const FALHAS_NO_MAXIMO = 5;
 export const CANAL_DAS_TELAS = "producao_ticket";
 
 const CONSUMIDOR = "producao";
+/** O consumidor da outbox que leva os tickets às telas (a saúde da operação procura o mesmo; operacao.ts). */
+export const CONSUMIDOR_DA_PRODUCAO = CONSUMIDOR;
 const LOTE = 200;
 const CARGOS_DO_ALERTA = ["supervisor", "gerente_geral", "gerente"] as const;
 export const TIPO_DO_ALERTA = "producao.ticket_nao_recebido";

@@ -38,16 +38,21 @@ describe("API da gestão", () => {
   it("saúde responde sem dado interno", async () => {
     const r = await saude(req("/api/saude"));
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ ok: true, versao: "desenvolvimento" });
+    // Worker e outbox só como palavra (E22, decisão 0049): nenhum número, nenhum detalhe interno.
+    const corpo = await r.json();
+    expect(Object.keys(corpo).sort()).toEqual(["ok", "outbox", "versao", "worker"]);
+    expect(corpo).toMatchObject({ ok: true, versao: "desenvolvimento" });
+    expect(["ok", "parado", "sem_sinal"]).toContain(corpo.worker);
+    expect(["ok", "atrasada"]).toContain(corpo.outbox);
   });
 
   it("saúde mostra a versão só quando é um commit (nada inventado pelo ambiente)", async () => {
     const antes = process.env.ERP_VERSAO;
     try {
       process.env.ERP_VERSAO = "a".repeat(40);
-      expect(await (await saude(req("/api/saude"))).json()).toEqual({ ok: true, versao: "a".repeat(40) });
+      expect(await (await saude(req("/api/saude"))).json()).toMatchObject({ ok: true, versao: "a".repeat(40) });
       process.env.ERP_VERSAO = "<script>";
-      expect(await (await saude(req("/api/saude"))).json()).toEqual({ ok: true, versao: "desenvolvimento" });
+      expect(await (await saude(req("/api/saude"))).json()).toMatchObject({ ok: true, versao: "desenvolvimento" });
     } finally {
       if (antes === undefined) delete process.env.ERP_VERSAO;
       else process.env.ERP_VERSAO = antes;
