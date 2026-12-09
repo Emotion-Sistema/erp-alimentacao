@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Aviso, SeloDeSituacao, type Situacao } from "@erp/interface";
 import { reais } from "@erp/dominio/caixa";
-import { NOME_DO_PERIODO, seloDoAVenda, variacaoPorcento, type NumeroComparado, type PainelDeHoje } from "@erp/dominio/painel";
+import { NOME_DO_PERIODO, seloDoAVenda, variacaoPorcento, type NumeroComparado, type PainelDeHoje, type PeriodoDoPainel, type SorveteriaNoPainel } from "@erp/dominio/painel";
 import type { IconeDoMenu } from "@erp/dominio";
 import { ICONES_DO_MENU } from "../icones-do-menu";
 import { GraficoDeVendas } from "./GraficoDeVendas";
@@ -81,6 +81,63 @@ function Bloco({ id, titulo, children, mais }: { id: string; titulo: string; chi
       </h2>
       {children}
     </section>
+  );
+}
+
+/** "08/12" */
+const curta = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
+const comMaiuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/**
+ * A sorveteria 60 Sabores (RC-11; decisão 0046): linha própria, com a origem e a data ("origem: sistema da franquia
+ * (lançado à mão por Ana em 08/12)"). Só chega para quem vê o faturamento. O fechamento de hoje costuma ser lançado à
+ * noite: sem lançamento no período, mostra o último dia lançado.
+ */
+function BlocoDaSorveteria({ s, periodo }: { s: SorveteriaNoPainel; periodo: PeriodoDoPainel }) {
+  const noPeriodo = { hoje: "Vendido hoje", ontem: "Vendido ontem", "7dias": "Vendido em 7 dias", mes: "Vendido no mês" }[periodo];
+  const semLancamento = {
+    hoje: "O fechamento de hoje ainda não foi lançado.",
+    ontem: "O fechamento de ontem ainda não foi lançado.",
+    "7dias": "Nenhum fechamento lançado nos últimos 7 dias.",
+    mes: "Nenhum fechamento lançado neste mês.",
+  }[periodo];
+  return (
+    <Bloco id="sorveteria" titulo="Sorveteria 60 Sabores" mais={s.podeLancar ? { texto: "Lançar", href: "/estoque/sorvete/dia" } : undefined}>
+      {s.diasLancados > 0 ? (
+        <>
+          <ul className="hoje-linhas">
+            <li className="hoje-linha">
+              <Desenho icone="sorvete" />
+              <span className="hoje-linha__nome">
+                {noPeriodo}
+                <small>
+                  {s.atendimentos === 1 ? "1 atendimento" : `${s.atendimentos} atendimentos`}, tíquete médio {reais(s.ticketMedioCentavos)}
+                </small>
+              </span>
+              <span className="hoje-linha__fim" data-testid="sorveteria-total">
+                {reais(s.totalCentavos)}
+              </span>
+            </li>
+          </ul>
+          {s.ultimo && (
+            <p className="hoje-sorveteria__origem" data-testid="sorveteria-origem">
+              {periodo === "hoje" || periodo === "ontem" ? comMaiuscula(s.ultimo.origem) : `Último dia lançado, ${curta(s.ultimo.dia)}: ${s.ultimo.origem}`}.
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="hor-vazio" data-testid="sorveteria-vazio">
+          {semLancamento}
+          {s.ultimo ? ` Último lançado: ${curta(s.ultimo.dia)}, ${reais(s.ultimo.totalCentavos)} (${s.ultimo.origem}).` : ""}
+        </p>
+      )}
+      {s.faltam.length > 0 && (
+        <p className="hoje-sorveteria__falta" data-testid="sorveteria-faltam">
+          <SeloDeSituacao situacao="atencao">Falta lançar</SeloDeSituacao> {s.faltam.slice(0, 5).map(curta).join(", ")}
+          {s.faltam.length > 5 ? ` e mais ${s.faltam.length - 5}` : ""}
+        </p>
+      )}
+    </Bloco>
   );
 }
 
@@ -265,6 +322,7 @@ export function TelaHoje({ p, erro, links }: { p: PainelDeHoje; erro?: string; l
             )}
           </Bloco>
         )}
+        {p.sorveteria && <BlocoDaSorveteria s={p.sorveteria} periodo={p.periodo} />}
         {p.equipe && (
           <Bloco id="equipe" titulo="Quem está trabalhando" mais={links.funcionarios ? { texto: "Funcionários", href: "/funcionarios" } : undefined}>
             {p.equipe.length === 0 ? (

@@ -6,6 +6,7 @@
  */
 import type { FormaDePagamento } from "./caixa-comum";
 import type { CanalDoHistorico } from "./pedidos-comum";
+import type { ResultadoDaSorveteria } from "./sorveteria-comum";
 
 /** Tipos de linha de um lançamento. Estornos e falta do caixa entram com valor negativo. */
 export const TIPOS_DE_LINHA = ["venda", "estorno_venda", "quitacao_funcionario", "estorno_quitacao", "diferenca_caixa"] as const;
@@ -19,7 +20,7 @@ export const NOME_DO_TIPO_DE_LINHA: Readonly<Record<TipoDeLinha, string>> = {
   diferenca_caixa: "Diferença do caixa",
 };
 
-/** De onde vem o lançamento. O dia da sorveteria entra noutra parte da E21 (ponto de encaixe pronto). */
+/** De onde vem o lançamento: o fechamento do caixa ou o dia da sorveteria (decisão 0046). */
 export const ORIGENS_DO_LANCAMENTO = ["caixa_fechamento", "sorveteria_dia"] as const;
 export type OrigemDoLancamento = (typeof ORIGENS_DO_LANCAMENTO)[number];
 
@@ -101,6 +102,11 @@ export type Faturamento = {
   esperando: FechamentoEsperando[];
   /** Caixas ainda abertos na loja agora (o movimento deles entra depois do fechamento conferido). */
   caixasAbertos: number;
+  /**
+   * A sorveteria 60 Sabores como linha PRÓPRIA (RC-11, RC-15; decisão 0046): o fechamento do dia copiado do sistema da
+   * franquia, com a origem e a data. Fica fora dos totais, das formas, dos canais e dos dias acima (que são da casa).
+   */
+  sorveteria: ResultadoDaSorveteria;
 };
 
 /** Um pagamento, estorno, quitação ou diferença que compõe um número do faturamento (a origem). */

@@ -14,6 +14,7 @@ import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { NOME_DA_FORMA, reais } from "@erp/dominio/caixa";
 import { NOME_DO_CANAL_DO_LANCAMENTO, NOME_DO_TIPO_DE_LINHA, type Faturamento as DadosDoFaturamento, type FormaDoFaturamento, type OrigemDoFaturamento } from "@erp/dominio/financeiro";
 import { diaCurto, diaLongo } from "@erp/dominio/relatorio-vendas";
+import { DIAS_PARA_LANCAR, textoDoPeso, type DiaDaSorveteria, type ResultadoDaSorveteria } from "@erp/dominio/sorveteria";
 import { chamar } from "../../chamar";
 import { BotaoExemplos, Campo } from "../../Campo";
 import { JanelaModal } from "../../cadastros/JanelaModal";
@@ -92,6 +93,7 @@ export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
   const [erro, setErro] = useState("");
   const [detalhe, setDetalhe] = useState<Detalhe | null>(null);
   const [outro, setOutro] = useState(false);
+  const [diaDaSorveteria, setDiaDaSorveteria] = useState<DiaDaSorveteria | null>(null);
 
   const carregar = useCallback(async (d: string, a: string, vivo: () => boolean = () => true) => {
     setErro("");
@@ -126,7 +128,10 @@ export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
           <span className="pn__intervalo" data-testid="intervalo">
             {intervalo(de, ate)}
           </span>
-          <p className="hor-tela__intro">Vem sozinho dos fechamentos de caixa conferidos: nada é digitado aqui. Toque num número para ver de onde ele vem.</p>
+          <p className="hor-tela__intro">
+            Vem sozinho dos fechamentos de caixa conferidos: nada é digitado aqui. Toque num número para ver de onde ele vem. A sorveteria 60 Sabores aparece à
+            parte, copiada do sistema da franquia.
+          </p>
         </div>
       </div>
       <div className="pn__filtros">
@@ -312,12 +317,15 @@ export function Faturamento({ podeVerPedidos }: { podeVerPedidos: boolean }) {
         </>
       )}
 
+      {dados && <BlocoDaSorveteria s={dados.sorveteria} aoAbrir={setDiaDaSorveteria} />}
+
       {dados && (
         <p className="pn__nota fat-nota" data-testid="ver-relatorio-de-vendas">
           Os itens mais vendidos e as vendas por hora estão no <Link href="/relatorios/vendas">Relatório de vendas</Link>.
         </p>
       )}
 
+      {diaDaSorveteria && <GavetaDaSorveteria d={diaDaSorveteria} aoFechar={() => setDiaDaSorveteria(null)} />}
       {detalhe && <GavetaDaOrigem de={de} ate={ate} detalhe={detalhe} podeVerPedidos={podeVerPedidos} aoFechar={() => setDetalhe(null)} />}
       {outro && (
         <GavetaDoPeriodo
@@ -420,6 +428,149 @@ function GavetaDaOrigem({ de, ate, detalhe, podeVerPedidos, aoFechar }: { de: st
             <LinhaDoDetalhe nome="Total" valor={reais(o.totalCentavos)} forte />
           </div>
         )}
+      </div>
+    </JanelaModal>
+  );
+}
+
+/**
+ * A sorveteria 60 Sabores como linha própria (RC-11, RC-15; decisão 0046): não entra nos números da casa acima. Cada dia
+ * diz a origem e a data ("origem: sistema da franquia (lançado à mão por Ana em 08/12)") e abre as versões na gaveta.
+ */
+function BlocoDaSorveteria({ s, aoAbrir }: { s: ResultadoDaSorveteria; aoAbrir: (d: DiaDaSorveteria) => void }) {
+  return (
+    <BlocoDoPainel id="sorveteria" titulo="Sorveteria 60 Sabores (linha própria)" testid="sorveteria">
+      <p className="fat-apoio fat-sorveteria__intro">
+        O fechamento do dia copiado do sistema da franquia. Fica fora do faturamento e do recebido nos caixas acima (que são da casa).
+      </p>
+      {s.faltam.length > 0 && (
+        <Aviso tipo="atencao">
+          <span data-testid="sorveteria-faltam">
+            Falta lançar o fechamento da sorveteria de {s.faltam.length === 1 ? "1 dia" : `${s.faltam.length} dias`} deste período, entre os últimos{" "}
+            {DIAS_PARA_LANCAR} dias (os que ainda dá para lançar): {s.faltam.slice(0, 7).map(diaCurto).join(", ")}
+            {s.faltam.length > 7 ? "..." : ""}. <Link href="/estoque/sorvete/dia">Lançar</Link>
+          </span>
+        </Aviso>
+      )}
+      {s.dias.length === 0 ? (
+        <p className="hor-vazio" data-testid="sorveteria-vazio">
+          Nenhum fechamento da sorveteria lançado neste período. O supervisor ou a gerência lançam em <Link href="/estoque/sorvete/dia">Fechamento da sorveteria</Link>.
+        </p>
+      ) : (
+        <>
+          <dl className="fat-sorveteria__numeros" data-testid="sorveteria-numeros">
+            <div>
+              <dt>Vendido</dt>
+              <dd data-testid="sorveteria-total">{reais(s.totalCentavos)}</dd>
+            </div>
+            <div>
+              <dt>Atendimentos</dt>
+              <dd>{s.atendimentos}</dd>
+            </div>
+            <div>
+              <dt>Tíquete médio</dt>
+              <dd>{reais(s.ticketMedioCentavos)}</dd>
+            </div>
+            {s.pesoGramas !== null && (
+              <div>
+                <dt>Peso</dt>
+                <dd>{textoDoPeso(s.pesoGramas)}</dd>
+              </div>
+            )}
+          </dl>
+          <ul className="fat-lista fat-lista--discreta" data-testid="sorveteria-por-forma">
+            {s.porForma.map((f) => (
+              <li key={f.forma} className="fat-linha fat-linha--fixa">
+                <span className="fat-linha__nome">{NOME_DA_FORMA[f.forma]}</span>
+                <strong className="fat-linha__valor">{reais(f.centavos)}</strong>
+              </li>
+            ))}
+          </ul>
+          <div className="pn-tabela__rolagem">
+            <table className="pn-tabela pn-tabela--cartoes" data-testid="sorveteria-por-dia">
+              <thead>
+                <tr>
+                  <th scope="col">Dia</th>
+                  <th scope="col">Vendido</th>
+                  <th scope="col">Atendimentos</th>
+                  <th scope="col">Origem</th>
+                </tr>
+              </thead>
+              <tbody>
+                {s.dias.map((d) => (
+                  <tr key={d.dia}>
+                    <th scope="row">
+                      <button type="button" className="fat-abrir" onClick={() => aoAbrir(d)}>
+                        {diaLongo(d.dia)}
+                      </button>
+                    </th>
+                    <td data-rotulo="Vendido">{reais(d.totalCentavos)}</td>
+                    <td data-rotulo="Atendimentos">{d.atendimentos}</td>
+                    <td data-rotulo="Origem">
+                      <span className="fat-apoio">{d.origem}</span>
+                      {d.correcoes > 0 && <span className="fat-apoio">{d.correcoes === 1 ? "1 correção" : `${d.correcoes} correções`}</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </BlocoDoPainel>
+  );
+}
+
+/** As versões de um dia da sorveteria (a origem do número): quem lançou, quando, de onde e, na correção, o motivo. */
+function GavetaDaSorveteria({ d, aoFechar }: { d: DiaDaSorveteria; aoFechar: () => void }) {
+  return (
+    <JanelaModal
+      titulo={`Sorveteria, ${diaLongo(d.dia)}`}
+      tituloVisivel={<TopoDaGaveta olho="Sorveteria 60 Sabores" titulo={diaLongo(d.dia)} />}
+      sujo={false}
+      aoMexer={() => undefined}
+      aoFechar={aoFechar}
+      className="lp-gaveta pn-gaveta"
+      data-testid="origem-sorveteria"
+    >
+      <div className="pn-detalhe">
+        <p className="pn-detalhe__valor" data-testid="valor-da-sorveteria">
+          {reais(d.totalCentavos)}
+        </p>
+        <p>{d.origem.charAt(0).toUpperCase() + d.origem.slice(1)}.</p>
+        <div className="pn-detalhe__parte">
+          <h3>Por forma de pagamento</h3>
+          {d.porForma.map((f) => (
+            <LinhaDoDetalhe key={f.forma} nome={NOME_DA_FORMA[f.forma]} valor={reais(f.centavos)} />
+          ))}
+          <LinhaDoDetalhe nome="Total" valor={reais(d.totalCentavos)} forte />
+        </div>
+        <div className="pn-detalhe__parte">
+          <h3>{d.versoes.length === 1 ? "Lançamento" : "Lançamento e correções"}</h3>
+          <ul className="fat-origem" data-testid="versoes-da-sorveteria">
+            {d.versoes.map((v) => (
+              <li key={v.versao}>
+                <LinhaDoDetalhe
+                  nome={
+                    <span className="fat-origem__nome">
+                      <span>
+                        Versão {v.versao}
+                        {v.versao === 1 ? " (original)" : " (correção)"}
+                      </span>
+                      <span className="fat-apoio">
+                        {v.origem.charAt(0).toUpperCase() + v.origem.slice(1)}, às {v.emTexto.slice(-5)}.
+                        {v.valores ? ` ${v.valores.atendimentos} atendimentos.` : ""}
+                        {v.motivo ? ` Motivo: ${v.motivo}` : ""}
+                      </span>
+                    </span>
+                  }
+                  valor={v.valores ? reais(v.valores.totalCentavos) : ""}
+                />
+              </li>
+            ))}
+          </ul>
+          <p className="fat-apoio">Nada é apagado: a correção grava uma versão nova e, no financeiro, entra só a diferença.</p>
+        </div>
       </div>
     </JanelaModal>
   );

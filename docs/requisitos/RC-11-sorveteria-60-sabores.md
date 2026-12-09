@@ -69,6 +69,8 @@ tem site próprio (sorveteria60sabores.com.br). Não presumir que existe API.
 Começar pelo caminho 5 (funciona no primeiro dia) e subir de nível conforme a resposta
 da franqueadora. Construir atrás de uma interface única, para trocar o caminho sem mexer
 no painel.
+**09/12/2026 (E21 parte 3, decisão 0046):** o caminho 5 está construído (tela "Fechamento da sorveteria", com a interface
+única de coleta `FonteDaSorveteria`); o resultado aparece no Hoje e no Faturamento como linha própria, com a origem e a data.
 
 ## Cuidados
 - O contrato de franquia pode restringir acesso a dados ou integrações: perguntar antes.

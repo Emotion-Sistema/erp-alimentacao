@@ -47,3 +47,11 @@
 @media (max-width: 40rem) {
   .fat-linha, .fat-abrir { min-height: 48px; }
 }
+/* Sorveteria 60 Sabores, linha própria no Faturamento (decisão 0046). */
+.fat-sorveteria__intro { display: block; margin: 0 0 var(--espaco-3); }
+.fat-sorveteria__numeros { display: flex; flex-wrap: wrap; gap: var(--espaco-3) var(--espaco-6); margin: 0 0 var(--espaco-3); }
+.fat-sorveteria__numeros dt { font-size: 0.8125rem; color: var(--cor-texto-suave); }
+.fat-sorveteria__numeros dd { margin: 0; font-weight: var(--peso-forte); font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+.fat-linha--fixa { cursor: default; }
+.fat-linha--fixa:hover { background: none; }
+.fat-linha--fixa:hover .fat-linha__nome { text-decoration: none; }

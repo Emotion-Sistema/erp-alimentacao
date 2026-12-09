@@ -310,6 +310,10 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/estoque/sorvete/consumo", acao: "estoque.salao", chamar: (c) => r.verConsumoDeSorvete(req("/api/estoque/sorvete/consumo?periodo=dia", "GET", c)) },
   { metodo: "GET", caminho: "/api/estoque/sorvete/movimentos", acao: "estoque.salao", chamar: (c) => r.verMovimentosDoSabor(req(`/api/estoque/sorvete/movimentos?saborId=${INEXISTENTE}`, "GET", c)) },
   { metodo: "GET", caminho: "/api/estoque/sorvete/pedido", acao: "compras.gerenciar", chamar: (c) => r.verPedidoAFranquia(req("/api/estoque/sorvete/pedido", "GET", c)) },
+  // Fechamento do dia da sorveteria (E21 parte 3, decisão 0046): supervisor e gerência lançam; o valor de volta só com o
+  // faturamento (testes do domínio em sorveteria-dia.teste.ts).
+  { metodo: "GET", caminho: "/api/sorveteria/dia", acao: "sorveteria.lancar", chamar: (c) => r.verDiaDaSorveteria(req("/api/sorveteria/dia", "GET", c)) },
+  { metodo: "POST", caminho: "/api/sorveteria/dia", acao: "sorveteria.lancar", chamar: (c) => r.lancarODiaDaSorveteria(req("/api/sorveteria/dia", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/estacao", acao: "estacao" },
   { metodo: "POST", caminho: "/api/estacao/entrar", acao: "estacao" },
   { metodo: "POST", caminho: "/api/estacao/ativar", acao: "estacao" },

@@ -163,3 +163,7 @@
   .hoje-linha__fim { grid-column: 3; grid-row: 1 / span 2; }
   .hoje-equipe { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* Sorveteria 60 Sabores (decisão 0046): a origem e os dias sem lançamento, em letra de apoio. */
+.hoje-sorveteria__origem, .hoje-sorveteria__falta { margin: var(--espaco-2) 0 0; font-size: 0.8125rem; color: var(--cor-texto-suave); overflow-wrap: anywhere; }
+.hoje-sorveteria__falta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
+.hoje-sorveteria__falta .erp-situacao { font-size: 0.75rem; padding: 1px 8px; }

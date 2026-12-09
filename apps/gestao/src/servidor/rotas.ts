@@ -176,6 +176,7 @@ import { desbloquearCaixa, iniciarContagemSurpresa, resumoDoDia } from "@erp/dom
 import { mudarPrecoNoSite, verPrecosNoSite } from "@erp/dominio";
 import { contarPotes, historicoDeConsumo, movimentosDoSabor, painelDosPotes, pedidoAFranquia, perderPotes, poteAcabou, receberPotes, salvarSabor, trocarPote } from "@erp/dominio";
 import { listarOrcamentos, mudarSituacaoDoOrcamento, verOrcamento } from "@erp/dominio";
+import { lancarDiaDaSorveteria, telaDoDiaDaSorveteria } from "@erp/dominio";
 import { acrescentarPessoasEmLote, aplicarConvenio, conveniosNoCaixa, listarConvenios, salvarConvenio, salvarPessoaDoConvenio, verConvenio } from "@erp/dominio";
 import { estornarQuitacaoDaFatura, extratoDaFatura, faturasDoMes, fecharFatura, quitarFatura } from "@erp/dominio";
 import { caixasAbertos, contagemSurpresa, estornarQuitacao, quitacoesDoMeuCaixa } from "@erp/dominio";
@@ -1207,6 +1208,17 @@ export const verExtratoParaOFinanceiro = seguro(async (req) => {
 });
 export const verAvisoDaContaDoFuncionario = seguro(async (req) => json(await verAvisoDaConta(obterBanco(), await ator(req))));
 export const gravarAvisoDaContaDoFuncionario = seguro(async (req) => json(await mudarAvisoDaConta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+// ---------- sorveteria 60 Sabores: o fechamento do dia (E21 parte 3, decisão 0046) ----------
+// Lançar = sorveteria.lancar (supervisor e gerência): a rota confere a permissão ANTES de ler o corpo (quem não pode
+// nem tem o corpo lido) e o domínio confere de novo; os números de volta só para quem vê o faturamento. Nunca escreve no
+// sistema da franquia.
+export const verDiaDaSorveteria = seguro(async (req) => json(await telaDoDiaDaSorveteria(obterBanco(), await ator(req), parametros(req, ["dia"]))));
+export const lancarODiaDaSorveteria = seguro(async (req) => {
+  const db = obterBanco();
+  const a = await ator(req);
+  await exigir(db, a, "sorveteria.lancar", { tipo: "sorveteria_dia" });
+  return json(await lancarDiaDaSorveteria(db, a, await corpoJsonLimitado(req, 4096, "Dados inválidos.")));
+});
 // ---------- convênio de almoço para empresas (E21 parte 4, S9, decisão 0047) ----------
 const idDaUrl = (req: Request, nome: string) => {
   const v = new URL(req.url).searchParams.get(nome) ?? "";

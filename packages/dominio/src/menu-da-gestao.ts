@@ -64,6 +64,8 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/atendimento/novo-pedido", texto: "Novo pedido", acao: "pedidos.lancar", icone: "recibo" },
       { caminho: "/atendimento/pedidos", texto: "Meus pedidos", acao: "pedidos.lancar", icone: "lista" },
       { caminho: "/fechamentos-do-caixa", texto: "Fechamentos do caixa", curto: "Fechamentos", acao: "caixa.fechamentos_ver", icone: "dinheiro" },
+      // O fechamento do dia da sorveteria 60 Sabores, copiado do sistema da franquia (decisão 0046).
+      { caminho: "/estoque/sorvete/dia", texto: "Fechamento da sorveteria", curto: "Sorveteria", acao: "sorveteria.lancar", icone: "sorvete" },
       { caminho: "/cofre", texto: "Cofre", acao: "caixa.fechamentos_ver", icone: "cofre" },
       { caminho: "/caixa/motoboys", texto: "Motoboys", acao: "motoboys.organizar", icone: "moto" },
       { caminho: "/empresas", texto: "Empresas", acao: "empresas.ver", icone: "maleta" },

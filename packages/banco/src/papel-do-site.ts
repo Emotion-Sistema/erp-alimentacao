@@ -28,10 +28,21 @@ function raiz(): string {
 const PAPEIS_DO_SITE = { erp_site: "ERP_SENHA_SITE", erp_site_orcamento: "ERP_SENHA_SITE_ORCAMENTO" } as const;
 export type PapelDoSite = keyof typeof PAPEIS_DO_SITE;
 
-/** A senha local de um papel do site: lê de `.env.site`; se falta, sorteia e grava (só o dono lê). */
+/**
+ * A senha local de um papel do site. Com a variável de ambiente (`ERP_SENHA_SITE`, `ERP_SENHA_SITE_ORCAMENTO`) ligada,
+ * vale ela, como nos testes de tela (playwright.config.ts). Os papéis valem para o PostgreSQL inteiro, não por banco:
+ * duas cópias do projeto rodando testes ao mesmo tempo, cada uma com o próprio `.env.site`, trocavam a senha uma da outra
+ * no meio da rodada (o site da outra passava a dar "password authentication failed"). Com a mesma variável nas duas,
+ * a senha é uma só. Sem a variável: lê de `.env.site`; se falta, sorteia e grava (só o dono lê).
+ */
 function senhaLocal(papel: PapelDoSite): string {
   const arquivo = join(raiz(), ".env.site");
   const variavel = PAPEIS_DO_SITE[papel];
+  const doAmbiente = process.env[variavel];
+  if (doAmbiente) {
+    if (/^[A-Za-z0-9_-]{16,128}$/.test(doAmbiente)) return doAmbiente;
+    throw new Error(`${variavel} inválida: de 16 a 128 letras, números, "-" ou "_".`);
+  }
   const regra = new RegExp(`^${variavel}=(.*)$`, "m");
   const ler = () => (existsSync(arquivo) ? regra.exec(readFileSync(arquivo, "utf8"))?.[1] : undefined);
   const achada = ler();

@@ -251,6 +251,16 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "sorvete",
       },
       {
+        // Fechamento do dia da sorveteria (E21 parte 3, RC-11 caminho 5, decisão 0046): o supervisor copia os números do
+        // fechamento do sistema da franquia. Lançar não é ver o financeiro: o resultado só com o faturamento.
+        caminho: "/estoque/sorvete/dia",
+        texto: "Fechamento da sorveteria",
+        curto: "Sorveteria",
+        acao: "sorveteria.lancar",
+        etapa: "E21",
+        icone: "sorvete",
+      },
+      {
         caminho: "/estoque/compras",
         texto: "Compras do estoque",
         acao: "compras.gerenciar",
