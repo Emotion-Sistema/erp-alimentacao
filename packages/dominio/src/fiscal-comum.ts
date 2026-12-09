@@ -118,16 +118,31 @@ export function referenciaDaNota(instalacao: string, unidadeId: number, pedidoId
 }
 
 /**
- * Tira de um texto vindo do emissor (erro, motivo, detalhe) o que pode ser segredo: a parte de pesquisa de um endereço
- * (?token=...), cabeçalhos de autorização, "Bearer ...", "senha=", "token:", "csc=" e sequências longas opacas.
+ * Tira de um texto vindo do emissor (erro, motivo, detalhe) o que pode ser segredo: usuário e senha no endereço, a parte
+ * de pesquisa (?token=...), cabeçalhos de autorização (também entre aspas), "Bearer ...", chaves como token, senha, csc,
+ * accessToken, apiKey, clientSecret e private_key (com ou sem dois-pontos) e sequências longas opacas. É uma rede de
+ * segurança: na parte 2, o adaptador monta a mensagem só com o que pode aparecer (lista do permitido).
  */
 export function semSegredos(texto: string): string {
-  return texto
-    .replace(/(https?:\/\/[^\s?#"'<>]+)\?[^\s"'<>]*/gi, "$1?[removido]")
-    .replace(/\b(proxy-authorization|authorization|set-cookie|cookie|x-api-key|api-key|apikey)\s*[:=]\s*[^\n,;]*/gi, "$1: [removido]")
-    .replace(/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, "$1 [removido]")
-    .replace(/\b(access_token|refresh_token|client_secret|api_key|token|senha|password|passwd|secret|segredo|csc|certificado|pfx)\b(\s*["']?\s*[:=]\s*["']?)[^\s&"',;}]+/gi, "$1$2[removido]")
-    .replace(/[A-Za-z0-9+/_-]{40,}={0,2}/g, "[removido]");
+  return (
+    texto
+      // usuário e senha no endereço: https://usuario:senha@servidor
+      .replace(/\b(https?:\/\/)[^\s/@"'<>]+@/gi, "$1[removido]@")
+      // a parte de pesquisa do endereço (?token=...)
+      .replace(/(https?:\/\/[^\s?#"'<>]+)\?[^\s"'<>]*/gi, "$1?[removido]")
+      // cabeçalhos, também entre aspas (JSON): o valor sai até o fim da linha
+      .replace(/(["']?)\b(proxy-authorization|authorization|set-cookie|cookie|x-api-key|api-key|apikey)\1\s*[:=]\s*[^\n,;}]*/gi, "$1$2$1: [removido]")
+      .replace(/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, "$1 [removido]")
+      // chave = valor e "chave": "valor", também em camelCase (accessToken, apiKey, clientSecret, privateKey)
+      .replace(
+        /\b(access[_-]?token|refresh[_-]?token|client[_-]?secret|api[_-]?key|private[_-]?key|token|senha|password|passwd|secret|segredo|csc|certificado|pfx)\b(\s*["']?\s*[:=]\s*["']?)[^\s&"',;}]+/gi,
+        "$1$2[removido]",
+      )
+      // "csc 123456", "token ab12cd" (sem dois-pontos): só quando o valor tem número (não tira "senha incorreta")
+      .replace(/\b(csc|token|senha|password|secret|pin)\s+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{4,}/gi, "$1 [removido]")
+      // sequências longas opacas (tokens, pedaços de certificado)
+      .replace(/[A-Za-z0-9+/_-]{40,}={0,2}/g, "[removido]")
+  );
 }
 
 /** Forma e desconto que a pessoa não pode ver (conta do funcionário ou convênio) aparecem assim. */

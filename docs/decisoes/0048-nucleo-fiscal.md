@@ -81,6 +81,13 @@ decisão 0043).
 - **Descartada:** a nota que nunca foi autorizada (pendente ou rejeitada) é descartada quando a conta é estornada ou paga
   de novo (pelo sistema, com o motivo) ou por quem cuida do fiscal ("Descartar", com motivo e o nome, `fiscal.operar`).
   Ela libera a próxima nota.
+- **Só se descarta o que não pode estar autorizado no emissor** (segunda revisão, bloqueio S5): a nota que nunca teve
+  envio de emissão, a rejeitada pelo emissor, ou a rejeitada aqui (cadastro fiscal) antes de qualquer envio. A nota
+  pendente que já foi enviada (sem resposta, ou o emissor disse que não a conhecia) pode chegar atrasada ao emissor e ser
+  autorizada: ela **vai de novo com a mesma referência** até haver resposta definitiva (o emissor devolve a mesma nota se a
+  tentativa antiga chegou). Enquanto isso, o novo Pago **espera, com alerta**, e não cria outra nota. Saindo autorizada,
+  segue o caminho da nota firme (alerta, cancelamento, e a próxima nasce do Pago de agora); saindo rejeitada, é descartada
+  e a próxima nasce.
 - **A próxima nota nasce do Pago de agora**, com a venda de agora, sozinha: quando a última nota está cancelada ou
   descartada e a conta foi paga por um Pago que ainda não tem nota (o worker cria ao tratar o Pago, ao descartar ou ao
   receber o cancelamento). Exemplo: nota de R$ 20,00 autorizada, estorno, mais um item, Pago de R$ 25,00 → alerta para
@@ -100,8 +107,13 @@ decisão 0043).
    **cadastro fiscal de cada produto naquele momento**), grava "enviando" e o pedido; chama o emissor fora da transação,
    com **limite de 10 s**; grava a resposta. Produto sem cadastro fiscal: **rejeição local** ("Falta o NCM de X"), sem
    chamar o emissor. O Pago da nota precisa ser o último evento da conta (seção 3b).
-   Tudo o que vem do emissor (detalhe, motivo, erro) passa por um filtro que tira endereço com parâmetros, cabeçalho de
-   autorização, "Bearer", token, senha, CSC e sequências longas opacas antes de gravar (ajuste 5).
+   Tudo o que vem do emissor (detalhe, motivo, erro) passa por um filtro que tira usuário e senha no endereço, a parte de
+   pesquisa do endereço, cabeçalhos de autorização (também entre aspas), "Bearer", token, senha, CSC (com ou sem
+   dois-pontos), chaves em camelCase (accessToken, apiKey, clientSecret, privateKey), private_key e sequências longas
+   opacas antes de gravar. É uma rede de segurança: **na parte 2, o adaptador monta a mensagem pela lista do que pode
+   aparecer** (código e motivo do emissor), nunca repassando o texto cru da resposta ou do erro.
+   A hora da autorização que o emissor informa e que esteja mais de 5 minutos à frente do relógio do servidor não vale
+   (o prazo conta da hora gravada) e gera alerta.
 3. **Consulta** (`consultarNotasEmAberto`): sem resposta, processando, queda no meio (pedido sem resposta há 2 min) ou
    em contingência: **consulta antes de reenviar**, no máximo a cada 30 s por nota. Autorizada, rejeitada, ou "não
    conheço" (volta a pendente e vai de novo **com a mesma referência**). Enviando sem resposta há 10 min: um alerta.
@@ -116,7 +128,9 @@ Sem emissor ligado (produção hoje), o worker só cria os documentos, que ficam
   único no banco: sem buraco e sem repetição, também com quatro workers ao mesmo tempo (testado). Depois que o sistema
   numera a série, o último número não muda mais (mudaria para buraco ou repetição).
 - **O emissor devolveu outro número ou outra série** (numeração do sistema): a autorização é gravada como o emissor deu
-  (a nota existe lá), mas nada em silêncio: alerta "número da nota diferente" e o detalhe na resposta (ajuste 3).
+  (a nota existe lá), mas nada em silêncio: alerta "número da nota diferente" e o detalhe na resposta (ajuste 3). O
+  próximo número do sistema é o maior entre o que ele deu e o que o emissor devolveu nas autorizações da série: o sistema
+  nunca repete um número que o emissor já usou.
 - **Nota descartada com número do sistema:** o número ficou sem nota e fica **a inutilizar, a definir com o contador**
   (a tela mostra; o sistema avisa quando descarta sozinho). Hipótese 11.
 
@@ -138,7 +152,8 @@ traços e espaços saem. Nenhum valor foi preenchido. Histórico com autor e hor
 - **A venda como cada cargo pode ver** (revisão, B3; o mesmo cuidado do fechamento do caixa): sem `funcionarios.consumo`,
   a forma "conta do funcionário" e o desconto de funcionário aparecem como "outra forma" e "outro desconto", e o pedido
   aparece só pelo número (o nome do pedido pode ser o do funcionário), também nos alertas; sem `financeiro.ver` nem
-  `convenios.gerenciar`, a "fatura da empresa" e o desconto de convênio também. Os valores ficam (são os da nota).
+  `convenios.gerenciar`, a "fatura da empresa" e o desconto de convênio também, e o pedido de convênio também aparece só
+  pelo número (o nome pode ser o da pessoa do convênio). Os valores ficam (são os da nota).
 - Alertas novos na central (`fiscal.rejeitada`, `fiscal.cancelamento_recusado`, `fiscal.conta_reaberta`,
   `fiscal.conta_mudou`, `fiscal.sem_resposta`, `fiscal.falhou`), com "Ver" que leva às notas.
 
@@ -222,6 +237,10 @@ motivo da rejeição"). Os alertas vão para quem tem `fiscal.operar`.
   dentro do prazo, fora do prazo, sem prazo, recusado e sem resposta; numeração do sistema com quatro workers (101 a
   112, sem buraco nem repetição) e o último número travado; nada se apaga e mudança que não existe é recusada;
   permissões; simulador recusado em produção.
+- Segunda revisão (09/12/2026), em `fiscal.teste.ts`: S5 (enviada sem resposta, "desconhecida", estorno e novo Pago: a
+  nota 1 não é descartada, o novo Pago espera; a tentativa antiga chega atrasada e o emissor nunca fica com duas
+  autorizadas; cancelada a 1, a 2 nasce), S5 com rejeição, número do emissor não repetido pelo sistema, hora do emissor
+  no futuro, cada padrão do filtro de segredos e o pedido de convênio para o gerente.
 - Revisão (09/12/2026), também em `fiscal.teste.ts`: B1-A (rejeitada por NCM, estorno, mais um item, Pago em Pix: a velha
   descartada, a nova com R$ 17,00 em Pix), B1-B (pendente e estorno: não vai ao emissor), B2 (cancelada a velha, a certa
   nasce sozinha, sequência 2), Emitir de novo (uma vez) e Descartar, pagamento misto, conta dividida, cancelar enviando e
