@@ -132,7 +132,7 @@ titulo "5. Verificação semanal com um pedaço do registro apagado (linha do te
 for _ in 1 2 3 4; do virar_wal; done
 espera_ate 120 sem_pendentes || falha "o registro não saiu"
 apagado="$(no_destino "
-k = sorted(x for x in todos('erp-ensaio/archive/erp/') if x.split('/')[-1][:8] == '00000002' and x.split('/')[-1][8:24].isalnum())
+k = sorted(x for x in todos('erp-homologacao/archive/erp/') if x.split('/')[-1][:8] == '00000002' and x.split('/')[-1][8:24].isalnum())
 x = k[len(k) // 2]
 c.delete_object(Bucket=B, Key=x)
 print(x.split('/')[-1][:24])")"

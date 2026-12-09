@@ -126,7 +126,11 @@ export const lerFatosDoServidor = (dados: unknown): FatosDoServidor => ESQUEMA_D
 
 export const CODIGOS_DA_OPERACAO = ["restauracao", "backup", "wal", "disco", "worker", "outbox"] as const;
 export type CodigoDaOperacao = (typeof CODIGOS_DA_OPERACAO)[number];
-export type ProblemaDaOperacao = { codigo: CodigoDaOperacao | "banco"; prioridade: Prioridade; texto: string };
+/**
+ * `chave`: qual é o problema (ex.: "verificar@2026-12-09T11:39" ou "atrasado"). O mesmo problema só alerta de novo depois
+ * de 6 h; um problema NOVO do mesmo código (outra chave) alerta na hora. Sem chave = o próprio código.
+ */
+export type ProblemaDaOperacao = { codigo: CodigoDaOperacao | "banco"; prioridade: Prioridade; texto: string; chave?: string };
 
 export const TITULO_DA_OPERACAO: Readonly<Record<CodigoDaOperacao, string>> = {
   restauracao: "Restauração do banco",
@@ -174,8 +178,9 @@ export function avaliarOperacao(fatos: FatosDoServidor, saude: SaudeDoBanco | nu
   }
 
   if (fatos.backup.ligado) {
-    const doBackup = [avaliarBackup(fatos, agora, limites), ...execucoesQueFalharam(fatos)].filter((x): x is string => !!x);
-    if (doBackup.length) p.push({ codigo: "backup", prioridade: "urgente", texto: doBackup.join(" ") });
+    const doBackup = [avaliarBackup(fatos, agora, limites), ...execucoesQueFalharam(fatos)].filter((x): x is { texto: string; chave: string } => !!x);
+    if (doBackup.length)
+      p.push({ codigo: "backup", prioridade: "urgente", texto: doBackup.map((x) => x.texto).join(" "), chave: doBackup.map((x) => x.chave).sort().join("|") });
     const wal = fatos.wal;
     const walParado = wal && wal.maisAntigoSegundos !== null && wal.maisAntigoSegundos > limites.walMinutos * 60;
     if (saude && !saude.arquivador.ligado && !pendente) {
@@ -184,6 +189,7 @@ export function avaliarOperacao(fatos: FatosDoServidor, saude: SaudeDoBanco | nu
         codigo: "wal",
         prioridade: "urgente",
         texto: "O envio contínuo do registro do banco está DESLIGADO: se o servidor cair, perde-se tudo desde o último backup diário. Rode no servidor: erp backup proteger.",
+        chave: "desligado",
       });
     } else if (walParado) {
       const falhando =
@@ -197,6 +203,7 @@ export function avaliarOperacao(fatos: FatosDoServidor, saude: SaudeDoBanco | nu
         texto:
           `${wal.prontosParaEnviar} parte(s) do registro do banco esperando há ${horas(wal.maisAntigoSegundos!)} para ir ao destino do backup` +
           `${falhando ? " (o envio está falhando: o destino pode estar fora do ar ou com a senha trocada)" : ""}. Se o servidor cair agora, perde-se esse tempo de dados.`,
+        chave: "parado",
       });
     }
   }
@@ -215,32 +222,32 @@ export function avaliarOperacao(fatos: FatosDoServidor, saude: SaudeDoBanco | nu
 }
 
 /** A última execução de cada tarefa do backup que falhou (backup, verificação com arquivo estragado ou buraco no registro). */
-function execucoesQueFalharam(fatos: FatosDoServidor): string[] {
+function execucoesQueFalharam(fatos: FatosDoServidor): { texto: string; chave: string }[] {
   return (fatos.backup.execucoes ?? [])
     .filter((e) => !e.ok)
     .map((e) => {
       const quando = new Date(e.em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(", ", " ");
-      return `${NOME_DA_TAREFA[e.tipo] ?? `A tarefa ${curto(e.tipo)} do backup`} de ${quando} falhou: ${curto(e.mensagem)}.`;
+      return { texto: `${NOME_DA_TAREFA[e.tipo] ?? `A tarefa ${curto(e.tipo)} do backup`} de ${quando} falhou: ${curto(e.mensagem)}.`, chave: `${e.tipo}@${e.em}` };
     });
 }
 
-function avaliarBackup(fatos: FatosDoServidor, agora: number, limites: LimitesDaOperacao): string | null {
-  if (fatos.backup.erro) return `Não consegui ler o backup no destino: ${curto(fatos.backup.erro)}. Confira o destino (fora do ar?) e a chave do backup.`;
+function avaliarBackup(fatos: FatosDoServidor, agora: number, limites: LimitesDaOperacao): { texto: string; chave: string } | null {
+  if (fatos.backup.erro) return { texto: `Não consegui ler o backup no destino: ${curto(fatos.backup.erro)}. Confira o destino (fora do ar?) e a chave do backup.`, chave: "leitura" };
   const lista = Array.isArray(fatos.backup.info) ? (fatos.backup.info as StanzaDoInfo[]) : [];
   const st = lista[0];
-  if (!st) return "O destino do backup não respondeu com nenhuma cópia do banco.";
+  if (!st) return { texto: "O destino do backup não respondeu com nenhuma cópia do banco.", chave: "vazio" };
   if (st.status?.code !== 0 && st.status?.code !== undefined && st.status.code !== 2) {
     // Código 2 = "sem backup" (tratado abaixo); outros = repositório com problema.
-    return `O backup está com problema: ${curto(st.status.message ?? "sem detalhe")}.`;
+    return { texto: `O backup está com problema: ${curto(st.status.message ?? "sem detalhe")}.`, chave: "repositorio" };
   }
   const feitos = (st.backup ?? []).filter((b) => !b.error && typeof b.timestamp?.stop === "number");
-  if (!feitos.length) return "Ainda não há nenhum backup completo no destino.";
+  if (!feitos.length) return { texto: "Ainda não há nenhum backup completo no destino.", chave: "sem_backup" };
   const ultimo = Math.max(...feitos.map((b) => b.timestamp!.stop!));
   const completos = feitos.filter((b) => b.type === "full").map((b) => b.timestamp!.stop!);
-  if (agora - ultimo > limites.backupHoras * 3600) return `O último backup terminou há ${horas(agora - ultimo)} (o diário deveria ter rodado).`;
+  if (agora - ultimo > limites.backupHoras * 3600) return { texto: `O último backup terminou há ${horas(agora - ultimo)} (o diário deveria ter rodado).`, chave: "atrasado" };
   if (!completos.length || agora - Math.max(...completos) > limites.completoDias * 86400) {
     const dias = completos.length ? Math.floor((agora - Math.max(...completos)) / 86400) : null;
-    return dias === null ? "Não há backup completo no destino." : `O último backup completo foi há ${dias} dias (o semanal deveria ter rodado).`;
+    return { texto: dias === null ? "Não há backup completo no destino." : `O último backup completo foi há ${dias} dias (o semanal deveria ter rodado).`, chave: "sem_completo" };
   }
   return null;
 }
@@ -274,14 +281,16 @@ export async function alertarOperacao(
       let normalizou = false;
       for (const { usuario, unidade } of pessoas) {
         const ultimo = (
-          await sql<{ tipo: string; prioridade: string; horas: number }>`
-            SELECT tipo, prioridade, extract(epoch FROM clock_timestamp() - criado_em) / 3600 AS horas FROM aviso
+          await sql<{ tipo: string; prioridade: string; horas: number; chave: string | null }>`
+            SELECT tipo, prioridade, extract(epoch FROM clock_timestamp() - criado_em) / 3600 AS horas, dados->>'chave' AS chave FROM aviso
             WHERE para_usuario_id = ${usuario} AND (tipo = ${`operacao.${codigo}`} OR (tipo = 'operacao.normal' AND dados->>'codigo' = ${codigo}))
             ORDER BY id DESC LIMIT 1`.execute(trx)
         ).rows[0];
         if (problema) {
           const jaAvisado = ultimo && ultimo.tipo !== "operacao.normal";
-          if (jaAvisado && Number(ultimo.horas) < limites.repetirHoras && peso(problema.prioridade) <= peso(ultimo.prioridade)) continue;
+          const chave = problema.chave ?? codigo;
+          const mesmo = (ultimo?.chave ?? codigo) === chave;
+          if (jaAvisado && mesmo && Number(ultimo.horas) < limites.repetirHoras && peso(problema.prioridade) <= peso(ultimo.prioridade)) continue;
           await criarAlerta(trx, {
             unidadeId: unidade,
             paraUsuarioId: usuario,
@@ -289,7 +298,7 @@ export async function alertarOperacao(
             tipo: `operacao.${codigo}`,
             texto: `${TITULO_DA_OPERACAO[codigo]}: ${problema.texto}`,
             prioridade: problema.prioridade,
-            dados: { codigo },
+            dados: { codigo, chave },
           });
           alertou = true;
         } else if (ultimo && ultimo.tipo !== "operacao.normal") {

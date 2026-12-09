@@ -280,6 +280,21 @@ describe("alertas da operação", () => {
     });
   });
 
+  it("um problema NOVO do mesmo código alerta na hora (ex.: arquivo estragado e, depois, um buraco no registro)", async () => {
+    await eDesfaz(async (trx) => {
+      const n = await pessoas(trx);
+      const verificacao = (em: string, mensagem: string) =>
+        avaliarOperacao(fatos({ backup: { ligado: true, info: info(30, 2), execucoes: [{ tipo: "verificar", ok: false, em, mensagem }] } }), SAUDE_BOA);
+      await alertarOperacao(trx, verificacao("2026-12-09T11:00:00-03:00", "arquivo estragado"));
+      await alertarOperacao(trx, verificacao("2026-12-09T11:00:00-03:00", "arquivo estragado"));
+      expect((await alertasDe(trx, "backup")).rows).toHaveLength(n);
+      await alertarOperacao(trx, verificacao("2026-12-09T11:39:00-03:00", "falta o pedaço 000000010000000000000014"));
+      const a = (await alertasDe(trx, "backup")).rows;
+      expect(a).toHaveLength(2 * n);
+      expect(a.at(-1)!.texto).toContain("falta o pedaço");
+    });
+  });
+
   it("vários problemas ao mesmo tempo: um alerta de cada; o banco fora não grava nada (não há onde)", async () => {
     await eDesfaz(async (trx) => {
       const p = avaliarOperacao(
