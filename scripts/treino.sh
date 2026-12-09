@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Ambiente de treino na máquina local (E24, decisão 0050). Banco próprio (erp_treino), dados fictícios, Pix e nota
 # só no simulador, faixa AMBIENTE DE TREINO em todas as telas.
-#   pnpm treino          zera e recria o treino e sobe gestão (:3300), loja (:3301) e worker
+#   pnpm treino          zera e recria o treino e sobe gestão (:3300), loja (:3301) e worker. Abra pelo 127.0.0.1, não
+#                        pelo localhost: o navegador guarda o login pelo nome da máquina (sem olhar o número da porta), e o
+#                        localhost é o do `pnpm dev`; assim o login do treino e o do desenvolvimento não se misturam.
 #   pnpm treino:zerar    só zera e recria (quem já fez o roteiro continua registrado)
 # No servidor de homologação o comando é outro: `erp treino zerar` (docs/treinamento/servidor.md).
 set -euo pipefail
@@ -23,7 +25,8 @@ pnpm -s exec tsx scripts/treino.ts zerar
 export ERP_CHAVE_SEGREDOS="${ERP_CHAVE_SEGREDOS:-$(node -e "process.stdout.write(Buffer.alloc(32, 5).toString('base64'))")}"
 PORTA="${PORTA_TREINO:-3300}"
 echo
-echo "AMBIENTE DE TREINO: gestão http://localhost:$PORTA   loja (QR da mesa) http://localhost:$((PORTA + 1))"
+echo "AMBIENTE DE TREINO: gestão http://127.0.0.1:$PORTA   loja (QR da mesa) http://127.0.0.1:$((PORTA + 1))"
+echo "(use 127.0.0.1 e não localhost: o login do treino não se mistura com o do pnpm dev)"
 echo "Roteiros para imprimir: docs/treinamento/"
 echo
 trap 'kill 0' EXIT

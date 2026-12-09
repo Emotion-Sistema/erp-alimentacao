@@ -1,7 +1,7 @@
 # 0050: ambiente de treino e roteiro por cargo (E24)
 
 - Data: 09/12/2026
-- Status: proposta (pronta para revisão; as hipóteses H1 a H14 esperam o "ok" do responsável)
+- Status: proposta (pronta para revisão; as hipóteses H1 a H15 esperam o "ok" do responsável)
 - Assunto da sessão: E24, Treinamento ("ok" do responsável em 09/12/2026)
 
 ## Contexto
@@ -42,8 +42,16 @@ dados fictícios. Por que separado e não um "modo treino" dentro do banco de ve
 - A marca não entra no banco real nem por quem tem permissão de gravar: um gatilho da migração 0067 recusa gravar em
   `treino_ambiente` e `treino_registro` fora de um banco com nome de treino.
 - No servidor, o treino é um projeto Docker próprio (`erp-treino`): banco em contêiner próprio, rede interna própria e
-  senhas próprias (`/opt/erp/segredos/treino.env`, geradas no servidor). O banco da homologação não está na rede do
-  treino; o treino não tem as senhas dele.
+  senhas próprias (`/opt/erp/segredos/treino.env`, geradas no servidor). O treino não tem as senhas da homologação.
+- **Redes:** a gestão e a loja do treino ficam na rede interna do treino e numa rede **só do Caddy com o treino**
+  (`erp_borda-treino`, criada pelo compose da homologação; o Caddy entra nela e na dele). Elas **não** entram na rede da
+  homologação, onde está o banco dela: o banco da homologação nem é alcançável a partir do treino. O worker e o banco do
+  treino ficam só na rede interna.
+- **A porta:** os endereços do treino ficam atrás de um `basic_auth` do Caddy. O `erp treino ligar` sorteia a senha
+  (usuário `equipe`) no servidor e grava em `treino.env`, fora do Git; o `erp treino situacao` mostra para quem está no
+  servidor repassar à equipe. Sem a porta, ninguém de fora vê nem a tela de entrada do treino.
+- O `papeis.ts` (dono do esquema, permissões e migrações) usa o banco da `URL_ADMIN` e recusa os bancos de sistema do
+  PostgreSQL (`postgres` e `template*`), conferindo também o banco em que a conexão caiu.
 
 ### 3. Pix e nota fiscal só no simulador
 Com `ERP_AMBIENTE=treino`, o simulador de Pix e o emissor fiscal simulado ligam **sem declarar nada** e **qualquer outro
@@ -52,11 +60,17 @@ provedor é recusado** (`treino_so_simulador`), mesmo que a configuração peça
 (`infra/conferir-sem-simulador.sh`; os arquivos do treino ficam em `infra/homologacao/`, fora da produção).
 
 ### 4. A faixa "AMBIENTE DE TREINO" em todas as telas
-O layout raiz da gestão e da loja, no servidor, põe três sinais quando `ERP_AMBIENTE=treino`: a faixa listrada amarela e
+Quando `ERP_AMBIENTE=treino`, aparecem três sinais: a faixa listrada amarela e
 preta no alto ("AMBIENTE DE TREINO. Nada aqui é de verdade..."), uma moldura amarela em volta da tela inteira (fica à
 vista rolando a página; nas janelas abertas, a borda vai junto) e o título da aba começando com "TREINO". As cores são só
 da faixa (`--cor-treino`, no tema), não são cor de situação nem da marca. Fora do treino nada disso aparece (o
-`cascas.spec.ts` confere).
+`cascas.spec.ts` e o `treino-fora.spec.ts` conferem).
+- **Gestão:** o layout raiz decide no servidor (as páginas da gestão já eram todas dinâmicas, pela sessão).
+- **Loja:** a faixa decide **no navegador**, perguntando a `/api/ambiente` (só diz `{ treino: true|false }`, sem consultar o
+  banco). Assim as páginas estáticas da loja (`/`, `/cardapio`, `/entrar`, `/meu-pedido`) continuam estáticas fora do
+  treino: a mesma imagem serve a homologação e o treino, e decidir no servidor deixaria todas dinâmicas (pior para cache
+  e velocidade na homologação e, depois, na produção). Custo: no treino a faixa da loja aparece um instante depois da
+  página.
 
 ### 5. Dados fictícios do treino (`packages/dominio/src/semente-treino.ts`)
 A semente de sempre (cardápio inventado, fornecedores e ingredientes de exemplo) mais: uma pessoa por cargo com o login
@@ -90,16 +104,21 @@ caixa**", "Em **Valor (R$)**, escreva **40,00**"). Dali saem:
 ### 8. Comandos
 - Máquina local: `pnpm treino` (zera e sobe gestão :3300, loja :3301 e worker) e `pnpm treino:zerar`.
 - Servidor de homologação (quando o responsável autorizar): `erp treino ligar | zerar | atualizar | desligar | situacao`
-  (`infra/homologacao/treino/`), endereços `treino.<domínio>` e `loja-treino.<domínio>`. Passo a passo em
+  (`infra/homologacao/treino/`), endereços `treino.<domínio>` e `loja-treino.<domínio>`. O `ligar` com o banco já
+  existente aplica as migrações novas. O `zerar` guarda antes quem já fez o roteiro (subindo o banco, se o treino estava
+  desligado) e, se não conseguir guardar, para sem apagar nada. Passo a passo em
   `docs/treinamento/servidor.md`. O Caddyfile passa a importar `/etc/caddy/extra/sites/*.caddy` (pasta vazia: nada
-  muda); `papeis.ts` passa a usar o nome do banco em que está (era fixo `erp`; na homologação continua `erp`).
+  muda); `papeis.ts` passa a usar o nome do banco em que está (era fixo `erp`; na homologação continua `erp`) e recusa
+  `postgres` e `template*`; o compose da homologação ganha a rede `borda-treino` do Caddy.
+- Máquina local: o treino abre em `http://127.0.0.1:3300`, e não em `localhost`, para o login do treino não se misturar
+  com o do `pnpm dev` (o navegador guarda o login pelo nome da máquina, não pelo número da porta).
 
 ## Hipóteses (para o "ok" do responsável)
 - **H1.** Ambiente separado com banco próprio, e não um modo treino no mesmo banco (motivos no item 1).
 - **H2.** O treino roda no **servidor de homologação**, ao lado dela, em projeto próprio (`erp-treino`), nos endereços
   `treino.<domínio>` e `loja-treino.<domínio>`. Não roda no servidor de produção (E23).
 - **H3.** Senha única do treino para todas as pessoas fictícias: `treino1234`; código da cozinha `2580`. É tudo de
-  mentira, e a senha vai impressa nos roteiros.
+  mentira, a senha vai impressa nos roteiros e fica atrás da porta do treino (H15).
 - **H4.** Nenhum nome de funcionário de verdade no treino: as pessoas são "<Cargo> Treino" e o registro de quem fez guarda
   o **login do treino** usado. Quem acompanha anota no papel quem usou cada login (o roteiro impresso tem o espaço
   "Quem treinou (só o primeiro nome)" e "Quem acompanhou").
@@ -119,6 +138,9 @@ caixa**", "Em **Valor (R$)**, escreva **40,00**"). Dali saem:
 - **H13.** O treino segue a versão da homologação: depois de cada atualização dela, `erp treino atualizar` (ou `zerar`).
 - **H14.** Os textos dos passos usam o nome que está na tela, mesmo quando ele é longo (ex.: "Quantidade: quantas de
   R$ 50"): assim a pessoa acha exatamente o que lê no papel.
+- **H15.** Os endereços do treino no servidor ficam atrás de uma porta (usuário `equipe` e uma senha sorteada no
+  servidor, fora do Git), que quem cuida do servidor repassa à equipe. A senha pública `treino1234` dos logins continua,
+  porque só quem passou pela porta chega a ela.
 
 ## Alternativas descartadas
 - **Modo treino no mesmo banco** (pedidos marcados como treino): risco de misturar com a operação em cada consulta e
@@ -144,6 +166,8 @@ caixa**", "Em **Valor (R$)**, escreva **40,00**"). Dali saem:
 - `packages/dominio/testes/treino.teste.ts` (PostgreSQL real): a trava (produção, banco real, sem marca), o banco da
   operação sem nenhuma mudança depois de semear o treino, Pix e nota só no simulador, o registro com autor e hora, o
   acompanhamento com permissão e quem já fez sobrevivendo ao zerar.
-- `bash infra/homologacao/treino/ensaio-treino.sh`: o `erp treino zerar` de verdade em Docker, com a faixa, o worker e a
-  recusa de ligar num banco que não é de treino.
+- `bash infra/homologacao/treino/ensaio-treino.sh` (no CI, no "Ensaio da homologação (Docker)"): o `erp treino` de
+  verdade em Docker, com a faixa, o worker, a porta pelo Caddy (401 sem a senha), a recusa de ligar num banco que não é
+  de treino, o `ligar` com banco existente passando pelas migrações e quem já fez sobrevivendo ao zerar, também com o
+  treino desligado e quando guardar falha (o zerar para sem apagar).
 - Pronto da E24 (ação do responsável): o treino ligado no servidor e cada cargo com "Feito" em Quem já fez o roteiro.

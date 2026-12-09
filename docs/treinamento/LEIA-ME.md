@@ -9,8 +9,12 @@ moldura amarela em volta e o nome da aba do navegador começa com "TREINO".
 
 ## Como ligar o treino
 - **No servidor de homologação** (o normal): quem cuida do servidor roda `erp treino ligar` (passo a passo em
-  [servidor.md](servidor.md)). O treino fica em `https://treino.<endereço da homologação>`.
-- **Numa máquina de desenvolvimento**: `pnpm treino`. Abre em `http://localhost:3300`.
+  [servidor.md](servidor.md)). O treino fica em `https://treino.<endereço da homologação>`, atrás de uma **porta**: o
+  navegador pede um usuário e uma senha antes de mostrar qualquer tela. Quem cuida do servidor vê os dois com
+  `erp treino situacao` e repassa à equipe (não ficam no Git nem neste guia).
+- **Numa máquina de desenvolvimento**: `pnpm treino`. Abra em `http://127.0.0.1:3300` (e não em `localhost`: o navegador
+  guarda o login pelo nome da máquina, sem olhar o número depois dos dois-pontos, e o `localhost` é o do `pnpm dev`;
+  com o mesmo nome, entrar num derrubaria o login do outro).
 
 ## Como entrar
 Cada pessoa entra com o login do **cargo dela** (não com o login de verdade):
@@ -28,7 +32,7 @@ Cada pessoa entra com o login do **cargo dela** (não com o login de verdade):
 | Financeiro | `financeiro` | [financeiro.md](financeiro.md) |
 | Administrador | `administrador` | [administrador.md](administrador.md) |
 
-Senha de todos: `treino1234`. Código do tablet da cozinha: `2580`. Os sócios e o administrador também usam o código do
+Senha de todos: `treino1234` (é de mentira e fica atrás da porta do treino). Código do tablet da cozinha: `2580`. Os sócios e o administrador também usam o código do
 aplicativo autenticador do celular (na primeira vez o treino mostra um QR Code).
 
 Ordem que funciona bem: primeiro o **gerente** (ele cadastra o tablet da cozinha), depois **atendente e cozinha juntos**

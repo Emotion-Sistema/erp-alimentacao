@@ -2,8 +2,9 @@
 # não suba à mão. Projeto próprio (erp-treino): banco, volume, senhas e rede SEPARADOS da homologação.
 #   - O banco do treino (banco-treino, banco erp_treino) fica só na rede interna do treino; o banco da homologação nem
 #     aparece nela. As senhas são outras (/opt/erp/segredos/treino.env, geradas pelo `erp treino ligar`).
-#   - A gestão e a loja do treino entram também na rede da homologação (erp_default), só para o Caddy chegar nelas
-#     pelos nomes treino-gestao e treino-loja (/opt/erp/caddy/sites/treino.caddy). O endereço do banco é banco-treino.
+#   - A gestão e a loja do treino entram também numa rede SÓ do Caddy com o treino (erp_borda-treino, criada pela
+#     homologação; o Caddy está nela e na dele), para o Caddy chegar nelas pelos nomes treino-gestao e treino-loja
+#     (/opt/erp/caddy/sites/treino.caddy). Nessa rede não há banco nenhum: o banco da homologação nem é alcançável.
 #   - ERP_AMBIENTE=treino: faixa AMBIENTE DE TREINO em toda tela; Pix e nota SÓ no simulador (o código recusa qualquer
 #     outro provedor); gestão, loja e worker conferem ao ligar que o banco é o de treino (nome e marca) e param se não for.
 # A mesma imagem da homologação (ERP_VERSAO = a versão que está no ar).
@@ -106,10 +107,10 @@ services:
 
 networks:
   interna: {}
-  # A rede da homologação (projeto erp), só para o Caddy. Precisa existir: a homologação no ar.
+  # A rede só do Caddy com o treino (nasce com a homologação, infra/homologacao/compose.yml). Precisa existir.
   borda:
     external: true
-    name: ${ERP_REDE_DA_HOMOLOGACAO:-erp_default}
+    name: ${ERP_REDE_DO_TREINO:-erp_borda-treino}
 
 volumes:
   treino-banco:
