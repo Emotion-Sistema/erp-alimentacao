@@ -1,6 +1,7 @@
 /**
  * Tela Hoje (decisão 0042, parte 2): os números do dia com comparação, "Precisa de você", a cozinha
- * agora, os caixas abertos e quem está trabalhando. Tudo vem do banco; nada é digitado.
+ * agora, os caixas abertos, quem está trabalhando e a sorveteria 60 Sabores (decisão 0046, só com o faturamento).
+ * Tudo vem do banco; nada é digitado aqui.
  *
  * Permissão (RC-12, decisões 0039, 0041 e 0042): cada bloco só é lido se o cargo ATIVO tem a ação da
  * matriz que já protege aquele dado na tela de origem. O bloco que o cargo não pode ver nem é
@@ -40,6 +41,7 @@ import {
 } from "./painel-hoje-comum";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { NOME_DO_CARGO, pode, type Acao, type Cargo } from "./permissoes";
+import { resultadoDaSorveteria } from "./sorveteria-leitura";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./painel-hoje-comum";
@@ -354,7 +356,7 @@ export async function painelDeHoje(db: Banco, ator: Ator | null, dados: unknown 
   const verProducao = p("producao.ver");
 
   // Os blocos não dependem uns dos outros: lidos ao mesmo tempo (cada um só se o cargo pode ver).
-  const [vendasLidas, linhasDeVenda, semFicha, preparo, precisa, fila, caixas, equipe] = await Promise.all([
+  const [vendasLidas, linhasDeVenda, semFicha, preparo, precisa, fila, caixas, equipe, sorveteria] = await Promise.all([
     verDinheiro || verPedidos ? vendasDoPeriodo(db, quem.unidadeId, periodo, i) : null,
     verProducao ? painelDeVenda(db, quem) : null,
     verProducao ? produtosSemFicha(db) : null,
@@ -363,6 +365,8 @@ export async function painelDeHoje(db: Banco, ator: Ator | null, dados: unknown 
     verProducao ? lerCenario(db, quem.unidadeId) : null,
     p("caixa.fechamentos_ver") ? caixasAbertos(db, quem) : null,
     p("usuarios.ver") ? equipeAgora(db, quem.unidadeId, agora) : null,
+    // A sorveteria (decisão 0046): resultado é financeiro, só para quem vê o faturamento (o gerente não sócio, não).
+    p("faturamento.ver") ? resultadoDaSorveteria(db, quem, { de: i.diaDe, ate: i.diaAte }) : null,
   ]);
   const totais = vendasLidas?.totais ?? null;
   const vendas =
@@ -400,5 +404,16 @@ export async function painelDeHoje(db: Banco, ator: Ator | null, dados: unknown 
     caixas: caixas ? caixas.map((c) => ({ sessaoId: c.sessaoId, terminal: c.terminal, operador: c.operador, abertaEm: c.abertaEm })) : null,
     equipe,
     acoesRapidas: acoesRapidasDoCargo(quem.cargoAtivo),
+    sorveteria: sorveteria
+      ? {
+          totalCentavos: sorveteria.totalCentavos,
+          atendimentos: sorveteria.atendimentos,
+          ticketMedioCentavos: sorveteria.ticketMedioCentavos,
+          diasLancados: sorveteria.dias.filter((x) => x.versoes.length > 0).length,
+          faltam: sorveteria.faltam,
+          ultimo: sorveteria.ultimo,
+          podeLancar: p("sorveteria.lancar"),
+        }
+      : null,
   };
 }

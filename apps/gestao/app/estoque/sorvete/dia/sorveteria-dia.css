@@ -1,0 +1,49 @@
+/* Fechamento da sorveteria (modelo Configurações, decisão 0046): só o que é desta tela, com as variáveis do tema. */
+.sd { max-width: 64rem; }
+.sd .ajuda__todos { margin: 0; }
+.sd > .erp-aviso { margin: 0 0 var(--espaco-3); }
+
+/* Os últimos dias: botões com o selo (a palavra diz a situação; a cor só acompanha). */
+.sd-dias { display: flex; flex-wrap: wrap; gap: var(--espaco-2); margin: 0; padding: 0; list-style: none; }
+.sd-dia {
+  display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  min-height: 44px; min-width: 44px; padding: var(--espaco-1) var(--espaco-3); border: 1px solid var(--cor-borda-suave);
+  border-radius: var(--raio-pequeno); background: var(--cor-cartao); color: var(--cor-texto); font: inherit; cursor: pointer; text-align: left;
+}
+.sd-dia:hover { background: var(--cor-superficie); }
+.sd-dia[aria-pressed="true"] { background: var(--menu-ativo-fundo); color: var(--menu-ativo-texto); border-color: var(--cor-borda); }
+.sd-dia:focus-visible { outline: 0; box-shadow: var(--anel-foco); }
+.sd-dia__nome { font-size: 0.8125rem; font-weight: var(--peso-forte); }
+.sd-outro { margin-top: var(--espaco-3); }
+.sd-outro .erp-campo { max-width: 14rem; }
+
+.sd-situacao { display: grid; gap: var(--espaco-2); min-width: 0; }
+.sd-situacao__linha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); margin: 0; overflow-wrap: anywhere; }
+.sd-apoio { margin: 0; font-size: 0.875rem; color: var(--cor-texto-suave); overflow-wrap: anywhere; }
+.sd-valores { display: grid; grid-template-columns: minmax(7rem, auto) 1fr; gap: var(--espaco-1) var(--espaco-4); margin: 0; font-size: 0.9375rem; }
+.sd-valores__par { display: contents; }
+.sd-valores dt { color: var(--cor-texto-suave); }
+.sd-valores dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+/* Os números: grade de campos (3 por linha no computador, 1 no celular). */
+.sd-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: var(--espaco-3) var(--espaco-4); }
+.sd-grade .erp-campo__entrada { text-align: right; font-variant-numeric: tabular-nums; }
+.sd-soma { min-height: 1.5rem; margin-top: var(--espaco-3); }
+.sd-erros { margin: 0; padding-left: var(--espaco-4); }
+.sd-botoes { padding: 0 0 var(--espaco-4); justify-content: flex-end; }
+
+.sd-revisao { display: grid; gap: 0; margin: 0; }
+.sd-revisao__linha { display: flex; justify-content: space-between; gap: var(--espaco-4); padding: var(--espaco-2) 0; border-bottom: 1px solid var(--cor-linha); }
+.sd-revisao__linha:last-child { border-bottom: 0; }
+.sd-revisao dt { color: var(--cor-texto-suave); }
+.sd-revisao dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+@media (max-width: 40rem) {
+  .cfg-bloco { grid-template-columns: minmax(0, 1fr); }
+  .sd-cartao { padding: 0 var(--espaco-4); }
+  .sd-dia { min-height: 48px; }
+  .sd-outro .erp-campo { max-width: none; }
+  .sd-grade { grid-template-columns: minmax(0, 1fr); }
+  .sd-botoes { justify-content: stretch; }
+  .casca .sd-botoes .erp-botao { flex: 1 1 auto; justify-content: center; }
+}

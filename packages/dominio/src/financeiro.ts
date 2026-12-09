@@ -50,6 +50,7 @@ import {
   type TotaisDoFaturamento,
 } from "./financeiro-comum";
 import { pode } from "./permissoes";
+import { resultadoDaSorveteria } from "./sorveteria-leitura";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./financeiro-comum";
@@ -341,7 +342,7 @@ export function totaisDasLinhas(linhas: readonly Pick<LinhaDoLancamento, "tipo" 
 
 /**
  * Faturamento do período (dias inteiros da loja), só com o que já entrou no financeiro: por forma e bandeira, por canal,
- * por dia e por fechamento. Os fechamentos do período que ainda esperam conferência (ou o lançamento) vêm à parte.
+ * por dia e por fechamento. A sorveteria 60 Sabores vem à parte (`sorveteria`), sem se misturar com a casa. Os fechamentos do período que ainda esperam conferência (ou o lançamento) vêm à parte.
  */
 export async function faturamentoDoPeriodo(db: Banco, ator: Ator | null, dados: unknown): Promise<Faturamento> {
   const quem = await daUnidade(db, ator, "faturamento.ver", "financeiro_faturamento");
@@ -352,6 +353,8 @@ export async function faturamentoDoPeriodo(db: Banco, ator: Ator | null, dados: 
         sum(l.quantidade)::text AS quantidade, sum(l.valor_centavos)::text AS valor
       FROM fin_lancamento_linha l JOIN fin_lancamento f ON f.id = l.lancamento_id
       WHERE f.unidade_id = ${quem.unidadeId} AND l.competencia BETWEEN ${p.de}::date AND ${p.ate}::date
+        -- A sorveteria é linha própria (RC-11, RC-15; decisão 0046): não entra nos números da casa.
+        AND f.origem_tipo <> 'sorveteria_dia'
       GROUP BY 1, 2, 3, 4, 5, 6, 7
       ORDER BY 1, 2, 3, 4, 5`.execute(db)
   ).rows.map((x) => ({ ...daLinhaSql(x), origemTipo: x.origem_tipo, origemId: x.origem_id }));
@@ -431,7 +434,10 @@ export async function faturamentoDoPeriodo(db: Banco, ator: Ator | null, dados: 
   ).rows.map((s) => ({ sessaoId: s.id, terminal: s.terminal, operador: s.operador, fechadaEm: s.fechada_em.toISOString(), situacao: s.conferido ? "lancando" : "para_conferir" }));
   const caixasAbertos = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM caixa_sessao WHERE unidade_id = ${quem.unidadeId} AND fechada_em IS NULL`.execute(db)).rows[0]!.n;
 
-  return { de: p.de, ate: p.ate, totais, porForma, porCanal, porDia, fechamentos, esperando, caixasAbertos };
+  // A sorveteria 60 Sabores à parte, com a origem e a data de cada dia (decisão 0046).
+  const sorveteria = await resultadoDaSorveteria(db, quem, { de: p.de, ate: p.ate });
+
+  return { de: p.de, ate: p.ate, totais, porForma, porCanal, porDia, fechamentos, esperando, caixasAbertos, sorveteria };
 }
 
 /** Qual número abrir: o grupo (como os totais) e, se quiser, o dia, a forma, a bandeira, o canal ou o fechamento. */

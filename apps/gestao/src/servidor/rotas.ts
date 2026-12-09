@@ -176,6 +176,7 @@ import { desbloquearCaixa, iniciarContagemSurpresa, resumoDoDia } from "@erp/dom
 import { mudarPrecoNoSite, verPrecosNoSite } from "@erp/dominio";
 import { contarPotes, historicoDeConsumo, movimentosDoSabor, painelDosPotes, pedidoAFranquia, perderPotes, poteAcabou, receberPotes, salvarSabor, trocarPote } from "@erp/dominio";
 import { listarOrcamentos, mudarSituacaoDoOrcamento, verOrcamento } from "@erp/dominio";
+import { lancarDiaDaSorveteria, telaDoDiaDaSorveteria } from "@erp/dominio";
 import { caixasAbertos, contagemSurpresa, estornarQuitacao, quitacoesDoMeuCaixa } from "@erp/dominio";
 import { conferirFechamento, listarEnvelopes, listarFechamentos, recontarEnvelope, relatorioDoFechamento } from "@erp/dominio";
 import { contasAReceberDosFuncionarios, extratoParaOFinanceiro, faturamentoDoPeriodo, mudarAvisoDaConta, origemDoFaturamento, verAvisoDaConta } from "@erp/dominio";
@@ -1205,3 +1206,8 @@ export const verExtratoParaOFinanceiro = seguro(async (req) => {
 });
 export const verAvisoDaContaDoFuncionario = seguro(async (req) => json(await verAvisoDaConta(obterBanco(), await ator(req))));
 export const gravarAvisoDaContaDoFuncionario = seguro(async (req) => json(await mudarAvisoDaConta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+// ---------- sorveteria 60 Sabores: o fechamento do dia (E21 parte 3, decisão 0046) ----------
+// Lançar = sorveteria.lancar (supervisor e gerência), conferido no domínio antes de ler o corpo; os números de volta só
+// para quem vê o faturamento. Nunca escreve no sistema da franquia.
+export const verDiaDaSorveteria = seguro(async (req) => json(await telaDoDiaDaSorveteria(obterBanco(), await ator(req), parametros(req, ["dia"]))));
+export const lancarODiaDaSorveteria = seguro(async (req) => json(await lancarDiaDaSorveteria(obterBanco(), await ator(req), await corpoJsonLimitado(req, 4096, "Dados inválidos."))));

@@ -35,6 +35,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | **Operar a produção** (fila, iniciar, pronto) | | | | | | | ✓ | ✓ | | |
 | **Ação sensível na cozinha** (perda, ajuste, "acabou") | | | | | | | ✓ | | | |
 | Estoque da cozinha / do salão | ✓ / ✓ | ✓ / ✓ | | – / ✓ | | | ✓ / – | | | |
+| Lançar o fechamento do dia da sorveteria 60 Sabores, copiado do sistema da franquia (E21 parte 3, decisão 0046; `sorveteria.lancar`; o valor e o resultado só com o faturamento) | ✓ | ✓ | | ✓ | | | | | | |
 | Compras do estoque (comida, bebida) | ✓ | ✓ | | | | | | | | |
 | Compras de materiais (utensílios, eletrodomésticos) | ✓ | ✓ | ✓ | | | | | | | |
 | Custos da área | ✓ | ✓ | ✓ | | | | | | | |

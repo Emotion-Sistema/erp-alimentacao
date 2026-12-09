@@ -10,7 +10,7 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   "usuarios.ver", "usuarios.gerenciar", "codigos.desbloquear", "estacoes.gerenciar", "estacoes.ver", "auditoria.ver",
   "comunicados.enviar", "horarios.gerenciar", "cadastros.ver", "cadastros.gerenciar", "clube.ver", "clube.gerenciar",
   "pedidos.lancar", "mesas.numerar", "pedidos.ver_proprios", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar",
-  "producao.ver", "estoque.cozinha", "estoque.salao", "compras.gerenciar", "compras.materiais", "custos.ver",
+  "producao.ver", "estoque.cozinha", "estoque.salao", "sorveteria.lancar", "compras.gerenciar", "compras.materiais", "custos.ver",
   "estoque.desfazer", "caixa.autorizar", "caixa.configurar", "motoboys.organizar",
   "caixa.fechamentos_ver", "caixa.conferir", "site.precos", "empresas.ver", "empresas.gerenciar",
 ];
@@ -26,7 +26,7 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0044: a conta do funcionário é dado do financeiro; o gerente (não sócio) não vê.
   gerente: GESTAO_SEM_FINANCEIRO,
   financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "compras.materiais", "cadastros.ver"],
-  supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", "estoque.salao", "caixa.autorizar", "mesas.numerar"],
+  supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", "estoque.salao", "sorveteria.lancar", "caixa.autorizar", "mesas.numerar"],
   atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue"],
   caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos"],
   cozinheira: ["producao.ver", "producao.operar", "producao.sensivel", "estoque.cozinha", "cadastros.ver"],

@@ -76,6 +76,9 @@ export const ACOES = [
   // Estoque por área (decisão 0008, item 2)
   "estoque.cozinha",
   "estoque.salao", // bebidas do salão, cafeteria e potes de sorvete
+  // Lançar o fechamento do dia da sorveteria 60 Sabores, copiado do sistema da franquia (E21 parte 3, decisão 0046):
+  // supervisor e gerência. Lançar não é ver o financeiro: o valor lançado e o resultado só com `faturamento.ver`.
+  "sorveteria.lancar",
   "compras.gerenciar", // compras do estoque (ingredientes, bebidas): gerência para cima
   "compras.materiais", // material físico, utensílios, eletrodomésticos (fora do estoque de comida)
   "custos.ver", // custos da área: compras, custo dos itens, perdas, custo do prato
@@ -162,6 +165,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "pedidos.cancelar",
     "producao.ver", // cozinha só para ver
     "estoque.salao",
+    "sorveteria.lancar", // o fechamento do dia da sorveteria (decisão 0046)
     "caixa.autorizar",
     "mesas.numerar",
   ],

@@ -80,6 +80,7 @@ export * from "./caixa-fechamento";
 export * from "./caixa-autorizacao";
 export * from "./caixa-vigia";
 export * from "./financeiro";
+export * from "./sorveteria";
 export * from "./pix-comum";
 export * from "./pix-provedor";
 export * from "./pix-simulador";

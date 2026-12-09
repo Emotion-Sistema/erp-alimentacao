@@ -80,6 +80,7 @@ describe("menu agrupado (decisão 0042)", () => {
       "Mesas",
       "Novo pedido",
       "Meus pedidos",
+      "Fechamento da sorveteria", // E21 parte 3 (decisão 0046): o supervisor lança o fechamento do dia da franquia
       "Produção agora",
       "Estoque do salão",
       "Potes de sorvete", // E21 parte 2 (RC-11): o supervisor cuida dos potes

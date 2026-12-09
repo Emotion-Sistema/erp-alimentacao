@@ -3,6 +3,7 @@
  * Sem banco: serve à tela e ao servidor. Dinheiro sempre em centavos inteiros.
  */
 import { pode, type Acao } from "./permissoes";
+import type { ResultadoDaSorveteria } from "./sorveteria-comum";
 
 export const PERIODOS_DO_PAINEL = ["hoje", "ontem", "7dias", "mes"] as const;
 export type PeriodoDoPainel = (typeof PERIODOS_DO_PAINEL)[number];
@@ -76,6 +77,25 @@ export type PainelDeHoje = {
   caixas: { sessaoId: number; terminal: string; operador: string; abertaEm: string }[] | null;
   equipe: { usuarioId: number; nome: string; cargo: string; onde: "aparelho" | "estacao" }[] | null;
   acoesRapidas: AcaoRapida[];
+  /**
+   * A sorveteria 60 Sabores no período, como linha própria (RC-11; decisão 0046): o fechamento do dia copiado do sistema
+   * da franquia, com a origem e a data. Nulo para quem não vê o faturamento (sócios, administrador e financeiro veem).
+   */
+  sorveteria: SorveteriaNoPainel | null;
+};
+
+export type SorveteriaNoPainel = {
+  totalCentavos: number;
+  atendimentos: number;
+  ticketMedioCentavos: number;
+  /** Quantos dias do período já têm o fechamento lançado. */
+  diasLancados: number;
+  /** Dias do período (até ontem) ainda sem lançamento. */
+  faltam: string[];
+  /** O último dia lançado até o fim do período, com a origem ("origem: sistema da franquia (lançado à mão por...)"). */
+  ultimo: ResultadoDaSorveteria["ultimo"];
+  /** O cargo também lança (o link vai para a tela de lançamento; senão, para o Faturamento). */
+  podeLancar: boolean;
 };
 
 /**

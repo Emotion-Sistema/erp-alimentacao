@@ -57,6 +57,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "producao.sensivel": { grupo: "Cozinha e estoque", frase: "Marcar que um item acabou ou voltou (no tablet, com o código)" },
   "estoque.cozinha": { grupo: "Cozinha e estoque", frase: "Cuidar do estoque da cozinha" },
   "estoque.salao": { grupo: "Cozinha e estoque", frase: "Cuidar do estoque do salão (bebidas, cafeteria e sorvete)" },
+  "sorveteria.lancar": { grupo: "Vendas e atendimento", frase: "Lançar o fechamento do dia da sorveteria, copiado do sistema da franquia (sem ver o resultado)" },
   "compras.gerenciar": { grupo: "Cozinha e estoque", frase: "Fazer as compras do estoque e dar entrada de mercadoria" },
   "compras.materiais": { grupo: "Cozinha e estoque", frase: "Lançar compras de materiais (utensílios e equipamentos)" },
   "custos.ver": { grupo: "Cozinha e estoque", frase: "Ver os custos: do estoque, dos itens e do prato" },

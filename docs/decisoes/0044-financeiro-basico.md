@@ -118,7 +118,8 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
   integrado da E19 (migração 0059, em outra branch) precisa conferir que o pagamento dele tem sessão de caixa; se não
   tiver, entra como outra origem.
 - O pacote contábil (E31) usa estes lançamentos.
-- A sorveteria como linha própria (outra parte da E21).
+- A sorveteria como linha própria (outra parte da E21): **feita na E21 parte 3, decisão 0046** (origem `sorveteria_dia`,
+  fora dos números da casa no Faturamento).
 - Correção de um fechamento já conferido (reabrir ou reconferir) não existe hoje (decisão 0039: "conferido não muda
   mais"). Quando existir, a compensação já está pronta: basta lançar de novo a origem.
 - Período do Faturamento: o filtro por dia de competência usa o índice novo; medir com a loja cheia.
