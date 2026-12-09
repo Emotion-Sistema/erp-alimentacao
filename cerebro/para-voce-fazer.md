@@ -94,6 +94,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Cartão online (E27): escolher o provedor depois.
 - [ ] 👉 E20 (08/12/2026): mandar ao dono a mensagem pronta (dados da empresa; contato do contador; sistema que emite nota hoje, série e último número; CNPJ da sorveteria; certificado A1 — nunca por e-mail/WhatsApp/chat) e o pedido ao contador (regime e tipo de nota por venda; emissor de notas por API; cadastro fiscal dos produtos: NCM, CFOP, situação tributária; habilitação NFC-e e CSC de homologação e produção; cancelamento e contingência; formato do XML e relatórios para o escritório). Nada contratado sem comparar custos.
 - [x] E21 (09/12/2026, "ok para as duas"): dar o "ok" (ou corrigir) nas escolhas do lançamento do dia da sorveteria (decisão 0046, H1 a H9: formas de pagamento da franquia, até 31 dias para trás, quem lança) e do convênio de almoço (decisão 0047, H1 a H11: cadastro separado de Empresas, limite por pessoa, fatura cobre só os itens da pessoa, 5 erros bloqueiam o caixa, alerta a partir de 20 convênios no dia por caixa).
+- [ ] 👉 E22 (09/12/2026): escolher o destino dos backups (A armazenamento S3, ensaiado; B outro servidor por SFTP; C Google/Azure), contratar e criar um balde com chave só dele; depois autorizar `erp backup ligar` na homologação, guardar o kit (`erp backup kit`) no gerenciador de senhas dos sócios e impresso no cofre, e responder H1-H12 da decisão 0049.
+- [ ] 👉 E20 (09/12/2026): dar o "ok" (ou corrigir) nas hipóteses da decisão 0048 (nota nasce no Pago; quem opera; estorno não cancela sozinho; números "a inutilizar" com o contador).
 
 ## Agora (E06)
 - [x] 👉 Preparar o servidor de testes e criar o login (feito em 15/11/2026).
