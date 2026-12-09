@@ -4,7 +4,10 @@
 #
 # O segredo opcional "ca_extra" só existe onde a rede passa por um proxy com certificado próprio (sessão do Claude):
 # aí o apt usa HTTPS pelo proxy. O servidor não usa nada disso.
-FROM postgres:16
+# IMAGEM_BASE: no servidor, a mesma "postgres:16" da homologação. No ensaio da sessão e do CI pode vir de um espelho
+# (ex.: mirror.gcr.io/library/postgres:16) para não depender do limite de consultas do Docker Hub.
+ARG IMAGEM_BASE=postgres:16
+FROM ${IMAGEM_BASE}
 ARG HTTPS_PROXY=""
 # PGBACKREST_VERSAO vazio = a versão do repositório no dia da montagem (o ensaio registra qual foi). Para fixar:
 # --build-arg PGBACKREST_VERSAO=2.xx-1.pgdg13+1

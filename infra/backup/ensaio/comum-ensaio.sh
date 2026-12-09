@@ -127,8 +127,13 @@ FIM
       docker build -q "${extra[@]}" -t "$1" -f "$2" "$3" >/dev/null || falha "montar a imagem $1"
     fi
   }
+  # ERP_ENSAIO_ESPELHO (ex.: mirror.gcr.io/library/): as imagens base vêm do espelho, não do Docker Hub, que limita as
+  # consultas (429). A imagem do sistema segue o Dockerfile da homologação como está.
+  local espelho="${ERP_ENSAIO_ESPELHO:-}"
   montar "erp-app:$VERSAO" infra/homologacao/Dockerfile .
+  extra+=(--build-arg "IMAGEM_BASE=${espelho}postgres:16")
   montar erp-banco:16 infra/backup/Dockerfile infra/backup
+  extra+=(--build-arg "ESPELHO=$espelho")
   montar e22-s3-teste:1 infra/backup/ensaio/s3-teste.Dockerfile infra/backup/ensaio
   ok "imagens prontas em $(duracao $(($(agora_s) - t0))): $(docker run --rm --entrypoint pgbackrest erp-banco:16 version), $(docker run --rm --entrypoint postgres erp-banco:16 --version)"
 

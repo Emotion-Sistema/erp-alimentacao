@@ -2,9 +2,11 @@
 # objetos que o responsável vai escolher (decisão 0049). Nunca vai para servidor nenhum.
 # O HTTPS fica com o Caddy na frente: o servidor de desenvolvimento do moto fecha a conexão TLS sem o aviso de
 # fechamento, e o OpenSSL 3 do pgBackRest recusa isso ("TLS unexpected eof"); um S3 de verdade não faz assim.
-FROM caddy:2 AS caddy
+# ESPELHO: prefixo de um espelho do Docker Hub (ex.: mirror.gcr.io/library/), para não depender do limite de consultas.
+ARG ESPELHO=""
+FROM ${ESPELHO}caddy:2 AS caddy
 
-FROM python:3.12-slim
+FROM ${ESPELHO}python:3.12-slim
 ARG HTTPS_PROXY=""
 RUN --mount=type=secret,id=ca_extra,required=false,target=/run/secrets/ca_extra,mode=0444 \
   set -eu; \

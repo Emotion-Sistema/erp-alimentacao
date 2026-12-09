@@ -61,12 +61,14 @@ titulo "4. Continua gravando; o vigia confere; e o servidor original some"
 movimento "$ORIGINAL" pedidos 100000 1000 >"$TEMP/movimento-depois.log" 2>&1 &
 GERADOR=$!
 sleep $((SEG_ATE_FALHA / 2))
-if script_no "$ORIGINAL" vigia.sh >"$TEMP/vigia.log" 2>&1; then
-  ok "vigia com tudo em dia: $(tail -1 "$TEMP/vigia.log" | cut -c1-160)"
-else
-  cat "$TEMP/vigia.log"
-  falha "o vigia viu problema com tudo funcionando"
-fi
+script_no "$ORIGINAL" vigia.sh >"$TEMP/vigia.log" 2>&1 || true
+# Com backup, WAL, worker e outbox funcionando, o vigia não pode alarmar nada disso. O disco é o da máquina do ensaio
+# (pode estar cheio de verdade): esse alarme vale e só é mostrado.
+vigia_json="$(grep -oE '\{"processo":"vigia".*\}' "$TEMP/vigia.log" | tail -1)"
+[ -n "$vigia_json" ] || { cat "$TEMP/vigia.log"; falha "o vigia não respondeu"; }
+falsos="$(jq -r '[.problemas[].codigo | select(. != "disco")] | join(",")' <<<"$vigia_json")"
+[ -z "$falsos" ] || { cat "$TEMP/vigia.log"; falha "o vigia alarmou com tudo funcionando: $falsos"; }
+ok "vigia: backup, registro contínuo, worker e outbox em dia$(jq -r 'if any(.problemas[]; .codigo == "disco") then " (alarme real do disco desta máquina: " + ([.problemas[] | select(.codigo == "disco") | .texto][0]) + ")" else "" end' <<<"$vigia_json")"
 sleep $((SEG_ATE_FALHA - SEG_ATE_FALHA / 2))
 # Sem desligar direito (como falta de energia ou o servidor sumir): o que não saiu para o destino, se perde.
 FALHA_UTC="$(date -u '+%Y-%m-%d %H:%M:%S')"
@@ -101,7 +103,7 @@ ok "saúde do restaurado: $(curlk https://gestao.localhost/api/saude | sed -E 's
 titulo "6. Reconciliação: o que ficou entre o ponto e a falha"
 # Aqui o disco do original ainda existe (num desastre de verdade, não): sobe só o banco dele, sem mandar registro.
 ERP_BACKUP_ARQUIVAR=off no "$ORIGINAL" up -d --no-deps --wait banco >/dev/null || falha "o banco do original não voltou para a reconciliação"
-DEPOIS="SELECT count(*) || ' pedido(s), R\$ ' || to_char(coalesce(sum(i.total_centavos), 0) / 100.0, 'FM999G990D00')
+DEPOIS="SELECT count(DISTINCT p.id) || ' pedido(s), R\$ ' || translate(to_char(coalesce(sum(i.total_centavos), 0) / 100.0, 'FM999,990.00'), ',.', '.,')
   || ', do ' || coalesce(min(p.id)::text, '-') || ' ao ' || coalesce(max(p.id)::text, '-') FROM pedido p LEFT JOIN pedido_rodada r ON r.pedido_id = p.id
   LEFT JOIN pedido_item i ON i.rodada_id = r.id WHERE p.id > $MAIOR_PEDIDO_PONTO"
 RECONCILIAR="$(sql_no "$ORIGINAL" "$DEPOIS")"
@@ -117,7 +119,7 @@ no "$ORIGINAL" stop banco >/dev/null
 titulo "7. Terceiro servidor: restaurar até o último dado salvo e medir a perda (RPO)"
 novo_servidor "$ULTIMO"
 ERP_RESTAURAR_TEMPOS="$TEMP/tempos-ultimo" medir restaurar_ate_o_ultimo script_no "$ULTIMO" restaurar.sh --ultimo --sim
-read -r ULT_REC_ID ULT_REC_EM <<<"$(sql_no "$ULTIMO" "SELECT max(p.id), to_char(max(r.enviada_em) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM pedido p JOIN pedido_rodada r ON r.pedido_id = p.id")"
+IFS='|' read -r ULT_REC_ID ULT_REC_EM <<<"$(sql_no "$ULTIMO" "SELECT max(p.id), to_char(max(r.enviada_em) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM pedido p JOIN pedido_rodada r ON r.pedido_id = p.id")"
 ULT_CONF_EM="$(awk '{print $3}' <<<"$ULTIMO_CONFIRMADO")"
 PERDIDOS=$(awk -v m="$ULT_REC_ID" '/^pedido [0-9]+ / && $2 > m {n++} END {print n+0}' "$TEMP/movimento-depois.log")
 RPO_S=$(python3 -c "from datetime import datetime as d; f=lambda s: d.fromisoformat(s.replace('Z','+00:00')); print(round((f('$ULT_CONF_EM') - f('$ULT_REC_EM')).total_seconds(), 1))")
