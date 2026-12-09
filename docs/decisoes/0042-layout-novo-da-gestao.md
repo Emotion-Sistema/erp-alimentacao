@@ -82,7 +82,7 @@ de vendas e o modo escuro) e o plano em partes ("ok", 07/12/2026).
 
    As partes 2 a 10 são as 10 telas desenhadas e aprovadas (Alertas e Busca juntas na parte 3).
 
-## Inventário das telas (`apps/gestao/app/**/page.tsx`; eram 52, a parte 8 somou a 53, a parte 10, a 54, a E21 parte 2, a 55, a E21 parte 4, a 56 e a 57, e a E21 parte 3, a 58)
+## Inventário das telas (`apps/gestao/app/**/page.tsx`; eram 52, a parte 8 somou a 53, a parte 10, a 54, a E21 parte 2, a 55, a E21 parte 4, a 56 e a 57, a E21 parte 3, a 58, a E20, a 59, e a E24, a 60)
 Cada tela tem uma parte e um modelo. "Sem casca" = tela fora do menu (entrada, segundo fator, tablet da
 estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 
@@ -147,6 +147,7 @@ estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 | 57 | `/financeiro/faturas` | Faturas das empresas (conta a receber dos convênios; E21 parte 4, decisão 0047) | 11 | Lista padrão + gaveta |
 | 58 | `/estoque/sorvete/dia` | Fechamento da sorveteria (60 Sabores; E21 parte 3, decisão 0046) | 8 | Configurações (um formulário só, com revisão antes de gravar) |
 | 59 | `/notas-fiscais` | Notas fiscais (núcleo fiscal com emissor simulado; E20 parte 1, decisão 0048) | 11 | Lista padrão + gaveta |
+| 60 | `/treino` | Meu treino (o roteiro do cargo e quem já fez; SÓ no ambiente de treino, fora dele a página não existe; E24, decisão 0050) | 11 | Configurações (da pessoa, como Minha conta) |
 
 Telas desenhadas que ainda não existem (Cargos, Relatório de vendas, Busca geral, a tela única de
 Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos. Cargos (parte 9) nasceu como aba de `/funcionarios`, sem

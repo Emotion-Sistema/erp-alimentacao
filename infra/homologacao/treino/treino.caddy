@@ -1,0 +1,12 @@
+# Endereços do AMBIENTE DE TREINO (E24, decisão 0050). O `erp treino ligar` copia este arquivo para
+# /opt/erp/caddy/sites/treino.caddy (o Caddyfile importa essa pasta) e o `erp treino desligar` tira.
+# O snippet "comum" (cabeçalhos de segurança e noindex) vem do Caddyfile da homologação.
+treino.{$ERP_DOMINIO} {
+	import comum
+	reverse_proxy treino-gestao:3000
+}
+
+loja-treino.{$ERP_DOMINIO} {
+	import comum
+	reverse_proxy treino-loja:3001
+}

@@ -38,3 +38,7 @@ site.{$ERP_DOMINIO} {
 	import comum
 	redir https://gestao.{$ERP_DOMINIO}{uri}
 }
+
+# Endereços extras que o servidor liga e desliga sozinho, sem mudar este arquivo (ex.: o ambiente de treino, E24,
+# decisão 0050: `erp treino ligar` grava /opt/erp/caddy/sites/treino.caddy). Pasta vazia: nada muda.
+import /etc/caddy/extra/sites/*.caddy

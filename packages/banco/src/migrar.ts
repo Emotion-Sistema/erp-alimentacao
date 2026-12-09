@@ -127,3 +127,45 @@ export async function recriarBancoDeTeste(url: string): Promise<void> {
   }
   await migrar(url, () => undefined);
 }
+
+/** Nome de banco de treino (E24, decisão 0050): termina em "treino" (erp_treino) ou, nos testes, em "treino_teste". */
+const NOME_DE_TREINO = /^[a-z0-9_]*treino(_teste)?$/;
+
+function nomeDoTreino(url: string): { nome: string; admin: string } {
+  const endereco = new URL(url);
+  const nome = decodeURIComponent(endereco.pathname.slice(1));
+  if (!NOME_DE_TREINO.test(nome)) throw new Error(`Por segurança, o banco de treino precisa terminar em "treino" (recebido: "${nome}").`);
+  endereco.pathname = "/postgres";
+  return { nome, admin: endereco.toString() };
+}
+
+/** O banco de treino já existe? (Para guardar quem já fez o roteiro antes de recriar.) */
+export async function bancoDeTreinoExiste(url: string): Promise<boolean> {
+  const { nome, admin } = nomeDoTreino(url);
+  const c = new pg.Client({ connectionString: admin });
+  await c.connect();
+  try {
+    return (await c.query("SELECT 1 FROM pg_database WHERE datname = $1", [nome])).rowCount === 1;
+  } finally {
+    await c.end();
+  }
+}
+
+/**
+ * Apaga e recria o banco de TREINO na máquina local (`pnpm treino`) e aplica as migrações. Só aceita nome de banco de
+ * treino; quem chama confere antes a trava do treino (packages/dominio/src/treino.ts). No servidor o banco do treino
+ * mora num contêiner próprio e é recriado apagando o volume dele (`erp treino zerar`).
+ */
+export async function recriarBancoDeTreino(url: string): Promise<void> {
+  const { nome, admin } = nomeDoTreino(url);
+  const c = new pg.Client({ connectionString: admin });
+  await c.connect();
+  try {
+    // O nome passou pela expressão acima: só letras minúsculas, números e "_".
+    await c.query(`DROP DATABASE IF EXISTS "${nome}" WITH (FORCE)`);
+    await c.query(`CREATE DATABASE "${nome}"`);
+  } finally {
+    await c.end();
+  }
+  await migrar(url, () => undefined);
+}

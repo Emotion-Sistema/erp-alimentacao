@@ -158,7 +158,7 @@ export class ProvedorPixSimulado implements ProvedorPix {
 }
 
 /** Resultado da configuração: o provedor ligado (ou nenhum) e por quê. */
-export type PixDoAmbiente = { provedor: ProvedorPix | null; motivo: "ok" | "nao_configurado" | "simulador_em_producao" | "provedor_desconhecido" };
+export type PixDoAmbiente = { provedor: ProvedorPix | null; motivo: "ok" | "nao_configurado" | "simulador_em_producao" | "provedor_desconhecido" | "treino_so_simulador" };
 
 /**
  * O provedor que este servidor usa, pela configuração (ERP_PIX_PROVEDOR). Simulador em produção: recusado,
@@ -168,6 +168,8 @@ export type PixDoAmbiente = { provedor: ProvedorPix | null; motivo: "ok" | "nao_
 export function provedorPixDoAmbiente(db: Banco, env: Ambiente = process.env as Ambiente): PixDoAmbiente {
   const nome = provedorPedido(env);
   if (!nome) return { provedor: null, motivo: "nao_configurado" };
+  // Ambiente de treino (E24, decisão 0050): só o simulador, nunca um banco de verdade, mesmo que a configuração peça.
+  if (env.ERP_AMBIENTE === "treino" && nome !== "simulador") return { provedor: null, motivo: "treino_so_simulador" };
   if (nome === "simulador") {
     if (!ambientePermiteSimulador(env)) return { provedor: null, motivo: "simulador_em_producao" };
     return { provedor: new ProvedorPixSimulado(db, { env }), motivo: "ok" };

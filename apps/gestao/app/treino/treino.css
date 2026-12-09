@@ -1,0 +1,33 @@
+/* Meu treino (E24, decisão 0050; modelo Configurações da pessoa, decisão 0042): só o que é desta tela, com as variáveis do tema. */
+.tr { max-width: 64rem; }
+.tr-cartao { padding: var(--espaco-4) var(--espaco-5); display: grid; gap: var(--espaco-3); }
+.tr-cabeca { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--espaco-3); }
+.tr-cabeca__titulo { margin: 0; font-size: 1.0625rem; }
+.tr-cabeca__intro { margin: var(--espaco-1) 0 0; color: var(--cor-texto-suave); font-size: 0.9375rem; max-width: 40rem; }
+.tr-cabeca__lado { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2) var(--espaco-3); }
+.casca .tr-cabeca__lado .erp-botao { width: auto; margin: 0; }
+.tr-contagem { margin: 0; font-weight: var(--peso-forte); }
+.tr-lista { list-style: none; margin: 0; padding: 0; display: grid; }
+.tr-tarefa { padding: var(--espaco-3) 0; border-top: 1px solid var(--cor-linha); display: grid; gap: var(--espaco-2); }
+.tr-tarefa:first-child { border-top: 0; }
+.tr-tarefa__resumo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); min-height: 44px; cursor: pointer; font-weight: var(--peso-forte); }
+.tr-tarefa__numero { color: var(--cor-texto-suave); }
+.tr-tarefa__titulo { flex: 1 1 12rem; }
+.tr-tarefa__corpo { display: grid; gap: var(--espaco-2); padding: var(--espaco-2) 0 0 var(--espaco-5); font-size: 0.9375rem; }
+.tr-tarefa__corpo p { margin: 0; }
+.tr-passos { margin: 0; padding-left: var(--espaco-5); display: grid; gap: var(--espaco-1); }
+.tr-erros { margin: 0; display: grid; gap: var(--espaco-1); }
+.tr-erros dt { font-weight: var(--peso-forte); }
+.tr-erros dd { margin: 0 0 var(--espaco-1); color: var(--cor-texto-suave); }
+.tr-tarefa__feita { display: inline-flex; align-items: center; gap: var(--espaco-2); min-height: 44px; width: fit-content; cursor: pointer; }
+.tr-tarefa__feita input { width: 22px; height: 22px; accent-color: var(--cor-primaria); }
+.tr-quem__pessoas { margin: 0; padding-left: var(--espaco-4); }
+@media (max-width: 40rem) {
+  .tr-cartao { padding: var(--espaco-3) var(--espaco-4); }
+  .tr-tarefa__corpo { padding-left: 0; }
+  .tr-tarefa__resumo, .tr-tarefa__feita { min-height: 48px; }
+}
+@media print {
+  .casca__topo, .menu-g, .casca__trilho, .barra, .faixa-treino__moldura, .tr-cabeca__lado .erp-botao, .tr-tarefa__feita { display: none !important; }
+  .tr-tarefa { break-inside: avoid; }
+}

@@ -220,7 +220,7 @@ export class EmissorFiscalSimulado implements EmissorFiscal {
 }
 
 /** Resultado da configuração: o emissor ligado (ou nenhum) e por quê. */
-export type EmissorDoAmbiente = { emissor: EmissorFiscal | null; motivo: "ok" | "nao_configurado" | "simulador_em_producao" | "emissor_desconhecido" };
+export type EmissorDoAmbiente = { emissor: EmissorFiscal | null; motivo: "ok" | "nao_configurado" | "simulador_em_producao" | "emissor_desconhecido" | "treino_so_simulador" };
 
 /**
  * O emissor que este servidor usa, pela configuração (ERP_FISCAL_PROVEDOR). Simulador em produção: recusado. Os
@@ -230,6 +230,8 @@ export type EmissorDoAmbiente = { emissor: EmissorFiscal | null; motivo: "ok" | 
 export function emissorFiscalDoAmbiente(db: Banco, env: AmbienteFiscal = process.env as AmbienteFiscal): EmissorDoAmbiente {
   const nome = emissorPedido(env);
   if (!nome) return { emissor: null, motivo: "nao_configurado" };
+  // Ambiente de treino (E24, decisão 0050): nota só no simulador (sem valor fiscal), mesmo que a configuração peça outro.
+  if (env.ERP_AMBIENTE === "treino" && nome !== "simulador") return { emissor: null, motivo: "treino_so_simulador" };
   if (nome === "simulador") {
     if (!ambientePermiteEmissorSimulado(env)) return { emissor: null, motivo: "simulador_em_producao" };
     return { emissor: new EmissorFiscalSimulado(db, { env }), motivo: "ok" };

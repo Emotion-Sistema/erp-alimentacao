@@ -58,13 +58,14 @@ jobs:
         run: pnpm build
 
   tela:
-    name: Testes de tela (parte ${{ matrix.parte }} de 2)
+    name: Testes de tela (${{ matrix.parte }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        parte: [1, 2]
+        # 1 e 2: as telas, divididas em duas metades. treino: os roteiros do treino feitos na tela e a faixa (E24, 0050).
+        parte: ["1", "2", "treino"]
     services:
       postgres:
         image: postgres:16
@@ -135,7 +136,11 @@ jobs:
           path: ~/pacotes-apt
           key: apt-navegador-${{ steps.so.outputs.imagem }}-${{ steps.pw.outputs.versao }}
       - name: Testes de tela (cada cargo pela tela)
+        if: matrix.parte != 'treino'
         run: pnpm teste:tela --shard=${{ matrix.parte }}/2
+      - name: Roteiros do treino feitos na tela e a faixa do treino (E24, decisão 0050)
+        if: matrix.parte == 'treino'
+        run: pnpm teste:treino
       # Falha de tela: guarda o retrato da página e o resumo de cada teste que falhou (7 dias), para achar a
       # causa de uma falha que não se repete na sessão (só dados fictícios do banco de teste).
       - name: Retratos das falhas de tela
@@ -168,10 +173,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Scripts do servidor sem erro
         run: |
-          shellcheck -S warning infra/homologacao/*.sh infra/homologacao/erp
+          shellcheck -S warning infra/homologacao/*.sh infra/homologacao/treino/*.sh infra/homologacao/erp
           bash infra/homologacao/confere-colar.sh
       - name: Imagem, migrações com papéis separados, HTTPS, login pelo proxy
         run: bash infra/homologacao/ensaio-local.sh
+      # A mesma imagem do ensaio acima (o "commit" de mentira dele): o erp treino zerar de verdade (E24, decisão 0050).
+      - name: Ambiente de treino (banco próprio, faixa, trava do banco)
+        run: ERP_VERSAO_ENSAIO="$(printf '%040d' 0 | tr 0 e)" bash infra/homologacao/treino/ensaio-treino.sh
 
   # Backup e recuperação (E22, decisão 0049). Sempre: os scripts sem erro. Só quando o PR mexe no backup, nas
   # migrações ou na imagem/compose da homologação: o ensaio de restauração em versão curta (servidor original, backup,

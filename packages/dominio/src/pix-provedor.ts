@@ -49,12 +49,14 @@ export type Ambiente = Partial<Record<"NODE_ENV" | "ERP_AMBIENTE" | "ERP_PIX_PRO
 /**
  * O simulador só liga onde isso foi DECLARADO: nos testes automáticos (NODE_ENV=test, que o vitest põe) ou com
  * ERP_AMBIENTE=desenvolvimento (o `pnpm dev`) ou ERP_AMBIENTE=homologacao. Qualquer outro servidor (inclusive um sem
- * NODE_ENV nenhum) é tratado como PRODUÇÃO: o padrão é o lado seguro. ERP_AMBIENTE=producao recusa sempre.
+ * NODE_ENV nenhum) é tratado como PRODUÇÃO. No ambiente de treino (ERP_AMBIENTE=treino, E24) o simulador liga e nenhum
+ * outro provedor é aceito (provedorPixDoAmbiente): o padrão é o lado seguro. ERP_AMBIENTE=producao recusa sempre.
  * A trava verificável de que a produção não declara homologação nem simulador: infra/conferir-sem-simulador.sh.
  */
 export function ambientePermiteSimulador(env: Ambiente = process.env as Ambiente): boolean {
   if (env.ERP_AMBIENTE === "producao") return false;
-  if (env.ERP_AMBIENTE === "homologacao" || env.ERP_AMBIENTE === "desenvolvimento") return true;
+  // Treino (E24, decisão 0050): o simulador é o ÚNICO provedor que liga (provedorPixDoAmbiente recusa os outros).
+  if (env.ERP_AMBIENTE === "homologacao" || env.ERP_AMBIENTE === "desenvolvimento" || env.ERP_AMBIENTE === "treino") return true;
   return env.NODE_ENV === "test" && env.ERP_AMBIENTE === undefined;
 }
 
@@ -62,6 +64,8 @@ export function ambientePermiteSimulador(env: Ambiente = process.env as Ambiente
 export function provedorPedido(env: Ambiente = process.env as Ambiente): string | null {
   const v = env.ERP_PIX_PROVEDOR?.trim();
   if (v) return v;
+  // No treino (decisão 0050) o simulador já é o padrão: ninguém precisa lembrar de declarar.
+  if (env.ERP_AMBIENTE === "treino") return "simulador";
   return env.NODE_ENV === "test" && env.ERP_AMBIENTE === undefined ? "simulador" : null;
 }
 

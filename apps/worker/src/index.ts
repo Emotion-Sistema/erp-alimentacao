@@ -34,12 +34,16 @@ import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarPar
 import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
+import { conferirTreinoAoLigar } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
 
 // No servidor o esquema "fila" já vem criado pela implantação (dono: erp_worker; decisão
 // 0014) e o worker não tem permissão de criar esquemas. No desenvolvimento ele cria.
+// Ambiente de treino (E24, decisão 0050): com ERP_AMBIENTE=treino, só liga num banco de treino (nome e marca).
+await conferirTreinoAoLigar("worker", () => criarBanco(urlDoBanco(), 1));
+
 const boss = new PgBoss({ connectionString: urlDoBanco(), schema: "fila", createSchema: process.env.NODE_ENV !== "production" });
 boss.on("error", (e) => log("erro", e.message));
 
