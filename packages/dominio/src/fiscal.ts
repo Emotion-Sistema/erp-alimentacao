@@ -83,6 +83,10 @@ export const SEM_RESPOSTA_REPETE_MINUTOS = 60;
  * feita pelo menos tantos minutos DEPOIS dela (a tentativa perdida pode chegar atrasada ao emissor; hipótese da 0048).
  */
 export const CONSULTA_DEFINITIVA_MINUTOS = 30;
+/** A nota descartada conferida no portal continua sendo consultada pela referência dela durante tantas horas (hipótese). */
+export const DESCARTADA_CONSULTADA_HORAS = 24;
+/** ...no máximo a cada tantos minutos. */
+export const DESCARTADA_CONSULTA_A_CADA_MINUTOS = 10;
 /** O worker só procura pedidos de nota da outbox com até tantos dias (como a entrega à produção, que olha uma janela). */
 export const JANELA_DOS_PEDIDOS_DE_NOTA_DIAS = 30;
 /** Hora de autorização informada pelo emissor mais à frente do que isto do relógio do servidor: não vale (alerta). */
@@ -456,6 +460,21 @@ async function podeDescartar(trx: Banco, documentoId: number): Promise<boolean> 
   return !!x && (x.situacao === "pendente" || x.situacao === "rejeitada") && x.resolvida;
 }
 
+/**
+ * Minutos que faltam para poder descartar conferindo no portal (revisão Q3a): a última tentativa de emissão sem resposta
+ * (nenhuma, "sem resposta" ou "processando") e com menos de 30 minutos ainda pode chegar ao emissor. 0: pode.
+ */
+async function minutosParaConferir(trx: Banco, documentoId: number): Promise<number> {
+  const x = (
+    await sql<{ faltam: number | null }>`
+      SELECT ceil(extract(epoch FROM (e.em + make_interval(mins => ${CONSULTA_DEFINITIVA_MINUTOS})) - clock_timestamp()) / 60)::int AS faltam
+      FROM fiscal_envio e LEFT JOIN fiscal_resposta r ON r.envio_id = e.id
+      WHERE e.documento_id = ${documentoId} AND e.operacao = 'emitir' AND coalesce(r.resultado, 'sem_resposta') IN ('sem_resposta', 'processando')
+        AND e.id = (SELECT max(id) FROM fiscal_envio WHERE documento_id = ${documentoId} AND operacao = 'emitir')`.execute(trx)
+  ).rows[0];
+  return Math.max(0, x?.faltam ?? 0);
+}
+
 /** Descarta uma nota nunca autorizada. Numeração do sistema: o número fica a inutilizar (a definir com o contador). */
 async function descartar(trx: Banco, doc: Pick<UltimoDocumento, "id" | "numeracao" | "numero">, motivo: string, por: number | null): Promise<void> {
   await evento(trx, doc.id, "descartada", { origem: por === null ? "sistema" : "pessoa", por, motivo });
@@ -662,9 +681,16 @@ async function registrarEmissao(db: Banco, documentoId: number, envioId: string,
           // Resposta duplicada: a nota já foi tratada (autorizada uma vez só; o banco também garante).
           await resposta(trx, envioId, "repetida", `A nota já estava ${agora}.`, ch.ms);
           c.repetidas++;
-          // Descartada aqui (conferida no portal) e autorizada lá: avisa, para cancelar no portal.
-          if (agora === "descartada")
-            await alertaDaNota(trx, documentoId, "fiscal.conta_mudou", (r) => `${r}: o emissor autorizou uma nota que foi descartada aqui. Cancele a nota no portal do emissor.`);
+          // Descartada aqui (conferida no portal) e autorizada lá: alerta próprio, uma vez por nota.
+          if (agora === "descartada" && !(await sql`SELECT 1 FROM aviso WHERE tipo = 'fiscal.descartada_autorizada' AND dados ->> 'documentoId' = ${String(documentoId)} LIMIT 1`.execute(trx)).rows.length) {
+            const ref = (await sql<{ referencia: string }>`SELECT referencia FROM fiscal_documento WHERE id = ${documentoId}`.execute(trx)).rows[0]!.referencia;
+            await alertaDaNota(
+              trx,
+              documentoId,
+              "fiscal.descartada_autorizada",
+              (r) => `${r}: a nota descartada ${ref} (número ${v.numero}, série ${v.serie}) foi autorizada pelo emissor. Cancele uma das duas notas do pedido (no portal do emissor ou aqui).`,
+            );
+          }
           return;
         }
         // A nota existe no emissor: a autorização é gravada como ele devolveu. Numeração do sistema com outro número ou
@@ -867,18 +893,24 @@ export async function consultarNotasEmAberto(db: Banco, emissor: EmissorFiscal, 
   const perdido = opcoes.perdidoSegundos ?? ENVIO_PERDIDO_SEGUNDOS;
   const provedor = nomeDoEmissor(emissor);
   const pular: number[] = [];
-  // Enviando ou em contingência; e a pendente ou rejeitada JÁ ENVIADA cuja conta mudou (estorno ou novo Pago): essa não
-  // é emitida de novo, só consultada até a resposta definitiva (revisão S5c).
+  // Enviando ou em contingência; a pendente ou rejeitada JÁ ENVIADA cuja conta mudou (estorno ou novo Pago): essa não
+  // é emitida de novo, só consultada até a resposta definitiva (revisão S5c); e a DESCARTADA conferida no portal, por
+  // 24 horas, a cada 10 minutos, até o emissor dizer que a autorizou (alerta fiscal.descartada_autorizada; revisão Q3b).
   const precisa = (trx: Banco, docId: number | null) => sql<{ id: number; pedido_id: number; referencia: string; situacao: SituacaoDaNota }>`
     SELECT d.id, d.pedido_id, d.referencia, s.situacao FROM fiscal_documento d JOIN fiscal_documento_situacao s ON s.documento_id = d.id
     CROSS JOIN LATERAL (SELECT e.em, r.em AS respondido_em FROM fiscal_envio e LEFT JOIN fiscal_resposta r ON r.envio_id = e.id
                         WHERE e.documento_id = d.id ORDER BY e.id DESC LIMIT 1) u
-    WHERE (s.situacao IN ('enviando', 'contingencia')
-           OR (s.situacao IN ('pendente', 'rejeitada')
-               AND (SELECT x.id FROM pedido_conta_evento x WHERE x.pedido_id = d.pedido_id ORDER BY x.id DESC LIMIT 1) IS DISTINCT FROM d.quitada_id
-               AND EXISTS (SELECT 1 FROM fiscal_envio t WHERE t.documento_id = d.id AND t.operacao = 'emitir')))
-      AND ((u.respondido_em IS NULL AND u.em <= clock_timestamp() - make_interval(secs => ${perdido}))
-           OR u.respondido_em <= clock_timestamp() - make_interval(secs => ${espera}))
+    JOIN fiscal_documento_evento ult ON ult.id = s.evento_id
+    WHERE (((s.situacao IN ('enviando', 'contingencia')
+             OR (s.situacao IN ('pendente', 'rejeitada')
+                 AND (SELECT x.id FROM pedido_conta_evento x WHERE x.pedido_id = d.pedido_id ORDER BY x.id DESC LIMIT 1) IS DISTINCT FROM d.quitada_id
+                 AND EXISTS (SELECT 1 FROM fiscal_envio t WHERE t.documento_id = d.id AND t.operacao = 'emitir')))
+            AND ((u.respondido_em IS NULL AND u.em <= clock_timestamp() - make_interval(secs => ${perdido}))
+                 OR u.respondido_em <= clock_timestamp() - make_interval(secs => ${espera})))
+        OR (s.situacao = 'descartada' AND ult.conferido_no_portal
+            AND ult.em > clock_timestamp() - make_interval(hours => ${DESCARTADA_CONSULTADA_HORAS})
+            AND NOT EXISTS (SELECT 1 FROM aviso a WHERE a.tipo = 'fiscal.descartada_autorizada' AND a.dados ->> 'documentoId' = d.id::text)
+            AND coalesce(u.respondido_em, u.em) <= clock_timestamp() - make_interval(mins => ${DESCARTADA_CONSULTA_A_CADA_MINUTOS})))
       AND ${docId === null ? sql`NOT (d.id = ANY(${pular}::int[]))` : sql`d.id = ${docId}`}
     ORDER BY d.id LIMIT 1`.execute(trx);
   for (let i = 0; i < limite; i++) {
@@ -911,20 +943,25 @@ export async function consultarNotasEmAberto(db: Banco, emissor: EmissorFiscal, 
 }
 
 /**
- * Worker: nota pendente ou enviando cuja PRIMEIRA tentativa de emissão foi há mais de 10 minutos (ou com 3 tentativas ou
- * mais) e ainda sem resposta definitiva: alerta "sem resposta do emissor" para quem cuida do fiscal, repetido a cada hora
- * enquanto durar (o ciclo "não conheço / vai de novo" não zera a conta: ela vem do primeiro envio). Hipótese da 0048.
+ * Worker: nota pendente ou enviando com tentativas de emissão SEM resposta definitiva (as rejeitadas pelo emissor não
+ * contam) cuja primeira foi há mais de 10 minutos, ou com 3 ou mais delas: alerta "sem resposta do emissor" para quem
+ * cuida do fiscal, repetido a cada hora enquanto durar (o ciclo "não conheço / vai de novo" não zera a conta: ela vem da
+ * primeira tentativa). As notas já avisadas na última hora saem da busca: com mais notas presas que o lote, todas acabam
+ * avisadas nas voltas seguintes. Hipótese da 0048.
  */
-export async function alertarNotasSemResposta(db: Banco): Promise<number> {
+export async function alertarNotasSemResposta(db: Banco, opcoes: { limite?: number } = {}): Promise<number> {
   const docs = (
     await sql<{ id: number; tentativas: number; minutos: number }>`
       SELECT d.id, count(e.id)::int AS tentativas, floor(extract(epoch FROM clock_timestamp() - min(e.em)) / 60)::int AS minutos
       FROM fiscal_documento d JOIN fiscal_documento_situacao s ON s.documento_id = d.id
       JOIN fiscal_envio e ON e.documento_id = d.id AND e.operacao = 'emitir'
-      WHERE s.situacao IN ('pendente', 'enviando')
+      LEFT JOIN fiscal_resposta r ON r.envio_id = e.id
+      WHERE s.situacao IN ('pendente', 'enviando') AND coalesce(r.resultado, '') <> 'rejeitada'
+        AND NOT EXISTS (SELECT 1 FROM aviso a WHERE a.tipo = 'fiscal.sem_resposta' AND a.dados ->> 'documentoId' = d.id::text
+                          AND a.criado_em > now() - make_interval(mins => ${SEM_RESPOSTA_REPETE_MINUTOS}))
       GROUP BY d.id
       HAVING min(e.em) <= clock_timestamp() - make_interval(mins => ${SEM_RESPOSTA_ALERTA_MINUTOS}) OR count(e.id) >= ${SEM_RESPOSTA_ALERTA_TENTATIVAS}
-      ORDER BY d.id LIMIT ${LOTE}`.execute(db)
+      ORDER BY d.id LIMIT ${Math.min(opcoes.limite ?? LOTE, LOTE)}`.execute(db)
   ).rows;
   let n = 0;
   for (const x of docs)
@@ -938,7 +975,7 @@ export async function alertarNotasSemResposta(db: Banco): Promise<number> {
         x.id,
         "fiscal.sem_resposta",
         (r) =>
-          `${r}: sem resposta definitiva do emissor há ${x.minutos} minutos (${x.tentativas} ${x.tentativas === 1 ? "tentativa" : "tentativas"}). O sistema continua tentando. Se demorar, confira no portal do emissor; os sócios podem descartar a nota depois de conferir lá.`,
+          `${r}: sem resposta definitiva do emissor há ${x.minutos} minutos (${x.tentativas} ${x.tentativas === 1 ? "tentativa" : "tentativas"} sem resposta). O sistema continua tentando. Se demorar, confira no portal do emissor; os sócios podem descartar a nota depois de conferir lá.`,
       );
       n++;
     });
@@ -1162,7 +1199,8 @@ async function lerDetalhe(db: Banco, quem: Ator & { unidadeId: number }, documen
     podeReenviar: opera && x.situacao === "rejeitada" && !contaMudou,
     podeCancelar: opera && (x.situacao === "autorizada" || x.situacao === "cancelamento_recusado") && ate !== null && new Date(x.agora) <= ate,
     podeDescartar: opera && descartavel,
-    podeDescartarConferido: pode(quem.cargoAtivo, "fiscal.configurar") && !descartavel && (x.situacao === "pendente" || x.situacao === "enviando" || x.situacao === "rejeitada"),
+    podeDescartarConferido:
+      pode(quem.cargoAtivo, "fiscal.configurar") && !descartavel && (x.situacao === "pendente" || x.situacao === "enviando" || x.situacao === "rejeitada") && (await minutosParaConferir(db, documentoId)) === 0,
     podeEmitirDeNovo: opera && !viva && x.sequencia === x.ultima_sequencia && conta?.tipo === "quitada" && conta.total > 0 && config.emissaoLigada,
     avisoDaConta: viva && contaMudou ? "A conta deste pedido mudou depois desta nota (estorno ou novo Pago): ela não vale para a conta de agora." : null,
     simulacao: emissor?.simulacao ?? false,
@@ -1247,7 +1285,10 @@ export async function descartarNota(db: Banco, ator: Ator | null, dados: unknown
  * definitiva (pendente, enviando ou rejeitada com tentativa sem resposta). Só sócios e administrador (`fiscal.configurar`:
  * quem configura o fiscal). Exige motivo e a marcação de que o portal foi consultado e a nota não está autorizada lá; fica
  * no histórico com autor e horário. O sistema não substitui os portais oficiais (RC-06): a palavra é de quem conferiu.
- * Se o emissor autorizar depois, o sistema avisa para cancelar no portal.
+ * Recusado enquanto a última tentativa de emissão está sem resposta e tem menos de 30 minutos (ela ainda pode chegar ao
+ * emissor; a mensagem diz quanto falta). Depois do descarte, o worker continua consultando o emissor pela referência da
+ * nota durante 24 horas, a cada 10 minutos; se ele responder "autorizada", alerta fiscal.descartada_autorizada para quem
+ * cuida do fiscal cancelar uma das duas notas.
  */
 export async function descartarConferidoNoPortal(db: Banco, ator: Ator | null, dados: unknown, emissor: EmissorFiscal | null): Promise<DetalheDaNota> {
   const quem = await daUnidade(db, ator, "fiscal.configurar", "fiscal_documento");
@@ -1266,6 +1307,9 @@ export async function descartarConferidoNoPortal(db: Banco, ator: Ator | null, d
     const agora = await situacaoAtual(trx, d.id);
     if (agora === "descartada") return; // toque duplo
     if (agora !== "pendente" && agora !== "enviando" && agora !== "rejeitada") throw new ErroDeRegra("conflito", "Só uma nota que nunca foi autorizada pode ser descartada. Nota autorizada se cancela.");
+    const faltam = await minutosParaConferir(trx, d.id);
+    if (faltam > 0)
+      throw new ErroDeRegra("conflito", `A última tentativa de envio ainda pode chegar ao emissor: espere mais ${faltam} ${faltam === 1 ? "minuto" : "minutos"} e confira no portal de novo antes de descartar.`);
     await evento(trx, d.id, "descartada", { origem: "pessoa", por: quem.usuarioId, motivo: `Conferido no portal do emissor: ${d.motivo}`, conferidoNoPortal: true });
     await auditar(trx, { usuarioId: quem.usuarioId, acao: "fiscal.configurar", resultado: "permitido", alvoTipo: "fiscal_documento", alvoId: d.id, detalhes: { operacao: "descartar_conferido_no_portal", motivo: d.motivo, situacaoAntes: agora }, ip: quem.ip });
     await conciliar(trx, doc.pedido_id);

@@ -156,6 +156,7 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "fiscal.conta_mudou": { icone: "recibo", titulo: "Conta paga de novo com outro valor", comoSai: "mao", destinos: [NOTAS] },
   "fiscal.sem_resposta": { icone: "relogio", titulo: "Emissor fiscal sem resposta", comoSai: "mao", destinos: [NOTAS] },
   "fiscal.falhou": { icone: "recibo", titulo: "Nota fiscal não criada", comoSai: "mao", destinos: [NOTAS] },
+  "fiscal.descartada_autorizada": { icone: "recibo", titulo: "Nota descartada foi autorizada", comoSai: "mao", destinos: [NOTAS] },
   "fiscal.descartada": { icone: "recibo", titulo: "Número de nota a inutilizar", comoSai: "mao", destinos: [NOTAS] },
   "fiscal.numero_diferente": { icone: "recibo", titulo: "Número da nota diferente", comoSai: "mao", destinos: [NOTAS] },
   "empresas.orcamento": { icone: "recibo", titulo: "Pedido de orçamento pelo site", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/empresas", exige: ["empresas.ver"] }] },

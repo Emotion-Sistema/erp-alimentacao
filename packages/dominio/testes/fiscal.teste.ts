@@ -151,6 +151,17 @@ async function envioHa(documentoId: number, minutos: number) {
     await sql`ALTER TABLE fiscal_envio ENABLE TRIGGER fiscal_envio_imutavel`.execute(trx);
   });
 }
+/** Volta a hora das respostas da nota (para a consulta da descartada, que espera 10 minutos entre uma e outra). */
+async function respostasHa(documentoId: number, minutos: number) {
+  await db.transaction().execute(async (trx) => {
+    await sql`ALTER TABLE fiscal_resposta DISABLE TRIGGER fiscal_resposta_imutavel`.execute(trx);
+    await sql`ALTER TABLE fiscal_envio DISABLE TRIGGER fiscal_envio_imutavel`.execute(trx);
+    await sql`UPDATE fiscal_resposta r SET em = r.em - make_interval(mins => ${minutos}) FROM fiscal_envio e WHERE e.id = r.envio_id AND e.documento_id = ${documentoId}`.execute(trx);
+    await sql`UPDATE fiscal_envio SET em = em - make_interval(mins => ${minutos}) WHERE documento_id = ${documentoId} AND operacao = 'consultar'`.execute(trx);
+    await sql`ALTER TABLE fiscal_resposta ENABLE TRIGGER fiscal_resposta_imutavel`.execute(trx);
+    await sql`ALTER TABLE fiscal_envio ENABLE TRIGGER fiscal_envio_imutavel`.execute(trx);
+  });
+}
 const docIdDa = async (pedidoId: number, sequencia: number) => (await documentos(pedidoId))[sequencia - 1]!.id;
 const eventosDoPedido = async (pedidoId: number) =>
   (await sql<{ id: string }>`SELECT id::text AS id FROM outbox_evento WHERE tipo = 'fiscal.emissao_pedida' AND dados ->> 'pedidoId' = ${String(pedidoId)}`.execute(db)).rows;
@@ -412,7 +423,7 @@ describe("timeout, demora, resposta duplicada e contingência", () => {
     expect(await alertarNotasSemResposta(db)).toBe(0); // na mesma hora, não repete
     const a = await alertas("fiscal.sem_resposta", p.pedidoId);
     expect(a).toHaveLength(1);
-    expect(a[0]!.texto).toMatch(/há 1[01] minutos \(2 tentativas\)/);
+    expect(a[0]!.texto).toMatch(/há 1[01] minutos \(2 tentativas sem resposta\)/);
     // Uma hora depois, ainda sem resposta: repete.
     await db.transaction().execute(async (trx) => {
       await sql`ALTER TABLE aviso DISABLE TRIGGER aviso_so_insercao`.execute(trx);
@@ -909,7 +920,9 @@ describe("revisão: pagamentos, cancelamento cedo, prazo, número e segredos", (
     // O cabeçalho sai até o fim da linha (melhor tirar a mais do que deixar um segredo).
     expect(semSegredos("Authorization: Basic dXNlcjpzZW5oYQ==\nx-api-key: 123abc")).toBe("Authorization: [removido]\nx-api-key: [removido]");
     expect(semSegredos("Nota rejeitada: falta o NCM")).toBe("Nota rejeitada: falta o NCM");
-    // Limpa: a primeira tentativa do "vazador" ficou sem resposta, então só o descarte conferido no portal (sócio).
+    // Limpa: a primeira tentativa do "vazador" ficou sem resposta, então só o descarte conferido no portal (sócio), depois
+    // da janela de 30 minutos.
+    await envioHa(await docId(p.pedidoId), 31);
     await descartarConferidoNoPortal(db, socio, { id: await docId(p.pedidoId), motivo: "Teste do filtro", portalConsultado: true }, emissor);
   });
 });
@@ -1101,6 +1114,14 @@ describe("revisão 2: nota já enviada não se descarta (S5) e os ajustes", () =
     await emissor.programar("sem_resposta_nao_recebida", { referencia: p.referencia });
     await enviarNotasPendentes(db, emissor, RAPIDO);
     expect(await situacao(p.pedidoId)).toBe("enviando");
+    const conteudo = (await sql<{ conteudo: NotaParaEmitir }>`SELECT conteudo FROM fiscal_envio WHERE documento_id = ${id} AND operacao = 'emitir'`.execute(db)).rows[0]!.conteudo;
+    // Q3a: o envio ainda pode chegar ao emissor (menos de 30 minutos e sem resposta): recusado, dizendo quanto falta.
+    expect((await verNota(db, socio, { id }, emissor)).podeDescartarConferido).toBe(false);
+    expect((await erroDe(descartarConferidoNoPortal(db, socio, { id, motivo: "Não está no portal", portalConsultado: true }, emissor))).message).toMatch(/espere mais 30 minutos/);
+    await envioHa(id, 20);
+    expect((await erroDe(descartarConferidoNoPortal(db, socio, { id, motivo: "Não está no portal", portalConsultado: true }, emissor))).message).toMatch(/espere mais 10 minutos/);
+    await envioHa(id, 11);
+    expect((await verNota(db, socio, { id }, emissor)).podeDescartarConferido).toBe(true);
     expect((await erroDe(descartarConferidoNoPortal(db, gerente, { id, motivo: "Não está no portal", portalConsultado: true }, emissor))).codigo).toBe("sem_permissao");
     expect((await erroDe(descartarConferidoNoPortal(db, socio, { id, motivo: "Não está no portal" }, emissor))).codigo).toBe("dados_invalidos");
     expect((await erroDe(descartarConferidoNoPortal(db, socio, { id, motivo: "Não está no portal", portalConsultado: false }, emissor))).codigo).toBe("dados_invalidos");
@@ -1113,6 +1134,79 @@ describe("revisão 2: nota já enviada não se descarta (S5) e os ajustes", () =
     await emitirNotaDeNovo(db, gerente, { id }, emissor);
     await enviarNotasPendentes(db, emissor, RAPIDO);
     expect((await documentos(p.pedidoId)).map((x) => x.situacao)).toEqual(["descartada", "autorizada"]);
+    // Q3b: a tentativa antiga chega atrasada e o emissor autoriza a nota descartada. A consulta da descartada (24 horas, a
+    // cada 10 minutos) acha e alerta, uma vez, para cancelar uma das duas.
+    await emissor.emitir(conteudo);
+    await consultarNotasEmAberto(db, emissor, RAPIDO);
+    expect(await alertas("fiscal.descartada_autorizada", p.pedidoId)).toHaveLength(0); // consultada há menos de 10 minutos
+    await respostasHa(id, 11);
+    await consultarNotasEmAberto(db, emissor, RAPIDO);
+    const a = await alertas("fiscal.descartada_autorizada", p.pedidoId);
+    expect(a).toHaveLength(1);
+    expect(a[0]!.texto).toMatch(new RegExp(`a nota descartada ${p.referencia} .*foi autorizada pelo emissor\\. Cancele uma das duas`));
+    expect([...a[0]!.para_cargos].sort()).toEqual([...CARGOS_DO_FISCAL].sort());
+    expect(await situacao(p.pedidoId)).toBe("autorizada"); // a de agora (sequência 2) não muda sozinha
+    // Achou: não consulta mais (nem alerta de novo).
+    const consultas = (await emissor.contar(p.referencia)).consultar;
+    await respostasHa(id, 11);
+    await consultarNotasEmAberto(db, emissor, RAPIDO);
+    expect((await emissor.contar(p.referencia)).consultar).toBe(consultas);
+    expect(await alertas("fiscal.descartada_autorizada", p.pedidoId)).toHaveLength(1);
+  });
+
+  it("a descartada conferida no portal é consultada por 24 horas, e depois não", async () => {
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    const id = await docId(p.pedidoId);
+    await emissor.programar("sem_resposta_nao_recebida", { referencia: p.referencia });
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    await envioHa(id, 31);
+    await descartarConferidoNoPortal(db, socio, { id, motivo: "Não está no portal", portalConsultado: true }, emissor);
+    await respostasHa(id, 11);
+    const antes = (await emissor.contar(p.referencia)).consultar;
+    await consultarNotasEmAberto(db, emissor, RAPIDO);
+    expect((await emissor.contar(p.referencia)).consultar).toBe(antes + 1);
+    // 25 horas depois do descarte: não consulta mais.
+    await db.transaction().execute(async (trx) => {
+      await sql`ALTER TABLE fiscal_documento_evento DISABLE TRIGGER fiscal_documento_evento_imutavel`.execute(trx);
+      await sql`UPDATE fiscal_documento_evento SET em = em - interval '25 hours' WHERE documento_id = ${id} AND situacao = 'descartada'`.execute(trx);
+      await sql`ALTER TABLE fiscal_documento_evento ENABLE TRIGGER fiscal_documento_evento_imutavel`.execute(trx);
+    });
+    await respostasHa(id, 11);
+    await consultarNotasEmAberto(db, emissor, RAPIDO);
+    expect((await emissor.contar(p.referencia)).consultar).toBe(antes + 1);
+  });
+
+  it("alerta 'sem resposta': as tentativas rejeitadas não contam; com o lote cheio, as já avisadas saem da busca e todas acabam avisadas", async () => {
+    // Duas tentativas rejeitadas pelo emissor e uma perdida agora: uma só sem resposta, recente: sem alerta.
+    const r = await pagoCom();
+    await tratarPedidosDeNota(db);
+    const idR = await docId(r.pedidoId);
+    for (let i = 0; i < 2; i++) {
+      await emissor.programar("rejeitar", { referencia: r.referencia });
+      await enviarNotasPendentes(db, emissor, RAPIDO);
+      await reenviarNota(db, gerente, { id: idR }, emissor);
+    }
+    await emissor.programar("sem_resposta_nao_recebida", { referencia: r.referencia });
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fiscal_envio WHERE documento_id = ${idR} AND operacao = 'emitir'`.execute(db)).rows[0]!.n).toBe(3);
+    await alertarNotasSemResposta(db);
+    expect(await alertas("fiscal.sem_resposta", r.pedidoId)).toHaveLength(0);
+    // Duas notas presas (3 tentativas sem resposta cada) e um lote de 1: as voltas seguintes avisam as duas.
+    const presas = [await pagoCom(), await pagoCom()];
+    await tratarPedidosDeNota(db);
+    for (let i = 0; i < 3; i++) {
+      for (const q of presas) await emissor.programar("sem_resposta_nao_recebida", { referencia: q.referencia });
+      await enviarNotasPendentes(db, emissor, RAPIDO);
+      await consultarNotasEmAberto(db, emissor, RAPIDO);
+    }
+    for (let volta = 0; volta < 10 && (await alertarNotasSemResposta(db, { limite: 1 })) > 0; volta++);
+    for (const q of presas) expect(await alertas("fiscal.sem_resposta", q.pedidoId)).toHaveLength(1);
+    // Limpa: todas saem pelo caminho normal (a consulta devolve "rejeitada" para a primeira: reenvia).
+    await consultarNotasEmAberto(db, emissor, RAPIDO);
+    await reenviarNota(db, gerente, { id: idR }, emissor);
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    for (const q of [r, ...presas]) expect(await situacao(q.pedidoId)).toBe("autorizada");
   });
 
   it("o sistema não repete um número que o emissor já usou (o maior entre o dado e o devolvido)", async () => {

@@ -100,8 +100,11 @@ decisão 0043).
   tentativa sem resposta): **só sócios e administrador**, com a ação que já existe `fiscal.configurar` (quem configura o
   fiscal; nenhuma ação nova na matriz). Exige motivo e a marcação de que o portal foi consultado e a nota não está
   autorizada lá; fica no histórico com autor e horário (`conferido_no_portal`). O RC-06 diz que **o sistema não substitui
-  os portais oficiais**: a palavra é de quem conferiu. Se o emissor autorizar depois, o sistema avisa para cancelar no
-  portal.
+  os portais oficiais**: a palavra é de quem conferiu. Recusado enquanto a última tentativa de emissão está sem resposta
+  e tem menos de 30 minutos (a mensagem diz quanto falta esperar; revisão Q3a). Depois do descarte, o worker **continua
+  consultando o emissor pela referência da nota durante 24 horas, a cada 10 minutos** (hipótese 16); se ele responder
+  "autorizada", alerta `fiscal.descartada_autorizada` para quem cuida do fiscal: "a nota descartada foi autorizada pelo
+  emissor; cancele uma das duas" (revisão Q3b).
 - **A próxima nota nasce do Pago de agora**, com a venda de agora, sozinha: quando a última nota está cancelada ou
   descartada e a conta foi paga por um Pago que ainda não tem nota (o worker cria ao tratar o Pago, ao descartar ou ao
   receber o cancelamento). Exemplo: nota de R$ 20,00 autorizada, estorno, mais um item, Pago de R$ 25,00 → alerta para
@@ -209,8 +212,11 @@ motivo da rejeição"). Os alertas vão para quem tem `fiscal.operar`.
     sozinho.
 14. **Uma tentativa de emissão perdida não chega mais ao emissor depois de 30 minutos**: só então um "não conheço" (ou
     "rejeitada") da consulta a dá por resolvida. O emissor escolhido pode dizer outro tempo (parte 2).
-15. **Alerta "sem resposta do emissor"**: depois de 10 minutos desde o primeiro envio ou de 3 tentativas, repetido a cada
-    hora. O descarte conferido no portal é dos sócios e do administrador (`fiscal.configurar`).
+15. **Alerta "sem resposta do emissor"**: depois de 10 minutos desde a primeira tentativa sem resposta definitiva ou de 3
+    tentativas sem resposta definitiva (as rejeitadas pelo emissor não contam), repetido a cada hora; as já avisadas na
+    última hora saem da busca. O descarte conferido no portal é dos sócios e do administrador (`fiscal.configurar`).
+16. **A nota descartada conferida no portal é consultada por 24 horas** (a cada 10 minutos) pela referência; autorizada
+    no emissor nesse tempo, alerta `fiscal.descartada_autorizada`. Depois disso, só o portal mostra.
 
 ### Para as próximas etapas
 - **Delivery online (E27):** o Pago do provedor de pagamento online precisa gravar o evento "quitada" na conta
@@ -256,6 +262,10 @@ motivo da rejeição"). Os alertas vão para quem tem `fiscal.operar`.
   dentro do prazo, fora do prazo, sem prazo, recusado e sem resposta; numeração do sistema com quatro workers (101 a
   112, sem buraco nem repetição) e o último número travado; nada se apaga e mudança que não existe é recusada;
   permissões; simulador recusado em produção.
+- Ajustes da aprovação (09/12/2026), em `fiscal.teste.ts`: Q3a (descarte conferido recusado com o envio sem resposta há
+  menos de 30 minutos, com o tempo que falta), Q3b (a descartada conferida é autorizada depois: alerta
+  `fiscal.descartada_autorizada` uma vez; consulta só por 24 horas) e o alerta "sem resposta" sem contar as rejeitadas e
+  sem deixar notas de fora com o lote cheio.
 - Terceira revisão (09/12/2026), em `fiscal.teste.ts`: S5b (envio perdido, "não conheço", reenvio rejeitado: não se
   descarta; a tentativa perdida chega e é cancelada antes da nota 2), S5c (conta estornada: não emite de novo, só
   consulta; "não conheço" 30 minutos depois descarta; autorizada, alerta de conta estornada), o alerta sem resposta pelo
