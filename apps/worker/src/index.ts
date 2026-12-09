@@ -25,12 +25,15 @@
  * Núcleo fiscal (E20 parte 1, decisão 0048): a cada 5 s, num temporizador próprio, cria as notas pedidas pelo Pago
  * (evento `fiscal.emissao_pedida` da outbox, uma vez só), envia as pendentes ao emissor, consulta as sem resposta e as em
  * contingência e pede os cancelamentos. Sem emissor ligado, só cria as notas (ficam pendentes).
+ * Batimento (E22, decisão 0049, migração 0066): a cada 15 s, DENTRO do laço da entrega à produção, grava que o laço está
+ * girando. A saúde (/api/saude) e o vigia do servidor avisam os sócios se a batida ficar velha (worker parado ou travado).
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
 import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarPotes, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa, enviarResumosDoDia, atualizarVitrine, lancarFechamentosConferidos, avisarContasDosFuncionarios } from "@erp/dominio";
 import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
+import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -141,7 +144,23 @@ const ENTREGA_A_CADA_MS = 1000;
 // O mesmo erro (ex.: banco fora) vai ao log no máximo uma vez por minuto.
 let ultimoErro = { texto: "", em: 0 };
 let volta = 0;
+const iniciadoEm = new Date();
+let ultimaBatida = 0;
+let erroDaBatida = { texto: "", em: 0 };
 async function voltaDaEntrega() {
+  // Batimento: no próprio laço, para que um laço travado pare de bater. Erro aqui não atrapalha a entrega.
+  if (Date.now() - ultimaBatida >= BATIDA_A_CADA_MS) {
+    try {
+      await baterCoracao(db, PROCESSO_WORKER, iniciadoEm, process.env.ERP_VERSAO);
+      ultimaBatida = Date.now();
+    } catch (erro) {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDaBatida.texto || Date.now() - erroDaBatida.em > 60_000) {
+        log("erro", "falha ao gravar o batimento", { erro: texto });
+        erroDaBatida = { texto, em: Date.now() };
+      }
+    }
+  }
   try {
     const e = await entregarOutbox(db);
     if (e.entregues + e.falhas > 0) log(e.falhas > 0 ? "erro" : "info", "outbox tratada", e);

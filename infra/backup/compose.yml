@@ -1,0 +1,41 @@
+# Backup contínuo do banco (E22, decisão 0049). Vai POR CIMA do compose do ambiente (homologação hoje, produção na E23):
+#   docker compose -f infra/homologacao/compose.yml -f infra/backup/compose.yml ...
+# O atualizar.sh e o comando erp do servidor já fazem isso sozinhos, mas SÓ quando existe o arquivo
+# /opt/erp/segredos/backup.env (criado pelo infra/backup/ligar.sh, com o "ok" do responsável). Sem ele, nada muda.
+#
+# Muda só o serviço "banco": a imagem passa a ter o pgBackRest (Dockerfile ao lado) e o PostgreSQL manda cada pedaço do
+# registro (WAL) para o destino assim que fecha, ou a cada minuto com movimento (archive_timeout). O destino, a chave de
+# criptografia e a retenção vêm do backup.env (variáveis PGBACKREST_*; exemplo fictício em backup.env.exemplo).
+services:
+  banco:
+    image: erp-banco:16
+    build:
+      # Relativo à pasta do primeiro compose (infra/homologacao ou infra/producao).
+      context: ../backup
+      dockerfile: Dockerfile
+    env_file:
+      - ${ERP_BACKUP_ENV:-/opt/erp/segredos/backup.env}
+    command:
+      - postgres
+      - -c
+      # "off" só no ensaio e na restauração antes de conferir: um banco restaurado não pode mandar WAL para o destino
+      # do banco original antes de alguém decidir que ele é o novo banco de verdade.
+      - archive_mode=${ERP_BACKUP_ARQUIVAR:-on}
+      - -c
+      - archive_command=pgbackrest archive-push %p
+      - -c
+      # Fecha e manda um pedaço do registro a cada 60 s se houve qualquer escrita: é a perda máxima esperada (RPO) se o
+      # servidor sumir de repente. Na prática o sistema sempre escreve (o worker grava a cada minuto mesmo com a loja
+      # parada), então são ~1440 envios por dia, de ~14 KB cada no destino (medido, decisão 0049). 300 s = 288 envios e
+      # até ~5 min de perda (H4).
+      - archive_timeout=${ERP_BACKUP_WAL_SEGUNDOS:-60}
+    # Ao parar, o PostgreSQL ainda manda o último pedaço do registro; o padrão do Docker (10 s) pode cortar isso.
+    stop_grace_period: 2m
+    volumes:
+      # Só usado se o destino for "posix" (disco); com S3 ou SFTP fica vazio.
+      - backup-local:/var/lib/pgbackrest
+      # Arquivos do destino, se ele pedir (chave do SFTP, certificado próprio). Só leitura; fora do Git.
+      - ${ERP_BACKUP_ARQUIVOS:-/opt/erp/segredos/backup}:/segredos-backup:ro
+
+volumes:
+  backup-local:

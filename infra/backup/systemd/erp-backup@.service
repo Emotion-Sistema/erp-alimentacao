@@ -1,0 +1,9 @@
+[Unit]
+Description=ERP: backup do banco (%i) para o destino externo (E22, decisão 0049)
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/erp/codigo/infra/backup/backup.sh %i
+TimeoutStartSec=6h

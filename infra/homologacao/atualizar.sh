@@ -19,6 +19,12 @@ log() { echo "[erp-atualizar] $*"; }
 
 exec 9>"$ESTADO/trava"
 flock -n 9 || { log "outra atualização em andamento"; exit 0; }
+# Restauração do banco em andamento ou esperando conferência (E22, decisão 0049, B1): não sobe banco (que podia nascer
+# vazio), não liga o worker antes da reconciliação, não troca versão. Só o "erp backup proteger" tira a trava.
+if [ -f "$ESTADO/restauracao-pendente" ]; then
+  log "restauração pendente ($(cat "$ESTADO/restauracao-pendente")): nada a fazer até 'erp backup proteger'"
+  exit 0
+fi
 
 # Senhas dos papéis do site (E25.2, migração 0052: leitura; E25.3, migração 0053: formulário Para
 # empresas): geradas aqui uma vez, se o servidor ainda não tem. Ficam só no arquivo de segredos do
@@ -32,9 +38,13 @@ for variavel in ERP_SENHA_SITE ERP_SENHA_SITE_ORCAMENTO; do
   fi
 done
 
+# Backup contínuo ligado (E22, decisão 0049): o banco vem com a peça infra/backup/compose.yml. Sem o arquivo, nada muda.
+BACKUP_ENV="$RAIZ/segredos/backup.env"
 compose() { # compose <versao> <args...>
   local v="$1"; shift
-  ERP_VERSAO="$v" docker compose -p erp --env-file "$SEGREDOS" -f "$CODIGO/infra/homologacao/compose.yml" "$@"
+  local arquivos=(-f "$CODIGO/infra/homologacao/compose.yml")
+  [ -f "$BACKUP_ENV" ] && arquivos+=(-f "$CODIGO/infra/backup/compose.yml")
+  ERP_VERSAO="$v" ERP_BACKUP_ENV="$BACKUP_ENV" docker compose -p erp --env-file "$SEGREDOS" "${arquivos[@]}" "$@"
 }
 
 # SSH só por chave (ssh-so-chave.sh); um problema nele não para a atualização.
@@ -98,6 +108,12 @@ if [ -n "${ERP_CA_EXTRA:-}" ]; then
 fi
 if ! docker build --quiet "${extra[@]}" -t "erp-app:$novo" -f "$CODIGO/infra/homologacao/Dockerfile" "$CODIGO" >/dev/null; then
   log "a montagem da imagem falhou (tentativa $((tentativas + 1)) de 3)"
+  [ -n "$atual" ] && git -C "$CODIGO" checkout --quiet --force --detach "$atual"
+  exit 1
+fi
+# Banco com o pgBackRest (só com o backup ligado). Em cache, leva segundos; muda só se o Dockerfile mudar.
+if [ -f "$BACKUP_ENV" ] && ! docker build --quiet "${extra[@]}" -t erp-banco:16 -f "$CODIGO/infra/backup/Dockerfile" "$CODIGO/infra/backup" >/dev/null; then
+  log "a montagem da imagem do banco falhou (tentativa $((tentativas + 1)) de 3)"
   [ -n "$atual" ] && git -C "$CODIGO" checkout --quiet --force --detach "$atual"
   exit 1
 fi

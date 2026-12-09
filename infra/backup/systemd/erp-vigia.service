@@ -1,0 +1,11 @@
+[Unit]
+Description=ERP: vigia da operação (backup, registro contínuo, disco, worker, outbox) com alerta na gestão
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/erp/codigo/infra/backup/vigia.sh
+# Código 1 = há problema (já alertado na gestão); só o 2 (banco fora, sem onde alertar) marca a unidade como falha.
+SuccessExitStatus=1
+TimeoutStartSec=5min

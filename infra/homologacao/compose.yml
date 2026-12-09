@@ -105,6 +105,8 @@ services:
     command: ["node_modules/.bin/tsx", "src/index.ts"]
     environment:
       NODE_ENV: production
+      # Vai junto no batimento (E22, migração 0066): mostra qual versão do worker está girando.
+      ERP_VERSAO: ${ERP_VERSAO}
       DATABASE_URL: postgres://erp_worker:${ERP_SENHA_WORKER}@banco:5432/erp
       # Conferência de segurança do Pix (decisão 0043) e envio das notas fiscais (decisão 0048) contra os
       # simuladores. As mesmas linhas que os ligam: nunca na produção (trava: infra/conferir-sem-simulador.sh).

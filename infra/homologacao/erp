@@ -4,9 +4,16 @@ set -euo pipefail
 RAIZ=/opt/erp
 CODIGO="$RAIZ/codigo"
 versao="$(cat "$RAIZ/estado/atual" 2>/dev/null || echo nenhuma)"
-compose() { ERP_VERSAO="$versao" docker compose -p erp --env-file "$RAIZ/segredos/erp.env" -f "$CODIGO/infra/homologacao/compose.yml" "$@"; }
+# Com o backup ligado (E22, decisão 0049: existe segredos/backup.env), o banco vem com a peça infra/backup/compose.yml.
+compose() {
+  local arquivos=(-f "$CODIGO/infra/homologacao/compose.yml")
+  [ -f "$RAIZ/segredos/backup.env" ] && arquivos+=(-f "$CODIGO/infra/backup/compose.yml")
+  ERP_VERSAO="$versao" docker compose -p erp --env-file "$RAIZ/segredos/erp.env" "${arquivos[@]}" "$@"
+}
 case "${1:-ajuda}" in
-  situacao) echo "Versão no ar: $versao"; compose ps; systemctl --no-pager status erp-atualizar.timer | head -5 ;;
+  situacao)
+    echo "Versão no ar: $versao"; compose ps; systemctl --no-pager status erp-atualizar.timer | head -5
+    if [ -f "$RAIZ/segredos/backup.env" ]; then echo "Vigia (última volta): $(cat "$RAIZ/estado/vigia" 2>/dev/null || echo 'ainda não rodou')"; else echo "Backup contínuo: DESLIGADO (infra/backup/LEIA-ME.md)"; fi ;;
   registros) journalctl -u erp-atualizar --no-pager -n "${2:-50}"; compose logs --tail 30 gestao worker ;;
   atualizar)
     [ "${2:-}" = "--de-novo" ] && rm -f "$RAIZ/estado/recusadas" "$RAIZ"/estado/tentativas-*
@@ -20,5 +27,25 @@ case "${1:-ajuda}" in
     bash "$CODIGO/infra/homologacao/ssh-so-chave.sh" || true
     sshd -T -C user=root,host=localhost,addr=127.0.0.1 2>/dev/null | grep -E '^(passwordauthentication|permitrootlogin) ' || true ;;
   primeiro-acesso) compose run --rm -it ferramentas pnpm -s primeiro-acesso </dev/tty ;;
-  *) echo "uso: erp situacao | registros [linhas] | atualizar [--de-novo] | ssh-senha ligar|desligar | primeiro-acesso" ;;
+  # Backup contínuo (E22, decisão 0049; manual: infra/backup/LEIA-ME.md).
+  backup)
+    shift
+    case "${1:-situacao}" in
+      situacao) bash "$CODIGO/infra/backup/backup.sh" situacao ;;
+      agora) bash "$CODIGO/infra/backup/backup.sh" "${2:-diferencial}" ;;
+      verificar) bash "$CODIGO/infra/backup/backup.sh" verificar ;;
+      proteger) bash "$CODIGO/infra/backup/backup.sh" proteger ;;
+      restaurar) shift; bash "$CODIGO/infra/backup/restaurar.sh" "$@" ;;
+      ligar) bash "$CODIGO/infra/backup/ligar.sh" "${2:-homologacao}" ;;
+      kit)
+        echo "KIT DE RECUPERAÇÃO: guarde TUDO abaixo no gerenciador de senhas dos sócios e numa folha impressa em"
+        echo "envelope lacrado no cofre. Não mande por chat nem e-mail. Sem isto, o backup não pode ser lido."
+        echo; echo "----- arquivo inteiro: /opt/erp/segredos/backup.env -----"; cat "$RAIZ/segredos/backup.env"
+        # Do erp.env, só a chave que cifra o segundo fator e o Pix no banco. As senhas do banco e o ERP_DOMINIO ficam
+        # as do servidor novo (a restauração acerta a do superusuário; LEIA-ME.md).
+        echo; echo "----- só esta linha de /opt/erp/segredos/erp.env -----"; grep '^ERP_CHAVE_SEGREDOS=' "$RAIZ/segredos/erp.env"; echo "-----" ;;
+      *) echo "uso: erp backup situacao | agora [completo|diferencial] | verificar | restaurar --ultimo|--ate \"AAAA-MM-DD HH:MM\" [...] | proteger | ligar | kit"; exit 1 ;;
+    esac ;;
+  vigia) bash "$CODIGO/infra/backup/vigia.sh" ;;
+  *) echo "uso: erp situacao | registros [linhas] | atualizar [--de-novo] | ssh-senha ligar|desligar | primeiro-acesso | backup ... | vigia" ;;
 esac

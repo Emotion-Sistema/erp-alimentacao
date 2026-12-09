@@ -161,6 +161,16 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "fiscal.numero_diferente": { icone: "recibo", titulo: "Número da nota diferente", comoSai: "mao", destinos: [NOTAS] },
   "empresas.orcamento": { icone: "recibo", titulo: "Pedido de orçamento pelo site", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/empresas", exige: ["empresas.ver"] }] },
   codigo_bloqueado: { icone: "pessoa", titulo: "Código pessoal bloqueado", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/funcionarios", exige: ["usuarios.ver"] }] },
+  // Saúde da operação (E22, decisão 0049): vigia do servidor, para os sócios e o administrador. Sem tela de destino: o
+  // que fazer está no texto e no manual infra/backup/LEIA-ME.md.
+  "operacao.restauracao": { icone: "escudo", titulo: "Restauração do banco pendente", comoSai: "mao", destinos: [] },
+  "operacao.backup": { icone: "escudo", titulo: "Backup atrasado ou com erro", comoSai: "mao", destinos: [] },
+  "operacao.historico": { icone: "escudo", titulo: "Janela do backup com buraco", comoSai: "mao", destinos: [] },
+  "operacao.wal": { icone: "escudo", titulo: "Cópia contínua do banco parada", comoSai: "mao", destinos: [] },
+  "operacao.disco": { icone: "caixa", titulo: "Disco do servidor quase cheio", comoSai: "mao", destinos: [] },
+  "operacao.worker": { icone: "chama", titulo: "Serviço de fundo parado", comoSai: "mao", destinos: [] },
+  "operacao.outbox": { icone: "chama", titulo: "Pedidos sem chegar à cozinha", comoSai: "mao", destinos: [] },
+  "operacao.normal": { icone: "sino", titulo: "Voltou ao normal", comoSai: "mao", destinos: [] },
 };
 
 /** Tipos que só saem da lista com a ação feita ou com "Dar ciência" (o servidor recusa "Resolver"). */

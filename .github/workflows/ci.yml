@@ -172,3 +172,34 @@ jobs:
           bash infra/homologacao/confere-colar.sh
       - name: Imagem, migrações com papéis separados, HTTPS, login pelo proxy
         run: bash infra/homologacao/ensaio-local.sh
+
+  # Backup e recuperação (E22, decisão 0049). Sempre: os scripts sem erro. Só quando o PR mexe no backup, nas
+  # migrações ou na imagem/compose da homologação: o ensaio de restauração em versão curta (servidor original, backup,
+  # ponto no tempo, outro servidor, impressão digital igual, login, perda medida). Não é obrigatório para a main.
+  backup:
+    name: Ensaio do backup (pgBackRest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scripts do backup sem erro
+        run: |
+          shellcheck -S warning -x infra/backup/*.sh infra/backup/ensaio/*.sh
+          bash infra/backup/ensaio/conferir-registro.teste.sh
+      - name: Mudou algo do backup?
+        id: mudou
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then base="origin/${{ github.base_ref }}"; else base="HEAD~1"; fi
+          if git diff --name-only "$base"...HEAD | grep -qE '^(infra/backup/|packages/banco/migracoes/|infra/homologacao/(compose\.yml|Dockerfile))'; then
+            echo "sim=1" >> "$GITHUB_OUTPUT"
+          fi
+      # Imagens base pelo espelho (sem o limite de consultas do Docker Hub) e montagem com 3 tentativas (comum-ensaio.sh):
+      # rede ruim não deixa o trabalho vermelho, e o ensaio nunca é pulado nem marcado como "pode falhar".
+      - name: Ensaio de restauração (versão curta)
+        if: steps.mudou.outputs.sim == '1'
+        env:
+          ERP_ENSAIO_CURTO: "1"
+          ERP_ENSAIO_ESPELHO: mirror.gcr.io/library/
+        run: bash infra/backup/ensaio-restauracao.sh
