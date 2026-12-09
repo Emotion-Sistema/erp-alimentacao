@@ -96,6 +96,15 @@ test("a loja do cliente (QR Code da mesa) mostra a faixa", async ({ page }) => {
   await expect(page).toHaveTitle(/^TREINO/);
 });
 
+test("a loja online (cardápio e pedido) mostra a faixa e o cardápio do treino", async ({ page }) => {
+  await page.goto(URL_LOJA_TREINO + "/cardapio");
+  await expect(page.getByTestId("faixa-treino")).toContainText("AMBIENTE DE TREINO");
+  await expect(page).toHaveTitle(/^TREINO/);
+  // A loja online lê o banco do treino: o cardápio e os bairros de exemplo aparecem; o pagamento continua desligado.
+  await expect(page.getByTestId("loja-situacao")).toBeVisible();
+  await expect(page.getByTestId("aviso-pagamento")).toContainText("Pagamento online em breve");
+});
+
 test("Pix e nota fiscal: só o simulador no treino (sem declarar nada na configuração)", async ({ page, browser }) => {
   // A nota fiscal: o emissor ligado é o de simulação, sem valor fiscal (a tela mostra "Simulação").
   await entrarNoTreino(page, "gerente");

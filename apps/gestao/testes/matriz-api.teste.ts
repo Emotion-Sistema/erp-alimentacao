@@ -150,6 +150,10 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/caixa/ajustes", acao: "caixa.configurar", chamar: (c) => r.gravarAjustesDoCaixa(req("/api/caixa/ajustes", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/site/precos", acao: "site.precos", chamar: (c) => r.verPrecosDoSite(req("/api/site/precos", "GET", c)) },
   { metodo: "POST", caminho: "/api/site/precos", acao: "site.precos", chamar: (c) => r.mudarPrecoDoSite(req("/api/site/precos", "POST", c, {})) },
+  // Loja online (E26 parte 1, decisão 0051): regras e bairros com delivery.configurar.
+  { metodo: "GET", caminho: "/api/loja-online", acao: "delivery.configurar", chamar: (c) => r.verLojaOnlineNaGestao(req("/api/loja-online", "GET", c)) },
+  { metodo: "POST", caminho: "/api/loja-online/regras", acao: "delivery.configurar", chamar: (c) => r.gravarRegrasDaLojaOnline(req("/api/loja-online/regras", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/loja-online/bairros", acao: "delivery.configurar", chamar: (c) => r.gravarBairroDaLojaOnline(req("/api/loja-online/bairros", "POST", c, {})) },
   // Para empresas (E25.3): lista e detalhe com empresas.ver; troca de situação com empresas.gerenciar.
   { metodo: "GET", caminho: "/api/empresas/orcamentos", acao: "empresas.ver", chamar: (c) => r.verOrcamentosDeEmpresas(req("/api/empresas/orcamentos", "GET", c)) },
   { metodo: "GET", caminho: "/api/empresas/orcamento", acao: "empresas.ver", chamar: (c) => r.verOrcamentoDeEmpresa(req(`/api/empresas/orcamento?id=${INEXISTENTE}`, "GET", c)) },

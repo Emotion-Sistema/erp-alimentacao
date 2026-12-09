@@ -1,0 +1,94 @@
+/**
+ * Peças HTTP das rotas públicas da loja (mesa pelo QR, RC-20; loja online, E26): resposta JSON sem cache e fora da
+ * busca, erro sem detalhe interno, origem do POST, corpo pequeno e o IP de quem pede (só atrás do nosso proxy).
+ * Nenhuma regra aqui: as regras ficam no domínio.
+ */
+import { ErroDeRegra } from "@erp/dominio";
+
+const STATUS: Record<ErroDeRegra["codigo"], number> = {
+  nao_autenticado: 401,
+  sem_permissao: 403,
+  dados_invalidos: 400,
+  conflito: 409,
+  nao_encontrado: 404,
+  bloqueado: 429,
+  segundo_fator: 401,
+  confirmar_codigo: 401,
+};
+
+export function json(dados: unknown, status = 200, cabecalhos: HeadersInit = {}): Response {
+  return new Response(JSON.stringify(dados), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", ...cabecalhos },
+  });
+}
+
+export function respostaDeErro(e: unknown, mensagemInterna = "Algo deu errado. Tente de novo ou chame o atendente."): Response {
+  if (e instanceof ErroDeRegra) return json({ erro: e.codigo, mensagem: e.message }, STATUS[e.codigo]);
+  console.error(JSON.stringify({ nivel: "erro", mensagem: (e as Error)?.message, pilha: (e as Error)?.stack }));
+  return json({ erro: "interno", mensagem: mensagemInterna }, 500);
+}
+
+/**
+ * O endereço de quem pediu, para o limite de requisições. Só atrás do nosso proxy (que sobrescreve o cabeçalho) o IP
+ * do cliente é confiável. IPv6 conta pela faixa /64: uma pessoa recebe a faixa inteira e trocaria de endereço a cada
+ * pedido (a mesma conta do site, apps/site/app/_partes/limite.ts).
+ */
+export function ipDe(req: Request): string | null {
+  if (process.env.CONFIAR_PROXY !== "1") return null;
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
+  return ip && ip.includes(":") ? blocoV6(ip) : ip;
+}
+
+/** Os 4 primeiros grupos (/64) de um IPv6, já expandindo o "::". */
+export function blocoV6(ip: string): string {
+  const [esq = "", dir] = ip.toLowerCase().split("::");
+  const a = esq ? esq.split(":") : [];
+  const b = dir !== undefined && dir !== "" ? dir.split(":") : [];
+  const meio = dir !== undefined ? Array(Math.max(0, 8 - a.length - b.length)).fill("0") : [];
+  return [...a, ...meio, ...b].slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
+
+/**
+ * POST de outra origem (outro site tentando usar o navegador do cliente) é recusado. `exigir`: sem o cabeçalho Origin
+ * também é recusado (o "pagar" da loja online, que na E27 cria pedido e cobrança; todo navegador atual manda o Origin
+ * num POST feito pela página).
+ */
+export function conferirOrigem(req: Request, { exigir = false }: { exigir?: boolean } = {}) {
+  const origem = req.headers.get("origin");
+  if (!origem) {
+    if (exigir) throw new ErroDeRegra("sem_permissao", "Requisição sem origem recusada.");
+    return;
+  }
+  const host = URL.canParse(origem) ? new URL(origem).host : null;
+  const pedido = req.headers.get("host") || new URL(req.url).host;
+  if (!host || host.toLowerCase() !== pedido.toLowerCase()) throw new ErroDeRegra("sem_permissao", "Requisição de outra origem recusada.");
+}
+
+/** Lê o corpo JSON com teto de bytes: recusa antes de ler (cabeçalho) e corta ao ler (quem mente ou manda em pedaços). */
+export async function corpoJson(req: Request, maximo: number): Promise<unknown> {
+  const GRANDE = "Pedido grande demais.";
+  if (Number(req.headers.get("content-length") ?? 0) > maximo) throw new ErroDeRegra("dados_invalidos", GRANDE);
+  const partes: Uint8Array[] = [];
+  let bytes = 0;
+  if (req.body) {
+    const leitor = req.body.getReader();
+    for (;;) {
+      const { done, value } = await leitor.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maximo) {
+        await leitor.cancel().catch(() => undefined);
+        throw new ErroDeRegra("dados_invalidos", GRANDE);
+      }
+      partes.push(value);
+    }
+  }
+  const texto = Buffer.concat(partes).toString("utf8");
+  if (!texto) return {};
+  try {
+    return JSON.parse(texto);
+  } catch {
+    throw new ErroDeRegra("dados_invalidos", "Corpo da requisição inválido.");
+  }
+}

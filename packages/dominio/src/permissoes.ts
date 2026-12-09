@@ -106,6 +106,10 @@ export const ACOES = [
   // publicação; quem publica (sócios e administrador) publica, agenda, tira do ar e tira o selo de provisório.
   "site.editar",
   "site.publicar",
+  // Loja online (E26, decisão 0051; HIPÓTESE): área de entrega e taxa por bairro, pedido mínimo, frete grátis, limite de
+  // pedidos por faixa e prazo a mais. Gerência para cima: sócios, administrador e gerente (como o preço no site). A
+  // pausa e os horários do delivery seguem nas rotas de sempre (`horarios.gerenciar`, os mesmos cargos).
+  "delivery.configurar",
   // Para empresas (E25.3, RC-07 §3.3): ver os pedidos de orçamento que chegam pelo site e trocar a situação.
   // HIPÓTESE do RC-07 (a confirmar): sócios, administrador e gerente (decisão 0041).
   "empresas.ver",

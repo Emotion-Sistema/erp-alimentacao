@@ -35,6 +35,7 @@
     "./potes": "./src/potes-comum.ts",
     "./sorveteria": "./src/sorveteria-comum.ts",
     "./configuracoes": "./src/configuracoes-comum.ts",
+    "./loja-online": "./src/loja-online-comum.ts",
     "./tabela-de-cargos": "./src/tabela-de-cargos.ts"
   },
   "scripts": {

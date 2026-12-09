@@ -9,10 +9,11 @@ const TAMANHOS = [
 ] as const;
 
 const SITES = [
-  { nome: "loja", base: URL_LOJA, caminhos: ["/", "/cardapio", "/meu-pedido", "/entrar"], menu: ["Cardápio", "Meu pedido", "Entrar"], etapa: /E2[6-8]/ },
+  // O cardápio da loja virou a loja online (E26 parte 1, decisão 0051); Meu pedido e Entrar continuam em construção.
+  { nome: "loja", base: URL_LOJA, caminhos: ["/", "/cardapio", "/meu-pedido", "/entrar"], menu: ["Cardápio", "Meu pedido", "Entrar"], etapa: /E2[6-8]/, prontas: ["/", "/cardapio"] },
   // O site tem mais páginas e conferências próprias em site.spec.ts (o cardápio desde a E25.2, Para empresas
   // desde a E25.3); aqui, só o Início (nenhuma página do site está mais em construção).
-  { nome: "site", base: URL_SITE, caminhos: ["/"], menu: ["Cardápio", "Para empresas", "Quem somos", "Visite", "Perguntas"], etapa: /E25/ },
+  { nome: "site", base: URL_SITE, caminhos: ["/"], menu: ["Cardápio", "Para empresas", "Quem somos", "Visite", "Perguntas"], etapa: /E25/, prontas: ["/"] },
 ];
 
 for (const s of SITES) {
@@ -25,7 +26,7 @@ for (const s of SITES) {
         // Por seletor (e não por papel): no celular o menu do site fica atrás do botão "Menu", escondido.
         expect(await page.locator('nav[aria-label="Menu"] a').allTextContents()).toEqual(s.menu);
         await expect(page.getByRole("contentinfo")).toBeVisible();
-        if (c !== "/") await expect(page.getByText(s.etapa).first()).toBeVisible();
+        if (!s.prontas.includes(c)) await expect(page.getByText(s.etapa).first()).toBeVisible();
         await semEstouroDeLargura(page);
       }
     });

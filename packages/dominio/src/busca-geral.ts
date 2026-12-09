@@ -84,6 +84,8 @@ const PALAVRAS_DA_CONFIGURACAO: Readonly<Record<CodigoDaTela, string>> = {
   "tipos-producao": "tipos producao tipo capacidade previsao tempo estimativa",
   estacoes: "estacoes estacao tablet tablets cozinha",
   "precos-site": "precos preco site cardapio online",
+  // Loja online (E26 parte 1, decisão 0051).
+  "loja-online": "loja online delivery entrega bairro bairros taxa frete gratis pedido minimo limite faixa prazo area retirada pausar",
   // Configuração fiscal (E20 parte 1, decisão 0048).
   fiscal: "nota notas fiscal fiscais nfce emissor regime serie numeracao numero cancelamento prazo homologacao",
 };

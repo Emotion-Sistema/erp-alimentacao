@@ -191,3 +191,10 @@
 .casca .cfg-fiscal__valor { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); }
 .cfg-fiscal__par { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--espaco-3); }
 .casca .cfg-fiscal__quem { margin: var(--espaco-3) 0 0; font-size: 0.8125rem; }
+
+/* Loja online (E26, decisão 0051): taxa e tempo de cada bairro na linha da lista. */
+.lo-bairro__valor { flex: none; min-width: 5rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--cor-texto-suave); }
+@media (max-width: 600px) {
+  .cfg-linha:has(> .lo-bairro__valor) { flex-wrap: wrap; }
+  .lo-bairro__valor { min-width: 0; text-align: left; }
+}

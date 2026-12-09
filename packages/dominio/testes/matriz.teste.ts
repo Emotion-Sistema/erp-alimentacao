@@ -15,6 +15,8 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   "caixa.fechamentos_ver", "caixa.conferir", "site.precos", "empresas.ver", "empresas.gerenciar",
   // Painel do site (decisão 0052; RC-07 §4.2, 18/11/2026): a gerência edita; publicar é dos sócios e do administrador.
   "site.editar",
+  // Loja online (E26, decisão 0051, hipótese): área, taxa e limites, da gerência para cima.
+  "delivery.configurar",
   // Notas fiscais (decisão 0048, hipótese): a gerência vê, reenvia e pede o cancelamento.
   "fiscal.ver", "fiscal.operar",
 ];

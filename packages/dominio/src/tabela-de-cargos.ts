@@ -70,6 +70,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "site.precos": { grupo: "Cardápio e site", frase: "Mostrar ou esconder os preços no site" },
   "site.editar": { grupo: "Cardápio e site", frase: "Mudar textos, fotos e páginas do site (rascunho e prévia)" },
   "site.publicar": { grupo: "Cardápio e site", frase: "Publicar, agendar e tirar do ar as páginas do site" },
+  "delivery.configurar": { grupo: "Cardápio e site", frase: "Configurar a loja online: bairros e taxa de entrega, pedido mínimo, frete grátis e limite de pedidos" },
   // Financeiro
   "financeiro.ver": { grupo: "Financeiro", frase: "Ver o financeiro (contas)" },
   "financeiro.gerenciar": { grupo: "Financeiro", frase: "Lançar e mudar contas no financeiro" },

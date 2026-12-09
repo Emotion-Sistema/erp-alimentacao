@@ -103,6 +103,7 @@ async function semearCadastros(db: Banco): Promise<void> {
   }
   await semearProdutos(db);
   await semearAdicionaisETamanhos(db);
+  await semearLojaOnline(db);
 }
 
 /**
@@ -147,6 +148,32 @@ async function semearAdicionaisETamanhos(db: Banco): Promise<void> {
         { produto_id: batata.id, nome: "Inteira", acrescimo_centavos: 1500, ordem: 20 },
       ])
       .execute();
+}
+
+/**
+ * Área de entrega de EXEMPLO da loja online (E26, decisão 0051): bairros com "(exemplo)" no nome e taxas inventadas,
+ * para a loja online funcionar no desenvolvimento, nos testes e na homologação até a casa cadastrar os bairros de
+ * verdade (pendência do responsável). Só na primeira vez: com qualquer bairro já cadastrado, não faz nada. As regras
+ * ficam as de fábrica.
+ */
+async function semearLojaOnline(db: Banco): Promise<void> {
+  const unidade = (await sql<{ id: number }>`SELECT id FROM unidade ORDER BY id LIMIT 1`.execute(db)).rows[0];
+  const autor = (await sql<{ id: number }>`SELECT id FROM usuario ORDER BY id LIMIT 1`.execute(db)).rows[0];
+  if (!unidade || !autor) return;
+  if ((await sql`SELECT 1 FROM loja_online_bairro WHERE unidade_id = ${unidade.id} LIMIT 1`.execute(db)).rows.length) return;
+  const bairros = [
+    { nome: "Centro (exemplo)", taxa: 500, minutos: 15, ativo: true },
+    { nome: "Jardim Exemplo", taxa: 700, minutos: 20, ativo: true },
+    { nome: "Vila Exemplo", taxa: 900, minutos: 30, ativo: true },
+    { nome: "Bairro Distante (exemplo)", taxa: 1500, minutos: 45, ativo: false },
+  ];
+  await db.transaction().execute(async (trx) => {
+    for (const b of bairros) {
+      const id = (await sql<{ id: number }>`INSERT INTO loja_online_bairro (unidade_id, criado_por) VALUES (${unidade.id}, ${autor.id}) RETURNING id`.execute(trx)).rows[0]!.id;
+      await sql`INSERT INTO loja_online_bairro_versao (bairro_id, nome, taxa_centavos, minutos_entrega, ativo, por)
+        VALUES (${id}, ${b.nome}, ${b.taxa}, ${b.minutos}, ${b.ativo}, ${autor.id})`.execute(trx);
+    }
+  });
 }
 
 /**
