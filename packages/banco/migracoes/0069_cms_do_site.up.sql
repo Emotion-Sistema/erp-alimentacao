@@ -140,6 +140,11 @@ CREATE TRIGGER site_pagina_sem_truncate BEFORE TRUNCATE ON site_pagina FOR EACH 
 CREATE TRIGGER site_foto_sem_truncate BEFORE TRUNCATE ON site_foto FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER site_versao_sem_truncate BEFORE TRUNCATE ON site_versao FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER site_publicacao_sem_truncate BEFORE TRUNCATE ON site_publicacao FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER site_versao_foto_sem_truncate BEFORE TRUNCATE ON site_versao_foto FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER site_publicacao_cancelada_sem_truncate BEFORE TRUNCATE ON site_publicacao_cancelada FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER site_pedido_publicacao_sem_truncate BEFORE TRUNCATE ON site_pedido_publicacao FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER site_pedido_devolvido_sem_truncate BEFORE TRUNCATE ON site_pedido_devolvido FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER site_previa_sem_truncate BEFORE TRUNCATE ON site_previa FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- Regras que o banco confere de novo (a gestão já confere antes):
 -- a) só página livre sai do ar (as fixas são o desenho do site); b) agendamento só até 180 dias;

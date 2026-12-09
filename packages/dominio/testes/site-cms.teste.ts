@@ -5,7 +5,7 @@
  * fotos conferidas (formato, tamanho, sem EXIF/GPS); selo de provisório; pedido de publicação com aviso.
  * Os testes mexem em páginas livres criadas aqui (as páginas fixas ficam como a migração deixou).
  */
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -450,5 +450,130 @@ describe("selo de provisório e pedido de publicação", () => {
     const depois = await verPaginaDoSite(db, gerente, { chave });
     expect(depois.pedidos[0]!.situacao).toBe("publicado");
     expect((await listarPaginasDoSite(db, socio)).find((p) => p.chave === chave)!.situacao).toBe("no_ar");
+  });
+});
+
+describe("ajustes da revisão (E25.4)", () => {
+  it("o gerente não volta para uma versão sem o selo de provisório por cima de uma com selo", async () => {
+    const chave = await paginaLivre();
+    await salvarRascunhoDoSite(db, gerente, { chave, base: 1, conteudo: livre("Sem selo."), provisorios: [] });
+    await salvarRascunhoDoSite(db, gerente, { chave, base: 2, conteudo: livre("Com selo."), provisorios: ["blocos"] });
+    const e = await erroDe(restaurarVersaoDoSite(db, gerente, { chave, base: 3, versao: 2 }));
+    expect(e.codigo).toBe("sem_permissao");
+    expect((await verPaginaDoSite(db, socio, { chave })).atual.versao).toBe(3);
+    // Quem publica pode.
+    expect((await restaurarVersaoDoSite(db, socio, { chave, base: 3, versao: 2 })).versao).toBe(4);
+  });
+
+  it("prévia vencida: o link não abre mais nada", async () => {
+    const chave = await paginaLivre();
+    await salvarRascunhoDoSite(db, gerente, { chave, base: 1, conteudo: livre("Rascunho vencido."), provisorios: [] });
+    const token = randomBytes(32).toString("base64url");
+    const resumo = createHash("sha256").update(token).digest("hex");
+    await sql`INSERT INTO site_previa (token_sha256, versao_id, criada_por, criada_em, expira_em)
+      SELECT ${resumo}, v.id, ${gerente.usuarioId}, now() - interval '2 hours', now() - interval '90 minutes'
+      FROM site_versao v JOIN site_pagina g ON g.id = v.pagina_id WHERE g.chave = ${chave} AND v.numero = 2`.execute(db);
+    expect(await comoSite("SELECT * FROM site_ler_previa($1)", [token])).toEqual([]);
+    expect(await comoSite("SELECT * FROM site_fotos_da_previa($1)", [token])).toEqual([]);
+    // O mesmo rascunho, com um link válido, abre (o vazio acima é só pela validade).
+    const valido = await criarPreviaDoSite(db, gerente, { chave, versao: 2 });
+    expect(await comoSite("SELECT chave FROM site_ler_previa($1)", [valido.token])).toEqual([{ chave }]);
+  });
+
+  it("em produção (ERP_AMBIENTE=producao) versão com selo de provisório não é publicada nem agendada; fora dela, só avisa", async () => {
+    const chave = await paginaLivre();
+    await salvarRascunhoDoSite(db, gerente, { chave, base: 1, conteudo: livre("A confirmar."), provisorios: ["blocos"] });
+    const antes = process.env.ERP_AMBIENTE;
+    try {
+      process.env.ERP_AMBIENTE = "producao";
+      const agora = await erroDe(publicarVersaoDoSite(db, socio, { chave, versao: 2 }));
+      expect(agora.message).toMatch(/produção não vai texto a confirmar/);
+      const agendada = await erroDe(publicarVersaoDoSite(db, socio, { chave, versao: 2, entraEm: new Date(Date.now() + 3600_000).toISOString() }));
+      expect(agendada.message).toMatch(/produção não vai texto a confirmar/);
+      expect((await conferirVersaoDoSite(db, socio, { chave, versao: 2 })).bloqueios.join(" ")).toMatch(/Partes provisórias/);
+      // Confirmado (sem selo): publica.
+      await salvarRascunhoDoSite(db, socio, { chave, base: 2, conteudo: livre("Confirmado."), provisorios: [] });
+      await publicarVersaoDoSite(db, socio, { chave, versao: 3 });
+      process.env.ERP_AMBIENTE = "homologacao";
+      const c = await conferirVersaoDoSite(db, socio, { chave, versao: 2 });
+      expect(c.bloqueios).toEqual([]);
+      expect(c.avisos.join(" ")).toMatch(/provisórias/);
+    } finally {
+      if (antes === undefined) delete process.env.ERP_AMBIENTE;
+      else process.env.ERP_AMBIENTE = antes;
+    }
+  });
+
+  it("dois cancelamentos ao mesmo tempo: um cancela, o outro recebe a mensagem simples", async () => {
+    const chave = await paginaLivre();
+    await salvarRascunhoDoSite(db, gerente, { chave, base: 1, conteudo: livre("Agendada."), provisorios: [] });
+    const ag = await publicarVersaoDoSite(db, socio, { chave, versao: 2, entraEm: new Date(Date.now() + 3600_000).toISOString() });
+    const r = await Promise.allSettled([cancelarAgendamentoDoSite(db, socio, { publicacao: ag.publicacao }), cancelarAgendamentoDoSite(db, adm, { publicacao: ag.publicacao })]);
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    const recusa = (r.find((x) => x.status === "rejected") as PromiseRejectedResult).reason as ErroDeRegra;
+    expect(recusa).toBeInstanceOf(ErroDeRegra);
+    expect(recusa.message).toMatch(/já foi cancelado/);
+  });
+
+  it("duas devoluções ao mesmo tempo: uma devolve, a outra recebe a mensagem simples; pedido publicado não se devolve", async () => {
+    const chave = await paginaLivre();
+    await salvarRascunhoDoSite(db, gerente, { chave, base: 1, conteudo: livre("Pedido."), provisorios: [] });
+    const { pedido } = await pedirPublicacaoDoSite(db, gerente, { chave, versao: 2 });
+    const r = await Promise.allSettled([devolverPedidoDoSite(db, socio, { pedido, motivo: "Falta a foto." }), devolverPedidoDoSite(db, adm, { pedido, motivo: "Falta o texto." })]);
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    const recusa = (r.find((x) => x.status === "rejected") as PromiseRejectedResult).reason as ErroDeRegra;
+    expect(recusa).toBeInstanceOf(ErroDeRegra);
+    expect(recusa.message).toMatch(/já foi devolvido/);
+    // Pede de novo, o sócio publica, e o pedido publicado não é devolvido.
+    const segundo = await pedirPublicacaoDoSite(db, gerente, { chave, versao: 2 });
+    await publicarVersaoDoSite(db, socio, { chave, versao: 2 });
+    expect((await erroDe(devolverPedidoDoSite(db, socio, { pedido: segundo.pedido, motivo: "Tarde demais." }))).message).toMatch(/já foi publicado/);
+  });
+
+  it("a hora digitada vale no fuso da unidade (Juiz de Fora), não no do aparelho", async () => {
+    const chave = await paginaLivre();
+    await salvarRascunhoDoSite(db, gerente, { chave, base: 1, conteudo: livre("Na hora da loja."), provisorios: [] });
+    const dia = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+    const r = await publicarVersaoDoSite(db, socio, { chave, versao: 2, entraEmLocal: `${dia}T18:00` });
+    // America/Sao_Paulo é UTC-3 (sem horário de verão): 18h na loja = 21h UTC.
+    expect(r.entraEm).toBe(`${dia}T21:00:00.000Z`);
+    for (const errada of ["2027-02-30T18:00", "2027-01-10T25:00", "amanhã", "2027-01-10 18:00"])
+      expect((await erroDe(publicarVersaoDoSite(db, socio, { chave, versao: 2, entraEmLocal: errada }))).codigo, errada).toBe("dados_invalidos");
+  });
+
+  it("tirar do ar: recusa enquanto houver link no ar ou numa versão agendada; publicar não leva link para página que vai sair", async () => {
+    const alvo = await paginaLivre();
+    await salvarRascunhoDoSite(db, gerente, { chave: alvo, base: 1, conteudo: livre("Alvo."), provisorios: [] });
+    await publicarVersaoDoSite(db, socio, { chave: alvo, versao: 2 });
+    const endereco = (await verPaginaDoSite(db, socio, { chave: alvo })).pagina.endereco!;
+    const comLink = await paginaLivre();
+    await salvarRascunhoDoSite(db, gerente, { chave: comLink, base: 1, conteudo: livre("Veja.", [{ tipo: "botao", texto: "Ir", link: `${endereco}#topo` }]), provisorios: [] });
+    await publicarVersaoDoSite(db, socio, { chave: comLink, versao: 2 });
+    const nomeComLink = (await verPaginaDoSite(db, socio, { chave: comLink })).pagina.nome;
+    expect((await erroDe(tirarPaginaDoSiteDoAr(db, socio, { chave: alvo }))).message).toContain(`Ainda há links para ${endereco} em: ${nomeComLink}`);
+    // Tira o link da versão no ar, mas agenda uma versão com o link de volta: ainda recusa.
+    await salvarRascunhoDoSite(db, gerente, { chave: comLink, base: 2, conteudo: livre("Sem link."), provisorios: [] });
+    await publicarVersaoDoSite(db, socio, { chave: comLink, versao: 3 });
+    await publicarVersaoDoSite(db, socio, { chave: comLink, versao: 2, entraEm: new Date(Date.now() + 3600_000).toISOString() });
+    expect((await erroDe(tirarPaginaDoSiteDoAr(db, socio, { chave: alvo }))).message).toContain("(versão agendada)");
+    const agendada = (await verPaginaDoSite(db, socio, { chave: comLink })).publicacoes.find((p) => !p.entrou && !p.cancelada)!;
+    await cancelarAgendamentoDoSite(db, socio, { publicacao: agendada.id });
+    // Sem nenhum link: sai do ar (agendado para daqui a 1 hora).
+    await tirarPaginaDoSiteDoAr(db, socio, { chave: alvo, entraEm: new Date(Date.now() + 3600_000).toISOString() });
+    // Enquanto a saída está agendada, publicar um link para ela é recusado.
+    const c = await conferirVersaoDoSite(db, socio, { chave: comLink, versao: 2 });
+    expect(c.bloqueios.join(" ")).toContain(endereco);
+  });
+
+  it("as 9 tabelas do painel recusam TRUNCATE", async () => {
+    const tabelas = ["site_pagina", "site_foto", "site_versao", "site_versao_foto", "site_publicacao", "site_publicacao_cancelada", "site_pedido_publicacao", "site_pedido_devolvido", "site_previa"];
+    for (const t of tabelas)
+      await expect(
+        db.transaction().execute(async (trx) => {
+          await sql.raw(`TRUNCATE ${t} CASCADE`).execute(trx);
+          throw new Error(`${t} aceitou TRUNCATE`);
+        }),
+        t,
+      ).rejects.toThrow(/não pode ser alterado/);
   });
 });

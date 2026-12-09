@@ -1,7 +1,9 @@
 /**
  * Foto do painel do site (E25.4). Só sai foto usada numa página publicada e no ar (vitrine_site_foto): a que está só
- * no rascunho responde 404. O código é o resumo do arquivo, então o endereço nunca muda de foto: o navegador guarda
- * para sempre (immutable). A foto que veio com o site manda para o arquivo fixo (public/fotos).
+ * no rascunho responde 404. O código é o resumo do arquivo: o mesmo endereço é sempre a mesma foto, nunca outra.
+ * Guarda no navegador por 1 hora e depois confere de novo (ETag, resposta 304 sem a foto): a foto que SAI do site (ex.:
+ * a pessoa retirou a autorização de imagem) deixa de ser servida em até 1 minuto e some dos aparelhos em até 1 hora
+ * (decisão 0052; antes era guardada por 1 ano). A foto que veio com o site manda para o arquivo fixo (public/fotos).
  */
 import { lerConteudoDoSite, lerFotoDoSite } from "../../_partes/conteudo-do-site";
 
@@ -26,7 +28,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ codigo: 
   }
   if (!conteudo) return SEM_FOTO();
   const etag = `"${codigo}"`;
-  const cabecalhos = { ETag: etag, "Cache-Control": "public, max-age=31536000, immutable" };
+  const cabecalhos = { ETag: etag, "Cache-Control": "public, max-age=3600" };
   if (req.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: cabecalhos });
   return new Response(new Uint8Array(conteudo), { headers: { ...cabecalhos, "Content-Type": "image/webp", "X-Content-Type-Options": "nosniff" } });
 }

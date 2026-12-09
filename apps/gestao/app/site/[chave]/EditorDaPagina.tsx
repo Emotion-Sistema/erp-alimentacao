@@ -364,15 +364,16 @@ function GavetaDePublicar({
     setErro("");
     setEnviando(true);
     if (podePublicar) {
-      const entraEm = quando === "agendar" && hora ? new Date(hora).toISOString() : undefined;
-      if (quando === "agendar" && !entraEm) {
+      // A hora vai como foi digitada ("2026-12-24T18:00"): o servidor lê no fuso da unidade, não no do aparelho.
+      const entraEmLocal = quando === "agendar" && hora ? hora : undefined;
+      if (quando === "agendar" && !entraEmLocal) {
         setEnviando(false);
         return setErro("Escolha o dia e a hora para entrar no ar.");
       }
-      const r = await chamar<{ entraEm: string }>("/api/site/pagina/publicar", "POST", { chave, versao, ...(entraEm ? { entraEm } : {}) });
+      const r = await chamar<{ entraEm: string }>("/api/site/pagina/publicar", "POST", { chave, versao, ...(entraEmLocal ? { entraEmLocal } : {}) });
       setEnviando(false);
       if (!r.ok || !r.dados) return setErro(r.mensagem);
-      await aoTerminar(entraEm ? `Versão ${versao} agendada: entra no ar sozinha em ${formatarDataHora(r.dados.entraEm)}.` : `Versão ${versao} publicada. O site mostra em até 1 minuto.`);
+      await aoTerminar(entraEmLocal ? `Versão ${versao} agendada: entra no ar sozinha em ${formatarDataHora(r.dados.entraEm)}.` : `Versão ${versao} publicada. O site mostra em até 1 minuto.`);
     } else {
       const r = await chamar("/api/site/pagina/pedir", "POST", { chave, versao, nota: nota.trim() || undefined });
       setEnviando(false);
@@ -423,7 +424,7 @@ function GavetaDePublicar({
               <legend>Quando entra no ar</legend>
               <Marcador tipo="radio" name="quando" rotulo="Agora (aparece no site em até 1 minuto)" checked={quando === "agora"} onChange={() => setQuando("agora")} explicacao="A versão entra no ar assim que você confirmar." exemplo="Correção de um texto." />
               <Marcador tipo="radio" name="quando" rotulo="Agendar para um dia e hora" checked={quando === "agendar"} onChange={() => setQuando("agendar")} explicacao="Entra sozinha na hora marcada (até 180 dias à frente). Dá para cancelar antes." exemplo="Aviso de feriado que entra na véspera às 18h." />
-              {quando === "agendar" && <Campo rotulo="Dia e hora" type="datetime-local" value={hora} onChange={(e) => setHora(e.target.value)} explicacao="No horário de Brasília." exemplo="24/12 às 18:00" />}
+              {quando === "agendar" && <Campo rotulo="Dia e hora" type="datetime-local" value={hora} onChange={(e) => setHora(e.target.value)} explicacao="No horário da loja (Juiz de Fora), mesmo que o aparelho esteja em outro fuso." exemplo="24/12 às 18:00" />}
             </fieldset>
           ) : (
             <AreaDeTexto rotulo="Recado para quem publica (opcional)" value={nota} maxLength={NOTA_MAX} rows={3} onChange={(e) => setNota(e.target.value)} explicacao="O que mudou e se tem pressa." exemplo="Texto do festival de sábado; publicar até sexta." />

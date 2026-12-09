@@ -129,7 +129,8 @@ describe("o site mostra o que está publicado no painel", () => {
     const r = await s.foto(f.codigo);
     expect(r.status).toBe(200);
     expect(r.headers.get("content-type")).toBe("image/webp");
-    expect(r.headers.get("cache-control")).toContain("immutable");
+    // Guarda por 1 hora e confere de novo: foto que sai do site some dos aparelhos (decisão 0052).
+    expect(r.headers.get("cache-control")).toBe("public, max-age=3600");
     const pagina = await s.livre(endereco.slice(1));
     expect(pagina).toContain(`src="/site-foto/${f.codigo}"`);
     expect(pagina).toContain('alt="Limonada na mesa"');
@@ -168,5 +169,25 @@ describe("limite de pedidos nas rotas públicas novas", () => {
     expect(status).toEqual([200, 200, 200, 429]);
     delete process.env.SITE_LIMITE_POR_MINUTO;
     delete (globalThis as { __limiteDoSite?: unknown }).__limiteDoSite;
+  });
+
+  it("a prévia tem limite próprio e menor: passou dele, /previa recusa e o resto do site segue", async () => {
+    vi.resetModules();
+    delete (globalThis as { __limiteDoSite?: unknown }).__limiteDoSite;
+    delete (globalThis as { __limiteDaPrevia?: unknown }).__limiteDaPrevia;
+    process.env.SITE_LIMITE_DA_PREVIA_POR_MINUTO = "2";
+    const { proxy } = await import("../proxy");
+    const { NextRequest } = await import("next/server");
+    const pedir = (caminho: string) => proxy(new NextRequest(`http://site.teste${caminho}`, { headers: { "x-forwarded-for": "198.51.100.88" } })).status;
+    expect([pedir("/previa/a"), pedir("/previa/b"), pedir("/previa/c"), pedir("/visite"), pedir("/cardapio")]).toEqual([200, 200, 429, 200, 200]);
+    // O padrão, sem a variável, é 30 por minuto.
+    vi.resetModules();
+    delete (globalThis as { __limiteDaPrevia?: unknown }).__limiteDaPrevia;
+    delete process.env.SITE_LIMITE_DA_PREVIA_POR_MINUTO;
+    const padrao = (await import("../proxy")).proxy;
+    const vezes = Array.from({ length: 31 }, () => padrao(new NextRequest("http://site.teste/previa/x", { headers: { "x-forwarded-for": "198.51.100.99" } })).status);
+    expect(vezes.filter((x) => x === 200)).toHaveLength(30);
+    delete (globalThis as { __limiteDoSite?: unknown }).__limiteDoSite;
+    delete (globalThis as { __limiteDaPrevia?: unknown }).__limiteDaPrevia;
   });
 });

@@ -29,6 +29,7 @@ import {
   conferirAntesDePublicar,
   conferirEnderecoNovo,
   fotosDoConteudo,
+  linksInternosDoConteudo,
   MODELOS,
   mesmoConteudo,
   NOTA_MAX,
@@ -150,6 +151,27 @@ function notaDe(v: unknown, rotulo = "A nota"): string | null {
   if (t.length > NOTA_MAX) erroDeDados(`${rotulo}: no máximo ${NOTA_MAX} letras.`);
   return t || null;
 }
+
+const JA_DEVOLVIDO = "Este pedido já foi devolvido (alguém devolveu agora há pouco).";
+const JA_CANCELADO = "Este agendamento já foi cancelado (alguém cancelou agora há pouco).";
+
+/** Trava a linha da página: pedidos, publicações e cancelamentos da mesma página entram em fila. */
+async function travarPagina(trx: Executor, paginaId: number): Promise<void> {
+  await sql`SELECT id FROM site_pagina WHERE id = ${paginaId} FOR UPDATE`.execute(trx);
+}
+
+/** A gravação que repete outra (chave única) vira a mensagem simples, nunca o erro técnico. */
+async function semRepetir<T>(p: Promise<T>, mensagem: string): Promise<T> {
+  try {
+    return await p;
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") erroDeDados(mensagem);
+    throw e;
+  }
+}
+
+/** O site está em produção (ERP_AMBIENTE=producao): lá, versão com selo de provisório não vai ao ar. */
+const emProducao = () => process.env.ERP_AMBIENTE === "producao";
 
 /** Cargos que recebem o aviso de pedido de publicação: quem tem site.publicar. */
 const CARGOS_QUE_PUBLICAM: readonly Cargo[] = CARGOS.filter((c) => pode(c, "site.publicar"));
@@ -473,9 +495,14 @@ export async function restaurarVersaoDoSite(db: Banco, ator: Ator | null, dados:
 
 async function conferirVersao(db: Executor, pagina: LinhaDaPagina, v: LinhaDaVersao): Promise<ConferenciaDoSite & { mudou: string[] }> {
   const completo = arrumarConteudo(pagina.modelo, v.conteudo);
+  // Páginas que podem receber link: as fixas, a própria e as livres no ar (menos as que têm saída do ar agendada).
   const enderecos = await sql<{ endereco: string }>`
     SELECT g.endereco FROM site_pagina g
-    WHERE g.endereco IS NOT NULL AND (g.fixa OR EXISTS (SELECT 1 FROM site_versao_no_ar n WHERE n.pagina_id = g.id) OR g.id = ${pagina.id})`.execute(db);
+    WHERE g.endereco IS NOT NULL AND (g.fixa OR g.id = ${pagina.id} OR (
+      EXISTS (SELECT 1 FROM site_versao_no_ar n WHERE n.pagina_id = g.id)
+      AND NOT EXISTS (
+        SELECT 1 FROM site_publicacao t WHERE t.pagina_id = g.id AND t.acao = 'tirar' AND t.entra_em > now()
+          AND NOT EXISTS (SELECT 1 FROM site_publicacao_cancelada c WHERE c.publicacao_id = t.id))))`.execute(db);
   const codigos = fotosDoConteudo(pagina.modelo, v.conteudo);
   const naBiblioteca = codigos.length ? (await sql<{ codigo: string }>`SELECT codigo FROM site_foto WHERE codigo = ANY(${sql.val(codigos)}::text[])`.execute(db)).rows.map((x) => x.codigo) : [];
   const c = conferirAntesDePublicar(pagina.modelo, v.conteudo, {
@@ -495,9 +522,16 @@ async function conferirVersao(db: Executor, pagina: LinhaDaPagina, v: LinhaDaVer
       ? `Há uma saída do ar agendada para ${a.quando}: ela vale depois desta publicação (cancele no histórico se não quiser mais).`
       : `A versão ${a.numero} está agendada para ${a.quando}: quando entrar, ela passa a valer no lugar desta (cancele no histórico se não quiser mais).`,
   );
+  // Em produção, o selo de provisório impede (texto a confirmar não vai ao ar); fora dela, só avisa.
+  const provisoriasImpedem = emProducao() && v.provisorios.length > 0;
+  const nomesProvisorios = secoesDoModelo(pagina.modelo).filter((x) => v.provisorios.includes(x.chave)).map((x) => x.rotulo);
   return {
-    bloqueios: [...(completo.ok ? [] : completo.erros), ...c.bloqueios],
-    avisos: [...c.avisos, ...avisosDoAgendamento],
+    bloqueios: [
+      ...(completo.ok ? [] : completo.erros),
+      ...c.bloqueios,
+      ...(provisoriasImpedem ? [`Partes provisórias (${nomesProvisorios.join(", ")}): no site em produção não vai texto a confirmar. Confirme o texto com o responsável e tire o selo antes de publicar.`] : []),
+    ],
+    avisos: [...c.avisos.filter((a) => !(provisoriasImpedem && a.startsWith("Partes ainda provisórias"))), ...avisosDoAgendamento],
     mudou: secoesQueMudaram(pagina.modelo, noAr?.conteudo ?? null, v.conteudo),
   };
 }
@@ -551,14 +585,27 @@ export async function devolverPedidoDoSite(db: Banco, ator: Ator | null, dados: 
   const motivo = notaDe(d.motivo, "O motivo");
   if (!motivo || motivo.length < 3) erroDeDados("Diga o motivo da devolução (pelo menos 3 letras).");
   return db.transaction().execute(async (trx) => {
-    const p = (await sql<{ id: number; pedido_por: number; chave: string; nome: string; numero: number; devolvido: boolean }>`
+    const achado = (await sql<{ pagina_id: number }>`
+      SELECT v.pagina_id FROM site_pedido_publicacao pp JOIN site_versao v ON v.id = pp.versao_id WHERE pp.id = ${pedidoId}`.execute(trx)).rows[0];
+    if (!achado) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+    // A trava da página põe em fila quem devolve e quem publica; a leitura de depois da trava já vê o que o outro gravou.
+    await travarPagina(trx, achado.pagina_id);
+    const p = (await sql<{ id: number; pedido_por: number; chave: string; nome: string; numero: number; devolvido: boolean; publicado: boolean; substituido: boolean }>`
       SELECT pp.id, pp.pedido_por, g.chave, g.nome, v.numero,
-        EXISTS (SELECT 1 FROM site_pedido_devolvido x WHERE x.pedido_id = pp.id) AS devolvido
+        EXISTS (SELECT 1 FROM site_pedido_devolvido x WHERE x.pedido_id = pp.id) AS devolvido,
+        EXISTS (
+          SELECT 1 FROM site_publicacao pub JOIN site_versao xv ON xv.id = pub.versao_id
+          WHERE pub.pagina_id = g.id AND xv.numero >= v.numero AND pub.feita_em >= pp.pedido_em
+            AND NOT EXISTS (SELECT 1 FROM site_publicacao_cancelada c WHERE c.publicacao_id = pub.id)) AS publicado,
+        EXISTS (
+          SELECT 1 FROM site_pedido_publicacao mais JOIN site_versao mv ON mv.id = mais.versao_id
+          WHERE mv.pagina_id = g.id AND mais.id > pp.id) AS substituido
       FROM site_pedido_publicacao pp JOIN site_versao v ON v.id = pp.versao_id JOIN site_pagina g ON g.id = v.pagina_id
-      WHERE pp.id = ${pedidoId} FOR UPDATE OF pp`.execute(trx)).rows[0];
-    if (!p) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-    if (p.devolvido) erroDeDados("Este pedido já foi devolvido.");
-    await sql`INSERT INTO site_pedido_devolvido (pedido_id, por, motivo) VALUES (${p.id}, ${quem.usuarioId}, ${motivo})`.execute(trx);
+      WHERE pp.id = ${pedidoId}`.execute(trx)).rows[0]!;
+    if (p.devolvido) erroDeDados(JA_DEVOLVIDO);
+    if (p.publicado) erroDeDados("Este pedido já foi publicado: não dá para devolver. Para voltar atrás, publique outra versão.");
+    if (p.substituido) erroDeDados("Há um pedido mais novo desta página: devolva o mais novo.");
+    await semRepetir(sql`INSERT INTO site_pedido_devolvido (pedido_id, por, motivo) VALUES (${p.id}, ${quem.usuarioId}, ${motivo})`.execute(trx), JA_DEVOLVIDO);
     await criarAlerta(trx, {
       unidadeId: await unidadeDoSite(trx),
       paraCargos: CARGOS_QUE_EDITAM,
@@ -573,11 +620,28 @@ export async function devolverPedidoDoSite(db: Banco, ator: Ator | null, dados: 
   });
 }
 
-/** `entraEm`: vazio = agora; senão, data e hora ISO no futuro (de 1 minuto a 180 dias). */
-function quandoEntra(v: unknown): Date | null {
-  if (v === undefined || v === null || v === "") return null;
-  if (typeof v !== "string" || v.length > 40) erroDeDados("Data e hora de publicar inválidas.");
-  const t = new Date(v);
+/**
+ * Quando entra: vazio = agora. `entraEmLocal` ("2026-12-24T18:00", o que a pessoa digitou) vale no FUSO DA UNIDADE
+ * (Juiz de Fora), nunca no do aparelho; `entraEm` é um instante completo (ISO, com fuso). De 1 minuto a 180 dias à frente.
+ */
+async function quandoEntra(db: Executor, d: Record<string, unknown>): Promise<Date | null> {
+  let t: Date;
+  if (d.entraEmLocal !== undefined && d.entraEmLocal !== null && d.entraEmLocal !== "") {
+    const local = d.entraEmLocal;
+    if (typeof local !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) erroDeDados("Data e hora de publicar inválidas.");
+    // Data que não existe (31/02, 25:00) volta diferente do que foi digitado: recusada.
+    const r = await sql<{ t: Date | null }>`
+      SELECT CASE WHEN to_char(to_timestamp(${local}, 'YYYY-MM-DD"T"HH24:MI'), 'YYYY-MM-DD"T"HH24:MI') = ${local}
+        THEN to_timestamp(${local}, 'YYYY-MM-DD"T"HH24:MI')::timestamp AT TIME ZONE coalesce((SELECT fuso_horario FROM site_unidade), 'America/Sao_Paulo')
+        END AS t`.execute(db).catch(() => ({ rows: [{ t: null }] }));
+    if (!r.rows[0]?.t) erroDeDados("Data e hora de publicar inválidas.");
+    t = new Date(r.rows[0]!.t!);
+  } else {
+    const v = d.entraEm;
+    if (v === undefined || v === null || v === "") return null;
+    if (typeof v !== "string" || v.length > 40) erroDeDados("Data e hora de publicar inválidas.");
+    t = new Date(v);
+  }
   if (Number.isNaN(t.getTime())) erroDeDados("Data e hora de publicar inválidas.");
   const agora = Date.now();
   if (t.getTime() < agora + 60_000) erroDeDados("Para agendar, escolha uma hora pelo menos 1 minuto à frente (ou publique agora).");
@@ -591,7 +655,7 @@ export async function publicarVersaoDoSite(db: Banco, ator: Ator | null, dados: 
   const d = objeto(dados);
   const chave = chaveDe(d);
   const numero = numeroDe(d.versao);
-  const entra = quandoEntra(d.entraEm);
+  const entra = await quandoEntra(db, d);
   return db.transaction().execute(async (trx) => {
     const pagina = await paginaPelaChave(trx, chave, true);
     const v = await versaoPeloNumero(trx, pagina.id, numero);
@@ -642,12 +706,24 @@ export async function tirarPaginaDoSiteDoAr(db: Banco, ator: Ator | null, dados:
   const quem = await exigir(db, ator, "site.publicar", ALVO);
   const d = objeto(dados);
   const chave = chaveDe(d);
-  const entra = quandoEntra(d.entraEm);
+  const entra = await quandoEntra(db, d);
   return db.transaction().execute(async (trx) => {
     const pagina = await paginaPelaChave(trx, chave, true);
     if (pagina.fixa) erroDeDados("Esta página faz parte do desenho do site e não sai do ar. Mude o conteúdo dela.");
     const noAr = (await sql<{ numero: number }>`SELECT numero FROM site_versao_no_ar WHERE pagina_id = ${pagina.id}`.execute(trx)).rows[0];
     if (!noAr && !entra) erroDeDados("Esta página já está fora do ar.");
+    // Link que ficaria quebrado: das páginas no ar (o menu está nos Dados da casa) e das versões agendadas que vão entrar.
+    const outras = await sql<{ nome: string; modelo: Modelo; conteudo: ConteudoQualquer; agendada: boolean }>`
+      SELECT g.nome, g.modelo, n.conteudo, false AS agendada FROM site_versao_no_ar n JOIN site_pagina g ON g.id = n.pagina_id WHERE n.pagina_id <> ${pagina.id}
+      UNION ALL
+      SELECT g.nome, g.modelo, v.conteudo, true FROM site_publicacao p JOIN site_versao v ON v.id = p.versao_id JOIN site_pagina g ON g.id = p.pagina_id
+      WHERE p.acao = 'publicar' AND p.entra_em > now() AND p.pagina_id <> ${pagina.id}
+        AND NOT EXISTS (SELECT 1 FROM site_publicacao_cancelada c WHERE c.publicacao_id = p.id)`.execute(trx);
+    const apontam = [
+      ...new Set(outras.rows.filter((o) => linksInternosDoConteudo(o.modelo, o.conteudo).some((l) => l.caminho === pagina.endereco)).map((o) => (o.agendada ? `${o.nome} (versão agendada)` : o.nome))),
+    ];
+    if (apontam.length)
+      erroDeDados(`Ainda há links para ${pagina.endereco} em: ${apontam.join(", ")}. Tire os links (o menu fica em Dados da casa, menu e rodapé), publique e depois tire esta página do ar.`);
     const r = (await sql<{ id: number; entra_em: Date }>`
       INSERT INTO site_publicacao (pagina_id, acao, entra_em, origem, feita_por)
       VALUES (${pagina.id}, 'tirar', coalesce(${entra}::timestamptz, clock_timestamp()), 'pessoa', ${quem.usuarioId})
@@ -663,14 +739,17 @@ export async function cancelarAgendamentoDoSite(db: Banco, ator: Ator | null, da
   const d = objeto(dados);
   const id = numeroDe(d.publicacao, "publicação");
   return db.transaction().execute(async (trx) => {
+    const achado = (await sql<{ pagina_id: number }>`SELECT pagina_id FROM site_publicacao WHERE id = ${id}`.execute(trx)).rows[0];
+    if (!achado) throw new ErroDeRegra("nao_encontrado", "Agendamento não encontrado.");
+    // Trava a página e só depois lê: dois cancelamentos ao mesmo tempo, o segundo vê o primeiro (mensagem simples).
+    await travarPagina(trx, achado.pagina_id);
     const p = (await sql<{ id: number; chave: string; futura: boolean; cancelada: boolean }>`
       SELECT p.id, g.chave, p.entra_em > now() AS futura,
         EXISTS (SELECT 1 FROM site_publicacao_cancelada c WHERE c.publicacao_id = p.id) AS cancelada
-      FROM site_publicacao p JOIN site_pagina g ON g.id = p.pagina_id WHERE p.id = ${id} FOR UPDATE OF g`.execute(trx)).rows[0];
-    if (!p) throw new ErroDeRegra("nao_encontrado", "Agendamento não encontrado.");
-    if (p.cancelada) erroDeDados("Este agendamento já foi cancelado.");
+      FROM site_publicacao p JOIN site_pagina g ON g.id = p.pagina_id WHERE p.id = ${id}`.execute(trx)).rows[0]!;
+    if (p.cancelada) erroDeDados(JA_CANCELADO);
     if (!p.futura) erroDeDados("Esta publicação já entrou no ar. Para voltar atrás, publique outra versão.");
-    await sql`INSERT INTO site_publicacao_cancelada (publicacao_id, por) VALUES (${p.id}, ${quem.usuarioId})`.execute(trx);
+    await semRepetir(sql`INSERT INTO site_publicacao_cancelada (publicacao_id, por) VALUES (${p.id}, ${quem.usuarioId})`.execute(trx), JA_CANCELADO);
     await auditar(trx, { usuarioId: quem.usuarioId, acao: "site.publicar", resultado: "permitido", alvoTipo: ALVO.tipo, alvoId: p.chave, detalhes: { operacao: "cancelar_agendamento", publicacao: p.id }, ip: quem.ip });
     return { ok: true as const };
   });

@@ -32,7 +32,7 @@
 2. **Nada se apaga (RC-17), migração 0069.** `site_pagina`, `site_versao` (cada gravação é a versão seguinte, inteira,
    com autor, hora e nota), `site_foto`, `site_versao_foto`, `site_publicacao` (publicar ou tirar do ar, agora ou
    agendado), `site_publicacao_cancelada`, `site_pedido_publicacao`, `site_pedido_devolvido` e `site_previa`. Todas só
-   de acréscimo (gatilho `recusar_alteracao`). O que está no ar é a última publicação que já entrou e não foi cancelada:
+   de acréscimo (gatilho `recusar_alteracao` para UPDATE, DELETE e TRUNCATE nas 9). O que está no ar é a última publicação que já entrou e não foi cancelada:
    o agendamento entra sozinho, sem processo de fundo (a vitrine compara com o relógio do banco).
 3. **Rascunho, prévia, publicar.**
    - Salvar rascunho grava uma versão nova. Pode faltar coisa (campo vazio, foto sem escolher): o trabalho pela metade
@@ -44,13 +44,29 @@
    - **Prévia:** link secreto de 30 minutos (`/previa/<link>` no site), numa janela do tamanho do celular (390 px) ou
      numa aba (computador). O banco guarda só o resumo sha256 do link; o site lê o rascunho por funções que exigem o
      link (`site_ler_previa`, `site_fotos_da_previa`, `site_foto_da_previa`). A página da prévia não entra no Google
-     nem fica guardada (no-store, noindex) e tem a faixa "Prévia".
+     nem fica guardada (no-store, noindex) e tem a faixa "Prévia". **A prévia não disputa com o site** (revisão):
+     tem uma conexão própria com o banco (a vitrine tem 2 e as fotos 1; a prévia, 1 só dela) e um limite próprio no
+     proxy, 30 pedidos por minuto por endereço (`SITE_LIMITE_DA_PREVIA_POR_MINUTO`), além do limite geral do site.
    - **Conferência antes de publicar** (também antes de pedir e de abrir a prévia): impedem a foto sem texto
      alternativo, a foto fora da biblioteca, o link para página que não está no ar e o campo obrigatório vazio. Só avisam
      as partes provisórias, palavras de exemplo ("exemplo", "provisório", "teste") e título longo para o celular. A
      gaveta de publicar mostra o que muda no site em relação ao que está no ar.
-   - **Agendar:** de 1 minuto a 180 dias à frente; cancelar só antes de entrar (o banco também confere).
-   - Página livre sai do ar (e pode voltar); as fixas não saem (são o desenho do site).
+   - **Selo de provisório em produção** (revisão): com `ERP_AMBIENTE=producao`, versão com selo de provisório não é
+     publicada nem agendada (a conferência impede e diz quais partes). Fora de produção (homologação, desenvolvimento),
+     só avisa. A conferência do `conferir:producao` (item 9) continua valendo antes de o site ir ao domínio.
+   - **Agendar:** de 1 minuto a 180 dias à frente; cancelar só antes de entrar (o banco também confere). A hora digitada
+     vai como está ("2026-12-24T18:00") e o servidor a lê **no fuso da unidade** (Juiz de Fora), nunca no do aparelho.
+   - Página livre sai do ar (e pode voltar); as fixas não saem (são o desenho do site). **Tirar do ar é recusado
+     enquanto houver link para a página** numa página no ar (o menu está nos Dados da casa) ou numa versão agendada que
+     ainda vai entrar; a mensagem diz quais páginas. E a conferência não deixa publicar link para uma página livre que
+     tem a saída do ar agendada.
+     **Limite registrado:** a conferência vale na hora de publicar ou agendar. Se depois disso uma página com link
+     agendado sair do ar por outro caminho que não passe por aqui (não existe hoje), o link quebraria; e uma versão
+     agendada só pode ter link para página livre que JÁ está no ar no momento de agendar.
+   - **Cancelar agendamento e devolver pedido ao mesmo tempo** (revisão): a página é travada antes de ler a situação;
+     o segundo recebe "já foi cancelado"/"já foi devolvido", nunca erro técnico (e a chave única, se chegar a ela, vira a
+     mesma mensagem). **Pedido já publicado não é devolvido**, nem o pedido trocado por um mais novo (devolve-se o
+     mais novo).
 4. **Quem pode** (matriz, decisão 0011): `site.editar` = sócios, administrador e gerente (grava rascunho, prévia, pede
    a publicação, cria página livre, envia foto); `site.publicar` = sócios e administrador (publica, agenda, tira do ar,
    cancela agendamento, devolve pedido e **tira o selo de provisório**). Cada rota confere no servidor; a recusa vai
@@ -63,6 +79,11 @@
    guardadas no banco. Código = 20 letras do sha256 (a mesma foto enviada de novo é a mesma). A descrição é o texto
    alternativo sugerido. As 14 fotos que vieram com o site continuam como arquivo do site (`apps/site/public/fotos`) e
    entram na biblioteca pelo nome (um teste confere o sha256 de cada uma).
+   **Cache de `/site-foto/<código>`** (revisão): o endereço é o resumo do arquivo, então o mesmo endereço é sempre a
+   mesma foto (nunca outra) e não precisa de versão no endereço. O que precisa é poder SUMIR: a foto que sai do site
+   (ex.: a pessoa retira a autorização de imagem, E25.6) deixa de ser servida em até 1 minuto (só sai foto de versão no
+   ar) e o navegador guarda por no máximo **1 hora** (`public, max-age=3600` com ETag; antes era 1 ano, `immutable`).
+   O endereço não muda quando a foto sai; quem já baixou pode ter a cópia por até 1 hora.
 7. **O site lê do painel pela vitrine.** O papel `erp_site` lê só `vitrine_site_pagina` (páginas no ar: chave, modelo,
    endereço, número da versão, conteúdo, `tem_provisorio`, quando entrou) e `vitrine_site_foto` (só fotos de versões no
    ar). Nunca rascunho, agendada, autor, nota, pedido ou id. O site confere de novo cada página com o modelo (página que

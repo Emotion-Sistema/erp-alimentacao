@@ -58,7 +58,8 @@ const segundos = () => Math.max(0, Number(process.env.VITRINE_CACHE_SEGUNDOS ?? 
 /** Teto da memória de fotos (bytes). Passou: sai a foto usada há mais tempo. */
 const TETO_DAS_FOTOS = 32 * 1024 * 1024;
 
-type Pools = { url: string; dados: Pool; fotos: Pool };
+/** `previa`: 1 conexão só para a prévia de rascunho (E25.4), que nunca disputa com a vitrine nem com as fotos. */
+type Pools = { url: string; dados: Pool; fotos: Pool; previa: Pool };
 type FotoGuardada = { conteudo: Buffer; versao: string };
 // Guardado em globalThis: o Next pode carregar o módulo mais de uma vez no mesmo processo.
 const g = globalThis as unknown as {
@@ -78,14 +79,17 @@ export function pools(): Pools | null {
     if (estado.pools) {
       void estado.pools.dados.end().catch(() => undefined);
       void estado.pools.fotos.end().catch(() => undefined);
+      void estado.pools.previa.end().catch(() => undefined);
     }
     const base = { connectionString: url, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 3_000, statement_timeout: 5_000 };
     const dados = new Pool({ ...base, max: 2 });
     const fotos = new Pool({ ...base, max: 1 });
+    const previa = new Pool({ ...base, max: 1 });
     // Sem isto, uma conexão parada que cai derruba o processo.
     dados.on("error", () => undefined);
     fotos.on("error", () => undefined);
-    estado.pools = { url, dados, fotos };
+    previa.on("error", () => undefined);
+    estado.pools = { url, dados, fotos, previa };
     estado.papelConferido = false;
   }
   return estado.pools;

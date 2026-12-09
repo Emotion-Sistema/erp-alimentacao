@@ -1,7 +1,8 @@
 /**
  * Leitura do painel do site (E25.4, decisão 0052, migração 0069). O site lê, com o papel `erp_site`, só o que está
  * publicado e no ar (visões vitrine_site_pagina e vitrine_site_foto): nunca rascunho, versão agendada, autor ou nota.
- * O rascunho só chega pela prévia (funções que exigem o link secreto).
+ * O rascunho só chega pela prévia (funções que exigem o link secreto), numa conexão só dela (`pools().previa`): a prévia
+ * nunca toma a vez da vitrine nem das fotos. O proxy também limita /previa a 30 pedidos por minuto por endereço.
  *
  * Atualização: como a vitrine, a leitura fica na memória por até VITRINE_CACHE_SEGUNDOS (padrão 30 s): a mudança
  * publicada (ou o agendamento que entrou) aparece em até 1 minuto. Banco fora: a última leitura boa; sem nenhuma, nula
@@ -127,7 +128,7 @@ export async function lerPrevia(token: string): Promise<{ pagina: PaginaLida; fo
   if (!REGRA_DO_LINK_DA_PREVIA.test(token)) return null;
   const p = pools();
   if (!p) throw new Error("site sem banco (DATABASE_URL_SITE)");
-  const c = await p.dados.connect();
+  const c = await p.previa.connect();
   try {
     await conferirPapel(c);
     const r = await c.query<{ chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown }>("SELECT * FROM site_ler_previa($1)", [token]);
@@ -147,7 +148,7 @@ export async function lerFotoDaPrevia(token: string, codigo: string): Promise<Bu
   if (!REGRA_DO_LINK_DA_PREVIA.test(token)) return null;
   const p = pools();
   if (!p) throw new Error("site sem banco (DATABASE_URL_SITE)");
-  await conferirPapel(p.fotos);
-  const r = await p.fotos.query<{ conteudo: Buffer | null }>("SELECT site_foto_da_previa($1, $2) AS conteudo", [token, codigo]);
+  await conferirPapel(p.previa);
+  const r = await p.previa.query<{ conteudo: Buffer | null }>("SELECT site_foto_da_previa($1, $2) AS conteudo", [token, codigo]);
   return r.rows[0]?.conteudo ?? null;
 }
