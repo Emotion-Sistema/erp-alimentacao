@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { consultar, entrar, sql } from "./ajudas";
+import { abrirLojaParaOTeste, consultar, entrar, sql, voltarHorarioDaLoja } from "./ajudas";
 
 /**
  * Fotos de antes e depois da segunda conferência do layout novo (decisão 0042, seção "Segunda conferência"). Só roda
@@ -95,9 +95,15 @@ test("segunda conferência: atendente (barra de baixo e a gaveta de escolher)", 
     {
       nome: "atd-gaveta-escolher",
       abrir: async (p) => {
-        await ir(p, "/atendimento/novo-pedido");
-        await p.getByRole("button", { name: /^Escolher Porção de batata frita,/ }).click();
-        await expect(p.getByTestId("janela-escolher")).toBeVisible();
+        // A loja aberta o dia todo: fora do horário o produto não abre.
+        abrirLojaParaOTeste();
+        try {
+          await ir(p, "/atendimento/novo-pedido");
+          await p.getByRole("button", { name: /^Escolher Porção de batata frita,/ }).click();
+          await expect(p.getByTestId("janela-escolher")).toBeVisible();
+        } finally {
+          voltarHorarioDaLoja();
+        }
       },
     },
   ]);

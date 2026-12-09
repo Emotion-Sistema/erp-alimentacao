@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { consultar, entrar, semEstouroDeLargura, sql } from "./ajudas";
+import { abrirLojaParaOTeste, consultar, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 /**
  * Segunda conferência do layout novo (decisão 0042, seção "Segunda conferência (08/12/2026)"): o que ela achou e foi
@@ -227,17 +227,23 @@ test.describe("Menores da segunda conferência", () => {
 
   test("Novo pedido: na gaveta de escolher a ajuda é o ?, sem Ver exemplo", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await entrar(page, "atendente");
-    await page.goto("/atendimento/novo-pedido");
-    await page.getByRole("button", { name: /^Escolher Porção de batata frita,/ }).click();
-    const janela = page.getByTestId("janela-escolher");
-    await expect(janela).toBeVisible();
-    await expect(janela.getByRole("button", { name: /Ver exemplo/ })).toHaveCount(0);
-    const ajudaTamanho = janela.getByRole("button", { name: "Ajuda de Tamanho" });
-    await expect(ajudaTamanho).toBeVisible();
-    await expect(janela.getByRole("button", { name: "Ajuda de Observação para a cozinha (opcional)" })).toBeVisible();
-    await ajudaTamanho.click();
-    await expect(janela.getByText("Escolha um tamanho. O preço muda conforme o tamanho.")).toBeVisible();
+    // A loja aberta o dia todo: fora do horário o produto aparece "Volta às 10:00" e não abre (falhava à noite).
+    abrirLojaParaOTeste();
+    try {
+      await entrar(page, "atendente");
+      await page.goto("/atendimento/novo-pedido");
+      await page.getByRole("button", { name: /^Escolher Porção de batata frita,/ }).click();
+      const janela = page.getByTestId("janela-escolher");
+      await expect(janela).toBeVisible();
+      await expect(janela.getByRole("button", { name: /Ver exemplo/ })).toHaveCount(0);
+      const ajudaTamanho = janela.getByRole("button", { name: "Ajuda de Tamanho" });
+      await expect(ajudaTamanho).toBeVisible();
+      await expect(janela.getByRole("button", { name: "Ajuda de Observação para a cozinha (opcional)" })).toBeVisible();
+      await ajudaTamanho.click();
+      await expect(janela.getByText("Escolha um tamanho. O preço muda conforme o tamanho.")).toBeVisible();
+    } finally {
+      voltarHorarioDaLoja();
+    }
   });
 
   test("Importar planilha: o passo 1 não repete o título", async ({ page }) => {
