@@ -1,0 +1,580 @@
+/**
+ * Loja online, parte 1 (E26, decisão 0051; RC-08): o cardápio do delivery, a revisão do pedido com tudo recalculado
+ * no servidor e as regras da loja na gestão.
+ *
+ * - O cardápio é o mesmo cadastro do atendente, com o PREÇO e a DISPONIBILIDADE do canal delivery (que desconta a
+ *   margem de segurança dos itens críticos, RC-09). Nunca custo, estoque em número nem nome de funcionário.
+ * - A revisão recebe só o que o cliente escolheu (produto, tamanho, adicionais, combo, quantidade, observação, forma de
+ *   receber e endereço) e faz TODA a conta aqui: preço, adicionais, taxa do bairro, frete grátis, mínimo, horário,
+ *   pausa, limite por faixa e previsão pela fila real (E16). Preço vindo do navegador é recusado (formato estrito).
+ * - Nenhuma função daqui grava pedido, ticket, reserva ou estoque: o pedido online só entra no fluxo do RC-01 na E27,
+ *   depois da confirmação autenticada do provedor de pagamento. "Pedir" é recusado enquanto o pagamento estiver
+ *   desligado.
+ * - A gestão (`delivery.configurar`) muda as regras e a área (bairros). Nada se apaga (RC-17): cada mudança é uma linha
+ *   nova, com quem e quando, e vai para a auditoria. A pausa e os horários do delivery são os de sempre (decisão 0016).
+ */
+import { z } from "zod";
+import { sql, type Banco } from "@erp/banco";
+import { auditar } from "./auditoria";
+import { cardapioDaUnidade } from "./cardapio";
+import { vendavel, type SituacaoDoProduto } from "./cardapio-comum";
+import { calcularDisponibilidade } from "./disponibilidade";
+import { ErroDeRegra } from "./erros";
+import { faixaEHorario, lerCenario, preverNoCenario, unidadesDasPartes } from "./estimativa";
+import { textoDaSituacao, type MotivoFechado } from "./horarios-comum";
+import {
+  AVISO_DO_PAGAMENTO,
+  CONFIG_PADRAO_DA_LOJA_ONLINE,
+  contasDoPedidoOnline,
+  FAIXAS_DE_MINUTOS,
+  FORMAS_DE_RECEBER,
+  LINHAS_NO_CARRINHO,
+  nomeDoBairroComparavel,
+  QUANTIDADE_POR_LINHA,
+  type BairroAtendido,
+  type BairroNaGestao,
+  type CardapioOnline,
+  type ConfigDaLojaOnline,
+  type EnderecoDeEntrega,
+  type FaixaDeMinutos,
+  type ItemRevisado,
+  type LojaAgora,
+  type LojaOnlineNaGestao,
+  type RevisaoDoPedidoOnline,
+} from "./loja-online-comum";
+import { esquemaEscolha } from "./pedidos";
+import { detalheDoPreco } from "./pedidos-consulta";
+import { pode } from "./permissoes";
+import { calcularPrecoDoItem } from "./preco-do-item";
+import { textoDosCentavos, type EscolhaDoItem } from "./produtos-comum";
+import { exigir, type Ator } from "./sessao";
+
+export * from "./loja-online-comum";
+
+const MAIOR_ID = 2_147_483_647;
+/** Bairros por unidade (teto de proteção; a casa atende uma cidade). */
+export const BAIRROS_POR_UNIDADE = 300;
+
+function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
+  const r = esquema.safeParse(dados);
+  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
+  return r.data;
+}
+
+const semControle = (v: string) => !/\p{Cc}/u.test(v);
+const id = (mensagem: string) => z.number({ error: mensagem }).int(mensagem).positive(mensagem).max(MAIOR_ID, mensagem);
+const texto = (rotulo: string, min: number, max: number) =>
+  z
+    .string({ error: `${rotulo}: texto inválido.` })
+    .trim()
+    .transform((v) => v.replace(/\s+/g, " "))
+    .pipe(
+      z
+        .string()
+        .min(min, min <= 1 ? `Preencha ${rotulo.toLowerCase()}.` : `${rotulo}: pelo menos ${min} letras.`)
+        .max(max, `${rotulo}: no máximo ${max} letras.`)
+        .refine(semControle, `${rotulo}: caractere inválido.`),
+    );
+/** Texto opcional: vazio vira "sem". */
+const textoOpcional = (rotulo: string, max: number) =>
+  z
+    .string({ error: `${rotulo}: texto inválido.` })
+    .trim()
+    .transform((v) => v.replace(/\s+/g, " "))
+    .pipe(z.string().max(max, `${rotulo}: no máximo ${max} letras.`).refine(semControle, `${rotulo}: caractere inválido.`))
+    .optional()
+    .transform((v) => (v ? v : undefined));
+
+// ---------------------------------------------------------------- leitura comum
+
+type Unidade = { id: number; fuso: string };
+
+/** A unidade da loja online: a mesma do site (a primeira; a casa tem uma loja só, hipótese da 0051). */
+async function unidadeDaLojaOnline(db: Banco): Promise<Unidade> {
+  const u = (await sql<{ id: number; fuso: string }>`SELECT id, fuso_horario AS fuso FROM site_unidade`.execute(db)).rows[0];
+  if (!u) throw new ErroDeRegra("nao_encontrado", "A loja online ainda não está pronta.");
+  return u;
+}
+
+async function unidadeDoAtor(db: Banco, quem: Ator): Promise<Unidade> {
+  if (!quem.unidadeId) throw new ErroDeRegra("dados_invalidos", "Seu cargo ativo não tem unidade.");
+  const u = (await sql<{ fuso: string }>`SELECT fuso_horario AS fuso FROM unidade WHERE id = ${quem.unidadeId}`.execute(db)).rows[0];
+  return { id: quem.unidadeId, fuso: u?.fuso ?? "America/Sao_Paulo" };
+}
+
+type LinhaDaConfig = {
+  aceita_entrega: boolean;
+  aceita_retirada: boolean;
+  pedido_minimo_centavos: number;
+  frete_gratis_acima_centavos: number | null;
+  limite_por_faixa: number | null;
+  faixa_minutos: number;
+  prazo_extra_min: number;
+  por: string;
+  em: Date;
+};
+
+/** As regras que valem (a última linha da unidade) ou o padrão, e quem mudou por último. */
+export async function configDaLojaOnline(db: Banco, unidadeId: number): Promise<{ config: ConfigDaLojaOnline; ultima: { por: string; em: string } | null }> {
+  const c = (
+    await sql<LinhaDaConfig>`
+      SELECT c.aceita_entrega, c.aceita_retirada, c.pedido_minimo_centavos, c.frete_gratis_acima_centavos, c.limite_por_faixa,
+        c.faixa_minutos, c.prazo_extra_min, u.nome AS por, c.em
+      FROM loja_online_config c JOIN usuario u ON u.id = c.por
+      WHERE c.unidade_id = ${unidadeId} ORDER BY c.id DESC LIMIT 1`.execute(db)
+  ).rows[0];
+  if (!c) return { config: { ...CONFIG_PADRAO_DA_LOJA_ONLINE }, ultima: null };
+  return {
+    config: {
+      aceitaEntrega: c.aceita_entrega,
+      aceitaRetirada: c.aceita_retirada,
+      pedidoMinimoCentavos: c.pedido_minimo_centavos,
+      freteGratisAcimaCentavos: c.frete_gratis_acima_centavos,
+      limitePorFaixa: c.limite_por_faixa,
+      faixaMinutos: c.faixa_minutos as FaixaDeMinutos,
+      prazoExtraMin: c.prazo_extra_min,
+      pagamentoOnline: false,
+      pagarNaEntrega: false,
+    },
+    ultima: { por: c.por, em: new Date(c.em).toISOString() },
+  };
+}
+
+/** Todos os bairros da unidade, com a versão que vale (ativos primeiro, por nome). */
+async function bairrosDaUnidade(db: Banco, unidadeId: number): Promise<BairroNaGestao[]> {
+  const r = await sql<{ id: number; nome: string; taxa_centavos: number; minutos_entrega: number; ativo: boolean; por: string; em: Date }>`
+    SELECT DISTINCT ON (b.id) b.id, v.nome, v.taxa_centavos, v.minutos_entrega, v.ativo, u.nome AS por, v.em
+    FROM loja_online_bairro b
+    JOIN loja_online_bairro_versao v ON v.bairro_id = b.id
+    JOIN usuario u ON u.id = v.por
+    WHERE b.unidade_id = ${unidadeId}
+    ORDER BY b.id, v.id DESC`.execute(db);
+  return r.rows
+    .map((x) => ({
+      id: x.id,
+      nome: x.nome,
+      taxaCentavos: x.taxa_centavos,
+      minutosEntrega: x.minutos_entrega,
+      ativo: x.ativo,
+      ultima: { por: x.por, em: new Date(x.em).toISOString() },
+    }))
+    .sort((a, b) => Number(b.ativo) - Number(a.ativo) || a.nome.localeCompare(b.nome, "pt-BR"));
+}
+
+const publico = (b: BairroNaGestao): BairroAtendido => ({ id: b.id, nome: b.nome, taxaCentavos: b.taxaCentavos, minutosEntrega: b.minutosEntrega });
+
+/** O delivery agora (horário do canal, da loja e pausa): a mesma função do banco que decide a venda (decisão 0016). */
+async function situacaoDoDelivery(db: Banco, u: Unidade): Promise<{ aberta: boolean; texto: string }> {
+  const s = (
+    await sql<{ aberta: boolean; motivo: MotivoFechado | null; abre_as: Date | null }>`
+      SELECT s.aberta, s.motivo, s.abre_as FROM situacao_de_venda(${u.id}, 'delivery', NULL, now()) s`.execute(db)
+  ).rows[0]!;
+  const abreAs = s.abre_as ? new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: u.fuso }).format(new Date(s.abre_as)) : null;
+  return { aberta: s.aberta, texto: textoDaSituacao({ aberta: s.aberta, motivo: s.motivo, abreAs }, "delivery") };
+}
+
+/**
+ * Pedidos do delivery na faixa de horário de agora (os não cancelados): o que conta para o limite. Nesta etapa só o
+ * atendente abre pedido do delivery; na E27 o pedido online pago também conta aqui.
+ */
+async function pedidosNaFaixa(db: Banco, unidadeId: number, faixaMinutos: FaixaDeMinutos): Promise<{ pedidos: number; comecou: Date; acaba: Date }> {
+  const r = (
+    await sql<{ pedidos: number; comecou: Date; acaba: Date }>`
+      WITH f AS (SELECT date_bin(make_interval(mins => ${faixaMinutos}), now(), timestamptz '2000-01-01 00:00:00+00') AS comecou)
+      SELECT f.comecou, f.comecou + make_interval(mins => ${faixaMinutos}) AS acaba,
+        (SELECT count(*)::int FROM pedido p
+          WHERE p.unidade_id = ${unidadeId} AND p.canal = 'delivery' AND p.aberto_em >= f.comecou
+            AND NOT EXISTS (SELECT 1 FROM pedido_fim x WHERE x.pedido_id = p.id AND x.situacao = 'cancelado')) AS pedidos
+      FROM f`.execute(db)
+  ).rows[0]!;
+  return { pedidos: r.pedidos, comecou: new Date(r.comecou), acaba: new Date(r.acaba) };
+}
+
+const horaLocal = (d: Date, fuso: string) => new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: fuso }).format(d);
+
+// ---------------------------------------------------------------- público: cardápio
+
+/**
+ * O cardápio da loja online (público, sem login): a loja agora, os produtos com o preço e a situação do delivery e os
+ * bairros atendidos com a taxa. Os ids de produto, tamanho, adicional e combo são as referências do pedido (como na
+ * página da mesa, decisão 0034); nada mais interno.
+ */
+export async function cardapioOnline(db: Banco): Promise<CardapioOnline> {
+  const u = await unidadeDaLojaOnline(db);
+  const [{ config }, situacao, bairros, itens] = await Promise.all([
+    configDaLojaOnline(db, u.id),
+    situacaoDoDelivery(db, u),
+    bairrosDaUnidade(db, u.id),
+    cardapioDaUnidade(db, u.id, "delivery"),
+  ]);
+  const faixa = config.limitePorFaixa === null ? null : await pedidosNaFaixa(db, u.id, config.faixaMinutos);
+  const loja: LojaAgora = {
+    aberta: situacao.aberta,
+    texto: situacao.texto,
+    aceitaEntrega: config.aceitaEntrega,
+    aceitaRetirada: config.aceitaRetirada,
+    pedidoMinimoCentavos: config.pedidoMinimoCentavos,
+    freteGratisAcimaCentavos: config.freteGratisAcimaCentavos,
+    cheia: faixa !== null && config.limitePorFaixa !== null && faixa.pedidos >= config.limitePorFaixa,
+    pagamentoOnline: false,
+    avisoPagamento: AVISO_DO_PAGAMENTO,
+  };
+  return {
+    loja,
+    // Só o que o cliente precisa: sem foto (ainda) e sem tempo de preparo do cadastro.
+    itens: itens.map((i) => ({ id: i.id, nome: i.nome, categoria: i.categoria, precoCentavos: i.precoCentavos, situacao: i.situacao, voltaAs: i.voltaAs, escolhas: i.escolhas })),
+    bairros: config.aceitaEntrega ? bairros.filter((b) => b.ativo).map(publico) : [],
+  };
+}
+
+// ---------------------------------------------------------------- público: revisar o pedido
+
+const esquemaItem = z
+  .object(
+    {
+      produtoId: id("Produto não encontrado."),
+      quantidade: z
+        .number({ error: "Quantidade inválida." })
+        .int("Quantidade inteira.")
+        .min(1, `Quantidade de 1 a ${QUANTIDADE_POR_LINHA}.`)
+        .max(QUANTIDADE_POR_LINHA, `Quantidade de 1 a ${QUANTIDADE_POR_LINHA}.`),
+      escolha: esquemaEscolha.optional(),
+      observacao: textoOpcional("Observação", 140),
+    },
+    { error: "Item em formato inválido." },
+  )
+  .strict();
+
+const esquemaEndereco = z
+  .object(
+    {
+      rua: texto("Rua", 2, 120),
+      numero: z
+        .string({ error: "Número inválido." })
+        .trim()
+        .min(1, "Preencha o número (ou S/N).")
+        .max(10, "Número: no máximo 10 letras.")
+        .regex(/^[0-9A-Za-z /-]+$/, "Número: só números, letras, espaço, / e -."),
+      complemento: textoOpcional("Complemento", 60),
+      referencia: textoOpcional("Ponto de referência", 120),
+      cep: z
+        .string({ error: "CEP inválido." })
+        .trim()
+        .optional()
+        .transform((v) => (v ? v : undefined))
+        .refine((v) => v === undefined || /^\d{5}-?\d{3}$/.test(v), "CEP: 8 números (ex.: 36010-000).")
+        .transform((v) => (v ? `${v.replace("-", "").slice(0, 5)}-${v.replace("-", "").slice(5)}` : undefined)),
+    },
+    { error: "Endereço em formato inválido." },
+  )
+  .strict();
+
+const esquemaRevisar = z
+  .object(
+    {
+      chave: z.string({ error: "Chave inválida." }).regex(/^[A-Za-z0-9_-]{8,100}$/, "Chave inválida."),
+      receber: z.enum(FORMAS_DE_RECEBER, { error: "Escolha entrega ou retirada." }),
+      itens: z.array(esquemaItem, { error: "Itens em formato inválido." }).min(1, "O carrinho está vazio.").max(LINHAS_NO_CARRINHO, `No máximo ${LINHAS_NO_CARRINHO} itens no carrinho.`),
+      bairroId: id("Bairro não encontrado.").optional(),
+      endereco: esquemaEndereco.optional(),
+    },
+    { error: "Pedido em formato inválido." },
+  )
+  .strict();
+
+/** Mensagem curta do que impede um produto (sem número de estoque). */
+function problemaDaSituacao(s: SituacaoDoProduto, voltaAs: string | null): string {
+  if (s === "fora_do_horario") return voltaAs ? `Fora do horário agora. Volta às ${voltaAs}.` : "Fora do horário agora.";
+  return "Acabou por hoje.";
+}
+
+/**
+ * Revisa o carrinho: tudo calculado aqui, nada confiado ao navegador. Devolve o que pode entrar, o total e o que
+ * impede fechar o pedido agora. Não grava nada.
+ */
+export async function revisarPedidoOnline(db: Banco, dados: unknown): Promise<RevisaoDoPedidoOnline> {
+  const d = validar(esquemaRevisar, dados);
+  const u = await unidadeDaLojaOnline(db);
+  const [{ config }, situacao, bairros] = await Promise.all([configDaLojaOnline(db, u.id), situacaoDoDelivery(db, u), bairrosDaUnidade(db, u.id)]);
+  const impedimentos: string[] = [];
+  if (!situacao.aberta) impedimentos.push(`A loja online não está recebendo pedidos agora (${situacao.texto.toLocaleLowerCase("pt-BR")}).`);
+  const entrega = d.receber === "entrega";
+  if (entrega && !config.aceitaEntrega) impedimentos.push("A loja não está fazendo entregas agora. Escolha retirar na loja.");
+  if (!entrega && !config.aceitaRetirada) impedimentos.push("A retirada na loja não está disponível agora. Escolha a entrega.");
+
+  // Bairro e endereço (só na entrega; na retirada, o que vier é ignorado).
+  let bairro: BairroNaGestao | null = null;
+  let endereco: EnderecoDeEntrega | null = null;
+  if (entrega && config.aceitaEntrega) {
+    if (d.bairroId === undefined) impedimentos.push("Escolha o seu bairro.");
+    else {
+      bairro = bairros.find((b) => b.id === d.bairroId && b.ativo) ?? null;
+      if (!bairro) impedimentos.push("Ainda não entregamos neste endereço: o bairro está fora da nossa área de entrega.");
+    }
+    if (!d.endereco) impedimentos.push("Informe a rua e o número para a entrega.");
+    else if (bairro) endereco = { bairroId: bairro.id, ...d.endereco };
+  }
+
+  // Itens: preço do canal delivery e disponibilidade (com a margem de segurança), um por um.
+  const precos = await Promise.all(
+    d.itens.map(async (i) => {
+      try {
+        return { ok: true as const, preco: await calcularPrecoDoItem(db, i.produtoId, "delivery", (i.escolha ?? {}) as EscolhaDoItem) };
+      } catch (e) {
+        if (!(e instanceof ErroDeRegra)) throw e;
+        return { ok: false as const, motivo: e.message };
+      }
+    }),
+  );
+  const ids = [...new Set(d.itens.map((i) => i.produtoId))];
+  const partes = [...new Set(precos.flatMap((p) => (p.ok ? p.preco.combo.map((c) => c.produtoId) : [])))];
+  const [nomes, disp] = await Promise.all([
+    sql<{ id: number; nome: string }>`SELECT id, nome FROM produto WHERE id = ANY(${ids}::int[])`.execute(db).then((r) => new Map(r.rows.map((x) => [x.id, x.nome]))),
+    calcularDisponibilidade(db, { unidadeId: u.id, canal: "delivery", produtoIds: [...new Set([...ids, ...partes])] }),
+  ]);
+  const voltaAs = (produtoId: number) => {
+    const a = disp.get(produtoId)?.horario?.abreAs;
+    return a ? horaLocal(new Date(a), u.fuso) : null;
+  };
+
+  // Quanto do carrinho pede de cada produto (o combo pede as partes): não passar das porções que dá para vender.
+  const pedido = new Map<number, number>();
+  d.itens.forEach((i, n) => {
+    const p = precos[n]!;
+    if (!p.ok) return;
+    for (const id of p.preco.combo.length ? p.preco.combo.map((c) => c.produtoId) : [i.produtoId]) pedido.set(id, (pedido.get(id) ?? 0) + i.quantidade);
+  });
+  const passou = new Set([...pedido].filter(([id, q]) => {
+    const porcoes = disp.get(id)?.porcoes;
+    return porcoes !== null && porcoes !== undefined && q > porcoes;
+  }).map(([id]) => id));
+
+  const itens: ItemRevisado[] = d.itens.map((i, indice) => {
+    const p = precos[indice]!;
+    const base = { indice, produtoId: i.produtoId, nome: nomes.get(i.produtoId) ?? "Produto", quantidade: i.quantidade, observacao: i.observacao ?? null };
+    if (!p.ok) return { ...base, detalhe: [], unitarioCentavos: null, totalCentavos: 0, problema: nomes.has(i.produtoId) ? p.motivo : "Este produto não está mais no cardápio." };
+    const dd = disp.get(i.produtoId);
+    let problema: string | null = null;
+    if (dd && !vendavel(dd.situacao)) problema = problemaDaSituacao(dd.situacao, voltaAs(i.produtoId));
+    else if (dd && p.preco.tamanho && dd.tamanhosEsgotados.includes(p.preco.tamanho.id)) problema = `O tamanho ${p.preco.tamanho.nome} acabou por hoje.`;
+    else if (dd && p.preco.adicionais.some((a) => dd.adicionaisEsgotados.includes(a.id)))
+      problema = `Acabou: ${p.preco.adicionais.filter((a) => dd.adicionaisEsgotados.includes(a.id)).map((a) => a.nome).join(", ")}.`;
+    else {
+      const parte = p.preco.combo.find((c) => {
+        const x = disp.get(c.produtoId);
+        return !x || !vendavel(x.situacao) || (c.tamanhoId !== null && x.tamanhosEsgotados.includes(c.tamanhoId));
+      });
+      if (parte) problema = `${parte.parte}: ${parte.produto} acabou. Escolha outra opção.`;
+      else if ([i.produtoId, ...p.preco.combo.map((c) => c.produtoId)].some((x) => passou.has(x))) problema = "Não temos essa quantidade agora. Diminua a quantidade.";
+    }
+    return {
+      ...base,
+      detalhe: detalheDoPreco(p.preco),
+      unitarioCentavos: problema ? null : p.preco.unitarioCentavos,
+      totalCentavos: problema ? 0 : p.preco.unitarioCentavos * i.quantidade,
+      problema,
+    };
+  });
+  if (itens.some((i) => i.problema)) impedimentos.push("Tire do carrinho o que não está disponível (ou troque a escolha).");
+
+  const subtotal = itens.reduce((t, i) => t + i.totalCentavos, 0);
+  const contas = contasDoPedidoOnline({
+    subtotalCentavos: subtotal,
+    receber: d.receber,
+    taxaDoBairroCentavos: bairro?.taxaCentavos ?? null,
+    freteGratisAcimaCentavos: config.freteGratisAcimaCentavos,
+    pedidoMinimoCentavos: config.pedidoMinimoCentavos,
+  });
+  if (contas.faltaParaMinimoCentavos > 0)
+    impedimentos.push(`O pedido mínimo é ${textoDosCentavos(config.pedidoMinimoCentavos)} em produtos. Faltam ${textoDosCentavos(contas.faltaParaMinimoCentavos)}.`);
+
+  // Limite de pedidos por faixa de horário (a cozinha não afoga).
+  if (config.limitePorFaixa !== null) {
+    const f = await pedidosNaFaixa(db, u.id, config.faixaMinutos);
+    if (f.pedidos >= config.limitePorFaixa) impedimentos.push(`A cozinha está cheia agora. Tente de novo a partir das ${horaLocal(f.acaba, u.fuso)}.`);
+  }
+
+  // Previsão pela fila real (E16): o pedido online vai embalado; mais o prazo a mais e o tempo de entrega do bairro.
+  let estimativa: RevisaoDoPedidoOnline["estimativa"] = null;
+  const paraEstimar = d.itens.flatMap((i, n) => {
+    const p = precos[n]!;
+    if (!p.ok || itens[n]!.problema) return [];
+    return p.preco.combo.length ? p.preco.combo.map((c) => ({ produtoId: c.produtoId, quantidade: i.quantidade })) : [{ produtoId: i.produtoId, quantidade: i.quantidade }];
+  });
+  if (paraEstimar.length) {
+    const [cenario, unidades] = await Promise.all([lerCenario(db, u.id), unidadesDasPartes(db, u.id, paraEstimar)]);
+    const e = preverNoCenario(cenario, unidades, true);
+    const segundos = e.prontoS + config.prazoExtraMin * 60 + (entrega && bairro ? bairro.minutosEntrega * 60 : 0);
+    const f = faixaEHorario(cenario.agora, segundos);
+    estimativa = { texto: f.texto, previstoPara: f.previstoPara };
+  }
+
+  return {
+    chave: d.chave,
+    receber: d.receber,
+    itens,
+    subtotalCentavos: subtotal,
+    ...contas,
+    bairro: bairro ? { id: bairro.id, nome: bairro.nome } : null,
+    endereco,
+    estimativa,
+    impedimentos,
+    pronto: impedimentos.length === 0,
+    podePagar: false,
+    avisoPagamento: AVISO_DO_PAGAMENTO,
+  };
+}
+
+/**
+ * "Pagar" (E27). Enquanto o pagamento online estiver desligado, sempre recusa, sem gravar nada: o pedido online não
+ * vai para a cozinha nem baixa estoque sem a confirmação autenticada do provedor. O formato é conferido antes (o mesmo
+ * da revisão), para a recusa não servir de atalho a dados ruins.
+ */
+export async function pedirOnline(dados: unknown): Promise<never> {
+  validar(esquemaRevisar, dados);
+  // PAGAMENTO_ONLINE_LIGADO é falso e o banco recusa ligar (migração 0068). Ligar é a E27 (migração nova, provedor e
+  // revisão): até lá não existe caminho que grave pedido online.
+  throw new ErroDeRegra("conflito", AVISO_DO_PAGAMENTO);
+}
+
+// ---------------------------------------------------------------- gestão
+
+/** A tela Loja online (Configurações): regras, área, situação, pausas e quantos pedidos na faixa. */
+export async function verLojaOnline(db: Banco, ator: Ator | null): Promise<LojaOnlineNaGestao> {
+  const quem = await exigir(db, ator, "delivery.configurar", { tipo: "loja_online" });
+  return lojaOnlineNaGestao(db, quem);
+}
+
+async function lojaOnlineNaGestao(db: Banco, quem: Ator): Promise<LojaOnlineNaGestao> {
+  const u = await unidadeDoAtor(db, quem);
+  const [{ config, ultima }, bairros, agora, pausas] = await Promise.all([
+    configDaLojaOnline(db, u.id),
+    bairrosDaUnidade(db, u.id),
+    situacaoDoDelivery(db, u),
+    sql<{ id: number; inicio: Date; ate: Date | null; motivo: string; por: string }>`
+      SELECT p.id, p.inicio, p.ate, p.motivo, us.nome AS por
+      FROM pausa_venda p JOIN usuario us ON us.id = p.criada_por
+      WHERE p.unidade_id = ${u.id} AND p.encerrada_em IS NULL AND p.canal = 'delivery' AND p.categoria_id IS NULL
+        AND (p.ate IS NULL OR p.ate > now())
+      ORDER BY p.id`.execute(db),
+  ]);
+  const faixa = await pedidosNaFaixa(db, u.id, config.faixaMinutos);
+  return {
+    config,
+    ultimaMudanca: ultima,
+    bairros,
+    agora,
+    pausas: pausas.rows.map((p) => ({ id: p.id, inicio: new Date(p.inicio).toISOString(), ate: p.ate ? new Date(p.ate).toISOString() : null, motivo: p.motivo, por: p.por })),
+    pedidosNaFaixa: faixa.pedidos,
+    faixaComecou: faixa.comecou.toISOString(),
+    podePausar: pode(quem.cargoAtivo, "horarios.gerenciar"),
+  };
+}
+
+const centavos = (rotulo: string, min: number, max: number) =>
+  z
+    .number({ error: `${rotulo}: valor inválido.` })
+    .int(`${rotulo}: valor em centavos inteiros.`)
+    .min(min, `${rotulo}: de ${textoDosCentavos(min)} a ${textoDosCentavos(max)}.`)
+    .max(max, `${rotulo}: de ${textoDosCentavos(min)} a ${textoDosCentavos(max)}.`);
+
+const esquemaConfig = z
+  .object(
+    {
+      aceitaEntrega: z.boolean({ error: "Diga se a loja faz entrega." }),
+      aceitaRetirada: z.boolean({ error: "Diga se a loja aceita retirada." }),
+      pedidoMinimoCentavos: centavos("Pedido mínimo", 0, 1_000_000),
+      freteGratisAcimaCentavos: centavos("Frete grátis", 1, 1_000_000).nullable(),
+      limitePorFaixa: z.number({ error: "Limite inválido." }).int("Limite: número inteiro.").min(1, "Limite de 1 a 500 pedidos.").max(500, "Limite de 1 a 500 pedidos.").nullable(),
+      faixaMinutos: z.literal(FAIXAS_DE_MINUTOS, { error: "Faixa de 15, 30 ou 60 minutos." }),
+      prazoExtraMin: z.number({ error: "Prazo inválido." }).int("Prazo: minutos inteiros.").min(0, "Prazo a mais de 0 a 180 minutos.").max(180, "Prazo a mais de 0 a 180 minutos."),
+    },
+    { error: "Regras em formato inválido." },
+  )
+  .strict()
+  .refine((c) => c.aceitaEntrega || c.aceitaRetirada, "Escolha entrega, retirada ou as duas. Para parar de vender por um tempo, use a pausa.");
+
+/** Muda as regras da loja online: uma linha nova (nada se apaga), na auditoria com antes e depois. Igual: não grava. */
+export async function salvarConfigDaLojaOnline(db: Banco, ator: Ator | null, dados: unknown): Promise<LojaOnlineNaGestao> {
+  const quem = await exigir(db, ator, "delivery.configurar", { tipo: "loja_online_config" });
+  const d = validar(esquemaConfig, dados);
+  const u = await unidadeDoAtor(db, quem);
+  await db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_online_config:${u.id}`}))`.execute(trx);
+    const { config: antes } = await configDaLojaOnline(trx, u.id);
+    const depois: ConfigDaLojaOnline = { ...d, pagamentoOnline: false, pagarNaEntrega: false };
+    if (JSON.stringify(antes) === JSON.stringify({ ...antes, ...depois })) return;
+    const r = await sql<{ id: string }>`
+      INSERT INTO loja_online_config (unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, frete_gratis_acima_centavos,
+        limite_por_faixa, faixa_minutos, prazo_extra_min, por)
+      VALUES (${u.id}, ${d.aceitaEntrega}, ${d.aceitaRetirada}, ${d.pedidoMinimoCentavos}, ${d.freteGratisAcimaCentavos}, ${d.limitePorFaixa},
+        ${d.faixaMinutos}, ${d.prazoExtraMin}, ${quem.usuarioId})
+      RETURNING id`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "delivery.configurar",
+      resultado: "permitido",
+      alvoTipo: "loja_online_config",
+      alvoId: r.rows[0]!.id,
+      detalhes: { antes, depois },
+      ip: quem.ip,
+    });
+  });
+  return lojaOnlineNaGestao(db, quem);
+}
+
+const esquemaBairro = z
+  .object(
+    {
+      id: id("Bairro não encontrado.").optional(),
+      nome: texto("Nome do bairro", 2, 60),
+      taxaCentavos: centavos("Taxa de entrega", 0, 50_000),
+      minutosEntrega: z.number({ error: "Tempo de entrega inválido." }).int("Tempo de entrega: minutos inteiros.").min(0, "Tempo de entrega de 0 a 180 minutos.").max(180, "Tempo de entrega de 0 a 180 minutos."),
+      ativo: z.boolean({ error: "Diga se o bairro está ativo." }).optional().default(true),
+    },
+    { error: "Bairro em formato inválido." },
+  )
+  .strict();
+
+/**
+ * Cria (sem id) ou muda (com id) um bairro da área de entrega: sempre uma versão nova (desativar também), com quem e
+ * quando, na auditoria. Dois bairros ativos com o mesmo nome (sem acento e sem maiúscula) não podem.
+ */
+export async function salvarBairroDaLojaOnline(db: Banco, ator: Ator | null, dados: unknown): Promise<LojaOnlineNaGestao> {
+  const quem = await exigir(db, ator, "delivery.configurar", { tipo: "loja_online_bairro" });
+  const d = validar(esquemaBairro, dados);
+  const u = await unidadeDoAtor(db, quem);
+  await db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_online_bairro:${u.id}`}))`.execute(trx);
+    const todos = await bairrosDaUnidade(trx, u.id);
+    const atual = d.id === undefined ? null : (todos.find((b) => b.id === d.id) ?? null);
+    // Bairro de outra unidade responde igual a "não existe".
+    if (d.id !== undefined && !atual) throw new ErroDeRegra("nao_encontrado", "Bairro não encontrado.");
+    if (!atual && todos.length >= BAIRROS_POR_UNIDADE) throw new ErroDeRegra("conflito", `No máximo ${BAIRROS_POR_UNIDADE} bairros. Desative os que não atende mais.`);
+    if (d.ativo) {
+      const igual = todos.find((b) => b.ativo && b.id !== atual?.id && nomeDoBairroComparavel(b.nome) === nomeDoBairroComparavel(d.nome));
+      if (igual) throw new ErroDeRegra("conflito", `Já existe o bairro ${igual.nome} na área de entrega.`);
+    }
+    if (atual && atual.nome === d.nome && atual.taxaCentavos === d.taxaCentavos && atual.minutosEntrega === d.minutosEntrega && atual.ativo === d.ativo) return;
+    const bairroId =
+      atual?.id ??
+      (await sql<{ id: number }>`INSERT INTO loja_online_bairro (unidade_id, criado_por) VALUES (${u.id}, ${quem.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
+    const v = await sql<{ id: string }>`
+      INSERT INTO loja_online_bairro_versao (bairro_id, nome, taxa_centavos, minutos_entrega, ativo, por)
+      VALUES (${bairroId}, ${d.nome}, ${d.taxaCentavos}, ${d.minutosEntrega}, ${d.ativo}, ${quem.usuarioId}) RETURNING id`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "delivery.configurar",
+      resultado: "permitido",
+      alvoTipo: "loja_online_bairro",
+      alvoId: bairroId,
+      detalhes: {
+        versao: v.rows[0]!.id,
+        antes: atual ? { nome: atual.nome, taxaCentavos: atual.taxaCentavos, minutosEntrega: atual.minutosEntrega, ativo: atual.ativo } : null,
+        depois: { nome: d.nome, taxaCentavos: d.taxaCentavos, minutosEntrega: d.minutosEntrega, ativo: d.ativo },
+      },
+      ip: quem.ip,
+    });
+  });
+  return lojaOnlineNaGestao(db, quem);
+}

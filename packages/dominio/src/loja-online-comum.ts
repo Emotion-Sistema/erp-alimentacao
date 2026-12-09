@@ -1,0 +1,191 @@
+/**
+ * Loja online, parte 1 (E26, decisão 0051; RC-08): as partes sem banco, usadas pela loja do cliente, pela tela da
+ * gestão e pelo servidor (`@erp/dominio/loja-online`). Dinheiro sempre em centavos inteiros.
+ *
+ * O que vale é sempre a conta do SERVIDOR (`revisarPedidoOnline`): a loja do cliente só mostra o que o servidor devolve.
+ * Nesta etapa não há pagamento: o pedido online não vai para a cozinha nem baixa estoque (isso é da E27, depois da
+ * confirmação autenticada do provedor de pagamento).
+ */
+import type { ItemDoCardapio } from "./cardapio-comum";
+
+/** Pagamento online: DESLIGADO até a E27 (o banco também recusa ligar; migração 0068). */
+export const PAGAMENTO_ONLINE_LIGADO = false;
+export const AVISO_DO_PAGAMENTO = "Pagamento online em breve. Por enquanto, a loja online mostra o pedido e o total, mas ainda não recebe pedidos.";
+
+/** Tamanho da faixa de horário do limite de pedidos (minutos). */
+export const FAIXAS_DE_MINUTOS = [15, 30, 60] as const;
+export type FaixaDeMinutos = (typeof FAIXAS_DE_MINUTOS)[number];
+
+/** Até quantas linhas no carrinho e quantas unidades por linha (proteção do servidor; um pedido grande liga para a loja). */
+export const LINHAS_NO_CARRINHO = 30;
+export const QUANTIDADE_POR_LINHA = 20;
+
+export type ConfigDaLojaOnline = {
+  aceitaEntrega: boolean;
+  aceitaRetirada: boolean;
+  /** Mínimo dos produtos (sem a taxa); 0 = sem mínimo. */
+  pedidoMinimoCentavos: number;
+  /** Frete grátis a partir deste valor dos produtos; nulo = nunca. */
+  freteGratisAcimaCentavos: number | null;
+  /** Pedidos online por faixa de horário; nulo = sem limite. */
+  limitePorFaixa: number | null;
+  faixaMinutos: FaixaDeMinutos;
+  /** Minutos a mais na previsão que o cliente vê. */
+  prazoExtraMin: number;
+  /** Sempre falso nesta etapa (E27). */
+  pagamentoOnline: false;
+  /** Hipótese da 0051: desligado (o RC-08 deixa a escolha para a casa). */
+  pagarNaEntrega: false;
+};
+
+/** Sem nenhuma mudança gravada: as duas formas de receber, sem mínimo, sem frete grátis, sem limite. */
+export const CONFIG_PADRAO_DA_LOJA_ONLINE: ConfigDaLojaOnline = {
+  aceitaEntrega: true,
+  aceitaRetirada: true,
+  pedidoMinimoCentavos: 0,
+  freteGratisAcimaCentavos: null,
+  limitePorFaixa: null,
+  faixaMinutos: 30,
+  prazoExtraMin: 0,
+  pagamentoOnline: false,
+  pagarNaEntrega: false,
+};
+
+export const FORMAS_DE_RECEBER = ["entrega", "retirada"] as const;
+export type FormaDeReceber = (typeof FORMAS_DE_RECEBER)[number];
+export const NOME_DA_FORMA_DE_RECEBER: Readonly<Record<FormaDeReceber, string>> = { entrega: "Entrega", retirada: "Retirar na loja" };
+
+// ---------------------------------------------------------------- o que o cliente recebe
+
+/** Um bairro atendido, como o cliente vê. */
+export type BairroAtendido = { id: number; nome: string; taxaCentavos: number; minutosEntrega: number };
+
+/** A loja agora: aberta ou não, por quê, e as regras que o cliente precisa saber antes de montar o pedido. */
+export type LojaAgora = {
+  aberta: boolean;
+  /** "Vendendo agora", "Pausado até 20h", "Disponível a partir das 11h"... */
+  texto: string;
+  aceitaEntrega: boolean;
+  aceitaRetirada: boolean;
+  pedidoMinimoCentavos: number;
+  freteGratisAcimaCentavos: number | null;
+  /** A faixa de agora já tem o limite de pedidos (a cozinha está cheia). */
+  cheia: boolean;
+  pagamentoOnline: false;
+  avisoPagamento: string;
+};
+
+/** Produto do cardápio online: o mesmo do atendente, com o preço do delivery, sem foto nem tempo de preparo. */
+export type ItemDoCardapioOnline = Omit<ItemDoCardapio, "fotoId" | "tempoPreparoMin">;
+
+export type CardapioOnline = { loja: LojaAgora; itens: ItemDoCardapioOnline[]; bairros: BairroAtendido[] };
+
+/** O que o navegador manda (sem preço: o preço é do servidor). */
+export type ItemNoCarrinho = {
+  produtoId: number;
+  quantidade: number;
+  escolha?: { tamanhoId?: number | null; adicionais?: { id: number; quantidade: number }[]; combo?: { parteId: number; opcaoId: number }[] };
+  observacao?: string;
+};
+export type EnderecoDeEntrega = { bairroId: number; rua: string; numero: string; complemento?: string; referencia?: string; cep?: string };
+export type PedidoOnlineParaRevisar = { chave: string; receber: FormaDeReceber; itens: ItemNoCarrinho[]; endereco?: EnderecoDeEntrega };
+
+export type ItemRevisado = {
+  /** Posição no carrinho (a loja do cliente casa a linha dela com esta). */
+  indice: number;
+  produtoId: number;
+  nome: string;
+  detalhe: string[];
+  quantidade: number;
+  observacao: string | null;
+  /** Preço do servidor; nulo quando o item não pode entrar (o problema diz por quê). */
+  unitarioCentavos: number | null;
+  totalCentavos: number;
+  problema: string | null;
+};
+
+export type RevisaoDoPedidoOnline = {
+  chave: string;
+  receber: FormaDeReceber;
+  itens: ItemRevisado[];
+  /** Só os itens que podem entrar. */
+  subtotalCentavos: number;
+  taxaEntregaCentavos: number;
+  freteGratis: boolean;
+  /** Desconto de funcionário e convênio: parte 2 da E26. */
+  descontoCentavos: number;
+  totalCentavos: number;
+  faltaParaMinimoCentavos: number;
+  bairro: { id: number; nome: string } | null;
+  /** O endereço como o servidor entendeu (texto limpo). */
+  endereco: EnderecoDeEntrega | null;
+  /** Previsão pela fila real da cozinha (E16), mais o prazo a mais e o tempo de entrega do bairro. */
+  estimativa: { texto: string; previstoPara: string } | null;
+  /** O que impede fechar o pedido agora (loja fechada, fora da área, item esgotado, mínimo...). */
+  impedimentos: string[];
+  /** Tudo certo para pagar (quando houver pagamento). */
+  pronto: boolean;
+  podePagar: false;
+  avisoPagamento: string;
+};
+
+// ---------------------------------------------------------------- contas
+
+/**
+ * Taxa, frete grátis, total e quanto falta para o mínimo. Tudo em centavos inteiros. Frete grátis "a partir de":
+ * produtos iguais ou acima do valor. Na retirada não há taxa.
+ */
+export function contasDoPedidoOnline(a: {
+  subtotalCentavos: number;
+  receber: FormaDeReceber;
+  /** Taxa do bairro (nulo: sem bairro válido; a revisão aponta o impedimento). */
+  taxaDoBairroCentavos: number | null;
+  freteGratisAcimaCentavos: number | null;
+  pedidoMinimoCentavos: number;
+  descontoCentavos?: number;
+}): { taxaEntregaCentavos: number; freteGratis: boolean; descontoCentavos: number; totalCentavos: number; faltaParaMinimoCentavos: number } {
+  for (const v of [a.subtotalCentavos, a.pedidoMinimoCentavos, a.taxaDoBairroCentavos ?? 0, a.freteGratisAcimaCentavos ?? 0, a.descontoCentavos ?? 0])
+    if (!Number.isSafeInteger(v) || v < 0) throw new Error("Valores da loja online precisam ser centavos inteiros e não negativos.");
+  const entrega = a.receber === "entrega";
+  const freteGratis = entrega && a.freteGratisAcimaCentavos !== null && a.subtotalCentavos >= a.freteGratisAcimaCentavos;
+  const taxa = entrega && !freteGratis ? (a.taxaDoBairroCentavos ?? 0) : 0;
+  const desconto = Math.min(a.descontoCentavos ?? 0, a.subtotalCentavos + taxa);
+  return {
+    taxaEntregaCentavos: taxa,
+    freteGratis,
+    descontoCentavos: desconto,
+    totalCentavos: a.subtotalCentavos + taxa - desconto,
+    faltaParaMinimoCentavos: Math.max(0, a.pedidoMinimoCentavos - a.subtotalCentavos),
+  };
+}
+
+// ---------------------------------------------------------------- tela da gestão
+
+export type BairroNaGestao = BairroAtendido & { ativo: boolean; ultima: { por: string; em: string } };
+
+export type LojaOnlineNaGestao = {
+  config: ConfigDaLojaOnline;
+  /** Última mudança das regras (nulo: nunca mudou, vale o padrão). */
+  ultimaMudanca: { por: string; em: string } | null;
+  /** Todos os bairros, ativos primeiro, por nome. */
+  bairros: BairroNaGestao[];
+  /** A situação do delivery agora (horário do canal e pausa). */
+  agora: { aberta: boolean; texto: string };
+  /** Pausas do delivery inteiro valendo agora (ou marcadas para começar). */
+  pausas: { id: number; inicio: string; ate: string | null; motivo: string; por: string }[];
+  /** Pedidos do delivery na faixa de agora (o que conta para o limite). */
+  pedidosNaFaixa: number;
+  faixaComecou: string;
+  /** Pode pausar e mudar horários (`horarios.gerenciar`). */
+  podePausar: boolean;
+};
+
+/** Sem acento, minúsculas, espaços simples: para comparar nomes de bairro ("São Mateus" = "sao  mateus"). */
+export function nomeDoBairroComparavel(nome: string): string {
+  return nome
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLocaleLowerCase("pt-BR")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}

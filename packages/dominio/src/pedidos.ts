@@ -121,7 +121,7 @@ export async function abrirPedido(db: Banco, ator: Ator | null, dados: unknown):
 
 // ---------------------------------------------------------------- lançar e tirar
 
-const esquemaEscolha = z
+export const esquemaEscolha = z
   .object(
     {
       tamanhoId: id("Tamanho não encontrado.").nullable().optional(),

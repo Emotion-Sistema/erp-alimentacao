@@ -1,0 +1,519 @@
+"use client";
+
+/**
+ * Seção Loja online (E26 parte 1, decisão 0051; RC-08), nas Configurações num lugar só (decisão 0042, parte 8). Lê em
+ * GET /api/loja-online e grava pelas rotas da loja online (delivery.configurar: sócios, administrador e gerente; o
+ * servidor confere de novo):
+ * - formas de receber, pedido mínimo, frete grátis, limite por faixa e prazo a mais entram juntos na barra "Alterações
+ *   não salvas" (POST /api/loja-online/regras);
+ * - cada bairro (nome, taxa, tempo de entrega, ativo) grava na hora pela gaveta (POST /api/loja-online/bairros);
+ * - a pausa do delivery é a de sempre (POST /api/horarios/pausas, canal delivery), na hora;
+ * - os horários do delivery ficam em "Loja e horários" (um link leva até lá).
+ * O pagamento online é da E27: aqui só aparece como "Em breve". Nada desta tela cria pedido.
+ */
+import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
+import { reais } from "@erp/dominio/caixa";
+import { FAIXAS_DE_MINUTOS, type BairroNaGestao, type ConfigDaLojaOnline, type FaixaDeMinutos, type LojaOnlineNaGestao } from "@erp/dominio/loja-online";
+import { centavosDoTexto } from "@erp/dominio/produtos";
+import { chamar } from "../chamar";
+import { Campo, Marcador, Selecao } from "../Campo";
+import { formatarDataHora } from "../formatar";
+import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
+import { Bloco, emFrase, ErroDaLeitura, usarAvisoRapido, usarPendencia } from "./contexto";
+
+const emTexto = (c: number) => reais(c).replace("R$ ", "");
+const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+
+type Formulario = { entrega: boolean; retirada: boolean; minimo: string; freteGratis: string; limite: string; faixa: FaixaDeMinutos; prazo: string };
+const doServidor = (c: ConfigDaLojaOnline): Formulario => ({
+  entrega: c.aceitaEntrega,
+  retirada: c.aceitaRetirada,
+  minimo: c.pedidoMinimoCentavos ? emTexto(c.pedidoMinimoCentavos) : "",
+  freteGratis: c.freteGratisAcimaCentavos === null ? "" : emTexto(c.freteGratisAcimaCentavos),
+  limite: c.limitePorFaixa === null ? "" : String(c.limitePorFaixa),
+  faixa: c.faixaMinutos,
+  prazo: String(c.prazoExtraMin),
+});
+
+/** Texto digitado em número para o servidor: vazio vira o padrão; o que não é número vai como veio (o servidor explica). */
+const inteiro = (v: string, vazio: number | null): number | null | string => {
+  const t = v.trim();
+  if (!t) return vazio;
+  return /^\d{1,6}$/.test(t) ? Number(t) : t;
+};
+
+export function LojaOnline() {
+  const [dados, setDados] = useState<LojaOnlineNaGestao | null>(null);
+  const [form, setForm] = useState<Formulario | null>(null);
+  const [erroGeral, setErroGeral] = useState("");
+  const [erros, setErros] = useState<{ receber?: string; minimo?: string; frete?: string; limite?: string; prazo?: string }>({});
+  const [erroBairro, setErroBairro] = useState("");
+  const [erroPausa, setErroPausa] = useState("");
+  const [gaveta, setGaveta] = useState<{ bairro?: BairroNaGestao } | null>(null);
+  const [pausar, setPausar] = useState(false);
+  const avisar = usarAvisoRapido();
+
+  /** Dados novos do servidor: as regras só voltam ao formulário se a pessoa não estiver mexendo nelas. */
+  const aplicar = useCallback((d: LojaOnlineNaGestao, regrasTambem: boolean) => {
+    setDados(d);
+    if (regrasTambem) {
+      setForm(doServidor(d.config));
+      setErros({});
+    }
+  }, []);
+  const carregar = useCallback(
+    async (vivo: () => boolean = () => true, regrasTambem = true) => {
+      setErroGeral("");
+      const r = await chamar<LojaOnlineNaGestao>("/api/loja-online");
+      if (!vivo()) return;
+      if (r.ok && r.dados) aplicar(r.dados, regrasTambem);
+      else setErroGeral(r.mensagem);
+    },
+    [aplicar],
+  );
+  useEffect(() => {
+    let vivo = true;
+    void carregar(() => vivo);
+    return () => {
+      vivo = false;
+    };
+  }, [carregar]);
+
+  const base = dados ? doServidor(dados.config) : null;
+  const partes =
+    base && form
+      ? ([
+          (form.entrega !== base.entrega || form.retirada !== base.retirada) && "Formas de receber",
+          centavosDoTexto(form.minimo || "0") !== centavosDoTexto(base.minimo || "0") && "Pedido mínimo",
+          (form.freteGratis.trim() ? centavosDoTexto(form.freteGratis) : null) !== (base.freteGratis ? centavosDoTexto(base.freteGratis) : null) && "Frete grátis",
+          (form.limite.trim() !== base.limite || form.faixa !== base.faixa) && "Limite de pedidos",
+          form.prazo.trim() !== base.prazo && "Prazo a mais",
+        ].filter(Boolean) as string[])
+      : [];
+
+  async function salvarRegras(): Promise<boolean> {
+    if (!form) return false;
+    const novos: typeof erros = {};
+    const minimo = form.minimo.trim() ? centavosDoTexto(form.minimo) : 0;
+    if (minimo === null) novos.minimo = "Digite o valor em reais, como 30,00 (vazio: sem mínimo).";
+    const frete = form.freteGratis.trim() ? centavosDoTexto(form.freteGratis) : null;
+    if (form.freteGratis.trim() && frete === null) novos.frete = "Digite o valor em reais, como 80,00 (vazio: nunca).";
+    if (!form.entrega && !form.retirada) novos.receber = "Escolha entrega, retirada ou as duas. Para parar de vender por um tempo, use a pausa.";
+    setErros(novos);
+    if (Object.keys(novos).length) return false;
+    const r = await chamar<LojaOnlineNaGestao>("/api/loja-online/regras", "POST", {
+      aceitaEntrega: form.entrega,
+      aceitaRetirada: form.retirada,
+      pedidoMinimoCentavos: minimo,
+      freteGratisAcimaCentavos: frete,
+      limitePorFaixa: inteiro(form.limite, null),
+      faixaMinutos: form.faixa,
+      prazoExtraMin: inteiro(form.prazo, 0),
+    });
+    if (!r.ok || !r.dados) {
+      // O erro aparece no bloco a que ele se refere.
+      const m = r.mensagem;
+      setErros(/mínimo/i.test(m) ? { minimo: m } : /frete/i.test(m) ? { frete: m } : /limite|faixa/i.test(m) ? { limite: m } : /prazo/i.test(m) ? { prazo: m } : { receber: m });
+      return false;
+    }
+    aplicar(r.dados, true);
+    return true;
+  }
+  usarPendencia("loja-online-regras", `Loja online: ${emFrase(partes)}`, partes.length > 0, salvarRegras, () => {
+    if (dados) aplicar(dados, true);
+  });
+
+  async function retomar(id: number) {
+    setErroPausa("");
+    const r = await chamar("/api/horarios/pausas/retomar", "POST", { id });
+    if (!r.ok) return setErroPausa(r.mensagem);
+    await carregar(() => true, false);
+    avisar("Loja online retomada.");
+  }
+
+  if (erroGeral && !dados) return <ErroDaLeitura mensagem={erroGeral} aoTentarDeNovo={() => void carregar()} />;
+  if (!dados || !form) return <p className="cfg-carregando">Carregando a loja online...</p>;
+  const mudar = (m: Partial<Formulario>) => setForm((f) => (f ? { ...f, ...m } : f));
+  const ativos = dados.bairros.filter((b) => b.ativo);
+  const desativados = dados.bairros.filter((b) => !b.ativo);
+  const linhaDoBairro = (b: BairroNaGestao) => (
+    <li key={b.id} className={["cfg-linha", !b.ativo && "cfg-linha--inativa"].filter(Boolean).join(" ")} data-testid={`bairro-${b.id}`}>
+      <span className="cfg-linha__nome">{b.nome}</span>
+      <span className="lo-bairro__valor">{b.taxaCentavos ? reais(b.taxaCentavos) : "Grátis"}</span>
+      <span className="lo-bairro__valor">{b.minutosEntrega} min</span>
+      <SeloDeSituacao situacao={b.ativo ? "ok" : "inativo"}>{b.ativo ? "Atende" : "Desativado"}</SeloDeSituacao>
+      <Botao variante="secundario" aria-label={`Mudar ${b.nome}`} onClick={() => setGaveta({ bairro: b })}>
+        Mudar
+      </Botao>
+    </li>
+  );
+
+  return (
+    <>
+      {erroGeral && <ErroDaLeitura mensagem={erroGeral} aoTentarDeNovo={() => void carregar()} />}
+      <Bloco id="loja-online-agora" titulo="Loja online agora" explicacao="Se a loja online está recebendo pedidos neste momento, pelo horário do delivery e pela pausa. O pagamento online chega na próxima etapa.">
+        <div className="cfg-leitura" data-testid="loja-online-agora">
+          <p className="cfg-leitura__valor">
+            <SeloDeSituacao situacao={dados.agora.aberta ? "ok" : "atencao"}>{dados.agora.aberta ? "Aberta" : "Fechada"}</SeloDeSituacao> {dados.agora.texto}
+          </p>
+          <p className="cfg-leitura__quem">
+            {dados.pedidosNaFaixa === 1 ? "1 pedido do delivery" : `${dados.pedidosNaFaixa} pedidos do delivery`} desde as {hora(dados.faixaComecou)}
+            {dados.config.limitePorFaixa !== null ? ` (limite: ${dados.config.limitePorFaixa} a cada ${dados.config.faixaMinutos} min).` : "."}
+          </p>
+          <p className="cfg-leitura__quem">
+            Os dias e horários do delivery ficam em <a href="/configuracoes?secao=loja&tela=horarios">Loja e horários</a>.
+          </p>
+        </div>
+      </Bloco>
+
+      <Bloco
+        id="loja-online-pausa"
+        titulo="Pausar a loja online"
+        explicacao="Para parar de receber pedidos online por um tempo (chuva, cozinha cheia). O balcão e as mesas continuam vendendo. Vale na hora."
+        erro={erroPausa}
+      >
+        <div className="hor-no-bloco" data-testid="loja-online-pausas">
+          {dados.pausas.length === 0 ? (
+            <p className="hor-vazio">A loja online não está pausada.</p>
+          ) : (
+            <ul className="cfg-linhas">
+              {dados.pausas.map((p) => (
+                <li key={p.id} className="cfg-linha" data-testid={`pausa-online-${p.id}`}>
+                  <span className="cfg-linha__nome">
+                    {p.motivo}
+                    <span className="cfg-nota"> {p.ate ? `até ${hora(p.ate)}` : "até alguém retomar"}, por {p.por}</span>
+                  </span>
+                  {dados.podePausar && (
+                    <Botao variante="secundario" onClick={() => void retomar(p.id)}>
+                      Retomar
+                    </Botao>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {dados.podePausar && (
+            <div className="cfg-botoes">
+              <Botao variante="secundario" onClick={() => setPausar(true)}>
+                <Icone nome="relogio" />
+                Pausar a loja online
+              </Botao>
+            </div>
+          )}
+        </div>
+      </Bloco>
+
+      <Bloco id="loja-online-receber" titulo="Formas de receber" explicacao="Como o cliente recebe o pedido online. Para parar tudo por um tempo, use a pausa." erro={erros.receber}>
+        <Marcador
+          rotulo="Entrega no endereço"
+          explicacao="O cliente escolhe o bairro da lista abaixo e paga a taxa dele."
+          exemplo="Ligada: aparece a opção Entrega."
+          checked={form.entrega}
+          onChange={(e) => mudar({ entrega: e.target.checked })}
+          data-testid="lo-entrega"
+        />
+        <Marcador
+          rotulo="Retirar na loja"
+          explicacao="O cliente busca no balcão, sem taxa."
+          exemplo="Ligada: aparece a opção Retirar na loja."
+          checked={form.retirada}
+          onChange={(e) => mudar({ retirada: e.target.checked })}
+          data-testid="lo-retirada"
+        />
+      </Bloco>
+
+      <Bloco id="loja-online-minimo" titulo="Pedido mínimo" explicacao="Valor mínimo dos produtos (sem a taxa de entrega) para fechar o pedido online. Vazio: sem mínimo." erro={erros.minimo}>
+        <Campo
+          rotulo="Pedido mínimo (R$)"
+          explicacao="Vazio: sem mínimo."
+          exemplo="30,00"
+          inputMode="decimal"
+          className="cfg-dinheiro"
+          prefixo="R$"
+          value={form.minimo}
+          onChange={(e) => mudar({ minimo: e.target.value })}
+          data-testid="lo-minimo"
+        />
+      </Bloco>
+
+      <Bloco id="loja-online-frete" titulo="Frete grátis" explicacao="A partir deste valor em produtos, a entrega sai sem taxa em qualquer bairro atendido. Vazio: nunca." erro={erros.frete}>
+        <Campo
+          rotulo="Frete grátis a partir de (R$)"
+          explicacao="Vazio: a taxa do bairro vale sempre."
+          exemplo="80,00"
+          inputMode="decimal"
+          className="cfg-dinheiro"
+          prefixo="R$"
+          value={form.freteGratis}
+          onChange={(e) => mudar({ freteGratis: e.target.value })}
+          data-testid="lo-frete"
+        />
+      </Bloco>
+
+      <Bloco
+        id="loja-online-limite"
+        titulo="Limite de pedidos por faixa"
+        explicacao="Quantos pedidos do delivery a cozinha aceita a cada faixa de horário. Passou do limite, a loja online pede para o cliente tentar na faixa seguinte. Vazio: sem limite."
+        erro={erros.limite}
+      >
+        <div className="cfg-fiscal__par">
+          <Campo
+            rotulo="Pedidos por faixa"
+            explicacao="Vazio: sem limite."
+            exemplo="12"
+            inputMode="numeric"
+            maxLength={3}
+            className="cfg-minutos"
+            value={form.limite}
+            onChange={(e) => mudar({ limite: e.target.value })}
+            data-testid="lo-limite"
+          />
+          <Selecao
+            rotulo="Faixa de"
+            explicacao="O tamanho de cada faixa de horário."
+            exemplo="30 minutos: das 12:00 às 12:30, das 12:30 às 13:00..."
+            opcoes={FAIXAS_DE_MINUTOS.map((m) => ({ valor: String(m), texto: `${m} minutos` }))}
+            value={String(form.faixa)}
+            onChange={(e) => mudar({ faixa: Number(e.target.value) as FaixaDeMinutos })}
+            data-testid="lo-faixa"
+          />
+        </div>
+      </Bloco>
+
+      <Bloco id="loja-online-prazo" titulo="Prazo a mais" explicacao="Minutos somados à previsão que o cliente vê (a previsão já vem da fila real da cozinha e do tempo de entrega do bairro)." erro={erros.prazo}>
+        <Campo
+          rotulo="Prazo a mais (minutos)"
+          explicacao="0 a 180. Use em dia de chuva ou de cozinha cheia."
+          exemplo="10"
+          inputMode="numeric"
+          maxLength={3}
+          className="cfg-minutos"
+          sufixo="min"
+          value={form.prazo}
+          onChange={(e) => mudar({ prazo: e.target.value })}
+          data-testid="lo-prazo"
+        />
+      </Bloco>
+
+      <Bloco
+        id="loja-online-bairros"
+        titulo="Bairros atendidos"
+        explicacao="A área de entrega: cada bairro com a taxa e o tempo do motoboy até lá. Endereço em bairro fora da lista não pode pedir entrega. Desativar tira o bairro da loja online; nada se apaga."
+        largo
+        erro={erroBairro}
+        acao={
+          <Botao variante="secundario" onClick={() => setGaveta({})}>
+            <Icone nome="mais" />
+            Novo bairro
+          </Botao>
+        }
+      >
+        {dados.bairros.length === 0 ? (
+          <p className="hor-vazio">Nenhum bairro ainda. Cadastre os bairros atendidos para a loja online fazer entregas.</p>
+        ) : (
+          <>
+            <ul className="cfg-linhas" aria-label="Bairros atendidos" data-testid="bairros-ativos">
+              {ativos.map(linhaDoBairro)}
+            </ul>
+            {desativados.length > 0 && (
+              <div className="cfg-grupo" role="group" aria-label="Bairros desativados" data-testid="bairros-desativados">
+                <p className="cfg-subtitulo">Desativados</p>
+                <ul className="cfg-linhas">{desativados.map(linhaDoBairro)}</ul>
+              </div>
+            )}
+          </>
+        )}
+      </Bloco>
+
+      <Bloco id="loja-online-pagamento" titulo="Pagamento" explicacao="O pagamento online (Pix e cartão) chega na etapa seguinte, com a confirmação do provedor de pagamento. Até lá, a loja online mostra o pedido e o total, mas não recebe pedidos.">
+        <ul className="cfg-linhas">
+          <li className="cfg-linha" data-testid="lo-pagamento-online">
+            <span className="cfg-linha__nome">Pagamento online</span>
+            <SeloDeSituacao situacao="inativo">Em breve</SeloDeSituacao>
+          </li>
+          <li className="cfg-linha" data-testid="lo-pagar-na-entrega">
+            <span className="cfg-linha__nome">Pagar na entrega</span>
+            <SeloDeSituacao situacao="inativo">Desligado</SeloDeSituacao>
+          </li>
+        </ul>
+      </Bloco>
+
+      <p className="lp-suave" data-testid="lo-quem">
+        {dados.ultimaMudanca ? `Regras mudadas por último por ${dados.ultimaMudanca.por} em ${formatarDataHora(dados.ultimaMudanca.em)}.` : "Regras de fábrica: nunca mudaram."}
+      </p>
+
+      {gaveta && (
+        <GavetaDoBairro
+          bairro={gaveta.bairro}
+          aoFechar={() => setGaveta(null)}
+          aoSalvo={(d, nome, criado) => {
+            setGaveta(null);
+            setErroBairro("");
+            aplicar(d, false);
+            avisar(criado ? `Bairro ${nome} cadastrado.` : `Bairro ${nome} salvo.`);
+          }}
+        />
+      )}
+      {pausar && (
+        <JanelaDaPausa
+          aoFechar={() => setPausar(false)}
+          aoSalvo={() => {
+            setPausar(false);
+            void carregar(() => true, false);
+            avisar("Loja online pausada.");
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function BotaoCancelar() {
+  const pedirFechar = usarPedirFechar();
+  return (
+    <Botao variante="secundario" onClick={pedirFechar}>
+      Cancelar
+    </Botao>
+  );
+}
+
+/** Gaveta do bairro: nome, taxa, tempo de entrega e se atende. Grava na hora (uma versão nova, com quem e quando). */
+function GavetaDoBairro({ bairro, aoFechar, aoSalvo }: { bairro?: BairroNaGestao; aoFechar: () => void; aoSalvo: (d: LojaOnlineNaGestao, nome: string, criado: boolean) => void }) {
+  const [sujo, setSujo] = useState(false);
+  const [nome, setNome] = useState(bairro?.nome ?? "");
+  const [taxa, setTaxa] = useState(bairro ? emTexto(bairro.taxaCentavos) : "");
+  const [minutos, setMinutos] = useState(bairro ? String(bairro.minutosEntrega) : "");
+  const [ativo, setAtivo] = useState(bairro?.ativo ?? true);
+  const [erro, setErro] = useState("");
+  const [gravando, setGravando] = useState(false);
+  const idDoForm = useId();
+
+  async function salvar(e: FormEvent) {
+    e.preventDefault();
+    setErro("");
+    if (nome.trim().length < 2) return setErro("Escreva o nome do bairro.");
+    const c = centavosDoTexto(taxa.trim() || "0");
+    if (c === null) return setErro("Digite a taxa em reais, como 6,00 (0 = entrega grátis).");
+    if (!/^\d{1,3}$/.test(minutos.trim())) return setErro("Digite o tempo de entrega em minutos, como 20.");
+    setGravando(true);
+    const r = await chamar<LojaOnlineNaGestao>("/api/loja-online/bairros", "POST", {
+      ...(bairro ? { id: bairro.id } : {}),
+      nome: nome.trim(),
+      taxaCentavos: c,
+      minutosEntrega: Number(minutos.trim()),
+      ativo,
+    });
+    setGravando(false);
+    if (!r.ok || !r.dados) return setErro(r.mensagem);
+    aoSalvo(r.dados, nome.trim(), !bairro);
+  }
+
+  return (
+    <JanelaModal
+      titulo={bairro ? `Mudar o bairro ${bairro.nome}` : "Novo bairro"}
+      sujo={sujo}
+      aoMexer={() => setSujo(true)}
+      aoFechar={aoFechar}
+      className="lp-gaveta"
+      data-testid="gaveta-bairro"
+      rodape={
+        <>
+          <BotaoCancelar />
+          <Botao type="submit" form={idDoForm} disabled={gravando}>
+            {bairro ? "Salvar" : "Cadastrar"}
+          </Botao>
+        </>
+      }
+    >
+      <form id={idDoForm} className="hor-form" onSubmit={(e) => void salvar(e)} noValidate>
+        <Campo rotulo="Nome do bairro" explicacao="Como o cliente procura na lista." exemplo="São Mateus" value={nome} maxLength={60} onChange={(e) => setNome(e.target.value)} autoComplete="off" data-testid="bairro-nome" />
+        <Campo
+          rotulo="Taxa de entrega (R$)"
+          explicacao="0 = entrega grátis neste bairro."
+          exemplo="6,00"
+          inputMode="decimal"
+          className="cfg-dinheiro"
+          prefixo="R$"
+          value={taxa}
+          onChange={(e) => setTaxa(e.target.value)}
+          data-testid="bairro-taxa"
+        />
+        <Campo
+          rotulo="Tempo de entrega (minutos)"
+          explicacao="Do balcão até o cliente. Soma na previsão que o cliente vê."
+          exemplo="20"
+          inputMode="numeric"
+          maxLength={3}
+          className="cfg-minutos"
+          sufixo="min"
+          value={minutos}
+          onChange={(e) => setMinutos(e.target.value)}
+          data-testid="bairro-minutos"
+        />
+        {bairro && (
+          <Marcador
+            rotulo="Atende este bairro"
+            explicacao="Desligado: o bairro sai da loja online (o histórico fica)."
+            exemplo="Desligue quando o motoboy não puder ir até lá."
+            checked={ativo}
+            onChange={(e) => setAtivo(e.target.checked)}
+            data-testid="bairro-ativo"
+          />
+        )}
+        <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
+      </form>
+    </JanelaModal>
+  );
+}
+
+const TEMPOS_DA_PAUSA = [
+  { valor: "30", texto: "30 minutos" },
+  { valor: "60", texto: "1 hora" },
+  { valor: "120", texto: "2 horas" },
+  { valor: "", texto: "Até alguém retomar" },
+];
+
+/** "Pausar a loja online": a pausa de sempre (decisão 0016), só do canal delivery. */
+function JanelaDaPausa({ aoFechar, aoSalvo }: { aoFechar: () => void; aoSalvo: () => void }) {
+  const [sujo, setSujo] = useState(false);
+  const [tempo, setTempo] = useState("30");
+  const [motivo, setMotivo] = useState("");
+  const [erro, setErro] = useState("");
+  const [gravando, setGravando] = useState(false);
+
+  async function salvar(e: FormEvent) {
+    e.preventDefault();
+    setErro("");
+    if (motivo.trim().length < 2) return setErro("Escreva o motivo (ex.: chuva forte).");
+    setGravando(true);
+    const r = await chamar("/api/horarios/pausas", "POST", { canal: "delivery", categoriaId: null, minutos: tempo ? Number(tempo) : null, motivo: motivo.trim() });
+    setGravando(false);
+    if (!r.ok) return setErro(r.mensagem);
+    aoSalvo();
+  }
+
+  return (
+    <JanelaModal titulo="Pausar a loja online" sujo={sujo} aoMexer={() => setSujo(true)} aoFechar={aoFechar} data-testid="janela-pausa-online">
+      <form className="hor-form" onSubmit={(e) => void salvar(e)} noValidate>
+        <Selecao
+          rotulo="Por quanto tempo"
+          explicacao="Com prazo, a loja online volta sozinha."
+          exemplo="1 hora"
+          opcoes={TEMPOS_DA_PAUSA}
+          value={tempo}
+          onChange={(e) => setTempo(e.target.value)}
+          data-testid="pausa-tempo"
+        />
+        <Campo rotulo="Motivo" explicacao="Fica no histórico, com quem pausou." exemplo="Chuva forte" value={motivo} maxLength={120} onChange={(e) => setMotivo(e.target.value)} data-testid="pausa-motivo" />
+        <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
+        <div className="cadastros__botoes">
+          <Botao type="submit" disabled={gravando}>
+            Pausar
+          </Botao>
+          <BotaoCancelar />
+        </div>
+      </form>
+    </JanelaModal>
+  );
+}

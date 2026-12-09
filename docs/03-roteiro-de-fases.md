@@ -85,10 +85,14 @@ Critérios da E13 vindos da E03 (decisão 0011): atendente só altera **pedido p
 
 Depende de identidade visual, textos, fotos e domínio. Não depende do restante.
 
+**Mudança na ordem (responsável, 09/12/2026; decisão 0051):** a **E26 (loja online) passa na frente** das partes do
+site que faltam (**E25.4 a E25.7**: CMS base, CMS completo, equipe no site, medição e dados para o Google). As partes E25.1 a E25.3 já estão
+juntadas; as quatro que faltam voltam depois da E26.
+
 ## Bloco G: delivery próprio
 | Etapa | Entrega | Modelos | Pronto quando |
 |---|---|---|---|
-| **E26** Loja online | Cardápio, carrinho, disponibilidade, área e taxa de entrega, estimativa · 📌 desconto de funcionário de 15% sobre produtos + frete, sem acumular: vale o maior (RC-13 3a) | Sonnet; Opus nas regras | Preço e taxa calculados no servidor |
+| **E26** Loja online (vem antes de E25.4 a E25.7; decisão 0051) | Cardápio, carrinho, disponibilidade, área e taxa de entrega, estimativa · 📌 desconto de funcionário de 15% sobre produtos + frete, sem acumular: vale o maior (RC-13 3a) · 📌 S12 conta do cliente (RC-21) · 📌 P2 "Combina com" no carrinho. Sem pagamento (E27): o pedido online não vai para a cozinha. Partes: (1) loja e carrinho com o cálculo no servidor e a tela Loja online na gestão; (2) cliente e descontos (conta leve, desconto de funcionário, convênio, aplicativo instalável); (3) "Combina com" | Sonnet; Opus nas regras | Preço e taxa calculados no servidor |
 | **E27** Pagamento online | Reserva de estoque, pagamento, liberação para a cozinha, estorno · 📌 depois: S11 vale-presente (com o contador) | **Opus; revisor** | Critérios 1 a 5 do RC-08 |
 | **E28** Acompanhamento e aplicativo | Etapas, itens, posição na fila, previsão; aplicativo instalável · 📌 em seguida: S12 Clube E-MOTION | Sonnet; Opus revisa | Critério 6 do RC-08 |
 | **E29** Entregas | Expedição no caixa, aplicativo do motoboy, código de confirmação, prestação de contas (RC-14) | Sonnet; Opus na prestação de contas | Critérios do RC-14 |

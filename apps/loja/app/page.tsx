@@ -8,8 +8,12 @@ export default function PaginaInicial() {
         <p className="erp-capa__sobretitulo">E-MOTION delivery</p>
         <h1 id="capa-titulo">Pedidos online</h1>
         <p className="erp-capa__texto">
-          O delivery próprio chega nas etapas E26 a E28.
+          Monte seu pedido no cardápio: entrega ou retirada na loja, com o preço e a taxa calculados na hora. O
+          pagamento online chega em breve.
         </p>
+        <a href="/cardapio" className="erp-botao erp-botao--primario">
+          Ver o cardápio
+        </a>
         <img
           src="/marca/simbolo.webp"
           alt=""

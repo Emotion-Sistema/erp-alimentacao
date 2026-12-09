@@ -25,6 +25,7 @@ import { ContextoDasConfiguracoes, ContextoDoLugar, emFrase, type AvisoDaTela, t
 import { SecaoCaixa } from "./SecaoCaixa";
 import { SecaoFiscal } from "./SecaoFiscal";
 import { PrecosNoSite } from "./SecaoCardapio";
+import { LojaOnline } from "./SecaoLojaOnline";
 import { Estacoes, TiposDeProducao } from "./SecaoCozinha";
 import { HorariosDeVenda, Turnos } from "./SecaoLoja";
 
@@ -45,6 +46,8 @@ function conteudoDaTela(tela: CodigoDaTela, p: PermissoesDaTela): ReactNode {
       return <Estacoes podeGerenciar={p.estacoesGerenciar} />;
     case "precos-site":
       return <PrecosNoSite />;
+    case "loja-online":
+      return <LojaOnline />;
     case "fiscal":
       return <SecaoFiscal />;
   }

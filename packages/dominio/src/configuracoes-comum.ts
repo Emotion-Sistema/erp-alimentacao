@@ -9,10 +9,10 @@
 import type { IconeDoMenu } from "./aplicativos";
 import { CARGOS, NOME_DO_CARGO, pode, type Acao, type Cargo } from "./permissoes";
 
-export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio", "fiscal"] as const;
+export const CODIGOS_DAS_SECOES = ["caixa", "loja", "cozinha", "cardapio", "loja-online", "fiscal"] as const;
 export type CodigoDaSecao = (typeof CODIGOS_DAS_SECOES)[number];
 
-export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "fiscal"] as const;
+export const CODIGOS_DAS_TELAS = ["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "loja-online", "fiscal"] as const;
 export type CodigoDaTela = (typeof CODIGOS_DAS_TELAS)[number];
 
 export type TelaDeConfiguracao = {
@@ -62,6 +62,14 @@ export const SECOES_DE_CONFIGURACOES: readonly SecaoDeConfiguracoes[] = [
     nome: "Cardápio e site",
     icone: "livro",
     telas: [{ codigo: "precos-site", nome: "Preços no site", caminhoAntigo: "/site/precos", acao: "site.precos" }],
+  },
+  {
+    // Loja online (E26 parte 1, decisão 0051): nasceu aqui, sem endereço antigo. Área e taxa por bairro, pedido mínimo,
+    // frete grátis, limite por faixa e prazo a mais; a pausa e os horários do delivery são os de "Loja e horários".
+    codigo: "loja-online",
+    nome: "Loja online",
+    icone: "entrega",
+    telas: [{ codigo: "loja-online", nome: "Loja online", caminhoAntigo: null, acao: "delivery.configurar" }],
   },
   {
     // Configuração fiscal da loja (E20 parte 1, decisão 0048): nasceu aqui, sem endereço antigo. Só quem muda

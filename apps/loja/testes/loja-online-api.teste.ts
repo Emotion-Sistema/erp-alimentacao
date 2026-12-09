@@ -1,0 +1,159 @@
+/**
+ * API pública da loja online, parte 1 (E26, decisão 0051; RC-08; skill pagina-publica). Contra PostgreSQL real, só
+ * dados fictícios: origem do POST, corpo grande e JSON quebrado, valor adulterado recusado, limite de requisições (por
+ * carrinho, por IP e o teto geral), erro sem detalhe interno, nada interno na resposta e "pagar" recusado sem gravar.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sql, type Banco } from "@erp/banco";
+import { salvarBairroDaLojaOnline, salvarCategoria, salvarConfigDaLojaOnline, salvarProduto, salvarTipoDeProducao, type Ator } from "@erp/dominio";
+import { atorDoCargo, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
+import * as api from "../src/servidor/loja-online";
+
+let db: Banco;
+let gerente: Ator;
+let produtoId: number;
+let bairroId: number;
+const BASE = "http://localhost:3001";
+const sufixo = randomUUID().slice(0, 6);
+
+beforeAll(async () => {
+  db = bancoDeTeste();
+  await prepararDados(db);
+  api.usarBanco(() => db);
+  gerente = await atorDoCargo(db, "gerente_geral");
+  const cat = (await salvarCategoria(db, gerente, { nome: `API da loja ${sufixo}` })).id;
+  const tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa API loja ${sufixo}`, area: "cozinha" })).id;
+  produtoId = (await salvarProduto(db, gerente, { nome: `Prato da API da loja ${sufixo}`, categoriaId: cat, precoCentavos: 2500, precoDeliveryCentavos: 2800, tipoProducaoId: tipo, tempoPreparoMin: 10 })).id;
+  const v = await salvarBairroDaLojaOnline(db, gerente, { nome: `Bairro API ${sufixo}`, taxaCentavos: 650, minutosEntrega: 20 });
+  bairroId = v.bairros.find((b) => b.nome === `Bairro API ${sufixo}`)!.id;
+  await salvarConfigDaLojaOnline(db, gerente, { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 });
+});
+afterAll(() => db.destroy());
+
+function chamar(rota: (req: Request) => Promise<Response>, caminho: string, opcoes: { metodo?: string; corpo?: string; origem?: string | null; ip?: string } = {}) {
+  const metodo = opcoes.metodo ?? "POST";
+  const headers: Record<string, string> = { host: "localhost:3001" };
+  if (opcoes.origem !== null && metodo !== "GET") headers.origin = opcoes.origem ?? BASE;
+  if (opcoes.corpo !== undefined) headers["content-type"] = "application/json";
+  if (opcoes.ip) headers["x-forwarded-for"] = opcoes.ip;
+  return rota(new Request(`${BASE}${caminho}`, { method: metodo, headers, body: opcoes.corpo }));
+}
+const pedido = (extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ chave: `api-${randomUUID()}`, receber: "entrega", bairroId, endereco: { rua: "Rua A", numero: "1" }, itens: [{ produtoId, quantidade: 2 }], ...extra });
+
+/** Todas as chaves de um JSON, em qualquer nível. */
+function chavesDe(x: unknown, saida = new Set<string>()): Set<string> {
+  if (Array.isArray(x)) x.forEach((y) => chavesDe(y, saida));
+  else if (x && typeof x === "object")
+    for (const [k, y] of Object.entries(x)) {
+      saida.add(k);
+      chavesDe(y, saida);
+    }
+  return saida;
+}
+
+describe("API pública da loja online", () => {
+  it("cardápio: sem cache, fora da busca, preço do delivery e nada interno", async () => {
+    const r = await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET" });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(r.headers.get("x-robots-tag")).toBe("noindex");
+    const texto = await r.text();
+    const c = JSON.parse(texto);
+    expect(c.itens.find((i: { id: number }) => i.id === produtoId)).toMatchObject({ precoCentavos: 2800 });
+    expect(c.bairros.find((b: { id: number }) => b.id === bairroId)).toEqual({ id: bairroId, nome: `Bairro API ${sufixo}`, taxaCentavos: 650, minutosEntrega: 20 });
+    for (const k of chavesDe(c)) expect(k).not.toMatch(/custo|estoque|saldo|porcoes|usuario|login|^por$|ultima|ficha|margem|tempoPreparo|unidade|^ip$/i);
+    expect(texto).not.toContain(gerente.nome);
+  });
+
+  it("revisar: o servidor faz a conta (preço do delivery x 2 + taxa do bairro)", async () => {
+    const r = await chamar(api.revisar, "/api/loja/revisar", { corpo: pedido() });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    const v = await r.json();
+    expect(v).toMatchObject({ subtotalCentavos: 5600, taxaEntregaCentavos: 650, totalCentavos: 6250, podePagar: false, pronto: true });
+    for (const k of chavesDe(v)) expect(k).not.toMatch(/custo|estoque|porcoes|usuario|login|^por$|unidade/i);
+  });
+
+  it("valor adulterado no corpo é recusado (400), sem detalhe interno", async () => {
+    for (const corpo of [pedido({ totalCentavos: 1 }), pedido({ itens: [{ produtoId, quantidade: 1, precoCentavos: 1 }] }), pedido({ taxaEntregaCentavos: 0 })]) {
+      const r = await chamar(api.revisar, "/api/loja/revisar", { corpo });
+      expect(r.status).toBe(400);
+      const j = (await r.json()) as Record<string, unknown>;
+      expect(Object.keys(j).sort()).toEqual(["erro", "mensagem"]);
+      expect(j.erro).toBe("dados_invalidos");
+    }
+  });
+
+  it("POST de outra origem, corpo grande e JSON quebrado são recusados antes de qualquer regra", async () => {
+    expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: pedido(), origem: "https://outro-site.example" })).status).toBe(403);
+    expect((await chamar(api.pedir, "/api/loja/pedir", { corpo: pedido(), origem: "https://outro-site.example" })).status).toBe(403);
+    expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: JSON.stringify({ x: "y".repeat(17 * 1024) }) })).status).toBe(400);
+    expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: "{" })).status).toBe(400);
+  });
+
+  it("pagar: recusado (409) com o aviso, cinco vezes seguidas, e nada é gravado", async () => {
+    const contar = async () =>
+      (await sql<{ n: string }>`SELECT (SELECT count(*) FROM pedido) + (SELECT count(*) FROM producao_ticket) + (SELECT count(*) FROM estoque_movimento) + (SELECT count(*) FROM outbox_evento) AS n`.execute(db)).rows[0]!.n;
+    const antes = await contar();
+    const corpo = pedido();
+    for (let i = 0; i < 5; i++) {
+      const r = await chamar(api.pedir, "/api/loja/pedir", { corpo });
+      expect(r.status).toBe(409);
+      expect(await r.json()).toEqual({ erro: "conflito", mensagem: expect.stringContaining("Pagamento online em breve") });
+    }
+    expect(await contar()).toBe(antes);
+  });
+
+  it("limite por carrinho: passou de 40 revisões no minuto, 429", async () => {
+    const corpo = pedido();
+    const status: number[] = [];
+    for (let i = 0; i < api.LIMITES.revisar.carrinho + 1; i++) status.push((await chamar(api.revisar, "/api/loja/revisar", { corpo })).status);
+    expect(status.slice(0, -1).every((s) => s === 200)).toBe(true);
+    expect(status.at(-1)).toBe(429);
+    const r = await chamar(api.revisar, "/api/loja/revisar", { corpo });
+    expect(await r.json()).toEqual({ erro: "bloqueado", mensagem: expect.stringContaining("Espere um minuto") });
+  });
+
+  it("limite por IP (atrás do nosso proxy) e o teto geral de cada rota", async () => {
+    const antes = process.env.CONFIAR_PROXY;
+    process.env.CONFIAR_PROXY = "1";
+    const original = { ...api.LIMITES.cardapio };
+    try {
+      const ip = `10.26.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+      api.LIMITES.cardapio.ip = 3;
+      const s: number[] = [];
+      for (let i = 0; i < 4; i++) s.push((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip })).status);
+      expect(s).toEqual([200, 200, 200, 429]);
+      // Outro IP continua entrando.
+      expect((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: "10.99.0.1" })).status).toBe(200);
+      // Teto geral: vale mesmo sem IP (todos juntos).
+      api.LIMITES.cardapio.ip = original.ip;
+      api.LIMITES.cardapio.todos = 1;
+      expect((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET" })).status).toBe(429);
+    } finally {
+      Object.assign(api.LIMITES.cardapio, original);
+      if (antes === undefined) delete process.env.CONFIAR_PROXY;
+      else process.env.CONFIAR_PROXY = antes;
+    }
+  });
+
+  it("erro inesperado: 500 com mensagem simples, sem o detalhe técnico", async () => {
+    api.usarBanco(() => {
+      throw new Error("senha do banco: segredo-interno");
+    });
+    const erro = console.error;
+    console.error = () => undefined;
+    try {
+      const r = await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET" });
+      expect(r.status).toBe(500);
+      const texto = await r.text();
+      expect(texto).not.toContain("segredo");
+      expect(JSON.parse(texto)).toEqual({ erro: "interno", mensagem: "Algo deu errado. Tente de novo daqui a pouco." });
+    } finally {
+      console.error = erro;
+      api.usarBanco(() => db);
+    }
+  });
+});

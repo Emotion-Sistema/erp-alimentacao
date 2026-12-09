@@ -44,6 +44,9 @@ import {
   FOTO_BYTES_MAXIMO,
   listarGruposDeAdicionais,
   verClube,
+  verLojaOnline,
+  salvarConfigDaLojaOnline,
+  salvarBairroDaLojaOnline,
   painelDeFichas,
   importarFichas,
   verFicha,
@@ -1232,6 +1235,10 @@ export const verConsumoDosFuncionarios = seguro(async (req) => json(await relato
 // ---------- site: preço por página (E25.2, decisão 0040 item 4) ----------
 export const verPrecosDoSite = seguro(async (req) => json(await verPrecosNoSite(obterBanco(), await ator(req))));
 export const mudarPrecoDoSite = seguro(async (req) => json(await mudarPrecoNoSite(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+// ---------- loja online (E26 parte 1, decisão 0051): regras e área de entrega (delivery.configurar) ----------
+export const verLojaOnlineNaGestao = seguro(async (req) => json(await verLojaOnline(obterBanco(), await ator(req))));
+export const gravarRegrasDaLojaOnline = seguro(async (req) => json(await salvarConfigDaLojaOnline(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+export const gravarBairroDaLojaOnline = seguro(async (req) => json(await salvarBairroDaLojaOnline(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 // ---------- Para empresas: pedidos de orçamento do site (E25.3, RC-07 §3.3) ----------
 export const verOrcamentosDeEmpresas = seguro(async (req) => json(await listarOrcamentos(obterBanco(), await ator(req), { situacao: new URL(req.url).searchParams.get("situacao") ?? "todos" })));
 export const verOrcamentoDeEmpresa = seguro(async (req) => json(await verOrcamento(obterBanco(), await ator(req), { id: new URL(req.url).searchParams.get("id") ?? "" })));

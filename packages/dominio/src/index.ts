@@ -36,6 +36,7 @@ export * from "./fichas";
 export * from "./fichas-comum";
 export * from "./fichas-importar";
 export * from "./site-precos";
+export * from "./loja-online";
 export * from "./site-vitrine";
 export * from "./empresas";
 export * from "./empresas-comum";
