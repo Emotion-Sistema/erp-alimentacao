@@ -31,11 +31,13 @@ import {
   estornarQuitacaoDaFatura,
   extratoDaFatura,
   faturasDoMes,
+  fecharCaixa,
   fecharFatura,
   lancarItem,
   linhasDoFechamento,
   listarConvenios,
   quitarFatura,
+  relatorioDoFechamento,
   receberPagamento,
   salvarCategoria,
   salvarConvenio,
@@ -45,6 +47,7 @@ import {
   situacaoDoCaixa,
   totaisDasLinhas,
   verConvenio,
+  LIMITES_DO_CONVENIO,
   type Ator,
   type RegrasDoConvenio,
 } from "../src/index";
@@ -236,7 +239,9 @@ describe("no caixa", () => {
     // 10% de 33,35 = 3,335 -> 3,34.
     expect(c.desconto).toMatchObject({ tipo: "convenio", porcento: 10, centavos: 334, convenio: { id, versao: 1, pessoa: "Maria Souza", quemPaga: "pessoa" } });
     expect(c.totalCentavos).toBe(3001);
-    expect(c.desconto!.motivo).toMatch(/^Convênio Empresa .*: Maria Souza, 10% de desconto$/);
+    // O motivo gravado é neutro (aparece para o gerente no fechamento); a empresa e a pessoa ficam no convênio da conta.
+    expect(c.desconto!.motivo).toBe("Convênio de empresa");
+    expect(c.limiteTexto).toBeNull();
     const d = (await sql<{ convenio_valor_centavos: number; convenio_dia: string; por: number }>`SELECT convenio_valor_centavos, to_char(convenio_dia, 'YYYY-MM-DD') AS convenio_dia, por FROM pedido_desconto WHERE pedido_id = ${p}`.execute(db)).rows[0]!;
     expect(d).toEqual({ convenio_valor_centavos: 3001, convenio_dia: hoje.data, por: caixa.usuarioId });
     // A pessoa paga na hora, com o desconto (só o caixa marca Pago).
@@ -341,9 +346,9 @@ describe("no caixa", () => {
   it("limite por dia em valor e por mês em quantidade, por pessoa", async () => {
     const porDia = await convenioCom(base({ limite: { periodo: "dia", tipo: "valor", valor: 3000 } }));
     const a = await pedido([[2000, almoco]]);
-    expect((await aplicarConvenio(db, caixa, { pedidoId: a, convenioId: porDia, identificacao: { cpf: CPF_MARIA }, chave: ch() })).desconto!.motivo).toMatch(/limite do dia: R\$ 18,00 de R\$ 30,00/);
+    expect((await aplicarConvenio(db, caixa, { pedidoId: a, convenioId: porDia, identificacao: { cpf: CPF_MARIA }, chave: ch() })).limiteTexto).toBe("Limite do dia: R$ 18,00 de R$ 30,00.");
     const c = await pedido([[1000, almoco]]);
-    expect((await aplicarConvenio(db, caixa, { pedidoId: c, convenioId: porDia, identificacao: { cpf: CPF_MARIA }, chave: ch() })).desconto!.motivo).toMatch(/R\$ 27,00 de R\$ 30,00/);
+    expect((await aplicarConvenio(db, caixa, { pedidoId: c, convenioId: porDia, identificacao: { cpf: CPF_MARIA }, chave: ch() })).limiteTexto).toMatch(/R\$ 27,00 de R\$ 30,00/);
     const b = await pedido([[500, almoco]]);
     expect((await erroDe(aplicarConvenio(db, caixa, { pedidoId: b, convenioId: porDia, identificacao: { cpf: CPF_MARIA }, chave: ch() }))).message).toMatch(/Passa do limite do dia .*já usou R\$ 27,00 de R\$ 30,00/);
     expect((await calcularConta(db, b)).desconto).toBeNull();
@@ -388,6 +393,82 @@ describe("no caixa", () => {
     expect(foraDaRegra(regras, hoje, "delivery")).toBeNull();
     expect(foraDaRegra(base(), hoje, "delivery")).toMatch(/não vale em delivery/);
   });
+});
+
+describe("revisão: só a compra da pessoa, o que o gerente vê, tentativas em paralelo e o tamanho da lista", () => {
+  it("comanda com 3 almoços: o caixa marca os itens da pessoa; desconto, limite e fatura só sobre eles; dividir é recusado", async () => {
+    const id = await convenioCom(base({ quemPaga: "empresa", limite: { periodo: "dia", tipo: "quantidade", valor: 1 }, categorias: [almoco] }));
+    const p = await pedido([[3000, almoco], [3000, almoco], [3000, almoco], [800, bebidas]]);
+    const linhas = (await calcularConta(db, p)).linhas;
+    // Sem marcar, com mais de um item que vale: recusado (não cai na comanda inteira).
+    expect((await erroDe(aplicarConvenio(db, caixa, { pedidoId: p, convenioId: id, identificacao: { cpf: CPF_MARIA }, chave: ch() }))).message).toMatch(/Marque os itens de Maria Souza/);
+    const bebida = linhas.find((l) => l.unitarioCentavos === 800)!;
+    expect((await erroDe(aplicarConvenio(db, caixa, { pedidoId: p, convenioId: id, identificacao: { cpf: CPF_MARIA }, itens: [{ itemId: bebida.itemId, quantidade: 1 }], chave: ch() }))).message).toMatch(/não está no convênio/);
+    expect((await erroDe(aplicarConvenio(db, caixa, { pedidoId: p, convenioId: id, identificacao: { cpf: CPF_MARIA }, itens: [{ itemId: linhas[0]!.itemId, quantidade: 2 }], chave: ch() }))).message).toMatch(/Quantidade maior/);
+    const c = await aplicarConvenio(db, caixa, { pedidoId: p, convenioId: id, identificacao: { cpf: CPF_MARIA }, itens: [{ itemId: linhas[0]!.itemId, quantidade: 1 }], chave: ch() });
+    expect(c.desconto).toMatchObject({ tipo: "convenio", centavos: 300, convenio: { elegivelCentavos: 3000, faturaDisponivelCentavos: 2700 } });
+    expect(c.totalCentavos).toBe(9800 - 300);
+    expect(c.limiteTexto).toBe("Limite do dia: 1 de 1 compra.");
+    // Dividir a conta com convênio: recusado (tire o convênio antes).
+    expect((await erroDe(dividirConta(db, caixa, { pedidoId: p, regras: [{ itemId: null, modo: "iguais", pagadores: ["Maria", "Bia", "Caio"], pesos: null }], chave: ch() }))).message).toMatch(
+      /tire o convênio antes de dividir/,
+    );
+    // A fatura paga só a compra da Maria; o resto, na hora.
+    expect((await erroDe(receberPagamento(db, caixa, { pedidoId: p, forma: "fatura_empresa", valorCentavos: 2701, chave: ch() }))).message).toMatch(/cabem só R\$ 27,00/);
+    await receberPagamento(db, caixa, { pedidoId: p, forma: "fatura_empresa", valorCentavos: 2700, chave: ch() });
+    expect((await erroDe(receberPagamento(db, caixa, { pedidoId: p, forma: "fatura_empresa", valorCentavos: 100, chave: ch() }))).message).toMatch(/Nada mais desta conta vai para a fatura/);
+    // O limite de 1 compra por dia foi usado por esta compra.
+    expect((await erroDe(aplicarConvenio(db, caixa, { pedidoId: await pedido([[3000, almoco]]), convenioId: id, identificacao: { cpf: CPF_MARIA }, chave: ch() }))).message).toMatch(/já usou 1 de 1 compra/);
+  });
+
+  it("o gerente (não sócio) lê o fechamento e a auditoria sem a empresa, a pessoa e o limite", async () => {
+    const login = `conv.cx.${s}.4`;
+    await criarUsuario(db, gerente, { nome: `Caixa conv ${s} 4`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    const cx = await atorDoCargo(db, "caixa", login);
+    const t = (await criarTerminal(db, gerente, { nome: `Conv ${s} 4` })).id;
+    const sessao = (await abrirCaixa(db, cx, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, cx)).checklist, chave: ch() })).sessao!.id;
+    const regras = base({ quemPaga: "empresa", limite: { periodo: "dia", tipo: "valor", valor: 5000 } });
+    const id = await convenioCom(regras, [{ nome: "Pessoa Sigilosa", cpf: CPF_LIA }]);
+    const p = await pedido([[2000, almoco]]);
+    const c = await aplicarConvenio(db, cx, { pedidoId: p, convenioId: id, identificacao: { cpf: CPF_LIA }, chave: ch() });
+    await receberPagamento(db, cx, { pedidoId: p, forma: "fatura_empresa", valorCentavos: c.totalCentavos, chave: ch() });
+    await fecharCaixa(db, cx, { contado: {}, deixado: {}, chave: ch() });
+    const rel = await relatorioDoFechamento(db, gerente, { sessaoId: sessao });
+    expect(rel.descontos).toEqual([expect.objectContaining({ pedidoId: p, tipo: "convenio", motivo: "Convênio de empresa" })]);
+    for (const segredo of [regras.empresa, "Pessoa Sigilosa", "Limite", "limite"]) expect(JSON.stringify(rel)).not.toContain(segredo);
+    const aud = JSON.stringify(await consultarAuditoria(db, gerente, { limite: 200 }));
+    for (const segredo of [regras.empresa, "Pessoa Sigilosa"]) expect(aud).not.toContain(segredo);
+    expect(aud).toContain("desconto_convenio");
+  });
+
+  it("tentativas erradas em paralelo (24, conexões separadas) não passam das 5 conferidas", async () => {
+    const id = await convenioCom(base());
+    const login = `conv.cx.${s}.5`;
+    await criarUsuario(db, gerente, { nome: `Caixa conv ${s} 5`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    const cx = await atorDoCargo(db, "caixa", login);
+    const q = await pedido([[1000, almoco]]);
+    const bancos = Array.from({ length: 6 }, () => bancoDeTeste());
+    try {
+      const r = await Promise.allSettled(
+        Array.from({ length: 24 }, (_, i) => aplicarConvenio(bancos[i % bancos.length]!, cx, { pedidoId: q, convenioId: id, identificacao: { cpf: i === 23 ? CPF_MARIA : CPF_JOAO }, chave: ch() })),
+      );
+      const conferidas = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${cx.usuarioId} AND resultado = 'recusado' AND detalhes ->> 'operacao' = 'identificar_convenio'`.execute(db);
+      expect(conferidas.rows[0]!.n).toBe(5);
+      const codigos = r.filter((x) => x.status === "rejected").map((x) => (x as PromiseRejectedResult).reason.codigo);
+      expect(codigos.filter((c) => c === "bloqueado").length).toBeGreaterThanOrEqual(18);
+      expect(codigos.filter((c) => c === "sem_permissao").length).toBe(5);
+    } finally {
+      for (const b of bancos) await b.destroy();
+    }
+  });
+
+  it("a lista do convênio tem no máximo 2000 pessoas ativas", async () => {
+    const id = await convenioCom(base({ identificacao: "lista" }), []);
+    for (let lote = 0; lote < LIMITES_DO_CONVENIO.pessoas / 500; lote++)
+      await acrescentarPessoasEmLote(db, dono, { convenioId: id, pessoas: Array.from({ length: 500 }, (_, i) => ({ nome: `Pessoa ${lote} ${i} ${s}` })) });
+    expect((await erroDe(salvarPessoaDoConvenio(db, dono, { convenioId: id, nome: "Uma a mais" }))).message).toMatch(/2000 pessoas/);
+    expect((await erroDe(acrescentarPessoasEmLote(db, dono, { convenioId: id, pessoas: [{ nome: "Outra a mais" }] }))).message).toMatch(/2000 pessoas/);
+  }, 60_000);
 });
 
 describe("fatura da empresa", () => {
@@ -495,6 +576,13 @@ describe("fatura da empresa", () => {
     // A lista do mês passado mostra a mesma fatura.
     const doMes = await faturasDoMes(db, financeiro, { mes: mesPassado });
     expect(doMes.faturas.find((f) => f.convenioId === id)).toMatchObject({ faturaId, totalCentavos: 4500, quitadoCentavos: 2000 });
+    // Estorno, pelo caixa, do pagamento na fatura do mês fechado: entra como crédito no mês de agora; o fechado não muda.
+    const pg = (await calcularConta(db, p)).pagamentos.find((x) => x.forma === "fatura_empresa" && x.valorCentavos === 4500)!;
+    await estornarPagamento(db, caixa, { pagamentoId: pg.id, motivo: "Empresa contestou", autorizacao: sup });
+    expect((await extratoDaFatura(db, financeiro, { convenioId: id, mes: mesPassado })).totalCentavos).toBe(4500);
+    const agora = await extratoDaFatura(db, financeiro, { convenioId: id, mes: hoje.mes });
+    expect(agora.consumoCentavos).toBe(-4500);
+    expect(agora.linhas).toEqual([expect.objectContaining({ tipo: "estorno", pedidoId: p, valorCentavos: -4500 })]);
   });
 
   it("permissões: ver a fatura é do financeiro e dos sócios; fechar e quitar, de quem gerencia o financeiro; gerente, caixa, supervisor e contador recusados", async () => {

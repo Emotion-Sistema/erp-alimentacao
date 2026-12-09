@@ -3,6 +3,8 @@
  * caixa_vigia_alerta), para gerente geral, dono e administrador. Os limites são hipóteses, fáceis de mudar:
  * - diferença acima da tolerância 3 vezes em 30 dias do mesmo operador;
  * - 5 descontos ou estornos no dia do mesmo operador;
+ * - 20 descontos de convênio de empresa no dia do mesmo operador, contados à parte (decisão 0047; hipótese: no almoço do
+ *   convênio é normal haver muitos, cada um com a pessoa identificada);
  * - estorno até 10 minutos depois do pagamento;
  * - caixa aberto há mais de 12 horas (fechamento esquecido);
  * - conta pedida e não paga há mais de 30 minutos (só desde "conta pedida": na mesa, comer depois de entregue
@@ -17,6 +19,7 @@ import { reais } from "./caixa-comum";
 export const LIMITES_DA_VIGIA = {
   diferencasEm30Dias: 3,
   descontosEEstornosNoDia: 5,
+  conveniosNoDia: 20,
   minutosEstornoRapido: 10,
   horasCaixaAberto: 12,
   minutosContaSemPagar: 30,
@@ -82,6 +85,14 @@ export async function vigiarDescontoOuEstorno(trx: Banco, unidadeId: number, ope
   if (n >= LIMITES_DA_VIGIA.descontosEEstornosNoDia) {
     const dia = (await sql<{ dia: string }>`SELECT ${hojeNaLoja}::text AS dia`.execute(trx)).rows[0]!.dia;
     await alertarUmaVez(trx, unidadeId, "muitos_descontos", `${operadorId}:${dia}`, `${nome} já lançou ${n} descontos ou estornos hoje.`, { operadorId, dia });
+  }
+  // Convênio de empresa (decisão 0047), contado à parte. O texto não diz a empresa nem a pessoa (o gerente recebe).
+  const conv = (
+    await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_desconto d WHERE d.por = ${operadorId} AND d.tipo = 'convenio' AND (d.em AT TIME ZONE 'America/Sao_Paulo')::date = ${hojeNaLoja}`.execute(trx)
+  ).rows[0]!.n;
+  if (conv >= LIMITES_DA_VIGIA.conveniosNoDia) {
+    const dia = (await sql<{ dia: string }>`SELECT ${hojeNaLoja}::text AS dia`.execute(trx)).rows[0]!.dia;
+    await alertarUmaVez(trx, unidadeId, "muitos_convenios", `${operadorId}:${dia}`, `${nome} já lançou ${conv} descontos de convênio de empresa hoje.`, { operadorId, dia });
   }
 }
 

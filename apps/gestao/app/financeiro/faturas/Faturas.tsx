@@ -235,16 +235,17 @@ function GavetaDaFatura({ fatura, aoFechar, aoMudar }: { fatura: FaturaNaLista; 
   const [chave, setChave] = useState(() => novaChave("fatura-quitar"));
   const [estornando, setEstornando] = useState<number | null>(null);
   const [motivo, setMotivo] = useState("");
+  const [pagina, setPagina] = useState(1);
   const idDoForm = useId();
 
   const ler = useCallback(async () => {
     setErro("");
-    const r = await chamar<ExtratoDaFatura>(`/api/financeiro/faturas/extrato?convenio=${fatura.convenioId}&mes=${fatura.mes}`);
+    const r = await chamar<ExtratoDaFatura>(`/api/financeiro/faturas/extrato?convenio=${fatura.convenioId}&mes=${fatura.mes}&pagina=${pagina}`);
     if (r.ok && r.dados) {
       setE(r.dados);
       setValor(r.dados.emAbertoCentavos > 0 ? reais(r.dados.emAbertoCentavos).replace("R$ ", "") : "");
     } else setErro(r.mensagem);
-  }, [fatura.convenioId, fatura.mes]);
+  }, [fatura.convenioId, fatura.mes, pagina]);
   useEffect(() => {
     void ler();
   }, [ler]);
@@ -399,6 +400,19 @@ function GavetaDaFatura({ fatura, aoFechar, aoMudar }: { fatura: FaturaNaLista; 
             )}
             <section className="pn-detalhe__parte" aria-labelledby="fat-pedidos">
               <h3 id="fat-pedidos">Por pedido</h3>
+              {e.paginas > 1 && (
+                <div className="cv-acoes" data-testid="paginas-da-fatura">
+                  <span>
+                    Página {e.pagina} de {e.paginas} ({e.totalDeLinhas} movimentos; os totais acima somam todos)
+                  </span>
+                  <Botao variante="secundario" disabled={e.pagina <= 1} onClick={() => setPagina(e.pagina - 1)}>
+                    Anterior
+                  </Botao>
+                  <Botao variante="secundario" disabled={e.pagina >= e.paginas} onClick={() => setPagina(e.pagina + 1)}>
+                    Próxima
+                  </Botao>
+                </div>
+              )}
               {e.linhas.length === 0 ? (
                 <p>Nada na fatura neste mês.</p>
               ) : (

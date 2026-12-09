@@ -146,7 +146,16 @@ export type PagamentoDaConta = {
   doBanco?: boolean;
 };
 
-export type LinhaDaConta = { itemId: number; produto: string; quantidade: number; unitarioCentavos: number; totalCentavos: number; cliente: string | null };
+export type LinhaDaConta = {
+  itemId: number;
+  produto: string;
+  quantidade: number;
+  unitarioCentavos: number;
+  totalCentavos: number;
+  cliente: string | null;
+  /** Categoria do produto (o convênio vale por categoria; decisão 0047). */
+  categoriaId?: number | null;
+};
 
 export type ContaNoCaixa = {
   pedidoId: number;

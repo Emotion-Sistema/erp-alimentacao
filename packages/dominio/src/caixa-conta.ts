@@ -101,15 +101,15 @@ export async function calcularConta(db: Banco, pedidoId: number): Promise<ContaN
   ).rows[0];
   if (!p) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   const linhas: LinhaDaConta[] = (
-    await sql<{ id: number; produto: string; qtd: number; unitario: number; cliente: string | null }>`
-      SELECT i.id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario, i.cliente
+    await sql<{ id: number; produto: string; qtd: number; unitario: number; cliente: string | null; categoria: number | null }>`
+      SELECT i.id, pr.nome AS produto, (i.quantidade - coalesce(c.q, 0))::int AS qtd, i.unitario_centavos AS unitario, i.cliente, pr.categoria_id AS categoria
       FROM pedido_item i
       JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada'
       JOIN produto pr ON pr.id = i.produto_id
       LEFT JOIN (SELECT pedido_item_id, sum(quantidade) AS q FROM pedido_item_cancelamento GROUP BY pedido_item_id) c ON c.pedido_item_id = i.id
       WHERE r.pedido_id = ${pedidoId} AND i.unitario_centavos IS NOT NULL AND i.quantidade - coalesce(c.q, 0) > 0
       ORDER BY r.numero, i.id`.execute(db)
-  ).rows.map((l) => ({ itemId: l.id, produto: l.produto, quantidade: l.qtd, unitarioCentavos: l.unitario, totalCentavos: l.unitario * l.qtd, cliente: l.cliente }));
+  ).rows.map((l) => ({ itemId: l.id, produto: l.produto, quantidade: l.qtd, unitarioCentavos: l.unitario, totalCentavos: l.unitario * l.qtd, cliente: l.cliente, categoriaId: l.categoria }));
   const itensCentavos = linhas.reduce((t, l) => t + l.totalCentavos, 0);
   const desconto = await descontoAtual(db, pedidoId, linhas, itensCentavos);
   const base = itensCentavos - (desconto?.centavos ?? 0);
@@ -731,6 +731,7 @@ export async function travarMesDoConvenio(trx: Banco, convenioId: number): Promi
 async function conferirFaturaDaEmpresa(trx: Banco, pedidoId: number, valorCentavos: number): Promise<{ convenioId: number; pessoaId: number }> {
   const c = await calcularConta(trx, pedidoId);
   if (c.desconto?.tipo !== "convenio") throw new ErroDeRegra("conflito", "Fatura da empresa só com o convênio da empresa aplicado nesta conta.");
+  if (c.divisao) throw new ErroDeRegra("conflito", "A conta está dividida: a fatura da empresa paga só a compra da pessoa do convênio.");
   const cv = c.desconto.convenio;
   if (cv.quemPaga !== "empresa") throw new ErroDeRegra("conflito", `No convênio de ${cv.empresa}, a pessoa paga na hora (com o desconto).`);
   if (valorCentavos > cv.faturaDisponivelCentavos)
@@ -904,6 +905,8 @@ export async function dividirConta(db: Banco, ator: Ator | null, dados: unknown)
     const c = await calcularConta(trx, d.pedidoId);
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga.");
+    // Convênio (decisão 0047): vale para a compra de uma pessoa; a conta com convênio não se divide.
+    if (c.desconto?.tipo === "convenio") throw new ErroDeRegra("conflito", "Esta conta tem convênio de empresa: tire o convênio antes de dividir a conta.");
     for (const r of d.regras) {
       if (r.itemId === null) continue;
       const l = c.linhas.find((x) => x.itemId === r.itemId);

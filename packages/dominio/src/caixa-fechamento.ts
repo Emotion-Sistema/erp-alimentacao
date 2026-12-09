@@ -145,6 +145,7 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
       FROM pedido_pagamento_estorno e JOIN pedido_pagamento p ON p.id = e.pagamento_id JOIN usuario u ON u.id = e.autorizado_por
       WHERE e.sessao_id = ${id} ORDER BY e.em`.execute(db)
   ).rows;
+  const veConvenio = pode(quem.cargoAtivo, "financeiro.ver") || pode(quem.cargoAtivo, "convenios.gerenciar");
   // Descontos não têm sessão: os lançados pelo operador enquanto o caixa dele estava aberto.
   const descontos = (
     await sql<{ pedido_id: number; tipo: string; motivo: string; autorizou: string; em: Date }>`
@@ -197,7 +198,14 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
     recebido,
     quitacoes,
     estornos: estornos.map((e) => ({ pedidoId: e.pedido_id, forma: e.forma, centavos: e.centavos, motivo: e.motivo, autorizadoPor: e.autorizou, em: e.em.toISOString() })),
-    descontos: descontos.map((d) => ({ pedidoId: d.pedido_id, tipo: d.tipo, motivo: d.motivo, autorizadoPor: d.autorizou, em: d.em.toISOString() })),
+    // Convênio de empresa (decisão 0047): empresa, pessoa e limite são do financeiro e dos sócios; o gerente vê só que houve.
+    descontos: descontos.map((d) => ({
+      pedidoId: d.pedido_id,
+      tipo: d.tipo,
+      motivo: d.tipo === "convenio" && !veConvenio ? "Convênio de empresa" : d.motivo,
+      autorizadoPor: d.autorizou,
+      em: d.em.toISOString(),
+    })),
     // Sangria com o envelope ainda no cofre: nem o número nem o valor (quem confere também reconta, às cegas).
     movimentos: movimentos.map((m) => ({
       tipo: m.tipo,

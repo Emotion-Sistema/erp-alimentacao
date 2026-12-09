@@ -3,9 +3,9 @@
 -- 1. Cadastro do convênio por empresa, com histórico: o convênio (a identidade) e as VERSÕES das regras (cada mudança é
 --    uma versão nova; a que vale é a última). O pedido guarda a versão que valeu (pedido_desconto.convenio_versao_id):
 --    mudar o convênio depois não muda pedido antigo.
--- 2. A lista de pessoas da empresa (nome; CPF e código só como resumo criptográfico com sal do convênio, mais os 2
---    últimos dígitos para conferir na tela: ninguém lê o CPF inteiro depois de gravado; LGPD). Cada mudança de uma
---    pessoa (nome, documento, saída da lista) é uma versão nova.
+-- 2. A lista de pessoas da empresa (nome; CPF e código só como resumo lento, scrypt com o sal do convênio e os
+--    parâmetros gravados na linha, mais os 2 últimos caracteres para conferir na tela: ninguém lê o CPF inteiro depois
+--    de gravado; LGPD). Cada mudança de uma pessoa (nome, documento, saída da lista) é uma versão nova.
 -- 3. No caixa: o desconto do convênio (tipo 'convenio' em pedido_desconto, com os itens que valem, a versão, a pessoa e
 --    o valor que conta no limite) e a forma de pagamento 'fatura_empresa' (o pedido fica pago para a loja e o valor vai
 --    para a fatura do mês da empresa).
@@ -16,7 +16,7 @@
 CREATE TABLE convenio (
   id         integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   unidade_id integer NOT NULL REFERENCES unidade (id),
-  -- Sal do resumo do CPF e do código das pessoas (32 letras hexadecimais, sorteado pelo sistema).
+  -- Sal do resumo (scrypt) do CPF e do código das pessoas (32 letras hexadecimais, sorteado pelo sistema).
   sal        text NOT NULL CHECK (sal ~ '^[0-9a-f]{32}$'),
   por        integer NOT NULL REFERENCES usuario (id),
   em         timestamptz NOT NULL DEFAULT clock_timestamp()
@@ -99,7 +99,9 @@ CREATE TABLE convenio_pessoa_versao (
   nome          text NOT NULL CHECK (length(btrim(nome)) BETWEEN 3 AND 80 AND nome !~ '[[:cntrl:]]'),
   -- O nome para a busca exata no caixa (minúsculas, sem acento, um espaço entre as palavras).
   nome_busca    text NOT NULL CHECK (nome_busca ~ '^[a-z0-9]+( [a-z0-9]+)*$' AND length(nome_busca) BETWEEN 3 AND 80),
-  -- CPF e código: só o resumo (sha-256 do sal + valor) e o fim (2 últimos dígitos do CPF; últimos 2 do código).
+  -- CPF e código: só o resumo (scrypt do valor com o sal do convênio, 32 bytes em hexadecimal) e o fim (2 últimos
+  -- números do CPF; últimos 2 do código). Os parâmetros do scrypt ficam na linha: dá para subir o custo depois.
+  resumo_parametros text CHECK (resumo_parametros ~ '^scrypt:N=[0-9]{1,7},r=[0-9]{1,2},p=[0-9]{1,2}$'),
   cpf_resumo    text CHECK (cpf_resumo ~ '^[0-9a-f]{64}$'),
   cpf_final     text CHECK (cpf_final ~ '^[0-9]{2}$'),
   codigo_resumo text CHECK (codigo_resumo ~ '^[0-9a-f]{64}$'),
@@ -108,7 +110,8 @@ CREATE TABLE convenio_pessoa_versao (
   por           integer NOT NULL REFERENCES usuario (id),
   em            timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT convenio_pessoa_versao_cpf CHECK ((cpf_resumo IS NULL) = (cpf_final IS NULL)),
-  CONSTRAINT convenio_pessoa_versao_codigo CHECK ((codigo_resumo IS NULL) = (codigo_final IS NULL))
+  CONSTRAINT convenio_pessoa_versao_codigo CHECK ((codigo_resumo IS NULL) = (codigo_final IS NULL)),
+  CONSTRAINT convenio_pessoa_versao_parametros CHECK ((cpf_resumo IS NULL AND codigo_resumo IS NULL) = (resumo_parametros IS NULL))
 );
 CREATE INDEX convenio_pessoa_versao_atual ON convenio_pessoa_versao (pessoa_id, id DESC);
 CREATE TRIGGER convenio_pessoa_versao_imutavel BEFORE UPDATE OR DELETE ON convenio_pessoa_versao FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();

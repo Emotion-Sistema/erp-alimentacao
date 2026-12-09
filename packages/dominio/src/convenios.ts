@@ -4,8 +4,8 @@
  * Cadastro (sócios e administrador, `convenios.gerenciar`; hipótese da 0047):
  * - Um convênio por empresa, com as 6 escolhas do acordo (`RegrasDoConvenio`). Cada mudança grava uma VERSÃO nova (com
  *   motivo); a que vale é a última. O pedido guarda a versão que valeu: mudar depois não muda pedido antigo.
- * - A lista de pessoas da empresa: nome e, conforme o modo, CPF ou código. CPF e código ficam só como resumo (sha-256 com o
- *   sal do convênio) e os 2 últimos caracteres: depois de gravado, ninguém lê o documento inteiro (LGPD). Ver a lista fica na
+ * - A lista de pessoas da empresa: nome e, conforme o modo, CPF ou código. CPF e código ficam só como resumo lento (scrypt
+ *   com o sal do convênio e os parâmetros gravados na linha) e os 2 últimos caracteres: depois de gravado, ninguém lê o documento inteiro (LGPD). Ver a lista fica na
  *   auditoria. Cada mudança de uma pessoa é uma versão nova; quem sai da lista fica registrado (nada se apaga).
  *
  * No caixa (`caixa.operar`): o caixa escolhe "Convênio", a pessoa é identificada pelo modo do convênio e o SERVIDOR confere
@@ -17,12 +17,13 @@
  * O pagamento na "fatura da empresa" fica em `caixa-conta.ts` (receberPagamento); a fatura mensal, em
  * `convenios-fatura.ts`.
  */
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes, scrypt } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { reais, type ContaNoCaixa } from "./caixa-comum";
 import { calcularConta, semPagamentoNaFatura, travar } from "./caixa-conta";
+import { vigiarDescontoOuEstorno } from "./caixa-vigia";
 import {
   CANAIS_DO_CONVENIO,
   IDENTIFICACOES,
@@ -263,12 +264,17 @@ export async function listarConvenios(db: Banco, ator: Ator | null): Promise<Con
   return naLista(db, await versoesAtuais(db, quem.unidadeId), (await agoraNaLoja(db, quem.unidadeId)).data);
 }
 
-type LinhaDaPessoa = { id: number; nome: string; nome_busca: string; cpf_resumo: string | null; cpf_final: string | null; codigo_resumo: string | null; codigo_final: string | null; ativa: boolean; desde: Date };
+type LinhaDaPessoa = {
+  id: number;
+  nome: string;
+  nome_busca: string;
+  resumo_parametros: string | null;
+  cpf_resumo: string | null; cpf_final: string | null; codigo_resumo: string | null; codigo_final: string | null; ativa: boolean; desde: Date };
 
 async function pessoasAtuais(db: Banco, convenioId: number): Promise<LinhaDaPessoa[]> {
   return (
     await sql<LinhaDaPessoa>`
-      SELECT p.id, a.nome, a.nome_busca, a.cpf_resumo, a.cpf_final, a.codigo_resumo, a.codigo_final, a.ativa, p.em AS desde
+      SELECT p.id, a.nome, a.nome_busca, a.resumo_parametros, a.cpf_resumo, a.cpf_final, a.codigo_resumo, a.codigo_final, a.ativa, p.em AS desde
       FROM convenio_pessoa p
       JOIN LATERAL (SELECT * FROM convenio_pessoa_versao x WHERE x.pessoa_id = p.id ORDER BY x.id DESC LIMIT 1) a ON true
       WHERE p.convenio_id = ${convenioId}
@@ -367,7 +373,24 @@ async function inserirVersao(trx: Banco, convenioId: number, versao: number, r: 
 
 // ---------------------------------------------------------------- pessoas
 
-const resumo = (sal: string, valor: string) => createHash("sha256").update(`${sal}:${valor}`).digest("hex");
+/**
+ * Resumo do CPF e do código (B3 da revisão): scrypt com o sal do convênio, lento de propósito (perto de 80 ms com estes
+ * parâmetros) para que tentar todos os CPFs (cerca de 1 bilhão) custe anos e não horas. Os parâmetros ficam gravados em
+ * cada linha: dá para subir o custo depois sem perder as linhas antigas. O código curto continua mais fraco (são poucas
+ * combinações): por isso o caixa tem limite de tentativas e a lista fica só no servidor.
+ */
+export const PARAMETROS_DO_RESUMO = "scrypt:N=32768,r=8,p=1";
+
+function lerParametros(t: string): { N: number; r: number; p: number } {
+  const m = /^scrypt:N=(\d+),r=(\d+),p=(\d+)$/.exec(t);
+  if (!m) throw new Error("Parâmetros do resumo inválidos.");
+  return { N: Number(m[1]), r: Number(m[2]), p: Number(m[3]) };
+}
+
+function resumo(sal: string, valor: string, parametros = PARAMETROS_DO_RESUMO): Promise<string> {
+  const { N, r, p } = lerParametros(parametros);
+  return new Promise((ok, falha) => scrypt(valor, sal, 32, { N, r, p, maxmem: 256 * N * r }, (e, k) => (e ? falha(e) : ok(k.toString("hex")))));
+}
 
 const nomeDaPessoa = z
   .string({ error: "Digite o nome da pessoa." })
@@ -379,42 +402,50 @@ const nomeDaPessoa = z
 /** undefined = manter o que está; null ou "" = sem; texto = novo. */
 const documento = z.string().max(40, "Documento grande demais.").nullable().optional();
 
-type DocumentoNovo = { resumo: string; final: string } | null | undefined;
+type Documento = { resumo: string; final: string };
+type DocumentoNovo = Documento | null | undefined;
 
-function lerCpf(sal: string, v: string | null | undefined): DocumentoNovo {
+/** Confere o CPF (sem calcular o resumo). */
+function cpfDigitado(v: string | null | undefined): string | null | undefined {
   if (v === undefined) return undefined;
   if (v === null || v.trim() === "") return null;
   const dig = somenteDigitos(v);
   if (!cpfValido(dig)) throw new ErroDeRegra("dados_invalidos", "CPF inválido: confira os 11 números.");
-  return { resumo: resumo(sal, `cpf:${dig}`), final: dig.slice(-2) };
+  return dig;
 }
 
-function lerCodigo(sal: string, v: string | null | undefined): DocumentoNovo {
+function codigoDigitado(v: string | null | undefined): string | null | undefined {
   if (v === undefined) return undefined;
   if (v === null || v.trim() === "") return null;
   const c = normalizarCodigo(v);
   if (c.length < 3 || c.length > LIMITES_DO_CONVENIO.codigo) throw new ErroDeRegra("dados_invalidos", `Código ou crachá: de 3 a ${LIMITES_DO_CONVENIO.codigo} letras ou números.`);
-  return { resumo: resumo(sal, `codigo:${c}`), final: c.slice(-2) };
+  return c;
+}
+
+async function documentoNovo(sal: string, tipo: "cpf" | "codigo", valor: string | null | undefined): Promise<DocumentoNovo> {
+  if (valor === undefined || valor === null) return valor;
+  return { resumo: await resumo(sal, `${tipo}:${valor}`), final: valor.slice(-2) };
 }
 
 const esquemaPessoa = z.object({ convenioId: id("Convênio"), pessoaId: id("Pessoa").optional(), nome: nomeDaPessoa, cpf: documento, codigo: documento, ativa: z.boolean().default(true) }).strict();
 
-type NovaVersaoDaPessoa = { nome: string; nomeBusca: string; cpf: { resumo: string; final: string } | null; codigo: { resumo: string; final: string } | null; ativa: boolean };
+type NovaVersaoDaPessoa = { nome: string; nomeBusca: string; cpf: Documento | null; codigo: Documento | null; parametros: string | null; ativa: boolean };
 
-/** Confere que ninguém ATIVO da lista (fora a própria pessoa) tem o mesmo nome, CPF ou código. */
+/** Confere que ninguém ATIVO da lista (fora a própria pessoa) tem o mesmo nome, CPF ou código (resumos com os mesmos parâmetros). */
 function conferirRepetida(todas: LinhaDaPessoa[], pessoaId: number | null, n: NovaVersaoDaPessoa, rotulo = "") {
   if (!n.ativa) return;
   for (const o of todas) {
     if (!o.ativa || o.id === pessoaId) continue;
     if (o.nome_busca === n.nomeBusca) throw new ErroDeRegra("conflito", `${rotulo}Já há ${o.nome} na lista. Para duas pessoas com o mesmo nome, acrescente o sobrenome.`);
+    if (o.resumo_parametros !== n.parametros) continue;
     if (n.cpf && o.cpf_resumo === n.cpf.resumo) throw new ErroDeRegra("conflito", `${rotulo}Este CPF já está na lista (${o.nome}).`);
     if (n.codigo && o.codigo_resumo === n.codigo.resumo) throw new ErroDeRegra("conflito", `${rotulo}Este código já está na lista (${o.nome}).`);
   }
 }
 
 async function gravarVersaoDaPessoa(trx: Banco, pessoaId: number, n: NovaVersaoDaPessoa, por: number) {
-  await sql`INSERT INTO convenio_pessoa_versao (pessoa_id, nome, nome_busca, cpf_resumo, cpf_final, codigo_resumo, codigo_final, ativa, por)
-    VALUES (${pessoaId}, ${n.nome}, ${n.nomeBusca}, ${n.cpf?.resumo ?? null}, ${n.cpf?.final ?? null}, ${n.codigo?.resumo ?? null}, ${n.codigo?.final ?? null}, ${n.ativa}, ${por})`.execute(trx);
+  await sql`INSERT INTO convenio_pessoa_versao (pessoa_id, nome, nome_busca, resumo_parametros, cpf_resumo, cpf_final, codigo_resumo, codigo_final, ativa, por)
+    VALUES (${pessoaId}, ${n.nome}, ${n.nomeBusca}, ${n.parametros}, ${n.cpf?.resumo ?? null}, ${n.cpf?.final ?? null}, ${n.codigo?.resumo ?? null}, ${n.codigo?.final ?? null}, ${n.ativa}, ${por})`.execute(trx);
 }
 
 async function convenioDaUnidade(db: Banco, unidadeId: number, convenioId: number): Promise<{ sal: string }> {
@@ -422,6 +453,8 @@ async function convenioDaUnidade(db: Banco, unidadeId: number, convenioId: numbe
   if (!c) throw new ErroDeRegra("nao_encontrado", "Convênio não encontrado.");
   return c;
 }
+
+const cheia = () => new ErroDeRegra("conflito", `A lista do convênio já tem ${LIMITES_DO_CONVENIO.pessoas} pessoas (o máximo). Tire quem saiu da empresa antes.`);
 
 /**
  * Acrescenta uma pessoa à lista ou grava a mudança dela (nome, CPF, código, saída da lista). O documento novo substitui o
@@ -431,22 +464,32 @@ export async function salvarPessoaDoConvenio(db: Banco, ator: Ator | null, dados
   const quem = await daUnidade(db, ator, "convenios.gerenciar");
   const d = validar(esquemaPessoa, dados);
   const { sal } = await convenioDaUnidade(db, quem.unidadeId, d.convenioId);
-  const cpf = lerCpf(sal, d.cpf);
-  const codigo = lerCodigo(sal, d.codigo);
+  const cpf = await documentoNovo(sal, "cpf", cpfDigitado(d.cpf));
+  const codigo = await documentoNovo(sal, "codigo", codigoDigitado(d.codigo));
   await db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio:${d.convenioId}`}))`.execute(trx);
     const todas = await pessoasAtuais(trx, d.convenioId);
     const antes = d.pessoaId ? todas.find((p) => p.id === d.pessoaId) : undefined;
     if (d.pessoaId && !antes) throw new ErroDeRegra("nao_encontrado", "Pessoa não encontrada neste convênio.");
     const manter = (r: string | null | undefined, f: string | null | undefined) => (r && f ? { resumo: r, final: f } : null);
+    const novoCpf = cpf === undefined ? manter(antes?.cpf_resumo, antes?.cpf_final) : cpf;
+    const novoCodigo = codigo === undefined ? manter(antes?.codigo_resumo, antes?.codigo_final) : codigo;
+    // Um documento novo usa os parâmetros de agora; o que fica guarda os dele. Os dois juntos precisam dos mesmos.
+    const parametrosAntes = antes?.resumo_parametros ?? null;
+    const algumNovo = (cpf !== undefined && cpf !== null) || (codigo !== undefined && codigo !== null);
+    const algumMantido = (cpf === undefined && novoCpf !== null) || (codigo === undefined && novoCodigo !== null);
+    if (algumNovo && algumMantido && parametrosAntes !== PARAMETROS_DO_RESUMO)
+      throw new ErroDeRegra("dados_invalidos", "Digite de novo o CPF e o código desta pessoa (a proteção dos documentos mudou).");
     const nova: NovaVersaoDaPessoa = {
       nome: d.nome,
       nomeBusca: normalizarNome(d.nome),
-      cpf: cpf === undefined ? manter(antes?.cpf_resumo, antes?.cpf_final) : cpf,
-      codigo: codigo === undefined ? manter(antes?.codigo_resumo, antes?.codigo_final) : codigo,
+      cpf: novoCpf,
+      codigo: novoCodigo,
+      parametros: !novoCpf && !novoCodigo ? null : algumNovo ? PARAMETROS_DO_RESUMO : parametrosAntes,
       ativa: d.ativa,
     };
     if (antes && antes.nome === nova.nome && antes.cpf_resumo === (nova.cpf?.resumo ?? null) && antes.codigo_resumo === (nova.codigo?.resumo ?? null) && antes.ativa === nova.ativa) return;
+    if (nova.ativa && (!antes || !antes.ativa) && todas.filter((p) => p.ativa).length >= LIMITES_DO_CONVENIO.pessoas) throw cheia();
     conferirRepetida(todas, d.pessoaId ?? null, nova);
     const pessoaId = antes ? antes.id : (await sql<{ id: number }>`INSERT INTO convenio_pessoa (convenio_id, por) VALUES (${d.convenioId}, ${quem.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
     await gravarVersaoDaPessoa(trx, pessoaId, nova, quem.usuarioId);
@@ -486,21 +529,45 @@ export async function acrescentarPessoasEmLote(db: Banco, ator: Ator | null, dad
   const quem = await daUnidade(db, ator, "convenios.gerenciar");
   const d = validar(esquemaLote, dados);
   const { sal } = await convenioDaUnidade(db, quem.unidadeId, d.convenioId);
-  const novas: NovaVersaoDaPessoa[] = d.pessoas.map((p, i) => {
+  const digitados = d.pessoas.map((p, i) => {
     try {
-      return { nome: p.nome, nomeBusca: normalizarNome(p.nome), cpf: lerCpf(sal, p.cpf) ?? null, codigo: lerCodigo(sal, p.codigo) ?? null, ativa: true };
+      return { nome: p.nome, cpf: cpfDigitado(p.cpf) ?? null, codigo: codigoDigitado(p.codigo) ?? null };
     } catch (e) {
       if (e instanceof ErroDeRegra) throw new ErroDeRegra(e.codigo, `Linha ${i + 1}: ${e.message}`);
       throw e;
     }
   });
+  // O resumo é lento de propósito: 4 de cada vez (o servidor faz em paralelo).
+  const novas: NovaVersaoDaPessoa[] = [];
+  for (let i = 0; i < digitados.length; i += 4)
+    novas.push(
+      ...(await Promise.all(
+        digitados.slice(i, i + 4).map(async (p) => {
+          const cpf = (await documentoNovo(sal, "cpf", p.cpf)) ?? null;
+          const codigo = (await documentoNovo(sal, "codigo", p.codigo)) ?? null;
+          return { nome: p.nome, nomeBusca: normalizarNome(p.nome), cpf, codigo, parametros: cpf || codigo ? PARAMETROS_DO_RESUMO : null, ativa: true };
+        }),
+      )),
+    );
   await db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio:${d.convenioId}`}))`.execute(trx);
     const todas = await pessoasAtuais(trx, d.convenioId);
+    if (todas.filter((p) => p.ativa).length + novas.length > LIMITES_DO_CONVENIO.pessoas) throw cheia();
     const vistas: LinhaDaPessoa[] = [...todas];
     for (const [i, n] of novas.entries()) {
       conferirRepetida(vistas, null, n, `Linha ${i + 1}: `);
-      vistas.push({ id: -1 - i, nome: n.nome, nome_busca: n.nomeBusca, cpf_resumo: n.cpf?.resumo ?? null, cpf_final: null, codigo_resumo: n.codigo?.resumo ?? null, codigo_final: null, ativa: true, desde: new Date() });
+      vistas.push({
+        id: -1 - i,
+        nome: n.nome,
+        nome_busca: n.nomeBusca,
+        resumo_parametros: n.parametros,
+        cpf_resumo: n.cpf?.resumo ?? null,
+        cpf_final: null,
+        codigo_resumo: n.codigo?.resumo ?? null,
+        codigo_final: null,
+        ativa: true,
+        desde: new Date(),
+      });
     }
     for (const n of novas) {
       const pessoaId = (await sql<{ id: number }>`INSERT INTO convenio_pessoa (convenio_id, por) VALUES (${d.convenioId}, ${quem.usuarioId}) RETURNING id`.execute(trx)).rows[0]!.id;
@@ -527,6 +594,7 @@ export async function conveniosNoCaixa(db: Banco, ator: Ator | null): Promise<Co
       quemPaga: r.quemPaga,
       descontoTexto: textoDoDesconto(r.desconto),
       limiteTexto: textoDoLimite(r.limite),
+      categorias: r.categorias,
       foraAgora: foraDaRegra(r, agora, null),
     }));
 }
@@ -538,9 +606,18 @@ const esquemaAplicar = z
     identificacao: z.union([z.object({ cpf: z.string().max(40) }).strict(), z.object({ codigo: z.string().max(40) }).strict(), z.object({ nome: z.string().max(120) }).strict()], {
       error: "Identificação inválida.",
     }),
+    /** Os itens da comanda que são da pessoa identificada (o convênio vale só para eles). */
+    itens: z
+      .array(z.object({ itemId: id("Item"), quantidade: z.number({ error: "Quantidade inválida." }).int().min(1).max(99) }).strict(), { error: "Itens inválidos." })
+      .min(1, "Marque os itens da pessoa.")
+      .max(200)
+      .optional(),
     chave,
   })
-  .strict();
+  .strict()
+  .superRefine((d, ctx) => {
+    if (d.itens && new Set(d.itens.map((i) => i.itemId)).size !== d.itens.length) ctx.addIssue({ code: "custom", message: "Item repetido." });
+  });
 
 /** Identificações erradas deste caixa nos últimos 10 minutos (auditoria). */
 async function tentativasErradas(db: Banco, usuarioId: number): Promise<number> {
@@ -549,6 +626,67 @@ async function tentativasErradas(db: Banco, usuarioId: number): Promise<number> 
     WHERE usuario_id = ${usuarioId} AND acao = 'caixa.operar' AND resultado = 'recusado' AND alvo_tipo = 'convenio'
       AND detalhes ->> 'operacao' = 'identificar_convenio' AND ocorrido_em > clock_timestamp() - interval '10 minutes'`.execute(db);
   return r.rows[0]!.n;
+}
+
+type Identificacao = z.infer<typeof esquemaAplicar>["identificacao"];
+
+/**
+ * Acha a pessoa na lista pelo modo do convênio. Uma identificação por vez para o mesmo caixa (trava na transação em volta
+ * da contagem, da conferência e do registro): tentativas em paralelo não passam do limite. A recusa fica na auditoria sem
+ * o que foi digitado (LGPD). Um resumo lento por identificação (por conjunto de parâmetros gravados).
+ */
+async function identificar(db: Banco, quem: Ator & { unidadeId: number }, convenioId: number, empresa: string, ident: Identificacao, pedidoId: number): Promise<LinhaDaPessoa> {
+  const modo = "cpf" in ident ? "cpf" : "codigo" in ident ? "codigo" : "lista";
+  const r = await db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio_identificar:${quem.usuarioId}`}))`.execute(trx);
+    if ((await tentativasErradas(trx, quem.usuarioId)) >= TENTATIVAS_DE_IDENTIFICACAO) {
+      await auditar(trx, {
+        usuarioId: quem.usuarioId,
+        acao: "caixa.operar",
+        resultado: "recusado",
+        alvoTipo: "convenio",
+        alvoId: convenioId,
+        detalhes: { operacao: "identificar_convenio_bloqueado", modo, pedidoId },
+        ip: quem.ip,
+      });
+      return { bloqueado: true as const };
+    }
+    const { sal } = await convenioDaUnidade(trx, quem.unidadeId, convenioId);
+    const ativas = (await pessoasAtuais(trx, convenioId)).filter((p) => p.ativa);
+    let pessoa: LinhaDaPessoa | undefined;
+    if ("nome" in ident) {
+      const n = normalizarNome(ident.nome);
+      pessoa = n.length >= 3 ? ativas.find((p) => p.nome_busca === n) : undefined;
+    } else {
+      const tipo = "cpf" in ident ? "cpf" : "codigo";
+      const valor = "cpf" in ident ? somenteDigitos(ident.cpf) : normalizarCodigo(ident.codigo);
+      const valido = tipo === "cpf" ? cpfValido(valor) : valor.length >= 3;
+      const comDoc = ativas.filter((p) => (tipo === "cpf" ? p.cpf_resumo : p.codigo_resumo) && p.resumo_parametros);
+      if (valido)
+        for (const parametros of new Set(comDoc.map((p) => p.resumo_parametros!))) {
+          const h = await resumo(sal, `${tipo}:${valor}`, parametros);
+          pessoa = comDoc.find((p) => p.resumo_parametros === parametros && (tipo === "cpf" ? p.cpf_resumo : p.codigo_resumo) === h);
+          if (pessoa) break;
+        }
+    }
+    if (!pessoa) {
+      await auditar(trx, {
+        usuarioId: quem.usuarioId,
+        acao: "caixa.operar",
+        resultado: "recusado",
+        alvoTipo: "convenio",
+        alvoId: convenioId,
+        detalhes: { operacao: "identificar_convenio", modo, pedidoId, motivo: "nao_esta_na_lista" },
+        ip: quem.ip,
+      });
+      return { pessoa: null };
+    }
+    return { pessoa };
+  });
+  if ("bloqueado" in r) throw new ErroDeRegra("bloqueado", "Muitas identificações erradas seguidas neste caixa: espere 10 minutos ou chame o gerente.");
+  if (!r.pessoa)
+    throw new ErroDeRegra("sem_permissao", `Não encontrado na lista do convênio de ${empresa}. Confira ${modo === "cpf" ? "o CPF" : modo === "codigo" ? "o código" : "o nome completo"} e tente de novo.`);
+  return r.pessoa;
 }
 
 /** Usado no período (dia ou mês da loja) pela pessoa, sem contar este pedido: compras e valor no convênio. */
@@ -569,62 +707,37 @@ async function usadoNoPeriodo(trx: Banco, pessoaId: number, periodo: "dia" | "me
   return { compras: r.rows[0]!.compras, centavos: Number(r.rows[0]!.centavos) };
 }
 
+/** A conta depois do convênio, com o aviso do limite para o caixa (não fica gravado no pedido). */
+export type ContaComConvenio = ContaNoCaixa & { limiteTexto: string | null };
+
 /**
- * O caixa aplica o convênio na conta: a pessoa se identifica (CPF, código ou nome na lista, conforme o convênio) e o servidor
- * confere tudo e calcula. Não acumula com outro desconto: vale o maior (o pedido guarda qual venceu e por quê).
+ * O caixa aplica o convênio na conta: a pessoa se identifica (CPF, código ou nome na lista, conforme o convênio) e o caixa
+ * marca os itens que são dela (com um item só que vale, ele já conta). O servidor confere tudo e calcula sobre esses itens.
+ * Não acumula com outro desconto: vale o maior (o pedido guarda qual venceu e por quê).
  */
-export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
+export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaComConvenio> {
   const quem = await daUnidade(db, ator, "caixa.operar");
   const d = validar(esquemaAplicar, dados);
   const repetido = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_desconto WHERE chave = ${d.chave}`.execute(db)).rows[0];
   if (repetido) {
     if (repetido.por !== quem.usuarioId || repetido.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Chave já usada.");
-    return calcularConta(db, d.pedidoId);
+    return { ...(await calcularConta(db, d.pedidoId)), limiteTexto: null };
   }
   const p0 = (await sql<{ unidade_id: number; canal: string; tipo: string }>`SELECT unidade_id, canal, tipo FROM pedido WHERE id = ${d.pedidoId}`.execute(db)).rows[0];
   if (!p0 || p0.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-  const versao = (await versoesAtuais(db, quem.unidadeId, d.convenioId))[0];
-  if (!versao) throw new ErroDeRegra("nao_encontrado", "Convênio não encontrado.");
-  const regras = regrasDaVersao(versao);
+  const antes = (await versoesAtuais(db, quem.unidadeId, d.convenioId))[0];
+  if (!antes) throw new ErroDeRegra("nao_encontrado", "Convênio não encontrado.");
+  const regrasAntes = regrasDaVersao(antes);
   // Delivery: o ponto de encaixe é foraDaRegra com o canal "delivery" (E26, loja online). Hoje o caixa não aplica.
   if (p0.canal === "delivery") throw new ErroDeRegra("conflito", "O convênio no delivery funciona quando a loja online existir (E26).");
-  const agora = await agoraNaLoja(db, quem.unidadeId);
-  const fora = foraDaRegra(regras, agora, canalDoPedido(p0));
+  const fora = foraDaRegra(regrasAntes, await agoraNaLoja(db, quem.unidadeId), canalDoPedido(p0));
   if (fora) throw new ErroDeRegra("conflito", `${fora} Sem desconto do convênio nesta compra.`);
-
-  // Identificação, fora da transação (a recusa fica na auditoria mesmo sem gravar o desconto).
   const modo = "cpf" in d.identificacao ? "cpf" : "codigo" in d.identificacao ? "codigo" : "lista";
-  if (modo !== regras.identificacao) throw new ErroDeRegra("dados_invalidos", `No convênio de ${regras.empresa}, a pessoa se identifica por: ${NOME_DA_IDENTIFICACAO[regras.identificacao]}.`);
-  if ((await tentativasErradas(db, quem.usuarioId)) >= TENTATIVAS_DE_IDENTIFICACAO)
-    throw new ErroDeRegra("bloqueado", "Muitas identificações erradas seguidas neste caixa: espere 10 minutos ou chame o gerente.");
-  const { sal } = await convenioDaUnidade(db, quem.unidadeId, d.convenioId);
-  const ativas = (await pessoasAtuais(db, d.convenioId)).filter((p) => p.ativa);
-  let pessoa: LinhaDaPessoa | undefined;
-  if ("cpf" in d.identificacao) {
-    const dig = somenteDigitos(d.identificacao.cpf);
-    pessoa = cpfValido(dig) ? ativas.find((p) => p.cpf_resumo === resumo(sal, `cpf:${dig}`)) : undefined;
-  } else if ("codigo" in d.identificacao) {
-    const c = normalizarCodigo(d.identificacao.codigo);
-    pessoa = c.length >= 3 ? ativas.find((p) => p.codigo_resumo === resumo(sal, `codigo:${c}`)) : undefined;
-  } else {
-    const n = normalizarNome(d.identificacao.nome);
-    pessoa = n.length >= 3 ? ativas.find((p) => p.nome_busca === n) : undefined;
-  }
-  if (!pessoa) {
-    // Registrada sem o que foi digitado (LGPD): só o modo, o convênio e o pedido.
-    await auditar(db, {
-      usuarioId: quem.usuarioId,
-      acao: "caixa.operar",
-      resultado: "recusado",
-      alvoTipo: "convenio",
-      alvoId: d.convenioId,
-      detalhes: { operacao: "identificar_convenio", modo, pedidoId: d.pedidoId, motivo: "nao_esta_na_lista" },
-      ip: quem.ip,
-    });
-    throw new ErroDeRegra("sem_permissao", `Não encontrado na lista do convênio de ${regras.empresa}. Confira ${modo === "cpf" ? "o CPF" : modo === "codigo" ? "o código" : "o nome completo"} e tente de novo.`);
-  }
-  const quemE = pessoa;
+  if (modo !== regrasAntes.identificacao)
+    throw new ErroDeRegra("dados_invalidos", `No convênio de ${regrasAntes.empresa}, a pessoa se identifica por: ${NOME_DA_IDENTIFICACAO[regrasAntes.identificacao]}.`);
+  const pessoa = await identificar(db, quem, d.convenioId, regrasAntes.empresa, d.identificacao, d.pedidoId);
 
+  let limiteTexto: string | null = null;
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
     const junto = (await sql<{ por: number; pedido_id: number }>`SELECT por, pedido_id FROM pedido_desconto WHERE chave = ${d.chave}`.execute(trx)).rows[0];
@@ -633,6 +746,16 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
       return;
     }
     if (p.canal !== "loja") throw new ErroDeRegra("conflito", "O convênio no delivery funciona quando a loja online existir (E26).");
+    // A versão e a pessoa lidas DE NOVO com a trava compartilhada do convênio: quem muda o convênio ou a lista (trava
+    // exclusiva) espera, e uma suspensão gravada antes vale aqui.
+    await sql`SELECT pg_advisory_xact_lock_shared(hashtext(${`convenio:${d.convenioId}`}))`.execute(trx);
+    const versao = (await versoesAtuais(trx, quem.unidadeId, d.convenioId))[0]!;
+    const regras = regrasDaVersao(versao);
+    const agora = await agoraNaLoja(trx, quem.unidadeId);
+    const foraAgora = foraDaRegra(regras, agora, canalDoPedido(p));
+    if (foraAgora) throw new ErroDeRegra("conflito", `${foraAgora} Sem desconto do convênio nesta compra.`);
+    if (regras.identificacao !== modo) throw new ErroDeRegra("conflito", "O convênio acabou de mudar: identifique a pessoa de novo.");
+    if (!(await pessoasAtuais(trx, d.convenioId)).some((x) => x.id === pessoa.id && x.ativa)) throw new ErroDeRegra("conflito", `${pessoa.nome} saiu da lista do convênio.`);
     const c = await calcularConta(trx, d.pedidoId);
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga: para dar desconto, estorne o pagamento antes.");
@@ -645,9 +768,22 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
         await sql<{ id: number; categoria_id: number | null }>`SELECT i.id, pr.categoria_id FROM pedido_item i JOIN produto pr ON pr.id = i.produto_id WHERE i.id = ANY(${c.linhas.map((l) => l.itemId)}::int[])`.execute(trx)
       ).rows.map((x) => [x.id, x.categoria_id]),
     );
-    const valem = c.linhas.filter((l) => regras.categorias === null || regras.categorias.includes(categoria.get(l.itemId) ?? -1));
+    const vale = (itemId: number) => regras.categorias === null || regras.categorias.includes(categoria.get(itemId) ?? -1);
+    const valem = c.linhas.filter((l) => vale(l.itemId));
     if (valem.length === 0) throw new ErroDeRegra("conflito", `Nenhum item desta conta está no convênio de ${regras.empresa}. Sem desconto do convênio.`);
-    const elegivel = valem.reduce((t, l) => t + l.totalCentavos, 0);
+    // Só os itens da pessoa identificada (B1 da revisão): o caixa marca; com um só item que vale (uma unidade), ele já conta.
+    let daPessoa: { itemId: number; quantidade: number }[];
+    if (d.itens) {
+      for (const x of d.itens) {
+        const l = c.linhas.find((y) => y.itemId === x.itemId);
+        if (!l) throw new ErroDeRegra("dados_invalidos", "Item marcado não está nesta conta.");
+        if (!vale(l.itemId)) throw new ErroDeRegra("dados_invalidos", `${l.produto} não está no convênio de ${regras.empresa}.`);
+        if (x.quantidade > l.quantidade) throw new ErroDeRegra("dados_invalidos", `Quantidade maior do que a de ${l.produto} na conta.`);
+      }
+      daPessoa = d.itens;
+    } else if (valem.length === 1 && valem[0]!.quantidade === 1) daPessoa = [{ itemId: valem[0]!.itemId, quantidade: 1 }];
+    else throw new ErroDeRegra("dados_invalidos", `Marque os itens de ${pessoa.nome}: o convênio vale só para a compra dela.`);
+    const elegivel = daPessoa.reduce((t, x) => t + c.linhas.find((l) => l.itemId === x.itemId)!.unitarioCentavos * x.quantidade, 0);
     const desconto = Math.min(c.itensCentavos, descontoDoConvenio(elegivel, regras.desconto));
     const noConvenio = elegivel - desconto;
     // Não acumula: vale o maior.
@@ -657,30 +793,32 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
     if (base + Math.floor((base * c.servicoPorcento + 50) / 100) < c.pagoCentavos)
       throw new ErroDeRegra("conflito", `Já foram pagos ${reais(c.pagoCentavos)}: o total não pode ficar abaixo disso. Estorne um pagamento antes.`);
     // Limite por pessoa: uma aplicação por vez para a mesma pessoa (trava), lendo o que já foi usado depois da trava.
-    let textoLimite = "";
     if (regras.limite) {
-      await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio_pessoa:${quemE.id}`}))`.execute(trx);
-      const usado = await usadoNoPeriodo(trx, quemE.id, regras.limite.periodo, agora.data, d.pedidoId);
+      await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio_pessoa:${pessoa.id}`}))`.execute(trx);
+      const usado = await usadoNoPeriodo(trx, pessoa.id, regras.limite.periodo, agora.data, d.pedidoId);
       const quando = regras.limite.periodo === "dia" ? "do dia" : "do mês";
       if (regras.limite.tipo === "valor") {
         if (usado.centavos + noConvenio > regras.limite.valor)
           throw new ErroDeRegra(
             "conflito",
-            `Passa do limite ${quando} de ${quemE.nome}: já usou ${reais(usado.centavos)} de ${reais(regras.limite.valor)} e esta compra no convênio é ${reais(noConvenio)}. Sem desconto do convênio nesta compra.`,
+            `Passa do limite ${quando} de ${pessoa.nome}: já usou ${reais(usado.centavos)} de ${reais(regras.limite.valor)} e esta compra no convênio é ${reais(noConvenio)}. Sem desconto do convênio nesta compra.`,
           );
-        textoLimite = `; limite ${quando}: ${reais(usado.centavos + noConvenio)} de ${reais(regras.limite.valor)}`;
+        limiteTexto = `Limite ${quando}: ${reais(usado.centavos + noConvenio)} de ${reais(regras.limite.valor)}.`;
       } else {
         if (usado.compras + 1 > regras.limite.valor)
-          throw new ErroDeRegra("conflito", `${quemE.nome} já usou ${usado.compras} de ${regras.limite.valor} ${regras.limite.valor === 1 ? "compra" : "compras"} do limite ${quando}. Sem desconto do convênio nesta compra.`);
-        textoLimite = `; limite ${quando}: ${usado.compras + 1} de ${regras.limite.valor}`;
+          throw new ErroDeRegra("conflito", `${pessoa.nome} já usou ${usado.compras} de ${regras.limite.valor} ${regras.limite.valor === 1 ? "compra" : "compras"} do limite ${quando}. Sem desconto do convênio nesta compra.`);
+        limiteTexto = `Limite ${quando}: ${usado.compras + 1} de ${regras.limite.valor} ${regras.limite.valor === 1 ? "compra" : "compras"}.`;
       }
     }
-    const motivoGravado = `Convênio ${regras.empresa}: ${quemE.nome}, ${textoDoDesconto(regras.desconto)}${c.desconto ? ` (maior que o desconto anterior de ${reais(c.desconto.centavos)})` : ""}${textoLimite}`;
+    // O motivo gravado é neutro (B2 da revisão): ele aparece no relatório do fechamento e em outras telas que o gerente vê.
+    // A empresa, a pessoa e a versão ficam nas colunas do convênio (só o financeiro, os sócios e o caixa da conta leem).
+    const motivoGravado = `Convênio de empresa${c.desconto ? `; maior que o desconto anterior de ${reais(c.desconto.centavos)}` : ""}`;
     await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, valor_centavos, itens, motivo, autorizado_por, chave, por,
         convenio_versao_id, convenio_pessoa_id, convenio_valor_centavos, convenio_dia)
       VALUES (${d.pedidoId}, 'convenio', ${regras.desconto.tipo === "porcento" ? regras.desconto.porcento : null}, ${regras.desconto.tipo === "valor" ? regras.desconto.valorCentavos : null},
-        ${JSON.stringify(valem.map((l) => ({ itemId: l.itemId, quantidade: l.quantidade })))}::jsonb, ${motivoGravado.slice(0, 200)}, ${quem.usuarioId}, ${d.chave}, ${quem.usuarioId},
-        ${versao.id}, ${quemE.id}, ${noConvenio}, ${agora.data}::date)`.execute(trx);
+        ${JSON.stringify(daPessoa)}::jsonb, ${motivoGravado}, ${quem.usuarioId}, ${d.chave}, ${quem.usuarioId},
+        ${versao.id}, ${pessoa.id}, ${noConvenio}, ${agora.data}::date)`.execute(trx);
+    await vigiarDescontoOuEstorno(trx, quem.unidadeId, quem.usuarioId);
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "caixa.operar",
@@ -691,7 +829,8 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
         operacao: "desconto_convenio",
         convenioId: d.convenioId,
         versao: versao.versao,
-        pessoaId: quemE.id,
+        pessoaId: pessoa.id,
+        itens: daPessoa,
         descontoCentavos: desconto,
         anteriorCentavos: c.desconto?.centavos ?? 0,
         noConvenioCentavos: noConvenio,
@@ -699,5 +838,5 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
       ip: quem.ip,
     });
   });
-  return calcularConta(db, d.pedidoId);
+  return { ...(await calcularConta(db, d.pedidoId)), limiteTexto };
 }

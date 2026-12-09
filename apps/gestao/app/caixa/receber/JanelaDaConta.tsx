@@ -688,6 +688,8 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
   const [convenios, setConvenios] = useState<ConvenioNoCaixa[] | null>(null);
   const [convenioId, setConvenioId] = useState("");
   const [quem, setQuem] = useState("");
+  /** Itens da pessoa do convênio (itemId -> quantidade). */
+  const [daPessoa, setDaPessoa] = useState<Record<number, number>>({});
   const [porcento, setPorcento] = useState("");
   const [valor, setValor] = useState("");
   const [itens, setItens] = useState<Record<number, number>>({});
@@ -729,6 +731,11 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
     });
   }, [tipo, convenios]);
   const convenio = convenios?.find((c) => String(c.id) === convenioId) ?? null;
+  // Os itens que valem no convênio escolhido; com um só (uma unidade), ele já vem marcado (B1 da revisão da 0047).
+  const valemNoConvenio = convenio ? conta.linhas.filter((l) => convenio.categorias === null || convenio.categorias.includes(l.categoriaId ?? -1)) : [];
+  useEffect(() => {
+    setDaPessoa(valemNoConvenio.length === 1 && valemNoConvenio[0]!.quantidade === 1 ? { [valemNoConvenio[0]!.itemId]: 1 } : {});
+  }, [convenioId]);
   const contextoDoCelular = typeof extraAgora === "string" ? null : { operacao: `desconto_${tipo}`, pedidoId: conta.pedidoId, ...extraAgora };
 
   async function aplicar(e: FormEvent) {
@@ -743,11 +750,15 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
     if (!convenio) return setErro("Escolha a empresa do convênio.");
     if (!quem.trim()) return setErro(`Digite ${convenio.identificacao === "cpf" ? "o CPF" : convenio.identificacao === "codigo" ? "o código" : "o nome completo"} da pessoa.`);
     const identificacao = convenio.identificacao === "cpf" ? { cpf: quem } : convenio.identificacao === "codigo" ? { codigo: quem } : { nome: quem };
-    const r = await chamar<ContaNoCaixa>("/api/caixa/convenio", "POST", { pedidoId: conta.pedidoId, convenioId: convenio.id, identificacao, chave });
+    const itens = Object.entries(daPessoa)
+      .filter(([, q]) => q > 0)
+      .map(([itemId, quantidade]) => ({ itemId: Number(itemId), quantidade }));
+    if (itens.length === 0) return setErro("Marque os itens da pessoa do convênio (só a compra dela entra).");
+    const r = await chamar<ContaNoCaixa & { limiteTexto: string | null }>("/api/caixa/convenio", "POST", { pedidoId: conta.pedidoId, convenioId: convenio.id, identificacao, itens, chave });
     if (r.ok || (r.status >= 400 && r.status < 500)) setChave(novaChave("caixa-desconto"));
     setQuem("");
     if (!r.ok || !r.dados) return setErro(r.mensagem);
-    aoMudar(r.dados, `Convênio de ${convenio.empresa} aplicado.`);
+    aoMudar(r.dados, `Convênio de ${convenio.empresa} aplicado.${r.dados.limiteTexto ? ` ${r.dados.limiteTexto}` : ""}`);
   }
 
   const enviar = (autorizacao: { login: string; senha: string } | { autorizacaoId: number }) => envio.enviar(() => enviarDesconto(autorizacao));
@@ -835,6 +846,38 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
                       <span data-testid="convenio-fora">{convenio.foraAgora}</span>
                     </Aviso>
                   )}
+                  <fieldset className="cx-autoriza" data-testid="itens-do-convenio">
+                    <legend>Itens de quem se identifica (o convênio vale só para eles)</legend>
+                    {valemNoConvenio.length === 0 ? (
+                      <p className="cx-nota">Nenhum item desta conta está no convênio.</p>
+                    ) : (
+                      <ul className="cx-lista">
+                        {valemNoConvenio.map((l) => (
+                          <li key={l.itemId}>
+                            <label>
+                              <input
+                                type="checkbox"
+                                checked={(daPessoa[l.itemId] ?? 0) > 0}
+                                onChange={(e) => setDaPessoa({ ...daPessoa, [l.itemId]: e.target.checked ? 1 : 0 })}
+                              />{" "}
+                              {l.produto} ({reais(l.unitarioCentavos)} cada)
+                            </label>
+                            {l.quantidade > 1 && (daPessoa[l.itemId] ?? 0) > 0 && (
+                              <Campo
+                                rotulo={`Quantos de ${l.produto} são dela (de ${l.quantidade})`}
+                                explicacao="Só o que é da pessoa do convênio."
+                                exemplo="1"
+                                inputMode="numeric"
+                                maxLength={2}
+                                value={String(daPessoa[l.itemId] ?? 1)}
+                                onChange={(e) => setDaPessoa({ ...daPessoa, [l.itemId]: Math.max(0, Math.min(l.quantidade, Number(e.target.value.replace(/\D/g, "")) || 0)) })}
+                              />
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </fieldset>
                   <Campo
                     rotulo={NOME_DA_IDENTIFICACAO[convenio.identificacao]}
                     explicacao={convenio.identificacao === "lista" ? "O nome completo, como está na lista da empresa." : "A própria pessoa diz ou mostra. Não fica guardado neste aparelho."}

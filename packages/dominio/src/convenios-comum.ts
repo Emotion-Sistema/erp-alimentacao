@@ -112,6 +112,8 @@ export type ConvenioNoCaixa = {
   quemPaga: QuemPaga;
   descontoTexto: string;
   limiteTexto: string;
+  /** Categorias que valem (null = todos os produtos): a tela já marca o item da pessoa quando só um vale. */
+  categorias: number[] | null;
   /** Vale agora (dia, horário e vigência). Senão, por quê (o caixa vê antes de pedir a identificação). */
   foraAgora: string | null;
 };
@@ -278,9 +280,16 @@ export type QuitacaoDaFatura = {
   estorno: { motivo: string; por: string; em: string } | null;
 };
 
+/** Movimentos da fatura por página na tela (os totais vêm sempre inteiros, somados no banco). */
+export const LINHAS_POR_PAGINA_DA_FATURA = 500;
+
 export type ExtratoDaFatura = FaturaNaLista & {
   porPessoa: { pessoaId: number; nome: string; pedidos: number; totalCentavos: number }[];
+  /** Os movimentos desta página (pagamentos na fatura e estornos). */
   linhas: LinhaDaFatura[];
+  pagina: number;
+  paginas: number;
+  totalDeLinhas: number;
   quitacoes: QuitacaoDaFatura[];
   fechadaPor: string | null;
   podeGerenciar: boolean;

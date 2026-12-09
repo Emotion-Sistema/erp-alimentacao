@@ -4,6 +4,8 @@
  * - A ORIGEM é própria: o consumo vem dos pagamentos na forma "fatura da empresa" (o caixa marca Pago; o pedido fica pago
  *   para a loja) e dos estornos deles. Cada movimento conta no mês da loja em que aconteceu (como a competência do
  *   financeiro, decisão 0044 H2): estorno de um pedido de mês já fechado entra como crédito (negativo) no mês do estorno.
+ * - Os números (total, pedidos, pessoas, por pessoa) são somados no banco, sem corte; só a lista de movimentos na tela é
+ *   paginada. O fechamento nunca depende da página.
  * - Fechar o mês grava a fatura (um por convênio e mês: chave única no banco; fechar de novo devolve a mesma, sem
  *   duplicar). Só mês que já terminou. Depois de fechada, o mês não recebe mais pagamento nem estorno na fatura (o caixa e
  *   o banco recusam; trava consultiva por convênio, a mesma do caixa): o valor fechado não muda.
@@ -18,6 +20,7 @@ import { auditar } from "./auditoria";
 import { reais } from "./caixa-comum";
 import {
   FORMAS_DA_QUITACAO_DA_FATURA,
+  LINHAS_POR_PAGINA_DA_FATURA,
   descontoDoConvenio,
   situacaoDaFatura,
   type ExtratoDaFatura,
@@ -33,7 +36,6 @@ import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
-const LINHAS_NO_MAXIMO = 2000;
 
 function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   const r = esquema.safeParse(dados);
@@ -49,33 +51,35 @@ async function daUnidade(db: Banco, ator: Ator | null, acao: "financeiro.ver" | 
   return { ...quem, unidadeId: quem.unidadeId };
 }
 
-/** O intervalo do mês da loja (para os índices por data). */
-const intervalo = (m: string) => ({
-  ini: sql`(${`${m}-01`}::date)::timestamp AT TIME ZONE u.fuso_horario`,
-  fim: sql`((${`${m}-01`}::date + interval '1 month')::timestamp) AT TIME ZONE u.fuso_horario`,
-});
+/**
+ * Os movimentos da fatura de um convênio num mês, como SQL (para somar ou para listar): pagamentos na fatura (+) e
+ * estornos deles (-), cada um no mês da loja em que aconteceu.
+ */
+const movimentos = (convenioId: number, m: string) => sql`
+  WITH c AS (SELECT c.id, u.fuso_horario FROM convenio c JOIN unidade u ON u.id = c.unidade_id WHERE c.id = ${convenioId}),
+  i AS (SELECT (${`${m}-01`}::date)::timestamp AT TIME ZONE c.fuso_horario AS ini,
+               ((${`${m}-01`}::date + interval '1 month')::timestamp) AT TIME ZONE c.fuso_horario AS fim, c.id FROM c),
+  mov AS (
+    SELECT 'compra' AS tipo, p.em, p.pedido_id, p.convenio_pessoa_id AS pessoa_id, p.valor_centavos::bigint AS valor, p.id AS pagamento_id
+    FROM i JOIN pedido_pagamento p ON p.convenio_id = i.id WHERE p.em >= i.ini AND p.em < i.fim
+    UNION ALL
+    SELECT 'estorno', e.em, p.pedido_id, p.convenio_pessoa_id, -p.valor_centavos::bigint, p.id
+    FROM i JOIN pedido_pagamento p ON p.convenio_id = i.id JOIN pedido_pagamento_estorno e ON e.pagamento_id = p.id
+    WHERE e.em >= i.ini AND e.em < i.fim
+  )`;
 
-type Movimento = { tipo: "compra" | "estorno"; em: Date; pedido_id: number; pessoa_id: number; valor: number; pagamento_id: number };
+type Totais = { total: number; pedidos: number; pessoas: number; linhas: number };
 
-/** Os movimentos da fatura de um convênio num mês: pagamentos na fatura (+) e estornos deles (-), cada um no mês em que aconteceu. */
-async function movimentosDoMes(db: Banco, convenioId: number, m: string): Promise<Movimento[]> {
-  const { ini, fim } = intervalo(m);
-  return (
-    await sql<Movimento>`
-      WITH c AS (SELECT c.id, u.fuso_horario FROM convenio c JOIN unidade u ON u.id = c.unidade_id WHERE c.id = ${convenioId})
-      SELECT 'compra' AS tipo, p.em, p.pedido_id, p.convenio_pessoa_id AS pessoa_id, p.valor_centavos AS valor, p.id AS pagamento_id
-      FROM c u JOIN pedido_pagamento p ON p.convenio_id = u.id WHERE p.em >= ${ini} AND p.em < ${fim}
-      UNION ALL
-      SELECT 'estorno', e.em, p.pedido_id, p.convenio_pessoa_id, -p.valor_centavos, p.id
-      FROM c u JOIN pedido_pagamento p ON p.convenio_id = u.id JOIN pedido_pagamento_estorno e ON e.pagamento_id = p.id
-      WHERE e.em >= ${ini} AND e.em < ${fim}
-      ORDER BY 2, 6
-      LIMIT ${LINHAS_NO_MAXIMO + 1}`.execute(db)
-  ).rows;
+/** Total, pedidos (compras), pessoas e quantos movimentos: tudo somado no banco, sem corte. */
+async function totaisDoMes(db: Banco, convenioId: number, m: string): Promise<Totais> {
+  const r = (
+    await sql<{ total: string; pedidos: number; pessoas: number; linhas: number }>`
+      ${movimentos(convenioId, m)}
+      SELECT coalesce(sum(valor), 0)::text AS total, (count(DISTINCT pedido_id) FILTER (WHERE tipo = 'compra'))::int AS pedidos,
+        count(DISTINCT pessoa_id)::int AS pessoas, count(*)::int AS linhas FROM mov`.execute(db)
+  ).rows[0]!;
+  return { total: Number(r.total), pedidos: r.pedidos, pessoas: r.pessoas, linhas: r.linhas };
 }
-
-const totalDe = (ms: Movimento[]) => ms.reduce((t, x) => t + x.valor, 0);
-const pedidosDe = (ms: Movimento[]) => new Set(ms.filter((x) => x.tipo === "compra").map((x) => x.pedido_id)).size;
 
 type LinhaDaFaturaFechada = { id: number; total: string; pedidos: number; em: Date; por: string; quitado: string };
 
@@ -101,28 +105,27 @@ async function conveniosComFatura(db: Banco, unidadeId: number): Promise<{ id: n
   ).rows;
 }
 
-async function montarFatura(db: Banco, convenio: { id: number; empresa: string }, m: string, mesAtual: string): Promise<{ fatura: FaturaNaLista; movimentos: Movimento[]; fechada: LinhaDaFaturaFechada | undefined }> {
-  const movimentos = await movimentosDoMes(db, convenio.id, m);
+async function montarFatura(db: Banco, convenio: { id: number; empresa: string }, m: string, mesAtual: string): Promise<{ fatura: FaturaNaLista; totais: Totais; fechada: LinhaDaFaturaFechada | undefined }> {
+  const totais = await totaisDoMes(db, convenio.id, m);
   const fechada = await faturaFechada(db, convenio.id, m);
-  const consumo = totalDe(movimentos);
   const total = fechada ? Number(fechada.total) : null;
   const quitado = fechada ? Number(fechada.quitado) : 0;
   const mesAberto = m >= mesAtual;
   return {
-    movimentos,
+    totais,
     fechada,
     fatura: {
       convenioId: convenio.id,
       empresa: convenio.empresa,
       mes: m,
-      situacao: situacaoDaFatura({ mesAberto, fechada: !!fechada, totalCentavos: total ?? consumo, quitadoCentavos: quitado }),
-      consumoCentavos: consumo,
-      pedidos: pedidosDe(movimentos),
-      pessoas: new Set(movimentos.map((x) => x.pessoa_id)).size,
+      situacao: situacaoDaFatura({ mesAberto, fechada: !!fechada, totalCentavos: total ?? totais.total, quitadoCentavos: quitado }),
+      consumoCentavos: totais.total,
+      pedidos: totais.pedidos,
+      pessoas: totais.pessoas,
       faturaId: fechada?.id ?? null,
       totalCentavos: total,
       quitadoCentavos: quitado,
-      emAbertoCentavos: total === null ? Math.max(0, consumo) : Math.max(0, total - quitado),
+      emAbertoCentavos: total === null ? Math.max(0, totais.total) : Math.max(0, total - quitado),
       fechadaEm: fechada?.em.toISOString() ?? null,
     },
   };
@@ -140,38 +143,52 @@ export async function faturasDoMes(db: Banco, ator: Ator | null, dados: unknown 
   return { mes: m, mesAberto: m >= atual, faturas, podeGerenciar: pode(quem.cargoAtivo, "financeiro.gerenciar") };
 }
 
-async function montarExtrato(db: Banco, quem: { unidadeId: number; cargoAtivo: string | null }, convenioId: number, m: string): Promise<ExtratoDaFatura> {
+async function montarExtrato(db: Banco, quem: { unidadeId: number; cargoAtivo: string | null }, convenioId: number, m: string, pagina = 1): Promise<ExtratoDaFatura> {
   const convenio = (await conveniosComFatura(db, quem.unidadeId)).find((c) => c.id === convenioId);
   if (!convenio) throw new ErroDeRegra("nao_encontrado", "Convênio com fatura não encontrado.");
   const atual = (await agoraNaLoja(db, quem.unidadeId)).mes;
   if (m > atual) throw new ErroDeRegra("dados_invalidos", "Esse mês ainda não chegou.");
-  const { fatura, movimentos, fechada } = await montarFatura(db, convenio, m, atual);
-  const pedidos = [...new Set(movimentos.map((x) => x.pedido_id))];
-  // Por pedido: os itens, o nome da pessoa na época e o desconto do convênio (sobre os itens que valiam quando entrou).
+  const { fatura, totais, fechada } = await montarFatura(db, convenio, m, atual);
+  const paginas = Math.max(1, Math.ceil(totais.linhas / LINHAS_POR_PAGINA_DA_FATURA));
+  const aqui = Math.min(pagina, paginas);
+  // Por pessoa: somado no banco (todas as linhas, não só as da página).
+  const porPessoa = (
+    await sql<{ pessoa_id: number; nome: string; pedidos: number; total: string }>`
+      ${movimentos(convenioId, m)}
+      SELECT mov.pessoa_id, (SELECT pv.nome FROM convenio_pessoa_versao pv WHERE pv.pessoa_id = mov.pessoa_id ORDER BY pv.id DESC LIMIT 1) AS nome,
+        (count(DISTINCT mov.pedido_id) FILTER (WHERE mov.tipo = 'compra'))::int AS pedidos, sum(mov.valor)::text AS total
+      FROM mov GROUP BY mov.pessoa_id ORDER BY 2, 1`.execute(db)
+  ).rows.map((x) => ({ pessoaId: x.pessoa_id, nome: x.nome, pedidos: x.pedidos, totalCentavos: Number(x.total) }));
+  const pagina_ = (
+    await sql<{ tipo: "compra" | "estorno"; em: Date; pedido_id: number; pessoa_id: number; valor: string }>`
+      ${movimentos(convenioId, m)}
+      SELECT tipo, em, pedido_id, pessoa_id, valor::text AS valor FROM mov ORDER BY em, pagamento_id, tipo
+      LIMIT ${LINHAS_POR_PAGINA_DA_FATURA} OFFSET ${(aqui - 1) * LINHAS_POR_PAGINA_DA_FATURA}`.execute(db)
+  ).rows;
+  const pedidos = [...new Set(pagina_.map((x) => x.pedido_id))];
+  // Por pedido: só os itens da pessoa do convênio (os que o caixa marcou), com a quantidade de agora (o cancelado sai, como
+  // na conta), o nome da pessoa na época e o desconto do convênio sobre esses itens.
   const info = pedidos.length
     ? (
         await sql<{ pedido_id: number; itens: string[] | null; porcento: number | null; valor: number | null; elegivel: string | null; pessoa: string | null }>`
-          SELECT x.id AS pedido_id,
-            (SELECT array_agg((i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0)) || 'x ' || pr.nome ORDER BY i.id)
-               FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id AND r.estado = 'enviada' JOIN produto pr ON pr.id = i.produto_id
-               WHERE r.pedido_id = x.id AND i.unitario_centavos IS NOT NULL) AS itens,
-            d.porcento, d.valor_centavos AS valor,
-            (SELECT sum(i.unitario_centavos * (e ->> 'quantidade')::int) FROM jsonb_array_elements(d.itens) e JOIN pedido_item i ON i.id = (e ->> 'itemId')::int)::text AS elegivel,
+          WITH d AS (
+            SELECT DISTINCT ON (y.pedido_id) y.* FROM pedido_desconto y WHERE y.pedido_id = ANY(${pedidos}::int[]) AND y.tipo = 'convenio' ORDER BY y.pedido_id, y.id DESC
+          ), q AS (
+            SELECT d.pedido_id, i.id AS item_id, pr.nome, i.unitario_centavos AS unitario,
+              least((e ->> 'quantidade')::int,
+                i.quantidade - coalesce((SELECT sum(c.quantidade) FROM pedido_item_cancelamento c WHERE c.pedido_item_id = i.id), 0))::int AS qtd
+            FROM d CROSS JOIN LATERAL jsonb_array_elements(d.itens) e JOIN pedido_item i ON i.id = (e ->> 'itemId')::int JOIN produto pr ON pr.id = i.produto_id
+          )
+          SELECT d.pedido_id, d.porcento, d.valor_centavos AS valor,
+            (SELECT array_agg(q.qtd || 'x ' || q.nome ORDER BY q.item_id) FROM q WHERE q.pedido_id = d.pedido_id AND q.qtd > 0) AS itens,
+            (SELECT coalesce(sum(q.unitario * greatest(q.qtd, 0)), 0) FROM q WHERE q.pedido_id = d.pedido_id)::text AS elegivel,
             (SELECT pv.nome FROM convenio_pessoa_versao pv WHERE pv.pessoa_id = d.convenio_pessoa_id AND pv.em <= d.em ORDER BY pv.id DESC LIMIT 1) AS pessoa
-          FROM pedido x
-          LEFT JOIN LATERAL (SELECT * FROM pedido_desconto y WHERE y.pedido_id = x.id AND y.tipo = 'convenio' ORDER BY y.id DESC LIMIT 1) d ON true
-          WHERE x.id = ANY(${pedidos}::int[])`.execute(db)
+          FROM d`.execute(db)
       ).rows
     : [];
-  const nomes = new Map(
-    (
-      await sql<{ pessoa_id: number; nome: string }>`
-        SELECT DISTINCT ON (pv.pessoa_id) pv.pessoa_id, pv.nome FROM convenio_pessoa_versao pv
-        WHERE pv.pessoa_id = ANY(${[...new Set(movimentos.map((x) => x.pessoa_id))]}::int[]) ORDER BY pv.pessoa_id, pv.id DESC`.execute(db)
-    ).rows.map((x) => [x.pessoa_id, x.nome]),
-  );
+  const nomes = new Map(porPessoa.map((x) => [x.pessoaId, x.nome]));
   const porPedido = new Map(info.map((x) => [x.pedido_id, x]));
-  const linhas: LinhaDaFatura[] = movimentos.slice(0, LINHAS_NO_MAXIMO).map((x) => {
+  const linhas: LinhaDaFatura[] = pagina_.map((x) => {
     const p = porPedido.get(x.pedido_id);
     const elegivel = Number(p?.elegivel ?? 0);
     const desconto = p && (p.porcento !== null || p.valor !== null) ? descontoDoConvenio(elegivel, p.porcento !== null ? { tipo: "porcento", porcento: p.porcento } : { tipo: "valor", valorCentavos: p.valor! }) : 0;
@@ -180,18 +197,11 @@ async function montarExtrato(db: Banco, quem: { unidadeId: number; cargoAtivo: s
       em: x.em.toISOString(),
       pedidoId: x.pedido_id,
       pessoa: p?.pessoa ?? nomes.get(x.pessoa_id) ?? "",
-      itens: (p?.itens ?? []).filter((t) => !t.startsWith("0x ")),
+      itens: p?.itens ?? [],
       descontoCentavos: x.tipo === "compra" ? desconto : 0,
-      valorCentavos: x.valor,
+      valorCentavos: Number(x.valor),
     };
   });
-  const porPessoa = new Map<number, { pessoaId: number; nome: string; pedidos: Set<number>; totalCentavos: number }>();
-  for (const x of movimentos) {
-    const a = porPessoa.get(x.pessoa_id) ?? { pessoaId: x.pessoa_id, nome: nomes.get(x.pessoa_id) ?? "", pedidos: new Set<number>(), totalCentavos: 0 };
-    if (x.tipo === "compra") a.pedidos.add(x.pedido_id);
-    a.totalCentavos += x.valor;
-    porPessoa.set(x.pessoa_id, a);
-  }
   const quitacoes: QuitacaoDaFatura[] = fechada
     ? (
         await sql<{ id: number; forma: FormaDaQuitacaoDaFatura; valor: string; recebido_em: string; observacao: string | null; por: string; em: Date; e_motivo: string | null; e_por: string | null; e_em: Date | null }>`
@@ -213,32 +223,37 @@ async function montarExtrato(db: Banco, quem: { unidadeId: number; cargoAtivo: s
     : [];
   return {
     ...fatura,
-    porPessoa: [...porPessoa.values()].map((x) => ({ pessoaId: x.pessoaId, nome: x.nome, pedidos: x.pedidos.size, totalCentavos: x.totalCentavos })).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
+    porPessoa,
     linhas,
+    pagina: aqui,
+    paginas,
+    totalDeLinhas: totais.linhas,
     quitacoes,
     fechadaPor: fechada?.por ?? null,
     podeGerenciar: pode(quem.cargoAtivo, "financeiro.gerenciar"),
   };
 }
 
-const esquemaExtrato = z.object({ convenioId: id("Convênio"), mes }).strict();
+const esquemaExtrato = z.object({ convenioId: id("Convênio"), mes, pagina: z.coerce.number({ error: "Página inválida." }).int().min(1).max(100_000).optional() }).strict();
+const esquemaFechar = z.object({ convenioId: id("Convênio"), mes }).strict();
 
-/** O extrato da fatura de uma empresa num mês: por pessoa e por pedido, e as quitações. A leitura fica na auditoria. */
+/** O extrato da fatura de uma empresa num mês: por pessoa e por pedido (em páginas), e as quitações. A leitura fica na auditoria. */
 export async function extratoDaFatura(db: Banco, ator: Ator | null, dados: unknown): Promise<ExtratoDaFatura> {
   const quem = await daUnidade(db, ator, "financeiro.ver");
   const d = validar(esquemaExtrato, dados);
-  const e = await montarExtrato(db, quem, d.convenioId, d.mes);
+  const e = await montarExtrato(db, quem, d.convenioId, d.mes, d.pagina);
   await auditar(db, { usuarioId: quem.usuarioId, acao: "financeiro.ver", resultado: "permitido", alvoTipo: "convenio_fatura", alvoId: d.convenioId, detalhes: { operacao: "ver_fatura_convenio", mes: d.mes }, ip: quem.ip });
   return e;
 }
 
 /**
- * Fecha a fatura do mês (só mês que já terminou): grava o total e o número de pedidos. Idempotente: fechar de novo (toque
- * duplo, duas pessoas) devolve a mesma fatura, sem duplicar (chave única convênio + mês e trava por convênio).
+ * Fecha a fatura do mês (só mês que já terminou): grava o total e o número de pedidos, somados no banco (sem corte).
+ * Idempotente: fechar de novo (toque duplo, duas pessoas) devolve a mesma fatura, sem duplicar (chave única convênio +
+ * mês e trava por convênio).
  */
 export async function fecharFatura(db: Banco, ator: Ator | null, dados: unknown): Promise<ExtratoDaFatura> {
   const quem = await daUnidade(db, ator, "financeiro.gerenciar");
-  const d = validar(esquemaExtrato, dados);
+  const d = validar(esquemaFechar, dados);
   const convenio = (await conveniosComFatura(db, quem.unidadeId)).find((c) => c.id === d.convenioId);
   if (!convenio) throw new ErroDeRegra("nao_encontrado", "Convênio com fatura não encontrado.");
   if (d.mes >= (await agoraNaLoja(db, quem.unidadeId)).mes) throw new ErroDeRegra("conflito", "O mês ainda não terminou: a fatura fecha depois do último dia.");
@@ -246,17 +261,15 @@ export async function fecharFatura(db: Banco, ator: Ator | null, dados: unknown)
     // A mesma trava do pagamento e do estorno na fatura (caixa-conta.ts, travarMesDoConvenio).
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio_fatura:${d.convenioId}`}))`.execute(trx);
     if (await faturaFechada(trx, d.convenioId, d.mes)) return;
-    const ms = await movimentosDoMes(trx, d.convenioId, d.mes);
-    if (ms.length > LINHAS_NO_MAXIMO) throw new ErroDeRegra("conflito", "Fatura grande demais para fechar por aqui: fale com o suporte.");
-    const total = totalDe(ms);
-    await sql`INSERT INTO convenio_fatura (convenio_id, mes, total_centavos, pedidos, por) VALUES (${d.convenioId}, ${d.mes}, ${total}, ${pedidosDe(ms)}, ${quem.usuarioId})`.execute(trx);
+    const t = await totaisDoMes(trx, d.convenioId, d.mes);
+    await sql`INSERT INTO convenio_fatura (convenio_id, mes, total_centavos, pedidos, por) VALUES (${d.convenioId}, ${d.mes}, ${t.total}, ${t.pedidos}, ${quem.usuarioId})`.execute(trx);
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "financeiro.gerenciar",
       resultado: "permitido",
       alvoTipo: "convenio_fatura",
       alvoId: d.convenioId,
-      detalhes: { operacao: "fechar_fatura_convenio", mes: d.mes, totalCentavos: total, pedidos: pedidosDe(ms) },
+      detalhes: { operacao: "fechar_fatura_convenio", mes: d.mes, totalCentavos: t.total, pedidos: t.pedidos },
       ip: quem.ip,
     });
   });
