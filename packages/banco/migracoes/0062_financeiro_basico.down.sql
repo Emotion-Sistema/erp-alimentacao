@@ -1,0 +1,30 @@
+-- Volta o esquema sem perder nada (RC-17): os lançamentos, o limite e os avisos da conta do funcionário ficam em
+-- tabelas de arquivo (só leitura). Reaplicar a 0062 recria as tabelas vazias e o worker lança de novo todos os
+-- fechamentos conferidos (a origem continua no caixa). Limite: reverter uma segunda vez pede renomear antes o
+-- arquivo da primeira.
+DROP TRIGGER fin_lancamento_regra ON fin_lancamento;
+DROP FUNCTION fin_lancamento_regra();
+
+ALTER TABLE fin_lancamento_linha RENAME TO fin_lancamento_linha_arquivo_0062;
+ALTER TABLE fin_lancamento_linha_arquivo_0062 RENAME CONSTRAINT fin_lancamento_linha_pkey TO fin_lancamento_linha_arquivo_0062_pkey;
+ALTER TABLE fin_lancamento_linha_arquivo_0062 DROP CONSTRAINT fin_lancamento_linha_lancamento_id_fkey;
+ALTER SEQUENCE fin_lancamento_linha_id_seq RENAME TO fin_lancamento_linha_arquivo_0062_id_seq;
+ALTER INDEX fin_lancamento_linha_lancamento RENAME TO fin_lancamento_linha_arquivo_0062_lancamento;
+ALTER INDEX fin_lancamento_linha_competencia RENAME TO fin_lancamento_linha_arquivo_0062_competencia;
+
+ALTER TABLE fin_lancamento RENAME TO fin_lancamento_arquivo_0062;
+ALTER TABLE fin_lancamento_arquivo_0062 RENAME CONSTRAINT fin_lancamento_pkey TO fin_lancamento_arquivo_0062_pkey;
+ALTER TABLE fin_lancamento_arquivo_0062 RENAME CONSTRAINT fin_lancamento_um_por_versao TO fin_lancamento_arquivo_0062_um_por_versao;
+ALTER TABLE fin_lancamento_arquivo_0062 DROP CONSTRAINT fin_lancamento_evento_id_fkey;
+ALTER TABLE fin_lancamento_arquivo_0062 DROP CONSTRAINT fin_lancamento_unidade_id_fkey;
+ALTER SEQUENCE fin_lancamento_id_seq RENAME TO fin_lancamento_arquivo_0062_id_seq;
+ALTER INDEX fin_lancamento_unidade RENAME TO fin_lancamento_arquivo_0062_unidade;
+
+ALTER TABLE funcionario_conta_aviso_config RENAME TO funcionario_conta_aviso_config_arquivo_0062;
+ALTER TABLE funcionario_conta_aviso_config_arquivo_0062 RENAME CONSTRAINT funcionario_conta_aviso_config_pkey TO funcionario_conta_aviso_config_arquivo_0062_pkey;
+ALTER TABLE funcionario_conta_aviso_config_arquivo_0062 DROP CONSTRAINT funcionario_conta_aviso_config_por_fkey;
+ALTER SEQUENCE funcionario_conta_aviso_config_id_seq RENAME TO funcionario_conta_aviso_config_arquivo_0062_id_seq;
+
+ALTER TABLE funcionario_conta_aviso RENAME TO funcionario_conta_aviso_arquivo_0062;
+ALTER TABLE funcionario_conta_aviso_arquivo_0062 RENAME CONSTRAINT funcionario_conta_aviso_pkey TO funcionario_conta_aviso_arquivo_0062_pkey;
+ALTER TABLE funcionario_conta_aviso_arquivo_0062 DROP CONSTRAINT funcionario_conta_aviso_funcionario_id_fkey;

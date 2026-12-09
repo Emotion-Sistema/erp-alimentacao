@@ -28,7 +28,7 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
 - **H3. A conta do funcionário entra no faturamento** (é venda), mas não no "recebido nos caixas": o dinheiro vem depois,
   quando ele paga (a quitação entra no recebido). Recebido = faturamento − conta do funcionário + contas pagas + diferença.
 - **H4. Canal** = o do Histórico e do Relatório de vendas (Mesa, Balcão, Retirada, Delivery).
-- **H5. O mês da conta do funcionário fecha no último dia** (fuso de São Paulo, como o relatório de consumo da E17): para
+- **H5. O mês da conta do funcionário fecha no último dia** (no fuso da loja, o mesmo do Faturamento; o relatório de consumo da E17 ainda usa o de São Paulo, que é o da loja hoje): para
   cada pessoa, saldo no início, o que comprou, o que pagou e o que ficou em aberto. Estorno conta no mês em que foi feito.
 - **H6. Aviso acima de R$ 200,00** (valor inicial, hipótese). O alerta vai uma vez por funcionário até a próxima
   quitação (se pagar uma parte e continuar acima, avisa de novo). Não há limite de compra: é só o aviso (RC-13 §3a).
@@ -43,7 +43,7 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
   (desconto em folha ou outro) é com o contador; o sistema não decide (RC-13 §3a).
 
 ## Decisão
-1. **Lançamento com origem e versão (migração 0060, `packages/dominio/src/financeiro.ts`).**
+1. **Lançamento com origem e versão (migração 0062, `packages/dominio/src/financeiro.ts`).**
    - `fin_lancamento` (cabeçalho: loja, **origem** `caixa_fechamento` ou `sorveteria_dia`, id da origem, **versão**,
      natureza, evento da outbox, motivo) e `fin_lancamento_linha` (dia de competência, tipo, forma, bandeira, canal,
      quantidade e valor em centavos, com sinal). Tipos: venda, estorno de venda, quitação da conta do funcionário, estorno
@@ -98,6 +98,13 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
    - **Alertas** `funcionario.conta_*`: não chegam nem aparecem (sino, caixa de avisos e central), também os antigos.
    - **Relatório do fechamento:** o gerente confere o caixa e vê o valor do estorno de quitação (mexe na gaveta), mas
      não de quem era ("Funcionário").
+   - **Autorização pelo celular do estorno de quitação** (Atendimento › Autorizações, o alerta `caixa.autorizacao` no
+     sino e na central, e a Auditoria): o resumo gravado e o do alerta dizem só "Estorno da quitação da conta de um
+     funcionário, R$ X" (quem aprova precisa do valor: é dinheiro saindo da gaveta). Na lista, quem tem
+     `funcionarios.consumo` (os sócios) vê de quem é e a forma, montado na hora. Alertas antigos com o nome não aparecem
+     para quem não tem a ação; na Auditoria, o pedido e a resposta dessas autorizações ficam sem o resumo e o contexto.
+     A tentativa de identificação errada na compra na conta (operação `conta_funcionario`) também fica sem os detalhes.
+   - Na tabela "Pode / Não pode" dos cargos, a nota dessa ação é "Só os sócios" (não "só quem faz o trabalho").
    - Alterações, Histórico, busca e Hoje não mostram nada da conta (conferido no código: nenhum lê pagamentos na conta,
      quitações nem saldo).
 11. **A origem que a tela abre é recalculada das tabelas do caixa** (pagamentos, estornos, quitações e apuração),
@@ -128,7 +135,7 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
 ## Consequências
 - O financeiro passa a ter números que não dependem de digitação e que abrem a origem.
 - A outbox ganha o segundo consumidor (`financeiro`), com a mesma marca de tratado e as mesmas tentativas.
-- Novas tabelas só de inserção; reverter a 0060 guarda tudo em tabelas de arquivo e, reaplicada, o worker lança de novo.
+- Novas tabelas só de inserção; reverter a 0062 guarda tudo em tabelas de arquivo e, reaplicada, o worker lança de novo.
 - A tela Fechamentos do caixa abre o relatório pelo endereço `?sessao=` (sem mudar permissão).
 
 ## Critério de aceite e evidência
@@ -151,4 +158,4 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
   abre a origem com a mesma soma; do fechamento ao relatório; carregando, erro com "Tentar de novo" e vazio; Contas com o
   desligado, a busca, o extrato pelo teclado e o mês passado; 390, 1280 e 1440 no claro e no escuro; sócios e
   administrador veem; gerente, caixa e supervisor recusados na tela e na API (403); o bloco do aviso em Configurações.
-- Migração 0060 aplicada, revertida (tabelas de arquivo) e aplicada de novo.
+- Migração 0062 aplicada, revertida (tabelas de arquivo) e aplicada de novo.

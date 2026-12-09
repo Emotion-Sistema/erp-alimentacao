@@ -14,7 +14,7 @@
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
-import { entregarAvisos, exigirQuemEntrou, RESOLVIDO_EM, TIPOS_DA_CONTA_DO_FUNCIONARIO } from "./avisos";
+import { entregarAvisos, exigirQuemEntrou, RESOLVIDO_EM, TEXTO_ANTIGO_DA_QUITACAO, TIPOS_DA_CONTA_DO_FUNCIONARIO } from "./avisos";
 import {
   aparenciaDoAviso,
   comoSaiDoAviso,
@@ -122,7 +122,7 @@ type Quem = Ator & { cargoAtivo: string; unidadeId: number };
 async function lerAvisos(db: Banco, quem: Quem, agora: Date, antesDe: string | null): Promise<{ linhas: LinhaDoAviso[]; proximo: string | null }> {
   const filtro = sql`d.usuario_id = ${quem.usuarioId} AND a.unidade_id = ${quem.unidadeId} AND ${quem.cargoAtivo} = ANY (a.para_cargos)
     -- A conta do funcionário é dado do financeiro (decisão 0044): sem funcionarios.consumo, o alerta dela não aparece.
-    AND (${pode(quem.cargoAtivo, "funcionarios.consumo")} OR a.tipo NOT LIKE ${TIPOS_DA_CONTA_DO_FUNCIONARIO})
+    AND (${pode(quem.cargoAtivo, "funcionarios.consumo")} OR (a.tipo NOT LIKE ${TIPOS_DA_CONTA_DO_FUNCIONARIO} AND a.texto NOT LIKE ${TEXTO_ANTIGO_DA_QUITACAO}))
     -- Contagem cega (como no sino): aviso do estoque sobre um item em contagem aberta naquela área some
     -- para quem conta; volta quando a contagem fechar.
     AND (${pode(quem.cargoAtivo, "estoque.desfazer")} OR NOT EXISTS (

@@ -33,6 +33,10 @@ import {
   verMinhaAutorizacao,
   vigiarCaixa,
   type Ator,
+  caixaDeAvisos,
+  centralDeAlertas,
+  consultarAuditoria,
+  criarAlerta,
 } from "../src/index";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
@@ -331,7 +335,29 @@ describe("sócio gerente pelo celular (decisão 0041)", () => {
     const quitacaoId = (await sql<{ id: number }>`SELECT id FROM funcionario_conta_quitacao WHERE funcionario_id = ${func.id} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
 
     const p = await pedirAutorizacao(db, ator, { contexto: { operacao: "estorno_quitacao", quitacaoId }, chave: ch() });
-    expect(p.resumo).toMatch(/^Estorno da quitação de Func aut .* \(Pix R\$\s?12,00\)$/);
+    // A conta do funcionário é dado do financeiro (decisão 0044): o caixa, o supervisor e o gerente (não sócio) veem só o
+    // valor (é dinheiro saindo da gaveta); o sócio vê de quem é e a forma.
+    const generico = /^Estorno da quitação da conta de um funcionário, R\$\s?12,00$/;
+    expect(p.resumo).toMatch(generico);
+    const nome = func.nome;
+    for (const quem of [gerente, supervisor]) {
+      const doPedido = (await listarAutorizacoes(db, quem)).find((x) => x.id === p.id)!;
+      expect(doPedido.resumo).toMatch(generico);
+      // Sino e central: o alerta do pedido tem o valor, sem o nome nem a forma.
+      const naCaixa = (await caixaDeAvisos(db, quem)).filter((a) => a.texto.includes("pede autorização") && a.texto.includes("Estorno da quitação"));
+      expect(naCaixa.length).toBeGreaterThan(0);
+      for (const a of naCaixa) expect(a.texto).not.toMatch(/Func aut|Pix R\$/);
+      expect(JSON.stringify(await centralDeAlertas(db, quem, {}))).not.toContain(nome);
+    }
+    expect((await listarAutorizacoes(db, socio)).find((x) => x.id === p.id)!.resumo).toMatch(/^Estorno da quitação de Func aut .* \(Pix R\$\s?12,00\)$/);
+    // Um alerta antigo (de antes da correção, com o nome) não aparece para o gerente nem para o supervisor; para o sócio, sim.
+    const antigo = `Caixa pede autorização: Estorno da quitação de ${nome} (Pix R$ 12,00). Abra Atendimento, Autorizações.`;
+    await criarAlerta(db, { unidadeId: gerente.unidadeId!, paraCargos: ["supervisor", "gerente_geral", "gerente"], tipo: "caixa.autorizacao", texto: antigo, dados: { pedidoId: p.id }, validadeMinutos: 10 });
+    for (const quem of [gerente, supervisor]) {
+      expect((await caixaDeAvisos(db, quem)).some((a) => a.texto === antigo)).toBe(false);
+      expect(JSON.stringify(await centralDeAlertas(db, quem, {}))).not.toContain(nome);
+    }
+    expect((await caixaDeAvisos(db, socio)).some((a) => a.texto === antigo)).toBe(true);
     // Aprovação de outra operação (uma sangria) não serve para o estorno da quitação.
     const outra = await pedirAutorizacao(db, ator, { contexto: { operacao: "sangria", valorCentavos: 1200 }, chave: ch() });
     await responderAutorizacao(db, socio, { id: outra.id, aprovado: true });
@@ -346,6 +372,14 @@ describe("sócio gerente pelo celular (decisão 0041)", () => {
     expect(uso).toEqual([{ alvo_tipo: "funcionario_quitacao_estorno", alvo_id: String(quitacaoId) }]);
     // De novo: a aprovação já foi gasta.
     expect((await erroDe(estornar())).message).toMatch(/já foi usada/);
+    // Auditoria: o gerente vê os registros (pedido, aprovação e estorno) sem o resumo nem os detalhes; o sócio vê tudo.
+    const doPedido = (l: { alvoTipo: string | null; alvoId: string | null }) => l.alvoTipo === "caixa_autorizacao" && l.alvoId === String(p.id);
+    const doGerente = (await consultarAuditoria(db, gerente, { limite: 200 })).filter(doPedido);
+    expect(doGerente.length).toBeGreaterThanOrEqual(2);
+    for (const l of doGerente) expect(Object.keys(l.detalhes as object).sort()).toEqual(["oculto", "operacao"]);
+    expect(JSON.stringify(doGerente)).not.toMatch(/Func aut|resumo|quitacaoId/);
+    const doSocio = (await consultarAuditoria(db, socio, { limite: 200 })).filter(doPedido);
+    expect(JSON.stringify(doSocio)).toMatch(/quitacaoId/);
   });
 
   it("aprovação de estorno de quitação não gasta se o estorno falha (já estornada)", async () => {

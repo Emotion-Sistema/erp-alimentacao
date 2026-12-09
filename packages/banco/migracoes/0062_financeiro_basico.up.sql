@@ -1,4 +1,4 @@
--- 0060: financeiro básico (E21 parte 1; RC-15 critérios 2 e 5; RC-13 §3a; decisão 0044). Só adiciona.
+-- 0062: financeiro básico (E21 parte 1; RC-15 critérios 2 e 5; RC-13 §3a; decisão 0044). Só adiciona.
 --
 -- 1. Lançamentos vindos do fechamento do caixa, sem digitação. Quando o fechamento fica conferido (evento
 --    `caixa.fechamento_conferido` da outbox, decisão 0039), o worker grava um lançamento com as linhas por dia de

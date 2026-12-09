@@ -16,7 +16,7 @@ const filtrosAuditoria = z.object({
 });
 
 /** Operações que mexem na conta do funcionário (compras na conta, quitações, estornos, desconto e saldo). */
-const OPERACOES_DA_CONTA = new Set(["quitar_conta_funcionario", "estornar_quitacao", "ver_conta_funcionario", "ver_extrato", "desconto_funcionario"]);
+const OPERACOES_DA_CONTA = new Set(["quitar_conta_funcionario", "estornar_quitacao", "estorno_quitacao", "ver_conta_funcionario", "ver_extrato", "desconto_funcionario", "conta_funcionario"]);
 
 /**
  * O registro é da conta do funcionário? Alvo `funcionario_conta`, a ação `funcionarios.consumo`, as operações acima ou
@@ -24,7 +24,17 @@ const OPERACOES_DA_CONTA = new Set(["quitar_conta_funcionario", "estornar_quitac
  */
 export function ehDaContaDoFuncionario(r: { acao: string; alvoTipo: string | null; detalhes: unknown }): boolean {
   const d = (r.detalhes ?? {}) as Record<string, unknown>;
-  return r.alvoTipo === "funcionario_conta" || r.acao === "funcionarios.consumo" || OPERACOES_DA_CONTA.has(String(d.operacao)) || d.forma === "conta_funcionario";
+  // Autorização pelo celular de um estorno de quitação: o pedido (contexto) e a resposta (resumo, que antes tinha o nome).
+  const pedido = (d.pedirAutorizacao ?? {}) as Record<string, unknown>;
+  const resumoDaQuitacao = typeof d.resumo === "string" && d.resumo.startsWith("Estorno da quitação");
+  return (
+    r.alvoTipo === "funcionario_conta" ||
+    r.acao === "funcionarios.consumo" ||
+    OPERACOES_DA_CONTA.has(String(d.operacao)) ||
+    d.forma === "conta_funcionario" ||
+    pedido.operacao === "estorno_quitacao" ||
+    resumoDaQuitacao
+  );
 }
 
 /**

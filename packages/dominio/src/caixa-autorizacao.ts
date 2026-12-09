@@ -16,6 +16,7 @@ import { calcularConta } from "./caixa-conta";
 import { NOME_DA_FORMA, parteEmCentavos, reais, type FormaDePagamento, type PedidoDeAutorizacao } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
+import { pode } from "./permissoes";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
 
 const MAIOR_ID = 2_147_483_647;
@@ -95,7 +96,9 @@ async function resumir(db: Banco, unidadeId: number, c: Contexto): Promise<strin
           WHERE q.id = ${c.quitacaoId}`.execute(db)
       ).rows[0];
       if (!q || q.unidade_id !== unidadeId) throw new ErroDeRegra("nao_encontrado", "Quitação não encontrada.");
-      return `Estorno da quitação de ${q.nome} (${NOME_DA_FORMA[q.forma]} ${reais(q.valor)})`.slice(0, 300);
+      // Gravado e mandado no alerta SEM a pessoa e a forma: a conta do funcionário é dado do financeiro (decisão 0044).
+      // Quem aprova vê o valor (é dinheiro saindo da gaveta); quem tem funcionarios.consumo vê o resto na lista.
+      return resumoDaQuitacao(null, q.valor);
     }
     case "desconto_porcento": {
       const nome = await comanda(c.pedidoId);
@@ -169,10 +172,24 @@ export async function pedirAutorizacao(db: Banco, ator: Ator | null, dados: unkn
   return lerPedido(db, id);
 }
 
-async function lerPedidos(db: Banco, filtro: ReturnType<typeof sql>): Promise<(PedidoDeAutorizacao & { pedidoPorId: number; unidadeId: number })[]> {
+/**
+ * O resumo do estorno de quitação: com a pessoa e a forma só para quem tem `funcionarios.consumo` (decisão 0044); para
+ * os outros (gerente que não é sócio, supervisor, caixa), só o valor.
+ */
+function resumoDaQuitacao(completo: { nome: string; forma: FormaDePagamento } | null, valor: number): string {
+  return completo
+    ? `Estorno da quitação de ${completo.nome} (${NOME_DA_FORMA[completo.forma]} ${reais(valor)})`.slice(0, 300)
+    : `Estorno da quitação da conta de um funcionário, ${reais(valor)}`;
+}
+
+/** `verConta`: quem lê tem funcionarios.consumo (vê de quem é a quitação no estorno de quitação). */
+async function lerPedidos(db: Banco, filtro: ReturnType<typeof sql>, verConta = false): Promise<(PedidoDeAutorizacao & { pedidoPorId: number; unidadeId: number })[]> {
   const r = await sql<{
     id: number;
     resumo: string;
+    q_nome: string | null;
+    q_forma: FormaDePagamento | null;
+    q_valor: number | null;
     pedido_por: number;
     nome: string;
     terminal: string;
@@ -184,7 +201,8 @@ async function lerPedidos(db: Banco, filtro: ReturnType<typeof sql>): Promise<(P
     usado: boolean;
     vencido: boolean;
   }>`
-    SELECT p.id, p.resumo, p.pedido_por, u.nome, t.nome AS terminal, p.unidade_id, p.criado_em, p.expira_em, r.aprovado, ur.nome AS respondeu,
+    SELECT p.id, p.resumo, fu.nome AS q_nome, q.forma AS q_forma, q.valor_centavos AS q_valor,
+      p.pedido_por, u.nome, t.nome AS terminal, p.unidade_id, p.criado_em, p.expira_em, r.aprovado, ur.nome AS respondeu,
       EXISTS (SELECT 1 FROM caixa_autorizacao_uso x WHERE x.pedido_id = p.id) AS usado, p.expira_em < clock_timestamp() AS vencido
     FROM caixa_autorizacao_pedido p
     JOIN usuario u ON u.id = p.pedido_por
@@ -192,10 +210,13 @@ async function lerPedidos(db: Banco, filtro: ReturnType<typeof sql>): Promise<(P
     JOIN caixa_terminal t ON t.id = s.terminal_id
     LEFT JOIN caixa_autorizacao_resposta r ON r.pedido_id = p.id
     LEFT JOIN usuario ur ON ur.id = r.por
+    -- Estorno de quitação: o resumo é montado aqui, conforme quem lê (também os gravados antes, que tinham o nome).
+    LEFT JOIN funcionario_conta_quitacao q ON p.operacao = 'estorno_quitacao' AND q.id = (p.contexto ->> 'quitacaoId')::int
+    LEFT JOIN usuario fu ON fu.id = q.funcionario_id
     WHERE ${filtro} ORDER BY p.id DESC LIMIT 50`.execute(db);
   return r.rows.map((x) => ({
     id: x.id,
-    resumo: x.resumo,
+    resumo: x.q_valor !== null ? resumoDaQuitacao(verConta && x.q_nome && x.q_forma ? { nome: x.q_nome, forma: x.q_forma } : null, x.q_valor) : x.resumo,
     pedidoPor: x.nome,
     pedidoPorId: x.pedido_por,
     unidadeId: x.unidade_id,
@@ -217,7 +238,7 @@ const publico = (x: PedidoDeAutorizacao): PedidoDeAutorizacao => ({
   situacao: x.situacao,
   respondidoPor: x.respondidoPor,
 });
-const lerPedido = async (db: Banco, id: number): Promise<PedidoDeAutorizacao> => publico((await lerPedidos(db, sql`p.id = ${id}`))[0]!);
+const lerPedido = async (db: Banco, id: number, verConta = false): Promise<PedidoDeAutorizacao> => publico((await lerPedidos(db, sql`p.id = ${id}`, verConta))[0]!);
 
 /** O caixa acompanha o próprio pedido (a tela pergunta a cada poucos segundos). */
 export async function verMinhaAutorizacao(db: Banco, ator: Ator | null, dados: unknown): Promise<PedidoDeAutorizacao> {
@@ -240,6 +261,7 @@ export async function listarAutorizacoes(db: Banco, ator: Ator | null): Promise<
   const lista = await lerPedidos(
     db,
     sql`p.unidade_id = ${quem.unidadeId} AND p.pedido_por <> ${quem.usuarioId} AND p.criado_em > clock_timestamp() - interval '1 day'`,
+    pode(quem.cargoAtivo, "funcionarios.consumo"),
   );
   return lista.map(publico);
 }
@@ -267,7 +289,7 @@ export async function responderAutorizacao(db: Banco, ator: Ator | null, dados: 
     await sql`INSERT INTO caixa_autorizacao_resposta (pedido_id, aprovado, por) VALUES (${d.id}, ${d.aprovado}, ${quem.usuarioId})`.execute(trx);
     await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.autorizar", resultado: "permitido", alvoTipo: "caixa_autorizacao", alvoId: d.id, detalhes: { aprovado: d.aprovado, resumo: x.resumo, pedidoPor: x.pedidoPorId }, ip: quem.ip });
   });
-  return lerPedido(db, d.id);
+  return lerPedido(db, d.id, pode(quem.cargoAtivo, "funcionarios.consumo"));
 }
 
 /**

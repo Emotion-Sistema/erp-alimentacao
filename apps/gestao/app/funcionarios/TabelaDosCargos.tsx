@@ -92,7 +92,7 @@ export function TabelaDosCargos({ tabela, usuarioId }: { tabela: TabelaDeCargos;
                     <li key={l.id} data-acao={l.id}>
                       <span className="fun-permissoes__frase">
                         {l.frase}
-                        {l.soQuemFaz && <span className="fun-permissoes__nota">Só quem faz o trabalho</span>}
+                        {l.nota && <span className="fun-permissoes__nota">{l.nota.curta}</span>}
                       </span>
                       <Marca pode={l.pode[doCelular.i]!} />
                     </li>
@@ -127,7 +127,7 @@ export function TabelaDosCargos({ tabela, usuarioId }: { tabela: TabelaDeCargos;
                     <tr key={l.id} data-acao={l.id}>
                       <th scope="row" className="fun-permissoes__frase">
                         {l.frase}
-                        {l.soQuemFaz && <span className="fun-permissoes__nota">Só quem faz o trabalho (nem os sócios)</span>}
+                        {l.nota && <span className="fun-permissoes__nota">{l.nota.longa}</span>}
                       </th>
                       {visiveis.map((c) => (
                         <td key={c.codigo} data-cargo={c.codigo}>

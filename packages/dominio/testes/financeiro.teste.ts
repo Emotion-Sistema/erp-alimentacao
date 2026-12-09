@@ -520,6 +520,16 @@ describe("o gerente (não sócio) não vê nada da conta do funcionário (decis�
       }
       expect(JSON.stringify(ocultos)).not.toMatch(/valorCentavos|saldoAntes|funcionarioId|"forma"|descontoCentavos/);
     }
+    // Identificação errada numa compra na conta: o gerente vê a recusa, sem o login digitado nem o pedido.
+    const { ator } = await caixaAberto();
+    const pedidoId = await pedidoEnviado(700);
+    await erroDe(receberPagamento(db, ator, { pedidoId, forma: "conta_funcionario", valorCentavos: 700, funcionario: { login: ana.login, senha: "senha-errada-9" }, chave: ch() }));
+    const recusa = (l: { detalhes: unknown }) => JSON.stringify(l.detalhes).includes(`"pedidoId":${pedidoId}`);
+    expect((await consultarAuditoria(db, socio, { resultado: "falhou", limite: 200 })).filter(recusa).length).toBeGreaterThan(0);
+    const daRecusa = (await consultarAuditoria(db, gerente, { resultado: "falhou", limite: 200 })).filter((l) => (l.detalhes as Record<string, unknown>).operacao === "conta_funcionario");
+    expect(daRecusa.length).toBeGreaterThan(0);
+    expect(JSON.stringify(daRecusa)).not.toContain(ana.login);
+    expect(daRecusa.filter(recusa)).toEqual([]);
     // O financeiro (tem funcionarios.consumo, não tem auditoria.ver) segue sem a auditoria; nada mudou para ele.
     expect((await erroDe(consultarAuditoria(db, financeiro, {}))).codigo).toBe("sem_permissao");
   });

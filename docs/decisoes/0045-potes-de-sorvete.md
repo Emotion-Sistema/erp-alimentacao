@@ -12,7 +12,7 @@ sabores, recebimento com data, lote e validade, guardado (freezer de reserva), e
 buffet), troca de pote em um toque (é o consumo da sorveteria), perda com motivo, contagem com justificativa, linhas
 de reposição em potes com a mesma lógica do RC-09, pedido à franquia sugerido para o gerente geral, avisos e histórico
 de consumo por sabor. O sorvete fica fora do RC-01 e do RC-10 (não há baixa por venda). Migração: 0061 (a 0059 é do
-Pix e a 0060 é da obra do financeiro, que roda ao mesmo tempo). Decisão: 0045.
+Pix; a do financeiro, que rodava ao mesmo tempo, ficou com a 0062). Decisão: 0045.
 
 ## Decisão
 1. **Separado do estoque de ingredientes.** Tabelas próprias (`sorvete_*`, migração 0061, só adiciona, reversão
