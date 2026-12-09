@@ -146,6 +146,10 @@
   );
   --transicao: 160ms cubic-bezier(0.2, 0.7, 0.3, 1);
   --largura-conteudo: 1100px;
+  /* Faixa do AMBIENTE DE TREINO (E24, decisão 0050): amarelo de aviso com preto, só na faixa e na moldura do treino.
+   * Não é cor de situação nem da marca; igual no claro e no escuro. Contraste do texto: 13:1. */
+  --cor-treino: #f5c400;
+  --cor-treino-texto: #1a1a1a;
 }
 
 /* Reset mínimo */
@@ -1137,4 +1141,61 @@ input[type="radio"] {
 .erp-chip--mini {
   padding: 0 var(--espaco-2);
   font-size: var(--texto-pequeno);
+}
+
+/* ===== Ambiente de treino (E24, decisão 0050): FaixaDoTreino.tsx. Listras amarelas e pretas no alto e a moldura
+ * em volta da tela inteira, por cima de tudo (menos das janelas abertas, que ganham a borda própria abaixo). ===== */
+.faixa-treino {
+  position: relative;
+  z-index: 40;
+  padding: 6px var(--espaco-3);
+  background: repeating-linear-gradient(-45deg, var(--cor-treino) 0 14px, var(--cor-treino-texto) 14px 28px);
+}
+.faixa-treino__texto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px var(--espaco-3);
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 4px var(--espaco-3);
+  border-radius: var(--raio-pequeno, 6px);
+  background: var(--cor-treino);
+  color: var(--cor-treino-texto);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  text-align: center;
+}
+.faixa-treino__titulo {
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.faixa-treino__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--espaco-2);
+  color: var(--cor-treino-texto);
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.faixa-treino__moldura {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  border: 5px solid var(--cor-treino);
+  pointer-events: none;
+}
+/* Janela aberta (fica acima de tudo na página): a moldura vai junto nela. */
+:root[data-treino] dialog[open] {
+  outline: 5px solid var(--cor-treino);
+  outline-offset: -5px;
+}
+@media (max-width: 40rem) {
+  .faixa-treino__detalhe {
+    font-size: 0.8125rem;
+  }
 }

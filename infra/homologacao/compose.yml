@@ -129,6 +129,13 @@ services:
       - caddy-dados:/data
       - caddy-config:/config
     depends_on: [gestao, loja, site]
+    # A rede da homologação (default) e uma rede só com o ambiente de treino (E24, decisão 0050): o Caddy chega à gestão
+    # e à loja do treino sem que elas entrem na rede onde está o banco da homologação.
+    networks: [default, borda-treino]
+
+# Sem nome fixo: cada projeto tem a sua (na homologação, erp_borda-treino), e os ensaios com vários projetos não se cruzam.
+networks:
+  borda-treino: {}
 
 volumes:
   banco-dados:

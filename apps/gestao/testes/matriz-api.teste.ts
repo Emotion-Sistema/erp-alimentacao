@@ -56,6 +56,11 @@ const ROTAS: Rota[] = [
   // Menu da pessoa (decisão 0042): qualquer cargo, só as próprias preferências (testes em menu-api.teste.ts).
   { metodo: "GET", caminho: "/api/eu/menu", acao: "sessao" },
   { metodo: "POST", caminho: "/api/eu/menu", acao: "sessao" },
+  // Ambiente de treino (E24, decisão 0050): o roteiro de quem entrou; fora do servidor de treino responde 404.
+  { metodo: "GET", caminho: "/api/treino", acao: "sessao" },
+  { metodo: "POST", caminho: "/api/treino", acao: "sessao" },
+  // Quem já fez o roteiro: a permissão é conferida antes (403 registrado); com permissão, fora do treino, 404.
+  { metodo: "GET", caminho: "/api/treino/acompanhamento", acao: "usuarios.ver", chamar: (c) => r.verAcompanhamentoDoTreino(req("/api/treino/acompanhamento", "GET", c)) },
   { metodo: "GET", caminho: "/api/avisos", acao: "sessao" },
   { metodo: "POST", caminho: "/api/avisos/vistos", acao: "sessao" },
   { metodo: "POST", caminho: "/api/avisos/[id]/resolver", acao: "sessao" },

@@ -1,0 +1,20 @@
+# MODELO dos endereços do AMBIENTE DE TREINO (E24, decisão 0050). O `erp treino ligar` troca __USUARIO__ e __HASH__ pela
+# porta do treino (usuário e senha sorteados no servidor, em /opt/erp/segredos/treino.env, fora do Git) e grava o
+# resultado em /opt/erp/caddy/sites/treino.caddy (o Caddyfile importa essa pasta); o `erp treino desligar` tira.
+# A porta (basic_auth) vem antes de tudo: sem ela, ninguém de fora vê nem a tela de entrada do treino.
+# O snippet "comum" (cabeçalhos de segurança e noindex) vem do Caddyfile da homologação.
+treino.{$ERP_DOMINIO} {
+	import comum
+	basic_auth {
+		__USUARIO__ __HASH__
+	}
+	reverse_proxy treino-gestao:3000
+}
+
+loja-treino.{$ERP_DOMINIO} {
+	import comum
+	basic_auth {
+		__USUARIO__ __HASH__
+	}
+	reverse_proxy treino-loja:3001
+}

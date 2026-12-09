@@ -85,7 +85,8 @@ export type AmbienteFiscal = Partial<Record<"NODE_ENV" | "ERP_AMBIENTE" | "ERP_F
  */
 export function ambientePermiteEmissorSimulado(env: AmbienteFiscal = process.env as AmbienteFiscal): boolean {
   if (env.ERP_AMBIENTE === "producao") return false;
-  if (env.ERP_AMBIENTE === "homologacao" || env.ERP_AMBIENTE === "desenvolvimento") return true;
+  // Treino (E24, decisão 0050): o simulador é o ÚNICO emissor que liga (emissorFiscalDoAmbiente recusa os outros).
+  if (env.ERP_AMBIENTE === "homologacao" || env.ERP_AMBIENTE === "desenvolvimento" || env.ERP_AMBIENTE === "treino") return true;
   return env.NODE_ENV === "test" && env.ERP_AMBIENTE === undefined;
 }
 
@@ -93,6 +94,8 @@ export function ambientePermiteEmissorSimulado(env: AmbienteFiscal = process.env
 export function emissorPedido(env: AmbienteFiscal = process.env as AmbienteFiscal): string | null {
   const v = env.ERP_FISCAL_PROVEDOR?.trim();
   if (v) return v;
+  // No treino (decisão 0050) o emissor simulado já é o padrão.
+  if (env.ERP_AMBIENTE === "treino") return "simulador";
   return env.NODE_ENV === "test" && env.ERP_AMBIENTE === undefined ? "simulador" : null;
 }
 

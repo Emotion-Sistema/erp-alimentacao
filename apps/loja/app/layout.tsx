@@ -10,6 +10,7 @@ import "@fontsource/figtree/latin-600.css";
 import "@fontsource/figtree/latin-700.css";
 import "@erp/interface/tema.css";
 import "@erp/interface/publico.css";
+import { FaixaDoTreinoDaLoja } from "./FaixaDoTreinoDaLoja";
 
 export const metadata: Metadata = {
   title: "E-MOTION: pedidos online",
@@ -35,7 +36,11 @@ export const viewport: Viewport = {
 export default function LayoutRaiz({ children }: { children: ReactNode }) {
   return (
     <html lang="pt-BR">
-      <body>{children}</body>
+      <body>
+        {/* Ambiente de treino (E24, decisão 0050): a faixa decide no navegador; as páginas continuam estáticas. */}
+        <FaixaDoTreinoDaLoja />
+        {children}
+      </body>
     </html>
   );
 }

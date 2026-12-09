@@ -36,8 +36,10 @@ Desenho e motivos: `docs/decisoes/0014-homologacao-na-vps.md`.
 | `erp atualizar --de-novo` | Tentar de novo uma versão que tinha falhado |
 | `erp ssh-senha ligar` | Voltar a aceitar a senha do root no SSH (o padrão é só chave; mostra no fim como ficou) |
 | `erp ssh-senha desligar` | SSH de novo só com chave |
+| `erp treino ligar \| zerar \| atualizar \| desligar \| situacao` | Ambiente de treino ao lado da homologação, com banco próprio (E24, decisão 0050; passo a passo em `docs/treinamento/servidor.md`) |
 
 ## O que fica no servidor
 `/opt/erp/codigo` (código), `/opt/erp/segredos` (senhas do banco e chave do segundo fator,
 geradas lá, só root), `/opt/erp/copias` (cópia do banco antes de cada atualização, as 10
-últimas), `/opt/erp/estado` (versão no ar).
+últimas), `/opt/erp/estado` (versão no ar). Com o treino ligado: `/opt/erp/segredos/treino.env` (senhas do treino),
+`/opt/erp/treino/progresso.json` (quem já fez o roteiro) e `/opt/erp/caddy/sites/treino.caddy` (endereços do treino).

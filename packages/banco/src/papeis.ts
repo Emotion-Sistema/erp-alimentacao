@@ -15,12 +15,16 @@
  */
 import pg from "pg";
 import { migrar } from "./migrar";
+import { nomeDoBancoDosPapeis } from "./papeis-regras";
 
 const exigir = (nome: string): string => {
   const v = process.env[nome];
   if (!v) throw new Error(`${nome} não definida.`);
   return v;
 };
+
+// Antes de tudo: o banco da URL_ADMIN é o do ERP, nunca "postgres" nem "template*" (E24, decisão 0050).
+const BANCO = nomeDoBancoDosPapeis(exigir("URL_ADMIN"));
 
 const PAPEIS: Record<string, string> = { erp_dono: exigir("ERP_SENHA_DONO"), erp_app: exigir("ERP_SENHA_APP"), erp_worker: exigir("ERP_SENHA_WORKER") };
 const SENHAS_DO_SITE: Record<string, string> = { erp_site: process.env.ERP_SENHA_SITE ?? "", erp_site_orcamento: process.env.ERP_SENHA_SITE_ORCAMENTO ?? "" };
@@ -59,12 +63,18 @@ await comoAdmin(async (c) => {
     );
     await c.query(rows[0]!.cmd);
   }
+  // O banco de URL_ADMIN (erp na homologação; erp_treino no ambiente de treino, decisão 0050): pelo nome atual, sem
+  // colar texto no comando. Conferido de novo no banco em que a conexão de fato caiu.
+  const { rows: atual } = await c.query<{ nome: string }>("SELECT current_database() AS nome");
+  if (atual[0]?.nome !== BANCO) throw new Error(`Recusado: a URL_ADMIN pede o banco ${BANCO}, mas a conexão está em ${atual[0]?.nome}.`);
   await c.query(`
-    ALTER DATABASE erp OWNER TO erp_dono;
+    DO $$ BEGIN
+      EXECUTE format('ALTER DATABASE %I OWNER TO erp_dono', current_database());
+      EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
+      EXECUTE format('GRANT CONNECT ON DATABASE %I TO erp_app, erp_worker, erp_site, erp_site_orcamento', current_database());
+    END $$;
     ALTER SCHEMA public OWNER TO erp_dono;
-    REVOKE ALL ON DATABASE erp FROM PUBLIC;
     REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-    GRANT CONNECT ON DATABASE erp TO erp_app, erp_worker, erp_site, erp_site_orcamento;
     CREATE SCHEMA IF NOT EXISTS fila AUTHORIZATION erp_worker;`);
 });
 

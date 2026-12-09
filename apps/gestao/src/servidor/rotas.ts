@@ -178,6 +178,7 @@ import { saudeDoBanco, saudePublica } from "@erp/dominio";
 import { contarPotes, historicoDeConsumo, movimentosDoSabor, painelDosPotes, pedidoAFranquia, perderPotes, poteAcabou, receberPotes, salvarSabor, trocarPote } from "@erp/dominio";
 import { listarOrcamentos, mudarSituacaoDoOrcamento, verOrcamento } from "@erp/dominio";
 import { lancarDiaDaSorveteria, telaDoDiaDaSorveteria } from "@erp/dominio";
+import { acompanhamentoDoTreino, marcarTarefaDoTreino, meuTreino } from "@erp/dominio";
 import { descartarConferidoNoPortal, descartarNota, emissorFiscalDoAmbiente, emitirNotaDeNovo, listarNotas, pedirCancelamentoDaNota, reenviarNota, salvarConfigFiscal, salvarFiscalDoProduto, verConfigFiscal, verFiscalDoProduto, verNota, type EmissorFiscal } from "@erp/dominio";
 import { acrescentarPessoasEmLote, aplicarConvenio, conveniosNoCaixa, listarConvenios, salvarConvenio, salvarPessoaDoConvenio, verConvenio } from "@erp/dominio";
 import { estornarQuitacaoDaFatura, extratoDaFatura, faturasDoMes, fecharFatura, quitarFatura } from "@erp/dominio";
@@ -311,6 +312,17 @@ export const mudarMeuMenu = seguro(async (req) => {
 /** Supervisor e acima escolhem o número das mesas (25/11/2026). Corpo: { numeros: { codigo: número } }. */
 export const gravarNumerosDasMesas = seguro(async (req) => json(await numerarMesas(obterBanco(), await ator(req), await corpoJson(req))));
 export const trocarCargo = seguro(async (req) => json(resumo(await trocarCargoAtivo(obterBanco(), await ator(req), await corpoJson(req)))));
+
+// ---------- ambiente de treino (E24, decisão 0050): só existe no servidor de treino ----------
+/** O roteiro do cargo ativo, com o que a pessoa já marcou. */
+export const verMeuTreino = seguro(async (req) => json(await meuTreino(obterBanco(), await ator(req))));
+/** Marca ou desmarca uma tarefa do roteiro. Corpo: { tarefa, feita }. Cada toque é uma linha nova (RC-17). */
+export const marcarMeuTreino = seguro(async (req) => {
+  const a = await ator(req);
+  return json(await marcarTarefaDoTreino(obterBanco(), a, await corpoJsonLimitado(req, 512, "Escolha uma tarefa do seu roteiro.")));
+});
+/** Quem já fez o roteiro de cada cargo (usuarios.ver). */
+export const verAcompanhamentoDoTreino = seguro(async (req) => json(await acompanhamentoDoTreino(obterBanco(), await ator(req))));
 
 export const meuCodigo = seguro(async (req) => {
   const a = await ator(req);

@@ -24,6 +24,8 @@ async function capturar(page: Page, tamanho: string, cargo: string, pagina: stri
 /** O que toda página da casca precisa mostrar, em qualquer tamanho. */
 async function conferirCasca(page: Page) {
   await semEstouroDeLargura(page);
+  // Fora do ambiente de treino (aqui o servidor roda como a homologação), nenhuma tela tem a faixa do treino (decisão 0050).
+  await expect(page.getByTestId("faixa-treino")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   await expect(page.getByTestId("cargo-ativo")).toBeVisible();
   const alturas = await page

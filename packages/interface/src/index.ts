@@ -29,3 +29,4 @@ export type { TipoDeFaixa } from "./Blocos";
 export { formatarDecimal, quantidadeComUnidade } from "./numero";
 export { CascaPublica } from "./CascaPublica";
 export type { CascaPublicaProps } from "./CascaPublica";
+export { FaixaDoTreino } from "./FaixaDoTreino";

@@ -1,0 +1,116 @@
+# AMBIENTE DE TREINO (E24, decisão 0050) no servidor de homologação. Usado pelo comando `erp treino` (infra/homologacao/erp);
+# não suba à mão. Projeto próprio (erp-treino): banco, volume, senhas e rede SEPARADOS da homologação.
+#   - O banco do treino (banco-treino, banco erp_treino) fica só na rede interna do treino; o banco da homologação nem
+#     aparece nela. As senhas são outras (/opt/erp/segredos/treino.env, geradas pelo `erp treino ligar`).
+#   - A gestão e a loja do treino entram também numa rede SÓ do Caddy com o treino (erp_borda-treino, criada pela
+#     homologação; o Caddy está nela e na dele), para o Caddy chegar nelas pelos nomes treino-gestao e treino-loja
+#     (/opt/erp/caddy/sites/treino.caddy). Nessa rede não há banco nenhum: o banco da homologação nem é alcançável.
+#   - ERP_AMBIENTE=treino: faixa AMBIENTE DE TREINO em toda tela; Pix e nota SÓ no simulador (o código recusa qualquer
+#     outro provedor); gestão, loja e worker conferem ao ligar que o banco é o de treino (nome e marca) e param se não for.
+# A mesma imagem da homologação (ERP_VERSAO = a versão que está no ar).
+name: erp-treino
+
+x-registro: &registro
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+x-app: &app
+  image: erp-app:${ERP_VERSAO:?informe ERP_VERSAO}
+  init: true
+  restart: unless-stopped
+  logging: *registro
+  depends_on:
+    banco-treino: { condition: service_healthy }
+
+services:
+  banco-treino:
+    image: postgres:16
+    restart: unless-stopped
+    logging: *registro
+    environment:
+      POSTGRES_PASSWORD: ${ERP_TREINO_SENHA_POSTGRES:?}
+      POSTGRES_DB: erp_treino
+    volumes:
+      - treino-banco:/var/lib/postgresql/data
+    networks: [interna]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d erp_treino"]
+      interval: 3s
+      retries: 40
+
+  # Papéis, migrações e permissões do banco do treino (o mesmo script da homologação, no banco erp_treino).
+  migrar:
+    <<: *app
+    restart: "no"
+    profiles: [ferramentas]
+    command: ["bash", "infra/homologacao/migrar.sh"]
+    networks: [interna]
+    environment:
+      URL_ADMIN: postgres://postgres:${ERP_TREINO_SENHA_POSTGRES}@banco-treino:5432/erp_treino
+      URL_DONO: postgres://erp_dono:${ERP_TREINO_SENHA_DONO:?}@banco-treino:5432/erp_treino
+      ERP_SENHA_DONO: ${ERP_TREINO_SENHA_DONO}
+      ERP_SENHA_APP: ${ERP_TREINO_SENHA_APP:?}
+      ERP_SENHA_WORKER: ${ERP_TREINO_SENHA_WORKER:?}
+
+  # Dados fictícios e quem já fez o roteiro (scripts/treino.ts), com o papel do aplicativo (sem DDL nem apagar).
+  ferramentas:
+    <<: *app
+    restart: "no"
+    profiles: [ferramentas]
+    networks: [interna]
+    environment:
+      # A semente de dados fictícios recusa NODE_ENV=production (o padrão da imagem). Aqui quem protege é a trava do
+      # treino, conferida antes de qualquer dado: ERP_AMBIENTE=treino, banco erp_treino e a marca de treino.
+      NODE_ENV: development
+      ERP_AMBIENTE: treino
+      DATABASE_URL_TREINO: postgres://erp_app:${ERP_TREINO_SENHA_APP}@banco-treino:5432/erp_treino
+
+  gestao-treino:
+    <<: *app
+    working_dir: /app/apps/gestao
+    command: ["node_modules/.bin/next", "start", "-p", "3000"]
+    networks:
+      interna: {}
+      borda: { aliases: [treino-gestao] }
+    environment:
+      NODE_ENV: production
+      ERP_VERSAO: ${ERP_VERSAO}
+      ERP_AMBIENTE: treino
+      DATABASE_URL: postgres://erp_app:${ERP_TREINO_SENHA_APP}@banco-treino:5432/erp_treino
+      ERP_CHAVE_SEGREDOS: ${ERP_TREINO_CHAVE_SEGREDOS:?}
+      ENDERECO_DA_LOJA: https://loja-treino.${ERP_DOMINIO:?}
+      CONFIAR_PROXY: "1"
+
+  loja-treino:
+    <<: *app
+    working_dir: /app/apps/loja
+    command: ["node_modules/.bin/next", "start", "-p", "3001"]
+    networks:
+      interna: {}
+      borda: { aliases: [treino-loja] }
+    environment:
+      NODE_ENV: production
+      ERP_AMBIENTE: treino
+      DATABASE_URL: postgres://erp_app:${ERP_TREINO_SENHA_APP}@banco-treino:5432/erp_treino
+      CONFIAR_PROXY: "1"
+
+  worker-treino:
+    <<: *app
+    working_dir: /app/apps/worker
+    command: ["node_modules/.bin/tsx", "src/index.ts"]
+    networks: [interna]
+    environment:
+      NODE_ENV: production
+      ERP_AMBIENTE: treino
+      DATABASE_URL: postgres://erp_worker:${ERP_TREINO_SENHA_WORKER}@banco-treino:5432/erp_treino
+      ERP_CHAVE_SEGREDOS: ${ERP_TREINO_CHAVE_SEGREDOS}
+
+networks:
+  interna: {}
+  # A rede só do Caddy com o treino (nasce com a homologação, infra/homologacao/compose.yml). Precisa existir.
+  borda:
+    external: true
+    name: ${ERP_REDE_DO_TREINO:-erp_borda-treino}
+
+volumes:
+  treino-banco:

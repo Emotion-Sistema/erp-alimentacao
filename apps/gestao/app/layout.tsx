@@ -9,15 +9,16 @@ import "./balcao.css";
 import "./menu-da-gestao.css";
 import "./lista-padrao/lista-padrao.css";
 import "./sem-casca.css";
-import { CORES_DO_TEMA_CLARO } from "@erp/interface";
+import { ehTreino } from "@erp/dominio";
+import { CORES_DO_TEMA_CLARO, FaixaDoTreino } from "@erp/interface";
 import { ProvedorDeAjuda } from "./Campo";
 import { minhasPreferencias } from "./preferencias-servidor";
 
-export const metadata: Metadata = {
-  title: "Gestão",
-  description: "Aplicativos internos da E-MOTION",
-  icons: { icon: "/marca/favicon.ico", apple: "/marca/apple-touch-icon.png" },
-};
+/** No ambiente de treino (decisão 0050) o título de toda aba começa com "TREINO". */
+export async function generateMetadata(): Promise<Metadata> {
+  const base: Metadata = { description: "Aplicativos internos da E-MOTION", icons: { icon: "/marca/favicon.ico", apple: "/marca/apple-touch-icon.png" } };
+  return ehTreino() ? { ...base, title: { template: "TREINO: %s", default: "TREINO: Gestão" } } : { ...base, title: "Gestão" };
+}
 
 // Barra do navegador no celular com o café da faixa do topo.
 export const viewport: Viewport = {
@@ -32,12 +33,15 @@ export const viewport: Viewport = {
 /**
  * Tema e letra de quem está dentro (decisão 0030), já no HTML que sai do servidor: a página nasce
  * com a escolha da pessoa, sem piscar claro antes do escuro. Sem sessão: claro, letra normal.
+ * Ambiente de treino (E24, decisão 0050): a faixa e a moldura em TODA tela, decididas aqui no servidor pela configuração.
  */
 export default async function Layout({ children }: { children: React.ReactNode }) {
   const { tema, letra } = await minhasPreferencias();
+  const treino = ehTreino();
   return (
-    <html lang="pt-BR" data-tema={tema} data-letra={letra}>
+    <html lang="pt-BR" data-tema={tema} data-letra={letra} data-treino={treino ? "" : undefined}>
       <body>
+        {treino && <FaixaDoTreino roteiro="/treino" />}
         <ProvedorDeAjuda>{children}</ProvedorDeAjuda>
       </body>
     </html>

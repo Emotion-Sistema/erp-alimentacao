@@ -47,5 +47,7 @@ case "${1:-ajuda}" in
       *) echo "uso: erp backup situacao | agora [completo|diferencial] | verificar | restaurar --ultimo|--ate \"AAAA-MM-DD HH:MM\" [...] | proteger | ligar | kit"; exit 1 ;;
     esac ;;
   vigia) bash "$CODIGO/infra/backup/vigia.sh" ;;
-  *) echo "uso: erp situacao | registros [linhas] | atualizar [--de-novo] | ssh-senha ligar|desligar | primeiro-acesso | backup ... | vigia" ;;
+  # Ambiente de treino (E24, decisão 0050): projeto próprio, banco próprio. Passo a passo: docs/treinamento/servidor.md.
+  treino) shift; bash "$CODIGO/infra/homologacao/treino/treino.sh" "$@" ;;
+  *) echo "uso: erp situacao | registros [linhas] | atualizar [--de-novo] | ssh-senha ligar|desligar | primeiro-acesso | backup ... | vigia | treino ligar|zerar|atualizar|desligar|situacao" ;;
 esac
