@@ -92,8 +92,11 @@ export async function travar(trx: Banco, unidadeId: number, pedidoId: number) {
 
 // ---------------------------------------------------------------- a conta
 
-/** A conta do pedido, calculada agora pelo servidor (sem trava; com trava quando dentro da transação). */
-export async function calcularConta(db: Banco, pedidoId: number): Promise<ContaNoCaixa> {
+/**
+ * A conta do pedido, calculada agora pelo servidor (sem trava; com trava quando dentro da transação). `comNota`: junta a
+ * situação da nota fiscal (só a tela da conta pede; o vigia, o painel e as regras não fazem essa consulta a mais).
+ */
+export async function calcularConta(db: Banco, pedidoId: number, opcoes: { comNota?: boolean } = {}): Promise<ContaNoCaixa> {
   const p = (
     await sql<{ id: number; unidade_id: number; tipo: "mesa" | "balcao" | "retirada"; mesa: string | null; nome: string | null; servico_porcento: number; fechado: boolean }>`
       SELECT p.id, p.unidade_id, p.tipo, p.mesa, p.nome, p.servico_porcento,
@@ -154,7 +157,7 @@ export async function calcularConta(db: Banco, pedidoId: number): Promise<ContaN
     divisao,
     pagoSemDonoCentavos: porPagador.semDono,
     divisaoParaRevisar: porPagador.revisar,
-    notaFiscal: await notaDoPedidoNoCaixa(db, pedidoId),
+    ...(opcoes.comNota ? { notaFiscal: await notaDoPedidoNoCaixa(db, pedidoId) } : {}),
   };
 }
 
@@ -301,7 +304,7 @@ export async function verConta(db: Banco, ator: Ator | null, dados: unknown): Pr
   const d = validar(z.object({ pedidoId: id("Pedido") }).strict(), dados);
   const p = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${d.pedidoId}`.execute(db)).rows[0];
   if (!p || p.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-  return calcularConta(db, d.pedidoId);
+  return calcularConta(db, d.pedidoId, { comNota: true });
 }
 
 /**

@@ -5,6 +5,13 @@
 -- produtos, documentos, eventos, envios e respostas) nunca se apagam (RC-17): vazios, saem; com registros, ficam
 -- guardados em tabelas de arquivo. Os eventos "fiscal.*" da outbox ficam (a outbox é só de inserção). O "lado do
 -- provedor" do simulador é de mentira e é descartado.
+--
+-- RISCO DAS REFERÊNCIAS (chave de idempotência no emissor): a referência é ERP<código da instalação>U<loja>P<pedido>N<seq>.
+-- O código da instalação (fiscal_instalacao) vai para o arquivo junto; subir a 0065 de novo sorteia OUTRO código, então
+-- as notas novas não repetem referências que o emissor já conhece (o que faria o emissor devolver uma nota antiga para um
+-- pedido novo). Se alguém recriar a tabela à mão com o código antigo, ou restaurar um backup e refazer pedidos, as
+-- referências ERP<código>U..P..N1 podem repetir: troque o código (uma linha nova em fiscal_instalacao) antes de religar a
+-- emissão. Com um emissor real, combine isso com o contador e o provedor.
 DROP TRIGGER fiscal_pedir_nota_no_pago ON pedido_conta_evento;
 DROP FUNCTION fiscal_pedir_nota_no_pago();
 
@@ -24,7 +31,7 @@ DECLARE
     OR EXISTS (SELECT 1 FROM produto_fiscal) OR EXISTS (SELECT 1 FROM fiscal_config);
 BEGIN
   -- Da folha para a raiz.
-  FOREACH t IN ARRAY ARRAY['fiscal_resposta', 'fiscal_envio', 'fiscal_documento_situacao', 'fiscal_documento_evento', 'fiscal_documento', 'produto_fiscal', 'fiscal_config'] LOOP
+  FOREACH t IN ARRAY ARRAY['fiscal_resposta', 'fiscal_envio', 'fiscal_documento_situacao', 'fiscal_documento_evento', 'fiscal_documento', 'produto_fiscal', 'fiscal_config', 'fiscal_instalacao'] LOOP
     IF tem THEN
       -- Índices com nome fixo também mudam de nome (para subir de novo sem conflito).
       FOR i IN SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = t LOOP

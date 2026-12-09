@@ -48,7 +48,8 @@ export type NotaParaEmitir = {
   pagamentos: { forma: string; valorCentavos: number }[];
 };
 
-export type Autorizacao = { serie: number; numero: number; chave: string; protocolo: string; xml: string | null };
+/** `autorizadaEm`: a hora da autorização que o emissor informa, se informar (o prazo de cancelamento conta dela). */
+export type Autorizacao = { serie: number; numero: number; chave: string; protocolo: string; xml: string | null; autorizadaEm?: Date | null };
 
 /** A resposta de emitir ou consultar. */
 export type RespostaDoEmissor =
@@ -106,6 +107,7 @@ export function respostaInvalida(r: RespostaDoEmissor | RespostaDoCancelamento):
       if (!Number.isInteger(r.numero) || r.numero < 1 || r.numero > 999999999) return "número inválido";
       if (!CHAVE.test(r.chave) || !CHAVE.test(r.protocolo)) return "chave ou protocolo inválido";
       if (r.xml !== null && (typeof r.xml !== "string" || r.xml.length > 1_000_000)) return "XML inválido";
+      if (r.autorizadaEm != null && (!(r.autorizadaEm instanceof Date) || Number.isNaN(r.autorizadaEm.getTime()))) return "hora da autorização inválida";
       return null;
     case "rejeitada":
     case "recusado":

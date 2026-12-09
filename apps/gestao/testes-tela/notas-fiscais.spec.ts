@@ -10,7 +10,7 @@ import { BANCO } from "./playwright.config";
 // Dados fictícios (códigos fiscais só no formato).
 
 type Nota = { pedidoId: number; produtoId: number; nome: string; notaId: number; rotulo: string };
-type Dados = { caixa: string; rejeitada: Nota; autorizada: Nota };
+type Dados = { caixa: string; rejeitada: Nota; autorizada: Nota; descartavel: Nota; doFuncionario: Nota };
 let d: Dados;
 
 function dados(modo: "preparar" | "rodar" | "desligar"): string {
@@ -117,6 +117,44 @@ test("sócio: cancela a nota autorizada dentro do prazo, com motivo; o históric
   await expect(janela.getByText("Nota cancelada.")).toBeVisible({ timeout: 15_000 });
   await expect(janela.getByTestId("historico-nota")).toContainText("Cancelamento pedido: Cliente desistiu (teste)");
   await expect(janela.getByTestId("cancelar-nota")).toHaveCount(0);
+  // A conta continua paga: "Emitir de novo" cria a próxima nota (sequência 2) com a conta de agora.
+  await janela.getByTestId("emitir-de-novo").click();
+  await expect(page.getByRole("status")).toContainText("Nota nova");
+  const nova = page.getByTestId("janela-nota");
+  await expect(nova.getByTestId("texto-da-situacao")).toContainText("vai ser enviada");
+  worker();
+  await expect(nova.getByText("Nota autorizada.")).toBeVisible({ timeout: 15_000 });
+  expect(consultar(`SELECT count(*) FROM fiscal_documento WHERE pedido_id = ${d.autorizada.pedidoId}`)).toBe("2");
+});
+
+test("gerente descarta a nota rejeitada que não vai mais, com motivo; o histórico guarda o nome", async ({ page }) => {
+  await entrar(page, "gerente");
+  const janela = await abrirNota(page, d.descartavel);
+  await janela.getByTestId("descartar-nota").click();
+  await janela.getByTestId("motivo-descarte").fill("Venda de teste (tela)");
+  await janela.getByTestId("confirmar-descarte").click();
+  await expect(janela.getByTestId("texto-da-situacao")).toContainText("Nota descartada");
+  await expect(janela.getByTestId("historico-nota")).toContainText("Descartada: Venda de teste (tela)");
+  await expect(janela.getByTestId("emitir-de-novo")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab", { name: /^Encerradas/ }).click();
+  await expect(page.getByTestId(`nota-${d.descartavel.notaId}`)).toContainText("Descartada");
+});
+
+test("o gerente (não sócio) não vê a conta do funcionário: só o número do pedido e outra forma; o sócio vê", async ({ page }) => {
+  await entrar(page, "gerente");
+  await page.goto("/notas-fiscais");
+  await expect(page.getByTestId(`nota-${d.doFuncionario.notaId}`)).toContainText(`Pedido ${d.doFuncionario.pedidoId}`);
+  await expect(page.getByTestId("notas-fiscais")).not.toContainText(d.doFuncionario.nome);
+  await page.getByRole("button", { name: `Ver a nota de Pedido ${d.doFuncionario.pedidoId}` }).click();
+  const janela = page.getByTestId("janela-nota");
+  await expect(janela).toContainText("Pago com Outra forma");
+  await expect(janela).not.toContainText("Conta do funcionário");
+  await expect(janela).not.toContainText(d.doFuncionario.nome);
+  await page.context().clearCookies();
+  await entrar(page, loginDoCargo("gerente_geral"), true);
+  await page.goto("/notas-fiscais");
+  await expect(page.getByTestId(`nota-${d.doFuncionario.notaId}`)).toContainText(d.doFuncionario.nome);
 });
 
 test("Configurações → Nota fiscal: ambiente travado em homologação, simulação avisada; muda o prazo e fica no histórico", async ({ page }) => {
@@ -146,7 +184,8 @@ test("o caixa vê a situação da nota na conta paga, sem lista de notas", async
   await entrar(page, d.caixa);
   await page.goto(`/caixa/receber?pedido=${d.autorizada.pedidoId}`);
   const janela = page.getByTestId("janela-conta");
-  await expect(janela.getByTestId("nota-da-conta")).toContainText("Cancelada");
+  // A primeira nota foi cancelada e a segunda (Emitir de novo) autorizada: o caixa vê a de agora.
+  await expect(janela.getByTestId("nota-da-conta")).toContainText("Autorizada");
   await page.goto("/notas-fiscais");
   await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
   expect((await page.request.get("/api/fiscal/notas")).status()).toBe(403);
@@ -197,7 +236,8 @@ test("tamanhos (390, 1280, 1440) e temas (claro e escuro): sem estouro; cartões
       await expect(page.locator("#notas-fiscais")).toBeVisible();
       await semEstouroDeLargura(page);
       if (largura === 390) await expect(page.locator("#notas-fiscais tbody")).toHaveCount(0);
-      await page.getByRole("button", { name: `Ver a nota de ${d.autorizada.rotulo}` }).click();
+      // O pedido tem duas notas (a cancelada e a de "Emitir de novo"): abre a primeira da lista.
+      await page.getByRole("button", { name: `Ver a nota de ${d.autorizada.rotulo}` }).first().click();
       await expect(page.getByTestId("detalhe-nota")).toBeVisible();
       await semEstouroDeLargura(page);
       await page.keyboard.press("Escape");

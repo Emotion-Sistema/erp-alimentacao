@@ -3,17 +3,19 @@
 /**
  * Notas fiscais (E20 parte 1, RC-06, decisão 0048) na LISTA PADRÃO com gaveta (decisão 0042).
  * - Visões: Todas, Precisam de você (rejeitada ou cancelamento recusado), Em andamento (pendente, enviando, em
- *   contingência, cancelamento pedido), Autorizadas e Canceladas, com a contagem já com a busca.
+ *   contingência, cancelamento pedido), Autorizadas e Encerradas (canceladas e descartadas), com a contagem já com a busca.
  * - A linha abre a gaveta: a situação, o motivo da rejeição, os dados da autorização, a venda como estava no Pago, o
  *   histórico (autor e hora) e as conversas com o emissor. "Reenviar" (nota rejeitada, depois de corrigir) e "Cancelar a
- *   nota" (dentro do prazo configurado; a definir com o contador), as duas com fiscal.operar; o servidor confere de novo.
+ *   nota" (dentro do prazo configurado; a definir com o contador), "Descartar" (nota nunca autorizada, com motivo) e
+ *   "Emitir de novo" (a última nota cancelada ou descartada e a conta paga), todas com fiscal.operar; o servidor confere.
+ * - A forma "conta do funcionário" e o convênio chegam do servidor como "outra forma" para quem não pode vê-los.
  * - Colunas guardadas neste aparelho, por pessoa; no celular, cartões.
  * A rota traz as 500 notas mais recentes. Enquanto houver nota em andamento, a gaveta lê de novo a cada 3 s.
  */
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { NOME_DA_FORMA, reais, type FormaDePagamento } from "@erp/dominio/caixa";
-import { AVISO_DA_SIMULACAO, NOME_DA_SITUACAO_DA_NOTA, SELO_DA_SITUACAO_DA_NOTA, textoDaSituacaoDaNota, type DetalheDaNota, type NotaNaLista, type SituacaoDaNota } from "@erp/dominio/fiscal";
+import { AVISO_DA_SIMULACAO, FORMA_ESCONDIDA, NOME_DA_SITUACAO_DA_NOTA, SELO_DA_SITUACAO_DA_NOTA, textoDaSituacaoDaNota, type DetalheDaNota, type NotaNaLista, type SituacaoDaNota } from "@erp/dominio/fiscal";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, Campo } from "../Campo";
@@ -42,21 +44,21 @@ import {
 const LIMITE_DA_ROTA = 500;
 const POR_PAGINA = 50;
 const ID_DA_LISTA = "notas-fiscais";
-const VISOES = ["todas", "precisam", "andamento", "autorizadas", "canceladas"] as const;
+const VISOES = ["todas", "precisam", "andamento", "autorizadas", "encerradas"] as const;
 type VisaoDasNotas = (typeof VISOES)[number];
-const NOME_DA_VISAO: Record<VisaoDasNotas, string> = { todas: "Todas", precisam: "Precisam de você", andamento: "Em andamento", autorizadas: "Autorizadas", canceladas: "Canceladas" };
+const NOME_DA_VISAO: Record<VisaoDasNotas, string> = { todas: "Todas", precisam: "Precisam de você", andamento: "Em andamento", autorizadas: "Autorizadas", encerradas: "Encerradas" };
 const DA_VISAO: Record<Exclude<VisaoDasNotas, "todas">, readonly SituacaoDaNota[]> = {
   precisam: ["rejeitada", "cancelamento_recusado"],
   andamento: ["pendente", "enviando", "contingencia", "cancelamento_pedido"],
   autorizadas: ["autorizada"],
-  canceladas: ["cancelada"],
+  encerradas: ["cancelada", "descartada"],
 };
 const EM_ANDAMENTO: readonly SituacaoDaNota[] = DA_VISAO.andamento;
 const PADRAO: PreferenciasDaLista<VisaoDasNotas> = { visao: "todas", escondidas: ["criada"], ordem: null };
 const validar = validadorDePreferencias(VISOES, PADRAO);
 const naVisao = (n: NotaNaLista, v: VisaoDasNotas) => v === "todas" || DA_VISAO[v].includes(n.situacao);
 const numeroDaNota = (n: Pick<NotaNaLista, "serie" | "numero">) => (n.numero === null ? "Sem número" : `Nº ${n.numero}${n.serie === null ? "" : `, série ${n.serie}`}`);
-const nomeDaForma = (f: string) => NOME_DA_FORMA[f as FormaDePagamento] ?? f;
+const nomeDaForma = (f: string) => (f === FORMA_ESCONDIDA ? "Outra forma" : (NOME_DA_FORMA[f as FormaDePagamento] ?? f));
 
 function SeloDaNota({ situacao }: { situacao: SituacaoDaNota }) {
   return <SeloDeSituacao situacao={SELO_DA_SITUACAO_DA_NOTA[situacao]}>{NOME_DA_SITUACAO_DA_NOTA[situacao]}</SeloDeSituacao>;
@@ -223,7 +225,9 @@ export function NotasFiscais({ usuarioId }: { usuarioId: number }) {
       </EstadoDaLista>
       {aberta !== null && (
         <GavetaDaNota
+          key={aberta}
           id={aberta}
+          aoAbrirOutra={setAberta}
           aoFechar={() => setAberta(null)}
           aoMudar={(texto) => {
             setOk(texto);
@@ -244,11 +248,12 @@ function Fechar() {
   );
 }
 
-function GavetaDaNota({ id, aoFechar, aoMudar }: { id: number; aoFechar: () => void; aoMudar: (texto: string) => void }) {
+function GavetaDaNota({ id, aoFechar, aoMudar, aoAbrirOutra }: { id: number; aoFechar: () => void; aoMudar: (texto: string) => void; aoAbrirOutra: (id: number) => void }) {
   const [d, setD] = useState<DetalheDaNota | null>(null);
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
-  const [cancelando, setCancelando] = useState(false);
+  /** O formulário aberto na gaveta: o motivo do cancelamento ou do descarte. */
+  const [acao, setAcao] = useState<"cancelar" | "descartar" | null>(null);
   const [motivo, setMotivo] = useState("");
   const idDoForm = useId();
 
@@ -279,17 +284,27 @@ function GavetaDaNota({ id, aoFechar, aoMudar }: { id: number; aoFechar: () => v
     setD(x.dados);
     aoMudar(`Nota de ${x.dados.rotulo} reenviada: ela vai de novo ao emissor, com a mesma referência.`);
   }
-  async function cancelar(e: FormEvent) {
+  async function comMotivo(e: FormEvent) {
     e.preventDefault();
+    if (!acao) return;
     setErro("");
     setGravando(true);
-    const x = await chamar<DetalheDaNota>("/api/fiscal/nota/cancelar", "POST", { id, motivo });
+    const x = await chamar<DetalheDaNota>(acao === "cancelar" ? "/api/fiscal/nota/cancelar" : "/api/fiscal/nota/descartar", "POST", { id, motivo });
     setGravando(false);
     if (!x.ok || !x.dados) return setErro(x.mensagem);
     setD(x.dados);
-    setCancelando(false);
+    setAcao(null);
     setMotivo("");
-    aoMudar(`Cancelamento da nota de ${x.dados.rotulo} pedido ao emissor. Ficou no histórico.`);
+    aoMudar(acao === "cancelar" ? `Cancelamento da nota de ${x.dados.rotulo} pedido ao emissor. Ficou no histórico.` : `Nota de ${x.dados.rotulo} descartada. Ficou no histórico.`);
+  }
+  async function emitirDeNovo() {
+    setErro("");
+    setGravando(true);
+    const x = await chamar<DetalheDaNota>("/api/fiscal/nota/emitir-de-novo", "POST", { id });
+    setGravando(false);
+    if (!x.ok || !x.dados) return setErro(x.mensagem);
+    aoMudar(`Nota nova de ${x.dados.rotulo} pedida: ela vai ao emissor com a conta de agora.`);
+    aoAbrirOutra(x.dados.id);
   }
 
   const v = d?.venda;
@@ -297,7 +312,7 @@ function GavetaDaNota({ id, aoFechar, aoMudar }: { id: number; aoFechar: () => v
     <JanelaModal
       titulo="Nota fiscal"
       className="lp-gaveta nf-gaveta"
-      sujo={cancelando && motivo.trim().length > 0}
+      sujo={acao !== null && motivo.trim().length > 0}
       aoMexer={() => undefined}
       aoFechar={aoFechar}
       data-testid="janela-nota"
@@ -320,19 +335,29 @@ function GavetaDaNota({ id, aoFechar, aoMudar }: { id: number; aoFechar: () => v
             {erro && d && <Aviso tipo="perigo">{erro}</Aviso>}
           </div>
           <Fechar />
-          {d?.podeReenviar && (
+          {d?.podeDescartar && acao === null && (
+            <Botao type="button" variante="secundario" onClick={() => setAcao("descartar")} data-testid="descartar-nota">
+              Descartar
+            </Botao>
+          )}
+          {d?.podeReenviar && acao === null && (
             <Botao type="button" variante="primario" disabled={gravando} onClick={() => void reenviar()} data-testid="reenviar-nota">
               {gravando ? "Enviando..." : "Reenviar"}
             </Botao>
           )}
-          {d?.podeCancelar && !cancelando && (
-            <Botao type="button" variante="secundario" onClick={() => setCancelando(true)} data-testid="cancelar-nota">
+          {d?.podeEmitirDeNovo && (
+            <Botao type="button" variante="primario" disabled={gravando} onClick={() => void emitirDeNovo()} data-testid="emitir-de-novo">
+              {gravando ? "Pedindo..." : "Emitir de novo"}
+            </Botao>
+          )}
+          {d?.podeCancelar && acao === null && (
+            <Botao type="button" variante="secundario" onClick={() => setAcao("cancelar")} data-testid="cancelar-nota">
               Cancelar a nota
             </Botao>
           )}
-          {d?.podeCancelar && cancelando && (
-            <Botao type="submit" form={idDoForm} variante="perigo" disabled={gravando} data-testid="confirmar-cancelamento">
-              {gravando ? "Pedindo..." : "Confirmar o cancelamento"}
+          {acao !== null && (
+            <Botao type="submit" form={idDoForm} variante="perigo" disabled={gravando} data-testid={acao === "cancelar" ? "confirmar-cancelamento" : "confirmar-descarte"}>
+              {gravando ? "Gravando..." : acao === "cancelar" ? "Confirmar o cancelamento" : "Confirmar o descarte"}
             </Botao>
           )}
         </>
@@ -359,27 +384,42 @@ function GavetaDaNota({ id, aoFechar, aoMudar }: { id: number; aoFechar: () => v
             </Aviso>
           )}
           {d.situacao === "rejeitada" && d.podeReenviar && <p className="lp-suave">Corrija o que o motivo pede (ex.: o NCM no cadastro do produto) e toque em Reenviar.</p>}
-          {cancelando && (
-            <section className="cad-gaveta__bloco" aria-labelledby={`${idDoForm}-cancelar`}>
-              <h3 id={`${idDoForm}-cancelar`} className="nf-subtitulo">
-                Cancelar a nota
+          {d.avisoDaConta && (
+            <Aviso tipo="atencao">
+              <span data-testid="aviso-da-conta">{d.avisoDaConta}</span>
+            </Aviso>
+          )}
+          {d.aInutilizar && (
+            <Aviso tipo="atencao">
+              <span data-testid="a-inutilizar">O número {d.numero} ficou sem nota: fica a inutilizar (a definir com o contador).</span>
+            </Aviso>
+          )}
+          {d.podeEmitirDeNovo && <p className="lp-suave">A conta continua paga: Emitir de novo pede a nota com a conta de agora.</p>}
+          {acao !== null && (
+            <section className="cad-gaveta__bloco" aria-labelledby={`${idDoForm}-acao`}>
+              <h3 id={`${idDoForm}-acao`} className="nf-subtitulo">
+                {acao === "cancelar" ? "Cancelar a nota" : "Descartar a nota"}
               </h3>
               <AjudaRecolhida>
-                <form id={idDoForm} className="hor-form" onSubmit={(e) => void cancelar(e)}>
+                <form id={idDoForm} className="hor-form" onSubmit={(e) => void comMotivo(e)}>
                   <Campo
-                    rotulo="Motivo do cancelamento"
-                    explicacao="Por que a nota vai ser cancelada. Vai para o emissor e fica no histórico."
-                    exemplo="O cliente desistiu do pedido."
+                    rotulo={acao === "cancelar" ? "Motivo do cancelamento" : "Motivo do descarte"}
+                    explicacao={
+                      acao === "cancelar"
+                        ? "Por que a nota vai ser cancelada. Vai para o emissor e fica no histórico."
+                        : "Por que esta nota não vai mais (ela nunca foi autorizada). Fica no histórico com o seu nome."
+                    }
+                    exemplo={acao === "cancelar" ? "O cliente desistiu do pedido." : "A conta foi estornada e paga de novo."}
                     value={motivo}
                     onChange={(e) => setMotivo(e.target.value)}
                     maxLength={255}
                     required
-                    data-testid="motivo-cancelamento"
+                    data-testid={acao === "cancelar" ? "motivo-cancelamento" : "motivo-descarte"}
                   />
                 </form>
               </AjudaRecolhida>
-              <Botao type="button" variante="secundario" onClick={() => (setCancelando(false), setMotivo(""))}>
-                Não cancelar
+              <Botao type="button" variante="secundario" onClick={() => (setAcao(null), setMotivo(""))}>
+                Voltar
               </Botao>
             </section>
           )}

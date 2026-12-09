@@ -58,7 +58,7 @@ try {
     const caixa = await ator(login);
     const t = (await criarTerminal(db, socio, { nome: `Caixa notas ${s}` })).id;
     await abrirCaixa(db, caixa, { terminalId: t, fundo: { "5000": 1 }, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: ch() });
-    const pago = async (nome: string, comFiscal: boolean) => {
+    const pago = async (nome: string, comFiscal: boolean, funcionario?: { login: string }) => {
       const p = await salvarProduto(db, socio, { nome, categoriaId: cat, precoCentavos: 2350, tipoProducaoId: tipo, tempoPreparoMin: 5 });
       // Códigos FICTÍCIOS, só no formato (nada de valor fiscal real).
       if (comFiscal) await salvarFiscalDoProduto(db, socio, { produtoId: p.id, ncm: "12345678", cfop: "1234", cst: "12", origem: "9" });
@@ -66,11 +66,18 @@ try {
       const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: p.id, quantidade: 1 });
       await enviarRodada(db, atendente, { pedidoId, rodadaId });
       const total = (await calcularConta(db, pedidoId)).totalCentavos;
-      await receberPagamento(db, caixa, { pedidoId, forma: "dinheiro", valorCentavos: total, recebidoCentavos: total, chave: ch() });
+      if (funcionario)
+        await receberPagamento(db, caixa, { pedidoId, forma: "conta_funcionario", valorCentavos: total, funcionario: { login: funcionario.login, senha: SENHA_DE_TESTE }, chave: ch() });
+      else await receberPagamento(db, caixa, { pedidoId, forma: "dinheiro", valorCentavos: total, recebidoCentavos: total, chave: ch() });
       return { pedidoId, produtoId: p.id, nome };
     };
     const semFiscal = await pago(`Suco sem NCM ${s}`, false);
     const comFiscal = await pago(`Bolo com NCM ${s}`, true);
+    const descartavel = await pago(`Torta sem NCM ${s}`, false);
+    // Uma compra na conta de um funcionário (fictício): o nome do pedido é o dele.
+    const loginFunc = `nf.tela.func.${s}`;
+    await criarUsuario(db, socio, { nome: `Func notas ${s}`, login: loginFunc, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    const doFuncionario = await pago(`Func notas ${s}`, true, { login: loginFunc });
     await rodarFiscal(db, emissor, RAPIDO);
     const nota = async (pedidoId: number) => (await sql<{ id: number }>`SELECT id FROM fiscal_documento WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;
     console.log(
@@ -78,6 +85,8 @@ try {
         caixa: login,
         rejeitada: { ...semFiscal, notaId: await nota(semFiscal.pedidoId), rotulo: `Balcão: Cliente ${semFiscal.nome}` },
         autorizada: { ...comFiscal, notaId: await nota(comFiscal.pedidoId), rotulo: `Balcão: Cliente ${comFiscal.nome}` },
+        descartavel: { ...descartavel, notaId: await nota(descartavel.pedidoId), rotulo: `Balcão: Cliente ${descartavel.nome}` },
+        doFuncionario: { ...doFuncionario, notaId: await nota(doFuncionario.pedidoId), rotulo: `Pedido ${doFuncionario.pedidoId}` },
       }),
     );
   } else if (modo === "rodar") {

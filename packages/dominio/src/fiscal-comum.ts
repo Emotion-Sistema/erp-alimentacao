@@ -9,8 +9,10 @@
  * A situação do documento fiscal, separada do pedido, do pagamento e da entrega:
  * pendente → enviando → autorizada / rejeitada / em contingência; autorizada → cancelamento pedido → cancelada /
  * cancelamento recusado. Rejeitada → (corrigir) → pendente de novo, com a MESMA referência (nunca outra nota).
+ * Pendente ou rejeitada → descartada (nunca autorizada e não vale mais: a conta mudou ou alguém a descartou, com motivo);
+ * a próxima nota do pedido nasce do Pago de agora.
  */
-export const SITUACOES_DA_NOTA = ["pendente", "enviando", "autorizada", "rejeitada", "contingencia", "cancelamento_pedido", "cancelada", "cancelamento_recusado"] as const;
+export const SITUACOES_DA_NOTA = ["pendente", "enviando", "autorizada", "rejeitada", "contingencia", "cancelamento_pedido", "cancelada", "cancelamento_recusado", "descartada"] as const;
 export type SituacaoDaNota = (typeof SITUACOES_DA_NOTA)[number];
 
 export const NOME_DA_SITUACAO_DA_NOTA: Readonly<Record<SituacaoDaNota, string>> = {
@@ -22,6 +24,7 @@ export const NOME_DA_SITUACAO_DA_NOTA: Readonly<Record<SituacaoDaNota, string>> 
   cancelamento_pedido: "Cancelamento pedido",
   cancelada: "Cancelada",
   cancelamento_recusado: "Cancelamento recusado",
+  descartada: "Descartada",
 };
 
 /** Cor da situação, sempre com a palavra (visual Balcão): rejeitada e recusada pedem ação; autorizada é ok. */
@@ -34,6 +37,7 @@ export const SELO_DA_SITUACAO_DA_NOTA: Readonly<Record<SituacaoDaNota, "ok" | "a
   cancelamento_pedido: "info",
   cancelada: "inativo",
   cancelamento_recusado: "atencao",
+  descartada: "inativo",
 };
 
 /** Uma frase para quem não é do fiscal (a tela do caixa e a gaveta). */
@@ -55,11 +59,13 @@ export function textoDaSituacaoDaNota(s: SituacaoDaNota): string {
       return "Nota cancelada.";
     case "cancelamento_recusado":
       return "O emissor recusou o cancelamento: a nota continua valendo.";
+    case "descartada":
+      return "Nota descartada sem ter sido autorizada (a conta mudou ou alguém a descartou). A nota certa sai do Pago de agora.";
   }
 }
 
 /** Situações em que a nota está "viva" (não cancelada): um pedido nunca tem duas. */
-export const notaViva = (s: SituacaoDaNota) => s !== "cancelada";
+export const notaViva = (s: SituacaoDaNota) => s !== "cancelada" && s !== "descartada";
 
 export const REGIMES = ["a_definir", "simples_nacional", "lucro_presumido", "lucro_real"] as const;
 export type Regime = (typeof REGIMES)[number];
@@ -103,9 +109,49 @@ export function textoDoQueFalta(produto: string, falta: readonly CampoFiscal[]):
   return `Falta ${lista} de ${produto}.`;
 }
 
-/** Referência da nota no emissor (chave de idempotência): a mesma em toda tentativa do documento. */
-export function referenciaDaNota(unidadeId: number, pedidoId: number, sequencia: number): string {
-  return `ERPU${unidadeId}P${pedidoId}N${sequencia}`;
+/**
+ * Referência da nota no emissor (chave de idempotência): a mesma em toda tentativa do documento. Leva o código desta
+ * instalação (fiscal_instalacao), para não repetir referência depois de reverter a migração ou restaurar um backup.
+ */
+export function referenciaDaNota(instalacao: string, unidadeId: number, pedidoId: number, sequencia: number): string {
+  return `ERP${instalacao}U${unidadeId}P${pedidoId}N${sequencia}`;
+}
+
+/**
+ * Tira de um texto vindo do emissor (erro, motivo, detalhe) o que pode ser segredo: a parte de pesquisa de um endereço
+ * (?token=...), cabeçalhos de autorização, "Bearer ...", "senha=", "token:", "csc=" e sequências longas opacas.
+ */
+export function semSegredos(texto: string): string {
+  return texto
+    .replace(/(https?:\/\/[^\s?#"'<>]+)\?[^\s"'<>]*/gi, "$1?[removido]")
+    .replace(/\b(proxy-authorization|authorization|set-cookie|cookie|x-api-key|api-key|apikey)\s*[:=]\s*[^\n,;]*/gi, "$1: [removido]")
+    .replace(/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{6,}/gi, "$1 [removido]")
+    .replace(/\b(access_token|refresh_token|client_secret|api_key|token|senha|password|passwd|secret|segredo|csc|certificado|pfx)\b(\s*["']?\s*[:=]\s*["']?)[^\s&"',;}]+/gi, "$1$2[removido]")
+    .replace(/[A-Za-z0-9+/_-]{40,}={0,2}/g, "[removido]");
+}
+
+/** Forma e desconto que a pessoa não pode ver (conta do funcionário ou convênio) aparecem assim. */
+export const FORMA_ESCONDIDA = "outra";
+export const DESCONTO_ESCONDIDO = "outro";
+
+/**
+ * A venda como a pessoa pode ver (B3 da revisão; o mesmo cuidado de caixa-fechamento.ts): sem funcionarios.consumo, a
+ * conta do funcionário e o desconto de funcionário viram "outra forma" e "outro desconto"; sem financeiro.ver nem
+ * convenios.gerenciar, a fatura da empresa e o desconto de convênio também. Os valores ficam (são os da nota).
+ */
+export function vendaParaQuemVe(v: VendaDaNota, pode: { funcionario: boolean; convenio: boolean }): VendaDaNota {
+  const formaEscondida = (f: string) => (!pode.funcionario && f === "conta_funcionario") || (!pode.convenio && f === "fatura_empresa");
+  const descontoEscondido = (t: string | null) => (!pode.funcionario && t === "funcionario") || (!pode.convenio && t === "convenio");
+  const pagamentos = new Map<string, number>();
+  for (const p of v.pagamentos) {
+    const f = formaEscondida(p.forma) ? FORMA_ESCONDIDA : p.forma;
+    pagamentos.set(f, (pagamentos.get(f) ?? 0) + p.valorCentavos);
+  }
+  return {
+    ...v,
+    descontoTipo: descontoEscondido(v.descontoTipo) ? DESCONTO_ESCONDIDO : v.descontoTipo,
+    pagamentos: [...pagamentos].map(([forma, valorCentavos]) => ({ forma, valorCentavos })),
+  };
 }
 
 /** Linha da lista "Notas fiscais". */
@@ -120,8 +166,10 @@ export type NotaNaLista = {
   totalCentavos: number;
   criadaEm: string;
   atualizadaEm: string;
-  /** Motivo da rejeição ou da recusa (só nessas situações). */
+  /** Motivo da rejeição, da recusa ou do descarte (só nessas situações). */
   motivo: string | null;
+  /** Numeração do sistema e a nota nunca foi autorizada (descartada): o número fica a inutilizar (a definir com o contador). */
+  aInutilizar: boolean;
 };
 
 export type ItemDaNota = { produtoId: number; produto: string; quantidade: number; unitarioCentavos: number; totalCentavos: number };
@@ -156,6 +204,12 @@ export type DetalheDaNota = NotaNaLista & {
   prazoDefinido: boolean;
   podeReenviar: boolean;
   podeCancelar: boolean;
+  /** Descartar (pendente ou rejeitada, nunca autorizada), com motivo: fiscal.operar. */
+  podeDescartar: boolean;
+  /** Emitir de novo: esta é a última nota do pedido, cancelada ou descartada, e a conta continua paga. fiscal.operar. */
+  podeEmitirDeNovo: boolean;
+  /** A conta mudou depois desta nota (estorno ou novo Pago): o aviso para quem vê. */
+  avisoDaConta: string | null;
   /** O emissor de agora é o de simulação (nota sem valor fiscal). */
   simulacao: boolean;
 };

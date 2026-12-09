@@ -13,6 +13,20 @@
 -- 4. Cada conversa com o provedor (emitir, consultar, cancelar): o pedido e a resposta, em duas tabelas só de inserção.
 -- 5. O gatilho: o Pago (conta quitada) pede a nota pela outbox, na mesma transação, uma vez por Pago.
 -- 6. O "lado do provedor" do simulador (tabelas fiscal_simulador_*): de mentira, só para testes e homologação.
+-- 7. O código desta instalação, que entra na referência de cada nota (não repete referência depois de reverter).
+
+-- 7. Código desta instalação (banco): parte da referência de toda nota (ERP<código>U<loja>P<pedido>N<sequência>). Sorteado
+--    na migração; uma reversão seguida de nova subida sorteia outro, então as referências novas não batem com as que o
+--    emissor já conhece. Depois de RESTAURAR um backup, troque o código (uma linha nova; vale a última) antes de religar a
+--    emissão: os pedidos refeitos depois da restauração repetiriam referências que o emissor já tem (ensaio-restauracao).
+CREATE TABLE fiscal_instalacao (
+  id     integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  codigo text NOT NULL UNIQUE CHECK (codigo ~ '^[A-Z0-9]{4,12}$'),
+  em     timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+INSERT INTO fiscal_instalacao (codigo) VALUES (upper(substr(md5(random()::text || clock_timestamp()::text || pg_backend_pid()::text), 1, 6)));
+CREATE TRIGGER fiscal_instalacao_imutavel BEFORE UPDATE OR DELETE ON fiscal_instalacao FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER fiscal_instalacao_sem_truncate BEFORE TRUNCATE ON fiscal_instalacao FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- 1. Configuração fiscal da loja. Sem linha: emissão desligada, regime e prazo "a definir com o contador".
 CREATE TABLE fiscal_config (
@@ -89,8 +103,10 @@ CREATE TRIGGER fiscal_documento_sem_truncate BEFORE TRUNCATE ON fiscal_documento
 CREATE TABLE fiscal_documento_evento (
   id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   documento_id   integer NOT NULL REFERENCES fiscal_documento (id),
+  -- descartada: nota que nunca foi autorizada (pendente ou rejeitada) e não vale mais, porque a conta mudou (estorno, novo
+  -- Pago) ou porque quem cuida do fiscal a descartou, com motivo. Libera a próxima nota do pedido.
   situacao       text NOT NULL CHECK (situacao IN ('pendente', 'enviando', 'autorizada', 'rejeitada', 'contingencia',
-                                                    'cancelamento_pedido', 'cancelada', 'cancelamento_recusado')),
+                                                    'cancelamento_pedido', 'cancelada', 'cancelamento_recusado', 'descartada')),
   origem         text NOT NULL CHECK (origem IN ('sistema', 'pessoa', 'provedor', 'local')),
   por            integer REFERENCES usuario (id),
   -- Rejeição ou recusa: o código e o motivo como o provedor deu (ou a conferência local: "Falta o NCM de X").
@@ -102,11 +118,14 @@ CREATE TABLE fiscal_documento_evento (
   chave          text CHECK (chave ~ '^[A-Za-z0-9-]{1,100}$'),
   protocolo      text CHECK (protocolo ~ '^[A-Za-z0-9-]{1,100}$'),
   xml            text CHECK (length(xml) <= 1000000),
+  -- A hora da autorização que o emissor informou (o prazo de cancelamento conta dela; sem ela, do "em").
+  autorizada_em  timestamptz,
   em             timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT fiscal_evento_autor CHECK ((origem = 'pessoa') = (por IS NOT NULL)),
   CONSTRAINT fiscal_evento_autorizada CHECK (situacao <> 'autorizada' OR (numero IS NOT NULL AND serie IS NOT NULL AND chave IS NOT NULL AND protocolo IS NOT NULL)),
   CONSTRAINT fiscal_evento_rejeitada CHECK (situacao NOT IN ('rejeitada', 'cancelamento_recusado') OR (codigo IS NOT NULL AND motivo IS NOT NULL)),
-  CONSTRAINT fiscal_evento_cancelamento_pedido CHECK (situacao <> 'cancelamento_pedido' OR (por IS NOT NULL AND motivo IS NOT NULL))
+  CONSTRAINT fiscal_evento_cancelamento_pedido CHECK (situacao <> 'cancelamento_pedido' OR (por IS NOT NULL AND motivo IS NOT NULL)),
+  CONSTRAINT fiscal_evento_descartada CHECK (situacao <> 'descartada' OR motivo IS NOT NULL)
 );
 CREATE INDEX fiscal_documento_evento_documento ON fiscal_documento_evento (documento_id, id DESC);
 -- Resposta duplicada do provedor: um documento é autorizado uma vez só, e cancelado uma vez só.
@@ -129,6 +148,7 @@ BEGIN
     OR (NEW.situacao = 'contingencia' AND antes = 'enviando')
     OR (NEW.situacao = 'cancelamento_pedido' AND antes IN ('autorizada', 'cancelamento_recusado'))
     OR (NEW.situacao IN ('cancelada', 'cancelamento_recusado') AND antes = 'cancelamento_pedido')
+    OR (NEW.situacao = 'descartada' AND antes IN ('pendente', 'rejeitada'))
   ) THEN
     RAISE EXCEPTION 'Mudança de situação da nota que não existe: % para %.', coalesce(antes, 'nada'), NEW.situacao USING ERRCODE = 'check_violation';
   END IF;
@@ -166,7 +186,7 @@ BEGIN
 END $$;
 CREATE TRIGGER fiscal_documento_evento_espelho AFTER INSERT ON fiscal_documento_evento FOR EACH ROW EXECUTE FUNCTION fiscal_documento_evento_espelho();
 
--- A nota nasce pendente; a 2ª do mesmo pedido só depois de a anterior ser cancelada (nunca duas vivas).
+-- A nota nasce pendente; a 2ª do mesmo pedido só depois de a anterior ser cancelada ou descartada (nunca duas vivas).
 CREATE OR REPLACE FUNCTION fiscal_documento_regra() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pedido p WHERE p.id = NEW.pedido_id AND p.unidade_id = NEW.unidade_id) THEN
@@ -177,7 +197,7 @@ BEGIN
   END IF;
   IF NEW.sequencia > 1 AND coalesce((
     SELECT e.situacao FROM fiscal_documento d JOIN fiscal_documento_evento e ON e.documento_id = d.id
-    WHERE d.pedido_id = NEW.pedido_id AND d.sequencia = NEW.sequencia - 1 ORDER BY e.id DESC LIMIT 1), '') <> 'cancelada' THEN
+    WHERE d.pedido_id = NEW.pedido_id AND d.sequencia = NEW.sequencia - 1 ORDER BY e.id DESC LIMIT 1), '') NOT IN ('cancelada', 'descartada') THEN
     RAISE EXCEPTION 'Este pedido já tem uma nota que não foi cancelada.' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
@@ -263,7 +283,8 @@ CREATE TABLE fiscal_simulador_cancelamento (
 CREATE TABLE fiscal_simulador_cenario (
   id         integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   referencia text CHECK (referencia ~ '^[A-Za-z0-9]{6,40}$'),
-  cenario    text NOT NULL CHECK (cenario IN ('rejeitar', 'sem_resposta', 'sem_resposta_nao_recebida', 'demora', 'duplicada', 'contingencia', 'recusar_cancelamento')),
+  cenario    text NOT NULL CHECK (cenario IN ('rejeitar', 'sem_resposta', 'sem_resposta_nao_recebida', 'demora', 'duplicada', 'contingencia', 'recusar_cancelamento',
+                                                'numero_diferente')),
   -- Demora: milissegundos; contingência: segundos até autorizar.
   parametro  integer NOT NULL DEFAULT 0 CHECK (parametro BETWEEN 0 AND 600000),
   usado_em   timestamptz,
@@ -279,4 +300,5 @@ CREATE TABLE fiscal_simulador_chamada (
 );
 CREATE INDEX fiscal_simulador_chamada_referencia ON fiscal_simulador_chamada (referencia);
 
--- O worker procura os pedidos de nota pela outbox (tipo e data, índice da 0032).
+-- O worker procura os pedidos de nota pela outbox só nos últimos 30 dias (como a entrega à produção, que olha uma
+-- janela): o índice outbox_evento_tipo_criado (tipo, criado_em) da 0032 serve à busca, sem ler a outbox inteira.

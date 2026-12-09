@@ -15,7 +15,7 @@ import { randomBytes } from "node:crypto";
 import { sql, type Banco } from "@erp/banco";
 import { ambientePermiteEmissorSimulado, emissorPedido, type AmbienteFiscal, type EmissorFiscal, type NotaParaEmitir, type RespostaDoCancelamento, type RespostaDoEmissor } from "./fiscal-emissor";
 
-export const CENARIOS_DO_SIMULADOR_FISCAL = ["rejeitar", "sem_resposta", "sem_resposta_nao_recebida", "demora", "duplicada", "contingencia", "recusar_cancelamento"] as const;
+export const CENARIOS_DO_SIMULADOR_FISCAL = ["rejeitar", "sem_resposta", "sem_resposta_nao_recebida", "demora", "duplicada", "contingencia", "recusar_cancelamento", "numero_diferente"] as const;
 export type CenarioDoSimuladorFiscal = (typeof CENARIOS_DO_SIMULADOR_FISCAL)[number];
 
 /** O provedor simulado "caiu" no meio: a chamada termina sem resposta (o sistema consulta antes de reenviar). */
@@ -38,6 +38,7 @@ export const SERIE_DO_SIMULADOR = 900;
 
 type NotaDoSimulador = {
   resultado: "autorizada" | "rejeitada";
+  em: Date;
   em_contingencia: boolean;
   serie: number | null;
   numero: number | null;
@@ -82,7 +83,7 @@ export class EmissorFiscalSimulado implements EmissorFiscal {
     return (
       (
         await sql<NotaDoSimulador>`
-          SELECT resultado, coalesce(contingencia_ate > clock_timestamp(), false) AS em_contingencia, serie, numero, chave, protocolo, codigo, motivo
+          SELECT resultado, coalesce(contingencia_ate > clock_timestamp(), false) AS em_contingencia, coalesce(contingencia_ate, em) AS em, serie, numero, chave, protocolo, codigo, motivo
           FROM fiscal_simulador_nota WHERE referencia = ${referencia} ORDER BY (resultado = 'autorizada') DESC, id DESC LIMIT 1`.execute(this.db)
       ).rows[0] ?? null
     );
@@ -99,18 +100,19 @@ export class EmissorFiscalSimulado implements EmissorFiscal {
       chave: n.chave!,
       protocolo: n.protocolo!,
       xml: `<simulacao>NOTA SIMULADA - SEM VALOR FISCAL - ${n.chave}</simulacao>`,
+      autorizadaEm: new Date(n.em),
     };
   }
 
   /** Autoriza a referência (uma vez só; a segunda devolve a mesma). Numera como a nota pediu ou com a série dele. */
-  private async autorizar(nota: NotaParaEmitir, contingenciaSegundos: number | null): Promise<{ nota: NotaDoSimulador; repetida: boolean }> {
+  private async autorizar(nota: NotaParaEmitir, contingenciaSegundos: number | null, outroNumero = false): Promise<{ nota: NotaDoSimulador; repetida: boolean }> {
     return this.db.transaction().execute(async (trx) => {
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`fiscal_simulador:${nota.referencia}`}))`.execute(trx);
       const ja = (await sql<{ id: number }>`SELECT id FROM fiscal_simulador_nota WHERE referencia = ${nota.referencia} AND resultado = 'autorizada'`.execute(trx)).rows[0];
       if (!ja) {
         const serie = nota.numeracao?.serie ?? SERIE_DO_SIMULADOR;
         const numero =
-          nota.numeracao?.numero ??
+          (nota.numeracao && outroNumero ? nota.numeracao.numero + 1000 : nota.numeracao?.numero) ??
           (await sql<{ n: number }>`SELECT coalesce(max(numero), 0) + 1 AS n FROM fiscal_simulador_nota WHERE serie = ${serie} AND resultado = 'autorizada'`.execute(trx)).rows[0]!.n;
         await sql`INSERT INTO fiscal_simulador_nota (referencia, resultado, contingencia_ate, serie, numero, chave, protocolo, total_centavos)
           VALUES (${nota.referencia}, 'autorizada', ${contingenciaSegundos === null ? null : sql`clock_timestamp() + make_interval(secs => ${contingenciaSegundos})`},
@@ -124,7 +126,7 @@ export class EmissorFiscalSimulado implements EmissorFiscal {
     return (
       (
         await sql<NotaDoSimulador>`
-          SELECT resultado, coalesce(contingencia_ate > clock_timestamp(), false) AS em_contingencia, serie, numero, chave, protocolo, codigo, motivo
+          SELECT resultado, coalesce(contingencia_ate > clock_timestamp(), false) AS em_contingencia, coalesce(contingencia_ate, em) AS em, serie, numero, chave, protocolo, codigo, motivo
           FROM fiscal_simulador_nota WHERE referencia = ${referencia} AND resultado = 'autorizada'`.execute(trx)
       ).rows[0] ?? null
     );
@@ -135,7 +137,7 @@ export class EmissorFiscalSimulado implements EmissorFiscal {
     // Já autorizada (ou em contingência): o provedor devolve a mesma nota, nunca outra.
     const antes = await this.ultima(nota.referencia);
     if (antes?.resultado === "autorizada") return this.resposta(antes, true);
-    const c = await this.cenario(nota.referencia, ["rejeitar", "sem_resposta", "sem_resposta_nao_recebida", "demora", "duplicada", "contingencia"]);
+    const c = await this.cenario(nota.referencia, ["rejeitar", "sem_resposta", "sem_resposta_nao_recebida", "demora", "duplicada", "contingencia", "numero_diferente"]);
     switch (c?.cenario) {
       case "rejeitar": {
         const codigo = "SIMULADO-REJEICAO";
@@ -165,6 +167,11 @@ export class EmissorFiscalSimulado implements EmissorFiscal {
       case "contingencia": {
         const r = await this.autorizar(nota, c.parametro);
         return this.resposta(r.nota, false);
+      }
+      case "numero_diferente": {
+        // Um emissor com defeito: autoriza com outro número, não o que o sistema deu.
+        const r = await this.autorizar(nota, null, true);
+        return this.resposta(r.nota, r.repetida);
       }
       default: {
         const r = await this.autorizar(nota, null);
