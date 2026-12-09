@@ -52,10 +52,13 @@ limpar_ensaio() {
 }
 
 # Um "servidor": rede própria, onde o destino S3 de teste também aparece (como a internet apareceria).
+DESTINO_FORA=0
 novo_servidor() {
   docker network create "$1" >/dev/null
   REDES+=("$1")
-  if docker inspect "$S3" >/dev/null 2>&1; then
+  if [ "$DESTINO_FORA" = 1 ]; then
+    return 0
+  elif docker inspect "$S3" >/dev/null 2>&1; then
     docker network connect --alias s3-teste "$1" "$S3"
   else
     docker run -d --name "$S3" --network "$1" --network-alias s3-teste -v "$TEMP/s3:/certificado:ro" e22-s3-teste:1 >/dev/null
@@ -138,6 +141,19 @@ FIM
   ok "imagens prontas em $(duracao $(($(agora_s) - t0))): $(docker run --rm --entrypoint pgbackrest erp-banco:16 version), $(docker run --rm --entrypoint postgres erp-banco:16 --version)"
 
   docker rm -f "$S3" >/dev/null 2>&1 || true
+}
+
+# Destino "fora do ar": some da rede de todos os servidores (o conteúdo fica; o destino de teste guarda em memória,
+# então parar o contêiner apagaria tudo, o que um destino de verdade não faz).
+destino_fora() {
+  local r
+  for r in "${REDES[@]}"; do docker network disconnect "$r" "$S3" >/dev/null 2>&1 || true; done
+  DESTINO_FORA=1
+}
+destino_volta() {
+  local r
+  for r in "${REDES[@]}"; do docker network connect --alias s3-teste "$r" "$S3" >/dev/null 2>&1 || true; done
+  DESTINO_FORA=0
 }
 
 # Depois do primeiro novo_servidor (o destino precisa de uma rede para responder).

@@ -25,7 +25,13 @@ flock -n 8 || { log "outro backup em andamento; saindo"; exit 0; }
 
 inicio=$(agora_s)
 if [ "$tipo" = verificar ]; then
-  pgbr verify || { log "FALHOU: o destino tem arquivo ilegível ou faltando (mensagem acima)"; exit 1; }
+  # O pgBackRest 2.60 sai com código 0 mesmo achando arquivo estragado (medido no ensaio): o resultado está no texto.
+  resultado="$(pgbr verify 2>&1)" || { echo "$resultado"; log "FALHOU: não consegui verificar o destino (mensagem acima)"; exit 1; }
+  echo "$resultado"
+  if grep -qE 'status: error|invalid|missing' <<<"$resultado"; then
+    log "FALHOU: o destino tem arquivo estragado ou faltando (acima). Faça um backup completo novo (erp backup agora completo) e avise o suporte."
+    exit 1
+  fi
   log "verificação ok em $(duracao $(($(agora_s) - inicio)))"
   exit 0
 fi

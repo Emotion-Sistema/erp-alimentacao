@@ -11,6 +11,8 @@ set -uo pipefail
 . "$(dirname "$0")/comum.sh"
 log() { echo "[erp-vigia] $*"; }
 mkdir -p "$ERP_RAIZ/estado"
+# ERP_VIGIA_AGORA (só ensaio): simula o relógio lá na frente ("backup atrasado" sem esperar 26 h). Os limites não mudam.
+if [ -n "${ERP_VIGIA_AGORA:-}" ]; then AGORA="$(date -d "$ERP_VIGIA_AGORA" +%s)"; else AGORA="$(agora_s)"; fi
 TEMP="$(mktemp -d)"
 trap 'rm -rf "$TEMP"' EXIT
 
@@ -32,7 +34,7 @@ if backup_ligado; then
   linha="$(compose exec -T banco sh -c 'cd "$PGDATA/pg_wal/archive_status" 2>/dev/null && n=$(find . -name "*.ready" | wc -l) && v=$(find . -name "*.ready" -printf "%T@\n" | sort -n | head -1) && echo "$n ${v:-}"' 2>/dev/null)"
   if [ -n "$linha" ]; then
     read -r n mais_antigo <<<"$linha"
-    if [ -n "${mais_antigo:-}" ]; then idade=$(($(agora_s) - ${mais_antigo%.*})); else idade=null; fi
+    if [ -n "${mais_antigo:-}" ]; then idade=$((AGORA - ${mais_antigo%.*})); else idade=null; fi
     wal="$(jq -nc --argjson n "$n" --argjson i "$idade" '{prontosParaEnviar: $n, maisAntigoSegundos: $i}')"
   fi
 fi
@@ -52,7 +54,7 @@ else
   worker='{"conteiner":"desconhecido"}'
 fi
 
-jq -nc --arg em "$(date -Iseconds)" --argjson backup "$backup" --argjson wal "$wal" --argjson discos "$discos" --argjson worker "$worker" \
+jq -nc --arg em "$(date -Iseconds -d "@$AGORA")" --argjson backup "$backup" --argjson wal "$wal" --argjson discos "$discos" --argjson worker "$worker" \
   '{coletadoEm: $em, backup: $backup, discos: $discos, worker: $worker} + (if $wal == null then {} else {wal: $wal} end)' >"$TEMP/fatos.json"
 
 compose run --rm --no-deps -T ferramentas node_modules/.bin/tsx infra/backup/vigia.ts <"$TEMP/fatos.json" >"$TEMP/saida" 2>"$TEMP/saida-erro"

@@ -94,10 +94,14 @@ info="$(pgbr_avulso info --output=json 2>"${TMPDIR:-/tmp}/erp-restaurar-erro.$$"
   falha "não consegui ler o destino do backup. Causas comuns: destino fora do ar, credenciais do destino erradas, ou a chave de criptografia (PGBACKREST_REPO1_CIPHER_PASS) não é a deste backup."
 }
 rm -f "${TMPDIR:-/tmp}/erp-restaurar-erro.$$"
-codigo="$(jq -r '.[0].status.code // 99' <<<"$info")"
+# Com a chave errada, a resposta pode vir com texto embaralhado (ilegível): é o mesmo caso, com a mesma mensagem.
+if ! codigo="$(jq -r '.[0].status.code // 99' <<<"$info" 2>/dev/null)"; then
+  echo "    resposta ilegível do destino: $(LC_ALL=C tr -cd '[:print:]' <<<"$info" | grep -oE '\[[A-Za-z]+Error\][^"]{0,80}' | head -1)"
+  falha "não consegui ler o destino do backup (resposta ilegível). Causas comuns: chave de criptografia (PGBACKREST_REPO1_CIPHER_PASS) que não é a deste backup, ou destino de outro sistema."
+fi
 if [ "$codigo" != 0 ]; then
   echo "    $(jq -r '[.[0].status.message, (.[0].repo[]?.status.message // empty)] | join(" | ")' <<<"$info")"
-  falha "o destino respondeu com problema (código $codigo). Com a chave de criptografia errada, o pgBackRest não consegue abrir nada; com destino vazio, não há o que restaurar."
+  falha "não consegui ler o destino do backup (código $codigo, motivo acima). Causas comuns: destino fora do ar, credenciais do destino erradas, chave de criptografia (PGBACKREST_REPO1_CIPHER_PASS) que não é a deste backup, ou destino vazio."
 fi
 jq -r '.[0].backup[] | "    backup \(.label) (\(.type)): terminou em \(.timestamp.stop | strflocaltime("%d/%m/%Y %H:%M:%S"))"' <<<"$info"
 ARQ_ID="$(jq -r '.[0].archive[-1].id' <<<"$info")"
