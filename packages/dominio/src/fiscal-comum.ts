@@ -221,6 +221,8 @@ export type DetalheDaNota = NotaNaLista & {
   podeCancelar: boolean;
   /** Descartar (pendente ou rejeitada, nunca autorizada), com motivo: fiscal.operar. */
   podeDescartar: boolean;
+  /** Descartar depois de conferir no portal do emissor (nota presa sem resposta definitiva): fiscal.configurar. */
+  podeDescartarConferido: boolean;
   /** Emitir de novo: esta é a última nota do pedido, cancelada ou descartada, e a conta continua paga. fiscal.operar. */
   podeEmitirDeNovo: boolean;
   /** A conta mudou depois desta nota (estorno ou novo Pago): o aviso para quem vê. */

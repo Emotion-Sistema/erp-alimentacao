@@ -199,6 +199,8 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/fiscal/nota/reenviar", acao: "fiscal.operar", chamar: (c) => r.reenviarNotaFiscal(req("/api/fiscal/nota/reenviar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/fiscal/nota/cancelar", acao: "fiscal.operar", chamar: (c) => r.cancelarNotaFiscal(req("/api/fiscal/nota/cancelar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/fiscal/nota/descartar", acao: "fiscal.operar", chamar: (c) => r.descartarNotaFiscal(req("/api/fiscal/nota/descartar", "POST", c, {})) },
+  // Descartar depois de conferir no portal do emissor (terceira revisão): só sócios e administrador (fiscal.configurar).
+  { metodo: "POST", caminho: "/api/fiscal/nota/descartar-conferido", acao: "fiscal.configurar", chamar: (c) => r.descartarNotaConferidaNoPortal(req("/api/fiscal/nota/descartar-conferido", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/fiscal/nota/emitir-de-novo", acao: "fiscal.operar", chamar: (c) => r.emitirNotaFiscalDeNovo(req("/api/fiscal/nota/emitir-de-novo", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/fiscal/config", acao: "fiscal.ver", chamar: (c) => r.verConfiguracaoFiscal(req("/api/fiscal/config", "GET", c)) },
   { metodo: "POST", caminho: "/api/fiscal/config", acao: "fiscal.configurar", chamar: (c) => r.gravarConfiguracaoFiscal(req("/api/fiscal/config", "POST", c, {})) },

@@ -120,12 +120,16 @@ CREATE TABLE fiscal_documento_evento (
   xml            text CHECK (length(xml) <= 1000000),
   -- A hora da autorização que o emissor informou (o prazo de cancelamento conta dela; sem ela, do "em").
   autorizada_em  timestamptz,
+  -- Descarte depois de conferir no portal do emissor (sócios e administrador): a pessoa marcou que consultou o portal e
+  -- a nota não está autorizada lá (o sistema não substitui os portais oficiais, RC-06). Autor e horário: por e em.
+  conferido_no_portal boolean NOT NULL DEFAULT false,
   em             timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT fiscal_evento_autor CHECK ((origem = 'pessoa') = (por IS NOT NULL)),
   CONSTRAINT fiscal_evento_autorizada CHECK (situacao <> 'autorizada' OR (numero IS NOT NULL AND serie IS NOT NULL AND chave IS NOT NULL AND protocolo IS NOT NULL)),
   CONSTRAINT fiscal_evento_rejeitada CHECK (situacao NOT IN ('rejeitada', 'cancelamento_recusado') OR (codigo IS NOT NULL AND motivo IS NOT NULL)),
   CONSTRAINT fiscal_evento_cancelamento_pedido CHECK (situacao <> 'cancelamento_pedido' OR (por IS NOT NULL AND motivo IS NOT NULL)),
-  CONSTRAINT fiscal_evento_descartada CHECK (situacao <> 'descartada' OR motivo IS NOT NULL)
+  CONSTRAINT fiscal_evento_descartada CHECK (situacao <> 'descartada' OR motivo IS NOT NULL),
+  CONSTRAINT fiscal_evento_conferido_no_portal CHECK (NOT conferido_no_portal OR (situacao = 'descartada' AND origem = 'pessoa'))
 );
 CREATE INDEX fiscal_documento_evento_documento ON fiscal_documento_evento (documento_id, id DESC);
 -- Resposta duplicada do provedor: um documento é autorizado uma vez só, e cancelado uma vez só.
@@ -143,12 +147,16 @@ BEGIN
   IF NOT (
     (NEW.situacao = 'pendente' AND (antes IS NULL OR antes IN ('rejeitada', 'enviando')))
     OR (NEW.situacao = 'enviando' AND antes = 'pendente')
-    OR (NEW.situacao = 'autorizada' AND antes IN ('enviando', 'contingencia'))
+    -- A consulta (de uma nota já enviada) pode achar a nota autorizada ou em contingência no emissor quando aqui ela está
+    -- pendente ou rejeitada: a tentativa antiga chegou atrasada. Vale o que o emissor diz.
+    OR (NEW.situacao = 'autorizada' AND antes IN ('enviando', 'contingencia', 'pendente', 'rejeitada'))
     OR (NEW.situacao = 'rejeitada' AND antes IN ('pendente', 'enviando', 'contingencia'))
-    OR (NEW.situacao = 'contingencia' AND antes = 'enviando')
+    OR (NEW.situacao = 'contingencia' AND antes IN ('enviando', 'pendente', 'rejeitada'))
     OR (NEW.situacao = 'cancelamento_pedido' AND antes IN ('autorizada', 'cancelamento_recusado'))
     OR (NEW.situacao IN ('cancelada', 'cancelamento_recusado') AND antes = 'cancelamento_pedido')
     OR (NEW.situacao = 'descartada' AND antes IN ('pendente', 'rejeitada'))
+    -- Enviando: só pelo descarte conferido no portal do emissor (sócios e administrador).
+    OR (NEW.situacao = 'descartada' AND antes = 'enviando' AND NEW.conferido_no_portal)
   ) THEN
     RAISE EXCEPTION 'Mudança de situação da nota que não existe: % para %.', coalesce(antes, 'nada'), NEW.situacao USING ERRCODE = 'check_violation';
   END IF;

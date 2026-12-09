@@ -177,7 +177,7 @@ import { mudarPrecoNoSite, verPrecosNoSite } from "@erp/dominio";
 import { contarPotes, historicoDeConsumo, movimentosDoSabor, painelDosPotes, pedidoAFranquia, perderPotes, poteAcabou, receberPotes, salvarSabor, trocarPote } from "@erp/dominio";
 import { listarOrcamentos, mudarSituacaoDoOrcamento, verOrcamento } from "@erp/dominio";
 import { lancarDiaDaSorveteria, telaDoDiaDaSorveteria } from "@erp/dominio";
-import { descartarNota, emissorFiscalDoAmbiente, emitirNotaDeNovo, listarNotas, pedirCancelamentoDaNota, reenviarNota, salvarConfigFiscal, salvarFiscalDoProduto, verConfigFiscal, verFiscalDoProduto, verNota, type EmissorFiscal } from "@erp/dominio";
+import { descartarConferidoNoPortal, descartarNota, emissorFiscalDoAmbiente, emitirNotaDeNovo, listarNotas, pedirCancelamentoDaNota, reenviarNota, salvarConfigFiscal, salvarFiscalDoProduto, verConfigFiscal, verFiscalDoProduto, verNota, type EmissorFiscal } from "@erp/dominio";
 import { acrescentarPessoasEmLote, aplicarConvenio, conveniosNoCaixa, listarConvenios, salvarConvenio, salvarPessoaDoConvenio, verConvenio } from "@erp/dominio";
 import { estornarQuitacaoDaFatura, extratoDaFatura, faturasDoMes, fecharFatura, quitarFatura } from "@erp/dominio";
 import { caixasAbertos, contagemSurpresa, estornarQuitacao, quitacoesDoMeuCaixa } from "@erp/dominio";
@@ -1253,6 +1253,9 @@ export const cancelarNotaFiscal = seguro(async (req) =>
   json(await pedirCancelamentoDaNota(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."), obterEmissorFiscal())),
 );
 export const descartarNotaFiscal = seguro(async (req) => json(await descartarNota(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."), obterEmissorFiscal())));
+export const descartarNotaConferidaNoPortal = seguro(async (req) =>
+  json(await descartarConferidoNoPortal(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."), obterEmissorFiscal())),
+);
 export const emitirNotaFiscalDeNovo = seguro(async (req) => json(await emitirNotaDeNovo(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), obterEmissorFiscal())));
 export const verConfiguracaoFiscal = seguro(async (req) => json(await verConfigFiscal(obterBanco(), await ator(req), obterEmissorFiscal())));
 export const gravarConfiguracaoFiscal = seguro(async (req) => json(await salvarConfigFiscal(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."), obterEmissorFiscal())));

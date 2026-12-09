@@ -81,13 +81,27 @@ decisão 0043).
 - **Descartada:** a nota que nunca foi autorizada (pendente ou rejeitada) é descartada quando a conta é estornada ou paga
   de novo (pelo sistema, com o motivo) ou por quem cuida do fiscal ("Descartar", com motivo e o nome, `fiscal.operar`).
   Ela libera a próxima nota.
-- **Só se descarta o que não pode estar autorizado no emissor** (segunda revisão, bloqueio S5): a nota que nunca teve
-  envio de emissão, a rejeitada pelo emissor, ou a rejeitada aqui (cadastro fiscal) antes de qualquer envio. A nota
-  pendente que já foi enviada (sem resposta, ou o emissor disse que não a conhecia) pode chegar atrasada ao emissor e ser
-  autorizada: ela **vai de novo com a mesma referência** até haver resposta definitiva (o emissor devolve a mesma nota se a
-  tentativa antiga chegou). Enquanto isso, o novo Pago **espera, com alerta**, e não cria outra nota. Saindo autorizada,
-  segue o caminho da nota firme (alerta, cancelamento, e a próxima nasce do Pago de agora); saindo rejeitada, é descartada
-  e a próxima nasce.
+- **Só se descarta o que não pode estar autorizado no emissor** (revisões S5 e S5b): a nota pendente ou rejeitada com
+  **todas** as tentativas de emissão resolvidas. Uma tentativa está resolvida quando o próprio emissor a rejeitou (a
+  resposta dela foi "rejeitada"), ou quando uma consulta feita **pelo menos 30 minutos depois dela** disse "rejeitada" ou
+  "não conheço" (hipótese 14: a tentativa perdida não chega mais depois disso). Sem tentativa nenhuma (nunca enviada, ou
+  rejeitada aqui pelo cadastro fiscal), pode. Exemplo S5b: envio perdido, "não conheço", reenvio rejeitado: a primeira
+  tentativa não está resolvida, a nota não é descartada (se ela chegar atrasada e for autorizada, vale o que o emissor
+  diz: alerta e cancelamento).
+- **Conta mudada com nota já enviada (S5c):** com a conta estornada ou paga de novo, o sistema **não emite de novo** a nota
+  já enviada (seria a nota de uma conta que não está mais paga assim): só **consulta** até a resposta definitiva. Vindo
+  autorizada, alerta "nota autorizada de conta estornada, cancele no portal do emissor ou aqui"; vindo rejeitada ou
+  definitivamente desconhecida (30 minutos depois da tentativa), a nota é descartada e, se a conta está paga, a próxima
+  nasce. Enquanto isso, o novo Pago **espera, com alerta**, e não cria outra nota; o reenvio à mão também é recusado.
+- **Sem resposta definitiva por muito tempo:** alerta "sem resposta do emissor" para quem cuida do fiscal quando a
+  PRIMEIRA tentativa de emissão foi há mais de 10 minutos ou há 3 tentativas ou mais (o ciclo "não conheço / vai de novo"
+  não zera a conta), repetido a cada hora enquanto durar (hipótese 15).
+- **Descartar depois de conferir no portal do emissor** (saída manual da nota presa: pendente, enviando ou rejeitada com
+  tentativa sem resposta): **só sócios e administrador**, com a ação que já existe `fiscal.configurar` (quem configura o
+  fiscal; nenhuma ação nova na matriz). Exige motivo e a marcação de que o portal foi consultado e a nota não está
+  autorizada lá; fica no histórico com autor e horário (`conferido_no_portal`). O RC-06 diz que **o sistema não substitui
+  os portais oficiais**: a palavra é de quem conferiu. Se o emissor autorizar depois, o sistema avisa para cancelar no
+  portal.
 - **A próxima nota nasce do Pago de agora**, com a venda de agora, sozinha: quando a última nota está cancelada ou
   descartada e a conta foi paga por um Pago que ainda não tem nota (o worker cria ao tratar o Pago, ao descartar ou ao
   receber o cancelamento). Exemplo: nota de R$ 20,00 autorizada, estorno, mais um item, Pago de R$ 25,00 → alerta para
@@ -128,7 +142,8 @@ Sem emissor ligado (produção hoje), o worker só cria os documentos, que ficam
   único no banco: sem buraco e sem repetição, também com quatro workers ao mesmo tempo (testado). Depois que o sistema
   numera a série, o último número não muda mais (mudaria para buraco ou repetição).
 - **O emissor devolveu outro número ou outra série** (numeração do sistema): a autorização é gravada como o emissor deu
-  (a nota existe lá), mas nada em silêncio: alerta "número da nota diferente" e o detalhe na resposta (ajuste 3). O
+  (a nota existe lá), mas nada em silêncio: alerta "número da nota diferente" (que avisa que pode haver números a
+  inutilizar) e o detalhe na resposta (ajuste 3). O
   próximo número do sistema é o maior entre o que ele deu e o que o emissor devolveu nas autorizações da série: o sistema
   nunca repete um número que o emissor já usou.
 - **Nota descartada com número do sistema:** o número ficou sem nota e fica **a inutilizar, a definir com o contador**
@@ -192,6 +207,10 @@ motivo da rejeição"). Os alertas vão para quem tem `fiscal.operar`.
 12. **Nota cancelada com o mesmo Pago não volta sozinha**: "Emitir de novo" (seção 3b). Com um Pago novo, volta sozinha.
 13. **Janela do worker: 30 dias.** Pedido de nota com mais de 30 dias na outbox (worker parado esse tempo) não é tratado
     sozinho.
+14. **Uma tentativa de emissão perdida não chega mais ao emissor depois de 30 minutos**: só então um "não conheço" (ou
+    "rejeitada") da consulta a dá por resolvida. O emissor escolhido pode dizer outro tempo (parte 2).
+15. **Alerta "sem resposta do emissor"**: depois de 10 minutos desde o primeiro envio ou de 3 tentativas, repetido a cada
+    hora. O descarte conferido no portal é dos sócios e do administrador (`fiscal.configurar`).
 
 ### Para as próximas etapas
 - **Delivery online (E27):** o Pago do provedor de pagamento online precisa gravar o evento "quitada" na conta
@@ -237,6 +256,11 @@ motivo da rejeição"). Os alertas vão para quem tem `fiscal.operar`.
   dentro do prazo, fora do prazo, sem prazo, recusado e sem resposta; numeração do sistema com quatro workers (101 a
   112, sem buraco nem repetição) e o último número travado; nada se apaga e mudança que não existe é recusada;
   permissões; simulador recusado em produção.
+- Terceira revisão (09/12/2026), em `fiscal.teste.ts`: S5b (envio perdido, "não conheço", reenvio rejeitado: não se
+  descarta; a tentativa perdida chega e é cancelada antes da nota 2), S5c (conta estornada: não emite de novo, só
+  consulta; "não conheço" 30 minutos depois descarta; autorizada, alerta de conta estornada), o alerta sem resposta pelo
+  primeiro envio e por 3 tentativas, repetido de hora em hora, e o descarte conferido no portal (só sócios e
+  administrador, com a marcação).
 - Segunda revisão (09/12/2026), em `fiscal.teste.ts`: S5 (enviada sem resposta, "desconhecida", estorno e novo Pago: a
   nota 1 não é descartada, o novo Pago espera; a tentativa antiga chega atrasada e o emissor nunca fica com duas
   autorizadas; cancelada a 1, a 2 nasce), S5 com rejeição, número do emissor não repetido pelo sistema, hora do emissor

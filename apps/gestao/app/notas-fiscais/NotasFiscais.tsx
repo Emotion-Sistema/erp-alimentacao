@@ -9,6 +9,8 @@
  *   nota" (dentro do prazo configurado; a definir com o contador), "Descartar" (nota nunca autorizada, com motivo) e
  *   "Emitir de novo" (a última nota cancelada ou descartada e a conta paga), todas com fiscal.operar; o servidor confere.
  * - A forma "conta do funcionário" e o convênio chegam do servidor como "outra forma" para quem não pode vê-los.
+ * - Nota presa sem resposta definitiva do emissor: sócios e administrador podem "Descartar (conferido no portal)", com
+ *   motivo e a marcação de que consultaram o portal do emissor (fiscal.configurar).
  * - Colunas guardadas neste aparelho, por pessoa; no celular, cartões.
  * A rota traz as 500 notas mais recentes. Enquanto houver nota em andamento, a gaveta lê de novo a cada 3 s.
  */
@@ -18,7 +20,7 @@ import { NOME_DA_FORMA, reais, type FormaDePagamento } from "@erp/dominio/caixa"
 import { AVISO_DA_SIMULACAO, FORMA_ESCONDIDA, NOME_DA_SITUACAO_DA_NOTA, SELO_DA_SITUACAO_DA_NOTA, textoDaSituacaoDaNota, type DetalheDaNota, type NotaNaLista, type SituacaoDaNota } from "@erp/dominio/fiscal";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamar } from "../chamar";
-import { AjudaRecolhida, Campo } from "../Campo";
+import { AjudaRecolhida, Campo, Marcador } from "../Campo";
 import { formatarDataHora } from "../formatar";
 import {
   AbasDeVisoes,
@@ -253,7 +255,8 @@ function GavetaDaNota({ id, aoFechar, aoMudar, aoAbrirOutra }: { id: number; aoF
   const [erro, setErro] = useState("");
   const [gravando, setGravando] = useState(false);
   /** O formulário aberto na gaveta: o motivo do cancelamento ou do descarte. */
-  const [acao, setAcao] = useState<"cancelar" | "descartar" | null>(null);
+  const [acao, setAcao] = useState<"cancelar" | "descartar" | "conferido" | null>(null);
+  const [portal, setPortal] = useState(false);
   const [motivo, setMotivo] = useState("");
   const idDoForm = useId();
 
@@ -289,12 +292,16 @@ function GavetaDaNota({ id, aoFechar, aoMudar, aoAbrirOutra }: { id: number; aoF
     if (!acao) return;
     setErro("");
     setGravando(true);
-    const x = await chamar<DetalheDaNota>(acao === "cancelar" ? "/api/fiscal/nota/cancelar" : "/api/fiscal/nota/descartar", "POST", { id, motivo });
+    const x =
+      acao === "conferido"
+        ? await chamar<DetalheDaNota>("/api/fiscal/nota/descartar-conferido", "POST", { id, motivo, portalConsultado: portal })
+        : await chamar<DetalheDaNota>(acao === "cancelar" ? "/api/fiscal/nota/cancelar" : "/api/fiscal/nota/descartar", "POST", { id, motivo });
     setGravando(false);
     if (!x.ok || !x.dados) return setErro(x.mensagem);
     setD(x.dados);
     setAcao(null);
     setMotivo("");
+    setPortal(false);
     aoMudar(acao === "cancelar" ? `Cancelamento da nota de ${x.dados.rotulo} pedido ao emissor. Ficou no histórico.` : `Nota de ${x.dados.rotulo} descartada. Ficou no histórico.`);
   }
   async function emitirDeNovo() {
@@ -340,6 +347,11 @@ function GavetaDaNota({ id, aoFechar, aoMudar, aoAbrirOutra }: { id: number; aoF
               Descartar
             </Botao>
           )}
+          {d?.podeDescartarConferido && acao === null && (
+            <Botao type="button" variante="secundario" onClick={() => setAcao("conferido")} data-testid="descartar-conferido">
+              Descartar (conferido no portal)
+            </Botao>
+          )}
           {d?.podeReenviar && acao === null && (
             <Botao type="button" variante="primario" disabled={gravando} onClick={() => void reenviar()} data-testid="reenviar-nota">
               {gravando ? "Enviando..." : "Reenviar"}
@@ -356,7 +368,7 @@ function GavetaDaNota({ id, aoFechar, aoMudar, aoAbrirOutra }: { id: number; aoF
             </Botao>
           )}
           {acao !== null && (
-            <Botao type="submit" form={idDoForm} variante="perigo" disabled={gravando} data-testid={acao === "cancelar" ? "confirmar-cancelamento" : "confirmar-descarte"}>
+            <Botao type="submit" form={idDoForm} variante="perigo" disabled={gravando} data-testid={acao === "cancelar" ? "confirmar-cancelamento" : acao === "conferido" ? "confirmar-descarte-conferido" : "confirmar-descarte"}>
               {gravando ? "Gravando..." : acao === "cancelar" ? "Confirmar o cancelamento" : "Confirmar o descarte"}
             </Botao>
           )}
@@ -398,7 +410,7 @@ function GavetaDaNota({ id, aoFechar, aoMudar, aoAbrirOutra }: { id: number; aoF
           {acao !== null && (
             <section className="cad-gaveta__bloco" aria-labelledby={`${idDoForm}-acao`}>
               <h3 id={`${idDoForm}-acao`} className="nf-subtitulo">
-                {acao === "cancelar" ? "Cancelar a nota" : "Descartar a nota"}
+                {acao === "cancelar" ? "Cancelar a nota" : acao === "conferido" ? "Descartar depois de conferir no portal do emissor" : "Descartar a nota"}
               </h3>
               <AjudaRecolhida>
                 <form id={idDoForm} className="hor-form" onSubmit={(e) => void comMotivo(e)}>
@@ -416,9 +428,20 @@ function GavetaDaNota({ id, aoFechar, aoMudar, aoAbrirOutra }: { id: number; aoF
                     required
                     data-testid={acao === "cancelar" ? "motivo-cancelamento" : "motivo-descarte"}
                   />
+                  {acao === "conferido" && (
+                    <Marcador
+                      rotulo="Consultei o portal do emissor e esta nota não está autorizada lá"
+                      explicacao="O emissor não deu resposta definitiva. O sistema não substitui o portal oficial: confira lá antes de descartar."
+                      exemplo="Procurei a nota pela referência no portal e ela não aparece."
+                      checked={portal}
+                      onChange={(e) => setPortal(e.target.checked)}
+                      required
+                      data-testid="portal-consultado"
+                    />
+                  )}
                 </form>
               </AjudaRecolhida>
-              <Botao type="button" variante="secundario" onClick={() => (setAcao(null), setMotivo(""))}>
+              <Botao type="button" variante="secundario" onClick={() => (setAcao(null), setMotivo(""), setPortal(false))}>
                 Voltar
               </Botao>
             </section>
