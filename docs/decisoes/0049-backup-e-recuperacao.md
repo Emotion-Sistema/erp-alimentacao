@@ -63,8 +63,9 @@ Fatos:
    registro esperando para sair, disco e contêiner do worker (parado só em duas leituras, 10 s entre elas); `vigia.ts`
    (dentro da imagem, papel `erp_app`) junta a saúde do banco (batida também confirmada em duas leituras) e grava
    **alertas na central da gestão para os sócios e o administrador**: um por pessoa (na primeira unidade em que ela tem
-   o cargo, sem repetir para quem vê várias), um por problema, de novo só depois de 6 h ou na hora se a prioridade subir
-   (disco de atenção para urgente), e um "voltou ao normal" informativo. Envio do registro desligado com o backup ligado
+   o cargo, sem repetir para quem vê várias), um por problema, de novo só depois de 6 h, ou na hora se a prioridade subir
+   (disco de atenção para urgente) ou se for um problema NOVO do mesmo tipo (ex.: depois de um arquivo estragado, um
+   buraco no registro: achado no ensaio das falhas), e um "voltou ao normal" informativo. Envio do registro desligado com o backup ligado
    também alerta (urgente). Banco fora: escreve no registro do servidor e no `erp situacao`.
    **Antes do `erp backup ligar`, a homologação NÃO é vigiada** (nem backup contínuo, nem timers): o vigia nasce com o
    backup.
@@ -175,6 +176,17 @@ pgBackRest 2.60.1, PostgreSQL 16.16. Falha simulada com `docker kill` (sem desli
 | Restaurar até o último dado salvo | 25 s | 21 s |
 | **RPO medido**: movimento perdido na falha (último confirmado − último recuperado) | **44,2 s** (42 de 141 pedidos depois do ponto) | **46,4 s** (44 de 144) |
 
+**Rodada final, depois das correções do revisor (mesmo dia, mesmo código deste commit):** ensaio completo (25 MB) com
+RTO de **19 s** até o login (restaurar até o ponto 18 s: trazer os arquivos 8 s, aplicar o registro 1 s, migrações e
+senha 4 s, ligar 3 s) e RPO de **51,9 s** (49 de 144 pedidos depois do ponto); ensaio curto (o do CI) com RTO de 18 s e
+RPO de 16,8 s; ponto no minuto cheio (`--ate` só `HH:MM`), saúde detalhada só com sessão, trava criada no restaurado.
+Os números de 1,4 GB acima são da rodada anterior (as fases de trazer arquivos e aplicar o registro não mudaram).
+Ensaio do servidor (`ensaio-servidor.sh`, verde): `ligar.sh` (chave gerada, 600, primeiro completo, 4 timers); verificação
+boa; restaurar sem `--substituir` para antes de mexer e sem trava; `--substituir` esperou a atualização em andamento,
+guardou o banco antigo, deixou o worker parado e criou a trava; com a trava o `atualizar.sh` e o backup diário não fazem
+nada e o vigia alerta; antes do `proteger` o `00000002.history` NÃO estava no destino, depois sim; timers ligados; trava
+fora; verificação com um pedaço da linha nova apagado falha e o alerta chega aos sócios.
+
 Conferido em cada restauração: impressão digital igual à do original no ponto (pedidos, itens, soma do dinheiro, rodadas,
 tickets, movimentos e saldo do estoque no total e por item/área/local, eventos da outbox, conteúdo das fotos, usuários e
 as 13 tabelas da fila); nenhum pedido depois do ponto; migrações em dia (64); banco restaurado sem mandar registro ao
@@ -203,3 +215,8 @@ restauração: nenhum banco de pé e o volume vazio.
 Achados corrigidos durante os ensaios: (1) `pgbackrest verify` sai com 0 mesmo com arquivo estragado; (2) com a chave
 errada a resposta vem ilegível; (3) as linhas "FATAL: the database system is starting up" (conexões durante a
 recuperação) não são falha: com 1,4 GB a primeira versão do `restaurar.sh` confundia e parava uma restauração boa.
+Achados da revisão e dos ensaios seguintes, corrigidos: (4) o `pgbackrest verify` também não acusa pedaço do registro
+apagado: a conferência de buracos roda no backup diário e na verificação; (5) a conferência de buracos precisa seguir a
+linha do tempo MAIS NOVA em cada pedaço: a linha antiga fica no destino com pedaços além do ponto da troca e taparia o
+buraco da nova (teste `ensaio/conferir-registro.teste.sh`); (6) um problema novo de backup (buraco) logo depois de outro
+(arquivo estragado) ficava calado por 6 h: agora cada problema tem a sua chave.

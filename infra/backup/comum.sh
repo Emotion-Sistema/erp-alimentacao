@@ -65,11 +65,13 @@ conferir_registro() {
   atual=$((16#${inicio:0:8}))
   primeiro=$((16#${inicio:8:8} * 256 + 16#${inicio:16:8}))
   [ "$maior" -ge "$primeiro" ] || { echo "buraco $inicio"; return 0; }
+  # Em cada pedaço, vale a linha MAIS NOVA (igual ou depois da atual) que o tem: depois de uma restauração, a linha
+  # antiga continua no destino com pedaços além do ponto da troca (o "futuro abandonado"), que não podem tapar buraco
+  # da linha nova (achado no ensaio do servidor).
   for ((s = primeiro; s <= maior; s++)); do
-    [ -n "${tem[$atual:$s]:-}" ] && continue
     melhor=""
     for t in "${!linhas[@]}"; do
-      if [ "$t" -gt "$atual" ] && [ -n "${tem[$t:$s]:-}" ] && { [ -z "$melhor" ] || [ "$t" -gt "$melhor" ]; }; then melhor=$t; fi
+      if [ "$t" -ge "$atual" ] && [ -n "${tem[$t:$s]:-}" ] && { [ -z "$melhor" ] || [ "$t" -gt "$melhor" ]; }; then melhor=$t; fi
     done
     if [ -z "$melhor" ]; then
       printf 'buraco %08X%08X%08X\n' "$atual" $((s / 256)) $((s % 256))
