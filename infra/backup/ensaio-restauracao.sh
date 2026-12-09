@@ -21,6 +21,9 @@ cd "$(dirname "$0")/../.."
 # Entre o ponto e a falha, mais que os 60 s do envio do registro: um ponto escolhido menos de ~1 min antes da falha
 # pode não ter chegado ao destino (o restaurar.sh recusa, com razão; visto no ensaio com 40 s).
 if [ "${ERP_ENSAIO_CURTO:-0}" = 1 ]; then N1=5 N2A=5 SEG_ATE_FALHA=90; else N1=20 N2A=30 SEG_ATE_FALHA=150; fi
+# ERP_ENSAIO_SEG_ATE_FALHA: encurta a espera (mínimo 70, por causa do envio a cada 60 s) para a saúde do restaurado ser
+# lida menos de 2 min depois do ponto, quando o batimento herdado do original ainda pareceria novo (caso do CI, PR 291).
+SEG_ATE_FALHA="${ERP_ENSAIO_SEG_ATE_FALHA:-$SEG_ATE_FALHA}"
 ORIGINAL=e22-original RESTAURADO=e22-restaurado ULTIMO=e22-ultimo
 declare -A T=()
 ORDEM=()
