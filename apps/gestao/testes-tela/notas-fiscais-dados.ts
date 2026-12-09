@@ -59,7 +59,8 @@ try {
     const t = (await criarTerminal(db, socio, { nome: `Caixa notas ${s}` })).id;
     await abrirCaixa(db, caixa, { terminalId: t, fundo: { "5000": 1 }, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: ch() });
     const pago = async (nome: string, comFiscal: boolean, funcionario?: { login: string }) => {
-      const p = await salvarProduto(db, socio, { nome, categoriaId: cat, precoCentavos: 2350, tipoProducaoId: tipo, tempoPreparoMin: 5 });
+      // Na compra do funcionário, o produto tem outro nome (o nome dele só no pedido, como o atendente digitaria).
+      const p = await salvarProduto(db, socio, { nome: funcionario ? `Lanche ${s}` : nome, categoriaId: cat, precoCentavos: 2350, tipoProducaoId: tipo, tempoPreparoMin: 5 });
       // Códigos FICTÍCIOS, só no formato (nada de valor fiscal real).
       if (comFiscal) await salvarFiscalDoProduto(db, socio, { produtoId: p.id, ncm: "12345678", cfop: "1234", cst: "12", origem: "9" });
       const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao", nome: `Cliente ${nome}` });
