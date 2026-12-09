@@ -334,12 +334,14 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "maleta",
       },
       {
-        // Na Gestão o item aparece para quem tem auditoria.ver (dono, administrador, gerente geral; o
-        // financeiro vê pelo aplicativo Financeiro); a página confere funcionarios.consumo.
+        // Na Gestão o item aparece para quem tem auditoria.ver E funcionarios.consumo (sócios e administrador; o
+        // gerente não sócio não vê, decisão 0044; o financeiro vê pelo aplicativo Financeiro). A página confere
+        // funcionarios.consumo.
         caminho: "/consumo-funcionarios",
         texto: "Consumo dos funcionários",
         curto: "Consumo",
         acao: "auditoria.ver",
+        exigeUmaDe: ["funcionarios.consumo"],
         icone: "recibo",
       },
       {
@@ -449,17 +451,17 @@ export const APLICATIVOS: readonly Aplicativo[] = [
       {
         // Ícones sem repetir no aplicativo (conferência final da decisão 0042): Contas com a moeda, Vendas com o gráfico,
         // Faturamento com o recibo e Consumo com as pessoas.
+        // Contas a receber dos funcionários (E21 parte 1, decisão 0044); as contas a pagar vêm depois.
         caminho: "/financeiro",
         texto: "Contas",
         acao: "financeiro.ver",
-        etapa: "E21",
         icone: "moeda",
       },
       {
+        // Vem sozinho dos fechamentos de caixa conferidos (E21 parte 1, decisão 0044).
         caminho: "/financeiro/faturamento",
         texto: "Faturamento",
         acao: "faturamento.ver",
-        etapa: "E21",
         icone: "recibo",
       },
       {

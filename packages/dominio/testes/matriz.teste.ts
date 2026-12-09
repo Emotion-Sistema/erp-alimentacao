@@ -11,19 +11,21 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   "comunicados.enviar", "horarios.gerenciar", "cadastros.ver", "cadastros.gerenciar", "clube.ver", "clube.gerenciar",
   "pedidos.lancar", "mesas.numerar", "pedidos.ver_proprios", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar",
   "producao.ver", "estoque.cozinha", "estoque.salao", "compras.gerenciar", "compras.materiais", "custos.ver",
-  "estoque.desfazer", "caixa.autorizar", "caixa.configurar", "funcionarios.consumo", "motoboys.organizar",
+  "estoque.desfazer", "caixa.autorizar", "caixa.configurar", "motoboys.organizar",
   "caixa.fechamentos_ver", "caixa.conferir", "site.precos", "empresas.ver", "empresas.gerenciar",
 ];
-const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver"];
+const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver", "funcionarios.consumo"];
 
 const ESPERADO: Record<Cargo, Acao[]> = {
-  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO],
+  // Decisão 0044 (responsável, 08/12/2026): só os sócios definem o valor do aviso da conta do funcionário.
+  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO, "funcionarios.aviso_conta"],
   administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO],
   // Decisão 0041: o sócio gerente tem o mesmo que o sócio investidor; o gerente (não sócio), o que o
   // gerente geral tinha antes.
-  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO],
+  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO, "funcionarios.aviso_conta"],
+  // Decisão 0044: a conta do funcionário é dado do financeiro; o gerente (não sócio) não vê.
   gerente: GESTAO_SEM_FINANCEIRO,
-  financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "compras.materiais", "cadastros.ver", "funcionarios.consumo"],
+  financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "compras.materiais", "cadastros.ver"],
   supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", "estoque.salao", "caixa.autorizar", "mesas.numerar"],
   atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue"],
   caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos"],

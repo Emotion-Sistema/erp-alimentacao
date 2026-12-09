@@ -32,7 +32,6 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "estacoes.gerenciar": { grupo: "Pessoas e acesso", frase: "Cadastrar e desligar os tablets da cozinha (estações)" },
   "auditoria.ver": { grupo: "Pessoas e acesso", frase: "Ver a auditoria: quem fez o quê e quando" },
   "comunicados.enviar": { grupo: "Pessoas e acesso", frase: "Mandar comunicados para a equipe" },
-  "funcionarios.consumo": { grupo: "Pessoas e acesso", frase: "Ver e acertar o consumo dos funcionários" },
   // Vendas e atendimento
   "pedidos.lancar": { grupo: "Vendas e atendimento", frase: "Lançar pedido" },
   "pedidos.ver_proprios": { grupo: "Vendas e atendimento", frase: "Ver os próprios pedidos" },
@@ -73,6 +72,8 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "financeiro.gerenciar": { grupo: "Financeiro", frase: "Lançar e mudar contas no financeiro" },
   "faturamento.ver": { grupo: "Financeiro", frase: "Ver o faturamento do mês" },
   "contabil.ver": { grupo: "Financeiro", frase: "Ver e baixar o pacote para o contador" },
+  "funcionarios.consumo": { grupo: "Financeiro", frase: "Ver o consumo, o saldo e o extrato da conta dos funcionários" },
+  "funcionarios.aviso_conta": { grupo: "Financeiro", frase: "Definir o valor que gera o aviso da conta do funcionário" },
   // Configurações
   "horarios.gerenciar": { grupo: "Configurações", frase: "Mudar os horários da loja e de venda, pausar a venda e mudar a margem de troca de turno" },
   "configuracao.gerenciar": { grupo: "Configurações", frase: "Mudar as configurações do sistema (taxa de serviço e desconto de funcionário)" },
@@ -83,8 +84,10 @@ export type LinhaDaTabelaDeCargos = {
   /** A ação da matriz (ex.: `pagamento.marcar_pago`) ou `dar:<cargo>` na parte de quem dá cada cargo. */
   id: string;
   frase: string;
-  /** Só quem faz o trabalho tem esta ação, nem os sócios (`ACOES_EXCLUSIVAS`). */
+  /** Ação exclusiva (`ACOES_EXCLUSIVAS`): só quem faz o trabalho, nem os sócios; ou só os sócios. */
   soQuemFaz: boolean;
+  /** A nota que a tabela mostra na ação exclusiva (curta no celular, longa no computador); nulo nas outras. */
+  nota: { curta: string; longa: string } | null;
   pode: boolean[];
 };
 export type GrupoDaTabela = { nome: string; linhas: LinhaDaTabelaDeCargos[] };
@@ -92,6 +95,17 @@ export type TabelaDeCargos = {
   cargos: { codigo: Cargo; nome: string; comSegundoFator: boolean }[];
   grupos: GrupoDaTabela[];
 };
+
+/**
+ * A nota da ação exclusiva: "Só os sócios" quando os únicos que têm são os dois sócios (o valor do aviso da conta do
+ * funcionário, decisão 0044); senão, "Só quem faz o trabalho (nem os sócios)", como marcar Pago.
+ */
+function notaDaExclusiva(a: Acao): { curta: string; longa: string } | null {
+  const quem = ACOES_EXCLUSIVAS[a];
+  if (!quem) return null;
+  if (quem.length > 0 && quem.every((c) => c === "dono" || c === "gerente_geral")) return { curta: "Só os sócios", longa: "Só os sócios (nem o administrador)" };
+  return { curta: "Só quem faz o trabalho", longa: "Só quem faz o trabalho (nem os sócios)" };
+}
 
 /** Grupo da tabela com a regra de quem dá cada cargo (`QUEM_ATRIBUI`), depois dos grupos das ações. */
 export const GRUPO_DAR_CARGOS = "Dar cargos";
@@ -107,6 +121,7 @@ export function tabelaDeCargos(): TabelaDeCargos {
       id: a,
       frase: FRASE_DA_ACAO[a].frase,
       soQuemFaz: a in ACOES_EXCLUSIVAS,
+      nota: notaDaExclusiva(a),
       pode: CARGOS.map((c) => pode(c, a)),
     })),
   })).filter((g) => g.linhas.length > 0);
@@ -116,6 +131,7 @@ export function tabelaDeCargos(): TabelaDeCargos {
       id: `dar:${alvo}`,
       frase: `Dar ou tirar o cargo ${NOME_DO_CARGO[alvo]}`,
       soQuemFaz: false,
+      nota: null,
       pode: CARGOS.map((c) => QUEM_ATRIBUI[c].includes(alvo)),
     })),
   });

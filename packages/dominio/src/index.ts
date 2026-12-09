@@ -79,6 +79,7 @@ export * from "./caixa-funcionario";
 export * from "./caixa-fechamento";
 export * from "./caixa-autorizacao";
 export * from "./caixa-vigia";
+export * from "./financeiro";
 export * from "./pix-comum";
 export * from "./pix-provedor";
 export * from "./pix-simulador";

@@ -122,6 +122,14 @@ export async function exigirQuemEntrou(db: Banco, ator: Ator | null, acao: strin
  * veja turnos.ts). Fora disso não recebe aviso operacional nem comunicado "só
  * neste turno". Comunicado "até confirmar" chega a quem já tinha o cargo quando ele foi enviado.
  */
+/**
+ * Alertas da conta do funcionário (`funcionario.conta_acima`, `funcionario.conta_limite`): dado do financeiro (decisão
+ * 0044). Quem não tem `funcionarios.consumo` não recebe nem vê, mesmo um alerta antigo que tenha ido ao cargo dele.
+ */
+export const TIPOS_DA_CONTA_DO_FUNCIONARIO = "funcionario.conta%";
+/** O texto antigo do pedido de autorização do estorno de quitação, que trazia o nome ("Estorno da quitação de Fulana (Pix R$ ...)"). */
+export const TEXTO_ANTIGO_DA_QUITACAO = "%Estorno da quitação de %";
+
 export async function entregarAvisos(db: Banco, ator: Ator & { cargoAtivo: string; unidadeId: number }) {
   if (!ator.sessaoId) return; // estação da cozinha: avisos na tela de produção (E14)
   await sql`
@@ -134,6 +142,7 @@ export async function entregarAvisos(db: Banco, ator: Ator & { cargoAtivo: strin
     FROM aviso a, turno t
     WHERE a.unidade_id = ${ator.unidadeId}
       AND ${ator.cargoAtivo} = ANY (a.para_cargos)
+      AND (${pode(ator.cargoAtivo, "funcionarios.consumo")} OR (a.tipo NOT LIKE ${TIPOS_DA_CONTA_DO_FUNCIONARIO} AND a.texto NOT LIKE ${TEXTO_ANTIGO_DA_QUITACAO}))
       AND (a.para_usuario_id IS NULL OR a.para_usuario_id = ${ator.usuarioId})
       AND (
         -- Do turno (operacional ou comunicado "só hoje"): ainda vale e a pessoa está no turno.
@@ -196,6 +205,8 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
     .where("d.usuario_id", "=", ator.usuarioId)
     .where("a.unidade_id", "=", quem.unidadeId)
     .where((eb) => eb(eb.val(quem.cargoAtivo), "=", eb.fn.any("a.para_cargos")))
+    // A conta do funcionário é dado do financeiro (decisão 0044): um alerta antigo que tenha ido ao gerente não aparece.
+    .$if(!pode(quem.cargoAtivo, "funcionarios.consumo"), (q) => q.where("a.tipo", "not like", TIPOS_DA_CONTA_DO_FUNCIONARIO).where("a.texto", "not like", TEXTO_ANTIGO_DA_QUITACAO))
     .$if(antesDe !== undefined, (q) => q.where("a.id", "<", String(antesDe)))
     // Contagem cega: aviso do estoque sobre um item em contagem aberta naquela área (validade,
     // reposição, "usando o guardado") some da caixa de quem conta; volta quando a contagem fechar.

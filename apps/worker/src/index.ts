@@ -17,12 +17,15 @@
  * Vitrine do site (E25.2, migração 0052): a cada 15 s (e ao subir), num temporizador próprio, recalcula
  * o "acabou" pelo estoque, os alergênicos e os ingredientes que o site mostra. Fica fora do laço da
  * entrega: nunca atrasa ticket.
+ * Financeiro (E21 parte 1, decisão 0044): a cada 10 s (e ao subir), num temporizador próprio, lança no financeiro os
+ * fechamentos de caixa conferidos (evento `caixa.fechamento_conferido` da outbox), um lançamento só por fechamento. A
+ * cada 5 minutos, avisa a gerência e o financeiro quando a conta de um funcionário passa do limite.
  * Pix integrado (E19, decisão 0043): a cada 30 s, num temporizador próprio, a conferência de segurança consulta
  * no provedor as cobranças aguardando (aviso perdido) e expira as vencidas. Sem provedor ligado, não roda.
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
-import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarPotes, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa, enviarResumosDoDia, atualizarVitrine } from "@erp/dominio";
+import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarPotes, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa, enviarResumosDoDia, atualizarVitrine, lancarFechamentosConferidos, avisarContasDosFuncionarios } from "@erp/dominio";
 import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
@@ -92,6 +95,16 @@ await boss.work(FILA_RESUMO_CAIXA, async () => {
   if (n > 0) log("info", "resumo do caixa enviado", { lojas: n });
 });
 await boss.schedule(FILA_RESUMO_CAIXA, "40 23 * * *", null, { tz: fuso });
+
+// Conta do funcionário acima do limite (E21, RC-13 §3a): a cada 5 minutos; cada aviso uma vez só por funcionário até a
+// próxima quitação (chave primária de funcionario_conta_aviso, sob uma trava).
+const FILA_CONTA_FUNCIONARIO = "financeiro-conta-funcionario";
+await boss.createQueue(FILA_CONTA_FUNCIONARIO, { policy: "stately" });
+await boss.work(FILA_CONTA_FUNCIONARIO, async () => {
+  const r = await avisarContasDosFuncionarios(db);
+  if (r.avisados > 0) log("info", "contas de funcionário acima do limite avisadas", r);
+});
+await boss.schedule(FILA_CONTA_FUNCIONARIO, "*/5 * * * *", null, { tz: fuso });
 
 // Validade por lote (D1 e D7): minuto 10 de toda hora. Só avisa com a loja em turno (o aviso vale até o
 // fim do turno); cada lote avisa uma vez por área e tipo (chave primária de estoque_lote_aviso, sob uma trava).
@@ -180,6 +193,29 @@ function voltaDaVitrine() {
 voltaDaVitrine();
 const relogioDaVitrine = setInterval(voltaDaVitrine, VITRINE_A_CADA_MS);
 
+// Financeiro (E21): temporizador próprio, fora do laço da entrega (RC-01). A cada 10 s e ao subir; se a volta anterior
+// ainda não terminou, pula a vez. Dois workers juntos não duplicam (trava do evento e chave única do lançamento).
+const FINANCEIRO_A_CADA_MS = 10_000;
+let financeiroEmAndamento: Promise<void> | null = null;
+let erroDoFinanceiro = { texto: "", em: 0 };
+function voltaDoFinanceiro() {
+  if (saindo || financeiroEmAndamento) return;
+  financeiroEmAndamento = lancarFechamentosConferidos(db)
+    .then((r) => {
+      if (r.lancados + r.falhas > 0) log(r.falhas > 0 ? "erro" : "info", "fechamentos lançados no financeiro", r);
+    })
+    .catch((erro: unknown) => {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDoFinanceiro.texto || Date.now() - erroDoFinanceiro.em > 60_000) {
+        log("erro", "falha ao lançar os fechamentos no financeiro", { erro: texto });
+        erroDoFinanceiro = { texto, em: Date.now() };
+      }
+    })
+    .finally(() => (financeiroEmAndamento = null));
+}
+voltaDoFinanceiro();
+const relogioDoFinanceiro = setInterval(voltaDoFinanceiro, FINANCEIRO_A_CADA_MS);
+
 // Pix integrado (E19, decisão 0043): conferência de segurança a cada 30 s (no máximo 20 cobranças por volta,
 // cada uma no máximo a cada 60 s). Temporizador próprio, nunca duas voltas juntas; erro não para o worker.
 const pix = provedorPixDoAmbiente(db);
@@ -211,8 +247,9 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     saindo = true;
     log("info", `encerrando (${sinal}); terminando o que está em andamento`);
     clearInterval(relogioDaVitrine);
+    clearInterval(relogioDoFinanceiro);
     clearInterval(relogioDoPix);
-    await Promise.all([boss.stop({ graceful: true, timeout: 20000 }), voltaEmAndamento, vitrineEmAndamento, pixEmAndamento]);
+    await Promise.all([boss.stop({ graceful: true, timeout: 20000 }), voltaEmAndamento, vitrineEmAndamento, financeiroEmAndamento, pixEmAndamento]);
     await db.destroy();
     process.exit(0);
   });

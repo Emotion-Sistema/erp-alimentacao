@@ -47,7 +47,8 @@ describe("menu agrupado (decisão 0042)", () => {
     // (lista de atalhos que o menu agrupado e a tela Hoje substituem).
     const fora = new Set(["/caixa/mesas", "/gestao"]);
     for (const cargo of CARGOS.filter(usaMenuAgrupado)) {
-      const nosApps = APLICATIVOS.flatMap((a) => a.itens).filter((i) => pode(cargo, i.acao) && !fora.has(i.caminho));
+      // O mesmo critério dos aplicativos (`itensVisiveis`): a ação do item e, se houver, uma das `exigeUmaDe`.
+      const nosApps = APLICATIVOS.flatMap((a) => a.itens).filter((i) => pode(cargo, i.acao) && (!i.exigeUmaDe || i.exigeUmaDe.some((x) => pode(cargo, x))) && !fora.has(i.caminho));
       const noMenu = new Set(menuAgrupadoDoCargo(cargo).flatMap((g) => g.itens.map((i) => i.caminho)));
       expect(nosApps.map((i) => i.caminho).filter((c) => !noMenu.has(c)), cargo).toEqual([]);
     }

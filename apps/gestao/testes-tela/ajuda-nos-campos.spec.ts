@@ -657,7 +657,9 @@ test.describe("telas do estoque (gerente)", () => {
     await semEstouroDeLargura(page);
   });
 
-  test("consumo dos funcionários: o mês na janela de outro mês", async ({ page }) => {
+  test("consumo dos funcionários: o mês na janela de outro mês (pelo financeiro: dado do financeiro, decisão 0044)", async ({ page }) => {
+    await page.context().clearCookies();
+    await entrar(page, "financeiro");
     await page.goto("/consumo-funcionarios");
     await page.locator('.pn-periodo[data-periodo="outro"]').click();
     await expect(page.getByTestId("janela-mes").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();

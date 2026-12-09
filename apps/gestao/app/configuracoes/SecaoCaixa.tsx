@@ -6,6 +6,8 @@
  *   mudar a tolerância avisa os sócios e o administrador (o servidor cria o alerta, decisões 0039 e 0041);
  * - desconto de funcionário: POST /api/caixa/desconto-funcionario/config (configuracao.gerenciar). Quem não pode
  *   mudar vê só para ler, com o nome de quem pode (da matriz);
+ * - aviso da conta do funcionário (E21, decisão 0044): lê quem tem a seção (caixa.configurar); muda só quem tem
+ *   funcionarios.aviso_conta (os sócios) em POST /api/caixa/conta-funcionario/aviso; os outros veem só para ler;
  * - terminais: criar (POST /api/caixa/terminais) e desativar ou reativar (POST /api/caixa/terminais/ativo) valem na
  *   hora, como antes (cada um é um registro com autor e horário), com "Desfazer".
  * Dinheiro sempre em centavos inteiros; o texto da tela vira centavos por `centavosDoTexto`.
@@ -139,6 +141,7 @@ export function SecaoCaixa() {
       <ListaDoTurno itens={itens} setItens={setItens} erro={erros.lista} />
       <Terminais dados={dados} aoMudar={(d) => setDados((x) => (x ? { ...x, terminais: d.terminais, desativados: d.desativados } : x))} />
       <DescontoDoFuncionario />
+      <AvisoDaConta />
     </>
   );
 }
@@ -392,6 +395,92 @@ function DescontoDoFuncionario() {
           onChange={(e) => setValor(e.target.value)}
           data-testid="porcento-funcionario"
         />
+      )}
+    </Bloco>
+  );
+}
+
+type AvisoDaContaDoFuncionario = { limiteCentavos: number; podeMudar: boolean };
+
+/** Limite do aviso da conta do funcionário: acima dele, a gerência e o financeiro recebem um alerta (uma vez até a próxima quitação). */
+function AvisoDaConta() {
+  const [dados, setDados] = useState<AvisoDaContaDoFuncionario | null>(null);
+  const [valor, setValor] = useState("");
+  const [erro, setErro] = useState("");
+  const [erroLeitura, setErroLeitura] = useState("");
+  const carregar = useCallback(async (vivo: () => boolean = () => true) => {
+    setErroLeitura("");
+    const r = await chamar<AvisoDaContaDoFuncionario>("/api/caixa/conta-funcionario/aviso");
+    if (!vivo()) return;
+    if (r.ok && r.dados) {
+      setDados(r.dados);
+      setValor(emTexto(r.dados.limiteCentavos));
+    } else setErroLeitura(r.mensagem);
+  }, []);
+  useEffect(() => {
+    let vivo = true;
+    void carregar(() => vivo);
+    return () => {
+      vivo = false;
+    };
+  }, [carregar]);
+  const mudou = !!dados?.podeMudar && centavosDoTexto(valor) !== dados.limiteCentavos;
+  const quemMuda = useMemo(() => quemPode("funcionarios.aviso_conta"), []);
+
+  async function salvar(): Promise<boolean> {
+    setErro("");
+    const c = centavosDoTexto(valor);
+    if (c === null) {
+      setErro("Digite o valor em reais, como 200,00.");
+      return false;
+    }
+    const r = await chamar<AvisoDaContaDoFuncionario>("/api/caixa/conta-funcionario/aviso", "POST", { limiteCentavos: c });
+    if (!r.ok || !r.dados) {
+      setErro(r.mensagem);
+      return false;
+    }
+    setDados(r.dados);
+    setValor(emTexto(r.dados.limiteCentavos));
+    return true;
+  }
+  usarPendencia("aviso-conta-funcionario", "Aviso da conta do funcionário", mudou, salvar, () => {
+    if (dados) setValor(emTexto(dados.limiteCentavos));
+    setErro("");
+  });
+
+  return (
+    <Bloco
+      id="aviso-conta-funcionario"
+      titulo="Aviso da conta do funcionário"
+      explicacao="Quando o que um funcionário deve na conta passa deste valor, os sócios, o administrador e o financeiro recebem um alerta. Não há limite de compra: é só o aviso. Só os sócios mudam o valor."
+      erro={erro}
+      testid="aviso-conta-funcionario"
+    >
+      {!dados && !erroLeitura && <p className="cfg-carregando">Carregando...</p>}
+      {!dados && erroLeitura && <ErroDaLeitura mensagem={erroLeitura} aoTentarDeNovo={() => void carregar()} />}
+      {dados && !dados.podeMudar && (
+        <div className="cfg-leitura" data-testid="aviso-conta-so-leitura">
+          <p className="cfg-leitura__valor">{reais(dados.limiteCentavos)}</p>
+          <p className="cfg-leitura__quem">Só para ler. Quem muda: {quemMuda}.</p>
+        </div>
+      )}
+      {dados?.podeMudar && (
+        <Campo
+          rotulo="Avisar acima de (R$)"
+          explicacao="O valor da conta do funcionário que gera o alerta."
+          exemplo="200,00"
+          inputMode="decimal"
+          className="cfg-dinheiro"
+          prefixo="R$"
+          value={valor}
+          onChange={(e) => setValor(e.target.value)}
+          data-testid="limite-aviso-conta"
+        />
+      )}
+      {mudou && dados && (
+        <Aviso tipo="atencao" data-testid="aviso-limite-conta">
+          Ao salvar, {nomesDosCargos(CARGOS_AVISADOS_DA_TOLERANCIA)} recebem um alerta com o valor de antes ({reais(dados.limiteCentavos)}) e o novo.
+        </Aviso>
       )}
     </Bloco>
   );

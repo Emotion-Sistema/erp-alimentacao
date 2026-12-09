@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { consultar, entrar, janelaEmGaveta, janelaSemEstouro, loginDoCargo, mostrarColuna, semEstouroDeLargura, sql } from "./ajudas";
 
 // Parte 11b do layout novo (decisão 0042): Alterações de pedidos, Auditoria, Comunicados, Empresas e o Clube (prêmios e
-// campanhas) na LISTA PADRÃO; Minha conta no modelo Configurações; Contas, Pacote contábil e Compras de materiais continuam
+// campanhas) na LISTA PADRÃO; Minha conta no modelo Configurações; Pacote contábil e Compras de materiais continuam (Contas ganhou tela na E21)
 // "em construção". O que se confere: visões que somam, busca sem acento, chips, Colunas guardadas, gaveta pelo teclado,
 // um laranja só, carregando e erro com "Tentar de novo", celular com cartões, e quem pode o quê (a tela recusa e a API
 // responde 403). Só dados fictícios.
@@ -593,10 +593,9 @@ test.describe("Minha conta", () => {
 
 // ---------------------------------------------------------------- telas ainda em construção
 
-test("Contas, Pacote contábil e Compras de materiais continuam em construção, com a mesma permissão", async ({ page }) => {
+test("Pacote contábil e Compras de materiais continuam em construção, com a mesma permissão (Contas é da E21: financeiro.spec.ts)", async ({ page }) => {
   await entrar(page, loginDoCargo("financeiro"));
   for (const [caminho, titulo] of [
-    ["/financeiro", "Contas"],
     ["/financeiro/contabil", "Pacote contábil"],
     ["/estoque/materiais", "Compras de materiais"],
   ] as const) {

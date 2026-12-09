@@ -83,8 +83,11 @@ desconto nos produtos da loja.** O sistema já nasce com essa regra (E17).
   pedido fica pago para a loja e o valor vai para o saldo devedor daquele funcionário, com extrato
   (data, itens, desconto, valor). O funcionário vê o próprio extrato no aplicativo dele. A conta é
   quitada no caixa (dinheiro, Pix, cartão), por inteiro ou em partes, ou na data combinada.
-  Hipóteses a confirmar: fechamento no fim do mês; sem limite de saldo, mas o gerente recebe aviso
-  acima de um valor que ele define; ao ser desligado, o saldo aberto aparece para o financeiro.
+  Hipóteses a confirmar: fechamento no fim do mês; sem limite de saldo, mas há aviso acima de um valor;
+  ao ser desligado, o saldo aberto aparece para o financeiro.
+  **Decidido pelo responsável (08/12/2026, decisão 0044):** a conta do funcionário é dado do financeiro: o
+  gerente (não sócio) não vê consumo, saldo nem extrato de ninguém (só a própria conta, em Minha conta). O aviso
+  acima do valor vai aos sócios, ao administrador e ao financeiro, e **quem define o valor são os sócios**.
   **Desconto em folha de pagamento**, se a casa quiser, só depois de confirmado com o contador
   (regras trabalhistas): o sistema não decide isso sozinho.
 - Ainda hipótese: é para consumo do próprio funcionário (não de parentes ou amigos); sem limite por
