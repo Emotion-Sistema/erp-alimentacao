@@ -185,7 +185,9 @@ jobs:
         with:
           fetch-depth: 0
       - name: Scripts do backup sem erro
-        run: shellcheck -S warning -x infra/backup/*.sh infra/backup/ensaio/*.sh
+        run: |
+          shellcheck -S warning -x infra/backup/*.sh infra/backup/ensaio/*.sh
+          bash infra/backup/ensaio/conferir-registro.teste.sh
       - name: Mudou algo do backup?
         id: mudou
         run: |
@@ -193,8 +195,11 @@ jobs:
           if git diff --name-only "$base"...HEAD | grep -qE '^(infra/backup/|packages/banco/migracoes/|infra/homologacao/(compose\.yml|Dockerfile))'; then
             echo "sim=1" >> "$GITHUB_OUTPUT"
           fi
+      # Imagens base pelo espelho (sem o limite de consultas do Docker Hub) e montagem com 3 tentativas (comum-ensaio.sh):
+      # rede ruim não deixa o trabalho vermelho, e o ensaio nunca é pulado nem marcado como "pode falhar".
       - name: Ensaio de restauração (versão curta)
         if: steps.mudou.outputs.sim == '1'
         env:
           ERP_ENSAIO_CURTO: "1"
+          ERP_ENSAIO_ESPELHO: mirror.gcr.io/library/
         run: bash infra/backup/ensaio-restauracao.sh

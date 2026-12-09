@@ -126,16 +126,26 @@ FIM
   montar() { # montar <imagem> <Dockerfile> <contexto>
     if [ "${ERP_ENSAIO_REAPROVEITAR:-}" = 1 ] && docker image inspect "$1" >/dev/null 2>&1; then
       ok "imagem $1 reaproveitada"
-    else
-      docker build -q "${extra[@]}" -t "$1" -f "$2" "$3" >/dev/null || falha "montar a imagem $1"
+      return 0
     fi
+    # Rede ruim ou limite de consultas não podem derrubar o ensaio: 3 tentativas, com espera crescente. Erro no
+    # Dockerfile falha nas 3 e para (nada é pulado).
+    local tentativa
+    for tentativa in 1 2 3; do
+      docker build -q "${extra[@]}" -t "$1" -f "$2" "$3" >/dev/null && return 0
+      [ "$tentativa" = 3 ] || { echo "montar $1: tentativa $tentativa falhou; de novo em $((tentativa * 30)) s"; sleep $((tentativa * 30)); }
+    done
+    falha "montar a imagem $1 (3 tentativas)"
   }
   # ERP_ENSAIO_ESPELHO (ex.: mirror.gcr.io/library/): as imagens base vêm do espelho, não do Docker Hub, que limita as
   # consultas (429). A imagem do sistema segue o Dockerfile da homologação como está.
   local espelho="${ERP_ENSAIO_ESPELHO:-}"
+  extra+=(--build-arg "IMAGEM_NODE=${espelho}node:22-bookworm-slim")
   montar "erp-app:$VERSAO" infra/homologacao/Dockerfile .
   extra+=(--build-arg "IMAGEM_BASE=${espelho}postgres:16")
   montar erp-banco:16 infra/backup/Dockerfile infra/backup
+  # Os mesmos argumentos para quem monta o banco dentro dos scripts (ligar.sh, restaurar.sh): cai no cache.
+  export ERP_MONTAR_ARGS="${extra[*]}"
   extra+=(--build-arg "ESPELHO=$espelho")
   montar e22-s3-teste:1 infra/backup/ensaio/s3-teste.Dockerfile infra/backup/ensaio
   ok "imagens prontas em $(duracao $(($(agora_s) - t0))): $(docker run --rm --entrypoint pgbackrest erp-banco:16 version), $(docker run --rm --entrypoint postgres erp-banco:16 --version)"

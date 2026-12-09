@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, type Banco } from "@erp/banco";
 import { semear, SENHA_DE_TESTE } from "@erp/dominio";
-import { entrarNaSessao, novoUsuario, quemSouEu, sairDaSessao, saude, usarBanco, verUsuarios } from "../src/servidor/rotas";
+import { entrarNaSessao, esquecerSaudeGuardada, novoUsuario, quemSouEu, sairDaSessao, saude, SAUDE_POR_MINUTO, usarBanco, verUsuarios } from "../src/servidor/rotas";
 
 const BASE = "http://gestao.teste";
 let db: Banco;
@@ -35,15 +35,39 @@ async function entrarComo(login: string): Promise<string> {
 }
 
 describe("API da gestão", () => {
-  it("saúde responde sem dado interno", async () => {
+  it("saúde para quem é de fora: só ok e a versão, sem o estado da cozinha e do worker", async () => {
+    esquecerSaudeGuardada();
     const r = await saude(req("/api/saude"));
     expect(r.status).toBe(200);
-    // Worker e outbox só como palavra (E22, decisão 0049): nenhum número, nenhum detalhe interno.
-    const corpo = await r.json();
+    expect(await r.json()).toEqual({ ok: true, versao: "desenvolvimento" });
+  });
+
+  it("saúde para quem entrou: worker e outbox só como palavra (E22, decisão 0049), nenhum número", async () => {
+    esquecerSaudeGuardada();
+    const cookie = await entrarComo("gerente");
+    const corpo = await (await saude(req("/api/saude", { cookie }))).json();
     expect(Object.keys(corpo).sort()).toEqual(["ok", "outbox", "versao", "worker"]);
-    expect(corpo).toMatchObject({ ok: true, versao: "desenvolvimento" });
     expect(["ok", "parado", "sem_sinal"]).toContain(corpo.worker);
     expect(["ok", "atrasada"]).toContain(corpo.outbox);
+  });
+
+  it("saúde: limite por endereço (atrás do proxy) e a conta guardada por alguns segundos", async () => {
+    esquecerSaudeGuardada();
+    const antes = process.env.CONFIAR_PROXY;
+    process.env.CONFIAR_PROXY = "1";
+    try {
+      const de = (ip: string) => req("/api/saude", { headers: { "x-forwarded-for": ip } });
+      for (let i = 0; i < SAUDE_POR_MINUTO; i++) expect((await saude(de("203.0.113.7"))).status).toBe(200);
+      const r = await saude(de("203.0.113.7"));
+      expect(r.status).toBe(429);
+      expect(await r.json()).toEqual({ erro: "muitas_requisicoes" });
+      // Outro endereço segue respondendo.
+      expect((await saude(de("203.0.113.8"))).status).toBe(200);
+    } finally {
+      if (antes === undefined) delete process.env.CONFIAR_PROXY;
+      else process.env.CONFIAR_PROXY = antes;
+      esquecerSaudeGuardada();
+    }
   });
 
   it("saúde mostra a versão só quando é um commit (nada inventado pelo ambiente)", async () => {

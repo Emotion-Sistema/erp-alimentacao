@@ -109,19 +109,27 @@ const ESQUEMA_DOS_FATOS = z.object({
     info: z.unknown().optional(),
     /** Erro ao ler o backup (destino fora do ar, chave errada...). */
     erro: z.string().max(4000).optional(),
+    /** Resultado da última execução de cada tarefa do backup.sh (estado/backup-<tipo>.json no servidor). */
+    execucoes: z
+      .array(z.object({ tipo: z.string().max(20), ok: z.boolean(), em: z.string().datetime({ offset: true }), mensagem: z.string().max(500) }))
+      .max(10)
+      .optional(),
   }),
   wal: z.object({ prontosParaEnviar: z.number().int().min(0), maisAntigoSegundos: z.number().min(0).nullable() }).optional(),
   discos: z.array(z.object({ ponto: z.string().max(200), usoPorcento: z.number().min(0).max(100), livreMb: z.number().min(0) })).max(20),
   worker: z.object({ conteiner: z.enum(["rodando", "parado", "desconhecido"]), reinicios: z.number().int().min(0).optional() }),
+  /** Restauração feita e ainda não protegida (estado/restauracao-pendente): só o "erp backup proteger" tira. */
+  restauracaoPendente: z.object({ desde: z.string().max(60), detalhe: z.string().max(300) }).nullable().optional(),
 });
 export type FatosDoServidor = z.infer<typeof ESQUEMA_DOS_FATOS>;
 export const lerFatosDoServidor = (dados: unknown): FatosDoServidor => ESQUEMA_DOS_FATOS.parse(dados);
 
-export const CODIGOS_DA_OPERACAO = ["backup", "wal", "disco", "worker", "outbox"] as const;
+export const CODIGOS_DA_OPERACAO = ["restauracao", "backup", "wal", "disco", "worker", "outbox"] as const;
 export type CodigoDaOperacao = (typeof CODIGOS_DA_OPERACAO)[number];
 export type ProblemaDaOperacao = { codigo: CodigoDaOperacao | "banco"; prioridade: Prioridade; texto: string };
 
 export const TITULO_DA_OPERACAO: Readonly<Record<CodigoDaOperacao, string>> = {
+  restauracao: "Restauração do banco",
   backup: "Backup do banco",
   wal: "Cópia contínua do banco",
   disco: "Disco do servidor",
@@ -131,6 +139,12 @@ export const TITULO_DA_OPERACAO: Readonly<Record<CodigoDaOperacao, string>> = {
 
 const horas = (s: number) => (s >= 5400 ? `${Math.round(s / 3600)} h` : `${Math.max(1, Math.round(s / 60))} min`);
 const curto = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, 200);
+const NOME_DA_TAREFA: Readonly<Record<string, string>> = {
+  completo: "O backup completo",
+  diferencial: "O backup diferencial",
+  verificar: "A verificação semanal do backup",
+  proteger: "O \"erp backup proteger\"",
+};
 
 type BackupDoInfo = { type?: string; error?: boolean; timestamp?: { stop?: number } };
 type StanzaDoInfo = { name?: string; status?: { code?: number; message?: string }; backup?: BackupDoInfo[] };
@@ -140,6 +154,14 @@ export function avaliarOperacao(fatos: FatosDoServidor, saude: SaudeDoBanco | nu
   const agora = new Date(fatos.coletadoEm).getTime() / 1000;
   const p: ProblemaDaOperacao[] = [];
   if (!saude) p.push({ codigo: "banco", prioridade: "urgente", texto: "O banco de dados não respondeu ao vigia." });
+  const pendente = fatos.restauracaoPendente ?? null;
+  if (pendente) {
+    p.push({
+      codigo: "restauracao",
+      prioridade: "urgente",
+      texto: `Há uma restauração do banco esperando conferência desde ${curto(pendente.desde)} (${curto(pendente.detalhe)}). Até rodar "erp backup proteger", o servidor fica sem atualização automática e sem backup novo.`,
+    });
+  }
 
   if (fatos.worker.conteiner === "parado") {
     p.push({ codigo: "worker", prioridade: "urgente", texto: "O worker está parado: pedidos não chegam às telas da cozinha e os avisos automáticos param. Rode no servidor: erp situacao." });
@@ -152,12 +174,23 @@ export function avaliarOperacao(fatos: FatosDoServidor, saude: SaudeDoBanco | nu
   }
 
   if (fatos.backup.ligado) {
-    const problemaDoBackup = avaliarBackup(fatos, agora, limites);
-    if (problemaDoBackup) p.push({ codigo: "backup", prioridade: "urgente", texto: problemaDoBackup });
+    const doBackup = [avaliarBackup(fatos, agora, limites), ...execucoesQueFalharam(fatos)].filter((x): x is string => !!x);
+    if (doBackup.length) p.push({ codigo: "backup", prioridade: "urgente", texto: doBackup.join(" ") });
     const wal = fatos.wal;
     const walParado = wal && wal.maisAntigoSegundos !== null && wal.maisAntigoSegundos > limites.walMinutos * 60;
-    if (walParado) {
-      const falhando = saude && saude.arquivador.falhas > 0 && saude.arquivador.ultimaFalhaSegundos !== null && (saude.arquivador.ultimoOkSegundos === null || saude.arquivador.ultimaFalhaSegundos < saude.arquivador.ultimoOkSegundos);
+    if (saude && !saude.arquivador.ligado && !pendente) {
+      // Backup ligado no servidor, mas o banco não manda o registro (subiu sem a peça do backup ou com o envio desligado).
+      p.push({
+        codigo: "wal",
+        prioridade: "urgente",
+        texto: "O envio contínuo do registro do banco está DESLIGADO: se o servidor cair, perde-se tudo desde o último backup diário. Rode no servidor: erp backup proteger.",
+      });
+    } else if (walParado) {
+      const falhando =
+        saude &&
+        saude.arquivador.falhas > 0 &&
+        saude.arquivador.ultimaFalhaSegundos !== null &&
+        (saude.arquivador.ultimoOkSegundos === null || saude.arquivador.ultimaFalhaSegundos < saude.arquivador.ultimoOkSegundos);
       p.push({
         codigo: "wal",
         prioridade: "urgente",
@@ -179,6 +212,16 @@ export function avaliarOperacao(fatos: FatosDoServidor, saude: SaudeDoBanco | nu
     });
   }
   return p;
+}
+
+/** A última execução de cada tarefa do backup que falhou (backup, verificação com arquivo estragado ou buraco no registro). */
+function execucoesQueFalharam(fatos: FatosDoServidor): string[] {
+  return (fatos.backup.execucoes ?? [])
+    .filter((e) => !e.ok)
+    .map((e) => {
+      const quando = new Date(e.em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(", ", " ");
+      return `${NOME_DA_TAREFA[e.tipo] ?? `A tarefa ${curto(e.tipo)} do backup`} de ${quando} falhou: ${curto(e.mensagem)}.`;
+    });
 }
 
 function avaliarBackup(fatos: FatosDoServidor, agora: number, limites: LimitesDaOperacao): string | null {
@@ -203,9 +246,10 @@ function avaliarBackup(fatos: FatosDoServidor, agora: number, limites: LimitesDa
 }
 
 /**
- * Grava os alertas dos problemas, sem repetir: cada código alerta uma vez e de novo só depois de `repetirHoras`
- * enquanto continuar; quando some, um aviso informativo "voltou ao normal". Numa transação com trava, então dois
- * vigias juntos não duplicam. Para todas as unidades (o servidor é um só).
+ * Quem recebe: cada pessoa com um dos cargos da operação, UMA vez (na primeira unidade em que tem o cargo), mesmo que veja
+ * várias unidades. Sem repetir: cada código alerta uma vez por pessoa e de novo só depois de `repetirHoras` enquanto
+ * continuar, ou na hora se a prioridade subir (disco de "atenção" para "urgente"); quando some, um aviso informativo
+ * "voltou ao normal". Numa transação com trava: dois vigias juntos não duplicam.
  */
 export async function alertarOperacao(
   db: Banco,
@@ -213,26 +257,34 @@ export async function alertarOperacao(
   limites: LimitesDaOperacao = LIMITES_DA_OPERACAO,
 ): Promise<{ alertados: CodigoDaOperacao[]; normalizados: CodigoDaOperacao[] }> {
   const r = { alertados: [] as CodigoDaOperacao[], normalizados: [] as CodigoDaOperacao[] };
+  const peso = (p: string) => (p === "urgente" ? 2 : p === "normal" ? 1 : 0);
   // Dentro de uma transação já aberta (testes), usa a mesma; senão abre a sua.
   const emTransacao = (fn: (trx: Banco) => Promise<void>) => (db.isTransaction ? fn(db) : db.transaction().execute(fn));
   await emTransacao(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(4922000049)`.execute(trx);
-    const unidades = (await sql<{ id: number }>`SELECT id FROM unidade ORDER BY id`.execute(trx)).rows.map((u) => u.id);
+    const pessoas = (
+      await sql<{ usuario: number; unidade: number }>`
+        SELECT up.usuario_id AS usuario, min(up.unidade_id) AS unidade FROM usuario_perfil up
+        WHERE up.removido_em IS NULL AND up.perfil_codigo = ANY(${sql.val([...CARGOS_DA_OPERACAO])}::text[])
+        GROUP BY up.usuario_id ORDER BY up.usuario_id`.execute(trx)
+    ).rows;
     for (const codigo of CODIGOS_DA_OPERACAO) {
       const problema = problemas.find((x) => x.codigo === codigo);
       let alertou = false;
       let normalizou = false;
-      for (const unidadeId of unidades) {
+      for (const { usuario, unidade } of pessoas) {
         const ultimo = (
-          await sql<{ tipo: string; horas: number }>`
-            SELECT tipo, extract(epoch FROM clock_timestamp() - criado_em) / 3600 AS horas FROM aviso
-            WHERE unidade_id = ${unidadeId} AND (tipo = ${`operacao.${codigo}`} OR (tipo = 'operacao.normal' AND dados->>'codigo' = ${codigo}))
+          await sql<{ tipo: string; prioridade: string; horas: number }>`
+            SELECT tipo, prioridade, extract(epoch FROM clock_timestamp() - criado_em) / 3600 AS horas FROM aviso
+            WHERE para_usuario_id = ${usuario} AND (tipo = ${`operacao.${codigo}`} OR (tipo = 'operacao.normal' AND dados->>'codigo' = ${codigo}))
             ORDER BY id DESC LIMIT 1`.execute(trx)
         ).rows[0];
         if (problema) {
-          if (ultimo && ultimo.tipo !== "operacao.normal" && Number(ultimo.horas) < limites.repetirHoras) continue;
+          const jaAvisado = ultimo && ultimo.tipo !== "operacao.normal";
+          if (jaAvisado && Number(ultimo.horas) < limites.repetirHoras && peso(problema.prioridade) <= peso(ultimo.prioridade)) continue;
           await criarAlerta(trx, {
-            unidadeId,
+            unidadeId: unidade,
+            paraUsuarioId: usuario,
             paraCargos: CARGOS_DA_OPERACAO,
             tipo: `operacao.${codigo}`,
             texto: `${TITULO_DA_OPERACAO[codigo]}: ${problema.texto}`,
@@ -242,7 +294,8 @@ export async function alertarOperacao(
           alertou = true;
         } else if (ultimo && ultimo.tipo !== "operacao.normal") {
           await criarAlerta(trx, {
-            unidadeId,
+            unidadeId: unidade,
+            paraUsuarioId: usuario,
             paraCargos: CARGOS_DA_OPERACAO,
             tipo: "operacao.normal",
             texto: `${TITULO_DA_OPERACAO[codigo]}: voltou ao normal.`,
@@ -259,10 +312,23 @@ export async function alertarOperacao(
   return r;
 }
 
-/** O vigia inteiro: saúde do banco + fatos do servidor -> problemas -> alertas. */
-export async function vigiarOperacao(db: Banco, fatos: FatosDoServidor, limites: LimitesDaOperacao = LIMITES_DA_OPERACAO) {
-  const saude = await saudeDoBanco(db);
-  const problemas = avaliarOperacao(fatos, saude, limites);
+/**
+ * O vigia inteiro: saúde do banco + fatos do servidor -> problemas -> alertas. "Worker parado" pela batida só vale se a
+ * segunda leitura, `confirmarMs` depois, confirmar (um laço lento num instante não vira alarme).
+ */
+export async function vigiarOperacao(
+  db: Banco,
+  fatos: FatosDoServidor,
+  limites: LimitesDaOperacao = LIMITES_DA_OPERACAO,
+  opcoes: { confirmarMs?: number } = {},
+) {
+  let saude = await saudeDoBanco(db);
+  let problemas = avaliarOperacao(fatos, saude, limites);
+  if (fatos.worker.conteiner !== "parado" && problemas.some((x) => x.codigo === "worker")) {
+    await new Promise((ok) => setTimeout(ok, opcoes.confirmarMs ?? 10_000));
+    saude = await saudeDoBanco(db);
+    problemas = avaliarOperacao(fatos, saude, limites);
+  }
   const alertas = await alertarOperacao(db, problemas, limites);
   return { saude, problemas, ...alertas };
 }

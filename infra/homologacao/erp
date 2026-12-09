@@ -40,8 +40,10 @@ case "${1:-ajuda}" in
       kit)
         echo "KIT DE RECUPERAÇÃO: guarde TUDO abaixo no gerenciador de senhas dos sócios e numa folha impressa em"
         echo "envelope lacrado no cofre. Não mande por chat nem e-mail. Sem isto, o backup não pode ser lido."
-        echo; echo "----- /opt/erp/segredos/backup.env -----"; cat "$RAIZ/segredos/backup.env"
-        echo; echo "----- /opt/erp/segredos/erp.env -----"; cat "$RAIZ/segredos/erp.env"; echo "-----" ;;
+        echo; echo "----- arquivo inteiro: /opt/erp/segredos/backup.env -----"; cat "$RAIZ/segredos/backup.env"
+        # Do erp.env, só a chave que cifra o segundo fator e o Pix no banco. As senhas do banco e o ERP_DOMINIO ficam
+        # as do servidor novo (a restauração acerta a do superusuário; LEIA-ME.md).
+        echo; echo "----- só esta linha de /opt/erp/segredos/erp.env -----"; grep '^ERP_CHAVE_SEGREDOS=' "$RAIZ/segredos/erp.env"; echo "-----" ;;
       *) echo "uso: erp backup situacao | agora [completo|diferencial] | verificar | restaurar --ultimo|--ate \"AAAA-MM-DD HH:MM\" [...] | proteger | ligar | kit"; exit 1 ;;
     esac ;;
   vigia) bash "$CODIGO/infra/backup/vigia.sh" ;;

@@ -9,9 +9,9 @@
 ARG IMAGEM_BASE=postgres:16
 FROM ${IMAGEM_BASE}
 ARG HTTPS_PROXY=""
-# PGBACKREST_VERSAO vazio = a versão do repositório no dia da montagem (o ensaio registra qual foi). Para fixar:
-# --build-arg PGBACKREST_VERSAO=2.xx-1.pgdg13+1
-ARG PGBACKREST_VERSAO=""
+# Versão FIXA, a ensaiada (decisão 0049). Trocar = mudar aqui e rodar os três ensaios de novo. Se o repositório deixar de
+# oferecer esta versão, a montagem para com erro claro do apt (e a atualização automática fica na versão anterior).
+ARG PGBACKREST_VERSAO="2.60.1-1.pgdg13+1"
 RUN --mount=type=secret,id=ca_extra,required=false,target=/run/secrets/ca_extra,mode=0444 \
   set -eu; \
   if [ -s /run/secrets/ca_extra ]; then \

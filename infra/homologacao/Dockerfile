@@ -2,7 +2,10 @@
 # Montada no próprio servidor de homologação a partir do commit marcado (decisão 0014).
 # O segredo opcional "ca_extra" só existe onde a rede passa por um proxy com certificado
 # próprio (sessão do Claude); o servidor não usa.
-FROM node:22-bookworm-slim AS base
+# IMAGEM_NODE: no servidor, a de sempre. Nos ensaios (sessão e CI) pode vir de um espelho do Docker Hub
+# (ex.: mirror.gcr.io/library/node:22-bookworm-slim), que não tem o limite de consultas (429) (E22, decisão 0049).
+ARG IMAGEM_NODE=node:22-bookworm-slim
+FROM ${IMAGEM_NODE} AS base
 ENV CI=1 NEXT_TELEMETRY_DISABLED=1
 RUN --mount=type=secret,id=ca_extra,required=false,target=/run/secrets/ca_extra \
   NODE_EXTRA_CA_CERTS=/run/secrets/ca_extra npm install -g pnpm@10.28.0 && npm cache clean --force

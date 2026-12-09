@@ -59,11 +59,15 @@ ok "backup completo no destino ($tamanho_backup)"
 medir movimento_2 movimento "$ORIGINAL" pedidos "$N2A" 0 >/dev/null
 
 titulo "3. O PONTO no tempo"
+# O --ate aceita só AAAA-MM-DD HH:MM: o ponto é o próximo minuto cheio no relógio do banco. Nada do movimento grava
+# entre o fim do movimento e 2 s depois desse minuto (a impressão digital é tirada aí).
 sleep 2
-PONTO_UTC="$(sql_no "$ORIGINAL" "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')")"
+espera="$(sql_no "$ORIGINAL" "SELECT ceil(extract(epoch FROM date_trunc('minute', clock_timestamp()) + interval '1 minute' - clock_timestamp()))::int + 2")"
+sleep "$espera"
+PONTO_UTC="$(sql_no "$ORIGINAL" "SELECT to_char(date_trunc('minute', clock_timestamp()) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI')")"
 DIGITAL_PONTO="$(sql_no "$ORIGINAL" "$DIGITAL")"
 MAIOR_PEDIDO_PONTO="$(sql_no "$ORIGINAL" "SELECT max(id) FROM pedido")"
-PONTO_LOJA="$(TZ=America/Sao_Paulo date -d "$PONTO_UTC UTC" '+%Y-%m-%d %H:%M:%S')"
+PONTO_LOJA="$(TZ=America/Sao_Paulo date -d "$PONTO_UTC UTC" '+%Y-%m-%d %H:%M')"
 sleep 2
 ok "ponto escolhido: $PONTO_LOJA (horário da loja); impressão digital: $DIGITAL_PONTO"
 
@@ -100,15 +104,21 @@ ok "impressão digital igual à do ponto: contagens, dinheiro, estoque (total e 
 [ "$(sql_no "$RESTAURADO" "SHOW archive_mode")" = off ] || falha "o banco restaurado está mandando registro para o destino do original"
 ok "nenhum pedido depois do ponto; o restaurado NÃO manda registro ao destino do original"
 curlk() { curl -sk --connect-to "gestao.localhost:443:127.0.0.1:$PORTA_HTTPS" "$@"; }
-r="$(curlk -o "$TEMP/login" -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://gestao.localhost' \
+r="$(curlk -D "$TEMP/login-cabecalhos" -o "$TEMP/login" -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://gestao.localhost' \
   -d '{"login":"gerente","senha":"senha-de-teste-123"}' https://gestao.localhost/api/sessao)"
 [ "$r" = 200 ] || { cat "$TEMP/login"; falha "login de teste no sistema restaurado ($r)"; }
 T[rto_ate_o_login]=$(($(agora_s) - T0_RTO))
 ORDEM+=(rto_ate_o_login)
 ok "login de teste (gerente) pelo HTTPS do servidor restaurado: 200 (do início da restauração ao login: $(duracao "${T[rto_ate_o_login]}"))"
-for _ in $(seq 1 30); do curlk https://gestao.localhost/api/saude | grep -q '"worker":"ok"' && break; sleep 2; done
-curlk https://gestao.localhost/api/saude | grep -q '"worker":"ok"' || { curlk https://gestao.localhost/api/saude; falha "saúde sem o worker no restaurado"; }
-ok "saúde do restaurado: $(curlk https://gestao.localhost/api/saude | sed -E 's/"versao":"[0-9a-f]+"/"versao":"…"/')"
+# Para quem é de fora, a saúde diz só "ok" e a versão; logado, diz o worker e a outbox.
+[ "$(curlk https://gestao.localhost/api/saude | jq -c 'keys')" = '["ok","versao"]' ] || { curlk https://gestao.localhost/api/saude; falha "a saúde mostra detalhe a quem é de fora"; }
+cookie="$(grep -i '^set-cookie: __Host-erp_sessao=' "$TEMP/login-cabecalhos" | head -1 | sed -E 's/^[Ss]et-[Cc]ookie: ([^;]*).*/\1/')"
+saude_logado() { curlk -H "cookie: $cookie" https://gestao.localhost/api/saude; }
+for _ in $(seq 1 30); do saude_logado | grep -q '"worker":"ok"' && break; sleep 2; done
+saude_logado | grep -q '"worker":"ok"' || { saude_logado; falha "saúde sem o worker no restaurado"; }
+ok "saúde do restaurado (logado): $(saude_logado | sed -E 's/"versao":"[0-9a-f]+"/"versao":"…"/'); para quem é de fora só ok e versão"
+[ -f "$TEMP/raiz-$RESTAURADO/estado/restauracao-pendente" ] || falha "a restauração não deixou a trava (atualização automática e backup diário esperando o proteger)"
+ok "trava de restauração pendente no restaurado: $(cat "$TEMP/raiz-$RESTAURADO/estado/restauracao-pendente")"
 
 titulo "6. Reconciliação: o que ficou entre o ponto e a falha"
 # Aqui o disco do original ainda existe (num desastre de verdade, não): sobe só o banco dele, sem mandar registro.

@@ -17,6 +17,7 @@ SUDO=""
 marca() { sql_no "$P" "SELECT coalesce(max(id), 0) FROM aviso"; }
 alertas_desde() { sql_no "$P" "SELECT coalesce(string_agg(DISTINCT tipo || coalesce('/' || (dados->>'codigo'), ''), ','), '') FROM aviso WHERE tipo LIKE 'operacao.%' AND id > $1"; }
 # vigia [VAR=valor...]: roda o vigia do servidor; deixa a saída em $TEMP/vigia.log e o código em VIGIA_CODIGO.
+export ERP_VIGIA_CONFIRMAR_S=2
 vigia() {
   VIGIA_CODIGO=0
   env "$@" ERP_PROJETO="$P" ERP_ENSAIO_REDE="$P" ERP_RAIZ="$TEMP/raiz-$P" bash infra/backup/vigia.sh >"$TEMP/vigia.log" 2>&1 || VIGIA_CODIGO=$?
@@ -103,6 +104,21 @@ grep -oE '\{"processo":"vigia".*\}' "$TEMP/vigia.log" | jq -e '.problemas[] | se
 alertas_desde "$m" | grep -q 'operacao.disco' || falha "sem alerta do disco cheio"
 ok "disco cheio: alerta urgente (100% usado)"
 
+titulo "Vigia: envio contínuo desligado com o backup ligado (banco subiu sem a peça do backup)"
+ERP_BACKUP_ARQUIVAR=off no "$P" up -d --wait banco >/dev/null
+[ "$(sql_no "$P" "SHOW archive_mode")" = off ] || falha "não consegui desligar o envio para o ensaio"
+m=$(marca)
+vigia
+problemas | grep -q wal && grep -q 'DESLIGADO' "$TEMP/vigia.log" || { cat "$TEMP/vigia.log"; falha "o vigia ficou calado com o envio desligado"; }
+alertas_desde "$m" | grep -q 'operacao.wal' || falha "sem alerta do envio desligado"
+no "$P" up -d --wait banco >/dev/null
+[ "$(sql_no "$P" "SHOW archive_mode")" = on ] || falha "o envio não voltou"
+espera_ate 60 batida_nova || falha "o worker não voltou a bater depois do banco reiniciar"
+m=$(marca)
+vigia
+alertas_desde "$m" | grep -q 'operacao.normal/wal' || { cat "$TEMP/vigia.log"; falha "sem o 'voltou ao normal' do envio"; }
+ok "envio desligado: alerta urgente; religado: voltou ao normal"
+
 titulo "Destino fora do ar: registro parado, backup falha com mensagem clara, vigia alerta"
 destino_fora
 virar_wal
@@ -113,6 +129,7 @@ c=0
 script_no "$P" backup.sh diferencial >"$TEMP/backup-fora.log" 2>&1 || c=$?
 [ "$c" != 0 ] && grep -q 'FALHOU' "$TEMP/backup-fora.log" || { tail -20 "$TEMP/backup-fora.log"; falha "o backup com o destino fora não falhou com clareza"; }
 ok "backup com o destino fora: $(grep -m1 'FALHOU' "$TEMP/backup-fora.log")"
+jq -e '.ok == false' "$TEMP/raiz-$P/estado/backup-diferencial.json" >/dev/null || falha "o resultado do backup que falhou não foi gravado para o vigia"
 m=$(marca)
 vigia ERP_VIGIA_AGORA="$(date -d '+15 minutes' -Iseconds)"
 problemas | grep -q wal && problemas | grep -q backup || { cat "$TEMP/vigia.log"; falha "o vigia não viu o destino fora"; }
@@ -130,13 +147,18 @@ m=$(marca)
 vigia
 alertas_desde "$m" | grep -q 'operacao.normal/wal' || { cat "$TEMP/vigia.log"; falha "sem o 'voltou ao normal' do registro"; }
 ok "destino de volta: nada esperando; voltou ao normal"
+script_no "$P" backup.sh diferencial >"$TEMP/backup-volta.log" 2>&1 || { tail -20 "$TEMP/backup-volta.log"; falha "backup diferencial depois que o destino voltou"; }
+m=$(marca)
+vigia
+alertas_desde "$m" | grep -q 'operacao.normal/backup' || { cat "$TEMP/vigia.log"; falha "sem o 'voltou ao normal' do backup depois de um diferencial bom"; }
+ok "um diferencial bom depois: o backup também voltou ao normal"
 
 titulo "Restauração com a chave de criptografia errada"
 sed 's/^PGBACKREST_REPO1_CIPHER_PASS=.*/PGBACKREST_REPO1_CIPHER_PASS=chave-errada-do-ensaio-0000000000000000/' "$ERP_BACKUP_ENV" >"$TEMP/backup-chave-errada.env"
 ERP_BACKUP_ENV="$TEMP/backup-chave-errada.env" restauracao_deve_falhar e22-falha-chave "chave de criptografia" --ultimo
 
 titulo "Backup corrompido no destino"
-rotulo="$(script_no "$P" backup.sh situacao | grep -oE '[0-9]{8}-[0-9]{6}F' | tail -1)"
+rotulo="$(script_no "$P" backup.sh situacao | grep -oE '[0-9]{8}-[0-9]{6}F(_[0-9]{8}-[0-9]{6}[DI])?' | tail -1)"
 alvo="$(no_destino "
 k = [x for x in todos('erp-ensaio/backup/erp/$rotulo/pg_data/base/') if not x.endswith('/')]
 k.sort(key=lambda x: c.head_object(Bucket=B, Key=x)['ContentLength'])
@@ -150,14 +172,23 @@ c=0
 script_no "$P" backup.sh verificar >"$TEMP/verificar.log" 2>&1 || c=$?
 [ "$c" != 0 ] && grep -q 'FALHOU' "$TEMP/verificar.log" || { tail -20 "$TEMP/verificar.log"; falha "a verificação semanal não achou o backup corrompido"; }
 ok "a verificação semanal acha o arquivo estragado: $(grep -m1 'FALHOU' "$TEMP/verificar.log")"
+m=$(marca)
+vigia
+sql_no "$P" "SELECT texto FROM aviso WHERE tipo = 'operacao.backup' AND id > $m" | grep -q 'verificação semanal do backup' ||
+  { cat "$TEMP/vigia.log"; falha "a verificação que achou arquivo estragado não chegou aos sócios"; }
+ok "e o alerta chega aos sócios na gestão"
 restauracao_deve_falhar e22-falha-corrompido "não conseguiu restaurar" --ultimo
 
 titulo "Pedaço do registro (WAL) faltando"
-script_no "$P" backup.sh completo >"$TEMP/backup2.log" 2>&1 || { tail -20 "$TEMP/backup2.log"; falha "backup completo novo"; }
+# Dois completos novos: com retenção de 2, o backup estragado sai do destino (a verificação volta a passar nos arquivos).
+for _ in 1 2; do script_no "$P" backup.sh completo >"$TEMP/backup2.log" 2>&1 || { tail -20 "$TEMP/backup2.log"; falha "backup completo novo"; }; done
+script_no "$P" backup.sh verificar >"$TEMP/verificar-bom.log" 2>&1 || { tail -20 "$TEMP/verificar-bom.log"; falha "a verificação devia passar depois que o backup estragado saiu"; }
+ok "verificação com o destino bom: $(grep -m1 'verificação ok' "$TEMP/verificar-bom.log")"
 for _ in 1 2 3 4; do virar_wal; done
 espera_ate 120 sem_pendentes || falha "o registro não chegou ao destino"
-sleep 2
-DEPOIS_DO_BURACO="$(TZ=America/Sao_Paulo date -d '-1 second' '+%Y-%m-%d %H:%M:%S')"
+# O --ate aceita só AAAA-MM-DD HH:MM: espera o próximo minuto cheio (depois de todo o registro escrito).
+sleep $((62 - $(date +%-S)))
+DEPOIS_DO_BURACO="$(TZ=America/Sao_Paulo date '+%Y-%m-%d %H:%M')"
 inicio_wal="$(script_no "$P" backup.sh situacao | grep -A3 -E '[0-9]{8}-[0-9]{6}F' | grep -oE 'wal start/stop: [0-9A-F]{24}' | tail -1 | awk '{print $3}')"
 apagado="$(no_destino "
 k = sorted(x for x in todos('erp-ensaio/archive/erp/') if '/0000' in x and x.split('/')[-1][:24] > '$inicio_wal' and '.backup' not in x and '.history' not in x)
@@ -165,6 +196,14 @@ x = k[len(k) // 2]
 c.delete_object(Bucket=B, Key=x)
 print(x.split('/')[-1][:24], len(k))")"
 ok "apaguei do destino o pedaço $apagado (do total depois do backup)"
+c=0
+script_no "$P" backup.sh verificar >"$TEMP/verificar-buraco.log" 2>&1 || c=$?
+[ "$c" != 0 ] && grep -q 'falta o pedaço' "$TEMP/verificar-buraco.log" || { tail -20 "$TEMP/verificar-buraco.log"; falha "a verificação não achou o pedaço apagado (o pgbackrest verify sozinho não acha)"; }
+m=$(marca)
+vigia
+sql_no "$P" "SELECT texto FROM aviso WHERE tipo = 'operacao.backup' AND id > $m" | grep -q 'falta o pedaço' ||
+  { cat "$TEMP/vigia.log"; falha "o buraco no registro não chegou aos sócios"; }
+ok "verificação acha o pedaço apagado e o alerta chega aos sócios: $(grep -m1 'FALHOU' "$TEMP/verificar-buraco.log" | cut -c1-120)"
 restauracao_deve_falhar e22-falha-wal "falta o pedaço" --ultimo
 restauracao_deve_falhar e22-falha-wal-ate "não chega até o ponto pedido" --ate "$DEPOIS_DO_BURACO"
 novo_servidor e22-falha-lacuna

@@ -19,6 +19,12 @@ log() { echo "[erp-atualizar] $*"; }
 
 exec 9>"$ESTADO/trava"
 flock -n 9 || { log "outra atualização em andamento"; exit 0; }
+# Restauração do banco em andamento ou esperando conferência (E22, decisão 0049, B1): não sobe banco (que podia nascer
+# vazio), não liga o worker antes da reconciliação, não troca versão. Só o "erp backup proteger" tira a trava.
+if [ -f "$ESTADO/restauracao-pendente" ]; then
+  log "restauração pendente ($(cat "$ESTADO/restauracao-pendente")): nada a fazer até 'erp backup proteger'"
+  exit 0
+fi
 
 # Senhas dos papéis do site (E25.2, migração 0052: leitura; E25.3, migração 0053: formulário Para
 # empresas): geradas aqui uma vez, se o servidor ainda não tem. Ficam só no arquivo de segredos do

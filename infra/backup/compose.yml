@@ -24,8 +24,10 @@ services:
       - -c
       - archive_command=pgbackrest archive-push %p
       - -c
-      # Com movimento, fecha e manda um pedaço do registro pelo menos a cada 60 s: é o tamanho da perda máxima
-      # esperada (RPO) se o servidor sumir de repente. Sem movimento, não manda nada.
+      # Fecha e manda um pedaço do registro a cada 60 s se houve qualquer escrita: é a perda máxima esperada (RPO) se o
+      # servidor sumir de repente. Na prática o sistema sempre escreve (o worker grava a cada minuto mesmo com a loja
+      # parada), então são ~1440 envios por dia, de ~14 KB cada no destino (medido, decisão 0049). 300 s = 288 envios e
+      # até ~5 min de perda (H4).
       - archive_timeout=${ERP_BACKUP_WAL_SEGUNDOS:-60}
     # Ao parar, o PostgreSQL ainda manda o último pedaço do registro; o padrão do Docker (10 s) pode cortar isso.
     stop_grace_period: 2m

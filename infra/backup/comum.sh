@@ -43,6 +43,66 @@ pgbr_avulso() { compose run --rm --no-deps -T -u postgres --entrypoint pgbackres
 # SQL no banco do projeto, como superusuário local (só leitura nos relatórios).
 sql_banco() { compose exec -T banco psql -U postgres -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
 
+export ERP_RAIZ ERP_CODIGO ERP_PROJETO ERP_SEGREDOS ERP_AMBIENTE_COMPOSE ERP_COMPOSE_EXTRA ERP_VERSAO
+# Trava de restauração (decisão 0049, B1): criada pelo restaurar.sh ao mexer no banco; só o "backup.sh proteger" apaga.
+# Enquanto existir, o atualizar.sh não faz nada, o backup diário não roda e o vigia alerta.
+export PENDENTE="$ERP_RAIZ/estado/restauracao-pendente"
+
+# conferir_registro <primeiro pedaço>: lê da entrada a lista de arquivos do registro no destino (repo-ls) e confere que
+# não falta pedaço desde <primeiro pedaço> até o último que existe, seguindo a linha do tempo: um pedaço de outra linha
+# só vale se for de uma linha mais nova que a atual (a que nasceu numa restauração). Imprime "ok <quantos>" ou
+# "buraco <nome do pedaço que falta>". O nome tem 24 letras: linha do tempo (8), log (8) e segmento (8).
+conferir_registro() {
+  local inicio="$1" n tl s maior=0 atual primeiro t melhor
+  declare -A tem=() linhas=()
+  while read -r n; do
+    tl=$((16#${n:0:8}))
+    s=$((16#${n:8:8} * 256 + 16#${n:16:8}))
+    tem["$tl:$s"]=1
+    linhas[$tl]=1
+    [ "$s" -gt "$maior" ] && maior=$s
+  done < <(grep -oE '(^|/)[0-9A-F]{24}-' | grep -oE '[0-9A-F]{24}' | sort -u)
+  atual=$((16#${inicio:0:8}))
+  primeiro=$((16#${inicio:8:8} * 256 + 16#${inicio:16:8}))
+  [ "$maior" -ge "$primeiro" ] || { echo "buraco $inicio"; return 0; }
+  for ((s = primeiro; s <= maior; s++)); do
+    [ -n "${tem[$atual:$s]:-}" ] && continue
+    melhor=""
+    for t in "${!linhas[@]}"; do
+      if [ "$t" -gt "$atual" ] && [ -n "${tem[$t:$s]:-}" ] && { [ -z "$melhor" ] || [ "$t" -gt "$melhor" ]; }; then melhor=$t; fi
+    done
+    if [ -z "$melhor" ]; then
+      printf 'buraco %08X%08X%08X\n' "$atual" $((s / 256)) $((s % 256))
+      return 0
+    fi
+    atual=$melhor
+  done
+  echo "ok $((maior - primeiro + 1))"
+}
+
+# registrar_resultado <tarefa> <ok: true|false> <mensagem>: o vigia lê e alerta os sócios (B3).
+registrar_resultado() {
+  mkdir -p "$ERP_RAIZ/estado"
+  jq -nc --arg t "$1" --argjson ok "$2" --arg m "${3:0:480}" --arg em "$(date -Iseconds)" '{tipo: $t, ok: $ok, em: $em, mensagem: $m}' \
+    >"$ERP_RAIZ/estado/backup-$1.json.novo" && mv -f "$ERP_RAIZ/estado/backup-$1.json.novo" "$ERP_RAIZ/estado/backup-$1.json"
+}
+
+# Timers do backup e do vigia (B2): o ligar.sh e o "proteger" (servidor restaurado) instalam e ligam.
+# ERP_SYSTEMD_DIR e ERP_SYSTEMCTL só para o ensaio (sem systemd na sessão).
+instalar_timers() {
+  local dir="${ERP_SYSTEMD_DIR:-/etc/systemd/system}" sc="${ERP_SYSTEMCTL:-systemctl}"
+  install -m 644 "$ERP_CODIGO"/infra/backup/systemd/* "$dir/"
+  "$sc" daemon-reload
+  "$sc" enable --now erp-backup-completo.timer erp-backup-diferencial.timer erp-backup-verificar.timer erp-vigia.timer
+}
+
+# Imagem do banco com o pgBackRest. ERP_MONTAR_ARGS: argumentos a mais do docker build (o ensaio passa o proxy, o
+# certificado e o espelho; o servidor não precisa).
+montar_banco() {
+  # shellcheck disable=SC2086
+  docker build --quiet ${ERP_MONTAR_ARGS:-} -t erp-banco:16 -f "$ERP_CODIGO/infra/backup/Dockerfile" "$ERP_CODIGO/infra/backup" >/dev/null
+}
+
 agora_s() { date +%s; }
 # "12 s", "3 min 4 s", "1 h 2 min".
 duracao() {

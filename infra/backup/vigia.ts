@@ -11,7 +11,8 @@ const fatos = lerFatosDoServidor(JSON.parse(Buffer.concat(partes).toString("utf8
 
 const db = criarBanco(undefined, 1);
 try {
-  const r = await vigiarOperacao(db, fatos);
+  // ERP_VIGIA_CONFIRMAR_S: segundos entre as duas leituras da batida do worker (padrão 10; o ensaio encurta).
+  const r = await vigiarOperacao(db, fatos, undefined, { confirmarMs: 1000 * Number(process.env.ERP_VIGIA_CONFIRMAR_S ?? 10) });
   console.log(JSON.stringify({ processo: "vigia", problemas: r.problemas, alertados: r.alertados, normalizados: r.normalizados }));
   process.exitCode = r.problemas.length ? 1 : 0;
 } catch (erro) {

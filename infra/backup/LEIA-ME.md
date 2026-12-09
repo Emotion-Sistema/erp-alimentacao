@@ -18,7 +18,7 @@ Sem o kit, o backup não serve para nada: ninguém consegue ler os dados criptog
 | O quê | Onde fica no servidor | Por que precisa |
 |---|---|---|
 | Configuração do backup, com a **chave de criptografia** | `/opt/erp/segredos/backup.env` | Ler o backup e saber onde ele está |
-| Segredos do sistema (senhas do banco, chave dos segredos do aplicativo) | `/opt/erp/segredos/erp.env` | O sistema restaurado ler o segundo fator dos sócios e o Pix |
+| Só a linha `ERP_CHAVE_SEGREDOS=...` | `/opt/erp/segredos/erp.env` | O sistema restaurado ler o segundo fator dos sócios e o Pix (cifrados com ela) |
 | Login do painel do destino (do fornecedor) | gerenciador de senhas | Entrar no fornecedor se a chave de acesso mudar |
 
 Como guardar (os dois, sempre):
@@ -28,14 +28,18 @@ Como guardar (os dois, sempre):
 Nunca: no Git, no chat, em e-mail, em foto no celular, no próprio servidor como "cópia". Se a chave vazar, os dados
 continuam protegidos pelo acesso ao destino, mas troque as duas coisas (peça ao Claude).
 
-Para ver o kit no servidor: `erp backup kit`.
+Para ver o kit no servidor: `erp backup kit` (mostra o `backup.env` inteiro e só a linha `ERP_CHAVE_SEGREDOS` do
+`erp.env`; as senhas do banco e o endereço ficam as do servidor novo).
 
 ## Dia a dia (nada a fazer)
 - Domingo 03h17: backup completo. Segunda a sábado 03h17: diferencial. Quarta 04h47: verificação de cada arquivo.
 - A cada 5 min o **vigia** confere: backup em dia, registro chegando ao destino, disco, worker e outbox. Se algo der
   errado, os sócios e o administrador recebem um **alerta na gestão** (sino) dizendo o que é e o que fazer; quando
   normaliza, chega um "voltou ao normal". O mesmo alerta não se repete antes de 6 h.
+- Se um backup falhar, a verificação semanal achar arquivo estragado ou faltar um pedaço do registro no destino, o alerta
+  também chega (o resultado de cada execução fica em `/opt/erp/estado/backup-*.json`).
 - `erp situacao` mostra a última volta do vigia. `erp backup situacao` mostra os backups que existem no destino.
+- **Antes do `erp backup ligar`, nada disso existe**: a homologação de hoje não tem backup contínuo nem vigia.
 
 ## Num dia ruim: como restaurar
 Escolha a situação. Em todas, **anote a hora** em que o problema começou e **não desligue nada às pressas**.
@@ -44,34 +48,46 @@ Escolha a situação. Em todas, **anote a hora** em que o problema começou e **
 1. Contrate ou peça um servidor novo (mesmo tipo de antes: Ubuntu, Docker).
 2. Prepare como na primeira vez (`infra/homologacao/LEIA-ME.md`, passos 1 a 5). **Quando ele perguntar o nome da
    empresa (primeiro acesso), aperte Ctrl+C**: os dados vêm do backup.
-3. Copie os dois arquivos do kit para o servidor novo, no lugar dos que o preparo criou:
-   `/opt/erp/segredos/backup.env` e `/opt/erp/segredos/erp.env` (permissão: `chmod 600`).
+3. Copie o kit para o servidor novo:
+   - `/opt/erp/segredos/backup.env`: o arquivo inteiro do kit (permissão: `chmod 600`);
+   - `/opt/erp/segredos/erp.env`: **troque só a linha `ERP_CHAVE_SEGREDOS=...`** pela do kit. Todo o resto (senhas do
+     banco e o `ERP_DOMINIO`) fica como o servidor novo criou: a restauração acerta a senha do banco sozinha.
 4. Rode: `erp backup restaurar --ultimo --substituir`
-   - Ele lê o destino, escolhe o último backup, confere se o registro está inteiro, guarda uma cópia do banco vazio que
-     o preparo criou, restaura, aplica o registro até o último pedaço que chegou e confere as migrações.
-   - No fim ele mostra **o último dado recuperado** e a lista do que conferir (passo 5).
-5. **Reconcilie antes de ligar** (o que aconteceu depois do último dado recuperado não está no banco):
-   - pedidos feitos depois: relance pela comanda de papel. A baixa de estoque acontece de novo, uma vez, ao enviar;
-   - Pix e cartão recebidos depois: confira no extrato do banco e da maquininha e lance no caixa;
-   - notas fiscais (quando a E20 estiver no ar): confira no portal do provedor fiscal;
-   - tickets que o worker vai reoferecer: avise a cozinha que podem reaparecer nas telas (não baixam estoque de novo).
-6. Rode: `erp backup proteger`. Ele liga o sistema todo, volta a mandar o registro ao destino e faz um backup completo
-   novo.
-7. Se o endereço do servidor mudou: aponte o domínio para o servidor novo (painel do domínio; peça ao Claude).
+   - Ele mostra até onde vai restaurar e pede SIM. Depois lê o destino, escolhe o último backup, confere se o registro
+     está inteiro, guarda uma cópia do banco vazio que o preparo criou, restaura, aplica o registro até o último pedaço
+     que chegou e confere as migrações.
+   - No fim ele mostra **o último dado recuperado** (horário da loja) e a lista do que conferir.
+   - A partir daqui o servidor fica com uma **trava de restauração**: a atualização automática não mexe em nada, o
+     backup diário não roda e os sócios recebem o alerta "restauração pendente" até o passo 7.
+5. **Reconciliação ANTES de ligar** (com o sistema parado):
+   - avise a cozinha que tickets antigos podem reaparecer nas telas (não baixam estoque de novo);
+   - junte as comandas de papel, os comprovantes da maquininha e o extrato do Pix do período que se perdeu.
+6. **Garanta que o servidor ANTIGO não volta a mandar backup**: se ele ainda existe (ou pode voltar, ex.: o fornecedor
+   religar), desligue-o de vez no painel; se não der, troque a chave de acesso do balde no painel do destino e ponha a
+   nova no `backup.env` do servidor novo. Senão os dois mandam registro para o mesmo lugar.
+7. Rode: `erp backup proteger`. Ele liga o sistema todo, volta a mandar o registro ao destino (com o histórico da
+   restauração), faz um backup completo novo, **liga os timers do backup e do vigia** e tira a trava.
+8. **Reconciliação DEPOIS de ligar**:
+   - pedidos feitos depois do último dado recuperado: relance pela comanda (a baixa de estoque acontece uma vez, ao enviar);
+   - Pix e cartão recebidos depois: lance no caixa conferindo com o extrato e a maquininha;
+   - notas fiscais (quando a E20 estiver no ar): confira no portal do provedor fiscal.
+9. Se o endereço do servidor mudou: aponte o domínio para o servidor novo (painel do domínio; peça ao Claude).
 
 ### B) Alguém apagou ou estragou dados por engano (o servidor está bem)
 1. Descubra **o minuto antes do erro** (ex.: 14h29 se o erro foi às 14h30). Na dúvida, um pouco antes.
 2. Avise a equipe: o sistema vai parar por alguns minutos.
-3. Rode: `erp backup restaurar --ate "2026-12-09 14:29" --substituir` (horário da loja).
+3. Rode: `erp backup restaurar --ate "2026-12-09 14:29" --substituir` (só neste formato, AAAA-MM-DD HH:MM, horário da
+   loja). Ele repete a data por extenso e diz há quanto tempo foi: confira antes de digitar SIM.
    O banco atual NÃO é apagado: fica guardado num volume `erp_banco-antes-<data>` (o Claude tira de lá o que precisar).
-4. Faça os passos 5 e 6 da situação A.
+4. Faça os passos 5, 7 e 8 da situação A (o 6 não se aplica: é o mesmo servidor).
 
 ### C) O disco do servidor encheu
 O vigia avisa com antecedência (85%: atenção; 95%: urgente). Não apague arquivos à mão: peça ao Claude. Se o banco
 parou, não é preciso restaurar: liberado o espaço, ele volta sozinho e manda o registro que ficou esperando.
 
 ## Se a restauração parar
-Ela **nunca deixa um banco pela metade de pé**: se der errado, o volume é esvaziado e nada sobe. Mensagens e o que fazer:
+Ela **nunca deixa um banco pela metade de pé**: se der errado, o volume é esvaziado e nada sobe. A trava de restauração
+continua (a atualização automática não sobe um banco vazio): corrija e rode a restauração de novo. Mensagens e o que fazer:
 
 | Mensagem | O que fazer |
 |---|---|
@@ -93,7 +109,13 @@ Pré-requisito: o destino contratado (decisão 0049, opções) e uma chave de ac
 - `bash infra/backup/ensaio-restauracao.sh`: servidor original com movimento, backup, um ponto no tempo, outro servidor
   restaurado até o ponto e conferido (dinheiro, estoque, outbox, fotos, migrações, login), reconciliação e perda medida.
 - `bash infra/backup/ensaio-falhas.sh`: destino fora do ar, chave errada, backup corrompido, registro faltando, e o vigia
-  com worker parado, backup atrasado, disco cheio e banco fora.
+  com worker parado, backup atrasado, disco cheio, envio desligado, verificação com arquivo estragado e com pedaço
+  faltando, e banco fora.
+- `bash infra/backup/ensaio-servidor.sh`: o ciclo no servidor: `ligar.sh`, verificação boa, restauração no lugar
+  (`--substituir`) esperando uma atualização em andamento, trava (atualização, backup diário e vigia), `proteger`
+  (histórico da linha nova, timers) e verificação com pedaço faltando.
+- `bash infra/backup/ensaio/medir-wal.sh`: quanto registro e quantos envios por dia o sistema parado gera.
+- `bash infra/backup/ensaio/conferir-registro.teste.sh`: a conferência de buracos, sem Docker.
 - Na sessão do Claude: `ERP_CA_EXTRA=/root/.ccr/ca-bundle.crt ERP_ENSAIO_ESPELHO=mirror.gcr.io/library/`.
 - Ensaiar de novo a cada 3 meses e depois de mudança grande (skill `ensaio-restauracao`).
 

@@ -8,37 +8,41 @@
 #   4. Faz o primeiro backup completo e confere que o registro contínuo chega ao destino.
 #   5. Liga os timers (backup diário e semanal, verificação semanal, vigia a cada 5 min).
 #   6. Lembra de guardar o kit de recuperação (erp backup kit) fora do servidor.
+# Para o ensaio (infra/backup/ensaio-servidor.sh): ERP_RAIZ e ERP_CODIGO trocam as pastas; as respostas vêm pela
+# entrada; ERP_LIGAR_EXTRA_ENV é um arquivo com linhas a mais para o backup.env (o certificado do destino de teste).
 set -euo pipefail
 ambiente="${1:-homologacao}"
 case "$ambiente" in homologacao | producao) ;; *) echo "uso: ligar.sh homologacao | producao"; exit 2 ;; esac
-RAIZ=/opt/erp
-CODIGO="$RAIZ/codigo"
+RAIZ="${ERP_RAIZ:-/opt/erp}"
 SEGREDOS="$RAIZ/segredos"
+export ERP_RAIZ="$RAIZ" ERP_SEGREDOS="$SEGREDOS/erp.env" ERP_BACKUP_ENV="$SEGREDOS/backup.env" ERP_BACKUP_ARQUIVOS="$SEGREDOS/backup"
+export ERP_CODIGO="${ERP_CODIGO:-$RAIZ/codigo}"
 passo() { echo; echo "==> $*"; }
 trap 'echo; echo "PAROU com erro na linha $LINENO de ligar.sh. Tire uma foto desta tela e mande ao Claude."' ERR
 
 [ "$(id -u)" = 0 ] || { echo "Rode como root."; exit 1; }
-[ -f "$SEGREDOS/erp.env" ] || { echo "Este servidor ainda não foi preparado (falta $SEGREDOS/erp.env)."; exit 1; }
+[ -f "$ERP_SEGREDOS" ] || { echo "Este servidor ainda não foi preparado (falta $ERP_SEGREDOS)."; exit 1; }
 [ -s "$RAIZ/estado/atual" ] || { echo "Nenhuma versão do sistema no ar ainda ($RAIZ/estado/atual)."; exit 1; }
+[ ! -f "$RAIZ/estado/restauracao-pendente" ] || { echo "Há uma restauração pendente: rode 'erp backup proteger' (que também liga o backup)."; exit 1; }
 
 passo "Destino do backup"
-if [ -f "$SEGREDOS/backup.env" ]; then
-  echo "Já configurado ($SEGREDOS/backup.env): mantenho o destino e a chave."
+if [ -f "$ERP_BACKUP_ENV" ]; then
+  echo "Já configurado ($ERP_BACKUP_ENV): mantenho o destino e a chave."
 else
   echo "Dados do armazenamento compatível com S3 que você contratou (o painel do fornecedor mostra)."
   echo "Use uma chave de acesso SÓ deste balde, nunca a chave principal da conta."
-  read -rp "Endereço (endpoint, ex.: s3.us-east-005.backblazeb2.com): " endpoint </dev/tty
-  read -rp "Região (ex.: us-east-005): " regiao </dev/tty
-  read -rp "Nome do balde (bucket): " balde </dev/tty
-  read -rp "ID da chave de acesso: " chave </dev/tty
-  read -rsp "Segredo da chave de acesso (não aparece na tela): " segredo </dev/tty
+  read -rp "Endereço (endpoint, ex.: s3.us-east-005.backblazeb2.com): " endpoint
+  read -rp "Região (ex.: us-east-005): " regiao
+  read -rp "Nome do balde (bucket): " balde
+  read -rp "ID da chave de acesso: " chave
+  read -rsp "Segredo da chave de acesso (não aparece na tela): " segredo
   echo
   for v in endpoint regiao balde chave segredo; do
     [ -n "${!v}" ] || { echo "Faltou preencher: $v"; exit 1; }
     [[ "${!v}" =~ ^[A-Za-z0-9./_+=:-]+$ ]] || { echo "Caractere estranho em $v (copie de novo do painel)."; exit 1; }
   done
   umask 077
-  cat >"$SEGREDOS/backup.env" <<FIM
+  cat >"$ERP_BACKUP_ENV.novo" <<FIM
 PGBACKREST_STANZA=erp
 PGBACKREST_PG1_PATH=/var/lib/postgresql/data
 PGBACKREST_REPO1_CIPHER_TYPE=aes-256-cbc
@@ -58,30 +62,30 @@ PGBACKREST_REPO1_S3_KEY=$chave
 PGBACKREST_REPO1_S3_KEY_SECRET=$segredo
 PGBACKREST_REPO1_S3_URI_STYLE=path
 FIM
+  [ -n "${ERP_LIGAR_EXTRA_ENV:-}" ] && grep -E '^PGBACKREST_[A-Z0-9_]+=' "$ERP_LIGAR_EXTRA_ENV" >>"$ERP_BACKUP_ENV.novo"
   umask 022
-  chmod 600 "$SEGREDOS/backup.env"
-  echo "Gravado em $SEGREDOS/backup.env, com uma chave de criptografia nova gerada aqui."
+  chmod 600 "$ERP_BACKUP_ENV.novo"
+  mv "$ERP_BACKUP_ENV.novo" "$ERP_BACKUP_ENV"
+  echo "Gravado em $ERP_BACKUP_ENV, com uma chave de criptografia nova gerada aqui."
 fi
-# Arquivos do destino (chave de SFTP, certificado próprio), se um dia precisar: o banco lê como o usuário postgres (999).
-install -d -m 700 -o 999 -g 999 "$SEGREDOS/backup"
+# Arquivos do destino (chave de SFTP, certificado próprio), se precisar: o banco lê como o usuário postgres (999).
+install -d -m 700 -o 999 -g 999 "$ERP_BACKUP_ARQUIVOS"
 
 passo "Imagem do banco com o pgBackRest e banco reiniciado com o envio contínuo"
-docker build --quiet -t erp-banco:16 -f "$CODIGO/infra/backup/Dockerfile" "$CODIGO/infra/backup" >/dev/null
-docker run --rm --entrypoint pgbackrest erp-banco:16 version
 export ERP_VERSAO
 ERP_VERSAO="$(cat "$RAIZ/estado/atual")"
 # shellcheck source=infra/backup/comum.sh
-. "$CODIGO/infra/backup/comum.sh"
+. "$ERP_CODIGO/infra/backup/comum.sh"
+montar_banco
+docker run --rm --entrypoint pgbackrest erp-banco:16 version
 compose up -d --wait banco
 
-passo "Primeiro backup completo (confere também o envio contínuo)"
-bash "$CODIGO/infra/backup/backup.sh" completo
+passo "Primeiro backup completo (confere também o envio contínuo e se falta pedaço do registro)"
+bash "$ERP_CODIGO/infra/backup/backup.sh" completo
 
 passo "Timers: backup diário e semanal, verificação semanal e vigia a cada 5 minutos"
-install -m 644 "$CODIGO"/infra/backup/systemd/* /etc/systemd/system/
-systemctl daemon-reload
-systemctl enable --now erp-backup-completo.timer erp-backup-diferencial.timer erp-backup-verificar.timer erp-vigia.timer
-systemctl start erp-vigia.service || true
+instalar_timers
+"${ERP_SYSTEMCTL:-systemctl}" start erp-vigia.service || true
 cat "$RAIZ/estado/vigia" 2>/dev/null || true
 
 echo

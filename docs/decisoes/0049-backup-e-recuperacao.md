@@ -1,7 +1,7 @@
 # 0049: backup contínuo, restauração ensaiada e monitoramento (E22)
 
 - Data: 09/12/2026
-- Status: proposta (construída na branch `feat/e22-backup`; as hipóteses H1 a H10 esperam o "ok" do responsável; nada
+- Status: proposta (construída na branch `feat/e22-backup`; as hipóteses H1 a H12 esperam o "ok" do responsável; nada
   foi ligado em servidor nenhum)
 - Assunto da sessão: E22, segurança e recuperação ("ok" do responsável em 09/12/2026). Roteiro: "Backup contínuo,
   restauração ensaiada e cronometrada, monitoramento"; pronto quando "Restauração feita em outro servidor, com tempo
@@ -25,7 +25,7 @@ Fatos:
   entrega alerta por cargo (`criarAlerta`, natureza "alerta", 7 dias).
 
 ## Decisão
-1. **Ferramenta: pgBackRest 2.60.1** (repositório oficial do PostgreSQL, o mesmo de onde vem a imagem `postgres:16`;
+1. **Ferramenta: pgBackRest 2.60.1, versão fixa no Dockerfile** (`2.60.1-1.pgdg13+1`; repositório oficial do PostgreSQL, o mesmo de onde vem a imagem `postgres:16`;
    montagem conferida com PostgreSQL 16.16). Cópia base + registro contínuo (WAL) arquivado, recuperação até um ponto no
    tempo (PITR), criptografia AES-256 no servidor antes de sair, compressão zstd, retenção, verificação de cada arquivo
    e destinos S3 compatível, SFTP, GCS, Azure e disco. Toda a configuração por variáveis `PGBACKREST_*` de um arquivo
@@ -34,23 +34,56 @@ Fatos:
    por cima do compose do ambiente (homologação hoje, produção na E23). Só muda o serviço `banco`. O `atualizar.sh` e o
    comando `erp` incluem a peça **apenas se existir `backup.env`**: sem ele, a homologação segue exatamente como hoje.
 3. **Agenda** (timers do systemd, horário da loja): completo domingo 03h17; diferencial segunda a sábado 03h17;
-   verificação de todos os arquivos no destino quarta 04h47; WAL enviado pelo próprio PostgreSQL a cada pedaço fechado e,
-   com movimento, pelo menos a cada 60 s (`archive_timeout`).
+   verificação de todos os arquivos no destino e dos buracos no registro quarta 04h47; WAL enviado pelo próprio
+   PostgreSQL a cada pedaço fechado e, havendo qualquer escrita, a cada 60 s (`archive_timeout`). Na prática o sistema
+   sempre escreve (o worker grava a cada minuto mesmo com a loja parada): **medido, 1440 envios por dia, mediana de 14 KB
+   cada no destino (cerca de 20 MB/dia)**, com ou sem o batimento (ver "Batimento e registro" abaixo). Cada execução do
+   backup grava o resultado em `estado/backup-<tarefa>.json`; o diário e a verificação conferem buracos no registro
+   seguindo a linha do tempo (o `pgbackrest verify` 2.60.1 não acusa pedaço apagado).
 4. **Restauração** (`restaurar.sh`, `erp backup restaurar`): `--ultimo` ou `--ate "AAAA-MM-DD HH:MM"`. Antes de restaurar,
    confere se o registro no destino está inteiro (lista os pedaços desde o backup escolhido); com buraco e `--ultimo`,
    para e explica (`--aceitar-lacuna` para seguir conscientemente). Restaura num volume vazio, sobe o banco **sem mandar
    registro ao destino** (não mistura com o backup do original), confere migrações e papéis, mostra a reconciliação e
    só liga os aplicativos com `--ligar` ou `erp backup proteger`. Qualquer falha esvazia o volume e nada sobe: nunca há
    banco restaurado pela metade de pé. O banco que estava no lugar é guardado num volume `..._banco-antes-<data>`.
+   `--ate` só aceita `AAAA-MM-DD HH:MM` e pede SIM repetindo a data por extenso e há quanto tempo foi; horários no fuso
+   da loja (`ERP_FUSO`, padrão America/Sao_Paulo). **Trava** (`estado/restauracao-pendente`): criada quando a restauração
+   começa a mexer no banco (depois de esperar uma atualização automática em andamento, trava `estado/trava`); enquanto
+   existir, o `atualizar.sh` sai na hora (não sobe banco vazio nem liga o worker antes da reconciliação), o backup diário
+   não roda e o vigia alerta "restauração pendente". Só o `erp backup proteger` tira: ele liga o envio, manda ao destino
+   o histórico da linha do tempo nova (a promoção com o envio desligado não o marca para envio; conferido no ensaio),
+   faz um backup completo novo e **instala e liga os timers do backup e do vigia** (servidor restaurado não fica sem eles).
+   A restauração acerta a senha do superusuário para a do servidor novo: o kit só precisa da `ERP_CHAVE_SEGREDOS`.
 5. **Monitoramento sem serviço novo**: migração **0066** (`processo_batimento`): o worker grava a cada 15 s, dentro do
-   laço da entrega. `/api/saude` passa a dizer `worker` (ok, parado, sem_sinal) e `outbox` (ok, atrasada), só a
-   palavra, sem números; o `ok` continua sendo "aplicativo e banco respondem" (a implantação não volta uma versão boa
-   por causa de uma fila atrasada). O **vigia** (`vigia.sh`, timer a cada 5 min) junta backup no destino, registro
-   esperando para sair, disco e contêiner do worker; `vigia.ts` (dentro da imagem, papel `erp_app`) junta a saúde do
-   banco e grava **alertas na central da gestão para os sócios e o administrador**, um por problema, repetindo só depois
-   de 6 h, e um "voltou ao normal" informativo. Banco fora: escreve no registro do servidor e no `erp situacao`.
-6. **CI**: trabalho "Ensaio do backup" (não obrigatório para a main): shellcheck sempre; ensaio de restauração curto
-   quando o PR mexe em `infra/backup`, nas migrações ou na imagem/compose da homologação.
+   laço da entrega. `/api/saude` (pública) mostra a todos só `ok` e `versao` (o que a implantação precisa); `worker` (ok,
+   parado, sem_sinal) e `outbox` (ok, atrasada), só em palavras, aparecem apenas para quem entrou com sessão confirmada.
+   A conta fica guardada 5 s e cada endereço pode pedir 60 vezes por minuto (chamada interna, 600). O `ok` continua sendo
+   "aplicativo e banco respondem" (a implantação não volta uma versão boa por causa de uma fila atrasada). O **vigia**
+   (`vigia.sh`, timer a cada 5 min) junta backup no destino, resultado de cada execução do backup, trava de restauração,
+   registro esperando para sair, disco e contêiner do worker (parado só em duas leituras, 10 s entre elas); `vigia.ts`
+   (dentro da imagem, papel `erp_app`) junta a saúde do banco (batida também confirmada em duas leituras) e grava
+   **alertas na central da gestão para os sócios e o administrador**: um por pessoa (na primeira unidade em que ela tem
+   o cargo, sem repetir para quem vê várias), um por problema, de novo só depois de 6 h ou na hora se a prioridade subir
+   (disco de atenção para urgente), e um "voltou ao normal" informativo. Envio do registro desligado com o backup ligado
+   também alerta (urgente). Banco fora: escreve no registro do servidor e no `erp situacao`.
+   **Antes do `erp backup ligar`, a homologação NÃO é vigiada** (nem backup contínuo, nem timers): o vigia nasce com o
+   backup.
+6. **CI**: trabalho "Ensaio do backup" (não obrigatório para a main): shellcheck e o teste da conferência de buracos
+   sempre; ensaio de restauração curto quando o PR mexe em `infra/backup`, nas migrações ou na imagem/compose da
+   homologação, com as imagens base pelo espelho `mirror.gcr.io` e 3 tentativas de montagem (rede ruim não o deixa
+   vermelho; nunca é pulado nem marcado como "pode falhar").
+
+### Batimento e registro (medido, `infra/backup/ensaio/medir-wal.sh`, 5 min cada, projetado para 24 h)
+| Sistema parado | Envios ao destino por dia | Avanço do registro por dia* |
+|---|---|---|
+| Worker ligado, batimento como está (tabela normal) | 1440 | ~23 GB |
+| Worker ligado, batimento sem gerar registro (UNLOGGED) | 1440 | ~23 GB |
+| Sem worker | 576 | ~9 GB |
+
+\* Avanço do ponteiro do registro: cada pedaço fechado pelo `archive_timeout` conta 16 MB, quase todo vazio. O que vai
+ao destino é comprimido: mediana de 14 KB por envio (maior visto: 3,6 MB, durante a carga da semente). O batimento de
+15 s não muda nada (as outras tarefas do worker já escrevem a cada minuto); por isso ficou como está. Quem controla os
+envios é o `archive_timeout` (H4): 60 s = até ~1 min de perda e ~1440 envios/dia; 300 s = até ~5 min e ~288/dia.
 
 ### Destino dos backups (decisão do responsável; serviço pago, sem preço aqui)
 | Opção | O que exige | Observação |
@@ -64,7 +97,8 @@ backup junto); homologação e produção em pastas separadas (`/erp-homologacao
 
 ### Guarda da chave
 Perder a frase de criptografia (`PGBACKREST_REPO1_CIPHER_PASS`) = perder todos os backups. Ela é **gerada no servidor**
-pelo `ligar.sh` (nunca passa por chat). O **kit de recuperação** (`backup.env` + `erp.env`, mostrado por `erp backup kit`)
+pelo `ligar.sh` (nunca passa por chat). O **kit de recuperação** (`backup.env` inteiro + só a linha `ERP_CHAVE_SEGREDOS`
+do `erp.env`, mostrado por `erp backup kit`; o servidor novo mantém o próprio `ERP_DOMINIO` e as próprias senhas)
 fica no gerenciador de senhas dos sócios **e** impresso em envelope lacrado no cofre (`infra/backup/LEIA-ME.md`).
 
 ## O que fica com o responsável
@@ -72,7 +106,7 @@ fica no gerenciador de senhas dos sócios **e** impresso em envelope lacrado no 
 👉 2. Dar o "ok" para ligar na homologação; no terminal do servidor, rodar `erp backup ligar` (passo a passo em
    `infra/backup/LEIA-ME.md`, "Ligar no servidor") e responder as perguntas do destino.
 👉 3. Logo depois, rodar `erp backup kit` e guardar o kit no gerenciador de senhas dos sócios e impresso, lacrado, no cofre.
-👉 4. Responder às hipóteses H1 a H10.
+👉 4. Responder às hipóteses H1 a H12.
 👉 5. Depois de ligado, autorizar um ensaio de restauração no servidor de verdade (num servidor de teste), para medir o
    tempo com o destino pela internet.
 
@@ -80,15 +114,20 @@ fica no gerenciador de senhas dos sócios **e** impresso em envelope lacrado no 
 - **H1** Ferramenta pgBackRest (e não WAL-G nem `pg_dump`).
 - **H2** Retenção: 4 backups completos semanais = voltar a qualquer minuto das últimas ~4 semanas.
 - **H3** Agenda: completo domingo 03h17, diferencial nos outros dias 03h17, verificação quarta 04h47 (loja fechada).
-- **H4** Envio do registro pelo menos a cada 60 s com movimento (RPO esperado de até ~1 min + envio).
+- **H4** Envio do registro a cada 60 s (RPO medido ~45 s; ~1440 envios/dia de ~14 KB). Alternativa: 300 s (~288/dia,
+  perda de até ~5 min, ainda dentro da meta de 15 min).
 - **H5** Se o destino ficar fora muito tempo, até 4 GiB de registro esperam no disco; passando disso, o banco não para,
   mas a recuperação "até o minuto" fica com buraco até o próximo completo (o vigia avisa ao passar de 10 min).
 - **H6** Limites do vigia: worker sem batida há 2 min; outbox esperando há 2 min; último backup há 26 h; último completo
   há 8 dias; registro esperando há 10 min; disco 85% (atenção) e 95% (urgente); repetir o alerta a cada 6 h.
 - **H7** Alertas para sócio investidor, sócio gerente e administrador (não para o gerente nem o supervisor).
-- **H8** `/api/saude` pública mostra só as palavras do worker e da outbox, sem números.
+- **H8** `/api/saude` pública mostra só `ok` e a versão; o worker e a outbox, só a quem entrou; 60 pedidos por minuto por
+  endereço e a conta guardada 5 s.
+- **H11** Alerta da operação uma vez por pessoa, na primeira unidade em que ela tem o cargo de sócio ou administrador.
 - **H9** Kit de recuperação: gerenciador de senhas dos sócios + cópia impressa lacrada no cofre.
 - **H10** Ensaio de restauração a cada 3 meses e após mudança grande, com os tempos anotados nesta decisão.
+- **H12** Versão do pgBackRest fixa (2.60.1); trocar = mudar o Dockerfile e rodar os ensaios. Se o repositório deixar de
+  oferecer essa versão, a montagem para com erro claro e a atualização automática fica na versão anterior.
 
 ## Alternativas descartadas
 - **WAL-G**: bom, mas é um binário baixado do GitHub fora do gerenciador de pacotes (atualização à mão), sem a
@@ -110,10 +149,14 @@ fica no gerenciador de senhas dos sócios **e** impresso em envelope lacrado no 
 - Achado no ensaio: o `pgbackrest verify` (2.60.1) sai com código 0 mesmo encontrando arquivo estragado; o `backup.sh`
   lê o resultado escrito para não deixar passar.
 - Achado no ensaio: o banco restaurado precisa da mesma `ERP_CHAVE_SEGREDOS` (kit).
+- Achado na revisão (conferido no ensaio do servidor): com o envio desligado durante a conferência, o histórico da linha
+  do tempo nova (`00000002.history`) não chega ao destino; o `proteger` manda.
+- Antes do "ligar", a homologação não tem backup contínuo nem vigia: um problema nela não gera alerta.
 - Não testado aqui (sem acesso): o servidor de homologação de verdade, um fornecedor de verdade, SFTP, GCS e Azure.
 
 ## Critério de aceite e evidência
-Ensaio `infra/backup/ensaio-restauracao.sh` (verde na sessão, 09/12/2026) e `infra/backup/ensaio-falhas.sh` (verde).
+Ensaios `infra/backup/ensaio-restauracao.sh`, `ensaio-falhas.sh` e `ensaio-servidor.sh` (verdes na sessão, 09/12/2026)
+e `ensaio/conferir-registro.teste.sh`.
 Resultados em "Resultado do ensaio" abaixo. Testes: `packages/dominio/testes/operacao.teste.ts` e
 `apps/gestao/testes/api.teste.ts` (PostgreSQL real).
 

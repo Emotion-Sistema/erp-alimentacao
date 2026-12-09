@@ -14,6 +14,7 @@ import {
   PROCESSO_WORKER,
   saudeDoBanco,
   saudePublica,
+  vigiarOperacao,
   type FatosDoServidor,
   type SaudeDoBanco,
 } from "../src/index";
@@ -176,31 +177,70 @@ describe("avaliar os fatos do servidor (vigia)", () => {
   });
 });
 
+describe("avaliar: restauração pendente, falha registrada do backup e envio desligado", () => {
+  it("restauração pendente: alerta urgente e não cobra o envio desligado (ele fica desligado de propósito)", () => {
+    const desligado: SaudeDoBanco = { ...SAUDE_BOA, arquivador: { ...SAUDE_BOA.arquivador, ligado: false } };
+    const p = avaliarOperacao(fatos({ restauracaoPendente: { desde: "09/12 14:00", detalhe: "até 2026-12-09 13:59" } }), desligado);
+    expect(p.map((x) => x.codigo)).toEqual(["restauracao"]);
+    expect(p[0]!.texto).toContain("erp backup proteger");
+  });
+
+  it("envio do registro desligado com o backup ligado: urgente (B4)", () => {
+    const desligado: SaudeDoBanco = { ...SAUDE_BOA, arquivador: { ...SAUDE_BOA.arquivador, ligado: false } };
+    const p = avaliarOperacao(fatos(), desligado);
+    expect(p).toEqual([expect.objectContaining({ codigo: "wal", prioridade: "urgente" })]);
+    expect(p[0]!.texto).toContain("DESLIGADO");
+    // Backup desligado no servidor (antes do "ligar"): não cobra.
+    expect(codigos(fatos({ backup: { ligado: false } }), desligado)).toEqual([]);
+  });
+
+  it("a última execução do backup ou da verificação falhou: alerta mesmo com o backup em dia (B3)", () => {
+    const execucoes = [
+      { tipo: "diferencial", ok: true, em: AGORA, mensagem: "ok" },
+      { tipo: "verificar", ok: false, em: AGORA, mensagem: "falta o pedaço 000000010000000000000007 do registro no destino" },
+    ];
+    const p = avaliarOperacao(fatos({ backup: { ligado: true, info: info(30, 2), execucoes } }), SAUDE_BOA);
+    expect(p.map((x) => x.codigo)).toEqual(["backup"]);
+    expect(p[0]!.texto).toContain("A verificação semanal do backup de 09/12 15:00 falhou: falta o pedaço");
+    // Deu certo da vez seguinte: some.
+    expect(codigos(fatos({ backup: { ligado: true, info: info(30, 2), execucoes: [{ ...execucoes[1]!, ok: true }] } }))).toEqual([]);
+  });
+});
+
 describe("alertas da operação", () => {
   const alertasDe = (trx: Banco, codigo: string) =>
-    sql<{ tipo: string; para_cargos: string[]; prioridade: string; texto: string; natureza: string }>`
-      SELECT tipo, para_cargos, prioridade, texto, natureza FROM aviso
+    sql<{ tipo: string; para_cargos: string[]; para_usuario_id: number; unidade_id: number; prioridade: string; texto: string; natureza: string }>`
+      SELECT tipo, para_cargos, para_usuario_id, unidade_id, prioridade, texto, natureza FROM aviso
       WHERE tipo = ${`operacao.${codigo}`} OR (tipo = 'operacao.normal' AND dados->>'codigo' = ${codigo}) ORDER BY id`.execute(trx);
+  const pessoas = async (trx: Banco) =>
+    Number(
+      (
+        await sql<{ n: string }>`SELECT count(DISTINCT usuario_id)::text AS n FROM usuario_perfil
+          WHERE removido_em IS NULL AND perfil_codigo = ANY(${sql.val([...CARGOS_DA_OPERACAO])}::text[])`.execute(trx)
+      ).rows[0]!.n,
+    );
 
-  it("alerta os sócios e o administrador uma vez; repete só depois de 6 h; avisa quando volta ao normal", async () => {
+  it("alerta cada sócio e administrador uma vez; repete só depois de 6 h; avisa quando volta ao normal", async () => {
     await eDesfaz(async (trx) => {
-      const unidades = Number((await sql<{ n: string }>`SELECT count(*)::text AS n FROM unidade`.execute(trx)).rows[0]!.n);
+      const n = await pessoas(trx);
+      expect(n).toBeGreaterThan(0);
       const problema = avaliarOperacao(fatos({ backup: { ligado: true, info: info(30, 30) } }), SAUDE_BOA);
       expect(await alertarOperacao(trx, problema)).toEqual({ alertados: ["backup"], normalizados: [] });
       let a = (await alertasDe(trx, "backup")).rows;
-      expect(a).toHaveLength(unidades);
+      expect(a).toHaveLength(n);
+      expect(new Set(a.map((x) => x.para_usuario_id)).size).toBe(n);
       expect(a[0]).toMatchObject({ tipo: "operacao.backup", prioridade: "urgente", natureza: "alerta" });
       expect([...a[0]!.para_cargos].sort()).toEqual([...CARGOS_DA_OPERACAO].sort());
       expect(a[0]!.texto).toMatch(/^Backup do banco: O último backup terminou há 30 h/);
       // Rodou de novo (5 min depois): nada novo.
       expect(await alertarOperacao(trx, problema)).toEqual({ alertados: [], normalizados: [] });
-      expect((await alertasDe(trx, "backup")).rows).toHaveLength(unidades);
+      expect((await alertasDe(trx, "backup")).rows).toHaveLength(n);
       // 7 h depois, continua: alerta de novo.
       await sql`ALTER TABLE aviso DISABLE TRIGGER aviso_so_insercao`.execute(trx);
       await sql`UPDATE aviso SET criado_em = criado_em - interval '7 hours' WHERE tipo = 'operacao.backup'`.execute(trx);
       await sql`ALTER TABLE aviso ENABLE TRIGGER aviso_so_insercao`.execute(trx);
       expect(await alertarOperacao(trx, problema)).toEqual({ alertados: ["backup"], normalizados: [] });
-      expect((await alertasDe(trx, "backup")).rows).toHaveLength(2 * unidades);
+      expect((await alertasDe(trx, "backup")).rows).toHaveLength(2 * n);
       // Resolvido: um "voltou ao normal" informativo, uma vez só.
       expect(await alertarOperacao(trx, [])).toEqual({ alertados: [], normalizados: ["backup"] });
       expect(await alertarOperacao(trx, [])).toEqual({ alertados: [], normalizados: [] });
@@ -208,6 +248,35 @@ describe("alertas da operação", () => {
       expect(a.at(-1)).toMatchObject({ tipo: "operacao.normal", prioridade: "informativo", texto: "Backup do banco: voltou ao normal." });
       // Voltou o problema logo depois: alerta na hora (o último foi o "normal").
       expect(await alertarOperacao(trx, problema)).toEqual({ alertados: ["backup"], normalizados: [] });
+    });
+  });
+
+  it("quem vê duas unidades recebe UM alerta, não um por unidade", async () => {
+    await eDesfaz(async (trx) => {
+      const dono = (await sql<{ usuario_id: number; unidade_id: number }>`
+        SELECT usuario_id, unidade_id FROM usuario_perfil WHERE perfil_codigo = 'dono' AND removido_em IS NULL ORDER BY usuario_id LIMIT 1`.execute(trx)).rows[0]!;
+      const outra = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, 'Loja E22 alertas' FROM unidade WHERE id = ${dono.unidade_id} RETURNING id`.execute(trx)).rows[0]!.id;
+      await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) VALUES (${dono.usuario_id}, 'dono', ${outra})`.execute(trx);
+      await alertarOperacao(trx, avaliarOperacao(fatos({ worker: { conteiner: "parado" } }), SAUDE_BOA));
+      const doDono = (await alertasDe(trx, "worker")).rows.filter((x) => x.para_usuario_id === dono.usuario_id);
+      expect(doDono).toHaveLength(1);
+      expect(doDono[0]!.unidade_id).toBe(Math.min(dono.unidade_id, outra));
+    });
+  });
+
+  it("disco de atenção para urgente: alerta de novo na hora, sem esperar 6 h", async () => {
+    await eDesfaz(async (trx) => {
+      const n = await pessoas(trx);
+      const disco = (uso: number) => avaliarOperacao(fatos({ discos: [{ ponto: "/", usoPorcento: uso, livreMb: 900 }] }), SAUDE_BOA);
+      await alertarOperacao(trx, disco(88));
+      await alertarOperacao(trx, disco(89));
+      expect((await alertasDe(trx, "disco")).rows.map((x) => x.prioridade)).toEqual(Array(n).fill("normal"));
+      await alertarOperacao(trx, disco(97));
+      const a = (await alertasDe(trx, "disco")).rows;
+      expect(a.filter((x) => x.prioridade === "urgente")).toHaveLength(n);
+      // Voltou a "atenção" sem resolver: não repete (prioridade menor).
+      await alertarOperacao(trx, disco(90));
+      expect((await alertasDe(trx, "disco")).rows).toHaveLength(2 * n);
     });
   });
 
@@ -219,6 +288,22 @@ describe("alertas da operação", () => {
       );
       expect(p.map((x) => x.codigo).sort()).toEqual(["disco", "wal", "worker"]);
       expect((await alertarOperacao(trx, [...p, { codigo: "banco", prioridade: "urgente", texto: "fora" }])).alertados.sort()).toEqual(["disco", "wal", "worker"]);
+    });
+  });
+
+  it("worker parado pela batida só alerta se a segunda leitura confirmar", async () => {
+    await eDesfaz(async (trx) => {
+      await sql`DELETE FROM processo_batimento WHERE processo = ${PROCESSO_WORKER}`.execute(trx);
+      await baterCoracao(trx, PROCESSO_WORKER, new Date());
+      await sql`UPDATE processo_batimento SET batida_em = clock_timestamp() - interval '10 minutes' WHERE processo = ${PROCESSO_WORKER}`.execute(trx);
+      // Entre a primeira e a segunda leitura o worker bate de novo: nada de alerta.
+      const voltou = vigiarOperacao(trx, fatos(), LIMITES_DA_OPERACAO, { confirmarMs: 200 });
+      await new Promise((ok) => setTimeout(ok, 50));
+      await sql`UPDATE processo_batimento SET batida_em = clock_timestamp() WHERE processo = ${PROCESSO_WORKER}`.execute(trx);
+      expect((await voltou).problemas.map((x) => x.codigo)).not.toContain("worker");
+      // Continua sem bater: alerta.
+      await sql`UPDATE processo_batimento SET batida_em = clock_timestamp() - interval '10 minutes' WHERE processo = ${PROCESSO_WORKER}`.execute(trx);
+      expect((await vigiarOperacao(trx, fatos(), LIMITES_DA_OPERACAO, { confirmarMs: 50 })).alertados).toContain("worker");
     });
   });
 });
