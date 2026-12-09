@@ -14,7 +14,7 @@ import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { NOME_DA_FORMA, reais } from "@erp/dominio/caixa";
 import { NOME_DO_CANAL_DO_LANCAMENTO, NOME_DO_TIPO_DE_LINHA, type Faturamento as DadosDoFaturamento, type FormaDoFaturamento, type OrigemDoFaturamento } from "@erp/dominio/financeiro";
 import { diaCurto, diaLongo } from "@erp/dominio/relatorio-vendas";
-import { textoDoPeso, type DiaDaSorveteria, type ResultadoDaSorveteria } from "@erp/dominio/sorveteria";
+import { DIAS_PARA_LANCAR, textoDoPeso, type DiaDaSorveteria, type ResultadoDaSorveteria } from "@erp/dominio/sorveteria";
 import { chamar } from "../../chamar";
 import { BotaoExemplos, Campo } from "../../Campo";
 import { JanelaModal } from "../../cadastros/JanelaModal";
@@ -438,7 +438,8 @@ function BlocoDaSorveteria({ s, aoAbrir }: { s: ResultadoDaSorveteria; aoAbrir: 
       {s.faltam.length > 0 && (
         <Aviso tipo="atencao">
           <span data-testid="sorveteria-faltam">
-            Falta lançar o fechamento da sorveteria de {s.faltam.length === 1 ? "1 dia" : `${s.faltam.length} dias`}: {s.faltam.slice(0, 7).map(diaCurto).join(", ")}
+            Falta lançar o fechamento da sorveteria de {s.faltam.length === 1 ? "1 dia" : `${s.faltam.length} dias`} deste período, entre os últimos{" "}
+            {DIAS_PARA_LANCAR} dias (os que ainda dá para lançar): {s.faltam.slice(0, 7).map(diaCurto).join(", ")}
             {s.faltam.length > 7 ? "..." : ""}. <Link href="/estoque/sorvete/dia">Lançar</Link>
           </span>
         </Aviso>

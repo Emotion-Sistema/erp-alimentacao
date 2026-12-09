@@ -247,7 +247,10 @@ export function FechamentoDaSorveteria({ diaInicial }: { diaInicial?: string }) 
                 </p>
                 <p className="sd-apoio">
                   Versão {tela.atual.versao}
-                  {tela.versoes.length > 1 ? ` (${tela.versoes.length - 1 === 1 ? "1 correção" : `${tela.versoes.length - 1} correções`}; a última: ${tela.atual.motivo})` : ""}.
+                  {tela.versoes.length > 1
+                    ? ` (${tela.versoes.length - 1 === 1 ? "1 correção" : `${tela.versoes.length - 1} correções`}${tela.atual.motivo ? `; a última: ${tela.atual.motivo}` : ""})`
+                    : ""}
+                  .
                 </p>
                 {tela.atual.valores ? (
                   <dl className="sd-valores" data-testid="valores-lancados">
@@ -358,10 +361,14 @@ export function FechamentoDaSorveteria({ diaInicial }: { diaInicial?: string }) 
                 )}
               </Bloco>
               {corrigindo && (
-                <Bloco id="motivo" titulo="Motivo da correção" explicacao="Obrigatório: fica guardado junto com a versão nova (quem, quando e por quê).">
+                <Bloco
+                  id="motivo"
+                  titulo="Motivo da correção"
+                  explicacao="Obrigatório: fica guardado junto com a versão nova (quem, quando e por quê). Não escreva valores no motivo: diga só o que aconteceu."
+                >
                   <AreaDeTexto
                     rotulo="Por que está corrigindo"
-                    explicacao="Ex.: digitei o Pix errado; a franquia reabriu o fechamento."
+                    explicacao="O que aconteceu, sem valores (não escreva números em reais). Ex.: digitei o Pix errado; a franquia reabriu o fechamento."
                     exemplo="Digitei o débito no lugar do crédito."
                     maxLength={200}
                     rows={2}

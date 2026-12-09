@@ -7,29 +7,30 @@
 -- O dinheiro vai ao financeiro pela origem `sorveteria_dia` (fin_lancamento da 0062), como linha PRÓPRIA (canal
 -- sorveteria): a correção entra lá só pela diferença (compensação). Nada é escrito no sistema da franquia.
 
+-- Todas as restrições têm nome explícito: reverter e aplicar de novo dá os mesmos nomes (sem os "_check1" automáticos).
 CREATE TABLE sorveteria_fechamento (
   id                        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   unidade_id                integer NOT NULL REFERENCES unidade (id),
   -- O dia de venda da sorveteria (o dia da loja, no fuso dela).
-  dia                       date NOT NULL CHECK (dia >= date '2020-01-01'),
-  versao                    integer NOT NULL CHECK (versao BETWEEN 1 AND 1000),
+  dia                       date NOT NULL CONSTRAINT sorveteria_fechamento_dia_valido CHECK (dia >= date '2020-01-01'),
+  versao                    integer NOT NULL CONSTRAINT sorveteria_fechamento_versao_valida CHECK (versao BETWEEN 1 AND 1000),
   -- De onde veio o número (a interface única de coleta, decisão 0046). Hoje só 'manual'.
-  fonte                     text NOT NULL CHECK (fonte IN ('manual', 'exportacao', 'api', 'email', 'xml')),
+  fonte                     text NOT NULL CONSTRAINT sorveteria_fechamento_fonte_valida CHECK (fonte IN ('manual', 'exportacao', 'api', 'email', 'xml')),
   -- Referência na fonte (nome do arquivo, número do relatório); nulo no lançamento à mão.
-  referencia                text CHECK (length(btrim(referencia)) BETWEEN 1 AND 200 AND referencia !~ '[[:cntrl:]]'),
-  total_centavos            bigint NOT NULL CHECK (total_centavos BETWEEN 0 AND 10000000000),
-  atendimentos              integer NOT NULL CHECK (atendimentos BETWEEN 0 AND 100000),
-  dinheiro_centavos         bigint NOT NULL CHECK (dinheiro_centavos BETWEEN 0 AND 10000000000),
-  pix_centavos              bigint NOT NULL CHECK (pix_centavos BETWEEN 0 AND 10000000000),
-  debito_centavos           bigint NOT NULL CHECK (debito_centavos BETWEEN 0 AND 10000000000),
-  credito_centavos          bigint NOT NULL CHECK (credito_centavos BETWEEN 0 AND 10000000000),
-  vale_refeicao_centavos    bigint NOT NULL CHECK (vale_refeicao_centavos BETWEEN 0 AND 10000000000),
-  vale_alimentacao_centavos bigint NOT NULL CHECK (vale_alimentacao_centavos BETWEEN 0 AND 10000000000),
+  referencia                text CONSTRAINT sorveteria_fechamento_referencia_valida CHECK (length(btrim(referencia)) BETWEEN 1 AND 200 AND referencia !~ '[[:cntrl:]]'),
+  total_centavos            bigint NOT NULL CONSTRAINT sorveteria_fechamento_total_valido CHECK (total_centavos BETWEEN 0 AND 10000000000),
+  atendimentos              integer NOT NULL CONSTRAINT sorveteria_fechamento_atendimentos_validos CHECK (atendimentos BETWEEN 0 AND 100000),
+  dinheiro_centavos         bigint NOT NULL CONSTRAINT sorveteria_fechamento_dinheiro_valido CHECK (dinheiro_centavos BETWEEN 0 AND 10000000000),
+  pix_centavos              bigint NOT NULL CONSTRAINT sorveteria_fechamento_pix_valido CHECK (pix_centavos BETWEEN 0 AND 10000000000),
+  debito_centavos           bigint NOT NULL CONSTRAINT sorveteria_fechamento_debito_valido CHECK (debito_centavos BETWEEN 0 AND 10000000000),
+  credito_centavos          bigint NOT NULL CONSTRAINT sorveteria_fechamento_credito_valido CHECK (credito_centavos BETWEEN 0 AND 10000000000),
+  vale_refeicao_centavos    bigint NOT NULL CONSTRAINT sorveteria_fechamento_vale_refeicao_valido CHECK (vale_refeicao_centavos BETWEEN 0 AND 10000000000),
+  vale_alimentacao_centavos bigint NOT NULL CONSTRAINT sorveteria_fechamento_vale_alimentacao_valido CHECK (vale_alimentacao_centavos BETWEEN 0 AND 10000000000),
   -- Peso vendido, se o fechamento da franquia mostrar (gramas inteiras; opcional).
-  peso_gramas               integer CHECK (peso_gramas BETWEEN 0 AND 100000000),
+  peso_gramas               integer CONSTRAINT sorveteria_fechamento_peso_valido CHECK (peso_gramas BETWEEN 0 AND 100000000),
   -- Assinatura dos números (sem autor nem fonte): o mesmo fechamento lançado de novo não vira versão nova.
-  assinatura                text NOT NULL CHECK (assinatura ~ '^[0-9a-f]{64}$'),
-  motivo                    text CHECK (length(btrim(motivo)) BETWEEN 5 AND 300 AND motivo !~ '[[:cntrl:]]'),
+  assinatura                text NOT NULL CONSTRAINT sorveteria_fechamento_assinatura_valida CHECK (assinatura ~ '^[0-9a-f]{64}$'),
+  motivo                    text CONSTRAINT sorveteria_fechamento_motivo_valido CHECK (length(btrim(motivo)) BETWEEN 5 AND 300 AND motivo !~ '[[:cntrl:]]'),
   -- Quem lançou (no lançamento à mão é obrigatório; uma fonte automática pode não ter pessoa).
   por                       integer REFERENCES usuario (id),
   em                        timestamptz NOT NULL DEFAULT clock_timestamp(),

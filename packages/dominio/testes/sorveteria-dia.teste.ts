@@ -5,7 +5,7 @@
  * painel; permissões no servidor (quem lança, quem vê o valor; o gerente que não é sócio lança sem ver o valor).
  * Este arquivo não cria pedidos nem caixas.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   ErroDeRegra,
@@ -23,6 +23,7 @@ import {
   type FormaDaSorveteria,
   type ResultadoDaSorveteria,
 } from "../src/index";
+import { hojeDaLoja } from "../src/sorveteria-leitura";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
@@ -125,7 +126,10 @@ beforeAll(async () => {
   supervisor = await atorDoCargo(db, "supervisor");
   financeiro = await atorDoCargo(db, "financeiro");
   unidadeId = socio.unidadeId!;
-  hoje = (await sql<{ d: string }>`SELECT to_char((now() AT TIME ZONE fuso_horario)::date, 'YYYY-MM-DD') AS d FROM unidade WHERE id = ${unidadeId}`.execute(db)).rows[0]!.d;
+});
+// "Hoje" da loja lido de novo antes de cada teste (no relógio do banco e no fuso da loja), não guardado uma vez só.
+beforeEach(async () => {
+  hoje = (await hojeDaLoja(db, unidadeId)).hoje;
 });
 afterAll(async () => {
   await db2.destroy();
@@ -234,16 +238,28 @@ describe("correção: versão nova, pela diferença, nada se apaga", () => {
 });
 
 describe("dois lançamentos do mesmo dia ao mesmo tempo (conexões separadas)", () => {
-  it("os mesmos números: uma versão e um lançamento no financeiro (3 rodadas)", async () => {
+  it("os mesmos números (quem vê o valor): uma versão e um lançamento no financeiro (3 rodadas)", async () => {
     for (let k = 0; k < 3; k++) {
       const dia = atras(3 + k);
       const c = corpo(dia, { dinheiro: 5000 + k, pix: 7000 }, 20);
-      const rs = await Promise.all([lancarDiaDaSorveteria(db, supervisor, c), lancarDiaDaSorveteria(db2, gerente, c)]);
+      const rs = await Promise.all([lancarDiaDaSorveteria(db, socio, c), lancarDiaDaSorveteria(db2, investidor, c)]);
       expect(rs.map((r) => r.versao)).toEqual([1, 1]);
       expect(rs.filter((r) => r.repetido).length).toBe(1);
       expect((await versoes(dia)).length).toBe(1);
       expect((await lancamentosFin(dia)).length).toBe(1);
       expect(await linhasFin(dia)).toEqual({ dinheiro: 5000 + k, pix: 7000 });
+    }
+  });
+
+  it("os mesmos números por quem não vê o valor (supervisor e gerente): um vale e o outro recebe conflito, não \"nada mudou\" (3 rodadas)", async () => {
+    for (let k = 0; k < 3; k++) {
+      const dia = atras(26 + k);
+      const c = corpo(dia, { dinheiro: 3000 + k }, 2);
+      const rs = await Promise.allSettled([lancarDiaDaSorveteria(db, supervisor, c), lancarDiaDaSorveteria(db2, gerente, c)]);
+      expect(rs.filter((r) => r.status === "fulfilled").length).toBe(1);
+      expect(((rs.find((r) => r.status === "rejected") as PromiseRejectedResult).reason as ErroDeRegra).codigo).toBe("conflito");
+      expect((await versoes(dia)).length).toBe(1);
+      expect((await lancamentosFin(dia)).length).toBe(1);
     }
   });
 
@@ -309,9 +325,9 @@ describe("o financeiro: a sorveteria separada da casa", () => {
     ]);
     expect(s.dias[0]!.origem).toBe(`origem: sistema da franquia (lançado à mão por ${supervisor.nome} em ${curta(hoje)})`);
     expect(s.dias[1]!.origem).toBe(`origem: sistema da franquia (lançado à mão por ${gerente.nome} em ${curta(hoje)})`);
-    // O dia 12 está antes do primeiro lançamento da loja: não conta como "falta lançar" (o teste das permissões confere
-    // um dia que falta de verdade).
-    expect(s.faltam).toEqual([]);
+    // O dia 12 nunca foi lançado e está depois do primeiro lançamento da loja (os dias 26 a 28, no teste de concorrência)
+    // e dentro da janela de 31 dias: falta lançar.
+    expect(s.faltam).toEqual([atras(12)]);
     // O dinheiro do resultado é o do financeiro, e bate com a última versão gravada de cada dia.
     const fin = (
       await sql<{ t: string }>`SELECT coalesce(sum(l.valor_centavos), 0)::text AS t FROM fin_lancamento f JOIN fin_lancamento_linha l ON l.lancamento_id = f.id
@@ -463,5 +479,150 @@ describe("validação e permissões no servidor", () => {
       expect(x.alvoTipo).toBe("sorveteria_dia");
       expect(JSON.stringify(x.detalhes)).not.toMatch(/centavos|total|valor|\d{4,}/i);
     }
+  });
+});
+
+describe("sem vazar o valor (revisão de 09/12/2026)", () => {
+  // Dia 2: versão 1 e 2 do supervisor; a versão 3 é do sócio (dinheiro 100,00, Pix 250,00, 42 atendimentos, 8 kg).
+  const doSocio = () => ({ ...corpo(atras(2), { dinheiro: 10000, pix: 25000 }, 42), pesoGramas: 8000 });
+
+  it("o supervisor manda os números da correção do sócio com a versão velha e recebe conflito (igual aos números errados)", async () => {
+    const acerta = await erroDe(lancarDiaDaSorveteria(db, supervisor, { ...doSocio(), versaoVista: 2, motivo: "Tentando adivinhar" }));
+    const erra = await erroDe(lancarDiaDaSorveteria(db, supervisor, { ...corpo(atras(2), { dinheiro: 10000, pix: 24999 }, 42), pesoGramas: 8000, versaoVista: 2, motivo: "Tentando adivinhar" }));
+    expect(acerta.codigo).toBe("conflito");
+    expect(erra.codigo).toBe("conflito");
+    expect(acerta.message).toBe(erra.message);
+    // Sem versão nenhuma (0) também.
+    expect((await erroDe(lancarDiaDaSorveteria(db, gerente, { ...doSocio(), versaoVista: 0 }))).codigo).toBe("conflito");
+    // Na versão atual, sem motivo: a mesma recusa para os números certos e os errados (o motivo vem antes da comparação).
+    const semMotivoCerto = await erroDe(lancarDiaDaSorveteria(db, supervisor, { ...doSocio(), versaoVista: 3 }));
+    const semMotivoErrado = await erroDe(lancarDiaDaSorveteria(db, supervisor, { ...corpo(atras(2), { dinheiro: 1 }, 1), versaoVista: 3 }));
+    expect([semMotivoCerto.codigo, semMotivoErrado.codigo]).toEqual(["dados_invalidos", "dados_invalidos"]);
+    expect(semMotivoCerto.message).toBe(semMotivoErrado.message);
+    expect((await versoes(atras(2))).length).toBe(3);
+    // Quem vê o valor (o sócio) recebe "nada mudou" mesmo com a versão velha.
+    expect(await lancarDiaDaSorveteria(db, investidor, { ...doSocio(), versaoVista: 1 })).toMatchObject({ versao: 3, repetido: true });
+    // As recusas ficam na auditoria, sem valores.
+    const reg = await consultarAuditoria(db, socio, { usuarioId: supervisor.usuarioId, acao: "sorveteria.lancar", resultado: "recusado" });
+    const conflitos = reg.filter((x) => (x.detalhes as Record<string, unknown>).recusa === "versao_velha");
+    expect(conflitos.length).toBeGreaterThanOrEqual(2);
+    for (const x of conflitos) expect(JSON.stringify(x.detalhes)).not.toMatch(/centavos|total|valor|\d{4,}/i);
+  });
+
+  it("o motivo das versões de outras pessoas não aparece para quem não vê o valor (tela e auditoria)", async () => {
+    const paraSupervisor = await telaDoDiaDaSorveteria(db, supervisor, { dia: atras(2) });
+    // A versão 3 é do sócio: sem o motivo; a 2 é do próprio supervisor: com o motivo.
+    expect(paraSupervisor.versoes.map((v) => [v.versao, v.motivo])).toEqual([
+      [3, null],
+      [2, "Digitei o débito no Pix"],
+      [1, null],
+    ]);
+    const paraGerente = await telaDoDiaDaSorveteria(db, gerente, { dia: atras(2) });
+    expect(paraGerente.versoes.map((v) => v.motivo)).toEqual([null, null, null]);
+    expect((await telaDoDiaDaSorveteria(db, socio, { dia: atras(2) })).versoes.map((v) => v.motivo)).toEqual(["Faltavam dois atendimentos", "Digitei o débito no Pix", null]);
+    // Auditoria: o gerente lê, mas sem o motivo; o sócio vê.
+    const doGerente = await consultarAuditoria(db, gerente, { usuarioId: supervisor.usuarioId, acao: "sorveteria.lancar", resultado: "permitido" });
+    expect(doGerente.length).toBeGreaterThan(0);
+    for (const x of doGerente) expect(x.detalhes as Record<string, unknown>).not.toHaveProperty("motivo");
+    expect(doGerente.some((x) => (x.detalhes as Record<string, unknown>).motivoOculto)).toBe(true);
+    const doSocioNaAuditoria = await consultarAuditoria(db, socio, { usuarioId: supervisor.usuarioId, acao: "sorveteria.lancar", resultado: "permitido" });
+    expect(doSocioNaAuditoria.some((x) => (x.detalhes as Record<string, unknown>).motivo === "Digitei o débito no Pix")).toBe(true);
+  });
+});
+
+describe("dia zerado, sequência de correções e a lista do que falta", () => {
+  it("dia todo zerado: fica lançado sem lançamento vazio no financeiro; corrigir para um valor e de volta para zero entra pela diferença", async () => {
+    const dia = atras(24);
+    const zero = await lancarDiaDaSorveteria(db, socio, corpo(dia, {}, 0));
+    expect(zero).toMatchObject({ versao: 1, repetido: false, financeiro: { criado: false, versao: null } });
+    expect(await lancamentosFin(dia)).toEqual([]);
+    expect((await versoes(dia))[0]!.lancamento_id).toBeNull();
+    const r = await resultadoDaSorveteria(db, socio, { de: dia, ate: dia });
+    expect(r.dias.map((d) => [d.dia, d.totalCentavos, d.atendimentos])).toEqual([[dia, 0, 0]]);
+    expect(r.faltam).toEqual([]);
+    // De zero para 5,00: o original no financeiro; de volta a zero: a compensação.
+    await lancarDiaDaSorveteria(db, socio, corpo(dia, { dinheiro: 500 }, 1, { versaoVista: 1, motivo: "Uma venda esquecida" }));
+    await lancarDiaDaSorveteria(db, socio, corpo(dia, {}, 0, { versaoVista: 2, motivo: "A venda era de outro dia" }));
+    expect((await lancamentosFin(dia)).map((x) => [x.versao, x.natureza])).toEqual([
+      [1, "original"],
+      [2, "compensacao"],
+    ]);
+    expect(await linhasFin(dia)).toEqual({});
+    expect((await versoes(dia)).map((v) => v.versao)).toEqual([1, 2, 3]);
+  });
+
+  it("1000+2000 → 1500+2000 → 1500+700 → 1000+2000: o financeiro só pelas diferenças e o total final certo", async () => {
+    const dia = atras(25);
+    const passos: [number, number][] = [
+      [1000, 2000],
+      [1500, 2000],
+      [1500, 700],
+      [1000, 2000],
+    ];
+    for (const [k, [dinheiro, pix]] of passos.entries())
+      await lancarDiaDaSorveteria(db, socio, corpo(dia, { dinheiro, pix }, 3, k === 0 ? {} : { versaoVista: k, motivo: `Correção número ${k}` }));
+    const fin = await lancamentosFin(dia);
+    expect(fin.map((x) => [x.versao, x.natureza])).toEqual([
+      [1, "original"],
+      [2, "compensacao"],
+      [3, "compensacao"],
+      [4, "compensacao"],
+    ]);
+    const linhasDe = async (id: string) =>
+      Object.fromEntries(
+        (await sql<{ forma: string; valor: string }>`SELECT forma, valor_centavos::text AS valor FROM fin_lancamento_linha WHERE lancamento_id = ${id}::bigint`.execute(db)).rows.map((x) => [x.forma, Number(x.valor)]),
+      );
+    expect(await linhasDe(fin[0]!.id)).toEqual({ dinheiro: 1000, pix: 2000 });
+    expect(await linhasDe(fin[1]!.id)).toEqual({ dinheiro: 500 });
+    expect(await linhasDe(fin[2]!.id)).toEqual({ pix: -1300 });
+    expect(await linhasDe(fin[3]!.id)).toEqual({ dinheiro: -500, pix: 1300 });
+    expect(await linhasFin(dia)).toEqual({ dinheiro: 1000, pix: 2000 });
+    expect((await resultadoDaSorveteria(db, socio, { de: dia, ate: dia })).totalCentavos).toBe(3000);
+    expect((await versoes(dia)).map((v) => Number(v.total))).toEqual([3000, 3500, 2200, 3000]);
+  });
+
+  it("\"falta lançar\" só traz os dias que ainda dá para lançar (os últimos 31), mesmo com lançamento mais antigo", async () => {
+    // Um fechamento antigo (de antes da janela), gravado direto no banco: antes, os dias desde ele entravam na lista.
+    const antigo = atras(45);
+    await sql`INSERT INTO sorveteria_fechamento (unidade_id, dia, versao, fonte, total_centavos, atendimentos, dinheiro_centavos, pix_centavos,
+        debito_centavos, credito_centavos, vale_refeicao_centavos, vale_alimentacao_centavos, assinatura, por)
+      VALUES (${unidadeId}, ${antigo}::date, 1, 'manual', 0, 0, 0, 0, 0, 0, 0, 0, ${"b".repeat(64)}, ${socio.usuarioId})`.execute(db);
+    const r = await resultadoDaSorveteria(db, socio, { de: atras(60), ate: hoje });
+    expect(r.faltam.length).toBeGreaterThan(0);
+    expect(r.faltam.length).toBeLessThanOrEqual(31);
+    for (const d of r.faltam) {
+      expect(d >= atras(31), d).toBe(true);
+      expect(d < hoje, d).toBe(true);
+    }
+    expect(r.faltam).toContain(atras(31));
+    expect(r.faltam).not.toContain(atras(32));
+    expect(r.faltam).not.toContain(atras(44));
+  });
+});
+
+describe("a virada da meia-noite (relógio injetado, fuso de São Paulo)", () => {
+  it("o hoje da loja muda às 00:00 de São Paulo (03:00 em UTC), não à meia-noite do servidor", async () => {
+    expect((await sql<{ f: string }>`SELECT fuso_horario AS f FROM unidade WHERE id = ${unidadeId}`.execute(db)).rows[0]!.f).toBe("America/Sao_Paulo");
+    const d = hoje;
+    const amanha = somar(d, 1);
+    // 23:59 em São Paulo (já é o dia seguinte em UTC): ainda é hoje.
+    const antes = new Date(`${amanha}T02:59:00Z`);
+    // 00:00 em São Paulo: virou.
+    const depois = new Date(`${amanha}T03:00:00Z`);
+    expect(await hojeDaLoja(db, unidadeId, antes)).toMatchObject({ hoje: d, minimo: somar(d, -31) });
+    expect(await hojeDaLoja(db, unidadeId, depois)).toMatchObject({ hoje: amanha, minimo: somar(d, -30) });
+    // Às 23:59, o dia seguinte ainda não aconteceu; o mais antigo que se lança é d − 31.
+    expect((await erroDe(lancarDiaDaSorveteria(db, socio, corpo(amanha, { dinheiro: 100 }, 1), { agora: antes }))).message).toContain("ainda não aconteceu");
+    const t = await telaDoDiaDaSorveteria(db, socio, {}, { agora: depois });
+    expect(t.hoje).toBe(amanha);
+    expect(t.recentes[0]!.dia).toBe(amanha);
+    expect(t.recentes[1]!.dia).toBe(d);
+    expect(t.diaMinimo).toBe(somar(d, -30));
+    // Às 00:00 o dia d − 31 saiu da janela; às 23:59 ainda estava (a recusa é só a da janela).
+    expect((await erroDe(lancarDiaDaSorveteria(db, socio, corpo(somar(d, -31), { dinheiro: 100 }, 1), { agora: depois }))).message).toContain("31 dias");
+    expect((await versoes(somar(d, -31))).length).toBe(0);
+    // Depois da virada, o dia d (que virou "ontem") se lança normalmente.
+    const r = await lancarDiaDaSorveteria(db, socio, corpo(d, { dinheiro: 700 }, 2), { agora: depois });
+    expect(r).toMatchObject({ dia: d, versao: 1, repetido: false });
   });
 });

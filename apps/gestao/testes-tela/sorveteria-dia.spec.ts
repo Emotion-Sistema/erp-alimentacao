@@ -78,6 +78,7 @@ test.describe("computador (1280)", () => {
 
     // Correção: pede o motivo; grava a versão 2.
     await preencher(page, { total: "1234,50", atendimentos: "88", formas: { Dinheiro: "300", Pix: "600,50", Débito: "334" }, peso: "12,5" });
+    await expect(page.getByText("Não escreva valores no motivo")).toBeVisible();
     await page.getByRole("button", { name: "Revisar a correção" }).click();
     await expect(page.getByTestId("erros-do-form")).toContainText("Diga por que está corrigindo");
     await page.getByLabel("Por que está corrigindo").fill("Faltou um atendimento");

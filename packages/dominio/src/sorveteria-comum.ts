@@ -143,7 +143,10 @@ export type ResultadoDaSorveteria = {
   pesoGramas: number | null;
   porForma: { forma: FormaDaSorveteria; centavos: number }[];
   dias: DiaDaSorveteria[];
-  /** Dias do período, até ontem, ainda sem lançamento (desde o primeiro lançamento da loja). */
+  /**
+   * Dias do período, até ontem, ainda sem lançamento e que ainda dá para lançar (dos últimos 31 dias, desde o primeiro
+   * lançamento da loja). No máximo 31.
+   */
   faltam: string[];
   /** O último dia lançado até o fim do período (pode ser de antes dele): o painel mostra quando o período está vazio. */
   ultimo: { dia: string; totalCentavos: number; atendimentos: number; origem: string } | null;

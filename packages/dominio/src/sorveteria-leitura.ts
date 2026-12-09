@@ -20,8 +20,6 @@ import {
 } from "./sorveteria-comum";
 
 export const ALVO = { tipo: "sorveteria_dia" } as const;
-/** No máximo quantos dias "faltam" a lista devolve. */
-const FALTAM_NO_MAXIMO = 62;
 
 export function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   const r = esquema.safeParse(dados);
@@ -29,11 +27,16 @@ export function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   return r.data;
 }
 
-export async function hojeDaLoja(db: Banco, unidadeId: number): Promise<{ hoje: string; minimo: string; fuso: string }> {
+/**
+ * O dia de hoje da loja (no fuso dela) e o mais antigo que ainda se lança (hoje − 31). `agora` só para testes (relógio
+ * injetado, ex.: a virada da meia-noite); sem ele, o relógio do banco.
+ */
+export async function hojeDaLoja(db: Banco, unidadeId: number, agora?: Date): Promise<{ hoje: string; minimo: string; fuso: string }> {
+  const instante = agora ? sql`${agora}::timestamptz` : sql`now()`;
   const r = (
     await sql<{ hoje: string; minimo: string; fuso: string }>`
-      SELECT to_char((now() AT TIME ZONE fuso_horario)::date, 'YYYY-MM-DD') AS hoje,
-        to_char((now() AT TIME ZONE fuso_horario)::date - ${DIAS_PARA_LANCAR}::int, 'YYYY-MM-DD') AS minimo, fuso_horario AS fuso
+      SELECT to_char((${instante} AT TIME ZONE fuso_horario)::date, 'YYYY-MM-DD') AS hoje,
+        to_char((${instante} AT TIME ZONE fuso_horario)::date - ${DIAS_PARA_LANCAR}::int, 'YYYY-MM-DD') AS minimo, fuso_horario AS fuso
       FROM unidade WHERE id = ${unidadeId}`.execute(db)
   ).rows[0];
   if (!r) throw new ErroDeRegra("nao_encontrado", "Loja não encontrada.");
@@ -63,6 +66,7 @@ export type VersaoSql = {
   fonte: TipoDeFonteDaSorveteria;
   referencia: string | null;
   por: string | null;
+  por_id: number | null;
   em: Date;
   em_dia: string;
   em_texto: string;
@@ -83,7 +87,7 @@ export type VersaoSql = {
 export async function versoesDosDias(db: Banco, unidadeId: number, de: string, ate: string): Promise<VersaoSql[]> {
   return (
     await sql<VersaoSql>`
-      SELECT to_char(f.dia, 'YYYY-MM-DD') AS dia, f.versao, f.fonte, f.referencia, u.nome AS por, f.em,
+      SELECT to_char(f.dia, 'YYYY-MM-DD') AS dia, f.versao, f.fonte, f.referencia, u.nome AS por, f.por AS por_id, f.em,
         to_char(f.em AT TIME ZONE un.fuso_horario, 'DD/MM') AS em_dia,
         to_char(f.em AT TIME ZONE un.fuso_horario, 'DD/MM "às" HH24:MI') AS em_texto,
         f.motivo, f.total_centavos::text AS total, f.atendimentos,
@@ -96,14 +100,18 @@ export async function versoesDosDias(db: Banco, unidadeId: number, de: string, a
   ).rows;
 }
 
-export const daVersao = (v: VersaoSql, comValores: boolean): VersaoDoDiaDaSorveteria => ({
+/**
+ * Uma versão para a tela. Sem `comValores` (quem não vê o faturamento): nem os números, nem o motivo das versões de
+ * outras pessoas (o motivo pode ter um valor escrito; o da própria pessoa ela já sabe).
+ */
+export const daVersao = (v: VersaoSql, comValores: boolean, quemLe: number | null = null): VersaoDoDiaDaSorveteria => ({
   versao: v.versao,
   fonte: v.fonte,
   referencia: v.referencia,
   por: v.por,
   em: v.em.toISOString(),
   emTexto: v.em_texto,
-  motivo: v.motivo,
+  motivo: comValores || (quemLe !== null && v.por_id === quemLe) ? v.motivo : null,
   origem: textoDaOrigem(v.fonte, v.por, v.em_dia),
   valores: comValores
     ? {
@@ -177,18 +185,20 @@ export async function resultadoDaSorveteria(db: Banco, ator: Ator | null, dados:
   const somaFormas = new Map<FormaDaSorveteria, number>();
   for (const d of dias) for (const f of d.porForma) somaFormas.set(f.forma, (somaFormas.get(f.forma) ?? 0) + f.centavos);
 
-  // Dias sem lançamento: do primeiro lançamento da loja (ou do começo do período) até ontem.
+  // Dias sem lançamento que ainda dá para lançar: do primeiro lançamento da loja (ou do começo do período, ou do mais
+  // antigo que ainda se lança, hoje − 31) até ontem. Mais antigo que isso não entra: não teria como lançar.
   const faltam = (
     await sql<{ d: string }>`
       WITH b AS (
         SELECT (SELECT min(dia) FROM sorveteria_fechamento WHERE unidade_id = ${u}) AS primeiro,
-          (SELECT (now() AT TIME ZONE fuso_horario)::date - 1 FROM unidade WHERE id = ${u}) AS ontem
+          (SELECT (now() AT TIME ZONE fuso_horario)::date - 1 FROM unidade WHERE id = ${u}) AS ontem,
+          (SELECT (now() AT TIME ZONE fuso_horario)::date - ${DIAS_PARA_LANCAR}::int FROM unidade WHERE id = ${u}) AS minimo
       )
       SELECT to_char(g.d, 'YYYY-MM-DD') AS d
-      FROM b, generate_series(greatest(${p.de}::date, b.primeiro), least(${p.ate}::date, b.ontem), interval '1 day') AS g(d)
+      FROM b, generate_series(greatest(${p.de}::date, b.primeiro, b.minimo), least(${p.ate}::date, b.ontem), interval '1 day') AS g(d)
       WHERE b.primeiro IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM sorveteria_fechamento s WHERE s.unidade_id = ${u} AND s.dia = g.d::date)
-      ORDER BY g.d DESC LIMIT ${FALTAM_NO_MAXIMO}`.execute(db)
+      ORDER BY g.d DESC`.execute(db)
   ).rows.map((x) => x.d);
 
   // O último dia lançado até o fim do período (pode ser de antes dele).

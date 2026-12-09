@@ -168,10 +168,21 @@ const linhasDoDia = (c: FechamentoColetado): LinhaDoLancamento[] =>
 
 // ---------------------------------------------------------------- registrar (todas as fontes)
 
+/** Só para testes: o relógio injetado (ex.: a virada da meia-noite no fuso da loja). */
+export type OpcoesDaSorveteria = { agora?: Date };
+
 /**
  * Grava o fechamento de um dia vindo de qualquer fonte e lança o dinheiro no financeiro, numa transação, com o dia
  * travado. Primeira vez: versão 1 e o original no financeiro. Mesmos números de novo: nada (devolve a versão que já
  * está). Números diferentes: versão nova com motivo e, no financeiro, só a diferença. Quem corrige diz a versão que via.
+ *
+ * Sem vazar o valor (revisão de 09/12/2026): quem não vê o faturamento não pode usar a resposta para adivinhar o número
+ * que outra pessoa gravou. Por isso:
+ * - "nada mudou" só sai para quem vê o faturamento, para quem gravou a última versão ou para quem diz que estava vendo a
+ *   versão atual; com a versão velha e os números de outra pessoa, a resposta é o mesmo conflito de números diferentes;
+ * - na correção em cima da versão atual de outra pessoa, o motivo é conferido ANTES de comparar os números (a mesma
+ *   recusa para iguais e diferentes);
+ * - o conflito fica na auditoria (sem valores).
  */
 export async function registrarFechamentoDaSorveteria(
   db: Banco,
@@ -179,38 +190,52 @@ export async function registrarFechamentoDaSorveteria(
   fonte: FonteDaSorveteria,
   entrada: unknown,
   controle: unknown,
+  opcoes: OpcoesDaSorveteria = {},
 ): Promise<ResultadoDoLancamentoDaSorveteria> {
   const quem = await exigirNaUnidade(db, ator, "sorveteria.lancar");
   const ctrl = validar(esquemaControle, controle);
   const c = validar(esquemaColetado, await fonte.coletar(entrada));
   const assinatura = assinar(c);
-  return db.transaction().execute(async (trx) => {
-    const { hoje, minimo } = await hojeDaLoja(trx, quem.unidadeId);
+  const veValores = pode(quem.cargoAtivo, "faturamento.ver");
+  type Saida = { ok: ResultadoDoLancamentoDaSorveteria } | { conflito: string; versaoAtual: number };
+  const saida: Saida = await db.transaction().execute(async (trx): Promise<Saida> => {
+    const { hoje, minimo } = await hojeDaLoja(trx, quem.unidadeId, opcoes.agora);
     if (c.dia > hoje) throw new ErroDeRegra("dados_invalidos", "O dia ainda não aconteceu: lance o fechamento depois que a sorveteria fechar.");
     if (c.dia < minimo) throw new ErroDeRegra("dados_invalidos", `Só dá para lançar ou corrigir até ${DIAS_PARA_LANCAR} dias atrás (desde ${dataCurta(minimo)}). Para um dia mais antigo, fale com os sócios.`);
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`sorveteria_dia:${quem.unidadeId}:${c.dia}`}))`.execute(trx);
     const atual = (await versoesDosDias(trx, quem.unidadeId, c.dia, c.dia))[0];
-    if (atual && atual.assinatura === assinatura)
-      return { dia: c.dia, versao: atual.versao, repetido: true, financeiro: { criado: false, versao: null }, origem: textoDaOrigem(atual.fonte, atual.por, atual.em_dia) };
     const vista = atual?.versao ?? 0;
-    if (ctrl.versaoVista !== vista) {
-      if (atual)
-        throw new ErroDeRegra(
-          "conflito",
-          `O fechamento de ${dataCurta(c.dia)} foi lançado agora há pouco por ${atual.por ?? "outra fonte"} (${atual.em_texto}). Abra o dia de novo e confira antes de corrigir.`,
-        );
-      throw new ErroDeRegra("conflito", "Este dia mudou enquanto você lançava. Abra o dia de novo.");
-    }
+    const motivoDado = ctrl.motivo ?? "";
+    // Correção em cima da versão atual: o motivo antes de comparar os números.
+    if (atual && ctrl.versaoVista === vista && !veValores && atual.por_id !== quem.usuarioId && motivoDado.length < 5) throw new ErroDeRegra("dados_invalidos", "Diga o motivo da correção (pelo menos 5 letras).");
+    if (atual && atual.assinatura === assinatura && (veValores || atual.por_id === quem.usuarioId || ctrl.versaoVista === vista))
+      return { ok: { dia: c.dia, versao: atual.versao, repetido: true, financeiro: { criado: false, versao: null }, origem: textoDaOrigem(atual.fonte, atual.por, atual.em_dia) } };
+    if (ctrl.versaoVista !== vista)
+      return {
+        conflito: atual
+          ? `O fechamento de ${dataCurta(c.dia)} foi lançado agora há pouco por ${atual.por ?? "outra fonte"} (${atual.em_texto}). Abra o dia de novo e confira antes de corrigir.`
+          : "Este dia mudou enquanto você lançava. Abra o dia de novo.",
+        versaoAtual: vista,
+      };
     const versao = vista + 1;
-    const motivo = versao > 1 ? (ctrl.motivo ?? "") : null;
+    const motivo = versao > 1 ? motivoDado : null;
     if (motivo !== null && motivo.length < 5) throw new ErroDeRegra("dados_invalidos", "Diga o motivo da correção (pelo menos 5 letras).");
-    const fin = await lancarOrigemNa(trx, {
-      unidadeId: quem.unidadeId,
-      origemTipo: "sorveteria_dia",
-      origemId: origemIdDo(quem.unidadeId, c.dia),
-      ...(motivo ? { motivo: `Correção do fechamento da sorveteria: ${motivo}`.slice(0, 300) } : {}),
-      linhas: linhasDoDia(c),
-    });
+    const linhas = linhasDoDia(c);
+    // Dia todo zerado (sorveteria fechada ou sem venda) e nada lançado antes: nenhum lançamento vazio no financeiro. O
+    // dia fica registrado no fechamento da sorveteria (conta como lançado). Se já havia dinheiro, a correção para zero
+    // entra como compensação (as linhas negativas).
+    const jaNoFinanceiro =
+      linhas.length > 0 ||
+      !!(await sql<{ x: number }>`SELECT 1 AS x FROM fin_lancamento WHERE origem_tipo = 'sorveteria_dia' AND origem_id = ${origemIdDo(quem.unidadeId, c.dia)} LIMIT 1`.execute(trx)).rows[0];
+    const fin = jaNoFinanceiro
+      ? await lancarOrigemNa(trx, {
+          unidadeId: quem.unidadeId,
+          origemTipo: "sorveteria_dia",
+          origemId: origemIdDo(quem.unidadeId, c.dia),
+          ...(motivo ? { motivo: `Correção do fechamento da sorveteria: ${motivo}`.slice(0, 300) } : {}),
+          linhas,
+        })
+      : { lancamentoId: null, versao: null, criado: false };
     await sql`
       INSERT INTO sorveteria_fechamento (unidade_id, dia, versao, fonte, referencia, total_centavos, atendimentos,
         dinheiro_centavos, pix_centavos, debito_centavos, credito_centavos, vale_refeicao_centavos, vale_alimentacao_centavos,
@@ -218,7 +243,8 @@ export async function registrarFechamentoDaSorveteria(
       VALUES (${quem.unidadeId}, ${c.dia}::date, ${versao}, ${fonte.tipo}, ${c.referencia}, ${c.totalCentavos}, ${c.atendimentos},
         ${c.formas.dinheiro}, ${c.formas.pix}, ${c.formas.debito}, ${c.formas.credito}, ${c.formas.vale_refeicao}, ${c.formas.vale_alimentacao},
         ${c.pesoGramas}, ${assinatura}, ${motivo}, ${quem.usuarioId}, ${fin.criado ? fin.lancamentoId : null})`.execute(trx);
-    // Na auditoria vai quem, quando, o dia e a versão; o valor não (a auditoria o gerente lê, e ele não vê o financeiro).
+    // Na auditoria vai quem, quando, o dia, a versão e o motivo; o valor não. O motivo só aparece na auditoria para quem
+    // vê o faturamento (consultarAuditoria), porque alguém pode ter escrito um número nele.
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "sorveteria.lancar",
@@ -229,19 +255,31 @@ export async function registrarFechamentoDaSorveteria(
       ip: quem.ip ?? null,
     });
     const gravada = (await versoesDosDias(trx, quem.unidadeId, c.dia, c.dia))[0]!;
-    return { dia: c.dia, versao, repetido: false, financeiro: { criado: fin.criado, versao: fin.versao }, origem: textoDaOrigem(gravada.fonte, gravada.por, gravada.em_dia) };
+    return { ok: { dia: c.dia, versao, repetido: false, financeiro: { criado: fin.criado, versao: fin.versao }, origem: textoDaOrigem(gravada.fonte, gravada.por, gravada.em_dia) } };
   });
+  if ("ok" in saida) return saida.ok;
+  // Fora da transação (que não gravou nada): a recusa fica na auditoria, sem valores.
+  await auditar(db, {
+    usuarioId: quem.usuarioId,
+    acao: "sorveteria.lancar",
+    resultado: "recusado",
+    alvoTipo: ALVO.tipo,
+    alvoId: c.dia,
+    detalhes: { recusa: "versao_velha", versaoVista: ctrl.versaoVista, versaoAtual: saida.versaoAtual, fonte: fonte.tipo },
+    ip: quem.ip ?? null,
+  });
+  throw new ErroDeRegra("conflito", saida.conflito);
 }
 
 /**
  * Lançamento à mão (a tela; a fonte `manual`). Corpo: o dia, o total, os atendimentos, o valor de cada forma e, se
  * quiser, o peso; mais a versão que a tela via (`versaoVista`) e, na correção, o `motivo`.
  */
-export async function lancarDiaDaSorveteria(db: Banco, ator: Ator | null, dados: unknown): Promise<ResultadoDoLancamentoDaSorveteria> {
+export async function lancarDiaDaSorveteria(db: Banco, ator: Ator | null, dados: unknown, opcoes: OpcoesDaSorveteria = {}): Promise<ResultadoDoLancamentoDaSorveteria> {
   await exigirNaUnidade(db, ator, "sorveteria.lancar");
   if (typeof dados !== "object" || dados === null || Array.isArray(dados)) throw new ErroDeRegra("dados_invalidos", "Dados inválidos.");
   const { versaoVista, motivo, ...entrada } = dados as Record<string, unknown>;
-  return registrarFechamentoDaSorveteria(db, ator, FONTE_MANUAL, entrada, { versaoVista, ...(motivo !== undefined ? { motivo } : {}) });
+  return registrarFechamentoDaSorveteria(db, ator, FONTE_MANUAL, entrada, { versaoVista, ...(motivo !== undefined ? { motivo } : {}) }, opcoes);
 }
 
 // ---------------------------------------------------------------- tela de lançamento
@@ -252,10 +290,10 @@ const esquemaTela = z.object({ dia: z.iso.date({ error: "Dia em formato inválid
  * A tela de lançamento: o dia (sem dia: ontem, se ainda falta; senão, hoje), a última versão e as anteriores (com os
  * números só para quem vê o faturamento) e os últimos 8 dias com quem lançou.
  */
-export async function telaDoDiaDaSorveteria(db: Banco, ator: Ator | null, dados: unknown = {}): Promise<TelaDoDiaDaSorveteria> {
+export async function telaDoDiaDaSorveteria(db: Banco, ator: Ator | null, dados: unknown = {}, opcoes: OpcoesDaSorveteria = {}): Promise<TelaDoDiaDaSorveteria> {
   const quem = await exigirNaUnidade(db, ator, "sorveteria.lancar");
   const d = validar(esquemaTela, dados ?? {});
-  const { hoje, minimo } = await hojeDaLoja(db, quem.unidadeId);
+  const { hoje, minimo } = await hojeDaLoja(db, quem.unidadeId, opcoes.agora);
   const podeVerValores = pode(quem.cargoAtivo, "faturamento.ver");
   const recentesV = await versoesDosDias(db, quem.unidadeId, somarDias(hoje, -(DIAS_RECENTES - 1)), hoje);
   const ultimaDe = new Map<string, VersaoSql>();
@@ -269,7 +307,7 @@ export async function telaDoDiaDaSorveteria(db: Banco, ator: Ator | null, dados:
   const dia = d.dia ?? (ultimaDe.has(ontem) ? hoje : ontem);
   if (dia > hoje) throw new ErroDeRegra("dados_invalidos", "O dia ainda não aconteceu.");
   if (dia < minimo) throw new ErroDeRegra("dados_invalidos", `Só dá para lançar ou corrigir até ${DIAS_PARA_LANCAR} dias atrás.`);
-  const versoes = (await versoesDosDias(db, quem.unidadeId, dia, dia)).map((v) => daVersao(v, podeVerValores));
+  const versoes = (await versoesDosDias(db, quem.unidadeId, dia, dia)).map((v) => daVersao(v, podeVerValores, quem.usuarioId));
   return { hoje, diaMinimo: minimo, dia, podeVerValores, atual: versoes[0] ?? null, versoes, recentes };
 }
 

@@ -68,14 +68,22 @@ export async function consultarAuditoria(db: Banco, ator: Ator | null, filtros: 
   if (f.ate) q = q.where("auditoria.ocorrido_em", "<=", f.ate);
   if (f.antesDe) q = q.where("auditoria.id", "<", String(f.antesDe));
   const linhas = await q.orderBy("auditoria.id", "desc").limit(f.limite).execute();
-  if (pode(quem.cargoAtivo, "funcionarios.consumo")) return linhas;
-  return linhas.map((l) =>
-    ehDaContaDoFuncionario(l)
-      ? {
-          ...l,
-          alvoId: l.alvoTipo === "funcionario_conta" ? null : l.alvoId,
-          detalhes: { operacao: ((l.detalhes ?? {}) as Record<string, unknown>).operacao ?? null, oculto: "Conta do funcionário: só o financeiro e os sócios veem os detalhes." },
-        }
-      : l,
-  );
+  const veConta = pode(quem.cargoAtivo, "funcionarios.consumo");
+  // O fechamento da sorveteria (decisão 0046): o motivo da correção pode ter um valor escrito; só quem vê o faturamento.
+  const veFaturamento = pode(quem.cargoAtivo, "faturamento.ver");
+  if (veConta && veFaturamento) return linhas;
+  return linhas.map((l) => {
+    if (!veConta && ehDaContaDoFuncionario(l))
+      return {
+        ...l,
+        alvoId: l.alvoTipo === "funcionario_conta" ? null : l.alvoId,
+        detalhes: { operacao: ((l.detalhes ?? {}) as Record<string, unknown>).operacao ?? null, oculto: "Conta do funcionário: só o financeiro e os sócios veem os detalhes." },
+      };
+    if (!veFaturamento && l.acao === "sorveteria.lancar" && l.resultado === "permitido" && l.detalhes && typeof l.detalhes === "object" && "motivo" in l.detalhes) {
+      const resto = { ...(l.detalhes as Record<string, unknown>) };
+      delete resto.motivo;
+      return { ...l, detalhes: { ...resto, motivoOculto: "Motivo da correção da sorveteria: só os sócios e o financeiro veem." } };
+    }
+    return l;
+  });
 }

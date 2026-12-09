@@ -1207,7 +1207,13 @@ export const verExtratoParaOFinanceiro = seguro(async (req) => {
 export const verAvisoDaContaDoFuncionario = seguro(async (req) => json(await verAvisoDaConta(obterBanco(), await ator(req))));
 export const gravarAvisoDaContaDoFuncionario = seguro(async (req) => json(await mudarAvisoDaConta(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 // ---------- sorveteria 60 Sabores: o fechamento do dia (E21 parte 3, decisão 0046) ----------
-// Lançar = sorveteria.lancar (supervisor e gerência), conferido no domínio antes de ler o corpo; os números de volta só
-// para quem vê o faturamento. Nunca escreve no sistema da franquia.
+// Lançar = sorveteria.lancar (supervisor e gerência): a rota confere a permissão ANTES de ler o corpo (quem não pode
+// nem tem o corpo lido) e o domínio confere de novo; os números de volta só para quem vê o faturamento. Nunca escreve no
+// sistema da franquia.
 export const verDiaDaSorveteria = seguro(async (req) => json(await telaDoDiaDaSorveteria(obterBanco(), await ator(req), parametros(req, ["dia"]))));
-export const lancarODiaDaSorveteria = seguro(async (req) => json(await lancarDiaDaSorveteria(obterBanco(), await ator(req), await corpoJsonLimitado(req, 4096, "Dados inválidos."))));
+export const lancarODiaDaSorveteria = seguro(async (req) => {
+  const db = obterBanco();
+  const a = await ator(req);
+  await exigir(db, a, "sorveteria.lancar", { tipo: "sorveteria_dia" });
+  return json(await lancarDiaDaSorveteria(db, a, await corpoJsonLimitado(req, 4096, "Dados inválidos.")));
+});

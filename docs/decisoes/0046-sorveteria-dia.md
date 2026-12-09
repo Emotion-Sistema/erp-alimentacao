@@ -31,12 +31,16 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
 - **H5. Lançar não é ver o financeiro.** Depois de gravado, o valor só aparece para quem tem `faturamento.ver` (sócios,
   administrador e financeiro). O supervisor e o gerente (não sócio) veem quem lançou, quando e a origem, mas não os
   números; para corrigir, digitam de novo todos os números do fechamento. A auditoria guarda quem, o dia, a versão e o
-  motivo, **sem valores** (o gerente lê a auditoria).
+  motivo, **sem valores** (o gerente lê a auditoria). **Revisão de 09/12/2026:** a resposta do lançamento também não
+  pode servir para adivinhar o valor (ver Decisão, item 3); o motivo pode ter um número escrito, então o motivo das
+  versões de outras pessoas não aparece para quem não vê o faturamento (na tela e na auditoria), e a tela pede "não
+  escreva valores no motivo".
 - **H6. Atendimentos e peso** ficam no fechamento da sorveteria (número da operação), não no financeiro: as linhas do
   financeiro levam só o dinheiro por forma (quantidade 0: a franquia não diz quantos pagamentos houve em cada forma).
   Corrigir só os atendimentos ou o peso grava a versão sem lançamento novo no financeiro.
 - **H7. A tela abre em ontem se ontem ainda falta; senão, em hoje.** "Falta lançar" conta os dias desde o primeiro
-  lançamento da loja até ontem (antes disso não havia o costume).
+  lançamento da loja até ontem (antes disso não havia o costume), **só dentro da janela que ainda dá para lançar**
+  (os últimos 31 dias): dia mais antigo não aparece, porque não teria como lançar.
 - **H8. Na tela Hoje, o bloco da sorveteria é só de quem vê o faturamento** (sócios e administrador; o financeiro não usa a
   tela Hoje), em qualquer período, inclusive "Hoje", diferente das vendas do dia da casa, que o gerente vê: o número da
   franquia é financeiro (decisão de 08/12/2026). O gerente lança, mas não vê o resultado.
@@ -59,9 +63,20 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
    última versão: igual, devolve "nada mudou" (toque duplo, reenvio, a mesma tela aberta em dois aparelhos, outra fonte
    com os mesmos números). Diferente, exige que quem lança diga **a versão que estava vendo** (`versaoVista`): se outra
    pessoa lançou no meio, a segunda é recusada ("foi lançado agora há pouco por X; abra o dia de novo"), nada pela metade.
+   **Sem vazar o valor (revisão de 09/12/2026):** "nada mudou" só sai para quem vê o faturamento, para quem gravou a
+   última versão ou para quem diz que estava vendo a versão atual. Com a versão velha e os números certos de outra pessoa,
+   quem não vê o valor recebe o mesmo conflito dos números errados (senão a diferença entre "nada mudou" e "conflito"
+   revelaria o valor corrigido pelo sócio). Na correção em cima da versão atual de outra pessoa, o motivo é conferido
+   antes de comparar os números (a mesma recusa para os certos e os errados). Cada conflito fica na auditoria (recusado,
+   com as versões, sem valores). Consequência: duas pessoas que não veem o valor lançando os mesmos números ao mesmo tempo
+   recebem um "lançado" e um "foi lançado agora há pouco por X".
 4. **Financeiro, linha própria:** na mesma transação, `lancarOrigemNa` (0044) com origem `sorveteria_dia`, id
    `<loja>-<dia>`, uma linha de venda por forma com valor, canal `sorveteria`, competência = o dia. Primeira vez: o original;
-   correção: a compensação **só pela diferença**, com o motivo. `faturamentoDoPeriodo` deixa a origem `sorveteria_dia` fora
+   correção: a compensação **só pela diferença**, com o motivo. **Dia todo zerado** (sorveteria fechada ou sem venda) e
+   nada lançado antes: nenhum lançamento vazio no financeiro (o dia fica registrado no fechamento da sorveteria e conta
+   como lançado). Se o dia já tinha dinheiro, a correção para zero entra como compensação (linhas negativas). Assim o
+   pacote contábil (E31) não recebe cabeçalho sem linha da sorveteria. (O fechamento do caixa continua gravando o
+   cabeçalho mesmo sem movimento: é ele que tira o fechamento da lista "esperando" do Faturamento.) `faturamentoDoPeriodo` deixa a origem `sorveteria_dia` fora
    dos números da casa (totais, formas, canais, dias e fechamentos) e devolve a sorveteria à parte (`sorveteria`).
 5. **Painel (leitura única, `sorveteria-leitura.ts`, `resultadoDaSorveteria`, `faturamento.ver`):** o dinheiro vem do
    financeiro; atendimentos, peso e a origem vêm da última versão. A origem é escrita "origem: sistema da franquia
@@ -134,9 +149,19 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
   recusados; quem lança e quem é recusado (com auditoria); quem vê o valor; a auditoria sem valores.
 - `apps/gestao/testes/matriz-api.teste.ts`: as 2 rotas novas, cargo por cargo. `matriz.teste.ts`, `tabela-de-cargos`,
   `menu-da-gestao`, `aplicativos` e o inventário da 0042 atualizados.
+- Revisão de 09/12/2026 (no mesmo arquivo): o supervisor manda os números da correção do sócio com a versão velha e
+  recebe conflito, igual aos números errados (e a mesma recusa sem motivo na versão atual), com a recusa na auditoria; o
+  sócio recebe "nada mudou"; o motivo das versões de outras pessoas some da tela e da auditoria para supervisor e gerente;
+  dois que não veem o valor lançando os mesmos números ao mesmo tempo (3 rodadas): um vale e o outro recebe conflito; o
+  dia zerado não cria lançamento vazio e a correção para um valor e de volta a zero entra pela diferença; a sequência
+  1000+2000 → 1500+2000 → 1500+700 → 1000+2000 dá no financeiro só as diferenças (+500; −1300; −500 e +1300) e o total
+  final de 3000; "falta lançar" só traz os últimos 31 dias, mesmo com um lançamento mais antigo; a virada da meia-noite
+  com o relógio injetado no fuso de São Paulo (23:59 ainda é hoje; 00:00 vira, a janela anda um dia); o "hoje" dos testes
+  é lido de novo antes de cada teste.
 - Teste de tela `sorveteria-dia.spec.ts`: o supervisor lança com a soma conferida e a revisão, corrige com motivo e não vê
   o valor; o conflito com "Abrir o dia de novo"; o sócio gerente vê os valores, corrige com o "era", encontra a sorveteria
   no Faturamento (o dia abre as 3 versões) e no Hoje; o gerente lança sem ver o valor e sem o bloco no Hoje; caixa e
   cozinheira recusados na tela e na API; carregando, erro com "Tentar de novo" e dia vazio; celular com alvos de 48 px;
   390, 1280 e 1440 no claro e no escuro.
-- Migração 0063 aplicada, revertida com dados (tabela de arquivo, só leitura) e aplicada de novo.
+- Migração 0063 aplicada, revertida com dados (tabela de arquivo, só leitura) e aplicada de novo. Todas as restrições
+  têm nome explícito: reaplicada, os 23 nomes são os mesmos (sem `_check1`).
