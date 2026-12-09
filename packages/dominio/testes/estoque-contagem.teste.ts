@@ -198,9 +198,11 @@ describe("revisão do PR 4", () => {
     expect(ent!.itens.find((k) => k.ingredienteId === y)!.quantidade).toBe("3");
     const [entG] = await listarEntradas(db, gerente, { limite: 1 });
     expect(entG!.itens.find((k) => k.ingredienteId === x)!.quantidade).toBe("2.1111");
-    expect(JSON.stringify(await listarEntradas(db, cozinheira, { limite: 5 }))).not.toMatch(/4813|1111/);
+    // As casas decimais das quantidades escondidas (".4813" e ".1111"): só os números soltos batiam com o id de algum
+    // ingrediente (ex.: o 1111, conforme a ordem dos arquivos) e o teste falhava por acaso.
+    expect(JSON.stringify(await listarEntradas(db, cozinheira, { limite: 5 }))).not.toMatch(/\.4813|\.1111/);
     // Número que não aparece em data, hora nem id (o "37" sozinho batia com o horário).
-    expect(JSON.stringify([p, i, h])).not.toMatch(/4813/);
+    expect(JSON.stringify([p, i, h])).not.toMatch(/\.4813/);
     expect((await estoqueDoItem(db, gerente, { ingredienteId: x })).total).toBe("39.5924");
     // Nem as mensagens de recusa dizem quanto há.
     const e1 = await erroDe(registrarPerda(db, cozinheira, { ingredienteId: x, quantidade: "99999", area: "cozinha", local: "em_uso", motivo: "estragou" }));

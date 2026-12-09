@@ -129,7 +129,7 @@ const esquemaOrigem = z
           .object({
             competencia: z.iso.date().refine((v) => v >= DATA_MINIMA_DO_FATURAMENTO),
             tipo: z.enum(TIPOS_DE_LINHA),
-            forma: z.enum(["dinheiro", "pix", "debito", "credito", "vale_refeicao", "vale_alimentacao", "conta_funcionario"]),
+            forma: z.enum(["dinheiro", "pix", "debito", "credito", "vale_refeicao", "vale_alimentacao", "conta_funcionario", "fatura_empresa"]),
             bandeira: z.string().min(2).max(30).nullable(),
             canal: z.enum(["mesa", "balcao", "retirada", "delivery", "sorveteria"]).nullable(),
             quantidade: z.number().int(),
@@ -318,12 +318,15 @@ export function totaisDasLinhas(linhas: readonly Pick<LinhaDoLancamento, "tipo" 
   let vendas = 0;
   let estornos = 0;
   let naConta = 0;
+  let naFatura = 0;
   let quitacoes = 0;
   let diferenca = 0;
   for (const l of linhas) {
     if (l.tipo === "venda") vendas += l.valorCentavos;
     if (l.tipo === "estorno_venda") estornos += l.valorCentavos;
     if (ehFaturamento(l.tipo) && l.forma === "conta_funcionario") naConta += l.valorCentavos;
+    // Convênio (decisão 0047): vendido na fatura da empresa; o dinheiro vem quando a empresa paga a fatura.
+    if (ehFaturamento(l.tipo) && l.forma === "fatura_empresa") naFatura += l.valorCentavos;
     if (ehQuitacao(l.tipo)) quitacoes += l.valorCentavos;
     if (l.tipo === "diferenca_caixa") diferenca += l.valorCentavos;
   }
@@ -333,9 +336,10 @@ export function totaisDasLinhas(linhas: readonly Pick<LinhaDoLancamento, "tipo" 
     vendasCentavos: vendas,
     estornosCentavos: estornos,
     naContaCentavos: naConta,
+    naFaturaCentavos: naFatura,
     quitacoesCentavos: quitacoes,
     diferencaCentavos: diferenca,
-    recebidoCentavos: faturamento - naConta + quitacoes + diferenca,
+    recebidoCentavos: faturamento - naConta - naFatura + quitacoes + diferenca,
   };
 }
 
@@ -373,7 +377,7 @@ export async function faturamentoDoPeriodo(db: Banco, ator: Ator | null, dados: 
     }
     dias.set(l.competencia, [...(dias.get(l.competencia) ?? []), l]);
   }
-  const ORDEM_FORMA = ["dinheiro", "pix", "debito", "credito", "vale_refeicao", "vale_alimentacao", "conta_funcionario"];
+  const ORDEM_FORMA = ["dinheiro", "pix", "debito", "credito", "vale_refeicao", "vale_alimentacao", "conta_funcionario", "fatura_empresa"];
   const ORDEM_CANAL = ["mesa", "balcao", "retirada", "delivery", "sorveteria"];
   const porForma = [...formas.values()]
     .filter((f) => f.centavos !== 0 || f.quantidade !== 0)
@@ -435,7 +439,7 @@ export async function faturamentoDoPeriodo(db: Banco, ator: Ator | null, dados: 
 }
 
 /** Qual número abrir: o grupo (como os totais) e, se quiser, o dia, a forma, a bandeira, o canal ou o fechamento. */
-export const GRUPOS_DA_ORIGEM = ["faturamento", "conta", "quitacoes", "diferenca", "recebido"] as const;
+export const GRUPOS_DA_ORIGEM = ["faturamento", "conta", "fatura", "quitacoes", "diferenca", "recebido"] as const;
 export type GrupoDaOrigem = (typeof GRUPOS_DA_ORIGEM)[number];
 
 const esquemaOrigemDoNumero = z
@@ -444,7 +448,7 @@ const esquemaOrigemDoNumero = z
     ate: data,
     grupo: z.enum(GRUPOS_DA_ORIGEM, { error: "Número inválido." }),
     dia: data.optional(),
-    forma: z.enum(["dinheiro", "pix", "debito", "credito", "vale_refeicao", "vale_alimentacao", "conta_funcionario"], { error: "Forma inválida." }).optional(),
+    forma: z.enum(["dinheiro", "pix", "debito", "credito", "vale_refeicao", "vale_alimentacao", "conta_funcionario", "fatura_empresa"], { error: "Forma inválida." }).optional(),
     // "" = sem bandeira (dinheiro, Pix, conta).
     bandeira: z.string().max(30).optional(),
     canal: z.enum(["mesa", "balcao", "retirada", "delivery", "sorveteria"], { error: "Canal inválido." }).optional(),
@@ -466,11 +470,12 @@ export async function origemDoFaturamento(db: Banco, ator: Ator | null, dados: u
   const tipos: Record<GrupoDaOrigem, TipoDeLinha[]> = {
     faturamento: ["venda", "estorno_venda"],
     conta: ["venda", "estorno_venda"],
+    fatura: ["venda", "estorno_venda"],
     quitacoes: ["quitacao_funcionario", "estorno_quitacao"],
     diferenca: ["diferenca_caixa"],
     recebido: [...TIPOS_DE_LINHA],
   };
-  const forma = d.grupo === "conta" ? "conta_funcionario" : (d.forma ?? null);
+  const forma = d.grupo === "conta" ? "conta_funcionario" : d.grupo === "fatura" ? "fatura_empresa" : (d.forma ?? null);
   const semConta = d.grupo === "recebido";
   const r = await sql<{
     tipo: TipoDeLinha;
@@ -515,7 +520,7 @@ export async function origemDoFaturamento(db: Banco, ator: Ator | null, dados: u
       WHERE (i.em AT TIME ZONE i.fuso)::date BETWEEN ${de}::date AND ${ate}::date
         AND i.tipo = ANY(${tipos[d.grupo]}::text[])
         ${forma ? sql`AND i.forma = ${forma}` : sql``}
-        ${semConta ? sql`AND NOT (i.tipo IN ('venda', 'estorno_venda') AND i.forma = 'conta_funcionario')` : sql``}
+        ${semConta ? sql`AND NOT (i.tipo IN ('venda', 'estorno_venda') AND i.forma IN ('conta_funcionario', 'fatura_empresa'))` : sql``}
         ${d.bandeira !== undefined ? (d.bandeira === "" ? sql`AND i.bandeira IS NULL` : sql`AND i.bandeira = ${d.bandeira}`) : sql``}
         ${d.canal ? sql`AND i.canal = ${d.canal}` : sql``}
     )

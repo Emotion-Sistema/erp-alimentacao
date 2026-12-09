@@ -18,11 +18,12 @@ const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamen
 
 const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0044 (responsável, 08/12/2026): só os sócios definem o valor do aviso da conta do funcionário.
-  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO, "funcionarios.aviso_conta"],
-  administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO],
+  // Decisão 0047 (hipótese): o cadastro dos convênios de empresas é dos sócios e do administrador.
+  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar"],
+  administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO, "convenios.gerenciar"],
   // Decisão 0041: o sócio gerente tem o mesmo que o sócio investidor; o gerente (não sócio), o que o
   // gerente geral tinha antes.
-  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO, "funcionarios.aviso_conta"],
+  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar"],
   // Decisão 0044: a conta do funcionário é dado do financeiro; o gerente (não sócio) não vê.
   gerente: GESTAO_SEM_FINANCEIRO,
   financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "compras.materiais", "cadastros.ver"],

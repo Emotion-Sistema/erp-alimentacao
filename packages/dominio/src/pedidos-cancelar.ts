@@ -25,7 +25,7 @@ import { Fracao } from "./fichas-comum";
 import { NOME_DO_MOTIVO, TIPOS_DE_MOTIVO } from "./pedidos-comum";
 import { pode } from "./permissoes";
 import { pedidoFechado, contaQuitada } from "./pedidos";
-import { calcularConta } from "./caixa-conta";
+import { calcularConta, conferirFaturaDaConta } from "./caixa-conta";
 import { pagouAMais, reais } from "./caixa-comum";
 import { exigir, type Ator } from "./sessao";
 
@@ -168,6 +168,8 @@ async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Pro
     });
     // Já foi pago parte da conta: o novo total não pode ficar abaixo do pago (E17; o caixa estorna antes).
     const conta = await calcularConta(trx, ped.id);
+    // Convênio (decisão 0047): a fatura da empresa não pode ficar pagando mais do que a compra da pessoa (item dela tirado).
+    conferirFaturaDaConta(conta, "cancelar este item");
     if (conta.saldoCentavos < 0)
       throw new ErroDeRegra("conflito", `Já foram pagos ${reais(conta.pagoCentavos)} desta conta: o caixa precisa estornar um pagamento antes de tirar este item.`);
     // Conta dividida: quem já pagou a parte dele não pode ficar com parte menor do que pagou.

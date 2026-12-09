@@ -12,9 +12,9 @@ test.describe.configure({ mode: "serial" });
 const acaoDe = (texto: string) => ITENS_DO_MENU_AGRUPADO.find((i) => i.texto === texto)!.acao;
 
 const CASOS: { cargo: string; doisFatores: boolean; ve: string[]; naoVe: string[] }[] = [
-  { cargo: "dono", doisFatores: true, ve: ["Contas", "Faturamento", "Pacote contábil", "Auditoria", "Configurações"], naoVe: ["Ajustes do caixa", "Turnos"] },
+  { cargo: "dono", doisFatores: true, ve: ["Contas", "Faturamento", "Pacote contábil", "Convênios de empresas", "Faturas das empresas", "Auditoria", "Configurações"], naoVe: ["Ajustes do caixa", "Turnos"] },
   { cargo: "gerente_geral", doisFatores: true, ve: ["Contas", "Faturamento", "Pacote contábil", "Auditoria", "Configurações"], naoVe: [] },
-  { cargo: "gerente", doisFatores: false, ve: ["Fechamentos do caixa", "Cofre", "Auditoria", "Configurações"], naoVe: ["Contas", "Faturamento", "Pacote contábil"] },
+  { cargo: "gerente", doisFatores: false, ve: ["Fechamentos do caixa", "Cofre", "Auditoria", "Configurações"], naoVe: ["Contas", "Faturamento", "Pacote contábil", "Convênios de empresas", "Faturas das empresas"] },
   { cargo: "supervisor", doisFatores: false, ve: ["Autorizações", "Histórico de pedidos", "Estoque do salão", "Funcionários", "Configurações"], naoVe: ["Auditoria", "Cofre", "Fechamentos do caixa", "Estoque da cozinha", "Turnos", "Contas", "Comunicados"] },
 ];
 
