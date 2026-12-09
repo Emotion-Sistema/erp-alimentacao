@@ -28,7 +28,8 @@ reenvio e cancelamento. Estados reais preservados, nenhum documento duplicado.
   cancelada e cancelamento recusado; histórico com autor e horário, XML, protocolo e cada conversa com o emissor.
 - Reenvio idempotente pela referência; depois de timeout, o sistema consulta antes de reenviar; nunca duas notas vivas
   por pedido. A nota vale para um Pago: estorno ou novo Pago descartam a nota nunca autorizada, e a certa nasce do Pago
-  de agora (nota autorizada é cancelada por quem cuida do fiscal).
+  de agora (nota autorizada é cancelada por quem cuida do fiscal). Nota já enviada ao emissor sem resposta definitiva
+  nunca é descartada (pode estar autorizada lá): vai de novo com a mesma referência até o emissor responder.
 - Cadastro fiscal do produto (NCM, CFOP, CST/CSOSN, origem) com histórico, só formato conferido; faltando, a nota é
   rejeitada no sistema sem ir ao emissor. O caixa não altera tributação (só sócios e administrador mudam).
 - Ambiente travado em homologação (o banco recusa outro). Série, numeração, regime e prazo de cancelamento são
