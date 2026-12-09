@@ -93,6 +93,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Mandar ao dono a mensagem pronta (08/12/2026) para ele pedir ao gerente do Itaú a "API Pix Recebimentos" com sandbox (contato técnico: você) e perguntar à Unicred se há API Pix no padrão do Banco Central. Quando o banco responder, avisar o Claude; credenciais e certificado nunca no chat.
 - [ ] 👉 Cartão online (E27): escolher o provedor depois.
 - [ ] 👉 E20 (08/12/2026): mandar ao dono a mensagem pronta (dados da empresa; contato do contador; sistema que emite nota hoje, série e último número; CNPJ da sorveteria; certificado A1 — nunca por e-mail/WhatsApp/chat) e o pedido ao contador (regime e tipo de nota por venda; emissor de notas por API; cadastro fiscal dos produtos: NCM, CFOP, situação tributária; habilitação NFC-e e CSC de homologação e produção; cancelamento e contingência; formato do XML e relatórios para o escritório). Nada contratado sem comparar custos.
+- [ ] 👉 E21 (09/12/2026): dar o "ok" (ou corrigir) nas escolhas do lançamento do dia da sorveteria (decisão 0046, H1 a H9: formas de pagamento da franquia, até 31 dias para trás, quem lança) e do convênio de almoço (decisão 0047, H1 a H11: cadastro separado de Empresas, limite por pessoa, fatura cobre só os itens da pessoa, 5 erros bloqueiam o caixa, alerta a partir de 20 convênios no dia por caixa).
 
 ## Agora (E06)
 - [x] 👉 Preparar o servidor de testes e criar o login (feito em 15/11/2026).
