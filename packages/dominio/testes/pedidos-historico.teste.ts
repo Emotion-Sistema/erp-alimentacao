@@ -332,8 +332,8 @@ describe("busca (critério 3) e quem vê o quê", () => {
     expect(await todos({ de: "2020-01-01", ate: "2020-01-02", numero: a.pedidoId })).toEqual([]);
     if (hoje.h < "23:00") expect(await todos({ horaDe: hoje.h, numero: a.pedidoId })).toEqual([a.pedidoId]);
     if (hoje.h < "23:00") expect(await todos({ horaAte: hoje.h, numero: a.pedidoId })).toEqual([]);
-    // "Até 23:59" não pega o que foi aberto no último minuto do dia (23:59:xx): o teste rodando nesse minuto falhava por acaso.
-    expect(await todos({ horaAte: "23:59", numero: a.pedidoId, de: hoje.d })).toEqual(hoje.h < "22:59" ? [a.pedidoId] : expect.anything());
+    // "Até 23:59" inclui o último minuto do dia inteiro (23:59:xx).
+    expect(await todos({ horaAte: "23:59", numero: a.pedidoId, de: hoje.d })).toEqual(hoje.h < "23:00" ? [a.pedidoId] : expect.anything());
     // Sem nenhum filtro: os de hoje.
     expect(await todos({})).toContain(a.pedidoId);
     // Canal retirada.
@@ -446,13 +446,17 @@ describe("busca (critério 3) e quem vê o quê", () => {
     // Pedido aberto às 23h30 de 10/03/2026 em São Paulo (02h30 de 11/03 em UTC).
     const tarde = (
       await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, nome, aberto_por, aberto_em)
-        VALUES (${unidadeId}, 'balcao', ${`Noite ${sufixo}`}, ${atendente.usuarioId}, '2026-03-10 23:30:00-03') RETURNING id`.execute(db)
+        VALUES (${unidadeId}, 'balcao', ${`Noite ${sufixo}`}, ${atendente.usuarioId}, '2026-03-10 23:30:45-03') RETURNING id`.execute(db)
     ).rows[0]!.id;
     expect(await ids(gerente, { de: "2026-03-10", ate: "2026-03-10", cliente: sufixo })).toEqual([tarde]);
     expect(await ids(gerente, { de: "2026-03-11", ate: "2026-03-11", cliente: sufixo })).toEqual([]);
     expect(await ids(gerente, { ate: "2026-03-10", cliente: sufixo })).toEqual([tarde]);
     expect(await ids(gerente, { horaDe: "23:00", de: "2026-03-10", ate: "2026-03-10", cliente: sufixo })).toEqual([tarde]);
     expect(await ids(gerente, { horaAte: "22:59", de: "2026-03-10", ate: "2026-03-10", cliente: sufixo })).toEqual([]);
+    // "Até 23:30" inclui o minuto inteiro: o pedido das 23:30:45 entra; "até 23:29" não.
+    expect(await ids(gerente, { horaAte: "23:30", de: "2026-03-10", ate: "2026-03-10", cliente: sufixo })).toEqual([tarde]);
+    expect(await ids(gerente, { horaAte: "23:29", de: "2026-03-10", ate: "2026-03-10", cliente: sufixo })).toEqual([]);
+    expect(await ids(gerente, { horaDe: "23:30", de: "2026-03-10", ate: "2026-03-10", cliente: sufixo })).toEqual([tarde]);
     // Sem data, o período é o de hoje: o pedido de março não aparece; pelo número, aparece.
     expect(await ids(gerente, { cliente: `Noite ${sufixo}` })).toEqual([]);
     expect(await ids(gerente, { numero: tarde })).toEqual([tarde]);
