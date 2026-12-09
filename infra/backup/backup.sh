@@ -37,17 +37,33 @@ falhou() {
 STANZA="$(grep -E '^PGBACKREST_STANZA=' "$ERP_BACKUP_ENV" | cut -d= -f2)"
 STANZA="${STANZA:-erp}"
 
-# Buraco no registro desde o backup mais antigo guardado: o pgbackrest verify 2.60.1 não acusa pedaço apagado (revisor).
+# Buraco no registro (o pgbackrest verify 2.60.1 não acusa pedaço apagado; revisor):
+#  - desde o ÚLTIMO backup completo: falha (o "voltar até o último dado" depende disso). Decide o resultado e o proteger.
+#  - antes dele (até o backup mais antigo guardado): só aviso de atenção, separado ("historico"), que não bloqueia. Ex.: o
+#    banco restaurado trabalhou com o envio desligado até o proteger; esses pedaços nunca chegaram ao destino, e o
+#    completo novo do proteger é o ponto de partida.
 conferir_buracos() {
-  local info inicio arq r
+  local info inicio_completo fim_completo inicio_antigo arq lista r h
   info="$(pgbr info --output=json)" || falhou "não consegui ler o destino para conferir o registro"
-  inicio="$(jq -r '[.[0].backup[] | select(.error | not)][0].archive.start // empty' <<<"$info")"
+  inicio_completo="$(jq -r '[.[0].backup[] | select((.error | not) and .type == "full")][-1].archive.start // empty' <<<"$info")"
+  fim_completo="$(jq -r '[.[0].backup[] | select((.error | not) and .type == "full")][-1].timestamp.stop // empty' <<<"$info")"
+  inicio_antigo="$(jq -r '[.[0].backup[] | select(.error | not)][0].archive.start // empty' <<<"$info")"
   arq="$(jq -r '.[0].archive[-1].id // empty' <<<"$info")"
-  [ -n "$inicio" ] && [ -n "$arq" ] || falhou "o destino não tem backup para conferir o registro"
-  r="$(pgbr repo-ls --recurse "archive/$STANZA/$arq" | conferir_registro "$inicio")"
+  [ -n "$inicio_completo" ] && [ -n "$arq" ] || falhou "o destino não tem backup completo para conferir o registro"
+  lista="$(pgbr repo-ls --recurse "archive/$STANZA/$arq")" || falhou "não consegui listar o registro no destino"
+  r="$(conferir_registro "$inicio_completo" <<<"$lista")"
   case "$r" in
-    ok\ *) log "registro contínuo inteiro no destino: ${r#ok } pedaço(s) desde o backup mais antigo guardado" ;;
-    *) falhou "falta o pedaço ${r#buraco } do registro no destino: não dá para voltar a qualquer minuto depois dele até o próximo backup completo. Faça um backup completo novo (erp backup agora completo) e avise o suporte" ;;
+    ok\ *) log "registro contínuo inteiro desde o último backup completo: ${r#ok } pedaço(s)" ;;
+    *)
+      if [ -f "$PENDENTE" ]; then h="rode 'erp backup proteger' de novo"; else h="faça um backup completo novo (erp backup agora completo)"; fi
+      falhou "falta o pedaço ${r#buraco } do registro no destino, depois do último backup completo: não dá para voltar até o último dado. Para fechar o risco, $h e avise o suporte" ;;
+  esac
+  r="$(conferir_registro "$inicio_antigo" <<<"$lista")"
+  case "$r" in
+    ok\ *) registrar_resultado historico true "janela inteira desde o backup mais antigo guardado" ;;
+    *)
+      log "AVISO: falta o pedaço ${r#buraco } antes do último backup completo (não bloqueia)"
+      registrar_resultado historico false "Não dá para voltar a um minuto entre o pedaço que falta (${r#buraco }) e o backup completo de $(TZ="${ERP_FUSO:-America/Sao_Paulo}" date -d "@$fim_completo" '+%d/%m %H:%M'); de lá para cá, o registro está inteiro" aviso ;;
   esac
 }
 
@@ -66,6 +82,10 @@ if [ "$tipo" = verificar ]; then
 fi
 
 if [ "$tipo" = proteger ]; then
+  # Restauração que não terminou bem (o volume pode estar vazio): proteger subiria um banco vazio. Recusa.
+  if [ -f "$PENDENTE" ] && [ "$(jq -r '.terminou // false' "$PENDENTE" 2>/dev/null)" != true ]; then
+    falhou "a última restauração não terminou bem ($(cat "$PENDENTE")): o banco pode estar vazio. Rode a restauração de novo até ela terminar; só depois o proteger"
+  fi
   export ERP_BACKUP_ARQUIVAR=on
   compose up -d --wait banco || falhou "o banco não subiu com o envio ligado"
   # A promoção do banco restaurado aconteceu com o envio desligado: o histórico da linha do tempo nova (.history) não

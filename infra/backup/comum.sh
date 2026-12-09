@@ -82,10 +82,14 @@ conferir_registro() {
   echo "ok $((maior - primeiro + 1))"
 }
 
-# registrar_resultado <tarefa> <ok: true|false> <mensagem>: o vigia lê e alerta os sócios (B3).
+# registrar_resultado <tarefa> <ok: true|false> <mensagem> [aviso]: o vigia lê e alerta os sócios (B3). Com "aviso", é só
+# de atenção e não conta como falha do backup (a janela de "voltar a qualquer minuto" com buraco antes do último completo).
 registrar_resultado() {
+  local aviso=false
+  [ "${4:-}" = aviso ] && aviso=true
   mkdir -p "$ERP_RAIZ/estado"
-  jq -nc --arg t "$1" --argjson ok "$2" --arg m "${3:0:480}" --arg em "$(date -Iseconds)" '{tipo: $t, ok: $ok, em: $em, mensagem: $m}' \
+  jq -nc --arg t "$1" --argjson ok "$2" --arg m "${3:0:480}" --arg em "$(date -Iseconds)" --argjson aviso "$aviso" \
+    '{tipo: $t, ok: $ok, em: $em, mensagem: $m, aviso: $aviso}' \
     >"$ERP_RAIZ/estado/backup-$1.json.novo" && mv -f "$ERP_RAIZ/estado/backup-$1.json.novo" "$ERP_RAIZ/estado/backup-$1.json"
 }
 

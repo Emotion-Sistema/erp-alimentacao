@@ -1,0 +1,15 @@
+/* Notas fiscais (E20 parte 1, decisão 0048; lista padrão, decisão 0042): só o que é desta tela, com as variáveis do tema. */
+.nf-detalhe { display: grid; gap: var(--espaco-2); min-width: 0; }
+.nf-detalhe > * { margin: 0; min-width: 0; }
+.nf-subtitulo { margin: 0; font-size: 0.8125rem; font-weight: var(--peso-forte); color: var(--cor-texto-suave); }
+.casca .nf-situacao { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); margin: 0; min-width: 0; }
+.casca .nf-motivo { font-size: 0.8125rem; overflow-wrap: anywhere; }
+.casca .nf-quebra { overflow-wrap: anywhere; }
+.casca .nf-itens { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--espaco-1); }
+.casca .nf-itens li { display: flex; justify-content: space-between; gap: var(--espaco-3); font-size: 0.9375rem; min-width: 0; }
+.casca .nf-itens li > span:first-child { overflow-wrap: anywhere; min-width: 0; }
+.casca .nf-itens .nf-total { font-weight: var(--peso-forte); border-top: 1px solid var(--cor-borda); padding-top: var(--espaco-1); }
+.casca .nf-historico { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--espaco-2); }
+.casca .nf-historico li { font-size: 0.9375rem; overflow-wrap: anywhere; }
+.casca .nf-historico small { color: var(--cor-texto-suave); }
+.nf-nota { font-size: 0.8125rem; overflow-wrap: anywhere; }

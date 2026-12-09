@@ -28,6 +28,7 @@ import {
 } from "@erp/dominio/caixa";
 import { centavosDoTexto } from "@erp/dominio/produtos";
 import type { CobrancaPix, PixNoCaixa } from "@erp/dominio/pix";
+import { NOME_DA_SITUACAO_DA_NOTA, SELO_DA_SITUACAO_DA_NOTA } from "@erp/dominio/fiscal";
 import { NOME_DA_IDENTIFICACAO, type ConvenioNoCaixa } from "@erp/dominio/convenios";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, Campo, Selecao } from "../../Campo";
@@ -269,7 +270,16 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
               ) : typeof modo === "object" ? (
                 <FormularioDeEstorno pagamento={modo.estorno} aoMudar={depois} aoVoltar={() => setModo("receber")} />
               ) : conta.quitada ? (
-                <Aviso tipo="sucesso">{conta.fechado ? "Conta paga e pedido fechado." : "Conta paga. O pedido fecha sozinho quando tudo for entregue."}</Aviso>
+                <>
+                  <Aviso tipo="sucesso">{conta.fechado ? "Conta paga e pedido fechado." : "Conta paga. O pedido fecha sozinho quando tudo for entregue."}</Aviso>
+                  {/* A nota fiscal do pedido (E20, decisão 0048): só a situação e o motivo; quem resolve é a gerência. */}
+                  {conta.notaFiscal && (
+                    <p className="cx-nota" data-testid="nota-da-conta">
+                      Nota fiscal: <SeloDeSituacao situacao={SELO_DA_SITUACAO_DA_NOTA[conta.notaFiscal.situacao]}>{NOME_DA_SITUACAO_DA_NOTA[conta.notaFiscal.situacao]}</SeloDeSituacao>{" "}
+                      {conta.notaFiscal.motivo ? `${conta.notaFiscal.motivo} A gerência foi avisada.` : conta.notaFiscal.texto}
+                    </p>
+                  )}
+                </>
               ) : modo === "receber" ? (
                 <FormularioDeReceber
                   key={pagador ?? ""}

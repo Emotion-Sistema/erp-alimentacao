@@ -63,6 +63,8 @@ export default defineConfig({
         // Pix integrado (decisão 0043): o servidor de teste roda como a homologação, com o provedor de simulação.
         ERP_AMBIENTE: "homologacao",
         ERP_PIX_PROVEDOR: "simulador",
+        // Núcleo fiscal (decisão 0048): o emissor de simulação, também só como na homologação.
+        ERP_FISCAL_PROVEDOR: "simulador",
       },
       url: `http://localhost:${PORTA}/api/saude`,
       timeout: 300_000,

@@ -72,7 +72,7 @@ export const TP = {
   gaveta: {
     editarProduto: "Editar produto",
     novoProduto: "Novo produto",
-    abas: { dados: "Dados", preco: "Preço por canal", ficha: "Ficha técnica", foto: "Foto" },
+    abas: { dados: "Dados", preco: "Preço por canal", ficha: "Ficha técnica", foto: "Foto", fiscal: "Fiscal" },
     vende: "Vende",
     vendeAgora: "À venda no cardápio.",
     vendeDesligado: "Desligado: fora do cardápio. Ligue pelo interruptor da lista.",

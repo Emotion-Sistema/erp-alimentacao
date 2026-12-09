@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ambientePermiteSimulador, provedorPedido } from "../src/index";
+import { ambientePermiteEmissorSimulado, ambientePermiteSimulador, emissorPedido, provedorPedido } from "../src/index";
 
 const RAIZ = join(import.meta.dirname, "..", "..", "..");
 const SCRIPT = join(RAIZ, "infra", "conferir-sem-simulador.sh");
@@ -42,6 +42,12 @@ describe("a produção nunca liga o simulador Pix", () => {
         ["homologacao-copiada.yml", "      ERP_AMBIENTE: homologacao\n      ERP_PIX_PROVEDOR: simulador\n", 1],
         ["simulador.json", '{ "ERP_AMBIENTE": "producao",\n  "ERP_PIX_PROVEDOR": "simulador" }\n', 1],
         ["duas.env", "ERP_AMBIENTE=producao\nERP_AMBIENTE=desenvolvimento\n", 1],
+        // Emissor fiscal de simulação (E20, decisão 0048): a mesma trava.
+        ["fiscal-simulador.env", "ERP_AMBIENTE=producao\nERP_FISCAL_PROVEDOR=simulador\n", 1],
+        ["fiscal-simulador.yml", "      ERP_AMBIENTE: producao\n      ERP_FISCAL_PROVEDOR: 'simulador'\n", 1],
+        ["fiscal-simulador.json", '{ "ERP_AMBIENTE": "producao",\n  "ERP_FISCAL_PROVEDOR": "simulador" }\n', 1],
+        ["fiscal-real.env", "ERP_AMBIENTE=producao\nERP_FISCAL_PROVEDOR=um_provedor\n", 0],
+        ["fiscal-comentario.env", "# nunca ERP_FISCAL_PROVEDOR=simulador aqui\nERP_AMBIENTE=producao\n", 0],
         // Comentário não atribui nada (o próprio fluxo de produção explica a trava num comentário).
         ["comentario.env", "# nunca: ERP_AMBIENTE=homologacao nem ERP_PIX_PROVEDOR=simulador\nERP_AMBIENTE=producao\n", 0],
         // Declaração dentro de comentário, no fim da linha, não vale.
@@ -76,5 +82,8 @@ describe("a produção nunca liga o simulador Pix", () => {
     // E o código: com ERP_AMBIENTE=producao, nem pedindo o simulador ele liga.
     expect(ambientePermiteSimulador({ NODE_ENV: "production", ERP_AMBIENTE: "producao", ERP_PIX_PROVEDOR: "simulador" })).toBe(false);
     expect(provedorPedido({ NODE_ENV: "production", ERP_AMBIENTE: "producao" })).toBeNull();
+    // O emissor fiscal de simulação (decisão 0048): a mesma regra no código.
+    expect(ambientePermiteEmissorSimulado({ NODE_ENV: "production", ERP_AMBIENTE: "producao", ERP_FISCAL_PROVEDOR: "simulador" })).toBe(false);
+    expect(emissorPedido({ NODE_ENV: "production", ERP_AMBIENTE: "producao" })).toBeNull();
   });
 });

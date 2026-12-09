@@ -1,7 +1,7 @@
 # 0047: convênio de almoço para empresas (sugestão S9)
 
 - Data: 09/12/2026
-- Status: proposta (construída na branch `feat/e21-convenio`; as hipóteses esperam o "ok" do responsável)
+- Status: aceita ("ok" do responsável às hipóteses em 09/12/2026; juntada na main)
 - Assunto da sessão: E21 parte 4, convênio de almoço para empresas (S9; RC-13 §3a "a mesma regra de desconto por grupo
   serve depois ao convênio"; RC-15 contas a receber)
 

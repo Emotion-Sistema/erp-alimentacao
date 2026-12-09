@@ -112,6 +112,16 @@ vigia
 alertas_desde "$m" | grep -q 'operacao.restauracao' || { cat "$TEMP/vigia.log"; falha "o vigia não alertou a restauração pendente"; }
 ok "atualizar.sh e backup diário não fazem nada; o vigia alerta 'restauração pendente' (histórico da linha nova no destino antes do proteger: $HISTORICO_ANTES)"
 
+titulo "Trabalhar com o envio desligado antes do proteger (como depois do --ligar): pedaços que nunca chegam ao destino"
+ERP_BACKUP_ARQUIVAR=off no "$P" up -d --no-deps gestao >/dev/null
+for _ in 1 2 3; do
+  movimento "$P" pedidos 2 0 >/dev/null
+  sql_no "$P" "SELECT pg_switch_wal()" >/dev/null
+  sql_no "$P" "CHECKPOINT" >/dev/null
+done
+sql_no "$P" "CHECKPOINT" >/dev/null
+ok "3 pedaços do registro escritos e reciclados com o envio desligado (nunca chegaram ao destino)"
+
 titulo "4. erp backup proteger"
 : >"$TEMP/systemctl.log"
 rm -f "$TEMP"/systemd/*
@@ -123,6 +133,9 @@ no "$P" run --rm --no-deps -T -u postgres --entrypoint pgbackrest banco repo-ls 
 grep -q 'enable --now erp-backup-completo.timer erp-backup-diferencial.timer erp-backup-verificar.timer erp-vigia.timer' "$TEMP/systemctl.log" || falha "o proteger não ligou os timers"
 [ -f "$TEMP/systemd/erp-vigia.timer" ] || falha "o proteger não instalou as unidades"
 jq -e '.ok' "$RAIZ/estado/backup-proteger.json" >/dev/null || falha "resultado do proteger"
+# O buraco de antes do completo novo não bloqueia: a verificação passa (só fica o aviso da janela, se houver).
+script_no "$P" backup.sh verificar >"$TEMP/verificar-depois.log" 2>&1 || { tail -20 "$TEMP/verificar-depois.log"; falha "verificação depois do proteger (o buraco de antes do completo não pode reprovar)"; }
+ok "depois do proteger, a verificação passa; janela: $(jq -r '.mensagem' "$RAIZ/estado/backup-historico.json")"
 m=$(marca)
 vigia
 alertas_desde "$m" | grep -q 'operacao.normal/restauracao' || { cat "$TEMP/vigia.log"; falha "sem o 'voltou ao normal' da restauração"; }

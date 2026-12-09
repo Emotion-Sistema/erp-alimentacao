@@ -114,9 +114,11 @@ ok "login de teste (gerente) pelo HTTPS do servidor restaurado: 200 (do início 
 [ "$(curlk https://gestao.localhost/api/saude | jq -c 'keys')" = '["ok","versao"]' ] || { curlk https://gestao.localhost/api/saude; falha "a saúde mostra detalhe a quem é de fora"; }
 cookie="$(grep -i '^set-cookie: __Host-erp_sessao=' "$TEMP/login-cabecalhos" | head -1 | sed -E 's/^[Ss]et-[Cc]ookie: ([^;]*).*/\1/')"
 saude_logado() { curlk -H "cookie: $cookie" https://gestao.localhost/api/saude; }
-for _ in $(seq 1 30); do saude_logado | grep -q '"worker":"ok"' && break; sleep 2; done
-saude_logado | grep -q '"worker":"ok"' || { saude_logado; falha "saúde sem o worker no restaurado"; }
-ok "saúde do restaurado (logado): $(saude_logado | sed -E 's/"versao":"[0-9a-f]+"/"versao":"…"/'); para quem é de fora só ok e versão"
+# Com a trava, o --ligar NÃO liga o worker (nenhuma nota, ticket ou Pix sai antes do proteger): a saúde diz que ele está
+# parado (a batida restaurada é do original, velha) ou sem sinal.
+! no "$RESTAURADO" ps --status running --services | grep -qx worker || falha "o --ligar ligou o worker antes do proteger"
+saude_logado | grep -qE '"worker":"(parado|sem_sinal)"' || { saude_logado; falha "a saúde do restaurado não mostra o worker parado"; }
+ok "worker parado até o proteger; saúde do restaurado (logado): $(saude_logado | sed -E 's/"versao":"[0-9a-f]+"/"versao":"…"/'); para quem é de fora só ok e versão"
 [ -f "$TEMP/raiz-$RESTAURADO/estado/restauracao-pendente" ] || falha "a restauração não deixou a trava (atualização automática e backup diário esperando o proteger)"
 ok "trava de restauração pendente no restaurado: $(cat "$TEMP/raiz-$RESTAURADO/estado/restauracao-pendente")"
 

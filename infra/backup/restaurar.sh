@@ -8,8 +8,9 @@
 #                     restaura no lugar (nada é apagado)
 #   --aceitar-lacuna  só com --ultimo: falta um pedaço do registro no destino; restaura até antes do buraco, sabendo
 #                     que perde o que veio depois
-#   --ligar           no fim, liga gestão, loja, site, worker e Caddy (sem isso, só o banco fica de pé, para conferir e
-#                     reconciliar ANTES de o worker reenviar qualquer coisa)
+#   --ligar           no fim, liga gestão, loja, site e Caddy, com confirmação explícita: o envio do registro fica
+#                     DESLIGADO até o proteger (o que for feito antes dele só fica protegido pelo completo novo do
+#                     proteger). O worker NÃO liga (nem notas fiscais, tickets ou Pix saem) até o "erp backup proteger".
 #   --sim             não pergunta nada (ensaio)
 # O banco restaurado sobe SEM mandar registro ao destino (archive_mode=off), para não misturar com o backup do banco
 # original. Depois de conferir e reconciliar: erp backup proteger (liga o sistema todo, volta a mandar o registro ao
@@ -183,8 +184,9 @@ fi
 [ "$banco_de_pe" = 1 ] && perguntar "Vou PARAR o sistema inteiro ($ERP_PROJETO) e guardar uma cópia do banco atual antes de restaurar."
 # A partir daqui o banco muda: a trava fica até o "erp backup proteger", dando certo ou não (o volume pode ficar vazio e
 # nada pode subir sozinho).
+# "terminou" vira true só no fim das conferências: o proteger recusa uma restauração que parou no meio (volume vazio).
 jq -nc --arg desde "$(date '+%d/%m/%Y %H:%M')" --arg detalhe "$( [ "$modo" = ate ] && echo "até $ate" || echo "até o último dado salvo"), backup $ROTULO" \
-  '{desde: $desde, detalhe: $detalhe}' >"$PENDENTE"
+  '{desde: $desde, detalhe: $detalhe, terminou: false}' >"$PENDENTE"
 [ "$banco_de_pe" = 1 ] && compose stop
 if [ "$volume_com_banco" = 1 ]; then
   copia="${ERP_PROJETO}_banco-antes-$(date +%Y%m%d-%H%M%S)"
@@ -256,6 +258,7 @@ aplicadas=$(sql_banco "SELECT count(*) FROM migracao_aplicada")
 [ "$arquivos" = "$aplicadas" ] || falha "migrações fora de ordem: $aplicadas aplicadas no banco, $arquivos na versão do sistema."
 echo "    migrações em dia: $aplicadas"
 restaurando=0
+jq -c '.terminou = true' "$PENDENTE" >"$PENDENTE.novo" && mv -f "$PENDENTE.novo" "$PENDENTE"
 terminar
 
 # ---------- 8. reconciliação ----------
@@ -269,10 +272,17 @@ sql_banco "
     WHERE e.tipo = 'producao.ticket_criado' AND e.criado_em > now() - interval '12 hours'
       AND NOT EXISTS (SELECT 1 FROM outbox_tratado t WHERE t.consumidor = 'producao' AND t.evento_id = e.id)
   UNION ALL SELECT '    cobranças Pix aguardando (o worker consulta o banco e marca as pagas): ' || count(*) FROM pix_cobranca WHERE estado = 'aguardando'
-  UNION ALL SELECT '    caixas abertos: ' || count(*) FROM caixa_sessao WHERE fechada_em IS NULL"
+  UNION ALL SELECT '    caixas abertos: ' || count(*) FROM caixa_sessao WHERE fechada_em IS NULL
+  UNION ALL SELECT '    notas fiscais pendentes (o worker enviaria ao ligar): ' || count(*) FROM fiscal_documento_situacao WHERE situacao = 'pendente'
+  UNION ALL SELECT '    notas fiscais sem resposta do emissor (enviando ou em contingência): ' || count(*) FROM fiscal_documento_situacao WHERE situacao IN ('enviando', 'contingencia')
+  UNION ALL SELECT '    cancelamentos de nota pedidos e sem resposta: ' || count(*) FROM fiscal_documento_situacao WHERE situacao = 'cancelamento_pedido'
+  UNION ALL SELECT '    último número de nota (numeração do sistema), série ' || serie || ': ' || max(numero) FROM fiscal_documento WHERE numero IS NOT NULL GROUP BY serie"
 cat <<'FIM'
     Tudo que aconteceu DEPOIS da última transação recuperada não está neste banco.
     ANTES de ligar (agora, com o sistema parado):
+    - NOTAS FISCAIS: no portal do emissor, conferir as notas emitidas DEPOIS da última transação recuperada e a
+      situação das pendentes e sem resposta acima, e o último número de cada série (o emissor pode já ter usado
+      números que este banco não conhece). Só depois o "erp backup proteger" (que liga o worker, que envia as notas);
     - tickets acima: avisar a cozinha que podem reaparecer nas telas (não baixam estoque de novo);
     - juntar as comandas de papel, os comprovantes da maquininha e o extrato do Pix do período perdido.
     DEPOIS de ligar (erp backup proteger):
@@ -284,9 +294,10 @@ terminar
 
 # ---------- 9. ligar ----------
 if [ "$ligar" = 1 ]; then
-  comecar ligar "Ligando os aplicativos e o worker"
+  comecar ligar "Ligando os aplicativos (sem o worker)"
+  perguntar "ATENÇÃO: o envio contínuo do registro está DESLIGADO até o 'erp backup proteger'. O que for lançado agora só fica protegido pelo backup completo que o proteger faz. O worker continua parado (nenhuma nota fiscal, ticket ou consulta de Pix sai)."
   # shellcheck disable=SC2086
-  compose up -d --no-deps ${ERP_RESTAURAR_SERVICOS:-gestao loja site worker caddy}
+  compose up -d --no-deps ${ERP_RESTAURAR_SERVICOS:-gestao loja site caddy}
   ok=0
   for _ in $(seq 1 90); do
     if compose exec -T gestao node -e 'fetch("http://127.0.0.1:3000/api/saude").then(r => r.json()).then(j => process.exit(j.ok ? 0 : 1)).catch(() => process.exit(1))' 2>/dev/null; then ok=1; break; fi
@@ -302,7 +313,7 @@ total=$(($(agora_s) - inicio_total))
 echo
 echo "RESTAURAÇÃO TERMINADA em $(duracao "$total")."
 if [ "$ligar" = 1 ]; then
-  echo "O sistema está no ar com o banco restaurado, SEM mandar registro ao destino."
+  echo "O sistema está no ar com o banco restaurado, SEM mandar registro ao destino e SEM o worker."
 else
   echo "Só o banco está de pé (o worker não reenviou nada)."
 fi

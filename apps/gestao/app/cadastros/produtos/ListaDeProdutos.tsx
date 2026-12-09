@@ -117,7 +117,7 @@ function Miniatura({ p }: { p: Produto }) {
   );
 }
 
-export function ListaDeProdutos({ podeGerenciar, usuarioId }: { podeGerenciar: boolean; usuarioId: number }) {
+export function ListaDeProdutos({ podeGerenciar, podeFiscal = false, usuarioId }: { podeGerenciar: boolean; podeFiscal?: boolean; usuarioId: number }) {
   const [dados, setDados] = useState<Dados | null>(null);
   const [erro, setErro] = useState("");
   const [janela, setJanela] = useState<{ produto?: Produto } | null>(null);
@@ -590,6 +590,7 @@ export function ListaDeProdutos({ podeGerenciar, usuarioId }: { podeGerenciar: b
           tipos={tipos}
           grupos={dados.grupos}
           podeGerenciar={podeGerenciar}
+          podeFiscal={podeFiscal}
           aoFechar={() => setJanela(null)}
           aoMudouSemFechar={() => void recarregar()}
           aoSalvo={(p, criado) => {

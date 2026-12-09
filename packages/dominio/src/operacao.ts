@@ -111,7 +111,7 @@ const ESQUEMA_DOS_FATOS = z.object({
     erro: z.string().max(4000).optional(),
     /** Resultado da última execução de cada tarefa do backup.sh (estado/backup-<tipo>.json no servidor). */
     execucoes: z
-      .array(z.object({ tipo: z.string().max(20), ok: z.boolean(), em: z.string().datetime({ offset: true }), mensagem: z.string().max(500) }))
+      .array(z.object({ tipo: z.string().max(20), ok: z.boolean(), em: z.string().datetime({ offset: true }), mensagem: z.string().max(500), aviso: z.boolean().optional() }))
       .max(10)
       .optional(),
   }),
@@ -124,7 +124,7 @@ const ESQUEMA_DOS_FATOS = z.object({
 export type FatosDoServidor = z.infer<typeof ESQUEMA_DOS_FATOS>;
 export const lerFatosDoServidor = (dados: unknown): FatosDoServidor => ESQUEMA_DOS_FATOS.parse(dados);
 
-export const CODIGOS_DA_OPERACAO = ["restauracao", "backup", "wal", "disco", "worker", "outbox"] as const;
+export const CODIGOS_DA_OPERACAO = ["restauracao", "backup", "historico", "wal", "disco", "worker", "outbox"] as const;
 export type CodigoDaOperacao = (typeof CODIGOS_DA_OPERACAO)[number];
 /**
  * `chave`: qual é o problema (ex.: "verificar@2026-12-09T11:39" ou "atrasado"). O mesmo problema só alerta de novo depois
@@ -134,6 +134,7 @@ export type ProblemaDaOperacao = { codigo: CodigoDaOperacao | "banco"; prioridad
 
 export const TITULO_DA_OPERACAO: Readonly<Record<CodigoDaOperacao, string>> = {
   restauracao: "Restauração do banco",
+  historico: "Janela do backup",
   backup: "Backup do banco",
   wal: "Cópia contínua do banco",
   disco: "Disco do servidor",
@@ -178,9 +179,14 @@ export function avaliarOperacao(fatos: FatosDoServidor, saude: SaudeDoBanco | nu
   }
 
   if (fatos.backup.ligado) {
-    const doBackup = [avaliarBackup(fatos, agora, limites), ...execucoesQueFalharam(fatos)].filter((x): x is { texto: string; chave: string } => !!x);
+    const doBackup = [avaliarBackup(fatos, agora, limites), ...execucoesQueFalharam(fatos, false)].filter((x): x is { texto: string; chave: string } => !!x);
     if (doBackup.length)
       p.push({ codigo: "backup", prioridade: "urgente", texto: doBackup.map((x) => x.texto).join(" "), chave: doBackup.map((x) => x.chave).sort().join("|") });
+    // Buraco ANTES do último backup completo: não impede restaurar nem proteger; só encurta a janela de "voltar a qualquer
+    // minuto". Aviso de atenção, uma vez por buraco (não repete a cada 6 h; some quando a retenção o tira do destino).
+    const historico = execucoesQueFalharam(fatos, true);
+    if (historico.length)
+      p.push({ codigo: "historico", prioridade: "normal", texto: historico.map((x) => x.texto).join(" "), chave: historico.map((x) => x.mensagem).sort().join("|") });
     const wal = fatos.wal;
     const walParado = wal && wal.maisAntigoSegundos !== null && wal.maisAntigoSegundos > limites.walMinutos * 60;
     if (saude && !saude.arquivador.ligado && !pendente) {
@@ -222,12 +228,13 @@ export function avaliarOperacao(fatos: FatosDoServidor, saude: SaudeDoBanco | nu
 }
 
 /** A última execução de cada tarefa do backup que falhou (backup, verificação com arquivo estragado ou buraco no registro). */
-function execucoesQueFalharam(fatos: FatosDoServidor): { texto: string; chave: string }[] {
+function execucoesQueFalharam(fatos: FatosDoServidor, avisos: boolean): { texto: string; chave: string; mensagem: string }[] {
   return (fatos.backup.execucoes ?? [])
-    .filter((e) => !e.ok)
+    .filter((e) => !e.ok && !!e.aviso === avisos)
     .map((e) => {
       const quando = new Date(e.em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(", ", " ");
-      return { texto: `${NOME_DA_TAREFA[e.tipo] ?? `A tarefa ${curto(e.tipo)} do backup`} de ${quando} falhou: ${curto(e.mensagem)}.`, chave: `${e.tipo}@${e.em}` };
+      if (avisos) return { texto: `${curto(e.mensagem)}.`, chave: `${e.tipo}@${e.em}`, mensagem: curto(e.mensagem) };
+      return { texto: `${NOME_DA_TAREFA[e.tipo] ?? `A tarefa ${curto(e.tipo)} do backup`} de ${quando} falhou: ${curto(e.mensagem)}.`, chave: `${e.tipo}@${e.em}`, mensagem: curto(e.mensagem) };
     });
 }
 
@@ -290,6 +297,8 @@ export async function alertarOperacao(
           const jaAvisado = ultimo && ultimo.tipo !== "operacao.normal";
           const chave = problema.chave ?? codigo;
           const mesmo = (ultimo?.chave ?? codigo) === chave;
+          // O aviso da janela do backup não repete: só um buraco novo (outra chave) avisa de novo.
+          if (jaAvisado && mesmo && codigo === "historico") continue;
           if (jaAvisado && mesmo && Number(ultimo.horas) < limites.repetirHoras && peso(problema.prioridade) <= peso(ultimo.prioridade)) continue;
           await criarAlerta(trx, {
             unidadeId: unidade,

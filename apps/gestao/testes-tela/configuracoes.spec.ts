@@ -425,10 +425,10 @@ test("financeiro: Configurações pelo aplicativo Cadastros, só horários e tip
 });
 
 for (const cargo of ["administrador", "gerente_geral"] as const) {
-  test(`${cargo}: as 4 seções e o desconto de funcionário para mudar`, async ({ page }) => {
+  test(`${cargo}: as 5 seções (com a Nota fiscal, decisão 0048) e o desconto de funcionário para mudar`, async ({ page }) => {
     await entrar(page, cargo.replace("_", "."), true);
     await page.goto("/configuracoes");
-    await expect(secoes(page)).toHaveText(["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site"]);
+    await expect(secoes(page)).toHaveText(["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Nota fiscal"]);
     await expect(page.getByTestId("porcento-funcionario")).toBeVisible();
     await expect(page.getByTestId("desconto-so-leitura")).toHaveCount(0);
     await page.getByTestId("secao-loja").click();

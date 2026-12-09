@@ -1,0 +1,286 @@
+# 0048: núcleo fiscal com emissor simulado (E20 parte 1)
+
+- Data: 09/12/2026
+- Status: proposta (parte 1 pronta para revisão; hipóteses abaixo esperam o "ok" do responsável)
+- Assunto da sessão: E20, fiscal (RC-06; RC-13 §2 "Pago: emite o documento fiscal")
+
+## Contexto
+Fatos confirmados:
+- O roteiro (E20) pede "emissão pelo provedor, em ambiente de testes, com estados reais (RC-06)" e o critério "nota
+  rejeitada, timeout e reenvio sem duplicar". O RC-06 pede estados reais (enviado, autorizado, rejeitado com motivo,
+  pendente por timeout, cancelado, em contingência), XML, protocolo e eventos guardados, reenvio idempotente, pedido,
+  pagamento e documento como registros separados, cadastro fiscal mínimo por produto e homologação separada de produção.
+- O RC-13 §2 diz: "Pago: emite o documento fiscal".
+- O responsável aprovou fazer o núcleo fiscal depois da E21 ("sim, faça o núcleo fiscal depois da E21").
+- **O provedor fiscal e os dados fiscais da empresa ainda não chegaram** (dependem do dono e do contador; roteiro,
+  pendência da E20: "Provedor fiscal, dados da empresa, contador"). Regra de ouro: não inventar regra fiscal, API de
+  provedor, NCM, CFOP, CST, alíquota nem homologação.
+
+Por isso a parte 1 é só o núcleo, independente do provedor, com um emissor de simulação (o mesmo desenho do Pix,
+decisão 0043).
+
+## Decisão
+
+### 1. A porta `EmissorFiscal` e o simulador
+- O sistema fala com o emissor só por uma porta (`packages/dominio/src/fiscal-emissor.ts`) com três operações:
+  **emitir** uma nota, **consultar** uma nota pela referência e **cancelar** uma nota autorizada. Nenhum nome de campo,
+  endereço, código de rejeição ou formato de provedor foi copiado.
+- O que a porta **exige** de todo adaptador (parte 2): a `referencia` é a chave de idempotência (emitir de novo a mesma
+  referência nunca gera outra nota; cancelar de novo devolve o mesmo cancelamento; se o provedor não garantir isso, o
+  adaptador consulta antes); toda chamada pode ficar sem resposta; certificado, credenciais e CSC só no cofre do
+  servidor (nunca no Git, nos testes, nos registros nem no cérebro).
+- **Emissor de simulação** (`fiscal-simulador.ts`): notas claramente de mentira (chave `SIMULADA-...`, protocolo
+  `SIMPROT...`, XML "SEM VALOR FISCAL"), guardadas nas tabelas `fiscal_simulador_*` (para a consulta funcionar entre a
+  gestão, o worker e os testes). Simula, por referência ou para a próxima nota: **autorizar** (padrão), **rejeitar** (com
+  código e motivo), **sem resposta** (recebeu e autorizou, a resposta se perdeu), **sem resposta sem ter recebido**,
+  **demora**, **resposta duplicada** ("já autorizada"), **contingência** (autoriza depois de N segundos) e **recusar o
+  cancelamento**.
+- **Nunca em produção, com a mesma trava do Pix:** só liga onde foi declarado (`NODE_ENV=test` nos testes;
+  `ERP_AMBIENTE=desenvolvimento` e `ERP_FISCAL_PROVEDOR=simulador` no `scripts/dev.sh`; `ERP_AMBIENTE=homologacao` e
+  `ERP_FISCAL_PROVEDOR=simulador` em `infra/homologacao/compose.yml`, gestão e worker). `ERP_AMBIENTE=producao` recusa
+  sempre; servidor sem declaração é tratado como produção. `infra/conferir-sem-simulador.sh` passou a recusar também
+  `ERP_FISCAL_PROVEDOR=simulador` (CI, `implantar-producao.yml` e skill `publicar`).
+
+### 2. O documento fiscal, separado do pedido, do pagamento e da entrega (migração 0065)
+- `fiscal_documento`: a nota de um pedido (loja, pedido, sequência, o Pago que a pediu, o evento da outbox, a
+  **referência** `ERPU<loja>P<pedido>N<sequência>`, a numeração, o total em centavos e a **venda como estava no Pago**:
+  itens com o preço gravado no pedido, desconto, taxa de serviço e formas de pagamento). Não muda.
+- `fiscal_documento_evento`: cada mudança de situação é uma linha nova, com autor (a pessoa) ou origem (sistema,
+  emissor, conferência local) e horário; rejeição e recusa com código e motivo; autorização com série, número, chave,
+  protocolo e XML. Nada se apaga; correção por novo registro.
+- Situações: **pendente → enviando → autorizada / rejeitada / em contingência**; contingência → autorizada ou rejeitada;
+  enviando → pendente (só quando o emissor diz que nem recebeu); rejeitada → pendente (reenviar); **autorizada →
+  cancelamento pedido → cancelada / cancelamento recusado**; cancelamento recusado → cancelamento pedido; **pendente ou
+  rejeitada → descartada** (revisão: nota nunca autorizada que não vale mais, com autor e motivo). Outra mudança o banco
+  recusa (gatilho).
+- **Nunca duas notas vivas por pedido:** (pedido, sequência) única, a próxima só depois de a anterior ser cancelada ou
+  descartada (gatilho), uma trava por pedido (sempre antes da linha do documento) e, no emissor, a referência. Uma
+  autorização e um cancelamento por documento (índices únicos: resposta duplicada não grava duas vezes).
+- **Referência = `ERP<código da instalação>U<loja>P<pedido>N<sequência>`** (revisão, ajuste 7). O código da instalação
+  (`fiscal_instalacao`) é sorteado na migração: reverter e subir de novo sorteia outro, então nenhuma referência nova
+  repete uma que o emissor já conhece. Depois de restaurar um backup, troque o código (uma linha nova) antes de religar a
+  emissão, para os pedidos refeitos não repetirem referências (o risco está escrito na reversão da 0065).
+- `fiscal_envio` (o pedido ao emissor, gravado ANTES de chamar, com a nota montada) e `fiscal_resposta` (a resposta,
+  uma por pedido): toda conversa com o emissor fica guardada.
+- `fiscal_documento_situacao`: só um espelho da última situação (para a lista e o worker não lerem o histórico
+  inteiro), escrito só pelo gatilho dos eventos.
+
+### 3. O gatilho: o Pago pede a nota pela outbox (hipótese 1)
+- Quando a conta fica **quitada com valor** (Pago do caixa, Pix confirmado pelo banco ou qualquer caminho futuro), um
+  gatilho do banco põe `fiscal.emissao_pedida` na outbox **na mesma transação do Pago**, se a emissão estiver ligada na
+  loja. Um evento por Pago (`outbox_evento_um_por_fato`). Emissão desligada: nada é pedido (e nada fica para trás).
+- Conta reaberta (estorno) depois de pedir a nota: evento `fiscal.conta_reaberta`; o worker **avisa** quem cuida do
+  fiscal (a nota não se cancela sozinha). Pago de novo: nenhuma nota a mais; se o valor mudou, alerta.
+- **RC-01 não muda:** a baixa de estoque continua na liberação para a produção; a nota só lê a conta (teste confere que
+  o worker fiscal não cria movimento de estoque).
+
+### 3b. A nota acompanha a conta (revisão de 09/12/2026, B1 e B2)
+- **A nota vale para um Pago.** Antes de enviar (worker) e de reenviar (pessoa), o sistema confere que o Pago da nota é o
+  último evento da conta. Se não for (estorno, ou estorno e novo Pago), a nota **não vai ao emissor**: o reenvio é
+  segurado com o aviso, e o worker descarta a nota.
+- **Descartada:** a nota que nunca foi autorizada (pendente ou rejeitada) é descartada quando a conta é estornada ou paga
+  de novo (pelo sistema, com o motivo) ou por quem cuida do fiscal ("Descartar", com motivo e o nome, `fiscal.operar`).
+  Ela libera a próxima nota.
+- **Só se descarta o que não pode estar autorizado no emissor** (revisões S5 e S5b): a nota pendente ou rejeitada com
+  **todas** as tentativas de emissão resolvidas. Uma tentativa está resolvida quando o próprio emissor a rejeitou (a
+  resposta dela foi "rejeitada"), ou quando uma consulta feita **pelo menos 30 minutos depois dela** disse "rejeitada" ou
+  "não conheço" (hipótese 14: a tentativa perdida não chega mais depois disso). Sem tentativa nenhuma (nunca enviada, ou
+  rejeitada aqui pelo cadastro fiscal), pode. Exemplo S5b: envio perdido, "não conheço", reenvio rejeitado: a primeira
+  tentativa não está resolvida, a nota não é descartada (se ela chegar atrasada e for autorizada, vale o que o emissor
+  diz: alerta e cancelamento).
+- **Conta mudada com nota já enviada (S5c):** com a conta estornada ou paga de novo, o sistema **não emite de novo** a nota
+  já enviada (seria a nota de uma conta que não está mais paga assim): só **consulta** até a resposta definitiva. Vindo
+  autorizada, alerta "nota autorizada de conta estornada, cancele no portal do emissor ou aqui"; vindo rejeitada ou
+  definitivamente desconhecida (30 minutos depois da tentativa), a nota é descartada e, se a conta está paga, a próxima
+  nasce. Enquanto isso, o novo Pago **espera, com alerta**, e não cria outra nota; o reenvio à mão também é recusado.
+- **Sem resposta definitiva por muito tempo:** alerta "sem resposta do emissor" para quem cuida do fiscal quando a
+  PRIMEIRA tentativa de emissão foi há mais de 10 minutos ou há 3 tentativas ou mais (o ciclo "não conheço / vai de novo"
+  não zera a conta), repetido a cada hora enquanto durar (hipótese 15).
+- **Descartar depois de conferir no portal do emissor** (saída manual da nota presa: pendente, enviando ou rejeitada com
+  tentativa sem resposta): **só sócios e administrador**, com a ação que já existe `fiscal.configurar` (quem configura o
+  fiscal; nenhuma ação nova na matriz). Exige motivo e a marcação de que o portal foi consultado e a nota não está
+  autorizada lá; fica no histórico com autor e horário (`conferido_no_portal`). O RC-06 diz que **o sistema não substitui
+  os portais oficiais**: a palavra é de quem conferiu. Recusado enquanto a última tentativa de emissão está sem resposta
+  e tem menos de 30 minutos (a mensagem diz quanto falta esperar; revisão Q3a). Depois do descarte, o worker **continua
+  consultando o emissor pela referência da nota durante 24 horas, a cada 10 minutos** (hipótese 16); se ele responder
+  "autorizada", alerta `fiscal.descartada_autorizada` para quem cuida do fiscal: "a nota descartada foi autorizada pelo
+  emissor; cancele uma das duas" (revisão Q3b).
+- **A próxima nota nasce do Pago de agora**, com a venda de agora, sozinha: quando a última nota está cancelada ou
+  descartada e a conta foi paga por um Pago que ainda não tem nota (o worker cria ao tratar o Pago, ao descartar ou ao
+  receber o cancelamento). Exemplo: nota de R$ 20,00 autorizada, estorno, mais um item, Pago de R$ 25,00 → alerta para
+  cancelar a nota velha → cancelada, a de R$ 25,00 nasce sozinha.
+- **Emitir de novo** (`fiscal.operar`): quando a última nota foi cancelada ou descartada e a conta continua paga pelo
+  MESMO Pago (ex.: cancelada por engano), a próxima nota só nasce por esta ação, para ninguém emitir uma nota que alguém
+  acabou de cancelar de propósito. Tocar duas vezes cria uma só.
+- Nota autorizada, enviando ou em contingência não muda sozinha: o estorno ou o novo Pago com outra venda geram alerta
+  para quem cuida do fiscal cancelar.
+
+### 4. O worker (a cada 5 s, temporizador próprio, fora do laço da entrega à produção)
+1. **Pedidos de nota** (`tratarPedidosDeNota`): só os eventos dos últimos 30 dias (como a entrega à produção, que
+   olha uma janela; o índice `outbox_evento_tipo_criado` da 0032 serve à busca). O evento é travado (SKIP LOCKED) e
+   reservado em `outbox_tratado` na mesma transação; a nota é conciliada com a conta (seção 3b). Erro: tenta de novo
+   depois de 2, 4, 8, 16 s; no 5º, alerta.
+2. **Envio** (`enviarNotasPendentes`): com o documento travado, confere a situação de novo, monta a nota (a venda e o
+   **cadastro fiscal de cada produto naquele momento**), grava "enviando" e o pedido; chama o emissor fora da transação,
+   com **limite de 10 s**; grava a resposta. Produto sem cadastro fiscal: **rejeição local** ("Falta o NCM de X"), sem
+   chamar o emissor. O Pago da nota precisa ser o último evento da conta (seção 3b).
+   Tudo o que vem do emissor (detalhe, motivo, erro) passa por um filtro que tira usuário e senha no endereço, a parte de
+   pesquisa do endereço, cabeçalhos de autorização (também entre aspas), "Bearer", token, senha, CSC (com ou sem
+   dois-pontos), chaves em camelCase (accessToken, apiKey, clientSecret, privateKey), private_key e sequências longas
+   opacas antes de gravar. É uma rede de segurança: **na parte 2, o adaptador monta a mensagem pela lista do que pode
+   aparecer** (código e motivo do emissor), nunca repassando o texto cru da resposta ou do erro.
+   A hora da autorização que o emissor informa e que esteja mais de 5 minutos à frente do relógio do servidor não vale
+   (o prazo conta da hora gravada) e gera alerta.
+3. **Consulta** (`consultarNotasEmAberto`): sem resposta, processando, queda no meio (pedido sem resposta há 2 min) ou
+   em contingência: **consulta antes de reenviar**, no máximo a cada 30 s por nota. Autorizada, rejeitada, ou "não
+   conheço" (volta a pendente e vai de novo **com a mesma referência**). Enviando sem resposta há 10 min: um alerta.
+4. **Cancelamento** (`cancelarNotasPedidas`): pede ao emissor; cancelada ou cancelamento recusado (alerta). Sem
+   resposta: tenta de novo depois da espera (a porta exige cancelamento idempotente).
+Sem emissor ligado (produção hoje), o worker só cria os documentos, que ficam pendentes.
+
+### 5. Numeração e série (configuráveis)
+- **O emissor numera** (padrão): o sistema guarda a série e o número que ele devolve.
+- **O sistema numera**: série e "último número usado hoje" vêm do dono. O número é dado na criação do documento, sob
+  uma trava por loja e série, **na mesma transação** (se algo falha, o número volta junto) e com (loja, série, número)
+  único no banco: sem buraco e sem repetição, também com quatro workers ao mesmo tempo (testado). Depois que o sistema
+  numera a série, o último número não muda mais (mudaria para buraco ou repetição).
+- **O emissor devolveu outro número ou outra série** (numeração do sistema): a autorização é gravada como o emissor deu
+  (a nota existe lá), mas nada em silêncio: alerta "número da nota diferente" (que avisa que pode haver números a
+  inutilizar) e o detalhe na resposta (ajuste 3). O
+  próximo número do sistema é o maior entre o que ele deu e o que o emissor devolveu nas autorizações da série: o sistema
+  nunca repete um número que o emissor já usou.
+- **Nota descartada com número do sistema:** o número ficou sem nota e fica **a inutilizar, a definir com o contador**
+  (a tela mostra; o sistema avisa quando descarta sozinho). Hipótese 11.
+
+### 6. Cadastro fiscal do produto
+NCM (8 números), CFOP (4), CST (2) ou CSOSN (3) e origem (1): todos opcionais, **só o formato é conferido**; pontos,
+traços e espaços saem. Nenhum valor foi preenchido. Histórico com autor e horário (`produto_fiscal`, vale a última linha).
+
+### 7. Telas (visual Balcão, decisões 0028 e 0042)
+- **Notas fiscais** (`/notas-fiscais`, lista padrão com gaveta; menu "Vendas e caixa"; aplicativo Financeiro para o
+  financeiro e o contador): visões Todas, Precisam de você, Em andamento, Autorizadas e Canceladas; a gaveta mostra a
+  situação, o motivo da rejeição, a autorização, a venda, o histórico e as conversas com o emissor; **Reenviar** e
+  **Cancelar a nota** (dentro do prazo).
+- **Configurações → Nota fiscal**: emissor deste servidor (só leitura), ambiente (homologação, travado), emitir no Pago
+  (ligada ou não), regime, quem numera, série, último número e prazo para cancelar. Tudo "a definir com o contador".
+- **Gaveta do produto → aba Fiscal**: os quatro códigos, gravados junto com o Salvar.
+- **Caixa**: na conta paga, a situação da nota e o motivo da rejeição (sem lista e sem valores do financeiro). O RC-06
+  pede, para o caixa, "situação da emissão, motivo da rejeição, **ação permitida**": hoje o caixa só vê a situação e o
+  motivo, sem ação (quem age é a gerência; hipótese 2).
+- **A venda como cada cargo pode ver** (revisão, B3; o mesmo cuidado do fechamento do caixa): sem `funcionarios.consumo`,
+  a forma "conta do funcionário" e o desconto de funcionário aparecem como "outra forma" e "outro desconto", e o pedido
+  aparece só pelo número (o nome do pedido pode ser o do funcionário), também nos alertas; sem `financeiro.ver` nem
+  `convenios.gerenciar`, a "fatura da empresa" e o desconto de convênio também, e o pedido de convênio também aparece só
+  pelo número (o nome pode ser o da pessoa do convênio). Os valores ficam (são os da nota).
+- Alertas novos na central (`fiscal.rejeitada`, `fiscal.cancelamento_recusado`, `fiscal.conta_reaberta`,
+  `fiscal.conta_mudou`, `fiscal.sem_resposta`, `fiscal.falhou`), com "Ver" que leva às notas.
+
+### 8. Permissões (matriz, decisão 0011; base na 0041)
+| Ação | Sócios / Adm. | Gerente (não sócio) | Financeiro | Contador | Caixa e outros |
+|---|---|---|---|---|---|
+| `fiscal.ver`: lista, situação, motivo, histórico | ✓ | ✓ | ✓ | ✓ | |
+| `fiscal.operar`: reenviar e pedir cancelamento | ✓ | ✓ | | | |
+| `fiscal.configurar`: configuração fiscal e cadastro fiscal dos produtos | ✓ | | | | |
+Nenhuma entrou em `ACOES_FINANCEIRAS`: a situação de uma nota não é dinheiro da empresa (a lista não tem somas nem
+faturamento). O caixa vê a situação da nota na conta pelo `caixa.operar`, como o RC-06 pede ("situação da emissão,
+motivo da rejeição"). Os alertas vão para quem tem `fiscal.operar`.
+
+### Hipóteses (para o "ok" do responsável)
+1. **Momento da nota: o Pago** (a conta quitada, RC-13 §2), não o fechamento do pedido (Pago + Entregue). Conta de valor
+   zero (tudo cortesia) não pede nota.
+2. **Quem cuida do fiscal:** sócios, administrador e gerente veem, reenviam e cancelam e recebem os alertas; financeiro e
+   contador só veem; configuração e cadastro fiscal dos produtos só sócios e administrador; o caixa só vê a situação na
+   conta.
+3. **Estorno depois da nota:** nota autorizada não é cancelada sozinha (o sistema avisa quem cuida do fiscal); nota
+   nunca autorizada é descartada e a certa nasce do Pago de agora (seção 3b).
+4. **Reenvio depois de rejeição usa a mesma referência** (e o mesmo número, se o sistema numera). Se o emissor escolhido
+   exigir outra referência ou o contador pedir para inutilizar o número, a parte 2 muda isso.
+5. **Cadastro fiscal mínimo para emitir: os quatro campos** (NCM, CFOP, CST/CSOSN e origem). O contador diz quais são
+   obrigatórios de verdade para o regime da casa.
+6. **Sem prazo de cancelamento configurado, o sistema não cancela.** O prazo é configurável em minutos e conta da hora
+   da autorização que o emissor informar; se ele não informar, da hora em que o sistema gravou a autorização.
+7. **Motivo do cancelamento: de 3 a 255 letras.** O emissor pode exigir mais (a parte 2 ajusta).
+8. **Limites do worker:** 10 s por chamada, consulta no máximo a cada 30 s por nota, queda presumida depois de 2 min sem
+   resposta gravada, alerta depois de 10 min enviando.
+9. **Combo:** a nota leva a linha vendida (o combo, com o NCM do produto combo). Como o combo e os adicionais aparecem
+   na nota é do contador.
+10. **Desconto, taxa de serviço, convênio e conta do funcionário** vão na nota como valores separados (desconto com o
+    tipo; pagamentos pela forma do sistema). Como cada um aparece na nota (pendência da decisão 0047) é do contador.
+11. **Número que ficou sem nota** (nota descartada com a numeração do sistema): fica a inutilizar, a definir com o contador.
+12. **Nota cancelada com o mesmo Pago não volta sozinha**: "Emitir de novo" (seção 3b). Com um Pago novo, volta sozinha.
+13. **Janela do worker: 30 dias.** Pedido de nota com mais de 30 dias na outbox (worker parado esse tempo) não é tratado
+    sozinho.
+14. **Uma tentativa de emissão perdida não chega mais ao emissor depois de 30 minutos**: só então um "não conheço" (ou
+    "rejeitada") da consulta a dá por resolvida. O emissor escolhido pode dizer outro tempo (parte 2).
+15. **Alerta "sem resposta do emissor"**: depois de 10 minutos desde a primeira tentativa sem resposta definitiva ou de 3
+    tentativas sem resposta definitiva (as rejeitadas pelo emissor não contam), repetido a cada hora; as já avisadas na
+    última hora saem da busca. O descarte conferido no portal é dos sócios e do administrador (`fiscal.configurar`).
+16. **A nota descartada conferida no portal é consultada por 24 horas** (a cada 10 minutos) pela referência; autorizada
+    no emissor nesse tempo, alerta `fiscal.descartada_autorizada`. Depois disso, só o portal mostra.
+
+### Para as próximas etapas
+- **Delivery online (E27):** o Pago do provedor de pagamento online precisa gravar o evento "quitada" na conta
+  (`pedido_conta_evento`), como o caixa e o Pix fazem; é esse evento que pede a nota (o gatilho do banco).
+
+## O que falta do dono e do contador
+- **Dono:** escolher o provedor fiscal (com o contador); contratar o ambiente de testes dele; CNPJ, inscrições,
+  endereço e município da loja; a série e o último número usado hoje (se o sistema for numerar); o certificado digital
+  e o CSC (vão só para o cofre do servidor, por formulário seguro, nunca pelo chat); se a sorveteria entra (pendência 33).
+- **Contador:** o documento certo para cada venda (NFC-e ou NF-e; RC-06: não presumir); regime tributário; NCM, CFOP,
+  CST/CSOSN e origem de cada produto; quem numera; prazo de cancelamento; o que fazer com número rejeitado (reusar ou
+  inutilizar); como aparecem desconto, taxa de serviço, convênio, conta do funcionário, combo e adicionais; o que fazer
+  quando a conta é estornada depois da nota; se CPF na nota entra e quando; a contingência que a loja pode usar.
+
+## Alternativas descartadas
+- **Escrever já o adaptador de um provedor "provável":** seria inventar API sem contrato nem ambiente de testes.
+- **Emitir no fechamento do pedido (Pago + Entregue):** atrasa a nota do balcão; o RC-13 diz "Pago: emite".
+- **Pedir a nota no código de cada caminho do Pago:** o gatilho no banco pega todos (caixa, Pix, futuros) na mesma
+  transação; nenhum caminho novo esquece a nota.
+- **Situação como coluna que muda no documento:** perderia o histórico; ficou em eventos (com um espelho escrito só pelo
+  gatilho, para a busca ser rápida).
+- **Reenviar às cegas depois de timeout:** poderia gerar duas notas; o worker sempre consulta antes.
+
+## Consequências
+- A homologação mostra o caminho inteiro com o simulador: ligue a emissão em Configurações → Nota fiscal; como os
+  produtos não têm cadastro fiscal, a primeira nota sai rejeitada ("Falta o NCM de ..."); com códigos de teste no
+  produto e Reenviar, ela é autorizada (simulada).
+- **Fica para a parte 2:** o adaptador do provedor escolhido (emitir, consultar, cancelar no formato dele), credenciais,
+  certificado e CSC no cofre, o documento certo por venda, o DANFE/cupom para o cliente, CPF na nota, devolução e
+  inutilização se o contador pedir, a área do contador (RC-06, evolução 2) e o ambiente de produção (só com "Publique
+  tudo" e o contador; hoje o banco recusa outro ambiente).
+- Reverter a 0065 tira o gatilho do Pago primeiro; os registros fiscais nunca se apagam (com registros, vão para tabelas
+  de arquivo).
+
+## Critério de aceite e evidência
+- `packages/dominio/testes/fiscal.teste.ts` (PostgreSQL real): o Pago põe um pedido de nota na outbox e o emissor
+  autoriza; emissão desligada não pede; evento repetido e três workers criam um documento; dois workers com o emissor
+  demorando emitem uma vez; estorno e Pago de novo (avisos, nenhuma nota a mais); sem emissor ficam pendentes; sem
+  resposta seguido de consulta (uma nota); "não recebida" volta a pendente e vai com a mesma referência; demora acima e
+  abaixo do limite; resposta duplicada e duas consultas ao mesmo tempo (uma autorização; o banco recusa a segunda);
+  contingência até autorizar; alerta de sem resposta uma vez; rejeição, alerta, reenvio (toque duplo) e autorização;
+  produto sem NCM (rejeição local sem chamar o emissor), correção e reenvio; formato do cadastro fiscal; cancelamento
+  dentro do prazo, fora do prazo, sem prazo, recusado e sem resposta; numeração do sistema com quatro workers (101 a
+  112, sem buraco nem repetição) e o último número travado; nada se apaga e mudança que não existe é recusada;
+  permissões; simulador recusado em produção.
+- Ajustes da aprovação (09/12/2026), em `fiscal.teste.ts`: Q3a (descarte conferido recusado com o envio sem resposta há
+  menos de 30 minutos, com o tempo que falta), Q3b (a descartada conferida é autorizada depois: alerta
+  `fiscal.descartada_autorizada` uma vez; consulta só por 24 horas) e o alerta "sem resposta" sem contar as rejeitadas e
+  sem deixar notas de fora com o lote cheio.
+- Terceira revisão (09/12/2026), em `fiscal.teste.ts`: S5b (envio perdido, "não conheço", reenvio rejeitado: não se
+  descarta; a tentativa perdida chega e é cancelada antes da nota 2), S5c (conta estornada: não emite de novo, só
+  consulta; "não conheço" 30 minutos depois descarta; autorizada, alerta de conta estornada), o alerta sem resposta pelo
+  primeiro envio e por 3 tentativas, repetido de hora em hora, e o descarte conferido no portal (só sócios e
+  administrador, com a marcação).
+- Segunda revisão (09/12/2026), em `fiscal.teste.ts`: S5 (enviada sem resposta, "desconhecida", estorno e novo Pago: a
+  nota 1 não é descartada, o novo Pago espera; a tentativa antiga chega atrasada e o emissor nunca fica com duas
+  autorizadas; cancelada a 1, a 2 nasce), S5 com rejeição, número do emissor não repetido pelo sistema, hora do emissor
+  no futuro, cada padrão do filtro de segredos e o pedido de convênio para o gerente.
+- Revisão (09/12/2026), também em `fiscal.teste.ts`: B1-A (rejeitada por NCM, estorno, mais um item, Pago em Pix: a velha
+  descartada, a nova com R$ 17,00 em Pix), B1-B (pendente e estorno: não vai ao emissor), B2 (cancelada a velha, a certa
+  nasce sozinha, sequência 2), Emitir de novo (uma vez) e Descartar, pagamento misto, conta dividida, cancelar enviando e
+  em contingência (recusado), prazo pela hora do emissor, número diferente (alerta) e a inutilizar, filtro de segredos e o
+  que o gerente vê (conta do funcionário e convênio).
+- `apps/gestao/testes/fiscal-api.teste.ts`, `matriz-api.teste.ts` (as 10 rotas novas, cargo por cargo) e
+  `pix-producao.teste.ts` (a trava do script também para o simulador fiscal).
+- `apps/gestao/testes-tela/notas-fiscais.spec.ts`: lista, gaveta, reenviar, cancelar, configuração e aba Fiscal, em
+  390, 1280 e 1440, claro e escuro; `cascas.spec.ts` com a tela nova.

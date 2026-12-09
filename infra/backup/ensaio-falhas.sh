@@ -178,6 +178,14 @@ sql_no "$P" "SELECT texto FROM aviso WHERE tipo = 'operacao.backup' AND id > $m"
   { cat "$TEMP/vigia.log"; falha "a verificação que achou arquivo estragado não chegou aos sócios"; }
 ok "e o alerta chega aos sócios na gestão"
 restauracao_deve_falhar e22-falha-corrompido "não conseguiu restaurar" --ultimo
+# Depois de uma restauração que parou no meio (volume vazio), o proteger tem de recusar: senão subiria um banco vazio.
+[ -f "$TEMP/raiz-e22-falha-corrompido/estado/restauracao-pendente" ] || falha "a restauração que parou não deixou a trava"
+c=0
+script_no e22-falha-corrompido backup.sh proteger >"$TEMP/proteger-recusa.log" 2>&1 || c=$?
+[ "$c" != 0 ] && grep -q 'não terminou bem' "$TEMP/proteger-recusa.log" || { tail -20 "$TEMP/proteger-recusa.log"; falha "o proteger não recusou a restauração que parou"; }
+[ -z "$(no e22-falha-corrompido ps -q --status running banco 2>/dev/null)" ] || falha "o proteger subiu um banco depois de uma restauração que parou"
+[ -f "$TEMP/raiz-e22-falha-corrompido/estado/restauracao-pendente" ] || falha "o proteger recusado tirou a trava"
+ok "proteger depois de uma restauração que parou: recusa, nada sobe, a trava continua"
 
 titulo "Pedaço do registro (WAL) faltando"
 # Dois completos novos: com retenção de 2, o backup estragado sai do destino (a verificação volta a passar nos arquivos).

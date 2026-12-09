@@ -54,6 +54,16 @@ Fatos:
    o histórico da linha do tempo nova (a promoção com o envio desligado não o marca para envio; conferido no ensaio),
    faz um backup completo novo e **instala e liga os timers do backup e do vigia** (servidor restaurado não fica sem eles).
    A restauração acerta a senha do superusuário para a do servidor novo: o kit só precisa da `ERP_CHAVE_SEGREDOS`.
+   A trava registra se a restauração **terminou** (depois das migrações); o `proteger` recusa a que parou no meio (subiria
+   um banco vazio). O `--ligar` pede confirmação explícita (envio desligado até o proteger) e **não liga o worker**:
+   com a trava, o worker não roda por nenhum caminho (o `atualizar.sh` sai, a restauração não o liga), então nenhuma
+   nota fiscal (E20), ticket ou consulta de Pix sai antes do proteger. A reconciliação lista as notas pendentes, as sem
+   resposta do emissor, os cancelamentos pedidos e o último número de cada série, e pede conferência no portal do emissor
+   antes do proteger.
+   Buraco no registro: para dizer se o backup falhou (e para o proteger), conta só a partir do **último backup completo**.
+   Buraco antes dele (ex.: o tempo entre a restauração e o proteger, com o envio desligado; segunda revisão) vira um
+   aviso separado de atenção, "Janela do backup" ("não dá para voltar a um minuto entre X e Y"), uma vez por buraco,
+   sem bloquear nada.
 5. **Monitoramento sem serviço novo**: migração **0066** (`processo_batimento`): o worker grava a cada 15 s, dentro do
    laço da entrega. `/api/saude` (pública) mostra a todos só `ok` e `versao` (o que a implantação precisa); `worker` (ok,
    parado, sem_sinal) e `outbox` (ok, atrasada), só em palavras, aparecem apenas para quem entrou com sessão confirmada.

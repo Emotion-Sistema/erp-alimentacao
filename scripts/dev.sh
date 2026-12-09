@@ -28,6 +28,8 @@ export DATABASE_URL_SITE_ORCAMENTO
 # desligado). Nunca em servidor exposto.
 export ERP_AMBIENTE="${ERP_AMBIENTE:-desenvolvimento}"
 export ERP_PIX_PROVEDOR="${ERP_PIX_PROVEDOR:-simulador}"
+# Emissor fiscal de simulação (E20 parte 1, decisão 0048): só aqui, nos testes e na homologação; nunca em produção.
+export ERP_FISCAL_PROVEDOR="${ERP_FISCAL_PROVEDOR:-simulador}"
 
 echo
 echo "Gestão: http://localhost:3000   Loja: http://localhost:3001   Site: http://localhost:3002"

@@ -295,6 +295,27 @@ describe("alertas da operação", () => {
     });
   });
 
+  it("buraco antes do último completo: aviso de atenção separado, uma vez por buraco, sem tocar no backup", async () => {
+    await eDesfaz(async (trx) => {
+      const n = await pessoas(trx);
+      const janela = (nome: string) =>
+        avaliarOperacao(
+          fatos({ backup: { ligado: true, info: info(30, 2), execucoes: [{ tipo: "historico", ok: false, aviso: true, em: AGORA, mensagem: `Não dá para voltar a um minuto entre o pedaço ${nome} e o backup completo de 09/12 12:00` }] } }),
+          SAUDE_BOA,
+        );
+      const p = janela("000000020000000000000005");
+      expect(p.map((x) => [x.codigo, x.prioridade])).toEqual([["historico", "normal"]]);
+      await alertarOperacao(trx, p);
+      await sql`ALTER TABLE aviso DISABLE TRIGGER aviso_so_insercao`.execute(trx);
+      await sql`UPDATE aviso SET criado_em = criado_em - interval '7 hours' WHERE tipo = 'operacao.historico'`.execute(trx);
+      await sql`ALTER TABLE aviso ENABLE TRIGGER aviso_so_insercao`.execute(trx);
+      await alertarOperacao(trx, janela("000000020000000000000005"));
+      expect((await alertasDe(trx, "historico")).rows).toHaveLength(n);
+      await alertarOperacao(trx, janela("000000030000000000000009"));
+      expect((await alertasDe(trx, "historico")).rows).toHaveLength(2 * n);
+    });
+  });
+
   it("vários problemas ao mesmo tempo: um alerta de cada; o banco fora não grava nada (não há onde)", async () => {
     await eDesfaz(async (trx) => {
       const p = avaliarOperacao(

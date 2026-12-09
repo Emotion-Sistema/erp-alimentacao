@@ -128,3 +128,8 @@
 @media (max-width: 40rem) {
   .prod-gaveta__par { grid-template-columns: minmax(0, 1fr); }
 }
+/* Aba Fiscal (E20 parte 1, decisão 0048): os quatro códigos lado a lado quando cabem. */
+.prod-gaveta__fiscal { display: grid; gap: var(--espaco-2); min-width: 0; }
+.casca .prod-gaveta__fiscal h3 { margin: 0; }
+.casca .prod-gaveta__fiscal p { margin: 0; }
+.prod-gaveta__fiscal-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--espaco-3); }

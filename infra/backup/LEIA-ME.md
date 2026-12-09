@@ -60,13 +60,19 @@ Escolha a situação. Em todas, **anote a hora** em que o problema começou e **
    - A partir daqui o servidor fica com uma **trava de restauração**: a atualização automática não mexe em nada, o
      backup diário não roda e os sócios recebem o alerta "restauração pendente" até o passo 7.
 5. **Reconciliação ANTES de ligar** (com o sistema parado):
+   - **notas fiscais**: no portal do emissor, confira as notas emitidas depois do último dado recuperado, a situação das
+     pendentes e sem resposta que a restauração listou, e o último número de cada série. O worker (que envia as notas)
+     só liga no passo 7;
    - avise a cozinha que tickets antigos podem reaparecer nas telas (não baixam estoque de novo);
    - junte as comandas de papel, os comprovantes da maquininha e o extrato do Pix do período que se perdeu.
 6. **Garanta que o servidor ANTIGO não volta a mandar backup**: se ele ainda existe (ou pode voltar, ex.: o fornecedor
    religar), desligue-o de vez no painel; se não der, troque a chave de acesso do balde no painel do destino e ponha a
    nova no `backup.env` do servidor novo. Senão os dois mandam registro para o mesmo lugar.
-7. Rode: `erp backup proteger`. Ele liga o sistema todo, volta a mandar o registro ao destino (com o histórico da
-   restauração), faz um backup completo novo, **liga os timers do backup e do vigia** e tira a trava.
+7. Rode: `erp backup proteger`. Ele liga o sistema todo (inclusive o worker), volta a mandar o registro ao destino (com o
+   histórico da restauração), faz um backup completo novo, **liga os timers do backup e do vigia** e tira a trava.
+   Se a restauração tiver parado no meio, ele recusa (subiria um banco vazio): rode a restauração de novo até terminar.
+   Pedaços do registro do tempo entre a restauração e o proteger não vão para o destino: o completo novo é o ponto de
+   partida. A verificação mostra isso como aviso ("não dá para voltar a um minuto entre ... e ..."), sem bloquear.
 8. **Reconciliação DEPOIS de ligar**:
    - pedidos feitos depois do último dado recuperado: relance pela comanda (a baixa de estoque acontece uma vez, ao enviar);
    - Pix e cartão recebidos depois: lance no caixa conferindo com o extrato e a maquininha;
@@ -84,6 +90,11 @@ Escolha a situação. Em todas, **anote a hora** em que o problema começou e **
 ### C) O disco do servidor encheu
 O vigia avisa com antecedência (85%: atenção; 95%: urgente). Não apague arquivos à mão: peça ao Claude. Se o banco
 parou, não é preciso restaurar: liberado o espaço, ele volta sozinho e manda o registro que ficou esperando.
+
+### Ligar a gestão antes do proteger (`--ligar`)
+Só se precisar usar o sistema enquanto confere. Ele pede SIM avisando que o envio do registro está desligado (o que for
+lançado só fica protegido pelo completo do proteger) e **não liga o worker**: nenhuma nota fiscal, ticket ou consulta de
+Pix sai antes do `erp backup proteger`.
 
 ## Se a restauração parar
 Ela **nunca deixa um banco pela metade de pé**: se der errado, o volume é esvaziado e nada sobe. A trava de restauração

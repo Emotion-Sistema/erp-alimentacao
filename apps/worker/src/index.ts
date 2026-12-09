@@ -22,6 +22,9 @@
  * cada 5 minutos, avisa a gerência e o financeiro quando a conta de um funcionário passa do limite.
  * Pix integrado (E19, decisão 0043): a cada 30 s, num temporizador próprio, a conferência de segurança consulta
  * no provedor as cobranças aguardando (aviso perdido) e expira as vencidas. Sem provedor ligado, não roda.
+ * Núcleo fiscal (E20 parte 1, decisão 0048): a cada 5 s, num temporizador próprio, cria as notas pedidas pelo Pago
+ * (evento `fiscal.emissao_pedida` da outbox, uma vez só), envia as pendentes ao emissor, consulta as sem resposta e as em
+ * contingência e pede os cancelamentos. Sem emissor ligado, só cria as notas (ficam pendentes).
  * Batimento (E22, decisão 0049, migração 0066): a cada 15 s, DENTRO do laço da entrega à produção, grava que o laço está
  * girando. A saúde (/api/saude) e o vigia do servidor avisam os sócios se a batida ficar velha (worker parado ou travado).
  */
@@ -29,6 +32,7 @@ import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
 import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarPotes, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa, enviarResumosDoDia, atualizarVitrine, lancarFechamentosConferidos, avisarContasDosFuncionarios } from "@erp/dominio";
 import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
+import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
@@ -258,6 +262,32 @@ function voltaDoPix() {
     .finally(() => (pixEmAndamento = null));
 }
 const relogioDoPix = setInterval(voltaDoPix, PIX_A_CADA_MS);
+
+// Núcleo fiscal (E20 parte 1, decisão 0048): a cada 5 s, num temporizador próprio, fora do laço da entrega (RC-01); nunca
+// duas voltas juntas neste worker. Dois workers juntos não duplicam nota (trava do documento e referência única).
+const fiscal = emissorFiscalDoAmbiente(db);
+log("info", fiscal.emissor ? "emissor fiscal ligado" : "emissor fiscal desligado", { emissor: fiscal.emissor?.nome ?? null, motivo: fiscal.motivo });
+const FISCAL_A_CADA_MS = 5_000;
+let fiscalEmAndamento: Promise<void> | null = null;
+let erroDoFiscal = { texto: "", em: 0 };
+function voltaDoFiscal() {
+  if (saindo || fiscalEmAndamento) return;
+  fiscalEmAndamento = rodarFiscal(db, fiscal.emissor)
+    .then((r) => {
+      const n = r.pedidos.criados + r.pedidos.falhas + r.envio.autorizadas + r.envio.rejeitadas + r.envio.semResposta + r.consulta.autorizadas + r.consulta.rejeitadas + r.cancelamento.canceladas + r.cancelamento.recusados;
+      if (n > 0) log(r.pedidos.falhas > 0 ? "erro" : "info", "notas fiscais", r);
+    })
+    .catch((erro: unknown) => {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDoFiscal.texto || Date.now() - erroDoFiscal.em > 60_000) {
+        log("erro", "falha nas notas fiscais", { erro: texto });
+        erroDoFiscal = { texto, em: Date.now() };
+      }
+    })
+    .finally(() => (fiscalEmAndamento = null));
+}
+voltaDoFiscal();
+const relogioDoFiscal = setInterval(voltaDoFiscal, FISCAL_A_CADA_MS);
 log("info", "worker no ar", { fuso });
 
 for (const sinal of ["SIGINT", "SIGTERM"] as const) {
@@ -268,7 +298,8 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(relogioDaVitrine);
     clearInterval(relogioDoFinanceiro);
     clearInterval(relogioDoPix);
-    await Promise.all([boss.stop({ graceful: true, timeout: 20000 }), voltaEmAndamento, vitrineEmAndamento, financeiroEmAndamento, pixEmAndamento]);
+    clearInterval(relogioDoFiscal);
+    await Promise.all([boss.stop({ graceful: true, timeout: 20000 }), voltaEmAndamento, vitrineEmAndamento, financeiroEmAndamento, pixEmAndamento, fiscalEmAndamento]);
     await db.destroy();
     process.exit(0);
   });
