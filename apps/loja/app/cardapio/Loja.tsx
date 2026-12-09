@@ -1,0 +1,602 @@
+"use client";
+
+/**
+ * Loja online, parte 1 (E26, decisão 0051; RC-08): o cardápio do delivery e o carrinho, no celular do cliente, sem
+ * instalar nada. O carrinho fica só neste aparelho (memória do navegador); o servidor recalcula tudo a cada mudança
+ * (preço, adicionais, taxa do bairro, frete grátis, mínimo, horário, pausa, limite e previsão) e a tela mostra o que o
+ * servidor devolveu. "Pagar" fica desligado: o pagamento online chega na E27, e nenhum pedido online vai para a
+ * cozinha antes disso.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { precoDaEscolha, type EscolhaNaTela, type SituacaoDoProduto } from "@erp/dominio/cardapio";
+import {
+  LINHAS_NO_CARRINHO,
+  NOME_DA_FORMA_DE_RECEBER,
+  QUANTIDADE_POR_LINHA,
+  type CardapioOnline,
+  type FormaDeReceber,
+  type ItemDoCardapioOnline,
+  type RevisaoDoPedidoOnline,
+} from "@erp/dominio/loja-online";
+import { textoDosCentavos } from "@erp/dominio/produtos";
+
+const GUARDADO = "emotion-loja-carrinho-v1";
+const ESPERA_REVISAO_MS = 400;
+
+type Linha = { id: string; produtoId: number; nome: string; quantidade: number; escolha?: EscolhaNaTela; detalhe: string[]; observacao?: string };
+type Endereco = { rua: string; numero: string; complemento: string; referencia: string; cep: string };
+type Carrinho = { chave: string; linhas: Linha[]; receber: FormaDeReceber; bairroId: number | null; endereco: Endereco };
+type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
+
+const ENDERECO_VAZIO: Endereco = { rua: "", numero: "", complemento: "", referencia: "", cep: "" };
+const sorteio = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+const novaChave = () => `c-${sorteio()}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
+const carrinhoNovo = (): Carrinho => ({ chave: novaChave(), linhas: [], receber: "entrega", bairroId: null, endereco: { ...ENDERECO_VAZIO } });
+const semAcento = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
+async function chamar<T>(url: string, corpo?: unknown): Promise<Resposta<T>> {
+  try {
+    const r = await fetch(url, corpo === undefined ? { cache: "no-store" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corpo) });
+    const j = (await r.json().catch(() => ({}))) as { mensagem?: string };
+    return { ok: r.ok, status: r.status, dados: r.ok ? (j as T) : undefined, mensagem: r.ok ? "" : (j.mensagem ?? "Algo deu errado. Tente de novo.") };
+  } catch {
+    return { ok: false, status: 0, mensagem: "Sem conexão. Confira a internet e tente de novo." };
+  }
+}
+
+/** O carrinho guardado neste aparelho (só o formato esperado; o resto é descartado). Sem memória: começa vazio. */
+function lerGuardado(): Carrinho {
+  try {
+    const bruto = JSON.parse(localStorage.getItem(GUARDADO) ?? "null") as Partial<Carrinho> | null;
+    if (!bruto || typeof bruto !== "object" || typeof bruto.chave !== "string" || !Array.isArray(bruto.linhas)) return carrinhoNovo();
+    const linhas = bruto.linhas
+      .filter((l): l is Linha => !!l && typeof l.id === "string" && Number.isSafeInteger(l.produtoId) && Number.isSafeInteger(l.quantidade) && typeof l.nome === "string")
+      .slice(0, LINHAS_NO_CARRINHO)
+      .map((l) => ({ ...l, quantidade: Math.min(Math.max(1, l.quantidade), QUANTIDADE_POR_LINHA), detalhe: Array.isArray(l.detalhe) ? l.detalhe.filter((d) => typeof d === "string") : [] }));
+    const e = (bruto.endereco ?? {}) as Partial<Endereco>;
+    const texto = (v: unknown) => (typeof v === "string" ? v.slice(0, 120) : "");
+    return {
+      chave: /^[A-Za-z0-9_-]{8,100}$/.test(bruto.chave) ? bruto.chave : novaChave(),
+      linhas,
+      receber: bruto.receber === "retirada" ? "retirada" : "entrega",
+      bairroId: Number.isSafeInteger(bruto.bairroId) ? (bruto.bairroId as number) : null,
+      endereco: { rua: texto(e.rua), numero: texto(e.numero), complemento: texto(e.complemento), referencia: texto(e.referencia), cep: texto(e.cep) },
+    };
+  } catch {
+    return carrinhoNovo();
+  }
+}
+function guardar(c: Carrinho) {
+  try {
+    localStorage.setItem(GUARDADO, JSON.stringify(c));
+  } catch {
+    /* navegador sem memória (aba anônima): o carrinho vale só nesta visita */
+  }
+}
+
+/** O endereço só vai ao servidor quando está no formato certo (o servidor confere de novo). */
+function enderecoParaEnviar(e: Endereco) {
+  const rua = e.rua.trim().replace(/\s+/g, " ");
+  const numero = e.numero.trim();
+  if (rua.length < 2 || !numero || !/^[0-9A-Za-z /-]{1,10}$/.test(numero)) return undefined;
+  const cep = e.cep.trim();
+  return {
+    rua: rua.slice(0, 120),
+    numero,
+    ...(e.complemento.trim() ? { complemento: e.complemento.trim().slice(0, 60) } : {}),
+    ...(e.referencia.trim() ? { referencia: e.referencia.trim().slice(0, 120) } : {}),
+    ...(/^\d{5}-?\d{3}$/.test(cep) ? { cep } : {}),
+  };
+}
+
+function textoDaSituacao(s: SituacaoDoProduto, voltaAs: string | null): string | null {
+  if (s === "esgotado" || s === "acabou") return "Acabou por hoje";
+  if (s === "fora_do_horario") return voltaAs ? `Volta às ${voltaAs}` : "Fora do horário";
+  if (s === "ultimas") return "Últimas unidades";
+  return null;
+}
+const podeVender = (s: SituacaoDoProduto) => s === "disponivel" || s === "ultimas";
+
+export function Loja() {
+  const [cardapio, setCardapio] = useState<CardapioOnline | null>(null);
+  const [erroGeral, setErroGeral] = useState("");
+  const [carrinho, setCarrinho] = useState<Carrinho | null>(null);
+  const [revisao, setRevisao] = useState<RevisaoDoPedidoOnline | null>(null);
+  const [erroRevisao, setErroRevisao] = useState("");
+  const [revisando, setRevisando] = useState(false);
+  const [categoria, setCategoria] = useState<number | "todas">("todas");
+  const [busca, setBusca] = useState("");
+  const [escolhendo, setEscolhendo] = useState<ItemDoCardapioOnline | null>(null);
+  const [vendo, setVendo] = useState<"cardapio" | "pedido">("cardapio");
+  const [aviso, setAviso] = useState("");
+  const [pagarTocado, setPagarTocado] = useState(false);
+  const ultimaRevisao = useRef(0);
+
+  const carregar = useCallback(async () => {
+    const r = await chamar<CardapioOnline>("/api/loja/cardapio");
+    if (r.ok && r.dados) {
+      setCardapio(r.dados);
+      setErroGeral("");
+    } else setErroGeral(r.mensagem);
+  }, []);
+  useEffect(() => {
+    void carregar();
+    setCarrinho(lerGuardado());
+    // O cardápio (situação dos produtos e da loja) se atualiza sozinho a cada minuto.
+    const relogio = setInterval(() => void carregar(), 60_000);
+    return () => clearInterval(relogio);
+  }, [carregar]);
+
+  const mudarCarrinho = useCallback((f: (c: Carrinho) => Carrinho) => {
+    setCarrinho((c) => {
+      if (!c) return c;
+      const novo = f(c);
+      guardar(novo);
+      return novo;
+    });
+  }, []);
+
+  // A cada mudança do carrinho, o servidor refaz a conta (com uma pequena espera para juntar os toques).
+  const corpoDaRevisao = useMemo(() => {
+    if (!carrinho || carrinho.linhas.length === 0) return null;
+    return {
+      chave: carrinho.chave,
+      receber: carrinho.receber,
+      itens: carrinho.linhas.map((l) => ({ produtoId: l.produtoId, quantidade: l.quantidade, ...(l.escolha ? { escolha: l.escolha } : {}), ...(l.observacao ? { observacao: l.observacao } : {}) })),
+      ...(carrinho.receber === "entrega" && carrinho.bairroId !== null ? { bairroId: carrinho.bairroId } : {}),
+      ...(carrinho.receber === "entrega" ? { endereco: enderecoParaEnviar(carrinho.endereco) } : {}),
+    };
+  }, [carrinho]);
+  const textoDaRevisao = corpoDaRevisao ? JSON.stringify(corpoDaRevisao) : "";
+  useEffect(() => {
+    if (!textoDaRevisao) {
+      setRevisao(null);
+      setErroRevisao("");
+      return;
+    }
+    const numero = ++ultimaRevisao.current;
+    setRevisando(true);
+    const t = setTimeout(async () => {
+      const r = await chamar<RevisaoDoPedidoOnline>("/api/loja/revisar", JSON.parse(textoDaRevisao));
+      if (numero !== ultimaRevisao.current) return;
+      setRevisando(false);
+      if (r.ok && r.dados) {
+        setRevisao(r.dados);
+        setErroRevisao("");
+      } else setErroRevisao(r.mensagem);
+    }, ESPERA_REVISAO_MS);
+    return () => clearTimeout(t);
+  }, [textoDaRevisao]);
+
+  useEffect(() => {
+    if (!aviso) return;
+    const t = setTimeout(() => setAviso(""), 4000);
+    return () => clearTimeout(t);
+  }, [aviso]);
+
+  function adicionar(p: ItemDoCardapioOnline, escolha?: EscolhaNaTela, observacao?: string) {
+    const detalhe = detalheDaEscolha(p, escolha);
+    mudarCarrinho((c) => {
+      // O mesmo produto com a mesma escolha e observação soma na linha que já existe.
+      const igual = c.linhas.find((l) => l.produtoId === p.id && JSON.stringify(l.escolha ?? null) === JSON.stringify(escolha ?? null) && (l.observacao ?? "") === (observacao ?? ""));
+      if (igual) return { ...c, linhas: c.linhas.map((l) => (l === igual ? { ...l, quantidade: Math.min(QUANTIDADE_POR_LINHA, l.quantidade + 1) } : l)) };
+      if (c.linhas.length >= LINHAS_NO_CARRINHO) return c;
+      return { ...c, linhas: [...c.linhas, { id: sorteio(), produtoId: p.id, nome: p.nome, quantidade: 1, ...(escolha ? { escolha } : {}), detalhe, ...(observacao ? { observacao } : {}) }] };
+    });
+    setAviso(carrinho && carrinho.linhas.length >= LINHAS_NO_CARRINHO ? `O carrinho já tem ${LINHAS_NO_CARRINHO} itens.` : `${p.nome} no carrinho.`);
+  }
+
+  const mudarQuantidade = (id: string, delta: number) =>
+    mudarCarrinho((c) => ({
+      ...c,
+      linhas: c.linhas.flatMap((l) => (l.id !== id ? [l] : l.quantidade + delta <= 0 ? [] : [{ ...l, quantidade: Math.min(QUANTIDADE_POR_LINHA, l.quantidade + delta) }])),
+    }));
+
+  if (!cardapio || !carrinho)
+    return erroGeral ? (
+      <section className="lo-cartao" role="alert">
+        <p>{erroGeral}</p>
+        <button type="button" className="lo-botao lo-botao--secundario" onClick={() => void carregar()}>
+          Tentar de novo
+        </button>
+      </section>
+    ) : (
+      <p className="lo-suave">Carregando o cardápio…</p>
+    );
+
+  const loja = cardapio.loja;
+  const categorias = cardapio.itens.map((p) => p.categoria).filter((c, i, l) => l.findIndex((x) => x.id === c.id) === i);
+  const termo = semAcento(busca.trim());
+  const vistos = cardapio.itens.filter((p) => (categoria === "todas" || p.categoria.id === categoria) && (!termo || semAcento(p.nome).includes(termo)));
+  const quantos = carrinho.linhas.reduce((t, l) => t + l.quantidade, 0);
+  const bairro = cardapio.bairros.find((b) => b.id === carrinho.bairroId) ?? null;
+  const formas = (["entrega", "retirada"] as const).filter((f) => (f === "entrega" ? loja.aceitaEntrega : loja.aceitaRetirada));
+  const naRevisao = (i: number) => (revisao && revisao.itens.length === carrinho.linhas.length ? revisao.itens[i] : undefined);
+
+  return (
+    <div className={`lo lo--${vendo}`}>
+      <section className={`lo-situacao ${loja.aberta && !loja.cheia ? "lo-situacao--aberta" : "lo-situacao--fechada"}`} aria-label="Situação da loja" data-testid="loja-situacao">
+        <p className="lo-situacao__titulo">{loja.aberta ? (loja.cheia ? "Cozinha cheia agora" : "Aberto para pedidos") : "Fechado para pedidos agora"}</p>
+        <p className="lo-situacao__texto">
+          {loja.aberta ? (loja.cheia ? "Tente de novo daqui a pouco." : loja.texto) : loja.texto}
+          {loja.pedidoMinimoCentavos > 0 && ` · Pedido mínimo ${textoDosCentavos(loja.pedidoMinimoCentavos)}`}
+          {loja.freteGratisAcimaCentavos !== null && loja.aceitaEntrega && ` · Frete grátis a partir de ${textoDosCentavos(loja.freteGratisAcimaCentavos)}`}
+        </p>
+        <p className="lo-situacao__texto" data-testid="aviso-pagamento">
+          {loja.avisoPagamento}
+        </p>
+      </section>
+
+      <div className="lo-colunas">
+        <section className="lo-cardapio" aria-labelledby="lo-cardapio-titulo">
+          <h2 id="lo-cardapio-titulo" className="lo-titulo">
+            Escolha os produtos
+          </h2>
+          <label className="lo-campo lo-campo--busca">
+            <span className="lo-oculto">Procurar no cardápio</span>
+            <input type="search" className="lo-entrada" placeholder="Procurar no cardápio" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          </label>
+          <div className="lo-chips" role="group" aria-label="Categorias">
+            <button type="button" className="lo-chip" aria-pressed={categoria === "todas"} onClick={() => setCategoria("todas")}>
+              Tudo
+            </button>
+            {categorias.map((c) => (
+              <button key={c.id} type="button" className="lo-chip" aria-pressed={categoria === c.id} onClick={() => setCategoria(c.id)}>
+                {c.nome}
+              </button>
+            ))}
+          </div>
+          {vistos.length === 0 ? (
+            <p className="lo-suave">Nada encontrado. Procure por outro nome ou veja todas as categorias.</p>
+          ) : (
+            <ul className="lo-produtos" aria-label="Produtos">
+              {vistos.map((p) => {
+                const situacao = textoDaSituacao(p.situacao, p.voltaAs);
+                const vende = podeVender(p.situacao);
+                return (
+                  <li key={p.id} className="lo-produto" data-testid={`produto-${p.id}`}>
+                    <div className="lo-produto__texto">
+                      <span className="lo-produto__nome">{p.nome}</span>
+                      <span className="lo-produto__preco">
+                        {p.escolhas?.tamanhos.length ? "a partir de " : ""}
+                        {textoDosCentavos(p.precoCentavos)}
+                      </span>
+                      {situacao && <span className={vende ? "lo-selo" : "lo-selo lo-selo--fora"}>{situacao}</span>}
+                    </div>
+                    <button
+                      type="button"
+                      className="lo-botao"
+                      aria-label={`Adicionar ${p.nome}`}
+                      disabled={!vende}
+                      onClick={() => (p.escolhas ? setEscolhendo(p) : adicionar(p))}
+                    >
+                      Adicionar
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section className="lo-pedido" aria-labelledby="lo-pedido-titulo" id="seu-pedido">
+          <div className="lo-pedido__topo">
+            <h2 id="lo-pedido-titulo" className="lo-titulo">
+              Seu pedido
+            </h2>
+            <button type="button" className="lo-botao lo-botao--secundario lo-so-celular" onClick={() => setVendo("cardapio")}>
+              Voltar ao cardápio
+            </button>
+          </div>
+          {carrinho.linhas.length === 0 ? (
+            <p className="lo-suave" data-testid="carrinho-vazio">
+              O carrinho está vazio. Toque em Adicionar nos produtos.
+            </p>
+          ) : (
+            <>
+              <ul className="lo-linhas" aria-label="Itens do pedido">
+                {carrinho.linhas.map((l, i) => {
+                  const r = naRevisao(i);
+                  return (
+                    <li key={l.id} className="lo-linha" data-testid="linha-do-carrinho">
+                      <div className="lo-linha__texto">
+                        <span className="lo-linha__nome">{l.nome}</span>
+                        {l.detalhe.length > 0 && <span className="lo-suave">{l.detalhe.join(" · ")}</span>}
+                        {l.observacao && <span className="lo-suave">Obs.: {l.observacao}</span>}
+                        {r?.problema && (
+                          <span className="lo-erro" role="status">
+                            {r.problema}
+                          </span>
+                        )}
+                      </div>
+                      <div className="lo-linha__qtd" role="group" aria-label={`Quantidade de ${l.nome}`}>
+                        <button type="button" className="lo-qtd" aria-label={l.quantidade === 1 ? `Tirar ${l.nome}` : `Diminuir ${l.nome}`} onClick={() => mudarQuantidade(l.id, -1)}>
+                          −
+                        </button>
+                        <span aria-live="polite">{l.quantidade}</span>
+                        <button type="button" className="lo-qtd" aria-label={`Aumentar ${l.nome}`} disabled={l.quantidade >= QUANTIDADE_POR_LINHA} onClick={() => mudarQuantidade(l.id, 1)}>
+                          +
+                        </button>
+                      </div>
+                      <span className="lo-linha__preco">{r && r.unitarioCentavos !== null ? textoDosCentavos(r.totalCentavos) : "—"}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {formas.length > 0 && (
+                <fieldset className="lo-grupo">
+                  <legend>Como você quer receber</legend>
+                  {formas.map((f) => (
+                    <label key={f} className="lo-opcao">
+                      <input type="radio" name="receber" checked={carrinho.receber === f} onChange={() => mudarCarrinho((c) => ({ ...c, receber: f }))} />
+                      {NOME_DA_FORMA_DE_RECEBER[f]}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+
+              {carrinho.receber === "entrega" && loja.aceitaEntrega && (
+                <fieldset className="lo-grupo" data-testid="endereco">
+                  <legend>Endereço de entrega</legend>
+                  <label className="lo-campo">
+                    Bairro
+                    <select
+                      className="lo-entrada"
+                      value={carrinho.bairroId ?? ""}
+                      onChange={(e) => mudarCarrinho((c) => ({ ...c, bairroId: e.target.value ? Number(e.target.value) : null }))}
+                    >
+                      <option value="">Escolha o bairro</option>
+                      {cardapio.bairros.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.nome} ({b.taxaCentavos ? textoDosCentavos(b.taxaCentavos) : "entrega grátis"})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="lo-suave">Seu bairro não está na lista? Ainda não entregamos aí: escolha retirar na loja.</p>
+                  {(
+                    [
+                      ["rua", "Rua", "street-address", 120],
+                      ["numero", "Número (ou S/N)", "off", 10],
+                      ["complemento", "Complemento (opcional)", "off", 60],
+                      ["referencia", "Ponto de referência (opcional)", "off", 120],
+                      ["cep", "CEP (opcional)", "postal-code", 9],
+                    ] as const
+                  ).map(([k, rotulo, auto, max]) => (
+                    <label key={k} className="lo-campo">
+                      {rotulo}
+                      <input
+                        className="lo-entrada"
+                        value={carrinho.endereco[k]}
+                        maxLength={max}
+                        autoComplete={auto}
+                        inputMode={k === "cep" ? "numeric" : undefined}
+                        onChange={(e) => mudarCarrinho((c) => ({ ...c, endereco: { ...c.endereco, [k]: e.target.value } }))}
+                      />
+                    </label>
+                  ))}
+                  {bairro && <p className="lo-suave">Taxa de entrega em {bairro.nome}: {bairro.taxaCentavos ? textoDosCentavos(bairro.taxaCentavos) : "grátis"}.</p>}
+                </fieldset>
+              )}
+
+              <section className="lo-resumo" aria-labelledby="lo-resumo-titulo" data-testid="resumo">
+                <h3 id="lo-resumo-titulo" className="lo-subtitulo">
+                  Revisar o pedido
+                </h3>
+                {erroRevisao && (
+                  <p className="lo-erro" role="alert">
+                    {erroRevisao}
+                  </p>
+                )}
+                {!revisao ? (
+                  <p className="lo-suave">Calculando…</p>
+                ) : (
+                  <>
+                    <dl className="lo-contas" aria-busy={revisando}>
+                      <dt>Produtos</dt>
+                      <dd data-testid="resumo-produtos">{textoDosCentavos(revisao.subtotalCentavos)}</dd>
+                      {revisao.receber === "entrega" && (
+                        <>
+                          <dt>Taxa de entrega</dt>
+                          <dd data-testid="resumo-taxa">{revisao.freteGratis ? "Grátis" : revisao.bairro ? textoDosCentavos(revisao.taxaEntregaCentavos) : "Escolha o bairro"}</dd>
+                        </>
+                      )}
+                      <dt className="lo-contas__total">Total</dt>
+                      <dd className="lo-contas__total" data-testid="resumo-total">
+                        {textoDosCentavos(revisao.totalCentavos)}
+                      </dd>
+                    </dl>
+                    {revisao.estimativa && (
+                      <p className="lo-previsao" data-testid="resumo-previsao">
+                        {revisao.receber === "entrega" ? "Chega em" : "Pronto para retirar em"} {revisao.estimativa.texto}, previsto para {hora(revisao.estimativa.previstoPara)}.
+                      </p>
+                    )}
+                    {revisao.impedimentos.length > 0 && (
+                      <ul className="lo-impedimentos" aria-label="O que falta para fechar o pedido" data-testid="impedimentos">
+                        {revisao.impedimentos.map((x) => (
+                          <li key={x}>{x}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {revisao.pronto && <p className="lo-ok">Tudo certo com o pedido.</p>}
+                  </>
+                )}
+                <button type="button" className="lo-botao lo-botao--largo" aria-disabled="true" aria-describedby="lo-aviso-pagar" onClick={() => setPagarTocado(true)} data-testid="botao-pagar">
+                  Pagar
+                </button>
+                <p id="lo-aviso-pagar" className="lo-aviso" role={pagarTocado ? "status" : undefined}>
+                  {loja.avisoPagamento}
+                </p>
+              </section>
+            </>
+          )}
+          <button
+            type="button"
+            className="lo-link"
+            onClick={() => {
+              const novo = carrinhoNovo();
+              guardar(novo);
+              setCarrinho(novo);
+              try {
+                localStorage.removeItem(GUARDADO);
+              } catch {
+                /* sem memória: nada guardado */
+              }
+              setAviso("Carrinho e endereço apagados deste aparelho.");
+            }}
+          >
+            Apagar o carrinho e o endereço deste aparelho
+          </button>
+        </section>
+      </div>
+
+      {quantos > 0 && vendo === "cardapio" && (
+        <button type="button" className="lo-barra lo-so-celular" onClick={() => setVendo("pedido")} data-testid="barra-do-carrinho">
+          Ver o pedido ({quantos}) · {revisao ? textoDosCentavos(revisao.totalCentavos) : "…"}
+        </button>
+      )}
+      <p className="lo-toast" role="status" aria-live="polite">
+        {aviso}
+      </p>
+
+      {escolhendo && (
+        <Escolher
+          produto={escolhendo}
+          aoFechar={() => setEscolhendo(null)}
+          aoConfirmar={(escolha, observacao) => {
+            adicionar(escolhendo, escolha, observacao || undefined);
+            setEscolhendo(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Texto curto da escolha (tamanho, partes do combo, adicionais), só para a tela; o servidor devolve o dele. */
+function detalheDaEscolha(p: ItemDoCardapioOnline, e?: EscolhaNaTela): string[] {
+  const x = p.escolhas;
+  if (!x || !e) return [];
+  const saida: string[] = [];
+  const t = x.tamanhos.find((t) => t.id === e.tamanhoId);
+  if (t) saida.push(t.nome);
+  for (const c of e.combo ?? []) {
+    const parte = x.combo?.find((pt) => pt.id === c.parteId);
+    const o = parte?.opcoes.find((o) => o.id === c.opcaoId);
+    if (parte && o) saida.push(`${parte.nome}: ${o.nome}`);
+  }
+  for (const a of e.adicionais ?? []) {
+    const item = x.grupos.flatMap((g) => g.itens).find((i) => i.id === a.id);
+    if (item) saida.push(`+ ${a.quantidade > 1 ? `${a.quantidade}x ` : ""}${item.nome}`);
+  }
+  return saida;
+}
+
+/** Escolher tamanho, combo e adicionais (o obrigatório trava o botão). O preço aqui é estimativa: vale o do servidor. */
+function Escolher({ produto, aoFechar, aoConfirmar }: { produto: ItemDoCardapioOnline; aoFechar: () => void; aoConfirmar: (e: EscolhaNaTela, obs: string) => void }) {
+  const x = produto.escolhas!;
+  const [tamanhoId, setTamanhoId] = useState<number | null>(null);
+  const [combo, setCombo] = useState<Record<number, number>>({});
+  const [adicionais, setAdicionais] = useState<Record<number, number>>({});
+  const [obs, setObs] = useState("");
+  const titulo = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    titulo.current?.focus();
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && aoFechar();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [aoFechar]);
+  const escolha: EscolhaNaTela = {
+    ...(x.tamanhos.length ? { tamanhoId } : {}),
+    ...(x.combo?.length ? { combo: Object.entries(combo).map(([parteId, opcaoId]) => ({ parteId: Number(parteId), opcaoId })) } : {}),
+    ...(Object.keys(adicionais).length ? { adicionais: Object.entries(adicionais).map(([id, quantidade]) => ({ id: Number(id), quantidade })) } : {}),
+  };
+  const { unitarioCentavos, falta } = precoDaEscolha({ precoCentavos: produto.precoCentavos, escolhas: x }, escolha);
+  return (
+    <div className="lo-janela" role="dialog" aria-modal="true" aria-labelledby="lo-escolher-titulo">
+      <form
+        className="lo-cartao"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!falta) aoConfirmar(escolha, obs.trim());
+        }}
+      >
+        <h2 id="lo-escolher-titulo" ref={titulo} tabIndex={-1}>
+          {produto.nome}
+        </h2>
+        {x.tamanhos.length > 0 && (
+          <fieldset className="lo-grupo">
+            <legend>Tamanho</legend>
+            {x.tamanhos.map((t) => (
+              <label key={t.id} className="lo-opcao">
+                <input type="radio" name="tamanho" checked={tamanhoId === t.id} disabled={t.esgotado} onChange={() => setTamanhoId(t.id)} />
+                {t.nome}
+                {t.acrescimoCentavos ? ` (+ ${textoDosCentavos(t.acrescimoCentavos)})` : ""}
+                {t.esgotado ? ", acabou" : ""}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {x.combo?.map((parte) => (
+          <fieldset key={parte.id} className="lo-grupo">
+            <legend>{parte.nome}</legend>
+            {parte.opcoes.map((o) => (
+              <label key={o.id} className="lo-opcao">
+                <input type="radio" name={`parte-${parte.id}`} checked={combo[parte.id] === o.id} disabled={!o.vendavel} onChange={() => setCombo((c) => ({ ...c, [parte.id]: o.id }))} />
+                {o.nome}
+                {o.acrescimoCentavos ? ` (+ ${textoDosCentavos(o.acrescimoCentavos)})` : ""}
+                {o.vendavel ? "" : ", indisponível"}
+              </label>
+            ))}
+          </fieldset>
+        ))}
+        {x.grupos.map((g) => {
+          const marcados = g.itens.filter((a) => adicionais[a.id]).length;
+          return (
+            <fieldset key={g.id} className="lo-grupo">
+              <legend>
+                {g.nome}
+                {g.minimo > 0 ? " (obrigatório)" : ""} · até {g.maximo}
+              </legend>
+              {g.itens.map((a) => (
+                <label key={a.id} className="lo-opcao">
+                  <input
+                    type="checkbox"
+                    checked={!!adicionais[a.id]}
+                    disabled={a.esgotado || (!adicionais[a.id] && marcados >= g.maximo)}
+                    onChange={(e) =>
+                      setAdicionais((s) => {
+                        const n = { ...s };
+                        if (e.target.checked) n[a.id] = 1;
+                        else delete n[a.id];
+                        return n;
+                      })
+                    }
+                  />
+                  {a.nome}
+                  {a.precoCentavos ? ` (+ ${textoDosCentavos(a.precoCentavos)})` : ""}
+                  {a.esgotado ? ", acabou" : ""}
+                </label>
+              ))}
+            </fieldset>
+          );
+        })}
+        <label className="lo-campo">
+          Observação para a cozinha (opcional)
+          <input className="lo-entrada" value={obs} maxLength={140} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: sem cebola" />
+        </label>
+        {falta && <p className="lo-suave">{falta}</p>}
+        <div className="lo-acoes">
+          <button type="button" className="lo-botao lo-botao--secundario" onClick={aoFechar}>
+            Voltar
+          </button>
+          <button type="submit" className="lo-botao" disabled={!!falta}>
+            Adicionar {textoDosCentavos(unitarioCentavos)}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

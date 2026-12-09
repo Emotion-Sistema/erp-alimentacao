@@ -9,7 +9,8 @@ import type { Banco } from "@erp/banco";
 import { gruposDeAdicionaisPorId } from "./adicionais";
 import { vendavel, type EscolhasDoCardapio, type ItemDoCardapio } from "./cardapio-comum";
 import { calcularDisponibilidade, type DisponibilidadeDoProduto } from "./disponibilidade";
-import type { GrupoDeAdicionais, Produto } from "./produtos-comum";
+import { type Canal } from "./horarios-comum";
+import { acrescimoNoCanal, precoDoAdicionalNoCanal, precoNoCanal, type GrupoDeAdicionais, type Produto } from "./produtos-comum";
 import { produtosPorIds } from "./produtos";
 import { fotosAtivas } from "./fotos";
 import { exigir, type Ator } from "./sessao";
@@ -20,10 +21,11 @@ export async function cardapioParaLancar(db: Banco, ator: Ator | null): Promise<
 }
 
 /**
- * O cardápio da loja de uma unidade (sem conferir quem pede: quem chama confere antes). Usado pelo
- * atendente e pela página da mesa (RC-20), que mostra o mesmo cadastro com o preço da loja.
+ * O cardápio de uma unidade num canal (sem conferir quem pede: quem chama confere antes). Usado pelo
+ * atendente e pela página da mesa (RC-20), com o preço da loja, e pela loja online (E26, decisão 0051), com o
+ * preço e a disponibilidade do delivery (que desconta a margem de segurança dos itens críticos).
  */
-export async function cardapioDaUnidade(db: Banco, unidadeId: number | null): Promise<ItemDoCardapio[]> {
+export async function cardapioDaUnidade(db: Banco, unidadeId: number | null, canal: Canal = "loja"): Promise<ItemDoCardapio[]> {
   const quem = { unidadeId };
   const linhas = await db
     .selectFrom("produto as p")
@@ -47,7 +49,7 @@ export async function cardapioDaUnidade(db: Banco, unidadeId: number | null): Pr
     .execute();
   const fotos = await fotosAtivas(db, linhas.map((l) => l.id));
   // Sem unidade escolhida não há estoque nem horário para olhar: o lançamento é que recusa.
-  const disp = quem.unidadeId ? await calcularDisponibilidade(db, { unidadeId: quem.unidadeId, canal: "loja", produtoIds: linhas.map((l) => l.id) }) : new Map();
+  const disp = quem.unidadeId ? await calcularDisponibilidade(db, { unidadeId: quem.unidadeId, canal, produtoIds: linhas.map((l) => l.id) }) : new Map();
   const fuso = quem.unidadeId
     ? ((await db.selectFrom("unidade").select("fuso_horario").where("id", "=", quem.unidadeId).executeTakeFirst())?.fuso_horario ?? "America/Sao_Paulo")
     : "America/Sao_Paulo";
@@ -59,34 +61,35 @@ export async function cardapioDaUnidade(db: Banco, unidadeId: number | null): Pr
   for (const [k, v] of produtos) opcoes.set(k, v);
   const grupos = new Map((await gruposDeAdicionaisPorId(db, [...produtos.values()].flatMap((p) => p.gruposAdicionais))).map((g) => [g.id, g]));
   const dispDasOpcoes: Map<number, DisponibilidadeDoProduto> = quem.unidadeId
-    ? await calcularDisponibilidade(db, { unidadeId: quem.unidadeId, canal: "loja", produtoIds: idsDasOpcoes.filter((i) => !disp.has(i)) })
+    ? await calcularDisponibilidade(db, { unidadeId: quem.unidadeId, canal, produtoIds: idsDasOpcoes.filter((i) => !disp.has(i)) })
     : new Map();
   for (const [k, v] of disp) dispDasOpcoes.set(k, v);
   return linhas.map((l) => ({
     id: l.id,
     nome: l.nome,
     categoria: { id: l.categoriaId, nome: l.categoriaNome, ordem: l.categoriaOrdem },
-    precoCentavos: l.precoCentavos,
+    precoCentavos: produtos.get(l.id) ? precoNoCanal(produtos.get(l.id)!, canal) : l.precoCentavos,
     fotoId: fotos.get(l.id) ?? null,
     tempoPreparoMin: l.tempoPreparoMin,
     situacao: disp.get(l.id)?.situacao ?? "disponivel",
     voltaAs: disp.get(l.id)?.horario?.abreAs ? hora.format(new Date(disp.get(l.id)!.horario!.abreAs!)) : null,
-    escolhas: escolhasDo(produtos.get(l.id), grupos, opcoes, dispDasOpcoes),
+    escolhas: escolhasDo(produtos.get(l.id), grupos, opcoes, dispDasOpcoes, canal),
   }));
 }
 
-/** O que escolher num produto (nulo = simples). Só o que está ativo; preços da loja. */
+/** O que escolher num produto (nulo = simples). Só o que está ativo; preços do canal. */
 function escolhasDo(
   p: Produto | undefined,
   grupos: Map<number, GrupoDeAdicionais>,
   opcoes: Map<number, Produto>,
   disp: Map<number, DisponibilidadeDoProduto>,
+  canal: Canal,
 ): EscolhasDoCardapio | null {
   if (!p) return null;
   const d = disp.get(p.id);
   const oferecidos = p.gruposAdicionais.map((id) => grupos.get(id)).filter((g): g is GrupoDeAdicionais => !!g && g.ativo);
   const x: EscolhasDoCardapio = {
-    tamanhos: p.tamanhos.map((t) => ({ id: t.id, nome: t.nome, acrescimoCentavos: t.acrescimoCentavos, esgotado: !!d?.tamanhosEsgotados.includes(t.id) })),
+    tamanhos: p.tamanhos.map((t) => ({ id: t.id, nome: t.nome, acrescimoCentavos: acrescimoNoCanal(t, canal), esgotado: !!d?.tamanhosEsgotados.includes(t.id) })),
     grupos: oferecidos.map((g) => ({
       id: g.id,
       nome: g.nome,
@@ -94,7 +97,7 @@ function escolhasDo(
       maximo: g.maximo,
       itens: g.itens
         .filter((a) => a.ativo)
-        .map((a) => ({ id: a.id, nome: a.nome, precoCentavos: a.precoCentavos, maximoPorItem: a.maximoPorItem, esgotado: !!d?.adicionaisEsgotados.includes(a.id) })),
+        .map((a) => ({ id: a.id, nome: a.nome, precoCentavos: precoDoAdicionalNoCanal(a, canal), maximoPorItem: a.maximoPorItem, esgotado: !!d?.adicionaisEsgotados.includes(a.id) })),
     })),
     combo: p.combo
       ? p.combo.partes.map((parte) => ({
@@ -109,7 +112,7 @@ function escolhasDo(
             return {
               id: o.id,
               nome: op ? (t ? `${op.nome} (${t.nome})` : op.nome) : "Opção indisponível",
-              acrescimoCentavos: o.acrescimoCentavos,
+              acrescimoCentavos: acrescimoNoCanal(o, canal),
               vendavel: existe && vendavel(situacao) && !tamanhoEsgotado,
             };
           }),

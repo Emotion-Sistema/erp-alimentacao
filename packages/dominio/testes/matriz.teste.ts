@@ -13,6 +13,8 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   "producao.ver", "estoque.cozinha", "estoque.salao", "sorveteria.lancar", "compras.gerenciar", "compras.materiais", "custos.ver",
   "estoque.desfazer", "caixa.autorizar", "caixa.configurar", "motoboys.organizar",
   "caixa.fechamentos_ver", "caixa.conferir", "site.precos", "empresas.ver", "empresas.gerenciar",
+  // Loja online (E26, decisão 0051, hipótese): área, taxa e limites, da gerência para cima.
+  "delivery.configurar",
   // Notas fiscais (decisão 0048, hipótese): a gerência vê, reenvia e pede o cancelamento.
   "fiscal.ver", "fiscal.operar",
 ];

@@ -14,11 +14,11 @@ const barra = (p: Page) => p.getByTestId("barra-nao-salvas");
 const secoes = (p: Page) => p.getByRole("navigation", { name: "Seções das configurações" }).getByRole("button");
 const visivel = (p: Page, testid: string) => p.locator(`[data-testid="${testid}"]:visible`);
 
-test("gerente: as 4 seções, o desconto só para ler e a barra aparece e some", async ({ page }) => {
+test("gerente: as 5 seções (com a Loja online, decisão 0051), o desconto só para ler e a barra aparece e some", async ({ page }) => {
   await entrar(page, "gerente");
   await page.goto("/configuracoes");
   await expect(page.getByTestId("cargo-ativo")).toBeVisible();
-  await expect(secoes(page)).toHaveText(["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site"]);
+  await expect(secoes(page)).toHaveText(["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Loja online"]);
   await expect(page.getByTestId("secao-caixa")).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Caixa", level: 2 })).toBeVisible();
 
@@ -425,10 +425,10 @@ test("financeiro: Configurações pelo aplicativo Cadastros, só horários e tip
 });
 
 for (const cargo of ["administrador", "gerente_geral"] as const) {
-  test(`${cargo}: as 5 seções (com a Nota fiscal, decisão 0048) e o desconto de funcionário para mudar`, async ({ page }) => {
+  test(`${cargo}: as 6 seções (com a Loja online, decisão 0051, e a Nota fiscal, decisão 0048) e o desconto de funcionário para mudar`, async ({ page }) => {
     await entrar(page, cargo.replace("_", "."), true);
     await page.goto("/configuracoes");
-    await expect(secoes(page)).toHaveText(["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Nota fiscal"]);
+    await expect(secoes(page)).toHaveText(["Caixa", "Loja e horários", "Cozinha e previsão", "Cardápio e site", "Loja online", "Nota fiscal"]);
     await expect(page.getByTestId("porcento-funcionario")).toBeVisible();
     await expect(page.getByTestId("desconto-so-leitura")).toHaveCount(0);
     await page.getByTestId("secao-loja").click();

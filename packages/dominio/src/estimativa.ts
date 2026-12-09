@@ -258,6 +258,15 @@ async function unidadesDaRodadaAberta(db: Banco, pedidoId: number, canal: "loja"
       if (!(e instanceof ErroDeRegra)) throw e;
     }
   }
+  return unidadesDasPartes(db, unidadeId, partes);
+}
+
+/**
+ * As unidades de trabalho de uma lista de produtos (já com as partes do combo abertas): cada unidade no tipo de
+ * produção do produto, com o tempo seguro. Produto sem tipo não passa pela produção (bebida da geladeira). Usada pela
+ * rodada aberta e pela loja online (E26), que estima o carrinho antes de existir pedido.
+ */
+export async function unidadesDasPartes(db: Banco, unidadeId: number, partes: { produtoId: number; quantidade: number }[]): Promise<UnidadeDoPedido[]> {
   if (!partes.length) return [];
   const tipos = new Map(
     (await sql<{ id: number; tipo: number | null }>`SELECT id, tipo_producao_id AS tipo FROM produto WHERE id = ANY(${partes.map((p) => p.produtoId)}::int[])`.execute(db)).rows.map((x) => [x.id, x.tipo]),

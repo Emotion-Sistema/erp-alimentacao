@@ -125,6 +125,10 @@ describe("telas pelos nomes de antes (conferência final da 0042): Configuraçõ
     expect(await caminhos(gerente, "tolerancia")).toContain("/configuracoes?secao=caixa&tela=caixa");
     expect(await caminhos(gerente, "tipos de produção")).toContain("/configuracoes?secao=cozinha&tela=tipos-producao");
     expect(await caminhos(gerente, "feriado")).toContain("/configuracoes?secao=loja&tela=horarios");
+    // Loja online (E26, decisão 0051): pela taxa e pelo bairro; o supervisor (sem delivery.configurar) não acha.
+    expect(await caminhos(gerente, "taxa de entrega")).toContain("/configuracoes?secao=loja-online&tela=loja-online");
+    expect(await caminhos(gerente, "bairros")).toContain("/configuracoes?secao=loja-online&tela=loja-online");
+    expect(await caminhos(supervisor, "loja online")).not.toContain("/configuracoes?secao=loja-online&tela=loja-online");
   });
 
   it("Cargos e permissões levam à aba Cargos de Funcionários (quem tem usuarios.ver); o caixa não acha", async () => {

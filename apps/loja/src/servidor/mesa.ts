@@ -10,13 +10,13 @@ import {
   chaveDoLimite,
   encerrarPelaMesa,
   entrarNaMesa,
-  ErroDeRegra,
   lancarPelaMesa,
   limitarRequisicoes,
   mudarPelaMesa,
   tirarPelaMesa,
   verMesaPublica,
 } from "@erp/dominio";
+import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro } from "./http";
 
 const PREFIXO = process.env.NODE_ENV === "production" ? "__Host-" : "";
 export const COOKIE_MESA = `${PREFIXO}erp_mesa`;
@@ -24,34 +24,10 @@ export const COOKIE_MESA = `${PREFIXO}erp_mesa`;
 const DURACAO_S = 12 * 60 * 60;
 const CORPO_MAXIMO = 8 * 1024;
 
-const STATUS: Record<ErroDeRegra["codigo"], number> = {
-  nao_autenticado: 401,
-  sem_permissao: 403,
-  dados_invalidos: 400,
-  conflito: 409,
-  nao_encontrado: 404,
-  bloqueado: 429,
-  segundo_fator: 401,
-  confirmar_codigo: 401,
-};
-
 /** Permite trocar o banco nos testes. */
 let obterBanco: () => Banco = banco;
 export function usarBanco(fn: () => Banco) {
   obterBanco = fn;
-}
-
-function json(dados: unknown, status = 200, cabecalhos: HeadersInit = {}): Response {
-  return new Response(JSON.stringify(dados), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", ...cabecalhos },
-  });
-}
-
-function respostaDeErro(e: unknown): Response {
-  if (e instanceof ErroDeRegra) return json({ erro: e.codigo, mensagem: e.message }, STATUS[e.codigo]);
-  console.error(JSON.stringify({ nivel: "erro", mensagem: (e as Error)?.message, pilha: (e as Error)?.stack }));
-  return json({ erro: "interno", mensagem: "Algo deu errado. Tente de novo ou chame o atendente." }, 500);
 }
 
 function lerCookie(req: Request): string | null {
@@ -62,47 +38,8 @@ function lerCookie(req: Request): string | null {
   return null;
 }
 
-function ip(req: Request): string | null {
-  // Só atrás do nosso proxy (que sobrescreve o cabeçalho) o IP do cliente é confiável.
-  if (process.env.CONFIAR_PROXY !== "1") return null;
-  return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
-}
-
-function conferirOrigem(req: Request) {
-  const origem = req.headers.get("origin");
-  if (!origem) return;
-  const host = URL.canParse(origem) ? new URL(origem).host : null;
-  const pedido = req.headers.get("host") || new URL(req.url).host;
-  if (!host || host.toLowerCase() !== pedido.toLowerCase()) throw new ErroDeRegra("sem_permissao", "Requisição de outra origem recusada.");
-}
-
-async function corpo(req: Request): Promise<unknown> {
-  // Recusa antes de ler (cabeçalho) e corta ao ler (quem mente no cabeçalho ou manda em pedaços).
-  const GRANDE = "Pedido grande demais.";
-  if (Number(req.headers.get("content-length") ?? 0) > CORPO_MAXIMO) throw new ErroDeRegra("dados_invalidos", GRANDE);
-  const partes: Uint8Array[] = [];
-  let bytes = 0;
-  if (req.body) {
-    const leitor = req.body.getReader();
-    for (;;) {
-      const { done, value } = await leitor.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > CORPO_MAXIMO) {
-        await leitor.cancel().catch(() => undefined);
-        throw new ErroDeRegra("dados_invalidos", GRANDE);
-      }
-      partes.push(value);
-    }
-  }
-  const texto = Buffer.concat(partes).toString("utf8");
-  if (!texto) return {};
-  try {
-    return JSON.parse(texto);
-  } catch {
-    throw new ErroDeRegra("dados_invalidos", "Corpo da requisição inválido.");
-  }
-}
+const corpo = (req: Request) => corpoJson(req, CORPO_MAXIMO);
+const ip = ipDe;
 
 type Acao = (db: Banco, codigo: string, segredo: string | null, req: Request) => Promise<Response>;
 
