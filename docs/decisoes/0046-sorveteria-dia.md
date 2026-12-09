@@ -1,7 +1,7 @@
 # 0046: o dia da sorveteria 60 Sabores no financeiro e no painel (E21 parte 3)
 
 - Data: 09/12/2026
-- Status: proposta (construída na branch `feat/e21-sorveteria-dia`; as hipóteses H1 a H9 esperam o "ok" do responsável)
+- Status: aceita ("ok" do responsável às hipóteses em 09/12/2026; juntada na main)
 - Assunto da sessão: E21 parte 3, lançamento do dia da sorveteria (RC-11 caminho 5; RC-15, sorveteria como linha própria)
 
 ## Contexto
