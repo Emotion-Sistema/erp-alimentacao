@@ -197,3 +197,5 @@
   .cx-pix__corpo { grid-template-columns: minmax(0, 1fr); }
   .cx-pix__qr { justify-self: center; }
 }
+/* A nota fiscal na conta paga (E20 parte 1, decisão 0048): a situação com a palavra. */
+.casca .cx-nota { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); margin: var(--espaco-2) 0 0; font-size: 0.9375rem; overflow-wrap: anywhere; }

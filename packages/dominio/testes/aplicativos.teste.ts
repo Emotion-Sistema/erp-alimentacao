@@ -52,7 +52,11 @@ describe("aplicativos por cargo", () => {
     expect(itens("estoque", "gerente")).toContain("/estoque/custos");
     expect(itens("estoque", "cozinheira")).toEqual(["/estoque"]);
     expect(itens("estoque", "supervisor")).toEqual(["/estoque/salao", "/estoque/sorvete", "/estoque/sorvete/dia"]);
-    expect(itens("financeiro", "contador")).toEqual(["/financeiro/contabil"]);
+    // Notas fiscais só para ver (decisão 0048, hipótese): o contador e o financeiro, no aplicativo Financeiro; o gerente
+    // (fiscal.ver sem financeiro) não ganha o aplicativo Financeiro por isso.
+    expect(itens("financeiro", "contador")).toEqual(["/financeiro/contabil", "/notas-fiscais"]);
+    expect(itens("financeiro", "financeiro")).toContain("/notas-fiscais");
+    expect(itens("financeiro", "gerente")).toEqual([]);
     expect(itens("gestao", "dono")).toContain("/comunicados");
     expect(itens("gestao", "gerente_geral")).toContain("/comunicados");
     expect(itens("gestao", "supervisor")).not.toContain("/comunicados");

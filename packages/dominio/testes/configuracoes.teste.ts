@@ -21,7 +21,7 @@ const telasDo = (cargo: string) => secoesDoCargo(cargo).flatMap((s) => s.telas.m
 
 describe("configurações num lugar só (decisão 0042, parte 8)", () => {
   it("cada tela antiga pede a mesma ação de antes (escrito à mão, do exige de cada page.tsx antiga)", () => {
-    expect(Object.fromEntries(TELAS_DE_CONFIGURACAO.map((t) => [t.caminhoAntigo, t.acao]))).toEqual({
+    expect(Object.fromEntries(TELAS_DE_CONFIGURACAO.filter((t) => t.caminhoAntigo !== null).map((t) => [t.caminhoAntigo, t.acao]))).toEqual({
       "/ajustes-do-caixa": "caixa.configurar",
       "/cadastros/horarios": "cadastros.ver",
       "/turnos": "horarios.gerenciar",
@@ -29,7 +29,9 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
       "/estacoes": "estacoes.ver",
       "/site/precos": "site.precos",
     });
-    expect([...ACOES_DAS_CONFIGURACOES].sort()).toEqual(["cadastros.ver", "caixa.configurar", "estacoes.ver", "horarios.gerenciar", "site.precos"]);
+    // A configuração fiscal (E20, decisão 0048) nasceu nas Configurações, sem endereço antigo.
+    expect(TELAS_DE_CONFIGURACAO.filter((t) => t.caminhoAntigo === null).map((t) => [t.codigo, t.acao])).toEqual([["fiscal", "fiscal.configurar"]]);
+    expect([...ACOES_DAS_CONFIGURACOES].sort()).toEqual(["cadastros.ver", "caixa.configurar", "estacoes.ver", "fiscal.configurar", "horarios.gerenciar", "site.precos"]);
   });
 
   it("cada cargo vê só as telas que já abria; seção sem tela some", () => {
@@ -40,7 +42,7 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     }
     // Escrito à mão (matriz de permissoes.ts, decisões 0011 e 0041).
     expect(secoesDoCargo("gerente").map((s) => s.codigo)).toEqual(["caixa", "loja", "cozinha", "cardapio"]);
-    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site"]);
+    expect(telasDo("dono")).toEqual(["caixa", "horarios", "turnos", "tipos-producao", "estacoes", "precos-site", "fiscal"]);
     expect(telasDo("supervisor")).toEqual(["horarios", "tipos-producao", "estacoes"]);
     expect(telasDo("cozinheira")).toEqual(["horarios", "tipos-producao"]);
     expect(telasDo("financeiro")).toEqual(["horarios", "tipos-producao"]);
@@ -54,6 +56,7 @@ describe("configurações num lugar só (decisão 0042, parte 8)", () => {
     expect(enderecoDaTela("tipos-producao")).toBe("/configuracoes?secao=cozinha&tela=tipos-producao");
     expect(enderecoDaTela("estacoes")).toBe("/configuracoes?secao=cozinha&tela=estacoes");
     expect(enderecoDaTela("precos-site")).toBe("/configuracoes?secao=cardapio&tela=precos-site");
+    expect(enderecoDaTela("fiscal")).toBe("/configuracoes?secao=fiscal&tela=fiscal");
   });
 
   it("quem muda o desconto de funcionário e quem é avisado da tolerância: os nomes reais dos cargos", () => {

@@ -2,6 +2,7 @@
  * Partes do caixa (E17; RC-13; decisão 0038) que a tela também usa: cédulas e moedas, a soma da
  * contagem e o valor em reais. Tudo em centavos inteiros (nunca número com vírgula).
  */
+import type { NotaNoCaixa } from "./fiscal-comum";
 
 /** Cédulas e moedas do real, em centavos, da maior para a menor. */
 export const CEDULAS = [20000, 10000, 5000, 2000, 1000, 500, 200] as const;
@@ -185,6 +186,8 @@ export type ContaNoCaixa = {
   pagoSemDonoCentavos: number;
   /** Alguma regra por valor deixou de fechar (item cancelado depois): vale em partes iguais; divida de novo. */
   divisaoParaRevisar: boolean;
+  /** A nota fiscal do pedido (E20, decisão 0048): só a situação e o motivo. Nulo: nenhuma nota pedida. */
+  notaFiscal?: NotaNoCaixa | null;
 };
 
 /**

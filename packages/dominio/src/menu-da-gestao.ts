@@ -70,6 +70,8 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/caixa/motoboys", texto: "Motoboys", acao: "motoboys.organizar", icone: "moto" },
       { caminho: "/empresas", texto: "Empresas", acao: "empresas.ver", icone: "maleta" },
       { caminho: "/convenios", texto: "Convênios de empresas", curto: "Convênios", acao: "convenios.gerenciar", icone: "cracha" },
+      // Notas fiscais (E20 parte 1, decisão 0048): a situação de cada nota, reenviar e cancelar.
+      { caminho: "/notas-fiscais", texto: "Notas fiscais", curto: "Notas", acao: "fiscal.ver", icone: "documento" },
       { caminho: "/financeiro", texto: "Contas", acao: "financeiro.ver", icone: "grafico" },
       { caminho: "/financeiro/faturas", texto: "Faturas das empresas", curto: "Faturas", acao: "financeiro.ver", icone: "calendario" },
       { caminho: "/financeiro/faturamento", texto: "Faturamento", acao: "faturamento.ver", icone: "recibo" },

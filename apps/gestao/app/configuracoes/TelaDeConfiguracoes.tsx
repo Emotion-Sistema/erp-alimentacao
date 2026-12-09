@@ -23,6 +23,7 @@ import { BuscaDaLista } from "../lista-padrao";
 import { AvisoComDesfazer, type AvisoRapido } from "../cadastros/embalagens/AvisoComDesfazer";
 import { ContextoDasConfiguracoes, ContextoDoLugar, emFrase, type AvisoDaTela, type InfoDoBloco, type Pendencia } from "./contexto";
 import { SecaoCaixa } from "./SecaoCaixa";
+import { SecaoFiscal } from "./SecaoFiscal";
 import { PrecosNoSite } from "./SecaoCardapio";
 import { Estacoes, TiposDeProducao } from "./SecaoCozinha";
 import { HorariosDeVenda, Turnos } from "./SecaoLoja";
@@ -44,6 +45,8 @@ function conteudoDaTela(tela: CodigoDaTela, p: PermissoesDaTela): ReactNode {
       return <Estacoes podeGerenciar={p.estacoesGerenciar} />;
     case "precos-site":
       return <PrecosNoSite />;
+    case "fiscal":
+      return <SecaoFiscal />;
   }
 }
 

@@ -537,6 +537,18 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "documento",
         curto: "Contábil",
       },
+      {
+        // Notas fiscais (E20 parte 1, decisão 0048): o financeiro e o contador só veem. No aplicativo Financeiro o item
+        // pede também o financeiro ou o contábil (o gerente, que tem fiscal.ver, não ganha o aplicativo Financeiro: vê
+        // pelo menu agrupado).
+        caminho: "/notas-fiscais",
+        texto: "Notas fiscais",
+        curto: "Notas",
+        acao: "fiscal.ver",
+        exigeUmaDe: ["financeiro.ver", "contabil.ver"],
+        // Ícone que não se repete no aplicativo (o recibo é do Faturamento, o documento do Pacote contábil).
+        icone: "lista",
+      },
     ],
   },
   {

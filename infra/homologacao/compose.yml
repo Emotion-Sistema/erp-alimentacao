@@ -71,10 +71,12 @@ services:
       # O Caddy sobrescreve o X-Forwarded-For; só por isso o IP dele é confiável.
       CONFIAR_PROXY: "1"
       # Pix integrado (E19, decisão 0043): provedor de SIMULAÇÃO, só nesta homologação (código de mentira,
-      # nenhum banco aceita). ATENÇÃO: estas duas linhas LIGAM o simulador onde estiverem; copiadas para a
-      # produção, ele ligaria lá. A trava é infra/conferir-sem-simulador.sh (no CI e antes de publicar).
+      # nenhum banco aceita) e emissor fiscal de SIMULAÇÃO (E20, decisão 0048; notas sem valor fiscal).
+      # ATENÇÃO: estas linhas LIGAM os simuladores onde estiverem; copiadas para a produção, eles ligariam lá.
+      # A trava é infra/conferir-sem-simulador.sh (no CI e antes de publicar).
       ERP_AMBIENTE: homologacao
       ERP_PIX_PROVEDOR: simulador
+      ERP_FISCAL_PROVEDOR: simulador
 
   loja:
     <<: *app
@@ -104,10 +106,11 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: postgres://erp_worker:${ERP_SENHA_WORKER}@banco:5432/erp
-      # Conferência de segurança do Pix (decisão 0043) contra o simulador. As mesmas duas linhas que ligam o
-      # simulador: nunca na produção (trava: infra/conferir-sem-simulador.sh).
+      # Conferência de segurança do Pix (decisão 0043) e envio das notas fiscais (decisão 0048) contra os
+      # simuladores. As mesmas linhas que os ligam: nunca na produção (trava: infra/conferir-sem-simulador.sh).
       ERP_AMBIENTE: homologacao
       ERP_PIX_PROVEDOR: simulador
+      ERP_FISCAL_PROVEDOR: simulador
 
   caddy:
     image: caddy:2

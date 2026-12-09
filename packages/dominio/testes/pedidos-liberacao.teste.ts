@@ -195,7 +195,7 @@ describe("vender sem saldo com liberação (decisão 0031 item 7)", () => {
     expect((await erroDe(enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: supFora.login, senha: SENHA_DE_TESTE } }))).codigo).toBe("sem_permissao");
     expect(await total(carne)).toBe("100");
     expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM pedido_rodada WHERE id = ${rodadaId} AND estado = 'enviada'`)).toBe(0);
-    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM auditoria WHERE acao = 'caixa.autorizar' AND resultado = 'recusado' AND alvo_id = ${String(rodadaId)}`)).toBe(5);
+    expect(await conta(sql<{ n: string }>`SELECT count(*)::text AS n FROM auditoria WHERE acao = 'caixa.autorizar' AND resultado = 'recusado' AND alvo_tipo = 'pedido_rodada' AND alvo_id = ${String(rodadaId)}`)).toBe(5);
   });
 
   it("senha errada não desconecta quem lança; 5 erros bloqueiam o login de quem libera (o mesmo bloqueio do login)", async () => {

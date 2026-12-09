@@ -96,7 +96,8 @@ const MENU: Record<string, Esperado> = {
   },
   contador: {
     nome: "Contador externo",
-    direto: { caminho: "/financeiro/contabil", itens: ["Pacote contábil"] },
+    // Notas fiscais só para ver (E20 parte 1, decisão 0048, hipótese).
+    direto: { caminho: "/financeiro/contabil", itens: ["Pacote contábil", "Notas fiscais"] },
     funcionarios: false,
     auditoria: false,
   },

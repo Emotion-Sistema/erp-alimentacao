@@ -111,6 +111,14 @@ export const ACOES = [
   // lista de pessoas da empresa. HIPÓTESE da 0047: sócios e administrador (é dinheiro da empresa: fica entre as financeiras,
   // o gerente não sócio não tem). A fatura mensal usa financeiro.ver (ver) e financeiro.gerenciar (fechar e quitar).
   "convenios.gerenciar",
+  // Notas fiscais (E20 parte 1, decisão 0048; HIPÓTESE a confirmar com o responsável). Ver a lista, a situação, o motivo
+  // da rejeição e o histórico: gerência, financeiro e contador. Reenviar depois de corrigir e pedir o cancelamento
+  // dentro do prazo: sócios, administrador e gerente. A configuração fiscal da loja e o cadastro fiscal dos produtos: só
+  // sócios e administrador (tributação é assunto do contador; o caixa não altera tributação, RC-06). O caixa vê a
+  // situação da nota na conta do pedido pelo caixa.operar, sem lista e sem valores do financeiro.
+  "fiscal.ver",
+  "fiscal.operar",
+  "fiscal.configurar",
   // Financeiro (nunca para caixa nem gerente; os sócios têm, decisão 0041)
   "financeiro.ver",
   "financeiro.gerenciar",
@@ -164,8 +172,9 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   gerente_geral: [...TUDO, "funcionarios.aviso_conta"], // Sócio gerente: o mesmo que o sócio investidor (decisão 0041)
   // Gerente que não é sócio: tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
   // É o que o gerente geral tinha até a decisão 0041.
-  gerente: sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar"),
-  financeiro: ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "caixa.fechamentos_ver", "contabil.ver", "custos.ver", "compras.materiais", "cadastros.ver", "funcionarios.consumo"],
+  // Decisão 0048 (hipótese): nem a configuração fiscal da loja nem o cadastro fiscal dos produtos.
+  gerente: sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar"),
+  financeiro: ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "caixa.fechamentos_ver", "contabil.ver", "custos.ver", "compras.materiais", "cadastros.ver", "funcionarios.consumo", "fiscal.ver"],
   supervisor: [
     "usuarios.ver",
     "codigos.desbloquear",
@@ -187,7 +196,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   cozinheira: ["producao.ver", "producao.operar", "producao.sensivel", "estoque.cozinha", "cadastros.ver"],
   auxiliar_cozinha: ["producao.ver", "producao.operar"],
   motoboy: ["entregas.proprias", "pedidos.marcar_entregue"],
-  contador: ["contabil.ver"],
+  contador: ["contabil.ver", "fiscal.ver"], // as notas fiscais só para ver (decisão 0048, hipótese)
 };
 
 /**

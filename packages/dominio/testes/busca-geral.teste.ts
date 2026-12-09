@@ -146,6 +146,13 @@ describe("telas pelos nomes de antes (conferência final da 0042): Configuraçõ
     expect((await caminhos(caixa, "configuracoes")).filter((c) => c.startsWith("/configuracoes"))).toEqual([]);
     expect((await caminhos(atendente, "turnos")).filter((c) => c.startsWith("/configuracoes"))).toEqual([]);
   });
+
+  it("a seção Nota fiscal (E20, decisão 0048): o sócio acha; o gerente (sem fiscal.configurar) não, mas acha a lista das notas", async () => {
+    expect(await caminhos(dono, "nota fiscal")).toContain("/configuracoes?secao=fiscal&tela=fiscal");
+    expect(await caminhos(dono, "prazo cancelamento")).toContain("/configuracoes?secao=fiscal&tela=fiscal");
+    expect(await caminhos(gerente, "nota fiscal")).not.toContain("/configuracoes?secao=fiscal&tela=fiscal");
+    expect(await caminhos(gerente, "notas fiscais")).toContain("/notas-fiscais");
+  });
 });
 
 describe("produtos, fichas e pessoas: com a ação de cada tela", () => {

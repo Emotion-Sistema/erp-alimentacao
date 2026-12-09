@@ -84,6 +84,8 @@ const PALAVRAS_DA_CONFIGURACAO: Readonly<Record<CodigoDaTela, string>> = {
   "tipos-producao": "tipos producao tipo capacidade previsao tempo estimativa",
   estacoes: "estacoes estacao tablet tablets cozinha",
   "precos-site": "precos preco site cardapio online",
+  // Configuração fiscal (E20 parte 1, decisão 0048).
+  fiscal: "nota notas fiscal fiscais nfce emissor regime serie numeracao numero cancelamento prazo homologacao",
 };
 
 /** Um atalho da busca: uma tela que não é item do menu, com outras palavras que também a acham. */
