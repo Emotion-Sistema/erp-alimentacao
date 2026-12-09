@@ -716,6 +716,23 @@ export function semPagamentoNaFatura(c: ContaNoCaixa): void {
 }
 
 /**
+ * O que já foi para a fatura da empresa cabe na compra da pessoa do convênio (os itens marcados, com a quantidade de
+ * agora, menos o desconto)? Ponto único, chamado por todo caminho que tira item ou quantidade de uma conta que pode ter
+ * pagamento na fatura (hoje: o cancelamento de item enviado, total ou parcial; o desconto e a divisão já são recusados
+ * com pagamento na fatura e com convênio). Recusa antes de gravar: `depoisDe` completa a frase ("cancelar este item").
+ */
+export function conferirFaturaDaConta(c: ContaNoCaixa, depoisDe: string): void {
+  const naFatura = c.pagamentos.filter((p) => p.forma === "fatura_empresa" && !p.estorno).reduce((t, p) => t + p.valorCentavos, 0);
+  if (naFatura === 0) return;
+  const compra = c.desconto?.tipo === "convenio" ? c.desconto.convenio.elegivelCentavos - c.desconto.centavos : 0;
+  if (naFatura > compra)
+    throw new ErroDeRegra(
+      "conflito",
+      `Já foram ${reais(naFatura)} para a fatura da empresa e a compra no convênio ficaria em ${reais(Math.max(0, compra))}: estorne o pagamento na fatura da empresa antes de ${depoisDe}.`,
+    );
+}
+
+/**
  * Uma coisa por vez na fatura do convênio (trava consultiva) e o mês de agora precisa estar aberto: a fatura fechada
  * não recebe mais nada (o banco também recusa). Chamar dentro da transação.
  */

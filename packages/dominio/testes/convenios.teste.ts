@@ -20,6 +20,7 @@ import {
   aplicarDesconto,
   aplicarDescontoFuncionario,
   calcularConta,
+  cancelarItemEnviado,
   consultarAuditoria,
   conveniosNoCaixa,
   criarTerminal,
@@ -102,6 +103,16 @@ async function pedido(itens: [number, number][], comoMesa: "balcao" | "retirada"
   criados.push(pedidoId);
   let rodadaId = 0;
   for (const [preco, cat] of itens) rodadaId = (await lancarItem(db, atendente, { pedidoId, produtoId: await produto(preco, cat), quantidade: 1 })).rodadaId;
+  await enviarRodada(db, atendente, { pedidoId, rodadaId });
+  return pedidoId;
+}
+
+/** Pedido com um item de várias unidades (para a alteração de quantidade) e uma bebida de R$ 10, de outra pessoa. */
+async function pedidoComQuantidade(preco: number, quantidade: number) {
+  const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+  criados.push(pedidoId);
+  await lancarItem(db, atendente, { pedidoId, produtoId: await produto(preco, almoco), quantidade });
+  const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: await produto(1000, bebidas), quantidade: 1 });
   await enviarRodada(db, atendente, { pedidoId, rodadaId });
   return pedidoId;
 }
@@ -419,6 +430,36 @@ describe("revisão: só a compra da pessoa, o que o gerente vê, tentativas em p
     expect((await erroDe(receberPagamento(db, caixa, { pedidoId: p, forma: "fatura_empresa", valorCentavos: 100, chave: ch() }))).message).toMatch(/Nada mais desta conta vai para a fatura/);
     // O limite de 1 compra por dia foi usado por esta compra.
     expect((await erroDe(aplicarConvenio(db, caixa, { pedidoId: await pedido([[3000, almoco]]), convenioId: id, identificacao: { cpf: CPF_MARIA }, chave: ch() }))).message).toMatch(/já usou 1 de 1 compra/);
+  });
+
+  it("cancelar item marcado (inteiro ou parte) depois de pagar na fatura é recusado; item de outra pessoa, não", async () => {
+    const id = await convenioCom(base({ quemPaga: "empresa" }));
+    // Comanda com 3 almoços de R$ 30: a Maria marca 2; a fatura recebe R$ 54 (o terceiro ainda não foi pago).
+    const p = await pedido([[3000, almoco], [3000, almoco], [3000, almoco]]);
+    const [um, dois, tres] = (await calcularConta(db, p)).linhas;
+    const c = await aplicarConvenio(db, caixa, { pedidoId: p, convenioId: id, identificacao: { cpf: CPF_MARIA }, itens: [{ itemId: um!.itemId, quantidade: 1 }, { itemId: dois!.itemId, quantidade: 1 }], chave: ch() });
+    expect(c.desconto).toMatchObject({ centavos: 600, convenio: { faturaDisponivelCentavos: 5400 } });
+    await receberPagamento(db, caixa, { pedidoId: p, forma: "fatura_empresa", valorCentavos: 5400, chave: ch() });
+    const cancelar = (itemId: number, quantidade?: number) =>
+      cancelarItemEnviado(db, supervisorAtor, { pedidoId: p, pedidoItemId: itemId, ...(quantidade ? { quantidade } : {}), materialServe: false, motivoTipo: "cliente_trocou", motivo: "Desistiu", chave: ch() });
+    expect((await erroDe(cancelar(dois!.itemId))).message).toMatch(/estorne o pagamento na fatura da empresa antes de cancelar este item/);
+    expect((await calcularConta(db, p)).linhas).toHaveLength(3);
+    // O item que não é da Maria sai (a fatura continua cabendo na compra dela).
+    await cancelar(tres!.itemId);
+    expect((await calcularConta(db, p)).desconto).toMatchObject({ centavos: 600, convenio: { elegivelCentavos: 6000 } });
+    // Alteração de quantidade: item marcado com 2 unidades, a fatura paga as 2; tirar 1 é recusado.
+    const comDuas = await pedidoComQuantidade(2000, 2);
+    const l2 = (await calcularConta(db, comDuas)).linhas.find((l) => l.quantidade === 2)!;
+    await aplicarConvenio(db, caixa, { pedidoId: comDuas, convenioId: id, identificacao: { cpf: CPF_MARIA }, itens: [{ itemId: l2.itemId, quantidade: 2 }], chave: ch() });
+    await receberPagamento(db, caixa, { pedidoId: comDuas, forma: "fatura_empresa", valorCentavos: 3600, chave: ch() });
+    expect((await erroDe(cancelarItemEnviado(db, supervisorAtor, { pedidoId: comDuas, pedidoItemId: l2.itemId, quantidade: 1, materialServe: false, motivoTipo: "cliente_trocou", motivo: "Só um", chave: ch() }))).message).toMatch(
+      /estorne o pagamento na fatura da empresa antes de cancelar este item/,
+    );
+    // Depois de estornar o pagamento na fatura, cancela.
+    const pg = (await calcularConta(db, comDuas)).pagamentos.find((x) => x.forma === "fatura_empresa")!;
+    await estornarPagamento(db, caixa, { pagamentoId: pg.id, motivo: "Mudou a quantidade", autorizacao: sup });
+    await cancelarItemEnviado(db, supervisorAtor, { pedidoId: comDuas, pedidoItemId: l2.itemId, quantidade: 1, materialServe: false, motivoTipo: "cliente_trocou", motivo: "Só um", chave: ch() });
+    expect((await calcularConta(db, comDuas)).desconto).toMatchObject({ centavos: 200, convenio: { faturaDisponivelCentavos: 1800 } });
   });
 
   it("o gerente (não sócio) lê o fechamento e a auditoria sem a empresa, a pessoa e o limite", async () => {

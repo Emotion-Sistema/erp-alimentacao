@@ -53,7 +53,12 @@ Fatos (definição do responsável, 09/12/2026):
    aparece na conta (já escolhida, no valor que cabe nela: os itens marcados com o desconto) e **só o caixa marca Pago**
    (regra do CLAUDE.md; nem o dono). O pedido fica pago para a loja e o valor vai para a fatura do mês. Com pagamento na
    fatura, o desconto da conta não muda (estorne antes). Conta com convênio não se divide (tire o convênio antes) e a
-   fatura recusa conta dividida. O estorno usa o estorno de sempre (motivo e autorização).
+   fatura recusa conta dividida. Tirar um item da pessoa depois de pagar na fatura (cancelar o item enviado, inteiro ou
+   parte da quantidade) é recusado se o que está na fatura passaria da compra dela no convênio ("estorne o pagamento na
+   fatura da empresa antes de cancelar este item"): uma conferência só (`conferirFaturaDaConta`, em `caixa-conta.ts`).
+   Os outros caminhos que mexem na conta já não chegam a isso: mudar item só vale para o que não foi enviado, o desconto
+   não muda com pagamento na fatura, a conta com convênio não se divide e a reabertura é o estorno do pagamento. O estorno
+   usa o estorno de sempre (motivo e autorização).
 5. **Fatura mensal** (`/financeiro/faturas`, aplicativo Financeiro; ver: `financeiro.ver`; fechar e quitar:
    `financeiro.gerenciar`): origem própria (pagamentos na fatura e os estornos deles, cada um no mês da loja em que
    aconteceu). Fechar o mês só depois do último dia; grava o total e o número de pedidos (chave única convênio + mês:
@@ -137,7 +142,8 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
 ## Critério de aceite e evidência
 - `packages/dominio/testes/convenios.teste.ts` (PostgreSQL real): comanda com 3 almoços (marcar os itens da pessoa;
   sem marcar, item fora do convênio e quantidade a mais recusados; desconto, limite e fatura só sobre os itens dela;
-  dividir depois do convênio recusado); o gerente lê o fechamento e a Auditoria sem a empresa, a pessoa e o limite; 24
+  dividir depois do convênio recusado; cancelar item marcado, inteiro ou só uma unidade, depois de pagar na fatura
+  recusado, e o item de outra pessoa sai); o gerente lê o fechamento e a Auditoria sem a empresa, a pessoa e o limite; 24
   identificações erradas em paralelo, em conexões separadas, com só 5 conferidas; o limite de 2000 pessoas; estorno pelo
   caixa do pagamento na fatura de um mês já fechado (vira crédito no mês de agora; o fechado não muda); percentual (meio
   centavo) e fixo em centavos; fora do

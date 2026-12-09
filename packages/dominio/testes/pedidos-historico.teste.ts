@@ -332,7 +332,8 @@ describe("busca (critério 3) e quem vê o quê", () => {
     expect(await todos({ de: "2020-01-01", ate: "2020-01-02", numero: a.pedidoId })).toEqual([]);
     if (hoje.h < "23:00") expect(await todos({ horaDe: hoje.h, numero: a.pedidoId })).toEqual([a.pedidoId]);
     if (hoje.h < "23:00") expect(await todos({ horaAte: hoje.h, numero: a.pedidoId })).toEqual([]);
-    expect(await todos({ horaAte: "23:59", numero: a.pedidoId, de: hoje.d })).toEqual(hoje.h < "23:00" ? [a.pedidoId] : expect.anything());
+    // "Até 23:59" não pega o que foi aberto no último minuto do dia (23:59:xx): o teste rodando nesse minuto falhava por acaso.
+    expect(await todos({ horaAte: "23:59", numero: a.pedidoId, de: hoje.d })).toEqual(hoje.h < "22:59" ? [a.pedidoId] : expect.anything());
     // Sem nenhum filtro: os de hoje.
     expect(await todos({})).toContain(a.pedidoId);
     // Canal retirada.
