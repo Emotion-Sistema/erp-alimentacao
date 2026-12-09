@@ -15,6 +15,10 @@ import {
   abrirCaixa,
   abrirPedido,
   avisarContasDosFuncionarios,
+  caixaDeAvisos,
+  centralDeAlertas,
+  consultarAuditoria,
+  criarAlerta,
   contasAReceberDosFuncionarios,
   conferirFechamento,
   criarTerminal,
@@ -323,6 +327,9 @@ describe("casos do caixa que entram no lançamento", () => {
     const o = await origemDoFaturamento(db, financeiro, { de: hoje, ate: hoje, grupo: "faturamento", sessaoId: b.sessaoId });
     expect(o.itens.filter((i) => i.pedidoId === misto).map((i) => [i.forma, i.valorCentavos]).sort()).toEqual([["credito", 3000], ["dinheiro", 2000]]);
     expect(o.totalCentavos).toBe(3900);
+    // Relatório do fechamento: o gerente (não sócio) confere o caixa, mas não vê de quem era a quitação estornada.
+    expect((await relatorioDoFechamento(db, gerente, { sessaoId: b.sessaoId })).estornosDeQuitacao.map((x) => [x.funcionario, x.centavos])).toEqual([["Funcionário", 300]]);
+    expect((await relatorioDoFechamento(db, socio, { sessaoId: b.sessaoId })).estornosDeQuitacao.map((x) => x.funcionario)).toEqual([`Ana fin ${sufixo}`]);
   });
 
   it("fechamento que passa da meia-noite: cada pagamento no dia em que entrou; a diferença no dia do fechamento", async () => {
@@ -489,6 +496,44 @@ describe("permissões (RC-15 critério 5; decisão 0041)", () => {
     // Quem tem: sócios, administrador e financeiro.
     for (const a of [socio, financeiro, await atorDoCargo(db, "dono"), await atorDoCargo(db, "administrador")])
       expect((await extratoDoFuncionario(db, a, { login: ana.login })).funcionarioId).toBe(anaId);
+  });
+});
+
+describe("o gerente (não sócio) não vê nada da conta do funcionário (decisão 0044)", () => {
+  it("auditoria: os registros da conta ficam, sem valores, saldo, forma nem a pessoa; os sócios veem tudo", async () => {
+    const daConta = (l: { acao: string; alvoTipo: string | null; detalhes: unknown }) => {
+      const d = (l.detalhes ?? {}) as Record<string, unknown>;
+      return l.alvoTipo === "funcionario_conta" || ["quitar_conta_funcionario", "estornar_quitacao", "desconto_funcionario"].includes(String(d.operacao)) || d.forma === "conta_funcionario";
+    };
+    for (const acao of ["pagamento.marcar_pago", "funcionarios.consumo"]) {
+      const doSocio = (await consultarAuditoria(db, socio, { acao, limite: 200 })).filter(daConta);
+      expect(doSocio.length, acao).toBeGreaterThan(0);
+      expect(doSocio.some((l) => JSON.stringify(l.detalhes).includes("valorCentavos") || l.acao === "funcionarios.consumo"), acao).toBe(true);
+      const doGerente = await consultarAuditoria(db, gerente, { acao, limite: 200 });
+      const ids = new Set(doSocio.map((l) => l.id));
+      const ocultos = doGerente.filter((l) => ids.has(l.id));
+      // O registro continua (quem, o quê, quando), mas sem nenhum detalhe da conta.
+      expect(ocultos.length, acao).toBe(doSocio.length);
+      for (const l of ocultos) {
+        expect(Object.keys(l.detalhes as object).sort(), acao).toEqual(["oculto", "operacao"]);
+        if (l.alvoTipo === "funcionario_conta") expect(l.alvoId).toBeNull();
+      }
+      expect(JSON.stringify(ocultos)).not.toMatch(/valorCentavos|saldoAntes|funcionarioId|"forma"|descontoCentavos/);
+    }
+    // O financeiro (tem funcionarios.consumo, não tem auditoria.ver) segue sem a auditoria; nada mudou para ele.
+    expect((await erroDe(consultarAuditoria(db, financeiro, {}))).codigo).toBe("sem_permissao");
+  });
+
+  it("alertas: um alerta antigo da conta que tenha ido ao gerente não chega nem aparece para ele", async () => {
+    const unidadeId = gerente.unidadeId!;
+    const tipoDoTeste = `funcionario.conta_acima`;
+    const id = await criarAlerta(db, { unidadeId, paraCargos: ["gerente", "gerente_geral"], tipo: tipoDoTeste, prioridade: "normal", texto: `Conta antiga de teste ${sufixo}: deve R$ 99,00.`, dados: { teste: sufixo } });
+    const naCaixa = async (a: Ator) => (await caixaDeAvisos(db, a)).some((x) => String(x.id) === String(id));
+    const naCentral = async (a: Ator) => JSON.stringify(await centralDeAlertas(db, a, {})).includes(`Conta antiga de teste ${sufixo}`);
+    expect(await naCaixa(gerente)).toBe(false);
+    expect(await naCentral(gerente)).toBe(false);
+    expect(await naCaixa(socio)).toBe(true);
+    expect(await naCentral(socio)).toBe(true);
   });
 });
 

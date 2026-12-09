@@ -277,3 +277,23 @@ test("o gerente (não sócio) não vê o Consumo dos funcionários nem a conta d
   expect((await page.request.get(`/api/caixa/funcionario?login=${encodeURIComponent("atendente")}`)).status()).toBe(403);
   expect((await page.request.get("/api/minha-conta/extrato")).status()).toBe(200);
 });
+
+test("Auditoria do gerente (não sócio): as compras na conta e as quitações aparecem sem valores nem a pessoa", async ({ page }) => {
+  await entrar(page, loginDoCargo("gerente"));
+  const r = await page.request.get("/api/auditoria?acao=pagamento.marcar_pago&limite=200");
+  expect(r.status()).toBe(200);
+  const linhas = (await r.json()) as { detalhes: Record<string, unknown> | null; alvoTipo: string | null; alvoId: string | null }[];
+  const ocultas = linhas.filter((l) => l.detalhes && "oculto" in l.detalhes);
+  // Os dados do teste (financeiro-dados.ts) têm duas compras na conta e uma quitação.
+  expect(ocultas.length).toBeGreaterThanOrEqual(3);
+  expect(linhas.some((l) => l.detalhes?.forma === "conta_funcionario")).toBe(false);
+  expect(linhas.filter((l) => l.alvoTipo === "funcionario_conta").every((l) => l.alvoId === null && "oculto" in (l.detalhes ?? {}))).toBe(true);
+  // A tela da Auditoria mostra o registro com o aviso, sem os valores.
+  await page.goto("/auditoria");
+  await expect(page.getByRole("heading", { level: 1, name: "Auditoria" })).toBeAttached();
+  // O sócio vê os detalhes.
+  await page.context().clearCookies();
+  await entrar(page, loginDoCargo("gerente_geral"), true);
+  const doSocio = (await (await page.request.get("/api/auditoria?acao=pagamento.marcar_pago&limite=200")).json()) as { detalhes: Record<string, unknown> | null }[];
+  expect(doSocio.some((l) => l.detalhes?.forma === "conta_funcionario")).toBe(true);
+});

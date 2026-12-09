@@ -2,6 +2,7 @@
 import type { Banco } from "@erp/banco";
 import { z } from "zod";
 import { ErroDeRegra } from "./erros";
+import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 
 const filtrosAuditoria = z.object({
@@ -14,8 +15,25 @@ const filtrosAuditoria = z.object({
   limite: z.coerce.number().int().min(1).max(200).default(50),
 });
 
+/** Operações que mexem na conta do funcionário (compras na conta, quitações, estornos, desconto e saldo). */
+const OPERACOES_DA_CONTA = new Set(["quitar_conta_funcionario", "estornar_quitacao", "ver_conta_funcionario", "ver_extrato", "desconto_funcionario"]);
+
+/**
+ * O registro é da conta do funcionário? Alvo `funcionario_conta`, a ação `funcionarios.consumo`, as operações acima ou
+ * um pagamento (receber ou estornar) na forma "conta do funcionário".
+ */
+export function ehDaContaDoFuncionario(r: { acao: string; alvoTipo: string | null; detalhes: unknown }): boolean {
+  const d = (r.detalhes ?? {}) as Record<string, unknown>;
+  return r.alvoTipo === "funcionario_conta" || r.acao === "funcionarios.consumo" || OPERACOES_DA_CONTA.has(String(d.operacao)) || d.forma === "conta_funcionario";
+}
+
+/**
+ * Auditoria (RC-17). A conta do funcionário é dado do financeiro (decisão 0044): para quem não tem
+ * `funcionarios.consumo` (o gerente que não é sócio), o registro continua na lista (quem fez, o quê e quando), mas sem os
+ * detalhes (valores, saldo, forma, funcionário) e sem o alvo quando o alvo é a pessoa.
+ */
 export async function consultarAuditoria(db: Banco, ator: Ator | null, filtros: unknown) {
-  await exigir(db, ator, "auditoria.ver", { tipo: "auditoria" });
+  const quem = await exigir(db, ator, "auditoria.ver", { tipo: "auditoria" });
   const parse = filtrosAuditoria.safeParse(filtros);
   if (!parse.success) throw new ErroDeRegra("dados_invalidos", "Filtro inválido.");
   const f = parse.data;
@@ -39,5 +57,15 @@ export async function consultarAuditoria(db: Banco, ator: Ator | null, filtros: 
   if (f.de) q = q.where("auditoria.ocorrido_em", ">=", f.de);
   if (f.ate) q = q.where("auditoria.ocorrido_em", "<=", f.ate);
   if (f.antesDe) q = q.where("auditoria.id", "<", String(f.antesDe));
-  return q.orderBy("auditoria.id", "desc").limit(f.limite).execute();
+  const linhas = await q.orderBy("auditoria.id", "desc").limit(f.limite).execute();
+  if (pode(quem.cargoAtivo, "funcionarios.consumo")) return linhas;
+  return linhas.map((l) =>
+    ehDaContaDoFuncionario(l)
+      ? {
+          ...l,
+          alvoId: l.alvoTipo === "funcionario_conta" ? null : l.alvoId,
+          detalhes: { operacao: ((l.detalhes ?? {}) as Record<string, unknown>).operacao ?? null, oculto: "Conta do funcionário: só o financeiro e os sócios veem os detalhes." },
+        }
+      : l,
+  );
 }

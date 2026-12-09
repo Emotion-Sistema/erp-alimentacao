@@ -179,7 +179,7 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
       FROM funcionario_quitacao_estorno e JOIN funcionario_conta_quitacao q ON q.id = e.quitacao_id
       JOIN usuario f ON f.id = q.funcionario_id JOIN usuario a ON a.id = e.autorizado_por
       WHERE e.sessao_id = ${id} ORDER BY e.em`.execute(db)
-  ).rows.map((x) => ({ funcionario: x.funcionario, forma: x.forma, centavos: x.centavos, motivo: x.motivo, autorizadoPor: x.autorizou, em: x.em.toISOString() }));
+  ).rows.map((x) => ({ funcionario: pode(quem.cargoAtivo, "funcionarios.consumo") ? x.funcionario : "Funcionário", forma: x.forma, centavos: x.centavos, motivo: x.motivo, autorizadoPor: x.autorizou, em: x.em.toISOString() }));
   const envelopes = (await lerEnvelopes(db, sql`en.sessao_id = ${id}`))
     .reverse()
     // Recontagem cega (decisão 0039; revisão da parte 7 da 0042): sem a recontagem, o relatório não traz o valor declarado.

@@ -89,7 +89,18 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
    rotas e das páginas e quebra se aparecerem.
 9. **Pix integrado (E19):** o Pago que o banco confirma (autor = o provedor, no caixa em que a cobrança foi gerada) é um
    pagamento da sessão como os outros e entra no lançamento do fechamento como forma Pix (teste).
-10. **A origem que a tela abre é recalculada das tabelas do caixa** (pagamentos, estornos, quitações e apuração),
+10. **O gerente (não sócio) não lê a conta do funcionário em lugar nenhum** (decisão A do responsável). Sem
+   `funcionarios.consumo`:
+   - **Auditoria:** os registros da conta (compras e estornos na forma "conta do funcionário", quitações e estornos
+     delas, desconto de funcionário, leituras de extrato) continuam na lista (quem, o quê, quando), mas sem os detalhes
+     (valores, saldo, forma, pessoa) e sem o alvo quando o alvo é a pessoa; no lugar, "Conta do funcionário: só o
+     financeiro e os sócios veem os detalhes". Esconder a linha quebraria a auditoria (RC-17); o registro fica.
+   - **Alertas** `funcionario.conta_*`: não chegam nem aparecem (sino, caixa de avisos e central), também os antigos.
+   - **Relatório do fechamento:** o gerente confere o caixa e vê o valor do estorno de quitação (mexe na gaveta), mas
+     não de quem era ("Funcionário").
+   - Alterações, Histórico, busca e Hoje não mostram nada da conta (conferido no código: nenhum lê pagamentos na conta,
+     quitações nem saldo).
+11. **A origem que a tela abre é recalculada das tabelas do caixa** (pagamentos, estornos, quitações e apuração),
    não das linhas lançadas. Hoje as duas somas são iguais (o teste confere), porque o fechamento conferido não muda.
    Quando houver compensação (correção da origem), o lançamento tem as versões e a origem mostra o caixa como está
    agora: elas continuam batendo, mas o "antes" fica só nas versões do lançamento.
@@ -104,8 +115,6 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
 - Correção de um fechamento já conferido (reabrir ou reconferir) não existe hoje (decisão 0039: "conferido não muda
   mais"). Quando existir, a compensação já está pronta: basta lançar de novo a origem.
 - Período do Faturamento: o filtro por dia de competência usa o índice novo; medir com a loja cheia.
-- A Auditoria (que o gerente vê) ainda mostra o valor das quitações da conta do funcionário nos detalhes dos registros
-  do caixa. Pela decisão do responsável, filtrar isso para o gerente (como a 0011 já prevê para o financeiro).
 
 ## Alternativas descartadas
 - **Somar direto das tabelas do caixa na hora da tela, sem lançamento:** não daria para provar "uma vez só", nem guardar
