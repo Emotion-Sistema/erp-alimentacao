@@ -295,7 +295,7 @@ terminar
 # ---------- 9. ligar ----------
 if [ "$ligar" = 1 ]; then
   comecar ligar "Ligando os aplicativos (sem o worker)"
-  perguntar "ATENÇÃO: o envio contínuo do registro está DESLIGADO até o 'erp backup proteger'. O que for lançado agora só fica protegido pelo backup completo que o proteger faz. O worker continua parado (nenhuma nota fiscal, ticket ou consulta de Pix sai)."
+  perguntar "ATENÇÃO: NÃO LANCE PEDIDOS antes do 'erp backup proteger': a cozinha não recebe pedidos até lá (o worker continua parado; nenhuma nota fiscal, ticket ou consulta de Pix sai). E o envio contínuo do registro está DESLIGADO: o que for feito agora só fica protegido pelo backup completo que o proteger faz."
   # shellcheck disable=SC2086
   compose up -d --no-deps ${ERP_RESTAURAR_SERVICOS:-gestao loja site caddy}
   ok=0
@@ -314,6 +314,7 @@ echo
 echo "RESTAURAÇÃO TERMINADA em $(duracao "$total")."
 if [ "$ligar" = 1 ]; then
   echo "O sistema está no ar com o banco restaurado, SEM mandar registro ao destino e SEM o worker."
+  echo "NÃO LANCE PEDIDOS antes do 'erp backup proteger': a cozinha não recebe pedidos até lá."
 else
   echo "Só o banco está de pé (o worker não reenviou nada)."
 fi

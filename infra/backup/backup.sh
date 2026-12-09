@@ -43,14 +43,16 @@ STANZA="${STANZA:-erp}"
 #    banco restaurado trabalhou com o envio desligado até o proteger; esses pedaços nunca chegaram ao destino, e o
 #    completo novo do proteger é o ponto de partida.
 conferir_buracos() {
-  local info inicio_completo fim_completo inicio_antigo arq lista r h
+  local info inicio_completo fim_completo inicio_antigo arq json lista r h buraco ant antes
   info="$(pgbr info --output=json)" || falhou "não consegui ler o destino para conferir o registro"
   inicio_completo="$(jq -r '[.[0].backup[] | select((.error | not) and .type == "full")][-1].archive.start // empty' <<<"$info")"
   fim_completo="$(jq -r '[.[0].backup[] | select((.error | not) and .type == "full")][-1].timestamp.stop // empty' <<<"$info")"
   inicio_antigo="$(jq -r '[.[0].backup[] | select(.error | not)][0].archive.start // empty' <<<"$info")"
   arq="$(jq -r '.[0].archive[-1].id // empty' <<<"$info")"
   [ -n "$inicio_completo" ] && [ -n "$arq" ] || falhou "o destino não tem backup completo para conferir o registro"
-  lista="$(pgbr repo-ls --recurse "archive/$STANZA/$arq")" || falhou "não consegui listar o registro no destino"
+  # Em JSON: cada arquivo do registro com a hora em que chegou ao destino (para dizer a janela em horário da loja).
+  json="$(pgbr repo-ls --recurse --output=json "archive/$STANZA/$arq")" || falhou "não consegui listar o registro no destino"
+  lista="$(jq -r 'keys[]' <<<"$json")"
   r="$(conferir_registro "$inicio_completo" <<<"$lista")"
   case "$r" in
     ok\ *) log "registro contínuo inteiro desde o último backup completo: ${r#ok } pedaço(s)" ;;
@@ -62,8 +64,15 @@ conferir_buracos() {
   case "$r" in
     ok\ *) registrar_resultado historico true "janela inteira desde o backup mais antigo guardado" ;;
     *)
-      log "AVISO: falta o pedaço ${r#buraco } antes do último backup completo (não bloqueia)"
-      registrar_resultado historico false "Não dá para voltar a um minuto entre o pedaço que falta (${r#buraco }) e o backup completo de $(TZ="${ERP_FUSO:-America/Sao_Paulo}" date -d "@$fim_completo" '+%d/%m %H:%M'); de lá para cá, o registro está inteiro" aviso ;;
+      buraco="${r#buraco }"
+      # A janela começa quando chegou ao destino o último pedaço antes do buraco (de qualquer linha do tempo) e termina
+      # no fim do backup completo seguinte. Horário da loja.
+      ant="$(printf '%016X' $((16#${buraco:8:16} - 1)))"
+      antes="$(jq -r --arg s "$ant" '[to_entries[] | select(.key | test("[0-9A-F]{8}" + $s + "-")) | .value.time] | max // empty' <<<"$json")"
+      [ -n "$antes" ] || { log "(sem a hora do pedaço anterior no destino; a janela começa no backup mais antigo)"; antes="$(jq -r '[.[0].backup[] | select(.error | not)][0].timestamp.stop' <<<"$info")"; }
+      quando() { TZ="${ERP_FUSO:-America/Sao_Paulo}" date -d "@$1" '+%d/%m/%Y %H:%M'; }
+      log "AVISO: falta o pedaço $buraco antes do último backup completo (não bloqueia)"
+      registrar_resultado historico false "Não dá para voltar a um minuto entre $(quando "$antes") e $(quando "$fim_completo") (horário da loja): falta um pedaço do registro nesse trecho. Antes e depois dele, está inteiro" aviso "$buraco" ;;
   esac
 }
 

@@ -63,7 +63,10 @@ Fatos:
    Buraco no registro: para dizer se o backup falhou (e para o proteger), conta só a partir do **último backup completo**.
    Buraco antes dele (ex.: o tempo entre a restauração e o proteger, com o envio desligado; segunda revisão) vira um
    aviso separado de atenção, "Janela do backup" ("não dá para voltar a um minuto entre X e Y"), uma vez por buraco,
-   sem bloquear nada.
+   sem bloquear nada. O aviso diz os horários da loja em que a janela começa (chegada ao destino do último pedaço antes
+   do buraco) e termina (fim do backup completo seguinte); a chave é só o buraco, então o mesmo buraco não volta a ser
+   avisado a cada completo novo. O `--ligar` e o manual dizem: não lance pedidos antes do `erp backup proteger`; a
+   cozinha não recebe pedidos até lá.
 5. **Monitoramento sem serviço novo**: migração **0066** (`processo_batimento`): o worker grava a cada 15 s, dentro do
    laço da entrega. `/api/saude` (pública) mostra a todos só `ok` e `versao` (o que a implantação precisa); `worker` (ok,
    parado, sem_sinal) e `outbox` (ok, atrasada), só em palavras, aparecem apenas para quem entrou com sessão confirmada.

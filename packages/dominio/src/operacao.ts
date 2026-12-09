@@ -111,7 +111,7 @@ const ESQUEMA_DOS_FATOS = z.object({
     erro: z.string().max(4000).optional(),
     /** Resultado da última execução de cada tarefa do backup.sh (estado/backup-<tipo>.json no servidor). */
     execucoes: z
-      .array(z.object({ tipo: z.string().max(20), ok: z.boolean(), em: z.string().datetime({ offset: true }), mensagem: z.string().max(500), aviso: z.boolean().optional() }))
+      .array(z.object({ tipo: z.string().max(20), ok: z.boolean(), em: z.string().datetime({ offset: true }), mensagem: z.string().max(500), aviso: z.boolean().optional(), chave: z.string().max(100).optional() }))
       .max(10)
       .optional(),
   }),
@@ -186,7 +186,7 @@ export function avaliarOperacao(fatos: FatosDoServidor, saude: SaudeDoBanco | nu
     // minuto". Aviso de atenção, uma vez por buraco (não repete a cada 6 h; some quando a retenção o tira do destino).
     const historico = execucoesQueFalharam(fatos, true);
     if (historico.length)
-      p.push({ codigo: "historico", prioridade: "normal", texto: historico.map((x) => x.texto).join(" "), chave: historico.map((x) => x.mensagem).sort().join("|") });
+      p.push({ codigo: "historico", prioridade: "normal", texto: historico.map((x) => x.texto).join(" "), chave: historico.map((x) => x.chave).sort().join("|") });
     const wal = fatos.wal;
     const walParado = wal && wal.maisAntigoSegundos !== null && wal.maisAntigoSegundos > limites.walMinutos * 60;
     if (saude && !saude.arquivador.ligado && !pendente) {
@@ -233,7 +233,8 @@ function execucoesQueFalharam(fatos: FatosDoServidor, avisos: boolean): { texto:
     .filter((e) => !e.ok && !!e.aviso === avisos)
     .map((e) => {
       const quando = new Date(e.em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(", ", " ");
-      if (avisos) return { texto: `${curto(e.mensagem)}.`, chave: `${e.tipo}@${e.em}`, mensagem: curto(e.mensagem) };
+      // Chave do aviso da janela: só o buraco (o pedaço que falta), nunca a data do backup completo, que muda toda semana.
+      if (avisos) return { texto: `${curto(e.mensagem)}.`, chave: e.chave ?? curto(e.mensagem), mensagem: curto(e.mensagem) };
       return { texto: `${NOME_DA_TAREFA[e.tipo] ?? `A tarefa ${curto(e.tipo)} do backup`} de ${quando} falhou: ${curto(e.mensagem)}.`, chave: `${e.tipo}@${e.em}`, mensagem: curto(e.mensagem) };
     });
 }

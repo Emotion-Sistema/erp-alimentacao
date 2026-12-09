@@ -92,7 +92,8 @@ O vigia avisa com antecedência (85%: atenção; 95%: urgente). Não apague arqu
 parou, não é preciso restaurar: liberado o espaço, ele volta sozinho e manda o registro que ficou esperando.
 
 ### Ligar a gestão antes do proteger (`--ligar`)
-Só se precisar usar o sistema enquanto confere. Ele pede SIM avisando que o envio do registro está desligado (o que for
+**Não lance pedidos antes do `erp backup proteger`: a cozinha não recebe pedidos até lá.**
+Só se precisar consultar o sistema enquanto confere. Ele pede SIM avisando que o envio do registro está desligado (o que for
 lançado só fica protegido pelo completo do proteger) e **não liga o worker**: nenhuma nota fiscal, ticket ou consulta de
 Pix sai antes do `erp backup proteger`.
 

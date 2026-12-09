@@ -135,7 +135,15 @@ grep -q 'enable --now erp-backup-completo.timer erp-backup-diferencial.timer erp
 jq -e '.ok' "$RAIZ/estado/backup-proteger.json" >/dev/null || falha "resultado do proteger"
 # O buraco de antes do completo novo não bloqueia: a verificação passa (só fica o aviso da janela, se houver).
 script_no "$P" backup.sh verificar >"$TEMP/verificar-depois.log" 2>&1 || { tail -20 "$TEMP/verificar-depois.log"; falha "verificação depois do proteger (o buraco de antes do completo não pode reprovar)"; }
-ok "depois do proteger, a verificação passa; janela: $(jq -r '.mensagem' "$RAIZ/estado/backup-historico.json")"
+# O tempo com o envio desligado é um buraco ANTES do completo novo: aviso da janela em horário da loja, chave = o buraco.
+H="$RAIZ/estado/backup-historico.json"
+jq -e '.ok == false and .aviso == true' "$H" >/dev/null || { cat "$H"; falha "faltou o aviso da janela do backup"; }
+jq -r '.mensagem' "$H" | grep -qE '^Não dá para voltar a um minuto entre [0-9]{2}/[0-9]{2}/[0-9]{4} [0-9]{2}:[0-9]{2} e [0-9]{2}/[0-9]{2}/[0-9]{4} [0-9]{2}:[0-9]{2} \(horário da loja\)' ||
+  { cat "$H"; falha "o aviso da janela não diz os horários da loja"; }
+! jq -r '.mensagem' "$H" | grep -qE '[0-9A-F]{24}' || falha "o aviso da janela mostra nome de pedaço"
+jq -r '.chave' "$H" | grep -qE '^[0-9A-F]{24}$' || { cat "$H"; falha "a chave do aviso da janela não é o buraco"; }
+! grep -q 'sem a hora do pedaço' "$TEMP/verificar-depois.log" || falha "a hora do pedaço não veio do destino"
+ok "depois do proteger, a verificação passa; janela: $(jq -r '.mensagem' "$H") (chave $(jq -r '.chave' "$H"))"
 m=$(marca)
 vigia
 alertas_desde "$m" | grep -q 'operacao.normal/restauracao' || { cat "$TEMP/vigia.log"; falha "sem o 'voltou ao normal' da restauração"; }
