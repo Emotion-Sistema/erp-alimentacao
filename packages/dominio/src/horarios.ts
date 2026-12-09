@@ -14,6 +14,7 @@ import { ErroDeRegra } from "./erros";
 import { CANAIS, horaValida, type Canal, type MotivoFechado } from "./horarios-comum";
 import { pode } from "./permissoes";
 import { posicaoDaGravacao, reposicionar, travarLista } from "./posicao";
+import { dataBrasileira, lembrarDoGoogle, textoDaSemana } from "./site-google";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./horarios-comum";
@@ -322,6 +323,10 @@ export async function salvarSemanaDaUnidade(db: Banco, ator: Ator | null, dados:
         detalhes: { operacao: "semana", antes, depois },
         ip: quem.ip,
       });
+      // S4 (decisão 0054): mudou o horário da semana, o lembrete de atualizar o Google, com o horário pronto para copiar.
+      const semana = textoDaSemana(depois.map((x) => ({ dia: x.dia, aberta: x.aberta, abre: x.abre ?? null, fecha: x.fecha ?? null })));
+      if (textoDaSemana(antes.map((x) => ({ dia: x.dia, aberta: x.aberta, abre: x.abre ?? null, fecha: x.fecha ?? null }))) !== semana)
+        await lembrarDoGoogle(trx, unidadeId, `Horário da semana: ${semana}.`);
     });
   } catch (e) {
     traduzir(e);
@@ -402,6 +407,12 @@ export async function salvarDataDaUnidade(db: Banco, ator: Ator | null, dados: u
         detalhes: { operacao: antes ? "alterar" : "criar", antes: antes ?? null, depois },
         ip: quem.ip,
       });
+      // S4 (decisão 0054): feriado ou evento, o lembrete de pôr o horário especial também no Google.
+      await lembrarDoGoogle(
+        trx,
+        unidadeId,
+        `Horário especial de ${dataBrasileira(depois.data)}: ${depois.aberta && depois.abre && depois.fecha ? `aberto das ${String(depois.abre).slice(0, 5)} às ${String(depois.fecha).slice(0, 5)}` : "fechado"}${depois.motivo ? ` (${depois.motivo})` : ""}.`,
+      );
     });
   } catch (e) {
     traduzir(e);
@@ -479,6 +490,11 @@ export async function cancelarDataEspecial(db: Banco, ator: Ator | null, dados: 
         detalhes: { operacao: "cancelar", antes: { ...linha, ativo: true }, depois: linha },
         ip: quem.ip,
       });
+      // S4 (decisão 0054): o horário especial da loja saiu; no Google ele também tem de sair.
+      if (d.tipo === "unidade") {
+        const dia = linha.data instanceof Date ? linha.data.toISOString().slice(0, 10) : String(linha.data).slice(0, 10);
+        await lembrarDoGoogle(trx, unidadeId, `O horário especial de ${dataBrasileira(dia)} foi cancelado: vale o horário normal da semana.`);
+      }
     });
   } catch (e) {
     traduzir(e);

@@ -49,6 +49,8 @@ export type Vitrine = {
   maisPedidos: Record<Turno, string[]>;
   horarios: DiaDoHorario[];
   janelas: JanelaDaCategoria[];
+  /** "Hoje no almoço" (S2, E25.5): os pratos escolhidos de cada dia, de ontem a 13 dias à frente (endereço de cada produto). */
+  almoco: { data: string; produtos: string[] }[];
   /** Quando foi lida (para o aviso de dados antigos, se o banco cair). */
   lidaEm: number;
 };
@@ -135,6 +137,7 @@ async function ler(p: Pool): Promise<Vitrine> {
       "SELECT dia, to_char(data, 'YYYY-MM-DD') AS data, aberta, abre, ultimo_pedido, fecha, motivo FROM vitrine_horario_unidade",
     );
     const janelas = await c.query<JanelaDaCategoria>("SELECT categoria, dia, to_char(data, 'YYYY-MM-DD') AS data, modo, inicio, fim FROM vitrine_horario_categoria");
+    const almoco = await c.query<{ data: string; posicao: number; produto: string }>("SELECT data, posicao, produto FROM vitrine_almoco_dia ORDER BY data, posicao");
     await c.query("COMMIT");
     const porPagina: Vitrine["precos"] = { inicio: new Map(), cardapio: new Map(), produto: new Map() };
     for (const x of precos.rows) porPagina[x.pagina]?.set(x.produto, { centavos: Number(x.preco_centavos), aPartirDe: x.a_partir_de });
@@ -161,6 +164,12 @@ async function ler(p: Pool): Promise<Vitrine> {
       maisPedidos,
       horarios: horarios.rows.map((x) => ({ dia: x.dia, data: x.data, aberta: x.aberta, abre: x.abre, ultimoPedido: x.ultimo_pedido, fecha: x.fecha, motivo: x.motivo })),
       janelas: janelas.rows,
+      almoco: almoco.rows.reduce<{ data: string; produtos: string[] }[]>((dias, x) => {
+        const ultimo = dias.at(-1);
+        if (ultimo?.data === x.data) ultimo.produtos.push(x.produto);
+        else dias.push({ data: x.data, produtos: [x.produto] });
+        return dias;
+      }, []),
       lidaEm: Date.now(),
     };
   } catch (e) {

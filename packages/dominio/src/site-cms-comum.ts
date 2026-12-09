@@ -31,7 +31,17 @@ export type CampoTexto = Base & {
 };
 export type CampoFoto = Base & { tipo: "foto"; opcional?: boolean };
 /** Link: endereço do próprio site ("/cardapio", "/para-empresas#orcamento") ou https:// de fora. */
-export type CampoLink = Base & { tipo: "link" };
+export type CampoLink = Base & { tipo: "link"; opcional?: boolean };
+/** Escolha entre opções fixas do modelo (o valor é a chave da opção). */
+export type CampoEscolha = Base & { tipo: "escolha"; opcoes: Readonly<Record<string, string>> };
+/** Dia e hora no fuso da unidade (Juiz de Fora): "2026-12-24T18:00". */
+export type CampoDataHora = Base & { tipo: "datahora" };
+/** Dia: "2026-12-24". */
+export type CampoData = Base & { tipo: "data" };
+/** Uma categoria do cardápio, pelo endereço dela ("hamburgueres"); vazio quando opcional. */
+export type CampoCategoria = Base & { tipo: "categoria"; opcional?: boolean };
+/** Produtos do cardápio, pelo endereço de cada um ("x-bacon"), sem repetir. */
+export type CampoProdutos = Base & { tipo: "produtos"; max: number };
 export type CampoSimNao = Base & { tipo: "simnao" };
 export type CampoLista = Base & { tipo: "lista"; item: CampoTexto; min: number; max: number; nomeDoItem: string };
 export type CampoGrupo = Base & { tipo: "grupo"; campos: Campos };
@@ -45,14 +55,32 @@ export type CampoRepetir = Base & {
 };
 export type TipoDeBloco = { rotulo: string; campos: Campos };
 export type CampoBlocos = Base & { tipo: "blocos"; tipos: Record<string, TipoDeBloco>; max: number };
-export type Campo = CampoTexto | CampoFoto | CampoLink | CampoSimNao | CampoLista | CampoGrupo | CampoRepetir | CampoBlocos;
+export type Campo =
+  | CampoTexto
+  | CampoFoto
+  | CampoLink
+  | CampoSimNao
+  | CampoLista
+  | CampoGrupo
+  | CampoRepetir
+  | CampoBlocos
+  | CampoEscolha
+  | CampoDataHora
+  | CampoData
+  | CampoCategoria
+  | CampoProdutos;
 export type Campos = Readonly<Record<string, Campo>>;
 
 /** A foto escolhida num campo: o código da foto da biblioteca e o texto alternativo (para quem não vê a foto). */
 export type FotoUsada = { codigo: string; alt: string };
 
-export type ValorDoCampo<C> = C extends { tipo: "texto" }
+export type ValorDoCampo<C> = C extends { tipo: "texto" | "datahora" | "data" | "categoria" }
   ? string
+  : C extends { tipo: "escolha"; opcoes: infer O }
+    ? keyof O & string
+    : C extends { tipo: "produtos" }
+      ? string[]
+  
   : C extends { tipo: "foto"; opcional: true }
     ? FotoUsada | null
     : C extends { tipo: "foto" }
@@ -114,7 +142,7 @@ const google = (titulo: string) =>
   rotulo: "Busca do Google e prévia no WhatsApp",
   ajuda: `O título e a frase que aparecem no Google e quando alguém compartilha a página. ${titulo}`,
   campos: {
-    titulo: { tipo: "texto", rotulo: "Título para o Google", max: 70, min: 10, ajuda: "Até 70 letras. Diga o que é e onde (ex.: Coffee break em Juiz de Fora)." },
+    titulo: { tipo: "texto", rotulo: "Título para o Google", max: 70, min: 5, ajuda: "De 5 a 70 letras. Diga o que é e onde (ex.: Coffee break em Juiz de Fora)." },
     descricao: { tipo: "texto", rotulo: "Descrição para o Google", max: 170, min: 50, linhas: 3, ajuda: "De 50 a 170 letras: o resumo que aparece embaixo do título." },
   },
   }) as const;
@@ -122,6 +150,34 @@ type ExtraDoTexto = Omit<Partial<CampoTexto>, "tipo" | "rotulo">;
 const textoCurto = (rotulo: string, max = 140, extra: ExtraDoTexto = {}) => ({ tipo: "texto", rotulo, max, ...extra }) as const;
 const textoLongo = (rotulo: string, max = 600, extra: ExtraDoTexto = {}) => ({ tipo: "texto", rotulo, max, linhas: 4, ...extra }) as const;
 const foto = (rotulo: string) => ({ tipo: "foto", rotulo }) as const;
+const fotoOpcional = (rotulo: string) => ({ tipo: "foto", rotulo, opcional: true }) as const;
+const categoria = (rotulo: string, opcional = false) => ({ tipo: "categoria", rotulo, ...(opcional ? { opcional: true as const } : {}) }) as const;
+const linkOpcional = (rotulo: string) => ({ tipo: "link", rotulo, opcional: true }) as const;
+/** Os textos de um turno do cardápio (entrada "Agora", E25.2). */
+const turnoDoCardapio = (rotulo: string) =>
+  ({
+    tipo: "grupo",
+    rotulo,
+    campos: {
+      saudacao: textoCurto("Saudação", 80),
+      titulo: textoCurto("Título da faixa", 60),
+      texto: textoCurto("Texto da faixa", 200),
+      foto: foto("Foto da faixa"),
+      botao: textoCurto("Texto do botão", 40),
+      categoria: categoria("O botão leva para a categoria"),
+      maisPedidos: textoCurto("Título dos mais pedidos", 60),
+      tituloDasCategorias: textoCurto("Título das categorias do turno", 60),
+      prioridade: {
+        tipo: "repetir",
+        rotulo: "Categorias em destaque no turno",
+        nomeDoItem: "categoria",
+        min: 0,
+        max: 3,
+        ajuda: "Até 3 categorias que aparecem grandes e primeiro neste turno, na ordem. As outras vêm depois, na ordem do cadastro.",
+        campos: { categoria: categoria("Categoria") },
+      },
+    },
+  }) as const;
 const fotosComLegenda = (rotulo: string, min: number, max: number, ajuda?: string) =>
   ({
   tipo: "repetir",
@@ -423,6 +479,122 @@ export const MODELOS = {
       },
     },
   },
+  // ---------------------------------------------------------------- E25.5 (CMS completo)
+  avisos: {
+    nome: "Avisos e campanhas",
+    campos: {
+      avisos: {
+        tipo: "repetir",
+        rotulo: "Avisos",
+        nomeDoItem: "aviso",
+        min: 0,
+        max: 10,
+        ajuda: "Faixa no alto do site que entra e sai sozinha na data e hora marcadas (horário da loja). Ex.: fechado no feriado, festival do hambúrguer.",
+        campos: {
+          texto: textoCurto("Texto do aviso", 160),
+          onde: { tipo: "escolha", rotulo: "Onde aparece", opcoes: { todas: "Em todas as páginas", inicio: "Só no Início" } },
+          entra: { tipo: "datahora", rotulo: "Entra em" },
+          sai: { tipo: "datahora", rotulo: "Sai em" },
+          link: linkOpcional("Leva para (opcional)"),
+          textoDoLink: textoCurto("Texto do link (opcional)", 40, { min: 0 }),
+        },
+      },
+    },
+  },
+  agenda: {
+    nome: "Agenda",
+    campos: {
+      google: google(""),
+      titulo: textoCurto("Título da página", 60),
+      apoio: textoLongo("Frase embaixo do título (pode ficar vazia)", 280, { min: 0 }),
+      eventos: {
+        tipo: "repetir",
+        rotulo: "Eventos",
+        nomeDoItem: "evento",
+        min: 0,
+        max: 30,
+        ajuda: "Cada evento sai do site sozinho depois do dia dele. Na semana do evento ele aparece também no Início.",
+        campos: {
+          titulo: textoCurto("Nome do evento", 80),
+          data: { tipo: "data", rotulo: "Dia" },
+          hora: textoCurto("Horário (pode ficar vazio)", 30, { min: 0, ajuda: "Ex.: a partir das 19h." }),
+          texto: textoLongo("Texto", 600),
+          foto: fotoOpcional("Foto (opcional)"),
+          link: linkOpcional("Leva para (opcional)"),
+        },
+      },
+    },
+  },
+  "quem-somos": {
+    nome: "Quem somos",
+    campos: {
+      google: google(""),
+      abertura: { tipo: "grupo", rotulo: "Abertura", campos: { titulo: textoCurto("Frase grande", 90), texto: textoLongo("Texto", 400) } },
+      fotos: { tipo: "repetir", rotulo: "Fotos da abertura", nomeDoItem: "foto", min: 3, max: 3, campos: { foto: foto("Foto") } },
+      historia: {
+        tipo: "grupo",
+        rotulo: "Nossa história",
+        campos: {
+          resumo: textoLongo("História", 1600, { linhas: 6 }),
+          marcos: {
+            tipo: "repetir",
+            rotulo: "Linha do tempo",
+            nomeDoItem: "marco",
+            min: 0,
+            max: 12,
+            ajuda: "Os marcos da casa, com o ano (ex.: 2026, a abertura). Pode ficar vazia até a história real chegar.",
+            campos: { ano: textoCurto("Ano", 4, { formato: "ano" }), texto: textoCurto("O que aconteceu", 200) },
+          },
+        },
+      },
+      missao: textoLongo("Missão", 400),
+      visao: textoLongo("Visão", 400),
+      valores: { tipo: "lista", rotulo: "Valores", item: textoCurto("Valor", 120), min: 1, max: 8, nomeDoItem: "valor" },
+      valoresDaCasa: {
+        tipo: "repetir",
+        rotulo: "O jeito da casa (aparece no Início)",
+        nomeDoItem: "item",
+        min: 3,
+        max: 3,
+        campos: { titulo: textoCurto("Título", 40), texto: textoCurto("Texto", 200) },
+      },
+      fotosNoInicio: { tipo: "repetir", rotulo: "Fotos da história no Início", nomeDoItem: "foto", min: 2, max: 2, campos: { foto: foto("Foto") } },
+    },
+  },
+  cardapio: {
+    nome: "Cardápio no site",
+    campos: {
+      google: google("Os produtos, as categorias, os horários e o que acabou vêm do sistema."),
+      turnos: {
+        tipo: "grupo",
+        rotulo: "Textos de cada turno",
+        ajuda: "A faixa do alto do cardápio e a ordem das categorias mudam conforme a hora do dia.",
+        campos: {
+          manha: turnoDoCardapio("Manhã"),
+          almoco: turnoDoCardapio("Almoço"),
+          tarde: turnoDoCardapio("Tarde"),
+          noite: turnoDoCardapio("Noite"),
+          fechado: turnoDoCardapio("Casa fechada"),
+        },
+      },
+      categorias: {
+        tipo: "repetir",
+        rotulo: "Textos e fotos das categorias",
+        nomeDoItem: "categoria",
+        min: 0,
+        max: 40,
+        ajuda: "Nome curto nas abas, frase e foto da porta de cada categoria. Categoria fora da lista usa o nome e a descrição do cadastro.",
+        campos: {
+          categoria: categoria("Categoria"),
+          nomeCurto: textoCurto("Nome curto nas abas (pode ficar vazio)", 30, { min: 0 }),
+          frase: textoCurto("Frase da categoria (pode ficar vazia)", 120, { min: 0 }),
+          foto: fotoOpcional("Foto da porta (opcional; sem ela, a do primeiro produto com foto)"),
+        },
+      },
+      destaques: { tipo: "produtos", rotulo: "Destaques da casa", max: 12, ajuda: "Ganham o selo Destaque, vêm primeiro na categoria e aparecem no alto do cardápio." },
+      escondidos: { tipo: "produtos", rotulo: "Escondidos só no site", max: 200, ajuda: "Somem do site (cardápio, busca, Início e mapa do site); continuam vendendo na loja." },
+    },
+  },
 } as const satisfies Record<string, { nome: string; campos: Campos }>;
 
 export type Modelo = keyof typeof MODELOS;
@@ -441,6 +613,11 @@ export const PAGINAS_FIXAS = [
   { chave: "visite", modelo: "visite", endereco: "/visite", nome: "Visite" },
   { chave: "perguntas", modelo: "perguntas", endereco: "/perguntas", nome: "Perguntas" },
   { chave: "privacidade", modelo: "privacidade", endereco: "/privacidade", nome: "Política de privacidade" },
+  // E25.5 (CMS completo, migração 0071)
+  { chave: "quem-somos", modelo: "quem-somos", endereco: "/quem-somos", nome: "Quem somos" },
+  { chave: "cardapio", modelo: "cardapio", endereco: "/cardapio", nome: "Cardápio no site" },
+  { chave: "agenda", modelo: "agenda", endereco: "/agenda", nome: "Agenda" },
+  { chave: "avisos", modelo: "avisos", endereco: null, nome: "Avisos e campanhas" },
 ] as const satisfies readonly { chave: string; modelo: Modelo; endereco: string | null; nome: string }[];
 export type ChaveFixa = (typeof PAGINAS_FIXAS)[number]["chave"];
 
@@ -500,7 +677,7 @@ export function enderecoSugerido(titulo: string): string {
 }
 
 /** Endereços internos que um link pode usar sem a página existir no painel (as telas do sistema no site). */
-export const LINKS_DO_SISTEMA: readonly string[] = ["/", "/cardapio", "/quem-somos", "/para-empresas", "/visite", "/perguntas", "/privacidade"];
+export const LINKS_DO_SISTEMA: readonly string[] = ["/", "/cardapio", "/quem-somos", "/para-empresas", "/visite", "/perguntas", "/privacidade", "/agenda"];
 
 // ---------------------------------------------------------------------------------------------------------------
 // 4. Conferir e arrumar o conteúdo (gravação)
@@ -630,7 +807,7 @@ function arrumarCampo(c: Campo, valor: unknown, onde: string, k: Conferindo): un
       const t = typeof valor === "string" ? valor.trim() : "";
       if (valor !== undefined && valor !== "" && typeof valor !== "string") k.erros.push(`${onde}: link em formato inválido.`);
       else if (!t) {
-        if (!k.rascunho) k.erros.push(`${onde}: diga para onde o link leva.`);
+        if (!k.rascunho && !c.opcional) k.erros.push(`${onde}: diga para onde o link leva.`);
       } else if (!linkValido(t)) k.erros.push(`${onde}: use um endereço do site começando com "/" (ex.: /cardapio) ou um link https:// completo.`);
       return t;
     }
@@ -643,6 +820,41 @@ function arrumarCampo(c: Campo, valor: unknown, onde: string, k: Conferindo): un
       return arrumarCampos(c.campos, valor, onde, k);
     case "repetir":
       return arrumarLista(valor, c, onde, k, (v, i) => arrumarCampos(c.campos, v, `${onde}, ${c.nomeDoItem} ${i + 1}`, k));
+    case "escolha": {
+      const t = typeof valor === "string" ? valor : "";
+      if (t && Object.hasOwn(c.opcoes, t)) return t;
+      if (!(k.rascunho && (valor === undefined || valor === ""))) k.erros.push(`${onde}: escolha uma das opções (${Object.values(c.opcoes).join(", ")}).`);
+      return "";
+    }
+    case "datahora":
+    case "data": {
+      const t = typeof valor === "string" ? valor.trim() : "";
+      if (!t) {
+        if (!k.rascunho) k.erros.push(`${onde}: preencha ${c.tipo === "data" ? "o dia" : "o dia e a hora"}.`);
+        return "";
+      }
+      if (!(c.tipo === "data" ? dataValida(t) : dataHoraValida(t))) k.erros.push(`${onde}: ${c.tipo === "data" ? "dia" : "dia e hora"} inválido.`);
+      return t;
+    }
+    case "categoria": {
+      const t = typeof valor === "string" ? valor.trim() : "";
+      if (!t) {
+        if (!k.rascunho && !c.opcional) k.erros.push(`${onde}: escolha a categoria.`);
+        return "";
+      }
+      if (!REGRA_DO_ENDERECO_DO_CARDAPIO.test(t)) k.erros.push(`${onde}: categoria inválida.`);
+      return t;
+    }
+    case "produtos": {
+      if (valor === undefined && k.rascunho) return [];
+      if (!Array.isArray(valor) || valor.some((x) => typeof x !== "string" || !REGRA_DO_ENDERECO_DO_CARDAPIO.test(x))) {
+        k.erros.push(`${onde}: lista de produtos inválida.`);
+        return [];
+      }
+      const unicos = [...new Set(valor as string[])];
+      if (unicos.length > c.max) k.erros.push(`${onde}: no máximo ${c.max} produtos.`);
+      return unicos.slice(0, c.max);
+    }
     case "blocos":
       return arrumarLista(valor, { min: 0, max: c.max, nomeDoItem: "bloco" }, onde, k, (v, i) => {
         const tipo = v && typeof v === "object" ? (v as Record<string, unknown>).tipo : undefined;
@@ -668,6 +880,23 @@ function arrumarCampos(campos: Campos, valor: unknown, onde: string, k: Conferin
   const saida: Record<string, unknown> = {};
   for (const [chave, c] of Object.entries(campos)) saida[chave] = arrumarCampo(c, v[chave], onde ? `${onde} › ${c.rotulo}` : c.rotulo, k);
   return saida;
+}
+
+/** Endereço de categoria e de produto do cardápio (o mesmo de site_slug, migração 0052). */
+export const REGRA_DO_ENDERECO_DO_CARDAPIO = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/** "2026-12-24": dia que existe. */
+export function dataValida(t: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  if (!m) return false;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.toISOString().slice(0, 10) === t;
+}
+
+/** "2026-12-24T18:00": dia e hora que existem (no fuso da unidade). */
+export function dataHoraValida(t: string): boolean {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/.exec(t);
+  return !!m && dataValida(m[1]!) && Number(m[2]) < 24 && Number(m[3]) < 60;
 }
 
 /** Tamanho máximo do conteúdo de uma página (o banco também confere). */
@@ -699,7 +928,7 @@ export function secoesDoModelo(modelo: Modelo): { chave: string; rotulo: string 
 // 5. Fotos, links e textos que o conteúdo usa
 // ---------------------------------------------------------------------------------------------------------------
 
-type Achado = { onde: string; foto?: FotoUsada; link?: string; texto?: string };
+type Achado = { onde: string; foto?: FotoUsada; link?: string; texto?: string; categoria?: string; produtos?: string[] };
 
 function percorrer(c: Campo, valor: unknown, onde: string, saida: Achado[]) {
   if (valor === null || valor === undefined) return;
@@ -714,6 +943,15 @@ function percorrer(c: Campo, valor: unknown, onde: string, saida: Achado[]) {
       if (typeof valor === "string") saida.push({ onde, link: valor });
       return;
     case "simnao":
+    case "escolha":
+    case "datahora":
+    case "data":
+      return;
+    case "categoria":
+      if (typeof valor === "string" && valor) saida.push({ onde, categoria: valor });
+      return;
+    case "produtos":
+      if (Array.isArray(valor) && valor.length) saida.push({ onde, produtos: valor as string[] });
       return;
     case "lista":
       if (Array.isArray(valor)) valor.forEach((v, i) => typeof v === "string" && saida.push({ onde: `${onde}, ${c.nomeDoItem} ${i + 1}`, texto: v }));
@@ -782,11 +1020,23 @@ export type ConferenciaDoSite = {
 export function conferirAntesDePublicar(
   modelo: Modelo,
   conteudo: ConteudoQualquer,
-  contexto: { enderecosNoAr: ReadonlySet<string>; fotosDaBiblioteca: ReadonlySet<string>; provisorios: readonly string[] },
+  contexto: {
+    enderecosNoAr: ReadonlySet<string>;
+    fotosDaBiblioteca: ReadonlySet<string>;
+    provisorios: readonly string[];
+    /** O cardápio de agora (endereços das categorias e dos produtos), para avisar o que não existe mais. */
+    cardapio?: { categorias: ReadonlySet<string>; produtos: ReadonlySet<string> };
+  },
 ): ConferenciaDoSite {
   const bloqueios: string[] = [];
   const avisos: string[] = [];
   for (const a of achados(modelo, conteudo)) {
+    if (a.categoria && contexto.cardapio && !contexto.cardapio.categorias.has(a.categoria))
+      avisos.push(`${a.onde}: a categoria "${a.categoria}" não está no cardápio agora (sem produto, desligada ou com outro nome).`);
+    if (a.produtos && contexto.cardapio) {
+      const faltam = a.produtos.filter((x) => !contexto.cardapio!.produtos.has(x));
+      if (faltam.length) avisos.push(`${a.onde}: ${faltam.length === 1 ? "o produto" : "os produtos"} ${faltam.join(", ")} não ${faltam.length === 1 ? "está" : "estão"} no cardápio agora (desligado ou com outro nome).`);
+    }
     if (a.foto) {
       if (a.foto.alt.trim().length < 3) bloqueios.push(`${a.onde}: falta o texto alternativo da foto (o que aparece na foto, para quem não vê).`);
       if (!contexto.fotosDaBiblioteca.has(a.foto.codigo)) bloqueios.push(`${a.onde}: a foto não está na biblioteca.`);
@@ -801,6 +1051,10 @@ export function conferirAntesDePublicar(
         avisos.push(`${a.onde}: título com ${a.texto.length} letras fica grande no celular (o ideal é até ${TITULO_LONGO_NO_CELULAR}).`);
     }
   }
+  // Avisos com data: tem que sair depois de entrar.
+  if (modelo === "avisos")
+    for (const [i, x] of ((conteudo.avisos ?? []) as { entra?: string; sai?: string }[]).entries())
+      if (x.entra && x.sai && x.sai <= x.entra) bloqueios.push(`Avisos, aviso ${i + 1}: a hora de sair precisa ser depois da hora de entrar.`);
   if (contexto.provisorios.length) {
     const nomes = secoesDoModelo(modelo).filter((s) => contexto.provisorios.includes(s.chave)).map((s) => s.rotulo);
     avisos.push(`Partes ainda provisórias (a confirmar com o responsável): ${nomes.join(", ")}. Elas vão ao ar com a marca de provisório e impedem a ida para produção.`);
