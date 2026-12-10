@@ -401,7 +401,9 @@ describe("configuração na gestão (delivery.configurar)", () => {
       [{ pedidoMinimoCentavos: 10.5 }, /centavos inteiros/],
       [{ limitePorFaixa: 0 }, /1 a 500/],
       [{ prazoExtraMin: 181 }, /0 a 180/],
-      [{ pagamentoOnline: true }, /formato|Unrecognized|inválid/i],
+      // Pagar na entrega continua desligado (o pagamento online, a casa liga: E27).
+      [{ pagarNaEntrega: true }, /formato|Unrecognized|inválid/i],
+      [{ pagamentoOnline: "sim" }, /pagamento online/],
     ] as const) {
       const e = await erroDe(salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, ...extra }));
       expect(e.codigo).toBe("dados_invalidos");

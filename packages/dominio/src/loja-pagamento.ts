@@ -29,6 +29,8 @@ import { enviarRodadaNaTrx, inserirItem, reservarRodadaNaTrx, travarPedido } fro
 import { comLimite, ESPERA_DO_PROVEDOR_MS, tratarAvisoPix, tratarPagamentoPix } from "./pix";
 import { conferirCobrancaCriada, validadeDoPixEmMinutos, type PagamentoDoProvedor, type ProvedorPix } from "./pix-provedor";
 import { ProvedorPixSimulado } from "./pix-simulador";
+import { calcularPrecoDoItem } from "./preco-do-item";
+import type { EscolhaDoItem } from "./produtos-comum";
 import type { Ator } from "./sessao";
 
 export * from "./loja-pagamento-comum";
@@ -155,7 +157,11 @@ export async function pagarPedidoOnline(
       rodadaId = r.rodadaId;
       const visto = rev.itens[n]!;
       if (visto.unitarioCentavos === null) throw new ErroDeRegra("conflito", visto.problema ?? "Um item não está disponível.");
-      await sql`UPDATE pedido_item SET unitario_centavos = ${visto.unitarioCentavos}, total_centavos = ${visto.totalCentavos} WHERE id = ${r.itemId}`.execute(trx);
+      // O preço que o cliente viu e vai pagar fica gravado no item (o envio não o troca; decisão 0057).
+      const preco = await calcularPrecoDoItem(trx, i.produtoId, "delivery", (i.escolha ?? {}) as EscolhaDoItem);
+      if (preco.unitarioCentavos !== visto.unitarioCentavos) throw new ErroDeRegra("conflito", "O preço mudou agora. Confira o pedido e toque em Pagar de novo.");
+      await sql`UPDATE pedido_item SET unitario_centavos = ${preco.unitarioCentavos}, total_centavos = ${preco.unitarioCentavos * i.quantidade},
+        preco = ${JSON.stringify(preco)}::jsonb WHERE id = ${r.itemId}`.execute(trx);
     }
     // 6. A reserva da rodada inteira (adicionais e ingredientes divididos entre produtos somados; margem do delivery).
     const reserva = await reservarRodadaNaTrx(trx, ator, p, rodadaId, validadeMin + FOLGA_DA_RESERVA_MINUTOS);
