@@ -32,6 +32,7 @@ import { ProvedorPixSimulado } from "./pix-simulador";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import type { EscolhaDoItem } from "./produtos-comum";
 import type { Ator } from "./sessao";
+import type { LOGINS_TECNICOS } from "./usuarios-tecnicos";
 
 export * from "./loja-pagamento-comum";
 
@@ -43,7 +44,7 @@ export const GERANDO_NO_MAXIMO_SEGUNDOS = 120;
 export const CONFERENCIA_ONLINE = { porVolta: 20, intervaloSegundos: 30, esperaInicialSegundos: 20, margemDeExpiracaoSegundos: 60 } as const;
 /** Quem recebe o alerta de pagamento online a devolver (os mesmos do Pix do caixa). */
 const PARA = ["gerente_geral", "gerente", "dono", "administrador"] as const;
-export const LOGIN_DO_SISTEMA_DA_LOJA = "sistema.loja_online";
+export const LOGIN_DO_SISTEMA_DA_LOJA: (typeof LOGINS_TECNICOS)[number] = "sistema.loja_online";
 
 const resumoDoSegredo = (s: string) => createHash("sha256").update(`loja-acompanhar:${s}`, "utf8").digest();
 /** O segredo do link de acompanhamento: derivado da chave do carrinho (que já é o segredo do pedido no aparelho). */
