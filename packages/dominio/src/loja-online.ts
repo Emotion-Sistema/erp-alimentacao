@@ -153,7 +153,7 @@ async function situacaoDoDelivery(db: Banco, u: Unidade): Promise<{ aberta: bool
  * Pedidos do delivery na faixa de horário de agora (os não cancelados): o que conta para o limite. Nesta etapa só o
  * atendente abre pedido do delivery; na E27 o pedido online pago também conta aqui.
  */
-async function pedidosNaFaixa(db: Banco, unidadeId: number, faixaMinutos: FaixaDeMinutos): Promise<{ pedidos: number; comecou: Date; acaba: Date }> {
+export async function pedidosNaFaixa(db: Banco, unidadeId: number, faixaMinutos: FaixaDeMinutos): Promise<{ pedidos: number; comecou: Date; acaba: Date }> {
   const r = (
     await sql<{ pedidos: number; comecou: Date; acaba: Date }>`
       WITH f AS (SELECT date_bin(make_interval(mins => ${faixaMinutos}), now(), timestamptz '2000-01-01 00:00:00+00') AS comecou)

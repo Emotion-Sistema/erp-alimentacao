@@ -39,6 +39,7 @@ import {
   atorDaLojaOnline,
   cancelarItemEnviado,
   escolherComoReceber,
+  pedidosNaFaixa,
   estornarPagamento,
   lancarItem as lancarItemNoPedido,
   mudarItem,
@@ -526,21 +527,22 @@ describe("revisão: ninguém segura o estoque sem pagar (B4)", () => {
 
   it("o limite por faixa conta os pagos e os que esperam o pagamento: com 1 vaga, dois Pagar ao mesmo tempo, só 1 passa", async () => {
     const b = await base("50");
-    const ocupadas = Number((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido p WHERE p.canal = 'delivery' AND p.aberto_em >= date_bin(interval '30 minutes', now(), timestamptz '2000-01-01')
-      AND NOT EXISTS (SELECT 1 FROM pedido_fim x WHERE x.pedido_id = p.id AND x.situacao = 'cancelado')
-      AND (NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id) OR EXISTS (SELECT 1 FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.pedido_id = p.id
-        AND (lp.estado = 'pago' OR (lp.estado IN ('criando', 'aguardando') AND coalesce(lp.expira_em > now(), true)))))`.execute(db)).rows[0]!.n);
+    // Um pedido do delivery de OUTRA unidade na mesma faixa (outro arquivo de teste pode deixar) não conta para a loja online.
+    // A ocupação vem da PRÓPRIA regra (a mesma consulta do "Pagar"), nunca de uma cópia dela no teste.
+    const loja = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
+    const outraUnidade = (await sql<{ id: number }>`SELECT id FROM unidade WHERE id <> ${loja} ORDER BY id LIMIT 1`.execute(db)).rows[0]?.id;
+    if (outraUnidade) await sql`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${outraUnidade}, 'retirada', 'delivery', 'Outra', ${gerente.usuarioId})`.execute(db);
+    const ocupadas = (await pedidosNaFaixa(db, loja, 30)).pedidos;
     await REGRAS_COM({ limitePorFaixa: ocupadas + 1 });
     try {
-      // Duas conexões: os dois "Pagar" disputam a última vaga sob a trava da faixa.
-      const c1 = corpo(b.prato, 1);
-      const c2 = corpo(b.prato, 1);
-      const r = await Promise.allSettled([pagar(c1, pix, db), pagar(c2, pix, outroDb)]);
+      // Duas conexões, cinco "Pagar" ao mesmo tempo disputando a última vaga sob a trava da faixa: só um passa.
+      const cs = Array.from({ length: 5 }, () => corpo(b.prato, 1));
+      const r = await Promise.allSettled(cs.map((c, i) => pagar(c, pix, i % 2 ? outroDb : db)));
       expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
-      const recusa = r.find((x) => x.status === "rejected") as PromiseRejectedResult;
-      expect((recusa.reason as ErroDeRegra).message).toMatch(/A cozinha está cheia agora/);
+      for (const x of r.filter((y): y is PromiseRejectedResult => y.status === "rejected")) expect((x.reason as ErroDeRegra).message).toMatch(/A cozinha está cheia agora/);
+      expect((await pedidosNaFaixa(db, loja, 30)).pedidos).toBe(ocupadas + 1);
       // Quem só espera o pagamento ocupa a vaga; vencido, ela volta.
-      const aceito = r[0]!.status === "fulfilled" ? c1 : c2;
+      const aceito = cs[r.findIndex((x) => x.status === "fulfilled")]!;
       expect((await erroDe(pagar(corpo(b.prato, 1)))).message).toMatch(/A cozinha está cheia agora/);
       expect(await encerrarSemPagamento(db, (await doCarrinho(aceito.chave)).pagamento, "expirado")).toBe(true);
       expect((await pagar(corpo(b.prato, 1))).pedido.situacao).toBe("aguardando_pagamento");
