@@ -76,6 +76,7 @@ type LinhaDaConfig = {
   aceita_retirada: boolean;
   pedido_minimo_centavos: number;
   frete_gratis_acima_centavos: number | null;
+  pagamento_online: boolean;
   limite_por_faixa: number | null;
   faixa_minutos: number;
   prazo_extra_min: number;
@@ -88,7 +89,7 @@ export async function configDaLojaOnline(db: Banco, unidadeId: number): Promise<
   const c = (
     await sql<LinhaDaConfig>`
       SELECT c.aceita_entrega, c.aceita_retirada, c.pedido_minimo_centavos, c.frete_gratis_acima_centavos, c.limite_por_faixa,
-        c.faixa_minutos, c.prazo_extra_min, u.nome AS por, c.em
+        c.faixa_minutos, c.prazo_extra_min, c.pagamento_online, u.nome AS por, c.em
       FROM loja_online_config c JOIN usuario u ON u.id = c.por
       WHERE c.unidade_id = ${unidadeId} ORDER BY c.id DESC LIMIT 1`.execute(db)
   ).rows[0];
@@ -102,7 +103,7 @@ export async function configDaLojaOnline(db: Banco, unidadeId: number): Promise<
       limitePorFaixa: c.limite_por_faixa,
       faixaMinutos: c.faixa_minutos as FaixaDeMinutos,
       prazoExtraMin: c.prazo_extra_min,
-      pagamentoOnline: false,
+      pagamentoOnline: c.pagamento_online,
       pagarNaEntrega: false,
     },
     ultima: { por: c.por, em: new Date(c.em).toISOString() },
@@ -168,7 +169,7 @@ const horaLocal = (d: Date, fuso: string) => new Intl.DateTimeFormat("pt-BR", { 
  * bairros atendidos com a taxa. Os ids de produto, tamanho, adicional e combo são as referências do pedido (como na
  * página da mesa, decisão 0034); nada mais interno.
  */
-export async function cardapioOnline(db: Banco): Promise<CardapioOnline> {
+export async function cardapioOnline(db: Banco, opcoes: PagamentoNoAmbiente = {}): Promise<CardapioOnline> {
   const u = await unidadeDaLojaOnline(db);
   const [{ config }, situacao, bairros, itens] = await Promise.all([
     configDaLojaOnline(db, u.id),
@@ -185,8 +186,9 @@ export async function cardapioOnline(db: Banco): Promise<CardapioOnline> {
     pedidoMinimoCentavos: config.pedidoMinimoCentavos,
     freteGratisAcimaCentavos: config.freteGratisAcimaCentavos,
     cheia: faixa !== null && config.limitePorFaixa !== null && faixa.pedidos >= config.limitePorFaixa,
-    pagamentoOnline: false,
-    avisoPagamento: AVISO_DO_PAGAMENTO,
+    pagamentoOnline: pagamentoLigado(config, opcoes),
+    avisoPagamento: pagamentoLigado(config, opcoes) ? null : AVISO_DO_PAGAMENTO,
+    simulacao: pagamentoLigado(config, opcoes) && opcoes.simulacao === true,
   };
   return {
     loja,
@@ -198,7 +200,14 @@ export async function cardapioOnline(db: Banco): Promise<CardapioOnline> {
 
 // ---------------------------------------------------------------- público: revisar o pedido
 
-const esquemaRevisar = z
+/**
+ * O que o servidor sabe do pagamento no ambiente (o provedor de pagamento existe e liga aqui; nunca o que a tela diz).
+ * Sem isto (ou com `pagamentoNoAmbiente` falso), o pagamento online fica desligado mesmo com a chave da casa ligada.
+ */
+export type PagamentoNoAmbiente = { pagamentoNoAmbiente?: boolean; simulacao?: boolean };
+const pagamentoLigado = (config: ConfigDaLojaOnline, o: PagamentoNoAmbiente) => config.pagamentoOnline && o.pagamentoNoAmbiente === true;
+
+export const esquemaRevisar = z
   .object(
     {
       chave: z.string({ error: "Chave inválida." }).regex(/^[A-Za-z0-9_-]{8,100}$/, "Chave inválida."),
@@ -225,7 +234,7 @@ function problemaDaSituacao(s: SituacaoDoProduto, voltaAs: string | null): strin
  * Revisa o carrinho: tudo calculado aqui, nada confiado ao navegador. Devolve o que pode entrar, o total e o que
  * impede fechar o pedido agora. Não grava nada.
  */
-export async function revisarPedidoOnline(db: Banco, dados: unknown, opcoes: { contaId?: number | null } = {}): Promise<RevisaoDoPedidoOnline> {
+export async function revisarPedidoOnline(db: Banco, dados: unknown, opcoes: { contaId?: number | null } & PagamentoNoAmbiente = {}): Promise<RevisaoDoPedidoOnline> {
   const d = validar(esquemaRevisar, dados);
   const contaId = opcoes.contaId ?? null;
   const u = await unidadeDaLojaOnline(db);
@@ -326,7 +335,7 @@ export async function revisarPedidoOnline(db: Banco, dados: unknown, opcoes: { c
         itens: itens.filter((i) => !i.problema).map((i) => ({ categoriaId: categoriaDe.get(i.produtoId)!, totalCentavos: i.totalCentavos })),
         subtotalCentavos: subtotal,
         taxaCentavos: semDesconto.taxaEntregaCentavos,
-      })
+      }, { convenio: !pagamentoLigado(config, opcoes) })
     : { desconto: null, avisos: [] };
   const contas = contasDoPedidoOnline({ ...regras, descontoCentavos: daConta.desconto?.centavos ?? 0 });
   // Quem pede: a conta logada ou o convidado com nome e telefone (o servidor não guarda nada disso nesta etapa).
@@ -370,21 +379,9 @@ export async function revisarPedidoOnline(db: Banco, dados: unknown, opcoes: { c
     estimativa,
     impedimentos,
     pronto: impedimentos.length === 0,
-    podePagar: false,
-    avisoPagamento: AVISO_DO_PAGAMENTO,
+    podePagar: impedimentos.length === 0 && pagamentoLigado(config, opcoes),
+    avisoPagamento: pagamentoLigado(config, opcoes) ? null : AVISO_DO_PAGAMENTO,
   };
-}
-
-/**
- * "Pagar" (E27). Enquanto o pagamento online estiver desligado, sempre recusa, sem gravar nada: o pedido online não
- * vai para a cozinha nem baixa estoque sem a confirmação autenticada do provedor. O formato é conferido antes (o mesmo
- * da revisão), para a recusa não servir de atalho a dados ruins.
- */
-export async function pedirOnline(dados: unknown): Promise<never> {
-  validar(esquemaRevisar, dados);
-  // PAGAMENTO_ONLINE_LIGADO é falso e o banco recusa ligar (migração 0068). Ligar é a E27 (migração nova, provedor e
-  // revisão): até lá não existe caminho que grave pedido online.
-  throw new ErroDeRegra("conflito", AVISO_DO_PAGAMENTO);
 }
 
 // ---------------------------------------------------------------- gestão
@@ -439,6 +436,8 @@ const esquemaConfig = z
       limitePorFaixa: z.number({ error: "Limite inválido." }).int("Limite: número inteiro.").min(1, "Limite de 1 a 500 pedidos.").max(500, "Limite de 1 a 500 pedidos.").nullable(),
       faixaMinutos: z.literal(FAIXAS_DE_MINUTOS, { error: "Faixa de 15, 30 ou 60 minutos." }),
       prazoExtraMin: z.number({ error: "Prazo inválido." }).int("Prazo: minutos inteiros.").min(0, "Prazo a mais de 0 a 180 minutos.").max(180, "Prazo a mais de 0 a 180 minutos."),
+      /** "Aceitar pagamento online" (E27, decisão 0057). Sem o campo, fica como estava. */
+      pagamentoOnline: z.boolean({ error: "Diga se a loja aceita pagamento online." }).optional(),
     },
     { error: "Regras em formato inválido." },
   )
@@ -453,13 +452,13 @@ export async function salvarConfigDaLojaOnline(db: Banco, ator: Ator | null, dad
   await db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_online_config:${u.id}`}))`.execute(trx);
     const { config: antes } = await configDaLojaOnline(trx, u.id);
-    const depois: ConfigDaLojaOnline = { ...d, pagamentoOnline: false, pagarNaEntrega: false };
+    const depois: ConfigDaLojaOnline = { ...d, pagamentoOnline: d.pagamentoOnline ?? antes.pagamentoOnline, pagarNaEntrega: false };
     if (JSON.stringify(antes) === JSON.stringify({ ...antes, ...depois })) return;
     const r = await sql<{ id: string }>`
       INSERT INTO loja_online_config (unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, frete_gratis_acima_centavos,
-        limite_por_faixa, faixa_minutos, prazo_extra_min, por)
+        limite_por_faixa, faixa_minutos, prazo_extra_min, pagamento_online, por)
       VALUES (${u.id}, ${d.aceitaEntrega}, ${d.aceitaRetirada}, ${d.pedidoMinimoCentavos}, ${d.freteGratisAcimaCentavos}, ${d.limitePorFaixa},
-        ${d.faixaMinutos}, ${d.prazoExtraMin}, ${quem.usuarioId})
+        ${d.faixaMinutos}, ${d.prazoExtraMin}, ${depois.pagamentoOnline}, ${quem.usuarioId})
       RETURNING id`.execute(trx);
     await auditar(trx, {
       usuarioId: quem.usuarioId,

@@ -41,7 +41,7 @@ import {
   type PagamentoDaConta,
 } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
-import { AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
+import { AUTOR_DO_PAGAMENTO_ONLINE, AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
 import { descontoDoConvenio } from "./convenios-comum";
 import { notaDoPedidoNoCaixa } from "./fiscal-caixa";
 import { contaQuitada } from "./pedidos";
@@ -115,10 +115,21 @@ export async function calcularConta(db: Banco, pedidoId: number, opcoes: { comNo
       ORDER BY r.numero, i.id`.execute(db)
   ).rows.map((l) => ({ itemId: l.id, produto: l.produto, quantidade: l.qtd, unitarioCentavos: l.unitario, totalCentavos: l.unitario * l.qtd, cliente: l.cliente, categoriaId: l.categoria }));
   const itensCentavos = linhas.reduce((t, l) => t + l.totalCentavos, 0);
-  const desconto = await descontoAtual(db, pedidoId, linhas, itensCentavos);
+  // Pedido online (E27, decisão 0057): o desconto e a taxa de entrega são os gravados no "Pagar" (os do valor pago). Antes
+  // da liberação (nada enviado), a conta é zero.
+  const online = (
+    await sql<{ desconto: number; tipo: string | null; entrega: number }>`
+      SELECT desconto_centavos AS desconto, desconto_tipo AS tipo, taxa_entrega_centavos AS entrega FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)
+  ).rows[0];
+  const desconto: DescontoDaConta | null = online
+    ? itensCentavos > 0 && online.desconto > 0
+      ? { tipo: "valor", centavos: online.desconto, motivo: online.tipo === "convenio" ? "Convênio de empresa (loja online)" : "Desconto de funcionário (loja online)", autorizadoPor: "Loja online (sistema)" }
+      : null
+    : await descontoAtual(db, pedidoId, linhas, itensCentavos);
+  const entregaCentavos = online && itensCentavos > 0 ? online.entrega : 0;
   const base = itensCentavos - (desconto?.centavos ?? 0);
   const servicoCentavos = parteEmCentavos(base, p.servico_porcento);
-  const totalCentavos = base + servicoCentavos;
+  const totalCentavos = base + servicoCentavos + entregaCentavos;
   const pagamentos = await pagamentosDoPedido(db, pedidoId);
   const pagoCentavos = pagamentos.filter((x) => !x.estorno).reduce((t, x) => t + x.valorCentavos, 0);
   if (desconto?.tipo === "convenio") {
@@ -144,6 +155,7 @@ export async function calcularConta(db: Banco, pedidoId: number, opcoes: { comNo
     desconto,
     servicoPorcento: p.servico_porcento,
     servicoCentavos,
+    entregaCentavos,
     totalCentavos,
     pagoCentavos,
     saldoCentavos: totalCentavos - pagoCentavos,
@@ -260,9 +272,10 @@ async function pagamentosDoPedido(db: Banco, pedidoId: number): Promise<Pagament
     e_em: Date | null;
     pagador: string | null;
     pix_cobranca_id: number | null;
+    loja_pagamento_id: number | null;
   }>`
-    SELECT p.id, p.forma, p.pix_cobranca_id, p.bandeira, p.comprovante, p.valor_centavos AS valor, p.recebido_centavos AS recebido,
-      coalesce(u.nome, ${AUTOR_DO_PROVEDOR_PIX}) AS por, p.em, p.pagador,
+    SELECT p.id, p.forma, p.pix_cobranca_id, p.loja_pagamento_id, p.bandeira, p.comprovante, p.valor_centavos AS valor, p.recebido_centavos AS recebido,
+      coalesce(u.nome, CASE WHEN p.loja_pagamento_id IS NOT NULL THEN ${AUTOR_DO_PAGAMENTO_ONLINE} ELSE ${AUTOR_DO_PROVEDOR_PIX} END) AS por, p.em, p.pagador,
       e.motivo AS e_motivo, ua.nome AS e_autorizou, ue.nome AS e_por, e.em AS e_em
     -- Sem pessoa: o Pago veio do provedor Pix (decisão 0043).
     FROM pedido_pagamento p LEFT JOIN usuario u ON u.id = p.por
@@ -281,7 +294,7 @@ async function pagamentosDoPedido(db: Banco, pedidoId: number): Promise<Pagament
     em: x.em.toISOString(),
     estorno: x.e_em ? { motivo: x.e_motivo!, autorizadoPor: x.e_autorizou!, por: x.e_por!, em: x.e_em.toISOString() } : null,
     pagador: x.pagador,
-    ...(x.pix_cobranca_id === null ? {} : { doBanco: true }),
+    ...(x.pix_cobranca_id === null && x.loja_pagamento_id === null ? {} : { doBanco: true }),
   }));
 }
 

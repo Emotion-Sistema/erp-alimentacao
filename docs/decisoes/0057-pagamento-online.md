@@ -1,0 +1,173 @@
+# 0057: pagamento online da loja (E27)
+
+- Data: 10/12/2026
+- Status: proposta. A parte 1 (Pix e o fluxo completo) está na branch `feat/e27-pagamento-parte1`. As hipóteses
+  aguardam o "ok".
+- Assunto da sessão: E27, pagamento online (RC-08 critérios 1 a 5; RC-01; continua as decisões 0043, 0048, 0051 e 0053)
+
+## Contexto
+Fatos:
+- A loja online (E26, decisões 0051 e 0053) já calcula o pedido no servidor, mas não grava pedido: o botão "Pagar"
+  está desligado. O banco recusa ligar o pagamento online (`loja_online_config.pagamento_online`, migração 0068).
+- Regra inegociável: o pedido pago online só vai para a cozinha depois da **confirmação autenticada do provedor**,
+  servidor a servidor. O retorno da tela do cliente nunca libera o pedido.
+- O RC-01 já tem as peças:
+  - a reserva de estoque com prazo (`estoque_reserva`, `reservarRodada`, decisão 0031), que tira o reservado do livre
+    para venda dos outros (L = F - B - R);
+  - o envio da rodada (`enviarRodada`), que converte a reserva e faz **uma** baixa, os tickets e a outbox numa
+    transação.
+- O Pix integrado (decisão 0043) tem a porta `ProvedorPix`, o simulador (nunca em produção) e o tratamento idempotente
+  do aviso (`tratarPagamentoPix`, `pix_aviso`). Mas a cobrança e o pagamento dele pertencem a um **caixa aberto**
+  (`sessao_id` obrigatório, e um gatilho que exige o operador do caixa).
+- O Pago grava o evento "quitada" na conta (`pedido_conta_evento`), e é esse evento que pede a nota fiscal (decisão
+  0048, ponto "Delivery online (E27)").
+- Nenhum provedor de cartão foi escolhido. Nenhuma API de provedor pode ser inventada.
+
+## Decisão
+### Partes
+1. **Parte 1 (esta): Pix e o fluxo completo.**
+   - o "Pagar" grava o pedido aguardando pagamento e a reserva, e gera a cobrança;
+   - a confirmação do provedor libera para a cozinha numa transação (reserva → uma baixa, ticket, outbox, Pago e
+     "quitada");
+   - os desfechos: expirou, ou pagou e não dá para fazer;
+   - o link mínimo de acompanhamento;
+   - a conferência no worker (o aviso que se perdeu).
+2. **Parte 2:** a porta `ProvedorCartao` com simulador, e o **estorno automático** pela porta, para o Pix e o cartão.
+3. **Parte 3:** o convênio no pedido online (limite e fatura da empresa) e o papel restrito do banco para a loja
+   pública.
+
+### O pedido online no banco (migração 0074)
+1. **Autor técnico.** O pedido online não tem funcionário: os registros (quem abriu o pedido, quem lançou, quem
+   reservou, quem enviou) ficam com o usuário técnico **"Loja online (sistema)"**:
+   - criado na migração, já desligado e sem senha, então nunca entra no sistema;
+   - o servidor monta o ator dele só dentro do código da loja, com a unidade da loja online.
+   Assim, todo registro continua com autor e hora (RC-17), e o caminho do pedido é o mesmo do atendente.
+2. **O pedido** é um `pedido` comum com `canal = 'delivery'` e `tipo = 'retirada'`. A entrega ou a retirada ficam em
+   `loja_pedido.receber`, e o nome para chamar é o do cliente.
+   - Entra nas filas como os outros, marcado pelo canal.
+   - Um tipo novo "entrega" mexeria em todas as telas por tipo. A expedição (E28 e E29) decide se ele vale a pena.
+3. **`loja_pedido`**: um por pedido online. Guarda:
+   - a **chave do carrinho** (única: a idempotência do "Pagar");
+   - o resumo do segredo do link de acompanhamento;
+   - a conta (ou nada, para o convidado), o bairro;
+   - os valores aplicados (subtotal, taxa, desconto, total, em centavos), versionados no pedido como os preços.
+4. **`loja_pedido_contato`**: o nome, o telefone e o endereço de quem pediu. São os únicos dados pessoais, separados
+   para a regra de exclusão (pendência abaixo).
+5. **`loja_pagamento`**: a cobrança online, uma por pedido online.
+   - Campos: forma, provedor, valor, validade; o identificador da cobrança e o "copia e cola"; e, quando pago, o
+     identificador do pagamento, o valor e a hora.
+   - Estados:
+     - `criando`: o pedido e a reserva já estão gravados, falta a resposta do provedor;
+     - `aguardando`;
+     - `pago`;
+     - `expirado`;
+     - `falhou`: o provedor não gerou a cobrança;
+     - `estorno_pendente`: o dinheiro entrou, mas o pedido não pôde ser feito; a parte 2 devolve pela porta.
+6. **O Pago online usa o mesmo caminho do Pago de hoje**, sem caixa:
+   - `pedido_pagamento` com `sessao_id` vazio e `loja_pagamento_id` preenchido (um ou outro, nunca os dois);
+   - "quitada" com o `loja_pagamento_id` como autor no lugar da pessoa.
+   - O gatilho do caixa aceita o Pago sem sessão só com a cobrança online daquele pedido, paga e com o mesmo valor.
+   - O gatilho fiscal (0048) pede a nota sozinho.
+   - O dinheiro online não entra em gaveta nenhuma, e por isso não aparece no fechamento do caixa.
+7. **`pix_aviso`** registra também os avisos da cobrança online (`loja_pagamento_id`). Um aviso só tem efeito uma vez
+   por pagamento: é o mesmo índice único da 0043.
+8. **Ligar o pagamento online:**
+   - a 0074 tira a trava da 0068;
+   - na gestão (Configurações, Loja online) há "Aceitar pagamento online", desligado por padrão;
+   - o botão "Pagar" só aparece com a chave ligada **e** um provedor Pix disponível no ambiente;
+   - "pagar na entrega" continua travado no banco.
+
+### Ao tocar em "Pagar" (uma transação, sem a memória da revisão)
+1. A chave do carrinho é travada:
+   - a mesma chave devolve o mesmo pedido, sem gravar nada de novo: clique duplo, página recarregada e repetição;
+   - se o primeiro "Pagar" ainda está gerando a cobrança, o segundo recebe "gerando" e a tela acompanha pelo link.
+2. Na mesma transação, tudo é conferido de novo:
+   - a loja aberta e sem pausa, o horário do canal delivery;
+   - a área e o bairro, o pedido mínimo;
+   - o limite por faixa, contado sob uma trava da unidade;
+   - o preço de cada item pelo canal delivery;
+   - o desconto da conta;
+   - o **estoque exato**: a reserva da rodada inteira soma os adicionais e os ingredientes divididos entre produtos e
+     usa a margem de segurança do delivery.
+3. **Valor adulterado:** o navegador manda o total que viu (`totalVistoCentavos`). O servidor nunca usa esse número
+   para cobrar. Se ele é diferente do total calculado, recusa com "O total mudou para R$ X: confira e toque em Pagar de
+   novo".
+4. Falta de estoque: recusa antes de cobrar, com uma mensagem sem número e sem nome de ingrediente ("Não temos o
+   suficiente para todo o carrinho agora...").
+5. Grava, na mesma transação:
+   - o pedido;
+   - os itens, pelo mesmo caminho do atendente (`inserirItem`);
+   - a **reserva** (prazo = validade do Pix + 5 minutos de folga para a confirmação chegar);
+   - o `loja_pedido` e o contato;
+   - o `loja_pagamento` em `criando`.
+6. Fora da transação, pede a cobrança ao provedor. Depois grava o "copia e cola" e o pagamento vai para `aguardando`.
+7. O provedor falhou: o pagamento vai para `falhou`, a reserva é solta e o pedido é cancelado pelo autor técnico.
+   Nada vai para a cozinha.
+8. A resposta traz a cobrança, a validade e o link de acompanhamento `/pedido/<segredo>`. O segredo vale como senha:
+   no banco, só o resumo.
+
+### A confirmação do provedor (uma transação)
+1. Só um **aviso autêntico** ou a **conferência do worker** (consulta ao provedor) chegam aqui. A tela do cliente só lê.
+2. A trava é pelo identificador do pagamento; o aviso repetido, em sequência ou ao mesmo tempo, vira `repetido`, sem
+   efeito.
+3. Se a cobrança é online e está `aguardando`, pagou no prazo, com o valor certo e com a loja aberta agora, numa
+   transação:
+   - o envio da rodada pelo autor técnico: a reserva vira consumo (**uma baixa**), os tickets e a outbox;
+   - o `pedido_pagamento`, o "quitada" (e a nota fiscal pelo gatilho);
+   - o pagamento `pago`;
+   - o evento `loja_online.pago` na outbox.
+4. **Pagou e não dá para fazer** (o pedido não vai para a cozinha, e o dinheiro precisa voltar):
+   - faltou insumo (a reserva venceu e outro pedido levou);
+   - a loja fechou ou pausou entre o pagamento e a confirmação;
+   - o valor é diferente;
+   - pagou depois de vencer;
+   - a cobrança já estava paga ou falhou.
+   Nesses casos, numa transação:
+   - o envio é desfeito por um ponto de retorno, e nada da baixa fica;
+   - o pagamento vai para `estorno_pendente`, e a reserva e o pedido são encerrados;
+   - um alerta vai para quem cuida do caixa, e o cliente vê no link: "Recebemos o seu pagamento, mas não conseguimos
+     fazer o pedido. O valor será devolvido."
+   A devolução pela porta é da parte 2; até lá, a equipe devolve pelo banco, com o alerta.
+5. **Expirou sem pagar:** o worker, depois da validade e de uma folga, consulta o provedor.
+   - Se pagou, trata como confirmação.
+   - Se não pagou, o pagamento vai para `expirado`, a reserva é solta e o pedido é cancelado.
+   - O carrinho continua no aparelho para tentar de novo, com uma chave nova.
+6. **Gerando para sempre** (o servidor caiu entre a transação e o provedor): o worker encerra como `falhou` o que está
+   em `criando` há mais de 2 minutos.
+
+### O link de acompanhamento (mínimo; o completo é da E28)
+`/pedido/<segredo>` mostra:
+- a situação: aguardando o pagamento (com o "copia e cola" e a validade), pago e recebido pela cozinha, expirado ou a
+  devolver;
+- o resumo dos itens e o total.
+Ele se atualiza sozinho a cada poucos segundos e não mostra nada de outro pedido: sem o segredo, nada. No simulador
+(homologação e treino), um botão "Simular pagamento (teste)" faz o papel do banco. Ele manda o aviso assinado pelo
+caminho de verdade, e a produção nunca tem simulador.
+
+## Hipóteses para o "ok" do responsável
+- **H1.** O pedido online fica com o autor técnico "Loja online (sistema)", que nunca entra no sistema.
+- **H2.** Pedido online = `tipo` retirada + `canal` delivery; entrega ou retirada em `loja_pedido`.
+- **H3.** A reserva vale a validade do Pix (15 minutos, a mesma da 0043) mais 5 minutos de folga para a confirmação.
+- **H4.** Pagou e não dá para fazer: estorno (parte 2) e aviso claro. O pedido não é feito "do jeito que der".
+- **H5.** O total que o cliente viu é conferido; diferente, recusa sem cobrar.
+- **H6.** O dinheiro online não entra no fechamento do caixa; o lançamento dele no financeiro é pendência.
+- **H7.** "Aceitar pagamento online" fica na Loja online, desligado por padrão, com `lojaonline.gerenciar`.
+- **H8.** Na parte 1, o desconto de convênio no pedido online fica desligado (a revisão avisa), até a parte 3 trazer o
+  limite e a fatura da empresa. O desconto de funcionário vale.
+
+## Pendências
+- Parte 2: cartão (porta e simulador) e o estorno automático pela porta.
+- Parte 3: convênio (limite e fatura) e o papel restrito do banco para a loja pública.
+- O recebido online no financeiro (E21): conciliação com o extrato do provedor.
+- A exclusão da conta (0053) e o contato dos pedidos online: por quanto tempo o nome, o telefone e o endereço do
+  pedido ficam depois da entrega.
+- O acompanhamento completo (E28) e a entrega (E29).
+
+## Alternativas descartadas
+- **Confirmar o pedido pelo retorno da tela do cliente:** proibido (regra inegociável).
+- **Cobrar antes de reservar:** o cliente pagaria por algo que já não temos.
+- **Usar `pix_cobranca` com uma sessão de caixa falsa:** mentiria no fechamento do caixa e no relatório.
+- **Pedido online sem autor:** quebraria o "tudo com autor e hora" e os gatilhos que exigem um autor.
+
+## Critério de aceite e evidência
+Será preenchido com os testes de cada parte.

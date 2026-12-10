@@ -43,6 +43,8 @@ export type NotaParaEmitir = {
   descontoCentavos: number;
   descontoTipo: string | null;
   servicoCentavos: number;
+  /** Taxa de entrega do pedido online: como aparece na nota (frete) é do contador (o adaptador decide com ele). */
+  entregaCentavos: number;
   totalCentavos: number;
   /** Formas como o sistema registra (dinheiro, pix, debito...): o código fiscal de cada uma é do adaptador. */
   pagamentos: { forma: string; valorCentavos: number }[];

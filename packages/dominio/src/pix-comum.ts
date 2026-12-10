@@ -19,6 +19,8 @@ export const VALIDADE_PIX_PADRAO_MINUTOS = 15;
 
 /** Quem aparece como autor do Pago que veio do provedor (não é uma pessoa). */
 export const AUTOR_DO_PROVEDOR_PIX = "Pix confirmado pelo banco";
+/** O Pago do pedido da loja online (E27, decisão 0057): confirmado pelo provedor, sem caixa. */
+export const AUTOR_DO_PAGAMENTO_ONLINE = "Pago online (confirmado pelo provedor)";
 
 /** A cobrança como o caixa vê (a tela consulta a cada 2 segundos enquanto espera). */
 export type CobrancaPix = {

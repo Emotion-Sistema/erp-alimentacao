@@ -8,8 +8,10 @@
  */
 import type { ItemDoCardapio } from "./cardapio-comum";
 
-/** Pagamento online: DESLIGADO até a E27 (o banco também recusa ligar; migração 0068). */
-export const PAGAMENTO_ONLINE_LIGADO = false;
+/**
+ * Pagamento online (E27, decisão 0057): liga quando a casa liga "Aceitar pagamento online" na gestão E o servidor tem um
+ * provedor de pagamento disponível no ambiente. Desligado, a loja mostra o pedido e o total com este aviso.
+ */
 export const AVISO_DO_PAGAMENTO = "Pagamento online em breve. Por enquanto, a loja online mostra o pedido e o total, mas ainda não recebe pedidos.";
 
 /** Tamanho da faixa de horário do limite de pedidos (minutos). */
@@ -32,8 +34,8 @@ export type ConfigDaLojaOnline = {
   faixaMinutos: FaixaDeMinutos;
   /** Minutos a mais na previsão que o cliente vê. */
   prazoExtraMin: number;
-  /** Sempre falso nesta etapa (E27). */
-  pagamentoOnline: false;
+  /** "Aceitar pagamento online" (E27): a casa liga na gestão; só vale com um provedor no ambiente. */
+  pagamentoOnline: boolean;
   /** Hipótese da 0051: desligado (o RC-08 deixa a escolha para a casa). */
   pagarNaEntrega: false;
 };
@@ -71,8 +73,12 @@ export type LojaAgora = {
   freteGratisAcimaCentavos: number | null;
   /** A faixa de agora já tem o limite de pedidos (a cozinha está cheia). */
   cheia: boolean;
-  pagamentoOnline: false;
-  avisoPagamento: string;
+  /** Dá para pagar online agora (a casa ligou e há provedor no ambiente). */
+  pagamentoOnline: boolean;
+  /** Por que não dá para pagar online (nulo quando dá). */
+  avisoPagamento: string | null;
+  /** O provedor é o de simulação (homologação e treino): a tela avisa que o pagamento é de teste. */
+  simulacao: boolean;
 };
 
 /** Produto do cardápio online: o mesmo do atendente, com o preço do delivery, sem foto nem tempo de preparo. */
@@ -138,8 +144,9 @@ export type RevisaoDoPedidoOnline = {
   impedimentos: string[];
   /** Tudo certo para pagar (quando houver pagamento). */
   pronto: boolean;
-  podePagar: false;
-  avisoPagamento: string;
+  /** Pronto E o pagamento online ligado: o botão "Pagar" funciona. */
+  podePagar: boolean;
+  avisoPagamento: string | null;
 };
 
 // ---------------------------------------------------------------- contas

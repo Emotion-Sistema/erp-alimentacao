@@ -351,6 +351,7 @@ async function vendaDoPedido(trx: Banco, pedidoId: number): Promise<VendaDaNota 
     descontoCentavos: conta.desconto?.centavos ?? 0,
     descontoTipo: conta.desconto?.tipo ?? null,
     servicoCentavos: conta.servicoCentavos,
+    entregaCentavos: conta.entregaCentavos,
     totalCentavos: conta.totalCentavos,
     pagamentos: [...porForma].map(([forma, valorCentavos]) => ({ forma, valorCentavos })),
     quitada: conta.quitada,
@@ -362,6 +363,7 @@ const soAVenda = (v: VendaDaNota): VendaDaNota => ({
   descontoCentavos: v.descontoCentavos,
   descontoTipo: v.descontoTipo,
   servicoCentavos: v.servicoCentavos,
+  entregaCentavos: v.entregaCentavos ?? 0,
   totalCentavos: v.totalCentavos,
   pagamentos: v.pagamentos,
 });
@@ -513,6 +515,7 @@ const canonica = (v: VendaDaNota) =>
     v.descontoCentavos,
     v.descontoTipo,
     v.servicoCentavos,
+    v.entregaCentavos ?? 0,
     v.totalCentavos,
     [...v.pagamentos].map((p) => [p.forma, p.valorCentavos]).sort(),
   ]);
@@ -810,6 +813,7 @@ async function montarNota(trx: Banco, documentoId: number): Promise<{ nota: Nota
       descontoCentavos: d.venda.descontoCentavos,
       descontoTipo: d.venda.descontoTipo,
       servicoCentavos: d.venda.servicoCentavos,
+      entregaCentavos: d.venda.entregaCentavos ?? 0,
       totalCentavos: d.venda.totalCentavos,
       pagamentos: d.venda.pagamentos,
     },

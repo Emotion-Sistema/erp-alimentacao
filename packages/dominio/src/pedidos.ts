@@ -500,7 +500,22 @@ async function enviarNaTransacao(
   d: z.infer<typeof esquemaEnviar>,
   liberadoPor: { id: number; nome: string; cargo: string } | null,
 ): Promise<ResultadoDoEnvio> {
-  return db.transaction().execute(async (trx) => {
+  return db.transaction().execute((trx) => enviarRodadaNaTrx(trx, quem, d, liberadoPor));
+}
+
+export type DadosDoEnvio = z.infer<typeof esquemaEnviar>;
+
+/**
+ * O envio da rodada dentro de uma transação já aberta: a confirmação do pagamento online (decisão 0057) libera o pedido
+ * na MESMA transação do Pago. Quem chama trava o que precisar antes (na mesma ordem: pedido primeiro).
+ */
+export async function enviarRodadaNaTrx(
+  trx: Banco,
+  quem: Ator & { unidadeId: number },
+  d: DadosDoEnvio,
+  liberadoPor: { id: number; nome: string; cargo: string } | null,
+): Promise<ResultadoDoEnvio> {
+  {
     const p = await travarPedido(trx, quem, d.pedidoId).catch(async (e: unknown) => {
       // Pedido fechado depois do envio: o reenvio ainda devolve o que foi enviado.
       if (e instanceof ErroDeRegra && e.codigo === "conflito") {
@@ -681,7 +696,7 @@ async function enviarNaTransacao(
       WHERE rodada_id = ${rodada.id} AND removido_em IS NULL AND sessao_id IS NOT NULL ORDER BY sessao_id`.execute(trx);
     const r = await resultadoGravado(trx, p.id, rodada.id);
     return { ...r, repetido: false };
-  });
+  }
 }
 
 type LinhaDeConsumo = { pedidoItemId: number; produtoId: number; adicionalId: number | null; fichaId: number | null; versaoId: number | null; ref: ItemDoConsumo | null; f: Fracao | null; semBaixa: "sem_ficha" | "ficha_pendente" | null; motivo: string | null };
@@ -698,7 +713,10 @@ async function montarConsumo(trx: Banco, canal: "loja" | "delivery", itens: Item
     const preco = await calcularPrecoDoItem(trx, i.produto_id, canal, i.escolha);
     const unitario = preco.unitarioCentavos;
     const totalItem = unitario * i.quantidade;
-    if (gravarPreco) await sql`UPDATE pedido_item SET unitario_centavos = ${unitario}, total_centavos = ${totalItem}, preco = ${JSON.stringify(preco)}::jsonb WHERE id = ${i.id}`.execute(trx);
+    // O preço do item do pedido online já vem gravado do "Pagar" (o que o cliente pagou; decisão 0057): não muda no envio.
+    if (gravarPreco)
+      await sql`UPDATE pedido_item SET unitario_centavos = ${unitario}, total_centavos = ${totalItem}, preco = ${JSON.stringify(preco)}::jsonb
+        WHERE id = ${i.id} AND unitario_centavos IS NULL`.execute(trx);
     const produto = (await sql<{ nome: string }>`SELECT nome FROM produto WHERE id = ${i.produto_id}`.execute(trx)).rows[0]!;
     const partes: Parte[] = preco.combo.length
       ? preco.combo.map((c) => ({ produtoId: c.produtoId, tamanhoId: c.tamanhoId, nome: c.produto, tamanho: c.tamanho, quantidade: i.quantidade }))
@@ -809,41 +827,9 @@ export async function reservarRodada(db: Banco, ator: Ator | null, dados: unknow
     if (rodada.estado === "enviada") throw new ErroDeRegra("conflito", "Esta rodada já foi enviada: não precisa de reserva.");
     const ja = await reservaAtiva(trx, rodada.id);
     if (ja) return { reservaId: ja.id, rodadaId: rodada.id, expiraEm: ja.expiraEm, repetido: true };
-    const itens = (
-      await sql<ItemDaRodada>`SELECT id, produto_id, quantidade, escolha, observacao, cliente FROM pedido_item WHERE rodada_id = ${rodada.id} AND removido_em IS NULL ORDER BY id`.execute(trx)
-    ).rows;
-    if (itens.length === 0) throw new ErroDeRegra("dados_invalidos", "A rodada não tem itens para reservar.");
-    const { paraBaixar, partesDoItem } = await montarConsumo(trx, p.canal, itens, false);
-    const impede = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, [...itens.map((i) => i.produto_id), ...[...partesDoItem.values()].flatMap((x) => x.partes.map((pt) => pt.produtoId))]);
-    if (impede) throw new ErroDeRegra("conflito", `Não dá para reservar: ${impede}`);
-    const m = motorDoEstoque;
-    const ids = await m.garantirItens(trx, paraBaixar);
-    // Mesma ordem de travas da baixa (pedido, rodada, itens do estoque por id): sem impasse.
-    const travados = await m.travarItens(trx, ids);
-    const somas = new Map<string, { itemId: number; area: AreaEstoque; q: bigint }>();
-    paraBaixar.forEach((x, k) => {
-      const area = x.area ?? travados.get(ids[k]!)!.areaPadrao;
-      const ch = `${ids[k]}:${area}`;
-      const q = q4DaFracao(x.quantidade as Fracao);
-      const atual = somas.get(ch);
-      if (atual) atual.q += q;
-      else somas.set(ch, { itemId: ids[k]!, area, q });
-    });
-    const mostrar = pode(quem.cargoAtivo, "estoque.desfazer");
-    const faltam: string[] = [];
-    const linhas = [...somas.values()].filter((x) => x.q > 0n).sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area));
-    for (const x of linhas) {
-      // Delivery segura a margem de segurança do item (RC-09; decisão 0033).
-      const margem = p.canal === "delivery" ? await margemOnlineDoItem(trx, x.itemId) : 0n;
-      const bruto = await livreParaVenda(trx, x.itemId, x.area);
-      const livre = bruto > margem ? bruto - margem : 0n;
-      if (livre < x.q) {
-        const it = travados.get(x.itemId)!;
-        faltam.push(mostrar ? `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade}, há ${textoQ4(livre)} ${it.unidade} livre)` : `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade})`);
-      }
-    }
-    if (faltam.length) {
-      const msg = `Não dá para reservar: sem saldo de ${faltam.join("; ")}.`;
+    const r = await reservarRodadaNaTrx(trx, quem, p, rodada.id, d.minutos ?? MINUTOS_DA_RESERVA);
+    if ("faltam" in r) {
+      const msg = `Não dá para reservar: sem saldo de ${r.faltam.join("; ")}.`;
       // Recusa fica na auditoria (fora da transação que vai ser desfeita), como no envio.
       await auditar(db, {
         usuarioId: quem.usuarioId,
@@ -856,24 +842,71 @@ export async function reservarRodada(db: Banco, ator: Ator | null, dados: unknow
       }).catch(() => undefined);
       throw new ErroDeRegra("conflito", msg);
     }
-    const r = (
-      await sql<{ id: number; expira_em: Date }>`
-        INSERT INTO estoque_reserva (rodada_id, expira_em, por)
-        VALUES (${rodada.id}, clock_timestamp() + make_interval(mins => ${d.minutos ?? MINUTOS_DA_RESERVA}), ${quem.usuarioId}) RETURNING id, expira_em`.execute(trx)
-    ).rows[0]!;
-    for (const x of linhas)
-      await sql`INSERT INTO estoque_reserva_linha (reserva_id, item_id, area, quantidade) VALUES (${r.id}, ${x.itemId}, ${x.area}, ${textoQ4(x.q)}::numeric)`.execute(trx);
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "pedidos.lancar",
       resultado: "permitido",
       alvoTipo: "pedido_rodada",
       alvoId: rodada.id,
-      detalhes: { operacao: "reservar", pedidoId: p.id, reservaId: r.id, minutos: d.minutos ?? MINUTOS_DA_RESERVA },
+      detalhes: { operacao: "reservar", pedidoId: p.id, reservaId: r.reservaId, minutos: d.minutos ?? MINUTOS_DA_RESERVA },
       ip: quem.ip,
     });
-    return { reservaId: r.id, rodadaId: rodada.id, expiraEm: r.expira_em, repetido: false };
+    return { reservaId: r.reservaId, rodadaId: rodada.id, expiraEm: r.expiraEm, repetido: false };
   });
+}
+
+/** O que a reserva fez: a reserva gravada, ou o que falta (nada gravado). */
+export type ReservaNaTrx = { reservaId: number; expiraEm: Date } | { faltam: string[] };
+
+/**
+ * A reserva dentro de uma transação já aberta (o "Pagar" da loja online, decisão 0057), com o pedido e a rodada já
+ * travados e sem reserva ativa. Confere o livre para venda (descontado o que outros reservaram e, no delivery, a margem de
+ * segurança) de cada item do estoque somado na rodada inteira: adicionais e ingredientes divididos entre produtos disputam
+ * o mesmo saldo. Sem saldo: devolve o que falta e não grava nada. Produto que não pode ser vendido agora: recusa.
+ */
+export async function reservarRodadaNaTrx(trx: Banco, quem: Ator & { unidadeId: number }, p: LinhaDoPedido, rodadaId: number, minutos: number): Promise<ReservaNaTrx> {
+  const itens = (
+    await sql<ItemDaRodada>`SELECT id, produto_id, quantidade, escolha, observacao, cliente FROM pedido_item WHERE rodada_id = ${rodadaId} AND removido_em IS NULL ORDER BY id`.execute(trx)
+  ).rows;
+  if (itens.length === 0) throw new ErroDeRegra("dados_invalidos", "A rodada não tem itens para reservar.");
+  const { paraBaixar, partesDoItem } = await montarConsumo(trx, p.canal, itens, false);
+  const impede = await impedimentoDeVenda(trx, quem.unidadeId, p.canal, [...itens.map((i) => i.produto_id), ...[...partesDoItem.values()].flatMap((x) => x.partes.map((pt) => pt.produtoId))]);
+  if (impede) throw new ErroDeRegra("conflito", `Não dá para reservar: ${impede}`);
+  const m = motorDoEstoque;
+  const ids = await m.garantirItens(trx, paraBaixar);
+  // Mesma ordem de travas da baixa (pedido, rodada, itens do estoque por id): sem impasse.
+  const travados = await m.travarItens(trx, ids);
+  const somas = new Map<string, { itemId: number; area: AreaEstoque; q: bigint }>();
+  paraBaixar.forEach((x, k) => {
+    const area = x.area ?? travados.get(ids[k]!)!.areaPadrao;
+    const ch = `${ids[k]}:${area}`;
+    const q = q4DaFracao(x.quantidade as Fracao);
+    const atual = somas.get(ch);
+    if (atual) atual.q += q;
+    else somas.set(ch, { itemId: ids[k]!, area, q });
+  });
+  const mostrar = pode(quem.cargoAtivo, "estoque.desfazer");
+  const faltam: string[] = [];
+  const linhas = [...somas.values()].filter((x) => x.q > 0n).sort((a, b) => a.itemId - b.itemId || a.area.localeCompare(b.area));
+  for (const x of linhas) {
+    // Delivery segura a margem de segurança do item (RC-09; decisão 0033).
+    const margem = p.canal === "delivery" ? await margemOnlineDoItem(trx, x.itemId) : 0n;
+    const bruto = await livreParaVenda(trx, x.itemId, x.area);
+    const livre = bruto > margem ? bruto - margem : 0n;
+    if (livre < x.q) {
+      const it = travados.get(x.itemId)!;
+      faltam.push(mostrar ? `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade}, há ${textoQ4(livre)} ${it.unidade} livre)` : `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade})`);
+    }
+  }
+  if (faltam.length) return { faltam };
+  const r = (
+    await sql<{ id: number; expira_em: Date }>`
+      INSERT INTO estoque_reserva (rodada_id, expira_em, por)
+      VALUES (${rodadaId}, clock_timestamp() + make_interval(mins => ${minutos}), ${quem.usuarioId}) RETURNING id, expira_em`.execute(trx)
+  ).rows[0]!;
+  for (const x of linhas)
+    await sql`INSERT INTO estoque_reserva_linha (reserva_id, item_id, area, quantidade) VALUES (${r.id}, ${x.itemId}, ${x.area}, ${textoQ4(x.q)}::numeric)`.execute(trx);
+  return { reservaId: r.id, expiraEm: r.expira_em };
 }
 
 /** Livre para venda (L = F - B - R): em uso + guardado sem bloqueio nem vencido, menos o reservado ativo. */

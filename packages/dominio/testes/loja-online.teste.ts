@@ -15,7 +15,8 @@ import {
   ErroDeRegra,
   marcarAcabou,
   pausarVenda,
-  pedirOnline,
+  pagarPedidoOnline,
+  ProvedorPixSimulado,
   registrarEntrada,
   revisarPedidoOnline,
   salvarBairroDaLojaOnline,
@@ -324,8 +325,8 @@ describe("disponibilidade, área, horário e limite", () => {
   });
 });
 
-describe("nenhum pedido online chega à cozinha nem baixa estoque nesta etapa", () => {
-  it("revisar e pedir não gravam pedido, rodada, ticket, reserva, movimento de estoque nem outbox; pedir é recusado", async () => {
+describe("com o pagamento online desligado, nada chega à cozinha nem baixa estoque", () => {
+  it("revisar e pagar não gravam pedido, rodada, ticket, reserva, movimento de estoque nem outbox; pagar é recusado", async () => {
     const contar = async () =>
       (
         await sql<Record<string, number>>`SELECT
@@ -340,18 +341,22 @@ describe("nenhum pedido online chega à cozinha nem baixa estoque nesta etapa", 
     const antes = await contar();
     const corpo = { chave: chave(), receber: "entrega", bairroId: centro, endereco: ENDERECO, cliente: CLIENTE, itens: [{ produtoId: prato.id, quantidade: 2 }] };
     expect((await revisarPedidoOnline(db, corpo)).pronto).toBe(true);
-    for (let i = 0; i < 5; i++) {
-      const e = await erroDe(pedirOnline(corpo));
+    // Sem provedor no ambiente, ou com o provedor mas a casa sem "Aceitar pagamento online": recusa sem gravar nada.
+    const pagar = { ...corpo, chave: `${chave()}-pagar`, forma: "pix", totalVistoCentavos: 1 };
+    const pix = new ProvedorPixSimulado(db);
+    for (let i = 0; i < 3; i++) {
+      expect((await erroDe(pagarPedidoOnline(db, pagar, { contaId: null }, null))).message).toMatch(/não está disponível/);
+      const e = await erroDe(pagarPedidoOnline(db, pagar, { contaId: null }, pix));
       expect(e.codigo).toBe("conflito");
       expect(e.message).toMatch(/Pagamento online em breve/);
     }
-    // Formato ruim no "pedir" também é recusado antes de tudo.
-    expect((await erroDe(pedirOnline({ ...corpo, totalCentavos: 1 }))).codigo).toBe("dados_invalidos");
+    // Formato ruim no "pagar" também é recusado antes de tudo.
+    expect((await erroDe(pagarPedidoOnline(db, { ...pagar, totalCentavos: 1 }, { contaId: null }, pix))).codigo).toBe("dados_invalidos");
     expect(await contar()).toEqual(antes);
   });
 
-  it("o banco não deixa ligar o pagamento online nem o pagar na entrega (até a E27)", async () => {
-    for (const coluna of ["pagamento_online", "pagar_na_entrega"]) {
+  it("o banco não deixa ligar o pagar na entrega; o pagamento online começa desligado (a casa liga, E27)", async () => {
+    for (const coluna of ["pagar_na_entrega"]) {
       await expect(
         sql`INSERT INTO loja_online_config (unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, faixa_minutos, prazo_extra_min, por, ${sql.ref(coluna)})
             VALUES (${unidadeId}, true, true, 0, 30, 0, ${gerente.usuarioId}, true)`.execute(db),

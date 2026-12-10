@@ -23,6 +23,7 @@ import { reais } from "./caixa-comum";
 import { sessaoAbertaDe } from "./caixa";
 import { calcularConta, fecharPedidoNaTransacao, gravarPagamentoNaConta, sessaoDoCaixa, tentarFecharPedido, travar } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
+import { pagamentoOnlineDoTxid, tratarPagamentoOnlineNaTrx } from "./loja-pagamento";
 import { contaQuitada } from "./pedidos";
 import { AVISO_SEM_RESPOSTA_DO_BANCO, type CobrancaPix, type EstadoDaCobrancaPix, type MotivoDoFimPix, type PixNoCaixa } from "./pix-comum";
 import { conferirCobrancaCriada, pagamentoValido, validadeDoPixEmMinutos, type AvisoRecebido, type PagamentoDoProvedor, type ProvedorPix } from "./pix-provedor";
@@ -38,7 +39,7 @@ export const ESPERA_DO_PROVEDOR_MS = 10_000;
 export const RECUSAS_REGISTRADAS_POR_MINUTO = 20;
 
 /** O provedor tem até `ms` para responder; depois, erro (a chamada fica para trás, sem prender quem esperava). */
-async function comLimite<T>(p: Promise<T>, ms: number): Promise<T> {
+export async function comLimite<T>(p: Promise<T>, ms: number): Promise<T> {
   let relogio: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([p, new Promise<never>((_, nao) => (relogio = setTimeout(() => nao(new Error("o provedor Pix não respondeu a tempo")), ms)))]);
@@ -98,7 +99,10 @@ export type ResultadoDoPix =
   | "conta_ja_paga"
   | "conta_mudou"
   | "caixa_fechado"
-  | "txid_desconhecido";
+  | "txid_desconhecido"
+  // Pedido da loja online pago, mas que não pôde ser feito (decisão 0057): o dinheiro volta.
+  | "sem_estoque"
+  | "loja_fechada";
 
 function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   const r = esquema.safeParse(dados);
@@ -408,17 +412,18 @@ export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: Pa
   if (!pagamentoValido(pg)) throw new Error("Pagamento Pix com dados inválidos.");
   const fim = await db.transaction().execute(async (trx): Promise<{ resultado: ResultadoDoPix; fechar: { pedidoId: number; cobrancaId: number } | null }> => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`pix:${provedorNome}:${pg.idPagamento}`}))`.execute(trx);
-    const registrar = (resultado: ResultadoDoPix | "repetido", cobrancaId: number | null, alertaId: string | null) =>
-      sql`INSERT INTO pix_aviso (provedor, origem, autentico, id_pagamento, txid, valor_centavos, pago_em, cobranca_id, resultado, alerta_id)
-        VALUES (${provedorNome}, ${origem}, true, ${pg.idPagamento}, ${pg.txid}, ${pg.valorCentavos}, ${pg.pagoEm}, ${cobrancaId}, ${resultado}, ${alertaId}::bigint)`.execute(trx);
+    const registrar = (resultado: ResultadoDoPix | "repetido", cobrancaId: number | null, alertaId: string | null, lojaPagamentoId: number | null = null) =>
+      sql`INSERT INTO pix_aviso (provedor, origem, autentico, id_pagamento, txid, valor_centavos, pago_em, cobranca_id, loja_pagamento_id, resultado, alerta_id)
+        VALUES (${provedorNome}, ${origem}, true, ${pg.idPagamento}, ${pg.txid}, ${pg.valorCentavos}, ${pg.pagoEm}, ${cobrancaId}, ${lojaPagamentoId}, ${resultado}, ${alertaId}::bigint)`.execute(trx);
 
     // 1. Já tratado (aviso repetido, em sequência ou ao mesmo tempo): nada muda.
     const ja = (
-      await sql<{ cobranca_id: number | null; resultado: string }>`
-        SELECT cobranca_id, resultado FROM pix_aviso WHERE provedor = ${provedorNome} AND id_pagamento = ${pg.idPagamento} AND resultado NOT IN ('repetido', 'recusado') LIMIT 1`.execute(trx)
+      await sql<{ cobranca_id: number | null; loja_pagamento_id: number | null; resultado: string }>`
+        SELECT cobranca_id, loja_pagamento_id, resultado FROM pix_aviso
+        WHERE provedor = ${provedorNome} AND id_pagamento = ${pg.idPagamento} AND resultado NOT IN ('repetido', 'recusado') LIMIT 1`.execute(trx)
     ).rows[0];
     if (ja) {
-      await registrar("repetido", ja.cobranca_id, null);
+      await registrar("repetido", ja.cobranca_id, null, ja.loja_pagamento_id);
       const pedido = ja.resultado === "pago" && ja.cobranca_id ? (await lerCobranca(trx, ja.cobranca_id))!.pedido_id : null;
       return { resultado: "repetido", fechar: pedido && ja.cobranca_id ? { pedidoId: pedido, cobrancaId: ja.cobranca_id } : null };
     }
@@ -430,6 +435,13 @@ export async function tratarPagamentoPix(db: Banco, provedorNome: string, pg: Pa
             SELECT id, pedido_id, unidade_id, sessao_id FROM pix_cobranca WHERE txid = ${pg.txid} AND provedor = ${provedorNome}`.execute(trx)
         ).rows[0]
       : undefined;
+    // 2b. Da loja online (E27, decisão 0057): a confirmação libera o pedido para a cozinha (ou o deixa para devolver).
+    const online = !achada && pg.txid ? await pagamentoOnlineDoTxid(trx, provedorNome, pg.txid) : null;
+    if (online) {
+      const r = await tratarPagamentoOnlineNaTrx(trx, online, pg);
+      await registrar(r.desfecho, null, r.alertaId, online);
+      return { resultado: r.desfecho, fechar: null };
+    }
     if (!achada) {
       const texto = `Pix de ${reais(pg.valorCentavos)} recebido sem cobrança do sistema (pagamento ${pg.idPagamento}). Não entrou em nenhuma conta: confira no banco e decida se devolve ou aceita.`;
       // Sem cobrança não há loja: a conta Pix é da empresa, então UM alerta, na primeira loja cadastrada (hipótese 8
