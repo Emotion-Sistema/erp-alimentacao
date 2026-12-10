@@ -1,6 +1,9 @@
 -- Reverte a 0071 (só desenvolvimento e teste: em produção a reversão é manual, skill migracao-segura).
 -- Apaga as 4 páginas novas com tudo o que foi gravado nelas (as tabelas do painel são só de acréscimo: os gatilhos
 -- ficam desligados só durante esta limpeza) e os pratos do almoço escolhidos.
+DROP FUNCTION site_cardapio_da_previa(text);
+DROP VIEW vitrine_site_produto_painel;
+
 -- A vitrine e a prévia voltam ao formato da 0069 (sem a lista de seções provisórias).
 DROP VIEW vitrine_site_pagina;
 CREATE VIEW vitrine_site_pagina AS

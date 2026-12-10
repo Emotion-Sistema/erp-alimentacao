@@ -24,9 +24,10 @@ export function textoDaSemana(dias: readonly { dia: number; aberta: boolean; abr
 /** "2026-12-25" vira "25/12/2026". */
 export const dataBrasileira = (d: string) => d.split("-").reverse().join("/");
 
-/** Grava o lembrete no sino (na mesma transação da mudança). */
-export async function lembrarDoGoogle(db: Banco, unidadeId: number, oQueMudou: string): Promise<void> {
+/** Grava o lembrete no sino (na mesma transação da mudança). `dados`: de onde veio (ex.: a publicação do site). */
+export async function lembrarDoGoogle(db: Banco, unidadeId: number, oQueMudou: string, dados?: Record<string, unknown>): Promise<void> {
   await criarAlerta(db, {
+    ...(dados ? { dados } : {}),
     unidadeId,
     paraCargos: QUEM_CUIDA_DO_GOOGLE,
     tipo: "site.google",

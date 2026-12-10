@@ -40,6 +40,18 @@ export type ProdutoDaVitrine = {
 };
 export type PrecoDaVitrine = { centavos: number; aPartirDe: boolean };
 
+/**
+ * Destaques (na ordem) e escondidos do Cardápio no site (painel, E25.5). O painel guarda o id do produto; o banco devolve
+ * o endereço de AGORA (visão vitrine_site_produto_painel), lido junto com os produtos: nome mudou, continua valendo.
+ */
+export type ProdutosDoPainel = { destaques: string[]; escondidos: string[] };
+export function produtosDoPainel(linhas: readonly { produto: string; posicao: number | null; escondido: boolean }[]): ProdutosDoPainel {
+  return {
+    destaques: linhas.filter((x) => x.posicao !== null).sort((a, b) => a.posicao! - b.posicao!).map((x) => x.produto),
+    escondidos: linhas.filter((x) => x.escondido).map((x) => x.produto),
+  };
+}
+
 export type Vitrine = {
   fuso: string;
   categorias: CategoriaDaVitrine[];
@@ -51,6 +63,8 @@ export type Vitrine = {
   janelas: JanelaDaCategoria[];
   /** "Hoje no almoço" (S2, E25.5): os pratos escolhidos de cada dia, de ontem a 13 dias à frente (endereço de cada produto). */
   almoco: { data: string; produtos: string[] }[];
+  /** Destaques e escondidos publicados no painel (Cardápio no site). */
+  painel: ProdutosDoPainel;
   /** Quando foi lida (para o aviso de dados antigos, se o banco cair). */
   lidaEm: number;
 };
@@ -138,6 +152,7 @@ async function ler(p: Pool): Promise<Vitrine> {
     );
     const janelas = await c.query<JanelaDaCategoria>("SELECT categoria, dia, to_char(data, 'YYYY-MM-DD') AS data, modo, inicio, fim FROM vitrine_horario_categoria");
     const almoco = await c.query<{ data: string; posicao: number; produto: string }>("SELECT data, posicao, produto FROM vitrine_almoco_dia ORDER BY data, posicao");
+    const painel = await c.query<{ produto: string; posicao: number | null; escondido: boolean }>("SELECT produto, posicao, escondido FROM vitrine_site_produto_painel");
     await c.query("COMMIT");
     const porPagina: Vitrine["precos"] = { inicio: new Map(), cardapio: new Map(), produto: new Map() };
     for (const x of precos.rows) porPagina[x.pagina]?.set(x.produto, { centavos: Number(x.preco_centavos), aPartirDe: x.a_partir_de });
@@ -170,6 +185,7 @@ async function ler(p: Pool): Promise<Vitrine> {
         else dias.push({ data: x.data, produtos: [x.produto] });
         return dias;
       }, []),
+      painel: produtosDoPainel(painel.rows),
       lidaEm: Date.now(),
     };
   } catch (e) {

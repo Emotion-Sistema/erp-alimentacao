@@ -20,6 +20,8 @@ import {
   CONTEUDO_INICIAL,
   ErroDeRegra,
   escolherAlmocoDoDia,
+  cancelarAgendamentoDoSite,
+  lembrarDoGoogleDasAgendadas,
   listarPaginasDoSite,
   pode,
   publicarVersaoDoSite,
@@ -152,18 +154,19 @@ describe("modelos novos", () => {
     expect(arrumarConteudo("agenda", { ...base, eventos: [{ ...evento, data: "19/12/2026" }] }).ok).toBe(false);
   });
 
-  it("cardápio: categoria e produtos pelo endereço; produto repetido entra uma vez só; endereço que não está no site só avisa", () => {
-    const ok = { ...CARDAPIO_INICIAL, destaques: ["x-bacon"], escondidos: [] };
+  it("cardápio: categoria pelo endereço, produtos pelo id; produto repetido entra uma vez só; o que não está no site só avisa", () => {
+    const ok = { ...CARDAPIO_INICIAL, destaques: [41], escondidos: [] };
     expect(arrumarConteudo("cardapio", ok).ok).toBe(true);
-    const repetido = arrumarConteudo("cardapio", { ...ok, destaques: ["x-bacon", "x-bacon"] });
-    expect(repetido.ok && (repetido.conteudo as ConteudoDe<"cardapio">).destaques).toEqual(["x-bacon"]);
+    const repetido = arrumarConteudo("cardapio", { ...ok, destaques: [41, 41] });
+    expect(repetido.ok && (repetido.conteudo as ConteudoDe<"cardapio">).destaques).toEqual([41]);
     expect(arrumarConteudo("cardapio", { ...ok, categorias: [{ ...CARDAPIO_INICIAL.categorias[0]!, categoria: "Almoço!" }] }).ok).toBe(false);
-    expect(arrumarConteudo("cardapio", { ...ok, destaques: ["X Bacon!"] }).ok).toBe(false);
-    const c = conferirAntesDePublicar("cardapio", ok, { ...contexto(ok), cardapio: { categorias: new Set(["cafeteria"]), produtos: new Set() } });
+    // O endereço não vale mais (muda com o nome): só o id.
+    for (const ruim of [["x-bacon"], [0], [1.5], ["41"]]) expect(arrumarConteudo("cardapio", { ...ok, destaques: ruim }).ok, JSON.stringify(ruim)).toBe(false);
+    const c = conferirAntesDePublicar("cardapio", ok, { ...contexto(ok), cardapio: { categorias: new Set(["cafeteria"]), produtos: new Set(), nomes: new Map([[41, "X-Bacon"]]) } });
     expect(c.bloqueios).toEqual([]);
-    expect(c.avisos.some((a) => a.includes("x-bacon"))).toBe(true);
+    expect(c.avisos.some((a) => a.includes("X-Bacon"))).toBe(true);
     // Sem o cardápio de agora (banco do site fora), não avisa nada disso.
-    expect(conferirAntesDePublicar("cardapio", ok, contexto(ok)).avisos.some((a) => a.includes("x-bacon"))).toBe(false);
+    expect(conferirAntesDePublicar("cardapio", ok, contexto(ok)).avisos.some((a) => a.includes("X-Bacon"))).toBe(false);
   });
 });
 
@@ -181,12 +184,74 @@ describe("catálogo do site (para o editor)", () => {
 
   it("a conferência antes de publicar o cardápio avisa do produto que não está no site", async () => {
     const pagina = await verPaginaDoSite(db, gerente, { chave: "cardapio" });
-    const conteudo = { ...(pagina.atual.conteudo as ConteudoDe<"cardapio">), destaques: [await slugDe(pratoA.id), "produto-que-nao-existe"] };
+    const conteudo = { ...(pagina.atual.conteudo as ConteudoDe<"cardapio">), destaques: [pratoA.id, pratoInativo.id, 2_000_000_000] };
     const v = await salvarRascunhoDoSite(db, gerente, { chave: "cardapio", base: pagina.atual.versao, conteudo, provisorios: pagina.atual.provisorios });
     const c = await conferirVersaoDoSite(db, gerente, { chave: "cardapio", versao: v.versao });
     expect(c.bloqueios).toEqual([]);
-    expect(c.avisos.some((a) => a.includes("produto-que-nao-existe"))).toBe(true);
-    expect(c.avisos.some((a) => a.includes(conteudo.destaques[0]!))).toBe(false);
+    // O desligado aparece pelo nome; o que não existe, pelo número.
+    expect(c.avisos.some((a) => a.includes(pratoInativo.nome) && a.includes("n.º 2000000000"))).toBe(true);
+    expect(c.avisos.some((a) => a.includes(pratoA.nome))).toBe(false);
+  });
+});
+
+describe("destaques e escondidos pelo id do produto (revisão da E25.5)", () => {
+  /** Publica o Cardápio no site com estes destaques e escondidos; devolve como desfazer. */
+  async function publicarCardapio(destaques: number[], escondidos: number[]) {
+    const antes = await verPaginaDoSite(db, socio, { chave: "cardapio" });
+    // Desfazer volta ao que estava NO AR (a versão mais nova pode ser um rascunho de outro teste).
+    const noAr = (await sql<{ conteudo: ConteudoDe<"cardapio">; provisorios: string[] }>`SELECT conteudo, provisorios FROM site_versao_no_ar WHERE chave = 'cardapio'`.execute(db)).rows[0]!;
+    const original = noAr.conteudo;
+    const v = await salvarRascunhoDoSite(db, socio, { chave: "cardapio", base: antes.atual.versao, conteudo: { ...original, destaques, escondidos }, provisorios: noAr.provisorios });
+    await publicarVersaoDoSite(db, socio, { chave: "cardapio", versao: v.versao });
+    return async () => {
+      const agora = await verPaginaDoSite(db, socio, { chave: "cardapio" });
+      const w = await salvarRascunhoDoSite(db, socio, { chave: "cardapio", base: agora.atual.versao, conteudo: original, provisorios: noAr.provisorios });
+      await publicarVersaoDoSite(db, socio, { chave: "cardapio", versao: w.versao });
+    };
+  }
+  const painel = () => comoSite<{ produto: string; posicao: number | null; escondido: boolean }>("SELECT produto, posicao, escondido FROM vitrine_site_produto_painel ORDER BY produto");
+
+  it("renomear um produto escondido não faz ele voltar: o site recebe o endereço novo, ainda escondido", async () => {
+    const p = await db.insertInto("produto").values({ nome: `Torrada escondida ${marca}`, categoria_id: categoriaId, preco_centavos: 990 }).returning("id").executeTakeFirstOrThrow();
+    const desfazer = await publicarCardapio([pratoA.id], [p.id]);
+    try {
+      const antes = await slugDe(p.id);
+      expect(await painel()).toEqual(expect.arrayContaining([{ produto: antes, posicao: null, escondido: true }, { produto: await slugDe(pratoA.id), posicao: 1, escondido: false }]));
+      await sql`UPDATE produto SET nome = ${`Torrada da casa ${marca}`} WHERE id = ${p.id}`.execute(db);
+      const depois = await slugDe(p.id);
+      expect(depois).not.toBe(antes);
+      const linhas = await painel();
+      expect(linhas).toContainEqual({ produto: depois, posicao: null, escondido: true });
+      expect(linhas.some((l) => l.produto === antes)).toBe(false);
+      // O site não vê ids nem nada do painel além do endereço, da posição e do "escondido".
+      const colunas = await comoSite<{ column_name: string }>("SELECT column_name FROM information_schema.columns WHERE table_name = 'vitrine_site_produto_painel' ORDER BY ordinal_position");
+      expect(colunas.map((c) => c.column_name)).toEqual(["produto", "posicao", "escondido"]);
+    } finally {
+      await desfazer();
+      await sql`UPDATE produto SET ativo = false WHERE id = ${p.id}`.execute(db);
+    }
+  });
+
+  it("desligar um produto de nome igual não troca qual dos dois fica escondido", async () => {
+    // Nomes diferentes no cadastro ("y" e "ý"), o mesmo endereço no site: o segundo ganha o "-2".
+    const a = await db.insertInto("produto").values({ nome: `Bauru ${marca} y`, categoria_id: categoriaId, preco_centavos: 1990 }).returning("id").executeTakeFirstOrThrow();
+    const b = await db.insertInto("produto").values({ nome: `Bauru ${marca} ý`, categoria_id: categoriaId, preco_centavos: 1990 }).returning("id").executeTakeFirstOrThrow();
+    const slugA = await slugDe(a.id);
+    expect(await slugDe(b.id)).toBe(`${slugA}-2`);
+    const desfazer = await publicarCardapio([], [b.id]);
+    try {
+      expect((await painel()).filter((l) => l.produto.startsWith(slugA))).toEqual([{ produto: `${slugA}-2`, posicao: null, escondido: true }]);
+      // Sai o primeiro: o segundo passa a ter o endereço sem "-2" e continua escondido; nada de "-2" escondido sobrando.
+      await sql`UPDATE produto SET ativo = false WHERE id = ${a.id}`.execute(db);
+      expect(await slugDe(b.id)).toBe(slugA);
+      expect((await painel()).filter((l) => l.produto.startsWith(slugA))).toEqual([{ produto: slugA, posicao: null, escondido: true }]);
+      // E o contrário: o primeiro volta e o escondido segue sendo o segundo (de novo com "-2"), não o primeiro.
+      await sql`UPDATE produto SET ativo = true WHERE id = ${a.id}`.execute(db);
+      expect((await painel()).filter((l) => l.produto.startsWith(slugA))).toEqual([{ produto: `${slugA}-2`, posicao: null, escondido: true }]);
+    } finally {
+      await desfazer();
+      await sql`UPDATE produto SET ativo = false WHERE id IN (${a.id}, ${b.id})`.execute(db);
+    }
   });
 });
 
@@ -321,5 +386,33 @@ describe('lembrete "atualize também no Google" (S4)', () => {
     // Volta como estava (nova versão igual à de antes; o histórico fica).
     const v3 = await salvarRascunhoDoSite(db, socio, { chave: "geral", base: v2.versao, conteudo: g, provisorios: pagina.atual.provisorios });
     await publicarVersaoDoSite(db, socio, { chave: "geral", versao: v3.versao });
+  });
+
+  it("mudança agendada: o lembrete sai quando ela entra no ar (uma vez só); agendada e cancelada, nunca", async () => {
+    const pagina = await verPaginaDoSite(db, socio, { chave: "geral" });
+    const g = pagina.atual.conteudo as ConteudoDe<"geral">;
+    const telefone = "(32) 91111-2222";
+    const v = await salvarRascunhoDoSite(db, socio, { chave: "geral", base: pagina.atual.versao, conteudo: { ...g, whatsapp: { ...g.whatsapp, texto: telefone } }, provisorios: pagina.atual.provisorios });
+    const antes = await contar();
+    // Agendar não lembra; cancelar antes de entrar também não.
+    const agendada = await publicarVersaoDoSite(db, socio, { chave: "geral", versao: v.versao, entraEm: new Date(Date.now() + 10 * 60_000).toISOString() });
+    expect(await contar()).toBe(antes);
+    expect(await lembrarDoGoogleDasAgendadas(db)).toBe(0);
+    await cancelarAgendamentoDoSite(db, socio, { publicacao: agendada.publicacao });
+    // Uma agendada há 5 minutos que acabou de entrar no ar (o relógio não anda no teste: a linha vem pronta).
+    const entrou = (await sql<{ id: number }>`
+      INSERT INTO site_publicacao (pagina_id, versao_id, acao, entra_em, origem, feita_por, feita_em)
+      SELECT pagina_id, id, 'publicar', clock_timestamp() - interval '1 second', 'pessoa', ${socio.usuarioId}, clock_timestamp() - interval '5 minutes'
+      FROM site_versao WHERE pagina_id = (SELECT id FROM site_pagina WHERE chave = 'geral') AND numero = ${v.versao} RETURNING id`.execute(db)).rows[0]!.id;
+    expect(await lembrarDoGoogleDasAgendadas(db)).toBe(1);
+    expect(await lembrarDoGoogleDasAgendadas(db)).toBe(0);
+    expect(await contar()).toBe(antes + 1);
+    const r = await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'site.google' AND dados ->> 'publicacao' = ${String(entrou)}`.execute(db);
+    expect(r.rows).toHaveLength(1);
+    expect(r.rows[0]!.texto).toContain(telefone);
+    // Volta como estava.
+    const atual = await verPaginaDoSite(db, socio, { chave: "geral" });
+    const w = await salvarRascunhoDoSite(db, socio, { chave: "geral", base: atual.atual.versao, conteudo: g, provisorios: pagina.atual.provisorios });
+    await publicarVersaoDoSite(db, socio, { chave: "geral", versao: w.versao });
   });
 });

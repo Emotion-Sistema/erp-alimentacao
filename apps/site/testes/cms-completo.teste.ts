@@ -8,7 +8,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { criarPreviaDoSite, escolherAlmocoDoDia, publicarVersaoDoSite, salvarRascunhoDoSite, verPaginaDoSite, type Ator, type ConteudoDe, type Modelo } from "@erp/dominio";
+import { cancelarDataEspecial, criarPreviaDoSite, escolherAlmocoDoDia, publicarVersaoDoSite, salvarDataDaUnidade, salvarRascunhoDoSite, verPaginaDoSite, type Ator, type ConteudoDe, type Modelo } from "@erp/dominio";
 import { atorDoCargo } from "../../../packages/dominio/testes/apoio";
 import { prepararSite } from "./apoio-site";
 
@@ -81,12 +81,14 @@ const somarDias = (data: string, n: number) => {
 /** Publica uma versão nova da página com a mudança; devolve como desfazer (publica de novo o conteúdo de antes). */
 async function publicar<M extends Modelo>(chave: string, mudar: (c: ConteudoDe<M>) => ConteudoDe<M>, provisorios?: string[]): Promise<() => Promise<void>> {
   const antes = await verPaginaDoSite(db, socio, { chave });
-  const conteudo = antes.atual.conteudo as ConteudoDe<M>;
-  const v = await salvarRascunhoDoSite(db, socio, { chave, base: antes.atual.versao, conteudo: mudar(structuredClone(conteudo)), provisorios: provisorios ?? antes.atual.provisorios });
+  // Parte do que está NO AR (a versão mais nova pode ser um rascunho deixado por outro teste) e volta para ele.
+  const noAr = (await sql<{ conteudo: ConteudoDe<M>; provisorios: string[] }>`SELECT conteudo, provisorios FROM site_versao_no_ar WHERE chave = ${chave}`.execute(db)).rows[0]!;
+  const conteudo = noAr.conteudo;
+  const v = await salvarRascunhoDoSite(db, socio, { chave, base: antes.atual.versao, conteudo: mudar(structuredClone(conteudo)), provisorios: provisorios ?? noAr.provisorios });
   await publicarVersaoDoSite(db, socio, { chave, versao: v.versao });
   return async () => {
     const agora = await verPaginaDoSite(db, socio, { chave });
-    const w = await salvarRascunhoDoSite(db, socio, { chave, base: agora.atual.versao, conteudo, provisorios: antes.atual.provisorios });
+    const w = await salvarRascunhoDoSite(db, socio, { chave, base: agora.atual.versao, conteudo, provisorios: noAr.provisorios });
     await publicarVersaoDoSite(db, socio, { chave, versao: w.versao });
   };
 }
@@ -112,7 +114,7 @@ describe("cardápio no site (painel)", () => {
     let s = await carregar();
     expect(await s.cardapio()).toContain(produto.nome);
     expect((await s.foto()).status).toBe(200);
-    const desfazer = await publicar<"cardapio">("cardapio", (c) => ({ ...c, escondidos: [produto.slug] }));
+    const desfazer = await publicar<"cardapio">("cardapio", (c) => ({ ...c, escondidos: [produtoId] }));
     try {
       s = await carregar();
       expect(await s.cardapio()).not.toContain(produto.nome);
@@ -134,7 +136,7 @@ describe("cardápio no site (painel)", () => {
   });
 
   it('destaque ganha o selo "Destaque" e aparece em "Destaques da casa"', async () => {
-    const desfazer = await publicar<"cardapio">("cardapio", (c) => ({ ...c, destaques: [produto.slug] }));
+    const desfazer = await publicar<"cardapio">("cardapio", (c) => ({ ...c, destaques: [produtoId] }));
     try {
       const s = await carregar();
       expect(await s.produto()).toContain("site-selo--destaque");
@@ -174,6 +176,52 @@ describe("cardápio no site (painel)", () => {
   });
 });
 
+describe("escondido some do Início, do Hoje no almoço e dos destaques", () => {
+  it("na hora do almoço, com o produto como prato do dia e destaque: escondido, some de tudo", async () => {
+    // Hoje aberto o dia todo (data especial do teste) e o relógio do site às 12h30 da loja: turno do almoço.
+    const h = await salvarDataDaUnidade(db, gerente, { data: hoje, aberta: true, abre: "08:00", ultimoPedido: "22:00", fecha: "23:00", motivo: "Teste do site" });
+    const especial = h.datas.find((x) => x.data === hoje)!.id;
+    const meioDia = (await sql<{ t: string }>`SELECT ((${hoje}::date + time '12:30') AT TIME ZONE u.fuso_horario)::text AS t FROM site_unidade u`.execute(db)).rows[0]!.t;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(meioDia));
+    try {
+      await escolherAlmocoDoDia(db, gerente, { data: hoje, produtos: [produtoId] });
+      const desfazerDestaque = await publicar<"cardapio">("cardapio", (c) => ({ ...c, destaques: [produtoId], escondidos: [] }));
+      try {
+        const s = await carregar();
+        // Controle: sem esconder, aparece no Início (Hoje no almoço), no cardápio e nos destaques.
+        const inicio = await s.inicio();
+        expect(inicio).toContain('data-testid="hoje-no-almoco"');
+        expect(inicio).toContain(produto.nome);
+        expect(await s.cardapio()).toContain('data-testid="destaques-da-casa"');
+      } finally {
+        await desfazerDestaque();
+      }
+      const desfazer = await publicar<"cardapio">("cardapio", (c) => ({ ...c, destaques: [produtoId], escondidos: [produtoId] }));
+      try {
+        const s = await carregar();
+        const inicio = await s.inicio();
+        expect(inicio).not.toContain(produto.nome);
+        expect(inicio).not.toContain('data-testid="hoje-no-almoco"');
+        const cardapio = await s.cardapio();
+        expect(cardapio).not.toContain(produto.nome);
+        expect(cardapio).not.toContain('data-testid="destaques-da-casa"');
+        const v = (await s.vitrine())!;
+        expect(v.hojeNoAlmoco).toEqual([]);
+        expect(v.produtos.some((p) => p.slug === produto.slug)).toBe(false);
+        const { destaquesDaCasa } = await import("../app/_partes/vitrine-do-site");
+        expect(destaquesDaCasa(v)).toEqual([]);
+      } finally {
+        await desfazer();
+      }
+    } finally {
+      vi.useRealTimers();
+      await escolherAlmocoDoDia(db, gerente, { data: hoje, produtos: [] });
+      await cancelarDataEspecial(db, gerente, { tipo: "unidade", id: especial });
+    }
+  });
+});
+
 describe("almoço do dia (S2 e P11)", () => {
   it('a escolha da gestão vale na hora: "Hoje no almoço" e o cardápio da semana do almoço corporativo (sem preço)', async () => {
     const amanha = somarDias(hoje, 1);
@@ -188,7 +236,7 @@ describe("almoço do dia (S2 e P11)", () => {
     expect(empresas).toContain(produto.nome);
     expect(empresas).not.toMatch(/R\$/);
     // Escondido só no site: sai também do almoço do dia.
-    const desfazer = await publicar<"cardapio">("cardapio", (c) => ({ ...c, escondidos: [produto.slug] }));
+    const desfazer = await publicar<"cardapio">("cardapio", (c) => ({ ...c, escondidos: [produtoId] }));
     try {
       const w = (await (await carregar()).vitrine())!;
       expect(w.hojeNoAlmoco).toEqual([]);
@@ -221,12 +269,24 @@ describe("agenda, avisos e quem somos", () => {
 
   it('o aviso aparece só entre "entra" e "sai" (na hora da loja); "só no Início" não aparece nas outras páginas', async () => {
     const agoraLocal = (await sql<{ d: string }>`SELECT to_char(now() AT TIME ZONE u.fuso_horario, 'YYYY-MM-DD"T"HH24:MI') AS d FROM site_unidade u`.execute(db)).rows[0]!.d;
+    // Hora da loja daqui a N minutos (o fuso é o da unidade, o mesmo do almoço; nunca o UTC do servidor).
+    const daquiA = async (minutos: number) =>
+      (await sql<{ d: string }>`SELECT to_char(now() AT TIME ZONE u.fuso_horario + make_interval(mins => ${minutos}), 'YYYY-MM-DD"T"HH24:MI') AS d FROM site_unidade u`.execute(db)).rows[0]!.d;
     const ontem = `${somarDias(agoraLocal.slice(0, 10), -1)}T00:00`;
     const amanha = `${somarDias(agoraLocal.slice(0, 10), 1)}T23:00`;
     const depois = `${somarDias(agoraLocal.slice(0, 10), 2)}T10:00`;
     const aviso = (texto: string, onde: "todas" | "inicio", entra: string, sai: string) => ({ texto, onde, entra, sai, link: "/cardapio", textoDoLink: "Ver o cardápio" });
+    const [mais60, mais90, mais300, menos60, menos300] = [await daquiA(60), await daquiA(90), await daquiA(300), await daquiA(-60), await daquiA(-300)];
     const desfazer = await publicar<"avisos">("avisos", () => ({
-      avisos: [aviso("Aviso em todas", "todas", ontem, amanha), aviso("Aviso do Início", "inicio", ontem, amanha), aviso("Aviso que ainda vai entrar", "todas", amanha, depois)],
+      avisos: [
+        aviso("Aviso em todas", "todas", ontem, amanha),
+        aviso("Aviso do Início", "inicio", ontem, amanha),
+        aviso("Aviso que ainda vai entrar", "todas", amanha, depois),
+        // Pelo fuso: com o UTC (3 h à frente da loja) estes dois apareceriam/sumiriam errado.
+        aviso("Aviso que entra daqui a 1h30", "todas", mais90, mais300),
+        aviso("Aviso que saiu há 1 hora", "todas", menos300, menos60),
+        aviso("Aviso da última hora", "todas", menos60, mais60),
+      ],
     }));
     try {
       const s = await carregar();
@@ -234,6 +294,9 @@ describe("agenda, avisos e quem somos", () => {
       expect(visite).toContain("Aviso em todas");
       expect(visite).not.toContain("Aviso do Início");
       expect(visite).not.toContain("Aviso que ainda vai entrar");
+      expect(visite).not.toContain("Aviso que entra daqui a 1h30");
+      expect(visite).not.toContain("Aviso que saiu há 1 hora");
+      expect(visite).toContain("Aviso da última hora");
       const inicio = await s.inicio();
       expect(inicio).toContain("Aviso em todas");
       expect(inicio).toContain("Aviso do Início");

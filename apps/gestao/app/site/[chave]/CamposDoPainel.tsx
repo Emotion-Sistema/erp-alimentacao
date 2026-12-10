@@ -199,7 +199,7 @@ export function EditorDoCampo({ c, valor, aoMudar, rotulo }: { c: CampoDoModelo;
     case "categoria":
       return <CategoriaDoPainel c={c} rotulo={nome} valor={typeof valor === "string" ? valor : ""} aoMudar={aoMudar} />;
     case "produtos":
-      return <ProdutosDoPainel c={c} rotulo={nome} valor={Array.isArray(valor) ? (valor as string[]) : []} aoMudar={aoMudar} />;
+      return <ProdutosDoPainel c={c} rotulo={nome} valor={Array.isArray(valor) ? (valor as number[]) : []} aoMudar={aoMudar} />;
     case "simnao":
       return <Marcador rotulo={nome} checked={valor === true} onChange={(e) => aoMudar(e.target.checked)} explicacao={c.ajuda ?? "Marque para ligar."} exemplo="Marcado: aparece o selo." />;
     case "lista": {
@@ -296,27 +296,30 @@ function CategoriaDoPainel({ c, rotulo, valor, aoMudar }: { c: Extract<CampoDoMo
   );
 }
 
-/** Produtos do cardápio do site, na ordem escolhida (Subir, Descer, Tirar), acrescentados por uma lista. */
-function ProdutosDoPainel({ c, rotulo, valor, aoMudar }: { c: Extract<CampoDoModelo, { tipo: "produtos" }>; rotulo: string; valor: string[]; aoMudar: Mudar }) {
+/**
+ * Produtos do cardápio do site, na ordem escolhida (Subir, Descer, Tirar), acrescentados por uma lista. Guarda o id do
+ * produto (mudar o nome não desfaz a escolha); a tela mostra o nome.
+ */
+function ProdutosDoPainel({ c, rotulo, valor, aoMudar }: { c: Extract<CampoDoModelo, { tipo: "produtos" }>; rotulo: string; valor: number[]; aoMudar: Mudar }) {
   const { catalogo } = useContext(ContextoDosCampos);
   const produtos = catalogo?.produtos ?? [];
   const categorias = new Map((catalogo?.categorias ?? []).map((x) => [x.slug, x.nome]));
-  const nomeDe = (slug: string) => {
-    const p = produtos.find((x) => x.slug === slug);
-    return p ? `${p.nome} (${categorias.get(p.categoria) ?? p.categoria})` : catalogo ? `${slug} (não está no site agora)` : slug;
+  const nomeDe = (id: number) => {
+    const p = produtos.find((x) => x.id === id);
+    return p ? `${p.nome} (${categorias.get(p.categoria) ?? p.categoria})` : catalogo ? `Produto que não está no site agora (n.º ${id})` : "Carregando...";
   };
-  const livres = produtos.filter((p) => !valor.includes(p.slug));
+  const livres = produtos.filter((p) => !valor.includes(p.id));
   const [novo, setNovo] = useState("");
-  const escolhido = livres.some((p) => p.slug === novo) ? novo : (livres[0]?.slug ?? "");
+  const escolhido = livres.some((p) => String(p.id) === novo) ? novo : String(livres[0]?.id ?? "");
   return (
     <Grupo legenda={rotulo} explicacao={c.ajuda ?? `No máximo ${c.max}.`} exemplo="Escolha na lista e toque em Acrescentar produto." className="cms-grupo">
       {valor.length === 0 ? (
         <p className="hor-vazio">Nenhum produto escolhido.</p>
       ) : (
         <ol className="cms-itens" data-testid="produtos-escolhidos">
-          {valor.map((slug, i) => (
-            <li key={slug} className="cms-item cms-item--linha">
-              <span className="cms-item__nome">{nomeDe(slug)}</span>
+          {valor.map((id, i) => (
+            <li key={id} className="cms-item cms-item--linha">
+              <span className="cms-item__nome">{nomeDe(id)}</span>
               <BotoesDoItem nome="produto" i={i} total={valor.length} mover={(de, para) => aoMudar(mover(valor, de, para))} tirar={(j) => aoMudar(valor.filter((_, k) => k !== j))} />
             </li>
           ))}
@@ -328,11 +331,11 @@ function ProdutosDoPainel({ c, rotulo, valor, aoMudar }: { c: Extract<CampoDoMod
             rotulo={`Produto para acrescentar (${rotulo.toLowerCase()})`}
             value={escolhido}
             onChange={(e) => setNovo(e.target.value)}
-            opcoes={livres.map((p) => ({ valor: p.slug, texto: `${p.nome} (${categorias.get(p.categoria) ?? p.categoria})` }))}
+            opcoes={livres.map((p) => ({ valor: String(p.id), texto: `${p.nome} (${categorias.get(p.categoria) ?? p.categoria})` }))}
             explicacao="Os produtos que o site mostra agora (vêm do cadastro)."
             exemplo="X-Bacon (Hambúrgueres)"
           />
-          <Botao variante="secundario" onClick={() => escolhido && aoMudar([...valor, escolhido])}>
+          <Botao variante="secundario" onClick={() => escolhido && aoMudar([...valor, Number(escolhido)])}>
             <Icone nome="mais" />
             Acrescentar produto
           </Botao>

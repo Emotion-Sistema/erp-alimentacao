@@ -40,7 +40,10 @@ export type CampoDataHora = Base & { tipo: "datahora" };
 export type CampoData = Base & { tipo: "data" };
 /** Uma categoria do cardápio, pelo endereço dela ("hamburgueres"); vazio quando opcional. */
 export type CampoCategoria = Base & { tipo: "categoria"; opcional?: boolean };
-/** Produtos do cardápio, pelo endereço de cada um ("x-bacon"), sem repetir. */
+/**
+ * Produtos do cardápio, pelo ID do produto, sem repetir. Nunca pelo endereço: ele sai do nome e muda quando o nome muda
+ * ou quando sai um produto de nome igual (o "-2"); com o id, escondido continua escondido (revisão da E25.5).
+ */
 export type CampoProdutos = Base & { tipo: "produtos"; max: number };
 export type CampoSimNao = Base & { tipo: "simnao" };
 export type CampoLista = Base & { tipo: "lista"; item: CampoTexto; min: number; max: number; nomeDoItem: string };
@@ -79,9 +82,8 @@ export type ValorDoCampo<C> = C extends { tipo: "texto" | "datahora" | "data" | 
   : C extends { tipo: "escolha"; opcoes: infer O }
     ? keyof O & string
     : C extends { tipo: "produtos" }
-      ? string[]
-  
-  : C extends { tipo: "foto"; opcional: true }
+      ? number[]
+      : C extends { tipo: "foto"; opcional: true }
     ? FotoUsada | null
     : C extends { tipo: "foto" }
       ? FotoUsada
@@ -851,11 +853,11 @@ function arrumarCampo(c: Campo, valor: unknown, onde: string, k: Conferindo): un
     }
     case "produtos": {
       if (valor === undefined && k.rascunho) return [];
-      if (!Array.isArray(valor) || valor.some((x) => typeof x !== "string" || !REGRA_DO_ENDERECO_DO_CARDAPIO.test(x))) {
+      if (!Array.isArray(valor) || valor.some((x) => typeof x !== "number" || !Number.isInteger(x) || x < 1 || x > 2_147_483_647)) {
         k.erros.push(`${onde}: lista de produtos inválida.`);
         return [];
       }
-      const unicos = [...new Set(valor as string[])];
+      const unicos = [...new Set(valor as number[])];
       if (unicos.length > c.max) k.erros.push(`${onde}: no máximo ${c.max} produtos.`);
       return unicos.slice(0, c.max);
     }
@@ -932,7 +934,7 @@ export function secoesDoModelo(modelo: Modelo): { chave: string; rotulo: string 
 // 5. Fotos, links e textos que o conteúdo usa
 // ---------------------------------------------------------------------------------------------------------------
 
-type Achado = { onde: string; foto?: FotoUsada; link?: string; texto?: string; categoria?: string; produtos?: string[] };
+type Achado = { onde: string; foto?: FotoUsada; link?: string; texto?: string; categoria?: string; produtos?: number[] };
 
 function percorrer(c: Campo, valor: unknown, onde: string, saida: Achado[]) {
   if (valor === null || valor === undefined) return;
@@ -955,7 +957,7 @@ function percorrer(c: Campo, valor: unknown, onde: string, saida: Achado[]) {
       if (typeof valor === "string" && valor) saida.push({ onde, categoria: valor });
       return;
     case "produtos":
-      if (Array.isArray(valor) && valor.length) saida.push({ onde, produtos: valor as string[] });
+      if (Array.isArray(valor) && valor.length) saida.push({ onde, produtos: valor as number[] });
       return;
     case "lista":
       if (Array.isArray(valor)) valor.forEach((v, i) => typeof v === "string" && saida.push({ onde: `${onde}, ${c.nomeDoItem} ${i + 1}`, texto: v }));
@@ -1028,8 +1030,11 @@ export function conferirAntesDePublicar(
     enderecosNoAr: ReadonlySet<string>;
     fotosDaBiblioteca: ReadonlySet<string>;
     provisorios: readonly string[];
-    /** O cardápio de agora (endereços das categorias e dos produtos), para avisar o que não existe mais. */
-    cardapio?: { categorias: ReadonlySet<string>; produtos: ReadonlySet<string> };
+    /**
+     * O cardápio de agora (endereços das categorias; ids dos produtos que o site mostra e o nome de cada produto, mesmo
+     * desligado), para avisar o que não está mais no site.
+     */
+    cardapio?: { categorias: ReadonlySet<string>; produtos: ReadonlySet<number>; nomes?: ReadonlyMap<number, string> };
   },
 ): ConferenciaDoSite {
   const bloqueios: string[] = [];
@@ -1038,8 +1043,8 @@ export function conferirAntesDePublicar(
     if (a.categoria && contexto.cardapio && !contexto.cardapio.categorias.has(a.categoria))
       avisos.push(`${a.onde}: a categoria "${a.categoria}" não está no cardápio agora (sem produto, desligada ou com outro nome).`);
     if (a.produtos && contexto.cardapio) {
-      const faltam = a.produtos.filter((x) => !contexto.cardapio!.produtos.has(x));
-      if (faltam.length) avisos.push(`${a.onde}: ${faltam.length === 1 ? "o produto" : "os produtos"} ${faltam.join(", ")} não ${faltam.length === 1 ? "está" : "estão"} no cardápio agora (desligado ou com outro nome).`);
+      const faltam = a.produtos.filter((x) => !contexto.cardapio!.produtos.has(x)).map((x) => contexto.cardapio!.nomes?.get(x) ?? `n.º ${x} (não existe)`);
+      if (faltam.length) avisos.push(`${a.onde}: ${faltam.length === 1 ? "o produto" : "os produtos"} ${faltam.join(", ")} não ${faltam.length === 1 ? "está" : "estão"} no site agora (desligado ou sem categoria no site).`);
     }
     if (a.foto) {
       if (a.foto.alt.trim().length < 3) bloqueios.push(`${a.onde}: falta o texto alternativo da foto (o que aparece na foto, para quem não vê).`);

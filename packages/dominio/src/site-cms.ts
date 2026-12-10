@@ -232,14 +232,15 @@ const resumoDaVersao = (v: LinhaDaVersao): VersaoDoSite => ({
 
 export type CatalogoDoCardapio = {
   categorias: { slug: string; nome: string }[];
-  produtos: { slug: string; nome: string; categoria: string }[];
+  /** `id`: o que o painel guarda (destaques e escondidos); `slug`: o endereço de agora no site. */
+  produtos: { id: number; slug: string; nome: string; categoria: string }[];
 };
 
 /** As categorias e os produtos que o site mostra (pelo endereço de cada um), na ordem do cadastro. */
 async function catalogoDoCardapio(db: Executor): Promise<CatalogoDoCardapio> {
   const categorias = await sql<{ slug: string; nome: string }>`SELECT slug, nome FROM site_categoria_publica ORDER BY ordem, nome`.execute(db);
-  const produtos = await sql<{ slug: string; nome: string; categoria: string }>`
-    SELECT p.slug, p.nome, c.slug AS categoria FROM site_produto_publico p JOIN site_categoria_publica c ON c.id = p.categoria_id
+  const produtos = await sql<{ id: number; slug: string; nome: string; categoria: string }>`
+    SELECT p.id, p.slug, p.nome, c.slug AS categoria FROM site_produto_publico p JOIN site_categoria_publica c ON c.id = p.categoria_id
     ORDER BY c.ordem, c.nome, p.ordem, p.nome`.execute(db);
   return { categorias: categorias.rows, produtos: produtos.rows };
 }
@@ -533,7 +534,11 @@ async function conferirVersao(db: Executor, pagina: LinhaDaPagina, v: LinhaDaVer
     enderecosNoAr: new Set(enderecos.rows.map((x) => x.endereco)),
     fotosDaBiblioteca: new Set(naBiblioteca),
     provisorios: v.provisorios,
-    cardapio: { categorias: new Set(catalogo.categorias.map((x) => x.slug)), produtos: new Set(catalogo.produtos.map((x) => x.slug)) },
+    cardapio: {
+      categorias: new Set(catalogo.categorias.map((x) => x.slug)),
+      produtos: new Set(catalogo.produtos.map((x) => x.id)),
+      nomes: new Map((await sql<{ id: number; nome: string }>`SELECT id, nome FROM produto`.execute(db)).rows.map((x) => [x.id, x.nome])),
+    },
   });
   const noAr = (await sql<{ conteudo: ConteudoQualquer }>`SELECT conteudo FROM site_versao_no_ar WHERE pagina_id = ${pagina.id}`.execute(db)).rows[0];
   // Agendamento que ainda vai entrar: ele passa a valer depois desta publicação (vale o que entra por último).
@@ -674,6 +679,54 @@ async function quandoEntra(db: Executor, d: Record<string, unknown>): Promise<Da
   return t;
 }
 
+/**
+ * S4: o lembrete "atualize também no Google" de uma publicação dos Dados da casa que já está no ar, se ela mudou o nome,
+ * o endereço ou os contatos em relação ao que estava no ar logo antes dela. Uma vez só por publicação (trava e marca
+ * `dados.publicacao` no alerta).
+ */
+async function lembrarDaPublicacao(trx: Executor, publicacaoId: number): Promise<boolean> {
+  await sql`SELECT pg_advisory_xact_lock(hashtext('site.google'), ${publicacaoId})`.execute(trx);
+  const ja = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'site.google' AND dados ->> 'publicacao' = ${String(publicacaoId)}`.execute(trx);
+  if (ja.rows[0]!.n > 0) return false;
+  const r = await sql<{ novo: ConteudoDe<"geral">; velho: ConteudoDe<"geral"> | null }>`
+    SELECT v.conteudo AS novo,
+      (SELECT av.conteudo FROM site_publicacao a JOIN site_versao av ON av.id = a.versao_id
+       WHERE a.pagina_id = p.pagina_id AND a.acao = 'publicar' AND (a.entra_em, a.id) < (p.entra_em, p.id)
+         AND NOT EXISTS (SELECT 1 FROM site_publicacao_cancelada c WHERE c.publicacao_id = a.id)
+       ORDER BY a.entra_em DESC, a.id DESC LIMIT 1) AS velho
+    FROM site_publicacao p JOIN site_versao v ON v.id = p.versao_id JOIN site_pagina g ON g.id = p.pagina_id
+    WHERE p.id = ${publicacaoId} AND g.chave = 'geral' AND p.acao = 'publicar'`.execute(trx);
+  const x = r.rows[0];
+  if (!x) return false;
+  const daCasa = (g: ConteudoDe<"geral"> | null) => (g ? jsonEstavel([g.nome, g.endereco, g.whatsapp, g.email]) : "");
+  if (daCasa(x.novo) === daCasa(x.velho)) return false;
+  const e = x.novo.endereco;
+  await lembrarDoGoogle(
+    trx as Banco,
+    await unidadeDoSite(trx),
+    `Dados da casa no site: ${x.novo.nome}; ${e.rua}, ${e.bairro}, ${e.cidade} (${e.estado}), CEP ${e.cep}; WhatsApp ${x.novo.whatsapp.texto}; ${x.novo.email}.`,
+    { publicacao: publicacaoId },
+  );
+  return true;
+}
+
+/**
+ * Worker (a cada minuto): os Dados da casa agendados que entraram no ar desde a última volta (até 7 dias atrás) ganham o
+ * lembrete do Google agora. Cancelado antes de entrar não entra (e não lembra). Devolve quantos lembretes saíram.
+ */
+export async function lembrarDoGoogleDasAgendadas(db: Banco): Promise<number> {
+  const entraram = await sql<{ id: number }>`
+    SELECT p.id FROM site_publicacao p JOIN site_pagina g ON g.id = p.pagina_id AND g.chave = 'geral'
+    WHERE p.acao = 'publicar' AND p.origem = 'pessoa' AND p.entra_em <= clock_timestamp() AND p.entra_em > p.feita_em + interval '30 seconds'
+      AND p.entra_em >= clock_timestamp() - interval '7 days'
+      AND NOT EXISTS (SELECT 1 FROM site_publicacao_cancelada c WHERE c.publicacao_id = p.id)
+      AND NOT EXISTS (SELECT 1 FROM aviso a WHERE a.tipo = 'site.google' AND a.dados ->> 'publicacao' = p.id::text)
+    ORDER BY p.entra_em, p.id`.execute(db);
+  let n = 0;
+  for (const x of entraram.rows) if (await db.transaction().execute((trx) => lembrarDaPublicacao(trx, x.id))) n++;
+  return n;
+}
+
 /** Publica uma versão agora ou agenda. Passa pela conferência (o que bloqueia, bloqueia). */
 export async function publicarVersaoDoSite(db: Banco, ator: Ator | null, dados: unknown): Promise<{ publicacao: number; entraEm: string }> {
   const quem = await exigir(db, ator, "site.publicar", ALVO);
@@ -688,22 +741,13 @@ export async function publicarVersaoDoSite(db: Banco, ator: Ator | null, dados: 
     if (!entra && noAr?.numero === numero) erroDeDados("Esta versão já está no ar.");
     const conf = await conferirVersao(trx, pagina, v);
     if (conf.bloqueios.length) erroDeDados(["Não dá para publicar ainda:", ...conf.bloqueios.slice(0, 8)]);
-    const noArAntes = pagina.chave === "geral" ? (await sql<{ conteudo: ConteudoQualquer }>`SELECT conteudo FROM site_versao_no_ar WHERE pagina_id = ${pagina.id}`.execute(trx)).rows[0] : undefined;
     const r = (await sql<{ id: number; entra_em: Date }>`
       INSERT INTO site_publicacao (pagina_id, versao_id, acao, entra_em, origem, feita_por)
       VALUES (${pagina.id}, ${v.id}, 'publicar', coalesce(${entra}::timestamptz, clock_timestamp()), 'pessoa', ${quem.usuarioId})
       RETURNING id, entra_em`.execute(trx)).rows[0]!;
-    // S4 (decisão 0054): nome, endereço ou contatos da casa mudaram no site; no Google, a mão.
-    if (pagina.chave === "geral") {
-      const novo = v.conteudo as ConteudoDe<"geral">;
-      const velho = noArAntes?.conteudo as ConteudoDe<"geral"> | undefined;
-      const daCasa = (g: ConteudoDe<"geral"> | undefined) => (g ? jsonEstavel([g.nome, g.endereco, g.whatsapp, g.email]) : "");
-      if (daCasa(novo) !== daCasa(velho)) {
-        const e = novo.endereco;
-        const quando = entra ? ` (a partir de ${(await sql<{ q: string }>`SELECT to_char(${r.entra_em}::timestamptz AT TIME ZONE coalesce((SELECT fuso_horario FROM site_unidade), 'America/Sao_Paulo'), 'DD/MM/YYYY "às" HH24:MI') AS q`.execute(trx)).rows[0]!.q})` : "";
-        await lembrarDoGoogle(trx, await unidadeDoSite(trx), `Dados da casa no site${quando}: ${novo.nome}; ${e.rua}, ${e.bairro}, ${e.cidade} (${e.estado}), CEP ${e.cep}; WhatsApp ${novo.whatsapp.texto}; ${novo.email}.`);
-      }
-    }
+    // S4 (decisão 0054): nome, endereço ou contatos da casa mudaram no site; no Google, a mão. Publicado agora: o
+    // lembrete sai agora. Agendado: sai quando entrar no ar (lembrarDoGoogleDasAgendadas, no worker); cancelado, nunca.
+    if (pagina.chave === "geral" && !entra) await lembrarDaPublicacao(trx, r.id);
     // Quem pediu fica sabendo (pedido desta versão ou de uma mais velha, ainda esperando).
     const pedintes = await sql<{ pedido_por: number }>`
       SELECT DISTINCT pp.pedido_por FROM site_pedido_publicacao pp JOIN site_versao pv ON pv.id = pp.versao_id

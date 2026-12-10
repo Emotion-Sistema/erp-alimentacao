@@ -8,6 +8,7 @@
 -- 2. "Hoje no almoço" (S2) e o cardápio da semana do almoço corporativo (P11): os pratos de cada dia, escolhidos na
 --    gestão. Rotina do dia: vale na hora, sem a publicação do painel; cada escolha é uma linha nova (RC-17).
 -- 3. A vitrine e a prévia dizem quais seções da página ainda são provisórias.
+-- 4. Destaques e escondidos do cardápio pelo id do produto; o site recebe só o endereço de agora.
 
 ALTER TABLE site_pagina DROP CONSTRAINT site_pagina_modelo_check;
 ALTER TABLE site_pagina ADD CONSTRAINT site_pagina_modelo_check
@@ -376,10 +377,47 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 $$;
 REVOKE ALL ON FUNCTION site_ler_previa(text) FROM PUBLIC;
 
+-- 4. Destaques e escondidos do Cardápio no site guardam o ID do produto (nunca o endereço, que sai do nome e muda
+--    quando o nome muda ou quando sai um produto de nome igual). O site não vê ids: a visão devolve o endereço de AGORA
+--    de cada produto marcado, só dos produtos que o site mostra. `posicao`: a ordem do destaque (nula: não é destaque).
+CREATE VIEW vitrine_site_produto_painel AS
+SELECT p.slug AS produto, d.posicao, (e.v IS NOT NULL) AS escondido
+FROM site_versao_no_ar n
+CROSS JOIN site_produto_publico p
+LEFT JOIN LATERAL (
+  SELECT min(x.ordem)::integer AS posicao FROM jsonb_array_elements_text(coalesce(n.conteudo -> 'destaques', '[]'::jsonb)) WITH ORDINALITY x (v, ordem)
+  WHERE x.v = p.id::text
+) d ON true
+LEFT JOIN LATERAL (
+  SELECT y.v FROM jsonb_array_elements_text(coalesce(n.conteudo -> 'escondidos', '[]'::jsonb)) y (v) WHERE y.v = p.id::text LIMIT 1
+) e ON true
+WHERE n.chave = 'cardapio' AND n.modelo = 'cardapio' AND (d.posicao IS NOT NULL OR e.v IS NOT NULL);
+
+-- O mesmo para o rascunho da prévia (só com o link válido e só se a página do link é o Cardápio no site).
+CREATE FUNCTION site_cardapio_da_previa(p_token text)
+RETURNS TABLE (produto text, posicao integer, escondido boolean)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+  SELECT p.slug, d.posicao, (e.v IS NOT NULL)
+  FROM public.site_versao v
+  JOIN public.site_pagina g ON g.id = v.pagina_id AND g.modelo = 'cardapio'
+  CROSS JOIN public.site_produto_publico p
+  LEFT JOIN LATERAL (
+    SELECT min(x.ordem)::integer AS posicao FROM jsonb_array_elements_text(coalesce(v.conteudo -> 'destaques', '[]'::jsonb)) WITH ORDINALITY x (v, ordem)
+    WHERE x.v = p.id::text
+  ) d ON true
+  LEFT JOIN LATERAL (
+    SELECT y.v FROM jsonb_array_elements_text(coalesce(v.conteudo -> 'escondidos', '[]'::jsonb)) y (v) WHERE y.v = p.id::text LIMIT 1
+  ) e ON true
+  WHERE v.id = public.site_previa_valida(p_token) AND (d.posicao IS NOT NULL OR e.v IS NOT NULL)
+$$;
+REVOKE ALL ON FUNCTION site_cardapio_da_previa(text) FROM PUBLIC;
+
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_site') THEN
     GRANT SELECT ON vitrine_almoco_dia TO erp_site;
     GRANT EXECUTE ON FUNCTION site_ler_previa(text) TO erp_site;
+    GRANT SELECT ON vitrine_site_produto_painel TO erp_site;
+    GRANT EXECUTE ON FUNCTION site_cardapio_da_previa(text) TO erp_site;
   END IF;
 END $$;

@@ -28,8 +28,10 @@ export type VitrineDoSite = Omit<Vitrine, "produtos"> & {
 export function vitrineDoSite(v: Vitrine | null, site: Site, agora = new Date()): VitrineDoSite | null {
   if (!v) return null;
   const textos = site.cardapio();
-  const escondidos = new Set(textos.escondidos);
-  const destaques = new Set(textos.destaques);
+  // Na prévia do Cardápio no site valem os do rascunho; senão, os publicados (lidos com a vitrine, pelo id do produto).
+  const painel = site.previa?.painel ?? v.painel;
+  const escondidos = new Set(painel.escondidos);
+  const destaques = new Set(painel.destaques);
   // Os destaques primeiro dentro de cada categoria (a ordem das categorias não muda); o resto na ordem do cadastro.
   const visiveis = v.produtos.filter((p) => !escondidos.has(p.slug)).map((p) => ({ ...p, destaque: destaques.has(p.slug) }));
   const primeiraDaCategoria = new Map<string, number>();
@@ -44,6 +46,7 @@ export function vitrineDoSite(v: Vitrine | null, site: Site, agora = new Date())
   const semanaDoAlmoco = v.almoco.filter((d) => d.data >= hoje).map((d) => ({ data: d.data, produtos: pratos(d.produtos) })).filter((d) => d.produtos.length > 0);
   return {
     ...v,
+    painel,
     produtos,
     textos,
     foto: (f) => site.foto(f),
@@ -61,5 +64,5 @@ export async function lerVitrineDoSite(site: Site): Promise<VitrineDoSite | null
 /** Os destaques da casa que estão à venda (na ordem escolhida no painel). */
 export function destaquesDaCasa(v: VitrineDoSite): ProdutoDoSite[] {
   const porSlug = new Map(v.produtos.map((p) => [p.slug, p]));
-  return v.textos.destaques.map((s) => porSlug.get(s)).filter((p): p is ProdutoDoSite => !!p);
+  return v.painel.destaques.map((s) => porSlug.get(s)).filter((p): p is ProdutoDoSite => !!p);
 }

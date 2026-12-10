@@ -7,10 +7,8 @@ import { CARDAPIO_INICIAL, CONTEUDO_INICIAL, FOTOS_DA_CASA, GERAL_INICIAL } from
 import { MODELOS, trocarMarcas, type ConteudoDe, type FotoUsada, type Modelo } from "@erp/dominio/site-cms";
 import { GUARDA_DOS_DADOS_DO_ORCAMENTO, LUGARES_NO_SALAO, PRAZOS_DE_ANTECEDENCIA } from "../conteudo";
 import { horaLocal } from "./agora";
-import { lerConteudoDoSite, lerPrevia, type ConteudoLido, type FotoLida, type PaginaLida } from "./conteudo-do-site";
-
-/** Fuso da casa (Juiz de Fora): as datas e horas do painel (avisos, agenda) valem nele. */
-export const FUSO_DO_SITE = "America/Sao_Paulo";
+import { FUSO_PADRAO, lerConteudoDoSite, lerPrevia, type ConteudoLido, type FotoLida, type PaginaLida } from "./conteudo-do-site";
+import type { ProdutosDoPainel } from "./vitrine";
 
 export type AvisoNoAr = { texto: string; link: string; textoDoLink: string };
 export type EventoDaAgenda = ConteudoDe<"agenda">["eventos"][number];
@@ -28,8 +26,10 @@ export type Site = {
   links: { whatsapp: string; mapa: string; instagram: string; email: string };
   /** As páginas livres no ar (para o mapa do site). */
   livres: { endereco: string; titulo: string }[];
-  /** Prévia: o link e a chave da página do rascunho. */
-  previa: { token: string; chave: string; modelo: Modelo; endereco: string | null } | null;
+  /** Prévia: o link e a chave da página do rascunho; no Cardápio no site, os destaques e escondidos do rascunho. */
+  previa: { token: string; chave: string; modelo: Modelo; endereco: string | null; painel: ProdutosDoPainel | null } | null;
+  /** Fuso da unidade (o mesmo do almoço e do horário): avisos e agenda valem nele. */
+  fuso: string;
   /** O banco já respondeu alguma vez (falso: aviso de fora do ar nas páginas). */
   lido: boolean;
   /** A seção da página (ou, sem seção, alguma parte dela) ainda tem o selo de provisório: mostra "Texto provisório.". */
@@ -60,7 +60,8 @@ function trocarEmTudo<T>(v: T, valores: Record<string, string | number>): T {
   return v;
 }
 
-function montar(lido: ConteudoLido | null, previa: { token: string; pagina: PaginaLida; fotos: Map<string, FotoLida> } | null): Site {
+function montar(lido: ConteudoLido | null, previa: { token: string; pagina: PaginaLida; fotos: Map<string, FotoLida>; painel: ProdutosDoPainel | null } | null): Site {
+  const fuso = lido?.fuso ?? FUSO_PADRAO;
   const paginas = new Map(lido?.paginas ?? []);
   if (previa) paginas.set(previa.pagina.chave, previa.pagina);
   const geralCru = (paginas.get("geral")?.modelo === "geral" ? paginas.get("geral")!.conteudo : GERAL_INICIAL) as ConteudoDe<"geral">;
@@ -122,7 +123,7 @@ function montar(lido: ConteudoLido | null, previa: { token: string; pagina: Pagi
       return this.pagina("cardapio", "cardapio") ?? trocarEmTudo(CARDAPIO_INICIAL, valores);
     },
     avisosAgora(atual, agora = new Date()) {
-      const h = horaLocal(agora, FUSO_DO_SITE);
+      const h = horaLocal(agora, fuso);
       const minuto = `${h.data}T${String(Math.floor(h.minutos / 60)).padStart(2, "0")}:${String(h.minutos % 60).padStart(2, "0")}`;
       // Na prévia dos avisos aparecem todos, fora de data também: é para ver como fica antes de entrar no ar.
       const naPrevia = previa?.pagina.modelo === "avisos";
@@ -131,11 +132,12 @@ function montar(lido: ConteudoLido | null, previa: { token: string; pagina: Pagi
         .map((a) => ({ texto: a.texto, link: a.link, textoDoLink: a.textoDoLink }));
     },
     agenda(agora = new Date(), dias?: number) {
-      const hoje = horaLocal(agora, FUSO_DO_SITE).data;
+      const hoje = horaLocal(agora, fuso).data;
       const ate = dias === undefined ? "9999-12-31" : somarDias(hoje, dias);
       return [...(this.pagina("agenda", "agenda")?.eventos ?? [])].filter((e) => e.data >= hoje && e.data <= ate).sort((a, b) => a.data.localeCompare(b.data) || a.hora.localeCompare(b.hora));
     },
-    previa: previa ? { token: previa.token, chave: previa.pagina.chave, modelo: previa.pagina.modelo, endereco: previa.pagina.endereco } : null,
+    previa: previa ? { token: previa.token, chave: previa.pagina.chave, modelo: previa.pagina.modelo, endereco: previa.pagina.endereco, painel: previa.painel } : null,
+    fuso,
     lido: !!lido,
   };
 }
