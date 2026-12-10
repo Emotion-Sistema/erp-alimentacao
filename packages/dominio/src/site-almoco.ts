@@ -14,10 +14,7 @@ import { pode } from "./permissoes";
 import { dataValida } from "./site-cms-comum";
 import { exigir, type Ator } from "./sessao";
 
-/** Até quantos dias à frente dá para escolher (hoje + 13: duas semanas). */
-export const ALMOCO_DIAS_A_FRENTE = 13;
-/** Pratos por dia. */
-export const ALMOCO_PRATOS_MAXIMO = 12;
+import { ALMOCO_DIAS_A_FRENTE, ALMOCO_PRATOS_MAXIMO } from "./site-cms-comum";
 
 export type PratoDoAlmoco = { produtoId: number; nome: string; categoria: string };
 export type DiaDoAlmoco = { data: string; pratos: PratoDoAlmoco[]; mudou: { por: string; em: string } | null };
@@ -50,7 +47,7 @@ export async function verAlmocoDaSemana(db: Banco, ator: Ator | null): Promise<A
        FROM unnest(e.produtos) WITH ORDINALITY x (produto_id, ordem)
        JOIN produto p ON p.id = x.produto_id JOIN categoria c ON c.id = p.categoria_id) AS pratos,
       us.nome AS por, e.em
-    FROM generate_series(${u.hoje}::date, ${u.hoje}::date + ${ALMOCO_DIAS_A_FRENTE}, interval '1 day') d (dia)
+    FROM generate_series(${u.hoje}::date, ${u.hoje}::date + ${ALMOCO_DIAS_A_FRENTE}::int, interval '1 day') d (dia)
     LEFT JOIN LATERAL (
       SELECT a.produtos, a.por, a.em FROM site_almoco_dia a WHERE a.unidade_id = ${u.id} AND a.data = d.dia::date ORDER BY a.id DESC LIMIT 1
     ) e ON true
@@ -81,7 +78,7 @@ export async function escolherAlmocoDoDia(db: Banco, ator: Ator | null, dados: u
   if (produtos.length > ALMOCO_PRATOS_MAXIMO) throw new ErroDeRegra("dados_invalidos", `No máximo ${ALMOCO_PRATOS_MAXIMO} pratos por dia.`);
   const u = await unidadeEHoje(db);
   await db.transaction().execute(async (trx) => {
-    const dentro = (await sql<{ ok: boolean }>`SELECT ${data}::date BETWEEN ${u.hoje}::date AND ${u.hoje}::date + ${ALMOCO_DIAS_A_FRENTE} AS ok`.execute(trx)).rows[0]!.ok;
+    const dentro = (await sql<{ ok: boolean }>`SELECT ${data}::date BETWEEN ${u.hoje}::date AND ${u.hoje}::date + ${ALMOCO_DIAS_A_FRENTE}::int AS ok`.execute(trx)).rows[0]!.ok;
     if (!dentro) throw new ErroDeRegra("dados_invalidos", `Escolha um dia de hoje até ${ALMOCO_DIAS_A_FRENTE} dias à frente.`);
     // Um dia por vez: duas pessoas escolhendo o mesmo dia ficam em fila (vale a última, as duas no histórico).
     await sql`SELECT pg_advisory_xact_lock(hashtext('site_almoco_dia'), hashtext(${data}))`.execute(trx);

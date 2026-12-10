@@ -354,6 +354,14 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "documento",
       },
       {
+        // Almoço da semana (E25.5, S2 e P11, decisão 0054): os pratos do almoço de cada dia, que o site mostra na hora.
+        caminho: "/site/almoco",
+        texto: "Almoço da semana",
+        curto: "Almoço",
+        acao: "almoco.escolher",
+        icone: "calendario",
+      },
+      {
         // Convênio de almoço para empresas (E21 parte 4, S9, decisão 0047): as regras de cada acordo e a lista de pessoas.
         // Sócios e administrador (convenios.gerenciar; hipótese). A fatura mensal fica no aplicativo Financeiro.
         caminho: "/convenios",

@@ -6,16 +6,17 @@ import { Casca } from "../../../casca";
 import { CardapioForaDoAr, FaixaDaCasa, FotoDoProduto, Preco, SelosDoProduto, foraDoHorario, linkDaCategoria, linkDaFoto, linkDoProduto, situacaoDa } from "../../../_partes/cardapio";
 import { ENDERECO_DO_SITE } from "../../../_partes/endereco-do-site";
 import { metadados } from "../../../_partes/metadados";
-import { siteDaVisita } from "../../../_partes/site";
-import { lerVitrine, type ProdutoDaVitrine, type Vitrine } from "../../../_partes/vitrine";
+import { siteDaVisita, type Site } from "../../../_partes/site";
+import { lerVitrineDoSite, type ProdutoDoSite, type VitrineDoSite } from "../../../_partes/vitrine-do-site";
 
 type Params = { params: Promise<{ categoria: string; produto: string }> };
 const SLUG = /^[a-z0-9-]{1,80}$/;
 
-async function achar(params: Params["params"]): Promise<{ v: Vitrine; p: ProdutoDaVitrine } | null | "fora"> {
+/** O produto do endereço. Escondido só no site (painel): não existe para o site (404). */
+async function achar(params: Params["params"], site: Site): Promise<{ v: VitrineDoSite; p: ProdutoDoSite } | null | "fora"> {
   const { categoria, produto } = await params;
   if (!SLUG.test(categoria) || !SLUG.test(produto)) return null;
-  const v = await lerVitrine();
+  const v = await lerVitrineDoSite(site);
   if (!v) return "fora";
   const p = v.produtos.find((x) => x.slug === produto && x.categoria === categoria);
   return p ? { v, p } : null;
@@ -23,9 +24,9 @@ async function achar(params: Params["params"]): Promise<{ v: Vitrine; p: Produto
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   await connection();
-  const r = await achar(params);
-  if (!r || r === "fora") return { title: "Cardápio", robots: { index: false } };
   const site = await siteDaVisita();
+  const r = await achar(params, site);
+  if (!r || r === "fora") return { title: "Cardápio", robots: { index: false } };
   const m = metadados({
     site,
     titulo: r.p.nome,
@@ -40,7 +41,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function Produto({ params }: Params) {
   await connection();
-  const [site, r] = await Promise.all([siteDaVisita(), achar(params)]);
+  const site = await siteDaVisita();
+  const r = await achar(params, site);
   if (r === null) notFound();
   if (r === "fora")
     return (

@@ -17,4 +17,5 @@ export const OUTRAS_PAGINAS = [
   { caminho: "/para-empresas/almoco-corporativo", texto: "Almoço corporativo" },
   { caminho: "/para-empresas/eventos", texto: "Eventos" },
   { caminho: "/privacidade", texto: "Política de privacidade" },
+  { caminho: "/agenda", texto: "Agenda" },
 ] as const;

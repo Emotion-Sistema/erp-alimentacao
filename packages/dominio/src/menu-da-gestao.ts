@@ -105,6 +105,8 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/clube", texto: "Clube E-MOTION", curto: "Clube", acao: "clube.ver", icone: "estrela" },
       // Painel do site (E25.4, decisão 0052): textos, fotos e páginas do site, com rascunho, prévia e publicar.
       { caminho: "/site", texto: "Conteúdo do site", curto: "Site", acao: "site.editar", icone: "documento" },
+      // Almoço da semana (E25.5, S2 e P11, decisão 0054): os pratos do almoço de cada dia, que o site mostra na hora.
+      { caminho: "/site/almoco", texto: "Almoço da semana", curto: "Almoço", acao: "almoco.escolher", icone: "calendario" },
     ],
   },
   {

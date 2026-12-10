@@ -8,7 +8,7 @@
 import type { ConteudoDe, FotoUsada } from "@erp/dominio/site-cms";
 import { horaLocal } from "./agora";
 import type { FotoNaPagina, Site } from "./site";
-import type { ProdutoDaVitrine, Vitrine } from "./vitrine";
+import { lerVitrine, type ProdutoDaVitrine, type Vitrine } from "./vitrine";
 
 export type TextosDoCardapio = ConteudoDe<"cardapio">;
 export type ProdutoDoSite = ProdutoDaVitrine & { destaque: boolean };
@@ -31,12 +31,13 @@ export function vitrineDoSite(v: Vitrine | null, site: Site, agora = new Date())
   const escondidos = new Set(textos.escondidos);
   const destaques = new Set(textos.destaques);
   // Os destaques primeiro dentro de cada categoria (a ordem das categorias não muda); o resto na ordem do cadastro.
-  const produtos = v.produtos
-    .filter((p) => !escondidos.has(p.slug))
-    .map((p) => ({ ...p, destaque: destaques.has(p.slug) }))
-    .map((p, i) => [p, i] as const)
-    .sort((a, b) => (a[0].categoria === b[0].categoria ? Number(b[0].destaque) - Number(a[0].destaque) || a[1] - b[1] : a[1] - b[1]))
-    .map(([p]) => p);
+  const visiveis = v.produtos.filter((p) => !escondidos.has(p.slug)).map((p) => ({ ...p, destaque: destaques.has(p.slug) }));
+  const primeiraDaCategoria = new Map<string, number>();
+  visiveis.forEach((p, i) => primeiraDaCategoria.has(p.categoria) || primeiraDaCategoria.set(p.categoria, i));
+  const produtos = visiveis
+    .map((p, i) => ({ p, i, c: primeiraDaCategoria.get(p.categoria)! }))
+    .sort((a, b) => a.c - b.c || Number(b.p.destaque) - Number(a.p.destaque) || a.i - b.i)
+    .map((x) => x.p);
   const porSlug = new Map(produtos.map((p) => [p.slug, p]));
   const hoje = horaLocal(agora, v.fuso).data;
   const pratos = (lista: string[]) => lista.map((s) => porSlug.get(s)).filter((p): p is ProdutoDoSite => !!p);
@@ -50,6 +51,11 @@ export function vitrineDoSite(v: Vitrine | null, site: Site, agora = new Date())
     hojeNoAlmoco: semanaDoAlmoco.find((d) => d.data === hoje)?.produtos ?? [],
     semanaDoAlmoco,
   };
+}
+
+/** A vitrine desta visita com o painel aplicado (nula: banco nunca respondeu). */
+export async function lerVitrineDoSite(site: Site): Promise<VitrineDoSite | null> {
+  return vitrineDoSite(await lerVitrine(), site);
 }
 
 /** Os destaques da casa que estão à venda (na ordem escolhida no painel). */

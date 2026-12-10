@@ -597,6 +597,10 @@ export const MODELOS = {
   },
 } as const satisfies Record<string, { nome: string; campos: Campos }>;
 
+/** Almoço da semana (S2/P11, site-almoco.ts): até quantos dias à frente dá para escolher (hoje + 13) e pratos por dia. */
+export const ALMOCO_DIAS_A_FRENTE = 13;
+export const ALMOCO_PRATOS_MAXIMO = 12;
+
 export type Modelo = keyof typeof MODELOS;
 export const NOMES_DOS_MODELOS = Object.keys(MODELOS) as Modelo[];
 export type ConteudoDe<M extends Modelo> = ValorDosCampos<(typeof MODELOS)[M]["campos"]>;

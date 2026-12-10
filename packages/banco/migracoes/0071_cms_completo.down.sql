@@ -1,6 +1,30 @@
 -- Reverte a 0071 (só desenvolvimento e teste: em produção a reversão é manual, skill migracao-segura).
 -- Apaga as 4 páginas novas com tudo o que foi gravado nelas (as tabelas do painel são só de acréscimo: os gatilhos
 -- ficam desligados só durante esta limpeza) e os pratos do almoço escolhidos.
+-- A vitrine e a prévia voltam ao formato da 0069 (sem a lista de seções provisórias).
+DROP VIEW vitrine_site_pagina;
+CREATE VIEW vitrine_site_pagina AS
+SELECT chave, modelo, endereco, numero AS versao, conteudo, cardinality(provisorios) > 0 AS tem_provisorio, publicada_em
+FROM site_versao_no_ar;
+
+DROP FUNCTION site_ler_previa(text);
+CREATE FUNCTION site_ler_previa(p_token text)
+RETURNS TABLE (chave text, modelo text, endereco text, versao integer, conteudo jsonb)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+  SELECT g.chave, g.modelo, g.endereco, v.numero, v.conteudo
+  FROM public.site_versao v JOIN public.site_pagina g ON g.id = v.pagina_id
+  WHERE v.id = public.site_previa_valida(p_token)
+$$;
+REVOKE ALL ON FUNCTION site_ler_previa(text) FROM PUBLIC;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_site') THEN
+    GRANT SELECT ON vitrine_site_pagina TO erp_site;
+    GRANT EXECUTE ON FUNCTION site_ler_previa(text) TO erp_site;
+  END IF;
+END $$;
+
 DROP VIEW vitrine_almoco_dia;
 DROP TABLE site_almoco_dia;
 

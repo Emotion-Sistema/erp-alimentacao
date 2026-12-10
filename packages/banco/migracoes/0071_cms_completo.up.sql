@@ -7,6 +7,7 @@
 --    ar (origem "arquivo"), com o selo de provisório onde era provisório.
 -- 2. "Hoje no almoço" (S2) e o cardápio da semana do almoço corporativo (P11): os pratos de cada dia, escolhidos na
 --    gestão. Rotina do dia: vale na hora, sem a publicação do painel; cada escolha é uma linha nova (RC-17).
+-- 3. A vitrine e a prévia dizem quais seções da página ainda são provisórias.
 
 ALTER TABLE site_pagina DROP CONSTRAINT site_pagina_modelo_check;
 ALTER TABLE site_pagina ADD CONSTRAINT site_pagina_modelo_check
@@ -358,9 +359,27 @@ SELECT v.pagina_id, v.id, 'publicar', clock_timestamp(), 'arquivo'
 FROM site_versao v JOIN site_pagina g ON g.id = v.pagina_id
 WHERE g.chave IN ('quem-somos', 'cardapio', 'agenda', 'avisos');
 
+-- 3. O site mostra a nota "Texto provisório." só na parte que ainda tem o selo (antes: só sabia se a página tinha
+--    alguma). A vitrine e a prévia passam a dizer quais seções são provisórias (os nomes das seções do modelo; nada
+--    interno). Visão: a coluna nova vai no fim (CREATE OR REPLACE). Função: muda o retorno, então é recriada.
+CREATE OR REPLACE VIEW vitrine_site_pagina AS
+SELECT chave, modelo, endereco, numero AS versao, conteudo, cardinality(provisorios) > 0 AS tem_provisorio, publicada_em, provisorios
+FROM site_versao_no_ar;
+
+DROP FUNCTION site_ler_previa(text);
+CREATE FUNCTION site_ler_previa(p_token text)
+RETURNS TABLE (chave text, modelo text, endereco text, versao integer, conteudo jsonb, provisorios text[])
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+  SELECT g.chave, g.modelo, g.endereco, v.numero, v.conteudo, v.provisorios
+  FROM public.site_versao v JOIN public.site_pagina g ON g.id = v.pagina_id
+  WHERE v.id = public.site_previa_valida(p_token)
+$$;
+REVOKE ALL ON FUNCTION site_ler_previa(text) FROM PUBLIC;
+
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_site') THEN
     GRANT SELECT ON vitrine_almoco_dia TO erp_site;
+    GRANT EXECUTE ON FUNCTION site_ler_previa(text) TO erp_site;
   END IF;
 END $$;

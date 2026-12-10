@@ -175,6 +175,9 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/site/fotos", acao: "site.editar", chamar: (c) => r.verFotosDoSite(req("/api/site/fotos", "GET", c)) },
   { metodo: "POST", caminho: "/api/site/fotos", acao: "site.editar", chamar: (c) => r.enviarFotoNoSite(req("/api/site/fotos", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/site/foto", acao: "site.editar", chamar: (c) => r.verFotoDoSite(req("/api/site/foto?codigo=0000000000000000000a", "GET", c)) },
+  { metodo: "GET", caminho: "/api/site/catalogo", acao: "site.editar", chamar: (c) => r.verCatalogoDoSite(req("/api/site/catalogo", "GET", c)) },
+  { metodo: "GET", caminho: "/api/site/almoco", acao: "almoco.escolher", chamar: (c) => r.verAlmocoDoSite(req("/api/site/almoco", "GET", c)) },
+  { metodo: "POST", caminho: "/api/site/almoco", acao: "almoco.escolher", chamar: (c) => r.escolherAlmocoNoSite(req("/api/site/almoco", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/terminais", acao: "caixa.configurar", chamar: (c) => r.criarTerminalDoCaixa(req("/api/caixa/terminais", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/terminais/ativo", acao: "caixa.configurar", chamar: (c) => r.ativarTerminalDoCaixa(req("/api/caixa/terminais/ativo", "POST", c, {})) },
   // E17: conta e recebimento.

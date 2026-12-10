@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import Link from "next/link";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
 import { arrumarConteudo, MODELOS, NOTA_MAX, secoesDoModelo, type Campos, type ConteudoQualquer, type ConferenciaDoSite } from "@erp/dominio/site-cms";
-import type { FotoDaBiblioteca, PaginaDoSiteAberta, PedidoDePublicacao, PublicacaoDoSite, VersaoDoSite } from "@erp/dominio";
+import type { CatalogoDoCardapio, FotoDaBiblioteca, PaginaDoSiteAberta, PedidoDePublicacao, PublicacaoDoSite, VersaoDoSite } from "@erp/dominio";
 import { JanelaModal, usarPedirFechar } from "../../cadastros/JanelaModal";
 import { chamar } from "../../chamar";
 import { AjudaRecolhida, AreaDeTexto, Campo, Marcador } from "../../Campo";
@@ -30,6 +30,13 @@ type Gaveta = null | "publicar" | "historico" | "fotos";
 type Mensagem = { tipo: "sucesso" | "perigo" | "atencao"; texto: string; conflito?: boolean } | null;
 
 const copia = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+/** O modelo tem algum campo de categoria ou de produtos (em qualquer nível)? */
+function usaOCardapio(campos: Campos): boolean {
+  return Object.values(campos).some((c) =>
+    c.tipo === "categoria" || c.tipo === "produtos" ? true : c.tipo === "grupo" || c.tipo === "repetir" ? usaOCardapio(c.campos) : c.tipo === "blocos" ? Object.values(c.tipos).some((t) => usaOCardapio(t.campos)) : false,
+  );
+}
 
 export function EditorDaPagina({ chave, podePublicar }: { chave: string; podePublicar: boolean }) {
   const [dados, setDados] = useState<PaginaDoSiteAberta | null>(null);
@@ -43,6 +50,7 @@ export function EditorDaPagina({ chave, podePublicar }: { chave: string; podePub
   const [gaveta, setGaveta] = useState<Gaveta>(null);
   const [aoEscolherFoto, setAoEscolherFoto] = useState<((f: FotoDaBiblioteca) => void) | null>(null);
   const [fotosNovas, setFotosNovas] = useState<FotoDaBiblioteca[]>([]);
+  const [catalogo, setCatalogo] = useState<CatalogoDoCardapio | null>(null);
 
   const carregar = useCallback(async () => {
     setErroDaLeitura("");
@@ -58,6 +66,13 @@ export function EditorDaPagina({ chave, podePublicar }: { chave: string; podePub
     void carregar();
   }, [carregar]);
 
+  // Página com categoria ou produtos do cardápio (Cardápio no site): a lista do que o site mostra, para escolher.
+  const usaCatalogo = dados ? usaOCardapio(MODELOS[dados.pagina.modelo].campos as Campos) : false;
+  useEffect(() => {
+    if (!usaCatalogo) return;
+    void chamar<CatalogoDoCardapio>("/api/site/catalogo").then((r) => r.ok && r.dados && setCatalogo(r.dados));
+  }, [usaCatalogo]);
+
   // Fechar ou recarregar a aba com mudança não salva: o aviso do navegador.
   useEffect(() => {
     if (!sujo) return;
@@ -70,12 +85,13 @@ export function EditorDaPagina({ chave, podePublicar }: { chave: string; podePub
   const contexto = useMemo(
     () => ({
       fotos,
+      catalogo,
       escolherFoto: (cb: (f: FotoDaBiblioteca) => void) => {
         setAoEscolherFoto(() => cb);
         setGaveta("fotos");
       },
     }),
-    [fotos],
+    [fotos, catalogo],
   );
 
   if (erroDaLeitura)

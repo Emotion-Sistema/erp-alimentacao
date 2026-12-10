@@ -193,3 +193,13 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   com o selo de provisório onde era provisório; `conteudo.ts` ficou só com as regras e o que vai na E25.5 (história,
   missão/visão/valores, cardápio por turno). `conferir:producao` agora lê o painel do banco de produção. Hipóteses H1 a
   H12 na 0052. Próximo: E25.5 (avisos com data, cardápio no site, S2, S7, Quem somos, lembrete S4, P11).
+- 10/12/2026: **E25.5 CMS completo construída** (branch `feat/e25-5-cms`, obra; decisão 0054, migração 0071). Páginas
+  novas no painel: Quem somos (história com linha do tempo, missão, visão, valores, o jeito da casa; provisórios),
+  Cardápio no site (textos por turno, frases e fotos das categorias, destaques com selo, escondidos só no site), Agenda
+  (`/agenda`, o que passou sai sozinho; próximos 7 dias no Início) e Avisos (faixa que entra e sai na data e hora da
+  loja, em todas as páginas ou só no Início). Gestão → Almoço da semana (`/site/almoco`, ação `almoco.escolher`: sócios,
+  adm, gerente; hoje a 13 dias, até 12 pratos; vale na hora, sem publicação): "Hoje no almoço" no Início e no Cardápio
+  (manhã e almoço) e o cardápio da semana no Almoço corporativo (só nomes, sem preço). Lembrete "atualize também no
+  Google" no sino de quem publica ao mudar horário, data especial ou nome/endereço/contatos publicados. A nota "Texto
+  provisório." agora é por parte (a vitrine diz quais seções têm o selo). `conteudo.ts` ficou só com regras. Hipóteses
+  H1 a H10 na 0054. Próximo: E25.6.

@@ -3,10 +3,17 @@
  * trocadas, e o endereço de cada foto. Montado a cada visita a partir da leitura guardada na memória
  * (conteudo-do-site.ts); na prévia, a página do link entra no lugar da publicada.
  */
-import { FOTOS_DA_CASA, GERAL_INICIAL } from "@erp/dominio/site-cms-inicial";
+import { CARDAPIO_INICIAL, CONTEUDO_INICIAL, FOTOS_DA_CASA, GERAL_INICIAL } from "@erp/dominio/site-cms-inicial";
 import { MODELOS, trocarMarcas, type ConteudoDe, type FotoUsada, type Modelo } from "@erp/dominio/site-cms";
 import { GUARDA_DOS_DADOS_DO_ORCAMENTO, LUGARES_NO_SALAO, PRAZOS_DE_ANTECEDENCIA } from "../conteudo";
+import { horaLocal } from "./agora";
 import { lerConteudoDoSite, lerPrevia, type ConteudoLido, type FotoLida, type PaginaLida } from "./conteudo-do-site";
+
+/** Fuso da casa (Juiz de Fora): as datas e horas do painel (avisos, agenda) valem nele. */
+export const FUSO_DO_SITE = "America/Sao_Paulo";
+
+export type AvisoNoAr = { texto: string; link: string; textoDoLink: string };
+export type EventoDaAgenda = ConteudoDe<"agenda">["eventos"][number];
 
 export type FotoNaPagina = { src: string; alt: string; largura: number; altura: number; posicao?: string };
 
@@ -25,8 +32,24 @@ export type Site = {
   previa: { token: string; chave: string; modelo: Modelo; endereco: string | null } | null;
   /** O banco já respondeu alguma vez (falso: aviso de fora do ar nas páginas). */
   lido: boolean;
+  /** A seção da página (ou, sem seção, alguma parte dela) ainda tem o selo de provisório: mostra "Texto provisório.". */
+  provisoria(chave: string, ...secoes: string[]): boolean;
+  /** Os textos do Cardápio no site (painel); sem leitura, os da versão 1. */
+  cardapio(): ConteudoDe<"cardapio">;
+  /** Os avisos que estão no ar agora (entre "entra" e "sai", no fuso da casa), para a página `atual`. */
+  avisosAgora(atual: string | undefined, agora?: Date): AvisoNoAr[];
+  /** Os eventos da agenda de hoje em diante (até `dias` à frente, se dado), por dia e hora. */
+  agenda(agora?: Date, dias?: number): EventoDaAgenda[];
 };
 
+/** Soma dias a uma data "AAAA-MM-DD" (só o calendário). */
+function somarDias(data: string, n: number): string {
+  const d = new Date(`${data}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+const PROVISORIOS_INICIAIS = new Map<string, string[]>(CONTEUDO_INICIAL.map((p) => [p.chave, [...p.provisorios]]));
 const DA_CASA = new Map<string, string>(FOTOS_DA_CASA.map((f) => [f.codigo, f.arquivo]));
 
 /** Troca as marcas em todos os textos de um conteúdo (menos nos códigos das fotos). */
@@ -89,6 +112,29 @@ function montar(lido: ConteudoLido | null, previa: { token: string; pagina: Pagi
     livres: [...(lido?.paginas.values() ?? [])]
       .filter((p) => p.modelo === "livre" && p.endereco)
       .map((p) => ({ endereco: p.endereco!, titulo: trocarMarcas((p.conteudo as ConteudoDe<"livre">).titulo, valores) })),
+    provisoria(chave, ...secoes) {
+      const p = paginas.get(chave);
+      // Sem leitura do banco: o texto que aparece é o da versão 1, que é provisório onde ela diz.
+      const lista = p?.provisorios ?? PROVISORIOS_INICIAIS.get(chave) ?? [];
+      return secoes.length ? secoes.some((x) => lista.includes(x)) : lista.length > 0;
+    },
+    cardapio() {
+      return this.pagina("cardapio", "cardapio") ?? trocarEmTudo(CARDAPIO_INICIAL, valores);
+    },
+    avisosAgora(atual, agora = new Date()) {
+      const h = horaLocal(agora, FUSO_DO_SITE);
+      const minuto = `${h.data}T${String(Math.floor(h.minutos / 60)).padStart(2, "0")}:${String(h.minutos % 60).padStart(2, "0")}`;
+      // Na prévia dos avisos aparecem todos, fora de data também: é para ver como fica antes de entrar no ar.
+      const naPrevia = previa?.pagina.modelo === "avisos";
+      return (this.pagina("avisos", "avisos")?.avisos ?? [])
+        .filter((a) => naPrevia || (a.entra <= minuto && minuto < a.sai && (a.onde === "todas" || atual === "/")))
+        .map((a) => ({ texto: a.texto, link: a.link, textoDoLink: a.textoDoLink }));
+    },
+    agenda(agora = new Date(), dias?: number) {
+      const hoje = horaLocal(agora, FUSO_DO_SITE).data;
+      const ate = dias === undefined ? "9999-12-31" : somarDias(hoje, dias);
+      return [...(this.pagina("agenda", "agenda")?.eventos ?? [])].filter((e) => e.data >= hoje && e.data <= ate).sort((a, b) => a.data.localeCompare(b.data) || a.hora.localeCompare(b.hora));
+    },
     previa: previa ? { token: previa.token, chave: previa.pagina.chave, modelo: previa.pagina.modelo, endereco: previa.pagina.endereco } : null,
     lido: !!lido,
   };

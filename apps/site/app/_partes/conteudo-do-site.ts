@@ -13,7 +13,8 @@
 import { arrumarConteudo, type ConteudoQualquer, type Modelo, NOMES_DOS_MODELOS } from "@erp/dominio/site-cms";
 import { conferirPapel, pools } from "./vitrine";
 
-export type PaginaLida = { chave: string; modelo: Modelo; endereco: string | null; versao: number; conteudo: ConteudoQualquer };
+/** `provisorios`: as seções que ainda têm o selo de provisório (o site mostra a nota "Texto provisório." nelas). */
+export type PaginaLida = { chave: string; modelo: Modelo; endereco: string | null; versao: number; conteudo: ConteudoQualquer; provisorios: string[] };
 export type FotoLida = { codigo: string; arquivo: string | null; largura: number; altura: number };
 export type ConteudoLido = { paginas: Map<string, PaginaLida>; fotos: Map<string, FotoLida>; temProvisorio: boolean; lidaEm: number };
 
@@ -35,14 +36,14 @@ function registrar(mensagem: string, erro?: unknown) {
 const ehModelo = (m: string): m is Modelo => (NOMES_DOS_MODELOS as string[]).includes(m);
 
 /** Confere a página com o modelo (o banco já conferiu na gravação; aqui é a segunda trava). */
-function conferida(x: { chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown }): PaginaLida | null {
+function conferida(x: { chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown; provisorios?: string[] | null }): PaginaLida | null {
   if (!ehModelo(x.modelo)) return null;
   const r = arrumarConteudo(x.modelo, x.conteudo);
   if (!r.ok) {
     registrar(`página ${x.chave} do painel não passou na conferência do site; fica de fora`);
     return null;
   }
-  return { chave: x.chave, modelo: x.modelo, endereco: x.endereco, versao: x.versao, conteudo: r.conteudo };
+  return { chave: x.chave, modelo: x.modelo, endereco: x.endereco, versao: x.versao, conteudo: r.conteudo, provisorios: x.provisorios ?? [] };
 }
 
 async function ler(): Promise<ConteudoLido> {
@@ -52,8 +53,8 @@ async function ler(): Promise<ConteudoLido> {
   try {
     await conferirPapel(c);
     await c.query("BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ");
-    const paginas = await c.query<{ chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown; tem_provisorio: boolean }>(
-      "SELECT chave, modelo, endereco, versao, conteudo, tem_provisorio FROM vitrine_site_pagina",
+    const paginas = await c.query<{ chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown; tem_provisorio: boolean; provisorios: string[] }>(
+      "SELECT chave, modelo, endereco, versao, conteudo, tem_provisorio, provisorios FROM vitrine_site_pagina",
     );
     const fotos = await c.query<FotoLida>("SELECT codigo, arquivo, largura, altura FROM vitrine_site_foto");
     await c.query("COMMIT");
@@ -131,7 +132,7 @@ export async function lerPrevia(token: string): Promise<{ pagina: PaginaLida; fo
   const c = await p.previa.connect();
   try {
     await conferirPapel(c);
-    const r = await c.query<{ chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown }>("SELECT * FROM site_ler_previa($1)", [token]);
+    const r = await c.query<{ chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown; provisorios: string[] }>("SELECT * FROM site_ler_previa($1)", [token]);
     const x = r.rows[0];
     if (!x) return null;
     const pagina = conferida(x);
