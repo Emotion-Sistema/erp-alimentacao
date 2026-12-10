@@ -13,6 +13,21 @@ export type Alvo = (typeof ALVOS)[number];
 /** Uma anotação: visita (com a origem) ou clique (com o alvo). */
 export type Anotacao = { tipo: "visita"; caminho: string; origem: Origem } | { tipo: "clique"; caminho: string; alvo: Alvo };
 
+/** As páginas fixas do site (as mesmas da função site_contar, migração 0073). */
+export const PAGINAS_FIXAS_MEDIDAS = [
+  "/",
+  "/cardapio",
+  "/para-empresas",
+  "/para-empresas/coffee-break",
+  "/para-empresas/almoco-corporativo",
+  "/para-empresas/eventos",
+  "/quem-somos",
+  "/visite",
+  "/perguntas",
+  "/privacidade",
+  "/agenda",
+] as const;
+
 /** Caminho de página que pode ser contado (o banco ainda confere se a página existe). */
 export const REGRA_DO_CAMINHO_MEDIDO = /^\/[a-z0-9/-]{0,160}$/;
 

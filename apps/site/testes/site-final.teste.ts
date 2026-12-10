@@ -7,9 +7,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from "pdf-lib";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ligarPapelDoSite, senhaLocalDoOrcamento, sql, type Banco } from "@erp/banco";
-import { cancelarDataEspecial, publicarVersaoDoSite, salvarDataDaUnidade, salvarRascunhoDoSite, verPaginaDoSite, type Ator, type ConteudoDe } from "@erp/dominio";
+import { cancelarDataEspecial, PRIVACIDADE_MEDICAO_DE_VISITAS, publicarVersaoDoSite, salvarDataDaUnidade, salvarRascunhoDoSite, verPaginaDoSite, type Ator, type ConteudoDe } from "@erp/dominio";
 import { atorDoCargo } from "../../../packages/dominio/testes/apoio";
 import { prepararSite, URL_TESTE } from "./apoio-site";
 
@@ -41,8 +42,22 @@ async function carregar() {
     perguntas: async () => html((await import("../app/perguntas/page")).default()),
     produto: async () => html((await import("../app/cardapio/[categoria]/[produto]/page")).default({ params: Promise.resolve({ categoria: produto.categoria, produto: produto.slug }) })),
     servico: async () => html((await import("../app/_partes/PaginaDoServico")).PaginaDoServico({ caminho: "/para-empresas/coffee-break" })),
+    privacidade: async () => html((await import("../app/privacidade/page")).default()),
   };
 }
+
+/** Conecta com o papel real de gravação do site (login próprio, como o site no ar). */
+async function comoGravacao<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
+  const c = new pg.Client({ connectionString: process.env.DATABASE_URL_SITE_ORCAMENTO });
+  await c.connect();
+  try {
+    return await fn(c);
+  } finally {
+    await c.end();
+  }
+}
+
+let hojeNaLoja = "";
 
 const pedir = (corpo: unknown, cabecalhos: Record<string, string> = {}) =>
   new Request("http://site.teste/medir", { method: "POST", body: typeof corpo === "string" ? corpo : JSON.stringify(corpo), headers: { "content-type": "text/plain;charset=UTF-8", "user-agent": "Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile", ...cabecalhos } });
@@ -81,6 +96,7 @@ beforeAll(async () => {
   process.env.DATABASE_URL_SITE_ORCAMENTO = await ligarPapelDoSite(URL_TESTE, senhaLocalDoOrcamento(), "erp_site_orcamento");
   process.env.VITRINE_CACHE_SEGUNDOS = "0";
   socio = await atorDoCargo(db, "dono");
+  hojeNaLoja = (await sql<{ d: string }>`SELECT to_char((now() AT TIME ZONE 'America/Sao_Paulo')::date, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
 });
 afterAll(async () => {
   await fecharConexoes();
@@ -99,9 +115,11 @@ describe("medição própria (sem cookies, só contagens)", () => {
     expect(s.medicao.contagensNaMemoria()).toBe(0);
     expect(await contagem("visita", "/cardapio", "busca")).toBe(antesVisita + 3);
     expect(await contagem("clique", "/visite", "whatsapp")).toBe(antesClique + 1);
-    // Página de produto que existe conta; endereço inventado não vira linha (o banco confere).
+    // Página de produto que existe conta; endereço inventado (também no formato de produto) nem entra na memória.
     await s.medir(pedir({ t: "v", c: `/cardapio/${produto.categoria}/${produto.slug}`, o: "direto" }));
     await s.medir(pedir({ t: "v", c: "/pagina-que-nao-existe", o: "direto" }));
+    await s.medir(pedir({ t: "v", c: `/cardapio/${produto.categoria}/produto-inventado`, o: "direto" }));
+    expect(s.medicao.contagensNaMemoria()).toBe(1);
     expect(await s.medicao.descarregar()).toBe(1);
     expect(await contagem("visita", "/pagina-que-nao-existe", "direto")).toBe(0);
   });
@@ -129,9 +147,9 @@ describe("medição própria (sem cookies, só contagens)", () => {
     expect(s.medicao.contagensNaMemoria()).toBe(0);
   });
 
-  it("a memória do minuto tem teto (endereço inventado não enche); nada de IP ou identificador no banco", async () => {
+  it("a memória do minuto tem teto; nada de IP ou identificador no banco", async () => {
     const s = await carregar();
-    for (let i = 0; i < s.medicao.MAXIMO_DE_CONTAGENS + 50; i++) s.medicao.anotar({ tipo: "visita", caminho: `/inventado-${i}`, origem: "direto" });
+    for (let i = 0; i < s.medicao.MAXIMO_DE_CONTAGENS + 50; i++) s.medicao.anotar({ tipo: "visita", caminho: `/inventado-${i}`, origem: "direto" }, hojeNaLoja);
     expect(s.medicao.contagensNaMemoria()).toBe(s.medicao.MAXIMO_DE_CONTAGENS);
     expect(await s.medicao.descarregar()).toBe(0);
     const colunas = await sql<{ column_name: string }>`SELECT column_name FROM information_schema.columns WHERE table_name = 'site_medicao_dia' ORDER BY ordinal_position`.execute(db);
@@ -148,15 +166,97 @@ describe("medição própria (sem cookies, só contagens)", () => {
     await expect(como("erp_site", `SELECT site_contar('[]'::jsonb)`)).rejects.toThrow(/permission denied/);
     await expect(como("erp_site_orcamento", "SELECT * FROM site_medicao_dia")).rejects.toThrow(/permission denied/);
     await expect(como("erp_site_orcamento", "INSERT INTO site_medicao_dia VALUES (current_date, 'visita', '/', 'direto', '', 1)")).rejects.toThrow(/permission denied/);
-    // Pela função: só hoje, só o que tem regra; n fora do limite é ignorado.
-    const r = await como("erp_site_orcamento", `SELECT site_contar('[{"tipo":"visita","caminho":"/","origem":"direto","n":2},{"tipo":"visita","caminho":"/","origem":"direto","n":0},{"tipo":"visita","caminho":"/","origem":"direto","n":20000},{"tipo":"clique","caminho":"/","alvo":"whatsapp","origem":"busca","n":1}]'::jsonb) AS n`);
+    // Pela função: só o que tem regra; n fora do intervalo (comparado como número, até 1e30) é ignorado sem derrubar o lote.
+    const r = await como(
+      "erp_site_orcamento",
+      `SELECT site_contar('[{"tipo":"visita","caminho":"/","origem":"direto","n":2},{"tipo":"visita","caminho":"/","origem":"direto","n":0},{"tipo":"visita","caminho":"/","origem":"direto","n":20000},{"tipo":"visita","caminho":"/","origem":"direto","n":1e30},{"tipo":"visita","caminho":"/","origem":"direto","n":-3},{"tipo":"visita","caminho":"/","origem":"direto","n":1.5},{"tipo":"visita","caminho":"/","origem":"direto","n":"5"},{"tipo":"clique","caminho":"/","alvo":"whatsapp","origem":"busca","n":1}]'::jsonb) AS n`,
+    );
     expect((r.rows[0] as { n: number }).n).toBe(1);
     await expect(sql`DELETE FROM site_medicao_dia`.execute(db)).rejects.toThrow();
     await expect(sql`TRUNCATE site_medicao_dia`.execute(db)).rejects.toThrow();
   });
 });
 
+describe("política de privacidade", () => {
+  it("a publicada explica a medição própria (sem cookie, sem IP, Não rastrear e GPC) e segue com o selo de provisório", async () => {
+    const s = await carregar();
+    const html = await s.privacidade();
+    expect(html).not.toContain("Hoje o site não mede as visitas");
+    for (const p of PRIVACIDADE_MEDICAO_DE_VISITAS.paragrafos) expect(html).toContain(p.replace(/"/g, "&quot;"));
+    expect(html).toMatch(/sem cookies/);
+    expect(html).toMatch(/Não rastrear/);
+    expect(html).toMatch(/GPC/);
+    const noAr = (await sql<{ versao: number; provisorios: string[]; nota: string }>`
+      SELECT n.numero AS versao, n.provisorios, v.nota FROM site_versao_no_ar n JOIN site_versao v ON v.id = n.versao_id WHERE n.chave = 'privacidade'`.execute(db)).rows[0]!;
+    expect(noAr.versao).toBeGreaterThanOrEqual(2);
+    expect(noAr.provisorios).toContain("secoes");
+    expect(noAr.nota).toMatch(/^E25\.7:/);
+  });
+});
+
+describe("medição: dia da visita e lote grande no tempo-limite do papel real", () => {
+  it("a soma leva o dia em que a visita aconteceu (hoje ou ontem, no fuso da loja); outro dia é ignorado", async () => {
+    const ontem = (await sql<{ d: string }>`SELECT to_char((now() AT TIME ZONE 'America/Sao_Paulo')::date - 1, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+    const antes = (await sql<{ n: number }>`SELECT coalesce(sum(quantidade), 0)::int AS n FROM site_medicao_dia WHERE dia = ${ontem}::date AND caminho = '/agenda' AND origem = 'busca'`.execute(db)).rows[0]!.n;
+    const r = await comoGravacao((c) =>
+      c.query<{ n: number }>("SELECT site_contar($1::jsonb) AS n", [
+        JSON.stringify([
+          { tipo: "visita", caminho: "/agenda", origem: "busca", n: 4, dia: ontem },
+          { tipo: "visita", caminho: "/agenda", origem: "busca", n: 9, dia: "2020-01-01" },
+          { tipo: "visita", caminho: "/agenda", origem: "busca", n: 9, dia: "amanhã" },
+        ]),
+      ]),
+    );
+    expect(r.rows[0]!.n).toBe(1);
+    const depois = (await sql<{ n: number }>`SELECT coalesce(sum(quantidade), 0)::int AS n FROM site_medicao_dia WHERE dia = ${ontem}::date AND caminho = '/agenda' AND origem = 'busca'`.execute(db)).rows[0]!.n;
+    expect(depois).toBe(antes + 4);
+    // No site: a contagem guarda o dia de quando a visita foi anotada, e é ele que vai ao banco.
+    const s = await carregar();
+    s.medicao.anotar({ tipo: "visita", caminho: "/agenda", origem: "instagram" }, ontem);
+    expect(await s.medicao.descarregar()).toBe(1);
+    expect((await sql<{ n: number }>`SELECT coalesce(sum(quantidade), 0)::int AS n FROM site_medicao_dia WHERE dia = ${ontem}::date AND caminho = '/agenda' AND origem = 'instagram'`.execute(db)).rows[0]!.n).toBeGreaterThan(0);
+  });
+
+  it("com o papel real (erp_site_orcamento) e o tempo-limite dele: 2 mil caminhos inventados de produto mais visitas reais, as reais são gravadas a tempo", async () => {
+    const antes = await contagem("visita", "/visite", "outro_site");
+    const inventados = Array.from({ length: 2000 }, (_, i) => ({ tipo: "visita", caminho: `/cardapio/${produto.categoria}/inventado-${i}`, origem: "direto", n: 1 }));
+    const reais = Array.from({ length: 4 }, () => ({ tipo: "visita", caminho: "/visite", origem: "outro_site", n: 1 }));
+    const lote = [...inventados, ...reais];
+    let aceitos = 0;
+    const comeco = Date.now();
+    await comoGravacao(async (c) => {
+      // O tempo-limite do papel no servidor (papeis.ts: 3 s); aqui fixado na sessão para valer igual no teste.
+      await c.query("SET statement_timeout = '3s'");
+      for (let i = 0; i < lote.length; i += 500) aceitos += (await c.query<{ n: number }>("SELECT site_contar($1::jsonb) AS n", [JSON.stringify(lote.slice(i, i + 500))])).rows[0]!.n;
+    });
+    expect(aceitos).toBe(4);
+    expect(await contagem("visita", "/visite", "outro_site")).toBe(antes + 4);
+    expect(Date.now() - comeco).toBeLessThan(5000);
+  });
+});
+
 describe("kit para empresas em PDF", () => {
+  it("falha na montagem fica guardada por 60 s (não refaz a cada pedido)", async () => {
+    vi.resetModules();
+    let tentativas = 0;
+    vi.doMock("../app/_partes/kit-pdf", () => ({
+      montarKit: async () => {
+        tentativas++;
+        throw new Error("falha de teste");
+      },
+    }));
+    try {
+      delete (globalThis as Record<string, unknown>).__kit;
+      const { GET } = await import("../app/para-empresas/kit.pdf/route");
+      expect((await GET(new Request("http://site.teste/para-empresas/kit.pdf"))).status).toBe(503);
+      expect((await GET(new Request("http://site.teste/para-empresas/kit.pdf"))).status).toBe(503);
+      expect(tentativas).toBe(1);
+    } finally {
+      vi.doUnmock("../app/_partes/kit-pdf");
+      delete (globalThis as Record<string, unknown>).__kit;
+    }
+  });
+
   it("os textos do painel (Para empresas e Dados da casa), sem preço; guardado até a página mudar de versão", async () => {
     const s = await carregar();
     const r = await s.kit(new Request("http://site.teste/para-empresas/kit.pdf"));

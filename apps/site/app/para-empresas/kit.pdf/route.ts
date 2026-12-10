@@ -8,8 +8,12 @@ import { lerConteudoDoSite } from "../../_partes/conteudo-do-site";
 import { montarKit } from "../../_partes/kit-pdf";
 import { siteDaVisita } from "../../_partes/site";
 
-const g = globalThis as unknown as { __kit?: { chave: string; pdf: Uint8Array | null; fazendo: Promise<Uint8Array | null> | null; chaveFazendo: string } };
-const estado = (g.__kit ??= { chave: "", pdf: null, fazendo: null, chaveFazendo: "" });
+const g = globalThis as unknown as {
+  __kit?: { chave: string; pdf: Uint8Array | null; fazendo: Promise<Uint8Array | null> | null; chaveFazendo: string; falhou: { chave: string; em: number } | null };
+};
+const estado = (g.__kit ??= { chave: "", pdf: null, fazendo: null, chaveFazendo: "", falhou: null });
+/** Montagem que falhou: a mesma versão só é tentada de novo depois deste tempo (sem refazer a cada pedido). */
+const ESPERA_DEPOIS_DE_FALHA_MS = 60_000;
 
 const FORA = () => new Response("O kit está sendo atualizado. Tente de novo em 1 minuto.", { status: 503, headers: { "Retry-After": "60", "Cache-Control": "no-store" } });
 
@@ -21,14 +25,22 @@ export async function GET(req: Request) {
   const geral = lido.paginas.get("geral");
   const chave = `${empresas.versao}.${empresas.provisorios.length}-${geral?.versao ?? 0}`;
   if (estado.chave !== chave || !estado.pdf) {
+    if (estado.falhou?.chave === chave && Date.now() - estado.falhou.em < ESPERA_DEPOIS_DE_FALHA_MS) return FORA();
     if (!estado.fazendo || estado.chaveFazendo !== chave) {
       estado.chaveFazendo = chave;
       estado.fazendo = siteDaVisita()
         .then(montarKit)
         .finally(() => (estado.fazendo = null));
     }
-    const pdf = await estado.fazendo.catch(() => null);
-    if (!pdf) return FORA();
+    const pdf = await estado.fazendo.catch((e: unknown) => {
+      console.error(JSON.stringify({ processo: "site", nivel: "erro", mensagem: "kit para empresas: o PDF não foi montado", erro: e instanceof Error ? e.message : String(e) }));
+      return null;
+    });
+    if (!pdf) {
+      estado.falhou = { chave, em: Date.now() };
+      return FORA();
+    }
+    estado.falhou = null;
     estado.pdf = pdf;
     estado.chave = chave;
   }

@@ -167,6 +167,20 @@ const perguntas: ConteudoDe<"perguntas"> = {
   ],
 };
 
+/**
+ * E25.7 (decisão 0056, migração 0073): a seção "Medição de visitas" da Privacidade depois da medição própria. A
+ * migração publica uma versão nova da Privacidade com ela (a versão 1 acima fica no histórico, como era). PROVISÓRIO:
+ * o responsável revisa com o jurídico (a seção continua com o selo de provisório).
+ */
+export const PRIVACIDADE_MEDICAO_DE_VISITAS = {
+  titulo: "Medição de visitas",
+  paragrafos: [
+    "O site conta as visitas no nosso próprio sistema, sem cookies, sem guardar o seu endereço de internet (IP) e sem identificar quem visitou. Nada disso é repassado a outras empresas.",
+    "Contamos só: qual página foi aberta, de onde a visita veio, por tipo (por exemplo: busca do Google, Instagram ou endereço digitado), e quantas vezes alguém tocou nos botões de contato (WhatsApp, iFood, Instagram, mapa, e-mail ou telefone). Guardamos apenas os totais de cada dia.",
+    'Se o seu navegador estiver com "Não rastrear" (Do Not Track) ou com o Controle Global de Privacidade (GPC) ligado, o site não conta a sua visita.',
+  ],
+} as const;
+
 const privacidade: ConteudoDe<"privacidade"> = {
   google: {
     titulo: "Política de privacidade",

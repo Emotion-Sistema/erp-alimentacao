@@ -3,8 +3,11 @@
  * (medicao.ts). Responde sempre 204, sem corpo e sem cookie; o que não passa na regra é ignorado em silêncio. Passa pelo
  * limite de pedidos por endereço (proxy.ts), como todo o site. O endereço de quem pediu não é lido aqui.
  */
+import { horaLocal } from "../_partes/agora";
+import { FUSO_PADRAO, lerConteudoDoSite } from "../_partes/conteudo-do-site";
 import { lerAnotacao, REGRA_DE_ROBO } from "../_partes/medicao-comum";
-import { anotar } from "../_partes/medicao";
+import { anotar, caminhosMedidos } from "../_partes/medicao";
+import { lerVitrine } from "../_partes/vitrine";
 
 const NADA = () => new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
 const TAMANHO_MAXIMO = 512;
@@ -28,6 +31,11 @@ export async function POST(req: Request) {
     return NADA();
   }
   const a = lerAnotacao(dados);
-  if (a) anotar(a);
+  if (!a) return NADA();
+  // Só página que o site tem agora (leituras na memória, até 30 s): endereço inventado nem ocupa vaga na memória.
+  const [lido, vitrine] = await Promise.all([lerConteudoDoSite(), lerVitrine()]);
+  if (!caminhosMedidos(lido, vitrine).has(a.caminho)) return NADA();
+  // O dia em que a visita aconteceu (fuso da loja): a soma gravada logo depois da meia-noite cai no dia certo.
+  anotar(a, horaLocal(new Date(), lido?.fuso ?? FUSO_PADRAO).data);
   return NADA();
 }
