@@ -115,7 +115,7 @@ test("convênio na loja: o pedido fica aguardando a confirmação, com a mesma r
   await criarConta(page, `tela.conv.${Date.now()}@exemplo.com`);
   const bloco = page.getByTestId("conta-convenio");
   // CPF fictício que não está em nenhum convênio: a resposta é a mesma de quem está.
-  await bloco.getByLabel("CPF", { exact: true }).fill("390.533.447-05");
+  await bloco.getByRole("textbox", { name: "CPF", exact: true }).fill("390.533.447-05");
   await bloco.getByRole("button", { name: "Pedir o vínculo" }).click();
   await expect(bloco.getByTestId("convenio-resposta")).toHaveText("Pedido enviado: a loja vai confirmar com a empresa. O desconto aparece quando for aprovado.");
   await page.reload();
