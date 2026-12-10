@@ -168,7 +168,7 @@ const perguntas: ConteudoDe<"perguntas"> = {
 };
 
 /**
- * E25.7 (decisão 0056, migração 0073): a seção "Medição de visitas" da Privacidade depois da medição própria. A
+ * E25.7 (decisão 0056, migração 0075): a seção "Medição de visitas" da Privacidade depois da medição própria. A
  * migração publica uma versão nova da Privacidade com ela (a versão 1 acima fica no histórico, como era). PROVISÓRIO:
  * o responsável revisa com o jurídico (a seção continua com o selo de provisório).
  */

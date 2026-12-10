@@ -1,5 +1,5 @@
 /**
- * Medição própria do site (E25.7, decisão 0056; migração 0073), no servidor. Cada anotação só soma 1 numa contagem na
+ * Medição própria do site (E25.7, decisão 0056; migração 0075), no servidor. Cada anotação só soma 1 numa contagem na
  * memória (caminho + origem ou alvo); a cada minuto o site grava as SOMAS no banco pela função site_contar, com o papel
  * de gravação do site. Nada de IP, endereço de origem, aparelho ou identificador: nem na memória, nem no banco.
  *

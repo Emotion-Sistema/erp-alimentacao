@@ -1,5 +1,5 @@
 /**
- * Visitas do site (E25.7, decisão 0056; migração 0073): o que a medição própria somou (visitas por página e por dia,
+ * Visitas do site (E25.7, decisão 0056; migração 0075): o que a medição própria somou (visitas por página e por dia,
  * de onde vieram, cliques em WhatsApp, iFood, Instagram, mapa, e-mail e telefone) e os pedidos de orçamento que
  * chegaram pelo site no período. Só contagens: não há dado de nenhuma pessoa para mostrar. Quem vê: site.editar.
  */

@@ -1,4 +1,4 @@
--- 0073: medição própria do site (E25.7; RC-07 §5 e §7; decisão 0056). Só adiciona.
+-- 0075: medição própria do site (E25.7; RC-07 §5 e §7; decisão 0056). Só adiciona.
 --
 -- Sem cookies, sem serviço de fora e sem dado pessoal: o site soma na memória as visitas por página (com a origem já
 -- reduzida a uma categoria: busca, Instagram, direto...) e os cliques em WhatsApp, iFood, Instagram, mapa e e-mail, e

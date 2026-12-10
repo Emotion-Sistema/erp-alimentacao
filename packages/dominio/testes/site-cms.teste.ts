@@ -104,7 +104,7 @@ describe("conteúdo inicial (migração 0069)", () => {
       // O conteúdo inicial é completo (passa na conferência de publicar).
       expect(arrumarConteudo(c.modelo, c.conteudo).ok, c.chave).toBe(true);
     }
-    // Só as versões 1 (a 0073 publica também uma versão nova da Privacidade, de origem "arquivo").
+    // Só as versões 1 (a 0075 publica também uma versão nova da Privacidade, de origem "arquivo").
     const publicadas = await sql<{ n: number }>`
       SELECT count(*)::int AS n FROM site_publicacao p JOIN site_versao v ON v.id = p.versao_id
       WHERE p.origem = 'arquivo' AND p.acao = 'publicar' AND v.numero = 1`.execute(db);

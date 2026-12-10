@@ -15,7 +15,7 @@
 - O site já tinha JSON-LD de restaurante (Início, Visite), cardápio (Menu), item do cardápio e serviço (E25.1 a E25.3).
 
 ## Decisão
-1. **Medição própria (migração 0073).**
+1. **Medição própria (migração 0075).**
    - Um script próprio do site (inline, sem nada de fora; a política de conteúdo já só aceita script do próprio site)
      manda, ao abrir a página, só **o caminho e a categoria de onde a pessoa veio** (direto, busca, Instagram,
      Facebook, WhatsApp, outro site, dentro do próprio site), calculada no navegador: o endereço de origem nunca sai do
@@ -74,12 +74,12 @@
    barrou 100 de 400 pedidos seguidos do mesmo endereço. As 2231 medições da carga viraram contagem no banco.
 
 5. **Política de privacidade (revisão).** A versão 1 dizia "Hoje o site não mede as visitas", o que ficaria falso. A
-   migração 0073 publica uma **versão nova da Privacidade** (a partir da que está no ar; nota "E25.7:" na versão) com a
+   migração 0075 publica uma **versão nova da Privacidade** (a partir da que está no ar; nota "E25.7:" na versão) com a
    seção "Medição de visitas" reescrita em palavras simples: conta as visitas no nosso sistema, sem cookie, sem IP e sem
    identificar ninguém; conta só a página, de onde veio (por tipo) e os toques nos contatos; guarda só os totais do
    dia; "Não rastrear" e GPC são respeitados. O texto fica com o **selo de provisório** (o responsável revisa com o
    jurídico), como as outras partes da Privacidade. O espelho legível é `PRIVACIDADE_MEDICAO_DE_VISITAS` em
-   `site-cms-inicial.ts` (a versão 1 continua lá, como era); a reversão da 0073 tira a versão nova e volta a anterior.
+   `site-cms-inicial.ts` (a versão 1 continua lá, como era); a reversão da 0075 tira a versão nova e volta a anterior.
 
 ### Hipóteses (a confirmar com o responsável)
 - **H1** Visita = cada página aberta (sem cookie não dá para contar pessoas diferentes). A navegação dentro do site
@@ -94,9 +94,17 @@
 - **H6** "Proposta em PDF montada na gestão a partir da oportunidade" (S10) continua para depois (RC-07 §7, "Depois"):
   o kit é o material geral; a proposta tem itens e valores de cada pedido.
 
-### Reversão da migração 0073
-`0073_medicao_do_site.down.sql` é **só para desenvolvimento e teste**: apaga as contagens e a versão da Privacidade
-publicada pela 0073 (a anterior volta a valer). Em homologação ou produção
+### Número da migração: 0075 (e não 0073)
+Esta migração nasceu como 0073, mas a E27 parte 1 entrou antes na `main` com a 0074, e a homologação já tem a 0074. O
+migrador (`packages/banco/src/migrar.ts`) aplica, em ordem de número, toda migração ainda não registrada: num banco com a
+0074, a 0073 seria aplicada (fora de ordem no tempo), mas "reverter a última" desfaz sempre a de MAIOR número, ou seja,
+desfaria a 0074 da E27 e não a 0073 que acabou de entrar (conferido de verdade num banco de teste migrado com a `main`
+até a 0074 e depois com esta branch). Renumerada para **0075**: em todo banco ela vem depois da 0074, e a reversão
+desfaz a migração certa. A E27 parte 2 passa a usar a 0076.
+
+### Reversão da migração 0075
+`0075_medicao_do_site.down.sql` é **só para desenvolvimento e teste**: apaga as contagens e a versão da Privacidade
+publicada pela 0075 (a anterior volta a valer). Em homologação ou produção
 não se roda; voltar atrás lá é uma migração nova que desliga o uso, sem apagar nada (skill `migracao-segura`).
 
 ## Alternativas descartadas

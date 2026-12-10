@@ -210,7 +210,7 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   do site na hora; a foto (rota `/equipe-foto`, sem memória no site, cache de 1 h) para de sair no pedido seguinte.
   Fotos da equipe separadas da biblioteca do site. Texto da autorização PROVISÓRIO (falta o modelo do jurídico ou do
   contador; em produção barra autorização nova). Seção "Nossa equipe" em Quem somos. Hipóteses H1 a H7 na 0055.
-- 10/12/2026: **E25.7 site final construída** (branch `feat/e25-7-site-final`, obra; decisão 0056, migração 0073).
+- 10/12/2026: **E25.7 site final construída** (branch `feat/e25-7-site-final`, obra; decisão 0056, migração 0075).
   Medição própria sem cookies e sem dado pessoal: script próprio manda só a página e a categoria da origem (ou o tipo
   de link tocado: WhatsApp, iFood, Instagram, mapa, e-mail); o site soma na memória e grava as somas do dia a cada
   minuto pela função `site_contar` (papel de gravação do site); "não rastrear" e robôs não contam. Gestão → Visitas do

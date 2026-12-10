@@ -1,5 +1,5 @@
 /**
- * Visitas do site (E25.7, decisão 0056, migração 0073). Contra PostgreSQL real, só contagens fictícias: permissão cargo
+ * Visitas do site (E25.7, decisão 0056, migração 0075). Contra PostgreSQL real, só contagens fictícias: permissão cargo
  * por cargo, o período (7, 30 ou 90 dias), as somas por página, origem, toque e dia, e os pedidos de orçamento do
  * período. Nenhum dado de pessoa.
  */

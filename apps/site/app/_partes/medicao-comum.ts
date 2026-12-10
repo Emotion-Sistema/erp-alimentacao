@@ -13,7 +13,7 @@ export type Alvo = (typeof ALVOS)[number];
 /** Uma anotação: visita (com a origem) ou clique (com o alvo). */
 export type Anotacao = { tipo: "visita"; caminho: string; origem: Origem } | { tipo: "clique"; caminho: string; alvo: Alvo };
 
-/** As páginas fixas do site (as mesmas da função site_contar, migração 0073). */
+/** As páginas fixas do site (as mesmas da função site_contar, migração 0075). */
 export const PAGINAS_FIXAS_MEDIDAS = [
   "/",
   "/cardapio",
