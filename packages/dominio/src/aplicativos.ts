@@ -573,6 +573,16 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         // Ícone que não se repete no aplicativo (o recibo é do Faturamento, o documento do Pacote contábil).
         icone: "lista",
       },
+      {
+        // Devoluções online (E27 parte 2, decisão 0058): o financeiro só vê (sem Tentar de novo nem cancelar). No aplicativo
+        // Financeiro o item pede também o financeiro (o gerente vê pelo menu agrupado).
+        caminho: "/devolucoes-online",
+        texto: "Devoluções online",
+        curto: "Devoluções",
+        acao: "pagamento_online.ver_devolucoes",
+        exigeUmaDe: ["financeiro.ver"],
+        icone: "entrega",
+      },
     ],
   },
   {

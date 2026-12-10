@@ -62,6 +62,8 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Pacote contábil | ✓ | | ✓ | | | | | | | ✓ |
 | Notas fiscais: ver a lista, a situação, o motivo da rejeição e o histórico (E20 parte 1, decisão 0048; `fiscal.ver`; hipótese; o caixa vê só a situação na conta do pedido) | ✓ | ✓ | ✓ | | | | | | | ✓ |
 | Notas fiscais: reenviar depois de corrigir e pedir o cancelamento dentro do prazo (decisão 0048; `fiscal.operar`; hipótese) | ✓ | ✓ | | | | | | | | |
+| Devoluções online: ver a lista (o dinheiro da loja online que volta ao cliente pelo provedor; E27 parte 2, decisão 0058; `pagamento_online.ver_devolucoes`; hipótese) | ✓ | ✓ | ✓ | | | | | | | |
+| Devoluções online: "Tentar de novo" e cancelar o pedido online pago, devolvendo pelo provedor (decisão 0058; `pagamento_online.devolver`; hipótese). O caixa nunca devolve pagamento online | ✓ | ✓ | | | | | | | | |
 | Configuração fiscal da loja e cadastro fiscal dos produtos: NCM, CFOP, CST e origem (decisão 0048; `fiscal.configurar`; hipótese) | ✓ | | | | | | | | | |
 
 **Em negrito: ações exclusivas de quem faz o trabalho.** Nem o dono as tem pelo próprio

@@ -200,6 +200,13 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/caixa/pix/cancelar", acao: "pagamento.marcar_pago", chamar: (c) => r.cancelarPixNoCaixa(req("/api/caixa/pix/cancelar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/pix/simular", acao: "pagamento.marcar_pago", chamar: (c) => r.simularPixNoCaixa(req("/api/caixa/pix/simular", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/pix/aviso/[provedor]", acao: "publica" },
+  // Devoluções online (E27 parte 2, decisão 0058): ver (gerência e financeiro); tentar de novo e cancelar o pedido online
+  // pago (gerência). O caixa nunca devolve pagamento online.
+  { metodo: "GET", caminho: "/api/devolucoes-online", acao: "pagamento_online.ver_devolucoes", chamar: (c) => r.verDevolucoesOnline(req("/api/devolucoes-online", "GET", c)) },
+  { metodo: "GET", caminho: "/api/devolucoes-online/item", acao: "pagamento_online.ver_devolucoes", chamar: (c) => r.verUmaDevolucaoOnline(req(`/api/devolucoes-online/item?id=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "POST", caminho: "/api/devolucoes-online/tentar", acao: "pagamento_online.devolver", chamar: (c) => r.tentarDeNovoDevolucaoOnline(req("/api/devolucoes-online/tentar", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/devolucoes-online/pedido", acao: "pagamento_online.devolver", chamar: (c) => r.verPedidoOnlineDaDevolucao(req(`/api/devolucoes-online/pedido?pedido=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "POST", caminho: "/api/devolucoes-online/cancelar", acao: "pagamento_online.devolver", chamar: (c) => r.cancelarPedidoOnline(req("/api/devolucoes-online/cancelar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/quitar", acao: "pagamento.marcar_pago", chamar: (c) => r.quitarContaZerada(req("/api/caixa/quitar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/estorno", acao: "pagamento.marcar_pago", chamar: (c) => r.estornarNoCaixa(req("/api/caixa/estorno", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/desconto", acao: "caixa.operar", chamar: (c) => r.descontoNoCaixa(req("/api/caixa/desconto", "POST", c, {})) },

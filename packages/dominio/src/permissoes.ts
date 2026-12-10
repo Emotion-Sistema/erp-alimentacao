@@ -116,6 +116,11 @@ export const ACOES = [
   // pedidos por faixa e prazo a mais. Gerência para cima: sócios, administrador e gerente (como o preço no site). A
   // pausa e os horários do delivery seguem nas rotas de sempre (`horarios.gerenciar`, os mesmos cargos).
   "delivery.configurar",
+  // Pagamento online (E27 parte 2, decisão 0058; HIPÓTESE H7): ver a lista "Devoluções online" (gerência e financeiro) e
+  // devolver: "Tentar de novo" a devolução pelo provedor e cancelar o pedido online pago (gerência: sócios, administrador
+  // e gerente). O caixa não tem nenhuma das duas: ele nunca devolve pagamento online.
+  "pagamento_online.ver_devolucoes",
+  "pagamento_online.devolver",
   // Para empresas (E25.3, RC-07 §3.3): ver os pedidos de orçamento que chegam pelo site e trocar a situação.
   // HIPÓTESE do RC-07 (a confirmar): sócios, administrador e gerente (decisão 0041).
   "empresas.ver",
@@ -190,7 +195,19 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   // Decisão 0048 (hipótese): nem a configuração fiscal da loja nem o cadastro fiscal dos produtos.
   // Decisão 0052 (RC-07 §4.2, 18/11/2026): edita o site, mas não publica.
   gerente: sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site"),
-  financeiro: ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "caixa.fechamentos_ver", "contabil.ver", "custos.ver", "compras.materiais", "cadastros.ver", "funcionarios.consumo", "fiscal.ver"],
+  financeiro: [
+    "financeiro.ver",
+    "financeiro.gerenciar",
+    "faturamento.ver",
+    "caixa.fechamentos_ver",
+    "contabil.ver",
+    "custos.ver",
+    "compras.materiais",
+    "cadastros.ver",
+    "funcionarios.consumo",
+    "fiscal.ver",
+    "pagamento_online.ver_devolucoes", // decisão 0058 (hipótese H7): vê as devoluções, sem tentar de novo nem cancelar
+  ],
   supervisor: [
     "usuarios.ver",
     "codigos.desbloquear",

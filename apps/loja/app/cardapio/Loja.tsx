@@ -41,6 +41,16 @@ const sorteio = () => {
   return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 };
 const novaChave = () => `c-${sorteio()}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
+/**
+ * Cartão de TESTE (só com o provedor de simulação; E27 parte 2, decisão 0058): o formulário fictício não tem campo de
+ * número; ele sorteia aqui, no navegador, um token falso ("A" aprovado, "R" recusado). No provedor real, os dados do
+ * cartão vão do aparelho direto para a operadora, e só o token dela chega ao nosso servidor.
+ */
+const tokenDeTeste = (resultado: "A" | "R") => {
+  const letras = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const b: Uint8Array = crypto.getRandomValues(new Uint8Array(24));
+  return `SIMTOK${resultado}${Array.from(b, (x) => letras[x % letras.length]).join("")}`;
+};
 const carrinhoNovo = (): Carrinho => ({ chave: novaChave(), linhas: [], receber: "entrega", bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });
 /** Nome e telefone do convidado no formato que o servidor aceita (ele confere de novo). */
 const clienteParaEnviar = (c: Cliente) => {
@@ -131,6 +141,9 @@ export function Loja() {
   const [pagarTocado, setPagarTocado] = useState(false);
   const [pagando, setPagando] = useState(false);
   const [erroPagar, setErroPagar] = useState("");
+  const [formaDePagar, setFormaDePagar] = useState<"pix" | "cartao">("pix");
+  const [cartaoDeTeste, setCartaoDeTeste] = useState<"A" | "R">("A");
+  const [codigoDeTeste, setCodigoDeTeste] = useState("");
   const [conta, setConta] = useState<SituacaoDaConta | null>(null);
   const ultimaRevisao = useRef(0);
   const ultimoGuardado = useRef("");
@@ -250,13 +263,25 @@ export function Loja() {
     if (!revisao?.podePagar || !corpoDaRevisao || pagando || revisando) return;
     setPagando(true);
     setErroPagar("");
-    const r = await chamar<RespostaDoPagar>("/api/loja/pedir", { ...corpoDaRevisao, forma: "pix", totalVistoCentavos: revisao.totalCentavos });
+    const cartao = formaDePagar === "cartao" && cardapio?.loja.formas.includes("cartao");
+    const r = await chamar<RespostaDoPagar>("/api/loja/pedir", {
+      ...corpoDaRevisao,
+      forma: cartao ? "cartao" : "pix",
+      ...(cartao ? { cartaoToken: tokenDeTeste(cartaoDeTeste), ...(cardapio?.loja.cartaoPedeCodigo ? { codigoDeTeste } : {}) } : {}),
+      totalVistoCentavos: revisao.totalCentavos,
+    });
     if (!r.ok || !r.dados) {
       setPagando(false);
       setErroPagar(r.mensagem);
       return;
     }
     mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
+    // Cartão recusado (nada cobrado): fica no carrinho, já com uma chave nova, para tentar outro cartão ou o Pix.
+    if (r.dados.pedido.situacao === "recusado") {
+      setPagando(false);
+      setErroPagar(r.dados.pedido.texto);
+      return;
+    }
     window.location.assign(`/pedido/${r.dados.acompanhar}`);
   }
 
@@ -561,6 +586,35 @@ export function Loja() {
                     {revisao.pronto && <p className="lo-ok">Tudo certo com o pedido.</p>}
                   </>
                 )}
+                {loja.formas.includes("cartao") && (
+                  <fieldset className="lo-grupo" data-testid="forma-de-pagar">
+                    <legend>Como pagar</legend>
+                    {(["pix", "cartao"] as const).map((f) => (
+                      <label key={f} className="lo-opcao">
+                        <input type="radio" name="forma-de-pagar" checked={formaDePagar === f} onChange={() => setFormaDePagar(f)} data-testid={`pagar-com-${f}`} />
+                        {f === "pix" ? "Pix" : "Cartão de crédito"}
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+                {formaDePagar === "cartao" && loja.formas.includes("cartao") && loja.simulacao && (
+                  <fieldset className="lo-grupo lo-teste" data-testid="cartao-de-teste">
+                    <legend>Cartão de teste</legend>
+                    <p className="lo-suave">Ambiente de teste: não há campo de número de cartão e nada é cobrado. Escolha como a operadora de mentira responde.</p>
+                    {(["A", "R"] as const).map((x) => (
+                      <label key={x} className="lo-opcao">
+                        <input type="radio" name="cartao-de-teste" checked={cartaoDeTeste === x} onChange={() => setCartaoDeTeste(x)} data-testid={`cartao-teste-${x === "A" ? "aprovado" : "recusado"}`} />
+                        {x === "A" ? "Cartão de teste aprovado" : "Cartão de teste recusado"}
+                      </label>
+                    ))}
+                    {loja.cartaoPedeCodigo && (
+                      <label className="lo-campo">
+                        Código de teste da homologação
+                        <input className="lo-entrada" type="password" autoComplete="off" maxLength={200} value={codigoDeTeste} onChange={(e) => setCodigoDeTeste(e.target.value)} data-testid="codigo-de-teste-cartao" />
+                      </label>
+                    )}
+                  </fieldset>
+                )}
                 <button
                   type="button"
                   className="lo-botao lo-botao--largo"
@@ -569,12 +623,20 @@ export function Loja() {
                   onClick={() => void pagar()}
                   data-testid="botao-pagar"
                 >
-                  {pagando ? "Gerando o Pix…" : loja.pagamentoOnline ? "Pagar com Pix" : "Pagar"}
+                  {pagando
+                    ? formaDePagar === "cartao" && loja.formas.includes("cartao")
+                      ? "Confirmando o cartão…"
+                      : "Gerando o Pix…"
+                    : !loja.pagamentoOnline
+                      ? "Pagar"
+                      : formaDePagar === "cartao" && loja.formas.includes("cartao")
+                        ? "Pagar com cartão"
+                        : "Pagar com Pix"}
                 </button>
                 <p id="lo-aviso-pagar" className="lo-aviso" role={pagarTocado ? "status" : undefined} data-testid="aviso-pagar">
                   {erroPagar ||
                     loja.avisoPagamento ||
-                    (revisao && !revisao.podePagar && pagarTocado ? "Resolva o que falta acima para pagar." : loja.simulacao ? "Ambiente de teste: o Pix é simulado e nada é cobrado." : "")}
+                    (revisao && !revisao.podePagar && pagarTocado ? "Resolva o que falta acima para pagar." : loja.simulacao ? "Ambiente de teste: o pagamento é simulado e nada é cobrado." : "")}
                 </p>
               </section>
             </>

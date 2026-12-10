@@ -32,7 +32,8 @@ export function Acompanhar({ segredo }: { segredo: string }) {
     }
   }, [segredo]);
 
-  const aberto = !pedido || pedido.situacao === "gerando" || pedido.situacao === "aguardando_pagamento";
+  // A devolver também se atualiza: vira "devolvido" quando o provedor confirma (E27 parte 2).
+  const aberto = !pedido || pedido.situacao === "gerando" || pedido.situacao === "aguardando_pagamento" || pedido.situacao === "a_devolver";
   useEffect(() => {
     void ler();
     if (!aberto) return;
@@ -119,7 +120,7 @@ export function Acompanhar({ segredo }: { segredo: string }) {
             )}
           </div>
         )}
-        {(pedido.situacao === "expirado" || pedido.situacao === "falhou") && (
+        {(pedido.situacao === "expirado" || pedido.situacao === "falhou" || pedido.situacao === "recusado") && (
           <a className="lo-botao" href="/cardapio">
             Voltar ao carrinho
           </a>
@@ -169,10 +170,12 @@ export function Acompanhar({ segredo }: { segredo: string }) {
 }
 
 const TITULO: Record<PedidoOnlinePublico["situacao"], string> = {
-  gerando: "Gerando o Pix",
+  gerando: "Gerando o pagamento",
   aguardando_pagamento: "Aguardando o pagamento",
   pago: "Pedido confirmado",
   expirado: "O tempo para pagar acabou",
-  falhou: "Não deu para gerar o Pix",
+  falhou: "Não deu para gerar o pagamento",
+  recusado: "Cartão recusado",
   a_devolver: "Pagamento a devolver",
+  devolvido: "Pagamento devolvido",
 };

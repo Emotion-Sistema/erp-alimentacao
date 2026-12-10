@@ -28,6 +28,8 @@ export DATABASE_URL_SITE_ORCAMENTO
 # desligado). Nunca em servidor exposto.
 export ERP_AMBIENTE="${ERP_AMBIENTE:-desenvolvimento}"
 export ERP_PIX_PROVEDOR="${ERP_PIX_PROVEDOR:-simulador}"
+# Cartão da loja online (E27 parte 2, decisão 0058): o simulador (nunca em produção).
+export ERP_CARTAO_PROVEDOR="${ERP_CARTAO_PROVEDOR:-simulador}"
 # Emissor fiscal de simulação (E20 parte 1, decisão 0048): só aqui, nos testes e na homologação; nunca em produção.
 export ERP_FISCAL_PROVEDOR="${ERP_FISCAL_PROVEDOR:-simulador}"
 
