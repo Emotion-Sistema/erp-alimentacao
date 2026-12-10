@@ -15,6 +15,7 @@ import {
   naOrdemDoTurno,
   situacaoDa,
 } from "../../_partes/cardapio";
+import { JsonLd, trilha } from "../../_partes/DadosEstruturados";
 import { FotoDoPainel } from "../../_partes/Foto";
 import { metadados } from "../../_partes/metadados";
 import { siteDaVisita } from "../../_partes/site";
@@ -66,6 +67,13 @@ export default async function Categoria({ params }: Params) {
   const executivos = v.categorias.find((x) => x.slug === "executivos" && v.produtos.some((p) => p.categoria === x.slug));
   return (
     <Casca site={site} atual="/cardapio">
+      <JsonLd
+        dados={trilha([
+          { nome: "Início", caminho: "/" },
+          { nome: "Cardápio", caminho: "/cardapio" },
+          { nome: c.nome, caminho: linkDaCategoria(c.slug) },
+        ])}
+      />
       <section className="site-g site-cab-cardapio">
         <div className="site-in">
           <FaixaDaCasa situacao={situacao} />

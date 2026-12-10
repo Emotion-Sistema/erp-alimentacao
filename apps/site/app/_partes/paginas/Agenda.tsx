@@ -1,5 +1,7 @@
 import type { ConteudoDe } from "@erp/dominio/site-cms";
 import { Casca } from "../../casca";
+import { casaCitada, enderecoDaCasa, JsonLd } from "../DadosEstruturados";
+import { ENDERECO_DO_SITE } from "../endereco-do-site";
 import { FotoDoPainel } from "../Foto";
 import type { EventoDaAgenda, Site } from "../site";
 import { Paragrafos } from "./Perguntas";
@@ -38,6 +40,24 @@ export function PaginaAgenda({ site, c }: { site: Site; c: ConteudoDe<"agenda"> 
   const eventos = site.agenda();
   return (
     <Casca site={site} atual="/agenda">
+      {/* Eventos para o Google (E25.7): os mesmos da página, na casa, com o dia (o horário é texto livre no painel). */}
+      {eventos.length > 0 && (
+        <JsonLd
+          dados={eventos.map((e) => ({
+            "@context": "https://schema.org",
+            "@type": "Event",
+            name: e.titulo,
+            startDate: e.data,
+            description: e.texto,
+            eventStatus: "https://schema.org/EventScheduled",
+            eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
+            location: { "@type": "Place", name: site.geral.nome, address: enderecoDaCasa(site) },
+            organizer: casaCitada(site),
+            url: `${ENDERECO_DO_SITE}/agenda`,
+            ...(e.foto ? { image: `${ENDERECO_DO_SITE}${site.foto(e.foto).src}` } : {}),
+          }))}
+        />
+      )}
       <section className="site-faixa site-g" aria-labelledby="agenda-titulo">
         <div className="site-in site-livre-topo">
           <h1 id="agenda-titulo" className="site-titulo-pagina">

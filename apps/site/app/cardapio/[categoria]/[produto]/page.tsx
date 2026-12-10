@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { CATEGORIA_DO_ALMOCO } from "../../../conteudo";
 import { Casca } from "../../../casca";
 import { CardapioForaDoAr, FaixaDaCasa, FotoDoProduto, Preco, SelosDoProduto, foraDoHorario, linkDaCategoria, linkDaFoto, linkDoProduto, situacaoDa } from "../../../_partes/cardapio";
+import { JsonLd, trilha } from "../../../_partes/DadosEstruturados";
 import { ENDERECO_DO_SITE } from "../../../_partes/endereco-do-site";
 import { metadados } from "../../../_partes/metadados";
 import { siteDaVisita, type Site } from "../../../_partes/site";
@@ -68,10 +69,27 @@ export default async function Produto({ params }: Params) {
     url: `${ENDERECO_DO_SITE}${linkDoProduto(p)}`,
     ...(linkDaFoto(p) ? { image: `${ENDERECO_DO_SITE}${linkDaFoto(p)}` } : {}),
     ...(preco && !preco.aPartirDe ? { offers: { "@type": "Offer", price: (preco.centavos / 100).toFixed(2), priceCurrency: "BRL" } } : {}),
+    // Dieta (E25.7): o mesmo selo que a página mostra, calculado da ficha técnica.
+    ...(p.vegetariano || p.semGluten || p.semLactose
+      ? {
+          suitableForDiet: [
+            ...(p.vegetariano ? ["https://schema.org/VegetarianDiet"] : []),
+            ...(p.semGluten ? ["https://schema.org/GlutenFreeDiet"] : []),
+            ...(p.semLactose ? ["https://schema.org/LowLactoseDiet"] : []),
+          ],
+        }
+      : {}),
   };
+  const caminhoDoGoogle = trilha([
+    { nome: "Início", caminho: "/" },
+    { nome: "Cardápio", caminho: "/cardapio" },
+    { nome: c.nome, caminho: linkDaCategoria(c.slug) },
+    { nome: p.nome, caminho: linkDoProduto(p) },
+  ]);
   return (
     <Casca site={site} atual="/cardapio">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(dados).replace(/</g, "\\u003c") }} />
+      <JsonLd dados={dados} />
+      <JsonLd dados={caminhoDoGoogle} />
       <div className="site-g site-cab-cardapio">
         <div className="site-in">
           <FaixaDaCasa situacao={situacao} />

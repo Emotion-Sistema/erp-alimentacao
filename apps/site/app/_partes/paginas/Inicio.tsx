@@ -25,7 +25,7 @@ export function PaginaInicial({ site, c, empresas, v }: { site: Site; c: Conteud
   const agoraNaCasa = v && situacao ? maisPedidos(v, situacao.turno, visiveis) : [];
   return (
     <Casca site={site} atual="/">
-      <DadosEstruturados site={site} />
+      <DadosEstruturados site={site} horarios={v?.horarios} />
       {situacao && (
         <div className="site-g site-status-faixa">
           <div className="site-in">

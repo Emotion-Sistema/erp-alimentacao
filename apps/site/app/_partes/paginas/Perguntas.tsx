@@ -1,12 +1,21 @@
 import type { CSSProperties } from "react";
 import type { ConteudoDe } from "@erp/dominio/site-cms";
 import { Casca } from "../../casca";
+import { JsonLd } from "../DadosEstruturados";
 import type { Site } from "../site";
 
 /** Perguntas frequentes (E25.1; no painel desde a E25.4). */
 export function PaginaPerguntas({ site, c }: { site: Site; c: ConteudoDe<"perguntas"> }) {
   return (
     <Casca site={site} atual="/perguntas">
+      {/* Perguntas para o Google (E25.7): as mesmas da página, do painel. */}
+      <JsonLd
+        dados={{
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: c.perguntas.map((p) => ({ "@type": "Question", name: p.pergunta, acceptedAnswer: { "@type": "Answer", text: p.resposta } })),
+        }}
+      />
       <section className="site-faixa site-g" aria-labelledby="perguntas-titulo">
         <div className="site-in site-duas">
           <div>
