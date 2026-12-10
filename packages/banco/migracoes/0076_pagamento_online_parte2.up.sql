@@ -7,14 +7,18 @@
 --    dinheiro nunca fica sem dono). O cartão não tem "copia e cola".
 ALTER TABLE loja_pagamento DROP CONSTRAINT loja_pagamento_forma_check;
 ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_forma_check CHECK (forma IN ('pix', 'cartao'));
--- "estornado": o provedor confirmou a devolução (só com a devolução confirmada, item 4).
+-- "estornado": o provedor confirmou a devolução (ou a gerência resolveu à mão, com motivo; item 4).
+-- "incerto" (só cartão; revisão da parte 2): o provedor não confirmou nem negou a cobrança (tempo esgotado, referência
+-- ainda desconhecida). O pedido não é feito, mas o worker continua consultando: cobrado, vai para a devolução; o
+-- provedor nega, ou o prazo acaba (com alerta para conferir no painel), vira "falhou". Nunca "nada cobrado" sem o provedor.
 ALTER TABLE loja_pagamento DROP CONSTRAINT loja_pagamento_estado_check;
-ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_estado_check CHECK (estado IN ('criando', 'aguardando', 'pago', 'expirado', 'falhou', 'estorno_pendente', 'estornado'));
+ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_estado_check CHECK (estado IN ('criando', 'aguardando', 'pago', 'expirado', 'falhou', 'incerto', 'estorno_pendente', 'estornado'));
+ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_incerto CHECK (estado <> 'incerto' OR forma = 'cartao');
 -- cartao_recusado: a operadora recusou o cartão (nada cobrado). cancelado_pela_equipe: a gerência cancelou o pedido pago.
 ALTER TABLE loja_pagamento DROP CONSTRAINT loja_pagamento_motivo_check;
 ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_motivo_check CHECK (motivo IN ('pago', 'expirado', 'falhou', 'sem_estoque', 'loja_fechada',
   'valor_diferente', 'pago_depois_de_vencer', 'confirmado_apos_encerrar', 'conta_mudou', 'cobranca_ja_paga', 'cobranca_encerrada', 'cartao_recusado',
-  'cancelado_pela_equipe'));
+  'cancelado_pela_equipe', 'sem_confirmacao'));
 ALTER TABLE loja_pagamento DROP CONSTRAINT loja_pagamento_cobranca;
 ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_cobranca CHECK (CASE forma
   WHEN 'pix' THEN estado IN ('criando', 'falhou') OR (txid IS NOT NULL AND copia_e_cola IS NOT NULL AND expira_em IS NOT NULL)
@@ -48,7 +52,10 @@ CREATE TABLE loja_estorno (
   forma             text NOT NULL CHECK (forma IN ('pix', 'cartao')),
   id_pagamento      text NOT NULL CHECK (id_pagamento ~ '^[A-Za-z0-9]{1,64}$'),
   valor_centavos    integer NOT NULL CHECK (valor_centavos BETWEEN 1 AND 100000000),
-  estado            text NOT NULL DEFAULT 'pendente' CHECK (estado IN ('pendente', 'enviado', 'falhou', 'estornado')),
+  -- a_conferir: veio de antes desta migração (pode já ter sido devolvido à mão): só a gerência decide (devolver pelo
+  -- provedor ou "já devolvido à mão"). resolvido_a_mao: a gerência encerrou à mão, com motivo, sem o sistema mexer no
+  -- dinheiro (devolvido no painel do provedor, valor diferente conferido).
+  estado            text NOT NULL DEFAULT 'pendente' CHECK (estado IN ('pendente', 'enviado', 'falhou', 'estornado', 'a_conferir', 'resolvido_a_mao')),
   rodada            smallint NOT NULL DEFAULT 1 CHECK (rodada BETWEEN 1 AND 999),
   tentativas        smallint NOT NULL DEFAULT 0 CHECK (tentativas BETWEEN 0 AND 999),
   proxima_em        timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -58,7 +65,7 @@ CREATE TABLE loja_estorno (
   criado_em         timestamptz NOT NULL DEFAULT clock_timestamp(),
   estornado_em      timestamptz,
   CONSTRAINT loja_estorno_um_por_pagamento UNIQUE (provedor, id_pagamento),
-  CONSTRAINT loja_estorno_feito CHECK ((estado = 'estornado') = (estornado_em IS NOT NULL)),
+  CONSTRAINT loja_estorno_feito CHECK ((estado IN ('estornado', 'resolvido_a_mao')) = (estornado_em IS NOT NULL)),
   CONSTRAINT loja_estorno_devolucao CHECK (estado <> 'estornado' OR id_devolucao IS NOT NULL)
 );
 CREATE INDEX loja_estorno_a_fazer ON loja_estorno (proxima_em) WHERE estado IN ('pendente', 'enviado');
@@ -78,8 +85,12 @@ BEGIN
      OR NEW.id_pagamento <> OLD.id_pagamento OR NEW.valor_centavos <> OLD.valor_centavos OR NEW.criado_em <> OLD.criado_em THEN
     RAISE EXCEPTION 'A devolução não muda de pagamento, provedor nem valor.';
   END IF;
-  IF OLD.estado = 'estornado' THEN
+  IF OLD.estado IN ('estornado', 'resolvido_a_mao') THEN
     RAISE EXCEPTION 'Devolução já confirmada pelo provedor não muda.';
+  END IF;
+  -- Resolvida à mão só com o passo da pessoa (motivo e autor) gravado antes.
+  IF NEW.estado = 'resolvido_a_mao' AND NOT EXISTS (SELECT 1 FROM loja_estorno_evento v WHERE v.estorno_id = NEW.id AND v.tipo = 'resolvido_a_mao') THEN
+    RAISE EXCEPTION 'Devolução resolvida à mão só com o motivo e o autor gravados.';
   END IF;
   IF NEW.rodada < OLD.rodada THEN
     RAISE EXCEPTION 'A rodada da devolução só aumenta.';
@@ -101,21 +112,25 @@ CREATE TABLE loja_estorno_evento (
   id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   estorno_id     integer NOT NULL REFERENCES loja_estorno (id),
   tipo           text NOT NULL CHECK (tipo IN ('criado', 'em_processamento', 'devolvido', 'recusado', 'sem_resposta', 'falhou', 'tentar_de_novo',
-                   'repetido', 'valor_diferente')),
+                   'repetido', 'valor_diferente', 'desconhecida', 'resolvido_a_mao')),
   origem         text NOT NULL CHECK (origem IN ('sistema', 'worker', 'aviso', 'pessoa')),
   rodada         smallint NOT NULL CHECK (rodada BETWEEN 1 AND 999),
   id_devolucao   text CHECK (id_devolucao ~ '^[A-Za-z0-9]{1,64}$'),
   valor_centavos integer CHECK (valor_centavos BETWEEN 1 AND 100000000),
   detalhe        text CHECK (detalhe ~ '^[a-z_]{3,40}$'),
+  -- O motivo escrito pela pessoa (no "resolvido à mão").
+  motivo         text CHECK (length(btrim(motivo)) BETWEEN 3 AND 200 AND motivo !~ '[[:cntrl:]]'),
   por            integer NOT NULL REFERENCES usuario (id),
-  em             timestamptz NOT NULL DEFAULT clock_timestamp()
+  em             timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT loja_estorno_evento_motivo CHECK ((tipo = 'resolvido_a_mao') = (motivo IS NOT NULL) AND (tipo <> 'resolvido_a_mao' OR origem = 'pessoa'))
 );
 CREATE INDEX loja_estorno_evento_estorno ON loja_estorno_evento (estorno_id, id);
 CREATE TRIGGER loja_estorno_evento_imutavel BEFORE UPDATE OR DELETE ON loja_estorno_evento FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER loja_estorno_evento_sem_truncate BEFORE TRUNCATE ON loja_estorno_evento FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- 4. O estado da cobrança: o que é novo nesta parte.
---    criando -> a devolver: o cartão foi cobrado, mas a resposta do provedor se perdeu e só a consulta achou o dinheiro;
+--    criando ou aguardando -> incerto (só cartão): o provedor não confirmou nem negou; incerto -> a devolver (cobrado
+--    depois) ou falhou (o provedor negou, ou o prazo acabou);
 --    pago -> a devolver: SÓ com o cancelamento da gerência gravado (item 2);
 --    a devolver -> estornado: SÓ com a devolução confirmada pelo provedor (item 3).
 CREATE OR REPLACE FUNCTION loja_pagamento_so_avanca() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -132,9 +147,10 @@ BEGIN
     RAISE EXCEPTION 'A cobrança e o pagamento do provedor, uma vez gravados, não mudam.';
   END IF;
   IF NEW.estado <> OLD.estado AND NOT ((OLD.estado, NEW.estado) IN (
-       ('criando', 'aguardando'), ('criando', 'falhou'), ('criando', 'estorno_pendente'), ('aguardando', 'pago'), ('aguardando', 'expirado'),
-       ('aguardando', 'falhou'), ('aguardando', 'estorno_pendente'), ('expirado', 'estorno_pendente'), ('falhou', 'estorno_pendente'),
-       ('pago', 'estorno_pendente'), ('estorno_pendente', 'estornado'))) THEN
+       ('criando', 'aguardando'), ('criando', 'falhou'), ('criando', 'incerto'), ('aguardando', 'pago'), ('aguardando', 'expirado'),
+       ('aguardando', 'falhou'), ('aguardando', 'incerto'), ('aguardando', 'estorno_pendente'), ('expirado', 'estorno_pendente'),
+       ('falhou', 'estorno_pendente'), ('incerto', 'falhou'), ('incerto', 'estorno_pendente'), ('pago', 'estorno_pendente'),
+       ('estorno_pendente', 'estornado'))) THEN
     RAISE EXCEPTION 'A cobrança online não volta de "%" para "%".', OLD.estado, NEW.estado;
   END IF;
   IF OLD.estado = 'pago' AND NEW.estado = 'estorno_pendente' AND (NEW.motivo IS DISTINCT FROM 'cancelado_pela_equipe'
@@ -142,8 +158,8 @@ BEGIN
     RAISE EXCEPTION 'Pagamento online pago só vai para a devolução com o cancelamento da gerência gravado.';
   END IF;
   IF NEW.estado = 'estornado' AND OLD.estado <> 'estornado'
-     AND NOT EXISTS (SELECT 1 FROM loja_estorno e WHERE e.loja_pagamento_id = NEW.id AND e.estado = 'estornado') THEN
-    RAISE EXCEPTION 'Pagamento online só fica devolvido com a devolução confirmada pelo provedor.';
+     AND NOT EXISTS (SELECT 1 FROM loja_estorno e WHERE e.loja_pagamento_id = NEW.id AND e.estado IN ('estornado', 'resolvido_a_mao')) THEN
+    RAISE EXCEPTION 'Pagamento online só fica devolvido com a devolução confirmada pelo provedor (ou resolvida à mão pela gerência).';
   END IF;
   -- O motivo só muda ao ir para a devolução (o porquê de devolver).
   IF NEW.motivo IS DISTINCT FROM OLD.motivo AND OLD.motivo IS NOT NULL AND NOT (NEW.estado = 'estorno_pendente' AND OLD.estado <> 'estorno_pendente') THEN
@@ -168,16 +184,16 @@ END $$;
 CREATE TRIGGER loja_pagamento_cria_estorno AFTER UPDATE OF estado ON loja_pagamento FOR EACH ROW
   WHEN (NEW.estado = 'estorno_pendente' AND OLD.estado <> 'estorno_pendente') EXECUTE FUNCTION loja_pagamento_cria_estorno();
 
--- O que já estava a devolver antes desta migração (a parte 1 deixava para a equipe devolver pelo banco) entra na fila
--- da devolução automática.
+-- O que já estava a devolver antes desta migração (a parte 1 deixava para a equipe devolver pelo banco: pode já ter sido
+-- devolvido à mão) NÃO entra sozinho na fila: fica "a conferir", e a gerência escolhe "Devolver pelo provedor" ou "Já
+-- devolvido à mão" (com motivo). Assim ninguém recebe duas vezes.
 WITH novos AS (
-  INSERT INTO loja_estorno (loja_pagamento_id, provedor, forma, id_pagamento, valor_centavos)
-  SELECT id, provedor, forma, id_pagamento, valor_pago_centavos FROM loja_pagamento WHERE estado = 'estorno_pendente'
-  RETURNING id, valor_centavos, loja_pagamento_id
+  INSERT INTO loja_estorno (loja_pagamento_id, provedor, forma, id_pagamento, valor_centavos, estado)
+  SELECT id, provedor, forma, id_pagamento, valor_pago_centavos, 'a_conferir' FROM loja_pagamento WHERE estado = 'estorno_pendente'
+  RETURNING id, valor_centavos
 )
 INSERT INTO loja_estorno_evento (estorno_id, tipo, origem, rodada, valor_centavos, detalhe, por)
-SELECT n.id, 'criado', 'sistema', 1, n.valor_centavos, lp.motivo, (SELECT id FROM usuario WHERE login = 'sistema.loja_online')
-FROM novos n JOIN loja_pagamento lp ON lp.id = n.loja_pagamento_id;
+SELECT n.id, 'criado', 'sistema', 1, n.valor_centavos, 'a_conferir', (SELECT id FROM usuario WHERE login = 'sistema.loja_online') FROM novos n;
 
 -- 5. O Pago online do cartão: forma "credito" (a maquininha é o provedor: sem bandeira nem comprovante digitados).
 ALTER TABLE pedido_pagamento DROP CONSTRAINT pedido_pagamento_autor;

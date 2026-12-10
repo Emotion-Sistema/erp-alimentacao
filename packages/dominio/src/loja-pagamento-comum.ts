@@ -11,6 +11,7 @@ export type SituacaoDoPedidoOnline =
   | "expirado" // o tempo de pagar acabou (nada foi cobrado)
   | "falhou" // o provedor não gerou a cobrança (nada foi cobrado)
   | "recusado" // cartão: a operadora recusou (nada foi cobrado; E27 parte 2)
+  | "sem_confirmacao" // cartão: a operadora não confirmou nem negou; o pedido não foi feito e, se cobrado, o valor volta
   | "a_devolver" // o dinheiro entrou, mas o pedido não pôde ser feito (ou a gerência cancelou): será devolvido sozinho
   | "devolvido"; // o provedor confirmou a devolução (E27 parte 2)
 
@@ -46,6 +47,7 @@ export const TEXTO_DA_SITUACAO: Record<SituacaoDoPedidoOnline, string> = {
   expirado: "O tempo para pagar acabou e nada foi cobrado. O seu carrinho continua aqui: é só pagar de novo.",
   falhou: "Não deu para gerar o Pix agora e nada foi cobrado. O seu carrinho continua aqui: tente de novo em instantes.",
   recusado: "O cartão foi recusado e nada foi cobrado. O seu carrinho continua aqui: tente outro cartão ou o Pix.",
+  sem_confirmacao: "Não conseguimos confirmar o pagamento e o pedido não foi feito. Se for cobrado, o valor volta automaticamente para você.",
   a_devolver: "Recebemos o seu pagamento, mas não conseguimos fazer o pedido. O valor está sendo devolvido para você, sozinho, pelo mesmo meio do pagamento.",
   devolvido: "O valor deste pedido foi devolvido para você, pelo mesmo meio do pagamento.",
 };
@@ -55,13 +57,14 @@ export const TEXTO_DA_SITUACAO_NO_CARTAO: Partial<Record<SituacaoDoPedidoOnline,
   gerando: "Estamos confirmando o pagamento com a operadora do cartão. Só um instante.",
   aguardando_pagamento: "Estamos confirmando o pagamento com a operadora do cartão. O pedido só vai para a cozinha com a confirmação.",
   expirado: "A operadora não confirmou o pagamento a tempo e nada foi cobrado. O seu carrinho continua aqui: é só pagar de novo.",
-  falhou: "Não deu para confirmar o cartão agora e nada foi cobrado. O seu carrinho continua aqui: tente de novo em instantes.",
+  falhou: "Não conseguimos confirmar o pagamento e o pedido não foi feito. Se for cobrado, o valor volta automaticamente para você.",
 };
 export const textoDoPedidoOnline = (s: SituacaoDoPedidoOnline, forma: FormaOnline) => (forma === "cartao" ? (TEXTO_DA_SITUACAO_NO_CARTAO[s] ?? TEXTO_DA_SITUACAO[s]) : TEXTO_DA_SITUACAO[s]);
 
 /** Cartão recusado pela operadora (nada cobrado): a tela mostra e o carrinho ganha uma chave nova. */
 export const CARTAO_RECUSADO = "O cartão foi recusado e nada foi cobrado. Tente outro cartão ou o Pix.";
-export const CARTAO_NAO_CONFIRMADO = "Não deu para confirmar o cartão agora e nada foi cobrado. Tente de novo em instantes.";
+/** Cartão sem confirmação nem recusa da operadora (revisão da parte 2): nunca "nada foi cobrado" sem o provedor dizer. */
+export const CARTAO_NAO_CONFIRMADO = "Não conseguimos confirmar o pagamento. Se for cobrado, o valor volta automaticamente.";
 /** Nunca o número do cartão: só o token do provedor (decisão 0058). */
 export const NUMERO_DE_CARTAO_RECUSADO = "Por segurança, o número do cartão nunca vem para o nosso sistema. Atualize a página e tente de novo.";
 

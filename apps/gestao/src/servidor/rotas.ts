@@ -242,6 +242,7 @@ import {
   cancelarPedidoOnlinePago,
   listarDevolucoesOnline,
   provedorCartaoDoAmbiente,
+  resolverDevolucaoAMao,
   tentarDeNovoDevolucao,
   verDevolucaoOnline,
   verPedidoOnlineParaCancelar,
@@ -1221,6 +1222,8 @@ export const verUmaDevolucaoOnline = seguro(async (req) => {
 export const tentarDeNovoDevolucaoOnline = seguro(async (req) =>
   json(await tentarDeNovoDevolucao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), provedoresOnline())),
 );
+/** POST: encerrar à mão ("Já devolvido à mão" / "Resolvido no painel do provedor"), com motivo (pagamento_online.devolver). */
+export const resolverDevolucaoOnlineAMao = seguro(async (req) => json(await resolverDevolucaoAMao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 /** GET ?pedido=: o pedido online pago, para conferir antes de cancelar (pagamento_online.devolver). */
 export const verPedidoOnlineDaDevolucao = seguro(async (req) => {
   const id = new URL(req.url).searchParams.get("pedido") ?? "";

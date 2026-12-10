@@ -120,6 +120,8 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // pelo provedor. Só avisa; a falha depois de várias tentativas pede o "Tentar de novo" (ou a devolução pelo banco).
   "loja_online.a_devolver": { icone: "dinheiro", titulo: "Pagamento online a devolver", comoSai: "mao", destinos: [DEVOLUCOES] },
   "loja_online.devolucao_falhou": { icone: "dinheiro", titulo: "Devolução online com falha", comoSai: "mao", destinos: [DEVOLUCOES] },
+  // Cartão da loja online sem confirmação nem recusa da operadora até o prazo (revisão da parte 2): conferir no painel.
+  "loja_online.cartao_sem_confirmacao": { icone: "dinheiro", titulo: "Cartão online sem confirmação", comoSai: "mao", destinos: [] },
   // Avisos do caixa que só informam.
   "caixa.pendencia": { icone: "recibo", titulo: "Caixa fechado com conta pela metade", comoSai: "mao", destinos: [FECHAMENTOS] },
   "caixa.sem_caixa_aberto": { icone: "dinheiro", titulo: "Loja sem caixa aberto", comoSai: "mao", destinos: [FECHAMENTOS] },

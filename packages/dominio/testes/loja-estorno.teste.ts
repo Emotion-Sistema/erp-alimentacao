@@ -43,6 +43,8 @@ import {
   type ProvedorCartao,
   type ProvedorDePagamento,
   type ProvedoresOnline,
+  CARTAO_NAO_CONFIRMADO,
+  resolverDevolucaoAMao,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
 import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
@@ -176,6 +178,18 @@ async function pixPago(quantidade = 3) {
   return { b, c, r, x, aviso };
 }
 
+/** Um provedor de cartão de teste: o simulado, para trocar uma parte. */
+const cartaoCom = (): ProvedorCartao => ({
+  nome: cartao.nome,
+  simulacao: true,
+  tokenValido: (t) => cartao.tokenValido(t),
+  cobrarCartao: (e) => cartao.cobrarCartao(e),
+  consultarCobranca: (t) => cartao.consultarCobranca(t),
+  conferirAviso: (a) => cartao.conferirAviso(a),
+  devolver: (e) => cartao.devolver(e),
+  consultarDevolucao: (c) => cartao.consultarDevolucao(c),
+});
+
 /** Um provedor de teste: o Pix simulado com a devolução trocada. */
 function pixCom(devolver: ProvedorDePagamento["devolver"], consultar: ProvedorDePagamento["consultarDevolucao"] = (c) => pix.consultarDevolucao(c)): ProvedoresOnline {
   return {
@@ -235,36 +249,131 @@ describe("cartão pela porta, com o simulador (E27 parte 2)", () => {
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
   });
 
-  it("a resposta da operadora se perdeu: o pedido fica 'gerando' e a conferência acha o pagamento pela nossa referência", async () => {
+  it("revisão (bloqueador 1): sem resposta e sem confirmação, o cartão fica INCERTO (nunca 'nada foi cobrado'); cobrado depois, o dinheiro volta", async () => {
     const b = await base("10");
-    const perdeu: ProvedorCartao = {
-      nome: cartao.nome,
-      simulacao: true,
-      tokenValido: (t) => cartao.tokenValido(t),
+    const erros: string[] = [];
+    const original = console.error;
+    console.error = (m: unknown) => void erros.push(String(m));
+    let pendente: Parameters<ProvedorCartao["cobrarCartao"]>[0] | null = null;
+    // A operadora recebeu, mas só processa depois do nosso tempo de espera; a consulta logo depois ainda não conhece a
+    // referência. (A mensagem do erro traz um "token": ela nunca vai para o log.)
+    const atrasada: ProvedorCartao = {
+      ...cartaoCom(),
       cobrarCartao: async (e) => {
-        await cartao.cobrarCartao(e); // a operadora cobrou...
-        throw new Error("conexão caiu"); // ...e a resposta se perdeu
+        pendente = e;
+        throw new Error(`o provedor recusou o token ${e.token}`);
       },
-      consultarCobranca: () => Promise.reject(new Error("fora do ar")),
-      conferirAviso: (a) => cartao.conferirAviso(a),
-      devolver: (e) => cartao.devolver(e),
-      consultarDevolucao: (c) => cartao.consultarDevolucao(c),
     };
     const c = comCartao(b.prato, 2);
-    const r = await pagarPedidoOnline(db, c, { contaId: null }, pix, perdeu);
-    expect(r.pedido.situacao).toBe("gerando");
+    try {
+      expect((await erroDe(pagarPedidoOnline(db, c, { contaId: null }, pix, atrasada))).message).toBe(CARTAO_NAO_CONFIRMADO);
+    } finally {
+      console.error = original;
+    }
+    expect(erros.join("\n")).not.toContain(c.cartaoToken);
+    expect(erros.join("\n")).toMatch(/erro_do_provedor/);
     const x = await doCarrinho(c.chave);
-    expect(await saldos(b)).toEqual({ F: 10, R: 2, L: 8 });
-    // A conferência do worker (com o provedor de volta) acha a cobrança pela referência: libera pelo caminho de sempre.
-    const conf = await conferirPagamentosOnline(db, null, { cartao, gerandoNoMaximoSegundos: -1 });
+    expect(x).toMatchObject({ estado: "incerto", motivo: "sem_confirmacao" });
+    // O pedido não é feito (a reserva é solta) e o cliente lê a frase certa (o mesmo carrinho leva ao mesmo pedido).
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+    const tela = await pagarPedidoOnline(db, c, { contaId: null }, pix, cartao);
+    expect(tela.pedido).toMatchObject({ situacao: "sem_confirmacao" });
+    expect(tela.pedido.texto).toMatch(/Se for cobrado, o valor volta automaticamente/);
+    expect(tela.pedido.texto).not.toMatch(/nada foi cobrado/);
+    // A operadora cobra depois (o aviso se perdeu): o worker continua consultando o incerto e acha o dinheiro: a devolver.
+    await cartao.cobrarCartao(pendente!);
+    const conf = await conferirPagamentosOnline(db, pix, { cartao, conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1 } });
     expect(conf.pagos).toBeGreaterThanOrEqual(1);
-    expect(await doCarrinho(c.chave)).toMatchObject({ estado: "pago" });
-    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: 1 });
-    // A cobrança que a operadora não conhece (nada cobrado) é encerrada sem pagamento.
+    expect(await doCarrinho(c.chave)).toMatchObject({ estado: "estorno_pendente", motivo: "confirmado_apos_encerrar" });
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0, pagos: 0, cancelado: 1 });
+    const e = (await estornoDe(x.pagamento))!;
+    expect(e).toMatchObject({ estado: "pendente", valor_centavos: 5000, provedor: "simulador_cartao" });
+    expect(await processarUmaDevolucao(db, e.id, provedores, { forcar: true })).toBe("devolvido");
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+  });
+
+  it("revisão (bloqueador 1): incerto que o provedor NEGA vira falha; sem resposta até o prazo, falha com alerta para conferir no painel", async () => {
+    const b = await base("10");
+    const semResposta: ProvedorCartao = { ...cartaoCom(), cobrarCartao: () => Promise.reject(new Error("o provedor Pix não respondeu a tempo")), consultarCobranca: () => Promise.reject(new Error("fora")) };
+    // 1. Sem resposta e sem consulta: incerto. A operadora não conhece a referência (nunca recebeu): continua incerto até o
+    //    prazo (o "desconhecida" não é prova de que não cobrou).
+    const c = comCartao(b.prato, 1);
+    expect((await erroDe(pagarPedidoOnline(db, c, { contaId: null }, pix, semResposta))).message).toBe(CARTAO_NAO_CONFIRMADO);
+    const x = await doCarrinho(c.chave);
+    expect(x.estado).toBe("incerto");
+    await conferirPagamentosOnline(db, null, { cartao, conferencia: { intervaloSegundos: -1 } });
+    expect((await doCarrinho(c.chave)).estado).toBe("incerto");
+    // O prazo acaba: falha, com alerta para a gerência conferir no painel do provedor (uma vez).
+    await conferirPagamentosOnline(db, null, { cartao, conferencia: { intervaloSegundos: -1 }, prazoDaDuvidaMinutos: -1 });
+    await conferirPagamentosOnline(db, null, { cartao, conferencia: { intervaloSegundos: -1 }, prazoDaDuvidaMinutos: -1 });
+    expect(await doCarrinho(c.chave)).toMatchObject({ estado: "falhou", motivo: "sem_confirmacao" });
+    const alertas = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'loja_online.cartao_sem_confirmacao' AND (dados ->> 'lojaPagamentoId')::int = ${x.pagamento}`.execute(db)).rows;
+    expect(alertas).toHaveLength(1);
+    expect(alertas[0]!.texto).toMatch(/Confira no painel do provedor/);
+    // 2. O provedor diz que recusou: falha sem alerta (o provedor confirmou que não cobrou).
+    const c2 = comCartao(b.prato, 1, "R");
+    const recusaDepois: ProvedorCartao = { ...semResposta, cobrarCartao: async (e) => (await cartao.cobrarCartao(e), Promise.reject(new Error("caiu"))) };
+    expect((await erroDe(pagarPedidoOnline(db, c2, { contaId: null }, pix, recusaDepois))).message).toBe(CARTAO_NAO_CONFIRMADO);
+    expect((await doCarrinho(c2.chave)).estado).toBe("incerto");
+    await conferirPagamentosOnline(db, null, { cartao, conferencia: { intervaloSegundos: -1 } });
+    expect(await doCarrinho(c2.chave)).toMatchObject({ estado: "falhou", motivo: "sem_confirmacao" });
+    // 3. O banco: incerto só no cartão; incerto não vira pago.
+    await expect(sql`UPDATE loja_pagamento SET estado = 'pago' WHERE id = ${x.pagamento}`.execute(db)).rejects.toThrow();
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+  });
+
+  it("revisão (bloqueador 1): cartão preso em 'gerando' (o servidor caiu) e vencido sem resposta da operadora: incerto, nunca falha direto", async () => {
+    const b = await base("10");
+    const c = comCartao(b.prato, 1);
+    const travou: ProvedorCartao = { ...cartaoCom(), cobrarCartao: () => new Promise(() => undefined), consultarCobranca: () => new Promise(() => undefined) };
+    expect((await erroDe(pagarPedidoOnline(db, c, { contaId: null, esperaDoProvedorMs: 50 }, pix, travou))).message).toBe(CARTAO_NAO_CONFIRMADO);
+    expect((await doCarrinho(c.chave)).estado).toBe("incerto");
+    // Um "gerando" de verdade (o servidor caiu antes de chamar a operadora): o worker não sabe se cobrou: incerto.
     const c2 = comCartao(b.prato, 1);
-    const nuncaChegou: ProvedorCartao = { ...perdeu, cobrarCartao: () => Promise.reject(new Error("conexão caiu")), consultarCobranca: (t) => cartao.consultarCobranca(t) };
-    expect((await erroDe(pagarPedidoOnline(db, c2, { contaId: null }, pix, nuncaChegou))).message).toMatch(/nada foi cobrado/);
-    expect(await doCarrinho(c2.chave)).toMatchObject({ estado: "falhou" });
+    const caiu: ProvedorCartao = { ...cartaoCom(), cobrarCartao: () => Promise.reject(new Error("o processo morreu")), consultarCobranca: () => Promise.reject(new Error("fora")) };
+    await erroDe(pagarPedidoOnline(db, c2, { contaId: null }, pix, caiu));
+    const y = await doCarrinho(c2.chave);
+    expect(y.estado).toBe("incerto");
+    // O vencido (aguardando, a operadora disse "processando") que a consulta não confirma: incerto, não "expirado".
+    const c3 = comCartao(b.prato, 1);
+    const processando: ProvedorCartao = {
+      ...cartaoCom(),
+      cobrarCartao: async (e) => ({ situacao: "processando" as const, expiraEm: new Date(Date.now() + e.validadeSegundos * 1000) }),
+      consultarCobranca: async () => ({ situacao: "ativa" as const }),
+    };
+    await pagarPedidoOnline(db, c3, { contaId: null }, pix, processando);
+    expect((await doCarrinho(c3.chave)).estado).toBe("aguardando");
+    await conferirPagamentosOnline(db, null, { cartao: processando, conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600 } });
+    expect(await doCarrinho(c3.chave)).toMatchObject({ estado: "incerto", motivo: "sem_confirmacao" });
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+  });
+
+  it("revisão (bloqueador 2): o aviso assinado chega ANTES da resposta do cobrar, e junto com ela (duas conexões, nas duas ordens): pago, uma baixa, um ticket", async () => {
+    for (const ordem of ["aviso_antes", "juntos"] as const) {
+      const b = await base("10");
+      let avisoEmCurso: Promise<unknown> = Promise.resolve();
+      const rapido: ProvedorCartao = {
+        ...cartaoCom(),
+        cobrarCartao: async (e) => {
+          const r = await cartao.cobrarCartao(e);
+          const s = (await cartao.consultarCobranca(e.referencia))!;
+          if (s.situacao !== "paga") throw new Error("o simulador devia ter aprovado");
+          // A operadora manda o aviso assinado antes (ou ao mesmo tempo) da resposta do cobrar, noutra conexão.
+          avisoEmCurso = tratarAvisoPix(outroDb, cartao, cartao.assinarAviso([s.pagamento]));
+          if (ordem === "aviso_antes") await avisoEmCurso;
+          return r;
+        },
+      };
+      const c = comCartao(b.prato, 2);
+      const r = await pagarPedidoOnline(db, c, { contaId: null }, pix, rapido);
+      await avisoEmCurso;
+      const x = await doCarrinho(c.chave);
+      expect(x.estado, ordem).toBe("pago");
+      expect(r.pedido.situacao === "pago" || r.pedido.situacao === "aguardando_pagamento", ordem).toBe(true);
+      expect(await efeitos(x.pedido), ordem).toMatchObject({ baixas: 1, tickets: 1, pagos: 1, cancelado: 0 });
+      expect(await saldos(b), ordem).toEqual({ F: 8, R: 0, L: 8 });
+      expect(await estornoDe(x.pagamento), ordem).toBeUndefined();
+    }
   });
 
   it("aviso assinado da operadora: libera uma vez; com outro segredo, recusado; na homologação, o cartão de teste pede o código", async () => {
@@ -553,5 +662,66 @@ describe("cancelar o pedido online pago (gerência; fim da H10)", () => {
         expect(await saldos(b)).toEqual({ F: 8, R: 0, L: 8 });
       }
     }
+  });
+});
+
+describe("revisão: encerrar à mão, a conferir, resposta de outra devolução", () => {
+  it("valor diferente tem saída: 'Resolvido no painel do provedor' com motivo, autor e hora, sem mexer no dinheiro; caixa e financeiro não", async () => {
+    const o = await pixADevolver(1);
+    const errado: DevolucaoDoProvedor = { chave: chaveDaDevolucao(o.e.id, 1), idPagamento: o.e.id_pagamento, idDevolucao: "OUTROVALOR2", valorCentavos: 100, situacao: "devolvida", devolvidaEm: new Date() };
+    expect((await tratarAvisoPix(db, pix, pix.assinarAviso([], undefined, [errado]))).devolucoes).toEqual(["valor_diferente"]);
+    expect((await verDevolucaoOnline(db, gerente, { id: o.e.id })).podeResolverAMao).toBe(true);
+    for (const cargo of ["caixa", "financeiro", "supervisor"])
+      expect((await erroDe(resolverDevolucaoAMao(db, await atorDoCargo(db, cargo), { id: o.e.id, motivo: "Conferido no painel" }))).codigo, cargo).toBe("sem_permissao");
+    expect((await erroDe(resolverDevolucaoAMao(db, gerente, { id: o.e.id, motivo: "x" }))).codigo).toBe("dados_invalidos");
+    const antes = await devolucoesNoProvedor(o.e.id_pagamento);
+    const d = await resolverDevolucaoAMao(db, gerente, { id: o.e.id, motivo: "Devolvido o resto pelo painel do provedor" });
+    expect(d).toMatchObject({ situacao: "resolvido_a_mao", podeTentarDeNovo: false, podeResolverAMao: false });
+    expect(d.passos.at(-1)).toMatchObject({ tipo: "resolvido_a_mao", origem: "pessoa", motivo: "Devolvido o resto pelo painel do provedor" });
+    expect(await doCarrinho(o.c.chave)).toMatchObject({ estado: "estornado" });
+    expect((await verPedidoOnline(db, o.r.acompanhar))?.situacao).toBe("devolvido");
+    // Sem mexer no dinheiro: nenhuma devolução nova no provedor; o worker não pega; o aviso repetido não muda nada.
+    expect(await devolucoesNoProvedor(o.e.id_pagamento)).toEqual(antes);
+    expect(await processarUmaDevolucao(db, o.e.id, provedores, { forcar: true })).toBe("ocupado");
+    expect((await tratarAvisoPix(db, pix, pix.assinarAviso([], undefined, [{ ...errado, valorCentavos: 2500 }]))).devolucoes).toEqual(["repetido"]);
+    expect((await erroDe(resolverDevolucaoAMao(db, gerente, { id: o.e.id, motivo: "De novo" }))).message).toMatch(/já foi encerrada/);
+    expect((await erroDe(tentarDeNovoDevolucao(db, gerente, { id: o.e.id }, provedores))).message).toMatch(/resolvida à mão/);
+    // O banco: só com o passo da pessoa gravado; depois, nada muda.
+    const p2 = await pixADevolver(1);
+    await expect(sql`UPDATE loja_estorno SET estado = 'resolvido_a_mao', estornado_em = now() WHERE id = ${p2.e.id}`.execute(db)).rejects.toThrow(/motivo e o autor/);
+    await expect(sql`UPDATE loja_estorno SET estado = 'pendente', estornado_em = NULL WHERE id = ${o.e.id}`.execute(db)).rejects.toThrow(/não muda/);
+    // Na fila (o worker pode estar com ela): não se resolve à mão.
+    expect((await erroDe(resolverDevolucaoAMao(db, gerente, { id: p2.e.id, motivo: "Tentativa" }))).message).toMatch(/com o provedor agora/);
+  });
+
+  it("'a conferir' (de antes da devolução automática): o worker não devolve sozinho; a gerência escolhe devolver pelo provedor ou 'já devolvido à mão'", async () => {
+    const a = await pixADevolver(1);
+    const b2 = await pixADevolver(1);
+    // Como a migração deixa os que já estavam a devolver antes dela.
+    await sql`UPDATE loja_estorno SET estado = 'a_conferir' WHERE id IN (${a.e.id}, ${b2.e.id})`.execute(db);
+    await processarDevolucoesOnline(db, provedores);
+    expect(await processarUmaDevolucao(db, a.e.id, provedores, { forcar: true })).toBe("ocupado");
+    expect(await devolucoesNoProvedor(a.e.id_pagamento)).toHaveLength(0);
+    const ver = await verDevolucaoOnline(db, gerente, { id: a.e.id });
+    expect(ver).toMatchObject({ situacao: "a_conferir", podeTentarDeNovo: true, podeResolverAMao: true });
+    // "Devolver pelo provedor": entra na fila e devolve uma vez.
+    expect(await tentarDeNovoDevolucao(db, gerente, { id: a.e.id }, provedores)).toMatchObject({ situacao: "estornado" });
+    expect(await devolucoesNoProvedor(a.e.id_pagamento)).toHaveLength(1);
+    // "Já devolvido à mão": encerra sem pedir nada ao provedor.
+    expect(await resolverDevolucaoAMao(db, socio, { id: b2.e.id, motivo: "Devolvido pelo banco em 08/12, antes da parte 2" })).toMatchObject({ situacao: "resolvido_a_mao" });
+    expect(await devolucoesNoProvedor(b2.e.id_pagamento)).toHaveLength(0);
+    expect(await doCarrinho(b2.c.chave)).toMatchObject({ estado: "estornado" });
+  });
+
+  it("resposta do provedor que não é desta devolução (outra chave): sem efeito, mas fica no histórico", async () => {
+    const { x, e } = await pixADevolver(1);
+    const outra = pixCom(async (d) => ({ ...d, chave: "DEV999999R1", idDevolucao: "OUTRA1", situacao: "devolvida", devolvidaEm: new Date() }));
+    // O worker rejeita a resposta que não confere com o pedido (chave diferente): conta como falha, sem marcar devolvido.
+    expect(await processarUmaDevolucao(db, e.id, outra, { forcar: true })).toBe("tentar_depois");
+    // O aviso assinado com uma chave de outra devolução, para este pagamento: sem efeito e registrado.
+    const aviso = pix.assinarAviso([], undefined, [{ chave: "DEV999999R1", idPagamento: e.id_pagamento, idDevolucao: "OUTRA2", valorCentavos: 2500, situacao: "devolvida", devolvidaEm: new Date() }]);
+    expect((await tratarAvisoPix(db, pix, aviso)).devolucoes).toEqual(["desconhecida"]);
+    expect((await passos(e.id)).map((p) => p.tipo)).toContain("desconhecida");
+    expect(await estornoDe(x.pagamento)).toMatchObject({ estado: "pendente" });
   });
 });

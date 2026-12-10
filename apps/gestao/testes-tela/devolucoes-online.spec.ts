@@ -153,6 +153,32 @@ test("devolução com falha: aparece em 'Com falha' e o gerente toca Tentar de n
   await expect(page.getByTestId("janela-devolucao").getByTestId("passos-da-devolucao")).toContainText("Tentar de novo");
   expect(consultar(`SELECT estado FROM loja_estorno WHERE id = ${estorno}`)).toBe("estornado");
   await semEstouroDeLargura(page);
+
+  // "A conferir" (como a migração deixa o que já estava a devolver antes dela): a gerência diz que já devolveu à mão.
+  await carrinhoComCartao(page, false, "Cliente Cartão Conferir");
+  await page.getByTestId("codigo-de-teste-cartao").fill(CODIGO_DO_SIMULADOR);
+  await page.getByTestId("botao-pagar").click();
+  await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Pedido confirmado");
+  const outro = consultar(`SELECT o.pedido_id FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
+    WHERE lp.forma = 'cartao' AND lp.estado = 'pago' ORDER BY o.id DESC LIMIT 1`);
+  sql(`INSERT INTO loja_pedido_cancelamento (loja_pedido_id, chave, motivo, material_serve, producao, por)
+       SELECT id, 'tela-conferir-${outro}', 'Teste a conferir', false, 'antes', ${gerente} FROM loja_pedido WHERE pedido_id = ${outro}`);
+  sql(`UPDATE loja_pagamento SET estado = 'estorno_pendente', motivo = 'cancelado_pela_equipe' WHERE loja_pedido_id = (SELECT id FROM loja_pedido WHERE pedido_id = ${outro})`);
+  sql(`UPDATE loja_estorno SET estado = 'a_conferir' WHERE loja_pagamento_id =
+       (SELECT lp.id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.pedido_id = ${outro})`);
+  const aConferir = consultar(`SELECT e.id FROM loja_estorno e JOIN loja_pagamento lp ON lp.id = e.loja_pagamento_id JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.pedido_id = ${outro}`);
+  await page.goto("/devolucoes-online");
+  await page.getByRole("tab", { name: /Com falha ou a conferir/ }).click();
+  await page.getByTestId(`devolucao-${aConferir}`).getByRole("button", { name: /Abrir a devolução/ }).click();
+  await expect(page.getByTestId("tentar-de-novo")).toHaveText("Devolver pelo provedor");
+  await page.getByTestId("resolver-a-mao").click();
+  await page.getByTestId("motivo-resolver").fill("Devolvido pelo banco antes da devolução automática");
+  await page.getByTestId("confirmar-resolver-a-mao").click();
+  await expect(page.getByTestId("aviso-devolucoes")).toContainText("encerrada à mão");
+  await expect(page.getByTestId("janela-devolucao").getByTestId("passos-da-devolucao")).toContainText("Devolvido pelo banco antes da devolução automática");
+  expect(consultar(`SELECT estado FROM loja_estorno WHERE id = ${aConferir}`)).toBe("resolvido_a_mao");
+  expect(consultar(`SELECT count(*) FROM simulador_devolucao WHERE id_pagamento = (SELECT id_pagamento FROM loja_estorno WHERE id = ${aConferir})`)).toBe("0");
+  await semEstouroDeLargura(page);
 });
 
 test("celular: a lista em cartões, sem estouro", async ({ page }) => {

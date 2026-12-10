@@ -39,7 +39,7 @@ import { sorteioDoSimulador } from "./simulador-devolucao";
 import { validar } from "./loja-online-esquemas";
 import { enviarRodadaNaTrx, inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
 import { comLimite, ESPERA_DO_PROVEDOR_MS, tratarAvisoPix, tratarPagamentoPix } from "./pix";
-import { conferirCobrancaCriada, validadeDoPixEmMinutos, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
+import { codigoDoErro, conferirCobrancaCriada, validadeDoPixEmMinutos, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
 import { ProvedorPixSimulado } from "./pix-simulador";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import type { EscolhaDoItem } from "./produtos-comum";
@@ -48,6 +48,11 @@ import type { LOGINS_TECNICOS } from "./usuarios-tecnicos";
 
 export * from "./loja-pagamento-comum";
 
+/**
+ * Cartão incerto (o provedor não confirmou nem negou a cobrança): por quanto tempo o worker continua consultando antes de
+ * desistir e avisar a gerência para conferir no painel do provedor (hipótese H10 da decisão 0058).
+ */
+export const PRAZO_DA_DUVIDA_MINUTOS = 60;
 /** Folga da reserva além da validade do Pix: o tempo para a confirmação do banco chegar (hipótese H3). */
 export const FOLGA_DA_RESERVA_MINUTOS = 5;
 /** "Gerando" há mais que isto: o servidor caiu entre a transação e o provedor (o worker encerra como "falhou"). */
@@ -121,7 +126,7 @@ type LinhaDoPagamento = {
   loja_pedido_id: number;
   pedido_id: number;
   unidade_id: number;
-  estado: "criando" | "aguardando" | "pago" | "expirado" | "falhou" | "estorno_pendente" | "estornado";
+  estado: "criando" | "aguardando" | "pago" | "expirado" | "falhou" | "incerto" | "estorno_pendente" | "estornado";
   forma: "pix" | "cartao";
   valor_centavos: number;
   provedor: string;
@@ -236,11 +241,13 @@ export async function pagarPedidoOnline(
     await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${lojaPedidoId})`.execute(trx);
     await sql`INSERT INTO loja_pedido_contato (loja_pedido_id, nome, telefone, endereco)
       VALUES (${lojaPedidoId}, ${contato.nome}, ${contato.telefone}, ${rev.endereco ? JSON.stringify(rev.endereco) : null}::jsonb)`.execute(trx);
-    // Cartão: a referência é NOSSA e fica gravada agora (a consulta acha a cobrança mesmo se a resposta se perder).
+    // Cartão: a referência e a validade são NOSSAS e ficam gravadas agora (a consulta acha a cobrança mesmo se a resposta se
+    // perder, e o aviso que chegar antes da resposta do "cobrar" já tem a validade para conferir; revisão da parte 2).
     const referencia = forma === "cartao" ? `CARTAO${sorteioDoSimulador(24)}` : null;
     const pagamentoId = (
-      await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos, txid)
-        VALUES (${lojaPedidoId}, ${forma}, ${provedor.nome}, ${rev.totalCentavos}, ${referencia}) RETURNING id`.execute(trx)
+      await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos, txid, expira_em)
+        VALUES (${lojaPedidoId}, ${forma}, ${provedor.nome}, ${rev.totalCentavos}, ${referencia},
+          ${forma === "cartao" ? sql`clock_timestamp() + make_interval(mins => ${validadeMin})` : null}) RETURNING id`.execute(trx)
     ).rows[0]!.id;
     return { pagamentoId, pedidoId, valorCentavos: rev.totalCentavos, referencia };
   });
@@ -268,9 +275,11 @@ export async function pagarPedidoOnline(
 
 /**
  * Cartão, fora da transação do "Pagar": cobra o token com a nossa referência e, logo depois, CONSULTA o provedor
- * (servidor a servidor): só a consulta (ou o aviso assinado) confirma. Recusado: nada cobrado, a reserva é solta.
- * Sem resposta ao cobrar: pergunta pela referência; o provedor não conhece: nada foi cobrado; a consulta também falhou:
- * fica "gerando" e o worker resolve (a referência acha a cobrança, e o dinheiro nunca fica sem dono).
+ * (servidor a servidor): só a consulta (ou o aviso assinado) confirma. Recusado pela operadora: nada cobrado, a reserva é
+ * solta. Sem resposta ao cobrar e o provedor não confirma nem nega (referência ainda desconhecida, consulta sem
+ * resposta): o pagamento fica INCERTO (revisão da parte 2): o pedido não é feito e o cliente lê "Não conseguimos confirmar
+ * o pagamento. Se for cobrado, o valor volta automaticamente"; o worker continua consultando e, cobrado, devolve. Nunca
+ * "nada foi cobrado" sem o provedor dizer.
  */
 async function cobrarNoCartao(
   db: Banco,
@@ -280,43 +289,39 @@ async function cobrarNoCartao(
   validadeMin: number,
   espera: number,
 ): Promise<void> {
-  let recusada = false;
-  let respondeu = true;
+  let resposta: "processando" | "recusada" | "sem_resposta";
   try {
     const c = await comLimite(
       cartao.cobrarCartao({ referencia: criado.referencia, token, valorCentavos: criado.valorCentavos, validadeSegundos: validadeMin * 60, descricao: `Pedido online ${criado.pedidoId}` }),
       espera,
     );
-    if (c.situacao === "recusada") recusada = true;
-    else if (!(c.expiraEm instanceof Date) || Number.isNaN(c.expiraEm.getTime())) respondeu = false;
-    else await sql`UPDATE loja_pagamento SET estado = 'aguardando', expira_em = ${c.expiraEm} WHERE id = ${criado.pagamentoId} AND estado = 'criando'`.execute(db);
+    resposta = c.situacao === "recusada" ? "recusada" : "processando";
   } catch (e) {
-    console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao cobrar o cartão", provedor: cartao.nome, erro: (e as Error)?.message }));
-    respondeu = false;
+    // Só o código do erro no log (nunca a mensagem crua do provedor, que poderia trazer token ou dado do cartão).
+    console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao cobrar o cartão", provedor: cartao.nome, erro: codigoDoErro(e) }));
+    resposta = "sem_resposta";
   }
-  if (recusada) {
+  if (resposta === "recusada") {
     await encerrarSemPagamento(db, criado.pagamentoId, "falhou", "cartao_recusado");
     return;
   }
-  const r = await conferirUmPagamentoOnline(db, criado.pagamentoId, cartao, espera, validadeMin);
-  if (r === "desconhecida" && !respondeu) {
-    await encerrarSemPagamento(db, criado.pagamentoId, "falhou");
+  // A operadora recebeu: espera a confirmação (o aviso pode até já ter chegado e liberado o pedido).
+  if (resposta === "processando") await sql`UPDATE loja_pagamento SET estado = 'aguardando' WHERE id = ${criado.pagamentoId} AND estado = 'criando'`.execute(db);
+  const r = await conferirUmPagamentoOnline(db, criado.pagamentoId, cartao, espera);
+  if (resposta === "sem_resposta" && r !== "paga" && r !== "recusada" && r !== "ativa") {
+    await encerrarSemPagamento(db, criado.pagamentoId, "incerto", "sem_confirmacao");
+    // A tela fica no carrinho com a frase certa (o mesmo carrinho de novo leva ao pedido "Pagamento não confirmado").
     throw new ErroDeRegra("conflito", CARTAO_NAO_CONFIRMADO);
   }
 }
 
 /**
  * Consulta UMA cobrança online no provedor dela e trata o que achou (o "Pagar" do cartão e a conferência do worker):
- * paga: o mesmo caminho do aviso (libera para a cozinha ou fica a devolver); recusada: nada cobrado, encerra.
- * "Gerando" (a resposta do cartão se perdeu) que o provedor diz pago ou em processamento passa a "aguardando" antes.
+ * paga: o mesmo caminho do aviso (libera para a cozinha, ou fica a devolver se já estava vencida ou incerta); recusada:
+ * nada cobrado (o provedor disse), encerra. "Gerando" (a resposta do cartão se perdeu) que o provedor conhece passa a
+ * "aguardando" antes (a validade é a nossa, gravada no "Pagar").
  */
-async function conferirUmPagamentoOnline(
-  db: Banco,
-  pagamentoId: number,
-  provedor: ProvedorDePagamento,
-  espera: number,
-  validadeMin = validadeDoPixEmMinutos(),
-): Promise<"paga" | "recusada" | "ativa" | "expirada" | "desconhecida" | "sem_resposta"> {
+async function conferirUmPagamentoOnline(db: Banco, pagamentoId: number, provedor: ProvedorDePagamento, espera: number): Promise<"paga" | "recusada" | "ativa" | "expirada" | "desconhecida" | "sem_resposta"> {
   const lp = (await sql<{ txid: string | null; estado: string; forma: string }>`SELECT txid, estado, forma FROM loja_pagamento WHERE id = ${pagamentoId}`.execute(db)).rows[0];
   if (!lp?.txid) return "desconhecida";
   let s;
@@ -328,17 +333,42 @@ async function conferirUmPagamentoOnline(
   await sql`UPDATE loja_pagamento SET conferida_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(db);
   if (!s) return "desconhecida";
   if (s.situacao === "recusada") {
-    await encerrarSemPagamento(db, pagamentoId, "falhou", "cartao_recusado");
+    if (lp.estado === "incerto") await encerrarIncerto(db, pagamentoId, false);
+    else await encerrarSemPagamento(db, pagamentoId, "falhou", "cartao_recusado");
     return "recusada";
   }
   if (lp.estado === "criando" && lp.forma === "cartao" && (s.situacao === "paga" || s.situacao === "ativa"))
-    await sql`UPDATE loja_pagamento SET estado = 'aguardando', expira_em = clock_timestamp() + make_interval(mins => ${validadeMin})
-      WHERE id = ${pagamentoId} AND estado = 'criando'`.execute(db);
+    await sql`UPDATE loja_pagamento SET estado = 'aguardando' WHERE id = ${pagamentoId} AND estado = 'criando'`.execute(db);
   if (s.situacao === "paga") {
     await tratarPagamentoPix(db, provedor.nome, s.pagamento, "conferencia");
     return "paga";
   }
   return s.situacao === "ativa" ? "ativa" : "expirada";
+}
+
+/**
+ * Cartão incerto encerrado: o provedor disse que não cobrou (`porPrazo` falso), ou o prazo de conferência acabou sem
+ * resposta (`porPrazo` verdadeiro: alerta para a gerência conferir no painel do provedor). Só se ainda estiver incerto.
+ */
+async function encerrarIncerto(db: Banco, pagamentoId: number, porPrazo: boolean): Promise<boolean> {
+  return db.transaction().execute(async (trx) => {
+    const lp = (
+      await sql<{ pedido_id: number; unidade_id: number; valor: number; provedor: string }>`
+        SELECT o.pedido_id, p.unidade_id, lp.valor_centavos AS valor, lp.provedor FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id
+        JOIN pedido p ON p.id = o.pedido_id WHERE lp.id = ${pagamentoId} AND lp.estado = 'incerto' FOR UPDATE OF lp`.execute(trx)
+    ).rows[0];
+    if (!lp) return false;
+    await sql`UPDATE loja_pagamento SET estado = 'falhou' WHERE id = ${pagamentoId}`.execute(trx);
+    if (porPrazo)
+      await criarAlerta(trx, {
+        unidadeId: lp.unidade_id,
+        paraCargos: PARA,
+        tipo: "loja_online.cartao_sem_confirmacao",
+        texto: `O cartão de ${reais(lp.valor)} do pedido online ${lp.pedido_id} ficou sem confirmação da operadora por ${PRAZO_DA_DUVIDA_MINUTOS} minutos. O pedido não foi feito. Confira no painel do provedor: se foi cobrado, devolva por lá.`,
+        dados: { lojaPagamentoId: pagamentoId, pedidoId: lp.pedido_id, valorCentavos: lp.valor },
+      });
+    return true;
+  });
 }
 
 /** Homologação: o cartão de teste e o "Simular pagamento" pedem o código de teste do servidor; sem código, ninguém. */
@@ -352,7 +382,12 @@ function conferirCodigoDeTeste(codigo: unknown, env: AmbienteDoSimulador = proce
  * Encerra sem pagamento (o provedor não gerou, ou venceu sem pagar): a cobrança, a reserva e o pedido, numa transação.
  * Só se ainda estiver aberta (repetir não faz nada).
  */
-export async function encerrarSemPagamento(db: Banco, pagamentoId: number, estado: "falhou" | "expirado", motivo: "falhou" | "expirado" | "cartao_recusado" = estado): Promise<boolean> {
+export async function encerrarSemPagamento(
+  db: Banco,
+  pagamentoId: number,
+  estado: "falhou" | "expirado" | "incerto",
+  motivo: "falhou" | "expirado" | "cartao_recusado" | "sem_confirmacao" = estado === "incerto" ? "sem_confirmacao" : estado,
+): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
     const lp = (
       await sql<{ pedido_id: number; unidade_id: number }>`
@@ -385,6 +420,7 @@ const SITUACAO_DO_ESTADO: Record<LinhaDoPagamento["estado"], SituacaoDoPedidoOnl
   pago: "pago",
   expirado: "expirado",
   falhou: "falhou",
+  incerto: "sem_confirmacao",
   estorno_pendente: "a_devolver",
   estornado: "devolvido",
 };
@@ -419,7 +455,8 @@ export async function verPedidoOnline(db: Banco, segredo: unknown, opcoes: { sim
       SELECT pr.nome, i.quantidade, coalesce(i.total_centavos, 0) AS total FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
       JOIN produto pr ON pr.id = i.produto_id WHERE r.pedido_id = ${o.pedido_id} AND i.removido_em IS NULL ORDER BY i.id`.execute(db)
   ).rows;
-  const situacao: SituacaoDoPedidoOnline = o.estado === "falhou" && o.motivo === "cartao_recusado" ? "recusado" : SITUACAO_DO_ESTADO[o.estado];
+  const situacao: SituacaoDoPedidoOnline =
+    o.estado === "falhou" && o.motivo === "cartao_recusado" ? "recusado" : o.estado === "falhou" && o.motivo === "sem_confirmacao" ? "sem_confirmacao" : SITUACAO_DO_ESTADO[o.estado];
   return {
     situacao,
     forma: o.forma,
@@ -470,13 +507,20 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
       WHERE lp.id = ${pagamentoId} FOR UPDATE OF lp`.execute(trx)
   ).rows[0]!;
   const ator = await atorDaLojaOnline(trx, lp.unidade_id);
+  // Cartão: o aviso (ou a consulta) chegou antes da resposta do "cobrar" (revisão da parte 2). A validade é a nossa,
+  // gravada no "Pagar": passa a "aguardando" aqui, com a cobrança travada, e confirma como sempre.
+  if (lp.estado === "criando" && lp.forma === "cartao" && lp.expira_em) {
+    await sql`UPDATE loja_pagamento SET estado = 'aguardando' WHERE id = ${lp.id} AND estado = 'criando'`.execute(trx);
+    lp.estado = "aguardando";
+  }
   let desfecho: DesfechoOnline;
   let noPrazo = false;
   if (lp.estado === "pago" || lp.estado === "estorno_pendente" || lp.estado === "estornado") desfecho = "conta_ja_paga";
   else if (lp.estado !== "aguardando" || !lp.expira_em || pg.pagoEm.getTime() > lp.expira_em.getTime()) {
     desfecho = "cobranca_expirada";
     // Pago no prazo, mas a confirmação chegou depois de o sistema encerrar por vencimento: o motivo certo no alerta.
-    if (lp.estado === "expirado" && lp.expira_em && pg.pagoEm.getTime() <= lp.expira_em.getTime()) noPrazo = true;
+    // O cartão incerto cobrado depois: o pedido já não foi feito (o cliente foi avisado); o dinheiro volta.
+    if ((lp.estado === "expirado" || lp.estado === "incerto") && lp.expira_em && pg.pagoEm.getTime() <= lp.expira_em.getTime()) noPrazo = true;
   }
   else if (pg.valorCentavos !== lp.valor_centavos) desfecho = "valor_diferente";
   else {
@@ -531,13 +575,13 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
     unidadeId: lp.unidade_id,
     paraCargos: PARA,
     tipo: "loja_online.a_devolver",
-    texto: textoDoAlerta(desfecho, lp.pedido_id, pg.valorCentavos, lp.valor_centavos, noPrazo, lp.forma),
+    texto: textoDoAlerta(desfecho, lp.pedido_id, pg.valorCentavos, lp.valor_centavos, noPrazo, lp.forma, lp.estado === "incerto"),
     dados: { resultado: desfecho, lojaPagamentoId: lp.id, pedidoId: lp.pedido_id, idPagamento: pg.idPagamento, valorCentavos: pg.valorCentavos },
   });
   return { desfecho, alertaId };
 }
 
-function textoDoAlerta(d: Exclude<DesfechoOnline, "pago">, pedidoId: number, pago: number, cobrado: number, noPrazo = false, forma: "pix" | "cartao" = "pix"): string {
+function textoDoAlerta(d: Exclude<DesfechoOnline, "pago">, pedidoId: number, pago: number, cobrado: number, noPrazo = false, forma: "pix" | "cartao" = "pix", incerto = false): string {
   const base = `${forma === "cartao" ? "Cartão" : "Pix"} de ${reais(pago)} recebido no pedido online ${pedidoId}`;
   const devolver = "O pedido não foi para a cozinha. O valor volta sozinho ao cliente pelo provedor (acompanhe em Devoluções online).";
   switch (d) {
@@ -548,6 +592,7 @@ function textoDoAlerta(d: Exclude<DesfechoOnline, "pago">, pedidoId: number, pag
     case "valor_diferente":
       return `${base}, mas a cobrança era de ${reais(cobrado)}. ${devolver}`;
     case "cobranca_expirada":
+      if (incerto) return `${base}, mas a operadora só confirmou depois que o sistema não conseguiu confirmar o pagamento (o cliente foi avisado). ${devolver}`;
       return noPrazo
         ? `${base}, pago dentro do prazo, mas a confirmação do banco chegou depois que o sistema deu a cobrança como vencida. ${devolver}`
         : `${base} depois que a cobrança venceu. ${devolver}`;
@@ -561,9 +606,12 @@ function textoDoAlerta(d: Exclude<DesfechoOnline, "pago">, pedidoId: number, pag
 // ---------------------------------------------------------------- conferência (worker)
 
 /**
- * Conferência do worker (a cada 30 s): o que está "gerando" há tempo demais vira "falhou"; o que está aguardando é
- * consultado no provedor (aviso perdido ou vencido). Pago no provedor: trata como confirmação (o mesmo caminho do aviso).
- * Vencido e não pago: encerra (a reserva é solta). Sem resposta do provedor: tenta na próxima volta.
+ * Conferência do worker (a cada 30 s): o Pix "gerando" há tempo demais vira "falhou"; o que está aguardando é consultado
+ * no provedor (aviso perdido ou vencido). Pago no provedor: trata como confirmação (o mesmo caminho do aviso). Pix vencido
+ * e não pago: encerra (a reserva é solta). Sem resposta do provedor: tenta na próxima volta.
+ * Cartão (revisão da parte 2): nunca vira falha sem o provedor dizer. Preso em "gerando", ou vencido sem a operadora dizer
+ * que pagou ou recusou: fica INCERTO (o pedido não é feito) e continua consultado até o prazo; cobrado, vai para a
+ * devolução; recusado, falha; o prazo acabou sem resposta: falha, com alerta para a gerência conferir no painel.
  */
 export async function conferirPagamentosOnline(
   db: Banco,
@@ -574,9 +622,11 @@ export async function conferirPagamentosOnline(
     gerandoNoMaximoSegundos?: number;
     /** O provedor de cartão do ambiente (E27 parte 2, decisão 0058). */
     cartao?: ProvedorCartao | null;
+    /** Por quanto tempo o cartão incerto continua consultado (padrão: PRAZO_DA_DUVIDA_MINUTOS). */
+    prazoDaDuvidaMinutos?: number;
   } = {},
-): Promise<{ pagos: number; expirados: number; falhas: number; semResposta: number }> {
-  const r = { pagos: 0, expirados: 0, falhas: 0, semResposta: 0 };
+): Promise<{ pagos: number; expirados: number; falhas: number; semResposta: number; incertos: number }> {
+  const r = { pagos: 0, expirados: 0, falhas: 0, semResposta: 0, incertos: 0 };
   const C = { ...CONFERENCIA_ONLINE, ...opcoes.conferencia };
   const espera = opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS;
   const cartao = opcoes.cartao ?? null;
@@ -585,18 +635,17 @@ export async function conferirPagamentosOnline(
       AND criado_em < now() - make_interval(secs => ${opcoes.gerandoNoMaximoSegundos ?? GERANDO_NO_MAXIMO_SEGUNDOS}) ORDER BY id LIMIT ${C.porVolta}`.execute(db)
   ).rows;
   for (const x of presos) {
-    // Cartão preso em "gerando": a cobrança pode ter passado. Pergunta pela nossa referência antes de encerrar; sem o
-    // provedor ou sem resposta, espera a próxima volta (nunca encerra um cartão que pode ter sido cobrado).
+    // Cartão preso em "gerando": a cobrança pode ter passado. Pergunta pela nossa referência; sem o provedor ligado aqui,
+    // espera a próxima volta. Sem confirmação nem recusa: incerto (o pedido não é feito; o dinheiro continua vigiado).
     if (x.forma === "cartao") {
       if (!cartao || cartao.nome !== x.provedor) {
         r.semResposta++;
         continue;
       }
       const s = await conferirUmPagamentoOnline(db, x.id, cartao, espera);
-      if (s === "sem_resposta") r.semResposta++;
-      else if (s === "paga") r.pagos++;
-      else if (s === "desconhecida" && (await encerrarSemPagamento(db, x.id, "falhou"))) r.falhas++;
+      if (s === "paga") r.pagos++;
       else if (s === "recusada") r.falhas++;
+      else if (s !== "ativa" && (await encerrarSemPagamento(db, x.id, "incerto"))) r.incertos++;
       continue;
     }
     if (await encerrarSemPagamento(db, x.id, "falhou")) r.falhas++;
@@ -604,19 +653,42 @@ export async function conferirPagamentosOnline(
   for (const prov of [pix, cartao]) {
     if (!prov) continue;
     const lista = (
-      await sql<{ id: number; vencida: boolean }>`
-        SELECT id, expira_em < now() - make_interval(secs => ${C.margemDeExpiracaoSegundos}) AS vencida FROM loja_pagamento
+      await sql<{ id: number; vencida: boolean; forma: string }>`
+        SELECT id, forma, expira_em < now() - make_interval(secs => ${C.margemDeExpiracaoSegundos}) AS vencida FROM loja_pagamento
         WHERE estado = 'aguardando' AND provedor = ${prov.nome} AND criado_em < now() - make_interval(secs => ${C.esperaInicialSegundos})
           AND (conferida_em IS NULL OR conferida_em < now() - make_interval(secs => ${C.intervaloSegundos}))
         ORDER BY coalesce(conferida_em, criado_em) LIMIT ${C.porVolta}`.execute(db)
     ).rows;
     for (const x of lista) {
       const s = await conferirUmPagamentoOnline(db, x.id, prov, espera);
-      if (s === "sem_resposta") r.semResposta++;
-      else if (s === "paga") r.pagos++;
+      if (s === "paga") r.pagos++;
       else if (s === "recusada") r.falhas++;
-      // Venceu (com a margem) e o provedor não diz que foi paga: encerra. Se o pagamento chegar depois, vira devolução.
-      else if (x.vencida && (await encerrarSemPagamento(db, x.id, "expirado"))) r.expirados++;
+      else if (!x.vencida) {
+        if (s === "sem_resposta") r.semResposta++;
+      }
+      // Venceu (com a margem) e o provedor não diz que foi paga. Pix: encerra (se o pagamento chegar depois, vira
+      // devolução). Cartão: incerto, até o provedor dizer (nunca "nada cobrado" sem ele).
+      else if (x.forma === "cartao") {
+        if (await encerrarSemPagamento(db, x.id, "incerto")) r.incertos++;
+      } else if (await encerrarSemPagamento(db, x.id, "expirado")) r.expirados++;
+    }
+  }
+  // O cartão incerto: consulta de tempos em tempos até o prazo; acabou o prazo sem resposta, falha com alerta.
+  if (cartao) {
+    const prazo = opcoes.prazoDaDuvidaMinutos ?? PRAZO_DA_DUVIDA_MINUTOS;
+    const incertos = (
+      await sql<{ id: number; acabou: boolean }>`
+        SELECT id, encerrado_em < now() - make_interval(mins => ${prazo}) AS acabou FROM loja_pagamento
+        WHERE estado = 'incerto' AND provedor = ${cartao.nome}
+          AND (conferida_em IS NULL OR conferida_em < now() - make_interval(secs => ${C.intervaloSegundos}))
+        ORDER BY coalesce(conferida_em, encerrado_em) LIMIT ${C.porVolta}`.execute(db)
+    ).rows;
+    for (const x of incertos) {
+      const s = await conferirUmPagamentoOnline(db, x.id, cartao, espera);
+      if (s === "paga") r.pagos++;
+      else if (s === "recusada") r.falhas++;
+      else if (x.acabou && (await encerrarIncerto(db, x.id, true))) r.falhas++;
+      else if (s === "sem_resposta") r.semResposta++;
     }
   }
   return r;

@@ -55,11 +55,16 @@ const ID_DA_LISTA = "lista-de-devolucoes";
 const POR_PAGINA = 50;
 const VISOES = ["a_devolver", "falhou", "devolvidas", "todas"] as const;
 type VisaoDasDevolucoes = (typeof VISOES)[number];
-const NOME_DA_VISAO: Record<VisaoDasDevolucoes, string> = { a_devolver: "Para devolver", falhou: "Com falha", devolvidas: "Devolvidas", todas: "Todas" };
+const NOME_DA_VISAO: Record<VisaoDasDevolucoes, string> = { a_devolver: "Para devolver", falhou: "Com falha ou a conferir", devolvidas: "Devolvidas", todas: "Todas" };
 const PADRAO: PreferenciasDaLista<VisaoDasDevolucoes> = { visao: "a_devolver", escondidas: [], ordem: null };
 const validar = validadorDePreferencias(VISOES, PADRAO);
 const naVisao = (d: DevolucaoOnline, v: VisaoDasDevolucoes) =>
-  v === "todas" || (v === "a_devolver" ? d.situacao === "pendente" || d.situacao === "enviado" : v === "falhou" ? d.situacao === "falhou" : d.situacao === "estornado");
+  v === "todas" ||
+  (v === "a_devolver"
+    ? d.situacao === "pendente" || d.situacao === "enviado"
+    : v === "falhou"
+      ? d.situacao === "falhou" || d.situacao === "a_conferir"
+      : d.situacao === "estornado" || d.situacao === "resolvido_a_mao");
 const PERIODOS = [
   { valor: "7", texto: "Devolvidas nos últimos 7 dias" },
   { valor: "90", texto: "Devolvidas nos últimos 90 dias" },
@@ -73,7 +78,9 @@ const Selo = ({ d }: { d: Pick<DevolucaoOnline, "situacao"> }) => (
 /** O que acontece agora com a devolução, em uma frase. */
 function quando(d: DevolucaoOnline): string {
   if (d.situacao === "estornado") return d.devolvidaEm ? `Devolvida em ${formatarDataHora(d.devolvidaEm)}` : "Devolvida";
+  if (d.situacao === "resolvido_a_mao") return d.devolvidaEm ? `Resolvida à mão em ${formatarDataHora(d.devolvidaEm)}` : "Resolvida à mão";
   if (d.situacao === "falhou") return "Parada: toque em Tentar de novo";
+  if (d.situacao === "a_conferir") return "De antes da devolução automática: confira e decida";
   if (d.situacao === "enviado") return "Esperando a confirmação do provedor";
   return d.proximaEm ? `Próxima tentativa ${formatarDataHora(d.proximaEm)}` : "Na fila";
 }
@@ -320,6 +327,8 @@ function GavetaDaDevolucao({ id, aoFechar, aoMudar }: { id: number; aoFechar: ()
   const [d, setD] = useState<DetalheDaDevolucao | null>(null);
   const [erro, setErro] = useState("");
   const [tentando, setTentando] = useState(false);
+  const [resolvendo, setResolvendo] = useState(false);
+  const [motivo, setMotivo] = useState("");
   const idTitulo = useId();
 
   const ler = useCallback(async () => {
@@ -346,11 +355,26 @@ function GavetaDaDevolucao({ id, aoFechar, aoMudar }: { id: number; aoFechar: ()
     );
   }
 
+  async function resolver(e: FormEvent) {
+    e.preventDefault();
+    if (motivo.trim().length < 3) return setErro("Escreva o motivo.");
+    setErro("");
+    setTentando(true);
+    const r = await chamar<DetalheDaDevolucao>("/api/devolucoes-online/resolver", "POST", { id, motivo: motivo.trim() });
+    setTentando(false);
+    if (!r.ok || !r.dados) return setErro(r.mensagem);
+    setD(r.dados);
+    setResolvendo(false);
+    setMotivo("");
+    aoMudar(`Devolução do pedido online ${r.dados.pedidoId} encerrada à mão. Ficou no histórico com o seu nome.`);
+  }
+
+  const aConferir = d?.situacao === "a_conferir";
   return (
     <JanelaModal
       titulo="Devolução online"
       className="lp-gaveta"
-      sujo={false}
+      sujo={resolvendo && motivo.trim().length > 0}
       aoMexer={() => undefined}
       aoFechar={aoFechar}
       data-testid="janela-devolucao"
@@ -373,9 +397,19 @@ function GavetaDaDevolucao({ id, aoFechar, aoMudar }: { id: number; aoFechar: ()
             {erro && d && <Aviso tipo="perigo">{erro}</Aviso>}
           </div>
           <Fechar />
-          {d?.podeTentarDeNovo && (
+          {d?.podeResolverAMao && !resolvendo && (
+            <Botao type="button" variante="secundario" onClick={() => setResolvendo(true)} data-testid="resolver-a-mao">
+              {aConferir ? "Já devolvido à mão" : "Resolvido no painel do provedor"}
+            </Botao>
+          )}
+          {resolvendo && (
+            <Botao type="submit" form={`${idTitulo}-resolver`} variante="perigo" disabled={tentando} data-testid="confirmar-resolver-a-mao">
+              {tentando ? "Gravando..." : "Confirmar e encerrar"}
+            </Botao>
+          )}
+          {d?.podeTentarDeNovo && !resolvendo && (
             <Botao type="button" variante="primario" disabled={tentando} onClick={() => void tentar()} data-testid="tentar-de-novo">
-              {tentando ? "Pedindo ao provedor..." : "Tentar de novo"}
+              {tentando ? "Pedindo ao provedor..." : aConferir ? "Devolver pelo provedor" : "Tentar de novo"}
             </Botao>
           )}
         </>
@@ -396,6 +430,35 @@ function GavetaDaDevolucao({ id, aoFechar, aoMudar }: { id: number; aoFechar: ()
             <Selo d={d} /> <span data-testid="agora-da-devolucao">{quando(d)}</span>
           </p>
           {d.simulacao && <Aviso tipo="atencao">Provedor de simulação: nenhum dinheiro de verdade se move.</Aviso>}
+          {aConferir && (
+            <Aviso tipo="atencao">
+              Este pagamento já estava a devolver antes da devolução automática: confira no provedor se ele já foi devolvido à mão. Se não foi, toque em Devolver
+              pelo provedor; se já foi, em Já devolvido à mão.
+            </Aviso>
+          )}
+          {resolvendo && (
+            <section className="cad-gaveta__bloco" aria-labelledby={`${idTitulo}-resolver-titulo`}>
+              <h3 id={`${idTitulo}-resolver-titulo`}>{aConferir ? "Já devolvido à mão" : "Resolvido no painel do provedor"}</h3>
+              <p className="lp-suave">O sistema não mexe no dinheiro: só encerra o caso, com o seu nome, a hora e o motivo.</p>
+              <BotaoExemplos />
+              <AjudaRecolhida>
+                <form id={`${idTitulo}-resolver`} className="hor-form" onSubmit={(e) => void resolver(e)}>
+                  <Campo
+                    rotulo="Motivo"
+                    explicacao="O que foi feito no provedor e por quê. Fica no histórico desta devolução."
+                    exemplo="Devolvido pelo painel do provedor em 09/12, comprovante na pasta do caixa."
+                    maxLength={200}
+                    value={motivo}
+                    onChange={(e) => setMotivo(e.target.value)}
+                    data-testid="motivo-resolver"
+                  />
+                </form>
+              </AjudaRecolhida>
+              <Botao type="button" variante="secundario" onClick={() => (setResolvendo(false), setMotivo(""))}>
+                Voltar
+              </Botao>
+            </section>
+          )}
           {d.situacao === "falhou" && (
             <Aviso tipo="perigo">
               {nomeDoErroDaDevolucao(d.erro) ?? "O provedor não devolveu"}. {d.podeTentarDeNovo ? "Toque em Tentar de novo ou devolva pelo provedor, à mão." : "Peça a quem pode tentar de novo."}
@@ -433,7 +496,8 @@ function GavetaDaDevolucao({ id, aoFechar, aoMudar }: { id: number; aoFechar: ()
               {d.passos.map((p, i) => (
                 <li key={i}>
                   {NOME_DO_PASSO_DA_DEVOLUCAO[p.tipo]}
-                  {p.detalhe && (p.tipo === "sem_resposta" || p.tipo === "recusado" || p.tipo === "falhou") ? ` (${nomeDoErroDaDevolucao(p.detalhe)})` : ""}{" "}
+                  {p.detalhe && (p.tipo === "sem_resposta" || p.tipo === "recusado" || p.tipo === "falhou") ? ` (${nomeDoErroDaDevolucao(p.detalhe)})` : ""}
+                  {p.motivo ? `: ${p.motivo}` : ""}{" "}
                   <small>
                     ({p.por}, {formatarDataHora(p.em)})
                   </small>

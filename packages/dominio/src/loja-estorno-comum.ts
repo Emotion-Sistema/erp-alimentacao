@@ -3,14 +3,20 @@
  * servidor. Dinheiro sempre em centavos inteiros.
  */
 
-/** pendente: na fila do worker; enviado: pedida ao provedor e ainda sem confirmação; falhou: parou depois de N falhas. */
-export type SituacaoDaDevolucao = "pendente" | "enviado" | "falhou" | "estornado";
+/**
+ * pendente: na fila do worker; enviado: pedida ao provedor e ainda sem confirmação; falhou: parou depois de N falhas (ou
+ * o provedor informou outro valor); a_conferir: veio de antes da parte 2 (pode já ter sido devolvida à mão): a gerência
+ * decide; resolvido_a_mao: a gerência encerrou à mão, com motivo (o sistema não mexeu no dinheiro).
+ */
+export type SituacaoDaDevolucao = "pendente" | "enviado" | "falhou" | "estornado" | "a_conferir" | "resolvido_a_mao";
 
 export const NOME_DA_SITUACAO_DA_DEVOLUCAO: Record<SituacaoDaDevolucao, string> = {
   pendente: "Na fila",
   enviado: "Pedida ao provedor",
   falhou: "Com falha",
   estornado: "Devolvida",
+  a_conferir: "A conferir",
+  resolvido_a_mao: "Resolvida à mão",
 };
 
 /** O selo de cada situação (sempre com a palavra). */
@@ -19,6 +25,8 @@ export const SELO_DA_SITUACAO_DA_DEVOLUCAO: Record<SituacaoDaDevolucao, "ok" | "
   enviado: "atencao",
   falhou: "urgente",
   estornado: "ok",
+  a_conferir: "atencao",
+  resolvido_a_mao: "ok",
 };
 
 /** Por que o dinheiro volta (o motivo da cobrança online que foi para a devolução). */
@@ -43,6 +51,7 @@ export const NOME_DO_ERRO_DA_DEVOLUCAO: Record<string, string> = {
   recusada: "O provedor recusou a devolução",
   sem_resposta: "O provedor não respondeu",
   tempo_esgotado: "O provedor demorou demais",
+  erro_do_provedor: "O provedor respondeu com erro",
   resposta_invalida: "O provedor respondeu errado",
   provedor_desligado: "O provedor desta forma de pagamento está desligado aqui",
   valor_diferente: "O provedor devolveu um valor diferente",
@@ -78,11 +87,24 @@ export type DevolucaoOnline = {
 };
 
 export type PassoDaDevolucao = {
-  tipo: "criado" | "em_processamento" | "devolvido" | "recusado" | "sem_resposta" | "falhou" | "tentar_de_novo" | "repetido" | "valor_diferente";
+  tipo:
+    | "criado"
+    | "em_processamento"
+    | "devolvido"
+    | "recusado"
+    | "sem_resposta"
+    | "falhou"
+    | "tentar_de_novo"
+    | "repetido"
+    | "valor_diferente"
+    | "desconhecida"
+    | "resolvido_a_mao";
   origem: "sistema" | "worker" | "aviso" | "pessoa";
   por: string;
   em: string;
   detalhe: string | null;
+  /** O motivo escrito pela pessoa (no "resolvido à mão"). */
+  motivo: string | null;
 };
 
 export const NOME_DO_PASSO_DA_DEVOLUCAO: Record<PassoDaDevolucao["tipo"], string> = {
@@ -95,14 +117,18 @@ export const NOME_DO_PASSO_DA_DEVOLUCAO: Record<PassoDaDevolucao["tipo"], string
   tentar_de_novo: "Tentar de novo",
   repetido: "Confirmação repetida (sem efeito)",
   valor_diferente: "O provedor informou outro valor: conferir",
+  desconhecida: "Resposta do provedor que não é desta devolução (sem efeito)",
+  resolvido_a_mao: "Resolvida à mão pela gerência",
 };
 
 export type DetalheDaDevolucao = DevolucaoOnline & {
   passos: PassoDaDevolucao[];
   /** O cancelamento da gerência que gerou a devolução (nulo quando veio do pagamento que não deu para fazer). */
   cancelamento: { motivo: string; por: string; em: string; materialServe: boolean; producao: "antes" | "depois" } | null;
-  /** Quem vê pode tentar de novo (`pagamento_online.devolver`) e a situação permite. */
+  /** Quem vê pode tentar de novo (ou, na "a conferir", devolver pelo provedor) e a situação permite. */
   podeTentarDeNovo: boolean;
+  /** Pode encerrar à mão ("Já devolvido à mão" ou "Resolvido no painel do provedor"): só na "a conferir" e na com falha. */
+  podeResolverAMao: boolean;
 };
 
 /** O pedido online pago, para a gerência conferir antes de cancelar. Sem dado pessoal do cliente. */

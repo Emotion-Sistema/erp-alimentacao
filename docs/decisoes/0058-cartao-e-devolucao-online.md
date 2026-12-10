@@ -26,8 +26,17 @@ Fatos:
   (`tratarPagamentoPix`, idempotente pelo identificador do pagamento): uma baixa, um ticket, o Pago sem caixa.
 - **Recusado pela operadora:** nada cobrado, a reserva é solta, o pedido é cancelado e o cliente fica no carrinho, com
   uma chave nova, para tentar outro cartão ou o Pix.
-- **Sem resposta ao cobrar:** pergunta pela referência. O provedor não conhece: nada foi cobrado. A consulta também
-  falhou: o pedido fica "gerando" e o worker resolve (nunca encerra um cartão que pode ter sido cobrado).
+- **Sem resposta ao cobrar (revisão, bloqueador 1):** pergunta pela referência. Se o provedor não confirma nem nega
+  (referência ainda desconhecida, consulta sem resposta), o pagamento fica **incerto**: o pedido não é feito (a reserva é
+  solta) e o cliente lê "Não conseguimos confirmar o pagamento. Se for cobrado, o valor volta automaticamente." Nunca
+  "nada foi cobrado" sem o provedor dizer. O worker continua consultando o incerto por **60 minutos** (H10): cobrado,
+  vai para a devolução (pago tardio); o provedor diz que recusou, vira falha; o prazo acaba sem resposta, vira falha com
+  alerta (`loja_online.cartao_sem_confirmacao`) para a gerência conferir no painel do provedor. O mesmo vale para o cartão
+  preso em "gerando" (o servidor caiu) e para o cartão vencido que a operadora não confirmou (vira incerto, não
+  "expirado").
+- **O aviso antes da resposta do "cobrar" (revisão, bloqueador 2):** a validade do cartão é nossa e fica gravada no
+  "Pagar". O aviso (ou a consulta) que chega com o pagamento ainda em "gerando" passa para "aguardando" com a cobrança
+  travada e confirma como sempre: pago, uma baixa, um ticket.
 - **O simulador** (`simulador_cartao`): o "cartão de teste" é um formulário fictício **sem campo de número**, com
   "aprovado" ou "recusado"; o navegador sorteia um token falso (`SIMTOK` + A ou R + 24 letras). Nunca em produção (a
   mesma trava do Pix: `ambientePermiteSimulador`, `ERP_AMBIENTE=producao` e `infra/conferir-sem-simulador.sh`, que agora
@@ -40,7 +49,7 @@ Fatos:
 ### 2. A devolução automática pela porta (Pix e cartão)
 - **Uma devolução por pagamento a devolver** (`loja_estorno`), criada pelo banco na mesma transação em que o pagamento vai
   para "a devolver". O valor é sempre o **valor pago** (o banco confere na criação e nunca deixa mudar). Os pagamentos que
-  já estavam "a devolver" antes da migração entram na fila.
+  já estavam "a devolver" antes da migração ficam "a conferir" (abaixo), sem entrar sozinhos na fila.
 - **O worker devolve** a cada 30 s (no máximo 20 por volta, uma de cada vez):
   - pega a devolução (`ocupado_ate`): dois workers e o botão ao mesmo tempo nunca falam com o provedor sobre a mesma
     devolução;
@@ -50,6 +59,15 @@ Fatos:
   - "em processamento": consulta a cada 60 s até a confirmação.
 - **Falha e nova tentativa** com espera crescente (1, 2, 4, 8 minutos). Na 5ª falha seguida, a devolução **para** e um
   alerta vai para a gerência ("Tentar de novo" na tela, ou devolver pelo provedor à mão).
+- **Encerrar à mão (revisão, ajuste 6):** a devolução parada (falha ou valor diferente) tem a saída "Resolvido no painel
+  do provedor", com motivo, autor e hora; o sistema não mexe no dinheiro, só encerra o caso (`resolvido_a_mao`) e o
+  pagamento fica devolvido. O banco só aceita com o passo da pessoa gravado antes.
+- **O que já estava "a devolver" antes da migração (revisão, ajuste 4):** NÃO entra sozinho na fila (pode já ter sido
+  devolvido à mão pelo banco, como a parte 1 mandava). Fica **"a conferir"**: a gerência escolhe "Devolver pelo provedor"
+  (entra na fila) ou "Já devolvido à mão" (com motivo). Ninguém recebe duas vezes.
+- **Log sem a mensagem do provedor (revisão, ajuste 7):** o log grava só o código do erro (`tempo_esgotado` ou
+  `erro_do_provedor`), nunca a mensagem crua, que poderia trazer token ou dado do cartão.
+- **Resposta que não é desta devolução (revisão, ajuste 8):** sem efeito, mas fica no histórico (`desconhecida`).
 - **"Estornado" só com a confirmação do provedor:** a resposta dele ao pedido ou à consulta, ou o aviso assinado. O banco
   recusa marcar o pagamento como devolvido sem a devolução confirmada. Valor confirmado diferente do pago: não marca,
   para e alerta.
@@ -87,15 +105,19 @@ Fatos:
   `loja_online.devolucao_falhou` levam à tela.
 
 ### O banco (migração 0076)
-- `loja_pagamento`: forma `cartao`; estado `estornado`; motivos `cartao_recusado` e `cancelado_pela_equipe`; o estado anda
-  de `criando` para "a devolver" (cartão cobrado com a resposta perdida), de `pago` para "a devolver" (só com o
-  cancelamento) e de "a devolver" para `estornado` (só com a devolução confirmada).
+- `loja_pagamento`: forma `cartao`; estados `incerto` (só cartão) e `estornado`; motivos `cartao_recusado`,
+  `cancelado_pela_equipe` e `sem_confirmacao`; o estado anda de `criando` ou `aguardando` para `incerto`, de `incerto`
+  para "a devolver" ou `falhou`, de `pago` para "a devolver" (só com o cancelamento) e de "a devolver" para `estornado`
+  (só com a devolução confirmada ou resolvida à mão). A passagem direta de `criando` para "a devolver" saiu na revisão
+  (o aviso adiantado agora confirma normalmente).
+- `loja_estorno`: estados `pendente`, `enviado`, `falhou`, `estornado`, `a_conferir` e `resolvido_a_mao`.
 - `loja_estorno`, `loja_estorno_evento` e `loja_pedido_cancelamento` (só inserção, salvo o estado da devolução, que só
   anda com as regras do gatilho).
 - `pedido_pagamento`: o cartão online entra como `credito`, sem bandeira nem comprovante. `pedido_pagamento_estorno` aceita
   o estorno sem caixa só do pagamento online cancelado pela gerência, por quem cancelou.
 - Simulador: `cartao_simulador_cobranca` e `simulador_devolucao` (Pix e cartão).
-- A reversão falha de propósito se houver cartão, devolução confirmada ou estorno sem caixa gravados.
+- A reversão é **recusada** se houver qualquer devolução, passo de devolução, cancelamento da gerência, pagamento de
+  cartão ou estorno sem caixa gravados (revisão, ajuste 3: o histórico do dinheiro não se apaga).
 
 ## Hipóteses para o "ok" do responsável
 - **H1.** Na homologação o cartão de teste pede o mesmo código de teste do "Simular pagamento" do Pix; no treino, não.
@@ -111,6 +133,9 @@ Fatos:
 - **H8.** Antes de a cozinha começar, o material vem marcado como "serve"; depois, quem cancela escolhe.
 - **H9.** O aviso do provedor de cartão chega pelo mesmo endereço do aviso do Pix, com o nome do provedor
   (`/api/pix/aviso/<provedor>`).
+- **H10.** O cartão incerto é consultado por 60 minutos; depois, falha com alerta para conferir no painel do provedor.
+  Cobrado depois de incerto, o dinheiro volta (o pedido não é feito: o cliente já foi avisado).
+- **H11.** O que já estava "a devolver" antes da parte 2 fica "a conferir" (não entra sozinho na fila).
 
 ## Alternativas descartadas
 - **Formulário de cartão de mentira com número digitado:** o número passaria pelo nosso servidor (mesmo de mentira) e
@@ -128,6 +153,21 @@ Fatos:
   tenta pela porta; o provedor recusa (nada a devolver) e a devolução para com alerta para a gerência conferir.
 - Pendências: o adaptador real do cartão (com a tela do provedor para tokenizar); a devolução parcial; o recebido e o
   devolvido online no financeiro (conciliação com o extrato do provedor); a parte 3 (convênio e papel restrito do banco).
+- **Pendência da parte 3 (revisão, ajuste 5):** hoje um UPDATE direto no banco consegue marcar uma devolução como
+  confirmada (`estornado`) com qualquer identificador de devolução. O papel do aplicativo pode mexer na tabela; a garantia
+  de "só com a confirmação do provedor" está no código. Fecha na parte 3, com o papel restrito do banco e um gatilho que
+  só aceite a confirmação pela função do sistema.
+
+## Revisão (10/12/2026)
+O revisor bloqueou a primeira versão (dois bloqueadores e seis ajustes). Corrigido no mesmo branch:
+- **B1.** Cartão sem confirmação nem recusa: `incerto`, vigiado pelo worker até o prazo; nunca "nada foi cobrado" sem o
+  provedor; cobrado depois, devolve; prazo acabado, alerta para conferir no painel. Também o "gerando" preso e o vencido.
+- **B2.** Aviso antes da resposta do "cobrar": confirma normalmente (validade gravada no "Pagar"; passagem para
+  "aguardando" sob a trava). Teste com duas conexões, nas duas ordens.
+- **Ajustes:** a volta da 0076 recusa com histórico; os antigos "a devolver" ficam "a conferir"; a pendência do UPDATE
+  direto registrada para a parte 3; "Resolvido no painel do provedor" para a valor diferente e a falha; log só com o
+  código do erro; a resposta "desconhecida" fica no histórico.
+- Os ataques do revisor (A1 a A8) passam; o A4 e o A8 viraram testes do projeto (`loja-estorno.teste.ts`).
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/loja-estorno.teste.ts` (PostgreSQL real, duas conexões):

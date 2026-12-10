@@ -38,7 +38,7 @@ import { contaQuitada } from "./pedidos";
 import { cancelarItemNaTrx } from "./pedidos-cancelar";
 import { pode } from "./permissoes";
 import { comLimite, ESPERA_DO_PROVEDOR_MS } from "./pix";
-import { devolucaoValida, type DevolucaoDoProvedor, type ProvedorDePagamento } from "./pix-provedor";
+import { codigoDoErro, devolucaoValida, type DevolucaoDoProvedor, type ProvedorDePagamento } from "./pix-provedor";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./loja-estorno-comum";
@@ -132,10 +132,10 @@ export async function processarUmaDevolucao(
       if (!d) d = await comLimite(prov.devolver({ idPagamento: pego.id_pagamento, valorCentavos: pego.valor_centavos, chave }), espera);
       resposta = devolucaoValida(d) && d.chave === chave && d.idPagamento === pego.id_pagamento ? { tipo: "devolucao", d } : { tipo: "sem_resposta", detalhe: "resposta_invalida" };
     } catch (e) {
-      const tempo = (e as Error)?.message === "o provedor Pix não respondeu a tempo";
-      // Sem dado pessoal nem segredo no log: só a devolução, o provedor e a mensagem do erro.
-      console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao devolver pelo provedor", estornoId: pego.id, provedor: pego.provedor, erro: (e as Error)?.message }));
-      resposta = { tipo: "sem_resposta", detalhe: tempo ? "tempo_esgotado" : "sem_resposta" };
+      // Sem dado pessoal nem segredo no log: só a devolução, o provedor e o CÓDIGO do erro (nunca a mensagem crua).
+      const codigo = codigoDoErro(e);
+      console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao devolver pelo provedor", estornoId: pego.id, provedor: pego.provedor, erro: codigo }));
+      resposta = { tipo: "sem_resposta", detalhe: codigo === "tempo_esgotado" ? "tempo_esgotado" : "sem_resposta" };
     }
   }
   return aplicarResposta(db, pego.id, resposta, opcoes.origem ?? "worker", opcoes.por ?? null, true);
@@ -152,13 +152,15 @@ async function aplicarResposta(db: Banco, estornoId: number, r: Resposta, origem
     const passo = (tipo: PassoDaDevolucao["tipo"], extra: { rodada?: number; idDevolucao?: string | null; valor?: number | null; detalhe?: string | null } = {}) =>
       sql`INSERT INTO loja_estorno_evento (estorno_id, tipo, origem, rodada, id_devolucao, valor_centavos, detalhe, por)
         VALUES (${e.id}, ${tipo}, ${origem}, ${extra.rodada ?? e.rodada}, ${extra.idDevolucao ?? null}, ${extra.valor ?? null}, ${extra.detalhe ?? null}, ${por})`.execute(trx);
-    if (e.estado === "estornado") {
+    if (e.estado === "estornado" || e.estado === "resolvido_a_mao") {
       if (r.tipo === "devolucao" && r.d.situacao === "devolvida") await passo("repetido", { idDevolucao: r.d.idDevolucao, valor: r.d.valorCentavos });
       return "repetido";
     }
     if (r.tipo === "devolucao") {
       const rodada = rodadaDaChave(r.d.chave, e.id);
       if (rodada === null || r.d.idPagamento !== e.id_pagamento) {
+        // Resposta que não é desta devolução (outra chave ou outro pagamento): sem efeito, mas fica no histórico.
+        await passo("desconhecida", { idDevolucao: r.d.idDevolucao, valor: r.d.valorCentavos, detalhe: rodada === null ? "chave_de_outra_devolucao" : "outro_pagamento" });
         if (soltar) await sql`UPDATE loja_estorno SET ocupado_ate = NULL WHERE id = ${e.id}`.execute(trx);
         return "desconhecida";
       }
@@ -259,7 +261,7 @@ export async function processarDevolucoesOnline(
     try {
       res = await processarUmaDevolucao(db, x.id, provedores, { esperaDoProvedorMs: opcoes.esperaDoProvedorMs });
     } catch (e) {
-      console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao gravar a devolução online", estornoId: x.id, erro: (e as Error)?.message }));
+      console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao gravar a devolução online", estornoId: x.id, erro: codigoDoErro(e) }));
       r.falhas++;
       continue;
     }
@@ -353,8 +355,8 @@ async function detalhe(db: Banco, quem: Ator & { unidadeId: number }, estornoId:
   const e = await lerEstorno(db, estornoId);
   if (!e || e.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Devolução não encontrada.");
   const passos = (
-    await sql<{ tipo: PassoDaDevolucao["tipo"]; origem: PassoDaDevolucao["origem"]; por: string; em: Date; detalhe: string | null }>`
-      SELECT v.tipo, v.origem, u.nome AS por, v.em, v.detalhe FROM loja_estorno_evento v JOIN usuario u ON u.id = v.por WHERE v.estorno_id = ${e.id} ORDER BY v.id`.execute(db)
+    await sql<{ tipo: PassoDaDevolucao["tipo"]; origem: PassoDaDevolucao["origem"]; por: string; em: Date; detalhe: string | null; motivo: string | null }>`
+      SELECT v.tipo, v.origem, u.nome AS por, v.em, v.detalhe, v.motivo FROM loja_estorno_evento v JOIN usuario u ON u.id = v.por WHERE v.estorno_id = ${e.id} ORDER BY v.id`.execute(db)
   ).rows;
   const c = (
     await sql<{ motivo: string; por: string; em: Date; material_serve: boolean; producao: "antes" | "depois" }>`
@@ -363,9 +365,12 @@ async function detalhe(db: Banco, quem: Ator & { unidadeId: number }, estornoId:
   ).rows[0];
   return {
     ...paraLista(e),
-    passos: passos.map((p) => ({ tipo: p.tipo, origem: p.origem, por: p.por, em: new Date(p.em).toISOString(), detalhe: p.detalhe })),
+    passos: passos.map((p) => ({ tipo: p.tipo, origem: p.origem, por: p.por, em: new Date(p.em).toISOString(), detalhe: p.detalhe, motivo: p.motivo })),
     cancelamento: c ? { motivo: c.motivo, por: c.por, em: new Date(c.em).toISOString(), materialServe: c.material_serve, producao: c.producao } : null,
-    podeTentarDeNovo: pode(quem.cargoAtivo, "pagamento_online.devolver") && (e.estado === "falhou" || (e.estado !== "estornado" && e.tentativas > 0)),
+    podeTentarDeNovo:
+      pode(quem.cargoAtivo, "pagamento_online.devolver") &&
+      (e.estado === "falhou" || e.estado === "a_conferir" || ((e.estado === "pendente" || e.estado === "enviado") && e.tentativas > 0)),
+    podeResolverAMao: pode(quem.cargoAtivo, "pagamento_online.devolver") && (e.estado === "falhou" || e.estado === "a_conferir"),
   };
 }
 
@@ -381,7 +386,9 @@ export async function tentarDeNovoDevolucao(db: Banco, ator: Ator | null, dados:
     const e = await lerEstorno(trx, d.id, true);
     if (!e || e.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Devolução não encontrada.");
     if (e.estado === "estornado") throw new ErroDeRegra("conflito", "Esta devolução já foi confirmada pelo provedor.");
-    await sql`UPDATE loja_estorno SET estado = CASE WHEN estado = 'falhou' THEN 'pendente' ELSE estado END, tentativas = 0, erro = NULL,
+    if (e.estado === "resolvido_a_mao") throw new ErroDeRegra("conflito", "Esta devolução já foi resolvida à mão.");
+    // "A conferir" (de antes da parte 2): "Devolver pelo provedor" põe na fila pela primeira vez.
+    await sql`UPDATE loja_estorno SET estado = CASE WHEN estado IN ('falhou', 'a_conferir') THEN 'pendente' ELSE estado END, tentativas = 0, erro = NULL,
       proxima_em = clock_timestamp() WHERE id = ${e.id}`.execute(trx);
     await sql`INSERT INTO loja_estorno_evento (estorno_id, tipo, origem, rodada, por) VALUES (${e.id}, 'tentar_de_novo', 'pessoa', ${e.rodada}, ${quem.usuarioId})`.execute(trx);
     await auditar(trx, {
@@ -395,6 +402,46 @@ export async function tentarDeNovoDevolucao(db: Banco, ator: Ator | null, dados:
     });
   });
   if (provedores) await processarUmaDevolucao(db, d.id, provedores, { forcar: true, origem: "pessoa", por: quem.usuarioId, esperaDoProvedorMs: opcoes.esperaDoProvedorMs });
+  return detalhe(db, quem, d.id);
+}
+
+/**
+ * Encerrar à mão (gerência), sem o sistema mexer no dinheiro: "Já devolvido à mão" (a devolução "a conferir" de antes da
+ * parte 2) ou "Resolvido no painel do provedor" (a que parou com falha ou com valor diferente). Só nessas duas situações
+ * (o worker não está com elas). Motivo, autor e hora no histórico; o pagamento fica devolvido.
+ */
+export async function resolverDevolucaoAMao(db: Banco, ator: Ator | null, dados: unknown): Promise<DetalheDaDevolucao> {
+  const quem = await daUnidade(db, ator, "pagamento_online.devolver", "loja_estorno");
+  const d = validar(
+    z
+      .object({
+        id: id("Devolução"),
+        motivo: z.string({ error: "Escreva o motivo." }).trim().min(3, "Escreva o motivo.").max(200, "Motivo com no máximo 200 letras.").refine((v) => !/\p{Cc}/u.test(v), "Motivo com caractere inválido."),
+      })
+      .strict(),
+    dados,
+  );
+  await db.transaction().execute(async (trx) => {
+    const e = await lerEstorno(trx, d.id, true);
+    if (!e || e.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Devolução não encontrada.");
+    if (e.estado !== "falhou" && e.estado !== "a_conferir")
+      throw new ErroDeRegra("conflito", e.estado === "estornado" || e.estado === "resolvido_a_mao" ? "Esta devolução já foi encerrada." : "Esta devolução está com o provedor agora: espere ela parar ou ser confirmada.");
+    await sql`INSERT INTO loja_estorno_evento (estorno_id, tipo, origem, rodada, valor_centavos, detalhe, motivo, por)
+      VALUES (${e.id}, 'resolvido_a_mao', 'pessoa', ${e.rodada}, ${e.valor_centavos}, ${e.estado === "a_conferir" ? "ja_devolvido_a_mao" : "resolvido_no_painel"}, ${d.motivo}, ${quem.usuarioId})`.execute(trx);
+    await sql`UPDATE loja_estorno SET estado = 'resolvido_a_mao', estornado_em = clock_timestamp(), ocupado_ate = NULL WHERE id = ${e.id}`.execute(trx);
+    await sql`UPDATE loja_pagamento SET estado = 'estornado' WHERE id = ${e.loja_pagamento_id} AND estado = 'estorno_pendente'`.execute(trx);
+    await sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados) VALUES ('loja_online.resolvido_a_mao', 'loja_estorno', ${String(e.id)},
+      ${JSON.stringify({ pedidoId: e.pedido_id, valorCentavos: e.valor_centavos, forma: e.forma })}::jsonb)`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "pagamento_online.devolver",
+      resultado: "permitido",
+      alvoTipo: "loja_estorno",
+      alvoId: e.id,
+      detalhes: { operacao: "resolver_a_mao", pedidoId: e.pedido_id, estadoAntes: e.estado, erro: e.erro, motivo: d.motivo },
+      ip: quem.ip,
+    });
+  });
   return detalhe(db, quem, d.id);
 }
 
@@ -579,7 +626,7 @@ export async function cancelarPedidoOnlinePago(
   // Fora da transação: pede a devolução ao provedor agora (falhou: o worker tenta de novo, com espera crescente).
   if (provedores && !feito.repetido)
     await processarUmaDevolucao(db, feito.estornoId, provedores, { forcar: true, origem: "pessoa", por: quem.usuarioId, esperaDoProvedorMs: opcoes.esperaDoProvedorMs }).catch((e: unknown) =>
-      console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao pedir a devolução logo depois do cancelamento", estornoId: feito.estornoId, erro: (e as Error)?.message })),
+      console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao pedir a devolução logo depois do cancelamento", estornoId: feito.estornoId, erro: codigoDoErro(e) })),
     );
   return { pedidoId: d.pedidoId, estornoId: feito.estornoId, repetido: feito.repetido, devolucao: await detalhe(db, quem, feito.estornoId) };
 }

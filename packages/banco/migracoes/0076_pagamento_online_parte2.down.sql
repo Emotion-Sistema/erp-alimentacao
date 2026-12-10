@@ -1,5 +1,12 @@
--- Reverte a 0076 (só em desenvolvimento). Com pagamento de cartão, devolução, cancelamento da gerência ou estorno sem
--- caixa gravados, a reversão falha de propósito nas restrições antigas (perderia dinheiro recebido ou devolvido).
+-- Reverte a 0076 (só em desenvolvimento). Com qualquer devolução, passo de devolução, cancelamento da gerência, pagamento
+-- de cartão ou estorno sem caixa gravados, a reversão é RECUSADA (apagaria histórico de dinheiro; RC-17).
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM loja_estorno) OR EXISTS (SELECT 1 FROM loja_estorno_evento) OR EXISTS (SELECT 1 FROM loja_pedido_cancelamento)
+     OR EXISTS (SELECT 1 FROM loja_pagamento WHERE forma = 'cartao') OR EXISTS (SELECT 1 FROM pedido_pagamento_estorno WHERE sessao_id IS NULL) THEN
+    RAISE EXCEPTION 'A 0076 não volta: há devolução, cancelamento ou pagamento de cartão gravado (o histórico do dinheiro não se apaga).';
+  END IF;
+END $$;
 DROP TABLE simulador_devolucao;
 DROP TABLE cartao_simulador_cobranca;
 
@@ -81,6 +88,7 @@ ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_cobranca CHECK (estado 
 ALTER TABLE loja_pagamento DROP CONSTRAINT loja_pagamento_motivo_check;
 ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_motivo_check CHECK (motivo IN ('pago', 'expirado', 'falhou', 'sem_estoque', 'loja_fechada',
   'valor_diferente', 'pago_depois_de_vencer', 'confirmado_apos_encerrar', 'conta_mudou', 'cobranca_ja_paga', 'cobranca_encerrada'));
+ALTER TABLE loja_pagamento DROP CONSTRAINT loja_pagamento_incerto;
 ALTER TABLE loja_pagamento DROP CONSTRAINT loja_pagamento_estado_check;
 ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_estado_check CHECK (estado IN ('criando', 'aguardando', 'pago', 'expirado', 'falhou', 'estorno_pendente'));
 ALTER TABLE loja_pagamento DROP CONSTRAINT loja_pagamento_forma_check;

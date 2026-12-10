@@ -276,8 +276,9 @@ export function Loja() {
       return;
     }
     mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
-    // Cartão recusado (nada cobrado): fica no carrinho, já com uma chave nova, para tentar outro cartão ou o Pix.
-    if (r.dados.pedido.situacao === "recusado") {
+    // Cartão recusado (nada cobrado) ou sem confirmação da operadora (se cobrado, volta sozinho): fica no carrinho, já com
+    // uma chave nova, para tentar outro cartão ou o Pix.
+    if (r.dados.pedido.situacao === "recusado" || r.dados.pedido.situacao === "sem_confirmacao") {
       setPagando(false);
       setErroPagar(r.dados.pedido.texto);
       return;

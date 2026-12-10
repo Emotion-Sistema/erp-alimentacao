@@ -120,7 +120,7 @@ export function Acompanhar({ segredo }: { segredo: string }) {
             )}
           </div>
         )}
-        {(pedido.situacao === "expirado" || pedido.situacao === "falhou" || pedido.situacao === "recusado") && (
+        {(pedido.situacao === "expirado" || pedido.situacao === "falhou" || pedido.situacao === "recusado" || pedido.situacao === "sem_confirmacao") && (
           <a className="lo-botao" href="/cardapio">
             Voltar ao carrinho
           </a>
@@ -176,6 +176,7 @@ const TITULO: Record<PedidoOnlinePublico["situacao"], string> = {
   expirado: "O tempo para pagar acabou",
   falhou: "Não deu para gerar o pagamento",
   recusado: "Cartão recusado",
+  sem_confirmacao: "Pagamento não confirmado",
   a_devolver: "Pagamento a devolver",
   devolvido: "Pagamento devolvido",
 };

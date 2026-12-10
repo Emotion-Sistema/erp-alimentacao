@@ -206,6 +206,7 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/devolucoes-online", acao: "pagamento_online.ver_devolucoes", chamar: (c) => r.verDevolucoesOnline(req("/api/devolucoes-online", "GET", c)) },
   { metodo: "GET", caminho: "/api/devolucoes-online/item", acao: "pagamento_online.ver_devolucoes", chamar: (c) => r.verUmaDevolucaoOnline(req(`/api/devolucoes-online/item?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "POST", caminho: "/api/devolucoes-online/tentar", acao: "pagamento_online.devolver", chamar: (c) => r.tentarDeNovoDevolucaoOnline(req("/api/devolucoes-online/tentar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/devolucoes-online/resolver", acao: "pagamento_online.devolver", chamar: (c) => r.resolverDevolucaoOnlineAMao(req("/api/devolucoes-online/resolver", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/devolucoes-online/pedido", acao: "pagamento_online.devolver", chamar: (c) => r.verPedidoOnlineDaDevolucao(req(`/api/devolucoes-online/pedido?pedido=${INEXISTENTE}`, "GET", c)) },
   { metodo: "POST", caminho: "/api/devolucoes-online/cancelar", acao: "pagamento_online.devolver", chamar: (c) => r.cancelarPedidoOnline(req("/api/devolucoes-online/cancelar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/quitar", acao: "pagamento.marcar_pago", chamar: (c) => r.quitarContaZerada(req("/api/caixa/quitar", "POST", c, {})) },

@@ -116,6 +116,14 @@ export function conferirCobrancaCriada(c: { txid: string; copiaECola: string; ex
   if (!(c.expiraEm instanceof Date) || Number.isNaN(c.expiraEm.getTime())) throw new Error("Provedor Pix devolveu uma validade inválida.");
 }
 
+/**
+ * O código do erro de uma chamada ao provedor, para o log (revisão da parte 2): nunca a mensagem crua, que poderia trazer
+ * token, dado do cartão ou do pagador. "tempo_esgotado": o provedor não respondeu a tempo; "erro_do_provedor": o resto.
+ */
+export function codigoDoErro(e: unknown): "tempo_esgotado" | "erro_do_provedor" {
+  return (e as Error)?.message === "o provedor Pix não respondeu a tempo" ? "tempo_esgotado" : "erro_do_provedor";
+}
+
 const ID_DEVOLUCAO = /^[A-Za-z0-9]{1,64}$/;
 /** Confere a devolução que o adaptador devolveu (defesa: um adaptador com defeito não grava lixo). */
 export function devolucaoValida(d: DevolucaoDoProvedor): boolean {
