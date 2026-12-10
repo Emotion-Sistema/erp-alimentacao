@@ -77,7 +77,15 @@ export default defineConfig({
       // Comanda pela mesa (RC-20): a loja usa o mesmo banco dos testes. Loja online (E26): o cardápio sem memória no
       // servidor (os testes pausam e mudam regras e conferem na hora).
       // Conta do cliente (E26 parte 2): o código de entrada pelo simulador, como na homologação.
-      env: { DATABASE_URL: BANCO, LOJA_CACHE_SEGUNDOS: "0", ERP_AMBIENTE: "homologacao", ERP_CODIGO_ENVIO: "simulador" },
+      env: {
+        DATABASE_URL: BANCO,
+        LOJA_CACHE_SEGUNDOS: "0",
+        ERP_AMBIENTE: "homologacao",
+        ERP_CODIGO_ENVIO: "simulador",
+        // Pagamento online (E27): o Pix de simulação, com a mesma chave de mentira da gestão.
+        ERP_PIX_PROVEDOR: "simulador",
+        ERP_CHAVE_SEGREDOS: Buffer.alloc(32, 7).toString("base64") /* chave de mentira, só para teste */,
+      },
       url: `http://localhost:${PORTA_LOJA}/`,
       timeout: 300_000,
       reuseExistingServer: !!process.env.REUSAR_SERVIDOR,
