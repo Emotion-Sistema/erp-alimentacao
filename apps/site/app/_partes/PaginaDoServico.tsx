@@ -1,43 +1,52 @@
-import { Casca } from "../casca";
-import { ENDERECO, NOME, NOTA_DOS_PACOTES, PACOTES, PAGINAS_DE_SERVICO, type PaginaDeServico } from "../conteudo";
+import { connection } from "next/server";
+import type { ConteudoDe } from "@erp/dominio/site-cms";
+import { Casca, ForaDoAr } from "../casca";
+import { PAGINAS_DE_SERVICO, type PaginaDeServico } from "../conteudo";
+import { JsonLd } from "./DadosEstruturados";
 import { ENDERECO_DO_SITE } from "./endereco-do-site";
-import { Foto } from "./Foto";
+import { FotoDoPainel } from "./Foto";
 import { metadados } from "./metadados";
-import { PainelDePacotes, linkDoOrcamento } from "./Pacotes";
+import { PainelDePacotes, abaDoPainel, linkDoOrcamento } from "./Pacotes";
+import { Paragrafos } from "./paginas/Perguntas";
+import { siteDaVisita, type Site } from "./site";
 
-/** A página de serviço pelo caminho (as três ficam em conteudo.ts, PAGINAS_DE_SERVICO). */
+/** A página de serviço pelo caminho (a lista fica em conteudo.ts; os textos, no painel). */
 export function paginaDeServico(caminho: string): PaginaDeServico {
   const p = PAGINAS_DE_SERVICO.find((x) => x.caminho === caminho);
-  if (!p) throw new Error(`página de serviço sem conteúdo: ${caminho}`);
+  if (!p) throw new Error(`página de serviço desconhecida: ${caminho}`);
   return p;
 }
 
-/** Título e descrição pensados para a busca (P9). */
-export function metadadosDoServico(caminho: string) {
+/** Título e descrição pensados para a busca (P9), do painel. */
+export async function metadadosDoServico(caminho: string) {
+  await connection();
+  const site = await siteDaVisita();
   const p = paginaDeServico(caminho);
-  return metadados({ titulo: p.tituloDaBusca, descricao: p.descricao, caminho: p.caminho, imagem: p.imagem });
+  const c = site.pagina(p.chave, "servico");
+  return metadados({ site, titulo: c?.google.titulo ?? "Para empresas", descricao: c?.google.descricao ?? site.geral.google.descricao, caminho: p.caminho, imagem: p.imagem });
 }
 
 /**
  * Dados para o Google (schema.org Service): o serviço, quem presta, onde, e a ação que leva ao formulário
  * de orçamento. Sem preço (Para empresas nunca mostra valor, decisão 0040) e sem nota ou avaliação.
  */
-export function dadosDoServico(p: PaginaDeServico) {
+export function dadosDoServico(site: Site, p: PaginaDeServico, c: ConteudoDe<"servico">) {
+  const g = site.geral;
   return {
     "@context": "https://schema.org",
     "@type": "Service",
-    name: p.titulo,
-    serviceType: p.titulo,
-    description: p.descricao,
+    name: c.titulo,
+    serviceType: c.titulo,
+    description: c.google.descricao,
     url: `${ENDERECO_DO_SITE}${p.caminho}`,
     image: `${ENDERECO_DO_SITE}/compartilhar/${p.imagem}.jpg`,
     provider: {
       "@type": ["Restaurant", "CafeOrCoffeeShop"],
-      name: NOME,
+      name: g.nome,
       url: ENDERECO_DO_SITE,
-      address: { "@type": "PostalAddress", addressLocality: ENDERECO.cidade, addressRegion: ENDERECO.estado, addressCountry: ENDERECO.pais },
+      address: { "@type": "PostalAddress", addressLocality: g.endereco.cidade, addressRegion: g.endereco.estado, addressCountry: "BR" },
     },
-    areaServed: { "@type": "City", name: ENDERECO.cidade },
+    areaServed: { "@type": "City", name: g.endereco.cidade },
     audience: { "@type": "BusinessAudience", name: "Empresas" },
     potentialAction: {
       "@type": "ReserveAction",
@@ -48,16 +57,11 @@ export function dadosDoServico(p: PaginaDeServico) {
 }
 
 /** Página de um serviço para empresas (P9): texto para a busca, pacotes, perguntas e o caminho do orçamento. */
-export function PaginaDoServico({ caminho }: { caminho: string }) {
-  const p = paginaDeServico(caminho);
-  const aba = PACOTES.find((a) => a.codigo === p.pacotes)!;
+export function PaginaDoServicoComConteudo({ site, p, c, empresas }: { site: Site; p: PaginaDeServico; c: ConteudoDe<"servico">; empresas: ConteudoDe<"para-empresas"> }) {
+  const aba = abaDoPainel(empresas, p.pacotes);
   return (
-    <Casca atual="/para-empresas">
-      <script
-        type="application/ld+json"
-        // Troca "<" para o texto nunca fechar a tag script (guia do Next sobre JSON-LD).
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(dadosDoServico(p)).replace(/</g, "\\u003c") }}
-      />
+    <Casca site={site} atual="/para-empresas">
+      <JsonLd dados={dadosDoServico(site, p, c)} />
       <section className="site-g" aria-labelledby="servico-titulo">
         <div className="site-in site-hero">
           <div>
@@ -65,9 +69,9 @@ export function PaginaDoServico({ caminho }: { caminho: string }) {
               <a href="/para-empresas">Para empresas</a>
             </p>
             <h1 id="servico-titulo" className="site-titulo-pagina">
-              {p.titulo}
+              {c.titulo}
             </h1>
-            <p className="site-hero__texto">{p.abertura}</p>
+            <Paragrafos texto={c.abertura} className="site-hero__texto" />
             <div className="site-acoes">
               <a className="site-botao" href={linkDoOrcamento(p.servico)} data-testid="pedir-orcamento-servico">
                 Pedir orçamento
@@ -78,8 +82,8 @@ export function PaginaDoServico({ caminho }: { caminho: string }) {
             </div>
           </div>
           <div className="site-mosaico">
-            {p.fotos.slice(0, 3).map((f) => (
-              <Foto key={f.nome} nome={f.nome} alt={f.alt} acima />
+            {aba.fotos.slice(0, 3).map((f, i) => (
+              <FotoDoPainel key={i} foto={site.foto(f.foto)} acima />
             ))}
           </div>
         </div>
@@ -90,21 +94,23 @@ export function PaginaDoServico({ caminho }: { caminho: string }) {
           <h2 id="pacotes-titulo" className="site-h2" style={{ marginBottom: "1.125rem" }}>
             Pacotes de {aba.aba.toLowerCase()}
           </h2>
-          <PainelDePacotes aba={aba} />
-          <p className="site-nota" style={{ marginTop: "1rem" }}>
-            {NOTA_DOS_PACOTES}
-          </p>
+          <PainelDePacotes site={site} c={empresas} codigo={p.pacotes} />
+          {empresas.nota && (
+            <p className="site-nota" style={{ marginTop: "1rem" }}>
+              {empresas.nota}
+            </p>
+          )}
         </div>
       </section>
 
       <section className="site-faixa site-g" aria-label="Formatos e detalhes">
         <div className="site-in site-cartoes site-cartoes--dois">
-          {p.topicos.map((t) => (
-            <div key={t.titulo}>
+          {c.topicos.map((t, i) => (
+            <div key={i}>
               <h2>{t.titulo}</h2>
               <ul>
-                {t.itens.map((i) => (
-                  <li key={i}>{i}</li>
+                {t.itens.map((item, j) => (
+                  <li key={j}>{item}</li>
                 ))}
               </ul>
             </div>
@@ -126,10 +132,10 @@ export function PaginaDoServico({ caminho }: { caminho: string }) {
             </a>
           </div>
           <div className="site-faq">
-            {p.perguntas.map((q, i) => (
-              <details key={q.pergunta} open={i === 0}>
+            {c.perguntas.map((q, i) => (
+              <details key={i} open={i === 0}>
                 <summary>{q.pergunta}</summary>
-                <p>{q.resposta}</p>
+                <Paragrafos texto={q.resposta} />
               </details>
             ))}
           </div>
@@ -143,7 +149,7 @@ export function PaginaDoServico({ caminho }: { caminho: string }) {
             {PAGINAS_DE_SERVICO.filter((x) => x.caminho !== p.caminho).map((x, i) => (
               <span key={x.caminho}>
                 {i > 0 && " · "}
-                <a href={x.caminho}>{x.titulo}</a>
+                <a href={x.caminho}>{site.pagina(x.chave, "servico")?.titulo ?? "Outro serviço"}</a>
               </span>
             ))}
             {" · "}
@@ -153,4 +159,15 @@ export function PaginaDoServico({ caminho }: { caminho: string }) {
       </section>
     </Casca>
   );
+}
+
+/** A página de serviço desta visita: o texto da página e os pacotes da aba, ambos do painel. */
+export async function PaginaDoServico({ caminho }: { caminho: string }) {
+  await connection();
+  const site = await siteDaVisita();
+  const p = paginaDeServico(caminho);
+  const c = site.pagina(p.chave, "servico");
+  const empresas = site.pagina("para-empresas", "para-empresas");
+  if (!c || !empresas) return <ForaDoAr site={site} atual="/para-empresas" titulo="Para empresas" />;
+  return <PaginaDoServicoComConteudo site={site} p={p} c={c} empresas={empresas} />;
 }

@@ -12,18 +12,24 @@ import "@erp/interface/tema.css";
 import "@erp/interface/publico.css";
 import "./tema-do-site.css";
 import "./site.css";
+import { connection } from "next/server";
 import { ENDERECO_DO_SITE } from "./_partes/endereco-do-site";
 import { SCRIPT_DAS_PREFERENCIAS } from "./_partes/preferencias-comum";
-import { DESCRICOES, ENDERECO, NOME } from "./conteudo";
+import { siteDaVisita } from "./_partes/site";
 
-export const metadata: Metadata = {
-  metadataBase: new URL(ENDERECO_DO_SITE),
-  title: { default: `${NOME}: café, almoço e brasa em ${ENDERECO.cidade}`, template: `%s | ${NOME}` },
-  description: DESCRICOES.geral,
-  applicationName: NOME,
-  icons: { icon: "/marca/favicon.ico", apple: "/marca/apple-touch-icon.png" },
-  formatDetection: { telephone: false },
-};
+/** O título e a descrição de reserva vêm do painel (Dados da casa, Busca do Google), lidos a cada visita. */
+export async function generateMetadata(): Promise<Metadata> {
+  await connection();
+  const g = (await siteDaVisita()).geral;
+  return {
+    metadataBase: new URL(ENDERECO_DO_SITE),
+    title: { default: g.google.titulo, template: `%s | ${g.nome}` },
+    description: g.google.descricao,
+    applicationName: g.nome,
+    icons: { icon: "/marca/favicon.ico", apple: "/marca/apple-touch-icon.png" },
+    formatDetection: { telephone: false },
+  };
+}
 
 export const viewport: Viewport = {
   width: "device-width",

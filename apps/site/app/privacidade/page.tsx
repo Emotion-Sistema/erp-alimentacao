@@ -1,40 +1,20 @@
-import { Casca } from "../casca";
-import { DESCRICOES, PRIVACIDADE, RESPONSAVEL_PELOS_DADOS } from "../conteudo";
+import { connection } from "next/server";
+import { ForaDoAr } from "../casca";
 import { metadados } from "../_partes/metadados";
+import { PaginaPrivacidade } from "../_partes/paginas/Privacidade";
+import { siteDaVisita } from "../_partes/site";
 
-export const metadata = metadados({
-  titulo: "Política de privacidade",
-  descricao: DESCRICOES.privacidade,
-  caminho: "/privacidade",
-  imagem: "inicio",
-});
+export async function generateMetadata() {
+  await connection();
+  const site = await siteDaVisita();
+  const c = site.pagina("privacidade", "privacidade");
+  return metadados({ site, titulo: c?.google.titulo ?? "Política de privacidade", descricao: c?.google.descricao ?? site.geral.google.descricao, caminho: "/privacidade", imagem: "inicio" });
+}
 
-/** Política de privacidade: o texto (provisório) fica em conteudo.ts. */
-export default function Privacidade() {
-  return (
-    <Casca>
-      <section className="site-faixa site-g" aria-labelledby="privacidade-titulo">
-        <div className="site-in site-texto">
-          <h1 id="privacidade-titulo" className="site-titulo-pagina">
-            Política de privacidade
-          </h1>
-          <p className="site-aviso">{PRIVACIDADE.aviso}</p>
-          <p>{PRIVACIDADE.introducao}</p>
-          {PRIVACIDADE.secoes.map((s) => (
-            <section key={s.titulo}>
-              <h2>{s.titulo}</h2>
-              {s.paragrafos.map((p) => (
-                <p key={p}>{p}</p>
-              ))}
-            </section>
-          ))}
-          <h2>{PRIVACIDADE.contatoTitulo}</h2>
-          <p>
-            {RESPONSAVEL_PELOS_DADOS.quem}:{" "}
-            <a href={`mailto:${RESPONSAVEL_PELOS_DADOS.email}`}>{RESPONSAVEL_PELOS_DADOS.email}</a>.
-          </p>
-        </div>
-      </section>
-    </Casca>
-  );
+/** Política de privacidade: o texto (provisório) fica no painel do site. */
+export default async function Privacidade() {
+  await connection();
+  const site = await siteDaVisita();
+  const c = site.pagina("privacidade", "privacidade");
+  return c ? <PaginaPrivacidade site={site} c={c} /> : <ForaDoAr site={site} titulo="Política de privacidade" />;
 }

@@ -42,7 +42,11 @@ const config: NextConfig = {
   transpilePackages: ["@erp/interface", "@erp/dominio"],
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/:caminho*", headers: CABECALHOS }];
+    return [
+      { source: "/:caminho*", headers: CABECALHOS },
+      // Prévia de rascunho do painel (E25.4): nunca guardada (nem no navegador nem no caminho) e fora do Google.
+      { source: "/previa/:caminho*", headers: [{ key: "Cache-Control", value: "private, no-store" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+    ];
   },
   // Endereços antigos que mudaram de lugar (redirecionamento permanente, bom para o Google).
   async redirects() {

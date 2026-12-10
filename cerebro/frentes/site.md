@@ -182,3 +182,14 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   de data curta), migração 0053 (`registrar_orcamento` SECURITY DEFINER, papel `erp_site_orcamento`, EXECUTE tirado de
   PUBLIC em todas as funções), Gestão → Empresas (situações com histórico), sino. Revisor reprovou 1x (mailto
   injetável, funções liberadas para PUBLIC, dado pessoal no log) e aprovou. Próximo: E25.4 CMS base.
+- 09/12/2026: responsável mandou terminar a E25 inteira (25.4 a 25.7), uma parte por vez. **E25.4 CMS base construída**
+  (branch `feat/e25-4-cms`, obra; decisão 0052, migração 0069): Gestão → Conteúdo do site (`/site` lista padrão com abas
+  Páginas e Fotos; `/site/<chave>` edição na própria página). Modelos de página com campos (textos, fotos com texto
+  alternativo, links, listas, grupos) e página livre com blocos; marcas `{nome}`, `{lugares}`...; versões só de acréscimo,
+  conflito entre duas pessoas recusado com nome e hora; voltar para versão; prévia por link secreto de 30 min (janela de
+  390 px ou aba); conferência antes de publicar; publicar ou agendar (entra sozinho); pedido de publicação com sino e
+  devolução com motivo. Permissões: `site.editar` (sócios, adm, gerente) e `site.publicar` (sócios e adm). Fotos no
+  banco, refeitas sem EXIF/GPS; as 14 da casa seguem como arquivo. O conteúdo de `conteudo.ts` virou a versão 1 no ar,
+  com o selo de provisório onde era provisório; `conteudo.ts` ficou só com as regras e o que vai na E25.5 (história,
+  missão/visão/valores, cardápio por turno). `conferir:producao` agora lê o painel do banco de produção. Hipóteses H1 a
+  H12 na 0052. Próximo: E25.5 (avisos com data, cardápio no site, S2, S7, Quem somos, lembrete S4, P11).

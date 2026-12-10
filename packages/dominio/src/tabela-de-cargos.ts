@@ -68,6 +68,8 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "clube.ver": { grupo: "Cardápio e site", frase: "Ver o Clube E-MOTION" },
   "clube.gerenciar": { grupo: "Cardápio e site", frase: "Mudar o Clube E-MOTION: desconto, pontos, prêmios e campanhas" },
   "site.precos": { grupo: "Cardápio e site", frase: "Mostrar ou esconder os preços no site" },
+  "site.editar": { grupo: "Cardápio e site", frase: "Mudar textos, fotos e páginas do site (rascunho e prévia)" },
+  "site.publicar": { grupo: "Cardápio e site", frase: "Publicar, agendar e tirar do ar as páginas do site" },
   "delivery.configurar": { grupo: "Cardápio e site", frase: "Configurar a loja online: bairros e taxa de entrega, pedido mínimo, frete grátis e limite de pedidos" },
   // Financeiro
   "financeiro.ver": { grupo: "Financeiro", frase: "Ver o financeiro (contas)" },

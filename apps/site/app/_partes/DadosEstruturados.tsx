@@ -1,19 +1,13 @@
-import {
-  EMAIL,
-  ENDERECO,
-  INSTAGRAM,
-  NOME,
-  SEMANA,
-  WHATSAPP,
-  ABERTURA,
-} from "../conteudo";
+import { SEMANA } from "../conteudo";
 import { ENDERECO_DO_SITE } from "./endereco-do-site";
+import type { Site } from "./site";
 
 /**
- * Dados para o Google (schema.org, JSON-LD): restaurante e cafeteria, com nome, endereço e horários
- * vindos do conteúdo provisório (conteudo.ts). Nada de nota ou avaliação (decisão 0040).
+ * Dados para o Google (schema.org, JSON-LD): restaurante e cafeteria, com nome, endereço e contatos dos Dados da casa
+ * (painel) e os horários da semana (conteudo.ts). Nada de nota ou avaliação (decisão 0040).
  */
-export function dadosDaCasa() {
+export function dadosDaCasa(site: Site) {
+  const g = site.geral;
   // Dias com o mesmo horário vão juntos, como o Google pede.
   const porHorario = new Map<string, string[]>();
   for (const d of SEMANA) {
@@ -21,24 +15,25 @@ export function dadosDaCasa() {
     const chave = `${d.abre}-${d.fecha}`;
     porHorario.set(chave, [...(porHorario.get(chave) ?? []), d.codigo]);
   }
+  const abertura = site.pagina("inicio", "inicio")?.abertura.texto;
   return {
     "@context": "https://schema.org",
     "@type": ["Restaurant", "CafeOrCoffeeShop"],
-    name: NOME,
-    description: ABERTURA.texto,
+    name: g.nome,
+    description: abertura ?? g.frase,
     url: ENDERECO_DO_SITE,
     logo: `${ENDERECO_DO_SITE}/marca/icone-512.png`,
     image: `${ENDERECO_DO_SITE}/compartilhar/inicio.jpg`,
-    telephone: `+${WHATSAPP.numero}`,
-    email: EMAIL,
+    telephone: `+${g.whatsapp.numero}`,
+    email: g.email,
     servesCuisine: ["Cafeteria", "Brasileira", "Hambúrguer"],
     address: {
       "@type": "PostalAddress",
-      streetAddress: `${ENDERECO.rua}, ${ENDERECO.bairro}`,
-      addressLocality: ENDERECO.cidade,
-      postalCode: ENDERECO.cep,
-      addressRegion: ENDERECO.estado,
-      addressCountry: ENDERECO.pais,
+      streetAddress: `${g.endereco.rua}, ${g.endereco.bairro}`,
+      addressLocality: g.endereco.cidade,
+      postalCode: g.endereco.cep,
+      addressRegion: g.endereco.estado,
+      addressCountry: "BR",
     },
     openingHoursSpecification: [...porHorario.entries()].map(([chave, dias]) => {
       const [abre, fecha] = chave.split("-");
@@ -49,18 +44,15 @@ export function dadosDaCasa() {
         closes: fecha,
       };
     }),
-    sameAs: [INSTAGRAM.link],
+    sameAs: [site.links.instagram],
   };
 }
 
-export function DadosEstruturados() {
-  return (
-    <script
-      type="application/ld+json"
-      // Troca "<" para o texto nunca fechar a tag script (guia do Next sobre JSON-LD).
-      dangerouslySetInnerHTML={{
-        __html: JSON.stringify(dadosDaCasa()).replace(/</g, "\\u003c"),
-      }}
-    />
-  );
+/** JSON-LD no HTML: troca "<" para o texto nunca fechar a tag script (guia do Next sobre JSON-LD). */
+export function JsonLd({ dados }: { dados: unknown }) {
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(dados).replace(/</g, "\\u003c") }} />;
+}
+
+export function DadosEstruturados({ site }: { site: Site }) {
+  return <JsonLd dados={dadosDaCasa(site)} />;
 }

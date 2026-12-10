@@ -1,42 +1,19 @@
-import { Casca } from "../casca";
-import { DESCRICOES, LINK_DO_WHATSAPP, PERGUNTAS } from "../conteudo";
+import { connection } from "next/server";
+import { ForaDoAr } from "../casca";
 import { metadados } from "../_partes/metadados";
+import { PaginaPerguntas } from "../_partes/paginas/Perguntas";
+import { siteDaVisita } from "../_partes/site";
 
-export const metadata = metadados({
-  titulo: "Perguntas frequentes",
-  descricao: DESCRICOES.perguntas,
-  caminho: "/perguntas",
-  imagem: "perguntas",
-});
+export async function generateMetadata() {
+  await connection();
+  const site = await siteDaVisita();
+  const c = site.pagina("perguntas", "perguntas");
+  return metadados({ site, titulo: c?.google.titulo ?? "Perguntas frequentes", descricao: c?.google.descricao ?? site.geral.google.descricao, caminho: "/perguntas", imagem: "perguntas" });
+}
 
-export default function Perguntas() {
-  return (
-    <Casca atual="/perguntas">
-      <section className="site-faixa site-g" aria-labelledby="perguntas-titulo">
-        <div className="site-in site-duas">
-          <div>
-            <h1 id="perguntas-titulo" className="site-titulo-pagina">
-              Perguntas frequentes
-            </h1>
-            <p className="site-apoio" style={{ marginTop: "0.75rem" }}>
-              Não achou? Fale com a gente no WhatsApp, respondemos durante o funcionamento.
-            </p>
-            <p style={{ marginTop: "1.125rem" }}>
-              <a className="site-botao" href={LINK_DO_WHATSAPP} target="_blank" rel="noopener noreferrer">
-                Chamar no WhatsApp
-              </a>
-            </p>
-          </div>
-          <div className="site-faq">
-            {PERGUNTAS.map((p, i) => (
-              <details key={p.pergunta} open={i === 0}>
-                <summary>{p.pergunta}</summary>
-                <p>{p.resposta}</p>
-              </details>
-            ))}
-          </div>
-        </div>
-      </section>
-    </Casca>
-  );
+export default async function Perguntas() {
+  await connection();
+  const site = await siteDaVisita();
+  const c = site.pagina("perguntas", "perguntas");
+  return c ? <PaginaPerguntas site={site} c={c} /> : <ForaDoAr site={site} atual="/perguntas" titulo="Perguntas frequentes" />;
 }

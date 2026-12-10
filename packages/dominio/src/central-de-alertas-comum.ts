@@ -160,6 +160,10 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "fiscal.descartada": { icone: "recibo", titulo: "Número de nota a inutilizar", comoSai: "mao", destinos: [NOTAS] },
   "fiscal.numero_diferente": { icone: "recibo", titulo: "Número da nota diferente", comoSai: "mao", destinos: [NOTAS] },
   "empresas.orcamento": { icone: "recibo", titulo: "Pedido de orçamento pelo site", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/empresas", exige: ["empresas.ver"] }] },
+  // Painel do site (E25.4, decisão 0052): o pedido de publicar chega a quem publica; a devolução e a publicação, a quem pediu.
+  "site.pedido_publicacao": { icone: "recibo", titulo: "Pedido para publicar no site", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/site", exige: ["site.editar", "site.publicar"] }] },
+  "site.pedido_devolvido": { icone: "recibo", titulo: "Pedido do site devolvido", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/site", exige: ["site.editar"] }] },
+  "site.publicada": { icone: "recibo", titulo: "Página do site publicada", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/site", exige: ["site.editar"] }] },
   codigo_bloqueado: { icone: "pessoa", titulo: "Código pessoal bloqueado", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/funcionarios", exige: ["usuarios.ver"] }] },
   // Saúde da operação (E22, decisão 0049): vigia do servidor, para os sócios e o administrador. Sem tela de destino: o
   // que fazer está no texto e no manual infra/backup/LEIA-ME.md.

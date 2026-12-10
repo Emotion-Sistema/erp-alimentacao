@@ -58,7 +58,8 @@ const segundos = () => Math.max(0, Number(process.env.VITRINE_CACHE_SEGUNDOS ?? 
 /** Teto da memória de fotos (bytes). Passou: sai a foto usada há mais tempo. */
 const TETO_DAS_FOTOS = 32 * 1024 * 1024;
 
-type Pools = { url: string; dados: Pool; fotos: Pool };
+/** `previa`: 1 conexão só para a prévia de rascunho (E25.4), que nunca disputa com a vitrine nem com as fotos. */
+type Pools = { url: string; dados: Pool; fotos: Pool; previa: Pool };
 type FotoGuardada = { conteudo: Buffer; versao: string };
 // Guardado em globalThis: o Next pode carregar o módulo mais de uma vez no mesmo processo.
 const g = globalThis as unknown as {
@@ -69,29 +70,33 @@ const estado = (g.__vitrine ??= { pools: null, ultima: null, lendo: null, erroEm
 /**
  * Dois pools: um para a vitrine (até 2 conexões) e outro só para as fotos (1 conexão, os pedidos de
  * foto fazem fila nele e nunca tomam a vez da vitrine). Mudou o endereço do banco: pools novos.
+ * O painel do site (conteudo-do-site.ts, E25.4) usa os mesmos pools e o mesmo papel.
  */
-function pools(): Pools | null {
+export function pools(): Pools | null {
   const url = process.env.DATABASE_URL_SITE;
   if (!url) return null;
   if (estado.pools?.url !== url) {
     if (estado.pools) {
       void estado.pools.dados.end().catch(() => undefined);
       void estado.pools.fotos.end().catch(() => undefined);
+      void estado.pools.previa.end().catch(() => undefined);
     }
     const base = { connectionString: url, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 3_000, statement_timeout: 5_000 };
     const dados = new Pool({ ...base, max: 2 });
     const fotos = new Pool({ ...base, max: 1 });
+    const previa = new Pool({ ...base, max: 1 });
     // Sem isto, uma conexão parada que cai derruba o processo.
     dados.on("error", () => undefined);
     fotos.on("error", () => undefined);
-    estado.pools = { url, dados, fotos };
+    previa.on("error", () => undefined);
+    estado.pools = { url, dados, fotos, previa };
     estado.papelConferido = false;
   }
   return estado.pools;
 }
 
 /** Em produção o site só lê com o papel próprio: com qualquer outro usuário, recusa (nunca o dono do banco). */
-async function conferirPapel(c: { query: Pool["query"] }) {
+export async function conferirPapel(c: { query: Pool["query"] }) {
   if (process.env.NODE_ENV !== "production" || estado.papelConferido) return;
   const quem = (await c.query<{ u: string }>("SELECT current_user AS u")).rows[0]?.u;
   if (quem !== "erp_site") throw new Error("o site só lê o banco com o papel erp_site");
