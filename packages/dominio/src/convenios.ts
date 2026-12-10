@@ -17,7 +17,7 @@
  * O pagamento na "fatura da empresa" fica em `caixa-conta.ts` (receberPagamento); a fatura mensal, em
  * `convenios-fatura.ts`.
  */
-import { randomBytes, scrypt } from "node:crypto";
+import { randomBytes, randomInt, scrypt } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
@@ -918,6 +918,21 @@ export type PedidoDeVinculo = {
   outraLigada: boolean;
 };
 
+/** Letras do código do pedido de vínculo: sem 0, O, 1 e I (que se confundem ao ditar). */
+const LETRAS_DO_CODIGO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/** Um código curto sorteado para um pedido de vínculo, como "K7Q-4MP" (32^6, cerca de um bilhão de combinações). */
+export function codigoDoPedidoDeVinculo(): string {
+  const l = Array.from({ length: 6 }, () => LETRAS_DO_CODIGO[randomInt(0, LETRAS_DO_CODIGO.length)]).join("");
+  return `${l.slice(0, 3)}-${l.slice(3)}`;
+}
+
+/** O código como alguém digitou ("k7q 4mp", "K7Q4MP") no formato guardado ("K7Q-4MP"). */
+export function normalizarCodigoDoVinculo(texto: string): string {
+  const s = texto.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return s.length === 6 ? `${s.slice(0, 3)}-${s.slice(3)}` : s;
+}
+
 /** "ana.lima@exemplo.com" -> "an***@exemplo.com". */
 export function emailMascarado(email: string): string {
   const [local = "", dominio = ""] = email.split("@");
@@ -992,7 +1007,15 @@ export async function pedidosDeVinculo(db: Banco, ator: Ator | null): Promise<Pe
   }));
 }
 
-const esquemaDecidir = z.object({ pedidoId: id("Pedido"), aprovar: z.boolean({ error: "Diga se aprova ou recusa." }) }).strict();
+const esquemaDecidir = z
+  .object({
+    pedidoId: id("Pedido"),
+    aprovar: z.boolean({ error: "Diga se aprova ou recusa." }),
+    /** Para aprovar: o código que a pessoa informou (aparece na conta dela, na loja online). */
+    codigo: z.string({ error: "Código inválido." }).max(20, "Código inválido.").optional(),
+  })
+  .strict();
+export const CODIGO_DO_VINCULO_NAO_CONFERE = "O código não confere com o deste pedido. Peça à pessoa o código que aparece na conta dela, na loja online.";
 
 /**
  * Aprova ou recusa um pedido de vínculo PENDENTE (uma vez só), com autor e hora, na auditoria. Aprovar quando outra conta
@@ -1003,8 +1026,8 @@ export async function decidirPedidoDeVinculo(db: Banco, ator: Ator | null, dados
   const d = validar(esquemaDecidir, dados);
   await db.transaction().execute(async (trx) => {
     const p = (
-      await sql<{ id: number; convenio_id: number; pessoa_id: number; decidido: boolean; fim: boolean }>`
-        SELECT p.id, p.convenio_id, p.pessoa_id,
+      await sql<{ id: number; convenio_id: number; pessoa_id: number; codigo: string; decidido: boolean; fim: boolean }>`
+        SELECT p.id, p.convenio_id, p.pessoa_id, p.codigo,
           EXISTS (SELECT 1 FROM cliente_convenio_decisao x WHERE x.pedido_id = p.id) AS decidido,
           EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id) AS fim
         FROM cliente_convenio_pedido p JOIN convenio c ON c.id = p.convenio_id AND c.unidade_id = ${quem.unidadeId}
@@ -1014,6 +1037,8 @@ export async function decidirPedidoDeVinculo(db: Banco, ator: Ator | null, dados
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio_pessoa_vinculo:${p.pessoa_id}`}))`.execute(trx);
     if (p.decidido || p.fim) throw new ErroDeRegra("conflito", "Este pedido já foi decidido.");
     if (d.aprovar) {
+      // A gestão digita o código que a pessoa informou: quem só sabe o CPF de alguém não tem o código da conta dela.
+      if (!d.codigo || normalizarCodigoDoVinculo(d.codigo) !== p.codigo) throw new ErroDeRegra("dados_invalidos", CODIGO_DO_VINCULO_NAO_CONFERE);
       const outra = await sql`
         SELECT 1 FROM cliente_convenio_pedido o JOIN cliente_convenio_decisao od ON od.pedido_id = o.id AND od.aprovado
         WHERE o.pessoa_id = ${p.pessoa_id} AND o.id <> ${p.id} AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = o.id)`.execute(trx);

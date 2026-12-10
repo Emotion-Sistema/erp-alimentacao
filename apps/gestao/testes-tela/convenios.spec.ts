@@ -120,10 +120,12 @@ test.describe("Convênios de empresas (cadastro)", () => {
     // Duas contas fictícias da loja online pedem o vínculo com a mesma pessoa (só a dona de verdade deve ser aprovada).
     const pessoa = consultar(`SELECT id FROM convenio_pessoa WHERE convenio_id = ${d.convenioId} ORDER BY id LIMIT 1`);
     const sufixo = Date.now() % 1000000;
-    const pedidos = [`maria.${sufixo}@exemplo.com`, `outro.${sufixo}@exemplo.com`].map((email) =>
+    // Cada pedido tem o seu código (o que a pessoa vê na conta dela e informa à loja).
+    const codigos = ["K7Q-4MP", "R2D-9XY"];
+    const pedidos = [`maria.${sufixo}@exemplo.com`, `outro.${sufixo}@exemplo.com`].map((email, i) =>
       consultar(`WITH c AS (INSERT INTO cliente_conta DEFAULT VALUES RETURNING id),
                       dd AS (INSERT INTO cliente_dados (conta_id, nome, email, telefone) SELECT id, 'Cliente Tela', '${email}', '32999990000' FROM c)
-                 INSERT INTO cliente_convenio_pedido (conta_id, convenio_id, pessoa_id) SELECT id, ${d.convenioId}, ${pessoa} FROM c RETURNING id`),
+                 INSERT INTO cliente_convenio_pedido (conta_id, convenio_id, pessoa_id, codigo) SELECT id, ${d.convenioId}, ${pessoa}, '${codigos[i]}' FROM c RETURNING id`),
     );
     await entrar(page, loginDoCargo("dono"), true);
     await page.goto("/convenios");
@@ -135,8 +137,18 @@ test.describe("Convênios de empresas (cadastro)", () => {
     await expect(certo).toContainText(`ma***@exemplo.com`);
     await expect(certo).toContainText("Aguardando");
     await expect(secao).not.toContainText(`maria.${sufixo}`);
+    // O código não aparece na gestão: quem aprova digita o que a pessoa informou.
+    await expect(secao).not.toContainText(codigos[0]!);
 
-    await certo.getByRole("button", { name: `Aprovar o vínculo de ${d.pessoa} (${d.empresa})` }).click();
+    const aprovarCerto = certo.getByRole("button", { name: `Aprovar o vínculo de ${d.pessoa} (${d.empresa})` });
+    await expect(aprovarCerto).toBeDisabled();
+    await certo.getByLabel(`Código que ${d.pessoa} informou`).fill("ZZZ-ZZZ");
+    await aprovarCerto.click();
+    await expect(secao.getByText("O código não confere com o deste pedido.", { exact: false })).toBeVisible();
+    await expect(certo).toContainText("Aguardando");
+    // Digitado em minúsculas e sem o traço: confere.
+    await certo.getByLabel(`Código que ${d.pessoa} informou`).fill("k7q4mp");
+    await aprovarCerto.click();
     await expect(secao.getByRole("status")).toHaveText(`Vínculo de ${d.pessoa} aprovado.`);
     await expect(certo).toContainText("Ligado");
     await expect(certo).toContainText(/Aprovado por .+ em /);

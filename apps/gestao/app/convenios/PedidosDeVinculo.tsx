@@ -3,11 +3,12 @@
 /**
  * Pedidos de vínculo da loja online (E26 parte 2, decisão 0053). Um cliente que pede, na loja online, o vínculo com o
  * convênio da empresa (pelo CPF ou pelo código da lista) fica PENDENTE aqui: o desconto só vale depois de alguém com
- * convenios.gerenciar aprovar. Antes de aprovar, confirme com a pessoa da lista que foi ela que pediu (o e-mail aparece
- * mascarado para isso). Um vínculo indevido pode ser desfeito a qualquer hora. Tudo com autor e hora; nada se apaga.
+ * convenios.gerenciar aprovar. Para aprovar, digite o código que a pessoa da lista informou (ele aparece só na conta de
+ * quem pediu, na loja online): quem só sabe o CPF de alguém não tem esse código. Um vínculo indevido pode ser desfeito a
+ * qualquer hora. Tudo com autor e hora; nada se apaga.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Aviso, Botao, Dado, FichaDeDados, SeloDeSituacao } from "@erp/interface";
+import { Aviso, Botao, Campo, Dado, FichaDeDados, SeloDeSituacao } from "@erp/interface";
 import type { PedidoDeVinculo } from "@erp/dominio";
 import { chamar } from "../chamar";
 import { formatarDataHora } from "../formatar";
@@ -25,6 +26,7 @@ export function PedidosDeVinculo() {
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  const [codigos, setCodigos] = useState<Record<number, string>>({});
 
   const carregar = useCallback(async (vivo: () => boolean = () => true) => {
     const r = await chamar<PedidoDeVinculo[]>("/api/convenios/vinculos");
@@ -60,8 +62,8 @@ export function PedidosDeVinculo() {
         Pedidos de vínculo da loja online {pendentes > 0 && <SeloDeSituacao situacao="atencao">{pendentes === 1 ? "1 aguardando" : `${pendentes} aguardando`}</SeloDeSituacao>}
       </h2>
       <p className="lp-suave">
-        Quem pede o desconto do convênio na loja online fica aguardando aqui. Antes de aprovar, confirme com a pessoa da lista que foi ela que pediu (pelo
-        e-mail mascarado). Vínculo indevido: Desfazer.
+        Quem pede o desconto do convênio na loja online fica aguardando aqui. Para aprovar, peça à pessoa da lista o código que aparece na conta dela, na
+        loja online, e digite-o. Vínculo indevido: Desfazer.
       </p>
       <div aria-live="polite">
         {erro && <Aviso tipo="perigo">{erro}</Aviso>}
@@ -96,7 +98,20 @@ export function PedidosDeVinculo() {
               <div className="cv-vinculo__botoes">
                 {p.situacao === "pendente" && (
                   <>
-                    <Botao variante="secundario" disabled={ocupado} aria-label={`Aprovar o vínculo de ${p.pessoa} (${p.empresa})`} onClick={() => void agir("/api/convenios/vinculos/decidir", { pedidoId: p.id, aprovar: true }, `Vínculo de ${p.pessoa} aprovado.`)}>
+                    <Campo
+                      rotulo={`Código que ${p.pessoa} informou`}
+                      autoComplete="off"
+                      maxLength={10}
+                      value={codigos[p.id] ?? ""}
+                      onChange={(e) => setCodigos((c) => ({ ...c, [p.id]: e.target.value }))}
+                      data-testid={`codigo-vinculo-${p.id}`}
+                    />
+                    <Botao
+                      variante="secundario"
+                      disabled={ocupado || !(codigos[p.id] ?? "").trim()}
+                      aria-label={`Aprovar o vínculo de ${p.pessoa} (${p.empresa})`}
+                      onClick={() => void agir("/api/convenios/vinculos/decidir", { pedidoId: p.id, aprovar: true, codigo: codigos[p.id] ?? "" }, `Vínculo de ${p.pessoa} aprovado.`)}
+                    >
                       Aprovar
                     </Botao>
                     <Botao variante="secundario" disabled={ocupado} aria-label={`Recusar o vínculo de ${p.pessoa} (${p.empresa})`} onClick={() => void agir("/api/convenios/vinculos/decidir", { pedidoId: p.id, aprovar: false }, `Vínculo de ${p.pessoa} recusado.`)}>

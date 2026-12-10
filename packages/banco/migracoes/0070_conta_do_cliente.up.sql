@@ -69,6 +69,9 @@ CREATE TABLE cliente_codigo (
   id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   email_resumo  bytea NOT NULL CHECK (octet_length(email_resumo) = 32),
   codigo_resumo bytea NOT NULL CHECK (octet_length(codigo_resumo) = 32),
+  -- O resumo do segredo do aparelho que pediu o código (cookie curto): quem digita o código nesse aparelho tem um limite
+  -- só seu, que as tentativas de outros aparelhos e IPs não gastam.
+  aparelho_resumo bytea NOT NULL CHECK (octet_length(aparelho_resumo) = 32),
   criado_em     timestamptz NOT NULL DEFAULT clock_timestamp(),
   expira_em     timestamptz NOT NULL,
   usado_em      timestamptz,
@@ -127,6 +130,9 @@ CREATE TABLE cliente_convenio_pedido (
   conta_id    integer NOT NULL REFERENCES cliente_conta (id),
   convenio_id integer REFERENCES convenio (id),
   pessoa_id   integer REFERENCES convenio_pessoa (id),
+  -- Código curto sorteado a cada pedido (ex.: K7Q-4MP): aparece na conta do cliente, que o informa à empresa ou à loja; a
+  -- gestão digita o código informado para aprovar. Distingue a pessoa de verdade de quem só sabe o CPF dela.
+  codigo      text NOT NULL CHECK (codigo ~ '^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$'),
   pedido_em   timestamptz NOT NULL DEFAULT clock_timestamp(),
   CONSTRAINT cliente_convenio_pedido_pessoa CHECK ((convenio_id IS NULL) = (pessoa_id IS NULL))
 );

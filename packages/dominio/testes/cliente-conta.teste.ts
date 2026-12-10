@@ -21,8 +21,12 @@ import {
   enviadorDoAmbiente,
   enviadorSimulado,
   entrarComCodigo,
+  CODIGO_DO_VINCULO_NAO_CONFERE,
+  ENTRADAS_NO_APARELHO_HORA,
   ENTRADAS_POR_EMAIL,
+  ENTRADAS_POR_EMAIL_DIA,
   ENTRADAS_POR_EMAIL_E_IP,
+  limparDadosCurtosDaLoja,
   ErroDeRegra,
   FUNCIONARIO_NAO_LIGOU,
   guardarNaContaDoCliente,
@@ -133,7 +137,7 @@ describe("entrar sem senha (código no e-mail, pelo simulador)", () => {
   it("primeira vez: pede o cadastro sem gastar o código; com nome, telefone e aceite cria a conta e entra", async () => {
     const e = email();
     const pedido = await pedirCodigoDeEntrada(db, { email: `  ${e.toUpperCase()} ` }, enviadorSimulado);
-    expect(pedido).toEqual({ enviado: true, valeMinutos: 10, codigoDeTeste: expect.stringMatching(/^\d{6}$/) });
+    expect(pedido).toEqual({ enviado: true, valeMinutos: 10, codigoDeTeste: expect.stringMatching(/^\d{6}$/), aparelho: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) });
     expect(await entrarComCodigo(db, { email: e, codigo: pedido.codigoDeTeste })).toEqual({ entrou: false, precisaCadastro: true });
     // Sem o aceite, não cria.
     expect((await erroDe(entrarComCodigo(db, { email: e, codigo: pedido.codigoDeTeste, cadastro: { nome: "Ana", telefone: "(32) 99999-0000", aceite: false, versaoDoAceite: VERSAO_DO_ACEITE } }))).message).toMatch(/aceite/);
@@ -147,7 +151,7 @@ describe("entrar sem senha (código no e-mail, pelo simulador)", () => {
       endereco: null,
       carrinho: null,
       funcionario: false,
-      convenios: { empresas: [], aguardando: false },
+      convenios: { empresas: [], codigosAguardando: [] },
     });
     const contaId = (await contaDaSessao(db, segredo))!.contaId;
     expect((await sql<{ versao: string }>`SELECT versao FROM cliente_aceite WHERE conta_id = ${contaId}`.execute(db)).rows).toEqual([{ versao: VERSAO_DO_ACEITE }]);
@@ -174,7 +178,7 @@ describe("entrar sem senha (código no e-mail, pelo simulador)", () => {
     const { email: comConta } = await novaConta();
     const a = await pedirCodigoDeEntrada(db, { email: comConta }, enviadorSimulado);
     const b = await pedirCodigoDeEntrada(db, { email: email() }, enviadorSimulado);
-    expect({ ...a, codigoDeTeste: "" }).toEqual({ ...b, codigoDeTeste: "" });
+    expect({ ...a, codigoDeTeste: "", aparelho: "" }).toEqual({ ...b, codigoDeTeste: "", aparelho: "" });
     const e = await erroDe(pedirCodigoDeEntrada(db, { email: email() }, null));
     expect(e.codigo).toBe("conflito");
     expect(e.message).toMatch(/pedir sem conta/);
@@ -186,13 +190,18 @@ describe("entrar sem senha (código no e-mail, pelo simulador)", () => {
     expect(enviadorDoAmbiente({ ERP_AMBIENTE: "homologacao", ERP_CODIGO_ENVIO: "um_servico" })).toEqual({ enviador: null, motivo: 'envio "um_servico" ainda não existe' });
   });
 
-  it("um código novo NÃO derruba o anterior que ainda vale; 5 por hora e 10 por dia por e-mail; vencido não entra", async () => {
+  it("um código novo NÃO derruba o anterior; só os 2 últimos valem; 5 por hora e 10 por dia por e-mail; vencido não entra", async () => {
     const e = email();
     const velho = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
-    await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
-    // Pedir códigos para o e-mail de alguém não tira a entrada dele: o código anterior continua valendo.
+    const segundo = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
+    // Pedir um código novo não tira a entrada pelo anterior: os 2 últimos valem.
     expect(await entrarComCodigo(db, { email: e, codigo: velho.codigoDeTeste })).toEqual({ entrou: false, precisaCadastro: true });
-    for (let i = 2; i < CODIGOS_POR_HORA; i++) await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
+    // O terceiro tira o primeiro (só os 2 últimos); o segundo continua valendo.
+    const terceiro = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
+    if (velho.codigoDeTeste !== segundo.codigoDeTeste && velho.codigoDeTeste !== terceiro.codigoDeTeste)
+      expect((await erroDe(entrarComCodigo(db, { email: e, codigo: velho.codigoDeTeste }))).codigo).toBe("nao_autenticado");
+    expect(await entrarComCodigo(db, { email: e, codigo: segundo.codigoDeTeste })).toEqual({ entrou: false, precisaCadastro: true });
+    for (let i = 3; i < CODIGOS_POR_HORA; i++) await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
     expect((await erroDe(pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado))).codigo).toBe("bloqueado");
     // O teto do dia (10): passa a hora, sobra o do dia.
     const h = resumoCurtoDoEmail(e);
@@ -217,8 +226,63 @@ describe("entrar sem senha (código no e-mail, pelo simulador)", () => {
     // De 40 IPs diferentes (já são 5 tentativas do e-mail): só 25 a mais chegam a conferir (30 por hora no total).
     const deMuitos = await Promise.all(errados.map((codigo, i) => erroDe(entrarComCodigo(outroDb, { email: e, codigo }, { ip: `198.51.100.${i + 1}` }))));
     expect(deMuitos.filter((x) => x.codigo === "nao_autenticado")).toHaveLength(ENTRADAS_POR_EMAIL - ENTRADAS_POR_EMAIL_E_IP);
-    // Passou do teto do e-mail: nem o código certo entra nesta hora (o risco registrado na decisão 0053).
+    // Passou do teto do e-mail: fora do aparelho que pediu o código, nem o código certo entra nesta hora.
     expect((await erroDe(entrarComCodigo(db, { email: e, codigo: codigoDeTeste }, { ip: "192.0.2.1" }))).codigo).toBe("bloqueado");
+    // O teto do dia por e-mail (fora do aparelho que pediu): passa a hora, sobra o do dia.
+    const h = resumoCurtoDoEmail(e);
+    await sql`UPDATE limite_tentativa SET contagem = 0 WHERE chave = ${`entrar:em:${h}`}`.execute(db);
+    await sql`UPDATE limite_tentativa SET contagem = ${ENTRADAS_POR_EMAIL_DIA} WHERE chave = ${`entrar:em-dia:${h}`}`.execute(db);
+    expect((await erroDe(entrarComCodigo(db, { email: e, codigo: codigoDeTeste }, { ip: "192.0.2.2" }))).codigo).toBe("bloqueado");
+  });
+
+  it("caso do revisor: 30 erros de 6 IPs esgotam o e-mail, mas a dona entra de outro IP pelo aparelho onde pediu o código", async () => {
+    const e = email();
+    const dona = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
+    // O atacante também pede códigos (para empurrar o da dona para fora dos 2 últimos do e-mail).
+    const atacante = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
+    await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado, atacante.aparelho);
+    const errados = Array.from({ length: 30 }, (_, i) => String((Number(dona.codigoDeTeste) + 1 + i) % 1_000_000).padStart(6, "0"));
+    const r = await Promise.all(errados.map((codigo, i) => erroDe(entrarComCodigo(outroDb, { email: e, codigo }, { ip: `203.0.113.${10 + (i % 6)}` }))));
+    expect(r.filter((x) => x.codigo === "nao_autenticado")).toHaveLength(ENTRADAS_POR_EMAIL);
+    // O e-mail está esgotado para quem não pediu o código neste aparelho.
+    expect((await erroDe(entrarComCodigo(db, { email: e, codigo: dona.codigoDeTeste }, { ip: "203.0.113.99" }))).codigo).toBe("bloqueado");
+    // A dona, de outro IP, no aparelho onde pediu: entra (o limite dela é só dela).
+    const entrou = await entrarComCodigo(
+      db,
+      { email: e, codigo: dona.codigoDeTeste, cadastro: { nome: `Dona ${s}`, telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } },
+      { ip: "198.51.100.200", aparelho: dona.aparelho },
+    );
+    expect(entrou).toMatchObject({ entrou: true, criada: true });
+    // No aparelho, também há teto (5 por hora): força bruta por ali para em 5.
+    const outro = email();
+    const meu = await pedirCodigoDeEntrada(db, { email: outro }, enviadorSimulado);
+    const noAparelho = await Promise.all(
+      errados.slice(0, 12).map((codigo) => erroDe(entrarComCodigo(outroDb, { email: outro, codigo: codigo === meu.codigoDeTeste ? "000000" : codigo }, { ip: null, aparelho: meu.aparelho }))),
+    );
+    expect(noAparelho.filter((x) => x.codigo === "nao_autenticado")).toHaveLength(ENTRADAS_NO_APARELHO_HORA);
+    // Os 2 últimos códigos do aparelho: o terceiro pedido no mesmo aparelho tira o primeiro.
+    const x = email();
+    const a1 = await pedirCodigoDeEntrada(db, { email: x }, enviadorSimulado);
+    const a2 = await pedirCodigoDeEntrada(db, { email: x }, enviadorSimulado, a1.aparelho);
+    const a3 = await pedirCodigoDeEntrada(db, { email: x }, enviadorSimulado, a1.aparelho);
+    expect(a2.aparelho).toBe(a1.aparelho);
+    expect(a3.aparelho).toBe(a1.aparelho);
+    if (a1.codigoDeTeste !== a2.codigoDeTeste && a1.codigoDeTeste !== a3.codigoDeTeste)
+      expect((await erroDe(entrarComCodigo(db, { email: x, codigo: a1.codigoDeTeste }, { ip: null, aparelho: a1.aparelho }))).codigo).toBe("nao_autenticado");
+    expect(await entrarComCodigo(db, { email: x, codigo: a2.codigoDeTeste }, { ip: null, aparelho: a1.aparelho })).toEqual({ entrou: false, precisaCadastro: true });
+  });
+
+  it("limpeza curta (o worker roda de hora em hora): códigos com mais de um dia e contagens com mais de 2 dias somem", async () => {
+    const e = email();
+    await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
+    await sql`UPDATE cliente_codigo SET criado_em = now() - interval '25 hours', expira_em = now() - interval '24 hours'
+      WHERE email_resumo = sha256(convert_to(${`email:${e}`}, 'UTF8'))`.execute(db);
+    await sql`UPDATE limite_tentativa SET janela = now() - interval '3 days' WHERE chave = ${`codigo:em:${resumoCurtoDoEmail(e)}`}`.execute(db);
+    const r = await limparDadosCurtosDaLoja(db);
+    expect(r.codigos).toBeGreaterThanOrEqual(1);
+    expect(r.tentativas).toBeGreaterThanOrEqual(1);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_codigo WHERE email_resumo = sha256(convert_to(${`email:${e}`}, 'UTF8'))`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM limite_tentativa WHERE chave = ${`codigo:em:${resumoCurtoDoEmail(e)}`}`.execute(db)).rows[0]!.n).toBe(0);
   });
 
   it("formato: e-mail, telefone e nome conferidos no servidor; campo a mais recusado", async () => {
@@ -338,6 +402,8 @@ describe("convênio no delivery: pedido pendente, a gestão decide (decisão 004
     canais: ["salao", "delivery"],
     ...mudar,
   });
+  const codigoDe = async (pedidoId: number) => (await sql<{ codigo: string }>`SELECT codigo FROM cliente_convenio_pedido WHERE id = ${pedidoId}`.execute(db)).rows[0]!.codigo;
+  const aprovar = async (pedidoId: number) => decidirPedidoDeVinculo(db, dono, { pedidoId, aprovar: true, codigo: await codigoDe(pedidoId) });
   const pedidoDe = async (contaId: number) => (await sql<{ id: number }>`SELECT id FROM cliente_convenio_pedido WHERE conta_id = ${contaId} AND pessoa_id IS NOT NULL ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
 
   beforeAll(async () => {
@@ -355,19 +421,30 @@ describe("convênio no delivery: pedido pendente, a gestão decide (decisão 004
     expect(naoAchou).toEqual({ enviado: true, mensagem: PEDIDO_DE_CONVENIO_ENVIADO });
     expect(achou).toEqual(naoAchou);
     expect(deNovo).toEqual(naoAchou);
-    expect(await verContaDoCliente(db, c.segredo)).toMatchObject({ convenios: { empresas: [], aguardando: true } });
+    // A conta vê o código de cada pedido (o que achou e o que não achou: iguais para ela), nunca a empresa.
+    const vendo = (await verContaDoCliente(db, c.segredo))!.convenios;
+    expect(vendo.empresas).toEqual([]);
+    expect(vendo.codigosAguardando).toHaveLength(2);
+    for (const k of vendo.codigosAguardando) expect(k).toMatch(/^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$/);
     // Pendente: sem desconto.
     expect(await revisar(c.contaId)).toMatchObject({ descontoCentavos: 0, desconto: null });
     // Quem não achou ninguém vê o mesmo "aguardando".
     const outra = await novaConta();
     await ligarContaAoConvenio(db, outra.segredo, { cpf: cpfSorteado() });
-    expect(await verContaDoCliente(db, outra.segredo)).toMatchObject({ convenios: { empresas: [], aguardando: true } });
+    expect((await verContaDoCliente(db, outra.segredo))!.convenios).toMatchObject({ empresas: [], codigosAguardando: [expect.any(String)] });
     // A gestão aprova: aparece a empresa e vale o desconto (20% do almoço: 12,00).
     const lista = await pedidosDeVinculo(db, dono);
     const meu = lista.find((p) => p.pessoa === `Pessoa CC ${s}` && p.situacao === "pendente")!;
     expect(meu).toMatchObject({ situacao: "pendente", empresa: `Empresa CC ${s}`, emailMascarado: expect.stringMatching(/^cl\*\*\*@exemplo\.com$/) });
     expect(JSON.stringify(lista)).not.toContain(c.email);
-    await decidirPedidoDeVinculo(db, dono, { pedidoId: meu.id, aprovar: true });
+    // Aprovar exige o código que a pessoa informou: sem ele ou errado, recusa; a lista da gestão não mostra o código.
+    const codigo = await codigoDe(meu.id);
+    expect(vendo.codigosAguardando).toContain(codigo);
+    expect(JSON.stringify(lista)).not.toContain(codigo);
+    expect((await erroDe(decidirPedidoDeVinculo(db, dono, { pedidoId: meu.id, aprovar: true }))).message).toBe(CODIGO_DO_VINCULO_NAO_CONFERE);
+    expect((await erroDe(decidirPedidoDeVinculo(db, dono, { pedidoId: meu.id, aprovar: true, codigo: "AAA-AAA" === codigo ? "BBB-BBB" : "AAA-AAA" }))).codigo).toBe("dados_invalidos");
+    // Digitado de qualquer jeito (minúsculas, sem o traço): confere.
+    await decidirPedidoDeVinculo(db, dono, { pedidoId: meu.id, aprovar: true, codigo: ` ${codigo.replace("-", "").toLowerCase()} ` });
     expect(await verContaDoCliente(db, c.segredo)).toMatchObject({ convenios: { empresas: [`Empresa CC ${s}`] } });
     expect(await revisar(c.contaId)).toMatchObject({ descontoCentavos: 1200, totalCentavos: 6400, desconto: { tipo: "convenio" } });
     // Decidido não se decide de novo; quem não cuida dos convênios não vê nem decide.
@@ -381,10 +458,12 @@ describe("convênio no delivery: pedido pendente, a gestão decide (decisão 004
     expect(await ligarContaAoConvenio(db, verdadeira.segredo, { cpf: CPF })).toEqual({ enviado: true, mensagem: PEDIDO_DE_CONVENIO_ENVIADO });
     const pedido = await pedidoDe(verdadeira.contaId);
     expect((await pedidosDeVinculo(db, dono)).find((p) => p.id === pedido)).toMatchObject({ situacao: "pendente", outraLigada: true });
-    expect((await erroDe(decidirPedidoDeVinculo(db, dono, { pedidoId: pedido, aprovar: true }))).message).toMatch(/Desfaça aquele vínculo/);
+    // Dois pedidos com o mesmo CPF (o indevido e o verdadeiro): códigos diferentes; a gestão sabe qual é qual.
+    expect(await codigoDe(pedido)).not.toBe(await codigoDe(indevida.id));
+    expect((await erroDe(aprovar(pedido))).message).toMatch(/Desfaça aquele vínculo/);
     await desfazerVinculo(db, dono, { pedidoId: indevida.id });
     expect((await sql<{ motivo: string; por: number }>`SELECT motivo, por FROM cliente_convenio_fim WHERE pedido_id = ${indevida.id}`.execute(db)).rows).toEqual([{ motivo: "gestao", por: dono.usuarioId }]);
-    await decidirPedidoDeVinculo(db, dono, { pedidoId: pedido, aprovar: true });
+    await aprovar(pedido);
     expect(await revisar(verdadeira.contaId)).toMatchObject({ descontoCentavos: 1200 });
     // Auditoria da gestão sem dado do cliente.
     const aud = (await sql<{ detalhes: Record<string, unknown> }>`SELECT detalhes FROM auditoria WHERE alvo_tipo = 'convenio_vinculo' ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!;
@@ -395,7 +474,7 @@ describe("convênio no delivery: pedido pendente, a gestão decide (decisão 004
     const c = await novaConta();
     await ligarContaAoConvenio(db, c.segredo, { codigo: CODIGO.toLowerCase() });
     const p1 = await pedidoDe(c.contaId);
-    await decidirPedidoDeVinculo(db, dono, { pedidoId: p1, aprovar: true });
+    await aprovar(p1);
     // 30% do almoço (60,00) = 18,00.
     expect(await revisar(c.contaId)).toMatchObject({ descontoCentavos: 1800, desconto: { texto: `Convênio de empresa (Empresa Código ${s})` } });
     // A pessoa do CPF também está num segundo convênio (10%, todos os produtos e a entrega fora).
@@ -408,10 +487,24 @@ describe("convênio no delivery: pedido pendente, a gestão decide (decisão 004
     await ligarContaAoConvenio(db, d.segredo, { cpf: DOIS });
     const pedidos = (await sql<{ id: number; convenio_id: number }>`SELECT id, convenio_id FROM cliente_convenio_pedido WHERE conta_id = ${d.contaId} ORDER BY id`.execute(db)).rows;
     expect(pedidos.map((x) => x.convenio_id).sort()).toEqual([a, b].sort());
-    for (const x of pedidos) await decidirPedidoDeVinculo(db, dono, { pedidoId: x.id, aprovar: true });
+    // Um pedido só (um código) mesmo com o documento em dois convênios: a conta não descobre em quantos ele está.
+    expect(new Set(await Promise.all(pedidos.map((x) => codigoDe(x.id)))).size).toBe(1);
+    expect((await verContaDoCliente(db, d.segredo))!.convenios.codigosAguardando).toHaveLength(1);
+    for (const x of pedidos) await aprovar(x.id);
     // A: 10% de 70,00 = 7,00; B: 25% do almoço (60,00) = 15,00. Vale o maior, sem somar.
     expect(await revisar(d.contaId)).toMatchObject({ descontoCentavos: 1500, desconto: { texto: `Convênio de empresa (Dois B ${s})` } });
     expect((await verContaDoCliente(db, d.segredo))!.convenios.empresas.sort()).toEqual([`Dois A ${s}`, `Dois B ${s}`].sort());
+  });
+
+  it("erros de digitação não tiram a vez: 5 pedidos que não acharam ninguém e depois o crachá certo chegam à gestão", async () => {
+    const c = await novaConta();
+    for (let i = 0; i < 5; i++) await ligarContaAoConvenio(db, c.segredo, { codigo: `ERRADO${s}${i}` });
+    // Passam os 10 minutos (o teto de 5 tentativas em 10 minutos é outro limite).
+    await sql`UPDATE limite_tentativa SET janela = janela - interval '10 minutes' WHERE chave = ${`conv:10min:conta:${c.contaId}`}`.execute(db);
+    await ligarContaAoConvenio(db, c.segredo, { codigo: CODIGO });
+    const certo = await pedidoDe(c.contaId);
+    expect((await pedidosDeVinculo(db, dono)).find((p) => p.id === certo)).toMatchObject({ situacao: "pendente", pessoa: `Pessoa Código ${s}` });
+    expect((await verContaDoCliente(db, c.segredo))!.convenios.codigosAguardando).toHaveLength(6);
   });
 
   it("toda tentativa conta: 20 em paralelo na mesma conta, só 5 chegam à busca; o CPF nunca é guardado", async () => {
@@ -444,8 +537,8 @@ describe("exclusão a pedido (LGPD): o que fica guardado", () => {
     })).id;
     await salvarPessoaDoConvenio(db, dono, { convenioId: conv, nome: `Pessoa Lista ${s}`, cpf });
     await ligarContaAoConvenio(db, c.segredo, { cpf });
-    const pedido = (await sql<{ id: number }>`SELECT id FROM cliente_convenio_pedido WHERE conta_id = ${c.contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!.id;
-    await decidirPedidoDeVinculo(db, dono, { pedidoId: pedido, aprovar: true });
+    const pedido = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${c.contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
+    await decidirPedidoDeVinculo(db, dono, { pedidoId: pedido.id, aprovar: true, codigo: pedido.codigo });
     expect((await erroDe(apagarContaDoCliente(db, c.segredo, {}))).message).toMatch(/Confirme/);
     await apagarContaDoCliente(db, c.segredo, { confirmar: true });
     expect(await contaDaSessao(db, c.segredo)).toBeNull();

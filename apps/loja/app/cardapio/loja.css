@@ -98,3 +98,4 @@
 /* E-mail comprido (sem espaço) quebra a linha em vez de alargar a página no celular. */
 .lo-conta { max-width: 640px; overflow-wrap: anywhere; }
 .lo-conta .lo-cartao h2 { font-size: 1.125rem; }
+.lo-codigo { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; letter-spacing: 0.08em; white-space: nowrap; }

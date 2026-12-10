@@ -27,6 +27,8 @@
  * contingência e pede os cancelamentos. Sem emissor ligado, só cria as notas (ficam pendentes).
  * Batimento (E22, decisão 0049, migração 0066): a cada 15 s, DENTRO do laço da entrega à produção, grava que o laço está
  * girando. A saúde (/api/saude) e o vigia do servidor avisam os sócios se a batida ficar velha (worker parado ou travado).
+ * Loja online (E26 parte 2, decisão 0053): a cada hora (e ao subir), a limpeza curta dos códigos de entrada e das
+ * contagens de tentativas (LGPD), mesmo sem movimento na loja.
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
@@ -35,6 +37,7 @@ import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
+import { limparDadosCurtosDaLoja } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -292,6 +295,22 @@ function voltaDoFiscal() {
 }
 voltaDoFiscal();
 const relogioDoFiscal = setInterval(voltaDoFiscal, FISCAL_A_CADA_MS);
+
+// Loja online (E26 parte 2, decisão 0053, LGPD): limpeza curta a cada hora (e ao subir), mesmo sem movimento na loja:
+// códigos de entrada com mais de um dia e contagens de tentativas com mais de 2 dias. Erro não para o worker.
+const LIMPEZA_DA_LOJA_A_CADA_MS = 60 * 60 * 1000;
+let limpezaEmAndamento: Promise<void> | null = null;
+function voltaDaLimpezaDaLoja() {
+  if (saindo || limpezaEmAndamento) return;
+  limpezaEmAndamento = limparDadosCurtosDaLoja(db)
+    .then((r) => {
+      if (r.codigos + r.tentativas > 0) log("info", "limpeza curta da loja online", r);
+    })
+    .catch((erro: unknown) => log("erro", "falha na limpeza curta da loja online", { erro: erro instanceof Error ? erro.message : String(erro) }))
+    .finally(() => (limpezaEmAndamento = null));
+}
+voltaDaLimpezaDaLoja();
+const relogioDaLimpezaDaLoja = setInterval(voltaDaLimpezaDaLoja, LIMPEZA_DA_LOJA_A_CADA_MS);
 log("info", "worker no ar", { fuso });
 
 for (const sinal of ["SIGINT", "SIGTERM"] as const) {
@@ -303,7 +322,8 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(relogioDoFinanceiro);
     clearInterval(relogioDoPix);
     clearInterval(relogioDoFiscal);
-    await Promise.all([boss.stop({ graceful: true, timeout: 20000 }), voltaEmAndamento, vitrineEmAndamento, financeiroEmAndamento, pixEmAndamento, fiscalEmAndamento]);
+    clearInterval(relogioDaLimpezaDaLoja);
+    await Promise.all([boss.stop({ graceful: true, timeout: 20000 }), voltaEmAndamento, vitrineEmAndamento, financeiroEmAndamento, pixEmAndamento, fiscalEmAndamento, limpezaEmAndamento]);
     await db.destroy();
     process.exit(0);
   });

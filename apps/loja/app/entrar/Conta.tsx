@@ -278,12 +278,24 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
             Ligado ao convênio de {conta.convenios.empresas.join(" e ")}: o desconto aparece no resumo do pedido quando vale.
           </p>
         )}
-        {conta.convenios.aguardando && (
-          <p className="lo-suave" data-testid="convenio-aguardando">
-            Pedido enviado: a loja vai confirmar com a empresa. O desconto aparece quando for aprovado.
-          </p>
+        {conta.convenios.codigosAguardando.length > 0 && (
+          <div className="lo-suave" data-testid="convenio-aguardando">
+            <p>Pedido enviado: a loja vai confirmar com a empresa. O desconto aparece quando for aprovado.</p>
+            <p>
+              Informe à empresa ou à loja {conta.convenios.codigosAguardando.length === 1 ? "este código" : "estes códigos"}:{" "}
+              {conta.convenios.codigosAguardando.map((c, i) => (
+                <span key={c}>
+                  {i > 0 && ", "}
+                  <strong className="lo-codigo" data-testid="codigo-do-pedido">
+                    {c}
+                  </strong>
+                </span>
+              ))}
+              . Sem ele, o pedido não é aprovado.
+            </p>
+          </div>
         )}
-        {(conta.convenios.empresas.length > 0 || conta.convenios.aguardando) && (
+        {(conta.convenios.empresas.length > 0 || conta.convenios.codigosAguardando.length > 0) && (
           <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("convenio-desligar", {}, "Convênio desligado.")}>
             {conta.convenios.empresas.length > 0 ? "Desligar o convênio" : "Desistir do pedido"}
           </button>

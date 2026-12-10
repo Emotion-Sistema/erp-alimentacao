@@ -120,6 +120,9 @@ test("convênio na loja: o pedido fica aguardando a confirmação, com a mesma r
   await expect(bloco.getByTestId("convenio-resposta")).toHaveText("Pedido enviado: a loja vai confirmar com a empresa. O desconto aparece quando for aprovado.");
   await page.reload();
   await expect(bloco.getByTestId("convenio-aguardando")).toBeVisible();
+  // O código do pedido, para informar à empresa ou à loja (a gestão confere antes de aprovar).
+  await expect(bloco.getByTestId("convenio-aguardando")).toContainText("Informe à empresa ou à loja este código");
+  await expect(bloco.getByTestId("codigo-do-pedido")).toHaveText(/^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$/);
   await expect(bloco.getByTestId("convenios-ligados")).toHaveCount(0);
   await semEstouroDeLargura(page);
   await bloco.getByRole("button", { name: "Desistir do pedido" }).click();

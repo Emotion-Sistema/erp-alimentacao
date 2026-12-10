@@ -19,9 +19,18 @@ export const CODIGO_VALE_MINUTOS = 10;
 /** Códigos pedidos para o mesmo e-mail: por hora e por dia (um código novo NÃO derruba o anterior que ainda vale). */
 export const CODIGOS_POR_HORA = 5;
 export const CODIGOS_POR_DIA = 10;
-/** Tentativas de entrar (certas ou erradas) por hora: do mesmo e-mail num mesmo IP, e do e-mail no total. */
+/** Só os últimos códigos pedidos servem para entrar (os mais antigos, mesmo dentro do prazo, não). */
+export const CODIGOS_ACEITOS = 2;
+/**
+ * Tentativas de entrar (certas ou erradas). No aparelho que pediu o código (cookie curto): um limite só daquele aparelho,
+ * por hora e por dia, que as tentativas de outros aparelhos e IPs não gastam. Fora dele: do mesmo e-mail num mesmo IP
+ * por hora, e do e-mail no total, por hora e por dia.
+ */
+export const ENTRADAS_NO_APARELHO_HORA = 5;
+export const ENTRADAS_NO_APARELHO_DIA = 10;
 export const ENTRADAS_POR_EMAIL_E_IP = 5;
 export const ENTRADAS_POR_EMAIL = 30;
+export const ENTRADAS_POR_EMAIL_DIA = 60;
 /** O aparelho fica logado por este tempo sem precisar de código. */
 export const SESSAO_DIAS = 90;
 
@@ -42,10 +51,11 @@ export type ContaDoCliente = {
   /** A conta está ligada ao cadastro de um funcionário (desconto de funcionário). Nunca o nome nem o login dele. */
   funcionario: boolean;
   /**
-   * Convênios: as empresas dos vínculos já APROVADOS pela loja, e se há pedido aguardando confirmação. O nome da empresa
-   * só aparece depois da aprovação.
+   * Convênios: as empresas dos vínculos já APROVADOS pela loja, e os códigos dos pedidos aguardando confirmação (a pessoa
+   * informa o código à empresa ou à loja; a gestão confere antes de aprovar). O nome da empresa só aparece depois da
+   * aprovação.
    */
-  convenios: { empresas: string[]; aguardando: boolean };
+  convenios: { empresas: string[]; codigosAguardando: string[] };
 };
 
 /** "32999998888" -> "(32) 99999-8888"; "3233334444" -> "(32) 3333-4444". */

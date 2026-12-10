@@ -25,9 +25,13 @@ import { porcentoDoFuncionario } from "./caixa-conta";
 import type { EnviadorDeCodigo } from "./cliente-codigo-envio";
 import {
   CODIGO_VALE_MINUTOS,
+  CODIGOS_ACEITOS,
   CODIGOS_POR_DIA,
   CODIGOS_POR_HORA,
+  ENTRADAS_NO_APARELHO_DIA,
+  ENTRADAS_NO_APARELHO_HORA,
   ENTRADAS_POR_EMAIL,
+  ENTRADAS_POR_EMAIL_DIA,
   ENTRADAS_POR_EMAIL_E_IP,
   FUNCIONARIO_NAO_LIGOU,
   PEDIDO_DE_CONVENIO_ENVIADO,
@@ -35,7 +39,7 @@ import {
   VERSAO_DO_ACEITE,
   type ContaDoCliente,
 } from "./cliente-conta-comum";
-import { convenioNoDeliveryAgora, PEDIDO_DE_VINCULO_VALE_DIAS, pessoasDoConvenioNoDelivery } from "./convenios";
+import { codigoDoPedidoDeVinculo, convenioNoDeliveryAgora, PEDIDO_DE_VINCULO_VALE_DIAS, pessoasDoConvenioNoDelivery } from "./convenios";
 import { descontoDoConvenio } from "./convenios-comum";
 import { ErroDeRegra } from "./erros";
 import { reservarTentativa, resumoCurto, type ChaveDaTentativa } from "./limite-tentativa";
@@ -95,7 +99,12 @@ const esquemaPedirCodigo = z.object({ email: esquemaEmail }, { error: "E-mail in
  * códigos para o e-mail de alguém não tira a entrada dessa pessoa. Com o simulador, o código volta na resposta (só em
  * ambiente de teste; o servidor de verdade não tem simulador).
  */
-export async function pedirCodigoDeEntrada(db: Banco, dados: unknown, enviador: EnviadorDeCodigo | null): Promise<{ enviado: true; valeMinutos: number; codigoDeTeste?: string }> {
+export async function pedirCodigoDeEntrada(
+  db: Banco,
+  dados: unknown,
+  enviador: EnviadorDeCodigo | null,
+  aparelhoAtual: unknown = null,
+): Promise<{ enviado: true; valeMinutos: number; codigoDeTeste?: string; aparelho: string }> {
   const d = validar(esquemaPedirCodigo, dados);
   if (!enviador) throw new ErroDeRegra("conflito", "A conta do cliente ainda não está disponível. Você pode pedir sem conta, só com nome e telefone.");
   const h = resumoCurtoDoEmail(d.email);
@@ -108,12 +117,24 @@ export async function pedirCodigoDeEntrada(db: Banco, dados: unknown, enviador: 
     "Muitos códigos pedidos para este e-mail. Use o último código que chegou ou espere um pouco.",
   );
   const codigo = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  // Limpeza certa: código com mais de um dia não serve para nada.
+  // O aparelho que pede: o mesmo segredo curto se já tinha (pedir dois códigos no mesmo aparelho), ou um novo.
+  const aparelho = typeof aparelhoAtual === "string" && FORMATO_DO_SEGREDO.test(aparelhoAtual) ? aparelhoAtual : randomBytes(32).toString("base64url");
+  // Limpeza certa também aqui (o worker garante a mesma limpeza sem movimento): código com mais de um dia não serve.
   await sql`DELETE FROM cliente_codigo WHERE criado_em < now() - interval '1 day'`.execute(db);
-  await sql`INSERT INTO cliente_codigo (email_resumo, codigo_resumo, expira_em)
-    VALUES (${resumoDoEmail(d.email)}, ${resumoDoCodigo(d.email, codigo)}, now() + make_interval(mins => ${CODIGO_VALE_MINUTOS}))`.execute(db);
+  await sql`INSERT INTO cliente_codigo (email_resumo, codigo_resumo, aparelho_resumo, expira_em)
+    VALUES (${resumoDoEmail(d.email)}, ${resumoDoCodigo(d.email, codigo)}, ${sha(`aparelho:${aparelho}`)}, now() + make_interval(mins => ${CODIGO_VALE_MINUTOS}))`.execute(db);
   await enviador.enviar(d.email, codigo);
-  return { enviado: true, valeMinutos: CODIGO_VALE_MINUTOS, ...(enviador.simulacao ? { codigoDeTeste: codigo } : {}) };
+  return { enviado: true, valeMinutos: CODIGO_VALE_MINUTOS, ...(enviador.simulacao ? { codigoDeTeste: codigo } : {}), aparelho };
+}
+
+/**
+ * Limpeza curta (decisão 0053, LGPD): códigos de entrada com mais de um dia e contagens de tentativas com mais de 2 dias.
+ * Roda no worker de tempos em tempos (mesmo sem movimento na loja) e também quando alguém tenta algo.
+ */
+export async function limparDadosCurtosDaLoja(db: Banco): Promise<{ codigos: number; tentativas: number }> {
+  const c = await sql`DELETE FROM cliente_codigo WHERE criado_em < now() - interval '1 day'`.execute(db);
+  const t = await sql`DELETE FROM limite_tentativa WHERE janela < now() - interval '2 days'`.execute(db);
+  return { codigos: Number(c.numAffectedRows ?? 0), tentativas: Number(t.numAffectedRows ?? 0) };
 }
 
 const esquemaEntrar = z
@@ -142,32 +163,60 @@ const esquemaEntrar = z
 export type EntradaDoCliente = { entrou: true; segredo: string; expiraEm: Date; criada: boolean } | { entrou: false; precisaCadastro: true };
 
 /**
- * Confere o código e entra. Toda tentativa (certa ou errada) é reservada ANTES de conferir: ENTRADAS_POR_EMAIL_E_IP por
- * hora do mesmo e-mail no mesmo IP, e ENTRADAS_POR_EMAIL por hora no total (rajada em paralelo não passa). Qualquer
- * código ainda válido do e-mail serve. Conta nova: precisa do cadastro (sem ele, devolve `precisaCadastro` e o código
- * continua valendo). Entrar encerra a sessão que o aparelho já tinha (`segredoAtual`).
+ * Confere o código e entra. Só os CODIGOS_ACEITOS últimos códigos servem. Toda tentativa (certa ou errada) é reservada
+ * ANTES de conferir (rajada em paralelo não passa):
+ * - no aparelho que pediu o código (`origem.aparelho`, cookie curto): ENTRADAS_NO_APARELHO por hora e por dia, só dele;
+ *   servem os últimos códigos pedidos NESSE aparelho. Assim, tentativas de outros IPs e aparelhos (um ataque ao e-mail)
+ *   não bloqueiam a dona do e-mail, que digita o código no aparelho onde o pediu;
+ * - fora dele: ENTRADAS_POR_EMAIL_E_IP por hora do mesmo e-mail no mesmo IP, e ENTRADAS_POR_EMAIL por hora e
+ *   ENTRADAS_POR_EMAIL_DIA por dia do e-mail no total; servem os últimos códigos do e-mail.
+ * Conta nova: precisa do cadastro (sem ele, devolve `precisaCadastro` e o código continua valendo). Entrar encerra a
+ * sessão que o aparelho já tinha (`segredoAtual`).
  */
-export async function entrarComCodigo(db: Banco, dados: unknown, origem: Origem = { ip: null }, segredoAtual: unknown = null): Promise<EntradaDoCliente> {
+export async function entrarComCodigo(db: Banco, dados: unknown, origem: Origem & { aparelho?: unknown } = { ip: null }, segredoAtual: unknown = null): Promise<EntradaDoCliente> {
   const d = validar(esquemaEntrar, dados);
   const h = resumoCurtoDoEmail(d.email);
+  const er = resumoDoEmail(d.email);
+  const aparelho = typeof origem.aparelho === "string" && FORMATO_DO_SEGREDO.test(origem.aparelho) ? sha(`aparelho:${origem.aparelho}`) : null;
+  // O aparelho pediu um código que ainda vale? Então a tentativa conta só no limite dele.
+  const doAparelho =
+    aparelho !== null &&
+    (
+      await sql`SELECT 1 FROM cliente_codigo WHERE email_resumo = ${er} AND aparelho_resumo = ${aparelho} AND usado_em IS NULL AND expira_em > now() LIMIT 1`.execute(
+        db,
+      )
+    ).rows.length > 0;
+  const ap = aparelho ? resumoCurto("aparelho", aparelho.toString("hex")) : "";
   await exigirTentativa(
     db,
-    [
-      ...(origem.ip ? [{ chave: `entrar:em-ip:${h}:${resumoCurto("ip", origem.ip)}`, maximo: ENTRADAS_POR_EMAIL_E_IP, janela: "hora" as const }] : []),
-      { chave: `entrar:em:${h}`, maximo: ENTRADAS_POR_EMAIL, janela: "hora" },
-    ],
+    doAparelho
+      ? [
+          { chave: `entrar:em-ap:${h}:${ap}:hora`, maximo: ENTRADAS_NO_APARELHO_HORA, janela: "hora" },
+          { chave: `entrar:em-ap:${h}:${ap}:dia`, maximo: ENTRADAS_NO_APARELHO_DIA, janela: "dia" },
+        ]
+      : [
+          ...(origem.ip ? [{ chave: `entrar:em-ip:${h}:${resumoCurto("ip", origem.ip)}`, maximo: ENTRADAS_POR_EMAIL_E_IP, janela: "hora" as const }] : []),
+          { chave: `entrar:em:${h}`, maximo: ENTRADAS_POR_EMAIL, janela: "hora" },
+          { chave: `entrar:em-dia:${h}`, maximo: ENTRADAS_POR_EMAIL_DIA, janela: "dia" },
+        ],
     "Muitas tentativas com este e-mail. Espere um pouco e peça um código novo.",
   );
-  const er = resumoDoEmail(d.email);
   const segredo = randomBytes(32).toString("base64url");
   const anterior = await contaDaSessao(db, segredoAtual);
   const r = await db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`cliente_codigo:${er.toString("hex")}`}))`.execute(trx);
-    await sql`DELETE FROM cliente_codigo WHERE criado_em < now() - interval '1 day'`.execute(trx);
     const validos = (
-      await sql<{ id: string; codigo_resumo: Buffer }>`
-        SELECT id, codigo_resumo FROM cliente_codigo
-        WHERE email_resumo = ${er} AND usado_em IS NULL AND expira_em > now() ORDER BY id DESC FOR UPDATE`.execute(trx)
+      doAparelho
+        ? await sql<{ id: string; codigo_resumo: Buffer }>`
+            SELECT id, codigo_resumo FROM (
+              SELECT id, codigo_resumo, usado_em, expira_em FROM cliente_codigo
+              WHERE email_resumo = ${er} AND aparelho_resumo = ${aparelho} ORDER BY id DESC LIMIT ${CODIGOS_ACEITOS}) c
+            WHERE usado_em IS NULL AND expira_em > now()`.execute(trx)
+        : await sql<{ id: string; codigo_resumo: Buffer }>`
+            SELECT id, codigo_resumo FROM (
+              SELECT id, codigo_resumo, usado_em, expira_em FROM cliente_codigo
+              WHERE email_resumo = ${er} ORDER BY id DESC LIMIT ${CODIGOS_ACEITOS}) c
+            WHERE usado_em IS NULL AND expira_em > now()`.execute(trx)
     ).rows;
     const esperado = resumoDoCodigo(d.email, d.codigo);
     const c = validos.find((x) => timingSafeEqual(Buffer.from(x.codigo_resumo), esperado));
@@ -229,11 +278,12 @@ const conveniosAprovados = (db: Banco, contaId: number) =>
     ORDER BY p.id`.execute(db);
 /** Pedidos de convênio ainda sem decisão (inclusive os que não acharam ninguém: para o cliente, iguais). */
 const pedidosAguardando = (db: Banco, contaId: number) =>
-  sql<{ id: number }>`
-    SELECT p.id FROM cliente_convenio_pedido p
+  sql<{ codigo: string }>`
+    SELECT p.codigo FROM cliente_convenio_pedido p
     WHERE p.conta_id = ${contaId} AND p.pedido_em > now() - make_interval(days => ${PEDIDO_DE_VINCULO_VALE_DIAS})
       AND NOT EXISTS (SELECT 1 FROM cliente_convenio_decisao x WHERE x.pedido_id = p.id)
-      AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id)`.execute(db);
+      AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id)
+    GROUP BY p.codigo ORDER BY max(p.id) DESC`.execute(db);
 
 /** A conta, como a própria pessoa vê (só ela, pelo cookie do aparelho). */
 export async function verContaDoCliente(db: Banco, segredo: unknown): Promise<ContaDoCliente | null> {
@@ -252,7 +302,7 @@ export async function verContaDoCliente(db: Banco, segredo: unknown): Promise<Co
   return {
     ...d,
     funcionario: (await funcionarioAtivo(db, c.contaId)).rows.length > 0,
-    convenios: { empresas, aguardando: (await pedidosAguardando(db, c.contaId)).rows.length > 0 },
+    convenios: { empresas, codigosAguardando: (await pedidosAguardando(db, c.contaId)).rows.map((p) => p.codigo) },
   };
 }
 
@@ -459,19 +509,23 @@ export async function ligarContaAoConvenio(db: Banco, segredo: unknown, dados: u
   const achadas = await pessoasDoConvenioNoDelivery(db, unidadeId, d);
   await db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`cliente_convenio:${contaId}`}))`.execute(trx);
+    // Só contam no teto os pedidos que acharam uma pessoa: erros de digitação não tiram a vez do pedido certo.
     const abertos = (
-      await sql<{ pessoa_id: number | null }>`
+      await sql<{ pessoa_id: number }>`
         SELECT p.pessoa_id FROM cliente_convenio_pedido p
-        WHERE p.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id)
+        WHERE p.conta_id = ${contaId} AND p.pessoa_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id)
           AND (EXISTS (SELECT 1 FROM cliente_convenio_decisao x WHERE x.pedido_id = p.id AND x.aprovado)
             OR (NOT EXISTS (SELECT 1 FROM cliente_convenio_decisao x WHERE x.pedido_id = p.id) AND p.pedido_em > now() - make_interval(days => ${PEDIDO_DE_VINCULO_VALE_DIAS})))`.execute(trx)
     ).rows;
-    // Pedidos em aberto demais: não grava mais (a resposta continua a mesma).
-    if (abertos.length < L.abertosPorConta) {
+    // Um código sorteado por pedido (o mesmo para as linhas deste pedido, se o documento está em mais de um convênio):
+    // a conta mostra só códigos, nunca quantos convênios acharam a pessoa.
+    const codigo = codigoDoPedidoDeVinculo();
+    if (achadas.length === 0) await sql`INSERT INTO cliente_convenio_pedido (conta_id, codigo) VALUES (${contaId}, ${codigo})`.execute(trx);
+    // Pedidos achados em aberto demais: não grava mais (a resposta continua a mesma; os erros já têm o teto de tentativas).
+    else if (abertos.length < L.abertosPorConta) {
       const novas = achadas.filter((a) => !abertos.some((x) => x.pessoa_id === a.pessoaId));
-      if (achadas.length === 0) await sql`INSERT INTO cliente_convenio_pedido (conta_id) VALUES (${contaId})`.execute(trx);
       for (const a of novas)
-        await sql`INSERT INTO cliente_convenio_pedido (conta_id, convenio_id, pessoa_id) VALUES (${contaId}, ${a.convenioId}, ${a.pessoaId})`.execute(trx);
+        await sql`INSERT INTO cliente_convenio_pedido (conta_id, convenio_id, pessoa_id, codigo) VALUES (${contaId}, ${a.convenioId}, ${a.pessoaId}, ${codigo})`.execute(trx);
     }
     await evento(trx, contaId, "convenio_pedido");
   });

@@ -48,15 +48,20 @@ export function usarEnviador(fn: () => EnviadorDeCodigo | null) {
   obterEnviador = fn;
 }
 
-export function lerCookieDoCliente(req: Request): string | null {
+/** O aparelho que pediu o código de entrada (segredo curto; no banco, só o resumo junto do código). */
+export const COOKIE_DO_CODIGO = `${PREFIXO}erp_cliente_codigo`;
+
+function lerCookie(req: Request, cookie: string): string | null {
   for (const parte of (req.headers.get("cookie") ?? "").split(";")) {
     const [nome, ...valor] = parte.trim().split("=");
-    if (nome === COOKIE_CLIENTE) return valor.join("=") || null;
+    if (nome === cookie) return valor.join("=") || null;
   }
   return null;
 }
+export const lerCookieDoCliente = (req: Request) => lerCookie(req, COOKIE_CLIENTE);
 
 const seguro = () => (process.env.NODE_ENV === "production" ? "; Secure" : "");
+const cookieDoCodigo = (aparelho: string) => `${COOKIE_DO_CODIGO}=${aparelho}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${24 * 60 * 60}${seguro()}`;
 const cookieDaSessao = (segredo: string) => `${COOKIE_CLIENTE}=${segredo}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSAO_DIAS * 24 * 60 * 60}${seguro()}`;
 const cookieApagado = () => `${COOKIE_CLIENTE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${seguro()}`;
 /** O resumo do e-mail do corpo (o mesmo que a exclusão da conta apaga dos limites). */
@@ -134,10 +139,13 @@ export async function agirNaConta(req: Request, { params }: { params: Promise<{ 
     const corpo = await corpoJson(req, CORPO_MAXIMO);
     await limitar(db, GRUPO[a], req, { segredo, corpo });
     switch (a) {
-      case "codigo":
-        return json(await pedirCodigoDeEntrada(db, corpo, obterEnviador()));
+      case "codigo": {
+        // O aparelho que pediu o código ganha um cookie curto: digitar o código nele tem um limite só seu (decisão 0053).
+        const { aparelho, ...resposta } = await pedirCodigoDeEntrada(db, corpo, obterEnviador(), lerCookie(req, COOKIE_DO_CODIGO));
+        return json(resposta, 200, { "set-cookie": cookieDoCodigo(aparelho) });
+      }
       case "entrar": {
-        const r = await entrarComCodigo(db, corpo, { ip: ipDe(req) }, segredo);
+        const r = await entrarComCodigo(db, corpo, { ip: ipDe(req), aparelho: lerCookie(req, COOKIE_DO_CODIGO) }, segredo);
         if (!r.entrou) return json(r);
         return json({ entrou: true, criada: r.criada }, 200, { "set-cookie": cookieDaSessao(r.segredo) });
       }

@@ -9,8 +9,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   criarUsuario,
+  ENTRADAS_POR_EMAIL,
   enviadorSimulado,
   PEDIDO_DE_CONVENIO_ENVIADO,
+  resumoCurtoDoEmail,
   salvarBairroDaLojaOnline,
   salvarCategoria,
   salvarProduto,
@@ -128,6 +130,33 @@ describe("API da conta do cliente", () => {
     } finally {
       conta.usarEnviador(() => enviadorSimulado);
     }
+  });
+});
+
+describe("código ligado ao aparelho que o pediu", () => {
+  it("o pedido do código grava um cookie curto (HttpOnly, Strict, fora do JSON); com ele, a dona entra mesmo com o e-mail esgotado por outros IPs", async () => {
+    const email = `api.${s}.aparelho@exemplo.com`;
+    const r = await agir("codigo", { corpo: { email }, ip: "203.0.113.150" });
+    expect(r.status).toBe(200);
+    const corpo = await r.json();
+    expect(Object.keys(corpo).sort()).toEqual(["codigoDeTeste", "enviado", "valeMinutos"]);
+    const cookie = r.headers.get("set-cookie")!;
+    expect(cookie).toMatch(/^erp_cliente_codigo=[A-Za-z0-9_-]{43};/);
+    expect(cookie).toMatch(/HttpOnly/);
+    expect(cookie).toMatch(/SameSite=Strict/);
+    expect(cookie).not.toContain(corpo.codigoDeTeste);
+    // Outros IPs gastam o teto do e-mail (30 por hora), sem o cookie.
+    const errado = corpo.codigoDeTeste === "000000" ? "000001" : "000000";
+    await sql`INSERT INTO limite_tentativa (chave, janela, contagem) VALUES (${`entrar:em:${resumoCurtoDoEmail(email)}`}, date_trunc('hour', now()), ${ENTRADAS_POR_EMAIL})`.execute(db);
+    expect((await agir("entrar", { corpo: { email, codigo: errado }, ip: "198.51.100.77" })).status).toBe(429);
+    // A dona, com o cookie do aparelho onde pediu, de outro IP: entra.
+    const entrou = await agir("entrar", {
+      corpo: { email, codigo: corpo.codigoDeTeste, cadastro: { nome: "Dona API", telefone: "32999992222", aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } },
+      cookie: cookie.split(";")[0]!,
+      ip: "192.0.2.150",
+    });
+    expect(entrou.status).toBe(200);
+    expect(await entrou.json()).toEqual({ entrou: true, criada: true });
   });
 });
 
