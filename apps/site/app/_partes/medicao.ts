@@ -11,7 +11,8 @@ import { poolDeGravacaoDoSite } from "./orcamento";
 import type { Anotacao } from "./medicao-comum";
 
 export const MAXIMO_DE_CONTAGENS = 2000;
-const A_CADA_MS = 60_000;
+/** A cada quanto o site grava as somas (padrão 60 s; os testes de tela usam 2 s). */
+const aCadaMs = () => Math.max(1, Number(process.env.MEDICAO_A_CADA_SEGUNDOS ?? 60) || 60) * 1000;
 
 type Contagem = { tipo: "visita" | "clique"; caminho: string; origem: string; alvo: string; n: number };
 const g = globalThis as unknown as { __medicao?: { contagens: Map<string, Contagem>; relogio: ReturnType<typeof setInterval> | null; erroEm: number } };
@@ -35,7 +36,7 @@ export function anotar(a: Anotacao): boolean {
     estado.contagens.set(chave, { tipo: a.tipo, caminho: a.caminho, origem, alvo, n: 1 });
   }
   if (!estado.relogio) {
-    estado.relogio = setInterval(() => void descarregar(), A_CADA_MS);
+    estado.relogio = setInterval(() => void descarregar(), aCadaMs());
     estado.relogio.unref?.();
   }
   return true;

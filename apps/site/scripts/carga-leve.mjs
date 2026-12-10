@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global process, console, performance, fetch, AbortSignal */
 /**
  * Teste de carga leve do site (E25.7, decisão 0056). Sem ferramenta de fora: só o fetch do Node.
  *
