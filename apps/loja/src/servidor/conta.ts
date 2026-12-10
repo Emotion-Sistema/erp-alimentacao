@@ -4,10 +4,10 @@
  * - o aparelho logado guarda um segredo num cookie HttpOnly, SameSite=Lax (no servidor, só o resumo);
  * - todo POST exige o cabeçalho Origin da própria loja (o cookie não serve a outro site);
  * - limite de requisições por IP (atrás do nosso proxy; IPv6 pela faixa /64), por e-mail (pedir código e entrar), por
- *   conta e um fusível geral;
+ *   aparelho (o segredo do cookie) e um fusível geral, contado POR ÚLTIMO (quem já passou do próprio limite não gasta o
+ *   dos outros);
  * - resposta sem cache, fora da busca e sem detalhe técnico; nenhum dado de outra pessoa.
  */
-import { createHash } from "node:crypto";
 import { banco, type Banco } from "@erp/banco";
 import {
   apagarContaDoCliente,
@@ -24,6 +24,7 @@ import {
   limitarRequisicoes,
   mudarDadosDoCliente,
   pedirCodigoDeEntrada,
+  resumoCurtoDoEmail,
   SESSAO_DIAS,
   sairDaContaDoCliente,
   sairDeTodosOsAparelhos,
@@ -58,18 +59,22 @@ export function lerCookieDoCliente(req: Request): string | null {
 const seguro = () => (process.env.NODE_ENV === "production" ? "; Secure" : "");
 const cookieDaSessao = (segredo: string) => `${COOKIE_CLIENTE}=${segredo}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSAO_DIAS * 24 * 60 * 60}${seguro()}`;
 const cookieApagado = () => `${COOKIE_CLIENTE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${seguro()}`;
-const resumoDoEmail = (c: unknown) => {
-  const e = c && typeof c === "object" && "email" in c && typeof (c as { email: unknown }).email === "string" ? (c as { email: string }).email.trim().toLowerCase() : null;
-  return e ? createHash("sha256").update(e).digest("base64url").slice(0, 22) : null;
-};
+/** O resumo do e-mail do corpo (o mesmo que a exclusão da conta apaga dos limites). */
+const resumoDoEmail = (c: unknown) =>
+  c && typeof c === "object" && "email" in c && typeof (c as { email: unknown }).email === "string" ? resumoCurtoDoEmail((c as { email: string }).email) : null;
 
-/** Limites por minuto de cada ação (hipótese H6 da decisão 0053). O fusível geral protege o banco num ataque grande. */
+/**
+ * Limites por minuto de cada ação (hipótese H6 da decisão 0053): por IP, por e-mail e por APARELHO (o segredo do
+ * cookie). O fusível geral ("todos") protege o banco num ataque grande e é contado por último. O convênio faz a busca
+ * lenta (scrypt): o fusível dele é bem menor. Os tetos por hora e por dia ficam no domínio (limite_tentativa).
+ */
 export const LIMITES_DA_CONTA = {
-  ver: { ip: 120, conta: 120, email: 0, todos: 60_000 },
-  codigo: { ip: 10, conta: 0, email: 3, todos: 3_000 },
-  entrar: { ip: 30, conta: 0, email: 10, todos: 6_000 },
-  mexer: { ip: 60, conta: 60, email: 0, todos: 20_000 },
-  ligar: { ip: 10, conta: 10, email: 0, todos: 2_000 },
+  ver: { ip: 120, aparelho: 120, email: 0, todos: 60_000 },
+  codigo: { ip: 10, aparelho: 0, email: 3, todos: 3_000 },
+  entrar: { ip: 30, aparelho: 0, email: 10, todos: 6_000 },
+  mexer: { ip: 60, aparelho: 60, email: 0, todos: 20_000 },
+  funcionario: { ip: 10, aparelho: 10, email: 0, todos: 600 },
+  convenio: { ip: 10, aparelho: 10, email: 0, todos: 120 },
 } as const;
 type Grupo = keyof typeof LIMITES_DA_CONTA;
 
@@ -78,10 +83,11 @@ async function limitar(db: Banco, grupo: Grupo, req: Request, ctx: { segredo: st
   const ip = ipDe(req);
   const email = l.email ? resumoDoEmail(ctx.corpo) : null;
   await limitarRequisicoes(db, [
-    { chave: `cliente:${grupo}:todos`, maximo: l.todos },
     ...(ip ? [{ chave: chaveDoLimite(`cliente:${grupo}:ip`, ip), maximo: l.ip }] : []),
     ...(email ? [{ chave: `cliente:${grupo}:em:${email}`, maximo: l.email }] : []),
-    ...(ctx.segredo && l.conta ? [{ chave: chaveDoLimite(`cliente:${grupo}:conta`, ctx.segredo), maximo: l.conta }] : []),
+    ...(ctx.segredo && l.aparelho ? [{ chave: chaveDoLimite(`cliente:${grupo}:aparelho`, ctx.segredo), maximo: l.aparelho }] : []),
+    // Por último: quem passou do próprio limite não gasta o fusível de todos.
+    { chave: `cliente:${grupo}:todos`, maximo: l.todos },
   ]);
 }
 
@@ -110,9 +116,9 @@ const GRUPO: Record<AcaoDaConta, Grupo> = {
   sair: "mexer",
   "sair-de-todos": "mexer",
   apagar: "mexer",
-  funcionario: "ligar",
+  funcionario: "funcionario",
   "funcionario-desligar": "mexer",
-  convenio: "ligar",
+  convenio: "convenio",
   "convenio-desligar": "mexer",
 };
 
@@ -131,7 +137,7 @@ export async function agirNaConta(req: Request, { params }: { params: Promise<{ 
       case "codigo":
         return json(await pedirCodigoDeEntrada(db, corpo, obterEnviador()));
       case "entrar": {
-        const r = await entrarComCodigo(db, corpo);
+        const r = await entrarComCodigo(db, corpo, { ip: ipDe(req) }, segredo);
         if (!r.entrou) return json(r);
         return json({ entrou: true, criada: r.criada }, 200, { "set-cookie": cookieDaSessao(r.segredo) });
       }
@@ -150,7 +156,7 @@ export async function agirNaConta(req: Request, { params }: { params: Promise<{ 
       case "funcionario-desligar":
         return json(await desligarContaDoFuncionario(db, segredo));
       case "convenio":
-        return json(await ligarContaAoConvenio(db, segredo, corpo));
+        return json(await ligarContaAoConvenio(db, segredo, corpo, { ip: ipDe(req) }));
       case "convenio-desligar":
         return json(await desligarContaDoConvenio(db, segredo));
     }

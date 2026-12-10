@@ -118,6 +118,27 @@ test("aplicativo instalável: sem conexão, o cardápio guardado aparece e avisa
   await expect.poll(() => page.evaluate(async () => !!(await caches.match("/api/loja/cardapio")))).toBe(true);
   const r = await page.request.get(URL_LOJA + "/manifest.webmanifest");
   expect((await r.json()).start_url).toBe("/cardapio");
+  // Com o aparelho logado, a conta e a revisão do pedido passam pela rede e nunca entram no cache.
+  await criarConta(page, `tela.cache.${Date.now()}@exemplo.com`);
+  await page.goto(URL_LOJA + "/cardapio");
+  await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+  await abrirPedidoNoCelular(page);
+  await page.getByLabel("Retirar na loja").check();
+  await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
+  const guardados = await page.evaluate(async () => {
+    const urls: string[] = [];
+    for (const nome of await caches.keys()) for (const req of await (await caches.open(nome)).keys()) urls.push(`${nome} ${new URL(req.url).pathname}`);
+    return urls;
+  });
+  expect(guardados.length).toBeGreaterThan(0);
+  for (const u of guardados) {
+    expect(u, u).toMatch(/^emotion-loja-\S+ (\/cardapio|\/api\/loja\/cardapio|\/_next\/static\/.+)$/);
+    expect(u).not.toMatch(/\/api\/loja\/(conta|revisar|pedir)/);
+  }
+  // A versão do cache é a desta montagem (o /sw.js carimba), uma só.
+  const sw = await (await page.request.get(URL_LOJA + "/sw.js")).text();
+  const versao = /const VERSAO = "(emotion-loja-[^"]+)"/.exec(sw)![1];
+  expect(new Set(guardados.map((u) => u.split(" ")[0]))).toEqual(new Set([versao]));
 
   await context.setOffline(true);
   try {

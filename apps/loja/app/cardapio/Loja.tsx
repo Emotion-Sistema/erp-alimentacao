@@ -468,7 +468,7 @@ export function Loja() {
                       />
                     </label>
                     <p className="lo-suave">
-                      Só para o pedido: ficam neste aparelho.{" "}
+                      Não guardamos seu nome e telefone: eles ficam só neste aparelho, para o pedido.{" "}
                       {conta?.entrarDisponivel && <a href="/entrar">Entrar na conta (opcional)</a>}
                     </p>
                   </>

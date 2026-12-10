@@ -9,7 +9,21 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TOTP } from "otpauth";
 import { criarBanco, type Banco } from "@erp/banco";
-import { CARGOS, enviadorSimulado, entrarComCodigo, guardarNaContaDoCliente, pedirCodigoDeEntrada, semear, SENHA_DE_TESTE, VERSAO_DO_ACEITE } from "@erp/dominio";
+import {
+  CARGOS,
+  enviadorSimulado,
+  entrarComCodigo,
+  guardarNaContaDoCliente,
+  ligarContaAoConvenio,
+  pedirCodigoDeEntrada,
+  salvarBairroDaLojaOnline,
+  salvarConvenio,
+  salvarPessoaDoConvenio,
+  semear,
+  SENHA_DE_TESTE,
+  VERSAO_DO_ACEITE,
+} from "@erp/dominio";
+import { atorDoCargo } from "../../../packages/dominio/testes/apoio";
 import * as r from "../src/servidor/rotas";
 
 const BASE = "http://gestao.teste";
@@ -50,8 +64,17 @@ beforeAll(async () => {
   const { codigoDeTeste } = await pedirCodigoDeEntrada(db, { email: EMAIL }, enviadorSimulado);
   const e = await entrarComCodigo(db, { email: EMAIL, codigo: codigoDeTeste, cadastro: { nome: NOME, telefone: TELEFONE, aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!e.entrou) throw new Error("não entrou");
-  const bairro = (await db.selectFrom("loja_online_bairro" as never).select("id" as never).executeTakeFirst()) as { id: number } | undefined;
-  await guardarNaContaDoCliente(db, e.segredo, { ...(bairro ? { endereco: { bairroId: bairro.id, rua: RUA, numero: "10" } } : {}) });
+  // O endereço guardado num bairro da área de entrega, e um pedido de vínculo com um convênio (a gestão vê esse pedido).
+  const gerente = await atorDoCargo(db, "gerente_geral");
+  const dono = await atorDoCargo(db, "dono");
+  const v = await salvarBairroDaLojaOnline(db, gerente, { nome: `Bairro Gestão ${s}`, taxaCentavos: 500, minutosEntrega: 10 });
+  const bairroId = v.bairros.find((b) => b.nome === `Bairro Gestão ${s}`)!.id;
+  await guardarNaContaDoCliente(db, e.segredo, { endereco: { bairroId, rua: RUA, numero: "10" } });
+  const convenio = await salvarConvenio(db, dono, {
+    regras: { empresa: `Empresa Gestão ${s}`, cnpj: null, contato: null, ativo: true, vigenciaInicio: "2026-01-01", vigenciaFim: null, desconto: { tipo: "porcento", porcento: 10 }, categorias: null, dias: [0, 1, 2, 3, 4, 5, 6], horario: null, identificacao: "codigo", quemPaga: "pessoa", limite: null, canais: ["delivery"] },
+  });
+  await salvarPessoaDoConvenio(db, dono, { convenioId: convenio.id, nome: `Pessoa da Lista ${s}`, codigo: `GES${s}` });
+  await ligarContaAoConvenio(db, e.segredo, { codigo: `GES${s}` });
 });
 afterAll(() => db.destroy());
 
@@ -67,14 +90,10 @@ describe("dados do cliente da loja online na gestão (decisão 0053)", () => {
     const cookie = await entrarComo(cargo.replace("_", "."));
     const respostas: string[] = [];
     for (const [nome, ver] of LEITURAS) {
-      let texto = "";
-      try {
-        const resposta = await ver(req(`/api/${nome}`, "GET", cookie), { params: Promise.resolve({ id: "1" }) });
-        texto = await resposta.text();
-      } catch {
-        // Leitura que precisa de outro formato: não respondeu nada (logo, nada vazou).
-      }
-      respostas.push(`${nome}: ${texto}`);
+      // Sem engolir erro: toda leitura responde (200, ou a recusa do cargo, ou falta de parâmetro), nunca 500.
+      const resposta = await ver(req(`/api/${nome}`, "GET", cookie), { params: Promise.resolve({ id: "1" }) });
+      expect(resposta.status, `${cargo} ${nome}`).not.toBe(500);
+      respostas.push(`${nome}: ${await resposta.text()}`);
     }
     // A busca devolve o termo pesquisado (o que a pessoa digitou): conferem-se só os resultados.
     for (const q of [TELEFONE, EMAIL, NOME, s]) {
@@ -84,6 +103,12 @@ describe("dados do cliente da loja online na gestão (decisão 0053)", () => {
     respostas.push(await (await r.verAuditoria(req("/api/auditoria", "GET", cookie))).text());
     const tudo = respostas.join("\n");
     for (const dado of [TELEFONE, EMAIL, NOME, RUA]) expect(tudo.includes(dado), `${cargo} viu ${dado}`).toBe(false);
+  });
+
+  it("quem cuida dos convênios vê o pedido de vínculo só com o e-mail mascarado (para confirmar com a pessoa)", async () => {
+    const cookie = await entrarComo("dono");
+    const lista = (await (await r.verPedidosDeVinculo(req("/api/convenios/vinculos", "GET", cookie))).json()) as { pessoa: string; emailMascarado: string; situacao: string }[];
+    expect(lista.find((p) => p.pessoa === `Pessoa da Lista ${s}`)).toMatchObject({ situacao: "pendente", emailMascarado: "cl***@exemplo.com" });
   });
 
   it("a seção Loja online mostra só quantas contas existem (para quem configura a loja)", async () => {

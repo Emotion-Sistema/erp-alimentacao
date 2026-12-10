@@ -845,31 +845,36 @@ export async function aplicarConvenio(db: Banco, ator: Ator | null, dados: unkno
 
 /**
  * Acha, entre os convênios VIGENTES que valem no delivery e se identificam por CPF ou por código (o modo "nome na lista"
- * não serve a distância), a pessoa ativa com este documento. Sem trava nem auditoria: quem chama (a conta do cliente)
- * limita as tentativas e registra a recusa sem o documento. Nulo: não achou (a mesma resposta para qualquer motivo).
+ * não serve a distância), TODAS as pessoas ativas com este documento (o mesmo CPF pode estar em mais de um convênio). É a
+ * conta lenta (scrypt): quem chama faz FORA de transação, depois de reservar a tentativa. Sem auditoria: o pedido de
+ * vínculo fica registrado (sem o documento) e a gestão decide.
  */
-export async function pessoaDoConvenioNoDelivery(
+export async function pessoasDoConvenioNoDelivery(
   db: Banco,
   unidadeId: number,
   ident: { cpf: string } | { codigo: string },
-): Promise<{ convenioId: number; pessoaId: number; empresa: string } | null> {
+): Promise<{ convenioId: number; pessoaId: number }[]> {
   const tipo = "cpf" in ident ? "cpf" : "codigo";
   const valor = "cpf" in ident ? cpfDigitado(ident.cpf) : codigoDigitado(ident.codigo);
-  if (!valor) return null;
+  if (!valor) return [];
   const agora = await agoraNaLoja(db, unidadeId);
   const candidatos = (await versoesAtuais(db, unidadeId))
     .map((v) => ({ v, r: regrasDaVersao(v) }))
     .filter(({ r }) => situacaoDoConvenio(r, agora.data) === "vigente" && r.canais.includes("delivery") && r.identificacao === tipo);
-  for (const { v, r } of candidatos) {
+  const achadas: { convenioId: number; pessoaId: number }[] = [];
+  for (const { v } of candidatos) {
     const { sal } = await convenioDaUnidade(db, unidadeId, v.convenio_id);
     const comDoc = (await pessoasAtuais(db, v.convenio_id)).filter((p) => p.ativa && (tipo === "cpf" ? p.cpf_resumo : p.codigo_resumo) && p.resumo_parametros);
     for (const parametros of new Set(comDoc.map((p) => p.resumo_parametros!))) {
       const h = await resumo(sal, `${tipo}:${valor}`, parametros);
       const p = comDoc.find((x) => x.resumo_parametros === parametros && (tipo === "cpf" ? x.cpf_resumo : x.codigo_resumo) === h);
-      if (p) return { convenioId: v.convenio_id, pessoaId: p.id, empresa: r.empresa };
+      if (p) {
+        achadas.push({ convenioId: v.convenio_id, pessoaId: p.id });
+        break;
+      }
     }
   }
-  return null;
+  return achadas;
 }
 
 /**
@@ -891,4 +896,169 @@ export async function convenioNoDeliveryAgora(
   const pessoa = (await pessoasAtuais(db, convenioId)).find((p) => p.id === pessoaId);
   if (!pessoa?.ativa) return null;
   return { regras, foraAgora: foraDaRegra(regras, agora, "delivery") };
+}
+
+// ---------------------------------------------------------------- pedidos de vínculo da loja online (gestão)
+
+/** Pedido pendente sem decisão por este tempo deixa de aparecer como pendente (para a gestão e para o cliente). */
+export const PEDIDO_DE_VINCULO_VALE_DIAS = 30;
+
+export type PedidoDeVinculo = {
+  id: number;
+  convenioId: number;
+  empresa: string;
+  pessoa: string;
+  /** O e-mail da conta, mascarado ("an***@exemplo.com"): para a pessoa confirmar que foi ela que pediu. */
+  emailMascarado: string;
+  pedidoEm: string;
+  situacao: "pendente" | "ligado" | "recusado" | "desfeito" | "desligado_pelo_cliente";
+  decisao: { aprovado: boolean; por: string; em: string } | null;
+  fim: { por: string | null; em: string } | null;
+  /** Outra conta já está ligada (e aprovada) a esta mesma pessoa: desfaça aquela antes de aprovar esta. */
+  outraLigada: boolean;
+};
+
+/** "ana.lima@exemplo.com" -> "an***@exemplo.com". */
+export function emailMascarado(email: string): string {
+  const [local = "", dominio = ""] = email.split("@");
+  return `${local.slice(0, 2)}***@${dominio}`;
+}
+
+/**
+ * Os pedidos de vínculo da loja online que acharam uma pessoa da lista: pendentes, ligados e o que mudou nos últimos 30
+ * dias. Quem cuida dos convênios (convenios.gerenciar). Nenhum dado do cliente além do e-mail mascarado.
+ */
+export async function pedidosDeVinculo(db: Banco, ator: Ator | null): Promise<PedidoDeVinculo[]> {
+  const quem = await daUnidade(db, ator, "convenios.gerenciar");
+  const r = await sql<{
+    id: number;
+    convenio_id: number;
+    pessoa_id: number;
+    email: string | null;
+    pedido_em: Date;
+    aprovado: boolean | null;
+    decidido_por: string | null;
+    decidido_em: Date | null;
+    fim_motivo: string | null;
+    fim_por: string | null;
+    fim_em: Date | null;
+    outra: boolean;
+  }>`
+    SELECT p.id, p.convenio_id, p.pessoa_id, d.email, p.pedido_em,
+      dc.aprovado, ud.nome AS decidido_por, dc.em AS decidido_em, f.motivo AS fim_motivo, uf.nome AS fim_por, f.em AS fim_em,
+      EXISTS (SELECT 1 FROM cliente_convenio_pedido o JOIN cliente_convenio_decisao od ON od.pedido_id = o.id AND od.aprovado
+              WHERE o.pessoa_id = p.pessoa_id AND o.id <> p.id AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = o.id)) AS outra
+    FROM cliente_convenio_pedido p
+    JOIN convenio c ON c.id = p.convenio_id AND c.unidade_id = ${quem.unidadeId}
+    LEFT JOIN cliente_dados d ON d.conta_id = p.conta_id
+    LEFT JOIN cliente_convenio_decisao dc ON dc.pedido_id = p.id
+    LEFT JOIN usuario ud ON ud.id = dc.por
+    LEFT JOIN cliente_convenio_fim f ON f.pedido_id = p.id
+    LEFT JOIN usuario uf ON uf.id = f.por
+    WHERE p.pessoa_id IS NOT NULL AND d.conta_id IS NOT NULL
+      AND (
+        (dc.pedido_id IS NULL AND f.pedido_id IS NULL AND p.pedido_em > now() - make_interval(days => ${PEDIDO_DE_VINCULO_VALE_DIAS}))
+        OR (dc.aprovado AND f.pedido_id IS NULL)
+        OR greatest(dc.em, f.em) > now() - interval '30 days'
+      )
+    ORDER BY (dc.pedido_id IS NULL AND f.pedido_id IS NULL) DESC, p.id DESC
+    LIMIT 500`.execute(db);
+  const nomes = new Map<number, string>();
+  const empresas = new Map<number, string>();
+  for (const id of new Set(r.rows.map((x) => x.convenio_id))) {
+    const [v] = await versoesAtuais(db, quem.unidadeId, id);
+    if (v) empresas.set(id, v.empresa);
+    for (const p of await pessoasAtuais(db, id)) nomes.set(p.id, p.nome);
+  }
+  return r.rows.map((x) => ({
+    id: x.id,
+    convenioId: x.convenio_id,
+    empresa: empresas.get(x.convenio_id) ?? "Convênio",
+    pessoa: nomes.get(x.pessoa_id) ?? "Pessoa",
+    emailMascarado: x.email ? emailMascarado(x.email) : "",
+    pedidoEm: new Date(x.pedido_em).toISOString(),
+    situacao: x.fim_motivo
+      ? x.fim_motivo === "gestao"
+        ? "desfeito"
+        : "desligado_pelo_cliente"
+      : x.aprovado === null
+        ? "pendente"
+        : x.aprovado
+          ? "ligado"
+          : "recusado",
+    decisao: x.aprovado === null ? null : { aprovado: x.aprovado, por: x.decidido_por!, em: new Date(x.decidido_em!).toISOString() },
+    fim: x.fim_em ? { por: x.fim_por, em: new Date(x.fim_em).toISOString() } : null,
+    outraLigada: x.outra,
+  }));
+}
+
+const esquemaDecidir = z.object({ pedidoId: id("Pedido"), aprovar: z.boolean({ error: "Diga se aprova ou recusa." }) }).strict();
+
+/**
+ * Aprova ou recusa um pedido de vínculo PENDENTE (uma vez só), com autor e hora, na auditoria. Aprovar quando outra conta
+ * já está ligada à mesma pessoa é recusado: desfaça aquele vínculo antes (a gestão decide quem é o dono verdadeiro).
+ */
+export async function decidirPedidoDeVinculo(db: Banco, ator: Ator | null, dados: unknown): Promise<PedidoDeVinculo[]> {
+  const quem = await daUnidade(db, ator, "convenios.gerenciar");
+  const d = validar(esquemaDecidir, dados);
+  await db.transaction().execute(async (trx) => {
+    const p = (
+      await sql<{ id: number; convenio_id: number; pessoa_id: number; decidido: boolean; fim: boolean }>`
+        SELECT p.id, p.convenio_id, p.pessoa_id,
+          EXISTS (SELECT 1 FROM cliente_convenio_decisao x WHERE x.pedido_id = p.id) AS decidido,
+          EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id) AS fim
+        FROM cliente_convenio_pedido p JOIN convenio c ON c.id = p.convenio_id AND c.unidade_id = ${quem.unidadeId}
+        WHERE p.id = ${d.pedidoId} FOR UPDATE OF p`.execute(trx)
+    ).rows[0];
+    if (!p) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio_pessoa_vinculo:${p.pessoa_id}`}))`.execute(trx);
+    if (p.decidido || p.fim) throw new ErroDeRegra("conflito", "Este pedido já foi decidido.");
+    if (d.aprovar) {
+      const outra = await sql`
+        SELECT 1 FROM cliente_convenio_pedido o JOIN cliente_convenio_decisao od ON od.pedido_id = o.id AND od.aprovado
+        WHERE o.pessoa_id = ${p.pessoa_id} AND o.id <> ${p.id} AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = o.id)`.execute(trx);
+      if (outra.rows.length) throw new ErroDeRegra("conflito", "Outra conta já está ligada a esta pessoa. Desfaça aquele vínculo antes de aprovar este.");
+    }
+    await sql`INSERT INTO cliente_convenio_decisao (pedido_id, aprovado, por) VALUES (${p.id}, ${d.aprovar}, ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "convenios.gerenciar",
+      resultado: "permitido",
+      alvoTipo: "convenio_vinculo",
+      alvoId: p.id,
+      detalhes: { operacao: d.aprovar ? "aprovar_vinculo" : "recusar_vinculo", convenioId: p.convenio_id, pessoaId: p.pessoa_id },
+      ip: quem.ip,
+    });
+  });
+  return pedidosDeVinculo(db, ator);
+}
+
+const esquemaDesfazer = z.object({ pedidoId: id("Pedido") }).strict();
+
+/** Desfaz um vínculo LIGADO (indevido, ou a pessoa saiu da empresa): uma linha de fim com autor e hora, na auditoria. */
+export async function desfazerVinculo(db: Banco, ator: Ator | null, dados: unknown): Promise<PedidoDeVinculo[]> {
+  const quem = await daUnidade(db, ator, "convenios.gerenciar");
+  const d = validar(esquemaDesfazer, dados);
+  await db.transaction().execute(async (trx) => {
+    const p = (
+      await sql<{ id: number; convenio_id: number; pessoa_id: number; aprovado: boolean | null; fim: boolean }>`
+        SELECT p.id, p.convenio_id, p.pessoa_id, (SELECT x.aprovado FROM cliente_convenio_decisao x WHERE x.pedido_id = p.id) AS aprovado,
+          EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id) AS fim
+        FROM cliente_convenio_pedido p JOIN convenio c ON c.id = p.convenio_id AND c.unidade_id = ${quem.unidadeId}
+        WHERE p.id = ${d.pedidoId} FOR UPDATE OF p`.execute(trx)
+    ).rows[0];
+    if (!p) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+    if (!p.aprovado || p.fim) throw new ErroDeRegra("conflito", "Só um vínculo ligado pode ser desfeito.");
+    await sql`INSERT INTO cliente_convenio_fim (pedido_id, motivo, por) VALUES (${p.id}, 'gestao', ${quem.usuarioId})`.execute(trx);
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "convenios.gerenciar",
+      resultado: "permitido",
+      alvoTipo: "convenio_vinculo",
+      alvoId: p.id,
+      detalhes: { operacao: "desfazer_vinculo", convenioId: p.convenio_id, pessoaId: p.pessoa_id },
+      ip: quem.ip,
+    });
+  });
+  return pedidosDeVinculo(db, ator);
 }

@@ -4,38 +4,46 @@
  * - Conta OPCIONAL, sem senha: a pessoa recebe um código de 6 números no e-mail (porta + simulador: nenhum serviço de
  *   e-mail contratado ainda) e entra. Na primeira vez, nome, telefone e o aceite. O aparelho fica logado (segredo no
  *   cookie; aqui, só o resumo). "Sair de todos os aparelhos" e "Apagar a conta" na própria conta.
- * - Dados mínimos: nome, e-mail, telefone, o último endereço e o último carrinho ("pedir de novo"). Nada de CPF aqui (o
- *   Clube, depois da E26, é que pede mais). Na exclusão, os dados pessoais são APAGADOS; ficam só a identidade da conta,
- *   os aceites (texto e hora) e os eventos, sem nenhum dado pessoal (RC-21 §5a).
- * - Ninguém na gestão vê estes dados nesta etapa (nem o telefone): a gestão só conta quantas contas existem. O telefone
- *   vai para quem prepara e entrega junto com o pedido pago (E27 a E29).
- * - Descontos no delivery (calculados aqui, aplicados na revisão do pedido): o de FUNCIONÁRIO (a pessoa liga a conta ao
- *   cadastro dela uma vez, com o usuário e a senha do sistema; vale sobre produtos + entrega, RC-13 §3a) e o de CONVÊNIO
- *   (a pessoa liga a conta ao convênio com o CPF ou o código da lista; vale sobre os produtos do convênio). Não
- *   acumulam: vale o maior.
+ * - Dados mínimos: nome, e-mail, telefone, o último endereço e o último carrinho ("pedir de novo"). Na exclusão, os dados
+ *   pessoais, os vínculos, os códigos e os contadores da conta são APAGADOS; ficam só a identidade da conta, os aceites
+ *   (texto e hora) e os eventos, sem nenhum dado pessoal (RC-21 §5a).
+ * - Ninguém na gestão vê estes dados nesta etapa (nem o telefone). Quem cuida dos convênios vê, num pedido de vínculo,
+ *   só o e-mail mascarado.
+ * - Desconto de FUNCIONÁRIO: a pessoa liga a conta ao cadastro dela uma vez, com o usuário e a senha do sistema. A senha é
+ *   conferida AQUI, com limites próprios da loja (por conta, por IP e por login): a loja nunca soma erro no login da
+ *   gestão, então ninguém trava a equipe pela loja.
+ * - Desconto de CONVÊNIO: o pedido de vínculo nasce PENDENTE e só vale depois que a gestão aprova. A resposta ao cliente
+ *   é sempre a mesma, ache ou não a pessoa; toda tentativa conta (teto por 10 minutos e por dia, por conta e por IP).
+ * - Não acumulam: vale o maior.
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
+import { auditar } from "./auditoria";
 import { parteEmCentavos } from "./caixa-comum";
 import { porcentoDoFuncionario } from "./caixa-conta";
 import type { EnviadorDeCodigo } from "./cliente-codigo-envio";
 import {
-  CODIGO_TENTATIVAS,
   CODIGO_VALE_MINUTOS,
+  CODIGOS_POR_DIA,
   CODIGOS_POR_HORA,
-  LIGAR_TENTATIVAS,
+  ENTRADAS_POR_EMAIL,
+  ENTRADAS_POR_EMAIL_E_IP,
+  FUNCIONARIO_NAO_LIGOU,
+  PEDIDO_DE_CONVENIO_ENVIADO,
   SESSAO_DIAS,
   VERSAO_DO_ACEITE,
   type ContaDoCliente,
 } from "./cliente-conta-comum";
-import { convenioNoDeliveryAgora, pessoaDoConvenioNoDelivery } from "./convenios";
+import { convenioNoDeliveryAgora, PEDIDO_DE_VINCULO_VALE_DIAS, pessoasDoConvenioNoDelivery } from "./convenios";
 import { descontoDoConvenio } from "./convenios-comum";
 import { ErroDeRegra } from "./erros";
+import { reservarTentativa, resumoCurto, type ChaveDaTentativa } from "./limite-tentativa";
 import { LINHAS_NO_CARRINHO, type EnderecoDeEntrega, type ItemNoCarrinho } from "./loja-online-comum";
 import { esquemaEmail, esquemaEndereco, esquemaItem, esquemaTelefone, id, texto, validar } from "./loja-online-esquemas";
 import { exigeSegundoFator } from "./permissoes";
-import { cargosVigentes, conferirLoginESenha } from "./sessao";
+import { conferirSenha, hashParaTempoConstante } from "./senha";
+import { cargosVigentes } from "./sessao";
 
 export * from "./cliente-conta-comum";
 export * from "./cliente-codigo-envio";
@@ -43,7 +51,12 @@ export * from "./cliente-codigo-envio";
 const sha = (t: string) => createHash("sha256").update(t, "utf8").digest();
 const resumoDoEmail = (email: string) => sha(`email:${email}`);
 const resumoDoCodigo = (email: string, codigo: string) => sha(`codigo:${email}:${codigo}`);
+/** O resumo curto do e-mail usado nas chaves dos limites (aqui e na rota HTTP): a exclusão apaga as chaves com ele. */
+export const resumoCurtoDoEmail = (email: string) => resumoCurto("email", email.trim().toLowerCase());
 const FORMATO_DO_SEGREDO = /^[A-Za-z0-9_-]{43}$/;
+const BLOQUEADO = "Muitas tentativas. Espere um pouco e tente de novo.";
+
+type Origem = { ip: string | null };
 
 type TipoDeEvento =
   | "criada"
@@ -55,9 +68,8 @@ type TipoDeEvento =
   | "funcionario_ligado"
   | "funcionario_desligado"
   | "funcionario_errou"
-  | "convenio_ligado"
+  | "convenio_pedido"
   | "convenio_desligado"
-  | "convenio_errou"
   | "apagada";
 
 const evento = (db: Banco, contaId: number, tipo: TipoDeEvento) => sql`INSERT INTO cliente_evento (conta_id, tipo) VALUES (${contaId}, ${tipo})`.execute(db);
@@ -68,32 +80,39 @@ async function unidadeDaLoja(db: Banco): Promise<number> {
   return u.id;
 }
 
+/** Reserva a tentativa em todas as chaves; passou de algum teto: bloqueado (antes de qualquer trabalho). */
+async function exigirTentativa(db: Banco, chaves: ChaveDaTentativa[], mensagem = BLOQUEADO) {
+  if (!(await reservarTentativa(db, chaves))) throw new ErroDeRegra("bloqueado", mensagem);
+}
+
 // ---------------------------------------------------------------- código de entrada
 
 const esquemaPedirCodigo = z.object({ email: esquemaEmail }, { error: "E-mail inválido." }).strict();
 
 /**
  * Manda um código de entrada para o e-mail. A resposta é a MESMA com ou sem conta (ninguém descobre quem tem conta).
- * No máximo CODIGOS_POR_HORA códigos por e-mail em uma hora. Com o simulador, o código volta na resposta (só em
+ * No máximo CODIGOS_POR_HORA e CODIGOS_POR_DIA por e-mail. Um código novo NÃO derruba o anterior que ainda vale: pedir
+ * códigos para o e-mail de alguém não tira a entrada dessa pessoa. Com o simulador, o código volta na resposta (só em
  * ambiente de teste; o servidor de verdade não tem simulador).
  */
 export async function pedirCodigoDeEntrada(db: Banco, dados: unknown, enviador: EnviadorDeCodigo | null): Promise<{ enviado: true; valeMinutos: number; codigoDeTeste?: string }> {
   const d = validar(esquemaPedirCodigo, dados);
   if (!enviador) throw new ErroDeRegra("conflito", "A conta do cliente ainda não está disponível. Você pode pedir sem conta, só com nome e telefone.");
-  const er = resumoDoEmail(d.email);
+  const h = resumoCurtoDoEmail(d.email);
+  await exigirTentativa(
+    db,
+    [
+      { chave: `codigo:em:${h}`, maximo: CODIGOS_POR_HORA, janela: "hora" },
+      { chave: `codigo:em-dia:${h}`, maximo: CODIGOS_POR_DIA, janela: "dia" },
+    ],
+    "Muitos códigos pedidos para este e-mail. Use o último código que chegou ou espere um pouco.",
+  );
   const codigo = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  await db.transaction().execute(async (trx) => {
-    await sql`SELECT pg_advisory_xact_lock(hashtext(${`cliente_codigo:${er.toString("hex")}`}))`.execute(trx);
-    const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_codigo WHERE email_resumo = ${er} AND criado_em > now() - interval '1 hour'`.execute(trx)).rows[0]!.n;
-    if (n >= CODIGOS_POR_HORA) throw new ErroDeRegra("bloqueado", "Muitos códigos pedidos para este e-mail. Espere uma hora ou use o último código que chegou.");
-    // Um código novo derruba os anteriores ainda não usados (vale só o último).
-    await sql`UPDATE cliente_codigo SET usado_em = now() WHERE email_resumo = ${er} AND usado_em IS NULL`.execute(trx);
-    await sql`INSERT INTO cliente_codigo (email_resumo, codigo_resumo, expira_em)
-      VALUES (${er}, ${resumoDoCodigo(d.email, codigo)}, now() + make_interval(mins => ${CODIGO_VALE_MINUTOS}))`.execute(trx);
-  });
+  // Limpeza certa: código com mais de um dia não serve para nada.
+  await sql`DELETE FROM cliente_codigo WHERE criado_em < now() - interval '1 day'`.execute(db);
+  await sql`INSERT INTO cliente_codigo (email_resumo, codigo_resumo, expira_em)
+    VALUES (${resumoDoEmail(d.email)}, ${resumoDoCodigo(d.email, codigo)}, now() + make_interval(mins => ${CODIGO_VALE_MINUTOS}))`.execute(db);
   await enviador.enviar(d.email, codigo);
-  // Limpeza aos poucos: códigos com mais de um dia não servem para nada.
-  if (Math.random() < 0.05) await sql`DELETE FROM cliente_codigo WHERE criado_em < now() - interval '1 day'`.execute(db);
   return { enviado: true, valeMinutos: CODIGO_VALE_MINUTOS, ...(enviador.simulacao ? { codigoDeTeste: codigo } : {}) };
 }
 
@@ -123,27 +142,36 @@ const esquemaEntrar = z
 export type EntradaDoCliente = { entrou: true; segredo: string; expiraEm: Date; criada: boolean } | { entrou: false; precisaCadastro: true };
 
 /**
- * Confere o código e entra. Conta nova: precisa do cadastro (sem ele, devolve `precisaCadastro` e o código continua
- * valendo). Código errado conta uma tentativa (no máximo CODIGO_TENTATIVAS por código); vencido ou já usado não entra.
+ * Confere o código e entra. Toda tentativa (certa ou errada) é reservada ANTES de conferir: ENTRADAS_POR_EMAIL_E_IP por
+ * hora do mesmo e-mail no mesmo IP, e ENTRADAS_POR_EMAIL por hora no total (rajada em paralelo não passa). Qualquer
+ * código ainda válido do e-mail serve. Conta nova: precisa do cadastro (sem ele, devolve `precisaCadastro` e o código
+ * continua valendo). Entrar encerra a sessão que o aparelho já tinha (`segredoAtual`).
  */
-export async function entrarComCodigo(db: Banco, dados: unknown): Promise<EntradaDoCliente> {
+export async function entrarComCodigo(db: Banco, dados: unknown, origem: Origem = { ip: null }, segredoAtual: unknown = null): Promise<EntradaDoCliente> {
   const d = validar(esquemaEntrar, dados);
+  const h = resumoCurtoDoEmail(d.email);
+  await exigirTentativa(
+    db,
+    [
+      ...(origem.ip ? [{ chave: `entrar:em-ip:${h}:${resumoCurto("ip", origem.ip)}`, maximo: ENTRADAS_POR_EMAIL_E_IP, janela: "hora" as const }] : []),
+      { chave: `entrar:em:${h}`, maximo: ENTRADAS_POR_EMAIL, janela: "hora" },
+    ],
+    "Muitas tentativas com este e-mail. Espere um pouco e peça um código novo.",
+  );
   const er = resumoDoEmail(d.email);
   const segredo = randomBytes(32).toString("base64url");
+  const anterior = await contaDaSessao(db, segredoAtual);
   const r = await db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`cliente_codigo:${er.toString("hex")}`}))`.execute(trx);
-    const c = (
-      await sql<{ id: string; codigo_resumo: Buffer; tentativas: number }>`
-        SELECT id, codigo_resumo, tentativas FROM cliente_codigo
-        WHERE email_resumo = ${er} AND usado_em IS NULL AND expira_em > now() ORDER BY id DESC LIMIT 1 FOR UPDATE`.execute(trx)
-    ).rows[0];
-    if (!c) return { erro: new ErroDeRegra("nao_autenticado", "Código vencido ou não pedido. Peça um código novo.") };
-    if (c.tentativas >= CODIGO_TENTATIVAS) return { erro: new ErroDeRegra("bloqueado", "Muitas tentativas erradas com este código. Peça um código novo.") };
-    if (!timingSafeEqual(Buffer.from(c.codigo_resumo), resumoDoCodigo(d.email, d.codigo))) {
-      await sql`UPDATE cliente_codigo SET tentativas = tentativas + 1 WHERE id = ${c.id}`.execute(trx);
-      const restam = CODIGO_TENTATIVAS - c.tentativas - 1;
-      return { erro: new ErroDeRegra(restam > 0 ? "nao_autenticado" : "bloqueado", restam > 0 ? "Código errado. Confira e tente de novo." : "Muitas tentativas erradas com este código. Peça um código novo.") };
-    }
+    await sql`DELETE FROM cliente_codigo WHERE criado_em < now() - interval '1 day'`.execute(trx);
+    const validos = (
+      await sql<{ id: string; codigo_resumo: Buffer }>`
+        SELECT id, codigo_resumo FROM cliente_codigo
+        WHERE email_resumo = ${er} AND usado_em IS NULL AND expira_em > now() ORDER BY id DESC FOR UPDATE`.execute(trx)
+    ).rows;
+    const esperado = resumoDoCodigo(d.email, d.codigo);
+    const c = validos.find((x) => timingSafeEqual(Buffer.from(x.codigo_resumo), esperado));
+    if (!c) return { erro: new ErroDeRegra("nao_autenticado", validos.length ? "Código errado. Confira e tente de novo." : "Código vencido ou não pedido. Peça um código novo.") };
     let contaId = (await sql<{ conta_id: number }>`SELECT conta_id FROM cliente_dados WHERE email = ${d.email}`.execute(trx)).rows[0]?.conta_id;
     const criada = contaId === undefined;
     if (criada) {
@@ -154,6 +182,8 @@ export async function entrarComCodigo(db: Banco, dados: unknown): Promise<Entrad
       await evento(trx, contaId, "criada");
     }
     await sql`UPDATE cliente_codigo SET usado_em = now() WHERE id = ${c.id}`.execute(trx);
+    // O aparelho tinha outra sessão (outra conta ou a mesma): ela acaba aqui.
+    if (anterior) await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE id = ${anterior.sessaoId} AND encerrada_em IS NULL`.execute(trx);
     const s = (
       await sql<{ expira_em: Date }>`
         INSERT INTO cliente_sessao (conta_id, resumo, expira_em) VALUES (${contaId!}, ${sha(segredo)}, now() + make_interval(days => ${SESSAO_DIAS}))
@@ -185,24 +215,45 @@ async function exigirConta(db: Banco, segredo: unknown): Promise<{ contaId: numb
   return c;
 }
 
+/** Vínculos ATIVOS (sem fim) de funcionário e de convênio APROVADO da conta. */
+const funcionarioAtivo = (db: Banco, contaId: number) =>
+  sql<{ id: number; usuario_id: number; ativo: boolean }>`
+    SELECT f.id, f.usuario_id, u.ativo FROM cliente_funcionario f JOIN usuario u ON u.id = f.usuario_id
+    WHERE f.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id)
+    ORDER BY f.id DESC LIMIT 1`.execute(db);
+const conveniosAprovados = (db: Banco, contaId: number) =>
+  sql<{ id: number; convenio_id: number; pessoa_id: number }>`
+    SELECT p.id, p.convenio_id, p.pessoa_id FROM cliente_convenio_pedido p
+    JOIN cliente_convenio_decisao d ON d.pedido_id = p.id AND d.aprovado
+    WHERE p.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id)
+    ORDER BY p.id`.execute(db);
+/** Pedidos de convênio ainda sem decisão (inclusive os que não acharam ninguém: para o cliente, iguais). */
+const pedidosAguardando = (db: Banco, contaId: number) =>
+  sql<{ id: number }>`
+    SELECT p.id FROM cliente_convenio_pedido p
+    WHERE p.conta_id = ${contaId} AND p.pedido_em > now() - make_interval(days => ${PEDIDO_DE_VINCULO_VALE_DIAS})
+      AND NOT EXISTS (SELECT 1 FROM cliente_convenio_decisao x WHERE x.pedido_id = p.id)
+      AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id)`.execute(db);
+
 /** A conta, como a própria pessoa vê (só ela, pelo cookie do aparelho). */
 export async function verContaDoCliente(db: Banco, segredo: unknown): Promise<ContaDoCliente | null> {
   const c = await contaDaSessao(db, segredo);
   if (!c) return null;
   const d = (
-    await sql<{ nome: string; email: string; telefone: string; endereco: EnderecoDeEntrega | null; carrinho: ItemNoCarrinho[] | null; funcionario: boolean; convenio_id: number | null; pessoa_id: number | null }>`
-      SELECT d.nome, d.email, d.telefone, d.endereco, d.carrinho,
-        EXISTS (SELECT 1 FROM cliente_funcionario f WHERE f.conta_id = d.conta_id) AS funcionario,
-        cv.convenio_id, cv.pessoa_id
-      FROM cliente_dados d LEFT JOIN cliente_convenio cv ON cv.conta_id = d.conta_id
-      WHERE d.conta_id = ${c.contaId}`.execute(db)
+    await sql<{ nome: string; email: string; telefone: string; endereco: EnderecoDeEntrega | null; carrinho: ItemNoCarrinho[] | null }>`
+      SELECT nome, email, telefone, endereco, carrinho FROM cliente_dados WHERE conta_id = ${c.contaId}`.execute(db)
   ).rows[0]!;
-  let convenio: ContaDoCliente["convenio"] = null;
-  if (d.convenio_id !== null && d.pessoa_id !== null) {
-    const r = await convenioNoDeliveryAgora(db, await unidadeDaLoja(db), d.convenio_id, d.pessoa_id);
-    convenio = r ? { empresa: r.regras.empresa } : null;
+  const unidadeId = await unidadeDaLoja(db);
+  const empresas: string[] = [];
+  for (const v of (await conveniosAprovados(db, c.contaId)).rows) {
+    const r = await convenioNoDeliveryAgora(db, unidadeId, v.convenio_id, v.pessoa_id);
+    if (r && !empresas.includes(r.regras.empresa)) empresas.push(r.regras.empresa);
   }
-  return { nome: d.nome, email: d.email, telefone: d.telefone, endereco: d.endereco, carrinho: d.carrinho, funcionario: d.funcionario, convenio };
+  return {
+    ...d,
+    funcionario: (await funcionarioAtivo(db, c.contaId)).rows.length > 0,
+    convenios: { empresas, aguardando: (await pedidosAguardando(db, c.contaId)).rows.length > 0 },
+  };
 }
 
 const esquemaDados = z.object({ nome: texto("Nome", 2, 80), telefone: esquemaTelefone }, { error: "Dados em formato inválido." }).strict();
@@ -270,8 +321,10 @@ const esquemaApagar = z.object({ confirmar: z.literal(true, { error: "Confirme q
 
 /**
  * Apaga a conta a pedido da própria pessoa (LGPD; RC-21 §5a): APAGA nome, e-mail, telefone, endereço, carrinho, os
- * vínculos com funcionário e convênio e os códigos de entrada; encerra todos os aparelhos. Ficam só a identidade da conta
- * (número e data), os aceites (texto e hora) e os eventos, sem nenhum dado pessoal. Não dá para desfazer.
+ * vínculos (funcionário e convênio, com as decisões e os fins), os códigos de entrada e os contadores de tentativas da
+ * conta e do e-mail; encerra todos os aparelhos. Ficam só a identidade da conta (número e data), a hora da exclusão, os
+ * aceites (versão e hora) e os eventos, sem nenhum dado pessoal. É o único lugar que apaga os vínculos (liga
+ * `erp.exclusao_lgpd` só nesta transação). Não dá para desfazer.
  */
 export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: unknown): Promise<{ apagada: true }> {
   validar(esquemaApagar, dados);
@@ -279,9 +332,16 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
   await db.transaction().execute(async (trx) => {
     const d = (await sql<{ email: string }>`SELECT email FROM cliente_dados WHERE conta_id = ${contaId} FOR UPDATE`.execute(trx)).rows[0];
     if (!d) return;
+    await sql`SELECT set_config('erp.exclusao_lgpd', 'sim', true)`.execute(trx);
+    const h = resumoCurtoDoEmail(d.email);
     await sql`DELETE FROM cliente_codigo WHERE email_resumo = ${resumoDoEmail(d.email)}`.execute(trx);
+    await sql`DELETE FROM limite_tentativa WHERE chave LIKE ${`%${h}%`} OR chave LIKE ${`%:conta:${contaId}`}`.execute(trx);
+    await sql`DELETE FROM limite_publico WHERE chave LIKE ${`%${h}%`}`.execute(trx);
+    await sql`DELETE FROM cliente_funcionario_fim WHERE vinculo_id IN (SELECT id FROM cliente_funcionario WHERE conta_id = ${contaId})`.execute(trx);
     await sql`DELETE FROM cliente_funcionario WHERE conta_id = ${contaId}`.execute(trx);
-    await sql`DELETE FROM cliente_convenio WHERE conta_id = ${contaId}`.execute(trx);
+    await sql`DELETE FROM cliente_convenio_fim WHERE pedido_id IN (SELECT id FROM cliente_convenio_pedido WHERE conta_id = ${contaId})`.execute(trx);
+    await sql`DELETE FROM cliente_convenio_decisao WHERE pedido_id IN (SELECT id FROM cliente_convenio_pedido WHERE conta_id = ${contaId})`.execute(trx);
+    await sql`DELETE FROM cliente_convenio_pedido WHERE conta_id = ${contaId}`.execute(trx);
     await sql`DELETE FROM cliente_dados WHERE conta_id = ${contaId}`.execute(trx);
     await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(trx);
     await sql`INSERT INTO cliente_conta_fim (conta_id) VALUES (${contaId}) ON CONFLICT DO NOTHING`.execute(trx);
@@ -290,94 +350,141 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
   return { apagada: true };
 }
 
-// ---------------------------------------------------------------- ligar a conta: funcionário e convênio
+// ---------------------------------------------------------------- vínculo de funcionário
 
-/** Tentativas erradas de ligar (funcionário ou convênio) desta conta nos últimos 10 minutos. */
-async function errosRecentes(db: Banco, contaId: number, tipo: "funcionario_errou" | "convenio_errou"): Promise<number> {
-  return (await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_evento WHERE conta_id = ${contaId} AND tipo = ${tipo} AND em > now() - interval '10 minutes'`.execute(db)).rows[0]!.n;
-}
-const BLOQUEADO = "Muitas tentativas erradas. Espere 10 minutos e tente de novo.";
+/** Limites próprios da loja para o vínculo de funcionário (hipótese H7 da decisão 0053). */
+export const LIMITES_DO_FUNCIONARIO = { conta10min: 5, contaDia: 10, ipDia: 20, loginHora: 3, loginDia: 6 } as const;
 
 const esquemaFuncionario = z.object({ login: z.string().max(80), senha: z.string().max(200) }, { error: "Informe usuário e senha." }).strict();
 
 /**
- * O funcionário liga a conta de cliente ao cadastro dele UMA vez, com o usuário e a senha do sistema (o mesmo controle de
- * tentativas do login, e mais o limite da conta). Precisa estar ativo e com cargo; sócios e administrador ainda não usam
- * o desconto (a senha sozinha não basta para eles, decisão 0038). Uma conta por funcionário.
+ * O funcionário liga a conta de cliente ao cadastro dele UMA vez, com o usuário e a senha do sistema. A loja confere a
+ * senha com os PRÓPRIOS limites (por conta, por IP e por login, reservados antes de conferir) e nunca chama o login da
+ * gestão: um erro aqui não soma no contador da gestão, então ninguém trava a equipe pela loja. Qualquer falha (senha,
+ * login que não existe, desligado, sem cargo, sócio, já ligado a outra conta) dá a MESMA mensagem. Cada tentativa errada
+ * fica na auditoria sem nada da conta do cliente.
  */
-export async function ligarContaAoFuncionario(db: Banco, segredo: unknown, dados: unknown, origem: { ip: string | null }): Promise<ContaDoCliente> {
+export async function ligarContaAoFuncionario(db: Banco, segredo: unknown, dados: unknown, origem: Origem): Promise<ContaDoCliente> {
   const d = validar(esquemaFuncionario, dados);
   const { contaId } = await exigirConta(db, segredo);
-  if ((await errosRecentes(db, contaId, "funcionario_errou")) >= LIGAR_TENTATIVAS) throw new ErroDeRegra("bloqueado", BLOQUEADO);
-  let u: { id: number };
-  try {
-    u = await conferirLoginESenha(db, d, origem, "sessao.entrar", { operacao: "loja_online_funcionario", contaDoCliente: contaId });
-  } catch (e) {
-    if (!(e instanceof ErroDeRegra)) throw e;
+  const login = d.login.trim().toLowerCase();
+  const L = LIMITES_DO_FUNCIONARIO;
+  await exigirTentativa(db, [
+    { chave: `func:login:${resumoCurto("login", login)}`, maximo: L.loginHora, janela: "hora" },
+    { chave: `func:login-dia:${resumoCurto("login", login)}`, maximo: L.loginDia, janela: "dia" },
+    ...(origem.ip ? [{ chave: `func:ip:${resumoCurto("ip", origem.ip)}`, maximo: L.ipDia, janela: "dia" as const }] : []),
+    { chave: `func:10min:conta:${contaId}`, maximo: L.conta10min, janela: "10min" },
+    { chave: `func:dia:conta:${contaId}`, maximo: L.contaDia, janela: "dia" },
+  ]);
+  const u = (
+    await sql<{ id: number; senha_hash: string | null; ativo: boolean }>`SELECT id, senha_hash, ativo FROM usuario WHERE lower(login) = ${login}`.execute(db)
+  ).rows[0];
+  // Tempo parecido com ou sem o login (não revela quem existe).
+  const senhaCerta = await conferirSenha(u?.senha_hash ?? (await hashParaTempoConstante()), d.senha);
+  const cargos = u && senhaCerta && u.ativo ? await cargosVigentes(db, u.id) : [];
+  const elegivel = !!u && senhaCerta && u.ativo && cargos.length > 0 && !exigeSegundoFator(cargos.map((c) => c.cargo));
+  const ligou = elegivel
+    ? await db.transaction().execute(async (trx) => {
+        // Uma por vez para o funcionário (duas contas ao mesmo tempo não ligam o mesmo cadastro).
+        await sql`SELECT pg_advisory_xact_lock(hashtext(${`cliente_funcionario:${u!.id}`}))`.execute(trx);
+        const ativo = (
+          await sql<{ conta_id: number }>`
+            SELECT f.conta_id FROM cliente_funcionario f
+            WHERE f.usuario_id = ${u!.id} AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id)`.execute(trx)
+        ).rows[0];
+        if (ativo && ativo.conta_id !== contaId) return false;
+        if (!ativo) {
+          // A conta tinha outro funcionário ligado: aquele vínculo acaba (fica o registro).
+          await sql`INSERT INTO cliente_funcionario_fim (vinculo_id, motivo)
+            SELECT f.id, 'cliente' FROM cliente_funcionario f
+            WHERE f.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id)`.execute(trx);
+          await sql`INSERT INTO cliente_funcionario (conta_id, usuario_id) VALUES (${contaId}, ${u!.id})`.execute(trx);
+          await evento(trx, contaId, "funcionario_ligado");
+        }
+        return true;
+      })
+    : false;
+  if (!ligou) {
     await evento(db, contaId, "funcionario_errou");
-    throw e.codigo === "nao_autenticado" ? new ErroDeRegra("sem_permissao", "Usuário ou senha do funcionário incorretos.") : e;
+    await auditar(db, {
+      usuarioId: u?.id ?? null,
+      acao: "sessao.entrar",
+      resultado: "falhou",
+      alvoTipo: "loja_online_funcionario",
+      detalhes: { operacao: "loja_online_funcionario", motivo: !u ? "login_inexistente" : !senhaCerta ? "senha" : "nao_elegivel" },
+      ip: origem.ip,
+    });
+    throw new ErroDeRegra("sem_permissao", FUNCIONARIO_NAO_LIGOU);
   }
-  const cargos = await cargosVigentes(db, u.id);
-  if (cargos.length === 0) throw new ErroDeRegra("sem_permissao", "Funcionário sem cargo ativo: o desconto de funcionário não vale.");
-  if (exigeSegundoFator(cargos.map((c) => c.cargo)))
-    throw new ErroDeRegra("sem_permissao", "Sócios e administrador ainda não usam o desconto de funcionário (a senha sozinha não basta para eles).");
-  await db.transaction().execute(async (trx) => {
-    const outra = (await sql<{ conta_id: number }>`SELECT conta_id FROM cliente_funcionario WHERE usuario_id = ${u.id} FOR UPDATE`.execute(trx)).rows[0];
-    if (outra && outra.conta_id !== contaId) throw new ErroDeRegra("conflito", "Este funcionário já está ligado a outra conta. Desligue lá antes.");
-    if (outra) return;
-    await sql`INSERT INTO cliente_funcionario (conta_id, usuario_id) VALUES (${contaId}, ${u.id})
-      ON CONFLICT (conta_id) DO UPDATE SET usuario_id = excluded.usuario_id, ligado_em = now()`.execute(trx);
-    await evento(trx, contaId, "funcionario_ligado");
-  });
   return (await verContaDoCliente(db, segredo))!;
 }
 
+/** Desliga o desconto de funcionário: o vínculo ganha o fim (quem e quando); nada se apaga. */
 export async function desligarContaDoFuncionario(db: Banco, segredo: unknown): Promise<ContaDoCliente> {
   const { contaId } = await exigirConta(db, segredo);
-  const r = await sql`DELETE FROM cliente_funcionario WHERE conta_id = ${contaId}`.execute(db);
+  const r = await sql`INSERT INTO cliente_funcionario_fim (vinculo_id, motivo)
+    SELECT f.id, 'cliente' FROM cliente_funcionario f
+    WHERE f.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id)`.execute(db);
   if (Number(r.numAffectedRows ?? 0) > 0) await evento(db, contaId, "funcionario_desligado");
   return (await verContaDoCliente(db, segredo))!;
 }
 
-const esquemaConvenio = z
-  .union([z.object({ cpf: z.string().max(40) }).strict(), z.object({ codigo: z.string().max(40) }).strict()], { error: "Informe o CPF ou o código do convênio." });
+// ---------------------------------------------------------------- pedido de vínculo com convênio
+
+/** Tetos do pedido de convênio (hipótese H9 da decisão 0053): toda tentativa conta, ache ou não. */
+export const LIMITES_DO_CONVENIO_NA_LOJA = { conta10min: 5, contaDia: 10, ipDia: 30, abertosPorConta: 5 } as const;
+
+const esquemaConvenio = z.union([z.object({ cpf: z.string().max(40) }).strict(), z.object({ codigo: z.string().max(40) }).strict()], {
+  error: "Informe o CPF ou o código do convênio.",
+});
 
 /**
- * Liga a conta a um convênio de empresa (decisão 0047, canal delivery) pelo CPF ou pelo código da lista. A busca passa
- * por todos os convênios vigentes que valem no delivery; errar conta uma tentativa (o evento não guarda o que foi
- * digitado) e LIGAR_TENTATIVAS em 10 minutos bloqueiam. A resposta do erro é a mesma para qualquer motivo.
+ * Pede o vínculo com o convênio da empresa pelo CPF ou pelo código da lista (decisão 0047, canal delivery). O pedido nasce
+ * PENDENTE: só a gestão (convenios.gerenciar) aprova, e até lá não há desconto. A resposta é SEMPRE a mesma
+ * (PEDIDO_DE_CONVENIO_ENVIADO), ache ou não a pessoa, já ligada a outra conta ou não: ninguém descobre por aqui onde uma
+ * pessoa trabalha. Toda tentativa é reservada antes da busca (por conta: 10 minutos e dia; por IP: dia). A busca lenta
+ * (scrypt) roda fora de transação. O mesmo documento em mais de um convênio: um pedido para cada (a gestão decide; com
+ * mais de um aprovado, vale o maior desconto).
  */
-export async function ligarContaAoConvenio(db: Banco, segredo: unknown, dados: unknown): Promise<ContaDoCliente> {
+export async function ligarContaAoConvenio(db: Banco, segredo: unknown, dados: unknown, origem: Origem = { ip: null }): Promise<{ enviado: true; mensagem: string }> {
   const d = validar(esquemaConvenio, dados);
   const { contaId } = await exigirConta(db, segredo);
+  const L = LIMITES_DO_CONVENIO_NA_LOJA;
+  await exigirTentativa(db, [
+    ...(origem.ip ? [{ chave: `conv:ip:${resumoCurto("ip", origem.ip)}`, maximo: L.ipDia, janela: "dia" as const }] : []),
+    { chave: `conv:10min:conta:${contaId}`, maximo: L.conta10min, janela: "10min" },
+    { chave: `conv:dia:conta:${contaId}`, maximo: L.contaDia, janela: "dia" },
+  ]);
   const unidadeId = await unidadeDaLoja(db);
-  const achou = await db.transaction().execute(async (trx) => {
-    // Uma tentativa por vez por conta: rajada em paralelo não passa do limite.
+  const achadas = await pessoasDoConvenioNoDelivery(db, unidadeId, d);
+  await db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`cliente_convenio:${contaId}`}))`.execute(trx);
-    if ((await errosRecentes(trx, contaId, "convenio_errou")) >= LIGAR_TENTATIVAS) return { bloqueado: true as const };
-    const p = await pessoaDoConvenioNoDelivery(trx, unidadeId, d);
-    if (!p) {
-      await evento(trx, contaId, "convenio_errou");
-      return { p: null };
+    const abertos = (
+      await sql<{ pessoa_id: number | null }>`
+        SELECT p.pessoa_id FROM cliente_convenio_pedido p
+        WHERE p.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id)
+          AND (EXISTS (SELECT 1 FROM cliente_convenio_decisao x WHERE x.pedido_id = p.id AND x.aprovado)
+            OR (NOT EXISTS (SELECT 1 FROM cliente_convenio_decisao x WHERE x.pedido_id = p.id) AND p.pedido_em > now() - make_interval(days => ${PEDIDO_DE_VINCULO_VALE_DIAS})))`.execute(trx)
+    ).rows;
+    // Pedidos em aberto demais: não grava mais (a resposta continua a mesma).
+    if (abertos.length < L.abertosPorConta) {
+      const novas = achadas.filter((a) => !abertos.some((x) => x.pessoa_id === a.pessoaId));
+      if (achadas.length === 0) await sql`INSERT INTO cliente_convenio_pedido (conta_id) VALUES (${contaId})`.execute(trx);
+      for (const a of novas)
+        await sql`INSERT INTO cliente_convenio_pedido (conta_id, convenio_id, pessoa_id) VALUES (${contaId}, ${a.convenioId}, ${a.pessoaId})`.execute(trx);
     }
-    const outra = (await sql<{ conta_id: number }>`SELECT conta_id FROM cliente_convenio WHERE pessoa_id = ${p.pessoaId} FOR UPDATE`.execute(trx)).rows[0];
-    if (outra && outra.conta_id !== contaId) return { emOutra: true as const };
-    if (!outra) {
-      await sql`INSERT INTO cliente_convenio (conta_id, convenio_id, pessoa_id) VALUES (${contaId}, ${p.convenioId}, ${p.pessoaId})
-        ON CONFLICT (conta_id) DO UPDATE SET convenio_id = excluded.convenio_id, pessoa_id = excluded.pessoa_id, ligado_em = now()`.execute(trx);
-      await evento(trx, contaId, "convenio_ligado");
-    }
-    return { p };
+    await evento(trx, contaId, "convenio_pedido");
   });
-  if ("bloqueado" in achou) throw new ErroDeRegra("bloqueado", BLOQUEADO);
-  if ("emOutra" in achou) throw new ErroDeRegra("conflito", "Este convênio já está ligado a outra conta. Desligue lá antes.");
-  if (!achou.p) throw new ErroDeRegra("sem_permissao", "Não encontramos um convênio para este documento no delivery. Confira e tente de novo.");
-  return (await verContaDoCliente(db, segredo))!;
+  return { enviado: true, mensagem: PEDIDO_DE_CONVENIO_ENVIADO };
 }
 
+/** O cliente desiste dos pedidos e desliga os convênios da conta: cada um ganha o fim (quem e quando); nada se apaga. */
 export async function desligarContaDoConvenio(db: Banco, segredo: unknown): Promise<ContaDoCliente> {
   const { contaId } = await exigirConta(db, segredo);
-  const r = await sql`DELETE FROM cliente_convenio WHERE conta_id = ${contaId}`.execute(db);
+  const r = await sql`INSERT INTO cliente_convenio_fim (pedido_id, motivo)
+    SELECT p.id, 'cliente' FROM cliente_convenio_pedido p
+    WHERE p.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim x WHERE x.pedido_id = p.id)
+      AND NOT EXISTS (SELECT 1 FROM cliente_convenio_decisao x WHERE x.pedido_id = p.id AND NOT x.aprovado)`.execute(db);
   if (Number(r.numAffectedRows ?? 0) > 0) await evento(db, contaId, "convenio_desligado");
   return (await verContaDoCliente(db, segredo))!;
 }
@@ -388,9 +495,10 @@ export type DescontoDaContaDoCliente = { tipo: "funcionario" | "convenio"; texto
 
 /**
  * Os descontos que a conta tem direito agora, e qual vale (o maior; não acumulam, RC-13 §3a). Funcionário: o
- * percentual de hoje sobre produtos + entrega, só com o cadastro ativo e com cargo (desligado perde no mesmo dia,
- * sozinho). Convênio: a regra de agora (dia, horário, canal delivery, categorias), sobre os produtos que entram nele.
- * `avisos`: por que um desconto ligado não vale agora (o cliente entende o total).
+ * percentual de hoje sobre produtos + entrega, só com o vínculo ativo e o cadastro ativo e com cargo (desligado perde no
+ * mesmo dia, sozinho). Convênio: só os vínculos APROVADOS pela gestão; a regra de agora (dia, horário, canal delivery,
+ * categorias), sobre os produtos que entram nele; com mais de um, vale o de maior desconto. O frete grátis e o pedido
+ * mínimo são calculados ANTES do desconto (sobre os produtos). `avisos`: por que um desconto ligado não vale agora.
  */
 export async function descontoDaConta(
   db: Banco,
@@ -400,8 +508,7 @@ export async function descontoDaConta(
 ): Promise<{ desconto: DescontoDaContaDoCliente | null; avisos: string[] }> {
   const avisos: string[] = [];
   const candidatos: DescontoDaContaDoCliente[] = [];
-  const f = (await sql<{ usuario_id: number; ativo: boolean }>`
-    SELECT f.usuario_id, u.ativo FROM cliente_funcionario f JOIN usuario u ON u.id = f.usuario_id WHERE f.conta_id = ${contaId}`.execute(db)).rows[0];
+  const f = (await funcionarioAtivo(db, contaId)).rows[0];
   if (f) {
     const cargos = f.ativo ? await cargosVigentes(db, f.usuario_id) : [];
     if (cargos.length === 0 || exigeSegundoFator(cargos.map((c) => c.cargo))) avisos.push("O desconto de funcionário não vale: o cadastro de funcionário não está ativo.");
@@ -411,16 +518,15 @@ export async function descontoDaConta(
       candidatos.push({ tipo: "funcionario", texto: `Desconto de funcionário (${porcento}%) sobre os produtos e a entrega`, centavos: Math.min(base, parteEmCentavos(base, porcento)) });
     }
   }
-  const cv = (await sql<{ convenio_id: number; pessoa_id: number }>`SELECT convenio_id, pessoa_id FROM cliente_convenio WHERE conta_id = ${contaId}`.execute(db)).rows[0];
-  if (cv) {
+  for (const cv of (await conveniosAprovados(db, contaId)).rows) {
     const r = await convenioNoDeliveryAgora(db, unidadeId, cv.convenio_id, cv.pessoa_id);
-    if (!r) avisos.push("O convênio não vale mais (a empresa encerrou ou a lista mudou).");
-    else if (r.foraAgora) avisos.push(`O convênio não vale agora: ${r.foraAgora.charAt(0).toLowerCase()}${r.foraAgora.slice(1)}`);
+    if (!r) avisos.push("Um convênio não vale mais (a empresa encerrou ou a lista mudou).");
+    else if (r.foraAgora) avisos.push(`O convênio de ${r.regras.empresa} não vale agora: ${r.foraAgora.charAt(0).toLowerCase()}${r.foraAgora.slice(1)}`);
     else {
       const elegivel = a.itens.filter((i) => r.regras.categorias === null || r.regras.categorias.includes(i.categoriaId)).reduce((t, i) => t + i.totalCentavos, 0);
       const centavos = descontoDoConvenio(elegivel, r.regras.desconto);
       if (centavos > 0) candidatos.push({ tipo: "convenio", texto: `Convênio de empresa (${r.regras.empresa})`, centavos });
-      if (r.regras.quemPaga === "empresa") avisos.push("Neste convênio a empresa paga na fatura do mês: isso entra junto com o pagamento online.");
+      if (r.regras.quemPaga === "empresa") avisos.push(`No convênio de ${r.regras.empresa} a empresa paga na fatura do mês: isso entra junto com o pagamento online.`);
       if (r.regras.limite) avisos.push("O limite do convênio é conferido na hora de pagar.");
     }
   }

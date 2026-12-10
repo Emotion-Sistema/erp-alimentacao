@@ -7,7 +7,10 @@
  * funcionário, o convênio da empresa, sair (deste ou de todos os aparelhos) e apagar a conta.
  */
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { telefoneNaTela, TEXTO_DO_ACEITE, VERSAO_DO_ACEITE, type ContaDoCliente } from "@erp/dominio/cliente-conta";
+import { ENDERECO_DA_PRIVACIDADE, telefoneNaTela, TEXTO_DO_ACEITE, VERSAO_DO_ACEITE, type ContaDoCliente } from "@erp/dominio/cliente-conta";
+
+/** O carrinho, o endereço e o nome guardados neste navegador (o mesmo nome que a loja usa). */
+const CARRINHO_DO_APARELHO = "emotion-loja-carrinho-v1";
 
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
 type Situacao = { conta: ContaDoCliente | null; entrarDisponivel: boolean; simulacao: boolean };
@@ -160,6 +163,9 @@ function Entrar({ simulacao, ocupado, agir }: { simulacao: boolean; ocupado: boo
                 <input type="checkbox" checked={aceite} onChange={(e) => setAceite(e.target.checked)} />
                 {TEXTO_DO_ACEITE}
               </label>
+              <a href={ENDERECO_DA_PRIVACIDADE} target="_blank" rel="noopener noreferrer" data-testid="link-privacidade">
+                Política de privacidade
+              </a>
             </fieldset>
           )}
           <div className="lo-acoes">
@@ -183,6 +189,7 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
   const [senha, setSenha] = useState("");
   const [documento, setDocumento] = useState("");
   const [tipoDoc, setTipoDoc] = useState<"cpf" | "codigo">("cpf");
+  const [mensagem, setMensagem] = useState("");
   const [apagar, setApagar] = useState(false);
 
   return (
@@ -266,22 +273,32 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
 
       <section className="lo-cartao" aria-labelledby="lo-conv-titulo" data-testid="conta-convenio">
         <h2 id="lo-conv-titulo">Convênio da empresa</h2>
-        {conta.convenio ? (
-          <>
-            <p>Convênio de {conta.convenio.empresa}: o desconto aparece no resumo do pedido quando vale.</p>
-            <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("convenio-desligar", {}, "Convênio desligado.")}>
-              Desligar
-            </button>
-          </>
-        ) : (
+        {conta.convenios.empresas.length > 0 && (
+          <p data-testid="convenios-ligados">
+            Ligado ao convênio de {conta.convenios.empresas.join(" e ")}: o desconto aparece no resumo do pedido quando vale.
+          </p>
+        )}
+        {conta.convenios.aguardando && (
+          <p className="lo-suave" data-testid="convenio-aguardando">
+            Pedido enviado: a loja vai confirmar com a empresa. O desconto aparece quando for aprovado.
+          </p>
+        )}
+        {(conta.convenios.empresas.length > 0 || conta.convenios.aguardando) && (
+          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("convenio-desligar", {}, "Convênio desligado.")}>
+            {conta.convenios.empresas.length > 0 ? "Desligar o convênio" : "Desistir do pedido"}
+          </button>
+        )}
+        {conta.convenios.empresas.length === 0 && (
           <form
             className="lo-form"
             onSubmit={(e) => {
               e.preventDefault();
-              void agir("convenio", tipoDoc === "cpf" ? { cpf: documento } : { codigo: documento }, "Convênio ligado.").then((r) => r.ok && setDocumento(""));
+              const doc = documento;
+              setDocumento("");
+              void agir<{ mensagem: string }>("convenio", tipoDoc === "cpf" ? { cpf: doc } : { codigo: doc }).then((r) => r.ok && r.dados && setMensagem(r.dados.mensagem));
             }}
           >
-            <p className="lo-suave">Sua empresa tem convênio com a E-MOTION? Ligue com o documento que a empresa cadastrou.</p>
+            <p className="lo-suave">Sua empresa tem convênio com a E-MOTION? Peça o vínculo com o documento que a empresa cadastrou. A loja confirma com a empresa antes de o desconto valer.</p>
             <fieldset className="lo-grupo">
               <legend>Documento</legend>
               <label className="lo-opcao">
@@ -298,8 +315,13 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
               <input className="lo-entrada" inputMode={tipoDoc === "cpf" ? "numeric" : "text"} maxLength={40} autoComplete="off" value={documento} onChange={(e) => setDocumento(e.target.value)} />
             </label>
             <button type="submit" className="lo-botao lo-botao--secundario" disabled={ocupado || !documento.trim()}>
-              Ligar o convênio
+              Pedir o vínculo
             </button>
+            {mensagem && (
+              <p className="lo-ok" role="status" data-testid="convenio-resposta">
+                {mensagem}
+              </p>
+            )}
           </form>
         )}
       </section>
@@ -318,7 +340,22 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
           <input type="checkbox" checked={apagar} onChange={(e) => setApagar(e.target.checked)} data-testid="confirmar-apagar" />
           Quero apagar a minha conta: nome, e-mail, telefone, endereço e carrinho somem para sempre.
         </label>
-        <button type="button" className="lo-botao lo-botao--perigo" disabled={ocupado || !apagar} onClick={() => void agir("apagar", { confirmar: true }, "Sua conta foi apagada.")}>
+        <button
+          type="button"
+          className="lo-botao lo-botao--perigo"
+          disabled={ocupado || !apagar}
+          onClick={() =>
+            void agir("apagar", { confirmar: true }, "Sua conta foi apagada.").then((r) => {
+              // O carrinho, o endereço e o nome guardados neste navegador também somem.
+              if (r.ok)
+                try {
+                  localStorage.removeItem(CARRINHO_DO_APARELHO);
+                } catch {
+                  /* sem memória: nada guardado */
+                }
+            })
+          }
+        >
           Apagar a minha conta
         </button>
       </section>

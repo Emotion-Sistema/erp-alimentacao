@@ -66,6 +66,9 @@ import {
   listarGruposDeAdicionais,
   verClube,
   verLojaOnline,
+  pedidosDeVinculo,
+  decidirPedidoDeVinculo,
+  desfazerVinculo,
   salvarConfigDaLojaOnline,
   salvarBairroDaLojaOnline,
   painelDeFichas,
@@ -1318,6 +1321,10 @@ export const verExtratoDaFatura = seguro(async (req) => {
 export const fecharFaturaDaEmpresa = seguro(async (req) => json(await fecharFatura(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const quitarFaturaDaEmpresa = seguro(async (req) => json(await quitarFatura(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 export const estornarQuitacaoDaFaturaDaEmpresa = seguro(async (req) => json(await estornarQuitacaoDaFatura(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+// Pedidos de vínculo da loja online com os convênios (E26 parte 2, decisão 0053): convenios.gerenciar aprova, recusa e desfaz.
+export const verPedidosDeVinculo = seguro(async (req) => json(await pedidosDeVinculo(obterBanco(), await ator(req))));
+export const decidirVinculoDoConvenio = seguro(async (req) => json(await decidirPedidoDeVinculo(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const desfazerVinculoDoConvenio = seguro(async (req) => json(await desfazerVinculo(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 // ---------- núcleo fiscal com emissor simulado (E20 parte 1, decisão 0048) ----------
 /** O emissor fiscal pela configuração do servidor (simulador nunca em produção). Os testes trocam. */
 let obterEmissorFiscal: () => EmissorFiscal | null = () => emissorFiscalDoAmbiente(obterBanco()).emissor;

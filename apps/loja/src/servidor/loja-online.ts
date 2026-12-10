@@ -55,9 +55,10 @@ async function limitar(db: Banco, rota: keyof typeof LIMITES, req: Request, chav
   const quem = ipDe(req);
   const doCarrinho = typeof chave === "string" && /^[A-Za-z0-9_-]{8,100}$/.test(chave) ? chave : null;
   await limitarRequisicoes(db, [
-    { chave: `loja:${rota}:todos`, maximo: l.todos },
     ...(quem ? [{ chave: chaveDoLimite(`loja:${rota}:ip`, quem), maximo: l.ip }] : []),
     ...(doCarrinho && l.carrinho ? [{ chave: chaveDoLimite(`loja:${rota}:car`, doCarrinho), maximo: l.carrinho }] : []),
+    // Por último: quem passou do próprio limite (IP, carrinho) não gasta o fusível de todos.
+    { chave: `loja:${rota}:todos`, maximo: l.todos },
   ]);
 }
 

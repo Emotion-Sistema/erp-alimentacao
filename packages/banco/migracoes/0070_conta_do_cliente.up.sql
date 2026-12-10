@@ -46,8 +46,8 @@ CREATE TABLE cliente_evento (
   id       bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   conta_id integer NOT NULL REFERENCES cliente_conta (id),
   tipo     text NOT NULL CHECK (tipo IN ('criada', 'entrou', 'saiu', 'saiu_de_todos', 'dados_mudaram', 'endereco_mudou',
-    'funcionario_ligado', 'funcionario_desligado', 'funcionario_errou', 'convenio_ligado', 'convenio_desligado',
-    'convenio_errou', 'apagada')),
+    'funcionario_ligado', 'funcionario_desligado', 'funcionario_errou', 'convenio_pedido', 'convenio_desligado',
+    'apagada')),
   em       timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX cliente_evento_conta ON cliente_evento (conta_id, tipo, em);
@@ -61,19 +61,21 @@ CREATE TRIGGER cliente_aceite_sem_truncate BEFORE TRUNCATE ON cliente_aceite FOR
 CREATE TRIGGER cliente_evento_so_insercao BEFORE UPDATE OR DELETE ON cliente_evento FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER cliente_evento_sem_truncate BEFORE TRUNCATE ON cliente_evento FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
--- Código de entrada (6 números, poucos minutos, limite de tentativas). Só o resumo do e-mail e do código. Apagado na
--- exclusão (pelo resumo do e-mail) e quando fica velho.
+-- Código de entrada (6 números, poucos minutos). Só o resumo do e-mail e do código. Um código novo NÃO derruba o anterior
+-- que ainda vale (ninguém tira a entrada de outra pessoa pedindo códigos). As tentativas são contadas em limite_tentativa
+-- (por e-mail e por e-mail com IP). Apagado na exclusão (pelo resumo do e-mail) e sempre que passa de um dia (limpeza
+-- certa a cada pedido de código e a cada entrada, não por sorteio).
 CREATE TABLE cliente_codigo (
   id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   email_resumo  bytea NOT NULL CHECK (octet_length(email_resumo) = 32),
   codigo_resumo bytea NOT NULL CHECK (octet_length(codigo_resumo) = 32),
   criado_em     timestamptz NOT NULL DEFAULT clock_timestamp(),
   expira_em     timestamptz NOT NULL,
-  tentativas    smallint NOT NULL DEFAULT 0 CHECK (tentativas BETWEEN 0 AND 5),
   usado_em      timestamptz,
   CONSTRAINT cliente_codigo_prazo CHECK (expira_em > criado_em)
 );
 CREATE INDEX cliente_codigo_email ON cliente_codigo (email_resumo, id DESC);
+CREATE INDEX cliente_codigo_criado ON cliente_codigo (criado_em);
 
 -- Aparelhos logados (o segredo fica no cookie; aqui, só o resumo). Encerrar = marcar a hora.
 CREATE TABLE cliente_sessao (
@@ -87,18 +89,81 @@ CREATE TABLE cliente_sessao (
 );
 CREATE INDEX cliente_sessao_conta ON cliente_sessao (conta_id) WHERE encerrada_em IS NULL;
 
--- Funcionário que ligou a conta ao cadastro dele (desconto de funcionário no delivery, RC-13 §3a). Uma conta por
--- funcionário. Apagado ao desligar e na exclusão (o evento fica).
+-- Vínculos (funcionário e convênio): só inserção. Desligar é uma linha em *_fim (quem e quando); nada se apaga, a não ser
+-- na exclusão a pedido do cliente (LGPD), que precisa ligar `erp.exclusao_lgpd` na própria transação.
+CREATE FUNCTION recusar_alteracao_salvo_exclusao() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND current_setting('erp.exclusao_lgpd', true) = 'sim' THEN
+    RETURN OLD;
+  END IF;
+  RAISE EXCEPTION 'tabela só de inserção: % em % recusado', TG_OP, TG_TABLE_NAME USING ERRCODE = 'check_violation';
+END $$;
+
+-- Funcionário que ligou a conta ao cadastro dele (desconto de funcionário no delivery, RC-13 §3a). Um vínculo ativo por
+-- conta e por funcionário (conferido sob trava no domínio).
 CREATE TABLE cliente_funcionario (
-  conta_id   integer PRIMARY KEY REFERENCES cliente_conta (id),
-  usuario_id integer NOT NULL UNIQUE REFERENCES usuario (id),
+  id         integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  conta_id   integer NOT NULL REFERENCES cliente_conta (id),
+  usuario_id integer NOT NULL REFERENCES usuario (id),
   ligado_em  timestamptz NOT NULL DEFAULT clock_timestamp()
 );
-
--- Pessoa de um convênio de empresa que ligou a conta (decisão 0047, canal delivery). Uma conta por pessoa da lista.
-CREATE TABLE cliente_convenio (
-  conta_id    integer PRIMARY KEY REFERENCES cliente_conta (id),
-  convenio_id integer NOT NULL REFERENCES convenio (id),
-  pessoa_id   integer NOT NULL UNIQUE REFERENCES convenio_pessoa (id),
-  ligado_em   timestamptz NOT NULL DEFAULT clock_timestamp()
+CREATE INDEX cliente_funcionario_conta ON cliente_funcionario (conta_id);
+CREATE INDEX cliente_funcionario_usuario ON cliente_funcionario (usuario_id);
+CREATE TABLE cliente_funcionario_fim (
+  vinculo_id integer PRIMARY KEY REFERENCES cliente_funcionario (id),
+  -- Quem desligou: o próprio cliente (por = nulo) ou alguém da gestão.
+  motivo     text NOT NULL CHECK (motivo IN ('cliente', 'gestao')),
+  por        integer REFERENCES usuario (id),
+  em         timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT cliente_funcionario_fim_por CHECK ((motivo = 'gestao') = (por IS NOT NULL))
 );
+
+-- Pedido de vínculo com um convênio de empresa (decisão 0047, canal delivery). Nasce PENDENTE: só vale depois de alguém
+-- com convenios.gerenciar aprovar (cliente_convenio_decisao). Quando o documento não é achado em nenhum convênio, o pedido
+-- também é gravado, sem a pessoa: o cliente vê sempre a mesma resposta ("pedido enviado") e ninguém descobre por ele onde
+-- uma pessoa trabalha.
+CREATE TABLE cliente_convenio_pedido (
+  id          integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  conta_id    integer NOT NULL REFERENCES cliente_conta (id),
+  convenio_id integer REFERENCES convenio (id),
+  pessoa_id   integer REFERENCES convenio_pessoa (id),
+  pedido_em   timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT cliente_convenio_pedido_pessoa CHECK ((convenio_id IS NULL) = (pessoa_id IS NULL))
+);
+CREATE INDEX cliente_convenio_pedido_conta ON cliente_convenio_pedido (conta_id);
+CREATE INDEX cliente_convenio_pedido_pessoa ON cliente_convenio_pedido (pessoa_id) WHERE pessoa_id IS NOT NULL;
+CREATE TABLE cliente_convenio_decisao (
+  pedido_id integer PRIMARY KEY REFERENCES cliente_convenio_pedido (id),
+  aprovado  boolean NOT NULL,
+  por       integer NOT NULL REFERENCES usuario (id),
+  em        timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE TABLE cliente_convenio_fim (
+  pedido_id integer PRIMARY KEY REFERENCES cliente_convenio_pedido (id),
+  -- O cliente desistiu ou desligou (por = nulo), ou a gestão desfez um vínculo indevido.
+  motivo    text NOT NULL CHECK (motivo IN ('cliente', 'gestao')),
+  por       integer REFERENCES usuario (id),
+  em        timestamptz NOT NULL DEFAULT clock_timestamp(),
+  CONSTRAINT cliente_convenio_fim_por CHECK ((motivo = 'gestao') = (por IS NOT NULL))
+);
+
+CREATE TRIGGER cliente_funcionario_so_insercao BEFORE UPDATE OR DELETE ON cliente_funcionario FOR EACH ROW EXECUTE FUNCTION recusar_alteracao_salvo_exclusao();
+CREATE TRIGGER cliente_funcionario_fim_so_insercao BEFORE UPDATE OR DELETE ON cliente_funcionario_fim FOR EACH ROW EXECUTE FUNCTION recusar_alteracao_salvo_exclusao();
+CREATE TRIGGER cliente_convenio_pedido_so_insercao BEFORE UPDATE OR DELETE ON cliente_convenio_pedido FOR EACH ROW EXECUTE FUNCTION recusar_alteracao_salvo_exclusao();
+CREATE TRIGGER cliente_convenio_decisao_so_insercao BEFORE UPDATE OR DELETE ON cliente_convenio_decisao FOR EACH ROW EXECUTE FUNCTION recusar_alteracao_salvo_exclusao();
+CREATE TRIGGER cliente_convenio_fim_so_insercao BEFORE UPDATE OR DELETE ON cliente_convenio_fim FOR EACH ROW EXECUTE FUNCTION recusar_alteracao_salvo_exclusao();
+CREATE TRIGGER cliente_funcionario_sem_truncate BEFORE TRUNCATE ON cliente_funcionario FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER cliente_funcionario_fim_sem_truncate BEFORE TRUNCATE ON cliente_funcionario_fim FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER cliente_convenio_pedido_sem_truncate BEFORE TRUNCATE ON cliente_convenio_pedido FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER cliente_convenio_decisao_sem_truncate BEFORE TRUNCATE ON cliente_convenio_decisao FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER cliente_convenio_fim_sem_truncate BEFORE TRUNCATE ON cliente_convenio_fim FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
+-- Contadores de tentativas por hora e por dia (código de entrada, vínculos): chave e janela. Limpeza certa: a cada
+-- contagem, apaga o que passou de dois dias; na exclusão da conta, as chaves dela.
+CREATE TABLE limite_tentativa (
+  chave    text NOT NULL CHECK (length(chave) <= 160),
+  janela   timestamptz NOT NULL,
+  contagem integer NOT NULL CHECK (contagem >= 0),
+  PRIMARY KEY (chave, janela)
+);
+CREATE INDEX limite_tentativa_janela ON limite_tentativa (janela);

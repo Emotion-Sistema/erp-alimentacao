@@ -7,7 +7,18 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { criarUsuario, enviadorSimulado, salvarBairroDaLojaOnline, salvarCategoria, salvarProduto, salvarTipoDeProducao, SENHA_DE_TESTE, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
+import {
+  criarUsuario,
+  enviadorSimulado,
+  PEDIDO_DE_CONVENIO_ENVIADO,
+  salvarBairroDaLojaOnline,
+  salvarCategoria,
+  salvarProduto,
+  salvarTipoDeProducao,
+  SENHA_DE_TESTE,
+  VERSAO_DO_ACEITE,
+  type Ator,
+} from "@erp/dominio";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as conta from "../src/servidor/conta";
 import { blocoV6, enderecoDoLimite } from "../src/servidor/http";
@@ -34,9 +45,10 @@ beforeAll(async () => {
 });
 afterAll(() => db.destroy());
 
-function req(caminho: string, opcoes: { metodo?: string; corpo?: unknown; cookie?: string; origem?: string | null } = {}) {
+function req(caminho: string, opcoes: { metodo?: string; corpo?: unknown; cookie?: string; origem?: string | null; ip?: string } = {}) {
   const metodo = opcoes.metodo ?? "POST";
   const headers: Record<string, string> = { host: "localhost:3001" };
+  if (opcoes.ip) headers["x-forwarded-for"] = opcoes.ip;
   if (opcoes.cookie) headers.cookie = opcoes.cookie;
   if (opcoes.origem !== null && metodo !== "GET") headers.origin = opcoes.origem ?? BASE;
   if (opcoes.corpo !== undefined) headers["content-type"] = "application/json";
@@ -116,6 +128,37 @@ describe("API da conta do cliente", () => {
     } finally {
       conta.usarEnviador(() => enviadorSimulado);
     }
+  });
+});
+
+describe("limites e convênio pela API", () => {
+  it("o limite geral da conta é contado por último: um IP sozinho não esgota o de todos", async () => {
+    const antes = process.env.CONFIAR_PROXY;
+    process.env.CONFIAR_PROXY = "1";
+    const original = { ...conta.LIMITES_DA_CONTA.ver };
+    const limites = conta.LIMITES_DA_CONTA.ver as { ip: number; todos: number };
+    try {
+      const rodada = Math.floor(Math.random() * 200) + 20;
+      const geral = Number((await sql<{ c: number }>`SELECT coalesce(max(contagem), 0)::int AS c FROM limite_publico WHERE chave = 'cliente:ver:todos' AND janela = date_trunc('minute', now())`.execute(db)).rows[0]!.c);
+      limites.ip = 2;
+      limites.todos = geral + 4;
+      const s1: number[] = [];
+      for (let i = 0; i < 8; i++) s1.push((await conta.verConta(req("/api/loja/conta", { metodo: "GET", ip: `10.${rodada}.3.3` }))).status);
+      expect(s1).toEqual([200, 200, 429, 429, 429, 429, 429, 429]);
+      expect((await conta.verConta(req("/api/loja/conta", { metodo: "GET", ip: `10.${rodada}.4.4` }))).status).toBe(200);
+    } finally {
+      Object.assign(conta.LIMITES_DA_CONTA.ver, original);
+      if (antes === undefined) delete process.env.CONFIAR_PROXY;
+      else process.env.CONFIAR_PROXY = antes;
+    }
+  });
+
+  it("pedido de convênio pela API: a mesma resposta (sem empresa), Origin obrigatório", async () => {
+    const cookie = await entrarPelaApi(`api.${s}.conv@exemplo.com`);
+    const r = await agir("convenio", { cookie, corpo: { cpf: "529.982.247-25" } });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ enviado: true, mensagem: PEDIDO_DE_CONVENIO_ENVIADO });
+    expect((await agir("convenio", { cookie, corpo: { cpf: "529.982.247-25" }, origem: null })).status).toBe(403);
   });
 });
 

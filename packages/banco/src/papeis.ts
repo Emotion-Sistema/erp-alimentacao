@@ -92,6 +92,11 @@ await comoAdmin(async (c) => {
     REVOKE INSERT, UPDATE ON unidade_medida FROM erp_app, erp_worker;
     -- Contador do limite de requisições da página pública (não é histórico): a loja limpa as janelas velhas.
     GRANT DELETE ON limite_publico TO erp_app;
+    -- Conta do cliente da loja online (migração 0070, decisão 0053): a exclusão a pedido (LGPD) apaga os dados pessoais e
+    -- os vínculos; os códigos de entrada e os contadores de tentativas são limpos ao passar do prazo. Nos vínculos, o
+    -- gatilho recusa o DELETE fora da exclusão (erp.exclusao_lgpd ligado na própria transação).
+    GRANT DELETE ON cliente_dados, cliente_codigo, limite_tentativa, cliente_funcionario, cliente_funcionario_fim,
+      cliente_convenio_pedido, cliente_convenio_decisao, cliente_convenio_fim TO erp_app;
     -- Funções (migração 0053): ninguém executa por ser PUBLIC. O aplicativo e o worker executam todas (as
     -- de hoje e as que as próximas migrações do erp_dono criarem); os papéis do site, só as suas, abaixo.
     REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA public FROM PUBLIC;

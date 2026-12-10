@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { nomeDoMes } from "../../../packages/dominio/src/financeiro-comum";
-import { abrirLojaParaOTeste, entrar, janelaEmGaveta, loginDoCargo, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, consultar, entrar, janelaEmGaveta, loginDoCargo, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 import { BANCO } from "./playwright.config";
 
 // Convênio de almoço para empresas (E21 parte 4, S9, decisão 0047): o cadastro (lista padrão com gaveta, as 6 escolhas,
@@ -113,6 +113,44 @@ test.describe("Convênios de empresas (cadastro)", () => {
     await page.keyboard.press("Escape");
     await expect(g).toHaveCount(0);
     await expect(page.locator("#convenios tr", { hasText: nome })).toContainText("12% de desconto");
+    await semEstouroDeLargura(page);
+  });
+
+  test("pedidos de vínculo da loja online: aguardando com o e-mail mascarado; aprovar e desfazer ficam com autor; recusar", async ({ page }) => {
+    // Duas contas fictícias da loja online pedem o vínculo com a mesma pessoa (só a dona de verdade deve ser aprovada).
+    const pessoa = consultar(`SELECT id FROM convenio_pessoa WHERE convenio_id = ${d.convenioId} ORDER BY id LIMIT 1`);
+    const sufixo = Date.now() % 1000000;
+    const pedidos = [`maria.${sufixo}@exemplo.com`, `outro.${sufixo}@exemplo.com`].map((email) =>
+      consultar(`WITH c AS (INSERT INTO cliente_conta DEFAULT VALUES RETURNING id),
+                      dd AS (INSERT INTO cliente_dados (conta_id, nome, email, telefone) SELECT id, 'Cliente Tela', '${email}', '32999990000' FROM c)
+                 INSERT INTO cliente_convenio_pedido (conta_id, convenio_id, pessoa_id) SELECT id, ${d.convenioId}, ${pessoa} FROM c RETURNING id`),
+    );
+    await entrar(page, loginDoCargo("dono"), true);
+    await page.goto("/convenios");
+    const secao = page.getByTestId("pedidos-de-vinculo");
+    await expect(secao.getByRole("heading", { level: 2 })).toContainText(/\d+ aguardando/);
+    const [certo, errado] = pedidos.map((id) => secao.getByTestId(`vinculo-${id}`));
+    await expect(certo).toContainText(d.pessoa);
+    await expect(certo).toContainText(`ma***@exemplo.com`);
+    await expect(certo).toContainText("Aguardando");
+    await expect(secao).not.toContainText(`maria.${sufixo}`);
+
+    await certo.getByRole("button", { name: `Aprovar o vínculo de ${d.pessoa} (${d.empresa})` }).click();
+    await expect(secao.getByRole("status")).toHaveText(`Vínculo de ${d.pessoa} aprovado.`);
+    await expect(certo).toContainText("Ligado");
+    await expect(certo).toContainText(/Aprovado por .+ em /);
+    // A outra conta da mesma pessoa: o aviso para desfazer antes; recusar.
+    await expect(errado).toContainText("Outra conta já está ligada a esta pessoa");
+    await errado.getByRole("button", { name: /^Recusar o vínculo/ }).click();
+    await expect(errado).toContainText("Recusado");
+    await expect(errado.getByRole("button")).toHaveCount(0);
+    // Desfazer o vínculo: fica registrado quem desfez.
+    await certo.getByRole("button", { name: /^Desfazer o vínculo/ }).click();
+    await expect(certo).toContainText("Desfeito");
+    await expect(certo).toContainText(/desfeito por .+ em /);
+    expect(consultar(`SELECT motivo || ':' || (por IS NOT NULL) FROM cliente_convenio_fim WHERE pedido_id = ${pedidos[0]}`)).toBe("gestao:true");
+    await semEstouroDeLargura(page);
+    await page.setViewportSize({ width: 390, height: 844 });
     await semEstouroDeLargura(page);
   });
 

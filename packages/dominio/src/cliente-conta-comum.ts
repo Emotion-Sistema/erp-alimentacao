@@ -4,20 +4,31 @@
  */
 import type { EnderecoDeEntrega, ItemNoCarrinho } from "./loja-online-comum";
 
-/** Versão do texto do aceite da conta (muda quando o texto muda; cada aceite guarda a versão e a hora). */
-export const VERSAO_DO_ACEITE = "2026-12-09";
+/**
+ * Versão do texto do aceite da conta. O texto e a versão andam JUNTOS: mudou o texto, mude a versão (o teste
+ * `cliente-conta.teste.ts` confere o resumo do texto desta versão). Cada aceite guarda a versão e a hora.
+ */
+export const VERSAO_DO_ACEITE = "2026-12-10";
 export const TEXTO_DO_ACEITE =
-  "Autorizo a E-MOTION a guardar meu nome, e-mail, telefone, o último endereço e o último carrinho só para a minha conta e os meus pedidos. Nada vai para propaganda. Posso apagar a conta quando quiser.";
+  "Autorizo a E-MOTION a guardar meu nome, e-mail, telefone, o último endereço e o último carrinho só para a minha conta e os meus pedidos, e, se eu pedir, o vínculo com o meu cadastro de funcionário ou com o convênio da minha empresa (o convênio só vale depois de a loja confirmar com a empresa). Nada vai para propaganda. Posso apagar a conta quando quiser: os dados e os vínculos somem; fica só o registro, sem me identificar, de que existiu uma conta, de quando aceitei e do que aconteceu nela. Li a política de privacidade.";
+/** A política de privacidade (página do site, E25.4). */
+export const ENDERECO_DA_PRIVACIDADE = "https://emotionjf.com.br/privacidade";
 
-/** O código de entrada vale por poucos minutos e aceita poucas tentativas (RC-21 §5a). */
+/** O código de entrada vale por poucos minutos (RC-21 §5a). */
 export const CODIGO_VALE_MINUTOS = 10;
-export const CODIGO_TENTATIVAS = 5;
-/** Códigos pedidos para o mesmo e-mail em uma hora, no máximo (proteção contra encher a caixa de alguém). */
+/** Códigos pedidos para o mesmo e-mail: por hora e por dia (um código novo NÃO derruba o anterior que ainda vale). */
 export const CODIGOS_POR_HORA = 5;
+export const CODIGOS_POR_DIA = 10;
+/** Tentativas de entrar (certas ou erradas) por hora: do mesmo e-mail num mesmo IP, e do e-mail no total. */
+export const ENTRADAS_POR_EMAIL_E_IP = 5;
+export const ENTRADAS_POR_EMAIL = 30;
 /** O aparelho fica logado por este tempo sem precisar de código. */
 export const SESSAO_DIAS = 90;
-/** Tentativas erradas de ligar a conta a um funcionário ou a um convênio em 10 minutos, antes de bloquear. */
-export const LIGAR_TENTATIVAS = 5;
+
+/** A resposta de todo pedido de vínculo com convênio: a mesma, ache ou não (ninguém descobre onde uma pessoa trabalha). */
+export const PEDIDO_DE_CONVENIO_ENVIADO = "Pedido enviado: a loja vai confirmar com a empresa. O desconto aparece quando for aprovado.";
+/** A resposta de toda tentativa de vínculo de funcionário que não deu certo: uma só, sem dizer o motivo. */
+export const FUNCIONARIO_NAO_LIGOU = "Não deu para ligar o desconto de funcionário com estes dados.";
 
 /** O que a própria pessoa vê da conta dela (e só ela). */
 export type ContaDoCliente = {
@@ -30,8 +41,11 @@ export type ContaDoCliente = {
   carrinho: ItemNoCarrinho[] | null;
   /** A conta está ligada ao cadastro de um funcionário (desconto de funcionário). Nunca o nome nem o login dele. */
   funcionario: boolean;
-  /** A conta está ligada a um convênio de empresa: o nome da empresa (a pessoa já sabe). */
-  convenio: { empresa: string } | null;
+  /**
+   * Convênios: as empresas dos vínculos já APROVADOS pela loja, e se há pedido aguardando confirmação. O nome da empresa
+   * só aparece depois da aprovação.
+   */
+  convenios: { empresas: string[]; aguardando: boolean };
 };
 
 /** "32999998888" -> "(32) 99999-8888"; "3233334444" -> "(32) 3333-4444". */

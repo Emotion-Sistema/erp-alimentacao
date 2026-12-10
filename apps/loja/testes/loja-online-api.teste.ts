@@ -175,6 +175,28 @@ describe("API pública da loja online", () => {
     expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: corpo("x") })).status).toBe(400);
   });
 
+  it("o limite geral é contado por último: um IP sozinho não esgota o limite de todos", async () => {
+    const antes = process.env.CONFIAR_PROXY;
+    process.env.CONFIAR_PROXY = "1";
+    const original = { ...api.LIMITES.cardapio };
+    try {
+      const rodada = Math.floor(Math.random() * 200) + 20;
+      api.LIMITES.cardapio.ip = 3;
+      // O fusível geral, contando o que já houve neste minuto, com folga só para 5 a mais.
+      const geral = Number((await sql<{ c: number }>`SELECT coalesce(max(contagem), 0)::int AS c FROM limite_publico WHERE chave = 'loja:cardapio:todos' AND janela = date_trunc('minute', now())`.execute(db)).rows[0]!.c);
+      api.LIMITES.cardapio.todos = geral + 5;
+      const s1: number[] = [];
+      for (let i = 0; i < 10; i++) s1.push((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: `10.${rodada}.1.1` })).status);
+      expect(s1).toEqual([200, 200, 200, 429, 429, 429, 429, 429, 429, 429]);
+      // O IP barrado não gastou o geral: outro IP ainda entra.
+      expect((await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET", ip: `10.${rodada}.2.2` })).status).toBe(200);
+    } finally {
+      Object.assign(api.LIMITES.cardapio, original);
+      if (antes === undefined) delete process.env.CONFIAR_PROXY;
+      else process.env.CONFIAR_PROXY = antes;
+    }
+  });
+
   it("erro inesperado: 500 com mensagem simples, sem o detalhe técnico", async () => {
     api.usarBanco(() => {
       throw new Error("senha do banco: segredo-interno");
