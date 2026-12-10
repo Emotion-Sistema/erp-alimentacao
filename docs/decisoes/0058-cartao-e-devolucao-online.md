@@ -34,6 +34,12 @@ Fatos:
   alerta (`loja_online.cartao_sem_confirmacao`) para a gerência conferir no painel do provedor. O mesmo vale para o cartão
   preso em "gerando" (o servidor caiu) e para o cartão vencido que a operadora não confirmou (vira incerto, não
   "expirado").
+  A recusa da operadora sobre um incerto fica gravada como **recusa** (o cliente lê "cartão recusado, nada foi cobrado").
+  O cartão cobrado **depois** do prazo de conferência (já encerrado como falha) vai para a devolução com o motivo próprio
+  `cobrado_apos_conferencia` e um alerta para a gerência ("cobrado depois do prazo de conferência; o valor será
+  devolvido").
+  Se o aviso assinado pagar o pedido no meio do "sem resposta", o cliente vê o pedido como está (pago), sem a frase de
+  "não conseguimos confirmar".
 - **O aviso antes da resposta do "cobrar" (revisão, bloqueador 2):** a validade do cartão é nossa e fica gravada no
   "Pagar". O aviso (ou a consulta) que chega com o pagamento ainda em "gerando" passa para "aguardando" com a cobrança
   travada e confirma como sempre: pago, uma baixa, um ticket.
@@ -62,6 +68,9 @@ Fatos:
 - **Encerrar à mão (revisão, ajuste 6):** a devolução parada (falha ou valor diferente) tem a saída "Resolvido no painel
   do provedor", com motivo, autor e hora; o sistema não mexe no dinheiro, só encerra o caso (`resolvido_a_mao`) e o
   pagamento fica devolvido. O banco só aceita com o passo da pessoa gravado antes.
+  **Risco assumido:** encerrar à mão uma devolução parada por falta de resposta pode coincidir com o provedor processar o
+  último pedido de devolução (a mesma chave). A proteção fica com o provedor, que nunca devolve mais do que o pago. A tela
+  mostra esse aviso antes de confirmar.
 - **O que já estava "a devolver" antes da migração (revisão, ajuste 4):** NÃO entra sozinho na fila (pode já ter sido
   devolvido à mão pelo banco, como a parte 1 mandava). Fica **"a conferir"**: a gerência escolhe "Devolver pelo provedor"
   (entra na fila) ou "Já devolvido à mão" (com motivo). Ninguém recebe duas vezes.

@@ -41,6 +41,7 @@ export const NOME_DO_MOTIVO_DA_DEVOLUCAO: Record<string, string> = {
   cancelado_pela_equipe: "Cancelado pela gerência",
   expirado: "Cobrança vencida antes da confirmação",
   falhou: "Resposta do provedor perdida",
+  cobrado_apos_conferencia: "Cartão cobrado depois do prazo de conferência",
 };
 export const nomeDoMotivoDaDevolucao = (m: string | null) => (m ? (NOME_DO_MOTIVO_DA_DEVOLUCAO[m] ?? m) : "—");
 
@@ -130,6 +131,14 @@ export type DetalheDaDevolucao = DevolucaoOnline & {
   /** Pode encerrar à mão ("Já devolvido à mão" ou "Resolvido no painel do provedor"): só na "a conferir" e na com falha. */
   podeResolverAMao: boolean;
 };
+
+/**
+ * Risco assumido (revisão da parte 2): encerrar à mão uma devolução parada por falta de resposta pode coincidir com o
+ * provedor processar o último pedido de devolução (a mesma chave). A proteção é do provedor, que nunca devolve mais do que
+ * o pago. A tela mostra esta linha antes de confirmar.
+ */
+export const RISCO_DE_RESOLVER_A_MAO =
+  "Atenção: se o provedor ainda processar o último pedido desta devolução, ele pode devolver também; ele nunca devolve mais do que o valor pago. Confira no painel do provedor antes de confirmar.";
 
 /** O pedido online pago, para a gerência conferir antes de cancelar. Sem dado pessoal do cliente. */
 export type PedidoOnlineParaCancelar = {

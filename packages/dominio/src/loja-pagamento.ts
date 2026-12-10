@@ -128,6 +128,7 @@ type LinhaDoPagamento = {
   unidade_id: number;
   estado: "criando" | "aguardando" | "pago" | "expirado" | "falhou" | "incerto" | "estorno_pendente" | "estornado";
   forma: "pix" | "cartao";
+  motivo: string | null;
   valor_centavos: number;
   provedor: string;
   txid: string | null;
@@ -308,11 +309,10 @@ async function cobrarNoCartao(
   // A operadora recebeu: espera a confirmação (o aviso pode até já ter chegado e liberado o pedido).
   if (resposta === "processando") await sql`UPDATE loja_pagamento SET estado = 'aguardando' WHERE id = ${criado.pagamentoId} AND estado = 'criando'`.execute(db);
   const r = await conferirUmPagamentoOnline(db, criado.pagamentoId, cartao, espera);
-  if (resposta === "sem_resposta" && r !== "paga" && r !== "recusada" && r !== "ativa") {
-    await encerrarSemPagamento(db, criado.pagamentoId, "incerto", "sem_confirmacao");
-    // A tela fica no carrinho com a frase certa (o mesmo carrinho de novo leva ao pedido "Pagamento não confirmado").
+  // Só quando o encerramento de fato mudou o estado: o aviso assinado pode ter chegado no meio e pago o pedido (então a
+  // tela mostra o pedido como está). A tela fica no carrinho com a frase certa (o mesmo carrinho leva ao mesmo pedido).
+  if (resposta === "sem_resposta" && r !== "paga" && r !== "recusada" && r !== "ativa" && (await encerrarSemPagamento(db, criado.pagamentoId, "incerto", "sem_confirmacao")))
     throw new ErroDeRegra("conflito", CARTAO_NAO_CONFIRMADO);
-  }
 }
 
 /**
@@ -358,7 +358,9 @@ async function encerrarIncerto(db: Banco, pagamentoId: number, porPrazo: boolean
         JOIN pedido p ON p.id = o.pedido_id WHERE lp.id = ${pagamentoId} AND lp.estado = 'incerto' FOR UPDATE OF lp`.execute(trx)
     ).rows[0];
     if (!lp) return false;
-    await sql`UPDATE loja_pagamento SET estado = 'falhou' WHERE id = ${pagamentoId}`.execute(trx);
+    // A operadora recusou: fica gravado como recusa (o cliente lê "cartão recusado, nada foi cobrado"); o prazo acabou sem
+    // resposta: continua "sem confirmação".
+    await sql`UPDATE loja_pagamento SET estado = 'falhou', motivo = ${porPrazo ? "sem_confirmacao" : "cartao_recusado"} WHERE id = ${pagamentoId}`.execute(trx);
     if (porPrazo)
       await criarAlerta(trx, {
         unidadeId: lp.unidade_id,
@@ -502,7 +504,7 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
   // Ordem das travas: a cobrança online, depois o pedido (e, no envio, a rodada e os itens do estoque).
   const lp = (
     await sql<LinhaDoPagamento>`
-      SELECT lp.id, lp.loja_pedido_id, o.pedido_id, p.unidade_id, lp.estado, lp.forma, lp.valor_centavos, lp.provedor, lp.txid, lp.expira_em, lp.id_pagamento, lp.criado_em
+      SELECT lp.id, lp.loja_pedido_id, o.pedido_id, p.unidade_id, lp.estado, lp.forma, lp.motivo, lp.valor_centavos, lp.provedor, lp.txid, lp.expira_em, lp.id_pagamento, lp.criado_em
       FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
       WHERE lp.id = ${pagamentoId} FOR UPDATE OF lp`.execute(trx)
   ).rows[0]!;
@@ -515,6 +517,8 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
   }
   let desfecho: DesfechoOnline;
   let noPrazo = false;
+  // O cartão incerto que o prazo de conferência encerrou (falhou sem confirmação) e que a operadora cobrou depois.
+  const aposConferencia = lp.estado === "falhou" && lp.motivo === "sem_confirmacao";
   if (lp.estado === "pago" || lp.estado === "estorno_pendente" || lp.estado === "estornado") desfecho = "conta_ja_paga";
   else if (lp.estado !== "aguardando" || !lp.expira_em || pg.pagoEm.getTime() > lp.expira_em.getTime()) {
     desfecho = "cobranca_expirada";
@@ -567,7 +571,8 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
   // Pagou e não dá para fazer: o dinheiro precisa voltar. O banco cria a devolução, e o worker devolve pela porta do
   // provedor (parte 2, decisão 0058). Um segundo pagamento da mesma cobrança não mexe no primeiro.
   if (desfecho !== "conta_ja_paga") {
-    await sql`UPDATE loja_pagamento SET estado = 'estorno_pendente', motivo = ${noPrazo ? "confirmado_apos_encerrar" : MOTIVO_DO_DESFECHO[desfecho]}, id_pagamento = ${pg.idPagamento},
+    await sql`UPDATE loja_pagamento SET estado = 'estorno_pendente',
+      motivo = ${aposConferencia ? "cobrado_apos_conferencia" : noPrazo ? "confirmado_apos_encerrar" : MOTIVO_DO_DESFECHO[desfecho]}, id_pagamento = ${pg.idPagamento},
       valor_pago_centavos = ${pg.valorCentavos}, pago_em = ${pg.pagoEm}, encerrado_em = coalesce(encerrado_em, clock_timestamp()) WHERE id = ${lp.id}`.execute(trx);
     await soltarEEncerrarPedido(trx, lp.pedido_id, ator.usuarioId);
   }
@@ -575,7 +580,9 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
     unidadeId: lp.unidade_id,
     paraCargos: PARA,
     tipo: "loja_online.a_devolver",
-    texto: textoDoAlerta(desfecho, lp.pedido_id, pg.valorCentavos, lp.valor_centavos, noPrazo, lp.forma, lp.estado === "incerto"),
+    texto: aposConferencia
+      ? `Cartão de ${reais(pg.valorCentavos)} do pedido online ${lp.pedido_id} cobrado depois do prazo de conferência (o pedido não foi feito). O valor será devolvido sozinho pelo provedor (acompanhe em Devoluções online).`
+      : textoDoAlerta(desfecho, lp.pedido_id, pg.valorCentavos, lp.valor_centavos, noPrazo, lp.forma, lp.estado === "incerto"),
     dados: { resultado: desfecho, lojaPagamentoId: lp.id, pedidoId: lp.pedido_id, idPagamento: pg.idPagamento, valorCentavos: pg.valorCentavos },
   });
   return { desfecho, alertaId };

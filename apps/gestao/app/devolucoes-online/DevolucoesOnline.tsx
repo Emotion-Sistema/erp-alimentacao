@@ -19,6 +19,7 @@ import {
   SELO_DA_SITUACAO_DA_DEVOLUCAO,
   nomeDoErroDaDevolucao,
   nomeDoMotivoDaDevolucao,
+  RISCO_DE_RESOLVER_A_MAO,
   type DetalheDaDevolucao,
   type DevolucaoOnline,
   type PedidoOnlineParaCancelar,
@@ -440,6 +441,11 @@ function GavetaDaDevolucao({ id, aoFechar, aoMudar }: { id: number; aoFechar: ()
             <section className="cad-gaveta__bloco" aria-labelledby={`${idTitulo}-resolver-titulo`}>
               <h3 id={`${idTitulo}-resolver-titulo`}>{aConferir ? "Já devolvido à mão" : "Resolvido no painel do provedor"}</h3>
               <p className="lp-suave">O sistema não mexe no dinheiro: só encerra o caso, com o seu nome, a hora e o motivo.</p>
+              {d.situacao === "falhou" && (
+                <Aviso tipo="atencao">
+                  <span data-testid="risco-de-resolver">{RISCO_DE_RESOLVER_A_MAO}</span>
+                </Aviso>
+              )}
               <BotaoExemplos />
               <AjudaRecolhida>
                 <form id={`${idTitulo}-resolver`} className="hor-form" onSubmit={(e) => void resolver(e)}>

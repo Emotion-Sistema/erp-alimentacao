@@ -18,7 +18,7 @@ ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_incerto CHECK (estado <
 ALTER TABLE loja_pagamento DROP CONSTRAINT loja_pagamento_motivo_check;
 ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_motivo_check CHECK (motivo IN ('pago', 'expirado', 'falhou', 'sem_estoque', 'loja_fechada',
   'valor_diferente', 'pago_depois_de_vencer', 'confirmado_apos_encerrar', 'conta_mudou', 'cobranca_ja_paga', 'cobranca_encerrada', 'cartao_recusado',
-  'cancelado_pela_equipe', 'sem_confirmacao'));
+  'cancelado_pela_equipe', 'sem_confirmacao', 'cobrado_apos_conferencia'));
 ALTER TABLE loja_pagamento DROP CONSTRAINT loja_pagamento_cobranca;
 ALTER TABLE loja_pagamento ADD CONSTRAINT loja_pagamento_cobranca CHECK (CASE forma
   WHEN 'pix' THEN estado IN ('criando', 'falhou') OR (txid IS NOT NULL AND copia_e_cola IS NOT NULL AND expira_em IS NOT NULL)
@@ -161,8 +161,10 @@ BEGIN
      AND NOT EXISTS (SELECT 1 FROM loja_estorno e WHERE e.loja_pagamento_id = NEW.id AND e.estado IN ('estornado', 'resolvido_a_mao')) THEN
     RAISE EXCEPTION 'Pagamento online só fica devolvido com a devolução confirmada pelo provedor (ou resolvida à mão pela gerência).';
   END IF;
-  -- O motivo só muda ao ir para a devolução (o porquê de devolver).
-  IF NEW.motivo IS DISTINCT FROM OLD.motivo AND OLD.motivo IS NOT NULL AND NOT (NEW.estado = 'estorno_pendente' AND OLD.estado <> 'estorno_pendente') THEN
+  -- O motivo só muda ao ir para a devolução (o porquê de devolver) ou quando o cartão incerto se resolve como falha (a
+  -- recusa da operadora fica gravada como recusa).
+  IF NEW.motivo IS DISTINCT FROM OLD.motivo AND OLD.motivo IS NOT NULL AND NOT (NEW.estado = 'estorno_pendente' AND OLD.estado <> 'estorno_pendente')
+     AND NOT (OLD.estado = 'incerto' AND NEW.estado = 'falhou') THEN
     RAISE EXCEPTION 'O motivo da cobrança online não muda.';
   END IF;
   RETURN NEW;

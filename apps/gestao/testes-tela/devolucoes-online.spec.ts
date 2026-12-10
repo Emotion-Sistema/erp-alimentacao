@@ -148,6 +148,10 @@ test("devolução com falha: aparece em 'Com falha' e o gerente toca Tentar de n
   await page.goto("/devolucoes-online");
   await page.getByRole("tab", { name: /Com falha/ }).click();
   await page.getByTestId(`devolucao-${estorno}`).getByRole("button", { name: /Abrir a devolução/ }).click();
+  // "Resolvido no painel do provedor" avisa o risco assumido antes de confirmar (decisão 0058); aqui, volta sem gravar.
+  await page.getByTestId("resolver-a-mao").click();
+  await expect(page.getByTestId("risco-de-resolver")).toContainText("nunca devolve mais do que o valor pago");
+  await page.getByTestId("janela-devolucao").getByRole("button", { name: "Voltar" }).click();
   await page.getByTestId("tentar-de-novo").click();
   await expect(page.getByTestId("aviso-devolucoes")).toContainText("confirmada pelo provedor");
   await expect(page.getByTestId("janela-devolucao").getByTestId("passos-da-devolucao")).toContainText("Tentar de novo");
