@@ -147,7 +147,7 @@ describe("papel do formulário (erp_site_orcamento)", () => {
         WHERE n.nspname = 'public' AND has_function_privilege(${papel}, p.oid, 'EXECUTE') ORDER BY 1`.execute(db)).rows.map((r) => r.f);
     expect(await executa("erp_site_orcamento")).toEqual(["registrar_orcamento"]);
     // Painel do site (E25.4, migração 0069): as três funções da prévia, que exigem o link secreto.
-    expect(await executa("erp_site")).toEqual(["site_foto_da_previa", "site_fotos_da_previa", "site_ler_previa", "site_situacao_da_categoria", "site_slug"]);
+    expect(await executa("erp_site")).toEqual(["site_cardapio_da_previa", "site_foto_da_previa", "site_fotos_da_previa", "site_ler_previa", "site_situacao_da_categoria", "site_slug"]);
     expect(await executa("public")).toEqual([]);
     // Função nova (como numa próxima migração): também sem EXECUTE para PUBLIC.
     // Cria numa transação que é desfeita no fim (nada fica no banco).

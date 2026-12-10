@@ -32,7 +32,7 @@
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
-import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarPotes, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa, enviarResumosDoDia, atualizarVitrine, lancarFechamentosConferidos, avisarContasDosFuncionarios } from "@erp/dominio";
+import { acompanharEstimativas, calcularTemposMedidos, abrirRetiradas, avisarParados, avisarPotes, avisarValidades, entregarOutbox, reavaliarReposicao, repetirEAlertar, revisarRetiradas, subirAvisosNaoVistos, subirRetiradas, vigiarCaixa, enviarResumosDoDia, atualizarVitrine, lancarFechamentosConferidos, avisarContasDosFuncionarios, lembrarDoGoogleDasAgendadas } from "@erp/dominio";
 import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
@@ -223,6 +223,29 @@ function voltaDaVitrine() {
 voltaDaVitrine();
 const relogioDaVitrine = setInterval(voltaDaVitrine, VITRINE_A_CADA_MS);
 
+// Lembrete do Google (S4, E25.5, decisão 0054): Dados da casa agendados que entraram no ar ganham o lembrete na hora em
+// que entram. A cada 60 s e ao subir; nunca duas voltas juntas; o mesmo lembrete não sai duas vezes (trava por publicação).
+const GOOGLE_A_CADA_MS = 60_000;
+let googleEmAndamento: Promise<void> | null = null;
+let erroDoGoogle = { texto: "", em: 0 };
+function voltaDoGoogle() {
+  if (saindo || googleEmAndamento) return;
+  googleEmAndamento = lembrarDoGoogleDasAgendadas(db)
+    .then((n) => {
+      if (n > 0) log("info", "lembretes do Google das mudanças agendadas do site", { lembretes: n });
+    })
+    .catch((erro: unknown) => {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDoGoogle.texto || Date.now() - erroDoGoogle.em > 60_000) {
+        log("erro", "falha nos lembretes do Google do site", { erro: texto });
+        erroDoGoogle = { texto, em: Date.now() };
+      }
+    })
+    .finally(() => (googleEmAndamento = null));
+}
+voltaDoGoogle();
+const relogioDoGoogle = setInterval(voltaDoGoogle, GOOGLE_A_CADA_MS);
+
 // Financeiro (E21): temporizador próprio, fora do laço da entrega (RC-01). A cada 10 s e ao subir; se a volta anterior
 // ainda não terminou, pula a vez. Dois workers juntos não duplicam (trava do evento e chave única do lançamento).
 const FINANCEIRO_A_CADA_MS = 10_000;
@@ -319,11 +342,21 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     saindo = true;
     log("info", `encerrando (${sinal}); terminando o que está em andamento`);
     clearInterval(relogioDaVitrine);
+    clearInterval(relogioDoGoogle);
     clearInterval(relogioDoFinanceiro);
     clearInterval(relogioDoPix);
     clearInterval(relogioDoFiscal);
     clearInterval(relogioDaLimpezaDaLoja);
-    await Promise.all([boss.stop({ graceful: true, timeout: 20000 }), voltaEmAndamento, vitrineEmAndamento, financeiroEmAndamento, pixEmAndamento, fiscalEmAndamento, limpezaEmAndamento]);
+    await Promise.all([
+      boss.stop({ graceful: true, timeout: 20000 }),
+      voltaEmAndamento,
+      vitrineEmAndamento,
+      googleEmAndamento,
+      financeiroEmAndamento,
+      pixEmAndamento,
+      fiscalEmAndamento,
+      limpezaEmAndamento,
+    ]);
     await db.destroy();
     process.exit(0);
   });

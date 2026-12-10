@@ -97,6 +97,8 @@ await comoAdmin(async (c) => {
     GRANT EXECUTE ON FUNCTION site_situacao_da_categoria(integer), site_slug(text) TO erp_site;
     -- Painel do site (migração 0069): a prévia de um rascunho só pelo link secreto (as funções conferem o link).
     GRANT EXECUTE ON FUNCTION site_ler_previa(text), site_fotos_da_previa(text), site_foto_da_previa(text, text) TO erp_site;
+    -- Painel completo (migração 0071): destaques e escondidos do rascunho do Cardápio no site, também só pelo link.
+    GRANT EXECUTE ON FUNCTION site_cardapio_da_previa(text) TO erp_site;
     GRANT EXECUTE ON FUNCTION site_slug(text) TO erp_app, erp_worker;
     -- Limites do papel do site: consulta para em 3 s, no máximo 10 conexões.
     ALTER ROLE erp_site CONNECTION LIMIT 10;

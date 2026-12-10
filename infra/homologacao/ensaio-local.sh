@@ -79,7 +79,7 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 [ "$(funcoes "NOT has_function_privilege('erp_app', p.oid, 'EXECUTE')")" = "" ] || falha "aplicativo sem EXECUTE em alguma função"
 [ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "" ] || falha "worker sem EXECUTE em alguma função"
 [ "$(funcoes "has_function_privilege('erp_site_orcamento', p.oid, 'EXECUTE')")" = "registrar_orcamento" ] || falha "papel do orçamento executa outra função"
-[ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_foto_da_previa,site_fotos_da_previa,site_ler_previa,site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
+[ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_cardapio_da_previa,site_foto_da_previa,site_fotos_da_previa,site_ler_previa,site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
 [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 2 ] || falha "papéis do site sem registro de erro curto"
 ok "funções: nenhuma para PUBLIC; aplicativo e worker todas; papéis do site só as suas"
 

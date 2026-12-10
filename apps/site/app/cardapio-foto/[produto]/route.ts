@@ -4,7 +4,9 @@
  * para sempre (immutable); sem ela ou com outra, manda para o endereço certo. A foto fica na memória
  * do site (lerFoto) e a leitura do banco faz fila numa conexão só.
  */
-import { lerFoto, lerVitrine } from "../../_partes/vitrine";
+import { siteDaVisita } from "../../_partes/site";
+import { lerFoto } from "../../_partes/vitrine";
+import { lerVitrineDoSite } from "../../_partes/vitrine-do-site";
 
 const SLUG = /^[a-z0-9-]{1,80}$/;
 const SEM_FOTO = () => new Response("Foto não encontrada.", { status: 404, headers: { "Cache-Control": "public, max-age=60" } });
@@ -13,7 +15,8 @@ const FORA = () => new Response("Foto indisponível agora.", { status: 503, head
 export async function GET(req: Request, { params }: { params: Promise<{ produto: string }> }) {
   const { produto } = await params;
   if (!SLUG.test(produto)) return SEM_FOTO();
-  const v = await lerVitrine();
+  // Produto escondido só no site (painel): a foto também some (404), como a página dele.
+  const v = await lerVitrineDoSite(await siteDaVisita());
   if (!v) return FORA();
   const p = v.produtos.find((x) => x.slug === produto);
   if (!p?.foto) return SEM_FOTO();

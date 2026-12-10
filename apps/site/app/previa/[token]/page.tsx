@@ -4,14 +4,17 @@ import { Casca, ForaDoAr } from "../../casca";
 import { PAGINAS_DE_SERVICO } from "../../conteudo";
 import { FORA_DO_GOOGLE } from "../../_partes/metadados";
 import { PaginaDoServicoComConteudo } from "../../_partes/PaginaDoServico";
+import { PaginaAgenda } from "../../_partes/paginas/Agenda";
+import { PaginaCardapio } from "../../_partes/paginas/Cardapio";
 import { PaginaInicial } from "../../_partes/paginas/Inicio";
 import { PaginaLivre } from "../../_partes/paginas/Livre";
 import { PaginaParaEmpresas } from "../../_partes/paginas/ParaEmpresas";
 import { PaginaPerguntas } from "../../_partes/paginas/Perguntas";
 import { PaginaPrivacidade } from "../../_partes/paginas/Privacidade";
+import { PaginaQuemSomos } from "../../_partes/paginas/QuemSomos";
 import { PaginaVisite } from "../../_partes/paginas/Visite";
 import { siteDaPrevia, siteDaVisita, type Site } from "../../_partes/site";
-import { lerVitrine, type Vitrine } from "../../_partes/vitrine";
+import { lerVitrineDoSite, type VitrineDoSite } from "../../_partes/vitrine-do-site";
 
 type Params = { params: Promise<{ token: string }> };
 
@@ -38,11 +41,13 @@ function LinkQueNaoVale({ site, motivo }: { site: Site; motivo: "invalido" | "fo
 }
 
 /** A página da prévia no desenho dela, com o rascunho no lugar da versão publicada. */
-function PaginaDaPrevia({ site, v }: { site: Site; v: Vitrine | null }) {
+function PaginaDaPrevia({ site, v }: { site: Site; v: VitrineDoSite | null }) {
   const p = site.previa!;
   switch (p.modelo) {
     case "geral":
-    case "inicio": {
+    case "inicio":
+    case "avisos": {
+      // Avisos: aparecem no alto de toda página; a prévia mostra o Início com todos eles (fora de data também).
       // Dados da casa aparecem no topo e no rodapé de toda página: a prévia mostra o Início com eles.
       const c = site.pagina("inicio", "inicio");
       return c ? <PaginaInicial site={site} c={c} empresas={site.pagina("para-empresas", "para-empresas")} v={v} /> : <ForaDoAr site={site} titulo="Prévia" />;
@@ -67,8 +72,18 @@ function PaginaDaPrevia({ site, v }: { site: Site; v: Vitrine | null }) {
       const c = site.pagina(p.chave, "servico");
       const empresas = site.pagina("para-empresas", "para-empresas");
       const servico = PAGINAS_DE_SERVICO.find((x) => x.chave === p.chave);
-      return c && empresas && servico ? <PaginaDoServicoComConteudo site={site} p={servico} c={c} empresas={empresas} /> : <ForaDoAr site={site} titulo="Prévia" />;
+      return c && empresas && servico ? <PaginaDoServicoComConteudo site={site} p={servico} c={c} empresas={empresas} v={v} /> : <ForaDoAr site={site} titulo="Prévia" />;
     }
+    case "quem-somos": {
+      const c = site.pagina(p.chave, "quem-somos");
+      return c && <PaginaQuemSomos site={site} c={c} />;
+    }
+    case "agenda": {
+      const c = site.pagina(p.chave, "agenda");
+      return c && <PaginaAgenda site={site} c={c} />;
+    }
+    case "cardapio":
+      return <PaginaCardapio site={site} v={v} />;
     case "livre": {
       const c = site.pagina(p.chave, "livre");
       return c && <PaginaLivre site={site} c={c} endereco={p.endereco ?? "/"} />;
@@ -91,6 +106,6 @@ export default async function Previa({ params }: Params) {
     return <LinkQueNaoVale site={await siteDaVisita()} motivo="fora" />;
   }
   if (!site?.previa) return <LinkQueNaoVale site={await siteDaVisita()} motivo="invalido" />;
-  const inicio = site.previa.modelo === "inicio" || site.previa.modelo === "geral";
-  return <PaginaDaPrevia site={site} v={inicio ? await lerVitrine() : null} />;
+  const comVitrine = ["inicio", "geral", "avisos", "cardapio", "servico"].includes(site.previa.modelo);
+  return <PaginaDaPrevia site={site} v={comVitrine ? await lerVitrineDoSite(site) : null} />;
 }

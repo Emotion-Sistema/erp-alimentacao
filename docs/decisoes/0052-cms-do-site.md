@@ -126,6 +126,9 @@
   banco e entram no backup.
 
 ### Fica para a E25.5 (RC-07 §7)
+> Feito na E25.5 (decisão 0054): avisos com data, cardápio no site, "Hoje no almoço" e o cardápio da semana, agenda,
+> Quem somos e o lembrete do Google. O resto desta lista segue para depois (ver a 0054).
+
 Avisos e campanhas com data de entrar e sair; cardápio no site (esconder produto só do site, destaque, foto do site,
 texto da categoria, textos por turno); "Hoje no almoço" (S2) e o cardápio da semana (P11); agenda (S7); Quem somos
 (missão, visão, valores, história, compromissos); lembrete "atualize no Google" (S4); imagem de compartilhar por página;

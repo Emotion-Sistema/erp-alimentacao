@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Banco } from "@erp/banco";
-import { criarPaginaDoSite, criarPreviaDoSite, enviarFotoDoSite, FOTOS_DA_CASA, publicarVersaoDoSite, salvarRascunhoDoSite, type Ator } from "@erp/dominio";
+import { criarPaginaDoSite, criarPreviaDoSite, enviarFotoDoSite, FOTOS_DA_CASA, publicarVersaoDoSite, salvarRascunhoDoSite, secoesDoModelo, type Ator } from "@erp/dominio";
 import { atorDoCargo } from "../../../packages/dominio/testes/apoio";
 import { URL_MORTA, prepararSite } from "./apoio-site";
 
@@ -70,9 +70,11 @@ describe("o site mostra o que está publicado no painel", () => {
     const s = await carregar();
     const lido = (await s.lerConteudoDoSite())!;
     expect([...lido.paginas.keys()]).toEqual(expect.arrayContaining(["geral", "inicio", "visite", "perguntas", "privacidade", "para-empresas", "coffee-break"]));
-    // Nada de autor, hora da gravação, id ou os nomes das partes provisórias: só o conteúdo publicado.
+    // Nada de autor, hora da gravação ou id: só o conteúdo publicado. As partes provisórias vão só pelo nome da seção
+    // do modelo (E25.5: a nota "Texto provisório." aparece só nela), nunca com texto livre.
     const texto = JSON.stringify({ paginas: [...lido.paginas.values()], fotos: [...lido.fotos.values()] });
-    expect(texto).not.toMatch(/"(id|[a-z_]*_id|[a-z]*Id|por|feita_por|feitaPor|feita_em|provisorios|usuario|login|senha|cpf|telefone)"\s*:/);
+    expect(texto).not.toMatch(/"(id|[a-z_]*_id|[a-z]*Id|por|feita_por|feitaPor|feita_em|usuario|login|senha|cpf|telefone)"\s*:/);
+    for (const p of lido.paginas.values()) for (const x of p.provisorios) expect(secoesDoModelo(p.modelo).map((c) => c.chave), `${p.chave}: ${x}`).toContain(x);
     const visite = await s.visite();
     expect(visite).toContain("Venha nos visitar");
     expect(visite).toContain("Estacionamento");

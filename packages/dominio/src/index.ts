@@ -42,6 +42,8 @@ export * from "./site-vitrine";
 export * from "./site-cms";
 export * from "./site-cms-comum";
 export * from "./site-cms-inicial";
+export * from "./site-google";
+export * from "./site-almoco";
 export * from "./empresas";
 export * from "./empresas-comum";
 export * from "./alergenicos";

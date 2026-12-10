@@ -163,6 +163,8 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // Painel do site (E25.4, decisão 0052): o pedido de publicar chega a quem publica; a devolução e a publicação, a quem pediu.
   "site.pedido_publicacao": { icone: "recibo", titulo: "Pedido para publicar no site", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/site", exige: ["site.editar", "site.publicar"] }] },
   "site.pedido_devolvido": { icone: "recibo", titulo: "Pedido do site devolvido", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/site", exige: ["site.editar"] }] },
+  // S4 (E25.5, decisão 0054): o horário ou os dados da casa mudaram; atualizar o Perfil da Empresa no Google à mão.
+  "site.google": { icone: "sino", titulo: "Atualize também no Google", comoSai: "mao", destinos: [] },
   "site.publicada": { icone: "recibo", titulo: "Página do site publicada", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/site", exige: ["site.editar"] }] },
   codigo_bloqueado: { icone: "pessoa", titulo: "Código pessoal bloqueado", comoSai: "mao", destinos: [{ texto: "Ver", caminho: "/funcionarios", exige: ["usuarios.ver"] }] },
   // Saúde da operação (E22, decisão 0049): vigia do servidor, para os sócios e o administrador. Sem tela de destino: o

@@ -11,11 +11,13 @@
  * registro), nunca desenhada pela metade.
  */
 import { arrumarConteudo, type ConteudoQualquer, type Modelo, NOMES_DOS_MODELOS } from "@erp/dominio/site-cms";
-import { conferirPapel, pools } from "./vitrine";
+import { conferirPapel, pools, produtosDoPainel, type ProdutosDoPainel } from "./vitrine";
 
-export type PaginaLida = { chave: string; modelo: Modelo; endereco: string | null; versao: number; conteudo: ConteudoQualquer };
+/** `provisorios`: as seções que ainda têm o selo de provisório (o site mostra a nota "Texto provisório." nelas). */
+export type PaginaLida = { chave: string; modelo: Modelo; endereco: string | null; versao: number; conteudo: ConteudoQualquer; provisorios: string[] };
 export type FotoLida = { codigo: string; arquivo: string | null; largura: number; altura: number };
-export type ConteudoLido = { paginas: Map<string, PaginaLida>; fotos: Map<string, FotoLida>; temProvisorio: boolean; lidaEm: number };
+/** `fuso`: o da unidade (vitrine_unidade), o mesmo do almoço e do horário: avisos e agenda valem nele. */
+export type ConteudoLido = { paginas: Map<string, PaginaLida>; fotos: Map<string, FotoLida>; temProvisorio: boolean; fuso: string; lidaEm: number };
 
 const segundos = () => Math.max(0, Number(process.env.VITRINE_CACHE_SEGUNDOS ?? 30) || 0);
 /** Teto da memória das fotos do painel (bytes). Passou: sai a usada há mais tempo. */
@@ -32,17 +34,20 @@ function registrar(mensagem: string, erro?: unknown) {
   console.error(JSON.stringify({ processo: "site", nivel: "erro", mensagem, ...(erro ? { erro: erro instanceof Error ? erro.message : String(erro) } : {}) }));
 }
 
+/** Fuso de reserva, só quando o banco nunca respondeu (o de verdade vem da unidade). */
+export const FUSO_PADRAO = "America/Sao_Paulo";
+
 const ehModelo = (m: string): m is Modelo => (NOMES_DOS_MODELOS as string[]).includes(m);
 
 /** Confere a página com o modelo (o banco já conferiu na gravação; aqui é a segunda trava). */
-function conferida(x: { chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown }): PaginaLida | null {
+function conferida(x: { chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown; provisorios?: string[] | null }): PaginaLida | null {
   if (!ehModelo(x.modelo)) return null;
   const r = arrumarConteudo(x.modelo, x.conteudo);
   if (!r.ok) {
     registrar(`página ${x.chave} do painel não passou na conferência do site; fica de fora`);
     return null;
   }
-  return { chave: x.chave, modelo: x.modelo, endereco: x.endereco, versao: x.versao, conteudo: r.conteudo };
+  return { chave: x.chave, modelo: x.modelo, endereco: x.endereco, versao: x.versao, conteudo: r.conteudo, provisorios: x.provisorios ?? [] };
 }
 
 async function ler(): Promise<ConteudoLido> {
@@ -52,10 +57,11 @@ async function ler(): Promise<ConteudoLido> {
   try {
     await conferirPapel(c);
     await c.query("BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ");
-    const paginas = await c.query<{ chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown; tem_provisorio: boolean }>(
-      "SELECT chave, modelo, endereco, versao, conteudo, tem_provisorio FROM vitrine_site_pagina",
+    const paginas = await c.query<{ chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown; tem_provisorio: boolean; provisorios: string[] }>(
+      "SELECT chave, modelo, endereco, versao, conteudo, tem_provisorio, provisorios FROM vitrine_site_pagina",
     );
     const fotos = await c.query<FotoLida>("SELECT codigo, arquivo, largura, altura FROM vitrine_site_foto");
+    const unidade = await c.query<{ fuso: string }>("SELECT fuso FROM vitrine_unidade LIMIT 1");
     await c.query("COMMIT");
     const mapa = new Map<string, PaginaLida>();
     for (const x of paginas.rows) {
@@ -66,6 +72,7 @@ async function ler(): Promise<ConteudoLido> {
       paginas: mapa,
       fotos: new Map(fotos.rows.map((f) => [f.codigo, f])),
       temProvisorio: paginas.rows.some((x) => x.tem_provisorio),
+      fuso: unidade.rows[0]?.fuso ?? FUSO_PADRAO,
       lidaEm: Date.now(),
     };
   } catch (e) {
@@ -124,20 +131,25 @@ export const REGRA_DO_LINK_DA_PREVIA = /^[A-Za-z0-9_-]{43}$/;
  * O rascunho de uma prévia (sem memória: a prévia é sempre a do banco). Nula: link errado, vencido ou versão que não
  * passa na conferência. Banco fora: lança erro.
  */
-export async function lerPrevia(token: string): Promise<{ pagina: PaginaLida; fotos: Map<string, FotoLida> } | null> {
+export async function lerPrevia(token: string): Promise<{ pagina: PaginaLida; fotos: Map<string, FotoLida>; painel: ProdutosDoPainel | null } | null> {
   if (!REGRA_DO_LINK_DA_PREVIA.test(token)) return null;
   const p = pools();
   if (!p) throw new Error("site sem banco (DATABASE_URL_SITE)");
   const c = await p.previa.connect();
   try {
     await conferirPapel(c);
-    const r = await c.query<{ chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown }>("SELECT * FROM site_ler_previa($1)", [token]);
+    const r = await c.query<{ chave: string; modelo: string; endereco: string | null; versao: number; conteudo: unknown; provisorios: string[] }>("SELECT * FROM site_ler_previa($1)", [token]);
     const x = r.rows[0];
     if (!x) return null;
     const pagina = conferida(x);
     if (!pagina) return null;
     const fotos = await c.query<FotoLida>("SELECT * FROM site_fotos_da_previa($1)", [token]);
-    return { pagina, fotos: new Map(fotos.rows.map((f) => [f.codigo, f])) };
+    // Rascunho do Cardápio no site: os destaques e escondidos dele (pelo id guardado; volta o endereço de agora).
+    const painel =
+      pagina.modelo === "cardapio"
+        ? produtosDoPainel((await c.query<{ produto: string; posicao: number | null; escondido: boolean }>("SELECT * FROM site_cardapio_da_previa($1)", [token])).rows)
+        : null;
+    return { pagina, fotos: new Map(fotos.rows.map((f) => [f.codigo, f])), painel };
   } finally {
     c.release();
   }

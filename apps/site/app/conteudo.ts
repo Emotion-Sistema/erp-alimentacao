@@ -8,17 +8,17 @@ import type { ServicoDeEmpresa } from "@erp/dominio/empresas";
  * Dados da casa (nome, endereço, contatos, menu) ficam no PAINEL DO SITE (Gestão, Conteúdo do site), com rascunho,
  * prévia, publicar e versões. O que estava aqui foi para lá como versão 1 (packages/dominio/src/site-cms-inicial.ts).
  *
- * Aqui sobram:
- * - o conteúdo que vai para o painel na E25.5 (RC-07 §7): história, missão, visão e valores, e os textos do cardápio
- *   por turno. Continua PROVISÓRIO (marcado abaixo);
+ * Desde a E25.5 (decisão 0054), também Quem somos (história, missão, visão e valores), os textos do cardápio por
+ * turno, a Agenda e os Avisos estão no painel. Aqui sobram só
  * - as regras, que não são texto: horários, prazos, consentimento, horário de resposta e a ligação de cada aba de
  *   pacotes e de cada página de serviço com o serviço do formulário.
  * O texto pode usar as marcas {nome}, {cidade}...: o site troca pelos Dados da casa do painel.
  */
 
 /**
- * Vira `true` só quando o responsável confirmar TODO o conteúdo deste arquivo. Ainda faltam (09/12/2026): a história
- * real e os textos do cardápio por turno. A conferência antes de produção exige `true` e, no banco, nenhuma página no
+ * Vira `true` só quando o responsável confirmar as regras deste arquivo marcadas PROVISÓRIO (janela do almoço sem
+ * horário no sistema, início da noite, ligação dos cartões "Um dia na casa"). Os textos agora estão no painel, com o
+ * selo de provisório onde dependem do dono. A conferência antes de produção exige `true` e, no banco, nenhuma página no
  * ar com o selo "provisório" (scripts/conferir-producao.mjs).
  */
 export const CONTEUDO_CONFIRMADO = false;
@@ -89,52 +89,14 @@ export function horarioResumido(): { dias: string; horario: string }[] {
   );
 }
 
-// PROVISÓRIO: a história real vem depois (06/12/2026). Até lá, só descreve a casa, sem fatos. Vai ao painel na E25.5.
-export const HISTORIA = {
-  titulo: "Café, almoço e brasa no mesmo balcão",
-  resumo: "A {nome} é uma casa em {cidade} com café, almoço e brasa no mesmo balcão.",
-  abertura: "Na {nome}, o café, o almoço e a brasa dividem o mesmo balcão, do começo ao fim do dia.",
-};
-
-// PROVISÓRIO: confirmar com o responsável. Vai ao painel na E25.5.
-export const VALORES_DA_CASA = [
-  { titulo: "Feito aqui", texto: "Pão de queijo, blend do hambúrguer e molhos preparados na nossa cozinha." },
-  { titulo: "Brasa de verdade", texto: "Carne no ponto que você pediu, do executivo ao hambúrguer." },
-  { titulo: "Cara de casa", texto: "Atendimento de quem lembra o seu pedido." },
-];
-
-// PROVISÓRIO: confirmar com o responsável. Vai ao painel na E25.5.
-export const MISSAO_VISAO_VALORES = {
-  missao:
-    "Servir comida feita com cuidado, do café ao jantar, e fazer cada pessoa se sentir em casa.",
-  visao: "Ser a casa preferida de Juiz de Fora para comer bem em qualquer hora do dia.",
-  valores: [
-    "Respeito a quem atende e a quem é atendido",
-    "Ingrediente bom e receita certa",
-    "Pontualidade",
-    "Transparência",
-  ],
-};
-
-/** Descrições para o Google das páginas que ainda não estão no painel (vão na E25.5). */
-// PROVISÓRIO: confirmar com o responsável
-export const DESCRICOES = {
-  quemSomos: "Quem somos: a {nome}, com café, almoço e brasa no mesmo balcão em {cidade}.",
-  cardapio: "Cardápio da {nome} em {cidade}: café, almoço, executivos, hambúrgueres na brasa e porções.",
-};
-
 // HIPÓTESE (a confirmar com o responsável): por quanto tempo os dados do pedido de orçamento ficam guardados.
 // O mesmo prazo está na migração 0053 (coluna guardar_dados_ate). No painel: a marca {guarda_dos_dados}.
 export const GUARDA_DOS_DADOS_DO_ORCAMENTO = "2 anos";
 
-/** Nota pequena embaixo dos textos da história, enquanto não forem confirmados. Some quando vier o texto real. */
-// PROVISÓRIO: confirmar com o responsável
-export const NOTA_DE_TEXTO_PROVISORIO = "Texto provisório.";
-
 /* ------------------------------------------------------------------------------------------------
- * Cardápio por turno (E25.2, entrada "2 Agora" do protótipo v20). Tudo PROVISÓRIO: textos e ordem
- * vieram do protótipo e são hipótese até o responsável confirmar. Os produtos, as categorias, o que
- * acabou e o horário vêm do sistema (vitrine do banco), nunca daqui. Vai ao painel na E25.5.
+ * Cardápio por turno (E25.2): as regras. Os textos de cada turno, a ordem das categorias, as frases, as
+ * fotos, os destaques e os escondidos estão no painel desde a E25.5 (Cardápio no site). Os produtos, as
+ * categorias, o que acabou e o horário vêm do sistema (vitrine do banco), nunca daqui.
  * ---------------------------------------------------------------------------------------------- */
 
 export type Turno = "manha" | "almoco" | "tarde" | "noite" | "fechado";
@@ -151,105 +113,7 @@ export const INICIO_DA_NOITE = "18:00";
 /** Aviso "Cozinha fecha em N min" (P5) aparece nesta janela antes do último pedido. */
 export const AVISO_DA_COZINHA_MINUTOS = 40;
 
-// PROVISÓRIO: textos da faixa do turno.
-export const TURNOS: Record<Turno, { saudacao: string; titulo: string; texto: string; categoria: string; botao: string; maisPedidos: string; foto: string }> = {
-  manha: {
-    saudacao: "Bom dia! O café está saindo.",
-    titulo: "Para a manhã",
-    texto: "Pão de queijo saindo do forno e café moído na hora.",
-    categoria: "cafeteria",
-    botao: "Ver a cafeteria",
-    maisPedidos: "Mais pedidos de manhã",
-    foto: "cappuccino",
-  },
-  almoco: {
-    saudacao: "Boa tarde! O almoço está servido.",
-    titulo: "Hoje no almoço",
-    texto: "Pratos do dia escolhidos pela cozinha, para o horário corrido.",
-    categoria: "almoco",
-    botao: "Ver o almoço de hoje",
-    maisPedidos: "Mais pedidos no almoço",
-    foto: "strogonoff",
-  },
-  tarde: {
-    saudacao: "Boa tarde! Hora da pausa.",
-    titulo: "Café da tarde",
-    texto: "Cappuccino, torta e o sorvete da 60 Sabores para dar uma pausa no dia.",
-    categoria: "cafeteria",
-    botao: "Ver a cafeteria",
-    maisPedidos: "Mais pedidos à tarde",
-    foto: "torta-chocolate-sorvete",
-  },
-  noite: {
-    saudacao: "Boa noite! A brasa está acesa.",
-    titulo: "Para a noite",
-    texto: "Hambúrguer na brasa, porções para dividir e bebida gelada.",
-    categoria: "hamburgueres",
-    botao: "Ver os hambúrgueres",
-    maisPedidos: "Mais pedidos à noite",
-    foto: "cheddar-emotion-bacon",
-  },
-  fechado: {
-    saudacao: "Estamos descansando.",
-    titulo: "Veja o cardápio com calma",
-    texto: "Agora a casa está fechada. Olhe tudo com calma e venha quando abrirmos.",
-    categoria: "hamburgueres",
-    botao: "Ver os hambúrgueres",
-    maisPedidos: "Os mais pedidos da casa",
-    foto: "suco-4",
-  },
-};
-
-// PROVISÓRIO: as 3 categorias grandes de cada turno, na ordem (categoria que não existir é pulada).
-export const PRIORIDADE_DO_TURNO: Record<Turno, string[]> = {
-  manha: ["cafeteria", "bebidas", "sobremesas"],
-  almoco: ["almoco", "executivos", "bebidas"],
-  tarde: ["cafeteria", "sobremesas", "sorvetes"],
-  noite: ["hamburgueres", "porcoes", "bar"],
-  fechado: ["hamburgueres", "executivos", "cafeteria"],
-};
-
-// PROVISÓRIO
-export const TITULO_DO_TURNO: Record<Turno, string> = {
-  manha: "Combina com a manhã",
-  almoco: "Combina com o almoço",
-  tarde: "Combina com a tarde",
-  noite: "Combina com a noite",
-  fechado: "Os favoritos da casa",
-};
-
-// PROVISÓRIO: frase de cada categoria nas portas do cardápio (sem frase: usa a descrição do cadastro).
-export const FRASE_DA_CATEGORIA: Record<string, string> = {
-  almoco: "Pratos do dia, no horário do almoço.",
-  executivos: "Pratos completos, servidos o dia todo.",
-  hamburgueres: "Hambúrguer na brasa, com batata.",
-  porcoes: "Para dividir na mesa.",
-  cafeteria: "Café moído na hora, pão de queijo e salgados.",
-  sobremesas: "Tortas da casa, fatia generosa.",
-  bebidas: "Sucos, refrigerantes e água.",
-  bar: "Caipirinhas e drinks. Maiores de 18.",
-  salgados: "Salgados assados e fritos.",
-};
-
-// PROVISÓRIO: nome curto da categoria nas abas (sem nome curto: o nome do cadastro).
-export const NOME_CURTO_DA_CATEGORIA: Record<string, string> = {
-  almoco: "Almoço do dia",
-  hamburgueres: "Hambúrgueres",
-  bar: "Bar +18",
-};
-
-// PROVISÓRIO: foto da porta de cada categoria quando nenhum produto dela tem foto (public/fotos).
-export const FOTO_DA_CATEGORIA: Record<string, string> = {
-  almoco: "strogonoff",
-  executivos: "picanha-executivo",
-  hamburgueres: "cheddar-emotion-bacon",
-  porcoes: "trio-mineiro",
-  cafeteria: "cappuccino",
-  sobremesas: "torta-red-velvet",
-  bebidas: "suco-4",
-  bar: "limonada-suica",
-  salgados: "cafe-2",
-};
+/** Foto da porta de categoria sem foto no painel e sem produto com foto (public/fotos). */
 export const FOTO_PADRAO_DA_CATEGORIA = "cafe-3";
 
 /** Ligação de cada cartão "Um dia na casa" (painel, Início) com uma categoria e um turno (para o selo "Agora"). */

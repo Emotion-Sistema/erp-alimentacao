@@ -106,6 +106,9 @@ export const ACOES = [
   // publicação; quem publica (sócios e administrador) publica, agenda, tira do ar e tira o selo de provisório.
   "site.editar",
   "site.publicar",
+  // "Hoje no almoço" (S2, E25.5, decisão 0054; HIPÓTESE do RC-07 estrutura §5: quem já muda os cadastros): escolher os pratos
+  // do almoço de cada dia da semana. Vale na hora (é a rotina do dia, sem passar pela publicação), com autor e hora.
+  "almoco.escolher",
   // Loja online (E26, decisão 0051; HIPÓTESE): área de entrega e taxa por bairro, pedido mínimo, frete grátis, limite de
   // pedidos por faixa e prazo a mais. Gerência para cima: sócios, administrador e gerente (como o preço no site). A
   // pausa e os horários do delivery seguem nas rotas de sempre (`horarios.gerenciar`, os mesmos cargos).

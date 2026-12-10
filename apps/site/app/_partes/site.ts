@@ -3,10 +3,15 @@
  * trocadas, e o endereço de cada foto. Montado a cada visita a partir da leitura guardada na memória
  * (conteudo-do-site.ts); na prévia, a página do link entra no lugar da publicada.
  */
-import { FOTOS_DA_CASA, GERAL_INICIAL } from "@erp/dominio/site-cms-inicial";
+import { CARDAPIO_INICIAL, CONTEUDO_INICIAL, FOTOS_DA_CASA, GERAL_INICIAL } from "@erp/dominio/site-cms-inicial";
 import { MODELOS, trocarMarcas, type ConteudoDe, type FotoUsada, type Modelo } from "@erp/dominio/site-cms";
 import { GUARDA_DOS_DADOS_DO_ORCAMENTO, LUGARES_NO_SALAO, PRAZOS_DE_ANTECEDENCIA } from "../conteudo";
-import { lerConteudoDoSite, lerPrevia, type ConteudoLido, type FotoLida, type PaginaLida } from "./conteudo-do-site";
+import { horaLocal } from "./agora";
+import { FUSO_PADRAO, lerConteudoDoSite, lerPrevia, type ConteudoLido, type FotoLida, type PaginaLida } from "./conteudo-do-site";
+import type { ProdutosDoPainel } from "./vitrine";
+
+export type AvisoNoAr = { texto: string; link: string; textoDoLink: string };
+export type EventoDaAgenda = ConteudoDe<"agenda">["eventos"][number];
 
 export type FotoNaPagina = { src: string; alt: string; largura: number; altura: number; posicao?: string };
 
@@ -21,12 +26,30 @@ export type Site = {
   links: { whatsapp: string; mapa: string; instagram: string; email: string };
   /** As páginas livres no ar (para o mapa do site). */
   livres: { endereco: string; titulo: string }[];
-  /** Prévia: o link e a chave da página do rascunho. */
-  previa: { token: string; chave: string; modelo: Modelo; endereco: string | null } | null;
+  /** Prévia: o link e a chave da página do rascunho; no Cardápio no site, os destaques e escondidos do rascunho. */
+  previa: { token: string; chave: string; modelo: Modelo; endereco: string | null; painel: ProdutosDoPainel | null } | null;
+  /** Fuso da unidade (o mesmo do almoço e do horário): avisos e agenda valem nele. */
+  fuso: string;
   /** O banco já respondeu alguma vez (falso: aviso de fora do ar nas páginas). */
   lido: boolean;
+  /** A seção da página (ou, sem seção, alguma parte dela) ainda tem o selo de provisório: mostra "Texto provisório.". */
+  provisoria(chave: string, ...secoes: string[]): boolean;
+  /** Os textos do Cardápio no site (painel); sem leitura, os da versão 1. */
+  cardapio(): ConteudoDe<"cardapio">;
+  /** Os avisos que estão no ar agora (entre "entra" e "sai", no fuso da casa), para a página `atual`. */
+  avisosAgora(atual: string | undefined, agora?: Date): AvisoNoAr[];
+  /** Os eventos da agenda de hoje em diante (até `dias` à frente, se dado), por dia e hora. */
+  agenda(agora?: Date, dias?: number): EventoDaAgenda[];
 };
 
+/** Soma dias a uma data "AAAA-MM-DD" (só o calendário). */
+function somarDias(data: string, n: number): string {
+  const d = new Date(`${data}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+const PROVISORIOS_INICIAIS = new Map<string, string[]>(CONTEUDO_INICIAL.map((p) => [p.chave, [...p.provisorios]]));
 const DA_CASA = new Map<string, string>(FOTOS_DA_CASA.map((f) => [f.codigo, f.arquivo]));
 
 /** Troca as marcas em todos os textos de um conteúdo (menos nos códigos das fotos). */
@@ -37,7 +60,8 @@ function trocarEmTudo<T>(v: T, valores: Record<string, string | number>): T {
   return v;
 }
 
-function montar(lido: ConteudoLido | null, previa: { token: string; pagina: PaginaLida; fotos: Map<string, FotoLida> } | null): Site {
+function montar(lido: ConteudoLido | null, previa: { token: string; pagina: PaginaLida; fotos: Map<string, FotoLida>; painel: ProdutosDoPainel | null } | null): Site {
+  const fuso = lido?.fuso ?? FUSO_PADRAO;
   const paginas = new Map(lido?.paginas ?? []);
   if (previa) paginas.set(previa.pagina.chave, previa.pagina);
   const geralCru = (paginas.get("geral")?.modelo === "geral" ? paginas.get("geral")!.conteudo : GERAL_INICIAL) as ConteudoDe<"geral">;
@@ -89,7 +113,31 @@ function montar(lido: ConteudoLido | null, previa: { token: string; pagina: Pagi
     livres: [...(lido?.paginas.values() ?? [])]
       .filter((p) => p.modelo === "livre" && p.endereco)
       .map((p) => ({ endereco: p.endereco!, titulo: trocarMarcas((p.conteudo as ConteudoDe<"livre">).titulo, valores) })),
-    previa: previa ? { token: previa.token, chave: previa.pagina.chave, modelo: previa.pagina.modelo, endereco: previa.pagina.endereco } : null,
+    provisoria(chave, ...secoes) {
+      const p = paginas.get(chave);
+      // Sem leitura do banco: o texto que aparece é o da versão 1, que é provisório onde ela diz.
+      const lista = p?.provisorios ?? PROVISORIOS_INICIAIS.get(chave) ?? [];
+      return secoes.length ? secoes.some((x) => lista.includes(x)) : lista.length > 0;
+    },
+    cardapio() {
+      return this.pagina("cardapio", "cardapio") ?? trocarEmTudo(CARDAPIO_INICIAL, valores);
+    },
+    avisosAgora(atual, agora = new Date()) {
+      const h = horaLocal(agora, fuso);
+      const minuto = `${h.data}T${String(Math.floor(h.minutos / 60)).padStart(2, "0")}:${String(h.minutos % 60).padStart(2, "0")}`;
+      // Na prévia dos avisos aparecem todos, fora de data também: é para ver como fica antes de entrar no ar.
+      const naPrevia = previa?.pagina.modelo === "avisos";
+      return (this.pagina("avisos", "avisos")?.avisos ?? [])
+        .filter((a) => naPrevia || (a.entra <= minuto && minuto < a.sai && (a.onde === "todas" || atual === "/")))
+        .map((a) => ({ texto: a.texto, link: a.link, textoDoLink: a.textoDoLink }));
+    },
+    agenda(agora = new Date(), dias?: number) {
+      const hoje = horaLocal(agora, fuso).data;
+      const ate = dias === undefined ? "9999-12-31" : somarDias(hoje, dias);
+      return [...(this.pagina("agenda", "agenda")?.eventos ?? [])].filter((e) => e.data >= hoje && e.data <= ate).sort((a, b) => a.data.localeCompare(b.data) || a.hora.localeCompare(b.hora));
+    },
+    previa: previa ? { token: previa.token, chave: previa.pagina.chave, modelo: previa.pagina.modelo, endereco: previa.pagina.endereco, painel: previa.painel } : null,
+    fuso,
     lido: !!lido,
   };
 }

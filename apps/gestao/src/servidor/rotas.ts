@@ -10,6 +10,9 @@ import { banco, sql, type Banco } from "@erp/banco";
 import {
   arquivoDaFotoDoSite,
   cancelarAgendamentoDoSite,
+  catalogoDoSite,
+  escolherAlmocoDoDia,
+  verAlmocoDaSemana,
   conferirVersaoDoSite,
   criarPaginaDoSite,
   criarPreviaDoSite,
@@ -1372,6 +1375,11 @@ export const devolverPedidoNoSite = seguro(async (req) => json(await devolverPed
 export const publicarVersaoNoSite = seguro(async (req) => json(await publicarVersaoDoSite(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const tirarPaginaDoAr = seguro(async (req) => json(await tirarPaginaDoSiteDoAr(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
 export const cancelarAgendamentoNoSite = seguro(async (req) => json(await cancelarAgendamentoDoSite(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+
+// E25.5 (decisão 0054): as categorias e os produtos que o site mostra (para escolher no editor) e o almoço da semana.
+export const verCatalogoDoSite = seguro(async (req) => json(await catalogoDoSite(obterBanco(), await ator(req))));
+export const verAlmocoDoSite = seguro(async (req) => json(await verAlmocoDaSemana(obterBanco(), await ator(req))));
+export const escolherAlmocoNoSite = seguro(async (req) => json(await escolherAlmocoDoDia(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 
 /** Endereço do site para o link da prévia: ENDERECO_DO_SITE ou, sem ele, o da gestão com "site." / porta + 2. */
 function enderecoDoSite(req: Request): string {

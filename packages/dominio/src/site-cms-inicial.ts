@@ -397,6 +397,83 @@ const eventos: ConteudoDe<"servico"> = {
   ],
 };
 
+// ---------------------------------------------------------------------------------------------------------------
+// E25.5 (CMS completo, migração 0071): o que ainda estava em apps/site/app/conteudo.ts. Continua PROVISÓRIO: a história,
+// a missão, a visão e os valores dependem do dono (nada inventado: é o mesmo texto que já estava no site, só descrevendo
+// a casa) e os textos do cardápio por turno vieram do protótipo.
+// ---------------------------------------------------------------------------------------------------------------
+
+const quemSomos: ConteudoDe<"quem-somos"> = {
+  google: { titulo: "Quem somos", descricao: "Quem somos: a {nome}, com café, almoço e brasa no mesmo balcão em {cidade}. Conheça a casa." },
+  abertura: {
+    titulo: "Café, almoço e brasa no mesmo balcão.",
+    texto: "Na {nome}, o café, o almoço e a brasa dividem o mesmo balcão, do começo ao fim do dia.",
+  },
+  fotos: [
+    { foto: f("picanha-executivo", "Prato executivo de picanha com arroz e batatas") },
+    { foto: f("cappuccino", "Cappuccino com chantili e canela") },
+    { foto: f("mr-catra", "Hambúrguer com bacon e batatas fritas") },
+  ],
+  historia: { resumo: "A {nome} é uma casa em {cidade} com café, almoço e brasa no mesmo balcão.", marcos: [] },
+  missao: "Servir comida feita com cuidado, do café ao jantar, e fazer cada pessoa se sentir em casa.",
+  visao: "Ser a casa preferida de Juiz de Fora para comer bem em qualquer hora do dia.",
+  valores: ["Respeito a quem atende e a quem é atendido", "Ingrediente bom e receita certa", "Pontualidade", "Transparência"],
+  valoresDaCasa: [
+    { titulo: "Feito aqui", texto: "Pão de queijo, blend do hambúrguer e molhos preparados na nossa cozinha." },
+    { titulo: "Brasa de verdade", texto: "Carne no ponto que você pediu, do executivo ao hambúrguer." },
+    { titulo: "Cara de casa", texto: "Atendimento de quem lembra o seu pedido." },
+  ],
+  fotosNoInicio: [{ foto: f("cafe-2", "Pão de queijo e café com chantili") }, { foto: f("picanha-executivo", "Prato executivo de picanha com arroz e batatas") }],
+};
+
+const turno = (
+  saudacao: string,
+  titulo: string,
+  texto: string,
+  foto: FotoUsada,
+  botao: string,
+  categoria: string,
+  maisPedidos: string,
+  tituloDasCategorias: string,
+  prioridade: string[],
+) => ({ saudacao, titulo, texto, foto, botao, categoria, maisPedidos, tituloDasCategorias, prioridade: prioridade.map((c) => ({ categoria: c })) });
+
+const descricaoDaCasa = (arquivo: ArquivoDaCasa) => FOTOS_DA_CASA.find((x) => x.arquivo === arquivo)!.descricao;
+const categoriaDoCardapio = (categoria: string, nomeCurto: string, frase: string, arquivo: ArquivoDaCasa) => ({ categoria, nomeCurto, frase, foto: f(arquivo, descricaoDaCasa(arquivo)) });
+
+const cardapio: ConteudoDe<"cardapio"> = {
+  google: { titulo: "Cardápio", descricao: "Cardápio da {nome} em {cidade}: café, almoço, executivos, hambúrgueres na brasa e porções." },
+  turnos: {
+    manha: turno("Bom dia! O café está saindo.", "Para a manhã", "Pão de queijo saindo do forno e café moído na hora.", f("cappuccino", "Cappuccino com chantili e canela"), "Ver a cafeteria", "cafeteria", "Mais pedidos de manhã", "Combina com a manhã", ["cafeteria", "bebidas", "sobremesas"]),
+    almoco: turno("Boa tarde! O almoço está servido.", "Hoje no almoço", "Pratos do dia escolhidos pela cozinha, para o horário corrido.", f("strogonoff", "Strogonoff com arroz, batata palha e salada"), "Ver o almoço de hoje", "almoco", "Mais pedidos no almoço", "Combina com o almoço", ["almoco", "executivos", "bebidas"]),
+    tarde: turno("Boa tarde! Hora da pausa.", "Café da tarde", "Cappuccino, torta e o sorvete da 60 Sabores para dar uma pausa no dia.", f("torta-chocolate-sorvete", "Torta de chocolate com sorvete"), "Ver a cafeteria", "cafeteria", "Mais pedidos à tarde", "Combina com a tarde", ["cafeteria", "sobremesas", "sorvetes"]),
+    noite: turno("Boa noite! A brasa está acesa.", "Para a noite", "Hambúrguer na brasa, porções para dividir e bebida gelada.", f("cheddar-emotion-bacon", "Hambúrguer com cheddar e bacon, com batatas fritas"), "Ver os hambúrgueres", "hamburgueres", "Mais pedidos à noite", "Combina com a noite", ["hamburgueres", "porcoes", "bar"]),
+    fechado: turno("Estamos descansando.", "Veja o cardápio com calma", "Agora a casa está fechada. Olhe tudo com calma e venha quando abrirmos.", f("suco-4", "Suco de laranja na mesa, com o salão e a marca ao fundo"), "Ver os hambúrgueres", "hamburgueres", "Os mais pedidos da casa", "Os favoritos da casa", ["hamburgueres", "executivos", "cafeteria"]),
+  },
+  categorias: [
+    categoriaDoCardapio("almoco", "Almoço do dia", "Pratos do dia, no horário do almoço.", "strogonoff"),
+    categoriaDoCardapio("executivos", "", "Pratos completos, servidos o dia todo.", "picanha-executivo"),
+    categoriaDoCardapio("hamburgueres", "Hambúrgueres", "Hambúrguer na brasa, com batata.", "cheddar-emotion-bacon"),
+    categoriaDoCardapio("porcoes", "", "Para dividir na mesa.", "trio-mineiro"),
+    categoriaDoCardapio("cafeteria", "", "Café moído na hora, pão de queijo e salgados.", "cappuccino"),
+    categoriaDoCardapio("sobremesas", "", "Tortas da casa, fatia generosa.", "torta-red-velvet"),
+    categoriaDoCardapio("bebidas", "", "Sucos, refrigerantes e água.", "suco-4"),
+    categoriaDoCardapio("bar", "Bar +18", "Caipirinhas e drinks. Maiores de 18.", "limonada-suica"),
+    categoriaDoCardapio("salgados", "", "Salgados assados e fritos.", "cafe-2"),
+  ],
+  destaques: [],
+  escondidos: [],
+};
+
+const agenda: ConteudoDe<"agenda"> = {
+  google: { titulo: "Agenda", descricao: "Agenda da {nome} em {cidade}: música, festivais e datas especiais. Veja o que vem por aí na casa." },
+  titulo: "Agenda da casa",
+  apoio: "",
+  eventos: [],
+};
+
+const avisos: ConteudoDe<"avisos"> = { avisos: [] };
+
 export type ConteudoInicial = { chave: string; modelo: Modelo; conteudo: Record<string, unknown>; provisorios: string[] };
 
 /**
@@ -418,7 +495,15 @@ export const CONTEUDO_INICIAL: readonly ConteudoInicial[] = [
   { chave: "visite", modelo: "visite", conteudo: visite, provisorios: ["google", "antesDeVir"] },
   { chave: "perguntas", modelo: "perguntas", conteudo: perguntas, provisorios: ["google", "perguntas"] },
   { chave: "privacidade", modelo: "privacidade", conteudo: privacidade, provisorios: ["google", "aviso", "introducao", "secoes", "contato"] },
+  // E25.5 (migração 0071). A história, a missão, a visão e os valores dependem do dono: provisórios. As fotos são reais.
+  { chave: "quem-somos", modelo: "quem-somos", conteudo: quemSomos, provisorios: ["google", "abertura", "historia", "missao", "visao", "valores", "valoresDaCasa"] },
+  { chave: "cardapio", modelo: "cardapio", conteudo: cardapio, provisorios: ["google", "turnos", "categorias"] },
+  { chave: "agenda", modelo: "agenda", conteudo: agenda, provisorios: ["google"] },
+  { chave: "avisos", modelo: "avisos", conteudo: avisos, provisorios: [] },
 ];
+
+/** O cardápio no site da versão 1: a reserva quando o painel não respondeu (os produtos vêm da vitrine). */
+export const CARDAPIO_INICIAL: ConteudoDe<"cardapio"> = cardapio;
 
 /** Os Dados da casa da versão 1: a reserva do site quando o banco nunca respondeu (ver o comentário do alto). */
 export const GERAL_INICIAL: ConteudoDe<"geral"> = geral;
