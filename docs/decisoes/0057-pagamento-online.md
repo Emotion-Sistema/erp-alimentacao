@@ -51,9 +51,11 @@ Fatos:
    - Um tipo novo "entrega" mexeria em todas as telas por tipo. A expedição (E28 e E29) decide se ele vale a pena.
 3. **`loja_pedido`**: um por pedido online. Guarda:
    - a **chave do carrinho** (única: a idempotência do "Pagar");
-   - o resumo do segredo do link de acompanhamento;
+   - o resumo curto do IP de quem pediu (o teto de pedidos esperando o pagamento por IP);
    - a conta (ou nada, para o convidado), o bairro;
    - os valores aplicados (subtotal, taxa, desconto, total, em centavos), versionados no pedido como os preços.
+3b. **`loja_pedido_link`**: os links de acompanhamento. Cada "Pagar" do carrinho **sorteia** um segredo, e no banco fica
+   só o resumo. A chave do carrinho, que fica em texto, não revela o link. Até 20 links por pedido.
 4. **`loja_pedido_contato`**: o nome, o telefone e o endereço de quem pediu. São os únicos dados pessoais, separados
    para a regra de exclusão (pendência abaixo).
 5. **`loja_pagamento`**: a cobrança online, uma por pedido online.
@@ -82,12 +84,15 @@ Fatos:
 
 ### Ao tocar em "Pagar" (uma transação, sem a memória da revisão)
 1. A chave do carrinho é travada:
-   - a mesma chave devolve o mesmo pedido, sem gravar nada de novo: clique duplo, página recarregada e repetição;
+   - a mesma chave devolve o mesmo pedido (com um link novo sorteado), sem outro pedido, reserva ou cobrança: clique
+     duplo, página recarregada e repetição;
    - se o primeiro "Pagar" ainda está gerando a cobrança, o segundo recebe "gerando" e a tela acompanha pelo link.
 2. Na mesma transação, tudo é conferido de novo:
    - a loja aberta e sem pausa, o horário do canal delivery;
    - a área e o bairro, o pedido mínimo;
-   - o limite por faixa, contado sob uma trava da unidade;
+   - o limite por faixa, contado sob uma trava da unidade (só quando a casa configurou um limite), e que conta só os
+     pedidos online **pagos**: quem só espera o pagamento não toma a vaga;
+   - os tetos contra segurar o estoque sem pagar (veja "Revisão da parte 1");
    - o preço de cada item pelo canal delivery;
    - o desconto da conta;
    - o **estoque exato**: a reserva da rodada inteira soma os adicionais e os ingredientes divididos entre produtos e
@@ -106,8 +111,8 @@ Fatos:
 6. Fora da transação, pede a cobrança ao provedor. Depois grava o "copia e cola" e o pagamento vai para `aguardando`.
 7. O provedor falhou: o pagamento vai para `falhou`, a reserva é solta e o pedido é cancelado pelo autor técnico.
    Nada vai para a cozinha.
-8. A resposta traz a cobrança, a validade e o link de acompanhamento `/pedido/<segredo>`. O segredo vale como senha:
-   no banco, só o resumo.
+8. A resposta traz a cobrança, a validade e o link de acompanhamento `/pedido/<segredo>`. O segredo é sorteado e vale
+   como senha: no banco, só o resumo.
 
 ### A confirmação do provedor (uma transação)
 1. Só um **aviso autêntico** ou a **conferência do worker** (consulta ao provedor) chegam aqui. A tela do cliente só lê.
@@ -158,14 +163,68 @@ caminho de verdade, e a produção nunca tem simulador.
   - O "quitada" e a nota fiscal levam o mesmo total; a nota leva a taxa de entrega como campo próprio.
   - Como a taxa aparece na nota (frete) é do contador e do adaptador do emissor, como o serviço.
 - **O caixa não recebe pedido do delivery** ("o caixa só acompanha"): o pagamento dele é só pelo provedor.
-- **A loja da homologação gera o Pix de simulação.** Ela precisa de `ERP_PIX_PROVEDOR=simulador` e da chave do cofre,
-  que assina o aviso simulado. São as mesmas linhas que nunca vão para a produção (trava
-  `infra/conferir-sem-simulador.sh`). Com um provedor de verdade, a loja recebe só as credenciais dele (parte 3, junto
-  com o papel restrito).
+- **A loja da homologação gera o Pix de simulação** (`ERP_PIX_PROVEDOR=simulador`), sem receber a chave do cofre (veja
+  "Revisão da parte 1"). São linhas que nunca vão para a produção (trava `infra/conferir-sem-simulador.sh`). Com um
+  provedor de verdade, a loja recebe só as credenciais dele (parte 3, junto com o papel restrito).
 - **O texto do convidado muda** com o pagamento ligado: "Usamos seu nome e telefone só para este pedido". Agora eles vão
   para o servidor com o pedido.
 - **Só o "copia e cola"** do Pix aparece no link (quem pede pelo celular cola no aplicativo do banco). O QR desenhado na
   tela fica como pendência (sem serviço de fora).
+
+### Revisão da parte 1 (10/12/2026)
+O revisor bloqueou a primeira versão. Corrigido:
+- **B1. A equipe não mexe no pedido online.**
+  - O que é recusado: lançar, tirar, mudar, enviar para a cozinha, reservar, soltar a reserva, cancelar, mexer na conta
+    no caixa (receber, desconto, dividir, Pix do caixa) e estornar, para qualquer cargo.
+  - Só o fluxo do pagamento (o autor técnico) mexe nele.
+  - Uma trava só (`recusarPedidoOnline`) em `travarPedido`, no `travar` do caixa, no cancelamento e nas alterações.
+  - Assim, nada vai para a cozinha sem o pagamento confirmado pelo banco.
+- **B2. A conta tem de bater com o pago.**
+  - Na confirmação, depois do envio e dentro do ponto de retorno, a conta do pedido liberado tem de ser igual ao valor
+    cobrado e ao valor pago.
+  - Se não for, o envio é desfeito e o pagamento fica a devolver (motivo `conta_mudou`, com alerta).
+- **B3. O usuário técnico não conta como pessoa** também na semente de exemplo (`pnpm dev`).
+- **B4. Ninguém segura o estoque sem pagar.** Tetos configuráveis na Loja online (hipótese H9):
+  - pedidos esperando o pagamento: 2 por telefone, por conta e por IP;
+  - 30 unidades por pedido;
+  - um pedido reserva no máximo 50% do livre para venda de cada item;
+  - o limite por faixa conta só os pagos.
+  - **Risco que fica:** quem tiver muitos telefones e muitos IPs pode abrir vários pedidos (2 de cada) e, a cada um,
+    segurar até metade do que sobrou livre de um ingrediente, por até 20 minutos (a reserva vence sozinha). Contra isso,
+    a casa pode baixar os tetos, pausar a loja online ou marcar o item como "acabou".
+- **Ajuste 1:** o estorno do caixa recusa pagamento online. A devolução é pela porta do provedor (parte 2).
+- **Ajuste 2:**
+  - o link de acompanhamento é sorteado (`loja_pedido_link`, só o resumo);
+  - a chave do carrinho é sorteada pelo gerador seguro do navegador, sem `Math.random`.
+- **Ajuste 3:** um gatilho no banco só deixa o estado da cobrança andar para a frente:
+  - `criando` → `aguardando` ou `falhou`;
+  - `aguardando` → `pago`, `expirado`, `falhou` ou "a devolver";
+  - `expirado` ou `falhou` → "a devolver".
+  O pedido, a forma, o provedor, o valor e a criação nunca mudam. A cobrança e o pagamento do provedor, uma vez gravados,
+  também não.
+- **Ajuste 4: simulador da homologação.**
+  - A loja pública não recebe a chave do cofre: o simulador assina com um segredo só dele (`ERP_PIX_SIMULADOR_SEGREDO`).
+  - "Simular pagamento (teste)" pede o **código de teste** (`ERP_PIX_SIMULADOR_CODIGO`).
+  - Os dois são gerados no servidor (`segredos/erp.env`, por `preparar-servidor.sh` e `atualizar.sh`).
+  - Quem testa pega o código com quem cuida do servidor.
+  - Sem o código configurado, ninguém simula.
+- **Ajuste 5: o treino.**
+  - A loja do treino tem o segredo do simulador dela (`ERP_TREINO_PIX_SIMULADOR_SEGREDO`, gerado pelo `treino.sh`).
+  - A semente do treino já liga o pagamento online.
+  - "Simular pagamento" funciona sem código: o treino é de mentira e fica atrás da porta do treino.
+- **Ajuste 6:** a trava da faixa só é usada quando há limite por faixa configurado.
+- **Ajuste 7: o motivo certo no alerta.** Pagamento feito no prazo, mas confirmado depois de o sistema encerrar a cobrança
+  por vencimento, fica a devolver com o motivo `confirmado_apos_encerrar` ("pago dentro do prazo...").
+- **Testes novos:**
+  - cada ação da equipe, como atendente, caixa e supervisor;
+  - a conta que mudou antes da confirmação;
+  - cada teto;
+  - a confirmação ao mesmo tempo que a expiração;
+  - o aviso e o worker ao mesmo tempo;
+  - o gatilho da cobrança;
+  - o link sorteado;
+  - o código da homologação;
+  - o treino pagando pelo simulador.
 
 ## Hipóteses para o "ok" do responsável
 - **H1.** O pedido online fica com o autor técnico "Loja online (sistema)", que nunca entra no sistema.
@@ -178,6 +237,13 @@ caminho de verdade, e a produção nunca tem simulador.
   outras regras da loja (`delivery.configurar`: sócios, administrador e gerente).
 - **H8.** Na parte 1, o desconto de convênio no pedido online fica desligado (a revisão avisa), até a parte 3 trazer o
   limite e a fatura da empresa. O desconto de funcionário vale.
+- **H9.** Os tetos contra segurar o estoque sem pagar ficam na Loja online:
+  - 2 pedidos esperando o pagamento por telefone, conta ou IP;
+  - 30 unidades por pedido;
+  - 50% do livre de cada item por pedido.
+- **H10.** O pedido online não muda pela equipe até a parte 2 trazer o estorno pelo provedor: nem cancelar, nem mexer na
+  conta.
+- **H11.** Na homologação, simular o pagamento pede o código de teste do servidor. No treino, não pede.
 
 ## Pendências
 - Parte 2: cartão (porta e simulador) e o estorno automático pela porta.
@@ -186,6 +252,8 @@ caminho de verdade, e a produção nunca tem simulador.
 - A exclusão da conta (0053) e o contato dos pedidos online: por quanto tempo o nome, o telefone e o endereço do
   pedido ficam depois da entrega.
 - O acompanhamento completo (E28) e a entrega (E29).
+- **O pedido online pago ainda não fecha** (Pago e Entregue, decisão 0031). Falta o "Entregue", que vem com a entrega e a
+  retirada do delivery (E28 e E29).
 - O QR do Pix na tela do pedido (para pagar com outro aparelho), desenhado no próprio navegador.
 
 ## Alternativas descartadas
