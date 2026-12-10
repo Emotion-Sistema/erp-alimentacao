@@ -51,6 +51,17 @@ let bairro: number;
 const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
 const email = () => `cliente.${s}.${++n}@exemplo.com`;
+/** CPF válido sorteado (o banco de teste é dividido com outros arquivos, que usam os CPFs de exemplo conhecidos). */
+function cpfSorteado(): string {
+  const d = Array.from({ length: 9 }, () => Math.floor(Math.random() * 10));
+  if (new Set(d).size === 1) d[0] = (d[0]! + 1) % 10;
+  for (const tamanho of [9, 10]) {
+    const soma = d.slice(0, tamanho).reduce((t, x, i) => t + x * (tamanho + 1 - i), 0);
+    const resto = (soma * 10) % 11;
+    d.push(resto === 10 ? 0 : resto);
+  }
+  return d.join("");
+}
 const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 
 async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
@@ -284,7 +295,8 @@ describe("desconto de funcionário no delivery (RC-13 §3a)", () => {
 });
 
 describe("convênio no delivery (decisão 0047) e vale o maior", () => {
-  const CPF = "111.444.777-35";
+  const CPF = cpfSorteado();
+  const OUTRO_CPF = cpfSorteado();
   let convenioId: number;
 
   beforeAll(async () => {
@@ -312,7 +324,7 @@ describe("convênio no delivery (decisão 0047) e vale o maior", () => {
 
   it("liga pelo CPF (errado conta tentativa, sem guardar o CPF); 20% só no almoço; vale o maior com o de funcionário", async () => {
     const c = await novaConta();
-    const errado = await erroDe(ligarContaAoConvenio(db, c.segredo, { cpf: "529.982.247-25" }));
+    const errado = await erroDe(ligarContaAoConvenio(db, c.segredo, { cpf: OUTRO_CPF }));
     expect(errado.codigo).toBe("sem_permissao");
     expect((await erroDe(ligarContaAoConvenio(db, c.segredo, { cpf: "123" }))).message).toMatch(/CPF inválido/);
     expect(await ligarContaAoConvenio(db, c.segredo, { cpf: CPF })).toMatchObject({ convenio: { empresa: `Empresa CC ${s}` } });
@@ -327,7 +339,7 @@ describe("convênio no delivery (decisão 0047) e vale o maior", () => {
     // Funcionário: 15% de (60 + 100 + 6) = 24,90; convênio: 12,00. Vale o maior, sem somar.
     expect(maisSuco).toMatchObject({ descontoCentavos: 2490, desconto: { tipo: "funcionario" } });
     // Nenhum CPF em texto no banco.
-    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_evento e WHERE e::text LIKE '%11144477735%'`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_evento e WHERE e::text LIKE ${`%${CPF}%`}`.execute(db)).rows[0]!.n).toBe(0);
   });
 
   it("convênio fora do canal delivery não é achado; pessoa já ligada em outra conta: recusado", async () => {
@@ -336,9 +348,9 @@ describe("convênio no delivery (decisão 0047) e vale o maior", () => {
     const soSalao = await salvarConvenio(db, dono, {
       regras: { empresa: `Só salão ${s}`, cnpj: null, contato: null, ativo: true, vigenciaInicio: "2026-01-01", vigenciaFim: null, desconto: { tipo: "porcento", porcento: 50 }, categorias: null, dias: [0, 1, 2, 3, 4, 5, 6], horario: null, identificacao: "cpf", quemPaga: "pessoa", limite: null, canais: ["salao"] },
     });
-    await salvarPessoaDoConvenio(db, dono, { convenioId: soSalao.id, nome: `Pessoa Salão ${s}`, cpf: "529.982.247-25" });
+    await salvarPessoaDoConvenio(db, dono, { convenioId: soSalao.id, nome: `Pessoa Salão ${s}`, cpf: OUTRO_CPF });
     const outra = await novaConta();
-    expect((await erroDe(ligarContaAoConvenio(db, outra.segredo, { cpf: "529.982.247-25" }))).codigo).toBe("sem_permissao");
+    expect((await erroDe(ligarContaAoConvenio(db, outra.segredo, { cpf: OUTRO_CPF }))).codigo).toBe("sem_permissao");
   });
 });
 
