@@ -145,7 +145,7 @@ describe("papel do formulário (erp_site_orcamento)", () => {
       (await sql<{ f: string }>`
         SELECT p.proname AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname = 'public' AND has_function_privilege(${papel}, p.oid, 'EXECUTE') ORDER BY 1`.execute(db)).rows.map((r) => r.f);
-    expect(await executa("erp_site_orcamento")).toEqual(["registrar_orcamento"]);
+    expect(await executa("erp_site_orcamento")).toEqual(["registrar_orcamento", "site_contar"]);
     // Painel do site (E25.4, migração 0069): as três funções da prévia, que exigem o link secreto.
     expect(await executa("erp_site")).toEqual(["site_cardapio_da_previa", "site_foto_da_previa", "site_fotos_da_previa", "site_ler_previa", "site_situacao_da_categoria", "site_slug"]);
     expect(await executa("public")).toEqual([]);

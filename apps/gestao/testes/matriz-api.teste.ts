@@ -178,6 +178,7 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/site/catalogo", acao: "site.editar", chamar: (c) => r.verCatalogoDoSite(req("/api/site/catalogo", "GET", c)) },
   { metodo: "GET", caminho: "/api/site/almoco", acao: "almoco.escolher", chamar: (c) => r.verAlmocoDoSite(req("/api/site/almoco", "GET", c)) },
   { metodo: "POST", caminho: "/api/site/almoco", acao: "almoco.escolher", chamar: (c) => r.escolherAlmocoNoSite(req("/api/site/almoco", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/site/visitas", acao: "site.editar", chamar: (c) => r.verVisitasDoSite(req("/api/site/visitas?dias=30", "GET", c)) },
   { metodo: "GET", caminho: "/api/site/equipe", acao: "equipe.site", chamar: (c) => r.verEquipeNoSite(req("/api/site/equipe", "GET", c)) },
   { metodo: "POST", caminho: "/api/site/equipe/autorizacao", acao: "equipe.site", chamar: (c) => r.registrarAutorizacaoNoSite(req("/api/site/equipe/autorizacao", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/site/equipe/retirar", acao: "equipe.site", chamar: (c) => r.retirarAutorizacaoNoSite(req("/api/site/equipe/retirar", "POST", c, {})) },

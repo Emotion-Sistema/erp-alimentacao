@@ -17,6 +17,7 @@ import {
   retirarAutorizacaoDaEquipe,
   salvarModeloDaAutorizacao,
   verEquipeDoSite,
+  verMedicaoDoSite,
   verAlmocoDaSemana,
   conferirVersaoDoSite,
   criarPaginaDoSite,
@@ -1378,6 +1379,12 @@ export const cancelarAgendamentoNoSite = seguro(async (req) => json(await cancel
 export const verCatalogoDoSite = seguro(async (req) => json(await catalogoDoSite(obterBanco(), await ator(req))));
 export const verAlmocoDoSite = seguro(async (req) => json(await verAlmocoDaSemana(obterBanco(), await ator(req))));
 export const escolherAlmocoNoSite = seguro(async (req) => json(await escolherAlmocoDoDia(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+
+// E25.7 (decisão 0056): as visitas do site (medição própria, só contagens) no período pedido (7, 30 ou 90 dias).
+export const verVisitasDoSite = seguro(async (req) => {
+  const d = new URL(req.url).searchParams.get("dias");
+  return json(await verMedicaoDoSite(obterBanco(), await ator(req), { dias: d && /^[0-9]{1,3}$/.test(d) ? Number(d) : d === null ? undefined : -1 }));
+});
 
 // E25.6 (decisão 0055): equipe no site, com a autorização de imagem de cada pessoa. Tudo com `equipe.site` (no domínio);
 // a permissão é conferida ANTES de ler o corpo (a foto vem junto, até 8 MB em base64).

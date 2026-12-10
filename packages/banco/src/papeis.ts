@@ -6,8 +6,9 @@
  *   erp_app:    telas e API; lê, grava e altera, NÃO apaga (RC-17) nem muda o esquema.
  *   erp_worker: o mesmo, mais o esquema "fila" (pg-boss), que é dele.
  *   erp_site:   o site público (E25.2, migração 0052): lê SÓ as visões vitrine_*; nenhuma tabela.
- *   erp_site_orcamento: o formulário Para empresas do site (E25.3, migração 0053): só executa a função
- *               registrar_orcamento; não lê nem grava nenhuma tabela direto.
+ *   erp_site_orcamento: o papel de gravação do site: o formulário Para empresas (E25.3, migração 0053) e a
+ *               medição própria (E25.7, migração 0073). Só executa registrar_orcamento e site_contar; não lê nem
+ *               grava nenhuma tabela direto.
  * As senhas vêm do servidor (/opt/erp/segredos/erp.env) por variável; nunca do Git.
  * ERP_SENHA_SITE e ERP_SENHA_SITE_ORCAMENTO podem faltar num servidor antigo (o atualizar.sh gera as que
  * faltam): aí o papel existe sem login e o site mostra o cardápio (ou o formulário) como indisponível, sem
@@ -117,6 +118,8 @@ await comoAdmin(async (c) => {
     REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM erp_site_orcamento;
     GRANT USAGE ON SCHEMA public TO erp_site_orcamento;
     GRANT EXECUTE ON FUNCTION registrar_orcamento(uuid, text, text, date, time, integer, text, text, text, text, text, text, text, text, integer) TO erp_site_orcamento;
+    -- Medição própria do site (migração 0073): o mesmo papel de gravação do site soma as contagens do dia (só somas).
+    GRANT EXECUTE ON FUNCTION site_contar(jsonb) TO erp_site_orcamento;
     ALTER ROLE erp_site_orcamento CONNECTION LIMIT 5;
     ALTER ROLE erp_site_orcamento SET statement_timeout = '3s';
     ALTER ROLE erp_site_orcamento SET idle_in_transaction_session_timeout = '10s';

@@ -152,6 +152,7 @@ estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 | 62 | `/site/[chave]` | Página do site aberta (os campos do modelo, rascunho, prévia, conferência antes de publicar e histórico; E25.4, decisão 0052) | 11 | Gaveta (edição na própria página, com conferência antes de publicar) |
 | 63 | `/site/almoco` | Almoço da semana (os pratos do almoço de cada dia, hoje e 13 dias à frente; o site mostra na hora; E25.5, decisão 0054) | 11 | Lista padrão + gaveta (o dia) |
 | 64 | `/site/equipe` | Equipe no site (os funcionários ativos e a autorização de imagem de cada um; aba Texto da autorização; E25.6, decisão 0055) | 11 | Lista padrão + gaveta (a pessoa) |
+| 65 | `/site/visitas` | Visitas do site (medição própria sem cookies: páginas, origens, toques nos contatos, orçamentos e visitas por dia; E25.7, decisão 0056) | 11 | Painel (tabelas do período) |
 
 Telas desenhadas que ainda não existem (Cargos, Relatório de vendas, Busca geral, a tela única de
 Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos. Cargos (parte 9) nasceu como aba de `/funcionarios`, sem

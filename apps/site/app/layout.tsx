@@ -14,6 +14,7 @@ import "./tema-do-site.css";
 import "./site.css";
 import { connection } from "next/server";
 import { ENDERECO_DO_SITE } from "./_partes/endereco-do-site";
+import { SCRIPT_DA_MEDICAO } from "./_partes/medicao-comum";
 import { SCRIPT_DAS_PREFERENCIAS } from "./_partes/preferencias-comum";
 import { siteDaVisita } from "./_partes/site";
 
@@ -53,7 +54,11 @@ export default function LayoutRaiz({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: SCRIPT_DAS_PREFERENCIAS }} />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        {/* Medição própria (E25.7, decisão 0056): sem cookie, sem serviço de fora; só a página e a categoria da origem. */}
+        <script dangerouslySetInnerHTML={{ __html: SCRIPT_DA_MEDICAO }} />
+      </body>
     </html>
   );
 }
