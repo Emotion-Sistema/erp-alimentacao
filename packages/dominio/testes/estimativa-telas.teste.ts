@@ -108,7 +108,10 @@ describe("comanda do atendente", () => {
     const envio = c.rodadas.find((r) => r.id === r1)!;
     // 10 min + 2 de elevador = 12 min: "10 a 15 min".
     expect(envio.previsao).toMatchObject({ texto: "10 a 15 min", pedidosAFrente: 0, pronta: false, piorou: false });
-    expect(envio.previsao!.prometidoPara).toBe(envio.previsao!.previstoPara);
+    // O prometido foi calculado no envio e o previsto agora, um pouco depois; os dois arredondam para cima no minuto.
+    // Se uma virada de minuto cai entre os dois cálculos, o previsto fica 1 minuto à frente (a fila não mudou).
+    const diferenca = Date.parse(envio.previsao!.previstoPara) - Date.parse(envio.previsao!.prometidoPara!);
+    expect([0, 60_000]).toContain(diferenca);
     // Se enviar agora: atrás do primeiro (capacidade 1): 10 + 10 + 2 = 22 min.
     expect(c.seEnviarAgora).toMatchObject({ texto: "15 a 25 min", pedidosAFrente: 1 });
     // Outro pedido passa na frente por prioridade: +10 min além do limite de 5: piorou.
