@@ -25,10 +25,11 @@ import { Bloco, emFrase, ErroDaLeitura, usarAvisoRapido, usarPendencia } from ".
 const emTexto = (c: number) => reais(c).replace("R$ ", "");
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 
-type Formulario = { entrega: boolean; retirada: boolean; minimo: string; freteGratis: string; limite: string; faixa: FaixaDeMinutos; prazo: string };
+type Formulario = { entrega: boolean; retirada: boolean; pagamento: boolean; minimo: string; freteGratis: string; limite: string; faixa: FaixaDeMinutos; prazo: string };
 const doServidor = (c: ConfigDaLojaOnline): Formulario => ({
   entrega: c.aceitaEntrega,
   retirada: c.aceitaRetirada,
+  pagamento: c.pagamentoOnline,
   minimo: c.pedidoMinimoCentavos ? emTexto(c.pedidoMinimoCentavos) : "",
   freteGratis: c.freteGratisAcimaCentavos === null ? "" : emTexto(c.freteGratisAcimaCentavos),
   limite: c.limitePorFaixa === null ? "" : String(c.limitePorFaixa),
@@ -85,6 +86,7 @@ export function LojaOnline() {
     base && form
       ? ([
           (form.entrega !== base.entrega || form.retirada !== base.retirada) && "Formas de receber",
+          form.pagamento !== base.pagamento && "Pagamento online",
           centavosDoTexto(form.minimo || "0") !== centavosDoTexto(base.minimo || "0") && "Pedido mínimo",
           (form.freteGratis.trim() ? centavosDoTexto(form.freteGratis) : null) !== (base.freteGratis ? centavosDoTexto(base.freteGratis) : null) && "Frete grátis",
           (form.limite.trim() !== base.limite || form.faixa !== base.faixa) && "Limite de pedidos",
@@ -110,6 +112,7 @@ export function LojaOnline() {
       limitePorFaixa: inteiro(form.limite, null),
       faixaMinutos: form.faixa,
       prazoExtraMin: inteiro(form.prazo, 0),
+      pagamentoOnline: form.pagamento,
     });
     if (!r.ok || !r.dados) {
       // O erro aparece no bloco a que ele se refere.
@@ -220,6 +223,21 @@ export function LojaOnline() {
           checked={form.retirada}
           onChange={(e) => mudar({ retirada: e.target.checked })}
           data-testid="lo-retirada"
+        />
+      </Bloco>
+
+      <Bloco
+        id="loja-online-pagamento"
+        titulo="Pagamento online"
+        explicacao="O cliente paga por Pix na própria loja online. O pedido só vai para a cozinha quando o banco confirma o pagamento. Funciona quando o servidor tem um provedor de pagamento ligado."
+      >
+        <Marcador
+          rotulo="Aceitar pagamento online"
+          explicacao="Desligado: a loja mostra o pedido e o total, mas não recebe pedidos."
+          exemplo="Ligado: aparece o botão Pagar com Pix."
+          checked={form.pagamento}
+          onChange={(e) => mudar({ pagamento: e.target.checked })}
+          data-testid="lo-pagamento-online"
         />
       </Bloco>
 

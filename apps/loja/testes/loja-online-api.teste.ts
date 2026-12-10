@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { salvarBairroDaLojaOnline, salvarCategoria, salvarConfigDaLojaOnline, salvarProduto, salvarTipoDeProducao, type Ator } from "@erp/dominio";
+import { provedorPixDoAmbiente, salvarBairroDaLojaOnline, salvarCategoria, salvarConfigDaLojaOnline, salvarProduto, salvarTipoDeProducao, type Ator } from "@erp/dominio";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as api from "../src/servidor/loja-online";
 
@@ -53,6 +53,56 @@ function chavesDe(x: unknown, saida = new Set<string>()): Set<string> {
   return saida;
 }
 
+describe("pagamento online pela API (E27, decisão 0057)", () => {
+  const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
+  beforeAll(() => salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true }));
+  afterAll(() => salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: false }));
+
+  it("pagar: o pedido e o Pix, sem nada interno; repetir devolve o mesmo; o link só lê; o simulador paga pelo caminho de verdade", async () => {
+    const corpo = pedido({ forma: "pix", totalVistoCentavos: 6250 });
+    const r = await chamar(api.pedir, "/api/loja/pedir", { corpo });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    const j = await r.json();
+    expect(j.pedido).toMatchObject({ situacao: "aguardando_pagamento", totalCentavos: 6250, taxaEntregaCentavos: 650, simulacao: true });
+    for (const k of chavesDe(j)) expect(k).not.toMatch(/^id$|pedidoId|txid|usuario|login|^por$|custo|estoque|reserva|conta|telefone|endereco|chave/i);
+    // Repetir (clique duplo, recarregar): o mesmo pedido.
+    expect((await (await chamar(api.pedir, "/api/loja/pedir", { corpo })).json()).acompanhar).toBe(j.acompanhar);
+    // O link: só leitura, sem o segredo certo nada.
+    const ver = (segredo: string) => api.verPedido(new Request(`${BASE}/api/loja/pedido/${segredo}`, { headers: { host: "localhost:3001" } }), segredo);
+    expect((await (await ver(j.acompanhar)).json()).situacao).toBe("aguardando_pagamento");
+    expect((await ver("x".repeat(43))).status).toBe(404);
+    expect((await ver("curto")).status).toBe(404);
+    // Simular sem o Origin: 403. Com ele: o banco simulado paga, o aviso assinado libera.
+    const simular = (origem?: string | null) =>
+      api.simularPagamento(new Request(`${BASE}/api/loja/pedido/${j.acompanhar}/simular`, { method: "POST", headers: { host: "localhost:3001", ...(origem === null ? {} : { origin: origem ?? BASE }) } }), j.acompanhar);
+    expect((await simular(null)).status).toBe(403);
+    expect((await simular("https://outro-site.example")).status).toBe(403);
+    expect((await (await simular()).json()).situacao).toBe("pago");
+    expect((await (await ver(j.acompanhar)).json()).situacao).toBe("pago");
+    expect((await simular()).status).toBe(409);
+  });
+
+  it("sem o simulador (produção sem provedor): o pagamento fica indisponível e simular não existe", async () => {
+    api.usarPix(() => null);
+    try {
+      const c = await (await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET" })).json();
+      expect(c.loja).toMatchObject({ pagamentoOnline: false, avisoPagamento: expect.stringContaining("Pagamento online em breve") });
+      const r = await chamar(api.pedir, "/api/loja/pedir", { corpo: pedido({ forma: "pix", totalVistoCentavos: 6250 }) });
+      expect(r.status).toBe(409);
+      expect((await api.simularPagamento(new Request(`${BASE}/x`, { method: "POST", headers: { host: "localhost:3001", origin: BASE } }), "y".repeat(43))).status).toBe(404);
+    } finally {
+      api.usarPix((banco) => provedorPixDoAmbiente(banco).provedor);
+    }
+  });
+
+  it("valor adulterado: o total visto diferente é recusado (409) e nada é cobrado", async () => {
+    const r = await chamar(api.pedir, "/api/loja/pedir", { corpo: pedido({ forma: "pix", totalVistoCentavos: 1 }) });
+    expect(r.status).toBe(409);
+    expect((await r.json()).mensagem).toBe("O total mudou para R$ 62,50. Confira o pedido e toque em Pagar de novo.");
+  });
+});
+
 describe("API pública da loja online", () => {
   it("cardápio: sem cache, fora da busca, preço do delivery e nada interno", async () => {
     const r = await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET" });
@@ -93,11 +143,11 @@ describe("API pública da loja online", () => {
     expect((await chamar(api.revisar, "/api/loja/revisar", { corpo: "{" })).status).toBe(400);
   });
 
-  it("pagar: recusado (409) com o aviso, cinco vezes seguidas, e nada é gravado", async () => {
+  it("pagar com o pagamento online desligado na loja: recusado (409) com o aviso, cinco vezes seguidas, e nada é gravado", async () => {
     const contar = async () =>
       (await sql<{ n: string }>`SELECT (SELECT count(*) FROM pedido) + (SELECT count(*) FROM producao_ticket) + (SELECT count(*) FROM estoque_movimento) + (SELECT count(*) FROM outbox_evento) AS n`.execute(db)).rows[0]!.n;
     const antes = await contar();
-    const corpo = pedido();
+    const corpo = pedido({ forma: "pix", totalVistoCentavos: 6250 });
     for (let i = 0; i < 5; i++) {
       const r = await chamar(api.pedir, "/api/loja/pedir", { corpo });
       expect(r.status).toBe(409);
