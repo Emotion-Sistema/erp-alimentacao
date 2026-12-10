@@ -203,3 +203,10 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   Google" no sino de quem publica ao mudar horário, data especial ou nome/endereço/contatos publicados. A nota "Texto
   provisório." agora é por parte (a vitrine diz quais seções têm o selo). `conteudo.ts` ficou só com regras. Hipóteses
   H1 a H10 na 0054. Próximo: E25.6.
+- 10/12/2026: **E25.6 Equipe no site construída** (branch `feat/e25-6-equipe`, obra; decisão 0055, migração 0072).
+  Gestão → Equipe no site (`/site/equipe`, ação `equipe.site`: sócios e adm): os funcionários ativos da loja vêm do
+  cadastro; cada um só vai ao site com a autorização de imagem registrada (quem, quando, dia da assinatura e a versão do
+  texto assinado) e só com nome de exibição, função e foto. Desligar (gatilho no banco), retirar ou tirar o cargo tira
+  do site na hora; a foto (rota `/equipe-foto`, sem memória no site, cache de 1 h) para de sair no pedido seguinte.
+  Fotos da equipe separadas da biblioteca do site. Texto da autorização PROVISÓRIO (falta o modelo do jurídico ou do
+  contador; em produção barra autorização nova). Seção "Nossa equipe" em Quem somos. Hipóteses H1 a H7 na 0055.

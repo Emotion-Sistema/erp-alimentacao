@@ -107,6 +107,8 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/site", texto: "Conteúdo do site", curto: "Site", acao: "site.editar", icone: "documento" },
       // Almoço da semana (E25.5, S2 e P11, decisão 0054): os pratos do almoço de cada dia, que o site mostra na hora.
       { caminho: "/site/almoco", texto: "Almoço da semana", curto: "Almoço", acao: "almoco.escolher", icone: "calendario" },
+      // Equipe no site (E25.6, decisão 0055): a autorização de imagem de cada funcionário; só com ela a pessoa vai ao site.
+      { caminho: "/site/equipe", texto: "Equipe no site", curto: "Equipe", acao: "equipe.site", icone: "pessoas" },
     ],
   },
   {

@@ -16,8 +16,13 @@ import { conferirPapel, pools, produtosDoPainel, type ProdutosDoPainel } from ".
 /** `provisorios`: as seções que ainda têm o selo de provisório (o site mostra a nota "Texto provisório." nelas). */
 export type PaginaLida = { chave: string; modelo: Modelo; endereco: string | null; versao: number; conteudo: ConteudoQualquer; provisorios: string[] };
 export type FotoLida = { codigo: string; arquivo: string | null; largura: number; altura: number };
-/** `fuso`: o da unidade (vitrine_unidade), o mesmo do almoço e do horário: avisos e agenda valem nele. */
-export type ConteudoLido = { paginas: Map<string, PaginaLida>; fotos: Map<string, FotoLida>; temProvisorio: boolean; fuso: string; lidaEm: number };
+/** Um cartão da equipe (E25.6): só o que a pessoa autorizou (nome de exibição, função e foto). */
+export type MembroLido = { nome: string; funcao: string; foto: string; largura: number; altura: number };
+/**
+ * `fuso`: o da unidade (vitrine_unidade), o mesmo do almoço e do horário: avisos e agenda valem nele.
+ * `equipe`: quem tem a autorização de imagem valendo (vitrine_equipe), por função e nome.
+ */
+export type ConteudoLido = { paginas: Map<string, PaginaLida>; fotos: Map<string, FotoLida>; temProvisorio: boolean; fuso: string; equipe: MembroLido[]; lidaEm: number };
 
 const segundos = () => Math.max(0, Number(process.env.VITRINE_CACHE_SEGUNDOS ?? 30) || 0);
 /** Teto da memória das fotos do painel (bytes). Passou: sai a usada há mais tempo. */
@@ -62,6 +67,7 @@ async function ler(): Promise<ConteudoLido> {
     );
     const fotos = await c.query<FotoLida>("SELECT codigo, arquivo, largura, altura FROM vitrine_site_foto");
     const unidade = await c.query<{ fuso: string }>("SELECT fuso FROM vitrine_unidade LIMIT 1");
+    const equipe = await c.query<MembroLido>("SELECT nome, funcao, foto, largura, altura FROM vitrine_equipe");
     await c.query("COMMIT");
     const mapa = new Map<string, PaginaLida>();
     for (const x of paginas.rows) {
@@ -73,6 +79,7 @@ async function ler(): Promise<ConteudoLido> {
       fotos: new Map(fotos.rows.map((f) => [f.codigo, f])),
       temProvisorio: paginas.rows.some((x) => x.tem_provisorio),
       fuso: unidade.rows[0]?.fuso ?? FUSO_PADRAO,
+      equipe: equipe.rows.sort((a, b) => a.funcao.localeCompare(b.funcao, "pt-BR") || a.nome.localeCompare(b.nome, "pt-BR")),
       lidaEm: Date.now(),
     };
   } catch (e) {
@@ -122,6 +129,23 @@ export async function lerFotoDoSite(codigo: string): Promise<Buffer | null> {
     }
   }
   return conteudo;
+}
+
+/** O endereço da foto da equipe: o começo do sha256 (20 letras hexadecimais). */
+export const REGRA_DO_CODIGO_DA_EQUIPE = /^[0-9a-f]{20}$/;
+
+/**
+ * Os bytes da foto de um cartão da equipe que está no site AGORA (nula: autorização retirada, pessoa desligada ou
+ * código que não existe). Sem memória: retirou ou desligou, a foto para de sair já no pedido seguinte (o navegador
+ * guarda por até 1 hora). Banco fora: lança erro.
+ */
+export async function lerFotoDaEquipe(codigo: string): Promise<Buffer | null> {
+  if (!REGRA_DO_CODIGO_DA_EQUIPE.test(codigo)) return null;
+  const p = pools();
+  if (!p) throw new Error("site sem banco (DATABASE_URL_SITE)");
+  await conferirPapel(p.fotos);
+  const r = await p.fotos.query<{ conteudo: Buffer }>("SELECT conteudo FROM vitrine_equipe_foto WHERE codigo = $1", [codigo]);
+  return r.rows[0]?.conteudo ?? null;
 }
 
 /** O link da prévia: 43 letras de base64url (outro formato nem vai ao banco). */

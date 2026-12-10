@@ -43,6 +43,7 @@ export * from "./site-cms-comum";
 export * from "./site-cms-inicial";
 export * from "./site-google";
 export * from "./site-almoco";
+export * from "./site-equipe";
 export * from "./empresas";
 export * from "./empresas-comum";
 export * from "./alergenicos";

@@ -12,6 +12,11 @@ import {
   cancelarAgendamentoDoSite,
   catalogoDoSite,
   escolherAlmocoDoDia,
+  fotoDaEquipe,
+  registrarAutorizacaoDaEquipe,
+  retirarAutorizacaoDaEquipe,
+  salvarModeloDaAutorizacao,
+  verEquipeDoSite,
   verAlmocoDaSemana,
   conferirVersaoDoSite,
   criarPaginaDoSite,
@@ -1373,6 +1378,33 @@ export const cancelarAgendamentoNoSite = seguro(async (req) => json(await cancel
 export const verCatalogoDoSite = seguro(async (req) => json(await catalogoDoSite(obterBanco(), await ator(req))));
 export const verAlmocoDoSite = seguro(async (req) => json(await verAlmocoDaSemana(obterBanco(), await ator(req))));
 export const escolherAlmocoNoSite = seguro(async (req) => json(await escolherAlmocoDoDia(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+
+// E25.6 (decisão 0055): equipe no site, com a autorização de imagem de cada pessoa. Tudo com `equipe.site` (no domínio);
+// a permissão é conferida ANTES de ler o corpo (a foto vem junto, até 8 MB em base64).
+export const verEquipeNoSite = seguro(async (req) => json(await verEquipeDoSite(obterBanco(), await ator(req))));
+export const registrarAutorizacaoNoSite = seguro(async (req) => {
+  const db = obterBanco();
+  const a = await ator(req);
+  await exigir(db, a, "equipe.site", { tipo: "equipe_autorizacao" });
+  return json(await registrarAutorizacaoDaEquipe(db, a, await corpoJsonLimitado(req, LIMITE_DA_FOTO, "Foto grande demais: o máximo é 8 MB.")), 201);
+});
+export const retirarAutorizacaoNoSite = seguro(async (req) => json(await retirarAutorizacaoDaEquipe(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."))));
+export const salvarModeloDaAutorizacaoNoSite = seguro(async (req) => json(await salvarModeloDaAutorizacao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 40 * 1024, "Texto grande demais."))));
+/** Miniatura de um cartão da equipe (só para quem cuida da equipe no site; nunca em cache compartilhado). */
+export const verFotoDaEquipe = seguro(async (req) => {
+  const conteudo = await fotoDaEquipe(obterBanco(), await ator(req), new URL(req.url).searchParams.get("codigo"));
+  return new Response(new Uint8Array(conteudo), {
+    status: 200,
+    headers: {
+      "content-type": "image/webp",
+      "content-length": String(conteudo.length),
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "content-disposition": "inline",
+    },
+  });
+});
 
 /** Endereço do site para o link da prévia: ENDERECO_DO_SITE ou, sem ele, o da gestão com "site." / porta + 2. */
 function enderecoDoSite(req: Request): string {

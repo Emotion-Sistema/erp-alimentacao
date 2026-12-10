@@ -109,6 +109,9 @@ export const ACOES = [
   // "Hoje no almoço" (S2, E25.5, decisão 0054; HIPÓTESE do RC-07 estrutura §5: quem já muda os cadastros): escolher os pratos
   // do almoço de cada dia da semana. Vale na hora (é a rotina do dia, sem passar pela publicação), com autor e hora.
   "almoco.escolher",
+  // Equipe no site (E25.6, decisão 0055; RC-07 §3.4; HIPÓTESE: os mesmos de site.publicar, porque é dado pessoal):
+  // registrar e retirar a autorização de imagem de cada funcionário e o texto do modelo da autorização.
+  "equipe.site",
   // Loja online (E26, decisão 0051; HIPÓTESE): área de entrega e taxa por bairro, pedido mínimo, frete grátis, limite de
   // pedidos por faixa e prazo a mais. Gerência para cima: sócios, administrador e gerente (como o preço no site). A
   // pausa e os horários do delivery seguem nas rotas de sempre (`horarios.gerenciar`, os mesmos cargos).
@@ -186,7 +189,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   // É o que o gerente geral tinha até a decisão 0041.
   // Decisão 0048 (hipótese): nem a configuração fiscal da loja nem o cadastro fiscal dos produtos.
   // Decisão 0052 (RC-07 §4.2, 18/11/2026): edita o site, mas não publica.
-  gerente: sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar"),
+  gerente: sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site"),
   financeiro: ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "caixa.fechamentos_ver", "contabil.ver", "custos.ver", "compras.materiais", "cadastros.ver", "funcionarios.consumo", "fiscal.ver"],
   supervisor: [
     "usuarios.ver",
