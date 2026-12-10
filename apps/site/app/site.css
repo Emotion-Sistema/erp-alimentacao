@@ -2034,3 +2034,30 @@ html.com-js .site-orc__num {
   margin: 0.375rem 0 0;
   padding-left: 1.125rem;
 }
+
+/* Nossa equipe (E25.6): cartões de quem autorizou a imagem. */
+.site-equipe {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr));
+  gap: 1.25rem 1rem;
+}
+.site-equipe__pessoa {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  color: var(--site-creme-texto);
+}
+.site-equipe__pessoa span {
+  color: var(--site-creme-apoio);
+  font-size: 0.9375rem;
+}
+.site-equipe__foto {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  border-radius: var(--raio-grande);
+  margin-bottom: 0.375rem;
+}

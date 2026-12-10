@@ -362,6 +362,14 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "calendario",
       },
       {
+        // Equipe no site (E25.6, decisão 0055): a autorização de imagem de cada funcionário; só com ela a pessoa vai ao site.
+        caminho: "/site/equipe",
+        texto: "Equipe no site",
+        curto: "Equipe",
+        acao: "equipe.site",
+        icone: "pessoas",
+      },
+      {
         // Convênio de almoço para empresas (E21 parte 4, S9, decisão 0047): as regras de cada acordo e a lista de pessoas.
         // Sócios e administrador (convenios.gerenciar; hipótese). A fatura mensal fica no aplicativo Financeiro.
         caminho: "/convenios",

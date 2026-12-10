@@ -71,6 +71,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "site.editar": { grupo: "Cardápio e site", frase: "Mudar textos, fotos e páginas do site (rascunho e prévia)" },
   "site.publicar": { grupo: "Cardápio e site", frase: "Publicar, agendar e tirar do ar as páginas do site" },
   "almoco.escolher": { grupo: "Cardápio e site", frase: "Escolher os pratos do almoço de cada dia (Hoje no almoço do site)" },
+  "equipe.site": { grupo: "Cardápio e site", frase: "Registrar e retirar a autorização de imagem da equipe no site" },
   "delivery.configurar": { grupo: "Cardápio e site", frase: "Configurar a loja online: bairros e taxa de entrega, pedido mínimo, frete grátis e limite de pedidos" },
   // Financeiro
   "financeiro.ver": { grupo: "Financeiro", frase: "Ver o financeiro (contas)" },

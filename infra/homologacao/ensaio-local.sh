@@ -57,7 +57,8 @@ ok "aplicativo lê e grava, mas não apaga, não cria tabela, não vê as migra�
 como_site() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_SITE=' "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_site -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
 como_site "SELECT count(*) FROM vitrine_produto" >/dev/null || falha "site não lê a vitrine"
 como_site "SELECT count(*) FROM vitrine_categoria" >/dev/null || falha "site não lê as categorias da vitrine"
-for t in produto usuario pedido estoque_saldo site_vitrine_calculo site_produto_publico; do
+como_site "SELECT count(*) FROM vitrine_equipe" >/dev/null || falha "site não lê a equipe autorizada (E25.6)"
+for t in produto usuario pedido estoque_saldo site_vitrine_calculo site_produto_publico equipe_autorizacao equipe_foto equipe_no_site equipe_modelo_autorizacao; do
   como_site "SELECT 1 FROM $t LIMIT 1" 2>/dev/null && falha "site conseguiu ler a tabela interna $t"
 done
 como_site "INSERT INTO site_preco_mudanca (pagina, ligado, por) VALUES ('inicio', true, 1)" 2>/dev/null && falha "site conseguiu gravar"
