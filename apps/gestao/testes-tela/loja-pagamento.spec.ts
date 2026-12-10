@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { URL_LOJA } from "./playwright.config";
+import { CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
 import { abrirLojaParaOTeste, consultar, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 /**
@@ -72,7 +72,14 @@ for (const t of [
     expect(consultar(`SELECT count(*) FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'`)).toBe("0");
     await semEstouroDeLargura(page);
 
-    // O banco (simulado) confirma: o pedido vai para a cozinha uma vez e a tela muda sozinha.
+    // O banco (simulado) confirma: na homologação, só com o código de teste do cofre. O pedido vai para a cozinha uma vez
+    // e a tela muda sozinha.
+    await expect(page.getByTestId("simular-pagamento")).toBeDisabled();
+    await page.getByTestId("codigo-de-teste").fill("codigo-errado");
+    await page.getByTestId("simular-pagamento").click();
+    await expect(page.getByText("Código de teste da homologação errado.")).toBeVisible();
+    expect(consultar(`SELECT count(*) FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'`)).toBe("0");
+    await page.getByTestId("codigo-de-teste").fill(CODIGO_DO_SIMULADOR);
     await page.getByTestId("simular-pagamento").click();
     await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Pedido confirmado");
     await expect(page.getByText("O seu pedido já foi para a cozinha.")).toBeVisible();

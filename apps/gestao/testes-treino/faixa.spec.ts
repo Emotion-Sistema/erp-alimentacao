@@ -100,9 +100,23 @@ test("a loja online (cardápio e pedido) mostra a faixa e o cardápio do treino"
   await page.goto(URL_LOJA_TREINO + "/cardapio");
   await expect(page.getByTestId("faixa-treino")).toContainText("AMBIENTE DE TREINO");
   await expect(page).toHaveTitle(/^TREINO/);
-  // A loja online lê o banco do treino: o cardápio e os bairros de exemplo aparecem; o pagamento continua desligado.
+  // A loja online lê o banco do treino: o cardápio aparece e o pagamento online já vem ligado (E27, decisão 0057), com o
+  // Pix de simulação (o único no treino): o "Simular pagamento (teste)" funciona sem código.
   await expect(page.getByTestId("loja-situacao")).toBeVisible();
-  await expect(page.getByTestId("aviso-pagamento")).toContainText("Pagamento online em breve");
+  await expect(page.getByTestId("aviso-pagamento")).toBeEmpty();
+  await page.locator(".lo-produto", { has: page.getByText("Refrigerante lata", { exact: true }) }).getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+  if ((page.viewportSize()?.width ?? 1440) < 1000) await page.getByTestId("barra-do-carrinho").click();
+  await page.getByLabel("Retirar na loja").check();
+  await page.getByLabel("Seu nome").fill("Cliente do Treino");
+  await page.getByLabel("Telefone com DDD").fill("(32) 99999-0003");
+  await expect(page.getByTestId("botao-pagar")).toHaveText("Pagar com Pix");
+  await expect(page.getByTestId("botao-pagar")).toHaveAttribute("aria-disabled", "false");
+  await page.getByTestId("botao-pagar").click();
+  await expect(page).toHaveURL(/\/pedido\/[A-Za-z0-9_-]{43}$/);
+  await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Aguardando o pagamento");
+  await expect(page.getByTestId("codigo-de-teste")).toHaveCount(0);
+  await page.getByTestId("simular-pagamento").click();
+  await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Pedido confirmado");
 });
 
 test("Pix e nota fiscal: só o simulador no treino (sem declarar nada na configuração)", async ({ page, browser }) => {

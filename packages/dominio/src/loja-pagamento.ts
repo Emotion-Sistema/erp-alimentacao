@@ -447,7 +447,7 @@ function textoDoAlerta(d: Exclude<DesfechoOnline, "pago">, pedidoId: number, pag
 export async function conferirPagamentosOnline(
   db: Banco,
   pix: ProvedorPix | null,
-  opcoes: { esperaDoProvedorMs?: number; conferencia?: Partial<typeof CONFERENCIA_ONLINE>; gerandoNoMaximoSegundos?: number } = {},
+  opcoes: { esperaDoProvedorMs?: number; conferencia?: Partial<Record<keyof typeof CONFERENCIA_ONLINE, number>>; gerandoNoMaximoSegundos?: number } = {},
 ): Promise<{ pagos: number; expirados: number; falhas: number; semResposta: number }> {
   const r = { pagos: 0, expirados: 0, falhas: 0, semResposta: 0 };
   const C = { ...CONFERENCIA_ONLINE, ...opcoes.conferencia };
