@@ -19,7 +19,12 @@
    - Um script próprio do site (inline, sem nada de fora; a política de conteúdo já só aceita script do próprio site)
      manda, ao abrir a página, só **o caminho e a categoria de onde a pessoa veio** (direto, busca, Instagram,
      Facebook, WhatsApp, outro site, dentro do próprio site), calculada no navegador: o endereço de origem nunca sai do
-     aparelho. Ao tocar num link de WhatsApp, iFood, Instagram, mapa, e-mail ou telefone, manda só o tipo do link.
+     aparelho. Ao tocar num link de WhatsApp, Instagram, mapa, e-mail ou telefone, manda só o tipo do link.
+   - **Sem iFood (revisão do CI):** o RC-07 §5 fala em "cliques em iFood", mas o site não mostra iFood (decisão 0040:
+     o pedido é o do delivery próprio; "ifood" está na lista do que não pode aparecer no site, `site.spec.ts`), e não há
+     link de iFood para medir. O tipo "ifood" saiu da medição (do script, da tabela e da função) e a Privacidade não
+     cita iFood. Quando o site ganhar o "Fazer pedido" da loja online (E27), o toque nele pode virar um tipo novo
+     ("pedido"), com migração própria.
    - **Não conta:** quem liga "Não rastrear" ou o Controle Global de Privacidade no navegador, robôs e prévias de link
      (pelo nome do navegador), a prévia do painel, endereço que não é página do site.
    - **Sem cookie, sem identificador, sem IP:** o site só soma 1 numa contagem na memória (dia + página + categoria) e

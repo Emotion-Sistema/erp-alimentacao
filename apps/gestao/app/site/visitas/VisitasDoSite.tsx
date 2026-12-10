@@ -107,7 +107,7 @@ export function VisitasDoSite() {
                 id="toques-nos-contatos"
                 linhas={dados.cliques}
                 chave={(x) => x.alvo}
-                vazio="Nenhum toque em WhatsApp, iFood, Instagram, mapa ou e-mail no período."
+                vazio="Nenhum toque em WhatsApp, Instagram, mapa, e-mail ou telefone no período."
                 colunas={[
                   { id: "alvo", titulo: "Onde tocou", fixa: true, celula: (x) => <span>{x.nome}</span> },
                   { id: "cliques", titulo: "Toques", celula: (x) => <span className="lp-numero">{numero.format(x.cliques)}</span> },

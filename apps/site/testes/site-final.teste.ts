@@ -135,6 +135,8 @@ describe("medição própria (sem cookies, só contagens)", () => {
       [{ t: "v", c: "/", o: "https://www.google.com/search?q=nome+da+pessoa" }, {}],
       [{ t: "v", c: "/Cardapio", o: "direto" }, {}],
       [{ t: "c", c: "/", a: "telegram" }, {}],
+      // iFood não é tipo de toque: o site não mostra iFood (decisão 0040), não há link para medir.
+      [{ t: "c", c: "/", a: "ifood" }, {}],
       [{ t: "x", c: "/" }, {}],
       ["não é JSON", {}],
       [JSON.stringify({ t: "v", c: "/", o: "direto", lixo: "x".repeat(600) }), {}],
@@ -186,6 +188,8 @@ describe("política de privacidade", () => {
     expect(html).toMatch(/sem cookies/);
     expect(html).toMatch(/Não rastrear/);
     expect(html).toMatch(/GPC/);
+    // O site não mostra iFood (decisão 0040; lista de proibidos do site.spec.ts).
+    expect(html).not.toMatch(/ifood/i);
     const noAr = (await sql<{ versao: number; provisorios: string[]; nota: string }>`
       SELECT n.numero AS versao, n.provisorios, v.nota FROM site_versao_no_ar n JOIN site_versao v ON v.id = n.versao_id WHERE n.chave = 'privacidade'`.execute(db)).rows[0]!;
     expect(noAr.versao).toBeGreaterThanOrEqual(2);

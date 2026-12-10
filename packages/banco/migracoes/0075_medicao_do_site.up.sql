@@ -1,7 +1,7 @@
 -- 0075: medição própria do site (E25.7; RC-07 §5 e §7; decisão 0056). Só adiciona.
 --
 -- Sem cookies, sem serviço de fora e sem dado pessoal: o site soma na memória as visitas por página (com a origem já
--- reduzida a uma categoria: busca, Instagram, direto...) e os cliques em WhatsApp, iFood, Instagram, mapa e e-mail, e
+-- reduzida a uma categoria: busca, Instagram, direto...) e os cliques em WhatsApp, Instagram, mapa, e-mail e telefone, e
 -- a cada minuto grava só as SOMAS de cada dia. Nenhum IP, endereço de quem veio, aparelho ou identificador é guardado.
 -- Contagem não é registro de alguém: a linha do dia é somada (UPDATE), mas nada se apaga (DELETE e TRUNCATE recusados).
 -- Também publica a versão nova da Privacidade, que passa a explicar a medição (texto PROVISÓRIO, para o jurídico).
@@ -12,7 +12,7 @@ CREATE TABLE site_medicao_dia (
   caminho    text NOT NULL CHECK (caminho ~ '^/[a-z0-9/-]{0,160}$'),
   -- Visita: de onde veio (categoria). Clique: em quê.
   origem     text NOT NULL DEFAULT '' CHECK (origem IN ('', 'direto', 'busca', 'instagram', 'facebook', 'whatsapp', 'outro_site', 'proprio_site')),
-  alvo       text NOT NULL DEFAULT '' CHECK (alvo IN ('', 'whatsapp', 'ifood', 'instagram', 'mapa', 'email', 'telefone')),
+  alvo       text NOT NULL DEFAULT '' CHECK (alvo IN ('', 'whatsapp', 'instagram', 'mapa', 'email', 'telefone')),
   quantidade integer NOT NULL CHECK (quantidade >= 0),
   PRIMARY KEY (dia, tipo, caminho, origem, alvo),
   CONSTRAINT site_medicao_tipo CHECK ((tipo = 'visita') = (alvo = '') AND (tipo = 'clique') = (origem = ''))
@@ -51,7 +51,7 @@ BEGIN
       AND dia IN (to_char(v_hoje, 'YYYY-MM-DD'), to_char(v_hoje - 1, 'YYYY-MM-DD'))
       AND caminho IS NOT NULL AND length(caminho) <= 161 AND caminho ~ '^/[a-z0-9/-]{0,160}$'
       AND ((tipo = 'visita' AND alvo = '' AND origem IN ('direto', 'busca', 'instagram', 'facebook', 'whatsapp', 'outro_site', 'proprio_site'))
-        OR (tipo = 'clique' AND origem = '' AND alvo IN ('whatsapp', 'ifood', 'instagram', 'mapa', 'email', 'telefone')))
+        OR (tipo = 'clique' AND origem = '' AND alvo IN ('whatsapp', 'instagram', 'mapa', 'email', 'telefone')))
   ),
   -- As páginas do site agora, de uma vez só para o lote inteiro.
   paginas AS (
@@ -81,7 +81,7 @@ REVOKE ALL ON FUNCTION site_contar(jsonb) FROM PUBLIC;
 WITH atual AS (
   SELECT n.pagina_id, n.conteudo, n.provisorios FROM site_versao_no_ar n WHERE n.chave = 'privacidade' AND n.modelo = 'privacidade'
 ),
-secao AS (SELECT '{"titulo": "Medição de visitas", "paragrafos": ["O site conta as visitas no nosso próprio sistema, sem cookies, sem guardar o seu endereço de internet (IP) e sem identificar quem visitou. Nada disso é repassado a outras empresas.", "Contamos só: qual página foi aberta, de onde a visita veio, por tipo (por exemplo: busca do Google, Instagram ou endereço digitado), e quantas vezes alguém tocou nos botões de contato (WhatsApp, iFood, Instagram, mapa, e-mail ou telefone). Guardamos apenas os totais de cada dia.", "Se o seu navegador estiver com \"Não rastrear\" (Do Not Track) ou com o Controle Global de Privacidade (GPC) ligado, o site não conta a sua visita."]}'::jsonb AS s),
+secao AS (SELECT '{"titulo": "Medição de visitas", "paragrafos": ["O site conta as visitas no nosso próprio sistema, sem cookies, sem guardar o seu endereço de internet (IP) e sem identificar quem visitou. Nada disso é repassado a outras empresas.", "Contamos só: qual página foi aberta, de onde a visita veio, por tipo (por exemplo: busca do Google, Instagram ou endereço digitado), e quantas vezes alguém tocou nos botões de contato (WhatsApp, Instagram, mapa, e-mail ou telefone). Guardamos apenas os totais de cada dia.", "Se o seu navegador estiver com \"Não rastrear\" (Do Not Track) ou com o Controle Global de Privacidade (GPC) ligado, o site não conta a sua visita."]}'::jsonb AS s),
 nova AS (
   INSERT INTO site_versao (pagina_id, numero, conteudo, provisorios, origem, nota)
   SELECT a.pagina_id,

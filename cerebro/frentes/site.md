@@ -212,7 +212,7 @@ vermos possibilidades e estruturarmos tudo". Nenhum código até o "ok" dele.** 
   contador; em produção barra autorização nova). Seção "Nossa equipe" em Quem somos. Hipóteses H1 a H7 na 0055.
 - 10/12/2026: **E25.7 site final construída** (branch `feat/e25-7-site-final`, obra; decisão 0056, migração 0075).
   Medição própria sem cookies e sem dado pessoal: script próprio manda só a página e a categoria da origem (ou o tipo
-  de link tocado: WhatsApp, iFood, Instagram, mapa, e-mail); o site soma na memória e grava as somas do dia a cada
+  de link tocado: WhatsApp, Instagram, mapa, e-mail, telefone; sem iFood, que o site não mostra); o site soma na memória e grava as somas do dia a cada
   minuto pela função `site_contar` (papel de gravação do site); "não rastrear" e robôs não contam. Gestão → Visitas do
   site (`/site/visitas`, `site.editar`). Dados estruturados revistos: `@id` da casa, datas especiais do cadastro,
   FAQPage, Event, BreadcrumbList, dieta no item. Kit para empresas em PDF (`/para-empresas/kit.pdf`, pdf-lib + sharp,
