@@ -42,6 +42,9 @@ Fatos:
    - criado na migração, já desligado e sem senha, então nunca entra no sistema;
    - o servidor monta o ator dele só dentro do código da loja, com a unidade da loja online.
    Assim, todo registro continua com autor e hora (RC-17), e o caminho do pedido é o mesmo do atendente.
+   - Ele **não conta como pessoa** (`LOGINS_TECNICOS`): o primeiro acesso de um servidor novo, a trava do treino e a
+     semente o ignoram.
+   - Os testes acharam isso: sem esse cuidado, o primeiro acesso de um servidor novo ficaria bloqueado.
 2. **O pedido** é um `pedido` comum com `canal = 'delivery'` e `tipo = 'retirada'`. A entrega ou a retirada ficam em
    `loja_pedido.receber`, e o nome para chamar é o do cliente.
    - Entra nas filas como os outros, marcado pelo canal.
