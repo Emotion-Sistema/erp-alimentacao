@@ -77,8 +77,9 @@ describe("Nossa equipe em Quem somos", () => {
     expect(html).toContain(`Ana${marca}`);
     expect(html).toContain("Cozinheira");
     expect(html).toContain(`/equipe-foto/${ana.codigo}`);
-    // Nada do cadastro: nome completo, sobrenome, login, cargo.
-    expect(html).not.toMatch(new RegExp(`Pessoa Ficticia|Sobrenome|site\\.equipe\\.${marca}|atendente`, "i"));
+    // Nada do cadastro: nome completo, sobrenome, login (o cargo do sistema não está em nenhum campo do site; a função é a
+    // que a pessoa autorizou, e outras pessoas fictícias podem ter "Atendente").
+    expect(html).not.toMatch(new RegExp(`Pessoa Ficticia|Sobrenome|site\\.equipe\\.${marca}`, "i"));
     const lido = (await s.lerConteudoDoSite())!;
     expect(JSON.stringify(lido.equipe)).not.toMatch(/"(id|[a-z_]*_id|usuario|login|cargo|por|em)"\s*:/);
     const r = await s.foto(ana.codigo);
