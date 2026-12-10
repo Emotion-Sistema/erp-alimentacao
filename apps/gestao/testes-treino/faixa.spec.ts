@@ -97,6 +97,8 @@ test("a loja do cliente (QR Code da mesa) mostra a faixa", async ({ page }) => {
 });
 
 test("a loja online (cardápio e pedido) mostra a faixa e o cardápio do treino", async ({ page }) => {
+  // O IP de quem pede (atrás do proxy, como no servidor de treino).
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.28" });
   await page.goto(URL_LOJA_TREINO + "/cardapio");
   await expect(page.getByTestId("faixa-treino")).toContainText("AMBIENTE DE TREINO");
   await expect(page).toHaveTitle(/^TREINO/);

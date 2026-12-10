@@ -9,6 +9,8 @@ import { abrirLojaParaOTeste, consultar, entrar, semEstouroDeLargura, sql, volta
  * computador (1440), no claro e no escuro.
  */
 test.describe.configure({ mode: "serial" });
+// O IP de quem pede (atrás do proxy, como no servidor): sem ele, em produção, o "Pagar" fica indisponível.
+test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.27" } });
 
 const desligarPagamento = () =>
   sql(`INSERT INTO loja_online_config (unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, frete_gratis_acima_centavos, limite_por_faixa,

@@ -88,6 +88,9 @@ export default defineConfig({
         ERP_PIX_PROVEDOR: "simulador",
         ERP_PIX_SIMULADOR_SEGREDO: "segredo-de-mentira-do-simulador-so-para-teste-de-tela",
         ERP_PIX_SIMULADOR_CODIGO: CODIGO_DO_SIMULADOR,
+        // Como no servidor (atrás do Caddy): a loja usa o IP do cabeçalho. Em produção, sem IP, o "Pagar" fica
+        // indisponível (decisão 0057); os testes que pagam mandam um IP fictício.
+        CONFIAR_PROXY: "1",
       },
       url: `http://localhost:${PORTA_LOJA}/`,
       timeout: 300_000,
