@@ -91,7 +91,8 @@ test("Equipe no site: 390, 1280 e 1440, claro e escuro; o sócio registra a auto
       const cartao = p.getByTestId("pessoa-da-equipe").filter({ hasText: NOME });
       await expect(cartao).toBeVisible();
       await cartao.scrollIntoViewIfNeeded();
-      await expect(cartao.locator("img")).toHaveJSProperty("complete", true);
+      // A foto carregou de verdade (imagem quebrada também fica "complete", mas com largura 0).
+      await expect.poll(() => cartao.locator("img").evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth > 0), { timeout: 10_000 }).toBe(true);
       await semEstouroDeLargura(p);
       await foto(p, `site-equipe-${t.nome}-${esquema === "light" ? "claro" : "escuro"}`);
       await site.close();
