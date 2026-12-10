@@ -2,7 +2,9 @@ import { PaginaDoServico, metadadosDoServico } from "../../_partes/PaginaDoServi
 
 const CAMINHO = "/para-empresas/coffee-break";
 
-export const metadata = metadadosDoServico(CAMINHO);
+export function generateMetadata() {
+  return metadadosDoServico(CAMINHO);
+}
 
 export default function Pagina() {
   return <PaginaDoServico caminho={CAMINHO} />;

@@ -1,22 +1,13 @@
 import type { ReactNode } from "react";
-import { EmConstrucao } from "@erp/interface";
-import {
-  EMAIL,
-  ENDERECO,
-  FRASE_DA_CASA,
-  INSTAGRAM,
-  LINK_DO_WHATSAPP,
-  NOME,
-  SORVETES_NA_LOJA,
-  WHATSAPP,
-  horarioResumido,
-} from "./conteudo";
-import { PAGINAS } from "./_partes/endereco-do-site";
+import { horarioResumido } from "./conteudo";
 import { MenuDoCelular } from "./_partes/MenuDoCelular";
 import { Preferencias } from "./_partes/Preferencias";
+import type { Site } from "./_partes/site";
 
-/** Páginas do menu do topo (o logo já leva ao Início). */
-export const LINKS = PAGINAS.filter((p) => p.caminho !== "/");
+/** O menu do topo, do painel (Dados da casa, menu). O logo já leva ao Início; o rodapé repete o menu com o Início. */
+export function linksDoMenu(site: Site): { caminho: string; texto: string }[] {
+  return site.geral.menu.map((m) => ({ caminho: m.link, texto: m.texto }));
+}
 
 /** Horário resumido em lista de definição: "Ter a qui" / "10h às 23h30". */
 export function HorarioResumido() {
@@ -32,11 +23,15 @@ export function HorarioResumido() {
   );
 }
 
-function Topo({ atual }: { atual?: string }) {
+/** Link de fora (https://) abre em nova aba, sem levar quem abriu. */
+const deFora = (link: string) => (link.startsWith("https://") ? { target: "_blank", rel: "noopener noreferrer" } : {});
+
+function Topo({ site, atual }: { site: Site; atual?: string }) {
+  const links = linksDoMenu(site);
   return (
     <header className="site-topo site-g">
       <div className="site-in site-topo__linha">
-        <a href="/" className="site-topo__marca" aria-label={`${NOME}: início`}>
+        <a href="/" className="site-topo__marca" aria-label={`${site.geral.nome}: início`}>
           {/* A versão para fundo escuro só aparece no modo escuro do aparelho. */}
           <img
             src="/marca/logo-horizontal.webp"
@@ -54,11 +49,12 @@ function Topo({ atual }: { atual?: string }) {
           />
         </a>
         <nav aria-label="Menu" className="site-topo__menu">
-          {LINKS.map((l) => (
+          {links.map((l) => (
             <a
               key={l.caminho}
               href={l.caminho}
               aria-current={atual === l.caminho ? "page" : undefined}
+              {...deFora(l.caminho)}
             >
               {l.texto}
             </a>
@@ -67,13 +63,14 @@ function Topo({ atual }: { atual?: string }) {
         <a className="site-botao site-topo__cta" href="/cardapio">
           Ver cardápio
         </a>
-        <MenuDoCelular paginas={PAGINAS} atual={atual} />
+        <MenuDoCelular paginas={[{ caminho: "/", texto: "Início" }, ...links]} atual={atual} />
       </div>
     </header>
   );
 }
 
-function Rodape() {
+function Rodape({ site }: { site: Site }) {
+  const g = site.geral;
   return (
     <footer className="site-rodape site-g">
       <div className="site-in">
@@ -81,21 +78,21 @@ function Rodape() {
           <div>
             <img
               src="/marca/logo-horizontal-fundo-escuro.webp"
-              alt={NOME}
+              alt={g.nome}
               width={599}
               height={144}
               loading="lazy"
               className="site-rodape__logo"
             />
-            <p style={{ marginTop: "0.75rem" }}>{FRASE_DA_CASA}</p>
-            <p style={{ marginTop: "0.625rem" }}>{SORVETES_NA_LOJA}</p>
+            <p style={{ marginTop: "0.75rem" }}>{g.frase}</p>
+            <p style={{ marginTop: "0.625rem" }}>{g.sorvetes}</p>
           </div>
           <div>
             <h2>Visite</h2>
             <p>
-              {ENDERECO.rua}, {ENDERECO.bairro}
+              {g.endereco.rua}, {g.endereco.bairro}
               <br />
-              {ENDERECO.cidade} ({ENDERECO.estado}), CEP {ENDERECO.cep}
+              {g.endereco.cidade} ({g.endereco.estado}), CEP {g.endereco.cep}
             </p>
             <HorarioResumido />
           </div>
@@ -103,16 +100,16 @@ function Rodape() {
             <h2>Fale com a gente</h2>
             <ul>
               <li>
-                <a href={LINK_DO_WHATSAPP} target="_blank" rel="noopener noreferrer">
-                  WhatsApp {WHATSAPP.texto}
+                <a href={site.links.whatsapp} target="_blank" rel="noopener noreferrer">
+                  WhatsApp {g.whatsapp.texto}
                 </a>
               </li>
               <li>
-                <a href={`mailto:${EMAIL}`}>{EMAIL}</a>
+                <a href={`mailto:${g.email}`}>{g.email}</a>
               </li>
               <li>
-                <a href={INSTAGRAM.link} target="_blank" rel="noopener noreferrer">
-                  Instagram {INSTAGRAM.usuario}
+                <a href={site.links.instagram} target="_blank" rel="noopener noreferrer">
+                  Instagram @{g.instagram}
                 </a>
               </li>
             </ul>
@@ -120,9 +117,11 @@ function Rodape() {
           <nav aria-label="Rodapé">
             <h2>Navegue</h2>
             <ul>
-              {PAGINAS.map((p) => (
+              {[{ caminho: "/", texto: "Início" }, ...linksDoMenu(site)].map((p) => (
                 <li key={p.caminho}>
-                  <a href={p.caminho}>{p.texto}</a>
+                  <a href={p.caminho} {...deFora(p.caminho)}>
+                    {p.texto}
+                  </a>
                 </li>
               ))}
             </ul>
@@ -130,7 +129,7 @@ function Rodape() {
         </div>
         <div className="site-rodape__legal">
           <span>
-            {NOME} · {ENDERECO.cidade} ({ENDERECO.estado})
+            {g.nome} · {g.endereco.cidade} ({g.endereco.estado})
           </span>
           <a href="/privacidade">Política de privacidade</a>
           <a href="/sitemap.xml">Mapa do site</a>
@@ -141,47 +140,56 @@ function Rodape() {
   );
 }
 
-export function Casca({ atual, children }: { atual?: string; children: ReactNode }) {
+/** Faixa da prévia: rascunho que ainda não está no site (só quem tem o link vê). */
+function FaixaDaPrevia() {
+  return (
+    <div className="site-previa-faixa" role="note" data-testid="faixa-da-previa">
+      Prévia: rascunho que ainda não está no site. Só quem tem este link vê.
+    </div>
+  );
+}
+
+export function Casca({ site, atual, children }: { site: Site; atual?: string; children: ReactNode }) {
   return (
     <div className="site">
       <a className="site-pular" href="#conteudo">
         Pular para o conteúdo
       </a>
-      <Topo atual={atual} />
+      {site.previa && <FaixaDaPrevia />}
+      <Topo site={site} atual={atual} />
       <main id="conteudo" className="site-principal">
         {children}
       </main>
-      <Rodape />
+      <Rodape site={site} />
     </div>
   );
 }
 
-/** Página que ainda não existe (Cardápio, Para empresas): diz quando chega e o que vai fazer. */
-export function Provisoria({
-  caminho,
-  titulo,
-  etapa,
-  oQueVem,
-}: {
-  caminho: string;
-  titulo: string;
-  etapa: string;
-  oQueVem: string;
-}) {
+/**
+ * Página do painel que não pôde ser lida (o banco não respondeu desde que o site subiu, ou a página saiu do ar): diz
+ * isso em palavras simples e leva ao WhatsApp e ao cardápio.
+ */
+export function ForaDoAr({ site, atual, titulo }: { site: Site; atual?: string; titulo: string }) {
   return (
-    <Casca atual={caminho}>
-      <div className="site-g site-provisoria">
-        <div className="site-in">
-          <EmConstrucao titulo={titulo} etapa={etapa} oQueVem={oQueVem} />
-          <p style={{ marginTop: "1.25rem" }}>
-            Enquanto isso, faça seu pedido no balcão ou{" "}
-            <a href={LINK_DO_WHATSAPP} target="_blank" rel="noopener noreferrer">
-              chame no WhatsApp
-            </a>
-            .
+    <Casca site={site} atual={atual}>
+      <section className="site-faixa site-g" aria-labelledby="fora-titulo">
+        <div className="site-in site-texto">
+          <h1 id="fora-titulo" className="site-titulo-pagina">
+            {titulo}
+          </h1>
+          <p className="site-aviso" data-testid="pagina-fora-do-ar">
+            Esta página está sendo atualizada. Tente de novo em 1 minuto.
           </p>
+          <div className="site-acoes">
+            <a className="site-botao" href="/cardapio">
+              Ver cardápio
+            </a>
+            <a className="site-botao site-botao--contorno" href={site.links.whatsapp} target="_blank" rel="noopener noreferrer">
+              Chamar no WhatsApp
+            </a>
+          </div>
         </div>
-      </div>
+      </section>
     </Casca>
   );
 }

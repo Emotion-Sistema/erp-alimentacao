@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { DESCRICOES, NOME, TITULO_DO_TURNO, TURNOS, FRASE_DA_CATEGORIA } from "../conteudo";
+import { DESCRICOES, TITULO_DO_TURNO, TURNOS, FRASE_DA_CATEGORIA } from "../conteudo";
 import { Casca } from "../casca";
 import {
   BarraDoCardapio,
@@ -19,21 +19,21 @@ import {
 import { Foto } from "../_partes/Foto";
 import { metadados } from "../_partes/metadados";
 import { ENDERECO_DO_SITE } from "../_partes/endereco-do-site";
+import { siteDaVisita } from "../_partes/site";
 import { lerVitrine, type Vitrine } from "../_partes/vitrine";
 
-export const metadata = metadados({
-  titulo: "Cardápio",
-  descricao: DESCRICOES.cardapio,
-  caminho: "/cardapio",
-  imagem: "cardapio",
-});
+export async function generateMetadata() {
+  await connection();
+  const site = await siteDaVisita();
+  return metadados({ site, titulo: "Cardápio", descricao: site.marcas(DESCRICOES.cardapio), caminho: "/cardapio", imagem: "cardapio" });
+}
 
 /** Dados para o Google: o cardápio (schema.org Menu). Preço só com a chave do Cardápio ligada. */
-function dadosDoCardapio(v: Vitrine) {
+function dadosDoCardapio(v: Vitrine, nome: string) {
   return {
     "@context": "https://schema.org",
     "@type": "Menu",
-    name: `Cardápio ${NOME}`,
+    name: `Cardápio ${nome}`,
     url: `${ENDERECO_DO_SITE}/cardapio`,
     inLanguage: "pt-BR",
     hasMenuSection: v.categorias.map((c) => ({
@@ -63,10 +63,10 @@ export default async function Cardapio({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const busca = (lista(sp.busca)[0] ?? "").slice(0, 60);
   const filtros = lista(sp.filtro).filter((f) => ["vegetariano", "sem-gluten", "sem-lactose"].includes(f));
-  const v = await lerVitrine();
+  const [site, v] = await Promise.all([siteDaVisita(), lerVitrine()]);
   if (!v)
     return (
-      <Casca atual="/cardapio">
+      <Casca site={site} atual="/cardapio">
         <section className="site-g site-cab-cardapio">
           <div className="site-in">
             <h1 className="site-titulo-pagina">Cardápio</h1>
@@ -85,8 +85,8 @@ export default async function Cardapio({ searchParams }: { searchParams: Promise
   const resto = ordenadas.slice(3);
   const destaque = visiveis.find((c) => c.slug === t.categoria) ?? ordenadas[0];
   return (
-    <Casca atual="/cardapio">
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(dadosDoCardapio(v)).replace(/</g, "\\u003c") }} />
+    <Casca site={site} atual="/cardapio">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(dadosDoCardapio(v, site.geral.nome)).replace(/</g, "\\u003c") }} />
       <section className="site-g site-cab-cardapio">
         <div className="site-in">
           <FaixaDaCasa situacao={situacao} />

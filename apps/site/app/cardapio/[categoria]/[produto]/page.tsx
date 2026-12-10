@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { CATEGORIA_DO_ALMOCO, NOME } from "../../../conteudo";
+import { CATEGORIA_DO_ALMOCO } from "../../../conteudo";
 import { Casca } from "../../../casca";
 import { CardapioForaDoAr, FaixaDaCasa, FotoDoProduto, Preco, SelosDoProduto, foraDoHorario, linkDaCategoria, linkDaFoto, linkDoProduto, situacaoDa } from "../../../_partes/cardapio";
 import { ENDERECO_DO_SITE } from "../../../_partes/endereco-do-site";
 import { metadados } from "../../../_partes/metadados";
+import { siteDaVisita } from "../../../_partes/site";
 import { lerVitrine, type ProdutoDaVitrine, type Vitrine } from "../../../_partes/vitrine";
 
 type Params = { params: Promise<{ categoria: string; produto: string }> };
@@ -24,9 +25,11 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   await connection();
   const r = await achar(params);
   if (!r || r === "fora") return { title: "Cardápio", robots: { index: false } };
+  const site = await siteDaVisita();
   const m = metadados({
+    site,
     titulo: r.p.nome,
-    descricao: r.p.descricao ?? `${r.p.nome} no cardápio da ${NOME}, com foto, ingredientes e alergênicos.`,
+    descricao: r.p.descricao ?? `${r.p.nome} no cardápio da ${site.geral.nome}, com foto, ingredientes e alergênicos.`,
     caminho: linkDoProduto(r.p),
     imagem: "cardapio",
   });
@@ -37,11 +40,11 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function Produto({ params }: Params) {
   await connection();
-  const r = await achar(params);
+  const [site, r] = await Promise.all([siteDaVisita(), achar(params)]);
   if (r === null) notFound();
   if (r === "fora")
     return (
-      <Casca atual="/cardapio">
+      <Casca site={site} atual="/cardapio">
         <section className="site-g site-cab-cardapio">
           <div className="site-in">
             <CardapioForaDoAr />
@@ -65,7 +68,7 @@ export default async function Produto({ params }: Params) {
     ...(preco && !preco.aPartirDe ? { offers: { "@type": "Offer", price: (preco.centavos / 100).toFixed(2), priceCurrency: "BRL" } } : {}),
   };
   return (
-    <Casca atual="/cardapio">
+    <Casca site={site} atual="/cardapio">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(dados).replace(/</g, "\\u003c") }} />
       <div className="site-g site-cab-cardapio">
         <div className="site-in">

@@ -148,6 +148,8 @@ estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 | 58 | `/estoque/sorvete/dia` | Fechamento da sorveteria (60 Sabores; E21 parte 3, decisão 0046) | 8 | Configurações (um formulário só, com revisão antes de gravar) |
 | 59 | `/notas-fiscais` | Notas fiscais (núcleo fiscal com emissor simulado; E20 parte 1, decisão 0048) | 11 | Lista padrão + gaveta |
 | 60 | `/treino` | Meu treino (o roteiro do cargo e quem já fez; SÓ no ambiente de treino, fora dele a página não existe; E24, decisão 0050) | 11 | Configurações (da pessoa, como Minha conta) |
+| 61 | `/site` | Conteúdo do site (painel do site: as páginas e a aba Fotos, a biblioteca; E25.4, decisão 0052) | 11 | Lista padrão + gaveta (Nova página) |
+| 62 | `/site/[chave]` | Página do site aberta (os campos do modelo, rascunho, prévia, conferência antes de publicar e histórico; E25.4, decisão 0052) | 11 | Gaveta (edição na própria página, com conferência antes de publicar) |
 
 Telas desenhadas que ainda não existem (Cargos, Relatório de vendas, Busca geral, a tela única de
 Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos. Cargos (parte 9) nasceu como aba de `/funcionarios`, sem

@@ -1,6 +1,7 @@
-import type { AbaDePacotes } from "../conteudo";
-import { CAIXA_INDIVIDUAL, SELO_DOS_PACOTES } from "../conteudo";
-import { Foto } from "./Foto";
+import type { ConteudoDe } from "@erp/dominio/site-cms";
+import { ABAS_DE_PACOTES, type CodigoDaAba } from "../conteudo";
+import { FotoDoPainel } from "./Foto";
+import type { Site } from "./site";
 
 /** Link que já marca o serviço (e o pacote) no formulário de orçamento. Sem JavaScript, a página volta com ele marcado. */
 export function linkDoOrcamento(servico: string, pacote?: string, extra = ""): string {
@@ -8,21 +9,29 @@ export function linkDoOrcamento(servico: string, pacote?: string, extra = ""): s
   return `/para-empresas?${q.toString()}${extra}#orcamento`;
 }
 
+type ParaEmpresas = ConteudoDe<"para-empresas">;
+
+/** A aba de pacotes do painel (Para empresas) com o serviço que ela marca no formulário. */
+export function abaDoPainel(c: ParaEmpresas, codigo: CodigoDaAba) {
+  return { ...c[codigo], codigo, servico: ABAS_DE_PACOTES.find((a) => a.codigo === codigo)!.servico };
+}
+
 /**
- * Fotos, frase de onde e para quem e os 3 pacotes de uma aba (protótipo v20, pacotesHtml()). Sem preço:
+ * Fotos, frase de onde e para quem e os pacotes de uma aba (protótipo v20, pacotesHtml()), do painel. Sem preço:
  * o valor vai na proposta (decisão 0040). Cada pacote tem "Pedir orçamento deste", que marca o serviço e o
  * pacote no formulário.
  */
-export function PainelDePacotes({ aba, abaNoLink }: { aba: AbaDePacotes; abaNoLink?: string }) {
+export function PainelDePacotes({ site, c, codigo, abaNoLink }: { site: Site; c: ParaEmpresas; codigo: CodigoDaAba; abaNoLink?: string }) {
+  const aba = abaDoPainel(c, codigo);
   const extra = abaNoLink ? `&aba=${abaNoLink}` : "";
   return (
     <>
       <ul className="site-pac-fotos">
-        {aba.fotos.map((f) => (
-          <li key={f.nome}>
+        {aba.fotos.map((f, i) => (
+          <li key={i}>
             <figure>
-              <Foto nome={f.nome} alt={f.alt} />
-              <figcaption>{f.legenda}</figcaption>
+              <FotoDoPainel foto={site.foto(f.foto)} />
+              {f.legenda && <figcaption>{f.legenda}</figcaption>}
             </figure>
           </li>
         ))}
@@ -31,17 +40,17 @@ export function PainelDePacotes({ aba, abaNoLink }: { aba: AbaDePacotes; abaNoLi
         <b>{aba.onde}</b> <span>{aba.quem} · valor na proposta</span>
       </p>
       <ul className="site-pacotes">
-        {aba.pacotes.map((p) => (
-          <li key={p.nome} className={p.destaque ? "site-pacote site-pacote--destaque" : "site-pacote"} data-testid="pacote">
+        {aba.pacotes.map((p, i) => (
+          <li key={i} className={p.destaque ? "site-pacote site-pacote--destaque" : "site-pacote"} data-testid="pacote">
             {p.destaque && <span className="site-pacote__selo">Mais pedido</span>}
             <h3>{p.nome}</h3>
             <p className="site-pacote__para">{p.para}</p>
             <ul>
-              {p.itens.map((i) => (
-                <li key={i}>{i}</li>
+              {p.itens.map((item, j) => (
+                <li key={j}>{item}</li>
               ))}
             </ul>
-            <p className="site-pacote__selos">{SELO_DOS_PACOTES}</p>
+            <p className="site-pacote__selos">{c.selo}</p>
             <a
               className={p.destaque ? "site-botao site-botao--ambar" : "site-botao site-botao--contorno"}
               href={linkDoOrcamento(aba.servico, p.nome, extra)}
@@ -54,12 +63,12 @@ export function PainelDePacotes({ aba, abaNoLink }: { aba: AbaDePacotes; abaNoLi
           </li>
         ))}
       </ul>
-      {aba.codigo === "coffee" && (
+      {codigo === "coffee" && (
         <div className="site-caixa-ind">
-          <Foto nome={CAIXA_INDIVIDUAL.foto.nome} alt={CAIXA_INDIVIDUAL.foto.alt} />
+          <FotoDoPainel foto={site.foto(c.caixaIndividual.foto)} />
           <div>
-            <b>{CAIXA_INDIVIDUAL.titulo}</b>
-            <span>{CAIXA_INDIVIDUAL.texto}</span>
+            <b>{c.caixaIndividual.titulo}</b>
+            <span>{c.caixaIndividual.texto}</span>
           </div>
           <a className="site-botao site-botao--contorno" href={linkDoOrcamento("coffee_break", "Caixa individual", extra)} data-servico="coffee_break" data-pacote="Caixa individual">
             Pedir em caixa

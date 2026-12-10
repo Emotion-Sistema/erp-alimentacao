@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { CATEGORIA_DO_ALMOCO, FRASE_DA_CATEGORIA, NOME, hora } from "../../conteudo";
+import { CATEGORIA_DO_ALMOCO, FRASE_DA_CATEGORIA, hora } from "../../conteudo";
 import { Casca } from "../../casca";
 import {
   BarraDoCardapio,
@@ -16,6 +16,7 @@ import {
 } from "../../_partes/cardapio";
 import { Foto } from "../../_partes/Foto";
 import { metadados } from "../../_partes/metadados";
+import { siteDaVisita } from "../../_partes/site";
 import { lerVitrine } from "../../_partes/vitrine";
 
 type Params = { params: Promise<{ categoria: string }> };
@@ -27,9 +28,11 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const v = SLUG.test(categoria) ? await lerVitrine() : null;
   const c = v?.categorias.find((x) => x.slug === categoria);
   if (!c) return { title: "Cardápio", robots: { index: false } };
+  const site = await siteDaVisita();
   return metadados({
+    site,
     titulo: `${c.nome} · Cardápio`,
-    descricao: `${c.nome} na ${NOME}: ${FRASE_DA_CATEGORIA[c.slug] ?? c.descricao ?? "veja as opções, com fotos e ingredientes."}`,
+    descricao: `${c.nome} na ${site.geral.nome}: ${FRASE_DA_CATEGORIA[c.slug] ?? c.descricao ?? "veja as opções, com fotos e ingredientes."}`,
     caminho: linkDaCategoria(c.slug),
     imagem: "cardapio",
   });
@@ -39,10 +42,10 @@ export default async function Categoria({ params }: Params) {
   await connection();
   const { categoria } = await params;
   if (!SLUG.test(categoria)) notFound();
-  const v = await lerVitrine();
+  const [site, v] = await Promise.all([siteDaVisita(), lerVitrine()]);
   if (!v)
     return (
-      <Casca atual="/cardapio">
+      <Casca site={site} atual="/cardapio">
         <section className="site-g site-cab-cardapio">
           <div className="site-in">
             <h1 className="site-titulo-pagina">Cardápio</h1>
@@ -59,7 +62,7 @@ export default async function Categoria({ params }: Params) {
   const almocoFora = c.slug === CATEGORIA_DO_ALMOCO && situacao.turno !== "almoco";
   const executivos = v.categorias.find((x) => x.slug === "executivos" && v.produtos.some((p) => p.categoria === x.slug));
   return (
-    <Casca atual="/cardapio">
+    <Casca site={site} atual="/cardapio">
       <section className="site-g site-cab-cardapio">
         <div className="site-in">
           <FaixaDaCasa situacao={situacao} />
