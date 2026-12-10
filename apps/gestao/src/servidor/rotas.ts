@@ -238,6 +238,16 @@ import {
   type CobrancaPix,
   type ProvedorPix,
 } from "@erp/dominio";
+import {
+  cancelarPedidoOnlinePago,
+  listarDevolucoesOnline,
+  provedorCartaoDoAmbiente,
+  resolverDevolucaoAMao,
+  tentarDeNovoDevolucao,
+  verDevolucaoOnline,
+  verPedidoOnlineParaCancelar,
+  type ProvedorCartao,
+} from "@erp/dominio";
 import { abrirCaixa, ativarTerminal, criarTerminal, fecharCaixa, lancarMovimentoDoCaixa, lerAjustesDoCaixa, salvarAjustesDoCaixa, situacaoDoCaixa } from "@erp/dominio";
 import { relatorioDosTempos, gargaloDaEstacao, acompanharEstimativas, definirCapacidadeDoTurno, marcarPrioridade, salvarConfigDaEstimativa, verCapacidadesPorTurno, verConfigDaEstimativa, verEstimativaDoPedido, verFilaAgora } from "@erp/dominio";
 import { abrirRetiradas, pedidosDosToques, revisarRetiradas, cuidarDoCelular, desfazerToque, entregarRetirada, escolherComoReceber, marcarRodadaEntregue, minhasRetiradas, pegarRetirada, enviarPeloElevador, escolherTelaDaEstacao, filaDaTela, gerarQrDaMesa, painelDaProducao, telasDasEstacoes, tocarItens } from "@erp/dominio";
@@ -1190,6 +1200,40 @@ export const simularPixNoCaixa = seguro(async (req) =>
   json(await comQr(await simularPagamentoPix(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), obterProvedorPix()))),
 );
 
+/** O provedor de cartão da loja online (E27 parte 2, decisão 0058; simulador nunca em produção). Os testes trocam. */
+let obterProvedorCartao: () => ProvedorCartao | null = () => provedorCartaoDoAmbiente(obterBanco()).provedor;
+export function usarProvedorCartao(fn: () => ProvedorCartao | null) {
+  obterProvedorCartao = fn;
+}
+const provedoresOnline = () => ({ pix: obterProvedorPix(), cartao: obterProvedorCartao() });
+
+// ---------- devoluções online e cancelamento do pedido online pago (E27 parte 2, decisão 0058) ----------
+/** GET: a lista (?dias=7|30|90). Ver: gerência e financeiro (pagamento_online.ver_devolucoes). */
+export const verDevolucoesOnline = seguro(async (req) => {
+  const dias = new URL(req.url).searchParams.get("dias");
+  return json(await listarDevolucoesOnline(obterBanco(), await ator(req), dias === null ? {} : { dias: /^[0-9]{1,3}$/.test(dias) ? Number(dias) : -1 }));
+});
+/** GET ?id=: uma devolução, com os passos. */
+export const verUmaDevolucaoOnline = seguro(async (req) => {
+  const id = new URL(req.url).searchParams.get("id") ?? "";
+  return json(await verDevolucaoOnline(obterBanco(), await ator(req), { id: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
+});
+/** POST: "Tentar de novo" (pagamento_online.devolver): pede ao provedor na hora. */
+export const tentarDeNovoDevolucaoOnline = seguro(async (req) =>
+  json(await tentarDeNovoDevolucao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 1024, "Dados inválidos."), provedoresOnline())),
+);
+/** POST: encerrar à mão ("Já devolvido à mão" / "Resolvido no painel do provedor"), com motivo (pagamento_online.devolver). */
+export const resolverDevolucaoOnlineAMao = seguro(async (req) => json(await resolverDevolucaoAMao(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
+/** GET ?pedido=: o pedido online pago, para conferir antes de cancelar (pagamento_online.devolver). */
+export const verPedidoOnlineDaDevolucao = seguro(async (req) => {
+  const id = new URL(req.url).searchParams.get("pedido") ?? "";
+  return json(await verPedidoOnlineParaCancelar(obterBanco(), await ator(req), { pedidoId: /^[0-9]{1,10}$/.test(id) ? Number(id) : -1 }));
+});
+/** POST: cancelar o pedido online pago e devolver pelo provedor (pagamento_online.devolver). */
+export const cancelarPedidoOnline = seguro(async (req) =>
+  json(await cancelarPedidoOnlinePago(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."), provedoresOnline())),
+);
+
 /** Aviso do provedor: no máximo 16 KB; 120 por minuto por endereço e 600 por minuto ao todo (hipóteses). */
 export const AVISO_PIX_BYTES = 16 * 1024;
 export const AVISOS_PIX_POR_MINUTO_POR_ENDERECO = 120;
@@ -1201,9 +1245,10 @@ export const AVISOS_PIX_POR_MINUTO = 600;
  */
 export const receberAvisoPix = async (req: Request, p: Parametros): Promise<Response> => {
   try {
-    const provedor = obterProvedorPix();
-    // Só o provedor ligado neste servidor; qualquer outro nome (ou nenhum ligado): 404, sem dizer por quê.
-    if (!provedor || p.provedor !== provedor.nome) return json({ erro: "nao_encontrado" }, 404);
+    // Só um provedor ligado neste servidor (o Pix ou, desde a E27 parte 2, o cartão da loja online, pelo nome no endereço);
+    // qualquer outro nome (ou nenhum ligado): 404, sem dizer por quê.
+    const provedor = [obterProvedorPix(), obterProvedorCartao()].find((x) => x !== null && x.nome === p.provedor) ?? null;
+    if (!provedor) return json({ erro: "nao_encontrado" }, 404);
     const db = obterBanco();
     await limitarRequisicoes(db, [
       { chave: chaveDoLimite("pix-ip", ipDaRequisicao(req) ?? "sem-endereco"), maximo: AVISOS_PIX_POR_MINUTO_POR_ENDERECO },

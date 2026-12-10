@@ -136,7 +136,8 @@ Fatos:
    - o pagamento vai para `estorno_pendente`, e a reserva e o pedido são encerrados;
    - um alerta vai para quem cuida do caixa, e o cliente vê no link: "Recebemos o seu pagamento, mas não conseguimos
      fazer o pedido. O valor será devolvido."
-   A devolução pela porta é da parte 2; até lá, a equipe devolve pelo banco, com o alerta.
+   A devolução pela porta é da parte 2; até lá, a equipe devolve pelo banco, com o alerta. **Feito na parte 2 (decisão
+   0058):** a devolução sai sozinha pela porta do provedor, pelo worker.
 5. **Expirou sem pagar:** o worker, depois da validade e de uma folga, consulta o provedor.
    - Se pagou, trata como confirmação.
    - Se não pagou, o pagamento vai para `expirado`, a reserva é solta e o pedido é cancelado.
@@ -247,11 +248,12 @@ O revisor bloqueou a primeira versão. Corrigido:
   - 30 unidades por pedido;
   - 50% do livre de cada item por pedido.
 - **H10.** O pedido online não muda pela equipe até a parte 2 trazer o estorno pelo provedor: nem cancelar, nem mexer na
-  conta.
+  conta. **Substituída pela decisão 0058:** a gerência cancela o pedido online pago (com devolução pela porta); o resto
+  continua fechado para a equipe.
 - **H11.** Na homologação, simular o pagamento pede o código de teste do servidor. No treino, não pede.
 
 ## Pendências
-- Parte 2: cartão (porta e simulador) e o estorno automático pela porta.
+- ~~Parte 2: cartão (porta e simulador) e o estorno automático pela porta.~~ Feito na decisão 0058 (migração 0076).
 - Parte 3: convênio (limite e fatura) e o papel restrito do banco para a loja pública. Junto com o papel restrito:
   - um **gatilho no banco** que só deixa a rodada de um pedido online virar "enviada" com o pagamento online pago,
     conferido no fim da transação (hoje a garantia está no código: a equipe não mexe no pedido online e só a confirmação

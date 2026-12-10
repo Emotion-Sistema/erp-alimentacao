@@ -305,7 +305,7 @@ describe("pagou e não dá para fazer: nada vai para a cozinha e o dinheiro fica
     expect(await doCarrinho(c.chave)).toMatchObject({ estado: "estorno_pendente", motivo: "loja_fechada" });
     expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
     expect((await verPedidoOnline(db, r.acompanhar))?.situacao).toBe("a_devolver");
-    const alerta = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'caixa.pix' AND dados ->> 'pedidoId' = ${String(x.pedido)}`.execute(db)).rows;
+    const alerta = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'loja_online.a_devolver' AND dados ->> 'pedidoId' = ${String(x.pedido)}`.execute(db)).rows;
     expect(alerta).toHaveLength(1);
     expect(alerta[0]!.texto).toMatch(/fechou ou pausou/);
     // A confirmação depois de um pagamento a devolver: repetida não faz nada; um segundo pagamento só alerta.
@@ -361,7 +361,7 @@ describe("expirou ou o provedor falhou: nada cobrado, a reserva solta e o carrin
     expect((await (await bancoPaga(x.txid!)).tratar()).resultados).toEqual(["cobranca_expirada"]);
     // Pago no prazo do banco, mas confirmado depois de o sistema encerrar: o motivo certo no alerta.
     expect(await doCarrinho(c.chave)).toMatchObject({ estado: "estorno_pendente", motivo: "confirmado_apos_encerrar" });
-    expect((await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'caixa.pix' AND dados ->> 'pedidoId' = ${String(x.pedido)}`.execute(db)).rows[0]!.texto).toMatch(/pago dentro do prazo/);
+    expect((await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'loja_online.a_devolver' AND dados ->> 'pedidoId' = ${String(x.pedido)}`.execute(db)).rows[0]!.texto).toMatch(/pago dentro do prazo/);
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0, pagos: 0, cancelado: 1 });
     // O carrinho continua: com uma chave nova, paga de novo.
     expect((await pagar(corpo(b.prato, 2))).pedido.situacao).toBe("aguardando_pagamento");
@@ -379,7 +379,7 @@ describe("expirou ou o provedor falhou: nada cobrado, a reserva solta e o carrin
 
   it("o provedor falhou ao gerar: nada cobrado, a reserva solta, o pedido cancelado; o encerrar repetido não faz nada", async () => {
     const b = await base("10");
-    const quebrado: ProvedorPix = { nome: pix.nome, simulacao: true, criarCobranca: () => Promise.reject(new Error("fora do ar")), consultarCobranca: () => Promise.resolve(null), conferirAviso: (a) => pix.conferirAviso(a) };
+    const quebrado: ProvedorPix = { nome: pix.nome, simulacao: true, criarCobranca: () => Promise.reject(new Error("fora do ar")), consultarCobranca: () => Promise.resolve(null), conferirAviso: (a) => pix.conferirAviso(a), devolver: (e) => pix.devolver(e), consultarDevolucao: (c) => pix.consultarDevolucao(c) };
     const c = corpo(b.prato, 2);
     expect((await erroDe(pagar(c, quebrado))).message).toMatch(/Não deu para gerar o Pix/);
     const x = await doCarrinho(c.chave);

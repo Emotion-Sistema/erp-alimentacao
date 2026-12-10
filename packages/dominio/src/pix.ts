@@ -26,7 +26,8 @@ import { ErroDeRegra } from "./erros";
 import { pagamentoOnlineDoTxid, tratarPagamentoOnlineNaTrx } from "./loja-pagamento";
 import { contaQuitada } from "./pedidos";
 import { AVISO_SEM_RESPOSTA_DO_BANCO, type CobrancaPix, type EstadoDaCobrancaPix, type MotivoDoFimPix, type PixNoCaixa } from "./pix-comum";
-import { conferirCobrancaCriada, pagamentoValido, validadeDoPixEmMinutos, type AvisoRecebido, type PagamentoDoProvedor, type ProvedorPix } from "./pix-provedor";
+import { conferirCobrancaCriada, pagamentoValido, validadeDoPixEmMinutos, type AvisoRecebido, type PagamentoDoProvedor, type ProvedorDePagamento, type ProvedorPix } from "./pix-provedor";
+import { tratarDevolucoesDoAviso, type ResultadoDaDevolucao } from "./loja-estorno";
 import { ProvedorPixSimulado } from "./pix-simulador";
 import { exigir, type Ator } from "./sessao";
 
@@ -377,9 +378,14 @@ export async function simularPagamentoPix(db: Banco, ator: Ator | null, dados: u
 
 /**
  * Trata um aviso do provedor (a rota pública chama). Sem autenticidade: registrado como recusado, sem efeito.
- * Autêntico: cada pagamento é tratado à parte (tratarPagamentoPix).
+ * Autêntico: cada pagamento é tratado à parte (tratarPagamentoPix) e cada devolução também (E27 parte 2, decisão 0058:
+ * a devolução confirmada pelo provedor). Serve ao Pix e ao cartão da loja online (a porta comum).
  */
-export async function tratarAvisoPix(db: Banco, provedor: ProvedorPix, aviso: AvisoRecebido): Promise<{ autentico: boolean; resultados: ResultadoDoPix[] }> {
+export async function tratarAvisoPix(
+  db: Banco,
+  provedor: ProvedorDePagamento,
+  aviso: AvisoRecebido,
+): Promise<{ autentico: boolean; resultados: ResultadoDoPix[]; devolucoes?: ResultadoDaDevolucao[] }> {
   const conferido = await provedor.conferirAviso(aviso);
   if (!conferido.autentico || !conferido.pagamentos.every(pagamentoValido)) {
     const motivo = conferido.autentico ? "dados_invalidos" : /^[a-z_]{3,40}$/.test(conferido.motivo) ? conferido.motivo : "nao_autentico";
@@ -397,7 +403,8 @@ export async function tratarAvisoPix(db: Banco, provedor: ProvedorPix, aviso: Av
   }
   const resultados: ResultadoDoPix[] = [];
   for (const p of conferido.pagamentos) resultados.push(await tratarPagamentoPix(db, provedor.nome, p, "aviso"));
-  return { autentico: true, resultados };
+  if (!conferido.devolucoes?.length) return { autentico: true, resultados };
+  return { autentico: true, resultados, devolucoes: await tratarDevolucoesDoAviso(db, provedor.nome, conferido.devolucoes) };
 }
 
 type Desfecho = { resultado: ResultadoDoPix; cobranca: LinhaDaCobranca | null; texto?: string; fim?: { estado: "expirada" | "cancelada"; motivo: MotivoDoFimPix } };
