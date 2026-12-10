@@ -99,8 +99,10 @@ afterEach(async () => {
 afterAll(() => db.destroy());
 
 const ENDERECO = { rua: "Rua das Flores", numero: "120", complemento: "apto 2" };
+/** Quem pede sem conta (identificação leve, decisão 0053): nome e telefone. */
+const CLIENTE = { nome: "Cliente de Teste", telefone: "32999990000" };
 const revisar = (extra: Record<string, unknown> = {}) =>
-  revisarPedidoOnline(db, { chave: chave(), receber: "entrega", bairroId: centro, endereco: ENDERECO, itens: [{ produtoId: prato.id, quantidade: 2 }], ...extra });
+  revisarPedidoOnline(db, { chave: chave(), receber: "entrega", bairroId: centro, endereco: ENDERECO, cliente: CLIENTE, itens: [{ produtoId: prato.id, quantidade: 2 }], ...extra });
 
 describe("preço e taxa calculados no servidor (critério da E26)", () => {
   it("usa o preço do delivery, com tamanho e adicional do delivery; soma a taxa do bairro", async () => {
@@ -134,7 +136,7 @@ describe("preço e taxa calculados no servidor (critério da E26)", () => {
   });
 
   it("valor adulterado vindo do navegador é recusado (preço, total, taxa ou desconto no corpo)", async () => {
-    const base = { chave: chave(), receber: "entrega", bairroId: centro, endereco: ENDERECO };
+    const base = { chave: chave(), receber: "entrega", bairroId: centro, endereco: ENDERECO, cliente: CLIENTE };
     for (const adulterado of [
       { ...base, itens: [{ produtoId: prato.id, quantidade: 1, precoCentavos: 1 }] },
       { ...base, itens: [{ produtoId: prato.id, quantidade: 1, unitarioCentavos: 1 }] },
@@ -336,7 +338,7 @@ describe("nenhum pedido online chega à cozinha nem baixa estoque nesta etapa", 
           (SELECT count(*)::int FROM outbox_evento) AS outbox`.execute(db)
       ).rows[0];
     const antes = await contar();
-    const corpo = { chave: chave(), receber: "entrega", bairroId: centro, endereco: ENDERECO, itens: [{ produtoId: prato.id, quantidade: 2 }] };
+    const corpo = { chave: chave(), receber: "entrega", bairroId: centro, endereco: ENDERECO, cliente: CLIENTE, itens: [{ produtoId: prato.id, quantidade: 2 }] };
     expect((await revisarPedidoOnline(db, corpo)).pronto).toBe(true);
     for (let i = 0; i < 5; i++) {
       const e = await erroDe(pedirOnline(corpo));

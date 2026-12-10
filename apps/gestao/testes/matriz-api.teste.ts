@@ -150,6 +150,10 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/caixa/ajustes", acao: "caixa.configurar", chamar: (c) => r.gravarAjustesDoCaixa(req("/api/caixa/ajustes", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/site/precos", acao: "site.precos", chamar: (c) => r.verPrecosDoSite(req("/api/site/precos", "GET", c)) },
   { metodo: "POST", caminho: "/api/site/precos", acao: "site.precos", chamar: (c) => r.mudarPrecoDoSite(req("/api/site/precos", "POST", c, {})) },
+  // Pedidos de vínculo da loja online com os convênios (E26 parte 2, decisão 0053).
+  { metodo: "GET", caminho: "/api/convenios/vinculos", acao: "convenios.gerenciar", chamar: (c) => r.verPedidosDeVinculo(req("/api/convenios/vinculos", "GET", c)) },
+  { metodo: "POST", caminho: "/api/convenios/vinculos/decidir", acao: "convenios.gerenciar", chamar: (c) => r.decidirVinculoDoConvenio(req("/api/convenios/vinculos/decidir", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/convenios/vinculos/desfazer", acao: "convenios.gerenciar", chamar: (c) => r.desfazerVinculoDoConvenio(req("/api/convenios/vinculos/desfazer", "POST", c, {})) },
   // Loja online (E26 parte 1, decisão 0051): regras e bairros com delivery.configurar.
   { metodo: "GET", caminho: "/api/loja-online", acao: "delivery.configurar", chamar: (c) => r.verLojaOnlineNaGestao(req("/api/loja-online", "GET", c)) },
   { metodo: "POST", caminho: "/api/loja-online/regras", acao: "delivery.configurar", chamar: (c) => r.gravarRegrasDaLojaOnline(req("/api/loja-online/regras", "POST", c, {})) },

@@ -29,9 +29,10 @@ export function FaixaDoTreinoDaLoja() {
       if (!document.title.startsWith("TREINO")) document.title = `TREINO: ${document.title}`;
     };
     prefixar();
-    const titulo = document.querySelector("title");
+    // Observa o <head> inteiro: o Next pode trocar o elemento <title> (não só o texto dele) depois de hidratar, e um
+    // observador preso ao elemento antigo deixaria a aba sem o "TREINO".
     const observador = new MutationObserver(prefixar);
-    if (titulo) observador.observe(titulo, { childList: true });
+    observador.observe(document.head, { childList: true, subtree: true, characterData: true });
     return () => observador.disconnect();
   }, [treino]);
   return treino ? <FaixaDoTreino /> : null;

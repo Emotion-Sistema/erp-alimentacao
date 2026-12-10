@@ -9,8 +9,9 @@ const TAMANHOS = [
 ] as const;
 
 const SITES = [
-  // O cardápio da loja virou a loja online (E26 parte 1, decisão 0051); Meu pedido e Entrar continuam em construção.
-  { nome: "loja", base: URL_LOJA, caminhos: ["/", "/cardapio", "/meu-pedido", "/entrar"], menu: ["Cardápio", "Meu pedido", "Entrar"], etapa: /E2[6-8]/, prontas: ["/", "/cardapio"] },
+  // O cardápio da loja virou a loja online (E26 parte 1, decisão 0051) e Entrar virou Sua conta (E26 parte 2, decisão 0053);
+  // Meu pedido continua em construção (E28).
+  { nome: "loja", base: URL_LOJA, caminhos: ["/", "/cardapio", "/meu-pedido", "/entrar"], menu: ["Cardápio", "Meu pedido", "Entrar"], etapa: /E2[6-8]/, prontas: ["/", "/cardapio", "/entrar"] },
   // O site tem mais páginas e conferências próprias em site.spec.ts (o cardápio desde a E25.2, Para empresas
   // desde a E25.3); aqui, só o Início (nenhuma página do site está mais em construção).
   { nome: "site", base: URL_SITE, caminhos: ["/"], menu: ["Cardápio", "Para empresas", "Quem somos", "Visite", "Perguntas"], etapa: /E25/, prontas: ["/"] },

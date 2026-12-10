@@ -88,7 +88,15 @@ export type ItemNoCarrinho = {
   observacao?: string;
 };
 export type EnderecoDeEntrega = { bairroId: number; rua: string; numero: string; complemento?: string; referencia?: string; cep?: string };
-export type PedidoOnlineParaRevisar = { chave: string; receber: FormaDeReceber; itens: ItemNoCarrinho[]; endereco?: EnderecoDeEntrega };
+export type PedidoOnlineParaRevisar = {
+  chave: string;
+  receber: FormaDeReceber;
+  itens: ItemNoCarrinho[];
+  bairroId?: number;
+  endereco?: Omit<EnderecoDeEntrega, "bairroId">;
+  /** Quem pede sem conta (identificação leve, RC-08). Com a conta logada, não precisa. */
+  cliente?: { nome: string; telefone: string };
+};
 
 export type ItemRevisado = {
   /** Posição no carrinho (a loja do cliente casa a linha dela com esta). */
@@ -112,8 +120,13 @@ export type RevisaoDoPedidoOnline = {
   subtotalCentavos: number;
   taxaEntregaCentavos: number;
   freteGratis: boolean;
-  /** Desconto de funcionário e convênio: parte 2 da E26. */
+  /** O desconto que vale (o maior entre funcionário e convênio da conta logada; não acumulam). */
   descontoCentavos: number;
+  desconto: { tipo: "funcionario" | "convenio"; texto: string } | null;
+  /** Por que um desconto da conta não vale agora, e o que fica para o pagamento (E27). */
+  avisos: string[];
+  /** Quem está pedindo: a conta logada ou o convidado com nome e telefone (nulo: falta se identificar). */
+  identificacao: "conta" | "convidado" | null;
   totalCentavos: number;
   faltaParaMinimoCentavos: number;
   bairro: { id: number; nome: string } | null;
@@ -178,6 +191,8 @@ export type LojaOnlineNaGestao = {
   faixaComecou: string;
   /** Pode pausar e mudar horários (`horarios.gerenciar`). */
   podePausar: boolean;
+  /** Quantas contas de clientes existem (só o número: nenhum nome, e-mail ou telefone vai para a gestão; decisão 0053). */
+  contasDeClientes: number;
 };
 
 /** Sem acento, minúsculas, espaços simples: para comparar nomes de bairro ("São Mateus" = "sao  mateus"). */

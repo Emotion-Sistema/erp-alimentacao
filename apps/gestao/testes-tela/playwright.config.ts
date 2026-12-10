@@ -76,7 +76,8 @@ export default defineConfig({
       cwd: "../../..",
       // Comanda pela mesa (RC-20): a loja usa o mesmo banco dos testes. Loja online (E26): o cardápio sem memória no
       // servidor (os testes pausam e mudam regras e conferem na hora).
-      env: { DATABASE_URL: BANCO, LOJA_CACHE_SEGUNDOS: "0" },
+      // Conta do cliente (E26 parte 2): o código de entrada pelo simulador, como na homologação.
+      env: { DATABASE_URL: BANCO, LOJA_CACHE_SEGUNDOS: "0", ERP_AMBIENTE: "homologacao", ERP_CODIGO_ENVIO: "simulador" },
       url: `http://localhost:${PORTA_LOJA}/`,
       timeout: 300_000,
       reuseExistingServer: !!process.env.REUSAR_SERVIDOR,
