@@ -92,10 +92,12 @@ services:
       # simulador lá: a trava é infra/conferir-sem-simulador.sh (e o código recusa com ERP_AMBIENTE=producao).
       ERP_AMBIENTE: homologacao
       ERP_CODIGO_ENVIO: simulador
-      # Pagamento online (E27, decisão 0057): a loja gera o Pix pelo provedor de SIMULAÇÃO só nesta homologação (o
-      # "Simular pagamento (teste)" assina o aviso com a chave do cofre). Mesma trava: infra/conferir-sem-simulador.sh.
+      # Pagamento online (E27, decisão 0057): a loja gera o Pix pelo provedor de SIMULAÇÃO só nesta homologação. A loja
+      # pública NÃO recebe a chave do cofre: o simulador assina com um segredo só dele, e o "Simular pagamento (teste)"
+      # pede o código de teste (os dois gerados no servidor, em segredos/erp.env). Mesma trava: conferir-sem-simulador.sh.
       ERP_PIX_PROVEDOR: simulador
-      ERP_CHAVE_SEGREDOS: ${ERP_CHAVE_SEGREDOS:?}
+      ERP_PIX_SIMULADOR_SEGREDO: ${ERP_PIX_SIMULADOR_SEGREDO:?}
+      ERP_PIX_SIMULADOR_CODIGO: ${ERP_PIX_SIMULADOR_CODIGO:?}
 
   site:
     <<: *app

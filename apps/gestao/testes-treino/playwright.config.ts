@@ -21,6 +21,7 @@ const AMBIENTE = {
   DATABASE_URL: BANCO_TREINO,
   ERP_AMBIENTE: "treino",
   ERP_CHAVE_SEGREDOS: Buffer.alloc(32, 9).toString("base64") /* chave de mentira, só para teste */,
+  ERP_PIX_SIMULADOR_SEGREDO: "segredo-de-mentira-do-simulador-so-para-o-treino-de-teste",
 };
 
 export default defineConfig({

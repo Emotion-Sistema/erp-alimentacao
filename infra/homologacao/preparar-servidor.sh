@@ -69,6 +69,8 @@ ERP_SENHA_WORKER=$(openssl rand -hex 24)
 ERP_SENHA_SITE=$(openssl rand -hex 24)
 ERP_SENHA_SITE_ORCAMENTO=$(openssl rand -hex 24)
 ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
+ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)
+ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
 FIM
   umask 022
 fi
@@ -76,6 +78,9 @@ fi
 grep -q '^ERP_SENHA_SITE=' "$RAIZ/segredos/erp.env" || echo "ERP_SENHA_SITE=$(openssl rand -hex 24)" >> "$RAIZ/segredos/erp.env"
 # Senha do papel do formulário Para empresas (E25.3, migração 0053): o mesmo, para servidor mais antigo.
 grep -q '^ERP_SENHA_SITE_ORCAMENTO=' "$RAIZ/segredos/erp.env" || echo "ERP_SENHA_SITE_ORCAMENTO=$(openssl rand -hex 24)" >> "$RAIZ/segredos/erp.env"
+# Simulador do Pix da loja online (E27): o mesmo, para servidor mais antigo.
+grep -q '^ERP_PIX_SIMULADOR_SEGREDO=' "$RAIZ/segredos/erp.env" || echo "ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)" >> "$RAIZ/segredos/erp.env"
+grep -q '^ERP_PIX_SIMULADOR_CODIGO=' "$RAIZ/segredos/erp.env" || echo "ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)" >> "$RAIZ/segredos/erp.env"
 chmod 600 "$RAIZ/segredos/erp.env"
 dominio="$(grep '^ERP_DOMINIO=' "$RAIZ/segredos/erp.env" | cut -d= -f2)"
 

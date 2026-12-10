@@ -133,7 +133,7 @@ export async function pedir(req: Request): Promise<Response> {
     const corpo = await corpoJson(req, CORPO_MAXIMO);
     await limitar(db, "pedir", req, chaveDoCorpo(corpo));
     // O provedor e a conta vêm do servidor (ambiente e cookie do aparelho); o valor é recalculado no domínio.
-    return json(await pagarPedidoOnline(db, corpo, { contaId: await contaDoAparelho(db, req) }, obterPix(db)));
+    return json(await pagarPedidoOnline(db, corpo, { contaId: await contaDoAparelho(db, req), ip: ipDe(req) }, obterPix(db)));
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }
@@ -145,7 +145,7 @@ export async function verPedido(req: Request, segredo: string): Promise<Response
     const db = obterBanco();
     await limitar(db, "pedido", req, null);
     const pix = obterPix(db);
-    const p = await verPedidoOnline(db, segredo, pix?.simulacao === true);
+    const p = await verPedidoOnline(db, segredo, { simulacao: pix?.simulacao === true });
     return p ? json(p) : json({ erro: "nao_encontrado", mensagem: "Pedido não encontrado." }, 404);
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
@@ -158,7 +158,10 @@ export async function simularPagamento(req: Request, segredo: string): Promise<R
     conferirOrigem(req, { exigir: true });
     const db = obterBanco();
     await limitar(db, "simular", req, null);
-    return json(await simularPagamentoOnline(db, segredo, obterPix(db)));
+    // Na homologação, o código de teste vem no corpo (nunca na URL, que fica no histórico).
+    const corpo = await corpoJson(req, 1024).catch(() => null);
+    const codigo = corpo && typeof corpo === "object" && "codigo" in corpo ? (corpo as { codigo: unknown }).codigo : null;
+    return json(await simularPagamentoOnline(db, segredo, obterPix(db), codigo));
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }

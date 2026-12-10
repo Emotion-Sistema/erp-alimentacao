@@ -9,6 +9,8 @@ const PORTA_LOJA = PORTA + 1;
 const PORTA_SITE = PORTA + 2;
 export const URL_GESTAO = `http://localhost:${PORTA}`;
 export const URL_LOJA = `http://localhost:${PORTA_LOJA}`;
+/** O código de teste do "Simular pagamento" da loja (homologação; E27, decisão 0057): de mentira, só para teste. */
+export const CODIGO_DO_SIMULADOR = "codigo-de-teste-da-tela";
 export const URL_SITE = `http://localhost:${PORTA_SITE}`;
 // Banco dos testes de tela: dá para trocar (ex.: revisão em paralelo), mas sempre um "_teste".
 export const BANCO = process.env.DATABASE_URL_TELA ?? "postgres://erp:erp@localhost:5432/erp_tela_teste";
@@ -82,9 +84,10 @@ export default defineConfig({
         LOJA_CACHE_SEGUNDOS: "0",
         ERP_AMBIENTE: "homologacao",
         ERP_CODIGO_ENVIO: "simulador",
-        // Pagamento online (E27): o Pix de simulação, com a mesma chave de mentira da gestão.
+        // Pagamento online (E27): o Pix de simulação, com o segredo só do simulador e o código de teste da homologação.
         ERP_PIX_PROVEDOR: "simulador",
-        ERP_CHAVE_SEGREDOS: Buffer.alloc(32, 7).toString("base64") /* chave de mentira, só para teste */,
+        ERP_PIX_SIMULADOR_SEGREDO: "segredo-de-mentira-do-simulador-so-para-teste-de-tela",
+        ERP_PIX_SIMULADOR_CODIGO: CODIGO_DO_SIMULADOR,
       },
       url: `http://localhost:${PORTA_LOJA}/`,
       timeout: 300_000,

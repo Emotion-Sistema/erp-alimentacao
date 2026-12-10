@@ -36,6 +36,13 @@ export type ConfigDaLojaOnline = {
   prazoExtraMin: number;
   /** "Aceitar pagamento online" (E27): a casa liga na gestão; só vale com um provedor no ambiente. */
   pagamentoOnline: boolean;
+  /**
+   * Tetos contra segurar o estoque sem pagar (E27, decisão 0057): pedidos aguardando o pagamento por cliente (telefone,
+   * conta e IP), unidades por pedido e a parte do livre para venda de cada item que um pedido online pode reservar.
+   */
+  abertosPorCliente: number;
+  unidadesPorPedido: number;
+  porcentoDoLivre: number;
   /** Hipótese da 0051: desligado (o RC-08 deixa a escolha para a casa). */
   pagarNaEntrega: false;
 };
@@ -50,6 +57,9 @@ export const CONFIG_PADRAO_DA_LOJA_ONLINE: ConfigDaLojaOnline = {
   faixaMinutos: 30,
   prazoExtraMin: 0,
   pagamentoOnline: false,
+  abertosPorCliente: 2,
+  unidadesPorPedido: 30,
+  porcentoDoLivre: 50,
   pagarNaEntrega: false,
 };
 

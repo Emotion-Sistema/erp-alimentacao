@@ -26,6 +26,7 @@ import { consumoDaFicha } from "./fichas";
 import { exigeSegundoFator, pode } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
+import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
 
 function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   const p = esquema.safeParse(dados);
@@ -156,12 +157,30 @@ export const esquemaLancar = z
 
 export type LinhaDoPedido = { id: number; unidade_id: number; canal: "loja" | "delivery"; fechado: boolean };
 
+export const PEDIDO_DA_LOJA_ONLINE =
+  "Pedido da loja online: ele só vai para a cozinha com o pagamento confirmado pelo banco, e a equipe não muda os itens nem o pagamento dele.";
+
+/**
+ * Pedido da loja online (E27, decisão 0057): só o fluxo do pagamento (o autor técnico) mexe nele. A equipe não lança, não
+ * tira, não envia para a cozinha, não solta a reserva, não cancela nem mexe na conta (o pedido não pago iria para a
+ * cozinha; o pago mudaria sem devolver o dinheiro). `usuarioId` ausente: ninguém pode.
+ */
+export async function recusarPedidoOnline(trx: Banco, pedidoId: number, usuarioId?: number): Promise<void> {
+  const r = (
+    await sql<{ online: boolean; tecnico: number | null }>`
+      SELECT EXISTS (SELECT 1 FROM loja_pedido WHERE pedido_id = ${pedidoId}) AS online,
+        (SELECT id FROM usuario WHERE login = ${LOGINS_TECNICOS[0]}) AS tecnico`.execute(trx)
+  ).rows[0]!;
+  if (r.online && (usuarioId === undefined || usuarioId !== r.tecnico)) throw new ErroDeRegra("conflito", PEDIDO_DA_LOJA_ONLINE);
+}
+
 /** Trava o pedido (toda mudança do pedido passa por aqui, em ordem: pedido, depois rodada). */
-export async function travarPedido(trx: Banco, quem: { unidadeId: number }, pedidoId: number): Promise<LinhaDoPedido> {
+export async function travarPedido(trx: Banco, quem: { unidadeId: number; usuarioId?: number }, pedidoId: number): Promise<LinhaDoPedido> {
   const r = await sql<Omit<LinhaDoPedido, "fechado">>`SELECT p.id, p.unidade_id, p.canal FROM pedido p WHERE p.id = ${pedidoId} FOR UPDATE`.execute(trx);
   const p = r.rows[0];
   // Outra unidade responde igual a "não existe".
   if (!p || p.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+  await recusarPedidoOnline(trx, p.id, quem.usuarioId);
   // Fechado conferido DEPOIS da trava, em outra consulta: quem esperou a trava (ex.: o envio enquanto
   // outro aparelho desistia da comanda) vê o fechamento que acabou de ser gravado.
   if (await pedidoFechado(trx, p.id)) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
@@ -864,7 +883,15 @@ export type ReservaNaTrx = { reservaId: number; expiraEm: Date } | { faltam: str
  * segurança) de cada item do estoque somado na rodada inteira: adicionais e ingredientes divididos entre produtos disputam
  * o mesmo saldo. Sem saldo: devolve o que falta e não grava nada. Produto que não pode ser vendido agora: recusa.
  */
-export async function reservarRodadaNaTrx(trx: Banco, quem: Ator & { unidadeId: number }, p: LinhaDoPedido, rodadaId: number, minutos: number): Promise<ReservaNaTrx> {
+export async function reservarRodadaNaTrx(
+  trx: Banco,
+  quem: Ator & { unidadeId: number },
+  p: LinhaDoPedido,
+  rodadaId: number,
+  minutos: number,
+  /** `porcentoDoLivre`: o pedido online reserva no máximo esta parte do livre de cada item (decisão 0057). */
+  opcoes: { porcentoDoLivre?: number } = {},
+): Promise<ReservaNaTrx> {
   const itens = (
     await sql<ItemDaRodada>`SELECT id, produto_id, quantidade, escolha, observacao, cliente FROM pedido_item WHERE rodada_id = ${rodadaId} AND removido_em IS NULL ORDER BY id`.execute(trx)
   ).rows;
@@ -893,9 +920,10 @@ export async function reservarRodadaNaTrx(trx: Banco, quem: Ator & { unidadeId: 
     const margem = p.canal === "delivery" ? await margemOnlineDoItem(trx, x.itemId) : 0n;
     const bruto = await livreParaVenda(trx, x.itemId, x.area);
     const livre = bruto > margem ? bruto - margem : 0n;
-    if (livre < x.q) {
+    const teto = opcoes.porcentoDoLivre !== undefined ? (livre * BigInt(opcoes.porcentoDoLivre)) / 100n : livre;
+    if (teto < x.q) {
       const it = travados.get(x.itemId)!;
-      faltam.push(mostrar ? `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade}, há ${textoQ4(livre)} ${it.unidade} livre)` : `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade})`);
+      faltam.push(mostrar ? `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade}, há ${textoQ4(teto)} ${it.unidade} livre)` : `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade})`);
     }
   }
   if (faltam.length) return { faltam };

@@ -93,6 +93,9 @@ services:
       ERP_AMBIENTE: treino
       DATABASE_URL: postgres://erp_app:${ERP_TREINO_SENHA_APP}@banco-treino:5432/erp_treino
       CONFIAR_PROXY: "1"
+      # Pagamento online do treino (E27, decisão 0057): o Pix de simulação (o único no treino) assina o aviso com um
+      # segredo só dele; o "Simular pagamento (teste)" funciona sem código (o treino é de mentira e fechado pela porta).
+      ERP_PIX_SIMULADOR_SEGREDO: ${ERP_TREINO_PIX_SIMULADOR_SEGREDO:?}
 
   worker-treino:
     <<: *app

@@ -38,6 +38,16 @@ for variavel in ERP_SENHA_SITE ERP_SENHA_SITE_ORCAMENTO; do
   fi
 done
 
+# Simulador do Pix da loja online (E27, decisão 0057): o segredo só do simulador e o código de teste da homologação,
+# gerados uma vez se o servidor ainda não tem.
+for variavel in ERP_PIX_SIMULADOR_SEGREDO ERP_PIX_SIMULADOR_CODIGO; do
+  if [ -f "$SEGREDOS" ] && ! grep -q "^$variavel=" "$SEGREDOS"; then
+    if [ "$variavel" = ERP_PIX_SIMULADOR_SEGREDO ]; then valor=$(openssl rand -hex 32); else valor=$(openssl rand -hex 8); fi
+    echo "$variavel=$valor" >> "$SEGREDOS"
+    log "$variavel criado"
+  fi
+done
+
 # Backup contínuo ligado (E22, decisão 0049): o banco vem com a peça infra/backup/compose.yml. Sem o arquivo, nada muda.
 BACKUP_ENV="$RAIZ/segredos/backup.env"
 compose() { # compose <versao> <args...>

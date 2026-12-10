@@ -33,7 +33,13 @@ type SituacaoDaConta = { conta: ContaDoCliente | null; entrarDisponivel: boolean
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
 
 const ENDERECO_VAZIO: Endereco = { rua: "", numero: "", complemento: "", referencia: "", cep: "" };
-const sorteio = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+/** A chave do carrinho é o segredo do pedido neste aparelho: sempre sorteada pelo gerador seguro do navegador. */
+const sorteio = () => {
+  // randomUUID só existe em página segura (HTTPS ou localhost); o gerador de valores existe sempre.
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b: Uint8Array = crypto.getRandomValues(new Uint8Array(24));
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+};
 const novaChave = () => `c-${sorteio()}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
 const carrinhoNovo = (): Carrinho => ({ chave: novaChave(), linhas: [], receber: "entrega", bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });
 /** Nome e telefone do convidado no formato que o servidor aceita (ele confere de novo). */

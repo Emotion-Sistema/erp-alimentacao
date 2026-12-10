@@ -26,6 +26,8 @@ export type PedidoOnlinePublico = {
   pix: { copiaECola: string; expiraEm: string } | null;
   /** O provedor é o de simulação (homologação e treino): a tela avisa e mostra "Simular pagamento (teste)". */
   simulacao: boolean;
+  /** Na homologação, "Simular pagamento" pede o código de teste (no treino e no desenvolvimento, não). */
+  simulacaoPedeCodigo: boolean;
 };
 
 /** A resposta do "Pagar": o pedido e o segredo do link de acompanhamento (o cliente guarda; vale como senha do pedido). */

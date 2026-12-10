@@ -18,6 +18,8 @@ import { randomBytes } from "node:crypto";
 import { sql, type Banco } from "@erp/banco";
 import {
   abrirCaixa,
+  configDaLojaOnline,
+  salvarConfigDaLojaOnline,
   abrirPedido,
   abrirRetiradas,
   cadastrarEstacao,
@@ -53,6 +55,19 @@ export async function semearTreino(db: Banco, env: AmbienteDoTreino = process.en
   const produtosComFicha = await cardapioComFichaEEstoque(db, gerente);
   await caixasDoTreino(db, gerente);
   const pedidos = await pedidosEmAndamento(db, gerente);
+  // A loja online do treino já aceita o pagamento online (E27, decisão 0057): o Pix é o de simulação, o único que liga no
+  // treino, e "Simular pagamento (teste)" faz o papel do banco. Todo o resto como a loja vem de fábrica.
+  const { config } = await configDaLojaOnline(db, unidadeId);
+  await salvarConfigDaLojaOnline(db, gerente, {
+    aceitaEntrega: config.aceitaEntrega,
+    aceitaRetirada: config.aceitaRetirada,
+    pedidoMinimoCentavos: config.pedidoMinimoCentavos,
+    freteGratisAcimaCentavos: config.freteGratisAcimaCentavos,
+    limitePorFaixa: config.limitePorFaixa,
+    faixaMinutos: config.faixaMinutos,
+    prazoExtraMin: config.prazoExtraMin,
+    pagamentoOnline: true,
+  });
   return { pessoas: PESSOAS_DO_TREINO.length, produtosComFicha, pedidos };
 }
 

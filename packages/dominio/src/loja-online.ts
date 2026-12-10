@@ -77,6 +77,9 @@ type LinhaDaConfig = {
   pedido_minimo_centavos: number;
   frete_gratis_acima_centavos: number | null;
   pagamento_online: boolean;
+  abertos_por_cliente: number;
+  unidades_por_pedido: number;
+  porcento_do_livre: number;
   limite_por_faixa: number | null;
   faixa_minutos: number;
   prazo_extra_min: number;
@@ -89,7 +92,7 @@ export async function configDaLojaOnline(db: Banco, unidadeId: number): Promise<
   const c = (
     await sql<LinhaDaConfig>`
       SELECT c.aceita_entrega, c.aceita_retirada, c.pedido_minimo_centavos, c.frete_gratis_acima_centavos, c.limite_por_faixa,
-        c.faixa_minutos, c.prazo_extra_min, c.pagamento_online, u.nome AS por, c.em
+        c.faixa_minutos, c.prazo_extra_min, c.pagamento_online, c.abertos_por_cliente, c.unidades_por_pedido, c.porcento_do_livre, u.nome AS por, c.em
       FROM loja_online_config c JOIN usuario u ON u.id = c.por
       WHERE c.unidade_id = ${unidadeId} ORDER BY c.id DESC LIMIT 1`.execute(db)
   ).rows[0];
@@ -104,6 +107,9 @@ export async function configDaLojaOnline(db: Banco, unidadeId: number): Promise<
       faixaMinutos: c.faixa_minutos as FaixaDeMinutos,
       prazoExtraMin: c.prazo_extra_min,
       pagamentoOnline: c.pagamento_online,
+      abertosPorCliente: c.abertos_por_cliente,
+      unidadesPorPedido: c.unidades_por_pedido,
+      porcentoDoLivre: c.porcento_do_livre,
       pagarNaEntrega: false,
     },
     ultima: { por: c.por, em: new Date(c.em).toISOString() },
@@ -154,7 +160,10 @@ async function pedidosNaFaixa(db: Banco, unidadeId: number, faixaMinutos: FaixaD
       SELECT f.comecou, f.comecou + make_interval(mins => ${faixaMinutos}) AS acaba,
         (SELECT count(*)::int FROM pedido p
           WHERE p.unidade_id = ${unidadeId} AND p.canal = 'delivery' AND p.aberto_em >= f.comecou
-            AND NOT EXISTS (SELECT 1 FROM pedido_fim x WHERE x.pedido_id = p.id AND x.situacao = 'cancelado')) AS pedidos
+            AND NOT EXISTS (SELECT 1 FROM pedido_fim x WHERE x.pedido_id = p.id AND x.situacao = 'cancelado')
+            -- Pedido da loja online só conta pago (E27): o que só espera o pagamento não toma a vaga da faixa.
+            AND (NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id)
+              OR EXISTS (SELECT 1 FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.pedido_id = p.id AND lp.estado = 'pago'))) AS pedidos
       FROM f`.execute(db)
   ).rows[0]!;
   return { pedidos: r.pedidos, comecou: new Date(r.comecou), acaba: new Date(r.acaba) };
@@ -319,6 +328,10 @@ export async function revisarPedidoOnline(db: Banco, dados: unknown, opcoes: { c
     };
   });
   if (itens.some((i) => i.problema)) impedimentos.push("Tire do carrinho o que não está disponível (ou troque a escolha).");
+  // Teto de unidades por pedido online (E27, decisão 0057): um pedido grande liga para a loja.
+  const unidades = d.itens.reduce((t, i) => t + i.quantidade, 0);
+  if (pagamentoLigado(config, opcoes) && unidades > config.unidadesPorPedido)
+    impedimentos.push(`No máximo ${config.unidadesPorPedido} unidades por pedido online. Para um pedido maior, fale com a loja.`);
 
   const subtotal = itens.reduce((t, i) => t + i.totalCentavos, 0);
   const regras = {
@@ -438,6 +451,9 @@ const esquemaConfig = z
       prazoExtraMin: z.number({ error: "Prazo inválido." }).int("Prazo: minutos inteiros.").min(0, "Prazo a mais de 0 a 180 minutos.").max(180, "Prazo a mais de 0 a 180 minutos."),
       /** "Aceitar pagamento online" (E27, decisão 0057). Sem o campo, fica como estava. */
       pagamentoOnline: z.boolean({ error: "Diga se a loja aceita pagamento online." }).optional(),
+      abertosPorCliente: z.number({ error: "Pedidos aguardando: número inválido." }).int("Pedidos aguardando: número inteiro.").min(1, "Pedidos aguardando por cliente: de 1 a 10.").max(10, "Pedidos aguardando por cliente: de 1 a 10.").optional(),
+      unidadesPorPedido: z.number({ error: "Unidades por pedido: número inválido." }).int("Unidades por pedido: número inteiro.").min(1, "Unidades por pedido: de 1 a 200.").max(200, "Unidades por pedido: de 1 a 200.").optional(),
+      porcentoDoLivre: z.number({ error: "Parte do estoque: número inválido." }).int("Parte do estoque: número inteiro.").min(1, "Parte do estoque livre: de 1% a 100%.").max(100, "Parte do estoque livre: de 1% a 100%.").optional(),
     },
     { error: "Regras em formato inválido." },
   )
@@ -452,13 +468,21 @@ export async function salvarConfigDaLojaOnline(db: Banco, ator: Ator | null, dad
   await db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_online_config:${u.id}`}))`.execute(trx);
     const { config: antes } = await configDaLojaOnline(trx, u.id);
-    const depois: ConfigDaLojaOnline = { ...d, pagamentoOnline: d.pagamentoOnline ?? antes.pagamentoOnline, pagarNaEntrega: false };
+    const depois: ConfigDaLojaOnline = {
+      ...d,
+      pagamentoOnline: d.pagamentoOnline ?? antes.pagamentoOnline,
+      abertosPorCliente: d.abertosPorCliente ?? antes.abertosPorCliente,
+      unidadesPorPedido: d.unidadesPorPedido ?? antes.unidadesPorPedido,
+      porcentoDoLivre: d.porcentoDoLivre ?? antes.porcentoDoLivre,
+      pagarNaEntrega: false,
+    };
     if (JSON.stringify(antes) === JSON.stringify({ ...antes, ...depois })) return;
     const r = await sql<{ id: string }>`
       INSERT INTO loja_online_config (unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, frete_gratis_acima_centavos,
-        limite_por_faixa, faixa_minutos, prazo_extra_min, pagamento_online, por)
+        limite_por_faixa, faixa_minutos, prazo_extra_min, pagamento_online, abertos_por_cliente, unidades_por_pedido, porcento_do_livre, por)
       VALUES (${u.id}, ${d.aceitaEntrega}, ${d.aceitaRetirada}, ${d.pedidoMinimoCentavos}, ${d.freteGratisAcimaCentavos}, ${d.limitePorFaixa},
-        ${d.faixaMinutos}, ${d.prazoExtraMin}, ${depois.pagamentoOnline}, ${quem.usuarioId})
+        ${d.faixaMinutos}, ${d.prazoExtraMin}, ${depois.pagamentoOnline}, ${depois.abertosPorCliente}, ${depois.unidadesPorPedido}, ${depois.porcentoDoLivre},
+        ${quem.usuarioId})
       RETURNING id`.execute(trx);
     await auditar(trx, {
       usuarioId: quem.usuarioId,

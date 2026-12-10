@@ -6,14 +6,21 @@ INSERT INTO usuario (nome, login, senha_hash, ativo, desligado_em) VALUES ('Loja
 
 -- 2. Ligar o pagamento online passa a ser escolha da casa (Configurações, Loja online). Pagar na entrega continua travado.
 ALTER TABLE loja_online_config DROP CONSTRAINT loja_online_config_pagamento_online_check;
+-- Tetos contra segurar o estoque sem pagar (hipótese da 0057; a casa ajusta na Loja online): pedidos aguardando o
+-- pagamento por cliente (telefone, conta e IP), unidades por pedido e a parte do livre para venda de cada item que um
+-- pedido online pode reservar.
+ALTER TABLE loja_online_config ADD COLUMN abertos_por_cliente smallint NOT NULL DEFAULT 2 CHECK (abertos_por_cliente BETWEEN 1 AND 10);
+ALTER TABLE loja_online_config ADD COLUMN unidades_por_pedido smallint NOT NULL DEFAULT 30 CHECK (unidades_por_pedido BETWEEN 1 AND 200);
+ALTER TABLE loja_online_config ADD COLUMN porcento_do_livre smallint NOT NULL DEFAULT 50 CHECK (porcento_do_livre BETWEEN 1 AND 100);
 
--- 3. O pedido online: um por pedido. A chave do carrinho é a idempotência do "Pagar"; o segredo do link de
---    acompanhamento fica só no resumo. Os valores aplicados ficam versionados aqui (como o preço no item). Só inserção.
+-- 3. O pedido online: um por pedido. A chave do carrinho é a idempotência do "Pagar". O IP de quem pediu só como resumo
+--    curto (o teto de pedidos aguardando por IP). Os valores aplicados ficam versionados aqui (como o preço no item). Só
+--    inserção.
 CREATE TABLE loja_pedido (
   id                    integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   pedido_id             integer NOT NULL UNIQUE REFERENCES pedido (id),
   chave                 text NOT NULL UNIQUE CHECK (chave ~ '^[A-Za-z0-9_-]{8,100}$'),
-  acompanhar_resumo     bytea NOT NULL UNIQUE CHECK (octet_length(acompanhar_resumo) = 32),
+  ip_resumo             text CHECK (ip_resumo ~ '^[0-9a-f]{32}$'),
   conta_id              integer REFERENCES cliente_conta (id),
   receber               text NOT NULL CHECK (receber IN ('entrega', 'retirada')),
   bairro_id             integer REFERENCES loja_online_bairro (id),
@@ -28,8 +35,20 @@ CREATE TABLE loja_pedido (
   CONSTRAINT loja_pedido_total CHECK (total_centavos = subtotal_centavos + taxa_entrega_centavos - desconto_centavos)
 );
 CREATE INDEX loja_pedido_conta ON loja_pedido (conta_id) WHERE conta_id IS NOT NULL;
+CREATE INDEX loja_pedido_ip ON loja_pedido (ip_resumo) WHERE ip_resumo IS NOT NULL;
 CREATE TRIGGER loja_pedido_imutavel BEFORE UPDATE OR DELETE ON loja_pedido FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER loja_pedido_sem_truncate BEFORE TRUNCATE ON loja_pedido FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
+
+-- 3b. Os links de acompanhamento: cada "Pagar" do carrinho ganha um segredo SORTEADO; aqui só o resumo (a chave do
+--     carrinho em texto não revela o link). Só inserção.
+CREATE TABLE loja_pedido_link (
+  resumo         bytea PRIMARY KEY CHECK (octet_length(resumo) = 32),
+  loja_pedido_id integer NOT NULL REFERENCES loja_pedido (id),
+  criado_em      timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX loja_pedido_link_pedido ON loja_pedido_link (loja_pedido_id);
+CREATE TRIGGER loja_pedido_link_imutavel BEFORE UPDATE OR DELETE ON loja_pedido_link FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
+CREATE TRIGGER loja_pedido_link_sem_truncate BEFORE TRUNCATE ON loja_pedido_link FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- 4. Quem pediu (os únicos dados pessoais do pedido online): nome para chamar, telefone e o endereço da entrega.
 --    Só inserção; apagar só na exclusão a pedido (LGPD, a mesma marca da migração 0070).
@@ -63,13 +82,39 @@ CREATE TABLE loja_pagamento (
   valor_pago_centavos integer CHECK (valor_pago_centavos BETWEEN 1 AND 100000000),
   pago_em             timestamptz,
   encerrado_em        timestamptz,
-  motivo              text CHECK (motivo IN ('pago', 'expirado', 'falhou', 'sem_estoque', 'loja_fechada', 'valor_diferente', 'pago_depois_de_vencer', 'cobranca_ja_paga', 'cobranca_encerrada')),
+  -- confirmado_apos_encerrar: pago no prazo, mas a confirmação chegou depois de o sistema encerrar por vencimento.
+  -- conta_mudou: a conta do pedido não bateu com o valor pago na hora de liberar (nada vai para a cozinha).
+  motivo              text CHECK (motivo IN ('pago', 'expirado', 'falhou', 'sem_estoque', 'loja_fechada', 'valor_diferente', 'pago_depois_de_vencer',
+                        'confirmado_apos_encerrar', 'conta_mudou', 'cobranca_ja_paga', 'cobranca_encerrada')),
   CONSTRAINT loja_pagamento_cobranca CHECK (estado IN ('criando', 'falhou') OR (txid IS NOT NULL AND copia_e_cola IS NOT NULL AND expira_em IS NOT NULL)),
   CONSTRAINT loja_pagamento_pago CHECK (estado <> 'pago' OR (id_pagamento IS NOT NULL AND pago_em IS NOT NULL AND valor_pago_centavos = valor_centavos)),
   CONSTRAINT loja_pagamento_dinheiro CHECK (estado <> 'estorno_pendente' OR (id_pagamento IS NOT NULL AND pago_em IS NOT NULL AND valor_pago_centavos IS NOT NULL)),
   CONSTRAINT loja_pagamento_aberto CHECK ((estado IN ('criando', 'aguardando')) = (encerrado_em IS NULL AND motivo IS NULL))
 );
 CREATE INDEX loja_pagamento_abertos ON loja_pagamento (criado_em) WHERE estado IN ('criando', 'aguardando');
+-- O estado só anda para a frente; o pedido, a forma, o provedor, o valor e a criação nunca mudam; a cobrança e o
+-- pagamento do provedor, uma vez gravados, também não.
+CREATE FUNCTION loja_pagamento_so_avanca() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.loja_pedido_id <> OLD.loja_pedido_id OR NEW.forma <> OLD.forma OR NEW.provedor <> OLD.provedor
+     OR NEW.valor_centavos <> OLD.valor_centavos OR NEW.criado_em <> OLD.criado_em THEN
+    RAISE EXCEPTION 'A cobrança online não muda de pedido, forma, provedor, valor nem criação.';
+  END IF;
+  IF (OLD.txid IS NOT NULL AND NEW.txid IS DISTINCT FROM OLD.txid) OR (OLD.copia_e_cola IS NOT NULL AND NEW.copia_e_cola IS DISTINCT FROM OLD.copia_e_cola)
+     OR (OLD.expira_em IS NOT NULL AND NEW.expira_em IS DISTINCT FROM OLD.expira_em)
+     OR (OLD.id_pagamento IS NOT NULL AND NEW.id_pagamento IS DISTINCT FROM OLD.id_pagamento)
+     OR (OLD.valor_pago_centavos IS NOT NULL AND NEW.valor_pago_centavos IS DISTINCT FROM OLD.valor_pago_centavos)
+     OR (OLD.pago_em IS NOT NULL AND NEW.pago_em IS DISTINCT FROM OLD.pago_em) THEN
+    RAISE EXCEPTION 'A cobrança e o pagamento do provedor, uma vez gravados, não mudam.';
+  END IF;
+  IF NEW.estado <> OLD.estado AND NOT ((OLD.estado, NEW.estado) IN (
+       ('criando', 'aguardando'), ('criando', 'falhou'), ('aguardando', 'pago'), ('aguardando', 'expirado'), ('aguardando', 'falhou'),
+       ('aguardando', 'estorno_pendente'), ('expirado', 'estorno_pendente'), ('falhou', 'estorno_pendente'))) THEN
+    RAISE EXCEPTION 'A cobrança online não volta de "%" para "%".', OLD.estado, NEW.estado;
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER loja_pagamento_so_avanca BEFORE UPDATE ON loja_pagamento FOR EACH ROW EXECUTE FUNCTION loja_pagamento_so_avanca();
 CREATE TRIGGER loja_pagamento_sem_apagar BEFORE DELETE ON loja_pagamento FOR EACH ROW EXECUTE FUNCTION recusar_alteracao();
 CREATE TRIGGER loja_pagamento_sem_truncate BEFORE TRUNCATE ON loja_pagamento FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 

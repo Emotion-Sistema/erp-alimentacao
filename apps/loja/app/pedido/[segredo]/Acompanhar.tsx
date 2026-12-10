@@ -18,6 +18,7 @@ export function Acompanhar({ segredo }: { segredo: string }) {
   const [erro, setErro] = useState("");
   const [aviso, setAviso] = useState("");
   const [simulando, setSimulando] = useState(false);
+  const [codigo, setCodigo] = useState("");
 
   const ler = useCallback(async () => {
     try {
@@ -61,7 +62,7 @@ export function Acompanhar({ segredo }: { segredo: string }) {
   async function simular() {
     setSimulando(true);
     try {
-      const r = await fetch(`/api/loja/pedido/${encodeURIComponent(segredo)}/simular`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      const r = await fetch(`/api/loja/pedido/${encodeURIComponent(segredo)}/simular`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(pedido?.simulacaoPedeCodigo ? { codigo } : {}) });
       const j = (await r.json().catch(() => ({}))) as PedidoOnlinePublico & { mensagem?: string };
       if (r.ok) setPedido(j);
       else setAviso(j.mensagem ?? "O banco simulado recusou.");
@@ -99,7 +100,19 @@ export function Acompanhar({ segredo }: { segredo: string }) {
             {pedido.simulacao && (
               <div className="lo-teste">
                 <p className="lo-suave">Ambiente de teste: este Pix é de mentira e nada é cobrado.</p>
-                <button type="button" className="lo-botao lo-botao--secundario" disabled={simulando} onClick={() => void simular()} data-testid="simular-pagamento">
+                {pedido.simulacaoPedeCodigo && (
+                  <label className="lo-campo">
+                    Código de teste da homologação
+                    <input className="lo-entrada" type="password" autoComplete="off" maxLength={200} value={codigo} onChange={(e) => setCodigo(e.target.value)} data-testid="codigo-de-teste" />
+                  </label>
+                )}
+                <button
+                  type="button"
+                  className="lo-botao lo-botao--secundario"
+                  disabled={simulando || (pedido.simulacaoPedeCodigo && !codigo)}
+                  onClick={() => void simular()}
+                  data-testid="simular-pagamento"
+                >
                   Simular pagamento (teste)
                 </button>
               </div>

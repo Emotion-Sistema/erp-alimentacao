@@ -44,7 +44,7 @@ import { ErroDeRegra } from "./erros";
 import { AUTOR_DO_PAGAMENTO_ONLINE, AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
 import { descontoDoConvenio } from "./convenios-comum";
 import { notaDoPedidoNoCaixa } from "./fiscal-caixa";
-import { contaQuitada } from "./pedidos";
+import { contaQuitada, recusarPedidoOnline } from "./pedidos";
 import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
 import { entregasDoPedido } from "./retiradas";
 import { exigir, type Ator } from "./sessao";
@@ -87,6 +87,8 @@ export async function travar(trx: Banco, unidadeId: number, pedidoId: number) {
       SELECT id, unidade_id, canal, tipo, mesa, nome FROM pedido WHERE id = ${pedidoId} FOR UPDATE`.execute(trx)
   ).rows[0];
   if (!p || p.unidade_id !== unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+  // Pedido da loja online: o caixa só acompanha (o pagamento e o estorno são pelo provedor; decisão 0057).
+  await recusarPedidoOnline(trx, p.id);
   return p;
 }
 
@@ -587,8 +589,15 @@ const esquemaEstorno = z.object({ pagamentoId: id("Pagamento"), motivo, autoriza
 export async function estornarPagamento(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
   const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
   const d = validar(esquemaEstorno, dados);
-  const pg = (await sql<{ pedido_id: number; unidade_id: number }>`SELECT p.pedido_id, x.unidade_id FROM pedido_pagamento p JOIN pedido x ON x.id = p.pedido_id WHERE p.id = ${d.pagamentoId}`.execute(db)).rows[0];
+  const pg = (
+    await sql<{ pedido_id: number; unidade_id: number; online: boolean }>`
+      SELECT p.pedido_id, x.unidade_id, (p.loja_pagamento_id IS NOT NULL OR x.canal = 'delivery') AS online
+      FROM pedido_pagamento p JOIN pedido x ON x.id = p.pedido_id WHERE p.id = ${d.pagamentoId}`.execute(db)
+  ).rows[0];
   if (!pg || pg.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pagamento não encontrado.");
+  // Pagamento online (E27, decisão 0057): o dinheiro voltaria pelo caixa sem voltar no provedor. A devolução pela porta
+  // do provedor é da parte 2.
+  if (pg.online) throw new ErroDeRegra("conflito", "Pagamento online: a devolução é pelo provedor de pagamento, não pelo caixa.");
   if ((await sql`SELECT 1 FROM pedido_pagamento_estorno WHERE pagamento_id = ${d.pagamentoId}`.execute(db)).rows.length) return calcularConta(db, pg.pedido_id);
   const sessaoId = await sessaoDoCaixa(db, quem);
   const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: "estorno", pagamentoId: d.pagamentoId }, { tipo: "pedido", id: pg.pedido_id });

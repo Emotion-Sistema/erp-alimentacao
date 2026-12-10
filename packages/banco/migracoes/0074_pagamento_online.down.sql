@@ -45,8 +45,13 @@ ALTER TABLE pedido_pagamento DROP COLUMN loja_pagamento_id;
 ALTER TABLE pedido_pagamento ALTER COLUMN sessao_id SET NOT NULL;
 
 DROP TABLE loja_pagamento;
+DROP FUNCTION loja_pagamento_so_avanca();
 DROP TABLE loja_pedido_contato;
+DROP TABLE loja_pedido_link;
 DROP TABLE loja_pedido;
+ALTER TABLE loja_online_config DROP COLUMN porcento_do_livre;
+ALTER TABLE loja_online_config DROP COLUMN unidades_por_pedido;
+ALTER TABLE loja_online_config DROP COLUMN abertos_por_cliente;
 
 ALTER TABLE loja_online_config ADD CONSTRAINT loja_online_config_pagamento_online_check CHECK (NOT pagamento_online);
 DELETE FROM usuario WHERE login = 'sistema.loja_online';
