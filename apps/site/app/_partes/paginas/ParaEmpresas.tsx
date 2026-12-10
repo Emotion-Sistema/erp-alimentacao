@@ -57,6 +57,12 @@ export function PaginaParaEmpresas({ site, c, busca }: { site: Site; c: Conteudo
                 Ver os pacotes
               </a>
             </div>
+            {/* Kit em PDF (E25.7): os mesmos textos e fotos desta página, para mandar a quem decide na empresa. */}
+            <p style={{ marginTop: "0.75rem" }}>
+              <a href="/para-empresas/kit.pdf" data-testid="kit-em-pdf">
+                Baixar o kit para empresas (PDF)
+              </a>
+            </p>
           </div>
           <div className="site-mosaico">
             {c.fotosDaAbertura.map((f, i) => (

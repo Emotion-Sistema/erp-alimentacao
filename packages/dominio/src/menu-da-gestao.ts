@@ -111,6 +111,8 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/site/almoco", texto: "Almoço da semana", curto: "Almoço", acao: "almoco.escolher", icone: "calendario" },
       // Equipe no site (E25.6, decisão 0055): a autorização de imagem de cada funcionário; só com ela a pessoa vai ao site.
       { caminho: "/site/equipe", texto: "Equipe no site", curto: "Equipe", acao: "equipe.site", icone: "pessoas" },
+      // Visitas do site (E25.7, decisão 0056): medição própria, sem cookies e sem dado pessoal (só contagens).
+      { caminho: "/site/visitas", texto: "Visitas do site", curto: "Visitas", acao: "site.editar", icone: "grafico" },
     ],
   },
   {

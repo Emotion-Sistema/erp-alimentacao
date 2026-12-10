@@ -370,6 +370,14 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         icone: "pessoas",
       },
       {
+        // Visitas do site (E25.7, decisão 0056): medição própria, sem cookies e sem dado pessoal (só contagens).
+        caminho: "/site/visitas",
+        texto: "Visitas do site",
+        curto: "Visitas",
+        acao: "site.editar",
+        icone: "grafico",
+      },
+      {
         // Convênio de almoço para empresas (E21 parte 4, S9, decisão 0047): as regras de cada acordo e a lista de pessoas.
         // Sócios e administrador (convenios.gerenciar; hipótese). A fatura mensal fica no aplicativo Financeiro.
         caminho: "/convenios",

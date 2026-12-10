@@ -51,6 +51,14 @@ function pool(): Pool | null {
   return estado.pool;
 }
 
+/**
+ * O pool do papel de gravação do site (erp_site_orcamento), também usado pela medição própria (E25.7, medicao.ts) para
+ * somar as contagens uma vez por minuto. Nulo sem DATABASE_URL_SITE_ORCAMENTO.
+ */
+export function poolDeGravacaoDoSite(): Pool | null {
+  return pool();
+}
+
 /** Grava pela função do banco. true = registrado agora; false = esta chave já tinha sido registrada. */
 async function registrar(p: Pool, pedido: PedidoDeOrcamento, prazoMinimo: number): Promise<boolean> {
   const c = await p.connect();

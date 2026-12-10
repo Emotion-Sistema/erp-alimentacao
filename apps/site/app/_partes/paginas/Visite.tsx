@@ -4,14 +4,15 @@ import { SEMANA, horarioDoDia } from "../../conteudo";
 import { DadosEstruturados } from "../DadosEstruturados";
 import { FotoDoPainel } from "../Foto";
 import { IconeDoSite } from "../Icones";
+import type { DiaDoHorario } from "../agora";
 import type { Site } from "../site";
 
 /** Visite (E25.1; textos e fotos no painel desde a E25.4). Endereço e contatos: Dados da casa; horário: conteudo.ts. */
-export function PaginaVisite({ site, c }: { site: Site; c: ConteudoDe<"visite"> }) {
+export function PaginaVisite({ site, c, horarios }: { site: Site; c: ConteudoDe<"visite">; horarios?: readonly DiaDoHorario[] }) {
   const e = site.geral.endereco;
   return (
     <Casca site={site} atual="/visite">
-      <DadosEstruturados site={site} />
+      <DadosEstruturados site={site} horarios={horarios} />
       <section className="site-faixa site-g" aria-labelledby="visite-titulo">
         <div className="site-in site-lado" style={{ alignItems: "start" }}>
           <div>

@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import type { ConteudoDe } from "@erp/dominio/site-cms";
 import { Casca, ForaDoAr } from "../casca";
 import { PAGINAS_DE_SERVICO, type PaginaDeServico } from "../conteudo";
-import { JsonLd } from "./DadosEstruturados";
+import { casaCitada, enderecoDaCasa, JsonLd } from "./DadosEstruturados";
 import { ENDERECO_DO_SITE } from "./endereco-do-site";
 import { FotoDoPainel } from "./Foto";
 import { metadados } from "./metadados";
@@ -77,12 +77,7 @@ export function dadosDoServico(site: Site, p: PaginaDeServico, c: ConteudoDe<"se
     description: c.google.descricao,
     url: `${ENDERECO_DO_SITE}${p.caminho}`,
     image: `${ENDERECO_DO_SITE}/compartilhar/${p.imagem}.jpg`,
-    provider: {
-      "@type": ["Restaurant", "CafeOrCoffeeShop"],
-      name: g.nome,
-      url: ENDERECO_DO_SITE,
-      address: { "@type": "PostalAddress", addressLocality: g.endereco.cidade, addressRegion: g.endereco.estado, addressCountry: "BR" },
-    },
+    provider: { ...casaCitada(site), url: ENDERECO_DO_SITE, address: enderecoDaCasa(site) },
     areaServed: { "@type": "City", name: g.endereco.cidade },
     audience: { "@type": "BusinessAudience", name: "Empresas" },
     potentialAction: {
