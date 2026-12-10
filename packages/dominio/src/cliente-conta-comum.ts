@@ -36,6 +36,8 @@ export const SESSAO_DIAS = 90;
 
 /** A resposta de todo pedido de vínculo com convênio: a mesma, ache ou não (ninguém descobre onde uma pessoa trabalha). */
 export const PEDIDO_DE_CONVENIO_ENVIADO = "Pedido enviado: a loja vai confirmar com a empresa. O desconto aparece quando for aprovado.";
+/** Pagamento online ligado (E27 parte 1): o desconto do convênio entra quando o limite e a fatura chegarem (parte 3). */
+export const CONVENIO_NO_PAGAMENTO_ONLINE = "O desconto do convênio ainda não vale no pagamento online. Ele entra em breve.";
 /** A resposta de toda tentativa de vínculo de funcionário que não deu certo: uma só, sem dizer o motivo. */
 export const FUNCIONARIO_NAO_LIGOU = "Não deu para ligar o desconto de funcionário com estes dados.";
 

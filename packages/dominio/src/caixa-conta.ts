@@ -41,10 +41,10 @@ import {
   type PagamentoDaConta,
 } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
-import { AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
+import { AUTOR_DO_PAGAMENTO_ONLINE, AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
 import { descontoDoConvenio } from "./convenios-comum";
 import { notaDoPedidoNoCaixa } from "./fiscal-caixa";
-import { contaQuitada } from "./pedidos";
+import { contaQuitada, recusarPedidoOnline } from "./pedidos";
 import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
 import { entregasDoPedido } from "./retiradas";
 import { exigir, type Ator } from "./sessao";
@@ -87,6 +87,8 @@ export async function travar(trx: Banco, unidadeId: number, pedidoId: number) {
       SELECT id, unidade_id, canal, tipo, mesa, nome FROM pedido WHERE id = ${pedidoId} FOR UPDATE`.execute(trx)
   ).rows[0];
   if (!p || p.unidade_id !== unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+  // Pedido da loja online: o caixa só acompanha (o pagamento e o estorno são pelo provedor; decisão 0057).
+  await recusarPedidoOnline(trx, p.id);
   return p;
 }
 
@@ -115,10 +117,21 @@ export async function calcularConta(db: Banco, pedidoId: number, opcoes: { comNo
       ORDER BY r.numero, i.id`.execute(db)
   ).rows.map((l) => ({ itemId: l.id, produto: l.produto, quantidade: l.qtd, unitarioCentavos: l.unitario, totalCentavos: l.unitario * l.qtd, cliente: l.cliente, categoriaId: l.categoria }));
   const itensCentavos = linhas.reduce((t, l) => t + l.totalCentavos, 0);
-  const desconto = await descontoAtual(db, pedidoId, linhas, itensCentavos);
+  // Pedido online (E27, decisão 0057): o desconto e a taxa de entrega são os gravados no "Pagar" (os do valor pago). Antes
+  // da liberação (nada enviado), a conta é zero.
+  const online = (
+    await sql<{ desconto: number; tipo: string | null; entrega: number }>`
+      SELECT desconto_centavos AS desconto, desconto_tipo AS tipo, taxa_entrega_centavos AS entrega FROM loja_pedido WHERE pedido_id = ${pedidoId}`.execute(db)
+  ).rows[0];
+  const desconto: DescontoDaConta | null = online
+    ? itensCentavos > 0 && online.desconto > 0
+      ? { tipo: "valor", centavos: online.desconto, motivo: online.tipo === "convenio" ? "Convênio de empresa (loja online)" : "Desconto de funcionário (loja online)", autorizadoPor: "Loja online (sistema)" }
+      : null
+    : await descontoAtual(db, pedidoId, linhas, itensCentavos);
+  const entregaCentavos = online && itensCentavos > 0 ? online.entrega : 0;
   const base = itensCentavos - (desconto?.centavos ?? 0);
   const servicoCentavos = parteEmCentavos(base, p.servico_porcento);
-  const totalCentavos = base + servicoCentavos;
+  const totalCentavos = base + servicoCentavos + entregaCentavos;
   const pagamentos = await pagamentosDoPedido(db, pedidoId);
   const pagoCentavos = pagamentos.filter((x) => !x.estorno).reduce((t, x) => t + x.valorCentavos, 0);
   if (desconto?.tipo === "convenio") {
@@ -144,6 +157,7 @@ export async function calcularConta(db: Banco, pedidoId: number, opcoes: { comNo
     desconto,
     servicoPorcento: p.servico_porcento,
     servicoCentavos,
+    entregaCentavos,
     totalCentavos,
     pagoCentavos,
     saldoCentavos: totalCentavos - pagoCentavos,
@@ -260,9 +274,10 @@ async function pagamentosDoPedido(db: Banco, pedidoId: number): Promise<Pagament
     e_em: Date | null;
     pagador: string | null;
     pix_cobranca_id: number | null;
+    loja_pagamento_id: number | null;
   }>`
-    SELECT p.id, p.forma, p.pix_cobranca_id, p.bandeira, p.comprovante, p.valor_centavos AS valor, p.recebido_centavos AS recebido,
-      coalesce(u.nome, ${AUTOR_DO_PROVEDOR_PIX}) AS por, p.em, p.pagador,
+    SELECT p.id, p.forma, p.pix_cobranca_id, p.loja_pagamento_id, p.bandeira, p.comprovante, p.valor_centavos AS valor, p.recebido_centavos AS recebido,
+      coalesce(u.nome, CASE WHEN p.loja_pagamento_id IS NOT NULL THEN ${AUTOR_DO_PAGAMENTO_ONLINE} ELSE ${AUTOR_DO_PROVEDOR_PIX} END) AS por, p.em, p.pagador,
       e.motivo AS e_motivo, ua.nome AS e_autorizou, ue.nome AS e_por, e.em AS e_em
     -- Sem pessoa: o Pago veio do provedor Pix (decisão 0043).
     FROM pedido_pagamento p LEFT JOIN usuario u ON u.id = p.por
@@ -281,7 +296,7 @@ async function pagamentosDoPedido(db: Banco, pedidoId: number): Promise<Pagament
     em: x.em.toISOString(),
     estorno: x.e_em ? { motivo: x.e_motivo!, autorizadoPor: x.e_autorizou!, por: x.e_por!, em: x.e_em.toISOString() } : null,
     pagador: x.pagador,
-    ...(x.pix_cobranca_id === null ? {} : { doBanco: true }),
+    ...(x.pix_cobranca_id === null && x.loja_pagamento_id === null ? {} : { doBanco: true }),
   }));
 }
 
@@ -574,8 +589,15 @@ const esquemaEstorno = z.object({ pagamentoId: id("Pagamento"), motivo, autoriza
 export async function estornarPagamento(db: Banco, ator: Ator | null, dados: unknown): Promise<ContaNoCaixa> {
   const quem = await daUnidade(db, ator, "pagamento.marcar_pago");
   const d = validar(esquemaEstorno, dados);
-  const pg = (await sql<{ pedido_id: number; unidade_id: number }>`SELECT p.pedido_id, x.unidade_id FROM pedido_pagamento p JOIN pedido x ON x.id = p.pedido_id WHERE p.id = ${d.pagamentoId}`.execute(db)).rows[0];
+  const pg = (
+    await sql<{ pedido_id: number; unidade_id: number; online: boolean }>`
+      SELECT p.pedido_id, x.unidade_id, (p.loja_pagamento_id IS NOT NULL OR x.canal = 'delivery') AS online
+      FROM pedido_pagamento p JOIN pedido x ON x.id = p.pedido_id WHERE p.id = ${d.pagamentoId}`.execute(db)
+  ).rows[0];
   if (!pg || pg.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pagamento não encontrado.");
+  // Pagamento online (E27, decisão 0057): o dinheiro voltaria pelo caixa sem voltar no provedor. A devolução pela porta
+  // do provedor é da parte 2.
+  if (pg.online) throw new ErroDeRegra("conflito", "Pagamento online: a devolução é pelo provedor de pagamento, não pelo caixa.");
   if ((await sql`SELECT 1 FROM pedido_pagamento_estorno WHERE pagamento_id = ${d.pagamentoId}`.execute(db)).rows.length) return calcularConta(db, pg.pedido_id);
   const sessaoId = await sessaoDoCaixa(db, quem);
   const autorizou = await conferirQuemAutoriza(db, quem, d.autorizacao, { operacao: "estorno", pagamentoId: d.pagamentoId }, { tipo: "pedido", id: pg.pedido_id });

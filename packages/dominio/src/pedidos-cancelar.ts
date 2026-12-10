@@ -24,7 +24,7 @@ import { q4DaFracao, q4DoBanco } from "./estoque-comum";
 import { Fracao } from "./fichas-comum";
 import { NOME_DO_MOTIVO, TIPOS_DE_MOTIVO } from "./pedidos-comum";
 import { pode } from "./permissoes";
-import { pedidoFechado, contaQuitada } from "./pedidos";
+import { pedidoFechado, contaQuitada, recusarPedidoOnline } from "./pedidos";
 import { calcularConta, conferirFaturaDaConta } from "./caixa-conta";
 import { pagouAMais, reais } from "./caixa-comum";
 import { exigir, type Ator } from "./sessao";
@@ -110,6 +110,8 @@ async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Pro
         SELECT p.id, p.aberto_por FROM pedido p WHERE p.id = ${d.pedidoId} AND p.unidade_id = ${unidadeId} FOR UPDATE`.execute(trx)
     ).rows[0];
     if (!ped) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+    // Pedido da loja online: cancelar devolveria o estoque sem devolver o dinheiro (o estorno é da E27 parte 2).
+    await recusarPedidoOnline(trx, ped.id);
     // Fechado conferido depois da trava, em outra consulta (vê o que quem segurava a trava gravou).
     const fechado = await pedidoFechado(trx, ped.id);
     // 2. A mesma chave de novo devolve o que foi gravado (dois toques, reenvio do aparelho).

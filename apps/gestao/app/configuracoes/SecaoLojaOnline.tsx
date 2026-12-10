@@ -25,10 +25,14 @@ import { Bloco, emFrase, ErroDaLeitura, usarAvisoRapido, usarPendencia } from ".
 const emTexto = (c: number) => reais(c).replace("R$ ", "");
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 
-type Formulario = { entrega: boolean; retirada: boolean; minimo: string; freteGratis: string; limite: string; faixa: FaixaDeMinutos; prazo: string };
+type Formulario = { entrega: boolean; retirada: boolean; pagamento: boolean; abertos: string; unidades: string; porcento: string; minimo: string; freteGratis: string; limite: string; faixa: FaixaDeMinutos; prazo: string };
 const doServidor = (c: ConfigDaLojaOnline): Formulario => ({
   entrega: c.aceitaEntrega,
   retirada: c.aceitaRetirada,
+  pagamento: c.pagamentoOnline,
+  abertos: String(c.abertosPorCliente),
+  unidades: String(c.unidadesPorPedido),
+  porcento: String(c.porcentoDoLivre),
   minimo: c.pedidoMinimoCentavos ? emTexto(c.pedidoMinimoCentavos) : "",
   freteGratis: c.freteGratisAcimaCentavos === null ? "" : emTexto(c.freteGratisAcimaCentavos),
   limite: c.limitePorFaixa === null ? "" : String(c.limitePorFaixa),
@@ -47,7 +51,7 @@ export function LojaOnline() {
   const [dados, setDados] = useState<LojaOnlineNaGestao | null>(null);
   const [form, setForm] = useState<Formulario | null>(null);
   const [erroGeral, setErroGeral] = useState("");
-  const [erros, setErros] = useState<{ receber?: string; minimo?: string; frete?: string; limite?: string; prazo?: string }>({});
+  const [erros, setErros] = useState<{ receber?: string; pagamento?: string; minimo?: string; frete?: string; limite?: string; prazo?: string }>({});
   const [erroBairro, setErroBairro] = useState("");
   const [erroPausa, setErroPausa] = useState("");
   const [gaveta, setGaveta] = useState<{ bairro?: BairroNaGestao } | null>(null);
@@ -85,6 +89,8 @@ export function LojaOnline() {
     base && form
       ? ([
           (form.entrega !== base.entrega || form.retirada !== base.retirada) && "Formas de receber",
+          (form.pagamento !== base.pagamento || form.abertos.trim() !== base.abertos || form.unidades.trim() !== base.unidades || form.porcento.trim() !== base.porcento) &&
+            "Pagamento online",
           centavosDoTexto(form.minimo || "0") !== centavosDoTexto(base.minimo || "0") && "Pedido mínimo",
           (form.freteGratis.trim() ? centavosDoTexto(form.freteGratis) : null) !== (base.freteGratis ? centavosDoTexto(base.freteGratis) : null) && "Frete grátis",
           (form.limite.trim() !== base.limite || form.faixa !== base.faixa) && "Limite de pedidos",
@@ -110,11 +116,15 @@ export function LojaOnline() {
       limitePorFaixa: inteiro(form.limite, null),
       faixaMinutos: form.faixa,
       prazoExtraMin: inteiro(form.prazo, 0),
+      pagamentoOnline: form.pagamento,
+      abertosPorCliente: inteiro(form.abertos, 2),
+      unidadesPorPedido: inteiro(form.unidades, 30),
+      porcentoDoLivre: inteiro(form.porcento, 50),
     });
     if (!r.ok || !r.dados) {
       // O erro aparece no bloco a que ele se refere.
       const m = r.mensagem;
-      setErros(/mínimo/i.test(m) ? { minimo: m } : /frete/i.test(m) ? { frete: m } : /limite|faixa/i.test(m) ? { limite: m } : /prazo/i.test(m) ? { prazo: m } : { receber: m });
+      setErros(/aguardando|unidades|estoque livre/i.test(m) ? { pagamento: m } : /mínimo/i.test(m) ? { minimo: m } : /frete/i.test(m) ? { frete: m } : /limite|faixa/i.test(m) ? { limite: m } : /prazo/i.test(m) ? { prazo: m } : { receber: m });
       return false;
     }
     aplicar(r.dados, true);
@@ -220,6 +230,52 @@ export function LojaOnline() {
           checked={form.retirada}
           onChange={(e) => mudar({ retirada: e.target.checked })}
           data-testid="lo-retirada"
+        />
+      </Bloco>
+
+      <Bloco
+        id="loja-online-pagamento"
+        titulo="Pagamento online"
+        explicacao="O cliente paga por Pix na própria loja online. O pedido só vai para a cozinha quando o banco confirma o pagamento. Funciona quando o servidor tem um provedor de pagamento ligado."
+        erro={erros.pagamento}
+      >
+        <Marcador
+          rotulo="Aceitar pagamento online"
+          explicacao="Desligado: a loja mostra o pedido e o total, mas não recebe pedidos."
+          exemplo="Ligado: aparece o botão Pagar com Pix."
+          checked={form.pagamento}
+          onChange={(e) => mudar({ pagamento: e.target.checked })}
+          data-testid="lo-pagamento-online"
+        />
+        <Campo
+          rotulo="Pedidos esperando o pagamento, por cliente"
+          explicacao="Quantos pedidos sem pagar o mesmo telefone, conta ou internet pode ter ao mesmo tempo."
+          exemplo="2"
+          inputMode="numeric"
+          className="cfg-minutos"
+          value={form.abertos}
+          onChange={(e) => mudar({ abertos: e.target.value })}
+          data-testid="lo-abertos"
+        />
+        <Campo
+          rotulo="Unidades por pedido online"
+          explicacao="Pedido maior que isso fala com a loja."
+          exemplo="30"
+          inputMode="numeric"
+          className="cfg-minutos"
+          value={form.unidades}
+          onChange={(e) => mudar({ unidades: e.target.value })}
+          data-testid="lo-unidades"
+        />
+        <Campo
+          rotulo="Parte do estoque livre que um pedido online pode reservar (%)"
+          explicacao="Um pedido esperando o pagamento não segura mais que isso do que está livre de cada ingrediente."
+          exemplo="50"
+          inputMode="numeric"
+          className="cfg-minutos"
+          value={form.porcento}
+          onChange={(e) => mudar({ porcento: e.target.value })}
+          data-testid="lo-porcento"
         />
       </Bloco>
 

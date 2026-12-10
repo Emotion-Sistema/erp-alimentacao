@@ -9,6 +9,8 @@ const PORTA_LOJA = PORTA + 1;
 const PORTA_SITE = PORTA + 2;
 export const URL_GESTAO = `http://localhost:${PORTA}`;
 export const URL_LOJA = `http://localhost:${PORTA_LOJA}`;
+/** O código de teste do "Simular pagamento" da loja (homologação; E27, decisão 0057): de mentira, só para teste. */
+export const CODIGO_DO_SIMULADOR = "codigo-de-teste-da-tela";
 export const URL_SITE = `http://localhost:${PORTA_SITE}`;
 // Banco dos testes de tela: dá para trocar (ex.: revisão em paralelo), mas sempre um "_teste".
 export const BANCO = process.env.DATABASE_URL_TELA ?? "postgres://erp:erp@localhost:5432/erp_tela_teste";
@@ -77,7 +79,19 @@ export default defineConfig({
       // Comanda pela mesa (RC-20): a loja usa o mesmo banco dos testes. Loja online (E26): o cardápio sem memória no
       // servidor (os testes pausam e mudam regras e conferem na hora).
       // Conta do cliente (E26 parte 2): o código de entrada pelo simulador, como na homologação.
-      env: { DATABASE_URL: BANCO, LOJA_CACHE_SEGUNDOS: "0", ERP_AMBIENTE: "homologacao", ERP_CODIGO_ENVIO: "simulador" },
+      env: {
+        DATABASE_URL: BANCO,
+        LOJA_CACHE_SEGUNDOS: "0",
+        ERP_AMBIENTE: "homologacao",
+        ERP_CODIGO_ENVIO: "simulador",
+        // Pagamento online (E27): o Pix de simulação, com o segredo só do simulador e o código de teste da homologação.
+        ERP_PIX_PROVEDOR: "simulador",
+        ERP_PIX_SIMULADOR_SEGREDO: "segredo-de-mentira-do-simulador-so-para-teste-de-tela",
+        ERP_PIX_SIMULADOR_CODIGO: CODIGO_DO_SIMULADOR,
+        // Como no servidor (atrás do Caddy): a loja usa o IP do cabeçalho. Em produção, sem IP, o "Pagar" fica
+        // indisponível (decisão 0057); os testes que pagam mandam um IP fictício.
+        CONFIAR_PROXY: "1",
+      },
       url: `http://localhost:${PORTA_LOJA}/`,
       timeout: 300_000,
       reuseExistingServer: !!process.env.REUSAR_SERVIDOR,

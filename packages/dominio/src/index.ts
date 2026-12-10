@@ -38,6 +38,7 @@ export * from "./fichas-importar";
 export * from "./site-precos";
 export * from "./loja-online";
 export * from "./cliente-conta";
+export * from "./loja-pagamento";
 export * from "./site-vitrine";
 export * from "./site-cms";
 export * from "./site-cms-comum";

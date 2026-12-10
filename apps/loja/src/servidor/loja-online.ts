@@ -9,16 +9,31 @@
  * - memória curta no servidor: o cardápio fica alguns segundos (o cálculo da disponibilidade é pesado) e a revisão
  *   também, pelo CONTEÚDO do carrinho (o mesmo carrinho revisado de novo, ou o mesmo corpo repetido com outra chave,
  *   não refaz a conta). O "pagar" nunca.
- * Nenhuma rota grava pedido: "pagar" é recusado até a E27.
+ * Pagamento online (E27, decisão 0057): "pagar" grava o pedido aguardando pagamento com a reserva e gera o Pix pelo
+ * provedor do AMBIENTE (nunca o que a tela diz). Só a confirmação autenticada do provedor (rota de aviso do Pix, na
+ * gestão) libera o pedido. O link de acompanhamento só lê; o "Simular pagamento (teste)" só existe com o simulador.
  */
 import { createHash } from "node:crypto";
 import { banco, type Banco } from "@erp/banco";
-import { cardapioOnline, chaveDoLimite, limitarRequisicoes, pedirOnline, revisarPedidoOnline, type CardapioOnline, type RevisaoDoPedidoOnline } from "@erp/dominio";
+import {
+  cardapioOnline,
+  chaveDoLimite,
+  limitarRequisicoes,
+  pagarPedidoOnline,
+  provedorPixDoAmbiente,
+  revisarPedidoOnline,
+  simularPagamentoOnline,
+  verPedidoOnline,
+  type CardapioOnline,
+  type ProvedorPix,
+  type RevisaoDoPedidoOnline,
+} from "@erp/dominio";
 import { contaDoAparelho } from "./conta";
 import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro } from "./http";
 
 /** Carrinho com 30 linhas, cada uma com escolhas e observação, cabe com folga. */
 const CORPO_MAXIMO = 16 * 1024;
+const PAGAMENTO_INDISPONIVEL = "O pagamento online não está disponível agora.";
 const ERRO_INTERNO = "Algo deu errado. Tente de novo daqui a pouco.";
 
 /** Permite trocar o banco nos testes. */
@@ -28,6 +43,14 @@ export function usarBanco(fn: () => Banco) {
   cache = null;
   revisoes.clear();
 }
+/** O provedor Pix do ambiente (pela configuração do servidor; nulo: sem pagamento online). Os testes trocam. */
+let obterPix: (db: Banco) => ProvedorPix | null = (db) => provedorPixDoAmbiente(db).provedor;
+export function usarPix(fn: (db: Banco) => ProvedorPix | null) {
+  obterPix = fn;
+  cache = null;
+  revisoes.clear();
+}
+const noAmbiente = (pix: ProvedorPix | null) => ({ pagamentoNoAmbiente: pix !== null, simulacao: pix?.simulacao === true });
 
 /** Segundos do cardápio na memória (LOJA_CACHE_SEGUNDOS; 0 = sem memória, como nos testes de tela). */
 const cacheMs = () => {
@@ -48,6 +71,9 @@ export const LIMITES = {
   cardapio: { ip: 120, carrinho: 0, todos: 60_000 },
   revisar: { ip: 60, carrinho: 40, todos: 30_000 },
   pedir: { ip: 10, carrinho: 10, todos: 6_000 },
+  // O link de acompanhamento se atualiza a cada poucos segundos (20 por minuto por aparelho).
+  pedido: { ip: 120, carrinho: 0, todos: 60_000 },
+  simular: { ip: 10, carrinho: 0, todos: 600 },
 } satisfies Record<string, Limites>;
 
 async function limitar(db: Banco, rota: keyof typeof LIMITES, req: Request, chave: unknown) {
@@ -69,7 +95,7 @@ export async function verCardapio(req: Request): Promise<Response> {
     const db = obterBanco();
     await limitar(db, "cardapio", req, null);
     const agora = Date.now();
-    if (!cache || agora - cache.em >= cacheMs()) cache = { em: agora, dados: await cardapioOnline(db) };
+    if (!cache || agora - cache.em >= cacheMs()) cache = { em: agora, dados: await cardapioOnline(db, noAmbiente(obterPix(db))) };
     return json(cache.dados);
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
@@ -90,7 +116,7 @@ export async function revisar(req: Request): Promise<Response> {
     const agora = Date.now();
     const guardada = conteudo ? revisoes.get(conteudo) : undefined;
     if (guardada && agora - guardada.em < cacheMs() && typeof chave === "string" && /^[A-Za-z0-9_-]{8,100}$/.test(chave)) return json({ ...guardada.dados, chave });
-    const dados = await revisarPedidoOnline(db, corpo, { contaId });
+    const dados = await revisarPedidoOnline(db, corpo, { contaId, ...noAmbiente(obterPix(db)) });
     if (conteudo && cacheMs() > 0) {
       if (revisoes.size >= REVISOES_GUARDADAS) for (const [k, v] of revisoes) if (agora - v.em >= cacheMs() || revisoes.size >= REVISOES_GUARDADAS) revisoes.delete(k);
       revisoes.set(conteudo, { em: agora, dados });
@@ -107,7 +133,43 @@ export async function pedir(req: Request): Promise<Response> {
     const db = obterBanco();
     const corpo = await corpoJson(req, CORPO_MAXIMO);
     await limitar(db, "pedir", req, chaveDoCorpo(corpo));
-    return await pedirOnline(corpo);
+    // Sem o IP de quem pede (CONFIAR_PROXY=1 faltando atrás do proxy), o teto por IP some e o teto por telefone se contorna
+    // com números inventados: em produção, o "Pagar" fica indisponível e o log diz por quê (sem dado pessoal).
+    const ip = ipDe(req);
+    if (!ip && process.env.NODE_ENV === "production") {
+      console.error(JSON.stringify({ nivel: "erro", mensagem: "pagar recusado: sem o IP de quem pede (confira CONFIAR_PROXY=1 na loja)" }));
+      return json({ erro: "conflito", mensagem: PAGAMENTO_INDISPONIVEL }, 409);
+    }
+    // O provedor e a conta vêm do servidor (ambiente e cookie do aparelho); o valor é recalculado no domínio.
+    return json(await pagarPedidoOnline(db, corpo, { contaId: await contaDoAparelho(db, req), ip }, obterPix(db)));
+  } catch (e) {
+    return respostaDeErro(e, ERRO_INTERNO);
+  }
+}
+
+/** GET /api/loja/pedido/<segredo>: o pedido pelo link de acompanhamento (só leitura). Sem o segredo certo: 404. */
+export async function verPedido(req: Request, segredo: string): Promise<Response> {
+  try {
+    const db = obterBanco();
+    await limitar(db, "pedido", req, null);
+    const pix = obterPix(db);
+    const p = await verPedidoOnline(db, segredo, { simulacao: pix?.simulacao === true });
+    return p ? json(p) : json({ erro: "nao_encontrado", mensagem: "Pedido não encontrado." }, 404);
+  } catch (e) {
+    return respostaDeErro(e, ERRO_INTERNO);
+  }
+}
+
+/** POST /api/loja/pedido/<segredo>/simular: só com o provedor de simulação (homologação e treino; nunca em produção). */
+export async function simularPagamento(req: Request, segredo: string): Promise<Response> {
+  try {
+    conferirOrigem(req, { exigir: true });
+    const db = obterBanco();
+    await limitar(db, "simular", req, null);
+    // Na homologação, o código de teste vem no corpo (nunca na URL, que fica no histórico).
+    const corpo = await corpoJson(req, 1024).catch(() => null);
+    const codigo = corpo && typeof corpo === "object" && "codigo" in corpo ? (corpo as { codigo: unknown }).codigo : null;
+    return json(await simularPagamentoOnline(db, segredo, obterPix(db), codigo));
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }

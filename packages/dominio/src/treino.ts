@@ -15,6 +15,7 @@ import { ErroDeRegra } from "./erros";
 import { CARGOS, NOME_DO_CARGO, pode, type Cargo } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
 import { ROTEIROS, roteiroDoCargo } from "./treino-roteiros";
+import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
 
 /** Nome do banco de treino: termina em "treino" (erp_treino) ou, nos testes automáticos, em "treino_teste". */
 export const NOME_DE_BANCO_DE_TREINO = /^[a-z0-9_]*treino(_teste)?$/;
@@ -72,7 +73,10 @@ export async function lerBancoDoTreino(db: Banco): Promise<BancoConferido> {
         to_regclass('public.usuario') IS NOT NULL AS tem_usuario`.execute(db)
   ).rows[0]!;
   const marcado = r.tem_tabela ? (await sql<{ n: number }>`SELECT count(*)::int AS n FROM treino_ambiente`.execute(db)).rows[0]!.n > 0 : false;
-  const usuarios = r.tem_usuario ? (await sql<{ n: number }>`SELECT count(*)::int AS n FROM usuario`.execute(db)).rows[0]!.n : 0;
+  // Os usuários técnicos (migração, desligados e sem senha) não são pessoas: não contam.
+  const usuarios = r.tem_usuario
+    ? (await sql<{ n: number }>`SELECT count(*)::int AS n FROM usuario WHERE login <> ALL(${[...LOGINS_TECNICOS]}::text[])`.execute(db)).rows[0]!.n
+    : 0;
   return { nome: r.nome, marcado, usuarios };
 }
 

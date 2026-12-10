@@ -37,6 +37,7 @@
     "./configuracoes": "./src/configuracoes-comum.ts",
     "./loja-online": "./src/loja-online-comum.ts",
     "./cliente-conta": "./src/cliente-conta-comum.ts",
+    "./loja-pagamento": "./src/loja-pagamento-comum.ts",
     "./tabela-de-cargos": "./src/tabela-de-cargos.ts"
   },
   "scripts": {

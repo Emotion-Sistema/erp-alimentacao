@@ -4,6 +4,7 @@ import { criarBanco, sql, type Banco } from "@erp/banco";
 import { recriarBancoDeTeste } from "../../../packages/banco/src/migrar";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { entrar, prepararPrimeiroAcesso } from "../src/index";
+import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 
 const base = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
 // Um banco só desta execução (com o número do processo): duas suítes ao mesmo tempo (dois chats, o
@@ -34,7 +35,8 @@ describe("primeiro acesso do servidor", () => {
   it("recusa dados inválidos sem gravar nada", async () => {
     await expect(prepararPrimeiroAcesso(db, { ...dados, senha: "curta" })).rejects.toMatchObject({ codigo: "dados_invalidos" });
     await expect(prepararPrimeiroAcesso(db, { ...dados, login: "Com Espaço" })).rejects.toMatchObject({ codigo: "dados_invalidos" });
-    const n = await db.selectFrom("usuario").select(sql<number>`count(*)::int`.as("n")).executeTakeFirstOrThrow();
+    // Só os usuários técnicos da migração (desligados e sem senha): nenhuma pessoa.
+    const n = await db.selectFrom("usuario").select(sql<number>`count(*)::int`.as("n")).where("login", "not in", [...LOGINS_TECNICOS]).executeTakeFirstOrThrow();
     expect(n.n).toBe(0);
   });
 
@@ -59,7 +61,7 @@ describe("primeiro acesso do servidor", () => {
     ]);
     const setores = await db.selectFrom("setor").select("nome").execute();
     expect(setores).toHaveLength(4);
-    const u = await db.selectFrom("usuario").select(["senha_hash", "totp_segredo"]).executeTakeFirstOrThrow();
+    const u = await db.selectFrom("usuario").select(["senha_hash", "totp_segredo"]).where("login", "not in", [...LOGINS_TECNICOS]).executeTakeFirstOrThrow();
     expect(u.senha_hash).not.toContain(dados.senha);
     expect(u.totp_segredo).toBeNull();
     const audit = await db.selectFrom("auditoria").select(["acao", "detalhes"]).execute();
@@ -69,7 +71,7 @@ describe("primeiro acesso do servidor", () => {
   });
 
   it("o dono entra com a própria senha e ainda precisa configurar o segundo fator", async () => {
-    const { login } = await db.selectFrom("usuario").select("login").executeTakeFirstOrThrow();
+    const { login } = await db.selectFrom("usuario").select("login").where("login", "not in", [...LOGINS_TECNICOS]).executeTakeFirstOrThrow();
     const r = await entrar(db, { login, senha: dados.senha }, { ip: null, agente: "teste" });
     expect(r.ator.cargos).toEqual(["dono"]);
     expect(r.ator.segundoFator).toBe("pendente");

@@ -17,6 +17,7 @@ import { randomBytes } from "node:crypto";
 import { sql, type Banco } from "@erp/banco";
 // Pelo índice do pacote: os módulos do caixa se importam entre si numa ordem certa.
 import { abrirCaixa, CARGOS, criarTerminal, definirLinhas, fecharCaixa, hashToken, registrarEntrada, semear, situacaoDoCaixa, type Ator } from "./index";
+import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
 
 /** Logins dos usuários fictícios da semente (um por cargo: o código com "_" trocado por "."). */
 export const LOGINS_DA_SEMENTE: readonly string[] = CARGOS.map((c) => c.replace("_", "."));
@@ -38,7 +39,7 @@ export async function exigirBancoDeExemplo(db: Banco, oQue: "Movimento de exempl
   if (process.env.NODE_ENV === "production") throw new Error(`${oQue} não roda em produção.`);
   const r = (
     await sql<{ nome: string; de_fora: number }>`
-      SELECT current_database() AS nome, (SELECT count(*)::int FROM usuario WHERE NOT (login = ANY(${[...LOGINS_DA_SEMENTE]}::text[]))) AS de_fora`.execute(db)
+      SELECT current_database() AS nome, (SELECT count(*)::int FROM usuario WHERE NOT (login = ANY(${[...LOGINS_DA_SEMENTE, ...LOGINS_TECNICOS]}::text[]))) AS de_fora`.execute(db)
   ).rows[0]!;
   const c = bancoAceitaMovimentoDeExemplo(r.nome, r.de_fora);
   if (!c.ok) throw new Error(`${oQue === "Movimento de exemplo" ? "Movimento de exemplo recusado" : "Semente recusada"}: ${c.motivo}.`);

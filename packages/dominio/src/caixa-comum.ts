@@ -166,6 +166,8 @@ export type ContaNoCaixa = {
   desconto: DescontoDaConta | null;
   servicoPorcento: number;
   servicoCentavos: number;
+  /** Taxa de entrega do pedido online (E27); 0 nos outros. */
+  entregaCentavos: number;
   totalCentavos: number;
   pagoCentavos: number;
   saldoCentavos: number;

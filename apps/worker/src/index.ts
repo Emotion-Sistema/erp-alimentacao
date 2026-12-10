@@ -37,7 +37,7 @@ import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
-import { limparDadosCurtosDaLoja } from "@erp/dominio";
+import { conferirPagamentosOnline, limparDadosCurtosDaLoja } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -293,6 +293,28 @@ function voltaDoPix() {
 }
 const relogioDoPix = setInterval(voltaDoPix, PIX_A_CADA_MS);
 
+// Pagamento online da loja (E27, decisão 0057): a cada 30 s, num temporizador próprio, a conferência dos pedidos online
+// (aviso perdido: consulta o provedor; vencido: solta a reserva; "gerando" preso: encerra). Nunca duas voltas juntas.
+const ONLINE_A_CADA_MS = 30_000;
+let onlineEmAndamento: Promise<void> | null = null;
+let erroDoOnline = { texto: "", em: 0 };
+function voltaDoOnline() {
+  if (saindo || onlineEmAndamento) return;
+  onlineEmAndamento = conferirPagamentosOnline(db, pix.provedor)
+    .then((r) => {
+      if (r.pagos + r.expirados + r.falhas > 0) log("info", "conferência dos pagamentos online", r);
+    })
+    .catch((erro: unknown) => {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDoOnline.texto || Date.now() - erroDoOnline.em > 60_000) {
+        log("erro", "falha na conferência dos pagamentos online", { erro: texto });
+        erroDoOnline = { texto, em: Date.now() };
+      }
+    })
+    .finally(() => (onlineEmAndamento = null));
+}
+const relogioDoOnline = setInterval(voltaDoOnline, ONLINE_A_CADA_MS);
+
 // Núcleo fiscal (E20 parte 1, decisão 0048): a cada 5 s, num temporizador próprio, fora do laço da entrega (RC-01); nunca
 // duas voltas juntas neste worker. Dois workers juntos não duplicam nota (trava do documento e referência única).
 const fiscal = emissorFiscalDoAmbiente(db);
@@ -345,6 +367,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(relogioDoGoogle);
     clearInterval(relogioDoFinanceiro);
     clearInterval(relogioDoPix);
+    clearInterval(relogioDoOnline);
     clearInterval(relogioDoFiscal);
     clearInterval(relogioDaLimpezaDaLoja);
     await Promise.all([
@@ -354,6 +377,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
       googleEmAndamento,
       financeiroEmAndamento,
       pixEmAndamento,
+      onlineEmAndamento,
       fiscalEmAndamento,
       limpezaEmAndamento,
     ]);

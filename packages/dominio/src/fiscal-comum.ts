@@ -197,6 +197,8 @@ export type VendaDaNota = {
   /** Tipo do desconto (porcento, valor, cortesia, funcionario, convenio): como aparece na nota é do contador. */
   descontoTipo: string | null;
   servicoCentavos: number;
+  /** Taxa de entrega do pedido online (E27, decisão 0057). Ausente nas notas de antes: 0. */
+  entregaCentavos?: number;
   totalCentavos: number;
   pagamentos: PagamentoDaNota[];
 };

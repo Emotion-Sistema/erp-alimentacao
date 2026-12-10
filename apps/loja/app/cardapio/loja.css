@@ -99,3 +99,13 @@
 .lo-conta { max-width: 640px; overflow-wrap: anywhere; }
 .lo-conta .lo-cartao h2 { font-size: 1.125rem; }
 .lo-codigo { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; letter-spacing: 0.08em; white-space: nowrap; }
+/* Acompanhamento do pedido online (E27): a situação em destaque, o Pix copia e cola e o resumo. */
+.lo-pedido { border-left: 4px solid var(--cor-borda); }
+.lo-pedido--pago { border-left-color: var(--cor-sucesso); }
+.lo-pedido--a_devolver, .lo-pedido--expirado, .lo-pedido--falhou { border-left-color: var(--cor-perigo, var(--cor-borda)); }
+.lo-pix { display: flex; flex-direction: column; gap: 10px; }
+.lo-pix p { margin: 0; }
+.lo-pix__codigo { min-height: 72px; padding: 10px 12px; resize: none; font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.875rem; overflow-wrap: anywhere; }
+.lo-teste { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--selo-info-fundo, var(--cor-superficie)); }
+.lo-resumo li { display: flex; justify-content: space-between; gap: 12px; }
+a.lo-botao { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; align-self: flex-start; }

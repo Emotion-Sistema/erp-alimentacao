@@ -13,6 +13,7 @@ import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
+import { recusarPedidoOnline } from "./pedidos";
 import { tituloDoPedido, TIPOS_DE_MOTIVO, type AlteracaoDePedido, type TipoDeMotivo } from "./pedidos-comum";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
@@ -98,6 +99,7 @@ export async function desistirDoPedido(db: Banco, ator: Ator | null, dados: unkn
         SELECT p.id, p.unidade_id, p.canal, p.aberto_por FROM pedido p WHERE p.id = ${d.data.pedidoId} FOR UPDATE`.execute(trx)
     ).rows[0];
     if (!p || p.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+    await recusarPedidoOnline(trx, p.id);
     // Depois da trava, em outra consulta: vê o fim gravado por quem segurava a trava.
     const fim = (await sql<{ situacao: string; por: number }>`SELECT situacao, por FROM pedido_fim WHERE pedido_id = ${p.id}`.execute(trx)).rows[0];
     if (fim?.situacao === "cancelado" && fim.por === quem.usuarioId) return { pedidoId: p.id, repetido: true };

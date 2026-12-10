@@ -20,6 +20,7 @@ import {
 } from "@erp/dominio/loja-online";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
+import type { RespostaDoPagar } from "@erp/dominio/loja-pagamento";
 
 const GUARDADO = "emotion-loja-carrinho-v1";
 const ESPERA_REVISAO_MS = 400;
@@ -32,7 +33,13 @@ type SituacaoDaConta = { conta: ContaDoCliente | null; entrarDisponivel: boolean
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
 
 const ENDERECO_VAZIO: Endereco = { rua: "", numero: "", complemento: "", referencia: "", cep: "" };
-const sorteio = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+/** A chave do carrinho é o segredo do pedido neste aparelho: sempre sorteada pelo gerador seguro do navegador. */
+const sorteio = () => {
+  // randomUUID só existe em página segura (HTTPS ou localhost); o gerador de valores existe sempre.
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b: Uint8Array = crypto.getRandomValues(new Uint8Array(24));
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+};
 const novaChave = () => `c-${sorteio()}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
 const carrinhoNovo = (): Carrinho => ({ chave: novaChave(), linhas: [], receber: "entrega", bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });
 /** Nome e telefone do convidado no formato que o servidor aceita (ele confere de novo). */
@@ -122,6 +129,8 @@ export function Loja() {
   const [vendo, setVendo] = useState<"cardapio" | "pedido">("cardapio");
   const [aviso, setAviso] = useState("");
   const [pagarTocado, setPagarTocado] = useState(false);
+  const [pagando, setPagando] = useState(false);
+  const [erroPagar, setErroPagar] = useState("");
   const [conta, setConta] = useState<SituacaoDaConta | null>(null);
   const ultimaRevisao = useRef(0);
   const ultimoGuardado = useRef("");
@@ -230,6 +239,26 @@ export function Loja() {
     }, ESPERA_REVISAO_MS);
     return () => clearTimeout(t);
   }, [textoDaRevisao, logado]);
+
+  /**
+   * "Pagar com Pix" (E27, decisão 0057): o servidor confere tudo de novo, reserva e gera o Pix; o total que a tela mostrou
+   * vai junto só para conferir (o servidor nunca cobra por ele). Deu certo: o carrinho continua no aparelho com uma chave
+   * nova (se o Pix vencer, paga de novo sem repetir o pedido antigo) e a tela vai para o acompanhamento do pedido.
+   */
+  async function pagar() {
+    setPagarTocado(true);
+    if (!revisao?.podePagar || !corpoDaRevisao || pagando || revisando) return;
+    setPagando(true);
+    setErroPagar("");
+    const r = await chamar<RespostaDoPagar>("/api/loja/pedir", { ...corpoDaRevisao, forma: "pix", totalVistoCentavos: revisao.totalCentavos });
+    if (!r.ok || !r.dados) {
+      setPagando(false);
+      setErroPagar(r.mensagem);
+      return;
+    }
+    mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
+    window.location.assign(`/pedido/${r.dados.acompanhar}`);
+  }
 
   useEffect(() => {
     if (!aviso) return;
@@ -468,7 +497,9 @@ export function Loja() {
                       />
                     </label>
                     <p className="lo-suave">
-                      Não guardamos seu nome e telefone: eles ficam só neste aparelho, para o pedido.{" "}
+                      {loja.pagamentoOnline
+                        ? "Usamos seu nome e telefone só para este pedido: chamar você na retirada ou na entrega."
+                        : "Não guardamos seu nome e telefone: eles ficam só neste aparelho, para o pedido."}{" "}
                       {conta?.entrarDisponivel && <a href="/entrar">Entrar na conta (opcional)</a>}
                     </p>
                   </>
@@ -530,11 +561,20 @@ export function Loja() {
                     {revisao.pronto && <p className="lo-ok">Tudo certo com o pedido.</p>}
                   </>
                 )}
-                <button type="button" className="lo-botao lo-botao--largo" aria-disabled="true" aria-describedby="lo-aviso-pagar" onClick={() => setPagarTocado(true)} data-testid="botao-pagar">
-                  Pagar
+                <button
+                  type="button"
+                  className="lo-botao lo-botao--largo"
+                  aria-disabled={!revisao?.podePagar || pagando || revisando}
+                  aria-describedby="lo-aviso-pagar"
+                  onClick={() => void pagar()}
+                  data-testid="botao-pagar"
+                >
+                  {pagando ? "Gerando o Pix…" : loja.pagamentoOnline ? "Pagar com Pix" : "Pagar"}
                 </button>
-                <p id="lo-aviso-pagar" className="lo-aviso" role={pagarTocado ? "status" : undefined}>
-                  {loja.avisoPagamento}
+                <p id="lo-aviso-pagar" className="lo-aviso" role={pagarTocado ? "status" : undefined} data-testid="aviso-pagar">
+                  {erroPagar ||
+                    loja.avisoPagamento ||
+                    (revisao && !revisao.podePagar && pagarTocado ? "Resolva o que falta acima para pagar." : loja.simulacao ? "Ambiente de teste: o Pix é simulado e nada é cobrado." : "")}
                 </p>
               </section>
             </>
