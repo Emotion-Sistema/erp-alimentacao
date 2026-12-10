@@ -144,6 +144,26 @@ Ele se atualiza sozinho a cada poucos segundos e não mostra nada de outro pedid
 (homologação e treino), um botão "Simular pagamento (teste)" faz o papel do banco. Ele manda o aviso assinado pelo
 caminho de verdade, e a produção nunca tem simulador.
 
+### Outros pontos da parte 1
+- **O preço fica o do "Pagar".**
+  - O item do pedido online já nasce com o preço que o cliente viu e vai pagar.
+  - O envio da rodada só grava o preço do item que ainda não tem; no caixa, o preço é sempre gravado no envio, então
+    nada muda lá.
+  - Se a gestão mudar um preço entre o "Pagar" e a confirmação, o pedido fica com o preço pago.
+- **A conta do pedido online bate com o pago.**
+  - A conta (`calcularConta`) soma a taxa de entrega (`entregaCentavos`) e usa o desconto gravado no "Pagar".
+  - O "quitada" e a nota fiscal levam o mesmo total; a nota leva a taxa de entrega como campo próprio.
+  - Como a taxa aparece na nota (frete) é do contador e do adaptador do emissor, como o serviço.
+- **O caixa não recebe pedido do delivery** ("o caixa só acompanha"): o pagamento dele é só pelo provedor.
+- **A loja da homologação gera o Pix de simulação.** Ela precisa de `ERP_PIX_PROVEDOR=simulador` e da chave do cofre,
+  que assina o aviso simulado. São as mesmas linhas que nunca vão para a produção (trava
+  `infra/conferir-sem-simulador.sh`). Com um provedor de verdade, a loja recebe só as credenciais dele (parte 3, junto
+  com o papel restrito).
+- **O texto do convidado muda** com o pagamento ligado: "Usamos seu nome e telefone só para este pedido". Agora eles vão
+  para o servidor com o pedido.
+- **Só o "copia e cola"** do Pix aparece no link (quem pede pelo celular cola no aplicativo do banco). O QR desenhado na
+  tela fica como pendência (sem serviço de fora).
+
 ## Hipóteses para o "ok" do responsável
 - **H1.** O pedido online fica com o autor técnico "Loja online (sistema)", que nunca entra no sistema.
 - **H2.** Pedido online = `tipo` retirada + `canal` delivery; entrega ou retirada em `loja_pedido`.
@@ -151,7 +171,8 @@ caminho de verdade, e a produção nunca tem simulador.
 - **H4.** Pagou e não dá para fazer: estorno (parte 2) e aviso claro. O pedido não é feito "do jeito que der".
 - **H5.** O total que o cliente viu é conferido; diferente, recusa sem cobrar.
 - **H6.** O dinheiro online não entra no fechamento do caixa; o lançamento dele no financeiro é pendência.
-- **H7.** "Aceitar pagamento online" fica na Loja online, desligado por padrão, com `lojaonline.gerenciar`.
+- **H7.** "Aceitar pagamento online" fica na Loja online (Configurações), desligado por padrão, com a mesma ação das
+  outras regras da loja (`delivery.configurar`: sócios, administrador e gerente).
 - **H8.** Na parte 1, o desconto de convênio no pedido online fica desligado (a revisão avisa), até a parte 3 trazer o
   limite e a fatura da empresa. O desconto de funcionário vale.
 
@@ -162,6 +183,7 @@ caminho de verdade, e a produção nunca tem simulador.
 - A exclusão da conta (0053) e o contato dos pedidos online: por quanto tempo o nome, o telefone e o endereço do
   pedido ficam depois da entrega.
 - O acompanhamento completo (E28) e a entrega (E29).
+- O QR do Pix na tela do pedido (para pagar com outro aparelho), desenhado no próprio navegador.
 
 ## Alternativas descartadas
 - **Confirmar o pedido pelo retorno da tela do cliente:** proibido (regra inegociável).
@@ -170,4 +192,47 @@ caminho de verdade, e a produção nunca tem simulador.
 - **Pedido online sem autor:** quebraria o "tudo com autor e hora" e os gatilhos que exigem um autor.
 
 ## Critério de aceite e evidência
-Será preenchido com os testes de cada parte.
+Parte 1:
+- `packages/dominio/testes/loja-pagamento.teste.ts` (PostgreSQL real, Pix de simulação que assina o aviso como um
+  banco), com os números do RC-01 (F, R, L):
+  - **o fluxo inteiro:**
+    - o "Pagar" reserva (o L dos outros cai, o F não);
+    - ver o link não libera;
+    - o aviso autêntico libera com uma baixa, um ticket, o Pago sem caixa nem pessoa, o "quitada" e o evento;
+    - o autor é o usuário técnico desligado e sem senha;
+  - o **aviso repetido 5 vezes**, em sequência e ao mesmo tempo (duas conexões): um pago e o resto "repetido";
+  - **dois "Pagar" do mesmo carrinho ao mesmo tempo** e o recarregar: um pedido, uma reserva, uma cobrança no provedor;
+  - **a última porção disputada:** só um reserva; o outro é avisado antes de pagar, sem número;
+  - **o estoque disputado entre o caixa e a loja:** o caixa não leva o reservado;
+  - **valor adulterado:** o total visto diferente é recusado; preço vindo da tela nem entra;
+  - **entrega com taxa e a nota fiscal ligada:** o "quitada", a conta e a nota com o mesmo total; a nota pedida uma vez;
+  - **a loja pausou** entre o pagamento e a confirmação: a devolver, a reserva solta, o pedido cancelado, um alerta; a
+    **confirmação depois** de um pagamento a devolver não faz nada;
+  - **valor diferente:** a devolver;
+  - **a reserva que venceu e o caixa levou o insumo:** a confirmação não baixa (o ponto de retorno desfaz o envio) e fica
+    a devolver;
+  - **a conferência do worker:**
+    - encerra o vencido;
+    - a **confirmação depois de expirar** fica a devolver;
+    - o carrinho paga de novo com uma chave nova;
+    - acha o pagamento cujo aviso se perdeu;
+  - **o provedor falhou** (ou não respondeu a tempo): nada cobrado, a reserva solta, o pedido cancelado; o "gerando"
+    preso é encerrado pelo worker;
+  - **o simulador nunca em produção.**
+- `packages/dominio/testes/loja-online.teste.ts`: com o pagamento desligado, nada é gravado; pagar na entrega continua
+  travado.
+- `apps/loja/testes/loja-online-api.teste.ts`:
+  - o "Pagar" pela API sem nada interno na resposta;
+  - repetir devolve o mesmo;
+  - o link só lê (segredo errado: 404);
+  - simular exige o Origin e só existe com o simulador;
+  - sem provedor, o pagamento fica indisponível;
+  - valor adulterado: 409.
+- `apps/gestao/testes-tela/loja-pagamento.spec.ts`:
+  - a gestão liga "Aceitar pagamento online";
+  - o cliente paga no celular (claro) e no computador (escuro);
+  - o pedido só vai para a cozinha depois do "Simular pagamento (teste)";
+  - o carrinho é limpo;
+  - o segredo errado não mostra nada.
+- O que **não** é desta parte: o estorno automático pela porta e o cartão (parte 2); o convênio e o papel restrito
+  (parte 3).
