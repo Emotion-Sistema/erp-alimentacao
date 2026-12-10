@@ -9,8 +9,9 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb as corDoPdf, type Color, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
 import sharp from "sharp";
+import { CORES_DO_KIT_EM_PDF } from "@erp/interface";
 import type { ConteudoDe, FotoUsada } from "@erp/dominio/site-cms";
 import { lerFotoDoSite } from "./conteudo-do-site";
 import { ENDERECO_DO_SITE } from "./endereco-do-site";
@@ -19,16 +20,9 @@ import { enderecoEmUmaLinha, type Site } from "./site";
 const A4 = { largura: 595.28, altura: 841.89 };
 const MARGEM = 48;
 const LARGURA_UTIL = A4.largura - 2 * MARGEM;
-// Paleta Espuma e Brasa (tema-do-site.css): escuro do protótipo, brasa funda, creme e âmbar.
-const COR = {
-  escuro: rgb(0x2a / 255, 0x17 / 255, 0x10 / 255),
-  texto: rgb(0x35 / 255, 0x1e / 255, 0x17 / 255),
-  apoio: rgb(0x5a / 255, 0x3a / 255, 0x28 / 255),
-  brasa: rgb(0x9c / 255, 0x3b / 255, 0x0a / 255),
-  creme: rgb(0xf2 / 255, 0xe7 / 255, 0xd8 / 255),
-  ambar: rgb(0xf6 / 255, 0xa5 / 255, 0x2b / 255),
-  claro: rgb(0xff / 255, 0xf7 / 255, 0xea / 255),
-};
+// Paleta Espuma e Brasa: as cores das faixas do site, do arquivo de tema (@erp/interface, cores.ts).
+const deHex = (h: string) => corDoPdf(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
+const COR = Object.fromEntries(Object.entries(CORES_DO_KIT_EM_PDF).map(([k, v]) => [k, deHex(v)])) as Record<keyof typeof CORES_DO_KIT_EM_PDF, Color>;
 
 /** Letras que a Helvetica do PDF (WinAnsi) escreve; o resto vira um parecido ou some. */
 const WIN_ANSI_EXTRAS = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
@@ -131,7 +125,7 @@ class Folhas {
     return saida;
   }
 
-  texto(t: string, o: { tamanho?: number; negrito?: boolean; cor?: ReturnType<typeof rgb>; x?: number; largura?: number; depois?: number } = {}) {
+  texto(t: string, o: { tamanho?: number; negrito?: boolean; cor?: Color; x?: number; largura?: number; depois?: number } = {}) {
     const tamanho = o.tamanho ?? 10.5;
     const fonte = o.negrito ? this.negrito : this.letra;
     const altura = tamanho * 1.35;

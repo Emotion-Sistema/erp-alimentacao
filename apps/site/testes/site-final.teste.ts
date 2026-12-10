@@ -3,6 +3,8 @@
  * contagens, nada de IP; robô, "não rastrear" e endereço inventado não contam), kit para empresas em PDF (os textos do
  * painel, sem preço) e os dados estruturados para o Google (o que a página mostra). Só dados fictícios.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from "pdf-lib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -192,6 +194,23 @@ describe("kit para empresas em PDF", () => {
       const w = await salvarRascunhoDoSite(db, socio, { chave: "para-empresas", base: agora.atual.versao, conteudo: pagina, provisorios: antes.atual.provisorios });
       await publicarVersaoDoSite(db, socio, { chave: "para-empresas", versao: w.versao });
     }
+  });
+});
+
+describe("cores do kit", () => {
+  it("são as mesmas variáveis --site-* do tema do site (nada de cor solta no gerador do PDF)", async () => {
+    const { CORES_DO_KIT_EM_PDF } = await import("@erp/interface");
+    const css = readFileSync(join(import.meta.dirname, "..", "app", "tema-do-site.css"), "utf8");
+    const variavel = (nome: string) => new RegExp(`--site-${nome}:\\s*(#[0-9a-fA-F]{6})`).exec(css)?.[1]?.toLowerCase();
+    expect(CORES_DO_KIT_EM_PDF).toEqual({
+      escuro: variavel("escuro"),
+      texto: variavel("creme-texto"),
+      apoio: variavel("creme-apoio"),
+      brasa: variavel("creme-link"),
+      creme: variavel("creme"),
+      ambar: variavel("ambar"),
+      claro: variavel("escuro-titulo"),
+    });
   });
 });
 
