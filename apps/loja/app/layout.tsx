@@ -10,7 +10,9 @@ import "@fontsource/figtree/latin-600.css";
 import "@fontsource/figtree/latin-700.css";
 import "@erp/interface/tema.css";
 import "@erp/interface/publico.css";
+import { Aplicativo } from "./Aplicativo";
 import { FaixaDoTreinoDaLoja } from "./FaixaDoTreinoDaLoja";
+import "./aplicativo.css";
 
 export const metadata: Metadata = {
   title: "E-MOTION: pedidos online",
@@ -39,6 +41,8 @@ export default function LayoutRaiz({ children }: { children: ReactNode }) {
       <body>
         {/* Ambiente de treino (E24, decisão 0050): a faixa decide no navegador; as páginas continuam estáticas. */}
         <FaixaDoTreinoDaLoja />
+        {/* Aplicativo instalável (E26 parte 2): cardápio sem conexão e o convite para instalar. */}
+        <Aplicativo />
         {children}
       </body>
     </html>

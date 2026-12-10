@@ -117,6 +117,15 @@ Fatos:
 - Conferir na transação do pedido a quantidade exata, inclusive a dos **adicionais** e a de **ingredientes divididos
   entre produtos** (dois pratos que usam a mesma carne), com a mensagem sem número da H9.
 - Dar à loja pública um **papel do banco restrito** (só o que a loja online e a mesa usam), em vez de `erp_app`.
+- **A memória de 5 s da revisão pode devolver uma resposta de até 5 s antes de uma pausa** (ou de uma mudança de horário,
+  de estoque ou das regras): o cliente pode ver "Tudo certo" por alguns segundos depois de a loja pausar. Isso é só a
+  revisão. O `pedir` da E27 confere a pausa, o horário e o estoque **dentro da transação do pedido, sem usar a memória**
+  (revisão da parte 1, segunda rodada).
+
+## Parte 2 (decisão 0053)
+A conta do cliente, os descontos de funcionário e de convênio no delivery e o aplicativo instalável estão na decisão
+0053 (adendo desta). Lá também: a memória da revisão separa por conta, e o IPv4 escrito como IPv6 (`::ffff:203.0.113.9`)
+conta como o IPv4 no limite de requisições.
 
 ## O que depende do responsável
 - A lista de bairros atendidos, com a taxa e o tempo de entrega de cada um (pendência antiga do roteiro: E26 e E29).

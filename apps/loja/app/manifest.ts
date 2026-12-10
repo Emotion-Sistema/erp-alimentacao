@@ -6,7 +6,8 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "E-MOTION: pedidos online",
     short_name: "E-MOTION",
-    start_url: "/",
+    // Instalado, abre direto no cardápio (E26 parte 2).
+    start_url: "/cardapio",
     scope: "/",
     display: "standalone",
     lang: "pt-BR",

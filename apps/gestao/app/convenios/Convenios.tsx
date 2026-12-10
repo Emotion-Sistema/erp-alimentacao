@@ -41,6 +41,7 @@ import {
   type PreferenciasDaLista,
 } from "../lista-padrao";
 import { GavetaDoConvenio } from "./GavetaDoConvenio";
+import { PedidosDeVinculo } from "./PedidosDeVinculo";
 
 const ID_DA_LISTA = "convenios";
 const VISOES = ["vigentes", "fora", "todos"] as const;
@@ -203,6 +204,7 @@ export function Convenios({ usuarioId }: { usuarioId: number }) {
           </div>
         )}
       </EstadoDaLista>
+      <PedidosDeVinculo />
       {celular && !aberto && <BotaoFlutuante rotulo="Novo convênio" aoClicar={novo} />}
       {aberto && (
         <GavetaDoConvenio
