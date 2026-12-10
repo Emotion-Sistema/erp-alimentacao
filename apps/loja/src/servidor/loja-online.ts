@@ -33,6 +33,7 @@ import { conferirOrigem, corpoJson, ipDe, json, respostaDeErro } from "./http";
 
 /** Carrinho com 30 linhas, cada uma com escolhas e observação, cabe com folga. */
 const CORPO_MAXIMO = 16 * 1024;
+const PAGAMENTO_INDISPONIVEL = "O pagamento online não está disponível agora.";
 const ERRO_INTERNO = "Algo deu errado. Tente de novo daqui a pouco.";
 
 /** Permite trocar o banco nos testes. */
@@ -132,8 +133,15 @@ export async function pedir(req: Request): Promise<Response> {
     const db = obterBanco();
     const corpo = await corpoJson(req, CORPO_MAXIMO);
     await limitar(db, "pedir", req, chaveDoCorpo(corpo));
+    // Sem o IP de quem pede (CONFIAR_PROXY=1 faltando atrás do proxy), o teto por IP some e o teto por telefone se contorna
+    // com números inventados: em produção, o "Pagar" fica indisponível e o log diz por quê (sem dado pessoal).
+    const ip = ipDe(req);
+    if (!ip && process.env.NODE_ENV === "production") {
+      console.error(JSON.stringify({ nivel: "erro", mensagem: "pagar recusado: sem o IP de quem pede (confira CONFIAR_PROXY=1 na loja)" }));
+      return json({ erro: "conflito", mensagem: PAGAMENTO_INDISPONIVEL }, 409);
+    }
     // O provedor e a conta vêm do servidor (ambiente e cookie do aparelho); o valor é recalculado no domínio.
-    return json(await pagarPedidoOnline(db, corpo, { contaId: await contaDoAparelho(db, req), ip: ipDe(req) }, obterPix(db)));
+    return json(await pagarPedidoOnline(db, corpo, { contaId: await contaDoAparelho(db, req), ip }, obterPix(db)));
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }

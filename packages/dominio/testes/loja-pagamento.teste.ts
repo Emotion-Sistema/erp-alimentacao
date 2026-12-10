@@ -38,6 +38,7 @@ import {
   verPedidoOnline,
   atorDaLojaOnline,
   cancelarItemEnviado,
+  escolherComoReceber,
   estornarPagamento,
   lancarItem as lancarItemNoPedido,
   mudarItem,
@@ -441,6 +442,7 @@ describe("revisão: a equipe não mexe no pedido online (B1) e a conta tem de ba
         ["enviar", () => enviarRodada(db, quem, { pedidoId: x.pedido, rodadaId: rodada.id })],
         ["reservar", () => reservarRodada(db, quem, { pedidoId: x.pedido, rodadaId: rodada.id })],
         ["soltar", () => soltarReserva(db, quem, { pedidoId: x.pedido, rodadaId: rodada.id })],
+        ["como receber", () => escolherComoReceber(db, quem, { pedidoId: x.pedido, rodadaId: rodada.id, modo: "partes" })],
       ];
       for (const [nomeDaAcao, f] of tentativas) {
         const e = await f().then(
@@ -522,22 +524,29 @@ describe("revisão: ninguém segura o estoque sem pagar (B4)", () => {
     await REGRAS_COM({ unidadesPorPedido: 30 });
   });
 
-  it("o limite por faixa conta só os pagos: quem só espera o pagamento não toma a vaga", async () => {
+  it("o limite por faixa conta os pagos e os que esperam o pagamento: com 1 vaga, dois Pagar ao mesmo tempo, só 1 passa", async () => {
     const b = await base("50");
-    await REGRAS_COM({ limitePorFaixa: 500 });
-    const pagos = Number((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido p WHERE p.canal = 'delivery' AND p.aberto_em >= date_bin(interval '30 minutes', now(), timestamptz '2000-01-01')
+    const ocupadas = Number((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido p WHERE p.canal = 'delivery' AND p.aberto_em >= date_bin(interval '30 minutes', now(), timestamptz '2000-01-01')
       AND NOT EXISTS (SELECT 1 FROM pedido_fim x WHERE x.pedido_id = p.id AND x.situacao = 'cancelado')
-      AND (NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id) OR EXISTS (SELECT 1 FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.pedido_id = p.id AND lp.estado = 'pago'))`.execute(db)).rows[0]!.n);
-    await REGRAS_COM({ limitePorFaixa: pagos + 1 });
-    const c1 = corpo(b.prato, 1);
-    await pagar(c1);
-    // O primeiro só espera o pagamento: o segundo ainda cabe.
-    const c2 = corpo(b.prato, 1);
-    await pagar(c2);
-    // Pago o primeiro, a faixa enche.
-    await (await bancoPaga((await doCarrinho(c1.chave)).txid!)).tratar();
-    expect((await erroDe(pagar(corpo(b.prato, 1)))).message).toMatch(/A cozinha está cheia agora/);
-    await REGRAS_COM({ limitePorFaixa: null });
+      AND (NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id) OR EXISTS (SELECT 1 FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.pedido_id = p.id
+        AND (lp.estado = 'pago' OR (lp.estado IN ('criando', 'aguardando') AND coalesce(lp.expira_em > now(), true)))))`.execute(db)).rows[0]!.n);
+    await REGRAS_COM({ limitePorFaixa: ocupadas + 1 });
+    try {
+      // Duas conexões: os dois "Pagar" disputam a última vaga sob a trava da faixa.
+      const c1 = corpo(b.prato, 1);
+      const c2 = corpo(b.prato, 1);
+      const r = await Promise.allSettled([pagar(c1, pix, db), pagar(c2, pix, outroDb)]);
+      expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+      const recusa = r.find((x) => x.status === "rejected") as PromiseRejectedResult;
+      expect((recusa.reason as ErroDeRegra).message).toMatch(/A cozinha está cheia agora/);
+      // Quem só espera o pagamento ocupa a vaga; vencido, ela volta.
+      const aceito = r[0]!.status === "fulfilled" ? c1 : c2;
+      expect((await erroDe(pagar(corpo(b.prato, 1)))).message).toMatch(/A cozinha está cheia agora/);
+      expect(await encerrarSemPagamento(db, (await doCarrinho(aceito.chave)).pagamento, "expirado")).toBe(true);
+      expect((await pagar(corpo(b.prato, 1))).pedido.situacao).toBe("aguardando_pagamento");
+    } finally {
+      await REGRAS_COM({ limitePorFaixa: null });
+    }
   });
 });
 

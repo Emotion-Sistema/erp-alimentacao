@@ -98,6 +98,31 @@ describe("pagamento online pela API (E27, decisão 0057)", () => {
     }
   });
 
+  it("em produção, sem o IP de quem pede (CONFIAR_PROXY faltando), o Pagar fica indisponível e nada é gravado", async () => {
+    const antes = { NODE_ENV: process.env.NODE_ENV, CONFIAR_PROXY: process.env.CONFIAR_PROXY };
+    const erros: string[] = [];
+    const original = console.error;
+    console.error = (m: unknown) => void erros.push(String(m));
+    Object.assign(process.env, { NODE_ENV: "production" });
+    delete process.env.CONFIAR_PROXY;
+    try {
+      const corpo = pedido({ forma: "pix", totalVistoCentavos: 6250 });
+      const r = await chamar(api.pedir, "/api/loja/pedir", { corpo, ip: "203.0.113.5" });
+      expect(r.status).toBe(409);
+      expect(await r.json()).toEqual({ erro: "conflito", mensagem: "O pagamento online não está disponível agora." });
+      const chave = (JSON.parse(corpo) as { chave: string }).chave;
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows[0]!.n).toBe(0);
+      // O log diz o motivo, sem dado pessoal (nem nome, nem telefone, nem IP).
+      expect(erros.join("\n")).toMatch(/sem o IP de quem pede/);
+      expect(erros.join("\n")).not.toMatch(/Cliente API|32999990000|203\.0\.113/);
+    } finally {
+      console.error = original;
+      Object.assign(process.env, { NODE_ENV: antes.NODE_ENV });
+      if (antes.CONFIAR_PROXY === undefined) delete process.env.CONFIAR_PROXY;
+      else process.env.CONFIAR_PROXY = antes.CONFIAR_PROXY;
+    }
+  });
+
   it("valor adulterado: o total visto diferente é recusado (409) e nada é cobrado", async () => {
     const r = await chamar(api.pedir, "/api/loja/pedir", { corpo: pedido({ forma: "pix", totalVistoCentavos: 1 }) });
     expect(r.status).toBe(409);

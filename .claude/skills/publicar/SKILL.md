@@ -23,6 +23,9 @@ termine com: `👉 Para publicar, envie: Publique tudo`.
    /opt/erp/segredos/erp.env` (ele precisa declarar `ERP_AMBIENTE=producao`; com isso o código recusa o simulador
    sempre). Se qualquer um falhar, não publique. **Na E23:** criar `infra/producao/` com `ERP_AMBIENTE=producao` nos
    serviços (sem essa pasta, a exigência não tem arquivo a conferir no repositório).
+   **Loja online (decisão 0057):** o serviço da loja no ar tem `CONFIAR_PROXY: "1"` (atrás do Caddy). Sem ele, a loja não
+   sabe o IP de quem pede, o teto de pedidos por IP some e, em produção, o "Pagar" fica indisponível (o log diz "sem o IP de
+   quem pede"). Confira no compose da produção e, depois de publicar, que um "Pagar" de teste não é recusado por isso.
 2. **Listar** em linguagem simples o que vai entrar no ar (diferença entre `producao` e `main`).
 3. **Publicar:** atualizar a branch `producao` com a `main` e enviar. O GitHub Actions
    faz a implantação no servidor com as credenciais guardadas no GitHub. Você nunca usa

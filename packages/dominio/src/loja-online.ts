@@ -161,9 +161,12 @@ async function pedidosNaFaixa(db: Banco, unidadeId: number, faixaMinutos: FaixaD
         (SELECT count(*)::int FROM pedido p
           WHERE p.unidade_id = ${unidadeId} AND p.canal = 'delivery' AND p.aberto_em >= f.comecou
             AND NOT EXISTS (SELECT 1 FROM pedido_fim x WHERE x.pedido_id = p.id AND x.situacao = 'cancelado')
-            -- Pedido da loja online só conta pago (E27): o que só espera o pagamento não toma a vaga da faixa.
+            -- Pedido da loja online (E27): conta o pago e o que espera o pagamento dentro da validade (este já tem teto por
+            -- cliente). O "Pagar" conta sob a trava da faixa: dois juntos não passam do limite. Vencido, falhou ou a devolver
+            -- não conta.
             AND (NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id)
-              OR EXISTS (SELECT 1 FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.pedido_id = p.id AND lp.estado = 'pago'))) AS pedidos
+              OR EXISTS (SELECT 1 FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.pedido_id = p.id
+                AND (lp.estado = 'pago' OR (lp.estado IN ('criando', 'aguardando') AND coalesce(lp.expira_em > now(), true)))))) AS pedidos
       FROM f`.execute(db)
   ).rows[0]!;
   return { pedidos: r.pedidos, comecou: new Date(r.comecou), acaba: new Date(r.acaba) };
