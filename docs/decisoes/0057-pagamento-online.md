@@ -90,8 +90,9 @@ Fatos:
 2. Na mesma transação, tudo é conferido de novo:
    - a loja aberta e sem pausa, o horário do canal delivery;
    - a área e o bairro, o pedido mínimo;
-   - o limite por faixa, contado sob uma trava da unidade (só quando a casa configurou um limite), e que conta só os
-     pedidos online **pagos**: quem só espera o pagamento não toma a vaga;
+   - o limite por faixa, contado sob uma trava da unidade (só quando a casa configurou um limite). Ele conta os pedidos
+     online pagos **e os que esperam o pagamento dentro da validade** (estes já têm teto por cliente): dois "Pagar"
+     juntos não passam da última vaga. Vencido, falhou ou a devolver não conta;
    - os tetos contra segurar o estoque sem pagar (veja "Revisão da parte 1");
    - o preço de cada item pelo canal delivery;
    - o desconto da conta;
@@ -188,7 +189,11 @@ O revisor bloqueou a primeira versão. Corrigido:
   - pedidos esperando o pagamento: 2 por telefone, por conta e por IP;
   - 30 unidades por pedido;
   - um pedido reserva no máximo 50% do livre para venda de cada item;
-  - o limite por faixa conta só os pagos.
+  - o limite por faixa conta os pagos e os que esperam o pagamento dentro da validade, sob a trava da faixa (segunda
+    revisão: contar só os pagos deixava dois clientes passarem da última vaga);
+  - em produção, sem o IP de quem pede (o `CONFIAR_PROXY=1` faltando atrás do proxy), o "Pagar" fica indisponível e o
+    log diz o motivo, sem dado pessoal. Sem isso, o teto por IP sumiria e o teto por telefone se contornaria com números
+    inventados. A conferência entrou no checklist da skill `publicar`.
   - **Risco que fica:** quem tiver muitos telefones e muitos IPs pode abrir vários pedidos (2 de cada) e, a cada um,
     segurar até metade do que sobrou livre de um ingrediente, por até 20 minutos (a reserva vence sozinha). Contra isso,
     a casa pode baixar os tetos, pausar a loja online ou marcar o item como "acabou".
@@ -247,7 +252,11 @@ O revisor bloqueou a primeira versão. Corrigido:
 
 ## Pendências
 - Parte 2: cartão (porta e simulador) e o estorno automático pela porta.
-- Parte 3: convênio (limite e fatura) e o papel restrito do banco para a loja pública.
+- Parte 3: convênio (limite e fatura) e o papel restrito do banco para a loja pública. Junto com o papel restrito:
+  - um **gatilho no banco** que só deixa a rodada de um pedido online virar "enviada" com o pagamento online pago,
+    conferido no fim da transação (hoje a garantia está no código: a equipe não mexe no pedido online e só a confirmação
+    do provedor envia);
+  - um **teto geral** do total reservado por todos os pedidos online juntos (hoje o teto é por pedido e por cliente).
 - O recebido online no financeiro (E21): conciliação com o extrato do provedor.
 - A exclusão da conta (0053) e o contato dos pedidos online: por quanto tempo o nome, o telefone e o endereço do
   pedido ficam depois da entrega.
