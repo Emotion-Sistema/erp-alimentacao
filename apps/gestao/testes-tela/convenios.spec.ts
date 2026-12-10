@@ -129,7 +129,8 @@ test.describe("Convênios de empresas (cadastro)", () => {
     await page.goto("/convenios");
     const secao = page.getByTestId("pedidos-de-vinculo");
     await expect(secao.getByRole("heading", { level: 2 })).toContainText(/\d+ aguardando/);
-    const [certo, errado] = pedidos.map((id) => secao.getByTestId(`vinculo-${id}`));
+    const certo = secao.getByTestId(`vinculo-${pedidos[0]}`);
+    const errado = secao.getByTestId(`vinculo-${pedidos[1]}`);
     await expect(certo).toContainText(d.pessoa);
     await expect(certo).toContainText(`ma***@exemplo.com`);
     await expect(certo).toContainText("Aguardando");

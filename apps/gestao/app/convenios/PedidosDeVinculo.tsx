@@ -7,7 +7,7 @@
  * mascarado para isso). Um vínculo indevido pode ser desfeito a qualquer hora. Tudo com autor e hora; nada se apaga.
  */
 import { useCallback, useEffect, useState } from "react";
-import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
+import { Aviso, Botao, Dado, FichaDeDados, SeloDeSituacao } from "@erp/interface";
 import type { PedidoDeVinculo } from "@erp/dominio";
 import { chamar } from "../chamar";
 import { formatarDataHora } from "../formatar";
@@ -79,9 +79,11 @@ export function PedidosDeVinculo() {
             <li key={p.id} className="cv-vinculo" data-testid={`vinculo-${p.id}`}>
               <div className="cv-vinculo__texto">
                 <strong>{p.pessoa}</strong>
-                <span>
-                  {p.empresa} · {p.emailMascarado} · pedido em {formatarDataHora(p.pedidoEm)}
-                </span>
+                <FichaDeDados compacta>
+                  <Dado rotulo="Empresa">{p.empresa}</Dado>
+                  <Dado rotulo="E-mail da conta">{p.emailMascarado}</Dado>
+                  <Dado rotulo="Pedido em">{formatarDataHora(p.pedidoEm)}</Dado>
+                </FichaDeDados>
                 {p.decisao && (
                   <span className="lp-suave">
                     {p.decisao.aprovado ? "Aprovado" : "Recusado"} por {p.decisao.por} em {formatarDataHora(p.decisao.em)}

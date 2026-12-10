@@ -37,6 +37,8 @@ async function criarConta(page: Page, email: string) {
   await page.getByRole("textbox", { name: "Nome", exact: true }).fill("Cliente da Tela");
   await page.getByLabel("Telefone com DDD").fill("(32) 98888-1234");
   await expect(page.getByRole("button", { name: "Criar a conta" })).toBeDisabled();
+  // O aceite traz o link da política de privacidade do site (E25.4).
+  await expect(page.getByTestId("link-privacidade")).toHaveAttribute("href", /\/privacidade$/);
   await page.getByRole("checkbox", { name: /Autorizo a E-MOTION/ }).check();
   await page.getByRole("button", { name: "Criar a conta" }).click();
   await expect(page.getByRole("heading", { name: "Olá, Cliente da Tela" })).toBeVisible();
@@ -89,7 +91,9 @@ test("funcionário liga a conta com o usuário e a senha do sistema: 15% sobre p
   await bloco.getByLabel("Usuário do sistema").fill("atendente");
   await bloco.getByLabel("Senha do sistema").fill("senha-errada-1");
   await bloco.getByRole("button", { name: "Ligar o desconto" }).click();
-  await expect(avisoNaTela(page)).toContainText("Usuário ou senha do funcionário incorretos.");
+  // Uma mensagem só para qualquer falha (não diz se o login existe nem se a senha errou).
+  await expect(avisoNaTela(page)).toContainText("Não deu para ligar o desconto de funcionário com estes dados.");
+  await expect(bloco.getByLabel("Senha do sistema")).toHaveValue("");
   await bloco.getByLabel("Senha do sistema").fill("senha-de-teste-123");
   await bloco.getByRole("button", { name: "Ligar o desconto" }).click();
   await expect(bloco).toContainText("Sua conta está ligada ao cadastro de funcionário");
@@ -104,6 +108,23 @@ test("funcionário liga a conta com o usuário e a senha do sistema: 15% sobre p
   await page.goto(URL_LOJA + "/entrar");
   await page.getByTestId("conta-funcionario").getByRole("button", { name: "Desligar" }).click();
   await expect(page.getByTestId("conta-funcionario")).toContainText("Trabalha na E-MOTION?");
+});
+
+test("convênio na loja: o pedido fica aguardando a confirmação, com a mesma resposta, sem dizer a empresa; dá para desistir", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await criarConta(page, `tela.conv.${Date.now()}@exemplo.com`);
+  const bloco = page.getByTestId("conta-convenio");
+  // CPF fictício que não está em nenhum convênio: a resposta é a mesma de quem está.
+  await bloco.getByLabel("CPF", { exact: true }).fill("390.533.447-05");
+  await bloco.getByRole("button", { name: "Pedir o vínculo" }).click();
+  await expect(bloco.getByTestId("convenio-resposta")).toHaveText("Pedido enviado: a loja vai confirmar com a empresa. O desconto aparece quando for aprovado.");
+  await page.reload();
+  await expect(bloco.getByTestId("convenio-aguardando")).toBeVisible();
+  await expect(bloco.getByTestId("convenios-ligados")).toHaveCount(0);
+  await semEstouroDeLargura(page);
+  await bloco.getByRole("button", { name: "Desistir do pedido" }).click();
+  await expect(bloco.getByTestId("convenio-aguardando")).toHaveCount(0);
+  await expect(bloco.getByRole("button", { name: "Pedir o vínculo" })).toBeVisible();
 });
 
 test("aplicativo instalável: sem conexão, o cardápio guardado aparece e avisa que não dá para pedir", async ({ page, context }) => {
