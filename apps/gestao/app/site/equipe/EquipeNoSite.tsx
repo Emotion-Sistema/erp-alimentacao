@@ -35,6 +35,7 @@ const MOTIVO: Record<NonNullable<CartaoDaEquipe["retirada"]>["motivo"], string> 
   pessoa: "a pessoa pediu para sair",
   gestao: "a gestão tirou",
   desligamento: "saiu da empresa (desligada)",
+  sem_cargo: "ficou sem cargo na loja",
 };
 const enderecoDaFoto = (codigo: string) => `/api/site/equipe/foto?codigo=${codigo}`;
 const dataBr = (d: string) => d.split("-").reverse().join("/");

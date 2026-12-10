@@ -32,7 +32,7 @@ export type CartaoDaEquipe = {
   registradaPor: string;
   registradaEm: string;
   modeloVersao: number;
-  retirada: { motivo: "pessoa" | "gestao" | "desligamento"; por: string | null; em: string } | null;
+  retirada: { motivo: "pessoa" | "gestao" | "desligamento" | "sem_cargo"; por: string | null; em: string } | null;
 };
 export type SituacaoNaEquipe = "no_site" | "sem_autorizacao" | "retirada";
 /** `cargos`: os nomes dos cargos (só para a gestão; nunca vão ao site). */
@@ -88,7 +88,7 @@ export async function verEquipeDoSite(db: Banco, ator: Ator | null): Promise<Equ
         por: string;
         registrada_em: Date;
         versao: number;
-        motivo: "pessoa" | "gestao" | "desligamento" | null;
+        motivo: "pessoa" | "gestao" | "desligamento" | "sem_cargo" | null;
         retirada_por: string | null;
         retirada_em: Date | null;
       }>`
@@ -129,8 +129,15 @@ export async function verEquipeDoSite(db: Banco, ator: Ator | null): Promise<Equ
   };
 }
 
-/** A pessoa existe, está ativa e tem cargo na unidade do site (quem não está na casa não vai ao site). */
+/**
+ * A pessoa existe, está ativa e tem cargo na unidade do site (quem não está na casa não vai ao site). Dentro da
+ * transação da gravação e com a linha do funcionário travada (FOR SHARE): um desligamento que já começou termina antes,
+ * e um que começa depois espera esta gravação (o gatilho do desligamento retira então a autorização nova). O gatilho
+ * equipe_conferir_autorizacao confere de novo no banco.
+ */
 async function conferirPessoa(db: Banco, usuarioId: number): Promise<void> {
+  const trava = await sql<{ id: number }>`SELECT id FROM usuario WHERE id = ${usuarioId} FOR SHARE`.execute(db);
+  if (!trava.rows[0]) throw new ErroDeRegra("nao_encontrado", "Funcionário não encontrado.");
   const r = await sql<{ ok: boolean }>`
     SELECT u.ativo AND EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = u.id AND p.removido_em IS NULL AND p.unidade_id = (SELECT id FROM site_unidade)) AS ok
     FROM usuario u WHERE u.id = ${usuarioId}`.execute(db);
@@ -156,11 +163,13 @@ export async function registrarAutorizacaoDaEquipe(db: Banco, ator: Ator | null,
   // Foto nova: refeita fora da transação (trabalho pesado não segura trava), sem EXIF nem GPS.
   const novaFoto = typeof d.foto === "string" && d.foto ? await refazerFoto(decodificarFoto(d.foto), undefined, LIMITES_DA_FOTO_DO_SITE) : null;
   if (!novaFoto && d.manterFoto !== true) erroDeDados("Envie a foto que a pessoa aprovou.");
-  await conferirPessoa(db, usuarioId);
   return db.transaction().execute(async (trx) => {
     // Uma pessoa por vez (dois registros juntos da mesma pessoa ficam em fila).
     await sql`SELECT pg_advisory_xact_lock(hashtext('equipe_autorizacao'), ${usuarioId})`.execute(trx);
-    const modelo = (await sql<{ id: number; versao: number; provisorio: boolean }>`SELECT id, versao, provisorio FROM equipe_modelo_autorizacao ORDER BY versao DESC LIMIT 1`.execute(trx)).rows[0]!;
+    await conferirPessoa(trx, usuarioId);
+    const modelo = (await sql<{ id: number; versao: number; provisorio: boolean; criado_em: string }>`
+      SELECT id, versao, provisorio, to_char((feita_em AT TIME ZONE coalesce((SELECT fuso_horario FROM site_unidade), 'America/Sao_Paulo'))::date, 'YYYY-MM-DD') AS criado_em
+      FROM equipe_modelo_autorizacao ORDER BY versao DESC LIMIT 1`.execute(trx)).rows[0]!;
     if (modelo.versao !== versao) throw new ErroDeRegra("conflito", `O texto da autorização mudou (agora é a versão ${modelo.versao}). Mostre o texto novo à pessoa antes de registrar.`);
     if (modelo.provisorio && emProducao()) erroDeDados("O texto da autorização ainda é provisório: em produção, só com o modelo do jurídico ou do contador.");
     const fora = (await sql<{ futuro: boolean; antigo: boolean }>`
@@ -168,6 +177,8 @@ export async function registrarAutorizacaoDaEquipe(db: Banco, ator: Ator | null,
         ${assinadaEm}::date < date '2020-01-01' AS antigo`.execute(trx)).rows[0]!;
     if (fora.futuro) erroDeDados("O dia da assinatura não pode ser depois de hoje.");
     if (fora.antigo) erroDeDados("Confira o dia da assinatura.");
+    // A pessoa só pode ter assinado este texto depois de ele existir.
+    if (assinadaEm < modelo.criado_em) erroDeDados(`Este texto da autorização é de ${modelo.criado_em.split("-").reverse().join("/")}: a assinatura não pode ter data anterior.`);
     let fotoId: number;
     if (novaFoto) {
       const sha256 = createHash("sha256").update(novaFoto.conteudo).digest("hex");
@@ -181,9 +192,17 @@ export async function registrarAutorizacaoDaEquipe(db: Banco, ator: Ator | null,
       if (!anterior) erroDeDados("Esta pessoa ainda não tem foto: envie a foto que ela aprovou.");
       fotoId = anterior.foto_id;
     }
-    const nova = (await sql<{ id: number }>`
-      INSERT INTO equipe_autorizacao (usuario_id, modelo_id, nome_exibicao, funcao, foto_id, assinada_em, registrada_por)
-      VALUES (${usuarioId}, ${modelo.id}, ${nomeExibicao}, ${funcao}, ${fotoId}, ${assinadaEm}::date, ${quem.usuarioId}) RETURNING id`.execute(trx)).rows[0]!;
+    const nova = (
+      await sql<{ id: number }>`
+        INSERT INTO equipe_autorizacao (usuario_id, modelo_id, nome_exibicao, funcao, foto_id, assinada_em, registrada_por)
+        VALUES (${usuarioId}, ${modelo.id}, ${nomeExibicao}, ${funcao}, ${fotoId}, ${assinadaEm}::date, ${quem.usuarioId}) RETURNING id`
+        .execute(trx)
+        .catch((e: unknown) => {
+          // O gatilho do banco recusou (algo mudou entre a conferência e a gravação): mensagem simples.
+          if (e && typeof e === "object" && (e as { code?: string }).code === "23514") erroDeDados("Esta pessoa não está ativa na casa (desligada ou sem cargo na loja): não vai ao site.");
+          throw e;
+        })
+    ).rows[0]!;
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "equipe.site",

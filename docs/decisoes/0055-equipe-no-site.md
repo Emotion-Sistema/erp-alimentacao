@@ -22,10 +22,18 @@
      pessoa sem a autorização dela). WebP refeito pelo servidor, sem EXIF nem GPS, como as fotos do site.
    - `equipe_autorizacao`: o cartão que a pessoa autorizou (nome de exibição, função, foto), o texto que ela assinou
      (versão do modelo), o dia em que assinou, quem registrou e quando. Vale a mais nova de cada pessoa.
-   - `equipe_autorizacao_retirada`: retirada pela pessoa, pela gestão ou **sozinha no desligamento** (sem autor).
-2. **Sai do site na hora.** Gatilho no cadastro: desligar o funcionário retira a autorização na mesma transação. A visão
-   também confere, a cada leitura, que a pessoa está ativa e tem cargo na loja do site. Readmitido, só volta com
-   autorização nova. Retirar ou desligar: o cartão sai na próxima leitura do site (até 30 s) e a **foto deixa de ser
+   - `equipe_autorizacao_retirada`: retirada pela pessoa, pela gestão ou **sozinha** (sem autor) no desligamento ou
+     quando a pessoa fica sem cargo na loja do site.
+2. **Sai do site na hora.** Gatilhos no cadastro: desligar o funcionário retira a autorização na mesma transação
+   (motivo "desligamento"); ficar sem cargo na loja do site (tirar o último cargo ou trocar de unidade) também retira
+   (motivo "sem_cargo"). A visão ainda confere, a cada leitura, que a pessoa está ativa e tem cargo na loja do site.
+   Readmitido ou com o cargo devolvido, só volta com autorização nova (o cartão antigo não volta sozinho).
+   **Corrida entre registrar e desligar (revisão):** a gravação da autorização trava a linha do funcionário (FOR SHARE)
+   e confere dentro da mesma transação; um gatilho `BEFORE INSERT` em `equipe_autorizacao` confere de novo no banco e
+   recusa pessoa inativa ou sem cargo na loja. Desligamento que já começou: a gravação espera e é recusada. Desligamento
+   que começa depois: espera a gravação e o gatilho dele retira a autorização nova. O mesmo vale para tirar o cargo.
+   **Data da assinatura:** igual ou depois do dia em que a versão do texto assinado foi criada (o servidor e o gatilho
+   conferem). Retirar ou desligar: o cartão sai na próxima leitura do site (até 30 s) e a **foto deixa de ser
    servida no pedido seguinte** (o site não guarda a foto da equipe na memória; o navegador guarda no máximo 1 hora, e
    o ETag passa pela mesma conferência).
 3. **Só o que a pessoa autorizou vai ao site.** O papel `erp_site` lê só duas visões novas: `vitrine_equipe` (nome de
@@ -58,6 +66,14 @@
 - **H6** Ordem no site: por função e, dentro dela, por nome.
 - **H7** Tirar todos os cargos da pessoa na loja do site também tira do site (ela não está mais na casa).
 
+### Limites conhecidos
+- **Foto igual em duas pessoas:** a foto é guardada uma vez só (pelo resumo do arquivo). Se duas pessoas usarem
+  exatamente o mesmo arquivo, a foto continua sendo servida enquanto uma delas estiver no site, mesmo que a outra tenha
+  saído (o cartão da que saiu some; só o endereço da foto continua respondendo).
+- **O cartão pode levar até 30 s para sair:** o site guarda a leitura do painel na memória por até 30 s
+  (`VITRINE_CACHE_SEGUNDOS`). A foto para de sair no pedido seguinte (sem memória no site); o navegador de quem já
+  abriu guarda a foto por até 1 hora.
+
 ### Reversão da migração 0072
 `0072_equipe_no_site.down.sql` é **só para desenvolvimento e teste**: apaga as autorizações, as fotos da equipe e o
 histórico. Em homologação ou produção não se roda; voltar atrás lá é uma migração nova que desliga o uso, sem apagar
@@ -81,7 +97,9 @@ nada (skill `migracao-segura`).
 ## Critério de aceite e evidência
 - Testes contra PostgreSQL real: `packages/dominio/testes/site-equipe.teste.ts` (permissão cargo por cargo; texto
   provisório da migração; só nome, função e foto WebP sem EXIF para o `erp_site`, sem nada do cadastro; recusas;
-  retirada, cartão novo, desligamento pelo gatilho, readmissão sem volta, cargo tirado; produção barra o provisório;
+  retirada, cartão novo, desligamento pelo gatilho, readmissão sem volta, cargo tirado e devolvido sem volta, troca de
+  unidade; corrida entre registrar e desligar (o registro espera a trava e é recusado; os dois juntos, várias vezes,
+  nunca deixam desligado no site); gatilho recusa direto no banco; assinatura antes do texto; produção barra o provisório;
   texto novo vira versão e a autorização antiga fica ligada ao texto assinado; tabelas imutáveis; `erp_site` sem acesso
   às tabelas) e `apps/site/testes/equipe.teste.ts` (Quem somos com o cartão e sem dado interno; foto com cache de 1 hora
   e 304; desligou ou retirou, cartão e foto saem, também com o ETag antigo; endereço estranho e banco fora). Rotas na

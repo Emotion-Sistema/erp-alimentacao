@@ -207,12 +207,103 @@ describe("sai do site na hora", () => {
     expect(await situacao(id)).toBe("retirada");
   });
 
-  it("tirar todos os cargos da pessoa na loja também tira do site (a vitrine confere na hora)", async () => {
+  it("ficar sem cargo na loja retira a autorização (gatilho); devolver o cargo não traz o cartão antigo de volta", async () => {
     const id = await pessoa();
     await autorizar(id, { nomeExibicao: `Fabi ${marca}` });
     expect((await noSite()).some((m) => m.nome === `Fabi ${marca}`)).toBe(true);
     await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${adm.usuarioId} WHERE usuario_id = ${id} AND removido_em IS NULL`.execute(db);
     expect((await noSite()).some((m) => m.nome === `Fabi ${marca}`)).toBe(false);
+    const r = await sql<{ motivo: string; por: number | null }>`
+      SELECT r.motivo, r.por FROM equipe_autorizacao_retirada r JOIN equipe_autorizacao a ON a.id = r.autorizacao_id WHERE a.usuario_id = ${id}`.execute(db);
+    expect(r.rows).toEqual([{ motivo: "sem_cargo", por: null }]);
+    // O cargo volta (ou a pessoa volta para a loja): o cartão antigo continua retirado; só volta com autorização nova.
+    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${id}, 'atendente', ${unidadeId}, ${adm.usuarioId})`.execute(db);
+    expect((await noSite()).some((m) => m.nome === `Fabi ${marca}`)).toBe(false);
+    expect(await situacao(id)).toBe("retirada");
+    await autorizar(id, { nomeExibicao: `Fabi ${marca}` });
+    expect((await noSite()).some((m) => m.nome === `Fabi ${marca}`)).toBe(true);
+  });
+
+  it("trocar de unidade (o cargo vai para outra loja) também retira", async () => {
+    const id = await pessoa();
+    await autorizar(id, { nomeExibicao: `Gui ${marca}` });
+    const outra = (await sql<{ id: number }>`
+      INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${`Loja de teste ${marca} ${n}`} FROM unidade WHERE id = ${unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    await sql`UPDATE usuario_perfil SET unidade_id = ${outra} WHERE usuario_id = ${id} AND removido_em IS NULL`.execute(db);
+    expect((await noSite()).some((m) => m.nome === `Gui ${marca}`)).toBe(false);
+    expect(await situacao(id)).toBeUndefined(); // sem cargo na loja do site, nem aparece na lista da gestão
+    const r = await sql<{ motivo: string }>`
+      SELECT r.motivo FROM equipe_autorizacao_retirada r JOIN equipe_autorizacao a ON a.id = r.autorizacao_id WHERE a.usuario_id = ${id}`.execute(db);
+    expect(r.rows.map((x) => x.motivo)).toEqual(["sem_cargo"]);
+  });
+});
+
+describe("corrida entre registrar e desligar", () => {
+  it("desligamento em andamento: o registro espera, vê a pessoa desligada e é recusado (nada é gravado)", async () => {
+    const id = await pessoa();
+    const foto64 = await foto();
+    const versao = await versaoAtual();
+    const dia = await hoje();
+    let registro: Promise<unknown> | null = null;
+    // A transação do desligamento segura a linha do funcionário; o registro começa no meio dela.
+    await db.transaction().execute(async (trx) => {
+      await sql`UPDATE usuario SET ativo = false, desligado_em = now() WHERE id = ${id}`.execute(trx);
+      registro = registrarAutorizacaoDaEquipe(db, socio, { usuarioId: id, nomeExibicao: `Ivo ${marca}`, funcao: "Atendente", assinadaEm: dia, confirmo: true, modeloVersao: versao, foto: foto64 });
+      // O registro chega na trava e fica esperando o desligamento terminar (conferido no PostgreSQL).
+      let esperando = 0;
+      for (let t = 0; t < 50 && !esperando; t++) {
+        await new Promise((ok) => setTimeout(ok, 100));
+        esperando = (await sql<{ n: number }>`
+          SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE '%FROM usuario WHERE id%FOR SHARE%'`.execute(db)).rows[0]!.n;
+      }
+      expect(esperando).toBe(1);
+    });
+    expect((await erroDe(registro!)).message).toMatch(/não está ativa/);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM equipe_autorizacao WHERE usuario_id = ${id}`.execute(db)).rows[0]!.n).toBe(0);
+  });
+
+  it("os dois ao mesmo tempo, várias vezes: quem foi desligado nunca fica no site", async () => {
+    for (let i = 0; i < 6; i++) {
+      const id = await pessoa();
+      const nome = `Jo${i} ${marca}`;
+      const [foto64, versao, dia] = await Promise.all([foto(), versaoAtual(), hoje()]);
+      await Promise.allSettled([
+        registrarAutorizacaoDaEquipe(db, socio, { usuarioId: id, nomeExibicao: nome, funcao: "Atendente", assinadaEm: dia, confirmo: true, modeloVersao: versao, foto: foto64 }),
+        desligarUsuario(db, adm, id),
+      ]);
+      expect((await noSite()).some((m) => m.nome === nome), nome).toBe(false);
+      // Se a autorização chegou a ser gravada, ela foi retirada pelo desligamento.
+      const soltas = await sql<{ n: number }>`
+        SELECT count(*)::int AS n FROM equipe_autorizacao a
+        WHERE a.usuario_id = ${id} AND NOT EXISTS (SELECT 1 FROM equipe_autorizacao_retirada r WHERE r.autorizacao_id = a.id)`.execute(db);
+      expect(soltas.rows[0]!.n, nome).toBe(0);
+    }
+  });
+
+  it("o banco também recusa direto (gatilho): pessoa desligada ou assinatura antes do texto", async () => {
+    const id = await pessoa();
+    await autorizar(id, { nomeExibicao: `Kai ${marca}` });
+    const a = (await sql<{ modelo_id: number; foto_id: number }>`SELECT modelo_id, foto_id FROM equipe_autorizacao WHERE usuario_id = ${id}`.execute(db)).rows[0]!;
+    await expect(
+      sql`INSERT INTO equipe_autorizacao (usuario_id, modelo_id, nome_exibicao, funcao, foto_id, assinada_em, registrada_por)
+          VALUES (${id}, ${a.modelo_id}, 'Kai', 'Atendente', ${a.foto_id}, date '2020-01-02', ${socio.usuarioId})`.execute(db),
+    ).rejects.toThrow(/anterior ao texto/);
+    await desligarUsuario(db, adm, id);
+    await expect(
+      sql`INSERT INTO equipe_autorizacao (usuario_id, modelo_id, nome_exibicao, funcao, foto_id, assinada_em, registrada_por)
+          VALUES (${id}, ${a.modelo_id}, 'Kai', 'Atendente', ${a.foto_id}, current_date, ${socio.usuarioId})`.execute(db),
+    ).rejects.toThrow(/desligada ou sem cargo/);
+  });
+});
+
+describe("data da assinatura", () => {
+  it("não pode ser antes de o texto assinado existir", async () => {
+    const id = await pessoa();
+    const ontem = (await sql<{ d: string }>`SELECT to_char((now() AT TIME ZONE 'America/Sao_Paulo')::date - 1, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
+    // Um texto novo (de hoje): quem "assinou ontem" não pode ter assinado este texto.
+    const { versao } = await salvarModeloDaAutorizacao(db, socio, { texto: `Texto de hoje ${marca} ${n}: autorizo o uso do meu nome de exibição, função e foto no site.`, validado: false });
+    expect((await erroDe(autorizar(id, { assinadaEm: ontem, modeloVersao: versao }))).message).toMatch(/não pode ter data anterior/);
+    await autorizar(id, { modeloVersao: versao });
   });
 });
 
