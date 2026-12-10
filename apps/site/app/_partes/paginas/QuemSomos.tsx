@@ -1,0 +1,88 @@
+import type { CSSProperties } from "react";
+import type { ConteudoDe } from "@erp/dominio/site-cms";
+import { Casca } from "../../casca";
+import { FotoDoPainel } from "../Foto";
+import type { Site } from "../site";
+import { Paragrafos } from "./Perguntas";
+
+/** A nota pequena embaixo do texto que ainda tem o selo de provisório no painel. Some quando o selo sai. */
+export function NotaProvisoria({ site, chave, secoes, style }: { site: Site; chave: string; secoes: string[]; style?: CSSProperties }) {
+  return site.provisoria(chave, ...secoes) ? (
+    <p className="site-nota" style={style} data-testid="nota-provisoria">
+      Texto provisório.
+    </p>
+  ) : null;
+}
+
+/**
+ * Quem somos (painel desde a E25.5): abertura, história com a linha do tempo, missão, visão e valores. O que depende do
+ * dono (história, missão...) fica com o selo de provisório no painel e com a nota "Texto provisório." aqui.
+ */
+export function PaginaQuemSomos({ site, c }: { site: Site; c: ConteudoDe<"quem-somos"> }) {
+  return (
+    <Casca site={site} atual="/quem-somos">
+      <section className="site-g" aria-labelledby="quem-titulo">
+        <div className="site-in site-hero">
+          <div>
+            <h1 id="quem-titulo" className="site-titulo-pagina">
+              {c.abertura.titulo}
+            </h1>
+            <Paragrafos texto={c.abertura.texto} className="site-hero__texto" />
+            <NotaProvisoria site={site} chave="quem-somos" secoes={["abertura"]} />
+          </div>
+          <div className="site-mosaico">
+            {c.fotos.map((f, i) => (
+              <FotoDoPainel key={i} foto={site.foto(f.foto)} acima />
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="site-faixa site-g site-creme" aria-labelledby="historia-titulo">
+        <div className="site-in">
+          <h2 id="historia-titulo" className="site-h2" style={{ marginBottom: "0.75rem" }}>
+            Nossa história
+          </h2>
+          <div style={{ maxWidth: "46rem" }}>
+            <Paragrafos texto={c.historia.resumo} className="site-apoio" style={{ marginBottom: "1rem" }} />
+          </div>
+          {c.historia.marcos.length > 0 && (
+            <ol className="site-marcos" data-testid="linha-do-tempo">
+              {c.historia.marcos.map((m, i) => (
+                <li key={i}>
+                  <b>{m.ano}</b>
+                  <span>{m.texto}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+          <NotaProvisoria site={site} chave="quem-somos" secoes={["historia"]} style={{ marginTop: "0.75rem" }} />
+        </div>
+      </section>
+
+      <section className="site-faixa site-g" aria-label="Missão, visão e valores">
+        <div className="site-in site-cartoes">
+          <div>
+            <h2>Missão</h2>
+            <Paragrafos texto={c.missao} />
+          </div>
+          <div>
+            <h2>Visão</h2>
+            <Paragrafos texto={c.visao} />
+          </div>
+          <div>
+            <h2>Valores</h2>
+            <ul>
+              {c.valores.map((v) => (
+                <li key={v}>{v}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <div className="site-in">
+          <NotaProvisoria site={site} chave="quem-somos" secoes={["missao", "visao", "valores"]} style={{ marginTop: "0.75rem" }} />
+        </div>
+      </section>
+    </Casca>
+  );
+}

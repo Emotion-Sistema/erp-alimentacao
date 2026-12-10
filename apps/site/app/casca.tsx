@@ -156,11 +156,32 @@ export function Casca({ site, atual, children }: { site: Site; atual?: string; c
         Pular para o conteúdo
       </a>
       {site.previa && <FaixaDaPrevia />}
+      <FaixaDeAvisos site={site} atual={atual} />
       <Topo site={site} atual={atual} />
       <main id="conteudo" className="site-principal">
         {children}
       </main>
       <Rodape site={site} />
+    </div>
+  );
+}
+
+/** Avisos e campanhas do painel (E25.5): entram e saem sozinhos na data e hora marcadas. */
+function FaixaDeAvisos({ site, atual }: { site: Site; atual?: string }) {
+  const avisos = site.avisosAgora(atual);
+  if (!avisos.length) return null;
+  return (
+    <div className="site-avisos" role="region" aria-label="Avisos da casa" data-testid="avisos-da-casa">
+      {avisos.map((a, i) => (
+        <p key={i} className="site-avisos__item">
+          <span>{a.texto}</span>
+          {a.link && (
+            <a href={a.link} {...(a.link.startsWith("https://") ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+              {a.textoDoLink || "Saiba mais"}
+            </a>
+          )}
+        </p>
+      ))}
     </div>
   );
 }

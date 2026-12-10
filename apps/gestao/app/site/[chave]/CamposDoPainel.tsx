@@ -3,21 +3,30 @@
 /**
  * Os campos de uma página do site, desenhados a partir do modelo (packages/dominio/src/site-cms-comum.ts): texto, foto
  * com texto alternativo, link, sim ou não, listas e grupos que se repetem (com Subir, Descer e Tirar) e blocos da
- * página livre. Nenhuma regra mora aqui: o servidor confere tudo de novo na gravação e na publicação.
+ * página livre; desde a E25.5 também escolha, dia, dia e hora, categoria e produtos do cardápio (a lista vem do
+ * catálogo do site: só o que o site mostra). Nenhuma regra mora aqui: o servidor confere tudo de novo na gravação e na publicação.
  */
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
 import { Botao, Icone } from "@erp/interface";
 import { MARCAS, type Campo as CampoDoModelo, type CampoTexto, type Campos, type FotoUsada } from "@erp/dominio/site-cms";
-import type { FotoDaBiblioteca } from "@erp/dominio";
+import type { CatalogoDoCardapio, FotoDaBiblioteca } from "@erp/dominio";
 import { AreaDeTexto, Campo, Grupo, Marcador, Selecao } from "../../Campo";
 import { enderecoDaFoto } from "../BibliotecaDeFotos";
 
 type Mudar = (v: unknown) => void;
 
-/** O que os campos precisam da tela: escolher uma foto da biblioteca e saber a descrição das fotos já usadas. */
-export const ContextoDosCampos = createContext<{ escolherFoto: (aoEscolher: (f: FotoDaBiblioteca) => void) => void; fotos: Map<string, FotoDaBiblioteca> }>({
+/**
+ * O que os campos precisam da tela: escolher uma foto da biblioteca, saber a descrição das fotos já usadas e, nas
+ * páginas com categoria ou produtos (Cardápio no site), o catálogo do site (nulo enquanto carrega).
+ */
+export const ContextoDosCampos = createContext<{
+  escolherFoto: (aoEscolher: (f: FotoDaBiblioteca) => void) => void;
+  fotos: Map<string, FotoDaBiblioteca>;
+  catalogo: CatalogoDoCardapio | null;
+}>({
   escolherFoto: () => undefined,
   fotos: new Map(),
+  catalogo: null,
 });
 
 /** O valor de um campo vazio (para acrescentar um item ou um bloco). */
@@ -25,7 +34,14 @@ export function valorVazio(c: CampoDoModelo): unknown {
   switch (c.tipo) {
     case "texto":
     case "link":
+    case "data":
+    case "datahora":
+    case "categoria":
       return "";
+    case "escolha":
+      return Object.keys(c.opcoes)[0] ?? "";
+    case "produtos":
+      return [];
     case "foto":
       return null;
     case "simnao":
@@ -66,7 +82,7 @@ function TextoDoPainel({ c, valor, aoMudar }: { c: CampoTexto; valor: string; ao
   return <Campo {...comum} onChange={(e) => aoMudar(e.target.value)} />;
 }
 
-function FotoDoPainel({ rotulo, valor, aoMudar }: { rotulo: string; valor: FotoUsada | null; aoMudar: Mudar }) {
+function FotoDoPainel({ rotulo, valor, aoMudar, opcional = false }: { rotulo: string; valor: FotoUsada | null; aoMudar: Mudar; opcional?: boolean }) {
   const { escolherFoto, fotos } = useContext(ContextoDosCampos);
   const info = valor ? fotos.get(valor.codigo) : undefined;
   return (
@@ -77,6 +93,11 @@ function FotoDoPainel({ rotulo, valor, aoMudar }: { rotulo: string; valor: FotoU
         <Botao variante="secundario" onClick={() => escolherFoto((f) => aoMudar({ codigo: f.codigo, alt: valor?.alt?.trim() ? valor.alt : f.descricao }))}>
           {valor ? "Trocar foto" : "Escolher foto"}
         </Botao>
+        {opcional && valor && (
+          <Botao variante="secundario" onClick={() => aoMudar(null)}>
+            Tirar foto
+          </Botao>
+        )}
       </div>
       {valor && (
         <Campo
@@ -129,7 +150,7 @@ export function EditorDoCampo({ c, valor, aoMudar, rotulo }: { c: CampoDoModelo;
     case "texto":
       return <TextoDoPainel c={{ ...c, rotulo: nome }} valor={typeof valor === "string" ? valor : ""} aoMudar={aoMudar} />;
     case "foto":
-      return <FotoDoPainel rotulo={nome} valor={(valor as FotoUsada | null) ?? null} aoMudar={aoMudar} />;
+      return <FotoDoPainel rotulo={nome} valor={(valor as FotoUsada | null) ?? null} aoMudar={aoMudar} opcional={c.opcional} />;
     case "link":
       return (
         <Campo
@@ -137,10 +158,48 @@ export function EditorDoCampo({ c, valor, aoMudar, rotulo }: { c: CampoDoModelo;
           value={typeof valor === "string" ? valor : ""}
           maxLength={300}
           onChange={(e) => aoMudar(e.target.value)}
-          explicacao='Uma página do site começando com "/" (ex.: /cardapio) ou um link https:// completo. Link para página que não está no ar impede a publicação.'
+          explicacao={`Uma página do site começando com "/" (ex.: /cardapio) ou um link https:// completo.${c.opcional ? " Pode ficar vazio." : ""} Link para página que não está no ar impede a publicação.`}
           exemplo="/para-empresas#orcamento"
         />
       );
+    case "escolha":
+      return (
+        <Selecao
+          rotulo={nome}
+          value={typeof valor === "string" ? valor : ""}
+          onChange={(e) => aoMudar(e.target.value)}
+          opcoes={Object.entries(c.opcoes).map(([v, texto]) => ({ valor: v, texto }))}
+          explicacao={c.ajuda ?? "Escolha uma das opções."}
+          exemplo={Object.values(c.opcoes)[0] ?? ""}
+        />
+      );
+    case "data":
+      return (
+        <Campo
+          rotulo={nome}
+          type="date"
+          value={typeof valor === "string" ? valor : ""}
+          onChange={(e) => aoMudar(e.target.value)}
+          explicacao={c.ajuda ?? "O dia, no calendário."}
+          exemplo="19/12/2026"
+        />
+      );
+    case "datahora":
+      return (
+        <Campo
+          rotulo={nome}
+          type="datetime-local"
+          step={60}
+          value={typeof valor === "string" ? valor : ""}
+          onChange={(e) => aoMudar(e.target.value)}
+          explicacao={c.ajuda ?? "Dia e hora no horário da loja (Juiz de Fora)."}
+          exemplo="24/12/2026 às 18:00"
+        />
+      );
+    case "categoria":
+      return <CategoriaDoPainel c={c} rotulo={nome} valor={typeof valor === "string" ? valor : ""} aoMudar={aoMudar} />;
+    case "produtos":
+      return <ProdutosDoPainel c={c} rotulo={nome} valor={Array.isArray(valor) ? (valor as number[]) : []} aoMudar={aoMudar} />;
     case "simnao":
       return <Marcador rotulo={nome} checked={valor === true} onChange={(e) => aoMudar(e.target.checked)} explicacao={c.ajuda ?? "Marque para ligar."} exemplo="Marcado: aparece o selo." />;
     case "lista": {
@@ -214,6 +273,77 @@ export function EditorDoCampo({ c, valor, aoMudar, rotulo }: { c: CampoDoModelo;
     case "blocos":
       return <EditorDeBlocos c={c} valor={valor} aoMudar={aoMudar} rotulo={nome} />;
   }
+}
+
+/** Uma categoria do cardápio do site. A que não está mais no site continua na lista, marcada (a conferência avisa). */
+function CategoriaDoPainel({ c, rotulo, valor, aoMudar }: { c: Extract<CampoDoModelo, { tipo: "categoria" }>; rotulo: string; valor: string; aoMudar: Mudar }) {
+  const { catalogo } = useContext(ContextoDosCampos);
+  const lista = catalogo?.categorias ?? [];
+  const opcoes = [
+    ...(c.opcional || !valor ? [{ valor: "", texto: c.opcional ? "Nenhuma" : "Escolha a categoria" }] : []),
+    ...(valor && !lista.some((x) => x.slug === valor) ? [{ valor, texto: catalogo ? `${valor} (não está no site agora)` : valor }] : []),
+    ...lista.map((x) => ({ valor: x.slug, texto: x.nome })),
+  ];
+  return (
+    <Selecao
+      rotulo={rotulo}
+      value={valor}
+      onChange={(e) => aoMudar(e.target.value)}
+      opcoes={opcoes}
+      explicacao={c.ajuda ?? (catalogo ? "As categorias que o site mostra agora (vêm do cadastro de produtos)." : "Carregando as categorias do site...")}
+      exemplo="Hambúrgueres"
+    />
+  );
+}
+
+/**
+ * Produtos do cardápio do site, na ordem escolhida (Subir, Descer, Tirar), acrescentados por uma lista. Guarda o id do
+ * produto (mudar o nome não desfaz a escolha); a tela mostra o nome.
+ */
+function ProdutosDoPainel({ c, rotulo, valor, aoMudar }: { c: Extract<CampoDoModelo, { tipo: "produtos" }>; rotulo: string; valor: number[]; aoMudar: Mudar }) {
+  const { catalogo } = useContext(ContextoDosCampos);
+  const produtos = catalogo?.produtos ?? [];
+  const categorias = new Map((catalogo?.categorias ?? []).map((x) => [x.slug, x.nome]));
+  const nomeDe = (id: number) => {
+    const p = produtos.find((x) => x.id === id);
+    return p ? `${p.nome} (${categorias.get(p.categoria) ?? p.categoria})` : catalogo ? `Produto que não está no site agora (n.º ${id})` : "Carregando...";
+  };
+  const livres = produtos.filter((p) => !valor.includes(p.id));
+  const [novo, setNovo] = useState("");
+  const escolhido = livres.some((p) => String(p.id) === novo) ? novo : String(livres[0]?.id ?? "");
+  return (
+    <Grupo legenda={rotulo} explicacao={c.ajuda ?? `No máximo ${c.max}.`} exemplo="Escolha na lista e toque em Acrescentar produto." className="cms-grupo">
+      {valor.length === 0 ? (
+        <p className="hor-vazio">Nenhum produto escolhido.</p>
+      ) : (
+        <ol className="cms-itens" data-testid="produtos-escolhidos">
+          {valor.map((id, i) => (
+            <li key={id} className="cms-item cms-item--linha">
+              <span className="cms-item__nome">{nomeDe(id)}</span>
+              <BotoesDoItem nome="produto" i={i} total={valor.length} mover={(de, para) => aoMudar(mover(valor, de, para))} tirar={(j) => aoMudar(valor.filter((_, k) => k !== j))} />
+            </li>
+          ))}
+        </ol>
+      )}
+      {valor.length < c.max && livres.length > 0 && (
+        <div className="cms-blocos__novo">
+          <Selecao
+            rotulo={`Produto para acrescentar (${rotulo.toLowerCase()})`}
+            value={escolhido}
+            onChange={(e) => setNovo(e.target.value)}
+            opcoes={livres.map((p) => ({ valor: String(p.id), texto: `${p.nome} (${categorias.get(p.categoria) ?? p.categoria})` }))}
+            explicacao="Os produtos que o site mostra agora (vêm do cadastro)."
+            exemplo="X-Bacon (Hambúrgueres)"
+          />
+          <Botao variante="secundario" onClick={() => escolhido && aoMudar([...valor, Number(escolhido)])}>
+            <Icone nome="mais" />
+            Acrescentar produto
+          </Botao>
+        </div>
+      )}
+      {!catalogo && <p className="cms-nota">Carregando os produtos do site...</p>}
+    </Grupo>
+  );
 }
 
 function EditorDeBlocos({ c, valor, aoMudar, rotulo }: { c: Extract<CampoDoModelo, { tipo: "blocos" }>; valor: unknown; aoMudar: Mudar; rotulo: string }) {

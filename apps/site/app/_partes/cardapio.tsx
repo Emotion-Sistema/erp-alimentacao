@@ -4,18 +4,11 @@
  * sem "Fazer pedido", sem "Leve junto": o pedido pelo site chega na E26.
  */
 import type { ReactNode } from "react";
-import {
-  CATEGORIA_DO_ALMOCO,
-  FOTO_DA_CATEGORIA,
-  FOTO_PADRAO_DA_CATEGORIA,
-  NOME_CURTO_DA_CATEGORIA,
-  PRIORIDADE_DO_TURNO,
-  hora,
-  type Turno,
-} from "../conteudo";
+import { CATEGORIA_DO_ALMOCO, FOTO_PADRAO_DA_CATEGORIA, hora, type Turno } from "../conteudo";
 import { situacaoAgora, type Situacao } from "./agora";
 import { EnviarAoMudar } from "./EnviarAoMudar";
 import type { CategoriaDaVitrine, PaginaComPreco, PrecoDaVitrine, ProdutoDaVitrine, Vitrine } from "./vitrine";
+import type { ProdutoDoSite, VitrineDoSite } from "./vitrine-do-site";
 
 export const linkDaCategoria = (slug: string) => `/cardapio/${slug}`;
 export const linkDoProduto = (p: Pick<ProdutoDaVitrine, "categoria" | "slug">) => `/cardapio/${p.categoria}/${p.slug}`;
@@ -37,19 +30,19 @@ export const situacaoDa = (v: Vitrine, agora = new Date()): Situacao => situacao
 export const categoriasVisiveis = (v: Vitrine, turno: Turno) =>
   v.categorias.filter((c) => (c.slug !== CATEGORIA_DO_ALMOCO || turno === "almoco") && v.produtos.some((p) => p.categoria === c.slug));
 
-/** Na ordem do turno: as prioridades primeiro, depois a ordem do cadastro. */
-export function naOrdemDoTurno(lista: CategoriaDaVitrine[], turno: Turno): CategoriaDaVitrine[] {
-  const prio = PRIORIDADE_DO_TURNO[turno];
+/** Na ordem do turno: as categorias em destaque no turno (painel, Cardápio no site) primeiro, depois a ordem do cadastro. */
+export function naOrdemDoTurno(v: VitrineDoSite, lista: CategoriaDaVitrine[], turno: Turno): CategoriaDaVitrine[] {
+  const prio = v.textos.turnos[turno].prioridade.map((x) => x.categoria);
   const peso = (c: CategoriaDaVitrine, i: number) => (prio.includes(c.slug) ? prio.indexOf(c.slug) : 100 + i);
   return lista.map((c, i) => [peso(c, i), c] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 }
 
 /** Os mais pedidos do turno (máx. 3). Sem vendas no turno: a reserva da cozinha, os primeiros das categorias do turno. */
-export function maisPedidos(v: Vitrine, turno: Turno, visiveis: CategoriaDaVitrine[]): ProdutoDaVitrine[] {
+export function maisPedidos(v: VitrineDoSite, turno: Turno, visiveis: CategoriaDaVitrine[]): ProdutoDoSite[] {
   const pode = new Set(visiveis.map((c) => c.slug));
   const porSlug = new Map(v.produtos.map((p) => [p.slug, p]));
-  const lista = v.maisPedidos[turno].map((s) => porSlug.get(s)).filter((p): p is ProdutoDaVitrine => !!p && pode.has(p.categoria) && !p.acabou);
-  for (const c of naOrdemDoTurno(visiveis, turno)) {
+  const lista = v.maisPedidos[turno].map((s) => porSlug.get(s)).filter((p): p is ProdutoDoSite => !!p && pode.has(p.categoria) && !p.acabou);
+  for (const c of naOrdemDoTurno(v, visiveis, turno)) {
     if (lista.length >= 3) break;
     const p = v.produtos.find((x) => x.categoria === c.slug && !x.acabou && !lista.includes(x));
     if (p) lista.push(p);
@@ -57,13 +50,25 @@ export function maisPedidos(v: Vitrine, turno: Turno, visiveis: CategoriaDaVitri
   return lista.slice(0, 3);
 }
 
-export const nomeCurto = (c: CategoriaDaVitrine) => NOME_CURTO_DA_CATEGORIA[c.slug] ?? c.nome;
+/** O que o painel diz de uma categoria (nome curto, frase, foto); categoria fora da lista: nada. */
+const doPainel = (v: VitrineDoSite, c: CategoriaDaVitrine) => v.textos.categorias.find((x) => x.categoria === c.slug);
 
-/** Foto da porta da categoria: a do primeiro produto com foto; senão uma foto da casa. */
-export function fotoDaCategoria(v: Vitrine, c: CategoriaDaVitrine): { src: string; largura: number; altura: number } {
+/** Nome curto da categoria nas abas (painel); sem ele, o nome do cadastro. */
+export const nomeCurto = (v: VitrineDoSite, c: CategoriaDaVitrine) => doPainel(v, c)?.nomeCurto || c.nome;
+
+/** Frase da categoria (painel); sem ela, a descrição do cadastro. */
+export const fraseDaCategoria = (v: VitrineDoSite, c: CategoriaDaVitrine) => doPainel(v, c)?.frase || c.descricao || "";
+
+/** Foto da porta da categoria: a escolhida no painel; senão a do primeiro produto com foto; senão uma foto da casa. */
+export function fotoDaCategoria(v: VitrineDoSite, c: CategoriaDaVitrine): { src: string; largura: number; altura: number } {
+  const escolhida = doPainel(v, c)?.foto;
+  if (escolhida) {
+    const f = v.foto(escolhida);
+    return { src: f.src, largura: f.largura, altura: f.altura };
+  }
   const p = v.produtos.find((x) => x.categoria === c.slug && x.foto);
   if (p?.foto) return { src: linkDaFoto(p)!, largura: p.foto.largura, altura: p.foto.altura };
-  return { src: `/fotos/${FOTO_DA_CATEGORIA[c.slug] ?? FOTO_PADRAO_DA_CATEGORIA}.webp`, largura: 640, altura: 800 };
+  return { src: `/fotos/${FOTO_PADRAO_DA_CATEGORIA}.webp`, largura: 640, altura: 800 };
 }
 
 /** "Aberto agora" e "Cozinha fecha em N min" (P4 e P5), no topo do Início e do Cardápio. */
@@ -109,10 +114,11 @@ export function FotoDoProduto({ produto, acima = false, className }: { produto: 
   );
 }
 
-/** Selos de um produto: acabou, fora do horário e os filtros (vegetariano, sem glúten, sem lactose). */
-export function SelosDoProduto({ produto, fora }: { produto: ProdutoDaVitrine; fora?: string | null }) {
+/** Selos de um produto: destaque (painel), acabou, fora do horário e os filtros (vegetariano, sem glúten, sem lactose). */
+export function SelosDoProduto({ produto, fora }: { produto: ProdutoDaVitrine | ProdutoDoSite; fora?: string | null }) {
   return (
     <span className="site-selos">
+      {"destaque" in produto && produto.destaque && <span className="site-selo site-selo--destaque">Destaque</span>}
       {produto.acabou && <span className="site-selo site-selo--acabou">Acabou por hoje</span>}
       {!produto.acabou && fora && <span className="site-selo site-selo--acabou">{fora}</span>}
       {produto.vegetariano && <span className="site-selo site-selo--veg">Vegetariano</span>}
@@ -158,7 +164,7 @@ export function CartaoDoProduto({ vitrine, produto, pagina, agora = false }: { v
 }
 
 /** Abas das categorias (sempre à mostra, quebram linha em vez de rolar de lado) e busca com filtros. */
-export function BarraDoCardapio({ vitrine, visiveis, atual, busca = "", filtros = [] }: { vitrine: Vitrine; visiveis: CategoriaDaVitrine[]; atual?: string; busca?: string; filtros?: string[] }) {
+export function BarraDoCardapio({ vitrine, visiveis, atual, busca = "", filtros = [] }: { vitrine: VitrineDoSite; visiveis: CategoriaDaVitrine[]; atual?: string; busca?: string; filtros?: string[] }) {
   const temVeg = vitrine.produtos.some((p) => p.vegetariano);
   const opcoes = [...(temVeg ? [["vegetariano", "Vegetariano"]] : []), ["sem-gluten", "Sem glúten"], ["sem-lactose", "Sem lactose"]] as const;
   return (
@@ -167,7 +173,7 @@ export function BarraDoCardapio({ vitrine, visiveis, atual, busca = "", filtros 
         <nav aria-label="Categorias do cardápio" className="site-cats">
           {visiveis.map((c) => (
             <a key={c.slug} href={linkDaCategoria(c.slug)} aria-current={c.slug === atual ? "page" : undefined}>
-              {nomeCurto(c)}
+              {nomeCurto(vitrine, c)}
             </a>
           ))}
         </nav>

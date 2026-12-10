@@ -9,6 +9,43 @@ import { metadados } from "./metadados";
 import { PainelDePacotes, abaDoPainel, linkDoOrcamento } from "./Pacotes";
 import { Paragrafos } from "./paginas/Perguntas";
 import { siteDaVisita, type Site } from "./site";
+import { lerVitrineDoSite, type VitrineDoSite } from "./vitrine-do-site";
+import { diaPorExtenso } from "./paginas/Agenda";
+
+/**
+ * Cardápio da semana do almoço corporativo (P11): os pratos de cada dia escolhidos na gestão (Almoço da semana). Só os
+ * nomes: Para empresas nunca mostra preço (decisão 0040, item 4). Sem dia escolhido, a seção nem aparece.
+ */
+function CardapioDaSemana({ semana }: { semana: VitrineDoSite["semanaDoAlmoco"] }) {
+  const dias = semana.slice(0, 7);
+  if (!dias.length) return null;
+  return (
+    <section className="site-faixa site-g" aria-labelledby="semana-titulo" data-testid="cardapio-da-semana">
+      <div className="site-in">
+        <h2 id="semana-titulo" className="site-h2" style={{ marginBottom: "0.5rem" }}>
+          Cardápio da semana
+        </h2>
+        <p className="site-apoio" style={{ marginBottom: "1.125rem" }}>
+          Os pratos do almoço dos próximos dias. Podem mudar conforme o que chega à cozinha.
+        </p>
+        <ul className="site-semana">
+          {dias.map((d) => (
+            <li key={d.data}>
+              <b>
+                <time dateTime={d.data}>{diaPorExtenso(d.data)}</time>
+              </b>
+              <ul>
+                {d.produtos.map((p) => (
+                  <li key={p.slug}>{p.nome}</li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
 
 /** A página de serviço pelo caminho (a lista fica em conteudo.ts; os textos, no painel). */
 export function paginaDeServico(caminho: string): PaginaDeServico {
@@ -57,7 +94,19 @@ export function dadosDoServico(site: Site, p: PaginaDeServico, c: ConteudoDe<"se
 }
 
 /** Página de um serviço para empresas (P9): texto para a busca, pacotes, perguntas e o caminho do orçamento. */
-export function PaginaDoServicoComConteudo({ site, p, c, empresas }: { site: Site; p: PaginaDeServico; c: ConteudoDe<"servico">; empresas: ConteudoDe<"para-empresas"> }) {
+export function PaginaDoServicoComConteudo({
+  site,
+  p,
+  c,
+  empresas,
+  v = null,
+}: {
+  site: Site;
+  p: PaginaDeServico;
+  c: ConteudoDe<"servico">;
+  empresas: ConteudoDe<"para-empresas">;
+  v?: VitrineDoSite | null;
+}) {
   const aba = abaDoPainel(empresas, p.pacotes);
   return (
     <Casca site={site} atual="/para-empresas">
@@ -102,6 +151,8 @@ export function PaginaDoServicoComConteudo({ site, p, c, empresas }: { site: Sit
           )}
         </div>
       </section>
+
+      {p.servico === "almoco" && v && <CardapioDaSemana semana={v.semanaDoAlmoco} />}
 
       <section className="site-faixa site-g" aria-label="Formatos e detalhes">
         <div className="site-in site-cartoes site-cartoes--dois">
@@ -169,5 +220,6 @@ export async function PaginaDoServico({ caminho }: { caminho: string }) {
   const c = site.pagina(p.chave, "servico");
   const empresas = site.pagina("para-empresas", "para-empresas");
   if (!c || !empresas) return <ForaDoAr site={site} atual="/para-empresas" titulo="Para empresas" />;
-  return <PaginaDoServicoComConteudo site={site} p={p} c={c} empresas={empresas} />;
+  const v = p.servico === "almoco" ? await lerVitrineDoSite(site) : null;
+  return <PaginaDoServicoComConteudo site={site} p={p} c={c} empresas={empresas} v={v} />;
 }

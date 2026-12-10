@@ -1908,3 +1908,129 @@ html.com-js .site-orc__num {
   padding-top: 0.5rem;
   padding-bottom: 1.5rem;
 }
+
+/* Painel completo (E25.5): selo Destaque, faixa de avisos, agenda, linha do tempo e cardápio da semana. */
+.site-selo--destaque {
+  background: var(--site-ambar);
+  color: var(--site-ambar-texto);
+}
+.site-avisos {
+  background: var(--site-ambar);
+  color: var(--site-ambar-texto);
+  padding: 0.5rem 1rem;
+  text-align: center;
+  font-weight: 600;
+  font-size: 0.9375rem;
+}
+.site-avisos__item {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem 0.75rem;
+}
+.site-avisos__item + .site-avisos__item {
+  margin-top: 0.25rem;
+}
+.site-avisos a {
+  color: var(--site-ambar-texto);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.site-agenda {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+.site-agenda--curta {
+  margin-top: 0;
+}
+.site-evento {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-grande);
+  background: var(--cor-superficie);
+  color: var(--cor-texto);
+}
+.site-creme .site-evento {
+  border-color: var(--site-creme-borda);
+  background: var(--site-creme-cartao);
+  color: var(--site-creme-texto);
+}
+.site-creme .site-evento .site-apoio {
+  color: var(--site-creme-apoio);
+}
+.site-creme .site-evento a {
+  color: var(--site-creme-link);
+}
+.site-evento__foto {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+.site-evento__texto {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem 1.125rem 1.25rem;
+}
+.site-evento__quando {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  font-weight: 700;
+  font-size: 0.9375rem;
+}
+.site-evento__quando time {
+  display: inline-block;
+}
+.site-evento__quando time::first-letter {
+  text-transform: uppercase;
+}
+.site-evento__titulo {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.25;
+}
+.site-marcos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+  max-width: 46rem;
+}
+.site-marcos li {
+  display: grid;
+  grid-template-columns: 4rem 1fr;
+  gap: 0.75rem;
+  border-left: 3px solid var(--cor-ambar);
+  padding-left: 0.75rem;
+}
+.site-semana {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: 0.875rem;
+}
+.site-semana > li {
+  border: 1px solid var(--cor-borda);
+  border-radius: var(--raio-grande);
+  padding: 0.875rem 1rem;
+}
+.site-semana time {
+  display: inline-block;
+}
+.site-semana time::first-letter {
+  text-transform: uppercase;
+}
+.site-semana ul {
+  margin: 0.375rem 0 0;
+  padding-left: 1.125rem;
+}

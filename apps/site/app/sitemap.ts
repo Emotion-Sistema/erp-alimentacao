@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { ENDERECO_DO_SITE, OUTRAS_PAGINAS, PAGINAS } from "./_partes/endereco-do-site";
 import { linkDaCategoria, linkDoProduto } from "./_partes/cardapio";
 import { siteDaVisita } from "./_partes/site";
-import { lerVitrine } from "./_partes/vitrine";
+import { lerVitrineDoSite } from "./_partes/vitrine-do-site";
 
 /**
  * Mapa do site para o Google: as páginas fixas e, do cardápio (E25.2), cada categoria e cada produto,
@@ -18,13 +18,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: p.caminho === "/" ? 1 : 0.7,
   }));
   // Páginas livres do painel (E25.4) que estão no ar.
-  const livres: MetadataRoute.Sitemap = (await siteDaVisita()).livres.map((p) => ({ url: `${ENDERECO_DO_SITE}${p.endereco}`, changeFrequency: "weekly", priority: 0.5 }));
-  const v = await lerVitrine();
+  const site = await siteDaVisita();
+  const livres: MetadataRoute.Sitemap = site.livres.map((p) => ({ url: `${ENDERECO_DO_SITE}${p.endereco}`, changeFrequency: "weekly", priority: 0.5 }));
+  // Sem os produtos escondidos só no site (painel, Cardápio no site) e sem categoria que ficou vazia por isso.
+  const v = await lerVitrineDoSite(site);
   if (!v) return [...fixas, ...livres];
   return [
     ...fixas,
     ...livres,
-    ...v.categorias.map((c) => ({ url: `${ENDERECO_DO_SITE}${linkDaCategoria(c.slug)}`, changeFrequency: "daily" as const, priority: 0.6 })),
+    ...v.categorias.filter((c) => v.produtos.some((p) => p.categoria === c.slug)).map((c) => ({ url: `${ENDERECO_DO_SITE}${linkDaCategoria(c.slug)}`, changeFrequency: "daily" as const, priority: 0.6 })),
     ...v.produtos.map((p) => ({ url: `${ENDERECO_DO_SITE}${linkDoProduto(p)}`, changeFrequency: "weekly" as const, priority: 0.5 })),
   ];
 }

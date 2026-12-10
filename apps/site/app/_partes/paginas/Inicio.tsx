@@ -1,20 +1,25 @@
 import type { ConteudoDe } from "@erp/dominio/site-cms";
 import { Casca, HorarioResumido } from "../../casca";
-import { CATEGORIA_DOS_MOMENTOS, HISTORIA, ICONES_DOS_SERVICOS, LUGARES_NO_SALAO, NOTA_DE_TEXTO_PROVISORIO, TURNOS, VALORES_DA_CASA } from "../../conteudo";
+import { CATEGORIA_DOS_MOMENTOS, ICONES_DOS_SERVICOS, LUGARES_NO_SALAO } from "../../conteudo";
 import { CartaoDoProduto, FaixaDaCasa, categoriasVisiveis, linkDaCategoria, maisPedidos, situacaoDa } from "../cardapio";
 import { DadosEstruturados } from "../DadosEstruturados";
-import { Foto, FotoDoPainel } from "../Foto";
+import { FotoDoPainel } from "../Foto";
 import { IconeDoSite } from "../Icones";
 import type { Site } from "../site";
-import type { Vitrine } from "../vitrine";
+import type { VitrineDoSite } from "../vitrine-do-site";
+import { CartaoDoEvento } from "./Agenda";
 import { Paragrafos } from "./Perguntas";
+import { NotaProvisoria } from "./QuemSomos";
 
 /**
  * Início institucional (protótipo v20; textos e fotos no painel desde a E25.4). "Aberto agora", o turno e "Agora na
- * casa" vêm da vitrine do banco (E25.2); a história e os valores ainda vêm de conteudo.ts (vão ao painel na E25.5).
+ * casa" vêm da vitrine do banco (E25.2). Desde a E25.5: a história e o jeito da casa vêm da página Quem somos do painel,
+ * o "Hoje no almoço" da escolha do dia na gestão, e os eventos dos próximos 7 dias da Agenda.
  */
-export function PaginaInicial({ site, c, empresas, v }: { site: Site; c: ConteudoDe<"inicio">; empresas: ConteudoDe<"para-empresas"> | null; v: Vitrine | null }) {
+export function PaginaInicial({ site, c, empresas, v }: { site: Site; c: ConteudoDe<"inicio">; empresas: ConteudoDe<"para-empresas"> | null; v: VitrineDoSite | null }) {
   const g = site.geral;
+  const quem = site.pagina("quem-somos", "quem-somos");
+  const naAgenda = site.agenda(undefined, 7).slice(0, 3);
   const situacao = v ? situacaoDa(v) : null;
   const visiveis = v && situacao ? categoriasVisiveis(v, situacao.turno) : [];
   const agoraNaCasa = v && situacao ? maisPedidos(v, situacao.turno, visiveis) : [];
@@ -116,7 +121,7 @@ export function PaginaInicial({ site, c, empresas, v }: { site: Site; c: Conteud
               <div>
                 <p className="site-sobre">Agora na casa</p>
                 <h2 id="agora-titulo" className="site-h2">
-                  {TURNOS[situacao!.turno].maisPedidos}
+                  {v.textos.turnos[situacao!.turno].maisPedidos}
                 </h2>
               </div>
               <a className="site-botao site-botao--contorno" href="/cardapio">
@@ -132,40 +137,89 @@ export function PaginaInicial({ site, c, empresas, v }: { site: Site; c: Conteud
         </section>
       )}
 
-      {/* Nossa história (conteudo.ts; vai ao painel na E25.5) */}
-      <section id="historia" className="site-faixa site-g" aria-labelledby="historia-titulo" style={{ scrollMarginTop: "1rem" }}>
-        <div className="site-in site-historia">
-          <div className="site-historia__fotos">
-            <Foto nome="cafe-2" alt="Pão de queijo e café com chantili" />
-            <Foto nome="picanha-executivo" alt="Prato executivo de picanha com arroz e batatas" />
-          </div>
-          <div>
-            <p className="site-sobre">Nossa história</p>
-            <h2 id="historia-titulo" className="site-h2">
-              {site.marcas(HISTORIA.titulo)}
-            </h2>
-            <p className="site-apoio" style={{ margin: "0.75rem 0 1.125rem" }}>
-              {site.marcas(HISTORIA.resumo)}
-            </p>
-            <dl className="site-valores">
-              {VALORES_DA_CASA.map((x) => (
-                <div key={x.titulo}>
-                  <dt>{x.titulo}</dt>
-                  <dd>{x.texto}</dd>
-                </div>
-              ))}
-            </dl>
-            <p style={{ marginTop: "1.25rem" }}>
-              <a className="site-botao site-botao--contorno" href="/quem-somos">
-                Nossa história completa
+      {/* Hoje no almoço (S2): os pratos escolhidos na gestão, de manhã e no almoço. */}
+      {v && situacao && (situacao.turno === "manha" || situacao.turno === "almoco") && v.hojeNoAlmoco.length > 0 && (
+        <section className="site-faixa site-g" aria-labelledby="almoco-titulo" data-testid="hoje-no-almoco">
+          <div className="site-in">
+            <div className="site-topo-secao">
+              <div>
+                <p className="site-sobre">{situacao.turno === "almoco" ? "Servido agora" : "Mais tarde"}</p>
+                <h2 id="almoco-titulo" className="site-h2">
+                  Hoje no almoço
+                </h2>
+              </div>
+              <a className="site-botao site-botao--contorno" href="/cardapio">
+                Ver o cardápio
               </a>
-            </p>
-            <p className="site-nota" style={{ marginTop: "0.625rem" }}>
-              {NOTA_DE_TEXTO_PROVISORIO}
-            </p>
+            </div>
+            <div className="site-trilho">
+              {v.hojeNoAlmoco.slice(0, 6).map((p) => (
+                <CartaoDoProduto key={p.slug} vitrine={v} produto={p} pagina="inicio" agora={situacao.turno === "almoco"} />
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
+
+      {/* Na agenda (S7): os eventos dos próximos 7 dias. */}
+      {naAgenda.length > 0 && (
+        <section className="site-faixa site-g site-creme" aria-labelledby="agenda-titulo" data-testid="na-agenda">
+          <div className="site-in">
+            <div className="site-topo-secao">
+              <div>
+                <p className="site-sobre">Na agenda</p>
+                <h2 id="agenda-titulo" className="site-h2">
+                  Nesta semana na casa
+                </h2>
+              </div>
+              <a className="site-botao site-botao--contorno" href="/agenda">
+                Ver a agenda
+              </a>
+            </div>
+            <div className="site-agenda site-agenda--curta">
+              {naAgenda.map((e, i) => (
+                <CartaoDoEvento key={i} site={site} e={e} titulo="h3" />
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Nossa história (painel: Quem somos) */}
+      {quem && (
+        <section id="historia" className="site-faixa site-g" aria-labelledby="historia-titulo" style={{ scrollMarginTop: "1rem" }}>
+          <div className="site-in site-historia">
+            <div className="site-historia__fotos">
+              {quem.fotosNoInicio.map((f, i) => (
+                <FotoDoPainel key={i} foto={site.foto(f.foto)} />
+              ))}
+            </div>
+            <div>
+              <p className="site-sobre">Nossa história</p>
+              <h2 id="historia-titulo" className="site-h2">
+                {quem.abertura.titulo.replace(/\.$/, "")}
+              </h2>
+              <p className="site-apoio" style={{ margin: "0.75rem 0 1.125rem" }}>
+                {quem.historia.resumo.split(/\n\n+/)[0]}
+              </p>
+              <dl className="site-valores">
+                {quem.valoresDaCasa.map((x, i) => (
+                  <div key={i}>
+                    <dt>{x.titulo}</dt>
+                    <dd>{x.texto}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p style={{ marginTop: "1.25rem" }}>
+                <a className="site-botao site-botao--contorno" href="/quem-somos">
+                  Nossa história completa
+                </a>
+              </p>
+              <NotaProvisoria site={site} chave="quem-somos" secoes={["abertura", "historia", "valoresDaCasa"]} style={{ marginTop: "0.625rem" }} />
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Sorvetes 60 Sabores */}
       <section className="site-faixa site-g" aria-labelledby="sorvetes-titulo">
