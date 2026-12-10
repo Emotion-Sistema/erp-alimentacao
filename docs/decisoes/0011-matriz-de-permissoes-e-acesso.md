@@ -52,6 +52,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Painel do site: mudar textos, fotos e páginas, rascunho, prévia, pedir a publicação (E25.4, decisão 0052; `site.editar`) | ✓ | ✓ | | | | | | | | |
 | Painel do site: publicar, agendar, tirar do ar, devolver o pedido e tirar o selo de provisório (E25.4, decisão 0052; `site.publicar`) | ✓ | | | | | | | | | |
 | "Hoje no almoço": escolher os pratos do almoço de cada dia da semana (E25.5, S2, decisão 0054; `almoco.escolher`; hipótese) | ✓ | ✓ | | | | | | | | |
+| Equipe no site: registrar e retirar a autorização de imagem de cada funcionário e o texto do modelo (E25.6, decisão 0055; `equipe.site`; hipótese) | ✓ | | | | | | | | | |
 | Loja online: área de entrega e taxa por bairro, pedido mínimo, frete grátis, limite por faixa e prazo a mais (E26, decisão 0051; `delivery.configurar`; hipótese) | ✓ | ✓ | | | | | | | | |
 | Ver os pedidos de orçamento de empresas, com os contatos (E25.3, RC-07 §3.3; `empresas.ver`; hipótese) | ✓ | ✓ | | | | | | | | |
 | Trocar a situação de um pedido de orçamento, com histórico (E25.3; `empresas.gerenciar`; hipótese) | ✓ | ✓ | | | | | | | | |

@@ -30,6 +30,8 @@ export type Site = {
   previa: { token: string; chave: string; modelo: Modelo; endereco: string | null; painel: ProdutosDoPainel | null } | null;
   /** Fuso da unidade (o mesmo do almoço e do horário): avisos e agenda valem nele. */
   fuso: string;
+  /** A equipe com autorização de imagem valendo (E25.6): nome de exibição, função e foto; nada do cadastro. */
+  equipe: { nome: string; funcao: string; foto: FotoNaPagina }[];
   /** O banco já respondeu alguma vez (falso: aviso de fora do ar nas páginas). */
   lido: boolean;
   /** A seção da página (ou, sem seção, alguma parte dela) ainda tem o selo de provisório: mostra "Texto provisório.". */
@@ -138,6 +140,11 @@ function montar(lido: ConteudoLido | null, previa: { token: string; pagina: Pagi
     },
     previa: previa ? { token: previa.token, chave: previa.pagina.chave, modelo: previa.pagina.modelo, endereco: previa.pagina.endereco, painel: previa.painel } : null,
     fuso,
+    equipe: (lido?.equipe ?? []).map((m) => ({
+      nome: m.nome,
+      funcao: m.funcao,
+      foto: { src: `/equipe-foto/${m.foto}`, alt: `${m.nome}, ${m.funcao}`, largura: m.largura, altura: m.altura },
+    })),
     lido: !!lido,
   };
 }

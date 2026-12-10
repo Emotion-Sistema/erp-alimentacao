@@ -28,11 +28,11 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0044 (responsável, 08/12/2026): só os sócios definem o valor do aviso da conta do funcionário.
   // Decisão 0047 (hipótese): o cadastro dos convênios de empresas é dos sócios e do administrador.
   // Decisão 0048 (hipótese): a configuração fiscal e o cadastro fiscal dos produtos, só sócios e administrador.
-  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar"],
-  administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", ...FINANCEIRO, "convenios.gerenciar"],
+  dono: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar"],
+  administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "convenios.gerenciar"],
   // Decisão 0041: o sócio gerente tem o mesmo que o sócio investidor; o gerente (não sócio), o que o
   // gerente geral tinha antes.
-  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar"],
+  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar"],
   // Decisão 0044: a conta do funcionário é dado do financeiro; o gerente (não sócio) não vê.
   gerente: GESTAO_SEM_FINANCEIRO,
   // Decisão 0048 (hipótese): o financeiro e o contador veem as notas fiscais, sem reenviar nem cancelar.

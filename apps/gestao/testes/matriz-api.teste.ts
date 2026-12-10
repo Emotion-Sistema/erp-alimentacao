@@ -182,6 +182,11 @@ const ROTAS: Rota[] = [
   { metodo: "GET", caminho: "/api/site/catalogo", acao: "site.editar", chamar: (c) => r.verCatalogoDoSite(req("/api/site/catalogo", "GET", c)) },
   { metodo: "GET", caminho: "/api/site/almoco", acao: "almoco.escolher", chamar: (c) => r.verAlmocoDoSite(req("/api/site/almoco", "GET", c)) },
   { metodo: "POST", caminho: "/api/site/almoco", acao: "almoco.escolher", chamar: (c) => r.escolherAlmocoNoSite(req("/api/site/almoco", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/site/equipe", acao: "equipe.site", chamar: (c) => r.verEquipeNoSite(req("/api/site/equipe", "GET", c)) },
+  { metodo: "POST", caminho: "/api/site/equipe/autorizacao", acao: "equipe.site", chamar: (c) => r.registrarAutorizacaoNoSite(req("/api/site/equipe/autorizacao", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/site/equipe/retirar", acao: "equipe.site", chamar: (c) => r.retirarAutorizacaoNoSite(req("/api/site/equipe/retirar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/site/equipe/modelo", acao: "equipe.site", chamar: (c) => r.salvarModeloDaAutorizacaoNoSite(req("/api/site/equipe/modelo", "POST", c, {})) },
+  { metodo: "GET", caminho: "/api/site/equipe/foto", acao: "equipe.site", chamar: (c) => r.verFotoDaEquipe(req("/api/site/equipe/foto?codigo=0000000000000000000a", "GET", c)) },
   { metodo: "POST", caminho: "/api/caixa/terminais", acao: "caixa.configurar", chamar: (c) => r.criarTerminalDoCaixa(req("/api/caixa/terminais", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/caixa/terminais/ativo", acao: "caixa.configurar", chamar: (c) => r.ativarTerminalDoCaixa(req("/api/caixa/terminais/ativo", "POST", c, {})) },
   // E17: conta e recebimento.

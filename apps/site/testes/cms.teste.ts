@@ -162,7 +162,7 @@ describe("limite de pedidos nas rotas públicas novas", () => {
     process.env.SITE_LIMITE_POR_MINUTO = "3";
     const { proxy, config } = await import("../proxy");
     const casa = (caminho: string) => config.matcher.some((m) => new RegExp(`^${m}$`).test(caminho));
-    for (const caminho of ["/site-foto/0123456789abcdef0123", "/previa/abc", "/previa/abc/foto/0123456789abcdef0123", "/festival-de-agosto"]) expect(casa(caminho), caminho).toBe(true);
+    for (const caminho of ["/site-foto/0123456789abcdef0123", "/equipe-foto/0123456789abcdef0123", "/previa/abc", "/previa/abc/foto/0123456789abcdef0123", "/festival-de-agosto"]) expect(casa(caminho), caminho).toBe(true);
     // Os arquivos fixos (fotos da casa, marca) ficam de fora: o navegador guarda.
     expect(casa("/fotos/cappuccino.webp")).toBe(false);
     const { NextRequest } = await import("next/server");

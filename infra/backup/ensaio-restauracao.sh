@@ -144,12 +144,15 @@ no "$ORIGINAL" stop banco >/dev/null
 titulo "7. Terceiro servidor: restaurar até o último dado salvo e medir a perda (RPO)"
 novo_servidor "$ULTIMO"
 ERP_RESTAURAR_TEMPOS="$TEMP/tempos-ultimo" medir restaurar_ate_o_ultimo script_no "$ULTIMO" restaurar.sh --ultimo --sim
-IFS='|' read -r ULT_REC_ID ULT_REC_EM <<<"$(sql_no "$ULTIMO" "SELECT max(p.id), to_char(max(r.enviada_em) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM pedido p JOIN pedido_rodada r ON r.pedido_id = p.id")"
+# Só rodadas ENVIADAS contam: o movimento lança cada item numa transação própria e envia a rodada no fim, então o
+# ponto recuperado pode cair no meio de uma rodada ainda aberta (itens pela metade, que não chegaram à cozinha). A
+# rodada enviada é fechada na mesma transação da baixa e não muda depois: é ela que tem de bater com o original.
+IFS='|' read -r ULT_REC_ID ULT_REC_EM <<<"$(sql_no "$ULTIMO" "SELECT max(p.id), to_char(max(r.enviada_em) AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM pedido p JOIN pedido_rodada r ON r.pedido_id = p.id WHERE r.estado = 'enviada'")"
 ULT_CONF_EM="$(awk '{print $3}' <<<"$ULTIMO_CONFIRMADO")"
 PERDIDOS=$(awk -v m="$ULT_REC_ID" '/^pedido [0-9]+ / && $2 > m {n++} END {print n+0}' "$TEMP/movimento-depois.log")
 RPO_S=$(python3 -c "from datetime import datetime as d; f=lambda s: d.fromisoformat(s.replace('Z','+00:00')); print(round((f('$ULT_CONF_EM') - f('$ULT_REC_EM')).total_seconds(), 1))")
 # O que voltou tem de ser exatamente o original até o último pedido recuperado (nada pela metade).
-CONF="SELECT count(DISTINCT p.id) || ':' || coalesce(sum(i.total_centavos), 0) FROM pedido p JOIN pedido_rodada r ON r.pedido_id = p.id JOIN pedido_item i ON i.rodada_id = r.id WHERE p.id <= $ULT_REC_ID"
+CONF="SELECT count(DISTINCT p.id) || ':' || coalesce(sum(i.total_centavos), 0) FROM pedido p JOIN pedido_rodada r ON r.pedido_id = p.id JOIN pedido_item i ON i.rodada_id = r.id WHERE r.estado = 'enviada' AND p.id <= $ULT_REC_ID"
 ERP_BACKUP_ARQUIVAR=off no "$ORIGINAL" up -d --no-deps --wait banco >/dev/null
 [ "$(sql_no "$ULTIMO" "$CONF")" = "$(sql_no "$ORIGINAL" "$CONF")" ] || falha "o último restaurado não bate com o original até o pedido $ULT_REC_ID"
 ok "voltou até o pedido $ULT_REC_ID (enviado às $ULT_REC_EM); o último confirmado antes da falha foi às $ULT_CONF_EM"

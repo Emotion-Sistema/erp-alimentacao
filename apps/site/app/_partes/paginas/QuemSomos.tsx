@@ -16,7 +16,8 @@ export function NotaProvisoria({ site, chave, secoes, style }: { site: Site; cha
 
 /**
  * Quem somos (painel desde a E25.5): abertura, história com a linha do tempo, missão, visão e valores. O que depende do
- * dono (história, missão...) fica com o selo de provisório no painel e com a nota "Texto provisório." aqui.
+ * dono (história, missão...) fica com o selo de provisório no painel e com a nota "Texto provisório." aqui. A equipe
+ * (E25.6) vem do cadastro de funcionários, só de quem autorizou o uso da imagem.
  */
 export function PaginaQuemSomos({ site, c }: { site: Site; c: ConteudoDe<"quem-somos"> }) {
   return (
@@ -83,6 +84,26 @@ export function PaginaQuemSomos({ site, c }: { site: Site; c: ConteudoDe<"quem-s
           <NotaProvisoria site={site} chave="quem-somos" secoes={["missao", "visao", "valores"]} style={{ marginTop: "0.75rem" }} />
         </div>
       </section>
+
+      {/* Nossa equipe (E25.6): só quem autorizou o uso da imagem, com o nome que escolheu, a função e a foto que aprovou. */}
+      {site.equipe.length > 0 && (
+        <section className="site-faixa site-g site-creme" aria-labelledby="equipe-titulo" data-testid="nossa-equipe">
+          <div className="site-in">
+            <h2 id="equipe-titulo" className="site-h2" style={{ marginBottom: "1.125rem" }}>
+              Nossa equipe
+            </h2>
+            <ul className="site-equipe">
+              {site.equipe.map((m, i) => (
+                <li key={i} className="site-equipe__pessoa" data-testid="pessoa-da-equipe">
+                  <FotoDoPainel foto={m.foto} className="site-equipe__foto" />
+                  <b>{m.nome}</b>
+                  <span>{m.funcao}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
     </Casca>
   );
 }
