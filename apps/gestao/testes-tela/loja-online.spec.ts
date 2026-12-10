@@ -69,6 +69,9 @@ for (const t of TAMANHOS) {
       await expect(page.getByTestId("linha-do-carrinho")).toHaveCount(2);
       await expect(page.getByTestId("linha-do-carrinho").first()).toContainText("Ao ponto");
 
+      // Quem está pedindo, sem conta (identificação leve): nome e telefone.
+      await page.getByLabel("Seu nome").fill("Cliente da Tela");
+      await page.getByLabel("Telefone com DDD").fill("(32) 99999-0000");
       // Entrega: bairro e endereço. O resumo é o do servidor.
       await page.getByLabel("Bairro").selectOption({ label: "Centro (exemplo) (R$ 5,00)" });
       await page.getByLabel("Rua").fill("Rua das Flores");
@@ -147,6 +150,8 @@ test("gestão: bairro novo e pedido mínimo valem na loja online na hora; o hist
   await page.goto("/configuracoes?secao=loja-online");
   await expect(page.getByTestId("bairros-ativos")).toContainText("Centro (exemplo)");
   await expect(page.getByTestId("bairros-desativados")).toContainText("Bairro Distante (exemplo)");
+  // Contas de clientes: só o número (decisão 0053).
+  await expect(page.getByTestId("lo-contas")).toContainText(/\d+ conta/);
   await page.getByRole("button", { name: "Novo bairro" }).click();
   const gaveta = page.getByTestId("gaveta-bairro");
   await gaveta.getByTestId("bairro-nome").fill(nome);

@@ -87,6 +87,11 @@ services:
       # Comanda pela mesa (RC-20): a loja lê e grava com o mesmo papel do aplicativo, sem DDL.
       DATABASE_URL: postgres://erp_app:${ERP_SENHA_APP}@banco:5432/erp
       CONFIAR_PROXY: "1"
+      # Conta do cliente da loja online (E26 parte 2, decisão 0053): o código de entrada é SIMULADO só nesta homologação
+      # (nenhum e-mail sai; o código aparece na tela com o aviso). Copiadas para a produção, estas linhas ligariam o
+      # simulador lá: a trava é infra/conferir-sem-simulador.sh (e o código recusa com ERP_AMBIENTE=producao).
+      ERP_AMBIENTE: homologacao
+      ERP_CODIGO_ENVIO: simulador
 
   site:
     <<: *app

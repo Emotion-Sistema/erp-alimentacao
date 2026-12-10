@@ -15,7 +15,7 @@
  */
 import pg from "pg";
 import { migrar } from "./migrar";
-import { nomeDoBancoDosPapeis } from "./papeis-regras";
+import { nomeDoBancoDosPapeis, PERMISSOES_DAS_TABELAS } from "./papeis-regras";
 
 const exigir = (nome: string): string => {
   const v = process.env[nome];
@@ -83,15 +83,7 @@ console.log(feitas.length ? `migrações aplicadas: ${feitas.join(", ")}` : "ban
 
 await comoAdmin(async (c) => {
   await c.query(`
-    GRANT USAGE ON SCHEMA public TO erp_app, erp_worker;
-    GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO erp_app, erp_worker;
-    REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA public FROM erp_app, erp_worker;
-    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO erp_app, erp_worker;
-    REVOKE ALL ON migracao_aplicada FROM erp_app, erp_worker;
-    -- Unidades padrão são fixas (decisão 0015): só migração muda o fator de kg ou litro.
-    REVOKE INSERT, UPDATE ON unidade_medida FROM erp_app, erp_worker;
-    -- Contador do limite de requisições da página pública (não é histórico): a loja limpa as janelas velhas.
-    GRANT DELETE ON limite_publico TO erp_app;
+    ${PERMISSOES_DAS_TABELAS}
     -- Funções (migração 0053): ninguém executa por ser PUBLIC. O aplicativo e o worker executam todas (as
     -- de hoje e as que as próximas migrações do erp_dono criarem); os papéis do site, só as suas, abaixo.
     REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA public FROM PUBLIC;

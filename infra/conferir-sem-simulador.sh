@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Trava do Pix (decisão 0043) e do emissor fiscal (decisão 0048): a PRODUÇÃO nunca liga um simulador.
+# Trava do Pix (decisão 0043), do emissor fiscal (decisão 0048) e do envio do código da conta do cliente (decisão 0053):
+# a PRODUÇÃO nunca liga um simulador.
 #
 # A regra que vale é a do código: com ERP_AMBIENTE=producao os simuladores são recusados sempre (ambientePermiteSimulador
 # e ambientePermiteEmissorSimulado).
@@ -45,6 +46,7 @@ q="[\"']?"
 nome_amb="${q}ERP_AMBIENTE${q}"
 nome_prov="${q}ERP_PIX_PROVEDOR${q}"
 nome_fiscal="${q}ERP_FISCAL_PROVEDOR${q}"
+nome_codigo="${q}ERP_CODIGO_ENVIO${q}"
 sep="[[:space:]]*[:=][[:space:]]*"
 
 # Tudo depois de # é comentário: não declara nem atribui nada (nem "... # ERP_AMBIENTE: producao" no fim da linha).
@@ -66,6 +68,8 @@ for f in "${recusar[@]}"; do
   [ -n "$achados" ] && erros+="$f: liga o simulador Pix:"$'\n'"$achados"$'\n'
   achados="$(sem_comentario "$f" | grep -nIiE "${nome_fiscal}${sep}${q}simulador" || true)"
   [ -n "$achados" ] && erros+="$f: liga o emissor fiscal de simulação:"$'\n'"$achados"$'\n'
+  achados="$(sem_comentario "$f" | grep -nIiE "${nome_codigo}${sep}${q}simulador" || true)"
+  [ -n "$achados" ] && erros+="$f: liga o envio simulado do código da conta do cliente (decisão 0053):"$'\n'"$achados"$'\n'
   # Toda linha que atribui ERP_AMBIENTE precisa atribuir exatamente producao.
   while IFS= read -r linha; do
     [ -z "$linha" ] && continue

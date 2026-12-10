@@ -30,7 +30,6 @@ import {
   FORMAS_DE_RECEBER,
   LINHAS_NO_CARRINHO,
   nomeDoBairroComparavel,
-  QUANTIDADE_POR_LINHA,
   type BairroAtendido,
   type BairroNaGestao,
   type CardapioOnline,
@@ -42,48 +41,18 @@ import {
   type LojaOnlineNaGestao,
   type RevisaoDoPedidoOnline,
 } from "./loja-online-comum";
-import { esquemaEscolha } from "./pedidos";
+import { esquemaCliente, esquemaEndereco, esquemaItem, id, texto, validar } from "./loja-online-esquemas";
 import { detalheDoPreco } from "./pedidos-consulta";
 import { pode } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
+import { contasDeClientes, descontoDaConta } from "./cliente-conta";
 import { textoDosCentavos, type EscolhaDoItem } from "./produtos-comum";
 import { exigir, type Ator } from "./sessao";
 
 export * from "./loja-online-comum";
 
-const MAIOR_ID = 2_147_483_647;
 /** Bairros por unidade (teto de proteção; a casa atende uma cidade). */
 export const BAIRROS_POR_UNIDADE = 300;
-
-function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
-  const r = esquema.safeParse(dados);
-  if (!r.success) throw new ErroDeRegra("dados_invalidos", [...new Set(r.error.issues.map((i) => i.message))].join(" "));
-  return r.data;
-}
-
-const semControle = (v: string) => !/\p{Cc}/u.test(v);
-const id = (mensagem: string) => z.number({ error: mensagem }).int(mensagem).positive(mensagem).max(MAIOR_ID, mensagem);
-const texto = (rotulo: string, min: number, max: number) =>
-  z
-    .string({ error: `${rotulo}: texto inválido.` })
-    .trim()
-    .transform((v) => v.replace(/\s+/g, " "))
-    .pipe(
-      z
-        .string()
-        .min(min, min <= 1 ? `Preencha ${rotulo.toLowerCase()}.` : `${rotulo}: pelo menos ${min} letras.`)
-        .max(max, `${rotulo}: no máximo ${max} letras.`)
-        .refine(semControle, `${rotulo}: caractere inválido.`),
-    );
-/** Texto opcional: vazio vira "sem". */
-const textoOpcional = (rotulo: string, max: number) =>
-  z
-    .string({ error: `${rotulo}: texto inválido.` })
-    .trim()
-    .transform((v) => v.replace(/\s+/g, " "))
-    .pipe(z.string().max(max, `${rotulo}: no máximo ${max} letras.`).refine(semControle, `${rotulo}: caractere inválido.`))
-    .optional()
-    .transform((v) => (v ? v : undefined));
 
 // ---------------------------------------------------------------- leitura comum
 
@@ -229,46 +198,6 @@ export async function cardapioOnline(db: Banco): Promise<CardapioOnline> {
 
 // ---------------------------------------------------------------- público: revisar o pedido
 
-const esquemaItem = z
-  .object(
-    {
-      produtoId: id("Produto não encontrado."),
-      quantidade: z
-        .number({ error: "Quantidade inválida." })
-        .int("Quantidade inteira.")
-        .min(1, `Quantidade de 1 a ${QUANTIDADE_POR_LINHA}.`)
-        .max(QUANTIDADE_POR_LINHA, `Quantidade de 1 a ${QUANTIDADE_POR_LINHA}.`),
-      escolha: esquemaEscolha.optional(),
-      observacao: textoOpcional("Observação", 140),
-    },
-    { error: "Item em formato inválido." },
-  )
-  .strict();
-
-const esquemaEndereco = z
-  .object(
-    {
-      rua: texto("Rua", 2, 120),
-      numero: z
-        .string({ error: "Número inválido." })
-        .trim()
-        .min(1, "Preencha o número (ou S/N).")
-        .max(10, "Número: no máximo 10 letras.")
-        .regex(/^[0-9A-Za-z /-]+$/, "Número: só números, letras, espaço, / e -."),
-      complemento: textoOpcional("Complemento", 60),
-      referencia: textoOpcional("Ponto de referência", 120),
-      cep: z
-        .string({ error: "CEP inválido." })
-        .trim()
-        .optional()
-        .transform((v) => (v ? v : undefined))
-        .refine((v) => v === undefined || /^\d{5}-?\d{3}$/.test(v), "CEP: 8 números (ex.: 36010-000).")
-        .transform((v) => (v ? `${v.replace("-", "").slice(0, 5)}-${v.replace("-", "").slice(5)}` : undefined)),
-    },
-    { error: "Endereço em formato inválido." },
-  )
-  .strict();
-
 const esquemaRevisar = z
   .object(
     {
@@ -277,6 +206,7 @@ const esquemaRevisar = z
       itens: z.array(esquemaItem, { error: "Itens em formato inválido." }).min(1, "O carrinho está vazio.").max(LINHAS_NO_CARRINHO, `No máximo ${LINHAS_NO_CARRINHO} itens no carrinho.`),
       bairroId: id("Bairro não encontrado.").optional(),
       endereco: esquemaEndereco.optional(),
+      cliente: esquemaCliente.optional(),
     },
     { error: "Pedido em formato inválido." },
   )
@@ -295,8 +225,9 @@ function problemaDaSituacao(s: SituacaoDoProduto, voltaAs: string | null): strin
  * Revisa o carrinho: tudo calculado aqui, nada confiado ao navegador. Devolve o que pode entrar, o total e o que
  * impede fechar o pedido agora. Não grava nada.
  */
-export async function revisarPedidoOnline(db: Banco, dados: unknown): Promise<RevisaoDoPedidoOnline> {
+export async function revisarPedidoOnline(db: Banco, dados: unknown, opcoes: { contaId?: number | null } = {}): Promise<RevisaoDoPedidoOnline> {
   const d = validar(esquemaRevisar, dados);
+  const contaId = opcoes.contaId ?? null;
   const u = await unidadeDaLojaOnline(db);
   const [{ config }, situacao, bairros] = await Promise.all([configDaLojaOnline(db, u.id), situacaoDoDelivery(db, u), bairrosDaUnidade(db, u.id)]);
   const impedimentos: string[] = [];
@@ -322,13 +253,13 @@ export async function revisarPedidoOnline(db: Banco, dados: unknown): Promise<Re
   // volta com uma mensagem única, sem nome: o cliente não descobre o cadastro (produto desativado, categoria escondida)
   // passando ids.
   const ids = [...new Set(d.itens.map((i) => i.produtoId))];
-  const noCardapio = new Map(
-    (
-      await sql<{ id: number; nome: string }>`
-        SELECT p.id, p.nome FROM produto p JOIN categoria c ON c.id = p.categoria_id
-        WHERE p.id = ANY(${ids}::int[]) AND p.ativo AND c.ativo`.execute(db)
-    ).rows.map((x) => [x.id, x.nome]),
-  );
+  const doCardapio = (
+    await sql<{ id: number; nome: string; categoria_id: number }>`
+      SELECT p.id, p.nome, p.categoria_id FROM produto p JOIN categoria c ON c.id = p.categoria_id
+      WHERE p.id = ANY(${ids}::int[]) AND p.ativo AND c.ativo`.execute(db)
+  ).rows;
+  const noCardapio = new Map(doCardapio.map((x) => [x.id, x.nome]));
+  const categoriaDe = new Map(doCardapio.map((x) => [x.id, x.categoria_id]));
   // Itens: preço do canal delivery e situação de venda (com a margem de segurança), um por um.
   const precos = await Promise.all(
     d.itens.map(async (i) => {
@@ -381,13 +312,26 @@ export async function revisarPedidoOnline(db: Banco, dados: unknown): Promise<Re
   if (itens.some((i) => i.problema)) impedimentos.push("Tire do carrinho o que não está disponível (ou troque a escolha).");
 
   const subtotal = itens.reduce((t, i) => t + i.totalCentavos, 0);
-  const contas = contasDoPedidoOnline({
+  const regras = {
     subtotalCentavos: subtotal,
     receber: d.receber,
     taxaDoBairroCentavos: bairro?.taxaCentavos ?? null,
     freteGratisAcimaCentavos: config.freteGratisAcimaCentavos,
     pedidoMinimoCentavos: config.pedidoMinimoCentavos,
-  });
+  };
+  const semDesconto = contasDoPedidoOnline(regras);
+  // Desconto da conta logada (funcionário ou convênio; vale o maior), sobre o que de fato entra no pedido.
+  const daConta = contaId
+    ? await descontoDaConta(db, u.id, contaId, {
+        itens: itens.filter((i) => !i.problema).map((i) => ({ categoriaId: categoriaDe.get(i.produtoId)!, totalCentavos: i.totalCentavos })),
+        subtotalCentavos: subtotal,
+        taxaCentavos: semDesconto.taxaEntregaCentavos,
+      })
+    : { desconto: null, avisos: [] };
+  const contas = contasDoPedidoOnline({ ...regras, descontoCentavos: daConta.desconto?.centavos ?? 0 });
+  // Quem pede: a conta logada ou o convidado com nome e telefone (o servidor não guarda nada disso nesta etapa).
+  const identificacao = contaId ? "conta" : d.cliente ? "convidado" : null;
+  if (!identificacao) impedimentos.push("Informe seu nome e telefone (ou entre na sua conta).");
   if (contas.faltaParaMinimoCentavos > 0)
     impedimentos.push(`O pedido mínimo é ${textoDosCentavos(config.pedidoMinimoCentavos)} em produtos. Faltam ${textoDosCentavos(contas.faltaParaMinimoCentavos)}.`);
 
@@ -418,6 +362,9 @@ export async function revisarPedidoOnline(db: Banco, dados: unknown): Promise<Re
     itens,
     subtotalCentavos: subtotal,
     ...contas,
+    desconto: daConta.desconto && contas.descontoCentavos > 0 ? { tipo: daConta.desconto.tipo, texto: daConta.desconto.texto } : null,
+    avisos: daConta.avisos,
+    identificacao,
     bairro: bairro ? { id: bairro.id, nome: bairro.nome } : null,
     endereco,
     estimativa,
@@ -471,6 +418,7 @@ async function lojaOnlineNaGestao(db: Banco, quem: Ator): Promise<LojaOnlineNaGe
     pedidosNaFaixa: faixa.pedidos,
     faixaComecou: faixa.comecou.toISOString(),
     podePausar: pode(quem.cargoAtivo, "horarios.gerenciar"),
+    contasDeClientes: await contasDeClientes(db),
   };
 }
 

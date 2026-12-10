@@ -326,6 +326,17 @@ export function LojaOnline() {
         )}
       </Bloco>
 
+      <Bloco
+        id="loja-online-contas"
+        titulo="Contas de clientes"
+        explicacao="Quantos clientes criaram conta na loja online. Nome, e-mail e telefone ficam só com o cliente: ninguém na gestão vê. Cada cliente apaga a própria conta quando quiser."
+      >
+        <div className="cfg-leitura" data-testid="lo-contas">
+          <p className="cfg-leitura__valor">{dados.contasDeClientes === 1 ? "1 conta" : `${dados.contasDeClientes} contas`}</p>
+          <p className="cfg-leitura__quem">Sem lista de pessoas (decisão 0053).</p>
+        </div>
+      </Bloco>
+
       <Bloco id="loja-online-pagamento" titulo="Pagamento" explicacao="O pagamento online (Pix e cartão) chega na etapa seguinte, com a confirmação do provedor de pagamento. Até lá, a loja online mostra o pedido e o total, mas não recebe pedidos.">
         <ul className="cfg-linhas">
           <li className="cfg-linha" data-testid="lo-pagamento-online">

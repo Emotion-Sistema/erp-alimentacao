@@ -37,7 +37,14 @@ export function respostaDeErro(e: unknown, mensagemInterna = "Algo deu errado. T
 export function ipDe(req: Request): string | null {
   if (process.env.CONFIAR_PROXY !== "1") return null;
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
-  return ip && ip.includes(":") ? blocoV6(ip) : ip;
+  return ip ? enderecoDoLimite(ip) : null;
+}
+
+/** IPv4 como veio; IPv4 escrito como IPv6 ("::ffff:203.0.113.9") conta como o IPv4; IPv6 pela faixa /64. */
+export function enderecoDoLimite(ip: string): string {
+  const mapeado = /^(?:0{0,4}:){0,5}:?ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip.trim());
+  if (mapeado) return mapeado[1]!;
+  return ip.includes(":") ? blocoV6(ip) : ip;
 }
 
 /** Os 4 primeiros grupos (/64) de um IPv6, já expandindo o "::". */
