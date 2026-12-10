@@ -39,7 +39,7 @@ export function PaginaAgenda({ site, c }: { site: Site; c: ConteudoDe<"agenda"> 
   return (
     <Casca site={site} atual="/agenda">
       <section className="site-faixa site-g" aria-labelledby="agenda-titulo">
-        <div className="site-in site-texto">
+        <div className="site-in site-livre-topo">
           <h1 id="agenda-titulo" className="site-titulo-pagina">
             {c.titulo}
           </h1>
