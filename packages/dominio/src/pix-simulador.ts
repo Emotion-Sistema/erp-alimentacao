@@ -41,6 +41,11 @@ function sorteio(n: number): string {
  * `pnpm dev` (máquina local, nada exposto) há um segredo fixo de mentira.
  */
 function segredoDoAmbiente(env: Ambiente): string {
+  // Um segredo só do simulador (a loja pública não recebe a chave do cofre; decisão 0057). Na falta, o da chave do cofre.
+  if (env.ERP_PIX_SIMULADOR_SEGREDO) {
+    if (env.ERP_PIX_SIMULADOR_SEGREDO.length < 32) throw new Error("Simulador Pix: ERP_PIX_SIMULADOR_SEGREDO curto demais.");
+    return createHmac("sha256", env.ERP_PIX_SIMULADOR_SEGREDO).update("pix-simulador-v1").digest("hex");
+  }
   if (env.ERP_CHAVE_SEGREDOS) return createHmac("sha256", Buffer.from(env.ERP_CHAVE_SEGREDOS, "base64")).update("pix-simulador-v1").digest("hex");
   if (env.ERP_AMBIENTE === "desenvolvimento" || (env.NODE_ENV === "test" && env.ERP_AMBIENTE === undefined)) return "segredo-de-mentira-do-simulador-pix-so-desenvolvimento";
   throw new Error("Simulador Pix sem segredo: ERP_CHAVE_SEGREDOS não configurada.");

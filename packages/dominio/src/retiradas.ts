@@ -20,6 +20,7 @@ import { tentarFecharPedido } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
 import { CARGOS, pode } from "./permissoes";
 import type { LocalDeRetirada, MinhasRetiradas, ParteDaRetirada, RetiradaNaTela } from "./producao-comum";
+import { recusarPedidoOnline } from "./pedidos";
 import { JANELA_HORAS } from "./producao-entrega";
 import { nomesDasMesas, rotuloDoPedido } from "./producao-telas";
 import { exigir, type Ator } from "./sessao";
@@ -65,6 +66,8 @@ export async function escolherComoReceber(db: Banco, ator: Ator | null, dados: u
     // Mesma ordem de trava do envio (pedido, depois rodada): a escolha não cruza com o envio.
     const p = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${d.pedidoId} FOR UPDATE`.execute(trx)).rows[0];
     if (!p || p.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+    // Pedido da loja online: só o fluxo do pagamento mexe nele (decisão 0057).
+    await recusarPedidoOnline(trx, d.pedidoId, quem.usuarioId);
     if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId}`.execute(trx)).rows.length) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     const r = (await sql<{ estado: string }>`SELECT estado FROM pedido_rodada WHERE id = ${d.rodadaId} AND pedido_id = ${d.pedidoId} FOR UPDATE`.execute(trx)).rows[0];
     if (!r) throw new ErroDeRegra("nao_encontrado", "Rodada não encontrada.");

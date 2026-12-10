@@ -25,6 +25,7 @@ import {
   type Ator,
 } from "../src/index";
 import { semearTreino } from "../src/semente-treino";
+import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 import { bancoDeTeste, prepararDados } from "./apoio";
 
 const URL_TESTE = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
@@ -164,7 +165,8 @@ describe("o treino num banco separado", () => {
     expect(baixas).toBe(10);
     expect(await contar(treino, "producao_ticket")).toBeGreaterThanOrEqual(10);
     // Nomes fictícios (o cargo e "Treino"); nenhum caixa aberto (cada pessoa abre o seu no roteiro).
-    const nomes = (await sql<{ nome: string }>`SELECT nome FROM usuario ORDER BY id`.execute(treino)).rows.map((x) => x.nome);
+    // As pessoas (o usuário técnico da loja online, desligado e sem senha, não é pessoa).
+    const nomes = (await sql<{ nome: string }>`SELECT nome FROM usuario WHERE login <> ALL(${[...LOGINS_TECNICOS]}::text[]) ORDER BY id`.execute(treino)).rows.map((x) => x.nome);
     expect(nomes.every((n) => / Treino( \d)?$/.test(n))).toBe(true);
     expect((await sql`SELECT 1 FROM caixa_sessao WHERE fechada_em IS NULL`.execute(treino)).rows).toHaveLength(0);
   }, 120_000);

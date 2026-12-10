@@ -1,0 +1,530 @@
+/**
+ * Pagamento online da loja (E27 parte 1, decisão 0057; RC-08 critérios 1 a 5; RC-01).
+ *
+ * - "Pagar": UMA transação confere tudo de novo, sem a memória da revisão (loja aberta, horário, área, mínimo, limite por
+ *   faixa, preço, desconto e o estoque exato pela reserva da rodada inteira). Ela grava o pedido aguardando pagamento,
+ *   a reserva de estoque com prazo e a cobrança em "criando". Depois o provedor gera o Pix, fora da transação.
+ *   A chave do carrinho é a idempotência: clique duplo, recarregar e repetir devolvem o mesmo pedido.
+ * - Confirmação: SÓ um aviso autêntico do provedor (ou a conferência do worker, que consulta o provedor) libera o pedido.
+ *   Numa transação: a reserva vira consumo (uma baixa), os tickets e a outbox (o envio da rodada), o Pago sem caixa e o
+ *   "quitada" (que pede a nota fiscal). O aviso repetido não faz nada. A tela do cliente só lê.
+ * - Pagou e não dá para fazer (faltou insumo, a loja fechou, valor diferente, pagou depois de vencer): nada vai para a
+ *   cozinha, o pagamento fica "estorno_pendente" e um alerta avisa quem cuida do caixa. A devolução pela porta é da
+ *   parte 2.
+ * - Expirou sem pagar (o worker confere no provedor antes): a reserva é solta e o pedido cancelado. O carrinho continua
+ *   no aparelho.
+ * - Autor dos registros: o usuário técnico "Loja online (sistema)" (desligado e sem senha: nunca entra).
+ */
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import { sql, type Banco } from "@erp/banco";
+import { criarAlerta } from "./avisos";
+import { reais } from "./caixa-comum";
+import { calcularConta } from "./caixa-conta";
+import { ErroDeRegra } from "./erros";
+import { configDaLojaOnline, esquemaRevisar, revisarPedidoOnline } from "./loja-online";
+import { resumoCurto } from "./limite-tentativa";
+import { PIX_NAO_GERADO, SEM_ESTOQUE_PARA_O_CARRINHO, TEXTO_DA_SITUACAO, type PedidoOnlinePublico, type RespostaDoPagar, type SituacaoDoPedidoOnline } from "./loja-pagamento-comum";
+import { validar } from "./loja-online-esquemas";
+import { enviarRodadaNaTrx, inserirItem, reservarRodadaNaTrx, travarPedido } from "./pedidos";
+import { comLimite, ESPERA_DO_PROVEDOR_MS, tratarAvisoPix, tratarPagamentoPix } from "./pix";
+import { conferirCobrancaCriada, validadeDoPixEmMinutos, type PagamentoDoProvedor, type ProvedorPix } from "./pix-provedor";
+import { ProvedorPixSimulado } from "./pix-simulador";
+import { calcularPrecoDoItem } from "./preco-do-item";
+import type { EscolhaDoItem } from "./produtos-comum";
+import type { Ator } from "./sessao";
+import type { LOGINS_TECNICOS } from "./usuarios-tecnicos";
+
+export * from "./loja-pagamento-comum";
+
+/** Folga da reserva além da validade do Pix: o tempo para a confirmação do banco chegar (hipótese H3). */
+export const FOLGA_DA_RESERVA_MINUTOS = 5;
+/** "Gerando" há mais que isto: o servidor caiu entre a transação e o provedor (o worker encerra como "falhou"). */
+export const GERANDO_NO_MAXIMO_SEGUNDOS = 120;
+/** Conferência do worker (aviso perdido e vencimento). */
+export const CONFERENCIA_ONLINE = { porVolta: 20, intervaloSegundos: 30, esperaInicialSegundos: 20, margemDeExpiracaoSegundos: 60 } as const;
+/** Quem recebe o alerta de pagamento online a devolver (os mesmos do Pix do caixa). */
+const PARA = ["gerente_geral", "gerente", "dono", "administrador"] as const;
+export const LOGIN_DO_SISTEMA_DA_LOJA: (typeof LOGINS_TECNICOS)[number] = "sistema.loja_online";
+
+const resumoDoSegredo = (s: string) => createHash("sha256").update(`loja-acompanhar:${s}`, "utf8").digest();
+/**
+ * O link de acompanhamento: cada "Pagar" do carrinho SORTEIA um segredo (no banco, só o resumo; a chave do carrinho em
+ * texto não revela o link). Teto de links por pedido (o "Pagar" repetido não enche a tabela).
+ */
+const LINKS_POR_PEDIDO = 20;
+const FORMATO_DO_SEGREDO = /^[A-Za-z0-9_-]{43}$/;
+const iguais = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
+
+// ---------------------------------------------------------------- o ator técnico
+
+/** O ator do sistema da loja online, montado só aqui no servidor (nunca vem de uma sessão). */
+export async function atorDaLojaOnline(db: Banco, unidadeId: number): Promise<Ator & { unidadeId: number }> {
+  const u = (await sql<{ id: number; nome: string }>`SELECT id, nome FROM usuario WHERE login = ${LOGIN_DO_SISTEMA_DA_LOJA}`.execute(db)).rows[0];
+  if (!u) throw new Error("Usuário técnico da loja online não encontrado (migração 0074).");
+  return {
+    usuarioId: u.id,
+    nome: u.nome,
+    login: LOGIN_DO_SISTEMA_DA_LOJA,
+    cargos: ["atendente"],
+    cargoAtivo: "atendente",
+    unidadeId,
+    sessaoId: null,
+    estacaoId: null,
+    segundoFator: "nao_exige",
+    segundoFatorConfigurado: false,
+    codigoConfirmado: false,
+    ip: null,
+  };
+}
+
+async function unidadeDaLoja(db: Banco): Promise<number> {
+  const u = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0];
+  if (!u) throw new ErroDeRegra("nao_encontrado", "A loja online ainda não está pronta.");
+  return u.id;
+}
+
+// ---------------------------------------------------------------- "Pagar"
+
+const esquemaPagar = z
+  .object(
+    {
+      ...esquemaRevisar.shape,
+      // A chave do carrinho é o segredo do pedido no aparelho: no "Pagar", pelo menos 20 caracteres sorteados.
+      chave: z.string({ error: "Chave inválida." }).regex(/^[A-Za-z0-9_-]{20,100}$/, "Chave inválida."),
+      forma: z.literal("pix", { error: "Forma de pagamento inválida." }),
+      /** O total que a tela mostrou: nunca é usado para cobrar; diferente do calculado, recusa sem cobrar. */
+      totalVistoCentavos: z.number({ error: "Total inválido." }).int("Total inválido.").min(0, "Total inválido.").max(100_000_000, "Total inválido."),
+    },
+    { error: "Pedido em formato inválido." },
+  )
+  .strict();
+
+type LinhaDoPagamento = {
+  id: number;
+  loja_pedido_id: number;
+  pedido_id: number;
+  unidade_id: number;
+  estado: "criando" | "aguardando" | "pago" | "expirado" | "falhou" | "estorno_pendente";
+  valor_centavos: number;
+  provedor: string;
+  txid: string | null;
+  expira_em: Date | null;
+  id_pagamento: string | null;
+  criado_em: Date;
+};
+
+/**
+ * "Pagar" (público). `pix`: o provedor do ambiente (nulo: o pagamento online não está disponível). `contaId`: a conta do
+ * aparelho (nula: convidado, que manda nome e telefone).
+ */
+export async function pagarPedidoOnline(
+  db: Banco,
+  dados: unknown,
+  opcoes: { contaId: number | null; ip?: string | null; esperaDoProvedorMs?: number },
+  pix: ProvedorPix | null,
+): Promise<RespostaDoPagar> {
+  const d = validar(esquemaPagar, dados);
+  if (!pix) throw new ErroDeRegra("conflito", "O pagamento online não está disponível agora.");
+  const acompanhar = randomBytes(32).toString("base64url");
+  const { forma: _forma, totalVistoCentavos, ...paraRevisar } = d;
+  void _forma;
+  const unidadeId = await unidadeDaLoja(db);
+  const ator = await atorDaLojaOnline(db, unidadeId);
+  const validadeMin = validadeDoPixEmMinutos();
+
+  const criado = await db.transaction().execute(async (trx) => {
+    // 1. A chave do carrinho: a mesma chave devolve o mesmo pedido (nada novo gravado).
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${d.chave}`}))`.execute(trx);
+    const ja = (await sql<{ id: number; links: number }>`
+      SELECT o.id, (SELECT count(*)::int FROM loja_pedido_link l WHERE l.loja_pedido_id = o.id) AS links FROM loja_pedido o WHERE o.chave = ${d.chave}`.execute(trx)).rows[0];
+    if (ja) {
+      if (ja.links >= LINKS_POR_PEDIDO) throw new ErroDeRegra("conflito", "Este pedido já foi feito. Abra o link do pedido que apareceu na tela.");
+      await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${ja.id})`.execute(trx);
+      return null;
+    }
+    // 2. O limite por faixa conta sob a trava da unidade (dois "Pagar" juntos não passam do limite). Sem limite, sem trava.
+    const { config } = await configDaLojaOnline(trx, unidadeId);
+    if (config.limitePorFaixa !== null) await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_online_faixa:${unidadeId}`}))`.execute(trx);
+    // 3. Tudo de novo, dentro da transação e sem a memória da revisão.
+    const rev = await revisarPedidoOnline(trx, paraRevisar, { contaId: opcoes.contaId, pagamentoNoAmbiente: true, simulacao: pix.simulacao });
+    if (!rev.podePagar) throw new ErroDeRegra("conflito", rev.impedimentos[0] ?? rev.avisoPagamento ?? "O pedido não pode ser pago agora.");
+    if (rev.totalCentavos !== totalVistoCentavos)
+      throw new ErroDeRegra("conflito", `O total mudou para ${reais(rev.totalCentavos)}. Confira o pedido e toque em Pagar de novo.`);
+    // 4. Quem pediu (os únicos dados pessoais): a conta, ou o convidado.
+    const contato = opcoes.contaId
+      ? (await sql<{ nome: string; telefone: string }>`SELECT nome, telefone FROM cliente_dados WHERE conta_id = ${opcoes.contaId}`.execute(trx)).rows[0]
+      : d.cliente;
+    if (!contato) throw new ErroDeRegra("conflito", "Informe seu nome e telefone (ou entre na sua conta).");
+    // 4b. Pedidos esperando o pagamento por cliente (telefone, conta e IP; decisão 0057): ninguém segura o estoque com
+    // muitos pedidos sem pagar. Travas em ordem (depois da chave e da faixa): dois "Pagar" do mesmo cliente não passam.
+    const ipResumo = opcoes.ip ? resumoCurto("ip", opcoes.ip) : null;
+    const doCliente = [`tel:${contato.telefone}`, ...(opcoes.contaId ? [`conta:${opcoes.contaId}`] : []), ...(ipResumo ? [`ip:${ipResumo}`] : [])].sort();
+    for (const k of doCliente) await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_cliente:${k}`}))`.execute(trx);
+    const abertos = (
+      await sql<{ tel: number; conta: number; ip: number }>`
+        SELECT count(*) FILTER (WHERE k.telefone = ${contato.telefone})::int AS tel,
+          count(*) FILTER (WHERE ${opcoes.contaId}::int IS NOT NULL AND o.conta_id = ${opcoes.contaId}::int)::int AS conta,
+          count(*) FILTER (WHERE ${ipResumo}::text IS NOT NULL AND o.ip_resumo = ${ipResumo}::text)::int AS ip
+        FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
+        WHERE lp.estado IN ('criando', 'aguardando')`.execute(trx)
+    ).rows[0]!;
+    if (Math.max(abertos.tel, abertos.conta, abertos.ip) >= config.abertosPorCliente)
+      throw new ErroDeRegra("conflito", `Você já tem pedido esperando o pagamento. Pague o Pix dele (pelo link do pedido) ou espere ele vencer, em até ${validadeMin} minutos.`);
+    // 5. O pedido (canal delivery), os itens pelo caminho do atendente, com o preço do "Pagar" gravado.
+    const pedidoId = (
+      await sql<{ id: number }>`
+        INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidadeId}, 'retirada', 'delivery', ${contato.nome.slice(0, 40).trim()}, ${ator.usuarioId})
+        RETURNING id`.execute(trx)
+    ).rows[0]!.id;
+    const p = await travarPedido(trx, ator, pedidoId);
+    let rodadaId = 0;
+    for (const [n, i] of d.itens.entries()) {
+      const r = await inserirItem(trx, unidadeId, p, { pedidoId, produtoId: i.produtoId, quantidade: i.quantidade, escolha: i.escolha, observacao: i.observacao ?? undefined }, { usuarioId: ator.usuarioId });
+      rodadaId = r.rodadaId;
+      const visto = rev.itens[n]!;
+      if (visto.unitarioCentavos === null) throw new ErroDeRegra("conflito", visto.problema ?? "Um item não está disponível.");
+      // O preço que o cliente viu e vai pagar fica gravado no item (o envio não o troca; decisão 0057).
+      const preco = await calcularPrecoDoItem(trx, i.produtoId, "delivery", (i.escolha ?? {}) as EscolhaDoItem);
+      if (preco.unitarioCentavos !== visto.unitarioCentavos) throw new ErroDeRegra("conflito", "O preço mudou agora. Confira o pedido e toque em Pagar de novo.");
+      await sql`UPDATE pedido_item SET unitario_centavos = ${preco.unitarioCentavos}, total_centavos = ${preco.unitarioCentavos * i.quantidade},
+        preco = ${JSON.stringify(preco)}::jsonb WHERE id = ${r.itemId}`.execute(trx);
+    }
+    // 6. A reserva da rodada inteira (adicionais e ingredientes divididos entre produtos somados; margem do delivery).
+    const reserva = await reservarRodadaNaTrx(trx, ator, p, rodadaId, validadeMin + FOLGA_DA_RESERVA_MINUTOS, { porcentoDoLivre: config.porcentoDoLivre });
+    if ("faltam" in reserva) throw new ErroDeRegra("conflito", SEM_ESTOQUE_PARA_O_CARRINHO);
+    // 7. O pedido online, o contato e a cobrança em "criando".
+    const lojaPedidoId = (
+      await sql<{ id: number }>`
+        INSERT INTO loja_pedido (pedido_id, chave, ip_resumo, conta_id, receber, bairro_id, subtotal_centavos, taxa_entrega_centavos,
+          desconto_centavos, desconto_tipo, total_centavos)
+        VALUES (${pedidoId}, ${d.chave}, ${ipResumo}, ${opcoes.contaId}, ${rev.receber}, ${rev.receber === "entrega" ? rev.bairro!.id : null},
+          ${rev.subtotalCentavos}, ${rev.taxaEntregaCentavos}, ${rev.descontoCentavos}, ${rev.desconto?.tipo ?? null}, ${rev.totalCentavos})
+        RETURNING id`.execute(trx)
+    ).rows[0]!.id;
+    await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${lojaPedidoId})`.execute(trx);
+    await sql`INSERT INTO loja_pedido_contato (loja_pedido_id, nome, telefone, endereco)
+      VALUES (${lojaPedidoId}, ${contato.nome}, ${contato.telefone}, ${rev.endereco ? JSON.stringify(rev.endereco) : null}::jsonb)`.execute(trx);
+    const pagamentoId = (
+      await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${lojaPedidoId}, 'pix', ${pix.nome}, ${rev.totalCentavos}) RETURNING id`.execute(
+        trx,
+      )
+    ).rows[0]!.id;
+    return { pagamentoId, pedidoId, valorCentavos: rev.totalCentavos };
+  });
+
+  // 8. Fora da transação: o provedor gera a cobrança. Falhou: nada foi cobrado, a reserva é solta e o pedido cancelado.
+  if (criado) {
+    try {
+      const c = await comLimite(
+        pix.criarCobranca({ valorCentavos: criado.valorCentavos, validadeSegundos: validadeMin * 60, descricao: `Pedido online ${criado.pedidoId}` }),
+        opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS,
+      );
+      conferirCobrancaCriada(c);
+      await sql`UPDATE loja_pagamento SET estado = 'aguardando', txid = ${c.txid}, copia_e_cola = ${c.copiaECola}, expira_em = ${c.expiraEm}
+        WHERE id = ${criado.pagamentoId} AND estado = 'criando'`.execute(db);
+    } catch {
+      await encerrarSemPagamento(db, criado.pagamentoId, "falhou");
+      throw new ErroDeRegra("conflito", PIX_NAO_GERADO);
+    }
+  }
+  const pedido = await verPedidoOnline(db, acompanhar, { simulacao: pix.simulacao });
+  if (!pedido) throw new Error("Pedido online sumiu depois de gravado.");
+  return { acompanhar, pedido };
+}
+
+/**
+ * Encerra sem pagamento (o provedor não gerou, ou venceu sem pagar): a cobrança, a reserva e o pedido, numa transação.
+ * Só se ainda estiver aberta (repetir não faz nada).
+ */
+export async function encerrarSemPagamento(db: Banco, pagamentoId: number, motivo: "falhou" | "expirado"): Promise<boolean> {
+  return db.transaction().execute(async (trx) => {
+    const lp = (
+      await sql<{ pedido_id: number; unidade_id: number }>`
+        SELECT o.pedido_id, p.unidade_id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
+        WHERE lp.id = ${pagamentoId} AND lp.estado IN ('criando', 'aguardando') FOR UPDATE OF lp`.execute(trx)
+    ).rows[0];
+    if (!lp) return false;
+    const ator = await atorDaLojaOnline(trx, lp.unidade_id);
+    await sql`UPDATE loja_pagamento SET estado = ${motivo}, motivo = ${motivo}, encerrado_em = clock_timestamp() WHERE id = ${pagamentoId}`.execute(trx);
+    await soltarEEncerrarPedido(trx, lp.pedido_id, ator.usuarioId);
+    return true;
+  });
+}
+
+/** Solta a reserva ativa e cancela o pedido online que não foi para a cozinha (nada foi baixado). */
+async function soltarEEncerrarPedido(trx: Banco, pedidoId: number, por: number) {
+  await sql`SELECT id FROM pedido WHERE id = ${pedidoId} FOR UPDATE`.execute(trx);
+  await sql`INSERT INTO estoque_reserva_fim (reserva_id, situacao, por)
+    SELECT r.id, 'solta', ${por}::int FROM estoque_reserva r JOIN pedido_rodada d ON d.id = r.rodada_id
+    WHERE d.pedido_id = ${pedidoId} AND NOT EXISTS (SELECT 1 FROM estoque_reserva_fim f WHERE f.reserva_id = r.id)`.execute(trx);
+  const enviada = (await sql`SELECT 1 FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'`.execute(trx)).rows.length > 0;
+  if (!enviada) await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${por}) ON CONFLICT (pedido_id) DO NOTHING`.execute(trx);
+}
+
+// ---------------------------------------------------------------- acompanhamento (público, pelo segredo)
+
+const SITUACAO_DO_ESTADO: Record<LinhaDoPagamento["estado"], SituacaoDoPedidoOnline> = {
+  criando: "gerando",
+  aguardando: "aguardando_pagamento",
+  pago: "pago",
+  expirado: "expirado",
+  falhou: "falhou",
+  estorno_pendente: "a_devolver",
+};
+
+/** O pedido online pelo segredo do link (sem o segredo, nada). Só leitura: a tela nunca libera o pedido. */
+export async function verPedidoOnline(db: Banco, segredo: unknown, opcoes: { simulacao?: boolean; env?: AmbienteDoSimulador } = {}): Promise<PedidoOnlinePublico | null> {
+  const simulacao = opcoes.simulacao === true;
+  if (typeof segredo !== "string" || !FORMATO_DO_SEGREDO.test(segredo)) return null;
+  const o = (
+    await sql<{
+      id: number;
+      pedido_id: number;
+      receber: "entrega" | "retirada";
+      subtotal: number;
+      taxa: number;
+      desconto: number;
+      total: number;
+      estado: LinhaDoPagamento["estado"];
+      copia: string | null;
+      expira_em: Date | null;
+    }>`
+      SELECT o.id, o.pedido_id, o.receber, o.subtotal_centavos AS subtotal, o.taxa_entrega_centavos AS taxa, o.desconto_centavos AS desconto,
+        o.total_centavos AS total, lp.estado, lp.copia_e_cola AS copia, lp.expira_em
+      FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
+      WHERE l.resumo = ${resumoDoSegredo(segredo)}`.execute(db)
+  ).rows[0];
+  if (!o) return null;
+  const itens = (
+    await sql<{ nome: string; quantidade: number; total: number }>`
+      SELECT pr.nome, i.quantidade, coalesce(i.total_centavos, 0) AS total FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
+      JOIN produto pr ON pr.id = i.produto_id WHERE r.pedido_id = ${o.pedido_id} AND i.removido_em IS NULL ORDER BY i.id`.execute(db)
+  ).rows;
+  const situacao = SITUACAO_DO_ESTADO[o.estado];
+  return {
+    situacao,
+    texto: TEXTO_DA_SITUACAO[situacao],
+    receber: o.receber,
+    itens: itens.map((i) => ({ nome: i.nome, quantidade: i.quantidade, totalCentavos: i.total })),
+    subtotalCentavos: o.subtotal,
+    taxaEntregaCentavos: o.taxa,
+    descontoCentavos: o.desconto,
+    totalCentavos: o.total,
+    pix: o.estado === "aguardando" && o.copia && o.expira_em ? { copiaECola: o.copia, expiraEm: new Date(o.expira_em).toISOString() } : null,
+    simulacao,
+    simulacaoPedeCodigo: simulacao && simulacaoPedeCodigo(opcoes.env),
+  };
+}
+
+// ---------------------------------------------------------------- confirmação do provedor (dentro da transação do Pix)
+
+/** O desfecho de um pagamento online (o mesmo vocabulário do registro de avisos do Pix). */
+export type DesfechoOnline = "pago" | "sem_estoque" | "loja_fechada" | "valor_diferente" | "cobranca_expirada" | "conta_ja_paga" | "conta_mudou";
+
+const MOTIVO_DO_DESFECHO: Record<Exclude<DesfechoOnline, "pago">, string> = {
+  sem_estoque: "sem_estoque",
+  loja_fechada: "loja_fechada",
+  valor_diferente: "valor_diferente",
+  cobranca_expirada: "pago_depois_de_vencer",
+  conta_ja_paga: "cobranca_ja_paga",
+  conta_mudou: "conta_mudou",
+};
+
+/** A cobrança online deste txid (nula: não é da loja online). */
+export async function pagamentoOnlineDoTxid(trx: Banco, provedor: string, txid: string): Promise<number | null> {
+  return (await sql<{ id: number }>`SELECT id FROM loja_pagamento WHERE txid = ${txid} AND provedor = ${provedor}`.execute(trx)).rows[0]?.id ?? null;
+}
+
+/**
+ * Trata o pagamento de uma cobrança online, DENTRO da transação do aviso (já travada pelo identificador do pagamento, e
+ * já conferido que ele não foi tratado). Libera o pedido para a cozinha ou o deixa para devolver (com alerta).
+ * Devolve o desfecho e o alerta (para o registro do aviso).
+ */
+export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number, pg: PagamentoDoProvedor): Promise<{ desfecho: DesfechoOnline; alertaId: string | null }> {
+  // Ordem das travas: a cobrança online, depois o pedido (e, no envio, a rodada e os itens do estoque).
+  const lp = (
+    await sql<LinhaDoPagamento>`
+      SELECT lp.id, lp.loja_pedido_id, o.pedido_id, p.unidade_id, lp.estado, lp.valor_centavos, lp.provedor, lp.txid, lp.expira_em, lp.id_pagamento, lp.criado_em
+      FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
+      WHERE lp.id = ${pagamentoId} FOR UPDATE OF lp`.execute(trx)
+  ).rows[0]!;
+  const ator = await atorDaLojaOnline(trx, lp.unidade_id);
+  let desfecho: DesfechoOnline;
+  let noPrazo = false;
+  if (lp.estado === "pago" || lp.estado === "estorno_pendente") desfecho = "conta_ja_paga";
+  else if (lp.estado !== "aguardando" || !lp.expira_em || pg.pagoEm.getTime() > lp.expira_em.getTime()) {
+    desfecho = "cobranca_expirada";
+    // Pago no prazo, mas a confirmação chegou depois de o sistema encerrar por vencimento: o motivo certo no alerta.
+    if (lp.estado === "expirado" && lp.expira_em && pg.pagoEm.getTime() <= lp.expira_em.getTime()) noPrazo = true;
+  }
+  else if (pg.valorCentavos !== lp.valor_centavos) desfecho = "valor_diferente";
+  else {
+    const aberta = (await sql<{ aberta: boolean }>`SELECT s.aberta FROM situacao_de_venda(${lp.unidade_id}, 'delivery', NULL, now()) s`.execute(trx)).rows[0]!.aberta;
+    if (!aberta) desfecho = "loja_fechada";
+    else {
+      // O envio da rodada (a reserva vira consumo: uma baixa, os tickets e a outbox). Falhou por regra (faltou insumo, um
+      // produto acabou ou saiu do horário): volta ao ponto de retorno e nada da baixa fica.
+      const rodada = (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${lp.pedido_id} ORDER BY numero LIMIT 1`.execute(trx)).rows[0]!;
+      await sql`SAVEPOINT envio_online`.execute(trx);
+      try {
+        await enviarRodadaNaTrx(trx, ator, { pedidoId: lp.pedido_id, rodadaId: rodada.id }, null);
+        // A conta do pedido liberado tem de ser exatamente o valor cobrado e pago: senão, nada vai para a cozinha.
+        const conta = await calcularConta(trx, lp.pedido_id);
+        if (conta.totalCentavos !== lp.valor_centavos || lp.valor_centavos !== pg.valorCentavos) {
+          await sql`ROLLBACK TO SAVEPOINT envio_online`.execute(trx);
+          desfecho = "conta_mudou";
+        } else {
+          await sql`RELEASE SAVEPOINT envio_online`.execute(trx);
+          desfecho = "pago";
+        }
+      } catch (e) {
+        if (!(e instanceof ErroDeRegra)) throw e;
+        await sql`ROLLBACK TO SAVEPOINT envio_online`.execute(trx);
+        desfecho = "sem_estoque";
+      }
+    }
+  }
+
+  if (desfecho === "pago") {
+    // O Pago sem caixa (o gatilho confere a cobrança paga e o valor) e o "quitada", que pede a nota fiscal (0048).
+    await sql`UPDATE loja_pagamento SET estado = 'pago', motivo = 'pago', id_pagamento = ${pg.idPagamento}, valor_pago_centavos = ${pg.valorCentavos},
+      pago_em = ${pg.pagoEm}, encerrado_em = clock_timestamp() WHERE id = ${lp.id}`.execute(trx);
+    await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pagamento_id)
+      VALUES (${lp.pedido_id}, NULL, 'pix', ${pg.valorCentavos}, ${`loja-pagamento-${lp.id}`}, NULL, ${lp.id})`.execute(trx);
+    const conta = await calcularConta(trx, lp.pedido_id);
+    await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por, loja_pagamento_id) VALUES (${lp.pedido_id}, 'quitada', ${conta.totalCentavos}, NULL, ${lp.id})`.execute(trx);
+    await sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados) VALUES ('loja_online.pago', 'loja_pagamento', ${String(lp.id)},
+      ${JSON.stringify({ pedidoId: lp.pedido_id, valorCentavos: pg.valorCentavos, provedor: lp.provedor })}::jsonb)`.execute(trx);
+    return { desfecho, alertaId: null };
+  }
+
+  // Pagou e não dá para fazer: o dinheiro precisa voltar (a devolução pela porta é da parte 2). Um segundo pagamento da
+  // mesma cobrança não mexe no primeiro.
+  if (desfecho !== "conta_ja_paga") {
+    await sql`UPDATE loja_pagamento SET estado = 'estorno_pendente', motivo = ${noPrazo ? "confirmado_apos_encerrar" : MOTIVO_DO_DESFECHO[desfecho]}, id_pagamento = ${pg.idPagamento},
+      valor_pago_centavos = ${pg.valorCentavos}, pago_em = ${pg.pagoEm}, encerrado_em = coalesce(encerrado_em, clock_timestamp()) WHERE id = ${lp.id}`.execute(trx);
+    await soltarEEncerrarPedido(trx, lp.pedido_id, ator.usuarioId);
+  }
+  const alertaId = await criarAlerta(trx, {
+    unidadeId: lp.unidade_id,
+    paraCargos: PARA,
+    tipo: "caixa.pix",
+    texto: textoDoAlerta(desfecho, lp.pedido_id, pg.valorCentavos, lp.valor_centavos, noPrazo),
+    dados: { resultado: desfecho, lojaPagamentoId: lp.id, pedidoId: lp.pedido_id, idPagamento: pg.idPagamento, valorCentavos: pg.valorCentavos },
+  });
+  return { desfecho, alertaId };
+}
+
+function textoDoAlerta(d: Exclude<DesfechoOnline, "pago">, pedidoId: number, pago: number, cobrado: number, noPrazo = false): string {
+  const base = `Pix de ${reais(pago)} recebido no pedido online ${pedidoId}`;
+  const devolver = "O pedido não foi para a cozinha. Devolva o valor ao cliente pelo banco (o cliente já vê que será devolvido).";
+  switch (d) {
+    case "sem_estoque":
+      return `${base}, mas faltou insumo para fazer o pedido. ${devolver}`;
+    case "loja_fechada":
+      return `${base}, mas a loja online fechou ou pausou antes de o banco confirmar. ${devolver}`;
+    case "valor_diferente":
+      return `${base}, mas a cobrança era de ${reais(cobrado)}. ${devolver}`;
+    case "cobranca_expirada":
+      return noPrazo
+        ? `${base}, pago dentro do prazo, mas a confirmação do banco chegou depois que o sistema deu a cobrança como vencida. ${devolver}`
+        : `${base} depois que a cobrança venceu. ${devolver}`;
+    case "conta_mudou":
+      return `${base}, mas a conta do pedido não bateu com o valor pago na hora de liberar. ${devolver}`;
+    case "conta_ja_paga":
+      return `${base}, mas essa cobrança já tinha sido paga. Não foi cobrado duas vezes no pedido: devolva este segundo pagamento pelo banco.`;
+  }
+}
+
+// ---------------------------------------------------------------- conferência (worker)
+
+/**
+ * Conferência do worker (a cada 30 s): o que está "gerando" há tempo demais vira "falhou"; o que está aguardando é
+ * consultado no provedor (aviso perdido ou vencido). Pago no provedor: trata como confirmação (o mesmo caminho do aviso).
+ * Vencido e não pago: encerra (a reserva é solta). Sem resposta do provedor: tenta na próxima volta.
+ */
+export async function conferirPagamentosOnline(
+  db: Banco,
+  pix: ProvedorPix | null,
+  opcoes: { esperaDoProvedorMs?: number; conferencia?: Partial<Record<keyof typeof CONFERENCIA_ONLINE, number>>; gerandoNoMaximoSegundos?: number } = {},
+): Promise<{ pagos: number; expirados: number; falhas: number; semResposta: number }> {
+  const r = { pagos: 0, expirados: 0, falhas: 0, semResposta: 0 };
+  const C = { ...CONFERENCIA_ONLINE, ...opcoes.conferencia };
+  const presos = (
+    await sql<{ id: number }>`SELECT id FROM loja_pagamento WHERE estado = 'criando'
+      AND criado_em < now() - make_interval(secs => ${opcoes.gerandoNoMaximoSegundos ?? GERANDO_NO_MAXIMO_SEGUNDOS}) ORDER BY id LIMIT ${C.porVolta}`.execute(db)
+  ).rows;
+  for (const x of presos) if (await encerrarSemPagamento(db, x.id, "falhou")) r.falhas++;
+  if (!pix) return r;
+  const lista = (
+    await sql<{ id: number; txid: string; vencida: boolean }>`
+      SELECT id, txid, expira_em < now() - make_interval(secs => ${C.margemDeExpiracaoSegundos}) AS vencida FROM loja_pagamento
+      WHERE estado = 'aguardando' AND provedor = ${pix.nome} AND criado_em < now() - make_interval(secs => ${C.esperaInicialSegundos})
+        AND (conferida_em IS NULL OR conferida_em < now() - make_interval(secs => ${C.intervaloSegundos}))
+      ORDER BY coalesce(conferida_em, criado_em) LIMIT ${C.porVolta}`.execute(db)
+  ).rows;
+  for (const x of lista) {
+    let s;
+    try {
+      s = await comLimite(pix.consultarCobranca(x.txid), opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS);
+    } catch {
+      r.semResposta++;
+      continue;
+    }
+    await sql`UPDATE loja_pagamento SET conferida_em = clock_timestamp() WHERE id = ${x.id}`.execute(db);
+    if (s?.situacao === "paga") {
+      await tratarPagamentoPix(db, pix.nome, s.pagamento, "conferencia");
+      r.pagos++;
+    } else if (x.vencida) {
+      // Venceu (com a margem) e o provedor não diz que foi paga: encerra. Se o pagamento chegar depois, vira devolução.
+      if (await encerrarSemPagamento(db, x.id, "expirado")) r.expirados++;
+    }
+  }
+  return r;
+}
+
+// ---------------------------------------------------------------- simulador (homologação e treino)
+
+/**
+ * "Simular pagamento (teste)" do link de acompanhamento: só com o provedor de SIMULAÇÃO (que nunca liga em produção). O
+ * banco simulado paga e manda o aviso ASSINADO pelo caminho de verdade (o mesmo do banco real): a tela não libera nada.
+ */
+export type AmbienteDoSimulador = Partial<Record<"ERP_AMBIENTE" | "ERP_PIX_SIMULADOR_CODIGO", string>>;
+
+/** Na homologação (aberta na internet), "Simular pagamento" pede o código de teste; no treino e no desenvolvimento, não. */
+export function simulacaoPedeCodigo(env: AmbienteDoSimulador = process.env as AmbienteDoSimulador): boolean {
+  return env.ERP_AMBIENTE === "homologacao";
+}
+
+export async function simularPagamentoOnline(
+  db: Banco,
+  segredo: unknown,
+  pix: ProvedorPix | null,
+  codigo: unknown = null,
+  env: AmbienteDoSimulador = process.env as AmbienteDoSimulador,
+): Promise<PedidoOnlinePublico> {
+  if (!(pix instanceof ProvedorPixSimulado) || !pix.simulacao) throw new ErroDeRegra("nao_encontrado", "Não encontrado.");
+  if (typeof segredo !== "string" || !FORMATO_DO_SEGREDO.test(segredo)) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+  // Homologação: só quem tem o código de teste (do cofre) simula; sem código configurado, ninguém.
+  if (simulacaoPedeCodigo(env)) {
+    const certo = env.ERP_PIX_SIMULADOR_CODIGO ?? "";
+    if (certo.length < 12 || typeof codigo !== "string" || codigo.length > 200 || !iguais(codigo, certo))
+      throw new ErroDeRegra("sem_permissao", "Código de teste da homologação errado.");
+  }
+  const lp = (
+    await sql<{ txid: string | null; estado: string }>`
+      SELECT lp.txid, lp.estado FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
+      WHERE l.resumo = ${resumoDoSegredo(segredo)}`.execute(db)
+  ).rows[0];
+  if (!lp) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+  if (lp.estado !== "aguardando" || !lp.txid) throw new ErroDeRegra("conflito", "Este pedido não está aguardando pagamento.");
+  let aviso;
+  try {
+    aviso = (await pix.pagar(lp.txid)).aviso;
+  } catch (e) {
+    throw new ErroDeRegra("conflito", e instanceof Error ? e.message : "O banco simulado recusou.");
+  }
+  await tratarAvisoPix(db, pix, aviso);
+  return (await verPedidoOnline(db, segredo, { simulacao: true, env }))!;
+}

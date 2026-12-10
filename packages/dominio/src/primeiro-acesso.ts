@@ -11,6 +11,7 @@ import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
 import { dadosNovoUsuario } from "./usuarios";
 import { hashSenha } from "./senha";
+import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
 
 /** Turnos da equipe (resposta do responsável, 14/11/2026; decisão 0013). */
 export const TURNOS_PADRAO = [
@@ -37,7 +38,8 @@ export async function prepararPrimeiroAcesso(db: Banco, dados: unknown): Promise
   return db.transaction().execute(async (trx) => {
     // Trava a tabela de pessoas: dois primeiros acessos ao mesmo tempo não criam dois donos.
     await sql`LOCK TABLE usuario IN SHARE ROW EXCLUSIVE MODE`.execute(trx);
-    const jaTem = await trx.selectFrom("usuario").select("id").limit(1).executeTakeFirst();
+    // Os usuários técnicos (migração, desligados e sem senha) não são pessoas.
+    const jaTem = await trx.selectFrom("usuario").select("id").where("login", "not in", [...LOGINS_TECNICOS]).limit(1).executeTakeFirst();
     if (jaTem) throw new ErroDeRegra("conflito", "Este servidor já tem pessoas cadastradas. Cadastre novas pessoas pela tela Funcionários.");
     const empresa = await trx.insertInto("empresa").values({ razao_social: d.empresa, nome_fantasia: d.empresa, cnpj: null }).returning("id").executeTakeFirstOrThrow();
     const unidade = await trx.insertInto("unidade").values({ empresa_id: empresa.id, nome: d.unidade }).returning("id").executeTakeFirstOrThrow();

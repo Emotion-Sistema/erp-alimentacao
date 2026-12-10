@@ -44,7 +44,7 @@ export interface ProvedorPix {
 }
 
 /** Ambiente em que o servidor roda, pela configuração (nunca pelo que o aviso ou a tela dizem). */
-export type Ambiente = Partial<Record<"NODE_ENV" | "ERP_AMBIENTE" | "ERP_PIX_PROVEDOR" | "ERP_PIX_VALIDADE_MINUTOS" | "ERP_CHAVE_SEGREDOS", string>>;
+export type Ambiente = Partial<Record<"NODE_ENV" | "ERP_AMBIENTE" | "ERP_PIX_PROVEDOR" | "ERP_PIX_VALIDADE_MINUTOS" | "ERP_CHAVE_SEGREDOS" | "ERP_PIX_SIMULADOR_SEGREDO", string>>;
 
 /**
  * O simulador só liga onde isso foi DECLARADO: nos testes automáticos (NODE_ENV=test, que o vitest põe) ou com

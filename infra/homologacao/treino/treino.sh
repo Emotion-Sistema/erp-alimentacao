@@ -54,6 +54,10 @@ senhas() {
     { echo "ERP_TREINO_PORTA_USUARIO=equipe"; echo "ERP_TREINO_PORTA_SENHA=$(openssl rand -hex 6)"; } >> "$SEGREDOS"
     echo "porta do treino criada (erp treino situacao mostra o usuário e a senha)"
   fi
+  # O segredo só do simulador do Pix da loja do treino (E27, decisão 0057). Também num treino.env antigo.
+  if [ -z "$(valor ERP_TREINO_PIX_SIMULADOR_SEGREDO)" ]; then
+    echo "ERP_TREINO_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)" >> "$SEGREDOS"
+  fi
 }
 
 volume_existe() { docker volume inspect "$VOLUME" >/dev/null 2>&1; }

@@ -5,6 +5,7 @@
 import { banco, criarBanco, sql, type Banco } from "@erp/banco";
 import { CARGOS, CARGOS_DA_ESTACAO } from "./permissoes";
 import { hashSenha } from "./senha";
+import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
 
 export const SENHA_DE_TESTE = "senha-de-teste-123";
 /** Código pessoal fictício de quem trabalha na cozinha (tablet da estação). */
@@ -158,7 +159,7 @@ async function semearAdicionaisETamanhos(db: Banco): Promise<void> {
  */
 async function semearLojaOnline(db: Banco): Promise<void> {
   const unidade = (await sql<{ id: number }>`SELECT id FROM unidade ORDER BY id LIMIT 1`.execute(db)).rows[0];
-  const autor = (await sql<{ id: number }>`SELECT id FROM usuario ORDER BY id LIMIT 1`.execute(db)).rows[0];
+  const autor = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login <> ALL(${[...LOGINS_TECNICOS]}::text[]) ORDER BY id LIMIT 1`.execute(db)).rows[0];
   if (!unidade || !autor) return;
   if ((await sql`SELECT 1 FROM loja_online_bairro WHERE unidade_id = ${unidade.id} LIMIT 1`.execute(db)).rows.length) return;
   const bairros = [

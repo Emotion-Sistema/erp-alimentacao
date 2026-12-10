@@ -26,6 +26,7 @@ import type { EnviadorDeCodigo } from "./cliente-codigo-envio";
 import {
   CODIGO_VALE_MINUTOS,
   CODIGOS_ACEITOS,
+  CONVENIO_NO_PAGAMENTO_ONLINE,
   CODIGOS_POR_DIA,
   CODIGOS_POR_HORA,
   ENTRADAS_NO_APARELHO_DIA,
@@ -559,6 +560,7 @@ export async function descontoDaConta(
   unidadeId: number,
   contaId: number,
   a: { itens: { categoriaId: number; totalCentavos: number }[]; subtotalCentavos: number; taxaCentavos: number },
+  opcoes: { convenio: boolean } = { convenio: true },
 ): Promise<{ desconto: DescontoDaContaDoCliente | null; avisos: string[] }> {
   const avisos: string[] = [];
   const candidatos: DescontoDaContaDoCliente[] = [];
@@ -572,7 +574,10 @@ export async function descontoDaConta(
       candidatos.push({ tipo: "funcionario", texto: `Desconto de funcionário (${porcento}%) sobre os produtos e a entrega`, centavos: Math.min(base, parteEmCentavos(base, porcento)) });
     }
   }
-  for (const cv of (await conveniosAprovados(db, contaId)).rows) {
+  const aprovados = (await conveniosAprovados(db, contaId)).rows;
+  // Pagamento online ligado (E27 parte 1, decisão 0057 H8): o convênio só entra com o limite e a fatura (parte 3).
+  if (!opcoes.convenio && aprovados.length) avisos.push(CONVENIO_NO_PAGAMENTO_ONLINE);
+  for (const cv of opcoes.convenio ? aprovados : []) {
     const r = await convenioNoDeliveryAgora(db, unidadeId, cv.convenio_id, cv.pessoa_id);
     if (!r) avisos.push("Um convênio não vale mais (a empresa encerrou ou a lista mudou).");
     else if (r.foraAgora) avisos.push(`O convênio de ${r.regras.empresa} não vale agora: ${r.foraAgora.charAt(0).toLowerCase()}${r.foraAgora.slice(1)}`);
