@@ -66,8 +66,10 @@ describe("pagamento online pela API (E27, decisão 0057)", () => {
     const j = await r.json();
     expect(j.pedido).toMatchObject({ situacao: "aguardando_pagamento", totalCentavos: 6250, taxaEntregaCentavos: 650, simulacao: true });
     for (const k of chavesDe(j)) expect(k).not.toMatch(/^id$|pedidoId|txid|usuario|login|^por$|custo|estoque|reserva|conta|telefone|endereco|chave/i);
-    // Repetir (clique duplo, recarregar): o mesmo pedido.
-    expect((await (await chamar(api.pedir, "/api/loja/pedir", { corpo })).json()).acompanhar).toBe(j.acompanhar);
+    // Repetir (clique duplo, recarregar): o mesmo pedido, com um link novo sorteado (a chave não revela o link).
+    const de2 = await (await chamar(api.pedir, "/api/loja/pedir", { corpo })).json();
+    expect(de2.acompanhar).not.toBe(j.acompanhar);
+    expect(de2.pedido).toEqual(j.pedido);
     // O link: só leitura, sem o segredo certo nada.
     const ver = (segredo: string) => api.verPedido(new Request(`${BASE}/api/loja/pedido/${segredo}`, { headers: { host: "localhost:3001" } }), segredo);
     expect((await (await ver(j.acompanhar)).json()).situacao).toBe("aguardando_pagamento");
