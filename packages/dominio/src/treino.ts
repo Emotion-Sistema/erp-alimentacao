@@ -65,8 +65,12 @@ export function motivoParaRecusarTreino(env: AmbienteDoTreino, banco: BancoConfe
   return null;
 }
 
-/** Lê do banco de verdade o que a trava confere: o nome, a marca e quantos usuários ele tem. */
-export async function lerBancoDoTreino(db: Banco): Promise<BancoConferido> {
+/**
+ * Lê do banco de verdade o que a trava confere: o nome, a marca e quantos usuários ele tem. As pessoas só são contadas
+ * para zerar um banco sem a marca (é o único caso em que o número decide): ao ligar, a gestão, a loja e o worker só
+ * olham a marca, e a loja (papel erp_loja, decisão 0059) nem lê o login da equipe.
+ */
+export async function lerBancoDoTreino(db: Banco, momento: "ligar" | "zerar" = "zerar"): Promise<BancoConferido> {
   const r = (
     await sql<{ nome: string; tem_tabela: boolean; tem_usuario: boolean }>`
       SELECT current_database() AS nome, to_regclass('public.treino_ambiente') IS NOT NULL AS tem_tabela,
@@ -74,7 +78,7 @@ export async function lerBancoDoTreino(db: Banco): Promise<BancoConferido> {
   ).rows[0]!;
   const marcado = r.tem_tabela ? (await sql<{ n: number }>`SELECT count(*)::int AS n FROM treino_ambiente`.execute(db)).rows[0]!.n > 0 : false;
   // Os usuários técnicos (migração, desligados e sem senha) não são pessoas: não contam.
-  const usuarios = r.tem_usuario
+  const usuarios = r.tem_usuario && !marcado && momento === "zerar"
     ? (await sql<{ n: number }>`SELECT count(*)::int AS n FROM usuario WHERE login <> ALL(${[...LOGINS_TECNICOS]}::text[])`.execute(db)).rows[0]!.n
     : 0;
   return { nome: r.nome, marcado, usuarios };
@@ -85,7 +89,7 @@ export async function exigirBancoDoTreino(db: Banco, momento: "ligar" | "zerar",
   // O ambiente primeiro: com ERP_AMBIENTE=producao nem consulta o banco.
   const doAmbiente = motivoParaRecusarTreino(env, { nome: "erp_treino", marcado: true, usuarios: 0 }, momento);
   if (doAmbiente) throw new Error(`Treino recusado: ${doAmbiente}.`);
-  const banco = await lerBancoDoTreino(db);
+  const banco = await lerBancoDoTreino(db, momento);
   const motivo = motivoParaRecusarTreino(env, banco, momento);
   if (motivo) throw new Error(`Treino recusado: ${motivo}.`);
   return banco;

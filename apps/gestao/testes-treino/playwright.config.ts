@@ -70,7 +70,13 @@ export default defineConfig({
       stdout: "ignore",
     },
     {
-      command: `pnpm --filter @erp/loja build && pnpm --filter @erp/loja exec next start -p ${PORTA_LOJA}`,
+      // A loja só liga depois da gestão responder: o banco de treino já zerado (com a marca) e o login do erp_loja já
+      // com a senha (papel-da-loja, no comando da gestão). Antes, as duas subiam em paralelo e a loja dependia de o
+      // zerar terminar antes do build dela. (A falha "has no password assigned" no registro do banco é a conferência do
+      // papel-da-loja, que tenta entrar antes de pôr a senha num banco novo; não é a loja.)
+      command:
+        `pnpm --filter @erp/loja build && node -e 'const u=process.argv[1];(async()=>{for(let i=0;i<600;i++){try{if((await fetch(u)).ok)process.exit(0)}catch{}await new Promise(r=>setTimeout(r,1000))}process.exit(1)})()' http://localhost:${PORTA}/api/saude` +
+        ` && pnpm --filter @erp/loja exec next start -p ${PORTA_LOJA}`,
       cwd: "../../..",
       env: { ...AMBIENTE, DATABASE_URL: BANCO_DA_LOJA_TREINO },
       url: `${URL_LOJA_TREINO}/`,

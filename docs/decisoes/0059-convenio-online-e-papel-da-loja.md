@@ -300,6 +300,11 @@ Corrigido, cada item com teste contra PostgreSQL real que falhava no a6fd7e9 e p
 - **E (baixa).** Não deu para fechar barato; o caso está em "Riscos que ficam".
 - Achado no caminho (CI do 05c37cc): ajudantes de teste gravavam autoria com "o primeiro usuário", que num banco novo é o
   autor técnico da loja; agora usam uma pessoa da equipe.
+- Achado no caminho (CI do a5dd658, treino): ao ligar, a loja do treino contava as pessoas do banco pelo login (que ela
+  não lê mais) e parava. A contagem só decide ao zerar um banco sem a marca; ao ligar, a gestão, a loja e o worker só
+  olham a marca (teste: a loja no papel erp_loja liga no banco de treino marcado). Nos testes do treino, a loja agora só
+  sobe depois da gestão (banco zerado e senha do erp_loja posta); a linha "has no password assigned" no registro do banco
+  é a conferência do `papel-da-loja`, que tenta entrar antes de pôr a senha num banco novo.
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/loja-convenio.teste.ts` (PostgreSQL real; o "Pagar" no papel `erp_loja`, em duas conexões):
