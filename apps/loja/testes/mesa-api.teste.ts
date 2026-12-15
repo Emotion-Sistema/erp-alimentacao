@@ -5,6 +5,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sql } from "@erp/banco";
 import { type Banco } from "@erp/banco";
 import {
   abrirPedido,
@@ -16,12 +17,14 @@ import {
 } from "@erp/dominio";
 import {
   atorDoCargo,
+  bancoDaLoja,
   bancoDeTeste,
   prepararDados,
 } from "../../../packages/dominio/testes/apoio";
 import * as api from "../src/servidor/mesa";
 
 let db: Banco;
+let lojaDb: Banco;
 let atendente: Ator;
 let supervisor: Ator;
 let produtoId: number;
@@ -30,7 +33,9 @@ const BASE = "http://localhost:3001";
 beforeAll(async () => {
   db = bancoDeTeste();
   await prepararDados(db);
-  api.usarBanco(() => db);
+  // A mesa roda no papel restrito da loja (erp_loja, decisão 0059), com as permissões da implantação.
+  lojaDb = await bancoDaLoja(db);
+  api.usarBanco(() => lojaDb);
   const gerente = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
   supervisor = await atorDoCargo(db, "supervisor");
@@ -51,7 +56,10 @@ beforeAll(async () => {
     })
   ).id;
 });
-afterAll(() => db.destroy());
+afterAll(async () => {
+  await lojaDb.destroy();
+  await db.destroy();
+});
 
 type Rota = (
   req: Request,
@@ -155,6 +163,23 @@ describe("API pública da mesa", () => {
       origem: "https://outro-site.example",
     });
     expect(r.status).toBe(403);
+  });
+
+  it("chamar o atendente (com e sem ter entrado) e encerrar, no papel restrito da loja: o aviso chega à equipe", async () => {
+    const { codigo } = await gerarQrDaMesa(db, supervisor, { mesa: "m10" });
+    // Sem ter entrado (foto do QR): um aviso por mesa e motivo a cada 5 minutos.
+    for (let i = 0; i < 2; i++) expect((await chamar(api.chamar, codigo, { corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(200);
+    const semEntrar = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.chamado' AND dados->>'mesa' = 'm10'`.execute(db);
+    expect(semEntrar.rows[0]!.n).toBe(1);
+    await abrirPedido(db, atendente, { tipo: "mesa", mesa: "m10" });
+    const e = await chamar(api.entrar, codigo, { corpo: JSON.stringify({ nome: "Caio" }) });
+    const cookie = e.headers.get("set-cookie")!.split(";")[0]!;
+    expect((await chamar(api.chamar, codigo, { cookie, corpo: JSON.stringify({ motivo: "conta" }) })).status).toBe(200);
+    expect((await chamar(api.lancar, codigo, { cookie, corpo: JSON.stringify({ chave: "api-mesa-chamar-1", produtoId, quantidade: 1 }) })).status).toBe(200);
+    const fim = await chamar(api.encerrei, codigo, { cookie, corpo: "{}" });
+    expect(fim.status, await fim.clone().text()).toBe(200);
+    const depois = await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'mesa.chamado' AND dados->>'mesa' = 'm10'`.execute(db);
+    expect(depois.rows[0]!.n).toBe(2);
   });
 
   it("código inválido: 404 com a mensagem para o cliente, sem detalhe", async () => {

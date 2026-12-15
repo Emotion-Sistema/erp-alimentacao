@@ -82,3 +82,20 @@ export async function comTurnosSoMeus<T>(db: Banco, fn: () => Promise<T>): Promi
     }
   });
 }
+
+/**
+ * Uma conexão no papel da loja pública (`erp_loja`, decisão 0059), com as MESMAS permissões que a implantação aplica
+ * (permissoesDaLoja). O usuário do teste entra como ele (SET ROLE), sem login próprio: os testes da loja rodam com o que a
+ * loja de verdade pode fazer.
+ */
+export async function bancoDaLoja(db: Banco): Promise<Banco> {
+  const { permissoesDaLoja } = await import("../../banco/src/papeis-regras");
+  await sql`DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
+    END $$`.execute(db);
+  await sql`GRANT erp_loja TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
+  await sql.raw(permissoesDaLoja()).execute(db);
+  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  u.searchParams.set("options", "-c role=erp_loja");
+  return criarBanco(u.href, 5);
+}

@@ -54,11 +54,17 @@ import {
   type ProvedorPix,
 } from "../src/index";
 import { reservadoAtivo } from "../src/estoque-reserva-saldo";
-import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
 /** Outra conexão para as disputas em paralelo. */
 let outroDb: Banco;
+/**
+ * A loja pública no papel restrito dela (erp_loja, decisão 0059), em duas conexões: o "Pagar", a confirmação sem
+ * cobrança e o desfazer da fatura rodam com o que a loja de verdade pode fazer.
+ */
+let loja: Banco;
+let outraLoja: Banco;
 let socio: Ator;
 let dono: Ator;
 let gerente: Ator;
@@ -99,6 +105,8 @@ beforeAll(async () => {
   await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
   pix = new ProvedorPixSimulado(db);
   cartao = new ProvedorCartaoSimulado(db);
+  loja = await bancoDaLoja(db);
+  outraLoja = await bancoDaLoja(db);
 });
 afterEach(async () => {
   expect(await conferirEstoque(db)).toEqual([]);
@@ -107,6 +115,8 @@ afterAll(async () => {
   // Os outros arquivos contam com o pagamento online desligado e a loja sem pausa.
   await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: false, porcentoDoLivre: 50, porcentoGeralDoLivre: 80 });
   await abrirSempre(db);
+  await loja.destroy();
+  await outraLoja.destroy();
   await outroDb.destroy();
   await db.destroy();
 });
@@ -180,7 +190,7 @@ const corpo = (itens: { produtoId: number; quantidade: number }[], total: number
   aPagarVistoCentavos: aPagar,
   ...extra,
 });
-const pagar = (c: Conta, b: Record<string, unknown>, provedor: ProvedorPix | null = pix, banco: Banco = db, cartaoP: ProvedorCartao | null = null) =>
+const pagar = (c: Conta, b: Record<string, unknown>, provedor: ProvedorPix | null = pix, banco: Banco = loja, cartaoP: ProvedorCartao | null = null) =>
   pagarPedidoOnline(banco, b, { contaId: c.contaId }, provedor, cartaoP);
 async function doCarrinho(chave: string) {
   return (
@@ -306,7 +316,7 @@ describe("o limite do convênio sob trava no Pagar (duas conexões)", () => {
     const c = await convenioComConta({ limite: { periodo: "dia", tipo: "quantidade", valor: 1 } });
     await c.aprovar();
     const cs = Array.from({ length: 4 }, () => corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0));
-    const r = await Promise.allSettled(cs.map((x, i) => pagar(c, x, pix, i % 2 ? outroDb : db)));
+    const r = await Promise.allSettled(cs.map((x, i) => pagar(c, x, pix, i % 2 ? outraLoja : loja)));
     expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
     for (const x of r.filter((y): y is PromiseRejectedResult => y.status === "rejected")) expect((x.reason as ErroDeRegra).message).toMatch(/O total mudou para R\$ 25,00/);
     expect((await usadoNoPeriodo(db, c.pessoaId, "dia", await hoje(), 0)).compras).toBe(1);
@@ -323,7 +333,7 @@ describe("o limite do convênio sob trava no Pagar (duas conexões)", () => {
     await c.aprovar();
     // Duas compras de 20,00 no convênio (prato com desconto), ao mesmo tempo: 40,00 passaria de 30,00. Só uma leva.
     const cs = [corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0, { forma: "pix" }), corpo([{ produtoId: b.prato, quantidade: 1 }, { produtoId: b.suco, quantidade: 1 }], 3000, 1000)];
-    const r = await Promise.allSettled([pagar(c, cs[0]!, pix, db), pagar(c, cs[1]!, pix, outroDb)]);
+    const r = await Promise.allSettled([pagar(c, cs[0]!, pix, loja), pagar(c, cs[1]!, pix, outraLoja)]);
     expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
     const passou = r[0]!.status === "fulfilled" ? cs[0]! : cs[1]!;
     const x = await doCarrinho(passou.chave);
@@ -396,7 +406,7 @@ describe("a fatura desfeita por movimento compensatório (nada se apaga)", () =>
       devolver: (e) => cartao.devolver(e),
       consultarDevolucao: (k) => cartao.consultarDevolucao(k),
     };
-    expect((await erroDe(pagar(c, pedir, pix, db, caiuDepois))).message).toBe(CARTAO_NAO_CONFIRMADO);
+    expect((await erroDe(pagar(c, pedir, pix, loja, caiuDepois))).message).toBe(CARTAO_NAO_CONFIRMADO);
     const x = await doCarrinho(pedir.chave);
     expect(x.estado).toBe("incerto");
     expect(await faturaDo(x.pedido)).toEqual([{ valor: 2000, estornado: true, motivo: FATURA_DESFEITA, por: "sistema.loja_online" }]);
@@ -456,19 +466,19 @@ describe("teto geral do que os pedidos online reservam juntos (sob a trava dos i
   it("60% do livre: o primeiro reserva 4 de 10; o segundo não passa de 6 no total, nem por um ingrediente reservado no meio", async () => {
     const b = await cardapio("10");
     await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 60 });
-    await pagarPedidoOnline(db, convidado(b.prato, 4), { contaId: null }, pix);
+    await pagarPedidoOnline(loja, convidado(b.prato, 4), { contaId: null }, pix);
     expect(await saldos(b)).toEqual({ F: 10, R: 4, L: 6 });
     // Sem o teto geral o segundo levaria 6 (100% do que sobrou); com ele, só mais 2.
-    expect((await erroDe(pagarPedidoOnline(db, convidado(b.prato, 3), { contaId: null }, pix))).message).toBe(SEM_ESTOQUE_PARA_O_CARRINHO);
-    await pagarPedidoOnline(db, convidado(b.prato, 2), { contaId: null }, pix);
+    expect((await erroDe(pagarPedidoOnline(loja, convidado(b.prato, 3), { contaId: null }, pix))).message).toBe(SEM_ESTOQUE_PARA_O_CARRINHO);
+    await pagarPedidoOnline(loja, convidado(b.prato, 2), { contaId: null }, pix);
     expect(await saldos(b)).toEqual({ F: 10, R: 6, L: 4 });
-    expect((await erroDe(pagarPedidoOnline(db, convidado(b.prato, 1), { contaId: null }, pix))).message).toBe(SEM_ESTOQUE_PARA_O_CARRINHO);
+    expect((await erroDe(pagarPedidoOnline(loja, convidado(b.prato, 1), { contaId: null }, pix))).message).toBe(SEM_ESTOQUE_PARA_O_CARRINHO);
   });
 
   it("disputado: cinco Pagar de 4 ao mesmo tempo (duas conexões) com 60% de 10: só um reserva", async () => {
     const b = await cardapio("10");
     await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 60 });
-    const r = await Promise.allSettled(Array.from({ length: 5 }, (_, i) => pagarPedidoOnline(i % 2 ? outroDb : db, convidado(b.prato, 4), { contaId: null }, pix)));
+    const r = await Promise.allSettled(Array.from({ length: 5 }, (_, i) => pagarPedidoOnline(i % 2 ? outraLoja : loja, convidado(b.prato, 4), { contaId: null }, pix)));
     expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
     for (const x of r.filter((y): y is PromiseRejectedResult => y.status === "rejected")) expect((x.reason as ErroDeRegra).message).toBe(SEM_ESTOQUE_PARA_O_CARRINHO);
     expect(await saldos(b)).toEqual({ F: 10, R: 4, L: 6 });
@@ -502,7 +512,7 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
       forma: "pix",
       totalVistoCentavos: 2500,
     };
-    await pagarPedidoOnline(db, pedir, { contaId: null }, pix);
+    await pagarPedidoOnline(loja, pedir, { contaId: null }, pix);
     const x = await doCarrinho(pedir.chave);
     const enviar = (banco: Banco) =>
       banco.transaction().execute(async (trx) => {
@@ -510,6 +520,7 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
           WHERE pedido_id = ${x.pedido}`.execute(trx);
       });
     await expect(enviar(app)).rejects.toThrow(/só vai para a cozinha com o pagamento online confirmado/);
+    await expect(enviar(loja)).rejects.toThrow(/só vai para a cozinha com o pagamento online confirmado|permission denied/);
     await expect(enviar(db)).rejects.toThrow(/só vai para a cozinha com o pagamento online confirmado/);
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0 });
     expect((await sql<{ estado: string }>`SELECT estado FROM pedido_rodada WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]!.estado).not.toBe("enviada");

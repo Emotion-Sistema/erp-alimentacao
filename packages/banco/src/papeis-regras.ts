@@ -34,3 +34,102 @@ export function nomeDoBancoDosPapeis(url: string): string {
     throw new Error(`Recusado: "${nome}" é um banco de sistema do PostgreSQL; os papéis e as migrações vão no banco do ERP (ex.: erp, erp_treino).`);
   return nome;
 }
+
+/**
+ * O papel da loja pública (E27 parte 3, decisão 0059; pendência da 0051): a loja online (cardápio, revisão, "Pagar", o
+ * link do pedido, a conta do cliente, o simulador da homologação e a confirmação do cartão logo depois de cobrar) e a
+ * comanda pela mesa (QR). No lugar de `erp_app`: só as tabelas que esses caminhos usam, cada uma com o mínimo (ler,
+ * inserir, mudar ou apagar), nenhuma tabela do caixa, do financeiro, da auditoria (só registra), dos segredos, das
+ * sessões da gestão ou das telas internas. Sem TRUNCATE. DELETE só nos contadores de limite e na exclusão a pedido da
+ * conta (LGPD, decisão 0053), como o `erp_app`. Funções: só as que a loja chama; nenhuma SECURITY DEFINER.
+ * Tabela nova que a loja precise usar entra AQUI (e no teste `papel-da-loja.teste.ts`); o resto continua fechado.
+ */
+export const TABELAS_DA_LOJA = {
+  /**
+   * Só leitura: o cardápio, a disponibilidade, os horários, os preços, a estimativa, as regras da loja e do convênio, e a
+   * marca do banco de treino (a loja do treino confere ao ligar).
+   */
+  ler: [
+    "adicional", "categoria", "cliente_convenio_decisao", "cliente_convenio_fim", "convenio", "convenio_fatura",
+    "convenio_pessoa", "convenio_pessoa_versao", "convenio_versao", "estimativa_config", "estoque_linha",
+    "estoque_lote", "estoque_margem_online", "ficha", "ficha_item", "ficha_pendencia", "ficha_versao",
+    "fiscal_config", "funcionario_desconto_config", "grupo_adicional", "horario_unidade", "horario_unidade_data",
+    "horario_venda", "horario_venda_data", "ingrediente", "loja_online_bairro", "loja_online_bairro_versao",
+    "loja_online_config", "loja_pedido_cancelamento", "mesa_numero", "mesa_qr", "pausa_venda", "pedido_conta_pedida",
+    "pedido_divisao", "pedido_item_cancelamento", "pedido_prioridade", "pedido_rodada_entregue",
+    "pedido_rodada_liberacao", "pedido_rodada_receber", "pix_cobranca", "producao_item_evento", "produto",
+    "produto_acabou", "produto_acabou_fim", "produto_foto", "produto_grupo_adicional", "produto_tamanho",
+    "produto_tempo_medido", "retirada", "retirada_evento", "rodada_estimativa", "site_unidade", "tipo_producao",
+    "tipo_producao_capacidade_turno", "treino_ambiente", "turno", "unidade", "usuario_perfil",
+  ],
+  /** Leitura e inserção (histórico: nada muda depois): o pedido online, a conta do cliente, a baixa, os tickets, a outbox. */
+  inserir: [
+    "cartao_simulador_cobranca", "cliente_conta", "cliente_conta_fim", "cliente_convenio_pedido",
+    "cliente_funcionario", "cliente_funcionario_fim", "estoque_movimento", "estoque_movimento_item",
+    "estoque_movimento_linha", "estoque_reserva_fim", "estoque_reserva_linha", "loja_pedido", "loja_pedido_contato",
+    "loja_pedido_link", "mesa_sessao", "mesa_sessao_evento", "pedido_conta_evento", "pedido_desconto", "pedido_fim",
+    "pedido_item_consumo", "pedido_pagamento", "pedido_pagamento_estorno", "pix_aviso", "pix_simulador_pagamento",
+    "producao_ticket", "producao_ticket_item",
+  ],
+  /**
+   * Leitura, inserção e mudança. Algumas só para travar a linha (o PostgreSQL pede a permissão de mudar para o "FOR
+   * UPDATE"): `pedido`, `estoque_reserva` e `pix_simulador_cobranca` têm gatilho que recusa qualquer mudança.
+   */
+  mudar: [
+    "cliente_codigo", "cliente_dados", "cliente_sessao", "estoque_item", "estoque_reposicao_estado",
+    "estoque_reserva", "estoque_saldo", "limite_publico", "limite_tentativa", "loja_pagamento", "pedido",
+    "pedido_item", "pedido_rodada", "pix_simulador_cobranca",
+  ],
+  /**
+   * Só inserir, sem ler o que já existe (o RETURNING lê só o id): os avisos e alertas internos, a outbox e os históricos
+   * que a loja só acrescenta.
+   */
+  soInserir: [
+    "aviso", "cliente_aceite", "cliente_evento", "estoque_reposicao_evento", "outbox_evento", "pedido_rodada_evento",
+  ],
+  /** Apagar: os contadores de limite e a exclusão a pedido da conta do cliente (LGPD, decisão 0053; o gatilho confere). */
+  apagar: [
+    "cliente_codigo", "cliente_convenio_decisao", "cliente_convenio_fim", "cliente_convenio_pedido", "cliente_dados",
+    "cliente_funcionario", "cliente_funcionario_fim", "limite_publico", "limite_tentativa",
+  ],
+  /**
+   * Colunas que a loja lê de tabelas que ela não lê inteiras: do usuário, nunca o segundo fator nem os bloqueios; do aviso
+   * e da outbox, o id (que a inserção devolve) e, no aviso, o que o "chamar o garçom" da mesa confere (um a cada 5 min).
+   */
+  colunas: {
+    usuario: ["id", "nome", "login", "ativo", "desligado_em", "senha_hash"],
+    aviso: ["id", "unidade_id", "tipo", "dados", "criado_em"],
+    outbox_evento: ["id"],
+  } as Record<string, string[]>,
+};
+
+/** As funções que a loja chama direto (as dos gatilhos não precisam de EXECUTE). Nenhuma SECURITY DEFINER. */
+export const FUNCOES_DA_LOJA: string[] = [
+  "fim_do_aviso(integer, timestamp with time zone)",
+  "hoje_na_loja()",
+  "situacao_de_venda(integer, text, integer, timestamp with time zone)",
+  "turno_em(integer, timestamp with time zone)",
+];
+
+/** O SQL das permissões do papel da loja (o papeis.ts aplica a cada implantação; os testes e o desenvolvimento também). */
+export function permissoesDaLoja(): string {
+  const t = TABELAS_DA_LOJA;
+  const lista = (x: string[]) => x.map((n) => `"${n}"`).join(", ");
+  const partes = [
+    "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM erp_loja;",
+    "REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM erp_loja;",
+    "REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM erp_loja;",
+    "GRANT USAGE ON SCHEMA public TO erp_loja;",
+    "GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO erp_loja;",
+  ];
+  const todas = [...new Set([...t.ler, ...t.inserir, ...t.mudar, ...t.apagar])];
+  if (t.soInserir.length) partes.push(`GRANT INSERT ON ${lista(t.soInserir)} TO erp_loja;`);
+  if (todas.length) partes.push(`GRANT SELECT ON ${lista(todas)} TO erp_loja;`);
+  const inserir = [...new Set([...t.inserir, ...t.mudar])];
+  if (inserir.length) partes.push(`GRANT INSERT ON ${lista(inserir)} TO erp_loja;`);
+  if (t.mudar.length) partes.push(`GRANT UPDATE ON ${lista(t.mudar)} TO erp_loja;`);
+  if (t.apagar.length) partes.push(`GRANT DELETE ON ${lista(t.apagar)} TO erp_loja;`);
+  for (const [tabela, cols] of Object.entries(t.colunas)) partes.push(`GRANT SELECT (${lista(cols)}) ON "${tabela}" TO erp_loja;`);
+  for (const f of FUNCOES_DA_LOJA) partes.push(`GRANT EXECUTE ON FUNCTION ${f} TO erp_loja;`);
+  return partes.join("\n");
+}

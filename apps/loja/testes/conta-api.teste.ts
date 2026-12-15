@@ -21,12 +21,13 @@ import {
   VERSAO_DO_ACEITE,
   type Ator,
 } from "@erp/dominio";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as conta from "../src/servidor/conta";
 import { blocoV6, enderecoDoLimite } from "../src/servidor/http";
 import * as loja from "../src/servidor/loja-online";
 
 let db: Banco;
+let lojaDb: Banco;
 let gerente: Ator;
 let produtoId: number;
 let bairroId: number;
@@ -36,16 +37,21 @@ const s = randomUUID().slice(0, 6);
 beforeAll(async () => {
   db = bancoDeTeste();
   await prepararDados(db);
-  conta.usarBanco(() => db);
+  // A loja roda no papel restrito dela (erp_loja, decisão 0059), com as permissões da implantação.
+  lojaDb = await bancoDaLoja(db);
+  conta.usarBanco(() => lojaDb);
   conta.usarEnviador(() => enviadorSimulado);
-  loja.usarBanco(() => db);
+  loja.usarBanco(() => lojaDb);
   gerente = await atorDoCargo(db, "gerente_geral");
   const cat = (await salvarCategoria(db, gerente, { nome: `Conta API ${s}` })).id;
   const tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa conta API ${s}`, area: "cozinha" })).id;
   produtoId = (await salvarProduto(db, gerente, { nome: `Prato conta API ${s}`, categoriaId: cat, precoCentavos: 4000, tipoProducaoId: tipo, tempoPreparoMin: 10 })).id;
   bairroId = (await salvarBairroDaLojaOnline(db, gerente, { nome: `Bairro conta API ${s}`, taxaCentavos: 0, minutosEntrega: 10 })).bairros.find((b) => b.nome === `Bairro conta API ${s}`)!.id;
 });
-afterAll(() => db.destroy());
+afterAll(async () => {
+  await lojaDb.destroy();
+  await db.destroy();
+});
 
 function req(caminho: string, opcoes: { metodo?: string; corpo?: unknown; cookie?: string; origem?: string | null; ip?: string } = {}) {
   const metodo = opcoes.metodo ?? "POST";
