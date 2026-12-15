@@ -263,12 +263,14 @@ export function Loja() {
     if (!revisao?.podePagar || !corpoDaRevisao || pagando || revisando) return;
     setPagando(true);
     setErroPagar("");
-    const cartao = formaDePagar === "cartao" && cardapio?.loja.formas.includes("cartao");
+    // Convênio em que a empresa paga tudo (decisão 0059): nada é cobrado online; o pedido é confirmado na hora.
+    const cartao = revisao.aPagarCentavos > 0 && formaDePagar === "cartao" && cardapio?.loja.formas.includes("cartao");
     const r = await chamar<RespostaDoPagar>("/api/loja/pedir", {
       ...corpoDaRevisao,
       forma: cartao ? "cartao" : "pix",
       ...(cartao ? { cartaoToken: tokenDeTeste(cartaoDeTeste), ...(cardapio?.loja.cartaoPedeCodigo ? { codigoDeTeste } : {}) } : {}),
       totalVistoCentavos: revisao.totalCentavos,
+      aPagarVistoCentavos: revisao.aPagarCentavos,
     });
     if (!r.ok || !r.dados) {
       setPagando(false);
@@ -564,6 +566,16 @@ export function Loja() {
                       <dd className="lo-contas__total" data-testid="resumo-total">
                         {textoDosCentavos(revisao.totalCentavos)}
                       </dd>
+                      {revisao.faturaEmpresaCentavos > 0 && (
+                        <>
+                          <dt>A empresa paga na fatura do mês</dt>
+                          <dd data-testid="resumo-fatura">− {textoDosCentavos(revisao.faturaEmpresaCentavos)}</dd>
+                          <dt className="lo-contas__total">Você paga</dt>
+                          <dd className="lo-contas__total" data-testid="resumo-a-pagar">
+                            {textoDosCentavos(revisao.aPagarCentavos)}
+                          </dd>
+                        </>
+                      )}
                     </dl>
                     {revisao.estimativa && (
                       <p className="lo-previsao" data-testid="resumo-previsao">
@@ -587,7 +599,7 @@ export function Loja() {
                     {revisao.pronto && <p className="lo-ok">Tudo certo com o pedido.</p>}
                   </>
                 )}
-                {loja.formas.includes("cartao") && (
+                {loja.formas.includes("cartao") && revisao?.aPagarCentavos !== 0 && (
                   <fieldset className="lo-grupo" data-testid="forma-de-pagar">
                     <legend>Como pagar</legend>
                     {(["pix", "cartao"] as const).map((f) => (
@@ -598,7 +610,7 @@ export function Loja() {
                     ))}
                   </fieldset>
                 )}
-                {formaDePagar === "cartao" && loja.formas.includes("cartao") && loja.simulacao && (
+                {formaDePagar === "cartao" && loja.formas.includes("cartao") && loja.simulacao && revisao?.aPagarCentavos !== 0 && (
                   <fieldset className="lo-grupo lo-teste" data-testid="cartao-de-teste">
                     <legend>Cartão de teste</legend>
                     <p className="lo-suave">Ambiente de teste: não há campo de número de cartão e nada é cobrado. Escolha como a operadora de mentira responde.</p>
@@ -624,15 +636,19 @@ export function Loja() {
                   onClick={() => void pagar()}
                   data-testid="botao-pagar"
                 >
-                  {pagando
-                    ? formaDePagar === "cartao" && loja.formas.includes("cartao")
-                      ? "Confirmando o cartão…"
-                      : "Gerando o Pix…"
-                    : !loja.pagamentoOnline
-                      ? "Pagar"
-                      : formaDePagar === "cartao" && loja.formas.includes("cartao")
-                        ? "Pagar com cartão"
-                        : "Pagar com Pix"}
+                  {revisao?.aPagarCentavos === 0 && revisao.faturaEmpresaCentavos > 0 && loja.pagamentoOnline
+                    ? pagando
+                      ? "Confirmando o pedido…"
+                      : "Confirmar o pedido (a empresa paga)"
+                    : pagando
+                      ? formaDePagar === "cartao" && loja.formas.includes("cartao")
+                        ? "Confirmando o cartão…"
+                        : "Gerando o Pix…"
+                      : !loja.pagamentoOnline
+                        ? "Pagar"
+                        : formaDePagar === "cartao" && loja.formas.includes("cartao")
+                          ? "Pagar com cartão"
+                          : "Pagar com Pix"}
                 </button>
                 <p id="lo-aviso-pagar" className="lo-aviso" role={pagarTocado ? "status" : undefined} data-testid="aviso-pagar">
                   {erroPagar ||

@@ -1,0 +1,839 @@
+/**
+ * Convênio no pedido online, teto geral e os gatilhos da parte 3 (E27 parte 3, decisão 0059; RC-01; decisões 0047, 0053,
+ * 0057 e 0058). Contra PostgreSQL real, duas conexões nas disputas, só dados fictícios, com os provedores de SIMULAÇÃO.
+ * Cobre: o desconto do convênio só com o vínculo aprovado; a parte da empresa na fatura (lançada no "Pagar", sem cobrar
+ * no provedor); o resto zero confirmado sem provedor (uma baixa, um ticket, a fatura do valor inteiro); o limite da pessoa
+ * disputado por dois "Pagar" ao mesmo tempo (em quantidade e em valor); a fatura desfeita por estorno quando o pagamento
+ * falha, vence, fica incerto, fica para devolver ou a gerência cancela (nada se apaga, o limite volta); o teto geral
+ * disputado; e os gatilhos recusando o UPDATE direto (a rodada do pedido online sem pagamento, a devolução sem a função do
+ * sistema, o "devolvido" e o "resolvido à mão" falsos).
+ */
+import { randomBytes, randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { criarBanco, sql, type Banco } from "@erp/banco";
+import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
+import {
+  abrirPedido,
+  aplicarConvenio,
+  enviarRodada,
+  lancarItem,
+  cancelarPedidoOnlinePago,
+  CARTAO_NAO_CONFIRMADO,
+  conferirEstoque,
+  conferirPagamentosOnline,
+  contaDaSessao,
+  decidirPedidoDeVinculo,
+  definirLinhas,
+  encerrarSemPagamento,
+  entrarComCodigo,
+  enviadorSimulado,
+  ErroDeRegra,
+  estoqueDoItem,
+  faturasDoMes,
+  FATURA_DESFEITA,
+  ligarContaAoConvenio,
+  pagarPedidoOnline,
+  pausarVenda,
+  pedirCodigoDeEntrada,
+  PIX_NAO_GERADO,
+  processarDevolucoesOnline,
+  ProvedorCartaoSimulado,
+  ProvedorPixSimulado,
+  registrarEntrada,
+  revisarPedidoOnline,
+  salvarCategoria,
+  salvarConfigDaLojaOnline,
+  salvarConvenio,
+  salvarFicha,
+  salvarIngrediente,
+  salvarPessoaDoConvenio,
+  salvarProduto,
+  salvarTipoDeProducao,
+  SEM_ESTOQUE_PARA_O_CARRINHO,
+  tratarAvisoPix,
+  usadoNoPeriodo,
+  VERSAO_DO_ACEITE,
+  verPedidoOnline,
+  type Ator,
+  type ProvedorCartao,
+  type ProvedorPix,
+} from "../src/index";
+import { reservadoAtivo } from "../src/estoque-reserva-saldo";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
+
+let db: Banco;
+/** Outra conexão para as disputas em paralelo. */
+let outroDb: Banco;
+/**
+ * A loja pública no papel restrito dela (erp_loja, decisão 0059), em duas conexões: o "Pagar", a confirmação sem
+ * cobrança e o desfazer da fatura rodam com o que a loja de verdade pode fazer.
+ */
+let loja: Banco;
+let outraLoja: Banco;
+let socio: Ator;
+let dono: Ator;
+let gerente: Ator;
+let almoco: number;
+let bebidas: number;
+let chapa: number;
+let pix: ProvedorPixSimulado;
+let cartao: ProvedorCartaoSimulado;
+const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
+let n = 0;
+const nome = (b: string) => `${b} ${s} ${++n}`;
+const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
+const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
+const token = (r: "A" | "R") => `SIMTOK${r}${randomBytes(12).toString("hex")}`;
+/** CPF válido sorteado (o banco de teste é dividido com outros arquivos). */
+function cpfSorteado(): string {
+  const d = Array.from({ length: 9 }, () => Math.floor(Math.random() * 10));
+  if (new Set(d).size === 1) d[0] = (d[0]! + 1) % 10;
+  for (const tamanho of [9, 10]) {
+    const soma = d.slice(0, tamanho).reduce((t, x, i) => t + x * (tamanho + 1 - i), 0);
+    const resto = (soma * 10) % 11;
+    d.push(resto === 10 ? 0 : resto);
+  }
+  return d.join("");
+}
+
+beforeAll(async () => {
+  db = bancoDeTeste();
+  outroDb = bancoDeTeste();
+  await prepararDados(db);
+  await abrirSempre(db);
+  socio = await atorDoCargo(db, "gerente_geral");
+  dono = await atorDoCargo(db, "dono");
+  gerente = await atorDoCargo(db, "gerente");
+  almoco = (await salvarCategoria(db, socio, { nome: `Almoço Conv ${s}` })).id;
+  bebidas = (await salvarCategoria(db, socio, { nome: `Bebidas Conv ${s}` })).id;
+  chapa = (await salvarTipoDeProducao(db, socio, { nome: `Chapa Conv ${s}`, area: "cozinha" })).id;
+  await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
+  pix = new ProvedorPixSimulado(db);
+  cartao = new ProvedorCartaoSimulado(db);
+  loja = await bancoDaLoja(db);
+  outraLoja = await bancoDaLoja(db);
+});
+afterEach(async () => {
+  expect(await conferirEstoque(db)).toEqual([]);
+});
+afterAll(async () => {
+  // Os outros arquivos contam com o pagamento online desligado e a loja sem pausa.
+  await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: false, porcentoDoLivre: 50, porcentoGeralDoLivre: 80 });
+  await abrirSempre(db);
+  await loja.destroy();
+  await outraLoja.destroy();
+  await outroDb.destroy();
+  await db.destroy();
+});
+
+async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
+  try {
+    await p;
+  } catch (e) {
+    if (e instanceof ErroDeRegra) return e;
+    throw e;
+  }
+  throw new Error("era esperado um erro e a ação foi aceita");
+}
+
+/** Um prato de almoço (R$ 25,00, gasta 1 g de carne) e um suco (R$ 10,00, bebidas, sem ficha). */
+async function cardapio(emUso = "100") {
+  const carne = (await salvarIngrediente(db, socio, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
+  await registrarEntrada(db, socio, { itens: [{ ingredienteId: carne, quantidade: emUso, local: "em_uso", valorCentavos: 1000 }] });
+  const prato = (await salvarProduto(db, socio, { nome: nome("Prato"), categoriaId: almoco, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
+  await salvarFicha(db, socio, { tipo: "produto", produtoId: prato, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
+  const suco = (await salvarProduto(db, socio, { nome: nome("Suco"), categoriaId: bebidas, precoCentavos: 1000, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
+  const item = (await sql<{ id: number }>`SELECT id FROM estoque_item WHERE ingrediente_id = ${carne}`.execute(db)).rows[0]!.id;
+  return { carne, prato, suco, item };
+}
+async function saldos(b: { carne: number; item: number }) {
+  const f = Number((await estoqueDoItem(db, socio, { ingredienteId: b.carne })).total);
+  const r = Number(await reservadoAtivo(db, b.item, "cozinha")) / 10_000;
+  return { F: f, R: r, L: f - r };
+}
+
+/** Um convênio da empresa (20% no almoço, a empresa paga, delivery) e uma conta da loja ligada a ele, APROVADA. */
+async function convenioComConta(mudar: Record<string, unknown> = {}) {
+  const cpf = cpfSorteado();
+  const regras = {
+    empresa: nome("Empresa Conv"),
+    cnpj: null,
+    contato: null,
+    ativo: true,
+    vigenciaInicio: "2026-01-01",
+    vigenciaFim: null,
+    desconto: { tipo: "porcento", porcento: 20 },
+    categorias: [almoco],
+    dias: [0, 1, 2, 3, 4, 5, 6],
+    horario: null,
+    identificacao: "cpf",
+    quemPaga: "empresa",
+    // A empresa só paga pela loja com limite (H14 da 0059): um limite alto que não atrapalha os outros testes.
+    limite: { periodo: "mes", tipo: "valor", valor: 10_000_000 },
+    canais: ["salao", "balcao", "delivery"],
+    // A compra da pessoa pela loja (H13 da 0059): até 5 unidades nestes testes (o padrão, 1, tem o teste dele).
+    unidadesOnline: 5,
+    ...mudar,
+  };
+  const convenioId = (await salvarConvenio(db, dono, { regras })).id;
+  await salvarPessoaDoConvenio(db, dono, { convenioId, nome: nome("Pessoa Conv"), cpf });
+  const pessoaId = (await sql<{ id: number }>`SELECT id FROM convenio_pessoa WHERE convenio_id = ${convenioId}`.execute(db)).rows[0]!.id;
+  const email = `conv.${s}.${++n}@exemplo.com`;
+  const { codigoDeTeste } = await pedirCodigoDeEntrada(db, { email }, enviadorSimulado);
+  const r = await entrarComCodigo(db, { email, codigo: codigoDeTeste, cadastro: { nome: "Cliente Convênio", telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  if (!r.entrou) throw new Error("não entrou");
+  const contaId = (await contaDaSessao(db, r.segredo))!.contaId;
+  await ligarContaAoConvenio(db, r.segredo, { cpf });
+  const pedido = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
+  return { convenioId, regras, cpf, pessoaId, contaId, segredo: r.segredo, aprovar: () => decidirPedidoDeVinculo(db, dono, { pedidoId: pedido.id, aprovar: true, codigo: pedido.codigo }) };
+}
+
+type Conta = Awaited<ReturnType<typeof convenioComConta>>;
+const corpo = (itens: { produtoId: number; quantidade: number }[], total: number, aPagar: number, extra: Record<string, unknown> = {}) => ({
+  chave: `conv-${randomUUID()}`,
+  receber: "retirada",
+  itens,
+  forma: "pix",
+  totalVistoCentavos: total,
+  aPagarVistoCentavos: aPagar,
+  ...extra,
+});
+const pagar = (c: Conta, b: Record<string, unknown>, provedor: ProvedorPix | null = pix, banco: Banco = loja, cartaoP: ProvedorCartao | null = null) =>
+  pagarPedidoOnline(banco, b, { contaId: c.contaId }, provedor, cartaoP);
+async function doCarrinho(chave: string) {
+  return (
+    await sql<{ loja: number; pedido: number; fatura: number; pagamento: number | null; estado: string | null; txid: string | null; valor: number | null }>`
+      SELECT o.id AS loja, o.pedido_id AS pedido, o.fatura_centavos AS fatura, lp.id AS pagamento, lp.estado, lp.txid, lp.valor_centavos AS valor
+      FROM loja_pedido o LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.chave = ${chave}`.execute(db)
+  ).rows[0]!;
+}
+/** O Pago na fatura do pedido online e o estorno dele (se houve). */
+async function faturaDo(pedidoId: number) {
+  return (
+    await sql<{ valor: number; estornado: boolean; motivo: string | null; por: string | null }>`
+      SELECT p.valor_centavos AS valor, e.pagamento_id IS NOT NULL AS estornado, e.motivo, u.login AS por
+      FROM pedido_pagamento p LEFT JOIN pedido_pagamento_estorno e ON e.pagamento_id = p.id LEFT JOIN usuario u ON u.id = e.por
+      WHERE p.pedido_id = ${pedidoId} AND p.forma = 'fatura_empresa'`.execute(db)
+  ).rows;
+}
+async function efeitos(pedidoId: number) {
+  return (
+    await sql<Record<string, number | string | null>>`SELECT
+      (SELECT count(*)::int FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada' AND movimento_id IS NOT NULL) AS baixas,
+      (SELECT count(*)::int FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId}) AS tickets,
+      (SELECT string_agg(forma || ':' || valor_centavos, ',' ORDER BY forma) FROM pedido_pagamento WHERE pedido_id = ${pedidoId}) AS pagos,
+      (SELECT tipo || ':' || total_centavos FROM pedido_conta_evento WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1) AS conta,
+      (SELECT situacao FROM pedido_fim WHERE pedido_id = ${pedidoId}) AS fim`.execute(db)
+  ).rows[0]!;
+}
+async function pagarNoBanco(chave: string) {
+  const x = await doCarrinho(chave);
+  const { aviso } = await pix.pagar(x.txid!);
+  await tratarAvisoPix(db, pix, aviso);
+}
+async function consumoDaFatura(convenioId: number) {
+  return (await faturasDoMes(db, dono, {})).faturas.find((f) => f.convenioId === convenioId)!.consumoCentavos;
+}
+const hoje = async () => (await sql<{ d: string }>`SELECT to_char(now() AT TIME ZONE u.fuso_horario, 'YYYY-MM-DD') AS d FROM site_unidade s JOIN unidade u ON u.id = s.id`.execute(db)).rows[0]!.d;
+
+describe("convênio no pedido online (decisão 0047 no delivery; decisão 0059)", () => {
+  it("pendente não dá desconto; aprovado, a empresa paga a parte do convênio na fatura e o cliente paga online só o resto", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta();
+    const itens = [
+      { produtoId: b.prato, quantidade: 1 },
+      { produtoId: b.suco, quantidade: 1 },
+    ];
+    // Pendente: nada de convênio (o vínculo nasce pendente, decisão 0053).
+    const pendente = await revisarPedidoOnline(db, { chave: `rev-${randomUUID()}`, receber: "retirada", itens }, { contaId: c.contaId, pagamentoNoAmbiente: true });
+    expect(pendente).toMatchObject({ descontoCentavos: 0, totalCentavos: 3500, faturaEmpresaCentavos: 0, aPagarCentavos: 3500 });
+    await c.aprovar();
+    // 20% do prato (5,00); a empresa paga o prato com o desconto (20,00); o suco (10,00) o cliente paga online.
+    const rev = await revisarPedidoOnline(db, { chave: `rev-${randomUUID()}`, receber: "retirada", itens }, { contaId: c.contaId, pagamentoNoAmbiente: true });
+    expect(rev).toMatchObject({ descontoCentavos: 500, totalCentavos: 3000, faturaEmpresaCentavos: 2000, aPagarCentavos: 1000, desconto: { tipo: "convenio" } });
+    expect(JSON.stringify(rev)).not.toMatch(/convenioId|pessoaId|versaoId/);
+    // A tela que viu o total errado do que paga não cobra.
+    expect((await erroDe(pagar(c, corpo(itens, 3000, 3000)))).message).toMatch(/O que você paga mudou para R\$ 10,00 \(a empresa paga R\$ 20,00 na fatura\)/);
+    expect((await erroDe(pagar(c, corpo(itens, 3000, undefined as unknown as number)))).message).toMatch(/O que você paga mudou/);
+    const antes = await consumoDaFatura(c.convenioId);
+    const pedir = corpo(itens, 3000, 1000);
+    const r = await pagar(c, pedir);
+    expect(r.pedido).toMatchObject({ situacao: "aguardando_pagamento", totalCentavos: 3000, faturaEmpresaCentavos: 2000, aPagarCentavos: 1000 });
+    const x = await doCarrinho(pedir.chave);
+    // A cobrança online é só do resto; a parte da empresa já está na fatura (lançada no "Pagar") e o pedido ainda não foi.
+    expect(x).toMatchObject({ fatura: 2000, valor: 1000, estado: "aguardando" });
+    expect(await faturaDo(x.pedido)).toEqual([{ valor: 2000, estornado: false, motivo: null, por: null }]);
+    expect(await consumoDaFatura(c.convenioId)).toBe(antes + 2000);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0, conta: null, fim: null });
+    // O mesmo desconto de convênio do caixa: a versão, a pessoa, os itens dela e o que conta no limite.
+    const d = (
+      await sql<{ tipo: string; porcento: number; itens: { itemId: number; quantidade: number }[]; pessoa: number; valor: number; dia: string }>`
+        SELECT tipo, porcento, itens, convenio_pessoa_id AS pessoa, convenio_valor_centavos AS valor, to_char(convenio_dia, 'YYYY-MM-DD') AS dia FROM pedido_desconto WHERE pedido_id = ${x.pedido}`.execute(db)
+    ).rows;
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatchObject({ tipo: "convenio", porcento: 20, pessoa: c.pessoaId, valor: 2000, dia: await hoje() });
+    expect(d[0]!.itens).toHaveLength(1);
+    // O banco paga o resto: uma baixa, um ticket, o Pago do Pix (10,00) mais a fatura (20,00) quitam a conta de 30,00.
+    await pagarNoBanco(pedir.chave);
+    expect(await efeitos(x.pedido)).toEqual({ baixas: 1, tickets: 1, pagos: "fatura_empresa:2000,pix:1000", conta: "quitada:3000", fim: null });
+    expect((await verPedidoOnline(db, r.acompanhar))!.situacao).toBe("pago");
+  });
+
+  it("resto zero: a empresa paga tudo; o pedido é confirmado no próprio Pagar, sem provedor (uma baixa, um ticket, a fatura do valor inteiro)", async () => {
+    const b = await cardapio("10");
+    const c = await convenioComConta();
+    await c.aprovar();
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 2 }], 4000, 0);
+    // Sem nenhum provedor chamado: um Pix que explode se for usado.
+    const semUso = { ...pix, nome: pix.nome, simulacao: true, criarCobranca: () => Promise.reject(new Error("não devia cobrar")) } as unknown as ProvedorPix;
+    const r = await pagar(c, pedir, semUso);
+    expect(r.pedido).toMatchObject({ situacao: "na_fatura", forma: null, totalCentavos: 4000, faturaEmpresaCentavos: 4000, aPagarCentavos: 0, pix: null });
+    const x = await doCarrinho(pedir.chave);
+    expect(x).toMatchObject({ pagamento: null, fatura: 4000 });
+    expect(await efeitos(x.pedido)).toEqual({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000", conta: "quitada:4000", fim: null });
+    expect(await saldos(b)).toEqual({ F: 8, R: 0, L: 8 });
+    // A mesma chave de novo (clique duplo): o mesmo pedido, nada novo.
+    const de2 = await pagar(c, pedir, semUso);
+    expect(de2.pedido.situacao).toBe("na_fatura");
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000" });
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${pedir.chave}`.execute(db)).rows[0]!.n).toBe(1);
+  });
+
+  it("a baixa feita pela loja (papel restrito) usa o guardado e cruza as linhas do estoque: os avisos nascem (RC-09)", async () => {
+    const b = await cardapio("1");
+    await registrarEntrada(db, socio, { itens: [{ ingredienteId: b.carne, quantidade: "9", local: "guardado", valorCentavos: 1000 }] });
+    await definirLinhas(db, socio, { ingredienteId: b.carne, saudavel: "9", emergencia: "8" });
+    const c = await convenioComConta();
+    await c.aprovar();
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 3 }], 6000, 0);
+    expect((await pagar(c, pedir)).pedido.situacao).toBe("na_fatura");
+    expect(await saldos(b)).toEqual({ F: 7, R: 0, L: 7 });
+    const tipos = (await sql<{ tipo: string }>`SELECT a.tipo FROM aviso a WHERE (a.dados->>'itemId')::int = ${b.item} ORDER BY a.id`.execute(db)).rows.map((x) => x.tipo);
+    expect(tipos).toEqual(expect.arrayContaining(["estoque.emergencia"]));
+    expect(tipos.some((t) => /guardado/.test(t))).toBe(true);
+  });
+
+  it("a pessoa paga: só o desconto, nada na fatura; convênio de outro canal ou fora do horário não vale", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta({ quemPaga: "pessoa" });
+    await c.aprovar();
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 2000);
+    await pagar(c, pedir);
+    const x = await doCarrinho(pedir.chave);
+    expect(x).toMatchObject({ fatura: 0, valor: 2000 });
+    expect(await faturaDo(x.pedido)).toEqual([]);
+    // A empresa tira o delivery do acordo (versão nova): o vínculo continua aprovado, mas o convênio não vale na loja online.
+    const soSalao = await convenioComConta();
+    await soSalao.aprovar();
+    await salvarConvenio(db, dono, { id: soSalao.convenioId, regras: { ...soSalao.regras, canais: ["salao"] }, motivo: "Só no salão (teste)" });
+    const rev = await revisarPedidoOnline(db, { chave: `rev-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: b.prato, quantidade: 1 }] }, { contaId: soSalao.contaId, pagamentoNoAmbiente: true });
+    expect(rev).toMatchObject({ descontoCentavos: 0, faturaEmpresaCentavos: 0 });
+    expect(rev.avisos.join(" ")).toMatch(/não vale em delivery/);
+  });
+});
+
+describe("revisão (15/12/2026): só a compra da pessoa (H13) e a empresa paga só com limite (H14)", () => {
+  it("10 pratos no carrinho, acordo de 1 unidade por pedido online: o convênio cobre 1 prato; os outros 9 o cliente paga online", async () => {
+    const b = await cardapio();
+    // A prova do revisor: "empresa paga 20%, limite de 1 compra por dia", com 10 pratos. Antes: R$ 200 na fatura, sem
+    // dinheiro online. Agora: 1 prato no convênio (20,00 na fatura), 9 pratos (225,00) pagos online.
+    const c = await convenioComConta({ limite: { periodo: "dia", tipo: "quantidade", valor: 1 }, unidadesOnline: 1 });
+    await c.aprovar();
+    const rev = await revisarPedidoOnline(loja, { chave: `rev-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: b.prato, quantidade: 10 }] }, { contaId: c.contaId, pagamentoNoAmbiente: true });
+    expect(rev).toMatchObject({ subtotalCentavos: 25000, descontoCentavos: 500, totalCentavos: 24500, faturaEmpresaCentavos: 2000, aPagarCentavos: 22500 });
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 10 }], 24500, 22500);
+    expect((await pagar(c, pedir)).pedido.situacao).toBe("aguardando_pagamento");
+    const x = await doCarrinho(pedir.chave);
+    expect(x).toMatchObject({ fatura: 2000, valor: 22500 });
+    const d = (await sql<{ itens: { quantidade: number }[]; valor: number }>`SELECT itens, convenio_valor_centavos AS valor FROM pedido_desconto WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]!;
+    expect(d.itens.map((i) => i.quantidade)).toEqual([1]);
+    expect(d.valor).toBe(2000);
+    expect((await usadoNoPeriodo(db, c.pessoaId, "dia", await hoje(), 0)).compras).toBe(1);
+    // Nada vai para a cozinha sem o Pix dos 9 pratos.
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0 });
+  });
+
+  it("as unidades do convênio são as de maior preço (empate: a linha que vem antes); o resto vai com o preço normal", async () => {
+    const b = await cardapio();
+    // Todos os produtos valem (sem categoria): 3 sucos (10,00) e 2 pratos (25,00); 2 unidades por pedido: os 2 pratos.
+    const c = await convenioComConta({ categorias: null, unidadesOnline: 2 });
+    await c.aprovar();
+    const itens = [
+      { produtoId: b.suco, quantidade: 3 },
+      { produtoId: b.prato, quantidade: 2 },
+    ];
+    const rev = await revisarPedidoOnline(loja, { chave: `rev-${randomUUID()}`, receber: "retirada", itens }, { contaId: c.contaId, pagamentoNoAmbiente: true });
+    // 20% de 50,00 = 10,00; a fatura, 40,00; o cliente paga os sucos (30,00).
+    expect(rev).toMatchObject({ descontoCentavos: 1000, totalCentavos: 7000, faturaEmpresaCentavos: 4000, aPagarCentavos: 3000 });
+  });
+
+  it("a empresa paga sem limite no acordo: a loja online não usa o convênio (no caixa continua) e avisa por quê", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta({ limite: null });
+    await c.aprovar();
+    const rev = await revisarPedidoOnline(loja, { chave: `rev-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: b.prato, quantidade: 1 }] }, { contaId: c.contaId, pagamentoNoAmbiente: true });
+    expect(rev).toMatchObject({ descontoCentavos: 0, faturaEmpresaCentavos: 0, aPagarCentavos: 2500 });
+    expect(rev.avisos.join(" ")).toMatch(/não vale na loja online: o acordo da empresa não tem limite/);
+  });
+
+  it("pedido de total zero (o desconto cobre tudo): a revisão diz por quê, e o Pagar recusa sem erro interno", async () => {
+    const b = await cardapio();
+    // Desconto fixo de R$ 50,00 por compra, a pessoa paga: o prato de 25,00 sai de graça.
+    const c = await convenioComConta({ quemPaga: "pessoa", desconto: { tipo: "valor", valorCentavos: 5000 }, unidadesOnline: 1 });
+    await c.aprovar();
+    const rev = await revisarPedidoOnline(loja, { chave: `rev-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: b.prato, quantidade: 1 }] }, { contaId: c.contaId, pagamentoNoAmbiente: true });
+    expect(rev).toMatchObject({ totalCentavos: 0, podePagar: false });
+    expect(rev.impedimentos.join(" ")).toMatch(/O desconto cobre o pedido inteiro/);
+    const e = await erroDe(pagar(c, corpo([{ produtoId: b.prato, quantidade: 1 }], 0, 0)));
+    expect(e.message).toMatch(/O desconto cobre o pedido inteiro/);
+  });
+
+  it("caixa e loja disputando o mesmo limite ao mesmo tempo (1 compra por dia, duas conexões): só um leva o convênio", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta({ limite: { periodo: "dia", tipo: "quantidade", valor: 1 } });
+    await c.aprovar();
+    const atendente = await atorDoCargo(db, "atendente");
+    const caixa = await atorDoCargo(db, "caixa");
+    for (let i = 0; i < 3; i++) {
+      // O almoço da mesma pessoa no balcão, já na cozinha, esperando o convênio no caixa.
+      const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+      const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: b.prato, quantidade: 1 });
+      await enviarRodada(db, atendente, { pedidoId, rodadaId });
+      const [noCaixa, naLoja] = await Promise.allSettled([
+        aplicarConvenio(outroDb, caixa, { pedidoId, convenioId: c.convenioId, identificacao: { cpf: c.cpf }, chave: `cx-${randomUUID()}` }),
+        pagar(c, corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0), pix, loja),
+      ]);
+      const ganharam = [noCaixa, naLoja].filter((r) => r.status === "fulfilled").length;
+      expect(ganharam, `rodada ${i}`).toBeLessThanOrEqual(1);
+      const usado = (await usadoNoPeriodo(db, c.pessoaId, "dia", await hoje(), 0)).compras;
+      expect(usado, `rodada ${i}`).toBe(1);
+      for (const r of [noCaixa, naLoja]) if (r.status === "rejected") expect((r.reason as ErroDeRegra).message).toMatch(/já usou 1 de 1 compra|O total mudou/);
+      // Volta o limite para a próxima rodada: cancela o que levou (pedido de balcão cancelado não conta; o online, pela gerência).
+      await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${atendente.usuarioId}) ON CONFLICT DO NOTHING`.execute(db);
+      const online = (await sql<{ pedido_id: number }>`SELECT o.pedido_id FROM loja_pedido o WHERE o.conta_id = ${c.contaId} AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id)`.execute(db)).rows;
+      for (const o of online)
+        await cancelarPedidoOnlinePago(db, gerente, { pedidoId: o.pedido_id, motivo: "Fim da rodada do teste", materialServe: true, chave: `canc-${randomUUID()}` }, null);
+      expect((await usadoNoPeriodo(db, c.pessoaId, "dia", await hoje(), 0)).compras).toBe(0);
+    }
+  });
+
+  it("o lançamento da fatura pega a trava do mês do convênio (a mesma do fechamento): espera quem está fechando", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta();
+    await c.aprovar();
+    // Outra conexão "fechando a fatura": segura a trava do mês deste convênio.
+    const fechando = await outroDb.connection().execute(async (cx) => {
+      await sql`SELECT pg_advisory_lock(hashtext(${`convenio_fatura:${c.convenioId}`}))`.execute(cx);
+      let terminou = false;
+      const p = pagar(c, corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0)).then((r) => ((terminou = true), r));
+      await new Promise((r) => setTimeout(r, 700));
+      const antes = terminou;
+      await sql`SELECT pg_advisory_unlock(hashtext(${`convenio_fatura:${c.convenioId}`}))`.execute(cx);
+      return { antes, r: await p };
+    });
+    expect(fechando.antes).toBe(false);
+    expect(fechando.r.pedido.situacao).toBe("na_fatura");
+  });
+});
+
+describe("o limite do convênio sob trava no Pagar (duas conexões)", () => {
+  it("limite de 1 compra por dia: dois Pagar da mesma pessoa ao mesmo tempo, só um leva o convênio; o outro é recusado sem cobrar", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta({ limite: { periodo: "dia", tipo: "quantidade", valor: 1 } });
+    await c.aprovar();
+    const cs = Array.from({ length: 4 }, () => corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0));
+    const r = await Promise.allSettled(cs.map((x, i) => pagar(c, x, pix, i % 2 ? outraLoja : loja)));
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    for (const x of r.filter((y): y is PromiseRejectedResult => y.status === "rejected")) expect((x.reason as ErroDeRegra).message).toMatch(/O total mudou para R\$ 25,00/);
+    expect((await usadoNoPeriodo(db, c.pessoaId, "dia", await hoje(), 0)).compras).toBe(1);
+    // Passou do limite: a revisão avisa e cobra o preço cheio, sem fatura (a pessoa pode pagar normal).
+    const rev = await revisarPedidoOnline(db, { chave: `rev-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: b.prato, quantidade: 1 }] }, { contaId: c.contaId, pagamentoNoAmbiente: true });
+    expect(rev).toMatchObject({ descontoCentavos: 0, faturaEmpresaCentavos: 0, aPagarCentavos: 2500 });
+    expect(rev.avisos.join(" ")).toMatch(/limite do dia do convênio \(1 compra\) já foi usado/);
+    expect((await pagar(c, corpo([{ produtoId: b.prato, quantidade: 1 }], 2500, 2500))).pedido.situacao).toBe("aguardando_pagamento");
+  });
+
+  it("limite em valor (R$ 30,00 por mês): a segunda compra que passaria do limite fica sem convênio; o pedido cancelado devolve o limite", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta({ limite: { periodo: "mes", tipo: "valor", valor: 3000 } });
+    await c.aprovar();
+    // Duas compras de 20,00 no convênio (prato com desconto), ao mesmo tempo: 40,00 passaria de 30,00. Só uma leva.
+    const cs = [corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0, { forma: "pix" }), corpo([{ produtoId: b.prato, quantidade: 1 }, { produtoId: b.suco, quantidade: 1 }], 3000, 1000)];
+    const r = await Promise.allSettled([pagar(c, cs[0]!, pix, loja), pagar(c, cs[1]!, pix, outraLoja)]);
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    const passou = r[0]!.status === "fulfilled" ? cs[0]! : cs[1]!;
+    const x = await doCarrinho(passou.chave);
+    expect((await usadoNoPeriodo(db, c.pessoaId, "mes", await hoje(), 0)).centavos).toBe(2000);
+    // O que tem cobrança online vence sem pagar: o pedido é cancelado e o limite volta.
+    if (x.pagamento) {
+      expect(await encerrarSemPagamento(db, x.pagamento, "expirado")).toBe(true);
+      expect((await usadoNoPeriodo(db, c.pessoaId, "mes", await hoje(), 0)).centavos).toBe(0);
+    }
+  });
+});
+
+describe("a fatura desfeita por movimento compensatório (nada se apaga)", () => {
+  it("o provedor não gerou o Pix depois do lançamento na fatura: a parte da empresa sai da fatura, o limite volta, nada é baixado", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta({ limite: { periodo: "dia", tipo: "quantidade", valor: 1 } });
+    await c.aprovar();
+    const antes = await consumoDaFatura(c.convenioId);
+    const quebrado = { ...pix, nome: pix.nome, simulacao: true, criarCobranca: () => Promise.reject(new Error("fora do ar")) } as unknown as ProvedorPix;
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }, { produtoId: b.suco, quantidade: 1 }], 3000, 1000);
+    expect((await erroDe(pagar(c, pedir, quebrado))).message).toBe(PIX_NAO_GERADO);
+    const x = await doCarrinho(pedir.chave);
+    expect(x.estado).toBe("falhou");
+    expect(await faturaDo(x.pedido)).toEqual([{ valor: 2000, estornado: true, motivo: FATURA_DESFEITA, por: "sistema.loja_online" }]);
+    expect(await consumoDaFatura(c.convenioId)).toBe(antes);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0, fim: "cancelado" });
+    expect((await usadoNoPeriodo(db, c.pessoaId, "dia", await hoje(), 0)).compras).toBe(0);
+    expect(await saldos(b)).toEqual({ F: 100, R: 0, L: 100 });
+  });
+
+  it("venceu sem pagar, e a loja pausou antes de o banco confirmar (pagou e não dá para fazer): a fatura é desfeita uma vez só", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta();
+    await c.aprovar();
+    const vence = corpo([{ produtoId: b.prato, quantidade: 1 }, { produtoId: b.suco, quantidade: 1 }], 3000, 1000);
+    await pagar(c, vence);
+    const v = await doCarrinho(vence.chave);
+    expect(await encerrarSemPagamento(db, v.pagamento!, "expirado")).toBe(true);
+    expect(await encerrarSemPagamento(db, v.pagamento!, "expirado")).toBe(false);
+    expect(await faturaDo(v.pedido)).toEqual([{ valor: 2000, estornado: true, motivo: FATURA_DESFEITA, por: "sistema.loja_online" }]);
+    // Pagou, mas a loja pausou: a devolver; a fatura sai; o aviso repetido não estorna de novo.
+    const pausa = corpo([{ produtoId: b.prato, quantidade: 1 }, { produtoId: b.suco, quantidade: 1 }], 3000, 1000);
+    await pagar(c, pausa);
+    const p = await doCarrinho(pausa.chave);
+    await pausarVenda(db, socio, { canal: "delivery", minutos: 30, motivo: "Chuva forte (teste)" });
+    try {
+      const { aviso } = await pix.pagar(p.txid!);
+      await tratarAvisoPix(db, pix, aviso);
+      await tratarAvisoPix(db, pix, aviso);
+    } finally {
+      await abrirSempre(db);
+    }
+    expect((await doCarrinho(pausa.chave)).estado).toBe("estorno_pendente");
+    expect(await faturaDo(p.pedido)).toEqual([{ valor: 2000, estornado: true, motivo: FATURA_DESFEITA, por: "sistema.loja_online" }]);
+    expect(await efeitos(p.pedido)).toMatchObject({ baixas: 0, tickets: 0, fim: "cancelado" });
+  });
+
+  it("cartão incerto (a operadora não confirmou): a fatura é desfeita na hora; cobrado depois vira devolução sem mexer de novo na fatura", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta();
+    await c.aprovar();
+    const pedir = { ...corpo([{ produtoId: b.prato, quantidade: 1 }, { produtoId: b.suco, quantidade: 1 }], 3000, 1000, { forma: "cartao" }), cartaoToken: token("A") };
+    const caiuDepois: ProvedorCartao = {
+      nome: cartao.nome,
+      simulacao: true,
+      tokenValido: (t) => cartao.tokenValido(t),
+      cobrarCartao: async (e) => (await cartao.cobrarCartao(e), Promise.reject(new Error("caiu"))),
+      consultarCobranca: () => Promise.reject(new Error("fora")),
+      conferirAviso: (a) => cartao.conferirAviso(a),
+      devolver: (e) => cartao.devolver(e),
+      consultarDevolucao: (k) => cartao.consultarDevolucao(k),
+    };
+    expect((await erroDe(pagar(c, pedir, pix, loja, caiuDepois))).message).toBe(CARTAO_NAO_CONFIRMADO);
+    const x = await doCarrinho(pedir.chave);
+    expect(x.estado).toBe("incerto");
+    expect(await faturaDo(x.pedido)).toEqual([{ valor: 2000, estornado: true, motivo: FATURA_DESFEITA, por: "sistema.loja_online" }]);
+    // O worker acha a cobrança (consulta de verdade): o dinheiro do cartão volta; a fatura não muda mais.
+    await conferirPagamentosOnline(db, pix, { cartao, conferencia: { intervaloSegundos: -1 } });
+    expect((await doCarrinho(pedir.chave)).estado).toBe("estorno_pendente");
+    expect(await faturaDo(x.pedido)).toHaveLength(1);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0, fim: "cancelado" });
+  });
+
+  it("a gerência cancela o pedido pago com convênio: a devolução do pago online e a fatura desfeita; sem cobrança online, só a fatura", async () => {
+    const b = await cardapio("10");
+    const c = await convenioComConta();
+    await c.aprovar();
+    // Com parte online paga.
+    const parte = corpo([{ produtoId: b.prato, quantidade: 1 }, { produtoId: b.suco, quantidade: 1 }], 3000, 1000);
+    await pagar(c, parte);
+    await pagarNoBanco(parte.chave);
+    const p = await doCarrinho(parte.chave);
+    expect(await saldos(b)).toEqual({ F: 9, R: 0, L: 9 });
+    const r = await cancelarPedidoOnlinePago(db, gerente, { pedidoId: p.pedido, motivo: "Cliente desistiu pelo telefone", materialServe: true, chave: `canc-${randomUUID()}` }, { pix, cartao });
+    expect(r).toMatchObject({ faturaDesfeitaCentavos: 2000, estornoId: expect.any(Number) });
+    expect(r.devolucao!.valorCentavos).toBe(1000);
+    expect(await faturaDo(p.pedido)).toEqual([{ valor: 2000, estornado: true, motivo: "Cliente desistiu pelo telefone", por: "gerente" }]);
+    expect(await efeitos(p.pedido)).toMatchObject({ conta: "reaberta:3000", fim: "cancelado" });
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+    // Sem cobrança online (resto zero): confirmado no Pagar; a gerência cancela, a fatura sai, o material volta.
+    const tudo = corpo([{ produtoId: b.prato, quantidade: 2 }], 4000, 0);
+    const feito = await pagar(c, tudo);
+    const t = await doCarrinho(tudo.chave);
+    expect(await saldos(b)).toEqual({ F: 8, R: 0, L: 8 });
+    const chave = `canc-${randomUUID()}`;
+    const r2 = await cancelarPedidoOnlinePago(db, gerente, { pedidoId: t.pedido, motivo: "Empresa pediu para cancelar", materialServe: true, chave }, { pix, cartao });
+    expect(r2).toMatchObject({ estornoId: null, devolucao: null, faturaDesfeitaCentavos: 4000, repetido: false });
+    // Dois toques: o mesmo cancelamento, nada novo.
+    expect(await cancelarPedidoOnlinePago(db, gerente, { pedidoId: t.pedido, motivo: "Empresa pediu para cancelar", materialServe: true, chave }, { pix, cartao })).toMatchObject({ repetido: true, estornoId: null });
+    expect(await faturaDo(t.pedido)).toEqual([{ valor: 4000, estornado: true, motivo: "Empresa pediu para cancelar", por: "gerente" }]);
+    expect(await efeitos(t.pedido)).toMatchObject({ conta: "reaberta:4000", fim: "cancelado" });
+    expect(await saldos(b)).toEqual({ F: 10, R: 0, L: 10 });
+    expect((await verPedidoOnline(db, feito.acompanhar))!.situacao).toBe("cancelado");
+    // Cancelado pela gerência não conta no limite.
+    expect((await usadoNoPeriodo(db, c.pessoaId, "dia", await hoje(), 0)).compras).toBe(0);
+  });
+});
+
+describe("teto geral do que os pedidos online reservam juntos (sob a trava dos itens)", () => {
+  afterEach(() => salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 }));
+  const convidado = (prato: number, quantidade: number) => ({
+    chave: `geral-${randomUUID()}`,
+    receber: "retirada",
+    itens: [{ produtoId: prato, quantidade }],
+    cliente: { nome: "Cliente Teto Geral", telefone: telefone() },
+    forma: "pix",
+    totalVistoCentavos: 2500 * quantidade,
+  });
+
+  it("60% do livre: o primeiro reserva 4 de 10; o segundo não passa de 6 no total, nem por um ingrediente reservado no meio", async () => {
+    const b = await cardapio("10");
+    await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 60 });
+    await pagarPedidoOnline(loja, convidado(b.prato, 4), { contaId: null }, pix);
+    expect(await saldos(b)).toEqual({ F: 10, R: 4, L: 6 });
+    // Sem o teto geral o segundo levaria 6 (100% do que sobrou); com ele, só mais 2.
+    expect((await erroDe(pagarPedidoOnline(loja, convidado(b.prato, 3), { contaId: null }, pix))).message).toBe(SEM_ESTOQUE_PARA_O_CARRINHO);
+    await pagarPedidoOnline(loja, convidado(b.prato, 2), { contaId: null }, pix);
+    expect(await saldos(b)).toEqual({ F: 10, R: 6, L: 4 });
+    expect((await erroDe(pagarPedidoOnline(loja, convidado(b.prato, 1), { contaId: null }, pix))).message).toBe(SEM_ESTOQUE_PARA_O_CARRINHO);
+  });
+
+  it("disputado: cinco Pagar de 4 ao mesmo tempo (duas conexões) com 60% de 10: só um reserva", async () => {
+    const b = await cardapio("10");
+    await salvarConfigDaLojaOnline(db, socio, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 60 });
+    const r = await Promise.allSettled(Array.from({ length: 5 }, (_, i) => pagarPedidoOnline(i % 2 ? outraLoja : loja, convidado(b.prato, 4), { contaId: null }, pix)));
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    for (const x of r.filter((y): y is PromiseRejectedResult => y.status === "rejected")) expect((x.reason as ErroDeRegra).message).toBe(SEM_ESTOQUE_PARA_O_CARRINHO);
+    expect(await saldos(b)).toEqual({ F: 10, R: 4, L: 6 });
+  });
+});
+
+describe("gatilhos da parte 3: o banco recusa o atalho", () => {
+  const URL = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
+  let app: Banco;
+  beforeAll(async () => {
+    await sql`DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
+      END $$`.execute(db);
+    await sql`GRANT erp_app TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
+    await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
+    await sql`GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO erp_app`.execute(db);
+    const u = new globalThis.URL(URL);
+    u.searchParams.set("options", "-c role=erp_app");
+    app = criarBanco(u.href, 2);
+  });
+  afterAll(() => app.destroy());
+
+  it("(a) a rodada do pedido online esperando o pagamento não vai para a cozinha por UPDATE direto (conferido no fim da transação)", async () => {
+    const b = await cardapio();
+    const pedir = {
+      chave: `gat-${randomUUID()}`,
+      receber: "retirada",
+      itens: [{ produtoId: b.prato, quantidade: 1 }],
+      cliente: { nome: "Cliente Gatilho", telefone: telefone() },
+      forma: "pix",
+      totalVistoCentavos: 2500,
+    };
+    await pagarPedidoOnline(loja, pedir, { contaId: null }, pix);
+    const x = await doCarrinho(pedir.chave);
+    const enviar = (banco: Banco) =>
+      banco.transaction().execute(async (trx) => {
+        await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = (SELECT t.id FROM loja_autor_tecnico() t), enviada_em = now()
+          WHERE pedido_id = ${x.pedido}`.execute(trx);
+      });
+    await expect(enviar(app)).rejects.toThrow(/só vai para a cozinha com o pagamento online confirmado/);
+    await expect(enviar(loja)).rejects.toThrow(/só vai para a cozinha com o pagamento online confirmado|permission denied/);
+    await expect(enviar(db)).rejects.toThrow(/só vai para a cozinha com o pagamento online confirmado/);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0 });
+    expect((await sql<{ estado: string }>`SELECT estado FROM pedido_rodada WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]!.estado).not.toBe("enviada");
+    // A prova do revisor: marcar a cobrança como paga por UPDATE (sem o Pago online gravado nem a baixa) e enviar a rodada,
+    // no papel da loja e no plano genérico: recusado no fim da transação.
+    const pagaNaMao = (banco: Banco) =>
+      banco.transaction().execute(async (trx) => {
+        await sql`UPDATE loja_pagamento SET estado = 'pago', id_pagamento = 'FALSO1', valor_pago_centavos = valor_centavos, pago_em = now(), motivo = 'pago',
+          encerrado_em = now() WHERE id = ${x.pagamento}`.execute(trx);
+        await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = (SELECT t.id FROM loja_autor_tecnico() t), enviada_em = now()
+          WHERE pedido_id = ${x.pedido}`.execute(trx);
+      });
+    await expect(pagaNaMao(loja)).rejects.toThrow(/só vai para a cozinha com o pagamento online confirmado/);
+    await expect(pagaNaMao(db)).rejects.toThrow(/só vai para a cozinha com o pagamento online confirmado/);
+    expect((await doCarrinho(pedir.chave)).estado).toBe("aguardando");
+  });
+
+  it("revisão: a loja não lança fatura de qualquer valor para qualquer empresa (pessoa de outro convênio, sem vínculo, sem desconto)", async () => {
+    const outra = await convenioComConta();
+    await outra.aprovar();
+    const c = await convenioComConta();
+    const sistema = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'sistema.loja_online'`.execute(db)).rows[0]!.id;
+    const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
+    // A prova do revisor, no papel da loja: um pedido e uma fatura de R$ 49.999,99 para o convênio, com a pessoa de outro
+    // convênio, sem itens, sem conta e sem desconto.
+    const invasor = (pessoa: number, conta: number | null) =>
+      loja.transaction().execute(async (trx) => {
+        const p = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidade}, 'retirada', 'delivery', 'Invasor', ${sistema}) RETURNING id`.execute(trx)).rows[0]!.id;
+        const o = (
+          await sql<{ id: number }>`INSERT INTO loja_pedido (pedido_id, chave, conta_id, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, desconto_tipo, total_centavos,
+              convenio_id, convenio_pessoa_id, fatura_centavos)
+            VALUES (${p}, ${`invasor-${randomUUID()}`}, ${conta}, 'retirada', 5000000, 0, 1, 'convenio', 4999999, ${c.convenioId}, ${pessoa}, 4999999) RETURNING id`.execute(trx)
+        ).rows[0]!.id;
+        await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pedido_id, convenio_id, convenio_pessoa_id)
+          VALUES (${p}, NULL, 'fatura_empresa', 4999999, ${`invasor-fat-${randomUUID()}`}, NULL, ${o}, ${c.convenioId}, ${pessoa})`.execute(trx);
+      });
+    // A pessoa de outro convênio, e a pessoa certa sem a conta aprovada nem o desconto no pedido: recusado.
+    await expect(invasor(outra.pessoaId, outra.contaId)).rejects.toThrow(/Fatura da empresa sem caixa só no "Pagar"/);
+    await expect(invasor(c.pessoaId, null)).rejects.toThrow(/Fatura da empresa sem caixa só no "Pagar"/);
+    await expect(invasor(c.pessoaId, c.contaId)).rejects.toThrow(/Fatura da empresa sem caixa só no "Pagar"/);
+    expect((await sql`SELECT 1 FROM pedido_pagamento WHERE chave LIKE 'invasor-fat-%'`.execute(db)).rows).toEqual([]);
+  });
+
+  it("segunda revisão: com o vínculo aprovado, a fatura forjada (desconto gravado à mão, sem itens de verdade) é recusada", async () => {
+    const c = await convenioComConta();
+    await c.aprovar();
+    const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
+    const versao = (await sql<{ id: number }>`SELECT id FROM convenio_versao WHERE convenio_id = ${c.convenioId} ORDER BY versao DESC LIMIT 1`.execute(db)).rows[0]!.id;
+    // A prova do revisor: o papel da loja grava o pedido, o desconto de convênio "de R$ 49.999,99" e a fatura, sem itens.
+    const forjar = (itemId: number | null) =>
+      loja.transaction().execute(async (trx) => {
+        const sistema = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(trx)).rows[0]!.id;
+        const hoje = (await sql<{ d: string }>`SELECT hoje_na_loja()::text AS d`.execute(trx)).rows[0]!.d;
+        const p = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidade}, 'retirada', 'delivery', 'Forjado', ${sistema}) RETURNING id`.execute(trx)).rows[0]!.id;
+        const o = (
+          await sql<{ id: number }>`INSERT INTO loja_pedido (pedido_id, chave, conta_id, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, desconto_tipo, total_centavos,
+              convenio_id, convenio_pessoa_id, fatura_centavos)
+            VALUES (${p}, ${`forjado-${randomUUID()}`}, ${c.contaId}, 'retirada', 5000000, 0, 1, 'convenio', 4999999, ${c.convenioId}, ${c.pessoaId}, 4999999) RETURNING id`.execute(trx)
+        ).rows[0]!.id;
+        await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, itens, motivo, autorizado_por, chave, por, convenio_versao_id, convenio_pessoa_id, convenio_valor_centavos, convenio_dia)
+          VALUES (${p}, 'convenio', 20, ${JSON.stringify([{ itemId: itemId ?? 2_000_000_000, quantidade: 1 }])}::jsonb, 'Convênio de empresa (loja online)', ${sistema},
+            ${`forjado-d-${randomUUID()}`}, ${sistema}, ${versao}, ${c.pessoaId}, 4999999, ${hoje}::date)`.execute(trx);
+        await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pedido_id, convenio_id, convenio_pessoa_id)
+          VALUES (${p}, NULL, 'fatura_empresa', 4999999, ${`forjado-fat-${randomUUID()}`}, NULL, ${o}, ${c.convenioId}, ${c.pessoaId})`.execute(trx);
+      });
+    await expect(forjar(null)).rejects.toThrow(/Fatura da empresa sem caixa só no "Pagar"/);
+    expect((await sql`SELECT 1 FROM pedido_pagamento WHERE chave LIKE 'forjado-fat-%'`.execute(db)).rows).toEqual([]);
+  });
+
+  it("segunda revisão: o banco confere o limite do período na fatura (a mesma conta de usadoNoPeriodo)", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta({ limite: { periodo: "dia", tipo: "quantidade", valor: 1 } });
+    await c.aprovar();
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0);
+    await pagar(c, pedir);
+    const x = await doCarrinho(pedir.chave);
+    const confere = async () =>
+      (await sql<{ ok: boolean }>`SELECT loja_fatura_online_confere(${x.pedido}, ${x.loja}, ${c.convenioId}, ${c.pessoaId}, 2000) AS ok`.execute(loja)).rows[0]!.ok;
+    // Sozinho, o pedido cabe no limite (ele mesmo não conta).
+    expect(await confere()).toBe(true);
+    // Outra compra da mesma pessoa hoje (como o caixa gravaria), que o "Pagar" não viu: agora passaria do limite.
+    const atendente = await atorDoCargo(db, "atendente");
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const { rodadaId, itemId } = await lancarItem(db, atendente, { pedidoId, produtoId: b.prato, quantidade: 1 });
+    await enviarRodada(db, atendente, { pedidoId, rodadaId });
+    const versao = (await sql<{ id: number }>`SELECT id FROM convenio_versao WHERE convenio_id = ${c.convenioId} ORDER BY versao DESC LIMIT 1`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, itens, motivo, autorizado_por, chave, por, convenio_versao_id, convenio_pessoa_id, convenio_valor_centavos, convenio_dia)
+      VALUES (${pedidoId}, 'convenio', 20, ${JSON.stringify([{ itemId, quantidade: 1 }])}::jsonb, 'Convênio de empresa', ${atendente.usuarioId}, ${`lim-${randomUUID()}`},
+        ${atendente.usuarioId}, ${versao}, ${c.pessoaId}, 2000, hoje_na_loja())`.execute(db);
+    expect(await confere()).toBe(false);
+    // O pedido do balcão cancelado não conta: volta a caber.
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${atendente.usuarioId})`.execute(db);
+    expect(await confere()).toBe(true);
+    // E o valor diferente do que os itens dão (preço gravado x quantidade x percentual): não.
+    expect((await sql<{ ok: boolean }>`SELECT loja_fatura_online_confere(${x.pedido}, ${x.loja}, ${c.convenioId}, ${c.pessoaId}, 2001) AS ok`.execute(loja)).rows[0]!.ok).toBe(false);
+  });
+
+  it("revisão: a devolução só é confirmada com o identificador que o provedor deu ao pedido daquela rodada", async () => {
+    const b = await cardapio();
+    const pedir = {
+      chave: `idd-${randomUUID()}`,
+      receber: "retirada",
+      itens: [{ produtoId: b.prato, quantidade: 1 }],
+      cliente: { nome: "Cliente Identificador", telefone: telefone() },
+      forma: "pix",
+      totalVistoCentavos: 2500,
+    };
+    await pagarPedidoOnline(loja, pedir, { contaId: null }, pix);
+    await pagarNoBanco(pedir.chave);
+    const x = await doCarrinho(pedir.chave);
+    await cancelarPedidoOnlinePago(db, gerente, { pedidoId: x.pedido, motivo: "Teste do identificador", materialServe: true, chave: `canc-${randomUUID()}` }, null);
+    const e = (await sql<{ id: number }>`SELECT id FROM loja_estorno WHERE loja_pagamento_id = ${x.pagamento}`.execute(db)).rows[0]!;
+    const sistema = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'sistema.loja_online'`.execute(db)).rows[0]!.id;
+    // Sem identificador gravado e sem a devolução estar com o worker agora: nem o aviso nem o worker confirmam qualquer um.
+    await expect(sql`SELECT loja_estorno_confirmar(${e.id}, 'QUALQUER1', 2500, 1, 'aviso', ${sistema})`.execute(app)).rejects.toThrow(/só a resposta direta do provedor/);
+    await expect(sql`SELECT loja_estorno_confirmar(${e.id}, 'QUALQUER1', 2500, 1, 'worker', ${sistema})`.execute(app)).rejects.toThrow(/só a resposta direta do provedor/);
+    // O provedor respondeu "em processamento" com o identificador dele (gravado nesta rodada): só ele confirma.
+    await sql`UPDATE loja_estorno SET estado = 'enviado', id_devolucao = 'PROVEDOR123' WHERE id = ${e.id}`.execute(db);
+    await sql`INSERT INTO loja_estorno_evento (estorno_id, tipo, origem, rodada, id_devolucao, valor_centavos, por) VALUES (${e.id}, 'em_processamento', 'worker', 1, 'PROVEDOR123', 2500, ${sistema})`.execute(db);
+    await expect(sql`SELECT loja_estorno_confirmar(${e.id}, 'OUTRO999', 2500, 1, 'aviso', ${sistema})`.execute(app)).rejects.toThrow(/não é da devolução pedida/);
+    expect((await sql<{ ok: boolean }>`SELECT loja_estorno_confirmar(${e.id}, 'PROVEDOR123', 2500, 1, 'aviso', ${sistema}) AS ok`.execute(app)).rows[0]!.ok).toBe(true);
+    expect((await sql<{ estado: string; id: string }>`SELECT estado, id_devolucao AS id FROM loja_estorno WHERE id = ${e.id}`.execute(db)).rows[0]).toEqual({ estado: "estornado", id: "PROVEDOR123" });
+  });
+
+  it("a fatura online só no Pagar, com o valor gravado; o estorno sem caixa só com o pedido cancelado", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta();
+    await c.aprovar();
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }, { produtoId: b.suco, quantidade: 1 }], 3000, 1000);
+    await pagar(c, pedir);
+    const x = await doCarrinho(pedir.chave);
+    const pago = (await sql<{ id: number }>`SELECT id FROM pedido_pagamento WHERE pedido_id = ${x.pedido} AND forma = 'fatura_empresa'`.execute(db)).rows[0]!.id;
+    const sistema = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'sistema.loja_online'`.execute(db)).rows[0]!.id;
+    // Estornar a fatura com o pedido ainda vivo: recusado (só com o pedido cancelado).
+    await expect(sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, sessao_id, motivo, autorizado_por, por) VALUES (${pago}, NULL, 'atalho', ${sistema}, ${sistema})`.execute(app)).rejects.toThrow(
+      /só com o pedido cancelado/,
+    );
+    // Uma segunda fatura, ou de outro valor: recusada.
+    await expect(
+      sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pedido_id, convenio_id, convenio_pessoa_id)
+        VALUES (${x.pedido}, NULL, 'fatura_empresa', 9999, ${`atalho-${randomUUID()}`}, NULL, ${x.loja}, ${c.convenioId}, ${c.pessoaId})`.execute(app),
+    ).rejects.toThrow(/só no "Pagar" do pedido online|pedido_pagamento_fatura_online/);
+    // Depois de ir para a cozinha, nem com o valor certo.
+    await pagarNoBanco(pedir.chave);
+    await expect(
+      sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pedido_id, convenio_id, convenio_pessoa_id)
+        VALUES (${x.pedido}, NULL, 'fatura_empresa', 2000, ${`atalho-${randomUUID()}`}, NULL, ${x.loja}, ${c.convenioId}, ${c.pessoaId})`.execute(app),
+    ).rejects.toThrow(/só no "Pagar" do pedido online|pedido_pagamento_fatura_online/);
+  });
+
+  it("(b) devolução: confirmada só pela função do sistema; o UPDATE direto, o passo 'devolvido' falso e o 'resolvido à mão' do sistema são recusados", async () => {
+    const b = await cardapio();
+    const pedir = {
+      chave: `dev-${randomUUID()}`,
+      receber: "retirada",
+      itens: [{ produtoId: b.prato, quantidade: 1 }],
+      cliente: { nome: "Cliente Devolução", telefone: telefone() },
+      forma: "pix",
+      totalVistoCentavos: 2500,
+    };
+    await pagarPedidoOnline(db, pedir, { contaId: null }, pix);
+    await pagarNoBanco(pedir.chave);
+    const x = await doCarrinho(pedir.chave);
+    await cancelarPedidoOnlinePago(db, gerente, { pedidoId: x.pedido, motivo: "Teste do gatilho", materialServe: true, chave: `canc-${randomUUID()}` }, null);
+    const e = (await sql<{ id: number; rodada: number }>`SELECT id, rodada FROM loja_estorno WHERE loja_pagamento_id = ${x.pagamento}`.execute(db)).rows[0]!;
+    const sistema = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'sistema.loja_online'`.execute(db)).rows[0]!.id;
+    // UPDATE direto, como o papel do aplicativo: recusado (com ou sem um passo "devolvido" junto).
+    await expect(sql`UPDATE loja_estorno SET estado = 'estornado', id_devolucao = 'FALSO123', estornado_em = now() WHERE id = ${e.id}`.execute(app)).rejects.toThrow(/só fica confirmada pela função do sistema/);
+    await expect(
+      sql`INSERT INTO loja_estorno_evento (estorno_id, tipo, origem, rodada, id_devolucao, valor_centavos, por) VALUES (${e.id}, 'devolvido', 'aviso', 1, 'FALSO123', 2500, ${sistema})`.execute(app),
+    ).rejects.toThrow(/só nasce pela função do sistema/);
+    await expect(sql`UPDATE loja_pagamento SET estado = 'estornado' WHERE id = ${x.pagamento}`.execute(app)).rejects.toThrow(/só fica devolvido com a devolução confirmada/);
+    // "Resolvido à mão" é de uma pessoa da equipe, nunca do autor técnico.
+    await expect(
+      sql`INSERT INTO loja_estorno_evento (estorno_id, tipo, origem, rodada, motivo, por) VALUES (${e.id}, 'resolvido_a_mao', 'pessoa', 1, 'atalho do sistema', ${sistema})`.execute(app),
+    ).rejects.toThrow(/só por uma pessoa da equipe/);
+    // A função: só com a origem do provedor, o valor pago e uma rodada pedida.
+    await expect(sql`SELECT loja_estorno_confirmar(${e.id}, 'SIMDEVX', 2500, 1, 'sistema', ${sistema})`.execute(app)).rejects.toThrow(/resposta do provedor/);
+    await expect(sql`SELECT loja_estorno_confirmar(${e.id}, 'SIMDEVX', 999, 1, 'worker', ${sistema})`.execute(app)).rejects.toThrow(/valor pago/);
+    await expect(sql`SELECT loja_estorno_confirmar(${e.id}, 'SIMDEVX', 2500, ${e.rodada + 1}, 'worker', ${sistema})`.execute(app)).rejects.toThrow(/rodada pedida/);
+    expect((await sql<{ estado: string }>`SELECT estado FROM loja_estorno WHERE id = ${e.id}`.execute(db)).rows[0]!.estado).toBe("pendente");
+    // O caminho de verdade (o worker, com a resposta do provedor), rodando como o papel do aplicativo: confirmado uma vez.
+    const feito = await processarDevolucoesOnline(app, { pix, cartao });
+    expect(feito.devolvidas).toBeGreaterThanOrEqual(1);
+    const fim = (await sql<{ estado: string; pagamento: string; passos: number }>`
+      SELECT e.estado, lp.estado AS pagamento, (SELECT count(*)::int FROM loja_estorno_evento v WHERE v.estorno_id = e.id AND v.tipo = 'devolvido') AS passos
+      FROM loja_estorno e JOIN loja_pagamento lp ON lp.id = e.loja_pagamento_id WHERE e.id = ${e.id}`.execute(db)).rows[0]!;
+    expect(fim).toEqual({ estado: "estornado", pagamento: "estornado", passos: 1 });
+  });
+});

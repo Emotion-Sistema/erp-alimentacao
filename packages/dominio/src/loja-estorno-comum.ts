@@ -143,8 +143,12 @@ export const RISCO_DE_RESOLVER_A_MAO =
 /** O pedido online pago, para a gerência conferir antes de cancelar. Sem dado pessoal do cliente. */
 export type PedidoOnlineParaCancelar = {
   pedidoId: number;
-  forma: "pix" | "cartao";
+  /** Nulo: sem cobrança online (a empresa do convênio paga tudo na fatura; decisão 0059). */
+  forma: "pix" | "cartao" | null;
+  /** O que foi pago online (zero sem cobrança online). */
   valorCentavos: number;
+  /** A parte da empresa na fatura do mês (convênio; decisão 0059): sai da fatura no cancelamento. */
+  faturaCentavos: number;
   pagoEm: string | null;
   itens: { nome: string; quantidade: number; totalCentavos: number }[];
   /** "antes": nenhum item começou a ser preparado; "depois": a cozinha já começou. */

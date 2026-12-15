@@ -19,3 +19,17 @@ export async function reservadoAtivo(trx: Banco, itemId: number, area: AreaEstoq
       AND (${exceto}::int IS NULL OR r.id <> ${exceto}::int)`.execute(trx);
   return q4DoBanco(r.rows[0]!.q);
 }
+
+/**
+ * O que os pedidos da loja online esperando o pagamento reservam agora deste item (E27 parte 3, decisão 0059: o teto
+ * geral). Conta só as reservas ativas das rodadas de pedidos online (a do pagamento confirmado já virou consumo).
+ */
+export async function reservadoPelaLojaOnline(trx: Banco, itemId: number, area: AreaEstoque): Promise<bigint> {
+  const r = await sql<{ q: string }>`
+    SELECT coalesce(sum(l.quantidade), 0)::text AS q
+    FROM estoque_reserva r JOIN estoque_reserva_linha l ON l.reserva_id = r.id AND l.item_id = ${itemId} AND l.area = ${area}
+    JOIN pedido_rodada d ON d.id = r.rodada_id JOIN loja_pedido o ON o.pedido_id = d.pedido_id
+    WHERE r.expira_em > now() AND r.expira_em > clock_timestamp()
+      AND NOT EXISTS (SELECT 1 FROM estoque_reserva_fim f WHERE f.reserva_id = r.id)`.execute(trx);
+  return q4DoBanco(r.rows[0]!.q);
+}

@@ -22,6 +22,7 @@ ERP_SENHA_APP=$(openssl rand -hex 24)
 ERP_SENHA_WORKER=$(openssl rand -hex 24)
 ERP_SENHA_SITE=$(openssl rand -hex 24)
 ERP_SENHA_SITE_ORCAMENTO=$(openssl rand -hex 24)
+ERP_SENHA_LOJA=$(openssl rand -hex 24)
 ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)
 ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
@@ -75,6 +76,24 @@ done
 como_orcamento "INSERT INTO empresa_orcamento_situacao (orcamento_id, situacao, pelo_site) VALUES (1, 'novo', true)" 2>/dev/null && falha "o papel do orçamento gravou direto numa tabela"
 ok "papel do orçamento não lê nem grava nenhuma tabela direto (a função só roda depois do primeiro acesso)"
 
+# Loja pública (E27 parte 3, decisão 0059): o papel erp_loja lê e grava só o que a loja online e a mesa usam.
+como_loja() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_LOJA=' "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_loja -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_loja "SELECT count(*) FROM produto" >/dev/null || falha "a loja não lê o cardápio"
+como_loja "SELECT count(*) FROM loja_pedido" >/dev/null || falha "a loja não lê os pedidos online"
+for t in auditoria sessao caixa_sessao caixa_config fin_lancamento convenio_fatura_quitacao empresa_orcamento loja_estorno; do
+  como_loja "SELECT * FROM $t LIMIT 1" 2>/dev/null && falha "a loja conseguiu ler a tabela interna $t"
+done
+como_loja "SELECT totp_segredo FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu o segundo fator"
+como_loja "SELECT senha_hash FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu o resumo da senha da equipe"
+como_loja "SELECT login FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu o login da equipe"
+como_loja "SELECT sal FROM convenio LIMIT 1" 2>/dev/null && falha "a loja leu o sal do convênio"
+como_loja "SELECT * FROM convenio_pessoa_versao LIMIT 1" 2>/dev/null && falha "a loja leu a lista de pessoas do convênio"
+como_loja "DELETE FROM pedido" 2>/dev/null && falha "a loja conseguiu apagar pedido"
+como_loja "TRUNCATE limite_publico" 2>/dev/null && falha "a loja conseguiu truncar"
+como_loja "UPDATE produto SET preco_centavos = 1 WHERE false" 2>/dev/null && falha "a loja conseguiu mudar preço"
+como_loja "CREATE TABLE intrusa (x int)" 2>/dev/null && falha "a loja conseguiu criar tabela"
+ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha nem o segundo fator da equipe, nem a lista do convênio; não apaga, não trunca, não muda preço"
+
 # Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas; cada
 # papel do site, só as suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
 funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND $1"; }
@@ -83,8 +102,12 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 [ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "" ] || falha "worker sem EXECUTE em alguma função"
 [ "$(funcoes "has_function_privilege('erp_site_orcamento', p.oid, 'EXECUTE')")" = "registrar_orcamento,site_contar" ] || falha "papel do orçamento executa outra função"
 [ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_cardapio_da_previa,site_foto_da_previa,site_fotos_da_previa,site_ler_previa,site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
-[ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 2 ] || falha "papéis do site sem registro de erro curto"
-ok "funções: nenhuma para PUBLIC; aplicativo e worker todas; papéis do site só as suas"
+# A loja pública (decisão 0059): só as que ela chama; SECURITY DEFINER, só as seis estreitas (nunca a confirmação da
+# devolução nem as do site).
+[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_para_ligar,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
+[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "loja_autor_tecnico,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_para_ligar" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
+[ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento', 'erp_loja') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 3 ] || falha "papéis do site e da loja sem registro de erro curto"
+ok "funções: nenhuma para PUBLIC; aplicativo e worker todas; papéis do site e da loja só as suas"
 
 compose run --rm -T ferramentas node_modules/.bin/tsx -e '
   import("./packages/dominio/src/index.ts").then(async (d) => {
@@ -112,7 +135,9 @@ for app in loja site; do
   [ "$(curlk "$app.localhost" -o /dev/null -w '%{http_code}' "https://$app.localhost/")" = 200 ] || falha "$app não abriu"
 done
 [ "$(curl -s -o /dev/null -w '%{http_code}' --connect-to "gestao.localhost:80:127.0.0.1:$PORTA_HTTP" http://gestao.localhost/)" = 308 ] || falha "HTTP não manda para HTTPS"
-ok "cabeçalhos de segurança, loja e site no ar, HTTP vai para HTTPS"
+# A loja lê o banco pelo papel dela (decisão 0059): o cardápio da loja online responde.
+[ "$(curlk loja.localhost -o /dev/null -w '%{http_code}' https://loja.localhost/api/loja/cardapio)" = 200 ] || falha "a loja não leu o cardápio pelo papel erp_loja"
+ok "cabeçalhos de segurança, loja e site no ar, HTTP vai para HTTPS; a loja lê pelo papel erp_loja"
 
 corpo='{"login":"dono.ensaio","senha":"senha-do-ensaio-123"}'
 r="$(curlk gestao.localhost -D - -o "$TEMP/resp" -H 'content-type: application/json' -H 'origin: https://gestao.localhost' -d "$corpo" https://gestao.localhost/api/sessao)"

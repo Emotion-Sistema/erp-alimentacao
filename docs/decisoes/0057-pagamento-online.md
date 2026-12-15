@@ -244,7 +244,8 @@ O revisor bloqueou a primeira versão. Corrigido:
 - **H7.** "Aceitar pagamento online" fica na Loja online (Configurações), desligado por padrão, com a mesma ação das
   outras regras da loja (`delivery.configurar`: sócios, administrador e gerente).
 - **H8.** Na parte 1, o desconto de convênio no pedido online fica desligado (a revisão avisa), até a parte 3 trazer o
-  limite e a fatura da empresa. O desconto de funcionário vale.
+  limite e a fatura da empresa. O desconto de funcionário vale. **Substituída pela decisão 0059:** o convênio vale no
+  pedido online, com o limite sob trava e a parte da empresa na fatura.
 - **H9.** Os tetos contra segurar o estoque sem pagar ficam na Loja online:
   - 2 pedidos esperando o pagamento por telefone, conta ou IP;
   - 30 unidades por pedido;
@@ -256,11 +257,8 @@ O revisor bloqueou a primeira versão. Corrigido:
 
 ## Pendências
 - ~~Parte 2: cartão (porta e simulador) e o estorno automático pela porta.~~ Feito na decisão 0058 (migração 0076).
-- Parte 3: convênio (limite e fatura) e o papel restrito do banco para a loja pública. Junto com o papel restrito:
-  - um **gatilho no banco** que só deixa a rodada de um pedido online virar "enviada" com o pagamento online pago,
-    conferido no fim da transação (hoje a garantia está no código: a equipe não mexe no pedido online e só a confirmação
-    do provedor envia);
-  - um **teto geral** do total reservado por todos os pedidos online juntos (hoje o teto é por pedido e por cliente).
+- ~~Parte 3: convênio (limite e fatura) e o papel restrito do banco para a loja pública, o gatilho da rodada enviada só com
+  o pagamento pago e o teto geral do que os pedidos online reservam juntos.~~ Feito na decisão 0059 (migração 0077).
 - O recebido online no financeiro (E21): conciliação com o extrato do provedor.
 - A exclusão da conta (0053) e o contato dos pedidos online: por quanto tempo o nome, o telefone e o endereço do
   pedido ficam depois da entrega.

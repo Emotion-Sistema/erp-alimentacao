@@ -301,13 +301,16 @@ export function DevolucoesOnline({ usuarioId }: { usuarioId: number }) {
           aoFechar={() => setCancelando(false)}
           aoCancelar={(r) => {
             setCancelando(false);
+            const fatura = r.faturaDesfeitaCentavos > 0 ? ` A parte da empresa (${textoDosCentavos(r.faturaDesfeitaCentavos)}) saiu da fatura do convênio.` : "";
             setAviso(
-              r.devolucao.situacao === "estornado"
-                ? `Pedido online ${r.pedidoId} cancelado. O provedor já confirmou a devolução de ${textoDosCentavos(r.devolucao.valorCentavos)}.`
-                : `Pedido online ${r.pedidoId} cancelado. A devolução de ${textoDosCentavos(r.devolucao.valorCentavos)} está na fila do provedor.`,
+              !r.devolucao
+                ? `Pedido online ${r.pedidoId} cancelado. Nada foi pago online.${fatura}`
+                : r.devolucao.situacao === "estornado"
+                  ? `Pedido online ${r.pedidoId} cancelado. O provedor já confirmou a devolução de ${textoDosCentavos(r.devolucao.valorCentavos)}.${fatura}`
+                  : `Pedido online ${r.pedidoId} cancelado. A devolução de ${textoDosCentavos(r.devolucao.valorCentavos)} está na fila do provedor.${fatura}`,
             );
             void carregar(dias);
-            setAberta(r.devolucao.id);
+            if (r.devolucao) setAberta(r.devolucao.id);
           }}
         />
       )}
@@ -517,7 +520,7 @@ function GavetaDaDevolucao({ id, aoFechar, aoMudar }: { id: number; aoFechar: ()
   );
 }
 
-type ResultadoDoCancelamento = { pedidoId: number; estornoId: number; repetido: boolean; devolucao: DetalheDaDevolucao };
+type ResultadoDoCancelamento = { pedidoId: number; estornoId: number | null; repetido: boolean; devolucao: DetalheDaDevolucao | null; faturaDesfeitaCentavos: number };
 
 function GavetaDeCancelar({ aoFechar, aoCancelar }: { aoFechar: () => void; aoCancelar: (r: ResultadoDoCancelamento) => void }) {
   const [numero, setNumero] = useState("");
@@ -562,6 +565,9 @@ function GavetaDeCancelar({ aoFechar, aoCancelar }: { aoFechar: () => void; aoCa
   }
 
   const valor = pedido ? textoDosCentavos(pedido.valorCentavos) : "";
+  // Convênio (decisão 0059): a parte da empresa sai da fatura; sem cobrança online, não há o que devolver ao cliente.
+  const fatura = pedido && pedido.faturaCentavos > 0 ? textoDosCentavos(pedido.faturaCentavos) : "";
+  const formaNaTela = pedido ? (pedido.forma ? `${NOME_DA_FORMA_ONLINE[pedido.forma]}, ${valor}` : `Na fatura da empresa, ${fatura}`) : "";
   return (
     <JanelaModal
       titulo="Cancelar pedido online"
@@ -575,7 +581,7 @@ function GavetaDeCancelar({ aoFechar, aoCancelar }: { aoFechar: () => void; aoCa
           <span className="cad-gaveta__olho">Cancelar pedido online</span>
           <span className="cad-gaveta__nome">
             <span className="cad-gaveta__titulo">{pedido ? `Pedido online ${pedido.pedidoId}` : "Qual pedido?"}</span>
-            {pedido && <span className="cad-gaveta__sub">{`${NOME_DA_FORMA_ONLINE[pedido.forma]}, ${valor}`}</span>}
+            {pedido && <span className="cad-gaveta__sub">{formaNaTela}</span>}
           </span>
         </>
       }
@@ -587,7 +593,7 @@ function GavetaDeCancelar({ aoFechar, aoCancelar }: { aoFechar: () => void; aoCa
           <Fechar />
           {pedido?.podeCancelar && (
             <Botao type="submit" form={`${idDoForm}-cancelar`} variante={revisando ? "perigo" : "primario"} disabled={gravando} data-testid={revisando ? "confirmar-cancelamento" : "revisar-cancelamento"}>
-              {gravando ? "Cancelando..." : revisando ? `Cancelar e devolver ${valor}` : "Revisar"}
+              {gravando ? "Cancelando..." : revisando ? (pedido.forma ? `Cancelar e devolver ${valor}` : "Cancelar e tirar da fatura") : "Revisar"}
             </Botao>
           )}
         </>
@@ -626,10 +632,18 @@ function GavetaDeCancelar({ aoFechar, aoCancelar }: { aoFechar: () => void; aoCa
                 <span className="lp-numero">{textoDosCentavos(i.totalCentavos)}</span>
               </li>
             ))}
-            <li className="nf-total">
-              <span>Pago ({NOME_DA_FORMA_ONLINE[pedido.forma]})</span>
-              <span className="lp-numero">{valor}</span>
-            </li>
+            {pedido.forma && (
+              <li className="nf-total">
+                <span>Pago ({NOME_DA_FORMA_ONLINE[pedido.forma]})</span>
+                <span className="lp-numero">{valor}</span>
+              </li>
+            )}
+            {pedido.faturaCentavos > 0 && (
+              <li className="nf-total" data-testid="parte-da-empresa">
+                <span>Na fatura da empresa (convênio)</span>
+                <span className="lp-numero">{fatura}</span>
+              </li>
+            )}
           </ul>
           <p className="lp-suave">
             {pedido.producao === "antes" ? "A cozinha ainda não começou este pedido." : "A cozinha já começou este pedido."}

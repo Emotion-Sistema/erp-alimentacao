@@ -5,7 +5,8 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.ERP_AMBIENTE !== "treino") return;
-  const { criarBanco, urlDoBanco } = await import("@erp/banco");
+  const { criarBanco } = await import("@erp/banco");
   const { conferirTreinoAoLigar } = await import("@erp/dominio");
-  await conferirTreinoAoLigar("loja", () => criarBanco(urlDoBanco(), 1));
+  const { urlDaLoja } = await import("./src/servidor/banco");
+  await conferirTreinoAoLigar("loja", () => criarBanco(urlDaLoja(), 1));
 }

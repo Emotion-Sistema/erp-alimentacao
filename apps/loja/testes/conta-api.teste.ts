@@ -21,12 +21,13 @@ import {
   VERSAO_DO_ACEITE,
   type Ator,
 } from "@erp/dominio";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as conta from "../src/servidor/conta";
 import { blocoV6, enderecoDoLimite } from "../src/servidor/http";
 import * as loja from "../src/servidor/loja-online";
 
 let db: Banco;
+let lojaDb: Banco;
 let gerente: Ator;
 let produtoId: number;
 let bairroId: number;
@@ -36,16 +37,21 @@ const s = randomUUID().slice(0, 6);
 beforeAll(async () => {
   db = bancoDeTeste();
   await prepararDados(db);
-  conta.usarBanco(() => db);
+  // A loja roda no papel restrito dela (erp_loja, decisão 0059), com as permissões da implantação.
+  lojaDb = await bancoDaLoja(db);
+  conta.usarBanco(() => lojaDb);
   conta.usarEnviador(() => enviadorSimulado);
-  loja.usarBanco(() => db);
+  loja.usarBanco(() => lojaDb);
   gerente = await atorDoCargo(db, "gerente_geral");
   const cat = (await salvarCategoria(db, gerente, { nome: `Conta API ${s}` })).id;
   const tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa conta API ${s}`, area: "cozinha" })).id;
   produtoId = (await salvarProduto(db, gerente, { nome: `Prato conta API ${s}`, categoriaId: cat, precoCentavos: 4000, tipoProducaoId: tipo, tempoPreparoMin: 10 })).id;
   bairroId = (await salvarBairroDaLojaOnline(db, gerente, { nome: `Bairro conta API ${s}`, taxaCentavos: 0, minutosEntrega: 10 })).bairros.find((b) => b.nome === `Bairro conta API ${s}`)!.id;
 });
-afterAll(() => db.destroy());
+afterAll(async () => {
+  await lojaDb.destroy();
+  await db.destroy();
+});
 
 function req(caminho: string, opcoes: { metodo?: string; corpo?: unknown; cookie?: string; origem?: string | null; ip?: string } = {}) {
   const metodo = opcoes.metodo ?? "POST";
@@ -106,6 +112,8 @@ describe("API da conta do cliente", () => {
     const login = `func.api.${s}`;
     await criarUsuario(db, gerente, { nome: `Func API ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
     const cookie = await entrarPelaApi(`api.${s}.func@exemplo.com`);
+    // A senha errada é recusada com a mensagem única e fica na auditoria (a loja só registra; não lê; decisão 0059).
+    expect((await agir("funcionario", { cookie, corpo: { login, senha: "senha-errada-da-api" } })).status).toBe(403);
     expect((await agir("funcionario", { cookie, corpo: { login, senha: SENHA_DE_TESTE } })).status).toBe(200);
     const corpo = { chave: `api-${randomUUID()}`, receber: "entrega", bairroId, endereco: { rua: "Rua A", numero: "1" }, itens: [{ produtoId, quantidade: 1 }] };
     const comConta = await (await loja.revisar(req("/api/loja/revisar", { corpo, cookie }))).json();
@@ -188,6 +196,10 @@ describe("limites e convênio pela API", () => {
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ enviado: true, mensagem: PEDIDO_DE_CONVENIO_ENVIADO });
     expect((await agir("convenio", { cookie, corpo: { cpf: "529.982.247-25" }, origem: null })).status).toBe(403);
+    // Desistir do pedido (o fim fica registrado; nada se apaga), no papel da loja.
+    const d = await agir("convenio-desligar", { cookie, corpo: {} });
+    expect(d.status).toBe(200);
+    expect((await d.json()).convenios).toMatchObject({ codigosAguardando: [] });
   });
 });
 

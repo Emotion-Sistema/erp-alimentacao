@@ -1,6 +1,7 @@
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import { TOTP } from "otpauth";
 import { confirmarSegundoFator, entrar, exigeSegundoFator, iniciarSegundoFator, semear, SENHA_DE_TESTE, type Ator } from "../src/index";
+import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 
 export function bancoDeTeste(): Banco {
   return criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 5);
@@ -30,7 +31,8 @@ export async function abrirSempre(db: Banco) {
   await sql`UPDATE horario_unidade_data SET ativo = false WHERE ativo`.execute(db);
   await sql`UPDATE horario_venda SET modo = 'segue', inicio = NULL, fim = NULL WHERE modo <> 'segue'`.execute(db);
   await sql`UPDATE horario_venda_data SET ativo = false WHERE ativo`.execute(db);
-  await sql`UPDATE pausa_venda SET encerrada_em = now(), encerrada_por = (SELECT id FROM usuario ORDER BY id LIMIT 1) WHERE encerrada_em IS NULL`.execute(db);
+  // Uma pessoa da equipe, nunca o autor técnico da loja online (o primeiro usuário de um banco novo; decisão 0059).
+  await sql`UPDATE pausa_venda SET encerrada_em = now(), encerrada_por = (SELECT id FROM usuario WHERE login <> ALL(${[...LOGINS_TECNICOS]}::text[]) ORDER BY id LIMIT 1) WHERE encerrada_em IS NULL`.execute(db);
 }
 
 /** Segredos do segundo fator dos usuários de teste (configurados na primeira entrada). */
@@ -81,4 +83,24 @@ export async function comTurnosSoMeus<T>(db: Banco, fn: () => Promise<T>): Promi
       await sql`SELECT pg_advisory_unlock(hashtext('testes-turnos'))`.execute(c);
     }
   });
+}
+
+/**
+ * Uma conexão no papel da loja pública (`erp_loja`, decisão 0059), com as MESMAS permissões que a implantação aplica
+ * (permissoesDaLoja). O usuário do teste entra como ele (SET ROLE), sem login próprio: os testes da loja rodam com o que a
+ * loja de verdade pode fazer.
+ */
+export async function bancoDaLoja(db: Banco): Promise<Banco> {
+  const { permissoesDaLoja } = await import("../../banco/src/papeis-regras");
+  await sql`DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
+    END $$`.execute(db);
+  await sql`GRANT erp_loja TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
+  await sql.raw(permissoesDaLoja()).execute(db);
+  const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  // Plano genérico sempre: o PostgreSQL confere a permissão de toda tabela da consulta do gatilho mesmo quando a condição
+  // já é falsa, mas só quando o plano é o genérico (depois de algumas execuções na mesma conexão). Forçado aqui, uma
+  // tabela que falte na lista da loja aparece no primeiro teste, e não depois de muitas vendas no servidor.
+  u.searchParams.set("options", "-c role=erp_loja -c plan_cache_mode=force_generic_plan");
+  return criarBanco(u.href, 5);
 }

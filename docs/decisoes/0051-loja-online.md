@@ -116,7 +116,8 @@ Fatos:
 ## Pendências para a E27 (anotadas na revisão da parte 1)
 - Conferir na transação do pedido a quantidade exata, inclusive a dos **adicionais** e a de **ingredientes divididos
   entre produtos** (dois pratos que usam a mesma carne), com a mensagem sem número da H9.
-- Dar à loja pública um **papel do banco restrito** (só o que a loja online e a mesa usam), em vez de `erp_app`.
+- ~~Dar à loja pública um **papel do banco restrito** (só o que a loja online e a mesa usam), em vez de `erp_app`.~~ Feito
+  na decisão 0059: o papel `erp_loja`.
 - **A memória de 5 s da revisão pode devolver uma resposta de até 5 s antes de uma pausa** (ou de uma mudança de horário,
   de estoque ou das regras): o cliente pode ver "Tudo certo" por alguns segundos depois de a loja pausar. Isso é só a
   revisão. O `pedir` da E27 confere a pausa, o horário e o estoque **dentro da transação do pedido, sem usar a memória**

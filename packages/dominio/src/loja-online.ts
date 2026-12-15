@@ -45,7 +45,7 @@ import { esquemaCliente, esquemaEndereco, esquemaItem, id, texto, validar } from
 import { detalheDoPreco } from "./pedidos-consulta";
 import { pode } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
-import { contasDeClientes, descontoDaConta } from "./cliente-conta";
+import { contasDeClientes, descontoDaConta, type ConvenioNaCompra } from "./cliente-conta";
 import { textoDosCentavos, type EscolhaDoItem } from "./produtos-comum";
 import { exigir, type Ator } from "./sessao";
 
@@ -80,6 +80,7 @@ type LinhaDaConfig = {
   abertos_por_cliente: number;
   unidades_por_pedido: number;
   porcento_do_livre: number;
+  porcento_geral_do_livre: number;
   limite_por_faixa: number | null;
   faixa_minutos: number;
   prazo_extra_min: number;
@@ -92,7 +93,7 @@ export async function configDaLojaOnline(db: Banco, unidadeId: number): Promise<
   const c = (
     await sql<LinhaDaConfig>`
       SELECT c.aceita_entrega, c.aceita_retirada, c.pedido_minimo_centavos, c.frete_gratis_acima_centavos, c.limite_por_faixa,
-        c.faixa_minutos, c.prazo_extra_min, c.pagamento_online, c.abertos_por_cliente, c.unidades_por_pedido, c.porcento_do_livre, u.nome AS por, c.em
+        c.faixa_minutos, c.prazo_extra_min, c.pagamento_online, c.abertos_por_cliente, c.unidades_por_pedido, c.porcento_do_livre, c.porcento_geral_do_livre, u.nome AS por, c.em
       FROM loja_online_config c JOIN usuario u ON u.id = c.por
       WHERE c.unidade_id = ${unidadeId} ORDER BY c.id DESC LIMIT 1`.execute(db)
   ).rows[0];
@@ -110,6 +111,7 @@ export async function configDaLojaOnline(db: Banco, unidadeId: number): Promise<
       abertosPorCliente: c.abertos_por_cliente,
       unidadesPorPedido: c.unidades_por_pedido,
       porcentoDoLivre: c.porcento_do_livre,
+      porcentoGeralDoLivre: c.porcento_geral_do_livre,
       pagarNaEntrega: false,
     },
     ultima: { por: c.por, em: new Date(c.em).toISOString() },
@@ -164,7 +166,9 @@ export async function pedidosNaFaixa(db: Banco, unidadeId: number, faixaMinutos:
             -- Pedido da loja online (E27): conta o pago e o que espera o pagamento dentro da validade (este já tem teto por
             -- cliente). O "Pagar" conta sob a trava da faixa: dois juntos não passam do limite. Vencido, falhou ou a devolver
             -- não conta.
+            -- Sem cobrança online (o convênio cobre tudo, decisão 0059): conta enquanto não for cancelado.
             AND (NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id)
+              OR EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id AND NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id))
               OR EXISTS (SELECT 1 FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id WHERE o.pedido_id = p.id
                 AND (lp.estado = 'pago' OR (lp.estado IN ('criando', 'aguardando') AND coalesce(lp.expira_em > now(), true)))))) AS pedidos
       FROM f`.execute(db)
@@ -249,6 +253,18 @@ function problemaDaSituacao(s: SituacaoDoProduto, voltaAs: string | null): strin
  * impede fechar o pedido agora. Não grava nada.
  */
 export async function revisarPedidoOnline(db: Banco, dados: unknown, opcoes: { contaId?: number | null } & PagamentoNoAmbiente = {}): Promise<RevisaoDoPedidoOnline> {
+  return (await revisarComConvenio(db, dados, opcoes)).revisao;
+}
+
+/**
+ * A revisão e, para o "Pagar" (dentro da transação, sob as travas), o convênio que valeu nesta compra: o acordo, a pessoa,
+ * a versão e os itens (E27 parte 3, decisão 0059). O convênio nunca vai na resposta pública (só o texto e os valores).
+ */
+export async function revisarComConvenio(
+  db: Banco,
+  dados: unknown,
+  opcoes: { contaId?: number | null } & PagamentoNoAmbiente = {},
+): Promise<{ revisao: RevisaoDoPedidoOnline; convenio: ConvenioNaCompra | null }> {
   const d = validar(esquemaRevisar, dados);
   const contaId = opcoes.contaId ?? null;
   const u = await unidadeDaLojaOnline(db);
@@ -347,18 +363,26 @@ export async function revisarPedidoOnline(db: Banco, dados: unknown, opcoes: { c
     pedidoMinimoCentavos: config.pedidoMinimoCentavos,
   };
   const semDesconto = contasDoPedidoOnline(regras);
-  // Desconto da conta logada (funcionário ou convênio; vale o maior), sobre o que de fato entra no pedido.
+  // Desconto da conta logada (funcionário ou convênio; vale o maior), sobre o que de fato entra no pedido. O convênio
+  // confere o limite da pessoa e diz a parte da empresa (E27 parte 3, decisão 0059).
   const daConta = contaId
     ? await descontoDaConta(db, u.id, contaId, {
-        itens: itens.filter((i) => !i.problema).map((i) => ({ categoriaId: categoriaDe.get(i.produtoId)!, totalCentavos: i.totalCentavos })),
+        itens: itens
+          .filter((i) => !i.problema && i.unitarioCentavos !== null)
+          .map((i) => ({ indice: i.indice, categoriaId: categoriaDe.get(i.produtoId)!, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos! })),
         subtotalCentavos: subtotal,
         taxaCentavos: semDesconto.taxaEntregaCentavos,
-      }, { convenio: !pagamentoLigado(config, opcoes) })
+      })
     : { desconto: null, avisos: [] };
   const contas = contasDoPedidoOnline({ ...regras, descontoCentavos: daConta.desconto?.centavos ?? 0 });
+  const convenio = daConta.desconto?.convenio && contas.descontoCentavos === daConta.desconto.centavos ? daConta.desconto.convenio : null;
+  const faturaEmpresaCentavos = convenio ? Math.min(convenio.faturaCentavos, contas.totalCentavos) : 0;
   // Quem pede: a conta logada ou o convidado com nome e telefone (o servidor não guarda nada disso nesta etapa).
   const identificacao = contaId ? "conta" : d.cliente ? "convidado" : null;
   if (!identificacao) impedimentos.push("Informe seu nome e telefone (ou entre na sua conta).");
+  // Pedido online de total zero (o desconto cobre tudo): não dá para pagar nem lançar (revisão da 0059).
+  if (contas.totalCentavos <= 0 && subtotal > 0 && !itens.some((i) => i.problema))
+    impedimentos.push("O desconto cobre o pedido inteiro, e um pedido online precisa de algum valor. Acrescente um item ou fale com a loja.");
   if (contas.faltaParaMinimoCentavos > 0)
     impedimentos.push(`O pedido mínimo é ${textoDosCentavos(config.pedidoMinimoCentavos)} em produtos. Faltam ${textoDosCentavos(contas.faltaParaMinimoCentavos)}.`);
 
@@ -383,12 +407,14 @@ export async function revisarPedidoOnline(db: Banco, dados: unknown, opcoes: { c
     estimativa = { texto: f.texto, previstoPara: f.previstoPara };
   }
 
-  return {
+  const revisao: RevisaoDoPedidoOnline = {
     chave: d.chave,
     receber: d.receber,
     itens,
     subtotalCentavos: subtotal,
     ...contas,
+    faturaEmpresaCentavos,
+    aPagarCentavos: contas.totalCentavos - faturaEmpresaCentavos,
     desconto: daConta.desconto && contas.descontoCentavos > 0 ? { tipo: daConta.desconto.tipo, texto: daConta.desconto.texto } : null,
     avisos: daConta.avisos,
     identificacao,
@@ -400,6 +426,7 @@ export async function revisarPedidoOnline(db: Banco, dados: unknown, opcoes: { c
     podePagar: impedimentos.length === 0 && pagamentoLigado(config, opcoes),
     avisoPagamento: pagamentoLigado(config, opcoes) ? null : AVISO_DO_PAGAMENTO,
   };
+  return { revisao, convenio };
 }
 
 // ---------------------------------------------------------------- gestão
@@ -459,6 +486,13 @@ const esquemaConfig = z
       abertosPorCliente: z.number({ error: "Pedidos aguardando: número inválido." }).int("Pedidos aguardando: número inteiro.").min(1, "Pedidos aguardando por cliente: de 1 a 10.").max(10, "Pedidos aguardando por cliente: de 1 a 10.").optional(),
       unidadesPorPedido: z.number({ error: "Unidades por pedido: número inválido." }).int("Unidades por pedido: número inteiro.").min(1, "Unidades por pedido: de 1 a 200.").max(200, "Unidades por pedido: de 1 a 200.").optional(),
       porcentoDoLivre: z.number({ error: "Parte do estoque: número inválido." }).int("Parte do estoque: número inteiro.").min(1, "Parte do estoque livre: de 1% a 100%.").max(100, "Parte do estoque livre: de 1% a 100%.").optional(),
+      /** Teto geral de todos os pedidos online juntos (E27 parte 3, decisão 0059). Sem o campo, fica como estava. */
+      porcentoGeralDoLivre: z
+        .number({ error: "Parte do estoque livre de todos os pedidos: número inválido." })
+        .int("Parte do estoque livre de todos os pedidos: número inteiro.")
+        .min(1, "Parte do estoque livre para todos os pedidos online: de 1% a 100%.")
+        .max(100, "Parte do estoque livre para todos os pedidos online: de 1% a 100%.")
+        .optional(),
     },
     { error: "Regras em formato inválido." },
   )
@@ -479,15 +513,17 @@ export async function salvarConfigDaLojaOnline(db: Banco, ator: Ator | null, dad
       abertosPorCliente: d.abertosPorCliente ?? antes.abertosPorCliente,
       unidadesPorPedido: d.unidadesPorPedido ?? antes.unidadesPorPedido,
       porcentoDoLivre: d.porcentoDoLivre ?? antes.porcentoDoLivre,
+      porcentoGeralDoLivre: d.porcentoGeralDoLivre ?? antes.porcentoGeralDoLivre,
       pagarNaEntrega: false,
     };
     if (JSON.stringify(antes) === JSON.stringify({ ...antes, ...depois })) return;
     const r = await sql<{ id: string }>`
       INSERT INTO loja_online_config (unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, frete_gratis_acima_centavos,
-        limite_por_faixa, faixa_minutos, prazo_extra_min, pagamento_online, abertos_por_cliente, unidades_por_pedido, porcento_do_livre, por)
+        limite_por_faixa, faixa_minutos, prazo_extra_min, pagamento_online, abertos_por_cliente, unidades_por_pedido, porcento_do_livre,
+        porcento_geral_do_livre, por)
       VALUES (${u.id}, ${d.aceitaEntrega}, ${d.aceitaRetirada}, ${d.pedidoMinimoCentavos}, ${d.freteGratisAcimaCentavos}, ${d.limitePorFaixa},
         ${d.faixaMinutos}, ${d.prazoExtraMin}, ${depois.pagamentoOnline}, ${depois.abertosPorCliente}, ${depois.unidadesPorPedido}, ${depois.porcentoDoLivre},
-        ${quem.usuarioId})
+        ${depois.porcentoGeralDoLivre}, ${quem.usuarioId})
       RETURNING id`.execute(trx);
     await auditar(trx, {
       usuarioId: quem.usuarioId,

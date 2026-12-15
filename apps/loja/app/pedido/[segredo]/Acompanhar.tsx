@@ -43,7 +43,7 @@ export function Acompanhar({ segredo }: { segredo: string }) {
 
   // Pago: o carrinho deste aparelho já virou pedido.
   useEffect(() => {
-    if (pedido?.situacao !== "pago") return;
+    if (pedido?.situacao !== "pago" && pedido?.situacao !== "na_fatura") return;
     try {
       localStorage.removeItem(CARRINHO);
     } catch {
@@ -89,7 +89,7 @@ export function Acompanhar({ segredo }: { segredo: string }) {
         {pedido.pix && (
           <div className="lo-pix">
             <p>
-              Valor: <strong>{textoDosCentavos(pedido.totalCentavos)}</strong>. Pague até as <strong>{hora(pedido.pix.expiraEm)}</strong>.
+              Valor: <strong>{textoDosCentavos(pedido.aPagarCentavos)}</strong>. Pague até as <strong>{hora(pedido.pix.expiraEm)}</strong>.
             </p>
             <label className="lo-campo">
               Pix copia e cola
@@ -162,6 +162,14 @@ export function Acompanhar({ segredo }: { segredo: string }) {
           )}
           <dt>Total</dt>
           <dd data-testid="total-do-pedido">{textoDosCentavos(pedido.totalCentavos)}</dd>
+          {pedido.faturaEmpresaCentavos > 0 && (
+            <>
+              <dt>A empresa paga na fatura</dt>
+              <dd data-testid="fatura-do-pedido">− {textoDosCentavos(pedido.faturaEmpresaCentavos)}</dd>
+              <dt>Você paga</dt>
+              <dd data-testid="a-pagar-do-pedido">{textoDosCentavos(pedido.aPagarCentavos)}</dd>
+            </>
+          )}
         </dl>
         <p className="lo-suave">{pedido.receber === "entrega" ? "Entrega no endereço informado." : "Retirada na loja."}</p>
       </section>
@@ -179,4 +187,6 @@ const TITULO: Record<PedidoOnlinePublico["situacao"], string> = {
   sem_confirmacao: "Pagamento não confirmado",
   a_devolver: "Pagamento a devolver",
   devolvido: "Pagamento devolvido",
+  na_fatura: "Pedido confirmado",
+  cancelado: "Pedido cancelado",
 };

@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
+import { BANCO, CODIGO_DO_SIMULADOR, URL_LOJA } from "./playwright.config";
 import { abrirLojaParaOTeste, consultar, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 /**
@@ -36,6 +38,8 @@ test("gestão: liga \"Aceitar pagamento online\" (fica no histórico) e a loja p
   await page.getByTestId("barra-nao-salvas").getByRole("button", { name: "Salvar" }).click();
   await expect(page.getByTestId("barra-nao-salvas")).toBeHidden();
   expect(consultar("SELECT pagamento_online FROM loja_online_config ORDER BY id DESC LIMIT 1")).toBe("t");
+  // O teto geral (E27 parte 3, decisão 0059): todos os pedidos online juntos, 80% do livre por padrão.
+  await expect(page.getByTestId("lo-porcento-geral")).toHaveValue("80");
   await semEstouroDeLargura(page);
 });
 
@@ -92,6 +96,69 @@ for (const t of [
     await semEstouroDeLargura(page);
   });
 }
+
+/** Os dados do convênio pelo caminho de verdade (loja-convenio-dados.ts). */
+const dadosDoConvenio = (...args: string[]) =>
+  JSON.parse(
+    execFileSync("pnpm", ["exec", "tsx", "apps/gestao/testes-tela/loja-convenio-dados.ts", ...args], {
+      cwd: join(import.meta.dirname, "..", "..", ".."),
+      env: { ...process.env, DATABASE_URL: BANCO },
+      encoding: "utf8",
+    })
+      .trim()
+      .split("\n")
+      .at(-1)!,
+  ) as Record<string, unknown>;
+
+test("convênio em que a empresa paga tudo (decisão 0059): o cliente vê a parte da empresa e confirma sem pagar online", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // CPF fictício válido, só deste teste (o do convênio do caixa é outro).
+  const cpf = "11144477735";
+  dadosDoConvenio("criar", cpf);
+  // A conta pela tela: e-mail, código do simulador, nome, telefone e o aceite; e o pedido de vínculo pelo CPF.
+  const email = `tela.loja.conv.${Date.now()}@exemplo.com`;
+  await page.goto(URL_LOJA + "/entrar");
+  await page.getByLabel("E-mail").fill(email);
+  await page.getByRole("button", { name: "Receber o código" }).click();
+  const codigo = (await page.getByTestId("codigo-de-teste").locator("strong").textContent())!.trim();
+  await page.getByLabel("Código").fill(codigo);
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await page.getByRole("textbox", { name: "Nome", exact: true }).fill("Cliente Convênio Tela");
+  await page.getByLabel("Telefone com DDD").fill("(32) 98888-4321");
+  await page.getByRole("checkbox", { name: /Autorizo a E-MOTION/ }).check();
+  await page.getByRole("button", { name: "Criar a conta" }).click();
+  const bloco = page.getByTestId("conta-convenio");
+  await bloco.getByRole("textbox", { name: "CPF", exact: true }).fill("111.444.777-35");
+  await bloco.getByRole("button", { name: "Pedir o vínculo" }).click();
+  await expect(bloco.getByTestId("convenio-resposta")).toBeVisible();
+  // A gestão aprova com o código que a pessoa informou.
+  dadosDoConvenio("aprovar", email);
+
+  await page.goto(URL_LOJA + "/cardapio");
+  await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+  await page.getByTestId("barra-do-carrinho").click();
+  await page.getByLabel("Retirar na loja").check();
+  // 10% do convênio: R$ 6,50 - 0,65 = 5,85, tudo na fatura da empresa; nada a pagar online.
+  await expect(page.getByTestId("resumo-total")).toHaveText("R$ 5,85");
+  await expect(page.getByTestId("resumo-fatura")).toHaveText("− R$ 5,85");
+  await expect(page.getByTestId("resumo-a-pagar")).toHaveText("R$ 0,00");
+  await expect(page.getByTestId("forma-de-pagar")).toHaveCount(0);
+  const pagar = page.getByTestId("botao-pagar");
+  await expect(pagar).toHaveText("Confirmar o pedido (a empresa paga)");
+  await semEstouroDeLargura(page);
+  await pagar.click();
+  await expect(page).toHaveURL(/\/pedido\/[A-Za-z0-9_-]{43}$/);
+  await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Pedido confirmado");
+  await expect(page.getByText("A empresa do seu convênio paga na fatura do mês")).toBeVisible();
+  await expect(page.getByTestId("fatura-do-pedido")).toHaveText("− R$ 5,85");
+  await expect(page.getByTestId("pix-copia-e-cola")).toHaveCount(0);
+  const pedidoId = consultar(`SELECT o.pedido_id FROM loja_pedido o JOIN cliente_dados d ON d.conta_id = o.conta_id WHERE d.email = '${email}' ORDER BY o.id DESC LIMIT 1`);
+  // Foi para a cozinha uma vez, sem cobrança online, com a fatura da empresa do valor inteiro.
+  expect(consultar(`SELECT count(*) FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'`)).toBe("1");
+  expect(consultar(`SELECT count(*) FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.pedido_id = ${pedidoId}`)).toBe("0");
+  expect(consultar(`SELECT forma || ':' || valor_centavos FROM pedido_pagamento WHERE pedido_id = ${pedidoId}`)).toBe("fatura_empresa:585");
+  await semEstouroDeLargura(page);
+});
 
 test("link de outro pedido (segredo errado): nada aparece", async ({ page }) => {
   await page.goto(`${URL_LOJA}/pedido/${"x".repeat(43)}`);

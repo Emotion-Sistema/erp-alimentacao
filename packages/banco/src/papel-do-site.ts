@@ -2,6 +2,8 @@
  * Desenvolvimento e testes: liga o login dos papéis do site com a senha dada e devolve o endereço do
  * banco para o site. São dois papéis (decisão 0040): `erp_site` só lê as visões vitrine_* (migração
  * 0052) e `erp_site_orcamento` só executa registrar_orcamento (migração 0053, formulário Para empresas).
+ * E27 parte 3 (decisão 0059): o mesmo para o papel da loja pública, `erp_loja` (só o que a loja online e a mesa usam);
+ * para ele, as permissões (permissoesDaLoja) são aplicadas no banco a cada vez, porque o banco de teste é recriado.
  * Na homologação quem faz isso é o papeis.ts, com as senhas do servidor. Recusado em produção. Precisa
  * de quem possa mudar papéis (no desenvolvimento e no CI o usuário `erp` é superusuário).
  *
@@ -13,6 +15,7 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import pg from "pg";
+import { permissoesDaLoja } from "./papeis-regras";
 
 /** Raiz do repositório (onde está o pnpm-workspace.yaml), a partir da pasta atual. */
 function raiz(): string {
@@ -25,7 +28,7 @@ function raiz(): string {
   return d;
 }
 
-const PAPEIS_DO_SITE = { erp_site: "ERP_SENHA_SITE", erp_site_orcamento: "ERP_SENHA_SITE_ORCAMENTO" } as const;
+const PAPEIS_DO_SITE = { erp_site: "ERP_SENHA_SITE", erp_site_orcamento: "ERP_SENHA_SITE_ORCAMENTO", erp_loja: "ERP_SENHA_LOJA" } as const;
 export type PapelDoSite = keyof typeof PAPEIS_DO_SITE;
 
 /**
@@ -77,6 +80,11 @@ export function senhaLocalDoOrcamento(): string {
   return senhaLocal("erp_site_orcamento");
 }
 
+/** A senha local do erp_loja (a loja pública: só o que a loja online e a mesa usam; decisão 0059). */
+export function senhaLocalDaLoja(): string {
+  return senhaLocal("erp_loja");
+}
+
 /** O login do papel já funciona com esta senha? */
 async function loginFunciona(url: string): Promise<boolean> {
   const c = new pg.Client({ connectionString: url, connectionTimeoutMillis: 3000 });
@@ -97,6 +105,20 @@ export async function ligarPapelDoSite(url: string, senha: string, papel: PapelD
   const u = new URL(url);
   u.username = papel;
   u.password = senha;
+  // A loja: as permissões são deste banco (o de teste é recriado a cada rodada); o papel vale para o servidor inteiro.
+  if (papel === "erp_loja") {
+    const c = new pg.Client({ connectionString: url });
+    await c.connect();
+    try {
+      await c.query(`DO $$ BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
+          EXECUTE format('GRANT CONNECT ON DATABASE %I TO erp_loja', current_database());
+        END $$`);
+      await c.query(permissoesDaLoja());
+    } finally {
+      await c.end();
+    }
+  }
   if (await loginFunciona(u.href)) return u.href;
   const c = new pg.Client({ connectionString: url });
   await c.connect();

@@ -51,7 +51,7 @@ async function contaComVinculos() {
   const r = await entrarComCodigo(db, { email, codigo: codigoDeTeste, cadastro: { nome: `Papéis ${s}`, telefone: "32999993333", aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
   if (!r.entrou) throw new Error("não entrou");
   const contaId = (await contaDaSessao(db, r.segredo))!.contaId;
-  const usuario = (await sql<{ id: number }>`SELECT id FROM usuario ORDER BY id LIMIT 1`.execute(db)).rows[0]!.id;
+  const usuario = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login <> 'sistema.loja_online' ORDER BY id LIMIT 1`.execute(db)).rows[0]!.id;
   const v = (await sql<{ id: number }>`INSERT INTO cliente_funcionario (conta_id, usuario_id) VALUES (${contaId}, ${usuario}) RETURNING id`.execute(db)).rows[0]!.id;
   await sql`INSERT INTO cliente_funcionario_fim (vinculo_id, motivo) VALUES (${v}, 'cliente')`.execute(db);
   await sql`INSERT INTO cliente_convenio_pedido (conta_id, codigo) VALUES (${contaId}, 'ABC-DEF')`.execute(db);

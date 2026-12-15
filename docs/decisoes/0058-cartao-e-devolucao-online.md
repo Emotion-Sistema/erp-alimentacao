@@ -164,10 +164,10 @@ Fatos:
   tenta pela porta; o provedor recusa (nada a devolver) e a devolução para com alerta para a gerência conferir.
 - Pendências: o adaptador real do cartão (com a tela do provedor para tokenizar); a devolução parcial; o recebido e o
   devolvido online no financeiro (conciliação com o extrato do provedor); a parte 3 (convênio e papel restrito do banco).
-- **Pendência da parte 3 (revisão, ajuste 5):** hoje um UPDATE direto no banco consegue marcar uma devolução como
-  confirmada (`estornado`) com qualquer identificador de devolução. O papel do aplicativo pode mexer na tabela; a garantia
-  de "só com a confirmação do provedor" está no código. Fecha na parte 3, com o papel restrito do banco e um gatilho que
-  só aceite a confirmação pela função do sistema.
+- ~~**Pendência da parte 3 (revisão, ajuste 5):** hoje um UPDATE direto no banco consegue marcar uma devolução como
+  confirmada (`estornado`) com qualquer identificador de devolução.~~ Feito na decisão 0059 (migração 0077): só a função do
+  sistema (`loja_estorno_confirmar`) confirma, com a resposta do provedor; o UPDATE direto e o passo "devolvido" falso são
+  recusados pelo banco.
 
 ## Revisão (10/12/2026)
 O revisor bloqueou a primeira versão (dois bloqueadores e seis ajustes). Corrigido no mesmo branch:

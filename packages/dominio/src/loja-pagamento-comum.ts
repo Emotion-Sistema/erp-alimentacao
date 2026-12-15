@@ -13,14 +13,16 @@ export type SituacaoDoPedidoOnline =
   | "recusado" // cartão: a operadora recusou (nada foi cobrado; E27 parte 2)
   | "sem_confirmacao" // cartão: a operadora não confirmou nem negou; o pedido não foi feito e, se cobrado, o valor volta
   | "a_devolver" // o dinheiro entrou, mas o pedido não pôde ser feito (ou a gerência cancelou): será devolvido sozinho
-  | "devolvido"; // o provedor confirmou a devolução (E27 parte 2)
+  | "devolvido" // o provedor confirmou a devolução (E27 parte 2)
+  | "na_fatura" // convênio: a empresa paga tudo na fatura do mês; o pedido foi para a cozinha sem cobrança online (parte 3)
+  | "cancelado"; // convênio sem cobrança online cancelado pela gerência: a parte da empresa saiu da fatura (parte 3)
 
 export type FormaOnline = "pix" | "cartao";
 
 export type PedidoOnlinePublico = {
   situacao: SituacaoDoPedidoOnline;
-  /** Pix ou cartão (E27 parte 2). */
-  forma: FormaOnline;
+  /** Pix ou cartão (E27 parte 2). Nulo: sem cobrança online (a empresa do convênio paga tudo; parte 3). */
+  forma: FormaOnline | null;
   /** A frase para o cliente. */
   texto: string;
   receber: "entrega" | "retirada";
@@ -29,6 +31,9 @@ export type PedidoOnlinePublico = {
   taxaEntregaCentavos: number;
   descontoCentavos: number;
   totalCentavos: number;
+  /** Convênio (E27 parte 3, decisão 0059): a parte da empresa na fatura do mês, e o que o cliente paga online. */
+  faturaEmpresaCentavos: number;
+  aPagarCentavos: number;
   /** Só aguardando o pagamento: o "copia e cola" e até quando vale. */
   pix: { copiaECola: string; expiraEm: string } | null;
   /** O provedor é o de simulação (homologação e treino): a tela avisa e mostra "Simular pagamento (teste)". */
@@ -50,6 +55,8 @@ export const TEXTO_DA_SITUACAO: Record<SituacaoDoPedidoOnline, string> = {
   sem_confirmacao: "Não conseguimos confirmar o pagamento e o pedido não foi feito. Se for cobrado, o valor volta automaticamente para você.",
   a_devolver: "Recebemos o seu pagamento, mas não conseguimos fazer o pedido. O valor está sendo devolvido para você, sozinho, pelo mesmo meio do pagamento.",
   devolvido: "O valor deste pedido foi devolvido para você, pelo mesmo meio do pagamento.",
+  na_fatura: "Pedido confirmado. A empresa do seu convênio paga na fatura do mês, e o pedido já foi para a cozinha.",
+  cancelado: "A loja cancelou este pedido. Nada foi cobrado de você, e a parte da empresa saiu da fatura.",
 };
 
 /** No cartão, as frases que mudam (o resto é igual ao Pix). */
@@ -59,7 +66,7 @@ export const TEXTO_DA_SITUACAO_NO_CARTAO: Partial<Record<SituacaoDoPedidoOnline,
   expirado: "A operadora não confirmou o pagamento a tempo e nada foi cobrado. O seu carrinho continua aqui: é só pagar de novo.",
   falhou: "Não conseguimos confirmar o pagamento e o pedido não foi feito. Se for cobrado, o valor volta automaticamente para você.",
 };
-export const textoDoPedidoOnline = (s: SituacaoDoPedidoOnline, forma: FormaOnline) => (forma === "cartao" ? (TEXTO_DA_SITUACAO_NO_CARTAO[s] ?? TEXTO_DA_SITUACAO[s]) : TEXTO_DA_SITUACAO[s]);
+export const textoDoPedidoOnline = (s: SituacaoDoPedidoOnline, forma: FormaOnline | null) => (forma === "cartao" ? (TEXTO_DA_SITUACAO_NO_CARTAO[s] ?? TEXTO_DA_SITUACAO[s]) : TEXTO_DA_SITUACAO[s]);
 
 /** Cartão recusado pela operadora (nada cobrado): a tela mostra e o carrinho ganha uma chave nova. */
 export const CARTAO_RECUSADO = "O cartão foi recusado e nada foi cobrado. Tente outro cartão ou o Pix.";

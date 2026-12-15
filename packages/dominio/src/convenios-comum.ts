@@ -69,7 +69,26 @@ export type RegrasDoConvenio = {
   /** Null = sem limite. Valor em centavos ou quantidade de compras, por pessoa. */
   limite: LimiteDoConvenio | null;
   canais: CanalDoConvenio[];
+  /**
+   * Pedido pela loja online (E27 parte 3, H13 da decisão 0059): quantas unidades dos itens que valem entram no convênio
+   * ("a compra da própria pessoa"; as de maior preço primeiro). O resto do carrinho vai com o preço normal. Padrão: 1.
+   */
+  unidadesOnline: number;
 };
+
+/** Até quantas unidades o acordo pode cobrir num pedido online. */
+export const UNIDADES_ONLINE_MAXIMO = 20;
+
+/**
+ * Por que o convênio não vale na loja online, ou nulo (H14 da decisão 0059): quando a empresa paga, o acordo precisa de um
+ * limite (compras ou valor por dia ou mês); sem limite, o pedido online não usa o convênio (no caixa continua valendo).
+ */
+export function convenioForaDaLojaOnline(r: Pick<RegrasDoConvenio, "quemPaga" | "limite" | "canais">): string | null {
+  if (!r.canais.includes("delivery")) return null;
+  if (r.quemPaga === "empresa" && r.limite === null)
+    return "Na loja online, o convênio pago pela empresa só vale com limite (compras ou valor por dia ou por mês). Sem limite, o pedido online sai sem o convênio.";
+  return null;
+}
 
 export type SituacaoDoConvenio = "vigente" | "suspenso" | "futuro" | "encerrado";
 export const NOME_DA_SITUACAO_DO_CONVENIO: Readonly<Record<SituacaoDoConvenio, string>> = {
@@ -221,6 +240,7 @@ export function resumoDasRegras(r: RegrasDoConvenio, nomesDasCategorias: string[
     r.quemPaga === "empresa" ? "a empresa paga na fatura" : "a pessoa paga na hora",
     textoDoLimite(r.limite).toLowerCase(),
     r.canais.map((c) => NOME_DO_CANAL_DO_CONVENIO[c].toLowerCase()).join(", "),
+    r.canais.includes("delivery") ? `loja online: ${r.unidadesOnline} ${r.unidadesOnline === 1 ? "unidade" : "unidades"} por pedido` : "",
     r.ativo ? "" : "suspenso",
   ]
     .filter(Boolean)

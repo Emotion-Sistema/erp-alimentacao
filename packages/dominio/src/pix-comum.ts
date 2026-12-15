@@ -21,6 +21,8 @@ export const VALIDADE_PIX_PADRAO_MINUTOS = 15;
 export const AUTOR_DO_PROVEDOR_PIX = "Pix confirmado pelo banco";
 /** O Pago do pedido da loja online (E27, decisão 0057): confirmado pelo provedor, sem caixa. */
 export const AUTOR_DO_PAGAMENTO_ONLINE = "Pago online (confirmado pelo provedor)";
+/** A parte da empresa do convênio lançada pela loja online na fatura do mês (decisão 0059): não passa por caixa nem provedor. */
+export const AUTOR_DA_FATURA_ONLINE = "Fatura da empresa (convênio pela loja online)";
 
 /** A cobrança como o caixa vê (a tela consulta a cada 2 segundos enquanto espera). */
 export type CobrancaPix = {

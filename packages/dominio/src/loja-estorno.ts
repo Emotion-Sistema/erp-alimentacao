@@ -33,7 +33,7 @@ import {
   type SituacaoDaDevolucao,
 } from "./loja-estorno-comum";
 import { validar } from "./loja-online-esquemas";
-import { atorDaLojaOnline } from "./loja-pagamento";
+import { atorDaLojaOnline, desfazerFaturaDoPedidoOnline } from "./loja-pagamento";
 import { contaQuitada } from "./pedidos";
 import { cancelarItemNaTrx } from "./pedidos-cancelar";
 import { pode } from "./permissoes";
@@ -171,10 +171,22 @@ async function aplicarResposta(db: Banco, estornoId: number, r: Resposta, origem
           await parar(trx, e, "valor_diferente", por, `O provedor informou a devolução de ${reais(r.d.valorCentavos)} no pedido online ${e.pedido_id}, mas o pago foi ${reais(e.valor_centavos)}. Confira no provedor antes de tentar de novo.`);
           return "valor_diferente";
         }
-        await sql`UPDATE loja_estorno SET estado = 'estornado', id_devolucao = ${r.d.idDevolucao}, estornado_em = clock_timestamp(), ocupado_ate = NULL, erro = NULL
-          WHERE id = ${e.id}`.execute(trx);
-        await sql`UPDATE loja_pagamento SET estado = 'estornado' WHERE id = ${e.loja_pagamento_id} AND estado = 'estorno_pendente'`.execute(trx);
-        await passo("devolvido", { rodada, idDevolucao: r.d.idDevolucao, valor: r.d.valorCentavos });
+        // A confirmação tem de ser da devolução pedida nesta rodada (revisão da 0059): com o identificador que o provedor deu
+        // ao pedido, quando gravado; sem ele, só a resposta direta ao pedido (o aviso que chega antes fica no histórico, e o
+        // worker confirma pela mesma chave na próxima volta). O banco confere de novo.
+        const gravado =
+          (
+            await sql<{ id: string }>`SELECT id_devolucao AS id FROM loja_estorno_evento WHERE estorno_id = ${e.id} AND rodada = ${rodada}
+              AND tipo = 'em_processamento' AND id_devolucao IS NOT NULL ORDER BY id DESC LIMIT 1`.execute(trx)
+          ).rows[0]?.id ?? (rodada === e.rodada ? e.id_devolucao : null);
+        if (gravado ? gravado !== r.d.idDevolucao : origem === "aviso") {
+          await passo("desconhecida", { rodada, idDevolucao: r.d.idDevolucao, valor: r.d.valorCentavos, detalhe: gravado ? "outra_devolucao" : "aviso_antes_do_pedido" });
+          if (soltar) await sql`UPDATE loja_estorno SET ocupado_ate = NULL WHERE id = ${e.id}`.execute(trx);
+          return "desconhecida";
+        }
+        // Só a função do sistema confirma (gatilho da 0077, decisão 0059): ela grava o passo "devolvido" com o identificador
+        // vindo do provedor e marca a devolução e o pagamento. Um UPDATE direto é recusado pelo banco.
+        await sql`SELECT loja_estorno_confirmar(${e.id}, ${r.d.idDevolucao}, ${r.d.valorCentavos}, ${rodada}, ${origem}, ${por})`.execute(trx);
         await sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados) VALUES ('loja_online.devolvido', 'loja_estorno', ${String(e.id)},
           ${JSON.stringify({ pedidoId: e.pedido_id, valorCentavos: e.valor_centavos, forma: e.forma, provedor: e.provedor })}::jsonb)`.execute(trx);
         return "devolvido";
@@ -460,21 +472,46 @@ async function producaoDoPedido(db: Banco, pedidoId: number): Promise<"antes" | 
   return r.comecou ? "depois" : "antes";
 }
 
-type LinhaDoOnline = { pagamento_id: number; loja_pedido_id: number; unidade_id: number; estado: string; forma: "pix" | "cartao"; valor_centavos: number; pago_em: Date | null; fechado: boolean; cancelado_por: string | null };
+/**
+ * O pedido online para cancelar. Sem cobrança online (a empresa do convênio paga tudo; decisão 0059), `pagamento_id` e
+ * `estado` vêm nulos e o valor é zero.
+ */
+type LinhaDoOnline = {
+  pagamento_id: number | null;
+  loja_pedido_id: number;
+  unidade_id: number;
+  estado: string | null;
+  forma: "pix" | "cartao" | null;
+  valor_centavos: number;
+  fatura_centavos: number;
+  pago_em: Date | null;
+  fechado: boolean;
+  enviada: boolean;
+  cancelado_por: string | null;
+};
 
 async function lerOnline(db: Banco, pedidoId: number, travar = false): Promise<LinhaDoOnline | undefined> {
-  return (
-    await sql<LinhaDoOnline>`
-      SELECT lp.id AS pagamento_id, o.id AS loja_pedido_id, p.unidade_id, lp.estado, lp.forma, lp.valor_centavos, lp.pago_em,
+  const ler = () =>
+    sql<LinhaDoOnline>`
+      SELECT lp.id AS pagamento_id, o.id AS loja_pedido_id, p.unidade_id, lp.estado, lp.forma, coalesce(lp.valor_centavos, 0) AS valor_centavos,
+        o.fatura_centavos, lp.pago_em,
         EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id) AS fechado,
+        EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = p.id AND r.estado = 'enviada') AS enviada,
         (SELECT u.nome FROM loja_pedido_cancelamento c JOIN usuario u ON u.id = c.por WHERE c.loja_pedido_id = o.id) AS cancelado_por
-      FROM loja_pedido o JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id JOIN pedido p ON p.id = o.pedido_id
-      WHERE o.pedido_id = ${pedidoId} ${travar ? sql`FOR UPDATE OF lp` : sql``}`.execute(db)
-  ).rows[0];
+      FROM loja_pedido o LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id JOIN pedido p ON p.id = o.pedido_id
+      WHERE o.pedido_id = ${pedidoId}`.execute(db);
+  const o = (await ler()).rows[0];
+  if (!o || !travar) return o;
+  // A cobrança online primeiro (a ordem da confirmação do provedor), depois o pedido; sem cobrança, só o pedido.
+  if (o.pagamento_id !== null) await sql`SELECT id FROM loja_pagamento WHERE id = ${o.pagamento_id} FOR UPDATE`.execute(db);
+  await sql`SELECT id FROM pedido WHERE id = ${pedidoId} FOR UPDATE`.execute(db);
+  return (await ler()).rows[0];
 }
 
 function porqueNaoCancela(o: LinhaDoOnline): string | null {
   if (o.cancelado_por) return `Este pedido já foi cancelado por ${o.cancelado_por}.`;
+  // Sem cobrança online (convênio pago pela empresa): confirmado no "Pagar"; cancela enquanto não estiver encerrado.
+  if (o.estado === null) return o.fechado ? "Este pedido já foi encerrado." : o.enviada ? null : "Este pedido não foi para a cozinha.";
   switch (o.estado) {
     case "pago":
       return o.fechado ? "Este pedido já foi encerrado." : null;
@@ -509,6 +546,7 @@ export async function verPedidoOnlineParaCancelar(db: Banco, ator: Ator | null, 
     pedidoId: d.pedidoId,
     forma: o.forma,
     valorCentavos: o.valor_centavos,
+    faturaCentavos: o.fatura_centavos,
     pagoEm: o.pago_em ? new Date(o.pago_em).toISOString() : null,
     itens: itens.map((i) => ({ nome: i.nome, quantidade: i.quantidade, totalCentavos: i.total })),
     producao: await producaoDoPedido(db, d.pedidoId),
@@ -530,7 +568,17 @@ const esquemaCancelar = z
   )
   .strict();
 
-export type ResultadoDoCancelamentoOnline = { pedidoId: number; estornoId: number; repetido: boolean; devolucao: DetalheDaDevolucao };
+/**
+ * O cancelamento feito. `estornoId` e `devolucao`: a devolução do pago online; nulos sem cobrança online (convênio pago
+ * pela empresa: só a fatura é desfeita). `faturaDesfeitaCentavos`: a parte da empresa que saiu da fatura.
+ */
+export type ResultadoDoCancelamentoOnline = {
+  pedidoId: number;
+  estornoId: number | null;
+  repetido: boolean;
+  devolucao: DetalheDaDevolucao | null;
+  faturaDesfeitaCentavos: number;
+};
 
 /**
  * Cancelar o pedido online PAGO (gerência; fim da H10 da 0057), numa transação, com as travas na ordem da confirmação do
@@ -554,15 +602,15 @@ export async function cancelarPedidoOnlinePago(
 ): Promise<ResultadoDoCancelamentoOnline> {
   const quem = await daUnidade(db, ator, "pagamento_online.devolver", "pedido");
   const d = validar(esquemaCancelar, dados);
-  const feito = await db.transaction().execute(async (trx): Promise<{ estornoId: number; repetido: boolean }> => {
+  const feito = await db.transaction().execute(async (trx): Promise<{ estornoId: number | null; repetido: boolean; fatura: number }> => {
     const repetido = async () => {
       const ja = (
-        await sql<{ pedido_id: number; estorno: number }>`
-          SELECT o.pedido_id, e.id AS estorno FROM loja_pedido_cancelamento c JOIN loja_pedido o ON o.id = c.loja_pedido_id
-          JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id JOIN loja_estorno e ON e.loja_pagamento_id = lp.id WHERE c.chave = ${d.chave}`.execute(trx)
+        await sql<{ pedido_id: number; estorno: number | null; fatura: number }>`
+          SELECT o.pedido_id, e.id AS estorno, o.fatura_centavos AS fatura FROM loja_pedido_cancelamento c JOIN loja_pedido o ON o.id = c.loja_pedido_id
+          LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id LEFT JOIN loja_estorno e ON e.loja_pagamento_id = lp.id WHERE c.chave = ${d.chave}`.execute(trx)
       ).rows[0];
       if (ja && ja.pedido_id !== d.pedidoId) throw new ErroDeRegra("conflito", "Esta chave já foi usada em outro cancelamento.");
-      return ja ? { estornoId: ja.estorno, repetido: true } : null;
+      return ja ? { estornoId: ja.estorno, repetido: true, fatura: ja.fatura } : null;
     };
     const antes = await repetido();
     if (antes) return antes;
@@ -573,23 +621,23 @@ export async function cancelarPedidoOnlinePago(
     if (junto) return junto;
     const porque = porqueNaoCancela(o);
     if (porque) throw new ErroDeRegra("conflito", porque);
-    await sql`SELECT id FROM pedido WHERE id = ${d.pedidoId} FOR UPDATE`.execute(trx);
     if ((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId}`.execute(trx)).rows.length) throw new ErroDeRegra("conflito", "Este pedido já foi encerrado.");
     const producao = await producaoDoPedido(trx, d.pedidoId);
     // 2. O cancelamento gravado (o banco só deixa o pagamento pago ir para a devolução com ele).
     await sql`INSERT INTO loja_pedido_cancelamento (loja_pedido_id, chave, motivo, material_serve, producao, por)
       VALUES (${o.loja_pedido_id}, ${d.chave}, ${d.motivo}, ${d.materialServe}, ${producao}, ${quem.usuarioId})`.execute(trx);
-    // 3. O pagamento vai para a devolução (o gatilho cria a devolução com o valor pago).
-    await sql`UPDATE loja_pagamento SET estado = 'estorno_pendente', motivo = 'cancelado_pela_equipe' WHERE id = ${o.pagamento_id} AND estado = 'pago'`.execute(trx);
+    // 3. O pagamento vai para a devolução (o gatilho cria a devolução com o valor pago). Sem cobrança online (convênio pago
+    // pela empresa): não há o que devolver ao cliente.
+    if (o.pagamento_id !== null)
+      await sql`UPDATE loja_pagamento SET estado = 'estorno_pendente', motivo = 'cancelado_pela_equipe' WHERE id = ${o.pagamento_id} AND estado = 'pago'`.execute(trx);
     // 4. O Pago estornado sem caixa, e a conta reaberta.
-    const pago = (await sql<{ id: number }>`SELECT id FROM pedido_pagamento WHERE loja_pagamento_id = ${o.pagamento_id}`.execute(trx)).rows[0];
-    if (pago) {
+    const pago = o.pagamento_id === null ? undefined : (await sql<{ id: number }>`SELECT id FROM pedido_pagamento WHERE loja_pagamento_id = ${o.pagamento_id}`.execute(trx)).rows[0];
+    if (pago)
       await sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, sessao_id, motivo, autorizado_por, por)
         VALUES (${pago.id}, NULL, ${d.motivo}, ${quem.usuarioId}, ${quem.usuarioId})`.execute(trx);
-      if (await contaQuitada(trx, d.pedidoId))
-        await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por)
-          VALUES (${d.pedidoId}, 'reaberta', (SELECT total_centavos FROM pedido_conta_evento WHERE pedido_id = ${d.pedidoId} ORDER BY id DESC LIMIT 1), ${quem.usuarioId})`.execute(trx);
-    }
+    if (await contaQuitada(trx, d.pedidoId))
+      await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por)
+        VALUES (${d.pedidoId}, 'reaberta', (SELECT total_centavos FROM pedido_conta_evento WHERE pedido_id = ${d.pedidoId} ORDER BY id DESC LIMIT 1), ${quem.usuarioId})`.execute(trx);
     // 5. Cada item enviado, pelo cancelamento de sempre (movimento compensatório quando o material serve).
     const itens = (
       await sql<{ id: number; quantidade: number; rodada_id: number; movimento_id: string | null; produto: string; cancelado: number; devolvido: number }>`
@@ -609,24 +657,32 @@ export async function cancelarPedidoOnlinePago(
       SELECT r.id, 'solta', ${quem.usuarioId}::int FROM estoque_reserva r JOIN pedido_rodada x ON x.id = r.rodada_id
       WHERE x.pedido_id = ${d.pedidoId} AND NOT EXISTS (SELECT 1 FROM estoque_reserva_fim f WHERE f.reserva_id = r.id)`.execute(trx);
     await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${d.pedidoId}, 'cancelado', ${quem.usuarioId})`.execute(trx);
-    const estornoId = (await sql<{ id: number }>`SELECT id FROM loja_estorno WHERE loja_pagamento_id = ${o.pagamento_id}`.execute(trx)).rows[0]!.id;
+    // 7. A parte da empresa sai da fatura (convênio; decisão 0059): estorno sem caixa, por quem cancelou, com o motivo.
+    const fatura = (await desfazerFaturaDoPedidoOnline(trx, d.pedidoId, quem.usuarioId, d.motivo)) ? o.fatura_centavos : 0;
+    const estornoId = o.pagamento_id === null ? null : (await sql<{ id: number }>`SELECT id FROM loja_estorno WHERE loja_pagamento_id = ${o.pagamento_id}`.execute(trx)).rows[0]!.id;
     await sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados) VALUES ('loja_online.cancelado', 'loja_pedido', ${String(o.loja_pedido_id)},
-      ${JSON.stringify({ pedidoId: d.pedidoId, estornoId, valorCentavos: o.valor_centavos, producao, materialServe: d.materialServe })}::jsonb)`.execute(trx);
+      ${JSON.stringify({ pedidoId: d.pedidoId, estornoId, valorCentavos: o.valor_centavos, faturaCentavos: fatura, producao, materialServe: d.materialServe })}::jsonb)`.execute(trx);
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: "pagamento_online.devolver",
       resultado: "permitido",
       alvoTipo: "pedido",
       alvoId: d.pedidoId,
-      detalhes: { operacao: "cancelar_pedido_online", estornoId, valorCentavos: o.valor_centavos, forma: o.forma, motivo: d.motivo, materialServe: d.materialServe, producao },
+      detalhes: { operacao: "cancelar_pedido_online", estornoId, valorCentavos: o.valor_centavos, faturaCentavos: fatura, forma: o.forma, motivo: d.motivo, materialServe: d.materialServe, producao },
       ip: quem.ip,
     });
-    return { estornoId, repetido: false };
+    return { estornoId, repetido: false, fatura };
   });
   // Fora da transação: pede a devolução ao provedor agora (falhou: o worker tenta de novo, com espera crescente).
-  if (provedores && !feito.repetido)
+  if (provedores && !feito.repetido && feito.estornoId !== null)
     await processarUmaDevolucao(db, feito.estornoId, provedores, { forcar: true, origem: "pessoa", por: quem.usuarioId, esperaDoProvedorMs: opcoes.esperaDoProvedorMs }).catch((e: unknown) =>
       console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao pedir a devolução logo depois do cancelamento", estornoId: feito.estornoId, erro: codigoDoErro(e) })),
     );
-  return { pedidoId: d.pedidoId, estornoId: feito.estornoId, repetido: feito.repetido, devolucao: await detalhe(db, quem, feito.estornoId) };
+  return {
+    pedidoId: d.pedidoId,
+    estornoId: feito.estornoId,
+    repetido: feito.repetido,
+    devolucao: feito.estornoId === null ? null : await detalhe(db, quem, feito.estornoId),
+    faturaDesfeitaCentavos: feito.fatura,
+  };
 }

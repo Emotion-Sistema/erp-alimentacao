@@ -128,8 +128,12 @@ const corpo = (prato: number, quantidade: number, extra: Record<string, unknown>
   totalVistoCentavos: 2500 * quantidade,
   ...extra,
 });
-/** Cenários de disputa da última porção: sem o teto da parte do livre (B4), que tem os seus próprios testes. */
-const tetoDoLivre = (porcentoDoLivre: number) => salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre });
+/**
+ * Cenários de disputa da última porção: sem o teto da parte do livre (B4) nem o teto geral (decisão 0059), que têm os
+ * seus próprios testes. Com 50 (o padrão), o teto geral volta ao padrão (80).
+ */
+const tetoDoLivre = (porcentoDoLivre: number) =>
+  salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true, porcentoDoLivre, porcentoGeralDoLivre: porcentoDoLivre === 100 ? 100 : 80 });
 const pagar = (c: Record<string, unknown>, provedor: ProvedorPix | null = pix, banco: Banco = db) => pagarPedidoOnline(banco, c, { contaId: null }, provedor);
 async function doCarrinho(chave: string) {
   return (

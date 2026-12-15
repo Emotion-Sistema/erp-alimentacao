@@ -41,7 +41,7 @@ import {
   type PagamentoDaConta,
 } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
-import { AUTOR_DO_PAGAMENTO_ONLINE, AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
+import { AUTOR_DA_FATURA_ONLINE, AUTOR_DO_PAGAMENTO_ONLINE, AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
 import { descontoDoConvenio } from "./convenios-comum";
 import { notaDoPedidoNoCaixa } from "./fiscal-caixa";
 import { contaQuitada, recusarPedidoOnline } from "./pedidos";
@@ -98,7 +98,15 @@ export async function travar(trx: Banco, unidadeId: number, pedidoId: number) {
  * A conta do pedido, calculada agora pelo servidor (sem trava; com trava quando dentro da transação). `comNota`: junta a
  * situação da nota fiscal (só a tela da conta pede; o vigia, o painel e as regras não fazem essa consulta a mais).
  */
-export async function calcularConta(db: Banco, pedidoId: number, opcoes: { comNota?: boolean } = {}): Promise<ContaNoCaixa> {
+export async function calcularConta(
+  db: Banco,
+  pedidoId: number,
+  /**
+   * `semPessoaDoConvenio`: sem o nome da pessoa do convênio (a mesa pelo QR, no papel restrito da loja, não lê a lista do
+   * convênio; decisão 0059).
+   */
+  opcoes: { comNota?: boolean; semPessoaDoConvenio?: boolean } = {},
+): Promise<ContaNoCaixa> {
   const p = (
     await sql<{ id: number; unidade_id: number; tipo: "mesa" | "balcao" | "retirada"; mesa: string | null; nome: string | null; servico_porcento: number; fechado: boolean }>`
       SELECT p.id, p.unidade_id, p.tipo, p.mesa, p.nome, p.servico_porcento,
@@ -127,7 +135,7 @@ export async function calcularConta(db: Banco, pedidoId: number, opcoes: { comNo
     ? itensCentavos > 0 && online.desconto > 0
       ? { tipo: "valor", centavos: online.desconto, motivo: online.tipo === "convenio" ? "Convênio de empresa (loja online)" : "Desconto de funcionário (loja online)", autorizadoPor: "Loja online (sistema)" }
       : null
-    : await descontoAtual(db, pedidoId, linhas, itensCentavos);
+    : await descontoAtual(db, pedidoId, linhas, itensCentavos, opcoes.semPessoaDoConvenio === true);
   const entregaCentavos = online && itensCentavos > 0 ? online.entrega : 0;
   const base = itensCentavos - (desconto?.centavos ?? 0);
   const servicoCentavos = parteEmCentavos(base, p.servico_porcento);
@@ -184,7 +192,7 @@ async function divisaoGravada(db: Banco, pedidoId: number): Promise<RegraDeDivis
 }
 
 
-async function descontoAtual(db: Banco, pedidoId: number, linhas: LinhaDaConta[], itens: number): Promise<DescontoDaConta | null> {
+async function descontoAtual(db: Banco, pedidoId: number, linhas: LinhaDaConta[], itens: number, semPessoa = false): Promise<DescontoDaConta | null> {
   const d = (
     await sql<{
       tipo: string;
@@ -198,17 +206,23 @@ async function descontoAtual(db: Banco, pedidoId: number, linhas: LinhaDaConta[]
       empresa: string | null;
       quem_paga: "pessoa" | "empresa" | null;
       pessoa_id: number | null;
-      pessoa: string | null;
+      em: Date;
     }>`
       SELECT d.tipo, d.porcento, d.valor_centavos AS valor, d.itens, d.motivo, u.nome AS autorizou,
-        cv.convenio_id, cv.versao, cv.empresa, cv.quem_paga, d.convenio_pessoa_id AS pessoa_id,
-        (SELECT pv.nome FROM convenio_pessoa_versao pv WHERE pv.pessoa_id = d.convenio_pessoa_id AND pv.em <= d.em ORDER BY pv.id DESC LIMIT 1) AS pessoa
+        cv.convenio_id, cv.versao, cv.empresa, cv.quem_paga, d.convenio_pessoa_id AS pessoa_id, d.em
       FROM pedido_desconto d JOIN usuario u ON u.id = d.autorizado_por
       LEFT JOIN convenio_versao cv ON cv.id = d.convenio_versao_id
       WHERE d.pedido_id = ${pedidoId} ORDER BY d.id DESC LIMIT 1`.execute(db)
   ).rows[0];
   if (!d || d.tipo === "nenhum") return null;
   if (d.tipo === "convenio") {
+    // O nome da pessoa numa consulta à parte (a mesa, no papel da loja, não lê a lista do convênio).
+    const pessoa = semPessoa
+      ? null
+      : ((
+          await sql<{ nome: string }>`
+            SELECT pv.nome FROM convenio_pessoa_versao pv WHERE pv.pessoa_id = ${d.pessoa_id} AND pv.em <= ${d.em} ORDER BY pv.id DESC LIMIT 1`.execute(db)
+        ).rows[0]?.nome ?? null);
     // Convênio (decisão 0047): só sobre os itens que valiam quando entrou (item cancelado depois deixa de contar).
     let elegivel = 0;
     for (const x of d.itens ?? []) {
@@ -227,7 +241,7 @@ async function descontoAtual(db: Banco, pedidoId: number, linhas: LinhaDaConta[]
         id: d.convenio_id!,
         versao: d.versao!,
         empresa: d.empresa!,
-        pessoa: d.pessoa ?? "",
+        pessoa: pessoa ?? "",
         pessoaId: d.pessoa_id!,
         quemPaga: d.quem_paga!,
         elegivelCentavos: elegivel,
@@ -277,9 +291,11 @@ async function pagamentosDoPedido(db: Banco, pedidoId: number): Promise<Pagament
     loja_pagamento_id: number | null;
   }>`
     SELECT p.id, p.forma, p.pix_cobranca_id, p.loja_pagamento_id, p.bandeira, p.comprovante, p.valor_centavos AS valor, p.recebido_centavos AS recebido,
-      coalesce(u.nome, CASE WHEN p.loja_pagamento_id IS NOT NULL THEN ${AUTOR_DO_PAGAMENTO_ONLINE} ELSE ${AUTOR_DO_PROVEDOR_PIX} END) AS por, p.em, p.pagador,
+      coalesce(u.nome, CASE WHEN p.loja_pagamento_id IS NOT NULL THEN ${AUTOR_DO_PAGAMENTO_ONLINE}
+        WHEN p.loja_pedido_id IS NOT NULL THEN ${AUTOR_DA_FATURA_ONLINE} ELSE ${AUTOR_DO_PROVEDOR_PIX} END) AS por, p.em, p.pagador,
       e.motivo AS e_motivo, ua.nome AS e_autorizou, ue.nome AS e_por, e.em AS e_em
-    -- Sem pessoa: o Pago veio do provedor Pix (decisão 0043).
+    -- Sem pessoa: o Pago veio do provedor Pix (decisão 0043), da loja online (0057) ou é a fatura da empresa lançada pela loja
+    -- online (0059).
     FROM pedido_pagamento p LEFT JOIN usuario u ON u.id = p.por
     LEFT JOIN pedido_pagamento_estorno e ON e.pagamento_id = p.id
     LEFT JOIN usuario ua ON ua.id = e.autorizado_por

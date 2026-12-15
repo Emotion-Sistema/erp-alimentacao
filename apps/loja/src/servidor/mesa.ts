@@ -4,7 +4,8 @@
  * HTTP: limite de requisições (por celular, por mesa e por IP), origem do POST, corpo pequeno, cookie
  * e erros sem detalhe interno.
  */
-import { banco, type Banco } from "@erp/banco";
+import { type Banco } from "@erp/banco";
+import { bancoDaLoja } from "./banco";
 import {
   chamarPelaMesa,
   chaveDoLimite,
@@ -25,7 +26,7 @@ const DURACAO_S = 12 * 60 * 60;
 const CORPO_MAXIMO = 8 * 1024;
 
 /** Permite trocar o banco nos testes. */
-let obterBanco: () => Banco = banco;
+let obterBanco: () => Banco = bancoDaLoja;
 export function usarBanco(fn: () => Banco) {
   obterBanco = fn;
 }

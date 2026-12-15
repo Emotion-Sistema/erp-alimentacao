@@ -272,6 +272,21 @@ export function podeAtribuir(quem: string | null | undefined, cargosAlvo: readon
   return cargosAlvo.every((c) => ehCargo(c) && QUEM_ATRIBUI[quem].includes(c));
 }
 
+/**
+ * Quem pode ligar o desconto de funcionário pela loja online (segunda revisão da 0059, H15): fora os cargos com segundo
+ * fator, o gerente e quem vê o financeiro. A função do banco `loja_funcionario_para_ligar` (migração 0077) só devolve o
+ * resumo da senha de quem tem TODOS os cargos nesta lista; o teste `loja-papel.teste.ts` confere, cargo por cargo, que os
+ * dois dizem o mesmo.
+ */
+export const CARGOS_COM_DESCONTO_PELA_LOJA: readonly Cargo[] = CARGOS.filter(
+  (c) => !(CARGOS_COM_SEGUNDO_FATOR as readonly string[]).includes(c) && c !== "gerente" && !ACOES_FINANCEIRAS.some((a) => pode(c, a)),
+);
+
+/** Os cargos de uma pessoa permitem o desconto de funcionário pela loja online (todos na lista, e pelo menos um). */
+export function cargosComDescontoPelaLoja(cargos: readonly string[]): boolean {
+  return cargos.length > 0 && cargos.every((c) => (CARGOS_COM_DESCONTO_PELA_LOJA as readonly string[]).includes(c));
+}
+
 export function exigeSegundoFator(cargos: readonly string[]): boolean {
   return cargos.some((c) => (CARGOS_COM_SEGUNDO_FATOR as readonly string[]).includes(c));
 }

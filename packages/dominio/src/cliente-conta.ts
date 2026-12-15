@@ -26,7 +26,6 @@ import type { EnviadorDeCodigo } from "./cliente-codigo-envio";
 import {
   CODIGO_VALE_MINUTOS,
   CODIGOS_ACEITOS,
-  CONVENIO_NO_PAGAMENTO_ONLINE,
   CODIGOS_POR_DIA,
   CODIGOS_POR_HORA,
   ENTRADAS_NO_APARELHO_DIA,
@@ -40,13 +39,13 @@ import {
   VERSAO_DO_ACEITE,
   type ContaDoCliente,
 } from "./cliente-conta-comum";
-import { codigoDoPedidoDeVinculo, convenioNoDeliveryAgora, PEDIDO_DE_VINCULO_VALE_DIAS, pessoasDoConvenioNoDelivery } from "./convenios";
-import { descontoDoConvenio } from "./convenios-comum";
+import { codigoDoPedidoDeVinculo, convenioNoDeliveryAgora, passaDoLimiteDoConvenio, PEDIDO_DE_VINCULO_VALE_DIAS, pessoasDoConvenioNoDelivery } from "./convenios";
+import { convenioForaDaLojaOnline, descontoDoConvenio, type RegrasDoConvenio } from "./convenios-comum";
 import { ErroDeRegra } from "./erros";
 import { reservarTentativa, resumoCurto, type ChaveDaTentativa } from "./limite-tentativa";
 import { LINHAS_NO_CARRINHO, type EnderecoDeEntrega, type ItemNoCarrinho } from "./loja-online-comum";
 import { esquemaEmail, esquemaEndereco, esquemaItem, esquemaTelefone, id, texto, validar } from "./loja-online-esquemas";
-import { exigeSegundoFator } from "./permissoes";
+import { cargosComDescontoPelaLoja } from "./permissoes";
 import { conferirSenha, hashParaTempoConstante } from "./senha";
 import { cargosVigentes } from "./sessao";
 
@@ -427,13 +426,15 @@ export async function ligarContaAoFuncionario(db: Banco, segredo: unknown, dados
     { chave: `func:10min:conta:${contaId}`, maximo: L.conta10min, janela: "10min" },
     { chave: `func:dia:conta:${contaId}`, maximo: L.contaDia, janela: "dia" },
   ]);
+  // Pela função estreita do banco (revisão da 0059): o resumo da senha de UM login, e só de quem pode usar o desconto. A
+  // loja não lê o cadastro da equipe.
   const u = (
-    await sql<{ id: number; senha_hash: string | null; ativo: boolean }>`SELECT id, senha_hash, ativo FROM usuario WHERE lower(login) = ${login}`.execute(db)
+    await sql<{ id: number; senha_hash: string | null; ativo: boolean; elegivel: boolean }>`SELECT id, senha_hash, ativo, elegivel FROM loja_funcionario_para_ligar(${login})`.execute(db)
   ).rows[0];
-  // Tempo parecido com ou sem o login (não revela quem existe).
+  // Tempo parecido com ou sem o login, e com ou sem direito ao desconto (não revela quem existe).
   const senhaCerta = await conferirSenha(u?.senha_hash ?? (await hashParaTempoConstante()), d.senha);
   const cargos = u && senhaCerta && u.ativo ? await cargosVigentes(db, u.id) : [];
-  const elegivel = !!u && senhaCerta && u.ativo && cargos.length > 0 && !exigeSegundoFator(cargos.map((c) => c.cargo));
+  const elegivel = !!u && u.elegivel && senhaCerta && u.ativo && cargosComDescontoPelaLoja(cargos.map((c) => c.cargo));
   const ligou = elegivel
     ? await db.transaction().execute(async (trx) => {
         // Uma por vez para o funcionário (duas contas ao mesmo tempo não ligam o mesmo cadastro).
@@ -462,7 +463,7 @@ export async function ligarContaAoFuncionario(db: Banco, segredo: unknown, dados
       acao: "sessao.entrar",
       resultado: "falhou",
       alvoTipo: "loja_online_funcionario",
-      detalhes: { operacao: "loja_online_funcionario", motivo: !u ? "login_inexistente" : !senhaCerta ? "senha" : "nao_elegivel" },
+      detalhes: { operacao: "loja_online_funcionario", motivo: !u ? "login_inexistente" : !u.elegivel ? "nao_elegivel" : !senhaCerta ? "senha" : "nao_elegivel" },
       ip: origem.ip,
     });
     throw new ErroDeRegra("sem_permissao", FUNCIONARIO_NAO_LIGOU);
@@ -546,7 +547,36 @@ export async function desligarContaDoConvenio(db: Banco, segredo: unknown): Prom
 
 // ---------------------------------------------------------------- desconto na revisão do pedido
 
-export type DescontoDaContaDoCliente = { tipo: "funcionario" | "convenio"; texto: string; centavos: number };
+/**
+ * O convênio que vale nesta compra (E27 parte 3, decisão 0059): o acordo e a pessoa, a versão, os itens que entram (pela
+ * posição na lista recebida), o valor da compra no convênio (os itens que valem menos o desconto: o que conta no limite) e
+ * a parte que a EMPRESA paga na fatura do mês (zero quando a pessoa paga).
+ */
+export type ConvenioNaCompra = {
+  convenioId: number;
+  pessoaId: number;
+  versaoId: number;
+  /** O dia da loja (o dia do limite). */
+  dia: string;
+  regras: RegrasDoConvenio;
+  /** As unidades do carrinho que entram no convênio (posição na lista e quantidade): só "a compra da própria pessoa" (H13). */
+  unidades: { indice: number; quantidade: number }[];
+  elegivelCentavos: number;
+  noConvenioCentavos: number;
+  faturaCentavos: number;
+};
+
+export type DescontoDaContaDoCliente = { tipo: "funcionario" | "convenio"; texto: string; centavos: number; convenio?: ConvenioNaCompra };
+
+/**
+ * As travas dos convênios aprovados da conta, na ordem (o convênio compartilhado, como no caixa, e a pessoa exclusiva):
+ * dois "Pagar" da mesma pessoa, ou um "Pagar" e o caixa, nunca passam juntos do limite. Dentro da transação do "Pagar".
+ */
+export async function travarConveniosDaConta(trx: Banco, contaId: number): Promise<void> {
+  const v = (await conveniosAprovados(trx, contaId)).rows;
+  for (const c of [...new Set(v.map((x) => x.convenio_id))].sort((a, b) => a - b)) await sql`SELECT pg_advisory_xact_lock_shared(hashtext(${`convenio:${c}`}))`.execute(trx);
+  for (const p of [...new Set(v.map((x) => x.pessoa_id))].sort((a, b) => a - b)) await sql`SELECT pg_advisory_xact_lock(hashtext(${`convenio_pessoa:${p}`}))`.execute(trx);
+}
 
 /**
  * Os descontos que a conta tem direito agora, e qual vale (o maior; não acumulam, RC-13 §3a). Funcionário: o
@@ -554,12 +584,15 @@ export type DescontoDaContaDoCliente = { tipo: "funcionario" | "convenio"; texto
  * mesmo dia, sozinho). Convênio: só os vínculos APROVADOS pela gestão; a regra de agora (dia, horário, canal delivery,
  * categorias), sobre os produtos que entram nele; com mais de um, vale o de maior desconto. O frete grátis e o pedido
  * mínimo são calculados ANTES do desconto (sobre os produtos). `avisos`: por que um desconto ligado não vale agora.
+ * Convênio no pagamento online (E27 parte 3, decisão 0059): o LIMITE da pessoa é conferido aqui (no "Pagar", sob a trava
+ * da pessoa); passou do limite, o convênio não vale nesta compra (a pessoa paga normal, como no caixa). Quando a empresa
+ * paga, a parte dela (os itens do convênio com o desconto) vai para a fatura do mês e não é cobrada online.
  */
 export async function descontoDaConta(
   db: Banco,
   unidadeId: number,
   contaId: number,
-  a: { itens: { categoriaId: number; totalCentavos: number }[]; subtotalCentavos: number; taxaCentavos: number },
+  a: { itens: { indice: number; categoriaId: number; quantidade: number; unitarioCentavos: number }[]; subtotalCentavos: number; taxaCentavos: number },
   opcoes: { convenio: boolean } = { convenio: true },
 ): Promise<{ desconto: DescontoDaContaDoCliente | null; avisos: string[] }> {
   const avisos: string[] = [];
@@ -567,7 +600,9 @@ export async function descontoDaConta(
   const f = (await funcionarioAtivo(db, contaId)).rows[0];
   if (f) {
     const cargos = f.ativo ? await cargosVigentes(db, f.usuario_id) : [];
-    if (cargos.length === 0 || exigeSegundoFator(cargos.map((c) => c.cargo))) avisos.push("O desconto de funcionário não vale: o cadastro de funcionário não está ativo.");
+    // H15 da 0059: o desconto de funcionário pela loja, só para os cargos da lista (fora sócios, administrador, gerente e
+    // quem vê o financeiro).
+    if (!cargosComDescontoPelaLoja(cargos.map((c) => c.cargo))) avisos.push("O desconto de funcionário não vale: o cadastro de funcionário não está ativo.");
     else {
       const porcento = await porcentoDoFuncionario(db);
       const base = a.subtotalCentavos + a.taxaCentavos;
@@ -575,22 +610,68 @@ export async function descontoDaConta(
     }
   }
   const aprovados = (await conveniosAprovados(db, contaId)).rows;
-  // Pagamento online ligado (E27 parte 1, decisão 0057 H8): o convênio só entra com o limite e a fatura (parte 3).
-  if (!opcoes.convenio && aprovados.length) avisos.push(CONVENIO_NO_PAGAMENTO_ONLINE);
   for (const cv of opcoes.convenio ? aprovados : []) {
     const r = await convenioNoDeliveryAgora(db, unidadeId, cv.convenio_id, cv.pessoa_id);
     if (!r) avisos.push("Um convênio não vale mais (a empresa encerrou ou a lista mudou).");
     else if (r.foraAgora) avisos.push(`O convênio de ${r.regras.empresa} não vale agora: ${r.foraAgora.charAt(0).toLowerCase()}${r.foraAgora.slice(1)}`);
+    else if (convenioForaDaLojaOnline(r.regras)) avisos.push(`O convênio de ${r.regras.empresa} não vale na loja online: o acordo da empresa não tem limite.`);
     else {
-      const elegivel = a.itens.filter((i) => r.regras.categorias === null || r.regras.categorias.includes(i.categoriaId)).reduce((t, i) => t + i.totalCentavos, 0);
+      // Só "a compra da própria pessoa" (H13 da 0059): as N unidades de maior preço entre as que valem (empate: a que vem
+      // antes no carrinho). O resto do carrinho vai com o preço normal.
+      const unidades = escolherUnidadesDoConvenio(
+        a.itens.filter((i) => r.regras.categorias === null || r.regras.categorias.includes(i.categoriaId)),
+        r.regras.unidadesOnline,
+      );
+      const elegivel = unidades.reduce((t, u) => t + u.unitarioCentavos * u.quantidade, 0);
       const centavos = descontoDoConvenio(elegivel, r.regras.desconto);
-      if (centavos > 0) candidatos.push({ tipo: "convenio", texto: `Convênio de empresa (${r.regras.empresa})`, centavos });
-      if (r.regras.quemPaga === "empresa") avisos.push(`No convênio de ${r.regras.empresa} a empresa paga na fatura do mês: isso entra junto com o pagamento online.`);
-      if (r.regras.limite) avisos.push("O limite do convênio é conferido na hora de pagar.");
+      if (centavos <= 0) continue;
+      const noConvenio = elegivel - centavos;
+      const passa = await passaDoLimiteDoConvenio(db, r.regras, cv.pessoa_id, r.agora.data, noConvenio);
+      if (passa) {
+        avisos.push(`O convênio de ${r.regras.empresa} não vale nesta compra: ${passa}`);
+        continue;
+      }
+      candidatos.push({
+        tipo: "convenio",
+        texto: `Convênio de empresa (${r.regras.empresa})`,
+        centavos,
+        convenio: {
+          convenioId: cv.convenio_id,
+          pessoaId: cv.pessoa_id,
+          versaoId: r.versaoId,
+          dia: r.agora.data,
+          regras: r.regras,
+          unidades: unidades.map((u) => ({ indice: u.indice, quantidade: u.quantidade })),
+          elegivelCentavos: elegivel,
+          noConvenioCentavos: noConvenio,
+          faturaCentavos: r.regras.quemPaga === "empresa" ? noConvenio : 0,
+        },
+      });
     }
   }
   const desconto = candidatos.sort((x, y) => y.centavos - x.centavos)[0] ?? null;
   return { desconto: desconto && desconto.centavos > 0 ? desconto : null, avisos };
+}
+
+/**
+ * As unidades do convênio num pedido online (H13 da 0059): até `maximo` unidades entre os itens que valem, as de maior
+ * preço unitário primeiro; no empate, a linha que vem antes no carrinho. Determinístico: a mesma revisão e o mesmo "Pagar"
+ * escolhem as mesmas unidades.
+ */
+export function escolherUnidadesDoConvenio<T extends { indice: number; quantidade: number; unitarioCentavos: number }>(
+  itens: T[],
+  maximo: number,
+): (T & { quantidade: number })[] {
+  const ordem = [...itens].sort((x, y) => y.unitarioCentavos - x.unitarioCentavos || x.indice - y.indice);
+  const saida: (T & { quantidade: number })[] = [];
+  let resta = maximo;
+  for (const i of ordem) {
+    if (resta <= 0) break;
+    const q = Math.min(i.quantidade, resta);
+    if (q > 0) saida.push({ ...i, quantidade: q });
+    resta -= q;
+  }
+  return saida;
 }
 
 /** Quantas contas de clientes existem (para a gestão: só o número, nunca a lista nem os dados). */

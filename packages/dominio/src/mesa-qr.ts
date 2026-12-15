@@ -252,7 +252,7 @@ export async function verMesaPublica(db: Banco, codigo: unknown, segredo: unknow
   // que ele marcou e ainda não foi. Uma consulta só quando não há divisão (o celular pergunta a cada 2 s).
   const dividida = (await sql`SELECT 1 FROM pedido_divisao WHERE pedido_id = ${pedidoId} LIMIT 1`.execute(db)).rows.length > 0;
   if (dividida) {
-    const conta = await calcularConta(db, pedidoId);
+    const conta = await calcularConta(db, pedidoId, { semPessoaDoConvenio: true });
     const rotuloEu = (eu?.rotulo ?? rotuloDoCliente(s)).toLowerCase();
     const minhaParte = conta.pagadores.find((x) => x.pagador.toLowerCase() === rotuloEu);
     // Quem não está na divisão (o caixa usou outro nome) continua vendo os próprios itens.

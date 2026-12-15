@@ -16,6 +16,7 @@ import {
   ErroDeRegra,
   exigirBancoDoTreino,
   guardarProgressoDoTreino,
+  marcarBancoDeTreino,
   marcarTarefaDoTreino,
   meuTreino,
   motivoParaRecusarTreino,
@@ -111,7 +112,7 @@ describe("a trava do treino (igual à dos simuladores)", () => {
     expect((await erroDe(exigirBancoDoTreino(real, "ligar", TREINO))).message).toMatch(/não é de treino/);
     expect((await erroDe(exigirBancoDoTreino(real, "zerar", TREINO))).message).toMatch(/não é de treino/);
     expect((await erroDe(sql`INSERT INTO treino_ambiente (banco) VALUES ('erp_treino')`.execute(real))).message).toMatch(/não é de treino/);
-    const u = (await sql<{ id: number }>`SELECT id FROM usuario ORDER BY id LIMIT 1`.execute(real)).rows[0]!.id;
+    const u = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login <> 'sistema.loja_online' ORDER BY id LIMIT 1`.execute(real)).rows[0]!.id;
     expect((await erroDe(sql`INSERT INTO treino_registro (usuario_id, cargo, tarefa, feita) VALUES (${u}, 'caixa', 'caixa-abrir', true)`.execute(real))).message).toMatch(/não é de treino/);
     // Com ERP_AMBIENTE=producao nem consulta o banco.
     expect((await erroDe(exigirBancoDoTreino(treino, "zerar", { ERP_AMBIENTE: "producao" }))).message).toMatch(/nunca liga na produção/);
@@ -169,6 +170,30 @@ describe("o treino num banco separado", () => {
     const nomes = (await sql<{ nome: string }>`SELECT nome FROM usuario WHERE login <> ALL(${[...LOGINS_TECNICOS]}::text[]) ORDER BY id`.execute(treino)).rows.map((x) => x.nome);
     expect(nomes.every((n) => / Treino( \d)?$/.test(n))).toBe(true);
     expect((await sql`SELECT 1 FROM caixa_sessao WHERE fechada_em IS NULL`.execute(treino)).rows).toHaveLength(0);
+  }, 120_000);
+
+  it("a loja (papel erp_loja, sem ler o login da equipe) liga no banco de treino marcado", async () => {
+    // CI do a5dd658: a conferência de partida contava as pessoas pelo login, que a loja não lê mais; a loja não subia.
+    await marcarBancoDeTreino(treino);
+    const { permissoesDaLoja } = await import("../../banco/src/papeis-regras");
+    await sql`DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN CREATE ROLE erp_loja NOLOGIN; END IF;
+      END $$`.execute(treino);
+    await sql`GRANT erp_loja TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(treino);
+    await sql.raw(permissoesDaLoja()).execute(treino);
+    const u = new URL(URL_TREINO);
+    u.searchParams.set("options", "-c role=erp_loja");
+    comTreino();
+    const saidas: number[] = [];
+    await conferirTreinoAoLigar("loja", () => criarBanco(u.href, 1), (c) => void saidas.push(c));
+    expect(saidas).toEqual([]);
+    // E a loja de fato não lê o login (a conferência não dependia de um acesso que ela não tem).
+    const loja = criarBanco(u.href, 1);
+    try {
+      expect((await erroDe(sql`SELECT login FROM usuario LIMIT 1`.execute(loja))).message).toMatch(/permission denied/);
+    } finally {
+      await loja.destroy();
+    }
   }, 120_000);
 });
 
