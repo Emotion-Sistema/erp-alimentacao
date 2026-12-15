@@ -1,8 +1,8 @@
 # 0059: convênio no pedido online, papel restrito da loja e gatilhos do pagamento online (E27 parte 3)
 
 - Data: 15/12/2026
-- Status: proposta. Está na branch `feat/e27-pagamento-parte3` (PR 311, migração 0077). As hipóteses H1 a H15 aguardam o
-  "ok". O revisor bloqueou a primeira e a segunda versões (veja "Revisão (15/12/2026)" e "Segunda revisão (15/12/2026)").
+- Status: proposta. Está na branch `feat/e27-pagamento-parte3` (PR 311, migração 0077). Hipóteses H1 a H14 aprovadas
+  pelo responsável ("ok", 15/12/2026, na página de andamento); a H15 (da segunda revisão) aguarda o "ok". O revisor bloqueou a primeira e a segunda versões (veja "Revisão (15/12/2026)" e "Segunda revisão (15/12/2026)").
 - Assunto da sessão: E27, pagamento online parte 3, a última da E27 (RC-08; RC-01; RC-09; continua as decisões 0047, 0051,
   0053, 0057 e 0058)
 
@@ -164,6 +164,8 @@ Fatos:
   teto. Vale junto com o teto por pedido (50%, 0057).
 
 ## Hipóteses para o "ok" do responsável
+H1 a H14: **aprovadas pelo responsável em 15/12/2026** ("ok" na página de andamento). H15 (segunda revisão, mesma data):
+aguarda o "ok".
 - **H1.** A parte da empresa entra na fatura **no "Pagar"** (e não na confirmação), para o limite e a fatura andarem
   juntos; se o pedido não for feito, sai por estorno no mesmo instante.
 - **H2.** Resto zero: o pedido é confirmado no "Pagar", sem provedor, com o vínculo aprovado pela gestão, a conta logada e o
