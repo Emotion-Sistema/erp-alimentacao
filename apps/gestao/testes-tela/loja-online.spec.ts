@@ -17,7 +17,7 @@ const TAMANHOS = [
 ] as const;
 
 const encerrarPausasDoDelivery = () =>
-  sql(`UPDATE pausa_venda SET encerrada_em = now(), encerrada_por = (SELECT id FROM usuario ORDER BY id LIMIT 1)
+  sql(`UPDATE pausa_venda SET encerrada_em = now(), encerrada_por = (SELECT id FROM usuario WHERE login = 'gerente')
        WHERE encerrada_em IS NULL AND canal = 'delivery'`);
 
 test.beforeAll(() => {

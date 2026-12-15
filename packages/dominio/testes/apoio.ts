@@ -1,6 +1,7 @@
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import { TOTP } from "otpauth";
 import { confirmarSegundoFator, entrar, exigeSegundoFator, iniciarSegundoFator, semear, SENHA_DE_TESTE, type Ator } from "../src/index";
+import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 
 export function bancoDeTeste(): Banco {
   return criarBanco(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste", 5);
@@ -30,7 +31,8 @@ export async function abrirSempre(db: Banco) {
   await sql`UPDATE horario_unidade_data SET ativo = false WHERE ativo`.execute(db);
   await sql`UPDATE horario_venda SET modo = 'segue', inicio = NULL, fim = NULL WHERE modo <> 'segue'`.execute(db);
   await sql`UPDATE horario_venda_data SET ativo = false WHERE ativo`.execute(db);
-  await sql`UPDATE pausa_venda SET encerrada_em = now(), encerrada_por = (SELECT id FROM usuario ORDER BY id LIMIT 1) WHERE encerrada_em IS NULL`.execute(db);
+  // Uma pessoa da equipe, nunca o autor técnico da loja online (o primeiro usuário de um banco novo; decisão 0059).
+  await sql`UPDATE pausa_venda SET encerrada_em = now(), encerrada_por = (SELECT id FROM usuario WHERE login <> ALL(${[...LOGINS_TECNICOS]}::text[]) ORDER BY id LIMIT 1) WHERE encerrada_em IS NULL`.execute(db);
 }
 
 /** Segredos do segundo fator dos usuários de teste (configurados na primeira entrada). */

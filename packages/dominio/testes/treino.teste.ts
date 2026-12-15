@@ -111,7 +111,7 @@ describe("a trava do treino (igual à dos simuladores)", () => {
     expect((await erroDe(exigirBancoDoTreino(real, "ligar", TREINO))).message).toMatch(/não é de treino/);
     expect((await erroDe(exigirBancoDoTreino(real, "zerar", TREINO))).message).toMatch(/não é de treino/);
     expect((await erroDe(sql`INSERT INTO treino_ambiente (banco) VALUES ('erp_treino')`.execute(real))).message).toMatch(/não é de treino/);
-    const u = (await sql<{ id: number }>`SELECT id FROM usuario ORDER BY id LIMIT 1`.execute(real)).rows[0]!.id;
+    const u = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login <> 'sistema.loja_online' ORDER BY id LIMIT 1`.execute(real)).rows[0]!.id;
     expect((await erroDe(sql`INSERT INTO treino_registro (usuario_id, cargo, tarefa, feita) VALUES (${u}, 'caixa', 'caixa-abrir', true)`.execute(real))).message).toMatch(/não é de treino/);
     // Com ERP_AMBIENTE=producao nem consulta o banco.
     expect((await erroDe(exigirBancoDoTreino(treino, "zerar", { ERP_AMBIENTE: "producao" }))).message).toMatch(/nunca liga na produção/);

@@ -270,10 +270,14 @@ export function voltarHorarioDaLoja(): void {
        END $$;`);
 }
 
-/** Só no teste: fecha todo pedido aberto (como o caixa faria), para cada teste começar com as mesas livres. */
+/**
+ * Só no teste: fecha todo pedido aberto (como o caixa faria), para cada teste começar com as mesas livres. O autor é uma
+ * pessoa da equipe (o gerente da semente), nunca "o primeiro usuário": esse é o autor técnico da loja online (migração
+ * 0074), que o banco só deixa encerrar pedido da loja online (decisão 0059).
+ */
 export function fecharPedidosAbertos(): void {
   sql(`INSERT INTO pedido_fim (pedido_id, situacao, por)
-       SELECT p.id, 'fechado', (SELECT id FROM usuario ORDER BY id LIMIT 1) FROM pedido p
+       SELECT p.id, 'fechado', (SELECT id FROM usuario WHERE login = 'gerente') FROM pedido p
        WHERE NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id)`);
 }
 
