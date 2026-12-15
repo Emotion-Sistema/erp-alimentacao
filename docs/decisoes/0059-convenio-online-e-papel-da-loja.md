@@ -1,7 +1,8 @@
 # 0059: convênio no pedido online, papel restrito da loja e gatilhos do pagamento online (E27 parte 3)
 
 - Data: 15/12/2026
-- Status: proposta. Está na branch `feat/e27-pagamento-parte3` (migração 0077). As hipóteses H1 a H12 aguardam o "ok".
+- Status: proposta. Está na branch `feat/e27-pagamento-parte3` (PR 311, migração 0077). As hipóteses H1 a H14 aguardam o
+  "ok". O revisor bloqueou a primeira versão (veja "Revisão (15/12/2026)").
 - Assunto da sessão: E27, pagamento online parte 3, a última da E27 (RC-08; RC-01; RC-09; continua as decisões 0047, 0051,
   0053, 0057 e 0058)
 
@@ -62,6 +63,22 @@ Fatos:
    O banco só aceita esse estorno sem caixa com o pedido online cancelado, pelo autor técnico da loja ou por quem cancelou.
 7. **O convênio do canal delivery vale para a entrega e para a retirada** do pedido online (a loja online é o canal
    delivery, H2 da 0057; H3 abaixo).
+8. **Só a compra da própria pessoa (H13, revisão).** No caixa o atendente marca os itens da pessoa; pela loja ninguém
+   marca. Por isso o acordo ganhou o campo **"Unidades com convênio por pedido da loja online"** (padrão 1, de 1 a 20,
+   na aba "Caixa e pagamento" de Convênios). O convênio vale só para essa quantidade de unidades dos itens que valem, as de
+   **maior preço** primeiro (no empate, a linha que vem antes no carrinho). O resto do carrinho vai com o preço normal e é
+   pago online. Com 10 pratos e 1 unidade, a empresa paga 1 prato (com o desconto) e o cliente paga os outros 9.
+9. **A empresa só paga pela loja com limite (H14, revisão).** Se o acordo diz "a empresa paga" e não tem limite (compras ou
+   valor por dia ou mês), o pedido online não usa o convênio (no caixa continua valendo). A revisão avisa o cliente ("o
+   acordo da empresa não tem limite") e a tela de Convênios explica o porquê ao marcar o delivery. O banco também recusa a
+   fatura online de acordo sem limite.
+10. **A trava do mês da fatura (revisão).** O lançamento e o estorno da fatura online pegam a mesma trava do caixa e do
+    fechamento (`travarMesDoConvenio`): o fechamento do mês e o "Pagar" nunca se cruzam. O lançamento e o estorno sempre
+    entram no mês de agora, que nunca está fechado (a fatura só fecha depois do último dia); o estorno de um pedido de mês
+    já fechado vira crédito no mês de agora, como no caixa (H8 da 0047). Se o mês de agora estivesse fechado, recusa como
+    no caixa.
+11. **Total zero (revisão).** Se o desconto cobre o pedido inteiro, a revisão mostra "O desconto cobre o pedido inteiro, e
+    um pedido online precisa de algum valor" e o "Pagar" recusa com a mesma frase (antes, dava erro interno).
 
 ### 2. O papel restrito da loja pública (`erp_loja`)
 1. A loja online e a comanda pela mesa (QR) passam a usar o papel **`erp_loja`** no lugar de `erp_app`.
@@ -73,15 +90,25 @@ Fatos:
    - **só inserir, sem ler**: a auditoria (a tentativa de ligar o funcionário pela loja, decisão 0053), os avisos e
      alertas internos, a outbox e os históricos que a loja só acrescenta;
    - **apagar**: só os contadores de limite e a exclusão a pedido da conta (LGPD, decisão 0053), como o `erp_app`;
-   - **colunas**: do usuário, só id, nome, login, ativo e a senha cifrada (para ligar o funcionário, 0053), nunca o segundo
-     fator; do aviso, só o que o "chamar o atendente" da mesa confere; da devolução e da nota, só as colunas que os
+   - **colunas**: do usuário, só id, nome, login e ativo (nunca o resumo da senha nem o segundo fator); do convênio, só a
+     unidade (nunca o sal); da fatura do convênio, só o convênio e o mês (o lançamento confere se o mês está fechado); do
+     aviso, só o que o "chamar o atendente" da mesa confere; da devolução e da nota, só as colunas que os
      gatilhos das tabelas da loja leem (o PostgreSQL confere a permissão de toda tabela da consulta do gatilho quando o
      plano é o genérico, mesmo que a condição já seja falsa: a suíte inteira achou isso; os testes da loja agora rodam no
      plano genérico, para uma tabela faltando aparecer no primeiro teste).
-   - Nada do caixa, do financeiro, das sessões da gestão, das notas, das faturas, das devoluções; a auditoria, só
-     registrar (nunca ler). Sem TRUNCATE, sem DDL.
-   - Funções: só `fim_do_aviso`, `hoje_na_loja`, `situacao_de_venda` e `turno_em`. Nenhuma SECURITY DEFINER (a
-     confirmação da devolução, não).
+   - Nada do caixa, do financeiro, das sessões da gestão, das notas, das devoluções, da lista de pessoas do convênio; das
+     faturas, só o mês (acima); a auditoria, só registrar (nunca ler). Sem TRUNCATE, sem DDL.
+   - Funções: `fim_do_aviso`, `hoje_na_loja`, `situacao_de_venda` e `turno_em`, e quatro **funções estreitas** (SECURITY
+     DEFINER, `search_path` fixo `pg_catalog, public, pg_temp`), que devolvem só o necessário (revisão):
+     - `loja_funcionario_para_ligar(login)`: o resumo da senha de **um** login, e só de quem pode usar o desconto (ativo,
+       com cargo, sem cargo de segundo fator); dos outros, só que existe. A senha é Argon2id e só confere no aplicativo;
+     - `loja_convenio_para_conferir(convenio, tipo)`: o sal e os parâmetros do resumo, só de convênio que vale no delivery
+       por aquele documento (o sal sozinho não revela ninguém);
+     - `loja_convenio_pessoa_do_resumo(convenio, tipo, parametros, resumo)`: o id da pessoa ativa com aquele resumo, ou nada;
+     - `loja_convenio_pessoa_ativa(convenio, pessoa)`: sim ou não.
+     A confirmação da devolução, nunca.
+   - A loja só encerra pedido da loja online (revisão): o banco recusa o fim de um pedido do salão, do balcão ou da mesa
+     gravado pelo papel da loja ou com o autor técnico dela.
 3. **Por que a loja ainda escreve no estoque e na produção:** a confirmação do cartão é feita pela própria loja logo depois
    de cobrar (decisão 0058) e o "Simular pagamento" da homologação também; e o resto zero do convênio vai para a cozinha
    no "Pagar". Por isso ela insere a baixa, os tickets e a outbox, e muda o saldo. A devolução que nasce junto com o "a
@@ -103,13 +130,22 @@ Fatos:
 ### 3. Os gatilhos do pagamento online (migração 0077)
 1. **(a) A rodada do pedido online só vai para a cozinha com o pagamento** (`loja_rodada_so_com_pagamento`): gatilho de
    restrição **adiado** (`DEFERRABLE INITIALLY DEFERRED`), conferido no fim da transação. A rodada de um pedido online só
-   fica "enviada" com a cobrança online **paga**; sem cobrança online (resto zero), só com a fatura da empresa do valor
-   inteiro lançada e não estornada. A confirmação envia e depois marca o pago na mesma transação; se o envio for desfeito
-   pelo ponto de retorno, a conferência some junto.
+   fica "enviada" com a cobrança online **paga e o Pago online gravado** (o do provedor, do valor pago, sem estorno); sem
+   cobrança online (resto zero), só com a fatura da empresa do valor inteiro lançada e não estornada. E, nos dois casos,
+   com a **baixa da rodada** (todo item com o consumo gravado e o movimento de estoque quando a ficha baixa algo; revisão).
+   A confirmação envia e depois marca o pago na mesma transação; se o envio for desfeito pelo ponto de retorno, a
+   conferência some junto. **Até onde vai:** protege contra erro de código (um caminho novo que envie sem passar pela
+   confirmação), não contra o papel da loja comprometido: quem controla a loja pode gravar o "pago", o Pago online e a baixa
+   do jeito que a confirmação grava, porque a loja confirma o cartão logo depois de cobrar (0058). A proteção contra o
+   papel comprometido é o resto: a assinatura do provedor conferida no código e a conciliação com o extrato (pendência).
 2. **(b) A devolução só fica confirmada pela função do sistema** (`loja_estorno_confirmar`, SECURITY DEFINER, do dono):
    - o worker, a rota do aviso e o "Tentar de novo" chamam a função com a resposta do provedor (o identificador da
      devolução, o valor e a rodada pedida); ela grava o passo "devolvido", marca a devolução e o pagamento;
    - a função recusa a origem que não é do provedor, o valor diferente do pago e a rodada que não foi pedida;
+   - o identificador tem de ser **o que o provedor deu quando a devolução foi pedida naquela rodada** (gravado no passo "em
+     processamento"); sem identificador gravado (o provedor devolveu na hora), só a resposta direta ao pedido confirma (o
+     worker ou o "Tentar de novo", com a devolução ocupada por eles naquele momento). O aviso que chega antes do pedido fica
+     no histórico como "desconhecida" e o worker confirma pela mesma chave (revisão);
    - o banco recusa marcar a devolução como confirmada, ou gravar o passo "devolvido", fora dela (um UPDATE direto, até do
      papel do aplicativo);
    - o pagamento só fica "estornado" com a devolução confirmada ou o "resolvido à mão" (já era assim, 0058), e o passo
@@ -143,6 +179,11 @@ Fatos:
 - **H11.** O "resolvido à mão" da devolução só por uma pessoa da equipe ativa (não mais por qualquer usuário).
 - **H12.** No link do pedido de resto zero, a situação "Pedido confirmado" com a frase da fatura; cancelado pela gerência,
   "Pedido cancelado" (nada foi cobrado do cliente).
+- **H13 (revisão).** Pela loja online, o convênio cobre só "a compra da própria pessoa": um campo novo no acordo,
+  "Unidades com convênio por pedido da loja online", padrão 1, ajustável em Convênios. Valem as unidades de maior preço
+  (empate: a que vem antes no carrinho); o resto vai com o preço normal e é pago online.
+- **H14 (revisão).** "A empresa paga" pela loja online só com limite no acordo (compras ou valor por dia ou mês). Sem
+  limite, o pedido online não usa o convênio e a tela de Convênios explica por quê.
 
 ## Alternativas descartadas
 - **Lançar a fatura só na confirmação:** o limite seria conferido no "Pagar" e a fatura gravada depois, em outra
@@ -165,13 +206,48 @@ Fatos:
   - quem controla o processo da loja ainda pode inserir pedidos, baixas e tickets (é o trabalho dela), e o resto zero do
     convênio vai para a cozinha sem dinheiro online (o limite do convênio é o teto);
   - a função que confirma a devolução continua chamável pelo aplicativo e pelo worker (são eles que falam com o provedor):
-    o banco garante o caminho e os valores, não a assinatura do provedor, que é conferida no código.
+    o banco garante o caminho, os valores e o identificador da rodada, não a assinatura do provedor, que é conferida no
+    código;
+  - **o resumo da senha de quem pode usar o desconto de funcionário:** a senha é Argon2id, e o PostgreSQL não confere
+    Argon2id; por isso a loja ainda recebe o resumo de **um** login por vez, e só de quem tem direito ao desconto (nunca de
+    sócios e administrador, que têm segundo fator). Um papel da loja comprometido que adivinhe logins consegue os resumos
+    dessas pessoas, um a um (antes, lia os de toda a equipe de uma vez). Tira isso de vez o código de uso único gerado na
+    gestão para ligar o funcionário (pendência da 0053);
+  - **o sal do convênio** chega à loja (o resumo lento do CPF é scrypt, que o PostgreSQL também não calcula); sem os
+    resumos da lista, que não saem do banco, o sal não revela ninguém, e cada tentativa pela função custa o resumo lento;
+  - o papel da loja muda itens da comanda da mesa (é o trabalho da mesa pelo QR); o envio para a cozinha, o fim e o Pago
+    desses pedidos continuam com a equipe.
 - Pendências:
   - o recebido e o devolvido online no financeiro (conciliação com o extrato do provedor; vale também para a parte da
     empresa dos pedidos online, que entra na fatura do convênio, mas não passa pelo fechamento de caixa nenhum) e a fatura
     da empresa na nota fiscal (com o contador);
   - o adaptador real do cartão e do Pix (o responsável escolhe o provedor);
   - o acompanhamento completo e a entrega (E28 e E29), com o "Entregue" que fecha o pedido online pago.
+
+## Revisão (15/12/2026)
+O revisor bloqueou a primeira versão (commit a9eebe0, PR 311; o CI estava verde). Corrigido no mesmo branch, cada achado
+com teste de projeto contra PostgreSQL real que falhava no a9eebe0 e passa agora:
+1. **(alta, dinheiro)** O convênio online pagava o carrinho inteiro e o limite contava por pedido (10 pratos, R$ 200 na
+   fatura, uma "compra"). Agora: H13 (só as unidades da pessoa) e H14 (a empresa só paga pela loja com limite). Testes:
+   10 pratos com 1 unidade; as unidades de maior preço; sem limite não vale; **caixa e loja disputando o mesmo limite ao
+   mesmo tempo**, em duas conexões, três rodadas.
+2. **(média)** O papel da loja lançava fatura de qualquer valor para qualquer empresa. O gatilho agora confere a pessoa do
+   convênio, o vínculo aprovado da conta, o desconto de convênio da mesma pessoa no pedido (com valor maior ou igual ao da
+   fatura e dentro do total) e o acordo com limite. Teste: a prova do revisor, no papel da loja, recusada.
+3. **(média)** O gatilho (a) era contornável marcando a cobrança como paga por UPDATE. Agora exige também o Pago online e a
+   baixa da rodada; o texto diz até onde vai a proteção. Teste: a prova do revisor, no papel da loja, recusada.
+4. **(média, dados pessoais)** O papel da loja lia o resumo da senha da equipe, o sal, os resumos de CPF e os nomes da lista
+   do convênio. Agora só pelas quatro funções estreitas; o que fica está em "Riscos que ficam". Teste: as leituras
+   recusadas e as funções devolvendo só o necessário.
+5. **(baixa)** A loja encerrava pedido que não era dela. Gatilho novo `pedido_fim_da_loja`. Teste: a prova do revisor.
+6. **(baixa)** Corrida com o fechamento do mês: a trava `convenio_fatura:<id>` no lançamento e no estorno. Teste: o
+   "Pagar" espera quem segura a trava do mês.
+7. **(baixa)** Total zero dava erro interno: impedimento na revisão com mensagem clara. Teste.
+8. **(baixa)** A confirmação da devolução aceitava qualquer identificador: agora só o gravado no pedido daquela rodada
+   (ou a resposta direta). Teste.
+9. **(documentação)** O texto dizia "nada das faturas", mas a loja lê o mês da fatura: corrigido, com a conferência em
+   `loja-papel.teste.ts` (só o convênio e o mês; o valor, não).
+10. **(informativo)** `pg_temp` no fim do `search_path` de todas as SECURITY DEFINER novas (o teste confere).
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/loja-convenio.teste.ts` (PostgreSQL real; o "Pagar" no papel `erp_loja`, em duas conexões):
