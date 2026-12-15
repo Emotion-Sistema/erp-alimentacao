@@ -269,6 +269,22 @@ describe("ligar pela loja (papel erp_loja)", () => {
     }
   });
 
+  it("segunda revisão: troca cruzada ao mesmo tempo (E liga outra conta enquanto F liga a conta de E) sem erro, um fim só", async () => {
+    for (let volta = 0; volta < 8; volta++) {
+      const [A, B] = [await novaConta(), await novaConta()];
+      const [E, F] = [await funcionario(), await funcionario()];
+      expect((await usar(loja, (await tentar(loja, A.contaId, (await gerarMeuCodigoDaLoja(db, E, {})).codigo))!, A.contaId)).ligou).toBe(true);
+      const tE = await tentar(loja, B.contaId, (await gerarMeuCodigoDaLoja(db, E, {})).codigo);
+      const tF = await tentar(outraLoja, A.contaId, (await gerarMeuCodigoDaLoja(db, F, {})).codigo);
+      const r = await Promise.allSettled([usar(loja, tE!, B.contaId), usar(outraLoja, tF!, A.contaId)]);
+      expect(r.map((x) => (x.status === "fulfilled" ? x.value.ligou : String(x.reason))), `volta ${volta}`).toEqual([true, true]);
+      expect(await vinculosAtivos(A.contaId), `volta ${volta}`).toEqual([F.usuarioId]);
+      expect(await vinculosAtivos(B.contaId), `volta ${volta}`).toEqual([E.usuarioId]);
+      // O vínculo antigo de E em A acabou uma vez só.
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_funcionario_fim x JOIN cliente_funcionario f ON f.id = x.vinculo_id WHERE f.conta_id = ${A.contaId} AND f.usuario_id = ${E.usuarioId}`.execute(db)).rows[0]!.n).toBe(1);
+    }
+  });
+
   it("funcionário desligado ou sem cargo depois de gerar: o código não liga", async () => {
     const a = await funcionario();
     const b = await funcionario();
@@ -352,6 +368,24 @@ describe("limite de tentativas no banco (vale contra a loja comprometida)", () =
     });
     // Fora delas, a conta tenta normalmente.
     expect((await ligarContaAoFuncionario(loja, c.segredo, { codigo: g.codigo }, origem)).funcionario).toBe(true);
+  });
+
+  it("segunda revisão: apagar a conta não zera a parte dela no total (o ciclo criar, errar 5, apagar bloqueia e avisa)", async () => {
+    // 10 ciclos: 50 erros de contas apagadas (sem número de conta) na janela.
+    for (let i = 0; i < 10; i++) {
+      const c = await novaConta();
+      for (let k = 0; k < 5; k++) {
+        const t = await tentar(loja, c.contaId, qualquer());
+        expect(t, `ciclo ${i}, tentativa ${k}`).not.toBeNull();
+        expect((await usar(loja, t!, c.contaId)).ligou).toBe(false);
+      }
+      await apagarContaDoCliente(loja, c.segredo, { confirmar: true });
+    }
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_codigo_tentativa WHERE conta_id IS NULL AND criada_em > now() - interval '15 minutes' AND resultado = 'errado'`.execute(db)).rows[0]!.n).toBeGreaterThanOrEqual(50);
+    // A conta nova é bloqueada pelo total, e o alerta vai para a gerência e os sócios.
+    const nova = await novaConta();
+    expect(await tentar(loja, nova.contaId, qualquer())).toBeNull();
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE tipo = 'loja_online.codigo_limite_total' AND criado_em > now() - interval '15 minutes'`.execute(db)).rows[0]!.n).toBe(1);
   });
 
   it("revisão: só em READ COMMITTED; REPEATABLE READ, SERIALIZABLE e SET TRANSACTION SNAPSHOT são recusados (as duas etapas)", async () => {

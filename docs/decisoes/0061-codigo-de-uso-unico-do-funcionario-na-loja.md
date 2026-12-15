@@ -236,6 +236,17 @@ recusadas, a de dois funcionários dá 0 contas com dois vínculos em 8 rodadas,
 9. **Testes:** a janela de 15 minutos é zerada antes de cada teste que depende dela.
 10. `ALTER ROLE erp_loja SET log_parameter_max_length = 0` no `papeis.ts` (o ensaio da homologação confere).
 
+## Segunda revisão (15/12/2026)
+O revisor aprovou com ajustes (9 das 10 correções certas; o EXECUTE comum não abre nada novo). Os dois ajustes, cada um com
+teste de projeto que falhava antes e passa agora:
+1. **(média)** Apagar a conta zerava a parte dela no limite total: as tentativas de contas apagadas (sem número de conta)
+   viravam um grupo só e valiam 1. Prova do revisor: 30 ciclos de "criar conta, errar 5, apagar" deixaram 150 erros na
+   janela sem bloquear nem alertar. Agora a tentativa de conta apagada conta sozinha (1 cada). Teste: 10 ciclos (50
+   erros) bloqueiam a conta nova e disparam o alerta. Com isso, "apagar a conta não zera o limite" (item 6) vale.
+2. **(baixa)** Troca cruzada (E ligado em A; ao mesmo tempo, E liga B e F liga A) dava erro de chave no fim do vínculo
+   antigo (erro 500): as duas ligações encerravam o mesmo vínculo. Agora o primeiro fim vale e o outro não faz nada.
+   Teste: 8 rodadas concorrentes, sem erro, com F em A, E em B e um fim só do vínculo antigo.
+
 ## Critério de aceite e evidência
 - `packages/dominio/testes/loja-codigo-funcionario.teste.ts` (PostgreSQL real; a loja no papel `erp_loja`, em duas
   conexões): o formato e o resumo (o código não aparece em tabela nenhuma); código certo liga; errado não liga; vencido

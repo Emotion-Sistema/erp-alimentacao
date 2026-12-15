@@ -111,7 +111,8 @@ CREATE TRIGGER loja_codigo_tentativa_sem_truncate BEFORE TRUNCATE ON loja_codigo
 --    - Uma tentativa por transação (nada de tentar de novo dentro da mesma transação para medir o limite). A consulta usa
 --      o índice da hora (as linhas desta transação nasceram depois do início dela).
 --    - Limite (H4): 5 tentativas sem sucesso em 15 minutos na conta bloqueiam a conta. No total, 50 em 15 minutos
---      bloqueiam todas; a conta já bloqueada conta 1 no total, e não 5 (revisão: uma conta só não gasta o total). A
+--      bloqueiam todas; a conta já bloqueada conta 1 no total, e não 5 (revisão: uma conta só não gasta o total); a
+--      tentativa de conta apagada conta 1 cada (segunda revisão: apagar a conta não zera a parte dela no total). A
 --      tentativa ainda sem resultado conta como erro. Bloqueada: no máximo uma linha por conta a cada 15 minutos, e não
 --      conta. Quando o total é atingido, a gerência e os sócios recebem um alerta (no máximo um a cada 15 minutos).
 --    - Compara com os códigos do último dia (abertos ou não, para o registro dizer "vencido" ou "usado"); percorre todos,
@@ -144,7 +145,9 @@ BEGIN
   SELECT coalesce(sum(CASE WHEN x.n >= 5 THEN 1 ELSE x.n END), 0) INTO v_total FROM (
     SELECT count(*) AS n FROM loja_codigo_tentativa t
     WHERE t.criada_em > now() - interval '15 minutes' AND t.resultado NOT IN ('ligou', 'bloqueado')
-    GROUP BY t.conta_id) x;
+    -- Segunda revisão: a tentativa de conta apagada (sem número) conta sozinha; antes, as apagadas viravam um grupo só e
+    -- valiam 1, e o ciclo "criar conta, errar 5, apagar" passava do total sem bloquear.
+    GROUP BY coalesce(t.conta_id::bigint, -t.id)) x;
   IF v_na_conta >= 5 OR v_total >= 50 THEN
     IF NOT EXISTS (SELECT 1 FROM loja_codigo_tentativa t WHERE t.conta_id = p_conta AND t.resultado = 'bloqueado'
                      AND t.criada_em > now() - interval '15 minutes') THEN
@@ -218,13 +221,17 @@ BEGIN
     WHERE f.conta_id = p_conta AND f.usuario_id = c.usuario_id AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id);
     IF v_vinculo IS NULL THEN
       -- O funcionário em outra conta: acaba ali (quem pediu foi ele, com o código gerado na gestão).
+      -- Segunda revisão: na troca cruzada (este funcionário liga outra conta enquanto outro liga a conta dele), as duas
+      -- ligações encerram o mesmo vínculo antigo; o primeiro fim vale e o outro não faz nada (antes, erro de chave).
       INSERT INTO cliente_funcionario_fim (vinculo_id, motivo, por)
         SELECT f.id, 'gestao', c.usuario_id FROM cliente_funcionario f
-        WHERE f.usuario_id = c.usuario_id AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id);
+        WHERE f.usuario_id = c.usuario_id AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id)
+        ON CONFLICT ON CONSTRAINT cliente_funcionario_fim_pkey DO NOTHING;
       -- Outro funcionário nesta conta: acaba (como quando o cliente desliga).
       INSERT INTO cliente_funcionario_fim (vinculo_id, motivo)
         SELECT f.id, 'cliente' FROM cliente_funcionario f
-        WHERE f.conta_id = p_conta AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id);
+        WHERE f.conta_id = p_conta AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id)
+        ON CONFLICT ON CONSTRAINT cliente_funcionario_fim_pkey DO NOTHING;
       INSERT INTO cliente_funcionario (conta_id, usuario_id) VALUES (p_conta, c.usuario_id) RETURNING id INTO v_vinculo;
     END IF;
     UPDATE loja_codigo_funcionario SET encerrado_em = now(), encerramento = 'usado', tentativa_id = t.id WHERE id = c.id;
