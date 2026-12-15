@@ -233,6 +233,8 @@ O revisor bloqueou a primeira versão. Corrigido:
   - o treino pagando pelo simulador.
 
 ## Hipóteses para o "ok" do responsável
+
+**Aprovadas pelo responsável em 15/12/2026** ("ok" na página de andamento).
 - **H1.** O pedido online fica com o autor técnico "Loja online (sistema)", que nunca entra no sistema.
 - **H2.** Pedido online = `tipo` retirada + `canal` delivery; entrega ou retirada em `loja_pedido`.
 - **H3.** A reserva vale a validade do Pix (15 minutos, a mesma da 0043) mais 5 minutos de folga para a confirmação.
