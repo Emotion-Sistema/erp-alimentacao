@@ -71,6 +71,10 @@ const resumoDoSegredo = (s: string) => createHash("sha256").update(`loja-acompan
  */
 const LINKS_POR_PEDIDO = 20;
 const FORMATO_DO_SEGREDO = /^[A-Za-z0-9_-]{43}$/;
+const PRECO_MUDOU_AGORA = "O preço mudou agora. Confira o pedido e toque em Pagar de novo.";
+/** A recusa do banco quando o preço gravado no item não é o do cardápio do delivery (migração 0078, decisão 0060). */
+export const precoForaDoCardapio = (e: unknown): boolean =>
+  !!e && typeof e === "object" && (e as { code?: unknown }).code === "23514" && /não é o do cardápio do delivery/.test(String((e as { message?: unknown }).message));
 const iguais = (a: string, b: string) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 
 // ---------------------------------------------------------------- o ator técnico
@@ -245,7 +249,7 @@ export async function pagarPedidoOnline(
       if (visto.unitarioCentavos === null) throw new ErroDeRegra("conflito", visto.problema ?? "Um item não está disponível.");
       // O preço que o cliente viu e vai pagar fica gravado no item (o envio não o troca; decisão 0057).
       const preco = await calcularPrecoDoItem(trx, i.produtoId, "delivery", (i.escolha ?? {}) as EscolhaDoItem);
-      if (preco.unitarioCentavos !== visto.unitarioCentavos) throw new ErroDeRegra("conflito", "O preço mudou agora. Confira o pedido e toque em Pagar de novo.");
+      if (preco.unitarioCentavos !== visto.unitarioCentavos) throw new ErroDeRegra("conflito", PRECO_MUDOU_AGORA);
       await sql`UPDATE pedido_item SET unitario_centavos = ${preco.unitarioCentavos}, total_centavos = ${preco.unitarioCentavos * i.quantidade},
         preco = ${JSON.stringify(preco)}::jsonb WHERE id = ${r.itemId}`.execute(trx);
     }
@@ -310,6 +314,11 @@ export async function pagarPedidoOnline(
           ${forma === "cartao" ? sql`clock_timestamp() + make_interval(mins => ${validadeMin})` : null}) RETURNING id`.execute(trx)
     ).rows[0]!.id;
     return { pagamentoId, pedidoId, valorCentavos: rev.aPagarCentavos, referencia };
+  }).catch((e: unknown) => {
+    // O banco confere o preço do cardápio na fatura da empresa e no resto zero (decisão 0060). O preço já foi conferido
+    // acima nesta transação; só um cardápio mudado entre as duas leituras chega aqui: nada foi gravado nem cobrado.
+    if (precoForaDoCardapio(e)) throw new ErroDeRegra("conflito", PRECO_MUDOU_AGORA);
+    throw e;
   });
 
   // 8. Fora da transação: o provedor gera a cobrança. Falhou: nada foi cobrado, a reserva é solta e o pedido cancelado.
