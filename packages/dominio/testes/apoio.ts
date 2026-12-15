@@ -104,3 +104,18 @@ export async function bancoDaLoja(db: Banco): Promise<Banco> {
   u.searchParams.set("options", "-c role=erp_loja -c plan_cache_mode=force_generic_plan");
   return criarBanco(u.href, 5);
 }
+
+/**
+ * Código de uso único da loja (decisão 0061): a janela de 15 minutos do limite de tentativas (por conta e no total) é do
+ * banco inteiro, e a suíte divide o mesmo banco. Antes de cada teste que depende dela, as tentativas já gravadas saem da
+ * janela (a hora delas recua 16 minutos), para o teste não depender do que os outros arquivos gastaram. Só no banco de
+ * teste e só pelo usuário dos testes (superusuário): os gatilhos que travam a tabela ficam desligados nesta transação.
+ */
+export async function zerarJanelaDoCodigoDaLoja(db: Banco) {
+  if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`UPDATE loja_codigo_tentativa SET criada_em = criada_em - interval '16 minutes' WHERE criada_em > now() - interval '16 minutes'`.execute(trx);
+    await sql`UPDATE aviso SET criado_em = criado_em - interval '16 minutes' WHERE tipo = 'loja_online.codigo_limite_total' AND criado_em > now() - interval '16 minutes'`.execute(trx);
+  });
+}

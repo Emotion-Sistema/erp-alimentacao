@@ -1,7 +1,7 @@
 /**
  * "Ligar minha conta da loja online" (decisão 0061; condição da 0059 antes do "Publique tudo"): o lado da gestão.
  *
- * O próprio funcionário, logado na gestão, gera um código de 8 caracteres que vale 10 minutos e serve uma vez só, e digita
+ * O próprio funcionário, logado na gestão, gera um código de 10 caracteres que vale 10 minutos e serve uma vez só, e digita
  * na conta dele da loja online. Assim a loja não recebe nenhum dado de senha da equipe. A gestão guarda só o sal e o
  * resumo (SHA-256 de sal + código); o código aparece uma vez, na resposta de quem gerou, e não vai para registro nenhum.
  * Um código novo encerra o anterior ("Gerar outro"). O uso fica no banco (funções loja_codigo_tentar e loja_codigo_usar,
@@ -124,12 +124,15 @@ async function encerrarAbertos(trx: Banco, usuarioId: number) {
  * validade não depende disto: o banco nunca aceita código vencido. Cada um fica na auditoria, com o dono do código.
  */
 export async function marcarCodigosDaLojaVencidos(db: Banco): Promise<number> {
-  const r = (
-    await sql<{ id: string; usuario_id: number }>`
-      UPDATE loja_codigo_funcionario SET encerrado_em = expira_em, encerramento = 'vencido'
-      WHERE encerrado_em IS NULL AND expira_em <= now() RETURNING id, usuario_id`.execute(db)
-  ).rows;
-  for (const c of r)
-    await auditar(db, { usuarioId: c.usuario_id, acao: ACAO, resultado: "permitido", alvoTipo: "loja_online_codigo", alvoId: c.id, detalhes: { operacao: "vencido" } });
-  return r.length;
+  // A marca e a auditoria na mesma transação (revisão da 0061): nunca uma sem a outra.
+  return db.transaction().execute(async (trx) => {
+    const r = (
+      await sql<{ id: string; usuario_id: number }>`
+        UPDATE loja_codigo_funcionario SET encerrado_em = expira_em, encerramento = 'vencido'
+        WHERE encerrado_em IS NULL AND expira_em <= now() RETURNING id, usuario_id`.execute(trx)
+    ).rows;
+    for (const c of r)
+      await auditar(trx, { usuarioId: c.usuario_id, acao: ACAO, resultado: "permitido", alvoTipo: "loja_online_codigo", alvoId: c.id, detalhes: { operacao: "vencido" } });
+    return r.length;
+  });
 }

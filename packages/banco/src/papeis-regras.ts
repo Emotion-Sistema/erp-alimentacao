@@ -13,12 +13,12 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE INSERT, UPDATE ON unidade_medida FROM erp_app, erp_worker;
     -- Contador do limite de requisições da página pública (não é histórico): a loja limpa as janelas velhas.
     GRANT DELETE ON limite_publico TO erp_app;
-    -- Conta do cliente da loja online (migração 0070, decisão 0053): a exclusão a pedido (LGPD) apaga os dados pessoais e
-    -- os vínculos; os códigos de entrada e os contadores de tentativas são limpos ao passar do prazo (pela loja e, de hora
-    -- em hora, pelo worker). Nos vínculos, o gatilho recusa o DELETE fora da exclusão (erp.exclusao_lgpd ligado na própria
-    -- transação). Eventos, aceites e a própria conta nunca se apagam.
-    GRANT DELETE ON cliente_dados, cliente_codigo, limite_tentativa, cliente_funcionario, cliente_funcionario_fim,
-      cliente_convenio_pedido, cliente_convenio_decisao, cliente_convenio_fim TO erp_app;
+    -- Conta do cliente da loja online (migração 0070, decisão 0053): a exclusão a pedido (LGPD) apaga os dados pessoais;
+    -- os códigos de entrada e os contadores de tentativas são limpos ao passar do prazo (pela loja e, de hora em hora,
+    -- pelo worker). Os vínculos (funcionário e convênio) só se apagam pela função loja_conta_apagar_vinculos, que confere
+    -- que a conta foi apagada (revisão da decisão 0061: com DELETE direto, qualquer papel ligava erp.exclusao_lgpd e apagava
+    -- o fim de um vínculo encerrado). Eventos, aceites e a própria conta nunca se apagam.
+    GRANT DELETE ON cliente_dados, cliente_codigo, limite_tentativa TO erp_app;
     GRANT DELETE ON cliente_codigo, limite_tentativa TO erp_worker;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
@@ -100,11 +100,12 @@ export const TABELAS_DA_LOJA = {
     "auditoria", "aviso", "cliente_aceite", "cliente_evento", "estoque_reposicao_evento", "outbox_evento",
     "pedido_rodada_evento",
   ],
-  /** Apagar: os contadores de limite e a exclusão a pedido da conta do cliente (LGPD, decisão 0053; o gatilho confere). */
-  apagar: [
-    "cliente_codigo", "cliente_convenio_decisao", "cliente_convenio_fim", "cliente_convenio_pedido", "cliente_dados",
-    "cliente_funcionario", "cliente_funcionario_fim", "limite_publico", "limite_tentativa",
-  ],
+  /**
+   * Apagar: os contadores de limite e os dados pessoais na exclusão a pedido da conta do cliente (LGPD, decisão 0053). Os
+   * vínculos (funcionário e convênio) não: só pela função loja_conta_apagar_vinculos, com a conta já apagada (revisão
+   * da decisão 0061).
+   */
+  apagar: ["cliente_codigo", "cliente_dados", "limite_publico", "limite_tentativa"],
   /**
    * Colunas que a loja lê de tabelas que ela não lê inteiras: do usuário, nunca a senha, o segundo fator nem os bloqueios; do aviso
    * e da outbox, o id (que a inserção devolve) e, no aviso, o que o "chamar o garçom" da mesa confere (um a cada 5 min); e
@@ -138,11 +139,12 @@ export const FUNCOES_DA_LOJA: string[] = [
   // As funções estreitas (SECURITY DEFINER, revisão da 0059): devolvem só o necessário do cadastro da equipe e da lista do
   // convênio, sem a loja ler essas tabelas.
   "loja_autor_tecnico()",
-  // O código de uso único do funcionário (decisão 0061): tentar (registra e confere, sem dizer o resultado), usar (em
-  // outra transação: sim ou não e o vínculo) e esquecer a conta apagada a pedido (LGPD).
-  "loja_codigo_esquecer_conta(integer)",
+  // O código de uso único do funcionário (decisão 0061): tentar (registra e confere, sem dizer o resultado) e usar (em
+  // outra transação: sim ou não e o vínculo).
   "loja_codigo_tentar(integer, text)",
   "loja_codigo_usar(bigint, integer)",
+  // A exclusão a pedido (LGPD): os vínculos da conta já apagada (revisão da 0061).
+  "loja_conta_apagar_vinculos(integer)",
   "loja_convenio_para_conferir(integer, text)",
   "loja_convenio_pessoa_ativa(integer, integer)",
   "loja_convenio_pessoa_do_resumo(integer, text, text, text)",

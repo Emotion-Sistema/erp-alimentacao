@@ -8,7 +8,15 @@ BEGIN
   END IF;
 END $$;
 
-DROP FUNCTION loja_codigo_esquecer_conta(integer);
+DROP FUNCTION loja_conta_apagar_vinculos(integer);
+-- O gatilho dos vínculos volta ao da 0070 (só o parâmetro da exclusão).
+CREATE OR REPLACE FUNCTION recusar_alteracao_salvo_exclusao() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND current_setting('erp.exclusao_lgpd', true) = 'sim' THEN
+    RETURN OLD;
+  END IF;
+  RAISE EXCEPTION 'tabela só de inserção: % em % recusado', TG_OP, TG_TABLE_NAME USING ERRCODE = 'check_violation';
+END $$;
 DROP FUNCTION loja_codigo_usar(bigint, integer);
 DROP FUNCTION loja_codigo_tentar(integer, text);
 ALTER TABLE loja_codigo_funcionario DROP CONSTRAINT loja_codigo_funcionario_tentativa;
@@ -31,6 +39,7 @@ DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
     GRANT EXECUTE ON FUNCTION loja_funcionario_para_ligar(text) TO erp_app;
+    GRANT DELETE ON cliente_funcionario, cliente_funcionario_fim, cliente_convenio_pedido, cliente_convenio_decisao, cliente_convenio_fim TO erp_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
     GRANT EXECUTE ON FUNCTION loja_funcionario_para_ligar(text) TO erp_worker;
@@ -38,5 +47,6 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
     GRANT EXECUTE ON FUNCTION loja_funcionario_para_ligar(text) TO erp_loja;
     GRANT INSERT ON cliente_funcionario TO erp_loja;
+    GRANT DELETE ON cliente_funcionario, cliente_funcionario_fim, cliente_convenio_pedido, cliente_convenio_decisao, cliente_convenio_fim TO erp_loja;
   END IF;
 END $$;

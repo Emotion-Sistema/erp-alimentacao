@@ -67,7 +67,8 @@ describe("o papel da loja pública (erp_loja)", () => {
     for (const f of FUNCOES_DA_LOJA) expect((await sql<{ ok: boolean }>`SELECT to_regprocedure(${f}) IS NOT NULL AS ok`.execute(db)).rows[0]!.ok, f).toBe(true);
     // Apagar só nas tabelas da exclusão a pedido e nos contadores (como o erp_app, decisão 0053).
     expect([...t.apagar].sort()).toEqual(
-      ["cliente_codigo", "cliente_convenio_decisao", "cliente_convenio_fim", "cliente_convenio_pedido", "cliente_dados", "cliente_funcionario", "cliente_funcionario_fim", "limite_publico", "limite_tentativa"].sort(),
+      // Os vínculos não (revisão da 0061): só pela função loja_conta_apagar_vinculos, com a conta já apagada.
+      ["cliente_codigo", "cliente_dados", "limite_publico", "limite_tentativa"].sort(),
     );
   });
 
@@ -174,9 +175,9 @@ describe("o papel da loja pública (erp_loja)", () => {
     // SECURITY DEFINER: só as estreitas (revisão da 0059), com o search_path fixo terminando em pg_temp.
     expect(executa.filter((f) => f.definidor).map((f) => f.nome).sort()).toEqual([
       "loja_autor_tecnico()",
-      "loja_codigo_esquecer_conta(integer)",
       "loja_codigo_tentar(integer,text)",
       "loja_codigo_usar(bigint,integer)",
+      "loja_conta_apagar_vinculos(integer)",
       "loja_convenio_para_conferir(integer,text)",
       "loja_convenio_pessoa_ativa(integer,integer)",
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
@@ -186,9 +187,9 @@ describe("o papel da loja pública (erp_loja)", () => {
       "fim_do_aviso(integer,timestamp with time zone)",
       "hoje_na_loja()",
       "loja_autor_tecnico()",
-      "loja_codigo_esquecer_conta(integer)",
       "loja_codigo_tentar(integer,text)",
       "loja_codigo_usar(bigint,integer)",
+      "loja_conta_apagar_vinculos(integer)",
       "loja_convenio_para_conferir(integer,text)",
       "loja_convenio_pessoa_ativa(integer,integer)",
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",

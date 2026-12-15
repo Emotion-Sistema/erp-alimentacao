@@ -3,7 +3,7 @@ import { abrirConta, avisoNaTela, consultar, entrar, semEstouroDeLargura } from 
 
 /**
  * "Ligar minha conta da loja online" (decisão 0061): o funcionário gera na gestão o código de uso único do desconto de
- * funcionário (8 caracteres, 10 minutos, uma vez só) e digita na loja online. Modelo Configurações da pessoa (decisão
+ * funcionário (10 caracteres em 2 grupos de 5, 10 minutos, uma vez só) e digita na loja online. Modelo Configurações da pessoa (decisão
  * 0042), nos 3 tamanhos, no claro e no escuro. O uso na loja está em loja-conta.spec.ts.
  */
 test.describe.configure({ mode: "serial" });
@@ -38,7 +38,7 @@ for (const t of TAMANHOS) {
 
       await page.getByRole("button", { name: /^(Gerar código|Gerar outro)$/ }).click();
       const codigo = page.getByTestId("codigo-gerado");
-      await expect(codigo).toHaveText(/^[2-9A-HJKMNP-Z]{4} [2-9A-HJKMNP-Z]{4}$/);
+      await expect(codigo).toHaveText(/^[2-9A-HJKMNP-Z]{5}-[2-9A-HJKMNP-Z]{5}$/);
       // Grande de verdade (fácil de ler e digitar no celular) e dentro da tela.
       expect(await codigo.evaluate((e) => Number(getComputedStyle(e).fontSize.replace("px", "")))).toBeGreaterThanOrEqual(32);
       await expect(page.getByTestId("tempo-que-falta")).toContainText(/Vale por (10:00|9:[0-5]\d)/);

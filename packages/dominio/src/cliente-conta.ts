@@ -371,8 +371,8 @@ const esquemaApagar = z.object({ confirmar: z.literal(true, { error: "Confirme q
  * Apaga a conta a pedido da própria pessoa (LGPD; RC-21 §5a): APAGA nome, e-mail, telefone, endereço, carrinho, os
  * vínculos (funcionário e convênio, com as decisões e os fins), os códigos de entrada e os contadores de tentativas da
  * conta e do e-mail; encerra todos os aparelhos. Ficam só a identidade da conta (número e data), a hora da exclusão, os
- * aceites (versão e hora) e os eventos, sem nenhum dado pessoal. É o único lugar que apaga os vínculos (liga
- * `erp.exclusao_lgpd` só nesta transação). Não dá para desfazer.
+ * aceites (versão e hora) e os eventos, sem nenhum dado pessoal. Os vínculos se apagam pela função do banco
+ * `loja_conta_apagar_vinculos`, que só age com a conta já apagada (revisão da 0061). Não dá para desfazer.
  */
 export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: unknown): Promise<{ apagada: true }> {
   validar(esquemaApagar, dados);
@@ -380,21 +380,16 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
   await db.transaction().execute(async (trx) => {
     const d = (await sql<{ email: string }>`SELECT email FROM cliente_dados WHERE conta_id = ${contaId} FOR UPDATE`.execute(trx)).rows[0];
     if (!d) return;
-    await sql`SELECT set_config('erp.exclusao_lgpd', 'sim', true)`.execute(trx);
     const h = resumoCurtoDoEmail(d.email);
     await sql`DELETE FROM cliente_codigo WHERE email_resumo = ${resumoDoEmail(d.email)}`.execute(trx);
     await sql`DELETE FROM limite_tentativa WHERE chave LIKE ${`%${h}%`} OR chave LIKE ${`%:conta:${contaId}`}`.execute(trx);
     await sql`DELETE FROM limite_publico WHERE chave LIKE ${`%${h}%`}`.execute(trx);
-    await sql`DELETE FROM cliente_funcionario_fim WHERE vinculo_id IN (SELECT id FROM cliente_funcionario WHERE conta_id = ${contaId})`.execute(trx);
-    await sql`DELETE FROM cliente_funcionario WHERE conta_id = ${contaId}`.execute(trx);
-    await sql`DELETE FROM cliente_convenio_fim WHERE pedido_id IN (SELECT id FROM cliente_convenio_pedido WHERE conta_id = ${contaId})`.execute(trx);
-    await sql`DELETE FROM cliente_convenio_decisao WHERE pedido_id IN (SELECT id FROM cliente_convenio_pedido WHERE conta_id = ${contaId})`.execute(trx);
-    await sql`DELETE FROM cliente_convenio_pedido WHERE conta_id = ${contaId}`.execute(trx);
     await sql`DELETE FROM cliente_dados WHERE conta_id = ${contaId}`.execute(trx);
     await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(trx);
     await sql`INSERT INTO cliente_conta_fim (conta_id) VALUES (${contaId}) ON CONFLICT DO NOTHING`.execute(trx);
-    // As tentativas do código de funcionário (decisão 0061) perdem o número da conta; o resto fica (o limite total conta).
-    await sql`SELECT loja_codigo_esquecer_conta(${contaId})`.execute(trx);
+    // Com a conta já apagada (dados fora, fim gravado): os vínculos (funcionário e convênio, com as decisões e os fins) e,
+    // nas tentativas do código de funcionário, o número da conta (o resto fica; o limite total continua contando).
+    await sql`SELECT loja_conta_apagar_vinculos(${contaId})`.execute(trx);
     await evento(trx, contaId, "apagada");
   });
   return { apagada: true };
@@ -420,6 +415,9 @@ const esquemaFuncionario = z.object({ codigo: z.string({ error: "Digite o códig
  * da rota (por conta e por IP).
  */
 export async function ligarContaAoFuncionario(db: Banco, segredo: unknown, dados: unknown, origem: Origem): Promise<ContaDoCliente> {
+  // As duas etapas precisam de transações próprias: dentro de uma transação a tentativa seria gasta e a resposta seria
+  // sempre "não" (revisão da 0061).
+  if (db.isTransaction) throw new Error("ligarContaAoFuncionario não roda dentro de transação: as duas etapas do código precisam de transações próprias.");
   const d = validar(esquemaFuncionario, dados);
   const codigo = normalizarCodigoDaLoja(d.codigo);
   if (!codigo) throw new ErroDeRegra("dados_invalidos", FORMATO_DO_CODIGO_DA_LOJA);

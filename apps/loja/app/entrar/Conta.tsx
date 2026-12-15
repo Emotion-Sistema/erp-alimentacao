@@ -260,7 +260,7 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
                 No sistema da loja (a gestão), toque no círculo com a sua inicial, no alto da tela, e escolha <strong>Ligar minha conta da loja online</strong>.
               </li>
               <li>
-                Toque em <strong>Gerar código</strong>. Aparece um código de 8 letras e números, que vale 10 minutos.
+                Toque em <strong>Gerar código</strong>. Aparece um código de 10 letras e números, que vale 10 minutos.
               </li>
               <li>Digite o código aqui embaixo e toque em &quot;Ligar o desconto&quot;.</li>
             </ol>
@@ -271,13 +271,13 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
                 autoComplete="one-time-code"
                 autoCapitalize="characters"
                 spellCheck={false}
-                maxLength={12}
-                placeholder="ABCD EFGH"
+                maxLength={14}
+                placeholder="ABCDE-FGHJK"
                 value={codigoFunc}
                 onChange={(e) => setCodigoFunc(e.target.value.toUpperCase())}
               />
             </label>
-            <button type="submit" className="lo-botao lo-botao--secundario" disabled={ocupado || codigoFunc.replace(/[\s-]/g, "").length < 8}>
+            <button type="submit" className="lo-botao lo-botao--secundario" disabled={ocupado || codigoFunc.replace(/[\s-]/g, "").length < 10}>
               Ligar o desconto
             </button>
           </form>

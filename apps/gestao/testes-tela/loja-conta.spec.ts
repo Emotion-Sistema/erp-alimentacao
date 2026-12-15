@@ -90,8 +90,8 @@ test("funcionário liga a conta com o código gerado na gestão (sem senha na lo
   await entrar(page, "atendente");
   await page.goto("/minha-conta/loja-online");
   await page.getByRole("button", { name: "Gerar código" }).click();
-  const codigo = (await page.getByTestId("codigo-gerado").textContent())!.replace(/\s/g, "");
-  expect(codigo).toMatch(/^[2-9A-HJKMNP-Z]{8}$/);
+  const codigo = (await page.getByTestId("codigo-gerado").textContent())!.replace(/[\s-]/g, "");
+  expect(codigo).toMatch(/^[2-9A-HJKMNP-Z]{10}$/);
 
   const loja = await context.newPage();
   await loja.setViewportSize({ width: 390, height: 844 });
@@ -103,16 +103,16 @@ test("funcionário liga a conta com o código gerado na gestão (sem senha na lo
   await expect(bloco.getByTestId("passos-do-codigo")).toContainText("Ligar minha conta da loja online");
   await expect(bloco.getByTestId("passos-do-codigo")).toContainText("Gerar código");
   // Código errado: a mensagem única, e o campo esvazia (o código serve uma vez só).
-  await bloco.getByLabel("Código gerado na gestão").fill("ABCD 2345");
+  await bloco.getByLabel("Código gerado na gestão").fill("ABCDE 23456");
   await bloco.getByRole("button", { name: "Ligar o desconto" }).click();
   await expect(avisoNaTela(loja)).toContainText("Não deu para ligar o desconto de funcionário com estes dados.");
   await expect(bloco.getByLabel("Código gerado na gestão")).toHaveValue("");
   // Formato errado (com O e 1): explica o formato.
-  await bloco.getByLabel("Código gerado na gestão").fill("OOOO1111");
+  await bloco.getByLabel("Código gerado na gestão").fill("OOOOO11111");
   await bloco.getByRole("button", { name: "Ligar o desconto" }).click();
-  await expect(avisoNaTela(loja)).toContainText("O código tem 8 letras e números");
+  await expect(avisoNaTela(loja)).toContainText("O código tem 10 letras e números");
   // O código certo, digitado em minúsculas e com espaço.
-  await bloco.getByLabel("Código gerado na gestão").fill(`${codigo.slice(0, 4).toLowerCase()} ${codigo.slice(4)}`);
+  await bloco.getByLabel("Código gerado na gestão").fill(`${codigo.slice(0, 5).toLowerCase()} ${codigo.slice(5)}`);
   await bloco.getByRole("button", { name: "Ligar o desconto" }).click();
   await expect(bloco).toContainText("Sua conta está ligada ao cadastro de funcionário");
   await semEstouroDeLargura(loja);

@@ -6,7 +6,7 @@
  * pendente e a gestão decide; a resposta é sempre a mesma), sem acumular (vale o maior). Rajadas em paralelo.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   apagarContaDoCliente,
@@ -57,7 +57,7 @@ import {
   verLojaOnline,
   type Ator,
 } from "../src/index";
-import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { abrirSempre, atorDoCargo, bancoDeTeste, prepararDados, zerarJanelaDoCodigoDaLoja } from "./apoio";
 
 let db: Banco;
 /** Outra conexão para as rajadas em paralelo. */
@@ -331,6 +331,8 @@ describe("a conta: dados, endereço, carrinho e aparelhos", () => {
 });
 
 describe("desconto de funcionário no delivery (RC-13 §3a)", () => {
+  // A janela de 15 minutos do limite de tentativas do código só para cada teste (o banco é dividido com outros arquivos).
+  beforeEach(() => zerarJanelaDoCodigoDaLoja(db));
   /** O código de uso único que o próprio funcionário gera na gestão (decisão 0061). */
   const codigoDe = async (login: string, cargo = "atendente") => (await gerarMeuCodigoDaLoja(db, await atorDoCargo(db, cargo, login), {})).codigo;
 
@@ -341,7 +343,7 @@ describe("desconto de funcionário no delivery (RC-13 §3a)", () => {
     expect(await revisar(c.contaId)).toMatchObject({ subtotalCentavos: 7000, taxaEntregaCentavos: 600, descontoCentavos: 0, totalCentavos: 7600, desconto: null, identificacao: "conta" });
     // A senha do sistema não serve mais na loja (decisão 0061): o corpo antigo é recusado.
     expect((await erroDe(ligarContaAoFuncionario(db, c.segredo, { login, senha: SENHA_DE_TESTE }, { ip: null }))).codigo).toBe("dados_invalidos");
-    expect((await erroDe(ligarContaAoFuncionario(db, c.segredo, { codigo: "ABCD2345" }, { ip: null }))).message).toBe(FUNCIONARIO_NAO_LIGOU);
+    expect((await erroDe(ligarContaAoFuncionario(db, c.segredo, { codigo: "ABCDE23456" }, { ip: null }))).message).toBe(FUNCIONARIO_NAO_LIGOU);
     expect(await ligarContaAoFuncionario(db, c.segredo, { codigo: await codigoDe(login) }, { ip: null })).toMatchObject({ funcionario: true });
     // 15% de (70,00 + 6,00) = 11,40.
     expect(await revisar(c.contaId)).toMatchObject({ descontoCentavos: 1140, totalCentavos: 6460, desconto: { tipo: "funcionario", texto: expect.stringMatching(/15%/) } });
@@ -377,13 +379,13 @@ describe("desconto de funcionário no delivery (RC-13 §3a)", () => {
     await ligarContaAoFuncionario(db, a.segredo, { codigo }, { ip: null });
     // Outra conta com o mesmo código (já usado) e um código que não existe: a mesma mensagem.
     const b = await novaConta();
-    for (const dados of [{ codigo }, { codigo: "WXYZ2345" }]) expect((await erroDe(ligarContaAoFuncionario(db, b.segredo, dados, { ip: null }))).message).toBe(FUNCIONARIO_NAO_LIGOU);
+    for (const dados of [{ codigo }, { codigo: "WXYZA23456" }]) expect((await erroDe(ligarContaAoFuncionario(db, b.segredo, dados, { ip: null }))).message).toBe(FUNCIONARIO_NAO_LIGOU);
     // O contador de erros do login da gestão não muda (a loja nem sabe o login).
     const erros = async () => (await sql<{ senha_erros: number }>`SELECT senha_erros FROM usuario WHERE login = ${login}`.execute(db)).rows[0]!.senha_erros;
     const antes = await erros();
     const c = await novaConta();
     const resultados: string[] = [];
-    for (let i = 0; i < LIMITES_DO_FUNCIONARIO.conta10min + 1; i++) resultados.push((await erroDe(ligarContaAoFuncionario(db, c.segredo, { codigo: `ABCDEFG${"23456789"[i]}` }, { ip: null }))).codigo);
+    for (let i = 0; i < LIMITES_DO_FUNCIONARIO.conta10min + 1; i++) resultados.push((await erroDe(ligarContaAoFuncionario(db, c.segredo, { codigo: `ABCDEFGHJ${"23456789"[i]}` }, { ip: null }))).codigo);
     // As 5 primeiras chegam ao banco e erram; a 6ª é recusada pela rota ANTES do banco (nenhuma tentativa a mais).
     expect(resultados).toEqual(["sem_permissao", "sem_permissao", "sem_permissao", "sem_permissao", "sem_permissao", "bloqueado"]);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_codigo_tentativa WHERE conta_id = ${c.contaId}`.execute(db)).rows[0]!.n).toBe(5);
@@ -544,7 +546,7 @@ describe("exclusão a pedido (LGPD): o que fica guardado", () => {
     // Vínculos: funcionário (com tentativa errada na auditoria) e convênio (aprovado e depois desligado).
     const login = `func.apagar.${s}`;
     await criarUsuario(db, gerente, { nome: `Funcionário Apagar ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
-    await erroDe(ligarContaAoFuncionario(db, c.segredo, { codigo: "ABCD2345" }, { ip: "203.0.113.99" }));
+    await erroDe(ligarContaAoFuncionario(db, c.segredo, { codigo: "ABCDE23456" }, { ip: "203.0.113.99" }));
     await ligarContaAoFuncionario(db, c.segredo, { codigo: (await gerarMeuCodigoDaLoja(db, await atorDoCargo(db, "atendente", login), {})).codigo }, { ip: "203.0.113.99" });
     const cpf = cpfSorteado();
     const conv = (await salvarConvenio(db, dono, {

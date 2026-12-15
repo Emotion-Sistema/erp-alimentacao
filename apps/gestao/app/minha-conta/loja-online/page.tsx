@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * "Ligar minha conta da loja online" (decisão 0061), no modelo Configurações da pessoa, como Minha conta (decisão 0042):
- * o próprio funcionário gera o código de uso único (8 caracteres, 10 minutos, uma vez só) e digita na conta dele da loja
+ * o próprio funcionário gera o código de uso único (10 caracteres, 10 minutos, uma vez só) e digita na conta dele da loja
  * online. Assim a loja nunca recebe a senha. A permissão (`loja_online.ligar_minha_conta`, todos os cargos) é conferida
  * aqui e em cada rota.
  */
