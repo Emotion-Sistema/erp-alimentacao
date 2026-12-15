@@ -4,6 +4,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [x] ✔ 15/12/2026 (página de andamento): hipóteses das decisões **0057** (pagamento online, parte 1) e **0058** (cartão e devolução) aprovadas com "ok".
 - [ ] 👉 Layout novo (decisão 0042, terminado em 08/12/2026): olhar as fotos de antes e depois e passear na homologação com um sócio, o gerente, o caixa, o atendente e a cozinheira (no computador e no celular).
 - [x] ✔ 15/12/2026 (página de andamento): **Sim**, o financeiro vê os Custos do estoque (ajuste a fazer no código). Pergunta era: o **financeiro** deve ver os **Custos do estoque**? Hoje o servidor exige uma área do estoque, então o item saiu do menu dele.
 - [ ] 👉 Layout novo, confirmar as hipóteses: Cofre só para ver no aplicativo Financeiro; "Visitados" embaixo dos grupos do menu; botão principal claro em #b8470e; nome curto "Ingred." na barra de baixo; "Vendas" = itens enviados à produção sem os cancelados.

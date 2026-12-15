@@ -129,6 +129,8 @@ Fatos:
   cartão ou estorno sem caixa gravados (revisão, ajuste 3: o histórico do dinheiro não se apaga).
 
 ## Hipóteses para o "ok" do responsável
+
+**Aprovadas pelo responsável em 15/12/2026** ("ok" na página de andamento).
 - **H1.** Na homologação o cartão de teste pede o mesmo código de teste do "Simular pagamento" do Pix; no treino, não.
 - **H2.** Cartão recusado: o cliente fica no carrinho (com uma chave nova) e pode tentar outro cartão ou o Pix.
 - **H3.** O cartão online entra no Pago como **crédito**, sem bandeira nem comprovante (débito online fica para quando o
