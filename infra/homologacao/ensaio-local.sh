@@ -81,7 +81,7 @@ como_loja() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_LOJA=' "$TEMP/er
 como_loja "SELECT count(*) FROM produto" >/dev/null || falha "a loja não lê o cardápio"
 como_loja "SELECT count(*) FROM loja_pedido" >/dev/null || falha "a loja não lê os pedidos online"
 for t in auditoria sessao caixa_sessao caixa_config fin_lancamento convenio_fatura_quitacao empresa_orcamento loja_estorno; do
-  como_loja "SELECT 1 FROM $t LIMIT 1" 2>/dev/null && falha "a loja conseguiu ler a tabela interna $t"
+  como_loja "SELECT * FROM $t LIMIT 1" 2>/dev/null && falha "a loja conseguiu ler a tabela interna $t"
 done
 como_loja "SELECT totp_segredo FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu o segundo fator"
 como_loja "DELETE FROM pedido" 2>/dev/null && falha "a loja conseguiu apagar pedido"

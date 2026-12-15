@@ -96,6 +96,9 @@ export async function bancoDaLoja(db: Banco): Promise<Banco> {
   await sql`GRANT erp_loja TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
   await sql.raw(permissoesDaLoja()).execute(db);
   const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
-  u.searchParams.set("options", "-c role=erp_loja");
+  // Plano genérico sempre: o PostgreSQL confere a permissão de toda tabela da consulta do gatilho mesmo quando a condição
+  // já é falsa, mas só quando o plano é o genérico (depois de algumas execuções na mesma conexão). Forçado aqui, uma
+  // tabela que falte na lista da loja aparece no primeiro teste, e não depois de muitas vendas no servidor.
+  u.searchParams.set("options", "-c role=erp_loja -c plan_cache_mode=force_generic_plan");
   return criarBanco(u.href, 5);
 }

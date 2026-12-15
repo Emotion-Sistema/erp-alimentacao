@@ -38,8 +38,8 @@ describe("o papel da loja pública (erp_loja)", () => {
   });
 
   it("não lê o que não é da loja: auditoria, sessões da gestão, financeiro, caixa (e a credencial do Pix nele), a fatura... e o segundo fator", async () => {
-    for (const tabela of ["auditoria", "sessao", "fin_lancamento", "caixa_sessao", "caixa_config", "convenio_fatura_quitacao", "fiscal_documento", "estoque_contagem", "treino_registro", "empresa_orcamento"])
-      await expect(sql`SELECT 1 FROM ${sql.table(tabela)} LIMIT 1`.execute(loja), tabela).rejects.toThrow(negado);
+    for (const tabela of ["auditoria", "sessao", "fin_lancamento", "caixa_sessao", "caixa_config", "convenio_fatura_quitacao", "fiscal_documento", "fornecedor", "estoque_recebimento", "treino_registro", "empresa_orcamento"])
+      await expect(sql`SELECT * FROM ${sql.table(tabela)} LIMIT 1`.execute(loja), tabela).rejects.toThrow(negado);
     await expect(sql`SELECT totp_segredo FROM usuario LIMIT 1`.execute(loja)).rejects.toThrow(negado);
     await expect(sql`SELECT codigo_hash FROM usuario LIMIT 1`.execute(loja)).rejects.toThrow(negado);
     await expect(sql`SELECT * FROM aviso LIMIT 1`.execute(loja)).rejects.toThrow(negado);

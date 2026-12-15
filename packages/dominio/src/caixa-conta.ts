@@ -41,7 +41,7 @@ import {
   type PagamentoDaConta,
 } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
-import { AUTOR_DO_PAGAMENTO_ONLINE, AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
+import { AUTOR_DA_FATURA_ONLINE, AUTOR_DO_PAGAMENTO_ONLINE, AUTOR_DO_PROVEDOR_PIX } from "./pix-comum";
 import { descontoDoConvenio } from "./convenios-comum";
 import { notaDoPedidoNoCaixa } from "./fiscal-caixa";
 import { contaQuitada, recusarPedidoOnline } from "./pedidos";
@@ -277,9 +277,11 @@ async function pagamentosDoPedido(db: Banco, pedidoId: number): Promise<Pagament
     loja_pagamento_id: number | null;
   }>`
     SELECT p.id, p.forma, p.pix_cobranca_id, p.loja_pagamento_id, p.bandeira, p.comprovante, p.valor_centavos AS valor, p.recebido_centavos AS recebido,
-      coalesce(u.nome, CASE WHEN p.loja_pagamento_id IS NOT NULL THEN ${AUTOR_DO_PAGAMENTO_ONLINE} ELSE ${AUTOR_DO_PROVEDOR_PIX} END) AS por, p.em, p.pagador,
+      coalesce(u.nome, CASE WHEN p.loja_pagamento_id IS NOT NULL THEN ${AUTOR_DO_PAGAMENTO_ONLINE}
+        WHEN p.loja_pedido_id IS NOT NULL THEN ${AUTOR_DA_FATURA_ONLINE} ELSE ${AUTOR_DO_PROVEDOR_PIX} END) AS por, p.em, p.pagador,
       e.motivo AS e_motivo, ua.nome AS e_autorizou, ue.nome AS e_por, e.em AS e_em
-    -- Sem pessoa: o Pago veio do provedor Pix (decisão 0043).
+    -- Sem pessoa: o Pago veio do provedor Pix (decisão 0043), da loja online (0057) ou é a fatura da empresa lançada pela loja
+    -- online (0059).
     FROM pedido_pagamento p LEFT JOIN usuario u ON u.id = p.por
     LEFT JOIN pedido_pagamento_estorno e ON e.pagamento_id = p.id
     LEFT JOIN usuario ua ON ua.id = e.autorizado_por

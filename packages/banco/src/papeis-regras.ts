@@ -46,21 +46,25 @@ export function nomeDoBancoDosPapeis(url: string): string {
  */
 export const TABELAS_DA_LOJA = {
   /**
-   * Só leitura: o cardápio, a disponibilidade, os horários, os preços, a estimativa, as regras da loja e do convênio, e a
+   * Só leitura: o cardápio (com combos, adicionais, tamanhos, alérgenos e embalagem), a disponibilidade, os horários, os
+   * preços, a estimativa, as regras da loja e do convênio, as conversões e a contagem aberta (a mensagem da baixa), e a
    * marca do banco de treino (a loja do treino confere ao ligar).
    */
   ler: [
-    "adicional", "categoria", "cliente_convenio_decisao", "cliente_convenio_fim", "convenio", "convenio_fatura",
-    "convenio_pessoa", "convenio_pessoa_versao", "convenio_versao", "estimativa_config", "estoque_linha",
-    "estoque_lote", "estoque_margem_online", "ficha", "ficha_item", "ficha_pendencia", "ficha_versao",
-    "fiscal_config", "funcionario_desconto_config", "grupo_adicional", "horario_unidade", "horario_unidade_data",
-    "horario_venda", "horario_venda_data", "ingrediente", "loja_online_bairro", "loja_online_bairro_versao",
+    "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "cliente_convenio_fim", "combo_opcao",
+    "combo_parte", "convenio", "convenio_fatura", "convenio_pessoa", "convenio_pessoa_versao", "convenio_versao",
+    "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim", "estoque_contagem_item",
+    "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config", "ficha_item",
+    "ficha_pendencia", "ficha_versao", "fiscal_config", "funcionario_desconto_config", "grupo_adicional",
+    "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data", "ingrediente",
+    "ingrediente_alergenico", "ingrediente_conversao", "loja_online_bairro", "loja_online_bairro_versao",
     "loja_online_config", "loja_pedido_cancelamento", "mesa_numero", "mesa_qr", "pausa_venda", "pedido_conta_pedida",
-    "pedido_divisao", "pedido_item_cancelamento", "pedido_prioridade", "pedido_rodada_entregue",
-    "pedido_rodada_liberacao", "pedido_rodada_receber", "pix_cobranca", "producao_item_evento", "produto",
-    "produto_acabou", "produto_acabou_fim", "produto_foto", "produto_grupo_adicional", "produto_tamanho",
-    "produto_tempo_medido", "retirada", "retirada_evento", "rodada_estimativa", "site_unidade", "tipo_producao",
-    "tipo_producao_capacidade_turno", "treino_ambiente", "turno", "unidade", "usuario_perfil",
+    "pedido_divisao", "pedido_divisao_regra", "pedido_item_cancelamento", "pedido_prioridade",
+    "pedido_rodada_entregue", "pedido_rodada_liberacao", "pedido_rodada_receber", "pedido_servico_config",
+    "pix_cobranca", "producao_item_evento", "produto", "produto_acabou", "produto_acabou_fim", "produto_foto",
+    "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido", "retirada", "retirada_evento",
+    "rodada_estimativa", "site_unidade", "tipo_producao", "tipo_producao_capacidade_turno", "treino_ambiente",
+    "turno", "unidade", "usuario_perfil",
   ],
   /** Leitura e inserção (histórico: nada muda depois): o pedido online, a conta do cliente, a baixa, os tickets, a outbox. */
   inserir: [
@@ -94,12 +98,18 @@ export const TABELAS_DA_LOJA = {
   ],
   /**
    * Colunas que a loja lê de tabelas que ela não lê inteiras: do usuário, nunca o segundo fator nem os bloqueios; do aviso
-   * e da outbox, o id (que a inserção devolve) e, no aviso, o que o "chamar o garçom" da mesa confere (um a cada 5 min).
+   * e da outbox, o id (que a inserção devolve) e, no aviso, o que o "chamar o garçom" da mesa confere (um a cada 5 min); e
+   * as que os gatilhos leem (abaixo).
    */
   colunas: {
     usuario: ["id", "nome", "login", "ativo", "desligado_em", "senha_hash"],
     aviso: ["id", "unidade_id", "tipo", "dados", "criado_em"],
     outbox_evento: ["id"],
+    // Lidas por gatilhos das tabelas que a loja grava (o PostgreSQL confere a permissão de toda tabela da consulta do
+    // gatilho, mesmo quando a condição já é falsa): a devolução do pagamento (loja_pagamento_so_avanca) e a nota do pedido
+    // (fiscal_pedir_nota_no_pago). Só as colunas que eles leem.
+    loja_estorno: ["loja_pagamento_id", "estado"],
+    fiscal_documento: ["pedido_id"],
   } as Record<string, string[]>,
 };
 

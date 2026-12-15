@@ -164,8 +164,9 @@ Fatos:
   - a função que confirma a devolução continua chamável pelo aplicativo e pelo worker (são eles que falam com o provedor):
     o banco garante o caminho e os valores, não a assinatura do provedor, que é conferida no código.
 - Pendências:
-  - o recebido e o devolvido online no financeiro (conciliação com o extrato do provedor) e a fatura da empresa na nota
-    fiscal (com o contador);
+  - o recebido e o devolvido online no financeiro (conciliação com o extrato do provedor; vale também para a parte da
+    empresa dos pedidos online, que entra na fatura do convênio, mas não passa pelo fechamento de caixa nenhum) e a fatura
+    da empresa na nota fiscal (com o contador);
   - o adaptador real do cartão e do Pix (o responsável escolhe o provedor);
   - o acompanhamento completo e a entrega (E28 e E29), com o "Entregue" que fecha o pedido online pago.
 
