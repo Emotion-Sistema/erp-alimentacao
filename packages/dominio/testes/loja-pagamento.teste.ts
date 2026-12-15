@@ -482,7 +482,19 @@ describe("revisão: a equipe não mexe no pedido online (B1) e a conta tem de ba
     const tecnico = await atorDaLojaOnline(db, gerente.unidadeId!);
     const rodada = (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]!.id;
     await soltarReserva(db, tecnico, { pedidoId: x.pedido, rodadaId: rodada });
-    await lancarItemNoPedido(db, tecnico, { pedidoId: x.pedido, produtoId: b.prato, quantidade: 1 });
+    // Desde a decisão 0060 (revisão), o banco nem deixa: os itens do pedido online não mudam depois do "Pagar".
+    await expect(lancarItemNoPedido(db, tecnico, { pedidoId: x.pedido, produtoId: b.prato, quantidade: 1 })).rejects.toThrow(/Os itens do pedido online não mudam/);
+    // A defesa do código continua (se um dia o banco deixar passar): com a trava desligada só neste passo, a conta que
+    // mudou não vai para a cozinha.
+    await sql`ALTER TABLE pedido_item DISABLE TRIGGER pedido_item_do_pedido_online`.execute(db);
+    try {
+      const { itemId } = await lancarItemNoPedido(db, tecnico, { pedidoId: x.pedido, produtoId: b.prato, quantidade: 1 });
+      // Com o preço já gravado, como o "Pagar" grava (o envio não mexe em item com preço).
+      await sql`UPDATE pedido_item n SET unitario_centavos = v.unitario_centavos, total_centavos = v.unitario_centavos, preco = v.preco
+        FROM pedido_item v WHERE n.id = ${itemId} AND v.rodada_id = n.rodada_id AND v.id <> n.id AND v.unitario_centavos IS NOT NULL`.execute(db);
+    } finally {
+      await sql`ALTER TABLE pedido_item ENABLE TRIGGER pedido_item_do_pedido_online`.execute(db);
+    }
     expect((await (await bancoPaga(x.txid!)).tratar()).resultados).toEqual(["conta_mudou"]);
     expect(await doCarrinho(c.chave)).toMatchObject({ estado: "estorno_pendente", motivo: "conta_mudou" });
     expect(await efeitos(x.pedido)).toEqual({ baixas: 0, tickets: 0, pagos: 0, quitadas: 0, eventos: 0, cancelado: 1 });
