@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { URL_LOJA } from "./playwright.config";
-import { abrirLojaParaOTeste, avisoNaTela, consultar, semEstouroDeLargura, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, avisoNaTela, consultar, entrar, semEstouroDeLargura, voltarHorarioDaLoja } from "./ajudas";
 
 /**
  * Conta do cliente e aplicativo instalável da loja online (E26 parte 2, decisão 0053). No celular (390), no tablet (1280)
@@ -84,30 +84,61 @@ for (const t of TAMANHOS) {
   }
 }
 
-test("funcionário liga a conta com o usuário e a senha do sistema: 15% sobre produtos e entrega no resumo", async ({ page }) => {
+test("funcionário liga a conta com o código gerado na gestão (sem senha na loja): 15% sobre produtos e entrega no resumo", async ({ page, context }) => {
+  // Decisão 0061: o funcionário gera o código na gestão ("Ligar minha conta da loja online") e digita na loja.
   await page.setViewportSize({ width: 1440, height: 900 });
-  await criarConta(page, `tela.func.${Date.now()}@exemplo.com`);
-  const bloco = page.getByTestId("conta-funcionario");
-  await bloco.getByLabel("Usuário do sistema").fill("atendente");
-  await bloco.getByLabel("Senha do sistema").fill("senha-errada-1");
+  await entrar(page, "atendente");
+  await page.goto("/minha-conta/loja-online");
+  await page.getByRole("button", { name: "Gerar código" }).click();
+  const codigo = (await page.getByTestId("codigo-gerado").textContent())!.replace(/[\s-]/g, "");
+  expect(codigo).toMatch(/^[2-9A-HJKMNP-Z]{10}$/);
+
+  const loja = await context.newPage();
+  await loja.setViewportSize({ width: 390, height: 844 });
+  await criarConta(loja, `tela.func.${Date.now()}@exemplo.com`);
+  const bloco = loja.getByTestId("conta-funcionario");
+  // Nada de usuário e senha do sistema na loja: só o código, com o passo a passo.
+  await expect(bloco.getByLabel("Senha do sistema")).toHaveCount(0);
+  await expect(bloco.getByLabel("Usuário do sistema")).toHaveCount(0);
+  await expect(bloco.getByTestId("passos-do-codigo")).toContainText("Ligar minha conta da loja online");
+  await expect(bloco.getByTestId("passos-do-codigo")).toContainText("Gerar código");
+  // Código errado: a mensagem única, e o campo esvazia (o código serve uma vez só).
+  await bloco.getByLabel("Código gerado na gestão").fill("ABCDE 23456");
   await bloco.getByRole("button", { name: "Ligar o desconto" }).click();
-  // Uma mensagem só para qualquer falha (não diz se o login existe nem se a senha errou).
-  await expect(avisoNaTela(page)).toContainText("Não deu para ligar o desconto de funcionário com estes dados.");
-  await expect(bloco.getByLabel("Senha do sistema")).toHaveValue("");
-  await bloco.getByLabel("Senha do sistema").fill("senha-de-teste-123");
+  await expect(avisoNaTela(loja)).toContainText("Não deu para ligar o desconto de funcionário com estes dados.");
+  await expect(bloco.getByLabel("Código gerado na gestão")).toHaveValue("");
+  // Formato errado (com O e 1): explica o formato.
+  await bloco.getByLabel("Código gerado na gestão").fill("OOOOO11111");
+  await bloco.getByRole("button", { name: "Ligar o desconto" }).click();
+  await expect(avisoNaTela(loja)).toContainText("O código tem 10 letras e números");
+  // O código certo, digitado em minúsculas e com espaço.
+  await bloco.getByLabel("Código gerado na gestão").fill(`${codigo.slice(0, 5).toLowerCase()} ${codigo.slice(5)}`);
   await bloco.getByRole("button", { name: "Ligar o desconto" }).click();
   await expect(bloco).toContainText("Sua conta está ligada ao cadastro de funcionário");
-  await page.goto(URL_LOJA + "/cardapio");
-  await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
-  await page.getByLabel("Retirar na loja").check();
+  await semEstouroDeLargura(loja);
+  await loja.goto(URL_LOJA + "/cardapio");
+  await produto(loja, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+  await abrirPedidoNoCelular(loja);
+  await loja.getByLabel("Retirar na loja").check();
   // R$ 6,50 com 15%: R$ 0,98 de desconto (meio centavo para cima), total R$ 5,52.
-  await expect(page.getByTestId("resumo-desconto")).toHaveText("− R$ 0,98");
-  await expect(page.getByTestId("resumo-total")).toHaveText("R$ 5,52");
-  await expect(page.getByTestId("resumo")).toContainText("Desconto de funcionário (15%)");
-  // Desliga (o desconto some do resumo).
-  await page.goto(URL_LOJA + "/entrar");
-  await page.getByTestId("conta-funcionario").getByRole("button", { name: "Desligar" }).click();
-  await expect(page.getByTestId("conta-funcionario")).toContainText("Trabalha na E-MOTION?");
+  await expect(loja.getByTestId("resumo-desconto")).toHaveText("− R$ 0,98");
+  await expect(loja.getByTestId("resumo-total")).toHaveText("R$ 5,52");
+  await expect(loja.getByTestId("resumo")).toContainText("Desconto de funcionário (15%)");
+
+  // Na gestão, a conta aparece ligada; o código já usado não aparece de novo.
+  await page.reload();
+  await expect(page.getByTestId("situacao-da-conta")).toContainText("Ligada");
+  await expect(page.getByTestId("codigo-gerado")).toHaveCount(0);
+  await expect(page.getByTestId("codigo-aberto")).toHaveCount(0);
+
+  // Desliga na loja (o desconto some) e o mesmo código não serve de novo.
+  await loja.goto(URL_LOJA + "/entrar");
+  await loja.getByTestId("conta-funcionario").getByRole("button", { name: "Desligar" }).click();
+  await expect(loja.getByTestId("conta-funcionario")).toContainText("Trabalha na E-MOTION?");
+  await loja.getByTestId("conta-funcionario").getByLabel("Código gerado na gestão").fill(codigo);
+  await loja.getByTestId("conta-funcionario").getByRole("button", { name: "Ligar o desconto" }).click();
+  await expect(avisoNaTela(loja)).toContainText("Não deu para ligar o desconto de funcionário com estes dados.");
+  expect(consultar("SELECT string_agg(resultado, ',' ORDER BY id) FROM loja_codigo_tentativa WHERE conta_id = (SELECT max(conta_id) FROM cliente_dados WHERE email LIKE 'tela.func.%')")).toBe("errado,ligou,usado");
 });
 
 test("convênio na loja: o pedido fica aguardando a confirmação, com a mesma resposta, sem dizer a empresa; dá para desistir", async ({ page }) => {

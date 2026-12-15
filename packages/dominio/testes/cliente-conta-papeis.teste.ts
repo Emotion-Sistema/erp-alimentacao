@@ -33,6 +33,10 @@ beforeAll(async () => {
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
     END $$`.execute(db);
   await sql`GRANT erp_app, erp_worker TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
+  // Começa como no CI (papéis criados depois das migrações, sem nenhuma função): sem isto, num PostgreSQL onde os papéis
+  // já existiam ao migrar, as migrações davam o EXECUTE sozinhas e o teste não via o que a implantação aplica. Depois,
+  // só o que a implantação aplica (PERMISSOES_DAS_TABELAS, com as funções, como o papeis.ts).
+  await sql`REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA public FROM erp_app, erp_worker`.execute(db);
   await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
   app = comoPapel("erp_app");
   worker = comoPapel("erp_worker");
@@ -77,9 +81,15 @@ describe("o aplicativo (erp_app) só apaga nas tabelas da exclusão", () => {
     await expect(sql`DELETE FROM auditoria WHERE id = -1`.execute(app)).rejects.toThrow(negado);
     await expect(sql`DELETE FROM pedido WHERE id = -1`.execute(app)).rejects.toThrow(negado);
     await expect(sql`TRUNCATE cliente_codigo`.execute(app)).rejects.toThrow(negado);
-    // Nos vínculos, tem a permissão, mas fora da exclusão o gatilho recusa.
-    await expect(sql`DELETE FROM cliente_convenio_pedido WHERE conta_id = ${c.contaId}`.execute(app)).rejects.toThrow(/só de inserção/);
-    await expect(sql`DELETE FROM cliente_funcionario_fim WHERE vinculo_id IN (SELECT id FROM cliente_funcionario WHERE conta_id = ${c.contaId})`.execute(app)).rejects.toThrow(/só de inserção/);
+    // Nos vínculos (revisão da 0061): o aplicativo não tem mais DELETE, nem ligando o parâmetro da exclusão (qualquer papel
+    // liga); só a função loja_conta_apagar_vinculos apaga, e só de conta já apagada.
+    await app.connection().execute(async (cx) => {
+      await sql`SET erp.exclusao_lgpd = 'sim'`.execute(cx);
+      for (const t of ["cliente_funcionario", "cliente_funcionario_fim", "cliente_convenio_pedido", "cliente_convenio_decisao", "cliente_convenio_fim"])
+        await expect(sql`DELETE FROM ${sql.table(t)} WHERE false`.execute(cx), t).rejects.toThrow(negado);
+      await expect(sql`SELECT loja_conta_apagar_vinculos(${c.contaId})`.execute(cx)).rejects.toThrow(/conta apagada/);
+      await sql`RESET erp.exclusao_lgpd`.execute(cx);
+    });
     // Tudo continua lá.
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM cliente_convenio_pedido WHERE conta_id = ${c.contaId}`.execute(db)).rows[0]!.n).toBe(1);
   });

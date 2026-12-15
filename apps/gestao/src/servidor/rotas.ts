@@ -221,6 +221,7 @@ import { estornarQuitacaoDaFatura, extratoDaFatura, faturasDoMes, fecharFatura, 
 import { caixasAbertos, contagemSurpresa, estornarQuitacao, quitacoesDoMeuCaixa } from "@erp/dominio";
 import { conferirFechamento, listarEnvelopes, listarFechamentos, recontarEnvelope, relatorioDoFechamento } from "@erp/dominio";
 import { contasAReceberDosFuncionarios, extratoParaOFinanceiro, faturamentoDoPeriodo, mudarAvisoDaConta, origemDoFaturamento, verAvisoDaConta } from "@erp/dominio";
+import { gerarMeuCodigoDaLoja, situacaoDoMeuCodigoDaLoja } from "@erp/dominio";
 import { aplicarDescontoFuncionario, extratoDoFuncionario, meuExtrato, mudarDescontoDoFuncionario, quitarContaDoFuncionario, relatorioDeConsumo, verDescontoDoFuncionario } from "@erp/dominio";
 import { aplicarDesconto, dividirConta, estornarPagamento, painelDeContas, pedirConta, quitarSemValor, receberPagamento, verConta } from "@erp/dominio";
 import {
@@ -1276,6 +1277,14 @@ export const gravarPorcentoDoFuncionario = seguro(async (req) => json(await muda
 export const verContaDoFuncionario = seguro(async (req) => json(await extratoDoFuncionario(obterBanco(), await ator(req), { login: new URL(req.url).searchParams.get("login") ?? "" })));
 export const quitarFuncionario = seguro(async (req) => json(await quitarContaDoFuncionario(obterBanco(), await ator(req), await corpoJsonLimitado(req, 2048, "Dados inválidos."))));
 export const verMeuExtrato = seguro(async (req) => json(await meuExtrato(obterBanco(), await ator(req))));
+
+// ---------- "Ligar minha conta da loja online" (decisão 0061; loja_online.ligar_minha_conta) ----------
+/** GET: se há código aberto (até quando; o código não aparece de novo) e se a conta da loja já está ligada. */
+export const verMeuCodigoDaLoja = seguro(async (req) => json(await situacaoDoMeuCodigoDaLoja(obterBanco(), await ator(req))));
+/** POST (corpo vazio): gera o código da própria pessoa; o anterior acaba. Sem cache, como toda resposta (o código aparece uma vez). */
+export const gerarCodigoDaLoja = seguro(async (req) =>
+  json(await gerarMeuCodigoDaLoja(obterBanco(), await ator(req), await corpoJsonLimitado(req, 256, "Dados inválidos."))),
+);
 // ---------- caixa: fechamentos para o gerente (E18 parte 1, decisão 0039) ----------
 export const verFechamentosDoCaixa = seguro(async (req) => {
   const q = new URL(req.url).searchParams;

@@ -121,6 +121,16 @@ export function atalhosDoCargo(cargo: string): Atalho[] {
       palavras: "cargos permissoes permissao pode fazer acesso",
     });
   atalhos.push({ chave: "tela:/minha-conta", titulo: "Minha conta", detalhe: "Seus dados e o seu código da cozinha", caminho: "/minha-conta", icone: "pessoas", palavras: "meus dados meu codigo conta" });
+  // Ligar minha conta da loja online (decisão 0061): com a ação da tela.
+  if (pode(cargo, "loja_online.ligar_minha_conta"))
+    atalhos.push({
+      chave: "tela:/minha-conta/loja-online",
+      titulo: "Ligar minha conta da loja online",
+      detalhe: "O código de uso único do desconto de funcionário",
+      caminho: "/minha-conta/loja-online",
+      icone: "pessoas",
+      palavras: "loja online delivery desconto funcionario codigo ligar conta",
+    });
   return atalhos;
 }
 

@@ -1,5 +1,6 @@
 /**
- * As permissões do aplicativo (erp_app) e do worker (erp_worker) nas tabelas, que o papeis.ts aplica a cada implantação.
+ * As permissões do aplicativo (erp_app) e do worker (erp_worker) nas tabelas e nas funções, que o papeis.ts aplica a cada
+ * implantação.
  * Ficam aqui para o teste aplicar exatamente as mesmas (packages/banco/testes/papeis-permissoes.teste.ts).
  */
 export const PERMISSOES_DAS_TABELAS = `
@@ -12,13 +13,17 @@ export const PERMISSOES_DAS_TABELAS = `
     REVOKE INSERT, UPDATE ON unidade_medida FROM erp_app, erp_worker;
     -- Contador do limite de requisições da página pública (não é histórico): a loja limpa as janelas velhas.
     GRANT DELETE ON limite_publico TO erp_app;
-    -- Conta do cliente da loja online (migração 0070, decisão 0053): a exclusão a pedido (LGPD) apaga os dados pessoais e
-    -- os vínculos; os códigos de entrada e os contadores de tentativas são limpos ao passar do prazo (pela loja e, de hora
-    -- em hora, pelo worker). Nos vínculos, o gatilho recusa o DELETE fora da exclusão (erp.exclusao_lgpd ligado na própria
-    -- transação). Eventos, aceites e a própria conta nunca se apagam.
-    GRANT DELETE ON cliente_dados, cliente_codigo, limite_tentativa, cliente_funcionario, cliente_funcionario_fim,
-      cliente_convenio_pedido, cliente_convenio_decisao, cliente_convenio_fim TO erp_app;
+    -- Conta do cliente da loja online (migração 0070, decisão 0053): a exclusão a pedido (LGPD) apaga os dados pessoais;
+    -- os códigos de entrada e os contadores de tentativas são limpos ao passar do prazo (pela loja e, de hora em hora,
+    -- pelo worker). Os vínculos (funcionário e convênio) só se apagam pela função loja_conta_apagar_vinculos, que confere
+    -- que a conta foi apagada (revisão da decisão 0061: com DELETE direto, qualquer papel ligava erp.exclusao_lgpd e apagava
+    -- o fim de um vínculo encerrado). Eventos, aceites e a própria conta nunca se apagam.
+    GRANT DELETE ON cliente_dados, cliente_codigo, limite_tentativa TO erp_app;
     GRANT DELETE ON cliente_codigo, limite_tentativa TO erp_worker;
+    -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
+    -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
+    -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
+    GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO erp_app, erp_worker;
 `;
 
 /**
@@ -52,7 +57,7 @@ export const TABELAS_DA_LOJA = {
    */
   ler: [
     "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "combo_opcao", "combo_parte",
-    "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
+    "cliente_funcionario", "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
     "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config",
     "ficha_item", "ficha_pendencia", "ficha_versao", "fiscal_config", "funcionario_desconto_config",
     "grupo_adicional", "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data",
@@ -65,10 +70,14 @@ export const TABELAS_DA_LOJA = {
     "retirada", "retirada_evento", "rodada_estimativa", "site_unidade", "tipo_producao",
     "tipo_producao_capacidade_turno", "treino_ambiente", "turno", "unidade", "usuario_perfil",
   ],
-  /** Leitura e inserção (histórico: nada muda depois): o pedido online, a conta do cliente, a baixa, os tickets, a outbox. */
+  /**
+   * Leitura e inserção (histórico: nada muda depois): o pedido online, a conta do cliente, a baixa, os tickets, a outbox.
+   * O vínculo de funcionário (`cliente_funcionario`) NÃO: desde a decisão 0061 ele só nasce pela função loja_codigo_usar,
+   * com o código de uso único gerado na gestão (a loja só lê, desliga e apaga na exclusão a pedido).
+   */
   inserir: [
     "cartao_simulador_cobranca", "cliente_conta", "cliente_conta_fim", "cliente_convenio_fim",
-    "cliente_convenio_pedido", "cliente_funcionario", "cliente_funcionario_fim", "estoque_movimento",
+    "cliente_convenio_pedido", "cliente_funcionario_fim", "estoque_movimento",
     "estoque_movimento_item", "estoque_movimento_linha", "estoque_reserva_fim", "estoque_reserva_linha",
     "loja_pedido", "loja_pedido_contato", "loja_pedido_link", "mesa_sessao", "mesa_sessao_evento",
     "pedido_conta_evento", "pedido_desconto", "pedido_fim", "pedido_item_consumo", "pedido_pagamento",
@@ -91,19 +100,20 @@ export const TABELAS_DA_LOJA = {
     "auditoria", "aviso", "cliente_aceite", "cliente_evento", "estoque_reposicao_evento", "outbox_evento",
     "pedido_rodada_evento",
   ],
-  /** Apagar: os contadores de limite e a exclusão a pedido da conta do cliente (LGPD, decisão 0053; o gatilho confere). */
-  apagar: [
-    "cliente_codigo", "cliente_convenio_decisao", "cliente_convenio_fim", "cliente_convenio_pedido", "cliente_dados",
-    "cliente_funcionario", "cliente_funcionario_fim", "limite_publico", "limite_tentativa",
-  ],
+  /**
+   * Apagar: os contadores de limite e os dados pessoais na exclusão a pedido da conta do cliente (LGPD, decisão 0053). Os
+   * vínculos (funcionário e convênio) não: só pela função loja_conta_apagar_vinculos, com a conta já apagada (revisão
+   * da decisão 0061).
+   */
+  apagar: ["cliente_codigo", "cliente_dados", "limite_publico", "limite_tentativa"],
   /**
    * Colunas que a loja lê de tabelas que ela não lê inteiras: do usuário, nunca a senha, o segundo fator nem os bloqueios; do aviso
    * e da outbox, o id (que a inserção devolve) e, no aviso, o que o "chamar o garçom" da mesa confere (um a cada 5 min); e
    * as que os gatilhos leem (abaixo).
    */
   colunas: {
-    // Da equipe, só o nome e se está ativa (nem o login: o autor técnico vem da função loja_autor_tecnico; o resumo da
-    // senha, só pela função loja_funcionario_para_ligar).
+    // Da equipe, só o nome e se está ativa (nem o login: o autor técnico vem da função loja_autor_tecnico; nem o resumo
+    // da senha: desde a decisão 0061 a loja não recebe nenhum dado de senha, o funcionário liga com o código de uso único).
     usuario: ["id", "nome", "ativo"],
     // Do convênio, só quem é de qual unidade (o sal, só pela função loja_convenio_para_conferir); da fatura, só se o mês
     // está fechado (o lançamento confere). A lista de pessoas não: só pelas funções do convênio.
@@ -120,8 +130,8 @@ export const TABELAS_DA_LOJA = {
 };
 
 /**
- * As funções que a loja chama direto (as dos gatilhos não precisam de EXECUTE). SECURITY DEFINER, só as seis estreitas
- * (nunca a que confirma a devolução nem as do site).
+ * As funções que a loja chama direto (as dos gatilhos não precisam de EXECUTE). SECURITY DEFINER, só as estreitas
+ * (nunca a que confirma a devolução nem as do site). Nenhuma devolve dado de senha da equipe (decisão 0061).
  */
 export const FUNCOES_DA_LOJA: string[] = [
   "fim_do_aviso(integer, timestamp with time zone)",
@@ -129,11 +139,16 @@ export const FUNCOES_DA_LOJA: string[] = [
   // As funções estreitas (SECURITY DEFINER, revisão da 0059): devolvem só o necessário do cadastro da equipe e da lista do
   // convênio, sem a loja ler essas tabelas.
   "loja_autor_tecnico()",
+  // O código de uso único do funcionário (decisão 0061): tentar (registra e confere, sem dizer o resultado) e usar (em
+  // outra transação: sim ou não e o vínculo).
+  "loja_codigo_tentar(integer, text)",
+  "loja_codigo_usar(bigint, integer)",
+  // A exclusão a pedido (LGPD): os vínculos da conta já apagada (revisão da 0061).
+  "loja_conta_apagar_vinculos(integer)",
   "loja_convenio_para_conferir(integer, text)",
   "loja_convenio_pessoa_ativa(integer, integer)",
   "loja_convenio_pessoa_do_resumo(integer, text, text, text)",
   "loja_fatura_online_confere(integer, integer, integer, integer, integer)",
-  "loja_funcionario_para_ligar(text)",
   "situacao_de_venda(integer, text, integer, timestamp with time zone)",
   "turno_em(integer, timestamp with time zone)",
 ];

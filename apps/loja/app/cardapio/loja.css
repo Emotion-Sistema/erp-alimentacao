@@ -99,6 +99,9 @@
 .lo-conta { max-width: 640px; overflow-wrap: anywhere; }
 .lo-conta .lo-cartao h2 { font-size: 1.125rem; }
 .lo-codigo { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; letter-spacing: 0.08em; white-space: nowrap; }
+/* Código de uso único do funcionário (decisão 0061): letras de mesma largura, fácil de conferir com a tela da gestão. */
+.lo-entrada--codigo { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 1.25rem; letter-spacing: 0.12em; text-transform: uppercase; }
+.lo-passos { margin: 0; padding-left: 1.25rem; display: grid; gap: 4px; color: var(--cor-texto-suave); line-height: 1.5; }
 /* Acompanhamento do pedido online (E27): a situação em destaque, o Pix copia e cola e o resumo. */
 .lo-pedido { border-left: 4px solid var(--cor-borda); }
 .lo-pedido--pago { border-left-color: var(--cor-sucesso); }

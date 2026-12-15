@@ -11,6 +11,7 @@ import {
   criarUsuario,
   ENTRADAS_POR_EMAIL,
   enviadorSimulado,
+  gerarMeuCodigoDaLoja,
   PEDIDO_DE_CONVENIO_ENVIADO,
   resumoCurtoDoEmail,
   salvarBairroDaLojaOnline,
@@ -112,9 +113,12 @@ describe("API da conta do cliente", () => {
     const login = `func.api.${s}`;
     await criarUsuario(db, gerente, { nome: `Func API ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
     const cookie = await entrarPelaApi(`api.${s}.func@exemplo.com`);
-    // A senha errada é recusada com a mensagem única e fica na auditoria (a loja só registra; não lê; decisão 0059).
-    expect((await agir("funcionario", { cookie, corpo: { login, senha: "senha-errada-da-api" } })).status).toBe(403);
-    expect((await agir("funcionario", { cookie, corpo: { login, senha: SENHA_DE_TESTE } })).status).toBe(200);
+    // Decisão 0061: a loja não aceita mais usuário e senha (400); o código errado é recusado com a mensagem única (403);
+    // o código gerado pelo próprio funcionário na gestão liga (200).
+    expect((await agir("funcionario", { cookie, corpo: { login, senha: SENHA_DE_TESTE } })).status).toBe(400);
+    expect((await agir("funcionario", { cookie, corpo: { codigo: "ABCDE23456" } })).status).toBe(403);
+    const { codigo } = await gerarMeuCodigoDaLoja(db, await atorDoCargo(db, "atendente", login), {});
+    expect((await agir("funcionario", { cookie, corpo: { codigo: `${codigo.slice(0, 5)}-${codigo.slice(5).toLowerCase()}` } })).status).toBe(200);
     const corpo = { chave: `api-${randomUUID()}`, receber: "entrega", bairroId, endereco: { rua: "Rua A", numero: "1" }, itens: [{ produtoId, quantidade: 1 }] };
     const comConta = await (await loja.revisar(req("/api/loja/revisar", { corpo, cookie }))).json();
     expect(comConta).toMatchObject({ identificacao: "conta", descontoCentavos: 600, totalCentavos: 3400, desconto: { tipo: "funcionario" } });

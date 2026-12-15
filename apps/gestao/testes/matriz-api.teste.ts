@@ -53,6 +53,9 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/eu/cargo", acao: "sessao" },
   { metodo: "POST", caminho: "/api/eu/codigo", acao: "sessao" },
   { metodo: "POST", caminho: "/api/eu/preferencias", acao: "sessao" },
+  // "Ligar minha conta da loja online" (decisão 0061): todos os cargos; corpo inválido não grava (a permissão vem antes).
+  { metodo: "GET", caminho: "/api/eu/loja-online", acao: "loja_online.ligar_minha_conta", chamar: (c) => r.verMeuCodigoDaLoja(req("/api/eu/loja-online", "GET", c)) },
+  { metodo: "POST", caminho: "/api/eu/loja-online/codigo", acao: "loja_online.ligar_minha_conta", chamar: (c) => r.gerarCodigoDaLoja(req("/api/eu/loja-online/codigo", "POST", c, { invalido: 1 })) },
   // Menu da pessoa (decisão 0042): qualquer cargo, só as próprias preferências (testes em menu-api.teste.ts).
   { metodo: "GET", caminho: "/api/eu/menu", acao: "sessao" },
   { metodo: "POST", caminho: "/api/eu/menu", acao: "sessao" },

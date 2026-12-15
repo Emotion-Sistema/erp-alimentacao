@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { pode } from "@erp/dominio";
 import { Casca, nomeDoCargo } from "../Casca";
 import { BotaoExemplos } from "../Campo";
 import { Bloco } from "../configuracoes/contexto";
@@ -49,6 +51,17 @@ export default async function PaginaMinhaConta() {
             </dl>
           </Bloco>
           <MeuCodigo />
+          {pode(ator.cargoAtivo, "loja_online.ligar_minha_conta") && (
+            <Bloco
+              id="loja-online"
+              titulo="Loja online"
+              explicacao="Funcionário tem desconto na loja online. Para ligar a sua conta de cliente, gere um código de uso único (você nunca digita a senha do sistema na loja)."
+            >
+              <Link href="/minha-conta/loja-online" className="erp-botao erp-botao--secundario mc-link" data-testid="ir-para-loja-online">
+                Ligar minha conta da loja online
+              </Link>
+            </Bloco>
+          )}
         </section>
         <MinhaContaNaLoja />
       </div>

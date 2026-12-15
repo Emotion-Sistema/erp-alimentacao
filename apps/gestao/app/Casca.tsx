@@ -208,6 +208,11 @@ export async function Casca({
                 <Link href="/minha-conta" className="casca__link">
                   Minha conta
                 </Link>
+                {pode(ator.cargoAtivo, "loja_online.ligar_minha_conta") && (
+                  <Link href="/minha-conta/loja-online" className="casca__link">
+                    Ligar minha conta da loja online
+                  </Link>
+                )}
                 <BotaoSair />
               </div>
             </div>

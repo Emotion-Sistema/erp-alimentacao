@@ -94,10 +94,10 @@ await comoAdmin(async (c) => {
   await c.query(`
     ${PERMISSOES_DAS_TABELAS}
     -- Funções (migração 0053): ninguém executa por ser PUBLIC. O aplicativo e o worker executam todas (as
-    -- de hoje e as que as próximas migrações do erp_dono criarem); os papéis do site, só as suas, abaixo.
+    -- de hoje, pelo PERMISSOES_DAS_TABELAS acima, e as que as próximas migrações do erp_dono criarem); os papéis do
+    -- site, só as suas, abaixo.
     REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA public FROM PUBLIC;
     ALTER DEFAULT PRIVILEGES FOR ROLE erp_dono REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
-    GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO erp_app, erp_worker;
     ALTER DEFAULT PRIVILEGES FOR ROLE erp_dono IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO erp_app, erp_worker;
     -- O site (migração 0052): nada de tabela; só as visões vitrine_* e a função da situação de venda.
     REVOKE ALL ON ALL TABLES IN SCHEMA public FROM erp_site;
@@ -133,7 +133,10 @@ await comoAdmin(async (c) => {
     ALTER ROLE erp_loja CONNECTION LIMIT 20;
     ALTER ROLE erp_loja SET statement_timeout = '15s';
     ALTER ROLE erp_loja SET idle_in_transaction_session_timeout = '30s';
-    ALTER ROLE erp_loja SET log_error_verbosity = 'terse';`);
+    ALTER ROLE erp_loja SET log_error_verbosity = 'terse';
+    -- Revisão da decisão 0061: os valores das consultas da loja (o código do funcionário digitado pelo cliente, dados
+    -- pessoais) nunca vão para o registro do PostgreSQL, mesmo com o registro de consultas ligado.
+    ALTER ROLE erp_loja SET log_parameter_max_length = 0;`);
   const visoes = await c.query<{ nome: string }>("SELECT viewname AS nome FROM pg_views WHERE schemaname = 'public' AND viewname LIKE 'vitrine\\_%'");
   for (const v of visoes.rows) {
     const { rows } = await c.query<{ cmd: string }>("SELECT format('GRANT SELECT ON %I TO erp_site', $1::text) AS cmd", [v.nome]);

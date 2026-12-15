@@ -121,6 +121,10 @@ export const ACOES = [
   // e gerente). O caixa não tem nenhuma das duas: ele nunca devolve pagamento online.
   "pagamento_online.ver_devolucoes",
   "pagamento_online.devolver",
+  // "Ligar minha conta da loja online" (decisão 0061): a própria pessoa gera, na gestão, o código de uso único que liga o
+  // desconto de funcionário na conta dela da loja online. Todos os cargos (H15 revista pelo responsável em 15/12/2026:
+  // todos os funcionários têm o desconto). Só da própria pessoa: não dá para gerar o código de outra.
+  "loja_online.ligar_minha_conta",
   // Para empresas (E25.3, RC-07 §3.3): ver os pedidos de orçamento que chegam pelo site e trocar a situação.
   // HIPÓTESE do RC-07 (a confirmar): sócios, administrador e gerente (decisão 0041).
   "empresas.ver",
@@ -207,6 +211,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "funcionarios.consumo",
     "fiscal.ver",
     "pagamento_online.ver_devolucoes", // decisão 0058 (hipótese H7): vê as devoluções, sem tentar de novo nem cancelar
+    "loja_online.ligar_minha_conta",
   ],
   supervisor: [
     "usuarios.ver",
@@ -222,14 +227,15 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "sorveteria.lancar", // o fechamento do dia da sorveteria (decisão 0046)
     "caixa.autorizar",
     "mesas.numerar",
+    "loja_online.ligar_minha_conta",
   ],
   // Atendente altera pedido; os supervisores são avisados e o gerente vê numa aba própria (14/11/2026).
-  atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue"],
-  caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos"],
-  cozinheira: ["producao.ver", "producao.operar", "producao.sensivel", "estoque.cozinha", "cadastros.ver"],
-  auxiliar_cozinha: ["producao.ver", "producao.operar"],
-  motoboy: ["entregas.proprias", "pedidos.marcar_entregue"],
-  contador: ["contabil.ver", "fiscal.ver"], // as notas fiscais só para ver (decisão 0048, hipótese)
+  atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue", "loja_online.ligar_minha_conta"],
+  caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos", "loja_online.ligar_minha_conta"],
+  cozinheira: ["producao.ver", "producao.operar", "producao.sensivel", "estoque.cozinha", "cadastros.ver", "loja_online.ligar_minha_conta"],
+  auxiliar_cozinha: ["producao.ver", "producao.operar", "loja_online.ligar_minha_conta"],
+  motoboy: ["entregas.proprias", "pedidos.marcar_entregue", "loja_online.ligar_minha_conta"],
+  contador: ["contabil.ver", "fiscal.ver", "loja_online.ligar_minha_conta"], // as notas fiscais só para ver (decisão 0048, hipótese)
 };
 
 /**
@@ -273,18 +279,13 @@ export function podeAtribuir(quem: string | null | undefined, cargosAlvo: readon
 }
 
 /**
- * Quem pode ligar o desconto de funcionário pela loja online (segunda revisão da 0059, H15): fora os cargos com segundo
- * fator, o gerente e quem vê o financeiro. A função do banco `loja_funcionario_para_ligar` (migração 0077) só devolve o
- * resumo da senha de quem tem TODOS os cargos nesta lista; o teste `loja-papel.teste.ts` confere, cargo por cargo, que os
- * dois dizem o mesmo.
+ * Quem tem o desconto de funcionário pela loja online (ligar e usar; decisão 0061, H15 revista pelo responsável em
+ * 15/12/2026: todos os funcionários, inclusive sócios, administrador, gerente, financeiro e contador): quem tem algum cargo
+ * vigente. A função do banco `loja_codigo_usar` (migração 0079) confere o mesmo ao ligar (ativo, com algum cargo e não o
+ * autor técnico da loja, que não tem cargo).
  */
-export const CARGOS_COM_DESCONTO_PELA_LOJA: readonly Cargo[] = CARGOS.filter(
-  (c) => !(CARGOS_COM_SEGUNDO_FATOR as readonly string[]).includes(c) && c !== "gerente" && !ACOES_FINANCEIRAS.some((a) => pode(c, a)),
-);
-
-/** Os cargos de uma pessoa permitem o desconto de funcionário pela loja online (todos na lista, e pelo menos um). */
 export function cargosComDescontoPelaLoja(cargos: readonly string[]): boolean {
-  return cargos.length > 0 && cargos.every((c) => (CARGOS_COM_DESCONTO_PELA_LOJA as readonly string[]).includes(c));
+  return cargos.length > 0;
 }
 
 export function exigeSegundoFator(cargos: readonly string[]): boolean {
