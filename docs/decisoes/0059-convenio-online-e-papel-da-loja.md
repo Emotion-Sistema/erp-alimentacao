@@ -74,7 +74,10 @@ Fatos:
      alertas internos, a outbox e os históricos que a loja só acrescenta;
    - **apagar**: só os contadores de limite e a exclusão a pedido da conta (LGPD, decisão 0053), como o `erp_app`;
    - **colunas**: do usuário, só id, nome, login, ativo e a senha cifrada (para ligar o funcionário, 0053), nunca o segundo
-     fator; do aviso, só o que o "chamar o atendente" da mesa confere.
+     fator; do aviso, só o que o "chamar o atendente" da mesa confere; da devolução e da nota, só as colunas que os
+     gatilhos das tabelas da loja leem (o PostgreSQL confere a permissão de toda tabela da consulta do gatilho quando o
+     plano é o genérico, mesmo que a condição já seja falsa: a suíte inteira achou isso; os testes da loja agora rodam no
+     plano genérico, para uma tabela faltando aparecer no primeiro teste).
    - Nada do caixa, do financeiro, das sessões da gestão, das notas, das faturas, das devoluções; a auditoria, só
      registrar (nunca ler). Sem TRUNCATE, sem DDL.
    - Funções: só `fim_do_aviso`, `hoje_na_loja`, `situacao_de_venda` e `turno_em`. Nenhuma SECURITY DEFINER (a
