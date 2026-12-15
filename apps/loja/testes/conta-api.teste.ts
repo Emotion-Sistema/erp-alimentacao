@@ -196,6 +196,10 @@ describe("limites e convênio pela API", () => {
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ enviado: true, mensagem: PEDIDO_DE_CONVENIO_ENVIADO });
     expect((await agir("convenio", { cookie, corpo: { cpf: "529.982.247-25" }, origem: null })).status).toBe(403);
+    // Desistir do pedido (o fim fica registrado; nada se apaga), no papel da loja.
+    const d = await agir("convenio-desligar", { cookie, corpo: {} });
+    expect(d.status).toBe(200);
+    expect((await d.json()).convenios).toMatchObject({ codigosAguardando: [] });
   });
 });
 

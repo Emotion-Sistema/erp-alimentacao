@@ -51,29 +51,29 @@ export const TABELAS_DA_LOJA = {
    * marca do banco de treino (a loja do treino confere ao ligar).
    */
   ler: [
-    "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "cliente_convenio_fim", "combo_opcao",
-    "combo_parte", "convenio", "convenio_fatura", "convenio_pessoa", "convenio_pessoa_versao", "convenio_versao",
-    "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim", "estoque_contagem_item",
-    "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config", "ficha_item",
-    "ficha_pendencia", "ficha_versao", "fiscal_config", "funcionario_desconto_config", "grupo_adicional",
-    "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data", "ingrediente",
-    "ingrediente_alergenico", "ingrediente_conversao", "loja_online_bairro", "loja_online_bairro_versao",
-    "loja_online_config", "loja_pedido_cancelamento", "mesa_numero", "mesa_qr", "pausa_venda", "pedido_conta_pedida",
-    "pedido_divisao", "pedido_divisao_regra", "pedido_item_cancelamento", "pedido_prioridade",
-    "pedido_rodada_entregue", "pedido_rodada_liberacao", "pedido_rodada_receber", "pedido_servico_config",
-    "pix_cobranca", "producao_item_evento", "produto", "produto_acabou", "produto_acabou_fim", "produto_foto",
+    "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "combo_opcao", "combo_parte", "convenio",
+    "convenio_fatura", "convenio_pessoa", "convenio_pessoa_versao", "convenio_versao", "embalagem_modelo",
+    "estimativa_config", "estoque_contagem", "estoque_contagem_fim", "estoque_contagem_item", "estoque_linha",
+    "estoque_lote", "estoque_margem_online", "ficha", "ficha_config", "ficha_item", "ficha_pendencia",
+    "ficha_versao", "fiscal_config", "funcionario_desconto_config", "grupo_adicional", "horario_unidade",
+    "horario_unidade_data", "horario_venda", "horario_venda_data", "ingrediente", "ingrediente_alergenico",
+    "ingrediente_conversao", "loja_online_bairro", "loja_online_bairro_versao", "loja_online_config",
+    "loja_pedido_cancelamento", "mesa_numero", "mesa_qr", "pausa_venda", "pedido_conta_pedida", "pedido_divisao",
+    "pedido_divisao_regra", "pedido_item_cancelamento", "pedido_prioridade", "pedido_rodada_entregue",
+    "pedido_rodada_liberacao", "pedido_rodada_receber", "pedido_servico_config", "pix_cobranca",
+    "producao_item_evento", "produto", "produto_acabou", "produto_acabou_fim", "produto_foto",
     "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido", "retirada", "retirada_evento",
     "rodada_estimativa", "site_unidade", "tipo_producao", "tipo_producao_capacidade_turno", "treino_ambiente",
     "turno", "unidade", "usuario_perfil",
   ],
   /** Leitura e inserção (histórico: nada muda depois): o pedido online, a conta do cliente, a baixa, os tickets, a outbox. */
   inserir: [
-    "cartao_simulador_cobranca", "cliente_conta", "cliente_conta_fim", "cliente_convenio_pedido",
-    "cliente_funcionario", "cliente_funcionario_fim", "estoque_movimento", "estoque_movimento_item",
-    "estoque_movimento_linha", "estoque_reserva_fim", "estoque_reserva_linha", "loja_pedido", "loja_pedido_contato",
-    "loja_pedido_link", "mesa_sessao", "mesa_sessao_evento", "pedido_conta_evento", "pedido_desconto", "pedido_fim",
-    "pedido_item_consumo", "pedido_pagamento", "pedido_pagamento_estorno", "pix_aviso", "pix_simulador_pagamento",
-    "producao_ticket", "producao_ticket_item",
+    "cartao_simulador_cobranca", "cliente_conta", "cliente_conta_fim", "cliente_convenio_fim",
+    "cliente_convenio_pedido", "cliente_funcionario", "cliente_funcionario_fim", "estoque_movimento",
+    "estoque_movimento_item", "estoque_movimento_linha", "estoque_reserva_fim", "estoque_reserva_linha",
+    "loja_pedido", "loja_pedido_contato", "loja_pedido_link", "mesa_sessao", "mesa_sessao_evento",
+    "pedido_conta_evento", "pedido_desconto", "pedido_fim", "pedido_item_consumo", "pedido_pagamento",
+    "pedido_pagamento_estorno", "pix_aviso", "pix_simulador_pagamento", "producao_ticket", "producao_ticket_item",
   ],
   /**
    * Leitura, inserção e mudança. Algumas só para travar a linha (o PostgreSQL pede a permissão de mudar para o "FOR
@@ -89,7 +89,8 @@ export const TABELAS_DA_LOJA = {
    * loja fica registrada, decisão 0053), os avisos e alertas internos, a outbox e os históricos que a loja só acrescenta.
    */
   soInserir: [
-    "auditoria", "aviso", "cliente_aceite", "cliente_evento", "estoque_reposicao_evento", "outbox_evento", "pedido_rodada_evento",
+    "auditoria", "aviso", "cliente_aceite", "cliente_evento", "estoque_reposicao_evento", "outbox_evento",
+    "pedido_rodada_evento",
   ],
   /** Apagar: os contadores de limite e a exclusão a pedido da conta do cliente (LGPD, decisão 0053; o gatilho confere). */
   apagar: [
