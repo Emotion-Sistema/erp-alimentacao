@@ -120,7 +120,7 @@ export const TABELAS_DA_LOJA = {
 };
 
 /**
- * As funções que a loja chama direto (as dos gatilhos não precisam de EXECUTE). SECURITY DEFINER, só as quatro estreitas
+ * As funções que a loja chama direto (as dos gatilhos não precisam de EXECUTE). SECURITY DEFINER, só as seis estreitas
  * (nunca a que confirma a devolução nem as do site).
  */
 export const FUNCOES_DA_LOJA: string[] = [

@@ -1,8 +1,8 @@
 # 0059: convênio no pedido online, papel restrito da loja e gatilhos do pagamento online (E27 parte 3)
 
 - Data: 15/12/2026
-- Status: proposta. Está na branch `feat/e27-pagamento-parte3` (PR 311, migração 0077). As hipóteses H1 a H14 aguardam o
-  "ok". O revisor bloqueou a primeira versão (veja "Revisão (15/12/2026)").
+- Status: proposta. Está na branch `feat/e27-pagamento-parte3` (PR 311, migração 0077). As hipóteses H1 a H15 aguardam o
+  "ok". O revisor bloqueou a primeira e a segunda versões (veja "Revisão (15/12/2026)" e "Segunda revisão (15/12/2026)").
 - Assunto da sessão: E27, pagamento online parte 3, a última da E27 (RC-08; RC-01; RC-09; continua as decisões 0047, 0051,
   0053, 0057 e 0058)
 
@@ -90,7 +90,7 @@ Fatos:
    - **só inserir, sem ler**: a auditoria (a tentativa de ligar o funcionário pela loja, decisão 0053), os avisos e
      alertas internos, a outbox e os históricos que a loja só acrescenta;
    - **apagar**: só os contadores de limite e a exclusão a pedido da conta (LGPD, decisão 0053), como o `erp_app`;
-   - **colunas**: do usuário, só id, nome, login e ativo (nunca o resumo da senha nem o segundo fator); do convênio, só a
+   - **colunas**: do usuário, só id, nome e ativo (nem o login, nem o resumo da senha, nem o segundo fator); do convênio, só a
      unidade (nunca o sal); da fatura do convênio, só o convênio e o mês (o lançamento confere se o mês está fechado); do
      aviso, só o que o "chamar o atendente" da mesa confere; da devolução e da nota, só as colunas que os
      gatilhos das tabelas da loja leem (o PostgreSQL confere a permissão de toda tabela da consulta do gatilho quando o
@@ -98,10 +98,13 @@ Fatos:
      plano genérico, para uma tabela faltando aparecer no primeiro teste).
    - Nada do caixa, do financeiro, das sessões da gestão, das notas, das devoluções, da lista de pessoas do convênio; das
      faturas, só o mês (acima); a auditoria, só registrar (nunca ler). Sem TRUNCATE, sem DDL.
-   - Funções: `fim_do_aviso`, `hoje_na_loja`, `situacao_de_venda` e `turno_em`, e quatro **funções estreitas** (SECURITY
-     DEFINER, `search_path` fixo `pg_catalog, public, pg_temp`), que devolvem só o necessário (revisão):
-     - `loja_funcionario_para_ligar(login)`: o resumo da senha de **um** login, e só de quem pode usar o desconto (ativo,
-       com cargo, sem cargo de segundo fator); dos outros, só que existe. A senha é Argon2id e só confere no aplicativo;
+   - Funções: `fim_do_aviso`, `hoje_na_loja`, `situacao_de_venda` e `turno_em`, e seis **funções estreitas** (SECURITY
+     DEFINER, `search_path` fixo `pg_catalog, public, pg_temp`), que devolvem só o necessário (revisões):
+     - `loja_autor_tecnico()`: o id e o nome do autor técnico da loja (a loja não lê o login da equipe);
+     - `loja_funcionario_para_ligar(login)`: o resumo da senha de **um** login, e só de quem pode ligar o desconto pela
+       loja (ativo, e todos os cargos na lista `CARGOS_COM_DESCONTO_PELA_LOJA`: fora sócios, administrador, gerente e quem
+       vê o financeiro; H15); dos outros, só que existe. A senha é Argon2id e só confere no aplicativo;
+     - `loja_fatura_online_confere(...)`: sim ou não para a fatura da empresa lançada pela loja (seção 3, item 3);
      - `loja_convenio_para_conferir(convenio, tipo)`: o sal e os parâmetros do resumo, só de convênio que vale no delivery
        por aquele documento (o sal sozinho não revela ninguém);
      - `loja_convenio_pessoa_do_resumo(convenio, tipo, parametros, resumo)`: o id da pessoa ativa com aquele resumo, ou nada;
@@ -184,6 +187,9 @@ Fatos:
   (empate: a que vem antes no carrinho); o resto vai com o preço normal e é pago online.
 - **H14 (revisão).** "A empresa paga" pela loja online só com limite no acordo (compras ou valor por dia ou mês). Sem
   limite, o pedido online não usa o convênio e a tela de Convênios explica por quê.
+- **H15 (segunda revisão).** O desconto de funcionário pela loja (ligar e usar) só para atendente, caixa, supervisor,
+  cozinheira, auxiliar de cozinha e motoboy. Fora: sócios, administrador, gerente, financeiro e contador (antes, só os
+  cargos com segundo fator ficavam fora). Quem já ligou e passa a ter um desses cargos perde o desconto pela loja na hora.
 
 ## Alternativas descartadas
 - **Lançar a fatura só na confirmação:** o limite seria conferido no "Pagar" e a fatura gravada depois, em outra
@@ -204,15 +210,37 @@ Fatos:
 - Toda tabela nova que a loja passar a usar precisa entrar na lista do `erp_loja` (o teste da loja quebra antes).
 - **Riscos que ficam:**
   - quem controla o processo da loja ainda pode inserir pedidos, baixas e tickets (é o trabalho dela), e o resto zero do
-    convênio vai para a cozinha sem dinheiro online (o limite do convênio é o teto);
+    convênio vai para a cozinha sem dinheiro online;
+  - **a fatura da empresa conferida no banco (segunda revisão):** o banco confere que o valor da fatura sai dos itens reais
+    do pedido (o preço gravado em cada item × a quantidade, no máximo as unidades por pedido online do acordo, com o
+    percentual ou o valor fixo do acordo) e que o limite do período cabe (a mesma conta de `usadoNoPeriodo`, sob a trava
+    da pessoa). O que o banco NÃO confere: que o preço gravado no item é o preço do cardápio no delivery (o preço é
+    calculado pelo aplicativo, com tamanho, adicionais e combo; a loja grava o preço que o cliente viu). Um papel da loja
+    comprometido pode gravar um item com preço alto e lançar na fatura, para uma pessoa com o vínculo aprovado, até
+    `unidades por pedido online × preço gravado × (100% − desconto)` por pedido, dentro do limite do acordo no período (em
+    valor, o limite segura o total; em quantidade, só o número de compras). A conferência da fatura pela empresa no fim do
+    mês (o extrato por pessoa e por pedido, com os itens) é onde isso aparece;
   - a função que confirma a devolução continua chamável pelo aplicativo e pelo worker (são eles que falam com o provedor):
     o banco garante o caminho, os valores e o identificador da rodada, não a assinatura do provedor, que é conferida no
     código;
-  - **o resumo da senha de quem pode usar o desconto de funcionário:** a senha é Argon2id, e o PostgreSQL não confere
-    Argon2id; por isso a loja ainda recebe o resumo de **um** login por vez, e só de quem tem direito ao desconto (nunca de
-    sócios e administrador, que têm segundo fator). Um papel da loja comprometido que adivinhe logins consegue os resumos
-    dessas pessoas, um a um (antes, lia os de toda a equipe de uma vez). Tira isso de vez o código de uso único gerado na
-    gestão para ligar o funcionário (pendência da 0053);
+  - **o resumo da senha de quem pode ligar o desconto de funcionário:** a senha é Argon2id, e o PostgreSQL não confere
+    Argon2id; por isso a loja ainda recebe o resumo de **um** login por vez, e só de quem tem todos os cargos na lista do
+    desconto pela loja (atendente, caixa, supervisor, cozinheira, auxiliar de cozinha, motoboy; nunca sócios,
+    administrador, gerente, financeiro nem contador). Os logins da casa são previsíveis (o padrão da semente é o cargo,
+    como `atendente`), então um papel da loja comprometido consegue pedir, login por login, os resumos dessas pessoas
+    (antes, lia os de toda a equipe de uma vez). **Condição antes do "Publique tudo":** trocar a ligação pela senha por um
+    código de uso único gerado na gestão (pendência da 0053), para que a loja deixe de receber resumo de senha da equipe;
+  - **os códigos curtos do convênio** (modo "código ou crachá"): a função `loja_convenio_pessoa_do_resumo` não tem limite
+    de tentativas no banco; um papel da loja comprometido pode tentar os códigos um a um (cada tentativa custa o resumo
+    lento) e descobrir quais existem. Ela devolve só o id da pessoa (nunca o nome nem o código), e o código curto já era
+    fraco por natureza (H6 da 0047: serve para identificar, não como segredo). Pela loja de verdade, as tentativas têm o
+    limite por conta e por IP (0053);
+  - **a confirmação da devolução sem identificador gravado (segunda revisão, item E):** quando o provedor devolve na hora,
+    a função aceita a resposta direta ao pedido, conferida pela devolução estar "ocupada" (`ocupado_ate`) naquele momento;
+    o papel do aplicativo pode marcar isso por UPDATE e depois chamar a função com qualquer identificador. Não dá para
+    fechar barato: quem confirma (o aplicativo e o worker) é o mesmo que pede, então uma função "pedir" chamável por eles
+    teria a mesma força. Fica: o valor é sempre o pago, a rodada tem de ser uma pedida, e o identificador fica gravado no
+    histórico para a conciliação com o extrato do provedor;
   - **o sal do convênio** chega à loja (o resumo lento do CPF é scrypt, que o PostgreSQL também não calcula); sem os
     resumos da lista, que não saem do banco, o sal não revela ninguém, e cada tentativa pela função custa o resumo lento;
   - o papel da loja muda itens da comanda da mesa (é o trabalho da mesa pelo QR); o envio para a cozinha, o fim e o Pago
@@ -248,6 +276,30 @@ com teste de projeto contra PostgreSQL real que falhava no a9eebe0 e passa agora
 9. **(documentação)** O texto dizia "nada das faturas", mas a loja lê o mês da fatura: corrigido, com a conferência em
    `loja-papel.teste.ts` (só o convênio e o mês; o valor, não).
 10. **(informativo)** `pg_temp` no fim do `search_path` de todas as SECURITY DEFINER novas (o teste confere).
+
+## Segunda revisão (15/12/2026)
+O revisor bloqueou de novo (a6fd7e9): os 10 achados da primeira revisão foram dados como fechados, com uma regressão.
+Corrigido, cada item com teste contra PostgreSQL real que falhava no a6fd7e9 e passa agora:
+- **A (alta, regressão).** A trava do caixa (`caixa_recebimento_na_sessao`) tinha virado SECURITY DEFINER para conferir a
+  fatura; como ela confere todo Pago e todo estorno, o papel da loja passou a gravar Pago em dinheiro no caixa em nome do
+  operador e a estornar um Pago real (prova do revisor). Voltou a SECURITY INVOKER, com a recusa explícita do papel da loja
+  no caminho do caixa; a conferência da fatura online foi para uma função separada e estreita
+  (`loja_fatura_online_confere`, SECURITY DEFINER, sim ou não). Teste: as duas gravações do revisor, no papel da loja,
+  recusadas; a trava do caixa sem SECURITY DEFINER.
+- **B (média).** A fatura ainda podia ser forjada para quem tem vínculo aprovado (o banco comparava com o valor que a
+  própria loja grava). Agora o banco refaz a conta pelos itens reais do pedido e confere o limite do período sob a trava;
+  o que ficou de fora está em "Riscos que ficam" (o preço gravado no item). Testes: a fatura forjada de R$ 49.999,99 com o
+  vínculo aprovado, recusada; o limite contado no banco (outra compra do dia faz recusar; cancelada, volta a caber); o
+  valor diferente dos itens, recusado.
+- **C (média).** O teste "a loja não encerra pedido que não é dela" dependia de outro arquivo. Agora cria o próprio pedido;
+  o arquivo roda sozinho (antes, sozinho, falhava).
+- **D (média).** A loja não lê mais o login da equipe (o autor técnico vem de `loja_autor_tecnico`); o resumo da senha só
+  de quem pode ligar o desconto pela loja (H15), com a lista no código (`CARGOS_COM_DESCONTO_PELA_LOJA`) e um teste que
+  obriga a função do banco e o código a dizerem o mesmo, cargo por cargo. A condição antes do "Publique tudo" e o risco
+  dos códigos curtos estão em "Riscos que ficam".
+- **E (baixa).** Não deu para fechar barato; o caso está em "Riscos que ficam".
+- Achado no caminho (CI do 05c37cc): ajudantes de teste gravavam autoria com "o primeiro usuário", que num banco novo é o
+  autor técnico da loja; agora usam uma pessoa da equipe.
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/loja-convenio.teste.ts` (PostgreSQL real; o "Pagar" no papel `erp_loja`, em duas conexões):
