@@ -504,7 +504,7 @@ describe("nada se apaga (RC-17)", () => {
 
 /** O simulador com a consulta trocada: um banco que nunca responde, ou que dá erro. */
 function provedorQue(consultar: ProvedorPix["consultarCobranca"]): ProvedorPix {
-  return { nome: "simulador", simulacao: true, criarCobranca: (e) => provedor.criarCobranca(e), consultarCobranca: consultar, conferirAviso: (a) => provedor.conferirAviso(a) };
+  return { nome: "simulador", simulacao: true, criarCobranca: (e) => provedor.criarCobranca(e), consultarCobranca: consultar, conferirAviso: (a) => provedor.conferirAviso(a), devolver: (e) => provedor.devolver(e), consultarDevolucao: (c) => provedor.consultarDevolucao(c) };
 }
 const mudo = provedorQue(() => new Promise(() => undefined));
 const comErro = provedorQue(() => Promise.reject(new Error("banco fora do ar (teste)")));

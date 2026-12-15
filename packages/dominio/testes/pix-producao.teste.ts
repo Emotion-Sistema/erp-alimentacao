@@ -50,6 +50,9 @@ describe("a produção nunca liga o simulador Pix", () => {
         ["fiscal-comentario.env", "# nunca ERP_FISCAL_PROVEDOR=simulador aqui\nERP_AMBIENTE=producao\n", 0],
         // Envio do código da conta do cliente (E26 parte 2, decisão 0053).
         ["codigo-simulador.env", "ERP_AMBIENTE=producao\nERP_CODIGO_ENVIO=simulador\n", 1],
+        // Cartão da loja online (decisão 0058).
+        ["cartao-simulador.env", "ERP_AMBIENTE=producao\nERP_CARTAO_PROVEDOR=simulador\n", 1],
+        ["cartao-simulador.yml", "      ERP_AMBIENTE: producao\n      ERP_CARTAO_PROVEDOR: 'simulador'\n", 1],
         ["codigo-simulador.yml", "      ERP_AMBIENTE: producao\n      ERP_CODIGO_ENVIO: \"simulador\"\n", 1],
         ["codigo-real.env", "ERP_AMBIENTE=producao\nERP_CODIGO_ENVIO=um_servico\n", 0],
         // Comentário não atribui nada (o próprio fluxo de produção explica a trava num comentário).

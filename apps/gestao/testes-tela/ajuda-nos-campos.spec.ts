@@ -666,6 +666,17 @@ test.describe("telas do estoque (gerente)", () => {
     await conferirAjuda(page, "/consumo-funcionarios", 1);
     await semEstouroDeLargura(page);
   });
+
+  test("devoluções online: a gaveta Cancelar pedido online (E27 parte 2, decisão 0058)", async ({ page }) => {
+    await page.context().clearCookies();
+    await entrar(page, "gerente");
+    await page.goto("/devolucoes-online");
+    // No celular, o botão flutuante (as ações do topo somem).
+    await page.getByRole("button", { name: "Cancelar pedido online" }).filter({ visible: true }).click();
+    await expect(page.getByTestId("janela-cancelar-pedido").getByRole("button", { name: /todos os exemplos/ })).toBeVisible();
+    await conferirAjuda(page, "/devolucoes-online (cancelar)", 1);
+    await semEstouroDeLargura(page);
+  });
 });
 
 test("sem armazenamento no aparelho, a ajuda funciona (só não lembra a escolha)", async ({ page }) => {

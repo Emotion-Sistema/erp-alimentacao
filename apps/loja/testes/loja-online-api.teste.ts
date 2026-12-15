@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { provedorPixDoAmbiente, salvarBairroDaLojaOnline, salvarCategoria, salvarConfigDaLojaOnline, salvarProduto, salvarTipoDeProducao, type Ator } from "@erp/dominio";
+import { provedorCartaoDoAmbiente, provedorPixDoAmbiente, salvarBairroDaLojaOnline, salvarCategoria, salvarConfigDaLojaOnline, salvarProduto, salvarTipoDeProducao, type Ator } from "@erp/dominio";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as api from "../src/servidor/loja-online";
 
@@ -120,6 +120,41 @@ describe("pagamento online pela API (E27, decisão 0057)", () => {
       Object.assign(process.env, { NODE_ENV: antes.NODE_ENV });
       if (antes.CONFIAR_PROXY === undefined) delete process.env.CONFIAR_PROXY;
       else process.env.CONFIAR_PROXY = antes.CONFIAR_PROXY;
+    }
+  });
+
+  it("cartão (E27 parte 2): o cardápio oferece Pix e cartão; o token aprovado libera pela consulta; número de cartão é recusado (400) sem gravar nem ir ao log", async () => {
+    const c = await (await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET" })).json();
+    expect(c.loja).toMatchObject({ pagamentoOnline: true, formas: ["pix", "cartao"], cartaoPedeCodigo: false });
+    const token = `SIMTOKA${"x".repeat(24)}`;
+    const r = await chamar(api.pedir, "/api/loja/pedir", { corpo: pedido({ forma: "cartao", cartaoToken: token, totalVistoCentavos: 6250 }) });
+    expect(r.status).toBe(200);
+    const j = await r.json();
+    expect(j.pedido).toMatchObject({ situacao: "pago", forma: "cartao", pix: null });
+    for (const k of chavesDe(j)) expect(k).not.toMatch(/^id$|pedidoId|txid|usuario|login|^por$|custo|estoque|reserva|conta|telefone|endereco|chave|token|referencia/i);
+    expect(JSON.stringify(j)).not.toContain(token);
+    // O número do cartão no lugar do token: 400, nada gravado e nada no log.
+    const erros: string[] = [];
+    const original = console.error;
+    console.error = (m: unknown) => void erros.push(String(m));
+    try {
+      const corpo = pedido({ forma: "cartao", cartaoToken: "4111 1111 1111 1111", totalVistoCentavos: 6250 });
+      const x = await chamar(api.pedir, "/api/loja/pedir", { corpo });
+      expect(x.status).toBe(400);
+      expect((await x.json()).mensagem).toMatch(/número do cartão nunca vem/);
+      const chave = (JSON.parse(corpo) as { chave: string }).chave;
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows[0]!.n).toBe(0);
+      expect(erros.join("\n")).not.toMatch(/4111/);
+    } finally {
+      console.error = original;
+    }
+    // Sem provedor de cartão no ambiente: o cardápio oferece só o Pix e o cartão é recusado (409).
+    api.usarCartao(() => null);
+    try {
+      expect((await (await chamar(api.verCardapio, "/api/loja/cardapio", { metodo: "GET" })).json()).loja.formas).toEqual(["pix"]);
+      expect((await chamar(api.pedir, "/api/loja/pedir", { corpo: pedido({ forma: "cartao", cartaoToken: token, totalVistoCentavos: 6250 }) })).status).toBe(409);
+    } finally {
+      api.usarCartao((banco) => provedorCartaoDoAmbiente(banco).provedor);
     }
   });
 

@@ -186,7 +186,7 @@ describe("Pix: concorrência e entradas estranhas", () => {
     const pid = await pedido(990);
     const c = await gerarCobrancaPix(db, cx, { pedidoId: pid, chave: ch() }, prov);
     await prov.pagar(await txid(c.id)); // pago no banco; o aviso se perde
-    const fora: ProvedorPix = { nome: prov.nome, simulacao: true, criarCobranca: (e) => prov.criarCobranca(e), consultarCobranca: () => Promise.reject(new Error("fora")), conferirAviso: (a) => prov.conferirAviso(a) };
+    const fora: ProvedorPix = { nome: prov.nome, simulacao: true, criarCobranca: (e) => prov.criarCobranca(e), consultarCobranca: () => Promise.reject(new Error("fora")), conferirAviso: (a) => prov.conferirAviso(a), devolver: (e) => prov.devolver(e), consultarDevolucao: (c) => prov.consultarDevolucao(c) };
     expect(await conferirPixAntesDeFechar(db, cx, fora, { esperaDoProvedorMs: 100 })).toEqual({ pagos: 0, esperando: 1, semResposta: 1 });
     expect((await fecharCaixa(db, cx, { contado: {}, deixado: {}, chave: ch() })).pixCancelados).toBe(1);
     // O banco volta; o worker roda várias vezes.
@@ -201,7 +201,7 @@ describe("Pix: concorrência e entradas estranhas", () => {
   });
 
   it("cancelar e gerar outro com o banco fora: avisam para perguntar ao cliente; o worker acha o pagamento depois", async () => {
-    const fora: ProvedorPix = { nome: prov.nome, simulacao: true, criarCobranca: (e) => prov.criarCobranca(e), consultarCobranca: () => new Promise(() => undefined), conferirAviso: (a) => prov.conferirAviso(a) };
+    const fora: ProvedorPix = { nome: prov.nome, simulacao: true, criarCobranca: (e) => prov.criarCobranca(e), consultarCobranca: () => new Promise(() => undefined), conferirAviso: (a) => prov.conferirAviso(a), devolver: (e) => prov.devolver(e), consultarDevolucao: (c) => prov.consultarDevolucao(c) };
     const p1 = await pedido(1110);
     const c1 = await gerarCobrancaPix(db, caixa, { pedidoId: p1, chave: ch() }, prov);
     await prov.pagar(await txid(c1.id));
@@ -227,7 +227,7 @@ describe("Pix: concorrência e entradas estranhas", () => {
   it("fechamento com o banco fora consulta as cobranças juntas (não soma o tempo de cada uma)", async () => {
     const cx = await caixaAberto();
     for (let i = 0; i < 6; i++) await gerarCobrancaPix(db, cx, { pedidoId: await pedido(1200 + i), chave: ch() }, prov);
-    const mudo: ProvedorPix = { nome: prov.nome, simulacao: true, criarCobranca: (e) => prov.criarCobranca(e), consultarCobranca: () => new Promise(() => undefined), conferirAviso: (a) => prov.conferirAviso(a) };
+    const mudo: ProvedorPix = { nome: prov.nome, simulacao: true, criarCobranca: (e) => prov.criarCobranca(e), consultarCobranca: () => new Promise(() => undefined), conferirAviso: (a) => prov.conferirAviso(a), devolver: (e) => prov.devolver(e), consultarDevolucao: (c) => prov.consultarDevolucao(c) };
     const inicio = Date.now();
     expect(await conferirPixAntesDeFechar(db, cx, mudo, { esperaDoProvedorMs: 400 })).toEqual({ pagos: 0, esperando: 6, semResposta: 6 });
     // 6 cobranças, 5 de cada vez: duas esperas de 400 ms, não seis.

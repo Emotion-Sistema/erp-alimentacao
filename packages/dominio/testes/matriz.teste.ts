@@ -19,6 +19,9 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   "almoco.escolher",
   // Loja online (E26, decisão 0051, hipótese): área, taxa e limites, da gerência para cima.
   "delivery.configurar",
+  // Pagamento online (E27 parte 2, decisão 0058, hipótese H7): a gerência vê as devoluções, tenta de novo e cancela o
+  // pedido online pago.
+  "pagamento_online.ver_devolucoes", "pagamento_online.devolver",
   // Notas fiscais (decisão 0048, hipótese): a gerência vê, reenvia e pede o cancelamento.
   "fiscal.ver", "fiscal.operar",
 ];
@@ -36,7 +39,8 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0044: a conta do funcionário é dado do financeiro; o gerente (não sócio) não vê.
   gerente: GESTAO_SEM_FINANCEIRO,
   // Decisão 0048 (hipótese): o financeiro e o contador veem as notas fiscais, sem reenviar nem cancelar.
-  financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "compras.materiais", "cadastros.ver", "fiscal.ver"],
+  // Decisão 0058 (hipótese H7): o financeiro vê as devoluções online, sem tentar de novo nem cancelar.
+  financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "compras.materiais", "cadastros.ver", "fiscal.ver", "pagamento_online.ver_devolucoes"],
   supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", "estoque.salao", "sorveteria.lancar", "caixa.autorizar", "mesas.numerar"],
   atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue"],
   caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos"],

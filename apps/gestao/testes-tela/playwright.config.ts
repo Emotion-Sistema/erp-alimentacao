@@ -65,6 +65,8 @@ export default defineConfig({
         // Pix integrado (decisão 0043): o servidor de teste roda como a homologação, com o provedor de simulação.
         ERP_AMBIENTE: "homologacao",
         ERP_PIX_PROVEDOR: "simulador",
+        // Cartão da loja online (E27 parte 2, decisão 0058): o provedor de simulação.
+        ERP_CARTAO_PROVEDOR: "simulador",
         // Núcleo fiscal (decisão 0048): o emissor de simulação, também só como na homologação.
         ERP_FISCAL_PROVEDOR: "simulador",
       },
@@ -86,6 +88,8 @@ export default defineConfig({
         ERP_CODIGO_ENVIO: "simulador",
         // Pagamento online (E27): o Pix de simulação, com o segredo só do simulador e o código de teste da homologação.
         ERP_PIX_PROVEDOR: "simulador",
+        // Cartão da loja online (E27 parte 2, decisão 0058): o provedor de simulação.
+        ERP_CARTAO_PROVEDOR: "simulador",
         ERP_PIX_SIMULADOR_SEGREDO: "segredo-de-mentira-do-simulador-so-para-teste-de-tela",
         ERP_PIX_SIMULADOR_CODIGO: CODIGO_DO_SIMULADOR,
         // Como no servidor (atrás do Caddy): a loja usa o IP do cabeçalho. Em produção, sem IP, o "Pagar" fica

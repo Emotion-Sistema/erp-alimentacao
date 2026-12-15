@@ -72,6 +72,8 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/convenios", texto: "Convênios de empresas", curto: "Convênios", acao: "convenios.gerenciar", icone: "cracha" },
       // Notas fiscais (E20 parte 1, decisão 0048): a situação de cada nota, reenviar e cancelar.
       { caminho: "/notas-fiscais", texto: "Notas fiscais", curto: "Notas", acao: "fiscal.ver", icone: "documento" },
+      // Devoluções online (E27 parte 2, decisão 0058): o dinheiro da loja online que volta ao cliente pelo provedor.
+      { caminho: "/devolucoes-online", texto: "Devoluções online", curto: "Devoluções", acao: "pagamento_online.ver_devolucoes", icone: "moeda" },
       { caminho: "/financeiro", texto: "Contas", acao: "financeiro.ver", icone: "grafico" },
       { caminho: "/financeiro/faturas", texto: "Faturas das empresas", curto: "Faturas", acao: "financeiro.ver", icone: "calendario" },
       { caminho: "/financeiro/faturamento", texto: "Faturamento", acao: "faturamento.ver", icone: "recibo" },

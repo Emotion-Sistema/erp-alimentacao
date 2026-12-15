@@ -8,7 +8,7 @@
  *   ERP_CHAVE_SEGREDOS, nunca escrito no Git) ou, no desenvolvimento e nos testes, é de mentira.
  * NUNCA liga em produção: o construtor recusa (ambientePermiteSimulador) e provedorPixDoAmbiente nem tenta.
  */
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { reais } from "./caixa-comum";
@@ -18,36 +18,33 @@ import {
   type Ambiente,
   type AvisoConferido,
   type AvisoRecebido,
+  type DevolucaoDoProvedor,
   type PagamentoDoProvedor,
   type ProvedorPix,
   type SituacaoNoProvedor,
 } from "./pix-provedor";
+import { consultarDevolucaoNoSimulador, devolucoesDoAviso, devolucoesParaOAviso, devolverNoSimulador, esquemaDevolucoesDoAviso, sorteioDoSimulador } from "./simulador-devolucao";
 
 /** Diferença máxima entre a hora do aviso e o relógio do servidor (aviso velho reenviado é recusado). */
 export const SIMULADOR_TOLERANCIA_SEGUNDOS = 300;
 const CABECALHO_MOMENTO = "x-simulacao-momento";
 const CABECALHO_ASSINATURA = "x-simulacao-assinatura";
 
-const LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-function sorteio(n: number): string {
-  // 36 símbolos: descarta bytes acima de 251 para não viciar a distribuição.
-  let s = "";
-  while (s.length < n) for (const b of randomBytes(n * 2)) if (b < 252 && s.length < n) s += LETRAS[b % 36];
-  return s;
-}
+const sorteio = sorteioDoSimulador;
 
 /**
  * Segredo do HMAC: derivado da chave do cofre (obrigatória na homologação). Só nos testes automáticos e no
  * `pnpm dev` (máquina local, nada exposto) há um segredo fixo de mentira.
  */
-function segredoDoAmbiente(env: Ambiente): string {
+export function segredoDoAmbiente(env: Ambiente, rotulo = "pix-simulador-v1"): string {
   // Um segredo só do simulador (a loja pública não recebe a chave do cofre; decisão 0057). Na falta, o da chave do cofre.
+  // O cartão simulado (decisão 0058) usa o mesmo segredo com outro rótulo: as assinaturas de um nunca valem no outro.
   if (env.ERP_PIX_SIMULADOR_SEGREDO) {
     if (env.ERP_PIX_SIMULADOR_SEGREDO.length < 32) throw new Error("Simulador Pix: ERP_PIX_SIMULADOR_SEGREDO curto demais.");
-    return createHmac("sha256", env.ERP_PIX_SIMULADOR_SEGREDO).update("pix-simulador-v1").digest("hex");
+    return createHmac("sha256", env.ERP_PIX_SIMULADOR_SEGREDO).update(rotulo).digest("hex");
   }
-  if (env.ERP_CHAVE_SEGREDOS) return createHmac("sha256", Buffer.from(env.ERP_CHAVE_SEGREDOS, "base64")).update("pix-simulador-v1").digest("hex");
-  if (env.ERP_AMBIENTE === "desenvolvimento" || (env.NODE_ENV === "test" && env.ERP_AMBIENTE === undefined)) return "segredo-de-mentira-do-simulador-pix-so-desenvolvimento";
+  if (env.ERP_CHAVE_SEGREDOS) return createHmac("sha256", Buffer.from(env.ERP_CHAVE_SEGREDOS, "base64")).update(rotulo).digest("hex");
+  if (env.ERP_AMBIENTE === "desenvolvimento" || (env.NODE_ENV === "test" && env.ERP_AMBIENTE === undefined)) return rotulo === "pix-simulador-v1" ? "segredo-de-mentira-do-simulador-pix-so-desenvolvimento" : `segredo-de-mentira-${rotulo}-so-desenvolvimento`;
   throw new Error("Simulador Pix sem segredo: ERP_CHAVE_SEGREDOS não configurada.");
 }
 
@@ -64,10 +61,44 @@ const esquemaDoAviso = z
           })
           .strict(),
       )
-      .min(1)
       .max(20),
+    // Devoluções (E27 parte 2, decisão 0058): o aviso pode trazer só devoluções.
+    devolucoes: esquemaDevolucoesDoAviso.optional(),
   })
-  .strict();
+  .strict()
+  .refine((a) => a.pagamentos.length + (a.devolucoes?.length ?? 0) > 0);
+
+/** Confere a assinatura (hora + corpo) e o corpo de um aviso simulado (Pix e cartão; cada um com o seu segredo). */
+export function conferirAvisoSimulado(segredo: string, aviso: AvisoRecebido): AvisoConferido {
+  const cab = Object.fromEntries(Object.entries(aviso.cabecalhos).map(([k, v]) => [k.toLowerCase(), v]));
+  const momento = cab[CABECALHO_MOMENTO] ?? "";
+  const assinatura = cab[CABECALHO_ASSINATURA] ?? "";
+  if (!/^[0-9]{1,12}$/.test(momento) || !/^[0-9a-f]{64}$/.test(assinatura)) return { autentico: false, motivo: "sem_assinatura" };
+  const esperada = createHmac("sha256", segredo).update(`${momento}.${aviso.corpo}`).digest();
+  if (!timingSafeEqual(esperada, Buffer.from(assinatura, "hex"))) return { autentico: false, motivo: "assinatura_invalida" };
+  if (Math.abs(Date.now() / 1000 - Number(momento)) > SIMULADOR_TOLERANCIA_SEGUNDOS) return { autentico: false, motivo: "aviso_fora_da_hora" };
+  let dados: z.infer<typeof esquemaDoAviso>;
+  try {
+    dados = esquemaDoAviso.parse(JSON.parse(aviso.corpo));
+  } catch {
+    return { autentico: false, motivo: "corpo_invalido" };
+  }
+  return {
+    autentico: true,
+    pagamentos: dados.pagamentos.map((p) => ({ idPagamento: p.pagamento, txid: p.txid, valorCentavos: p.centavos, pagoEm: new Date(p.em) })),
+    devolucoes: devolucoesDoAviso(dados.devolucoes ?? []),
+  };
+}
+
+/** Monta e assina um aviso simulado (o que o "banco" mandaria). */
+export function assinarAvisoSimulado(segredo: string, pagamentos: PagamentoDoProvedor[], momento: number, devolucoes: DevolucaoDoProvedor[] = []): AvisoRecebido {
+  const corpo = JSON.stringify({
+    pagamentos: pagamentos.map((p) => ({ pagamento: p.idPagamento, txid: p.txid, centavos: p.valorCentavos, em: p.pagoEm.toISOString() })),
+    ...(devolucoes.length ? { devolucoes: devolucoesParaOAviso(devolucoes) } : {}),
+  });
+  const assinatura = createHmac("sha256", segredo).update(`${momento}.${corpo}`).digest("hex");
+  return { corpo, cabecalhos: { "content-type": "application/json", [CABECALHO_MOMENTO]: String(momento), [CABECALHO_ASSINATURA]: assinatura } };
+}
 
 export class ProvedorPixSimulado implements ProvedorPix {
   readonly nome = "simulador";
@@ -115,29 +146,12 @@ export class ProvedorPixSimulado implements ProvedorPix {
   }
 
   async conferirAviso(aviso: AvisoRecebido): Promise<AvisoConferido> {
-    const cab = Object.fromEntries(Object.entries(aviso.cabecalhos).map(([k, v]) => [k.toLowerCase(), v]));
-    const momento = cab[CABECALHO_MOMENTO] ?? "";
-    const assinatura = cab[CABECALHO_ASSINATURA] ?? "";
-    if (!/^[0-9]{1,12}$/.test(momento) || !/^[0-9a-f]{64}$/.test(assinatura)) return { autentico: false, motivo: "sem_assinatura" };
-    const esperada = createHmac("sha256", this.segredo).update(`${momento}.${aviso.corpo}`).digest();
-    if (!timingSafeEqual(esperada, Buffer.from(assinatura, "hex"))) return { autentico: false, motivo: "assinatura_invalida" };
-    if (Math.abs(Date.now() / 1000 - Number(momento)) > SIMULADOR_TOLERANCIA_SEGUNDOS) return { autentico: false, motivo: "aviso_fora_da_hora" };
-    let dados: z.infer<typeof esquemaDoAviso>;
-    try {
-      dados = esquemaDoAviso.parse(JSON.parse(aviso.corpo));
-    } catch {
-      return { autentico: false, motivo: "corpo_invalido" };
-    }
-    return { autentico: true, pagamentos: dados.pagamentos.map((p) => ({ idPagamento: p.pagamento, txid: p.txid, valorCentavos: p.centavos, pagoEm: new Date(p.em) })) };
+    return conferirAvisoSimulado(this.segredo, aviso);
   }
 
   /** Monta e assina um aviso (o que o "banco" mandaria). Nos testes, serve para avisos de qualquer tipo. */
-  assinarAviso(pagamentos: PagamentoDoProvedor[], momento = Math.floor(Date.now() / 1000)): AvisoRecebido {
-    const corpo = JSON.stringify({
-      pagamentos: pagamentos.map((p) => ({ pagamento: p.idPagamento, txid: p.txid, centavos: p.valorCentavos, em: p.pagoEm.toISOString() })),
-    });
-    const assinatura = createHmac("sha256", this.segredo).update(`${momento}.${corpo}`).digest("hex");
-    return { corpo, cabecalhos: { "content-type": "application/json", [CABECALHO_MOMENTO]: String(momento), [CABECALHO_ASSINATURA]: assinatura } };
+  assinarAviso(pagamentos: PagamentoDoProvedor[], momento = Math.floor(Date.now() / 1000), devolucoes: DevolucaoDoProvedor[] = []): AvisoRecebido {
+    return assinarAvisoSimulado(this.segredo, pagamentos, momento, devolucoes);
   }
 
   /**
@@ -159,6 +173,18 @@ export class ProvedorPixSimulado implements ProvedorPix {
       return { idPagamento: r.rows[0]!.id_pagamento, txid, valorCentavos: opcoes.valorCentavos ?? c.valor, pagoEm: r.rows[0]!.pago_em };
     });
     return { pagamento, aviso: this.assinarAviso([pagamento]) };
+  }
+
+  /** Devolução (E27 parte 2): o banco simulado devolve até o valor pago, uma vez por chave. */
+  devolver(e: { idPagamento: string; valorCentavos: number; chave: string }): Promise<DevolucaoDoProvedor> {
+    return devolverNoSimulador(this.db, this.nome, e, async (trx, id) => {
+      const p = (await sql<{ valor: number }>`SELECT valor_centavos AS valor FROM pix_simulador_pagamento WHERE id_pagamento = ${id}`.execute(trx)).rows[0];
+      return p?.valor ?? null;
+    });
+  }
+
+  consultarDevolucao(chave: string): Promise<DevolucaoDoProvedor | null> {
+    return consultarDevolucaoNoSimulador(this.db, this.nome, chave);
   }
 }
 

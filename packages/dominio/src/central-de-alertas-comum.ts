@@ -96,6 +96,8 @@ const MEUS_PEDIDOS: DestinoDoAlerta = { texto: "Ver", caminho: "/atendimento/ped
 const HISTORICO: DestinoDoAlerta = { texto: "Ver", caminho: "/historico", exige: ["pedidos.cancelar"] };
 // Notas fiscais (E20 parte 1, decisão 0048): quem cuida do fiscal corrige e reenvia (ou cancela) na tela das notas.
 const NOTAS: DestinoDoAlerta = { texto: "Ver", caminho: "/notas-fiscais", exige: ["fiscal.ver"] };
+// Devoluções online (E27 parte 2, decisão 0058): a devolução é automática; a tela mostra a fila e o "Tentar de novo".
+const DEVOLUCOES: DestinoDoAlerta = { texto: "Ver", caminho: "/devolucoes-online", exige: ["pagamento_online.ver_devolucoes"] };
 
 /** Marcador: o destino do estoque depende da área do aviso (cozinha ou salão). */
 const DA_AREA = "da_area" as const;
@@ -114,6 +116,12 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   // Pix integrado (E19, decisão 0043): dinheiro entrou pelo banco e não virou Pago (valor diferente, cobrança vencida
   // ou cancelada, conta já paga, txid desconhecido). Alguém decide devolver ou aceitar, fora do sistema.
   "caixa.pix": { icone: "dinheiro", titulo: "Pix para conferir", comoSai: "ciencia", destinos: [FECHAMENTOS] },
+  // Pagamento online (decisões 0057 e 0058): pagou e não deu para fazer (ou a gerência cancelou): o dinheiro volta sozinho
+  // pelo provedor. Só avisa; a falha depois de várias tentativas pede o "Tentar de novo" (ou a devolução pelo banco).
+  "loja_online.a_devolver": { icone: "dinheiro", titulo: "Pagamento online a devolver", comoSai: "mao", destinos: [DEVOLUCOES] },
+  "loja_online.devolucao_falhou": { icone: "dinheiro", titulo: "Devolução online com falha", comoSai: "mao", destinos: [DEVOLUCOES] },
+  // Cartão da loja online sem confirmação nem recusa da operadora até o prazo (revisão da parte 2): conferir no painel.
+  "loja_online.cartao_sem_confirmacao": { icone: "dinheiro", titulo: "Cartão online sem confirmação", comoSai: "mao", destinos: [] },
   // Avisos do caixa que só informam.
   "caixa.pendencia": { icone: "recibo", titulo: "Caixa fechado com conta pela metade", comoSai: "mao", destinos: [FECHAMENTOS] },
   "caixa.sem_caixa_aberto": { icone: "dinheiro", titulo: "Loja sem caixa aberto", comoSai: "mao", destinos: [FECHAMENTOS] },

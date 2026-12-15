@@ -166,8 +166,9 @@ test("aba Cargos: a tabela Pode / Não pode é a matriz de permissoes.ts, com o 
   // Busca na tabela e Colunas (esconder um cargo).
   await page.getByRole("searchbox", { name: "Buscar o que a pessoa pode fazer" }).fill("marcar pago");
   await expect(page.locator("tbody tr[data-acao]")).toHaveCount(0);
-  await page.getByRole("searchbox", { name: "Buscar o que a pessoa pode fazer" }).fill("pago");
+  await page.getByRole("searchbox", { name: "Buscar o que a pessoa pode fazer" }).fill("como pago");
   await expect(page.locator("tbody tr[data-acao]")).toHaveCount(1);
+  await expect(page.locator('tbody tr[data-acao="pagamento.marcar_pago"]')).toHaveCount(1);
   await page.getByRole("searchbox", { name: "Buscar o que a pessoa pode fazer" }).fill("");
   await page.getByRole("button", { name: "Colunas" }).click();
   await page.getByRole("menuitemcheckbox", { name: "Motoboy próprio" }).click();

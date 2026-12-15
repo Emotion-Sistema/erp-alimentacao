@@ -77,6 +77,8 @@ services:
       ERP_AMBIENTE: homologacao
       ERP_PIX_PROVEDOR: simulador
       ERP_FISCAL_PROVEDOR: simulador
+      # Cartão da loja online (E27 parte 2, decisão 0058): o aviso assinado e a devolução, também só de SIMULAÇÃO.
+      ERP_CARTAO_PROVEDOR: simulador
 
   loja:
     <<: *app
@@ -98,6 +100,9 @@ services:
       ERP_PIX_PROVEDOR: simulador
       ERP_PIX_SIMULADOR_SEGREDO: ${ERP_PIX_SIMULADOR_SEGREDO:?}
       ERP_PIX_SIMULADOR_CODIGO: ${ERP_PIX_SIMULADOR_CODIGO:?}
+      # Cartão da loja online (E27 parte 2, decisão 0058): o "cartão de teste" (formulário fictício, sem número de cartão)
+      # com o mesmo segredo e o mesmo código de teste do simulador. Mesma trava: conferir-sem-simulador.sh.
+      ERP_CARTAO_PROVEDOR: simulador
 
   site:
     <<: *app
@@ -124,6 +129,8 @@ services:
       ERP_AMBIENTE: homologacao
       ERP_PIX_PROVEDOR: simulador
       ERP_FISCAL_PROVEDOR: simulador
+      # Conferência e devolução automática do cartão da loja online (E27 parte 2, decisão 0058), contra o simulador.
+      ERP_CARTAO_PROVEDOR: simulador
 
   caddy:
     image: caddy:2

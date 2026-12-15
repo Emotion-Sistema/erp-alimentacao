@@ -73,6 +73,8 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "almoco.escolher": { grupo: "Cardápio e site", frase: "Escolher os pratos do almoço de cada dia (Hoje no almoço do site)" },
   "equipe.site": { grupo: "Cardápio e site", frase: "Registrar e retirar a autorização de imagem da equipe no site" },
   "delivery.configurar": { grupo: "Cardápio e site", frase: "Configurar a loja online: bairros e taxa de entrega, pedido mínimo, frete grátis e limite de pedidos" },
+  "pagamento_online.ver_devolucoes": { grupo: "Caixa", frase: "Ver as devoluções dos pagamentos online (Pix e cartão da loja online)" },
+  "pagamento_online.devolver": { grupo: "Caixa", frase: "Tentar de novo uma devolução online e cancelar um pedido online pago, devolvendo o dinheiro pelo provedor" },
   // Financeiro
   "financeiro.ver": { grupo: "Financeiro", frase: "Ver o financeiro (contas)" },
   "financeiro.gerenciar": { grupo: "Financeiro", frase: "Lançar e mudar contas no financeiro" },

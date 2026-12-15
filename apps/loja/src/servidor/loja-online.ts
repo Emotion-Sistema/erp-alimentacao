@@ -20,11 +20,14 @@ import {
   chaveDoLimite,
   limitarRequisicoes,
   pagarPedidoOnline,
+  provedorCartaoDoAmbiente,
   provedorPixDoAmbiente,
+  simulacaoPedeCodigo,
   revisarPedidoOnline,
   simularPagamentoOnline,
   verPedidoOnline,
   type CardapioOnline,
+  type ProvedorCartao,
   type ProvedorPix,
   type RevisaoDoPedidoOnline,
 } from "@erp/dominio";
@@ -50,7 +53,23 @@ export function usarPix(fn: (db: Banco) => ProvedorPix | null) {
   cache = null;
   revisoes.clear();
 }
-const noAmbiente = (pix: ProvedorPix | null) => ({ pagamentoNoAmbiente: pix !== null, simulacao: pix?.simulacao === true });
+/** O provedor de cartão do ambiente (E27 parte 2, decisão 0058; nulo: só Pix). Os testes trocam. */
+let obterCartao: (db: Banco) => ProvedorCartao | null = (db) => provedorCartaoDoAmbiente(db).provedor;
+export function usarCartao(fn: (db: Banco) => ProvedorCartao | null) {
+  obterCartao = fn;
+  cache = null;
+  revisoes.clear();
+}
+/**
+ * O que o servidor sabe do pagamento no ambiente. O Pix é a forma de sempre (sem Pix, nada de pagamento online); o cartão
+ * entra quando há provedor de cartão (hoje só o simulador, que a própria loja sabe preencher com o formulário fictício).
+ */
+const noAmbiente = (pix: ProvedorPix | null, cartao: ProvedorCartao | null = null) => ({
+  pagamentoNoAmbiente: pix !== null,
+  simulacao: pix?.simulacao === true,
+  formas: pix ? (cartao?.simulacao ? (["pix", "cartao"] as ("pix" | "cartao")[]) : (["pix"] as ("pix" | "cartao")[])) : [],
+  cartaoPedeCodigo: cartao?.simulacao === true && simulacaoPedeCodigo(),
+});
 
 /** Segundos do cardápio na memória (LOJA_CACHE_SEGUNDOS; 0 = sem memória, como nos testes de tela). */
 const cacheMs = () => {
@@ -95,7 +114,7 @@ export async function verCardapio(req: Request): Promise<Response> {
     const db = obterBanco();
     await limitar(db, "cardapio", req, null);
     const agora = Date.now();
-    if (!cache || agora - cache.em >= cacheMs()) cache = { em: agora, dados: await cardapioOnline(db, noAmbiente(obterPix(db))) };
+    if (!cache || agora - cache.em >= cacheMs()) cache = { em: agora, dados: await cardapioOnline(db, noAmbiente(obterPix(db), obterCartao(db))) };
     return json(cache.dados);
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
@@ -141,7 +160,8 @@ export async function pedir(req: Request): Promise<Response> {
       return json({ erro: "conflito", mensagem: PAGAMENTO_INDISPONIVEL }, 409);
     }
     // O provedor e a conta vêm do servidor (ambiente e cookie do aparelho); o valor é recalculado no domínio.
-    return json(await pagarPedidoOnline(db, corpo, { contaId: await contaDoAparelho(db, req), ip }, obterPix(db)));
+    // Cartão: o corpo traz só o token do provedor; o domínio recusa um número de cartão sem gravar nem escrever em log.
+    return json(await pagarPedidoOnline(db, corpo, { contaId: await contaDoAparelho(db, req), ip }, obterPix(db), obterCartao(db)));
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }

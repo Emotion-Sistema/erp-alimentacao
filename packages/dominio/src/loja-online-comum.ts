@@ -89,6 +89,10 @@ export type LojaAgora = {
   avisoPagamento: string | null;
   /** O provedor é o de simulação (homologação e treino): a tela avisa que o pagamento é de teste. */
   simulacao: boolean;
+  /** As formas de pagar online agora (E27 parte 2, decisão 0058): o Pix e, com um provedor de cartão no ambiente, o cartão. */
+  formas: ("pix" | "cartao")[];
+  /** Na homologação, o cartão de teste pede o código de teste do servidor (no treino e no desenvolvimento, não). */
+  cartaoPedeCodigo: boolean;
 };
 
 /** Produto do cardápio online: o mesmo do atendente, com o preço do delivery, sem foto nem tempo de preparo. */

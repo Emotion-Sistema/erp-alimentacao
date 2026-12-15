@@ -82,7 +82,7 @@ de vendas e o modo escuro) e o plano em partes ("ok", 07/12/2026).
 
    As partes 2 a 10 são as 10 telas desenhadas e aprovadas (Alertas e Busca juntas na parte 3).
 
-## Inventário das telas (`apps/gestao/app/**/page.tsx`; eram 52, a parte 8 somou a 53, a parte 10, a 54, a E21 parte 2, a 55, a E21 parte 4, a 56 e a 57, a E21 parte 3, a 58, a E20, a 59, e a E24, a 60)
+## Inventário das telas (`apps/gestao/app/**/page.tsx`; eram 52, a parte 8 somou a 53, a parte 10, a 54, a E21 parte 2, a 55, a E21 parte 4, a 56 e a 57, a E21 parte 3, a 58, a E20, a 59, e a E24, a 60; a E25.7, a 65, e a E27 parte 2, a 66)
 Cada tela tem uma parte e um modelo. "Sem casca" = tela fora do menu (entrada, segundo fator, tablet da
 estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 
@@ -153,6 +153,7 @@ estação): recebe só a identidade nova, sem menu (parte 12b, `sem-casca.css`).
 | 63 | `/site/almoco` | Almoço da semana (os pratos do almoço de cada dia, hoje e 13 dias à frente; o site mostra na hora; E25.5, decisão 0054) | 11 | Lista padrão + gaveta (o dia) |
 | 64 | `/site/equipe` | Equipe no site (os funcionários ativos e a autorização de imagem de cada um; aba Texto da autorização; E25.6, decisão 0055) | 11 | Lista padrão + gaveta (a pessoa) |
 | 65 | `/site/visitas` | Visitas do site (medição própria sem cookies: páginas, origens, toques nos contatos, orçamentos e visitas por dia; E25.7, decisão 0056) | 11 | Painel (tabelas do período) |
+| 66 | `/devolucoes-online` | Devoluções online (o dinheiro da loja online que volta ao cliente pelo provedor: na fila, com falha e devolvidas; "Tentar de novo" e "Cancelar pedido online"; E27 parte 2, decisão 0058) | 11 | Lista padrão + gaveta (a devolução; o cancelamento) |
 
 Telas desenhadas que ainda não existem (Cargos, Relatório de vendas, Busca geral, a tela única de
 Configurações) nascem nas partes 3, 8, 9 e 10, já nos modelos. Cargos (parte 9) nasceu como aba de `/funcionarios`, sem

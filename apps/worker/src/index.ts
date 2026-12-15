@@ -37,7 +37,7 @@ import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
-import { conferirPagamentosOnline, limparDadosCurtosDaLoja } from "@erp/dominio";
+import { conferirPagamentosOnline, limparDadosCurtosDaLoja, processarDevolucoesOnline, provedorCartaoDoAmbiente } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -273,6 +273,9 @@ const relogioDoFinanceiro = setInterval(voltaDoFinanceiro, FINANCEIRO_A_CADA_MS)
 // cada uma no máximo a cada 60 s). Temporizador próprio, nunca duas voltas juntas; erro não para o worker.
 const pix = provedorPixDoAmbiente(db);
 log("info", pix.provedor ? "Pix integrado ligado" : "Pix integrado desligado", { provedor: pix.provedor?.nome ?? null, motivo: pix.motivo });
+// Cartão da loja online (E27 parte 2, decisão 0058): a conferência e a devolução usam o provedor do ambiente (nenhum em produção ainda).
+const cartao = provedorCartaoDoAmbiente(db);
+log("info", cartao.provedor ? "cartão online ligado" : "cartão online desligado", { provedor: cartao.provedor?.nome ?? null, motivo: cartao.motivo });
 const PIX_A_CADA_MS = 30_000;
 let pixEmAndamento: Promise<void> | null = null;
 let erroDoPix = { texto: "", em: 0 };
@@ -300,7 +303,7 @@ let onlineEmAndamento: Promise<void> | null = null;
 let erroDoOnline = { texto: "", em: 0 };
 function voltaDoOnline() {
   if (saindo || onlineEmAndamento) return;
-  onlineEmAndamento = conferirPagamentosOnline(db, pix.provedor)
+  onlineEmAndamento = conferirPagamentosOnline(db, pix.provedor, { cartao: cartao.provedor })
     .then((r) => {
       if (r.pagos + r.expirados + r.falhas > 0) log("info", "conferência dos pagamentos online", r);
     })
@@ -314,6 +317,29 @@ function voltaDoOnline() {
     .finally(() => (onlineEmAndamento = null));
 }
 const relogioDoOnline = setInterval(voltaDoOnline, ONLINE_A_CADA_MS);
+
+// Devolução automática dos pagamentos online (E27 parte 2, decisão 0058): a cada 30 s, num temporizador próprio, as
+// devoluções na hora marcada são pedidas ao provedor (Pix e cartão), uma de cada vez. Nunca duas voltas juntas neste
+// worker; dois workers juntos não devolvem duas vezes (a devolução fica "ocupada" e a chave de idempotência do provedor).
+const DEVOLUCOES_A_CADA_MS = 30_000;
+let devolucoesEmAndamento: Promise<void> | null = null;
+let erroDasDevolucoes = { texto: "", em: 0 };
+function voltaDasDevolucoes() {
+  if (saindo || devolucoesEmAndamento) return;
+  devolucoesEmAndamento = processarDevolucoesOnline(db, { pix: pix.provedor, cartao: cartao.provedor })
+    .then((r) => {
+      if (r.devolvidas + r.emProcessamento + r.falhas + r.paradas > 0) log(r.paradas > 0 ? "erro" : "info", "devoluções dos pagamentos online", r);
+    })
+    .catch((erro: unknown) => {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDasDevolucoes.texto || Date.now() - erroDasDevolucoes.em > 60_000) {
+        log("erro", "falha nas devoluções dos pagamentos online", { erro: texto });
+        erroDasDevolucoes = { texto, em: Date.now() };
+      }
+    })
+    .finally(() => (devolucoesEmAndamento = null));
+}
+const relogioDasDevolucoes = setInterval(voltaDasDevolucoes, DEVOLUCOES_A_CADA_MS);
 
 // Núcleo fiscal (E20 parte 1, decisão 0048): a cada 5 s, num temporizador próprio, fora do laço da entrega (RC-01); nunca
 // duas voltas juntas neste worker. Dois workers juntos não duplicam nota (trava do documento e referência única).
@@ -368,6 +394,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(relogioDoFinanceiro);
     clearInterval(relogioDoPix);
     clearInterval(relogioDoOnline);
+    clearInterval(relogioDasDevolucoes);
     clearInterval(relogioDoFiscal);
     clearInterval(relogioDaLimpezaDaLoja);
     await Promise.all([
@@ -378,6 +405,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
       financeiroEmAndamento,
       pixEmAndamento,
       onlineEmAndamento,
+      devolucoesEmAndamento,
       fiscalEmAndamento,
       limpezaEmAndamento,
     ]);

@@ -140,34 +140,9 @@ async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Pro
     const q = d.quantidade ?? resta;
     if (q > resta) throw new ErroDeRegra("conflito", `Só ${resta === 1 ? "resta 1 unidade" : `restam ${resta} unidades`} deste item para cancelar.`);
 
-    // 3. Devolução ao estoque (só se o material serve e a venda baixou algo).
-    const movimentoId = d.materialServe && item.movimento_id ? await devolver(trx, quem.usuarioId, ped.id, item, q, d.motivo, d.chave) : null;
-
-    const c = (
-      await sql<{ id: number }>`
-        INSERT INTO pedido_item_cancelamento (pedido_item_id, quantidade, material_serve, motivo, motivo_tipo, movimento_id, chave, por)
-        VALUES (${item.id}, ${q}, ${d.materialServe}, ${d.motivo}, ${d.motivoTipo}, ${movimentoId}::bigint, ${d.chave}, ${quem.usuarioId}) RETURNING id`.execute(trx)
-    ).rows[0]!;
-    await sql`
-      INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados)
-      VALUES ('pedido.item_cancelado', 'pedido_item_cancelamento', ${String(c.id)},
-              ${JSON.stringify({ cancelamentoId: c.id, pedidoId: ped.id, rodadaId: item.rodada_id, pedidoItemId: item.id, quantidade: q, materialServe: d.materialServe })}::jsonb)`.execute(trx);
-    await criarAviso(trx, {
-      unidadeId,
-      paraCargos: ["supervisor"],
-      tipo: "pedido.item_cancelado",
-      texto: `${quem.nome} alterou o pedido ${ped.id}: tirou ${q}x ${item.produto} depois de enviado (${d.materialServe ? "material voltou ao estoque" : "virou perda"}). ${NOME_DO_MOTIVO[d.motivoTipo]}: ${d.motivo}`.slice(0, 500),
-      dados: { pedidoId: ped.id, pedidoItemId: item.id, cancelamentoId: c.id },
-    });
-    await auditar(trx, {
-      usuarioId: quem.usuarioId,
-      acao: "pedidos.alterar",
-      resultado: "permitido",
-      alvoTipo: "pedido_item",
-      alvoId: item.id,
-      detalhes: { operacao: "cancelar_enviado", pedidoId: ped.id, cancelamentoId: c.id, quantidade: q, materialServe: d.materialServe, movimentoId, motivo: d.motivo, motivoTipo: d.motivoTipo },
-      ip: quem.ip,
-    });
+    // 3. Devolução ao estoque, o registro, a cozinha e o supervisor avisados, a auditoria.
+    const c = await cancelarItemNaTrx(trx, quem, unidadeId, ped.id, item, q, d, "pedidos.alterar");
+    const movimentoId = c.movimentoId;
     // Já foi pago parte da conta: o novo total não pode ficar abaixo do pago (E17; o caixa estorna antes).
     const conta = await calcularConta(trx, ped.id);
     // Convênio (decisão 0047): a fatura da empresa não pode ficar pagando mais do que a compra da pessoa (item dela tirado).
@@ -177,8 +152,56 @@ async function cancelar(db: Banco, quem: Ator, unidadeId: number, d: Dados): Pro
     // Conta dividida: quem já pagou a parte dele não pode ficar com parte menor do que pagou.
     const aMais = pagouAMais(conta.pagadores);
     if (aMais) throw new ErroDeRegra("conflito", `${aMais.pagador} já pagou ${reais(aMais.pagoCentavos)}: o caixa precisa estornar o pagamento dele antes de tirar este item.`);
-    return { cancelamentoId: c.id, pedidoItemId: item.id, quantidade: q, materialServe: d.materialServe, movimentoId, repetido: false };
+    return { cancelamentoId: c.cancelamentoId, pedidoItemId: item.id, quantidade: q, materialServe: d.materialServe, movimentoId, repetido: false };
   });
+}
+
+/** O item enviado, como o cancelamento precisa dele. */
+export type ItemParaCancelar = { id: number; quantidade: number; rodada_id: number; movimento_id: string | null; produto: string; devolvido: number };
+
+/**
+ * O cancelamento de `q` unidades de um item enviado, já conferido e com o pedido travado (o caminho de sempre e o
+ * cancelamento do pedido online pago pela gerência, decisão 0058): a devolução ao estoque (só se o material serve e a
+ * venda baixou algo: o movimento compensatório), o registro, o evento para a cozinha, o aviso aos supervisores e a
+ * auditoria. Nada de conta aqui: quem chama confere.
+ */
+export async function cancelarItemNaTrx(
+  trx: Banco,
+  quem: Ator,
+  unidadeId: number,
+  pedidoId: number,
+  item: ItemParaCancelar,
+  q: number,
+  d: { materialServe: boolean; motivo: string; motivoTipo: (typeof TIPOS_DE_MOTIVO)[number]; chave: string },
+  acao: "pedidos.alterar" | "pagamento_online.devolver",
+): Promise<{ cancelamentoId: number; movimentoId: string | null }> {
+  const movimentoId = d.materialServe && item.movimento_id ? await devolver(trx, quem.usuarioId, pedidoId, item, q, d.motivo, d.chave) : null;
+  const c = (
+    await sql<{ id: number }>`
+      INSERT INTO pedido_item_cancelamento (pedido_item_id, quantidade, material_serve, motivo, motivo_tipo, movimento_id, chave, por)
+      VALUES (${item.id}, ${q}, ${d.materialServe}, ${d.motivo}, ${d.motivoTipo}, ${movimentoId}::bigint, ${d.chave}, ${quem.usuarioId}) RETURNING id`.execute(trx)
+  ).rows[0]!;
+  await sql`
+    INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados)
+    VALUES ('pedido.item_cancelado', 'pedido_item_cancelamento', ${String(c.id)},
+            ${JSON.stringify({ cancelamentoId: c.id, pedidoId, rodadaId: item.rodada_id, pedidoItemId: item.id, quantidade: q, materialServe: d.materialServe })}::jsonb)`.execute(trx);
+  await criarAviso(trx, {
+    unidadeId,
+    paraCargos: ["supervisor"],
+    tipo: "pedido.item_cancelado",
+    texto: `${quem.nome} alterou o pedido ${pedidoId}: tirou ${q}x ${item.produto} depois de enviado (${d.materialServe ? "material voltou ao estoque" : "virou perda"}). ${NOME_DO_MOTIVO[d.motivoTipo]}: ${d.motivo}`.slice(0, 500),
+    dados: { pedidoId, pedidoItemId: item.id, cancelamentoId: c.id },
+  });
+  await auditar(trx, {
+    usuarioId: quem.usuarioId,
+    acao,
+    resultado: "permitido",
+    alvoTipo: "pedido_item",
+    alvoId: item.id,
+    detalhes: { operacao: "cancelar_enviado", pedidoId, cancelamentoId: c.id, quantidade: q, materialServe: d.materialServe, movimentoId, motivo: d.motivo, motivoTipo: d.motivoTipo },
+    ip: quem.ip,
+  });
+  return { cancelamentoId: c.id, movimentoId };
 }
 
 async function gravado(trx: Banco, chave: string): Promise<Omit<ResultadoDoCancelamento, "repetido"> | null> {

@@ -201,6 +201,8 @@ export async function cardapioOnline(db: Banco, opcoes: PagamentoNoAmbiente = {}
     pagamentoOnline: pagamentoLigado(config, opcoes),
     avisoPagamento: pagamentoLigado(config, opcoes) ? null : AVISO_DO_PAGAMENTO,
     simulacao: pagamentoLigado(config, opcoes) && opcoes.simulacao === true,
+    formas: pagamentoLigado(config, opcoes) ? (opcoes.formas ?? ["pix"]) : [],
+    cartaoPedeCodigo: pagamentoLigado(config, opcoes) && opcoes.cartaoPedeCodigo === true,
   };
   return {
     loja,
@@ -216,7 +218,7 @@ export async function cardapioOnline(db: Banco, opcoes: PagamentoNoAmbiente = {}
  * O que o servidor sabe do pagamento no ambiente (o provedor de pagamento existe e liga aqui; nunca o que a tela diz).
  * Sem isto (ou com `pagamentoNoAmbiente` falso), o pagamento online fica desligado mesmo com a chave da casa ligada.
  */
-export type PagamentoNoAmbiente = { pagamentoNoAmbiente?: boolean; simulacao?: boolean };
+export type PagamentoNoAmbiente = { pagamentoNoAmbiente?: boolean; simulacao?: boolean; formas?: ("pix" | "cartao")[]; cartaoPedeCodigo?: boolean };
 const pagamentoLigado = (config: ConfigDaLojaOnline, o: PagamentoNoAmbiente) => config.pagamentoOnline && o.pagamentoNoAmbiente === true;
 
 export const esquemaRevisar = z

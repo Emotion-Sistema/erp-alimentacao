@@ -10,10 +10,17 @@ export type SituacaoDoPedidoOnline =
   | "pago" // a confirmação do provedor chegou: o pedido foi para a cozinha
   | "expirado" // o tempo de pagar acabou (nada foi cobrado)
   | "falhou" // o provedor não gerou a cobrança (nada foi cobrado)
-  | "a_devolver"; // o dinheiro entrou, mas o pedido não pôde ser feito: será devolvido
+  | "recusado" // cartão: a operadora recusou (nada foi cobrado; E27 parte 2)
+  | "sem_confirmacao" // cartão: a operadora não confirmou nem negou; o pedido não foi feito e, se cobrado, o valor volta
+  | "a_devolver" // o dinheiro entrou, mas o pedido não pôde ser feito (ou a gerência cancelou): será devolvido sozinho
+  | "devolvido"; // o provedor confirmou a devolução (E27 parte 2)
+
+export type FormaOnline = "pix" | "cartao";
 
 export type PedidoOnlinePublico = {
   situacao: SituacaoDoPedidoOnline;
+  /** Pix ou cartão (E27 parte 2). */
+  forma: FormaOnline;
   /** A frase para o cliente. */
   texto: string;
   receber: "entrega" | "retirada";
@@ -39,8 +46,27 @@ export const TEXTO_DA_SITUACAO: Record<SituacaoDoPedidoOnline, string> = {
   pago: "Pagamento confirmado. O seu pedido já foi para a cozinha.",
   expirado: "O tempo para pagar acabou e nada foi cobrado. O seu carrinho continua aqui: é só pagar de novo.",
   falhou: "Não deu para gerar o Pix agora e nada foi cobrado. O seu carrinho continua aqui: tente de novo em instantes.",
-  a_devolver: "Recebemos o seu pagamento, mas não conseguimos fazer o pedido agora. O valor será devolvido para você.",
+  recusado: "O cartão foi recusado e nada foi cobrado. O seu carrinho continua aqui: tente outro cartão ou o Pix.",
+  sem_confirmacao: "Não conseguimos confirmar o pagamento e o pedido não foi feito. Se for cobrado, o valor volta automaticamente para você.",
+  a_devolver: "Recebemos o seu pagamento, mas não conseguimos fazer o pedido. O valor está sendo devolvido para você, sozinho, pelo mesmo meio do pagamento.",
+  devolvido: "O valor deste pedido foi devolvido para você, pelo mesmo meio do pagamento.",
 };
+
+/** No cartão, as frases que mudam (o resto é igual ao Pix). */
+export const TEXTO_DA_SITUACAO_NO_CARTAO: Partial<Record<SituacaoDoPedidoOnline, string>> = {
+  gerando: "Estamos confirmando o pagamento com a operadora do cartão. Só um instante.",
+  aguardando_pagamento: "Estamos confirmando o pagamento com a operadora do cartão. O pedido só vai para a cozinha com a confirmação.",
+  expirado: "A operadora não confirmou o pagamento a tempo e nada foi cobrado. O seu carrinho continua aqui: é só pagar de novo.",
+  falhou: "Não conseguimos confirmar o pagamento e o pedido não foi feito. Se for cobrado, o valor volta automaticamente para você.",
+};
+export const textoDoPedidoOnline = (s: SituacaoDoPedidoOnline, forma: FormaOnline) => (forma === "cartao" ? (TEXTO_DA_SITUACAO_NO_CARTAO[s] ?? TEXTO_DA_SITUACAO[s]) : TEXTO_DA_SITUACAO[s]);
+
+/** Cartão recusado pela operadora (nada cobrado): a tela mostra e o carrinho ganha uma chave nova. */
+export const CARTAO_RECUSADO = "O cartão foi recusado e nada foi cobrado. Tente outro cartão ou o Pix.";
+/** Cartão sem confirmação nem recusa da operadora (revisão da parte 2): nunca "nada foi cobrado" sem o provedor dizer. */
+export const CARTAO_NAO_CONFIRMADO = "Não conseguimos confirmar o pagamento. Se for cobrado, o valor volta automaticamente.";
+/** Nunca o número do cartão: só o token do provedor (decisão 0058). */
+export const NUMERO_DE_CARTAO_RECUSADO = "Por segurança, o número do cartão nunca vem para o nosso sistema. Atualize a página e tente de novo.";
 
 /** Falta de estoque no "Pagar": sem número e sem nome de ingrediente (nada do estoque é revelado). */
 export const SEM_ESTOQUE_PARA_O_CARRINHO = "Não temos o suficiente para todo o carrinho agora. Diminua a quantidade ou troque um item.";
