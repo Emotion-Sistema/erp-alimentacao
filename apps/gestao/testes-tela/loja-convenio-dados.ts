@@ -1,7 +1,8 @@
 /**
  * Dados fictícios do teste de tela do convênio na loja online (E27 parte 3, decisão 0059), pelo caminho de verdade (o
  * domínio, como o sócio faria). Dois modos:
- *   criar <cpf>     um convênio em que a empresa paga tudo (10% em todos os produtos, delivery) com uma pessoa daquele CPF;
+ *   criar <cpf>     um convênio em que a empresa paga (10% em todos os produtos, delivery, com limite, 1 unidade por pedido
+ *                   online) com uma pessoa daquele CPF;
  *   aprovar <email> a gestão aprova o pedido de vínculo da conta da loja com esse e-mail (com o código que a pessoa
  *                   informaria; só aqui o código é lido do banco).
  * Escreve o resultado em JSON na saída. Uso: DATABASE_URL=<banco de teste> pnpm exec tsx apps/gestao/testes-tela/loja-convenio-dados.ts criar 11144477735
@@ -33,8 +34,10 @@ try {
         horario: null,
         identificacao: "cpf",
         quemPaga: "empresa",
-        limite: null,
+        // A empresa só paga pela loja com limite (H14 da 0059); 1 unidade por pedido online (H13, o padrão).
+        limite: { periodo: "mes", tipo: "valor", valor: 1_000_000 },
         canais: ["delivery"],
+        unidadesOnline: 1,
       },
     });
     await salvarPessoaDoConvenio(db, dono, { convenioId: convenio.id, nome: "Pessoa da Loja Tela", cpf: valor! });
