@@ -1,8 +1,8 @@
 # 0060: o banco confere o preço do cardápio na fatura do convênio online e no resto zero (E27, condição antes do "Publique tudo")
 
 - Data: 15/12/2026
-- Status: proposta. Está na branch `fix/e27-preco-fatura-convenio` (migração **0078**; sem PR, por instrução). As hipóteses
-  H1 a H5 aguardam o "ok" do responsável.
+- Status: proposta. Está na branch `fix/e27-preco-fatura-convenio` (PR 315, migração **0078**). O revisor deu "aprovado com
+  ajustes" (veja "Revisão (15/12/2026)"); os ajustes estão feitos. As hipóteses H1 a H7 aguardam o "ok" do responsável.
 - Assunto da sessão: E27, convênio no pedido online (continua a decisão 0059, "Riscos que ficam" e a terceira revisão;
   RC-08; RC-01; decisões 0021 e 0047)
 
@@ -39,21 +39,42 @@ Fatos:
      ou num lanche com muitos adicionais, o teto passa bem do preço de um prato simples) e não era mais simples de manter.
 2. **O item tem o preço do cardápio** (`loja_item_no_preco_do_cardapio(item)`) quando: o pedido é do canal delivery; o
    preço gravado é exatamente o calculado pelas escolhas gravadas no item; o total é o preço x a quantidade; e a versão do
-   preço guardada no item diz o mesmo preço e o canal delivery.
+   preço guardada no item diz o mesmo, parte por parte (revisão): o canal delivery, o preço da unidade, o preço base do
+   produto, o tamanho escolhido e o acréscimo dele, cada adicional escolhido (mesma quantidade, preço de agora e total) e
+   cada opção do combo escolhida (mesmo acréscimo de agora). Os nomes guardados na versão não são conferidos (só textos).
 3. **No lançamento da fatura** (`loja_fatura_online_confere`, chamada pelo gatilho do Pago "fatura da empresa"): cada item
    do desconto de convênio precisa ter o preço do cardápio. Fora dele, o banco recusa com a mensagem própria **"O preço de
    um item do convênio não é o do cardápio do delivery: a fatura da empresa não foi lançada."** Nada é gravado (a
    transação inteira do "Pagar" é desfeita): nem pedido, nem reserva, nem fatura.
-4. **No resto zero** (a empresa paga tudo e o pedido vai para a cozinha no próprio "Pagar", sem provedor; gatilho
-   `loja_rodada_so_com_pagamento`, conferido no fim da transação): como não há provedor conferindo valor nenhum, ao ir
-   para a cozinha:
-   - **todo** item do pedido precisa ter o preço do cardápio (também os que não são do convênio), senão: **"O preço de um
-     item não é o do cardápio do delivery: o pedido sem cobrança online não vai para a cozinha."**;
-   - o pedido online precisa somar os itens (subtotal = soma dos itens; total = subtotal + taxa - desconto; e, como já era,
-     total = fatura), senão: **"O total do pedido online não é a soma dos itens: o pedido sem cobrança online não vai para
-     a cozinha."**
-   Assim nada vai de graça para a cozinha "por fora" da conta da fatura (um suco de R$ 10,00 gravado a zero, ou o total
-   declarado menor que os itens).
+4. **Na ida do pedido online para a cozinha** (gatilho `loja_rodada_so_com_pagamento`, conferido no fim da transação; a
+   rodada enviada não muda mais, então confere uma vez):
+   - **em todo pedido online** (com ou sem cobrança; revisão, achado 3): o pedido online precisa somar os itens vivos
+     (subtotal = soma dos itens; o total = subtotal + taxa - desconto já é regra da tabela), senão: **"O total do pedido
+     online não é a soma dos itens: o pedido não vai para a cozinha."**;
+   - **com cobrança online** (revisão, achado 3): a cobrança paga tem de ser exatamente o total menos a fatura da empresa,
+     senão: **"A cobrança online não é o total do pedido menos a fatura da empresa: o pedido não vai para a cozinha."**
+     (antes, nenhuma regra do banco ligava o valor da cobrança ao total; só o código). Os itens fora do convênio ficam com o
+     preço que o cliente viu e pagou (H3);
+   - **sem cobrança online (resto zero):** como não há provedor conferindo valor nenhum, **todo** item do pedido precisa ter
+     o preço do cardápio de agora (também os que não são do convênio; é a mesma transação do "Pagar"), senão: **"O preço de
+     um item não é o do cardápio do delivery: o pedido sem cobrança online não vai para a cozinha."**; e, como já era, a
+     fatura do valor inteiro;
+   - **com fatura da empresa** (revisão, achado 1): a fatura continua conferindo com os itens do pedido
+     (`loja_fatura_confere_no_envio`): o Pago da fatura do valor gravado, sem estorno; o último desconto do pedido é o de
+     convênio da mesma pessoa, com o percentual ou valor da versão do acordo que ele guarda, de empresa que paga; os itens
+     dele são itens vivos do pedido, das categorias do acordo, até a quantidade de cada um e as unidades por pedido online;
+     e o valor refeito pelos preços gravados é o da fatura e o do desconto. Senão: **"A fatura da empresa não confere mais
+     com os itens do pedido: o pedido não vai para a cozinha."** Esta conferência não depende do relógio nem do cardápio de
+     agora (a confirmação do Pix chega minutos depois): o dia, o limite, a versão atual do acordo e o preço do cardápio são
+     conferidos no lançamento (item 3), e os itens não mudam depois (item 4b).
+   Assim nada vai para a cozinha "por fora" da conta (um suco de R$ 10,00 gravado a zero, o total declarado menor que os
+   itens, ou uma cobrança de 1 centavo para fugir do resto zero).
+
+4b. **Os itens do pedido online não mudam depois que o pedido online existe** (revisão, achado 1; gatilho
+   `pedido_item_do_pedido_online`). O "Pagar" grava os itens e o preço deles antes do pedido online (`loja_pedido`), da
+   fatura e da cobrança, e o envio não mexe nos itens que já têm preço. Depois disso, ninguém tira, põe, troca ou muda a
+   quantidade de um item desse pedido: **"Os itens do pedido online não mudam depois de o pedido ser gravado (o preço, a
+   fatura e a cobrança já foram conferidos com eles)."** Um UPDATE que não muda nada passa.
 5. **Itens sem convênio, com cobrança online:** continuam com o preço que o cliente viu e são pagos online. Lá quem
    confere o valor cobrado é o provedor, e a loja já confere o total visto (`totalVistoCentavos` e `aPagarVistoCentavos`).
    A confirmação pelo provedor (minutos depois) não reconfere o preço do cardápio: o pedido segue com o preço aplicado.
@@ -63,16 +84,23 @@ Fatos:
 7. **O cardápio mudado no meio do "Pagar"** (entre o recálculo do código e o lançamento, milissegundos): o banco recusa e o
    "Pagar" traduz para o cliente a frase de sempre, "O preço mudou agora. Confira o pedido e toque em Pagar de novo."
    (`precoForaDoCardapio`, em `loja-pagamento.ts`). Nada é gravado nem cobrado.
-8. **A loja não chama as funções novas.** Elas rodam dentro da conferência da fatura e do gatilho (a), com as permissões do
-   dono; não entram na lista `FUNCOES_DA_LOJA`. Nenhuma é SECURITY DEFINER; as duas têm `search_path` fixo
-   (`pg_catalog, public, pg_temp`), nenhuma é de PUBLIC, e o aplicativo e o worker as executam (como todas, decisão 0053).
-9. **A migração 0078 volta** (`.down.sql` repõe a conferência e o gatilho como estavam na 0077 e apaga as duas funções),
+   - **Se o cardápio NÃO mudou** (revisão, achado 5): o "Pagar" recalcula o preço de cada item pelo código; se tudo deu
+     igual, o código e o banco divergem. Aí o registro de erros ganha uma linha (só os produtos e os preços calculados,
+     nenhum dado pessoal), a gerência recebe o alerta **"Preço da loja online não conferiu"** (`loja_online.preco_divergente`,
+     para sócios, gerente e administrador) e o cliente lê **"Não conseguimos conferir o preço deste pedido agora. Nada foi
+     cobrado e a loja foi avisada. Tente de novo mais tarde."** Nada é gravado nem cobrado.
+8. **A loja não chama as funções novas.** Elas rodam dentro da conferência da fatura e dos gatilhos, com as permissões do
+   dono; não entram na lista `FUNCOES_DA_LOJA`. Só a do gatilho que trava os itens é SECURITY DEFINER (ela só lê o pedido
+   online, que a loja não precisa ler para isso); todas têm `search_path` fixo (`pg_catalog, public, pg_temp`), nenhuma é
+   de PUBLIC, e o aplicativo e o worker as executam (como todas, decisão 0053).
+9. **A migração 0078 volta** (`.down.sql` repõe a conferência e o gatilho como estavam na 0077, tira a trava dos itens e
+   apaga as funções novas),
    mas **recusa** se houver pedido online com convênio ou fatura da empresa lançada pela loja: essas faturas foram aceitas
    sob a conferência do preço, e um banco com dinheiro de convênio não volta para a regra mais fraca.
 10. **Uma regra em dois lugares, presa por teste.** O preço passa a ser calculado no código (TypeScript) e no banco (SQL). O
     teste `loja-preco.teste.ts` confere, escolha por escolha (válidas e recusadas, com tamanho, adicionais e combo), que os
     dois dizem o mesmo. Quem mudar a regra do preço no código e esquecer o banco vê esse teste falhar; se passasse para a
-    homologação assim, o efeito é recusar a fatura (nunca cobrar a mais).
+    homologação assim, o efeito é recusar a fatura (nunca cobrar a mais) e avisar a gerência (item 7).
 
 ## Hipóteses para o "ok" do responsável
 - **H1.** Preço exato do cardápio (e não um teto por produto): qualquer centavo diferente recusa a fatura.
@@ -83,6 +111,10 @@ Fatos:
 - **H4.** Se o cardápio mudar no meio do "Pagar", o cliente lê "O preço mudou agora. Confira o pedido e toque em Pagar de
   novo." e nada é gravado.
 - **H5.** A volta da migração 0078 é recusada em banco com fatura online de convênio (só serve ao desenvolvimento).
+- **H6 (revisão).** Depois do "Pagar", os itens de um pedido online não mudam mais (nem pela loja, nem pela equipe): para
+  mudar, o pedido é cancelado e feito de novo.
+- **H7 (revisão).** Se o banco recusar o preço com o cardápio parado, o cliente lê "Não conseguimos conferir o preço deste
+  pedido agora. Nada foi cobrado e a loja foi avisada. Tente de novo mais tarde." e a gerência recebe o alerta.
 
 ## Alternativas descartadas
 - **Teto por unidade (o maior preço possível do produto no delivery):** mais fraco (deixa inflar até o teto, e com
@@ -97,9 +129,10 @@ Fatos:
 ## Consequências
 - A prova da terceira revisão deixa de passar: o preço gravado acima (ou abaixo) do cardápio recusa a fatura.
 - O que a loja comprometida ainda pode fazer com a fatura: pedir, para uma pessoa com o vínculo aprovado, itens de verdade
-  do cardápio, no preço de verdade, até as unidades por pedido online e o limite do acordo (o mesmo que a pessoa faria
-  pela loja). É o risco que já estava aceito na 0059 ("quem controla o processo da loja ainda pode inserir pedidos"), agora
-  sem inflar o valor.
+  do cardápio, das categorias do acordo, no preço de verdade, até as unidades por pedido online e o limite do acordo (o
+  mesmo que a pessoa faria pela loja); e a mesma lista de itens vai para a cozinha (os itens não mudam depois do pedido
+  online gravado, e a fatura é conferida de novo na ida para a cozinha; revisão). É o risco que já estava aceito na 0059
+  ("quem controla o processo da loja ainda pode inserir pedidos"), agora sem inflar o valor nem trocar os itens.
 - **Riscos que ficam:**
   - **o preço em dois lugares:** a regra do preço vive no código e no banco; o teste de igualdade segura, mas uma regra
     nova de preço (por exemplo, preço por horário ou promoção) precisa entrar nos dois e no teste. Enquanto não entrar, o
@@ -111,10 +144,42 @@ Fatos:
     vendido naquela hora. O código confere isso no lançamento do item (decisão 0033); a loja comprometida poderia pôr na
     fatura um item fora do horário, no preço certo;
   - **pedido pago online:** o banco não confere o preço dos itens que o cliente paga online (o provedor confere o valor
-    pago, não o cardápio). A loja comprometida pode gravar um item barato e cobrar pouco: é o risco já aceito na 0059
-    (inserir pedidos e tickets é o trabalho dela), sem a fatura da empresa;
+    pago, não o cardápio; H3). A loja comprometida pode gravar um item barato (até 1 centavo) e cobrar pouco: o pedido tem
+    de somar e a cobrança tem de ser o total menos a fatura, mas o preço de cada item fora do convênio é o que a loja
+    gravou. É o risco já aceito na 0059 (inserir pedidos e tickets é o trabalho dela), sem mexer na fatura da empresa;
+  - **`op.id <> pr.id` (a opção do combo não pode ser o próprio combo) não tem teste que a prenda sozinha:** nesse ponto o
+    produto é sempre um combo, e `NOT op.combo` já recusa a opção que é ele mesmo; fica para ficar igual ao código;
   - o restante dos riscos da 0059 continua lá (o resumo da senha até o código de uso único da 0061, os códigos curtos do
     convênio, a confirmação da devolução sem identificador gravado).
+
+## Revisão (15/12/2026)
+O revisor deu **aprovado com ajustes** ao PR 315 (commit 5d57bb9; CI verde). Os ajustes, cada um com teste contra
+PostgreSQL real que falhava no 5d57bb9 e passa agora:
+1. **(média) A loja trocava os itens depois da fatura conferida.** Prova: a fatura conferida com um prato de R$ 25,00
+   (R$ 20,00 na fatura); na mesma transação a loja tirou o prato, pôs 2 cervejas de R$ 12,50 (fora das categorias do
+   acordo) e o pedido foi para a cozinha; o mesmo entre o "Pagar" e a confirmação do Pix. Agora as duas coisas: os itens
+   do pedido online ficam travados assim que o pedido online existe (item 4b) e a fatura é conferida de novo na ida para a
+   cozinha, nos dois caminhos (item 4). Testes (`loja-preco-revisao.teste.ts`): a prova do revisor recusada; pôr um item a
+   mais recusado; entre o "Pagar" e o Pix, tirar, mudar a quantidade e pôr item recusados, e o Pix confirma o pedido como
+   foi pago; um segundo desconto gravado depois da fatura faz o pedido não ir para a cozinha.
+2. **(média) O teste de igualdade não prendia metade das condições.** Casos novos: grupo desligado (com e sem mínimo),
+   ligação desligada (com e sem mínimo), parte do combo desligada (escolhida no lugar da ativa e junto), opção desligada,
+   opção que é outro combo, opção que é o próprio combo, opção com o tamanho desligado, opção cujo produto só tem tamanho
+   desligado, e acréscimo da opção sem valor no delivery. Prova por mutação: tirada do SQL, uma por vez, cada condição
+   (`a.ativo`, `l.ativo` e `g.ativo` na escolha e no mínimo/máximo, `cp.ativo` na escolha e na contagem, `o.ativo`,
+   `op.ativo`, `NOT op.combo`, `z.ativo` do tamanho da opção e da opção sem tamanho, o acréscimo da loja quando o do
+   delivery é vazio) faz um teste falhar; só `op.id <> pr.id` sozinha não (redundante, veja "Riscos que ficam").
+3. **(baixa) O resto zero se contornava com uma cobrança falsa de 1 centavo.** Agora todo pedido online tem de somar os
+   itens, e a cobrança paga tem de ser o total menos a fatura (item 4; essa conferência não existia no banco). Testes: a
+   prova do revisor (9 sucos de graça e 1 centavo) recusada pela soma; com a soma certa e a cobrança de 1 centavo em vez de
+   9, recusada pela cobrança.
+4. **(baixa) A versão do preço só era conferida em dois campos.** Agora parte por parte (item 2). Teste: o preço da unidade
+   certo, mas a versão com outro preço base, outro tamanho, sem tamanho, outro canal, outra quantidade ou outro preço de
+   adicional, adicional a menos, outro acréscimo do combo ou opção a menos: recusados; a versão certa, aceita.
+5. **(baixa) Toda recusa de preço virava "O preço mudou agora".** Agora, com o cardápio parado, o registro de erros e o
+   alerta à gerência (item 7). Teste: com o banco divergindo do código (simulado: a função do preço dizendo 1 centavo a
+   mais), o cliente lê a frase de "nada foi cobrado", nada é gravado, o registro tem os produtos e preços (sem dado
+   pessoal) e o alerta nasce uma vez.
 
 ## Critério de aceite e evidência
 `packages/dominio/testes/loja-preco.teste.ts` (PostgreSQL real; a loja no papel `erp_loja`). Cada teste falha sem a
@@ -134,7 +199,10 @@ sem a mudança em `loja-pagamento.ts`):
   a rodada vai para a cozinha e o pedido e a fatura ficam como foram feitos;
 - **resto zero:** inflado, recusado já no lançamento; um suco fora do convênio gravado a zero, ou o total declarado menor
   que os itens, recusados na ida para a cozinha; nada na cozinha nem na fatura;
-- a tradução da recusa do banco no "Pagar" (`precoForaDoCardapio`).
+- a tradução da recusa do banco no "Pagar" (`precoForaDoCardapio`);
+- revisão: as condições do preço presas por casos (achado 2), a versão do preço parte por parte (achado 4) e o aviso de
+  divergência (achado 5), em `loja-preco.teste.ts`; os itens travados, a fatura conferida no envio e a cobrança falsa
+  (achados 1 e 3), em `loja-preco-revisao.teste.ts`.
 - Migração 0078: ida, volta e ida num banco vazio; volta recusada com fatura online gravada.
 - Os testes da 0059 (`loja-convenio.teste.ts`, `loja-papel.teste.ts`, `loja-pagamento.teste.ts`) e as telas
   `loja-pagamento`, `loja-conta` e `convenios` seguem passando.
