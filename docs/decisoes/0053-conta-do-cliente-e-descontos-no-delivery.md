@@ -291,7 +291,7 @@ Fatos:
 ## Pendências
 - **Envio de verdade do código** (serviço de e-mail, chave no cofre): o responsável escolhe; nada é contratado sem ele.
 - **E27:**
-  - o limite do convênio e a fatura da empresa na transação do pedido;
+  - ~~o limite do convênio e a fatura da empresa na transação do pedido~~ (feito na decisão 0059);
   - o nome e o telefone do convidado e da conta vão com o pedido pago;
   - quem vê o telefone para entregar (permissão própria).
 - Clube (logo depois da E26): CPF criptografado, CEP, nascimento, alergias, pontos (RC-21 §2 e §5a).

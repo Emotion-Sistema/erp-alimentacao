@@ -130,7 +130,9 @@ Hipóteses (numeradas; reversíveis, para o responsável confirmar):
 - Reverter a 0064 com convênios já usados e reaplicar pede restaurar o arquivo antes (escrito na volta).
 
 ## Fica para depois (pendências)
-- Delivery com convênio (E26): a loja online chama `foraDaRegra(..., "delivery")` e grava o desconto pelo mesmo caminho.
+- ~~Delivery com convênio (E26): a loja online chama `foraDaRegra(..., "delivery")` e grava o desconto pelo mesmo
+  caminho.~~ Feito nas decisões 0053 (vínculo pela loja) e 0059 (desconto, limite somado ao do caixa e a parte da empresa
+  na fatura, no pedido online).
 - **Crédito que sobra no mês (H8):** quando os estornos de um mês passam do consumo, a fatura do mês fica negativa ("sem
   valor a receber"), mas o crédito NÃO passa sozinho para o mês seguinte. Falta decidir com o responsável e o contador
   se ele abate a próxima fatura ou vira devolução à empresa.
