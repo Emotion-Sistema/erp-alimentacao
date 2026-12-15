@@ -37,7 +37,7 @@ import { conferirCobrancasPix, provedorPixDoAmbiente } from "@erp/dominio";
 import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
-import { conferirPagamentosOnline, limparDadosCurtosDaLoja, processarDevolucoesOnline, provedorCartaoDoAmbiente } from "@erp/dominio";
+import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente } from "@erp/dominio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -382,6 +382,23 @@ function voltaDaLimpezaDaLoja() {
 }
 voltaDaLimpezaDaLoja();
 const relogioDaLimpezaDaLoja = setInterval(voltaDaLimpezaDaLoja, LIMPEZA_DA_LOJA_A_CADA_MS);
+
+// Código de uso único do funcionário na loja online (decisão 0061): a cada minuto (e ao subir), o código que venceu sem
+// uso fica marcado "vencido" com a hora em que venceu, e a auditoria registra. A validade não depende disto (o banco nunca
+// aceita código vencido). Erro não para o worker.
+const CODIGOS_DA_LOJA_A_CADA_MS = 60 * 1000;
+let codigosEmAndamento: Promise<void> | null = null;
+function voltaDosCodigosDaLoja() {
+  if (saindo || codigosEmAndamento) return;
+  codigosEmAndamento = marcarCodigosDaLojaVencidos(db)
+    .then((n) => {
+      if (n > 0) log("info", "códigos da loja vencidos", { n });
+    })
+    .catch((erro: unknown) => log("erro", "falha ao marcar os códigos da loja vencidos", { erro: erro instanceof Error ? erro.message : String(erro) }))
+    .finally(() => (codigosEmAndamento = null));
+}
+voltaDosCodigosDaLoja();
+const relogioDosCodigosDaLoja = setInterval(voltaDosCodigosDaLoja, CODIGOS_DA_LOJA_A_CADA_MS);
 log("info", "worker no ar", { fuso });
 
 for (const sinal of ["SIGINT", "SIGTERM"] as const) {
@@ -397,6 +414,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(relogioDasDevolucoes);
     clearInterval(relogioDoFiscal);
     clearInterval(relogioDaLimpezaDaLoja);
+    clearInterval(relogioDosCodigosDaLoja);
     await Promise.all([
       boss.stop({ graceful: true, timeout: 20000 }),
       voltaEmAndamento,
@@ -408,6 +426,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
       devolucoesEmAndamento,
       fiscalEmAndamento,
       limpezaEmAndamento,
+      codigosEmAndamento,
     ]);
     await db.destroy();
     process.exit(0);

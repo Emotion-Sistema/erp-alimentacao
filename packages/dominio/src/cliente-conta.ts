@@ -9,9 +9,8 @@
  *   (texto e hora) e os eventos, sem nenhum dado pessoal (RC-21 §5a).
  * - Ninguém na gestão vê estes dados nesta etapa (nem o telefone). Quem cuida dos convênios vê, num pedido de vínculo,
  *   só o e-mail mascarado.
- * - Desconto de FUNCIONÁRIO: a pessoa liga a conta ao cadastro dela uma vez, com o usuário e a senha do sistema. A senha é
- *   conferida AQUI, com limites próprios da loja (por conta, por IP e por login): a loja nunca soma erro no login da
- *   gestão, então ninguém trava a equipe pela loja.
+ * - Desconto de FUNCIONÁRIO: a pessoa liga a conta ao cadastro dela com o código de uso único que ela gera na gestão
+ *   (decisão 0061). A loja não recebe nenhum dado de senha da equipe; o limite de tentativas fica no banco.
  * - Desconto de CONVÊNIO: o pedido de vínculo nasce PENDENTE e só vale depois que a gestão aprova. A resposta ao cliente
  *   é sempre a mesma, ache ou não a pessoa; toda tentativa conta (teto por 10 minutos e por dia, por conta e por IP).
  * - Não acumulam: vale o maior.
@@ -19,7 +18,6 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
-import { auditar } from "./auditoria";
 import { parteEmCentavos } from "./caixa-comum";
 import { porcentoDoFuncionario } from "./caixa-conta";
 import type { EnviadorDeCodigo } from "./cliente-codigo-envio";
@@ -45,8 +43,8 @@ import { ErroDeRegra } from "./erros";
 import { reservarTentativa, resumoCurto, type ChaveDaTentativa } from "./limite-tentativa";
 import { LINHAS_NO_CARRINHO, type EnderecoDeEntrega, type ItemNoCarrinho } from "./loja-online-comum";
 import { esquemaEmail, esquemaEndereco, esquemaItem, esquemaTelefone, id, texto, validar } from "./loja-online-esquemas";
+import { FORMATO_DO_CODIGO_DA_LOJA, normalizarCodigoDaLoja } from "./loja-codigo-comum";
 import { cargosComDescontoPelaLoja } from "./permissoes";
-import { conferirSenha, hashParaTempoConstante } from "./senha";
 import { cargosVigentes } from "./sessao";
 
 export * from "./cliente-conta-comum";
@@ -395,6 +393,8 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
     await sql`DELETE FROM cliente_dados WHERE conta_id = ${contaId}`.execute(trx);
     await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(trx);
     await sql`INSERT INTO cliente_conta_fim (conta_id) VALUES (${contaId}) ON CONFLICT DO NOTHING`.execute(trx);
+    // As tentativas do código de funcionário (decisão 0061) perdem o número da conta; o resto fica (o limite total conta).
+    await sql`SELECT loja_codigo_esquecer_conta(${contaId})`.execute(trx);
     await evento(trx, contaId, "apagada");
   });
   return { apagada: true };
@@ -402,72 +402,39 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
 
 // ---------------------------------------------------------------- vínculo de funcionário
 
-/** Limites próprios da loja para o vínculo de funcionário (hipótese H7 da decisão 0053). */
-export const LIMITES_DO_FUNCIONARIO = { conta10min: 5, contaDia: 10, ipDia: 20, loginHora: 3, loginDia: 6 } as const;
+/**
+ * Limites da rota para o vínculo de funcionário (hipótese H7 da decisão 0053), por conta e por IP, contados antes de ir ao
+ * banco. O limite que vale contra uma loja comprometida fica no próprio banco (loja_codigo_tentar, decisão 0061).
+ */
+export const LIMITES_DO_FUNCIONARIO = { conta10min: 5, contaDia: 10, ipDia: 20 } as const;
 
-const esquemaFuncionario = z.object({ login: z.string().max(80), senha: z.string().max(200) }, { error: "Informe usuário e senha." }).strict();
+const esquemaFuncionario = z.object({ codigo: z.string({ error: "Digite o código gerado na gestão." }).max(40, FORMATO_DO_CODIGO_DA_LOJA) }, { error: "Digite o código gerado na gestão." }).strict();
 
 /**
- * O funcionário liga a conta de cliente ao cadastro dele UMA vez, com o usuário e a senha do sistema. A loja confere a
- * senha com os PRÓPRIOS limites (por conta, por IP e por login, reservados antes de conferir) e nunca chama o login da
- * gestão: um erro aqui não soma no contador da gestão, então ninguém trava a equipe pela loja. Qualquer falha (senha,
- * login que não existe, desligado, sem cargo, sócio, já ligado a outra conta) dá a MESMA mensagem. Cada tentativa errada
- * fica na auditoria sem nada da conta do cliente.
+ * O funcionário liga a conta de cliente ao cadastro dele com o CÓDIGO DE USO ÚNICO que ele mesmo gerou na gestão ("Ligar
+ * minha conta da loja online", decisão 0061). A loja não recebe nenhum dado de senha da equipe. Em duas etapas no banco,
+ * cada uma na sua transação (por isso `db` tem de ser o banco, nunca uma transação):
+ *   1. loja_codigo_tentar: registra a tentativa (o limite de tentativas é contado ali) e confere o código, sem dizer;
+ *   2. loja_codigo_usar: dá o resultado (sim ou não), consome o código e grava o vínculo.
+ * Qualquer falha (errado, vencido, já usado, trocado por outro, cadastro sem cargo) dá a MESMA mensagem. Antes, os limites
+ * da rota (por conta e por IP).
  */
 export async function ligarContaAoFuncionario(db: Banco, segredo: unknown, dados: unknown, origem: Origem): Promise<ContaDoCliente> {
   const d = validar(esquemaFuncionario, dados);
+  const codigo = normalizarCodigoDaLoja(d.codigo);
+  if (!codigo) throw new ErroDeRegra("dados_invalidos", FORMATO_DO_CODIGO_DA_LOJA);
   const { contaId } = await exigirConta(db, segredo);
-  const login = d.login.trim().toLowerCase();
   const L = LIMITES_DO_FUNCIONARIO;
   await exigirTentativa(db, [
-    { chave: `func:login:${resumoCurto("login", login)}`, maximo: L.loginHora, janela: "hora" },
-    { chave: `func:login-dia:${resumoCurto("login", login)}`, maximo: L.loginDia, janela: "dia" },
     ...(origem.ip ? [{ chave: `func:ip:${resumoCurto("ip", origem.ip)}`, maximo: L.ipDia, janela: "dia" as const }] : []),
     { chave: `func:10min:conta:${contaId}`, maximo: L.conta10min, janela: "10min" },
     { chave: `func:dia:conta:${contaId}`, maximo: L.contaDia, janela: "dia" },
   ]);
-  // Pela função estreita do banco (revisão da 0059): o resumo da senha de UM login, e só de quem pode usar o desconto. A
-  // loja não lê o cadastro da equipe.
-  const u = (
-    await sql<{ id: number; senha_hash: string | null; ativo: boolean; elegivel: boolean }>`SELECT id, senha_hash, ativo, elegivel FROM loja_funcionario_para_ligar(${login})`.execute(db)
-  ).rows[0];
-  // Tempo parecido com ou sem o login, e com ou sem direito ao desconto (não revela quem existe).
-  const senhaCerta = await conferirSenha(u?.senha_hash ?? (await hashParaTempoConstante()), d.senha);
-  const cargos = u && senhaCerta && u.ativo ? await cargosVigentes(db, u.id) : [];
-  const elegivel = !!u && u.elegivel && senhaCerta && u.ativo && cargosComDescontoPelaLoja(cargos.map((c) => c.cargo));
-  const ligou = elegivel
-    ? await db.transaction().execute(async (trx) => {
-        // Uma por vez para o funcionário (duas contas ao mesmo tempo não ligam o mesmo cadastro).
-        await sql`SELECT pg_advisory_xact_lock(hashtext(${`cliente_funcionario:${u!.id}`}))`.execute(trx);
-        const ativo = (
-          await sql<{ conta_id: number }>`
-            SELECT f.conta_id FROM cliente_funcionario f
-            WHERE f.usuario_id = ${u!.id} AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id)`.execute(trx)
-        ).rows[0];
-        if (ativo && ativo.conta_id !== contaId) return false;
-        if (!ativo) {
-          // A conta tinha outro funcionário ligado: aquele vínculo acaba (fica o registro).
-          await sql`INSERT INTO cliente_funcionario_fim (vinculo_id, motivo)
-            SELECT f.id, 'cliente' FROM cliente_funcionario f
-            WHERE f.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id)`.execute(trx);
-          await sql`INSERT INTO cliente_funcionario (conta_id, usuario_id) VALUES (${contaId}, ${u!.id})`.execute(trx);
-          await evento(trx, contaId, "funcionario_ligado");
-        }
-        return true;
-      })
-    : false;
-  if (!ligou) {
-    await evento(db, contaId, "funcionario_errou");
-    await auditar(db, {
-      usuarioId: u?.id ?? null,
-      acao: "sessao.entrar",
-      resultado: "falhou",
-      alvoTipo: "loja_online_funcionario",
-      detalhes: { operacao: "loja_online_funcionario", motivo: !u ? "login_inexistente" : !u.elegivel ? "nao_elegivel" : !senhaCerta ? "senha" : "nao_elegivel" },
-      ip: origem.ip,
-    });
-    throw new ErroDeRegra("sem_permissao", FUNCIONARIO_NAO_LIGOU);
-  }
+  const tentativa = (await sql<{ id: string | null }>`SELECT loja_codigo_tentar(${contaId}, ${codigo}) AS id`.execute(db)).rows[0]!.id;
+  if (tentativa === null) throw new ErroDeRegra("bloqueado", BLOQUEADO);
+  const r = (await sql<{ ligou: boolean }>`SELECT ligou FROM loja_codigo_usar(${tentativa}, ${contaId})`.execute(db)).rows[0]!;
+  await evento(db, contaId, r.ligou ? "funcionario_ligado" : "funcionario_errou");
+  if (!r.ligou) throw new ErroDeRegra("sem_permissao", FUNCIONARIO_NAO_LIGOU);
   return (await verContaDoCliente(db, segredo))!;
 }
 
@@ -600,8 +567,7 @@ export async function descontoDaConta(
   const f = (await funcionarioAtivo(db, contaId)).rows[0];
   if (f) {
     const cargos = f.ativo ? await cargosVigentes(db, f.usuario_id) : [];
-    // H15 da 0059: o desconto de funcionário pela loja, só para os cargos da lista (fora sócios, administrador, gerente e
-    // quem vê o financeiro).
+    // H15 revista pelo responsável (15/12/2026, decisão 0061): todos os funcionários, com algum cargo vigente.
     if (!cargosComDescontoPelaLoja(cargos.map((c) => c.cargo))) avisos.push("O desconto de funcionário não vale: o cadastro de funcionário não está ativo.");
     else {
       const porcento = await porcentoDoFuncionario(db);

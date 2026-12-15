@@ -52,7 +52,7 @@ export const TABELAS_DA_LOJA = {
    */
   ler: [
     "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "combo_opcao", "combo_parte",
-    "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
+    "cliente_funcionario", "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
     "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config",
     "ficha_item", "ficha_pendencia", "ficha_versao", "fiscal_config", "funcionario_desconto_config",
     "grupo_adicional", "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data",
@@ -65,10 +65,14 @@ export const TABELAS_DA_LOJA = {
     "retirada", "retirada_evento", "rodada_estimativa", "site_unidade", "tipo_producao",
     "tipo_producao_capacidade_turno", "treino_ambiente", "turno", "unidade", "usuario_perfil",
   ],
-  /** Leitura e inserção (histórico: nada muda depois): o pedido online, a conta do cliente, a baixa, os tickets, a outbox. */
+  /**
+   * Leitura e inserção (histórico: nada muda depois): o pedido online, a conta do cliente, a baixa, os tickets, a outbox.
+   * O vínculo de funcionário (`cliente_funcionario`) NÃO: desde a decisão 0061 ele só nasce pela função loja_codigo_usar,
+   * com o código de uso único gerado na gestão (a loja só lê, desliga e apaga na exclusão a pedido).
+   */
   inserir: [
     "cartao_simulador_cobranca", "cliente_conta", "cliente_conta_fim", "cliente_convenio_fim",
-    "cliente_convenio_pedido", "cliente_funcionario", "cliente_funcionario_fim", "estoque_movimento",
+    "cliente_convenio_pedido", "cliente_funcionario_fim", "estoque_movimento",
     "estoque_movimento_item", "estoque_movimento_linha", "estoque_reserva_fim", "estoque_reserva_linha",
     "loja_pedido", "loja_pedido_contato", "loja_pedido_link", "mesa_sessao", "mesa_sessao_evento",
     "pedido_conta_evento", "pedido_desconto", "pedido_fim", "pedido_item_consumo", "pedido_pagamento",
@@ -102,8 +106,8 @@ export const TABELAS_DA_LOJA = {
    * as que os gatilhos leem (abaixo).
    */
   colunas: {
-    // Da equipe, só o nome e se está ativa (nem o login: o autor técnico vem da função loja_autor_tecnico; o resumo da
-    // senha, só pela função loja_funcionario_para_ligar).
+    // Da equipe, só o nome e se está ativa (nem o login: o autor técnico vem da função loja_autor_tecnico; nem o resumo
+    // da senha: desde a decisão 0061 a loja não recebe nenhum dado de senha, o funcionário liga com o código de uso único).
     usuario: ["id", "nome", "ativo"],
     // Do convênio, só quem é de qual unidade (o sal, só pela função loja_convenio_para_conferir); da fatura, só se o mês
     // está fechado (o lançamento confere). A lista de pessoas não: só pelas funções do convênio.
@@ -120,8 +124,8 @@ export const TABELAS_DA_LOJA = {
 };
 
 /**
- * As funções que a loja chama direto (as dos gatilhos não precisam de EXECUTE). SECURITY DEFINER, só as seis estreitas
- * (nunca a que confirma a devolução nem as do site).
+ * As funções que a loja chama direto (as dos gatilhos não precisam de EXECUTE). SECURITY DEFINER, só as estreitas
+ * (nunca a que confirma a devolução nem as do site). Nenhuma devolve dado de senha da equipe (decisão 0061).
  */
 export const FUNCOES_DA_LOJA: string[] = [
   "fim_do_aviso(integer, timestamp with time zone)",
@@ -129,11 +133,15 @@ export const FUNCOES_DA_LOJA: string[] = [
   // As funções estreitas (SECURITY DEFINER, revisão da 0059): devolvem só o necessário do cadastro da equipe e da lista do
   // convênio, sem a loja ler essas tabelas.
   "loja_autor_tecnico()",
+  // O código de uso único do funcionário (decisão 0061): tentar (registra e confere, sem dizer o resultado), usar (em
+  // outra transação: sim ou não e o vínculo) e esquecer a conta apagada a pedido (LGPD).
+  "loja_codigo_esquecer_conta(integer)",
+  "loja_codigo_tentar(integer, text)",
+  "loja_codigo_usar(bigint, integer)",
   "loja_convenio_para_conferir(integer, text)",
   "loja_convenio_pessoa_ativa(integer, integer)",
   "loja_convenio_pessoa_do_resumo(integer, text, text, text)",
   "loja_fatura_online_confere(integer, integer, integer, integer, integer)",
-  "loja_funcionario_para_ligar(text)",
   "situacao_de_venda(integer, text, integer, timestamp with time zone)",
   "turno_em(integer, timestamp with time zone)",
 ];

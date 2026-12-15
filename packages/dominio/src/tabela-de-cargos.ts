@@ -28,6 +28,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "usuarios.ver": { grupo: "Pessoas e acesso", frase: "Ver os funcionários e os cargos" },
   "usuarios.gerenciar": { grupo: "Pessoas e acesso", frase: "Cadastrar funcionário, dar ou tirar cargo, definir o código da cozinha e desligar" },
   "codigos.desbloquear": { grupo: "Pessoas e acesso", frase: "Desbloquear o código da cozinha de alguém" },
+  "loja_online.ligar_minha_conta": { grupo: "Pessoas e acesso", frase: "Gerar o código que liga o desconto de funcionário na própria conta da loja online" },
   "estacoes.ver": { grupo: "Pessoas e acesso", frase: "Ver quem está em cada tablet da cozinha (estações)" },
   "estacoes.gerenciar": { grupo: "Pessoas e acesso", frase: "Cadastrar e desligar os tablets da cozinha (estações)" },
   "auditoria.ver": { grupo: "Pessoas e acesso", frase: "Ver a auditoria: quem fez o quê e quando" },

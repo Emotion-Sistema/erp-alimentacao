@@ -185,8 +185,7 @@ function Entrar({ simulacao, ocupado, agir }: { simulacao: boolean; ocupado: boo
 function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: boolean; agir: Agir }) {
   const [nome, setNome] = useState(conta.nome);
   const [telefone, setTelefone] = useState(telefoneNaTela(conta.telefone));
-  const [login, setLogin] = useState("");
-  const [senha, setSenha] = useState("");
+  const [codigoFunc, setCodigoFunc] = useState("");
   const [documento, setDocumento] = useState("");
   const [tipoDoc, setTipoDoc] = useState<"cpf" | "codigo">("cpf");
   const [mensagem, setMensagem] = useState("");
@@ -249,22 +248,36 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
             className="lo-form"
             onSubmit={(e) => {
               e.preventDefault();
-              // A senha sai do campo na hora do envio (não depois da resposta: quem já digitou de novo não perde o que digitou).
-              const s = senha;
-              setSenha("");
-              void agir("funcionario", { login, senha: s }, "Desconto de funcionário ligado.");
+              // O código serve uma vez só: sai do campo na hora do envio.
+              const c = codigoFunc;
+              setCodigoFunc("");
+              void agir("funcionario", { codigo: c }, "Desconto de funcionário ligado.");
             }}
           >
-            <p className="lo-suave">Trabalha na E-MOTION? Ligue a conta uma vez com o seu usuário e a sua senha do sistema.</p>
+            <p className="lo-suave">Trabalha na E-MOTION? Ligue o desconto com um código gerado na gestão. Você não digita a senha do sistema aqui.</p>
+            <ol className="lo-passos" data-testid="passos-do-codigo">
+              <li>
+                No sistema da loja (a gestão), toque no círculo com a sua inicial, no alto da tela, e escolha <strong>Ligar minha conta da loja online</strong>.
+              </li>
+              <li>
+                Toque em <strong>Gerar código</strong>. Aparece um código de 8 letras e números, que vale 10 minutos.
+              </li>
+              <li>Digite o código aqui embaixo e toque em &quot;Ligar o desconto&quot;.</li>
+            </ol>
             <label className="lo-campo">
-              Usuário do sistema
-              <input className="lo-entrada" autoComplete="username" maxLength={80} value={login} onChange={(e) => setLogin(e.target.value)} />
+              Código gerado na gestão
+              <input
+                className="lo-entrada lo-entrada--codigo"
+                autoComplete="one-time-code"
+                autoCapitalize="characters"
+                spellCheck={false}
+                maxLength={12}
+                placeholder="ABCD EFGH"
+                value={codigoFunc}
+                onChange={(e) => setCodigoFunc(e.target.value.toUpperCase())}
+              />
             </label>
-            <label className="lo-campo">
-              Senha do sistema
-              <input className="lo-entrada" type="password" autoComplete="current-password" maxLength={200} value={senha} onChange={(e) => setSenha(e.target.value)} />
-            </label>
-            <button type="submit" className="lo-botao lo-botao--secundario" disabled={ocupado || !login || !senha}>
+            <button type="submit" className="lo-botao lo-botao--secundario" disabled={ocupado || codigoFunc.replace(/[\s-]/g, "").length < 8}>
               Ligar o desconto
             </button>
           </form>

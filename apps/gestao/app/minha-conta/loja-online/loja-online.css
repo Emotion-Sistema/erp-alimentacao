@@ -1,0 +1,18 @@
+/* Ligar minha conta da loja online (decisão 0061): só o que é desta tela, com as variáveis do tema. */
+.lol-situacao { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); line-height: 1.5; }
+.lol-codigo { display: grid; gap: var(--espaco-3); justify-items: start; }
+/* O código grande, para ler e digitar no celular: letras de mesma largura e espaço entre elas. */
+.lol-codigo__valor {
+  margin: 0; padding: var(--espaco-3) var(--espaco-4); border: 1px solid var(--cor-borda); border-radius: var(--raio-cartao);
+  background: var(--cor-superficie); color: var(--cor-texto); font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: clamp(2rem, 9vw, 3rem); font-weight: var(--peso-forte); letter-spacing: 0.12em; line-height: 1.1;
+  font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 100%;
+}
+.lol-codigo__tempo { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espaco-2); color: var(--cor-texto-suave); }
+.casca .lol-codigo .erp-botao { width: auto; margin: 0; min-height: 44px; }
+.lol-passos { margin: 0; padding-left: 1.25rem; display: grid; gap: var(--espaco-2); line-height: 1.5; }
+@media (max-width: 40rem) {
+  .casca .lol-codigo .erp-botao { width: 100%; min-height: 48px; }
+  .lol-codigo { justify-items: stretch; }
+  .lol-codigo__valor { text-align: center; }
+}
