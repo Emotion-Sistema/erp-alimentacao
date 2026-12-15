@@ -367,7 +367,9 @@ export async function revisarComConvenio(
   // confere o limite da pessoa e diz a parte da empresa (E27 parte 3, decisão 0059).
   const daConta = contaId
     ? await descontoDaConta(db, u.id, contaId, {
-        itens: itens.filter((i) => !i.problema).map((i) => ({ indice: i.indice, categoriaId: categoriaDe.get(i.produtoId)!, totalCentavos: i.totalCentavos })),
+        itens: itens
+          .filter((i) => !i.problema && i.unitarioCentavos !== null)
+          .map((i) => ({ indice: i.indice, categoriaId: categoriaDe.get(i.produtoId)!, quantidade: i.quantidade, unitarioCentavos: i.unitarioCentavos! })),
         subtotalCentavos: subtotal,
         taxaCentavos: semDesconto.taxaEntregaCentavos,
       })
@@ -378,6 +380,9 @@ export async function revisarComConvenio(
   // Quem pede: a conta logada ou o convidado com nome e telefone (o servidor não guarda nada disso nesta etapa).
   const identificacao = contaId ? "conta" : d.cliente ? "convidado" : null;
   if (!identificacao) impedimentos.push("Informe seu nome e telefone (ou entre na sua conta).");
+  // Pedido online de total zero (o desconto cobre tudo): não dá para pagar nem lançar (revisão da 0059).
+  if (contas.totalCentavos <= 0 && subtotal > 0 && !itens.some((i) => i.problema))
+    impedimentos.push("O desconto cobre o pedido inteiro, e um pedido online precisa de algum valor. Acrescente um item ou fale com a loja.");
   if (contas.faltaParaMinimoCentavos > 0)
     impedimentos.push(`O pedido mínimo é ${textoDosCentavos(config.pedidoMinimoCentavos)} em produtos. Faltam ${textoDosCentavos(contas.faltaParaMinimoCentavos)}.`);
 

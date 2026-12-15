@@ -11,6 +11,7 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import {
   CANAIS_DO_CONVENIO,
+  convenioForaDaLojaOnline,
   DIAS_CURTOS,
   DIAS_DA_SEMANA,
   IDENTIFICACOES,
@@ -19,6 +20,7 @@ import {
   NOME_DO_CANAL_DO_CONVENIO,
   QUEM_PAGA,
   resumoDasRegras,
+  UNIDADES_ONLINE_MAXIMO,
   type CanalDoConvenio,
   type DetalheDoConvenio,
   type IdentificacaoDoConvenio,
@@ -64,6 +66,8 @@ type Formulario = {
   limiteTipo: "valor" | "quantidade";
   limiteValor: string;
   canais: CanalDoConvenio[];
+  /** Unidades com convênio por pedido online (H13 da 0059). */
+  unidadesOnline: string;
 };
 
 const VAZIO: Formulario = {
@@ -89,6 +93,7 @@ const VAZIO: Formulario = {
   limiteTipo: "valor",
   limiteValor: "",
   canais: ["salao", "balcao", "retirada"],
+  unidadesOnline: "1",
 };
 
 function doConvenio(c: DetalheDoConvenio): Formulario {
@@ -115,6 +120,7 @@ function doConvenio(c: DetalheDoConvenio): Formulario {
     limiteTipo: c.limite?.tipo ?? "valor",
     limiteValor: c.limite ? (c.limite.tipo === "valor" ? emTexto(c.limite.valor) : String(c.limite.valor)) : "",
     canais: c.canais,
+    unidadesOnline: String(c.unidadesOnline),
   };
 }
 
@@ -142,6 +148,8 @@ function regrasDoFormulario(f: Formulario): { regras: RegrasDoConvenio } | { err
     if (!v) return { erro: f.limiteTipo === "valor" ? "Digite o limite em reais, como 30,00." : "Digite quantas compras valem no limite.", aba: "caixa" };
     limite = { periodo: f.limitePeriodo, tipo: f.limiteTipo, valor: v };
   }
+  const unidadesOnline = /^\d{1,2}$/.test(f.unidadesOnline.trim()) ? Number(f.unidadesOnline.trim()) : 0;
+  if (unidadesOnline < 1 || unidadesOnline > UNIDADES_ONLINE_MAXIMO) return { erro: `Unidades por pedido online: de 1 a ${UNIDADES_ONLINE_MAXIMO}.`, aba: "caixa" };
   return {
     regras: {
       empresa: f.empresa.trim(),
@@ -158,6 +166,7 @@ function regrasDoFormulario(f: Formulario): { regras: RegrasDoConvenio } | { err
       quemPaga: f.quemPaga,
       limite,
       canais: CANAIS_DO_CONVENIO.filter((c) => f.canais.includes(c)),
+      unidadesOnline,
     },
   };
 }
@@ -466,6 +475,24 @@ export function GavetaDoConvenio({
                         data-testid="valor-limite"
                       />
                     </div>
+                  )}
+                  {f.canais.includes("delivery") && (
+                    <>
+                      <Campo
+                        rotulo="Unidades com convênio por pedido da loja online"
+                        explicacao="Pela loja ninguém marca os itens da pessoa: o convênio vale para esta quantidade de unidades (as de maior preço). O resto do pedido vai com o preço normal."
+                        exemplo="1"
+                        inputMode="numeric"
+                        value={f.unidadesOnline}
+                        onChange={(e) => mudar({ unidadesOnline: e.target.value })}
+                        data-testid="unidades-online"
+                      />
+                      {convenioForaDaLojaOnline({ quemPaga: f.quemPaga, limite: f.comLimite ? { periodo: f.limitePeriodo, tipo: f.limiteTipo, valor: 1 } : null, canais: f.canais }) && (
+                        <Aviso tipo="atencao" data-testid="aviso-sem-limite-online">
+                          {convenioForaDaLojaOnline({ quemPaga: f.quemPaga, limite: null, canais: f.canais })}
+                        </Aviso>
+                      )}
+                    </>
                   )}
                 </div>
               </PainelDaAba>

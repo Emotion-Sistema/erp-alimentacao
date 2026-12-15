@@ -16,6 +16,12 @@ BEGIN
 END $$;
 
 ALTER FUNCTION loja_pagamento_cria_estorno() SECURITY INVOKER RESET search_path;
+DROP FUNCTION loja_convenio_pessoa_ativa(integer, integer);
+DROP FUNCTION loja_convenio_pessoa_do_resumo(integer, text, text, text);
+DROP FUNCTION loja_convenio_para_conferir(integer, text);
+DROP FUNCTION loja_funcionario_para_ligar(text);
+DROP TRIGGER pedido_fim_da_loja ON pedido_fim;
+DROP FUNCTION pedido_fim_da_loja();
 
 DROP TRIGGER loja_estorno_evento_confere ON loja_estorno_evento;
 DROP FUNCTION loja_estorno_evento_confere();
@@ -52,7 +58,7 @@ DROP FUNCTION loja_estorno_confirmar(integer, text, integer, integer, text, inte
 DROP TRIGGER loja_rodada_so_com_pagamento ON pedido_rodada;
 DROP FUNCTION loja_rodada_so_com_pagamento();
 
-CREATE OR REPLACE FUNCTION caixa_recebimento_na_sessao() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION caixa_recebimento_na_sessao() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER AS $$
 DECLARE s record;
 DECLARE j jsonb := to_jsonb(NEW);
 BEGIN
@@ -110,3 +116,4 @@ ALTER TABLE loja_pedido DROP COLUMN convenio_pessoa_id;
 ALTER TABLE loja_pedido DROP COLUMN convenio_id;
 
 ALTER TABLE loja_online_config DROP COLUMN porcento_geral_do_livre;
+ALTER TABLE convenio_versao DROP COLUMN unidades_online;

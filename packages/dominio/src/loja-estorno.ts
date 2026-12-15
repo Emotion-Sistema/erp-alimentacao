@@ -171,6 +171,19 @@ async function aplicarResposta(db: Banco, estornoId: number, r: Resposta, origem
           await parar(trx, e, "valor_diferente", por, `O provedor informou a devolução de ${reais(r.d.valorCentavos)} no pedido online ${e.pedido_id}, mas o pago foi ${reais(e.valor_centavos)}. Confira no provedor antes de tentar de novo.`);
           return "valor_diferente";
         }
+        // A confirmação tem de ser da devolução pedida nesta rodada (revisão da 0059): com o identificador que o provedor deu
+        // ao pedido, quando gravado; sem ele, só a resposta direta ao pedido (o aviso que chega antes fica no histórico, e o
+        // worker confirma pela mesma chave na próxima volta). O banco confere de novo.
+        const gravado =
+          (
+            await sql<{ id: string }>`SELECT id_devolucao AS id FROM loja_estorno_evento WHERE estorno_id = ${e.id} AND rodada = ${rodada}
+              AND tipo = 'em_processamento' AND id_devolucao IS NOT NULL ORDER BY id DESC LIMIT 1`.execute(trx)
+          ).rows[0]?.id ?? (rodada === e.rodada ? e.id_devolucao : null);
+        if (gravado ? gravado !== r.d.idDevolucao : origem === "aviso") {
+          await passo("desconhecida", { rodada, idDevolucao: r.d.idDevolucao, valor: r.d.valorCentavos, detalhe: gravado ? "outra_devolucao" : "aviso_antes_do_pedido" });
+          if (soltar) await sql`UPDATE loja_estorno SET ocupado_ate = NULL WHERE id = ${e.id}`.execute(trx);
+          return "desconhecida";
+        }
         // Só a função do sistema confirma (gatilho da 0077, decisão 0059): ela grava o passo "devolvido" com o identificador
         // vindo do provedor e marca a devolução e o pagamento. Um UPDATE direto é recusado pelo banco.
         await sql`SELECT loja_estorno_confirmar(${e.id}, ${r.d.idDevolucao}, ${r.d.valorCentavos}, ${rodada}, ${origem}, ${por})`.execute(trx);

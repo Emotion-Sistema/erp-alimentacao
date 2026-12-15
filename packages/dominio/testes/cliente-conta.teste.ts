@@ -400,6 +400,8 @@ describe("convênio no delivery: pedido pendente, a gestão decide (decisão 004
     quemPaga: "pessoa",
     limite: null,
     canais: ["salao", "delivery"],
+    // A compra da pessoa pela loja (H13 da 0059): duas unidades (o carrinho destes testes tem dois pratos).
+    unidadesOnline: 2,
     ...mudar,
   });
   const codigoDe = async (pedidoId: number) => (await sql<{ codigo: string }>`SELECT codigo FROM cliente_convenio_pedido WHERE id = ${pedidoId}`.execute(db)).rows[0]!.codigo;

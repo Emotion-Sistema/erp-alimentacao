@@ -40,7 +40,7 @@ import {
   type ContaDoCliente,
 } from "./cliente-conta-comum";
 import { codigoDoPedidoDeVinculo, convenioNoDeliveryAgora, passaDoLimiteDoConvenio, PEDIDO_DE_VINCULO_VALE_DIAS, pessoasDoConvenioNoDelivery } from "./convenios";
-import { descontoDoConvenio, type RegrasDoConvenio } from "./convenios-comum";
+import { convenioForaDaLojaOnline, descontoDoConvenio, type RegrasDoConvenio } from "./convenios-comum";
 import { ErroDeRegra } from "./erros";
 import { reservarTentativa, resumoCurto, type ChaveDaTentativa } from "./limite-tentativa";
 import { LINHAS_NO_CARRINHO, type EnderecoDeEntrega, type ItemNoCarrinho } from "./loja-online-comum";
@@ -426,13 +426,15 @@ export async function ligarContaAoFuncionario(db: Banco, segredo: unknown, dados
     { chave: `func:10min:conta:${contaId}`, maximo: L.conta10min, janela: "10min" },
     { chave: `func:dia:conta:${contaId}`, maximo: L.contaDia, janela: "dia" },
   ]);
+  // Pela função estreita do banco (revisão da 0059): o resumo da senha de UM login, e só de quem pode usar o desconto. A
+  // loja não lê o cadastro da equipe.
   const u = (
-    await sql<{ id: number; senha_hash: string | null; ativo: boolean }>`SELECT id, senha_hash, ativo FROM usuario WHERE lower(login) = ${login}`.execute(db)
+    await sql<{ id: number; senha_hash: string | null; ativo: boolean; elegivel: boolean }>`SELECT id, senha_hash, ativo, elegivel FROM loja_funcionario_para_ligar(${login})`.execute(db)
   ).rows[0];
-  // Tempo parecido com ou sem o login (não revela quem existe).
+  // Tempo parecido com ou sem o login, e com ou sem direito ao desconto (não revela quem existe).
   const senhaCerta = await conferirSenha(u?.senha_hash ?? (await hashParaTempoConstante()), d.senha);
   const cargos = u && senhaCerta && u.ativo ? await cargosVigentes(db, u.id) : [];
-  const elegivel = !!u && senhaCerta && u.ativo && cargos.length > 0 && !exigeSegundoFator(cargos.map((c) => c.cargo));
+  const elegivel = !!u && u.elegivel && senhaCerta && u.ativo && cargos.length > 0 && !exigeSegundoFator(cargos.map((c) => c.cargo));
   const ligou = elegivel
     ? await db.transaction().execute(async (trx) => {
         // Uma por vez para o funcionário (duas contas ao mesmo tempo não ligam o mesmo cadastro).
@@ -461,7 +463,7 @@ export async function ligarContaAoFuncionario(db: Banco, segredo: unknown, dados
       acao: "sessao.entrar",
       resultado: "falhou",
       alvoTipo: "loja_online_funcionario",
-      detalhes: { operacao: "loja_online_funcionario", motivo: !u ? "login_inexistente" : !senhaCerta ? "senha" : "nao_elegivel" },
+      detalhes: { operacao: "loja_online_funcionario", motivo: !u ? "login_inexistente" : !u.elegivel ? "nao_elegivel" : !senhaCerta ? "senha" : "nao_elegivel" },
       ip: origem.ip,
     });
     throw new ErroDeRegra("sem_permissao", FUNCIONARIO_NAO_LIGOU);
@@ -557,7 +559,8 @@ export type ConvenioNaCompra = {
   /** O dia da loja (o dia do limite). */
   dia: string;
   regras: RegrasDoConvenio;
-  indices: number[];
+  /** As unidades do carrinho que entram no convênio (posição na lista e quantidade): só "a compra da própria pessoa" (H13). */
+  unidades: { indice: number; quantidade: number }[];
   elegivelCentavos: number;
   noConvenioCentavos: number;
   faturaCentavos: number;
@@ -589,7 +592,7 @@ export async function descontoDaConta(
   db: Banco,
   unidadeId: number,
   contaId: number,
-  a: { itens: { indice: number; categoriaId: number; totalCentavos: number }[]; subtotalCentavos: number; taxaCentavos: number },
+  a: { itens: { indice: number; categoriaId: number; quantidade: number; unitarioCentavos: number }[]; subtotalCentavos: number; taxaCentavos: number },
   opcoes: { convenio: boolean } = { convenio: true },
 ): Promise<{ desconto: DescontoDaContaDoCliente | null; avisos: string[] }> {
   const avisos: string[] = [];
@@ -609,9 +612,15 @@ export async function descontoDaConta(
     const r = await convenioNoDeliveryAgora(db, unidadeId, cv.convenio_id, cv.pessoa_id);
     if (!r) avisos.push("Um convênio não vale mais (a empresa encerrou ou a lista mudou).");
     else if (r.foraAgora) avisos.push(`O convênio de ${r.regras.empresa} não vale agora: ${r.foraAgora.charAt(0).toLowerCase()}${r.foraAgora.slice(1)}`);
+    else if (convenioForaDaLojaOnline(r.regras)) avisos.push(`O convênio de ${r.regras.empresa} não vale na loja online: o acordo da empresa não tem limite.`);
     else {
-      const valem = a.itens.filter((i) => r.regras.categorias === null || r.regras.categorias.includes(i.categoriaId));
-      const elegivel = valem.reduce((t, i) => t + i.totalCentavos, 0);
+      // Só "a compra da própria pessoa" (H13 da 0059): as N unidades de maior preço entre as que valem (empate: a que vem
+      // antes no carrinho). O resto do carrinho vai com o preço normal.
+      const unidades = escolherUnidadesDoConvenio(
+        a.itens.filter((i) => r.regras.categorias === null || r.regras.categorias.includes(i.categoriaId)),
+        r.regras.unidadesOnline,
+      );
+      const elegivel = unidades.reduce((t, u) => t + u.unitarioCentavos * u.quantidade, 0);
       const centavos = descontoDoConvenio(elegivel, r.regras.desconto);
       if (centavos <= 0) continue;
       const noConvenio = elegivel - centavos;
@@ -630,7 +639,7 @@ export async function descontoDaConta(
           versaoId: r.versaoId,
           dia: r.agora.data,
           regras: r.regras,
-          indices: valem.map((i) => i.indice),
+          unidades: unidades.map((u) => ({ indice: u.indice, quantidade: u.quantidade })),
           elegivelCentavos: elegivel,
           noConvenioCentavos: noConvenio,
           faturaCentavos: r.regras.quemPaga === "empresa" ? noConvenio : 0,
@@ -640,6 +649,27 @@ export async function descontoDaConta(
   }
   const desconto = candidatos.sort((x, y) => y.centavos - x.centavos)[0] ?? null;
   return { desconto: desconto && desconto.centavos > 0 ? desconto : null, avisos };
+}
+
+/**
+ * As unidades do convênio num pedido online (H13 da 0059): até `maximo` unidades entre os itens que valem, as de maior
+ * preço unitário primeiro; no empate, a linha que vem antes no carrinho. Determinístico: a mesma revisão e o mesmo "Pagar"
+ * escolhem as mesmas unidades.
+ */
+export function escolherUnidadesDoConvenio<T extends { indice: number; quantidade: number; unitarioCentavos: number }>(
+  itens: T[],
+  maximo: number,
+): (T & { quantidade: number })[] {
+  const ordem = [...itens].sort((x, y) => y.unitarioCentavos - x.unitarioCentavos || x.indice - y.indice);
+  const saida: (T & { quantidade: number })[] = [];
+  let resta = maximo;
+  for (const i of ordem) {
+    if (resta <= 0) break;
+    const q = Math.min(i.quantidade, resta);
+    if (q > 0) saida.push({ ...i, quantidade: q });
+    resta -= q;
+  }
+  return saida;
 }
 
 /** Quantas contas de clientes existem (para a gestão: só o número, nunca a lista nem os dados). */

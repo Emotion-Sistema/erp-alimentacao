@@ -132,6 +132,7 @@ const base = (mudar: Partial<RegrasDoConvenio> = {}): RegrasDoConvenio => ({
   quemPaga: "pessoa",
   limite: null,
   canais: ["salao", "balcao", "retirada"],
+  unidadesOnline: 1,
   ...mudar,
 });
 

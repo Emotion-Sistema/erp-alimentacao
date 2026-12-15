@@ -51,20 +51,19 @@ export const TABELAS_DA_LOJA = {
    * marca do banco de treino (a loja do treino confere ao ligar).
    */
   ler: [
-    "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "combo_opcao", "combo_parte", "convenio",
-    "convenio_fatura", "convenio_pessoa", "convenio_pessoa_versao", "convenio_versao", "embalagem_modelo",
-    "estimativa_config", "estoque_contagem", "estoque_contagem_fim", "estoque_contagem_item", "estoque_linha",
-    "estoque_lote", "estoque_margem_online", "ficha", "ficha_config", "ficha_item", "ficha_pendencia",
-    "ficha_versao", "fiscal_config", "funcionario_desconto_config", "grupo_adicional", "horario_unidade",
-    "horario_unidade_data", "horario_venda", "horario_venda_data", "ingrediente", "ingrediente_alergenico",
-    "ingrediente_conversao", "loja_online_bairro", "loja_online_bairro_versao", "loja_online_config",
-    "loja_pedido_cancelamento", "mesa_numero", "mesa_qr", "pausa_venda", "pedido_conta_pedida", "pedido_divisao",
-    "pedido_divisao_regra", "pedido_item_cancelamento", "pedido_prioridade", "pedido_rodada_entregue",
-    "pedido_rodada_liberacao", "pedido_rodada_receber", "pedido_servico_config", "pix_cobranca",
-    "producao_item_evento", "produto", "produto_acabou", "produto_acabou_fim", "produto_foto",
-    "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido", "retirada", "retirada_evento",
-    "rodada_estimativa", "site_unidade", "tipo_producao", "tipo_producao_capacidade_turno", "treino_ambiente",
-    "turno", "unidade", "usuario_perfil",
+    "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "combo_opcao", "combo_parte",
+    "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
+    "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config",
+    "ficha_item", "ficha_pendencia", "ficha_versao", "fiscal_config", "funcionario_desconto_config",
+    "grupo_adicional", "horario_unidade", "horario_unidade_data", "horario_venda", "horario_venda_data",
+    "ingrediente", "ingrediente_alergenico", "ingrediente_conversao", "loja_online_bairro",
+    "loja_online_bairro_versao", "loja_online_config", "loja_pedido_cancelamento", "mesa_numero", "mesa_qr",
+    "pausa_venda", "pedido_conta_pedida", "pedido_divisao", "pedido_divisao_regra", "pedido_item_cancelamento",
+    "pedido_prioridade", "pedido_rodada_entregue", "pedido_rodada_liberacao", "pedido_rodada_receber",
+    "pedido_servico_config", "pix_cobranca", "producao_item_evento", "produto", "produto_acabou",
+    "produto_acabou_fim", "produto_foto", "produto_grupo_adicional", "produto_tamanho", "produto_tempo_medido",
+    "retirada", "retirada_evento", "rodada_estimativa", "site_unidade", "tipo_producao",
+    "tipo_producao_capacidade_turno", "treino_ambiente", "turno", "unidade", "usuario_perfil",
   ],
   /** Leitura e inserção (histórico: nada muda depois): o pedido online, a conta do cliente, a baixa, os tickets, a outbox. */
   inserir: [
@@ -98,12 +97,17 @@ export const TABELAS_DA_LOJA = {
     "cliente_funcionario", "cliente_funcionario_fim", "limite_publico", "limite_tentativa",
   ],
   /**
-   * Colunas que a loja lê de tabelas que ela não lê inteiras: do usuário, nunca o segundo fator nem os bloqueios; do aviso
+   * Colunas que a loja lê de tabelas que ela não lê inteiras: do usuário, nunca a senha, o segundo fator nem os bloqueios; do aviso
    * e da outbox, o id (que a inserção devolve) e, no aviso, o que o "chamar o garçom" da mesa confere (um a cada 5 min); e
    * as que os gatilhos leem (abaixo).
    */
   colunas: {
-    usuario: ["id", "nome", "login", "ativo", "desligado_em", "senha_hash"],
+    // Da equipe, só o nome e se está ativa (o resumo da senha, só pela função loja_funcionario_para_ligar).
+    usuario: ["id", "nome", "login", "ativo"],
+    // Do convênio, só quem é de qual unidade (o sal, só pela função loja_convenio_para_conferir); da fatura, só se o mês
+    // está fechado (o lançamento confere). A lista de pessoas não: só pelas funções do convênio.
+    convenio: ["id", "unidade_id"],
+    convenio_fatura: ["convenio_id", "mes"],
     aviso: ["id", "unidade_id", "tipo", "dados", "criado_em"],
     outbox_evento: ["id"],
     // Lidas por gatilhos das tabelas que a loja grava (o PostgreSQL confere a permissão de toda tabela da consulta do
@@ -114,10 +118,19 @@ export const TABELAS_DA_LOJA = {
   } as Record<string, string[]>,
 };
 
-/** As funções que a loja chama direto (as dos gatilhos não precisam de EXECUTE). Nenhuma SECURITY DEFINER. */
+/**
+ * As funções que a loja chama direto (as dos gatilhos não precisam de EXECUTE). SECURITY DEFINER, só as quatro estreitas
+ * (nunca a que confirma a devolução nem as do site).
+ */
 export const FUNCOES_DA_LOJA: string[] = [
   "fim_do_aviso(integer, timestamp with time zone)",
   "hoje_na_loja()",
+  // As funções estreitas (SECURITY DEFINER, revisão da 0059): devolvem só o necessário do cadastro da equipe e da lista do
+  // convênio, sem a loja ler essas tabelas.
+  "loja_convenio_para_conferir(integer, text)",
+  "loja_convenio_pessoa_ativa(integer, integer)",
+  "loja_convenio_pessoa_do_resumo(integer, text, text, text)",
+  "loja_funcionario_para_ligar(text)",
   "situacao_de_venda(integer, text, integer, timestamp with time zone)",
   "turno_em(integer, timestamp with time zone)",
 ];

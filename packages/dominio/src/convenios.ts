@@ -30,6 +30,7 @@ import {
   LIMITES_DO_CONVENIO,
   NOME_DA_IDENTIFICACAO,
   QUEM_PAGA,
+  UNIDADES_ONLINE_MAXIMO,
   canalDoPedido,
   cnpjValido,
   cpfValido,
@@ -121,6 +122,13 @@ const esquemaRegras = z
       .strict()
       .nullable(),
     canais: z.array(z.enum(CANAIS_DO_CONVENIO), { error: "Canais inválidos." }).min(1, "Escolha pelo menos um canal.").max(4),
+    unidadesOnline: z
+      .number({ error: "Unidades por pedido online: número inválido." })
+      .int("Unidades por pedido online: número inteiro.")
+      .min(1, `Unidades por pedido online: de 1 a ${UNIDADES_ONLINE_MAXIMO}.`)
+      .max(UNIDADES_ONLINE_MAXIMO, `Unidades por pedido online: de 1 a ${UNIDADES_ONLINE_MAXIMO}.`)
+      .optional()
+      .default(1),
   })
   .strict()
   .superRefine((r, ctx) => {
@@ -163,6 +171,7 @@ type LinhaDaVersao = {
   limite_tipo: "valor" | "quantidade" | null;
   limite_valor: number | null;
   canais: CanalDoConvenio[];
+  unidades_online: number;
   motivo: string | null;
   por: string;
   em: Date;
@@ -172,7 +181,7 @@ const colunasDaVersao = sql`v.id, v.convenio_id, v.versao, v.empresa, v.cnpj, v.
   to_char(v.vigencia_inicio, 'YYYY-MM-DD') AS vigencia_inicio, to_char(v.vigencia_fim, 'YYYY-MM-DD') AS vigencia_fim,
   v.desconto_tipo, v.desconto_porcento, v.desconto_valor_centavos, v.categorias, v.dias::int[] AS dias,
   to_char(v.hora_inicio, 'HH24:MI') AS hora_inicio, to_char(v.hora_fim, 'HH24:MI') AS hora_fim,
-  v.identificacao, v.quem_paga, v.limite_periodo, v.limite_tipo, v.limite_valor, v.canais, v.motivo, u.nome AS por, v.em`;
+  v.identificacao, v.quem_paga, v.limite_periodo, v.limite_tipo, v.limite_valor, v.canais, v.unidades_online, v.motivo, u.nome AS por, v.em`;
 
 /** A hora "24:00" volta do banco como "24:00" (to_char). */
 export function regrasDaVersao(v: LinhaDaVersao): RegrasDoConvenio {
@@ -191,6 +200,7 @@ export function regrasDaVersao(v: LinhaDaVersao): RegrasDoConvenio {
     quemPaga: v.quem_paga,
     limite: v.limite_periodo && v.limite_tipo && v.limite_valor ? { periodo: v.limite_periodo, tipo: v.limite_tipo, valor: v.limite_valor } : null,
     canais: CANAIS_DO_CONVENIO.filter((c) => v.canais.includes(c)),
+    unidadesOnline: v.unidades_online,
   };
 }
 
@@ -364,11 +374,12 @@ export async function salvarConvenio(db: Banco, ator: Ator | null, dados: unknow
 async function inserirVersao(trx: Banco, convenioId: number, versao: number, r: RegrasDoConvenio, motivoDaMudanca: string | null, por: number) {
   await sql`
     INSERT INTO convenio_versao (convenio_id, versao, empresa, cnpj, contato, ativo, vigencia_inicio, vigencia_fim, desconto_tipo, desconto_porcento,
-      desconto_valor_centavos, categorias, dias, hora_inicio, hora_fim, identificacao, quem_paga, limite_periodo, limite_tipo, limite_valor, canais, motivo, por)
+      desconto_valor_centavos, categorias, dias, hora_inicio, hora_fim, identificacao, quem_paga, limite_periodo, limite_tipo, limite_valor, canais,
+      unidades_online, motivo, por)
     VALUES (${convenioId}, ${versao}, ${r.empresa}, ${r.cnpj}, ${r.contato}, ${r.ativo}, ${r.vigenciaInicio}::date, ${r.vigenciaFim}::date, ${r.desconto.tipo},
       ${r.desconto.tipo === "porcento" ? r.desconto.porcento : null}, ${r.desconto.tipo === "valor" ? r.desconto.valorCentavos : null},
       ${r.categorias}::int[], ${r.dias}::smallint[], ${r.horario?.inicio ?? null}::time, ${r.horario?.fim ?? null}::time, ${r.identificacao}, ${r.quemPaga},
-      ${r.limite?.periodo ?? null}, ${r.limite?.tipo ?? null}, ${r.limite?.valor ?? null}, ${r.canais}::text[], ${motivoDaMudanca}, ${por})`.execute(trx);
+      ${r.limite?.periodo ?? null}, ${r.limite?.tipo ?? null}, ${r.limite?.valor ?? null}, ${r.canais}::text[], ${r.unidadesOnline}, ${motivoDaMudanca}, ${por})`.execute(trx);
 }
 
 // ---------------------------------------------------------------- pessoas
@@ -866,14 +877,15 @@ export async function pessoasDoConvenioNoDelivery(
     .map((v) => ({ v, r: regrasDaVersao(v) }))
     .filter(({ r }) => situacaoDoConvenio(r, agora.data) === "vigente" && r.canais.includes("delivery") && r.identificacao === tipo);
   const achadas: { convenioId: number; pessoaId: number }[] = [];
+  // Pelas funções estreitas do banco (revisão da 0059): a loja recebe o sal e os parâmetros, calcula o resumo lento e
+  // pergunta se alguém ativo tem aquele resumo. Os resumos e os nomes da lista não saem do banco.
   for (const { v } of candidatos) {
-    const { sal } = await convenioDaUnidade(db, unidadeId, v.convenio_id);
-    const comDoc = (await pessoasAtuais(db, v.convenio_id)).filter((p) => p.ativa && (tipo === "cpf" ? p.cpf_resumo : p.codigo_resumo) && p.resumo_parametros);
-    for (const parametros of new Set(comDoc.map((p) => p.resumo_parametros!))) {
+    const partes = (await sql<{ sal: string; parametros: string }>`SELECT sal, parametros FROM loja_convenio_para_conferir(${v.convenio_id}, ${tipo})`.execute(db)).rows;
+    for (const { sal, parametros } of partes) {
       const h = await resumo(sal, `${tipo}:${valor}`, parametros);
-      const p = comDoc.find((x) => x.resumo_parametros === parametros && (tipo === "cpf" ? x.cpf_resumo : x.codigo_resumo) === h);
-      if (p) {
-        achadas.push({ convenioId: v.convenio_id, pessoaId: p.id });
+      const p = (await sql<{ id: number | null }>`SELECT loja_convenio_pessoa_do_resumo(${v.convenio_id}, ${tipo}, ${parametros}, ${h}) AS id`.execute(db)).rows[0]?.id ?? null;
+      if (p !== null) {
+        achadas.push({ convenioId: v.convenio_id, pessoaId: p });
         break;
       }
     }
@@ -897,8 +909,8 @@ export async function convenioNoDeliveryAgora(
   const regras = regrasDaVersao(v);
   const agora = await agoraNaLoja(db, unidadeId);
   if (situacaoDoConvenio(regras, agora.data) !== "vigente") return null;
-  const pessoa = (await pessoasAtuais(db, convenioId)).find((p) => p.id === pessoaId);
-  if (!pessoa?.ativa) return null;
+  // A pessoa continua ativa na lista (pela função estreita do banco: a loja não lê a lista).
+  if (!(await sql<{ ativa: boolean }>`SELECT loja_convenio_pessoa_ativa(${convenioId}, ${pessoaId}) AS ativa`.execute(db)).rows[0]?.ativa) return null;
   return { regras, foraAgora: foraDaRegra(regras, agora, "delivery"), versaoId: v.id, agora };
 }
 

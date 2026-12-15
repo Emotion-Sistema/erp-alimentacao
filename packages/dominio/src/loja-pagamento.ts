@@ -20,7 +20,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { criarAlerta } from "./avisos";
 import { reais } from "./caixa-comum";
-import { calcularConta } from "./caixa-conta";
+import { calcularConta, travarMesDoConvenio } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
 import { configDaLojaOnline, esquemaRevisar, revisarComConvenio } from "./loja-online";
 import { travarConveniosDaConta } from "./cliente-conta";
@@ -275,13 +275,17 @@ export async function pagarPedidoOnline(
       await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, valor_centavos, itens, motivo, autorizado_por, chave, por,
           convenio_versao_id, convenio_pessoa_id, convenio_valor_centavos, convenio_dia)
         VALUES (${pedidoId}, 'convenio', ${r.tipo === "porcento" ? r.porcento : null}, ${r.tipo === "valor" ? r.valorCentavos : null},
-          ${JSON.stringify(convenio.indices.map((n) => ({ itemId: itemIds[n]!, quantidade: d.itens[n]!.quantidade })))}::jsonb, 'Convênio de empresa (loja online)',
+          ${JSON.stringify(convenio.unidades.map((u) => ({ itemId: itemIds[u.indice]!, quantidade: u.quantidade })))}::jsonb, 'Convênio de empresa (loja online)',
           ${ator.usuarioId}, ${`loja-convenio-${lojaPedidoId}`}, ${ator.usuarioId}, ${convenio.versaoId}, ${convenio.pessoaId}, ${convenio.noConvenioCentavos}, ${convenio.dia}::date)`.execute(trx);
     }
-    if (rev.faturaEmpresaCentavos > 0)
+    if (rev.faturaEmpresaCentavos > 0) {
+      // A trava da fatura do convênio (a mesma do caixa e do fechamento do mês): o lançamento e o fechamento nunca se
+      // cruzam. O mês de agora nunca está fechado (só fecha depois do último dia); se estiver, recusa como no caixa.
+      await travarMesDoConvenio(trx, convenio!.convenioId);
       await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pedido_id, convenio_id, convenio_pessoa_id)
         VALUES (${pedidoId}, NULL, 'fatura_empresa', ${rev.faturaEmpresaCentavos}, ${`loja-fatura-${lojaPedidoId}`}, NULL, ${lojaPedidoId},
           ${convenio!.convenioId}, ${convenio!.pessoaId})`.execute(trx);
+    }
     // 7c. Nada a pagar online (a empresa paga tudo, decisão 0059): o pedido é confirmado AQUI, sem provedor, porque não
     // entra dinheiro online. Na mesma transação já conferimos a conta logada, o vínculo aprovado, a regra e o limite do
     // convênio (sob a trava da pessoa) e a reserva: a reserva vira consumo (uma baixa), os tickets e a outbox; o Pago é a
@@ -485,6 +489,14 @@ export const FATURA_DESFEITA = "Pedido online não foi feito: a parte da empresa
  * estorno (hipótese H8 da 0047): o pedido de um mês já fechado vira crédito no mês de agora.
  */
 export async function desfazerFaturaDoPedidoOnline(trx: Banco, pedidoId: number, por: number, motivo: string): Promise<boolean> {
+  const conv = (
+    await sql<{ convenio_id: number }>`
+      SELECT p.convenio_id FROM pedido_pagamento p JOIN loja_pedido o ON o.id = p.loja_pedido_id
+      WHERE o.pedido_id = ${pedidoId} AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)`.execute(trx)
+  ).rows[0];
+  if (!conv) return false;
+  // A mesma trava da fatura do caixa e do fechamento: o estorno entra no mês de agora (aberto), como no caixa (H8 da 0047).
+  await travarMesDoConvenio(trx, conv.convenio_id);
   const r = await sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, sessao_id, motivo, autorizado_por, por)
     SELECT p.id, NULL, ${motivo}, ${por}::int, ${por}::int FROM pedido_pagamento p JOIN loja_pedido o ON o.id = p.loja_pedido_id
     WHERE o.pedido_id = ${pedidoId} AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)`.execute(trx);

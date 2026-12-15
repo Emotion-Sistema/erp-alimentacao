@@ -45,8 +45,44 @@ describe("o papel da loja pública (erp_loja)", () => {
     await expect(sql`SELECT * FROM aviso LIMIT 1`.execute(loja)).rejects.toThrow(negado);
     await expect(sql`SELECT texto FROM aviso LIMIT 1`.execute(loja)).rejects.toThrow(negado);
     await expect(sql`SELECT dados FROM outbox_evento LIMIT 1`.execute(loja)).rejects.toThrow(negado);
-    // O que ela lê: o nome e o login, para montar o autor técnico e ligar o funcionário pela senha (decisão 0053).
+    // O que ela lê: o nome e o login, para montar o autor técnico (decisão 0057).
     await expect(sql`SELECT id, nome, login FROM usuario WHERE login = 'sistema.loja_online'`.execute(loja)).resolves.toBeDefined();
+  });
+
+  it("revisão: não lê o resumo da senha da equipe, o sal do convênio, a lista de pessoas (nomes e resumos de CPF) nem o valor das faturas", async () => {
+    await expect(sql`SELECT senha_hash FROM usuario LIMIT 1`.execute(loja)).rejects.toThrow(negado);
+    await expect(sql`SELECT sal FROM convenio LIMIT 1`.execute(loja)).rejects.toThrow(negado);
+    await expect(sql`SELECT * FROM convenio_pessoa LIMIT 1`.execute(loja)).rejects.toThrow(negado);
+    await expect(sql`SELECT nome, cpf_resumo FROM convenio_pessoa_versao LIMIT 1`.execute(loja)).rejects.toThrow(negado);
+    await expect(sql`SELECT total_centavos FROM convenio_fatura LIMIT 1`.execute(loja)).rejects.toThrow(negado);
+    // Da fatura, só se o mês está fechado (o lançamento confere); do convênio, a unidade.
+    await expect(sql`SELECT convenio_id, mes FROM convenio_fatura LIMIT 1`.execute(loja)).resolves.toBeDefined();
+    await expect(sql`SELECT id, unidade_id FROM convenio LIMIT 1`.execute(loja)).resolves.toBeDefined();
+    // As funções estreitas devolvem só o necessário: um login que não existe não devolve nada; sócio (segundo fator)
+    // nunca devolve o resumo da senha.
+    expect((await sql`SELECT * FROM loja_funcionario_para_ligar('nao.existe.ninguem')`.execute(loja)).rows).toEqual([]);
+    const socio = (await sql<{ senha_hash: string | null; elegivel: boolean }>`SELECT senha_hash, elegivel FROM loja_funcionario_para_ligar('gerente.geral')`.execute(loja)).rows[0]!;
+    expect(socio).toEqual({ senha_hash: null, elegivel: false });
+    const atendente = (await sql<{ senha_hash: string | null; elegivel: boolean }>`SELECT senha_hash, elegivel FROM loja_funcionario_para_ligar('atendente')`.execute(loja)).rows[0]!;
+    expect(atendente.elegivel).toBe(true);
+    expect(atendente.senha_hash).toMatch(/^\$argon2id\$/);
+    expect((await sql<{ x: boolean }>`SELECT loja_convenio_pessoa_ativa(-1, -1) AS x`.execute(loja)).rows[0]!.x).toBe(false);
+    expect((await sql<{ x: number | null }>`SELECT loja_convenio_pessoa_do_resumo(-1, 'cpf', 'scrypt:N=32768,r=8,p=1', 'x') AS x`.execute(loja)).rows[0]!.x).toBeNull();
+  });
+
+  it("revisão: a loja não encerra pedido que não é dela (salão, balcão, mesa)", async () => {
+    const pedido = (await sql<{ id: number }>`
+      SELECT p.id FROM pedido p WHERE NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = p.id)
+        AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = p.id) ORDER BY p.id LIMIT 1`.execute(db)).rows[0];
+    expect(pedido).toBeDefined();
+    const sistema = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'sistema.loja_online'`.execute(db)).rows[0]!.id;
+    const gerente = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'gerente'`.execute(db)).rows[0]!.id;
+    await expect(sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedido!.id}, 'cancelado', ${sistema})`.execute(loja)).rejects.toThrow(/só encerra pedido da loja online/);
+    // Nem com outra pessoa como autor: o papel da loja é que não pode.
+    await expect(sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedido!.id}, 'cancelado', ${gerente})`.execute(loja)).rejects.toThrow(/só encerra pedido da loja online/);
+    // O autor técnico da loja também não, por qualquer caminho (o aplicativo).
+    await expect(sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedido!.id}, 'cancelado', ${sistema})`.execute(db)).rejects.toThrow(/só encerra pedido da loja online/);
+    expect((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${pedido!.id}`.execute(db)).rows).toEqual([]);
   });
 
   it("não apaga nem trunca histórico, não muda preço, regra da loja, usuário nem pagamento", async () => {
@@ -71,7 +107,30 @@ describe("o papel da loja pública (erp_loja)", () => {
         SELECT p.oid::regprocedure::text AS nome, p.prosecdef AS definidor FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE n.nspname = 'public' AND has_function_privilege('erp_loja', p.oid, 'EXECUTE') ORDER BY 1`.execute(db)
     ).rows;
-    expect(executa.filter((f) => f.definidor)).toEqual([]);
-    expect(executa.map((f) => f.nome).sort()).toEqual(["fim_do_aviso(integer,timestamp with time zone)", "hoje_na_loja()", "situacao_de_venda(integer,text,integer,timestamp with time zone)", "turno_em(integer,timestamp with time zone)"]);
+    // SECURITY DEFINER: só as quatro estreitas (revisão da 0059), com o search_path fixo terminando em pg_temp.
+    expect(executa.filter((f) => f.definidor).map((f) => f.nome).sort()).toEqual([
+      "loja_convenio_para_conferir(integer,text)",
+      "loja_convenio_pessoa_ativa(integer,integer)",
+      "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
+      "loja_funcionario_para_ligar(text)",
+    ]);
+    expect(executa.map((f) => f.nome).sort()).toEqual([
+      "fim_do_aviso(integer,timestamp with time zone)",
+      "hoje_na_loja()",
+      "loja_convenio_para_conferir(integer,text)",
+      "loja_convenio_pessoa_ativa(integer,integer)",
+      "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
+      "loja_funcionario_para_ligar(text)",
+      "situacao_de_venda(integer,text,integer,timestamp with time zone)",
+      "turno_em(integer,timestamp with time zone)",
+    ]);
+    // Toda SECURITY DEFINER nova da 0077 com o search_path fixo terminando em pg_temp.
+    const definidoras = (
+      await sql<{ nome: string; config: string[] | null }>`
+        SELECT p.proname AS nome, p.proconfig AS config FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND p.prosecdef AND (p.proname LIKE 'loja\_%' OR p.proname IN ('caixa_recebimento_na_sessao'))`.execute(db)
+    ).rows;
+    expect(definidoras.length).toBeGreaterThanOrEqual(8);
+    for (const f of definidoras) expect(f.config, f.nome).toContain("search_path=pg_catalog, public, pg_temp");
   });
 });
