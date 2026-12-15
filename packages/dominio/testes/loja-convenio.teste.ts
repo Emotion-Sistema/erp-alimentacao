@@ -620,8 +620,9 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
       END $$`.execute(db);
     await sql`GRANT erp_app TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
+    // As mesmas permissões da implantação (as tabelas e as funções; antes este arquivo dava as funções por conta própria,
+    // e o cliente-conta-papeis só passava no CI quando este rodava antes).
     await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
-    await sql`GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO erp_app`.execute(db);
     const u = new globalThis.URL(URL);
     u.searchParams.set("options", "-c role=erp_app");
     app = criarBanco(u.href, 2);

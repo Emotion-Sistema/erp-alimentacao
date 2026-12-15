@@ -33,6 +33,10 @@ beforeAll(async () => {
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
     END $$`.execute(db);
   await sql`GRANT erp_app, erp_worker TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
+  // Começa como no CI (papéis criados depois das migrações, sem nenhuma função): sem isto, num PostgreSQL onde os papéis
+  // já existiam ao migrar, as migrações davam o EXECUTE sozinhas e o teste não via o que a implantação aplica. Depois,
+  // só o que a implantação aplica (PERMISSOES_DAS_TABELAS, com as funções, como o papeis.ts).
+  await sql`REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA public FROM erp_app, erp_worker`.execute(db);
   await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
   app = comoPapel("erp_app");
   worker = comoPapel("erp_worker");

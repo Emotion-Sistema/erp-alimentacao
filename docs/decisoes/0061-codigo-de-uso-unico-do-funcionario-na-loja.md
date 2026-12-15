@@ -161,6 +161,18 @@ conta com um código novo também desliga a de antes (item 2). A gestão não de
     grande da suíte (hoje cada rodada usa menos de 25).
 - Pendências: o desligar pela gestão (se o responsável quiser); a pergunta do caixa (H9).
 
+## Achado no CI (PR 316, commit 884488f)
+O CI falhou em `cliente-conta-papeis.teste.ts`: a exclusão da conta a pedido, rodando como `erp_app`, não podia executar
+`loja_codigo_esquecer_conta`. **Causa:** a 0079 dá o EXECUTE ao `erp_app` e ao `erp_worker` só se os papéis já existem
+ao migrar (como todas as migrações), e na implantação o `papeis.ts` dá EXECUTE em todas as funções depois de migrar. Os
+testes que dizem aplicar "as mesmas permissões da implantação" usavam só `PERMISSOES_DAS_TABELAS`, sem as funções. Num
+PostgreSQL novo (o CI), os papéis nascem depois das migrações; o teste só passava quando o `loja-convenio.teste.ts`
+rodava antes (ele dava o EXECUTE por conta própria). Na sessão da obra passava sempre, porque os papéis já existiam
+quando as migrações rodaram. **Correção:** o EXECUTE em todas as funções para o aplicativo e o worker entrou em
+`PERMISSOES_DAS_TABELAS` (`papeis-regras.ts`), que o `papeis.ts` e os testes aplicam; o `cliente-conta-papeis.teste.ts`
+começa tirando o EXECUTE dos dois papéis (o estado do CI) antes de aplicar as permissões, e falhava sem a correção. A
+loja (`erp_loja`) recebe as três funções dela pela lista `FUNCOES_DA_LOJA`; o worker não chama função da 0079.
+
 ## Critério de aceite e evidência
 - `packages/dominio/testes/loja-codigo-funcionario.teste.ts` (PostgreSQL real; a loja no papel `erp_loja`, em duas
   conexões): o formato e o resumo (o código não aparece em tabela nenhuma); código certo liga; errado não liga; vencido

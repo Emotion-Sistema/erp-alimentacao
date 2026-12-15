@@ -1,5 +1,6 @@
 /**
- * As permissões do aplicativo (erp_app) e do worker (erp_worker) nas tabelas, que o papeis.ts aplica a cada implantação.
+ * As permissões do aplicativo (erp_app) e do worker (erp_worker) nas tabelas e nas funções, que o papeis.ts aplica a cada
+ * implantação.
  * Ficam aqui para o teste aplicar exatamente as mesmas (packages/banco/testes/papeis-permissoes.teste.ts).
  */
 export const PERMISSOES_DAS_TABELAS = `
@@ -19,6 +20,10 @@ export const PERMISSOES_DAS_TABELAS = `
     GRANT DELETE ON cliente_dados, cliente_codigo, limite_tentativa, cliente_funcionario, cliente_funcionario_fim,
       cliente_convenio_pedido, cliente_convenio_decisao, cliente_convenio_fim TO erp_app;
     GRANT DELETE ON cliente_codigo, limite_tentativa TO erp_worker;
+    -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
+    -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
+    -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
+    GRANT EXECUTE ON ALL ROUTINES IN SCHEMA public TO erp_app, erp_worker;
 `;
 
 /**
