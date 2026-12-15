@@ -3,6 +3,7 @@
 - Data: 15/12/2026
 - Status: proposta. Está na branch `feat/e27-pagamento-parte3` (PR 311, migração 0077). Hipóteses H1 a H14 aprovadas
   pelo responsável ("ok", 15/12/2026, na página de andamento); a H15 (da segunda revisão) aguarda o "ok". O revisor bloqueou a primeira e a segunda versões (veja "Revisão (15/12/2026)" e "Segunda revisão (15/12/2026)").
+  A terceira revisão provou a fatura com o preço do item inflado; a correção está na **decisão 0060** (migração 0078).
 - Assunto da sessão: E27, pagamento online parte 3, a última da E27 (RC-08; RC-01; RC-09; continua as decisões 0047, 0051,
   0053, 0057 e 0058)
 
@@ -224,7 +225,10 @@ aguarda o "ok".
     mês (o extrato por pessoa e por pedido, com os itens) é onde isso aparece. A 3ª revisão (15/12/2026) provou o caso
     (prato de R$ 25,00 gravado a R$ 50.000,00 lançou R$ 40.000,00 com limite de 1 compra por dia). Aceito na homologação
     (dados fictícios); **condição antes do "Publique tudo"**: teto no banco por unidade (o maior preço possível do produto
-    no delivery, com tamanho e adicionais) ou conferência do preço do item contra o cardápio;
+    no delivery, com tamanho e adicionais) ou conferência do preço do item contra o cardápio. **Tratado na decisão 0060
+    (migração 0078, branch `fix/e27-preco-fatura-convenio`):** o banco recalcula o preço exato de cada item do convênio
+    pelo cardápio do delivery (tamanho, adicionais e combo) e recusa a fatura fora dele; no resto zero, todo item do pedido
+    e a soma do pedido também. O que fica de fora está nos riscos da 0060;
   - a função que confirma a devolução continua chamável pelo aplicativo e pelo worker (são eles que falam com o provedor):
     o banco garante o caminho, os valores e o identificador da rodada, não a assinatura do provedor, que é conferida no
     código;
