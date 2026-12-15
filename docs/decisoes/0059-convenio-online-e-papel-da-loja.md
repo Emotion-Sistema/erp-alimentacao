@@ -221,7 +221,10 @@ aguarda o "ok".
     comprometido pode gravar um item com preço alto e lançar na fatura, para uma pessoa com o vínculo aprovado, até
     `unidades por pedido online × preço gravado × (100% − desconto)` por pedido, dentro do limite do acordo no período (em
     valor, o limite segura o total; em quantidade, só o número de compras). A conferência da fatura pela empresa no fim do
-    mês (o extrato por pessoa e por pedido, com os itens) é onde isso aparece;
+    mês (o extrato por pessoa e por pedido, com os itens) é onde isso aparece. A 3ª revisão (15/12/2026) provou o caso
+    (prato de R$ 25,00 gravado a R$ 50.000,00 lançou R$ 40.000,00 com limite de 1 compra por dia). Aceito na homologação
+    (dados fictícios); **condição antes do "Publique tudo"**: teto no banco por unidade (o maior preço possível do produto
+    no delivery, com tamanho e adicionais) ou conferência do preço do item contra o cardápio;
   - a função que confirma a devolução continua chamável pelo aplicativo e pelo worker (são eles que falam com o provedor):
     o banco garante o caminho, os valores e o identificador da rodada, não a assinatura do provedor, que é conferida no
     código;
