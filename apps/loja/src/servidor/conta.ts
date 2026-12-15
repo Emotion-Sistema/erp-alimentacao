@@ -8,7 +8,8 @@
  *   dos outros);
  * - resposta sem cache, fora da busca e sem detalhe técnico; nenhum dado de outra pessoa.
  */
-import { banco, type Banco } from "@erp/banco";
+import { type Banco } from "@erp/banco";
+import { bancoDaLoja } from "./banco";
 import {
   apagarContaDoCliente,
   chaveDoLimite,
@@ -38,7 +39,7 @@ export const COOKIE_CLIENTE = `${PREFIXO}erp_cliente`;
 const CORPO_MAXIMO = 20 * 1024;
 const ERRO_INTERNO = "Algo deu errado. Tente de novo daqui a pouco.";
 
-let obterBanco: () => Banco = banco;
+let obterBanco: () => Banco = bancoDaLoja;
 let obterEnviador: () => EnviadorDeCodigo | null = () => enviadorDoAmbiente().enviador;
 /** Permite trocar o banco e o envio do código nos testes. */
 export function usarBanco(fn: () => Banco) {

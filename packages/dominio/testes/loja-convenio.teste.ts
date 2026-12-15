@@ -19,6 +19,7 @@ import {
   conferirPagamentosOnline,
   contaDaSessao,
   decidirPedidoDeVinculo,
+  definirLinhas,
   encerrarSemPagamento,
   entrarComCodigo,
   enviadorSimulado,
@@ -289,6 +290,20 @@ describe("convênio no pedido online (decisão 0047 no delivery; decisão 0059)"
     expect(de2.pedido.situacao).toBe("na_fatura");
     expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:4000" });
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${pedir.chave}`.execute(db)).rows[0]!.n).toBe(1);
+  });
+
+  it("a baixa feita pela loja (papel restrito) usa o guardado e cruza as linhas do estoque: os avisos nascem (RC-09)", async () => {
+    const b = await cardapio("1");
+    await registrarEntrada(db, socio, { itens: [{ ingredienteId: b.carne, quantidade: "9", local: "guardado", valorCentavos: 1000 }] });
+    await definirLinhas(db, socio, { ingredienteId: b.carne, saudavel: "9", emergencia: "8" });
+    const c = await convenioComConta();
+    await c.aprovar();
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 3 }], 6000, 0);
+    expect((await pagar(c, pedir)).pedido.situacao).toBe("na_fatura");
+    expect(await saldos(b)).toEqual({ F: 7, R: 0, L: 7 });
+    const tipos = (await sql<{ tipo: string }>`SELECT a.tipo FROM aviso a WHERE (a.dados->>'itemId')::int = ${b.item} ORDER BY a.id`.execute(db)).rows.map((x) => x.tipo);
+    expect(tipos).toEqual(expect.arrayContaining(["estoque.emergencia"]));
+    expect(tipos.some((t) => /guardado/.test(t))).toBe(true);
   });
 
   it("a pessoa paga: só o desconto, nada na fatura; convênio de outro canal ou fora do horário não vale", async () => {

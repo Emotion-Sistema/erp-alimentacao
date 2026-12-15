@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
+import { senhaLocalDaLoja } from "../../../packages/banco/src/papel-do-site";
 
 /**
  * Conferência automática do TREINO (E24, decisão 0050): `pnpm teste:treino`. Sobe a gestão e a loja como o servidor de
@@ -26,6 +27,16 @@ const AMBIENTE = {
   CONFIAR_PROXY: "1",
 };
 
+// A loja do treino com o papel restrito da loja pública (E27 parte 3, decisão 0059), como no servidor: o login e as
+// permissões vão para o banco de treino logo depois de zerado (no comando da gestão, abaixo).
+process.env.ERP_SENHA_LOJA ||= senhaLocalDaLoja();
+const BANCO_DA_LOJA_TREINO = (() => {
+  const u = new URL(BANCO_TREINO);
+  u.username = "erp_loja";
+  u.password = process.env.ERP_SENHA_LOJA!;
+  return u.href;
+})();
+
 export default defineConfig({
   testDir: ".",
   testMatch: "**/*.spec.ts",
@@ -49,9 +60,10 @@ export default defineConfig({
   webServer: [
     {
       command:
-        "pnpm exec tsx scripts/treino.ts zerar && pnpm --filter @erp/gestao build && pnpm --filter @erp/gestao exec next start -p " + PORTA,
+        "pnpm exec tsx scripts/treino.ts zerar && pnpm -s --filter @erp/banco papel-da-loja && pnpm --filter @erp/gestao build && pnpm --filter @erp/gestao exec next start -p " +
+        PORTA,
       cwd: "../../..",
-      env: { ...AMBIENTE, DATABASE_URL_TREINO: BANCO_TREINO },
+      env: { ...AMBIENTE, DATABASE_URL_TREINO: BANCO_TREINO, ERP_SENHA_LOJA: process.env.ERP_SENHA_LOJA! },
       url: `http://localhost:${PORTA}/api/saude`,
       timeout: 300_000,
       reuseExistingServer: !!process.env.REUSAR_SERVIDOR,
@@ -60,7 +72,7 @@ export default defineConfig({
     {
       command: `pnpm --filter @erp/loja build && pnpm --filter @erp/loja exec next start -p ${PORTA_LOJA}`,
       cwd: "../../..",
-      env: AMBIENTE,
+      env: { ...AMBIENTE, DATABASE_URL: BANCO_DA_LOJA_TREINO },
       url: `${URL_LOJA_TREINO}/`,
       timeout: 300_000,
       reuseExistingServer: !!process.env.REUSAR_SERVIDOR,

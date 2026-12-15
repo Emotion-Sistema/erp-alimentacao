@@ -1,6 +1,6 @@
 import { migrar, reverterUltima } from "./migrar";
 import { urlDoBanco } from "./conexao";
-import { ligarPapelDoSite, senhaLocalDoOrcamento, senhaLocalDoSite } from "./papel-do-site";
+import { ligarPapelDoSite, senhaLocalDaLoja, senhaLocalDoOrcamento, senhaLocalDoSite } from "./papel-do-site";
 
 const comando = process.argv[2];
 process.on("uncaughtException", (e: Error & { code?: string }) => {
@@ -22,7 +22,11 @@ if (comando === "migrar") {
 } else if (comando === "papel-do-orcamento") {
   // O mesmo para o erp_site_orcamento (migração 0053: só registra o pedido de orçamento de empresas).
   console.log(await ligarPapelDoSite(url, process.env.ERP_SENHA_SITE_ORCAMENTO || senhaLocalDoOrcamento(), "erp_site_orcamento"));
+} else if (comando === "papel-da-loja") {
+  // A loja pública (E27 parte 3, decisão 0059): o erp_loja, só com o que a loja online e a mesa usam. Senha de
+  // ERP_SENHA_LOJA ou do mesmo .env.site; as permissões são aplicadas neste banco.
+  console.log(await ligarPapelDoSite(url, process.env.ERP_SENHA_LOJA || senhaLocalDaLoja(), "erp_loja"));
 } else {
-  console.error("uso: cli.ts migrar | reverter | papel-do-site | papel-do-orcamento");
+  console.error("uso: cli.ts migrar | reverter | papel-do-site | papel-do-orcamento | papel-da-loja");
   process.exit(1);
 }

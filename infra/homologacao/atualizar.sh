@@ -38,6 +38,14 @@ for variavel in ERP_SENHA_SITE ERP_SENHA_SITE_ORCAMENTO; do
   fi
 done
 
+# Papel da loja pública (E27 parte 3, decisão 0059): só o que a loja online e a mesa usam. Gerada uma vez se o servidor
+# ainda não tem; a versão nova cria o papel (papeis.ts, no "migrar") e a loja passa a usá-lo. A versão já no ar continua
+# como estava até a troca.
+if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_SENHA_LOJA=" "$SEGREDOS"; then
+  echo "ERP_SENHA_LOJA=$(openssl rand -hex 24)" >> "$SEGREDOS"
+  log "senha ERP_SENHA_LOJA criada"
+fi
+
 # Simulador do Pix da loja online (E27, decisão 0057): o segredo só do simulador e o código de teste da homologação,
 # gerados uma vez se o servidor ainda não tem.
 for variavel in ERP_PIX_SIMULADOR_SEGREDO ERP_PIX_SIMULADOR_CODIGO; do

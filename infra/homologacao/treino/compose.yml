@@ -51,6 +51,8 @@ services:
       ERP_SENHA_DONO: ${ERP_TREINO_SENHA_DONO}
       ERP_SENHA_APP: ${ERP_TREINO_SENHA_APP:?}
       ERP_SENHA_WORKER: ${ERP_TREINO_SENHA_WORKER:?}
+      # Papel da loja pública (E27 parte 3, decisão 0059), também no treino. O treino.sh gera a senha.
+      ERP_SENHA_LOJA: ${ERP_TREINO_SENHA_LOJA:?}
 
   # Dados fictícios e quem já fez o roteiro (scripts/treino.ts), com o papel do aplicativo (sem DDL nem apagar).
   ferramentas:
@@ -91,7 +93,8 @@ services:
     environment:
       NODE_ENV: production
       ERP_AMBIENTE: treino
-      DATABASE_URL: postgres://erp_app:${ERP_TREINO_SENHA_APP}@banco-treino:5432/erp_treino
+      # O papel restrito da loja pública (E27 parte 3, decisão 0059), como na homologação.
+      DATABASE_URL: postgres://erp_loja:${ERP_TREINO_SENHA_LOJA:?}@banco-treino:5432/erp_treino
       CONFIAR_PROXY: "1"
       # Pagamento online do treino (E27, decisão 0057): o Pix de simulação (o único no treino) assina o aviso com um
       # segredo só dele; o "Simular pagamento (teste)" funciona sem código (o treino é de mentira e fechado pela porta).

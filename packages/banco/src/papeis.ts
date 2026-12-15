@@ -9,6 +9,9 @@
  *   erp_site_orcamento: o papel de gravação do site: o formulário Para empresas (E25.3, migração 0053) e a
  *               medição própria (E25.7, migração 0075). Só executa registrar_orcamento e site_contar; não lê nem
  *               grava nenhuma tabela direto.
+ *   erp_loja:   a loja pública (E27 parte 3, decisão 0059): a loja online e a comanda pela mesa. Só as tabelas e as
+ *               funções que elas usam (PERMISSOES_DA_LOJA em papeis-regras.ts), sem TRUNCATE e sem função SECURITY
+ *               DEFINER; DELETE só nos contadores e na exclusão a pedido da conta do cliente.
  * As senhas vêm do servidor (/opt/erp/segredos/erp.env) por variável; nunca do Git.
  * ERP_SENHA_SITE e ERP_SENHA_SITE_ORCAMENTO podem faltar num servidor antigo (o atualizar.sh gera as que
  * faltam): aí o papel existe sem login e o site mostra o cardápio (ou o formulário) como indisponível, sem
@@ -16,7 +19,7 @@
  */
 import pg from "pg";
 import { migrar } from "./migrar";
-import { nomeDoBancoDosPapeis, PERMISSOES_DAS_TABELAS } from "./papeis-regras";
+import { nomeDoBancoDosPapeis, PERMISSOES_DAS_TABELAS, permissoesDaLoja } from "./papeis-regras";
 
 const exigir = (nome: string): string => {
   const v = process.env[nome];
@@ -28,7 +31,12 @@ const exigir = (nome: string): string => {
 const BANCO = nomeDoBancoDosPapeis(exigir("URL_ADMIN"));
 
 const PAPEIS: Record<string, string> = { erp_dono: exigir("ERP_SENHA_DONO"), erp_app: exigir("ERP_SENHA_APP"), erp_worker: exigir("ERP_SENHA_WORKER") };
-const SENHAS_DO_SITE: Record<string, string> = { erp_site: process.env.ERP_SENHA_SITE ?? "", erp_site_orcamento: process.env.ERP_SENHA_SITE_ORCAMENTO ?? "" };
+const SENHAS_DO_SITE: Record<string, string> = {
+  erp_site: process.env.ERP_SENHA_SITE ?? "",
+  erp_site_orcamento: process.env.ERP_SENHA_SITE_ORCAMENTO ?? "",
+  // A loja pública (decisão 0059). Num servidor antigo sem a senha, o atualizar.sh gera; sem ela, o papel fica sem login.
+  erp_loja: process.env.ERP_SENHA_LOJA ?? "",
+};
 for (const [papel, senha] of Object.entries(SENHAS_DO_SITE)) if (senha) PAPEIS[papel] = senha;
 
 async function comoAdmin(fn: (c: pg.Client) => Promise<void>) {
@@ -72,7 +80,7 @@ await comoAdmin(async (c) => {
     DO $$ BEGIN
       EXECUTE format('ALTER DATABASE %I OWNER TO erp_dono', current_database());
       EXECUTE format('REVOKE ALL ON DATABASE %I FROM PUBLIC', current_database());
-      EXECUTE format('GRANT CONNECT ON DATABASE %I TO erp_app, erp_worker, erp_site, erp_site_orcamento', current_database());
+      EXECUTE format('GRANT CONNECT ON DATABASE %I TO erp_app, erp_worker, erp_site, erp_site_orcamento, erp_loja', current_database());
     END $$;
     ALTER SCHEMA public OWNER TO erp_dono;
     REVOKE CREATE ON SCHEMA public FROM PUBLIC;
@@ -117,7 +125,15 @@ await comoAdmin(async (c) => {
     ALTER ROLE erp_site_orcamento SET idle_in_transaction_session_timeout = '10s';
     -- Erro dos papéis do site no registro do servidor: só a mensagem, sem DETAIL (que pode ter a linha).
     ALTER ROLE erp_site SET log_error_verbosity = 'terse';
-    ALTER ROLE erp_site_orcamento SET log_error_verbosity = 'terse';`);
+    ALTER ROLE erp_site_orcamento SET log_error_verbosity = 'terse';
+    -- A loja pública (E27 parte 3, decisão 0059): só o que a loja online e a mesa usam (as listas de papeis-regras.ts).
+    ${permissoesDaLoja()}
+    -- Limites da loja: no máximo 20 conexões; consulta para em 15 s; transação parada por 30 s cai. Erro no registro do
+    -- servidor só com a mensagem (a loja grava nome, telefone e endereço de quem pede).
+    ALTER ROLE erp_loja CONNECTION LIMIT 20;
+    ALTER ROLE erp_loja SET statement_timeout = '15s';
+    ALTER ROLE erp_loja SET idle_in_transaction_session_timeout = '30s';
+    ALTER ROLE erp_loja SET log_error_verbosity = 'terse';`);
   const visoes = await c.query<{ nome: string }>("SELECT viewname AS nome FROM pg_views WHERE schemaname = 'public' AND viewname LIKE 'vitrine\\_%'");
   for (const v of visoes.rows) {
     const { rows } = await c.query<{ cmd: string }>("SELECT format('GRANT SELECT ON %I TO erp_site', $1::text) AS cmd", [v.nome]);

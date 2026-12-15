@@ -23,6 +23,10 @@ export DATABASE_URL_SITE
 # registrar_orcamento (não lê nada). Senha de ERP_SENHA_SITE_ORCAMENTO ou do mesmo .env.site.
 DATABASE_URL_SITE_ORCAMENTO="$(pnpm -s --filter @erp/banco papel-do-orcamento)"
 export DATABASE_URL_SITE_ORCAMENTO
+# Loja pública (E27 parte 3, decisão 0059): a loja online e a mesa usam o papel erp_loja, só com o que elas usam (os outros
+# aplicativos continuam no DATABASE_URL). Senha de ERP_SENHA_LOJA ou do mesmo .env.site.
+DATABASE_URL_LOJA="$(pnpm -s --filter @erp/banco papel-da-loja)"
+export DATABASE_URL_LOJA
 
 # Pix integrado (decisão 0043): no desenvolvimento local, o provedor de SIMULAÇÃO (declarado aqui; sem isso fica
 # desligado). Nunca em servidor exposto.

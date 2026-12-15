@@ -14,7 +14,8 @@
  * gestão) libera o pedido. O link de acompanhamento só lê; o "Simular pagamento (teste)" só existe com o simulador.
  */
 import { createHash } from "node:crypto";
-import { banco, type Banco } from "@erp/banco";
+import { type Banco } from "@erp/banco";
+import { bancoDaLoja } from "./banco";
 import {
   cardapioOnline,
   chaveDoLimite,
@@ -40,7 +41,7 @@ const PAGAMENTO_INDISPONIVEL = "O pagamento online não está disponível agora.
 const ERRO_INTERNO = "Algo deu errado. Tente de novo daqui a pouco.";
 
 /** Permite trocar o banco nos testes. */
-let obterBanco: () => Banco = banco;
+let obterBanco: () => Banco = bancoDaLoja;
 export function usarBanco(fn: () => Banco) {
   obterBanco = fn;
   cache = null;

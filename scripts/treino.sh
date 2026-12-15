@@ -21,6 +21,11 @@ export DATABASE_URL="$DATABASE_URL_TREINO"
 pnpm -s exec tsx scripts/treino.ts zerar
 [ "${1:-}" = "zerar" ] && exit 0
 
+# A loja do treino usa o papel restrito da loja pública (E27 parte 3, decisão 0059), como no servidor: o login e as
+# permissões neste banco de treino (recriado agora). Os outros aplicativos continuam no DATABASE_URL.
+DATABASE_URL_LOJA="$(pnpm -s --filter @erp/banco papel-da-loja)"
+export DATABASE_URL_LOJA
+
 # Chave de mentira, só para esta máquina (o servidor de treino tem a dele, no cofre do servidor).
 export ERP_CHAVE_SEGREDOS="${ERP_CHAVE_SEGREDOS:-$(node -e "process.stdout.write(Buffer.alloc(32, 5).toString('base64'))")}"
 PORTA="${PORTA_TREINO:-3300}"

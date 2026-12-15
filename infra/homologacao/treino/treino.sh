@@ -44,7 +44,7 @@ senhas() {
   if [ ! -f "$SEGREDOS" ]; then
     {
       echo "ERP_DOMINIO=$dominio"
-      for v in ERP_TREINO_SENHA_POSTGRES ERP_TREINO_SENHA_DONO ERP_TREINO_SENHA_APP ERP_TREINO_SENHA_WORKER; do echo "$v=$(openssl rand -hex 24)"; done
+      for v in ERP_TREINO_SENHA_POSTGRES ERP_TREINO_SENHA_DONO ERP_TREINO_SENHA_APP ERP_TREINO_SENHA_WORKER ERP_TREINO_SENHA_LOJA; do echo "$v=$(openssl rand -hex 24)"; done
       echo "ERP_TREINO_CHAVE_SEGREDOS=$(openssl rand -base64 32)"
     } > "$SEGREDOS"
     echo "senhas do treino criadas em $SEGREDOS"
@@ -53,6 +53,10 @@ senhas() {
   if [ -z "$(valor ERP_TREINO_PORTA_USUARIO)" ]; then
     { echo "ERP_TREINO_PORTA_USUARIO=equipe"; echo "ERP_TREINO_PORTA_SENHA=$(openssl rand -hex 6)"; } >> "$SEGREDOS"
     echo "porta do treino criada (erp treino situacao mostra o usuário e a senha)"
+  fi
+  # A senha do papel da loja pública do treino (E27 parte 3, decisão 0059). Também num treino.env antigo.
+  if [ -z "$(valor ERP_TREINO_SENHA_LOJA)" ]; then
+    echo "ERP_TREINO_SENHA_LOJA=$(openssl rand -hex 24)" >> "$SEGREDOS"
   fi
   # O segredo só do simulador do Pix da loja do treino (E27, decisão 0057). Também num treino.env antigo.
   if [ -z "$(valor ERP_TREINO_PIX_SIMULADOR_SEGREDO)" ]; then

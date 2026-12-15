@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
-import { senhaLocalDoOrcamento, senhaLocalDoSite } from "../../../packages/banco/src/papel-do-site";
+import { senhaLocalDaLoja, senhaLocalDoOrcamento, senhaLocalDoSite } from "../../../packages/banco/src/papel-do-site";
 
 // Portas dos servidores de teste: PORTA_TELA troca as três (gestão, loja = +1, site = +2), para
 // rodar ao lado de outro processo que já usa as de sempre (3100, 3101, 3102).
@@ -20,6 +20,8 @@ if (!/\/[a-z0-9_]+_teste$/.test(BANCO)) throw new Error("DATABASE_URL_TELA preci
 process.env.ERP_SENHA_SITE ||= senhaLocalDoSite();
 // Formulário Para empresas (E25.3, migração 0053): papel erp_site_orcamento, que só registra o pedido.
 process.env.ERP_SENHA_SITE_ORCAMENTO ||= senhaLocalDoOrcamento();
+// Loja pública (E27 parte 3, decisão 0059): papel erp_loja, só com o que a loja online e a mesa usam.
+process.env.ERP_SENHA_LOJA ||= senhaLocalDaLoja();
 const comPapel = (papel: string, senha: string) => {
   const u = new URL(BANCO);
   u.username = papel;
@@ -28,6 +30,7 @@ const comPapel = (papel: string, senha: string) => {
 };
 const BANCO_DO_SITE = comPapel("erp_site", process.env.ERP_SENHA_SITE!);
 const BANCO_DO_ORCAMENTO = comPapel("erp_site_orcamento", process.env.ERP_SENHA_SITE_ORCAMENTO!);
+const BANCO_DA_LOJA = comPapel("erp_loja", process.env.ERP_SENHA_LOJA!);
 
 export default defineConfig({
   testDir: ".",
@@ -61,6 +64,7 @@ export default defineConfig({
         DATABASE_URL: BANCO,
         ERP_SENHA_SITE: process.env.ERP_SENHA_SITE!,
         ERP_SENHA_SITE_ORCAMENTO: process.env.ERP_SENHA_SITE_ORCAMENTO!,
+        ERP_SENHA_LOJA: process.env.ERP_SENHA_LOJA!,
         ERP_CHAVE_SEGREDOS: Buffer.alloc(32, 7).toString("base64") /* chave de mentira, só para teste */,
         // Pix integrado (decisão 0043): o servidor de teste roda como a homologação, com o provedor de simulação.
         ERP_AMBIENTE: "homologacao",
@@ -78,11 +82,11 @@ export default defineConfig({
     {
       command: `pnpm --filter @erp/loja build && pnpm --filter @erp/loja exec next start -p ${PORTA_LOJA}`,
       cwd: "../../..",
-      // Comanda pela mesa (RC-20): a loja usa o mesmo banco dos testes. Loja online (E26): o cardápio sem memória no
-      // servidor (os testes pausam e mudam regras e conferem na hora).
-      // Conta do cliente (E26 parte 2): o código de entrada pelo simulador, como na homologação.
+      // Comanda pela mesa (RC-20): a loja usa o mesmo banco dos testes, pelo papel restrito dela (erp_loja, decisão 0059),
+      // como na homologação. Loja online (E26): o cardápio sem memória no servidor (os testes pausam e mudam regras e
+      // conferem na hora). Conta do cliente (E26 parte 2): o código de entrada pelo simulador, como na homologação.
       env: {
-        DATABASE_URL: BANCO,
+        DATABASE_URL: BANCO_DA_LOJA,
         LOJA_CACHE_SEGUNDOS: "0",
         ERP_AMBIENTE: "homologacao",
         ERP_CODIGO_ENVIO: "simulador",

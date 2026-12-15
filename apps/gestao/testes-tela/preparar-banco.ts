@@ -26,4 +26,6 @@ await db.destroy();
 await ligarPapelDoSite(url, process.env.ERP_SENHA_SITE ?? "");
 // Login do papel do formulário Para empresas (só executa registrar_orcamento, migração 0053).
 await ligarPapelDoSite(url, process.env.ERP_SENHA_SITE_ORCAMENTO ?? "", "erp_site_orcamento");
+// Login e permissões do papel da loja pública (só o que a loja online e a mesa usam; decisão 0059): a loja de teste roda nele.
+await ligarPapelDoSite(url, process.env.ERP_SENHA_LOJA ?? "", "erp_loja");
 console.log("banco de tela pronto");
