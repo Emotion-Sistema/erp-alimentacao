@@ -128,17 +128,138 @@ END $$;
 
 -- 2. O item tem o preço do cardápio do delivery: o preço gravado (por unidade) é o que a função acima calcula agora pelas
 --    escolhas gravadas no item; o total é o preço x a quantidade; e a versão do preço guardada no item (o jsonb "preco",
---    RC: "receita e preço aplicados na venda ficam versionados no pedido") é do delivery e diz o mesmo preço.
+--    "receita e preço aplicados na venda ficam versionados no pedido") diz o mesmo, parte por parte (revisão da 0060,
+--    achado 4): o canal delivery, o preço da unidade, o preço base do produto, o tamanho escolhido e o acréscimo dele, cada
+--    adicional escolhido (mesma quantidade, preço e total) e cada opção do combo escolhida (mesmo acréscimo).
 CREATE FUNCTION loja_item_no_preco_do_cardapio(p_item integer) RETURNS boolean
-LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT coalesce((
-    SELECT i.unitario_centavos IS NOT NULL AND pe.canal = 'delivery'
-           AND i.unitario_centavos::bigint = loja_preco_do_item(i.produto_id, i.escolha)
-           AND i.total_centavos::bigint = i.unitario_centavos::bigint * i.quantidade
-           AND i.preco ->> 'canal' = 'delivery' AND i.preco ->> 'unitarioCentavos' = i.unitario_centavos::text
-    FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id JOIN pedido pe ON pe.id = r.pedido_id
-    WHERE i.id = p_item), false)
-$$;
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE i record;
+DECLARE pv jsonb;
+DECLARE es jsonb;
+DECLARE lista jsonb;
+DECLARE esperado bigint;
+DECLARE base bigint;
+DECLARE acrescimo bigint;
+BEGIN
+  SELECT x.produto_id, x.quantidade, x.escolha, x.preco, x.unitario_centavos, x.total_centavos, pe.canal INTO i
+    FROM pedido_item x JOIN pedido_rodada r ON r.id = x.rodada_id JOIN pedido pe ON pe.id = r.pedido_id WHERE x.id = p_item;
+  IF NOT FOUND OR i.unitario_centavos IS NULL OR i.canal <> 'delivery' THEN
+    RETURN false;
+  END IF;
+  esperado := loja_preco_do_item(i.produto_id, i.escolha);
+  IF esperado IS NULL OR i.unitario_centavos::bigint <> esperado OR i.total_centavos::bigint <> i.unitario_centavos::bigint * i.quantidade THEN
+    RETURN false;
+  END IF;
+  -- A versão do preço (o escolhido é válido: a função acima deu preço).
+  pv := i.preco;
+  es := i.escolha;
+  IF jsonb_typeof(pv) IS DISTINCT FROM 'object' OR pv ->> 'canal' IS DISTINCT FROM 'delivery' OR pv ->> 'unitarioCentavos' IS DISTINCT FROM i.unitario_centavos::text
+     OR jsonb_typeof(pv -> 'adicionais') IS DISTINCT FROM 'array' OR jsonb_typeof(pv -> 'combo') IS DISTINCT FROM 'array' THEN
+    RETURN false;
+  END IF;
+  SELECT coalesce(p.preco_delivery_centavos, p.preco_centavos) INTO base FROM produto p WHERE p.id = i.produto_id;
+  IF pv ->> 'baseCentavos' IS DISTINCT FROM base::text THEN
+    RETURN false;
+  END IF;
+  IF jsonb_typeof(es -> 'tamanhoId') = 'number' THEN
+    SELECT coalesce(z.acrescimo_delivery_centavos, z.acrescimo_centavos) INTO acrescimo FROM produto_tamanho z WHERE z.id = (es -> 'tamanhoId')::numeric;
+    IF jsonb_typeof(pv -> 'tamanho') IS DISTINCT FROM 'object' OR pv -> 'tamanho' ->> 'id' IS DISTINCT FROM ((es -> 'tamanhoId')::numeric)::bigint::text
+       OR pv -> 'tamanho' ->> 'acrescimoCentavos' IS DISTINCT FROM acrescimo::text THEN
+      RETURN false;
+    END IF;
+  ELSIF jsonb_typeof(pv -> 'tamanho') IS DISTINCT FROM 'null' THEN
+    RETURN false;
+  END IF;
+  -- Os adicionais: os mesmos (id e quantidade) da escolha, cada um com o preço de agora no delivery e o total certo.
+  lista := CASE WHEN jsonb_typeof(es -> 'adicionais') = 'array' THEN es -> 'adicionais' ELSE '[]' END;
+  IF (SELECT coalesce(array_agg(k ORDER BY k), '{}') FROM (SELECT ((x -> 'id')::numeric)::bigint || ':' || ((x -> 'quantidade')::numeric)::bigint AS k FROM jsonb_array_elements(lista) x) e)
+     IS DISTINCT FROM (SELECT coalesce(array_agg(k ORDER BY k), '{}') FROM (SELECT (x ->> 'id') || ':' || (x ->> 'quantidade') AS k FROM jsonb_array_elements(pv -> 'adicionais') x) e)
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(pv -> 'adicionais') x LEFT JOIN adicional a ON a.id::text = x ->> 'id'
+                  WHERE a.id IS NULL OR x ->> 'unitarioCentavos' IS DISTINCT FROM coalesce(a.preco_delivery_centavos, a.preco_centavos)::text
+                     OR x ->> 'totalCentavos' IS DISTINCT FROM (coalesce(a.preco_delivery_centavos, a.preco_centavos)::bigint * (x ->> 'quantidade')::bigint)::text) THEN
+    RETURN false;
+  END IF;
+  -- O combo: as mesmas opções (parte e opção) da escolha, cada uma com o acréscimo de agora no delivery.
+  lista := CASE WHEN jsonb_typeof(es -> 'combo') = 'array' THEN es -> 'combo' ELSE '[]' END;
+  IF (SELECT coalesce(array_agg(k ORDER BY k), '{}') FROM (SELECT ((x -> 'parteId')::numeric)::bigint || ':' || ((x -> 'opcaoId')::numeric)::bigint AS k FROM jsonb_array_elements(lista) x) e)
+     IS DISTINCT FROM (SELECT coalesce(array_agg(k ORDER BY k), '{}') FROM (SELECT (x ->> 'parteId') || ':' || (x ->> 'opcaoId') AS k FROM jsonb_array_elements(pv -> 'combo') x) e)
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(pv -> 'combo') x LEFT JOIN combo_opcao o ON o.id::text = x ->> 'opcaoId'
+                  WHERE o.id IS NULL OR x ->> 'acrescimoCentavos' IS DISTINCT FROM coalesce(o.acrescimo_delivery_centavos, o.acrescimo_centavos)::text) THEN
+    RETURN false;
+  END IF;
+  RETURN true;
+END $$;
+
+-- 2b. Revisão da 0060 (achado 1): a fatura continua conferindo com o pedido na ida para a cozinha. Sem nada que dependa
+--     do relógio ou do cardápio de agora (a confirmação do Pix chega minutos depois): o Pago da fatura do valor gravado,
+--     sem estorno; o último desconto do pedido é o de convênio da mesma pessoa, com o percentual ou o valor da versão do
+--     acordo que ele guarda, da empresa que paga; os itens dele são itens vivos do pedido (não tirados), das categorias do
+--     acordo, cada um no máximo a quantidade dele, no máximo as unidades por pedido online; e o valor refeito pelos
+--     preços gravados (conferidos com o cardápio no lançamento, item 3) é o da fatura e o do desconto.
+CREATE FUNCTION loja_fatura_confere_no_envio(p_pedido integer) RETURNS boolean
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE o record;
+DECLARE d record;
+DECLARE v record;
+DECLARE n record;
+DECLARE desconto bigint;
+BEGIN
+  SELECT * INTO o FROM loja_pedido x WHERE x.pedido_id = p_pedido;
+  IF NOT FOUND OR o.fatura_centavos <= 0 OR o.convenio_id IS NULL OR o.desconto_tipo IS DISTINCT FROM 'convenio'
+     OR NOT EXISTS (SELECT 1 FROM pedido_pagamento p WHERE p.loja_pedido_id = o.id AND p.forma = 'fatura_empresa' AND p.valor_centavos = o.fatura_centavos
+                      AND p.convenio_id = o.convenio_id AND p.convenio_pessoa_id = o.convenio_pessoa_id
+                      AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)) THEN
+    RETURN false;
+  END IF;
+  SELECT * INTO d FROM pedido_desconto x WHERE x.pedido_id = p_pedido ORDER BY x.id DESC LIMIT 1;
+  IF NOT FOUND OR d.tipo <> 'convenio' OR d.convenio_pessoa_id IS DISTINCT FROM o.convenio_pessoa_id THEN
+    RETURN false;
+  END IF;
+  SELECT * INTO v FROM convenio_versao x WHERE x.id = d.convenio_versao_id;
+  IF NOT FOUND OR v.convenio_id <> o.convenio_id OR v.quem_paga <> 'empresa'
+     OR d.porcento IS DISTINCT FROM v.desconto_porcento OR d.valor_centavos IS DISTINCT FROM v.desconto_valor_centavos THEN
+    RETURN false;
+  END IF;
+  SELECT count(*) FILTER (WHERE i.id IS NULL OR i.unitario_centavos IS NULL OR q.q < 1 OR q.q > i.quantidade
+                            OR (v.categorias IS NOT NULL AND NOT (pr.categoria_id = ANY (v.categorias)))) AS ruins,
+         coalesce(sum(q.q), 0) AS unidades, coalesce(sum(q.q * i.unitario_centavos), 0) AS elegivel
+    INTO n
+    FROM (SELECT (e ->> 'itemId')::int AS item, sum((e ->> 'quantidade')::int) AS q FROM jsonb_array_elements(d.itens) e GROUP BY 1) q
+    LEFT JOIN pedido_item i ON i.id = q.item AND i.removido_em IS NULL
+      AND i.rodada_id IN (SELECT r.id FROM pedido_rodada r WHERE r.pedido_id = p_pedido)
+    LEFT JOIN produto pr ON pr.id = i.produto_id;
+  IF n.ruins > 0 OR n.unidades < 1 OR n.unidades > v.unidades_online THEN
+    RETURN false;
+  END IF;
+  desconto := CASE v.desconto_tipo WHEN 'porcento' THEN least(n.elegivel, floor((n.elegivel * v.desconto_porcento + 50) / 100.0)::bigint)
+                                   ELSE least(n.elegivel, v.desconto_valor_centavos) END;
+  RETURN desconto > 0 AND o.desconto_centavos = desconto AND d.convenio_valor_centavos = n.elegivel - desconto
+         AND o.fatura_centavos = n.elegivel - desconto;
+END $$;
+
+-- 2c. Revisão da 0060 (achado 1): os itens do pedido online não mudam depois que o pedido online existe. O "Pagar" grava
+--     os itens e o preço deles ANTES do pedido online (loja_pedido), da fatura e da cobrança, e o envio não mexe nos
+--     itens que já têm preço. Depois disso, nem a loja nem ninguém tira, põe ou troca item (a fatura e a cobrança foram
+--     conferidas com eles). Um UPDATE que não muda nada passa.
+CREATE FUNCTION pedido_item_do_pedido_online() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE r integer;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW IS NOT DISTINCT FROM OLD THEN
+      RETURN NEW;
+    END IF;
+    r := OLD.rodada_id;
+  ELSE
+    r := NEW.rodada_id;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pedido_rodada y JOIN loja_pedido o ON o.pedido_id = y.pedido_id WHERE y.id IN (r, NEW.rodada_id)) THEN
+    RAISE EXCEPTION 'Os itens do pedido online não mudam depois de o pedido ser gravado (o preço, a fatura e a cobrança já foram conferidos com eles).'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER pedido_item_do_pedido_online BEFORE INSERT OR UPDATE ON pedido_item FOR EACH ROW EXECUTE FUNCTION pedido_item_do_pedido_online();
 
 -- 3. A conferência da fatura (0077) com o preço: cada item do desconto de convênio tem o preço do cardápio do delivery.
 --    Fora dele não é um "não" genérico: é recusa com mensagem própria (o "Pagar" a traduz para o cliente).
@@ -231,11 +352,15 @@ BEGIN
   RETURN true;
 END $$;
 
--- 4. O gatilho (a) (0077) com o resto zero: sem cobrança online não há provedor que confira o valor, então, ao ir para
---    a cozinha, cada item do pedido tem o preço do cardápio do delivery e o pedido online soma os itens (subtotal) e
---    fecha a conta (subtotal + taxa - desconto = total = fatura). Com cobrança online, quem confere o que o cliente paga
---    é o provedor (a loja confere o total visto); a parte da empresa já foi conferida no lançamento (item 3).
---    A rodada enviada não muda mais (pedido_rodada_trava): a conferência roda uma vez, na ida para a cozinha.
+-- 4. O gatilho (a) (0077), na ida do pedido online para a cozinha (a rodada enviada não muda mais: confere uma vez):
+--    - nos dois caminhos (revisão da 0060, achado 3): o pedido online soma os itens (subtotal = soma dos itens vivos; o
+--      total = subtotal + taxa - desconto já é regra da tabela, loja_pedido_total);
+--    - com cobrança online: a cobrança paga é do total menos a fatura da empresa (achado 3: uma cobrança de 1 centavo não
+--      passa mais por "resto zero"); os itens fora do convênio ficam com o preço que o cliente viu e pagou (H3), conferido
+--      pelo provedor;
+--    - sem cobrança online (resto zero): a fatura do valor inteiro e cada item no preço do cardápio do delivery de agora
+--      (é a mesma transação do "Pagar");
+--    - com fatura da empresa (achado 1): a fatura continua conferindo com os itens do pedido (2b).
 CREATE OR REPLACE FUNCTION loja_rodada_so_com_pagamento() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE o record;
 DECLARE r record;
@@ -256,25 +381,33 @@ BEGIN
                        AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)) THEN
       RAISE EXCEPTION 'Pedido online só vai para a cozinha com o pagamento online confirmado pelo provedor.' USING ERRCODE = 'check_violation';
     END IF;
+    -- Decisão 0060 (revisão, achado 3): a cobrança paga é exatamente o total do pedido menos a parte da empresa.
+    IF NOT EXISTS (SELECT 1 FROM loja_pagamento lp WHERE lp.loja_pedido_id = o.id AND lp.estado = 'pago'
+                     AND lp.valor_centavos = o.total_centavos - o.fatura_centavos AND lp.valor_pago_centavos = lp.valor_centavos) THEN
+      RAISE EXCEPTION 'A cobrança online não é o total do pedido menos a fatura da empresa: o pedido não vai para a cozinha.' USING ERRCODE = 'check_violation';
+    END IF;
   ELSE
     IF NOT (o.fatura_centavos > 0 AND o.fatura_centavos = o.total_centavos
             AND EXISTS (SELECT 1 FROM pedido_pagamento p WHERE p.loja_pedido_id = o.id AND p.valor_centavos = o.total_centavos
                           AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id))) THEN
       RAISE EXCEPTION 'Pedido online sem cobrança só vai para a cozinha com a fatura da empresa do valor inteiro.' USING ERRCODE = 'check_violation';
     END IF;
-    -- Decisão 0060: o resto zero (confirmado sem provedor) só com cada item no preço do cardápio do delivery...
+    -- Decisão 0060: o resto zero (confirmado sem provedor) só com cada item no preço do cardápio do delivery.
     IF EXISTS (SELECT 1 FROM pedido_item i JOIN pedido_rodada y ON y.id = i.rodada_id
                  WHERE y.pedido_id = NEW.pedido_id AND i.removido_em IS NULL AND NOT loja_item_no_preco_do_cardapio(i.id)) THEN
       RAISE EXCEPTION 'O preço de um item não é o do cardápio do delivery: o pedido sem cobrança online não vai para a cozinha.'
         USING ERRCODE = 'check_violation';
     END IF;
-    -- ... e com o pedido online somando os itens (nada vai para a cozinha fora da conta da fatura).
-    IF o.subtotal_centavos IS DISTINCT FROM (SELECT coalesce(sum(i.total_centavos), 0) FROM pedido_item i JOIN pedido_rodada y ON y.id = i.rodada_id
-                                               WHERE y.pedido_id = NEW.pedido_id AND i.removido_em IS NULL)
-       OR o.total_centavos IS DISTINCT FROM o.subtotal_centavos + o.taxa_entrega_centavos - o.desconto_centavos THEN
-      RAISE EXCEPTION 'O total do pedido online não é a soma dos itens: o pedido sem cobrança online não vai para a cozinha.'
-        USING ERRCODE = 'check_violation';
-    END IF;
+  END IF;
+  -- Nos dois caminhos: o pedido online soma os itens (nada vai para a cozinha fora da conta).
+  IF o.subtotal_centavos IS DISTINCT FROM (SELECT coalesce(sum(i.total_centavos), 0) FROM pedido_item i JOIN pedido_rodada y ON y.id = i.rodada_id
+                                             WHERE y.pedido_id = NEW.pedido_id AND i.removido_em IS NULL)
+     OR o.total_centavos IS DISTINCT FROM o.subtotal_centavos + o.taxa_entrega_centavos - o.desconto_centavos THEN
+    RAISE EXCEPTION 'O total do pedido online não é a soma dos itens: o pedido não vai para a cozinha.' USING ERRCODE = 'check_violation';
+  END IF;
+  -- Com a fatura da empresa: ela continua conferindo com os itens do pedido.
+  IF o.fatura_centavos > 0 AND NOT loja_fatura_confere_no_envio(NEW.pedido_id) THEN
+    RAISE EXCEPTION 'A fatura da empresa não confere mais com os itens do pedido: o pedido não vai para a cozinha.' USING ERRCODE = 'check_violation';
   END IF;
   -- E a baixa da rodada (RC-01): todo item com o consumo gravado, e o movimento de estoque quando a ficha baixa algo.
   IF EXISTS (SELECT 1 FROM pedido_item i WHERE i.rodada_id = r.id AND i.removido_em IS NULL
@@ -287,14 +420,17 @@ BEGIN
 END $$;
 
 -- 5. As funções novas: nenhuma para PUBLIC; o aplicativo e o worker executam (como todas, decisão 0053). A loja não
---    chama nenhuma das duas: elas rodam dentro da conferência da fatura e do gatilho (a), com as permissões do dono.
-REVOKE ALL ON FUNCTION loja_preco_do_item(integer, jsonb), loja_item_no_preco_do_cardapio(integer) FROM PUBLIC;
+--    chama nenhuma: elas rodam dentro da conferência da fatura e dos gatilhos, com as permissões do dono.
+REVOKE ALL ON FUNCTION loja_preco_do_item(integer, jsonb), loja_item_no_preco_do_cardapio(integer), loja_fatura_confere_no_envio(integer),
+  pedido_item_do_pedido_online() FROM PUBLIC;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
-    GRANT EXECUTE ON FUNCTION loja_preco_do_item(integer, jsonb), loja_item_no_preco_do_cardapio(integer) TO erp_app;
+    GRANT EXECUTE ON FUNCTION loja_preco_do_item(integer, jsonb), loja_item_no_preco_do_cardapio(integer), loja_fatura_confere_no_envio(integer),
+      pedido_item_do_pedido_online() TO erp_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
-    GRANT EXECUTE ON FUNCTION loja_preco_do_item(integer, jsonb), loja_item_no_preco_do_cardapio(integer) TO erp_worker;
+    GRANT EXECUTE ON FUNCTION loja_preco_do_item(integer, jsonb), loja_item_no_preco_do_cardapio(integer), loja_fatura_confere_no_envio(integer),
+      pedido_item_do_pedido_online() TO erp_worker;
   END IF;
 END $$;

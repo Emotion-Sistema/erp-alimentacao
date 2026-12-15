@@ -12,7 +12,7 @@
  *   itens: recusado, nada vai para a cozinha.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   calcularPrecoDoItem,
@@ -27,6 +27,7 @@ import {
   pagarPedidoOnline,
   pedirCodigoDeEntrada,
   precoForaDoCardapio,
+  PRECO_NAO_CONFERIU,
   ProvedorPixSimulado,
   revisarPedidoOnline,
   salvarCategoria,
@@ -209,7 +210,18 @@ async function convenioComConta(mudar: Record<string, unknown> = {}) {
 type Conta = Awaited<ReturnType<typeof convenioComConta>>;
 
 class Desfeito extends Error {}
-type ItemForjado = { produtoId: number; escolha?: EscolhaDoItem; quantidade: number; unitario: number; noConvenio: number };
+type ItemForjado = { produtoId: number; escolha?: EscolhaDoItem; quantidade: number; unitario: number; noConvenio: number; preco?: Record<string, unknown> };
+/**
+ * A versão do preço como o "Pagar" grava (o resultado de precoDoItem), com o preço da unidade que o forjador quiser. Escolha
+ * que o código recusa: uma versão simples (o banco recusa pelo preço de qualquer jeito).
+ */
+async function versaoDoPreco(produtoId: number, escolha: EscolhaDoItem, unitario: number): Promise<Record<string, unknown>> {
+  try {
+    return { ...(await calcularPrecoDoItem(db, produtoId, "delivery", escolha)), unitarioCentavos: unitario };
+  } catch {
+    return { ok: true, canal: "delivery", unitarioCentavos: unitario, baseCentavos: unitario, tamanho: null, adicionais: [], combo: [] };
+  }
+}
 /**
  * O papel da loja (comprometido) grava TUDO à mão, como o "Pagar" grava: o pedido, a rodada, os itens com o preço que
  * quiser (e a versão do preço dizendo o mesmo), o pedido online, o desconto de convênio da pessoa (20% dos itens dela) e
@@ -229,10 +241,11 @@ async function forjar(c: Conta, itens: ItemForjado[], o: { subtotal?: number; en
     let elegivel = 0;
     let soma = 0;
     for (const i of itens) {
+      const preco = i.preco ?? (await versaoDoPreco(i.produtoId, i.escolha ?? {}, i.unitario));
       const id = (
         await sql<{ id: number }>`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, escolha, lancado_por, unitario_centavos, total_centavos, preco)
           VALUES (${r}, ${i.produtoId}, ${i.quantidade}, ${JSON.stringify(i.escolha ?? {})}::jsonb, ${sistema}, ${i.unitario}, ${i.unitario * i.quantidade},
-            ${JSON.stringify({ ok: true, canal: "delivery", unitarioCentavos: i.unitario, baseCentavos: i.unitario, tamanho: null, adicionais: [], combo: [] })}::jsonb)
+            ${JSON.stringify(preco)}::jsonb)
           RETURNING id`.execute(trx)
       ).rows[0]!.id;
       soma += i.unitario * i.quantidade;
@@ -357,6 +370,145 @@ describe("o preço do item: a função do banco e o código dizem o mesmo (decis
     } finally {
       await salvarProduto(db, socio, { id: suco.id, ativo: true });
     }
+  });
+});
+
+describe("revisão da 0060 (achado 2): cada condição do preço no banco presa por um caso", () => {
+  it("grupo e ligação desligados, parte e opção do combo desligadas, opção que é combo ou o próprio combo, tamanho da opção desligado, acréscimo sem valor no delivery", async () => {
+    const um = async (b: string, preco: number) =>
+      salvarGrupoDeAdicionais(db, socio, { nome: nome(b), minimo: 0, maximo: 1, itens: [{ nome: `Item ${b}`, precoCentavos: preco }] });
+    const obrigatorio = async (b: string) => salvarGrupoDeAdicionais(db, socio, { nome: nome(b), minimo: 1, maximo: 1, itens: [{ nome: `Item ${b}`, precoCentavos: 50 }] });
+    // Grupos: um desligado e um obrigatório desligado; um com a ligação desligada e um obrigatório com a ligação desligada.
+    const gOff = await um("Grupo desligado", 300);
+    const gObrigOff = await obrigatorio("Obrigatório desligado");
+    const gLig = await um("Ligação desligada", 400);
+    const gObrigLig = await obrigatorio("Obrigatório sem ligação");
+    const pa = await salvarProduto(db, socio, { nome: nome("Com grupos"), categoriaId: almoco, precoCentavos: 1000, gruposAdicionais: [gOff.id, gObrigOff.id, gLig.id, gObrigLig.id] });
+    await sql`UPDATE grupo_adicional SET ativo = false WHERE id IN (${gOff.id}, ${gObrigOff.id})`.execute(db);
+    await sql`UPDATE produto_grupo_adicional SET ativo = false WHERE produto_id = ${pa.id} AND grupo_id IN (${gLig.id}, ${gObrigLig.id})`.execute(db);
+    // Combo: a parte 1 (ativa) e a parte 2 (desligada depois); opções com produtos simples, uma desligada, uma com o
+    // tamanho desligado, uma cujo produto só tem tamanho desligado, e (direto no banco) uma que é combo e uma que é o
+    // próprio combo.
+    const s1 = await salvarProduto(db, socio, { nome: nome("Simples 1"), categoriaId: almoco, precoCentavos: 500 });
+    const s2 = await salvarProduto(db, socio, { nome: nome("Simples 2"), categoriaId: almoco, precoCentavos: 500 });
+    const t = await salvarProduto(db, socio, { nome: nome("Com tamanho"), categoriaId: almoco, precoCentavos: 500, tamanhos: [{ nome: "Pequeno", acrescimoCentavos: 0 }, { nome: "Grande", acrescimoCentavos: 200 }] });
+    const u = await salvarProduto(db, socio, { nome: nome("Tamanho sumiu"), categoriaId: almoco, precoCentavos: 500 });
+    const outroCombo = await salvarProduto(db, socio, {
+      nome: nome("Outro combo"),
+      categoriaId: almoco,
+      precoCentavos: 900,
+      combo: { partes: [{ nome: "Única", opcoes: [{ produtoId: s1.id, acrescimoCentavos: 0 }] }] },
+    });
+    const cb = await salvarProduto(db, socio, {
+      nome: nome("Combo condições"),
+      categoriaId: almoco,
+      precoCentavos: 2000,
+      precoDeliveryCentavos: 2200,
+      combo: {
+        partes: [
+          {
+            nome: "Principal",
+            opcoes: [
+              // Acréscimo sem valor próprio no delivery: vale o da loja (250).
+              { produtoId: s1.id, acrescimoCentavos: 250 },
+              { produtoId: s2.id, acrescimoCentavos: 0 },
+              { produtoId: t.id, tamanhoId: t.tamanhos[1]!.id, acrescimoCentavos: 0 },
+              { produtoId: u.id, acrescimoCentavos: 100, acrescimoDeliveryCentavos: 150 },
+            ],
+          },
+          { nome: "Extra", opcoes: [{ produtoId: s1.id, acrescimoCentavos: 0 }] },
+        ],
+      },
+    });
+    const [principal, extra] = cb.combo!.partes;
+    const [oS1, oS2, oT, oU] = principal!.opcoes;
+    const oExtra = extra!.opcoes[0]!;
+    await sql`UPDATE combo_parte SET ativo = false WHERE id = ${extra!.id}`.execute(db);
+    await sql`UPDATE combo_opcao SET ativo = false WHERE id = ${oS2!.id}`.execute(db);
+    await sql`UPDATE produto_tamanho SET ativo = false WHERE id = ${t.tamanhos[1]!.id}`.execute(db);
+    await sql`INSERT INTO produto_tamanho (produto_id, nome, acrescimo_centavos, ativo) VALUES (${u.id}, 'Desligado', 0, false)`.execute(db);
+    const opcaoDireta = async (produtoId: number) =>
+      (await sql<{ id: number }>`INSERT INTO combo_opcao (parte_id, produto_id, acrescimo_centavos, ordem) VALUES (${principal!.id}, ${produtoId}, 0, 90) RETURNING id`.execute(db)).rows[0]!.id;
+    const oCombo = await opcaoDireta(outroCombo.id);
+    const oProprio = await opcaoDireta(cb.id);
+    const casos: [string, number, unknown, number | null][] = [
+      ["sem escolher nos grupos desligados (o mínimo deles não conta)", pa.id, {}, 1000],
+      ["adicional de grupo desligado", pa.id, { adicionais: [{ id: gOff.itens[0]!.id, quantidade: 1 }] }, null],
+      ["adicional de grupo com a ligação desligada", pa.id, { adicionais: [{ id: gLig.itens[0]!.id, quantidade: 1 }] }, null],
+      ["opção com acréscimo sem valor no delivery (vale o da loja)", cb.id, { combo: [{ parteId: principal!.id, opcaoId: oS1!.id }] }, 2450],
+      ["opção cujo produto só tem tamanho desligado", cb.id, { combo: [{ parteId: principal!.id, opcaoId: oU!.id }] }, 2350],
+      ["parte desligada escolhida no lugar da ativa", cb.id, { combo: [{ parteId: extra!.id, opcaoId: oExtra.id }] }, null],
+      ["parte desligada escolhida junto", cb.id, { combo: [{ parteId: principal!.id, opcaoId: oS1!.id }, { parteId: extra!.id, opcaoId: oExtra.id }] }, null],
+      ["opção desligada", cb.id, { combo: [{ parteId: principal!.id, opcaoId: oS2!.id }] }, null],
+      ["opção com o tamanho desligado", cb.id, { combo: [{ parteId: principal!.id, opcaoId: oT!.id }] }, null],
+      ["opção que é outro combo", cb.id, { combo: [{ parteId: principal!.id, opcaoId: oCombo }] }, null],
+      ["opção que é o próprio combo", cb.id, { combo: [{ parteId: principal!.id, opcaoId: oProprio }] }, null],
+    ];
+    for (const [caso, produtoId, escolha, esperado] of casos) {
+      const codigo = await doCodigo(produtoId, escolha);
+      const banco = await doBanco(produtoId, escolha);
+      expect({ caso, codigo, banco }).toEqual({ caso, codigo: esperado, banco: esperado });
+    }
+  });
+});
+
+describe("revisão da 0060 (achado 4): a versão do preço gravada no item confere parte por parte", () => {
+  it("o preço da unidade certo, mas a versão com outro preço base, outro tamanho, outro adicional ou outro acréscimo do combo: recusado", async () => {
+    const c = await convenioComConta({ unidadesOnline: 2 });
+    const [P, G] = lanche.tamanhos;
+    const [parteLanche, parteBebida] = combo.combo!.partes;
+    const escolhaLanche = { tamanhoId: G!.id, adicionais: [{ id: extras.itens[0]!.id, quantidade: 2 }, { id: ponto.itens[1]!.id, quantidade: 1 }] };
+    const escolhaCombo = { combo: [{ parteId: parteLanche!.id, opcaoId: parteLanche!.opcoes[0]!.id }, { parteId: parteBebida!.id, opcaoId: parteBebida!.opcoes[1]!.id }] };
+    const certoL = await calcularPrecoDoItem(db, lanche.id, "delivery", escolhaLanche);
+    const certoC = await calcularPrecoDoItem(db, combo.id, "delivery", escolhaCombo);
+    const item = (produtoId: number, escolha: EscolhaDoItem, preco: Record<string, unknown>) => ({ produtoId, escolha, quantidade: 1, unitario: Number(preco.unitarioCentavos), noConvenio: 1, preco });
+    // Controle: a versão certa é aceita.
+    await expect(forjar(c, [item(lanche.id, escolhaLanche, certoL), item(combo.id, escolhaCombo, certoC)], { desfazer: true })).rejects.toBeInstanceOf(Desfeito);
+    const versoes: Record<string, unknown>[] = [
+      { ...certoL, baseCentavos: 3300 },
+      { ...certoL, tamanho: { ...certoL.tamanho!, id: P!.id } },
+      { ...certoL, tamanho: null },
+      { ...certoL, canal: "loja" },
+      { ...certoL, adicionais: certoL.adicionais.map((a, k) => (k === 0 ? { ...a, quantidade: 1 } : a)) },
+      { ...certoL, adicionais: certoL.adicionais.map((a, k) => (k === 0 ? { ...a, unitarioCentavos: 1, totalCentavos: 2 } : a)) },
+      { ...certoL, adicionais: certoL.adicionais.slice(1) },
+    ];
+    for (const v of versoes) await expect(forjar(c, [item(lanche.id, escolhaLanche, v)])).rejects.toThrow(PRECO_RECUSADO);
+    await expect(forjar(c, [item(combo.id, escolhaCombo, { ...certoC, combo: certoC.combo.map((x, k) => (k === 1 ? { ...x, acrescimoCentavos: 0 } : x)) })])).rejects.toThrow(PRECO_RECUSADO);
+    await expect(forjar(c, [item(combo.id, escolhaCombo, { ...certoC, combo: certoC.combo.slice(0, 1) })])).rejects.toThrow(PRECO_RECUSADO);
+    expect(await nadaForjadoNaFatura()).toEqual([]);
+  });
+});
+
+describe("revisão da 0060 (achado 5): o banco recusa o preço com o cardápio parado (código e banco divergem)", () => {
+  it("o cliente lê que nada foi cobrado, a gerência recebe um alerta e o registro tem o erro (sem dado pessoal)", async () => {
+    const c = await convenioComConta({ unidadesOnline: 1 });
+    const original = (await sql<{ def: string }>`SELECT pg_get_functiondef('loja_preco_do_item(integer, jsonb)'::regprocedure) AS def`.execute(db)).rows[0]!.def;
+    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const chave = `diverge-${randomUUID()}`;
+    let chamadas: string[] = [];
+    try {
+      // Um banco que diverge do código (simulado: a função do preço passa a dizer 1 centavo a mais).
+      await sql.raw(original.replace(/^\s*RETURN preco \+ n\.soma::bigint;/m, "  RETURN preco + n.soma::bigint + 1;").replace(/^(\s*)RETURN preco;/m, "$1RETURN preco + 1;")).execute(db);
+      expect(await doBanco(prato.id, {})).toBe(2501);
+      const e = await erroDe(
+        pagarPedidoOnline(loja, { chave, receber: "retirada", itens: [{ produtoId: prato.id, quantidade: 1 }], forma: "pix", totalVistoCentavos: 2000, aPagarVistoCentavos: 0 }, { contaId: c.contaId }, pix),
+      );
+      expect(e.message).toBe(PRECO_NAO_CONFERIU);
+    } finally {
+      await sql.raw(original).execute(db);
+      chamadas = erros.mock.calls.map((x) => String(x[0]));
+      erros.mockRestore();
+    }
+    expect(await doBanco(prato.id, {})).toBe(2500);
+    expect((await sql`SELECT 1 FROM loja_pedido WHERE chave = ${chave}`.execute(db)).rows).toEqual([]);
+    const registro = chamadas.find((x) => x.includes("o banco recusou o preço do cardápio"));
+    expect(registro).toBeDefined();
+    expect(JSON.parse(registro!)).toEqual({ nivel: "erro", mensagem: expect.any(String), itens: [{ produtoId: prato.id, unitarioCentavos: 2500 }] });
+    const alertas = (await sql<{ texto: string; dados: unknown }>`SELECT texto, dados FROM aviso WHERE tipo = 'loja_online.preco_divergente' AND dados -> 'itens' @> ${JSON.stringify([{ produtoId: prato.id }])}::jsonb`.execute(db)).rows;
+    expect(alertas).toHaveLength(1);
+    expect(alertas[0]!.texto).toMatch(/Nada foi cobrado/);
+    expect(alertas[0]!.texto).not.toMatch(/Cliente|@|329/);
   });
 });
 
@@ -505,7 +657,7 @@ describe("o resto zero (sem provedor) só com o preço do cardápio (decisão 00
         { produtoId: prato.id, quantidade: 1, unitario: 2500, noConvenio: 1 },
         { produtoId: suco.id, quantidade: 1, unitario: 1000, noConvenio: 0 },
       ], { enviar: true, subtotal: 2500 }),
-    ).rejects.toThrow(/O total do pedido online não é a soma dos itens: o pedido sem cobrança online não vai para a cozinha/);
+    ).rejects.toThrow(/O total do pedido online não é a soma dos itens: o pedido não vai para a cozinha/);
     expect(await naCozinha()).toEqual([]);
     expect(await nadaForjadoNaFatura()).toEqual([]);
   });

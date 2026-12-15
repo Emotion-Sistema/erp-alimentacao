@@ -126,5 +126,8 @@ BEGIN
   RETURN NULL;
 END $$;
 
+DROP TRIGGER pedido_item_do_pedido_online ON pedido_item;
+DROP FUNCTION pedido_item_do_pedido_online();
+DROP FUNCTION loja_fatura_confere_no_envio(integer);
 DROP FUNCTION loja_item_no_preco_do_cardapio(integer);
 DROP FUNCTION loja_preco_do_item(integer, jsonb);

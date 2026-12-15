@@ -72,6 +72,40 @@ const resumoDoSegredo = (s: string) => createHash("sha256").update(`loja-acompan
 const LINKS_POR_PEDIDO = 20;
 const FORMATO_DO_SEGREDO = /^[A-Za-z0-9_-]{43}$/;
 const PRECO_MUDOU_AGORA = "O preço mudou agora. Confira o pedido e toque em Pagar de novo.";
+/** O banco recusou o preço que o código calculou com o cardápio parado (código e banco divergem): nada gravado nem cobrado. */
+export const PRECO_NAO_CONFERIU = "Não conseguimos conferir o preço deste pedido agora. Nada foi cobrado e a loja foi avisada. Tente de novo mais tarde.";
+
+/** O cardápio mudou desde o cálculo do "Pagar"? (Um item que o código agora recusa também conta como mudado.) */
+async function cardapioMudou(db: Banco, precos: { produtoId: number; escolha: EscolhaDoItem; unitarioCentavos: number }[]): Promise<boolean> {
+  for (const p of precos) {
+    try {
+      if ((await calcularPrecoDoItem(db, p.produtoId, "delivery", p.escolha)).unitarioCentavos !== p.unitarioCentavos) return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Código e banco divergem no preço (revisão da 0060, achado 5): um erro no registro (sem dado pessoal: só os produtos e os
+ * preços do código) e um alerta para a gerência, para a divergência não se esconder atrás de "o preço mudou".
+ */
+async function avisarPrecoDivergente(db: Banco, unidadeId: number, precos: { produtoId: number; unitarioCentavos: number }[]): Promise<void> {
+  const itens = precos.map((p) => ({ produtoId: p.produtoId, unitarioCentavos: p.unitarioCentavos }));
+  console.error(JSON.stringify({ nivel: "erro", mensagem: "o banco recusou o preço do cardápio calculado pelo código (pedido online)", itens }));
+  try {
+    await criarAlerta(db, {
+      unidadeId,
+      paraCargos: PARA,
+      tipo: "loja_online.preco_divergente",
+      texto: `A loja online recusou um pedido porque o preço calculado pelo sistema não conferiu com o banco (produtos ${[...new Set(itens.map((i) => i.produtoId))].join(", ")}). Nada foi cobrado. Avise o suporte do sistema.`,
+      dados: { itens },
+    });
+  } catch (x) {
+    console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao gravar o alerta de preço divergente", erro: (x as { code?: string }).code ?? "desconhecido" }));
+  }
+}
 /** A recusa do banco quando o preço gravado no item não é o do cardápio do delivery (migração 0078, decisão 0060). */
 export const precoForaDoCardapio = (e: unknown): boolean =>
   !!e && typeof e === "object" && (e as { code?: unknown }).code === "23514" && /não é o do cardápio do delivery/.test(String((e as { message?: unknown }).message));
@@ -183,6 +217,8 @@ export async function pagarPedidoOnline(
   const ator = await atorDaLojaOnline(db, unidadeId);
   const validadeMin = validadeDoPixEmMinutos();
 
+  // O preço que o código calculou para cada item no "Pagar" (para saber, se o banco recusar o preço, se o cardápio mudou).
+  const precosDoCodigo: { produtoId: number; escolha: EscolhaDoItem; unitarioCentavos: number }[] = [];
   const criado = await db.transaction().execute(async (trx) => {
     // 1. A chave do carrinho: a mesma chave devolve o mesmo pedido (nada novo gravado).
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${d.chave}`}))`.execute(trx);
@@ -250,6 +286,7 @@ export async function pagarPedidoOnline(
       // O preço que o cliente viu e vai pagar fica gravado no item (o envio não o troca; decisão 0057).
       const preco = await calcularPrecoDoItem(trx, i.produtoId, "delivery", (i.escolha ?? {}) as EscolhaDoItem);
       if (preco.unitarioCentavos !== visto.unitarioCentavos) throw new ErroDeRegra("conflito", PRECO_MUDOU_AGORA);
+      precosDoCodigo.push({ produtoId: i.produtoId, escolha: (i.escolha ?? {}) as EscolhaDoItem, unitarioCentavos: preco.unitarioCentavos });
       await sql`UPDATE pedido_item SET unitario_centavos = ${preco.unitarioCentavos}, total_centavos = ${preco.unitarioCentavos * i.quantidade},
         preco = ${JSON.stringify(preco)}::jsonb WHERE id = ${r.itemId}`.execute(trx);
     }
@@ -314,11 +351,14 @@ export async function pagarPedidoOnline(
           ${forma === "cartao" ? sql`clock_timestamp() + make_interval(mins => ${validadeMin})` : null}) RETURNING id`.execute(trx)
     ).rows[0]!.id;
     return { pagamentoId, pedidoId, valorCentavos: rev.aPagarCentavos, referencia };
-  }).catch((e: unknown) => {
+  }).catch(async (e: unknown) => {
     // O banco confere o preço do cardápio na fatura da empresa e no resto zero (decisão 0060). O preço já foi conferido
-    // acima nesta transação; só um cardápio mudado entre as duas leituras chega aqui: nada foi gravado nem cobrado.
-    if (precoForaDoCardapio(e)) throw new ErroDeRegra("conflito", PRECO_MUDOU_AGORA);
-    throw e;
+    // acima nesta transação; o normal é o cardápio ter mudado entre as duas leituras: nada foi gravado nem cobrado.
+    if (!precoForaDoCardapio(e)) throw e;
+    if (await cardapioMudou(db, precosDoCodigo)) throw new ErroDeRegra("conflito", PRECO_MUDOU_AGORA);
+    // O cardápio é o mesmo e o banco recusou o preço que o código calculou: o código e o banco divergem (revisão da 0060).
+    await avisarPrecoDivergente(db, unidadeId, precosDoCodigo);
+    throw new ErroDeRegra("conflito", PRECO_NAO_CONFERIU);
   });
 
   // 8. Fora da transação: o provedor gera a cobrança. Falhou: nada foi cobrado, a reserva é solta e o pedido cancelado.
