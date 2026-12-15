@@ -22,7 +22,8 @@ import { criarAlerta } from "./avisos";
 import { reais } from "./caixa-comum";
 import { calcularConta } from "./caixa-conta";
 import { ErroDeRegra } from "./erros";
-import { configDaLojaOnline, esquemaRevisar, revisarPedidoOnline } from "./loja-online";
+import { configDaLojaOnline, esquemaRevisar, revisarComConvenio } from "./loja-online";
+import { travarConveniosDaConta } from "./cliente-conta";
 import { resumoCurto } from "./limite-tentativa";
 import {
   CARTAO_NAO_CONFIRMADO,
@@ -115,6 +116,11 @@ const esquemaPagar = z
       codigoDeTeste: z.string().max(200).optional(),
       /** O total que a tela mostrou: nunca é usado para cobrar; diferente do calculado, recusa sem cobrar. */
       totalVistoCentavos: z.number({ error: "Total inválido." }).int("Total inválido.").min(0, "Total inválido.").max(100_000_000, "Total inválido."),
+      /**
+       * Convênio em que a empresa paga (E27 parte 3, decisão 0059): o que a tela mostrou que o cliente paga online. Com a
+       * parte da empresa, é obrigatório e tem de bater com o calculado (senão recusa sem cobrar).
+       */
+      aPagarVistoCentavos: z.number({ error: "Total inválido." }).int("Total inválido.").min(0, "Total inválido.").max(100_000_000, "Total inválido.").optional(),
     },
     { error: "Pedido em formato inválido." },
   )
@@ -135,6 +141,8 @@ type LinhaDoPagamento = {
   expira_em: Date | null;
   id_pagamento: string | null;
   criado_em: Date;
+  /** A parte da empresa na fatura (convênio; decisão 0059). */
+  fatura_centavos: number;
 };
 
 /**
@@ -163,7 +171,7 @@ export async function pagarPedidoOnline(
     if (cartao!.simulacao) conferirCodigoDeTeste(d.codigoDeTeste ?? null, opcoes.env);
   }
   const acompanhar = randomBytes(32).toString("base64url");
-  const { forma, totalVistoCentavos, cartaoToken: _token, codigoDeTeste: _codigo, ...paraRevisar } = d;
+  const { forma, totalVistoCentavos, aPagarVistoCentavos, cartaoToken: _token, codigoDeTeste: _codigo, ...paraRevisar } = d;
   void _token;
   void _codigo;
   const unidadeId = await unidadeDaLoja(db);
@@ -183,11 +191,22 @@ export async function pagarPedidoOnline(
     // 2. O limite por faixa conta sob a trava da unidade (dois "Pagar" juntos não passam do limite). Sem limite, sem trava.
     const { config } = await configDaLojaOnline(trx, unidadeId);
     if (config.limitePorFaixa !== null) await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_online_faixa:${unidadeId}`}))`.execute(trx);
-    // 3. Tudo de novo, dentro da transação e sem a memória da revisão.
-    const rev = await revisarPedidoOnline(trx, paraRevisar, { contaId: opcoes.contaId, pagamentoNoAmbiente: true, simulacao: provedor.simulacao });
+    // 2b. Os convênios aprovados da conta (decisão 0059): a trava da pessoa (a mesma do caixa) antes de ler o limite. Dois
+    // "Pagar" da mesma pessoa, ou um "Pagar" e o caixa, nunca passam juntos do limite.
+    if (opcoes.contaId) await travarConveniosDaConta(trx, opcoes.contaId);
+    // 3. Tudo de novo, dentro da transação e sem a memória da revisão (o limite do convênio também, sob a trava).
+    const { revisao: rev, convenio } = await revisarComConvenio(trx, paraRevisar, { contaId: opcoes.contaId, pagamentoNoAmbiente: true, simulacao: provedor.simulacao });
     if (!rev.podePagar) throw new ErroDeRegra("conflito", rev.impedimentos[0] ?? rev.avisoPagamento ?? "O pedido não pode ser pago agora.");
     if (rev.totalCentavos !== totalVistoCentavos)
       throw new ErroDeRegra("conflito", `O total mudou para ${reais(rev.totalCentavos)}. Confira o pedido e toque em Pagar de novo.`);
+    // A parte da empresa: o que o cliente paga online tem de ser o que ele viu.
+    if ((rev.faturaEmpresaCentavos > 0 || aPagarVistoCentavos !== undefined) && aPagarVistoCentavos !== rev.aPagarCentavos)
+      throw new ErroDeRegra(
+        "conflito",
+        rev.faturaEmpresaCentavos > 0
+          ? `O que você paga mudou para ${reais(rev.aPagarCentavos)} (a empresa paga ${reais(rev.faturaEmpresaCentavos)} na fatura). Confira o pedido e toque em Pagar de novo.`
+          : `O que você paga mudou para ${reais(rev.aPagarCentavos)}. Confira o pedido e toque em Pagar de novo.`,
+      );
     // 4. Quem pediu (os únicos dados pessoais): a conta, ou o convidado.
     const contato = opcoes.contaId
       ? (await sql<{ nome: string; telefone: string }>`SELECT nome, telefone FROM cliente_dados WHERE conta_id = ${opcoes.contaId}`.execute(trx)).rows[0]
@@ -216,9 +235,11 @@ export async function pagarPedidoOnline(
     ).rows[0]!.id;
     const p = await travarPedido(trx, ator, pedidoId);
     let rodadaId = 0;
+    const itemIds: number[] = [];
     for (const [n, i] of d.itens.entries()) {
       const r = await inserirItem(trx, unidadeId, p, { pedidoId, produtoId: i.produtoId, quantidade: i.quantidade, escolha: i.escolha, observacao: i.observacao ?? undefined }, { usuarioId: ator.usuarioId });
       rodadaId = r.rodadaId;
+      itemIds[n] = r.itemId;
       const visto = rev.itens[n]!;
       if (visto.unitarioCentavos === null) throw new ErroDeRegra("conflito", visto.problema ?? "Um item não está disponível.");
       // O preço que o cliente viu e vai pagar fica gravado no item (o envio não o troca; decisão 0057).
@@ -228,33 +249,68 @@ export async function pagarPedidoOnline(
         preco = ${JSON.stringify(preco)}::jsonb WHERE id = ${r.itemId}`.execute(trx);
     }
     // 6. A reserva da rodada inteira (adicionais e ingredientes divididos entre produtos somados; margem do delivery).
-    const reserva = await reservarRodadaNaTrx(trx, ator, p, rodadaId, validadeMin + FOLGA_DA_RESERVA_MINUTOS, { porcentoDoLivre: config.porcentoDoLivre });
+    const reserva = await reservarRodadaNaTrx(trx, ator, p, rodadaId, validadeMin + FOLGA_DA_RESERVA_MINUTOS, {
+      porcentoDoLivre: config.porcentoDoLivre,
+      porcentoGeralDoLivre: config.porcentoGeralDoLivre,
+    });
     if ("faltam" in reserva) throw new ErroDeRegra("conflito", SEM_ESTOQUE_PARA_O_CARRINHO);
     // 7. O pedido online, o contato e a cobrança em "criando".
     const lojaPedidoId = (
       await sql<{ id: number }>`
         INSERT INTO loja_pedido (pedido_id, chave, ip_resumo, conta_id, receber, bairro_id, subtotal_centavos, taxa_entrega_centavos,
-          desconto_centavos, desconto_tipo, total_centavos)
+          desconto_centavos, desconto_tipo, total_centavos, convenio_id, convenio_pessoa_id, fatura_centavos)
         VALUES (${pedidoId}, ${d.chave}, ${ipResumo}, ${opcoes.contaId}, ${rev.receber}, ${rev.receber === "entrega" ? rev.bairro!.id : null},
-          ${rev.subtotalCentavos}, ${rev.taxaEntregaCentavos}, ${rev.descontoCentavos}, ${rev.desconto?.tipo ?? null}, ${rev.totalCentavos})
+          ${rev.subtotalCentavos}, ${rev.taxaEntregaCentavos}, ${rev.descontoCentavos}, ${rev.desconto?.tipo ?? null}, ${rev.totalCentavos},
+          ${convenio?.convenioId ?? null}, ${convenio?.pessoaId ?? null}, ${rev.faturaEmpresaCentavos})
         RETURNING id`.execute(trx)
     ).rows[0]!.id;
     await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${lojaPedidoId})`.execute(trx);
     await sql`INSERT INTO loja_pedido_contato (loja_pedido_id, nome, telefone, endereco)
       VALUES (${lojaPedidoId}, ${contato.nome}, ${contato.telefone}, ${rev.endereco ? JSON.stringify(rev.endereco) : null}::jsonb)`.execute(trx);
+    // 7b. O convênio (decisão 0059): o mesmo desconto de convênio do caixa (a versão, a pessoa, os itens dela e o valor que
+    // conta no limite), e a parte da empresa como Pago na fatura do mês, sem caixa, já no "Pagar". Se o pedido não for
+    // feito (venceu, falhou, ficou para devolver ou a gerência cancelou), a fatura é desfeita por estorno.
+    if (convenio) {
+      const r = convenio.regras.desconto;
+      await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, valor_centavos, itens, motivo, autorizado_por, chave, por,
+          convenio_versao_id, convenio_pessoa_id, convenio_valor_centavos, convenio_dia)
+        VALUES (${pedidoId}, 'convenio', ${r.tipo === "porcento" ? r.porcento : null}, ${r.tipo === "valor" ? r.valorCentavos : null},
+          ${JSON.stringify(convenio.indices.map((n) => ({ itemId: itemIds[n]!, quantidade: d.itens[n]!.quantidade })))}::jsonb, 'Convênio de empresa (loja online)',
+          ${ator.usuarioId}, ${`loja-convenio-${lojaPedidoId}`}, ${ator.usuarioId}, ${convenio.versaoId}, ${convenio.pessoaId}, ${convenio.noConvenioCentavos}, ${convenio.dia}::date)`.execute(trx);
+    }
+    if (rev.faturaEmpresaCentavos > 0)
+      await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pedido_id, convenio_id, convenio_pessoa_id)
+        VALUES (${pedidoId}, NULL, 'fatura_empresa', ${rev.faturaEmpresaCentavos}, ${`loja-fatura-${lojaPedidoId}`}, NULL, ${lojaPedidoId},
+          ${convenio!.convenioId}, ${convenio!.pessoaId})`.execute(trx);
+    // 7c. Nada a pagar online (a empresa paga tudo, decisão 0059): o pedido é confirmado AQUI, sem provedor, porque não
+    // entra dinheiro online. Na mesma transação já conferimos a conta logada, o vínculo aprovado, a regra e o limite do
+    // convênio (sob a trava da pessoa) e a reserva: a reserva vira consumo (uma baixa), os tickets e a outbox; o Pago é a
+    // fatura da empresa e a conta fica quitada. O banco só deixa a rodada ir para a cozinha com a fatura do valor inteiro.
+    if (rev.aPagarCentavos === 0) {
+      await enviarRodadaNaTrx(trx, ator, { pedidoId, rodadaId }, null);
+      const conta = await calcularConta(trx, pedidoId);
+      if (conta.totalCentavos !== rev.totalCentavos || conta.pagoCentavos !== rev.totalCentavos)
+        throw new ErroDeRegra("conflito", "O pedido mudou agora. Confira o pedido e toque em Pagar de novo.");
+      await sql`INSERT INTO pedido_conta_evento (pedido_id, tipo, total_centavos, por) VALUES (${pedidoId}, 'quitada', ${conta.totalCentavos}, ${ator.usuarioId})`.execute(trx);
+      await sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados) VALUES ('loja_online.na_fatura', 'loja_pedido', ${String(lojaPedidoId)},
+        ${JSON.stringify({ pedidoId, faturaCentavos: rev.faturaEmpresaCentavos })}::jsonb)`.execute(trx);
+      return { semCobranca: true as const };
+    }
     // Cartão: a referência e a validade são NOSSAS e ficam gravadas agora (a consulta acha a cobrança mesmo se a resposta se
     // perder, e o aviso que chegar antes da resposta do "cobrar" já tem a validade para conferir; revisão da parte 2).
     const referencia = forma === "cartao" ? `CARTAO${sorteioDoSimulador(24)}` : null;
     const pagamentoId = (
       await sql<{ id: number }>`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos, txid, expira_em)
-        VALUES (${lojaPedidoId}, ${forma}, ${provedor.nome}, ${rev.totalCentavos}, ${referencia},
+        VALUES (${lojaPedidoId}, ${forma}, ${provedor.nome}, ${rev.aPagarCentavos}, ${referencia},
           ${forma === "cartao" ? sql`clock_timestamp() + make_interval(mins => ${validadeMin})` : null}) RETURNING id`.execute(trx)
     ).rows[0]!.id;
-    return { pagamentoId, pedidoId, valorCentavos: rev.totalCentavos, referencia };
+    return { pagamentoId, pedidoId, valorCentavos: rev.aPagarCentavos, referencia };
   });
 
   // 8. Fora da transação: o provedor gera a cobrança. Falhou: nada foi cobrado, a reserva é solta e o pedido cancelado.
-  if (criado && forma === "cartao") await cobrarNoCartao(db, cartao!, { ...criado, referencia: criado.referencia! }, d.cartaoToken!, validadeMin, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS);
+  if (criado && "semCobranca" in criado) {
+    // Nada foi cobrado online (a empresa paga tudo na fatura): o pedido já está na cozinha.
+  } else if (criado && forma === "cartao") await cobrarNoCartao(db, cartao!, { ...criado, referencia: criado.referencia! }, d.cartaoToken!, validadeMin, opcoes.esperaDoProvedorMs ?? ESPERA_DO_PROVEDOR_MS);
   else if (criado && pix) {
     try {
       const c = await comLimite(
@@ -404,14 +460,35 @@ export async function encerrarSemPagamento(
   });
 }
 
-/** Solta a reserva ativa e cancela o pedido online que não foi para a cozinha (nada foi baixado). */
+/**
+ * Solta a reserva ativa e cancela o pedido online que não foi para a cozinha (nada foi baixado). Com o convênio (decisão
+ * 0059), a parte da empresa sai da fatura por estorno (movimento compensatório; nada se apaga) e o limite da pessoa volta
+ * (o pedido cancelado não conta).
+ */
 async function soltarEEncerrarPedido(trx: Banco, pedidoId: number, por: number) {
   await sql`SELECT id FROM pedido WHERE id = ${pedidoId} FOR UPDATE`.execute(trx);
   await sql`INSERT INTO estoque_reserva_fim (reserva_id, situacao, por)
     SELECT r.id, 'solta', ${por}::int FROM estoque_reserva r JOIN pedido_rodada d ON d.id = r.rodada_id
     WHERE d.pedido_id = ${pedidoId} AND NOT EXISTS (SELECT 1 FROM estoque_reserva_fim f WHERE f.reserva_id = r.id)`.execute(trx);
   const enviada = (await sql`SELECT 1 FROM pedido_rodada WHERE pedido_id = ${pedidoId} AND estado = 'enviada'`.execute(trx)).rows.length > 0;
-  if (!enviada) await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${por}) ON CONFLICT (pedido_id) DO NOTHING`.execute(trx);
+  if (enviada) return;
+  await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${por}) ON CONFLICT (pedido_id) DO NOTHING`.execute(trx);
+  await desfazerFaturaDoPedidoOnline(trx, pedidoId, por, FATURA_DESFEITA);
+}
+
+/** O motivo gravado no estorno da fatura quando o pedido online não foi feito (venceu, falhou ou ficou para devolver). */
+export const FATURA_DESFEITA = "Pedido online não foi feito: a parte da empresa sai da fatura.";
+
+/**
+ * A parte da empresa do pedido online sai da fatura do mês: um estorno sem caixa do Pago "fatura da empresa" (o banco só
+ * aceita com o pedido cancelado, pelo autor técnico da loja ou por quem cancelou). Já estornado: nada muda. Pelo mês do
+ * estorno (hipótese H8 da 0047): o pedido de um mês já fechado vira crédito no mês de agora.
+ */
+export async function desfazerFaturaDoPedidoOnline(trx: Banco, pedidoId: number, por: number, motivo: string): Promise<boolean> {
+  const r = await sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, sessao_id, motivo, autorizado_por, por)
+    SELECT p.id, NULL, ${motivo}, ${por}::int, ${por}::int FROM pedido_pagamento p JOIN loja_pedido o ON o.id = p.loja_pedido_id
+    WHERE o.pedido_id = ${pedidoId} AND NOT EXISTS (SELECT 1 FROM pedido_pagamento_estorno e WHERE e.pagamento_id = p.id)`.execute(trx);
+  return Number(r.numAffectedRows ?? 0) > 0;
 }
 
 // ---------------------------------------------------------------- acompanhamento (público, pelo segredo)
@@ -440,15 +517,18 @@ export async function verPedidoOnline(db: Banco, segredo: unknown, opcoes: { sim
       taxa: number;
       desconto: number;
       total: number;
-      estado: LinhaDoPagamento["estado"];
-      forma: "pix" | "cartao";
+      fatura: number;
+      estado: LinhaDoPagamento["estado"] | null;
+      forma: "pix" | "cartao" | null;
       motivo: string | null;
       copia: string | null;
       expira_em: Date | null;
+      cancelado: boolean;
     }>`
       SELECT o.id, o.pedido_id, o.receber, o.subtotal_centavos AS subtotal, o.taxa_entrega_centavos AS taxa, o.desconto_centavos AS desconto,
-        o.total_centavos AS total, lp.estado, lp.forma, lp.motivo, lp.copia_e_cola AS copia, lp.expira_em
-      FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
+        o.total_centavos AS total, o.fatura_centavos AS fatura, lp.estado, lp.forma, lp.motivo, lp.copia_e_cola AS copia, lp.expira_em,
+        EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id AND f.situacao = 'cancelado') AS cancelado
+      FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
       WHERE l.resumo = ${resumoDoSegredo(segredo)}`.execute(db)
   ).rows[0];
   if (!o) return null;
@@ -457,8 +537,17 @@ export async function verPedidoOnline(db: Banco, segredo: unknown, opcoes: { sim
       SELECT pr.nome, i.quantidade, coalesce(i.total_centavos, 0) AS total FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
       JOIN produto pr ON pr.id = i.produto_id WHERE r.pedido_id = ${o.pedido_id} AND i.removido_em IS NULL ORDER BY i.id`.execute(db)
   ).rows;
+  // Sem cobrança online (a empresa do convênio paga tudo; decisão 0059): confirmado, ou cancelado pela gerência.
   const situacao: SituacaoDoPedidoOnline =
-    o.estado === "falhou" && o.motivo === "cartao_recusado" ? "recusado" : o.estado === "falhou" && o.motivo === "sem_confirmacao" ? "sem_confirmacao" : SITUACAO_DO_ESTADO[o.estado];
+    o.estado === null
+      ? o.cancelado
+        ? "cancelado"
+        : "na_fatura"
+      : o.estado === "falhou" && o.motivo === "cartao_recusado"
+        ? "recusado"
+        : o.estado === "falhou" && o.motivo === "sem_confirmacao"
+          ? "sem_confirmacao"
+          : SITUACAO_DO_ESTADO[o.estado];
   return {
     situacao,
     forma: o.forma,
@@ -469,6 +558,8 @@ export async function verPedidoOnline(db: Banco, segredo: unknown, opcoes: { sim
     taxaEntregaCentavos: o.taxa,
     descontoCentavos: o.desconto,
     totalCentavos: o.total,
+    faturaEmpresaCentavos: o.fatura,
+    aPagarCentavos: o.total - o.fatura,
     pix: o.estado === "aguardando" && o.copia && o.expira_em ? { copiaECola: o.copia, expiraEm: new Date(o.expira_em).toISOString() } : null,
     simulacao,
     // O "Simular pagamento" é do Pix (no cartão, o cartão de teste já é escolhido no "Pagar").
@@ -504,7 +595,8 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
   // Ordem das travas: a cobrança online, depois o pedido (e, no envio, a rodada e os itens do estoque).
   const lp = (
     await sql<LinhaDoPagamento>`
-      SELECT lp.id, lp.loja_pedido_id, o.pedido_id, p.unidade_id, lp.estado, lp.forma, lp.motivo, lp.valor_centavos, lp.provedor, lp.txid, lp.expira_em, lp.id_pagamento, lp.criado_em
+      SELECT lp.id, lp.loja_pedido_id, o.pedido_id, p.unidade_id, lp.estado, lp.forma, lp.motivo, lp.valor_centavos, lp.provedor, lp.txid, lp.expira_em, lp.id_pagamento, lp.criado_em,
+        o.fatura_centavos
       FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
       WHERE lp.id = ${pagamentoId} FOR UPDATE OF lp`.execute(trx)
   ).rows[0]!;
@@ -537,9 +629,10 @@ export async function tratarPagamentoOnlineNaTrx(trx: Banco, pagamentoId: number
       await sql`SAVEPOINT envio_online`.execute(trx);
       try {
         await enviarRodadaNaTrx(trx, ator, { pedidoId: lp.pedido_id, rodadaId: rodada.id }, null);
-        // A conta do pedido liberado tem de ser exatamente o valor cobrado e pago: senão, nada vai para a cozinha.
+        // A conta do pedido liberado tem de ser exatamente o valor cobrado e pago (mais a parte da empresa na fatura, com o
+        // convênio; decisão 0059): senão, nada vai para a cozinha.
         const conta = await calcularConta(trx, lp.pedido_id);
-        if (conta.totalCentavos !== lp.valor_centavos || lp.valor_centavos !== pg.valorCentavos) {
+        if (conta.totalCentavos !== lp.valor_centavos + lp.fatura_centavos || lp.valor_centavos !== pg.valorCentavos) {
           await sql`ROLLBACK TO SAVEPOINT envio_online`.execute(trx);
           desfecho = "conta_mudou";
         } else {

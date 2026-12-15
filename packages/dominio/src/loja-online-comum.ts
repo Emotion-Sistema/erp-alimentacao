@@ -43,6 +43,11 @@ export type ConfigDaLojaOnline = {
   abertosPorCliente: number;
   unidadesPorPedido: number;
   porcentoDoLivre: number;
+  /**
+   * Teto geral (E27 parte 3, decisão 0059): somados, os pedidos online esperando o pagamento nunca reservam mais do que
+   * esta parte do livre para venda de cada item.
+   */
+  porcentoGeralDoLivre: number;
   /** Hipótese da 0051: desligado (o RC-08 deixa a escolha para a casa). */
   pagarNaEntrega: false;
 };
@@ -60,6 +65,7 @@ export const CONFIG_PADRAO_DA_LOJA_ONLINE: ConfigDaLojaOnline = {
   abertosPorCliente: 2,
   unidadesPorPedido: 30,
   porcentoDoLivre: 50,
+  porcentoGeralDoLivre: 80,
   pagarNaEntrega: false,
 };
 
@@ -148,6 +154,13 @@ export type RevisaoDoPedidoOnline = {
   /** Quem está pedindo: a conta logada ou o convidado com nome e telefone (nulo: falta se identificar). */
   identificacao: "conta" | "convidado" | null;
   totalCentavos: number;
+  /**
+   * Convênio em que a empresa paga (E27 parte 3, decisão 0059): a parte da empresa, que vai para a fatura do mês e não é
+   * cobrada online (zero sem convênio, ou quando a pessoa paga).
+   */
+  faturaEmpresaCentavos: number;
+  /** O que o cliente paga online (total menos a parte da empresa). Zero: o pedido é confirmado sem cobrança online. */
+  aPagarCentavos: number;
   faltaParaMinimoCentavos: number;
   bairro: { id: number; nome: string } | null;
   /** O endereço como o servidor entendeu (texto limpo). */

@@ -16,7 +16,7 @@ import { ErroDeRegra } from "./erros";
 import { auditar } from "./auditoria";
 import { consumirNaTransacao, motorDoEstoque, type ItemDoConsumo } from "./estoque";
 import { q4DaFracao, q4DoBanco, textoQ4 } from "./estoque-comum";
-import { reservadoAtivo } from "./estoque-reserva-saldo";
+import { reservadoAtivo, reservadoPelaLojaOnline } from "./estoque-reserva-saldo";
 import { impedimentoDeVenda, margemOnlineDoItem } from "./disponibilidade";
 import { criarAviso } from "./avisos";
 import { quemCuidaDaArea } from "./estoque-reposicao-estado";
@@ -889,8 +889,13 @@ export async function reservarRodadaNaTrx(
   p: LinhaDoPedido,
   rodadaId: number,
   minutos: number,
-  /** `porcentoDoLivre`: o pedido online reserva no máximo esta parte do livre de cada item (decisão 0057). */
-  opcoes: { porcentoDoLivre?: number } = {},
+  /**
+   * `porcentoDoLivre`: o pedido online reserva no máximo esta parte do livre de cada item (decisão 0057).
+   * `porcentoGeralDoLivre`: somados, os pedidos online esperando o pagamento nunca reservam mais do que esta parte do livre
+   * (o livre contado como se nenhum pedido online reservasse; decisão 0059). Conferido sob a trava dos itens do estoque:
+   * dois "Pagar" ao mesmo tempo nunca passam do teto.
+   */
+  opcoes: { porcentoDoLivre?: number; porcentoGeralDoLivre?: number } = {},
 ): Promise<ReservaNaTrx> {
   const itens = (
     await sql<ItemDaRodada>`SELECT id, produto_id, quantidade, escolha, observacao, cliente FROM pedido_item WHERE rodada_id = ${rodadaId} AND removido_em IS NULL ORDER BY id`.execute(trx)
@@ -920,7 +925,13 @@ export async function reservarRodadaNaTrx(
     const margem = p.canal === "delivery" ? await margemOnlineDoItem(trx, x.itemId) : 0n;
     const bruto = await livreParaVenda(trx, x.itemId, x.area);
     const livre = bruto > margem ? bruto - margem : 0n;
-    const teto = opcoes.porcentoDoLivre !== undefined ? (livre * BigInt(opcoes.porcentoDoLivre)) / 100n : livre;
+    let teto = opcoes.porcentoDoLivre !== undefined ? (livre * BigInt(opcoes.porcentoDoLivre)) / 100n : livre;
+    if (opcoes.porcentoGeralDoLivre !== undefined) {
+      const online = await reservadoPelaLojaOnline(trx, x.itemId, x.area);
+      const semOnline = bruto + online > margem ? bruto + online - margem : 0n;
+      const geral = (semOnline * BigInt(opcoes.porcentoGeralDoLivre)) / 100n - online;
+      if (geral < teto) teto = geral > 0n ? geral : 0n;
+    }
     if (teto < x.q) {
       const it = travados.get(x.itemId)!;
       faltam.push(mostrar ? `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade}, há ${textoQ4(teto)} ${it.unidade} livre)` : `"${it.nome}" (precisa ${textoQ4(x.q)} ${it.unidade})`);

@@ -689,8 +689,12 @@ async function identificar(db: Banco, quem: Ator & { unidadeId: number }, conven
   return r.pessoa;
 }
 
-/** Usado no período (dia ou mês da loja) pela pessoa, sem contar este pedido: compras e valor no convênio. */
-async function usadoNoPeriodo(trx: Banco, pessoaId: number, periodo: "dia" | "mes", hoje: string, pedidoId: number): Promise<{ compras: number; centavos: number }> {
+/**
+ * Usado no período (dia ou mês da loja) pela pessoa, sem contar este pedido: compras e valor no convênio. O caixa e a loja
+ * online (E27 parte 3, decisão 0059) contam juntos: o pedido online grava o mesmo desconto de convênio (pedido_desconto),
+ * e o pedido cancelado (venceu, falhou, a devolver, cancelado pela gerência) não conta.
+ */
+export async function usadoNoPeriodo(trx: Banco, pessoaId: number, periodo: "dia" | "mes", hoje: string, pedidoId: number): Promise<{ compras: number; centavos: number }> {
   const ini = periodo === "dia" ? hoje : `${hoje.slice(0, 7)}-01`;
   const r = await sql<{ compras: number; centavos: string }>`
     WITH ult AS (
@@ -887,7 +891,7 @@ export async function convenioNoDeliveryAgora(
   unidadeId: number,
   convenioId: number,
   pessoaId: number,
-): Promise<{ regras: RegrasDoConvenio; foraAgora: string | null } | null> {
+): Promise<{ regras: RegrasDoConvenio; foraAgora: string | null; versaoId: number; agora: { data: string; diaDaSemana: number; hora: string } } | null> {
   const [v] = await versoesAtuais(db, unidadeId, convenioId);
   if (!v) return null;
   const regras = regrasDaVersao(v);
@@ -895,7 +899,21 @@ export async function convenioNoDeliveryAgora(
   if (situacaoDoConvenio(regras, agora.data) !== "vigente") return null;
   const pessoa = (await pessoasAtuais(db, convenioId)).find((p) => p.id === pessoaId);
   if (!pessoa?.ativa) return null;
-  return { regras, foraAgora: foraDaRegra(regras, agora, "delivery") };
+  return { regras, foraAgora: foraDaRegra(regras, agora, "delivery"), versaoId: v.id, agora };
+}
+
+/**
+ * O limite do convênio da pessoa nesta compra (E27 parte 3, decisão 0059): `noConvenio` é o valor da compra no convênio
+ * (os itens que valem menos o desconto). Devolve por que passa do limite, ou nulo. Quem chama dentro do "Pagar" já tem a
+ * trava da pessoa (a mesma do caixa): duas compras ao mesmo tempo não passam do limite.
+ */
+export async function passaDoLimiteDoConvenio(db: Banco, regras: RegrasDoConvenio, pessoaId: number, hoje: string, noConvenio: number, pedidoId = 0): Promise<string | null> {
+  if (!regras.limite) return null;
+  const usado = await usadoNoPeriodo(db, pessoaId, regras.limite.periodo, hoje, pedidoId);
+  const quando = regras.limite.periodo === "dia" ? "do dia" : "do mês";
+  if (regras.limite.tipo === "valor")
+    return usado.centavos + noConvenio > regras.limite.valor ? `esta compra passa do limite ${quando} do convênio (${reais(regras.limite.valor)}).` : null;
+  return usado.compras + 1 > regras.limite.valor ? `o limite ${quando} do convênio (${regras.limite.valor} ${regras.limite.valor === 1 ? "compra" : "compras"}) já foi usado.` : null;
 }
 
 // ---------------------------------------------------------------- pedidos de vínculo da loja online (gestão)
