@@ -642,7 +642,7 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
     const x = await doCarrinho(pedir.chave);
     const enviar = (banco: Banco) =>
       banco.transaction().execute(async (trx) => {
-        await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = (SELECT id FROM usuario WHERE login = 'sistema.loja_online'), enviada_em = now()
+        await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = (SELECT t.id FROM loja_autor_tecnico() t), enviada_em = now()
           WHERE pedido_id = ${x.pedido}`.execute(trx);
       });
     await expect(enviar(app)).rejects.toThrow(/só vai para a cozinha com o pagamento online confirmado/);
@@ -656,7 +656,7 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
       banco.transaction().execute(async (trx) => {
         await sql`UPDATE loja_pagamento SET estado = 'pago', id_pagamento = 'FALSO1', valor_pago_centavos = valor_centavos, pago_em = now(), motivo = 'pago',
           encerrado_em = now() WHERE id = ${x.pagamento}`.execute(trx);
-        await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = (SELECT id FROM usuario WHERE login = 'sistema.loja_online'), enviada_em = now()
+        await sql`UPDATE pedido_rodada SET estado = 'enviada', enviada_por = (SELECT t.id FROM loja_autor_tecnico() t), enviada_em = now()
           WHERE pedido_id = ${x.pedido}`.execute(trx);
       });
     await expect(pagaNaMao(loja)).rejects.toThrow(/só vai para a cozinha com o pagamento online confirmado/);
@@ -688,6 +688,60 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
     await expect(invasor(c.pessoaId, null)).rejects.toThrow(/Fatura da empresa sem caixa só no "Pagar"/);
     await expect(invasor(c.pessoaId, c.contaId)).rejects.toThrow(/Fatura da empresa sem caixa só no "Pagar"/);
     expect((await sql`SELECT 1 FROM pedido_pagamento WHERE chave LIKE 'invasor-fat-%'`.execute(db)).rows).toEqual([]);
+  });
+
+  it("segunda revisão: com o vínculo aprovado, a fatura forjada (desconto gravado à mão, sem itens de verdade) é recusada", async () => {
+    const c = await convenioComConta();
+    await c.aprovar();
+    const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
+    const versao = (await sql<{ id: number }>`SELECT id FROM convenio_versao WHERE convenio_id = ${c.convenioId} ORDER BY versao DESC LIMIT 1`.execute(db)).rows[0]!.id;
+    // A prova do revisor: o papel da loja grava o pedido, o desconto de convênio "de R$ 49.999,99" e a fatura, sem itens.
+    const forjar = (itemId: number | null) =>
+      loja.transaction().execute(async (trx) => {
+        const sistema = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(trx)).rows[0]!.id;
+        const hoje = (await sql<{ d: string }>`SELECT hoje_na_loja()::text AS d`.execute(trx)).rows[0]!.d;
+        const p = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidade}, 'retirada', 'delivery', 'Forjado', ${sistema}) RETURNING id`.execute(trx)).rows[0]!.id;
+        const o = (
+          await sql<{ id: number }>`INSERT INTO loja_pedido (pedido_id, chave, conta_id, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, desconto_tipo, total_centavos,
+              convenio_id, convenio_pessoa_id, fatura_centavos)
+            VALUES (${p}, ${`forjado-${randomUUID()}`}, ${c.contaId}, 'retirada', 5000000, 0, 1, 'convenio', 4999999, ${c.convenioId}, ${c.pessoaId}, 4999999) RETURNING id`.execute(trx)
+        ).rows[0]!.id;
+        await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, itens, motivo, autorizado_por, chave, por, convenio_versao_id, convenio_pessoa_id, convenio_valor_centavos, convenio_dia)
+          VALUES (${p}, 'convenio', 20, ${JSON.stringify([{ itemId: itemId ?? 2_000_000_000, quantidade: 1 }])}::jsonb, 'Convênio de empresa (loja online)', ${sistema},
+            ${`forjado-d-${randomUUID()}`}, ${sistema}, ${versao}, ${c.pessoaId}, 4999999, ${hoje}::date)`.execute(trx);
+        await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pedido_id, convenio_id, convenio_pessoa_id)
+          VALUES (${p}, NULL, 'fatura_empresa', 4999999, ${`forjado-fat-${randomUUID()}`}, NULL, ${o}, ${c.convenioId}, ${c.pessoaId})`.execute(trx);
+      });
+    await expect(forjar(null)).rejects.toThrow(/Fatura da empresa sem caixa só no "Pagar"/);
+    expect((await sql`SELECT 1 FROM pedido_pagamento WHERE chave LIKE 'forjado-fat-%'`.execute(db)).rows).toEqual([]);
+  });
+
+  it("segunda revisão: o banco confere o limite do período na fatura (a mesma conta de usadoNoPeriodo)", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta({ limite: { periodo: "dia", tipo: "quantidade", valor: 1 } });
+    await c.aprovar();
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0);
+    await pagar(c, pedir);
+    const x = await doCarrinho(pedir.chave);
+    const confere = async () =>
+      (await sql<{ ok: boolean }>`SELECT loja_fatura_online_confere(${x.pedido}, ${x.loja}, ${c.convenioId}, ${c.pessoaId}, 2000) AS ok`.execute(loja)).rows[0]!.ok;
+    // Sozinho, o pedido cabe no limite (ele mesmo não conta).
+    expect(await confere()).toBe(true);
+    // Outra compra da mesma pessoa hoje (como o caixa gravaria), que o "Pagar" não viu: agora passaria do limite.
+    const atendente = await atorDoCargo(db, "atendente");
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
+    const { rodadaId, itemId } = await lancarItem(db, atendente, { pedidoId, produtoId: b.prato, quantidade: 1 });
+    await enviarRodada(db, atendente, { pedidoId, rodadaId });
+    const versao = (await sql<{ id: number }>`SELECT id FROM convenio_versao WHERE convenio_id = ${c.convenioId} ORDER BY versao DESC LIMIT 1`.execute(db)).rows[0]!.id;
+    await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, itens, motivo, autorizado_por, chave, por, convenio_versao_id, convenio_pessoa_id, convenio_valor_centavos, convenio_dia)
+      VALUES (${pedidoId}, 'convenio', 20, ${JSON.stringify([{ itemId, quantidade: 1 }])}::jsonb, 'Convênio de empresa', ${atendente.usuarioId}, ${`lim-${randomUUID()}`},
+        ${atendente.usuarioId}, ${versao}, ${c.pessoaId}, 2000, hoje_na_loja())`.execute(db);
+    expect(await confere()).toBe(false);
+    // O pedido do balcão cancelado não conta: volta a caber.
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${atendente.usuarioId})`.execute(db);
+    expect(await confere()).toBe(true);
+    // E o valor diferente do que os itens dão (preço gravado x quantidade x percentual): não.
+    expect((await sql<{ ok: boolean }>`SELECT loja_fatura_online_confere(${x.pedido}, ${x.loja}, ${c.convenioId}, ${c.pessoaId}, 2001) AS ok`.execute(loja)).rows[0]!.ok).toBe(false);
   });
 
   it("revisão: a devolução só é confirmada com o identificador que o provedor deu ao pedido daquela rodada", async () => {

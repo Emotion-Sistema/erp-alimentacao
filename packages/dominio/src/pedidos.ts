@@ -26,7 +26,6 @@ import { consumoDaFicha } from "./fichas";
 import { exigeSegundoFator, pode } from "./permissoes";
 import { calcularPrecoDoItem } from "./preco-do-item";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
-import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
 
 function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
   const p = esquema.safeParse(dados);
@@ -169,7 +168,7 @@ export async function recusarPedidoOnline(trx: Banco, pedidoId: number, usuarioI
   const r = (
     await sql<{ online: boolean; tecnico: number | null }>`
       SELECT EXISTS (SELECT 1 FROM loja_pedido WHERE pedido_id = ${pedidoId}) AS online,
-        (SELECT id FROM usuario WHERE login = ${LOGINS_TECNICOS[0]}) AS tecnico`.execute(trx)
+        (SELECT t.id FROM loja_autor_tecnico() t) AS tecnico`.execute(trx)
   ).rows[0]!;
   if (r.online && (usuarioId === undefined || usuarioId !== r.tecnico)) throw new ErroDeRegra("conflito", PEDIDO_DA_LOJA_ONLINE);
 }

@@ -102,8 +102,9 @@ export const TABELAS_DA_LOJA = {
    * as que os gatilhos leem (abaixo).
    */
   colunas: {
-    // Da equipe, só o nome e se está ativa (o resumo da senha, só pela função loja_funcionario_para_ligar).
-    usuario: ["id", "nome", "login", "ativo"],
+    // Da equipe, só o nome e se está ativa (nem o login: o autor técnico vem da função loja_autor_tecnico; o resumo da
+    // senha, só pela função loja_funcionario_para_ligar).
+    usuario: ["id", "nome", "ativo"],
     // Do convênio, só quem é de qual unidade (o sal, só pela função loja_convenio_para_conferir); da fatura, só se o mês
     // está fechado (o lançamento confere). A lista de pessoas não: só pelas funções do convênio.
     convenio: ["id", "unidade_id"],
@@ -127,9 +128,11 @@ export const FUNCOES_DA_LOJA: string[] = [
   "hoje_na_loja()",
   // As funções estreitas (SECURITY DEFINER, revisão da 0059): devolvem só o necessário do cadastro da equipe e da lista do
   // convênio, sem a loja ler essas tabelas.
+  "loja_autor_tecnico()",
   "loja_convenio_para_conferir(integer, text)",
   "loja_convenio_pessoa_ativa(integer, integer)",
   "loja_convenio_pessoa_do_resumo(integer, text, text, text)",
+  "loja_fatura_online_confere(integer, integer, integer, integer, integer)",
   "loja_funcionario_para_ligar(text)",
   "situacao_de_venda(integer, text, integer, timestamp with time zone)",
   "turno_em(integer, timestamp with time zone)",

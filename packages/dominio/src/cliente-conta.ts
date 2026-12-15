@@ -45,7 +45,7 @@ import { ErroDeRegra } from "./erros";
 import { reservarTentativa, resumoCurto, type ChaveDaTentativa } from "./limite-tentativa";
 import { LINHAS_NO_CARRINHO, type EnderecoDeEntrega, type ItemNoCarrinho } from "./loja-online-comum";
 import { esquemaEmail, esquemaEndereco, esquemaItem, esquemaTelefone, id, texto, validar } from "./loja-online-esquemas";
-import { exigeSegundoFator } from "./permissoes";
+import { cargosComDescontoPelaLoja } from "./permissoes";
 import { conferirSenha, hashParaTempoConstante } from "./senha";
 import { cargosVigentes } from "./sessao";
 
@@ -434,7 +434,7 @@ export async function ligarContaAoFuncionario(db: Banco, segredo: unknown, dados
   // Tempo parecido com ou sem o login, e com ou sem direito ao desconto (não revela quem existe).
   const senhaCerta = await conferirSenha(u?.senha_hash ?? (await hashParaTempoConstante()), d.senha);
   const cargos = u && senhaCerta && u.ativo ? await cargosVigentes(db, u.id) : [];
-  const elegivel = !!u && u.elegivel && senhaCerta && u.ativo && cargos.length > 0 && !exigeSegundoFator(cargos.map((c) => c.cargo));
+  const elegivel = !!u && u.elegivel && senhaCerta && u.ativo && cargosComDescontoPelaLoja(cargos.map((c) => c.cargo));
   const ligou = elegivel
     ? await db.transaction().execute(async (trx) => {
         // Uma por vez para o funcionário (duas contas ao mesmo tempo não ligam o mesmo cadastro).
@@ -600,7 +600,9 @@ export async function descontoDaConta(
   const f = (await funcionarioAtivo(db, contaId)).rows[0];
   if (f) {
     const cargos = f.ativo ? await cargosVigentes(db, f.usuario_id) : [];
-    if (cargos.length === 0 || exigeSegundoFator(cargos.map((c) => c.cargo))) avisos.push("O desconto de funcionário não vale: o cadastro de funcionário não está ativo.");
+    // H15 da 0059: o desconto de funcionário pela loja, só para os cargos da lista (fora sócios, administrador, gerente e
+    // quem vê o financeiro).
+    if (!cargosComDescontoPelaLoja(cargos.map((c) => c.cargo))) avisos.push("O desconto de funcionário não vale: o cadastro de funcionário não está ativo.");
     else {
       const porcento = await porcentoDoFuncionario(db);
       const base = a.subtotalCentavos + a.taxaCentavos;

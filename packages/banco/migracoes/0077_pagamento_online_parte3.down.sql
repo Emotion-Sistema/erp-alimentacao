@@ -100,6 +100,8 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+DROP FUNCTION loja_fatura_online_confere(integer, integer, integer, integer, integer);
+DROP FUNCTION loja_autor_tecnico();
 ALTER TABLE pedido_pagamento DROP CONSTRAINT pedido_pagamento_autor;
 ALTER TABLE pedido_pagamento ADD CONSTRAINT pedido_pagamento_autor CHECK (
   (pix_cobranca_id IS NULL AND loja_pagamento_id IS NULL AND por IS NOT NULL AND sessao_id IS NOT NULL)

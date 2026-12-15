@@ -45,30 +45,115 @@ ALTER TABLE pedido_pagamento ADD CONSTRAINT pedido_pagamento_autor CHECK (
 --     o valor gravados nele;
 --   - o estorno sem caixa desse Pago só com o pedido online cancelado (venceu, falhou, ficou para devolver ou a gerência
 --     cancelou), pelo autor técnico da loja ou por quem cancelou.
---   Revisão (15/12/2026): a fatura online só com a pessoa DESTE convênio, a conta da loja com o vínculo aprovado (e não
---   desfeito), o acordo "a empresa paga" com limite (H14) e o desconto de convênio da mesma pessoa no mesmo pedido, com o
---   valor no convênio maior ou igual ao da fatura (e a fatura dentro do total do pedido). A função roda com as permissões
---   do dono (SECURITY DEFINER): a loja não precisa ler as pessoas do convênio para isso.
-CREATE OR REPLACE FUNCTION caixa_recebimento_na_sessao() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+--   Revisão (15/12/2026): a fatura online só pela conferência estreita abaixo (loja_fatura_online_confere, SECURITY
+--   DEFINER, que devolve sim ou não). Segunda revisão: esta função continua SECURITY INVOKER (com as permissões de quem
+--   grava), porque ela confere TODO Pago e todo estorno, inclusive os do caixa: o papel da loja nunca passa pelo caminho
+--   do caixa (recusado aqui e sem leitura das sessões de caixa).
+
+-- O autor técnico da loja online (migração 0074), sem ler o cadastro da equipe (segunda revisão da 0059).
+CREATE FUNCTION loja_autor_tecnico() RETURNS TABLE (id integer, nome text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT u.id, u.nome FROM usuario u WHERE u.login = 'sistema.loja_online'
+$$;
+
+-- A fatura da empresa lançada pela loja online confere com o pedido de verdade (segunda revisão da 0059): sim ou não.
+--   - o pedido online, com a conta da loja, o convênio, a pessoa, o desconto de convênio e a fatura gravados nele;
+--   - a pessoa ativa neste convênio, e a conta com o vínculo aprovado e sem fim;
+--   - o desconto de convênio da mesma pessoa, da versão ATUAL do acordo, "a empresa paga", com limite e o delivery;
+--   - as unidades do desconto são itens reais do pedido, das categorias do acordo, no máximo as unidades por pedido online
+--     (H13); o valor vem do preço gravado em cada item x quantidade, com o desconto do acordo (a mesma conta do caixa: o
+--     percentual com meio centavo para cima, ou o valor fixo até os itens); a fatura é exatamente o que sobra disso;
+--   - o dia do convênio é o de hoje na loja, e o limite do período (dia ou mês) cabe, contado como usadoNoPeriodo, sob a
+--     mesma trava da pessoa que o caixa e o "Pagar" usam.
+CREATE FUNCTION loja_fatura_online_confere(p_pedido integer, p_loja_pedido integer, p_convenio integer, p_pessoa integer, p_valor integer)
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE o record;
+DECLARE d record;
+DECLARE v record;
+DECLARE n record;
+DECLARE elegivel bigint;
+DECLARE unidades bigint;
+DECLARE desconto bigint;
+DECLARE hoje date;
+DECLARE ini date;
+DECLARE usado_c bigint;
+DECLARE usado_v bigint;
+BEGIN
+  SELECT * INTO o FROM loja_pedido x WHERE x.id = p_loja_pedido AND x.pedido_id = p_pedido;
+  IF NOT FOUND OR o.fatura_centavos <= 0 OR o.fatura_centavos IS DISTINCT FROM p_valor OR o.fatura_centavos > o.total_centavos
+     OR o.convenio_id IS DISTINCT FROM p_convenio OR o.convenio_pessoa_id IS DISTINCT FROM p_pessoa OR o.conta_id IS NULL
+     OR o.desconto_tipo IS DISTINCT FROM 'convenio' THEN
+    RETURN false;
+  END IF;
+  -- A pessoa ativa neste convênio e a conta com o vínculo aprovado, sem fim.
+  IF NOT EXISTS (SELECT 1 FROM convenio_pessoa cp
+                   JOIN LATERAL (SELECT a.ativa FROM convenio_pessoa_versao a WHERE a.pessoa_id = cp.id ORDER BY a.id DESC LIMIT 1) a ON a.ativa
+                   WHERE cp.id = p_pessoa AND cp.convenio_id = p_convenio)
+     OR NOT EXISTS (SELECT 1 FROM cliente_convenio_pedido cv JOIN cliente_convenio_decisao dc ON dc.pedido_id = cv.id AND dc.aprovado
+                      WHERE cv.conta_id = o.conta_id AND cv.convenio_id = p_convenio AND cv.pessoa_id = p_pessoa
+                        AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim fm WHERE fm.pedido_id = cv.id)) THEN
+    RETURN false;
+  END IF;
+  -- O desconto de convênio que vale no pedido (o último), da versão atual do acordo.
+  SELECT * INTO d FROM pedido_desconto x WHERE x.pedido_id = p_pedido ORDER BY x.id DESC LIMIT 1;
+  IF NOT FOUND OR d.tipo <> 'convenio' OR d.convenio_pessoa_id IS DISTINCT FROM p_pessoa THEN
+    RETURN false;
+  END IF;
+  SELECT * INTO v FROM convenio_versao x WHERE x.id = d.convenio_versao_id;
+  IF v.convenio_id <> p_convenio OR v.quem_paga <> 'empresa' OR v.limite_tipo IS NULL OR NOT ('delivery' = ANY (v.canais))
+     OR v.versao <> (SELECT max(y.versao) FROM convenio_versao y WHERE y.convenio_id = p_convenio)
+     OR d.porcento IS DISTINCT FROM v.desconto_porcento OR d.valor_centavos IS DISTINCT FROM v.desconto_valor_centavos THEN
+    RETURN false;
+  END IF;
+  -- As unidades: itens reais do pedido, das categorias do acordo, cada um no máximo a quantidade dele.
+  SELECT count(*) FILTER (WHERE i.id IS NULL OR i.unitario_centavos IS NULL OR q.q < 1 OR q.q > i.quantidade
+                            OR (v.categorias IS NOT NULL AND NOT (pr.categoria_id = ANY (v.categorias)))) AS ruins,
+         coalesce(sum(q.q), 0) AS unidades, coalesce(sum(q.q * i.unitario_centavos), 0) AS elegivel
+    INTO n
+    FROM (SELECT (e ->> 'itemId')::int AS item, sum((e ->> 'quantidade')::int) AS q FROM jsonb_array_elements(d.itens) e GROUP BY 1) q
+    LEFT JOIN pedido_item i ON i.id = q.item AND i.removido_em IS NULL
+      AND i.rodada_id IN (SELECT r.id FROM pedido_rodada r WHERE r.pedido_id = p_pedido)
+    LEFT JOIN produto pr ON pr.id = i.produto_id;
+  unidades := n.unidades;
+  elegivel := n.elegivel;
+  IF n.ruins > 0 OR unidades < 1 OR unidades > v.unidades_online THEN
+    RETURN false;
+  END IF;
+  desconto := CASE v.desconto_tipo WHEN 'porcento' THEN least(elegivel, floor((elegivel * v.desconto_porcento + 50) / 100.0)::bigint)
+                                   ELSE least(elegivel, v.desconto_valor_centavos) END;
+  IF desconto <= 0 OR o.desconto_centavos <> desconto OR d.convenio_valor_centavos <> elegivel - desconto OR p_valor <> elegivel - desconto THEN
+    RETURN false;
+  END IF;
+  -- O dia do convênio é o de hoje na loja; o limite do período cabe (sob a trava da pessoa: o caixa e o "Pagar" usam a mesma).
+  hoje := (SELECT (clock_timestamp() AT TIME ZONE u.fuso_horario)::date FROM convenio c JOIN unidade u ON u.id = c.unidade_id WHERE c.id = p_convenio);
+  IF d.convenio_dia IS DISTINCT FROM hoje THEN
+    RETURN false;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('convenio_pessoa:' || p_pessoa));
+  ini := CASE v.limite_periodo WHEN 'dia' THEN hoje ELSE date_trunc('month', hoje)::date END;
+  WITH ult AS (
+    SELECT DISTINCT ON (x.pedido_id) x.pedido_id, x.tipo, x.convenio_pessoa_id, x.convenio_valor_centavos, x.convenio_dia
+    FROM pedido_desconto x
+    WHERE x.pedido_id IN (SELECT y.pedido_id FROM pedido_desconto y WHERE y.convenio_pessoa_id = p_pessoa AND y.convenio_dia BETWEEN ini AND hoje)
+    ORDER BY x.pedido_id, x.id DESC
+  )
+  SELECT count(*), coalesce(sum(u.convenio_valor_centavos), 0) INTO usado_c, usado_v FROM ult u
+  WHERE u.tipo = 'convenio' AND u.convenio_pessoa_id = p_pessoa AND u.convenio_dia BETWEEN ini AND hoje AND u.pedido_id <> p_pedido
+    AND NOT EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = u.pedido_id AND f.situacao = 'cancelado');
+  IF (v.limite_tipo = 'valor' AND usado_v + (elegivel - desconto) > v.limite_valor)
+     OR (v.limite_tipo = 'quantidade' AND usado_c + 1 > v.limite_valor) THEN
+    RETURN false;
+  END IF;
+  RETURN true;
+END $$;
+
+CREATE OR REPLACE FUNCTION caixa_recebimento_na_sessao() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER AS $$
 DECLARE s record;
 DECLARE j jsonb := to_jsonb(NEW);
 BEGIN
   IF TG_TABLE_NAME = 'pedido_pagamento' AND NEW.sessao_id IS NULL AND j ->> 'loja_pedido_id' IS NOT NULL THEN
-    IF NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.id = (j ->> 'loja_pedido_id')::int AND o.pedido_id = (j ->> 'pedido_id')::int
-                     AND o.fatura_centavos > 0 AND o.fatura_centavos = (j ->> 'valor_centavos')::int AND o.fatura_centavos <= o.total_centavos
-                     AND o.convenio_id = (j ->> 'convenio_id')::int AND o.convenio_pessoa_id = (j ->> 'convenio_pessoa_id')::int
-                     AND o.conta_id IS NOT NULL
-                     -- a pessoa é deste convênio
-                     AND EXISTS (SELECT 1 FROM convenio_pessoa cp WHERE cp.id = o.convenio_pessoa_id AND cp.convenio_id = o.convenio_id)
-                     -- a conta da loja tem o vínculo aprovado com essa pessoa, sem fim
-                     AND EXISTS (SELECT 1 FROM cliente_convenio_pedido cv JOIN cliente_convenio_decisao dc ON dc.pedido_id = cv.id AND dc.aprovado
-                                   WHERE cv.conta_id = o.conta_id AND cv.convenio_id = o.convenio_id AND cv.pessoa_id = o.convenio_pessoa_id
-                                     AND NOT EXISTS (SELECT 1 FROM cliente_convenio_fim fm WHERE fm.pedido_id = cv.id))
-                     -- o desconto de convênio da mesma pessoa neste pedido, do acordo "a empresa paga" com limite, cobre a fatura
-                     AND EXISTS (SELECT 1 FROM pedido_desconto d JOIN convenio_versao v ON v.id = d.convenio_versao_id
-                                   WHERE d.pedido_id = o.pedido_id AND d.tipo = 'convenio' AND d.convenio_pessoa_id = o.convenio_pessoa_id
-                                     AND v.convenio_id = o.convenio_id AND v.quem_paga = 'empresa' AND v.limite_tipo IS NOT NULL
-                                     AND d.convenio_valor_centavos >= o.fatura_centavos))
+    IF NOT loja_fatura_online_confere((j ->> 'pedido_id')::int, (j ->> 'loja_pedido_id')::int, (j ->> 'convenio_id')::int,
+                                      (j ->> 'convenio_pessoa_id')::int, (j ->> 'valor_centavos')::int)
        OR EXISTS (SELECT 1 FROM pedido_rodada r WHERE r.pedido_id = (j ->> 'pedido_id')::int AND r.estado = 'enviada')
        OR EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = (j ->> 'pedido_id')::int) THEN
       RAISE EXCEPTION 'Fatura da empresa sem caixa só no "Pagar" do pedido online, com o convênio, a pessoa aprovada e o desconto dela no pedido.';
@@ -89,7 +174,7 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pedido_pagamento p JOIN loja_pedido o ON o.id = p.loja_pedido_id
                      JOIN pedido_fim f ON f.pedido_id = o.pedido_id AND f.situacao = 'cancelado'
                      WHERE p.id = (j ->> 'pagamento_id')::int AND (j ->> 'autorizado_por')::int = NEW.por
-                       AND (NEW.por = (SELECT u.id FROM usuario u WHERE u.login = 'sistema.loja_online')
+                       AND (NEW.por = (SELECT t.id FROM loja_autor_tecnico() t)
                             OR NEW.por = (SELECT c.por FROM loja_pedido_cancelamento c WHERE c.loja_pedido_id = o.id))) THEN
       RAISE EXCEPTION 'Estorno sem caixa da fatura do pedido online só com o pedido cancelado, pelo sistema da loja ou por quem cancelou.';
     END IF;
@@ -103,6 +188,10 @@ BEGIN
       RAISE EXCEPTION 'Estorno sem caixa só do pagamento online cancelado pela gerência, por quem cancelou.';
     END IF;
     RETURN NEW;
+  END IF;
+  -- O caminho do caixa (segunda revisão da 0059): nunca pelo papel da loja pública. "Só o caixa marca Pago."
+  IF current_user = 'erp_loja' THEN
+    RAISE EXCEPTION 'A loja pública não grava Pago nem estorno de caixa.' USING ERRCODE = 'insufficient_privilege';
   END IF;
   SELECT operador_id, unidade_id, fechada_em INTO s FROM caixa_sessao WHERE id = NEW.sessao_id FOR SHARE;
   IF s.fechada_em IS NOT NULL THEN
@@ -284,7 +373,7 @@ REVOKE ALL ON FUNCTION loja_pagamento_cria_estorno() FROM PUBLIC;
 -- (Sem SECURITY DEFINER de propósito: o usuário corrente tem de ser o de quem grava.)
 CREATE FUNCTION pedido_fim_da_loja() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF (NEW.por = (SELECT u.id FROM usuario u WHERE u.login = 'sistema.loja_online') OR current_user = 'erp_loja')
+  IF (NEW.por = (SELECT t.id FROM loja_autor_tecnico() t) OR current_user = 'erp_loja')
      AND NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = NEW.pedido_id) THEN
     RAISE EXCEPTION 'A loja online só encerra pedido da loja online.' USING ERRCODE = 'check_violation';
   END IF;
@@ -294,15 +383,18 @@ CREATE TRIGGER pedido_fim_da_loja BEFORE INSERT ON pedido_fim FOR EACH ROW EXECU
 
 -- 5c. Revisão (15/12/2026): o que a loja precisa saber do cadastro da equipe e da lista do convênio, sem ler as tabelas.
 --     Cada função devolve só o necessário (SECURITY DEFINER, search_path fixo).
--- Ligar o desconto de funcionário (decisão 0053): o resumo da senha de UM login, e só de quem pode usar o desconto
--- (ativo, com cargo, sem cargo de segundo fator); dos outros, só que existe. A senha é Argon2id e só confere no aplicativo.
+-- Ligar o desconto de funcionário (decisão 0053): o resumo da senha de UM login, e só de quem pode ligar o desconto pela
+-- loja: ativo e com TODOS os cargos vigentes na lista abaixo (segunda revisão: fora os sócios, o administrador, o gerente
+-- e quem vê o financeiro). Dos outros, só que existe. A senha é Argon2id e só confere no aplicativo.
+-- A lista é a CARGOS_COM_DESCONTO_PELA_LOJA de packages/dominio/src/permissoes.ts; o teste loja-papel.teste.ts confere,
+-- cargo por cargo, que esta função e o código dizem o mesmo.
 CREATE FUNCTION loja_funcionario_para_ligar(p_login text) RETURNS TABLE (id integer, senha_hash text, ativo boolean, elegivel boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT u.id, CASE WHEN x.elegivel THEN u.senha_hash END, u.ativo, x.elegivel
   FROM usuario u
   CROSS JOIN LATERAL (SELECT u.ativo AND EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = u.id AND p.removido_em IS NULL)
                         AND NOT EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = u.id AND p.removido_em IS NULL
-                                          AND p.perfil_codigo IN ('dono', 'administrador', 'gerente_geral')) AS elegivel) x
+                                          AND p.perfil_codigo NOT IN ('supervisor', 'atendente', 'caixa', 'cozinheira', 'auxiliar_cozinha', 'motoboy')) AS elegivel) x
   WHERE lower(u.login) = lower(p_login) AND u.login <> 'sistema.loja_online'
 $$;
 -- O pedido de vínculo pelo CPF ou código (decisão 0053): o sal do convênio e os parâmetros do resumo das pessoas ativas com
@@ -336,17 +428,20 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
 $$;
 
 -- 6. Funções novas: nenhuma para PUBLIC; o aplicativo e o worker executam (como todas, decisão 0053).
+REVOKE ALL ON FUNCTION loja_autor_tecnico(), loja_fatura_online_confere(integer, integer, integer, integer, integer) FROM PUBLIC;
 REVOKE ALL ON FUNCTION loja_rodada_so_com_pagamento(), loja_estorno_evento_confere(), pedido_fim_da_loja(), loja_funcionario_para_ligar(text),
   loja_convenio_para_conferir(integer, text), loja_convenio_pessoa_do_resumo(integer, text, text, text), loja_convenio_pessoa_ativa(integer, integer) FROM PUBLIC;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
     GRANT EXECUTE ON FUNCTION loja_estorno_confirmar(integer, text, integer, integer, text, integer), loja_funcionario_para_ligar(text),
-      loja_convenio_para_conferir(integer, text), loja_convenio_pessoa_do_resumo(integer, text, text, text), loja_convenio_pessoa_ativa(integer, integer) TO erp_app;
+      loja_convenio_para_conferir(integer, text), loja_convenio_pessoa_do_resumo(integer, text, text, text), loja_convenio_pessoa_ativa(integer, integer),
+      loja_autor_tecnico(), loja_fatura_online_confere(integer, integer, integer, integer, integer) TO erp_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
     GRANT EXECUTE ON FUNCTION loja_estorno_confirmar(integer, text, integer, integer, text, integer), loja_funcionario_para_ligar(text),
-      loja_convenio_para_conferir(integer, text), loja_convenio_pessoa_do_resumo(integer, text, text, text), loja_convenio_pessoa_ativa(integer, integer) TO erp_worker;
+      loja_convenio_para_conferir(integer, text), loja_convenio_pessoa_do_resumo(integer, text, text, text), loja_convenio_pessoa_ativa(integer, integer),
+      loja_autor_tecnico(), loja_fatura_online_confere(integer, integer, integer, integer, integer) TO erp_worker;
   END IF;
 END $$;
 

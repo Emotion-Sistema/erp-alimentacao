@@ -77,7 +77,8 @@ const iguais = (a: string, b: string) => timingSafeEqual(createHash("sha256").up
 
 /** O ator do sistema da loja online, montado só aqui no servidor (nunca vem de uma sessão). */
 export async function atorDaLojaOnline(db: Banco, unidadeId: number): Promise<Ator & { unidadeId: number }> {
-  const u = (await sql<{ id: number; nome: string }>`SELECT id, nome FROM usuario WHERE login = ${LOGIN_DO_SISTEMA_DA_LOJA}`.execute(db)).rows[0];
+  // Pela função do banco (a loja pública não lê o login da equipe; segunda revisão da 0059).
+  const u = (await sql<{ id: number; nome: string }>`SELECT id, nome FROM loja_autor_tecnico()`.execute(db)).rows[0];
   if (!u) throw new Error("Usuário técnico da loja online não encontrado (migração 0074).");
   return {
     usuarioId: u.id,
