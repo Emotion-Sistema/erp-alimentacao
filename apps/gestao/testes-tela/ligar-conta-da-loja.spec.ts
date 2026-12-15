@@ -40,7 +40,7 @@ for (const t of TAMANHOS) {
       const codigo = page.getByTestId("codigo-gerado");
       await expect(codigo).toHaveText(/^[2-9A-HJKMNP-Z]{4} [2-9A-HJKMNP-Z]{4}$/);
       // Grande de verdade (fácil de ler e digitar no celular) e dentro da tela.
-      expect(await codigo.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(32);
+      expect(await codigo.evaluate((e) => Number(getComputedStyle(e).fontSize.replace("px", "")))).toBeGreaterThanOrEqual(32);
       await expect(page.getByTestId("tempo-que-falta")).toContainText(/Vale por (10:00|9:[0-5]\d)/);
       const primeiro = await codigo.textContent();
       await semEstouroDeLargura(page);
