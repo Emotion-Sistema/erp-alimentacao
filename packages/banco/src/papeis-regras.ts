@@ -81,11 +81,11 @@ export const TABELAS_DA_LOJA = {
     "pedido_item", "pedido_rodada", "pix_simulador_cobranca",
   ],
   /**
-   * Só inserir, sem ler o que já existe (o RETURNING lê só o id): os avisos e alertas internos, a outbox e os históricos
-   * que a loja só acrescenta.
+   * Só inserir, sem ler o que já existe (o RETURNING lê só o id): a auditoria (a tentativa de ligar o funcionário pela
+   * loja fica registrada, decisão 0053), os avisos e alertas internos, a outbox e os históricos que a loja só acrescenta.
    */
   soInserir: [
-    "aviso", "cliente_aceite", "cliente_evento", "estoque_reposicao_evento", "outbox_evento", "pedido_rodada_evento",
+    "auditoria", "aviso", "cliente_aceite", "cliente_evento", "estoque_reposicao_evento", "outbox_evento", "pedido_rodada_evento",
   ],
   /** Apagar: os contadores de limite e a exclusão a pedido da conta do cliente (LGPD, decisão 0053; o gatilho confere). */
   apagar: [

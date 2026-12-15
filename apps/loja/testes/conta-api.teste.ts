@@ -112,6 +112,8 @@ describe("API da conta do cliente", () => {
     const login = `func.api.${s}`;
     await criarUsuario(db, gerente, { nome: `Func API ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
     const cookie = await entrarPelaApi(`api.${s}.func@exemplo.com`);
+    // A senha errada é recusada com a mensagem única e fica na auditoria (a loja só registra; não lê; decisão 0059).
+    expect((await agir("funcionario", { cookie, corpo: { login, senha: "senha-errada-da-api" } })).status).toBe(403);
     expect((await agir("funcionario", { cookie, corpo: { login, senha: SENHA_DE_TESTE } })).status).toBe(200);
     const corpo = { chave: `api-${randomUUID()}`, receber: "entrega", bairroId, endereco: { rua: "Rua A", numero: "1" }, itens: [{ produtoId, quantidade: 1 }] };
     const comConta = await (await loja.revisar(req("/api/loja/revisar", { corpo, cookie }))).json();
