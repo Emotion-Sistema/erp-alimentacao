@@ -176,6 +176,15 @@ PostgreSQL real que falhava no 5d57bb9 e passa agora:
 4. **(baixa) A versão do preço só era conferida em dois campos.** Agora parte por parte (item 2). Teste: o preço da unidade
    certo, mas a versão com outro preço base, outro tamanho, sem tamanho, outro canal, outra quantidade ou outro preço de
    adicional, adicional a menos, outro acréscimo do combo ou opção a menos: recusados; a versão certa, aceita.
+   - **A conferência "a conta tem de bater com o pago" (B2 da 0057) continua.** Ela é do código, na confirmação: depois do
+     envio, a conta (itens enviados, menos os cancelamentos de item, menos o desconto e mais a taxa gravados no pedido
+     online, mais a taxa de serviço do pedido) tem de ser o cobrado mais a fatura. Com a trava, a conta não muda mais entre
+     o "Pagar" e a confirmação: os itens ficam travados; o pedido online e o pedido não mudam depois de gravados; o
+     cancelamento de item só é aceito com o item já enviado, e a conferência roda na mesma transação do envio. O único
+     caminho que sobra é um "Pagar" gravar valores incoerentes com os itens, e isso o banco também recusa agora (a soma dos
+     itens e a cobrança igual ao total menos a fatura, item 4). O teste da B2 (`loja-pagamento.teste.ts`, "a conta mudou
+     entre o Pagar e a confirmação") agora prova as duas coisas: o banco recusa o item a mais e, com a trava desligada só
+     naquele passo, o código ainda manda a conta que não bate para a devolução, sem nada na cozinha.
 5. **(baixa) Toda recusa de preço virava "O preço mudou agora".** Agora, com o cardápio parado, o registro de erros e o
    alerta à gerência (item 7). Teste: com o banco divergindo do código (simulado: a função do preço dizendo 1 centavo a
    mais), o cliente lê a frase de "nada foi cobrado", nada é gravado, o registro tem os produtos e preços (sem dado
