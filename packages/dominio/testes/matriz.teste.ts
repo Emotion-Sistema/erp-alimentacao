@@ -24,7 +24,11 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   "pagamento_online.ver_devolucoes", "pagamento_online.devolver",
   // Notas fiscais (decisão 0048, hipótese): a gerência vê, reenvia e pede o cancelamento.
   "fiscal.ver", "fiscal.operar",
+  // "Ligar minha conta da loja online" (decisão 0061): todos os cargos (H15 revista, 15/12/2026).
+  "loja_online.ligar_minha_conta",
 ];
+/** Decisão 0061 (H15 revista pelo responsável, 15/12/2026): todo funcionário gera o próprio código da loja online. */
+const LOJA: Acao = "loja_online.ligar_minha_conta";
 const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver", "funcionarios.consumo"];
 
 const ESPERADO: Record<Cargo, Acao[]> = {
@@ -40,14 +44,14 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   gerente: GESTAO_SEM_FINANCEIRO,
   // Decisão 0048 (hipótese): o financeiro e o contador veem as notas fiscais, sem reenviar nem cancelar.
   // Decisão 0058 (hipótese H7): o financeiro vê as devoluções online, sem tentar de novo nem cancelar.
-  financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "compras.materiais", "cadastros.ver", "fiscal.ver", "pagamento_online.ver_devolucoes"],
-  supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", "estoque.salao", "sorveteria.lancar", "caixa.autorizar", "mesas.numerar"],
-  atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue"],
-  caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos"],
-  cozinheira: ["producao.ver", "producao.operar", "producao.sensivel", "estoque.cozinha", "cadastros.ver"],
-  auxiliar_cozinha: ["producao.ver", "producao.operar"],
-  motoboy: ["entregas.proprias", "pedidos.marcar_entregue"],
-  contador: ["contabil.ver", "fiscal.ver"],
+  financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "compras.materiais", "cadastros.ver", "fiscal.ver", "pagamento_online.ver_devolucoes", LOJA],
+  supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", "estoque.salao", "sorveteria.lancar", "caixa.autorizar", "mesas.numerar", LOJA],
+  atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue", LOJA],
+  caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos", LOJA],
+  cozinheira: ["producao.ver", "producao.operar", "producao.sensivel", "estoque.cozinha", "cadastros.ver", LOJA],
+  auxiliar_cozinha: ["producao.ver", "producao.operar", LOJA],
+  motoboy: ["entregas.proprias", "pedidos.marcar_entregue", LOJA],
+  contador: ["contabil.ver", "fiscal.ver", LOJA],
 };
 
 describe("matriz de permissões", () => {
@@ -81,9 +85,13 @@ describe("matriz de permissões", () => {
     }
   });
 
+  it("todo cargo gera o próprio código da loja online (decisão 0061)", () => {
+    expect(CARGOS.filter((c) => !pode(c, LOJA))).toEqual([]);
+  });
+
   it("motoboy e contador só têm o que é deles", () => {
     expect(ESPERADO.motoboy).not.toContain("pedidos.ver_todos");
-    expect(PERMISSOES.contador).toEqual(["contabil.ver", "fiscal.ver"]);
+    expect(PERMISSOES.contador).toEqual(["contabil.ver", "fiscal.ver", "loja_online.ligar_minha_conta"]);
   });
 
   it("quem dá um cargo já tem todo o poder dele (fora as ações exclusivas de quem faz o trabalho)", () => {

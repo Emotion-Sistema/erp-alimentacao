@@ -11,8 +11,6 @@ import { FUNCOES_DA_LOJA, TABELAS_DA_LOJA } from "../../banco/src/papeis-regras"
 import {
   abrirCaixa,
   abrirPedido,
-  CARGOS,
-  CARGOS_COM_DESCONTO_PELA_LOJA,
   criarTerminal,
   criarUsuario,
   enviarRodada,
@@ -97,14 +95,13 @@ describe("o papel da loja pública (erp_loja)", () => {
     // Da fatura, só se o mês está fechado (o lançamento confere); do convênio, a unidade.
     await expect(sql`SELECT convenio_id, mes FROM convenio_fatura LIMIT 1`.execute(loja)).resolves.toBeDefined();
     await expect(sql`SELECT id, unidade_id FROM convenio LIMIT 1`.execute(loja)).resolves.toBeDefined();
-    // As funções estreitas devolvem só o necessário: um login que não existe não devolve nada; sócio (segundo fator)
-    // nunca devolve o resumo da senha.
-    expect((await sql`SELECT * FROM loja_funcionario_para_ligar('nao.existe.ninguem')`.execute(loja)).rows).toEqual([]);
-    const socio = (await sql<{ senha_hash: string | null; elegivel: boolean }>`SELECT senha_hash, elegivel FROM loja_funcionario_para_ligar('gerente.geral')`.execute(loja)).rows[0]!;
-    expect(socio).toEqual({ senha_hash: null, elegivel: false });
-    const atendente = (await sql<{ senha_hash: string | null; elegivel: boolean }>`SELECT senha_hash, elegivel FROM loja_funcionario_para_ligar('atendente')`.execute(loja)).rows[0]!;
-    expect(atendente.elegivel).toBe(true);
-    expect(atendente.senha_hash).toMatch(/^\$argon2id\$/);
+    // Decisão 0061: nenhuma função da loja devolve dado de senha (a que devolvia o resumo de um login saiu na 0079).
+    expect((await sql<{ x: string | null }>`SELECT to_regprocedure('loja_funcionario_para_ligar(text)')::text AS x`.execute(db)).rows[0]!.x).toBeNull();
+    const resultados = (
+      await sql<{ r: string }>`SELECT pg_get_function_result(p.oid) AS r FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'public' AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')`.execute(db)
+    ).rows.map((x) => x.r);
+    for (const r of resultados) expect(r).not.toMatch(/senha|hash/i);
     expect((await sql<{ x: boolean }>`SELECT loja_convenio_pessoa_ativa(-1, -1) AS x`.execute(loja)).rows[0]!.x).toBe(false);
     expect((await sql<{ x: number | null }>`SELECT loja_convenio_pessoa_do_resumo(-1, 'cpf', 'scrypt:N=32768,r=8,p=1', 'x') AS x`.execute(loja)).rows[0]!.x).toBeNull();
   });
@@ -167,24 +164,6 @@ describe("o papel da loja pública (erp_loja)", () => {
     }
   });
 
-  it("segunda revisão: o resumo da senha só de quem pode ligar o desconto pela loja; o banco e o código dizem o mesmo, cargo por cargo", async () => {
-    // Fora os sócios, o administrador, o gerente e quem vê o financeiro (H15).
-    expect([...CARGOS_COM_DESCONTO_PELA_LOJA].sort()).toEqual(["atendente", "auxiliar_cozinha", "caixa", "cozinheira", "motoboy", "supervisor"]);
-    for (const cargo of CARGOS) {
-      const login = `papel.${cargo.replace("_", ".")}.${s}`;
-      const id = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = ${login}`.execute(db)).rows[0]?.id;
-      if (!id) {
-        const hash = (await sql<{ h: string }>`SELECT senha_hash AS h FROM usuario WHERE login = 'atendente'`.execute(db)).rows[0]!.h;
-        const u = (await sql<{ id: number }>`INSERT INTO usuario (nome, login, senha_hash, ativo) VALUES (${`Papel ${cargo} ${s}`}, ${login}, ${hash}, true) RETURNING id`.execute(db)).rows[0]!.id;
-        await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) VALUES (${u}, ${cargo}, (SELECT id FROM unidade ORDER BY id LIMIT 1))`.execute(db);
-      }
-      const r = (await sql<{ elegivel: boolean; senha_hash: string | null }>`SELECT elegivel, senha_hash FROM loja_funcionario_para_ligar(${login})`.execute(loja)).rows[0]!;
-      const pode = CARGOS_COM_DESCONTO_PELA_LOJA.includes(cargo);
-      expect(r.elegivel, cargo).toBe(pode);
-      expect(r.senha_hash !== null, cargo).toBe(pode);
-    }
-  });
-
   it("não executa as funções do sistema (SECURITY DEFINER) nem as do site; só as da lista", async () => {
     await expect(sql`SELECT loja_estorno_confirmar(1, 'X1', 1, 1, 'worker', 1)`.execute(loja)).rejects.toThrow(negado);
     const executa = (
@@ -195,25 +174,29 @@ describe("o papel da loja pública (erp_loja)", () => {
     // SECURITY DEFINER: só as estreitas (revisão da 0059), com o search_path fixo terminando em pg_temp.
     expect(executa.filter((f) => f.definidor).map((f) => f.nome).sort()).toEqual([
       "loja_autor_tecnico()",
+      "loja_codigo_esquecer_conta(integer)",
+      "loja_codigo_tentar(integer,text)",
+      "loja_codigo_usar(bigint,integer)",
       "loja_convenio_para_conferir(integer,text)",
       "loja_convenio_pessoa_ativa(integer,integer)",
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
       "loja_fatura_online_confere(integer,integer,integer,integer,integer)",
-      "loja_funcionario_para_ligar(text)",
     ]);
     expect(executa.map((f) => f.nome).sort()).toEqual([
       "fim_do_aviso(integer,timestamp with time zone)",
       "hoje_na_loja()",
       "loja_autor_tecnico()",
+      "loja_codigo_esquecer_conta(integer)",
+      "loja_codigo_tentar(integer,text)",
+      "loja_codigo_usar(bigint,integer)",
       "loja_convenio_para_conferir(integer,text)",
       "loja_convenio_pessoa_ativa(integer,integer)",
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
       "loja_fatura_online_confere(integer,integer,integer,integer,integer)",
-      "loja_funcionario_para_ligar(text)",
       "situacao_de_venda(integer,text,integer,timestamp with time zone)",
       "turno_em(integer,timestamp with time zone)",
     ]);
-    // Toda SECURITY DEFINER nova da 0077 com o search_path fixo terminando em pg_temp.
+    // Toda SECURITY DEFINER nova da 0077 e da 0079 com o search_path fixo terminando em pg_temp.
     const definidoras = (
       await sql<{ nome: string; config: string[] | null }>`
         SELECT p.proname AS nome, p.proconfig AS config FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
