@@ -98,7 +98,8 @@ Fatos:
    - "Pedir de novo" traz o carrinho para o aparelho, e o endereço preenche o carrinho vazio.
    - Na E27/E28, com pedidos pagos, entra o histórico de pedidos.
 6. **Desconto de funcionário no delivery (RC-13 §3a).** O funcionário liga a conta de cliente ao cadastro dele **uma
-   vez**, com o usuário e a senha do sistema.
+   vez**, com o usuário e a senha do sistema. **Substituído pela decisão 0061 (15/12/2026):** o funcionário liga com um
+   código de uso único que ele mesmo gera na gestão; a loja não recebe mais dado de senha.
    - Precisa estar ativo e com cargo. Sócios e administrador ainda não usam (decisão 0038).
    - Uma conta por funcionário: uma trava por funcionário impede que duas contas liguem ao mesmo tempo.
    - O desconto é o percentual de hoje (`funcionario_desconto_config`, 15%) **sobre produtos + entrega**, com o mesmo
@@ -119,7 +120,7 @@ Fatos:
      - quem souber um login pode gastar esses 6 do dia e impedir aquele funcionário de ligar a conta pela loja até o dia
        seguinte. Isso não afeta o login no sistema.
      - A melhoria opcional fica como pendência: um código de uso único gerado na gestão para ligar o funcionário, no
-       lugar da senha.
+       lugar da senha. **Feita na decisão 0061.**
 7. **Convênio no delivery (decisão 0047), com aprovação da gestão.**
    - A pessoa **pede** o vínculo pelo **CPF ou pelo código** da lista. O modo "nome na lista" não serve a distância.
    - A busca passa só pelos convênios vigentes que têm o canal delivery. Ela roda fora da transação, porque o resumo do
@@ -253,7 +254,7 @@ Fatos:
   - mudar: 60 por IP e por conta;
   - ligar funcionário ou convênio: 10 por IP e por conta;
   - fusíveis gerais bem acima do pico.
-- **H7.** Funcionário liga a conta com o usuário e a senha do sistema, com os limites próprios da loja do item 6. O RC-08
+- **H7.** (Substituída pela decisão 0061: código de uso único gerado na gestão.) Funcionário liga a conta com o usuário e a senha do sistema, com os limites próprios da loja do item 6. O RC-08
   fala em "código pessoal": no sistema, é o login de cada um, como no caixa (decisão 0038).
 - **H8.** Desconto de funcionário no delivery sobre produtos + entrega; convênio só sobre os produtos do convênio; vale
   o maior pelo pedido inteiro.
@@ -298,7 +299,7 @@ Fatos:
 - Pedido de exclusão por outro canal (o cliente que perdeu o e-mail): ferramenta na gestão para o encarregado de dados.
 - Roteiro de restauração (E22): refazer as exclusões de `cliente_conta_fim` posteriores à cópia restaurada.
 - **Melhoria opcional:** um código de uso único, gerado na gestão, para ligar a conta ao funcionário no lugar da senha do
-  sistema. Tiraria da loja o teste de senha (item 6).
+  sistema. Tiraria da loja o teste de senha (item 6). **Feita na decisão 0061 (migração 0079).**
 
 ## Alternativas descartadas
 - **SMS ou e-mail de um serviço escolhido agora:** seria serviço pago sem contrato (regra do projeto).

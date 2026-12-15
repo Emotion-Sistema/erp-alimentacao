@@ -1,0 +1,184 @@
+# 0061: código de uso único para ligar o desconto de funcionário na loja online
+
+- Data: 15/12/2026
+- Status: proposta. Está na branch `feat/loja-codigo-uso-unico` (migração **0079**; sem PR ainda, por instrução). Cumpre a
+  condição da 0059 antes do "Publique tudo". As hipóteses H1 a H9 aguardam o "ok" do responsável. A H15 da 0059 foi
+  revista pelo responsável em 15/12/2026 (item 7), resposta recebida pelo coordenador da sessão.
+- Assunto da sessão: E27, loja online: trocar a senha pelo código de uso único (RC-08; RC-12; RC-13 §3a; RC-17;
+  continua as decisões 0053 e 0059)
+
+## Contexto
+Fatos:
+- Desde a 0053, o funcionário liga o desconto de funcionário na conta dele da loja online digitando o **usuário e a senha
+  do sistema** na loja. Por isso a loja precisava conferir a senha: a função `loja_funcionario_para_ligar` (0059)
+  entregava ao papel da loja (`erp_loja`) o resumo Argon2id da senha de um login por vez, só dos cargos da H15.
+- Os logins da casa são previsíveis (o padrão é o cargo, como `atendente`). Uma loja invadida conseguia pedir esses
+  resumos, login por login, e tentar quebrá-los fora do sistema. A 0059 pôs como **condição antes do "Publique tudo"**:
+  trocar a senha por um código de uso único gerado na gestão, para a loja não receber mais nenhum dado de senha.
+- O PostgreSQL calcula SHA-256 sozinho (`sha256`), mas não Argon2id nem HMAC sem extensão.
+- O desligar já existe na loja ("Desligar", na conta do cliente; o vínculo ganha o fim, nada se apaga). Na gestão não há
+  desligar.
+- Migração livre conferida: a **0079** (a 0078 e a decisão 0060 são de outra obra em paralelo).
+
+Hipóteses (para o "ok"): H1 a H9, abaixo.
+
+## Decisão
+### 1. Quem gera e como
+1. **O próprio funcionário gera**, logado na gestão, na tela nova **"Ligar minha conta da loja online"**
+   (`/minha-conta/loja-online`). Ela abre pelo menu da conta (o círculo com a inicial, no alto da tela), por um bloco em
+   Minha conta e pela busca (Ctrl+K).
+2. **Ação própria na matriz**, `loja_online.ligar_minha_conta`, conferida em cada rota (`exigir`): **todos os cargos**
+   (item 7). Além do cargo ativo, a rota confere que a pessoa está ativa, tem algum cargo vigente, não é o autor técnico
+   da loja e está numa sessão dela (não no tablet da cozinha). O corpo do pedido é vazio: ninguém gera o código de outra
+   pessoa.
+3. **O código:** 8 caracteres do alfabeto `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (sem 0, O, 1, I nem L; 31 caracteres, cerca
+   de 8,5 × 10¹¹ combinações), sorteado com o gerador seguro do sistema. A tela mostra "ABCD EFGH"; a loja aceita com
+   espaço, hífen e minúsculas.
+4. **Vale 10 minutos e serve uma vez só.** Gerar outro encerra o anterior ("substituído"). No máximo 20 códigos por hora
+   por pessoa (H5).
+5. **Guardado só o resumo:** a gestão guarda um sal sorteado de 16 bytes e o SHA-256 de sal + código
+   (`loja_codigo_funcionario`). O código aparece uma vez, na resposta de quem gerou; não vai para banco, registro nem
+   auditoria (o teste procura o código no banco inteiro). Ao recarregar a tela, ela diz até quando o código vale, mas não
+   o mostra de novo (H2).
+
+### 2. Como a loja usa, no banco
+A loja recebe o código digitado pelo cliente logado e chama **duas funções estreitas** (SECURITY DEFINER,
+`search_path = pg_catalog, public, pg_temp`), **cada uma na sua transação**:
+1. `loja_codigo_tentar(conta, código)`: registra a tentativa (`loja_codigo_tentativa`), confere o limite (item 3) e já
+   compara o código com os códigos do último dia, **sem dizer o resultado**. Devolve só o número da tentativa (ou nada,
+   se bloqueada).
+2. `loja_codigo_usar(tentativa, conta)`: só aceita tentativa **da mesma conta, ainda sem resultado e já gravada de vez
+   por uma transação anterior**. Sob a trava do código: confere se ainda vale, se não foi usado nem trocado, e se o
+   funcionário segue ativo e com cargo; grava o vínculo funcionário ↔ conta, marca o código como usado e a tentativa
+   com o resultado, e registra na auditoria. **Devolve só sim ou não e o id do vínculo.**
+
+**Por que em duas etapas:** com uma função só, uma loja comprometida poderia chamar a função dentro de uma transação, ler
+a resposta e desfazer tudo (ROLLBACK): a tentativa sumiria e o limite não valeria nada. Assim, a resposta só sai para uma
+tentativa já gravada de vez, e uma transação só pode registrar uma tentativa.
+
+O mesmo código em duas lojas ao mesmo tempo: a trava do código garante que só uma liga.
+
+Se a conta já tinha outro funcionário ligado, aquele vínculo acaba (como no desligar). Se o funcionário estava ligado a
+outra conta, o vínculo de lá acaba (motivo "gestão", autor o próprio funcionário, que gerou o código): o funcionário fica
+numa conta só (H3).
+
+### 3. Limite de tentativas no banco (H4)
+- Na conta: **5 tentativas sem sucesso em 15 minutos** bloqueiam a conta.
+- No total (todas as contas juntas): **50 em 15 minutos** bloqueiam todas.
+- A tentativa ainda sem resultado conta como erro. A bloqueada fica registrada e não conta.
+- Vale **além** do limite da rota (que continua: por conta, 5 em 10 minutos e 10 por dia; por IP, 20 por dia; por
+  minuto, por IP e por aparelho).
+
+### 4. O que sai do papel `erp_loja`
+- A função `loja_funcionario_para_ligar` **foi apagada** (migração 0079). Nenhuma função que a loja executa devolve
+  senha ou resumo (o teste confere o resultado de todas).
+- A loja **não grava mais o vínculo direto** (`cliente_funcionario` saiu da lista de inserir: só ler, para o desconto, e
+  apagar, na exclusão a pedido).
+- A loja **não lê** `loja_codigo_funcionario` nem `loja_codigo_tentativa`, e continua sem ler `usuario.senha_hash`.
+- Entram na lista da loja só as três funções: `loja_codigo_tentar`, `loja_codigo_usar` e `loja_codigo_esquecer_conta`
+  (a exclusão a pedido, item 6).
+
+### 5. Auditoria (RC-17)
+Nada se apaga e nada volta atrás (gatilhos recusam DELETE, TRUNCATE e qualquer mudança fora dos passos abaixo):
+- **gerar**: a linha do código (quem, quando, até quando) e a auditoria `loja_online.ligar_minha_conta` com o número do
+  código;
+- **trocar** ("Gerar outro"): o anterior fica "substituído", com a hora, e a auditoria;
+- **usar** e **errar**: a tentativa (conta, hora, resultado: ligou, errado, vencido, usado, substituído, sem cargo ou
+  bloqueado) e a auditoria `loja_online.codigo_usado` (o funcionário do código quando bateu, a tentativa e o resultado;
+  nada da conta do cliente);
+- **vencer**: o worker marca, a cada minuto, o código que venceu sem uso como "vencido", com a hora em que venceu, e a
+  auditoria. A validade não depende disso: o banco nunca aceita código vencido.
+
+### 6. Exclusão a pedido (LGPD, decisão 0053)
+As tentativas da conta apagada perdem só o número da conta (`loja_codigo_esquecer_conta`, que só age em conta já
+apagada); o resto fica, e o limite total continua contando (apagar a conta não zera o limite).
+
+### 7. H15 revista: todos os funcionários (decisão do responsável, 15/12/2026)
+**"H15 revista em 15/12/2026 pelo responsável: todos os funcionários."** O desconto de funcionário é benefício da empresa
+para toda a equipe, inclusive sócios, administrador, gerente, financeiro e contador. Com o código, a loja não recebe
+nenhum dado de senha, então o motivo da restrição deixou de existir.
+- **Gerar o código e ligar:** todo cargo ativo. Ficam de fora só o autor técnico "Loja online (sistema)" e quem não tem
+  cargo ativo (ou está desligado).
+- **Receber o desconto pela loja:** também todos (a regra `cargosComDescontoPelaLoja` virou "tem algum cargo vigente"; a
+  lista `CARGOS_COM_DESCONTO_PELA_LOJA` saiu).
+- **No caixa, o que mudou: nada.** Conferido: o caixa **não usava a lista da H15**. Lá a pessoa se identifica com o
+  usuário e a senha dela no aparelho do caixa, e só os três cargos com segundo fator (sócio investidor, sócio gerente e
+  administrador) ficam fora, por um motivo de segurança do login: a senha sozinha não basta para eles (decisão 0041). O
+  gerente, o financeiro e o contador já tinham o desconto no caixa. Igualar o caixa exigiria outro jeito de o sócio se
+  identificar ali (por exemplo, este mesmo código, ou a aprovação pelo celular): fica como **pergunta ao responsável**
+  (H9), sem mudança nesta obra.
+
+### 8. Desligar
+Mantido o que já existe: o cliente desliga na loja ("Desligar"); o vínculo ganha o fim (quem e quando). Ligar outra
+conta com um código novo também desliga a de antes (item 2). A gestão não desliga (pendência, se o responsável quiser).
+
+## Hipóteses para o "ok" do responsável
+- **H1.** Quem gera é o próprio funcionário, logado na gestão, na tela "Ligar minha conta da loja online" (pelo menu da
+  conta, por Minha conta e pela busca), com ação própria na matriz para todos os cargos.
+- **H2.** O código aparece uma vez só; ao recarregar a tela, ela diz até quando vale e oferece "Gerar outro".
+- **H3.** Ligar outra conta com um código novo tira o desconto da conta de antes (o funcionário fica numa conta só).
+- **H4.** Limite no banco: 5 tentativas sem sucesso em 15 minutos por conta e 50 no total. Efeito colateral aceito: um
+  ataque grande pode impedir todos de ligar por até 15 minutos (o desconto de quem já ligou continua valendo).
+- **H5.** No máximo 20 códigos por hora por pessoa.
+- **H6.** Resumo SHA-256 com sal de 16 bytes (e não um resumo lento): o código vive 10 minutos, serve uma vez, e a tabela
+  não é lida pela loja.
+- **H7.** O worker marca os vencidos a cada minuto.
+- **H8.** Na tela da loja, a mensagem de erro continua uma só para qualquer falha ("Não deu para ligar o desconto de
+  funcionário com estes dados."), exceto o formato do código, que é explicado.
+- **H9 (pergunta).** No caixa, os sócios e o administrador continuam sem o desconto e sem a conta de funcionário até
+  existir outro jeito de se identificarem lá. Quer que eles também tenham o desconto no caixa? Se sim, por qual caminho
+  (o código desta decisão, ou a aprovação pelo celular)?
+
+## Alternativas descartadas
+- **Uma função só, que confere e já responde:** uma loja comprometida desfaria a transação e apagaria a tentativa; o
+  limite no banco não valeria (item 2).
+- **Conferir que a função é o primeiro comando da transação** (relógio da transação igual ao do comando): dá para
+  contornar com o modo "pipeline" do protocolo do PostgreSQL.
+- **Guardar o código puro, ou só com um sal fixo no código-fonte:** o código ficaria legível para quem lesse a tabela.
+- **Resumo lento (Argon2id ou scrypt) no banco:** o PostgreSQL não calcula; a loja teria de receber o sal e calcular,
+  como hoje no convênio. Com 10 minutos de vida e a tabela fechada para a loja, não ganha segurança.
+- **HMAC com chave guardada no banco:** pede a extensão pgcrypto ou uma chave a mais para cuidar, sem ganho real sobre o
+  sal por código com a tabela fechada.
+- **A loja mostrar um código e o funcionário confirmar na gestão** (o caminho do convênio, 0053): também tiraria a senha
+  da loja, mas o pedido da obra foi o funcionário gerar na gestão e digitar na loja.
+- **Manter a senha com limites mais duros:** a loja continuaria recebendo dado de senha.
+
+## Consequências
+- A loja online não recebe mais nenhum dado de senha da equipe; a condição da 0059 antes do "Publique tudo" está
+  cumprida nesta branch.
+- Todos os funcionários têm o desconto pela loja (H15 revista).
+- Duas tabelas novas, só de inserção com passos fixos; o worker ganha uma volta de 1 minuto.
+- **Riscos que ficam:**
+  - uma loja comprometida ainda pode **tentar** códigos, até 50 por 15 minutos no total (cerca de 4.800 por dia). Com
+    8,5 × 10¹¹ combinações e só os códigos vivos (10 minutos cada), a chance de acertar um é desprezível; o efeito real
+    é poder bloquear a ligação de todos por 15 minutos (H4). Ela também pode ligar uma conta de cliente qualquer a um
+    funcionário **se tiver o código certo**, como qualquer pessoa com o código;
+  - quem vê a tela do funcionário no momento (ou recebe o código dele) pode usar o código primeiro: por isso ele vale 10
+    minutos, serve uma vez, e a tela avisa "Não mande o código para ninguém". O funcionário vê na gestão "Ligada desde"
+    e, se não reconhecer, gera outro e liga a própria conta (a outra perde o desconto);
+  - o papel da gestão (`erp_app`) lê o sal e o resumo dos códigos, como já lê o resumo da senha para o login;
+  - o banco de testes é dividido entre os arquivos: o limite total (50) pode, em tese, ser alcançado numa rodada muito
+    grande da suíte (hoje cada rodada usa menos de 25).
+- Pendências: o desligar pela gestão (se o responsável quiser); a pergunta do caixa (H9).
+
+## Critério de aceite e evidência
+- `packages/dominio/testes/loja-codigo-funcionario.teste.ts` (PostgreSQL real; a loja no papel `erp_loja`, em duas
+  conexões): o formato e o resumo (o código não aparece em tabela nenhuma); código certo liga; errado não liga; vencido
+  não liga (e o worker marca "vencido" com a hora certa); usado não funciona duas vezes; "Gerar outro" encerra o
+  anterior; ligar outra conta desliga a de antes; **duas lojas com o mesmo código ao mesmo tempo, três rodadas: só uma
+  liga**; funcionário desligado ou sem cargo depois de gerar não liga; **limite na conta** (5 erros bloqueiam até o
+  código certo), **limite total** (50) e **transação desfeita não apaga tentativa** (a resposta só sai para tentativa
+  já gravada, uma por transação); **todo cargo ativo gera e liga**; o autor técnico, o desligado, quem perdeu o cargo, o
+  tablet, quem não entrou, o segundo fator pendente e o corpo com outra pessoa não geram; o papel da loja não lê
+  `usuario.senha_hash` nem as tabelas dos códigos, não grava vínculo direto e a função da senha não existe mais.
+- `packages/dominio/testes/cliente-conta.teste.ts`: o desconto pelo código; a senha recusada na loja; sócio, gerente e
+  contador também com desconto; limite da rota antes do banco; na exclusão a pedido, as tentativas ficam sem a conta.
+- `packages/dominio/testes/loja-papel.teste.ts`, `matriz.teste.ts`, `apps/gestao/testes/matriz-api.teste.ts` (as duas
+  rotas novas, cada cargo) e `apps/loja/testes/conta-api.teste.ts` (400 com senha, 403 com código errado, 200 com o
+  código).
+- Telas: `apps/gestao/testes-tela/ligar-conta-da-loja.spec.ts` (3 tamanhos, claro e escuro; código grande, tempo que
+  falta, "Gerar outro", recarregar, vencer em 10 minutos com o relógio adiantado, erro com "Tentar de novo", sócio
+  gera, 401 sem sessão) e `loja-conta.spec.ts` (o funcionário gera na gestão e liga na loja, sem campo de senha).
+- `infra/homologacao/ensaio-local.sh`: o `erp_loja` executa só as suas funções (as três novas no lugar da da senha) e
+  não lê as tabelas dos códigos nem grava vínculo direto.
+- Migração 0079: ida, volta e ida; a volta recusa com código ou tentativa gravados.

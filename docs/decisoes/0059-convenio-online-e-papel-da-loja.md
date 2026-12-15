@@ -2,7 +2,10 @@
 
 - Data: 15/12/2026
 - Status: proposta. Está na branch `feat/e27-pagamento-parte3` (PR 311, migração 0077). Hipóteses H1 a H14 aprovadas
-  pelo responsável ("ok", 15/12/2026, na página de andamento); a H15 (da segunda revisão) aguarda o "ok". O revisor bloqueou a primeira e a segunda versões (veja "Revisão (15/12/2026)" e "Segunda revisão (15/12/2026)").
+  pelo responsável ("ok", 15/12/2026, na página de andamento); a H15 (da segunda revisão) foi **revista pelo responsável
+  em 15/12/2026: todos os funcionários** (decisão 0061). O revisor bloqueou a primeira e a segunda versões (veja "Revisão
+  (15/12/2026)" e "Segunda revisão (15/12/2026)"). **A condição antes do "Publique tudo" (o código de uso único no lugar
+  da senha) está na decisão 0061** (migração 0079).
 - Assunto da sessão: E27, pagamento online parte 3, a última da E27 (RC-08; RC-01; RC-09; continua as decisões 0047, 0051,
   0053, 0057 e 0058)
 
@@ -101,9 +104,9 @@ Fatos:
    - Funções: `fim_do_aviso`, `hoje_na_loja`, `situacao_de_venda` e `turno_em`, e seis **funções estreitas** (SECURITY
      DEFINER, `search_path` fixo `pg_catalog, public, pg_temp`), que devolvem só o necessário (revisões):
      - `loja_autor_tecnico()`: o id e o nome do autor técnico da loja (a loja não lê o login da equipe);
-     - `loja_funcionario_para_ligar(login)`: o resumo da senha de **um** login, e só de quem pode ligar o desconto pela
-       loja (ativo, e todos os cargos na lista `CARGOS_COM_DESCONTO_PELA_LOJA`: fora sócios, administrador, gerente e quem
-       vê o financeiro; H15); dos outros, só que existe. A senha é Argon2id e só confere no aplicativo;
+     - `loja_funcionario_para_ligar(login)`: o resumo da senha de **um** login, e só de quem podia ligar o desconto pela
+       loja (H15 de antes). **Apagada pela migração 0079 (decisão 0061):** no lugar dela, o código de uso único gerado na
+       gestão (`loja_codigo_tentar` e `loja_codigo_usar`); a loja não recebe mais nenhum dado de senha;
      - `loja_fatura_online_confere(...)`: sim ou não para a fatura da empresa lançada pela loja (seção 3, item 3);
      - `loja_convenio_para_conferir(convenio, tipo)`: o sal e os parâmetros do resumo, só de convênio que vale no delivery
        por aquele documento (o sal sozinho não revela ninguém);
@@ -165,7 +168,7 @@ Fatos:
 
 ## Hipóteses para o "ok" do responsável
 H1 a H14: **aprovadas pelo responsável em 15/12/2026** ("ok" na página de andamento). H15 (segunda revisão, mesma data):
-aguarda o "ok".
+**revista pelo responsável em 15/12/2026: todos os funcionários** (decisão 0061, item 7).
 - **H1.** A parte da empresa entra na fatura **no "Pagar"** (e não na confirmação), para o limite e a fatura andarem
   juntos; se o pedido não for feito, sai por estorno no mesmo instante.
 - **H2.** Resto zero: o pedido é confirmado no "Pagar", sem provedor, com o vínculo aprovado pela gestão, a conta logada e o
@@ -189,9 +192,11 @@ aguarda o "ok".
   (empate: a que vem antes no carrinho); o resto vai com o preço normal e é pago online.
 - **H14 (revisão).** "A empresa paga" pela loja online só com limite no acordo (compras ou valor por dia ou mês). Sem
   limite, o pedido online não usa o convênio e a tela de Convênios explica por quê.
-- **H15 (segunda revisão).** O desconto de funcionário pela loja (ligar e usar) só para atendente, caixa, supervisor,
-  cozinheira, auxiliar de cozinha e motoboy. Fora: sócios, administrador, gerente, financeiro e contador (antes, só os
-  cargos com segundo fator ficavam fora). Quem já ligou e passa a ter um desses cargos perde o desconto pela loja na hora.
+- **H15 (segunda revisão) — REVISTA em 15/12/2026 pelo responsável: todos os funcionários.** Era: o desconto de
+  funcionário pela loja (ligar e usar) só para atendente, caixa, supervisor, cozinheira, auxiliar de cozinha e motoboy.
+  Agora, com o código de uso único (decisão 0061), a loja não recebe nenhum dado de senha e o motivo da restrição deixou
+  de existir: todo cargo ativo liga e usa (fora só o autor técnico da loja e quem não tem cargo ativo). No caixa nada
+  mudou (ele não usava esta lista; veja a 0061, item 7).
 
 ## Alternativas descartadas
 - **Lançar a fatura só na confirmação:** o limite seria conferido no "Pagar" e a fatura gravada depois, em outra
@@ -234,7 +239,9 @@ aguarda o "ok".
     administrador, gerente, financeiro nem contador). Os logins da casa são previsíveis (o padrão da semente é o cargo,
     como `atendente`), então um papel da loja comprometido consegue pedir, login por login, os resumos dessas pessoas
     (antes, lia os de toda a equipe de uma vez). **Condição antes do "Publique tudo":** trocar a ligação pela senha por um
-    código de uso único gerado na gestão (pendência da 0053), para que a loja deixe de receber resumo de senha da equipe;
+    código de uso único gerado na gestão (pendência da 0053), para que a loja deixe de receber resumo de senha da equipe.
+    **Feito na decisão 0061 (migração 0079):** a função que entregava o resumo foi apagada e a loja liga o funcionário
+    só pelo código;
   - **os códigos curtos do convênio** (modo "código ou crachá"): a função `loja_convenio_pessoa_do_resumo` não tem limite
     de tentativas no banco; um papel da loja comprometido pode tentar os códigos um a um (cada tentativa custa o resumo
     lento) e descobrir quais existem. Ela devolve só o id da pessoa (nunca o nome nem o código), e o código curto já era
