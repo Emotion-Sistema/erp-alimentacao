@@ -399,10 +399,15 @@ describe("limite de tentativas no banco (vale contra a loja comprometida)", () =
   });
 
   it("revisão: a consulta de uma tentativa por transação usa o índice da hora (não percorre a tabela)", async () => {
-    const plano = (await sql<{ "QUERY PLAN": string }>`EXPLAIN SELECT 1 FROM loja_codigo_tentativa t WHERE t.criada_em >= now() AND t.criada_xid = pg_current_xact_id()`.execute(db)).rows
-      .map((r) => r["QUERY PLAN"])
-      .join("\n");
-    expect(plano).toMatch(/Index|Bitmap/);
+    // Com a varredura sequencial desligada só aqui, o plano mostra se há índice que sirva (não depende do tamanho da
+    // tabela no banco de teste): a consulta de antes (só criada_xid) não tinha nenhum.
+    const plano = async (onde: string) =>
+      db.transaction().execute(async (trx) => {
+        await sql`SET LOCAL enable_seqscan = off`.execute(trx);
+        return (await sql.raw<{ "QUERY PLAN": string }>(`EXPLAIN SELECT 1 FROM loja_codigo_tentativa t WHERE ${onde}`).execute(trx)).rows.map((r) => r["QUERY PLAN"]).join("\n");
+      });
+    expect(await plano("t.criada_em >= now() AND t.criada_xid = pg_current_xact_id()")).toMatch(/loja_codigo_tentativa_quando/);
+    expect(await plano("t.criada_xid = pg_current_xact_id()")).toMatch(/Seq Scan/);
     const def = (await sql<{ d: string }>`SELECT pg_get_functiondef('loja_codigo_tentar(integer, text)'::regprocedure) AS d`.execute(db)).rows[0]!.d;
     expect(def).toContain("t.criada_em >= now() AND t.criada_xid = pg_current_xact_id()");
   });
