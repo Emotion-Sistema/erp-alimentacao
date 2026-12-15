@@ -484,9 +484,12 @@ describe("revisão da 0060 (achado 5): o banco recusa o preço com o cardápio p
   it("o cliente lê que nada foi cobrado, a gerência recebe um alerta e o registro tem o erro (sem dado pessoal)", async () => {
     const c = await convenioComConta({ unidadesOnline: 1 });
     const original = (await sql<{ def: string }>`SELECT pg_get_functiondef('loja_preco_do_item(integer, jsonb)'::regprocedure) AS def`.execute(db)).rows[0]!.def;
-    const erros = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // O que foi escrito no registro de erros fica guardado aqui (a imitação do console.error não imprime nada).
+    const chamadas: string[] = [];
+    const erros = vi.spyOn(console, "error").mockImplementation((x: unknown) => {
+      chamadas.push(String(x));
+    });
     const chave = `diverge-${randomUUID()}`;
-    let chamadas: string[] = [];
     try {
       // Um banco que diverge do código (simulado: a função do preço passa a dizer 1 centavo a mais).
       await sql.raw(original.replace(/^\s*RETURN preco \+ n\.soma::bigint;/m, "  RETURN preco + n.soma::bigint + 1;").replace(/^(\s*)RETURN preco;/m, "$1RETURN preco + 1;")).execute(db);
@@ -497,7 +500,6 @@ describe("revisão da 0060 (achado 5): o banco recusa o preço com o cardápio p
       expect(e.message).toBe(PRECO_NAO_CONFERIU);
     } finally {
       await sql.raw(original).execute(db);
-      chamadas = erros.mock.calls.map((x) => String(x[0]));
       erros.mockRestore();
     }
     expect(await doBanco(prato.id, {})).toBe(2500);
