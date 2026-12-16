@@ -180,7 +180,7 @@ test("readmissão: o mesmo CPF de uma pessoa desligada avisa que ela já existe 
   await janela.getByRole("button", { name: "Trazer de volta" }).click();
   await expect(page.getByText(`Pessoa Que Volta voltou com a mesma matrícula, ${formatarMatricula(matricula)}.`)).toBeVisible();
   await expect(page.getByTestId(`linha-${login}.nova`)).toContainText(formatarMatricula(matricula));
-  expect(consultar(`SELECT ativo || '/' || matricula FROM usuario WHERE id = ${id}`)).toBe(`t/${matricula}`);
+  expect(consultar(`SELECT ativo || '/' || matricula FROM usuario WHERE id = ${id}`)).toBe(`true/${matricula}`);
 });
 
 test("supervisor: vê a matrícula e nada do CPF", async ({ page }) => {

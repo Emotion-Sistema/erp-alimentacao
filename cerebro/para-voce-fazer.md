@@ -128,6 +128,10 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Logo depois de publicar: cada sócio gerente (Anderson, Daniela, Gilson) troca a senha e configura o aplicativo autenticador na primeira entrada (decisão 0041).
 - [ ] 👉 Enviar a mensagem: **Publique tudo**
 
+## Matrícula e CPF do funcionário (ideia 18; decisão 0063)
+- [ ] 👉 Dar o "ok" (ou ajustar) às hipóteses H1 a H10 da decisão 0063: matrícula com 4 dígitos (0001), na ordem de cadastro; entrar com só números = matrícula; CPF obrigatório só para quem é cadastrado agora (os de antes ficam "CPF pendente"); quem cadastra funcionários vê e informa o CPF (inclusive o próprio, pela mesma regra); na volta de uma pessoa desligada, ela recomeça o código da cozinha e o segundo fator; "a gestão é avisada" = aviso na própria tela do cadastro.
+- [ ] 👉 Depois que for para a homologação: entrar com a matrícula (está em Minha conta e no alto da tela) e informar o CPF de cada pessoa que aparecer com o selo "CPF pendente" em Funcionários.
+
 ## Feito
 - [x] Escolher o Caminho A para a proteção de branch (14/11/2026)
 - [x] Dar o "ok" para a E02 (14/11/2026)
@@ -136,3 +140,4 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] Criar repositório privado no GitHub (13/11/2026)
 - [x] Criar pasta do projeto no Drive (13/11/2026)
 - [x] Contratar a VPS de homologação na Hostinger (14/11/2026)
+- [x] Ideia 18 (código único por pessoa, ligado ao CPF): versão menor (matrícula) aprovada pelo responsável em 15/12/2026; construída em 16/12/2026 na branch `feat/matricula-funcionario` (migração 0081, decisão 0063).
