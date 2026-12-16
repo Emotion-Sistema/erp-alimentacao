@@ -149,6 +149,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   "loja_convenio_pessoa_ativa(integer, integer)",
   "loja_convenio_pessoa_do_resumo(integer, text, text, text)",
   "loja_fatura_online_confere(integer, integer, integer, integer, integer)",
+  // O desconto de funcionário da conta (decisão 0062): o vínculo ativo e se vale agora (a chave do cadastro), sem a loja
+  // ler a chave nem a tabela dela.
+  "loja_funcionario_da_conta(integer)",
   "situacao_de_venda(integer, text, integer, timestamp with time zone)",
   "turno_em(integer, timestamp with time zone)",
 ];

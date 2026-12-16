@@ -182,6 +182,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_convenio_pessoa_ativa(integer,integer)",
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
       "loja_fatura_online_confere(integer,integer,integer,integer,integer)",
+      "loja_funcionario_da_conta(integer)",
     ]);
     expect(executa.map((f) => f.nome).sort()).toEqual([
       "fim_do_aviso(integer,timestamp with time zone)",
@@ -194,6 +195,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_convenio_pessoa_ativa(integer,integer)",
       "loja_convenio_pessoa_do_resumo(integer,text,text,text)",
       "loja_fatura_online_confere(integer,integer,integer,integer,integer)",
+      "loja_funcionario_da_conta(integer)",
       "situacao_de_venda(integer,text,integer,timestamp with time zone)",
       "turno_em(integer,timestamp with time zone)",
     ]);

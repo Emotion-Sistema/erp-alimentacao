@@ -5,10 +5,12 @@
  * (grande, com o tempo que falta e "Gerar outro") e o passo a passo. O código vem só na resposta de quem gerou: ao
  * recarregar a página ele não aparece de novo (a gestão guarda só o resumo). O tempo que falta é contado pelo relógio do
  * servidor (a diferença para o relógio do aparelho é descontada).
+ * Decisão 0062: quem está com a chave "Desconto de funcionário" em "não" vê o aviso e não tem o botão de gerar (o servidor
+ * recusa de novo).
  */
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao, SeloDeSituacao } from "@erp/interface";
-import { codigoDaLojaNaTela, type CodigoDaLojaGerado, type SituacaoDoCodigoDaLoja } from "@erp/dominio/loja-codigo";
+import { codigoDaLojaNaTela, SEM_DESCONTO_DE_FUNCIONARIO, type CodigoDaLojaGerado, type SituacaoDoCodigoDaLoja } from "@erp/dominio/loja-codigo";
 import { chamar } from "../../chamar";
 import { Bloco } from "../../configuracoes/contexto";
 
@@ -92,7 +94,12 @@ export function LigarContaDaLoja() {
         explicacao="O desconto de funcionário vale nos pedidos feitos com a conta ligada, sobre os produtos e a entrega."
       >
         <p className="lol-situacao" data-testid="situacao-da-conta">
-          {situacao.ligadaDesde ? (
+          {situacao.ligadaDesde && situacao.semDesconto ? (
+            <>
+              <SeloDeSituacao situacao="atencao">Ligada, sem desconto</SeloDeSituacao> desde {dataCurta(situacao.ligadaDesde)}. O desconto volta sozinho,
+              sem código novo, se a gerência ligar o seu desconto de funcionário de novo.
+            </>
+          ) : situacao.ligadaDesde ? (
             <>
               <SeloDeSituacao situacao="ok">Ligada</SeloDeSituacao> desde {dataCurta(situacao.ligadaDesde)}. Para ligar outra conta, gere um código e digite
               nela: a de antes deixa de ter o desconto.
@@ -105,6 +112,15 @@ export function LigarContaDaLoja() {
         </p>
       </Bloco>
 
+      {situacao.semDesconto ? (
+        <Bloco id="codigo-da-loja" titulo="Seu código" explicacao="O código liga o desconto de funcionário na sua conta da loja online.">
+          <div className="lol-codigo" data-testid="codigo-da-loja">
+            <Aviso tipo="info" data-testid="sem-desconto">
+              {SEM_DESCONTO_DE_FUNCIONARIO}
+            </Aviso>
+          </div>
+        </Bloco>
+      ) : (
       <Bloco
         id="codigo-da-loja"
         titulo="Seu código"
@@ -145,6 +161,7 @@ export function LigarContaDaLoja() {
           <div aria-live="polite">{erro && <Aviso tipo="perigo">{erro}</Aviso>}</div>
         </div>
       </Bloco>
+      )}
 
       <Bloco id="passo-a-passo" titulo="Passo a passo" explicacao="Leva menos de um minuto. Faça com o celular onde você pede na loja online.">
         <ol className="lol-passos" data-testid="passo-a-passo">
