@@ -614,6 +614,7 @@ describe("teto geral do que os pedidos online reservam juntos (sob a trava dos i
 describe("gatilhos da parte 3: o banco recusa o atalho", () => {
   const URL = process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste";
   let app: Banco;
+  let worker: Banco;
   beforeAll(async () => {
     await sql`DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
@@ -626,8 +627,16 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
     const u = new globalThis.URL(URL);
     u.searchParams.set("options", "-c role=erp_app");
     app = criarBanco(u.href, 2);
+    // O worker (encerra o pedido que venceu sem pagar, com o autor técnico da loja): no papel dele.
+    await sql`GRANT erp_worker TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
+    const w = new globalThis.URL(URL);
+    w.searchParams.set("options", "-c role=erp_worker");
+    worker = criarBanco(w.href, 2);
   });
-  afterAll(() => app.destroy());
+  afterAll(async () => {
+    await app.destroy();
+    await worker.destroy();
+  });
 
   it("(a) a rodada do pedido online esperando o pagamento não vai para a cozinha por UPDATE direto (conferido no fim da transação)", async () => {
     const b = await cardapio();
@@ -930,6 +939,125 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
     await expect(fechar(app, sistema)).rejects.toThrow(/loja online não fecha pedido/);
     expect(await efeitos(x.pedido)).toMatchObject({ fim: null });
   });
+
+  it("0080 + 0083 (prova A1 do revisor): a loja não zera o uso do mês gravando um desconto 'nenhum' no pedido já na cozinha", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta({ limite: { periodo: "mes", tipo: "valor", valor: 3000 } });
+    await c.aprovar();
+    const sistema = await sistemaId();
+    const usado = async () => (await usadoNoPeriodo(db, c.pessoaId, "mes", await hoje(), 0)).centavos;
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0);
+    await pagar(c, pedir);
+    const x = await doCarrinho(pedir.chave);
+    expect(await usado()).toBe(2000);
+    // O limite conta só o último desconto do pedido: um "nenhum" por cima tiraria o pedido da conta (sem a 0080, passava).
+    await expect(
+      sql`INSERT INTO pedido_desconto (pedido_id, tipo, motivo, autorizado_por, chave, por)
+        VALUES (${x.pedido}, 'nenhum', 'atalho', ${sistema}, ${`a1-${randomUUID()}`}, ${sistema})`.execute(loja),
+    ).rejects.toThrow(/só grava o desconto do convênio no pedido/);
+    expect(await usado()).toBe(2000);
+    expect(await faturaDo(x.pedido)).toEqual([{ valor: 2000, estornado: false, motivo: null, por: null }]);
+  });
+
+  it("0083: o worker (papel erp_worker) encerra o pedido que venceu sem pagar, com o estorno da fatura; o enviado, não", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta();
+    await c.aprovar();
+    const sistema = await sistemaId();
+    const usado = async () => (await usadoNoPeriodo(db, c.pessoaId, "mes", await hoje(), 0)).centavos;
+    const antes = await usado();
+    // Esperando o Pix do resto: não foi para a cozinha.
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }, { produtoId: b.suco, quantidade: 1 }], 3000, 1000);
+    await pagar(c, pedir);
+    const x = await doCarrinho(pedir.chave);
+    expect(x.estado).toBe("aguardando");
+    expect(await usado()).toBe(antes + 2000);
+    expect(await encerrarSemPagamento(worker, x.pagamento!, "expirado")).toBe(true);
+    expect(await faturaDo(x.pedido)).toEqual([{ valor: 2000, estornado: true, motivo: FATURA_DESFEITA, por: "sistema.loja_online" }]);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0, fim: "cancelado" });
+    expect(await usado()).toBe(antes);
+    // Repetir não faz nada (já encerrado).
+    expect(await encerrarSemPagamento(worker, x.pagamento!, "expirado")).toBe(false);
+    // O pedido que a empresa pagou inteiro já foi para a cozinha: o autor técnico pelo worker não o cancela.
+    const tudo = corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0);
+    await pagar(c, tudo);
+    const y = await doCarrinho(tudo.chave);
+    await expect(cancelarComo(worker, y.pedido, sistema, true)).rejects.toThrow(/já foi para a cozinha/);
+    expect(await efeitos(y.pedido)).toMatchObject({ baixas: 1, tickets: 1, fim: null });
+    expect(await faturaDo(y.pedido)).toEqual([{ valor: 2000, estornado: false, motivo: null, por: null }]);
+  });
+
+  // 2ª rodada do revisor (16/12/2026): tabelas temporárias com o nome das do sistema enganavam os gatilhos (provas A2 e
+  // A4). A loja não cria mais tabela temporária (loja-papel.teste.ts); aqui o TEMP é devolvido a ela de propósito, para
+  // provar que, mesmo assim, os gatilhos não caem (o caminho de busca deles é fixo e deixa as temporárias por último).
+  /** Os passos no papel da loja, numa transação dela, com o TEMP devolvido só durante o teste. */
+  const comTempNaLoja = async (passos: (trx: Banco) => Promise<void>) => {
+    const banco = (await sql<{ d: string }>`SELECT current_database() AS d`.execute(db)).rows[0]!.d;
+    await sql.raw(`GRANT TEMPORARY ON DATABASE "${banco}" TO erp_loja`).execute(db);
+    try {
+      await loja.transaction().execute(async (trx) => {
+        expect((await sql<{ v: boolean }>`SELECT has_database_privilege(current_database(), 'TEMP') AS v`.execute(trx)).rows[0]!.v).toBe(true);
+        await passos(trx);
+      });
+    } finally {
+      await sql.raw(`REVOKE TEMPORARY ON DATABASE "${banco}" FROM erp_loja`).execute(db);
+    }
+  };
+
+  it("0083, 2ª rodada (prova A2): tabelas temporárias pedido_rodada e pedido_pagamento vazias não fazem o gatilho aceitar o cancelamento", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta({ limite: { periodo: "mes", tipo: "valor", valor: 3000 } });
+    await c.aprovar();
+    const sistema = await sistemaId();
+    const usado = async () => (await usadoNoPeriodo(db, c.pessoaId, "mes", await hoje(), 0)).centavos;
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0);
+    await pagar(c, pedir);
+    const x = await doCarrinho(pedir.chave);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, fim: null });
+    expect(await usado()).toBe(2000);
+    for (const comEstorno of [false, true])
+      await expect(
+        comTempNaLoja(async (trx) => {
+          // As temporárias somem no fim da transação (a conferência adiada roda antes disso, como na prova do revisor).
+          await sql`CREATE TEMP TABLE pedido_rodada (pedido_id int, estado text) ON COMMIT DROP`.execute(trx);
+          await sql`CREATE TEMP TABLE pedido_pagamento (id int, pedido_id int) ON COMMIT DROP`.execute(trx);
+          await sql`INSERT INTO public.pedido_fim (pedido_id, situacao, por) VALUES (${x.pedido}, 'cancelado', ${sistema})`.execute(trx);
+          if (comEstorno)
+            await sql`INSERT INTO public.pedido_pagamento_estorno (pagamento_id, sessao_id, motivo, autorizado_por, por)
+              SELECT p.id, NULL, 'atalho', ${sistema}::int, ${sistema}::int FROM public.pedido_pagamento p WHERE p.pedido_id = ${x.pedido}`.execute(trx);
+        }),
+        `com estorno: ${comEstorno}`,
+      ).rejects.toThrow(/já foi para a cozinha/);
+    expect(await efeitos(x.pedido)).toMatchObject({ fim: null });
+    expect(await faturaDo(x.pedido)).toEqual([{ valor: 2000, estornado: false, motivo: null, por: null }]);
+    expect(await usado()).toBe(2000);
+  });
+
+  it("0083, 2ª rodada (prova A4): tabelas temporárias com um pedido cancelado falso não fazem o estorno da fatura passar", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta();
+    await c.aprovar();
+    const sistema = await sistemaId();
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0);
+    await pagar(c, pedir);
+    const x = await doCarrinho(pedir.chave);
+    const pagamentoId = (await sql<{ id: number }>`SELECT id FROM pedido_pagamento WHERE pedido_id = ${x.pedido} AND forma = 'fatura_empresa'`.execute(db)).rows[0]!.id;
+    await expect(
+      comTempNaLoja(async (trx) => {
+        // O pedido "cancelado" só nas temporárias; o de verdade continua na cozinha, sem fim.
+        await sql`CREATE TEMP TABLE pedido_pagamento (id int, loja_pedido_id int) ON COMMIT DROP`.execute(trx);
+        await sql`INSERT INTO pedido_pagamento VALUES (${pagamentoId}, -1)`.execute(trx);
+        await sql`CREATE TEMP TABLE loja_pedido (id int, pedido_id int) ON COMMIT DROP`.execute(trx);
+        await sql`INSERT INTO loja_pedido VALUES (-1, ${x.pedido})`.execute(trx);
+        await sql`CREATE TEMP TABLE pedido_fim (pedido_id int, situacao text) ON COMMIT DROP`.execute(trx);
+        await sql`INSERT INTO pedido_fim VALUES (${x.pedido}, 'cancelado')`.execute(trx);
+        await sql`INSERT INTO public.pedido_pagamento_estorno (pagamento_id, sessao_id, motivo, autorizado_por, por)
+          VALUES (${pagamentoId}, NULL, 'atalho', ${sistema}, ${sistema})`.execute(trx);
+      }),
+    ).rejects.toThrow(/Estorno sem caixa da fatura do pedido online só com o pedido cancelado/);
+    expect(await faturaDo(x.pedido)).toEqual([{ valor: 2000, estornado: false, motivo: null, por: null }]);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, fim: null });
+  });
 });
 
 describe("segunda revisão da 0062: a loja não repete nem forja a linha do convênio (papel erp_loja)", () => {
@@ -1063,6 +1191,9 @@ describe("segunda revisão da 0062: a loja não repete nem forja a linha do conv
       .transaction()
       .execute((trx) => gravarLinha(trx, l))
       .finally(() => (terminou = true));
+    // A recusa pode chegar antes do "await expect" abaixo (enquanto a primeira termina): sem quem a trate desde já, o Node
+    // a conta como não tratada e a suíte sai com erro mesmo com o teste passando (visto na semente 27145, 16/12/2026).
+    segunda.catch(() => undefined);
     await new Promise((ok) => setTimeout(ok, 500));
     expect(terminou).toBe(false);
     soltar();

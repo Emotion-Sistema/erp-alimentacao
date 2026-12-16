@@ -23,11 +23,21 @@
 -- Sem SECURITY DEFINER de propósito (como a 0077): o usuário corrente tem de ser o de quem grava. O gatilho não precisa
 -- de EXECUTE para a loja; nenhuma função nova é chamada por ela (a lista de funções da loja não muda).
 --
--- Reverter: o .down.sql volta a função da 0077 e apaga o gatilho novo (nenhum dado muda). Reabre o furo: a 0083 é
--- condição antes do "Publique tudo" da loja online.
+-- 3. Caminho de busca fixo (2ª rodada do revisor, 16/12/2026). Sem ele, o nome "pedido_rodada" dentro da função é
+--    procurado primeiro nas tabelas temporárias de quem grava: a loja criava uma tabela temporária vazia com esse nome e
+--    o gatilho não via a rodada enviada (prova A2); o mesmo enganava o estorno da fatura (prova A4, desde a 0077). Agora
+--    as funções que a loja alcança procuram em pg_catalog, depois em public e só no fim nas temporárias. Continuam SEM
+--    SECURITY DEFINER. A lista abaixo saiu de um levantamento no banco: os gatilhos das tabelas que a loja grava (e das
+--    que eles gravam), os gatilhos adiados e as funções que a loja executa, todos os que estavam sem caminho fixo. O
+--    teste loja-papel.teste.ts confere que nenhuma volta a ficar sem. E a loja deixa de criar tabela temporária
+--    (permissoesDaLoja, em papeis-regras.ts), em toda implantação e nos testes.
+--
+-- Reverter: o .down.sql volta a função da 0077, apaga o gatilho novo e tira o caminho fixo das funções do item 3 (nenhum
+-- dado muda). Reabre o furo: a 0083 é condição antes do "Publique tudo" da loja online, junto com a 0080.
 
 -- 1. Cancelado pela loja: sem rodada enviada e sem Pago em pé, no fim da transação.
-CREATE FUNCTION pedido_fim_cancelado_pela_loja() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION pedido_fim_cancelado_pela_loja() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF NOT (current_user = 'erp_loja' OR NEW.por = (SELECT t.id FROM loja_autor_tecnico() t)) THEN
     RETURN NULL;
@@ -48,7 +58,8 @@ CREATE CONSTRAINT TRIGGER pedido_fim_cancelado_pela_loja AFTER INSERT ON pedido_
   EXECUTE FUNCTION pedido_fim_cancelado_pela_loja();
 
 -- 2. A loja só encerra pedido da loja online (0077) e nunca como "fechado".
-CREATE OR REPLACE FUNCTION pedido_fim_da_loja() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE OR REPLACE FUNCTION pedido_fim_da_loja() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF (NEW.por = (SELECT t.id FROM loja_autor_tecnico() t) OR current_user = 'erp_loja')
      AND NOT EXISTS (SELECT 1 FROM loja_pedido o WHERE o.pedido_id = NEW.pedido_id) THEN
@@ -62,3 +73,33 @@ END $$;
 
 -- Nenhuma função para PUBLIC (decisão 0053); o aplicativo e o worker executam pelos privilégios padrão do dono.
 REVOKE ALL ON FUNCTION pedido_fim_cancelado_pela_loja() FROM PUBLIC;
+
+-- 3. Caminho de busca fixo nas funções que a loja alcança (as duas acima já nascem com ele).
+-- Gatilhos das tabelas que a loja grava:
+ALTER FUNCTION caixa_recebimento_na_sessao() SET search_path = pg_catalog, public, pg_temp;       -- Pago e estorno (prova A4)
+ALTER FUNCTION convenio_mes_aberto() SET search_path = pg_catalog, public, pg_temp;               -- fatura em mês aberto
+ALTER FUNCTION estoque_correcao_de_custo_certa() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION estoque_historico_imutavel() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION estoque_item_de_preparo() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION estoque_reserva_confere() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION estoque_saldo_nao_some() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION estoque_saldo_so_quantidade() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION fiscal_pedir_nota_no_pago() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION loja_pagamento_so_avanca() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION pedido_item_trava() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION pedido_rodada_trava() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION pedido_so_no_envio() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION recusar_alteracao() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION recusar_alteracao_salvo_exclusao() SET search_path = pg_catalog, public, pg_temp;
+-- Gatilhos das tabelas que as funções estreitas da loja gravam (já rodavam com o caminho fixo de quem as chama; fixos
+-- aqui também, para não depender disso):
+ALTER FUNCTION loja_codigo_funcionario_so_encerra() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION loja_codigo_tentativa_so_avalia() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION loja_estorno_confere() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION loja_estorno_evento_confere() SET search_path = pg_catalog, public, pg_temp;
+-- Funções que a loja executa direto (a 4ª, turno_em, também é usada pelo cálculo dos tempos do worker, a cada 6 horas;
+-- com o caminho fixo ela deixa de ser embutida na consulta: medido, cerca de 10 microssegundos a mais por linha):
+ALTER FUNCTION fim_do_aviso(integer, timestamp with time zone) SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION hoje_na_loja() SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION situacao_de_venda(integer, text, integer, timestamp with time zone) SET search_path = pg_catalog, public, pg_temp;
+ALTER FUNCTION turno_em(integer, timestamp with time zone) SET search_path = pg_catalog, public, pg_temp;
