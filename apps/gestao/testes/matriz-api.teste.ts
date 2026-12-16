@@ -602,13 +602,16 @@ describe("estação pela API (cookie do tablet)", () => {
     expect(cad.headers.getSetCookie().some((c) => /^erp_sessao=;.*Max-Age=0/.test(c))).toBe(true);
     expect((await r.quemSouEu(req("/api/eu", "GET", gerente))).status).toBe(401);
 
-    const tela = (await (await r.telaEstacao(req("/api/estacao", "GET", tablet))).json()) as { pessoas: { id: number; nome: string; cargo: string }[]; acoes: string[] };
-    expect(tela.acoes).toEqual([]);
+    const tela = (await (await r.telaEstacao(req("/api/estacao", "GET", tablet))).json()) as { pessoas: { id: number; nome: string; cargo: string }[]; podeOperar: boolean };
+    expect(tela.podeOperar).toBe(false);
+    // O tablet recebe só o que usa (podeOperar), nunca a lista de permissões do cargo (decisão 0064).
+    expect(tela).not.toHaveProperty("acoes");
     const coz = tela.pessoas.find((p) => p.nome === "Teste cozinheira")!;
     expect((await r.entrarEstacao(req("/api/estacao/entrar", "POST", tablet, { usuarioId: coz.id, codigo: CODIGO_DE_TESTE }))).status).toBe(200);
-    const depois = (await (await r.telaEstacao(req("/api/estacao", "GET", tablet))).json()) as { acoes: string[] };
-    expect(depois.acoes).toContain("producao.operar");
-    expect(depois.acoes).not.toContain("usuarios.ver");
+    const depois = (await (await r.telaEstacao(req("/api/estacao", "GET", tablet))).json()) as Record<string, unknown>;
+    expect(depois.podeOperar).toBe(true);
+    expect(depois).not.toHaveProperty("acoes");
+    expect(JSON.stringify(depois)).not.toMatch(/usuarios\.ver|producao\.operar/);
 
     expect((await r.telaEstacao(req("/api/estacao", "GET", await entrarComo("gerente.geral")))).status).toBe(401);
     // Fila e recebimento dos tickets: só com o cookie do tablet.

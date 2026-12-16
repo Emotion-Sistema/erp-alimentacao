@@ -183,9 +183,10 @@ export const ACOES_EXCLUSIVAS: Readonly<Partial<Record<Acao, readonly Cargo[]>>>
   "caixa.operar": ["caixa"],
   "producao.operar": ["cozinheira", "auxiliar_cozinha"], // supervisor não opera a produção
   "producao.sensivel": ["cozinheira"],
-  // Decisão 0064: a tela da cafeteria é da cozinha, do atendente e dos gerentes (gerente e sócio gerente). Fica entre as
-  // exclusivas para não ir sozinha ao sócio investidor nem ao administrador; o supervisor fica de fora (hipótese H2).
-  "producao.cafeteria": ["cozinheira", "auxiliar_cozinha", "atendente", "gerente", "gerente_geral"],
+  // Decisão 0064: a tela da cafeteria é da cozinha, do atendente, do supervisor e dos gerentes (gerente e sócio gerente).
+  // Fica entre as exclusivas para não ir sozinha ao sócio investidor nem ao administrador. O supervisor entrou com a
+  // resposta do responsável de 16/12/2026 ("Supervisor também pode atuar na cafeteria"); a cozinha continua sem ele.
+  "producao.cafeteria": ["cozinheira", "auxiliar_cozinha", "atendente", "supervisor", "gerente", "gerente_geral"],
   "pedidos.marcar_entregue": ["atendente", "motoboy"],
   "entregas.proprias": ["motoboy"],
   // Só os sócios definem o valor do aviso da conta do funcionário (responsável, 08/12/2026; decisão 0044): nem o
@@ -236,6 +237,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "pedidos.alterar",
     "pedidos.cancelar",
     "producao.ver", // cozinha só para ver
+    "producao.cafeteria", // a tela da cafeteria, no tablet, com o código (responsável, 16/12/2026; decisão 0064)
     "estoque.salao",
     "sorveteria.lancar", // o fechamento do dia da sorveteria (decisão 0046)
     "caixa.autorizar",

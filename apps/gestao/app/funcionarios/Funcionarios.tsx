@@ -711,7 +711,7 @@ function GavetaDaPessoa({
             <div className="fun-dar">
               <Campo
                 rotulo={`Código de 4 números de ${u.nome}`}
-                explicacao="O código que a pessoa usa no tablet da cozinha. Só números, sem repetir nem sequência. Só quem trabalha na cozinha ou na tela da cafeteria usa."
+                explicacao="O código que a pessoa usa no tablet da cozinha ou da cafeteria. Só números, sem repetir nem sequência. Só quem trabalha na cozinha ou na tela da cafeteria usa."
                 exemplo="4827 (não use 1111 nem 1234)."
                 inputMode="numeric"
                 maxLength={4}

@@ -524,10 +524,11 @@ export const revogar = seguroComId(async (req, p) => {
 export const telaEstacao = seguro(async (req) => {
   const tela = await telaDaEstacao(obterBanco(), tokenDaEstacao(req));
   const a = await atorDaEstacao(obterBanco(), tokenDaEstacao(req));
-  // podeOperar: a pessoa ativa opera ESTA tela (na da cafeteria, producao.cafeteria; nas outras, producao.operar; decisão
-  // 0064). Só para mostrar os botões: cada toque confere de novo no servidor.
+  // Só o que o tablet usa: se a pessoa ativa opera ESTA tela (na da cafeteria, producao.cafeteria; nas outras,
+  // producao.operar; decisão 0064). A lista de permissões do cargo não vai ao aparelho. Serve só para mostrar os botões:
+  // cada toque confere de novo no servidor.
   const podeOperar = !!a && pode(a.cargoAtivo, tela.cafeteria ? "producao.cafeteria" : "producao.operar");
-  return json({ ...tela, podeOperar, acoes: a ? ACOES.filter((x) => pode(a.cargoAtivo, x)) : [] });
+  return json({ ...tela, podeOperar });
 });
 
 export const entrarEstacao = seguro(async (req) => {

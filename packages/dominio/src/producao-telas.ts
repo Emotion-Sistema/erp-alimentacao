@@ -8,7 +8,7 @@
  *   fila vale; "Pronto" direto também (atalho "tudo pronto"). Toque numa situação que já passou (toque
  *   duplo, outro tablet) não muda nada. Desfazer: o último toque do item, do mesmo tablet, em até 30 s.
  * - Cada toque fica com quem está ativo no tablet (login por código, RC-12), o tablet e a hora do banco. Na tela da
- *   cafeteria operam também o atendente e os gerentes (`producao.cafeteria`, decisão 0064).
+ *   cafeteria operam também o atendente, o supervisor e os gerentes (`producao.cafeteria`, decisão 0064).
  *   O relógio do preparo usa a hora gravada e o prazo gravado no início: tablet que desliga e volta
  *   mostra o relógio certo (critério 10).
  * - Nada aqui mexe no estoque nem gera ticket: a baixa é uma só, no envio (RC-01).
@@ -20,7 +20,8 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAviso } from "./avisos";
 import { ErroDeRegra } from "./erros";
-import { acaoDeOperar, atorDaEstacao, exigirEstacao } from "./estacao";
+import { acaoDeOperar, ajustarAtivas, atorDaEstacao, exigirEstacao } from "./estacao";
+import { pode, type Cargo } from "./permissoes";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
 import { JANELA_HORAS } from "./producao-entrega";
@@ -72,7 +73,11 @@ const esquemaDaTela = z
   .strict()
   .refine((d) => (d.tela === "tipos") === d.tipos.length > 0, { message: "Na tela por tipo, escolha pelo menos um tipo (e só nela)." });
 
-/** Quem cuida das estações escolhe a tela de cada tablet (fica registrado; a última vale). */
+/**
+ * Quem cuida das estações escolhe a tela de cada tablet (fica registrado; a última vale). Quem está no tablet e não opera
+ * a tela nova sai dele na mesma hora (decisão 0064): o atendente que estava na cafeteria não fica preso num tablet que
+ * virou da cozinha. A saída fica na presença (hora e motivo) e na auditoria, em nome da pessoa; nada é apagado.
+ */
 export async function escolherTelaDaEstacao(db: Banco, ator: Ator | null, dados: unknown): Promise<ConfigDaTela> {
   const quem = await exigir(db, ator, "estacoes.gerenciar", { tipo: "estacao" });
   const d = validar(esquemaDaTela, dados);
@@ -87,7 +92,33 @@ export async function escolherTelaDaEstacao(db: Banco, ator: Ator | null, dados:
     const atual = await configDaEstacao(trx, e.id);
     if (atual.tela === d.tela && atual.tipos.join() === tipos.join()) return atual;
     await sql`INSERT INTO estacao_tela (estacao_id, tela, tipos, por) VALUES (${e.id}, ${d.tela}, ${tipos}::int[], ${quem.usuarioId})`.execute(trx);
-    await auditar(trx, { usuarioId: quem.usuarioId, acao: "estacoes.gerenciar", resultado: "permitido", alvoTipo: "estacao", alvoId: e.id, detalhes: { operacao: "tela", tela: d.tela, tipos }, ip: quem.ip });
+    // Quem não opera a tela nova (a mesma regra de cada toque: `acaoDeOperar`) sai agora. A estação já está travada (FOR
+    // UPDATE acima): ninguém entra nem sai dela até esta transação terminar.
+    const acao = await acaoDeOperar(trx, { tela: d.tela, tipos });
+    const dentro = (await sql<{ id: string; usuario_id: number; cargo: Cargo }>`
+      SELECT id::text AS id, usuario_id, cargo FROM estacao_presenca WHERE estacao_id = ${e.id} AND saiu_em IS NULL ORDER BY id`.execute(trx)).rows;
+    const fora = dentro.filter((p) => !pode(p.cargo, acao));
+    if (fora.length > 0) {
+      await trx
+        .updateTable("estacao_presenca")
+        .set({ saiu_em: new Date(), motivo_saida: "saiu", ativa_desde: null })
+        .where("id", "in", fora.map((p) => p.id))
+        .where("saiu_em", "is", null)
+        .execute();
+      await ajustarAtivas(trx, [e.id]);
+      for (const p of fora) {
+        await auditar(trx, { usuarioId: p.usuario_id, acao: "estacao.sair", resultado: "permitido", alvoTipo: "estacao", alvoId: e.id, detalhes: { motivo: "tela_trocada", cargo: p.cargo, por: quem.usuarioId } });
+      }
+    }
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "estacoes.gerenciar",
+      resultado: "permitido",
+      alvoTipo: "estacao",
+      alvoId: e.id,
+      detalhes: { operacao: "tela", tela: d.tela, tipos, sairam: fora.map((p) => p.usuario_id) },
+      ip: quem.ip,
+    });
     return { tela: d.tela, tipos };
   });
 }
@@ -292,7 +323,8 @@ async function quemOpera(db: Banco, token: string | null | undefined, ip: string
   const e = await exigirEstacao(db, token);
   const ator = await atorDaEstacao(db, token, { ip });
   if (!ator) throw new ErroDeRegra("nao_autenticado", "Ninguém ativo nesta tela. Toque na sua foto e digite seu código.");
-  // Na tela da cafeteria basta producao.cafeteria (cozinha, atendente e gerentes; decisão 0064); nas outras, producao.operar.
+  // Na tela da cafeteria basta producao.cafeteria (cozinha, atendente, supervisor e gerentes; decisão 0064); nas outras,
+  // producao.operar.
   // A permissão e os itens que a tela mostra saem da mesma leitura da configuração.
   const cfg = await configDaEstacao(db, e.id);
   const quem = await exigir(db, ator, await acaoDeOperar(db, cfg), { tipo: "estacao", id: e.id });

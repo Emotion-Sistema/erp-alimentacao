@@ -29,7 +29,7 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   // Custos do estoque de todas as áreas, só para ler (decisão 0064). A gerência já cuidava de todas as áreas: nada muda.
   "custos.ver_estoque",
 ];
-/** Tela da cafeteria (decisão 0064, resposta de 15/12/2026): cozinha, atendente e gerentes (gerente e sócio gerente). */
+/** Tela da cafeteria (decisão 0064, respostas de 15 e 16/12/2026): cozinha, atendente, supervisor e gerentes (gerente e sócio gerente). */
 const CAFE: Acao = "producao.cafeteria";
 /** Decisão 0061 (H15 revista pelo responsável, 15/12/2026): todo funcionário gera o próprio código da loja online. */
 const LOJA: Acao = "loja_online.ligar_minha_conta";
@@ -50,7 +50,7 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0058 (hipótese H7): o financeiro vê as devoluções online, sem tentar de novo nem cancelar.
   // Decisão 0064: os Custos do estoque só para ler (custos.ver_estoque), sem nenhuma área do estoque.
   financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "custos.ver_estoque", "compras.materiais", "cadastros.ver", "fiscal.ver", "pagamento_online.ver_devolucoes", LOJA],
-  supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", "estoque.salao", "sorveteria.lancar", "caixa.autorizar", "mesas.numerar", LOJA],
+  supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", CAFE, "estoque.salao", "sorveteria.lancar", "caixa.autorizar", "mesas.numerar", LOJA],
   atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue", CAFE, LOJA],
   caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos", LOJA],
   cozinheira: ["producao.ver", "producao.operar", CAFE, "producao.sensivel", "estoque.cozinha", "cadastros.ver", LOJA],
@@ -82,12 +82,12 @@ describe("matriz de permissões", () => {
     expect(pode("supervisor", "producao.ver")).toBe(true);
     expect(pode("supervisor", "producao.operar")).toBe(false);
     expect(pode("supervisor", "producao.sensivel")).toBe(false);
-    // Decisão 0064 (hipótese H2): "gerentes" não inclui o supervisor.
-    expect(pode("supervisor", "producao.cafeteria")).toBe(false);
+    // Decisão 0064 (resposta do responsável em 16/12/2026): o supervisor atua na cafeteria, mas não na cozinha.
+    expect(pode("supervisor", "producao.cafeteria")).toBe(true);
   });
 
-  it("tela da cafeteria: cozinha, atendente e gerentes; a cozinha continua com tudo o que tinha (decisão 0064)", () => {
-    expect(CARGOS.filter((c) => pode(c, "producao.cafeteria"))).toEqual(["gerente_geral", "gerente", "atendente", "cozinheira", "auxiliar_cozinha"]);
+  it("tela da cafeteria: cozinha, atendente, supervisor e gerentes; a cozinha continua com tudo o que tinha (decisão 0064)", () => {
+    expect(CARGOS.filter((c) => pode(c, "producao.cafeteria"))).toEqual(["gerente_geral", "gerente", "supervisor", "atendente", "cozinheira", "auxiliar_cozinha"]);
     expect(CARGOS.filter((c) => pode(c, "producao.operar"))).toEqual(["cozinheira", "auxiliar_cozinha"]);
     expect(CARGOS.filter((c) => pode(c, "producao.sensivel"))).toEqual(["cozinheira"]);
   });

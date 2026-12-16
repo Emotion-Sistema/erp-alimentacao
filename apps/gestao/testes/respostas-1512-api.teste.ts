@@ -2,14 +2,17 @@
  * Respostas do responsável de 15/12/2026 (decisão 0064), pela API e cargo a cargo, contra PostgreSQL real:
  * 1. "O financeiro vê os Custos do estoque": só para ler (custos.ver_estoque), sem nenhuma área do estoque; tudo o que
  *    grava no estoque continua recusado para ele.
- * 2. "Quem opera a tela da cafeteria: cozinha, atendente e gerentes": entram com o código só no tablet da cafeteria e só
- *    operam essa tela (producao.cafeteria); a cozinha continua como estava. Só dados fictícios.
+ * 2. "Quem opera a tela da cafeteria: cozinha, atendente e gerentes" e, em 16/12/2026, "Supervisor também pode atuar na
+ *    cafeteria. Cafeteria é cafeteria, cozinha é cozinha": entram com o código só no tablet da cafeteria e só operam essa
+ *    tela (producao.cafeteria); a cozinha continua como estava. Só dados fictícios.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import {
+  abrirContagem,
   abrirPedido,
+  cancelarContagem,
   cadastrarEstacao,
   CARGOS,
   CARGOS_DA_CAFETERIA,
@@ -152,11 +155,36 @@ describe("Custos do estoque (decisão 0064): o financeiro vê, só para ler", ()
     const movs = await sql<{ n: number }>`SELECT count(*)::int AS n FROM estoque_movimento WHERE autor_id = ${eu.id}`.execute(db);
     expect(movs.rows[0]!.n).toBe(0);
   });
+
+  it("H1: item com contagem aberta fica fora do valor do financeiro (contagem cega) e dentro do valor do gerente", async () => {
+    const fin = await entrarComo("financeiro");
+    const ger = await entrarComo("gerente");
+    type Valor = { areas: { area: string; valorCentavos: string }[]; totalCentavos: string };
+    const cafeteria = async (cookie: string) => {
+      const v = (await (await r.verValorDoEstoque(req("/api/estoque/relatorios/valor", "GET", cookie))).json()) as Valor;
+      return BigInt(v.areas.find((a) => a.area === "cafeteria")?.valorCentavos ?? "0");
+    };
+    // Outros arquivos de teste podem ter deixado contagens abertas neste banco (itens que só o gerente vê): a conta usa a
+    // diferença de antes e depois desta contagem, nunca o valor inteiro.
+    const finAntes = await cafeteria(fin);
+    const gerAntes = await cafeteria(ger);
+    expect(gerAntes >= finAntes).toBe(true);
+    // O leite: 1000 ml por R$ 6,00, menos 100 ml de perda = 900 ml a R$ 0,006/ml = R$ 5,40.
+    const c = await abrirContagem(db, gerente, { tipo: "item", area: "cafeteria", itens: [{ ingredienteId: itemCafe }] });
+    try {
+      expect(finAntes - (await cafeteria(fin))).toBe(540n);
+      expect(await cafeteria(ger)).toBe(gerAntes);
+    } finally {
+      await cancelarContagem(db, gerente, { contagemId: c.id, observacao: "teste da H1" });
+    }
+    // Contagem fechada ou cancelada: o item volta ao valor do financeiro.
+    expect(await cafeteria(fin)).toBe(finAntes);
+  });
 });
 
 // ---------------------------------------------------------------- 2. Tela da cafeteria
 
-describe("tela da cafeteria (decisão 0064): cozinha, atendente e gerentes", () => {
+describe("tela da cafeteria (decisão 0064): cozinha, atendente, supervisor e gerentes", () => {
   const pessoa = new Map<Cargo, number>();
   let tipoCafe = 0;
   let tipoChapa = 0;
@@ -209,7 +237,7 @@ describe("tela da cafeteria (decisão 0064): cozinha, atendente e gerentes", () 
   const tocar = (tablet: string, id: number, para: string) => r.tocarNaProducao(req("/api/estacao/producao/tocar", "POST", tablet, { ticketItemIds: [id], para }));
   const ultimoEvento = async (id: number) => Number((await sql<{ id: string }>`SELECT max(id)::text AS id FROM producao_item_evento WHERE ticket_item_id = ${id}`.execute(db)).rows[0]!.id);
 
-  it.each(CARGOS)("%s: entra e opera a tela da cafeteria só se for da cozinha, atendente ou gerente", async (cargo) => {
+  it.each(CARGOS)("%s: entra e opera a tela da cafeteria só se for da cozinha, atendente, supervisor ou gerente", async (cargo) => {
     const opera = (CARGOS_DA_CAFETERIA as readonly string[]).includes(cargo);
     const entrou = await entrarNo(tabletCafe, cargo);
     expect(entrou.status, `${cargo} entra`).toBe(opera ? 200 : 404);
@@ -231,7 +259,7 @@ describe("tela da cafeteria (decisão 0064): cozinha, atendente e gerentes", () 
     expect((await sairDo(tabletCafe, cargo)).status).toBe(200);
   });
 
-  it("tela da cozinha e tela mista: atendente e gerentes não entram; a cozinha entra e opera como antes", async () => {
+  it("tela da cozinha e tela mista: atendente, supervisor e gerentes não entram; a cozinha entra e opera como antes", async () => {
     for (const c of ["atendente", "gerente", "gerente_geral", "supervisor", "caixa"] as const) {
       expect((await entrarNo(tabletChapa, c)).status, `${c} na chapa`).toBe(404);
       expect((await entrarNo(tabletMisto, c)).status, `${c} na tela mista`).toBe(404);
@@ -258,29 +286,88 @@ describe("tela da cafeteria (decisão 0064): cozinha, atendente e gerentes", () 
     }
   });
 
-  it("o gerente troca a tela da cafeteria para a da cozinha com o atendente dentro: o toque seguinte é recusado", async () => {
+  it("o gerente troca a tela da cafeteria para a da cozinha: quem não opera a cozinha sai na hora, com registro; a cozinha fica", async () => {
+    const presenca = (cargo: Cargo) =>
+      sql<{ saiu_em: Date | null; motivo_saida: string | null }>`SELECT saiu_em, motivo_saida FROM estacao_presenca WHERE estacao_id = ${estacaoCafe} AND usuario_id = ${pessoa.get(cargo)} ORDER BY id DESC LIMIT 1`.execute(db);
+    const antes = await sql<{ n: number }>`SELECT count(*)::int AS n FROM estacao_presenca WHERE estacao_id = ${estacaoCafe}`.execute(db);
     expect((await entrarNo(tabletCafe, "atendente")).status).toBe(200);
+    expect((await entrarNo(tabletCafe, "supervisor")).status).toBe(200);
+    expect((await entrarNo(tabletCafe, "cozinheira")).status).toBe(200);
     try {
       await escolherTelaDaEstacao(db, gerente, { estacaoId: estacaoCafe, tela: "tipos", tipos: [tipoChapa] });
-      const t = await tocar(tabletCafe, itemBurger, "preparo");
-      expect(t.status).toBe(403);
-      const tela = (await (await r.telaEstacao(req("/api/estacao", "GET", tabletCafe))).json()) as { cafeteria: boolean; podeOperar: boolean };
-      expect([tela.cafeteria, tela.podeOperar]).toEqual([false, false]);
+      // Atendente e supervisor saíram (hora e motivo gravados); a presença continua lá: nada é apagado.
+      for (const c of ["atendente", "supervisor"] as const) {
+        const p = (await presenca(c)).rows[0]!;
+        expect(p.saiu_em, c).not.toBeNull();
+        expect(p.motivo_saida, c).toBe("saiu");
+        const reg = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${pessoa.get(c)} AND acao = 'estacao.sair' AND alvo_id = ${estacaoCafe} AND detalhes->>'motivo' = 'tela_trocada' AND (detalhes->>'por')::int = ${gerente.usuarioId}`.execute(db);
+        expect(reg.rows[0]!.n, `${c}: saída registrada em nome dele`).toBe(1);
+      }
+      expect((await presenca("cozinheira")).rows[0]!.saiu_em).toBeNull();
+      const depois = await sql<{ n: number }>`SELECT count(*)::int AS n FROM estacao_presenca WHERE estacao_id = ${estacaoCafe}`.execute(db);
+      expect(depois.rows[0]!.n).toBe(antes.rows[0]!.n + 3);
+      const troca = await sql<{ sairam: number[] }>`SELECT detalhes->'sairam' AS sairam FROM auditoria WHERE acao = 'estacoes.gerenciar' AND alvo_id = ${estacaoCafe} AND detalhes->>'operacao' = 'tela' ORDER BY id DESC LIMIT 1`.execute(db);
+      expect([...troca.rows[0]!.sairam].sort()).toEqual([pessoa.get("atendente"), pessoa.get("supervisor")].sort());
+      // Só a cozinheira ficou: ela é a ativa (o toque sai em nome dela) e a equipe é a da cozinha.
+      const tela = (await (await r.telaEstacao(req("/api/estacao", "GET", tabletCafe))).json()) as { cafeteria: boolean; podeOperar: boolean; pessoas: { id: number }[] };
+      expect([tela.cafeteria, tela.podeOperar]).toEqual([false, true]);
+      expect(tela.pessoas.some((p) => p.id === pessoa.get("atendente"))).toBe(false);
+      expect((await tocar(tabletCafe, itemBurger, "preparo")).status).toBe(200);
+      const ev = await sql<{ por: number }>`SELECT por FROM producao_item_evento WHERE ticket_item_id = ${itemBurger} ORDER BY id DESC LIMIT 1`.execute(db);
+      expect(ev.rows[0]!.por).toBe(pessoa.get("cozinheira"));
+      // O atendente não volta a entrar enquanto a tela for a da cozinha.
+      expect((await entrarNo(tabletCafe, "atendente")).status).toBe(404);
     } finally {
       await escolherTelaDaEstacao(db, gerente, { estacaoId: estacaoCafe, tela: "tipos", tipos: [tipoCafe] });
-      await sairDo(tabletCafe, "atendente");
+      await sql`UPDATE estacao_presenca SET saiu_em = now(), motivo_saida = 'saiu', ativa_desde = NULL WHERE estacao_id = ${estacaoCafe} AND saiu_em IS NULL`.execute(db);
     }
   });
 
-  it("código pessoal: atendente e gerentes definem o próprio; caixa, supervisor e financeiro continuam sem", async () => {
-    for (const c of CARGOS) {
-      const cookie = await entrarComo(loginDo(c));
-      const resp = await r.meuCodigo(req("/api/eu/codigo", "POST", cookie, { codigo: "4827" }));
-      const temCodigo = (CARGOS_DA_CAFETERIA as readonly string[]).includes(c);
-      expect(resp.status, c).toBe(temCodigo ? 200 : 400);
+  it("voltar a tela para a da cafeteria não tira ninguém: a cozinha opera as duas", async () => {
+    expect((await entrarNo(tabletCafe, "auxiliar_cozinha")).status).toBe(200);
+    try {
+      await escolherTelaDaEstacao(db, gerente, { estacaoId: estacaoCafe, tela: "tipos", tipos: [tipoChapa] });
+      await escolherTelaDaEstacao(db, gerente, { estacaoId: estacaoCafe, tela: "tipos", tipos: [tipoCafe] });
+      const p = await sql<{ saiu_em: Date | null }>`SELECT saiu_em FROM estacao_presenca WHERE estacao_id = ${estacaoCafe} AND usuario_id = ${pessoa.get("auxiliar_cozinha")} ORDER BY id DESC LIMIT 1`.execute(db);
+      expect(p.rows[0]!.saiu_em).toBeNull();
+    } finally {
+      await escolherTelaDaEstacao(db, gerente, { estacaoId: estacaoCafe, tela: "tipos", tipos: [tipoCafe] });
+      await sairDo(tabletCafe, "auxiliar_cozinha");
     }
-    // Volta o código de teste da cozinha (outros arquivos entram com ele).
-    await sql`UPDATE usuario SET codigo_hash = (SELECT codigo_hash FROM usuario WHERE login = ${`cafe.cozinheira.${S}`}) WHERE login IN ('cozinheira', 'auxiliar.cozinha')`.execute(db);
-    await sql`UPDATE usuario SET codigo_hash = NULL WHERE login IN ('atendente', 'gerente', 'gerente.geral')`.execute(db);
+  });
+
+  it("código pessoal: atendente, supervisor e gerentes definem o próprio; caixa e financeiro continuam sem", async () => {
+    try {
+      for (const c of CARGOS) {
+        const cookie = await entrarComo(loginDo(c));
+        const resp = await r.meuCodigo(req("/api/eu/codigo", "POST", cookie, { codigo: "4827" }));
+        const temCodigo = (CARGOS_DA_CAFETERIA as readonly string[]).includes(c);
+        expect(resp.status, c).toBe(temCodigo ? 200 : 400);
+      }
+    } finally {
+      // Volta o código de teste da cozinha (outros arquivos entram com ele), mesmo se uma conferência acima falhar.
+      await sql`UPDATE usuario SET codigo_hash = (SELECT codigo_hash FROM usuario WHERE login = ${`cafe.cozinheira.${S}`}) WHERE login IN ('cozinheira', 'auxiliar.cozinha')`.execute(db);
+      await sql`UPDATE usuario SET codigo_hash = NULL WHERE login IN ('atendente', 'supervisor', 'gerente', 'gerente.geral')`.execute(db);
+    }
+  });
+
+  it("H6: quem desbloqueia códigos não desbloqueia o próprio (supervisor e gerentes agora têm código); o de outra pessoa, sim", async () => {
+    const outro = pessoa.get("atendente")!;
+    const supervisor = await atorDoCargo(db, "supervisor");
+    await sql`UPDATE usuario SET codigo_bloqueado_em = now() WHERE id = ANY(${[outro, supervisor.usuarioId]}::int[])`.execute(db);
+    try {
+      const cookie = await entrarComo("supervisor");
+      const eu = (await (await r.quemSouEu(req("/api/eu", "GET", cookie))).json()) as { id: number };
+      const proprio = await r.desbloquearCodigoDoUsuario(req(`/api/usuarios/${eu.id}/desbloquear-codigo`, "POST", cookie, {}), { id: String(eu.id) });
+      expect(proprio.status).toBe(403);
+      const recusa = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${eu.id} AND acao = 'codigos.desbloquear' AND resultado = 'recusado' AND alvo_id = ${eu.id} AND detalhes->>'motivo' = 'proprio_codigo'`.execute(db);
+      expect(recusa.rows[0]!.n).toBe(1);
+      const aindaBloqueado = await sql<{ b: boolean }>`SELECT codigo_bloqueado_em IS NOT NULL AS b FROM usuario WHERE id = ${eu.id}`.execute(db);
+      expect(aindaBloqueado.rows[0]!.b).toBe(true);
+      // O de outra pessoa da unidade, como antes.
+      expect((await r.desbloquearCodigoDoUsuario(req(`/api/usuarios/${outro}/desbloquear-codigo`, "POST", cookie, {}), { id: String(outro) })).status).toBe(200);
+    } finally {
+      await sql`UPDATE usuario SET codigo_bloqueado_em = NULL, codigo_erros = 0 WHERE id = ANY(${[outro, supervisor.usuarioId]}::int[])`.execute(db);
+    }
   });
 });

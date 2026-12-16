@@ -30,9 +30,8 @@ type Turno = {
 type Tela = {
   estacao: { id: number; nome: string };
   pessoas: Pessoa[];
-  acoes: string[];
-  /** A pessoa ativa opera esta tela (na da cafeteria: cozinha, atendente e gerentes; decisão 0064). */
-  podeOperar?: boolean;
+  /** A pessoa ativa opera esta tela (na da cafeteria: cozinha, atendente, supervisor e gerentes; decisão 0064). */
+  podeOperar: boolean;
   /** A tela deste tablet é a da cafeteria. */
   cafeteria?: boolean;
   turno?: Turno;
@@ -331,7 +330,7 @@ export function Estacao() {
 
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
 
-      <Producao podeOperar={tela.podeOperar ?? tela.acoes.includes("producao.operar")} />
+      <Producao podeOperar={tela.podeOperar} />
 
       <section aria-label={tela.cafeteria ? "Equipe da cafeteria" : "Equipe da cozinha"} className="estacao__equipe">
         <h2>{tela.cafeteria ? "Equipe da cafeteria" : "Equipe da cozinha"}</h2>

@@ -26,8 +26,8 @@ export type GrupoDaTabelaDeCargos = (typeof GRUPOS_DA_TABELA_DE_CARGOS)[number];
 export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos; frase: string }>> = {
   // Pessoas e acesso
   "usuarios.ver": { grupo: "Pessoas e acesso", frase: "Ver os funcionários e os cargos" },
-  "usuarios.gerenciar": { grupo: "Pessoas e acesso", frase: "Cadastrar funcionário, dar ou tirar cargo, definir o código da cozinha e desligar" },
-  "codigos.desbloquear": { grupo: "Pessoas e acesso", frase: "Desbloquear o código da cozinha de alguém" },
+  "usuarios.gerenciar": { grupo: "Pessoas e acesso", frase: "Cadastrar funcionário, dar ou tirar cargo, definir o código do tablet (cozinha e cafeteria) e desligar" },
+  "codigos.desbloquear": { grupo: "Pessoas e acesso", frase: "Desbloquear o código do tablet (cozinha e cafeteria) de outra pessoa" },
   "loja_online.ligar_minha_conta": { grupo: "Pessoas e acesso", frase: "Gerar o código que liga o desconto de funcionário na própria conta da loja online" },
   "estacoes.ver": { grupo: "Pessoas e acesso", frase: "Ver quem está em cada tablet da cozinha (estações)" },
   "estacoes.gerenciar": { grupo: "Pessoas e acesso", frase: "Cadastrar e desligar os tablets da cozinha (estações)" },
@@ -55,7 +55,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   // Cozinha e estoque
   "producao.ver": { grupo: "Cozinha e estoque", frase: "Ver a fila da cozinha (Produção)" },
   "producao.operar": { grupo: "Cozinha e estoque", frase: "Trabalhar na fila da cozinha: começar o preparo e marcar pronto" },
-  "producao.cafeteria": { grupo: "Cozinha e estoque", frase: "Trabalhar na tela da cafeteria (no tablet, com o código): começar o preparo e marcar pronto" },
+  "producao.cafeteria": { grupo: "Cozinha e estoque", frase: "Trabalhar na tela da cafeteria (no tablet da cafeteria, com o código): começar o preparo e marcar pronto. Não abre a tela da cozinha" },
   "producao.sensivel": { grupo: "Cozinha e estoque", frase: "Marcar que um item acabou ou voltou (no tablet, com o código)" },
   "estoque.cozinha": { grupo: "Cozinha e estoque", frase: "Cuidar do estoque da cozinha" },
   "estoque.salao": { grupo: "Cozinha e estoque", frase: "Cuidar do estoque do salão (bebidas, cafeteria e sorvete)" },

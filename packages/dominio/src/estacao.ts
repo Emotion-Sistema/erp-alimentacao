@@ -4,8 +4,9 @@
  * no início do turno; depois um toque na foto basta para ela assumir a tela. Código
  * errado 3 vezes bloqueia o código e avisa o supervisor.
  *
- * Tela da cafeteria (decisão 0064): além da cozinha, o atendente e os gerentes (gerente e sócio gerente) entram com o
- * código, mas só no tablet cuja tela mostra só tipos da cafeteria, e só operam essa tela (`producao.cafeteria`).
+ * Tela da cafeteria (decisão 0064): além da cozinha, o atendente, o supervisor e os gerentes (gerente e sócio gerente)
+ * entram com o código, mas só no tablet cuja tela mostra só tipos da cafeteria, e só operam essa tela
+ * (`producao.cafeteria`). "Cafeteria é cafeteria, cozinha é cozinha" (responsável, 16/12/2026).
  */
 import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
@@ -91,6 +92,12 @@ export async function definirCodigo(db: Banco, ator: Ator | null, usuarioId: num
 
 export async function desbloquearCodigo(db: Banco, ator: Ator | null, usuarioId: number): Promise<void> {
   const quem = await exigir(db, ator, "codigos.desbloquear", { tipo: "usuario", id: usuarioId });
+  // Ninguém desbloqueia o próprio código (0011, item 4). Desde a decisão 0064 quem desbloqueia (supervisor e gerentes)
+  // também tem código, para a tela da cafeteria: o desbloqueio do próprio fica com outra pessoa (hipótese H6 da 0064).
+  if (usuarioId === quem.usuarioId) {
+    await auditar(db, { usuarioId: quem.usuarioId, acao: "codigos.desbloquear", resultado: "recusado", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { motivo: "proprio_codigo" }, ip: quem.ip });
+    throw new ErroDeRegra("sem_permissao", "Você não pode desbloquear o seu próprio código. Peça a outro supervisor ou ao gerente.");
+  }
   if (!(await cargosVigentes(db, usuarioId)).some((c) => c.unidadeId === quem.unidadeId)) {
     await auditar(db, { usuarioId: quem.usuarioId, acao: "codigos.desbloquear", resultado: "recusado", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { motivo: "fora_da_unidade" }, ip: quem.ip });
     throw new ErroDeRegra("nao_encontrado", "Pessoa não encontrada na sua unidade.");
@@ -288,7 +295,7 @@ export async function ajustarAtivas(trx: Banco, estacaoIds: readonly number[]) {
 
 /**
  * O que o tablet mostra: a estação e as pessoas da cozinha (fotos), com quem está e quem é a ativa. Na tela da cafeteria
- * (decisão 0064) também o atendente e os gerentes.
+ * (decisão 0064) também o atendente, o supervisor e os gerentes.
  */
 export async function telaDaEstacao(db: Banco, token: string | null | undefined) {
   const e = await exigirEstacao(db, token);
@@ -324,7 +331,7 @@ export async function telaDaEstacao(db: Banco, token: string | null | undefined)
   const vistos = new Set<number>();
   return {
     estacao: { id: e.id, nome: e.nome },
-    /** A tela deste tablet é a da cafeteria (decisão 0064): a equipe inclui atendente e gerentes. */
+    /** A tela deste tablet é a da cafeteria (decisão 0064): a equipe inclui atendente, supervisor e gerentes. */
     cafeteria,
     // Hora em que o tablet desliga sozinho (null: ninguém na tela) e quantas prorrogações sobram.
     turno: {
