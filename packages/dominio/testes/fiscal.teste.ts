@@ -10,7 +10,7 @@
  * Os códigos fiscais dos produtos daqui são FICTÍCIOS (só o formato vale); nenhum dado real.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   CARGOS_DO_FISCAL,
@@ -43,6 +43,7 @@ import {
   enviarRodada,
   estornarPagamento,
   lancarItem,
+  limitePorSinalPermitido,
   listarNotas,
   pedirCancelamentoDaNota,
   receberPagamento,
@@ -79,8 +80,17 @@ let instalacao: string;
 const sufixo = randomUUID().slice(0, 6);
 let n = 0;
 const ch = () => `teste-fiscal-${sufixo}-${++n}`;
-/** Opções do worker nos testes: limite curto e sem esperar para consultar. */
-const RAPIDO = { limiteMs: 300, esperaSegundos: 0, perdidoSegundos: 0 };
+/**
+ * O limite de cada chamada ao emissor, nos testes: nunca estoura pelo relógio. Com um limite de relógio curto (era
+ * 300 ms), uma máquina carregada deixava o processo sem CPU por mais que isso no meio de uma chamada normal (o emissor
+ * simulado responde em poucos ms) e a nota virava "sem resposta" sem o teste pedir. Aqui quem decide "sem resposta" é o
+ * simulador (programar) ou o teste, por sinal (o de demora, abaixo), nunca a velocidade da máquina.
+ */
+const nunca = () => new Promise<never>(() => undefined);
+/** Opções do worker nos testes: o limite acima e sem esperar para consultar. */
+const RAPIDO = { limiteEsgotado: nunca, esperaSegundos: 0, perdidoSegundos: 0 };
+/** A contingência do simulador dura isto (não termina sozinha no meio do teste); o teste a encerra com contingenciaAcabou. */
+const CONTINGENCIA_LONGA_SEGUNDOS = 3600;
 const sup = { login: `fiscal.sup.${sufixo}`, senha: SENHA_DE_TESTE };
 // Códigos FICTÍCIOS, só no formato (nada de valor fiscal real).
 const FISCAL_FICTICIO = { ncm: "12345678", cfop: "1234", cst: "123", origem: "9" };
@@ -171,7 +181,10 @@ const respostas = async (pedidoId: number) =>
   (await sql<{ operacao: string; resultado: string | null }>`
     SELECT e.operacao, r.resultado FROM fiscal_envio e JOIN fiscal_documento d ON d.id = e.documento_id LEFT JOIN fiscal_resposta r ON r.envio_id = e.id
     WHERE d.pedido_id = ${pedidoId} ORDER BY e.id`.execute(db)).rows;
-const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** O provedor simulado transmitiu a nota da contingência agora (no lugar de esperar o relógio passar). Só a tabela do simulador. */
+async function contingenciaAcabou(referencia: string) {
+  await sql`UPDATE fiscal_simulador_nota SET contingencia_ate = clock_timestamp() WHERE referencia = ${referencia} AND contingencia_ate IS NOT NULL`.execute(db);
+}
 
 /** Cria a nota do Pago e a envia (o caminho comum do worker). */
 async function emitir(pedidoId: number) {
@@ -274,7 +287,7 @@ describe("o Pago pede a nota", () => {
       for (const p of pedidos) expect(await documentos(p.pedidoId)).toHaveLength(1);
       // Dois workers enviando, com o emissor demorando: cada nota vai UMA vez ao emissor.
       for (const p of pedidos) await emissor.programar("demora", { referencia: p.referencia, parametro: 150 });
-      const e = await Promise.all([enviarNotasPendentes(db, emissor, { limiteMs: 2000 }), enviarNotasPendentes(db2, emissor, { limiteMs: 2000 })]);
+      const e = await Promise.all([enviarNotasPendentes(db, emissor, { limiteEsgotado: nunca }), enviarNotasPendentes(db2, emissor, { limiteEsgotado: nunca })]);
       expect(e[0].autorizadas + e[1].autorizadas).toBe(4);
       for (const p of pedidos) {
         expect(await situacao(p.pedidoId)).toBe("autorizada");
@@ -351,15 +364,164 @@ describe("timeout, demora, resposta duplicada e contingência", () => {
     const lenta = await pagoCom();
     const rapida = await pagoCom();
     await tratarPedidosDeNota(db);
-    await emissor.programar("demora", { referencia: lenta.referencia, parametro: 600 });
     await emissor.programar("demora", { referencia: rapida.referencia, parametro: 30 });
-    await enviarNotasPendentes(db, emissor, { ...RAPIDO, limiteMs: 200 });
+    // Sem relógio, por sinal: a lenta o emissor autoriza do lado dele e segura a resposta; o limite dela estoura nesse
+    // meio. O da rápida nunca estoura: ela responde antes. Mesmo resultado em qualquer máquina, carregada ou não.
+    let soltar = () => undefined as void;
+    const segura = new Promise<void>((r) => (soltar = r));
+    let lentaAutorizadaLa = () => undefined as void;
+    const limiteDaLenta = new Promise<void>((r) => (lentaAutorizadaLa = r));
+    const demorado: EmissorFiscal = {
+      nome: emissor.nome,
+      simulacao: emissor.simulacao,
+      emitir: async (nota) => {
+        const r = await emissor.emitir(nota);
+        if (nota.referencia === lenta.referencia) {
+          lentaAutorizadaLa();
+          await segura;
+        }
+        return r;
+      },
+      consultar: (referencia) => emissor.consultar(referencia),
+      cancelar: (e) => emissor.cancelar(e),
+    };
+    try {
+      await enviarNotasPendentes(db, demorado, { ...RAPIDO, limiteEsgotado: (c) => (c.referencia === lenta.referencia ? limiteDaLenta : nunca()) });
+    } finally {
+      soltar();
+    }
     expect(await situacao(rapida.pedidoId)).toBe("autorizada");
     expect(await situacao(lenta.pedidoId)).toBe("enviando");
     expect((await respostas(lenta.pedidoId)).at(-1)!.resultado).toBe("sem_resposta");
     await consultarNotasEmAberto(db, emissor, RAPIDO);
     expect(await situacao(lenta.pedidoId)).toBe("autorizada");
     expect(await emissor.contar(lenta.referencia)).toMatchObject({ emitir: 1, autorizadas: 1 });
+  });
+
+  it("o limite de relógio (o do worker de sempre): um emissor que nunca responde vira 'sem resposta' e não prende o worker", async () => {
+    // Um emissor mudo estoura o limite em qualquer máquina (só o tempo até lá muda): o teste não depende da velocidade.
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    const mudo: EmissorFiscal = { nome: emissor.nome, simulacao: emissor.simulacao, emitir: () => nunca(), consultar: (r) => emissor.consultar(r), cancelar: (e) => emissor.cancelar(e) };
+    expect((await enviarNotasPendentes(db, mudo, { esperaSegundos: 0, perdidoSegundos: 0, limiteMs: 50 })).semResposta).toBe(1);
+    expect(await situacao(p.pedidoId)).toBe("enviando");
+    const detalhe = (await sql<{ detalhe: string }>`SELECT r.detalhe FROM fiscal_resposta r JOIN fiscal_envio e ON e.id = r.envio_id WHERE e.documento_id = ${await docId(p.pedidoId)}`.execute(db)).rows;
+    expect(detalhe.map((x) => x.detalhe)).toEqual(["O emissor não respondeu em 0.05 s."]);
+    // O emissor nunca a recebeu: a consulta a devolve a pendente e ela sai na volta seguinte.
+    await consultarNotasEmAberto(db, emissor, RAPIDO);
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    expect(await situacao(p.pedidoId)).toBe("autorizada");
+  });
+
+  /**
+   * O relógio do worker de sempre (10 s, decisão 0048), sem `limiteEsgotado` e sem esperar 10 s de verdade: o relógio do
+   * vitest (só setTimeout e clearTimeout) só anda quando o teste manda. A hora, o banco e as promessas seguem de verdade.
+   * `shouldClearNativeTimers`: o pool do PostgreSQL desarma os relógios de verdade que armou antes (conexão parada).
+   * O emissor segura a resposta da nota `referencia` até `soltar` (ou para sempre); `chamado` avisa que o worker já o
+   * chamou, e então o relógio do limite já está armado (comLimite o arma antes de chamar o emissor).
+   */
+  function emissorQueSegura(referencia: string) {
+    let chamou = () => undefined as void;
+    const chamado = new Promise<void>((r) => (chamou = r));
+    let soltar = () => undefined as void;
+    const solto = new Promise<void>((r) => (soltar = r));
+    const segura: EmissorFiscal = {
+      nome: emissor.nome,
+      simulacao: emissor.simulacao,
+      emitir: async (nota) => {
+        if (nota.referencia !== referencia) return emissor.emitir(nota);
+        chamou();
+        await solto;
+        return emissor.emitir(nota);
+      },
+      consultar: (r) => emissor.consultar(r),
+      cancelar: (e) => emissor.cancelar(e),
+    };
+    return { segura, chamado, soltar };
+  }
+  const relogioDoTeste = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldClearNativeTimers: true });
+  const SEM_ESPERA = { esperaSegundos: 0, perdidoSegundos: 0 };
+
+  it("o relógio de 10 s do worker espera o prazo: o emissor que responde aos 9.999 ms deixa a nota autorizada", async () => {
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    const { segura, chamado, soltar } = emissorQueSegura(p.referencia);
+    relogioDoTeste();
+    try {
+      const volta = enviarNotasPendentes(db, segura, SEM_ESPERA); // sem limiteMs nem limiteEsgotado: o padrão do worker
+      await chamado;
+      vi.advanceTimersByTime(9_999); // 1 ms antes dos 10 s: o limite não pode ter estourado
+      soltar(); // só agora o emissor responde
+      await volta;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await situacao(p.pedidoId)).toBe("autorizada");
+    expect(await respostas(p.pedidoId)).toEqual([{ operacao: "emitir", resultado: "autorizada" }]);
+    expect(await emissor.contar(p.referencia)).toMatchObject({ emitir: 1, autorizadas: 1 });
+  });
+
+  it("o relógio de 10 s do worker estoura no prazo: 9.999 ms sem resposta ainda espera; aos 10.000 ms vira 'sem resposta'", async () => {
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    const { segura: mudo, chamado } = emissorQueSegura(p.referencia); // nunca solta: o emissor não responde
+    relogioDoTeste();
+    let terminou = false;
+    try {
+      const volta = enviarNotasPendentes(db, mudo, SEM_ESPERA).finally(() => (terminou = true));
+      await chamado;
+      vi.advanceTimersByTime(9_999);
+      vi.advanceTimersByTime(1); // agora são 10.000 ms
+      await volta;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(terminou).toBe(true);
+    expect(await situacao(p.pedidoId)).toBe("enviando");
+    const detalhe = (await sql<{ detalhe: string }>`SELECT r.detalhe FROM fiscal_resposta r JOIN fiscal_envio e ON e.id = r.envio_id WHERE e.documento_id = ${await docId(p.pedidoId)}`.execute(db)).rows;
+    expect(detalhe.map((x) => x.detalhe)).toEqual(["O emissor não respondeu em 10 s."]);
+    // O emissor nunca a recebeu: a consulta a devolve a pendente e ela sai na volta seguinte.
+    await consultarNotasEmAberto(db, emissor, RAPIDO);
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    expect(await situacao(p.pedidoId)).toBe("autorizada");
+  });
+
+  it("o limite por sinal (só de testes) vale nos testes e é ignorado em servidor: lá vale o relógio do worker", async () => {
+    expect(limitePorSinalPermitido({ NODE_ENV: "test" })).toBe(true); // vitest
+    expect(limitePorSinalPermitido({})).toBe(true); // o script de dados da tela (tsx)
+    expect(limitePorSinalPermitido({ NODE_ENV: "production" })).toBe(false); // toda imagem de servidor
+    expect(limitePorSinalPermitido({ NODE_ENV: "production", ERP_AMBIENTE: "homologacao" })).toBe(false);
+    expect(limitePorSinalPermitido({ NODE_ENV: "test", ERP_AMBIENTE: "producao" })).toBe(false);
+    // No worker, com o relógio parado (só o sinal ou a resposta do emissor decidem), um sinal que já chega esgotado:
+    const esgotado = { ...SEM_ESPERA, limiteEsgotado: () => Promise.resolve() };
+    // fora de servidor ele vale: "sem resposta" na hora (o emissor, mudo, nem chegou a receber a nota);
+    const fora = await pagoCom();
+    await tratarPedidosDeNota(db);
+    relogioDoTeste();
+    try {
+      await enviarNotasPendentes(db, emissorQueSegura(fora.referencia).segura, esgotado);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await respostas(fora.pedidoId)).toEqual([{ operacao: "emitir", resultado: "sem_resposta" }]);
+    await consultarNotasEmAberto(db, emissor, RAPIDO);
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    expect(await situacao(fora.pedidoId)).toBe("autorizada");
+    // com ERP_AMBIENTE=producao ele é ignorado: vale o relógio, o emissor responde e a nota é autorizada.
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    const antes = process.env.ERP_AMBIENTE;
+    process.env.ERP_AMBIENTE = "producao";
+    relogioDoTeste();
+    try {
+      await enviarNotasPendentes(db, emissor, esgotado);
+    } finally {
+      vi.useRealTimers();
+      if (antes === undefined) delete process.env.ERP_AMBIENTE;
+      else process.env.ERP_AMBIENTE = antes;
+    }
+    expect(await situacao(p.pedidoId)).toBe("autorizada");
+    expect(await respostas(p.pedidoId)).toEqual([{ operacao: "emitir", resultado: "autorizada" }]);
   });
 
   it("resposta duplicada: o emissor responde 'já autorizada' e duas consultas ao mesmo tempo trazem a mesma nota: uma autorização só", async () => {
@@ -395,12 +557,12 @@ describe("timeout, demora, resposta duplicada e contingência", () => {
   it("contingência: a nota sai em contingência e a consulta a acompanha até ser autorizada", async () => {
     const p = await pagoCom();
     await tratarPedidosDeNota(db);
-    await emissor.programar("contingencia", { referencia: p.referencia, parametro: 1 });
+    await emissor.programar("contingencia", { referencia: p.referencia, parametro: CONTINGENCIA_LONGA_SEGUNDOS });
     expect((await enviarNotasPendentes(db, emissor, RAPIDO)).contingencia).toBe(1);
     expect(await situacao(p.pedidoId)).toBe("contingencia");
     await consultarNotasEmAberto(db, emissor, RAPIDO);
     expect(await situacao(p.pedidoId)).toBe("contingencia");
-    await esperar(1100);
+    await contingenciaAcabou(p.referencia);
     await consultarNotasEmAberto(db, emissor, RAPIDO);
     expect(await situacao(p.pedidoId)).toBe("autorizada");
     expect(await emissor.contar(p.referencia)).toMatchObject({ emitir: 1, autorizadas: 1 });
@@ -832,7 +994,7 @@ describe("revisão: pagamentos, cancelamento cedo, prazo, número e segredos", (
     const conting = await pagoCom();
     await tratarPedidosDeNota(db);
     await emissor.programar("sem_resposta_nao_recebida", { referencia: enviando.referencia });
-    await emissor.programar("contingencia", { referencia: conting.referencia, parametro: 1 });
+    await emissor.programar("contingencia", { referencia: conting.referencia, parametro: CONTINGENCIA_LONGA_SEGUNDOS });
     await enviarNotasPendentes(db, emissor, RAPIDO);
     expect(await situacao(enviando.pedidoId)).toBe("enviando");
     expect(await situacao(conting.pedidoId)).toBe("contingencia");
@@ -841,7 +1003,7 @@ describe("revisão: pagamentos, cancelamento cedo, prazo, número e segredos", (
       expect((await erroDe(pedirCancelamentoDaNota(db, gerente, { id, motivo: "Cedo demais" }, emissor))).message).toMatch(/ainda não foi autorizada/);
       expect((await verNota(db, gerente, { id }, emissor)).podeCancelar).toBe(false);
     }
-    await esperar(1100);
+    await contingenciaAcabou(conting.referencia);
     await consultarNotasEmAberto(db, emissor, RAPIDO);
     await enviarNotasPendentes(db, emissor, RAPIDO);
     expect(await situacao(enviando.pedidoId)).toBe("autorizada");
