@@ -166,7 +166,8 @@ test("tela da cafeteria: o atendente entra com o código e opera; na chapa ele n
     await escolherTela(gerente, CAFE, "Por tipo de produto", ["Cafeteria cafeteria$"]);
     await cafe.reload();
     const equipe = cafe.getByRole("region", { name: "Equipe da cafeteria" });
-    await equipe.getByRole("button", { name: /Teste atendente/ }).click();
+    // Nome exato: a semente também tem o "Teste atendente dois" (sem código), que aparece na mesma equipe.
+    await equipe.getByRole("button", { name: /^Teste atendente Toque/ }).click();
     await digitar(cafe, "2580");
     await expect(cafe.getByRole("list", { name: "Quem está aqui" }).getByRole("button", { name: "Teste atendente, ativa agora" })).toBeVisible();
     // O café da mesa 7 (do primeiro teste) chega só a este tablet; o atendente inicia e marca pronto.
