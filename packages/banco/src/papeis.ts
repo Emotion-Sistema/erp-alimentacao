@@ -11,7 +11,8 @@
  *               grava nenhuma tabela direto.
  *   erp_loja:   a loja pública (E27 parte 3, decisão 0059): a loja online e a comanda pela mesa. Só as tabelas e as
  *               funções que elas usam (PERMISSOES_DA_LOJA em papeis-regras.ts), sem TRUNCATE e sem função SECURITY
- *               DEFINER; DELETE só nos contadores e na exclusão a pedido da conta do cliente.
+ *               DEFINER; DELETE só nos contadores e na exclusão a pedido da conta do cliente; sem tabela temporária
+ *               (2ª rodada da 0083).
  * As senhas vêm do servidor (/opt/erp/segredos/erp.env) por variável; nunca do Git.
  * ERP_SENHA_SITE e ERP_SENHA_SITE_ORCAMENTO podem faltar num servidor antigo (o atualizar.sh gera as que
  * faltam): aí o papel existe sem login e o site mostra o cardápio (ou o formulário) como indisponível, sem

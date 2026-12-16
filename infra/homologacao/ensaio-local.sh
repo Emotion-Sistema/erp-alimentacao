@@ -122,6 +122,9 @@ como_loja "DELETE FROM pedido" 2>/dev/null && falha "a loja conseguiu apagar ped
 como_loja "TRUNCATE limite_publico" 2>/dev/null && falha "a loja conseguiu truncar"
 como_loja "UPDATE produto SET preco_centavos = 1 WHERE false" 2>/dev/null && falha "a loja conseguiu mudar preço"
 como_loja "CREATE TABLE intrusa (x int)" 2>/dev/null && falha "a loja conseguiu criar tabela"
+# 2ª rodada da 0083: nem tabela temporária (uma com o nome de uma tabela do sistema enganava os gatilhos).
+como_loja "CREATE TEMP TABLE intrusa_temporaria (x int)" 2>/dev/null && falha "a loja conseguiu criar tabela temporária"
+[ "$(sql "SELECT has_database_privilege('erp_loja', current_database(), 'TEMP')")" = f ] || falha "a loja tem permissão de tabela temporária"
 # Decisão 0065 (migração 0082): a loja faz a previsão com quem entrou nos tablets só pela função que devolve números.
 for t in estacao estacao_presenca estacao_tela; do
   como_loja "SELECT * FROM $t LIMIT 1" 2>/dev/null && falha "a loja leu $t (quem está nos tablets)"
@@ -143,7 +146,14 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 [ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
 [ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
 [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento', 'erp_loja') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 3 ] || falha "papéis do site e da loja sem registro de erro curto"
-ok "funções: nenhuma para PUBLIC; aplicativo e worker todas; papéis do site e da loja só as suas"
+# 2ª rodada da 0083: toda função que a loja alcança (as que ela executa, os gatilhos das tabelas que ela grava e os
+# gatilhos adiados) com o caminho de busca fixo, as temporárias por último.
+[ "$(funcoes "p.prolang IN (SELECT oid FROM pg_language WHERE lanname IN ('sql', 'plpgsql'))
+  AND NOT coalesce('search_path=pg_catalog, public, pg_temp' = ANY (p.proconfig), false)
+  AND (has_function_privilege('erp_loja', p.oid, 'EXECUTE') OR p.oid IN (SELECT t.tgfoid FROM pg_trigger t WHERE NOT t.tgisinternal
+    AND (t.tgdeferrable OR has_table_privilege('erp_loja', t.tgrelid, 'INSERT') OR has_table_privilege('erp_loja', t.tgrelid, 'UPDATE')
+         OR has_table_privilege('erp_loja', t.tgrelid, 'DELETE'))))")" = "" ] || falha "função que a loja alcança sem o caminho de busca fixo"
+ok "funções: nenhuma para PUBLIC; aplicativo e worker todas; papéis do site e da loja só as suas; as que a loja alcança com o caminho de busca fixo"
 
 compose run --rm -T ferramentas node_modules/.bin/tsx -e '
   import("./packages/dominio/src/index.ts").then(async (d) => {
