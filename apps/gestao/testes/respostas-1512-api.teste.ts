@@ -289,12 +289,18 @@ describe("tela da cafeteria (decisão 0064): cozinha, atendente, supervisor e ge
   it("o gerente troca a tela da cafeteria para a da cozinha: quem não opera a cozinha sai na hora, com registro; a cozinha fica", async () => {
     const presenca = (cargo: Cargo) =>
       sql<{ saiu_em: Date | null; motivo_saida: string | null }>`SELECT saiu_em, motivo_saida FROM estacao_presenca WHERE estacao_id = ${estacaoCafe} AND usuario_id = ${pessoa.get(cargo)} ORDER BY id DESC LIMIT 1`.execute(db);
+    const ativas = async () =>
+      (await sql<{ usuario_id: number }>`SELECT usuario_id FROM estacao_presenca WHERE estacao_id = ${estacaoCafe} AND saiu_em IS NULL AND ativa_desde IS NOT NULL`.execute(db)).rows.map((x) => x.usuario_id);
     const antes = await sql<{ n: number }>`SELECT count(*)::int AS n FROM estacao_presenca WHERE estacao_id = ${estacaoCafe}`.execute(db);
+    // A cozinheira entra primeiro e o supervisor por último: quem está ativo na hora da troca é alguém que vai sair.
+    expect((await entrarNo(tabletCafe, "cozinheira")).status).toBe(200);
     expect((await entrarNo(tabletCafe, "atendente")).status).toBe(200);
     expect((await entrarNo(tabletCafe, "supervisor")).status).toBe(200);
-    expect((await entrarNo(tabletCafe, "cozinheira")).status).toBe(200);
+    expect(await ativas()).toEqual([pessoa.get("supervisor")]);
     try {
       await escolherTelaDaEstacao(db, gerente, { estacaoId: estacaoCafe, tela: "tipos", tipos: [tipoChapa] });
+      // Saiu o ativo e só a cozinheira ficou: ela vira a ativa na mesma hora (ajustarAtivas), sem tocar na foto.
+      expect(await ativas()).toEqual([pessoa.get("cozinheira")]);
       // Atendente e supervisor saíram (hora e motivo gravados); a presença continua lá: nada é apagado.
       for (const c of ["atendente", "supervisor"] as const) {
         const p = (await presenca(c)).rows[0]!;
@@ -317,6 +323,64 @@ describe("tela da cafeteria (decisão 0064): cozinha, atendente, supervisor e ge
       expect(ev.rows[0]!.por).toBe(pessoa.get("cozinheira"));
       // O atendente não volta a entrar enquanto a tela for a da cozinha.
       expect((await entrarNo(tabletCafe, "atendente")).status).toBe(404);
+    } finally {
+      await escolherTelaDaEstacao(db, gerente, { estacaoId: estacaoCafe, tela: "tipos", tipos: [tipoCafe] });
+      await sql`UPDATE estacao_presenca SET saiu_em = now(), motivo_saida = 'saiu', ativa_desde = NULL WHERE estacao_id = ${estacaoCafe} AND saiu_em IS NULL`.execute(db);
+    }
+  });
+
+  it("corrida: o atendente digita o código enquanto o gerente troca a tela para a da cozinha; ele não fica preso no tablet", async () => {
+    // Uma conexão à parte segura a linha do atendente. A entrada passa pela conferência da tela (ainda da cafeteria) e
+    // para no código (que grava na linha dele). Aí o gerente troca a tela e a linha é solta. Sem depender de relógio:
+    // a troca só acontece depois que o banco mostra a entrada esperando por esta conexão.
+    const trava = criarBanco(process.env.DATABASE_URL_TESTE!, 1);
+    try {
+      const resposta = await trava.connection().execute(async (c) => {
+        await sql`BEGIN`.execute(c);
+        const pid = (await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`.execute(c)).rows[0]!.pid;
+        await sql`SELECT id FROM usuario WHERE id = ${pessoa.get("atendente")} FOR UPDATE`.execute(c);
+        const entrada = entrarNo(tabletCafe, "atendente");
+        try {
+          for (let i = 0; ; i++) {
+            const n = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`.execute(db);
+            if (n.rows[0]!.n > 0) break;
+            if (i > 400) throw new Error("a entrada não chegou a esperar pela linha do atendente");
+            await new Promise((ok) => setTimeout(ok, 25));
+          }
+          await escolherTelaDaEstacao(db, gerente, { estacaoId: estacaoCafe, tela: "tipos", tipos: [tipoChapa] });
+        } finally {
+          await sql`ROLLBACK`.execute(c);
+        }
+        return entrada;
+      });
+      expect(resposta.status, "a entrada é recusada: a tela já é da cozinha").toBe(404);
+      const aberta = await sql<{ n: number }>`SELECT count(*)::int AS n FROM estacao_presenca WHERE estacao_id = ${estacaoCafe} AND usuario_id = ${pessoa.get("atendente")} AND saiu_em IS NULL`.execute(db);
+      expect(aberta.rows[0]!.n, "atendente preso no tablet da cozinha").toBe(0);
+      const recusa = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${pessoa.get("atendente")} AND acao = 'estacao.entrar' AND resultado = 'recusado' AND alvo_id = ${estacaoCafe} AND detalhes->>'motivo' = 'tela_trocada'`.execute(db);
+      expect(recusa.rows[0]!.n, "a recusa fica registrada").toBe(1);
+      // A cozinha continua entrando na tela nova.
+      expect((await entrarNo(tabletCafe, "cozinheira")).status).toBe(200);
+    } finally {
+      await trava.destroy();
+      await escolherTelaDaEstacao(db, gerente, { estacaoId: estacaoCafe, tela: "tipos", tipos: [tipoCafe] });
+      await sql`UPDATE estacao_presenca SET saiu_em = now(), motivo_saida = 'saiu', ativa_desde = NULL WHERE estacao_id = ${estacaoCafe} AND saiu_em IS NULL`.execute(db);
+    }
+  });
+
+  it("troca de tela com o turno de alguém já acabado: essa pessoa sai como 'expirou', na hora do fim do turno, e não como tela trocada", async () => {
+    expect((await entrarNo(tabletCafe, "atendente")).status).toBe(200);
+    const desde = (await sql<{ id: string }>`SELECT coalesce(max(id), 0)::text AS id FROM auditoria`.execute(db)).rows[0]!.id;
+    // O turno dele acabou há 3 horas e ninguém abriu o tablet desde então (a presença ainda não foi fechada).
+    await sql`UPDATE estacao_presenca SET entrou_em = now() - interval '10 hours', expira_em = now() - interval '3 hours' WHERE estacao_id = ${estacaoCafe} AND saiu_em IS NULL`.execute(db);
+    try {
+      await escolherTelaDaEstacao(db, gerente, { estacaoId: estacaoCafe, tela: "tipos", tipos: [tipoChapa] });
+      const p = await sql<{ motivo: string; na_hora: boolean }>`SELECT motivo_saida AS motivo, saiu_em = expira_em AS na_hora FROM estacao_presenca
+        WHERE estacao_id = ${estacaoCafe} AND usuario_id = ${pessoa.get("atendente")} ORDER BY id DESC LIMIT 1`.execute(db);
+      expect(p.rows[0]).toEqual({ motivo: "expirou", na_hora: true });
+      const trocada = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${pessoa.get("atendente")} AND acao = 'estacao.sair' AND alvo_id = ${estacaoCafe} AND detalhes->>'motivo' = 'tela_trocada' AND id > ${desde}::bigint`.execute(db);
+      expect(trocada.rows[0]!.n).toBe(0);
+      const troca = await sql<{ sairam: number[] }>`SELECT detalhes->'sairam' AS sairam FROM auditoria WHERE acao = 'estacoes.gerenciar' AND alvo_id = ${estacaoCafe} AND detalhes->>'operacao' = 'tela' ORDER BY id DESC LIMIT 1`.execute(db);
+      expect(troca.rows[0]!.sairam).toEqual([]);
     } finally {
       await escolherTelaDaEstacao(db, gerente, { estacaoId: estacaoCafe, tela: "tipos", tipos: [tipoCafe] });
       await sql`UPDATE estacao_presenca SET saiu_em = now(), motivo_saida = 'saiu', ativa_desde = NULL WHERE estacao_id = ${estacaoCafe} AND saiu_em IS NULL`.execute(db);

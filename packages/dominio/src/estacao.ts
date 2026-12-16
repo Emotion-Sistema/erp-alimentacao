@@ -258,16 +258,22 @@ export async function exigirEstacao(db: Banco, token: string | null | undefined)
 
 /** Fim do turno saiu sozinho: fecha presenças vencidas. */
 async function fecharVencidas(db: Banco) {
-  await db.transaction().execute(async (trx) => {
-    const fechadas = await trx
-      .updateTable("estacao_presenca")
-      .set({ saiu_em: sql`expira_em`, motivo_saida: "expirou" })
-      .where("saiu_em", "is", null)
-      .where("expira_em", "<=", new Date())
-      .returning("estacao_id")
-      .execute();
-    await ajustarAtivas(trx, fechadas.map((f) => f.estacao_id));
-  });
+  await db.transaction().execute((trx) => fecharVencidasNa(trx));
+}
+
+/**
+ * O mesmo, dentro de uma transação já aberta; com `estacaoId`, só nessa estação. Quem já passou do fim do turno sai com
+ * "expirou", na hora em que o turno acabou (decisão 0064: a troca de tela não transforma isso em "tela trocada").
+ */
+export async function fecharVencidasNa(trx: Banco, estacaoId?: number) {
+  let q = trx
+    .updateTable("estacao_presenca")
+    .set({ saiu_em: sql`expira_em`, motivo_saida: "expirou" })
+    .where("saiu_em", "is", null)
+    .where("expira_em", "<=", new Date());
+  if (estacaoId !== undefined) q = q.where("estacao_id", "=", estacaoId);
+  const fechadas = await q.returning("estacao_id").execute();
+  await ajustarAtivas(trx, fechadas.map((f) => f.estacao_id));
 }
 
 /** Trava a estação (e a pessoa) até o fim da transação: mudanças na mesma tela entram em fila. */
@@ -418,8 +424,12 @@ export async function entrarNaEstacao(db: Banco, token: string | null | undefine
   if (!cargo) throw new ErroDeRegra("nao_encontrado", "Pessoa não encontrada nesta estação.");
   await conferirCodigo(db, usuarioId, codigo, { estacaoId: e.id, unidadeId: e.unidade_id, acao: "estacao.entrar" });
 
-  await db.transaction().execute(async (trx) => {
+  const entrou = await db.transaction().execute(async (trx) => {
     await travar(trx, e.id, usuarioId);
+    // A tela pode ter mudado entre a conferência lá em cima e esta trava (o gerente troca a tela enquanto a pessoa digita
+    // o código). Com a estação travada, a troca de tela espera esta transação, e a leitura abaixo já vê a tela que vale.
+    // Quem não é da cozinha só entra se a tela ainda for a da cafeteria (decisão 0064): não fica preso na tela da cozinha.
+    if (!ehDaEstacao(cargo) && !(await ehTelaDaCafeteria(trx, e.id))) return false;
     const agora = new Date();
     const anteriores = await trx
       .updateTable("estacao_presenca")
@@ -444,7 +454,13 @@ export async function entrarNaEstacao(db: Banco, token: string | null | undefine
     // a estação de onde ela saiu pode ter ficado com uma pessoa só
     await ajustarAtivas(trx, anteriores.map((a) => a.estacao_id).filter((id) => id !== e.id));
     await auditar(trx, { usuarioId, acao: "estacao.entrar", resultado: "permitido", alvoTipo: "estacao", alvoId: e.id, detalhes: { cargo } });
+    return true;
   });
+  if (!entrou) {
+    // Registrado fora da transação, para a recusa não se perder.
+    await auditar(db, { usuarioId, acao: "estacao.entrar", resultado: "recusado", alvoTipo: "estacao", alvoId: e.id, detalhes: { cargo, motivo: "tela_trocada" } });
+    throw new ErroDeRegra("nao_encontrado", "Pessoa não encontrada nesta estação.");
+  }
 }
 
 const dadosPessoa = z.object({ usuarioId: z.number().int().positive() });

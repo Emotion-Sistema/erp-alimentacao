@@ -2,7 +2,7 @@
 
 - Data: 16/12/2026
 - Status: proposta. Branch `fix/permissoes-respostas-1512` (sem migração: a matriz vive no código). H2 e H3 respondidas
-  pelo responsável em 16/12/2026 (seção própria). H1, H4, H5 e H6 aguardam o "ok".
+  pelo responsável em 16/12/2026 (seção própria). H1, H4, H5, H6 e H7 aguardam o "ok".
 - Assunto da sessão: ajustes das respostas do responsável de 15/12/2026 (RC-12; muda as decisões 0011, 0035 e 0042)
 
 ## Contexto
@@ -39,6 +39,11 @@ Respostas do responsável em 15/12/2026 (página de andamento, `cerebro/para-voc
    Nada é apagado e não precisou de migração. Antes, o atendente ficava preso: a presença continuava, ele sumia da Equipe e
    não conseguia sair pela tela. Quem opera as duas telas (a cozinha) fica. Ex.: tablet da cafeteria virou da chapa: o
    atendente e o supervisor saem; a cozinheira fica e vira a ativa se for a única.
+   Ajustes da 2ª revisão (16/12/2026): **(a)** quem digita o código no mesmo instante em que o gerente troca a tela não
+   fica preso: a entrada confere de novo, já com a estação travada, se a tela ainda é a da cafeteria; se não for, quem não é
+   da cozinha é recusado (404) e a recusa fica registrada (`estacao.entrar`, `motivo: tela_trocada`). **(b)** Quem já
+   passou do fim do turno, mas ainda não tinha sido fechado, sai como `expirou`, na hora em que o turno acabou, e não como
+   "tela trocada".
 5. **Código pessoal:** passa a valer para quem opera a cafeteria (o próprio em Minha conta, ou pelo gerente em
    Funcionários), agora também o supervisor. Caixa, financeiro, motoboy, contador, administrador e sócio investidor
    continuam sem.
@@ -67,6 +72,11 @@ Respostas do responsável em 15/12/2026 (página de andamento, `cerebro/para-voc
   gerentes) agora também tem código, por causa da cafeteria. A regra da 0011 (item 4: "a própria pessoa não se
   desbloqueia") passa a valer para eles também: o pedido é recusado (403) e registrado; outro supervisor ou o gerente
   desbloqueia.
+- **H7 (nova, 16/12/2026, achado do revisor).** **O supervisor desbloqueia o código de qualquer pessoa da unidade,
+  inclusive o do gerente e o do sócio gerente; ninguém desbloqueia o próprio.** Hoje o desbloqueio só confere a unidade e
+  que não é o próprio código; não compara cargos (o supervisor está abaixo do gerente). A regra não mudou nesta decisão:
+  fica como está até o responsável confirmar. Se a resposta for "não", o desbloqueio passa a exigir poder dar todos os
+  cargos da pessoa (como já é para definir o código de outra pessoa).
 
 ## Alternativas descartadas
 - Tirar a exigência de área só para o `custos.ver`: daria leitura de todas as áreas a quem cuida de uma só (regra
@@ -85,7 +95,11 @@ Respostas do responsável em 15/12/2026 (página de andamento, `cerebro/para-voc
   item e o do gerente inclui; falha se o `esconderEmContagem` sair), quem entra e toca no tablet da cafeteria (supervisor
   incluído), ninguém de fora da cozinha entra na chapa nem na tela mista, o toque de quem foi posto no tablet por fora da
   regra recusado e registrado, a troca de tela que tira atendente e supervisor (presença fechada, auditoria em nome de
-  cada um, a cozinheira fica e opera), a volta para a cafeteria sem tirar a cozinha, o código pessoal por cargo e a H6.
+  cada um; o supervisor era o ativo e a cozinheira, que fica sozinha, vira a ativa e o toque sai em nome dela; falha se o
+  `ajustarAtivas` da troca sair), a corrida entre digitar o código e trocar a tela (a linha da pessoa é segurada numa
+  conexão à parte e a troca só acontece quando o banco mostra a entrada esperando; falha sem a nova conferência), a
+  presença já vencida que sai como `expirou` (falha sem fechar as vencidas antes), a volta para a cafeteria sem tirar a
+  cozinha, o código pessoal por cargo e a H6.
 - `apps/gestao/testes/matriz-api.teste.ts`: o tablet recebe `podeOperar` e nenhuma lista de permissões.
 - `packages/dominio/testes/matriz.teste.ts` e `apps/gestao/testes/matriz-api.teste.ts` com a matriz nova.
 - Testes de tela: `conferencia-final.spec.ts` (Custos no menu do financeiro) e `producao-telas.spec.ts` (atendente inicia e

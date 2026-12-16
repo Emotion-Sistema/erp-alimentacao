@@ -20,7 +20,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAviso } from "./avisos";
 import { ErroDeRegra } from "./erros";
-import { acaoDeOperar, ajustarAtivas, atorDaEstacao, exigirEstacao } from "./estacao";
+import { acaoDeOperar, ajustarAtivas, atorDaEstacao, exigirEstacao, fecharVencidasNa } from "./estacao";
 import { pode, type Cargo } from "./permissoes";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
@@ -95,6 +95,8 @@ export async function escolherTelaDaEstacao(db: Banco, ator: Ator | null, dados:
     // Quem não opera a tela nova (a mesma regra de cada toque: `acaoDeOperar`) sai agora. A estação já está travada (FOR
     // UPDATE acima): ninguém entra nem sai dela até esta transação terminar.
     const acao = await acaoDeOperar(trx, { tela: d.tela, tipos });
+    // Quem já passou do fim do turno sai antes, com "expirou" e a hora do fim do turno; não vira "tela trocada".
+    await fecharVencidasNa(trx, e.id);
     const dentro = (await sql<{ id: string; usuario_id: number; cargo: Cargo }>`
       SELECT id::text AS id, usuario_id, cargo FROM estacao_presenca WHERE estacao_id = ${e.id} AND saiu_em IS NULL ORDER BY id`.execute(trx)).rows;
     const fora = dentro.filter((p) => !pode(p.cargo, acao));
