@@ -2,7 +2,7 @@
 
 - Data: 16/12/2026
 - Status: proposta. Branch `fix/permissoes-respostas-1512` (sem migração: a matriz vive no código). H2 e H3 respondidas
-  pelo responsável em 16/12/2026 (seção própria). H1, H4, H5, H6 e H7 aguardam o "ok".
+  pelo responsável em 16/12/2026 (seção própria). H6 e H7 aprovadas pelo responsável em 16/12/2026. H1, H4 e H5 aguardam o "ok".
 - Assunto da sessão: ajustes das respostas do responsável de 15/12/2026 (RC-12; muda as decisões 0011, 0035 e 0042)
 
 ## Contexto
@@ -68,15 +68,14 @@ Respostas do responsável em 15/12/2026 (página de andamento, `cerebro/para-voc
   produção); o sistema inteiro continua pedindo senha e segundo fator.
 - **H5.** No tablet da cafeteria, quem está ativo é quem toca (como na cozinha); o atendente que entrou e foi atender
   continua na tela até sair ou o turno acabar.
-- **H6 (nova, 16/12/2026).** **Ninguém desbloqueia o próprio código de 4 números.** Quem desbloqueia códigos (supervisor e
+- **H6 (nova, 16/12/2026; H6 aprovada pelo responsável em 16/12/2026, "ok").** **Ninguém desbloqueia o próprio código de 4 números.** Quem desbloqueia códigos (supervisor e
   gerentes) agora também tem código, por causa da cafeteria. A regra da 0011 (item 4: "a própria pessoa não se
   desbloqueia") passa a valer para eles também: o pedido é recusado (403) e registrado; outro supervisor ou o gerente
   desbloqueia.
-- **H7 (nova, 16/12/2026, achado do revisor).** **O supervisor desbloqueia o código de qualquer pessoa da unidade,
+- **H7 (nova, 16/12/2026, achado do revisor; H7 aprovada pelo responsável em 16/12/2026, "ok").** **O supervisor desbloqueia o código de qualquer pessoa da unidade,
   inclusive o do gerente e o do sócio gerente; ninguém desbloqueia o próprio.** Hoje o desbloqueio só confere a unidade e
-  que não é o próprio código; não compara cargos (o supervisor está abaixo do gerente). A regra não mudou nesta decisão:
-  fica como está até o responsável confirmar. Se a resposta for "não", o desbloqueio passa a exigir poder dar todos os
-  cargos da pessoa (como já é para definir o código de outra pessoa).
+  que não é o próprio código; não compara cargos (o supervisor está abaixo do gerente). Confirmado pelo responsável: fica
+  assim, sem mudança no código.
 
 ## Alternativas descartadas
 - Tirar a exigência de área só para o `custos.ver`: daria leitura de todas as áreas a quem cuida de uma só (regra

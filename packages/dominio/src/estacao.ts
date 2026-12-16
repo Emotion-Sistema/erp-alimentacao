@@ -93,7 +93,7 @@ export async function definirCodigo(db: Banco, ator: Ator | null, usuarioId: num
 export async function desbloquearCodigo(db: Banco, ator: Ator | null, usuarioId: number): Promise<void> {
   const quem = await exigir(db, ator, "codigos.desbloquear", { tipo: "usuario", id: usuarioId });
   // Ninguém desbloqueia o próprio código (0011, item 4). Desde a decisão 0064 quem desbloqueia (supervisor e gerentes)
-  // também tem código, para a tela da cafeteria: o desbloqueio do próprio fica com outra pessoa (hipótese H6 da 0064).
+  // também tem código, para a tela da cafeteria: o desbloqueio do próprio fica com outra pessoa (H6 da 0064, aprovada em 16/12/2026).
   if (usuarioId === quem.usuarioId) {
     await auditar(db, { usuarioId: quem.usuarioId, acao: "codigos.desbloquear", resultado: "recusado", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { motivo: "proprio_codigo" }, ip: quem.ip });
     throw new ErroDeRegra("sem_permissao", "Você não pode desbloquear o seu próprio código. Peça a outro supervisor ou ao gerente.");
