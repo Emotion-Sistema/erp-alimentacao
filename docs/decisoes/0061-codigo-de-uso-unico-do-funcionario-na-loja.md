@@ -134,6 +134,8 @@ Mantido o que já existe: o cliente desliga na loja ("Desligar"); o vínculo gan
 conta com um código novo também desliga a de antes (item 2). A gestão não desliga (pendência, se o responsável quiser).
 
 ## Hipóteses para o "ok" do responsável
+
+**Aprovadas pelo responsável em 16/12/2026** ("ok" na página de andamento, depois da explicação de onde o código é usado). A H9 foi respondida pela decisão 0062 (chave de desconto escolhida pela gerência).
 - **H1.** Quem gera é o próprio funcionário, logado na gestão, na tela "Ligar minha conta da loja online" (pelo menu da
   conta, por Minha conta e pela busca), com ação própria na matriz para todos os cargos.
 - **H2.** O código tem 10 caracteres em dois grupos de 5 (revisão: eram 8) e aparece uma vez só; ao recarregar a tela,
