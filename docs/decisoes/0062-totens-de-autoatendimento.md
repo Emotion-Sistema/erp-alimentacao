@@ -61,8 +61,10 @@ Hipóteses: H1 a H10, abaixo.
 - **H2** O totem usa os mesmos horários de venda da loja.
 - **H3** O totem oferece "Comer aqui" (`tipo='balcao'`) e "Levar" (`tipo='retirada'`).
 - **H4** Pede só o nome para chamar, opcional; sem conta, sem histórico e sem cadastro no totem (aparelho compartilhado).
+  **Revista em 16/12/2026 pelo pedido do responsável (ideia nº 21): veja o adendo "Totem ligado à conta do app".**
 - **H5** Sem desconto de funcionário e sem convênio no totem na primeira versão (ficam para depois, pelo código de uso
-  único da 0061).
+  único da 0061). **Revista em 16/12/2026 (ideia nº 21): descontos e pontos da conta valem no totem; só o convênio fica
+  fora.**
 - **H6** Sem internet, o totem não vende.
 - **H7** "Vende no totem" por produto, ligado por padrão para o que vende na loja.
 - **H8** Inatividade: o carrinho zera depois de 90 segundos sem toque, com aviso de 15 segundos antes.
@@ -98,3 +100,53 @@ Hipóteses: H1 a H10, abaixo.
 - Totem revogado não lista cardápio nem cria pedido; totem sem sinal gera alerta aos gerentes.
 - Relatório de vendas e histórico separam o que veio do totem.
 - Teste na loja com o aparelho exato do totem e da maquininha, registrado (RC-04).
+
+## Adendo (16/12/2026): totem ligado à conta do app do cliente (ideia nº 21, proposta)
+Pedido do responsável: "o totem conversar diretamente com o app da empresa: o cliente que apontar o QR Code pode fazer o
+pedido no app ou no totem, já conectado nos dois na conta dele, e os pontos e descontos valem da mesma forma. Somente
+convênios ficam de fora."
+
+Fatos (código em `main`, 8ff1543):
+- O app do cliente é o `apps/loja` (RC-21: "um aplicativo só"). A conta é `cliente_conta` com os dados em
+  `cliente_dados`; entra por código de 6 dígitos no e-mail; sessão `cliente_sessao` (só o resumo do segredo, cookie de
+  90 dias) (migração 0070; `cliente-conta.ts`). O envio real do e-mail ainda não existe (só simulador,
+  `cliente-codigo-envio.ts`).
+- O desconto da conta já é calculado num lugar só, `descontoDaConta` (`cliente-conta.ts:556`), e **já tem a opção
+  `{ convenio: false }`**: o totem usa a mesma função sem convênio. Vale o maior desconto (ideias 10 e 12).
+- O pedido online já guarda a conta (`loja_pedido.conta_id`, migração 0074).
+- O Clube só tem as regras (migração 0018). `descontoDoClube` existe, mas nenhum pedido o usa; **não existe saldo de
+  pontos** em lugar nenhum. Histórico de pedidos na conta também não existe (fica para a E28).
+- Precedentes de "ligar dois aparelhos" sem senha: QR da mesa (código sorteado, só o resumo no banco, troca ao gerar de
+  novo; `mesa-qr.ts`), código de uso único (0061) e aprovação pelo celular (E18).
+
+Proposta:
+1. **Entrar com o celular:** a tela inicial do totem mostra um QR Code que muda a cada uso (código sorteado, vale 2
+   minutos e uma vez só, só o resumo no banco, preso àquele totem). O cliente aponta a câmera; o app abre "Conectar ao
+   Totem 2 como Ana?". Com o toque, o servidor liga a sessão do totem à conta. Quem não tem conta faz o cadastro no
+   próprio celular, no mesmo passo. Nada se digita no totem.
+2. **Carrinho único no servidor:** o carrinho da sessão do totem fica no servidor; o totem e o celular mostram o mesmo
+   carrinho e os dois podem mexer e pagar (no totem: QR do Pix ou maquininha; no celular: Pix ou cartão online, que já
+   existem). O pedido continua sendo do totem: canal `loja`, preço e horário da loja, retirada no balcão. O delivery do
+   app segue como é (preço e horário do delivery).
+3. **Desconto:** `descontoDaConta(..., { convenio: false })` mais o desconto do Clube como terceiro candidato, valendo o
+   maior. Funcionário com a conta ligada (0061) tem o desconto dele, como no delivery.
+4. **Pontos:** um só registro de pontos por conta (lançamento quando o pagamento é confirmado, compensatório na
+   devolução), o mesmo para app, totem e mesa. É o Clube do RC-21, construído uma vez.
+5. **Depois do pedido:** o celular mostra a senha, a etapa e o "pronto" (acompanhamento da E28); o cliente não precisa
+   ficar perto do totem.
+6. **Desligar:** botão "Sair" no totem e no celular; sai sozinho ao pagar, ao cancelar e por inatividade. O totem mostra
+   só o primeiro nome e os pontos; nunca e-mail, telefone, CPF ou endereço.
+
+Alternativas descartadas: digitar e-mail e código no totem (lento e expõe o e-mail na tela); o totem ler um QR do
+celular com câmera (depende de câmera no totem e de print do QR).
+
+Consequências: o totem passa a depender da conta do cliente (envio real do e-mail), do Clube (pontos e desconto, com
+as respostas pendentes do responsável desde 19/11/2026) e do acompanhamento da E28. Riscos: funcionário emprestar o
+celular para o desconto (o mesmo risco aceito no delivery); alguém apontar o QR de um totem em uso (o QR some depois do
+primeiro uso e o totem mostra o nome conectado, com "Sair").
+
+Hipóteses do adendo (para o "ok"): **H11** QR que muda a cada uso, 2 minutos, uma vez. **H12** Carrinho único no
+servidor; pedido começado no totem é sempre do totem (preço da loja), mesmo pago no celular. **H13** No totem vale
+desconto de funcionário (conta ligada) e do Clube, o maior deles; convênio nunca. **H14** Pontos em todo pagamento
+confirmado da conta, em qualquer canal. **H15** O totem mostra só o primeiro nome e os pontos. **H16** Desliga ao pagar,
+cancelar, tocar "Sair" ou 90 segundos sem toque.
