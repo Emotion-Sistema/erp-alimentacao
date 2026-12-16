@@ -4,7 +4,7 @@ import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
 import { CARGOS, CARGOS_COM_SEGUNDO_FATOR, pode, podeAtribuir } from "./permissoes";
 import { hashSenha, SENHA_MINIMO } from "./senha";
-import { ajustarAtivas, travarEstacoes } from "./estacao";
+import { ajustarAtivas, naOrdemDosTablets } from "./estacao";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
 import { chaveDoDesconto, chavesDoDesconto, type ChaveDoDesconto } from "./funcionario-desconto";
 
@@ -174,46 +174,6 @@ async function travarEConferir(trx: Banco, quem: Ator, usuarioId: number, cargos
     throw new ErroDeRegra("conflito", "Os cargos dessa pessoa mudaram agora há pouco. Atualize a tela e tente de novo.");
   }
   return agora;
-}
-
-/** Os tablets (estações) onde a pessoa tem presença aberta, em ordem de id. */
-async function tabletsDaPessoa(db: Banco, usuarioId: number): Promise<number[]> {
-  const r = await sql<{ estacao_id: number }>`
-    SELECT DISTINCT estacao_id FROM estacao_presenca WHERE usuario_id = ${usuarioId} AND saiu_em IS NULL ORDER BY estacao_id`.execute(db);
-  return r.rows.map((x) => x.estacao_id);
-}
-
-/** Sinal interno: a pessoa entrou em outro tablet entre a leitura e a trava; a transação é desfeita e refeita. */
-class EntrouEmOutroTablet extends Error {}
-const TENTATIVAS_NA_ORDEM = 3;
-
-/**
- * Transação de quem tira a pessoa dos tablets (tirar cargo, desligar), na ordem de travas de toda a estação (decisão
- * 0064, item e): primeiro os tablets onde ela está (em ordem de id), depois a linha dela, depois as presenças. É a ordem
- * da entrada (estações, depois a pessoa), do "Sair", da troca de tela e da limpeza das vencidas (estação, depois a
- * presença e a auditoria em nome dela, que segura a linha dela pela chave estrangeira). Antes a linha da pessoa vinha
- * primeiro e o tablet por último: com a entrada em outro tablet, o "Sair" ou a troca de tela no mesmo instante, as duas
- * esperavam uma pela outra (impasse).
- *
- * Os tablets são lidos antes da transação. Com a linha da pessoa travada ninguém a põe em outro tablet (a entrada também
- * trava essa linha), então a lista é conferida de novo ali: se ela entrou em um tablet que não foi travado, a transação
- * é desfeita e refeita com a lista nova (até 3 vezes; depois, 409 para tentar de novo).
- */
-async function naOrdemDosTablets<T>(db: Banco, usuarioId: number, fazer: (trx: Banco) => Promise<T>): Promise<T> {
-  for (let tentativa = 1; ; tentativa++) {
-    const tablets = await tabletsDaPessoa(db, usuarioId);
-    try {
-      return await db.transaction().execute(async (trx) => {
-        await travarEstacoes(trx, tablets);
-        await sql`SELECT id FROM usuario WHERE id = ${usuarioId} FOR UPDATE`.execute(trx);
-        if ((await tabletsDaPessoa(trx, usuarioId)).some((id) => !tablets.includes(id))) throw new EntrouEmOutroTablet();
-        return fazer(trx);
-      });
-    } catch (e) {
-      if (!(e instanceof EntrouEmOutroTablet)) throw e;
-      if (tentativa >= TENTATIVAS_NA_ORDEM) throw new ErroDeRegra("conflito", "Essa pessoa acabou de entrar em outro tablet. Tente de novo.");
-    }
-  }
 }
 
 const dadosCargo = z.object({ cargo: z.enum(CARGOS), unidadeId: z.number().int().positive().optional() });

@@ -975,6 +975,250 @@ describe("tela da cafeteria (decisão 0064): cozinha, atendente, supervisor e ge
     }
   });
 
+  // ------------------------------------------------ 5ª revisão (16/12/2026): a entrada também na ordem dos tablets
+  // A entrada lia "de onde a pessoa sai" antes de travar e não conferia de novo com a pessoa travada (prova R: impasse);
+  // e não relia se a pessoa continuava ativa e com o mesmo cargo (provas S e T). O laço de refazer só era exercitado até a
+  // 2ª tentativa (prova Q). Também sem relógio: cada passo espera o banco mostrar a operação parada atrás de uma conexão.
+
+  /** Conexão à parte com a transação aberta; `fechar` grava (COMMIT) ou desfaz (ROLLBACK) e solta as travas. */
+  async function conexao() {
+    const b = criarBanco(process.env.DATABASE_URL_TESTE!, 1);
+    let liberar!: (como: "COMMIT" | "ROLLBACK") => void;
+    const fim = new Promise<"COMMIT" | "ROLLBACK">((ok) => (liberar = ok));
+    let pronta!: (x: { c: Banco; pid: number }) => void;
+    const aberta = new Promise<{ c: Banco; pid: number }>((ok) => (pronta = ok));
+    const feito = b
+      .connection()
+      .execute(async (c) => {
+        await sql`BEGIN`.execute(c);
+        pronta({ c, pid: (await sql<{ pid: number }>`SELECT pg_backend_pid() AS pid`.execute(c)).rows[0]!.pid });
+        await sql.raw(await fim).execute(c);
+      })
+      .finally(() => b.destroy());
+    const { c, pid } = await aberta;
+    return { c, pid, fechar: async (como: "COMMIT" | "ROLLBACK") => { liberar(como); await feito; } };
+  }
+  /** Espera alguma conexão parada atrás da conexão `pid` (ou que a operação acompanhada termine antes: "pronto"). */
+  async function esperarAtrasDe(pid: number, terminou: () => boolean): Promise<"esperando" | "pronto"> {
+    for (let i = 0; ; i++) {
+      if (terminou()) return "pronto";
+      const q = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`.execute(db);
+      if (q.rows[0]!.n > 0) return "esperando";
+      if (i > 400) throw new Error(`ninguém parou atrás da conexão ${pid}`);
+      await new Promise((ok) => setTimeout(ok, 25));
+    }
+  }
+  /** Muda a pessoa de tablet direto no banco, pela conexão `c` (que já segura um tablet ou a pessoa). */
+  const moverDireto = async (c: Banco, usuarioId: number, de: number, para: number) => {
+    await sql`UPDATE estacao_presenca SET saiu_em = now(), motivo_saida = 'outra_estacao', ativa_desde = NULL WHERE usuario_id = ${usuarioId} AND estacao_id = ${de} AND saiu_em IS NULL`.execute(c);
+    await sql`INSERT INTO estacao_presenca (estacao_id, usuario_id, cargo, expira_em, ativa_desde) VALUES (${para}, ${usuarioId}, 'cozinheira', now() + interval '2 hours', now())`.execute(c);
+  };
+  const recusasDaEntrada = async (usuarioId: number, estacaoId: number) =>
+    (await sql<{ motivo: string }>`SELECT detalhes->>'motivo' AS motivo FROM auditoria WHERE usuario_id = ${usuarioId} AND acao = 'estacao.entrar' AND resultado = 'recusado' AND alvo_id = ${estacaoId} ORDER BY id`.execute(db)).rows.map((x) => x.motivo);
+  const cargosDe = async (usuarioId: number) =>
+    (await sql<{ c: string }>`SELECT perfil_codigo AS c FROM usuario_perfil WHERE usuario_id = ${usuarioId} AND removido_em IS NULL ORDER BY 1`.execute(db)).rows.map((x) => x.c);
+  const auditoriasDeTirar = async (usuarioId: number) =>
+    (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE acao = 'usuarios.gerenciar' AND alvo_id = ${usuarioId} AND detalhes->>'operacao' = 'tirar_cargo'`.execute(db)).rows[0]!.n;
+
+  it.each(["atendente", "cozinheira"] as const)(
+    "sem impasse (prova R): a entrada lê 'de onde sai' velho (a pessoa entrou em outro tablet no meio) contra tirar cargo (%s); a entrada refaz",
+    async (tirado) => {
+      // A entrada em E lê que a pessoa não está em nenhum tablet e para em E. A pessoa entra em F. A entrada em E pega E e
+      // para na pessoa; tirar cargo trava F e para na pessoa atrás dela. Sem a nova conferência, a entrada fechava a
+      // presença em F e pedia F (preso por tirar cargo), que esperava a pessoa (presa pela entrada): impasse (40P01, 500).
+      const E = await novoTablet(`R E ${tirado}`, [tipoChapa]);
+      const F = await novoTablet(`R F ${tirado}`, [tipoChapa]);
+      const p = await novaPessoa(`R ${tirado}`, ["cozinheira", "atendente"]);
+      try {
+        const h1 = await conexao();
+        await sql`SELECT id FROM estacao WHERE id = ${E.id} FOR SHARE`.execute(h1.c);
+        const entradaE = acompanhar(entrarId(E.tablet, p));
+        const w1 = await esperarAtrasDe(h1.pid, () => entradaE.feito);
+        expect((await entrarId(F.tablet, p)).status, "entra em F").toBe(200);
+        const h2 = await conexao();
+        await sql`SELECT id FROM usuario WHERE id = ${p} FOR UPDATE`.execute(h2.c);
+        await h1.fechar("ROLLBACK");
+        const w2 = await esperarAtrasDe(h2.pid, () => entradaE.feito);
+        const tira = acompanhar(tirarCargo(db, gerente, p, { cargo: tirado }));
+        const w3 = await esperarNaTrava(2, () => tira.feito);
+        await h2.fechar("ROLLBACK");
+        expect([w1, w2, w3]).toEqual(["esperando", "esperando", "esperando"]);
+        expect(await resultado(tira), "tirar cargo").toBe("ok");
+        expect(await cargosDe(p)).toEqual(["atendente", "cozinheira"].filter((c) => c !== tirado));
+        if (tirado === "atendente") {
+          // O cargo de entrada (cozinheira) continua: a entrada refaz com F na lista e passa.
+          expect(await status(entradaE), "entrada em E").toBe(200);
+          expect(await abertas(E.id)).toEqual([{ usuario_id: p, ativa: true }]);
+          expect(await ultimaPresenca(F.id, p)).toEqual({ aberta: false, motivo: "outra_estacao" });
+        } else {
+          // O cargo de entrada foi tirado no meio: a entrada é recusada (409) e não grava a presença com o cargo tirado.
+          expect(await status(entradaE), "entrada em E").toBe(409);
+          expect(await abertas(E.id)).toEqual([]);
+          expect(await ultimaPresenca(F.id, p)).toEqual({ aberta: false, motivo: "saiu" });
+          expect(await recusasDaEntrada(p, E.id)).toEqual(["cargos_mudaram"]);
+        }
+      } finally {
+        await fecharTudo([E.id, F.id]);
+      }
+    },
+  );
+
+  it("prova S: desligar segura o tablet antigo; a entrada em outro tablet espera e é recusada (a pessoa já foi desligada)", async () => {
+    const A = await novoTablet("S A", [tipoChapa]);
+    const B = await novoTablet("S B", [tipoChapa]);
+    const outra = await novaPessoa("S outra", ["cozinheira"]);
+    const p = await novaPessoa("S", ["cozinheira"]);
+    try {
+      expect((await entrarId(B.tablet, outra)).status).toBe(200);
+      expect((await entrarId(A.tablet, p)).status).toBe(200);
+      const x = await segurando(
+        (c) => sql`SELECT id FROM estacao_presenca WHERE estacao_id = ${A.id} AND usuario_id = ${p} AND saiu_em IS NULL FOR UPDATE`.execute(c),
+        async () => {
+          const desliga = acompanhar(desligarUsuario(db, gerente, p));
+          const desligaEsperou = await esperarNaTrava(1, () => desliga.feito);
+          // O código já foi lido com a pessoa ativa; a entrada para atrás de desligar.
+          const entrada = acompanhar(entrarId(B.tablet, p));
+          return { desliga, entrada, desligaEsperou, entradaEsperou: await esperarNaTrava(2, () => entrada.feito) };
+        },
+      );
+      expect([x.desligaEsperou, x.entradaEsperou]).toEqual(["esperando", "esperando"]);
+      expect(await resultado(x.desliga), "desligar").toBe("ok");
+      expect(await status(x.entrada), "a entrada de quem acabou de ser desligado").toBe(404);
+      // Nenhuma presença ativa para quem foi desligado; a outra pessoa continua a ativa em B.
+      expect(await abertas(B.id)).toEqual([{ usuario_id: outra, ativa: true }]);
+      expect(await recusasDaEntrada(p, B.id)).toEqual(["desligado"]);
+    } finally {
+      await fecharTudo([A.id, B.id]);
+    }
+  });
+
+  it("prova T: tirar cargo segura o tablet antigo; a entrada em outro tablet espera e é recusada (o cargo de entrada foi tirado)", async () => {
+    const A = await novoTablet("T A", [tipoChapa]);
+    const B = await novoTablet("T B", [tipoChapa]);
+    const outra = await novaPessoa("T outra", ["cozinheira"]);
+    const p = await novaPessoa("T", ["cozinheira", "atendente"]);
+    try {
+      expect((await entrarId(B.tablet, outra)).status).toBe(200);
+      expect((await entrarId(A.tablet, p)).status).toBe(200);
+      const x = await segurando(
+        (c) => sql`SELECT id FROM estacao_presenca WHERE estacao_id = ${A.id} AND usuario_id = ${p} AND saiu_em IS NULL FOR UPDATE`.execute(c),
+        async () => {
+          const tira = acompanhar(tirarCargo(db, gerente, p, { cargo: "cozinheira" }));
+          const tiraEsperou = await esperarNaTrava(1, () => tira.feito);
+          const entrada = acompanhar(entrarId(B.tablet, p));
+          return { tira, entrada, tiraEsperou, entradaEsperou: await esperarNaTrava(2, () => entrada.feito) };
+        },
+      );
+      expect([x.tiraEsperou, x.entradaEsperou]).toEqual(["esperando", "esperando"]);
+      expect(await resultado(x.tira), "tirar cargo").toBe("ok");
+      expect(await status(x.entrada), "a entrada com o cargo já tirado").toBe(409);
+      expect(await abertas(B.id)).toEqual([{ usuario_id: outra, ativa: true }]);
+      expect(await recusasDaEntrada(p, B.id)).toEqual(["cargos_mudaram"]);
+    } finally {
+      await fecharTudo([A.id, B.id]);
+    }
+  });
+
+  it("prova Q: tirar cargo refaz no máximo 3 vezes; a pessoa troca de tablet nas 3 e ele desiste com 409, sem gravar nada", async () => {
+    const [A, B, C, D] = [await novoTablet("Q A", [tipoChapa]), await novoTablet("Q B", [tipoChapa]), await novoTablet("Q C", [tipoChapa]), await novoTablet("Q D", [tipoChapa])];
+    const p = await novaPessoa("Q", ["cozinheira", "atendente"]);
+    try {
+      expect((await entrarId(A.tablet, p)).status).toBe(200);
+      const h1 = await conexao();
+      await sql`SELECT id FROM usuario WHERE id = ${p} FOR UPDATE`.execute(h1.c);
+      const tira = acompanhar(tirarCargo(db, gerente, p, { cargo: "cozinheira" }));
+      const w1 = await esperarAtrasDe(h1.pid, () => tira.feito); // tentativa 1: A travado, parada na pessoa
+      const h2 = await conexao();
+      await sql`SELECT id FROM estacao WHERE id = ${B.id} FOR SHARE`.execute(h2.c);
+      await moverDireto(h1.c, p, A.id, B.id);
+      await h1.fechar("COMMIT");
+      const w2 = await esperarAtrasDe(h2.pid, () => tira.feito); // tentativa 2 parada em B
+      const h3 = await conexao();
+      await sql`SELECT id FROM estacao WHERE id = ${C.id} FOR SHARE`.execute(h3.c);
+      await moverDireto(h2.c, p, B.id, C.id);
+      await h2.fechar("COMMIT");
+      const w3 = await esperarAtrasDe(h3.pid, () => tira.feito); // tentativa 3 parada em C
+      await moverDireto(h3.c, p, C.id, D.id);
+      await h3.fechar("COMMIT"); // tentativa 3 vê D: desiste
+      expect([w1, w2, w3]).toEqual(["esperando", "esperando", "esperando"]);
+      const t = await tira.r;
+      expect(t.ok ? "ok" : `${(t.erro as { codigo?: string }).codigo} ${(t.erro as Error).message}`).toBe("conflito Essa pessoa acabou de entrar em outro tablet. Tente de novo.");
+      expect(await cargosDe(p), "nenhum cargo tirado").toEqual(["atendente", "cozinheira"]);
+      expect(await auditoriasDeTirar(p)).toBe(0);
+      expect(await abertas(D.id), "a pessoa continua em D").toEqual([{ usuario_id: p, ativa: true }]);
+    } finally {
+      await fecharTudo([A.id, B.id, C.id, D.id]);
+    }
+  });
+
+  it("a entrada também refaz no máximo 3 vezes: a pessoa troca de tablet nas 3 e ela desiste com 409, registrado, sem gravar nada", async () => {
+    const [A, B, C, D] = [await novoTablet("Q2 A", [tipoChapa]), await novoTablet("Q2 B", [tipoChapa]), await novoTablet("Q2 C", [tipoChapa]), await novoTablet("Q2 D", [tipoChapa])];
+    const X = await novoTablet("Q2 X", [tipoChapa]);
+    const p = await novaPessoa("Q2", ["cozinheira"]);
+    try {
+      expect(A.id).toBeLessThan(X.id);
+      expect((await entrarId(A.tablet, p)).status).toBe(200);
+      const h1 = await conexao();
+      await sql`SELECT id FROM estacao WHERE id = ${A.id} FOR SHARE`.execute(h1.c);
+      const entrada = acompanhar(entrarId(X.tablet, p));
+      const w1 = await esperarAtrasDe(h1.pid, () => entrada.feito); // tentativa 1 parada em A
+      const h2 = await conexao();
+      await sql`SELECT id FROM estacao WHERE id = ${B.id} FOR SHARE`.execute(h2.c);
+      await moverDireto(h1.c, p, A.id, B.id);
+      await h1.fechar("COMMIT"); // tentativa 1 vê B, que não travou: refaz
+      const w2 = await esperarAtrasDe(h2.pid, () => entrada.feito);
+      const h3 = await conexao();
+      await sql`SELECT id FROM estacao WHERE id = ${C.id} FOR SHARE`.execute(h3.c);
+      await moverDireto(h2.c, p, B.id, C.id);
+      await h2.fechar("COMMIT");
+      const w3 = await esperarAtrasDe(h3.pid, () => entrada.feito);
+      await moverDireto(h3.c, p, C.id, D.id);
+      await h3.fechar("COMMIT"); // tentativa 3 vê D: desiste
+      expect([w1, w2, w3]).toEqual(["esperando", "esperando", "esperando"]);
+      expect(await status(entrada)).toBe(409);
+      expect(await abertas(X.id), "nada gravado em X").toEqual([]);
+      expect(await abertas(D.id)).toEqual([{ usuario_id: p, ativa: true }]);
+      expect(await recusasDaEntrada(p, X.id)).toEqual(["outro_tablet"]);
+    } finally {
+      await fecharTudo([A.id, B.id, C.id, D.id, X.id]);
+    }
+  });
+
+  it("outra pessoa fica ativa enquanto o toque espera na trava, sem o turno acabar: 'A tela mudou' (409, ativo_mudou), não 'Seu turno acabou'", async () => {
+    // Pega a conferência do relógio em `turnoAcabou`: a presença de quem tocou continua aberta e o turno dele não acabou.
+    const t = await novoTablet("Ativo troca", [tipoCafe]);
+    const item = await novoItemCafe();
+    try {
+      expect((await entrarNo(t.tablet, "cozinheira")).status).toBe(200);
+      expect((await entrarNo(t.tablet, "atendente")).status).toBe(200); // ativo
+      const x = await segurando(
+        (c) => sql`SELECT id FROM estacao WHERE id = ${t.id} FOR UPDATE`.execute(c),
+        async (c) => {
+          const toque = acompanhar(tocar(t.tablet, item, "preparo"));
+          const toqueEsperou = await esperarNaTrava(1, () => toque.feito);
+          // Como o toque na foto (`ativarNaEstacao`): ninguém ativo, depois a cozinheira ativa.
+          await sql`UPDATE estacao_presenca SET ativa_desde = NULL WHERE estacao_id = ${t.id} AND saiu_em IS NULL`.execute(c);
+          await sql`UPDATE estacao_presenca SET ativa_desde = now() WHERE estacao_id = ${t.id} AND usuario_id = ${pessoa.get("cozinheira")!} AND saiu_em IS NULL`.execute(c);
+          return { toque, toqueEsperou };
+        },
+        true,
+      );
+      expect(x.toqueEsperou).toBe("esperando");
+      const turno = await sql<{ aberta: boolean; vale: boolean }>`SELECT saiu_em IS NULL AS aberta, expira_em > now() AS vale FROM estacao_presenca
+        WHERE estacao_id = ${t.id} AND usuario_id = ${pessoa.get("atendente")} ORDER BY id DESC LIMIT 1`.execute(db);
+      expect(turno.rows[0], "o atendente continua no tablet e o turno dele não acabou").toEqual({ aberta: true, vale: true });
+      const resp = await (await x.toque.r as { ok: true; v: Response }).v;
+      expect(resp.status).toBe(409);
+      expect(((await resp.json()) as { mensagem: string }).mensagem).toMatch(/^A tela mudou/);
+      const ev = await sql<{ n: number }>`SELECT count(*)::int AS n FROM producao_item_evento WHERE ticket_item_id = ${item}`.execute(db);
+      expect(ev.rows[0]!.n).toBe(0);
+      const aud = await sql<{ motivo: string }>`SELECT detalhes->>'motivo' AS motivo FROM auditoria WHERE usuario_id = ${pessoa.get("atendente")} AND resultado = 'recusado' AND alvo_id = ${t.id} ORDER BY id`.execute(db);
+      expect(aud.rows).toEqual([{ motivo: "ativo_mudou" }]);
+    } finally {
+      await fecharTudo([t.id]);
+    }
+  });
+
   it("troca de tela com o turno de alguém já acabado: essa pessoa sai como 'expirou', na hora do fim do turno, e não como tela trocada", async () => {
     expect((await entrarNo(tabletCafe, "atendente")).status).toBe(200);
     const desde = (await sql<{ id: string }>`SELECT coalesce(max(id), 0)::text AS id FROM auditoria`.execute(db)).rows[0]!.id;

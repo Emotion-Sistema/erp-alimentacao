@@ -305,6 +305,54 @@ export async function travarEstacoes(trx: Banco, estacaoIds: readonly number[]) 
   for (const id of [...new Set(estacaoIds)].sort((a, b) => a - b)) await sql`SELECT id FROM estacao WHERE id = ${id} FOR UPDATE`.execute(trx);
 }
 
+/** Os tablets (estações) onde a pessoa tem presença aberta, em ordem de id. */
+async function tabletsDaPessoa(db: Banco, usuarioId: number): Promise<number[]> {
+  const r = await sql<{ estacao_id: number }>`
+    SELECT DISTINCT estacao_id FROM estacao_presenca WHERE usuario_id = ${usuarioId} AND saiu_em IS NULL ORDER BY estacao_id`.execute(db);
+  return r.rows.map((x) => x.estacao_id);
+}
+
+/** Sinal interno: a pessoa entrou em outro tablet entre a leitura e a trava; a transação é desfeita e refeita. */
+class EntrouEmOutroTablet extends Error {}
+/** Quantas vezes a transação é refeita antes de desistir com 409. */
+export const TENTATIVAS_NA_ORDEM = 3;
+/** A recusa depois da última tentativa (409): a pessoa mudou de tablet em todas elas. */
+export class OutroTabletNoMeio extends ErroDeRegra {
+  constructor() {
+    super("conflito", "Essa pessoa acabou de entrar em outro tablet. Tente de novo.");
+  }
+}
+
+/**
+ * Transação de quem mexe nas presenças de uma pessoa (entrada, tirar cargo, desligar), na ordem de travas de toda a
+ * estação (decisão 0064, item e): primeiro as estações (as de `alemDestes`, como o tablet onde ela entra, e os tablets
+ * onde ela está), todas juntas e em ordem de id; depois a linha dela; depois as presenças. É também a ordem do "Sair", da
+ * troca de tela e da limpeza das vencidas (estação, depois a presença e a auditoria em nome dela, que segura a linha dela
+ * pela chave estrangeira).
+ *
+ * Os tablets onde ela está são lidos antes da trava. Com a linha dela travada ninguém a põe em outro tablet (quem faz isso
+ * também passa por aqui e trava essa linha), então a lista é conferida de novo ali: se ela entrou num tablet que não foi
+ * travado, a transação é desfeita e refeita com a lista nova (até `TENTATIVAS_NA_ORDEM` vezes; depois, 409 para tentar de
+ * novo). Travar esse tablet ali, com a pessoa já travada, seria fora da ordem: impasse com quem trava o tablet e espera
+ * a pessoa (provas L e R do revisor).
+ */
+export async function naOrdemDosTablets<T>(db: Banco, usuarioId: number, fazer: (trx: Banco) => Promise<T>, alemDestes: readonly number[] = []): Promise<T> {
+  for (let tentativa = 1; ; tentativa++) {
+    const tablets = [...alemDestes, ...(await tabletsDaPessoa(db, usuarioId))];
+    try {
+      return await db.transaction().execute(async (trx) => {
+        await travarEstacoes(trx, tablets);
+        await sql`SELECT id FROM usuario WHERE id = ${usuarioId} FOR UPDATE`.execute(trx);
+        if ((await tabletsDaPessoa(trx, usuarioId)).some((id) => !tablets.includes(id))) throw new EntrouEmOutroTablet();
+        return fazer(trx);
+      });
+    } catch (e) {
+      if (!(e instanceof EntrouEmOutroTablet)) throw e;
+      if (tentativa >= TENTATIVAS_NA_ORDEM) throw new OutroTabletNoMeio();
+    }
+  }
+}
+
 /**
  * Nas estações indicadas, se só uma pessoa ficou na tela, ela passa a ser a ativa (todo
  * toque sai em nome dela). Chamar, dentro da transação, depois de qualquer saída: sair,
@@ -483,6 +531,21 @@ export async function estenderTurno(db: Banco, token: string | null | undefined)
 
 const dadosEntrar = z.object({ usuarioId: z.number().int().positive(), codigo: z.string().max(10) });
 
+/** O cargo com que a pessoa entra, pelos cargos dela nesta unidade: o da cozinha primeiro; sem ele, o da cafeteria. */
+async function cargoDeEntrada(db: Banco, usuarioId: number, unidadeId: number): Promise<string | undefined> {
+  const daUnidade = (await cargosVigentes(db, usuarioId)).filter((c) => c.unidadeId === unidadeId).map((c) => c.cargo);
+  return daUnidade.find(ehDaEstacao) ?? daUnidade.find(ehDaCafeteria);
+}
+
+/** Recusas da entrada lidas já com a estação e a pessoa travadas: motivo na auditoria e resposta ao tablet. */
+const RECUSAS_DA_ENTRADA = {
+  // A pessoa foi desligada enquanto digitava o código: para o tablet ela não existe mais.
+  desligado: () => new ErroDeRegra("nao_encontrado", "Pessoa não encontrada nesta estação."),
+  // Um cargo dela foi tirado (ou dado) enquanto digitava o código: o cargo de entrada já não é o mesmo.
+  cargos_mudaram: () => new ErroDeRegra("conflito", "Os cargos dessa pessoa mudaram agora há pouco. Toque na foto e tente de novo."),
+  tela_trocada: () => new ErroDeRegra("nao_encontrado", "Pessoa não encontrada nesta estação."),
+} as const;
+
 /**
  * Início do turno: toca na foto e digita o código. Sai de outra estação, se estava. Entra com o cargo da cozinha; sem ele,
  * só na tela da cafeteria e com o cargo que a opera (atendente ou gerente; decisão 0064).
@@ -492,53 +555,71 @@ export async function entrarNaEstacao(db: Banco, token: string | null | undefine
   const parse = dadosEntrar.safeParse(dados);
   if (!parse.success) throw new ErroDeRegra("dados_invalidos", "Toque na sua foto e digite o código.");
   const { usuarioId, codigo } = parse.data;
-  const daUnidade = (await cargosVigentes(db, usuarioId)).filter((c) => c.unidadeId === e.unidade_id);
-  let cargo = daUnidade.find((c) => ehDaEstacao(c.cargo))?.cargo;
-  if (!cargo && daUnidade.some((c) => ehDaCafeteria(c.cargo)) && (await ehTelaDaCafeteria(db, e.id))) cargo = daUnidade.find((c) => ehDaCafeteria(c.cargo))?.cargo;
-  if (!cargo) throw new ErroDeRegra("nao_encontrado", "Pessoa não encontrada nesta estação.");
+  const cargo = await cargoDeEntrada(db, usuarioId, e.unidade_id);
+  if (!cargo || (!ehDaEstacao(cargo) && !(await ehTelaDaCafeteria(db, e.id)))) throw new ErroDeRegra("nao_encontrado", "Pessoa não encontrada nesta estação.");
   await conferirCodigo(db, usuarioId, codigo, { estacaoId: e.id, unidadeId: e.unidade_id, acao: "estacao.entrar" });
 
-  const entrou = await db.transaction().execute(async (trx) => {
-    // Esta estação e a de onde a pessoa sai, juntas e em ordem de id (não uma depois da outra: duas entradas cruzadas, ou
-    // uma entrada e a mudança de área de um tipo, se travariam). Depois, a pessoa.
-    const deOnde = await sql<{ estacao_id: number }>`SELECT estacao_id FROM estacao_presenca WHERE usuario_id = ${usuarioId} AND saiu_em IS NULL`.execute(trx);
-    await travarEstacoes(trx, [e.id, ...deOnde.rows.map((r) => r.estacao_id)]);
-    await travar(trx, e.id, usuarioId);
-    // A tela pode ter mudado entre a conferência lá em cima e esta trava (o gerente troca a tela enquanto a pessoa digita
-    // o código). Com a estação travada, a troca de tela espera esta transação, e a leitura abaixo já vê a tela que vale.
-    // Quem não é da cozinha só entra se a tela ainda for a da cafeteria (decisão 0064): não fica preso na tela da cozinha.
-    if (!ehDaEstacao(cargo) && !(await ehTelaDaCafeteria(trx, e.id))) return false;
-    const agora = new Date();
-    const anteriores = await trx
-      .updateTable("estacao_presenca")
-      .set({ saiu_em: agora, motivo_saida: "outra_estacao", ativa_desde: null })
-      .where("usuario_id", "=", usuarioId)
-      .where("saiu_em", "is", null)
-      .returning("estacao_id")
-      .execute();
-    await trx.updateTable("estacao_presenca").set({ ativa_desde: null }).where("estacao_id", "=", e.id).where("saiu_em", "is", null).execute();
-    await sql`
-      INSERT INTO estacao_presenca (estacao_id, usuario_id, cargo, expira_em, ativa_desde)
-      SELECT ${e.id}, ${usuarioId}, ${cargo},
-        -- Quem entra numa tela já estendida sai junto com os outros e herda a contagem.
-        GREATEST(fim_do_turno(${e.unidade_id}, now()), max(p.expira_em)), now()
-      FROM (SELECT expira_em FROM estacao_presenca
-            WHERE estacao_id = ${e.id} AND saiu_em IS NULL AND expira_em > now()
-            UNION ALL SELECT NULL) p`.execute(trx);
-    await sql`
-      UPDATE estacao_presenca SET prorrogacoes = (SELECT coalesce(max(prorrogacoes), 0) FROM estacao_presenca
-                                                  WHERE estacao_id = ${e.id} AND saiu_em IS NULL)
-      WHERE estacao_id = ${e.id} AND usuario_id = ${usuarioId} AND saiu_em IS NULL`.execute(trx);
-    // a estação de onde ela saiu pode ter ficado com uma pessoa só
-    await ajustarAtivas(trx, anteriores.map((a) => a.estacao_id).filter((id) => id !== e.id));
-    await auditar(trx, { usuarioId, acao: "estacao.entrar", resultado: "permitido", alvoTipo: "estacao", alvoId: e.id, detalhes: { cargo } });
-    return true;
-  });
-  if (!entrou) {
-    // Registrado fora da transação, para a recusa não se perder.
-    await auditar(db, { usuarioId, acao: "estacao.entrar", resultado: "recusado", alvoTipo: "estacao", alvoId: e.id, detalhes: { cargo, motivo: "tela_trocada" } });
-    throw new ErroDeRegra("nao_encontrado", "Pessoa não encontrada nesta estação.");
+  let entrou: keyof typeof RECUSAS_DA_ENTRADA | "ok";
+  try {
+    // Esta estação e as de onde a pessoa sai, juntas e em ordem de id; depois a pessoa; com ela travada, os tablets dela
+    // são conferidos de novo (se ela entrou em outro no meio, refaz; decisão 0064, itens e e h).
+    entrou = await naOrdemDosTablets(
+      db,
+      usuarioId,
+      async (trx) => {
+        // Desligar e tirar cargo também travam a pessoa: o que se lê aqui não muda até o fim. A conferência do código e a
+        // escolha do cargo, lá em cima, vieram antes dessa trava (provas S e T do revisor).
+        const u = await trx.selectFrom("usuario").select("ativo").where("id", "=", usuarioId).executeTakeFirst();
+        if (!u?.ativo) return "desligado";
+        if ((await cargoDeEntrada(trx, usuarioId, e.unidade_id)) !== cargo) return "cargos_mudaram";
+        // A tela pode ter mudado entre a conferência lá em cima e esta trava (o gerente troca a tela enquanto a pessoa
+        // digita o código). Com a estação travada, a troca de tela espera esta transação, e a leitura abaixo já vê a tela
+        // que vale. Quem não é da cozinha só entra se a tela ainda for a da cafeteria (decisão 0064).
+        if (!ehDaEstacao(cargo) && !(await ehTelaDaCafeteria(trx, e.id))) return "tela_trocada";
+        await gravarEntrada(trx, e, usuarioId, cargo);
+        return "ok";
+      },
+      [e.id],
+    );
+  } catch (erro) {
+    if (erro instanceof OutroTabletNoMeio) {
+      await auditar(db, { usuarioId, acao: "estacao.entrar", resultado: "recusado", alvoTipo: "estacao", alvoId: e.id, detalhes: { cargo, motivo: "outro_tablet" } });
+    }
+    throw erro;
   }
+  if (entrou !== "ok") {
+    // Registrado fora da transação, para a recusa não se perder.
+    await auditar(db, { usuarioId, acao: "estacao.entrar", resultado: "recusado", alvoTipo: "estacao", alvoId: e.id, detalhes: { cargo, motivo: entrou } });
+    throw RECUSAS_DA_ENTRADA[entrou]();
+  }
+}
+
+/** Grava a entrada (com a estação, a de onde ela sai e a pessoa já travadas). */
+async function gravarEntrada(trx: Banco, e: { id: number; unidade_id: number }, usuarioId: number, cargo: string) {
+  const agora = new Date();
+  const anteriores = await trx
+    .updateTable("estacao_presenca")
+    .set({ saiu_em: agora, motivo_saida: "outra_estacao", ativa_desde: null })
+    .where("usuario_id", "=", usuarioId)
+    .where("saiu_em", "is", null)
+    .returning("estacao_id")
+    .execute();
+  await trx.updateTable("estacao_presenca").set({ ativa_desde: null }).where("estacao_id", "=", e.id).where("saiu_em", "is", null).execute();
+  await sql`
+    INSERT INTO estacao_presenca (estacao_id, usuario_id, cargo, expira_em, ativa_desde)
+    SELECT ${e.id}, ${usuarioId}, ${cargo},
+      -- Quem entra numa tela já estendida sai junto com os outros e herda a contagem.
+      GREATEST(fim_do_turno(${e.unidade_id}, now()), max(p.expira_em)), now()
+    FROM (SELECT expira_em FROM estacao_presenca
+          WHERE estacao_id = ${e.id} AND saiu_em IS NULL AND expira_em > now()
+          UNION ALL SELECT NULL) p`.execute(trx);
+  await sql`
+    UPDATE estacao_presenca SET prorrogacoes = (SELECT coalesce(max(prorrogacoes), 0) FROM estacao_presenca
+                                                WHERE estacao_id = ${e.id} AND saiu_em IS NULL)
+    WHERE estacao_id = ${e.id} AND usuario_id = ${usuarioId} AND saiu_em IS NULL`.execute(trx);
+  // a estação de onde ela saiu pode ter ficado com uma pessoa só
+  await ajustarAtivas(trx, anteriores.map((a) => a.estacao_id).filter((id) => id !== e.id));
+  await auditar(trx, { usuarioId, acao: "estacao.entrar", resultado: "permitido", alvoTipo: "estacao", alvoId: e.id, detalhes: { cargo } });
 }
 
 const dadosPessoa = z.object({ usuarioId: z.number().int().positive() });
