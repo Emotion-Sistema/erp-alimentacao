@@ -556,3 +556,5 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 .estacao-tela__tipos { display: grid; gap: var(--espaco-1); padding-left: var(--espaco-5); }
 .estacao-tela__botoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--espaco-2); }
 .tp-turno__vazio { color: var(--cor-texto-suave); }
+/* Capacidade de agora (decisão 0065): por quem entrou nos tablets ou a reserva. */
+.tp-agora { margin: 0 0 var(--espaco-3); display: grid; gap: var(--espaco-1); color: var(--cor-texto-suave); }

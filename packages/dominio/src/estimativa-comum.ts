@@ -16,7 +16,24 @@
 
 export type AreaDaEstimativa = "cozinha" | "cafeteria";
 
-export type TipoNaConta = { id: number; nome: string; area: AreaDaEstimativa; capacidade: number; ativo?: boolean };
+/**
+ * De onde vem a capacidade de agora (decisão 0065): "quem_entrou" = quantas pessoas entraram nos tablets que mostram o tipo
+ * (no mínimo 1); "reserva" = ninguém nos tablets da área, vale a do turno em andamento ou a do tipo.
+ */
+export type FonteDaCapacidade = "quem_entrou" | "reserva";
+
+export type TipoNaConta = {
+  id: number;
+  nome: string;
+  area: AreaDaEstimativa;
+  capacidade: number;
+  ativo?: boolean;
+  fonte?: FonteDaCapacidade;
+  /** Pessoas nos tablets que mostram o tipo agora. */
+  pessoas?: number;
+  /** A capacidade fixa (do turno em andamento ou do tipo), que vale quando ninguém entrou nos tablets da área. */
+  reserva?: number;
+};
 
 /** O que um tipo tem à frente: a soma, em segundos de trabalho (cada unidade conta). */
 export type FilaDoTipo = { tipoId: number; trabalhoS: number; pedidos: number };
@@ -156,7 +173,18 @@ export type CapacidadesPorTurno = {
   turnos: { id: number; nome: string; inicio: string; fim: string }[];
   /** Turno em andamento agora (nulo: fora de turno, vale a capacidade do tipo). */
   turnoAgora: number | null;
-  tipos: { id: number; nome: string; area: AreaDaEstimativa; capacidade: number; ativo: boolean; porTurno: Record<number, number> }[];
+  /** Quantas pessoas estão nos tablets de cada área agora (decisão 0065); nenhuma: vale a reserva. */
+  agora: { area: AreaDaEstimativa; pessoas: number; fonte: FonteDaCapacidade }[];
+  tipos: {
+    id: number;
+    nome: string;
+    area: AreaDaEstimativa;
+    capacidade: number;
+    ativo: boolean;
+    porTurno: Record<number, number>;
+    /** A capacidade que a previsão usa agora e de onde ela vem (decisão 0065). */
+    agora: { capacidade: number; fonte: FonteDaCapacidade; pessoas: number };
+  }[];
 };
 
 export type RelatorioDosTempos = {

@@ -113,6 +113,11 @@ como_loja "DELETE FROM pedido" 2>/dev/null && falha "a loja conseguiu apagar ped
 como_loja "TRUNCATE limite_publico" 2>/dev/null && falha "a loja conseguiu truncar"
 como_loja "UPDATE produto SET preco_centavos = 1 WHERE false" 2>/dev/null && falha "a loja conseguiu mudar preço"
 como_loja "CREATE TABLE intrusa (x int)" 2>/dev/null && falha "a loja conseguiu criar tabela"
+# Decisão 0065 (migração 0082): a loja faz a previsão com quem entrou nos tablets só pela função que devolve números.
+for t in estacao estacao_presenca estacao_tela; do
+  como_loja "SELECT * FROM $t LIMIT 1" 2>/dev/null && falha "a loja leu $t (quem está nos tablets)"
+done
+como_loja "SELECT count(*) FROM capacidade_por_quem_entrou(1)" >/dev/null || falha "a loja não conta quem entrou nos tablets (previsão)"
 ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha nem o segundo fator da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
 
 # Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas; cada
@@ -125,8 +130,9 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 [ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_cardapio_da_previa,site_foto_da_previa,site_fotos_da_previa,site_ler_previa,site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
 # A loja pública (decisões 0059, 0061 e 0062): só as que ela chama; SECURITY DEFINER, só as estreitas (nunca a confirmação da
 # devolução nem as do site; nenhuma devolve dado de senha da equipe).
-[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
-[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
+# Decisão 0065 (migração 0082): capacidade_por_quem_entrou, só números (quantas pessoas em cada tipo), para a previsão.
+[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
+[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
 [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento', 'erp_loja') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 3 ] || falha "papéis do site e da loja sem registro de erro curto"
 ok "funções: nenhuma para PUBLIC; aplicativo e worker todas; papéis do site e da loja só as suas"
 

@@ -2,7 +2,10 @@
  * Estimativa de tempo (E16; RC-10 §7; decisão 0037): lê a fila do banco e faz a conta de
  * `estimativa-comum.ts`.
  *
- * - Capacidade de cada tipo: a do turno em andamento, se houver ajuste para ele; senão, a do tipo.
+ * - Capacidade de cada tipo (decisão 0065, resposta do responsável em 15/12/2026: "vai de acordo com quem está logado no
+ *   momento"): quantas pessoas entraram, com o código, num tablet cuja tela mostra o tipo, no mínimo 1. Quando ninguém
+ *   entrou num tablet de nenhum tipo da área (cozinha ou cafeteria), não dá para saber quem está trabalhando nela: vale a
+ *   reserva, a capacidade do turno em andamento (se houver ajuste para ele) ou a do tipo.
  * - Tempo de cada produto: o medido pelo lado seguro (9 de cada 10 vezes) no mesmo dia da semana e
  *   turno; senão o medido geral; senão o do cadastro. O worker mede (Iniciar até Pronto) e grava.
  * - Quem está à frente: o que já está Em preparo (ocupa a cozinha) e o que chegou antes; pedido com
@@ -78,17 +81,68 @@ async function exigirUma(db: Banco, ator: Ator | null, acoes: Acao[], alvo: { ti
 
 // ---------------------------------------------------------------- leitura do cenário
 
-/** Os tipos (todos: item de tipo desativado ainda na fila conta) com a capacidade do turno de agora. */
+/**
+ * Os tipos (todos: item de tipo desativado ainda na fila conta) com a capacidade de agora (decisão 0065): por quem entrou
+ * nos tablets que mostram o tipo, no mínimo 1, ou, sem ninguém nos tablets da área, a reserva (a do turno em andamento ou a
+ * do tipo). Quem conta e como a tela do tablet liga a pessoa ao tipo: a função capacidade_por_quem_entrou (migração 0082).
+ * Uma consulta só: a entrada ou a saída de alguém ao mesmo tempo conta inteira ou não conta (nunca em dois tablets).
+ */
 export async function tiposComCapacidade(db: Banco, unidadeId: number): Promise<TipoNaConta[]> {
-  const r = await sql<{ id: number; nome: string; area: AreaDaEstimativa; capacidade: number; ativo: boolean }>`
-    SELECT tp.id, tp.nome, tp.area, coalesce(c.capacidade, tp.capacidade)::int AS capacidade, tp.ativo
+  return (await capacidadeDeAgora(db, unidadeId)).tipos;
+}
+
+/**
+ * A capacidade de agora de cada tipo e quantas pessoas estão em cada área ("Agora: 2 na cozinha"), da MESMA leitura da
+ * função capacidade_por_quem_entrou: a tela nunca mostra um número de pessoas de um instante e a capacidade de outro.
+ */
+async function capacidadeDeAgora(db: Banco, unidadeId: number): Promise<{ tipos: TipoNaConta[]; areas: CapacidadesPorTurno["agora"] }> {
+  // Quem entrou vem da função estreita capacidade_por_quem_entrou (migração 0082): a loja online, com o papel restrito,
+  // faz a mesma previsão sem ler as presenças da equipe (só números voltam). Lida uma vez (a CTE usada duas vezes é
+  // calculada uma vez só).
+  const r = await sql<{
+    id: number;
+    nome: string;
+    area: AreaDaEstimativa;
+    capacidade: number;
+    ativo: boolean;
+    reserva: number;
+    pessoas: number;
+    por_quem_entrou: boolean;
+    pessoas_na_area: number;
+  }>`
+    WITH contagem AS MATERIALIZED (SELECT * FROM capacidade_por_quem_entrou(${unidadeId})),
+      por_tipo AS (SELECT tipo_id, pessoas FROM contagem WHERE tipo_id IS NOT NULL),
+      areas AS (SELECT area, pessoas FROM contagem WHERE tipo_id IS NULL)
+    SELECT tp.id, tp.nome, tp.area, tp.ativo,
+      coalesce(c.capacidade, tp.capacidade)::int AS reserva,
+      coalesce(pt.pessoas, 0) AS pessoas,
+      (a.area IS NOT NULL) AS por_quem_entrou,
+      coalesce(a.pessoas, 0) AS pessoas_na_area,
+      (CASE WHEN a.area IS NULL THEN coalesce(c.capacidade, tp.capacidade) ELSE greatest(1, coalesce(pt.pessoas, 0)) END)::int AS capacidade
     FROM tipo_producao tp
     LEFT JOIN LATERAL (
       SELECT x.capacidade FROM tipo_producao_capacidade_turno x
       WHERE x.tipo_producao_id = tp.id AND x.turno_id = (SELECT turno_id FROM turno_em(${unidadeId}, now()))
       ORDER BY x.id DESC LIMIT 1) c ON true
+    LEFT JOIN por_tipo pt ON pt.tipo_id = tp.id
+    LEFT JOIN areas a ON a.area = tp.area
     ORDER BY tp.ordem, tp.nome, tp.id`.execute(db);
-  return r.rows;
+  const tipos: TipoNaConta[] = r.rows.map((x) => ({
+    id: x.id,
+    nome: x.nome,
+    area: x.area,
+    capacidade: x.capacidade,
+    ativo: x.ativo,
+    fonte: x.por_quem_entrou ? "quem_entrou" : "reserva",
+    pessoas: x.pessoas,
+    reserva: x.reserva,
+  }));
+  // A função só conta gente ligada a algum tipo: área sem nenhum tipo cadastrado tem 0 pessoas também lá.
+  const areas = (["cozinha", "cafeteria"] as const).map((area) => {
+    const n = r.rows.find((x) => x.area === area)?.pessoas_na_area ?? 0;
+    return { area, pessoas: n, fonte: n > 0 ? ("quem_entrou" as const) : ("reserva" as const) };
+  });
+  return { tipos, areas };
 }
 
 export async function configDaEstimativa(db: Banco, unidadeId: number): Promise<ConfigDaEstimativa> {
@@ -398,13 +452,21 @@ export async function verCapacidadesPorTurno(db: Banco, ator: Ator | null): Prom
       FROM tipo_producao_capacidade_turno x JOIN turno t ON t.id = x.turno_id
       WHERE t.unidade_id = ${quem.unidadeId} ORDER BY x.tipo_producao_id, x.turno_id, x.id DESC`.execute(db)
   ).rows;
+  // A capacidade de agora (decisão 0065): por quem entrou nos tablets ou, sem ninguém na área, a reserva.
+  // Uma leitura só: as pessoas por área e a capacidade de cada tipo saem do mesmo instante.
+  const { tipos: deAgora, areas: porArea } = await capacidadeDeAgora(db, quem.unidadeId);
   return {
     turnos,
     turnoAgora: agora,
-    tipos: tipos.map((t) => ({
-      ...t,
-      porTurno: Object.fromEntries(ajustes.filter((a) => a.tipo_producao_id === t.id && a.capacidade !== null).map((a) => [a.turno_id, a.capacidade!])),
-    })),
+    agora: porArea,
+    tipos: tipos.map((t) => {
+      const x = deAgora.find((d) => d.id === t.id);
+      return {
+        ...t,
+        porTurno: Object.fromEntries(ajustes.filter((a) => a.tipo_producao_id === t.id && a.capacidade !== null).map((a) => [a.turno_id, a.capacidade!])),
+        agora: { capacidade: x?.capacidade ?? t.capacidade, fonte: x?.fonte ?? "reserva", pessoas: x?.pessoas ?? 0 },
+      };
+    }),
   };
 }
 

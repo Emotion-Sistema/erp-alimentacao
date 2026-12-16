@@ -174,6 +174,8 @@ describe("o papel da loja pública (erp_loja)", () => {
     ).rows;
     // SECURITY DEFINER: só as estreitas (revisão da 0059), com o search_path fixo terminando em pg_temp.
     expect(executa.filter((f) => f.definidor).map((f) => f.nome).sort()).toEqual([
+      // Decisão 0065 (migração 0082): só números (quantas pessoas em cada tipo), para a previsão do carrinho.
+      "capacidade_por_quem_entrou(integer)",
       "loja_autor_tecnico()",
       "loja_codigo_tentar(integer,text)",
       "loja_codigo_usar(bigint,integer)",
@@ -185,6 +187,7 @@ describe("o papel da loja pública (erp_loja)", () => {
       "loja_funcionario_da_conta(integer)",
     ]);
     expect(executa.map((f) => f.nome).sort()).toEqual([
+      "capacidade_por_quem_entrou(integer)",
       "fim_do_aviso(integer,timestamp with time zone)",
       "hoje_na_loja()",
       "loja_autor_tecnico()",
@@ -203,7 +206,7 @@ describe("o papel da loja pública (erp_loja)", () => {
     const definidoras = (
       await sql<{ nome: string; config: string[] | null }>`
         SELECT p.proname AS nome, p.proconfig AS config FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-        WHERE n.nspname = 'public' AND p.prosecdef AND (p.proname LIKE 'loja\_%' OR p.proname IN ('caixa_recebimento_na_sessao'))`.execute(db)
+        WHERE n.nspname = 'public' AND p.prosecdef AND (p.proname LIKE 'loja\_%' OR p.proname IN ('caixa_recebimento_na_sessao', 'capacidade_por_quem_entrou'))`.execute(db)
     ).rows;
     expect(definidoras.length).toBeGreaterThanOrEqual(8);
     for (const f of definidoras) expect(f.config, f.nome).toContain("search_path=pg_catalog, public, pg_temp");
