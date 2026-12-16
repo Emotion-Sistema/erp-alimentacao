@@ -1,8 +1,8 @@
 # 0062: desconto de funcionário escolhido a dedo pela gerência (uma chave no cadastro)
 
 - Data: 16/12/2026
-- Status: hipóteses aprovadas. Está na branch `feat/desconto-funcionario-escolhido` (migração **0080**; sem PR ainda, por
-  instrução). A regra vem do responsável (15/12/2026, ideia 19 do cliente). Hipóteses aprovadas pelo responsável em
+- Status: hipóteses aprovadas. Está no **PR 328** (branch `feat/desconto-funcionario-escolhido`, migração **0080**),
+  em revisão. A regra vem do responsável (15/12/2026, ideia 19 do cliente). Hipóteses aprovadas pelo responsável em
   16/12/2026 ("Ok para tudo!", na página de andamento). Depois do "ok", a revisão (APROVADO COM AJUSTES) mudou a H2 só num
   caso: quem estava sem cargo na migração e ganha cargo depois (item 6).
 - Assunto da sessão: desconto de funcionário (RC-13 §3a; RC-12; RC-17; continua as decisões 0038, 0041, 0053, 0059 e 0061)

@@ -1,10 +1,12 @@
-# Frente: totens de autoatendimento (ideia nº 20, decisão 0062)
+# Frente: totens de autoatendimento (ideia nº 20, decisão 0066)
+
+> 16/12/2026: decisão renumerada de 0062 para 0066 porque a 0062 já estava em uso pela chave de desconto de funcionário (PR 328), criada em paralelo.
 
 Pedido do responsável (15/12/2026): auditoria profunda do sistema antes de propor os totens (pedido, personalização,
 promoções, Pix, crédito e débito, confirmação e acompanhamento), como **novo canal integrado ao cérebro do sistema**,
 sem regra duplicada. Fase só de diagnóstico e arquitetura: nenhum código.
 
-Situação: **proposta** (decisão 0062), hipóteses H1 a H10 aguardando o "ok". Fora do roteiro E01 a E36 até o
+Situação: **proposta** (decisão 0066), hipóteses H1 a H10 aguardando o "ok". Fora do roteiro E01 a E36 até o
 responsável encaixar.
 
 Marcas: **[F]** fato lido no código; **[I]** inferência; **[H]** hipótese; **[R]** recomendação.
@@ -107,7 +109,7 @@ chamados por nenhum pedido (`clube-comum.ts:144,186`). Descontos reais: funcion�
 [Provedores]  Pix (porta existente) · cartão presencial (porta nova) → aviso autenticado
 [Worker]      conferência de cobranças, devoluções, fiscal, batimento dos totens
 ```
-Detalhes e alternativas: decisão 0062.
+Detalhes e alternativas: decisão 0066.
 
 ## 7. Jornada no totem
 1. Totem pareado carrega o cardápio da loja (esgotado e fora de horário decididos no servidor).
@@ -148,7 +150,7 @@ Devoluções online já serve. Campanhas não existem.
 ## 11. Fases propostas
 | Fase | Conteúdo | Depende de | Pronto quando |
 |---|---|---|---|
-| T0 Decisões | 0062 aprovada, hipóteses, adquirente e aparelho, contador | Responsável, dono | "ok" |
+| T0 Decisões | 0066 aprovada, hipóteses, adquirente e aparelho, contador | Responsável, dono | "ok" |
 | T1 Aparelho | Cadastro, pareamento, revogação, batimento, alerta, `erp_totem`, Configurações → Totens | T0 | Testes PostgreSQL real; revisor |
 | T2 Motor | Pagar antes do preparo generalizado, sem liberação, senha diária, origem nos relatórios | T1 | Idempotência e baixa única com caixa, delivery e totem simultâneos; revisor |
 | T3 Tela + Pix simulado | Cardápio, carrinho, QR, senha, inatividade, recuperação | T2 | Testes de tela por toque; homologação |
@@ -164,7 +166,7 @@ Disponibilidade real na tela; venda complementar pelos grupos de adicionais e co
 abandonado. IA: sem benefício concreto agora ("IA só para explicar e sugerir", `docs/02-arquitetura.md`).
 
 ## 13. Totem ligado à conta do app (ideia nº 21, 16/12/2026)
-Possível. Resumo do adendo da 0062: QR na tela do totem (muda a cada uso, 2 min) → o celular logado no app confirma →
+Possível. Resumo do adendo da 0066: QR na tela do totem (muda a cada uso, 2 min) → o celular logado no app confirma →
 a sessão do totem fica ligada à conta; carrinho único no servidor, mexido e pago no totem ou no celular (o pedido segue
 do totem, canal `loja`); desconto pela mesma `descontoDaConta(..., { convenio: false })` (`cliente-conta.ts:556`) mais o
 do Clube, vale o maior; pontos num registro único por conta (não existe ainda: o Clube só tem regras); acompanhamento no
@@ -172,5 +174,5 @@ celular (E28). Dependências: envio real do e-mail do código, respostas do Club
 
 ## Diário da frente
 - 15/12/2026: auditoria entregue ao responsável (4 agentes de leitura + conferência própria). Sem código.
-- 16/12/2026: "Pode registrar": ideia nº 20, decisão 0062 (proposta) e esta frente.
-- 16/12/2026: pedido do totem ligado à conta do app (ideia nº 21): analisado, possível; adendo na 0062 (H11 a H16).
+- 16/12/2026: "Pode registrar": ideia nº 20, decisão 0066 (proposta) e esta frente.
+- 16/12/2026: pedido do totem ligado à conta do app (ideia nº 21): analisado, possível; adendo na 0066 (H11 a H16).
