@@ -486,21 +486,35 @@ describe("timeout, demora, resposta duplicada e contingência", () => {
     expect(await situacao(p.pedidoId)).toBe("autorizada");
   });
 
-  it("o limite por sinal (só de testes) é ignorado em servidor: lá vale o relógio do worker", async () => {
+  it("o limite por sinal (só de testes) vale nos testes e é ignorado em servidor: lá vale o relógio do worker", async () => {
     expect(limitePorSinalPermitido({ NODE_ENV: "test" })).toBe(true); // vitest
     expect(limitePorSinalPermitido({})).toBe(true); // o script de dados da tela (tsx)
     expect(limitePorSinalPermitido({ NODE_ENV: "production" })).toBe(false); // toda imagem de servidor
     expect(limitePorSinalPermitido({ NODE_ENV: "production", ERP_AMBIENTE: "homologacao" })).toBe(false);
     expect(limitePorSinalPermitido({ NODE_ENV: "test", ERP_AMBIENTE: "producao" })).toBe(false);
-    // No worker: um sinal que já chega esgotado viraria "sem resposta" na hora. Com ERP_AMBIENTE=producao ele é ignorado,
-    // vale o relógio (que aqui não anda: só a resposta do emissor decide) e a nota é autorizada.
+    // No worker, com o relógio parado (só o sinal ou a resposta do emissor decidem), um sinal que já chega esgotado:
+    const esgotado = { ...SEM_ESPERA, limiteEsgotado: () => Promise.resolve() };
+    // fora de servidor ele vale: "sem resposta" na hora (o emissor, mudo, nem chegou a receber a nota);
+    const fora = await pagoCom();
+    await tratarPedidosDeNota(db);
+    relogioDoTeste();
+    try {
+      await enviarNotasPendentes(db, emissorQueSegura(fora.referencia).segura, esgotado);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await respostas(fora.pedidoId)).toEqual([{ operacao: "emitir", resultado: "sem_resposta" }]);
+    await consultarNotasEmAberto(db, emissor, RAPIDO);
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    expect(await situacao(fora.pedidoId)).toBe("autorizada");
+    // com ERP_AMBIENTE=producao ele é ignorado: vale o relógio, o emissor responde e a nota é autorizada.
     const p = await pagoCom();
     await tratarPedidosDeNota(db);
     const antes = process.env.ERP_AMBIENTE;
     process.env.ERP_AMBIENTE = "producao";
     relogioDoTeste();
     try {
-      await enviarNotasPendentes(db, emissor, { ...SEM_ESPERA, limiteEsgotado: () => Promise.resolve() });
+      await enviarNotasPendentes(db, emissor, esgotado);
     } finally {
       vi.useRealTimers();
       if (antes === undefined) delete process.env.ERP_AMBIENTE;
