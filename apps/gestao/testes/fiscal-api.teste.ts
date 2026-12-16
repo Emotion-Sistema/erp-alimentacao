@@ -35,7 +35,8 @@ import * as r from "../src/servidor/rotas";
 import { abrirSempre, atorDoCargo } from "../../../packages/dominio/testes/apoio";
 
 const BASE = "http://gestao.teste";
-const RAPIDO = { limiteMs: 300, esperaSegundos: 0, perdidoSegundos: 0 };
+/** Sem limite de relógio (como em fiscal.teste.ts): numa máquina carregada, 300 ms estouravam no meio de uma chamada normal. */
+const RAPIDO = { limiteEsgotado: () => new Promise<never>(() => undefined), esperaSegundos: 0, perdidoSegundos: 0 };
 let db: Banco;
 let emissor: EmissorFiscalSimulado;
 let socio: Ator;
