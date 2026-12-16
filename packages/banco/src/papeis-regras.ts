@@ -20,6 +20,9 @@ export const PERMISSOES_DAS_TABELAS = `
     -- o fim de um vínculo encerrado). Eventos, aceites e a própria conta nunca se apagam.
     GRANT DELETE ON cliente_dados, cliente_codigo, limite_tentativa TO erp_app;
     GRANT DELETE ON cliente_codigo, limite_tentativa TO erp_worker;
+    -- Histórico da chave do desconto de funcionário (migração 0080, decisão 0062): só o gatilho da chave grava (SECURITY
+    -- DEFINER); o aplicativo e o worker só leem. Fica AQUI porque o GRANT geral acima devolveria o INSERT a cada implantação.
+    REVOKE INSERT, UPDATE ON funcionario_desconto_chave_mudanca FROM erp_app, erp_worker;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.
@@ -74,6 +77,9 @@ export const TABELAS_DA_LOJA = {
    * Leitura e inserção (histórico: nada muda depois): o pedido online, a conta do cliente, a baixa, os tickets, a outbox.
    * O vínculo de funcionário (`cliente_funcionario`) NÃO: desde a decisão 0061 ele só nasce pela função loja_codigo_usar,
    * com o código de uso único gerado na gestão (a loja só lê, desliga e apaga na exclusão a pedido).
+   * Em `pedido_desconto` a loja só grava o desconto do convênio no próprio pedido online, com a regra da versão ATUAL do
+   * convênio, uma linha só por pedido, antes do Pago, da cobrança e do envio, com o dia de hoje e o valor refeito pelos
+   * itens: o gatilho pedido_desconto_confere_loja (migração 0080) recusa o resto quando quem grava é o `erp_loja`.
    */
   inserir: [
     "cartao_simulador_cobranca", "cliente_conta", "cliente_conta_fim", "cliente_convenio_fim",
@@ -151,6 +157,9 @@ export const FUNCOES_DA_LOJA: string[] = [
   "loja_convenio_pessoa_ativa(integer, integer)",
   "loja_convenio_pessoa_do_resumo(integer, text, text, text)",
   "loja_fatura_online_confere(integer, integer, integer, integer, integer)",
+  // O desconto de funcionário da conta (decisão 0062): o vínculo ativo e se vale agora (a chave do cadastro), sem a loja
+  // ler a chave nem a tabela dela.
+  "loja_funcionario_da_conta(integer)",
   "situacao_de_venda(integer, text, integer, timestamp with time zone)",
   "turno_em(integer, timestamp with time zone)",
 ];

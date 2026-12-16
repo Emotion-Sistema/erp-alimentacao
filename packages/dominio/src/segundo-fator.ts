@@ -146,3 +146,67 @@ export async function reiniciarSegundoFator(db: Banco, ator: Ator | null, usuari
     await auditar(trx, { usuarioId: quem.usuarioId, acao: "segundo_fator.reiniciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, ip: quem.ip });
   });
 }
+
+/**
+ * Confere o código do aplicativo autenticador de uma pessoa que NÃO está numa sessão dela: o sócio ou o administrador que
+ * se identifica no aparelho do caixa para o desconto de funcionário (decisão 0062). A senha sozinha nunca basta para quem
+ * tem cargo com segundo fator (decisão 0041, item 6): com o código, é o mesmo que ele faz para entrar. As mesmas regras de
+ * confirmarSegundoFator: só o segredo já configurado (nunca o pendente); os erros contam por PESSOA, com a tentativa
+ * reservada antes da conferência, e 5 erros bloqueiam por 15 minutos; um código já usado (aqui ou ao entrar) não vale de
+ * novo. Não mexe em sessão nenhuma. Na auditoria, o resultado (nunca o código).
+ */
+export async function conferirCodigoDoAutenticador(
+  db: Banco,
+  usuarioId: number,
+  codigo: unknown,
+  registro: { contexto: Record<string, unknown>; ip: string | null; pedidoPor: number },
+): Promise<void> {
+  const parse = z.string().trim().regex(/^[0-9]{6}$/).safeParse(codigo);
+  if (!parse.success) throw new ErroDeRegra("dados_invalidos", "Sócios e administrador: digite também os 6 números do aplicativo autenticador.");
+  const audit = (resultado: "permitido" | "falhou" | "recusado", detalhes: Record<string, unknown>) =>
+    auditar(db, { usuarioId, acao: "segundo_fator.confirmar", resultado, detalhes: { ...registro.contexto, pedidoPor: registro.pedidoPor, ...detalhes }, ip: registro.ip });
+  const mensagemBloqueio = `Muitos códigos errados. Espere ${SEGUNDO_FATOR_BLOQUEIO_MIN} minutos e tente de novo.`;
+
+  await sql`
+    UPDATE usuario SET totp_erros = 0, totp_bloqueado_ate = now() + make_interval(mins => ${SEGUNDO_FATOR_BLOQUEIO_MIN})
+    WHERE id = ${usuarioId} AND totp_erros >= ${SEGUNDO_FATOR_MAX_ERROS}
+      AND (totp_bloqueado_ate IS NULL OR totp_bloqueado_ate <= now())`.execute(db);
+  const reserva = await sql<{ totp_segredo: string | null; totp_ultimo_passo: string | null; login: string }>`
+    UPDATE usuario SET totp_erros = totp_erros + 1
+    WHERE id = ${usuarioId} AND totp_erros < ${SEGUNDO_FATOR_MAX_ERROS}
+      AND (totp_bloqueado_ate IS NULL OR totp_bloqueado_ate <= now())
+    RETURNING totp_segredo, totp_ultimo_passo, login`.execute(db);
+  const u = reserva.rows[0];
+  if (!u) {
+    await audit("recusado", { motivo: "bloqueado" });
+    throw new ErroDeRegra("bloqueado", mensagemBloqueio);
+  }
+  if (!u.totp_segredo) {
+    await db.updateTable("usuario").set((eb) => ({ totp_erros: eb("totp_erros", "-", 1) })).where("id", "=", usuarioId).where("totp_erros", ">", 0).execute();
+    await audit("recusado", { motivo: "sem_segundo_fator" });
+    throw new ErroDeRegra("sem_permissao", "Configure primeiro o segundo fator (entrando na gestão com o seu usuário).");
+  }
+  const delta = totp(decifrar(u.totp_segredo), u.login).validate({ token: parse.data, window: 1 });
+  const passo = delta === null ? null : TOTP.counter() + delta;
+  const repetido = passo !== null && u.totp_ultimo_passo !== null && passo <= Number(u.totp_ultimo_passo);
+  if (passo === null || repetido) {
+    const bloqueio = await sql<{ id: number }>`
+      UPDATE usuario SET totp_erros = 0, totp_bloqueado_ate = now() + make_interval(mins => ${SEGUNDO_FATOR_BLOQUEIO_MIN})
+      WHERE id = ${usuarioId} AND totp_erros >= ${SEGUNDO_FATOR_MAX_ERROS}
+      RETURNING id`.execute(db);
+    const bloqueou = bloqueio.rows.length > 0;
+    await audit("falhou", { motivo: repetido ? "codigo_repetido" : "codigo_errado", bloqueou });
+    if (bloqueou) throw new ErroDeRegra("bloqueado", mensagemBloqueio);
+    throw new ErroDeRegra("sem_permissao", "Código do autenticador errado ou já usado. Espere o próximo código e tente de novo.");
+  }
+  // O "passo" só avança: o mesmo código não serve duas vezes (nem aqui, nem para entrar).
+  const r = await db
+    .updateTable("usuario")
+    .set({ totp_ultimo_passo: passo, totp_erros: 0 })
+    .where("id", "=", usuarioId)
+    .where((eb) => eb.or([eb("totp_ultimo_passo", "is", null), eb("totp_ultimo_passo", "<", String(passo))]))
+    .where((eb) => eb.or([eb("totp_bloqueado_ate", "is", null), eb("totp_bloqueado_ate", "<=", new Date())]))
+    .executeTakeFirst();
+  if (r.numUpdatedRows === 0n) throw new ErroDeRegra("sem_permissao", "Código do autenticador já usado. Espere o próximo código.");
+  await audit("permitido", {});
+}

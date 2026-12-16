@@ -106,6 +106,18 @@ async function avisarPrecoDivergente(db: Banco, unidadeId: number, precos: { pro
     console.error(JSON.stringify({ nivel: "erro", mensagem: "falha ao gravar o alerta de preço divergente", erro: (x as { code?: string }).code ?? "desconhecido" }));
   }
 }
+/**
+ * O total mudou entre a revisão (dentro do "Pagar") e a gravação do pedido online: o banco recusou o desconto de
+ * funcionário (migração 0080, decisão 0062), porque o percentual da casa mudou nesse meio tempo ou a chave da pessoa não
+ * vale mais. Nada foi gravado nem cobrado.
+ */
+export const TOTAL_MUDOU_AGORA = "O total mudou agora. Confira o pedido e toque em Pagar de novo.";
+/** A recusa do banco ao desconto de funcionário do pedido online (gatilho loja_pedido_desconto_funcionario, migração 0080). */
+export const descontoDeFuncionarioRecusado = (e: unknown): boolean =>
+  !!e &&
+  typeof e === "object" &&
+  (e as { code?: unknown }).code === "23514" &&
+  /^Desconto de funcionário (sem a chave|acima do percentual)/.test(String((e as { message?: unknown }).message));
 /** A recusa do banco quando o preço gravado no item não é o do cardápio do delivery (migração 0078, decisão 0060). */
 export const precoForaDoCardapio = (e: unknown): boolean =>
   !!e && typeof e === "object" && (e as { code?: unknown }).code === "23514" && /não é o do cardápio do delivery/.test(String((e as { message?: unknown }).message));
@@ -352,6 +364,8 @@ export async function pagarPedidoOnline(
     ).rows[0]!.id;
     return { pagamentoId, pedidoId, valorCentavos: rev.aPagarCentavos, referencia };
   }).catch(async (e: unknown) => {
+    // O banco recusou o desconto de funcionário (o percentual ou a chave mudou depois da revisão): o total mudou.
+    if (descontoDeFuncionarioRecusado(e)) throw new ErroDeRegra("conflito", TOTAL_MUDOU_AGORA);
     // O banco confere o preço do cardápio na fatura da empresa e no resto zero (decisão 0060). O preço já foi conferido
     // acima nesta transação; o normal é o cardápio ter mudado entre as duas leituras: nada foi gravado nem cobrado.
     if (!precoForaDoCardapio(e)) throw e;

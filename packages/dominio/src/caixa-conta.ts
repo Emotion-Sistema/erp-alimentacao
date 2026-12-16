@@ -23,6 +23,8 @@ import { vigiarDescontoOuEstorno } from "./caixa-vigia";
 import { cargosVigentes, conferirLoginESenha } from "./sessao";
 import { exigeSegundoFator } from "./permissoes";
 import { saldoDoFuncionario } from "./caixa-funcionario";
+import { temDescontoDeFuncionario } from "./funcionario-desconto";
+import { conferirCodigoDoAutenticador } from "./segundo-fator";
 import {
   DESCONTO_FUNCIONARIO_PADRAO,
   FORMAS_DA_MAQUININHA,
@@ -70,7 +72,6 @@ const motivo = z
   .transform((s) => s.trim())
   .pipe(z.string().min(3, "Motivo: escreva pelo menos 3 letras.").max(200, "Motivo: no máximo 200 letras."))
   .refine((v) => !/\p{Cc}/u.test(v), "Motivo com caractere inválido.");
-const autorizacao = z.object({ login: z.string(), senha: z.string() }, { error: "Autorização em formato inválido." }).strict();
 /** Desconto e estorno: senha de quem está ao lado ou autorização pelo celular do gerente (E18 parte 3). */
 const autorizacaoOuCelular = autorizacaoDoCaixa;
 
@@ -807,16 +808,24 @@ async function conferirFaturaDaEmpresa(trx: Banco, pedidoId: number, valorCentav
 
 // ---------------------------------------------------------------- funcionário (parte 4; RC-13 §3a)
 
+/** A mensagem do caixa para quem está com a chave "Desconto de funcionário" em "não" (decisão 0062). */
+export const FUNCIONARIO_SEM_DESCONTO = (nome: string) =>
+  `${nome} está sem o desconto de funcionário: a gerência escolhe quem tem (no cadastro de funcionários).`;
+
 /**
  * O próprio funcionário se identifica com o usuário e a senha dele (o mesmo login do sistema; mesmo
  * controle de tentativas). Precisa estar ativo, com cargo vigente na empresa, e não ser o operador do
  * caixa (ninguém aplica na própria compra: outro caixa lança).
+ * Desconto de funcionário (decisão 0062): quem decide é a chave "Desconto de funcionário" do cadastro, para todos os
+ * cargos (a regra única do banco). Sócios e administrador têm segundo fator: a senha sozinha não basta (decisão 0041,
+ * item 6), então digitam também o código do aplicativo autenticador. A conta de funcionário continua sem eles.
  */
 export async function identificarFuncionario(
   db: Banco,
   quem: Ator & { unidadeId: number },
   dados: unknown,
   contexto: Record<string, unknown>,
+  opcoes: { desconto?: { codigo: string | undefined } } = {},
 ): Promise<{ id: number; nome: string }> {
   let u: { id: number; nome: string };
   try {
@@ -828,10 +837,19 @@ export async function identificarFuncionario(
   if (u.id === quem.usuarioId) throw new ErroDeRegra("sem_permissao", "Ninguém aplica na própria compra: chame outro caixa para lançar.");
   const cargos = await cargosVigentes(db, u.id);
   if (cargos.length === 0) throw new ErroDeRegra("sem_permissao", "Funcionário sem cargo ativo: o desconto e a conta não valem.");
-  // Sócios e administrador entram com o segundo fator: só a senha não basta (decisão do responsável, depois;
-  // o sócio gerente entrou nesta lista com a decisão 0041).
+  if (opcoes.desconto) {
+    if (!(await temDescontoDeFuncionario(db, u.id))) {
+      await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.operar", resultado: "recusado", alvoTipo: "usuario", alvoId: u.id, detalhes: { ...contexto, motivo: "sem_desconto" }, ip: quem.ip });
+      throw new ErroDeRegra("sem_permissao", FUNCIONARIO_SEM_DESCONTO(u.nome));
+    }
+    if (exigeSegundoFator(cargos.map((c) => c.cargo)))
+      await conferirCodigoDoAutenticador(db, u.id, opcoes.desconto.codigo, { contexto, ip: quem.ip, pedidoPor: quem.usuarioId });
+    return u;
+  }
+  // Na conta de funcionário (não no desconto), sócios e administrador continuam fora: a senha sozinha não basta para eles
+  // (decisão 0041, item 6).
   if (exigeSegundoFator(cargos.map((c) => c.cargo)))
-    throw new ErroDeRegra("sem_permissao", "Sócios e administrador ainda não usam o desconto nem a conta de funcionário (a senha sozinha não basta para eles).");
+    throw new ErroDeRegra("sem_permissao", "Sócios e administrador ainda não usam a conta de funcionário (a senha sozinha não basta para eles).");
   return u;
 }
 
@@ -840,7 +858,11 @@ export async function porcentoDoFuncionario(db: Banco): Promise<number> {
   return r.rows[0]?.porcento ?? DESCONTO_FUNCIONARIO_PADRAO;
 }
 
-const esquemaDescontoFuncionario = z.object({ pedidoId: id("Pedido"), identificacao: autorizacao, chave }).strict();
+/** O funcionário se identifica com o usuário e a senha; sócios e administrador, também com o código do autenticador. */
+const identificacaoDoFuncionario = z
+  .object({ login: z.string(), senha: z.string(), codigo: z.string().max(20, "Código do autenticador inválido.").optional() }, { error: "Identificação do funcionário inválida." })
+  .strict();
+const esquemaDescontoFuncionario = z.object({ pedidoId: id("Pedido"), identificacao: identificacaoDoFuncionario, chave }).strict();
 
 /**
  * Desconto de funcionário (15%, regra real da casa): o funcionário se identifica e o servidor calcula.
@@ -857,7 +879,8 @@ export async function aplicarDescontoFuncionario(db: Banco, ator: Ator | null, d
   }
   const p0 = (await sql<{ unidade_id: number }>`SELECT unidade_id FROM pedido WHERE id = ${d.pedidoId}`.execute(db)).rows[0];
   if (!p0 || p0.unidade_id !== quem.unidadeId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-  const f = await identificarFuncionario(db, quem, d.identificacao, { operacao: "desconto_funcionario", pedidoId: d.pedidoId });
+  const { codigo, ...loginESenha } = d.identificacao;
+  const f = await identificarFuncionario(db, quem, loginESenha, { operacao: "desconto_funcionario", pedidoId: d.pedidoId }, { desconto: { codigo } });
   const porcento = await porcentoDoFuncionario(db);
   await db.transaction().execute(async (trx) => {
     const p = await travar(trx, quem.unidadeId, d.pedidoId);
@@ -867,6 +890,9 @@ export async function aplicarDescontoFuncionario(db: Banco, ator: Ator | null, d
       return;
     }
     if (p.canal !== "loja") throw new ErroDeRegra("conflito", "Pedido de delivery: desconto é pelo próprio pedido online.");
+    // Decisão 0062: a chave conferida de novo, travada para leitura até o fim desta transação (desligar ao mesmo tempo
+    // espera; este desconto usa o valor lido aqui).
+    if (!(await temDescontoDeFuncionario(trx, f.id, { travar: true }))) throw new ErroDeRegra("sem_permissao", FUNCIONARIO_SEM_DESCONTO(f.nome));
     const c = await calcularConta(trx, d.pedidoId);
     if (c.fechado) throw new ErroDeRegra("conflito", "Este pedido já foi fechado.");
     if (c.quitada) throw new ErroDeRegra("conflito", "A conta deste pedido já foi paga: para dar desconto, estorne o pagamento antes.");
