@@ -224,12 +224,16 @@ export function Funcionarios(props: Props) {
   const todos = lista ?? [];
   const visao = prefs.visao;
   const termo = semAcento(busca.trim());
-  // A busca também acha pela matrícula, com ou sem os zeros da frente ("7" acha 0007).
+  // Só números é matrícula (como no login): acha a matrícula exata, com ou sem os zeros da frente ("7" acha 0007 e
+  // não 0017 nem 0070). Com letra, a busca é por pedaço do nome ou do usuário.
   const termoNumero = /^[0-9]+$/.test(termo) ? String(Number(termo)) : null;
   const filtrados = todos.filter(
     (u) =>
       (!cargo || u.cargos.includes(cargo)) &&
-      (!termo || semAcento(`${u.nome} ${u.login} ${textoDaMatricula(u)}`).includes(termo) || (termoNumero !== null && u.matricula !== null && String(u.matricula) === termoNumero)),
+      (!termo ||
+        (termoNumero !== null
+          ? u.matricula !== null && String(u.matricula) === termoNumero
+          : semAcento(`${u.nome} ${u.login}`).includes(termo))),
   );
   const semCpf = todos.filter((u) => u.ativo && cpfPendente(u)).length;
   const naAba = filtrados.filter((u) => naVisao(u, visao));
