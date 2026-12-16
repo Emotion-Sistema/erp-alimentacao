@@ -1,0 +1,152 @@
+# 0066: totens de autoatendimento como novo ponto de venda do canal loja
+
+- Data: 16/12/2026
+- Status: proposta. Nenhum código. As hipóteses H1 a H10 aguardam o "ok" do responsável; a escolha da maquininha
+  integrada (adquirente, modalidade e aparelho) e a forma de entregar a nota no totem aguardam o dono e o contador.
+- Assunto da sessão: auditoria do sistema e arquitetura dos totens (ideia nº 20; RC-03, linha "Totem de autoatendimento")
+
+A auditoria completa, com as evidências (arquivo, função, tabela, linha), está em `cerebro/frentes/totens.md`.
+
+## Contexto
+Fatos (lidos no código em 15/12/2026, `main` em 3d01812):
+- Não existe código de totem. O RC-03 já previa "Totem de autoatendimento: pedido e pagamento na loja", como Evolução.
+  O roteiro E01 a E36 não tem etapa para ele.
+- O pedido do salão é **pós-pago**: vai à cozinha antes do Pago, e a conta paga trava o pedido (`pedidos.ts:187`).
+- Só o pedido online é **pago antes do preparo**: `pagarPedidoOnline` (`loja-pagamento.ts:156`) recalcula tudo no
+  servidor, confere o total visto, reserva o estoque e cria `loja_pedido` e `loja_pagamento`. A confirmação autenticada do
+  provedor (`tratarPagamentoOnlineNaTrx`, :607) chama `enviarRodadaNaTrx`: baixa única, tickets e outbox. O gatilho do
+  banco `loja_rodada_so_com_pagamento` (migração 0077) vale para todo pedido com linha em `loja_pedido`. Há devolução
+  automática (`loja-estorno.ts`) e o estado "incerto" do cartão.
+- Esse caminho está preso ao delivery: grava `canal='delivery'` fixo (`loja-pagamento.ts:234`), usa preço, horário e
+  margem do delivery e limita por telefone, conta e IP.
+- `pedido.canal` aceita só `loja` e `delivery`, e `pedido.tipo` só `mesa`, `balcao` e `retirada` (migração 0031).
+  Criar um canal novo mexe em cerca de 6 restrições do banco, na função `situacao_de_venda` e em cerca de 30 pontos de
+  código.
+- No canal `loja`, o supervisor pode liberar a venda sem saldo (`pedidos.ts:421,600`). O delivery é rígido.
+- A porta de cartão (`cartao-provedor.ts`) é só de cartão online tokenizado no navegador. Não há maquininha integrada,
+  TEF nem terminal Android de pagamento. Também não há provedor real: Pix, cartão e nota fiscal só têm simulador.
+- O único aparelho com identidade é o tablet da cozinha (`estacao`, token com resumo, revogável, `tipo='cozinha'`).
+  Nenhum aparelho tem "última conexão".
+- Pagamento sem caixa (online) não entra em `fin_lancamento` e não existe conciliação com o provedor.
+- Estoque, produto e ficha não têm unidade: o sistema é de uma loja só.
+- Não há senha numérica para chamar o cliente, painel de retirada nem impressão de comprovante (só `window.print()`).
+
+Hipóteses: H1 a H10, abaixo.
+
+## Decisão
+1. O totem é um **novo ponto de venda do canal `loja`**, e não um sistema à parte nem um canal novo: mesmos preços,
+   horários, cardápio e estoque da loja física (H1, H2).
+2. O pedido do totem usa o **motor de "pagar antes do preparo" da loja online, generalizado**: um campo
+   `ponto_de_venda` (`online` | `totem`) e `totem_id` em `loja_pedido`; o canal do pedido vem do ponto (`delivery` no
+   online, `loja` no totem). Assim o totem herda a chave do carrinho, a reserva, a confirmação só pelo provedor, a baixa
+   única, o gatilho do banco, a devolução automática e a tela Devoluções online. Nada disso é copiado.
+3. No totem **não existe liberação sem saldo**: ele é rígido como o delivery (não há pessoa ao lado).
+4. **App próprio `apps/totem`** (RC-03: uma experiência por função), só de tela: tela cheia, toque, letra grande. Ele não
+   calcula preço nem decide nada. Papel de banco próprio **`erp_totem`**, gerado como o `erp_loja` em `papeis-regras.ts`.
+5. **Identidade do aparelho** no molde da estação da cozinha: cadastro, pareamento pelo gerente logado, token com resumo
+   no banco, revogação, batimento e alerta "totem sem sinal". Autor técnico `sistema.totem`. Limites por aparelho, não por
+   IP (todos os totens saem pelo mesmo IP).
+6. **Porta nova `ProvedorCartaoPresencial`**, separada da porta de cartão online: iniciar cobrança num terminal pareado,
+   consultar, cancelar ou desfazer, aviso autenticado. A modalidade (pela nuvem ou TEF/SDK local) só se escolhe depois da
+   documentação oficial e do contrato do adquirente; nada é presumido (CLAUDE.md: não inventar API nem compatibilidade).
+   Dado de cartão nunca toca o servidor.
+7. **Pix** usa a porta, a rota de aviso e a conferência do worker que já existem; o QR Code aparece na tela do totem.
+8. **Sem internet, o totem não vende** ("Indisponível no momento"). A decisão do estoque e a confirmação do pagamento
+   moram no servidor.
+9. **Senha diária por unidade** para chamar o cliente, mostrada na tela final e, depois, no painel de retirada (TV).
+10. Pagamentos sem caixa (online e totem) entram no financeiro e na conciliação numa construção única, que serve os dois.
+
+### Hipóteses (para o "ok")
+- **H1** O totem usa o mesmo preço da loja (sem preço próprio).
+- **H2** O totem usa os mesmos horários de venda da loja.
+- **H3** O totem oferece "Comer aqui" (`tipo='balcao'`) e "Levar" (`tipo='retirada'`).
+- **H4** Pede só o nome para chamar, opcional; sem conta, sem histórico e sem cadastro no totem (aparelho compartilhado).
+  **Revista em 16/12/2026 pelo pedido do responsável (ideia nº 21): veja o adendo "Totem ligado à conta do app".**
+- **H5** Sem desconto de funcionário e sem convênio no totem na primeira versão (ficam para depois, pelo código de uso
+  único da 0061). **Revista em 16/12/2026 (ideia nº 21): descontos e pontos da conta valem no totem; só o convênio fica
+  fora.**
+- **H6** Sem internet, o totem não vende.
+- **H7** "Vende no totem" por produto, ligado por padrão para o que vende na loja.
+- **H8** Inatividade: o carrinho zera depois de 90 segundos sem toque, com aviso de 15 segundos antes.
+- **H9** Quem entrega o pedido do totem é o atendente (marca Entregue), como no salão; o pedido fecha com Pago + Entregue.
+- **H10** Primeira versão só com Pix; o cartão entra quando houver adquirente escolhido e aparelho testado na loja (RC-04).
+
+## Alternativas descartadas
+- **Canal novo `totem`**: cerca de 6 restrições do banco, a função `situacao_de_venda` e cerca de 30 pontos de código.
+  Só compensa se o totem precisar de preço ou horário próprios (H1 e H2 dizem que não). Fica como caminho se isso mudar.
+- **Tabelas próprias `totem_pedido` e `totem_pagamento`**: duplicariam a máquina de estados do pagamento e os gatilhos, a
+  parte mais delicada do sistema, revista pelo revisor em várias rodadas.
+- **Totem como terminal do caixa** (`caixa_terminal`): a sessão de caixa exige operador humano e fundo de troco.
+- **Totem dentro do `apps/loja`**: misturaria aparelho da casa com público da internet; desligar um afetaria o outro.
+- **Venda sem internet**: contraria o RC-01 e o RC-09 (estoque e pagamento decididos no servidor).
+
+## Consequências
+- Benefício: o totem nasce com as garantias do pedido online (uma baixa, só vai à cozinha pago, devolução automática) e
+  com a disponibilidade real do RC-09.
+- Custo: generalizar `pagarPedidoOnline` e as telas que supõem "pedido online = delivery" (por exemplo, as contas abertas
+  do caixa filtram `canal='loja'` em `caixa-conta.ts:350` e passariam a mostrar os pedidos do totem). Precisa de testes
+  contra PostgreSQL real e do revisor.
+- Dependências: Pix real (E19 parte 2, Itaú), adquirente e aparelho para cartão, emissor fiscal real (E20 parte 2),
+  produção no ar (E23), financeiro dos pagamentos sem caixa e conciliação (E30).
+- Riscos: o navegador não imprime em silêncio nem fala com maquininha USB; pode ser preciso um aplicativo nativo ou agente
+  local no totem (RC-03: nativo só com periférico). Modo quiosque e travamento do Android precisam do aparelho exato.
+- Fases propostas (T0 a T8) em `cerebro/frentes/totens.md`. Regra do projeto: a generalização do pagamento e a porta do
+  cartão presencial vão em PRs separados, cada um com o revisor.
+
+## Critério de aceite e evidência
+- Pedido do totem só vai à cozinha com o pagamento confirmado pelo provedor, com uma baixa, mesmo com aviso repetido,
+  toque duplo e pedidos simultâneos do caixa, do delivery e do totem (testes contra PostgreSQL real, skill
+  `teste-idempotencia-estoque`).
+- Totem revogado não lista cardápio nem cria pedido; totem sem sinal gera alerta aos gerentes.
+- Relatório de vendas e histórico separam o que veio do totem.
+- Teste na loja com o aparelho exato do totem e da maquininha, registrado (RC-04).
+
+## Adendo (16/12/2026): totem ligado à conta do app do cliente (ideia nº 21, proposta)
+Pedido do responsável: "o totem conversar diretamente com o app da empresa: o cliente que apontar o QR Code pode fazer o
+pedido no app ou no totem, já conectado nos dois na conta dele, e os pontos e descontos valem da mesma forma. Somente
+convênios ficam de fora."
+
+Fatos (código em `main`, 8ff1543):
+- O app do cliente é o `apps/loja` (RC-21: "um aplicativo só"). A conta é `cliente_conta` com os dados em
+  `cliente_dados`; entra por código de 6 dígitos no e-mail; sessão `cliente_sessao` (só o resumo do segredo, cookie de
+  90 dias) (migração 0070; `cliente-conta.ts`). O envio real do e-mail ainda não existe (só simulador,
+  `cliente-codigo-envio.ts`).
+- O desconto da conta já é calculado num lugar só, `descontoDaConta` (`cliente-conta.ts:556`), e **já tem a opção
+  `{ convenio: false }`**: o totem usa a mesma função sem convênio. Vale o maior desconto (ideias 10 e 12).
+- O pedido online já guarda a conta (`loja_pedido.conta_id`, migração 0074).
+- O Clube só tem as regras (migração 0018). `descontoDoClube` existe, mas nenhum pedido o usa; **não existe saldo de
+  pontos** em lugar nenhum. Histórico de pedidos na conta também não existe (fica para a E28).
+- Precedentes de "ligar dois aparelhos" sem senha: QR da mesa (código sorteado, só o resumo no banco, troca ao gerar de
+  novo; `mesa-qr.ts`), código de uso único (0061) e aprovação pelo celular (E18).
+
+Proposta:
+1. **Entrar com o celular:** a tela inicial do totem mostra um QR Code que muda a cada uso (código sorteado, vale 2
+   minutos e uma vez só, só o resumo no banco, preso àquele totem). O cliente aponta a câmera; o app abre "Conectar ao
+   Totem 2 como Ana?". Com o toque, o servidor liga a sessão do totem à conta. Quem não tem conta faz o cadastro no
+   próprio celular, no mesmo passo. Nada se digita no totem.
+2. **Carrinho único no servidor:** o carrinho da sessão do totem fica no servidor; o totem e o celular mostram o mesmo
+   carrinho e os dois podem mexer e pagar (no totem: QR do Pix ou maquininha; no celular: Pix ou cartão online, que já
+   existem). O pedido continua sendo do totem: canal `loja`, preço e horário da loja, retirada no balcão. O delivery do
+   app segue como é (preço e horário do delivery).
+3. **Desconto:** `descontoDaConta(..., { convenio: false })` mais o desconto do Clube como terceiro candidato, valendo o
+   maior. Funcionário com a conta ligada (0061) tem o desconto dele, como no delivery.
+4. **Pontos:** um só registro de pontos por conta (lançamento quando o pagamento é confirmado, compensatório na
+   devolução), o mesmo para app, totem e mesa. É o Clube do RC-21, construído uma vez.
+5. **Depois do pedido:** o celular mostra a senha, a etapa e o "pronto" (acompanhamento da E28); o cliente não precisa
+   ficar perto do totem.
+6. **Desligar:** botão "Sair" no totem e no celular; sai sozinho ao pagar, ao cancelar e por inatividade. O totem mostra
+   só o primeiro nome e os pontos; nunca e-mail, telefone, CPF ou endereço.
+
+Alternativas descartadas: digitar e-mail e código no totem (lento e expõe o e-mail na tela); o totem ler um QR do
+celular com câmera (depende de câmera no totem e de print do QR).
+
+Consequências: o totem passa a depender da conta do cliente (envio real do e-mail), do Clube (pontos e desconto, com
+as respostas pendentes do responsável desde 19/11/2026) e do acompanhamento da E28. Riscos: funcionário emprestar o
+celular para o desconto (o mesmo risco aceito no delivery); alguém apontar o QR de um totem em uso (o QR some depois do
+primeiro uso e o totem mostra o nome conectado, com "Sair").
+
+Hipóteses do adendo (para o "ok"): **H11** QR que muda a cada uso, 2 minutos, uma vez. **H12** Carrinho único no
+servidor; pedido começado no totem é sempre do totem (preço da loja), mesmo pago no celular. **H13** No totem vale
+desconto de funcionário (conta ligada) e do Clube, o maior deles; convênio nunca. **H14** Pontos em todo pagamento
+confirmado da conta, em qualquer canal. **H15** O totem mostra só o primeiro nome e os pontos. **H16** Desliga ao pagar,
+cancelar, tocar "Sair" ou 90 segundos sem toque.

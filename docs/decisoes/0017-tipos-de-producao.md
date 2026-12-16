@@ -2,6 +2,8 @@
 
 - Data: 17/11/2026
 - Status: aceita
+- Atualizada pela decisão 0065 (16/12/2026): a capacidade cadastrada passa a ser a reserva; a previsão usa quantas
+  pessoas estão nos tablets de cada tipo.
 - Assunto da sessão: E07 parte 2, PR 2 (tipos de produção)
 
 ## Contexto

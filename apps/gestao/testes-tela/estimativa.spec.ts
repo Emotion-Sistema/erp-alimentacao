@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { abrirLojaParaOTeste, entrar, semEstouroDeLargura, voltarHorarioDaLoja } from "./ajudas";
+import { abrirLojaParaOTeste, entrar, semEstouroDeLargura, sql, voltarHorarioDaLoja } from "./ajudas";
 
 // Estimativa de tempo (E16, decisão 0037): capacidade por turno e ajustes em Tipos de produção, fila de
 // agora e "Prometido x realizado" na Produção, e o atendente vendo a fila e a previsão ao lançar e
@@ -52,6 +52,41 @@ test("gerente ajusta a capacidade de um turno e os tempos da previsão; tudo vol
   await semEstouroDeLargura(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await semEstouroDeLargura(page);
+});
+
+test("capacidade de agora: por quem entrou no tablet; sem ninguém, a reserva (decisão 0065)", async ({ page, browser }) => {
+  // Começa sem ninguém nos tablets (outro teste pode ter deixado alguém).
+  const ninguem = `UPDATE estacao_presenca SET saiu_em = now(), motivo_saida = 'saiu', ativa_desde = NULL WHERE saiu_em IS NULL`;
+  sql(ninguem);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    await entrar(page, "gerente");
+    await page.goto("/cadastros/tipos-producao");
+    const agora = page.getByTestId("capacidade-agora");
+    await expect(agora.getByTestId("agora-cozinha")).toHaveText("Agora: ninguém entrou nos tablets da cozinha (vale a capacidade do turno, a reserva)");
+    const linha = page.getByTestId("capacidade-por-turno").getByRole("row").filter({ hasText: "Hambúrgueres" });
+    await expect(linha).toContainText("reserva");
+    // A cozinheira entra num tablet novo (tela ainda não escolhida: mostra tudo).
+    const tablet = await ctx.newPage();
+    await entrar(tablet, "gerente");
+    await tablet.goto("/estacoes");
+    await tablet.getByLabel("Nome da estação").fill(`Capacidade ${Date.now().toString(36).slice(-4)}`);
+    await tablet.getByRole("button", { name: "Cadastrar ESTE aparelho como estação" }).click();
+    await tablet.waitForURL("**/estacao");
+    await tablet.getByRole("region", { name: "Equipe da cozinha" }).getByRole("button", { name: /Teste cozinheira/ }).click();
+    for (const d of "2580") await tablet.getByRole("dialog").getByRole("button", { name: d, exact: true }).click();
+    await expect(tablet.getByRole("list", { name: "Quem está aqui" }).getByRole("button", { name: "Teste cozinheira, ativa agora" })).toBeVisible();
+    await page.reload();
+    await expect(agora.getByTestId("agora-cozinha")).toHaveText("Agora: 1 na cozinha (calculado por quem entrou)");
+    await expect(agora.getByTestId("agora-cafeteria")).toHaveText("Agora: 1 na cafeteria (calculado por quem entrou)");
+    await expect(linha).toContainText("1 no tablet");
+    await semEstouroDeLargura(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await semEstouroDeLargura(page);
+  } finally {
+    await ctx.close();
+    sql(ninguem);
+  }
 });
 
 test("supervisor só vê: sem Ajustar e sem Salvar ajustes", async ({ page }) => {

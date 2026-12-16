@@ -2,8 +2,11 @@
 
 /**
  * Capacidade por turno (E16, decisão 0037 item 3): cada tipo faz N itens ao mesmo tempo; em cada turno
- * da loja pode valer outro número (ex.: Hambúrgueres 2 no Turno 2). Vazio: vale a do tipo. A estimativa
- * de tempo usa a do turno em andamento. Quem gerencia os cadastros muda; o servidor confere e registra.
+ * da loja pode valer outro número (ex.: Hambúrgueres 2 no Turno 2). Vazio: vale a do tipo. Quem gerencia os
+ * cadastros muda; o servidor confere e registra.
+ * Decisão 0065 (resposta do responsável em 15/12/2026): a previsão usa quantas pessoas entraram nos tablets de cada tipo
+ * (no mínimo 1). Estes números ficam como reserva, para quando ninguém entrou nos tablets da área. A linha "Agora" e a
+ * coluna "Agora" mostram o que vale neste momento e de onde vem.
  */
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Aviso, Botao, Celula, Tabela } from "@erp/interface";
@@ -16,7 +19,15 @@ import { JanelaModal } from "../JanelaModal";
 type Tipo = CapacidadesPorTurno["tipos"][number];
 
 export const EXPLICACAO_DA_CAPACIDADE =
-  "Quantos itens cada tipo faz ao mesmo tempo em cada turno. Em branco vale a capacidade do tipo. A previsão de tempo usa a do turno em andamento.";
+  "A previsão de tempo conta quantas pessoas entraram nos tablets de cada tipo (no mínimo 1). Os números de cada turno são a reserva: valem quando ninguém entrou nos tablets da cozinha ou da cafeteria. Em branco vale a capacidade do tipo.";
+
+const NOME_DA_AREA_AGORA = { cozinha: "na cozinha", cafeteria: "na cafeteria" } as const;
+
+/** "Agora: 2 na cozinha (calculado por quem entrou)" ou, sem ninguém nos tablets, a reserva. */
+export function textoDoAgora(a: CapacidadesPorTurno["agora"][number]): string {
+  if (a.fonte === "quem_entrou") return `Agora: ${a.pessoas} ${NOME_DA_AREA_AGORA[a.area]} (calculado por quem entrou)`;
+  return `Agora: ninguém entrou nos tablets ${a.area === "cozinha" ? "da cozinha" : "da cafeteria"} (vale a capacidade do turno, a reserva)`;
+}
 
 export function CapacidadePorTurno({ podeGerenciar, versao, aoSalvo, noBloco }: { podeGerenciar: boolean; versao: number; aoSalvo: (texto: string) => void; noBloco?: boolean }) {
   const [dados, setDados] = useState<CapacidadesPorTurno | null>(null);
@@ -58,6 +69,15 @@ export function CapacidadePorTurno({ podeGerenciar, versao, aoSalvo, noBloco }: 
         </div>
       )}
       {!dados && !erro && <p className="cfg-carregando">Carregando...</p>}
+      {dados && dados.agora.length > 0 && (
+        <ul className="tp-agora lista-simples" aria-label="Capacidade de agora" data-testid="capacidade-agora">
+          {dados.agora.map((a) => (
+            <li key={a.area} data-testid={`agora-${a.area}`}>
+              {textoDoAgora(a)}
+            </li>
+          ))}
+        </ul>
+      )}
       {dados && dados.turnos.length === 0 && <p className="hor-vazio">Nenhum turno cadastrado nesta unidade. Cadastre os turnos para ajustar a capacidade de cada um.</p>}
       {dados && dados.turnos.length > 0 && ativos.length === 0 && <p className="hor-vazio">Nenhum tipo ativo.</p>}
       {dados && dados.turnos.length > 0 && ativos.length > 0 && (
@@ -76,6 +96,7 @@ export function CapacidadePorTurno({ podeGerenciar, versao, aoSalvo, noBloco }: 
                   </small>
                 </th>
               ))}
+              <th scope="col">Agora</th>
               {podeGerenciar && <th scope="col">Ações</th>}
             </tr>
           </thead>
@@ -93,6 +114,11 @@ export function CapacidadePorTurno({ podeGerenciar, versao, aoSalvo, noBloco }: 
                     {tipo.porTurno[t.id] ?? <span className="tp-turno__vazio">igual</span>}
                   </Celula>
                 ))}
+                <Celula rotulo="Agora">
+                  <span data-testid={`agora-tipo-${tipo.id}`}>{tipo.agora.capacidade}</span>
+                  <br />
+                  <small>{tipo.agora.fonte === "quem_entrou" ? `${tipo.agora.pessoas} no tablet` : "reserva"}</small>
+                </Celula>
                 {podeGerenciar && (
                   <Celula rotulo="Ações">
                     <Botao variante="secundario" onClick={() => setEditando(tipo)}>
