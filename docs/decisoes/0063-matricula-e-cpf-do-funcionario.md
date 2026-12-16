@@ -24,7 +24,8 @@ Fatos:
   tentativa reservada antes de conferir a senha.
 - O PostgreSQL não sabe a chave dos segredos (`ERP_CHAVE_SEGREDOS`, no cofre); a gestão já cifra a semente do segundo fator
   com ela (AES-256-GCM).
-- Migração livre conferida: **0081** (a 0080 e a decisão 0062 são da obra paralela do "Desconto de funcionário").
+- Migração livre conferida: **0081** (a 0080 é da obra paralela do "Desconto de funcionário"; o número 0062 de decisão
+  ficou com os totens de autoatendimento, na main).
 
 Hipóteses (para o "ok"): H1 a H10, abaixo.
 
