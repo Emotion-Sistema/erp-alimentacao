@@ -21,7 +21,7 @@ em segundo plano.
 | Financeiro | Compras a pagar, recebimentos, conciliação, resultado, pacote para a contabilidade (RC-15), calculadoras (RC-16) | Ação relevante sem dupla aprovação configurada | Básico na primeira; completo em fase própria |
 | Player de TV | Reproduzir mídia publicada e informar estado técnico | Qualquer acesso a pedidos ou financeiro | Primeira (piloto) |
 | Cliente (loja e app instalável) | Cardápio, pedido, pagamento, acompanhamento | Ver qualquer dado interno | Etapas E26 a E28 (RC-08) |
-| Totem de autoatendimento | Pedido e pagamento na loja | — | Evolução |
+| Totem de autoatendimento | Pedido e pagamento na loja (proposta na decisão 0062; auditoria em `cerebro/frentes/totens.md`) | Liberar venda sem saldo; guardar dado de cartão; vender sem internet | Evolução |
 | Motoboy próprio | Entregas atribuídas, mapa, código de confirmação, prestação de contas (RC-14) | Ver entregas de outros | Etapa E29 |
 
 ## Permissões
