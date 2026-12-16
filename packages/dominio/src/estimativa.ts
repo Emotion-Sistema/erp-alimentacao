@@ -2,7 +2,10 @@
  * Estimativa de tempo (E16; RC-10 §7; decisão 0037): lê a fila do banco e faz a conta de
  * `estimativa-comum.ts`.
  *
- * - Capacidade de cada tipo: a do turno em andamento, se houver ajuste para ele; senão, a do tipo.
+ * - Capacidade de cada tipo (decisão 0065, resposta do responsável em 15/12/2026: "vai de acordo com quem está logado no
+ *   momento"): quantas pessoas entraram, com o código, num tablet cuja tela mostra o tipo, no mínimo 1. Quando ninguém
+ *   entrou num tablet de nenhum tipo da área (cozinha ou cafeteria), não dá para saber quem está trabalhando nela: vale a
+ *   reserva, a capacidade do turno em andamento (se houver ajuste para ele) ou a do tipo.
  * - Tempo de cada produto: o medido pelo lado seguro (9 de cada 10 vezes) no mesmo dia da semana e
  *   turno; senão o medido geral; senão o do cadastro. O worker mede (Iniciar até Pronto) e grava.
  * - Quem está à frente: o que já está Em preparo (ocupa a cozinha) e o que chegou antes; pedido com
@@ -78,17 +81,72 @@ async function exigirUma(db: Banco, ator: Ator | null, acoes: Acao[], alvo: { ti
 
 // ---------------------------------------------------------------- leitura do cenário
 
-/** Os tipos (todos: item de tipo desativado ainda na fila conta) com a capacidade do turno de agora. */
+/**
+ * Quem está em cada tablet da unidade agora e os tipos que a tela dele mostra (decisão 0065). Vale a presença aberta e
+ * não vencida (o fim do turno conta mesmo antes de alguém fechar a presença), num tablet não desligado, de pessoa ativa
+ * que ainda tem o cargo com que entrou: as mesmas condições para agir pela estação (`atorDaEstacao`). A tela "Por tipo"
+ * cobre os tipos marcados; "Geral da cozinha", os tipos da cozinha; "Tudo" (ainda não escolhida), todos; "Elevador",
+ * nenhum (lá só se envia o que está pronto).
+ */
+const PRESENCAS_POR_TIPO = (unidadeId: number) => sql`
+  SELECT DISTINCT p.usuario_id, tp.id AS tipo_id, tp.area
+  FROM estacao_presenca p
+  JOIN estacao e ON e.id = p.estacao_id AND e.revogada_em IS NULL AND e.unidade_id = ${unidadeId}
+  JOIN usuario u ON u.id = p.usuario_id AND u.ativo
+  LEFT JOIN LATERAL (SELECT t.tela, t.tipos FROM estacao_tela t WHERE t.estacao_id = e.id ORDER BY t.id DESC LIMIT 1) t ON true
+  JOIN tipo_producao tp ON CASE coalesce(t.tela, 'tudo')
+      WHEN 'tipos' THEN tp.id = ANY(t.tipos)
+      WHEN 'geral' THEN tp.area = 'cozinha'
+      WHEN 'tudo' THEN true
+      ELSE false END
+  WHERE p.saiu_em IS NULL AND p.expira_em > now()
+    AND EXISTS (SELECT 1 FROM usuario_perfil up WHERE up.usuario_id = p.usuario_id AND up.perfil_codigo = p.cargo
+                AND up.unidade_id = e.unidade_id AND up.removido_em IS NULL)`;
+
+/**
+ * Os tipos (todos: item de tipo desativado ainda na fila conta) com a capacidade de agora (decisão 0065): por quem entrou
+ * nos tablets ou, sem ninguém nos tablets da área, a reserva (a do turno em andamento ou a do tipo). Uma consulta só: a
+ * entrada ou a saída de alguém ao mesmo tempo conta inteira ou não conta (nunca a mesma pessoa em dois tablets).
+ */
 export async function tiposComCapacidade(db: Banco, unidadeId: number): Promise<TipoNaConta[]> {
-  const r = await sql<{ id: number; nome: string; area: AreaDaEstimativa; capacidade: number; ativo: boolean }>`
-    SELECT tp.id, tp.nome, tp.area, coalesce(c.capacidade, tp.capacidade)::int AS capacidade, tp.ativo
+  const r = await sql<{ id: number; nome: string; area: AreaDaEstimativa; capacidade: number; ativo: boolean; reserva: number; pessoas: number; por_quem_entrou: boolean }>`
+    WITH presentes AS (${PRESENCAS_POR_TIPO(unidadeId)}),
+      por_tipo AS (SELECT tipo_id, count(DISTINCT usuario_id)::int AS n FROM presentes GROUP BY tipo_id),
+      areas AS (SELECT DISTINCT area FROM presentes)
+    SELECT tp.id, tp.nome, tp.area, tp.ativo,
+      coalesce(c.capacidade, tp.capacidade)::int AS reserva,
+      coalesce(pt.n, 0) AS pessoas,
+      (a.area IS NOT NULL) AS por_quem_entrou,
+      (CASE WHEN a.area IS NULL THEN coalesce(c.capacidade, tp.capacidade) ELSE greatest(1, coalesce(pt.n, 0)) END)::int AS capacidade
     FROM tipo_producao tp
     LEFT JOIN LATERAL (
       SELECT x.capacidade FROM tipo_producao_capacidade_turno x
       WHERE x.tipo_producao_id = tp.id AND x.turno_id = (SELECT turno_id FROM turno_em(${unidadeId}, now()))
       ORDER BY x.id DESC LIMIT 1) c ON true
+    LEFT JOIN por_tipo pt ON pt.tipo_id = tp.id
+    LEFT JOIN areas a ON a.area = tp.area
     ORDER BY tp.ordem, tp.nome, tp.id`.execute(db);
-  return r.rows;
+  return r.rows.map((x) => ({
+    id: x.id,
+    nome: x.nome,
+    area: x.area,
+    capacidade: x.capacidade,
+    ativo: x.ativo,
+    fonte: x.por_quem_entrou ? "quem_entrou" : "reserva",
+    pessoas: x.pessoas,
+    reserva: x.reserva,
+  }));
+}
+
+/** Quantas pessoas estão em cada área agora (tablets), para a tela: "Agora: 2 na cozinha (calculado por quem entrou)". */
+export async function pessoasPorArea(db: Banco, unidadeId: number): Promise<CapacidadesPorTurno["agora"]> {
+  const r = await sql<{ area: AreaDaEstimativa; n: number }>`
+    WITH presentes AS (${PRESENCAS_POR_TIPO(unidadeId)})
+    SELECT area, count(DISTINCT usuario_id)::int AS n FROM presentes GROUP BY area`.execute(db);
+  return (["cozinha", "cafeteria"] as const).map((area) => {
+    const n = r.rows.find((x) => x.area === area)?.n ?? 0;
+    return { area, pessoas: n, fonte: n > 0 ? "quem_entrou" : "reserva" };
+  });
 }
 
 export async function configDaEstimativa(db: Banco, unidadeId: number): Promise<ConfigDaEstimativa> {
@@ -398,13 +456,20 @@ export async function verCapacidadesPorTurno(db: Banco, ator: Ator | null): Prom
       FROM tipo_producao_capacidade_turno x JOIN turno t ON t.id = x.turno_id
       WHERE t.unidade_id = ${quem.unidadeId} ORDER BY x.tipo_producao_id, x.turno_id, x.id DESC`.execute(db)
   ).rows;
+  // A capacidade de agora (decisão 0065): por quem entrou nos tablets ou, sem ninguém na área, a reserva.
+  const [deAgora, porArea] = await Promise.all([tiposComCapacidade(db, quem.unidadeId), pessoasPorArea(db, quem.unidadeId)]);
   return {
     turnos,
     turnoAgora: agora,
-    tipos: tipos.map((t) => ({
-      ...t,
-      porTurno: Object.fromEntries(ajustes.filter((a) => a.tipo_producao_id === t.id && a.capacidade !== null).map((a) => [a.turno_id, a.capacidade!])),
-    })),
+    agora: porArea,
+    tipos: tipos.map((t) => {
+      const x = deAgora.find((d) => d.id === t.id);
+      return {
+        ...t,
+        porTurno: Object.fromEntries(ajustes.filter((a) => a.tipo_producao_id === t.id && a.capacidade !== null).map((a) => [a.turno_id, a.capacidade!])),
+        agora: { capacidade: x?.capacidade ?? t.capacidade, fonte: x?.fonte ?? "reserva", pessoas: x?.pessoas ?? 0 },
+      };
+    }),
   };
 }
 
