@@ -256,16 +256,16 @@ tem "ensaio: erro de lógica depois de subir os aplicativos" "$REGISTRO" || falh
 [ "$(git -C "$RAIZ/codigo" rev-parse HEAD)" = "$ANTES" ] || falha "o código do servidor não voltou para a versão no ar"
 cmp -s "$TEMP/instalado" "$RAIZ/bin/atualizar.sh" || falha "o atualizar.sh com erro de lógica foi instalado"
 [ "$(cat "$RAIZ/estado/tentativas-$SEGUINTE" 2>/dev/null)" = 1 ] || falha "tentativas-$SEGUINTE devia valer 1 (contada uma vez)"
-versao_em() { # a ERP_VERSAO do contêiner de um serviço deste ensaio
-  local id
-  id="$("$DOCKER" ps -q --filter "label=com.docker.compose.project=$PROJETO" --filter "label=com.docker.compose.service=$1")"
-  [ -n "$id" ] || { echo "nenhum"; return 0; }
-  "$DOCKER" inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" > "$TEMP/env-$1"
-  sed -n 's/^ERP_VERSAO=//p' "$TEMP/env-$1"
+# A versão de cada serviço é a etiqueta da imagem (erp-app:<versão>, no compose). Só a gestão e o worker recebem também
+# ERP_VERSAO no ambiente; a loja e o site, não (por isso a versão não é lida do ambiente). Um contêiner por serviço.
+versao_em() {
+  "$DOCKER" ps -a -q --filter "label=com.docker.compose.project=$PROJETO" --filter "label=com.docker.compose.service=$1" > "$TEMP/ids-$1"
+  [ "$(wc -l < "$TEMP/ids-$1")" = 1 ] || { echo "($(wc -l < "$TEMP/ids-$1") contêineres)"; return 0; }
+  "$DOCKER" inspect -f '{{.Config.Image}} {{.State.Status}}' "$(cat "$TEMP/ids-$1")"
 }
 for servico in gestao loja site worker; do
   v="$(versao_em "$servico")"
-  [ "$v" = "$ANTES" ] || falha "depois da volta, o $servico está na versão $v; devia estar em $ANTES"
+  [ "$v" = "erp-app:$ANTES running" ] || falha "depois da volta, o $servico está em \"$v\"; devia estar em erp-app:$ANTES, rodando"
 done
 saude=0
 for _ in $(seq 1 60); do
