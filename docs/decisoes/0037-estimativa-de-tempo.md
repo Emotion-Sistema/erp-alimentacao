@@ -31,6 +31,9 @@ capacidade, faixa e horário previstos; pronto quando o valor bate com a conta m
    fora de turno, a do tipo. Quem gerencia os cadastros muda (gerente geral, dono); fica registrado.
    Hipótese: ajuste fixo por turno, e não "só hoje"; se a casa preferir informar quem está na
    cozinha a cada dia, vira outra opção sem mexer na conta.
+   **Mudou pela decisão 0065 (resposta do responsável em 15/12/2026, "vai de acordo com quem está logado"):** a
+   capacidade de agora é quantas pessoas estão nos tablets que mostram o tipo (no mínimo 1); a do turno e a do tipo
+   viram a reserva, para quando ninguém está nos tablets da área.
 4. **Tempo real medido, pelo lado seguro.** O worker mede, em cada loja, cada item de **1 unidade** do
    Iniciar ao Pronto (sem os desfeitos; um lote de 3 tocado de uma vez não é o tempo de um), nas últimas **8 semanas**, e grava por produto o tempo que a cozinha cumpre **em 9 de
    cada 10 vezes** (não a média): geral e por dia da semana e turno. Precisa de **20 medidas**; com menos,
