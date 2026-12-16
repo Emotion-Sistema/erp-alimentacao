@@ -32,16 +32,18 @@ Ao terminar cada tarefa, marque **Fiz esta tarefa** na tela **Meu treino** (toqu
 1. Abra **Funcionários** no menu.
 2. Toque em **Novo funcionário**.
 3. Em **Nome**, escreva **Pessoa Exemplo Caixa** (no treino, nunca o nome de alguém de verdade).
-4. Em **Usuário (para entrar)**, escreva **exemplo.caixa1**.
-5. Em **Senha inicial**, escreva **senha-treino-1**.
-6. Em **Cargo**, escolha **Caixa**.
-7. Toque em **Criar funcionário**.
+4. Em **CPF**, escreva o CPF de exemplo **900.063.015-09** (no treino, nunca o CPF de alguém de verdade).
+5. Em **Usuário (para entrar)**, escreva **exemplo.caixa1**.
+6. Em **Senha inicial**, escreva **senha-treino-1**.
+7. Em **Cargo**, escolha **Caixa**.
+8. Toque em **Criar funcionário**.
 
 **Como saber que deu certo:** A pessoa aparece na lista de funcionários.
 
 **Erros comuns**
 
 - **O usuário já existe.** Use outro número (exemplo.caixa2...).
+- **O CPF é recusado.** Confira os 11 números. Cada pessoa tem um CPF só.
 
 ## 3. Mudar o limite da gaveta do caixa
 
