@@ -7,7 +7,8 @@ import { abrirConta, consultar, entrar, SENHA, semEstouroDeLargura, sql } from "
 // Matrícula e CPF do funcionário (decisão 0063), no visual Balcão:
 // - Entrar: "Matrícula ou usuário" (a senha continua); a matrícula no alto, ao lado do nome, na conta e em Minha conta;
 // - Funcionários: coluna Matrícula e busca por ela; Novo funcionário com CPF; CPF mascarado na gaveta e "Mostrar CPF";
-//   "CPF pendente" (selo e aviso) para quem é de antes; a volta de uma pessoa desligada com a mesma matrícula;
+//   "CPF pendente" (selo e aviso) para quem é de antes; a volta de uma pessoa desligada com a mesma matrícula, com a
+//   situação da chave "Desconto de funcionário" na confirmação e no aviso de sucesso (hipótese H11 da decisão 0063);
 // - o supervisor vê a matrícula e nada do CPF.
 // Só dados fictícios: CPFs gerados ao acaso (não há faixa reservada para teste, então podem coincidir com o de alguém;
 // ficam só no banco de teste, que é apagado).
@@ -183,13 +184,53 @@ test("readmissão: o mesmo CPF de uma pessoa desligada avisa que ela já existe 
   const aviso = janela.getByTestId("aviso-readmissao");
   await expect(aviso).toContainText("Esta pessoa já trabalhou aqui.");
   await expect(aviso).toContainText(`matrícula ${formatarMatricula(matricula)}`);
+  // H11: a confirmação já diz como a chave fica (atendente com "sim" volta com "sim"; sem o aviso do contador).
+  await expect(aviso.getByTestId("chave-na-volta")).toHaveText("Desconto de funcionário: sim.");
   await expect(janela.getByRole("button", { name: "Criar funcionário" })).toHaveCount(0);
   await semEstouroDeLargura(page);
   await retrato(page, "readmissao-celular");
   await janela.getByRole("button", { name: "Trazer de volta" }).click();
-  await expect(page.getByText(`Pessoa Que Volta voltou com a mesma matrícula, ${formatarMatricula(matricula)}.`)).toBeVisible();
+  await expect(page.getByText(`Pessoa Que Volta voltou com a mesma matrícula, ${formatarMatricula(matricula)}. Desconto de funcionário: sim.`, { exact: true })).toBeVisible();
   await expect(page.getByTestId(`linha-${login}.nova`)).toContainText(formatarMatricula(matricula));
   expect(consultar(`SELECT ativo || '/' || matricula FROM usuario WHERE id = ${id}`)).toBe(`true/${matricula}`);
+});
+
+test("readmissão como contador de quem tinha \"sim\": a chave continua \"sim\", com o aviso de que a gerência pode desligar", async ({ page }) => {
+  // Só sócios e administrador dão o cargo de contador (e são eles que mudam a chave).
+  await entrar(page, "gerente.geral", true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const cpf = cpfFicticio();
+  const login = `volta.contador.${marca}`;
+  const r = await page.request.post("/api/usuarios", { data: { nome: "Pessoa Volta Contador", login, senha: SENHA, cargo: "atendente", cpf } });
+  expect(r.status()).toBe(201);
+  const { id, matricula } = (await r.json()) as { id: number; matricula: number };
+  expect((await page.request.post(`/api/usuarios/${id}/desligar`)).status()).toBe(200);
+
+  // A API da confirmação: a previsão da chave vai para quem vê a chave.
+  const pedido = await page.request.post("/api/usuarios", { data: { nome: "Pessoa Volta Contador", login: `${login}.api`, senha: SENHA, cargo: "contador", cpf } });
+  expect(pedido.status()).toBe(409);
+  expect(((await pedido.json()) as { dados: { readmitir: unknown } }).dados.readmitir).toMatchObject({ matricula, desconto: true });
+
+  await abrirFuncionarios(page);
+  await page.getByRole("button", { name: "Novo funcionário" }).click();
+  const janela = page.getByTestId("janela-funcionario");
+  await janela.getByLabel("Nome", { exact: true }).fill("Pessoa Volta Contador");
+  await janela.getByLabel("CPF", { exact: true }).fill(cpfFormatado(cpf));
+  await janela.getByLabel("Usuário (para entrar)").fill(`${login}.nova`);
+  await janela.getByLabel("Senha inicial").fill("uma-senha-longa-123");
+  await janela.getByLabel("Cargo", { exact: true }).selectOption("contador");
+  await janela.getByRole("button", { name: "Criar funcionário" }).click();
+  const chave = janela.getByTestId("aviso-readmissao").getByTestId("chave-na-volta");
+  await expect(chave).toContainText("Desconto de funcionário: sim.");
+  await expect(chave).toContainText('um contador novo nasce com "não". A gerência pode desligar a chave na ficha da pessoa.');
+  await semEstouroDeLargura(page);
+  await retrato(page, "readmissao-contador-computador");
+  await janela.getByRole("button", { name: "Trazer de volta" }).click();
+  const sucesso = page.getByText(`Pessoa Volta Contador voltou com a mesma matrícula, ${formatarMatricula(matricula)}. Desconto de funcionário: sim. Atenção:`);
+  await expect(sucesso).toBeVisible();
+  await expect(sucesso).toContainText("A gerência pode desligar a chave na ficha da pessoa.");
+  await expect(page.getByTestId(`linha-${login}.nova`)).toContainText("Com desconto");
+  expect(consultar(`SELECT ligado::text || '/' || origem FROM funcionario_desconto_chave WHERE usuario_id = ${id}`)).toBe("true/cadastro");
 });
 
 test("supervisor: vê a matrícula e nada do CPF", async ({ page }) => {

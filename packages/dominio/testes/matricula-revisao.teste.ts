@@ -12,14 +12,18 @@
  * 5. a auditoria da volta guarda o nome e o usuário de antes; o worker não lê o CPF;
  * 6. (2ª rodada) um CPF recusado não trava a gestão: a recusa era gravada por outra conexão enquanto a transação
  *    segurava a linha de quem age (FOR UPDATE), e a auditoria esperava essa linha para sempre. Cada teste tem limite
- *    curto; na versão antiga, passa do limite.
+ *    curto; na versão antiga, passa do limite;
+ * 7. (junção com a decisão 0062; hipótese H11 da 0063) a volta e a chave "Desconto de funcionário": quem tinha a chave
+ *    volta com ela como estava (o "não" da gerência continua, com o histórico intacto; o "sim" continua mesmo voltando
+ *    como contador); quem não tinha linha (desligada antes da 0080) ganha o padrão do cargo novo, com quem trouxe de
+ *    volta como autor. A confirmação "Esta pessoa já trabalhou aqui" já diz como a chave vai ficar.
  * Só dados fictícios.
  */
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { bancoDeTreinoExiste, criarBanco, sql, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
@@ -34,15 +38,18 @@ import {
   formatarMatricula,
   hashSenha,
   listarUsuarios,
+  mudarChaveDoDesconto,
+  PERMISSOES,
   ROTEIROS,
   SENHA_DE_TESTE,
   tirarCargo,
   verCpfDoUsuario,
   CPFS_DE_EXEMPLO,
   type Ator,
+  type Cargo,
 } from "../src/index";
 import { cpfsVigentes, decifrarCpf, gravarCpf } from "../src/funcionario-cpf";
-import { cpfValido, somenteDigitos } from "../src/matricula-comum";
+import { cpfValido, FORA_DO_RELOGIO, somenteDigitos } from "../src/matricula-comum";
 import { PESSOAS_DO_TREINO } from "../src/treino";
 import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
 
@@ -333,6 +340,36 @@ describe("4. treino: a semente cifra os CPFs com a chave do treino", () => {
     }
   });
 
+  it("cpfFicticio sem semente, todos os dígitos iguais (revisão da junção): o 999999999 do relógio pula para fora do relógio e da semente", () => {
+    const g = globalThis as { __erpCpfFicticioUltimo?: number };
+    const guardado = g.__erpCpfFicticioUltimo;
+    // Dois instantes do relógio: o que dá 999999999 (todos iguais) e o que dá 999999990 (o valor do ajuste antigo).
+    const comBase = (resto: number) => {
+      const agora = 90_000_000 * 19_000 + resto;
+      g.__erpCpfFicticioUltimo = agora - 1;
+      const relogio = vi.spyOn(Date, "now").mockReturnValue(agora);
+      try {
+        return cpfFicticio();
+      } finally {
+        relogio.mockRestore();
+      }
+    };
+    try {
+      const iguais = comBase(89_999_999);
+      const vizinho = comBase(89_999_990);
+      expect(vizinho.slice(0, 9)).toBe("999999990");
+      expect(iguais.slice(0, 9)).toBe(String(FORA_DO_RELOGIO));
+      expect(iguais).not.toBe(vizinho);
+      expect(cpfValido(iguais)).toBe(true);
+      // Fora da faixa do relógio (910000000 a 999999999) e fora da semente (900000001 + 7k; a maior usada é 909999991).
+      expect(FORA_DO_RELOGIO).toBeLessThan(910_000_000);
+      expect((FORA_DO_RELOGIO - 900_000_001) % 7).not.toBe(0);
+      expect(Number(cpfFicticio(1_428_570).slice(0, 9))).toBeLessThan(FORA_DO_RELOGIO);
+    } finally {
+      g.__erpCpfFicticioUltimo = Math.max(guardado ?? 0, Date.now());
+    }
+  });
+
   it("cpfFicticio sem semente (3ª rodada da revisão): não repete, é válido e nunca cai na faixa da semente", () => {
     const daSemente = new Set(Array.from({ length: 600 + PESSOAS_DO_TREINO.length }, (_, i) => cpfFicticio(i)));
     const gerados = Array.from({ length: 300 }, () => cpfFicticio());
@@ -341,7 +378,8 @@ describe("4. treino: a semente cifra os CPFs com a chave do treino", () => {
       expect(cpfValido(c), c).toBe(true);
       expect(c.startsWith("9"), c).toBe(true);
       expect(daSemente.has(c), c).toBe(false);
-      expect(Number(c.slice(0, 9)), c).toBeGreaterThanOrEqual(910_000_000);
+      // Do relógio (910000000 em diante) ou o lugar do 999999999 (todos iguais; teste acima).
+      if (Number(c.slice(0, 9)) !== FORA_DO_RELOGIO) expect(Number(c.slice(0, 9)), c).toBeGreaterThanOrEqual(910_000_000);
     }
   });
 });
@@ -504,4 +542,117 @@ describe("6. um CPF recusado não trava a gestão (2ª rodada da revisão)", () 
       await pequeno.destroy();
     }
   }, 60000);
+});
+
+describe("7. a volta e a chave do desconto de funcionário (H11 da decisão 0063)", () => {
+  let socio: Ator;
+  beforeAll(async () => {
+    socio = await atorDoCargo(db, "gerente_geral");
+  });
+
+  const chaveDe = async (usuarioId: number) =>
+    (
+      await sql<{ ligado: boolean; origem: string; mudado_por: number | null; mudado_em: Date }>`
+        SELECT ligado, origem, mudado_por, mudado_em FROM funcionario_desconto_chave WHERE usuario_id = ${usuarioId}`.execute(db)
+    ).rows[0] ?? null;
+  const historicoDe = async (usuarioId: number) =>
+    (await sql<{ id: string; antes: boolean; depois: boolean; por: number; em: Date }>`
+      SELECT id::text, antes, depois, por, em FROM funcionario_desconto_chave_mudanca WHERE usuario_id = ${usuarioId} ORDER BY id`.execute(db)).rows;
+  const temDesconto = async (usuarioId: number) => (await sql<{ v: boolean }>`SELECT funcionario_tem_desconto(${usuarioId}) AS v`.execute(db)).rows[0]!.v;
+
+  /**
+   * A pessoa desligada ANTES da migração 0080 não tem linha da chave (a 0080 só deu valor a quem estava ativo com cargo).
+   * Simulada aqui tirando a linha com os gatilhos desligados nesta transação (só no banco de teste, pelo usuário dos testes,
+   * superusuário, como em `zerarJanelaDoCodigoDaLoja`).
+   */
+  async function semLinhaDaChave(usuarioId: number) {
+    if (!/_teste(\?|$)/.test(URL_TESTE)) throw new Error("Só no banco de teste.");
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`DELETE FROM funcionario_desconto_chave WHERE usuario_id = ${usuarioId}`.execute(trx);
+    });
+    expect(await chaveDe(usuarioId)).toBeNull();
+    expect(await historicoDe(usuarioId)).toEqual([]);
+  }
+
+  /** Desliga a pessoa e pede a volta SEM confirmar: devolve o que a confirmação mostra (com a previsão da chave). */
+  async function pedirVolta(p: { id: number; cpf: string }, cargo: Cargo) {
+    const e = await erroDe(criarUsuario(db, socio, { nome: `Volta ${s} ${++n}`, login: `volta.chave.${s}.${n}`, senha: SENHA, cargo, unidadeId, cpf: p.cpf }));
+    expect(e.codigo).toBe("conflito");
+    return (e.dados as { readmitir: { matricula: number; desconto?: boolean } }).readmitir;
+  }
+  const voltar = (p: { cpf: string }, cargo: Cargo) =>
+    criarUsuario(db, socio, { nome: `Voltou ${s} ${++n}`, login: `voltou.chave.${s}.${n}`, senha: SENHA, cargo, unidadeId, cpf: p.cpf, readmitir: true });
+
+  it("chave \"não\" dada pela gerência continua \"não\" na volta; o histórico fica intacto", async () => {
+    const p = await novaPessoa("atendente");
+    await mudarChaveDoDesconto(db, adm, p.id, { ligado: false });
+    await desligarUsuario(db, adm, p.id);
+    const antes = await chaveDe(p.id);
+    const histAntes = await historicoDe(p.id);
+    expect(antes).toMatchObject({ ligado: false, origem: "gerencia", mudado_por: adm.usuarioId });
+    expect(histAntes.map(({ antes, depois, por }) => ({ antes, depois, por }))).toEqual([{ antes: true, depois: false, por: adm.usuarioId }]);
+
+    expect(await pedirVolta(p, "caixa")).toMatchObject({ matricula: p.matricula, desconto: false });
+    const r = await voltar(p, "caixa");
+    expect(r.readmitida).toBe(true);
+    expect(r.desconto).toMatchObject({ ligado: false, origem: "gerencia" });
+    expect(await chaveDe(p.id)).toEqual(antes);
+    expect(await historicoDe(p.id)).toEqual(histAntes);
+    expect(await temDesconto(p.id)).toBe(false);
+  });
+
+  it("sem linha da chave (desligada antes da 0080): volta com o padrão do cadastro, autor = quem trouxe de volta", async () => {
+    const p = await novaPessoa("cozinheira");
+    await desligarUsuario(db, adm, p.id);
+    await semLinhaDaChave(p.id);
+
+    expect(await pedirVolta(p, "cozinheira")).toMatchObject({ desconto: true });
+    const r = await voltar(p, "cozinheira");
+    expect(r.desconto).toMatchObject({ ligado: true, origem: "cadastro", mudadoPor: socio.nome });
+    expect(await chaveDe(p.id)).toMatchObject({ ligado: true, origem: "cadastro", mudado_por: socio.usuarioId });
+    // O padrão não é mudança da gerência: nada no histórico.
+    expect(await historicoDe(p.id)).toEqual([]);
+    expect(await temDesconto(p.id)).toBe(true);
+  });
+
+  it("sem linha da chave e volta como contador: \"não\" (o padrão do contador)", async () => {
+    const p = await novaPessoa("cozinheira");
+    await desligarUsuario(db, adm, p.id);
+    await semLinhaDaChave(p.id);
+
+    expect(await pedirVolta(p, "contador")).toMatchObject({ desconto: false });
+    const r = await voltar(p, "contador");
+    expect(r.desconto).toMatchObject({ ligado: false, origem: "cadastro", mudadoPor: socio.nome });
+    expect(await chaveDe(p.id)).toMatchObject({ ligado: false, origem: "cadastro", mudado_por: socio.usuarioId });
+    expect(await historicoDe(p.id)).toEqual([]);
+    expect(await temDesconto(p.id)).toBe(false);
+  });
+
+  it("com \"sim\" e volta como contador: continua \"sim\" (um contador novo nasce com \"não\"; a gerência desliga se quiser)", async () => {
+    const p = await novaPessoa("atendente");
+    await desligarUsuario(db, adm, p.id);
+    const antes = await chaveDe(p.id);
+    expect(antes).toMatchObject({ ligado: true, origem: "cadastro", mudado_por: adm.usuarioId });
+
+    expect(await pedirVolta(p, "contador")).toMatchObject({ desconto: true });
+    const r = await voltar(p, "contador");
+    expect(r.cargos).toEqual(["contador"]);
+    expect(r.desconto).toMatchObject({ ligado: true, origem: "cadastro" });
+    expect(await chaveDe(p.id)).toEqual(antes);
+    expect(await historicoDe(p.id)).toEqual([]);
+    expect(await temDesconto(p.id)).toBe(true);
+    // A diferença que a H11 pede para o responsável confirmar: o contador novo nasce com "não".
+    const novo = await novaPessoa("contador");
+    expect(novo.desconto).toMatchObject({ ligado: false, origem: "cadastro" });
+    // E a gerência desliga a chave dela na ficha, como de qualquer pessoa ativa (vai para o histórico).
+    expect(await mudarChaveDoDesconto(db, adm, p.id, { ligado: false })).toMatchObject({ ligado: false, origem: "gerencia" });
+    expect((await historicoDe(p.id)).map(({ antes, depois, por }) => ({ antes, depois, por }))).toEqual([{ antes: true, depois: false, por: adm.usuarioId }]);
+  });
+
+  it("a previsão da chave vai só para quem vê a chave na lista: todo cargo que traz gente de volta tem usuarios.ver", () => {
+    for (const [cargo, acoes] of Object.entries(PERMISSOES) as [string, readonly string[]][]) {
+      if (acoes.includes("usuarios.gerenciar")) expect(acoes, cargo).toContain("usuarios.ver");
+    }
+  });
 });

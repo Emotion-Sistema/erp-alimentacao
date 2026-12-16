@@ -505,7 +505,22 @@ type Agir = (url: string, metodo: string, corpo: unknown, sucesso: string) => Pr
 
 // ---------------------------------------------------------------- novo funcionário (gaveta)
 
-type Readmissao = { matricula: number | null; nome: string; desligadoEm: string | null };
+/**
+ * A pessoa desligada com o mesmo CPF (decisão 0063). `desconto`: como a chave "Desconto de funcionário" fica na volta
+ * (hipótese H11); o servidor só manda para quem vê a chave na lista (`usuarios.ver`). `cargo`: o cargo pedido no cadastro.
+ */
+type Readmissao = { matricula: number | null; nome: string; desligadoEm: string | null; desconto?: boolean; cargo?: string };
+
+/**
+ * A chave na volta, numa frase (H11 da decisão 0063). Quem volta mantém a chave; um contador novo nasce com "não", então
+ * quem volta como contador com "sim" ganha um aviso curto de que a gerência pode desligar.
+ */
+function chaveNaVolta(desconto: boolean, cargo: string | undefined): string {
+  const texto = `Desconto de funcionário: ${desconto ? "sim" : "não"}.`;
+  return desconto && cargo === "contador"
+    ? `${texto} Atenção: quem volta mantém a chave, mas um contador novo nasce com "não". A gerência pode desligar a chave na ficha da pessoa.`
+    : texto;
+}
 
 function NovoFuncionario({ cargos, aoFechar, aoCriar }: { cargos: Opcao[]; aoFechar: () => void; aoCriar: (texto: string) => Promise<void> }) {
   const [sujo, setSujo] = useState(false);
@@ -519,16 +534,18 @@ function NovoFuncionario({ cargos, aoFechar, aoCriar }: { cargos: Opcao[]; aoFec
     setEnviando(true);
     setErro("");
     const corpo = { nome: d.get("nome"), login: d.get("login"), senha: d.get("senha"), cpf: d.get("cpf"), cargo: d.get("cargo"), ...(readmitir ? { readmitir: true } : {}) };
-    const r = await chamar<{ matricula: number | null; readmitida?: boolean; dados?: { readmitir?: Readmissao } }>("/api/usuarios", "POST", corpo);
+    const r = await chamar<{ matricula: number | null; readmitida?: boolean; desconto?: { ligado: boolean }; dados?: { readmitir?: Readmissao } }>("/api/usuarios", "POST", corpo);
     setEnviando(false);
     if (r.ok && r.dados) {
       const m = formatarMatricula(r.dados.matricula);
-      await aoCriar(r.dados.readmitida ? `${String(corpo.nome)} voltou com a mesma matrícula, ${m}.` : `Funcionário criado. Matrícula ${m}.`);
+      // A chave só aparece se a confirmação a trouxe (o servidor só manda para quem vê a chave).
+      const chave = r.dados.readmitida && volta?.desconto !== undefined && r.dados.desconto ? ` ${chaveNaVolta(r.dados.desconto.ligado, String(corpo.cargo))}` : "";
+      await aoCriar(r.dados.readmitida ? `${String(corpo.nome)} voltou com a mesma matrícula, ${m}.${chave}` : `Funcionário criado. Matrícula ${m}.`);
       return;
     }
     const pedido = r.status === 409 ? r.dados?.dados?.readmitir : undefined;
     if (pedido) {
-      setVolta(pedido);
+      setVolta({ ...pedido, cargo: String(corpo.cargo) });
       return;
     }
     setVolta(null);
@@ -583,6 +600,11 @@ function NovoFuncionario({ cargos, aoFechar, aoCriar }: { cargos: Opcao[]; aoFec
           <strong>Esta pessoa já trabalhou aqui.</strong> {volta.nome}, matrícula {formatarMatricula(volta.matricula)}
           {volta.desligadoEm ? `, desligada em ${volta.desligadoEm}` : ""}. Se for a mesma pessoa, toque em Trazer de volta: ela volta com a mesma
           matrícula e o histórico dela, com o nome, o usuário, a senha e o cargo deste cadastro. Se não for, confira o CPF.
+          {volta.desconto !== undefined && (
+            <span className="fun-chave-na-volta" data-testid="chave-na-volta">
+              {chaveNaVolta(volta.desconto, volta.cargo)}
+            </span>
+          )}
         </Aviso>
       )}
       <AjudaRecolhida>

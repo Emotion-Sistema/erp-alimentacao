@@ -308,10 +308,14 @@ async function readmitir(
   if (alvo.ativo) throw new ErroDeRegra("conflito", `Este CPF já é de ${alvo.nome} (matrícula ${matricula}), que está ativo(a). Cada pessoa tem um CPF só.`);
   const desligadoEm = alvo.desligado_em ? dataDoDesligamento.format(alvo.desligado_em) : null;
   if (!d.readmitir) {
+    // Hipótese H11 (decisão 0063): antes de confirmar, a gestão vê como a chave "Desconto de funcionário" fica na volta
+    // (a mesma regra do gatilho do banco, conferida pelo teste: quem tem linha volta como estava; quem não tem ganha o
+    // padrão do cargo novo). Só para quem vê a chave na lista (`usuarios.ver`); para os outros o campo nem vai.
+    const desconto = pode(quem.cargoAtivo, "usuarios.ver") ? await descontoNaVolta(trx, usuarioId, d.cargo) : undefined;
     throw new ErroDeRegra(
       "conflito",
       `Esta pessoa já trabalhou aqui: ${alvo.nome}, matrícula ${matricula}${desligadoEm ? `, desligada em ${desligadoEm}` : ""}. Se for a mesma pessoa, confirme a volta: ela volta com a mesma matrícula.`,
-      { readmitir: { matricula: alvo.matricula, nome: alvo.nome, desligadoEm } },
+      { readmitir: { matricula: alvo.matricula, nome: alvo.nome, desligadoEm, ...(desconto === undefined ? {} : { desconto }) } },
     );
   }
   await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${quem.usuarioId} WHERE usuario_id = ${usuarioId} AND removido_em IS NULL`.execute(trx);
@@ -358,10 +362,20 @@ async function readmitir(
     ip: quem.ip,
   });
   const cifrado = (await cpfsVigentes(trx, [usuarioId])).get(usuarioId);
-  // A chave do desconto (decisão 0062): dar o cargo não mexe nela. Quem já tinha chave volta com ela como estava (a
-  // gerência muda, se quiser); quem não tinha (desligado antes da 0080) ganha o padrão do cadastro pelo gatilho do cargo.
+  // A chave do desconto (decisão 0062; hipótese H11 da 0063): dar o cargo não mexe nela. Quem já tinha chave volta com ela
+  // como estava (a gerência muda, se quiser), MESMO voltando como contador; quem não tinha (desligado antes da 0080)
+  // ganha o padrão do cadastro pelo gatilho do cargo, com quem trouxe de volta como autor. Aqui só se lê.
   const desconto = await chaveDoDesconto(trx, usuarioId);
   return { ...u, cargos: [d.cargo], codigoDefinido: false, codigoBloqueado: false, segundoFatorConfigurado: false, ultimoAcesso: null, cpf: cpfDaLista(cifrado), readmitida: true, desconto };
+}
+
+/**
+ * Como a chave do desconto vai ficar se a pessoa voltar com `cargo` (H11 da decisão 0063): com linha, o valor de agora;
+ * sem linha (desligada antes da 0080), o padrão do cadastro do gatilho do banco: "sim", menos o contador.
+ */
+async function descontoNaVolta(trx: Banco, usuarioId: number, cargo: string): Promise<boolean> {
+  const k = await chaveDoDesconto(trx, usuarioId);
+  return k.origem === null ? cargo !== "contador" : k.ligado;
 }
 
 /**

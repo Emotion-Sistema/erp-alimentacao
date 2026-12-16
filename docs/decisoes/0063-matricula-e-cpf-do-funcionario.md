@@ -7,8 +7,10 @@
   A **3ª rodada deu APROVADO COM AJUSTES** (nada alto nem médio); os três ajustes baixos foram feitos e a main foi juntada
   de novo, agora **com a 0080 (PR 328, "Desconto de funcionário", decisão 0062)**: as duas funcionalidades convivem no
   cadastro, na tela e no banco (seção "3ª rodada", abaixo). Também juntado o PR 333 (atualizador da homologação, decisão
-  0067; sem conflito). Falta só juntar o PR 320 na main.
-  Hipóteses H1 a H10 aprovadas pelo responsável em 16/12/2026 ("ok" na página de andamento).
+  0067; sem conflito). A revisão da junção com a 0080 deu **APROVADO COM AJUSTES**; os ajustes foram feitos (seção
+  "Revisão da junção com a 0080", abaixo). Falta só juntar o PR 320 na main.
+  Hipóteses H1 a H10 aprovadas pelo responsável em 16/12/2026 ("ok" na página de andamento). **H11 (a chave do desconto
+  na volta) aguarda o "ok" do responsável.**
 - Assunto da sessão: cadastro de funcionários e login (RC-12; RC-17; RC-21 para o cuidado com o CPF; continua as decisões
   0011 e 0042, parte 9)
 
@@ -207,7 +209,8 @@ O revisor deu **APROVADO COM AJUSTES**, sem nada alto nem médio. O que mudou:
    - cadastro (`usuarios.ts`): a pessoa nova sai com a matrícula, o CPF mascarado **e** a chave do desconto (lida pela
      mesma transação do cadastro, nunca por outra conexão); na volta (readmissão) também. Dar o cargo não mexe na chave
      (decisão 0062): quem volta e já tinha chave fica com ela como estava; quem não tinha (desligado antes da 0080) ganha o
-     padrão do cadastro pelo gatilho do cargo. A gerência muda depois, se quiser;
+     padrão do cadastro pelo gatilho do cargo. A gerência muda depois, se quiser. Essa regra é a **hipótese H11**
+     (abaixo), que aguarda o "ok" do responsável;
    - lista de funcionários: matrícula e CPF mascarado (pela regra de alcance) **e** a chave de todos;
    - tela: coluna Matrícula, selo "CPF pendente" na ordem da Situação **e** coluna Desconto; na aba Dados da gaveta, a
      nota da matrícula, o CPF e a chave do desconto, nessa ordem;
@@ -231,6 +234,29 @@ O revisor deu **APROVADO COM AJUSTES**, sem nada alto nem médio. O que mudou:
    `caixa-autorizacao.ts`, `caixa-fechamento.ts` e `pedidos.ts` (lista no cérebro). Cada recusa ali prende duas conexões;
    muitas ao mesmo tempo podem esgotar as conexões, como acontecia aqui na 2ª rodada.
 
+## Revisão da junção com a 0080 (16/12/2026)
+O revisor conferiu a junção da matrícula (0081/0063) com a chave "Desconto de funcionário" (0080/0062) e deu **APROVADO
+COM AJUSTES**. O que mudou:
+1. **MÉDIO, a chave na volta não tinha teste nem aprovação.** A regra não mudou (veja a H11). Agora:
+   - teste contra o PostgreSQL real (`matricula-revisao.teste.ts`, bloco 7), com os 4 casos: o "não" dado pela gerência
+     continua "não" e o histórico fica igual; sem linha da chave (desligada antes da 0080) volta com o padrão, origem
+     "cadastro" e autor = quem trouxe de volta; sem linha e volta como contador fica "não"; com "sim" e volta como
+     contador continua "sim" (e um contador novo, no mesmo teste, nasce com "não"). A pessoa sem linha é simulada
+     tirando a linha com os gatilhos desligados só naquela transação, no banco de teste. Mutações que ficam vermelhas:
+     a leitura da chave trocada por "não" fixo; a chave invertida só na resposta; a chave invertida no banco durante a
+     volta; a previsão da confirmação errada (de três jeitos);
+   - tela: a confirmação "Esta pessoa já trabalhou aqui… Trazer de volta" e o aviso de sucesso mostram "Desconto de
+     funcionário: sim/não". Quem volta como contador com "sim" ganha um aviso curto: um contador novo nasce com "não", e
+     a gerência pode desligar a chave na ficha da pessoa. A previsão vem do servidor, só para quem vê a chave na lista
+     (`usuarios.ver`); hoje todo cargo que traz gente de volta (`usuarios.gerenciar`) tem `usuarios.ver`, e um teste
+     trava isso. Só sócio investidor, administrador e sócio gerente dão o cargo de contador, e os três mudam a chave;
+   - a regra virou a hipótese H11, para o responsável confirmar.
+2. **BAIXO, o "caminho A5" da 0062 dizia que a reativação não existe.** Atualizado lá: a volta existe, passa pela regra
+   do primeiro cargo, e o risco continua só com o direito TEMP, que a implantação não dá.
+3. **BAIXO, CPF de teste com todos os dígitos iguais.** Pelo relógio, só 999999999 tem os 9 dígitos iguais. O ajuste
+   antigo o trocava por 999999990, que o relógio também dá (podia repetir um CPF). Agora vira 909999999, fora da faixa do
+   relógio e da semente, com teste (fica vermelho com o ajuste antigo).
+
 ## Hipóteses (aprovadas pelo responsável em 16/12/2026)
 Hipóteses aprovadas pelo responsável em 16/12/2026 (resposta "ok" na página de andamento), inclusive a H4 revista (só
 números é sempre a matrícula; usuário antigo só de números vira `antigo.N`) e a busca pela matrícula exata (item 1.4).
@@ -251,6 +277,13 @@ números é sempre a matrícula; usuário antigo só de números vira `antigo.N`
   novo (os de antes ficam no histórico).
 - **H9.** A gestão pode informar o CPF de uma pessoa desligada (para ligar a volta).
 - **H10.** "A gestão é avisada" = o aviso na própria gaveta do cadastro, antes de confirmar (não vai aviso no sino).
+
+### Hipótese H11, a confirmar pelo responsável (revisão da junção com a 0080, 16/12/2026)
+- **H11.** Na volta, a chave "Desconto de funcionário" (decisão 0062) fica **como estava**: quem voltou não ganha nem perde
+  o desconto por ter voltado. Quem não tem a chave (foi desligado antes da 0080) ganha o padrão do cadastro: "sim",
+  menos o contador. **Caso que pede atenção:** quem tinha "sim" e volta como **contador externo** continua com "sim",
+  mas um contador cadastrado agora nasce com "não". A tela avisa na hora da volta, e a gerência pode desligar a chave
+  na ficha. A outra opção seria "quem volta como contador sempre fica com não", o que mudaria um valor escolhido antes.
 
 ## Alternativas descartadas
 - **CPF como login:** dado pessoal, previsível e que circula em papéis (pedido do responsável: o CPF não vira login).
@@ -302,10 +335,14 @@ números é sempre a matrícula; usuário antigo só de números vira `antigo.N`
   fora da semente; `cpfFicticio()` sem semente não repete (300 seguidos, válidos, fora da semente); auditoria da volta com
   nome e usuário de antes; o worker sem o CPF. Seção 6 (2ª rodada): o CPF
   recusado não trava a gestão (limite de 5 s; gerente com o próprio CPF, administrador com o do sócio e com o de outra
-  unidade, 9 recusas simultâneas com 3 conexões) e a auditoria grava `sem_alcance`.
+  unidade, 9 recusas simultâneas com 3 conexões) e a auditoria grava `sem_alcance`. Seção 7 (revisão da junção, H11): os 4
+  casos da chave na volta, a previsão da confirmação igual ao valor depois da volta e todo cargo que traz gente de volta
+  com `usuarios.ver`; `cpfFicticio()` com o 999999999 do relógio.
 - Telas: `apps/gestao/testes-tela/matricula.spec.ts` (entrar pela matrícula, alto da tela, conta e Minha conta;
   Funcionários com coluna, busca, novo com CPF, mascarado, Mostrar CPF, corrigir; CPF pendente nos 3 tamanhos; volta
-  com a mesma matrícula no celular; supervisor sem CPF) e `cascas.spec.ts` (a matrícula ao lado do nome em toda tela).
+  com a mesma matrícula no celular, com "Desconto de funcionário: sim" na confirmação e no sucesso; volta como contador
+  com "sim", com o aviso, pela tela e pela API; supervisor sem CPF) e `cascas.spec.ts` (a matrícula ao lado do nome em
+  toda tela).
 - `infra/homologacao/ensaio-local.sh`: a loja não lê a matrícula nem o CPF nem usa a sequência; o técnico não ganha
   senha, cargo nem CPF e não muda de login; login só de números recusado; o worker não lê o CPF.
 - `packages/banco/testes/migracao-0081.teste.ts` (executor de verdade, banco próprio): ida (renomeia os logins só de

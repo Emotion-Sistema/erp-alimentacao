@@ -105,3 +105,5 @@
 .fun-desconto { margin-top: var(--espaco-3); padding-top: var(--espaco-3); border-top: 1px solid var(--cor-borda-suave); display: grid; gap: var(--espaco-2); }
 .fun-desconto .fun-gaveta__secao { margin: 0; }
 .fun-desconto__chave { display: inline-flex; align-items: center; gap: var(--espaco-2); font-weight: 600; }
+/* A chave do desconto na confirmação da volta (H11 da decisão 0063): numa linha própria, abaixo do texto. */
+.fun-chave-na-volta { display: block; margin-top: var(--espaco-2); }

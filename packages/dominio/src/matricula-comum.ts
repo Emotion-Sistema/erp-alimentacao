@@ -58,6 +58,9 @@ export function cpfMascarado(digitos: string): string {
  * dentro de uma rodada longa) e o script filho herdaria o mesmo número do trabalhador dos executores. O último valor fica
  * em `globalThis` porque o mesmo arquivo pode ser carregado duas vezes num processo (por caminho relativo e pelo pacote).
  * Nunca cai na faixa da semente (9000..., até a semente 1.428.570): o relógio começa em 910000000.
+ * Todos os dígitos iguais: pelo relógio, só 999999999. Antes virava 999999990 (o ajuste de baixo), que o relógio também
+ * dá, e podia repetir um CPF já gerado (revisão da junção do PR 320). Agora pula para 909999999, fora da faixa do relógio
+ * e fora da semente (a semente dá 900000001 + 7k, e 909999999 não é dessa forma). O ajuste de baixo fica só para a semente.
  */
 export function cpfFicticio(semente?: number): string {
   const base = (semente === undefined ? semSemente() : String(900_000_000 + (Math.abs(Math.trunc(semente)) % 99_999_999) * 7 + 1).slice(-9))
@@ -73,6 +76,9 @@ export function cpfFicticio(semente?: number): string {
   return d.join("");
 }
 
+/** O lugar do 999999999 do relógio (todos iguais): abaixo da faixa do relógio e fora da semente (veja `cpfFicticio`). */
+export const FORA_DO_RELOGIO = 909_999_999;
+
 /** Os 9 primeiros números do CPF fictício sem semente (veja `cpfFicticio`). */
 function semSemente(): string {
   const g = globalThis as { __erpCpfFicticioUltimo?: number };
@@ -83,5 +89,6 @@ function semSemente(): string {
   // Mesmo milissegundo do anterior: espera o próximo.
   else while (agora <= ultimo) agora = Date.now();
   g.__erpCpfFicticioUltimo = agora;
-  return String(910_000_000 + (agora % 90_000_000));
+  const base = 910_000_000 + (agora % 90_000_000);
+  return base === 999_999_999 ? String(FORA_DO_RELOGIO) : String(base);
 }
