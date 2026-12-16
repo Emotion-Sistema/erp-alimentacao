@@ -42,9 +42,9 @@ marcar o andamento e o tempo, com cores e sons (RC-10). O roteiro pede os crité
 10. **Pedido parado (hipótese):** ticket com item em Novo há mais de 5 min (ninguém tocou Fila nem
     Iniciar) gera aviso urgente ao supervisor, uma vez por ticket (o worker confere a cada segundo).
 11. **Quem toca:** cozinheira e auxiliar de cozinha (`producao.operar`), ativas no tablet. Na tela da cafeteria, também o
-    atendente e os gerentes (`producao.cafeteria`; resposta do responsável em 15/12/2026, decisão 0064). O supervisor e
-    o gerente veem a produção ao vivo na gestão (aba Produção, colunas Na fila, Em preparo e Pronto),
-    sem tocar. O atendente vê na comanda em que pé está cada item enviado ("Enviado à cozinha", "Na
+    atendente, o supervisor e os gerentes (`producao.cafeteria`; respostas do responsável em 15 e 16/12/2026, decisão
+    0064), só no tablet da cafeteria. O supervisor e o gerente veem a produção ao vivo na gestão (aba Produção, colunas Na
+    fila, Em preparo e Pronto), sem tocar. O atendente vê na comanda em que pé está cada item enviado ("Enviado à cozinha", "Na
     fila", "Em preparo", "Pronto"; num combo vale a parte mais atrasada).
 12. **Pedido encerrado** (entregue e pago, ou cancelado inteiro) sai das telas.
 13. **Estoque:** nada disto baixa estoque nem cria ticket; a baixa continua uma só, no envio (RC-01).
@@ -57,5 +57,5 @@ marcar o andamento e o tempo, com cores e sons (RC-10). O roteiro pede os crité
 - Mostrar a cafeteria e a cozinha juntas numa tela mista de outra forma, se o responsável pedir.
 
 ## Pergunta ao responsável
-Respondida em 15/12/2026: "cozinha, atendente e gerentes" (decisão 0064). Era: quem opera a tela da cafeteria: hoje é quem tem o cargo da cozinha (cozinheira ou auxiliar). Se a
+Respondida em 15/12/2026: "cozinha, atendente e gerentes"; em 16/12/2026, "supervisor também" (decisão 0064). Era: quem opera a tela da cafeteria: hoje é quem tem o cargo da cozinha (cozinheira ou auxiliar). Se a
 cafeteria tiver outra pessoa (ex.: barista), vira um cargo ou permissão nova (RC-12).

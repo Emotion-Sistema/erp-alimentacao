@@ -1,8 +1,8 @@
-# 0064: o financeiro vê os Custos do estoque e a cafeteria é operada pela cozinha, atendente e gerentes
+# 0064: o financeiro vê os Custos do estoque e a cafeteria é operada pela cozinha, atendente, supervisor e gerentes
 
 - Data: 16/12/2026
-- Status: proposta. Branch `fix/permissoes-respostas-1512` (sem migração: a matriz vive no código). As hipóteses H1 a H5
-  aguardam o "ok" do responsável.
+- Status: proposta. Branch `fix/permissoes-respostas-1512` (sem migração: a matriz vive no código). H2 e H3 respondidas
+  pelo responsável em 16/12/2026 (seção própria). H1, H4, H5 e H6 aguardam o "ok".
 - Assunto da sessão: ajustes das respostas do responsável de 15/12/2026 (RC-12; muda as decisões 0011, 0035 e 0042)
 
 ## Contexto
@@ -12,6 +12,8 @@ Respostas do responsável em 15/12/2026 (página de andamento, `cerebro/para-voc
 2. "Quem opera a tela da cafeteria?" **"Cozinha, atendente e gerentes"**. Desde a E14 só a cozinheira e a auxiliar
    (`producao.operar`, exclusiva) tocam Fila, Iniciar e Pronto; a cafeteria é uma tela "Por tipo" com o tipo da cafeteria
    (0035, item 5). Quem toca no tablet entra com o código pessoal de 4 números, que até aqui só a cozinha tinha.
+3. Resposta às hipóteses H2 e H3, em 16/12/2026: **"Supervisor também pode atuar na cafeteria. Não tem tablet que mostra
+   cafeteria dentro da cozinha. Cafeteria é cafeteria, cozinha é cozinha."**
 
 ## Decisão
 1. **Ação nova `custos.ver_estoque`: os Custos do estoque de todas as áreas, só para ler.** O financeiro a recebe (e, pela
@@ -20,29 +22,51 @@ Respostas do responsável em 15/12/2026 (página de andamento, `cerebro/para-voc
    reais) e o item volta ao menu do financeiro, no aplicativo Estoque e compras. O financeiro continua sem nenhuma área:
    o painel do estoque, as entradas, a contagem, a perda, a transferência, o bloqueio, a produção, as linhas de reposição
    e o desfazer continuam recusados (403, registrados na auditoria).
-2. **Ação nova `producao.cafeteria`, exclusiva:** cozinheira, auxiliar de cozinha, atendente, gerente e sócio gerente.
+2. **Ação nova `producao.cafeteria`, exclusiva:** cozinheira, auxiliar de cozinha, atendente, supervisor (resposta de
+   16/12/2026), gerente e sócio gerente.
    Opera (Fila, Iniciar, Pronto, Desfazer e Estender o turno) o tablet cuja tela é **só da cafeteria** (tela "Por tipo"
    com tipos só da área cafeteria). As outras telas (Geral, Tudo, Elevador, por tipo da cozinha ou mista) continuam com
-   `producao.operar`, só da cozinha. A cozinha recebe as duas ações: faz o mesmo que antes.
-3. **Entrada no tablet:** a cozinha entra em qualquer tablet, como antes. O atendente e os gerentes entram com o código
-   pessoal **só no tablet da cafeteria** e só aparecem na equipe desse tablet ("Equipe da cafeteria"). A permissão é
-   conferida de novo em cada toque, pela mesma leitura da tela: se o gerente trocar a tela do tablet para a da cozinha com o
-   atendente dentro, o toque seguinte é recusado e registrado.
-4. **Código pessoal:** passa a valer para quem opera a cafeteria (o próprio em Minha conta, ou pelo gerente em
-   Funcionários). Caixa, supervisor, financeiro, motoboy, contador, administrador e sócio investidor continuam sem.
-5. A "Prioridade" (tela Geral), o Elevador e o "acabou/voltou" continuam só da cozinha.
+   `producao.operar`, só da cozinha. A cozinha recebe as duas ações: faz o mesmo que antes. O supervisor continua sem
+   operar a tela da cozinha ("cafeteria é cafeteria, cozinha é cozinha").
+3. **Entrada no tablet:** a cozinha entra em qualquer tablet, como antes. O atendente, o supervisor e os gerentes entram
+   com o código pessoal **só no tablet da cafeteria** e só aparecem na equipe desse tablet ("Equipe da cafeteria"). A
+   permissão é conferida de novo em cada toque, pela mesma leitura da tela (quem foi posto no tablet por fora da regra é
+   recusado, 403, e registrado).
+4. **Trocar a tela do tablet tira quem não opera a tela nova (achado do revisor, 16/12/2026).** Quando o gerente troca a
+   tela (em Estações), quem está no tablet com um cargo que não opera a tela nova sai dele na mesma hora, na mesma
+   transação da troca: a presença ganha a hora e o motivo da saída (`saiu`, o mesmo de "tirar cargo"), a auditoria grava
+   `estacao.sair` em nome da pessoa com `motivo: tela_trocada` e quem trocou, e a troca registra a lista de quem saiu.
+   Nada é apagado e não precisou de migração. Antes, o atendente ficava preso: a presença continuava, ele sumia da Equipe e
+   não conseguia sair pela tela. Quem opera as duas telas (a cozinha) fica. Ex.: tablet da cafeteria virou da chapa: o
+   atendente e o supervisor saem; a cozinheira fica e vira a ativa se for a única.
+5. **Código pessoal:** passa a valer para quem opera a cafeteria (o próprio em Minha conta, ou pelo gerente em
+   Funcionários), agora também o supervisor. Caixa, financeiro, motoboy, contador, administrador e sócio investidor
+   continuam sem.
+6. **O tablet recebe só o que usa (achado do revisor):** `GET /api/estacao` devolve `podeOperar` (a pessoa ativa opera esta
+   tela) e não mais a lista de permissões do cargo de quem está ativo.
+7. A "Prioridade" (tela Geral), o Elevador e o "acabou/voltou" continuam só da cozinha.
+
+## Hipóteses respondidas pelo responsável em 16/12/2026
+- **H2 (respondida).** Era: "gerentes" = gerente e sócio gerente, sem o supervisor. Resposta: **"Supervisor também pode
+  atuar na cafeteria."** O supervisor recebeu `producao.cafeteria` (código, entrada e toques só no tablet da cafeteria);
+  continua sem `producao.operar` (a cozinha). O sócio investidor e o administrador continuam de fora (não foram citados).
+- **H3 (respondida).** Era: tela mista (cafeteria e cozinha juntas) conta como tela da cozinha. Resposta: **"Não tem tablet
+  que mostra cafeteria dentro da cozinha. Cafeteria é cafeteria, cozinha é cozinha."** A tela mista **continua só da
+  cozinha**: é o comportamento seguro (quem não é da cozinha não toca em item da cozinha) e, como a loja não tem esse
+  tablet, não muda nada no dia a dia. Se um dia o gerente montar uma tela mista, só a cozinha opera.
 
 ## Hipóteses (para o "ok")
 - **H1.** O financeiro vê só a tela Custos do estoque (as três partes, de todas as áreas). Não vê o painel do estoque com os
   saldos, a lista de entradas nem o "dinheiro em risco" do painel. Item com contagem aberta continua cego para ele (como
   para quem não tem o desfazer): o valor desse item só entra depois de a contagem fechar.
-- **H2.** "Gerentes" = gerente e sócio gerente. O **supervisor fica de fora** (não é gerente na matriz; a 0035 já dizia
-  que ele vê sem tocar). O sócio investidor e o administrador também ficam de fora: a resposta não os citou.
-- **H3.** Tela mista (cafeteria e cozinha juntas) conta como tela da cozinha: só a cozinha opera.
 - **H4.** O sócio gerente pode ter código de 4 números. O código abre só o tablet da cafeteria (e nele só os toques da
   produção); o sistema inteiro continua pedindo senha e segundo fator.
 - **H5.** No tablet da cafeteria, quem está ativo é quem toca (como na cozinha); o atendente que entrou e foi atender
   continua na tela até sair ou o turno acabar.
+- **H6 (nova, 16/12/2026).** **Ninguém desbloqueia o próprio código de 4 números.** Quem desbloqueia códigos (supervisor e
+  gerentes) agora também tem código, por causa da cafeteria. A regra da 0011 (item 4: "a própria pessoa não se
+  desbloqueia") passa a valer para eles também: o pedido é recusado (403) e registrado; outro supervisor ou o gerente
+  desbloqueia.
 
 ## Alternativas descartadas
 - Tirar a exigência de área só para o `custos.ver`: daria leitura de todas as áreas a quem cuida de uma só (regra
@@ -52,12 +76,18 @@ Respostas do responsável em 15/12/2026 (página de andamento, `cerebro/para-voc
 
 ## Consequências
 - A regra do "sócio gerente tem o mesmo que o sócio investidor" (0041) ganha uma exceção: a tela da cafeteria.
-- Atendentes e gerentes com código aparecem na tela da estação da cafeteria; a lista fica maior.
+- Atendentes, supervisores e gerentes com código aparecem na tela da estação da cafeteria; a lista fica maior.
+- O supervisor deixa de só ver a produção: na cafeteria ele toca (Fila, Iniciar, Pronto). Na cozinha continua só vendo.
 
 ## Critério de aceite e evidência
 - `apps/gestao/testes/respostas-1512-api.teste.ts`: pela API, cargo a cargo, quem abre os relatórios de custo (e com
-  valor), o financeiro recusado em tudo que grava no estoque, quem entra e toca no tablet da cafeteria, ninguém de fora da
-  cozinha entra na chapa nem na tela mista, recusa registrada quando a tela muda e o código pessoal por cargo.
+  valor), o financeiro recusado em tudo que grava no estoque, H1 com uma contagem aberta (o valor do financeiro exclui o
+  item e o do gerente inclui; falha se o `esconderEmContagem` sair), quem entra e toca no tablet da cafeteria (supervisor
+  incluído), ninguém de fora da cozinha entra na chapa nem na tela mista, o toque de quem foi posto no tablet por fora da
+  regra recusado e registrado, a troca de tela que tira atendente e supervisor (presença fechada, auditoria em nome de
+  cada um, a cozinheira fica e opera), a volta para a cafeteria sem tirar a cozinha, o código pessoal por cargo e a H6.
+- `apps/gestao/testes/matriz-api.teste.ts`: o tablet recebe `podeOperar` e nenhuma lista de permissões.
 - `packages/dominio/testes/matriz.teste.ts` e `apps/gestao/testes/matriz-api.teste.ts` com a matriz nova.
-- Testes de tela: `conferencia-final.spec.ts` (Custos no menu do financeiro) e `producao-telas.spec.ts` (atendente opera a
-  cafeteria no tablet).
+- Testes de tela: `conferencia-final.spec.ts` (Custos no menu do financeiro) e `producao-telas.spec.ts` (atendente inicia e
+  supervisor marca pronto no tablet da cafeteria; nenhum dos dois aparece na chapa; o gerente troca a tela para a da
+  cozinha e os dois saem do tablet).
