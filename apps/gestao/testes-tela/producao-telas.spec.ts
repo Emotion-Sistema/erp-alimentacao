@@ -19,6 +19,7 @@ test.afterAll(() => {
 const sufixo = Date.now().toString(36).slice(-4);
 const CHAPA = `Chapa ${sufixo}`;
 const ELEVADOR = `Elevador ${sufixo}`;
+const CAFE = `Cafe ${sufixo}`;
 
 async function digitar(page: Page, codigo: string) {
   const teclado = page.getByRole("dialog");
@@ -146,6 +147,50 @@ test("Elevador: o pedido completo da cozinha aparece para enviar; Enviar tira da
   await pedido.getByRole("button", { name: "Enviar" }).click();
   await expect(pedido).toHaveCount(0);
   await expect(elevador.getByText("Nenhum pedido da cozinha agora.")).toBeVisible();
+});
+
+test("tela da cafeteria: o atendente entra com o código e opera; na chapa ele nem aparece (decisão 0064)", async ({ browser }) => {
+  // O atendente da semente ganha o código de teste só aqui (na casa, ele define o dele em Minha conta).
+  sql(`UPDATE usuario SET codigo_hash = (SELECT codigo_hash FROM usuario WHERE login = 'cozinheira') WHERE login = 'atendente'`);
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    const cafe = await ctx.newPage();
+    await entrar(cafe, "gerente");
+    await cafe.goto("/estacoes");
+    await cafe.getByLabel("Nome da estação").fill(CAFE);
+    await cafe.getByRole("button", { name: "Cadastrar ESTE aparelho como estação" }).click();
+    await cafe.waitForURL("**/estacao");
+    // Tablet ainda sem tela escolhida: é da cozinha, e o atendente não aparece na equipe.
+    await expect(cafe.getByRole("region", { name: "Equipe da cozinha" }).getByRole("button", { name: /Teste cozinheira/ })).toBeVisible();
+    await expect(cafe.getByRole("button", { name: /Teste atendente/ })).toHaveCount(0);
+    await escolherTela(gerente, CAFE, "Por tipo de produto", ["Cafeteria cafeteria$"]);
+    await cafe.reload();
+    const equipe = cafe.getByRole("region", { name: "Equipe da cafeteria" });
+    await equipe.getByRole("button", { name: /Teste atendente/ }).click();
+    await digitar(cafe, "2580");
+    await expect(cafe.getByRole("list", { name: "Quem está aqui" }).getByRole("button", { name: "Teste atendente, ativa agora" })).toBeVisible();
+    // O café da mesa 7 (do primeiro teste) chega só a este tablet; o atendente inicia e marca pronto.
+    const cartao = cafe.getByRole("listitem", { name: "Mesa 7, Cafeteria" });
+    await expect(cartao).toBeVisible({ timeout: 10_000 });
+    await expect(cartao).not.toContainText("X-Salada");
+    await cartao.getByRole("button", { name: "Iniciar" }).click();
+    await expect(cartao).toContainText("Em preparo");
+    await cartao.getByRole("button", { name: "Pronto" }).click();
+    await expect(cartao.locator(".producao-item--pronto")).toBeVisible();
+    // Cada toque fica com quem tocou: o atendente, neste tablet.
+    expect(
+      consultar(`SELECT string_agg(u.login || ':' || e.situacao, ',' ORDER BY e.id) FROM producao_item_evento e JOIN usuario u ON u.id = e.por
+        JOIN estacao s ON s.id = e.estacao_id WHERE s.nome = '${CAFE}'`),
+    ).toBe("atendente:preparo,atendente:pronto");
+    // Na chapa (tela da cozinha) a equipe continua só da cozinha.
+    await chapa.reload();
+    await expect(chapa.getByRole("region", { name: "Equipe da cozinha" }).getByRole("button", { name: /Teste cozinheira/ })).toBeVisible();
+    await expect(chapa.getByRole("button", { name: /Teste atendente/ })).toHaveCount(0);
+    await semEstouroDeLargura(cafe);
+  } finally {
+    await ctx.close();
+    sql(`UPDATE usuario SET codigo_hash = NULL WHERE login = 'atendente'`);
+  }
 });
 
 test("sem conexão: faixa grande avisando", async () => {

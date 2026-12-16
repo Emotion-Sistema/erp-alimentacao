@@ -129,6 +129,8 @@ test.describe("recusas pela tela", () => {
     ["supervisor", ["/caixa", "/caixa/receber", "/estoque"]],
     ["contador", ["/financeiro", "/financeiro/faturamento", "/estoque/custos"]],
     ["atendente", ["/caixa"]],
+    // Decisão 0064: o financeiro vê os Custos do estoque (só para ler), mas não o estoque das áreas.
+    ["financeiro", ["/estoque", "/estoque/salao", "/estoque/compras"]],
   ];
   const tituloDe = (caminho: string) => APLICATIVOS.flatMap((a) => a.itens).find((i) => i.caminho === caminho)!.texto;
   for (const [cargo, caminhos] of casos) {
