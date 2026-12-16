@@ -38,20 +38,31 @@ CREATE TRIGGER funcionario_desconto_chave_mudanca_sem_truncate BEFORE TRUNCATE O
   FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- 3. O valor inicial (resposta do responsável, 15/12/2026): "sim" para quem está ativo e tem algum cargo vigente que não
---    seja o de contador (o contador externo não tem desconto); quem só tem o cargo de contador, quem não tem cargo vigente,
---    o desligado e o autor técnico da loja ficam "não". Antes dos gatilhos abaixo (que recusam a origem "migracao").
+--    seja o de contador (o contador externo não tem desconto); quem só tem o cargo de contador fica "não". Quem não tem
+--    cargo vigente, o desligado e o autor técnico da loja ficam SEM linha, que também vale "não" (revisão da 0062, H2): se
+--    ganharem cargo depois, seguem o padrão de quem entra novo (item 5), como qualquer pessoa nova. Antes dos gatilhos
+--    abaixo (que recusam a origem "migracao").
 INSERT INTO funcionario_desconto_chave (usuario_id, ligado, origem, mudado_em)
 SELECT u.id,
-       u.ativo AND u.login <> 'sistema.loja_online'
-         AND EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = u.id AND p.removido_em IS NULL AND p.perfil_codigo <> 'contador'),
+       EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = u.id AND p.removido_em IS NULL AND p.perfil_codigo <> 'contador'),
        'migracao', now()
-FROM usuario u;
+FROM usuario u
+WHERE u.ativo AND u.login <> 'sistema.loja_online'
+  AND EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = u.id AND p.removido_em IS NULL);
 
 -- 4. Os passos permitidos na chave (o histórico nasce aqui, nunca sem ela):
 --    - nada se apaga;
 --    - inserir: só o padrão do cadastro (gatilho do item 5) ou a gerência; nunca de novo a origem "migracao";
---    - mudar: só a gerência, com autor, e mudando o valor de verdade; a pessoa não muda a própria chave;
+--    - o padrão do cadastro só entra pelo gatilho do primeiro cargo (nunca inserido direto) e com o valor do padrão: "sim"
+--      só para quem tem um cargo vigente que não seja o de contador (revisão: antes, o aplicativo criava a chave "sim" de
+--      alguém sem cargo, sem autor e sem histórico, e depois dava o cargo de contador);
+--    - mudar: só a gerência, com autor, e mudando o valor de verdade;
+--    - o autor da gerência (revisão: antes, qualquer id era aceito): outra pessoa (ninguém muda a própria chave), ativa,
+--      com cargo vigente de sócio investidor, administrador ou sócio gerente (os cargos da ação funcionarios.desconto; o
+--      teste confere que são os mesmos da matriz) numa unidade em que a pessoa da chave tem ou teve cargo;
 --    - o autor técnico da loja online nunca fica com "sim".
+--    Limite: o banco não sabe quem está logado no aplicativo. Ele confere que o autor gravado PODE mudar a chave; quem
+--    escolhe o autor é o aplicativo (exigir, em cada chamada).
 CREATE FUNCTION funcionario_desconto_chave_confere() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
@@ -59,6 +70,31 @@ BEGIN
   END IF;
   IF TG_OP = 'INSERT' AND NEW.origem NOT IN ('cadastro', 'gerencia') THEN
     RAISE EXCEPTION 'Chave do desconto de funcionário: origem inválida.' USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.ligado AND EXISTS (SELECT 1 FROM usuario u WHERE u.id = NEW.usuario_id AND u.login = 'sistema.loja_online') THEN
+    RAISE EXCEPTION 'O autor técnico da loja online não tem desconto de funcionário.' USING ERRCODE = 'check_violation';
+  END IF;
+  IF TG_OP = 'INSERT' AND NEW.origem = 'cadastro' THEN
+    -- Profundidade 2: este gatilho, disparado pela inserção que o gatilho do primeiro cargo (usuario_perfil) faz.
+    IF pg_trigger_depth() < 2 THEN
+      RAISE EXCEPTION 'Chave do desconto de funcionário: o padrão do cadastro só entra ao dar o primeiro cargo.' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.ligado AND NOT EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = NEW.usuario_id AND p.removido_em IS NULL AND p.perfil_codigo <> 'contador') THEN
+      RAISE EXCEPTION 'Chave do desconto de funcionário: o padrão do cadastro só é "sim" com um cargo que não seja o de contador.' USING ERRCODE = 'check_violation';
+    END IF;
+  END IF;
+  IF NEW.origem = 'gerencia' THEN
+    IF NEW.mudado_por = NEW.usuario_id THEN
+      RAISE EXCEPTION 'Ninguém muda a própria chave do desconto de funcionário.' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM usuario g JOIN usuario_perfil gp ON gp.usuario_id = g.id
+      WHERE g.id = NEW.mudado_por AND g.ativo AND g.login <> 'sistema.loja_online' AND gp.removido_em IS NULL
+        AND gp.perfil_codigo IN ('dono', 'administrador', 'gerente_geral')
+        AND gp.unidade_id IN (SELECT p.unidade_id FROM usuario_perfil p WHERE p.usuario_id = NEW.usuario_id)) THEN
+      RAISE EXCEPTION 'A chave do desconto de funcionário só muda por sócio investidor, administrador ou sócio gerente ativo da unidade da pessoa.'
+        USING ERRCODE = 'check_violation';
+    END IF;
   END IF;
   IF TG_OP = 'UPDATE' THEN
     IF NEW.usuario_id <> OLD.usuario_id OR NEW.origem <> 'gerencia' THEN
@@ -71,12 +107,6 @@ BEGIN
   IF TG_OP = 'INSERT' AND NEW.origem = 'gerencia' AND NOT NEW.ligado THEN
     RAISE EXCEPTION 'A chave do desconto de funcionário já está assim.' USING ERRCODE = 'check_violation';
   END IF;
-  IF NEW.origem = 'gerencia' AND NEW.mudado_por = NEW.usuario_id THEN
-    RAISE EXCEPTION 'Ninguém muda a própria chave do desconto de funcionário.' USING ERRCODE = 'check_violation';
-  END IF;
-  IF NEW.ligado AND EXISTS (SELECT 1 FROM usuario u WHERE u.id = NEW.usuario_id AND u.login = 'sistema.loja_online') THEN
-    RAISE EXCEPTION 'O autor técnico da loja online não tem desconto de funcionário.' USING ERRCODE = 'check_violation';
-  END IF;
   NEW.mudado_em := clock_timestamp();
   RETURN NEW;
 END $$;
@@ -86,7 +116,9 @@ CREATE TRIGGER funcionario_desconto_chave_sem_truncate BEFORE TRUNCATE ON funcio
   FOR EACH STATEMENT EXECUTE FUNCTION recusar_alteracao();
 
 -- Cada mudança pela gerência vai para o histórico, na mesma transação (de que valor para que valor, quem e quando).
-CREATE FUNCTION funcionario_desconto_chave_historico() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+-- SECURITY DEFINER (revisão): o aplicativo e o worker NÃO inserem no histórico (sem INSERT nem UPDATE nele, no
+-- PERMISSOES_DAS_TABELAS de papeis-regras.ts, reaplicado a cada implantação); só este gatilho grava, e só a partir da chave.
+CREATE FUNCTION funcionario_desconto_chave_historico() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF NEW.origem = 'gerencia' THEN
     INSERT INTO funcionario_desconto_chave_mudanca (usuario_id, antes, depois, por, em)
@@ -173,6 +205,39 @@ END $$;
 CREATE TRIGGER loja_pedido_desconto_funcionario BEFORE INSERT ON loja_pedido
   FOR EACH ROW EXECUTE FUNCTION loja_pedido_confere_desconto_funcionario();
 
+-- 8b. O desconto que a loja grava em pedido_desconto (revisão: antes, a loja comprometida gravava ali um desconto de
+--     funcionário de 100% de quem está com a chave "não", ou uma cortesia, em qualquer pedido, inclusive do salão). A loja
+--     de verdade só grava ali o desconto do CONVÊNIO, no "Pagar", no pedido online que acabou de criar (loja-pagamento.ts:
+--     o loja_pedido já gravado com o mesmo convênio e a mesma pessoa, e a chave "loja-convenio-<id do pedido online>").
+--     O desconto de funcionário da loja vai no próprio loja_pedido (item 8), nunca aqui. Então, quando quem grava é o
+--     papel da loja (erp_loja), só isso passa: o tipo convênio, num pedido da loja online com convênio, a versão desse
+--     convênio e a regra de desconto dessa versão (a chave do "Pagar" não entra: ela só evita repetição). Os outros papéis
+--     (o caixa, pelo aplicativo) seguem como antes. A fatura e os itens do convênio continuam conferidos pelos gatilhos da
+--     0077 e da 0078. Sem SECURITY DEFINER: current_user é quem grava (a loja lê as tabelas consultadas aqui).
+CREATE FUNCTION pedido_desconto_confere_loja() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  v_loja_pedido integer;
+BEGIN
+  IF current_user <> 'erp_loja' THEN
+    RETURN NEW;
+  END IF;
+  IF NEW.tipo IS DISTINCT FROM 'convenio' THEN
+    RAISE EXCEPTION 'A loja online só grava o desconto do convênio no pedido (o de funcionário vai no pedido online).' USING ERRCODE = 'check_violation';
+  END IF;
+  SELECT o.id INTO v_loja_pedido
+  FROM loja_pedido o JOIN pedido p ON p.id = o.pedido_id JOIN convenio_versao v ON v.id = NEW.convenio_versao_id
+  WHERE o.pedido_id = NEW.pedido_id AND p.canal = 'delivery' AND o.convenio_id IS NOT NULL
+    AND o.convenio_pessoa_id = NEW.convenio_pessoa_id AND v.convenio_id = o.convenio_id
+    AND ((v.desconto_tipo = 'porcento' AND NEW.porcento = v.desconto_porcento AND NEW.valor_centavos IS NULL)
+      OR (v.desconto_tipo = 'valor' AND NEW.valor_centavos = v.desconto_valor_centavos AND NEW.porcento IS NULL));
+  IF v_loja_pedido IS NULL THEN
+    RAISE EXCEPTION 'A loja online só grava o desconto do convênio no próprio pedido online, com a regra do convênio.' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER pedido_desconto_confere_loja BEFORE INSERT OR UPDATE ON pedido_desconto
+  FOR EACH ROW EXECUTE FUNCTION pedido_desconto_confere_loja();
+
 -- 9. O uso do código da loja (0079) também confere a chave: com "não", a tentativa fica com o resultado novo
 --    "sem_desconto" e nada liga. O resto é o mesmo da 0079 (revisões incluídas).
 ALTER TABLE loja_codigo_tentativa DROP CONSTRAINT loja_codigo_tentativa_resultado_check;
@@ -252,18 +317,25 @@ END $$;
 
 -- 10. Funções novas: nenhuma para PUBLIC; o aplicativo e o worker executam todas (como sempre, decisão 0053); a loja,
 --     só loja_funcionario_da_conta (FUNCOES_DA_LOJA em papeis-regras.ts, aplicada pelo papeis.ts). A loja não lê nem grava
---     as duas tabelas novas (não estão em TABELAS_DA_LOJA); o aplicativo e o worker recebem como as outras tabelas.
+--     as duas tabelas novas (não estão em TABELAS_DA_LOJA). O aplicativo e o worker leem e gravam a chave, mas o
+--     histórico só leem (revisão: quem grava é o gatilho; o PERMISSOES_DAS_TABELAS tira o INSERT e o UPDATE a cada
+--     implantação, porque o GRANT geral dele devolveria o que se tirasse só aqui).
 REVOKE ALL ON FUNCTION funcionario_desconto_chave_confere(), funcionario_desconto_chave_historico(), funcionario_desconto_chave_padrao(),
-  funcionario_tem_desconto(integer), loja_funcionario_da_conta(integer), loja_pedido_confere_desconto_funcionario() FROM PUBLIC;
+  funcionario_tem_desconto(integer), loja_funcionario_da_conta(integer), loja_pedido_confere_desconto_funcionario(),
+  pedido_desconto_confere_loja() FROM PUBLIC;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
     GRANT EXECUTE ON FUNCTION funcionario_tem_desconto(integer), loja_funcionario_da_conta(integer) TO erp_app;
-    GRANT SELECT, INSERT, UPDATE ON funcionario_desconto_chave, funcionario_desconto_chave_mudanca TO erp_app;
+    GRANT SELECT, INSERT, UPDATE ON funcionario_desconto_chave TO erp_app;
+    GRANT SELECT ON funcionario_desconto_chave_mudanca TO erp_app;
+    REVOKE INSERT, UPDATE ON funcionario_desconto_chave_mudanca FROM erp_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
     GRANT EXECUTE ON FUNCTION funcionario_tem_desconto(integer), loja_funcionario_da_conta(integer) TO erp_worker;
-    GRANT SELECT, INSERT, UPDATE ON funcionario_desconto_chave, funcionario_desconto_chave_mudanca TO erp_worker;
+    GRANT SELECT, INSERT, UPDATE ON funcionario_desconto_chave TO erp_worker;
+    GRANT SELECT ON funcionario_desconto_chave_mudanca TO erp_worker;
+    REVOKE INSERT, UPDATE ON funcionario_desconto_chave_mudanca FROM erp_worker;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_loja') THEN
     GRANT EXECUTE ON FUNCTION loja_funcionario_da_conta(integer) TO erp_loja;

@@ -203,6 +203,11 @@ describe("API pública da mesa", () => {
   it("limite de requisições por mesa: passou do máximo, 429", async () => {
     const codigo = codigoQualquer();
     const status: number[] = [];
+    // O limite conta por janela de minuto fixa (date_trunc no relógio do banco): se as 21 chamadas atravessassem a virada
+    // do minuto, a contagem recomeçava e a 21ª dava 404 (falhou assim na suíte de 16/12/2026; reproduzido começando a 20 ms
+    // da virada). Perto da virada, espera o minuto novo.
+    const segundo = (await sql<{ s: number }>`SELECT extract(second FROM clock_timestamp())::float8 AS s`.execute(db)).rows[0]!.s;
+    if (segundo > 57) await new Promise((ok) => setTimeout(ok, Math.ceil((60.2 - segundo) * 1000)));
     for (let i = 0; i < 21; i++)
       status.push(
         (

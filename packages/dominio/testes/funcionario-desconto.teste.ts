@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import { migrar, recriarBancoDeTeste, reverterUltima } from "../../banco/src/migrar";
+import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   abrirCaixa,
   abrirPedido,
@@ -47,6 +48,7 @@ import {
   SEM_DESCONTO_DE_FUNCIONARIO,
   SENHA_DE_TESTE,
   situacaoDoCaixa,
+  TOTAL_MUDOU_AGORA,
   situacaoDoMeuCodigoDaLoja,
   verContaDoCliente,
   VERSAO_DO_ACEITE,
@@ -60,6 +62,8 @@ let db: Banco;
 let outroDb: Banco;
 /** A loja pública no papel restrito dela (erp_loja), com as mesmas permissões da implantação. */
 let loja: Banco;
+/** O aplicativo da gestão no papel dele (erp_app), com as mesmas permissões da implantação (PERMISSOES_DAS_TABELAS). */
+let app: Banco;
 let dono: Ator;
 let admin: Ator;
 let socio: Ator;
@@ -119,6 +123,18 @@ async function funcionarioLigadoNaLoja(cargo: Cargo = "atendente") {
   return { ...f, ator, ...c };
 }
 
+/** Espera até alguma conexão deste banco estar parada esperando uma trava (no máximo 10 s; a trava de linha não tem banco). */
+async function esperarAlguemTravado() {
+  for (let i = 0; i < 100; i++) {
+    const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND a.datname = current_database()`.execute(db);
+    if (r.rows[0]!.n > 0) return;
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+  throw new Error("ninguém ficou esperando a trava");
+}
+/** A promessa terminou em 400 ms (bem ou com erro)? Falso = continua esperando uma trava. */
+const resolvido = async (p: Promise<unknown>) => Promise.race([p.then(() => true, () => true), new Promise((ok) => setTimeout(() => ok(false), 400))]);
+
 /** Dois pratos de R$ 25,00 para retirar (sem taxa): com o desconto de 15%, R$ 42,50. */
 const revisar = (contaId: number) => revisarPedidoOnline(loja, { chave: `r-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: prato, quantidade: 2 }] }, { contaId });
 const corpoDoPagar = (total: number) => ({ chave: `p-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: prato, quantidade: 2 }], forma: "pix", totalVistoCentavos: total });
@@ -142,6 +158,15 @@ beforeAll(async () => {
   socio = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
   loja = await bancoDaLoja(db);
+  await sql`DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
+    END $$`.execute(db);
+  await sql`GRANT erp_app TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
+  await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
+  const urlDoApp = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+  urlDoApp.searchParams.set("options", "-c role=erp_app");
+  app = criarBanco(urlDoApp.href, 3);
   cat = (await salvarCategoria(db, socio, { nome: nome("Desconto") })).id;
   chapa = (await salvarTipoDeProducao(db, socio, { nome: nome("Chapa desconto"), area: "cozinha" })).id;
   const carne = (await salvarIngrediente(db, socio, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
@@ -164,6 +189,7 @@ afterAll(async () => {
     SELECT x.id, 0, '{}', 0, '{}', 'fim-desc-' || x.id, x.operador_id FROM caixa_sessao x WHERE x.fechada_em IS NULL AND x.operador_id = ${caixa.usuarioId}`.execute(db);
   await sql`UPDATE caixa_sessao SET fechada_em = clock_timestamp() WHERE fechada_em IS NULL AND operador_id = ${caixa.usuarioId}`.execute(db);
   await loja.destroy();
+  await app.destroy();
   await outroDb.destroy();
   await db.destroy();
 });
@@ -217,9 +243,13 @@ describe("a chave no cadastro", () => {
         expect((await chave(alvo.id))!.ligado, cargo).toBe(true);
         expect((await historico(alvo.id)).length, cargo).toBe(antesDoHistorico);
         expect(
-          (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${ator.usuarioId} AND acao = 'funcionarios.desconto' AND resultado = 'recusado'`.execute(db)).rows[0]!.n,
+          // Só a recusa deste alvo (revisão: sem o alvo, uma recusa de outro arquivo ou de outro teste contava).
+          (
+            await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${ator.usuarioId} AND acao = 'funcionarios.desconto'
+              AND resultado = 'recusado' AND alvo_id = ${String(alvo.id)}`.execute(db)
+          ).rows[0]!.n,
           cargo,
-        ).toBeGreaterThan(0);
+        ).toBe(1);
       }
     }
     // Pedir o valor que já está não grava nada.
@@ -250,6 +280,84 @@ describe("a chave no cadastro", () => {
     await desligarUsuario(db, dono, f.id);
     expect((await erroDe(mudarChaveDoDesconto(db, dono, f.id, { ligado: true }))).message).toMatch(/desligado/);
     expect(await historico(f.id)).toEqual([{ antes: true, depois: false, por: dono.usuarioId }]);
+  });
+});
+
+describe("direto no banco, pelo papel do aplicativo (erp_app): o autor, a origem e o histórico", () => {
+  /** Muda a chave direto no banco, como um aplicativo comprometido, e desfaz no fim (o que interessa é se o banco aceita). */
+  const forjar = (alvo: number, ligado: boolean, autor: number) =>
+    app.transaction().execute(async (trx) => {
+      await sql`UPDATE funcionario_desconto_chave SET ligado = ${ligado}, origem = 'gerencia', mudado_por = ${autor} WHERE usuario_id = ${alvo}`.execute(trx);
+      throw new Error("desfaz");
+    });
+  const SO_GERENCIA = /só muda por sócio investidor, administrador ou sócio gerente ativo da unidade/;
+
+  it("o autor forjado é recusado: o caixa, cada cargo sem a ação, a própria pessoa por outro autor e a gerência de outra unidade ou desligada", async () => {
+    const alvo = await funcionario("atendente");
+    // Cada cargo da matriz: só quem tem funcionarios.desconto passa no banco (a lista do gatilho é a mesma da matriz).
+    for (const cargo of CARGOS) {
+      const autor = await funcionario(cargo);
+      if (PERMISSOES[cargo].includes("funcionarios.desconto")) await expect(forjar(alvo.id, false, autor.id), cargo).rejects.toThrow(/desfaz/);
+      else await expect(forjar(alvo.id, false, autor.id), cargo).rejects.toThrow(SO_GERENCIA);
+    }
+    // A prova do revisor (A1): o caixa liga a chave do contador.
+    const contador = await funcionario("contador");
+    await expect(forjar(contador.id, true, caixa.usuarioId)).rejects.toThrow(SO_GERENCIA);
+    // A prova do revisor (A1b): a pessoa muda a própria chave com outro autor (um cargo sem a ação).
+    const motoboy = await funcionario("motoboy");
+    await expect(forjar(alvo.id, false, motoboy.id)).rejects.toThrow(SO_GERENCIA);
+    // A própria chave, mesmo de quem é da gerência.
+    await expect(forjar(socio.usuarioId, false, socio.usuarioId)).rejects.toThrow(/própria chave/);
+    // Sócio investidor de OUTRA unidade (a unidade e o cargo criados e desfeitos na mesma transação).
+    const longe = await funcionario("motoboy");
+    await expect(
+      db.transaction().execute(async (trx) => {
+        const nova = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${nome("Outra unidade")} FROM unidade ORDER BY id LIMIT 1 RETURNING id`.execute(trx)).rows[0]!.id;
+        await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${dono.usuarioId} WHERE usuario_id = ${longe.id}`.execute(trx);
+        await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${longe.id}, 'dono', ${nova}, ${dono.usuarioId})`.execute(trx);
+        await sql`SET LOCAL ROLE erp_app`.execute(trx);
+        await sql`UPDATE funcionario_desconto_chave SET ligado = false, origem = 'gerencia', mudado_por = ${longe.id} WHERE usuario_id = ${alvo.id}`.execute(trx);
+      }),
+    ).rejects.toThrow(SO_GERENCIA);
+    // Sócio gerente desligado (desfeito na mesma transação). Ativo, ele passa.
+    const g = await funcionario("gerente_geral");
+    await expect(forjar(alvo.id, false, g.id)).rejects.toThrow(/desfaz/);
+    await expect(
+      db.transaction().execute(async (trx) => {
+        await sql`UPDATE usuario SET ativo = false, desligado_em = now() WHERE id = ${g.id}`.execute(trx);
+        await sql`SET LOCAL ROLE erp_app`.execute(trx);
+        await sql`UPDATE funcionario_desconto_chave SET ligado = false, origem = 'gerencia', mudado_por = ${g.id} WHERE usuario_id = ${alvo.id}`.execute(trx);
+      }),
+    ).rejects.toThrow(SO_GERENCIA);
+    // Nada mudou, nada no histórico.
+    expect((await chave(alvo.id))!.ligado).toBe(true);
+    expect((await chave(contador.id))!.ligado).toBe(false);
+    expect(await historico(alvo.id)).toEqual([]);
+    // O caminho certo, pelo mesmo papel: o cadastro e a mudança pela gerência continuam funcionando (o histórico pelo gatilho).
+    const novo = await criarUsuario(app, dono, { nome: nome("Pelo app"), login: `desc.app.${s}.${++n}`, senha: SENHA_DE_TESTE, cargo: "cozinheira" });
+    expect(novo.desconto).toMatchObject({ ligado: true, origem: "cadastro" });
+    expect((await mudarChaveDoDesconto(app, socio, novo.id, { ligado: false })).ligado).toBe(false);
+    expect(await historico(novo.id)).toEqual([{ antes: true, depois: false, por: socio.usuarioId }]);
+  });
+
+  it("o histórico só pelo gatilho (o aplicativo e o worker não inserem); a chave \"cadastro\" só ao dar o primeiro cargo, com o valor do padrão", async () => {
+    for (const papel of ["erp_app", "erp_worker"]) {
+      const pode = async (p: string) =>
+        (await sql<{ v: boolean }>`SELECT has_table_privilege(${papel}, 'funcionario_desconto_chave_mudanca', ${p}) AS v`.execute(db)).rows[0]!.v;
+      expect([await pode("SELECT"), await pode("INSERT"), await pode("UPDATE")], papel).toEqual([true, false, false]);
+    }
+    // A prova do revisor (A2): uma linha de histórico forjada, sem mudar a chave.
+    const alvo = await funcionario("atendente");
+    await expect(sql`INSERT INTO funcionario_desconto_chave_mudanca (usuario_id, antes, depois, por) VALUES (${alvo.id}, true, false, ${dono.usuarioId})`.execute(app)).rejects.toThrow(negado);
+    // A prova do revisor (A3): a chave "sim" de origem "cadastro", sem autor, de alguém sem cargo; depois o cargo de contador.
+    const semCargo = (await sql<{ id: number }>`INSERT INTO usuario (nome, login, senha_hash) VALUES ('Prova A3', ${`desc.a3.${s}.${++n}`}, NULL) RETURNING id`.execute(app)).rows[0]!.id;
+    await expect(sql`INSERT INTO funcionario_desconto_chave (usuario_id, ligado, origem) VALUES (${semCargo}, true, 'cadastro')`.execute(app)).rejects.toThrow(/só entra ao dar o primeiro cargo/);
+    await expect(sql`INSERT INTO funcionario_desconto_chave (usuario_id, ligado, origem) VALUES (${semCargo}, false, 'cadastro')`.execute(app)).rejects.toThrow(/só entra ao dar o primeiro cargo/);
+    // Nem o dono do banco insere a origem "cadastro" direto.
+    await expect(sql`INSERT INTO funcionario_desconto_chave (usuario_id, ligado, origem) VALUES (${semCargo}, true, 'cadastro')`.execute(db)).rejects.toThrow(/só entra ao dar o primeiro cargo/);
+    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) SELECT ${semCargo}, 'contador', unidade_id, ${dono.usuarioId} FROM usuario_perfil WHERE usuario_id = ${dono.usuarioId} LIMIT 1`.execute(app);
+    expect(await chave(semCargo)).toMatchObject({ ligado: false, origem: "cadastro", mudado_por: dono.usuarioId });
+    expect((await sql<{ v: boolean }>`SELECT funcionario_tem_desconto(${semCargo}) AS v`.execute(db)).rows[0]!.v).toBe(false);
   });
 });
 
@@ -286,6 +394,87 @@ describe("caixa: a mesma chave", () => {
     // Com a chave "não", nem com o código.
     await mudarChaveDoDesconto(db, dono, g.id, { ligado: false });
     expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { ...corpo({ codigo: codigoAgora(segredo) }), pedidoId: outro }))).message).toBe(FUNCIONARIO_SEM_DESCONTO(g.nome));
+  });
+});
+
+describe("corrida: a chave desligada no meio do desconto do caixa", () => {
+  it("desligar ANTES da segunda conferência: o caixa espera a trava da chave, vê \"não\" e recusa; nada é gravado", async () => {
+    const f = await funcionario("atendente");
+    const pedidoId = await pedidoNoCaixa();
+    // A gerência começou a desligar (a chave travada para mudar), numa conexão própria.
+    let soltar!: () => void;
+    const segurar = new Promise<void>((ok) => (soltar = ok));
+    let pegou!: () => void;
+    const pegouTrava = new Promise<void>((ok) => (pegou = ok));
+    const desligando = outroDb.transaction().execute(async (trx) => {
+      await sql`SELECT 1 FROM funcionario_desconto_chave WHERE usuario_id = ${f.id} FOR UPDATE`.execute(trx);
+      pegou();
+      await segurar;
+      await sql`UPDATE funcionario_desconto_chave SET ligado = false, origem = 'gerencia', mudado_por = ${dono.usuarioId} WHERE usuario_id = ${f.id}`.execute(trx);
+    });
+    await pegouTrava;
+    // A primeira conferência (ao identificar a pessoa, fora da transação) ainda lê "sim"; a segunda espera a trava.
+    const chaveDoDesconto = ch();
+    const aplicando = erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId, identificacao: { login: f.login, senha: SENHA_DE_TESTE }, chave: chaveDoDesconto }));
+    try {
+      await esperarAlguemTravado();
+      expect(await resolvido(aplicando)).toBe(false);
+    } finally {
+      soltar();
+      await desligando;
+    }
+    expect((await aplicando).message).toBe(FUNCIONARIO_SEM_DESCONTO(f.nome));
+    expect((await calcularConta(db, pedidoId)).totalCentavos).toBe(4000);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_desconto WHERE chave = ${chaveDoDesconto}`.execute(db)).rows[0]!.n).toBe(0);
+  });
+
+  it("desligar DEPOIS da segunda conferência: o desconto em andamento usa o valor conferido; o desligar espera o caixa terminar", async () => {
+    const f = await funcionario("atendente");
+    const pedidoId = await pedidoNoCaixa();
+    const outroPedido = await pedidoNoCaixa();
+    // Segura o caixa logo depois da segunda conferência: outra transação grava (sem confirmar) um desconto com a MESMA chave
+    // de pedido; a inserção do caixa espera por ela no índice único e depois segue (a outra é desfeita).
+    const chaveDoDesconto = ch();
+    let soltar!: () => void;
+    const segurar = new Promise<void>((ok) => (soltar = ok));
+    let pegou!: () => void;
+    const pegouTrava = new Promise<void>((ok) => (pegou = ok));
+    const segurando = outroDb
+      .transaction()
+      .execute(async (trx) => {
+        await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, chave, por)
+          VALUES (${outroPedido}, 'porcento', 1, 'Segura o caixa', ${dono.usuarioId}, ${chaveDoDesconto}, ${dono.usuarioId})`.execute(trx);
+        pegou();
+        await segurar;
+        throw new Error("desfaz");
+      })
+      .catch((e: unknown) => {
+        if (!(e instanceof Error) || e.message !== "desfaz") throw e;
+      });
+    await pegouTrava;
+    const aplicando = aplicarDescontoFuncionario(db, caixa, { pedidoId, identificacao: { login: f.login, senha: SENHA_DE_TESTE }, chave: chaveDoDesconto });
+    let desligando: Promise<unknown> | undefined;
+    try {
+      await esperarAlguemTravado();
+      // A gerência desliga agora: espera o caixa (a segunda conferência travou a chave para leitura até o fim da transação).
+      desligando = mudarChaveDoDesconto(db, dono, f.id, { ligado: false });
+      expect(await resolvido(desligando)).toBe(false);
+      expect((await chave(f.id))!.ligado).toBe(true);
+    } finally {
+      soltar();
+      await segurando;
+    }
+    expect((await aplicando).totalCentavos).toBe(3400);
+    await desligando;
+    expect((await chave(f.id))!.ligado).toBe(false);
+    expect(
+      (await sql<{ tipo: string; funcionario_id: number }>`SELECT tipo, funcionario_id FROM pedido_desconto WHERE chave = ${chaveDoDesconto}`.execute(db)).rows,
+    ).toEqual([{ tipo: "funcionario", funcionario_id: f.id }]);
+    // Desligado: o próximo desconto já é recusado.
+    const outro = await pedidoNoCaixa();
+    expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId: outro, identificacao: { login: f.login, senha: SENHA_DE_TESTE }, chave: ch() }))).message).toBe(
+      FUNCIONARIO_SEM_DESCONTO(f.nome),
+    );
   });
 });
 
@@ -345,6 +534,92 @@ describe("loja online: a mesma chave", () => {
     await expect(gravar(750)).rejects.toThrow(/sem a chave "sim"/);
     await expect(gravar(1)).rejects.toThrow(/sem a chave "sim"/);
   });
+
+  it("a loja comprometida não grava em pedido_desconto: nem o de funcionário, nem cortesia ou percentual, nem em pedido do salão", async () => {
+    const autor = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(loja)).rows[0]!.id;
+    const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
+    const contador = await funcionario("contador");
+    expect((await chave(contador.id))!.ligado).toBe(false);
+    const salao = await pedidoNoCaixa();
+    // O gatilho roda antes das restrições e das chaves estrangeiras: o item da cortesia pode ser qualquer um.
+    const item = 1;
+    const SO_CONVENIO = /só grava o desconto do convênio no pedido \(o de funcionário vai no pedido online\)/;
+    /** Grava como a loja, numa transação desfeita no fim; `online` = também cria um pedido online sem desconto para gravar nele. */
+    const gravar = (desconto: (pedido: number) => ReturnType<typeof sql>, online = false) =>
+      loja.transaction().execute(async (trx) => {
+        let pedido = salao;
+        if (online) {
+          pedido = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidade}, 'retirada', 'delivery', 'Invasor', ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
+          await sql`INSERT INTO loja_pedido (pedido_id, chave, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, total_centavos)
+            VALUES (${pedido}, ${`invasor-${randomUUID()}`}, 'retirada', 5000, 0, 0, 5000)`.execute(trx);
+        }
+        await desconto(pedido).execute(trx);
+        throw new Error("desfaz");
+      });
+    // A prova do revisor (L1): o desconto de funcionário de 100% de quem está com a chave "não", num pedido do salão.
+    const funcionarioCem = (p: number) => sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, funcionario_id, chave, por)
+      VALUES (${p}, 'funcionario', 100, 'Prova do revisor', ${contador.id}, ${contador.id}, ${`invasor-${randomUUID()}`}, ${autor})`;
+    await expect(gravar(funcionarioCem)).rejects.toThrow(SO_CONVENIO);
+    await expect(gravar(funcionarioCem, true)).rejects.toThrow(SO_CONVENIO);
+    // Cortesia e percentual, no salão e no próprio pedido online.
+    const cortesia = (p: number) => sql`INSERT INTO pedido_desconto (pedido_id, tipo, itens, motivo, autorizado_por, chave, por)
+      VALUES (${p}, 'cortesia', ${JSON.stringify([{ itemId: item, quantidade: 1 }])}::jsonb, 'Cortesia forjada', ${autor}, ${`invasor-${randomUUID()}`}, ${autor})`;
+    const porcento = (p: number) => sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, chave, por)
+      VALUES (${p}, 'porcento', 90, 'Percentual forjado', ${autor}, ${`invasor-${randomUUID()}`}, ${autor})`;
+    for (const d of [cortesia, porcento]) {
+      await expect(gravar(d)).rejects.toThrow(SO_CONVENIO);
+      await expect(gravar(d, true)).rejects.toThrow(SO_CONVENIO);
+    }
+    // O tipo convênio, mas num pedido do salão ou num pedido online sem convênio (o gatilho roda antes das chaves
+    // estrangeiras: a versão e a pessoa não precisam existir para a recusa aparecer; o convênio de verdade, pelo "Pagar",
+    // está em loja-convenio.teste.ts).
+    const convenio = (p: number) => sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, itens, motivo, autorizado_por, chave, por, convenio_versao_id, convenio_pessoa_id, convenio_valor_centavos, convenio_dia)
+      VALUES (${p}, 'convenio', 50, ${JSON.stringify([{ itemId: item, quantidade: 1 }])}::jsonb, 'Convênio forjado', ${autor}, ${`loja-convenio-${randomUUID()}`}, ${autor}, ${2_147_483_647}, ${2_147_483_647}, 0, current_date)`;
+    await expect(gravar(convenio)).rejects.toThrow(/só grava o desconto do convênio no próprio pedido online/);
+    await expect(gravar(convenio, true)).rejects.toThrow(/só grava o desconto do convênio no próprio pedido online/);
+    // O caixa (pelo aplicativo) continua gravando os descontos dele; nada da loja ficou.
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_desconto WHERE pedido_id = ${salao}`.execute(db)).rows[0]!.n).toBe(0);
+    expect((await aplicarDescontoFuncionario(db, caixa, { pedidoId: salao, identificacao: { login: (await funcionario("atendente")).login, senha: SENHA_DE_TESTE }, chave: ch() })).totalCentavos).toBe(3400);
+  });
+
+  it("o percentual muda no meio do \"Pagar\": o banco recusa o desconto e o cliente lê \"O total mudou\" (não um erro genérico); nada é gravado", async () => {
+    await zerarJanelaDoCodigoDaLoja(db);
+    const f = await funcionarioLigadoNaLoja();
+    expect(await revisar(f.contaId)).toMatchObject({ descontoCentavos: 750, totalCentavos: 4250 });
+    // Segura o "Pagar" logo depois da revisão (a trava do cliente, passo 4b), numa conexão própria.
+    const trava = `loja_cliente:conta:${f.contaId}`;
+    let soltar!: () => void;
+    const segurar = new Promise<void>((ok) => (soltar = ok));
+    let pegou!: () => void;
+    const pegouTrava = new Promise<void>((ok) => (pegou = ok));
+    const segurando = outroDb.connection().execute(async (c) => {
+      await sql`SELECT pg_advisory_lock(hashtext(${trava}))`.execute(c);
+      pegou();
+      await segurar;
+      await sql`SELECT pg_advisory_unlock(hashtext(${trava}))`.execute(c);
+    });
+    await pegouTrava;
+    const c = corpoDoPagar(4250);
+    const pagando = erroDe(pagarPedidoOnline(loja, c, { contaId: f.contaId }, pix));
+    try {
+      await esperarAlguemTravado();
+      // A gerência baixa o percentual da casa para 10% enquanto o "Pagar" está no meio.
+      await sql`INSERT INTO funcionario_desconto_config (porcento, por) VALUES (10, ${dono.usuarioId})`.execute(db);
+      soltar();
+      await segurando;
+      const e = await pagando;
+      expect(e.codigo).toBe("conflito");
+      expect(e.message).toBe(TOTAL_MUDOU_AGORA);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${c.chave}`.execute(db)).rows[0]!.n).toBe(0);
+      // Com o total novo (10% de R$ 50,00), passa.
+      expect(await revisar(f.contaId)).toMatchObject({ descontoCentavos: 500, totalCentavos: 4500 });
+    } finally {
+      soltar();
+      await segurando;
+      // Os outros testes contam com o padrão da casa (15%).
+      await sql`INSERT INTO funcionario_desconto_config (porcento, por) VALUES (15, ${dono.usuarioId})`.execute(db);
+    }
+  });
 });
 
 describe("o papel da loja (erp_loja) não lê nem grava a chave", () => {
@@ -364,17 +639,6 @@ describe("o papel da loja (erp_loja) não lê nem grava a chave", () => {
 });
 
 describe("corrida: a chave desligada no meio de um \"Pagar\" da loja online", () => {
-  /** Espera até alguma conexão deste banco estar parada esperando uma trava (no máximo 10 s; a trava de linha não tem banco). */
-  async function esperarAlguemTravado() {
-    for (let i = 0; i < 100; i++) {
-      const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE NOT l.granted AND a.datname = current_database()`.execute(db);
-      if (r.rows[0]!.n > 0) return;
-      await new Promise((ok) => setTimeout(ok, 100));
-    }
-    throw new Error("ninguém ficou esperando a trava");
-  }
-  const resolvido = async (p: Promise<unknown>) => Promise.race([p.then(() => true, () => true), new Promise((ok) => setTimeout(() => ok(false), 400))]);
-
   it("desligar DEPOIS da conferência: o pedido em andamento usa o valor da conferência; o desligar espera o pedido terminar e vale para o próximo", async () => {
     await zerarJanelaDoCodigoDaLoja(db);
     const f = await funcionarioLigadoNaLoja();
@@ -438,7 +702,7 @@ describe("corrida: a chave desligada no meio de um \"Pagar\" da loja online", ()
 });
 
 describe("migração 0080: o valor inicial, a ida, a volta e a ida", () => {
-  it("\"sim\" para os ativos com cargo, menos quem só é contador; sem cargo, desligado e o autor técnico ficam \"não\"; a volta recusa com mudança gravada", { timeout: 180_000 }, async () => {
+  it("\"sim\" para os ativos com cargo, menos quem só é contador; sem cargo, desligado e o autor técnico ficam \"não\" (sem linha, e seguem o padrão de quem entra novo se ganharem cargo); a volta recusa com tentativa \"sem_desconto\" ou mudança gravada", { timeout: 180_000 }, async () => {
     const base = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
     const proprio = new URL(base.href);
     proprio.pathname = `/${decodeURIComponent(base.pathname.slice(1)).replace(/_teste$/, "")}_m0080_teste`;
@@ -474,13 +738,19 @@ describe("migração 0080: o valor inicial, a ida, a volta e a ida", () => {
         desligado: await pessoa("m80.desligado", ["cozinheira"], { ativo: false }),
       };
       const tecnico = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'sistema.loja_online'`.execute(m)).rows[0]!.id;
-      const esperado = { atendente: true, dono: true, soContador: false, contadorECaixa: true, semCargo: false, desligado: false };
+      // Com linha: os ativos com cargo vigente ("sim", menos quem só é contador). Sem linha (vale "não"): sem cargo vigente,
+      // desligado e o autor técnico (revisão da 0062, H2).
+      const esperado = { atendente: true, dono: true, soContador: false, contadorECaixa: true };
+      const semLinha = { semCargo: ids.semCargo, desligado: ids.desligado, tecnico };
       const conferir = async () => {
         const r = new Map(
           (await sql<{ usuario_id: number; ligado: boolean; origem: string }>`SELECT usuario_id, ligado, origem FROM funcionario_desconto_chave`.execute(m)).rows.map((x) => [x.usuario_id, x]),
         );
         for (const [k, v] of Object.entries(esperado)) expect(r.get(ids[k as keyof typeof ids]), k).toMatchObject({ ligado: v, origem: "migracao" });
-        expect(r.get(tecnico)).toMatchObject({ ligado: false, origem: "migracao" });
+        for (const [k, id] of Object.entries(semLinha)) {
+          expect(r.get(id), k).toBeUndefined();
+          expect((await sql<{ v: boolean }>`SELECT funcionario_tem_desconto(${id}) AS v`.execute(m)).rows[0]!.v, k).toBe(false);
+        }
         expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM funcionario_desconto_chave_mudanca`.execute(m)).rows[0]!.n).toBe(0);
       };
       // Ida.
@@ -492,9 +762,18 @@ describe("migração 0080: o valor inicial, a ida, a volta e a ida", () => {
       expect((await sql<{ c: string }>`SELECT pg_get_constraintdef(oid) AS c FROM pg_constraint WHERE conname = 'loja_codigo_tentativa_resultado_check'`.execute(m)).rows[0]!.c).not.toMatch(/sem_desconto/);
       await migrar(url, () => undefined);
       await conferir();
+      // Quem estava sem cargo na migração e ganha cargo depois segue o padrão de quem entra novo ("sim", com o autor).
+      await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${ids.semCargo}, 'atendente', ${unidade}, ${ids.dono})`.execute(m);
+      expect((await sql<{ ligado: boolean; origem: string; mudado_por: number }>`SELECT ligado, origem, mudado_por FROM funcionario_desconto_chave WHERE usuario_id = ${ids.semCargo}`.execute(m)).rows).toEqual([
+        { ligado: true, origem: "cadastro", mudado_por: ids.dono },
+      ]);
+      // Com uma tentativa de código recusada pela chave ("sem_desconto"), a volta é recusada (o histórico não se apaga).
+      await sql`INSERT INTO loja_codigo_tentativa (resultado, avaliada_em) VALUES ('sem_desconto', now())`.execute(m);
+      await expect(voltarAte0079(m)).rejects.toThrow(/0080 não volta: há tentativa de código da loja recusada/);
+      expect(await ultima(m)).toBe("0080");
       // Com uma mudança da gerência gravada, a volta é recusada (o histórico não se apaga).
       await sql`UPDATE funcionario_desconto_chave SET ligado = false, origem = 'gerencia', mudado_por = ${ids.dono} WHERE usuario_id = ${ids.atendente}`.execute(m);
-      await expect(voltarAte0079(m)).rejects.toThrow(/0080 não volta/);
+      await expect(voltarAte0079(m)).rejects.toThrow(/0080 não volta: há mudança da chave/);
       expect(await ultima(m)).toBe("0080");
     } finally {
       await m.destroy();

@@ -11,6 +11,8 @@ BEGIN
   END IF;
 END $$;
 
+DROP TRIGGER pedido_desconto_confere_loja ON pedido_desconto;
+DROP FUNCTION pedido_desconto_confere_loja();
 DROP TRIGGER loja_pedido_desconto_funcionario ON loja_pedido;
 DROP FUNCTION loja_pedido_confere_desconto_funcionario();
 

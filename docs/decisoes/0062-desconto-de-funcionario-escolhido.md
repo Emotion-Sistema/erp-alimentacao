@@ -1,8 +1,10 @@
 # 0062: desconto de funcionário escolhido a dedo pela gerência (uma chave no cadastro)
 
 - Data: 16/12/2026
-- Status: proposta. Está na branch `feat/desconto-funcionario-escolhido` (migração **0080**; sem PR ainda, por instrução).
-  A regra vem do responsável (15/12/2026, ideia 19 do cliente); as hipóteses H1 a H6 aguardam o "ok".
+- Status: hipóteses aprovadas. Está na branch `feat/desconto-funcionario-escolhido` (migração **0080**; sem PR ainda, por
+  instrução). A regra vem do responsável (15/12/2026, ideia 19 do cliente). Hipóteses aprovadas pelo responsável em
+  16/12/2026 ("Ok para tudo!", na página de andamento). Depois do "ok", a revisão (APROVADO COM AJUSTES) mudou a H2 só num
+  caso: quem estava sem cargo na migração e ganha cargo depois (item 6).
 - Assunto da sessão: desconto de funcionário (RC-13 §3a; RC-12; RC-17; continua as decisões 0038, 0041, 0053, 0059 e 0061)
 - Muda: a H15 da 0059 e o item 7 da 0061 (a regra por cargo sai); responde a H9 da 0061 (quem decide é a chave).
 
@@ -34,6 +36,12 @@ O percentual continua o mesmo de antes (Configurações, só sócio investidor e
 - **Ninguém muda a própria chave** (nem pela API nem direto no banco: o gatilho recusa). A de quem foi desligado também não
   muda, e a do autor técnico da loja nunca fica "sim".
 - Só gente que tem ou teve cargo na unidade de quem muda (como a lista de funcionários).
+- **O banco também confere o autor** (revisão, 16/12/2026): numa mudança pela gerência, quem fica gravado como autor tem de
+  ser outra pessoa, ativa, com cargo vigente de sócio investidor, administrador ou sócio gerente numa unidade em que a
+  pessoa da chave tem ou teve cargo. Antes, direto no banco, o aplicativo gravava qualquer autor (um caixa, ou outra pessoa
+  na própria chave). Limite que fica: o banco não sabe quem está logado; ele confere que o autor gravado PODE mudar a chave,
+  e quem escolhe o autor é o aplicativo (que confere a permissão em cada chamada). A lista de cargos do gatilho é a mesma da
+  matriz (um teste confere cargo a cargo).
 
 ### 3. Desligar vale na hora, nos dois canais
 - **Caixa:** o desconto de funcionário confere a chave ao identificar a pessoa (a recusa fica na auditoria) e de novo
@@ -49,7 +57,15 @@ O percentual continua o mesmo de antes (Configurações, só sócio investidor e
   ser desligada também não liga: a função `loja_codigo_usar` grava o resultado novo **"sem_desconto"**.
 - **O banco confere o pedido online:** o gatilho `loja_pedido_desconto_funcionario` recusa gravar um pedido online com
   desconto de funcionário se a conta não tem vínculo ativo de alguém com a chave "sim", ou se o desconto passa do
-  percentual de hoje sobre os produtos e a entrega. Assim nem uma loja comprometida grava o desconto de quem está com "não".
+  percentual de hoje sobre os produtos e a entrega. Se isso acontecer no "Pagar" (o percentual da casa ou a chave mudou
+  entre a revisão e a gravação), o cliente lê "O total mudou agora. Confira o pedido e toque em Pagar de novo." (como no
+  preço), e nada é gravado nem cobrado.
+- **A loja não grava desconto direto no pedido** (revisão, 16/12/2026): o papel da loja pode inserir em `pedido_desconto`
+  (para o convênio), e antes uma loja comprometida gravava ali um desconto de funcionário de 100% de quem está com "não", ou
+  uma cortesia, em qualquer pedido, até do salão. A loja de verdade só grava ali o desconto do **convênio**, no "Pagar", no
+  pedido online que acabou de criar. O gatilho `pedido_desconto_confere_loja` deixa passar, quando quem grava é a loja,
+  só isso: o tipo convênio, num pedido online com o mesmo convênio e a mesma pessoa, a versão desse convênio e a regra de
+  desconto dessa versão (a fatura e os itens continuam conferidos pelos gatilhos das decisões 0059 e 0060). O desconto de funcionário da loja vai só no próprio pedido online (item acima). O caixa não muda.
 
 ### 4. A corrida com o "Pagar" da loja (documentada)
 A função `loja_funcionario_da_conta` trava a chave da pessoa para leitura (`FOR SHARE`) até o fim da transação de quem a
@@ -69,14 +85,24 @@ de funcionário** (pagar "na conta") continua sem sócios e administrador: não 
 
 ### 6. Valor inicial e padrão (resposta do responsável)
 - **Migração 0080:** "sim" para quem está ativo e tem algum cargo vigente que não seja o de contador; quem só tem o cargo de
-  contador, quem não tem cargo vigente, o desligado e o usuário técnico "Loja online (sistema)" ficam "não". A origem fica
-  "migracao", sem autor.
+  contador fica "não". A origem fica "migracao", sem autor. Quem não tem cargo vigente, o desligado e o usuário técnico
+  "Loja online (sistema)" ficam **sem linha**, que também vale "não".
 - **Quem entra depois:** ao receber o **primeiro** cargo, a mesma regra ("sim", menos o contador), com a origem "cadastro" e o
   autor de quem deu o cargo (H2). Dar ou tirar cargo depois não mexe na chave.
+- **Quem estava sem cargo na migração e ganha cargo depois** (revisão, 16/12/2026): segue o padrão de quem entra novo
+  ("sim", menos o contador). Antes, a migração gravava "não" para essa pessoa e ela ficava "não" para sempre, até um sócio
+  mudar, ao contrário de quem entra novo. Escolhido assim porque, para o sistema, ela é igual a quem entra: ainda não
+  houve nenhuma escolha da gerência sobre ela, e na hora da migração ela continua sem o desconto (sem linha = "não").
+- A origem "cadastro" **só entra pelo gatilho do primeiro cargo**, com o valor do padrão (revisão: antes, o aplicativo
+  criava direto a chave "sim", sem autor e sem histórico, de alguém sem cargo, e depois dava o cargo de contador).
 
 ### 7. Tudo registrado (RC-17)
 - Cada mudança pela gerência vai para `funcionario_desconto_chave_mudanca` (de que valor para que valor, quem e quando),
   **gravada pelo próprio banco** na mesma transação; essa tabela só aceita inserção. A chave não se apaga.
+- **Só o gatilho grava o histórico** (revisão, 16/12/2026): o aplicativo e o worker só leem essa tabela (o INSERT e o UPDATE
+  saem no `PERMISSOES_DAS_TABELAS` de `papeis-regras.ts`, reaplicado a cada implantação; um REVOKE só na migração seria
+  desfeito pelo GRANT geral). O gatilho do histórico roda com os direitos do dono do banco. Antes, o aplicativo inseria
+  uma linha forjada no histórico sem mudar a chave.
 - A auditoria recebe `funcionarios.desconto` (permitido, com antes e depois; ou recusado, com o motivo).
 - O papel `erp_loja` **não lê nem grava** a chave nem o histórico, e não executa `funcionario_tem_desconto`: só a função
   estreita `loja_funcionario_da_conta` (que devolve só o vínculo, a pessoa e sim ou não).
@@ -89,11 +115,14 @@ de funcionário** (pagar "na conta") continua sem sócios e administrador: não 
 - Caixa: no desconto de funcionário, o campo "Código do autenticador (só sócios e administrador)".
 - "Ligar minha conta da loja online": com a chave "não", o aviso no lugar do botão de gerar.
 
-## Hipóteses para o "ok" do responsável
+## Hipóteses (aprovadas pelo responsável em 16/12/2026)
+Hipóteses aprovadas pelo responsável em 16/12/2026. Ele confirmou também a H1: só sócio investidor, administrador e sócio
+gerente (`gerente_geral`) mudam a chave; o Gerente que não é sócio só vê.
+
 - **H1.** "Gerente geral" no pedido foi lido como o cargo de código `gerente_geral` (hoje chamado "Sócio gerente"). Quem
   muda: sócio investidor, administrador e sócio gerente. O **Gerente (não sócio)** só vê. Se a ideia era incluir o Gerente,
   é uma linha na matriz.
-- **H2.** Quem entra depois da migração começa com o mesmo padrão ("sim", menos o contador), sem esperar um sócio.
+- **H2.** Quem entra depois da migração começa com o mesmo padrão ("sim", menos o contador), sem esperar um sócio. Vale também para quem estava sem cargo na migração e ganha cargo depois (revisão, 16/12/2026).
 - **H3.** Ninguém muda a própria chave (como os próprios cargos).
 - **H4.** Desligar a chave não encerra o vínculo da loja (só é ignorado); ligar de novo devolve sem código novo.
 - **H5.** No caixa, sócios e administrador usam a senha mais o código do autenticador. A conta de funcionário continua sem eles.
@@ -113,7 +142,7 @@ de funcionário** (pagar "na conta") continua sem sócios e administrador: não 
 ## Consequências
 - Uma regra só (no banco) para os dois canais; as duas listas por cargo saíram (`cargosComDescontoPelaLoja` e o bloqueio
   dos sócios no desconto do caixa).
-- Uma tabela da chave, uma de histórico, quatro funções e três gatilhos (migração 0080, reversível; a volta recusa com
+- Uma tabela da chave, uma de histórico, cinco funções e quatro gatilhos (migração 0080, reversível; a volta recusa com
   mudança gravada ou tentativa "sem_desconto").
 - A matrícula (0081/0063) mexe na mesma tela: quem entrar depois junta a main.
 - Riscos: um desligar pode esperar alguns instantes um "Pagar" em andamento (a transação do pedido é curta); o código do
@@ -128,6 +157,13 @@ de funcionário** (pagar "na conta") continua sem sócios e administrador: não 
   desconto de quem está com "não" (pelo papel da loja) e acima do percentual; o `erp_loja` não lê nem grava a chave;
   **corrida** no "Pagar" nos dois sentidos; **migração**: valor inicial, ida, volta e ida num banco próprio, e a volta
   recusada com mudança gravada. Cada teste falhou com a mudança desfeita (conferido mudança a mudança).
+- Revisão (16/12/2026), no mesmo arquivo: pelo papel do aplicativo (`erp_app`), o autor forjado recusado (cada cargo da
+  matriz, o caixa, a própria chave com outro autor, a gerência de outra unidade e a desligada) e o caminho certo
+  funcionando (cadastro e mudança pela gerência); o histórico só pelo gatilho e a origem "cadastro" só pelo primeiro cargo;
+  a loja comprometida sem gravar em `pedido_desconto` (funcionário de 100%, cortesia, percentual, convênio fora do pedido
+  online, no salão e no pedido online); o percentual mudando no meio do "Pagar" ("O total mudou"); a **corrida no caixa**
+  nos dois sentidos; a recusa na auditoria filtrada pela pessoa; a migração com quem estava sem cargo ganhando cargo e a volta
+  recusada com tentativa "sem_desconto". Cada um falhou com a correção desfeita (16 mutações conferidas; a regra do convênio, também por `loja-preco-revisao.teste.ts`).
 - `apps/gestao/testes/desconto-funcionario-api.teste.ts`: cada cargo pela API (200 e a chave muda com o histórico; 403, a
   chave igual e a recusa na auditoria); a própria chave 403; 401 sem sessão. `matriz-api.teste.ts` e `matriz.teste.ts`.
 - Os testes da loja e do código (`loja-codigo-funcionario`, `cliente-conta`, `loja-papel`) e o `ensaio-local.sh` (o
