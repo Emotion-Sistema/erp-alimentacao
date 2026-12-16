@@ -82,42 +82,23 @@ async function exigirUma(db: Banco, ator: Ator | null, acoes: Acao[], alvo: { ti
 // ---------------------------------------------------------------- leitura do cenário
 
 /**
- * Quem está em cada tablet da unidade agora e os tipos que a tela dele mostra (decisão 0065). Vale a presença aberta e
- * não vencida (o fim do turno conta mesmo antes de alguém fechar a presença), num tablet não desligado, de pessoa ativa
- * que ainda tem o cargo com que entrou: as mesmas condições para agir pela estação (`atorDaEstacao`). A tela "Por tipo"
- * cobre os tipos marcados; "Geral da cozinha", os tipos da cozinha; "Tudo" (ainda não escolhida), todos; "Elevador",
- * nenhum (lá só se envia o que está pronto).
- */
-const PRESENCAS_POR_TIPO = (unidadeId: number) => sql`
-  SELECT DISTINCT p.usuario_id, tp.id AS tipo_id, tp.area
-  FROM estacao_presenca p
-  JOIN estacao e ON e.id = p.estacao_id AND e.revogada_em IS NULL AND e.unidade_id = ${unidadeId}
-  JOIN usuario u ON u.id = p.usuario_id AND u.ativo
-  LEFT JOIN LATERAL (SELECT t.tela, t.tipos FROM estacao_tela t WHERE t.estacao_id = e.id ORDER BY t.id DESC LIMIT 1) t ON true
-  JOIN tipo_producao tp ON CASE coalesce(t.tela, 'tudo')
-      WHEN 'tipos' THEN tp.id = ANY(t.tipos)
-      WHEN 'geral' THEN tp.area = 'cozinha'
-      WHEN 'tudo' THEN true
-      ELSE false END
-  WHERE p.saiu_em IS NULL AND p.expira_em > now()
-    AND EXISTS (SELECT 1 FROM usuario_perfil up WHERE up.usuario_id = p.usuario_id AND up.perfil_codigo = p.cargo
-                AND up.unidade_id = e.unidade_id AND up.removido_em IS NULL)`;
-
-/**
  * Os tipos (todos: item de tipo desativado ainda na fila conta) com a capacidade de agora (decisão 0065): por quem entrou
- * nos tablets ou, sem ninguém nos tablets da área, a reserva (a do turno em andamento ou a do tipo). Uma consulta só: a
- * entrada ou a saída de alguém ao mesmo tempo conta inteira ou não conta (nunca a mesma pessoa em dois tablets).
+ * nos tablets que mostram o tipo, no mínimo 1, ou, sem ninguém nos tablets da área, a reserva (a do turno em andamento ou a
+ * do tipo). Quem conta e como a tela do tablet liga a pessoa ao tipo: a função capacidade_por_quem_entrou (migração 0082).
+ * Uma consulta só: a entrada ou a saída de alguém ao mesmo tempo conta inteira ou não conta (nunca em dois tablets).
  */
 export async function tiposComCapacidade(db: Banco, unidadeId: number): Promise<TipoNaConta[]> {
+  // Quem entrou vem da função estreita capacidade_por_quem_entrou (migração 0082): a loja online, com o papel restrito,
+  // faz a mesma previsão sem ler as presenças da equipe (só números voltam).
   const r = await sql<{ id: number; nome: string; area: AreaDaEstimativa; capacidade: number; ativo: boolean; reserva: number; pessoas: number; por_quem_entrou: boolean }>`
-    WITH presentes AS (${PRESENCAS_POR_TIPO(unidadeId)}),
-      por_tipo AS (SELECT tipo_id, count(DISTINCT usuario_id)::int AS n FROM presentes GROUP BY tipo_id),
-      areas AS (SELECT DISTINCT area FROM presentes)
+    WITH contagem AS (SELECT * FROM capacidade_por_quem_entrou(${unidadeId})),
+      por_tipo AS (SELECT tipo_id, pessoas FROM contagem WHERE tipo_id IS NOT NULL),
+      areas AS (SELECT area FROM contagem WHERE tipo_id IS NULL)
     SELECT tp.id, tp.nome, tp.area, tp.ativo,
       coalesce(c.capacidade, tp.capacidade)::int AS reserva,
-      coalesce(pt.n, 0) AS pessoas,
+      coalesce(pt.pessoas, 0) AS pessoas,
       (a.area IS NOT NULL) AS por_quem_entrou,
-      (CASE WHEN a.area IS NULL THEN coalesce(c.capacidade, tp.capacidade) ELSE greatest(1, coalesce(pt.n, 0)) END)::int AS capacidade
+      (CASE WHEN a.area IS NULL THEN coalesce(c.capacidade, tp.capacidade) ELSE greatest(1, coalesce(pt.pessoas, 0)) END)::int AS capacidade
     FROM tipo_producao tp
     LEFT JOIN LATERAL (
       SELECT x.capacidade FROM tipo_producao_capacidade_turno x
@@ -140,9 +121,7 @@ export async function tiposComCapacidade(db: Banco, unidadeId: number): Promise<
 
 /** Quantas pessoas estão em cada área agora (tablets), para a tela: "Agora: 2 na cozinha (calculado por quem entrou)". */
 export async function pessoasPorArea(db: Banco, unidadeId: number): Promise<CapacidadesPorTurno["agora"]> {
-  const r = await sql<{ area: AreaDaEstimativa; n: number }>`
-    WITH presentes AS (${PRESENCAS_POR_TIPO(unidadeId)})
-    SELECT area, count(DISTINCT usuario_id)::int AS n FROM presentes GROUP BY area`.execute(db);
+  const r = await sql<{ area: AreaDaEstimativa; n: number }>`SELECT area, pessoas AS n FROM capacidade_por_quem_entrou(${unidadeId}) WHERE tipo_id IS NULL`.execute(db);
   return (["cozinha", "cafeteria"] as const).map((area) => {
     const n = r.rows.find((x) => x.area === area)?.n ?? 0;
     return { area, pessoas: n, fonte: n > 0 ? "quem_entrou" : "reserva" };

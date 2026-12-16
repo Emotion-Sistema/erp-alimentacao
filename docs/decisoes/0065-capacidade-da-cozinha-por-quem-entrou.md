@@ -1,8 +1,8 @@
 # 0065: capacidade da cozinha por quem entrou nos tablets
 
 - Data: 16/12/2026
-- Status: proposta. Branch `fix/capacidade-cozinha-logados` (sem migração). As hipóteses H1 a H5 aguardam o "ok" do
-  responsável.
+- Status: proposta. Branch `fix/capacidade-cozinha-logados`, migração **0082** (só uma função; nenhuma tabela muda). As
+  hipóteses H1 a H5 aguardam o "ok" do responsável.
 - Assunto da sessão: ajustes das respostas do responsável de 15/12/2026 (RC-10 §7, E16; muda as decisões 0017 e 0037)
 
 ## Contexto
@@ -31,7 +31,12 @@ Fatos do sistema:
    entrou)" e a coluna "Agora" com o número de cada tipo (pessoas no tablet ou "reserva"). Sem ninguém: "Agora: ninguém
    entrou nos tablets da cozinha (vale a capacidade do turno, a reserva)". O gargalo da tela Geral e os avisos de fila
    longa já usam o número novo.
-6. Sem migração: tudo vem das presenças e das telas dos tablets, que já são gravadas.
+6. **Migração 0082, só uma função.** Tudo vem das presenças e das telas dos tablets, que já são gravadas. A loja online
+   também faz a previsão (o carrinho), mas com o papel restrito `erp_loja` (decisão 0059), que não lê as presenças, as
+   estações nem a equipe. Por isso a contagem ficou numa função estreita, `capacidade_por_quem_entrou(unidade)` (SECURITY
+   DEFINER, search_path fixo), que devolve **só números** (tipo, área e quantas pessoas; nenhum id, nome ou horário). A
+   gestão, o worker e a loja usam a mesma função: a previsão é a mesma para todos. Sem ela, a loja recebia "permissão
+   negada" (a primeira versão, sem migração, quebrou 36 testes da loja na suíte inteira).
 
 ## Hipóteses (para o "ok")
 - **H1.** "Logado" = entrou no tablet com o código (a sessão da cozinha). Quem só entrou no celular ou no computador não
@@ -57,6 +62,8 @@ Fatos do sistema:
 `packages/dominio/testes/capacidade-quem-entrou.teste.ts` (PostgreSQL real, loja própria): a previsão muda quando alguém
 entra ou sai (720 s com a reserva 3, 1920 s com 1 pessoa, 1320 s com 2); presença vencida, tablet desligado, cargo tirado
 e pessoa desligada não contam; reserva sem ninguém (e o ajuste do turno continua valendo como reserva); mínimo 1; outra
-loja não conta; corrida de entradas e trocas de tablet com leituras ao mesmo tempo (ninguém em dois lugares).
+loja não conta; a loja (papel restrito) não lê as presenças, recebe só números e chega à mesma capacidade; corrida de
+entradas e trocas de tablet com leituras ao mesmo tempo (ninguém em dois lugares). `loja-papel.teste.ts`: a função nova
+na lista estreita da loja. Migração aplicada, revertida e aplicada de novo num banco de teste.
 `estimativa.teste.ts` ajustado (começa sem ninguém nos tablets; a cozinheira entra na Geral só nos testes de prioridade) e
 `estimativa.spec.ts` (tela) com a linha "Agora".

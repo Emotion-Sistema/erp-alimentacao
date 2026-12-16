@@ -22,7 +22,7 @@ import {
   type Ator,
 } from "../src/index";
 import { entrarNaEstacao, sairDaEstacao } from "../src/estacao";
-import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
+import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
 
 let db: Banco;
 let u: number;
@@ -194,6 +194,26 @@ describe("capacidade por quem entrou nos tablets (decisão 0065)", () => {
     expect((await capacidades()).chapa).toEqual([1, "quem_entrou", 1]);
     expect(await la()).toEqual(antes);
     await sai("chapa", "ana");
+  });
+
+  it("a loja online (papel restrito) faz a mesma conta sem ler as presenças: a função devolve só números", async () => {
+    await ninguem();
+    await entra("chapa", "ana");
+    await entra("geral", "bia");
+    const loja = await bancoDaLoja(db);
+    try {
+      await expect(sql`SELECT * FROM estacao_presenca LIMIT 1`.execute(loja)).rejects.toThrow(/permission denied|permissão negada/);
+      const linhas = (await sql<Record<string, unknown>>`SELECT * FROM capacidade_por_quem_entrou(${u})`.execute(loja)).rows;
+      // Só tipo, área e quantas pessoas: nenhum id, nome ou horário de quem entrou.
+      expect(Object.keys(linhas[0]!).sort()).toEqual(["area", "pessoas", "tipo_id"]);
+      expect(linhas.find((l) => l.tipo_id === chapa)).toEqual({ tipo_id: chapa, area: "cozinha", pessoas: 2 });
+      expect(linhas.find((l) => l.tipo_id === null && l.area === "cozinha")).toEqual({ tipo_id: null, area: "cozinha", pessoas: 2 });
+      // A previsão da loja (com o papel dela) usa a mesma capacidade que a gestão.
+      expect((await tiposComCapacidade(loja, u)).find((t) => t.id === chapa)).toEqual((await tiposComCapacidade(db, u)).find((t) => t.id === chapa));
+    } finally {
+      await loja.destroy();
+      await ninguem();
+    }
   });
 
   it("corrida: quem troca de tablet ou entra enquanto a capacidade é calculada conta uma vez só (nunca em dois tablets)", async () => {
