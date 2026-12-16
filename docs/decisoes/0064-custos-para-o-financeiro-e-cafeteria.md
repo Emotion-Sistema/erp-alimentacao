@@ -52,11 +52,28 @@ Respostas do responsável em 15/12/2026 (página de andamento, `cerebro/para-voc
    "Estender", tocar (Fila, Iniciar, Pronto), Desfazer e Enviar conferem de novo, já com a estação travada, se quem estava
    ativo ainda está ativo e ainda opera a tela. Se a tela mudou no meio (a pessoa saiu), a ação é recusada (409, "A tela
    mudou...") e a recusa fica registrada em nome dela (`motivo: ativo_mudou`); nada é gravado em nome de quem já saiu.
-   O tablet só precisa tocar de novo. **(e)** Ordem das travas, para não haver impasse: lista de tipos (a gravação do
+   O tablet só precisa tocar de novo. **(e)** Ordem das travas (corrigida na 4ª revisão): lista de tipos (a gravação do
    tipo exclusiva, a troca de tela compartilhada) → estações, sempre em ordem de id (troca, mudança de área, entrada,
-   saída, estender e limpeza das presenças vencidas com FOR UPDATE; toque, Desfazer e Enviar com FOR SHARE) → usuário (só
-   a entrada) → presenças → itens da produção (só os toques). A entrada passou a travar juntas a estação nova e a de onde
-   a pessoa sai, e a limpeza das vencidas passou a travar a estação antes de fechar a presença.
+   saída, estender, limpeza das presenças vencidas, tirar cargo e desligar com FOR UPDATE; toque, Desfazer e Enviar com
+   FOR SHARE) → usuário (entrada, tirar cargo e desligar com FOR UPDATE) → presenças → itens da produção (só os toques).
+   A auditoria, a presença nova e o evento da produção gravados em nome de alguém também seguram a linha dessa pessoa
+   (de leve, pela chave estrangeira); isso sempre acontece depois de a estação estar travada. A entrada trava juntas a
+   estação nova e a de onde a pessoa sai, e a limpeza das vencidas trava a estação antes de fechar a presença. Até a 3ª
+   revisão este item dizia que não havia impasse, mas tirar cargo e desligar travavam a pessoa primeiro e o tablet por
+   último: contra a entrada em outro tablet, o "Sair" ou a troca de tela no mesmo instante (a limpeza das vencidas trava
+   na mesma ordem do "Sair"), as duas operações esperavam uma pela outra e o banco cancelava uma delas (impasse; provas L
+   e P do revisor). Ver (f).
+   Ajustes da 4ª revisão (16/12/2026): **(f)** tirar cargo e desligar travam primeiro os tablets onde a pessoa está (em
+   ordem de id), depois a pessoa. A lista de tablets é lida antes da transação; com a pessoa travada ninguém a põe em
+   outro tablet (a entrada também trava a pessoa), então a lista é conferida de novo ali. Se ela entrou em outro tablet
+   nesse meio-tempo, a transação é desfeita e refeita com a lista nova (até 3 vezes; depois, 409 "Essa pessoa acabou de
+   entrar em outro tablet. Tente de novo."). **(g)** Se o turno de quem tocou acaba entre a primeira leitura e a trava (a
+   limpeza das vencidas roda antes da transação), toque, Desfazer, Enviar e "Estender" respondem "Seu turno acabou. Entre
+   de novo." (401) e a recusa fica registrada com `motivo: turno_acabou`, e não mais "A tela mudou" com `ativo_mudou`.
+   **Observação (anotada, sem mudança nesta revisão):** a "Prioridade" da tela Geral (`marcarPrioridade`) não passa pela
+   releitura de quem está ativo nem pela trava do tablet, ao contrário de toque, Desfazer, Enviar e "Estender". Se quem
+   estava ativo sair do tablet no mesmo instante (troca de tela, "Sair", fim do turno), a prioridade pode ficar
+   registrada em nome dele.
 5. **Código pessoal:** passa a valer para quem opera a cafeteria (o próprio em Minha conta, ou pelo gerente em
    Funcionários), agora também o supervisor. Caixa, financeiro, motoboy, contador, administrador e sócio investidor
    continuam sem.
@@ -120,6 +137,14 @@ Respostas do responsável em 15/12/2026 (página de andamento, `cerebro/para-voc
   o toque na frente da troca (a troca espera; falha sem o FOR SHARE), o toque e o Desfazer atrás da troca (recusados;
   falham sem reler quem está ativo); e dois testes de impasse (a limpeza das vencidas contra a troca; duas entradas
   cruzadas entre dois tablets), que falham com a ordem de travas antiga.
+  Da 4ª revisão, no mesmo arquivo e também sem relógio: a pessoa troca de tablet enquanto o gerente tira um cargo dela
+  (prova L) e tirar cargo contra o "Sair" dela (prova P), desligar contra o "Sair", tirar cargo contra a troca de tela que
+  tira a mesma pessoa (a saída registrada em nome dela segura a linha dela): os quatro falham com impasse (40P01) na ordem
+  antiga. A nova conferência dos tablets (falha se ela sair: tirar cargo seguiria sem travar o tablet novo, o que o teste
+  vê com um `FOR SHARE NOWAIT`). O turno que acaba no meio do toque (presença ainda aberta, ou já fechada como vencida
+  por outra leitura) e no meio do "Estender" (falham sem o motivo `turno_acabou`). E a conferência do cargo dentro de
+  `aindaOpera`: a área do tipo muda direto no banco com o toque na fila, o atendente continua ativo e só essa conferência
+  barra o toque (falha se ela sair).
 - `apps/gestao/testes/matriz-api.teste.ts`: o tablet recebe `podeOperar` e nenhuma lista de permissões.
 - `packages/dominio/testes/matriz.teste.ts` e `apps/gestao/testes/matriz-api.teste.ts` com a matriz nova.
 - Testes de tela: `conferencia-final.spec.ts` (Custos no menu do financeiro) e `producao-telas.spec.ts` (atendente inicia e
