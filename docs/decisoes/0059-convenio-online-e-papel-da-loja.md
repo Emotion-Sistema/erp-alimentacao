@@ -8,6 +8,9 @@
   (15/12/2026)" e "Segunda revisão (15/12/2026)"). **A condição antes do "Publique tudo" (o código de uso único no lugar
   da senha) está na decisão 0061** (migração 0079).
   A terceira revisão provou a fatura com o preço do item inflado; a correção está na **decisão 0060** (migração 0078).
+  16/12/2026: a loja cancelava pedido do convênio já enviado e zerava o uso do mês. A correção (migração 0083, PR 335) e a
+  da 0080 (decisão 0062) são, **juntas, condição antes do "Publique tudo" da loja online** (veja "A loja não cancela pedido
+  enviado").
 - Assunto da sessão: E27, pagamento online parte 3, a última da E27 (RC-08; RC-01; RC-09; continua as decisões 0047, 0051,
   0053, 0057 e 0058)
 
@@ -326,6 +329,93 @@ Corrigido, cada item com teste contra PostgreSQL real que falhava no a6fd7e9 e p
   olham a marca (teste: a loja no papel erp_loja liga no banco de treino marcado). Nos testes do treino, a loja agora só
   sobe depois da gestão (banco zerado e senha do erp_loja posta); a linha "has no password assigned" no registro do banco
   é a conferência do `papel-da-loja`, que tenta entrar antes de pôr a senha num banco novo.
+
+## A loja não cancela pedido enviado (16/12/2026, migração 0083)
+**Condição antes do "Publique tudo" da loja online: as migrações 0080 e 0083, as duas aplicadas.** Uma só não basta,
+porque há dois jeitos de a loja zerar o uso do mês de quem tem convênio:
+- **sem a 0080** (decisão 0062, PR 328): a loja gravava em `pedido_desconto` um desconto do tipo 'nenhum' por cima do
+  convênio de um pedido já na cozinha. O limite conta só o último desconto do pedido, então o pedido saía da conta e a
+  fatura ficava (prova A1 do revisor). A 0080 só deixa a loja gravar o desconto do convênio, no próprio pedido, antes do
+  Pago e do envio para a cozinha;
+- **sem a 0083**: a loja gravava o fim "cancelado" (abaixo).
+
+Achado do revisor (gravidade média, dinheiro; existe desde a 0077, não é regressão). O gatilho `pedido_fim_da_loja` só
+conferia se o pedido era da loja online. O papel da loja (`erp_loja`) conseguia gravar o fim "cancelado" num pedido do
+convênio já pago na fatura e já enviado para a cozinha:
+- nenhum gatilho de `pedido_fim` desfaz a fatura, então o lançamento continuava;
+- o limite da pessoa (conferência da 0078) não conta pedido cancelado, então o uso do mês caía de R$ 20,00 para R$ 0,00.
+
+Repetindo "Pagar" e "cancelar", a empresa era cobrada sem limite. A prova no código desta obra, sem a 0083, deu três
+voltas de R$ 20,00 com limite de R$ 30,00 no mês: R$ 60,00 na fatura, uso do mês em R$ 0,00 e os três pedidos feitos
+pela cozinha. O limite é o que segura o total (H14), então o furo anulava a H14. O código nunca cancela pedido enviado
+(`soltarEEncerrarPedido` em `loja-pagamento.ts`); só o banco deixava.
+
+O que muda (migração 0083, reversível). "Quem grava é a loja" quer dizer o papel `erp_loja`, ou o autor técnico da loja
+por qualquer papel (o worker encerra o pedido vencido com ele):
+- **Fim "cancelado" pela loja: conferido no fim da transação** (gatilho adiado, `pedido_fim_cancelado_pela_loja`). O
+  código grava o fim primeiro e o estorno da fatura depois, porque o banco só aceita esse estorno com o pedido já
+  cancelado. A gravação é recusada se alguma rodada do pedido foi enviada para a cozinha, ou se algum Pago do pedido ficou
+  sem estorno. Na prática, a fatura da empresa tem de sair na mesma transação; o Pix e o cartão online só existem com a
+  rodada enviada.
+- **Fim "fechado" pela loja: recusado sempre.** O código da loja nunca fecha pedido: quem fecha é o Pago com o Entregue,
+  na gestão. Um "fechado" falso não baixa o uso do mês (não tem o mesmo efeito), mas travaria o estorno da fatura do
+  pedido que vence sem pagar. Por isso foi fechado junto.
+- **A gerência não muda:** ela é uma pessoa, pelo aplicativo, e continua cancelando o pedido enviado, com a devolução e
+  a fatura desfeita.
+- Os fluxos da loja que cancelam continuam iguais: o provedor não gerou, venceu, cartão incerto e pagou mas não dá para
+  fazer (a devolver).
+
+Testes (`loja-convenio.teste.ts`, PostgreSQL real, no papel `erp_loja`). Os três falhavam sem a 0083:
+- pedido do convênio já na cozinha: a loja tenta cancelar (sem estorno, com outra pessoa como autor, com o estorno junto,
+  e o autor técnico pelo papel do aplicativo), três voltas de "cancelar" e "Pagar". Tudo recusado. O uso do mês fica em
+  R$ 20,00, o próximo "Pagar" fica sem convênio e a fatura não muda. Depois disso a gerência cancela, e a fatura e o limite
+  voltam;
+- pedido que não foi para a cozinha: sem o estorno, recusado; o caminho de verdade (venceu, no papel da loja) é aceito e
+  o limite volta;
+- a loja não grava "fechado" (pelo papel dela ou com o autor técnico).
+
+Mutações (cada parte tirada de propósito; algum teste falhou em todas): sem a conferência da rodada enviada; sem a
+conferência do Pago sem estorno; a loja reconhecida só pelo autor ou só pelo papel; a conferência na hora em vez de no
+fim da transação (aí falham os fluxos de verdade: falhou, venceu, a devolver, incerto); sem a recusa do "fechado".
+
+O que fica: quem entra no banco como superusuário ou dono e troca de papel antes do fim da transação passa por fora. Esse
+já pode tudo, e a loja não tem como sair do papel dela.
+
+### Segunda rodada do revisor (16/12/2026): tabelas temporárias com o mesmo nome
+O revisor aprovou com ajustes. O principal (gravidade média): entrando como `erp_loja`, ele criou tabelas **temporárias**
+chamadas `pedido_rodada` e `pedido_pagamento`, vazias, e gravou o fim "cancelado". O banco aceitou (prova A2). O motivo: uma
+função sem caminho de busca fixo procura cada nome primeiro nas tabelas temporárias de quem está gravando; o gatilho
+olhava a tabela falsa, vazia, e não via a rodada enviada. O mesmo truque fazia passar um estorno falso da fatura da
+empresa pela `caixa_recebimento_na_sessao` (prova A4; existia desde a 0077). Na homologação o `papeis.ts` já tirava o
+TEMP de todos, o que barrava o ataque, mas nada conferia isso, e nos testes e no desenvolvimento a loja podia.
+
+O que muda (na própria 0083, reversível):
+- **Caminho de busca fixo** (`pg_catalog, public, pg_temp`: as temporárias por último) nas duas funções da 0083, que
+  continuam sem SECURITY DEFINER, e em todas as funções que a loja alcança e estavam sem ele. A lista saiu de um
+  levantamento no banco (os gatilhos das tabelas que a loja grava e das que esses gatilhos e as funções estreitas gravam,
+  os gatilhos adiados e as funções que a loja executa). São 25:
+  - da 0083: `pedido_fim_cancelado_pela_loja`, `pedido_fim_da_loja`;
+  - gatilhos das tabelas que a loja grava: `caixa_recebimento_na_sessao`, `convenio_mes_aberto`,
+    `estoque_correcao_de_custo_certa`, `estoque_historico_imutavel`, `estoque_item_de_preparo`, `estoque_reserva_confere`,
+    `estoque_saldo_nao_some`, `estoque_saldo_so_quantidade`, `fiscal_pedir_nota_no_pago`, `loja_pagamento_so_avanca`,
+    `pedido_item_trava`, `pedido_rodada_trava`, `pedido_so_no_envio`, `recusar_alteracao`, `recusar_alteracao_salvo_exclusao`;
+  - gatilhos das tabelas que as funções estreitas da loja gravam (já herdavam o caminho fixo delas; fixos também, para
+    não depender disso): `loja_codigo_funcionario_so_encerra`, `loja_codigo_tentativa_so_avalia`, `loja_estorno_confere`,
+    `loja_estorno_evento_confere`;
+  - funções que a loja executa: `fim_do_aviso`, `hoje_na_loja`, `situacao_de_venda`, `turno_em`. Custo medido: a
+    `turno_em` deixa de ser embutida na consulta (cerca de 10 microssegundos a mais por linha); só pesa no cálculo dos
+    tempos do worker, que roda no máximo a cada 6 horas.
+- **A loja não cria tabela temporária**: `permissoesDaLoja()` (`papeis-regras.ts`) tira o TEMP do PUBLIC e da loja no banco
+  em que roda. O PostgreSQL dá TEMP a todos (PUBLIC) em todo banco novo, por isso tirar só da loja não bastava. Vale na
+  homologação, no treino, no desenvolvimento e nos testes.
+- Uma linha nova no `ensaio-local.sh` confere as duas coisas na imagem da homologação.
+
+Testes novos (PostgreSQL real; cada um falhou com a sua parte da correção tirada de propósito):
+- `loja-papel.teste.ts`: a loja não cria tabela temporária, nem com o TEMP devolvido ao PUBLIC como num banco novo; e
+  nenhuma função que a loja alcança fica sem o caminho fixo (uma função nova sem ele aparece aqui);
+- `loja-convenio.teste.ts`: as provas A2 e A4 repetidas no papel `erp_loja` **com o TEMP devolvido de propósito** (os
+  gatilhos recusam mesmo assim); a prova A1 (o 'nenhum' da 0080); e o worker no papel `erp_worker`, que encerra o pedido
+  vencido com o estorno da fatura, mas não cancela o enviado.
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/loja-convenio.teste.ts` (PostgreSQL real; o "Pagar" no papel `erp_loja`, em duas conexões):

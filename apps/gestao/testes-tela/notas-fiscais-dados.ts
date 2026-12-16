@@ -20,6 +20,7 @@ import {
   entrar,
   enviarRodada,
   lancarItem,
+  limitePorSinalPermitido,
   receberPagamento,
   rodarFiscal,
   salvarCategoria,
@@ -38,7 +39,14 @@ const modo = process.argv[2];
 const db = criarBanco(url, 2);
 // O servidor de teste roda como a homologação: o emissor de simulação é permitido (nunca em produção).
 const emissor = new EmissorFiscalSimulado(db, { env: { ERP_AMBIENTE: "homologacao" } });
-const RAPIDO = { limiteMs: 2000, esperaSegundos: 0, perdidoSegundos: 0 };
+/**
+ * O limite de cada chamada ao emissor nunca estoura pelo relógio (como nos testes do domínio): numa máquina carregada,
+ * 2 s de relógio podiam passar antes de o simulador responder e a nota virava "sem resposta" sem o teste pedir.
+ * Aqui só o simulador decide. Este script roda com tsx, sem NODE_ENV=production: o limite por sinal vale (conferido aqui;
+ * em servidor ele seria ignorado e voltaria o relógio).
+ */
+if (!limitePorSinalPermitido()) throw new Error("Dados de teste de tela: NODE_ENV=production ou ERP_AMBIENTE=producao aqui não.");
+const RAPIDO = { limiteEsgotado: () => new Promise<never>(() => undefined), esperaSegundos: 0, perdidoSegundos: 0 };
 const ator = async (login: string) => (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
 const s = randomUUID().slice(0, 5);
 let n = 0;

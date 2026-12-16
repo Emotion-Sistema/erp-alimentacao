@@ -169,6 +169,11 @@ export function permissoesDaLoja(): string {
   const t = TABELAS_DA_LOJA;
   const lista = (x: string[]) => x.map((n) => `"${n}"`).join(", ");
   const partes = [
+    // Sem tabela temporária (2ª rodada da 0083): uma temporária com o nome de uma tabela do sistema enganava os gatilhos que
+    // procuram pelo nome. O PostgreSQL dá TEMP a todos (PUBLIC) em todo banco novo; tirar só da loja não basta, porque
+    // ela continuaria tendo pelo PUBLIC. Na homologação o papeis.ts já tira tudo do PUBLIC (fica só o CONNECT de cada
+    // papel); aqui vale também nos testes e no desenvolvimento, e para qualquer implantação que chame só esta função.
+    "DO $$ BEGIN EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC, erp_loja', current_database()); END $$;",
     "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM erp_loja;",
     "REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM erp_loja;",
     "REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM erp_loja;",
