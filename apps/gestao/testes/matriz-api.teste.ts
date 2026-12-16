@@ -315,6 +315,9 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/usuarios/[id]/desligar", acao: "usuarios.gerenciar", chamar: (c) => r.desligar(req(`/api/usuarios/${INEXISTENTE}/desligar`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/usuarios/[id]/codigo", acao: "usuarios.gerenciar", chamar: (c) => r.codigoDoUsuario(req(`/api/usuarios/${INEXISTENTE}/codigo`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/usuarios/[id]/desbloquear-codigo", acao: "codigos.desbloquear", chamar: (c) => r.desbloquearCodigoDoUsuario(req(`/api/usuarios/${INEXISTENTE}/desbloquear-codigo`, "POST", c, {}), { id: INEXISTENTE }) },
+  // CPF da pessoa (decisão 0063): ver inteiro e informar/corrigir, só quem cadastra funcionários.
+  { metodo: "GET", caminho: "/api/usuarios/[id]/cpf", acao: "usuarios.gerenciar", chamar: (c) => r.verCpfDoFuncionario(req(`/api/usuarios/${INEXISTENTE}/cpf`, "GET", c), { id: INEXISTENTE }) },
+  { metodo: "POST", caminho: "/api/usuarios/[id]/cpf", acao: "usuarios.gerenciar", chamar: (c) => r.definirCpfDoFuncionario(req(`/api/usuarios/${INEXISTENTE}/cpf`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/usuarios/[id]/reiniciar-segundo-fator", acao: "usuarios.gerenciar", chamar: (c) => r.reiniciarSegundoFatorDoUsuario(req(`/api/usuarios/${INEXISTENTE}/reiniciar-segundo-fator`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "GET", caminho: "/api/auditoria", acao: "auditoria.ver", chamar: (c) => r.verAuditoria(req("/api/auditoria?limite=1", "GET", c)) },
   { metodo: "GET", caminho: "/api/estacoes", acao: "estacoes.ver", chamar: (c) => r.verEstacoes(req("/api/estacoes", "GET", c)) },

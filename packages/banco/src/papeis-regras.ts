@@ -113,7 +113,8 @@ export const TABELAS_DA_LOJA = {
    */
   colunas: {
     // Da equipe, só o nome e se está ativa (nem o login: o autor técnico vem da função loja_autor_tecnico; nem o resumo
-    // da senha: desde a decisão 0061 a loja não recebe nenhum dado de senha, o funcionário liga com o código de uso único).
+    // da senha: desde a decisão 0061 a loja não recebe nenhum dado de senha, o funcionário liga com o código de uso único;
+    // nem a matrícula nem o CPF, decisão 0063: a tabela usuario_cpf não entra em lista nenhuma da loja).
     usuario: ["id", "nome", "ativo"],
     // Do convênio, só quem é de qual unidade (o sal, só pela função loja_convenio_para_conferir); da fatura, só se o mês
     // está fechado (o lançamento confere). A lista de pessoas não: só pelas funções do convênio.
@@ -163,6 +164,8 @@ export function permissoesDaLoja(): string {
     "REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM erp_loja;",
     "GRANT USAGE ON SCHEMA public TO erp_loja;",
     "GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO erp_loja;",
+    // A matrícula da equipe (decisão 0063): a loja não lê nem gasta números (quem dá é o gatilho do cadastro).
+    "REVOKE ALL ON SEQUENCE usuario_matricula_seq FROM erp_loja;",
   ];
   const todas = [...new Set([...t.ler, ...t.inserir, ...t.mudar, ...t.apagar])];
   if (t.soInserir.length) partes.push(`GRANT INSERT ON ${lista(t.soInserir)} TO erp_loja;`);
