@@ -209,7 +209,13 @@ async function readmitir(
       SELECT id, nome, matricula, ativo, desligado_em FROM usuario WHERE id = ${usuarioId} FOR UPDATE`.execute(trx)
   ).rows[0]!;
   const matricula = formatarMatricula(alvo.matricula);
-  if (alvo.ativo) throw new ErroDeRegra("conflito", `Este CPF já é de ${alvo.nome} (matrícula ${matricula}), que está ativo(a). Cada pessoa tem um CPF só.`);
+  // Os cargos de antes viram histórico: quem traz de volta precisa poder mexer neles (como no desligar) e dar o novo. Quem
+  // não pode mexer na dona do CPF também não fica sabendo quem ela é (o CPF não vira consulta de quem é quem).
+  const antigos = await cargosVigentes(trx, usuarioId);
+  const mexe = podeAtribuir(quem.cargoAtivo, antigos.map((c) => c.cargo));
+  if (alvo.ativo)
+    throw new ErroDeRegra("conflito", mexe ? `Este CPF já é de ${alvo.nome} (matrícula ${matricula}), que está ativo(a). Cada pessoa tem um CPF só.` : "Este CPF já está no cadastro de outra pessoa ativa. Cada pessoa tem um CPF só.");
+  if (!mexe) await recusar(db, quem, "readmitir", usuarioId, "cargo_acima", "Este CPF é de uma pessoa desligada que tinha um cargo que o seu cargo não dá. Peça a um sócio para trazê-la de volta.");
   const desligadoEm = alvo.desligado_em ? dataDoDesligamento.format(alvo.desligado_em) : null;
   if (!d.readmitir) {
     throw new ErroDeRegra(
@@ -218,10 +224,6 @@ async function readmitir(
       { readmitir: { matricula: alvo.matricula, nome: alvo.nome, desligadoEm } },
     );
   }
-  // Os cargos de antes viram histórico: quem traz de volta precisa poder mexer neles (como no desligar) e dar o novo.
-  const antigos = await cargosVigentes(trx, usuarioId);
-  if (!podeAtribuir(quem.cargoAtivo, [...antigos.map((c) => c.cargo), d.cargo]))
-    await recusar(db, quem, "readmitir", usuarioId, "cargo_acima", "Esta pessoa tinha um cargo que o seu cargo não dá. Peça a um sócio para trazê-la de volta.");
   const unidades = unidadesDe(quem);
   if (!antigos.every((c) => unidades.has(c.unidadeId))) await recusar(db, quem, "readmitir", usuarioId, "outra_unidade", "Essa pessoa era de outra unidade.");
   await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${quem.usuarioId} WHERE usuario_id = ${usuarioId} AND removido_em IS NULL`.execute(trx);
@@ -412,7 +414,12 @@ export async function definirCpfDoUsuario(db: Banco, ator: Ator | null, usuarioI
       const dono = await donoDoCpf(trx, resumoDoCpf(cpf));
       if (dono && dono.usuarioId !== usuarioId) {
         const outro = await trx.selectFrom("usuario").select(["nome", "matricula", "ativo"]).where("id", "=", dono.usuarioId).executeTakeFirstOrThrow();
-        throw new ErroDeRegra("conflito", `Este CPF já é de ${outro.nome} (matrícula ${formatarMatricula(outro.matricula)}${outro.ativo ? "" : ", desligada"}). Cada pessoa tem um CPF só.`);
+        // Só diz quem é para quem pode mexer na dona do CPF (o CPF não vira consulta de quem é quem).
+        const mexe = podeAtribuir(quem.cargoAtivo, (await cargosVigentes(trx, dono.usuarioId)).map((c) => c.cargo));
+        throw new ErroDeRegra(
+          "conflito",
+          mexe ? `Este CPF já é de ${outro.nome} (matrícula ${formatarMatricula(outro.matricula)}${outro.ativo ? "" : ", desligada"}). Cada pessoa tem um CPF só.` : "Este CPF já está no cadastro de outra pessoa. Cada pessoa tem um CPF só.",
+        );
       }
       const tinha = (await cpfsVigentes(trx, [usuarioId])).has(usuarioId);
       if (!(await gravarCpf(trx, usuarioId, cpf, quem.usuarioId))) return;

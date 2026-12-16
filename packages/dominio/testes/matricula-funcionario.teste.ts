@@ -375,6 +375,14 @@ describe("o CPF não aparece em registro nem na lista", () => {
     expect((await erroDe(verCpfDoUsuario(db, gerente, socio.id))).codigo).toBe("sem_permissao");
     expect((await erroDe(definirCpfDoUsuario(db, gerente, socio.id, { cpf: cpfFicticio() }))).codigo).toBe("sem_permissao");
     expect((await erroDe(verCpfDoUsuario(db, sup, atd.id))).codigo).toBe("sem_permissao");
+    // O CPF não vira consulta de quem é quem: o gerente que tenta o CPF de um sócio não fica sabendo de quem é.
+    const repetido = await erroDe(criarUsuario(db, gerente, { nome: "Tentativa", login: `tent.${s}`, senha: SENHA, cargo: "atendente", unidadeId, cpf: socio.cpf }));
+    expect(repetido.codigo).toBe("conflito");
+    expect(repetido.message).not.toContain(socio.nome);
+    expect(repetido.message).not.toContain(formatarMatricula(socio.matricula));
+    const outroAtd = await novaPessoa("atendente");
+    const corrigir = await erroDe(definirCpfDoUsuario(db, gerente, outroAtd.id, { cpf: socio.cpf }));
+    expect(corrigir.message).not.toContain(socio.nome);
     // O próprio CPF: com a mesma regra (quem dá o próprio cargo, como o administrador, vê; o gerente não).
     expect((await verCpfDoUsuario(db, adm, adm.usuarioId)).cpf).toMatch(/^\d{3}\.\d{3}\.\d{3}-\d{2}$/);
     expect((await erroDe(verCpfDoUsuario(db, gerente, gerente.usuarioId))).codigo).toBe("sem_permissao");

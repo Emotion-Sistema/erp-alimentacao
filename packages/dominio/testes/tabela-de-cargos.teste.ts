@@ -132,7 +132,9 @@ describe("último acesso na lista de funcionários", () => {
     expect((await daLista()).ultimoAcesso).toBe(depois.toISOString());
 
     // O que sai para a tela: só o resumo, sem hash, segredo, IP ou aparelho.
-    expect(Object.keys(await daLista()).sort()).toEqual(["ativo", "cargos", "codigoBloqueado", "codigoDefinido", "id", "login", "nome", "segundoFatorConfigurado", "ultimoAcesso"]);
+    // Decisão 0063: a matrícula e, para o gerente (que dá o cargo de cozinheira), o CPF só mascarado.
+    expect(Object.keys(await daLista()).sort()).toEqual(["ativo", "cargos", "codigoBloqueado", "codigoDefinido", "cpf", "id", "login", "matricula", "nome", "segundoFatorConfigurado", "ultimoAcesso"]);
+    expect(Object.keys((await daLista()).cpf!).sort()).toEqual(["mascarado", "situacao"]);
     expect(JSON.stringify(await listarUsuarios(db, gerente))).not.toContain("10.0.0.9");
   });
 
