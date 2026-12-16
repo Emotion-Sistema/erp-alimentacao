@@ -138,6 +138,9 @@ test("quem é de antes fica com CPF pendente (selo e aviso) até a gestão infor
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await abrirFuncionarios(page);
+  // Outros testes de tela também criam gente direto no banco (sem CPF): conta quantos estão pendentes agora.
+  const pendentes = Number((await page.getByTestId("aviso-cpf-pendente").textContent())!.trim().split(" ")[0]);
+  expect(pendentes).toBeGreaterThanOrEqual(1);
   const linha = page.getByTestId(`linha-${login}`);
   await expect(linha.getByTestId("situacao-da-pessoa")).toContainText("CPF pendente");
   await linha.click();
@@ -148,7 +151,9 @@ test("quem é de antes fica com CPF pendente (selo e aviso) até a gestão infor
   await expect(gaveta.getByText("CPF informado.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(linha.getByTestId("situacao-da-pessoa")).toHaveText("Ativo");
-  await expect(page.getByTestId("aviso-cpf-pendente")).toHaveCount(0);
+  // O aviso conta um a menos (some quando era o último).
+  if (pendentes === 1) await expect(page.getByTestId("aviso-cpf-pendente")).toHaveCount(0);
+  else await expect(page.getByTestId("aviso-cpf-pendente")).toContainText(`${pendentes - 1} ${pendentes - 1 === 1 ? "pessoa ativa está" : "pessoas ativas estão"} sem CPF`);
 });
 
 test("readmissão: o mesmo CPF de uma pessoa desligada avisa que ela já existe e a traz de volta com a mesma matrícula", async ({ page }) => {
