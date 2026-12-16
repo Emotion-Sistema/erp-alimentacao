@@ -559,6 +559,9 @@ describe("revisão: o worker e a exclusão a pedido", () => {
   it("o worker (papel erp_worker) marca o vencido e a auditoria na mesma transação", async () => {
     await sql`DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF;
+        -- PERMISSOES_DAS_TABELAS também fala do erp_app; num banco novo ele pode não existir ainda,
+        -- conforme a ordem sorteada dos arquivos (CI do PR 320).
+        IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
       END $$`.execute(db);
     await sql`GRANT erp_worker TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
     await sql`REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA public FROM erp_worker`.execute(db);
