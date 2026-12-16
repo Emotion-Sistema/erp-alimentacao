@@ -17,6 +17,7 @@ import {
   CARGOS,
   CARGOS_DA_CAFETERIA,
   CODIGO_DE_TESTE,
+  desligarUsuario,
   enviarRodada,
   escolherTelaDaEstacao,
   lancarItem,
@@ -29,6 +30,7 @@ import {
   salvarTipoDeProducao,
   semear,
   SENHA_DE_TESTE,
+  tirarCargo,
   type Ator,
   type Cargo,
 } from "@erp/dominio";
@@ -411,17 +413,23 @@ describe("tela da cafeteria (decisão 0064): cozinha, atendente, supervisor e ge
       await new Promise((ok) => setTimeout(ok, 25));
     }
   }
-  /** Numa conexão à parte: abre a transação, `segurar` trava uma linha, `enquanto` dispara as operações; depois solta. */
-  async function segurando<T>(segurar: (c: Banco) => Promise<unknown>, enquanto: () => Promise<T>): Promise<T> {
+  /**
+   * Numa conexão à parte: abre a transação, `segurar` trava uma linha, `enquanto` dispara as operações; depois solta.
+   * `enquanto` recebe a conexão: o que ela gravar só vale com `confirmar` (senão é desfeito ao soltar).
+   */
+  async function segurando<T>(segurar: (c: Banco) => Promise<unknown>, enquanto: (c: Banco) => Promise<T>, confirmar = false): Promise<T> {
     const trava = criarBanco(process.env.DATABASE_URL_TESTE!, 1);
     try {
       return await trava.connection().execute(async (c) => {
         await sql`BEGIN`.execute(c);
+        let ok = false;
         try {
           await segurar(c);
-          return await enquanto();
+          const v = await enquanto(c);
+          ok = true;
+          return v;
         } finally {
-          await sql`ROLLBACK`.execute(c);
+          await sql.raw(ok && confirmar ? "COMMIT" : "ROLLBACK").execute(c);
         }
       });
     } finally {
@@ -689,6 +697,281 @@ describe("tela da cafeteria (decisão 0064): cozinha, atendente, supervisor e ge
       expect(await abertas(b.id)).toEqual(ativo("cozinheira"));
     } finally {
       await fecharTudo([a.id, b.id]);
+    }
+  });
+
+  // ------------------------------------------------ 4ª revisão (16/12/2026): tirar cargo e desligar na ordem das travas
+  // Tirar cargo e desligar travavam a linha da pessoa primeiro e o tablet por último; a entrada, o "Sair" e a troca de
+  // tela travam o tablet primeiro. Agora os dois travam os tablets onde a pessoa está, depois a linha dela.
+
+  /** Uma pessoa nova com estes cargos (e o código de teste), só para um teste: tirar cargo e desligar mexem nela. */
+  const novaPessoa = async (nome: string, cargos: Cargo[]) => {
+    const hash = (await sql<{ h: string }>`SELECT codigo_hash AS h FROM usuario WHERE login = ${`cafe.cozinheira.${S}`}`.execute(db)).rows[0]!.h;
+    const unidade = (await sql<{ id: number }>`SELECT id FROM unidade ORDER BY id LIMIT 1`.execute(db)).rows[0]!.id;
+    const login = `ordem.${nome}.${randomUUID().slice(0, 6)}`.toLowerCase().replace(/[^a-z0-9.]/g, "");
+    const u = (await sql<{ id: number }>`INSERT INTO usuario (nome, login, senha_hash, codigo_hash) VALUES (${`Ordem ${nome} ${S}`}, ${login}, ${hash}, ${hash}) RETURNING id`.execute(db)).rows[0]!;
+    for (const c of cargos) await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) VALUES (${u.id}, ${c}, ${unidade})`.execute(db);
+    return u.id;
+  };
+  const entrarId = (tablet: string, usuarioId: number) => r.entrarEstacao(req("/api/estacao/entrar", "POST", tablet, { usuarioId, codigo: CODIGO_DE_TESTE }));
+  const sairId = (tablet: string, usuarioId: number) => r.sairEstacao(req("/api/estacao/sair", "POST", tablet, { usuarioId }));
+  const resultado = async <T,>(a: ReturnType<typeof acompanhar<T>>) => {
+    const x = await a.r;
+    return x.ok ? "ok" : String((x.erro as { code?: string }).code ?? x.erro);
+  };
+  /** Espera a operação terminar (sem prazo de relógio no resultado: só não deixa o teste parado para sempre). */
+  async function esperarTerminar(a: { feito: boolean }, oQue: string) {
+    for (let i = 0; !a.feito; i++) {
+      if (i > 400) throw new Error(`${oQue} não terminou`);
+      await new Promise((ok) => setTimeout(ok, 25));
+    }
+  }
+  const ultimaPresenca = async (estacaoId: number, usuarioId: number) =>
+    (await sql<{ aberta: boolean; motivo: string | null }>`SELECT saiu_em IS NULL AS aberta, motivo_saida AS motivo FROM estacao_presenca
+      WHERE estacao_id = ${estacaoId} AND usuario_id = ${usuarioId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0];
+
+  it("sem impasse (prova L): a pessoa troca de tablet enquanto o gerente tira um cargo dela; as duas passam", async () => {
+    // A entrada trava o tablet antigo (id menor) e para no novo (um toque o segura). Tirar cargo chega depois. Antes ele
+    // travava a pessoa, fechava a presença do tablet antigo e parava nele; a entrada, solta, pedia a pessoa: impasse.
+    const antigo = await novoTablet("L antigo", [tipoChapa]);
+    const novo = await novoTablet("L novo", [tipoChapa]);
+    const p = await novaPessoa("L", ["cozinheira", "atendente"]);
+    try {
+      expect(antigo.id).toBeLessThan(novo.id);
+      expect((await entrarId(antigo.tablet, p)).status).toBe(200);
+      const x = await segurando(
+        (c) => sql`SELECT id FROM estacao WHERE id = ${novo.id} FOR SHARE`.execute(c),
+        async () => {
+          const entrada = acompanhar(entrarId(novo.tablet, p));
+          const entradaEsperou = await esperarNaTrava(1, () => entrada.feito);
+          const tira = acompanhar(tirarCargo(db, gerente, p, { cargo: "cozinheira" }));
+          return { entrada, tira, entradaEsperou, tiraEsperou: await esperarNaTrava(2, () => tira.feito) };
+        },
+      );
+      expect([x.entradaEsperou, x.tiraEsperou]).toEqual(["esperando", "esperando"]);
+      expect(await status(x.entrada)).toBe(200);
+      expect(await resultado(x.tira), "tirar cargo").toBe("ok");
+      // Tirar cargo refez a transação com o tablet novo e tirou a pessoa dele (entrou com o cargo da cozinha).
+      expect(await ultimaPresenca(antigo.id, p)).toEqual({ aberta: false, motivo: "outra_estacao" });
+      expect(await ultimaPresenca(novo.id, p)).toEqual({ aberta: false, motivo: "saiu" });
+    } finally {
+      await fecharTudo([antigo.id, novo.id]);
+    }
+  });
+
+  it("tirar cargo confere de novo os tablets com a pessoa travada: se ela entrou em outro no meio, refaz e trava esse tablet antes de mexer", async () => {
+    // Uma conexão segura a linha do cargo (tirar cargo para ali, já com o tablet e a pessoa travados). Sem a nova
+    // conferência, ele seguia com o tablet antigo travado e travava o novo só no fim, depois da pessoa (fora da ordem).
+    const antigo = await novoTablet("Refaz antigo", [tipoChapa]);
+    const novo = await novoTablet("Refaz novo", [tipoChapa]);
+    const p = await novaPessoa("Refaz", ["cozinheira", "atendente"]);
+    try {
+      expect((await entrarId(antigo.tablet, p)).status).toBe(200);
+      const x = await segurando(
+        (c) => sql`SELECT id FROM usuario_perfil WHERE usuario_id = ${p} AND perfil_codigo = 'cozinheira' AND removido_em IS NULL FOR UPDATE`.execute(c),
+        async () => {
+          const y = await segurando(
+            (c) => sql`SELECT id FROM estacao WHERE id = ${novo.id} FOR SHARE`.execute(c),
+            async () => {
+              const entrada = acompanhar(entrarId(novo.tablet, p));
+              const entradaEsperou = await esperarNaTrava(1, () => entrada.feito);
+              const tira = acompanhar(tirarCargo(db, gerente, p, { cargo: "cozinheira" }));
+              return { entrada, tira, entradaEsperou, tiraEsperou: await esperarNaTrava(2, () => tira.feito) };
+            },
+          );
+          // O tablet novo foi solto: a entrada termina; tirar cargo lê a lista de novo e para na linha do cargo.
+          await esperarTerminar(y.entrada, "a entrada");
+          const tiraParou = await esperarNaTrava(1, () => y.tira.feito);
+          const novoTravado = await sql`SELECT id FROM estacao WHERE id = ${novo.id} FOR SHARE NOWAIT`.execute(db).then(
+            () => "livre",
+            (e: { code?: string }) => (e.code === "55P03" ? "travado" : String(e)),
+          );
+          return { ...y, tiraParou, novoTravado };
+        },
+      );
+      expect([x.entradaEsperou, x.tiraEsperou, x.tiraParou]).toEqual(["esperando", "esperando", "esperando"]);
+      expect(await status(x.entrada)).toBe(200);
+      expect(x.novoTravado, "tirar cargo já segura o tablet novo antes de mexer na pessoa").toBe("travado");
+      expect(await resultado(x.tira)).toBe("ok");
+      expect(await ultimaPresenca(novo.id, p)).toEqual({ aberta: false, motivo: "saiu" });
+    } finally {
+      await fecharTudo([antigo.id, novo.id]);
+    }
+  });
+
+  it("sem impasse (prova P): tirar cargo e o 'Sair' da própria pessoa ao mesmo tempo; o Sair encontra a pessoa já fora", async () => {
+    // A presença está segura numa conexão. Tirar cargo para nela; o "Sair" (que trava o tablet e depois a presença) chega
+    // depois. Antes, tirar cargo pegava a presença e pedia o tablet que o "Sair" segurava: impasse.
+    const t = await novoTablet("P sair", [tipoChapa]);
+    const p = await novaPessoa("P", ["cozinheira", "atendente"]);
+    try {
+      expect((await entrarId(t.tablet, p)).status).toBe(200);
+      const x = await segurando(
+        (c) => sql`SELECT id FROM estacao_presenca WHERE estacao_id = ${t.id} AND usuario_id = ${p} AND saiu_em IS NULL FOR UPDATE`.execute(c),
+        async () => {
+          const tira = acompanhar(tirarCargo(db, gerente, p, { cargo: "cozinheira" }));
+          const tiraEsperou = await esperarNaTrava(1, () => tira.feito);
+          const sai = acompanhar(sairId(t.tablet, p));
+          return { tira, sai, tiraEsperou, saiEsperou: await esperarNaTrava(2, () => sai.feito) };
+        },
+      );
+      expect([x.tiraEsperou, x.saiEsperou]).toEqual(["esperando", "esperando"]);
+      expect(await resultado(x.tira), "tirar cargo").toBe("ok");
+      expect(await status(x.sai), "o Sair chega depois: a pessoa já não está no tablet").toBe(404);
+      expect(await ultimaPresenca(t.id, p)).toEqual({ aberta: false, motivo: "saiu" });
+    } finally {
+      await fecharTudo([t.id]);
+    }
+  });
+
+  it("sem impasse: desligar a pessoa e o 'Sair' dela ao mesmo tempo (mesma ordem de tirar cargo)", async () => {
+    const t = await novoTablet("P desligar", [tipoChapa]);
+    const p = await novaPessoa("Desliga", ["cozinheira"]);
+    try {
+      expect((await entrarId(t.tablet, p)).status).toBe(200);
+      const x = await segurando(
+        (c) => sql`SELECT id FROM estacao_presenca WHERE estacao_id = ${t.id} AND usuario_id = ${p} AND saiu_em IS NULL FOR UPDATE`.execute(c),
+        async () => {
+          const desliga = acompanhar(desligarUsuario(db, gerente, p));
+          const desligaEsperou = await esperarNaTrava(1, () => desliga.feito);
+          const sai = acompanhar(sairId(t.tablet, p));
+          return { desliga, sai, desligaEsperou, saiEsperou: await esperarNaTrava(2, () => sai.feito) };
+        },
+      );
+      expect([x.desligaEsperou, x.saiEsperou]).toEqual(["esperando", "esperando"]);
+      expect(await resultado(x.desliga), "desligar").toBe("ok");
+      expect(await status(x.sai)).toBe(404);
+      expect(await ultimaPresenca(t.id, p)).toEqual({ aberta: false, motivo: "desligado" });
+    } finally {
+      await fecharTudo([t.id]);
+    }
+  });
+
+  it("sem impasse: tirar cargo e a troca de tela que tira a mesma pessoa (a saída fica registrada em nome dela, o que segura a linha dela)", async () => {
+    // A troca de tela trava o tablet, fecha a presença do atendente e grava `estacao.sair` em nome dele: a auditoria aponta
+    // para a linha dele (chave estrangeira) e espera quem a segura. Antes, tirar cargo segurava essa linha e pedia a
+    // presença que a troca já tinha fechado: impasse. Agora tirar cargo trava o tablet antes e a troca espera.
+    const t = await novoTablet("Troca tira", [tipoCafe]);
+    const p = await novaPessoa("Troca", ["atendente", "caixa"]);
+    try {
+      expect((await entrarId(t.tablet, p)).status).toBe(200);
+      const x = await segurando(
+        (c) => sql`SELECT id FROM usuario WHERE id = ${p} FOR UPDATE`.execute(c),
+        async () => {
+          const tira = acompanhar(tirarCargo(db, gerente, p, { cargo: "atendente" }));
+          const tiraEsperou = await esperarNaTrava(1, () => tira.feito);
+          const troca = acompanhar(trocarPara(t.id, [tipoChapa]));
+          return { tira, troca, tiraEsperou, trocaEsperou: await esperarNaTrava(2, () => troca.feito) };
+        },
+      );
+      expect([x.tiraEsperou, x.trocaEsperou]).toEqual(["esperando", "esperando"]);
+      expect(await resultado(x.tira), "tirar cargo").toBe("ok");
+      expect(await resultado(x.troca), "troca de tela").toBe("ok");
+      // Saiu pela retirada do cargo; a troca, que veio depois, já não o encontrou no tablet.
+      expect(await ultimaPresenca(t.id, p)).toEqual({ aberta: false, motivo: "saiu" });
+      const pelaTroca = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${p} AND acao = 'estacao.sair' AND detalhes->>'motivo' = 'tela_trocada'`.execute(db);
+      expect(pelaTroca.rows[0]!.n).toBe(0);
+    } finally {
+      await fecharTudo([t.id]);
+    }
+  });
+
+  it.each(["ainda aberta", "já fechada como vencida por outra leitura"])(
+    "o turno acaba no meio do toque (presença %s): 'Seu turno acabou. Entre de novo.' e o motivo turno_acabou, não 'a tela mudou'",
+    async (caso) => {
+      // A limpeza das vencidas roda antes da transação do toque. A conexão à parte segura o tablet e, com o toque parado
+      // na trava, faz o turno acabar (grava o fim no passado). Sem relógio.
+      const t = await novoTablet(caso === "ainda aberta" ? "Turno toque aberta" : "Turno toque fechada", [tipoCafe]);
+      const item = await novoItemCafe();
+      try {
+        expect((await entrarNo(t.tablet, "cozinheira")).status).toBe(200);
+        const x = await segurando(
+          (c) => sql`SELECT id FROM estacao WHERE id = ${t.id} FOR UPDATE`.execute(c),
+          async (c) => {
+            const toque = acompanhar(tocar(t.tablet, item, "preparo"));
+            const toqueEsperou = await esperarNaTrava(1, () => toque.feito);
+            await sql`UPDATE estacao_presenca SET entrou_em = now() - interval '10 hours', expira_em = now() - interval '1 minute' WHERE estacao_id = ${t.id} AND saiu_em IS NULL`.execute(c);
+            if (caso !== "ainda aberta") {
+              await sql`UPDATE estacao_presenca SET saiu_em = expira_em, motivo_saida = 'expirou', ativa_desde = NULL WHERE estacao_id = ${t.id} AND saiu_em IS NULL`.execute(c);
+            }
+            return { toque, toqueEsperou };
+          },
+          true,
+        );
+        expect(x.toqueEsperou).toBe("esperando");
+        const resp = await (await x.toque.r as { ok: true; v: Response }).v;
+        expect(resp.status).toBe(401);
+        expect(((await resp.json()) as { mensagem: string }).mensagem).toBe("Seu turno acabou. Entre de novo.");
+        const ev = await sql<{ n: number }>`SELECT count(*)::int AS n FROM producao_item_evento WHERE ticket_item_id = ${item}`.execute(db);
+        expect(ev.rows[0]!.n).toBe(0);
+        const aud = await sql<{ motivo: string }>`SELECT detalhes->>'motivo' AS motivo FROM auditoria WHERE usuario_id = ${pessoa.get("cozinheira")} AND resultado = 'recusado' AND alvo_id = ${t.id} ORDER BY id`.execute(db);
+        expect(aud.rows).toEqual([{ motivo: "turno_acabou" }]);
+      } finally {
+        await fecharTudo([t.id]);
+      }
+    },
+  );
+
+  it("o turno acaba no meio do 'Estender': 'Seu turno acabou. Entre de novo.' e o motivo turno_acabou; nada é estendido", async () => {
+    const t = await novoTablet("Turno estender", [tipoCafe]);
+    try {
+      expect((await entrarNo(t.tablet, "cozinheira")).status).toBe(200);
+      const x = await segurando(
+        (c) => sql`SELECT id FROM estacao WHERE id = ${t.id} FOR UPDATE`.execute(c),
+        async (c) => {
+          const estender = acompanhar(r.estenderTurnoEstacao(req("/api/estacao/estender", "POST", t.tablet)));
+          const estenderEsperou = await esperarNaTrava(1, () => estender.feito);
+          await sql`UPDATE estacao_presenca SET entrou_em = now() - interval '10 hours', expira_em = now() - interval '1 minute' WHERE estacao_id = ${t.id} AND saiu_em IS NULL`.execute(c);
+          return { estender, estenderEsperou };
+        },
+        true,
+      );
+      expect(x.estenderEsperou).toBe("esperando");
+      const resp = await (await x.estender.r as { ok: true; v: Response }).v;
+      expect(resp.status).toBe(401);
+      expect(((await resp.json()) as { mensagem: string }).mensagem).toBe("Seu turno acabou. Entre de novo.");
+      const aud = await sql<{ resultado: string; motivo: string }>`SELECT resultado, detalhes->>'motivo' AS motivo FROM auditoria WHERE acao = 'estacao.estender' AND alvo_id = ${t.id} ORDER BY id`.execute(db);
+      expect(aud.rows).toEqual([{ resultado: "recusado", motivo: "turno_acabou" }]);
+      const p = await sql<{ usadas: number }>`SELECT prorrogacoes AS usadas FROM estacao_presenca WHERE estacao_id = ${t.id} ORDER BY id DESC LIMIT 1`.execute(db);
+      expect(p.rows[0]!.usadas).toBe(0);
+    } finally {
+      await fecharTudo([t.id]);
+    }
+  });
+
+  it("com o tablet travado, o toque confere de novo se o cargo de quem está ativo ainda opera a tela (a tela vira da cozinha no meio, sem tirar ninguém)", async () => {
+    // Pega a conferência do cargo dentro de `aindaOpera`. A área do tipo muda direto no banco (sem a regra que tira quem
+    // não opera): o atendente continua ativo no tablet, e só essa conferência barra o toque dele na tela da cozinha.
+    const tipoX = (await salvarTipoDeProducao(db, gerente, { nome: `Cafe Opera ${S}`, area: "cafeteria" })).id;
+    const cat = (await salvarCategoria(db, gerente, { nome: `Cafe Opera ${S}` })).id;
+    const prod = await salvarProduto(db, gerente, { nome: `Café Opera ${S}`, categoriaId: cat, precoCentavos: 500, tipoProducaoId: tipoX, tempoPreparoMin: 2 });
+    const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao", nome: "Cliente Opera" });
+    const l = await lancarItem(db, atendente, { pedidoId, produtoId: prod.id, quantidade: 1 });
+    const env = await enviarRodada(db, atendente, { pedidoId, rodadaId: l.rodadaId });
+    const item = Number((await sql<{ id: string }>`SELECT i.id::text AS id FROM producao_ticket_item i WHERE i.ticket_id = ANY(${env.tickets.map((x) => x.ticketId)}::int[])`.execute(db)).rows[0]!.id);
+    const t = await novoTablet("Cargo opera", [tipoX]);
+    try {
+      expect((await entrarNo(t.tablet, "atendente")).status).toBe(200);
+      const x = await segurando(
+        (c) => sql`SELECT id FROM estacao WHERE id = ${t.id} FOR UPDATE`.execute(c),
+        async (c) => {
+          const toque = acompanhar(tocar(t.tablet, item, "preparo"));
+          const toqueEsperou = await esperarNaTrava(1, () => toque.feito);
+          await sql`UPDATE tipo_producao SET area = 'cozinha' WHERE id = ${tipoX}`.execute(c);
+          return { toque, toqueEsperou };
+        },
+        true,
+      );
+      expect(x.toqueEsperou).toBe("esperando");
+      expect(await abertas(t.id), "o atendente continua ativo: só a conferência do cargo barra").toEqual(ativo("atendente"));
+      expect(await status(x.toque)).toBe(409);
+      const ev = await sql<{ n: number }>`SELECT count(*)::int AS n FROM producao_item_evento WHERE ticket_item_id = ${item}`.execute(db);
+      expect(ev.rows[0]!.n).toBe(0);
+      const aud = await sql<{ motivo: string }>`SELECT detalhes->>'motivo' AS motivo FROM auditoria WHERE usuario_id = ${pessoa.get("atendente")} AND resultado = 'recusado' AND alvo_id = ${t.id} ORDER BY id`.execute(db);
+      expect(aud.rows).toEqual([{ motivo: "ativo_mudou" }]);
+    } finally {
+      await sql`UPDATE tipo_producao SET area = 'cafeteria' WHERE id = ${tipoX}`.execute(db);
+      await fecharTudo([t.id]);
     }
   });
 

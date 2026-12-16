@@ -442,7 +442,8 @@ export async function estenderTurno(db: Banco, token: string | null | undefined)
     // A tela pode ter mudado entre a leitura lá em cima e esta trava (o gerente troca a tela e quem estava ativo sai).
     // Com a estação travada, relê quem está ativo e a tela: o "Estender" só passa em nome de quem ainda está ativo e
     // ainda opera esta tela (decisão 0064).
-    if (!(await aindaOpera(trx, e, ator))) return "ativo_mudou" as const;
+    const releitura = await aindaOpera(trx, e, ator);
+    if (releitura !== "ok") return releitura;
     // O limite vale para a tela inteira (o mesmo número que ela mostra): quem entrou depois
     // herda a contagem de quem já estava.
     const usadas = await trx
@@ -467,10 +468,10 @@ export async function estenderTurno(db: Banco, token: string | null | undefined)
     await auditar(trx, { usuarioId: ator.usuarioId, acao: "estacao.estender", resultado: "permitido", alvoTipo: "estacao", alvoId: e.id, detalhes: { minutos: PRORROGACAO_MIN, fimEm: fim.toISOString() } });
     return fim;
   });
-  if (fim === "ativo_mudou") {
+  if (fim === "ativo_mudou" || fim === "turno_acabou") {
     // Registrado fora da transação, para a recusa não se perder.
-    await auditar(db, { usuarioId: ator.usuarioId, acao: "estacao.estender", resultado: "recusado", alvoTipo: "estacao", alvoId: e.id, detalhes: { motivo: "ativo_mudou" } });
-    throw new ErroDeRegra("conflito", MSG_ATIVO_MUDOU);
+    await auditar(db, { usuarioId: ator.usuarioId, acao: "estacao.estender", resultado: "recusado", alvoTipo: "estacao", alvoId: e.id, detalhes: { motivo: fim } });
+    throw erroDaReleitura(fim);
   }
   if (!fim) {
     // Registrado fora da transação, para a recusa não se perder.
@@ -611,16 +612,48 @@ export async function atorDaEstacao(db: Banco, token: string | null | undefined,
 
 /** Recusa quando quem estava ativo saiu (ou a tela mudou) entre a leitura e a trava. */
 export const MSG_ATIVO_MUDOU = "A tela mudou: quem estava ativo saiu ou não opera mais esta tela. Confira quem está ativo e toque de novo.";
+/** Recusa quando o turno de quem tocou acabou entre a leitura e a trava. */
+export const MSG_TURNO_ACABOU = "Seu turno acabou. Entre de novo.";
+
+/** Resultado da releitura feita com a estação travada: pode seguir, ou o motivo da recusa. */
+export type Releitura = "ok" | "ativo_mudou" | "turno_acabou";
+
+/** O erro da recusa, com a mensagem de cada motivo (o tablet só mostra a mensagem). */
+export function erroDaReleitura(motivo: Exclude<Releitura, "ok">): ErroDeRegra {
+  return motivo === "turno_acabou" ? new ErroDeRegra("nao_autenticado", MSG_TURNO_ACABOU) : new ErroDeRegra("conflito", MSG_ATIVO_MUDOU);
+}
 
 /**
  * Quem leu a tela antes da trava (`antes`) ainda é o ativo, com o mesmo cargo, e ainda opera a tela que vale agora?
  * Chamar dentro da transação, depois de travar a estação (FOR UPDATE ou FOR SHARE): o que se lê aqui já não muda até o
  * fim da transação. Não fecha presenças vencidas (isso trava a estação para gravar; quem chama já fechou antes).
+ * Se a pessoa deixou de ser a ativa porque o turno dela acabou nesse meio-tempo (a limpeza das vencidas roda antes da
+ * trava), o motivo é `turno_acabou`, e não `ativo_mudou` (decisão 0064, item d).
  */
-export async function aindaOpera(trx: Banco, e: { id: number; unidade_id: number }, antes: Ator): Promise<boolean> {
+export async function aindaOpera(trx: Banco, e: { id: number; unidade_id: number }, antes: Ator): Promise<Releitura> {
   const agora = await atorAtivoNa(trx, e, antes.ip);
-  if (!agora || agora.usuarioId !== antes.usuarioId || agora.cargoAtivo !== antes.cargoAtivo) return false;
-  return pode(agora.cargoAtivo, await acaoDeOperar(trx, await telaAtual(trx, e.id)));
+  if (!agora || agora.usuarioId !== antes.usuarioId || agora.cargoAtivo !== antes.cargoAtivo) {
+    return (await turnoAcabou(trx, e.id, antes.usuarioId)) ? "turno_acabou" : "ativo_mudou";
+  }
+  return pode(agora.cargoAtivo, await acaoDeOperar(trx, await telaAtual(trx, e.id))) ? "ok" : "ativo_mudou";
+}
+
+/**
+ * A presença mais recente da pessoa neste tablet venceu e ela não saiu antes disso (ainda aberta, ou fechada como
+ * vencida por outra leitura do tablet)? Se ela entrou de novo depois, a presença mais recente é a nova.
+ */
+async function turnoAcabou(trx: Banco, estacaoId: number, usuarioId: number): Promise<boolean> {
+  const p = await trx
+    .selectFrom("estacao_presenca")
+    .select(["expira_em", "saiu_em"])
+    .where("estacao_id", "=", estacaoId)
+    .where("usuario_id", "=", usuarioId)
+    .orderBy("id", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  if (!p) return false;
+  const fim = new Date(p.expira_em).getTime();
+  return fim <= Date.now() && (p.saiu_em === null || new Date(p.saiu_em).getTime() >= fim);
 }
 
 /** A pessoa ativa no tablet, com o cargo com que entrou (sem fechar vencidas e sem conferir código). */

@@ -20,7 +20,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAviso } from "./avisos";
 import { ErroDeRegra } from "./erros";
-import { acaoDeOperar, aindaOpera, atorDaEstacao, exigirEstacao, MSG_ATIVO_MUDOU, tirarQuemNaoOpera } from "./estacao";
+import { acaoDeOperar, aindaOpera, atorDaEstacao, erroDaReleitura, exigirEstacao, tirarQuemNaoOpera } from "./estacao";
 import type { Acao } from "./permissoes";
 import { travarListaParaLer } from "./posicao";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
@@ -337,13 +337,15 @@ async function quemOpera(db: Banco, token: string | null | undefined, ip: string
 async function naTelaTravada<T>(db: Banco, op: QuemOpera, fazer: (trx: Banco, cfg: ConfigDaTela) => Promise<T>): Promise<T> {
   const r = await db.transaction().execute(async (trx) => {
     await sql`SELECT id FROM estacao WHERE id = ${op.e.id} FOR SHARE`.execute(trx);
-    if (!(await aindaOpera(trx, op.e, op.quem))) return { mudou: true as const };
-    return { mudou: false as const, valor: await fazer(trx, await configDaEstacao(trx, op.e.id)) };
+    const releitura = await aindaOpera(trx, op.e, op.quem);
+    if (releitura !== "ok") return { recusa: releitura };
+    return { recusa: null, valor: await fazer(trx, await configDaEstacao(trx, op.e.id)) };
   });
-  if (r.mudou) {
-    // Registrado fora da transação, para a recusa não se perder.
-    await auditar(db, { usuarioId: op.quem.usuarioId, acao: op.acao, resultado: "recusado", alvoTipo: "estacao", alvoId: op.e.id, detalhes: { motivo: "ativo_mudou" }, ip: op.quem.ip });
-    throw new ErroDeRegra("conflito", MSG_ATIVO_MUDOU);
+  if (r.recusa !== null) {
+    // Registrado fora da transação, para a recusa não se perder. Motivo `turno_acabou` quando o turno de quem tocou
+    // acabou no meio do toque; `ativo_mudou` quando a pessoa saiu ou a tela mudou.
+    await auditar(db, { usuarioId: op.quem.usuarioId, acao: op.acao, resultado: "recusado", alvoTipo: "estacao", alvoId: op.e.id, detalhes: { motivo: r.recusa }, ip: op.quem.ip });
+    throw erroDaReleitura(r.recusa);
   }
   return r.valor;
 }
