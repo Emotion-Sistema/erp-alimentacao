@@ -14,12 +14,17 @@ let db: Banco;
 
 const dados = { empresa: "Empresa Fictícia", unidade: "Loja fictícia", nome: "Dona Fictícia", login: "dona.ficticia", senha: "uma-senha-bem-longa-1" };
 
+// Criar o banco e aplicar TODAS as migrações leva de 2 a 10 s; com a máquina dividida com outras obras (carga alta), passou
+// dos 10 s do limite padrão dos ganchos (16/12/2026). A preparação global (scripts/testes-preparar.ts) faz o mesmo sem
+// limite; aqui, 60 s.
+const PREPARAR_MS = 60_000;
 beforeAll(async () => {
   await recriarBancoDeTeste(url);
   db = criarBanco(url, 6);
-});
+}, PREPARAR_MS);
 afterAll(async () => {
-  await db.destroy();
+  // Se a preparação falhou, não há conexão para fechar (o erro que importa é o da preparação).
+  await db?.destroy();
   const admin = new URL(url);
   const nome = admin.pathname.slice(1);
   admin.pathname = "/postgres";
@@ -29,7 +34,7 @@ afterAll(async () => {
   } finally {
     await c.destroy();
   }
-});
+}, PREPARAR_MS);
 
 describe("primeiro acesso do servidor", () => {
   it("recusa dados inválidos sem gravar nada", async () => {
