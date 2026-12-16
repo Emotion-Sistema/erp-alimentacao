@@ -14,7 +14,7 @@ import {
   revisarRetiradas,
   cancelarItemEnviado,
   CODIGO_DE_TESTE,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   entrar,
   entregarRetirada,
   entregasDoPedido,
@@ -65,7 +65,7 @@ const nome = (base: string) => `${base} ${sufixo} ${++n}`;
 async function pessoa(cargo: string): Promise<Ator> {
   const adm = await atorDoCargo(db, "administrador");
   const login = `e15.${cargo.replace("_", ".")}.${++n}.${sufixo}`;
-  await criarUsuario(db, adm, { nome: `Pessoa ${login}`, login, senha: SENHA_DE_TESTE, cargo, unidadeId });
+  await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa ${login}`, login, senha: SENHA_DE_TESTE, cargo, unidadeId });
   return (await entrar(db, { login, senha: SENHA_DE_TESTE }, { ip: "127.0.0.1", agente: "teste" })).ator;
 }
 

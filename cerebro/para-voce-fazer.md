@@ -137,6 +137,11 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Logo depois de publicar: cada sócio gerente (Anderson, Daniela, Gilson) troca a senha e configura o aplicativo autenticador na primeira entrada (decisão 0041).
 - [ ] 👉 Enviar a mensagem: **Publique tudo**
 
+## Matrícula e CPF do funcionário (ideia 18; decisão 0063)
+- [x] (16/12) Hipóteses H1 a H10 da decisão 0063 aprovadas ("ok" na página de andamento, inclusive a H4 revista e a busca pela matrícula exata). Eram: matrícula com 4 dígitos (0001), na ordem de cadastro; entrar com só números = sempre a matrícula (um usuário antigo só de números vira `antigo.N`, registrado); CPF obrigatório só para quem é cadastrado agora (os de antes ficam "CPF pendente"); quem cadastra funcionários vê e informa o CPF (inclusive o próprio, pela mesma regra); na volta de uma pessoa desligada, ela recomeça o código da cozinha e o segundo fator; "a gestão é avisada" = aviso na própria tela do cadastro.
+- [ ] 👉 (16/12) Decisão 0063, hipótese H11: responder "ok" ou corrigir. Quando alguém desligado volta ("Trazer de volta"), a chave "Desconto de funcionário" fica como estava. Caso que pede atenção: quem tinha "sim" e volta como contador externo continua com "sim", mas um contador novo nasce com "não". A tela avisa na volta, e a gerência pode desligar a chave na ficha. A outra opção seria: quem volta como contador fica sempre com "não".
+- [ ] 👉 Depois que for para a homologação: entrar com a matrícula (está em Minha conta e no alto da tela) e informar o CPF de cada pessoa que aparecer com o selo "CPF pendente" em Funcionários. Se alguém entrava com um usuário só de números (ex.: 1234), avise essa pessoa: agora ela entra pela matrícula ou pelo usuário `antigo.1234` (aparece na lista de Funcionários).
+
 ## Feito
 - [x] Escolher o Caminho A para a proteção de branch (14/11/2026)
 - [x] Dar o "ok" para a E02 (14/11/2026)
@@ -145,8 +150,9 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] Criar repositório privado no GitHub (13/11/2026)
 - [x] Criar pasta do projeto no Drive (13/11/2026)
 - [x] Contratar a VPS de homologação na Hostinger (14/11/2026)
+- [x] Ideia 18 (código único por pessoa, ligado ao CPF): versão menor (matrícula) aprovada pelo responsável em 15/12/2026; construída em 16/12/2026 na branch `feat/matricula-funcionario` (migração 0081, decisão 0063).
 
-- [ ] (16/12) Responder de novo na página de andamento as hipóteses da 0063 (matrícula e CPF) e da 0061 (código de uso único): as respostas chegaram vazias.
+- [ ] (16/12) Responder de novo na página de andamento as hipóteses da 0061 (código de uso único): a resposta chegou vazia. (As da 0063, matrícula e CPF, foram respondidas: "ok" em 16/12.)
 - [x] (16/12) Ligar o treino na homologação: feito.
 - [x] (16/12) Hipóteses 0062 e 0065: "ok". 0064: supervisor também na cafeteria.
 

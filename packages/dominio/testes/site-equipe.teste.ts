@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   CARGOS,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   desligarUsuario,
   ErroDeRegra,
   fotoDaEquipe,
@@ -53,7 +53,7 @@ async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
 /** Uma pessoa fictícia nova, atendente na unidade do site. */
 async function pessoa(): Promise<number> {
   n++;
-  return (await criarUsuario(db, adm, { nome: `Pessoa Ficticia ${marca} ${n}`, login: `equipe.${marca}.${n}`, senha: "uma-senha-longa-de-teste", cargo: "atendente", unidadeId })).id;
+  return (await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa Ficticia ${marca} ${n}`, login: `equipe.${marca}.${n}`, senha: "uma-senha-longa-de-teste", cargo: "atendente", unidadeId })).id;
 }
 
 /** Uma foto fictícia diferente a cada chamada (pessoas diferentes não têm a mesma foto). */

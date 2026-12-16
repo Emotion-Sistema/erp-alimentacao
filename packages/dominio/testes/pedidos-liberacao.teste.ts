@@ -9,7 +9,7 @@ import { sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
   conferirEstoque,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   desligarUsuario,
   enviarRodada,
   entrar,
@@ -39,7 +39,7 @@ const nome = (base: string) => `${base} ${sufixo} ${++n}`;
 // Pessoas próprias deste arquivo: os testes de senha errada bloqueiam o login delas.
 const pessoa = async (cargo: string, extra: Record<string, unknown> = {}) => {
   const login = `lib.${cargo.slice(0, 6)}.${sufixo}.${++n}`;
-  const u = await criarUsuario(db, cargo === "gerente_geral" ? dono : gerente, { nome: `Teste ${cargo} ${n}`, login, senha: SENHA_DE_TESTE, cargo, ...extra });
+  const u = await criarUsuario(db, cargo === "gerente_geral" ? dono : gerente, { cpf: cpfFicticio(), nome: `Teste ${cargo} ${n}`, login, senha: SENHA_DE_TESTE, cargo, ...extra });
   return { id: u.id, login, nome: u.nome };
 };
 

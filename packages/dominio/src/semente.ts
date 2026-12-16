@@ -4,6 +4,8 @@
  */
 import { banco, criarBanco, sql, type Banco } from "@erp/banco";
 import { CARGOS, CARGOS_DA_ESTACAO } from "./permissoes";
+import { gravarCpf } from "./funcionario-cpf";
+import { cpfFicticio } from "./matricula-comum";
 import { hashSenha } from "./senha";
 import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
 
@@ -43,7 +45,7 @@ export async function semear(db: Banco): Promise<{ unidadeId: number }> {
       .execute();
     const senhaHash = await hashSenha(SENHA_DE_TESTE);
     const codigoHash = await hashSenha(CODIGO_DE_TESTE);
-    for (const cargo of CARGOS) {
+    for (const [i, cargo] of CARGOS.entries()) {
       const daCozinha = (CARGOS_DA_ESTACAO as readonly string[]).includes(cargo);
       const u = await trx
         .insertInto("usuario")
@@ -51,6 +53,9 @@ export async function semear(db: Banco): Promise<{ unidadeId: number }> {
         .returning("id")
         .executeTakeFirstOrThrow();
       await trx.insertInto("usuario_perfil").values({ usuario_id: u.id, perfil_codigo: cargo, unidade_id: unidade.id }).execute();
+      // CPF de teste (decisão 0063): gerado, sempre o mesmo por cargo. Não há faixa de CPF reservada para teste: o número
+      // pode existir de verdade, por isso só fica em banco de teste, treino ou desenvolvimento, nunca é usado fora daqui.
+      await gravarCpf(trx, u.id, cpfFicticio(i + 1), u.id);
     }
     return { unidadeId: unidade.id };
   });

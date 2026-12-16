@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
-  atorDaEstacao, atorDaSessao, cadastrarEstacao, confirmarSegundoFator, criarUsuario, darCargo, definirCodigo, desbloquearCodigo, desligarUsuario,
+  atorDaEstacao, atorDaSessao, cadastrarEstacao, confirmarSegundoFator, cpfFicticio, criarUsuario, darCargo, definirCodigo, desbloquearCodigo, desligarUsuario,
   entrar, entrarNaEstacao, ErroDeRegra, estenderTurno, telaDaEstacao, iniciarSegundoFator, listarUsuarios, tirarCargo,
 } from "../src/index";
 import { atorDoCargo, bancoDeTeste, codigoAgora, prepararDados } from "./apoio";
@@ -37,7 +37,7 @@ let n = 0;
 async function pessoa(cargo: string, codigo?: string, unidade = unidadeId) {
   const adm = await atorDoCargo(db, "administrador");
   const login = `rev.${cargo.replace("_", ".")}.${++n}`;
-  const u = await criarUsuario(db, adm, { nome: `Pessoa ${login}`, login, senha: SENHA, cargo, unidadeId });
+  const u = await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa ${login}`, login, senha: SENHA, cargo, unidadeId });
   if (unidade !== unidadeId) {
     // move a pessoa para a outra unidade direto no banco (só no teste)
     await db.updateTable("usuario_perfil").set({ unidade_id: unidade }).where("usuario_id", "=", u.id).execute();
@@ -66,7 +66,7 @@ describe("rajadas não furam os limites", () => {
 
   it("30 códigos do autenticador ao mesmo tempo: no máximo 5 são conferidos", async () => {
     const adm = await atorDoCargo(db, "administrador");
-    await criarUsuario(db, adm, { nome: "Rajada Adm", login: "rev.rajada.adm", senha: SENHA, cargo: "administrador", unidadeId });
+    await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: "Rajada Adm", login: "rev.rajada.adm", senha: SENHA, cargo: "administrador", unidadeId });
     const a = (await entrar(db, { login: "rev.rajada.adm", senha: SENHA }, origem)).ator;
     await iniciarSegundoFator(db, a);
     await Promise.allSettled(Array.from({ length: 30 }, () => confirmarSegundoFator(db, a, { codigo: "000000" })));
@@ -85,7 +85,7 @@ describe("rajadas não furam os limites", () => {
 
   it("bloqueio do segundo fator não derruba quem já confirmou", async () => {
     const adm = await atorDoCargo(db, "administrador");
-    await criarUsuario(db, adm, { nome: "Dentro Adm", login: "rev.dentro.adm", senha: SENHA, cargo: "administrador", unidadeId });
+    await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: "Dentro Adm", login: "rev.dentro.adm", senha: SENHA, cargo: "administrador", unidadeId });
     const dentro = (await entrar(db, { login: "rev.dentro.adm", senha: SENHA }, origem));
     const { segredo } = await iniciarSegundoFator(db, dentro.ator);
     await confirmarSegundoFator(db, dentro.ator, { codigo: codigoAgora(segredo) });
@@ -96,7 +96,7 @@ describe("rajadas não furam os limites", () => {
 
   it("o mesmo código do autenticador em duas sessões ao mesmo tempo: só uma passa", async () => {
     const adm = await atorDoCargo(db, "administrador");
-    await criarUsuario(db, adm, { nome: "Dupla Adm", login: "rev.dupla.adm", senha: SENHA, cargo: "administrador", unidadeId });
+    await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: "Dupla Adm", login: "rev.dupla.adm", senha: SENHA, cargo: "administrador", unidadeId });
     const primeira = (await entrar(db, { login: "rev.dupla.adm", senha: SENHA }, origem)).ator;
     const { segredo } = await iniciarSegundoFator(db, primeira);
     await confirmarSegundoFator(db, primeira, { codigo: codigoAgora(segredo) });
@@ -137,7 +137,7 @@ describe("unidade", () => {
     const supervisor = await atorDoCargo(db, "supervisor");
     const deLa = await pessoa("cozinheira", "7259", outra.id);
 
-    expect((await erroDe(criarUsuario(db, gerente, { nome: "Fora", login: "rev.fora", senha: SENHA, cargo: "caixa", unidadeId: outra.id }))).codigo).toBe("sem_permissao");
+    expect((await erroDe(criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: "Fora", login: "rev.fora", senha: SENHA, cargo: "caixa", unidadeId: outra.id }))).codigo).toBe("sem_permissao");
     expect((await erroDe(darCargo(db, gerente, deLa.id, { cargo: "caixa", unidadeId: outra.id }))).codigo).toBe("sem_permissao");
     expect((await erroDe(desligarUsuario(db, gerente, deLa.id))).codigo).toBe("sem_permissao");
     expect((await listarUsuarios(db, gerente)).some((u) => u.id === deLa.id)).toBe(false);

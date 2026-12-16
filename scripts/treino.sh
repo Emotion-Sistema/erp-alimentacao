@@ -17,6 +17,10 @@ export DATABASE_URL_TREINO="${DATABASE_URL_TREINO:-postgres://erp:erp@localhost:
 export DATABASE_URL="$DATABASE_URL_TREINO"
 [ -d node_modules ] || pnpm install
 
+# Chave de mentira, só para esta máquina (o servidor de treino tem a dele, no cofre do servidor). ANTES da semente: os
+# CPFs fictícios da semente são cifrados com ela; com outra chave, a gestão do treino mostraria "CPF ilegível".
+export ERP_CHAVE_SEGREDOS="${ERP_CHAVE_SEGREDOS:-$(node -e "process.stdout.write(Buffer.alloc(32, 5).toString('base64'))")}"
+
 # A trava vem primeiro (scripts/treino.ts): banco com nome de treino e a marca de treino; nunca o banco real.
 pnpm -s exec tsx scripts/treino.ts zerar
 [ "${1:-}" = "zerar" ] && exit 0
@@ -26,8 +30,6 @@ pnpm -s exec tsx scripts/treino.ts zerar
 DATABASE_URL_LOJA="$(pnpm -s --filter @erp/banco papel-da-loja)"
 export DATABASE_URL_LOJA
 
-# Chave de mentira, só para esta máquina (o servidor de treino tem a dele, no cofre do servidor).
-export ERP_CHAVE_SEGREDOS="${ERP_CHAVE_SEGREDOS:-$(node -e "process.stdout.write(Buffer.alloc(32, 5).toString('base64'))")}"
 PORTA="${PORTA_TREINO:-3300}"
 echo
 echo "AMBIENTE DE TREINO: gestão http://127.0.0.1:$PORTA   loja (QR da mesa) http://127.0.0.1:$((PORTA + 1))"

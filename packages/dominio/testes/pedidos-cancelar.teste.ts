@@ -11,7 +11,7 @@ import {
   cancelarItemEnviado,
   bloquear,
   conferirEstoque,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   desfazerMovimento,
   enviarRodada,
   ErroDeRegra,
@@ -166,7 +166,7 @@ describe("cancelar item enviado (decisão 0031, parte 3b)", () => {
   });
 
   it("venda liberada sem saldo: a falta se reparte; cada unidade que fica mantém a sua parte da baixa", async () => {
-    const sup = await criarUsuario(db, gerente, { nome: `Sup C ${sufixo}`, login: `canc.sup.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    const sup = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup C ${sufixo}`, login: `canc.sup.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "supervisor" });
     const { carne, pedidoId, rodadaId, itemId } = await cenario([{ quantidade: "100", valorCentavos: 1000 }], 2, false);
     await enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: `canc.sup.${sufixo}`, senha: SENHA_DE_TESTE } });
     expect(sup.id).toBeGreaterThan(0);
@@ -181,7 +181,7 @@ describe("cancelar item enviado (decisão 0031, parte 3b)", () => {
   });
 
   it("dois itens com o mesmo ingrediente na rodada: cada um devolve a sua parte, e o total nunca passa do que saiu", async () => {
-    const sup = await criarUsuario(db, gerente, { nome: `Sup D ${sufixo}`, login: `canc.sup2.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    const sup = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup D ${sufixo}`, login: `canc.sup2.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "supervisor" });
     const { carne, pedidoId, rodadaId, itemId, prato } = await cenario([{ quantidade: "200", valorCentavos: 1000 }], 1, false);
     const b = await lancarItem(db, atendente, { pedidoId, produtoId: prato, quantidade: 1 });
     await enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: `canc.sup2.${sufixo}`, senha: SENHA_DE_TESTE } });

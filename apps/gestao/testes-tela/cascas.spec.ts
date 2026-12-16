@@ -28,6 +28,9 @@ async function conferirCasca(page: Page) {
   await expect(page.getByTestId("faixa-treino")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   await expect(page.getByTestId("cargo-ativo")).toBeVisible();
+  // Matrícula ao lado do nome (decisão 0063): no tablet e no computador; no celular o nome e ela ficam na conta.
+  if (page.viewportSize()!.width > 640) await expect(page.getByTestId("matricula-da-pessoa")).toHaveText(/^Matrícula \d{4,}$/);
+  else await expect(page.getByTestId("matricula-da-pessoa")).toBeHidden();
   const alturas = await page
     .getByRole("navigation", { name: "Menu" })
     .getByRole("link")

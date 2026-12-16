@@ -16,7 +16,7 @@ import {
   aplicarDescontoFuncionario,
   calcularConta,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   desligarUsuario,
   dinheiroEsperado,
   estornarPagamento,
@@ -76,12 +76,12 @@ beforeAll(async () => {
   gerente = await atorDoCargo(db, "gerente");
   dono = await atorDoCargo(db, "dono");
   atendente = await atorDoCargo(db, "atendente");
-  await criarUsuario(db, gerente, { nome: `Sup func ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
-  anaId = (await criarUsuario(db, gerente, { nome: `Ana func ${sufixo}`, login: ana.login, senha: SENHA_DE_TESTE, cargo: "atendente" })).id;
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup func ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+  anaId = (await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Ana func ${sufixo}`, login: ana.login, senha: SENHA_DE_TESTE, cargo: "atendente" })).id;
   cat = (await salvarCategoria(db, gerente, { nome: `Func ${sufixo}` })).id;
   tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa func ${sufixo}`, area: "cozinha" })).id;
   const login = `func.cx.${sufixo}`;
-  await criarUsuario(db, gerente, { nome: `Caixa func ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa func ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   caixa = await atorDoCargo(db, "caixa", login);
   const t = (await criarTerminal(db, gerente, { nome: `Func ${sufixo}` })).id;
   sessaoId = (await abrirCaixa(db, caixa, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: ch() })).sessao!.id;
@@ -120,7 +120,7 @@ describe("desconto de funcionário", () => {
     const pedidoId = await pedidoEnviado(1000);
     expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId, identificacao: { login: caixa.login, senha: SENHA_DE_TESTE }, chave: ch() }))).message).toMatch(/própria compra/);
     const login = `func.inativo.${sufixo}`;
-    const u = await criarUsuario(db, gerente, { nome: `Inativo ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    const u = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Inativo ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
     await desligarUsuario(db, gerente, u.id);
     expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId, identificacao: { login, senha: SENHA_DE_TESTE }, chave: ch() }))).codigo).toBe("sem_permissao");
     expect((await calcularConta(db, pedidoId)).desconto).toBeNull();
@@ -203,7 +203,7 @@ describe("conta do funcionário", () => {
 describe("revisão da parte 4", () => {
   it("estorno de compra na conta não deixa o saldo negativo; vale o maior nas duas direções; dono, administrador e quem não tem cargo ficam de fora", async () => {
     const login = `func.beto.${sufixo}`;
-    const beto = await criarUsuario(db, gerente, { nome: `Beto func ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    const beto = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Beto func ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
     const pedidoId = await pedidoEnviado(1000);
     const c = await receberPagamento(db, caixa, { pedidoId, forma: "conta_funcionario", valorCentavos: 1000, funcionario: { login, senha: SENHA_DE_TESTE }, chave: ch() });
     await quitarContaDoFuncionario(db, caixa, { funcionarioId: beto.id, forma: "pix", valorCentavos: 1000, chave: ch() });
@@ -219,7 +219,7 @@ describe("revisão da parte 4", () => {
     expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId: p3, identificacao: { login: "gerente.geral", senha: SENHA_DE_TESTE }, chave: ch() }))).message).toMatch(/Sócios e administrador/);
     // Ativo sem cargo: não vale.
     const semCargo = `func.semcargo.${sufixo}`;
-    const u = await criarUsuario(db, gerente, { nome: `Sem cargo ${sufixo}`, login: semCargo, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    const u = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sem cargo ${sufixo}`, login: semCargo, senha: SENHA_DE_TESTE, cargo: "atendente" });
     await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${gerente.usuarioId} WHERE usuario_id = ${u.id}`.execute(db);
     expect((await erroDe(aplicarDescontoFuncionario(db, caixa, { pedidoId: p3, identificacao: { login: semCargo, senha: SENHA_DE_TESTE }, chave: ch() }))).message).toMatch(/sem cargo ativo/);
   });

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
-  atorDaSessao, podeAtribuir, criarUsuario, desligarUsuario, entrar, ErroDeRegra, listarUsuarios, pode, sair, SENHA_DE_TESTE, CARGOS, PERMISSOES,
+  atorDaSessao, podeAtribuir, cpfFicticio, criarUsuario, desligarUsuario, entrar, ErroDeRegra, listarUsuarios, pode, sair, SENHA_DE_TESTE, CARGOS, PERMISSOES,
 } from "../src/index";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
@@ -80,7 +80,7 @@ describe("entrar e sair", () => {
 
   it("funcionário desligado perde o acesso na hora: sessões revogadas no banco e registro na auditoria", async () => {
     const adm = await atorDoCargo(db, "administrador");
-    const u = await criarUsuario(db, adm, { nome: "Pessoa Desligada", login: "desligada", senha: "uma-senha-longa", cargo: "atendente", unidadeId });
+    const u = await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: "Pessoa Desligada", login: "desligada", senha: "uma-senha-longa", cargo: "atendente", unidadeId });
     const r = await entrar(db, { login: "desligada", senha: "uma-senha-longa" }, origem);
     await desligarUsuario(db, adm, u.id);
     expect(await atorDaSessao(db, r.token)).toBeNull();
@@ -120,7 +120,7 @@ describe("permissão conferida no servidor", () => {
     const gerente = await atorDoCargo(db, "gerente");
     for (const cargo of ["financeiro", "dono", "administrador"]) {
       const login = `gerente.cria.${cargo}`;
-      const e = await erroDe(criarUsuario(db, gerente, { nome: "Tentativa", login, senha: "uma-senha-longa", cargo, unidadeId }));
+      const e = await erroDe(criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: "Tentativa", login, senha: "uma-senha-longa", cargo, unidadeId }));
       expect(e.codigo).toBe("sem_permissao");
       const a = await ultimaAuditoria("usuarios.gerenciar");
       expect([a.resultado, a.usuario_id, a.detalhes.motivo]).toEqual(["recusado", gerente.usuarioId, `cargo_${cargo}`]);
@@ -128,7 +128,7 @@ describe("permissão conferida no servidor", () => {
     }
     // O sócio gerente dá o mesmo que o administrador: tudo menos o sócio investidor (decisão 0041).
     const socio = await atorDoCargo(db, "gerente_geral");
-    const e = await erroDe(criarUsuario(db, socio, { nome: "Tentativa", login: "socio.cria.dono", senha: "uma-senha-longa", cargo: "dono", unidadeId }));
+    const e = await erroDe(criarUsuario(db, socio, { cpf: cpfFicticio(), nome: "Tentativa", login: "socio.cria.dono", senha: "uma-senha-longa", cargo: "dono", unidadeId }));
     expect(e.codigo).toBe("sem_permissao");
     expect(await db.selectFrom("usuario").select("id").where("login", "=", "socio.cria.dono").executeTakeFirst()).toBeUndefined();
   });
@@ -153,8 +153,8 @@ describe("permissão conferida no servidor", () => {
 
   it("login repetido é recusado e senha curta é recusada", async () => {
     const adm = await atorDoCargo(db, "administrador");
-    expect((await erroDe(criarUsuario(db, adm, { nome: "Repetido", login: "CAIXA", senha: "uma-senha-longa", cargo: "caixa", unidadeId }))).codigo).toBe("conflito");
-    expect((await erroDe(criarUsuario(db, adm, { nome: "Curta", login: "curta", senha: "123", cargo: "caixa", unidadeId }))).codigo).toBe("dados_invalidos");
+    expect((await erroDe(criarUsuario(db, adm, { cpf: cpfFicticio(), nome: "Repetido", login: "CAIXA", senha: "uma-senha-longa", cargo: "caixa", unidadeId }))).codigo).toBe("conflito");
+    expect((await erroDe(criarUsuario(db, adm, { cpf: cpfFicticio(), nome: "Curta", login: "curta", senha: "123", cargo: "caixa", unidadeId }))).codigo).toBe("dados_invalidos");
   });
 });
 

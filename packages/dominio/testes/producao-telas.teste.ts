@@ -10,7 +10,7 @@ import {
   avisarParados,
   cadastrarEstacao,
   cancelarItemEnviado,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   definirCodigo,
   CODIGO_DE_TESTE,
   desfazerToque,
@@ -391,7 +391,7 @@ describe("concorrência, unidade e volume", () => {
     // Com uma cozinheira da unidade B ativa no tablet B: o toque, o desfazer e o enviar não acham nada da A.
     const adm = await atorDoCargo(db, "administrador");
     const login = `e14.coz.${sufixo}`;
-    const pessoa = await criarUsuario(db, adm, { nome: `Pessoa ${login}`, login, senha: "senha-de-teste-123", cargo: "cozinheira", unidadeId: adm.unidadeId });
+    const pessoa = await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa ${login}`, login, senha: "senha-de-teste-123", cargo: "cozinheira", unidadeId: adm.unidadeId });
     // O administrador só cadastra na unidade dele: o cargo na unidade B entra direto no banco.
     await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) VALUES (${pessoa.id}, 'cozinheira', ${outra}, ${adm.usuarioId})`.execute(db);
     await definirCodigo(db, adm, pessoa.id, { codigo: "4826" });

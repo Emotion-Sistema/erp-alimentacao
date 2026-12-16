@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import { turnosDoDiaTodo } from "../src/semente";
 import {
-  caixaDeAvisos, continuarNoTurno, criarAviso, mudarMargemDeTroca, verTurnos, criarUsuario, darCargo, enviarComunicado, entrar, ErroDeRegra, listarComunicados, marcarVistos,
+  caixaDeAvisos, continuarNoTurno, criarAviso, mudarMargemDeTroca, verTurnos, cpfFicticio, criarUsuario, darCargo, enviarComunicado, entrar, ErroDeRegra, listarComunicados, marcarVistos,
   resolverAviso, SENHA_DE_TESTE, situacaoDoTurno, tirarCargo, trocarCargoAtivo, type Ator,
   abrirContagem, cancelarContagem, registrarEntrada, salvarIngrediente,
 } from "../src/index";
@@ -40,7 +40,7 @@ let contador = 0;
 async function pessoa(cargo: string, ...outros: string[]): Promise<Ator> {
   const adm = await atorDoCargo(db, "administrador");
   const login = `e05.${cargo.replace("_", ".")}.${++contador}.${randomUUID().slice(0, 6)}`;
-  const u = await criarUsuario(db, adm, { nome: `Pessoa ${login}`, login, senha: SENHA, cargo, unidadeId });
+  const u = await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa ${login}`, login, senha: SENHA, cargo, unidadeId });
   for (const c of outros) await darCargo(db, adm, u.id, { cargo: c });
   return (await entrar(db, { login, senha: SENHA }, origem)).ator;
 }

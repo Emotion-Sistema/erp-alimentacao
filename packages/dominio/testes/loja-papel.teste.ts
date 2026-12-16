@@ -12,7 +12,7 @@ import {
   abrirCaixa,
   abrirPedido,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   enviarRodada,
   lancarItem,
   receberPagamento,
@@ -137,7 +137,7 @@ describe("o papel da loja pública (erp_loja)", () => {
 
   it("segunda revisão: a loja não grava Pago nem estorno de caixa (só o caixa marca Pago), mesmo em nome do operador", async () => {
     const login = `papel.cx.${s}.${++n}`;
-    await criarUsuario(db, gerente, { nome: `Caixa papel ${s}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa papel ${s}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
     const caixa = await atorDoCargo(db, "caixa", login);
     const terminal = (await criarTerminal(db, gerente, { nome: `Papel loja ${s} ${n}` })).id;
     const sessaoId = (await abrirCaixa(db, caixa, { terminalId: terminal, fundo: { "5000": 1 }, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: `papel-${s}-${++n}` })).sessao!.id;

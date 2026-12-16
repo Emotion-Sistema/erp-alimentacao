@@ -10,7 +10,7 @@ import {
   bloquear,
   calcularDisponibilidade,
   conferirEstoque,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   definirMargemOnline,
   enviarRodada,
   ErroDeRegra,
@@ -275,7 +275,7 @@ describe("venda liberada sem saldo pede contagem (RC-09)", () => {
     await entrada(carne, "50");
     const p = await produto();
     await ficha({ tipo: "produto", produtoId: p.id }, [{ ingredienteId: carne, quantidade: "100" }]);
-    await criarUsuario(db, gerente, { nome: `Sup D ${sufixo}`, login: `disp.sup.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup D ${sufixo}`, login: `disp.sup.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "supervisor" });
     const { pedidoId } = await abrirPedido(db, atendente, { tipo: "balcao" });
     const { rodadaId } = await lancarItem(db, atendente, { pedidoId, produtoId: p.id, quantidade: 1 });
     await enviarRodada(db, atendente, { pedidoId, rodadaId, liberacao: { login: `disp.sup.${sufixo}`, senha: SENHA_DE_TESTE } });
@@ -292,7 +292,7 @@ describe("revisão da E12: brechas fechadas", () => {
   const supervisor = async () => {
     const login = `disp.sup2.${sufixo}`;
     const ja = await sql`SELECT 1 FROM usuario WHERE login = ${login}`.execute(db);
-    if (!ja.rows.length) await criarUsuario(db, gerente, { nome: `Sup D2 ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    if (!ja.rows.length) await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup D2 ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
     return { login, senha: SENHA_DE_TESTE };
   };
 

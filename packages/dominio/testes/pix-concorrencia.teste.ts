@@ -9,7 +9,7 @@ import { randomUUID, createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
-  ProvedorPixSimulado, SENHA_DE_TESTE, abrirCaixa, abrirPedido, calcularConta, conferirCobrancasPix, criarTerminal, criarUsuario,
+  ProvedorPixSimulado, SENHA_DE_TESTE, abrirCaixa, abrirPedido, calcularConta, conferirCobrancasPix, criarTerminal, cpfFicticio, criarUsuario,
   enviarRodada, fecharCaixa, gerarCobrancaPix, lancarItem, receberPagamento, salvarCategoria, salvarProduto, salvarTipoDeProducao,
   situacaoDoCaixa, tratarAvisoPix, tratarPagamentoPix, cancelarCobrancaPix, conferirPixAntesDeFechar, AVISO_SEM_RESPOSTA_DO_BANCO,
   type Ator, type ProvedorPix,
@@ -23,7 +23,7 @@ const suf = randomUUID().slice(0, 6); let n = 0; const ch = () => `rev-pix-${suf
 
 async function caixaAberto(): Promise<Ator> {
   const login = `rev.cx.${suf}.${++n}`;
-  await criarUsuario(db, gerente, { nome: `Rev ${suf} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Rev ${suf} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   const a = await atorDoCargo(db, "caixa", login);
   const t = (await criarTerminal(db, gerente, { nome: `Rev ${suf} ${n}` })).id;
   await abrirCaixa(db, a, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, a)).checklist, chave: ch() });

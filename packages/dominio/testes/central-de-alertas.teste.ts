@@ -23,7 +23,7 @@ import {
   conferirFechamento,
   criarAlerta,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   darCiencia,
   desfazerResolucao,
   enviarComunicado,
@@ -92,7 +92,7 @@ const na = (a: Ator, u: number): Ator => ({ ...a, unidadeId: u });
 async function caixaAberto(u: number): Promise<Ator> {
   const sg = na(socioGerente, u);
   const login = `central.cx.${sufixo}.${++n}`;
-  await criarUsuario(db, sg, { nome: `Caixa central ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, sg, { cpf: cpfFicticio(), nome: `Caixa central ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   const a = await atorDoCargo(db, "caixa", login);
   const t = (await criarTerminal(db, sg, { nome: `Central ${sufixo} ${n}` })).id;
   await abrirCaixa(db, a, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, a)).checklist, chave: ch() });
@@ -279,7 +279,7 @@ describe("dinheiro e autorização: só saem quando a ação é feita", () => {
     expect((await erroDe(resolverAviso(db, na(gerente, u), Number(cartao.ids[0])))).codigo).toBe("conflito");
     // Quem aprova é um gerente desta loja.
     const login = `central.ger.${sufixo}.${++n}`;
-    await criarUsuario(db, na(socioGerente, u), { nome: `Gerente central ${n}`, login, senha: SENHA_DE_TESTE, cargo: "gerente" });
+    await criarUsuario(db, na(socioGerente, u), { cpf: cpfFicticio(), nome: `Gerente central ${n}`, login, senha: SENHA_DE_TESTE, cargo: "gerente" });
     const gerenteDaLoja = await atorDoCargo(db, "gerente", login);
     await responderAutorizacao(db, gerenteDaLoja, { id: pedido.id, aprovado: true });
     expect(cartaoDo((await central(supervisor, u)).cartoes, cartao.ids[0]!)).toMatchObject({ estado: "resolvido", titulo: "Autorização aprovada", resolvidoPor: gerenteDaLoja.nome, venceEm: null });
@@ -313,7 +313,7 @@ describe("Dar ciência (envelope, contagem surpresa e vigia do caixa)", () => {
   beforeAll(async () => {
     u = await loja();
     const login = `central.ger2.${sufixo}.${++n}`;
-    await criarUsuario(db, na(socioGerente, u), { nome: `Gerente ciência ${n}`, login, senha: SENHA_DE_TESTE, cargo: "gerente" });
+    await criarUsuario(db, na(socioGerente, u), { cpf: cpfFicticio(), nome: `Gerente ciência ${n}`, login, senha: SENHA_DE_TESTE, cargo: "gerente" });
     outroGerente = await atorDoCargo(db, "gerente", login);
   });
   const PARA = ["gerente_geral", "gerente", "dono", "administrador", "supervisor"] as const;

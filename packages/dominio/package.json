@@ -40,7 +40,8 @@
     "./loja-codigo": "./src/loja-codigo-comum.ts",
     "./loja-pagamento": "./src/loja-pagamento-comum.ts",
     "./loja-estorno": "./src/loja-estorno-comum.ts",
-    "./tabela-de-cargos": "./src/tabela-de-cargos.ts"
+    "./tabela-de-cargos": "./src/tabela-de-cargos.ts",
+    "./matricula": "./src/matricula-comum.ts"
   },
   "scripts": {
     "semente": "tsx src/semente-cli.ts",

@@ -13,6 +13,11 @@ export class ErroDeRegra extends Error {
   constructor(
     readonly codigo: CodigoDeErro,
     mensagem: string,
+    /**
+     * O que a tela precisa para oferecer o próximo passo (ex.: a pessoa desligada com o mesmo CPF, para readmitir; decisão
+     * 0063). Vai na resposta como `dados`: nunca dado sensível.
+     */
+    readonly dados?: Record<string, unknown>,
   ) {
     super(mensagem);
   }

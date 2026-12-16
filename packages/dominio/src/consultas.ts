@@ -68,6 +68,8 @@ export async function consultarAuditoria(db: Banco, ator: Ator | null, filtros: 
       "auditoria.ocorrido_em as ocorridoEm",
       "auditoria.usuario_id as usuarioId",
       "usuario.nome as usuarioNome",
+      // A matrícula de quem fez (decisão 0063): quem vê a auditoria já vê os funcionários.
+      "usuario.matricula as usuarioMatricula",
       "auditoria.acao",
       "auditoria.resultado",
       "auditoria.alvo_tipo as alvoTipo",

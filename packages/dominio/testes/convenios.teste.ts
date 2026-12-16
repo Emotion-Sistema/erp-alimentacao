@@ -24,7 +24,7 @@ import {
   consultarAuditoria,
   conveniosNoCaixa,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   dividirConta,
   foraDaRegra,
   enviarRodada,
@@ -153,13 +153,13 @@ beforeAll(async () => {
   contador = await atorDoCargo(db, "contador");
   supervisorAtor = await atorDoCargo(db, "supervisor");
   atendente = await atorDoCargo(db, "atendente");
-  await criarUsuario(db, gerente, { nome: `Sup conv ${s}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
-  await criarUsuario(db, gerente, { nome: `Ana conv ${s}`, login: ana.login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup conv ${s}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Ana conv ${s}`, login: ana.login, senha: SENHA_DE_TESTE, cargo: "atendente" });
   almoco = (await salvarCategoria(db, gerente, { nome: `Almoço ${s}` })).id;
   bebidas = (await salvarCategoria(db, gerente, { nome: `Bebidas ${s}` })).id;
   tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa conv ${s}`, area: "cozinha" })).id;
   for (const [i, login] of [`conv.cx.${s}.1`, `conv.cx.${s}.2`].entries()) {
-    await criarUsuario(db, gerente, { nome: `Caixa conv ${s} ${i}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa conv ${s} ${i}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
     const a = await atorDoCargo(db, "caixa", login);
     const t = (await criarTerminal(db, gerente, { nome: `Conv ${s} ${i}` })).id;
     const sessao = (await abrirCaixa(db, a, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, a)).checklist, chave: ch() })).sessao!.id;
@@ -168,7 +168,7 @@ beforeAll(async () => {
       sessaoId = sessao;
     } else caixa2 = a;
   }
-  await criarUsuario(db, gerente, { nome: `Caixa conv ${s} 3`, login: `conv.cx.${s}.3`, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa conv ${s} 3`, login: `conv.cx.${s}.3`, senha: SENHA_DE_TESTE, cargo: "caixa" });
   caixa3 = await atorDoCargo(db, "caixa", `conv.cx.${s}.3`);
   hoje = await agoraNaLoja(db, caixa.unidadeId!);
 });
@@ -465,7 +465,7 @@ describe("revisão: só a compra da pessoa, o que o gerente vê, tentativas em p
 
   it("o gerente (não sócio) lê o fechamento e a auditoria sem a empresa, a pessoa e o limite", async () => {
     const login = `conv.cx.${s}.4`;
-    await criarUsuario(db, gerente, { nome: `Caixa conv ${s} 4`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa conv ${s} 4`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
     const cx = await atorDoCargo(db, "caixa", login);
     const t = (await criarTerminal(db, gerente, { nome: `Conv ${s} 4` })).id;
     const sessao = (await abrirCaixa(db, cx, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, cx)).checklist, chave: ch() })).sessao!.id;
@@ -486,7 +486,7 @@ describe("revisão: só a compra da pessoa, o que o gerente vê, tentativas em p
   it("tentativas erradas em paralelo (24, conexões separadas) não passam das 5 conferidas", async () => {
     const id = await convenioCom(base());
     const login = `conv.cx.${s}.5`;
-    await criarUsuario(db, gerente, { nome: `Caixa conv ${s} 5`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa conv ${s} 5`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
     const cx = await atorDoCargo(db, "caixa", login);
     const q = await pedido([[1000, almoco]]);
     const bancos = Array.from({ length: 6 }, () => bancoDeTeste());

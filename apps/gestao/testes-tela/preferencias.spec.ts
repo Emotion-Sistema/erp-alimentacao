@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { cpfFicticio } from "../../../packages/dominio/src/matricula-comum";
 import { abrirConta, entrar, SENHA, semEstouroDeLargura } from "./ajudas";
 
 /**
@@ -11,7 +12,7 @@ test.beforeAll(async ({ browser }) => {
   const page = await browser.newPage();
   await entrar(page, "gerente");
   const r = await page.request.post("/api/usuarios", {
-    data: { nome: "Pessoa das preferências (teste)", login, senha: SENHA, cargo: "atendente" },
+    data: { nome: "Pessoa das preferências (teste)", login, senha: SENHA, cargo: "atendente", cpf: cpfFicticio() },
   });
   expect(r.ok(), await r.text()).toBe(true);
   await page.close();

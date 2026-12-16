@@ -13,7 +13,7 @@ import {
   CODIGOS_POR_DIA,
   CODIGOS_POR_HORA,
   contaDaSessao,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   decidirPedidoDeVinculo,
   desfazerVinculo,
   desligarContaDoFuncionario,
@@ -341,7 +341,7 @@ describe("desconto de funcionário no delivery (RC-13 §3a)", () => {
 
   it("liga com o código gerado na gestão; 15% sobre produtos + entrega; desligar vira registro; desligado do cadastro perde na hora", async () => {
     const login = `func.cc.${s}`;
-    await criarUsuario(db, gerente, { nome: `Funcionário CC ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Funcionário CC ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
     const c = await novaConta();
     expect(await revisar(c.contaId)).toMatchObject({ subtotalCentavos: 7000, taxaEntregaCentavos: 600, descontoCentavos: 0, totalCentavos: 7600, desconto: null, identificacao: "conta" });
     // A senha do sistema não serve mais na loja (decisão 0061): o corpo antigo é recusado.
@@ -367,7 +367,7 @@ describe("desconto de funcionário no delivery (RC-13 §3a)", () => {
   it("decisão 0062: sócio e gerente têm o desconto pela loja (padrão \"sim\"); o contador só depois que um sócio liga a chave", async () => {
     for (const cargo of ["gerente_geral", "gerente", "contador"] as const) {
       const login = `func.socio.${cargo.replace("_", ".")}.${s}`;
-      const u = await criarUsuario(db, dono, { nome: `Funcionário ${cargo} ${s}`, login, senha: SENHA_DE_TESTE, cargo });
+      const u = await criarUsuario(db, dono, { cpf: cpfFicticio(), nome: `Funcionário ${cargo} ${s}`, login, senha: SENHA_DE_TESTE, cargo });
       expect(u.desconto.ligado, cargo).toBe(cargo !== "contador");
       if (cargo === "contador") {
         expect((await erroDe(codigoDe(login, cargo))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
@@ -381,7 +381,7 @@ describe("desconto de funcionário no delivery (RC-13 §3a)", () => {
 
   it("mensagem única (errado, já usado); a loja nunca soma erro no login da gestão; limite da rota por conta antes do banco", async () => {
     const login = `func.lim.${s}`;
-    await criarUsuario(db, gerente, { nome: `Funcionário Lim ${s}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Funcionário Lim ${s}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
     const codigo = await codigoDe(login, "caixa");
     const a = await novaConta();
     await ligarContaAoFuncionario(db, a.segredo, { codigo }, { ip: null });
@@ -553,7 +553,7 @@ describe("exclusão a pedido (LGPD): o que fica guardado", () => {
     await pedirCodigoDeEntrada(db, { email: c.email }, enviadorSimulado);
     // Vínculos: funcionário (com tentativa errada na auditoria) e convênio (aprovado e depois desligado).
     const login = `func.apagar.${s}`;
-    await criarUsuario(db, gerente, { nome: `Funcionário Apagar ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Funcionário Apagar ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
     await erroDe(ligarContaAoFuncionario(db, c.segredo, { codigo: "ABCDE23456" }, { ip: "203.0.113.99" }));
     await ligarContaAoFuncionario(db, c.segredo, { codigo: (await gerarMeuCodigoDaLoja(db, await atorDoCargo(db, "atendente", login), {})).codigo }, { ip: "203.0.113.99" });
     const cpf = cpfSorteado();

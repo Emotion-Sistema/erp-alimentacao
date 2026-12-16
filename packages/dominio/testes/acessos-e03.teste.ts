@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   atorDaEstacao, atorDaSessao, ativarNaEstacao, avisosDoCargo, cadastrarEstacao, CODIGO_DE_TESTE, confirmarSegundoFator, consultarAuditoria,
-  criarUsuario, darCargo, definirCodigo, desbloquearCodigo, desligarUsuario, entrar, entrarNaEstacao, ErroDeRegra, exigir, iniciarSegundoFator,
+  cpfFicticio, criarUsuario, darCargo, definirCodigo, desbloquearCodigo, desligarUsuario, entrar, entrarNaEstacao, ErroDeRegra, exigir, iniciarSegundoFator,
   listarEstacoes, listarUsuarios, reiniciarSegundoFator, revogarEstacao, sairDaEstacao, SENHA_DE_TESTE, telaDaEstacao, tirarCargo, trocarCargoAtivo,
 } from "../src/index";
 import { atorDoCargo, bancoDeTeste, codigoAgora, prepararDados } from "./apoio";
@@ -37,7 +37,7 @@ let contador = 0;
 async function novaPessoa(cargo: string, extra: { codigo?: string } = {}) {
   const adm = await atorDoCargo(db, "administrador");
   const login = `e03.${cargo.replace("_", ".")}.${++contador}`;
-  const u = await criarUsuario(db, adm, { nome: `Pessoa ${login}`, login, senha: SENHA, cargo, unidadeId });
+  const u = await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa ${login}`, login, senha: SENHA, cargo, unidadeId });
   if (extra.codigo) await definirCodigo(db, adm, u.id, { codigo: extra.codigo });
   return { ...u, login };
 }
@@ -149,7 +149,7 @@ describe("dar e tirar cargo", () => {
 describe("segundo fator (sócios e administrador)", () => {
   it("sem confirmar o código, nada passa; configurar e confirmar libera", async () => {
     const adm = await atorDoCargo(db, "administrador");
-    const nova = await criarUsuario(db, adm, { nome: "Nova Administradora", login: "e03.nova.adm", senha: SENHA, cargo: "administrador", unidadeId });
+    const nova = await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: "Nova Administradora", login: "e03.nova.adm", senha: SENHA, cargo: "administrador", unidadeId });
     let a = (await entrar(db, { login: "e03.nova.adm", senha: SENHA }, origem)).ator;
     expect(a.segundoFator).toBe("pendente");
     expect((await erroDe(listarUsuarios(db, a))).codigo).toBe("segundo_fator");
@@ -177,7 +177,7 @@ describe("segundo fator (sócios e administrador)", () => {
 
   it("5 códigos errados bloqueiam a pessoa por 15 minutos e encerram a sessão", async () => {
     const adm = await atorDoCargo(db, "administrador");
-    await criarUsuario(db, adm, { nome: "Outra Administradora", login: "e03.outra.adm", senha: SENHA, cargo: "administrador", unidadeId });
+    await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: "Outra Administradora", login: "e03.outra.adm", senha: SENHA, cargo: "administrador", unidadeId });
     const { token, ator } = await entrar(db, { login: "e03.outra.adm", senha: SENHA }, origem);
     await iniciarSegundoFator(db, ator);
     for (let i = 0; i < 4; i++) expect((await erroDe(confirmarSegundoFator(db, ator, { codigo: "000000" }))).codigo).toBe("dados_invalidos");

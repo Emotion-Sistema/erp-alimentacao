@@ -4,7 +4,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, type Banco } from "@erp/banco";
-import { semear, SENHA_DE_TESTE } from "@erp/dominio";
+import { cpfFicticio, semear, SENHA_DE_TESTE } from "@erp/dominio";
 import { entrarNaSessao, esquecerSaudeGuardada, novoUsuario, quemSouEu, sairDaSessao, saude, SAUDE_POR_MINUTO, usarBanco, verUsuarios } from "../src/servidor/rotas";
 
 const BASE = "http://gestao.teste";
@@ -134,7 +134,7 @@ describe("API da gestão", () => {
       const cookie = await entrarComo(login);
       expect((await verUsuarios(req("/api/usuarios", { cookie }))).status).toBe(403);
       const criar = await novoUsuario(
-        req("/api/usuarios", { method: "POST", cookie, body: JSON.stringify({ nome: "Intruso", login: "intruso", senha: "uma-senha-longa", cargo: "dono", unidadeId }) }),
+        req("/api/usuarios", { method: "POST", cookie, body: JSON.stringify({ cpf: cpfFicticio(), nome: "Intruso", login: "intruso", senha: "uma-senha-longa", cargo: "dono", unidadeId }) }),
       );
       expect(criar.status).toBe(403);
     }
@@ -149,11 +149,11 @@ describe("API da gestão", () => {
     const corpo = (await lista.json()) as Array<Record<string, unknown>>;
     expect(corpo[0]).not.toHaveProperty("senha_hash"); // nenhum dado sensível sai
 
-    const ok = await novoUsuario(req("/api/usuarios", { method: "POST", cookie, body: JSON.stringify({ nome: "Nova Atendente", login: "nova.atendente", senha: "uma-senha-longa", cargo: "atendente", unidadeId }) }));
+    const ok = await novoUsuario(req("/api/usuarios", { method: "POST", cookie, body: JSON.stringify({ cpf: cpfFicticio(), nome: "Nova Atendente", login: "nova.atendente", senha: "uma-senha-longa", cargo: "atendente", unidadeId }) }));
     expect(ok.status).toBe(201);
     for (const cargo of ["dono", "financeiro"]) {
       const login = `api.${cargo}`;
-      const r = await novoUsuario(req("/api/usuarios", { method: "POST", cookie, body: JSON.stringify({ nome: "Tentativa", login, senha: "uma-senha-longa", cargo, unidadeId }) }));
+      const r = await novoUsuario(req("/api/usuarios", { method: "POST", cookie, body: JSON.stringify({ cpf: cpfFicticio(), nome: "Tentativa", login, senha: "uma-senha-longa", cargo, unidadeId }) }));
       expect(r.status).toBe(403);
       expect(await db.selectFrom("usuario").select("id").where("login", "=", login).executeTakeFirst()).toBeUndefined();
     }
@@ -162,7 +162,7 @@ describe("API da gestão", () => {
   it("requisição de outro site é recusada mesmo com sessão válida", async () => {
     const cookie = await entrarComo("administrador");
     const r = await novoUsuario(
-      req("/api/usuarios", { method: "POST", cookie, headers: { origin: "https://site-malicioso.exemplo" }, body: JSON.stringify({ nome: "X", login: "via.outro.site", senha: "uma-senha-longa", cargo: "caixa", unidadeId }) }),
+      req("/api/usuarios", { method: "POST", cookie, headers: { origin: "https://site-malicioso.exemplo" }, body: JSON.stringify({ cpf: cpfFicticio(), nome: "X", login: "via.outro.site", senha: "uma-senha-longa", cargo: "caixa", unidadeId }) }),
     );
     expect(r.status).toBe(403);
   });

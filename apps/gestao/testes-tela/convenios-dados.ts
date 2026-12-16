@@ -13,7 +13,7 @@ import {
   agoraNaLoja,
   aplicarConvenio,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   entrar,
   enviarRodada,
   lancarItem,
@@ -74,7 +74,7 @@ try {
   await salvarPessoaDoConvenio(db, dono, { convenioId: convenio.id, nome: `Maria Tela ${s}`, cpf: CPF });
 
   const login = `conv.tela.cx.${s}`;
-  await criarUsuario(db, gerente, { nome: `Caixa convênio ${s}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa convênio ${s}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   const caixa = await ator(login);
   const t = (await criarTerminal(db, gerente, { nome: `Caixa conv ${s}` })).id;
   const sessaoId = (await abrirCaixa(db, caixa, { terminalId: t, fundo: { "5000": 1 }, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: ch() })).sessao!.id;

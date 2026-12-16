@@ -36,7 +36,7 @@ import {
   vendaParaQuemVe,
   type EmissorFiscal,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   emissorFiscalDoAmbiente,
   emissorPedido,
   enviarNotasPendentes,
@@ -214,8 +214,8 @@ beforeAll(async () => {
   cat = (await salvarCategoria(db, socio, { nome: `Fiscal ${sufixo}` })).id;
   tipo = (await salvarTipoDeProducao(db, socio, { nome: `Chapa fiscal ${sufixo}`, area: "cozinha" })).id;
   const login = `fiscal.cx.${sufixo}`;
-  await criarUsuario(db, socio, { nome: `Caixa fiscal ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
-  await criarUsuario(db, socio, { nome: `Supervisor fiscal ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+  await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Caixa fiscal ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Supervisor fiscal ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
   caixa = await atorDoCargo(db, "caixa", login);
   unidadeId = caixa.unidadeId!;
   instalacao = (await sql<{ codigo: string }>`SELECT codigo FROM fiscal_instalacao ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.codigo;
@@ -1093,7 +1093,7 @@ describe("revisão: o que o gerente (não sócio) vê (B3)", () => {
   it("compra na conta do funcionário: o gerente vê outra forma e só o número do pedido; quem vê a conta do funcionário vê tudo", async () => {
     const nome = `Func fiscal ${sufixo}`;
     const login = `fiscal.func.${sufixo}`;
-    await criarUsuario(db, socio, { nome, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    await criarUsuario(db, socio, { cpf: cpfFicticio(), nome, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
     const prod = await produto(1300);
     const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao", nome })).pedidoId;
     criados.push(pedidoId);

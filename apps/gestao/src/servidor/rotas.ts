@@ -136,6 +136,8 @@ import {
   consultarAuditoria,
   criarUsuario,
   darCargo,
+  definirCpfDoUsuario,
+  verCpfDoUsuario,
   definirCodigo,
   desbloquearCodigo,
   desligarUsuario,
@@ -313,6 +315,8 @@ function resumo(a: Ator) {
     id: a.usuarioId,
     nome: a.nome,
     login: a.login,
+    // Matrícula (decisão 0063): identifica, não autoriza.
+    matricula: a.matricula ?? null,
     cargos: a.cargos.map((c) => ({ codigo: c, nome: NOME_DO_CARGO[c as keyof typeof NOME_DO_CARGO] ?? c })),
     cargoAtivo: a.cargoAtivo,
     segundoFator: a.segundoFator,
@@ -420,6 +424,19 @@ export const codigoDoUsuario = seguroComId(async (req, p) => {
   await definirCodigo(obterBanco(), await ator(req), idDe(p), await corpoJson(req));
   return json({ ok: true });
 });
+
+/**
+ * CPF da pessoa (decisão 0063). "Mostrar CPF" (/cpf/ver) mostra inteiro para conferir e grava na auditoria que foi visto:
+ * por gravar, é POST (com a conferência de origem de toda rota que não é GET; o cookie Lax iria num GET vindo de outro
+ * site). POST em /cpf informa ou corrige. Só quem cadastra funcionários e alcança a pessoa (cargos e unidade); o próprio
+ * CPF, pela mesma regra (o administrador e os sócios veem e corrigem o deles; o gerente não, porque não dá o cargo dele).
+ */
+export const verCpfDoFuncionario = seguroComId(async (req, p) => {
+  // Só POST: assim a conferência de origem (protegido) sempre roda antes de gravar a auditoria.
+  if (req.method !== "POST") throw new ErroDeRegra("dados_invalidos", "Use o botão Mostrar CPF.");
+  return json(await verCpfDoUsuario(obterBanco(), await ator(req), idDe(p)));
+});
+export const definirCpfDoFuncionario = seguroComId(async (req, p) => json(await definirCpfDoUsuario(obterBanco(), await ator(req), idDe(p), await corpoJson(req))));
 
 export const desbloquearCodigoDoUsuario = seguroComId(async (req, p) => {
   await desbloquearCodigo(obterBanco(), await ator(req), idDe(p));

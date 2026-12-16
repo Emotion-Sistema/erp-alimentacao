@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { cpfFicticio } from "../../../packages/dominio/src/matricula-comum";
 import {
   abrirConta,
   aguardarInicio,
@@ -34,6 +35,7 @@ test("gerente cria um atendente, mas não consegue dar cargo de financeiro", asy
   await page.getByLabel("Nome", { exact: true }).fill("Ana Atendente");
   await page.getByLabel("Usuário (para entrar)").fill("ana.atendente");
   await page.getByLabel("Senha inicial").fill("uma-senha-longa-123");
+  await page.getByLabel("CPF", { exact: true }).fill(cpfFicticio());
   await page.getByLabel("Cargo", { exact: true }).selectOption("atendente");
   await page.getByRole("button", { name: "Criar funcionário" }).click();
   await expect(page.getByText("Funcionário criado.")).toBeVisible();

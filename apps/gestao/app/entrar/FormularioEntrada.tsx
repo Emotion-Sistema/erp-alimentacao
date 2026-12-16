@@ -49,13 +49,15 @@ export function FormularioEntrada() {
     <form method="post" action="/entrar?sem-js=1" onSubmit={enviar} noValidate>
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
       <BotaoExemplos />
+      {/* Matrícula OU usuário (decisão 0063): só números é a matrícula. A senha continua obrigatória. */}
       <Campo
-        rotulo="Usuário"
-        explicacao="É o nome que o gestor criou para você entrar. Não precisa de letra maiúscula."
-        exemplo="maria.silva"
+        rotulo="Matrícula ou usuário"
+        explicacao="O número da sua matrícula (está em Minha conta e no alto da tela, ao lado do seu nome) ou o nome de usuário que o gestor criou. Não precisa de letra maiúscula nem dos zeros da frente."
+        exemplo="0007 ou maria.silva"
         name="login"
         autoComplete="username"
         autoCapitalize="none"
+        spellCheck={false}
         required
       />
       <Campo

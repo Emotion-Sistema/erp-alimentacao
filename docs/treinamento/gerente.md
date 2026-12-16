@@ -76,17 +76,20 @@ Ao terminar cada tarefa, marque **Fiz esta tarefa** na tela **Meu treino** (toqu
 1. Abra **Funcionários** no menu.
 2. Toque em **Novo funcionário**.
 3. Em **Nome**, escreva **Pessoa Exemplo** (no treino, nunca o nome de alguém de verdade).
-4. Em **Usuário (para entrar)**, escreva **exemplo.atendente1**.
-5. Em **Senha inicial**, escreva **senha-treino-1**.
-6. Em **Cargo**, escolha **Atendente**.
-7. Toque em **Criar funcionário**.
+4. Em **CPF**, escreva o CPF de exemplo **900.063.008-80** (no treino, nunca escreva o CPF de alguém de verdade).
+5. Em **Usuário (para entrar)**, escreva **exemplo.atendente1**.
+6. Em **Senha inicial**, escreva **senha-treino-1**.
+7. Em **Cargo**, escolha **Atendente**.
+8. Toque em **Criar funcionário**.
 
-**Como saber que deu certo:** A pessoa aparece na lista de funcionários com o cargo escolhido.
+**Como saber que deu certo:** A pessoa aparece na lista de funcionários com o cargo escolhido e a **matrícula** que o sistema deu (a mensagem diz o número).
 
 **Erros comuns**
 
 - **O usuário já existe.** Cada usuário é único: use outro número (exemplo.atendente2...).
 - **A senha é recusada.** A senha precisa de pelo menos 10 letras ou números.
+- **O CPF é recusado.** Confira os 11 números. Se a tela disser que o CPF já é de alguém (outra pessoa já fez este roteiro neste treino; cada pessoa tem um CPF só), use outro CPF de exemplo: 900.063.021-57, 900.063.022-38, 900.063.023-19, 900.063.024-08.
+- **Aparece "Esta pessoa já trabalhou aqui".** O CPF é de alguém desligado. Se for a mesma pessoa, toque em **Trazer de volta**: ela volta com a mesma matrícula.
 
 ---
 

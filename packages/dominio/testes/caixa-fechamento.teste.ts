@@ -16,7 +16,7 @@ import {
   caixaDeAvisos,
   conferirFechamento,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   enviarRodada,
   estornarPagamento,
   fecharCaixa,
@@ -72,7 +72,7 @@ async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
 /** Caixa novo com o caixa aberto num terminal novo (fundo de R$ 100,00). */
 async function caixaAberto(): Promise<{ ator: Ator; sessaoId: number }> {
   const login = `fech.cx.${sufixo}.${++n}`;
-  await criarUsuario(db, gerente, { nome: `Caixa fech ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa fech ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   const ator = await atorDoCargo(db, "caixa", login);
   const t = (await criarTerminal(db, gerente, { nome: `Fech ${sufixo} ${n}` })).id;
   const s = await abrirCaixa(db, ator, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, ator)).checklist, chave: ch() });
@@ -97,7 +97,7 @@ beforeAll(async () => {
   await prepararDados(db);
   gerente = await atorDoCargo(db, "gerente");
   atendente = await atorDoCargo(db, "atendente");
-  await criarUsuario(db, gerente, { nome: `Sup fech ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup fech ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
   cat = (await salvarCategoria(db, gerente, { nome: `Fech ${sufixo}` })).id;
   tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa fech ${sufixo}`, area: "cozinha" })).id;
 });
@@ -412,7 +412,7 @@ describe("cofre: achados da revisão da parte 2", () => {
       VALUES (${envelopeId}, true, 1500, '{}', 0, ${gerente.usuarioId})`.execute(db)).rejects.toThrow(/autorizou a sangria/);
     // Outro gerente da loja reconta; duas vezes ao mesmo tempo, uma só grava.
     const login = `fech.ger.${sufixo}.${++n}`;
-    await criarUsuario(db, gerente, { nome: `Outro gerente ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Outro gerente ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
     const dono = await atorDoCargo(db, "administrador");
     const r = await Promise.allSettled([1, 2].map(() => recontarEnvelope(db, dono, { envelopeId, encontrado: true, contado: { "1000": 1, "500": 1 } })));
     expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
@@ -456,7 +456,7 @@ describe("parte 4: surpresa, passagem, pendência e estorno de quitação", () =
 
   it("passagem de caixa: todo o dinheiro fica; o próximo abre contando o mesmo, sem motivo", async () => {
     const login = `fech.pass.${sufixo}`;
-    await criarUsuario(db, gerente, { nome: `Passa ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Passa ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
     const a = await atorDoCargo(db, "caixa", login);
     const t = (await criarTerminal(db, gerente, { nome: `Pass ${sufixo}` })).id;
     await abrirCaixa(db, a, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, a)).checklist, chave: ch() });
@@ -464,7 +464,7 @@ describe("parte 4: surpresa, passagem, pendência e estorno de quitação", () =
     await fecharCaixa(db, a, { contado: { "5000": 2 }, deixado: { "5000": 2 }, passagem: true, chave: ch() });
     const { ator: b } = await (async () => {
       const l = `fech.pass2.${sufixo}`;
-      await criarUsuario(db, gerente, { nome: `Passa2 ${sufixo}`, login: l, senha: SENHA_DE_TESTE, cargo: "caixa" });
+      await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Passa2 ${sufixo}`, login: l, senha: SENHA_DE_TESTE, cargo: "caixa" });
       return { ator: await atorDoCargo(db, "caixa", l) };
     })();
     const s = await abrirCaixa(db, b, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, b)).checklist, chave: ch() });
