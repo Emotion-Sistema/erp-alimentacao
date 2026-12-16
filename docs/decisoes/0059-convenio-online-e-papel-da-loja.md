@@ -7,6 +7,8 @@
   (15/12/2026)" e "Segunda revisão (15/12/2026)"). **A condição antes do "Publique tudo" (o código de uso único no lugar
   da senha) está na decisão 0061** (migração 0079).
   A terceira revisão provou a fatura com o preço do item inflado; a correção está na **decisão 0060** (migração 0078).
+  16/12/2026: a loja cancelava pedido do convênio já enviado e zerava o uso do mês. A correção (migração 0083) é **condição
+  antes do "Publique tudo" da loja online** (veja "A loja não cancela pedido enviado").
 - Assunto da sessão: E27, pagamento online parte 3, a última da E27 (RC-08; RC-01; RC-09; continua as decisões 0047, 0051,
   0053, 0057 e 0058)
 
@@ -321,6 +323,51 @@ Corrigido, cada item com teste contra PostgreSQL real que falhava no a6fd7e9 e p
   olham a marca (teste: a loja no papel erp_loja liga no banco de treino marcado). Nos testes do treino, a loja agora só
   sobe depois da gestão (banco zerado e senha do erp_loja posta); a linha "has no password assigned" no registro do banco
   é a conferência do `papel-da-loja`, que tenta entrar antes de pôr a senha num banco novo.
+
+## A loja não cancela pedido enviado (16/12/2026, migração 0083)
+**Condição antes do "Publique tudo" da loja online:** a migração 0083 tem de estar aplicada.
+
+Achado do revisor (gravidade média, dinheiro; existe desde a 0077, não é regressão). O gatilho `pedido_fim_da_loja` só
+conferia se o pedido era da loja online. O papel da loja (`erp_loja`) conseguia gravar o fim "cancelado" num pedido do
+convênio já pago na fatura e já enviado para a cozinha:
+- nenhum gatilho de `pedido_fim` desfaz a fatura, então o lançamento continuava;
+- o limite da pessoa (conferência da 0078) não conta pedido cancelado, então o uso do mês caía de R$ 20,00 para R$ 0,00.
+
+Repetindo "Pagar" e "cancelar", a empresa era cobrada sem limite. A prova no código desta obra, sem a 0083, deu três
+voltas de R$ 20,00 com limite de R$ 30,00 no mês: R$ 60,00 na fatura, uso do mês em R$ 0,00 e os três pedidos feitos
+pela cozinha. O limite é o que segura o total (H14), então o furo anulava a H14. O código nunca cancela pedido enviado
+(`soltarEEncerrarPedido` em `loja-pagamento.ts`); só o banco deixava.
+
+O que muda (migração 0083, reversível). "Quem grava é a loja" quer dizer o papel `erp_loja`, ou o autor técnico da loja
+por qualquer papel (o worker encerra o pedido vencido com ele):
+- **Fim "cancelado" pela loja: conferido no fim da transação** (gatilho adiado, `pedido_fim_cancelado_pela_loja`). O
+  código grava o fim primeiro e o estorno da fatura depois, porque o banco só aceita esse estorno com o pedido já
+  cancelado. A gravação é recusada se alguma rodada do pedido foi enviada para a cozinha, ou se algum Pago do pedido ficou
+  sem estorno. Na prática, a fatura da empresa tem de sair na mesma transação; o Pix e o cartão online só existem com a
+  rodada enviada.
+- **Fim "fechado" pela loja: recusado sempre.** O código da loja nunca fecha pedido: quem fecha é o Pago com o Entregue,
+  na gestão. Um "fechado" falso não baixa o uso do mês (não tem o mesmo efeito), mas travaria o estorno da fatura do
+  pedido que vence sem pagar. Por isso foi fechado junto.
+- **A gerência não muda:** ela é uma pessoa, pelo aplicativo, e continua cancelando o pedido enviado, com a devolução e
+  a fatura desfeita.
+- Os fluxos da loja que cancelam continuam iguais: o provedor não gerou, venceu, cartão incerto e pagou mas não dá para
+  fazer (a devolver).
+
+Testes (`loja-convenio.teste.ts`, PostgreSQL real, no papel `erp_loja`). Os três falhavam sem a 0083:
+- pedido do convênio já na cozinha: a loja tenta cancelar (sem estorno, com outra pessoa como autor, com o estorno junto,
+  e o autor técnico pelo papel do aplicativo), três voltas de "cancelar" e "Pagar". Tudo recusado. O uso do mês fica em
+  R$ 20,00, o próximo "Pagar" fica sem convênio e a fatura não muda. Depois disso a gerência cancela, e a fatura e o limite
+  voltam;
+- pedido que não foi para a cozinha: sem o estorno, recusado; o caminho de verdade (venceu, no papel da loja) é aceito e
+  o limite volta;
+- a loja não grava "fechado" (pelo papel dela ou com o autor técnico).
+
+Mutações (cada parte tirada de propósito; algum teste falhou em todas): sem a conferência da rodada enviada; sem a
+conferência do Pago sem estorno; a loja reconhecida só pelo autor ou só pelo papel; a conferência na hora em vez de no
+fim da transação (aí falham os fluxos de verdade: falhou, venceu, a devolver, incerto); sem a recusa do "fechado".
+
+O que fica: quem entra no banco como superusuário ou dono e troca de papel antes do fim da transação passa por fora. Esse
+já pode tudo, e a loja não tem como sair do papel dela.
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/loja-convenio.teste.ts` (PostgreSQL real; o "Pagar" no papel `erp_loja`, em duas conexões):

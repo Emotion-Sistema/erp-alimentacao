@@ -837,4 +837,95 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
       FROM loja_estorno e JOIN loja_pagamento lp ON lp.id = e.loja_pagamento_id WHERE e.id = ${e.id}`.execute(db)).rows[0]!;
     expect(fim).toEqual({ estado: "estornado", pagamento: "estornado", passos: 1 });
   });
+
+  // Migração 0083 (16/12/2026, achado do revisor): a loja só cancela o pedido que não foi para a cozinha, e só junto com
+  // o estorno da fatura da empresa (decisão 0059, seção "A loja não cancela pedido enviado").
+  const sistemaId = async () => (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'sistema.loja_online'`.execute(db)).rows[0]!.id;
+  /** O fim "cancelado" gravado direto (a prova do revisor); com `comEstorno`, o estorno da fatura junto, na ordem do código. */
+  const cancelarComo = (banco: Banco, pedidoId: number, por: number, comEstorno: boolean) =>
+    banco.transaction().execute(async (trx) => {
+      await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${pedidoId}, 'cancelado', ${por})`.execute(trx);
+      if (comEstorno)
+        await sql`INSERT INTO pedido_pagamento_estorno (pagamento_id, sessao_id, motivo, autorizado_por, por)
+          SELECT p.id, NULL, 'atalho', ${por}::int, ${por}::int FROM pedido_pagamento p WHERE p.pedido_id = ${pedidoId} AND p.forma = 'fatura_empresa'`.execute(trx);
+    });
+
+  it("0083: a loja não cancela o pedido do convênio que já foi para a cozinha; o uso do mês não cai e repetir Pagar e cancelar não passa do limite", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta({ limite: { periodo: "mes", tipo: "valor", valor: 3000 } });
+    await c.aprovar();
+    const sistema = await sistemaId();
+    const usado = async () => (await usadoNoPeriodo(db, c.pessoaId, "mes", await hoje(), 0)).centavos;
+    const antes = await consumoDaFatura(c.convenioId);
+    // A empresa paga tudo (R$ 20,00 na fatura): o pedido vai para a cozinha no próprio Pagar.
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0);
+    expect((await pagar(c, pedir)).pedido.situacao).toBe("na_fatura");
+    const x = await doCarrinho(pedir.chave);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:2000", fim: null });
+    expect(await usado()).toBe(2000);
+    for (let volta = 1; volta <= 3; volta++) {
+      // A prova do revisor (p5-p8): o fim "cancelado" pelo papel da loja, sem estorno; com outra pessoa como autor; e com o
+      // estorno junto (o atalho que também desfaria a fatura). Todos recusados no fim da transação.
+      await expect(cancelarComo(loja, x.pedido, sistema, false), `volta ${volta}`).rejects.toThrow(/já foi para a cozinha/);
+      await expect(cancelarComo(loja, x.pedido, gerente.usuarioId, false), `volta ${volta}`).rejects.toThrow(/já foi para a cozinha/);
+      await expect(cancelarComo(loja, x.pedido, sistema, true), `volta ${volta}`).rejects.toThrow(/já foi para a cozinha/);
+      // O autor técnico por outro papel (o aplicativo ou o worker): também não.
+      await expect(cancelarComo(app, x.pedido, sistema, true), `volta ${volta}`).rejects.toThrow(/já foi para a cozinha/);
+      expect(await usado()).toBe(2000);
+      // O próximo Pagar com a empresa pagando R$ 20,00 passaria de R$ 30,00: sem convênio, e o Pagar que contava com ele
+      // é recusado sem lançar nada.
+      const rev = await revisarPedidoOnline(db, { chave: `rev-${randomUUID()}`, receber: "retirada", itens: [{ produtoId: b.prato, quantidade: 1 }] }, { contaId: c.contaId, pagamentoNoAmbiente: true });
+      expect(rev.faturaEmpresaCentavos).toBe(0);
+      await expect(pagar(c, corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0))).rejects.toThrow(ErroDeRegra);
+    }
+    expect(await consumoDaFatura(c.convenioId)).toBe(antes + 2000);
+    expect(await faturaDo(x.pedido)).toEqual([{ valor: 2000, estornado: false, motivo: null, por: null }]);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, fim: null });
+    // A gerência (não a loja) continua cancelando o pedido enviado: a fatura sai e o limite volta.
+    const r = await cancelarPedidoOnlinePago(app, gerente, { pedidoId: x.pedido, motivo: "Empresa pediu para cancelar", materialServe: true, chave: `canc-${randomUUID()}` }, { pix, cartao });
+    expect(r).toMatchObject({ faturaDesfeitaCentavos: 2000 });
+    expect(await efeitos(x.pedido)).toMatchObject({ fim: "cancelado" });
+    expect(await usado()).toBe(0);
+    expect(await consumoDaFatura(c.convenioId)).toBe(antes);
+  });
+
+  it("0083: o pedido que não foi para a cozinha: a loja só cancela junto com o estorno da fatura (na mesma transação, como o código faz)", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta();
+    await c.aprovar();
+    const sistema = await sistemaId();
+    const usado = async () => (await usadoNoPeriodo(db, c.pessoaId, "mes", await hoje(), 0)).centavos;
+    const antes = await usado();
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }, { produtoId: b.suco, quantidade: 1 }], 3000, 1000);
+    await pagar(c, pedir);
+    const x = await doCarrinho(pedir.chave);
+    expect(x.estado).toBe("aguardando");
+    expect(await usado()).toBe(antes + 2000);
+    // Sem o estorno: recusado (papel da loja com o autor técnico ou outra pessoa; autor técnico pelo aplicativo).
+    await expect(cancelarComo(loja, x.pedido, sistema, false)).rejects.toThrow(/só cancela o pedido junto com o estorno/);
+    await expect(cancelarComo(loja, x.pedido, gerente.usuarioId, false)).rejects.toThrow(/só cancela o pedido junto com o estorno/);
+    await expect(cancelarComo(app, x.pedido, sistema, false)).rejects.toThrow(/só cancela o pedido junto com o estorno/);
+    expect(await efeitos(x.pedido)).toMatchObject({ fim: null });
+    expect(await usado()).toBe(antes + 2000);
+    // O caminho de verdade, no papel da loja (venceu sem pagar): o fim e o estorno juntos; aceito, o limite volta.
+    expect(await encerrarSemPagamento(loja, x.pagamento!, "expirado")).toBe(true);
+    expect(await faturaDo(x.pedido)).toEqual([{ valor: 2000, estornado: true, motivo: FATURA_DESFEITA, por: "sistema.loja_online" }]);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 0, tickets: 0, fim: "cancelado" });
+    expect(await usado()).toBe(antes);
+  });
+
+  it("0083: a loja não grava o fim 'fechado' (quem fecha é o Pago com o Entregue, na gestão)", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta();
+    await c.aprovar();
+    const sistema = await sistemaId();
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0);
+    await pagar(c, pedir);
+    const x = await doCarrinho(pedir.chave);
+    const fechar = (banco: Banco, por: number) => sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${x.pedido}, 'fechado', ${por})`.execute(banco);
+    await expect(fechar(loja, sistema)).rejects.toThrow(/loja online não fecha pedido/);
+    await expect(fechar(loja, gerente.usuarioId)).rejects.toThrow(/loja online não fecha pedido/);
+    await expect(fechar(app, sistema)).rejects.toThrow(/loja online não fecha pedido/);
+    expect(await efeitos(x.pedido)).toMatchObject({ fim: null });
+  });
 });
