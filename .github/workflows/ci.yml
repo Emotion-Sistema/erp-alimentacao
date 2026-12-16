@@ -24,7 +24,9 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        # Pelo espelho do Google (mirror.gcr.io), não pelo Docker Hub: em 16/12/2026 o Docker Hub recusou os runners
+        # ("authentication required", 429) e todo o CI caiu antes dos testes. Mesma imagem oficial postgres:16.
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: erp
           POSTGRES_PASSWORD: erp
@@ -68,7 +70,9 @@ jobs:
         parte: ["1", "2", "treino"]
     services:
       postgres:
-        image: postgres:16
+        # Pelo espelho do Google (mirror.gcr.io), não pelo Docker Hub: em 16/12/2026 o Docker Hub recusou os runners
+        # ("authentication required", 429) e todo o CI caiu antes dos testes. Mesma imagem oficial postgres:16.
+        image: mirror.gcr.io/library/postgres:16
         env:
           POSTGRES_USER: erp
           POSTGRES_PASSWORD: erp
@@ -169,6 +173,10 @@ jobs:
     name: Ensaio da homologação (Docker)
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    # Imagens base (Node na montagem; banco e Caddy nos compose da homologação e do treino) pelo espelho, não pelo
+    # Docker Hub (recusas e 429 em 16/12/2026). Os scripts só usam o espelho com esta variável; o servidor não a tem.
+    env:
+      ERP_ENSAIO_ESPELHO: mirror.gcr.io/library/
     steps:
       - uses: actions/checkout@v4
         with:

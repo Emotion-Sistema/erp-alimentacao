@@ -60,7 +60,21 @@ tem() { grep -q -- "$1" "$2"; }
 if ! "$DOCKER" image inspect "$IMAGEM" >/dev/null 2>&1; then
   extra=()
   [ -n "${ERP_CA_EXTRA:-}" ] && extra=(--network host --build-arg HTTPS_PROXY="${HTTPS_PROXY:-}" --secret "id=ca_extra,src=$ERP_CA_EXTRA")
+  [ -n "${ERP_ENSAIO_ESPELHO:-}" ] && extra+=(--build-arg "IMAGEM_NODE=$ERP_ENSAIO_ESPELHO$(sed -n 's/^ARG IMAGEM_NODE=//p' infra/homologacao/Dockerfile)")
   "$DOCKER" build -q "${extra[@]}" -t "$IMAGEM" -f infra/homologacao/Dockerfile . >/dev/null || falha "montar a imagem"
+fi
+
+# ERP_ENSAIO_ESPELHO (ex.: mirror.gcr.io/library/, o do CI): o compose desta versão já pega banco e Caddy do espelho, mas
+# o da versão ANTERIOR pode ter o nome fixo (postgres:16, caddy:2) e iria ao Docker Hub. Cada imagem fixa dele que ainda
+# não existe aqui vem do espelho e ganha o nome simples só durante o ensaio (a etiqueta sai no fim, a imagem fica).
+if [ -n "${ERP_ENSAIO_ESPELHO:-}" ]; then
+  git show "$ANTERIOR:infra/homologacao/compose.yml" > "$TEMP/compose-anterior.yml"
+  while read -r fixa; do
+    "$DOCKER" image inspect "$fixa" >/dev/null 2>&1 && continue
+    "$DOCKER" pull -q "$ERP_ENSAIO_ESPELHO$fixa" >/dev/null || falha "baixar $ERP_ENSAIO_ESPELHO$fixa"
+    "$DOCKER" tag "$ERP_ENSAIO_ESPELHO$fixa" "$fixa"
+    echo "$fixa" >> "$ERP_ENSAIO_ETIQUETAS"
+  done < <(sed -nE 's/^ +image: *([^$ #]+) *(#.*)?$/\1/p' "$TEMP/compose-anterior.yml")
 fi
 
 # O docker de mentira (só no PATH do atualizador deste ensaio).

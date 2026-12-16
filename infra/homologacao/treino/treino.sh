@@ -122,7 +122,8 @@ ligar_enderecos() {
   local usuario senha hash modelo
   usuario="$(valor ERP_TREINO_PORTA_USUARIO)"
   senha="$(valor ERP_TREINO_PORTA_SENHA)"
-  hash="$(printf '%s\n' "$senha" | docker run --rm -i caddy:2 caddy hash-password)"
+  # ERP_ENSAIO_ESPELHO: só no ensaio (CI e sessão), para não depender do Docker Hub; no servidor, a "caddy:2" de sempre.
+  hash="$(printf '%s\n' "$senha" | docker run --rm -i "${ERP_ENSAIO_ESPELHO:-}caddy:2" caddy hash-password)"
   [[ "$hash" =~ ^\$2[aby]\$[0-9]+\$[./A-Za-z0-9]+$ ]] || { echo "Não consegui gerar a porta do treino." >&2; exit 1; }
   modelo="$(cat "$CODIGO/infra/homologacao/treino/treino.caddy")"
   modelo="${modelo//__USUARIO__/$usuario}"
