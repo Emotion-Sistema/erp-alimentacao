@@ -79,9 +79,11 @@ Hipóteses (para o "ok"): H1 a H10, abaixo.
    viram histórico (com quem tirou); o código da cozinha, o segundo fator e os bloqueios recomeçam (H8).
 3. Quem traz de volta precisa poder mexer nos cargos que ela tinha (o gerente não traz de volta um financeiro), como no
    desligar. A recusa fica na auditoria.
-4. A volta fica na auditoria (`readmitir`, com a matrícula, a data do desligamento e os cargos de antes). A data do
+4. **O CPF não vira consulta de quem é quem:** o nome e a matrícula da dona do CPF só aparecem na recusa para quem pode
+   mexer nela; para os outros, "Este CPF já está no cadastro de outra pessoa".
+5. A volta fica na auditoria (`readmitir`, com a matrícula, a data do desligamento e os cargos de antes). A data do
    desligamento sai da linha da pessoa, mas continua na auditoria do desligamento.
-5. Quem foi desligado antes desta mudança não tem CPF: a gestão pode informar o CPF na pessoa desligada, e a volta passa a
+6. Quem foi desligado antes desta mudança não tem CPF: a gestão pode informar o CPF na pessoa desligada, e a volta passa a
    achar a matrícula dela. Sem isso, a pessoa volta como cadastro novo (H9).
 
 ### 5. Fora da loja e do site

@@ -267,7 +267,7 @@ describe("CPF", () => {
     await definirCpfDoUsuario(db, adm, id, { cpf });
     const depois = (await listarUsuarios(db, adm)).find((u) => u.id === id)!;
     expect(depois.cpf).toEqual({ situacao: "informado", mascarado: `***.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-**` });
-    const aud = await db.selectFrom("auditoria").select("detalhes").where("alvo_tipo", "=", "usuario").where("alvo_id", "=", String(id)).orderBy("id", "desc").executeTakeFirstOrThrow();
+    const aud = await db.selectFrom("auditoria").select("detalhes").where("acao", "=", "usuarios.gerenciar").where("alvo_tipo", "=", "usuario").where("alvo_id", "=", String(id)).orderBy("id", "desc").executeTakeFirstOrThrow();
     expect(aud.detalhes).toEqual({ operacao: "cpf", mudanca: "informado" });
   });
 });
@@ -299,7 +299,7 @@ describe("readmissão: o CPF é o vínculo", () => {
     ]);
     // Um CPF só, o mesmo de antes; a volta fica na auditoria.
     expect(await db.selectFrom("usuario_cpf").select("id").where("usuario_id", "=", p.id).execute()).toHaveLength(1);
-    const aud = await db.selectFrom("auditoria").select("detalhes").where("alvo_id", "=", String(p.id)).where(sql<string>`detalhes->>'operacao'`, "=", "readmitir").executeTakeFirstOrThrow();
+    const aud = await db.selectFrom("auditoria").select("detalhes").where("acao", "=", "usuarios.gerenciar").where("alvo_tipo", "=", "usuario").where("alvo_id", "=", String(p.id)).where(sql<string>`detalhes->>'operacao'`, "=", "readmitir").executeTakeFirstOrThrow();
     expect(aud.detalhes).toMatchObject({ operacao: "readmitir", matricula: p.matricula, cargo: "atendente", cargosAntes: ["cozinheira"] });
     // De novo: agora ativa, o mesmo CPF é recusado.
     expect((await erroDe(criarUsuario(db, adm, { ...dados, login: `${login}.b`, readmitir: true }))).message).toMatch(/que está ativo/);
@@ -312,7 +312,7 @@ describe("readmissão: o CPF é o vínculo", () => {
     const e = await erroDe(criarUsuario(db, gerente, { nome: "Volta", login: `volta.ger.${s}`, senha: SENHA, cargo: "atendente", unidadeId, cpf: p.cpf, readmitir: true }));
     expect(e.codigo).toBe("sem_permissao");
     expect((await db.selectFrom("usuario").select("ativo").where("id", "=", p.id).executeTakeFirstOrThrow()).ativo).toBe(false);
-    const rec = await db.selectFrom("auditoria").select("detalhes").where("alvo_id", "=", String(p.id)).where("resultado", "=", "recusado").executeTakeFirstOrThrow();
+    const rec = await db.selectFrom("auditoria").select("detalhes").where("acao", "=", "usuarios.gerenciar").where("alvo_tipo", "=", "usuario").where("alvo_id", "=", String(p.id)).where("resultado", "=", "recusado").executeTakeFirstOrThrow();
     expect(rec.detalhes).toMatchObject({ operacao: "readmitir", motivo: "cargo_acima" });
   });
 
@@ -389,7 +389,7 @@ describe("o CPF não aparece em registro nem na lista", () => {
     expect((await erroDe(definirCpfDoUsuario(db, gerente, gerente.usuarioId, { cpf: cpfFicticio() }))).codigo).toBe("sem_permissao");
     expect((await verCpfDoUsuario(db, gerente, atd.id)).cpf).toBe(cpfFormatado(atd.cpf));
     // Ver o CPF inteiro fica na auditoria (sem o número).
-    const visto = await db.selectFrom("auditoria").select(["usuario_id", "detalhes"]).where("alvo_id", "=", String(atd.id)).orderBy("id", "desc").executeTakeFirstOrThrow();
+    const visto = await db.selectFrom("auditoria").select(["usuario_id", "detalhes"]).where("acao", "=", "usuarios.gerenciar").where("alvo_tipo", "=", "usuario").where("alvo_id", "=", String(atd.id)).orderBy("id", "desc").executeTakeFirstOrThrow();
     expect(visto).toEqual({ usuario_id: gerente.usuarioId, detalhes: { operacao: "ver_cpf" } });
   });
 

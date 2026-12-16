@@ -125,7 +125,7 @@ describe("CPF pela API, por cargo", () => {
         cpf = novo;
       }
     }
-    const recusas = await db.selectFrom("auditoria").select("acao").where("acao", "=", "usuarios.gerenciar").where("resultado", "=", "recusado").where("alvo_id", "=", String(alvo.id)).execute();
+    const recusas = await db.selectFrom("auditoria").select("acao").where("acao", "=", "usuarios.gerenciar").where("resultado", "=", "recusado").where("alvo_tipo", "=", "usuario").where("alvo_id", "=", String(alvo.id)).execute();
     expect(recusas.length).toBe(2 * CARGOS.filter((c) => !pode(c, "usuarios.gerenciar")).length);
   });
 
