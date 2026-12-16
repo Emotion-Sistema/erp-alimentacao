@@ -113,6 +113,8 @@ form { display: grid; gap: var(--espaco-4, 1rem); }
 }
 .casca__conta:popover-open { display: flex; }
 .casca__conta-titulo { margin: 0 0 var(--espaco-1); font-size: var(--texto-grande); font-weight: var(--peso-forte); }
+.casca__conta-titulo:has(+ .casca__conta-matricula) { margin-bottom: 0; }
+.casca__conta-matricula { margin: 0 0 var(--espaco-1); color: var(--cor-texto-suave); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 .casca__conta .casca__troca { min-width: 0; margin-bottom: var(--espaco-1); }
 .casca__conta .casca__troca .erp-campo { margin-bottom: 0; gap: var(--espaco-1); }
 .casca__lado .casca__conta .casca__link, .casca__lado .casca__conta .erp-botao--secundario, .casca__conta .tela-cheia {

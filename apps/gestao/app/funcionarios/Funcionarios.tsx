@@ -12,11 +12,17 @@
  * Nada mudou nas regras: as mesmas rotas de antes (`/api/usuarios...`), a mesma permissão (`usuarios.ver` para ver,
  * `usuarios.gerenciar` para mexer, `codigos.desbloquear` para desbloquear) e o servidor confere tudo de novo.
  * `cargosQueDa` (o QUEM_ATRIBUI do cargo ativo) só esconde o que o servidor recusaria.
+ *
+ * Matrícula e CPF (decisão 0063): a coluna Matrícula (e a busca por ela) para todos que veem funcionários. O CPF só chega
+ * do servidor para quem cadastra e pode mexer na pessoa: mascarado na lista (***.456.789-**), "CPF pendente" para quem foi
+ * cadastrado antes, inteiro só no "Mostrar CPF" da gaveta (registrado). O cadastro novo pede o CPF; se o CPF é de alguém
+ * desligado, a gaveta avisa que a pessoa já existe e oferece trazê-la de volta com a mesma matrícula.
  */
 import { useCallback, useEffect, useId, useState } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
 import type { TabelaDeCargos } from "@erp/dominio/tabela-de-cargos";
 import { quemPode } from "@erp/dominio/configuracoes";
+import { formatarMatricula } from "@erp/dominio/matricula";
 import { Campo, AjudaRecolhida, Selecao } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamar } from "../chamar";
@@ -43,10 +49,15 @@ import {
 } from "../lista-padrao";
 import { TabelaDosCargos } from "./TabelaDosCargos";
 
+type CpfDaPessoa = { situacao: "informado" | "pendente" | "ilegivel"; mascarado: string | null };
 type Usuario = {
   id: number;
   nome: string;
   login: string;
+  /** Decisão 0063: o número da pessoa. */
+  matricula: number | null;
+  /** Só para quem cadastra e pode mexer nesta pessoa (o servidor nem manda para os outros). */
+  cpf?: CpfDaPessoa;
   ativo: boolean;
   cargos: string[];
   codigoDefinido: boolean;
@@ -137,9 +148,16 @@ function Situacao({ u }: { u: Usuario }) {
     <span className="fun-situacao" data-testid="situacao-da-pessoa">
       <SeloDeSituacao situacao={u.ativo ? "ok" : "inativo"}>{u.ativo ? "Ativo" : "Desligado"}</SeloDeSituacao>
       {u.ativo && u.codigoBloqueado && <SeloDeSituacao situacao="urgente">Código bloqueado</SeloDeSituacao>}
+      {u.ativo && cpfPendente(u) && <SeloDeSituacao situacao="atencao">CPF pendente</SeloDeSituacao>}
     </span>
   );
 }
+
+/** Ativa sem CPF (cadastrada antes da matrícula) ou com o CPF ilegível (gravado em outro ambiente). */
+const cpfPendente = (u: Usuario) => !!u.cpf && u.cpf.situacao !== "informado";
+
+/** "0007" (ou nada, para quem não tem). */
+const textoDaMatricula = (u: Usuario) => formatarMatricula(u.matricula);
 
 function SeloDoCodigo({ u }: { u: Usuario }) {
   return u.codigoBloqueado ? (
@@ -206,7 +224,14 @@ export function Funcionarios(props: Props) {
   const todos = lista ?? [];
   const visao = prefs.visao;
   const termo = semAcento(busca.trim());
-  const filtrados = todos.filter((u) => (!cargo || u.cargos.includes(cargo)) && (!termo || semAcento(`${u.nome} ${u.login}`).includes(termo)));
+  // A busca também acha pela matrícula, com ou sem os zeros da frente ("7" acha 0007).
+  const termoNumero = /^[0-9]+$/.test(termo) ? String(Number(termo)) : null;
+  const filtrados = todos.filter(
+    (u) =>
+      (!cargo || u.cargos.includes(cargo)) &&
+      (!termo || semAcento(`${u.nome} ${u.login} ${textoDaMatricula(u)}`).includes(termo) || (termoNumero !== null && u.matricula !== null && String(u.matricula) === termoNumero)),
+  );
+  const semCpf = todos.filter((u) => u.ativo && cpfPendente(u)).length;
   const naAba = filtrados.filter((u) => naVisao(u, visao));
   const chaveDoFiltro = `${visao}|${cargo}|${termo}`;
   const [filtroAnterior, setFiltroAnterior] = useState(chaveDoFiltro);
@@ -267,8 +292,18 @@ export function Funcionarios(props: Props) {
       ),
       ordenar: (u) => u.nome,
     },
+    {
+      id: "matricula",
+      titulo: "Matrícula",
+      celula: (u) => (
+        <span className="fun-matricula" data-testid="matricula">
+          {textoDaMatricula(u)}
+        </span>
+      ),
+      ordenar: (u) => u.matricula,
+    },
     { id: "cargos", titulo: "Cargos", celula: cargosDe, ordenar: (u) => u.cargos.map(nomeDoCargo).join(" ") || null },
-    { id: "situacao", titulo: "Situação", celula: (u) => <Situacao u={u} />, ordenar: (u) => (u.ativo ? (u.codigoBloqueado ? 1 : 0) : 2) },
+    { id: "situacao", titulo: "Situação", celula: (u) => <Situacao u={u} />, ordenar: (u) => (u.ativo ? (u.codigoBloqueado ? 1 : cpfPendente(u) ? 0.5 : 0) : 2) },
     ...(verUltimoAcesso
       ? ([{ id: "acesso", titulo: "Último acesso", celula: acessoDe, ordenar: (u) => (u.ultimoAcesso ? -new Date(u.ultimoAcesso).getTime() : null) }] satisfies ColunaDaLista<Usuario>[])
       : []),
@@ -345,7 +380,7 @@ export function Funcionarios(props: Props) {
                     )
                   }
                 >
-                  <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar funcionário pelo nome ou usuário" exemplo="Buscar (ex.: Maria)" />
+                  <BuscaDaLista valor={busca} aoMudar={setBusca} rotulo="Buscar funcionário pelo nome, usuário ou matrícula" exemplo="Buscar (ex.: Maria ou 0007)" />
                   <ChipDeFiltro rotulo="Cargo" todosTexto="Todos os cargos" opcoes={opcoesDeCargo} valor={cargo} aoMudar={setCargo} />
                 </BarraDaLista>
                 <AbasDeVisoes
@@ -358,6 +393,13 @@ export function Funcionarios(props: Props) {
               </>
             )}
             <div aria-live="polite">{mensagem && !gaveta && <Aviso tipo={mensagem.tipo}>{mensagem.texto}</Aviso>}</div>
+            {semCpf > 0 && (
+              // Só quem cadastra recebe o CPF do servidor: para os outros esta conta é sempre zero.
+              <Aviso tipo="atencao" data-testid="aviso-cpf-pendente">
+                {semCpf === 1 ? "1 pessoa ativa está" : `${semCpf} pessoas ativas estão`} sem CPF (cadastro de antes da matrícula). Abra a pessoa (selo
+                &quot;CPF pendente&quot;) e informe o CPF na aba Dados.
+              </Aviso>
+            )}
             <EstadoDaLista
               carregando={!lista && !erro}
               erro={erro}
@@ -398,6 +440,7 @@ export function Funcionarios(props: Props) {
                       <Iniciais nome={u.nome} grande />
                       <span className="fun-cartao__texto">
                         <strong className="fun-cartao__nome">{u.nome}</strong>
+                        {u.matricula !== null && <span className="fun-suave fun-matricula">Matrícula {textoDaMatricula(u)}</span>}
                         {cargosDe(u)}
                         <span className="fun-cartao__linha">
                           <Situacao u={u} />
@@ -432,15 +475,15 @@ export function Funcionarios(props: Props) {
       {gaveta === "novo" && (
         <NovoFuncionario
           cargos={cargos.filter((c) => props.cargosQueDa.includes(c.valor))}
-          agir={agir}
           aoFechar={() => setGaveta(null)}
-          aoCriar={(texto) => {
+          aoCriar={async (texto) => {
+            await carregar();
             setGaveta(null);
             setMensagem({ tipo: "sucesso", texto });
           }}
         />
       )}
-      {aberta && <GavetaDaPessoa key={aberta.id} u={aberta} nomeDoCargo={nomeDoCargo} agir={agir} aoFechar={() => setGaveta(null)} {...props} />}
+      {aberta && <GavetaDaPessoa key={aberta.id} u={aberta} nomeDoCargo={nomeDoCargo} agir={agir} recarregar={carregar} aoFechar={() => setGaveta(null)} {...props} />}
     </div>
   );
 }
@@ -449,20 +492,34 @@ type Agir = (url: string, metodo: string, corpo: unknown, sucesso: string) => Pr
 
 // ---------------------------------------------------------------- novo funcionário (gaveta)
 
-function NovoFuncionario({ cargos, agir, aoFechar, aoCriar }: { cargos: Opcao[]; agir: Agir; aoFechar: () => void; aoCriar: (texto: string) => void }) {
+type Readmissao = { matricula: number | null; nome: string; desligadoEm: string | null };
+
+function NovoFuncionario({ cargos, aoFechar, aoCriar }: { cargos: Opcao[]; aoFechar: () => void; aoCriar: (texto: string) => Promise<void> }) {
   const [sujo, setSujo] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [erro, setErro] = useState("");
+  // O CPF é de alguém desligado (decisão 0063): a gestão é avisada e confirma que é a mesma pessoa.
+  const [volta, setVolta] = useState<Readmissao | null>(null);
   const idDoForm = useId();
-  async function enviar(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const d = new FormData(e.currentTarget);
+  async function enviar(form: HTMLFormElement, readmitir: boolean) {
+    const d = new FormData(form);
     setEnviando(true);
     setErro("");
-    const r = await agir("/api/usuarios", "POST", { nome: d.get("nome"), login: d.get("login"), senha: d.get("senha"), cargo: d.get("cargo") }, "Funcionário criado.");
+    const corpo = { nome: d.get("nome"), login: d.get("login"), senha: d.get("senha"), cpf: d.get("cpf"), cargo: d.get("cargo"), ...(readmitir ? { readmitir: true } : {}) };
+    const r = await chamar<{ matricula: number | null; readmitida?: boolean; dados?: { readmitir?: Readmissao } }>("/api/usuarios", "POST", corpo);
     setEnviando(false);
-    if (r.tipo === "sucesso") aoCriar(r.texto);
-    else setErro(r.texto);
+    if (r.ok && r.dados) {
+      const m = formatarMatricula(r.dados.matricula);
+      await aoCriar(r.dados.readmitida ? `${String(corpo.nome)} voltou com a mesma matrícula, ${m}.` : `Funcionário criado. Matrícula ${m}.`);
+      return;
+    }
+    const pedido = r.status === 409 ? r.dados?.dados?.readmitir : undefined;
+    if (pedido) {
+      setVolta(pedido);
+      return;
+    }
+    setVolta(null);
+    setErro(r.mensagem);
   }
   return (
     <JanelaModal
@@ -480,23 +537,60 @@ function NovoFuncionario({ cargos, agir, aoFechar, aoCriar }: { cargos: Opcao[];
             {erro && <Aviso tipo="perigo">{erro}</Aviso>}
           </div>
           <BotaoCancelar />
-          <Botao type="submit" form={idDoForm} disabled={enviando}>
-            <Icone nome="ok" />
-            Criar funcionário
-          </Botao>
+          {volta ? (
+            <Botao
+              type="button"
+              disabled={enviando}
+              onClick={() => {
+                const form = document.getElementById(idDoForm);
+                if (form instanceof HTMLFormElement) void enviar(form, true);
+              }}
+            >
+              <Icone nome="ok" />
+              Trazer de volta
+            </Botao>
+          ) : (
+            <Botao type="submit" form={idDoForm} disabled={enviando}>
+              <Icone nome="ok" />
+              Criar funcionário
+            </Botao>
+          )}
         </>
       }
       sujo={sujo}
-      aoMexer={() => setSujo(true)}
+      aoMexer={() => {
+        setSujo(true);
+        setVolta(null);
+      }}
       aoFechar={aoFechar}
       data-testid="janela-funcionario"
     >
+      {volta && (
+        <Aviso tipo="atencao" data-testid="aviso-readmissao">
+          <strong>Esta pessoa já trabalhou aqui.</strong> {volta.nome}, matrícula {formatarMatricula(volta.matricula)}
+          {volta.desligadoEm ? `, desligada em ${volta.desligadoEm}` : ""}. Se for a mesma pessoa, toque em Trazer de volta: ela volta com a mesma
+          matrícula e o histórico dela, com o nome, o usuário, a senha e o cargo deste cadastro. Se não for, confira o CPF.
+        </Aviso>
+      )}
       <AjudaRecolhida>
-        <form id={idDoForm} className="hor-form" onSubmit={(e) => void enviar(e)} noValidate>
+        <form id={idDoForm} className="hor-form" onSubmit={(e) => {
+          e.preventDefault();
+          void enviar(e.currentTarget, false);
+        }} noValidate>
           <Campo rotulo="Nome" explicacao="Nome da pessoa como vai aparecer nas telas e nos registros." exemplo="Maria Silva (nome inventado)." name="nome" autoComplete="off" required />
           <Campo
+            rotulo="CPF"
+            explicacao="O CPF da pessoa. Não serve para entrar no sistema: liga a pessoa à matrícula dela, que o sistema dá sozinho. Na lista ele aparece escondido."
+            exemplo="123.456.789-09 (com ou sem pontos)."
+            name="cpf"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={14}
+            required
+          />
+          <Campo
             rotulo="Usuário (para entrar)"
-            explicacao="O nome que a pessoa digita para entrar. Sem espaços e sem letra maiúscula. Cada pessoa tem o seu."
+            explicacao="O nome que a pessoa digita para entrar (ela também pode entrar pela matrícula). Sem espaços e sem letra maiúscula, com pelo menos uma letra. Cada pessoa tem o seu."
             exemplo="maria.silva"
             name="login"
             autoComplete="off"
@@ -552,7 +646,8 @@ function GavetaDaPessoa({
   verUltimoAcesso,
   podeGerenciar,
   podeDesbloquear,
-}: Props & { u: Usuario; nomeDoCargo: (c: string) => string; agir: Agir; aoFechar: () => void }) {
+  recarregar,
+}: Props & { u: Usuario; nomeDoCargo: (c: string) => string; agir: Agir; recarregar: () => Promise<void>; aoFechar: () => void }) {
   const [aba, setAba] = useState<AbaDaPessoa>("dados");
   const [mensagem, setMensagem] = useState<Mensagem>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -567,6 +662,8 @@ function GavetaDaPessoa({
   const [cargoNovo, setCargoNovo] = useState(paraDar.some((c) => c.valor === "atendente") ? "atendente" : (paraDar[0]?.valor ?? ""));
   const cargoNovoValido = paraDar.some((c) => c.valor === cargoNovo) ? cargoNovo : (paraDar[0]?.valor ?? "");
   const exigeSegundoFator = u.cargos.some((c) => cargosComSegundoFator.includes(c));
+  // CPF (decisão 0063): também de quem está desligado (para a volta achar a matrícula); nunca o próprio.
+  const mexeNoCpf = !!u.cpf && podeGerenciar && !propria && u.cargos.every((c) => cargosQueDa.includes(c));
 
   async function fazer(url: string, metodo: string, corpo: unknown, sucesso: string): Promise<boolean> {
     setOcupado(true);
@@ -645,6 +742,14 @@ function GavetaDaPessoa({
           <dl className="fun-dados">
             <dt>Nome</dt>
             <dd>{u.nome}</dd>
+            {u.matricula !== null && (
+              <>
+                <dt>Matrícula</dt>
+                <dd className="fun-matricula" data-testid="matricula-da-pessoa-na-gaveta">
+                  {textoDaMatricula(u)}
+                </dd>
+              </>
+            )}
             <dt>Usuário</dt>
             <dd>{u.login}</dd>
             <dt>Situação</dt>
@@ -657,6 +762,8 @@ function GavetaDaPessoa({
             )}
           </dl>
           {verUltimoAcesso && <p className="fun-nota">Último acesso é a última entrada com usuário e senha (com o segundo fator, para quem tem), ou com o código no tablet da cozinha.</p>}
+          {u.matricula !== null && <p className="fun-nota">A matrícula é o número da pessoa: o sistema dá, nunca muda e serve para entrar no lugar do usuário (a senha continua).</p>}
+          {u.cpf && <CpfDaPessoa u={u} cpf={u.cpf} podeMexer={mexeNoCpf} recarregar={recarregar} />}
         </PainelDaAba>
 
         <PainelDaAba id="cargos" atual={aba} prefixo={prefixo}>
@@ -759,5 +866,81 @@ function GavetaDaPessoa({
         </PainelDaAba>
       </AjudaRecolhida>
     </JanelaModal>
+  );
+}
+
+// ---------------------------------------------------------------- CPF na gaveta (decisão 0063)
+
+function CpfDaPessoa({ u, cpf, podeMexer, recarregar }: { u: Usuario; cpf: CpfDaPessoa; podeMexer: boolean; recarregar: () => Promise<void> }) {
+  const [inteiro, setInteiro] = useState<string | null>(null);
+  const [novo, setNovo] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [mensagem, setMensagem] = useState<Mensagem>(null);
+  const rota = `/api/usuarios/${u.id}/cpf`;
+  async function mostrar() {
+    setOcupado(true);
+    setMensagem(null);
+    const r = await chamar<{ cpf: string }>(rota);
+    setOcupado(false);
+    if (r.ok && r.dados) setInteiro(r.dados.cpf);
+    else setMensagem({ tipo: "perigo", texto: r.mensagem });
+  }
+  async function gravar() {
+    setOcupado(true);
+    setMensagem(null);
+    const r = await chamar(rota, "POST", { cpf: novo });
+    setOcupado(false);
+    if (!r.ok) {
+      setMensagem({ tipo: "perigo", texto: r.mensagem });
+      return;
+    }
+    setNovo("");
+    setInteiro(null);
+    setMensagem({ tipo: "sucesso", texto: cpf.situacao === "informado" ? "CPF corrigido." : "CPF informado." });
+    await recarregar();
+  }
+  return (
+    <section className="fun-cpf" aria-label="CPF" data-testid="cpf-da-pessoa">
+      <h3 className="fun-gaveta__secao">CPF</h3>
+      <p className="fun-linha-do-selo">
+        {cpf.situacao === "informado" ? (
+          <span className="fun-matricula" data-testid="cpf-mostrado">
+            {inteiro ?? cpf.mascarado}
+          </span>
+        ) : (
+          <SeloDeSituacao situacao="atencao">{cpf.situacao === "pendente" ? "CPF pendente" : "CPF ilegível"}</SeloDeSituacao>
+        )}
+        {cpf.situacao === "informado" && podeMexer && (
+          <Botao variante="secundario" disabled={ocupado} onClick={() => (inteiro ? setInteiro(null) : void mostrar())}>
+            {inteiro ? "Esconder" : "Mostrar CPF"}
+          </Botao>
+        )}
+      </p>
+      <p className="fun-nota">
+        {cpf.situacao === "pendente"
+          ? "Cadastro de antes da matrícula: informe o CPF. Ele liga a pessoa à matrícula se um dia ela voltar."
+          : cpf.situacao === "ilegivel"
+            ? "O CPF guardado foi gravado em outro ambiente e não dá para ler aqui. Informe de novo."
+            : "Mostrar CPF fica registrado (quem viu e quando, sem o número)."}
+      </p>
+      {podeMexer && (
+        <div className="fun-dar">
+          <Campo
+            rotulo={cpf.situacao === "informado" ? `Corrigir o CPF de ${u.nome}` : `Informar o CPF de ${u.nome}`}
+            explicacao="O CPF da pessoa, com ou sem pontos. O anterior fica no histórico. Não serve para entrar no sistema."
+            exemplo="123.456.789-09"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={14}
+            value={novo}
+            onChange={(e) => setNovo(e.target.value.replace(/[^0-9.\- ]/g, ""))}
+          />
+          <Botao variante="secundario" disabled={ocupado || !novo.trim()} onClick={() => void gravar()}>
+            {cpf.situacao === "informado" ? "Corrigir CPF" : "Informar CPF"}
+          </Botao>
+        </div>
+      )}
+      <div aria-live="polite">{mensagem && <Aviso tipo={mensagem.tipo}>{mensagem.texto}</Aviso>}</div>
+    </section>
   );
 }

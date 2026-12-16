@@ -13,6 +13,7 @@ export function TituloDaTela({
   secoes,
   app,
   pessoa,
+  matricula,
   cargo,
   titulo: tituloDaPagina,
   pai,
@@ -22,6 +23,8 @@ export function TituloDaTela({
   secoes: { href: string; texto: string; grupo?: string }[];
   app?: string;
   pessoa: string;
+  /** Matrícula já formatada (0007; decisão 0063). Vazia: não mostra. */
+  matricula?: string;
   cargo: string;
   /** Nome da tela que não é item do menu (a página diz; ex.: "Minha conta"). */
   titulo?: string;
@@ -88,6 +91,11 @@ export function TituloDaTela({
           </span>
         )}
         <strong data-testid="nome-da-pessoa">{pessoa}</strong>
+        {matricula && (
+          <span className="casca__matricula" data-testid="matricula-da-pessoa">
+            Matrícula {matricula}
+          </span>
+        )}
         <span className="casca__cargo">
           <span className="casca__quem-rotulo">Cargo ativo: </span>
           <strong data-testid="cargo-ativo">{cargo}</strong>

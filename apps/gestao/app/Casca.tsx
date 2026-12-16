@@ -33,6 +33,7 @@ import { MenuDaGestao } from "./MenuDaGestao";
 import { BarraDeBaixo } from "./BarraDeBaixo";
 import { TrocarCargo } from "./TrocarCargo";
 import { Relogio, TituloDaTela } from "./TopoDaTela";
+import { formatarMatricula } from "@erp/dominio/matricula";
 
 export function nomeDoCargo(codigo: string | null): string {
   return codigo
@@ -162,6 +163,7 @@ export async function Casca({
               secoes={secoes}
               app={agrupado ? undefined : aplicativo?.nome}
               pessoa={ator.nome}
+              matricula={formatarMatricula(ator.matricula)}
               cargo={nomeDoCargo(ator.cargoAtivo)}
               titulo={titulo}
               pai={pai}
@@ -194,6 +196,11 @@ export async function Casca({
                 <p className="casca__conta-titulo" aria-hidden="true">
                   {ator.nome}
                 </p>
+                {ator.matricula != null && (
+                  <p className="casca__conta-matricula" data-testid="matricula-na-conta">
+                    Matrícula {formatarMatricula(ator.matricula)}
+                  </p>
+                )}
                 {ator.cargos.length > 1 && (
                   <TrocarCargo
                     ativo={ator.cargoAtivo ?? ""}

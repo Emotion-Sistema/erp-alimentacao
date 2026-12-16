@@ -225,6 +225,9 @@
 .casca .casca__quem > strong, .casca .casca__quem > span { display: inline; font-weight: 400; color: var(--cor-texto-suave); font-size: inherit; }
 .casca .casca__quem > strong::after { content: none; }
 .casca .casca__quem > .casca__app-nome::after { content: " ·" / ""; }
+/* Matrícula ao lado do nome (decisão 0063): números da mesma largura, sem cor própria. */
+.casca .casca__quem > .casca__matricula { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.casca .casca__quem > .casca__matricula::before { content: "· " / ""; }
 .casca .casca__quem > .casca__cargo {
   display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px;
   background: var(--cor-superficie); color: var(--cor-texto); font-size: 0.75rem;
@@ -248,7 +251,7 @@
     flex-direction: row-reverse; justify-content: flex-end; flex-wrap: wrap; overflow: hidden; white-space: nowrap;
     max-height: 1.375rem; row-gap: 4px;
   }
-  .casca .casca__quem > [data-testid="nome-da-pessoa"] { display: none; }
+  .casca .casca__quem > [data-testid="nome-da-pessoa"], .casca .casca__quem > .casca__matricula { display: none; }
   .casca .casca__quem > .casca__cargo { flex: none; order: -1; }
   .casca .casca__quem > .casca__app-nome { flex: none; }
 }

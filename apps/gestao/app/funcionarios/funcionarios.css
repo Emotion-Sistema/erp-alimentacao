@@ -95,3 +95,8 @@
 .fun-permissoes__bloco ul { list-style: none; margin: 0; padding: 0; }
 .fun-permissoes__bloco li { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); min-height: var(--alvo-controle); padding: 6px 0; border-top: 1px solid var(--cor-linha); }
 .fun-permissoes__bloco .fun-permissoes__frase { min-width: 0; font-weight: 400; }
+
+/* Matrícula e CPF (decisão 0063): números da mesma largura, sem cor própria. */
+.fun-matricula { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fun-cpf { display: grid; gap: var(--espaco-2); margin-top: var(--espaco-3); }
+.fun-cpf > * { margin: 0; }

@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Aviso, Botao, Icone, SeloDeSituacao } from "@erp/interface";
+import { formatarMatricula } from "@erp/dominio/matricula";
 import { AjudaRecolhida, BotaoExemplos, Campo } from "../Campo";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamar } from "../chamar";
@@ -41,6 +42,8 @@ type Registro = {
   ocorridoEm: string;
   usuarioId: number | null;
   usuarioNome: string | null;
+  /** Decisão 0063: a matrícula de quem fez (o autor técnico não tem). */
+  usuarioMatricula?: number | null;
   acao: string;
   resultado: Resultado;
   alvoTipo: string | null;
@@ -67,7 +70,7 @@ const SEM_FILTROS: Filtros = { acao: "", de: "", ate: "" };
 
 const NOME_DO_RESULTADO: Record<Resultado, string> = { permitido: "Permitido", recusado: "Recusado", falhou: "Falhou" };
 const SITUACAO_DO_RESULTADO = { permitido: "ok", recusado: "urgente", falhou: "atencao" } as const;
-const quemFez = (r: Registro) => r.usuarioNome ?? "Sistema ou visitante";
+const quemFez = (r: Registro) => (r.usuarioNome ? (r.usuarioMatricula != null ? `${r.usuarioNome} (${formatarMatricula(r.usuarioMatricula)})` : r.usuarioNome) : "Sistema ou visitante");
 const alvoDe = (r: Registro) => [r.alvoTipo, r.alvoId].filter((x) => x !== null && x !== undefined && x !== "").join(" ");
 const limitar = (t: string, n = 80) => (t.length > n ? `${t.slice(0, n)}...` : t);
 const textoDoValor = (v: unknown) => (v !== null && typeof v === "object" ? JSON.stringify(v) : String(v));
