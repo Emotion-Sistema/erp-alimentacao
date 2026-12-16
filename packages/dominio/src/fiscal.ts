@@ -633,6 +633,7 @@ type Opcoes = {
    * Só para testes: no lugar do relógio, o limite da chamada estoura quando esta promessa termina. Assim o resultado não
    * depende da velocidade da máquina (o relógio de verdade, numa máquina carregada, estoura antes de o emissor responder).
    * Sem isto (o worker de sempre): o relógio, com `limiteMs` (padrão LIMITE_DO_EMISSOR_MS).
+   * Em servidor é IGNORADO e vale o relógio (limitePorSinalPermitido): nem por engano o worker de produção usa isto.
    */
   limiteEsgotado?: (chamada: ChamadaAoEmissor) => Promise<unknown>;
   esperaSegundos?: number;
@@ -640,16 +641,27 @@ type Opcoes = {
 };
 type Chamada<T> = { ok: true; valor: T; ms: number } | { ok: false; erro: string; ms: number };
 
+/**
+ * O limite por sinal (`limiteEsgotado`, só de testes) vale aqui? Não em servidor nenhum: ERP_AMBIENTE=producao (que a
+ * produção é obrigada a declarar, infra/conferir-sem-simulador.sh) ou NODE_ENV=production (o padrão da imagem do
+ * servidor, infra/homologacao/Dockerfile: produção, homologação e treino). Lá ele é ignorado, sem erro, e o worker segue
+ * com o relógio de sempre (LIMITE_DO_EMISSOR_MS). Nos testes (vitest: NODE_ENV=test; tela: tsx, sem nenhum dos dois) vale.
+ */
+export function limitePorSinalPermitido(env: Partial<Record<"NODE_ENV" | "ERP_AMBIENTE", string>> = process.env): boolean {
+  return env.ERP_AMBIENTE !== "producao" && env.NODE_ENV !== "production";
+}
+
 /** Chama o emissor com limite de tempo. Erro, demora ou resposta inválida: "sem resposta" (desconhecida). */
 async function comLimite<T extends RespostaDoEmissor | RespostaDoCancelamento>(fazer: () => Promise<T>, opcoes: Opcoes, chamada: ChamadaAoEmissor): Promise<Chamada<T>> {
   const ms = opcoes.limiteMs ?? LIMITE_DO_EMISSOR_MS;
+  const sinal = opcoes.limiteEsgotado && limitePorSinalPermitido() ? opcoes.limiteEsgotado : undefined;
   const inicio = Date.now();
   let relogio: ReturnType<typeof setTimeout> | undefined;
   const p = Promise.resolve().then(fazer);
   p.catch(() => undefined); // a chamada que passou do limite pode terminar depois: sem erro solto
   const naoRespondeu = () => new Error(`O emissor não respondeu em ${ms / 1000} s.`);
-  const limite = opcoes.limiteEsgotado
-    ? opcoes.limiteEsgotado(chamada).then(() => Promise.reject(naoRespondeu()))
+  const limite = sinal
+    ? sinal(chamada).then(() => Promise.reject(naoRespondeu()))
     : new Promise<never>((_, nao) => (relogio = setTimeout(() => nao(naoRespondeu()), ms)));
   limite.catch(() => undefined); // o limite que estoura depois da resposta: sem erro solto
   try {

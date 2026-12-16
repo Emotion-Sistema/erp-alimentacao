@@ -10,7 +10,7 @@
  * Os códigos fiscais dos produtos daqui são FICTÍCIOS (só o formato vale); nenhum dado real.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   CARGOS_DO_FISCAL,
@@ -43,6 +43,7 @@ import {
   enviarRodada,
   estornarPagamento,
   lancarItem,
+  limitePorSinalPermitido,
   listarNotas,
   pedirCancelamentoDaNota,
   receberPagamento,
@@ -410,6 +411,103 @@ describe("timeout, demora, resposta duplicada e contingência", () => {
     await consultarNotasEmAberto(db, emissor, RAPIDO);
     await enviarNotasPendentes(db, emissor, RAPIDO);
     expect(await situacao(p.pedidoId)).toBe("autorizada");
+  });
+
+  /**
+   * O relógio do worker de sempre (10 s, decisão 0048), sem `limiteEsgotado` e sem esperar 10 s de verdade: o relógio do
+   * vitest (só setTimeout e clearTimeout) só anda quando o teste manda. A hora, o banco e as promessas seguem de verdade.
+   * `shouldClearNativeTimers`: o pool do PostgreSQL desarma os relógios de verdade que armou antes (conexão parada).
+   * O emissor segura a resposta da nota `referencia` até `soltar` (ou para sempre); `chamado` avisa que o worker já o
+   * chamou, e então o relógio do limite já está armado (comLimite o arma antes de chamar o emissor).
+   */
+  function emissorQueSegura(referencia: string) {
+    let chamou = () => undefined as void;
+    const chamado = new Promise<void>((r) => (chamou = r));
+    let soltar = () => undefined as void;
+    const solto = new Promise<void>((r) => (soltar = r));
+    const segura: EmissorFiscal = {
+      nome: emissor.nome,
+      simulacao: emissor.simulacao,
+      emitir: async (nota) => {
+        if (nota.referencia !== referencia) return emissor.emitir(nota);
+        chamou();
+        await solto;
+        return emissor.emitir(nota);
+      },
+      consultar: (r) => emissor.consultar(r),
+      cancelar: (e) => emissor.cancelar(e),
+    };
+    return { segura, chamado, soltar };
+  }
+  const relogioDoTeste = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldClearNativeTimers: true });
+  const SEM_ESPERA = { esperaSegundos: 0, perdidoSegundos: 0 };
+
+  it("o relógio de 10 s do worker espera o prazo: o emissor que responde aos 9.999 ms deixa a nota autorizada", async () => {
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    const { segura, chamado, soltar } = emissorQueSegura(p.referencia);
+    relogioDoTeste();
+    try {
+      const volta = enviarNotasPendentes(db, segura, SEM_ESPERA); // sem limiteMs nem limiteEsgotado: o padrão do worker
+      await chamado;
+      vi.advanceTimersByTime(9_999); // 1 ms antes dos 10 s: o limite não pode ter estourado
+      soltar(); // só agora o emissor responde
+      await volta;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await situacao(p.pedidoId)).toBe("autorizada");
+    expect(await respostas(p.pedidoId)).toEqual([{ operacao: "emitir", resultado: "autorizada" }]);
+    expect(await emissor.contar(p.referencia)).toMatchObject({ emitir: 1, autorizadas: 1 });
+  });
+
+  it("o relógio de 10 s do worker estoura no prazo: 9.999 ms sem resposta ainda espera; aos 10.000 ms vira 'sem resposta'", async () => {
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    const { segura: mudo, chamado } = emissorQueSegura(p.referencia); // nunca solta: o emissor não responde
+    relogioDoTeste();
+    let terminou = false;
+    try {
+      const volta = enviarNotasPendentes(db, mudo, SEM_ESPERA).finally(() => (terminou = true));
+      await chamado;
+      vi.advanceTimersByTime(9_999);
+      vi.advanceTimersByTime(1); // agora são 10.000 ms
+      await volta;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(terminou).toBe(true);
+    expect(await situacao(p.pedidoId)).toBe("enviando");
+    const detalhe = (await sql<{ detalhe: string }>`SELECT r.detalhe FROM fiscal_resposta r JOIN fiscal_envio e ON e.id = r.envio_id WHERE e.documento_id = ${await docId(p.pedidoId)}`.execute(db)).rows;
+    expect(detalhe.map((x) => x.detalhe)).toEqual(["O emissor não respondeu em 10 s."]);
+    // O emissor nunca a recebeu: a consulta a devolve a pendente e ela sai na volta seguinte.
+    await consultarNotasEmAberto(db, emissor, RAPIDO);
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    expect(await situacao(p.pedidoId)).toBe("autorizada");
+  });
+
+  it("o limite por sinal (só de testes) é ignorado em servidor: lá vale o relógio do worker", async () => {
+    expect(limitePorSinalPermitido({ NODE_ENV: "test" })).toBe(true); // vitest
+    expect(limitePorSinalPermitido({})).toBe(true); // o script de dados da tela (tsx)
+    expect(limitePorSinalPermitido({ NODE_ENV: "production" })).toBe(false); // toda imagem de servidor
+    expect(limitePorSinalPermitido({ NODE_ENV: "production", ERP_AMBIENTE: "homologacao" })).toBe(false);
+    expect(limitePorSinalPermitido({ NODE_ENV: "test", ERP_AMBIENTE: "producao" })).toBe(false);
+    // No worker: um sinal que já chega esgotado viraria "sem resposta" na hora. Com ERP_AMBIENTE=producao ele é ignorado,
+    // vale o relógio (que aqui não anda: só a resposta do emissor decide) e a nota é autorizada.
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    const antes = process.env.ERP_AMBIENTE;
+    process.env.ERP_AMBIENTE = "producao";
+    relogioDoTeste();
+    try {
+      await enviarNotasPendentes(db, emissor, { ...SEM_ESPERA, limiteEsgotado: () => Promise.resolve() });
+    } finally {
+      vi.useRealTimers();
+      if (antes === undefined) delete process.env.ERP_AMBIENTE;
+      else process.env.ERP_AMBIENTE = antes;
+    }
+    expect(await situacao(p.pedidoId)).toBe("autorizada");
+    expect(await respostas(p.pedidoId)).toEqual([{ operacao: "emitir", resultado: "autorizada" }]);
   });
 
   it("resposta duplicada: o emissor responde 'já autorizada' e duas consultas ao mesmo tempo trazem a mesma nota: uma autorização só", async () => {
