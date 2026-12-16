@@ -4,11 +4,16 @@
 # (o Caddy usa certificado próprio). Confere: migrações com papéis separados, saúde com a
 # versão, HTTPS com cabeçalhos, login de verdade pelo proxy (origem e cookie Secure) e que
 # o aplicativo não apaga nem muda o esquema. Uso: bash infra/homologacao/ensaio-local.sh
+# Sem "comando | grep -q" nem "| head" (com pipefail, quem para cedo mata o comando anterior com SIGPIPE e a linha falha
+# mesmo com o resultado certo; foi o "login pelo proxy" falso de 16/12): a saída vai para variável.
+# Duas obras na mesma máquina: cada uma com o seu ERP_ENSAIO_PROJETO (padrão erp-ensaio) e ERP_VERSAO_ENSAIO (padrão
+# eeee..., o nome da imagem montada).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-VERSAO="$(printf '%040d' 0 | tr 0 e)"   # um "commit" de mentira, 40 caracteres
+VERSAO="${ERP_VERSAO_ENSAIO:-$(printf '%040d' 0 | tr 0 e)}"   # um "commit" de mentira, 40 caracteres
+PROJETO="${ERP_ENSAIO_PROJETO:-erp-ensaio}"
 TEMP="$(mktemp -d)"
-trap 'ERP_VERSAO="$VERSAO" docker compose -p erp-ensaio --env-file "$TEMP/erp.env" -f infra/homologacao/compose.yml --profile ferramentas down -v >/dev/null 2>&1 || true; rm -rf "$TEMP"' EXIT
+trap 'ERP_VERSAO="$VERSAO" docker compose -p "$PROJETO" --env-file "$TEMP/erp.env" -f infra/homologacao/compose.yml --profile ferramentas down -v >/dev/null 2>&1 || true; rm -rf "$TEMP"' EXIT
 # Portas livres agora (a máquina do CI pode ter 80/443 ocupadas). As URLs continuam as de sempre:
 # o curl conecta nessas portas com --connect-to, sem mudar o endereço nem o Host.
 porta_livre() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
@@ -31,7 +36,7 @@ ERP_PORTA_HTTP=$PORTA_HTTP
 ERP_PORTA_HTTPS=$PORTA_HTTPS
 FIM
 mkdir -p "$TEMP/caddy"
-compose() { ERP_VERSAO="$VERSAO" docker compose -p erp-ensaio --env-file "$TEMP/erp.env" -f infra/homologacao/compose.yml "$@"; }
+compose() { ERP_VERSAO="$VERSAO" docker compose -p "$PROJETO" --env-file "$TEMP/erp.env" -f infra/homologacao/compose.yml "$@"; }
 falha() { echo "ENSAIO FALHOU: $*"; compose logs --tail 40 || true; exit 1; }
 ok() { echo "ok: $*"; }
 
@@ -169,16 +174,18 @@ ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recus
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }
 for _ in $(seq 1 60); do
-  curlk gestao.localhost "https://gestao.localhost/api/saude" | grep -q "\"versao\":\"$VERSAO\"" && break
+  saude="$(curlk gestao.localhost "https://gestao.localhost/api/saude" || true)"
+  grep -q "\"versao\":\"$VERSAO\"" <<<"$saude" && break
   sleep 2
 done
-curlk gestao.localhost "https://gestao.localhost/api/saude" | grep -q "\"versao\":\"$VERSAO\"" || falha "saúde pelo HTTPS"
+saude="$(curlk gestao.localhost "https://gestao.localhost/api/saude" || true)"
+grep -q "\"versao\":\"$VERSAO\"" <<<"$saude" || falha "saúde pelo HTTPS"
 ok "saúde pelo HTTPS mostra a versão"
 
 cab="$(curlk gestao.localhost -D - -o /dev/null https://gestao.localhost/)"
-echo "$cab" | grep -qi '^x-robots-tag: noindex' || falha "sem X-Robots-Tag"
-echo "$cab" | grep -qi '^strict-transport-security' || falha "sem HSTS"
-echo "$cab" | grep -qi '^x-powered-by' && falha "mostra X-Powered-By"
+grep -qi '^x-robots-tag: noindex' <<<"$cab" || falha "sem X-Robots-Tag"
+grep -qi '^strict-transport-security' <<<"$cab" || falha "sem HSTS"
+grep -qi '^x-powered-by' <<<"$cab" && falha "mostra X-Powered-By"
 for app in loja site; do
   [ "$(curlk "$app.localhost" -o /dev/null -w '%{http_code}' "https://$app.localhost/")" = 200 ] || falha "$app não abriu"
 done
@@ -189,8 +196,9 @@ ok "cabeçalhos de segurança, loja e site no ar, HTTP vai para HTTPS; a loja l�
 
 corpo='{"login":"dono.ensaio","senha":"senha-do-ensaio-123"}'
 r="$(curlk gestao.localhost -D - -o "$TEMP/resp" -H 'content-type: application/json' -H 'origin: https://gestao.localhost' -d "$corpo" https://gestao.localhost/api/sessao)"
-echo "$r" | head -1 | grep -q ' 200' || { cat "$TEMP/resp"; falha "login pelo proxy"; }
-echo "$r" | grep -i '^set-cookie: __Host-erp_sessao=' | grep -q 'Secure' || falha "cookie de sessão sem Secure ou sem o prefixo __Host-"
+[[ "${r%%$'\n'*}" == *" 200"* ]] || { echo "${r%%$'\n'*}"; cat "$TEMP/resp"; falha "login pelo proxy"; }
+cookie="$(grep -i '^set-cookie: __Host-erp_sessao=' <<<"$r" || true)"
+grep -q 'Secure' <<<"$cookie" || falha "cookie de sessão sem Secure ou sem o prefixo __Host-"
 grep -q '"segundoFator":"pendente"' "$TEMP/resp" || falha "dono entrou sem pedir o segundo fator"
 r="$(curlk gestao.localhost -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://outro-site.exemplo' -d "$corpo" https://gestao.localhost/api/sessao)"
 [ "$r" = 403 ] || falha "login de outra origem não foi recusado ($r)"
@@ -200,7 +208,13 @@ ip="$(sql "SELECT ip FROM sessao ORDER BY criada_em DESC LIMIT 1")"
 [ -n "$ip" ] || falha "IP de quem entrou não chegou pelo proxy"
 ok "IP de quem entrou registrado (veio do Caddy)"
 
-compose ps --status running --services | grep -qx worker || falha "worker parado"
+servicos="$(compose ps --status running --services)"
+grep -qx worker <<<"$servicos" || falha "worker parado"
+# O worker cria a fila quando começa; com a máquina carregada pode levar alguns segundos (espera como a da saúde).
+for _ in $(seq 1 60); do
+  sql "SELECT count(*) FROM fila.job" >/dev/null 2>&1 && break
+  sleep 2
+done
 sql "SELECT count(*) FROM fila.job" >/dev/null || falha "worker não criou a fila"
 ok "worker de pé com a fila no esquema próprio"
 echo "ENSAIO DA HOMOLOGAÇÃO: tudo certo."

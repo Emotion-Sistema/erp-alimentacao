@@ -17,8 +17,23 @@ install -d -m 700 "$RAIZ/copias"
 
 log() { echo "[erp-atualizar] $*"; }
 
-exec 9>"$ESTADO/trava"
-flock -n 9 || { log "outra atualização em andamento"; exit 0; }
+# Trava: uma atualização por vez. Quando o atualizador passa a vez para o da versão nova (processo filho, mais abaixo;
+# decisão 0067), o novo herda o descritor 9 já travado e NÃO o reabre: quem passou a vez continua segurando a trava até
+# o novo terminar. ERP_ATUALIZADOR_TROCADO sem o descritor 9 aberto (alguém exportou à mão) não vale: é uma execução
+# comum. Com o descritor 9 aberto, ele tem de ser o próprio arquivo da trava; se for outro, recusa.
+if [ -n "${ERP_ATUALIZADOR_TROCADO:-}" ] && { true >&9; } 2>/dev/null; then
+  fd9="$(stat -L -c '%d:%i' "/proc/$$/fd/9" 2>/dev/null || true)"
+  trava="$(stat -c '%d:%i' "$ESTADO/trava" 2>/dev/null || true)"
+  if [ -z "$fd9" ] || [ "$fd9" != "$trava" ]; then
+    log "RECUSADO: ERP_ATUALIZADOR_TROCADO com o descritor 9 fora da trava ($ESTADO/trava)"
+    exit 1
+  fi
+  flock -n 9 || { log "outra atualização em andamento"; exit 0; }
+else
+  unset ERP_ATUALIZADOR_TROCADO
+  exec 9>"$ESTADO/trava"
+  flock -n 9 || { log "outra atualização em andamento"; exit 0; }
+fi
 # Restauração do banco em andamento ou esperando conferência (E22, decisão 0049, B1): não sobe banco (que podia nascer
 # vazio), não liga o worker antes da reconciliação, não troca versão. Só o "erp backup proteger" tira a trava.
 if [ -f "$ESTADO/restauracao-pendente" ]; then
@@ -95,15 +110,58 @@ if [ -n "$atual" ] && ! git -C "$CODIGO" merge-base --is-ancestor "$atual" "$nov
   log "RECUSADA: $novo não vem depois da versão no ar ($atual)"; echo "$novo" >> "$ESTADO/recusadas"; exit 1
 fi
 
-tentativas="$(cat "$ESTADO/tentativas-$novo" 2>/dev/null || echo 0)"
-if [ "$tentativas" -ge 3 ]; then
-  log "versão $novo falhou 3 vezes; não tento mais (erp atualizar --de-novo para tentar)"
-  echo "$novo" >> "$ESTADO/recusadas"
-  exit 1
-fi
-echo $((tentativas + 1)) > "$ESTADO/tentativas-$novo"
+if [ -n "${ERP_ATUALIZADOR_TROCADO:-}" ]; then
+  # Este é o atualizador da versão nova, que recebeu a vez (abaixo). A tentativa já foi contada por quem passou a vez.
+  if [ "$ERP_ATUALIZADOR_TROCADO" != "$novo" ]; then
+    log "a versão da homologação mudou durante a troca do atualizador ($ERP_ATUALIZADOR_TROCADO -> $novo); sigo no próximo minuto"
+    exit 0
+  fi
+  tentativas=$(( $(cat "$ESTADO/tentativas-$novo" 2>/dev/null || echo 1) - 1 ))
+else
+  tentativas="$(cat "$ESTADO/tentativas-$novo" 2>/dev/null || echo 0)"
+  if [ "$tentativas" -ge 3 ]; then
+    log "versão $novo falhou 3 vezes; não tento mais (erp atualizar --de-novo para tentar)"
+    echo "$novo" >> "$ESTADO/recusadas"
+    exit 1
+  fi
+  echo $((tentativas + 1)) > "$ESTADO/tentativas-$novo"
 
-log "versão nova $novo (no ar: ${atual:-nenhuma})"
+  # O ATUALIZADOR DA VERSÃO NOVA FAZ A IMPLANTAÇÃO (decisão 0067). Antes, só se trocava DEPOIS de uma implantação dar
+  # certo: se a versão nova exigisse algo que só o atualizador novo cria (uma senha no erp.env, por exemplo), a
+  # implantação falhava e o atualizador nunca era trocado (homologação presa em 93bf440 de 10/12 a 16/12).
+  # Só chega aqui um commit que já passou por "está na main" e "vem depois da versão no ar" (acima).
+  # O de /opt/erp/bin continua o mesmo até a versão nova subir (troca no fim do arquivo): se o novo tiver defeito, o
+  # instalado, que funciona, segue no comando e passa a vez ao da versão seguinte quando ela chegar.
+  candidato="$ESTADO/atualizar-da-versao-nova.sh"
+  rm -f "$candidato.tmp"
+  if ! git -C "$CODIGO" show "$novo:infra/homologacao/atualizar.sh" > "$candidato.tmp" 2>/dev/null; then
+    log "a versão $novo não tem infra/homologacao/atualizar.sh; sigo com o atualizador atual"
+  elif cmp -s "$candidato.tmp" "${BASH_SOURCE[0]}"; then
+    : # o mesmo que está rodando: nada a trocar
+  elif ! bash -n "$candidato.tmp"; then
+    log "o atualizar.sh da versão $novo tem erro de sintaxe; sigo com o atualizador atual"
+  else
+    chmod 700 "$candidato.tmp"
+    mv -f "$candidato.tmp" "$candidato"
+    log "o atualizador da versão $novo é diferente do atual: passo a vez para ele antes de implantar"
+    # Uma vez só: o novo vê ERP_ATUALIZADOR_TROCADO e não passa a vez de novo (e se compara com ele mesmo, igual).
+    # Roda como processo filho, não com exec: este espera, segurando a trava (o descritor 9 vai junto para o filho), e
+    # confere o resultado. Se o novo sair com erro e a versão no ar continuar a anterior, ele pode ter parado no meio
+    # (por exemplo, um erro de lógica depois de subir os aplicativos novos, sem a conferência de saúde): este volta a
+    # versão anterior, como o voltar() faz. A tentativa já foi contada acima; aqui não conta de novo.
+    resultado=0
+    ERP_ATUALIZADOR_TROCADO="$novo" bash "$candidato" || resultado=$?
+    if [ "$resultado" != 0 ] && [ -n "$atual" ] && [ "$(cat "$ESTADO/atual" 2>/dev/null || true)" = "$atual" ]; then
+      log "o atualizador da versão $novo saiu com erro ($resultado) e a versão no ar continua $atual: confiro a volta"
+      git -C "$CODIGO" checkout --quiet --force --detach "$atual" || log "não consegui voltar o código para $atual"
+      compose "$atual" up -d --remove-orphans gestao loja site worker caddy || log "não consegui voltar; veja erp registros"
+    fi
+    exit "$resultado"
+  fi
+  rm -f "$candidato.tmp"
+fi
+
+log "versão nova $novo (no ar: ${atual:-nenhuma}; tentativa $((tentativas + 1)) de 3)"
 git -C "$CODIGO" checkout --quiet --force --detach "$novo"
 
 voltar() {
@@ -169,9 +227,12 @@ reinicios="$(docker inspect -f '{{.RestartCount}}' "$(compose "$novo" ps -q work
 
 [ -n "$atual" ] && echo "$atual" > "$ESTADO/anterior"
 echo "$novo" > "$ESTADO/atual"
-rm -f "$ESTADO/tentativas-$novo"
-# O próprio atualizador vem do commit novo (troca atômica: a execução de agora não é afetada).
-# Só troca se o script novo for bash válido; o anterior fica guardado.
+# A contagem desta e as que sobraram de versões que não subiram (a homologação só anda para a frente: não voltam).
+rm -f "$ESTADO"/tentativas-*
+# A versão nova subiu: o atualizador dela passa a ser o instalado (troca atômica: a execução de agora não é afetada).
+# Só troca se o script novo for bash válido; o anterior fica guardado. O comando erp também só troca aqui, com a
+# versão já no ar: ele usa o compose da versão no ar, e um erp novo com a versão velha poderia não combinar.
+rm -f "$ESTADO/atualizar-da-versao-nova.sh"
 if bash -n "$CODIGO/infra/homologacao/atualizar.sh"; then
   cp -f "$RAIZ/bin/atualizar.sh" "$RAIZ/bin/atualizar.sh.anterior" 2>/dev/null || true
   install -m 755 "$CODIGO/infra/homologacao/atualizar.sh" "$RAIZ/bin/atualizar.sh.novo" && mv -f "$RAIZ/bin/atualizar.sh.novo" "$RAIZ/bin/atualizar.sh"
