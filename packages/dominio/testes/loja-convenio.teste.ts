@@ -981,4 +981,78 @@ describe("segunda revisão da 0062: a loja não repete nem forja a linha do conv
     // O pedido de teste fica encerrado (cancelado), como um "Pagar" que não terminou.
     await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${l.pedido}, 'cancelado', ${l.sis})`.execute(loja);
   });
+
+  /**
+   * 3ª revisão (A3): a virada da meia-noite sem esperar por ela. Numa transação desfeita no fim, a unidade do site passa a
+   * um fuso feito na hora (com segundos), em que o início da transação cai às 23:59:59 locais; a conexão vira a loja
+   * (SET LOCAL ROLE erp_loja), faz o começo do "Pagar", espera passar da meia-noite local e roda `passos` com o dia do
+   * início e o dia de agora. `antes` roda ainda como dono do banco (para trocar o prazo da folga no teste da transação velha).
+   */
+  const naVirada = (
+    c: Conta,
+    pratoId: number,
+    passos: (trx: Banco, l: Linha, dias: { inicio: string; agora: string }) => Promise<void>,
+    opcoes: { antes?: (trx: Banco) => Promise<void>; esperarAte?: string } = {},
+  ) =>
+    db.transaction().execute(async (trx) => {
+      const { fuso } = (
+        await sql<{ fuso: string }>`SELECT 'XYZ' || CASE WHEN o >= 0 THEN '-' ELSE '+' END || to_char(make_interval(secs => abs(o)), 'HH24:MI:SS') AS fuso
+          FROM (SELECT CASE WHEN o > 43200 THEN o - 86400 ELSE o END AS o
+                  FROM (SELECT ((86399 - floor(extract(epoch FROM (now() AT TIME ZONE 'UTC')::time)))::int % 86400 + 86400) % 86400 AS o) a) b`.execute(trx)
+      ).rows[0]!;
+      await sql`UPDATE unidade SET fuso_horario = ${fuso} WHERE id = (SELECT id FROM site_unidade)`.execute(trx);
+      const inicio = (await sql<{ d: string; h: string }>`SELECT (now() AT TIME ZONE ${fuso})::date::text AS d, to_char(now() AT TIME ZONE ${fuso}, 'HH24:MI:SS') AS h`.execute(trx)).rows[0]!;
+      expect(inicio.h).toBe("23:59:59");
+      await opcoes.antes?.(trx);
+      await sql`SET LOCAL ROLE erp_loja`.execute(trx);
+      const l = await semDesconto(trx, c, pratoId);
+      // Espera a meia-noite local (no máximo 1 segundo depois do início) ou o instante pedido, o que vier depois.
+      await sql`SELECT pg_sleep(greatest(0, extract(epoch FROM greatest(
+          (date_trunc('day', now() AT TIME ZONE ${fuso}) + interval '1 day') AT TIME ZONE ${fuso},
+          now() + ${opcoes.esperarAte ?? "0 seconds"}::interval) - clock_timestamp()) + 0.05))`.execute(trx);
+      const agora = (await sql<{ d: string }>`SELECT (clock_timestamp() AT TIME ZONE ${fuso})::date::text AS d`.execute(trx)).rows[0]!.d;
+      expect(agora).not.toBe(inicio.d);
+      await passos(trx, l, { inicio: inicio.d, agora });
+      throw new Error("desfaz");
+    });
+  const HOJE = /com o dia de hoje na loja/;
+
+  it("3ª revisão (A3): um \"Pagar\" que atravessa a meia-noite grava com o dia do início ou o de agora; o dia anterior ao início é recusado", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta();
+    await c.aprovar();
+    // O dia do início (já é ontem na loja): aceito pela folga da meia-noite.
+    await expect(naVirada(c, b.prato, (trx, l, d) => gravarLinha(trx, { ...l, dia: d.inicio }).then(() => undefined))).rejects.toThrow(/desfaz/);
+    // O dia de agora: aceito.
+    await expect(naVirada(c, b.prato, (trx, l, d) => gravarLinha(trx, { ...l, dia: d.agora }).then(() => undefined))).rejects.toThrow(/desfaz/);
+    // O dia antes do início: recusado.
+    await expect(
+      naVirada(c, b.prato, async (trx, l, d) => {
+        const ontem = (await sql<{ d: string }>`SELECT (${d.inicio}::date - 1)::text AS d`.execute(trx)).rows[0]!.d;
+        await gravarLinha(trx, { ...l, dia: ontem });
+      }),
+    ).rejects.toThrow(HOJE);
+  });
+
+  it("3ª revisão (A3): a folga da meia-noite tem prazo de 5 minutos: a transação velha não grava o dia do início", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta();
+    await c.aprovar();
+    // O prazo de verdade, no gatilho que a migração criou: 5 minutos, escrito uma vez só.
+    const PRAZO = "clock_timestamp() - now() < interval '5 minutes'";
+    const def = (await sql<{ def: string }>`SELECT pg_get_functiondef('pedido_desconto_confere_loja'::regproc) AS def`.execute(db)).rows[0]!.def;
+    expect(def.split(PRAZO).length - 1).toBe(1);
+    // Para não esperar 5 minutos, só nesta transação (desfeita no fim) o prazo vira 2 segundos e a loja espera 2,5.
+    const prazoCurto = {
+      antes: (trx: Banco) => sql.raw(def.replace(PRAZO, "clock_timestamp() - now() < interval '2 seconds'")).execute(trx).then(() => undefined),
+      esperarAte: "2.5 seconds",
+    };
+    // A transação velha, já depois da meia-noite: o dia do início é recusado...
+    await expect(naVirada(c, b.prato, (trx, l, d) => gravarLinha(trx, { ...l, dia: d.inicio }).then(() => undefined), prazoCurto)).rejects.toThrow(HOJE);
+    // ...e o dia de agora continua aceito (o prazo só tira a folga).
+    await expect(naVirada(c, b.prato, (trx, l, d) => gravarLinha(trx, { ...l, dia: d.agora }).then(() => undefined), prazoCurto)).rejects.toThrow(/desfaz/);
+    // A troca do prazo foi só desta transação: o gatilho continua com 5 minutos.
+    const depois = (await sql<{ def: string }>`SELECT pg_get_functiondef('pedido_desconto_confere_loja'::regproc) AS def`.execute(db)).rows[0]!.def;
+    expect(depois).toBe(def);
+  });
 });

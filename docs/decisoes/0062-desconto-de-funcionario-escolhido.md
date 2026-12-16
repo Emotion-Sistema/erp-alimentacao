@@ -1,8 +1,10 @@
 # 0062: desconto de funcionário escolhido a dedo pela gerência (uma chave no cadastro)
 
 - Data: 16/12/2026
-- Status: hipóteses aprovadas. Está no **PR 328** (branch `feat/desconto-funcionario-escolhido`, migração **0080**),
-  em revisão. A regra vem do responsável (15/12/2026, ideia 19 do cliente). Hipóteses aprovadas pelo responsável em
+- Status: hipóteses aprovadas. Está no **PR 328** (branch `feat/desconto-funcionario-escolhido`, migração **0080**).
+  Revisor: 1ª e 2ª rodadas APROVADO COM AJUSTES; **3ª rodada (16/12/2026) APROVADO COM AJUSTES**, ajustes feitos no mesmo
+  PR (prazo de 5 minutos na folga da meia-noite, item 3; dois riscos registrados em Consequências), com a main juntada
+  (migração 0082). A regra vem do responsável (15/12/2026, ideia 19 do cliente). Hipóteses aprovadas pelo responsável em
   16/12/2026 ("Ok para tudo!", na página de andamento). Depois do "ok", a revisão (APROVADO COM AJUSTES) mudou a H2 só num
   caso: quem estava sem cargo na migração e ganha cargo depois (item 6).
 - Assunto da sessão: desconto de funcionário (RC-13 §3a; RC-12; RC-17; continua as decisões 0038, 0041, 0053, 0059 e 0061)
@@ -71,7 +73,9 @@ O percentual continua o mesmo de antes (Configurações, só sócio investidor e
   caixa e o detalhe da fatura usam a **última** linha de cada pedido, o uso do mês da pessoa caía de R$ 20,00 para R$ 0,00.
   Agora, quando quem grava é a loja, o banco também recusa se: o pedido já tem desconto; já tem Pago, cobrança, rodada
   enviada ou fim; a versão do convênio não é a atual; o dia não é o de hoje na unidade do pedido (o relógio do "Pagar"; o
-  início da transação também vale, para o "Pagar" que atravessa a meia-noite); ou o valor que conta no limite não é o
+  dia do início da transação também vale, para o "Pagar" que atravessa a meia-noite, mas só se a transação começou há
+  menos de 5 minutos: terceira revisão, porque a loja pode desligar os próprios limites de tempo e deixar uma transação
+  aberta da noite para o dia, gravando o dia de ontem); ou o valor que conta no limite não é o
   refeito pelos itens do próprio pedido (a mesma conta da fatura: os itens que valem, menos o desconto). Nada disso
   depende da chave de idempotência do "Pagar". O pedido fica travado durante a conferência, e a gravação só é aceita em
   READ COMMITTED: duas gravações ao mesmo tempo entram uma de cada vez, e a segunda vê a primeira e é recusada. O "Pagar"
@@ -160,8 +164,25 @@ gerente (`gerente_geral`) mudam a chave; o Gerente que não é sócio só vê.
 - Uma tabela da chave, uma de histórico, cinco funções e quatro gatilhos (migração 0080, reversível; a volta recusa com
   mudança gravada ou tentativa "sem_desconto").
 - A matrícula (0081/0063) mexe na mesma tela: quem entrar depois junta a main.
+- A main já tem a migração 0082 (capacidade por quem entrou, decisão 0065), de número maior que a 0080. O migrador aplica
+  as que faltam em ordem de número, então num banco novo a 0080 vem antes; as duas só dão permissões nas próprias funções,
+  e a ordem não muda o resultado. Mas `pnpm banco:reverter` desfaz primeiro a 0082 (a de maior número).
 - Riscos: um desligar pode esperar alguns instantes um "Pagar" em andamento (a transação do pedido é curta); o código do
   autenticador do sócio gasto no caixa não serve para entrar nos mesmos 30 segundos.
+- Risco aceito por agora (terceira revisão, A4): **no convênio em que a pessoa paga, o preço do item é gravado pela loja e
+  ninguém confere.** Uma loja comprometida pode gravar um prato de R$ 25,00 a R$ 3,00: o limite da pessoa conta o valor
+  baixo e a cobrança online também sai baixa. Fica assim por agora porque: (1) a decisão 0060, item 5, já aceita isso
+  para os itens pagos online (quem confere o valor cobrado é o provedor, e o pedido segue com o preço aplicado); (2)
+  baixar o preço baixa o desconto junto (o desconto é uma parte do preço), então não se ganha desconto a mais, só se
+  cobra menos, o mesmo que a loja comprometida já faria sem convênio; (3) onde o dinheiro é da empresa (a fatura), a
+  decisão 0078 refaz o preço exato do cardápio e recusa o preço errado.
+- Caminho estreito conhecido (terceira revisão, A5): uma pessoa **desligada na hora da migração** (fica sem a linha da
+  chave), com um cargo que já tinha antes, e **reativada** depois. Para ela, o aplicativo (`erp_app`) poderia ligar a
+  função do primeiro cargo a uma **tabela temporária** e gravar a chave "sim" com um autor forjado e sem histórico. O
+  caminho exige duas coisas que não existem no servidor: o direito de criar tabela temporária (TEMP), que a implantação
+  não dá (`papeis.ts` tira tudo do PUBLIC no banco e devolve só CONNECT; no banco de teste o direito existe), e uma
+  reativação de funcionário, que o sistema não oferece (só desligar; "reativar" está entre as pendências da 0042). Se um
+  dia houver reativação, ela deve passar pela mesma regra do primeiro cargo.
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/funcionario-desconto.teste.ts` (PostgreSQL real): o padrão (sim, menos contador; o técnico
@@ -186,6 +207,12 @@ gerente (`gerente_geral`) mudam a chave; o Gerente que não é sócio só vê.
   ao mesmo tempo em duas conexões (a segunda espera e é recusada). `funcionario-desconto.teste.ts`: o gatilho temporário
   do aplicativo (a prova do revisor, a função do primeiro cargo numa tabela temporária e o mesmo com o cargo de verdade)
   recusado. 10 mutações conferidas (cada recusa desfeita sozinha faz um teste falhar).
+- Terceira revisão (16/12/2026), `loja-convenio.teste.ts`, pelo papel da loja: a virada da meia-noite sem esperar por ela
+  (a unidade passa, numa transação desfeita no fim, a um fuso em que o início da transação cai às 23:59:59): o dia do
+  início e o de agora aceitos, o dia anterior recusado; e a transação velha (o prazo trocado para 2 segundos só naquela
+  transação, e o teste confere que o gatilho tem 5 minutos, escrito uma vez) recusada com o dia do início, aceita com o
+  de agora. Mutações conferidas: sem a folga, os dois testes falham; sem o prazo, e com o prazo anulado (`OR true`), o
+  da transação velha falha.
 - `apps/gestao/testes/desconto-funcionario-api.teste.ts`: cada cargo pela API (200 e a chave muda com o histórico; 403, a
   chave igual e a recusa na auditoria); a própria chave 403; 401 sem sessão. `matriz-api.teste.ts` e `matriz.teste.ts`.
 - Os testes da loja e do código (`loja-codigo-funcionario`, `cliente-conta`, `loja-papel`) e o `ensaio-local.sh` (o

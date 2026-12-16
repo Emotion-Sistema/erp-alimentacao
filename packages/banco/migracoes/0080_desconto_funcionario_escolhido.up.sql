@@ -275,9 +275,13 @@ BEGIN
      OR EXISTS (SELECT 1 FROM pedido_fim x WHERE x.pedido_id = NEW.pedido_id) THEN
     RAISE EXCEPTION 'A loja online só grava o desconto do convênio antes do Pago, da cobrança e do envio para a cozinha.' USING ERRCODE = 'check_violation';
   END IF;
-  -- O dia de hoje na unidade do pedido (o mesmo relógio do "Pagar", agoraNaLoja). O início da transação também vale: um
-  -- "Pagar" que atravessa a meia-noite não é recusado aqui (a fatura da empresa confere o dia de novo, na 0078).
-  SELECT (clock_timestamp() AT TIME ZONE u.fuso_horario)::date, (now() AT TIME ZONE u.fuso_horario)::date INTO v_agora, v_inicio
+  -- O dia de hoje na unidade do pedido (o mesmo relógio do "Pagar", agoraNaLoja). O dia do início da transação também
+  -- vale, mas só se ela começou há menos de 5 minutos: um "Pagar" que atravessa a meia-noite não é recusado aqui, e uma
+  -- transação deixada aberta (a loja pode desligar os próprios limites de tempo) não grava o dia de ontem (3ª revisão,
+  -- A3). A fatura da empresa confere o dia de novo, na 0078.
+  SELECT (clock_timestamp() AT TIME ZONE u.fuso_horario)::date,
+         CASE WHEN clock_timestamp() - now() < interval '5 minutes' THEN (now() AT TIME ZONE u.fuso_horario)::date END
+    INTO v_agora, v_inicio
   FROM unidade u WHERE u.id = o.unidade_id;
   IF NEW.convenio_dia IS NULL OR v_agora IS NULL
      OR (NEW.convenio_dia IS DISTINCT FROM v_agora AND NEW.convenio_dia IS DISTINCT FROM v_inicio) THEN
