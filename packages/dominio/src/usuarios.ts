@@ -384,22 +384,28 @@ export async function desligarUsuario(db: Banco, ator: Ator | null, usuarioId: n
 
 const dadosCpf = z.object({ cpf: z.string({ error: "Informe o CPF (11 números)." }).max(40) }).strict();
 
-/** Ninguém informa nem vê o próprio CPF pela gestão: outra pessoa da gerência faz (como os cargos). */
-async function naoEmSi(db: Banco, quem: Ator, usuarioId: number, operacao: string) {
-  if (usuarioId === quem.usuarioId) await recusar(db, quem, operacao, usuarioId, "proprio_usuario", "O seu próprio CPF quem informa é outra pessoa da gerência.");
+/**
+ * Quem pode ver e mudar o CPF de alguém: quem cadastra funcionários e dá TODOS os cargos da pessoa (como para mexer nos
+ * cargos). O próprio CPF também, com a mesma regra (o sócio investidor informa o dele; o gerente, que não dá o cargo de
+ * gerente, não).
+ */
+async function conferirAlvoDoCpf(db: Banco, quem: Ator, usuarioId: number, operacao: string) {
+  if (usuarioId !== quem.usuarioId) return conferirAlvo(db, quem, usuarioId, operacao);
+  const cargosAlvo = (await cargosVigentes(db, usuarioId)).map((c) => c.cargo);
+  if (!podeAtribuir(quem.cargoAtivo, cargosAlvo)) await recusar(db, quem, operacao, usuarioId, "cargo_acima", "Seu cargo não mexe no CPF de quem tem o seu cargo. Peça a um sócio.");
+  return { ativo: true, cargosAlvo };
 }
 
 /**
- * Informa ou corrige o CPF de uma pessoa (quem cadastra funcionários e pode mexer nela; também desligada, para a volta
- * achar a matrícula). A linha anterior fica no histórico, encerrada com quem e quando. A auditoria diz só que mudou.
+ * Informa ou corrige o CPF de uma pessoa (quem cadastra funcionários e pode mexer nela, `conferirAlvoDoCpf`; também
+ * desligada, para a volta achar a matrícula). A linha anterior fica no histórico, encerrada com quem e quando. A auditoria diz só que mudou.
  */
 export async function definirCpfDoUsuario(db: Banco, ator: Ator | null, usuarioId: number, dados: unknown): Promise<{ cpf: NonNullable<UsuarioResumo["cpf"]> }> {
   const quem = await exigir(db, ator, "usuarios.gerenciar", { tipo: "usuario", id: usuarioId });
   const parse = dadosCpf.safeParse(dados);
   if (!parse.success) throw new ErroDeRegra("dados_invalidos", "Informe o CPF (11 números).");
   const cpf = cpfDoCadastro(parse.data.cpf);
-  await naoEmSi(db, quem, usuarioId, "cpf");
-  const alvo = await conferirAlvo(db, quem, usuarioId, "cpf");
+  const alvo = await conferirAlvoDoCpf(db, quem, usuarioId, "cpf");
   try {
     await db.transaction().execute(async (trx) => {
       await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo);
@@ -430,8 +436,7 @@ export async function definirCpfDoUsuario(db: Banco, ator: Ator | null, usuarioI
 /** O CPF inteiro de uma pessoa, para conferir ("Mostrar CPF"). Fica na auditoria que alguém viu (sem o número). */
 export async function verCpfDoUsuario(db: Banco, ator: Ator | null, usuarioId: number): Promise<{ cpf: string }> {
   const quem = await exigir(db, ator, "usuarios.gerenciar", { tipo: "usuario", id: usuarioId });
-  await naoEmSi(db, quem, usuarioId, "ver_cpf");
-  await conferirAlvo(db, quem, usuarioId, "ver_cpf");
+  await conferirAlvoDoCpf(db, quem, usuarioId, "ver_cpf");
   const cifrado = (await cpfsVigentes(db, [usuarioId])).get(usuarioId);
   if (!cifrado) throw new ErroDeRegra("nao_encontrado", "Esta pessoa ainda não tem CPF no cadastro.");
   const d = decifrarCpf(cifrado);

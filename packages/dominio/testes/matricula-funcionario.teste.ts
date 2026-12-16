@@ -375,8 +375,10 @@ describe("o CPF não aparece em registro nem na lista", () => {
     expect((await erroDe(verCpfDoUsuario(db, gerente, socio.id))).codigo).toBe("sem_permissao");
     expect((await erroDe(definirCpfDoUsuario(db, gerente, socio.id, { cpf: cpfFicticio() }))).codigo).toBe("sem_permissao");
     expect((await erroDe(verCpfDoUsuario(db, sup, atd.id))).codigo).toBe("sem_permissao");
-    // Ninguém vê nem muda o próprio CPF pela gestão.
-    expect((await erroDe(verCpfDoUsuario(db, adm, adm.usuarioId))).codigo).toBe("sem_permissao");
+    // O próprio CPF: com a mesma regra (quem dá o próprio cargo, como o administrador, vê; o gerente não).
+    expect((await verCpfDoUsuario(db, adm, adm.usuarioId)).cpf).toMatch(/^\d{3}\.\d{3}\.\d{3}-\d{2}$/);
+    expect((await erroDe(verCpfDoUsuario(db, gerente, gerente.usuarioId))).codigo).toBe("sem_permissao");
+    expect((await erroDe(definirCpfDoUsuario(db, gerente, gerente.usuarioId, { cpf: cpfFicticio() }))).codigo).toBe("sem_permissao");
     expect((await verCpfDoUsuario(db, gerente, atd.id)).cpf).toBe(cpfFormatado(atd.cpf));
     // Ver o CPF inteiro fica na auditoria (sem o número).
     const visto = await db.selectFrom("auditoria").select(["usuario_id", "detalhes"]).where("alvo_id", "=", String(atd.id)).orderBy("id", "desc").executeTakeFirstOrThrow();

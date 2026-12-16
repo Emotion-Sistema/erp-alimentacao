@@ -22,6 +22,10 @@ process.env.ERP_SENHA_SITE ||= senhaLocalDoSite();
 process.env.ERP_SENHA_SITE_ORCAMENTO ||= senhaLocalDoOrcamento();
 // Loja pública (E27 parte 3, decisão 0059): papel erp_loja, só com o que a loja online e a mesa usam.
 process.env.ERP_SENHA_LOJA ||= senhaLocalDaLoja();
+// Chave de mentira dos segredos (só teste), a MESMA no servidor e nos testes que gravam direto pelo domínio: o CPF do
+// funcionário (decisão 0063) é cifrado e resumido com ela; com chaves diferentes, a tela mostraria "CPF ilegível".
+export const CHAVE_DE_TESTE = Buffer.alloc(32, 7).toString("base64");
+process.env.ERP_CHAVE_SEGREDOS ||= CHAVE_DE_TESTE;
 const comPapel = (papel: string, senha: string) => {
   const u = new URL(BANCO);
   u.username = papel;
@@ -65,7 +69,7 @@ export default defineConfig({
         ERP_SENHA_SITE: process.env.ERP_SENHA_SITE!,
         ERP_SENHA_SITE_ORCAMENTO: process.env.ERP_SENHA_SITE_ORCAMENTO!,
         ERP_SENHA_LOJA: process.env.ERP_SENHA_LOJA!,
-        ERP_CHAVE_SEGREDOS: Buffer.alloc(32, 7).toString("base64") /* chave de mentira, só para teste */,
+        ERP_CHAVE_SEGREDOS: process.env.ERP_CHAVE_SEGREDOS! /* chave de mentira, só para teste */,
         // Pix integrado (decisão 0043): o servidor de teste roda como a homologação, com o provedor de simulação.
         ERP_AMBIENTE: "homologacao",
         ERP_PIX_PROVEDOR: "simulador",

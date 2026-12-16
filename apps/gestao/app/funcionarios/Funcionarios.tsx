@@ -662,8 +662,9 @@ function GavetaDaPessoa({
   const [cargoNovo, setCargoNovo] = useState(paraDar.some((c) => c.valor === "atendente") ? "atendente" : (paraDar[0]?.valor ?? ""));
   const cargoNovoValido = paraDar.some((c) => c.valor === cargoNovo) ? cargoNovo : (paraDar[0]?.valor ?? "");
   const exigeSegundoFator = u.cargos.some((c) => cargosComSegundoFator.includes(c));
-  // CPF (decisão 0063): também de quem está desligado (para a volta achar a matrícula); nunca o próprio.
-  const mexeNoCpf = !!u.cpf && podeGerenciar && !propria && u.cargos.every((c) => cargosQueDa.includes(c));
+  // CPF (decisão 0063): também de quem está desligado (para a volta achar a matrícula) e o próprio, com a mesma regra
+  // (dar todos os cargos da pessoa).
+  const mexeNoCpf = !!u.cpf && podeGerenciar && u.cargos.every((c) => cargosQueDa.includes(c));
 
   async function fazer(url: string, metodo: string, corpo: unknown, sucesso: string): Promise<boolean> {
     setOcupado(true);
