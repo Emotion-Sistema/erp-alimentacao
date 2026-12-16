@@ -140,3 +140,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] Criar repositório privado no GitHub (13/11/2026)
 - [x] Criar pasta do projeto no Drive (13/11/2026)
 - [x] Contratar a VPS de homologação na Hostinger (14/11/2026)
+
+- [ ] (16/12) Responder de novo na página de andamento as hipóteses da 0063 (matrícula e CPF) e da 0061 (código de uso único): as respostas chegaram vazias.
+- [x] (16/12) Ligar o treino na homologação: feito.
+- [x] (16/12) Hipóteses 0062 e 0065: "ok". 0064: supervisor também na cafeteria.
