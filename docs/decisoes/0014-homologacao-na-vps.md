@@ -100,6 +100,10 @@ computador dele.
      registrado);
    - o worker com a fila.
 
+   Desde 16/12/2026 o CI não baixa nada do Docker Hub (que recusou os runners: "authentication required" e 429):
+   o PostgreSQL dos testes e, com `ERP_ENSAIO_ESPELHO=mirror.gcr.io/library/`, o Node da montagem e o banco e o Caddy
+   dos compose da homologação e do treino vêm do espelho `mirror.gcr.io`; sem a variável (servidor), nada muda.
+
 ## Comandos no servidor
 `erp situacao` (versão no ar e contêineres), `erp registros`, `erp atualizar [--de-novo]`,
 `erp primeiro-acesso`.

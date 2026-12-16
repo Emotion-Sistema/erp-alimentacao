@@ -38,6 +38,8 @@ docker network create "$REDE" >/dev/null
 if ! docker image inspect "erp-app:$VERSAO" >/dev/null 2>&1; then
   extra=()
   [ -n "${ERP_CA_EXTRA:-}" ] && extra=(--network host --build-arg HTTPS_PROXY="${HTTPS_PROXY:-}" --secret "id=ca_extra,src=$ERP_CA_EXTRA")
+  # ERP_ENSAIO_ESPELHO: imagem base do Node pelo espelho, como no ensaio-local.sh.
+  [ -n "${ERP_ENSAIO_ESPELHO:-}" ] && extra+=(--build-arg "IMAGEM_NODE=$ERP_ENSAIO_ESPELHO$(sed -n 's/^ARG IMAGEM_NODE=//p' infra/homologacao/Dockerfile)")
   docker build -q "${extra[@]}" -t "erp-app:$VERSAO" -f infra/homologacao/Dockerfile . >/dev/null || falha "montar a imagem"
 fi
 
@@ -76,7 +78,7 @@ ok "gestão, loja e worker do treino de pé, com a faixa e o banco conferido"
 tem "__HASH__" "$(cat "$TEMP/caddy/sites/treino.caddy")" && falha "o modelo da porta ficou sem o hash"
 porta="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
 docker run -d --name "$CADDY" --network "$REDE" -p "127.0.0.1:$porta:443" -e ERP_DOMINIO=localhost \
-  -v "$PWD/infra/homologacao/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$TEMP/caddy:/etc/caddy/extra:ro" caddy:2 >/dev/null
+  -v "$PWD/infra/homologacao/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$TEMP/caddy:/etc/caddy/extra:ro" "${ERP_ENSAIO_ESPELHO:-}caddy:2" >/dev/null
 usuario="$(sed -n 's/^ERP_TREINO_PORTA_USUARIO=//p' "$TEMP/segredos/treino.env")"
 senha="$(sed -n 's/^ERP_TREINO_PORTA_SENHA=//p' "$TEMP/segredos/treino.env")"
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$porta" "${@:2}"; }

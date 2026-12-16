@@ -24,7 +24,8 @@ x-app: &app
 
 services:
   banco-treino:
-    image: postgres:16
+    # ERP_ENSAIO_ESPELHO: só nos ensaios (ex. "mirror.gcr.io/library/"); no servidor, a "postgres:16" de sempre.
+    image: ${ERP_ENSAIO_ESPELHO:-}postgres:16
     restart: unless-stopped
     logging: *registro
     environment:
