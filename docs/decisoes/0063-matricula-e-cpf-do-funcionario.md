@@ -41,6 +41,10 @@ Hipóteses (para o "ok"): H1 a H10, abaixo.
    ordenável, e a busca acha por ela, com ou sem zeros), gaveta da pessoa (aba Dados), o alto da tela ao lado do nome
    ("Matrícula 0007"; no celular, no menu da conta, porque o nome também sai do alto), **Minha conta** e a **Auditoria**
    (quem fez: "Nome (0007)"). Todos os cargos que veem funcionários veem a matrícula (H3).
+   **Busca na lista de Funcionários:** como no campo de entrada, um termo **só de números é a matrícula** e acha só a
+   matrícula exata, com ou sem zeros ("7" acha 0007, não 0017 nem 0070). Por isso "2" **não acha mais** um usuário como
+   `joao2`: é intencional (o número digitado é sempre a matrícula). Para achar pelo usuário, digite uma letra dele
+   (ex.: "joao").
 
 ### 2. Entrar pela matrícula
 1. O campo da entrada virou **"Matrícula ou usuário"**. O que tem só números (1 a 9) é a matrícula, com ou sem os zeros da
@@ -89,8 +93,15 @@ Hipóteses (para o "ok"): H1 a H10, abaixo.
 4. **O CPF não vira consulta de quem é quem:** a conferência de alcance vem **antes** de qualquer mensagem com nome. O
    nome, a matrícula e a data do desligamento da dona do CPF só aparecem para quem a alcança; para os outros, a resposta
    é sempre a mesma, para pessoa ativa ou desligada: "Este CPF já está no cadastro de outra pessoa, que o seu cargo não
-   pode ver." Vale no cadastro, na volta e na correção do CPF. A tentativa fica na auditoria **sem o alvo** (quem tem
-   `auditoria.ver`, como o gerente, vê a auditoria de todas as unidades, e o alvo diria de quem é o CPF).
+   pode ver." Vale no cadastro, na volta e na correção do CPF. A tentativa fica na auditoria **sem o alvo e com um motivo
+   único, `sem_alcance`** (quem tem `auditoria.ver`, como o gerente, vê a auditoria de todas as unidades: o alvo diria de
+   quem é o CPF, e um motivo como "outra unidade", "cargo acima" ou "sem cargo" diria que tipo de pessoa é a dona).
+   A recusa é registrada **depois** de a transação ser desfeita, nunca por outra conexão com ela aberta (2ª rodada da
+   revisão, abaixo).
+   **Limite aceito (oráculo de existência):** a resposta genérica não diz quem é, mas diz que o CPF **já existe** no
+   cadastro. Isso é inevitável com a regra "uma pessoa, um CPF": para recusar o repetido, o sistema precisa recusar. Quem
+   cadastra funcionários consegue, então, saber se um CPF é de alguém da empresa (sem saber de quem). Cada tentativa fica
+   na auditoria.
 5. A volta fica na auditoria (`readmitir`, com a matrícula, a data do desligamento, os cargos de antes e o **nome e o
    usuário de antes**, `nomeAntes` e `loginAntes`). A data do desligamento sai da linha da pessoa, mas continua na
    auditoria do desligamento.
@@ -126,7 +137,16 @@ erradas do dono do login contarem para a outra (e bloquearem a outra). Escolha: 
 números para `antigo.N` (ou `antigo.N.<id>`, se esse já existir), com **registro na auditoria** (`renomear_login`, o
 usuário de antes e o de depois). Depois, o banco recusa login só de números. A pessoa entra pela matrícula ou pelo usuário
 novo, que a gestão vê na lista de Funcionários. A volta da 0081 devolve o usuário antigo (pelo registro) e registra a
-volta. Descartado: **recusar a migração** quando houver login assim (mais "puro", mas trava a publicação inteira por um
+volta.
+
+**A volta da 0081 é recusada quando há CPF gravado** (o histórico do CPF não se apaga). A semente (`pnpm banco:semente`,
+e portanto o `pnpm dev`) grava um CPF para cada pessoa de teste: num banco que recebeu a semente, `pnpm banco:reverter`
+da 0081 é **sempre** recusado, com a mensagem "A 0081 não volta: há CPF de funcionário gravado". Isso é esperado, não é
+defeito. Para voltar antes da 0081 em desenvolvimento, recrie o banco (ele é de teste) em vez de reverter. As migrações
+que vieram depois (hoje a 0082) voltam antes dela, uma por vez. Em produção a volta já exige procedimento manual
+(skill `migracao-segura`).
+
+Descartado: **recusar a migração** quando houver login assim (mais "puro", mas trava a publicação inteira por um
 detalhe que só se resolve mexendo no banco à mão, e o responsável não teria como resolver pela tela); **deixar como
 estava** (o bloqueio por engano continuaria).
 
@@ -144,6 +164,32 @@ O revisor deu BLOQUEADO. O que mudou, achado por achado (testes em `matricula-re
    lista mascara pela regra de "Mostrar CPF"; o worker sem o CPF; comentários corrigidos (a volta da 0081 não garante a
    mesma matrícula; a rota do CPF vale também para o próprio, pela mesma regra); teste automático da 0081; texto honesto
    sobre os CPFs de teste (item 6); o teste de tela do CPF pendente não depende mais de outras pessoas criadas.
+
+## 2ª rodada da revisão do PR 320 (16/12/2026)
+O revisor deu BLOQUEADO de novo. O que mudou (testes em `matricula-revisao.teste.ts`, seção 6, e nos já existentes;
+cada um conferido falhando sem a correção):
+1. **ALTO, a gestão travava com um CPF recusado.** A recusa do CPF de quem não se alcança gravava a auditoria por outra
+   conexão (`db`) **dentro** da transação que já tinha travado a linha da pessoa (FOR UPDATE). Quando a pessoa era quem
+   agia (o gerente cadastrando alguém com o próprio CPF; o administrador corrigindo o próprio CPF com o do sócio ou com o
+   de alguém de outra unidade), a auditoria esperava a linha de quem age (chave estrangeira) e a transação esperava a
+   auditoria: espera sem fim, que o PostgreSQL não percebe (são duas conexões). Cada recusa ainda prendia duas
+   conexões; 9 cliques esgotavam as 10 e o caixa e o login paravam. **Correção:** dentro da transação só se lança um aviso
+   (`CpfDeQuemNaoAlcanca`); a transação é desfeita e só **depois** a recusa é registrada e respondida. Procurado no PR
+   inteiro: só essas duas chamadas (na volta e na correção do CPF) gravavam por `db` com uma transação aberta; as outras
+   recusas já são feitas antes de abrir a transação. Testes com limite de 5 s: o gerente com o próprio CPF (cadastro e
+   volta), o administrador com o CPF do sócio e com o de outra unidade, e 9 recusas ao mesmo tempo com só 3 conexões
+   (depois delas, a gestão responde e o caixa entra).
+2. **BAIXO, o motivo da recusa dizia que tipo de pessoa é a dona do CPF:** motivo único `sem_alcance` (item 4.4), e o
+   oráculo de existência registrado como limite aceito.
+3. **BAIXO, um teste do técnico passaria sem o gatilho** (aceitava também a recusa do índice único do login): agora
+   exige só a mensagem do gatilho.
+4. **BAIXO, busca só de números:** registrado no item 1.4 (intencional).
+5. **Junção da main** (migração 0082 e totens na decisão 0066): o teste da 0081 desfaz antes as migrações mais novas.
+
+**Sugestão (não aplicada, precisa de decisão própria):** dar ao papel `erp_app` um `lock_timeout` e um
+`idle_in_transaction_session_timeout`. Teria transformado esta espera sem fim num erro depois de alguns segundos. Não foi
+feito aqui porque vale para o sistema inteiro (caixa, cozinha, loja, worker) e pode recusar operações longas legítimas; o
+valor certo precisa ser medido e registrado numa decisão.
 
 ## Hipóteses para o "ok" do responsável
 - **H1.** Matrícula com 4 dígitos e zeros à esquerda (0001); a partir de 10000, 5 dígitos.
@@ -185,7 +231,12 @@ O revisor deu BLOQUEADO. O que mudou, achado por achado (testes em `matricula-re
   - quem tinha login só de números e continuar digitando o número antigo está digitando uma matrícula (talvez de outra
     pessoa): a gestão precisa avisar essa pessoa do usuário novo (`antigo.N`) e da matrícula dela. Não há login assim na
     semente; na homologação, não foi possível conferir daqui (a sessão não alcança o servidor).
-- Pendências: matrícula em outros relatórios (H3); CPF do cliente da loja (RC-21) pode usar o mesmo resumo com chave.
+- Pendências: matrícula em outros relatórios (H3); CPF do cliente da loja (RC-21) pode usar o mesmo resumo com chave;
+  o tempo limite de trava e de transação parada do `erp_app` (sugestão da 2ª rodada, acima).
+- **Pendência de antes deste PR (não corrigida aqui):** `definirCodigo` (`packages/dominio/src/estacao.ts`), que define
+  o código da cozinha de outra pessoa, confere só se quem age dá os cargos dela (`podeAtribuir`): **não usa a regra de
+  alcance** (`semAlcance`) **nem confere a unidade**. Pela leitura do código (não testado aqui), um gerente de uma
+  unidade conseguiria trocar o código de alguém da cozinha de outra unidade. Tratar em PR próprio, com a mesma regra de alcance.
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/matricula-funcionario.teste.ts` (PostgreSQL real): entrar pela matrícula (com e sem zeros) e
@@ -205,7 +256,9 @@ O revisor deu BLOQUEADO. O que mudou, achado por achado (testes em `matricula-re
   a loja continua achando o autor técnico); conta sem cargo não é alcançada; gerente de outra unidade recebe a resposta
   genérica (cadastro, volta e correção), sem alvo na auditoria; a lista mascara pela regra de "Mostrar CPF"; login só de
   números recusado pelo banco; treino recusa sem a chave, compose e `treino.sh` passam a chave; CPFs de exemplo válidos e
-  fora da semente; auditoria da volta com nome e usuário de antes; o worker sem o CPF.
+  fora da semente; auditoria da volta com nome e usuário de antes; o worker sem o CPF. Seção 6 (2ª rodada): o CPF
+  recusado não trava a gestão (limite de 5 s; gerente com o próprio CPF, administrador com o do sócio e com o de outra
+  unidade, 9 recusas simultâneas com 3 conexões) e a auditoria grava `sem_alcance`.
 - Telas: `apps/gestao/testes-tela/matricula.spec.ts` (entrar pela matrícula, alto da tela, conta e Minha conta;
   Funcionários com coluna, busca, novo com CPF, mascarado, Mostrar CPF, corrigir; CPF pendente nos 3 tamanhos; volta
   com a mesma matrícula no celular; supervisor sem CPF) e `cascas.spec.ts` (a matrícula ao lado do nome em toda tela).

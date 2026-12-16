@@ -9,7 +9,10 @@
  *    migração confere), e um número digitado é sempre a matrícula;
  * 4. o treino recusa semear sem a chave dos segredos, e o servidor de treino e o treino local passam a chave à semente;
  *    os CPFs de exemplo dos roteiros são válidos, diferentes e fora da semente;
- * 5. a auditoria da volta guarda o nome e o usuário de antes; o worker não lê o CPF.
+ * 5. a auditoria da volta guarda o nome e o usuário de antes; o worker não lê o CPF;
+ * 6. (2ª rodada) um CPF recusado não trava a gestão: a recusa era gravada por outra conexão enquanto a transação
+ *    segurava a linha de quem age (FOR UPDATE), e a auditoria esperava essa linha para sempre. Cada teste tem limite
+ *    curto; na versão antiga, passa do limite.
  * Só dados fictícios.
  */
 import { execFileSync } from "node:child_process";
@@ -38,7 +41,7 @@ import {
   CPFS_DE_EXEMPLO,
   type Ator,
 } from "../src/index";
-import { gravarCpf } from "../src/funcionario-cpf";
+import { cpfsVigentes, decifrarCpf, gravarCpf } from "../src/funcionario-cpf";
 import { cpfValido, somenteDigitos } from "../src/matricula-comum";
 import { PESSOAS_DO_TREINO } from "../src/treino";
 import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
@@ -156,9 +159,10 @@ describe("1. o autor técnico da loja não vira pessoa", () => {
       sql`DELETE FROM usuario WHERE id = ${tecnicoId}`,
     ];
     for (const t of tentativas) await expect(t.execute(db)).rejects.toThrow(recusa);
-    // Ninguém passa a se chamar como ele (nem mudando a caixa das letras).
+    // Ninguém passa a se chamar como ele (nem mudando a caixa das letras). Só a mensagem do gatilho conta: o índice único
+    // do login (usuario_login_unico) também recusaria, e o teste passaria sem o gatilho.
     const outro = await novaPessoa();
-    await expect(sql`UPDATE usuario SET login = 'SISTEMA.LOJA_ONLINE' WHERE id = ${outro.id}`.execute(db)).rejects.toThrow(/autor técnico|usuario_login_unico/);
+    await expect(sql`UPDATE usuario SET login = 'SISTEMA.LOJA_ONLINE' WHERE id = ${outro.id}`.execute(db)).rejects.toThrow(/o login sistema\.loja_online é do autor técnico da loja/);
     // Um cargo de outra pessoa não pode ser passado para ele.
     const perfil = await db.selectFrom("usuario_perfil").select("id").where("usuario_id", "=", outro.id).executeTakeFirstOrThrow();
     await expect(sql`UPDATE usuario_perfil SET usuario_id = ${tecnicoId} WHERE id = ${perfil.id}`.execute(db)).rejects.toThrow(/não é pessoa/);
@@ -179,7 +183,7 @@ describe("1. o autor técnico da loja não vira pessoa", () => {
     expect(volta.codigo).toBe("conflito");
     expect(volta.message).toBe(aviso.message);
     expect(await db.selectFrom("usuario").select(["ativo", "login", "senha_hash"]).where("id", "=", semCargo).executeTakeFirstOrThrow()).toEqual({ ativo: false, login: `semcargo.${s}`, senha_hash: null });
-    expect((await ultimaRecusa(gerente)).detalhes).toMatchObject({ operacao: "readmitir", motivo: "sem_cargo" });
+    expect((await ultimaRecusa(gerente)).detalhes).toEqual({ operacao: "readmitir", motivo: "sem_alcance", cpf: "de_outra_pessoa" });
     // E também não dá para mexer nela nem ver o CPF dela.
     expect((await erroDe(verCpfDoUsuario(db, adm, semCargo))).codigo).toBe("sem_permissao");
     expect((await erroDe(darCargo(db, adm, semCargo, { cargo: "atendente" }))).codigo).toBe("sem_permissao");
@@ -206,7 +210,7 @@ describe("2. o CPF não revela pessoas de outra unidade", () => {
       // A recusa fica registrada, mas SEM o alvo (o gerente vê a auditoria de todas as unidades) e sem o CPF.
       const rec = await ultimaRecusa(gerente2);
       expect(rec.alvo_id).toBeNull();
-      expect(rec.detalhes).toEqual({ operacao: readmitir ? "readmitir" : "criar", motivo: "outra_unidade", cpf: "de_outra_pessoa" });
+      expect(rec.detalhes).toEqual({ operacao: readmitir ? "readmitir" : "criar", motivo: "sem_alcance", cpf: "de_outra_pessoa" });
     }
     expect(new Set(respostas.map((e) => e.message)).size).toBe(1);
     expect((await db.selectFrom("usuario").select("ativo").where("id", "=", desligada.id).executeTakeFirstOrThrow()).ativo).toBe(false);
@@ -223,7 +227,7 @@ describe("2. o CPF não revela pessoas de outra unidade", () => {
     expect(e.codigo).toBe("conflito");
     expect(e.message).not.toContain(daUnidade1.nome);
     expect(e.message).not.toContain(formatarMatricula(daUnidade1.matricula));
-    expect((await ultimaRecusa(gerente2)).detalhes).toEqual({ operacao: "cpf", motivo: "outra_unidade", cpf: "de_outra_pessoa" });
+    expect((await ultimaRecusa(gerente2)).detalhes).toEqual({ operacao: "cpf", motivo: "sem_alcance", cpf: "de_outra_pessoa" });
     // O gerente da unidade 1 alcança: vê o nome.
     const daUnidade1b = await novaPessoa("atendente");
     expect((await erroDe(definirCpfDoUsuario(db, gerente, daUnidade1b.id, { cpf: daUnidade1.cpf }))).message).toContain(daUnidade1.nome);
@@ -361,4 +365,116 @@ describe("5. baixos: auditoria da volta e o worker sem o CPF", () => {
       await app.destroy();
     }
   });
+});
+
+describe("6. um CPF recusado não trava a gestão (2ª rodada da revisão)", () => {
+  const LIMITE = 5000;
+  const GENERICA = /que o seu cargo não pode ver/;
+
+  /**
+   * Espera a ação por no máximo `ms`. Passou disso, a gestão travou: cancela (sem derrubar conexões) as consultas presas
+   * esperando trava neste banco, até a ação terminar, e falha. Sem isso, a versão antiga prenderia o teste para sempre.
+   */
+  async function semTravar<T>(acao: Promise<T>, ms = LIMITE): Promise<PromiseSettledResult<T>> {
+    const fim: Promise<PromiseSettledResult<T>> = acao.then(
+      (value) => ({ status: "fulfilled", value }),
+      (reason: unknown) => ({ status: "rejected", reason }),
+    );
+    let relogio: ReturnType<typeof setTimeout> | undefined;
+    const r = await Promise.race([fim, new Promise<"travou">((ok) => (relogio = setTimeout(() => ok("travou"), ms)))]);
+    clearTimeout(relogio);
+    if (r !== "travou") return r;
+    const socorro = criarBanco(URL_TESTE, 1);
+    try {
+      for (let i = 0; i < 100; i++) {
+        await sql`SELECT pg_cancel_backend(pid) FROM pg_stat_activity
+          WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'`.execute(socorro);
+        const pronto = await Promise.race([fim.then(() => true), new Promise<boolean>((ok) => setTimeout(() => ok(false), 200))]);
+        if (pronto) break;
+      }
+    } finally {
+      await socorro.destroy();
+    }
+    throw new Error(`a gestão travou: a ação passou de ${ms} ms esperando uma trava`);
+  }
+
+  /** O erro de regra que a ação deu (dentro do limite). */
+  async function recusaSemTravar(acao: Promise<unknown>): Promise<ErroDeRegra> {
+    const r = await semTravar(acao);
+    if (r.status === "fulfilled") throw new Error("era esperado um erro e a ação foi aceita");
+    if (r.reason instanceof ErroDeRegra) return r.reason;
+    throw r.reason;
+  }
+
+  /** O CPF guardado de alguém (lido direto: não depende de quem pode ver). */
+  async function cpfGuardado(usuarioId: number): Promise<string> {
+    return decifrarCpf((await cpfsVigentes(db, [usuarioId])).get(usuarioId)!)!;
+  }
+
+  const idDoLogin = async (login: string) => (await db.selectFrom("usuario").select("id").where("login", "=", login).executeTakeFirstOrThrow()).id;
+
+  it("o gerente cadastra alguém digitando o PRÓPRIO CPF (e confirmando a volta): recusa genérica, sem travar", async () => {
+    const meu = await cpfGuardado(gerente.usuarioId);
+    for (const readmitir of [false, true]) {
+      const e = await recusaSemTravar(criarUsuario(db, gerente, { nome: "Com meu CPF", login: `meu.cpf.${s}.${++n}`, senha: SENHA, cargo: "atendente", unidadeId, cpf: meu, readmitir }));
+      expect(e.codigo).toBe("conflito");
+      expect(e.message).toMatch(GENERICA);
+      const rec = await ultimaRecusa(gerente);
+      expect(rec.alvo_id).toBeNull();
+      expect(rec.detalhes).toEqual({ operacao: readmitir ? "readmitir" : "criar", motivo: "sem_alcance", cpf: "de_outra_pessoa" });
+    }
+    // Nada mudou no gerente.
+    expect(await db.selectFrom("usuario").select(["ativo"]).where("id", "=", gerente.usuarioId).executeTakeFirstOrThrow()).toEqual({ ativo: true });
+  });
+
+  it("o administrador corrige o PRÓPRIO CPF com o do sócio investidor: recusa genérica, sem travar, e o CPF dele não muda", async () => {
+    const meu = await cpfGuardado(adm.usuarioId);
+    const doDono = await cpfGuardado(await idDoLogin("dono"));
+    const e = await recusaSemTravar(definirCpfDoUsuario(db, adm, adm.usuarioId, { cpf: doDono }));
+    expect(e.codigo).toBe("conflito");
+    expect(e.message).toMatch(GENERICA);
+    expect(e.message).not.toContain("dono");
+    expect(await ultimaRecusa(adm)).toEqual({ alvo_id: null, detalhes: { operacao: "cpf", motivo: "sem_alcance", cpf: "de_outra_pessoa" } });
+    expect(await cpfGuardado(adm.usuarioId)).toBe(meu);
+  });
+
+  it("o administrador corrige o PRÓPRIO CPF com o de alguém de outra unidade: recusa genérica, sem travar", async () => {
+    const meu = await cpfGuardado(adm.usuarioId);
+    const deLa = await cpfGuardado(gerente2.usuarioId);
+    const e = await recusaSemTravar(definirCpfDoUsuario(db, adm, adm.usuarioId, { cpf: deLa }));
+    expect(e.codigo).toBe("conflito");
+    expect(e.message).toMatch(GENERICA);
+    expect(e.message).not.toContain("U2");
+    expect(await ultimaRecusa(adm)).toEqual({ alvo_id: null, detalhes: { operacao: "cpf", motivo: "sem_alcance", cpf: "de_outra_pessoa" } });
+    expect(await cpfGuardado(adm.usuarioId)).toBe(meu);
+  });
+
+  it("várias recusas ao mesmo tempo não esgotam as conexões: depois delas a gestão responde e o caixa entra", async () => {
+    // Poucas conexões de propósito: na versão antiga, cada recusa prendia uma na transação e pedia outra para a auditoria.
+    const pequeno = criarBanco(URL_TESTE, 3);
+    try {
+      const meu = await cpfGuardado(gerente.usuarioId);
+      const antes = (await sql<{ n: number }>`SELECT coalesce(max(id), 0)::int AS n FROM auditoria`.execute(db)).rows[0]!.n;
+      const tentativas = Array.from({ length: 9 }, () =>
+        criarUsuario(pequeno, gerente, { nome: "Com meu CPF", login: `meu.cpf.${s}.${++n}`, senha: SENHA, cargo: "atendente", unidadeId, cpf: meu }),
+      );
+      const r = await semTravar(Promise.allSettled(tentativas), 3 * LIMITE);
+      if (r.status === "rejected") throw r.reason;
+      for (const t of r.value) {
+        expect(t.status).toBe("rejected");
+        expect((t as PromiseRejectedResult).reason).toBeInstanceOf(ErroDeRegra);
+        expect(((t as PromiseRejectedResult).reason as ErroDeRegra).message).toMatch(GENERICA);
+      }
+      const registradas = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria
+        WHERE id > ${antes} AND usuario_id = ${gerente.usuarioId} AND resultado = 'recusado' AND detalhes->>'motivo' = 'sem_alcance'`.execute(db);
+      expect(registradas.rows[0]!.n).toBe(9);
+      // A gestão continua de pé, pelas mesmas conexões.
+      const um = await semTravar(sql<{ x: number }>`SELECT 1 AS x`.execute(pequeno));
+      expect(um.status).toBe("fulfilled");
+      const caixa = await semTravar(entrar(pequeno, { login: "caixa", senha: SENHA_DE_TESTE }, origem));
+      expect(caixa.status).toBe("fulfilled");
+    } finally {
+      await pequeno.destroy();
+    }
+  }, 60000);
 });

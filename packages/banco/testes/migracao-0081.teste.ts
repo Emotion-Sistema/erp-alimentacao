@@ -7,6 +7,7 @@
  *   - ida de novo: a matrícula é dada outra vez na ordem de cadastro, SEM buracos (quem recebeu um número depois de um
  *     cadastro desfeito pode ganhar outro: a volta não garante o mesmo número);
  *   - volta com CPF gravado: recusada, e a 0081 continua aplicada.
+ * As migrações que vieram depois da 0081 (ex.: 0082) são desfeitas antes de cada volta e refeitas junto em cada ida.
  * Só dados fictícios.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -21,6 +22,8 @@ const URL = (() => {
 })();
 const calado = () => undefined;
 let c: pg.Client;
+/** As migrações depois da 0081 (da mais nova para a mais antiga), desfeitas no começo. */
+const depois: string[] = [];
 
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 const aplicadas = async () => (await q<{ versao: string }>("SELECT versao FROM migracao_aplicada ORDER BY versao DESC LIMIT 1"))[0]?.versao;
@@ -31,11 +34,22 @@ const pessoas = async () =>
     `SELECT nome, login, ${(await temColuna()) ? "matricula" : "NULL::int AS matricula"} FROM usuario WHERE login <> 'sistema.loja_online' ORDER BY criado_em, id`,
   );
 
+/** Ida: aplica a 0081 e as que vieram depois dela. */
+const ida = async () => expect(await migrar(URL, calado)).toEqual(["0081", ...[...depois].reverse()]);
+/** Desfaz as que vieram depois da 0081 (ficam pendentes) e tenta desfazer a 0081. */
+const volta = async () => {
+  for (const v of depois) expect(await reverterUltima(URL, calado)).toBe(v);
+  return reverterUltima(URL, calado);
+};
+
 beforeAll(async () => {
   // Banco novo com TODAS as migrações (a 0081 inclusive) e, logo, a volta da 0081 (sem CPF: aceita). Fica como um banco
   // que ainda não tinha a 0081.
   await recriarBancoDeTeste(URL);
-  expect(await reverterUltima(URL, calado)).toBe("0081");
+  for (let v = await reverterUltima(URL, calado); v !== "0081"; v = await reverterUltima(URL, calado)) {
+    expect(v !== null && v > "0081").toBe(true);
+    depois.push(v!);
+  }
   c = new pg.Client({ connectionString: URL });
   await c.connect();
 }, 120_000);
@@ -69,7 +83,7 @@ describe("migração 0081: ida, volta e ida", () => {
     const cinquenta = await cadastro("Login cinquenta e cinco", "55", 5);
 
     // 1. Ida.
-    expect(await migrar(URL, calado)).toEqual(["0081"]);
+    await ida();
     expect(await pessoas()).toEqual([
       { nome: "Primeira", login: "primeira.pessoa", matricula: 1 },
       { nome: "Login dois", login: "antigo.2", matricula: 2 },
@@ -99,7 +113,7 @@ describe("migração 0081: ida, volta e ida", () => {
     expect((await pessoas()).at(-1)).toEqual({ nome: "Depois do buraco", login: "depois.buraco", matricula: 8 });
 
     // 2. Volta sem CPF: aceita; os logins voltam ao nome antigo (com registro); a matrícula e as travas somem.
-    expect(await reverterUltima(URL, calado)).toBe("0081");
+    expect(await volta()).toBe("0081");
     expect(await temColuna()).toBe(false);
     expect((await pessoas()).map((p) => p.login)).toEqual(["primeira.pessoa", "2", "0007", "antigo.55", "55", "depois.buraco"]);
     const voltas = await q<{ detalhes: Record<string, string> }>("SELECT detalhes FROM auditoria WHERE detalhes->>'motivo' = 'volta_da_0081' ORDER BY id");
@@ -113,7 +127,7 @@ describe("migração 0081: ida, volta e ida", () => {
 
     // 3. Ida de novo: renomeia outra vez e numera de novo na ordem de cadastro, sem buraco: "Depois do buraco" era 8 e
     //    agora é 6 (a volta não garante o mesmo número; por isso ela só serve em desenvolvimento).
-    expect(await migrar(URL, calado)).toEqual(["0081"]);
+    await ida();
     expect(await pessoas()).toEqual([
       { nome: "Primeira", login: "primeira.pessoa", matricula: 1 },
       { nome: "Login dois", login: "antigo.2", matricula: 2 },
@@ -126,7 +140,7 @@ describe("migração 0081: ida, volta e ida", () => {
     // 4. Com CPF gravado, a volta é recusada e nada muda.
     const por = (await q<{ id: number }>("SELECT id FROM usuario WHERE login = 'primeira.pessoa'"))[0]!.id;
     await q("INSERT INTO usuario_cpf (usuario_id, cpf_resumo, cpf_cifrado, por) VALUES ($1, repeat('c', 64), 'v1.a.b.c', $1)", [por]);
-    await expect(reverterUltima(URL, calado)).rejects.toThrow(/A 0081 não volta: há CPF de funcionário gravado/);
+    await expect(volta()).rejects.toThrow(/A 0081 não volta: há CPF de funcionário gravado/);
     expect(await aplicadas()).toBe("0081");
     expect(await temColuna()).toBe(true);
     expect((await pessoas()).map((p) => p.login)).toContain("antigo.2");

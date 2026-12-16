@@ -317,7 +317,7 @@ describe("readmissão: o CPF é o vínculo", () => {
     expect((await db.selectFrom("usuario").select("ativo").where("id", "=", p.id).executeTakeFirstOrThrow()).ativo).toBe(false);
     // Registrado sem o alvo (o gerente vê a auditoria e saberia de quem é o CPF).
     const rec = await db.selectFrom("auditoria").select(["alvo_id", "detalhes"]).where("acao", "=", "usuarios.gerenciar").where("usuario_id", "=", gerente.usuarioId).where("resultado", "=", "recusado").orderBy("id", "desc").executeTakeFirstOrThrow();
-    expect(rec).toEqual({ alvo_id: null, detalhes: { operacao: "readmitir", motivo: "cargo_acima", cpf: "de_outra_pessoa" } });
+    expect(rec).toEqual({ alvo_id: null, detalhes: { operacao: "readmitir", motivo: "sem_alcance", cpf: "de_outra_pessoa" } });
   });
 
   it("o CPF informado depois numa pessoa desligada também liga a volta à matrícula dela", async () => {

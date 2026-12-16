@@ -50,12 +50,27 @@ const MENSAGEM_SEM_ALCANCE: Record<SemAlcance, string> = {
 const CPF_DE_QUEM_NAO_ALCANCA = "Este CPF já está no cadastro de outra pessoa, que o seu cargo não pode ver. Confira o número; se estiver certo, peça a um sócio.";
 
 /**
- * Recusa um CPF repetido de quem quem age não alcança: registra a tentativa (sem o número e SEM o alvo: quem tem
- * `auditoria.ver`, como o gerente, vê a auditoria de todas as unidades, e o alvo diria de quem é o CPF) e responde
- * sempre a mesma mensagem genérica.
+ * Aviso, de DENTRO da transação, de que o CPF é de alguém que quem age não alcança. A transação só lança este aviso
+ * (desfazendo tudo); a auditoria e a resposta vêm DEPOIS, fora dela (`recusarCpfDeQuemNaoAlcanca`). Nunca gravar pela
+ * conexão comum (`db`) com a transação aberta (2ª rodada da revisão do PR 320): a transação já travou a linha da pessoa
+ * (FOR UPDATE) e, quando a pessoa é quem age (o próprio CPF), a auditoria espera essa linha pela chave estrangeira
+ * enquanto a transação espera a auditoria. O PostgreSQL não percebe (são duas conexões) e a gestão ficava parada; cada
+ * recusa ainda prendia duas conexões, e poucos cliques esgotavam todas.
  */
-async function recusarCpfDeQuemNaoAlcanca(db: Banco, quem: Ator, operacao: string, motivo: SemAlcance): Promise<never> {
-  await auditar(db, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "recusado", alvoTipo: "usuario", detalhes: { operacao, motivo, cpf: "de_outra_pessoa" }, ip: quem.ip });
+class CpfDeQuemNaoAlcanca extends Error {
+  constructor(readonly operacao: string) {
+    super("CPF de quem não alcança (a recusa é registrada fora da transação)");
+  }
+}
+
+/**
+ * Recusa um CPF repetido de quem quem age não alcança, já FORA da transação: registra a tentativa e responde sempre a
+ * mesma mensagem genérica. A auditoria não guarda o número, o alvo nem o porquê: quem tem `auditoria.ver`, como o
+ * gerente, vê a auditoria de todas as unidades, e o alvo ou o motivo (outra unidade, cargo acima, sem cargo) diriam de
+ * quem é o CPF ou que tipo de pessoa é. Motivo único: `sem_alcance`.
+ */
+async function recusarCpfDeQuemNaoAlcanca(db: Banco, quem: Ator, operacao: string): Promise<never> {
+  await auditar(db, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "recusado", alvoTipo: "usuario", detalhes: { operacao, motivo: "sem_alcance", cpf: "de_outra_pessoa" }, ip: quem.ip });
   throw new ErroDeRegra("conflito", CPF_DE_QUEM_NAO_ALCANCA);
 }
 
@@ -220,7 +235,7 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
   try {
     return await db.transaction().execute(async (trx) => {
       const dono = await donoDoCpf(trx, resumoDoCpf(cpf));
-      if (dono) return readmitir(db, trx, quem, dono.usuarioId, { ...d, unidadeId, senhaHash });
+      if (dono) return readmitir(trx, quem, dono.usuarioId, { ...d, unidadeId, senhaHash });
       const u = await trx
         .insertInto("usuario")
         .values({ nome: d.nome, login: d.login, senha_hash: senhaHash })
@@ -249,6 +264,8 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
       };
     });
   } catch (e) {
+    // A transação já foi desfeita: agora sim a recusa é registrada (pela conexão comum, sem trava nenhuma presa).
+    if (e instanceof CpfDeQuemNaoAlcanca) await recusarCpfDeQuemNaoAlcanca(db, quem, e.operacao);
     const codigo = (e as { code?: string }).code;
     const restricao = (e as { constraint?: string }).constraint;
     if (codigo === "23505" && restricao === "usuario_cpf_vigente_unico") throw new ErroDeRegra("conflito", "Este CPF acabou de ser cadastrado para outra pessoa. Atualize a lista e confira.");
@@ -258,9 +275,11 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
   }
 }
 
-/** Dentro da transação da criação: o CPF é de alguém que já existe (veja `criarUsuario`). */
+/**
+ * Dentro da transação da criação: o CPF é de alguém que já existe (veja `criarUsuario`). Só usa `trx`: a recusa por falta
+ * de alcance sai como `CpfDeQuemNaoAlcanca` e é registrada por `criarUsuario` depois do desfazer.
+ */
 async function readmitir(
-  db: Banco,
   trx: Banco,
   quem: Ator,
   usuarioId: number,
@@ -276,8 +295,7 @@ async function readmitir(
   // mensagem com nome: quem não alcança a dona do CPF recebe a mesma resposta genérica, ativa ou desligada (o CPF não vira
   // consulta de quem é quem, nem de outra unidade).
   const antigos = await cargosVigentes(trx, usuarioId);
-  const motivo = semAlcance(quem, alvo.login, antigos);
-  if (motivo) await recusarCpfDeQuemNaoAlcanca(db, quem, d.readmitir ? "readmitir" : "criar", motivo);
+  if (semAlcance(quem, alvo.login, antigos)) throw new CpfDeQuemNaoAlcanca(d.readmitir ? "readmitir" : "criar");
   if (alvo.ativo) throw new ErroDeRegra("conflito", `Este CPF já é de ${alvo.nome} (matrícula ${matricula}), que está ativo(a). Cada pessoa tem um CPF só.`);
   const desligadoEm = alvo.desligado_em ? dataDoDesligamento.format(alvo.desligado_em) : null;
   if (!d.readmitir) {
@@ -483,9 +501,8 @@ export async function definirCpfDoUsuario(db: Banco, ator: Ator | null, usuarioI
       if (dono && dono.usuarioId !== usuarioId) {
         const outro = await trx.selectFrom("usuario").select(["nome", "login", "matricula", "ativo"]).where("id", "=", dono.usuarioId).executeTakeFirstOrThrow();
         // Só diz quem é para quem alcança a dona do CPF (cargo E unidade, semAlcance); para os outros, a resposta genérica
-        // (o CPF não vira consulta de quem é quem, nem de outra unidade).
-        const motivo = semAlcance(quem, outro.login, await cargosVigentes(trx, dono.usuarioId));
-        if (motivo) await recusarCpfDeQuemNaoAlcanca(db, quem, "cpf", motivo);
+        // (o CPF não vira consulta de quem é quem, nem de outra unidade). A recusa é registrada fora da transação.
+        if (semAlcance(quem, outro.login, await cargosVigentes(trx, dono.usuarioId))) throw new CpfDeQuemNaoAlcanca("cpf");
         throw new ErroDeRegra("conflito", `Este CPF já é de ${outro.nome} (matrícula ${formatarMatricula(outro.matricula)}${outro.ativo ? "" : ", desligada"}). Cada pessoa tem um CPF só.`);
       }
       const tinha = (await cpfsVigentes(trx, [usuarioId])).has(usuarioId);
@@ -501,6 +518,7 @@ export async function definirCpfDoUsuario(db: Banco, ator: Ator | null, usuarioI
       });
     });
   } catch (e) {
+    if (e instanceof CpfDeQuemNaoAlcanca) await recusarCpfDeQuemNaoAlcanca(db, quem, e.operacao);
     if ((e as { code?: string }).code === "23505") throw new ErroDeRegra("conflito", "Este CPF acabou de ser cadastrado para outra pessoa. Atualize a lista e confira.");
     throw e;
   }
