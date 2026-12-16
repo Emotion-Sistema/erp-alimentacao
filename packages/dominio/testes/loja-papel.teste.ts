@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { FUNCOES_DA_LOJA, TABELAS_DA_LOJA } from "../../banco/src/papeis-regras";
+import { FUNCOES_DA_LOJA, permissoesDaLoja, TABELAS_DA_LOJA } from "../../banco/src/papeis-regras";
 import {
   abrirCaixa,
   abrirPedido,
@@ -210,5 +210,44 @@ describe("o papel da loja pública (erp_loja)", () => {
     ).rows;
     expect(definidoras.length).toBeGreaterThanOrEqual(8);
     for (const f of definidoras) expect(f.config, f.nome).toContain("search_path=pg_catalog, public, pg_temp");
+  });
+
+  it("2ª rodada da 0083: não cria tabela temporária (nem pelo PUBLIC, que o PostgreSQL dá em todo banco novo)", async () => {
+    // O banco de teste guarda as permissões do próprio banco de uma rodada para a outra (só o esquema é recriado): o TEMP
+    // volta ao PUBLIC como num banco novo, e as permissões da loja são aplicadas de novo, como a implantação faz.
+    const banco = (await sql<{ d: string }>`SELECT current_database() AS d`.execute(db)).rows[0]!.d;
+    await sql.raw(`GRANT TEMPORARY ON DATABASE "${banco}" TO PUBLIC`).execute(db);
+    await sql.raw(permissoesDaLoja()).execute(db);
+    const pode = async (papel: string) =>
+      (await sql<{ v: boolean }>`SELECT has_database_privilege(${papel}, current_database(), 'TEMP') AS v`.execute(db)).rows[0]!.v;
+    expect(await pode("erp_loja")).toBe(false);
+    expect(await pode("public")).toBe(false);
+    await expect(sql`CREATE TEMP TABLE pedido_rodada (pedido_id int, estado text) ON COMMIT DROP`.execute(loja)).rejects.toThrow(/permission denied to create temporary tables/);
+    await expect(sql`CREATE TEMPORARY TABLE intrusa (x int) ON COMMIT DROP`.execute(loja)).rejects.toThrow(/permission denied to create temporary tables/);
+  });
+
+  it("2ª rodada da 0083: toda função que a loja alcança tem o caminho de busca fixo (as temporárias por último)", async () => {
+    // Os gatilhos das tabelas que a loja grava, os gatilhos adiados (rodam no fim da transação, fora da função que gravou) e
+    // as funções que a loja executa. Uma função nova sem o caminho fixo aparece aqui.
+    const alcancadas = (
+      await sql<{ nome: string; config: string[] | null }>`
+        WITH grava AS (
+          SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+            AND (has_table_privilege('erp_loja', c.oid, 'INSERT') OR has_table_privilege('erp_loja', c.oid, 'UPDATE')
+                 OR has_table_privilege('erp_loja', c.oid, 'DELETE'))
+        ), funcoes AS (
+          SELECT t.tgfoid AS oid FROM pg_trigger t WHERE NOT t.tgisinternal AND (t.tgrelid IN (SELECT oid FROM grava) OR t.tgdeferrable)
+          UNION
+          SELECT p.oid FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'public' AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')
+        )
+        SELECT p.oid::regprocedure::text AS nome, p.proconfig AS config FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang
+        WHERE p.oid IN (SELECT oid FROM funcoes) AND l.lanname IN ('sql', 'plpgsql') ORDER BY 1`.execute(db)
+    ).rows;
+    // As da 0083 e a prova do revisor (A4) estão na lista.
+    for (const f of ["caixa_recebimento_na_sessao()", "pedido_fim_cancelado_pela_loja()", "pedido_fim_da_loja()", "hoje_na_loja()"])
+      expect(alcancadas.map((x) => x.nome)).toContain(f);
+    expect(alcancadas.filter((f) => !(f.config ?? []).includes("search_path=pg_catalog, public, pg_temp")).map((f) => f.nome)).toEqual([]);
   });
 });
