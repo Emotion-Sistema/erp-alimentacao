@@ -1,9 +1,10 @@
 # 0063: matrícula do funcionário (entrar por ela) e CPF no cadastro
 
 - Data: 16/12/2026
-- Status: proposta. Branch `feat/matricula-funcionario`, **PR 320** (migração **0081**). Ideia 18 do responsável, versão
+- Status: **hipóteses aprovadas pelo responsável em 16/12/2026**; código em revisão. Branch `feat/matricula-funcionario`, **PR 320** (migração **0081**). Ideia 18 do responsável, versão
   menor **aprovada em 15/12/2026**. A revisão do PR 320 deu BLOQUEADO (16/12/2026); os achados foram corrigidos na mesma
-  branch (seção "Revisão do PR 320", abaixo). As hipóteses H1 a H10 continuam aguardando o "ok".
+  branch (seção "Revisão do PR 320", abaixo); a 2ª rodada também deu BLOQUEADO e foi corrigida (seção "2ª rodada").
+  Hipóteses H1 a H10 aprovadas pelo responsável em 16/12/2026 ("ok" na página de andamento).
 - Assunto da sessão: cadastro de funcionários e login (RC-12; RC-17; RC-21 para o cuidado com o CPF; continua as decisões
   0011 e 0042, parte 9)
 
@@ -27,7 +28,7 @@ Fatos:
 - Migração livre conferida: **0081** (a 0080 é da obra paralela do "Desconto de funcionário"; o número 0062 de decisão
   ficou com os totens de autoatendimento, na main).
 
-Hipóteses (para o "ok"): H1 a H10, abaixo.
+Hipóteses: H1 a H10, abaixo, aprovadas pelo responsável em 16/12/2026.
 
 ## Decisão
 ### 1. Matrícula
@@ -191,7 +192,10 @@ cada um conferido falhando sem a correção):
 feito aqui porque vale para o sistema inteiro (caixa, cozinha, loja, worker) e pode recusar operações longas legítimas; o
 valor certo precisa ser medido e registrado numa decisão.
 
-## Hipóteses para o "ok" do responsável
+## Hipóteses (aprovadas pelo responsável em 16/12/2026)
+Hipóteses aprovadas pelo responsável em 16/12/2026 (resposta "ok" na página de andamento), inclusive a H4 revista (só
+números é sempre a matrícula; usuário antigo só de números vira `antigo.N`) e a busca pela matrícula exata (item 1.4).
+
 - **H1.** Matrícula com 4 dígitos e zeros à esquerda (0001); a partir de 10000, 5 dígitos.
 - **H2.** Quem já existe ganha a matrícula na ordem em que foi cadastrado (o primeiro cadastrado é 0001).
 - **H3.** A matrícula aparece para todos os cargos que veem funcionários, no alto da tela de cada pessoa, em Minha conta e
