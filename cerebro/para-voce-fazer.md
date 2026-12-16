@@ -46,6 +46,10 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Em claude.ai/code, conectar o GitHub e instalar o app do Claude neste repositório.
 
 ## Assim que possível (destrava o trabalho)
+- [ ] 👉 Totens (decisão 0062, 16/12/2026): conferir as hipóteses H1 a H10 e responder "ok" ou corrigir (mesmo preço e horário da loja; "Comer aqui" e "Levar"; só o nome para chamar; sem desconto de funcionário e sem convênio no começo; sem internet não vende; "vende no totem" por produto; carrinho zera com 90 s parado; atendente entrega; primeira versão só com Pix).
+- [ ] 👉 Totens ligados à conta do app (ideia nº 21, adendo da 0062): conferir H11 a H16 (QR que muda a cada uso; carrinho único, pedido começado no totem é do totem; vale o maior entre funcionário e Clube, convênio nunca; pontos em todo pagamento confirmado; totem mostra só o primeiro nome e os pontos; desliga ao pagar, cancelar, "Sair" ou 90 s parado). Os pontos dependem das respostas do Clube (item do Clube abaixo).
+- [ ] 👉 Totens: perguntar ao dono qual maquininha a loja usa (operadora e modelo) e se aceita uma que se ligue ao sistema (mesmas perguntas 13 a 15 de `docs/testes/roteiro-de-testes-e11-a-e16.md`). Sem isso, o totem começa só com Pix.
+- [ ] 👉 Totens: perguntar ao contador como a nota deve ser entregue ao cliente no totem (impressa ou na tela) e se pede CPF na nota.
 - [x] 👉 Novo visual: escolhido o A (Balcão) em 25/11/2026.
 - [ ] 👉 Dar o "ok" (ou ajustar) o plano de implantação do novo visual (`cerebro/frentes/visual-limpo.md`, 25/11/2026).
 - [ ] 👉 Testar a versão 10 do A ("Ver como" cada cargo, tema claro/escuro, tela Mesas)
@@ -141,3 +145,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [x] Criar pasta do projeto no Drive (13/11/2026)
 - [x] Contratar a VPS de homologação na Hostinger (14/11/2026)
 - [x] Ideia 18 (código único por pessoa, ligado ao CPF): versão menor (matrícula) aprovada pelo responsável em 15/12/2026; construída em 16/12/2026 na branch `feat/matricula-funcionario` (migração 0081, decisão 0063).
+
+- [ ] (16/12) Responder de novo na página de andamento as hipóteses da 0063 (matrícula e CPF) e da 0061 (código de uso único): as respostas chegaram vazias.
+- [x] (16/12) Ligar o treino na homologação: feito.
+- [x] (16/12) Hipóteses 0062 e 0065: "ok". 0064: supervisor também na cafeteria.
