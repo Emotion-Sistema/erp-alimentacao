@@ -706,6 +706,8 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
   const [motivo, setMotivo] = useState("");
   const [login, setLogin] = useState("");
   const [senha, setSenha] = useState("");
+  /** Decisão 0062: sócios e administrador digitam também o código do autenticador (a senha sozinha não basta). */
+  const [codigo, setCodigo] = useState("");
   const [erro, setErro] = useState("");
   const [chave, setChave] = useState(() => novaChave("caixa-desconto"));
   const idDoForm = useId();
@@ -778,10 +780,15 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
     if (typeof extra === "string") return setErro(extra);
     const r =
       tipo === "funcionario"
-        ? await chamar<ContaNoCaixa>("/api/caixa/desconto-funcionario", "POST", { pedidoId: conta.pedidoId, identificacao: { login, senha }, chave })
+        ? await chamar<ContaNoCaixa>("/api/caixa/desconto-funcionario", "POST", {
+            pedidoId: conta.pedidoId,
+            identificacao: { login, senha, ...(codigo.trim() ? { codigo: codigo.trim() } : {}) },
+            chave,
+          })
         : await chamar<ContaNoCaixa>("/api/caixa/desconto", "POST", { pedidoId: conta.pedidoId, tipo, ...extra, motivo, autorizacao, chave });
     if (r.ok || (r.status >= 400 && r.status < 500)) setChave(novaChave("caixa-desconto"));
     setSenha("");
+    setCodigo("");
     if (!r.ok || !r.dados) return setErro(r.mensagem);
     aoMudar(r.dados, tipo === "nenhum" ? "Desconto retirado." : tipo === "funcionario" ? "Desconto de funcionário aplicado." : "Desconto aplicado.");
   }
@@ -909,6 +916,17 @@ function FormularioDeDesconto({ conta, aoMudar, aoVoltar }: { conta: ContaNoCaix
           <legend>O próprio funcionário se identifica (o servidor calcula o desconto; vale o maior)</legend>
           <Campo rotulo="Usuário do funcionário" explicacao="Ninguém aplica na própria compra: outro caixa lança." exemplo="maria.atendente" autoComplete="off" required value={login} onChange={(e) => setLogin(e.target.value)} data-testid="login-autoriza" />
           <Campo rotulo="Senha do funcionário" explicacao="A senha não fica guardada neste aparelho." exemplo="A senha de entrar no sistema." type="password" autoComplete="off" required value={senha} onChange={(e) => setSenha(e.target.value)} data-testid="senha-autoriza" />
+          <Campo
+            rotulo="Código do autenticador (só sócios e administrador)"
+            explicacao="Os 6 números do aplicativo autenticador da pessoa. Os outros cargos deixam em branco. Quem tem o desconto é a gerência que escolhe, no cadastro de funcionários."
+            exemplo="482913"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={codigo}
+            onChange={(e) => setCodigo(e.target.value.replace(/\D/g, ""))}
+            data-testid="codigo-autenticador-funcionario"
+          />
         </fieldset>
       ) : (
         <>

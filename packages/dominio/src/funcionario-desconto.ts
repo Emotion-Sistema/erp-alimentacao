@@ -78,12 +78,15 @@ export async function mudarChaveDoDesconto(db: Banco, ator: Ator | null, usuario
   if (!alvo.ativo) await recusar(db, quem, usuarioId, "desligado", `${alvo.nome} está desligado(a): o desconto não vale e a chave não muda.`);
 
   await db.transaction().execute(async (trx) => {
+    // Uma mudança por pessoa de cada vez (também para quem ainda não tem linha: nunca duas inserções juntas).
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`funcionario_desconto_chave:${usuarioId}`}))`.execute(trx);
     const antes = (await sql<{ ligado: boolean }>`SELECT ligado FROM funcionario_desconto_chave WHERE usuario_id = ${usuarioId} FOR UPDATE`.execute(trx)).rows[0];
     const valor = antes?.ligado ?? false;
     if (valor === d.data.ligado) return;
-    await sql`
-      INSERT INTO funcionario_desconto_chave (usuario_id, ligado, origem, mudado_por) VALUES (${usuarioId}, ${d.data.ligado}, 'gerencia', ${quem.usuarioId})
-      ON CONFLICT (usuario_id) DO UPDATE SET ligado = excluded.ligado, origem = 'gerencia', mudado_por = excluded.mudado_por`.execute(trx);
+    // Sem ON CONFLICT: o gatilho de inserção roda antes da conferência do conflito e recusaria o "não" de quem já tem linha.
+    if (antes)
+      await sql`UPDATE funcionario_desconto_chave SET ligado = ${d.data.ligado}, origem = 'gerencia', mudado_por = ${quem.usuarioId} WHERE usuario_id = ${usuarioId}`.execute(trx);
+    else await sql`INSERT INTO funcionario_desconto_chave (usuario_id, ligado, origem, mudado_por) VALUES (${usuarioId}, ${d.data.ligado}, 'gerencia', ${quem.usuarioId})`.execute(trx);
     await auditar(trx, {
       usuarioId: quem.usuarioId,
       acao: ACAO,
