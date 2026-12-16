@@ -46,6 +46,9 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Em claude.ai/code, conectar o GitHub e instalar o app do Claude neste repositório.
 
 ## Assim que possível (destrava o trabalho)
+- [ ] 👉 Totens (decisão 0062, 16/12/2026): conferir as hipóteses H1 a H10 e responder "ok" ou corrigir (mesmo preço e horário da loja; "Comer aqui" e "Levar"; só o nome para chamar; sem desconto de funcionário e sem convênio no começo; sem internet não vende; "vende no totem" por produto; carrinho zera com 90 s parado; atendente entrega; primeira versão só com Pix).
+- [ ] 👉 Totens: perguntar ao dono qual maquininha a loja usa (operadora e modelo) e se aceita uma que se ligue ao sistema (mesmas perguntas 13 a 15 de `docs/testes/roteiro-de-testes-e11-a-e16.md`). Sem isso, o totem começa só com Pix.
+- [ ] 👉 Totens: perguntar ao contador como a nota deve ser entregue ao cliente no totem (impressa ou na tela) e se pede CPF na nota.
 - [x] 👉 Novo visual: escolhido o A (Balcão) em 25/11/2026.
 - [ ] 👉 Dar o "ok" (ou ajustar) o plano de implantação do novo visual (`cerebro/frentes/visual-limpo.md`, 25/11/2026).
 - [ ] 👉 Testar a versão 10 do A ("Ver como" cada cargo, tema claro/escuro, tela Mesas)
