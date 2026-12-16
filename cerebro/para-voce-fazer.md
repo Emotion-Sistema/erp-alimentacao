@@ -149,3 +149,6 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] (16/12) Responder de novo na página de andamento as hipóteses da 0063 (matrícula e CPF) e da 0061 (código de uso único): as respostas chegaram vazias.
 - [x] (16/12) Ligar o treino na homologação: feito.
 - [x] (16/12) Hipóteses 0062 e 0065: "ok". 0064: supervisor também na cafeteria.
+
+- [ ] 👉 (16/12, URGENTE) Destravar a homologação: comando de uma linha no terminal do servidor (está na página de andamento, item "URGENTE", e em 00-estado-atual.md). Depois `erp situacao` e `erp treino atualizar`.
+- [ ] (16/12) Hipóteses novas: 0064 H6 e H7 (desbloqueio de código), 0065 H6 (tablet "Tudo" conta onde), 0063 H4 revista.
