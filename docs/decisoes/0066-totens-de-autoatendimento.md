@@ -1,4 +1,4 @@
-# 0062: totens de autoatendimento como novo ponto de venda do canal loja
+# 0066: totens de autoatendimento como novo ponto de venda do canal loja
 
 - Data: 16/12/2026
 - Status: proposta. Nenhum código. As hipóteses H1 a H10 aguardam o "ok" do responsável; a escolha da maquininha

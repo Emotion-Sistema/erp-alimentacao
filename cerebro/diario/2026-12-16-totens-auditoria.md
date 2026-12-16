@@ -12,7 +12,7 @@ central), com evidências e sem escrever código nem criar arquivos. 16/12: "Pod
 - Auditoria só de leitura: 4 agentes (pedidos/estoque/produção; pagamentos/financeiro/fiscal; loja online e mesa QR;
   autenticação/gestão/infra) e conferência própria dos pontos críticos no SQL e no domínio.
 - Documento com 15 seções entregue no chat; a versão para o cérebro está em `cerebro/frentes/totens.md`.
-- Registrado: ideia nº 20, decisão 0062 (proposta), linha do totem no RC-03 apontando para a decisão.
+- Registrado: ideia nº 20, decisão 0066 (proposta), linha do totem no RC-03 apontando para a decisão.
 
 ## O que foi decidido (e por quê)
 - Proposta (falta o "ok"): totem = novo ponto de venda do canal `loja`, com o motor de "pagar antes do preparo" do
@@ -21,7 +21,7 @@ central), com evidências e sem escrever código nem criar arquivos. 16/12: "Pod
 - Porta nova de cartão presencial; modalidade só depois da documentação e do contrato do adquirente.
 
 ## O que ficou pendente
-- "ok" às hipóteses H1 a H10 da 0062; dono (maquininha integrada) e contador (nota no totem).
+- "ok" às hipóteses H1 a H10 da 0066; dono (maquininha integrada) e contador (nota no totem).
 - Encaixar as fases T1 a T8 no roteiro (o totem não está em E01 a E36).
 
 ## O que deu errado ou surpreendeu
@@ -34,7 +34,7 @@ central), com evidências e sem escrever código nem criar arquivos. 16/12: "Pod
 - Pagamentos online (e os do totem) não entram no financeiro e não há conciliação com o provedor.
 
 ## 👉 Ficou para o responsável
-Conferir H1 a H10 da 0062; perguntar ao dono pela maquininha e ao contador pela nota no totem.
+Conferir H1 a H10 da 0066; perguntar ao dono pela maquininha e ao contador pela nota no totem.
 
 ## Skills usadas / skill que valeria criar
 `nova-ideia-cliente`, `encerrar-sessao`, `checklist-pr`. Nenhuma skill nova.
