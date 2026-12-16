@@ -163,6 +163,14 @@ Disponibilidade real na tela; venda complementar pelos grupos de adicionais e co
 `vendas-itens.ts`; previsão antes de pedir; senha na TV (RC-02, E34). Depois: Clube, convênio por código, carrinho
 abandonado. IA: sem benefício concreto agora ("IA só para explicar e sugerir", `docs/02-arquitetura.md`).
 
+## 13. Totem ligado à conta do app (ideia nº 21, 16/12/2026)
+Possível. Resumo do adendo da 0062: QR na tela do totem (muda a cada uso, 2 min) → o celular logado no app confirma →
+a sessão do totem fica ligada à conta; carrinho único no servidor, mexido e pago no totem ou no celular (o pedido segue
+do totem, canal `loja`); desconto pela mesma `descontoDaConta(..., { convenio: false })` (`cliente-conta.ts:556`) mais o
+do Clube, vale o maior; pontos num registro único por conta (não existe ainda: o Clube só tem regras); acompanhamento no
+celular (E28). Dependências: envio real do e-mail do código, respostas do Clube, E28. Hipóteses H11 a H16.
+
 ## Diário da frente
 - 15/12/2026: auditoria entregue ao responsável (4 agentes de leitura + conferência própria). Sem código.
 - 16/12/2026: "Pode registrar": ideia nº 20, decisão 0062 (proposta) e esta frente.
+- 16/12/2026: pedido do totem ligado à conta do app (ideia nº 21): analisado, possível; adendo na 0062 (H11 a H16).
