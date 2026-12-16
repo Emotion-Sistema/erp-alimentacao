@@ -2,7 +2,7 @@
 
 - Data: 16/12/2026
 - Status: proposta. Branch `fix/permissoes-respostas-1512` (sem migração: a matriz vive no código). H2 e H3 respondidas
-  pelo responsável em 16/12/2026 (seção própria). H6 e H7 aprovadas pelo responsável em 16/12/2026. H1, H4 e H5 aguardam o "ok".
+  pelo responsável em 16/12/2026 (seção própria). H6 e H7 aprovadas pelo responsável em 16/12/2026. H1, H4 e H5: o responsável recebeu as cinco hipóteses juntas em 16/12/2026 com o pedido "responda ok ou o que mudar" e corrigiu só a H2 (supervisor também) e a H3 (não existe tablet misto); sem objeção às outras, ficam valendo como aprovadas (registro da sessão principal, 16/12/2026).
 - Assunto da sessão: ajustes das respostas do responsável de 15/12/2026 (RC-12; muda as decisões 0011, 0035 e 0042)
 
 ## Contexto
