@@ -359,6 +359,58 @@ describe("direto no banco, pelo papel do aplicativo (erp_app): o autor, a origem
     expect(await chave(semCargo)).toMatchObject({ ligado: false, origem: "cadastro", mudado_por: dono.usuarioId });
     expect((await sql<{ v: boolean }>`SELECT funcionario_tem_desconto(${semCargo}) AS v`.execute(db)).rows[0]!.v).toBe(false);
   });
+
+  it("segunda revisão: o gatilho temporário do aplicativo não faz as vezes do primeiro cargo (nem com a função de verdade)", async () => {
+    const PRIMEIRO_CARGO = /só entra ao dar o primeiro cargo/;
+    const semCargo = (await sql<{ id: number }>`INSERT INTO usuario (nome, login, senha_hash) VALUES ('Prova P2', ${`desc.p2.${s}.${++n}`}, NULL) RETURNING id`.execute(app)).rows[0]!.id;
+    /** No papel do aplicativo, com permissão de tabela temporária (dada e desfeita na mesma transação, se faltar). */
+    const comTemp = (passos: (trx: Banco) => Promise<void>) =>
+      db.transaction().execute(async (trx) => {
+        const tem = (await sql<{ v: boolean }>`SELECT has_database_privilege('erp_app', current_database(), 'TEMP') AS v`.execute(trx)).rows[0]!.v;
+        if (!tem) {
+          const banco = (await sql<{ d: string }>`SELECT current_database() AS d`.execute(trx)).rows[0]!.d;
+          await sql.raw(`GRANT TEMPORARY ON DATABASE "${banco}" TO erp_app`).execute(trx);
+        }
+        await sql`SET LOCAL ROLE erp_app`.execute(trx);
+        expect((await sql<{ v: boolean }>`SELECT has_database_privilege(current_database(), 'TEMP') AS v`.execute(trx)).rows[0]!.v).toBe(true);
+        await passos(trx);
+        throw new Error("desfaz");
+      });
+    // A prova do revisor (P2): um gatilho temporário com uma função temporária põe a inserção direta na profundidade 2.
+    await expect(
+      comTemp(async (trx) => {
+        await sql`CREATE TEMP TABLE gancho (x int) ON COMMIT DROP`.execute(trx);
+        await sql.raw(`CREATE FUNCTION pg_temp.gancho_f() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN
+          INSERT INTO public.funcionario_desconto_chave (usuario_id, ligado, origem) VALUES (${semCargo}, false, 'cadastro'); RETURN NULL; END $f$`).execute(trx);
+        await sql`CREATE TRIGGER gancho_t AFTER INSERT ON gancho FOR EACH ROW EXECUTE FUNCTION pg_temp.gancho_f()`.execute(trx);
+        await sql`INSERT INTO gancho VALUES (1)`.execute(trx);
+      }),
+    ).rejects.toThrow(PRIMEIRO_CARGO);
+    // A função de verdade do primeiro cargo (o aplicativo pode executá-la) ligada a uma tabela temporária com as colunas do
+    // cargo, para alguém sem cargo: roda como o dono, mas sem o cargo de verdade é recusada.
+    await expect(
+      comTemp(async (trx) => {
+        await sql`CREATE TEMP TABLE cargo_falso (usuario_id int, perfil_codigo text, criado_por int) ON COMMIT DROP`.execute(trx);
+        await sql`CREATE TRIGGER cargo_falso_t AFTER INSERT ON cargo_falso FOR EACH ROW EXECUTE FUNCTION public.funcionario_desconto_chave_padrao()`.execute(trx);
+        await sql`INSERT INTO cargo_falso VALUES (${semCargo}, 'contador', ${dono.usuarioId})`.execute(trx);
+      }),
+    ).rejects.toThrow(PRIMEIRO_CARGO);
+    expect(await chave(semCargo)).toBeUndefined();
+    // O caminho certo continua: o primeiro cargo de verdade cria a chave com o padrão.
+    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id, criado_por) SELECT ${semCargo}, 'atendente', unidade_id, ${dono.usuarioId} FROM usuario_perfil WHERE usuario_id = ${dono.usuarioId} LIMIT 1`.execute(app);
+    expect(await chave(semCargo)).toMatchObject({ ligado: true, origem: "cadastro", mudado_por: dono.usuarioId });
+    // Com o cargo de verdade, o gatilho temporário do aplicativo continua recusado pela regra (não por chave repetida): quem
+    // grava não é o dono da função do primeiro cargo.
+    await expect(
+      comTemp(async (trx) => {
+        await sql`CREATE TEMP TABLE gancho2 (x int) ON COMMIT DROP`.execute(trx);
+        await sql.raw(`CREATE FUNCTION pg_temp.gancho2_f() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN
+          INSERT INTO public.funcionario_desconto_chave (usuario_id, ligado, origem) VALUES (${semCargo}, false, 'cadastro'); RETURN NULL; END $f$`).execute(trx);
+        await sql`CREATE TRIGGER gancho2_t AFTER INSERT ON gancho2 FOR EACH ROW EXECUTE FUNCTION pg_temp.gancho2_f()`.execute(trx);
+        await sql`INSERT INTO gancho2 VALUES (1)`.execute(trx);
+      }),
+    ).rejects.toThrow(PRIMEIRO_CARGO);
+  });
 });
 
 describe("caixa: a mesma chave", () => {

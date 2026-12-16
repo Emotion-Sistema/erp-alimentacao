@@ -77,8 +77,9 @@ export const TABELAS_DA_LOJA = {
    * Leitura e inserção (histórico: nada muda depois): o pedido online, a conta do cliente, a baixa, os tickets, a outbox.
    * O vínculo de funcionário (`cliente_funcionario`) NÃO: desde a decisão 0061 ele só nasce pela função loja_codigo_usar,
    * com o código de uso único gerado na gestão (a loja só lê, desliga e apaga na exclusão a pedido).
-   * Em `pedido_desconto` a loja só grava o desconto do convênio no próprio pedido online, com a regra da versão do
-   * convênio: o gatilho pedido_desconto_confere_loja (migração 0080) recusa o resto quando quem grava é o `erp_loja`.
+   * Em `pedido_desconto` a loja só grava o desconto do convênio no próprio pedido online, com a regra da versão ATUAL do
+   * convênio, uma linha só por pedido, antes do Pago, da cobrança e do envio, com o dia de hoje e o valor refeito pelos
+   * itens: o gatilho pedido_desconto_confere_loja (migração 0080) recusa o resto quando quem grava é o `erp_loja`.
    */
   inserir: [
     "cartao_simulador_cobranca", "cliente_conta", "cliente_conta_fim", "cliente_convenio_fim",

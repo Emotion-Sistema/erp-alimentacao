@@ -713,7 +713,9 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
         await sql`INSERT INTO pedido_pagamento (pedido_id, sessao_id, forma, valor_centavos, chave, por, loja_pedido_id, convenio_id, convenio_pessoa_id)
           VALUES (${p}, NULL, 'fatura_empresa', 4999999, ${`forjado-fat-${randomUUID()}`}, NULL, ${o}, ${c.convenioId}, ${c.pessoaId})`.execute(trx);
       });
-    await expect(forjar(null)).rejects.toThrow(/Fatura da empresa sem caixa só no "Pagar"/);
+    // Desde a segunda revisão da 0062 o banco já recusa o desconto forjado ao gravá-lo (o valor que conta no limite é refeito
+    // pelos itens do pedido), antes de a fatura ser conferida.
+    await expect(forjar(null)).rejects.toThrow(/só grava o desconto do convênio com os itens do pedido e o valor deles/);
     expect((await sql`SELECT 1 FROM pedido_pagamento WHERE chave LIKE 'forjado-fat-%'`.execute(db)).rows).toEqual([]);
   });
 
@@ -836,5 +838,147 @@ describe("gatilhos da parte 3: o banco recusa o atalho", () => {
       SELECT e.estado, lp.estado AS pagamento, (SELECT count(*)::int FROM loja_estorno_evento v WHERE v.estorno_id = e.id AND v.tipo = 'devolvido') AS passos
       FROM loja_estorno e JOIN loja_pagamento lp ON lp.id = e.loja_pagamento_id WHERE e.id = ${e.id}`.execute(db)).rows[0]!;
     expect(fim).toEqual({ estado: "estornado", pagamento: "estornado", passos: 1 });
+  });
+});
+
+describe("segunda revisão da 0062: a loja não repete nem forja a linha do convênio (papel erp_loja)", () => {
+  const JA_TEM = /grava um desconto só por pedido online: este pedido já tem desconto/;
+  const precoJson = (u: number) => JSON.stringify({ ok: true, canal: "delivery", unitarioCentavos: u, baseCentavos: u, tamanho: null, adicionais: [], combo: [] });
+  type Linha = { pedido: number; versao: number; pessoa: number; itens: unknown; valor: number; dia: string; sis: number };
+  /** Grava como a loja uma linha de convênio (20%) com o que vier em `l`. */
+  const gravarLinha = (trx: Banco, l: Linha) =>
+    sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, itens, motivo, autorizado_por, chave, por, convenio_versao_id, convenio_pessoa_id, convenio_valor_centavos, convenio_dia)
+      VALUES (${l.pedido}, 'convenio', 20, ${JSON.stringify(l.itens)}::jsonb, 'Repetição (teste)', ${l.sis}, ${`rep-${randomUUID()}`}, ${l.sis}, ${l.versao}, ${l.pessoa},
+        ${l.valor}, ${l.dia}::date)`.execute(trx);
+  const versaoAtual = async (convenioId: number) =>
+    (await sql<{ id: number }>`SELECT id FROM convenio_versao WHERE convenio_id = ${convenioId} ORDER BY versao DESC LIMIT 1`.execute(db)).rows[0]!.id;
+  /**
+   * O começo do "Pagar" feito à mão pela loja, ANTES do desconto: o pedido, a rodada, o prato (R$ 25,00) e o pedido online
+   * com o convênio (20%: desconto de 5,00; 20,00 no limite e na fatura). Devolve a linha certa do convênio para ele.
+   */
+  async function semDesconto(trx: Banco, c: Conta, pratoId: number): Promise<Linha & { lojaPedido: number }> {
+    const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(trx)).rows[0]!.id;
+    const sis = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(trx)).rows[0]!.id;
+    const pedido = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidade}, 'retirada', 'delivery', 'Repetição', ${sis}) RETURNING id`.execute(trx)).rows[0]!.id;
+    const r = (await sql<{ id: number }>`INSERT INTO pedido_rodada (pedido_id, numero, criada_por) VALUES (${pedido}, 1, ${sis}) RETURNING id`.execute(trx)).rows[0]!.id;
+    await sql`INSERT INTO pedido_rodada_evento (rodada_id, de, para, por) VALUES (${r}, NULL, 'aberta', ${sis})`.execute(trx);
+    const item = (
+      await sql<{ id: number }>`INSERT INTO pedido_item (rodada_id, produto_id, quantidade, escolha, lancado_por, unitario_centavos, total_centavos, preco)
+        VALUES (${r}, ${pratoId}, 1, '{}'::jsonb, ${sis}, 2500, 2500, ${precoJson(2500)}::jsonb) RETURNING id`.execute(trx)
+    ).rows[0]!.id;
+    const lojaPedido = (
+      await sql<{ id: number }>`INSERT INTO loja_pedido (pedido_id, chave, conta_id, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, desconto_tipo,
+          total_centavos, convenio_id, convenio_pessoa_id, fatura_centavos)
+        VALUES (${pedido}, ${`rep-${randomUUID()}`}, ${c.contaId}, 'retirada', 2500, 0, 500, 'convenio', 2000, ${c.convenioId}, ${c.pessoaId}, 2000) RETURNING id`.execute(trx)
+    ).rows[0]!.id;
+    return { pedido, lojaPedido, sis, versao: await versaoAtual(c.convenioId), pessoa: c.pessoaId, itens: [{ itemId: item, quantidade: 1 }], valor: 2000, dia: await hoje() };
+  }
+  /** Numa transação da loja desfeita no fim: o começo do "Pagar" e o que vier em `passos`. */
+  const naLoja = (c: Conta, pratoId: number, passos: (trx: Banco, l: Linha & { lojaPedido: number }) => Promise<void>, banco: Banco = loja) =>
+    banco.transaction().execute(async (trx) => {
+      await passos(trx, await semDesconto(trx, c, pratoId));
+      throw new Error("desfaz");
+    });
+
+  it("prova do revisor (P1 e P1b): no pedido pago e enviado, a 2ª linha (limite 0, dia de 2000), a cópia exata e 100 linhas são recusadas; o uso do mês da pessoa não muda", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta({ limite: { periodo: "mes", tipo: "valor", valor: 10_000 } });
+    await c.aprovar();
+    // O fluxo normal do "Pagar" com convênio (resto zero): pago na fatura e enviado para a cozinha.
+    const pedir = corpo([{ produtoId: b.prato, quantidade: 1 }], 2000, 0);
+    await pagar(c, pedir);
+    const x = await doCarrinho(pedir.chave);
+    expect(await efeitos(x.pedido)).toMatchObject({ baixas: 1, tickets: 1, pagos: "fatura_empresa:2000" });
+    const usado = async () => (await usadoNoPeriodo(db, c.pessoaId, "mes", await hoje(), 0)).centavos;
+    expect(await usado()).toBe(2000);
+    const consumo = await consumoDaFatura(c.convenioId);
+    const d = (
+      await sql<{ versao: number; itens: unknown; valor: number; dia: string }>`SELECT convenio_versao_id AS versao, itens, convenio_valor_centavos AS valor, convenio_dia::text AS dia
+        FROM pedido_desconto WHERE pedido_id = ${x.pedido}`.execute(db)
+    ).rows;
+    expect(d).toHaveLength(1);
+    const sis = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(loja)).rows[0]!.id;
+    const base: Linha = { pedido: x.pedido, versao: d[0]!.versao, pessoa: c.pessoaId, itens: d[0]!.itens, valor: d[0]!.valor, dia: d[0]!.dia, sis };
+    const repetir = (l: Partial<Linha>, vezes = 1) =>
+      loja.transaction().execute(async (trx) => {
+        for (let i = 0; i < vezes; i++) await gravarLinha(trx, { ...base, ...l });
+      });
+    // P1: a segunda linha com 0 no limite e o dia de 2000 (a que zerava o uso do mês).
+    await expect(repetir({ valor: 0, dia: "2000-01-01" })).rejects.toThrow(JA_TEM);
+    // A cópia exata da linha do "Pagar" (mesmo dia, mesmo valor), só com outra chave.
+    await expect(repetir({})).rejects.toThrow(JA_TEM);
+    // P1b: 100 linhas.
+    await expect(repetir({}, 100)).rejects.toThrow(JA_TEM);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_desconto WHERE pedido_id = ${x.pedido}`.execute(db)).rows[0]!.n).toBe(1);
+    expect(await usado()).toBe(2000);
+    expect(await consumoDaFatura(c.convenioId)).toBe(consumo);
+  });
+
+  it("antes do Pago também: uma linha só, a versão atual, o dia de hoje e o valor dos itens; só em READ COMMITTED; nunca depois da cobrança", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta();
+    await c.aprovar();
+    const antiga = await versaoAtual(c.convenioId);
+    await salvarConvenio(db, dono, { id: c.convenioId, regras: { ...c.regras, unidadesOnline: 4 }, motivo: "Versão nova (teste)" });
+    expect(await versaoAtual(c.convenioId)).not.toBe(antiga);
+    // A linha certa passa (o teste não é vazio): a transação só é desfeita no fim.
+    await expect(naLoja(c, b.prato, (trx, l) => gravarLinha(trx, l).then(() => undefined))).rejects.toThrow(/desfaz/);
+    // Duas linhas no mesmo pedido, ainda sem Pago.
+    await expect(naLoja(c, b.prato, async (trx, l) => { await gravarLinha(trx, l); await gravarLinha(trx, l); })).rejects.toThrow(JA_TEM);
+    // A versão antiga do mesmo convênio (o mesmo percentual).
+    await expect(naLoja(c, b.prato, (trx, l) => gravarLinha(trx, { ...l, versao: antiga }).then(() => undefined))).rejects.toThrow(/com a versão atual do acordo/);
+    // O dia de 2000 e o dia de amanhã.
+    await expect(naLoja(c, b.prato, (trx, l) => gravarLinha(trx, { ...l, dia: "2000-01-01" }).then(() => undefined))).rejects.toThrow(/com o dia de hoje na loja/);
+    const amanha = (await sql<{ d: string }>`SELECT (${await hoje()}::date + 1)::text AS d`.execute(db)).rows[0]!.d;
+    await expect(naLoja(c, b.prato, (trx, l) => gravarLinha(trx, { ...l, dia: amanha }).then(() => undefined))).rejects.toThrow(/com o dia de hoje na loja/);
+    // O valor que conta no limite em 0 (ou a mais), e um item que não é do pedido.
+    const VALOR = /com os itens do pedido e o valor deles/;
+    for (const valor of [0, 1999, 2001])
+      await expect(naLoja(c, b.prato, (trx, l) => gravarLinha(trx, { ...l, valor }).then(() => undefined)), String(valor)).rejects.toThrow(VALOR);
+    await expect(naLoja(c, b.prato, (trx, l) => gravarLinha(trx, { ...l, itens: [{ itemId: 2_000_000_000, quantidade: 1 }] }).then(() => undefined))).rejects.toThrow(VALOR);
+    // Fora de READ COMMITTED (a trava do pedido não bastaria para ver a outra gravação).
+    await expect(
+      loja.transaction().setIsolationLevel("repeatable read").execute(async (trx) => {
+        await gravarLinha(trx, await semDesconto(trx, c, b.prato));
+      }),
+    ).rejects.toThrow(/em READ COMMITTED/);
+    // Depois de criada a cobrança (o "Pagar" grava o desconto antes dela).
+    await expect(
+      naLoja(c, b.prato, async (trx, l) => {
+        await sql`INSERT INTO loja_pagamento (loja_pedido_id, forma, provedor, valor_centavos) VALUES (${l.lojaPedido}, 'pix', 'simulador', 100)`.execute(trx);
+        await gravarLinha(trx, l);
+      }),
+    ).rejects.toThrow(/antes do Pago, da cobrança e do envio para a cozinha/);
+  });
+
+  it("duas gravações ao mesmo tempo no mesmo pedido (duas conexões): a segunda espera a trava do pedido, vê a primeira e é recusada", async () => {
+    const b = await cardapio();
+    const c = await convenioComConta();
+    await c.aprovar();
+    // O pedido online sem desconto, gravado (as duas conexões o veem).
+    const l = await loja.transaction().execute((trx) => semDesconto(trx, c, b.prato));
+    let soltar!: () => void;
+    const solta = new Promise<void>((ok) => (soltar = ok));
+    let gravou!: () => void;
+    const gravada = new Promise<void>((ok) => (gravou = ok));
+    const primeira = loja.transaction().execute(async (trx) => {
+      await gravarLinha(trx, l);
+      gravou();
+      await solta;
+    });
+    await gravada;
+    let terminou = false;
+    const segunda = outraLoja
+      .transaction()
+      .execute((trx) => gravarLinha(trx, l))
+      .finally(() => (terminou = true));
+    await new Promise((ok) => setTimeout(ok, 500));
+    expect(terminou).toBe(false);
+    soltar();
+    await primeira;
+    await expect(segunda).rejects.toThrow(JA_TEM);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM pedido_desconto WHERE pedido_id = ${l.pedido}`.execute(db)).rows[0]!.n).toBe(1);
+    // O pedido de teste fica encerrado (cancelado), como um "Pagar" que não terminou.
+    await sql`INSERT INTO pedido_fim (pedido_id, situacao, por) VALUES (${l.pedido}, 'cancelado', ${l.sis})`.execute(loja);
   });
 });

@@ -66,6 +66,16 @@ O percentual continua o mesmo de antes (Configurações, só sócio investidor e
   pedido online que acabou de criar. O gatilho `pedido_desconto_confere_loja` deixa passar, quando quem grava é a loja,
   só isso: o tipo convênio, num pedido online com o mesmo convênio e a mesma pessoa, a versão desse convênio e a regra de
   desconto dessa versão (a fatura e os itens continuam conferidos pelos gatilhos das decisões 0059 e 0060). O desconto de funcionário da loja vai só no próprio pedido online (item acima). O caixa não muda.
+- **Uma linha de convênio só, a do "Pagar"** (segunda revisão, 16/12/2026): a loja comprometida ainda repetia a linha do
+  convênio num pedido já pago e enviado, com 0 no valor que conta no limite e o dia de 2000. Como o limite da loja, o do
+  caixa e o detalhe da fatura usam a **última** linha de cada pedido, o uso do mês da pessoa caía de R$ 20,00 para R$ 0,00.
+  Agora, quando quem grava é a loja, o banco também recusa se: o pedido já tem desconto; já tem Pago, cobrança, rodada
+  enviada ou fim; a versão do convênio não é a atual; o dia não é o de hoje na unidade do pedido (o relógio do "Pagar"; o
+  início da transação também vale, para o "Pagar" que atravessa a meia-noite); ou o valor que conta no limite não é o
+  refeito pelos itens do próprio pedido (a mesma conta da fatura: os itens que valem, menos o desconto). Nada disso
+  depende da chave de idempotência do "Pagar". O pedido fica travado durante a conferência, e a gravação só é aceita em
+  READ COMMITTED: duas gravações ao mesmo tempo entram uma de cada vez, e a segunda vê a primeira e é recusada. O "Pagar"
+  de verdade já grava assim (o desconto antes da cobrança, do Pago e do envio), então nada muda para o cliente.
 
 ### 4. A corrida com o "Pagar" da loja (documentada)
 A função `loja_funcionario_da_conta` trava a chave da pessoa para leitura (`FOR SHARE`) até o fim da transação de quem a
@@ -95,6 +105,11 @@ de funcionário** (pagar "na conta") continua sem sócios e administrador: não 
   houve nenhuma escolha da gerência sobre ela, e na hora da migração ela continua sem o desconto (sem linha = "não").
 - A origem "cadastro" **só entra pelo gatilho do primeiro cargo**, com o valor do padrão (revisão: antes, o aplicativo
   criava direto a chave "sim", sem autor e sem histórico, de alguém sem cargo, e depois dava o cargo de contador).
+  Segunda revisão (16/12/2026): a conferência era só a profundidade de gatilho, e o aplicativo, com permissão de tabela
+  temporária, criava um gatilho temporário dele e chegava à mesma profundidade. Agora o banco confere também que quem
+  grava é o **dono** da função do primeiro cargo (ela roda como o dono; o aplicativo e o worker nunca são o dono) e que a
+  pessoa **já tem um cargo vigente** (o aplicativo pode executar a função do primeiro cargo, mas sem um cargo de verdade
+  ela é recusada; quem já tem cargo já tem a chave).
 
 ### 7. Tudo registrado (RC-17)
 - Cada mudança pela gerência vai para `funcionario_desconto_chave_mudanca` (de que valor para que valor, quem e quando),
@@ -164,6 +179,13 @@ gerente (`gerente_geral`) mudam a chave; o Gerente que não é sócio só vê.
   online, no salão e no pedido online); o percentual mudando no meio do "Pagar" ("O total mudou"); a **corrida no caixa**
   nos dois sentidos; a recusa na auditoria filtrada pela pessoa; a migração com quem estava sem cargo ganhando cargo e a volta
   recusada com tentativa "sem_desconto". Cada um falhou com a correção desfeita (16 mutações conferidas; a regra do convênio, também por `loja-preco-revisao.teste.ts`).
+- Segunda revisão (16/12/2026): `loja-convenio.teste.ts`, pelo papel da loja (`erp_loja`): as provas do revisor (no
+  pedido pago e enviado, a 2ª linha com 0 e o dia de 2000, a cópia exata e 100 linhas, todas recusadas; o uso do mês da
+  pessoa e a fatura sem mudar); antes do Pago, cada recusa (duas linhas, versão antiga, dia de 2000 e de amanhã, valor 0,
+  a menos e a mais, item que não é do pedido, REPEATABLE READ, depois da cobrança) e a linha certa aceita; duas gravações
+  ao mesmo tempo em duas conexões (a segunda espera e é recusada). `funcionario-desconto.teste.ts`: o gatilho temporário
+  do aplicativo (a prova do revisor, a função do primeiro cargo numa tabela temporária e o mesmo com o cargo de verdade)
+  recusado. 10 mutações conferidas (cada recusa desfeita sozinha faz um teste falhar).
 - `apps/gestao/testes/desconto-funcionario-api.teste.ts`: cada cargo pela API (200 e a chave muda com o histórico; 403, a
   chave igual e a recusa na auditoria); a própria chave 403; 401 sem sessão. `matriz-api.teste.ts` e `matriz.teste.ts`.
 - Os testes da loja e do código (`loja-codigo-funcionario`, `cliente-conta`, `loja-papel`) e o `ensaio-local.sh` (o

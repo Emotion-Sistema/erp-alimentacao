@@ -247,8 +247,10 @@ describe("revisão da 0060, achado 1: a loja não troca os itens depois da fatur
     // Outro percentual que não o do convênio (50% no lugar de 20%): o banco recusa já ao gravar o desconto (decisão 0062,
     // revisão: a loja só grava o desconto com a regra da versão do convênio).
     await expect(ataque(50)).rejects.toThrow(/só grava o desconto do convênio no próprio pedido online, com a regra do convênio/);
-    // O mesmo percentual do convênio, mas um segundo desconto com outro valor: passa ao gravar e a fatura não confere mais.
-    await expect(ataque(20)).rejects.toThrow(/A fatura da empresa não confere mais com os itens do pedido/);
+    // O mesmo percentual do convênio, mas um segundo desconto com outro valor: antes passava ao gravar e só a fatura não
+    // conferia mais; desde a segunda revisão da 0062 o banco já recusa ao gravar (um desconto só por pedido online, e só
+    // antes do Pago).
+    await expect(ataque(20)).rejects.toThrow(/grava um desconto só por pedido online: este pedido já tem desconto/);
     expect(await fatura(c.convenioId)).toBe(antes);
     expect(await nadaDoRevisor()).toEqual([]);
   });

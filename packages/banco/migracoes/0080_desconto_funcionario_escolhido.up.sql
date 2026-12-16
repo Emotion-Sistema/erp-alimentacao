@@ -75,8 +75,17 @@ BEGIN
     RAISE EXCEPTION 'O autor técnico da loja online não tem desconto de funcionário.' USING ERRCODE = 'check_violation';
   END IF;
   IF TG_OP = 'INSERT' AND NEW.origem = 'cadastro' THEN
-    -- Profundidade 2: este gatilho, disparado pela inserção que o gatilho do primeiro cargo (usuario_perfil) faz.
-    IF pg_trigger_depth() < 2 THEN
+    -- Só o gatilho do primeiro cargo (usuario_perfil_desconto_padrao) grava o padrão do cadastro. Segunda revisão: antes
+    -- bastava a profundidade de gatilho 2, e o aplicativo, com permissão de tabela temporária, punha um gatilho temporário
+    -- dele por cima e chegava à profundidade 2. Agora: (a) quem grava é o DONO da função do primeiro cargo (ela é SECURITY
+    -- DEFINER: dentro dela, current_user é o dono; o aplicativo e o worker nunca são o dono, nem por função temporária
+    -- deles); (b) a pessoa já tem um cargo vigente (o gatilho é AFTER INSERT em usuario_perfil: o cargo já existe). O (b)
+    -- fecha o caminho que sobra: o aplicativo pode executar a função do primeiro cargo e ligá-la a uma tabela temporária
+    -- dele, mas sem um cargo de verdade da pessoa ela é recusada aqui (quem já tem cargo já tem a chave).
+    IF pg_trigger_depth() < 2
+       OR current_user IS DISTINCT FROM (SELECT r.rolname FROM pg_proc f JOIN pg_roles r ON r.oid = f.proowner
+                                         WHERE f.oid = 'public.funcionario_desconto_chave_padrao()'::regprocedure)
+       OR NOT EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = NEW.usuario_id AND p.removido_em IS NULL) THEN
       RAISE EXCEPTION 'Chave do desconto de funcionário: o padrão do cadastro só entra ao dar o primeiro cargo.' USING ERRCODE = 'check_violation';
     END IF;
     IF NEW.ligado AND NOT EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = NEW.usuario_id AND p.removido_em IS NULL AND p.perfil_codigo <> 'contador') THEN
@@ -214,24 +223,82 @@ CREATE TRIGGER loja_pedido_desconto_funcionario BEFORE INSERT ON loja_pedido
 --     convênio e a regra de desconto dessa versão (a chave do "Pagar" não entra: ela só evita repetição). Os outros papéis
 --     (o caixa, pelo aplicativo) seguem como antes. A fatura e os itens do convênio continuam conferidos pelos gatilhos da
 --     0077 e da 0078. Sem SECURITY DEFINER: current_user é quem grava (a loja lê as tabelas consultadas aqui).
+--     Segunda revisão (achado MÉDIA): a loja comprometida repetia a linha do convênio num pedido já pago e enviado, com o
+--     valor que conta no limite em 0 e o dia em 2000; como o limite (da loja e do caixa) e o detalhe da fatura usam a
+--     ÚLTIMA linha de cada pedido, o uso do mês da pessoa caía para zero. Agora, para a loja, a linha do convênio é UMA por
+--     pedido e é a do "Pagar": o pedido ainda sem desconto, sem Pago, sem cobrança, sem rodada enviada e sem fim; a versão
+--     ATUAL do convênio; o dia de hoje na loja; e o valor que conta no limite refeito pelos itens do pedido (a mesma conta
+--     da 0078: os itens que valem, menos o desconto). Nada disso depende da chave de idempotência do "Pagar". O pedido é
+--     travado (o "Pagar" já o trava) e só em READ COMMITTED: duas gravações ao mesmo tempo entram uma de cada vez e a
+--     segunda vê a primeira.
 CREATE FUNCTION pedido_desconto_confere_loja() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
-  v_loja_pedido integer;
+  o record;
+  v record;
+  n record;
+  v_desconto bigint;
+  v_agora date;
+  v_inicio date;
 BEGIN
   IF current_user <> 'erp_loja' THEN
     RETURN NEW;
   END IF;
+  IF TG_OP <> 'INSERT' THEN
+    RAISE EXCEPTION 'A loja online não muda um desconto já gravado.' USING ERRCODE = 'check_violation';
+  END IF;
   IF NEW.tipo IS DISTINCT FROM 'convenio' THEN
     RAISE EXCEPTION 'A loja online só grava o desconto do convênio no pedido (o de funcionário vai no pedido online).' USING ERRCODE = 'check_violation';
   END IF;
-  SELECT o.id INTO v_loja_pedido
-  FROM loja_pedido o JOIN pedido p ON p.id = o.pedido_id JOIN convenio_versao v ON v.id = NEW.convenio_versao_id
-  WHERE o.pedido_id = NEW.pedido_id AND p.canal = 'delivery' AND o.convenio_id IS NOT NULL
-    AND o.convenio_pessoa_id = NEW.convenio_pessoa_id AND v.convenio_id = o.convenio_id
-    AND ((v.desconto_tipo = 'porcento' AND NEW.porcento = v.desconto_porcento AND NEW.valor_centavos IS NULL)
-      OR (v.desconto_tipo = 'valor' AND NEW.valor_centavos = v.desconto_valor_centavos AND NEW.porcento IS NULL));
-  IF v_loja_pedido IS NULL THEN
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'A loja online só grava o desconto do convênio em READ COMMITTED.' USING ERRCODE = 'check_violation';
+  END IF;
+  -- A trava do pedido: em READ COMMITTED, cada consulta seguinte já vê o que a outra gravação deixou.
+  PERFORM 1 FROM pedido p WHERE p.id = NEW.pedido_id FOR UPDATE;
+  SELECT x.id, x.convenio_id, x.desconto_centavos, x.desconto_tipo, p.unidade_id INTO o
+  FROM loja_pedido x JOIN pedido p ON p.id = x.pedido_id
+  WHERE x.pedido_id = NEW.pedido_id AND p.canal = 'delivery' AND x.convenio_id IS NOT NULL AND x.convenio_pessoa_id = NEW.convenio_pessoa_id;
+  SELECT * INTO v FROM convenio_versao x WHERE x.id = NEW.convenio_versao_id;
+  IF o.id IS NULL OR v.id IS NULL OR v.convenio_id <> o.convenio_id
+     OR NOT ((v.desconto_tipo = 'porcento' AND NEW.porcento = v.desconto_porcento AND NEW.valor_centavos IS NULL)
+          OR (v.desconto_tipo = 'valor' AND NEW.valor_centavos = v.desconto_valor_centavos AND NEW.porcento IS NULL)) THEN
     RAISE EXCEPTION 'A loja online só grava o desconto do convênio no próprio pedido online, com a regra do convênio.' USING ERRCODE = 'check_violation';
+  END IF;
+  IF v.versao <> (SELECT max(y.versao) FROM convenio_versao y WHERE y.convenio_id = v.convenio_id) THEN
+    RAISE EXCEPTION 'A loja online só grava o desconto do convênio com a versão atual do acordo.' USING ERRCODE = 'check_violation';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pedido_desconto d WHERE d.pedido_id = NEW.pedido_id) THEN
+    RAISE EXCEPTION 'A loja online grava um desconto só por pedido online: este pedido já tem desconto.' USING ERRCODE = 'check_violation';
+  END IF;
+  IF EXISTS (SELECT 1 FROM pedido_pagamento x WHERE x.pedido_id = NEW.pedido_id)
+     OR EXISTS (SELECT 1 FROM loja_pagamento x WHERE x.loja_pedido_id = o.id)
+     OR EXISTS (SELECT 1 FROM pedido_rodada x WHERE x.pedido_id = NEW.pedido_id AND x.estado = 'enviada')
+     OR EXISTS (SELECT 1 FROM pedido_fim x WHERE x.pedido_id = NEW.pedido_id) THEN
+    RAISE EXCEPTION 'A loja online só grava o desconto do convênio antes do Pago, da cobrança e do envio para a cozinha.' USING ERRCODE = 'check_violation';
+  END IF;
+  -- O dia de hoje na unidade do pedido (o mesmo relógio do "Pagar", agoraNaLoja). O início da transação também vale: um
+  -- "Pagar" que atravessa a meia-noite não é recusado aqui (a fatura da empresa confere o dia de novo, na 0078).
+  SELECT (clock_timestamp() AT TIME ZONE u.fuso_horario)::date, (now() AT TIME ZONE u.fuso_horario)::date INTO v_agora, v_inicio
+  FROM unidade u WHERE u.id = o.unidade_id;
+  IF NEW.convenio_dia IS NULL OR v_agora IS NULL
+     OR (NEW.convenio_dia IS DISTINCT FROM v_agora AND NEW.convenio_dia IS DISTINCT FROM v_inicio) THEN
+    RAISE EXCEPTION 'A loja online só grava o desconto do convênio com o dia de hoje na loja.' USING ERRCODE = 'check_violation';
+  END IF;
+  -- O valor que conta no limite: refeito pelos itens do próprio pedido (vivos, das categorias do acordo, no máximo a
+  -- quantidade de cada um e as unidades por pedido online), com o preço gravado em cada item.
+  SELECT count(*) FILTER (WHERE i.id IS NULL OR i.unitario_centavos IS NULL OR q.q < 1 OR q.q > i.quantidade
+                            OR (v.categorias IS NOT NULL AND NOT (pr.categoria_id = ANY (v.categorias)))) AS ruins,
+         coalesce(sum(q.q), 0) AS unidades, coalesce(sum(q.q * i.unitario_centavos), 0) AS elegivel
+    INTO n
+    FROM (SELECT (e ->> 'itemId')::int AS item, sum((e ->> 'quantidade')::int) AS q FROM jsonb_array_elements(coalesce(NEW.itens, '[]'::jsonb)) e GROUP BY 1) q
+    LEFT JOIN pedido_item i ON i.id = q.item AND i.removido_em IS NULL
+      AND i.rodada_id IN (SELECT r.id FROM pedido_rodada r WHERE r.pedido_id = NEW.pedido_id)
+    LEFT JOIN produto pr ON pr.id = i.produto_id;
+  v_desconto := CASE v.desconto_tipo WHEN 'porcento' THEN least(n.elegivel, floor((n.elegivel * v.desconto_porcento + 50) / 100.0)::bigint)
+                                     ELSE least(n.elegivel, v.desconto_valor_centavos) END;
+  IF n.ruins > 0 OR n.unidades < 1 OR n.unidades > v.unidades_online OR v_desconto <= 0
+     OR NEW.convenio_valor_centavos IS DISTINCT FROM n.elegivel - v_desconto
+     OR o.desconto_tipo IS DISTINCT FROM 'convenio' OR o.desconto_centavos IS DISTINCT FROM v_desconto THEN
+    RAISE EXCEPTION 'A loja online só grava o desconto do convênio com os itens do pedido e o valor deles (o que conta no limite).' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;
 END $$;
