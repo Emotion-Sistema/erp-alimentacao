@@ -22,7 +22,7 @@ import {
   contasAReceberDosFuncionarios,
   conferirFechamento,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   desligarUsuario,
   enviarRodada,
   estornarPagamento,
@@ -90,7 +90,7 @@ async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
 /** Caixa novo com o caixa aberto num terminal novo (fundo de R$ 100,00). */
 async function caixaAberto(): Promise<{ ator: Ator; sessaoId: number }> {
   const login = `fin.cx.${sufixo}.${++n}`;
-  await criarUsuario(db, gerente, { nome: `Caixa fin ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa fin ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   const ator = await atorDoCargo(db, "caixa", login);
   const t = (await criarTerminal(db, gerente, { nome: `Fin ${sufixo} ${n}` })).id;
   const s = await abrirCaixa(db, ator, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, ator)).checklist, chave: ch() });
@@ -138,8 +138,8 @@ beforeAll(async () => {
   socio = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
   financeiro = await atorDoCargo(db, "financeiro");
-  await criarUsuario(db, gerente, { nome: `Sup fin ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
-  anaId = (await criarUsuario(db, gerente, { nome: `Ana fin ${sufixo}`, login: ana.login, senha: SENHA_DE_TESTE, cargo: "atendente" })).id;
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup fin ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+  anaId = (await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Ana fin ${sufixo}`, login: ana.login, senha: SENHA_DE_TESTE, cargo: "atendente" })).id;
   cat = (await salvarCategoria(db, gerente, { nome: `Fin ${sufixo}` })).id;
   tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa fin ${sufixo}`, area: "cozinha" })).id;
   hoje = (await sql<{ d: string }>`SELECT to_char((now() AT TIME ZONE 'America/Sao_Paulo')::date, 'YYYY-MM-DD') AS d`.execute(db)).rows[0]!.d;
@@ -553,7 +553,7 @@ describe("o gerente (não sócio) não vê nada da conta do funcionário (decis�
 describe("contas a receber dos funcionários", () => {
   it("saldo = o da E17; fechamento do mês; aviso acima do limite uma vez por quitação; desligado em destaque", async () => {
     const login = `fin.bia.${sufixo}`;
-    const bia = await criarUsuario(db, gerente, { nome: `Bia fin ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    const bia = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Bia fin ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
     const { ator } = await caixaAberto();
     const p = await pedidoEnviado(5000);
     await receberPagamento(db, ator, { pedidoId: p, forma: "conta_funcionario", valorCentavos: 5000, funcionario: { login, senha: SENHA_DE_TESTE }, chave: ch() });

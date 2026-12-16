@@ -19,7 +19,7 @@ import {
   calcularConta,
   cancelarItemEnviado,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   dividirConta,
   enviarRodada,
   lancarItem,
@@ -143,7 +143,7 @@ beforeAll(async () => {
   cat = (await salvarCategoria(db, gerente, { nome: `Dividir ${sufixo}` })).id;
   tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa div ${sufixo}`, area: "cozinha" })).id;
   const login = `div.cx.${sufixo}`;
-  await criarUsuario(db, gerente, { nome: `Caixa div ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa div ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   caixa = await atorDoCargo(db, "caixa", login);
   const t = (await criarTerminal(db, gerente, { nome: `Div ${sufixo}` })).id;
   await abrirCaixa(db, caixa, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: ch() });
@@ -238,7 +238,7 @@ describe("dividir a conta (banco real)", () => {
 
   it("parte paga não diminui também ao cancelar item ou dar desconto depois", async () => {
     const sup = `div.sup.${sufixo}`;
-    await criarUsuario(db, gerente, { nome: `Sup div ${sufixo}`, login: sup, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup div ${sufixo}`, login: sup, senha: SENHA_DE_TESTE, cargo: "supervisor" });
     const cancelar = (pedidoId: number, itemId: number) =>
       cancelarItemEnviado(db, gerente, { pedidoId, pedidoItemId: itemId, quantidade: 1, materialServe: false, motivoTipo: "outro", motivo: "Desistiu", chave: ch() });
     // Por valor: Ana R$ 20, Beto R$ 10; Ana paga; cancelar 1 unidade deixaria Ana com R$ 10.

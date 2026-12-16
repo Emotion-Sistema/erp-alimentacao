@@ -14,7 +14,7 @@ import {
   CODIGO_DA_LOJA_VALE_MINUTOS,
   codigoDaLojaNaTela,
   contaDaSessao,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   entrarComCodigo,
   enviadorSimulado,
   ErroDeRegra,
@@ -69,7 +69,7 @@ async function novaConta(banco: Banco = loja) {
 /** Um funcionário novo deste arquivo (não mexe nos logins da semente, que outros arquivos usam), já logado. */
 async function funcionario(cargo: Cargo = "atendente"): Promise<Ator> {
   const login = `cod.${cargo.replace("_", ".")}.${s}.${++n}`;
-  await criarUsuario(db, dono, { nome: `Funcionário código ${cargo} ${s}`, login, senha: SENHA_DE_TESTE, cargo });
+  await criarUsuario(db, dono, { cpf: cpfFicticio(), nome: `Funcionário código ${cargo} ${s}`, login, senha: SENHA_DE_TESTE, cargo });
   return atorDoCargo(db, cargo, login);
 }
 

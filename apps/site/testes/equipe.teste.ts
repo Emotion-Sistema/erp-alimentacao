@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { criarUsuario, desligarUsuario, registrarAutorizacaoDaEquipe, retirarAutorizacaoDaEquipe, verEquipeDoSite, type Ator } from "@erp/dominio";
+import { cpfFicticio, criarUsuario, desligarUsuario, registrarAutorizacaoDaEquipe, retirarAutorizacaoDaEquipe, verEquipeDoSite, type Ator } from "@erp/dominio";
 import { atorDoCargo } from "../../../packages/dominio/testes/apoio";
 import { URL_MORTA, prepararSite } from "./apoio-site";
 
@@ -47,7 +47,7 @@ const fotoDaCasa = (arquivo: string) => readFileSync(join(import.meta.dirname, "
 async function pessoaNoSite(nomeExibicao: string, funcao: string, arquivo: string): Promise<{ id: number; codigo: string }> {
   const unidadeId = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
   const login = `site.equipe.${marca}.${nomeExibicao.toLowerCase().replace(/[^a-z]/g, "")}`;
-  const { id } = await criarUsuario(db, adm, { nome: `Pessoa Ficticia ${nomeExibicao} Sobrenome`, login, senha: "uma-senha-longa-de-teste", cargo: "atendente", unidadeId });
+  const { id } = await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa Ficticia ${nomeExibicao} Sobrenome`, login, senha: "uma-senha-longa-de-teste", cargo: "atendente", unidadeId });
   const foto = fotoDaCasa(arquivo);
   const hoje = (await sql<{ d: string }>`SELECT to_char((now() AT TIME ZONE u.fuso_horario)::date, 'YYYY-MM-DD') AS d FROM site_unidade u`.execute(db)).rows[0]!.d;
   const modeloVersao = (await verEquipeDoSite(db, socio)).modelo.versao;

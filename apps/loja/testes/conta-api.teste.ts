@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   ENTRADAS_POR_EMAIL,
   enviadorSimulado,
   gerarMeuCodigoDaLoja,
@@ -111,7 +111,7 @@ describe("API da conta do cliente", () => {
 
   it("revisão com a conta do aparelho: o desconto de funcionário aparece só para ela (a memória não mistura contas)", async () => {
     const login = `func.api.${s}`;
-    await criarUsuario(db, gerente, { nome: `Func API ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Func API ${s}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
     const cookie = await entrarPelaApi(`api.${s}.func@exemplo.com`);
     // Decisão 0061: a loja não aceita mais usuário e senha (400); o código errado é recusado com a mensagem única (403);
     // o código gerado pelo próprio funcionário na gestão liga (200).

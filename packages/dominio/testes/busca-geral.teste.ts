@@ -14,7 +14,7 @@ import {
   POR_GRUPO,
   SENHA_DE_TESTE,
   buscarNaGestao,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   numerosDaBusca,
   type Ator,
   type RespostaDaBusca,
@@ -59,7 +59,7 @@ beforeAll(async () => {
   atendente = await atorDoCargo(db, "atendente");
   cozinheira = await atorDoCargo(db, "cozinheira");
   // Uma pessoa, um preparo e dois pedidos (salão e delivery) com nome próprio deste teste.
-  await criarUsuario(db, gerente, { nome: `Zelia Busca ${sufixo}`, login: `busca.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "atendente" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Zelia Busca ${sufixo}`, login: `busca.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "atendente" });
   await sql`INSERT INTO ficha (tipo, nome, unidade_rendimento) VALUES ('preparo', ${`Molho Busca ${sufixo}`}, 'g')`.execute(db);
   const produto = (await sql<{ id: number }>`SELECT id FROM produto ORDER BY id LIMIT 1`.execute(db)).rows[0]!.id;
   const pedido = async (canal: "loja" | "delivery") => {
@@ -258,7 +258,7 @@ describe("limites", () => {
 
   it(`até ${BUSCAS_POR_MINUTO} buscas por minuto por pessoa`, async () => {
     const login = `busca.limite.${sufixo}`;
-    await criarUsuario(db, gerente, { nome: `Limite ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Limite ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
     const a = await atorDoCargo(db, "supervisor", login);
     // Começa numa janela nova do minuto, para não cortar a contagem no meio.
     const segundos = new Date().getSeconds();

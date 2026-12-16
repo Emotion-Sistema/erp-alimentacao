@@ -13,7 +13,7 @@ import {
   abrirCaixa,
   criarTerminal,
   ativarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   fecharCaixa,
   lancarMovimentoDoCaixa,
   lerAjustesDoCaixa,
@@ -46,7 +46,7 @@ async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
 /** Um operador de caixa novo (cada teste com o seu: a sessão é por operador). */
 async function novoCaixa(): Promise<Ator> {
   const login = `cx.${sufixo}.${++n}`;
-  await criarUsuario(db, gerente, { nome: `Caixa ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   return atorDoCargo(db, "caixa", login);
 }
 /** Um terminal novo da loja (cada teste com o seu); no fim do arquivo todos são desativados. */
@@ -66,7 +66,7 @@ beforeAll(async () => {
   await prepararDados(db);
   gerente = await atorDoCargo(db, "gerente");
   atendente = await atorDoCargo(db, "atendente");
-  await criarUsuario(db, gerente, { nome: `Sup Cx ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup Cx ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
 });
 afterAll(async () => {
   // Fecha o que ficou aberto e desativa os terminais do teste (a tela de abertura não acumula).
@@ -298,7 +298,7 @@ describe("concorrência, chaves e outra loja", () => {
     const empresa = (await sql<{ id: number }>`SELECT id FROM empresa LIMIT 1`.execute(db)).rows[0]!.id;
     const outra = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) VALUES (${empresa}, ${`Outra cx ${sufixo}`}) RETURNING id`.execute(db)).rows[0]!.id;
     const login = `cx.supout.${sufixo}`;
-    const u = await criarUsuario(db, gerente, { nome: `Sup outra ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    const u = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup outra ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
     await sql`UPDATE usuario_perfil SET unidade_id = ${outra} WHERE usuario_id = ${u.id}`.execute(db);
     const caixa = await novoCaixa();
     await abrir(caixa, await novoTerminal(), { "5000": 1 });

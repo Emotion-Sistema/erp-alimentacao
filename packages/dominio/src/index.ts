@@ -6,6 +6,7 @@ export * from "./sessao";
 export * from "./segundo-fator";
 export * from "./estacao";
 export * from "./usuarios";
+export { cpfFicticio, cpfFormatado, cpfMascarado, formatarMatricula, matriculaDigitada } from "./matricula-comum";
 export * from "./tabela-de-cargos";
 export * from "./consultas";
 export * from "./avisos";

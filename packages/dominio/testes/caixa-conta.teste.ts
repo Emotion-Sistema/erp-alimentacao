@@ -19,7 +19,7 @@ import {
   gerarQrDaMesa,
   verMesaPublica,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   dinheiroEsperado,
   enviarRodada,
   estornarPagamento,
@@ -61,7 +61,7 @@ async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
 
 async function novoCaixaAberto(): Promise<{ ator: Ator; sessaoId: number }> {
   const login = `conta.cx.${sufixo}.${++n}`;
-  await criarUsuario(db, gerente, { nome: `Caixa conta ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa conta ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   const ator = await atorDoCargo(db, "caixa", login);
   const t = (await criarTerminal(db, gerente, { nome: `Conta ${sufixo} ${n}` })).id;
   const s = await abrirCaixa(db, ator, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, ator)).checklist, chave: ch() });
@@ -95,7 +95,7 @@ beforeAll(async () => {
   await prepararDados(db);
   gerente = await atorDoCargo(db, "gerente_geral");
   atendente = await atorDoCargo(db, "atendente");
-  await criarUsuario(db, gerente, { nome: `Sup conta ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup conta ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
   cat = (await salvarCategoria(db, gerente, { nome: `Conta ${sufixo}` })).id;
   tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa conta ${sufixo}`, area: "cozinha" })).id;
   ({ ator: caixa, sessaoId } = await novoCaixaAberto());
@@ -145,7 +145,7 @@ describe("receber e marcar Pago", () => {
     expect((await erroDe(receberPagamento(db, caixa, { pedidoId, forma: "pix", valorCentavos: 1000, recebidoCentavos: 1000, chave: ch() }))).codigo).toBe("dados_invalidos");
     expect((await erroDe(receberPagamento(db, atendente, { pedidoId, forma: "pix", valorCentavos: 1000, chave: ch() }))).codigo).toBe("sem_permissao");
     const login = `conta.semcx.${sufixo}`;
-    await criarUsuario(db, gerente, { nome: `Sem caixa ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sem caixa ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
     const semCaixa = await atorDoCargo(db, "caixa", login);
     expect((await erroDe(receberPagamento(db, semCaixa, { pedidoId, forma: "pix", valorCentavos: 1000, chave: ch() }))).message).toMatch(/Abra o caixa/);
     // O banco também recusa pagamento na sessão de outra pessoa.

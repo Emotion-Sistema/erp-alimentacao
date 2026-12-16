@@ -12,7 +12,7 @@ import {
   abrirCaixa,
   abrirPedido,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   enviarRodada,
   lancarItem,
   ProvedorPixSimulado,
@@ -97,7 +97,7 @@ beforeAll(async () => {
   cat = (await salvarCategoria(db, gerente, { nome: `Pix api ${sufixo}` })).id;
   tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa pix api ${sufixo}`, area: "cozinha" })).id;
   const login = `pix.api.cx.${sufixo}`;
-  await criarUsuario(db, gerente, { nome: `Caixa pix api ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa pix api ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   caixa = await atorDoCargo(db, "caixa", login);
   const t = (await criarTerminal(db, gerente, { nome: `Pix api ${sufixo}` })).id;
   await abrirCaixa(db, caixa, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: ch() });
