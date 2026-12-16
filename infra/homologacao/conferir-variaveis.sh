@@ -22,11 +22,14 @@ ORIGINAIS_TREINO="ERP_DOMINIO ERP_TREINO_SENHA_POSTGRES ERP_TREINO_SENHA_DONO ER
 exigidas() { grep -oE '\$\{[A-Za-z0-9_]+:\?' "$1" | sed -E 's/^\$\{//; s/:\?$//' | grep -vx ERP_VERSAO | sort -u; }
 antigo() { for v in "$@"; do echo "$v=valor-antigo"; done; }
 
-# 1. Servidor antigo: o atualizador.
-mkdir -p "$TEMP/homologacao/segredos"
+# 1. Servidor antigo: o atualizador. Um docker de mentira que recusa tudo e o comando erp numa pasta temporária: se um
+#    dia o atualizador chamar o docker antes do "git fetch", nada de verdade é tocado nesta máquina.
+mkdir -p "$TEMP/homologacao/segredos" "$TEMP/docker-recusa" "$TEMP/bin"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$TEMP/docker-recusa/docker"
+chmod 755 "$TEMP/docker-recusa/docker"
 # shellcheck disable=SC2086
 antigo $ORIGINAIS_HOMOLOGACAO > "$TEMP/homologacao/segredos/erp.env"
-saida="$(ERP_RAIZ="$TEMP/homologacao" bash "$AQUI/atualizar.sh" 2>&1)" && { echo "$saida"; echo "o atualizar.sh devia parar no git fetch"; exit 1; }
+saida="$(PATH="$TEMP/docker-recusa:$PATH" ERP_RAIZ="$TEMP/homologacao" ERP_BIN="$TEMP/bin" bash "$AQUI/atualizar.sh" 2>&1)" && { echo "$saida"; echo "o atualizar.sh devia parar no git fetch"; exit 1; }
 # O git diz que não achou a pasta do código: sinal de que o atualizador chegou ao fetch (as senhas vêm antes).
 grep -qF "$TEMP/homologacao/codigo" <<<"$saida" || { echo "$saida"; echo "o atualizar.sh parou antes do git fetch (mensagem acima)"; exit 1; }
 while read -r v; do

@@ -50,10 +50,15 @@ O atualizador (`/opt/erp/bin/atualizar.sh`) também muda de uma versão para out
 antes de implantar**: é o novo que cria as senhas novas, monta, migra e troca a versão. Por isso uma versão que exige
 uma senha nova no `erp.env` não trava mais a homologação (foi o que a prendeu em 93bf440 de 10/12 a 16/12/2026).
 - O atualizador instalado em `/opt/erp/bin` só é trocado quando a versão nova sobe; o anterior fica em
-  `/opt/erp/bin/atualizar.sh.anterior`. O comando `erp` também.
+  `/opt/erp/bin/atualizar.sh.anterior`. O comando `erp` (`/usr/local/bin/erp`) também só é trocado nessa hora, mas
+  sem cópia do anterior (ele é refeito a cada versão que sobe).
 - Nas mensagens (`erp registros`): "passo a vez para ele antes de implantar" é a troca; "erro de sintaxe; sigo com o
-  atualizador atual" quer dizer que o novo veio quebrado e o atual implantou sozinho.
-- A CI confere isso a cada PR: `conferir-variaveis.sh` (toda variável exigida no compose é criada no servidor) e
-  `ensaio-atualizador.sh` (o atualizador da versão anterior sobe a nova; a nova sobe a seguinte com uma variável nova).
+  atualizador atual" quer dizer que o novo veio quebrado e o atual implantou sozinho; "saiu com erro ... confiro a
+  volta" quer dizer que o novo quebrou no meio e o atual voltou a versão que estava no ar. "tentativa N de 3" conta
+  as tentativas daquela versão.
+- A CI confere isso a cada PR: `conferir-variaveis.sh` (toda variável exigida no compose é criada no servidor),
+  `conferir-atualizador.sh` (só passa a vez a commit da main, para a frente e não recusado; volta se o novo quebrar) e
+  `ensaio-atualizador.sh` (o atualizador da versão anterior sobe a nova; a nova sobe a seguinte com uma variável nova,
+  com a trava segura e a tentativa contada uma vez; o novo que quebra no meio é voltado).
 - Se um dia precisar voltar ao atualizador anterior à mão (só se o Claude pedir):
   `cp /opt/erp/bin/atualizar.sh.anterior /opt/erp/bin/atualizar.sh && erp atualizar --de-novo`.

@@ -171,6 +171,11 @@ ip="$(sql "SELECT ip FROM sessao ORDER BY criada_em DESC LIMIT 1")"
 ok "IP de quem entrou registrado (veio do Caddy)"
 
 compose ps --status running --services | grep -qx worker || falha "worker parado"
+# O worker cria a fila quando começa; com a máquina carregada pode levar alguns segundos (espera como a da saúde).
+for _ in $(seq 1 60); do
+  sql "SELECT count(*) FROM fila.job" >/dev/null 2>&1 && break
+  sleep 2
+done
 sql "SELECT count(*) FROM fila.job" >/dev/null || falha "worker não criou a fila"
 ok "worker de pé com a fila no esquema próprio"
 echo "ENSAIO DA HOMOLOGAÇÃO: tudo certo."

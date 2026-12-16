@@ -4,9 +4,12 @@
 #   0. "Servidor na versão anterior": o atualizar.sh da versão ANTERIOR instalado e o erp.env que ele deixa.
 #   1. Chega a versão NOVA: o atualizador da ANTERIOR tem de implantá-la (é a passagem que o servidor vai fazer).
 #   2. Chega uma versão seguinte de mentira que exige uma variável nova (":?" no compose, criada só pelo atualizador
-#      dela): o atualizador da NOVA tem de passar a vez ao dela ANTES de implantar. A trava continua valendo durante a
-#      troca (uma segunda execução ao mesmo tempo não entra).
+#      dela): o atualizador da NOVA tem de passar a vez ao dela ANTES de implantar. O contrato da troca é conferido com
+#      o novo parado no meio (antes de mexer no código): a tentativa foi contada uma vez só (vale 1) e a trava continua
+#      segura (uma segunda execução ao mesmo tempo diz "outra atualização em andamento").
 #   3. Chega uma versão de mentira com o atualizar.sh quebrado: o atualizador atual implanta sozinho e não o instala.
+#   4. Chega uma versão de mentira cujo atualizar.sh quebra no meio (erro de lógica logo depois de subir os aplicativos
+#      novos, antes da conferência de saúde): quem passou a vez volta a versão anterior (código, aplicativos e saúde).
 # Usa a imagem já montada (a do ensaio-local.sh) para todas as versões: o assunto aqui é atualizador, compose e
 # segredos. Um "docker" de mentira (só neste ensaio) troca a montagem da imagem por uma etiqueta, troca o nome do
 # projeto "erp" pelo deste ensaio e não apaga imagens.
@@ -168,28 +171,54 @@ versao_de_mentira() {
   publicar "$obra" "$SEGUINTE"
 }
 
-# 2. A seguinte exige uma variável nova; só o atualizador dela a cria.
+# 2. A seguinte exige uma variável nova; só o atualizador dela a cria. O atualizar.sh dela também ganha uma PARADA (só
+#    neste ensaio, com ERP_ENSAIO_PARADA): logo depois de "versão nova ...", antes de mexer no código, grava a contagem
+#    de tentativas que vê e espera o ensaio mandar seguir. Uma linha só, para conferir que entrou uma vez.
 git -C "$REPO" show "$NOVO:infra/homologacao/atualizar.sh" > "$TEMP/do-novo"
 [ "$(grep -c '^BACKUP_ENV=' "$TEMP/do-novo")" = 1 ] || falha "não achei onde pôr a variável nova no atualizar.sh"
+[ "$(grep -c '^log "versão nova ' "$TEMP/do-novo")" = 1 ] || falha "não achei onde pôr a parada no atualizar.sh"
+# shellcheck disable=SC2016  # o texto vai para dentro do atualizar.sh, que é quem expande
+printf '%s\n' 'if [ -n "${ERP_ENSAIO_PARADA:-}" ]; then cat "$ESTADO/tentativas-$novo" > "$ERP_ENSAIO_PARADA/tentativas" 2>/dev/null || true; touch "$ERP_ENSAIO_PARADA/parado"; for _ in $(seq 1 600); do [ -e "$ERP_ENSAIO_PARADA/siga" ] && break; sleep 0.2; done; fi' > "$TEMP/parada.sh"
 versao_de_mentira "$NOVO" '
   printf "\n# Ensaio do atualizador (decisão 0067): variável que só o atualizador desta versão cria.\nx-ensaio-variavel-nova: \${ERP_ENSAIO_VARIAVEL_NOVA:?}\n" >> infra/homologacao/compose.yml
   sed -i "/^BACKUP_ENV=/i grep -q \"^ERP_ENSAIO_VARIAVEL_NOVA=\" \"\$SEGREDOS\" || { echo \"ERP_ENSAIO_VARIAVEL_NOVA=\$(openssl rand -hex 8)\" >> \"\$SEGREDOS\"; log \"ERP_ENSAIO_VARIAVEL_NOVA criada\"; }" infra/homologacao/atualizar.sh
+  sed -i "/^log \"versão nova /r $TEMP/parada.sh" infra/homologacao/atualizar.sh
+  [ "$(grep -c ERP_ENSAIO_PARADA infra/homologacao/atualizar.sh)" = 1 ] || { echo "a parada do ensaio não entrou uma vez"; exit 1; }
   bash -n infra/homologacao/atualizar.sh' "exige ERP_ENSAIO_VARIAVEL_NOVA"
-# Roda em segundo plano para conferir a trava durante a troca.
-PATH="$TEMP/ferramentas:$PATH" ERP_RAIZ="$RAIZ" ERP_BIN="$TEMP/bin-erp" "$RAIZ/bin/atualizar.sh" > "$REGISTRO" 2>&1 &
+# Roda em segundo plano e espera o novo chegar à parada.
+mkdir -p "$TEMP/parada" "$TEMP/parada2"
+PATH="$TEMP/ferramentas:$PATH" ERP_RAIZ="$RAIZ" ERP_BIN="$TEMP/bin-erp" ERP_ENSAIO_PARADA="$TEMP/parada" "$RAIZ/bin/atualizar.sh" > "$REGISTRO" 2>&1 &
 pid=$!
-trocou=0
-for _ in $(seq 1 120); do
-  if tem "passo a vez" "$REGISTRO"; then trocou=1; break; fi
+# Se algo der errado no meio, ninguém fica esperando na parada.
+soltar() { touch "$TEMP/parada/siga" "$TEMP/parada2/siga"; }
+parou=0
+for _ in $(seq 1 240); do
+  if [ -e "$TEMP/parada/parado" ]; then parou=1; break; fi
   kill -0 "$pid" 2>/dev/null || break
   sleep 0.5
 done
-if [ "$trocou" = 1 ]; then
-  segunda="$(PATH="$TEMP/ferramentas:$PATH" ERP_RAIZ="$RAIZ" ERP_BIN="$TEMP/bin-erp" "$RAIZ/bin/atualizar.sh" 2>&1 || true)"
-  grep -q "outra atualização em andamento" <<<"$segunda" || { kill "$pid" 2>/dev/null || true; echo "$segunda"; falha "a trava não valeu depois da troca do atualizador"; }
+[ "$parou" = 1 ] || { wait "$pid" || true; falha "o atualizador da versão seguinte não chegou à parada do ensaio"; }
+tem "passo a vez" "$REGISTRO" || { soltar; wait "$pid" || true; falha "o atualizador não passou a vez para o da versão seguinte"; }
+# Contrato 1: a tentativa foi contada uma vez só (por quem passou a vez).
+vista="$(cat "$TEMP/parada/tentativas" 2>/dev/null || echo nenhuma)"
+[ "$vista" = 1 ] || { soltar; wait "$pid" || true; falha "no meio da implantação, tentativas-$SEGUINTE vale $vista; devia valer 1 (contada uma vez)"; }
+# Contrato 2: a trava continua segura com o novo rodando. Uma segunda execução agora tem de recusar; se passar da trava,
+# ela chega à parada dela (parada2) e o ensaio vê.
+PATH="$TEMP/ferramentas:$PATH" ERP_RAIZ="$RAIZ" ERP_BIN="$TEMP/bin-erp" ERP_ENSAIO_PARADA="$TEMP/parada2" "$RAIZ/bin/atualizar.sh" > "$TEMP/segunda" 2>&1 &
+pid2=$!
+for _ in $(seq 1 120); do
+  kill -0 "$pid2" 2>/dev/null || break
+  [ -e "$TEMP/parada2/parado" ] && break
+  sleep 0.5
+done
+if [ -e "$TEMP/parada2/parado" ] || ! tem "outra atualização em andamento" "$TEMP/segunda"; then
+  soltar; kill "$pid" "$pid2" 2>/dev/null || true; wait "$pid" "$pid2" 2>/dev/null || true
+  sed 's/^/    segunda: /' "$TEMP/segunda"
+  falha "a trava não valeu com o atualizador novo rodando: uma segunda execução não foi recusada"
 fi
+wait "$pid2" || true
+touch "$TEMP/parada/siga"
 wait "$pid" || falha "o atualizador da versão nova não subiu a seguinte, que exige variável nova (no ar: $(no_ar))"
-[ "$trocou" = 1 ] || falha "o atualizador não passou a vez para o da versão seguinte"
 [ "$(no_ar)" = "$SEGUINTE" ] || falha "a versão seguinte não ficou no ar (no ar: $(no_ar))"
 tem "^ERP_ENSAIO_VARIAVEL_NOVA=" "$RAIZ/segredos/erp.env" || falha "a variável nova não foi criada"
 [ "$(grep -c "ERP_ENSAIO_VARIAVEL_NOVA criada" "$REGISTRO")" = 1 ] || falha "a variável nova devia ser criada uma vez"
@@ -198,7 +227,7 @@ tem "^ERP_ENSAIO_VARIAVEL_NOVA=" "$RAIZ/segredos/erp.env" || falha "a variável 
 git -C "$RAIZ/codigo" show "$SEGUINTE:infra/homologacao/atualizar.sh" > "$TEMP/esperado"
 cmp -s "$TEMP/esperado" "$RAIZ/bin/atualizar.sh" || falha "o atualizador da versão seguinte não ficou instalado"
 mostrar
-ok "a versão seguinte exigiu variável nova: o atualizador passou a vez ao dela antes de implantar (uma vez, com a trava), ela criou a variável e subiu"
+ok "a versão seguinte exigiu variável nova: o atualizador passou a vez ao dela antes de implantar (uma vez; no meio, tentativa 1 e a trava segura), ela criou a variável e subiu"
 
 # 3. A seguinte traz o atualizar.sh quebrado: o atual implanta sozinho e continua instalado.
 cp "$RAIZ/bin/atualizar.sh" "$TEMP/instalado"
@@ -210,4 +239,44 @@ cmp -s "$TEMP/instalado" "$RAIZ/bin/atualizar.sh" || falha "o atualizar.sh quebr
 mostrar
 ok "atualizar.sh novo quebrado: não passou a vez nem foi instalado; o atual implantou a versão"
 
-echo "ENSAIO DO ATUALIZADOR: tudo certo (${ANTERIOR:0:12} -> ${NOVO:0:12} -> variável nova -> atualizador quebrado)."
+# 4. A seguinte traz um atualizar.sh que quebra no meio: sobe os aplicativos novos e sai com erro antes da conferência
+#    de saúde. Quem passou a vez volta a versão anterior: código, aplicativos (com a versão anterior) e saúde.
+ANTES="$SEGUINTE"
+cp "$RAIZ/bin/atualizar.sh" "$TEMP/instalado"
+[ "$(grep -c '|| voltar "subir os aplicativos"$' "$TEMP/instalado")" = 1 ] || falha "não achei onde pôr o erro de lógica no atualizar.sh"
+versao_de_mentira "$ANTES" '
+  cp "$TEMP/instalado" infra/homologacao/atualizar.sh
+  sed -i "/|| voltar \"subir os aplicativos\"\$/a log \"ensaio: erro de lógica depois de subir os aplicativos\"; exit 7" infra/homologacao/atualizar.sh
+  [ "$(grep -c "ensaio: erro de lógica" infra/homologacao/atualizar.sh)" = 1 ] || { echo "o erro de lógica do ensaio não entrou uma vez"; exit 1; }
+  bash -n infra/homologacao/atualizar.sh' "atualizar.sh com erro de lógica depois de subir os aplicativos"
+rc=0; atualizar || rc=$?
+[ "$rc" != 0 ] || falha "com o erro de lógica, o atualizador devia sair com erro"
+tem "ensaio: erro de lógica depois de subir os aplicativos" "$REGISTRO" || falha "o atualizar.sh com erro de lógica não chegou a rodar"
+[ "$(no_ar)" = "$ANTES" ] || falha "a versão no ar mudou com o erro de lógica (no ar: $(no_ar))"
+[ "$(git -C "$RAIZ/codigo" rev-parse HEAD)" = "$ANTES" ] || falha "o código do servidor não voltou para a versão no ar"
+cmp -s "$TEMP/instalado" "$RAIZ/bin/atualizar.sh" || falha "o atualizar.sh com erro de lógica foi instalado"
+[ "$(cat "$RAIZ/estado/tentativas-$SEGUINTE" 2>/dev/null)" = 1 ] || falha "tentativas-$SEGUINTE devia valer 1 (contada uma vez)"
+versao_em() { # a ERP_VERSAO do contêiner de um serviço deste ensaio
+  local id
+  id="$("$DOCKER" ps -q --filter "label=com.docker.compose.project=$PROJETO" --filter "label=com.docker.compose.service=$1")"
+  [ -n "$id" ] || { echo "nenhum"; return 0; }
+  "$DOCKER" inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$id" > "$TEMP/env-$1"
+  sed -n 's/^ERP_VERSAO=//p' "$TEMP/env-$1"
+}
+for servico in gestao loja site worker; do
+  v="$(versao_em "$servico")"
+  [ "$v" = "$ANTES" ] || falha "depois da volta, o $servico está na versão $v; devia estar em $ANTES"
+done
+saude=0
+for _ in $(seq 1 60); do
+  if "$DOCKER" exec "$("$DOCKER" ps -q --filter "label=com.docker.compose.project=$PROJETO" --filter "label=com.docker.compose.service=gestao")" node -e '
+      fetch("http://127.0.0.1:3000/api/saude").then(r => r.json())
+        .then(j => process.exit(j.ok && j.versao === process.env.ERP_VERSAO ? 0 : 1))
+        .catch(() => process.exit(1))' 2>/dev/null; then saude=1; break; fi
+  sleep 2
+done
+[ "$saude" = 1 ] || falha "depois da volta, a gestão não respondeu a saúde com a versão $ANTES"
+mostrar
+ok "atualizar.sh novo com erro de lógica depois de subir os aplicativos: quem passou a vez voltou a versão no ar (código, aplicativos e saúde), tentativa contada uma vez"
+
+echo "ENSAIO DO ATUALIZADOR: tudo certo (${ANTERIOR:0:12} -> ${NOVO:0:12} -> variável nova -> atualizador quebrado -> erro de lógica com volta)."
