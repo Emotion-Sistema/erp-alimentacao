@@ -15,6 +15,7 @@ import { ErroDeRegra } from "./erros";
 import { reservarTentativa } from "./limite-tentativa";
 import {
   ALFABETO_DO_CODIGO_DA_LOJA,
+  SEM_DESCONTO_DE_FUNCIONARIO,
   CARACTERES_DO_CODIGO_DA_LOJA,
   CODIGO_DA_LOJA_VALE_MINUTOS,
   CODIGOS_DA_LOJA_POR_HORA,
@@ -22,8 +23,8 @@ import {
   type SituacaoDoCodigoDaLoja,
 } from "./loja-codigo-comum";
 import { validar } from "./loja-online-esquemas";
-import { cargosComDescontoPelaLoja } from "./permissoes";
-import { cargosVigentes, exigir, type Ator } from "./sessao";
+import { temDescontoDeFuncionario } from "./funcionario-desconto";
+import { exigir, type Ator } from "./sessao";
 
 export * from "./loja-codigo-comum";
 
@@ -39,17 +40,22 @@ export function sortearCodigoDaLoja(): string {
   return c;
 }
 
-/**
- * Quem pode gerar: a permissão no cargo ativo (exigir; todos os cargos têm, H15 revista), só numa sessão da própria
- * pessoa (não no tablet da cozinha) e com o cadastro ativo e algum cargo vigente. O autor técnico da loja nunca entra.
- */
-async function exigirQuemGera(db: Banco, ator: Ator | null): Promise<Ator> {
+/** A permissão no cargo ativo (exigir; todos os cargos têm a ação) e uma sessão da própria pessoa (não o tablet da cozinha). */
+async function exigirSessaoPropria(db: Banco, ator: Ator | null): Promise<Ator> {
   const a = await exigir(db, ator, ACAO, { tipo: "loja_online_codigo" });
   if (!a.sessaoId || a.estacaoId !== null) throw new ErroDeRegra("sem_permissao", "Gere o código entrando com o seu usuário, no seu aparelho (não no tablet da cozinha).");
-  const u = (await sql<{ ativo: boolean; login: string }>`SELECT ativo, login FROM usuario WHERE id = ${a.usuarioId}`.execute(db)).rows[0];
-  const cargos = await cargosVigentes(db, a.usuarioId);
-  if (!u || !u.ativo || u.login === "sistema.loja_online" || !cargosComDescontoPelaLoja(cargos.map((c) => c.cargo)))
-    throw new ErroDeRegra("sem_permissao", "Só funcionário ativo, com cargo, liga a conta da loja online.");
+  return a;
+}
+
+/**
+ * Quem pode gerar (depois de exigirSessaoPropria): além disso, com o desconto de funcionário valendo (decisão 0062: cadastro ativo, algum cargo vigente,
+ * não o autor técnico da loja e a chave "Desconto de funcionário" em "sim"; a mesma regra do banco).
+ */
+async function exigirQuemGera(db: Banco, a: Ator): Promise<Ator> {
+  if (!(await temDescontoDeFuncionario(db, a.usuarioId))) {
+    await auditar(db, { usuarioId: a.usuarioId, acao: ACAO, resultado: "recusado", alvoTipo: "loja_online_codigo", detalhes: { operacao: "gerar", motivo: "sem_desconto" }, ip: a.ip });
+    throw new ErroDeRegra("sem_permissao", SEM_DESCONTO_DE_FUNCIONARIO);
+  }
   return a;
 }
 
@@ -57,7 +63,7 @@ const iso = (d: Date | string) => new Date(d).toISOString();
 
 /** A situação de quem está na tela: se há um código aberto (até quando) e se a conta da loja já está ligada. */
 export async function situacaoDoMeuCodigoDaLoja(db: Banco, ator: Ator | null): Promise<SituacaoDoCodigoDaLoja> {
-  const a = await exigirQuemGera(db, ator);
+  const a = await exigirSessaoPropria(db, ator);
   const r = (
     await sql<{ agora: Date; aberto_ate: Date | null; ligada_desde: Date | null }>`
       SELECT now() AS agora,
@@ -65,7 +71,12 @@ export async function situacaoDoMeuCodigoDaLoja(db: Banco, ator: Ator | null): P
         (SELECT max(f.ligado_em) FROM cliente_funcionario f WHERE f.usuario_id = ${a.usuarioId}
            AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id)) AS ligada_desde`.execute(db)
   ).rows[0]!;
-  return { agora: iso(r.agora), abertoAte: r.aberto_ate ? iso(r.aberto_ate) : null, ligadaDesde: r.ligada_desde ? iso(r.ligada_desde) : null };
+  return {
+    agora: iso(r.agora),
+    abertoAte: r.aberto_ate ? iso(r.aberto_ate) : null,
+    ligadaDesde: r.ligada_desde ? iso(r.ligada_desde) : null,
+    semDesconto: !(await temDescontoDeFuncionario(db, a.usuarioId)),
+  };
 }
 
 const esquemaGerar = z.object({}, { error: "Dados inválidos." }).strict();
@@ -76,8 +87,9 @@ const esquemaGerar = z.object({}, { error: "Dados inválidos." }).strict();
  * auditoria, o número do código (nunca o código). Devolve o código uma vez, para a tela mostrar.
  */
 export async function gerarMeuCodigoDaLoja(db: Banco, ator: Ator | null, dados: unknown): Promise<CodigoDaLojaGerado> {
-  const a = await exigirQuemGera(db, ator);
+  const a = await exigirSessaoPropria(db, ator);
   validar(esquemaGerar, dados);
+  await exigirQuemGera(db, a);
   if (!(await reservarTentativa(db, [{ chave: `loja_codigo:gerar:${a.usuarioId}`, maximo: CODIGOS_DA_LOJA_POR_HORA, janela: "hora" }])))
     throw new ErroDeRegra("bloqueado", "Muitos códigos nesta hora. Use o último que você gerou ou espere um pouco.");
   const codigo = sortearCodigoDaLoja();

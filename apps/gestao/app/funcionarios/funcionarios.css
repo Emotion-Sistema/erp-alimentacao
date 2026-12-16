@@ -100,3 +100,8 @@
 .fun-matricula { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fun-cpf { display: grid; gap: var(--espaco-2); margin-top: var(--espaco-3); }
 .fun-cpf > * { margin: 0; }
+
+/* Desconto de funcionário (decisão 0062): a chave na aba Dados da gaveta. */
+.fun-desconto { margin-top: var(--espaco-3); padding-top: var(--espaco-3); border-top: 1px solid var(--cor-borda-suave); display: grid; gap: var(--espaco-2); }
+.fun-desconto .fun-gaveta__secao { margin: 0; }
+.fun-desconto__chave { display: inline-flex; align-items: center; gap: var(--espaco-2); font-weight: 600; }

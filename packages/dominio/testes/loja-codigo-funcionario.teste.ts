@@ -24,9 +24,11 @@ import {
   LIMITE_DO_CODIGO_DA_LOJA,
   ligarContaAoFuncionario,
   marcarCodigosDaLojaVencidos,
+  mudarChaveDoDesconto,
   normalizarCodigoDaLoja,
   pedirCodigoDeEntrada,
   resumoDoCodigoDaLoja,
+  SEM_DESCONTO_DE_FUNCIONARIO,
   SENHA_DE_TESTE,
   situacaoDoMeuCodigoDaLoja,
   sortearCodigoDaLoja,
@@ -487,10 +489,17 @@ describe("limite de tentativas no banco (vale contra a loja comprometida)", () =
   });
 });
 
-describe("quem gera o código (gestão; H15 revista: todos os funcionários)", () => {
-  it("todo cargo ativo gera e liga", async () => {
+describe("quem gera o código (gestão; decisão 0062: a chave do desconto decide)", () => {
+  it("todo cargo com a chave \"sim\" gera e liga; o contador começa com \"não\" e gera depois que um sócio liga a chave", async () => {
     for (const cargo of CARGOS) {
       const a = await funcionario(cargo);
+      if (cargo === "contador") {
+        // Decisão 0062 (resposta do responsável): o contador externo começa sem o desconto.
+        expect((await erroDe(gerarMeuCodigoDaLoja(db, a, {}))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
+        expect((await situacaoDoMeuCodigoDaLoja(db, a)).semDesconto).toBe(true);
+        await mudarChaveDoDesconto(db, dono, a.usuarioId, { ligado: true });
+      }
+      expect((await situacaoDoMeuCodigoDaLoja(db, a)).semDesconto, cargo).toBe(false);
       const g = await gerarMeuCodigoDaLoja(db, a, {});
       const c = await novaConta();
       expect((await ligarContaAoFuncionario(loja, c.segredo, { codigo: g.codigo }, origem)).funcionario, cargo).toBe(true);
@@ -517,7 +526,8 @@ describe("quem gera o código (gestão; H15 revista: todos os funcionários)", (
     expect((await erroDe(gerarMeuCodigoDaLoja(db, b, {}))).codigo).toBe("sem_permissao");
     await sql`UPDATE usuario SET ativo = false, desligado_em = now() WHERE id = ${a.usuarioId}`.execute(db);
     expect((await erroDe(gerarMeuCodigoDaLoja(db, a, {}))).codigo).toBe("sem_permissao");
-    expect((await erroDe(situacaoDoMeuCodigoDaLoja(db, a))).codigo).toBe("sem_permissao");
+    // A tela abre e diz que está sem o desconto (decisão 0062), sem oferecer o código.
+    expect((await situacaoDoMeuCodigoDaLoja(db, a)).semDesconto).toBe(true);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_codigo_funcionario WHERE usuario_id IN (${a.usuarioId}, ${b.usuarioId}, ${tecnico.id})`.execute(db)).rows[0]!.n).toBe(0);
     // A recusa por permissão fica na auditoria com a ação (sem entrar).
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE acao = 'loja_online.ligar_minha_conta' AND resultado = 'recusado'`.execute(db)).rows[0]!.n).toBeGreaterThan(0);

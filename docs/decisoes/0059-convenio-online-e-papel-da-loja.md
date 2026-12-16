@@ -3,7 +3,8 @@
 - Data: 15/12/2026
 - Status: proposta. Está na branch `feat/e27-pagamento-parte3` (PR 311, migração 0077). Hipóteses H1 a H14 aprovadas
   pelo responsável ("ok", 15/12/2026, na página de andamento); a H15 (da segunda revisão) foi **revista pelo responsável
-  em 15/12/2026: todos os funcionários** (decisão 0061). O revisor bloqueou a primeira e a segunda versões (veja "Revisão
+  em 15/12/2026: todos os funcionários** (decisão 0061) e, no mesmo dia, **trocada pela chave do cadastro** (decisão 0062:
+  a gerência escolhe quem tem). O revisor bloqueou a primeira e a segunda versões (veja "Revisão
   (15/12/2026)" e "Segunda revisão (15/12/2026)"). **A condição antes do "Publique tudo" (o código de uso único no lugar
   da senha) está na decisão 0061** (migração 0079).
   A terceira revisão provou a fatura com o preço do item inflado; a correção está na **decisão 0060** (migração 0078).
@@ -198,6 +199,10 @@ H1 a H14: **aprovadas pelo responsável em 15/12/2026** ("ok" na página de anda
   Agora, com o código de uso único (decisão 0061), a loja não recebe nenhum dado de senha e o motivo da restrição deixou
   de existir: todo cargo ativo liga e usa (fora só o autor técnico da loja e quem não tem cargo ativo). No caixa nada
   mudou (ele não usava esta lista; veja a 0061, item 7).
+  **Substituída pela decisão 0062 (responsável, 15/12/2026; migração 0080):** não há mais lista por cargo. Quem tem o
+  desconto (pela loja e no caixa) é quem está com a chave "Desconto de funcionário" em "sim" no cadastro, escolhida pelos
+  sócios e pelo administrador; o contador externo começa com "não". A loja confere pela função estreita
+  `loja_funcionario_da_conta`, e o banco recusa gravar o pedido online com o desconto de quem está com "não".
 
 ## Alternativas descartadas
 - **Lançar a fatura só na confirmação:** o limite seria conferido no "Pagar" e a fatura gravada depois, em outra

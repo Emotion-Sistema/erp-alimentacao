@@ -9,6 +9,9 @@
  *   Cargos e Acesso). No celular, cartões, a folha de baixo e o "+" flutuante.
  * - **Cargos:** a tabela "Pode / Não pode" da matriz real (`TabelaDosCargos.tsx`), só para leitura.
  *
+ * Decisão 0062: a coluna e o selo "Desconto" (com ou sem desconto de funcionário) e, na aba Dados da gaveta, a chave
+ * "Desconto de funcionário: sim / não" (`ChaveDoDesconto.tsx`; só sócios e administrador mudam, os outros só leem).
+ *
  * Nada mudou nas regras: as mesmas rotas de antes (`/api/usuarios...`), a mesma permissão (`usuarios.ver` para ver,
  * `usuarios.gerenciar` para mexer, `codigos.desbloquear` para desbloquear) e o servidor confere tudo de novo.
  * `cargosQueDa` (o QUEM_ATRIBUI do cargo ativo) só esconde o que o servidor recusaria.
@@ -48,6 +51,7 @@ import {
   type Ordem,
 } from "../lista-padrao";
 import { TabelaDosCargos } from "./TabelaDosCargos";
+import { ChaveDoDesconto, SeloDoDesconto, type ChaveDoDescontoNaTela } from "./ChaveDoDesconto";
 
 type CpfDaPessoa = { situacao: "informado" | "pendente" | "ilegivel"; mascarado: string | null };
 type Usuario = {
@@ -64,6 +68,7 @@ type Usuario = {
   codigoBloqueado: boolean;
   segundoFatorConfigurado: boolean;
   ultimoAcesso: string | null;
+  desconto: ChaveDoDescontoNaTela;
 };
 type Opcao = { valor: string; texto: string };
 type Mensagem = { tipo: "sucesso" | "perigo"; texto: string } | null;
@@ -86,6 +91,8 @@ type Props = {
   verSegundoFator: boolean;
   podeGerenciar: boolean;
   podeDesbloquear: boolean;
+  /** Muda a chave "Desconto de funcionário" (funcionarios.desconto, decisão 0062); a API confere de novo. */
+  podeMudarDesconto: boolean;
   /** Último acesso é dado de auditoria: só com `auditoria.ver` (o servidor manda `null` para os outros). */
   verUltimoAcesso: boolean;
   tabela: TabelaDeCargos;
@@ -308,6 +315,7 @@ export function Funcionarios(props: Props) {
     },
     { id: "cargos", titulo: "Cargos", celula: cargosDe, ordenar: (u) => u.cargos.map(nomeDoCargo).join(" ") || null },
     { id: "situacao", titulo: "Situação", celula: (u) => <Situacao u={u} />, ordenar: (u) => (u.ativo ? (u.codigoBloqueado ? 1 : cpfPendente(u) ? 0.5 : 0) : 2) },
+    { id: "desconto", titulo: "Desconto", celula: (u) => <SeloDoDesconto ligado={u.desconto.ligado} />, ordenar: (u) => (u.desconto.ligado ? 0 : 1) },
     ...(verUltimoAcesso
       ? ([{ id: "acesso", titulo: "Último acesso", celula: acessoDe, ordenar: (u) => (u.ultimoAcesso ? -new Date(u.ultimoAcesso).getTime() : null) }] satisfies ColunaDaLista<Usuario>[])
       : []),
@@ -448,6 +456,7 @@ export function Funcionarios(props: Props) {
                         {cargosDe(u)}
                         <span className="fun-cartao__linha">
                           <Situacao u={u} />
+                          <SeloDoDesconto ligado={u.desconto.ligado} />
                           {verUltimoAcesso && <span className="fun-suave">{textoDoAcesso(u.ultimoAcesso)}</span>}
                         </span>
                       </span>
@@ -650,6 +659,7 @@ function GavetaDaPessoa({
   verUltimoAcesso,
   podeGerenciar,
   podeDesbloquear,
+  podeMudarDesconto,
   recarregar,
 }: Props & { u: Usuario; nomeDoCargo: (c: string) => string; agir: Agir; recarregar: () => Promise<void>; aoFechar: () => void }) {
   const [aba, setAba] = useState<AbaDaPessoa>("dados");
@@ -769,6 +779,7 @@ function GavetaDaPessoa({
           {verUltimoAcesso && <p className="fun-nota">Último acesso é a última entrada com usuário e senha (com o segundo fator, para quem tem), ou com o código no tablet da cozinha.</p>}
           {u.matricula !== null && <p className="fun-nota">A matrícula é o número da pessoa: o sistema dá, nunca muda e serve para entrar no lugar do usuário (a senha continua).</p>}
           {u.cpf && <CpfDaPessoa u={u} cpf={u.cpf} podeMexer={mexeNoCpf} recarregar={recarregar} />}
+          <ChaveDoDesconto usuarioId={u.id} nome={u.nome} chave={u.desconto} podeMudar={podeMudarDesconto} propria={propria} ativo={u.ativo} aoMudar={() => recarregar()} />
         </PainelDaAba>
 
         <PainelDaAba id="cargos" atual={aba} prefixo={prefixo}>

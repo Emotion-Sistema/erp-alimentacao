@@ -2,7 +2,7 @@
 
 - Data: 16/12/2026
 - Status: proposta. Branch `fix/capacidade-cozinha-logados`, migração **0082** (só uma função; nenhuma tabela muda).
-  Hipóteses H1 a H5 **aprovadas pelo responsável em 16/12/2026 ("Ok!")**. A H6 (nova, achado do revisor) aguarda o "ok".
+  Hipóteses H1 a H5 **aprovadas pelo responsável em 16/12/2026 ("Ok!")**. A H6 (nova, achado do revisor) **aprovada pelo responsável em 16/12/2026 ("ok": o tablet "Tudo" continua contando na cozinha e na cafeteria)**.
 - Assunto da sessão: ajustes das respostas do responsável de 15/12/2026 (RC-10 §7, E16; muda as decisões 0017 e 0037)
 
 ## Contexto

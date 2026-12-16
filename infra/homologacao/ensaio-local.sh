@@ -53,6 +53,9 @@ como_app "DELETE FROM sessao" 2>/dev/null && falha "aplicativo conseguiu apagar"
 como_app "CREATE TABLE intrusa (x int)" 2>/dev/null && falha "aplicativo conseguiu criar tabela"
 como_app "SELECT * FROM migracao_aplicada" 2>/dev/null && falha "aplicativo leu o controle de migrações"
 como_app "UPDATE unidade_medida SET fator = 900 WHERE codigo = 'kg'" 2>/dev/null && falha "aplicativo mudou uma unidade padrão"
+# Decisão 0062 (revisão): o histórico da chave do desconto de funcionário só pelo gatilho; o aplicativo só lê.
+como_app "SELECT count(*) FROM funcionario_desconto_chave_mudanca" >/dev/null || falha "aplicativo não lê o histórico da chave do desconto"
+como_app "INSERT INTO funcionario_desconto_chave_mudanca (usuario_id, antes, depois, por) SELECT 1, false, true, 1 WHERE false" 2>/dev/null && falha "aplicativo gravou direto no histórico da chave do desconto"
 [ "$(sql "SELECT rolsuper FROM pg_roles WHERE rolname = 'erp_dono'")" = f ] || falha "dono do esquema é superusuário"
 ok "aplicativo lê e grava, mas não apaga, não cria tabela, não vê as migrações e não muda as unidades padrão"
 
@@ -94,6 +97,15 @@ como_loja "SELECT nextval('usuario_matricula_seq')" 2>/dev/null && falha "a loja
 como_loja "SELECT * FROM loja_codigo_funcionario LIMIT 1" 2>/dev/null && falha "a loja leu os códigos dos funcionários"
 como_loja "SELECT * FROM loja_codigo_tentativa LIMIT 1" 2>/dev/null && falha "a loja leu as tentativas de código"
 como_loja "INSERT INTO cliente_funcionario (conta_id, usuario_id) SELECT 1, 1 WHERE false" 2>/dev/null && falha "a loja conseguiu gravar vínculo de funcionário direto"
+# Decisão 0062: a chave "Desconto de funcionário" só pela função estreita; a loja não lê nem grava a chave nem o histórico.
+como_loja "SELECT * FROM funcionario_desconto_chave LIMIT 1" 2>/dev/null && falha "a loja leu a chave do desconto de funcionário"
+como_loja "SELECT * FROM funcionario_desconto_chave_mudanca LIMIT 1" 2>/dev/null && falha "a loja leu o histórico da chave do desconto"
+como_loja "UPDATE funcionario_desconto_chave SET ligado = true WHERE false" 2>/dev/null && falha "a loja conseguiu mudar a chave do desconto"
+como_loja "INSERT INTO funcionario_desconto_chave (usuario_id, ligado, origem, mudado_por) SELECT 1, true, 'gerencia', 1 WHERE false" 2>/dev/null && falha "a loja conseguiu gravar a chave do desconto"
+como_loja "SELECT funcionario_tem_desconto(1)" 2>/dev/null && falha "a loja executou a regra do desconto direto"
+# Revisão da 0062: em pedido_desconto a loja só grava o convênio do próprio pedido online (o gatilho recusa o resto).
+saida_desconto="$(como_loja "INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, chave, por) VALUES (2147483647, 'porcento', 90, 'Ensaio', 1, 'ensaio-loja-desconto', 1)" 2>&1 || true)"
+grep -q "só grava o desconto do convênio" <<<"$saida_desconto" || falha "a loja gravou desconto direto no pedido sem o gatilho da 0080"
 # Revisão da 0061: os vínculos só se apagam pela função da exclusão a pedido (nem com o parâmetro da exclusão ligado).
 for t in cliente_funcionario cliente_funcionario_fim cliente_convenio_pedido cliente_convenio_decisao cliente_convenio_fim; do
   como_loja "SET erp.exclusao_lgpd = 'sim'; DELETE FROM $t WHERE false" 2>/dev/null && falha "a loja conseguiu apagar em $t"
@@ -110,7 +122,7 @@ for t in estacao estacao_presenca estacao_tela; do
   como_loja "SELECT * FROM $t LIMIT 1" 2>/dev/null && falha "a loja leu $t (quem está nos tablets)"
 done
 como_loja "SELECT count(*) FROM capacidade_por_quem_entrou(1)" >/dev/null || falha "a loja não conta quem entrou nos tablets (previsão)"
-ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário nem a lista do convênio; não grava vínculo direto, não apaga, não trunca, não muda preço"
+ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
 
 # Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas; cada
 # papel do site, só as suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
@@ -120,11 +132,11 @@ funcoes() { sql "SELECT coalesce(string_agg(p.proname, ',' ORDER BY p.proname), 
 [ "$(funcoes "NOT has_function_privilege('erp_worker', p.oid, 'EXECUTE')")" = "" ] || falha "worker sem EXECUTE em alguma função"
 [ "$(funcoes "has_function_privilege('erp_site_orcamento', p.oid, 'EXECUTE')")" = "registrar_orcamento,site_contar" ] || falha "papel do orçamento executa outra função"
 [ "$(funcoes "has_function_privilege('erp_site', p.oid, 'EXECUTE')")" = "site_cardapio_da_previa,site_foto_da_previa,site_fotos_da_previa,site_ler_previa,site_situacao_da_categoria,site_slug" ] || falha "papel do site executa outra função"
-# A loja pública (decisões 0059 e 0061): só as que ela chama; SECURITY DEFINER, só as estreitas (nunca a confirmação da
+# A loja pública (decisões 0059, 0061 e 0062): só as que ela chama; SECURITY DEFINER, só as estreitas (nunca a confirmação da
 # devolução nem as do site; nenhuma devolve dado de senha da equipe).
 # Decisão 0065 (migração 0082): capacidade_por_quem_entrou, só números (quantas pessoas em cada tipo), para a previsão.
-[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
-[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
+[ "$(funcoes "has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,fim_do_aviso,hoje_na_loja,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta,situacao_de_venda,turno_em" ] || falha "papel da loja executa outra função"
+[ "$(funcoes "p.prosecdef AND has_function_privilege('erp_loja', p.oid, 'EXECUTE')")" = "capacidade_por_quem_entrou,loja_autor_tecnico,loja_codigo_tentar,loja_codigo_usar,loja_conta_apagar_vinculos,loja_convenio_para_conferir,loja_convenio_pessoa_ativa,loja_convenio_pessoa_do_resumo,loja_fatura_online_confere,loja_funcionario_da_conta" ] || falha "papel da loja executa outra função do sistema (SECURITY DEFINER)"
 [ "$(sql "SELECT count(*) FROM pg_roles WHERE rolname IN ('erp_site', 'erp_site_orcamento', 'erp_loja') AND 'log_error_verbosity=terse' = ANY (rolconfig)")" = 3 ] || falha "papéis do site e da loja sem registro de erro curto"
 ok "funções: nenhuma para PUBLIC; aplicativo e worker todas; papéis do site e da loja só as suas"
 

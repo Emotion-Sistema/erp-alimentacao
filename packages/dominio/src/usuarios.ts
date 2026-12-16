@@ -9,6 +9,7 @@ import { cpfDoCadastro, cpfsVigentes, decifrarCpf, donoDoCpf, gravarCpf, resumoD
 import { cpfFormatado, cpfMascarado, formatarMatricula } from "./matricula-comum";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
 import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
+import { chaveDoDesconto, chavesDoDesconto, type ChaveDoDesconto } from "./funcionario-desconto";
 
 /** Unidade do cargo ATIVO de quem age: só mexe em gente dessa unidade. */
 function unidadesDe(quem: Ator): Set<number> {
@@ -100,6 +101,8 @@ export interface UsuarioResumo {
   cpf?: { situacao: "informado" | "pendente" | "ilegivel"; mascarado: string | null };
   /** Na criação: a pessoa desligada voltou com a mesma matrícula (o CPF é o vínculo). */
   readmitida?: boolean;
+  /** A chave "Desconto de funcionário" (decisão 0062): sim ou não, e quem mudou por último. */
+  desconto: ChaveDoDesconto;
 }
 
 /** O CPF como a lista mostra (mascarado), a partir do guardado cifrado. */
@@ -140,6 +143,8 @@ export async function listarUsuarios(db: Banco, ator: Ator | null): Promise<Usua
       u.login,
       todosOsCargos.filter((p) => p.usuario_id === u.id).map((p) => ({ cargo: p.perfil_codigo, unidadeId: p.unidade_id })),
     ) === null;
+  // A chave do desconto (decisão 0062): de todos da lista, para todos os cargos que veem funcionários.
+  const chaves = await chavesDoDesconto(db, ids);
   // Nenhum hash ou segredo sai daqui: só se existe ou não.
   return usuarios.map((u) => {
     const cargos = perfis.filter((p) => p.usuario_id === u.id).map((p) => p.perfil_codigo);
@@ -155,6 +160,7 @@ export async function listarUsuarios(db: Banco, ator: Ator | null): Promise<Usua
       segundoFatorConfigurado: !!u.totp_segredo,
       ultimoAcesso: acessos.get(u.id) ?? null,
       ...(alcanca(u) ? { cpf: cpfDaLista(cpfs.get(u.id)) } : {}),
+      desconto: chaves.get(u.id) ?? { ligado: false, origem: null, mudadoEm: null, mudadoPor: null },
     };
   });
 }
@@ -261,6 +267,9 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
         segundoFatorConfigurado: false,
         ultimoAcesso: null,
         cpf: { situacao: "informado", mascarado: cpfMascarado(cpf) },
+        // A chave do desconto nasce com o primeiro cargo, pelo padrão do banco (decisão 0062: "sim", menos o contador).
+        // Lida pela `trx` (nada por `db` dentro da transação).
+        desconto: await chaveDoDesconto(trx, u.id),
       };
     });
   } catch (e) {
@@ -349,7 +358,10 @@ async function readmitir(
     ip: quem.ip,
   });
   const cifrado = (await cpfsVigentes(trx, [usuarioId])).get(usuarioId);
-  return { ...u, cargos: [d.cargo], codigoDefinido: false, codigoBloqueado: false, segundoFatorConfigurado: false, ultimoAcesso: null, cpf: cpfDaLista(cifrado), readmitida: true };
+  // A chave do desconto (decisão 0062): dar o cargo não mexe nela. Quem já tinha chave volta com ela como estava (a
+  // gerência muda, se quiser); quem não tinha (desligado antes da 0080) ganha o padrão do cadastro pelo gatilho do cargo.
+  const desconto = await chaveDoDesconto(trx, usuarioId);
+  return { ...u, cargos: [d.cargo], codigoDefinido: false, codigoBloqueado: false, segundoFatorConfigurado: false, ultimoAcesso: null, cpf: cpfDaLista(cifrado), readmitida: true, desconto };
 }
 
 /**
