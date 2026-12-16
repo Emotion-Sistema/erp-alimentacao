@@ -95,3 +95,8 @@
 .fun-permissoes__bloco ul { list-style: none; margin: 0; padding: 0; }
 .fun-permissoes__bloco li { display: flex; align-items: center; justify-content: space-between; gap: var(--espaco-3); min-height: var(--alvo-controle); padding: 6px 0; border-top: 1px solid var(--cor-linha); }
 .fun-permissoes__bloco .fun-permissoes__frase { min-width: 0; font-weight: 400; }
+
+/* Desconto de funcionário (decisão 0062): a chave na aba Dados da gaveta. */
+.fun-desconto { margin-top: var(--espaco-3); padding-top: var(--espaco-3); border-top: 1px solid var(--cor-borda-suave); display: grid; gap: var(--espaco-2); }
+.fun-desconto .fun-gaveta__secao { margin: 0; }
+.fun-desconto__chave { display: inline-flex; align-items: center; gap: var(--espaco-2); font-weight: 600; }

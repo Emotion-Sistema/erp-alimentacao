@@ -98,16 +98,26 @@ describe("batimento e saúde do banco", () => {
 
   it("ticket esperando na outbox há 10 min: outbox atrasada", async () => {
     await eDesfaz(async (trx) => {
+      // Só o evento deste teste: os que outros arquivos deixaram sem tratar (nos testes não há worker) ficam tratados nesta
+      // transação, que é desfeita no fim. Sem isso, numa suíte de mais de 10 min eles mesmos passavam de 10 min e o "depois"
+      // continuava atrasado (falhou assim em 16/12/2026; reproduzido com um ticket alheio de 11 min).
+      await sql`INSERT INTO outbox_tratado (consumidor, evento_id, resultado)
+        SELECT 'producao', e.id, 'entregue' FROM outbox_evento e WHERE e.tipo = 'producao.ticket_criado'
+          AND NOT EXISTS (SELECT 1 FROM outbox_tratado t WHERE t.consumidor = 'producao' AND t.evento_id = e.id)`.execute(trx);
+      await sql`INSERT INTO outbox_tratado (consumidor, evento_id, resultado)
+        SELECT 'financeiro', e.id, 'entregue' FROM outbox_evento e WHERE e.tipo = 'caixa.fechamento_conferido'
+          AND NOT EXISTS (SELECT 1 FROM outbox_tratado t WHERE t.consumidor = 'financeiro' AND t.evento_id = e.id)`.execute(trx);
+      expect((await saudeDoBanco(trx)).outboxAtrasoSegundos).toBeNull();
       await sql`INSERT INTO outbox_evento (tipo, agregado, agregado_id, dados, criado_em)
         VALUES ('producao.ticket_criado', 'producao_ticket', 'teste-operacao', '{}', clock_timestamp() - interval '10 minutes')`.execute(trx);
       const s = await saudeDoBanco(trx);
       expect(s.outboxAtrasoSegundos).toBeGreaterThanOrEqual(600);
       expect(saudePublica(s).outbox).toBe("atrasada");
-      // Tratado pela produção: sai da conta (o mais antigo agora é outro, se houver, mas nunca o de 10 min).
+      // Tratado pela produção: sai da conta (e não sobra nenhum outro).
       await sql`INSERT INTO outbox_tratado (consumidor, evento_id, resultado)
         SELECT 'producao', id, 'entregue' FROM outbox_evento WHERE agregado_id = 'teste-operacao'`.execute(trx);
       const depois = await saudeDoBanco(trx);
-      expect(depois.outboxAtrasoSegundos === null || depois.outboxAtrasoSegundos < 600).toBe(true);
+      expect(depois.outboxAtrasoSegundos).toBeNull();
     });
   });
 

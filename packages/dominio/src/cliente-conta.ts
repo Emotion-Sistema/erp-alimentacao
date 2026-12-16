@@ -44,8 +44,6 @@ import { reservarTentativa, resumoCurto, type ChaveDaTentativa } from "./limite-
 import { LINHAS_NO_CARRINHO, type EnderecoDeEntrega, type ItemNoCarrinho } from "./loja-online-comum";
 import { esquemaEmail, esquemaEndereco, esquemaItem, esquemaTelefone, id, texto, validar } from "./loja-online-esquemas";
 import { FORMATO_DO_CODIGO_DA_LOJA, normalizarCodigoDaLoja } from "./loja-codigo-comum";
-import { cargosComDescontoPelaLoja } from "./permissoes";
-import { cargosVigentes } from "./sessao";
 
 export * from "./cliente-conta-comum";
 export * from "./cliente-codigo-envio";
@@ -262,12 +260,13 @@ async function exigirConta(db: Banco, segredo: unknown): Promise<{ contaId: numb
   return c;
 }
 
-/** Vínculos ATIVOS (sem fim) de funcionário e de convênio APROVADO da conta. */
+/**
+ * Vínculos ATIVOS (sem fim) de funcionário e de convênio APROVADO da conta. O de funcionário vem da função estreita do
+ * banco (decisão 0062): o vínculo e se o desconto vale AGORA (a chave "Desconto de funcionário" do cadastro, que a loja não
+ * lê). A função trava a chave para leitura até o fim da transação de quem chamou (no "Pagar", desligar espera o pedido).
+ */
 const funcionarioAtivo = (db: Banco, contaId: number) =>
-  sql<{ id: number; usuario_id: number; ativo: boolean }>`
-    SELECT f.id, f.usuario_id, u.ativo FROM cliente_funcionario f JOIN usuario u ON u.id = f.usuario_id
-    WHERE f.conta_id = ${contaId} AND NOT EXISTS (SELECT 1 FROM cliente_funcionario_fim x WHERE x.vinculo_id = f.id)
-    ORDER BY f.id DESC LIMIT 1`.execute(db);
+  sql<{ vinculo_id: number; usuario_id: number; vale: boolean }>`SELECT vinculo_id, usuario_id, vale FROM loja_funcionario_da_conta(${contaId})`.execute(db);
 const conveniosAprovados = (db: Banco, contaId: number) =>
   sql<{ id: number; convenio_id: number; pessoa_id: number }>`
     SELECT p.id, p.convenio_id, p.pessoa_id FROM cliente_convenio_pedido p
@@ -531,6 +530,10 @@ export type ConvenioNaCompra = {
   faturaCentavos: number;
 };
 
+/** O aviso da revisão quando a conta está ligada a um funcionário, mas o desconto não vale agora (decisão 0062). */
+export const DESCONTO_DE_FUNCIONARIO_NAO_VALE =
+  "O desconto de funcionário não vale agora: o cadastro está sem o desconto ou não está ativo. Fale com a gerência.";
+
 export type DescontoDaContaDoCliente = { tipo: "funcionario" | "convenio"; texto: string; centavos: number; convenio?: ConvenioNaCompra };
 
 /**
@@ -564,9 +567,9 @@ export async function descontoDaConta(
   const candidatos: DescontoDaContaDoCliente[] = [];
   const f = (await funcionarioAtivo(db, contaId)).rows[0];
   if (f) {
-    const cargos = f.ativo ? await cargosVigentes(db, f.usuario_id) : [];
-    // H15 revista pelo responsável (15/12/2026, decisão 0061): todos os funcionários, com algum cargo vigente.
-    if (!cargosComDescontoPelaLoja(cargos.map((c) => c.cargo))) avisos.push("O desconto de funcionário não vale: o cadastro de funcionário não está ativo.");
+    // Decisão 0062: a chave "Desconto de funcionário" do cadastro decide (com o cadastro ativo e algum cargo vigente). Com
+    // a chave "não", o vínculo continua ligado, mas o desconto não vale (ligar a chave de novo devolve, sem código novo).
+    if (!f.vale) avisos.push(DESCONTO_DE_FUNCIONARIO_NAO_VALE);
     else {
       const porcento = await porcentoDoFuncionario(db);
       const base = a.subtotalCentavos + a.taxaCentavos;

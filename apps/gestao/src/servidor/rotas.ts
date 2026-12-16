@@ -214,6 +214,7 @@ import { saudeDoBanco, saudePublica } from "@erp/dominio";
 import { contarPotes, historicoDeConsumo, movimentosDoSabor, painelDosPotes, pedidoAFranquia, perderPotes, poteAcabou, receberPotes, salvarSabor, trocarPote } from "@erp/dominio";
 import { listarOrcamentos, mudarSituacaoDoOrcamento, verOrcamento } from "@erp/dominio";
 import { lancarDiaDaSorveteria, telaDoDiaDaSorveteria } from "@erp/dominio";
+import { mudarChaveDoDesconto } from "@erp/dominio";
 import { acompanhamentoDoTreino, marcarTarefaDoTreino, meuTreino } from "@erp/dominio";
 import { descartarConferidoNoPortal, descartarNota, emissorFiscalDoAmbiente, emitirNotaDeNovo, listarNotas, pedirCancelamentoDaNota, reenviarNota, salvarConfigFiscal, salvarFiscalDoProduto, verConfigFiscal, verFiscalDoProduto, verNota, type EmissorFiscal } from "@erp/dominio";
 import { acrescentarPessoasEmLote, aplicarConvenio, conveniosNoCaixa, listarConvenios, salvarConvenio, salvarPessoaDoConvenio, verConvenio } from "@erp/dominio";
@@ -411,6 +412,9 @@ export const desligar = seguroComId(async (req, p) => {
   await desligarUsuario(obterBanco(), await ator(req), idDe(p));
   return json({ ok: true });
 });
+
+/** A chave "Desconto de funcionário" da pessoa (decisão 0062): só sócios e administrador (funcionarios.desconto). */
+export const descontoDoUsuario = seguroComId(async (req, p) => json(await mudarChaveDoDesconto(obterBanco(), await ator(req), idDe(p), await corpoJson(req))));
 
 export const codigoDoUsuario = seguroComId(async (req, p) => {
   await definirCodigo(obterBanco(), await ator(req), idDe(p), await corpoJson(req));
