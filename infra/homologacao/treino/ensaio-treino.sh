@@ -35,12 +35,21 @@ ln -s "$PWD" "$TEMP/codigo"
 echo "ERP_DOMINIO=localhost" > "$TEMP/segredos/erp.env"
 docker network create "$REDE" >/dev/null
 
+# Banco do treino e Caddy (o do "erp treino ligar", que gera o hash da senha, e o da porta, mais abaixo) baixados antes,
+# com tentativas: o compose e o "docker run" baixariam uma vez só (429 do espelho em 16/12/2026). A montagem também.
+# shellcheck source=infra/homologacao/ensaio-comum.sh
+. infra/homologacao/ensaio-comum.sh
+mapfile -t imagens < <(ensaio_imagens_de infra/homologacao/treino/compose.yml)
+ensaio_baixar "${imagens[@]}" "${ERP_ENSAIO_ESPELHO:-}caddy:2" \
+  || falha "baixar as imagens do banco e do Caddy (o registro recusou em todas as tentativas)"
+
 if ! docker image inspect "erp-app:$VERSAO" >/dev/null 2>&1; then
   extra=()
   [ -n "${ERP_CA_EXTRA:-}" ] && extra=(--network host --build-arg HTTPS_PROXY="${HTTPS_PROXY:-}" --secret "id=ca_extra,src=$ERP_CA_EXTRA")
   # ERP_ENSAIO_ESPELHO: imagem base do Node pelo espelho, como no ensaio-local.sh.
   [ -n "${ERP_ENSAIO_ESPELHO:-}" ] && extra+=(--build-arg "IMAGEM_NODE=$ERP_ENSAIO_ESPELHO$(sed -n 's/^ARG IMAGEM_NODE=//p' infra/homologacao/Dockerfile)")
-  docker build -q "${extra[@]}" -t "erp-app:$VERSAO" -f infra/homologacao/Dockerfile . >/dev/null || falha "montar a imagem"
+  ensaio_tentar "montar a imagem erp-app:$VERSAO" docker build -q "${extra[@]}" -t "erp-app:$VERSAO" -f infra/homologacao/Dockerfile . >/dev/null \
+    || falha "montar a imagem (todas as tentativas falharam)"
 fi
 
 # 1. Ligar pela primeira vez: senhas, porta, banco novo, aplicativos e os endereços com a porta.

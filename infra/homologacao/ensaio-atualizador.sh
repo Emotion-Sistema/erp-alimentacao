@@ -56,13 +56,24 @@ ok() { echo "ok: $*"; }
 mostrar() { grep -E '^\[erp-atualizar\]' "$REGISTRO" | sed 's/^/    /' || true; }
 tem() { grep -q -- "$1" "$2"; }
 
+# Baixar e montar com tentativas (o registro de imagens recusa às vezes; 429 do espelho em 16/12/2026). Se todas as
+# tentativas falharem, o ensaio fica vermelho.
+# shellcheck source=infra/homologacao/ensaio-comum.sh
+. infra/homologacao/ensaio-comum.sh
+
 # A imagem: a do ensaio-local.sh, ou montada agora.
 if ! "$DOCKER" image inspect "$IMAGEM" >/dev/null 2>&1; then
   extra=()
   [ -n "${ERP_CA_EXTRA:-}" ] && extra=(--network host --build-arg HTTPS_PROXY="${HTTPS_PROXY:-}" --secret "id=ca_extra,src=$ERP_CA_EXTRA")
   [ -n "${ERP_ENSAIO_ESPELHO:-}" ] && extra+=(--build-arg "IMAGEM_NODE=$ERP_ENSAIO_ESPELHO$(sed -n 's/^ARG IMAGEM_NODE=//p' infra/homologacao/Dockerfile)")
-  "$DOCKER" build -q "${extra[@]}" -t "$IMAGEM" -f infra/homologacao/Dockerfile . >/dev/null || falha "montar a imagem"
+  ensaio_tentar "montar a imagem $IMAGEM" "$DOCKER" build -q "${extra[@]}" -t "$IMAGEM" -f infra/homologacao/Dockerfile . >/dev/null \
+    || falha "montar a imagem (todas as tentativas falharam)"
 fi
+
+# Banco e Caddy da versão nova (o atualizador sobe o compose dela): baixados antes, com tentativas.
+git show "$NOVO:infra/homologacao/compose.yml" > "$TEMP/compose-novo.yml"
+mapfile -t imagens < <(ensaio_imagens_de "$TEMP/compose-novo.yml")
+ensaio_baixar "${imagens[@]}" || falha "baixar as imagens do banco e do Caddy (o registro recusou em todas as tentativas)"
 
 # ERP_ENSAIO_ESPELHO (ex.: mirror.gcr.io/library/, o do CI): o compose desta versão já pega banco e Caddy do espelho, mas
 # o da versão ANTERIOR pode ter o nome fixo (postgres:16, caddy:2) e iria ao Docker Hub. Cada imagem fixa dele que ainda
@@ -71,7 +82,7 @@ if [ -n "${ERP_ENSAIO_ESPELHO:-}" ]; then
   git show "$ANTERIOR:infra/homologacao/compose.yml" > "$TEMP/compose-anterior.yml"
   while read -r fixa; do
     "$DOCKER" image inspect "$fixa" >/dev/null 2>&1 && continue
-    "$DOCKER" pull -q "$ERP_ENSAIO_ESPELHO$fixa" >/dev/null || falha "baixar $ERP_ENSAIO_ESPELHO$fixa"
+    ensaio_baixar "$ERP_ENSAIO_ESPELHO$fixa" || falha "baixar $ERP_ENSAIO_ESPELHO$fixa (o registro recusou em todas as tentativas)"
     "$DOCKER" tag "$ERP_ENSAIO_ESPELHO$fixa" "$fixa"
     echo "$fixa" >> "$ERP_ENSAIO_ETIQUETAS"
   done < <(sed -nE 's/^ +image: *([^$ #]+) *(#.*)?$/\1/p' "$TEMP/compose-anterior.yml")

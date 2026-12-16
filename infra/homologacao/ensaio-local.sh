@@ -50,7 +50,14 @@ fi
 if [ -n "${ERP_ENSAIO_ESPELHO:-}" ]; then
   extra+=(--build-arg "IMAGEM_NODE=$ERP_ENSAIO_ESPELHO$(sed -n 's/^ARG IMAGEM_NODE=//p' infra/homologacao/Dockerfile)")
 fi
-docker build -q "${extra[@]}" -t "erp-app:$VERSAO" -f infra/homologacao/Dockerfile . >/dev/null || falha "montar a imagem"
+# Banco e Caddy baixados antes, com tentativas (o compose baixaria uma vez só; 429 do espelho em 16/12/2026), e a
+# montagem também com tentativas. Se todas falharem, o ensaio fica vermelho.
+# shellcheck source=infra/homologacao/ensaio-comum.sh
+. infra/homologacao/ensaio-comum.sh
+mapfile -t imagens < <(ensaio_imagens_de infra/homologacao/compose.yml)
+ensaio_baixar "${imagens[@]}" || falha "baixar as imagens do banco e do Caddy (o registro recusou em todas as tentativas)"
+ensaio_tentar "montar a imagem erp-app:$VERSAO" docker build -q "${extra[@]}" -t "erp-app:$VERSAO" -f infra/homologacao/Dockerfile . >/dev/null \
+  || falha "montar a imagem (todas as tentativas falharam)"
 compose up -d --wait banco
 compose run --rm migrar || falha "migrações"
 compose run --rm migrar >/dev/null || falha "migrações de novo (idempotente)"

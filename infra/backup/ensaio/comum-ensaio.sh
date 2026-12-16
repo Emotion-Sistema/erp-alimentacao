@@ -17,6 +17,8 @@ S3=e22-s3
 REDES=()
 # shellcheck source=infra/backup/comum.sh
 . infra/backup/comum.sh
+# shellcheck source=infra/homologacao/ensaio-comum.sh
+. infra/homologacao/ensaio-comum.sh
 
 porta_livre() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 ok() { echo "ok: $*"; }
@@ -151,6 +153,11 @@ FIM
   export ERP_MONTAR_ARGS="${extra[*]}"
   extra+=(--build-arg "ESPELHO=$espelho")
   montar e22-s3-teste:1 infra/backup/ensaio/s3-teste.Dockerfile infra/backup/ensaio
+  # As imagens de fora que o compose da homologação baixaria uma vez só (o Caddy, que o restaurar.sh sobe), com
+  # tentativas (429 do espelho em 16/12/2026). A do banco já veio na montagem acima e é pulada.
+  local imagens
+  mapfile -t imagens < <(ensaio_imagens_de infra/homologacao/compose.yml)
+  ensaio_baixar "${imagens[@]}" || falha "baixar as imagens do compose da homologação (o registro recusou em todas as tentativas)"
   ok "imagens prontas em $(duracao $(($(agora_s) - t0))): $(docker run --rm --entrypoint pgbackrest erp-banco:16 version), $(docker run --rm --entrypoint postgres erp-banco:16 --version)"
 
   docker rm -f "$S3" >/dev/null 2>&1 || true
