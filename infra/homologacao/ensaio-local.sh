@@ -86,6 +86,10 @@ done
 como_loja "SELECT totp_segredo FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu o segundo fator"
 como_loja "SELECT senha_hash FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu o resumo da senha da equipe"
 como_loja "SELECT login FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu o login da equipe"
+# Decisão 0063: a loja não lê a matrícula nem o CPF da equipe, nem gasta número de matrícula.
+como_loja "SELECT matricula FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu a matrícula da equipe"
+como_loja "SELECT * FROM usuario_cpf LIMIT 1" 2>/dev/null && falha "a loja leu o CPF da equipe"
+como_loja "SELECT nextval('usuario_matricula_seq')" 2>/dev/null && falha "a loja gastou um número de matrícula"
 # Decisão 0061: o código de uso único do funcionário só pelas funções; a loja não lê os códigos nem grava vínculo direto.
 como_loja "SELECT * FROM loja_codigo_funcionario LIMIT 1" 2>/dev/null && falha "a loja leu os códigos dos funcionários"
 como_loja "SELECT * FROM loja_codigo_tentativa LIMIT 1" 2>/dev/null && falha "a loja leu as tentativas de código"
@@ -101,7 +105,7 @@ como_loja "DELETE FROM pedido" 2>/dev/null && falha "a loja conseguiu apagar ped
 como_loja "TRUNCATE limite_publico" 2>/dev/null && falha "a loja conseguiu truncar"
 como_loja "UPDATE produto SET preco_centavos = 1 WHERE false" 2>/dev/null && falha "a loja conseguiu mudar preço"
 como_loja "CREATE TABLE intrusa (x int)" 2>/dev/null && falha "a loja conseguiu criar tabela"
-ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha nem o segundo fator da equipe, os códigos do funcionário nem a lista do convênio; não grava vínculo direto, não apaga, não trunca, não muda preço"
+ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário nem a lista do convênio; não grava vínculo direto, não apaga, não trunca, não muda preço"
 
 # Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas; cada
 # papel do site, só as suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
