@@ -159,7 +159,7 @@ ok "primeiro acesso criou o dono"
 recusado() { # $1 = trecho esperado no erro; $2 = comando SQL como o aplicativo
   local erro
   if erro="$(como_app "$2" 2>&1)"; then falha "aceitou: $2"; fi
-  echo "$erro" | grep -q "$1" || falha "recusado por outro motivo ($erro): $2"
+  grep -q -- "$1" <<<"$erro" || falha "recusado por outro motivo ($erro): $2"
 }
 recusado usuario_tecnico_nao_entra "UPDATE usuario SET ativo = true, desligado_em = NULL, senha_hash = 'x' WHERE login = 'sistema.loja_online'"
 recusado "não muda de login" "UPDATE usuario SET login = 'sistema.outro' WHERE login = 'sistema.loja_online'"

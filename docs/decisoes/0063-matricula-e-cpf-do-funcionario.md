@@ -6,7 +6,8 @@
   branch (seção "Revisão do PR 320", abaixo); a 2ª rodada também deu BLOQUEADO e foi corrigida (seção "2ª rodada").
   A **3ª rodada deu APROVADO COM AJUSTES** (nada alto nem médio); os três ajustes baixos foram feitos e a main foi juntada
   de novo, agora **com a 0080 (PR 328, "Desconto de funcionário", decisão 0062)**: as duas funcionalidades convivem no
-  cadastro, na tela e no banco (seção "3ª rodada", abaixo). Falta só juntar o PR 320 na main.
+  cadastro, na tela e no banco (seção "3ª rodada", abaixo). Também juntado o PR 333 (atualizador da homologação, decisão
+  0067; sem conflito). Falta só juntar o PR 320 na main.
   Hipóteses H1 a H10 aprovadas pelo responsável em 16/12/2026 ("ok" na página de andamento).
 - Assunto da sessão: cadastro de funcionários e login (RC-12; RC-17; RC-21 para o cuidado com o CPF; continua as decisões
   0011 e 0042, parte 9)
@@ -212,7 +213,9 @@ O revisor deu **APROVADO COM AJUSTES**, sem nada alto nem médio. O que mudou:
      nota da matrícula, o CPF e a chave do desconto, nessa ordem;
    - permissões do banco (`PERMISSOES_DAS_TABELAS`): o worker sem o CPF **e** o histórico da chave só pelo gatilho; as
      funções da loja (`FUNCOES_DA_LOJA`) com a `loja_funcionario_da_conta` da 0062 (a 0081 não dá função nova à loja);
-   - ensaio da homologação: as conferências das duas (a loja sem matrícula, CPF, sequência, chave e histórico);
+   - ensaio da homologação: as conferências das duas (a loja sem matrícula, CPF, sequência, chave e histórico); com o
+     PR 333 (decisão 0067) juntado depois, a conferência do técnico da loja também deixou o `| grep -q` (regra nova do
+     arquivo: com `pipefail`, o cano pode falhar com o resultado certo);
    - testes da 0062 que cadastravam gente sem CPF passaram a informar um CPF fictício (o CPF é obrigatório desde esta
      decisão); a matriz da API tem as rotas do CPF e a da chave.
    Conferido: num banco novo, 0080, 0081 e 0082 sobem nessa ordem, voltam (0082, 0081, 0080) e sobem de novo; no caso
