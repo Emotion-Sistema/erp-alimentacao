@@ -44,17 +44,25 @@ export function cpfMascarado(digitos: string): string {
  * CPF de teste com dígitos verificadores certos, para a semente e os testes. Não existe faixa de CPF reservada para
  * teste: um número gerado assim PODE ser o de alguém de verdade. Por isso só vai para bancos de teste, treino ou
  * desenvolvimento, nunca aparece inteiro em lista ou registro e não é usado para consultar nada fora do sistema. Com
- * `semente`, sempre o mesmo (a semente dos dados fictícios); sem, sorteado (os testes dividem o banco e não podem
- * repetir). Os 9 primeiros começam com 9 e não são todos iguais.
+ * `semente`, sempre o mesmo (a semente dos dados fictícios); sem, um número que não se repete na rodada de testes (os
+ * testes dividem o banco: um CPF repetido faria o cadastro recusar com "Este CPF já é de..."). Os 9 primeiros começam
+ * com 9 e não são todos iguais.
+ *
+ * Sem semente (revisão do PR 320; antes eram 8 dígitos sorteados, com cerca de 0,1% de chance de repetir numa rodada):
+ * 9 e o relógio em milissegundos (8 dígitos, de 10000000 a 99999999; dá a volta a cada 25 horas). Nunca sai dois no
+ * mesmo milissegundo: se o anterior foi neste milissegundo, espera o próximo (no máximo 1 ms). Assim não se repete, porque
+ * nos testes os CPFs são gerados um de cada vez para o mesmo banco: o vitest roda um arquivo por vez, as telas e o treino
+ * têm um trabalhador só (`workers: 1`) e o script de dados das telas roda com o teste parado (`execFileSync`). Se um dia
+ * dois processos gerarem CPFs ao mesmo tempo para o mesmo banco, isto precisa mudar.
+ * Por que não o número do processo (pid) com um contador: o sistema reaproveita o pid (com limite de 32768 processos,
+ * dentro de uma rodada longa) e o script filho herdaria o mesmo número do trabalhador dos executores. O último valor fica
+ * em `globalThis` porque o mesmo arquivo pode ser carregado duas vezes num processo (por caminho relativo e pelo pacote).
+ * Nunca cai na faixa da semente (9000..., até a semente 1.428.570): o relógio começa em 910000000.
  */
 export function cpfFicticio(semente?: number): string {
-  const base =
-    semente === undefined
-      ? Array.from({ length: 9 }, (_, i) => (i === 0 ? 9 : Math.floor(Math.random() * 10)))
-      : String(900_000_000 + (Math.abs(Math.trunc(semente)) % 99_999_999) * 7 + 1)
-          .slice(-9)
-          .split("")
-          .map(Number);
+  const base = (semente === undefined ? semSemente() : String(900_000_000 + (Math.abs(Math.trunc(semente)) % 99_999_999) * 7 + 1).slice(-9))
+    .split("")
+    .map(Number);
   if (new Set(base).size === 1) base[8] = (base[8]! + 1) % 10;
   const d = [...base];
   for (const tamanho of [9, 10]) {
@@ -63,4 +71,17 @@ export function cpfFicticio(semente?: number): string {
     d.push(resto === 10 ? 0 : resto);
   }
   return d.join("");
+}
+
+/** Os 9 primeiros números do CPF fictício sem semente (veja `cpfFicticio`). */
+function semSemente(): string {
+  const g = globalThis as { __erpCpfFicticioUltimo?: number };
+  const ultimo = g.__erpCpfFicticioUltimo ?? 0;
+  let agora = Date.now();
+  // O relógio do computador voltou (acerto de hora): segue em frente, 1 ms por vez, sem esperar.
+  if (agora < ultimo - 1) agora = ultimo + 1;
+  // Mesmo milissegundo do anterior: espera o próximo.
+  else while (agora <= ultimo) agora = Date.now();
+  g.__erpCpfFicticioUltimo = agora;
+  return String(910_000_000 + (agora % 90_000_000));
 }

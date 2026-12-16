@@ -4,6 +4,9 @@
 - Status: **hipóteses aprovadas pelo responsável em 16/12/2026**; código em revisão. Branch `feat/matricula-funcionario`, **PR 320** (migração **0081**). Ideia 18 do responsável, versão
   menor **aprovada em 15/12/2026**. A revisão do PR 320 deu BLOQUEADO (16/12/2026); os achados foram corrigidos na mesma
   branch (seção "Revisão do PR 320", abaixo); a 2ª rodada também deu BLOQUEADO e foi corrigida (seção "2ª rodada").
+  A **3ª rodada deu APROVADO COM AJUSTES** (nada alto nem médio); os três ajustes baixos foram feitos e a main foi juntada
+  de novo, agora **com a 0080 (PR 328, "Desconto de funcionário", decisão 0062)**: as duas funcionalidades convivem no
+  cadastro, na tela e no banco (seção "3ª rodada", abaixo). Falta só juntar o PR 320 na main.
   Hipóteses H1 a H10 aprovadas pelo responsável em 16/12/2026 ("ok" na página de andamento).
 - Assunto da sessão: cadastro de funcionários e login (RC-12; RC-17; RC-21 para o cuidado com o CPF; continua as decisões
   0011 e 0042, parte 9)
@@ -25,8 +28,9 @@ Fatos:
   tentativa reservada antes de conferir a senha.
 - O PostgreSQL não sabe a chave dos segredos (`ERP_CHAVE_SEGREDOS`, no cofre); a gestão já cifra a semente do segundo fator
   com ela (AES-256-GCM).
-- Migração livre conferida: **0081** (a 0080 é da obra paralela do "Desconto de funcionário"; o número 0062 de decisão
-  ficou com os totens de autoatendimento, na main).
+- Migração livre conferida: **0081** (a 0080 é do "Desconto de funcionário", decisão 0062, já na main desde o PR 328; a
+  0082 é da capacidade da cozinha, decisão 0065). A ordem num banco novo é 0080, 0081, 0082; na homologação, que já tem a
+  0080 e a 0082, a 0081 entra depois delas (o executor aplica o que falta, em qualquer ordem; os dois casos foram testados).
 
 Hipóteses: H1 a H10, abaixo, aprovadas pelo responsável em 16/12/2026.
 
@@ -120,7 +124,10 @@ Hipóteses: H1 a H10, abaixo, aprovadas pelo responsável em 16/12/2026.
 A semente, o treino e os testes usam **CPFs gerados** (`cpfFicticio`: começam com 9, dígitos verificadores certos). **Não
 existe faixa de CPF reservada para teste**: um número gerado assim pode ser o de alguém de verdade. Por isso esses CPFs só
 ficam em bancos de teste, treino ou desenvolvimento, nunca aparecem inteiros em lista ou registro e não são usados para
-consultar nada fora do sistema. A semente dá sempre o mesmo CPF por cargo. Os roteiros do treino têm uma lista curta de
+consultar nada fora do sistema. A semente dá sempre o mesmo CPF por cargo. Sem semente (os testes), o CPF vem do relógio
+em milissegundos, um por milissegundo, a partir de 910000000 (longe da faixa da semente): não se repete numa rodada,
+porque os testes geram um CPF de cada vez para cada banco (3ª rodada; antes era sorteado, com cerca de 0,1% de chance de
+repetir e derrubar um teste com "Este CPF já é de..."). Os roteiros do treino têm uma lista curta de
 CPFs de exemplo (`CPFS_DE_EXEMPLO`): o primeiro é o do passo; os outros, para quando outra pessoa já fez o roteiro no
 mesmo treino.
 
@@ -192,6 +199,35 @@ cada um conferido falhando sem a correção):
 feito aqui porque vale para o sistema inteiro (caixa, cozinha, loja, worker) e pode recusar operações longas legítimas; o
 valor certo precisa ser medido e registrado numa decisão.
 
+## 3ª rodada da revisão do PR 320 e junção da main com a 0080 (16/12/2026)
+O revisor deu **APROVADO COM AJUSTES**, sem nada alto nem médio. O que mudou:
+1. **Junção da main com o PR 328** ("Desconto de funcionário", migração 0080, decisão 0062), sem rebase. As duas
+   funcionalidades ficaram inteiras:
+   - cadastro (`usuarios.ts`): a pessoa nova sai com a matrícula, o CPF mascarado **e** a chave do desconto (lida pela
+     mesma transação do cadastro, nunca por outra conexão); na volta (readmissão) também. Dar o cargo não mexe na chave
+     (decisão 0062): quem volta e já tinha chave fica com ela como estava; quem não tinha (desligado antes da 0080) ganha o
+     padrão do cadastro pelo gatilho do cargo. A gerência muda depois, se quiser;
+   - lista de funcionários: matrícula e CPF mascarado (pela regra de alcance) **e** a chave de todos;
+   - tela: coluna Matrícula, selo "CPF pendente" na ordem da Situação **e** coluna Desconto; na aba Dados da gaveta, a
+     nota da matrícula, o CPF e a chave do desconto, nessa ordem;
+   - permissões do banco (`PERMISSOES_DAS_TABELAS`): o worker sem o CPF **e** o histórico da chave só pelo gatilho; as
+     funções da loja (`FUNCOES_DA_LOJA`) com a `loja_funcionario_da_conta` da 0062 (a 0081 não dá função nova à loja);
+   - ensaio da homologação: as conferências das duas (a loja sem matrícula, CPF, sequência, chave e histórico);
+   - testes da 0062 que cadastravam gente sem CPF passaram a informar um CPF fictício (o CPF é obrigatório desde esta
+     decisão); a matriz da API tem as rotas do CPF e a da chave.
+   Conferido: num banco novo, 0080, 0081 e 0082 sobem nessa ordem, voltam (0082, 0081, 0080) e sobem de novo; no caso
+   da homologação (0080 e 0082 já aplicadas, com uma chave mudada pela gerência), a 0081 entra depois, sem mexer na chave
+   nem no histórico dela, e volta e sobe de novo; com CPF gravado a volta da 0081 é recusada. O teste da 0081 desfaz só o
+   que veio depois dela (a 0082) e o da 0080 desfaz a 0082 e a 0081 antes dela.
+2. **BAIXO, testes da auditoria pegavam "a última recusa" sem filtrar:** agora guardam o maior `id` da auditoria antes da
+   ação e só aceitam uma recusa gravada depois dele (em todos os testes desse tipo de `matricula-revisao.teste.ts`).
+3. **BAIXO, CPF de teste podia repetir:** `cpfFicticio()` sem semente vem do relógio (item 6). O número do processo com
+   um contador não serviria: o sistema reaproveita o número do processo numa rodada longa (aqui o limite é 32768) e os
+   scripts de dados das telas, que rodam como processo filho, herdariam o mesmo número de trabalhador do teste.
+4. **Pendência para um PR próprio (não corrigida aqui):** ainda há auditoria gravada por `db` dentro de transação em
+   `caixa-autorizacao.ts`, `caixa-fechamento.ts` e `pedidos.ts` (lista no cérebro). Cada recusa ali prende duas conexões;
+   muitas ao mesmo tempo podem esgotar as conexões, como acontecia aqui na 2ª rodada.
+
 ## Hipóteses (aprovadas pelo responsável em 16/12/2026)
 Hipóteses aprovadas pelo responsável em 16/12/2026 (resposta "ok" na página de andamento), inclusive a H4 revista (só
 números é sempre a matrícula; usuário antigo só de números vira `antigo.N`) e a busca pela matrícula exata (item 1.4).
@@ -260,7 +296,8 @@ números é sempre a matrícula; usuário antigo só de números vira `antigo.N`
   a loja continua achando o autor técnico); conta sem cargo não é alcançada; gerente de outra unidade recebe a resposta
   genérica (cadastro, volta e correção), sem alvo na auditoria; a lista mascara pela regra de "Mostrar CPF"; login só de
   números recusado pelo banco; treino recusa sem a chave, compose e `treino.sh` passam a chave; CPFs de exemplo válidos e
-  fora da semente; auditoria da volta com nome e usuário de antes; o worker sem o CPF. Seção 6 (2ª rodada): o CPF
+  fora da semente; `cpfFicticio()` sem semente não repete (300 seguidos, válidos, fora da semente); auditoria da volta com
+  nome e usuário de antes; o worker sem o CPF. Seção 6 (2ª rodada): o CPF
   recusado não trava a gestão (limite de 5 s; gerente com o próprio CPF, administrador com o do sócio e com o de outra
   unidade, 9 recusas simultâneas com 3 conexões) e a auditoria grava `sem_alcance`.
 - Telas: `apps/gestao/testes-tela/matricula.spec.ts` (entrar pela matrícula, alto da tela, conta e Minha conta;
@@ -270,4 +307,8 @@ números é sempre a matrícula; usuário antigo só de números vira `antigo.N`
   senha, cargo nem CPF e não muda de login; login só de números recusado; o worker não lê o CPF.
 - `packages/banco/testes/migracao-0081.teste.ts` (executor de verdade, banco próprio): ida (renomeia os logins só de
   números, com registro; matrícula na ordem de cadastro), volta sem CPF (devolve os logins), ida de novo (numera de novo,
-  sem buracos) e volta recusada com CPF gravado.
+  sem buracos) e volta recusada com CPF gravado. Com a 0080 antes e a 0082 depois (3ª rodada): também conferidos num
+  banco próprio a ordem 0080, 0081, 0082 (ida, volta e ida) e o caso da homologação (a 0081 chegando depois da 0082).
+- `packages/dominio/testes/funcionario-desconto.teste.ts` e `apps/gestao/testes/desconto-funcionario-api.teste.ts`
+  (da 0062): passam com o CPF obrigatório; a lista e o cadastro levam a chave junto com a matrícula e o CPF
+  (`tabela-de-cargos.teste.ts`, `funcionarios.spec.ts`).

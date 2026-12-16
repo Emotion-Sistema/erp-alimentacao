@@ -77,16 +77,24 @@ async function novaPessoa(cargo = "atendente", quem: Ator = adm, uni = unidadeId
   return { ...u, login, cpf };
 }
 
-/** A última recusa de `quem` nas pessoas (para conferir o que ficou registrado). */
-async function ultimaRecusa(quem: Ator) {
-  return db
+/**
+ * A última recusa de `quem` nas pessoas (para conferir o que ficou registrado), só entre as gravadas DEPOIS de `depoisDe`
+ * (o maior id da auditoria guardado antes da ação): sem recusa nova, falha (nunca pega uma recusa antiga).
+ */
+async function ultimaRecusa(quem: Ator, depoisDe: string) {
+  let q = db
     .selectFrom("auditoria")
     .select(["alvo_id", "detalhes"])
     .where("usuario_id", "=", quem.usuarioId)
     .where("acao", "=", "usuarios.gerenciar")
-    .where("resultado", "=", "recusado")
-    .orderBy("id", "desc")
-    .executeTakeFirstOrThrow();
+    .where("resultado", "=", "recusado");
+  q = q.where("id", ">", depoisDe);
+  return q.orderBy("id", "desc").executeTakeFirstOrThrow();
+}
+
+/** O maior id da auditoria agora (guardado antes da ação, para conferir só o que ela gravou). */
+async function maiorIdDaAuditoria(): Promise<string> {
+  return (await sql<{ n: string }>`SELECT coalesce(max(id), 0)::text AS n FROM auditoria`.execute(db)).rows[0]!.n;
 }
 
 const tecnico = () =>
@@ -117,10 +125,11 @@ async function gravarCpfDireto(usuarioId: number, cpf = cpfFicticio()) {
 describe("1. o autor técnico da loja não vira pessoa", () => {
   it("pelo domínio: nem CPF, nem ver CPF, nem cargo, nem desligar, nem o usuário dele num cadastro (a cadeia da prova P3)", async () => {
     for (const quem of [gerente, adm]) {
+      const antes = await maiorIdDaAuditoria();
       const cpf = await erroDe(definirCpfDoUsuario(db, quem, tecnicoId, { cpf: cpfFicticio() }));
       expect(cpf.codigo).toBe("sem_permissao");
       expect(cpf.message).toMatch(/do sistema/);
-      expect((await ultimaRecusa(quem)).detalhes).toMatchObject({ operacao: "cpf", motivo: "tecnico" });
+      expect((await ultimaRecusa(quem, antes)).detalhes).toMatchObject({ operacao: "cpf", motivo: "tecnico" });
       expect((await erroDe(verCpfDoUsuario(db, quem, tecnicoId))).codigo).toBe("sem_permissao");
       expect((await erroDe(darCargo(db, quem, tecnicoId, { cargo: "supervisor" }))).codigo).toBe("sem_permissao");
       expect((await erroDe(desligarUsuario(db, quem, tecnicoId))).codigo).toBe("sem_permissao");
@@ -179,11 +188,12 @@ describe("1. o autor técnico da loja não vira pessoa", () => {
     const aviso = await erroDe(criarUsuario(db, gerente, dados));
     expect([aviso.codigo, aviso.dados]).toEqual(["conflito", undefined]);
     expect(aviso.message).not.toContain("Sem cargo");
+    const antesDaVolta = await maiorIdDaAuditoria();
     const volta = await erroDe(criarUsuario(db, gerente, { ...dados, readmitir: true }));
     expect(volta.codigo).toBe("conflito");
     expect(volta.message).toBe(aviso.message);
     expect(await db.selectFrom("usuario").select(["ativo", "login", "senha_hash"]).where("id", "=", semCargo).executeTakeFirstOrThrow()).toEqual({ ativo: false, login: `semcargo.${s}`, senha_hash: null });
-    expect((await ultimaRecusa(gerente)).detalhes).toEqual({ operacao: "readmitir", motivo: "sem_alcance", cpf: "de_outra_pessoa" });
+    expect((await ultimaRecusa(gerente, antesDaVolta)).detalhes).toEqual({ operacao: "readmitir", motivo: "sem_alcance", cpf: "de_outra_pessoa" });
     // E também não dá para mexer nela nem ver o CPF dela.
     expect((await erroDe(verCpfDoUsuario(db, adm, semCargo))).codigo).toBe("sem_permissao");
     expect((await erroDe(darCargo(db, adm, semCargo, { cargo: "atendente" }))).codigo).toBe("sem_permissao");
@@ -202,13 +212,14 @@ describe("2. o CPF não revela pessoas de outra unidade", () => {
       [ativa, false],
       [ativa, true],
     ] as const) {
+      const antes = await maiorIdDaAuditoria();
       const e = await erroDe(criarUsuario(db, gerente2, { nome: "Nome Prova", login: `u2.${s}.${++n}`, senha: SENHA, cargo: "atendente", unidadeId: unidade2, cpf: alvo.cpf, readmitir }));
       expect(e.codigo).toBe("conflito");
       expect(e.dados).toBeUndefined();
       for (const segredo of [alvo.nome, formatarMatricula(alvo.matricula), String(alvo.matricula), "desligad", "ativ"]) expect(e.message).not.toContain(segredo);
       respostas.push(e);
       // A recusa fica registrada, mas SEM o alvo (o gerente vê a auditoria de todas as unidades) e sem o CPF.
-      const rec = await ultimaRecusa(gerente2);
+      const rec = await ultimaRecusa(gerente2, antes);
       expect(rec.alvo_id).toBeNull();
       expect(rec.detalhes).toEqual({ operacao: readmitir ? "readmitir" : "criar", motivo: "sem_alcance", cpf: "de_outra_pessoa" });
     }
@@ -223,11 +234,12 @@ describe("2. o CPF não revela pessoas de outra unidade", () => {
   it("correção do CPF: o CPF de alguém de outra unidade não diz de quem é (antes, só o cargo era conferido)", async () => {
     const daUnidade1 = await novaPessoa("atendente");
     const daUnidade2 = await novaPessoa("atendente", gerente2, unidade2);
+    const antes = await maiorIdDaAuditoria();
     const e = await erroDe(definirCpfDoUsuario(db, gerente2, daUnidade2.id, { cpf: daUnidade1.cpf }));
     expect(e.codigo).toBe("conflito");
     expect(e.message).not.toContain(daUnidade1.nome);
     expect(e.message).not.toContain(formatarMatricula(daUnidade1.matricula));
-    expect((await ultimaRecusa(gerente2)).detalhes).toEqual({ operacao: "cpf", motivo: "sem_alcance", cpf: "de_outra_pessoa" });
+    expect((await ultimaRecusa(gerente2, antes)).detalhes).toEqual({ operacao: "cpf", motivo: "sem_alcance", cpf: "de_outra_pessoa" });
     // O gerente da unidade 1 alcança: vê o nome.
     const daUnidade1b = await novaPessoa("atendente");
     expect((await erroDe(definirCpfDoUsuario(db, gerente, daUnidade1b.id, { cpf: daUnidade1.cpf }))).message).toContain(daUnidade1.nome);
@@ -318,6 +330,18 @@ describe("4. treino: a semente cifra os CPFs com a chave do treino", () => {
       for (const outro of lista.slice(1)) expect(recusado.solucao).toContain(outro);
       const doc = readFileSync(join(RAIZ, "docs", "treinamento", `${cargo}.md`), "utf8");
       for (const c of lista) expect(doc).toContain(c);
+    }
+  });
+
+  it("cpfFicticio sem semente (3ª rodada da revisão): não repete, é válido e nunca cai na faixa da semente", () => {
+    const daSemente = new Set(Array.from({ length: 600 + PESSOAS_DO_TREINO.length }, (_, i) => cpfFicticio(i)));
+    const gerados = Array.from({ length: 300 }, () => cpfFicticio());
+    expect(new Set(gerados).size).toBe(gerados.length);
+    for (const c of gerados) {
+      expect(cpfValido(c), c).toBe(true);
+      expect(c.startsWith("9"), c).toBe(true);
+      expect(daSemente.has(c), c).toBe(false);
+      expect(Number(c.slice(0, 9)), c).toBeGreaterThanOrEqual(910_000_000);
     }
   });
 });
@@ -416,10 +440,11 @@ describe("6. um CPF recusado não trava a gestão (2ª rodada da revisão)", () 
   it("o gerente cadastra alguém digitando o PRÓPRIO CPF (e confirmando a volta): recusa genérica, sem travar", async () => {
     const meu = await cpfGuardado(gerente.usuarioId);
     for (const readmitir of [false, true]) {
+      const antes = await maiorIdDaAuditoria();
       const e = await recusaSemTravar(criarUsuario(db, gerente, { nome: "Com meu CPF", login: `meu.cpf.${s}.${++n}`, senha: SENHA, cargo: "atendente", unidadeId, cpf: meu, readmitir }));
       expect(e.codigo).toBe("conflito");
       expect(e.message).toMatch(GENERICA);
-      const rec = await ultimaRecusa(gerente);
+      const rec = await ultimaRecusa(gerente, antes);
       expect(rec.alvo_id).toBeNull();
       expect(rec.detalhes).toEqual({ operacao: readmitir ? "readmitir" : "criar", motivo: "sem_alcance", cpf: "de_outra_pessoa" });
     }
@@ -430,22 +455,24 @@ describe("6. um CPF recusado não trava a gestão (2ª rodada da revisão)", () 
   it("o administrador corrige o PRÓPRIO CPF com o do sócio investidor: recusa genérica, sem travar, e o CPF dele não muda", async () => {
     const meu = await cpfGuardado(adm.usuarioId);
     const doDono = await cpfGuardado(await idDoLogin("dono"));
+    const antes = await maiorIdDaAuditoria();
     const e = await recusaSemTravar(definirCpfDoUsuario(db, adm, adm.usuarioId, { cpf: doDono }));
     expect(e.codigo).toBe("conflito");
     expect(e.message).toMatch(GENERICA);
     expect(e.message).not.toContain("dono");
-    expect(await ultimaRecusa(adm)).toEqual({ alvo_id: null, detalhes: { operacao: "cpf", motivo: "sem_alcance", cpf: "de_outra_pessoa" } });
+    expect(await ultimaRecusa(adm, antes)).toEqual({ alvo_id: null, detalhes: { operacao: "cpf", motivo: "sem_alcance", cpf: "de_outra_pessoa" } });
     expect(await cpfGuardado(adm.usuarioId)).toBe(meu);
   });
 
   it("o administrador corrige o PRÓPRIO CPF com o de alguém de outra unidade: recusa genérica, sem travar", async () => {
     const meu = await cpfGuardado(adm.usuarioId);
     const deLa = await cpfGuardado(gerente2.usuarioId);
+    const antes = await maiorIdDaAuditoria();
     const e = await recusaSemTravar(definirCpfDoUsuario(db, adm, adm.usuarioId, { cpf: deLa }));
     expect(e.codigo).toBe("conflito");
     expect(e.message).toMatch(GENERICA);
     expect(e.message).not.toContain("U2");
-    expect(await ultimaRecusa(adm)).toEqual({ alvo_id: null, detalhes: { operacao: "cpf", motivo: "sem_alcance", cpf: "de_outra_pessoa" } });
+    expect(await ultimaRecusa(adm, antes)).toEqual({ alvo_id: null, detalhes: { operacao: "cpf", motivo: "sem_alcance", cpf: "de_outra_pessoa" } });
     expect(await cpfGuardado(adm.usuarioId)).toBe(meu);
   });
 
@@ -454,7 +481,7 @@ describe("6. um CPF recusado não trava a gestão (2ª rodada da revisão)", () 
     const pequeno = criarBanco(URL_TESTE, 3);
     try {
       const meu = await cpfGuardado(gerente.usuarioId);
-      const antes = (await sql<{ n: number }>`SELECT coalesce(max(id), 0)::int AS n FROM auditoria`.execute(db)).rows[0]!.n;
+      const antes = await maiorIdDaAuditoria();
       const tentativas = Array.from({ length: 9 }, () =>
         criarUsuario(pequeno, gerente, { nome: "Com meu CPF", login: `meu.cpf.${s}.${++n}`, senha: SENHA, cargo: "atendente", unidadeId, cpf: meu }),
       );
