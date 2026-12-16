@@ -7,6 +7,9 @@
 - Atualizada pela decisão 0041 (06/12/2026): `dono` = Sócio investidor, `gerente_geral` = Sócio
   gerente (as mesmas ações do sócio investidor, com segundo fator) e cargo novo `gerente` (o que o
   gerente geral tinha antes). As tabelas abaixo já estão no estado novo.
+- Atualizada pela decisão 0064 (16/12/2026): o financeiro vê os Custos do estoque de todas as áreas, só para ler
+  (`custos.ver_estoque`), e a tela da cafeteria é operada pela cozinha, pelo atendente e pelos gerentes
+  (`producao.cafeteria`).
 
 ## Decisão
 
@@ -34,12 +37,14 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | **Marcar Entregue** | | | | | ✓ | | | | ✓ | |
 | Ver a produção | ✓ | ✓ | | ✓ | | | ✓ | ✓ | | |
 | **Operar a produção** (fila, iniciar, pronto) | | | | | | | ✓ | ✓ | | |
+| **Operar a tela da cafeteria** no tablet, com o código (decisão 0064; `producao.cafeteria`; dos sócios, só o sócio gerente; supervisor de fora, hipótese H2) | ✓ (só o sócio gerente) | ✓ | | | ✓ | | ✓ | ✓ | | |
 | **Ação sensível na cozinha** (perda, ajuste, "acabou") | | | | | | | ✓ | | | |
 | Estoque da cozinha / do salão | ✓ / ✓ | ✓ / ✓ | | – / ✓ | | | ✓ / – | | | |
 | Lançar o fechamento do dia da sorveteria 60 Sabores, copiado do sistema da franquia (E21 parte 3, decisão 0046; `sorveteria.lancar`; o valor e o resultado só com o faturamento) | ✓ | ✓ | | ✓ | | | | | | |
 | Compras do estoque (comida, bebida) | ✓ | ✓ | | | | | | | | |
 | Compras de materiais (utensílios, eletrodomésticos) | ✓ | ✓ | ✓ | | | | | | | |
 | Custos da área | ✓ | ✓ | ✓ | | | | | | | |
+| Custos do estoque de todas as áreas, só para ler: perdas, contagens e valor, sem cuidar de nenhuma área (decisão 0064; `custos.ver_estoque`) | ✓ | ✓ | ✓ | | | | | | | |
 | Desfazer movimento de estoque lançado errado (decisão 0027) | ✓ | ✓ | | | | | | | | |
 | **Operar o caixa** / **marcar Pago** | | | | | | ✓ / ✓ | | | | |
 | Autorizações do caixa e do atendimento | ✓ | ✓ | | ✓ | | | | | | |
