@@ -44,6 +44,19 @@ Respostas do responsável em 15/12/2026 (página de andamento, `cerebro/para-voc
    da cozinha é recusado (404) e a recusa fica registrada (`estacao.entrar`, `motivo: tela_trocada`). **(b)** Quem já
    passou do fim do turno, mas ainda não tinha sido fechado, sai como `expirou`, na hora em que o turno acabou, e não como
    "tela trocada".
+   Ajustes da 3ª revisão (16/12/2026): **(c)** mudar a **área de um tipo** (ex.: "Café" passa da cafeteria para a
+   cozinha) também muda a tela dos tablets que mostram esse tipo: quem não opera mais a tela sai, do mesmo jeito da troca
+   de tela (presença com hora e motivo; auditoria `estacao.sair` com `motivo: area_do_tipo`, o tipo e quem mudou; a
+   gravação do tipo registra a lista de quem saiu). As duas usam a mesma regra (`tirarQuemNaoOpera`). A troca de tela e a
+   gravação do tipo não se cruzam: a troca espera a gravação do tipo terminar, ou a gravação espera a troca. **(d)**
+   "Estender", tocar (Fila, Iniciar, Pronto), Desfazer e Enviar conferem de novo, já com a estação travada, se quem estava
+   ativo ainda está ativo e ainda opera a tela. Se a tela mudou no meio (a pessoa saiu), a ação é recusada (409, "A tela
+   mudou...") e a recusa fica registrada em nome dela (`motivo: ativo_mudou`); nada é gravado em nome de quem já saiu.
+   O tablet só precisa tocar de novo. **(e)** Ordem das travas, para não haver impasse: lista de tipos (a gravação do
+   tipo exclusiva, a troca de tela compartilhada) → estações, sempre em ordem de id (troca, mudança de área, entrada,
+   saída, estender e limpeza das presenças vencidas com FOR UPDATE; toque, Desfazer e Enviar com FOR SHARE) → usuário (só
+   a entrada) → presenças → itens da produção (só os toques). A entrada passou a travar juntas a estação nova e a de onde
+   a pessoa sai, e a limpeza das vencidas passou a travar a estação antes de fechar a presença.
 5. **Código pessoal:** passa a valer para quem opera a cafeteria (o próprio em Minha conta, ou pelo gerente em
    Funcionários), agora também o supervisor. Caixa, financeiro, motoboy, contador, administrador e sócio investidor
    continuam sem.
@@ -99,6 +112,14 @@ Respostas do responsável em 15/12/2026 (página de andamento, `cerebro/para-voc
   conexão à parte e a troca só acontece quando o banco mostra a entrada esperando; falha sem a nova conferência), a
   presença já vencida que sai como `expirou` (falha sem fechar as vencidas antes), a volta para a cafeteria sem tirar a
   cozinha, o código pessoal por cargo e a H6.
+  Da 3ª revisão, no mesmo arquivo, todos sem relógio (uma conexão à parte segura uma linha e o teste espera o banco
+  mostrar cada operação parada na trava): a troca na fila da estação antes da entrada (falha se a tela for conferida
+  fora da transação, antes da trava); a mudança de área do tipo com três tablets (só X, X e Y, só Y: sai quem não opera
+  mais a tela, com registro; falha sem a chamada na gravação do tipo); a troca e a mudança de área ao mesmo tempo (falha
+  sem a trava compartilhada da lista de tipos na troca); o "Estender" atrás da troca (falha sem reler quem está ativo);
+  o toque na frente da troca (a troca espera; falha sem o FOR SHARE), o toque e o Desfazer atrás da troca (recusados;
+  falham sem reler quem está ativo); e dois testes de impasse (a limpeza das vencidas contra a troca; duas entradas
+  cruzadas entre dois tablets), que falham com a ordem de travas antiga.
 - `apps/gestao/testes/matriz-api.teste.ts`: o tablet recebe `podeOperar` e nenhuma lista de permissões.
 - `packages/dominio/testes/matriz.teste.ts` e `apps/gestao/testes/matriz-api.teste.ts` com a matriz nova.
 - Testes de tela: `conferencia-final.spec.ts` (Custos no menu do financeiro) e `producao-telas.spec.ts` (atendente inicia e

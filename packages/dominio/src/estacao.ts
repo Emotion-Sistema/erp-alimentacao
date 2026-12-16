@@ -13,7 +13,7 @@ import { z } from "zod";
 import { auditar } from "./auditoria";
 import { criarAviso } from "./avisos";
 import { ErroDeRegra } from "./erros";
-import { CARGOS_COM_CODIGO, CARGOS_DA_CAFETERIA, CARGOS_DA_ESTACAO, podeAtribuir, type Acao } from "./permissoes";
+import { CARGOS_COM_CODIGO, CARGOS_DA_CAFETERIA, CARGOS_DA_ESTACAO, pode, podeAtribuir, type Acao, type Cargo } from "./permissoes";
 import { conferirSenha, hashParaTempoConstante, hashSenha } from "./senha";
 import { cargosVigentes, exigir, hashToken, novoToken, type Ator } from "./sessao";
 
@@ -33,8 +33,13 @@ const temCodigo = (c: string) => (CARGOS_COM_CODIGO as readonly string[]).includ
  * Tela mista (cafeteria e cozinha), Geral, Tudo ou Elevador não é.
  */
 export async function ehTelaDaCafeteria(db: Banco, estacaoId: number): Promise<boolean> {
+  return ehConfigDaCafeteria(db, await telaAtual(db, estacaoId));
+}
+
+/** A tela que vale agora no tablet (a última escolhida; "tudo" se nunca foi escolhida). */
+export async function telaAtual(db: Banco, estacaoId: number): Promise<{ tela: string; tipos: number[] }> {
   const t = (await sql<{ tela: string; tipos: number[] }>`SELECT tela, tipos FROM estacao_tela WHERE estacao_id = ${estacaoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0];
-  return !!t && (await ehConfigDaCafeteria(db, t));
+  return t ?? { tela: "tudo", tipos: [] };
 }
 
 /** A mesma regra, sobre a configuração já lida (quem opera e o que a tela mostra saem da mesma leitura). */
@@ -266,11 +271,21 @@ async function fecharVencidas(db: Banco) {
  * "expirou", na hora em que o turno acabou (decisão 0064: a troca de tela não transforma isso em "tela trocada").
  */
 export async function fecharVencidasNa(trx: Banco, estacaoId?: number) {
+  const agora = new Date();
+  // Trava antes as estações com presença vencida, em ordem de id, e só depois grava as presenças: a mesma ordem da troca
+  // de tela, da entrada e da mudança de área do tipo (estação, depois presença). Sem isso, a limpeza feita pelo tablet e
+  // uma troca de tela podiam travar uma à outra. Com o mesmo `agora`, o UPDATE abaixo só pega presenças destas estações.
+  const comVencidas = await sql<{ estacao_id: number }>`
+    SELECT DISTINCT estacao_id FROM estacao_presenca WHERE saiu_em IS NULL AND expira_em <= ${agora}
+      ${estacaoId === undefined ? sql`` : sql`AND estacao_id = ${estacaoId}`}
+    ORDER BY estacao_id`.execute(trx);
+  if (comVencidas.rows.length === 0) return;
+  await travarEstacoes(trx, comVencidas.rows.map((r) => r.estacao_id));
   let q = trx
     .updateTable("estacao_presenca")
     .set({ saiu_em: sql`expira_em`, motivo_saida: "expirou" })
     .where("saiu_em", "is", null)
-    .where("expira_em", "<=", new Date());
+    .where("expira_em", "<=", agora);
   if (estacaoId !== undefined) q = q.where("estacao_id", "=", estacaoId);
   const fechadas = await q.returning("estacao_id").execute();
   await ajustarAtivas(trx, fechadas.map((f) => f.estacao_id));
@@ -283,6 +298,14 @@ async function travar(db: Banco, estacaoId: number, usuarioId?: number) {
 }
 
 /**
+ * Trava várias estações (FOR UPDATE), sempre em ordem de id: duas transações que travam estações em comum esperam uma pela
+ * outra, sem impasse. Regra de toda a estação: travar as estações primeiro (em ordem de id), depois gravar as presenças.
+ */
+export async function travarEstacoes(trx: Banco, estacaoIds: readonly number[]) {
+  for (const id of [...new Set(estacaoIds)].sort((a, b) => a - b)) await sql`SELECT id FROM estacao WHERE id = ${id} FOR UPDATE`.execute(trx);
+}
+
+/**
  * Nas estações indicadas, se só uma pessoa ficou na tela, ela passa a ser a ativa (todo
  * toque sai em nome dela). Chamar, dentro da transação, depois de qualquer saída: sair,
  * trocar de estação, desligar, tirar cargo, fim do turno. Trava as estações (em ordem, para
@@ -290,13 +313,54 @@ async function travar(db: Banco, estacaoId: number, usuarioId?: number) {
  */
 export async function ajustarAtivas(trx: Banco, estacaoIds: readonly number[]) {
   const ids = [...new Set(estacaoIds)].sort((a, b) => a - b);
+  await travarEstacoes(trx, ids);
   for (const id of ids) {
-    await sql`SELECT id FROM estacao WHERE id = ${id} FOR UPDATE`.execute(trx);
     await sql`
       UPDATE estacao_presenca p SET ativa_desde = now()
       WHERE p.estacao_id = ${id} AND p.saiu_em IS NULL AND p.ativa_desde IS NULL
         AND (SELECT count(*) FROM estacao_presenca q WHERE q.estacao_id = ${id} AND q.saiu_em IS NULL) = 1`.execute(trx);
   }
+}
+
+/**
+ * Quem está no tablet e não opera a tela que vale agora sai dele (decisão 0064, item 4). A mesma regra de cada toque
+ * (`acaoDeOperar`), lida aqui, depois da trava. Serve à troca de tela e à mudança de área de um tipo que a tela mostra.
+ *
+ * Chamar dentro da transação, com a estação JÁ travada (FOR UPDATE): ninguém entra, sai ou toca nela até o fim.
+ * Quem já passou do fim do turno sai antes, como "expirou" e na hora do fim do turno (não vira "tela trocada"). Quem sai
+ * ganha a hora e o motivo na presença e um `estacao.sair` na auditoria em nome dele, com o motivo e quem causou; nada é
+ * apagado. Devolve quem saiu.
+ */
+export async function tirarQuemNaoOpera(
+  trx: Banco,
+  estacaoId: number,
+  causa: { por: number; motivo: "tela_trocada" | "area_do_tipo"; tipoId?: number },
+): Promise<number[]> {
+  const acao = await acaoDeOperar(trx, await telaAtual(trx, estacaoId));
+  await fecharVencidasNa(trx, estacaoId);
+  const dentro = (await sql<{ id: string; usuario_id: number; cargo: Cargo }>`
+    SELECT id::text AS id, usuario_id, cargo FROM estacao_presenca WHERE estacao_id = ${estacaoId} AND saiu_em IS NULL ORDER BY id`.execute(trx)).rows;
+  const fora = dentro.filter((p) => !pode(p.cargo, acao));
+  if (fora.length === 0) return [];
+  await trx
+    .updateTable("estacao_presenca")
+    .set({ saiu_em: new Date(), motivo_saida: "saiu", ativa_desde: null })
+    .where("id", "in", fora.map((p) => p.id))
+    .where("saiu_em", "is", null)
+    .execute();
+  // Se só uma pessoa ficou, ela vira a ativa.
+  await ajustarAtivas(trx, [estacaoId]);
+  for (const p of fora) {
+    await auditar(trx, {
+      usuarioId: p.usuario_id,
+      acao: "estacao.sair",
+      resultado: "permitido",
+      alvoTipo: "estacao",
+      alvoId: estacaoId,
+      detalhes: { motivo: causa.motivo, cargo: p.cargo, por: causa.por, ...(causa.tipoId === undefined ? {} : { tipoId: causa.tipoId }) },
+    });
+  }
+  return fora.map((p) => p.usuario_id);
 }
 
 /**
@@ -375,6 +439,10 @@ export async function estenderTurno(db: Banco, token: string | null | undefined)
   await exigir(db, ator, (await ehTelaDaCafeteria(db, e.id)) ? "producao.cafeteria" : "producao.operar", { tipo: "estacao", id: e.id });
   const fim = await db.transaction().execute(async (trx) => {
     await travar(trx, e.id);
+    // A tela pode ter mudado entre a leitura lá em cima e esta trava (o gerente troca a tela e quem estava ativo sai).
+    // Com a estação travada, relê quem está ativo e a tela: o "Estender" só passa em nome de quem ainda está ativo e
+    // ainda opera esta tela (decisão 0064).
+    if (!(await aindaOpera(trx, e, ator))) return "ativo_mudou" as const;
     // O limite vale para a tela inteira (o mesmo número que ela mostra): quem entrou depois
     // herda a contagem de quem já estava.
     const usadas = await trx
@@ -399,6 +467,11 @@ export async function estenderTurno(db: Banco, token: string | null | undefined)
     await auditar(trx, { usuarioId: ator.usuarioId, acao: "estacao.estender", resultado: "permitido", alvoTipo: "estacao", alvoId: e.id, detalhes: { minutos: PRORROGACAO_MIN, fimEm: fim.toISOString() } });
     return fim;
   });
+  if (fim === "ativo_mudou") {
+    // Registrado fora da transação, para a recusa não se perder.
+    await auditar(db, { usuarioId: ator.usuarioId, acao: "estacao.estender", resultado: "recusado", alvoTipo: "estacao", alvoId: e.id, detalhes: { motivo: "ativo_mudou" } });
+    throw new ErroDeRegra("conflito", MSG_ATIVO_MUDOU);
+  }
   if (!fim) {
     // Registrado fora da transação, para a recusa não se perder.
     await auditar(db, { usuarioId: ator.usuarioId, acao: "estacao.estender", resultado: "recusado", alvoTipo: "estacao", alvoId: e.id, detalhes: { motivo: "limite" } });
@@ -425,6 +498,10 @@ export async function entrarNaEstacao(db: Banco, token: string | null | undefine
   await conferirCodigo(db, usuarioId, codigo, { estacaoId: e.id, unidadeId: e.unidade_id, acao: "estacao.entrar" });
 
   const entrou = await db.transaction().execute(async (trx) => {
+    // Esta estação e a de onde a pessoa sai, juntas e em ordem de id (não uma depois da outra: duas entradas cruzadas, ou
+    // uma entrada e a mudança de área de um tipo, se travariam). Depois, a pessoa.
+    const deOnde = await sql<{ estacao_id: number }>`SELECT estacao_id FROM estacao_presenca WHERE usuario_id = ${usuarioId} AND saiu_em IS NULL`.execute(trx);
+    await travarEstacoes(trx, [e.id, ...deOnde.rows.map((r) => r.estacao_id)]);
     await travar(trx, e.id, usuarioId);
     // A tela pode ter mudado entre a conferência lá em cima e esta trava (o gerente troca a tela enquanto a pessoa digita
     // o código). Com a estação travada, a troca de tela espera esta transação, e a leitura abaixo já vê a tela que vale.
@@ -523,6 +600,31 @@ export async function atorDaEstacao(db: Banco, token: string | null | undefined,
   const e = await estacaoDoToken(db, token);
   if (!e) return null;
   await fecharVencidas(db);
+  const a = await atorAtivoNa(db, e, opcoes.ip ?? null);
+  if (!a) return null;
+  if (opcoes.codigo !== undefined) {
+    await conferirCodigo(db, a.usuarioId, opcoes.codigo, { estacaoId: e.id, unidadeId: e.unidade_id, acao: "estacao.confirmar_codigo" });
+    return { ...a, codigoConfirmado: true };
+  }
+  return a;
+}
+
+/** Recusa quando quem estava ativo saiu (ou a tela mudou) entre a leitura e a trava. */
+export const MSG_ATIVO_MUDOU = "A tela mudou: quem estava ativo saiu ou não opera mais esta tela. Confira quem está ativo e toque de novo.";
+
+/**
+ * Quem leu a tela antes da trava (`antes`) ainda é o ativo, com o mesmo cargo, e ainda opera a tela que vale agora?
+ * Chamar dentro da transação, depois de travar a estação (FOR UPDATE ou FOR SHARE): o que se lê aqui já não muda até o
+ * fim da transação. Não fecha presenças vencidas (isso trava a estação para gravar; quem chama já fechou antes).
+ */
+export async function aindaOpera(trx: Banco, e: { id: number; unidade_id: number }, antes: Ator): Promise<boolean> {
+  const agora = await atorAtivoNa(trx, e, antes.ip);
+  if (!agora || agora.usuarioId !== antes.usuarioId || agora.cargoAtivo !== antes.cargoAtivo) return false;
+  return pode(agora.cargoAtivo, await acaoDeOperar(trx, await telaAtual(trx, e.id)));
+}
+
+/** A pessoa ativa no tablet, com o cargo com que entrou (sem fechar vencidas e sem conferir código). */
+async function atorAtivoNa(db: Banco, e: { id: number; unidade_id: number }, ip: string | null): Promise<Ator | null> {
   const p = await db
     .selectFrom("estacao_presenca")
     .innerJoin("usuario", "usuario.id", "estacao_presenca.usuario_id")
@@ -537,11 +639,6 @@ export async function atorDaEstacao(db: Banco, token: string | null | undefined,
   const vigentes = await cargosVigentes(db, p.id);
   // Cargo tirado depois que ela entrou: não age mais pela estação.
   if (!vigentes.some((c) => c.cargo === p.cargo && c.unidadeId === e.unidade_id)) return null;
-  let codigoConfirmado = false;
-  if (opcoes.codigo !== undefined) {
-    await conferirCodigo(db, p.id, opcoes.codigo, { estacaoId: e.id, unidadeId: e.unidade_id, acao: "estacao.confirmar_codigo" });
-    codigoConfirmado = true;
-  }
   return {
     usuarioId: p.id,
     nome: p.nome,
@@ -553,7 +650,7 @@ export async function atorDaEstacao(db: Banco, token: string | null | undefined,
     estacaoId: e.id,
     segundoFator: "nao_exige",
     segundoFatorConfigurado: false,
-    codigoConfirmado,
-    ip: opcoes.ip ?? null,
+    codigoConfirmado: false,
+    ip,
   };
 }

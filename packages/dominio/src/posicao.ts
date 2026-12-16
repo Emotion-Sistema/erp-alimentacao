@@ -25,6 +25,16 @@ export async function travarLista(trx: Banco, tabela: Tabela): Promise<void> {
 }
 
 /**
+ * A mesma trava, compartilhada: para quem só LÊ a lista e precisa que ela não mude até o fim da transação (várias leituras
+ * ao mesmo tempo; a gravação espera todas, e elas esperam a gravação). Também o primeiro comando da transação. Ex.: a
+ * troca de tela do tablet lê a área dos tipos (decisão 0064).
+ */
+export async function travarListaParaLer(trx: Banco, tabela: Tabela): Promise<void> {
+  conferir(tabela);
+  await sql`SELECT pg_advisory_xact_lock_shared(hashtext(${"posicao:" + tabela}))`.execute(trx);
+}
+
+/**
  * Posição que vale nesta gravação: a escolhida; senão, no fim para item novo ou reativado
  * (quando não veio `ordem` explícita); senão, nenhuma (a lista não muda).
  */
