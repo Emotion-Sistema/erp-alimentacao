@@ -88,16 +88,36 @@ async function exigirUma(db: Banco, ator: Ator | null, acoes: Acao[], alvo: { ti
  * Uma consulta só: a entrada ou a saída de alguém ao mesmo tempo conta inteira ou não conta (nunca em dois tablets).
  */
 export async function tiposComCapacidade(db: Banco, unidadeId: number): Promise<TipoNaConta[]> {
+  return (await capacidadeDeAgora(db, unidadeId)).tipos;
+}
+
+/**
+ * A capacidade de agora de cada tipo e quantas pessoas estão em cada área ("Agora: 2 na cozinha"), da MESMA leitura da
+ * função capacidade_por_quem_entrou: a tela nunca mostra um número de pessoas de um instante e a capacidade de outro.
+ */
+async function capacidadeDeAgora(db: Banco, unidadeId: number): Promise<{ tipos: TipoNaConta[]; areas: CapacidadesPorTurno["agora"] }> {
   // Quem entrou vem da função estreita capacidade_por_quem_entrou (migração 0082): a loja online, com o papel restrito,
-  // faz a mesma previsão sem ler as presenças da equipe (só números voltam).
-  const r = await sql<{ id: number; nome: string; area: AreaDaEstimativa; capacidade: number; ativo: boolean; reserva: number; pessoas: number; por_quem_entrou: boolean }>`
-    WITH contagem AS (SELECT * FROM capacidade_por_quem_entrou(${unidadeId})),
+  // faz a mesma previsão sem ler as presenças da equipe (só números voltam). Lida uma vez (a CTE usada duas vezes é
+  // calculada uma vez só).
+  const r = await sql<{
+    id: number;
+    nome: string;
+    area: AreaDaEstimativa;
+    capacidade: number;
+    ativo: boolean;
+    reserva: number;
+    pessoas: number;
+    por_quem_entrou: boolean;
+    pessoas_na_area: number;
+  }>`
+    WITH contagem AS MATERIALIZED (SELECT * FROM capacidade_por_quem_entrou(${unidadeId})),
       por_tipo AS (SELECT tipo_id, pessoas FROM contagem WHERE tipo_id IS NOT NULL),
-      areas AS (SELECT area FROM contagem WHERE tipo_id IS NULL)
+      areas AS (SELECT area, pessoas FROM contagem WHERE tipo_id IS NULL)
     SELECT tp.id, tp.nome, tp.area, tp.ativo,
       coalesce(c.capacidade, tp.capacidade)::int AS reserva,
       coalesce(pt.pessoas, 0) AS pessoas,
       (a.area IS NOT NULL) AS por_quem_entrou,
+      coalesce(a.pessoas, 0) AS pessoas_na_area,
       (CASE WHEN a.area IS NULL THEN coalesce(c.capacidade, tp.capacidade) ELSE greatest(1, coalesce(pt.pessoas, 0)) END)::int AS capacidade
     FROM tipo_producao tp
     LEFT JOIN LATERAL (
@@ -107,7 +127,7 @@ export async function tiposComCapacidade(db: Banco, unidadeId: number): Promise<
     LEFT JOIN por_tipo pt ON pt.tipo_id = tp.id
     LEFT JOIN areas a ON a.area = tp.area
     ORDER BY tp.ordem, tp.nome, tp.id`.execute(db);
-  return r.rows.map((x) => ({
+  const tipos: TipoNaConta[] = r.rows.map((x) => ({
     id: x.id,
     nome: x.nome,
     area: x.area,
@@ -117,15 +137,12 @@ export async function tiposComCapacidade(db: Banco, unidadeId: number): Promise<
     pessoas: x.pessoas,
     reserva: x.reserva,
   }));
-}
-
-/** Quantas pessoas estão em cada área agora (tablets), para a tela: "Agora: 2 na cozinha (calculado por quem entrou)". */
-export async function pessoasPorArea(db: Banco, unidadeId: number): Promise<CapacidadesPorTurno["agora"]> {
-  const r = await sql<{ area: AreaDaEstimativa; n: number }>`SELECT area, pessoas AS n FROM capacidade_por_quem_entrou(${unidadeId}) WHERE tipo_id IS NULL`.execute(db);
-  return (["cozinha", "cafeteria"] as const).map((area) => {
-    const n = r.rows.find((x) => x.area === area)?.n ?? 0;
-    return { area, pessoas: n, fonte: n > 0 ? "quem_entrou" : "reserva" };
+  // A função só conta gente ligada a algum tipo: área sem nenhum tipo cadastrado tem 0 pessoas também lá.
+  const areas = (["cozinha", "cafeteria"] as const).map((area) => {
+    const n = r.rows.find((x) => x.area === area)?.pessoas_na_area ?? 0;
+    return { area, pessoas: n, fonte: n > 0 ? ("quem_entrou" as const) : ("reserva" as const) };
   });
+  return { tipos, areas };
 }
 
 export async function configDaEstimativa(db: Banco, unidadeId: number): Promise<ConfigDaEstimativa> {
@@ -436,7 +453,8 @@ export async function verCapacidadesPorTurno(db: Banco, ator: Ator | null): Prom
       WHERE t.unidade_id = ${quem.unidadeId} ORDER BY x.tipo_producao_id, x.turno_id, x.id DESC`.execute(db)
   ).rows;
   // A capacidade de agora (decisão 0065): por quem entrou nos tablets ou, sem ninguém na área, a reserva.
-  const [deAgora, porArea] = await Promise.all([tiposComCapacidade(db, quem.unidadeId), pessoasPorArea(db, quem.unidadeId)]);
+  // Uma leitura só: as pessoas por área e a capacidade de cada tipo saem do mesmo instante.
+  const { tipos: deAgora, areas: porArea } = await capacidadeDeAgora(db, quem.unidadeId);
   return {
     turnos,
     turnoAgora: agora,

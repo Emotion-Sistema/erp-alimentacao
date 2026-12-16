@@ -298,13 +298,17 @@ describe("com o banco: o valor bate com a conta manual (critério 7)", () => {
       // Outra pessoa (a cozinheira continua ativa no tablet da Geral).
       const aux = (await atorDoCargo(db, "auxiliar_cozinha")).usuarioId;
       await entrarNaEstacao(db, porTipo.token, { usuarioId: aux, codigo: CODIGO_DE_TESTE });
-      expect((await erroDe(marcarPrioridade(db, porTipo.token, { pedidoId: p.pedidoId, ligada: true }))).codigo).toBe("conflito");
-      const aberto = await pedido([{ produtoId: s.burger, quantidade: 1 }], { enviar: false });
-      expect((await erroDe(marcarPrioridade(db, geral.token, { pedidoId: aberto.pedidoId, ligada: true }))).codigo).toBe("nao_encontrado");
-      expect((await erroDe(marcarPrioridade(db, geral.token, { pedidoId: 999999999, ligada: true }))).codigo).toBe("nao_encontrado");
-      expect((await erroDe(marcarPrioridade(db, "token-que-nao-existe", { pedidoId: p.pedidoId, ligada: true }))).codigo).toBe("nao_autenticado");
-      expect((await erroDe(marcarPrioridade(db, geral.token, { pedidoId: p.pedidoId }))).codigo).toBe("dados_invalidos");
-      await sairDaEstacao(db, porTipo.token, { usuarioId: aux });
+      try {
+        expect((await erroDe(marcarPrioridade(db, porTipo.token, { pedidoId: p.pedidoId, ligada: true }))).codigo).toBe("conflito");
+        const aberto = await pedido([{ produtoId: s.burger, quantidade: 1 }], { enviar: false });
+        expect((await erroDe(marcarPrioridade(db, geral.token, { pedidoId: aberto.pedidoId, ligada: true }))).codigo).toBe("nao_encontrado");
+        expect((await erroDe(marcarPrioridade(db, geral.token, { pedidoId: 999999999, ligada: true }))).codigo).toBe("nao_encontrado");
+        expect((await erroDe(marcarPrioridade(db, "token-que-nao-existe", { pedidoId: p.pedidoId, ligada: true }))).codigo).toBe("nao_autenticado");
+        expect((await erroDe(marcarPrioridade(db, geral.token, { pedidoId: p.pedidoId }))).codigo).toBe("dados_invalidos");
+      } finally {
+        // A auxiliar sai do tablet mesmo se uma conferência falhar: senão ela contaria na capacidade dos próximos testes.
+        await sairDaEstacao(db, porTipo.token, { usuarioId: aux });
+      }
     });
   });
 

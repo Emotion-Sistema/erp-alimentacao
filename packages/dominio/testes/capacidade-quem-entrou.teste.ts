@@ -8,18 +8,22 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
+  ACOES_EXCLUSIVAS,
   cadastrarEstacao,
+  CARGOS,
   CODIGO_DE_TESTE,
   enviarRodada,
   escolherTelaDaEstacao,
   estimativasDoPedido,
   lancarItem,
+  pode,
   salvarCategoria,
   salvarProduto,
   salvarTipoDeProducao,
   tiposComCapacidade,
   verCapacidadesPorTurno,
   type Ator,
+  type Cargo,
 } from "../src/index";
 import { entrarNaEstacao, sairDaEstacao } from "../src/estacao";
 import { atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
@@ -213,6 +217,50 @@ describe("capacidade por quem entrou nos tablets (decisão 0065)", () => {
     } finally {
       await loja.destroy();
       await ninguem();
+    }
+  });
+
+  it("conta só quem opera a tela do tablet: a cozinha em qualquer tela; atendente, supervisor e gerentes só na da cafeteria", async () => {
+    await ninguem();
+    // Uma pessoa por cargo nesta loja, posta direto no tablet (como se tivesse ficado presa: tela trocada com ela dentro).
+    // Quem opera a tela é a regra de cada toque (decisão 0064): na tela da cafeteria, `producao.cafeteria`; nas outras,
+    // `producao.operar`. Os cargos da cafeteria fora da cozinha (atendente, supervisor e gerentes) estão escritos na função;
+    // com a matriz da 0064 junta, eles têm de ser os mesmos da ação `producao.cafeteria`.
+    const DA_CAFETERIA: readonly string[] = ["atendente", "supervisor", "gerente", "gerente_geral"];
+    const exclusivas = ACOES_EXCLUSIVAS as Partial<Record<string, readonly string[]>>;
+    if (exclusivas["producao.cafeteria"]) expect([...exclusivas["producao.cafeteria"]].sort()).toEqual([...(ACOES_EXCLUSIVAS["producao.operar"] ?? []), ...DA_CAFETERIA].sort());
+    const operaCozinha = (c: Cargo) => pode(c, "producao.operar");
+    const operaCafeteria = (c: Cargo) => operaCozinha(c) || DA_CAFETERIA.includes(c);
+    const misto = await cadastrarEstacao(db, gerente, { nome: nome("Tablet C") });
+    await escolherTelaDaEstacao(db, gerente, { estacaoId: misto.id, tela: "tipos", tipos: [chapa, cafe] });
+    const posto = async (estacaoId: number, usuarioId: number, cargo: Cargo) =>
+      sql`INSERT INTO estacao_presenca (estacao_id, usuario_id, cargo, expira_em, ativa_desde) VALUES (${estacaoId}, ${usuarioId}, ${cargo}, now() + interval '1 hour', now())`.execute(db);
+    for (const cargo of CARGOS) {
+      const quem = await novaPessoa(`op${cargo.replace(/_/g, "")}`, cargo);
+      await posto(tablet.chapa.id, quem, cargo);
+      expect((await capacidades()).chapa[2], `${cargo} na chapa`).toBe(operaCozinha(cargo) ? 1 : 0);
+      await ninguem();
+      await posto(tablet.cafe.id, quem, cargo);
+      expect((await capacidades()).cafe[2], `${cargo} na cafeteria`).toBe(operaCafeteria(cargo) ? 1 : 0);
+      await ninguem();
+      // Tela mista (cafeteria e cozinha juntas) é da cozinha (0064, H3): só a cozinha conta, também no café.
+      await posto(misto.id, quem, cargo);
+      const c = await capacidades();
+      expect([c.chapa[2], c.cafe[2]], `${cargo} na tela mista`).toEqual(operaCozinha(cargo) ? [1, 1] : [0, 0]);
+      await ninguem();
+    }
+    await sql`UPDATE estacao SET revogada_em = now(), revogada_por = ${gerente.usuarioId} WHERE id = ${misto.id}`.execute(db);
+  });
+
+  it("H6: tablet sem tela escolhida (Tudo) conta na cozinha e também na cafeteria", async () => {
+    await ninguem();
+    const tudo = await cadastrarEstacao(db, gerente, { nome: nome("Tablet C") });
+    try {
+      await entrarNaEstacao(db, tudo.token, { usuarioId: pessoa.ana, codigo: CODIGO_DE_TESTE });
+      expect(await capacidades()).toEqual({ chapa: [1, "quem_entrou", 1], pratos: [1, "quem_entrou", 1], cafe: [1, "quem_entrou", 1] });
+    } finally {
+      await ninguem();
+      await sql`UPDATE estacao SET revogada_em = now(), revogada_por = ${gerente.usuarioId} WHERE id = ${tudo.id}`.execute(db);
     }
   });
 
