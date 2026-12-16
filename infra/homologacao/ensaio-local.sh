@@ -4,11 +4,14 @@
 # (o Caddy usa certificado próprio). Confere: migrações com papéis separados, saúde com a
 # versão, HTTPS com cabeçalhos, login de verdade pelo proxy (origem e cookie Secure) e que
 # o aplicativo não apaga nem muda o esquema. Uso: bash infra/homologacao/ensaio-local.sh
+# Duas obras na mesma máquina: cada uma com o seu ERP_ENSAIO_PROJETO (padrão erp-ensaio) e ERP_VERSAO_ENSAIO (padrão
+# eeee..., o nome da imagem montada).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-VERSAO="$(printf '%040d' 0 | tr 0 e)"   # um "commit" de mentira, 40 caracteres
+VERSAO="${ERP_VERSAO_ENSAIO:-$(printf '%040d' 0 | tr 0 e)}"   # um "commit" de mentira, 40 caracteres
+PROJETO="${ERP_ENSAIO_PROJETO:-erp-ensaio}"
 TEMP="$(mktemp -d)"
-trap 'ERP_VERSAO="$VERSAO" docker compose -p erp-ensaio --env-file "$TEMP/erp.env" -f infra/homologacao/compose.yml --profile ferramentas down -v >/dev/null 2>&1 || true; rm -rf "$TEMP"' EXIT
+trap 'ERP_VERSAO="$VERSAO" docker compose -p "$PROJETO" --env-file "$TEMP/erp.env" -f infra/homologacao/compose.yml --profile ferramentas down -v >/dev/null 2>&1 || true; rm -rf "$TEMP"' EXIT
 # Portas livres agora (a máquina do CI pode ter 80/443 ocupadas). As URLs continuam as de sempre:
 # o curl conecta nessas portas com --connect-to, sem mudar o endereço nem o Host.
 porta_livre() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
@@ -31,7 +34,7 @@ ERP_PORTA_HTTP=$PORTA_HTTP
 ERP_PORTA_HTTPS=$PORTA_HTTPS
 FIM
 mkdir -p "$TEMP/caddy"
-compose() { ERP_VERSAO="$VERSAO" docker compose -p erp-ensaio --env-file "$TEMP/erp.env" -f infra/homologacao/compose.yml "$@"; }
+compose() { ERP_VERSAO="$VERSAO" docker compose -p "$PROJETO" --env-file "$TEMP/erp.env" -f infra/homologacao/compose.yml "$@"; }
 falha() { echo "ENSAIO FALHOU: $*"; compose logs --tail 40 || true; exit 1; }
 ok() { echo "ok: $*"; }
 

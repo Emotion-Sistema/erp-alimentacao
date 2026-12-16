@@ -168,18 +168,28 @@ jobs:
   homologacao:
     name: Ensaio da homologação (Docker)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          # O ensaio do atualizador precisa da versão anterior (o commit antes deste, ou a main antes do PR).
+          fetch-depth: 0
+      # Decisão 0067: toda variável ":?" dos compose é criada pelo atualizador (servidor antigo), pelo preparar (novo) e
+      # pelo treino.sh (treino.env antigo).
       - name: Scripts do servidor sem erro
         run: |
           shellcheck -S warning infra/homologacao/*.sh infra/homologacao/treino/*.sh infra/homologacao/erp
           bash infra/homologacao/confere-colar.sh
+          bash infra/homologacao/conferir-variaveis.sh
       - name: Imagem, migrações com papéis separados, HTTPS, login pelo proxy
         run: bash infra/homologacao/ensaio-local.sh
       # A mesma imagem do ensaio acima (o "commit" de mentira dele): o erp treino zerar de verdade (E24, decisão 0050).
       - name: Ambiente de treino (banco próprio, faixa, trava do banco)
         run: ERP_VERSAO_ENSAIO="$(printf '%040d' 0 | tr 0 e)" bash infra/homologacao/treino/ensaio-treino.sh
+      # Decisão 0067 (homologação presa de 10/12 a 16/12): o atualizador da versão anterior sobe esta; o desta passa a
+      # vez ao da seguinte antes de implantar (variável nova) e não instala um atualizar.sh quebrado. Mesma imagem acima.
+      - name: Atualizador (versão anterior sobe esta; esta sobe a seguinte com variável nova)
+        run: bash infra/homologacao/ensaio-atualizador.sh
 
   # Backup e recuperação (E22, decisão 0049). Sempre: os scripts sem erro. Só quando o PR mexe no backup, nas
   # migrações ou na imagem/compose da homologação: o ensaio de restauração em versão curta (servidor original, backup,

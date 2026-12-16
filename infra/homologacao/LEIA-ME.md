@@ -43,3 +43,17 @@ Desenho e motivos: `docs/decisoes/0014-homologacao-na-vps.md`.
 geradas lá, só root), `/opt/erp/copias` (cópia do banco antes de cada atualização, as 10
 últimas), `/opt/erp/estado` (versão no ar). Com o treino ligado: `/opt/erp/segredos/treino.env` (senhas do treino),
 `/opt/erp/treino/progresso.json` (quem já fez o roteiro) e `/opt/erp/caddy/sites/treino.caddy` (endereços do treino).
+
+## Como o atualizador se troca (decisão 0067)
+O atualizador (`/opt/erp/bin/atualizar.sh`) também muda de uma versão para outra. Quando chega uma versão nova
+(já conferido que ela está na main e vem depois da que está no ar), ele **passa a vez ao atualizador da versão nova
+antes de implantar**: é o novo que cria as senhas novas, monta, migra e troca a versão. Por isso uma versão que exige
+uma senha nova no `erp.env` não trava mais a homologação (foi o que a prendeu em 93bf440 de 10/12 a 16/12/2026).
+- O atualizador instalado em `/opt/erp/bin` só é trocado quando a versão nova sobe; o anterior fica em
+  `/opt/erp/bin/atualizar.sh.anterior`. O comando `erp` também.
+- Nas mensagens (`erp registros`): "passo a vez para ele antes de implantar" é a troca; "erro de sintaxe; sigo com o
+  atualizador atual" quer dizer que o novo veio quebrado e o atual implantou sozinho.
+- A CI confere isso a cada PR: `conferir-variaveis.sh` (toda variável exigida no compose é criada no servidor) e
+  `ensaio-atualizador.sh` (o atualizador da versão anterior sobe a nova; a nova sobe a seguinte com uma variável nova).
+- Se um dia precisar voltar ao atualizador anterior à mão (só se o Claude pedir):
+  `cp /opt/erp/bin/atualizar.sh.anterior /opt/erp/bin/atualizar.sh && erp atualizar --de-novo`.

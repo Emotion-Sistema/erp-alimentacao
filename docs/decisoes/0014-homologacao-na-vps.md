@@ -32,6 +32,7 @@ computador dele.
    `main` passa, o GitHub Actions avança a branch `homologacao` até aquele commit. O avanço
    é feito sem forçar e só para a frente. O servidor confere essa branch a cada minuto
    (systemd) e faz o seguinte:
+   - passa a vez ao atualizador da versão nova, que faz o resto (decisão 0067, desde 16/12/2026);
    - monta a imagem;
    - copia o banco (guarda as 10 últimas cópias);
    - aplica as migrações;
