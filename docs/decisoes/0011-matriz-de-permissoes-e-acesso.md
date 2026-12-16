@@ -17,7 +17,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 |---|---|---|---|---|---|---|---|---|---|---|
 | Ver funcionários | ✓ | ✓ | | ✓ | | | | | | |
 | Gerenciar funcionários | ✓ | ✓ (cargos de operação) | | | | | | | | |
-| Ver (mascarado; inteiro só no "Mostrar CPF", registrado) e informar o CPF do funcionário (decisão 0063; a mesma ação `usuarios.gerenciar`, só de quem ele dá todos os cargos). A matrícula, todos que veem funcionários | ✓ | ✓ (cargos de operação) | | | | | | | | |
+| Ver (mascarado; inteiro só no "Mostrar CPF", registrado) e informar o CPF do funcionário (decisão 0063; a mesma ação `usuarios.gerenciar`, só de quem ele alcança: dá todos os cargos da pessoa e todos são da sua unidade; "Mostrar CPF" por POST). A matrícula, todos que veem funcionários | ✓ | ✓ (cargos de operação) | | | | | | | | |
 | Desbloquear código | ✓ | ✓ | | ✓ | | | | | | |
 | Ligar minha conta da loja online: gerar o próprio código de uso único do desconto de funcionário (decisão 0061; `loja_online.ligar_minha_conta`; todos os cargos, H15 revista pelo responsável em 15/12/2026) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Cadastrar estações / ver estações | ✓ / ✓ | ✓ / ✓ | | – / ✓ | | | | | | |

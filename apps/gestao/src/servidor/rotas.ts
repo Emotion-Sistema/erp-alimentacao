@@ -422,10 +422,16 @@ export const codigoDoUsuario = seguroComId(async (req, p) => {
 });
 
 /**
- * CPF da pessoa (decisão 0063): GET mostra inteiro para conferir (fica na auditoria que foi visto); POST informa ou corrige.
- * Só quem cadastra funcionários e pode mexer na pessoa; ninguém no próprio.
+ * CPF da pessoa (decisão 0063). "Mostrar CPF" (/cpf/ver) mostra inteiro para conferir e grava na auditoria que foi visto:
+ * por gravar, é POST (com a conferência de origem de toda rota que não é GET; o cookie Lax iria num GET vindo de outro
+ * site). POST em /cpf informa ou corrige. Só quem cadastra funcionários e alcança a pessoa (cargos e unidade); o próprio
+ * CPF, pela mesma regra (o administrador e os sócios veem e corrigem o deles; o gerente não, porque não dá o cargo dele).
  */
-export const verCpfDoFuncionario = seguroComId(async (req, p) => json(await verCpfDoUsuario(obterBanco(), await ator(req), idDe(p))));
+export const verCpfDoFuncionario = seguroComId(async (req, p) => {
+  // Só POST: assim a conferência de origem (protegido) sempre roda antes de gravar a auditoria.
+  if (req.method !== "POST") throw new ErroDeRegra("dados_invalidos", "Use o botão Mostrar CPF.");
+  return json(await verCpfDoUsuario(obterBanco(), await ator(req), idDe(p)));
+});
 export const definirCpfDoFuncionario = seguroComId(async (req, p) => json(await definirCpfDoUsuario(obterBanco(), await ator(req), idDe(p), await corpoJson(req))));
 
 export const desbloquearCodigoDoUsuario = seguroComId(async (req, p) => {

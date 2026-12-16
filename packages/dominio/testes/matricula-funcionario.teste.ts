@@ -305,15 +305,19 @@ describe("readmissão: o CPF é o vínculo", () => {
     expect((await erroDe(criarUsuario(db, adm, { ...dados, login: `${login}.b`, readmitir: true }))).message).toMatch(/que está ativo/);
   });
 
-  it("o gerente não traz de volta quem tinha um cargo que ele não dá (fica registrado)", async () => {
+  it("o gerente não traz de volta quem tinha um cargo que ele não dá (fica registrado, sem dizer quem é)", async () => {
     const p = await novaPessoa("financeiro");
     await desligarUsuario(db, adm, p.id);
     const gerente = await atorDoCargo(db, "gerente");
     const e = await erroDe(criarUsuario(db, gerente, { nome: "Volta", login: `volta.ger.${s}`, senha: SENHA, cargo: "atendente", unidadeId, cpf: p.cpf, readmitir: true }));
-    expect(e.codigo).toBe("sem_permissao");
+    // A mesma resposta genérica de quem ele não alcança (ativa ou desligada: o CPF não diz quem é nem se está ativa).
+    expect(e.codigo).toBe("conflito");
+    expect(e.message).toMatch(/que o seu cargo não pode ver/);
+    expect(e.message).not.toContain(p.nome);
     expect((await db.selectFrom("usuario").select("ativo").where("id", "=", p.id).executeTakeFirstOrThrow()).ativo).toBe(false);
-    const rec = await db.selectFrom("auditoria").select("detalhes").where("acao", "=", "usuarios.gerenciar").where("alvo_tipo", "=", "usuario").where("alvo_id", "=", String(p.id)).where("resultado", "=", "recusado").executeTakeFirstOrThrow();
-    expect(rec.detalhes).toMatchObject({ operacao: "readmitir", motivo: "cargo_acima" });
+    // Registrado sem o alvo (o gerente vê a auditoria e saberia de quem é o CPF).
+    const rec = await db.selectFrom("auditoria").select(["alvo_id", "detalhes"]).where("acao", "=", "usuarios.gerenciar").where("usuario_id", "=", gerente.usuarioId).where("resultado", "=", "recusado").orderBy("id", "desc").executeTakeFirstOrThrow();
+    expect(rec).toEqual({ alvo_id: null, detalhes: { operacao: "readmitir", motivo: "cargo_acima", cpf: "de_outra_pessoa" } });
   });
 
   it("o CPF informado depois numa pessoa desligada também liga a volta à matrícula dela", async () => {

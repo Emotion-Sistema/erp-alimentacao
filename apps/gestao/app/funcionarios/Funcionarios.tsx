@@ -885,7 +885,8 @@ function CpfDaPessoa({ u, cpf, podeMexer, recarregar }: { u: Usuario; cpf: CpfDa
   async function mostrar() {
     setOcupado(true);
     setMensagem(null);
-    const r = await chamar<{ cpf: string }>(rota);
+    // POST: ver o CPF inteiro grava na auditoria (decisão 0063).
+    const r = await chamar<{ cpf: string }>(`${rota}/ver`, "POST", {});
     setOcupado(false);
     if (r.ok && r.dados) setInteiro(r.dados.cpf);
     else setMensagem({ tipo: "perigo", texto: r.mensagem });

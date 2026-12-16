@@ -60,24 +60,25 @@ export async function cargosVigentes(db: Banco, usuarioId: number): Promise<{ ca
 }
 
 /**
- * Acha a pessoa pelo que foi digitado no campo de entrada (decisão 0063): só números é a MATRÍCULA; se nenhuma pessoa
- * tem essa matrícula, tenta como nome de usuário (um login antigo só de números continua entrando). Com letra, é o nome de
- * usuário. Os dois caminhos levam à MESMA linha da pessoa: a contagem de erros e o bloqueio (na linha) são por pessoa.
- * `via` só vai para a auditoria.
+ * Acha a pessoa pelo que foi digitado no campo de entrada (decisão 0063): só números é SEMPRE a MATRÍCULA (nunca o nome
+ * de usuário); com letra, é o nome de usuário. Não há login só de números: a migração 0081 renomeou os antigos (com
+ * registro na auditoria) e o banco recusa novos (usuario_login_com_letra). Antes, "1234" sem matrícula 1234 caía no login
+ * "1234", e um login antigo "N" igual à matrícula de outra pessoa gastava as tentativas DELA. Os dois caminhos levam à
+ * MESMA linha da pessoa: a contagem de erros e o bloqueio (na linha) são por pessoa. `via` só vai para a auditoria.
  */
 async function acharParaEntrar(db: Banco, digitado: string) {
   const colunas = ["id", "nome", "login", "senha_hash", "ativo", "senha_bloqueada_ate"] as const;
-  const matricula = matriculaDigitada(digitado);
-  if (matricula !== null) {
-    const u = await db.selectFrom("usuario").select(colunas).where("matricula", "=", matricula).executeTakeFirst();
-    if (u) return { usuario: u, via: "matricula" as const };
+  if (/^[0-9]+$/.test(digitado.trim())) {
+    const matricula = matriculaDigitada(digitado);
+    const u = matricula === null ? undefined : await db.selectFrom("usuario").select(colunas).where("matricula", "=", matricula).executeTakeFirst();
+    return { usuario: u, via: "matricula" as const };
   }
   const u = await db
     .selectFrom("usuario")
     .select(colunas)
-    .where((eb) => eb(eb.fn("lower", ["login"]), "=", digitado.toLowerCase()))
+    .where((eb) => eb(eb.fn("lower", ["login"]), "=", digitado.trim().toLowerCase()))
     .executeTakeFirst();
-  return { usuario: u, via: matricula !== null && !u ? ("matricula" as const) : ("usuario" as const) };
+  return { usuario: u, via: "usuario" as const };
 }
 
 /**

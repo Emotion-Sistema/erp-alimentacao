@@ -8,10 +8,55 @@ import { ajustarAtivas } from "./estacao";
 import { cpfDoCadastro, cpfsVigentes, decifrarCpf, donoDoCpf, gravarCpf, resumoDoCpf } from "./funcionario-cpf";
 import { cpfFormatado, cpfMascarado, formatarMatricula } from "./matricula-comum";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
+import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
 
 /** Unidade do cargo ATIVO de quem age: só mexe em gente dessa unidade. */
 function unidadesDe(quem: Ator): Set<number> {
   return new Set(quem.unidadeId === null ? [] : [quem.unidadeId]);
+}
+
+/** O login é de um usuário técnico (não é pessoa: nunca entra, nunca tem cargo nem CPF; o banco também garante, 0081). */
+export function ehLoginTecnico(login: string): boolean {
+  return (LOGINS_TECNICOS as readonly string[]).includes(login.trim().toLowerCase());
+}
+
+/** Por que quem age NÃO alcança uma pessoa (não pode mexer nela, ver o CPF dela nem saber quem ela é). */
+type SemAlcance = "tecnico" | "sem_cargo" | "cargo_acima" | "outra_unidade";
+
+/**
+ * A regra única de alcance (decisão 0063, revisão do PR 320): quem age alcança a pessoa se ela NÃO é um usuário técnico,
+ * tem pelo menos um cargo vigente, quem age dá TODOS esses cargos (e o cargo mexido, se houver) e todos são da unidade
+ * de quem age. Sem cargo não há como provar a unidade: não alcança (antes, a lista vazia passava nas duas conferências).
+ * Vale para mexer na pessoa, para ver e mudar o CPF dela, para a lista mostrar o CPF mascarado e para dizer de quem é
+ * um CPF repetido.
+ */
+function semAlcance(quem: Ator, login: string, vigentes: { cargo: string; unidadeId: number }[], cargoMexido?: string): SemAlcance | null {
+  if (ehLoginTecnico(login)) return "tecnico";
+  if (vigentes.length === 0) return "sem_cargo";
+  if (!podeAtribuir(quem.cargoAtivo, [...vigentes.map((c) => c.cargo), ...(cargoMexido ? [cargoMexido] : [])])) return "cargo_acima";
+  const unidades = unidadesDe(quem);
+  if (!vigentes.every((c) => unidades.has(c.unidadeId))) return "outra_unidade";
+  return null;
+}
+
+const MENSAGEM_SEM_ALCANCE: Record<SemAlcance, string> = {
+  tecnico: "Esta conta é do sistema (não é uma pessoa) e não pode ser mexida.",
+  sem_cargo: "Esta conta não tem cargo em nenhuma unidade. Peça ajuda a um sócio.",
+  cargo_acima: "Seu cargo não pode mexer nesse usuário ou nesse cargo.",
+  outra_unidade: "Essa pessoa não é da sua unidade.",
+};
+
+/** A resposta para um CPF que já é de alguém que quem age não alcança: a mesma para pessoa ativa ou desligada, sem nome. */
+const CPF_DE_QUEM_NAO_ALCANCA = "Este CPF já está no cadastro de outra pessoa, que o seu cargo não pode ver. Confira o número; se estiver certo, peça a um sócio.";
+
+/**
+ * Recusa um CPF repetido de quem quem age não alcança: registra a tentativa (sem o número e SEM o alvo: quem tem
+ * `auditoria.ver`, como o gerente, vê a auditoria de todas as unidades, e o alvo diria de quem é o CPF) e responde
+ * sempre a mesma mensagem genérica.
+ */
+async function recusarCpfDeQuemNaoAlcanca(db: Banco, quem: Ator, operacao: string, motivo: SemAlcance): Promise<never> {
+  await auditar(db, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "recusado", alvoTipo: "usuario", detalhes: { operacao, motivo, cpf: "de_outra_pessoa" }, ip: quem.ip });
+  throw new ErroDeRegra("conflito", CPF_DE_QUEM_NAO_ALCANCA);
 }
 
 export interface UsuarioResumo {
@@ -32,8 +77,9 @@ export interface UsuarioResumo {
    */
   ultimoAcesso: string | null;
   /**
-   * CPF (decisão 0063): SÓ para quem cadastra funcionários (`usuarios.gerenciar`) e pode mexer nesta pessoa (dá todos os
-   * cargos dela). Para os outros o campo nem vai. Nunca inteiro: mascarado (***.456.789-**). "pendente" = cadastrada antes
+   * CPF (decisão 0063): SÓ para quem cadastra funcionários (`usuarios.gerenciar`) e alcança esta pessoa (a mesma regra de
+   * "Mostrar CPF": dá todos os cargos dela, em todas as unidades, e todos são da unidade de quem consulta). Para os outros
+   * o campo nem vai. Nunca inteiro: mascarado (***.456.789-**). "pendente" = cadastrada antes
    * da matrícula, sem CPF ainda; "ilegivel" = guardado com outra chave (banco copiado de outro ambiente).
    */
   cpf?: { situacao: "informado" | "pendente" | "ilegivel"; mascarado: string | null };
@@ -63,10 +109,22 @@ export async function listarUsuarios(db: Banco, ator: Ator | null): Promise<Usua
   // Último acesso é dado de auditoria (quem entrou e quando): só para quem tem `auditoria.ver` (decisão 0042, parte 9).
   // Para os outros (ex.: o supervisor) nem é consultado e vai `null`.
   const acessos = pode(quem.cargoAtivo, "auditoria.ver") ? await ultimosAcessos(db, usuarios.map((u) => u.id)) : new Map<number, string>();
-  // CPF (decisão 0063): só quem cadastra funcionários, e só de quem ele pode mexer (dá todos os cargos da pessoa). O
-  // supervisor, que só vê, nem recebe o campo.
+  // CPF (decisão 0063): só quem cadastra funcionários, e só de quem ele alcança (semAlcance: a mesma regra de "Mostrar
+  // CPF", com os cargos da pessoa em TODAS as unidades, não só os desta). O supervisor, que só vê, nem recebe o campo.
   const cadastra = pode(quem.cargoAtivo, "usuarios.gerenciar");
-  const cpfs = cadastra ? await cpfsVigentes(db, usuarios.map((u) => u.id)) : new Map<number, string>();
+  const ids = usuarios.map((u) => u.id);
+  const cpfs = cadastra ? await cpfsVigentes(db, ids) : new Map<number, string>();
+  const todosOsCargos =
+    cadastra && ids.length > 0
+      ? await db.selectFrom("usuario_perfil").select(["usuario_id", "perfil_codigo", "unidade_id"]).where("removido_em", "is", null).where("usuario_id", "in", ids).execute()
+      : [];
+  const alcanca = (u: { id: number; login: string }) =>
+    cadastra &&
+    semAlcance(
+      quem,
+      u.login,
+      todosOsCargos.filter((p) => p.usuario_id === u.id).map((p) => ({ cargo: p.perfil_codigo, unidadeId: p.unidade_id })),
+    ) === null;
   // Nenhum hash ou segredo sai daqui: só se existe ou não.
   return usuarios.map((u) => {
     const cargos = perfis.filter((p) => p.usuario_id === u.id).map((p) => p.perfil_codigo);
@@ -81,7 +139,7 @@ export async function listarUsuarios(db: Banco, ator: Ator | null): Promise<Usua
       codigoBloqueado: !!u.codigo_bloqueado_em,
       segundoFatorConfigurado: !!u.totp_segredo,
       ultimoAcesso: acessos.get(u.id) ?? null,
-      ...(cadastra && podeAtribuir(quem.cargoAtivo, cargos) ? { cpf: cpfDaLista(cpfs.get(u.id)) } : {}),
+      ...(alcanca(u) ? { cpf: cpfDaLista(cpfs.get(u.id)) } : {}),
     };
   });
 }
@@ -114,7 +172,9 @@ export const dadosNovoUsuario = z.object({
     .toLowerCase()
     .regex(/^[a-z0-9._-]{3,40}$/, "Use de 3 a 40 letras minúsculas, números, ponto, hífen ou sublinhado.")
     // Só números é matrícula no campo de entrada (decisão 0063): o usuário precisa de uma letra.
-    .regex(/[a-z]/, "O usuário precisa ter pelo menos uma letra (só números é a matrícula)."),
+    .regex(/[a-z]/, "O usuário precisa ter pelo menos uma letra (só números é a matrícula).")
+    // "sistema." é dos usuários técnicos (LOGINS_TECNICOS): nenhuma pessoa nasce nem volta com esse usuário.
+    .refine((l) => !l.startsWith("sistema."), "Usuários que começam com \"sistema.\" são reservados ao sistema."),
   senha: z.string().min(SENHA_MINIMO, `A senha precisa de pelo menos ${SENHA_MINIMO} caracteres.`).max(200),
   cargo: z.enum(CARGOS),
   unidadeId: z.number().int().positive().optional(),
@@ -134,6 +194,8 @@ async function recusar(db: Banco, quem: Ator, operacao: string, alvoId: number |
 
 /**
  * Cadastra uma pessoa (decisão 0063: com CPF; o banco dá a matrícula). Se o CPF já é de alguém:
+ * - que quem cadastra NÃO alcança (outro cargo acima, outra unidade, usuário técnico, conta sem cargo): recusa com a
+ *   mesma resposta genérica, sem nome nem matrícula, ativa ou desligada;
  * - pessoa ATIVA: recusa (uma pessoa, um CPF);
  * - pessoa DESLIGADA: é a mesma pessoa voltando. Sem `readmitir`, recusa com a matrícula e o nome dela (a gestão é avisada
  *   de que a pessoa já existe); com `readmitir`, a MESMA linha volta: mesma matrícula e mesmo histórico, com o nome, o
@@ -205,17 +267,18 @@ async function readmitir(
   d: z.infer<typeof dadosNovoUsuario> & { unidadeId: number; senhaHash: string },
 ): Promise<UsuarioResumo> {
   const alvo = (
-    await sql<{ id: number; nome: string; matricula: number | null; ativo: boolean; desligado_em: Date | null }>`
-      SELECT id, nome, matricula, ativo, desligado_em FROM usuario WHERE id = ${usuarioId} FOR UPDATE`.execute(trx)
+    await sql<{ id: number; nome: string; login: string; matricula: number | null; ativo: boolean; desligado_em: Date | null }>`
+      SELECT id, nome, login, matricula, ativo, desligado_em FROM usuario WHERE id = ${usuarioId} FOR UPDATE`.execute(trx)
   ).rows[0]!;
   const matricula = formatarMatricula(alvo.matricula);
-  // Os cargos de antes viram histórico: quem traz de volta precisa poder mexer neles (como no desligar) e dar o novo. Quem
-  // não pode mexer na dona do CPF também não fica sabendo quem ela é (o CPF não vira consulta de quem é quem).
+  // Os cargos de antes viram histórico: quem traz de volta precisa alcançar a pessoa (como no desligar: dá todos os cargos
+  // dela, todos da sua unidade; nunca um usuário técnico nem uma conta sem cargo). A conferência vem ANTES de qualquer
+  // mensagem com nome: quem não alcança a dona do CPF recebe a mesma resposta genérica, ativa ou desligada (o CPF não vira
+  // consulta de quem é quem, nem de outra unidade).
   const antigos = await cargosVigentes(trx, usuarioId);
-  const mexe = podeAtribuir(quem.cargoAtivo, antigos.map((c) => c.cargo));
-  if (alvo.ativo)
-    throw new ErroDeRegra("conflito", mexe ? `Este CPF já é de ${alvo.nome} (matrícula ${matricula}), que está ativo(a). Cada pessoa tem um CPF só.` : "Este CPF já está no cadastro de outra pessoa ativa. Cada pessoa tem um CPF só.");
-  if (!mexe) await recusar(db, quem, "readmitir", usuarioId, "cargo_acima", "Este CPF é de uma pessoa desligada que tinha um cargo que o seu cargo não dá. Peça a um sócio para trazê-la de volta.");
+  const motivo = semAlcance(quem, alvo.login, antigos);
+  if (motivo) await recusarCpfDeQuemNaoAlcanca(db, quem, d.readmitir ? "readmitir" : "criar", motivo);
+  if (alvo.ativo) throw new ErroDeRegra("conflito", `Este CPF já é de ${alvo.nome} (matrícula ${matricula}), que está ativo(a). Cada pessoa tem um CPF só.`);
   const desligadoEm = alvo.desligado_em ? dataDoDesligamento.format(alvo.desligado_em) : null;
   if (!d.readmitir) {
     throw new ErroDeRegra(
@@ -224,8 +287,6 @@ async function readmitir(
       { readmitir: { matricula: alvo.matricula, nome: alvo.nome, desligadoEm } },
     );
   }
-  const unidades = unidadesDe(quem);
-  if (!antigos.every((c) => unidades.has(c.unidadeId))) await recusar(db, quem, "readmitir", usuarioId, "outra_unidade", "Essa pessoa era de outra unidade.");
   await sql`UPDATE usuario_perfil SET removido_em = now(), removido_por = ${quem.usuarioId} WHERE usuario_id = ${usuarioId} AND removido_em IS NULL`.execute(trx);
   await trx.insertInto("usuario_perfil").values({ usuario_id: usuarioId, perfil_codigo: d.cargo, unidade_id: d.unidadeId, criado_por: quem.usuarioId }).execute();
   const u = await trx
@@ -256,7 +317,17 @@ async function readmitir(
     resultado: "permitido",
     alvoTipo: "usuario",
     alvoId: usuarioId,
-    detalhes: { operacao: "readmitir", login: d.login, cargo: d.cargo, matricula: alvo.matricula, desligadoEm: alvo.desligado_em?.toISOString() ?? null, cargosAntes: antigos.map((c) => c.cargo) },
+    // O nome e o usuário de antes também (a volta troca os dois): o histórico diz quem era e quem ficou.
+    detalhes: {
+      operacao: "readmitir",
+      login: d.login,
+      loginAntes: alvo.login,
+      nomeAntes: alvo.nome,
+      cargo: d.cargo,
+      matricula: alvo.matricula,
+      desligadoEm: alvo.desligado_em?.toISOString() ?? null,
+      cargosAntes: antigos.map((c) => c.cargo),
+    },
     ip: quem.ip,
   });
   const cifrado = (await cpfsVigentes(trx, [usuarioId])).get(usuarioId);
@@ -264,21 +335,17 @@ async function readmitir(
 }
 
 /**
- * Para mexer em alguém, quem age precisa poder atribuir TODOS os cargos atuais da pessoa
- * (e o cargo mexido). Ninguém mexe nos próprios cargos.
+ * Para mexer em alguém, quem age precisa alcançar a pessoa (`semAlcance`): atribuir TODOS os cargos atuais dela (e o
+ * cargo mexido), todos da sua unidade; nunca um usuário técnico nem uma conta sem cargo. Ninguém mexe nos próprios cargos.
  */
 async function conferirAlvo(db: Banco, quem: Ator, usuarioId: number, operacao: string, cargoMexido?: string) {
   if (usuarioId === quem.usuarioId) await recusar(db, quem, operacao, usuarioId, "proprio_usuario", "Você não pode mexer nos seus próprios cargos nem se desligar.");
-  const alvo = await db.selectFrom("usuario").select(["id", "ativo"]).where("id", "=", usuarioId).executeTakeFirst();
+  const alvo = await db.selectFrom("usuario").select(["id", "ativo", "login"]).where("id", "=", usuarioId).executeTakeFirst();
   if (!alvo) throw new ErroDeRegra("nao_encontrado", "Usuário não encontrado.");
   const vigentes = await cargosVigentes(db, usuarioId);
-  const cargosAlvo = vigentes.map((c) => c.cargo);
-  if (!podeAtribuir(quem.cargoAtivo, [...cargosAlvo, ...(cargoMexido ? [cargoMexido] : [])])) {
-    await recusar(db, quem, operacao, usuarioId, "cargo_acima", "Seu cargo não pode mexer nesse usuário ou nesse cargo.");
-  }
-  const unidades = unidadesDe(quem);
-  if (!vigentes.every((c) => unidades.has(c.unidadeId))) await recusar(db, quem, operacao, usuarioId, "outra_unidade", "Essa pessoa não é da sua unidade.");
-  return { ativo: alvo.ativo, cargosAlvo };
+  const motivo = semAlcance(quem, alvo.login, vigentes, cargoMexido);
+  if (motivo) await recusar(db, quem, operacao, usuarioId, motivo, MENSAGEM_SEM_ALCANCE[motivo]);
+  return { ativo: alvo.ativo, cargosAlvo: vigentes.map((c) => c.cargo) };
 }
 
 /**
@@ -387,15 +454,16 @@ export async function desligarUsuario(db: Banco, ator: Ator | null, usuarioId: n
 const dadosCpf = z.object({ cpf: z.string({ error: "Informe o CPF (11 números)." }).max(40) }).strict();
 
 /**
- * Quem pode ver e mudar o CPF de alguém: quem cadastra funcionários e dá TODOS os cargos da pessoa (como para mexer nos
- * cargos). O próprio CPF também, com a mesma regra (o sócio investidor informa o dele; o gerente, que não dá o cargo de
- * gerente, não).
+ * Quem pode ver e mudar o CPF de alguém: quem cadastra funcionários e alcança a pessoa (`semAlcance`, como para mexer nos
+ * cargos: todos os cargos dela, todos da sua unidade; nunca um usuário técnico nem uma conta sem cargo). O próprio CPF
+ * também, com a mesma regra (o sócio investidor informa o dele; o gerente, que não dá o cargo de gerente, não).
  */
 async function conferirAlvoDoCpf(db: Banco, quem: Ator, usuarioId: number, operacao: string) {
   if (usuarioId !== quem.usuarioId) return conferirAlvo(db, quem, usuarioId, operacao);
-  const cargosAlvo = (await cargosVigentes(db, usuarioId)).map((c) => c.cargo);
-  if (!podeAtribuir(quem.cargoAtivo, cargosAlvo)) await recusar(db, quem, operacao, usuarioId, "cargo_acima", "Seu cargo não mexe no CPF de quem tem o seu cargo. Peça a um sócio.");
-  return { ativo: true, cargosAlvo };
+  const vigentes = await cargosVigentes(db, usuarioId);
+  const motivo = semAlcance(quem, quem.login, vigentes);
+  if (motivo) await recusar(db, quem, operacao, usuarioId, motivo, motivo === "cargo_acima" ? "Seu cargo não mexe no CPF de quem tem o seu cargo. Peça a um sócio." : MENSAGEM_SEM_ALCANCE[motivo]);
+  return { ativo: true, cargosAlvo: vigentes.map((c) => c.cargo) };
 }
 
 /**
@@ -413,13 +481,12 @@ export async function definirCpfDoUsuario(db: Banco, ator: Ator | null, usuarioI
       await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo);
       const dono = await donoDoCpf(trx, resumoDoCpf(cpf));
       if (dono && dono.usuarioId !== usuarioId) {
-        const outro = await trx.selectFrom("usuario").select(["nome", "matricula", "ativo"]).where("id", "=", dono.usuarioId).executeTakeFirstOrThrow();
-        // Só diz quem é para quem pode mexer na dona do CPF (o CPF não vira consulta de quem é quem).
-        const mexe = podeAtribuir(quem.cargoAtivo, (await cargosVigentes(trx, dono.usuarioId)).map((c) => c.cargo));
-        throw new ErroDeRegra(
-          "conflito",
-          mexe ? `Este CPF já é de ${outro.nome} (matrícula ${formatarMatricula(outro.matricula)}${outro.ativo ? "" : ", desligada"}). Cada pessoa tem um CPF só.` : "Este CPF já está no cadastro de outra pessoa. Cada pessoa tem um CPF só.",
-        );
+        const outro = await trx.selectFrom("usuario").select(["nome", "login", "matricula", "ativo"]).where("id", "=", dono.usuarioId).executeTakeFirstOrThrow();
+        // Só diz quem é para quem alcança a dona do CPF (cargo E unidade, semAlcance); para os outros, a resposta genérica
+        // (o CPF não vira consulta de quem é quem, nem de outra unidade).
+        const motivo = semAlcance(quem, outro.login, await cargosVigentes(trx, dono.usuarioId));
+        if (motivo) await recusarCpfDeQuemNaoAlcanca(db, quem, "cpf", motivo);
+        throw new ErroDeRegra("conflito", `Este CPF já é de ${outro.nome} (matrícula ${formatarMatricula(outro.matricula)}${outro.ativo ? "" : ", desligada"}). Cada pessoa tem um CPF só.`);
       }
       const tinha = (await cpfsVigentes(trx, [usuarioId])).has(usuarioId);
       if (!(await gravarCpf(trx, usuarioId, cpf, quem.usuarioId))) return;
@@ -440,7 +507,10 @@ export async function definirCpfDoUsuario(db: Banco, ator: Ator | null, usuarioI
   return { cpf: { situacao: "informado", mascarado: cpfMascarado(cpf) } };
 }
 
-/** O CPF inteiro de uma pessoa, para conferir ("Mostrar CPF"). Fica na auditoria que alguém viu (sem o número). */
+/**
+ * O CPF inteiro de uma pessoa, para conferir ("Mostrar CPF"). Fica na auditoria que alguém viu (sem o número). Por gravar
+ * auditoria, a rota é POST (com a conferência de origem), não GET.
+ */
 export async function verCpfDoUsuario(db: Banco, ator: Ator | null, usuarioId: number): Promise<{ cpf: string }> {
   const quem = await exigir(db, ator, "usuarios.gerenciar", { tipo: "usuario", id: usuarioId });
   await conferirAlvoDoCpf(db, quem, usuarioId, "ver_cpf");

@@ -9,7 +9,8 @@ import { abrirConta, consultar, entrar, SENHA, semEstouroDeLargura, sql } from "
 // - Funcionários: coluna Matrícula e busca por ela; Novo funcionário com CPF; CPF mascarado na gaveta e "Mostrar CPF";
 //   "CPF pendente" (selo e aviso) para quem é de antes; a volta de uma pessoa desligada com a mesma matrícula;
 // - o supervisor vê a matrícula e nada do CPF.
-// Só dados fictícios (CPFs gerados, nunca de pessoas).
+// Só dados fictícios: CPFs gerados ao acaso (não há faixa reservada para teste, então podem coincidir com o de alguém;
+// ficam só no banco de teste, que é apagado).
 
 test.describe.configure({ mode: "serial" });
 
@@ -138,22 +139,25 @@ test("quem é de antes fica com CPF pendente (selo e aviso) até a gestão infor
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await abrirFuncionarios(page);
-  // Outros testes de tela também criam gente direto no banco (sem CPF): conta quantos estão pendentes agora.
-  const pendentes = Number((await page.getByTestId("aviso-cpf-pendente").textContent())!.trim().split(" ")[0]);
-  expect(pendentes).toBeGreaterThanOrEqual(1);
   const linha = page.getByTestId(`linha-${login}`);
   await expect(linha.getByTestId("situacao-da-pessoa")).toContainText("CPF pendente");
   await linha.click();
   const gaveta = page.getByTestId("gaveta-da-pessoa");
   await expect(gaveta.getByTestId("cpf-da-pessoa")).toContainText("CPF pendente");
   await gaveta.getByLabel(/Informar o CPF de/).fill(cpfFicticio());
+  // A lista que a tela recarrega depois de informar: o aviso é conferido contra ELA, e não contra uma contagem de antes
+  // (outros testes, em paralelo, criam e resolvem gente sem CPF no mesmo banco a qualquer momento).
+  const recarga = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/usuarios" && r.request().method() === "GET");
   await gaveta.getByRole("button", { name: "Informar CPF" }).click();
   await expect(gaveta.getByText("CPF informado.")).toBeVisible();
+  const lista = (await (await recarga).json()) as { login: string; ativo: boolean; cpf?: { situacao: string } }[];
+  expect(lista.find((u) => u.login === login)?.cpf?.situacao).toBe("informado");
   await page.keyboard.press("Escape");
   await expect(linha.getByTestId("situacao-da-pessoa")).toHaveText("Ativo");
-  // O aviso conta um a menos (some quando era o último).
-  if (pendentes === 1) await expect(page.getByTestId("aviso-cpf-pendente")).toHaveCount(0);
-  else await expect(page.getByTestId("aviso-cpf-pendente")).toContainText(`${pendentes - 1} ${pendentes - 1 === 1 ? "pessoa ativa está" : "pessoas ativas estão"} sem CPF`);
+  // O aviso mostra exatamente as pessoas ativas pendentes da lista que a tela recebeu (some quando não há nenhuma).
+  const pendentes = lista.filter((u) => u.ativo && !!u.cpf && u.cpf.situacao !== "informado").length;
+  if (pendentes === 0) await expect(page.getByTestId("aviso-cpf-pendente")).toHaveCount(0);
+  else await expect(page.getByTestId("aviso-cpf-pendente")).toContainText(`${pendentes} ${pendentes === 1 ? "pessoa ativa está" : "pessoas ativas estão"} sem CPF`);
 });
 
 test("readmissão: o mesmo CPF de uma pessoa desligada avisa que ela já existe e a traz de volta com a mesma matrícula", async ({ page }) => {
@@ -201,5 +205,5 @@ test("supervisor: vê a matrícula e nada do CPF", async ({ page }) => {
   const gaveta = page.getByTestId("gaveta-da-pessoa");
   await expect(gaveta.getByTestId("matricula-da-pessoa-na-gaveta")).toBeVisible();
   await expect(gaveta.getByTestId("cpf-da-pessoa")).toHaveCount(0);
-  expect((await page.request.get(`/api/usuarios/${consultar("SELECT id FROM usuario WHERE login = 'caixa'")}/cpf`)).status()).toBe(403);
+  expect((await page.request.post(`/api/usuarios/${consultar("SELECT id FROM usuario WHERE login = 'caixa'")}/cpf/ver`, { data: {} })).status()).toBe(403);
 });

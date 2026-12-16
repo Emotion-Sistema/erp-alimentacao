@@ -62,6 +62,19 @@ export type Roteiro = {
 
 // ------------------------------------------------------------------ peças repetidas
 
+/**
+ * CPFs de exemplo dos roteiros que cadastram funcionário (decisão 0063). Gerados ao acaso, com os dígitos de controle
+ * certos: NÃO existe faixa de CPF reservada para teste, então algum deles pode coincidir com o de alguém de verdade. Por
+ * isso só servem no treino (que é apagado) e não são usados para consultar nada fora do sistema. O primeiro é o do
+ * passo; os outros, para quando outra pessoa já fez o roteiro no mesmo treino (cada pessoa tem um CPF só, e o segundo
+ * cadastro com o mesmo CPF é recusado). Um teste confere que são válidos, todos diferentes e fora da semente.
+ */
+export const CPFS_DE_EXEMPLO = {
+  gerente: ["900.063.008-80", "900.063.021-57", "900.063.022-38", "900.063.023-19", "900.063.024-08"],
+  administrador: ["900.063.015-09", "900.063.031-29", "900.063.032-00", "900.063.033-90", "900.063.034-71"],
+} as const;
+const outrosCpfs = (lista: readonly string[]) => lista.slice(1).join(", ");
+
 const ABRIR_RECEBER: Passo = { abrir: "Receber", caminho: "/caixa/receber" };
 const UMA_CONTA: Passo = {
   fazer: "Na aba **Esperando pagamento**, toque em **Receber** na linha de uma das mesas (no treino, qualquer uma).",
@@ -628,7 +641,11 @@ export const ROTEIROS: readonly Roteiro[] = [
           { abrir: "Funcionários", caminho: "/funcionarios" },
           { tocar: "Novo funcionário" },
           { escrever: "Pessoa Exemplo", em: "Nome", texto: "Em **Nome**, escreva **Pessoa Exemplo** (no treino, nunca o nome de alguém de verdade)." },
-          { escrever: "900.063.008-80", em: "CPF", texto: "Em **CPF**, escreva o CPF de exemplo **900.063.008-80** (no treino, nunca o CPF de alguém de verdade)." },
+          {
+            escrever: CPFS_DE_EXEMPLO.gerente[0],
+            em: "CPF",
+            texto: `Em **CPF**, escreva o CPF de exemplo **${CPFS_DE_EXEMPLO.gerente[0]}** (no treino, nunca escreva o CPF de alguém de verdade).`,
+          },
           { escrever: "exemplo.atendente1", em: "Usuário (para entrar)" },
           { escrever: "senha-treino-1", em: "Senha inicial" },
           { escolher: "Atendente", em: "Cargo" },
@@ -638,7 +655,10 @@ export const ROTEIROS: readonly Roteiro[] = [
         erros: [
           { problema: "O usuário já existe.", solucao: "Cada usuário é único: use outro número (exemplo.atendente2...)." },
           { problema: "A senha é recusada.", solucao: "A senha precisa de pelo menos 10 letras ou números." },
-          { problema: "O CPF é recusado.", solucao: "Confira os 11 números. Se a tela disser que o CPF já é de alguém, cada pessoa tem um CPF só." },
+          {
+            problema: "O CPF é recusado.",
+            solucao: `Confira os 11 números. Se a tela disser que o CPF já é de alguém (outra pessoa já fez este roteiro neste treino; cada pessoa tem um CPF só), use outro CPF de exemplo: ${outrosCpfs(CPFS_DE_EXEMPLO.gerente)}.`,
+          },
           {
             problema: "Aparece \"Esta pessoa já trabalhou aqui\".",
             solucao: "O CPF é de alguém desligado. Se for a mesma pessoa, toque em **Trazer de volta**: ela volta com a mesma matrícula.",
@@ -737,7 +757,11 @@ export const ROTEIROS: readonly Roteiro[] = [
           { abrir: "Funcionários", caminho: "/funcionarios" },
           { tocar: "Novo funcionário" },
           { escrever: "Pessoa Exemplo Caixa", em: "Nome", texto: "Em **Nome**, escreva **Pessoa Exemplo Caixa** (no treino, nunca o nome de alguém de verdade)." },
-          { escrever: "900.063.015-09", em: "CPF", texto: "Em **CPF**, escreva o CPF de exemplo **900.063.015-09** (no treino, nunca o CPF de alguém de verdade)." },
+          {
+            escrever: CPFS_DE_EXEMPLO.administrador[0],
+            em: "CPF",
+            texto: `Em **CPF**, escreva o CPF de exemplo **${CPFS_DE_EXEMPLO.administrador[0]}** (no treino, nunca escreva o CPF de alguém de verdade).`,
+          },
           { escrever: "exemplo.caixa1", em: "Usuário (para entrar)" },
           { escrever: "senha-treino-1", em: "Senha inicial" },
           { escolher: "Caixa", em: "Cargo" },
@@ -746,7 +770,10 @@ export const ROTEIROS: readonly Roteiro[] = [
         deuCerto: { texto: "A pessoa aparece na lista de funcionários.", ver: ["Pessoa Exemplo Caixa"] },
         erros: [
           { problema: "O usuário já existe.", solucao: "Use outro número (exemplo.caixa2...)." },
-          { problema: "O CPF é recusado.", solucao: "Confira os 11 números. Cada pessoa tem um CPF só." },
+          {
+            problema: "O CPF é recusado.",
+            solucao: `Confira os 11 números. Se a tela disser que o CPF já é de alguém (outra pessoa já fez este roteiro neste treino; cada pessoa tem um CPF só), use outro CPF de exemplo: ${outrosCpfs(CPFS_DE_EXEMPLO.administrador)}.`,
+          },
         ],
       },
       {

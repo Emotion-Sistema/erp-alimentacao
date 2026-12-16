@@ -20,6 +20,9 @@ export const PERMISSOES_DAS_TABELAS = `
     -- o fim de um vínculo encerrado). Eventos, aceites e a própria conta nunca se apagam.
     GRANT DELETE ON cliente_dados, cliente_codigo, limite_tentativa TO erp_app;
     GRANT DELETE ON cliente_codigo, limite_tentativa TO erp_worker;
+    -- CPF do funcionário (migração 0081, decisão 0063): só a gestão (quem cadastra funcionários) lê e grava. O worker não
+    -- precisa do CPF para nada: sem nenhuma permissão na tabela (revisão do PR 320).
+    REVOKE ALL ON usuario_cpf FROM erp_worker;
     -- Funções (migração 0053): o aplicativo e o worker executam todas. Fica AQUI (e não só no papeis.ts) para os testes
     -- que aplicam estas permissões terem o mesmo que a implantação: num PostgreSQL novo (o CI), os papéis nascem depois
     -- das migrações, e as funções novas (como as da 0079, decisão 0061) ficavam sem EXECUTE para eles.

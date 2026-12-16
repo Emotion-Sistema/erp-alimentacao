@@ -58,8 +58,19 @@ async function semearEDevolver(guardado: ProgressoGuardado): Promise<void> {
   console.log(`Logins do treino: ${LOGINS_DO_TREINO.join(", ")}.`);
 }
 
+/**
+ * A semente do treino cifra os CPFs fictícios (decisão 0063) com ERP_CHAVE_SEGREDOS: tem de ser a MESMA chave da gestão
+ * do treino. Sem chave, o código usaria a de desenvolvimento e a gestão mostraria todos os CPFs como ilegíveis. Por isso
+ * zerar e semear recusam sem a chave, antes de mexer no banco.
+ */
+function exigirChaveDoTreino(): void {
+  if (!process.env.ERP_CHAVE_SEGREDOS)
+    throw new Error("Treino recusado: falta ERP_CHAVE_SEGREDOS (a mesma chave da gestão do treino; sem ela os CPFs da semente ficam ilegíveis).");
+}
+
 async function principal(): Promise<void> {
   const nome = nomeDoBanco(url);
+  if (comando === "zerar" || comando === "semear") exigirChaveDoTreino();
   switch (comando) {
     case "zerar": {
       // Antes de apagar: o ambiente e o nome; se o banco já existe, a marca (ou nenhum usuário).

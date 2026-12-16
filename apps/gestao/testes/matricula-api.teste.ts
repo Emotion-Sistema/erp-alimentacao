@@ -3,7 +3,8 @@
  * - POST /api/sessao aceita a matrícula ou o usuário (a mesma resposta e o mesmo limite);
  * - /api/eu devolve a matrícula de quem entrou;
  * - /api/usuarios: a matrícula para quem vê funcionários; o CPF (mascarado) só para quem cadastra e pode mexer na pessoa;
- * - /api/usuarios/[id]/cpf: ver inteiro e informar, por cargo (403 para os outros, registrado);
+ * - /api/usuarios/[id]/cpf/ver (POST, com conferência de origem) e /api/usuarios/[id]/cpf (POST): ver inteiro e
+ *   informar, por cargo (403 para os outros, registrado); GET ou outra origem não mostram nem gravam;
  * - criar com CPF de pessoa desligada: 409 com os dados da volta; com `readmitir`, 201 e a mesma matrícula.
  */
 import { randomUUID } from "node:crypto";
@@ -113,7 +114,7 @@ describe("CPF pela API, por cargo", () => {
     const rota = `/api/usuarios/${alvo.id}/cpf`;
     for (const cargo of CARGOS) {
       const cookie = await entrarComo(loginDo(cargo));
-      const ver = await r.verCpfDoFuncionario(req(rota, "GET", cookie), { id: String(alvo.id) });
+      const ver = await r.verCpfDoFuncionario(req(`${rota}/ver`, "POST", cookie, {}), { id: String(alvo.id) });
       const permitido = pode(cargo, "usuarios.gerenciar");
       expect(ver.status, cargo).toBe(permitido ? 200 : 403);
       if (permitido) expect(((await ver.json()) as { cpf: string }).cpf).toBe(cpfFormatado(cpf));
@@ -127,6 +128,37 @@ describe("CPF pela API, por cargo", () => {
     }
     const recusas = await db.selectFrom("auditoria").select("acao").where("acao", "=", "usuarios.gerenciar").where("resultado", "=", "recusado").where("alvo_tipo", "=", "usuario").where("alvo_id", "=", String(alvo.id)).execute();
     expect(recusas.length).toBe(2 * CARGOS.filter((c) => !pode(c, "usuarios.gerenciar")).length);
+  });
+
+  it("Mostrar CPF é POST com conferência de origem: GET e POST de outro site são recusados e não gravam auditoria", async () => {
+    const adm = await entrarComo("administrador");
+    const alvo = (await (await criar(adm, "atendente")).resp.json()) as { id: number };
+    const vistos = async () =>
+      (
+        await db
+          .selectFrom("auditoria")
+          .select("id")
+          .where("acao", "=", "usuarios.gerenciar")
+          .where("alvo_tipo", "=", "usuario")
+          .where("alvo_id", "=", String(alvo.id))
+          .where((eb) => eb(eb.ref("detalhes", "->>").key("operacao"), "=", "ver_cpf"))
+          .execute()
+      ).length;
+    const rota = `/api/usuarios/${alvo.id}/cpf/ver`;
+    // Um link (GET) ou um formulário de outro site (POST com Origin de fora) levariam o cookie Lax: nada é visto nem gravado.
+    const porGet = await r.verCpfDoFuncionario(req(rota, "GET", adm), { id: String(alvo.id) });
+    expect(porGet.status).toBe(400);
+    const deFora = req(rota, "POST", adm, {});
+    deFora.headers.set("origin", "https://outro-site.exemplo");
+    const recusado = await r.verCpfDoFuncionario(deFora, { id: String(alvo.id) });
+    expect(recusado.status).toBe(403);
+    expect(await recusado.text()).not.toMatch(/\d{3}\.\d{3}\.\d{3}-\d{2}/);
+    expect(await vistos()).toBe(0);
+    // Do próprio aplicativo: mostra e grava.
+    const daqui = req(rota, "POST", adm, {});
+    daqui.headers.set("origin", BASE);
+    expect((await r.verCpfDoFuncionario(daqui, { id: String(alvo.id) })).status).toBe(200);
+    expect(await vistos()).toBe(1);
   });
 
   it("CPF inválido ou repetido: 400 e 409 sem repetir o número na resposta", async () => {

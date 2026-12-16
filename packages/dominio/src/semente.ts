@@ -53,7 +53,8 @@ export async function semear(db: Banco): Promise<{ unidadeId: number }> {
         .returning("id")
         .executeTakeFirstOrThrow();
       await trx.insertInto("usuario_perfil").values({ usuario_id: u.id, perfil_codigo: cargo, unidade_id: unidade.id }).execute();
-      // CPF FICTÍCIO (decisão 0063: sempre o mesmo por cargo, nunca de uma pessoa de verdade).
+      // CPF de teste (decisão 0063): gerado, sempre o mesmo por cargo. Não há faixa de CPF reservada para teste: o número
+      // pode existir de verdade, por isso só fica em banco de teste, treino ou desenvolvimento, nunca é usado fora daqui.
       await gravarCpf(trx, u.id, cpfFicticio(i + 1), u.id);
     }
     return { unidadeId: unidade.id };

@@ -129,8 +129,8 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 - [ ] 👉 Enviar a mensagem: **Publique tudo**
 
 ## Matrícula e CPF do funcionário (ideia 18; decisão 0063)
-- [ ] 👉 Dar o "ok" (ou ajustar) às hipóteses H1 a H10 da decisão 0063: matrícula com 4 dígitos (0001), na ordem de cadastro; entrar com só números = matrícula; CPF obrigatório só para quem é cadastrado agora (os de antes ficam "CPF pendente"); quem cadastra funcionários vê e informa o CPF (inclusive o próprio, pela mesma regra); na volta de uma pessoa desligada, ela recomeça o código da cozinha e o segundo fator; "a gestão é avisada" = aviso na própria tela do cadastro.
-- [ ] 👉 Depois que for para a homologação: entrar com a matrícula (está em Minha conta e no alto da tela) e informar o CPF de cada pessoa que aparecer com o selo "CPF pendente" em Funcionários.
+- [ ] 👉 Dar o "ok" (ou ajustar) às hipóteses H1 a H10 da decisão 0063: matrícula com 4 dígitos (0001), na ordem de cadastro; entrar com só números = sempre a matrícula (um usuário antigo só de números vira `antigo.N`, registrado); CPF obrigatório só para quem é cadastrado agora (os de antes ficam "CPF pendente"); quem cadastra funcionários vê e informa o CPF (inclusive o próprio, pela mesma regra); na volta de uma pessoa desligada, ela recomeça o código da cozinha e o segundo fator; "a gestão é avisada" = aviso na própria tela do cadastro.
+- [ ] 👉 Depois que for para a homologação: entrar com a matrícula (está em Minha conta e no alto da tela) e informar o CPF de cada pessoa que aparecer com o selo "CPF pendente" em Funcionários. Se alguém entrava com um usuário só de números (ex.: 1234), avise essa pessoa: agora ela entra pela matrícula ou pelo usuário `antigo.1234` (aparece na lista de Funcionários).
 
 ## Feito
 - [x] Escolher o Caminho A para a proteção de branch (14/11/2026)

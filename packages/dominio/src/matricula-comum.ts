@@ -41,7 +41,9 @@ export function cpfMascarado(digitos: string): string {
 }
 
 /**
- * CPF FICTÍCIO com dígitos verificadores certos, para a semente e os testes (nunca o CPF de uma pessoa de verdade). Com
+ * CPF de teste com dígitos verificadores certos, para a semente e os testes. Não existe faixa de CPF reservada para
+ * teste: um número gerado assim PODE ser o de alguém de verdade. Por isso só vai para bancos de teste, treino ou
+ * desenvolvimento, nunca aparece inteiro em lista ou registro e não é usado para consultar nada fora do sistema. Com
  * `semente`, sempre o mesmo (a semente dos dados fictícios); sem, sorteado (os testes dividem o banco e não podem
  * repetir). Os 9 primeiros começam com 9 e não são todos iguais.
  */

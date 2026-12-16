@@ -1,8 +1,9 @@
 # 0063: matrícula do funcionário (entrar por ela) e CPF no cadastro
 
 - Data: 16/12/2026
-- Status: proposta. Branch `feat/matricula-funcionario` (migração **0081**; sem PR ainda, por instrução). Ideia 18 do
-  responsável, versão menor **aprovada em 15/12/2026**. As hipóteses H1 a H10 aguardam o "ok".
+- Status: proposta. Branch `feat/matricula-funcionario`, **PR 320** (migração **0081**). Ideia 18 do responsável, versão
+  menor **aprovada em 15/12/2026**. A revisão do PR 320 deu BLOQUEADO (16/12/2026); os achados foram corrigidos na mesma
+  branch (seção "Revisão do PR 320", abaixo). As hipóteses H1 a H10 continuam aguardando o "ok".
 - Assunto da sessão: cadastro de funcionários e login (RC-12; RC-17; RC-21 para o cuidado com o CPF; continua as decisões
   0011 e 0042, parte 9)
 
@@ -42,8 +43,9 @@ Hipóteses (para o "ok"): H1 a H10, abaixo.
 
 ### 2. Entrar pela matrícula
 1. O campo da entrada virou **"Matrícula ou usuário"**. O que tem só números (1 a 9) é a matrícula, com ou sem os zeros da
-   frente; com qualquer letra, é o usuário. Se ninguém tem aquela matrícula, o número é tentado como usuário (um login
-   antigo só de números continua entrando) (H4). Usuário novo precisa de pelo menos uma letra.
+   frente; com qualquer letra, é o usuário. **Só números é sempre a matrícula**, nunca o usuário: se ninguém tem aquela
+   matrícula, não entra (H4). Não existe login só de números: a 0081 renomeia os antigos (item 8) e o banco recusa novos
+   (`usuario_login_com_letra`). Usuário novo precisa de pelo menos uma letra.
 2. Os dois caminhos levam à **mesma linha da pessoa**: a contagem dos erros e o bloqueio (5 erros, 15 minutos) são por
    pessoa; alternar entre matrícula e usuário não dá mais chances (testado, também em rajada simultânea).
 3. O segundo fator (sócios e administrador) é o mesmo pelos dois caminhos: a sessão nasce pendente e nada passa sem o
@@ -63,11 +65,15 @@ Hipóteses (para o "ok"): H1 a H10, abaixo.
 4. **Obrigatório para quem é cadastrado agora**; os que já existem ficam **pendentes**: selo "CPF pendente" na lista e
    aviso "N pessoas ativas estão sem CPF" no alto da lista, até a gestão informar na gaveta (H6).
 5. Na tela: **mascarado** (***.456.789-**: os 3 primeiros e os 2 últimos escondidos) na gaveta; inteiro só no botão
-   "Mostrar CPF", que fica na auditoria (quem viu e quando, sem o número). A lista nem recebe o CPF inteiro.
-6. **Quem vê e muda o CPF:** só quem cadastra funcionários (`usuarios.gerenciar`) e dá todos os cargos da pessoa (a mesma
-   regra de mexer nos cargos; o gerente não vê o CPF dos sócios). O próprio CPF, pela mesma regra (o sócio investidor
-   informa o dele; o gerente não informa o dele) (H7). Quem só vê funcionários (supervisor) **não recebe nada do CPF**.
-   Sem ação nova na matriz.
+   "Mostrar CPF", que fica na auditoria (quem viu e quando, sem o número). A lista nem recebe o CPF inteiro. Por gravar
+   auditoria, "Mostrar CPF" é **POST** (`/api/usuarios/[id]/cpf/ver`, com a conferência de origem), nunca GET: um link de
+   outro site, que levaria o cookie, não mostra nem grava nada.
+6. **Quem vê e muda o CPF:** só quem cadastra funcionários (`usuarios.gerenciar`) e **alcança** a pessoa: dá todos os
+   cargos dela, em todas as unidades, e todos são da unidade de quem age (a mesma regra de mexer nos cargos; o gerente
+   não vê o CPF dos sócios nem de quem também tem cargo em outra unidade). Uma conta sem cargo nenhum e o usuário técnico
+   da loja não são alcançados por ninguém. A lista mostra o CPF mascarado pela **mesma** regra. O próprio CPF, pela mesma
+   regra (o sócio investidor informa o dele; o gerente não informa o dele) (H7). Quem só vê funcionários (supervisor)
+   **não recebe nada do CPF**. Sem ação nova na matriz.
 7. O CPF **não vira login** em lugar nenhum.
 
 ### 4. Readmissão (o CPF é o vínculo)
@@ -77,37 +83,80 @@ Hipóteses (para o "ok"): H1 a H10, abaixo.
    aqui: Fulano, matrícula 0007, desligada em 01/12/2026") e confirma com "Trazer de volta". Aí a **mesma linha** volta:
    mesma matrícula e o histórico dela; ficam o nome, o usuário, a senha e o cargo do cadastro novo; os cargos de antes
    viram histórico (com quem tirou); o código da cozinha, o segundo fator e os bloqueios recomeçam (H8).
-3. Quem traz de volta precisa poder mexer nos cargos que ela tinha (o gerente não traz de volta um financeiro), como no
-   desligar. A recusa fica na auditoria.
-4. **O CPF não vira consulta de quem é quem:** o nome e a matrícula da dona do CPF só aparecem na recusa para quem pode
-   mexer nela; para os outros, "Este CPF já está no cadastro de outra pessoa".
-5. A volta fica na auditoria (`readmitir`, com a matrícula, a data do desligamento e os cargos de antes). A data do
-   desligamento sai da linha da pessoa, mas continua na auditoria do desligamento.
+3. Quem traz de volta precisa alcançar a pessoa (item 3.6: os cargos que ela tinha e a unidade; o gerente não traz de
+   volta um financeiro nem alguém de outra unidade), como no desligar. A recusa fica na auditoria.
+4. **O CPF não vira consulta de quem é quem:** a conferência de alcance vem **antes** de qualquer mensagem com nome. O
+   nome, a matrícula e a data do desligamento da dona do CPF só aparecem para quem a alcança; para os outros, a resposta
+   é sempre a mesma, para pessoa ativa ou desligada: "Este CPF já está no cadastro de outra pessoa, que o seu cargo não
+   pode ver." Vale no cadastro, na volta e na correção do CPF. A tentativa fica na auditoria **sem o alvo** (quem tem
+   `auditoria.ver`, como o gerente, vê a auditoria de todas as unidades, e o alvo diria de quem é o CPF).
+5. A volta fica na auditoria (`readmitir`, com a matrícula, a data do desligamento, os cargos de antes e o **nome e o
+   usuário de antes**, `nomeAntes` e `loginAntes`). A data do desligamento sai da linha da pessoa, mas continua na
+   auditoria do desligamento.
 6. Quem foi desligado antes desta mudança não tem CPF: a gestão pode informar o CPF na pessoa desligada, e a volta passa a
    achar a matrícula dela. Sem isso, a pessoa volta como cadastro novo (H9).
 
-### 5. Fora da loja e do site
+### 5. Fora da loja, do site e do worker
 - O papel da loja (`erp_loja`) continua lendo da equipe só id, nome e ativo: **não lê** a coluna `matricula`, a tabela
   `usuario_cpf` nem a sequência (sem uso: não gasta número). As visões do site e as funções que a loja executa não devolvem
   matrícula nem CPF (testado; o ensaio da homologação confere).
+- O worker (`erp_worker`) não lê nem grava `usuario_cpf` (não precisa): revogado em `PERMISSOES_DAS_TABELAS`
+  (`papeis-regras.ts`), que vale em toda implantação, e na própria 0081.
 
 ### 6. Dados de teste
-A semente, o treino e os testes usam **CPFs fictícios gerados** (`cpfFicticio`: começam com 9, dígitos verificadores
-certos; nunca o CPF de uma pessoa). A semente dá sempre o mesmo CPF por cargo.
+A semente, o treino e os testes usam **CPFs gerados** (`cpfFicticio`: começam com 9, dígitos verificadores certos). **Não
+existe faixa de CPF reservada para teste**: um número gerado assim pode ser o de alguém de verdade. Por isso esses CPFs só
+ficam em bancos de teste, treino ou desenvolvimento, nunca aparecem inteiros em lista ou registro e não são usados para
+consultar nada fora do sistema. A semente dá sempre o mesmo CPF por cargo. Os roteiros do treino têm uma lista curta de
+CPFs de exemplo (`CPFS_DE_EXEMPLO`): o primeiro é o do passo; os outros, para quando outra pessoa já fez o roteiro no
+mesmo treino.
+
+### 7. O autor técnico da loja não vira pessoa
+O `sistema.loja_online` (migração 0074) é o autor dos registros do pedido online, não uma pessoa. O domínio não mexe nele
+(nem CPF, nem cargo, nem desligar, nem ver o CPF) e nenhum cadastro usa um usuário que comece com `sistema.`. O banco
+garante o mesmo, até para o dono das tabelas: ele fica sempre desligado, sem senha, sem código da cozinha, sem segundo
+fator e sem matrícula (`usuario_tecnico_nao_entra`); o login e o nome dele não mudam e a linha não se apaga
+(`usuario_tecnico_guardado`); `usuario_perfil` e `usuario_cpf` recusam o técnico (`usuario_tecnico_sem_pessoa`). A loja
+continua achando o autor técnico pela função `loja_autor_tecnico()`.
+
+### 8. Login antigo só de números
+Só números no campo de entrada é a matrícula. Um login antigo "N" igual à matrícula de outra pessoa faria as senhas
+erradas do dono do login contarem para a outra (e bloquearem a outra). Escolha: a 0081 **renomeia** cada login só de
+números para `antigo.N` (ou `antigo.N.<id>`, se esse já existir), com **registro na auditoria** (`renomear_login`, o
+usuário de antes e o de depois). Depois, o banco recusa login só de números. A pessoa entra pela matrícula ou pelo usuário
+novo, que a gestão vê na lista de Funcionários. A volta da 0081 devolve o usuário antigo (pelo registro) e registra a
+volta. Descartado: **recusar a migração** quando houver login assim (mais "puro", mas trava a publicação inteira por um
+detalhe que só se resolve mexendo no banco à mão, e o responsável não teria como resolver pela tela); **deixar como
+estava** (o bloqueio por engano continuaria).
+
+## Revisão do PR 320 (16/12/2026)
+O revisor deu BLOQUEADO. O que mudou, achado por achado (testes em `matricula-revisao.teste.ts` e
+`migracao-0081.teste.ts`, cada um conferido falhando sem a correção):
+1. **ALTO, o técnico virava pessoa** (CPF no técnico e "volta" com senha e cargo): item 7, no domínio e no banco.
+2. **MÉDIO, o CPF revelava pessoas de outra unidade**: a regra de alcance (cargo e unidade) vem antes de qualquer
+   mensagem com nome, na volta e na correção; sem alcance, a resposta é genérica e a auditoria não guarda o alvo (item 4.4).
+3. **MÉDIO, login só de números colidia com a matrícula**: item 8; só números é sempre a matrícula (item 2.1).
+4. **MÉDIO, treino com CPFs ilegíveis**: o serviço `ferramentas` do treino recebe `ERP_CHAVE_SEGREDOS` (a chave do
+   treino), o `scripts/treino.sh` define a chave antes da semente e o `scripts/treino.ts` recusa zerar ou semear sem a
+   chave. Os roteiros do gerente e do administrador têm outros CPFs de exemplo para quando o primeiro já foi usado.
+5. **Baixos:** auditoria da volta com `nomeAntes` e `loginAntes`; "Mostrar CPF" por POST com conferência de origem; a
+   lista mascara pela regra de "Mostrar CPF"; o worker sem o CPF; comentários corrigidos (a volta da 0081 não garante a
+   mesma matrícula; a rota do CPF vale também para o próprio, pela mesma regra); teste automático da 0081; texto honesto
+   sobre os CPFs de teste (item 6); o teste de tela do CPF pendente não depende mais de outras pessoas criadas.
 
 ## Hipóteses para o "ok" do responsável
 - **H1.** Matrícula com 4 dígitos e zeros à esquerda (0001); a partir de 10000, 5 dígitos.
 - **H2.** Quem já existe ganha a matrícula na ordem em que foi cadastrado (o primeiro cadastrado é 0001).
 - **H3.** A matrícula aparece para todos os cargos que veem funcionários, no alto da tela de cada pessoa, em Minha conta e
   na Auditoria. Em outros relatórios (Histórico de pedidos, Fechamentos) fica para depois, se o responsável quiser.
-- **H4.** Só números no campo de entrada é matrícula; se não existir, tenta como usuário antigo só de números. Usuário
-  novo precisa de uma letra.
+- **H4.** Só números no campo de entrada é sempre a matrícula. Login antigo só de números é renomeado para `antigo.N`
+  (registrado na auditoria) e a pessoa entra pela matrícula ou pelo usuário novo. Usuário novo precisa de uma letra.
 - **H5.** CPF guardado com resumo com chave (HMAC) e cifrado, com a chave do cofre. Se a chave mudar, os CPFs guardados
   ficam ilegíveis (a tela mostra "CPF ilegível" e pede para informar de novo), como já acontece com o segundo fator.
 - **H6.** CPF obrigatório só no cadastro novo e na readmissão; os de antes ficam pendentes, com selo e aviso, sem
   bloquear nada.
-- **H7.** Ver e mudar o CPF: quem cadastra funcionários e dá todos os cargos da pessoa, inclusive o próprio. O CPF inteiro
-  só no "Mostrar CPF", registrado.
+- **H7.** Ver e mudar o CPF: quem cadastra funcionários e alcança a pessoa (dá todos os cargos dela e todos são da sua
+  unidade), inclusive o próprio. O CPF inteiro só no "Mostrar CPF", registrado.
 - **H8.** Na volta, a pessoa recomeça o código da cozinha e o segundo fator, e recebe só o cargo escolhido no cadastro
   novo (os de antes ficam no histórico).
 - **H9.** A gestão pode informar o CPF de uma pessoa desligada (para ligar a volta).
@@ -132,8 +181,9 @@ certos; nunca o CPF de uma pessoa). A semente dá sempre o mesmo CPF por cargo.
   - **a matrícula é sequencial e curta**: quem quiser pode tentar senhas em qualquer matrícula e bloquear a pessoa por 15
     minutos (já era assim com os logins previsíveis, como `caixa`; limite conhecido da 0011);
   - quem tem o banco e a chave do cofre lê os CPFs (como o segundo fator);
-  - um login antigo só de números que bate com a matrícula de outra pessoa entra como a dona da matrícula (o dono do login
-    entra pela própria matrícula). Hoje não há login assim na semente; na homologação, a migração não muda nada disso.
+  - quem tinha login só de números e continuar digitando o número antigo está digitando uma matrícula (talvez de outra
+    pessoa): a gestão precisa avisar essa pessoa do usuário novo (`antigo.N`) e da matrícula dela. Não há login assim na
+    semente; na homologação, não foi possível conferir daqui (a sessão não alcança o servidor).
 - Pendências: matrícula em outros relatórios (H3); CPF do cliente da loja (RC-21) pode usar o mesmo resumo com chave.
 
 ## Critério de aceite e evidência
@@ -147,9 +197,19 @@ certos; nunca o CPF de uma pessoa). A semente dá sempre o mesmo CPF por cargo.
   funções da loja sem matrícula nem CPF.
 - `apps/gestao/testes/matricula-api.teste.ts`: os mesmos caminhos pela API (entrar, 429 alternando, lista por cargo,
   ver e informar o CPF por cargo com 403 registrado, 400 e 409 sem o número, readmissão 409 e depois 201).
-- `apps/gestao/testes/matriz-api.teste.ts`: as rotas novas `GET`/`POST /api/usuarios/[id]/cpf`, cada cargo.
+- `apps/gestao/testes/matriz-api.teste.ts`: as rotas novas `POST /api/usuarios/[id]/cpf/ver` e
+  `POST /api/usuarios/[id]/cpf`, cada cargo. `matricula-api.teste.ts`: "Mostrar CPF" por GET ou de outra origem não mostra
+  nem grava auditoria.
+- `packages/dominio/testes/matricula-revisao.teste.ts` (revisão do PR 320): o técnico não vira pessoa (domínio e banco;
+  a loja continua achando o autor técnico); conta sem cargo não é alcançada; gerente de outra unidade recebe a resposta
+  genérica (cadastro, volta e correção), sem alvo na auditoria; a lista mascara pela regra de "Mostrar CPF"; login só de
+  números recusado pelo banco; treino recusa sem a chave, compose e `treino.sh` passam a chave; CPFs de exemplo válidos e
+  fora da semente; auditoria da volta com nome e usuário de antes; o worker sem o CPF.
 - Telas: `apps/gestao/testes-tela/matricula.spec.ts` (entrar pela matrícula, alto da tela, conta e Minha conta;
   Funcionários com coluna, busca, novo com CPF, mascarado, Mostrar CPF, corrigir; CPF pendente nos 3 tamanhos; volta
   com a mesma matrícula no celular; supervisor sem CPF) e `cascas.spec.ts` (a matrícula ao lado do nome em toda tela).
-- `infra/homologacao/ensaio-local.sh`: a loja não lê a matrícula nem o CPF nem usa a sequência.
-- Migração 0081: ida, volta e ida; a volta recusa com CPF gravado.
+- `infra/homologacao/ensaio-local.sh`: a loja não lê a matrícula nem o CPF nem usa a sequência; o técnico não ganha
+  senha, cargo nem CPF e não muda de login; login só de números recusado; o worker não lê o CPF.
+- `packages/banco/testes/migracao-0081.teste.ts` (executor de verdade, banco próprio): ida (renomeia os logins só de
+  números, com registro; matrícula na ordem de cadastro), volta sem CPF (devolve os logins), ida de novo (numera de novo,
+  sem buracos) e volta recusada com CPF gravado.

@@ -131,6 +131,23 @@ compose run --rm -T ferramentas node_modules/.bin/tsx -e '
   })' || falha "primeiro acesso"
 ok "primeiro acesso criou o dono"
 
+# Decisão 0063 (revisão do PR 320), com o papel do aplicativo: o autor técnico da loja não vira pessoa (sem senha, sem
+# cargo, sem CPF, sem mudar de login), não há login só de números (é a matrícula) e o worker não lê o CPF da equipe.
+recusado() { # $1 = trecho esperado no erro; $2 = comando SQL como o aplicativo
+  local erro
+  if erro="$(como_app "$2" 2>&1)"; then falha "aceitou: $2"; fi
+  echo "$erro" | grep -q "$1" || falha "recusado por outro motivo ($erro): $2"
+}
+recusado usuario_tecnico_nao_entra "UPDATE usuario SET ativo = true, desligado_em = NULL, senha_hash = 'x' WHERE login = 'sistema.loja_online'"
+recusado "não muda de login" "UPDATE usuario SET login = 'sistema.outro' WHERE login = 'sistema.loja_online'"
+recusado "não é pessoa" "INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) SELECT id, 'supervisor', (SELECT min(id) FROM unidade) FROM usuario WHERE login = 'sistema.loja_online'"
+recusado "não é pessoa" "INSERT INTO usuario_cpf (usuario_id, cpf_resumo, cpf_cifrado, por) SELECT id, repeat('a', 64), 'v1.a.b.c', id FROM usuario WHERE login = 'sistema.loja_online'"
+recusado usuario_login_com_letra "INSERT INTO usuario (nome, login) VALUES ('Ensaio', '4321')"
+como_worker() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_WORKER=' "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_worker -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_worker "SELECT count(*) FROM usuario" >/dev/null || falha "worker não lê a equipe"
+como_worker "SELECT count(*) FROM usuario_cpf" 2>/dev/null && falha "o worker leu o CPF da equipe"
+ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe"
+
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }
 for _ in $(seq 1 60); do
