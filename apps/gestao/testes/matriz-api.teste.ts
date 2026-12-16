@@ -40,6 +40,8 @@ function req(caminho: string, metodo: string, cookie?: string, corpo?: unknown) 
 }
 
 const AREA = { acao: "estoque.cozinha", ou: ["estoque.salao"] } as const;
+/** Custos do estoque (decisão 0064): quem cuida de alguma área ou, só para ler, quem tem custos.ver_estoque (o financeiro). */
+const CUSTOS = { acao: "estoque.cozinha", ou: ["estoque.salao", "custos.ver_estoque"] } as const;
 
 // Cada chamada é feita de modo a não mudar nada quando permitida (corpo vazio ou alvo
 // inexistente): a permissão é conferida antes de qualquer outra coisa.
@@ -347,9 +349,9 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/estoque/contagens/contar", ...AREA, chamar: (c) => r.contarItem(req("/api/estoque/contagens/contar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/estoque/contagens/fechar", ...AREA, chamar: (c) => r.fecharUmaContagem(req("/api/estoque/contagens/fechar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/estoque/contagens/cancelar", ...AREA, chamar: (c) => r.cancelarUmaContagem(req("/api/estoque/contagens/cancelar", "POST", c, {})) },
-  { metodo: "GET", caminho: "/api/estoque/relatorios/perdas", ...AREA, chamar: (c) => r.verRelatorioDePerdas(req("/api/estoque/relatorios/perdas", "GET", c)) },
-  { metodo: "GET", caminho: "/api/estoque/relatorios/contagens", ...AREA, chamar: (c) => r.verRelatorioDeContagens(req("/api/estoque/relatorios/contagens", "GET", c)) },
-  { metodo: "GET", caminho: "/api/estoque/relatorios/valor", ...AREA, tambem: ["custos.ver"], chamar: (c) => r.verValorDoEstoque(req("/api/estoque/relatorios/valor", "GET", c)) },
+  { metodo: "GET", caminho: "/api/estoque/relatorios/perdas", ...CUSTOS, chamar: (c) => r.verRelatorioDePerdas(req("/api/estoque/relatorios/perdas", "GET", c)) },
+  { metodo: "GET", caminho: "/api/estoque/relatorios/contagens", ...CUSTOS, chamar: (c) => r.verRelatorioDeContagens(req("/api/estoque/relatorios/contagens", "GET", c)) },
+  { metodo: "GET", caminho: "/api/estoque/relatorios/valor", ...CUSTOS, tambem: ["custos.ver"], chamar: (c) => r.verValorDoEstoque(req("/api/estoque/relatorios/valor", "GET", c)) },
   { metodo: "GET", caminho: "/api/estoque/em-risco", acao: "custos.ver", chamar: (c) => r.verDinheiroEmRisco(req("/api/estoque/em-risco", "GET", c)) },
   // Etiqueta do lote (ideia nº 16).
   { metodo: "GET", caminho: "/api/estoque/etiqueta", ...AREA, chamar: (c) => r.verLotePelaEtiqueta(req("/api/estoque/etiqueta?etiqueta=ZZZ-999", "GET", c)) },

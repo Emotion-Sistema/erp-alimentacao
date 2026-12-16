@@ -31,6 +31,10 @@ type Tela = {
   estacao: { id: number; nome: string };
   pessoas: Pessoa[];
   acoes: string[];
+  /** A pessoa ativa opera esta tela (na da cafeteria: cozinha, atendente e gerentes; decisão 0064). */
+  podeOperar?: boolean;
+  /** A tela deste tablet é a da cafeteria. */
+  cafeteria?: boolean;
   turno?: Turno;
 };
 
@@ -327,10 +331,10 @@ export function Estacao() {
 
       {erro && <Aviso tipo="perigo">{erro}</Aviso>}
 
-      <Producao podeOperar={tela.acoes.includes("producao.operar")} />
+      <Producao podeOperar={tela.podeOperar ?? tela.acoes.includes("producao.operar")} />
 
-      <section aria-label="Equipe da cozinha" className="estacao__equipe">
-        <h2>Equipe da cozinha</h2>
+      <section aria-label={tela.cafeteria ? "Equipe da cafeteria" : "Equipe da cozinha"} className="estacao__equipe">
+        <h2>{tela.cafeteria ? "Equipe da cafeteria" : "Equipe da cozinha"}</h2>
         <ul className="grade-pessoas lista-simples">
           {tela.pessoas.map((p) => (
             <li key={p.id}>

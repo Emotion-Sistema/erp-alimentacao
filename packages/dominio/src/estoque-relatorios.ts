@@ -2,12 +2,13 @@
  * Relatórios do estoque (E09 parte 5; decisão 0027): perdas por motivo e em reais, diferenças das
  * contagens e valor do estoque por área. Só leitura. Cada um vê as próprias áreas; valores em
  * reais só com `custos.ver` e todas as áreas (o valor é do item inteiro, pelo custo médio).
+ * Decisão 0064: quem tem `custos.ver_estoque` (o financeiro, sem nenhuma área) lê todas as áreas, só aqui.
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { AREAS_ESTOQUE, type AreaEstoque } from "./cadastros";
 import { ErroDeRegra } from "./erros";
-import { motorDoEstoque as m, painelDoEstoque } from "./estoque";
+import { motorDoEstoque as m } from "./estoque";
 import { q4DoBanco, textoQ4 } from "./estoque-comum";
 import { pode } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
@@ -25,7 +26,7 @@ function validar<T>(esquema: z.ZodType<T>, dados: unknown): T {
 }
 
 async function areasDoPedido(db: Banco, ator: Ator | null, area?: AreaEstoque) {
-  const { ator: a, areas } = await m.exigirAlgumaArea(db, ator);
+  const { ator: a, areas } = await m.exigirAreasDosCustos(db, ator);
   if (area && !areas.includes(area)) await m.exigirAreas(db, a, [area]);
   const escolhidas = area ? [area] : areas;
   return { ator: a, areas: escolhidas, comValor: pode(a.cargoAtivo, "custos.ver") && areas.length === AREAS_ESTOQUE.length };
@@ -39,6 +40,8 @@ export type RelatorioDePerdas = { porMotivo: { motivo: string; vezes: number; va
 
 /** Perdas do período (desfeitas não contam), por motivo e por item. */
 export async function relatorioDePerdas(db: Banco, ator: Ator | null, dados: unknown): Promise<RelatorioDePerdas> {
+  // A permissão antes de ler o pedido (quem não pode recebe 403, não um erro do filtro).
+  await m.exigirAreasDosCustos(db, ator);
   const d = validar(esquemaPeriodo, dados);
   const { areas, comValor } = await areasDoPedido(db, ator, d.area);
   const r = await sql<{ motivo: string; item_id: number; nome: string; unidade: string; vezes: number; quantidade: string }>`
@@ -112,6 +115,8 @@ export async function relatorioDeContagens(
   ator: Ator | null,
   dados: unknown,
 ): Promise<{ linhas: LinhaDeDiferenca[]; cortado: boolean; faltaCentavos: string | null; sobraCentavos: string | null }> {
+  // A permissão antes de ler o pedido (quem não pode recebe 403, não um erro do filtro).
+  await m.exigirAreasDosCustos(db, ator);
   const d = validar(esquemaPeriodo, dados);
   const { areas, comValor } = await areasDoPedido(db, ator, d.area);
   const origem = sql`
@@ -161,13 +166,16 @@ export async function relatorioDeContagens(
   };
 }
 
-/** Valor do estoque por área (e o total), pelo custo médio. Exige `custos.ver` e cuidar de alguma área (o financeiro, sem área, não vê). */
+/**
+ * Valor do estoque por área (e o total), pelo custo médio. Exige `custos.ver` e ver todas as áreas: cuidar de todas ou,
+ * só para ler, `custos.ver_estoque` (o financeiro, decisão 0064).
+ */
 export async function valorDoEstoquePorArea(db: Banco, ator: Ator | null): Promise<{ areas: { area: AreaEstoque; valorCentavos: string; itens: number }[]; totalCentavos: string }> {
   const quem = await exigir(db, ator, "custos.ver", { tipo: "estoque_valor" });
   // Mesma regra dos outros relatórios: valor só para quem vê todas as áreas.
-  const { areas: minhas } = await m.exigirAlgumaArea(db, quem);
+  const { areas: minhas } = await m.exigirAreasDosCustos(db, quem);
   if (minhas.length !== AREAS_ESTOQUE.length) throw new ErroDeRegra("sem_permissao", "O valor do estoque é para quem cuida de todas as áreas.");
-  const painel = await painelDoEstoque(db, quem, {});
+  const painel = await m.painelParaOsCustos(db, quem, minhas);
   const porArea = new Map<AreaEstoque, { v: bigint; itens: number }>();
   for (const i of painel)
     for (const a of i.areas) {

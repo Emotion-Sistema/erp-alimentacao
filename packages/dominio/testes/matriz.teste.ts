@@ -26,7 +26,11 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   "fiscal.ver", "fiscal.operar",
   // "Ligar minha conta da loja online" (decisão 0061): todos os cargos (H15 revista, 15/12/2026).
   "loja_online.ligar_minha_conta",
+  // Custos do estoque de todas as áreas, só para ler (decisão 0064). A gerência já cuidava de todas as áreas: nada muda.
+  "custos.ver_estoque",
 ];
+/** Tela da cafeteria (decisão 0064, resposta de 15/12/2026): cozinha, atendente e gerentes (gerente e sócio gerente). */
+const CAFE: Acao = "producao.cafeteria";
 /** Decisão 0061 (H15 revista pelo responsável, 15/12/2026): todo funcionário gera o próprio código da loja online. */
 const LOJA: Acao = "loja_online.ligar_minha_conta";
 const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver", "funcionarios.consumo"];
@@ -39,17 +43,18 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   administrador: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "convenios.gerenciar"],
   // Decisão 0041: o sócio gerente tem o mesmo que o sócio investidor; o gerente (não sócio), o que o
   // gerente geral tinha antes.
-  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar"],
+  gerente_geral: [...GESTAO_SEM_FINANCEIRO, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", ...FINANCEIRO, "funcionarios.aviso_conta", "convenios.gerenciar", CAFE],
   // Decisão 0044: a conta do funcionário é dado do financeiro; o gerente (não sócio) não vê.
-  gerente: GESTAO_SEM_FINANCEIRO,
+  gerente: [...GESTAO_SEM_FINANCEIRO, CAFE],
   // Decisão 0048 (hipótese): o financeiro e o contador veem as notas fiscais, sem reenviar nem cancelar.
   // Decisão 0058 (hipótese H7): o financeiro vê as devoluções online, sem tentar de novo nem cancelar.
-  financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "compras.materiais", "cadastros.ver", "fiscal.ver", "pagamento_online.ver_devolucoes", LOJA],
+  // Decisão 0064: os Custos do estoque só para ler (custos.ver_estoque), sem nenhuma área do estoque.
+  financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "custos.ver_estoque", "compras.materiais", "cadastros.ver", "fiscal.ver", "pagamento_online.ver_devolucoes", LOJA],
   supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", "estoque.salao", "sorveteria.lancar", "caixa.autorizar", "mesas.numerar", LOJA],
-  atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue", LOJA],
+  atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue", CAFE, LOJA],
   caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos", LOJA],
-  cozinheira: ["producao.ver", "producao.operar", "producao.sensivel", "estoque.cozinha", "cadastros.ver", LOJA],
-  auxiliar_cozinha: ["producao.ver", "producao.operar", LOJA],
+  cozinheira: ["producao.ver", "producao.operar", CAFE, "producao.sensivel", "estoque.cozinha", "cadastros.ver", LOJA],
+  auxiliar_cozinha: ["producao.ver", "producao.operar", CAFE, LOJA],
   motoboy: ["entregas.proprias", "pedidos.marcar_entregue", LOJA],
   contador: ["contabil.ver", "fiscal.ver", LOJA],
 };
@@ -77,6 +82,19 @@ describe("matriz de permissões", () => {
     expect(pode("supervisor", "producao.ver")).toBe(true);
     expect(pode("supervisor", "producao.operar")).toBe(false);
     expect(pode("supervisor", "producao.sensivel")).toBe(false);
+    // Decisão 0064 (hipótese H2): "gerentes" não inclui o supervisor.
+    expect(pode("supervisor", "producao.cafeteria")).toBe(false);
+  });
+
+  it("tela da cafeteria: cozinha, atendente e gerentes; a cozinha continua com tudo o que tinha (decisão 0064)", () => {
+    expect(CARGOS.filter((c) => pode(c, "producao.cafeteria"))).toEqual(["gerente_geral", "gerente", "atendente", "cozinheira", "auxiliar_cozinha"]);
+    expect(CARGOS.filter((c) => pode(c, "producao.operar"))).toEqual(["cozinheira", "auxiliar_cozinha"]);
+    expect(CARGOS.filter((c) => pode(c, "producao.sensivel"))).toEqual(["cozinheira"]);
+  });
+
+  it("Custos do estoque só para ler: o financeiro vê sem nenhuma área do estoque (decisão 0064)", () => {
+    expect(CARGOS.filter((c) => pode(c, "custos.ver_estoque"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "financeiro"]);
+    for (const a of ["estoque.cozinha", "estoque.salao", "estoque.desfazer", "compras.gerenciar", "cadastros.gerenciar"] as const) expect(pode("financeiro", a), a).toBe(false);
   });
 
   it("ações exclusivas ficam só com quem faz o trabalho (nem o dono as tem pelo cargo)", () => {
@@ -103,8 +121,9 @@ describe("matriz de permissões", () => {
     }
   });
 
-  it("sócio gerente tem exatamente o mesmo que o sócio investidor (decisão 0041)", () => {
-    expect([...PERMISSOES.gerente_geral].sort()).toEqual([...PERMISSOES.dono].sort());
+  it("sócio gerente tem exatamente o mesmo que o sócio investidor (decisão 0041), mais a tela da cafeteria (decisão 0064)", () => {
+    expect(PERMISSOES.gerente_geral.filter((a) => a !== "producao.cafeteria").sort()).toEqual([...PERMISSOES.dono].sort());
+    expect(pode("dono", "producao.cafeteria")).toBe(false);
     expect([...QUEM_ATRIBUI.gerente_geral].sort()).toEqual([...QUEM_ATRIBUI.administrador].sort());
   });
 

@@ -3,13 +3,16 @@
  * guarda um token. A pessoa toca na própria foto e digita o código pessoal de 4 dígitos
  * no início do turno; depois um toque na foto basta para ela assumir a tela. Código
  * errado 3 vezes bloqueia o código e avisa o supervisor.
+ *
+ * Tela da cafeteria (decisão 0064): além da cozinha, o atendente e os gerentes (gerente e sócio gerente) entram com o
+ * código, mas só no tablet cuja tela mostra só tipos da cafeteria, e só operam essa tela (`producao.cafeteria`).
  */
 import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
 import { criarAviso } from "./avisos";
 import { ErroDeRegra } from "./erros";
-import { CARGOS_DA_ESTACAO, podeAtribuir } from "./permissoes";
+import { CARGOS_COM_CODIGO, CARGOS_DA_CAFETERIA, CARGOS_DA_ESTACAO, podeAtribuir, type Acao } from "./permissoes";
 import { conferirSenha, hashParaTempoConstante, hashSenha } from "./senha";
 import { cargosVigentes, exigir, hashToken, novoToken, type Ator } from "./sessao";
 
@@ -21,6 +24,29 @@ export const PRORROGACOES_MAX = 4;
 export const AVISO_FIM_TURNO_MIN = 15;
 
 const ehDaEstacao = (c: string) => (CARGOS_DA_ESTACAO as readonly string[]).includes(c);
+const ehDaCafeteria = (c: string) => (CARGOS_DA_CAFETERIA as readonly string[]).includes(c);
+const temCodigo = (c: string) => (CARGOS_COM_CODIGO as readonly string[]).includes(c);
+
+/**
+ * A tela deste tablet é a da cafeteria: tela "Por tipo" só com tipos da cafeteria (decisão 0035, item 5; decisão 0064).
+ * Tela mista (cafeteria e cozinha), Geral, Tudo ou Elevador não é.
+ */
+export async function ehTelaDaCafeteria(db: Banco, estacaoId: number): Promise<boolean> {
+  const t = (await sql<{ tela: string; tipos: number[] }>`SELECT tela, tipos FROM estacao_tela WHERE estacao_id = ${estacaoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0];
+  return !!t && (await ehConfigDaCafeteria(db, t));
+}
+
+/** A mesma regra, sobre a configuração já lida (quem opera e o que a tela mostra saem da mesma leitura). */
+export async function ehConfigDaCafeteria(db: Banco, cfg: { tela: string; tipos: readonly number[] }): Promise<boolean> {
+  if (cfg.tela !== "tipos" || cfg.tipos.length === 0) return false;
+  const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM tipo_producao WHERE id = ANY(${[...cfg.tipos]}::int[]) AND area <> 'cafeteria'`.execute(db);
+  return r.rows[0]!.n === 0;
+}
+
+/** A ação que opera a tela: `producao.cafeteria` na tela da cafeteria; `producao.operar` nas outras. */
+export async function acaoDeOperar(db: Banco, cfg: { tela: string; tipos: readonly number[] }): Promise<Acao> {
+  return (await ehConfigDaCafeteria(db, cfg)) ? "producao.cafeteria" : "producao.operar";
+}
 
 // ---------- código pessoal ----------
 
@@ -46,7 +72,7 @@ export async function definirCodigo(db: Banco, ator: Ator | null, usuarioId: num
     await auditar(db, { usuarioId: quem.usuarioId, acao: "codigo.definir", resultado: "recusado", alvoTipo: "usuario", alvoId: usuarioId, ip: quem.ip });
     throw new ErroDeRegra("sem_permissao", "Seu cargo não pode mexer nesse usuário.");
   }
-  if (!cargosAlvo.some(ehDaEstacao)) throw new ErroDeRegra("dados_invalidos", "Só quem trabalha na cozinha usa código pessoal.");
+  if (!cargosAlvo.some(temCodigo)) throw new ErroDeRegra("dados_invalidos", "Só quem trabalha na cozinha ou na cafeteria usa código pessoal.");
   const h = await hashSenha(parse.data.codigo);
   // A própria pessoa troca o código, mas não se desbloqueia: isso é do supervisor (0011, item 4).
   let q = db.updateTable("usuario").set(proprio ? { codigo_hash: h } : { codigo_hash: h, codigo_erros: 0, codigo_bloqueado_em: null }).where("id", "=", usuarioId).where("ativo", "=", true);
@@ -260,10 +286,14 @@ export async function ajustarAtivas(trx: Banco, estacaoIds: readonly number[]) {
   }
 }
 
-/** O que o tablet mostra: a estação e as pessoas da cozinha (fotos), com quem está e quem é a ativa. */
+/**
+ * O que o tablet mostra: a estação e as pessoas da cozinha (fotos), com quem está e quem é a ativa. Na tela da cafeteria
+ * (decisão 0064) também o atendente e os gerentes.
+ */
 export async function telaDaEstacao(db: Banco, token: string | null | undefined) {
   const e = await exigirEstacao(db, token);
   await fecharVencidas(db);
+  const cafeteria = await ehTelaDaCafeteria(db, e.id);
   const pessoas = await db
     .selectFrom("usuario")
     .innerJoin("usuario_perfil", "usuario_perfil.usuario_id", "usuario.id")
@@ -279,8 +309,11 @@ export async function telaDaEstacao(db: Banco, token: string | null | undefined)
     .where("usuario.ativo", "=", true)
     .where("usuario_perfil.removido_em", "is", null)
     .where("usuario_perfil.unidade_id", "=", e.unidade_id)
-    .where("usuario_perfil.perfil_codigo", "in", [...CARGOS_DA_ESTACAO])
+    .where("usuario_perfil.perfil_codigo", "in", cafeteria ? [...CARGOS_COM_CODIGO] : [...CARGOS_DA_ESTACAO])
     .orderBy("usuario.nome")
+    .orderBy("usuario.id")
+    // A mesma pessoa com dois cargos aparece uma vez: o da cozinha primeiro.
+    .orderBy(sql`CASE WHEN usuario_perfil.perfil_codigo IN ('cozinheira', 'auxiliar_cozinha') THEN 0 ELSE 1 END`)
     .execute();
   const turno = await db
     .selectFrom("estacao_presenca")
@@ -291,6 +324,8 @@ export async function telaDaEstacao(db: Banco, token: string | null | undefined)
   const vistos = new Set<number>();
   return {
     estacao: { id: e.id, nome: e.nome },
+    /** A tela deste tablet é a da cafeteria (decisão 0064): a equipe inclui atendente e gerentes. */
+    cafeteria,
     // Hora em que o tablet desliga sozinho (null: ninguém na tela) e quantas prorrogações sobram.
     turno: {
       fimEm: turno?.fim ?? null,
@@ -324,7 +359,7 @@ export async function estenderTurno(db: Banco, token: string | null | undefined)
     await auditar(db, { usuarioId: null, acao: "estacao.estender", resultado: "recusado", alvoTipo: "estacao", alvoId: e.id, detalhes: { motivo: "ninguem_na_tela" } });
     throw new ErroDeRegra("nao_autenticado", "Entre com seu código primeiro.");
   }
-  await exigir(db, ator, "producao.operar", { tipo: "estacao", id: e.id });
+  await exigir(db, ator, (await ehTelaDaCafeteria(db, e.id)) ? "producao.cafeteria" : "producao.operar", { tipo: "estacao", id: e.id });
   const fim = await db.transaction().execute(async (trx) => {
     await travar(trx, e.id);
     // O limite vale para a tela inteira (o mesmo número que ela mostra): quem entrou depois
@@ -361,13 +396,18 @@ export async function estenderTurno(db: Banco, token: string | null | undefined)
 
 const dadosEntrar = z.object({ usuarioId: z.number().int().positive(), codigo: z.string().max(10) });
 
-/** Início do turno: toca na foto e digita o código. Sai de outra estação, se estava. */
+/**
+ * Início do turno: toca na foto e digita o código. Sai de outra estação, se estava. Entra com o cargo da cozinha; sem ele,
+ * só na tela da cafeteria e com o cargo que a opera (atendente ou gerente; decisão 0064).
+ */
 export async function entrarNaEstacao(db: Banco, token: string | null | undefined, dados: unknown): Promise<void> {
   const e = await exigirEstacao(db, token);
   const parse = dadosEntrar.safeParse(dados);
   if (!parse.success) throw new ErroDeRegra("dados_invalidos", "Toque na sua foto e digite o código.");
   const { usuarioId, codigo } = parse.data;
-  const cargo = (await cargosVigentes(db, usuarioId)).find((c) => ehDaEstacao(c.cargo) && c.unidadeId === e.unidade_id)?.cargo;
+  const daUnidade = (await cargosVigentes(db, usuarioId)).filter((c) => c.unidadeId === e.unidade_id);
+  let cargo = daUnidade.find((c) => ehDaEstacao(c.cargo))?.cargo;
+  if (!cargo && daUnidade.some((c) => ehDaCafeteria(c.cargo)) && (await ehTelaDaCafeteria(db, e.id))) cargo = daUnidade.find((c) => ehDaCafeteria(c.cargo))?.cargo;
   if (!cargo) throw new ErroDeRegra("nao_encontrado", "Pessoa não encontrada nesta estação.");
   await conferirCodigo(db, usuarioId, codigo, { estacaoId: e.id, unidadeId: e.unidade_id, acao: "estacao.entrar" });
 

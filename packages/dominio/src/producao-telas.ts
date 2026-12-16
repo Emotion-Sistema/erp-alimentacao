@@ -7,7 +7,8 @@
  * - Cada item do ticket anda: Novo → Na fila → Em preparo → Pronto (→ Enviado, no elevador). Pular a
  *   fila vale; "Pronto" direto também (atalho "tudo pronto"). Toque numa situação que já passou (toque
  *   duplo, outro tablet) não muda nada. Desfazer: o último toque do item, do mesmo tablet, em até 30 s.
- * - Cada toque fica com quem está ativo no tablet (login por código, RC-12), o tablet e a hora do banco.
+ * - Cada toque fica com quem está ativo no tablet (login por código, RC-12), o tablet e a hora do banco. Na tela da
+ *   cafeteria operam também o atendente e os gerentes (`producao.cafeteria`, decisão 0064).
  *   O relógio do preparo usa a hora gravada e o prazo gravado no início: tablet que desliga e volta
  *   mostra o relógio certo (critério 10).
  * - Nada aqui mexe no estoque nem gera ticket: a baixa é uma só, no envio (RC-01).
@@ -19,7 +20,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAviso } from "./avisos";
 import { ErroDeRegra } from "./erros";
-import { atorDaEstacao, exigirEstacao } from "./estacao";
+import { acaoDeOperar, atorDaEstacao, exigirEstacao } from "./estacao";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
 import { JANELA_HORAS } from "./producao-entrega";
@@ -291,8 +292,11 @@ async function quemOpera(db: Banco, token: string | null | undefined, ip: string
   const e = await exigirEstacao(db, token);
   const ator = await atorDaEstacao(db, token, { ip });
   if (!ator) throw new ErroDeRegra("nao_autenticado", "Ninguém ativo nesta tela. Toque na sua foto e digite seu código.");
-  const quem = await exigir(db, ator, "producao.operar", { tipo: "estacao", id: e.id });
-  return { e, quem, cfg: await configDaEstacao(db, e.id) };
+  // Na tela da cafeteria basta producao.cafeteria (cozinha, atendente e gerentes; decisão 0064); nas outras, producao.operar.
+  // A permissão e os itens que a tela mostra saem da mesma leitura da configuração.
+  const cfg = await configDaEstacao(db, e.id);
+  const quem = await exigir(db, ator, await acaoDeOperar(db, cfg), { tipo: "estacao", id: e.id });
+  return { e, quem, cfg };
 }
 
 /** Trava os itens (em ordem de id: dois tablets ao mesmo tempo não se travam um ao outro). */
