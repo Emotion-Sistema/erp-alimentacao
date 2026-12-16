@@ -6,6 +6,7 @@ import { CARGOS, CARGOS_COM_SEGUNDO_FATOR, pode, podeAtribuir } from "./permisso
 import { hashSenha, SENHA_MINIMO } from "./senha";
 import { ajustarAtivas } from "./estacao";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
+import { chaveDoDesconto, chavesDoDesconto, type ChaveDoDesconto } from "./funcionario-desconto";
 
 /** Unidade do cargo ATIVO de quem age: só mexe em gente dessa unidade. */
 function unidadesDe(quem: Ator): Set<number> {
@@ -27,6 +28,8 @@ export interface UsuarioResumo {
    * já é gravado. ISO. `null` = nunca entrou, ou quem consulta não tem `auditoria.ver` (não pode saber).
    */
   ultimoAcesso: string | null;
+  /** A chave "Desconto de funcionário" (decisão 0062): sim ou não, e quem mudou por último. */
+  desconto: ChaveDoDesconto;
 }
 
 export async function listarUsuarios(db: Banco, ator: Ator | null): Promise<UsuarioResumo[]> {
@@ -44,6 +47,7 @@ export async function listarUsuarios(db: Banco, ator: Ator | null): Promise<Usua
   // Último acesso é dado de auditoria (quem entrou e quando): só para quem tem `auditoria.ver` (decisão 0042, parte 9).
   // Para os outros (ex.: o supervisor) nem é consultado e vai `null`.
   const acessos = pode(quem.cargoAtivo, "auditoria.ver") ? await ultimosAcessos(db, usuarios.map((u) => u.id)) : new Map<number, string>();
+  const chaves = await chavesDoDesconto(db, usuarios.map((u) => u.id));
   // Nenhum hash ou segredo sai daqui: só se existe ou não.
   return usuarios.map((u) => ({
     id: u.id,
@@ -55,6 +59,7 @@ export async function listarUsuarios(db: Banco, ator: Ator | null): Promise<Usua
     codigoBloqueado: !!u.codigo_bloqueado_em,
     segundoFatorConfigurado: !!u.totp_segredo,
     ultimoAcesso: acessos.get(u.id) ?? null,
+    desconto: chaves.get(u.id) ?? { ligado: false, origem: null, mudadoEm: null, mudadoPor: null },
   }));
 }
 
@@ -127,7 +132,8 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
         detalhes: { operacao: "criar", login: d.login, cargo: d.cargo },
         ip: quem.ip,
       });
-      return { ...u, cargos: [d.cargo], codigoDefinido: false, codigoBloqueado: false, segundoFatorConfigurado: false, ultimoAcesso: null };
+      // A chave do desconto nasce com o primeiro cargo, pelo padrão do banco (decisão 0062: "sim", menos o contador).
+      return { ...u, cargos: [d.cargo], codigoDefinido: false, codigoBloqueado: false, segundoFatorConfigurado: false, ultimoAcesso: null, desconto: await chaveDoDesconto(trx, u.id) };
     });
   } catch (e) {
     const codigo = (e as { code?: string }).code;

@@ -4,7 +4,8 @@
 - Status: proposta. Está na branch `feat/loja-codigo-uso-unico` (migração **0079**; sem PR ainda, por instrução). Cumpre a
   condição da 0059 antes do "Publique tudo". As hipóteses H1 a H9 aguardam o "ok" do responsável. A H15 da 0059 foi
   revista pelo responsável em 15/12/2026 (item 7), resposta recebida pelo coordenador da sessão. PR 316: o revisor
-  bloqueou a primeira versão (884488f); veja "Revisão (15/12/2026)".
+  bloqueou a primeira versão (884488f); veja "Revisão (15/12/2026)". **Decisão 0062 (15/12/2026):** quem tem o desconto
+  passou a ser decidido pela chave "Desconto de funcionário" do cadastro (item 7 e H9 abaixo, atualizados).
 - Assunto da sessão: E27, loja online: trocar a senha pelo código de uso único (RC-08; RC-12; RC-13 §3a; RC-17;
   continua as decisões 0053 e 0059)
 
@@ -115,6 +116,12 @@ o limite). Conferido: o parâmetro só abria essas cinco tabelas (o contato do p
 nenhum papel além do dono tem DELETE nele).
 
 ### 7. H15 revista: todos os funcionários (decisão do responsável, 15/12/2026)
+> **Atualizado pela decisão 0062 (15/12/2026): quem decide é a chave.** A lista por cargo saiu. Gerar o código, ligar e
+> receber o desconto pela loja exigem a chave "Desconto de funcionário" em "sim" (escolhida pelos sócios e pelo
+> administrador; o contador externo começa com "não"). Com "não", a tela não oferece o código, o código gerado antes dá
+> "sem_desconto" e o vínculo já ligado fica, mas o desconto não vale (ligar a chave de novo devolve, sem código novo). O
+> texto abaixo fica como registro do que valia antes.
+
 **"H15 revista em 15/12/2026 pelo responsável: todos os funcionários."** O desconto de funcionário é benefício da empresa
 para toda a equipe, inclusive sócios, administrador, gerente, financeiro e contador. Com o código, a loja não recebe
 nenhum dado de senha, então o motivo da restrição deixou de existir.
@@ -150,9 +157,10 @@ conta com um código novo também desliga a de antes (item 2). A gestão não de
 - **H7.** O worker marca os vencidos a cada minuto.
 - **H8.** Na tela da loja, a mensagem de erro continua uma só para qualquer falha ("Não deu para ligar o desconto de
   funcionário com estes dados."), exceto o formato do código, que é explicado.
-- **H9 (pergunta).** No caixa, os sócios e o administrador continuam sem o desconto e sem a conta de funcionário até
-  existir outro jeito de se identificarem lá. Quer que eles também tenham o desconto no caixa? Se sim, por qual caminho
-  (o código desta decisão, ou a aprovação pelo celular)?
+- **H9 (pergunta) — RESPONDIDA em 15/12/2026 pelo responsável: quem decide é a chave** (decisão 0062). Com a chave "sim",
+  sócios e administrador têm o desconto no caixa; como a senha sozinha não basta para eles (0041, item 6), no caixa digitam
+  a senha e o código do aplicativo autenticador. A conta de funcionário continua sem eles. Era: "No caixa, os sócios e o
+  administrador continuam sem o desconto e sem a conta de funcionário até existir outro jeito de se identificarem lá."
 
 ## Alternativas descartadas
 - **Uma função só, que confere e já responde:** uma loja comprometida desfaria a transação e apagaria a tentativa; o
@@ -188,7 +196,7 @@ conta com um código novo também desliga a de antes (item 2). A gestão não de
   - o papel da gestão (`erp_app`) lê o sal e o resumo dos códigos, como já lê o resumo da senha para o login;
   - o banco de testes é dividido entre os arquivos: os testes que dependem da janela de 15 minutos a zeram antes de cada
     teste (`zerarJanelaDoCodigoDaLoja`, só no banco de teste, pelo superusuário).
-- Pendências: o desligar pela gestão (se o responsável quiser); a pergunta do caixa (H9).
+- Pendências: o desligar pela gestão (se o responsável quiser). A pergunta do caixa (H9) foi respondida (decisão 0062).
 
 ## Achado no CI (PR 316, commit 884488f)
 O CI falhou em `cliente-conta-papeis.teste.ts`: a exclusão da conta a pedido, rodando como `erp_app`, não podia executar
