@@ -45,6 +45,11 @@ extra=()
 if [ -n "${ERP_CA_EXTRA:-}" ]; then
   extra=(--network host --build-arg HTTPS_PROXY="${HTTPS_PROXY:-}" --secret "id=ca_extra,src=$ERP_CA_EXTRA")
 fi
+# ERP_ENSAIO_ESPELHO (ex.: mirror.gcr.io/library/, o do CI): a imagem base do Node e as do compose (banco e Caddy) vêm
+# do espelho, não do Docker Hub (recusas e limite de consultas, 16/12/2026). Sem ela, tudo igual ao servidor.
+if [ -n "${ERP_ENSAIO_ESPELHO:-}" ]; then
+  extra+=(--build-arg "IMAGEM_NODE=$ERP_ENSAIO_ESPELHO$(sed -n 's/^ARG IMAGEM_NODE=//p' infra/homologacao/Dockerfile)")
+fi
 docker build -q "${extra[@]}" -t "erp-app:$VERSAO" -f infra/homologacao/Dockerfile . >/dev/null || falha "montar a imagem"
 compose up -d --wait banco
 compose run --rm migrar || falha "migrações"

@@ -17,7 +17,9 @@ x-app: &app
 
 services:
   banco:
-    image: postgres:16
+    # ERP_ENSAIO_ESPELHO: só nos ensaios (CI e sessão), ex. "mirror.gcr.io/library/", para não depender do Docker Hub
+    # (recusas e limite de consultas). No servidor não existe: a imagem é a "postgres:16" de sempre.
+    image: ${ERP_ENSAIO_ESPELHO:-}postgres:16
     restart: unless-stopped
     logging: *registro
     environment:
@@ -137,7 +139,7 @@ services:
       ERP_CARTAO_PROVEDOR: simulador
 
   caddy:
-    image: caddy:2
+    image: ${ERP_ENSAIO_ESPELHO:-}caddy:2   # espelho só nos ensaios (veja o banco)
     restart: unless-stopped
     logging: *registro
     # No servidor: 80 e 443. O ensaio (CI e sessão) usa portas livres escolhidas na hora, porque a
