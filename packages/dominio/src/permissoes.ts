@@ -100,6 +100,9 @@ export const ACOES = [
   "funcionarios.consumo",
   // Definir o valor que gera o aviso da conta do funcionário: só os sócios (responsável, 08/12/2026; decisão 0044).
   "funcionarios.aviso_conta",
+  // Ligar ou desligar a chave "Desconto de funcionário" no cadastro de cada pessoa (decisão 0062, responsável em
+  // 15/12/2026): só os sócios (investidor e gerente) e o administrador. A chave vale para o caixa e para a loja online.
+  "funcionarios.desconto",
   // Movimento do dia e fechamentos do caixa: gerente para cima e financeiro (E18, decisão 0039). O caixa
   // fecha às cegas e não vê.
   "caixa.fechamentos_ver",
@@ -129,8 +132,9 @@ export const ACOES = [
   "pagamento_online.ver_devolucoes",
   "pagamento_online.devolver",
   // "Ligar minha conta da loja online" (decisão 0061): a própria pessoa gera, na gestão, o código de uso único que liga o
-  // desconto de funcionário na conta dela da loja online. Todos os cargos (H15 revista pelo responsável em 15/12/2026:
-  // todos os funcionários têm o desconto). Só da própria pessoa: não dá para gerar o código de outra.
+  // desconto de funcionário na conta dela da loja online. Todos os cargos têm a ação; quem tem o desconto é decidido pela
+  // chave "Desconto de funcionário" do cadastro (decisão 0062): com a chave "não", a pessoa não gera o código. Só da
+  // própria pessoa: não dá para gerar o código de outra.
   "loja_online.ligar_minha_conta",
   // Para empresas (E25.3, RC-07 §3.3): ver os pedidos de orçamento que chegam pelo site e trocar a situação.
   // HIPÓTESE do RC-07 (a confirmar): sócios, administrador e gerente (decisão 0041).
@@ -210,8 +214,9 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   // É o que o gerente geral tinha até a decisão 0041.
   // Decisão 0048 (hipótese): nem a configuração fiscal da loja nem o cadastro fiscal dos produtos.
   // Decisão 0052 (RC-07 §4.2, 18/11/2026): edita o site, mas não publica.
+  // Decisão 0062 (15/12/2026): a chave do desconto de funcionário é só dos sócios e do administrador.
   // Decisão 0064: opera a tela da cafeteria.
-  gerente: [...sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site"), "producao.cafeteria"],
+  gerente: [...sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", "funcionarios.desconto"), "producao.cafeteria"],
   financeiro: [
     "financeiro.ver",
     "financeiro.gerenciar",
@@ -300,16 +305,6 @@ export function pode(cargoAtivo: string | null | undefined, acao: Acao): boolean
 export function podeAtribuir(quem: string | null | undefined, cargosAlvo: readonly string[]): boolean {
   if (!quem || !ehCargo(quem)) return false;
   return cargosAlvo.every((c) => ehCargo(c) && QUEM_ATRIBUI[quem].includes(c));
-}
-
-/**
- * Quem tem o desconto de funcionário pela loja online (ligar e usar; decisão 0061, H15 revista pelo responsável em
- * 15/12/2026: todos os funcionários, inclusive sócios, administrador, gerente, financeiro e contador): quem tem algum cargo
- * vigente. A função do banco `loja_codigo_usar` (migração 0079) confere o mesmo ao ligar (ativo, com algum cargo e não o
- * autor técnico da loja, que não tem cargo).
- */
-export function cargosComDescontoPelaLoja(cargos: readonly string[]): boolean {
-  return cargos.length > 0;
 }
 
 export function exigeSegundoFator(cargos: readonly string[]): boolean {

@@ -235,15 +235,22 @@ describe("revisão da 0060, achado 1: a loja não troca os itens depois da fatur
   it("um segundo desconto gravado depois da fatura (outros itens, outro percentual): o pedido não vai para a cozinha", async () => {
     const c = await convenioComConta();
     const antes = await fatura(c.convenioId);
-    const ataque = loja.transaction().execute(async (trx) => {
-      const x = await comecar(trx, c, [{ produtoId: prato.id, q: 1, u: 2500 }], { subtotal: 2500, total: 2000 });
-      await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, itens, motivo, autorizado_por, chave, por, convenio_versao_id, convenio_pessoa_id, convenio_valor_centavos, convenio_dia)
-        VALUES (${x.p}, 'convenio', 50, ${JSON.stringify([{ itemId: x.ids[0]!, quantidade: 1 }])}::jsonb, 'Convênio', ${x.sis}, ${`rev-d2-${randomUUID()}`}, ${x.sis}, ${x.versao},
-          ${c.pessoaId}, 1250, ${x.hoje}::date)`.execute(trx);
-      await consumo(trx, x.ids[0]!, prato.id);
-      await enviar(trx, x.r, x.sis);
-    });
-    await expect(ataque).rejects.toThrow(/A fatura da empresa não confere mais com os itens do pedido/);
+    const ataque = (porcento: number) =>
+      loja.transaction().execute(async (trx) => {
+        const x = await comecar(trx, c, [{ produtoId: prato.id, q: 1, u: 2500 }], { subtotal: 2500, total: 2000 });
+        await sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, itens, motivo, autorizado_por, chave, por, convenio_versao_id, convenio_pessoa_id, convenio_valor_centavos, convenio_dia)
+          VALUES (${x.p}, 'convenio', ${porcento}, ${JSON.stringify([{ itemId: x.ids[0]!, quantidade: 1 }])}::jsonb, 'Convênio', ${x.sis}, ${`rev-d2-${randomUUID()}`}, ${x.sis}, ${x.versao},
+            ${c.pessoaId}, 1250, ${x.hoje}::date)`.execute(trx);
+        await consumo(trx, x.ids[0]!, prato.id);
+        await enviar(trx, x.r, x.sis);
+      });
+    // Outro percentual que não o do convênio (50% no lugar de 20%): o banco recusa já ao gravar o desconto (decisão 0062,
+    // revisão: a loja só grava o desconto com a regra da versão do convênio).
+    await expect(ataque(50)).rejects.toThrow(/só grava o desconto do convênio no próprio pedido online, com a regra do convênio/);
+    // O mesmo percentual do convênio, mas um segundo desconto com outro valor: antes passava ao gravar e só a fatura não
+    // conferia mais; desde a segunda revisão da 0062 o banco já recusa ao gravar (um desconto só por pedido online, e só
+    // antes do Pago).
+    await expect(ataque(20)).rejects.toThrow(/grava um desconto só por pedido online: este pedido já tem desconto/);
     expect(await fatura(c.convenioId)).toBe(antes);
     expect(await nadaDoRevisor()).toEqual([]);
   });

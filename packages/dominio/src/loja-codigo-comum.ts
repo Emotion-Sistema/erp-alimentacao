@@ -44,6 +44,15 @@ export type SituacaoDoCodigoDaLoja = {
   abertoAte: string | null;
   /** A conta da loja online já está ligada a este cadastro: desde quando. */
   ligadaDesde: string | null;
+  /**
+   * O desconto de funcionário não vale para esta pessoa agora (decisão 0062: a chave "Desconto de funcionário" do cadastro
+   * em "não"): a tela não oferece gerar o código e explica. Uma conta já ligada continua ligada, sem o desconto.
+   */
+  semDesconto: boolean;
 };
+
+/** A mensagem de quem está sem o desconto de funcionário (decisão 0062). */
+export const SEM_DESCONTO_DE_FUNCIONARIO =
+  "Seu cadastro está sem o desconto de funcionário: a gerência escolhe quem tem. Se achar que é engano, fale com um sócio ou com o administrador.";
 
 export type CodigoDaLojaGerado = { codigo: string; expiraEm: string; agora: string; valeMinutos: number };

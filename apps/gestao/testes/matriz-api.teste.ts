@@ -317,6 +317,8 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/usuarios/[id]/desligar", acao: "usuarios.gerenciar", chamar: (c) => r.desligar(req(`/api/usuarios/${INEXISTENTE}/desligar`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/usuarios/[id]/codigo", acao: "usuarios.gerenciar", chamar: (c) => r.codigoDoUsuario(req(`/api/usuarios/${INEXISTENTE}/codigo`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/usuarios/[id]/desbloquear-codigo", acao: "codigos.desbloquear", chamar: (c) => r.desbloquearCodigoDoUsuario(req(`/api/usuarios/${INEXISTENTE}/desbloquear-codigo`, "POST", c, {}), { id: INEXISTENTE }) },
+  // Decisão 0062: a chave "Desconto de funcionário" (alvo inexistente: nada muda).
+  { metodo: "POST", caminho: "/api/usuarios/[id]/desconto", acao: "funcionarios.desconto", chamar: (c) => r.descontoDoUsuario(req(`/api/usuarios/${INEXISTENTE}/desconto`, "POST", c, { ligado: true }), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/usuarios/[id]/reiniciar-segundo-fator", acao: "usuarios.gerenciar", chamar: (c) => r.reiniciarSegundoFatorDoUsuario(req(`/api/usuarios/${INEXISTENTE}/reiniciar-segundo-fator`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "GET", caminho: "/api/auditoria", acao: "auditoria.ver", chamar: (c) => r.verAuditoria(req("/api/auditoria?limite=1", "GET", c)) },
   { metodo: "GET", caminho: "/api/estacoes", acao: "estacoes.ver", chamar: (c) => r.verEstacoes(req("/api/estacoes", "GET", c)) },

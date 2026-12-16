@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { ACOES, CARGOS, NOME_DO_CARGO, PERMISSOES, QUEM_ATRIBUI, type Cargo } from "../../../packages/dominio/src/permissoes";
 import { entrar, semEstouroDeLargura } from "./ajudas";
@@ -138,6 +139,62 @@ test("gaveta da pessoa: abas por teclado, Esc fecha e o foco volta; sócio geren
   await expect(gaveta.getByRole("button", { name: "Desligar" })).toHaveCount(0);
 });
 
+test("desconto de funcionário (decisão 0062): coluna e selo; o sócio gerente liga e desliga na gaveta; não muda o próprio", async ({ page }) => {
+  await entrar(page, "gerente.geral", true);
+  await abrirFuncionarios(page);
+  await expect(page.getByRole("columnheader", { name: /^Desconto/ })).toBeVisible();
+  // O padrão: "sim" para todos, menos o contador externo.
+  await expect(page.getByTestId("linha-caixa")).toContainText("Com desconto");
+  await expect(page.getByTestId("linha-contador")).toContainText("Sem desconto");
+
+  await page.getByTestId("linha-caixa").click();
+  const gaveta = page.getByTestId("gaveta-da-pessoa");
+  const chave = gaveta.getByTestId("chave-do-desconto");
+  await expect(chave).toBeVisible();
+  await expect(chave).toContainText("Vale no caixa e na loja online.");
+  const interruptor = chave.getByRole("switch", { name: "Desconto de funcionário de Teste caixa" });
+  await expect(interruptor).toHaveAttribute("aria-checked", "true");
+  // Foto da gaveta parada (depois da animação de entrada), para conferir o visual.
+  await page.waitForTimeout(600);
+  await gaveta.screenshot({ path: join(import.meta.dirname, "..", "test-results", "telas", "desconto-funcionario-gaveta.png") });
+  await interruptor.click();
+  await expect(chave.locator(".erp-aviso")).toContainText("Vale na hora");
+  await expect(interruptor).toHaveAttribute("aria-checked", "false");
+  await expect(chave.getByTestId("origem-do-desconto")).toContainText("Desligado por Teste gerente geral");
+  await expect(page.getByTestId("linha-caixa")).toContainText("Sem desconto");
+  // Ligar de novo (deixa a semente como estava para as outras telas).
+  await interruptor.click();
+  await expect(interruptor).toHaveAttribute("aria-checked", "true");
+  await expect(chave.getByTestId("origem-do-desconto")).toContainText("Ligado por Teste gerente geral");
+  await expect(page.getByTestId("linha-caixa")).toContainText("Com desconto");
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+
+  // A própria pessoa: só leitura.
+  await page.getByTestId("linha-gerente.geral").click();
+  await expect(gaveta.getByTestId("chave-do-desconto")).toContainText("Ninguém muda o próprio desconto");
+  await expect(gaveta.getByRole("switch")).toHaveCount(0);
+  await semEstouroDeLargura(page);
+});
+
+test("desconto de funcionário: o gerente (não sócio) e o supervisor só leem; no celular, o selo no cartão", async ({ page }) => {
+  for (const login of ["gerente", "supervisor"]) {
+    await entrar(page, login);
+    await abrirFuncionarios(page);
+    await expect(page.getByTestId("linha-caixa")).toContainText("Com desconto");
+    await page.getByTestId("linha-caixa").click();
+    const chave = page.getByTestId("gaveta-da-pessoa").getByTestId("chave-do-desconto");
+    await expect(chave).toContainText("Com desconto");
+    await expect(chave).toContainText("Só leitura: quem muda é");
+    await expect(chave.getByRole("switch")).toHaveCount(0);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await abrirFuncionarios(page);
+  const cartoes = page.getByRole("list", { name: "Funcionários" });
+  await expect(cartoes.getByTestId("linha-contador")).toContainText("Sem desconto");
+  await expect(cartoes.getByTestId("linha-caixa")).toContainText("Com desconto");
+  await semEstouroDeLargura(page);
+});
+
 test("aba Cargos: a tabela Pode / Não pode é a matriz de permissoes.ts, com o link próprio", async ({ page }) => {
   await entrar(page, "gerente.geral", true);
   await abrirFuncionarios(page);
@@ -232,7 +289,9 @@ test("o que vai para o navegador: só o resumo da pessoa, sem senha, segredo, IP
   const lista = page.waitForResponse((r) => r.url().endsWith("/api/usuarios") && r.request().method() === "GET");
   const resposta = await page.goto("/funcionarios");
   const corpo = (await (await lista).json()) as Record<string, unknown>[];
-  for (const u of corpo) expect(Object.keys(u).sort()).toEqual(["ativo", "cargos", "codigoBloqueado", "codigoDefinido", "id", "login", "nome", "segundoFatorConfigurado", "ultimoAcesso"]);
+  for (const u of corpo) expect(Object.keys(u).sort()).toEqual(["ativo", "cargos", "codigoBloqueado", "codigoDefinido", "desconto", "id", "login", "nome", "segundoFatorConfigurado", "ultimoAcesso"]);
+  // A chave do desconto (decisão 0062): só sim ou não, de onde veio, quando e o nome de quem mudou.
+  for (const u of corpo) expect(Object.keys(u.desconto as object).sort()).toEqual(["ligado", "mudadoEm", "mudadoPor", "origem"]);
   const html = (await resposta!.text()) + JSON.stringify(corpo);
   for (const proibido of ["senha_hash", "totp", "codigo_hash", "argon2", "127.0.0.1", "HeadlessChrome"]) expect(html).not.toContain(proibido);
 });

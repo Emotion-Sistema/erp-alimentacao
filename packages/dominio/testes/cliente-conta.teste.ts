@@ -29,6 +29,9 @@ import {
   limparDadosCurtosDaLoja,
   ErroDeRegra,
   FUNCIONARIO_NAO_LIGOU,
+  DESCONTO_DE_FUNCIONARIO_NAO_VALE,
+  mudarChaveDoDesconto,
+  SEM_DESCONTO_DE_FUNCIONARIO,
   guardarNaContaDoCliente,
   ligarContaAoConvenio,
   gerarMeuCodigoDaLoja,
@@ -358,13 +361,18 @@ describe("desconto de funcionário no delivery (RC-13 §3a)", () => {
     await sql`UPDATE usuario SET ativo = false, desligado_em = now() WHERE login = ${login}`.execute(db);
     const depois = await revisar(c.contaId);
     expect(depois).toMatchObject({ descontoCentavos: 0, desconto: null });
-    expect(depois.avisos).toContain("O desconto de funcionário não vale: o cadastro de funcionário não está ativo.");
+    expect(depois.avisos).toContain(DESCONTO_DE_FUNCIONARIO_NAO_VALE);
   });
 
-  it("H15 revista (decisão 0061): sócio, gerente e contador também têm o desconto pela loja", async () => {
+  it("decisão 0062: sócio e gerente têm o desconto pela loja (padrão \"sim\"); o contador só depois que um sócio liga a chave", async () => {
     for (const cargo of ["gerente_geral", "gerente", "contador"] as const) {
       const login = `func.socio.${cargo.replace("_", ".")}.${s}`;
-      await criarUsuario(db, dono, { nome: `Funcionário ${cargo} ${s}`, login, senha: SENHA_DE_TESTE, cargo });
+      const u = await criarUsuario(db, dono, { nome: `Funcionário ${cargo} ${s}`, login, senha: SENHA_DE_TESTE, cargo });
+      expect(u.desconto.ligado, cargo).toBe(cargo !== "contador");
+      if (cargo === "contador") {
+        expect((await erroDe(codigoDe(login, cargo))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
+        await mudarChaveDoDesconto(db, dono, u.id, { ligado: true });
+      }
       const c = await novaConta();
       await ligarContaAoFuncionario(db, c.segredo, { codigo: await codigoDe(login, cargo) }, { ip: null });
       expect(await revisar(c.contaId), cargo).toMatchObject({ descontoCentavos: 1140, desconto: { tipo: "funcionario" } });
