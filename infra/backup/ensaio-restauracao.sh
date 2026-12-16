@@ -106,22 +106,42 @@ ok "impressão digital igual à do ponto: contagens, dinheiro, estoque (total e 
 [ "$(sql_no "$RESTAURADO" "SELECT max(id) FROM pedido")" = "$MAIOR_PEDIDO_PONTO" ] || falha "o restaurado tem pedido depois do ponto"
 [ "$(sql_no "$RESTAURADO" "SHOW archive_mode")" = off ] || falha "o banco restaurado está mandando registro para o destino do original"
 ok "nenhum pedido depois do ponto; o restaurado NÃO manda registro ao destino do original"
-curlk() { curl -sk --connect-to "gestao.localhost:443:127.0.0.1:$PORTA_HTTPS" "$@"; }
+# -S: se o curl falhar, ele diz por quê (ex.: "(35) ... SSL"). Toda chamada que pode falhar tem "|| falha": sem isso, o
+# set -e encerraria o ensaio calado, com o código do curl (CI do PR 335: "exit code 35" sem mensagem).
+curlk() { curl -sSk --connect-to "gestao.localhost:443:127.0.0.1:$PORTA_HTTPS" "$@"; }
+# O --ligar confere a gestão DENTRO do contêiner (http://127.0.0.1:3000), sem passar pelo Caddy. O Caddy abre a porta 443
+# antes de terminar o certificado local (ERP_DOMINIO=localhost): nesse intervalo a conexão segura falha (curl 35), e
+# numa máquina ocupada ele passa de segundos. Espera a saúde pelo HTTPS responder 200, como o ensaio-local.sh faz (o RTO
+# medido inclui essa espera: é o tempo até o login pelo HTTPS).
+t_https=$(agora_s)
+while :; do
+  https="$(curlk --max-time 5 -o /dev/null -w '%{http_code}' https://gestao.localhost/api/saude 2>/dev/null || true)"
+  [ "$https" = 200 ] && break
+  if [ $(($(agora_s) - t_https)) -ge 60 ]; then
+    curlk --max-time 5 -o /dev/null https://gestao.localhost/api/saude || true
+    no "$RESTAURADO" logs --tail 20 caddy || true
+    falha "o HTTPS do restaurado (Caddy) não respondeu 200 à saúde em 60 s depois do --ligar (último código: $https)"
+  fi
+  sleep 1
+done
+ok "HTTPS do restaurado (Caddy) respondendo $(duracao $(($(agora_s) - t_https))) depois do fim do --ligar"
 r="$(curlk -D "$TEMP/login-cabecalhos" -o "$TEMP/login" -w '%{http_code}' -H 'content-type: application/json' -H 'origin: https://gestao.localhost' \
-  -d '{"login":"gerente","senha":"senha-de-teste-123"}' https://gestao.localhost/api/sessao)"
+  -d '{"login":"gerente","senha":"senha-de-teste-123"}' https://gestao.localhost/api/sessao)" \
+  || falha "login de teste no sistema restaurado: o HTTPS não respondeu (curl saiu com o código $?)"
 [ "$r" = 200 ] || { cat "$TEMP/login"; falha "login de teste no sistema restaurado ($r)"; }
 T[rto_ate_o_login]=$(($(agora_s) - T0_RTO))
 ORDEM+=(rto_ate_o_login)
 ok "login de teste (gerente) pelo HTTPS do servidor restaurado: 200 (do início da restauração ao login: $(duracao "${T[rto_ate_o_login]}"))"
 # Para quem é de fora, a saúde diz só "ok" e a versão; logado, diz o worker e a outbox.
-[ "$(curlk https://gestao.localhost/api/saude | jq -c 'keys')" = '["ok","versao"]' ] || { curlk https://gestao.localhost/api/saude; falha "a saúde mostra detalhe a quem é de fora"; }
+saude_fora="$(curlk https://gestao.localhost/api/saude)" || falha "saúde do restaurado (sem login): o HTTPS não respondeu (curl saiu com o código $?)"
+[ "$(jq -c 'keys' <<<"$saude_fora" 2>/dev/null)" = '["ok","versao"]' ] || { echo "$saude_fora"; falha "a saúde mostra detalhe a quem é de fora"; }
 cookie="$(grep -i '^set-cookie: __Host-erp_sessao=' "$TEMP/login-cabecalhos" | head -1 | sed -E 's/^[Ss]et-[Cc]ookie: ([^;]*).*/\1/')"
-saude_logado() { curlk -H "cookie: $cookie" https://gestao.localhost/api/saude; }
+saude_logado="$(curlk -H "cookie: $cookie" https://gestao.localhost/api/saude)" || falha "saúde do restaurado (logado): o HTTPS não respondeu (curl saiu com o código $?)"
 # Com a trava, o --ligar NÃO liga o worker (nenhuma nota, ticket ou Pix sai antes do proteger): a saúde diz que ele está
 # parado (a batida restaurada é do original, velha) ou sem sinal.
 ! no "$RESTAURADO" ps --status running --services | grep -qx worker || falha "o --ligar ligou o worker antes do proteger"
-saude_logado | grep -qE '"worker":"(parado|sem_sinal)"' || { saude_logado; falha "a saúde do restaurado não mostra o worker parado"; }
-ok "worker parado até o proteger; saúde do restaurado (logado): $(saude_logado | sed -E 's/"versao":"[0-9a-f]+"/"versao":"…"/'); para quem é de fora só ok e versão"
+grep -qE '"worker":"(parado|sem_sinal)"' <<<"$saude_logado" || { echo "$saude_logado"; falha "a saúde do restaurado não mostra o worker parado"; }
+ok "worker parado até o proteger; saúde do restaurado (logado): $(sed -E 's/"versao":"[0-9a-f]+"/"versao":"…"/' <<<"$saude_logado"); para quem é de fora só ok e versão"
 [ -f "$TEMP/raiz-$RESTAURADO/estado/restauracao-pendente" ] || falha "a restauração não deixou a trava (atualização automática e backup diário esperando o proteger)"
 ok "trava de restauração pendente no restaurado: $(cat "$TEMP/raiz-$RESTAURADO/estado/restauracao-pendente")"
 
