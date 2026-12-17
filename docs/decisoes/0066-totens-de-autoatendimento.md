@@ -1,7 +1,8 @@
 # 0066: totens de autoatendimento como novo ponto de venda do canal loja
 
 - Data: 16/12/2026
-- Status: proposta. Nenhum código. As hipóteses H1 a H10 aguardam o "ok" do responsável; a escolha da maquininha
+- Status: proposta. Nenhum código. **H1 a H10 APROVADAS pelo responsável (16/12/2026)**; H11 a H16 (adendo) aguardam o
+  "ok". A escolha da maquininha
   integrada (adquirente, modalidade e aparelho) e a forma de entregar a nota no totem aguardam o dono e o contador.
 - Assunto da sessão: auditoria do sistema e arquitetura dos totens (ideia nº 20; RC-03, linha "Totem de autoatendimento")
 
@@ -150,3 +151,17 @@ servidor; pedido começado no totem é sempre do totem (preço da loja), mesmo p
 desconto de funcionário (conta ligada) e do Clube, o maior deles; convênio nunca. **H14** Pontos em todo pagamento
 confirmado da conta, em qualquer canal. **H15** O totem mostra só o primeiro nome e os pontos. **H16** Desliga ao pagar,
 cancelar, tocar "Sair" ou 90 segundos sem toque.
+
+## Análises de 16/12/2026 (sem construir nada, a pedido do responsável)
+- **Totem sem app e sem CPF:** é o modelo aprovado (H4). "Tenho o app (ganhar pontos)" é um botão opcional; sem conta,
+  paga por Pix ou cartão, recebe a senha, sem pontos nem desconto. CPF na nota, se o contador pedir, é digitado só para
+  aquela nota, sem cadastro.
+- **Totem na sorveteria com a balança do self-service (ideia nº 22):** possível na técnica, **travado pela franquia**:
+  pelo RC-11 o sorvete é vendido no Mollsales (obrigatório pela 60 Sabores) e este sistema não vende, não controla o
+  estoque nem emite a nota do sorvete. Precisa da autorização da franqueadora e do contador (quem emite a nota). Se
+  liberar, dois caminhos, ambos só com o modelo exato testado (RC-04): (a) balança que imprime etiqueta com código de
+  barras de peso e preço, lida pelo totem (leitor ou câmera); (b) balança ligada ao totem por agente local, sem ficar na
+  internet. Regras de metrologia (Inmetro) a confirmar; nada presumido. Pontos a resolver: controle de saída no
+  autoatendimento e compra misturada (café + sorvete) se a nota ou o pagamento tiverem de ser separados. Até lá, o totem
+  vende só os produtos da E-MOTION.
+- **Clube:** só os sócios mudam, e cada troca vale daqui para frente (adendo da decisão 0024; RC-21 §6).

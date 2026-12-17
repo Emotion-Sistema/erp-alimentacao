@@ -117,14 +117,19 @@ RC-06 (fiscal).
   independente antes de ir para a homologação.
 
 ## 6. Hipóteses e decisões do responsável
-- **Percentual do desconto do aplicativo** e se vale para tudo ou só para algumas categorias.
+- **Percentual do desconto do aplicativo, pontos por real e prêmios: decididos pelos SÓCIOS na própria gestão**
+  (responsável, 16 e 17/12/2026). Nenhum número fixo: os sócios preenchem, mudam quando quiserem (campanhas e reajustes)
+  e ligam o Clube. **Só os sócios mudam** (sócio investidor e sócio gerente; administrador e gerente não sócio, não).
+  **Cada troca vale daqui para frente:** vira uma versão nova com o momento em que começa a valer (agora ou agendada);
+  o que já foi feito (pedidos, descontos dados, pontos ganhos, resgates) nunca é recalculado; cada pedido grava a versão
+  que usou, a do momento em que o cliente viu o total. Hipótese (a confirmar): o resgate de prêmio usa o preço em
+  pontos do dia do resgate; os pontos já ganhos não mudam.
 - **Código de entrada: por e-mail** (decidido pelo responsável em 19/11/2026; sem custo). O contato
   obrigatório do cadastro é o e-mail; o celular fica opcional. SMS só se um dia quiser (serviço pago).
   (Isto é só o código de entrar; campanha nunca vai por esses meios.)
 - **Serviço público de CEP:** escolher na construção um serviço gratuito e conhecido, conferido na
   hora (não inventar API); o CEP sai do servidor, nunca com o nome ou o CPF junto.
 - **Idade mínima do Clube: 18 anos** (decidido em 19/11/2026); texto dos aceites com o jurídico.
-- **Pontos:** quanto vale cada real e o catálogo de prêmios.
 - **Texto de privacidade e de aceite:** revisar com o jurídico ou o contador da empresa.
 - **Fiscal:** como o desconto aparece na nota (desconto no item) a confirmar com o contador; não
   inventar regra fiscal.
