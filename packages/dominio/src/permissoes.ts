@@ -73,6 +73,9 @@ export const ACOES = [
   "producao.ver",
   "producao.operar", // fila, iniciar, pronto
   "producao.sensivel", // "acabou" e "voltou" de um produto (pede o código de novo na estação)
+  // Tela da cafeteria (decisão 0064; resposta do responsável em 15/12/2026: "cozinha, atendente e gerentes"): Fila,
+  // Iniciar, Pronto e Desfazer no tablet cuja tela mostra só tipos da cafeteria. As outras telas seguem com producao.operar.
+  "producao.cafeteria",
   // Estoque por área (decisão 0008, item 2)
   "estoque.cozinha",
   "estoque.salao", // bebidas do salão, cafeteria e potes de sorvete
@@ -82,6 +85,10 @@ export const ACOES = [
   "compras.gerenciar", // compras do estoque (ingredientes, bebidas): gerência para cima
   "compras.materiais", // material físico, utensílios, eletrodomésticos (fora do estoque de comida)
   "custos.ver", // custos da área: compras, custo dos itens, perdas, custo do prato
+  // Custos do estoque de todas as áreas SÓ PARA LER (decisão 0064; resposta do responsável em 15/12/2026: o financeiro vê
+  // os Custos do estoque). Abre os relatórios (perdas, contagens e valor) sem cuidar de nenhuma área: não dá entrada, não
+  // conta, não lança perda nem mexe em nada do estoque.
+  "custos.ver_estoque",
   "estoque.desfazer", // desfazer um movimento de estoque lançado errado (movimento contrário; E09)
   // Caixa
   "caixa.operar", // a própria sessão e a movimentação do dia
@@ -180,6 +187,10 @@ export const ACOES_EXCLUSIVAS: Readonly<Partial<Record<Acao, readonly Cargo[]>>>
   "caixa.operar": ["caixa"],
   "producao.operar": ["cozinheira", "auxiliar_cozinha"], // supervisor não opera a produção
   "producao.sensivel": ["cozinheira"],
+  // Decisão 0064: a tela da cafeteria é da cozinha, do atendente, do supervisor e dos gerentes (gerente e sócio gerente).
+  // Fica entre as exclusivas para não ir sozinha ao sócio investidor nem ao administrador. O supervisor entrou com a
+  // resposta do responsável de 16/12/2026 ("Supervisor também pode atuar na cafeteria"); a cozinha continua sem ele.
+  "producao.cafeteria": ["cozinheira", "auxiliar_cozinha", "atendente", "supervisor", "gerente", "gerente_geral"],
   "pedidos.marcar_entregue": ["atendente", "motoboy"],
   "entregas.proprias": ["motoboy"],
   // Só os sócios definem o valor do aviso da conta do funcionário (responsável, 08/12/2026; decisão 0044): nem o
@@ -197,13 +208,15 @@ const sem = (lista: readonly Acao[], ...tirar: (readonly Acao[] | Acao)[]) => {
 export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   dono: [...TUDO, "funcionarios.aviso_conta"], // Sócio investidor
   administrador: TUDO,
-  gerente_geral: [...TUDO, "funcionarios.aviso_conta"], // Sócio gerente: o mesmo que o sócio investidor (decisão 0041)
+  // Sócio gerente: o mesmo que o sócio investidor (decisão 0041), mais a tela da cafeteria (decisão 0064).
+  gerente_geral: [...TUDO, "funcionarios.aviso_conta", "producao.cafeteria"],
   // Gerente que não é sócio: tudo, exceto financeiro (RC-12, decisão 0008) e configuração do sistema.
   // É o que o gerente geral tinha até a decisão 0041.
   // Decisão 0048 (hipótese): nem a configuração fiscal da loja nem o cadastro fiscal dos produtos.
   // Decisão 0052 (RC-07 §4.2, 18/11/2026): edita o site, mas não publica.
   // Decisão 0062 (15/12/2026): a chave do desconto de funcionário é só dos sócios e do administrador.
-  gerente: sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", "funcionarios.desconto"),
+  // Decisão 0064: opera a tela da cafeteria.
+  gerente: [...sem(TUDO, ACOES_FINANCEIRAS, "configuracao.gerenciar", "fiscal.configurar", "site.publicar", "equipe.site", "funcionarios.desconto"), "producao.cafeteria"],
   financeiro: [
     "financeiro.ver",
     "financeiro.gerenciar",
@@ -211,6 +224,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "caixa.fechamentos_ver",
     "contabil.ver",
     "custos.ver",
+    "custos.ver_estoque", // decisão 0064: os Custos do estoque de todas as áreas, só para ler (sem nenhuma área)
     "compras.materiais",
     "cadastros.ver",
     "funcionarios.consumo",
@@ -228,6 +242,7 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "pedidos.alterar",
     "pedidos.cancelar",
     "producao.ver", // cozinha só para ver
+    "producao.cafeteria", // a tela da cafeteria, no tablet, com o código (responsável, 16/12/2026; decisão 0064)
     "estoque.salao",
     "sorveteria.lancar", // o fechamento do dia da sorveteria (decisão 0046)
     "caixa.autorizar",
@@ -235,10 +250,10 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "loja_online.ligar_minha_conta",
   ],
   // Atendente altera pedido; os supervisores são avisados e o gerente vê numa aba própria (14/11/2026).
-  atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue", "loja_online.ligar_minha_conta"],
+  atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue", "producao.cafeteria", "loja_online.ligar_minha_conta"],
   caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos", "loja_online.ligar_minha_conta"],
-  cozinheira: ["producao.ver", "producao.operar", "producao.sensivel", "estoque.cozinha", "cadastros.ver", "loja_online.ligar_minha_conta"],
-  auxiliar_cozinha: ["producao.ver", "producao.operar", "loja_online.ligar_minha_conta"],
+  cozinheira: ["producao.ver", "producao.operar", "producao.cafeteria", "producao.sensivel", "estoque.cozinha", "cadastros.ver", "loja_online.ligar_minha_conta"],
+  auxiliar_cozinha: ["producao.ver", "producao.operar", "producao.cafeteria", "loja_online.ligar_minha_conta"],
   motoboy: ["entregas.proprias", "pedidos.marcar_entregue", "loja_online.ligar_minha_conta"],
   contador: ["contabil.ver", "fiscal.ver", "loja_online.ligar_minha_conta"], // as notas fiscais só para ver (decisão 0048, hipótese)
 };
@@ -267,6 +282,15 @@ export const CARGOS_COM_SEGUNDO_FATOR: readonly Cargo[] = ["dono", "administrado
 
 /** Cargos que entram na estação da cozinha com o código pessoal. */
 export const CARGOS_DA_ESTACAO: readonly Cargo[] = ["cozinheira", "auxiliar_cozinha"];
+
+/**
+ * Cargos que operam a tela da cafeteria (decisão 0064): os da cozinha, o atendente e os gerentes. Quem não é da cozinha
+ * entra com o código pessoal só no tablet cuja tela é a da cafeteria.
+ */
+export const CARGOS_DA_CAFETERIA: readonly Cargo[] = ACOES_EXCLUSIVAS["producao.cafeteria"]!;
+
+/** Cargos que têm o código pessoal de 4 números (entram em algum tablet): a cozinha e quem opera a cafeteria. */
+export const CARGOS_COM_CODIGO: readonly Cargo[] = [...new Set([...CARGOS_DA_ESTACAO, ...CARGOS_DA_CAFETERIA])];
 
 export function ehCargo(v: string): v is Cargo {
   return (CARGOS as readonly string[]).includes(v);

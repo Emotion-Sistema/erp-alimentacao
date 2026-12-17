@@ -66,17 +66,22 @@ test("gerente cria um atendente, mas não consegue dar cargo de financeiro", asy
   await semEstouroDeLargura(page);
 });
 
-test("código pessoal só para a cozinha: recusa e depois certo, com segundo cargo", async ({
+test("código pessoal só para a cozinha e a cafeteria: caixa recusado, atendente aceito, com segundo cargo", async ({
   page,
 }) => {
   await entrar(page, "gerente");
   await page.goto("/funcionarios");
+  // O caixa não usa tablet: recusado.
+  const doCaixa = await abrirPessoa(page, "caixa", "Teste caixa", "Acesso");
+  await doCaixa.getByLabel("Código de 4 números de Teste caixa").fill("2580");
+  await doCaixa.getByRole("button", { name: "Definir código" }).click();
+  await expect(doCaixa.getByText("Só quem trabalha na cozinha ou na cafeteria usa código pessoal.")).toBeVisible();
+  await doCaixa.getByRole("button", { name: "Fechar", exact: true }).click();
+  // O atendente opera a tela da cafeteria (decisão 0064): o código é aceito.
   const gaveta = await abrirPessoa(page, "ana.atendente", "Ana Atendente", "Acesso");
   await gaveta.getByLabel("Código de 4 números de Ana Atendente").fill("2580");
   await gaveta.getByRole("button", { name: "Definir código" }).click();
-  await expect(
-    gaveta.getByText("Só quem trabalha na cozinha usa código pessoal."),
-  ).toBeVisible();
+  await expect(gaveta.getByText("Código definido.")).toBeVisible();
 
   await gaveta.getByRole("tab", { name: "Cargos" }).click();
   await gaveta.getByLabel("Dar cargo a Ana Atendente").selectOption("cozinheira");

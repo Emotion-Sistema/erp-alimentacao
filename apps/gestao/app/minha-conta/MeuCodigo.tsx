@@ -32,7 +32,7 @@ export function MeuCodigo() {
     <Bloco
       id="codigo"
       titulo="Meu código"
-      explicacao="É o código que você digita no tablet da cozinha. Regras: 4 números, sem repetir (como 1111) e sem sequência (como 1234). Ninguém mais vê o seu código."
+      explicacao="É o código que você digita no tablet da cozinha ou da cafeteria. Regras: 4 números, sem repetir (como 1111) e sem sequência (como 1234). Ninguém mais vê o seu código."
     >
       <form className="mc-codigo" onSubmit={(e) => void enviar(e)} noValidate>
         <Campo

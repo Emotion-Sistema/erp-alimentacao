@@ -186,17 +186,32 @@ test.describe("Menus e recusa (conferência A e B)", () => {
     expect(await nomesDoMenu(page)).toContain("Receber");
   });
 
-  test("financeiro: no aplicativo Estoque e compras, Compras de materiais sem Custos do estoque (a tela exige uma área)", async ({ page }) => {
+  test("financeiro: no aplicativo Estoque e compras, Compras de materiais e Custos do estoque, só para ler (decisão 0064)", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await entrar(page, "financeiro");
-    // Custos do estoque é item do aplicativo Estoque e compras; para o financeiro, esse aplicativo só tem Compras de
-    // materiais. Sem o `exigeUmaDe` do item, Custos apareceria aqui (o financeiro tem custos.ver, mas nenhuma área).
+    // Resposta do responsável em 15/12/2026: o financeiro vê os Custos do estoque (custos.ver_estoque), sem cuidar de
+    // nenhuma área. O aplicativo Estoque e compras dele tem só Compras de materiais e Custos do estoque.
     await page.goto("/estoque/materiais");
     await expect(page.getByTestId("tela-recusada")).toHaveCount(0);
     await expect(page.getByTestId("nome-do-app")).toContainText("Estoque");
     const menu = await nomesDoMenu(page);
     expect(menu).toContain("Compras de materiais");
-    expect(menu.filter((n) => n.startsWith("Custos"))).toEqual([]);
+    expect(menu.filter((n) => n.startsWith("Custos"))).toEqual(["Custos do estoque"]);
+    expect(menu.filter((n) => n.startsWith("Estoque da") || n === "Compras do estoque")).toEqual([]);
+    // A tela abre com as três partes e valores em reais (nada de "Seu cargo não permite"), com as áreas em pílulas.
+    await page.goto("/estoque/custos");
+    const tela = page.getByTestId("custos-do-estoque");
+    await expect(tela).toBeVisible();
+    await expect(page.getByTestId("relatorio-perdas")).toBeVisible();
+    await expect(page.getByTestId("relatorio-diferencas")).toBeVisible();
+    await expect(page.getByTestId("relatorio-valor")).toBeVisible();
+    await expect(tela).not.toContainText("Seu cargo não permite");
+    // O valor (ou "nada no estoque", conforme a ordem dos testes): nunca a recusa.
+    await expect(page.getByTestId("relatorio-valor")).toContainText(/R\$|Nada no estoque agora/, { timeout: 10_000 });
+    await expect(tela.getByRole("button", { name: "Cafeteria", exact: true })).toBeVisible();
+    // O estoque em si continua fechado para ele.
+    await page.goto("/estoque");
+    await expect(page.getByTestId("tela-recusada")).toBeVisible();
   });
 
   test("financeiro: o Cofre no menu do aplicativo Financeiro, só para ver (nada de Recontar)", async ({ page, browser }) => {

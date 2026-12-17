@@ -25,7 +25,7 @@ export default async function PaginaMinhaConta() {
   return (
     <Casca ator={ator} titulo="Minha conta">
       <div className="hor-tela mc">
-        <TopoDaLista titulo="Minha conta" intro="Seus dados, o seu código do tablet da cozinha e as compras na conta do funcionário." />
+        <TopoDaLista titulo="Minha conta" intro="Seus dados, o seu código do tablet (cozinha e cafeteria) e as compras na conta do funcionário." />
         <BotaoExemplos />
         <section className="cfg-cartao mc-cartao" aria-label="Seus dados e o seu código">
           <Bloco

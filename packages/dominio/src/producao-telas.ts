@@ -7,7 +7,8 @@
  * - Cada item do ticket anda: Novo → Na fila → Em preparo → Pronto (→ Enviado, no elevador). Pular a
  *   fila vale; "Pronto" direto também (atalho "tudo pronto"). Toque numa situação que já passou (toque
  *   duplo, outro tablet) não muda nada. Desfazer: o último toque do item, do mesmo tablet, em até 30 s.
- * - Cada toque fica com quem está ativo no tablet (login por código, RC-12), o tablet e a hora do banco.
+ * - Cada toque fica com quem está ativo no tablet (login por código, RC-12), o tablet e a hora do banco. Na tela da
+ *   cafeteria operam também o atendente, o supervisor e os gerentes (`producao.cafeteria`, decisão 0064).
  *   O relógio do preparo usa a hora gravada e o prazo gravado no início: tablet que desliga e volta
  *   mostra o relógio certo (critério 10).
  * - Nada aqui mexe no estoque nem gera ticket: a baixa é uma só, no envio (RC-01).
@@ -19,7 +20,9 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAviso } from "./avisos";
 import { ErroDeRegra } from "./erros";
-import { atorDaEstacao, exigirEstacao } from "./estacao";
+import { acaoDeOperar, aindaOpera, atorDaEstacao, erroDaReleitura, exigirEstacao, tirarQuemNaoOpera } from "./estacao";
+import type { Acao } from "./permissoes";
+import { travarListaParaLer } from "./posicao";
 import { aplicarNumeros, nomeDaMesa } from "./mesas";
 import { numerosGravados } from "./mesas-numeros";
 import { JANELA_HORAS } from "./producao-entrega";
@@ -71,12 +74,20 @@ const esquemaDaTela = z
   .strict()
   .refine((d) => (d.tela === "tipos") === d.tipos.length > 0, { message: "Na tela por tipo, escolha pelo menos um tipo (e só nela)." });
 
-/** Quem cuida das estações escolhe a tela de cada tablet (fica registrado; a última vale). */
+/**
+ * Quem cuida das estações escolhe a tela de cada tablet (fica registrado; a última vale). Quem está no tablet e não opera
+ * a tela nova sai dele na mesma hora (decisão 0064): o atendente que estava na cafeteria não fica preso num tablet que
+ * virou da cozinha. A saída fica na presença (hora e motivo) e na auditoria, em nome da pessoa; nada é apagado.
+ */
 export async function escolherTelaDaEstacao(db: Banco, ator: Ator | null, dados: unknown): Promise<ConfigDaTela> {
   const quem = await exigir(db, ator, "estacoes.gerenciar", { tipo: "estacao" });
   const d = validar(esquemaDaTela, dados);
   const tipos = [...new Set(d.tipos)].sort((a, b) => a - b);
   return db.transaction().execute(async (trx) => {
+    // 1ª trava: a lista de tipos, compartilhada. Quem muda a área de um tipo (`salvarTipoDeProducao`) pega a mesma trava,
+    // exclusiva: esta troca nunca lê a área antiga de um tipo que está mudando (senão o atendente ficaria preso num tablet
+    // que virou da cozinha). Depois, a estação. A ordem é a mesma da gravação do tipo: lista de tipos, depois estações.
+    await travarListaParaLer(trx, "tipo_producao");
     const e = (await sql<{ id: number }>`SELECT id FROM estacao WHERE id = ${d.estacaoId} AND unidade_id = ${quem.unidadeId} AND revogada_em IS NULL FOR UPDATE`.execute(trx)).rows[0];
     if (!e) throw new ErroDeRegra("nao_encontrado", "Estação não encontrada.");
     if (tipos.length) {
@@ -86,7 +97,18 @@ export async function escolherTelaDaEstacao(db: Banco, ator: Ator | null, dados:
     const atual = await configDaEstacao(trx, e.id);
     if (atual.tela === d.tela && atual.tipos.join() === tipos.join()) return atual;
     await sql`INSERT INTO estacao_tela (estacao_id, tela, tipos, por) VALUES (${e.id}, ${d.tela}, ${tipos}::int[], ${quem.usuarioId})`.execute(trx);
-    await auditar(trx, { usuarioId: quem.usuarioId, acao: "estacoes.gerenciar", resultado: "permitido", alvoTipo: "estacao", alvoId: e.id, detalhes: { operacao: "tela", tela: d.tela, tipos }, ip: quem.ip });
+    // Quem não opera a tela nova (a mesma regra de cada toque: `acaoDeOperar`) sai agora. A estação já está travada (FOR
+    // UPDATE acima): ninguém entra, sai nem toca nela até esta transação terminar.
+    const sairam = await tirarQuemNaoOpera(trx, e.id, { por: quem.usuarioId, motivo: "tela_trocada" });
+    await auditar(trx, {
+      usuarioId: quem.usuarioId,
+      acao: "estacoes.gerenciar",
+      resultado: "permitido",
+      alvoTipo: "estacao",
+      alvoId: e.id,
+      detalhes: { operacao: "tela", tela: d.tela, tipos, sairam },
+      ip: quem.ip,
+    });
     return { tela: d.tela, tipos };
   });
 }
@@ -287,12 +309,45 @@ export async function situacoesDoPedido(db: Banco, unidadeId: number, pedidoId: 
 
 // ---------------------------------------------------------------- toques
 
-async function quemOpera(db: Banco, token: string | null | undefined, ip: string | null) {
+type QuemOpera = { e: Awaited<ReturnType<typeof exigirEstacao>>; quem: Ator; acao: Acao };
+
+/**
+ * 1ª leitura, fora da transação: quem está ativo e se opera esta tela (recusa cedo, com registro). Fecha as presenças
+ * vencidas aqui, antes de qualquer trava (fechar trava a estação para gravar).
+ */
+async function quemOpera(db: Banco, token: string | null | undefined, ip: string | null): Promise<QuemOpera> {
   const e = await exigirEstacao(db, token);
   const ator = await atorDaEstacao(db, token, { ip });
   if (!ator) throw new ErroDeRegra("nao_autenticado", "Ninguém ativo nesta tela. Toque na sua foto e digite seu código.");
-  const quem = await exigir(db, ator, "producao.operar", { tipo: "estacao", id: e.id });
-  return { e, quem, cfg: await configDaEstacao(db, e.id) };
+  // Na tela da cafeteria basta producao.cafeteria (cozinha, atendente, supervisor e gerentes; decisão 0064); nas outras,
+  // producao.operar.
+  const acao = await acaoDeOperar(db, await configDaEstacao(db, e.id));
+  const quem = await exigir(db, ator, acao, { tipo: "estacao", id: e.id });
+  return { e, quem, acao };
+}
+
+/**
+ * O toque, numa transação que começa travando a estação com FOR SHARE: a troca de tela (FOR UPDATE) espera o toque acabar,
+ * e o toque que chega depois da troca espera a troca acabar. Com a trava, relê quem está ativo e a tela: o toque só é
+ * gravado em nome de quem ainda está ativo e ainda opera a tela que vale agora; senão é recusado (e registrado). A
+ * permissão e os itens que a tela mostra saem da mesma leitura da configuração (`cfg`), feita depois da trava.
+ * Ordem das travas: estação (FOR SHARE), depois os itens (FOR UPDATE, em ordem de id). Ninguém trava itens e depois a
+ * estação, então não há impasse.
+ */
+async function naTelaTravada<T>(db: Banco, op: QuemOpera, fazer: (trx: Banco, cfg: ConfigDaTela) => Promise<T>): Promise<T> {
+  const r = await db.transaction().execute(async (trx) => {
+    await sql`SELECT id FROM estacao WHERE id = ${op.e.id} FOR SHARE`.execute(trx);
+    const releitura = await aindaOpera(trx, op.e, op.quem);
+    if (releitura !== "ok") return { recusa: releitura };
+    return { recusa: null, valor: await fazer(trx, await configDaEstacao(trx, op.e.id)) };
+  });
+  if (r.recusa !== null) {
+    // Registrado fora da transação, para a recusa não se perder. Motivo `turno_acabou` quando o turno de quem tocou
+    // acabou no meio do toque; `ativo_mudou` quando a pessoa saiu ou a tela mudou.
+    await auditar(db, { usuarioId: op.quem.usuarioId, acao: op.acao, resultado: "recusado", alvoTipo: "estacao", alvoId: op.e.id, detalhes: { motivo: r.recusa }, ip: op.quem.ip });
+    throw erroDaReleitura(r.recusa);
+  }
+  return r.valor;
 }
 
 /** Trava os itens (em ordem de id: dois tablets ao mesmo tempo não se travam um ao outro). */
@@ -314,10 +369,11 @@ const esquemaDoToque = z
  */
 export async function tocarItens(db: Banco, token: string | null | undefined, dados: unknown, ctx: { ip?: string | null } = {}): Promise<{ mudados: number[]; iguais: number[] }> {
   const d = validar(esquemaDoToque, dados);
-  const { e, quem, cfg } = await quemOpera(db, token, ctx.ip ?? null);
-  if (cfg.tela === "elevador") throw new ErroDeRegra("conflito", "Na tela do Elevador só se envia o que está pronto.");
+  const op = await quemOpera(db, token, ctx.ip ?? null);
+  const { e, quem } = op;
   const ids = [...new Set(d.ticketItemIds)].sort((a, b) => a - b);
-  return db.transaction().execute(async (trx) => {
+  return naTelaTravada(db, op, async (trx, cfg) => {
+    if (cfg.tela === "elevador") throw new ErroDeRegra("conflito", "Na tela do Elevador só se envia o que está pronto.");
     await travarItens(trx, ids);
     const linhas = await itensDaUnidade(trx, e.unidade_id, { ...filtroDaTela(cfg), ticketItemIds: ids });
     if (linhas.length !== ids.length) throw new ErroDeRegra("nao_encontrado", "Item não encontrado nesta tela.");
@@ -347,9 +403,10 @@ const esquemaDoEnvio = z.object({ pedidoId: z.number({ error: "Pedido inválido.
  */
 export async function enviarPeloElevador(db: Banco, token: string | null | undefined, dados: unknown, ctx: { ip?: string | null } = {}): Promise<{ enviados: number[] }> {
   const d = validar(esquemaDoEnvio, dados);
-  const { e, quem, cfg } = await quemOpera(db, token, ctx.ip ?? null);
-  if (cfg.tela !== "elevador") throw new ErroDeRegra("conflito", "Enviar é na tela do Elevador.");
-  return db.transaction().execute(async (trx) => {
+  const op = await quemOpera(db, token, ctx.ip ?? null);
+  const { e, quem } = op;
+  return naTelaTravada(db, op, async (trx, cfg) => {
+    if (cfg.tela !== "elevador") throw new ErroDeRegra("conflito", "Enviar é na tela do Elevador.");
     const todos = await itensDaUnidade(trx, e.unidade_id, { area: "cozinha", pedidoId: d.pedidoId });
     if (!todos.length) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado na cozinha.");
     await travarItens(
@@ -369,8 +426,9 @@ const esquemaDoDesfazer = z.object({ eventoId: z.number({ error: "Toque inválid
 /** Desfaz o último toque do item: só deste tablet, em até 30 s, e só se nada veio depois. */
 export async function desfazerToque(db: Banco, token: string | null | undefined, dados: unknown, ctx: { ip?: string | null } = {}): Promise<{ desfeito: number }> {
   const d = validar(esquemaDoDesfazer, dados);
-  const { e, quem } = await quemOpera(db, token, ctx.ip ?? null);
-  return db.transaction().execute(async (trx) => {
+  const op = await quemOpera(db, token, ctx.ip ?? null);
+  const { e, quem } = op;
+  return naTelaTravada(db, op, async (trx) => {
     const ev = (
       await sql<{ id: string; ticket_item_id: string; estacao_id: number; vencido: boolean; unidade_id: number }>`
         SELECT x.id::text AS id, x.ticket_item_id::text AS ticket_item_id, x.estacao_id, x.em < now() - make_interval(secs => ${DESFAZER_S}) AS vencido, p.unidade_id

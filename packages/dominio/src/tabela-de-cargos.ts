@@ -26,8 +26,8 @@ export type GrupoDaTabelaDeCargos = (typeof GRUPOS_DA_TABELA_DE_CARGOS)[number];
 export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos; frase: string }>> = {
   // Pessoas e acesso
   "usuarios.ver": { grupo: "Pessoas e acesso", frase: "Ver os funcionários e os cargos" },
-  "usuarios.gerenciar": { grupo: "Pessoas e acesso", frase: "Cadastrar funcionário, dar ou tirar cargo, definir o código da cozinha e desligar" },
-  "codigos.desbloquear": { grupo: "Pessoas e acesso", frase: "Desbloquear o código da cozinha de alguém" },
+  "usuarios.gerenciar": { grupo: "Pessoas e acesso", frase: "Cadastrar funcionário, dar ou tirar cargo, definir o código do tablet (cozinha e cafeteria) e desligar" },
+  "codigos.desbloquear": { grupo: "Pessoas e acesso", frase: "Desbloquear o código do tablet (cozinha e cafeteria) de outra pessoa" },
   "loja_online.ligar_minha_conta": { grupo: "Pessoas e acesso", frase: "Gerar o código que liga o desconto de funcionário na própria conta da loja online" },
   "funcionarios.desconto": { grupo: "Pessoas e acesso", frase: "Ligar ou desligar o desconto de funcionário de cada pessoa (caixa e loja online)" },
   "estacoes.ver": { grupo: "Pessoas e acesso", frase: "Ver quem está em cada tablet da cozinha (estações)" },
@@ -56,6 +56,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   // Cozinha e estoque
   "producao.ver": { grupo: "Cozinha e estoque", frase: "Ver a fila da cozinha (Produção)" },
   "producao.operar": { grupo: "Cozinha e estoque", frase: "Trabalhar na fila da cozinha: começar o preparo e marcar pronto" },
+  "producao.cafeteria": { grupo: "Cozinha e estoque", frase: "Trabalhar na tela da cafeteria (no tablet da cafeteria, com o código): começar o preparo e marcar pronto. Não abre a tela da cozinha" },
   "producao.sensivel": { grupo: "Cozinha e estoque", frase: "Marcar que um item acabou ou voltou (no tablet, com o código)" },
   "estoque.cozinha": { grupo: "Cozinha e estoque", frase: "Cuidar do estoque da cozinha" },
   "estoque.salao": { grupo: "Cozinha e estoque", frase: "Cuidar do estoque do salão (bebidas, cafeteria e sorvete)" },
@@ -63,6 +64,7 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   "compras.gerenciar": { grupo: "Cozinha e estoque", frase: "Fazer as compras do estoque e dar entrada de mercadoria" },
   "compras.materiais": { grupo: "Cozinha e estoque", frase: "Lançar compras de materiais (utensílios e equipamentos)" },
   "custos.ver": { grupo: "Cozinha e estoque", frase: "Ver os custos: do estoque, dos itens e do prato" },
+  "custos.ver_estoque": { grupo: "Cozinha e estoque", frase: "Ver os Custos do estoque de todas as áreas (perdas, contagens e valor), só para ler, sem mexer no estoque" },
   "estoque.desfazer": { grupo: "Cozinha e estoque", frase: "Desfazer um movimento de estoque lançado errado e ver o saldo, inclusive durante uma contagem (para quem não tem, a contagem é cega)" },
   // Cardápio e site
   "cadastros.ver": { grupo: "Cardápio e site", frase: "Ver produtos, ingredientes, fichas técnicas e fornecedores" },
@@ -119,6 +121,8 @@ function notaDaExclusiva(a: Acao): { curta: string; longa: string } | null {
   const quem = ACOES_EXCLUSIVAS[a];
   if (!quem) return null;
   if (quem.length > 0 && quem.every((c) => c === "dono" || c === "gerente_geral")) return { curta: "Só os sócios", longa: "Só os sócios (nem o administrador)" };
+  // A tela da cafeteria (decisão 0064): quem trabalha nela, entre eles o sócio gerente, mas não todos os sócios.
+  if (quem.includes("dono") || quem.includes("gerente_geral")) return { curta: "Só os cargos marcados", longa: "Só os cargos marcados (nem todos os sócios)" };
   return { curta: "Só quem faz o trabalho", longa: "Só quem faz o trabalho (nem os sócios)" };
 }
 

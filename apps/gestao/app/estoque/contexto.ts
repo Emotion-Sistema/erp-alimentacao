@@ -21,6 +21,8 @@ export type Opcao = { valor: string; texto: string };
 export type ContextoDoEstoque = {
   /** Áreas que a pessoa cuida (cargo ativo). */
   areas: Opcao[];
+  /** Áreas dos Custos do estoque (só para ler): todas com `custos.ver_estoque` (o financeiro, decisão 0064); senão, as dela. */
+  areasDosCustos: Opcao[];
   /** Nome de todas as áreas (para mostrar o que vier do servidor). */
   nomeDaArea: Record<string, string>;
   podeVerCusto: boolean;
@@ -39,8 +41,10 @@ export type ContextoDoEstoque = {
 
 export function contextoDoEstoque(ator: Ator): ContextoDoEstoque {
   const minhas = areasDoAtor(ator);
+  const dosCustos = pode(ator.cargoAtivo, "custos.ver_estoque") ? AREAS_ESTOQUE : minhas;
   return {
     areas: minhas.map((a) => ({ valor: a, texto: NOME_DA_AREA[a] })),
+    areasDosCustos: dosCustos.map((a) => ({ valor: a, texto: NOME_DA_AREA[a] })),
     nomeDaArea: { ...NOME_DA_AREA },
     podeVerCusto: pode(ator.cargoAtivo, "custos.ver"),
     podeDesfazer: pode(ator.cargoAtivo, "estoque.desfazer"),

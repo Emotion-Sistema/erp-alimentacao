@@ -1691,6 +1691,7 @@ fotos-conferencia.spec.ts` e `scripts/comparar-telas.ts`.
 ### Pendências da conferência final (para o responsável decidir)
 - **O financeiro deve ver os custos do estoque?** Hoje o servidor exige uma área do estoque para os relatórios de custo; o
   item saiu do menu do financeiro até a decisão. Se sim, muda a regra do servidor (permissão) e o item volta.
+  **Respondida em 15/12/2026: sim.** Feito na decisão 0064 (`custos.ver_estoque`, só para ler); o item voltou ao menu dele.
 - **Cofre no aplicativo Financeiro, só para ver:** hipótese reversível; se o financeiro não deve ver o cofre, tira-se o item
   e a ação do servidor numa mudança de permissão.
 - **Receber no celular:** os cartões seguem em sequência, sem páginas, como em toda lista padrão. Com centenas de contas a

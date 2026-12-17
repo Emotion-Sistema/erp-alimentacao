@@ -210,7 +210,10 @@ describe("Pix: concorrência e entradas estranhas", () => {
     const p2 = await pedido(1120);
     const a = await gerarCobrancaPix(db, caixa, { pedidoId: p2, chave: ch() }, prov);
     await prov.pagar(await txid(a.id));
-    const b = await gerarCobrancaPix(db, caixa, { pedidoId: p2, chave: ch() }, fora, { esperaDoProvedorMs: 100 });
+    // O mesmo prazo vale para a consulta (que nunca responde: estoura e vira o aviso) e para a criação, que aqui é uma
+    // gravação de verdade do simulador por outra conexão. Com 100 ms ela estourava com a suíte inteira rodando (semente
+    // 8642, 17/12/2026: "o provedor Pix não respondeu a tempo" na criação). 2 s cabem a gravação e ainda provam a espera.
+    const b = await gerarCobrancaPix(db, caixa, { pedidoId: p2, chave: ch() }, fora, { esperaDoProvedorMs: 2000 });
     expect(b).toMatchObject({ estado: "aguardando", aviso: AVISO_SEM_RESPOSTA_DO_BANCO });
     expect(b.id).not.toBe(a.id);
     await conferirCobrancasPix(db, prov, { intervaloSegundos: 0, esperaInicialSegundos: 0, porVolta: 1000 });
