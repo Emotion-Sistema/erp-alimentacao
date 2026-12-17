@@ -12,6 +12,7 @@ import {
   apagarContaDoCliente,
   CARGOS,
   CODIGO_DA_LOJA_VALE_MINUTOS,
+  CONTADOR_SEM_DESCONTO,
   codigoDaLojaNaTela,
   contaDaSessao,
   cpfFicticio, criarUsuario,
@@ -490,14 +491,16 @@ describe("limite de tentativas no banco (vale contra a loja comprometida)", () =
 });
 
 describe("quem gera o código (gestão; decisão 0062: a chave do desconto decide)", () => {
-  it("todo cargo com a chave \"sim\" gera e liga; o contador começa com \"não\" e gera depois que um sócio liga a chave", async () => {
+  it("todo cargo com a chave \"sim\" gera e liga; o contador externo nunca (a chave dele não se liga)", async () => {
     for (const cargo of CARGOS) {
       const a = await funcionario(cargo);
       if (cargo === "contador") {
-        // Decisão 0062 (resposta do responsável): o contador externo começa sem o desconto.
+        // Decisão 0062, item 9 (migração 0084): o contador externo nunca tem o desconto, e ninguém liga a chave dele.
         expect((await erroDe(gerarMeuCodigoDaLoja(db, a, {}))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
         expect((await situacaoDoMeuCodigoDaLoja(db, a)).semDesconto).toBe(true);
-        await mudarChaveDoDesconto(db, dono, a.usuarioId, { ligado: true });
+        expect((await erroDe(mudarChaveDoDesconto(db, dono, a.usuarioId, { ligado: true }))).message).toBe(CONTADOR_SEM_DESCONTO);
+        expect((await erroDe(gerarMeuCodigoDaLoja(db, a, {}))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
+        continue;
       }
       expect((await situacaoDoMeuCodigoDaLoja(db, a)).semDesconto, cargo).toBe(false);
       const g = await gerarMeuCodigoDaLoja(db, a, {});

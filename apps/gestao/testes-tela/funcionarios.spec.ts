@@ -169,6 +169,20 @@ test("desconto de funcionário (decisão 0062): coluna e selo; o sócio gerente 
   await expect(page.getByTestId("linha-caixa")).toContainText("Com desconto");
   await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
 
+  // O contador externo (migração 0084): "não", desabilitado, com a explicação (nem o sócio gerente liga).
+  await page.getByTestId("linha-contador").click();
+  const doContador = gaveta.getByTestId("chave-do-desconto");
+  const interruptorDoContador = doContador.getByRole("switch", { name: /^Desconto de funcionário de / });
+  await expect(interruptorDoContador).toHaveAttribute("aria-checked", "false");
+  await expect(interruptorDoContador).toBeDisabled();
+  await expect(doContador.getByTestId("desconto-do-contador")).toHaveText(
+    'O contador externo não tem desconto de funcionário, mesmo com outro cargo: ele é terceirizado, não é da empresa. Por isso a chave fica em "não" e não pode ser ligada.',
+  );
+  await expect(doContador.getByTestId("origem-do-desconto")).toHaveCount(0);
+  await page.waitForTimeout(600);
+  await gaveta.screenshot({ path: join(import.meta.dirname, "..", "test-results", "telas", "desconto-funcionario-contador.png") });
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+
   // A própria pessoa: só leitura.
   await page.getByTestId("linha-gerente.geral").click();
   await expect(gaveta.getByTestId("chave-do-desconto")).toContainText("Ninguém muda o próprio desconto");
@@ -192,6 +206,9 @@ test("desconto de funcionário: o gerente (não sócio) e o supervisor só leem;
   const cartoes = page.getByRole("list", { name: "Funcionários" });
   await expect(cartoes.getByTestId("linha-contador")).toContainText("Sem desconto");
   await expect(cartoes.getByTestId("linha-caixa")).toContainText("Com desconto");
+  // Quem só lê também vê por que o contador está sem desconto.
+  await cartoes.getByTestId("linha-contador").click();
+  await expect(page.getByTestId("gaveta-da-pessoa").getByTestId("desconto-do-contador")).toContainText("O contador externo não tem desconto de funcionário");
   await semEstouroDeLargura(page);
 });
 
@@ -293,8 +310,9 @@ test("o que vai para o navegador: só o resumo da pessoa, sem senha, segredo, IP
   for (const u of corpo) {
     expect(Object.keys(u).filter((k) => k !== "cpf").sort()).toEqual(["ativo", "cargos", "codigoBloqueado", "codigoDefinido", "desconto", "id", "login", "matricula", "nome", "segundoFatorConfigurado", "ultimoAcesso"]);
     if ("cpf" in u) expect(Object.keys(u.cpf as object).sort()).toEqual(["mascarado", "situacao"]);
-    // A chave do desconto (decisão 0062): só sim ou não, de onde veio, quando e o nome de quem mudou.
-    expect(Object.keys(u.desconto as object).sort()).toEqual(["ligado", "mudadoEm", "mudadoPor", "origem"]);
+    // A chave do desconto (decisão 0062): só sim ou não, de onde veio, quando, o nome de quem mudou e se é o contador
+    // externo (migração 0084, que nunca tem o desconto).
+    expect(Object.keys(u.desconto as object).sort()).toEqual(["contadorExterno", "ligado", "mudadoEm", "mudadoPor", "origem"]);
   }
   expect(corpo.find((u) => u.login === "dono")).not.toHaveProperty("cpf");
   expect(corpo.find((u) => u.login === "caixa")).toHaveProperty("cpf");

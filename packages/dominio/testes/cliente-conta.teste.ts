@@ -13,6 +13,7 @@ import {
   CODIGOS_POR_DIA,
   CODIGOS_POR_HORA,
   contaDaSessao,
+  CONTADOR_SEM_DESCONTO,
   cpfFicticio, criarUsuario,
   decidirPedidoDeVinculo,
   desfazerVinculo,
@@ -364,14 +365,17 @@ describe("desconto de funcionário no delivery (RC-13 §3a)", () => {
     expect(depois.avisos).toContain(DESCONTO_DE_FUNCIONARIO_NAO_VALE);
   });
 
-  it("decisão 0062: sócio e gerente têm o desconto pela loja (padrão \"sim\"); o contador só depois que um sócio liga a chave", async () => {
+  it("decisão 0062: sócio e gerente têm o desconto pela loja (padrão \"sim\"); o contador externo nunca (item 9, migração 0084)", async () => {
     for (const cargo of ["gerente_geral", "gerente", "contador"] as const) {
       const login = `func.socio.${cargo.replace("_", ".")}.${s}`;
       const u = await criarUsuario(db, dono, { cpf: cpfFicticio(), nome: `Funcionário ${cargo} ${s}`, login, senha: SENHA_DE_TESTE, cargo });
       expect(u.desconto.ligado, cargo).toBe(cargo !== "contador");
       if (cargo === "contador") {
         expect((await erroDe(codigoDe(login, cargo))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
-        await mudarChaveDoDesconto(db, dono, u.id, { ligado: true });
+        // Ninguém liga a chave dele, e ele continua sem gerar o código.
+        expect((await erroDe(mudarChaveDoDesconto(db, dono, u.id, { ligado: true }))).message).toBe(CONTADOR_SEM_DESCONTO);
+        expect((await erroDe(codigoDe(login, cargo))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
+        continue;
       }
       const c = await novaConta();
       await ligarContaAoFuncionario(db, c.segredo, { codigo: await codigoDe(login, cargo) }, { ip: null });
