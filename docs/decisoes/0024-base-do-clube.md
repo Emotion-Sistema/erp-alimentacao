@@ -67,3 +67,19 @@ categorias, horário, entrada inválida); permissões por cargo com a recusa na 
 (campo ausente fica, teto nulo, categorias desativadas e de volta, horários); prêmios; presentes;
 campanhas (casa fechada, data especial, prazo, data inexistente, limite por semana, editar,
 cancelar); duas provas de concorrência. Matriz da API com as 6 rotas novas. Testes de tela do Clube.
+
+## Adendo (17/12/2026): só os sócios mudam o Clube, e cada troca vale daqui para frente
+Decisão do responsável (16 e 17/12/2026, na conversa dos totens, decisão 0066): percentual do desconto do aplicativo,
+pontos por real, prêmios e campanhas são preenchidos e mudados **só pelos sócios** (`dono` e `gerente_geral`), quando
+quiserem. Toda troca vale **a partir do momento da troca** (ou de um momento agendado); o passado não muda.
+
+Fatos (código em `main`, 4524738): as regras ficam numa linha única (`clube_regras`, id = 1) que o salvar sobrescreve
+(`clube.ts:297-309`); a auditoria guarda antes e depois (`clube.ts:376`), mas não há vigência. A ação
+`clube.gerenciar` está em `TUDO` (`permissoes.ts`): hoje também o administrador e o gerente não sócio mudam. Nenhum
+pedido usa o Clube ainda (`descontoDoClube` sem chamada; não há saldo de pontos).
+
+A construir na etapa do Clube (nada feito ainda): (1) `clube.gerenciar` só para `dono` e `gerente_geral` (lista de
+exclusivas, como `funcionarios.aviso_conta`); `clube.ver` segue como está; (2) regras, prêmios e campanhas em
+**versões só de inserção** com "vale a partir de" (o mesmo jeito de `convenio_versao` e do preço congelado no item);
+(3) o pedido grava a versão usada no desconto e nos pontos; pontos num registro só de inserção por conta, com
+compensatório na devolução; (4) hipótese: resgate pelo preço em pontos do dia do resgate.
