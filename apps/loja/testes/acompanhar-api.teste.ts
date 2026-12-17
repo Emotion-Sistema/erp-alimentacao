@@ -1,0 +1,178 @@
+/**
+ * O link de acompanhamento pela API da loja (E28 parte 1, decisão 0068; RC-08 critério 6). Contra PostgreSQL real, só
+ * dados fictícios, com a loja no papel restrito dela (`erp_loja`). Cobre: a mesma resposta para todo "não achei" (código
+ * errado, fora do formato, inventado e da conta apagada), sem cache e fora da busca; o limite por CÓDIGO e por IP; o
+ * código nunca gravado no banco (nem na tabela de limites); e o "Acompanhar" da conta (só a própria conta, com Origin).
+ */
+import { randomBytes, randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sql, type Banco } from "@erp/banco";
+import { enviadorSimulado, ProvedorPixSimulado, salvarCategoria, salvarConfigDaLojaOnline, salvarFicha, salvarIngrediente, salvarProduto, salvarTipoDeProducao, registrarEntrada, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
+import * as conta from "../src/servidor/conta";
+import * as api from "../src/servidor/loja-online";
+
+let db: Banco;
+let lojaDb: Banco;
+let gerente: Ator;
+let produtoId: number;
+const BASE = "http://localhost:3001";
+const s = randomUUID().slice(0, 6);
+const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: 0 };
+const ipNovo = () => `10.28.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
+
+beforeAll(async () => {
+  db = bancoDeTeste();
+  await prepararDados(db);
+  await abrirSempre(db);
+  lojaDb = await bancoDaLoja(db);
+  api.usarBanco(() => lojaDb);
+  api.usarPix(() => new ProvedorPixSimulado(lojaDb));
+  conta.usarBanco(() => lojaDb);
+  conta.usarEnviador(() => enviadorSimulado);
+  gerente = await atorDoCargo(db, "gerente_geral");
+  const cat = (await salvarCategoria(db, gerente, { nome: `Acompanhar API ${s}` })).id;
+  const tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa acompanhar API ${s}`, area: "cozinha" })).id;
+  const carne = (await salvarIngrediente(db, gerente, { nome: `Carne acompanhar API ${s}`, unidadeBase: "g", area: "cozinha" })).id;
+  await registrarEntrada(db, gerente, { itens: [{ ingredienteId: carne, quantidade: "100000", local: "em_uso", valorCentavos: 1000 }] });
+  produtoId = (await salvarProduto(db, gerente, { nome: `Prato acompanhar API ${s}`, categoriaId: cat, precoCentavos: 3000, tipoProducaoId: tipo, tempoPreparoMin: 10 })).id;
+  await salvarFicha(db, gerente, { tipo: "produto", produtoId, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "100" }] } });
+  await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true });
+});
+afterAll(async () => {
+  await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: false });
+  await lojaDb.destroy();
+  await db.destroy();
+});
+
+function req(caminho: string, opcoes: { metodo?: string; corpo?: unknown; cookie?: string; origem?: string | null; ip?: string } = {}) {
+  const metodo = opcoes.metodo ?? "POST";
+  const headers: Record<string, string> = { host: "localhost:3001" };
+  if (opcoes.ip) headers["x-forwarded-for"] = opcoes.ip;
+  if (opcoes.cookie) headers.cookie = opcoes.cookie;
+  if (opcoes.origem !== null && metodo !== "GET") headers.origin = opcoes.origem ?? BASE;
+  if (opcoes.corpo !== undefined) headers["content-type"] = "application/json";
+  return new Request(`${BASE}${caminho}`, { method: metodo, headers, body: opcoes.corpo === undefined ? undefined : JSON.stringify(opcoes.corpo) });
+}
+const ver = (segredo: string, ip?: string) => api.verPedido(req(`/api/loja/pedido/${segredo}`, { metodo: "GET", ip }), segredo);
+const agir = (acao: string, opcoes: Parameters<typeof req>[1] = {}) => conta.agirNaConta(req(`/api/loja/conta/${acao}`, opcoes), { params: Promise.resolve({ acao }) });
+/** Liga o atrás-do-proxy (o IP do cabeçalho vale) só durante `fn`. */
+async function atrasDoProxy<T>(fn: () => Promise<T>): Promise<T> {
+  const antes = process.env.CONFIAR_PROXY;
+  process.env.CONFIAR_PROXY = "1";
+  try {
+    return await fn();
+  } finally {
+    if (antes === undefined) delete process.env.CONFIAR_PROXY;
+    else process.env.CONFIAR_PROXY = antes;
+  }
+}
+/** Com os limites do link trocados só durante `fn`. */
+async function comLimites<T>(l: Partial<(typeof api.LIMITES)["pedido"]>, fn: () => Promise<T>): Promise<T> {
+  const original = { ...api.LIMITES.pedido };
+  Object.assign(api.LIMITES.pedido, l);
+  try {
+    return await fn();
+  } finally {
+    Object.assign(api.LIMITES.pedido, original);
+  }
+}
+
+/** Paga pela API e o banco simulado confirma: o segredo do link. */
+async function pedidoPago(cookie?: string): Promise<string> {
+  const corpo = { chave: `acomp-api-${randomUUID()}`, receber: "retirada", itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 3000 };
+  const r = await atrasDoProxy(() => api.pedir(new Request(`${BASE}/api/loja/pedir`, { method: "POST", headers: { host: "localhost:3001", origin: BASE, "content-type": "application/json", "x-forwarded-for": ipNovo(), ...(cookie ? { cookie } : {}) }, body: JSON.stringify(corpo) })));
+  expect(r.status).toBe(200);
+  const { acompanhar } = (await r.json()) as { acompanhar: string };
+  const sim = await api.simularPagamento(req(`/api/loja/pedido/${acompanhar}/simular`, { corpo: {} }), acompanhar);
+  expect((await sim.json()).situacao).toBe("pago");
+  return acompanhar;
+}
+async function entrarPelaApi(): Promise<string> {
+  const email = `acomp.api.${s}.${randomUUID().slice(0, 4)}@exemplo.com`;
+  const c = await (await agir("codigo", { corpo: { email } })).json();
+  const r = await agir("entrar", { corpo: { email, codigo: c.codigoDeTeste, cadastro: { nome: "Fábio Conta", telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } } });
+  expect(r.status).toBe(200);
+  return r.headers.get("set-cookie")!.split(";")[0]!;
+}
+
+describe("o link de acompanhamento pela API (E28, decisão 0068)", () => {
+  it("o link certo: sem cache, fora da busca, com as etapas; todo 'não achei' tem a MESMA resposta (não revela se o pedido existe)", async () => {
+    const segredo = await pedidoPago();
+    const r = await ver(segredo);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(r.headers.get("x-robots-tag")).toBe("noindex");
+    const j = await r.json();
+    expect(j).toMatchObject({ situacao: "pago", nome: "Elisa", bairro: null, acompanhamento: { etapa: "recebido" } });
+    // A conta apagada: o link do pedido dela deixa de valer.
+    const cookie = await entrarPelaApi();
+    const daConta = await pedidoPago(cookie);
+    expect((await ver(daConta)).status).toBe(200);
+    expect((await agir("apagar", { corpo: { confirmar: true }, cookie })).status).toBe(200);
+    const respostas: { status: number; corpo: string }[] = [];
+    for (const errado of [randomBytes(32).toString("base64url"), segredo.slice(0, -2) + "zz", "curto", "x".repeat(200), "%00", daConta]) {
+      const e = await ver(errado);
+      respostas.push({ status: e.status, corpo: await e.text() });
+    }
+    expect(new Set(respostas.map((x) => JSON.stringify(x))).size).toBe(1);
+    expect(respostas[0]).toEqual({ status: 404, corpo: JSON.stringify({ erro: "nao_encontrado", mensagem: api.PEDIDO_NAO_ENCONTRADO }) });
+  });
+
+  it("limite por CÓDIGO: o mesmo link passa do teto e recebe 429 (mesmo de IPs diferentes); outro link continua; o código não vai para o banco", async () => {
+    const a = await pedidoPago();
+    const b = await pedidoPago();
+    await atrasDoProxy(() =>
+      comLimites({ link: 3 }, async () => {
+        const s1: number[] = [];
+        // Cada leitura de um IP diferente: só o limite por código segura.
+        for (let i = 0; i < 4; i++) s1.push((await ver(a, ipNovo())).status);
+        expect(s1).toEqual([200, 200, 200, 429]);
+        expect(await (await ver(a, ipNovo())).json()).toEqual({ erro: "bloqueado", mensagem: expect.stringContaining("Espere um minuto") });
+        expect((await ver(b, ipNovo())).status).toBe(200);
+      }),
+    );
+    // Sem o IP (fora do proxy) o limite por código vale do mesmo jeito.
+    const c = await pedidoPago();
+    await comLimites({ link: 2 }, async () => {
+      expect([(await ver(c)).status, (await ver(c)).status, (await ver(c)).status]).toEqual([200, 200, 429]);
+    });
+    // Na tabela dos limites, só um resumo (nunca o código).
+    for (const segredo of [a, b, c]) expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM limite_publico WHERE chave LIKE ${`%${segredo}%`}`.execute(db)).rows[0]!.n).toBe(0);
+  });
+
+  it("limite por IP: quem tenta adivinhar códigos (todos errados) para no teto do IP; outro IP continua", async () => {
+    const certo = await pedidoPago();
+    await atrasDoProxy(() =>
+      comLimites({ ip: 3 }, async () => {
+        const ip = ipNovo();
+        const s1: number[] = [];
+        for (let i = 0; i < 5; i++) s1.push((await ver(randomBytes(32).toString("base64url"), ip)).status);
+        expect(s1).toEqual([404, 404, 404, 429, 429]);
+        // Barrado, nem o código certo passa por este IP neste minuto; de outro IP, sim.
+        expect((await ver(certo, ip)).status).toBe(429);
+        expect((await ver(certo, ipNovo())).status).toBe(200);
+      }),
+    );
+  });
+
+  it("conta: 'Acompanhar' dá um link novo só para pedido da própria conta; sem Origin, 403; outra conta, 404; sem conta, 401", async () => {
+    const eu = await entrarPelaApi();
+    const outra = await entrarPelaApi();
+    await pedidoPago(eu);
+    const minha = (await (await conta.verConta(req("/api/loja/conta", { metodo: "GET", cookie: eu }))).json()).conta;
+    expect(minha.pedidos).toHaveLength(1);
+    expect(Object.keys(minha.pedidos[0]).sort()).toEqual(["em", "receber", "ref", "texto", "totalCentavos"]);
+    const ref = minha.pedidos[0].ref as number;
+    expect((await (await conta.verConta(req("/api/loja/conta", { metodo: "GET", cookie: outra }))).json()).conta.pedidos).toEqual([]);
+    expect((await agir("acompanhar", { corpo: { ref }, cookie: eu, origem: null })).status).toBe(403);
+    expect((await agir("acompanhar", { corpo: { ref }, cookie: eu, origem: "https://outro-site.example" })).status).toBe(403);
+    expect((await agir("acompanhar", { corpo: { ref }, cookie: outra })).status).toBe(404);
+    expect((await agir("acompanhar", { corpo: { ref } })).status).toBe(401);
+    const r = await agir("acompanhar", { corpo: { ref }, cookie: eu });
+    expect(r.status).toBe(200);
+    const { acompanhar } = (await r.json()) as { acompanhar: string };
+    expect((await (await ver(acompanhar)).json()).acompanhamento.etapa).toBe("recebido");
+  });
+});

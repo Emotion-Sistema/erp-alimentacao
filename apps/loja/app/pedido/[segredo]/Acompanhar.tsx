@@ -1,17 +1,35 @@
 "use client";
 
 /**
- * O pedido online pelo link (E27, decisão 0057). Só LÊ o que o servidor diz, a cada poucos segundos enquanto o pagamento
- * não se resolve: a tela nunca libera o pedido (quem libera é a confirmação autenticada do banco). No simulador
- * (homologação e treino), o botão "Simular pagamento (teste)" faz o papel do banco pelo caminho de verdade.
+ * O pedido online pelo link (E27, decisão 0057; acompanhamento da E28, decisão 0068). Só LÊ o que o servidor diz: a tela
+ * nunca libera o pedido (quem libera é a confirmação autenticada do banco) nem muda etapa. No simulador (homologação e
+ * treino), o botão "Simular pagamento (teste)" faz o papel do banco pelo caminho de verdade.
+ *
+ * Atualiza sozinha por LEITURA PERIÓDICA (decisão 0068, H2): a cada 3 s enquanto o pagamento se resolve, a cada 5 s
+ * enquanto o pedido anda, a cada 30 s depois que saiu para entrega; para quando o pedido termina. Aba escondida não
+ * pergunta (volta na hora quando reaparece); "muitos toques" espera 1 minuto.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { PedidoOnlinePublico } from "@erp/dominio/loja-pagamento";
+import { ATUALIZAR_A_CADA_S, LINK_NAO_ENCONTRADO, NOME_DA_ETAPA, NOME_DA_SITUACAO_DO_ITEM, TEXTO_DA_ETAPA, type EtapaDoPedido } from "@erp/dominio/loja-acompanhar";
 import { textoDosCentavos } from "@erp/dominio/produtos";
+import { esquecerPedido, guardarPedido } from "../../meu-pedido/guardados";
 
 const CARRINHO = "emotion-loja-carrinho-v1";
-const A_CADA_MS = 3000;
+const PAGANDO_MS = 3000;
+const SAIU_MS = 30_000;
+const ESPERA_DO_LIMITE_MS = 60_000;
+const ESPERA_DO_ERRO_MS = 10_000;
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const horaComSegundos = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+/** Quanto esperar até perguntar de novo (nulo: o pedido terminou, não pergunta mais). */
+function proximaLeitura(p: PedidoOnlinePublico): number | null {
+  if (p.situacao === "gerando" || p.situacao === "aguardando_pagamento" || p.situacao === "a_devolver") return PAGANDO_MS;
+  const a = p.acompanhamento;
+  if (!a || a.etapa === "entregue") return null;
+  return a.etapa === "saiu_para_entrega" ? SAIU_MS : ATUALIZAR_A_CADA_S * 1000;
+}
 
 export function Acompanhar({ segredo }: { segredo: string }) {
   const [pedido, setPedido] = useState<PedidoOnlinePublico | null>(null);
@@ -20,43 +38,80 @@ export function Acompanhar({ segredo }: { segredo: string }) {
   const [simulando, setSimulando] = useState(false);
   const [codigo, setCodigo] = useState("");
 
-  const ler = useCallback(async () => {
+  /** Lê uma vez. Devolve quanto esperar até a próxima (nulo: não lê mais). */
+  const ler = useCallback(async (): Promise<number | null> => {
     try {
       const r = await fetch(`/api/loja/pedido/${encodeURIComponent(segredo)}`, { cache: "no-store" });
-      if (r.status === 404) return setErro("Pedido não encontrado. Confira o endereço do link.");
-      if (!r.ok) return setErro("Não deu para ver o pedido agora. Tentando de novo…");
+      if (r.status === 404) {
+        esquecerPedido(segredo);
+        setPedido(null);
+        setErro(LINK_NAO_ENCONTRADO);
+        return null;
+      }
+      if (r.status === 429) {
+        setErro("Muitas atualizações seguidas. Esperando um minuto…");
+        return ESPERA_DO_LIMITE_MS;
+      }
+      if (!r.ok) {
+        setErro("Não deu para atualizar agora. Tentando de novo…");
+        return ESPERA_DO_ERRO_MS;
+      }
+      const p = (await r.json()) as PedidoOnlinePublico;
       setErro("");
-      setPedido((await r.json()) as PedidoOnlinePublico);
+      setPedido(p);
+      return proximaLeitura(p);
     } catch {
       setErro("Sem conexão. Tentando de novo…");
+      return ESPERA_DO_ERRO_MS;
     }
   }, [segredo]);
 
-  // A devolver também se atualiza: vira "devolvido" quando o provedor confirma (E27 parte 2).
-  const aberto = !pedido || pedido.situacao === "gerando" || pedido.situacao === "aguardando_pagamento" || pedido.situacao === "a_devolver";
+  // Uma leitura por vez: a próxima só é marcada quando a anterior volta. Aba escondida para; ao reaparecer, lê na hora.
+  const lerDeNovo = useRef<() => void>(() => undefined);
   useEffect(() => {
-    void ler();
-    if (!aberto) return;
-    const t = setInterval(() => void ler(), A_CADA_MS);
-    return () => clearInterval(t);
-  }, [ler, aberto]);
+    let parado = false;
+    let lendo = false;
+    let espera: ReturnType<typeof setTimeout> | undefined;
+    const ciclo = async () => {
+      if (parado || lendo || document.visibilityState === "hidden") return;
+      lendo = true;
+      clearTimeout(espera);
+      const proxima = await ler();
+      lendo = false;
+      if (!parado && proxima !== null) espera = setTimeout(() => void ciclo(), proxima);
+    };
+    lerDeNovo.current = () => void ciclo();
+    const aoVoltar = () => {
+      if (document.visibilityState === "visible") void ciclo();
+    };
+    document.addEventListener("visibilitychange", aoVoltar);
+    void ciclo();
+    return () => {
+      parado = true;
+      clearTimeout(espera);
+      document.removeEventListener("visibilitychange", aoVoltar);
+    };
+  }, [ler]);
 
-  // Pago: o carrinho deste aparelho já virou pedido.
+  // Confirmado: o carrinho deste aparelho já virou pedido, e o link fica guardado em "Meu pedido".
+  const confirmado = pedido?.situacao === "pago" || pedido?.situacao === "na_fatura";
   useEffect(() => {
-    if (pedido?.situacao !== "pago" && pedido?.situacao !== "na_fatura") return;
+    if (!pedido) return;
+    guardarPedido(segredo);
+    if (!confirmado) return;
     try {
       localStorage.removeItem(CARRINHO);
     } catch {
       /* sem memória: nada guardado */
     }
-  }, [pedido?.situacao]);
+  }, [pedido, confirmado, segredo]);
 
-  async function copiar(texto: string) {
+  async function copiar(texto: string, ok: string) {
     try {
       await navigator.clipboard.writeText(texto);
-      setAviso("Código Pix copiado. Cole no aplicativo do seu banco.");
+      setAviso(ok);
     } catch {
-      setAviso("Não deu para copiar: selecione o código e copie.");
+      setAviso("Não deu para copiar: selecione o texto e copie.");
     }
   }
 
@@ -65,8 +120,10 @@ export function Acompanhar({ segredo }: { segredo: string }) {
     try {
       const r = await fetch(`/api/loja/pedido/${encodeURIComponent(segredo)}/simular`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(pedido?.simulacaoPedeCodigo ? { codigo } : {}) });
       const j = (await r.json().catch(() => ({}))) as PedidoOnlinePublico & { mensagem?: string };
-      if (r.ok) setPedido(j);
-      else setAviso(j.mensagem ?? "O banco simulado recusou.");
+      if (r.ok) {
+        setPedido(j);
+        lerDeNovo.current();
+      } else setAviso(j.mensagem ?? "O banco simulado recusou.");
     } finally {
       setSimulando(false);
     }
@@ -75,15 +132,26 @@ export function Acompanhar({ segredo }: { segredo: string }) {
   if (!pedido)
     return (
       <section className="lo-cartao lo-conta" aria-busy={!erro}>
-        <p className={erro ? "lo-aviso" : "lo-suave"} role={erro ? "alert" : undefined}>
+        <p className={erro ? "lo-aviso" : "lo-suave"} role={erro ? "alert" : undefined} data-testid="pedido-sem-dados">
           {erro || "Carregando o seu pedido…"}
         </p>
+        {erro && (
+          <a className="lo-botao lo-botao--secundario" href="/meu-pedido">
+            Ver meus pedidos
+          </a>
+        )}
       </section>
     );
 
+  const a = pedido.acompanhamento;
   return (
     <div className="lo-conta" data-testid="pedido-online">
       <section className={`lo-cartao lo-pedido lo-pedido--${pedido.situacao}`} aria-live="polite">
+        {pedido.nome && (
+          <p className="lo-suave" data-testid="nome-do-pedido">
+            Pedido de {pedido.nome}
+          </p>
+        )}
         <h2 data-testid="situacao-do-pedido">{TITULO[pedido.situacao]}</h2>
         <p>{pedido.texto}</p>
         {pedido.pix && (
@@ -95,7 +163,7 @@ export function Acompanhar({ segredo }: { segredo: string }) {
               Pix copia e cola
               <textarea className="lo-entrada lo-pix__codigo" readOnly rows={3} value={pedido.pix.copiaECola} data-testid="pix-copia-e-cola" />
             </label>
-            <button type="button" className="lo-botao" onClick={() => void copiar(pedido.pix!.copiaECola)}>
+            <button type="button" className="lo-botao" onClick={() => void copiar(pedido.pix!.copiaECola, "Código Pix copiado. Cole no aplicativo do seu banco.")}>
               Copiar o código Pix
             </button>
             {pedido.simulacao && (
@@ -125,13 +193,20 @@ export function Acompanhar({ segredo }: { segredo: string }) {
             Voltar ao carrinho
           </a>
         )}
+      </section>
+
+      {a && <Etapas a={a} receber={pedido.receber} />}
+
+      {confirmado && <LinkDoPedido segredo={segredo} copiar={copiar} />}
+
+      <div aria-live="polite">
         {erro && <p className="lo-aviso">{erro}</p>}
         {aviso && (
           <p className="lo-ok" role="status">
             {aviso}
           </p>
         )}
-      </section>
+      </div>
 
       <section className="lo-cartao" aria-labelledby="lo-resumo-titulo">
         <h2 id="lo-resumo-titulo">Resumo</h2>
@@ -171,9 +246,121 @@ export function Acompanhar({ segredo }: { segredo: string }) {
             </>
           )}
         </dl>
-        <p className="lo-suave">{pedido.receber === "entrega" ? "Entrega no endereço informado." : "Retirada na loja."}</p>
+        <p className="lo-suave" data-testid="como-receber">
+          {pedido.receber === "entrega" ? (pedido.bairro ? `Entrega no bairro ${pedido.bairro}.` : "Entrega no endereço informado.") : "Retirada na loja."}
+        </p>
       </section>
     </div>
+  );
+}
+
+/** A etapa de agora, a previsão, a fila, a linha de etapas e cada item (E28). Sem nome de funcionário. */
+function Etapas({ a, receber }: { a: NonNullable<PedidoOnlinePublico["acompanhamento"]>; receber: PedidoOnlinePublico["receber"] }) {
+  const atual = a.etapas.indexOf(a.etapa);
+  // A contagem regressiva anda sozinha entre uma leitura e outra (de 15 em 15 s; o horário é do servidor).
+  const [agora, setAgora] = useState(() => Date.now());
+  useEffect(() => {
+    setAgora(Date.now());
+    if (!a.previsao?.previstoPara) return;
+    const t = setInterval(() => setAgora(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, [a.previsao?.previstoPara, a.calculadoEm]);
+  const faltam = a.previsao?.previstoPara ? Math.ceil((Date.parse(a.previsao.previstoPara) - agora) / 60_000) : null;
+  return (
+    <section className="lo-cartao lo-acompanhar" aria-labelledby="lo-etapa-titulo" data-etapa={a.etapa}>
+      <div aria-live="polite" className="lo-acompanhar__agora">
+        <p className="lo-suave">Agora</p>
+        <h2 id="lo-etapa-titulo" data-testid="etapa-do-pedido">
+          {NOME_DA_ETAPA[a.etapa]}
+        </h2>
+        <p>{TEXTO_DA_ETAPA[a.etapa]}</p>
+      </div>
+      {a.previsao && (
+        <div className="lo-previsao lo-previsao--grande" data-testid="previsao-do-pedido">
+          {a.previsao.previstoPara ? (
+            <p>
+              {receber === "entrega" ? "Chega por volta das " : "Pronto por volta das "}
+              <strong data-testid="previsto-para">{hora(a.previsao.previstoPara)}</strong> <span className="lo-suave">({a.previsao.texto})</span>
+            </p>
+          ) : (
+            <p>
+              Deve chegar <strong>{a.previsao.texto}</strong>.
+            </p>
+          )}
+          {faltam !== null && faltam > 0 && (
+            <p className="lo-suave" data-testid="contagem">
+              Faltam cerca de {faltam} min.
+            </p>
+          )}
+          {a.previsao.mudou && (
+            <p className="lo-previsao__mudou" data-testid="previsao-mudou">
+              A cozinha está mais cheia que o previsto: a previsão mudou.
+            </p>
+          )}
+        </div>
+      )}
+      {a.pedidosAFrente !== null && a.pedidosAFrente > 0 && (
+        <p data-testid="fila-do-pedido">{a.pedidosAFrente === 1 ? "1 pedido na sua frente." : `${a.pedidosAFrente} pedidos na sua frente.`}</p>
+      )}
+      <ol className="lo-etapas" data-testid="etapas-do-pedido" aria-label="Etapas do pedido">
+        {a.etapas.map((e: EtapaDoPedido, n) => (
+          <li key={e} data-etapa={e} className={n < atual ? "lo-etapa lo-etapa--feita" : n === atual ? "lo-etapa lo-etapa--atual" : "lo-etapa"} aria-current={n === atual ? "step" : undefined}>
+            <span className="lo-etapa__marca" aria-hidden="true">
+              {n < atual ? "✓" : ""}
+            </span>
+            <span>
+              {NOME_DA_ETAPA[e]}
+              <span className="lo-oculto">{n < atual ? " (feito)" : n === atual ? " (agora)" : ""}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      {a.itens.length > 0 && (
+        <ul className="lo-itens-situacao" data-testid="itens-do-pedido" aria-label="Cada item">
+          {a.itens.map((i, n) => (
+            <li key={n} data-situacao={i.situacao}>
+              <span>
+                {i.quantidade} × {i.nome}
+              </span>
+              <span className={`lo-pilula lo-pilula--${i.situacao}`}>{NOME_DA_SITUACAO_DO_ITEM[i.situacao]}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="lo-suave lo-atualizado" data-testid="atualizado-em">
+        Atualiza sozinho. Última atualização às {horaComSegundos(a.calculadoEm)}.
+      </p>
+    </section>
+  );
+}
+
+/** O link deste pedido: copiar e compartilhar (é ele que abre o acompanhamento em outro aparelho). */
+function LinkDoPedido({ segredo, copiar }: { segredo: string; copiar: (texto: string, ok: string) => Promise<void> }) {
+  const [url, setUrl] = useState("");
+  const [podeCompartilhar, setPodeCompartilhar] = useState(false);
+  useEffect(() => {
+    setUrl(`${window.location.origin}/pedido/${segredo}`);
+    setPodeCompartilhar(typeof navigator.share === "function");
+  }, [segredo]);
+  return (
+    <section className="lo-cartao" aria-labelledby="lo-link-titulo">
+      <h2 id="lo-link-titulo">Link do pedido</h2>
+      <p className="lo-suave">Guarde este link para acompanhar o pedido. Quem tiver o link vê o pedido: só mande para quem você quiser.</p>
+      <label className="lo-campo">
+        <span className="lo-oculto">Link do pedido</span>
+        <input className="lo-entrada lo-link-do-pedido" readOnly value={url} data-testid="link-do-pedido" onFocus={(e) => e.currentTarget.select()} />
+      </label>
+      <div className="lo-acoes lo-acoes--inicio">
+        <button type="button" className="lo-botao" data-testid="copiar-link" disabled={!url} onClick={() => void copiar(url, "Link copiado.")}>
+          Copiar o link
+        </button>
+        {podeCompartilhar && (
+          <button type="button" className="lo-botao lo-botao--secundario" onClick={() => void navigator.share({ title: "Meu pedido", url }).catch(() => undefined)}>
+            Compartilhar
+          </button>
+        )}
+      </div>
+    </section>
   );
 }
 

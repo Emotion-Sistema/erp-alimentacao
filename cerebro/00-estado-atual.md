@@ -3,6 +3,16 @@
 Atualizado em: 17/12/2026
 
 ## Em que pé estamos
+- **17/12/2026: E28 PARTE 1 (acompanhamento do pedido online) PRONTA NA BRANCH `feat/e28-acompanhamento`** (decisão **0068**,
+  **sem migração**; sem PR ainda, por instrução). O link da E27 (`/pedido/<segredo>`, só o resumo no banco) passa a mostrar,
+  depois de pago: etapa (calculada do que já existe: toques do tablet, Peguei/Entregue da retirada, fim do pedido), cada item,
+  pedidos à frente e previsão (estimativa da cozinha + prazo a mais + bairro; horário arredondado de 5 em 5 min no relógio);
+  atualiza sozinho por leitura a cada 5 s (H2: sem SSE), para com a aba escondida e quando termina. Mínimo na página (primeiro
+  nome, bairro, itens, valores deste pedido). Link vale 24 h depois do fim, 7 dias no máximo, até a devolução + 24 h, e cai na
+  hora com a conta apagada (LGPD). Limite por código (60/min) além do IP. "Meu pedido" (links deste aparelho) e "Seus pedidos"
+  na conta ("Acompanhar" pede link novo, só da própria conta). Papel `erp_loja`: só a coluna `loja_estorno.estornado_em` a mais.
+  Entrega: o Entregue da casa vira "Saiu para entrega" até a E29 (H4). **H1 a H10 da 0068 esperam o "ok".** Partes 2 (PWA) e 3
+  (notificações) depois.
 - **17/12/2026: PR 321 (permissões, 0064) com a main juntada (PR 320 matrícula/CPF e PR 341 ensaios).** Único conflito:
   as importações de `usuarios.ts` (ficaram as duas). Tirar cargo e desligar seguem `naOrdemDosTablets` (321); cadastro,
   readmissão, regra de alcance e "nada por `db` dentro da transação" seguem o 320. A readmissão trava só a pessoa e não

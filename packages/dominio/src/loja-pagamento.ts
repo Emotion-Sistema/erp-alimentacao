@@ -15,7 +15,7 @@
  *   no aparelho.
  * - Autor dos registros: o usuário técnico "Loja online (sistema)" (desligado e sem senha: nunca entra).
  */
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { criarAlerta } from "./avisos";
@@ -26,6 +26,17 @@ import { configDaLojaOnline, esquemaRevisar, revisarComConvenio } from "./loja-o
 import { travarConveniosDaConta } from "./cliente-conta";
 import { resumoCurto } from "./limite-tentativa";
 import {
+  acompanhamentoDoPedido,
+  FORMATO_DO_SEGREDO,
+  linkVale,
+  LINKS_POR_PEDIDO,
+  primeiroNome,
+  resumoDoSegredo,
+  segredoNovo,
+  situacaoDoPedidoOnline,
+  type FornecedorDeCenario,
+} from "./loja-acompanhar";
+import {
   CARTAO_NAO_CONFIRMADO,
   NUMERO_DE_CARTAO_RECUSADO,
   PIX_NAO_GERADO,
@@ -33,7 +44,6 @@ import {
   textoDoPedidoOnline,
   type PedidoOnlinePublico,
   type RespostaDoPagar,
-  type SituacaoDoPedidoOnline,
 } from "./loja-pagamento-comum";
 import { pareceNumeroDeCartao, type ProvedorCartao } from "./cartao-provedor";
 import { sorteioDoSimulador } from "./simulador-devolucao";
@@ -64,13 +74,11 @@ export const CONFERENCIA_ONLINE = { porVolta: 20, intervaloSegundos: 30, esperaI
 const PARA = ["gerente_geral", "gerente", "dono", "administrador"] as const;
 export const LOGIN_DO_SISTEMA_DA_LOJA: (typeof LOGINS_TECNICOS)[number] = "sistema.loja_online";
 
-const resumoDoSegredo = (s: string) => createHash("sha256").update(`loja-acompanhar:${s}`, "utf8").digest();
-/**
+/*
  * O link de acompanhamento: cada "Pagar" do carrinho SORTEIA um segredo (no banco, só o resumo; a chave do carrinho em
- * texto não revela o link). Teto de links por pedido (o "Pagar" repetido não enche a tabela).
+ * texto não revela o link). Teto de links por pedido (o "Pagar" repetido não enche a tabela). O segredo, o resumo, o teto
+ * e a validade do link ficam em loja-acompanhar.ts (E28, decisão 0068).
  */
-const LINKS_POR_PEDIDO = 20;
-const FORMATO_DO_SEGREDO = /^[A-Za-z0-9_-]{43}$/;
 const PRECO_MUDOU_AGORA = "O preço mudou agora. Confira o pedido e toque em Pagar de novo.";
 /** O banco recusou o preço que o código calculou com o cardápio parado (código e banco divergem): nada gravado nem cobrado. */
 export const PRECO_NAO_CONFERIU = "Não conseguimos conferir o preço deste pedido agora. Nada foi cobrado e a loja foi avisada. Tente de novo mais tarde.";
@@ -221,7 +229,7 @@ export async function pagarPedidoOnline(
     // Homologação: o cartão de teste só com o código de teste do servidor (quem testa pega com quem cuida do servidor).
     if (cartao!.simulacao) conferirCodigoDeTeste(d.codigoDeTeste ?? null, opcoes.env);
   }
-  const acompanhar = randomBytes(32).toString("base64url");
+  const acompanhar = segredoNovo();
   const { forma, totalVistoCentavos, aPagarVistoCentavos, cartaoToken: _token, codigoDeTeste: _codigo, ...paraRevisar } = d;
   void _token;
   void _codigo;
@@ -569,25 +577,25 @@ export async function desfazerFaturaDoPedidoOnline(trx: Banco, pedidoId: number,
 
 // ---------------------------------------------------------------- acompanhamento (público, pelo segredo)
 
-const SITUACAO_DO_ESTADO: Record<LinhaDoPagamento["estado"], SituacaoDoPedidoOnline> = {
-  criando: "gerando",
-  aguardando: "aguardando_pagamento",
-  pago: "pago",
-  expirado: "expirado",
-  falhou: "falhou",
-  incerto: "sem_confirmacao",
-  estorno_pendente: "a_devolver",
-  estornado: "devolvido",
-};
-
-/** O pedido online pelo segredo do link (sem o segredo, nada). Só leitura: a tela nunca libera o pedido. */
-export async function verPedidoOnline(db: Banco, segredo: unknown, opcoes: { simulacao?: boolean; env?: AmbienteDoSimulador } = {}): Promise<PedidoOnlinePublico | null> {
+/**
+ * O pedido online pelo segredo do link (sem o segredo certo, nada; link vencido ou da conta apagada responde igual ao
+ * inexistente). Só leitura: a tela nunca libera o pedido. Depois de confirmado (pago ou na fatura), vem também o
+ * acompanhamento (E28, decisão 0068): etapas, itens, fila e previsão.
+ * `agora`: só nos testes (a validade do link). `cenario`: a fila da unidade guardada por alguns segundos (a loja).
+ */
+export async function verPedidoOnline(
+  db: Banco,
+  segredo: unknown,
+  opcoes: { simulacao?: boolean; env?: AmbienteDoSimulador; agora?: Date; cenario?: FornecedorDeCenario } = {},
+): Promise<PedidoOnlinePublico | null> {
   const simulacao = opcoes.simulacao === true;
   if (typeof segredo !== "string" || !FORMATO_DO_SEGREDO.test(segredo)) return null;
   const o = (
     await sql<{
       id: number;
       pedido_id: number;
+      unidade_id: number;
+      nome: string | null;
       receber: "entrega" | "retirada";
       subtotal: number;
       taxa: number;
@@ -599,13 +607,20 @@ export async function verPedidoOnline(db: Banco, segredo: unknown, opcoes: { sim
       motivo: string | null;
       copia: string | null;
       expira_em: Date | null;
-      cancelado: boolean;
+      fim: "fechado" | "cancelado" | null;
+      bairro: string | null;
+      minutos_entrega: number | null;
     }>`
-      SELECT o.id, o.pedido_id, o.receber, o.subtotal_centavos AS subtotal, o.taxa_entrega_centavos AS taxa, o.desconto_centavos AS desconto,
-        o.total_centavos AS total, o.fatura_centavos AS fatura, lp.estado, lp.forma, lp.motivo, lp.copia_e_cola AS copia, lp.expira_em,
-        EXISTS (SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id AND f.situacao = 'cancelado') AS cancelado
-      FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
-      WHERE l.resumo = ${resumoDoSegredo(segredo)}`.execute(db)
+      SELECT o.id, o.pedido_id, p.unidade_id, p.nome, o.receber, o.subtotal_centavos AS subtotal, o.taxa_entrega_centavos AS taxa,
+        o.desconto_centavos AS desconto, o.total_centavos AS total, o.fatura_centavos AS fatura, lp.estado, lp.forma, lp.motivo,
+        lp.copia_e_cola AS copia, lp.expira_em, f.situacao AS fim, b.nome AS bairro, b.minutos_entrega
+      FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
+      LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
+      LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id
+      -- O bairro como estava no "Pagar" (o nome e o tempo de entrega que o cliente viu).
+      LEFT JOIN LATERAL (SELECT v.nome, v.minutos_entrega FROM loja_online_bairro_versao v
+                         WHERE v.bairro_id = o.bairro_id AND v.em <= o.criado_em ORDER BY v.id DESC LIMIT 1) b ON o.receber = 'entrega'
+      WHERE l.resumo = ${resumoDoSegredo(segredo)} AND ${linkVale(opcoes.agora ?? null)}`.execute(db)
   ).rows[0];
   if (!o) return null;
   const itens = (
@@ -613,19 +628,23 @@ export async function verPedidoOnline(db: Banco, segredo: unknown, opcoes: { sim
       SELECT pr.nome, i.quantidade, coalesce(i.total_centavos, 0) AS total FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id
       JOIN produto pr ON pr.id = i.produto_id WHERE r.pedido_id = ${o.pedido_id} AND i.removido_em IS NULL ORDER BY i.id`.execute(db)
   ).rows;
-  // Sem cobrança online (a empresa do convênio paga tudo; decisão 0059): confirmado, ou cancelado pela gerência.
-  const situacao: SituacaoDoPedidoOnline =
-    o.estado === null
-      ? o.cancelado
-        ? "cancelado"
-        : "na_fatura"
-      : o.estado === "falhou" && o.motivo === "cartao_recusado"
-        ? "recusado"
-        : o.estado === "falhou" && o.motivo === "sem_confirmacao"
-          ? "sem_confirmacao"
-          : SITUACAO_DO_ESTADO[o.estado];
+  const situacao = situacaoDoPedidoOnline(o.estado, o.motivo, o.fim === "cancelado");
+  // O acompanhamento só depois de confirmado: antes disso o pedido não está na cozinha (decisão 0057).
+  let acompanhamento: PedidoOnlinePublico["acompanhamento"] = null;
+  if (situacao === "pago" || situacao === "na_fatura") {
+    const prazoExtraMin =
+      (await sql<{ m: number }>`SELECT prazo_extra_min AS m FROM loja_online_config WHERE unidade_id = ${o.unidade_id} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]?.m ?? 0;
+    acompanhamento = await acompanhamentoDoPedido(
+      db,
+      { pedidoId: o.pedido_id, unidadeId: o.unidade_id, receber: o.receber, fechado: o.fim === "fechado", minutosDeEntrega: o.minutos_entrega ?? 0, prazoExtraMin },
+      opcoes.cenario,
+    );
+  }
   return {
     situacao,
+    nome: primeiroNome(o.nome),
+    bairro: o.receber === "entrega" ? o.bairro : null,
+    acompanhamento,
     forma: o.forma,
     texto: textoDoPedidoOnline(situacao, o.forma),
     receber: o.receber,
@@ -897,7 +916,7 @@ export async function simularPagamentoOnline(
   const lp = (
     await sql<{ txid: string | null; estado: string }>`
       SELECT lp.txid, lp.estado FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
-      WHERE l.resumo = ${resumoDoSegredo(segredo)}`.execute(db)
+      WHERE l.resumo = ${resumoDoSegredo(segredo)} AND ${linkVale()}`.execute(db)
   ).rows[0];
   if (!lp) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
   if (lp.estado !== "aguardando" || !lp.txid) throw new ErroDeRegra("conflito", "Este pedido não está aguardando pagamento.");

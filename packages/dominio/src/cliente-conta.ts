@@ -41,6 +41,7 @@ import { codigoDoPedidoDeVinculo, convenioNoDeliveryAgora, passaDoLimiteDoConven
 import { convenioForaDaLojaOnline, descontoDoConvenio, type RegrasDoConvenio } from "./convenios-comum";
 import { ErroDeRegra } from "./erros";
 import { reservarTentativa, resumoCurto, type ChaveDaTentativa } from "./limite-tentativa";
+import { novoLinkDoPedidoDaConta, pedidosDaConta } from "./loja-acompanhar";
 import { LINHAS_NO_CARRINHO, type EnderecoDeEntrega, type ItemNoCarrinho } from "./loja-online-comum";
 import { esquemaEmail, esquemaEndereco, esquemaItem, esquemaTelefone, id, texto, validar } from "./loja-online-esquemas";
 import { FORMATO_DO_CODIGO_DA_LOJA, normalizarCodigoDaLoja } from "./loja-codigo-comum";
@@ -300,7 +301,17 @@ export async function verContaDoCliente(db: Banco, segredo: unknown): Promise<Co
     ...d,
     funcionario: (await funcionarioAtivo(db, c.contaId)).rows.length > 0,
     convenios: { empresas, codigosAguardando: (await pedidosAguardando(db, c.contaId)).rows.map((p) => p.codigo) },
+    pedidos: await pedidosDaConta(db, c.contaId),
   };
+}
+
+/**
+ * "Acompanhar" um pedido da lista da conta (E28, decisão 0068): um link NOVO (o banco só tem o resumo dos antigos). Só
+ * pedido desta conta, com o link ainda valendo; o de outra conta ou de convidado responde "não encontrado".
+ */
+export async function linkDoPedidoDaConta(db: Banco, segredo: unknown, dados: unknown): Promise<{ acompanhar: string }> {
+  const { contaId } = await exigirConta(db, segredo);
+  return novoLinkDoPedidoDaConta(db, contaId, dados);
 }
 
 const esquemaDados = z.object({ nome: texto("Nome", 2, 80), telefone: esquemaTelefone }, { error: "Dados em formato inválido." }).strict();

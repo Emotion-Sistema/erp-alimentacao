@@ -162,5 +162,7 @@ test("convênio em que a empresa paga tudo (decisão 0059): o cliente vê a part
 
 test("link de outro pedido (segredo errado): nada aparece", async ({ page }) => {
   await page.goto(`${URL_LOJA}/pedido/${"x".repeat(43)}`);
-  await expect(page.getByText("Pedido não encontrado. Confira o endereço do link.")).toBeVisible();
+  // A mesma resposta para todo "não achei" (E28, decisão 0068): não revela se o pedido existe.
+  await expect(page.getByText("Não encontramos este pedido. Confira o link: ele vale até 24 horas depois da entrega.")).toBeVisible();
+  await expect(page.getByTestId("pedido-online")).toHaveCount(0);
 });

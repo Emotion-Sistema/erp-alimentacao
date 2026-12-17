@@ -1,0 +1,436 @@
+/**
+ * Acompanhamento do pedido online (E28 parte 1, decisão 0068; RC-08 itens 6 e 7 e critério 6; RC-10 §8). Contra
+ * PostgreSQL real, só dados fictícios, com a loja no papel restrito dela (`erp_loja`, decisão 0059) e o Pix de SIMULAÇÃO.
+ * Cobre: o link certo mostra o pedido (o mínimo); código errado, de outro pedido, vencido ou da conta apagada não mostra
+ * nada; as etapas avançam com a produção, a retirada e a entrega; a posição na fila e a previsão vêm da estimativa da
+ * cozinha; a conta só abre os próprios pedidos; e ler o link nunca mexe no estoque nem nos tickets (RC-01).
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { sql, type Banco } from "@erp/banco";
+import {
+  abrirPedido,
+  abrirRetiradas,
+  apagarContaDoCliente,
+  cadastrarEstacao,
+  CODIGO_DE_TESTE,
+  conferirEstoque,
+  contaDaSessao,
+  entrarComCodigo,
+  enviadorSimulado,
+  enviarRodada,
+  entregarRetirada,
+  ErroDeRegra,
+  estimarRodadaNoCenario,
+  lancarItem,
+  lerCenario,
+  linkDoPedidoDaConta,
+  LINKS_POR_PEDIDO,
+  pagarPedidoOnline,
+  pausarVenda,
+  pedidosDaConta,
+  pedirCodigoDeEntrada,
+  pegarRetirada,
+  processarDevolucoesOnline,
+  ProvedorPixSimulado,
+  registrarEntrada,
+  revisarPedidoOnline,
+  revogarEstacao,
+  salvarBairroDaLojaOnline,
+  salvarCategoria,
+  salvarConfigDaLojaOnline,
+  salvarFicha,
+  salvarIngrediente,
+  salvarProduto,
+  salvarTipoDeProducao,
+  simularPagamentoOnline,
+  tocarItens,
+  tratarAvisoPix,
+  verContaDoCliente,
+  verPedidoOnline,
+  VERSAO_DO_ACEITE,
+  type Ator,
+} from "../src/index";
+import { entrarNaEstacao } from "../src/estacao";
+import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
+
+let db: Banco;
+let loja: Banco;
+let gerente: Ator;
+let atendente: Ator;
+let unidadeId: number;
+let burger: number;
+let refri: number;
+let bairroId: number;
+let pix: ProvedorPixSimulado;
+let cozinha: { id: number; token: string };
+const s = randomUUID().slice(0, 6);
+let n = 0;
+const nome = (b: string) => `${b} ${s} ${++n}`;
+const NOME_DO_BAIRRO = `Bairro Acompanhar ${s}`;
+const MINUTOS_DO_BAIRRO = 25;
+const PRAZO_EXTRA = 5;
+const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: PRAZO_EXTRA };
+const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
+/** Nada de outro arquivo de teste (o banco é dividido): pedir código de entrada sem esbarrar no limite por e-mail. */
+const email = () => `acompanhar.${s}.${++n}@exemplo.com`;
+const DURANTE = { ERP_AMBIENTE: "desenvolvimento" } as const;
+
+async function elevadores(): Promise<number[]> {
+  return (
+    await sql<{ id: number }>`
+      SELECT e.id FROM estacao e JOIN LATERAL (SELECT tela FROM estacao_tela x WHERE x.estacao_id = e.id ORDER BY x.id DESC LIMIT 1) t ON true
+      WHERE e.unidade_id = ${unidadeId} AND e.revogada_em IS NULL AND t.tela = 'elevador'`.execute(db)
+  ).rows.map((r) => r.id);
+}
+
+beforeAll(async () => {
+  db = bancoDeTeste();
+  await prepararDados(db);
+  await abrirSempre(db);
+  loja = await bancoDaLoja(db);
+  gerente = await atorDoCargo(db, "gerente_geral");
+  atendente = await atorDoCargo(db, "atendente");
+  unidadeId = gerente.unidadeId!;
+  const cat = (await salvarCategoria(db, gerente, { nome: `Acompanhar ${s}` })).id;
+  const chapa = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa acompanhar ${s}`, area: "cozinha" })).id;
+  const carne = (await salvarIngrediente(db, gerente, { nome: nome("Carne"), unidadeBase: "g", area: "cozinha" })).id;
+  const lata = (await salvarIngrediente(db, gerente, { nome: nome("Lata"), unidadeBase: "un", area: "cozinha" })).id;
+  await registrarEntrada(db, gerente, {
+    itens: [
+      { ingredienteId: carne, quantidade: "100000", local: "em_uso", valorCentavos: 1000 },
+      { ingredienteId: lata, quantidade: "1000", local: "em_uso", valorCentavos: 1000 },
+    ],
+  });
+  burger = (await salvarProduto(db, gerente, { nome: nome("Burger"), categoriaId: cat, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
+  await salvarFicha(db, gerente, { tipo: "produto", produtoId: burger, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "150" }] } });
+  // Sem tipo de produção: não passa pela cozinha (bebida da geladeira).
+  refri = (await salvarProduto(db, gerente, { nome: nome("Refri"), categoriaId: cat, precoCentavos: 600, tipoProducaoId: null })).id;
+  await salvarFicha(db, gerente, { tipo: "produto", produtoId: refri, receita: { rende: "1", itens: [{ ingredienteId: lata, quantidade: "1" }] } });
+  const v = await salvarBairroDaLojaOnline(db, gerente, { nome: NOME_DO_BAIRRO, taxaCentavos: 500, minutosEntrega: MINUTOS_DO_BAIRRO });
+  bairroId = v.bairros.find((b) => b.nome === NOME_DO_BAIRRO)!.id;
+  await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, pagamentoOnline: true });
+  pix = new ProvedorPixSimulado(loja);
+  // Sem Elevador na unidade (o Pronto da cozinha já vale para a retirada), e um tablet com a cozinheira dentro.
+  for (const id of await elevadores()) await revogarEstacao(db, gerente, id);
+  const coz = (await atorDoCargo(db, "cozinheira")).usuarioId;
+  cozinha = await cadastrarEstacao(db, gerente, { nome: nome("Tablet acompanhar") });
+  await entrarNaEstacao(db, cozinha.token, { usuarioId: coz, codigo: CODIGO_DE_TESTE });
+});
+afterEach(async () => {
+  expect(await conferirEstoque(db)).toEqual([]);
+});
+afterAll(async () => {
+  await salvarConfigDaLojaOnline(db, gerente, { ...REGRAS, prazoExtraMin: 0, pagamentoOnline: false });
+  await abrirSempre(db);
+  await revogarEstacao(db, gerente, cozinha.id);
+  await loja.destroy();
+  await db.destroy();
+});
+
+async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
+  try {
+    await p;
+  } catch (e) {
+    if (e instanceof ErroDeRegra) return e;
+    throw e;
+  }
+  throw new Error("era esperado um erro e a ação foi aceita");
+}
+
+const ENDERECO = { rua: "Rua das Acácias Secretas", numero: "987", complemento: "Apto 654" };
+type Itens = { produtoId: number; quantidade: number }[];
+
+/** O "Pagar" pela loja (papel erp_loja), como a tela faz: revisa, paga e devolve o segredo do link e o pedido. */
+async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaId?: number | null; nomeDoCliente?: string; tel?: string }) {
+  const corpo = {
+    chave: `acomp-${randomUUID()}`,
+    receber: o.receber,
+    ...(o.receber === "entrega" ? { bairroId, endereco: ENDERECO } : {}),
+    itens: o.itens ?? [{ produtoId: burger, quantidade: 2 }],
+    cliente: { nome: o.nomeDoCliente ?? "Ana Maria Souza", telefone: o.tel ?? telefone() },
+  };
+  const rev = await revisarPedidoOnline(loja, corpo, { contaId: o.contaId ?? null, pagamentoNoAmbiente: true, simulacao: true });
+  expect(rev.impedimentos).toEqual([]);
+  const r = await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: rev.totalCentavos }, { contaId: o.contaId ?? null }, pix);
+  const pedidoId = (await sql<{ pedido_id: number }>`SELECT pedido_id FROM loja_pedido WHERE chave = ${corpo.chave}`.execute(db)).rows[0]!.pedido_id;
+  return { segredo: r.acompanhar, pedidoId, chave: corpo.chave };
+}
+/** O banco (simulado) confirma: o pedido vai para a cozinha. */
+const confirmar = (segredo: string) => simularPagamentoOnline(loja, segredo, pix, null, DURANTE);
+async function pagarEConfirmar(o: Parameters<typeof pagar>[0]) {
+  const p = await pagar(o);
+  await confirmar(p.segredo);
+  return p;
+}
+/** O link como a loja lê (papel erp_loja). */
+const ver = (segredo: string, agora?: Date) => verPedidoOnline(loja, segredo, { simulacao: true, env: DURANTE, ...(agora ? { agora } : {}) });
+const verAcomp = async (segredo: string) => (await ver(segredo))!.acompanhamento!;
+const daqui = (horas: number) => new Date(Date.now() + horas * 3600_000);
+async function ticketItens(pedidoId: number): Promise<number[]> {
+  return (
+    await sql<{ id: number }>`SELECT i.id::int AS id FROM producao_ticket_item i JOIN producao_ticket t ON t.id = i.ticket_id
+      JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId} ORDER BY i.id`.execute(db)
+  ).rows.map((x) => x.id);
+}
+const tocar = async (pedidoId: number, para: "fila" | "preparo" | "pronto") => tocarItens(db, cozinha.token, { ticketItemIds: await ticketItens(pedidoId), para });
+async function retiradaDe(pedidoId: number): Promise<number> {
+  await abrirRetiradas(db, { pedidoIds: [pedidoId] });
+  return (await sql<{ id: number }>`SELECT id FROM retirada WHERE pedido_id = ${pedidoId} ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.id;
+}
+const efeitos = async (pedidoId: number) =>
+  (
+    await sql<{ tickets: number; baixas: number; movimentos: number }>`
+      SELECT (SELECT count(*)::int FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${pedidoId}) AS tickets,
+        (SELECT count(*)::int FROM pedido_rodada r WHERE r.pedido_id = ${pedidoId} AND r.movimento_id IS NOT NULL) AS baixas,
+        (SELECT count(*)::int FROM estoque_movimento) AS movimentos`.execute(db)
+  ).rows[0]!;
+
+/** Todas as chaves de um JSON, em qualquer nível. */
+function chavesDe(x: unknown, saida = new Set<string>()): Set<string> {
+  if (Array.isArray(x)) x.forEach((y) => chavesDe(y, saida));
+  else if (x && typeof x === "object")
+    for (const [k, y] of Object.entries(x)) {
+      saida.add(k);
+      chavesDe(y, saida);
+    }
+  return saida;
+}
+/** As únicas chaves que a página do link pode receber (qualquer campo novo tem de passar por aqui de propósito). */
+const CHAVES_PERMITIDAS = [
+  "situacao", "nome", "bairro", "acompanhamento", "forma", "texto", "receber", "itens", "quantidade", "totalCentavos",
+  "subtotalCentavos", "taxaEntregaCentavos", "descontoCentavos", "faturaEmpresaCentavos", "aPagarCentavos", "pix",
+  "copiaECola", "expiraEm", "simulacao", "simulacaoPedeCodigo",
+  // acompanhamento
+  "etapa", "etapas", "pedidosAFrente", "previsao", "previstoPara", "mudou", "calculadoEm",
+].sort();
+
+async function novaConta() {
+  const e = email();
+  const { codigoDeTeste } = await pedirCodigoDeEntrada(db, { email: e }, enviadorSimulado);
+  const r = await entrarComCodigo(db, { email: e, codigo: codigoDeTeste, cadastro: { nome: "Bruna Cliente", telefone: telefone(), aceite: true, versaoDoAceite: VERSAO_DO_ACEITE } });
+  if (!r.entrou) throw new Error("não entrou");
+  return { segredo: r.segredo, contaId: (await contaDaSessao(db, r.segredo))!.contaId };
+}
+
+describe("o link de acompanhamento (E28, decisão 0068)", () => {
+  it("o link certo mostra o pedido, só o mínimo: primeiro nome, bairro, itens, etapas e previsão; antes de pagar, sem etapas", async () => {
+    const tel = telefone();
+    const p = await pagar({ receber: "entrega", itens: [{ produtoId: burger, quantidade: 2 }, { produtoId: refri, quantidade: 1 }], tel });
+    const antes = (await ver(p.segredo))!;
+    expect(antes).toMatchObject({ situacao: "aguardando_pagamento", nome: "Ana", bairro: NOME_DO_BAIRRO, acompanhamento: null });
+    await confirmar(p.segredo);
+    const x = (await ver(p.segredo))!;
+    expect(x).toMatchObject({ situacao: "pago", nome: "Ana", bairro: NOME_DO_BAIRRO, receber: "entrega" });
+    const a = x.acompanhamento!;
+    expect(a.etapa).toBe("recebido");
+    expect(a.etapas).toEqual(["recebido", "na_fila", "em_preparo", "pronto", "saiu_para_entrega", "entregue"]);
+    // Cada item: o hambúrguer na cozinha (recebido) e o refrigerante, que não passa pela cozinha, pronto.
+    expect(a.itens).toEqual([
+      { nome: expect.stringMatching(/^Burger /), quantidade: 2, situacao: "recebido" },
+      { nome: expect.stringMatching(/^Refri /), quantidade: 1, situacao: "pronto" },
+    ]);
+    expect(a.previsao).toMatchObject({ mudou: false });
+    expect(Date.parse(a.previsao!.previstoPara!)).toBeGreaterThan(Date.now());
+    expect(a.pedidosAFrente).toBeGreaterThanOrEqual(0);
+    // Nada além do permitido (nenhum campo de id passa pela lista); nada do contato, do endereço ou de quem trabalha.
+    expect([...chavesDe(x)].sort().filter((k) => !CHAVES_PERMITIDAS.includes(k))).toEqual([]);
+    const texto = JSON.stringify(x);
+    for (const proibido of [tel, tel.slice(-8), "Maria", "Souza", ENDERECO.rua, ENDERECO.numero, ENDERECO.complemento, p.chave, "Cozinheira", "sistema"])
+      expect(texto, proibido).not.toContain(proibido);
+  });
+
+  it("código errado, de outro formato, só com o número do pedido ou trocado numa letra: nada (igual a inexistente); o código de outro pedido mostra só aquele", async () => {
+    const a = await pagarEConfirmar({ receber: "retirada", nomeDoCliente: "Carla Primeira" });
+    const b = await pagarEConfirmar({ receber: "retirada", nomeDoCliente: "Diego Segundo" });
+    const trocado = a.segredo.slice(0, -1) + (a.segredo.endsWith("A") ? "B" : "A");
+    for (const errado of [trocado, "A".repeat(43), String(a.pedidoId).padStart(43, "0"), String(a.pedidoId), "", a.segredo + "x", a.segredo.slice(1), a.chave, ` ${a.segredo}`])
+      expect(await ver(errado), errado).toBeNull();
+    for (const errado of [null, undefined, 123, { segredo: a.segredo }, [a.segredo]]) expect(await verPedidoOnline(loja, errado)).toBeNull();
+    const deA = (await ver(a.segredo))!;
+    const deB = (await ver(b.segredo))!;
+    expect(deA.nome).toBe("Carla");
+    expect(deB.nome).toBe("Diego");
+    expect(JSON.stringify(deB)).not.toContain("Carla");
+    // Na retirada, sem bairro.
+    expect(deA.bairro).toBeNull();
+    expect(deA.acompanhamento!.etapas).toEqual(["recebido", "na_fila", "em_preparo", "pronto", "pronto_para_retirada", "entregue"]);
+  });
+
+  it("retirada: as etapas avançam com o tablet da cozinha e o Peguei e o Entregue do atendente; ler o link não mexe no estoque nem nos tickets", async () => {
+    const p = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }] });
+    const antes = await efeitos(p.pedidoId);
+    expect(antes).toMatchObject({ tickets: 1, baixas: 1 });
+    expect((await verAcomp(p.segredo)).etapa).toBe("recebido");
+    await tocar(p.pedidoId, "fila");
+    let a = await verAcomp(p.segredo);
+    expect([a.etapa, a.itens[0]!.situacao]).toEqual(["na_fila", "na_fila"]);
+    await tocar(p.pedidoId, "preparo");
+    a = await verAcomp(p.segredo);
+    expect([a.etapa, a.itens[0]!.situacao]).toEqual(["em_preparo", "em_preparo"]);
+    expect(a.previsao).not.toBeNull();
+    await tocar(p.pedidoId, "pronto");
+    a = await verAcomp(p.segredo);
+    expect([a.etapa, a.itens[0]!.situacao]).toEqual(["pronto", "pronto"]);
+    // Pronto na retirada: sem previsão (já está pronto) e sem fila.
+    expect(a.previsao).toBeNull();
+    expect(a.pedidosAFrente).toBeNull();
+    const retirada = await retiradaDe(p.pedidoId);
+    await pegarRetirada(db, atendente, { retiradaId: retirada });
+    expect((await verAcomp(p.segredo)).etapa).toBe("pronto_para_retirada");
+    await entregarRetirada(db, atendente, { retiradaId: retirada });
+    // Pago e Entregue: o pedido fechou; o link continua mostrando "Entregue".
+    expect((await sql<{ situacao: string }>`SELECT situacao FROM pedido_fim WHERE pedido_id = ${p.pedidoId}`.execute(db)).rows[0]?.situacao).toBe("fechado");
+    a = await verAcomp(p.segredo);
+    expect(a.etapa).toBe("entregue");
+    expect(a.previsao).toBeNull();
+    // Ler 20 vezes não gera baixa nem ticket (RC-01).
+    for (let i = 0; i < 20; i++) await ver(p.segredo);
+    expect(await efeitos(p.pedidoId)).toEqual(antes);
+  });
+
+  it("entrega: pronto mostra o tempo do bairro; o Entregue da casa vira 'Saiu para entrega' (o motoboy é da E29); o link vale 24 h depois do fim", async () => {
+    const p = await pagarEConfirmar({ receber: "entrega", itens: [{ produtoId: burger, quantidade: 1 }] });
+    await tocar(p.pedidoId, "pronto");
+    let a = await verAcomp(p.segredo);
+    expect(a.etapa).toBe("pronto");
+    // Pronto na entrega: a embalagem (padrão 2 min) mais o tempo do bairro; nada de fila.
+    const pronto = Date.parse(a.previsao!.previstoPara!) - Date.parse(a.calculadoEm);
+    expect(pronto).toBeGreaterThanOrEqual(MINUTOS_DO_BAIRRO * 60_000);
+    expect(pronto).toBeLessThanOrEqual((MINUTOS_DO_BAIRRO + 2 + 5) * 60_000);
+    expect(a.pedidosAFrente).toBeNull();
+    const retirada = await retiradaDe(p.pedidoId);
+    await pegarRetirada(db, atendente, { retiradaId: retirada });
+    // Na entrega, o Peguei não muda a etapa (ainda não saiu).
+    expect((await verAcomp(p.segredo)).etapa).toBe("pronto");
+    await entregarRetirada(db, atendente, { retiradaId: retirada });
+    a = await verAcomp(p.segredo);
+    expect(a.etapa).toBe("saiu_para_entrega");
+    // A previsão: a hora da saída mais o tempo do bairro.
+    const falta = Date.parse(a.previsao!.previstoPara!) - Date.parse(a.calculadoEm);
+    expect(falta).toBeGreaterThan((MINUTOS_DO_BAIRRO - 1) * 60_000);
+    expect(falta).toBeLessThanOrEqual((MINUTOS_DO_BAIRRO + 5) * 60_000);
+    // O pedido fechou (Pago e Entregue). O link vale mais 24 h e depois some (igual a inexistente).
+    expect((await ver(p.segredo, daqui(23)))?.acompanhamento?.etapa).toBe("saiu_para_entrega");
+    expect(await ver(p.segredo, daqui(25))).toBeNull();
+  });
+
+  it("pedido parado (sem fim) vale no máximo 7 dias; pagamento a devolver vale enquanto o dinheiro não volta, e 24 h depois da devolução", async () => {
+    const p = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }] });
+    expect(await ver(p.segredo, daqui(6 * 24))).not.toBeNull();
+    expect(await ver(p.segredo, daqui(7 * 24 + 1))).toBeNull();
+    // A loja pausou no meio do pagamento: pagou e não deu para fazer, o dinheiro volta sozinho.
+    const d = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }] });
+    const txid = (await sql<{ txid: string }>`SELECT lp.txid FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id WHERE o.chave = ${d.chave}`.execute(db)).rows[0]!.txid;
+    await pausarVenda(db, gerente, { canal: "delivery", minutos: 30, motivo: "Teste do acompanhamento" });
+    try {
+      const { aviso } = await pix.pagar(txid);
+      expect((await tratarAvisoPix(db, pix, aviso)).resultados).toEqual(["loja_fechada"]);
+    } finally {
+      await abrirSempre(db);
+    }
+    expect((await ver(d.segredo))?.situacao).toBe("a_devolver");
+    // O pedido foi cancelado agora; 3 dias depois, com o dinheiro ainda a devolver, o link continua valendo.
+    expect((await sql`SELECT 1 FROM pedido_fim WHERE pedido_id = ${d.pedidoId} AND situacao = 'cancelado'`.execute(db)).rows).toHaveLength(1);
+    expect((await ver(d.segredo, daqui(72)))?.situacao).toBe("a_devolver");
+    // Quem devolve é o worker (no servidor, com o papel dele): o simulador com a conexão do sistema, não a da loja.
+    await processarDevolucoesOnline(db, { pix: new ProvedorPixSimulado(db), cartao: null });
+    expect((await ver(d.segredo))?.situacao).toBe("devolvido");
+    expect((await ver(d.segredo, daqui(23)))?.situacao).toBe("devolvido");
+    expect(await ver(d.segredo, daqui(25))).toBeNull();
+    // A devolução não tem etapas de cozinha.
+    expect((await ver(d.segredo))?.acompanhamento).toBeNull();
+  });
+
+  it("posição na fila e previsão: as da estimativa da cozinha (capacidade por quem entrou), mais o prazo a mais e o bairro; a fila anda", async () => {
+    // Um pedido do balcão chega antes e ocupa a chapa.
+    const { pedidoId: balcao } = await abrirPedido(db, atendente, { tipo: "balcao", nome: "Balcão Antes" });
+    const { rodadaId: rb } = await lancarItem(db, atendente, { pedidoId: balcao, produtoId: burger, quantidade: 3 });
+    await enviarRodada(db, atendente, { pedidoId: balcao, rodadaId: rb });
+    const p = await pagarEConfirmar({ receber: "entrega", itens: [{ produtoId: burger, quantidade: 1 }] });
+    const rodada = (await sql<{ id: number }>`SELECT id FROM pedido_rodada WHERE pedido_id = ${p.pedidoId} AND estado = 'enviada'`.execute(db)).rows[0]!.id;
+    const a = await verAcomp(p.segredo);
+    // A mesma conta da cozinha (lida agora, pelo papel do app): o preparo pela fila + prazo a mais + o tempo do bairro,
+    // com o horário arredondado para cima de 5 em 5 minutos no relógio.
+    const c = await lerCenario(db, unidadeId);
+    const e = estimarRodadaNoCenario(c, rodada, true)!;
+    expect(a.pedidosAFrente).toBe(e.pedidosAFrente);
+    expect(a.pedidosAFrente).toBeGreaterThanOrEqual(1);
+    const alvo = c.agora.getTime() + (e.prontoS + PRAZO_EXTRA * 60 + MINUTOS_DO_BAIRRO * 60) * 1000;
+    const previsto = Date.parse(a.previsao!.previstoPara!);
+    expect(new Date(previsto).getUTCMinutes() % 5).toBe(0);
+    expect(previsto).toBeGreaterThanOrEqual(alvo - 5 * 60_000);
+    expect(previsto).toBeLessThanOrEqual(alvo + 5 * 60_000);
+    // O balcão fica pronto: um pedido a menos na frente.
+    await tocarItens(db, cozinha.token, { ticketItemIds: await ticketItens(balcao), para: "pronto" });
+    const depois = await verAcomp(p.segredo);
+    expect(depois.pedidosAFrente).toBe(a.pedidosAFrente! - 1);
+    // O prometido no envio era bem menor que a previsão de agora: a página avisa que a previsão mudou.
+    await sql`INSERT INTO rodada_estimativa (rodada_id, motivo, pronto_s, previsto_para, faixa_de, faixa_ate, em)
+      VALUES (${rodada}, 'envio', 1, now() - interval '1 hour', 0, 5, now() - interval '1 hour')`.execute(db);
+    expect((await verAcomp(p.segredo)).previsao!.mudou).toBe(true);
+  });
+});
+
+describe("a conta do cliente e a exclusão a pedido (LGPD)", () => {
+  it("a conta lista só os próprios pedidos e pede um link novo; de outra conta ou de convidado: não encontrado; teto de links", async () => {
+    const eu = await novaConta();
+    const outra = await novaConta();
+    const p = await pagarEConfirmar({ receber: "retirada", contaId: eu.contaId });
+    const convidado = await pagarEConfirmar({ receber: "retirada" });
+    const lista = await pedidosDaConta(loja, eu.contaId);
+    const meu = lista.find((x) => x.texto && x.receber === "retirada")!;
+    expect(lista.map((x) => x.texto)).toEqual(["Em andamento"]);
+    expect((await verContaDoCliente(loja, eu.segredo))!.pedidos).toEqual(lista);
+    expect(await pedidosDaConta(loja, outra.contaId)).toEqual([]);
+    // Um link novo, do mesmo pedido, que abre o acompanhamento.
+    const { acompanhar } = await linkDoPedidoDaConta(loja, eu.segredo, { ref: meu.ref });
+    expect(acompanhar).not.toBe(p.segredo);
+    expect((await ver(acompanhar))?.acompanhamento?.etapa).toBe("recebido");
+    // Outra conta, o pedido do convidado, um número inventado, sem sessão: nada.
+    const refConvidado = (await sql<{ id: number }>`SELECT id FROM loja_pedido WHERE chave = ${convidado.chave}`.execute(db)).rows[0]!.id;
+    expect((await erroDe(linkDoPedidoDaConta(loja, outra.segredo, { ref: meu.ref }))).codigo).toBe("nao_encontrado");
+    expect((await erroDe(linkDoPedidoDaConta(loja, eu.segredo, { ref: refConvidado }))).codigo).toBe("nao_encontrado");
+    expect((await erroDe(linkDoPedidoDaConta(loja, eu.segredo, { ref: 2_000_000_000 }))).codigo).toBe("nao_encontrado");
+    expect((await erroDe(linkDoPedidoDaConta(loja, null, { ref: meu.ref }))).codigo).toBe("nao_autenticado");
+    expect((await erroDe(linkDoPedidoDaConta(loja, eu.segredo, { ref: "1" }))).codigo).toBe("dados_invalidos");
+    // O teto de links por pedido (o mesmo do "Pagar"): o 21º é recusado.
+    for (let i = 2; i < LINKS_POR_PEDIDO; i++) await linkDoPedidoDaConta(loja, eu.segredo, { ref: meu.ref });
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link WHERE loja_pedido_id = ${meu.ref}`.execute(db)).rows[0]!.n).toBe(LINKS_POR_PEDIDO);
+    expect((await erroDe(linkDoPedidoDaConta(loja, eu.segredo, { ref: meu.ref }))).codigo).toBe("conflito");
+  });
+
+  it("apagar a conta a pedido invalida na hora todos os links dos pedidos dela (o do Pagar e os da conta)", async () => {
+    const eu = await novaConta();
+    const p = await pagarEConfirmar({ receber: "entrega", contaId: eu.contaId });
+    const [meu] = await pedidosDaConta(loja, eu.contaId);
+    const { acompanhar } = await linkDoPedidoDaConta(loja, eu.segredo, { ref: meu!.ref });
+    expect(await ver(p.segredo)).not.toBeNull();
+    expect(await ver(acompanhar)).not.toBeNull();
+    await apagarContaDoCliente(loja, eu.segredo, { confirmar: true });
+    expect(await ver(p.segredo)).toBeNull();
+    expect(await ver(acompanhar)).toBeNull();
+    expect(await pedidosDaConta(loja, eu.contaId)).toEqual([]);
+    // O pedido continua na cozinha (a exclusão apaga dados pessoais, não o pedido).
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM producao_ticket t JOIN pedido_rodada r ON r.id = t.rodada_id WHERE r.pedido_id = ${p.pedidoId}`.execute(db)).rows[0]!.n).toBe(1);
+  });
+});
+
+describe("o papel da loja (erp_loja) no acompanhamento", () => {
+  it("da devolução, só a hora (e o que os gatilhos já liam); nada do provedor; o resumo do link, nunca o código", async () => {
+    await expect(sql`SELECT loja_pagamento_id, estado, estornado_em FROM loja_estorno LIMIT 1`.execute(loja)).resolves.toBeDefined();
+    for (const coluna of ["id_pagamento", "id_devolucao", "valor_centavos", "erro", "provedor"])
+      await expect(sql`SELECT ${sql.ref(coluna)} FROM loja_estorno LIMIT 1`.execute(loja), coluna).rejects.toThrow(/permission denied|permissão negada/);
+    // Nada muda no link (só inserir): nem apagar, nem trocar o resumo.
+    await expect(sql`DELETE FROM loja_pedido_link WHERE false`.execute(loja)).rejects.toThrow(/permission denied|permissão negada/);
+    await expect(sql`UPDATE loja_pedido_link SET criado_em = now() WHERE false`.execute(loja)).rejects.toThrow(/permission denied|permissão negada/);
+    // O banco guarda 32 bytes de resumo; o código (43 letras) não aparece em tabela nenhuma.
+    const p = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }] });
+    const linhas = (await sql<{ resumo: Buffer }>`SELECT l.resumo FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id WHERE o.chave = ${p.chave}`.execute(db)).rows;
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0]!.resumo.length).toBe(32);
+    expect(linhas[0]!.resumo.toString("base64url")).not.toBe(p.segredo);
+    const achou = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM limite_publico WHERE chave LIKE ${`%${p.segredo}%`}`.execute(db)).rows[0]!.n;
+    expect(achou).toBe(0);
+  });
+});

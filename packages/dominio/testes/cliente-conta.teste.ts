@@ -157,6 +157,8 @@ describe("entrar sem senha (código no e-mail, pelo simulador)", () => {
       carrinho: null,
       funcionario: false,
       convenios: { empresas: [], codigosAguardando: [] },
+      // Os pedidos online da conta (E28, decisão 0068): nenhum ainda.
+      pedidos: [],
     });
     const contaId = (await contaDaSessao(db, segredo))!.contaId;
     expect((await sql<{ versao: string }>`SELECT versao FROM cliente_aceite WHERE conta_id = ${contaId}`.execute(db)).rows).toEqual([{ versao: VERSAO_DO_ACEITE }]);

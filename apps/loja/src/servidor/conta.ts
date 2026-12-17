@@ -22,6 +22,7 @@ import {
   guardarNaContaDoCliente,
   ligarContaAoConvenio,
   ligarContaAoFuncionario,
+  linkDoPedidoDaConta,
   limitarRequisicoes,
   mudarDadosDoCliente,
   pedirCodigoDeEntrada,
@@ -112,7 +113,7 @@ export async function verConta(req: Request): Promise<Response> {
   }
 }
 
-const ACOES = ["codigo", "entrar", "dados", "guardar", "sair", "sair-de-todos", "apagar", "funcionario", "funcionario-desligar", "convenio", "convenio-desligar"] as const;
+const ACOES = ["codigo", "entrar", "dados", "guardar", "sair", "sair-de-todos", "apagar", "funcionario", "funcionario-desligar", "convenio", "convenio-desligar", "acompanhar"] as const;
 type AcaoDaConta = (typeof ACOES)[number];
 const GRUPO: Record<AcaoDaConta, Grupo> = {
   codigo: "codigo",
@@ -126,6 +127,8 @@ const GRUPO: Record<AcaoDaConta, Grupo> = {
   "funcionario-desligar": "mexer",
   convenio: "convenio",
   "convenio-desligar": "mexer",
+  // Um link novo para um pedido da conta (E28, decisão 0068).
+  acompanhar: "mexer",
 };
 
 /** POST /api/loja/conta/<ação>. */
@@ -168,6 +171,8 @@ export async function agirNaConta(req: Request, { params }: { params: Promise<{ 
         return json(await ligarContaAoConvenio(db, segredo, corpo, { ip: ipDe(req) }));
       case "convenio-desligar":
         return json(await desligarContaDoConvenio(db, segredo));
+      case "acompanhar":
+        return json(await linkDoPedidoDaConta(db, segredo, corpo));
     }
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);

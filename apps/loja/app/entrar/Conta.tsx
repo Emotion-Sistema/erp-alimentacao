@@ -3,11 +3,13 @@
 /**
  * Sua conta na loja online (E26 parte 2, decisão 0053; RC-21). Conta OPCIONAL: quem não quiser pede como convidado, só
  * com nome e telefone. Entrar sem senha: um código de 6 números chega no e-mail (em ambiente de teste, o código aparece
- * aqui, com o aviso). Na primeira vez: nome, telefone e o aceite. Na conta: os dados, "pedir de novo", o desconto de
- * funcionário, o convênio da empresa, sair (deste ou de todos os aparelhos) e apagar a conta.
+ * aqui, com o aviso). Na primeira vez: nome, telefone e o aceite. Na conta: os dados, os pedidos (com o link de
+ * acompanhamento, E28), "pedir de novo", o desconto de funcionário, o convênio da empresa, sair (deste ou de todos os
+ * aparelhos) e apagar a conta.
  */
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ENDERECO_DA_PRIVACIDADE, telefoneNaTela, TEXTO_DO_ACEITE, VERSAO_DO_ACEITE, type ContaDoCliente } from "@erp/dominio/cliente-conta";
+import { PedidosDaConta } from "../meu-pedido/MeusPedidos";
 
 /** O carrinho, o endereço e o nome guardados neste navegador (o mesmo nome que a loja usa). */
 const CARRINHO_DO_APARELHO = "emotion-loja-carrinho-v1";
@@ -216,6 +218,9 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
           </button>
         </form>
       </section>
+
+      {/* Os pedidos online da conta, com o "Acompanhar" (E28, decisão 0068). */}
+      {conta.pedidos.length > 0 && <PedidosDaConta pedidos={conta.pedidos} />}
 
       <section className="lo-cartao" aria-labelledby="lo-pedir-titulo">
         <h2 id="lo-pedir-titulo">Pedir de novo</h2>
