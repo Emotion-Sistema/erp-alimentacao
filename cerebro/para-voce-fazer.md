@@ -4,6 +4,9 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [ ] 👉 (17/12) Responder às hipóteses H1 a H10 da decisão 0068 (acompanhar o pedido online) na página de andamento: "ok" ou o número que quer mudar.
+- [ ] 👉 (17/12) Responder à H7 da decisão 0062: o contador externo continua vendo o menu "Ligar minha conta da loja online"? "tirar" ou "deixar".
+
 - [x] ✔ 15/12/2026 (página de andamento): hipóteses das decisões **0057** (pagamento online, parte 1) e **0058** (cartão e devolução) aprovadas com "ok".
 - [ ] 👉 Layout novo (decisão 0042, terminado em 08/12/2026): olhar as fotos de antes e depois e passear na homologação com um sócio, o gerente, o caixa, o atendente e a cozinheira (no computador e no celular).
 - [x] ✔ 15/12/2026 (página de andamento): **Sim**, o financeiro vê os Custos do estoque. **Ajuste feito em 16/12/2026** na branch `fix/permissoes-respostas-1512` (decisão 0064, ação `custos.ver_estoque`, só para ler; o item voltou ao menu dele). Pergunta era: o **financeiro** deve ver os **Custos do estoque**? Hoje o servidor exige uma área do estoque, então o item saiu do menu dele.
