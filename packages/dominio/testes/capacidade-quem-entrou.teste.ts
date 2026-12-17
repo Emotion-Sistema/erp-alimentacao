@@ -225,10 +225,9 @@ describe("capacidade por quem entrou nos tablets (decisão 0065)", () => {
     // Uma pessoa por cargo nesta loja, posta direto no tablet (como se tivesse ficado presa: tela trocada com ela dentro).
     // Quem opera a tela é a regra de cada toque (decisão 0064): na tela da cafeteria, `producao.cafeteria`; nas outras,
     // `producao.operar`. Os cargos da cafeteria fora da cozinha (atendente, supervisor e gerentes) estão escritos na função;
-    // com a matriz da 0064 junta, eles têm de ser os mesmos da ação `producao.cafeteria`.
+    // eles têm de ser os mesmos da ação `producao.cafeteria` da matriz (decisão 0064).
     const DA_CAFETERIA: readonly string[] = ["atendente", "supervisor", "gerente", "gerente_geral"];
-    const exclusivas = ACOES_EXCLUSIVAS as Partial<Record<string, readonly string[]>>;
-    if (exclusivas["producao.cafeteria"]) expect([...exclusivas["producao.cafeteria"]].sort()).toEqual([...(ACOES_EXCLUSIVAS["producao.operar"] ?? []), ...DA_CAFETERIA].sort());
+    expect([...(ACOES_EXCLUSIVAS["producao.cafeteria"] ?? [])].sort()).toEqual([...(ACOES_EXCLUSIVAS["producao.operar"] ?? []), ...DA_CAFETERIA].sort());
     const operaCozinha = (c: Cargo) => pode(c, "producao.operar");
     const operaCafeteria = (c: Cargo) => operaCozinha(c) || DA_CAFETERIA.includes(c);
     const misto = await cadastrarEstacao(db, gerente, { nome: nome("Tablet C") });

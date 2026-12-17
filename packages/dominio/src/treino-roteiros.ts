@@ -527,7 +527,7 @@ export const ROTEIROS: readonly Roteiro[] = [
     arquivo: "supervisor.md",
     logins: ["supervisor"],
     aparelho: "Celular da loja.",
-    intro: "O supervisor cuida do salão: autoriza o caixa, acompanha as alterações de pedido e o estoque de bebidas, cafeteria e potes de sorvete. A cozinha ele só vê.",
+    intro: "O supervisor cuida do salão: autoriza o caixa, acompanha as alterações de pedido e o estoque de bebidas, cafeteria e potes de sorvete. A cozinha ele só vê. No tablet da cafeteria ele pode trabalhar (Iniciar e Pronto), entrando com o próprio código de 4 números, que ele define em Minha conta (decisão 0064).",
     tarefas: [
       {
         codigo: "supervisor-autorizar",

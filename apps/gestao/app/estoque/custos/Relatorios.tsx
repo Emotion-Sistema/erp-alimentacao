@@ -184,14 +184,14 @@ export function Relatorios({ contexto }: { contexto: ContextoDoEstoque }) {
             { id: "personalizado", texto: "Personalizado", icone: "calendario", aoEscolher: () => setDetalhe("personalizado") },
           ]}
         />
-        {/* A área também em pílulas, como o período (só para quem cuida de mais de uma). */}
-        {contexto.areas.length > 1 && (
+        {/* A área também em pílulas, como o período (só para quem vê mais de uma; o financeiro vê todas, decisão 0064). */}
+        {contexto.areasDosCustos.length > 1 && (
           <PeriodosDoPainel
             rotulo={T.area}
             atual={filtro.area || TODAS}
             opcoes={[
               { id: TODAS, texto: TE.painel.todas, aoEscolher: () => escolherArea("") },
-              ...contexto.areas.map((a) => ({ id: a.valor, texto: a.texto, aoEscolher: () => escolherArea(a.valor) })),
+              ...contexto.areasDosCustos.map((a) => ({ id: a.valor, texto: a.texto, aoEscolher: () => escolherArea(a.valor) })),
             ]}
           />
         )}

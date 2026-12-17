@@ -4,7 +4,7 @@ import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
 import { CARGOS, CARGOS_COM_SEGUNDO_FATOR, pode, podeAtribuir } from "./permissoes";
 import { hashSenha, SENHA_MINIMO } from "./senha";
-import { ajustarAtivas } from "./estacao";
+import { ajustarAtivas, naOrdemDosTablets } from "./estacao";
 import { cpfDoCadastro, cpfsVigentes, decifrarCpf, donoDoCpf, gravarCpf, resumoDoCpf } from "./funcionario-cpf";
 import { cpfFormatado, cpfMascarado, formatarMatricula } from "./matricula-comum";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
@@ -449,7 +449,8 @@ export async function tirarCargo(db: Banco, ator: Ator | null, usuarioId: number
   const alvo = await conferirAlvo(db, quem, usuarioId, "tirar_cargo", cargo);
   if (!alvo.cargosAlvo.includes(cargo)) throw new ErroDeRegra("conflito", "Essa pessoa não tem esse cargo.");
   if (alvo.cargosAlvo.length === 1) throw new ErroDeRegra("conflito", "Este é o único cargo da pessoa. Para tirar o acesso, desligue o usuário.");
-  await db.transaction().execute(async (trx) => {
+  // Tablets dela, depois a linha dela, depois as presenças (decisão 0064, item e).
+  await naOrdemDosTablets(db, usuarioId, async (trx) => {
     const atuais = await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo, cargo);
     if (atuais.length <= 1) throw new ErroDeRegra("conflito", "Este é o único cargo da pessoa. Para tirar o acesso, desligue o usuário.");
     const agora = new Date();
@@ -481,7 +482,8 @@ export async function tirarCargo(db: Banco, ator: Ator | null, usuarioId: number
 export async function desligarUsuario(db: Banco, ator: Ator | null, usuarioId: number): Promise<void> {
   const quem = await exigir(db, ator, "usuarios.gerenciar", { tipo: "usuario", id: usuarioId });
   const alvo = await conferirAlvo(db, quem, usuarioId, "desligar");
-  await db.transaction().execute(async (trx) => {
+  // Tablets dela, depois a linha dela, depois as sessões e as presenças (decisão 0064, item e).
+  await naOrdemDosTablets(db, usuarioId, async (trx) => {
     await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo);
     const agora = new Date();
     const r = await trx.updateTable("usuario").set({ ativo: false, desligado_em: agora }).where("id", "=", usuarioId).where("ativo", "=", true).executeTakeFirst();

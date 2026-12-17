@@ -9,6 +9,7 @@ import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
+import { tirarQuemNaoOpera, travarEstacoes } from "./estacao";
 import { posicaoDaGravacao, reposicionar, travarLista } from "./posicao";
 import { exigir, type Ator } from "./sessao";
 import { AREAS_DE_PRODUCAO, CAPACIDADE_MAXIMA, type TipoDeProducao } from "./tipos-producao-comum";
@@ -82,13 +83,15 @@ export async function salvarTipoDeProducao(db: Banco, ator: Ator | null, dados: 
       const posicao = posicaoDaGravacao(d, antes, s.ativo);
       const reordenados = posicao === undefined ? [] : await reposicionar(trx, "tipo_producao", s.id, posicao);
       if (reordenados.length) s = await trx.selectFrom("tipo_producao").select(colunas).where("id", "=", s.id).executeTakeFirstOrThrow();
+      // A área mudou: nos tablets que mostram este tipo, quem não opera mais a tela sai (decisão 0064).
+      const sairam = antes && antes.area !== s.area ? await tirarDasTelasDoTipo(trx, s.id, quem.usuarioId) : [];
       await auditar(trx, {
         usuarioId: quem.usuarioId,
         acao: "cadastros.gerenciar",
         resultado: "permitido",
         alvoTipo: "tipo_producao",
         alvoId: s.id,
-        detalhes: { operacao: d.id ? "alterar" : "criar", antes: antes ?? null, depois: s, ...(reordenados.length ? { reordenados } : {}) },
+        detalhes: { operacao: d.id ? "alterar" : "criar", antes: antes ?? null, depois: s, ...(reordenados.length ? { reordenados } : {}), ...(sairam.length ? { sairam } : {}) },
         ip: quem.ip,
       });
       return s;
@@ -100,4 +103,31 @@ export async function salvarTipoDeProducao(db: Banco, ator: Ator | null, dados: 
     if (code === "23514") throw new ErroDeRegra("dados_invalidos", "Algum campo está fora do permitido. Confira os campos.");
     throw e;
   }
+}
+
+/**
+ * Mudou a área do tipo (ex.: "Café" passou da cafeteria para a cozinha): em cada tablet cuja tela de agora mostra o tipo,
+ * quem não opera mais a tela sai, com registro (decisão 0064, item 4; achado da 3ª revisão). Sem isso, o atendente ativo
+ * num tablet que só mostrava o "Café" ficava preso: a tela virou da cozinha e ele não aparecia mais para sair.
+ *
+ * Ordem das travas: a lista de tipos (exclusiva, 1º comando da gravação), a linha do tipo e, aqui, as estações, todas de
+ * uma vez e em ordem de id; depois, as presenças. A troca de tela pega a lista de tipos compartilhada antes da estação:
+ * ou ela termina antes (e a lista abaixo já vê a tela nova), ou espera esta gravação (e lê a área nova). A entrada, a
+ * saída e o toque não pegam a lista de tipos; travam a estação e esperam por esta gravação, ou ela espera por eles.
+ */
+async function tirarDasTelasDoTipo(trx: Banco, tipoId: number, por: number): Promise<{ estacaoId: number; usuarios: number[] }[]> {
+  const estacoes = (
+    await sql<{ id: number }>`
+      SELECT e.id FROM estacao e
+      CROSS JOIN LATERAL (SELECT x.tela, x.tipos FROM estacao_tela x WHERE x.estacao_id = e.id ORDER BY x.id DESC LIMIT 1) t
+      WHERE e.revogada_em IS NULL AND t.tela = 'tipos' AND ${tipoId}::int = ANY(t.tipos)
+      ORDER BY e.id`.execute(trx)
+  ).rows.map((r) => r.id);
+  await travarEstacoes(trx, estacoes);
+  const sairam: { estacaoId: number; usuarios: number[] }[] = [];
+  for (const estacaoId of estacoes) {
+    const usuarios = await tirarQuemNaoOpera(trx, estacaoId, { por, motivo: "area_do_tipo", tipoId });
+    if (usuarios.length) sairam.push({ estacaoId, usuarios });
+  }
+  return sairam;
 }

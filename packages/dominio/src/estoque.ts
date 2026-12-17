@@ -1223,6 +1223,24 @@ export async function exigirAlgumaArea(db: Banco, ator: Ator | null): Promise<{ 
   return { ator: ator!, areas };
 }
 
+/**
+ * Áreas dos Custos do estoque (só leitura; decisão 0064): com `custos.ver_estoque`, todas as áreas, mesmo sem cuidar de
+ * nenhuma (o financeiro); sem ela, as áreas que a pessoa cuida (`exigirAlgumaArea`). Serve só aos relatórios de custos:
+ * nenhuma gravação do estoque passa por aqui.
+ */
+export async function exigirAreasDosCustos(db: Banco, ator: Ator | null): Promise<{ ator: Ator; areas: AreaEstoque[] }> {
+  if (ator && pode(ator.cargoAtivo, "custos.ver_estoque")) {
+    const a = await exigir(db, ator, "custos.ver_estoque", { tipo: "estoque" });
+    return { ator: a, areas: [...AREAS_ESTOQUE] };
+  }
+  return exigirAlgumaArea(db, ator);
+}
+
+/** O painel das áreas dadas, para os relatórios de custos (o valor só com custos.ver; contagem aberta continua cega). */
+async function painelParaOsCustos(db: Banco, ator: Ator, areas: readonly AreaEstoque[]): Promise<ItemDoPainel[]> {
+  return esconderEmContagem(db, ator, await carregarPainel(db, areas, pode(ator.cargoAtivo, "custos.ver")));
+}
+
 export type SaldoDaArea = {
   area: AreaEstoque;
   /** Quantidades: nulas enquanto há contagem aberta do item nesta área (contagem cega; só a gestão vê). */
@@ -2239,6 +2257,8 @@ export const motorDoEstoque = {
   assinar,
   exigirAreas,
   exigirAlgumaArea,
+  exigirAreasDosCustos,
+  painelParaOsCustos,
   hoje,
   quantidadeNaBase,
   areasPadrao,

@@ -545,7 +545,11 @@ export const revogar = seguroComId(async (req, p) => {
 export const telaEstacao = seguro(async (req) => {
   const tela = await telaDaEstacao(obterBanco(), tokenDaEstacao(req));
   const a = await atorDaEstacao(obterBanco(), tokenDaEstacao(req));
-  return json({ ...tela, acoes: a ? ACOES.filter((x) => pode(a.cargoAtivo, x)) : [] });
+  // Só o que o tablet usa: se a pessoa ativa opera ESTA tela (na da cafeteria, producao.cafeteria; nas outras,
+  // producao.operar; decisão 0064). A lista de permissões do cargo não vai ao aparelho. Serve só para mostrar os botões:
+  // cada toque confere de novo no servidor.
+  const podeOperar = !!a && pode(a.cargoAtivo, tela.cafeteria ? "producao.cafeteria" : "producao.operar");
+  return json({ ...tela, podeOperar });
 });
 
 export const entrarEstacao = seguro(async (req) => {
@@ -1098,15 +1102,10 @@ export const contarItem = daArea(registrarContagem);
 export const fecharUmaContagem = daArea(fecharContagem);
 export const cancelarUmaContagem = daArea(cancelarContagem);
 
-// Relatórios (só leitura; valores só com custos.ver)
-export const verRelatorioDePerdas = seguro(async (req) => {
-  const { db, a } = await comAlgumaArea(req);
-  return json(await relatorioDePerdas(db, a, filtroDaUrl(req)));
-});
-export const verRelatorioDeContagens = seguro(async (req) => {
-  const { db, a } = await comAlgumaArea(req);
-  return json(await relatorioDeContagens(db, a, filtroDaUrl(req)));
-});
+// Relatórios (só leitura; valores só com custos.ver). Abrem para quem cuida de alguma área ou, só para ler, para quem tem
+// custos.ver_estoque (o financeiro, decisão 0064): o domínio confere (`exigirAreasDosCustos`) antes de ler o filtro.
+export const verRelatorioDePerdas = seguro(async (req) => json(await relatorioDePerdas(obterBanco(), await ator(req), filtroDaUrl(req))));
+export const verRelatorioDeContagens = seguro(async (req) => json(await relatorioDeContagens(obterBanco(), await ator(req), filtroDaUrl(req))));
 /** `custos.ver` (o domínio confere). */
 export const verValorDoEstoque = seguro(async (req) => json(await valorDoEstoquePorArea(obterBanco(), await ator(req))));
 /** Dinheiro em risco (D1, ideia nº 15): R$ que vence em 3 e 7 dias. `custos.ver` (o domínio confere). */
