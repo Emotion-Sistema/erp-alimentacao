@@ -160,7 +160,7 @@ export async function listarUsuarios(db: Banco, ator: Ator | null): Promise<Usua
       segundoFatorConfigurado: !!u.totp_segredo,
       ultimoAcesso: acessos.get(u.id) ?? null,
       ...(alcanca(u) ? { cpf: cpfDaLista(cpfs.get(u.id)) } : {}),
-      desconto: chaves.get(u.id) ?? { ligado: false, origem: null, mudadoEm: null, mudadoPor: null },
+      desconto: chaves.get(u.id) ?? { ligado: false, origem: null, mudadoEm: null, mudadoPor: null, contadorExterno: false },
     };
   });
 }
@@ -267,7 +267,8 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
         segundoFatorConfigurado: false,
         ultimoAcesso: null,
         cpf: { situacao: "informado", mascarado: cpfMascarado(cpf) },
-        // A chave do desconto nasce com o primeiro cargo, pelo padrão do banco (decisão 0062: "sim", menos o contador).
+        // A chave do desconto nasce com o primeiro cargo, pelo padrão do banco (decisão 0062: "sim", menos o contador; o
+        // contador nunca tem, migração 0084).
         // Lida pela `trx` (nada por `db` dentro da transação).
         desconto: await chaveDoDesconto(trx, u.id),
       };
@@ -362,20 +363,25 @@ async function readmitir(
     ip: quem.ip,
   });
   const cifrado = (await cpfsVigentes(trx, [usuarioId])).get(usuarioId);
-  // A chave do desconto (decisão 0062; hipótese H11 da 0063): dar o cargo não mexe nela. Quem já tinha chave volta com ela
-  // como estava (a gerência muda, se quiser), MESMO voltando como contador; quem não tinha (desligado antes da 0080)
-  // ganha o padrão do cadastro pelo gatilho do cargo, com quem trouxe de volta como autor. Aqui só se lê.
+  // A chave do desconto (decisão 0062; H11 da 0063, respondida em 17/12/2026): dar o cargo não mexe nela. Quem já tinha
+  // chave volta com ela como estava (a gerência muda, se quiser); quem não tinha (desligado antes da 0080) ganha o padrão
+  // do cadastro pelo gatilho do cargo, com quem trouxe de volta como autor. Quem volta como contador fica SEM o desconto
+  // mesmo com a chave "sim" gravada: a regra do banco (migração 0084) anula, e a chave não é regravada aqui (ninguém da
+  // gerência escolheu "não"; se a pessoa ganhar outro cargo, a chave dela volta a valer). Aqui só se lê.
   const desconto = await chaveDoDesconto(trx, usuarioId);
   return { ...u, cargos: [d.cargo], codigoDefinido: false, codigoBloqueado: false, segundoFatorConfigurado: false, ultimoAcesso: null, cpf: cpfDaLista(cifrado), readmitida: true, desconto };
 }
 
 /**
- * Como a chave do desconto vai ficar se a pessoa voltar com `cargo` (H11 da decisão 0063): com linha, o valor de agora;
- * sem linha (desligada antes da 0080), o padrão do cadastro do gatilho do banco: "sim", menos o contador.
+ * Se a pessoa vai ter o desconto ao voltar com `cargo` (H11 da decisão 0063): como contador, nunca (migração 0084: na
+ * volta, o contador é o único cargo vigente). Com outro cargo: com linha, a chave GRAVADA (não o valor que vale hoje: a
+ * pessoa desligada ainda tem os cargos de antes, e um ex-contador com "sim" que volta como atendente volta com "sim");
+ * sem linha (desligada antes da 0080), o padrão do cadastro do gatilho do banco ("sim").
  */
 async function descontoNaVolta(trx: Banco, usuarioId: number, cargo: string): Promise<boolean> {
-  const k = await chaveDoDesconto(trx, usuarioId);
-  return k.origem === null ? cargo !== "contador" : k.ligado;
+  if (cargo === "contador") return false;
+  const k = (await sql<{ ligado: boolean }>`SELECT ligado FROM funcionario_desconto_chave WHERE usuario_id = ${usuarioId}`.execute(trx)).rows[0];
+  return k?.ligado ?? true;
 }
 
 /**

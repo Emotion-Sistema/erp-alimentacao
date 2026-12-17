@@ -10,7 +10,8 @@
   0067; sem conflito). A revisão da junção com a 0080 deu **APROVADO COM AJUSTES**; os ajustes foram feitos (seção
   "Revisão da junção com a 0080", abaixo). Falta só juntar o PR 320 na main.
   Hipóteses H1 a H10 aprovadas pelo responsável em 16/12/2026 ("ok" na página de andamento). **H11 (a chave do desconto
-  na volta) aguarda o "ok" do responsável.**
+  na volta) respondida pelo responsável em 17/12/2026:** "o contador externo não tem desconto; é terceirizado" (migração
+  **0084**, branch `fix/contador-sem-desconto`; veja a H11 abaixo e a decisão 0062, item 9).
 - Assunto da sessão: cadastro de funcionários e login (RC-12; RC-17; RC-21 para o cuidado com o CPF; continua as decisões
   0011 e 0042, parte 9)
 
@@ -250,7 +251,7 @@ COM AJUSTES**. O que mudou:
      a gerência pode desligar a chave na ficha da pessoa. A previsão vem do servidor, só para quem vê a chave na lista
      (`usuarios.ver`); hoje todo cargo que traz gente de volta (`usuarios.gerenciar`) tem `usuarios.ver`, e um teste
      trava isso. Só sócio investidor, administrador e sócio gerente dão o cargo de contador, e os três mudam a chave;
-   - a regra virou a hipótese H11, para o responsável confirmar.
+   - a regra virou a hipótese H11, para o responsável confirmar (respondida em 17/12/2026: veja a H11).
 2. **BAIXO, o "caminho A5" da 0062 dizia que a reativação não existe.** Atualizado lá: a volta existe, passa pela regra
    do primeiro cargo, e o risco continua só com o direito TEMP, que a implantação não dá.
 3. **BAIXO, CPF de teste com todos os dígitos iguais.** Pelo relógio, só 999999999 tem os 9 dígitos iguais. O ajuste
@@ -278,12 +279,25 @@ números é sempre a matrícula; usuário antigo só de números vira `antigo.N`
 - **H9.** A gestão pode informar o CPF de uma pessoa desligada (para ligar a volta).
 - **H10.** "A gestão é avisada" = o aviso na própria gaveta do cadastro, antes de confirmar (não vai aviso no sino).
 
-### Hipótese H11, a confirmar pelo responsável (revisão da junção com a 0080, 16/12/2026)
-- **H11.** Na volta, a chave "Desconto de funcionário" (decisão 0062) fica **como estava**: quem voltou não ganha nem perde
-  o desconto por ter voltado. Quem não tem a chave (foi desligado antes da 0080) ganha o padrão do cadastro: "sim",
-  menos o contador. **Caso que pede atenção:** quem tinha "sim" e volta como **contador externo** continua com "sim",
-  mas um contador cadastrado agora nasce com "não". A tela avisa na hora da volta, e a gerência pode desligar a chave
-  na ficha. A outra opção seria "quem volta como contador sempre fica com não", o que mudaria um valor escolhido antes.
+### Hipótese H11, respondida pelo responsável em 17/12/2026 (revisão da junção com a 0080, 16/12/2026)
+- **H11 (como foi proposta).** Na volta, a chave "Desconto de funcionário" (decisão 0062) fica **como estava**: quem voltou
+  não ganha nem perde o desconto por ter voltado. Quem não tem a chave (foi desligado antes da 0080) ganha o padrão do
+  cadastro: "sim", menos o contador. **Caso que pede atenção:** quem tinha "sim" e volta como **contador externo**
+  continua com "sim", mas um contador cadastrado agora nasce com "não". A tela avisa na hora da volta, e a gerência pode
+  desligar a chave na ficha. A outra opção seria "quem volta como contador sempre fica com não", o que mudaria um valor
+  escolhido antes.
+- **Resposta do responsável (17/12/2026):** "o contador externo não tem desconto; é terceirizado". (Em 15/12 ele já tinha
+  dito "o contador externo NÃO tem desconto".)
+- **Como ficou (migração 0084; decisão 0062, item 9):** a regra virou absoluta: **quem tem como cargos vigentes SÓ o de
+  contador nunca tem o desconto**, no caixa e na loja, seja qual for a chave gravada. Na volta como contador, a chave
+  gravada **não é regravada**: a regra do banco (`funcionario_tem_desconto`) anula. Escolhido assim, e não "gravar não
+  na volta", porque: (1) a mesma regra fecha também o outro caminho do furo (quem tinha contador e outro cargo, com "sim",
+  e perde o outro cargo), que a volta não cobre; (2) gravar "não" com a origem "gerência" poria em nome de quem trouxe a
+  pessoa de volta uma escolha que ninguém fez; (3) mantém a regra da 0062 de que dar ou tirar cargo não mexe na chave.
+  O resto da H11 fica como proposto: quem volta com outro cargo volta com a chave como estava (inclusive um ex-contador
+  com "sim" gravado, que volta a ter o desconto), e quem não tinha a chave ganha o padrão do cadastro. A confirmação "Esta
+  pessoa já trabalhou aqui" diz "Desconto de funcionário: não (o contador externo não tem)." e o aviso "contador com sim"
+  saiu da tela.
 
 ## Alternativas descartadas
 - **CPF como login:** dado pessoal, previsível e que circula em papéis (pedido do responsável: o CPF não vira login).
@@ -336,12 +350,13 @@ números é sempre a matrícula; usuário antigo só de números vira `antigo.N`
   nome e usuário de antes; o worker sem o CPF. Seção 6 (2ª rodada): o CPF
   recusado não trava a gestão (limite de 5 s; gerente com o próprio CPF, administrador com o do sócio e com o de outra
   unidade, 9 recusas simultâneas com 3 conexões) e a auditoria grava `sem_alcance`. Seção 7 (revisão da junção, H11): os 4
-  casos da chave na volta, a previsão da confirmação igual ao valor depois da volta e todo cargo que traz gente de volta
+  casos da chave na volta (desde a 0084: quem tinha "sim" e volta como contador fica sem o desconto, com a chave gravada
+  igual; e o ex-contador com "sim" que volta com outro cargo volta com "sim"), a previsão da confirmação igual ao valor depois da volta e todo cargo que traz gente de volta
   com `usuarios.ver`; `cpfFicticio()` com o 999999999 do relógio.
 - Telas: `apps/gestao/testes-tela/matricula.spec.ts` (entrar pela matrícula, alto da tela, conta e Minha conta;
   Funcionários com coluna, busca, novo com CPF, mascarado, Mostrar CPF, corrigir; CPF pendente nos 3 tamanhos; volta
   com a mesma matrícula no celular, com "Desconto de funcionário: sim" na confirmação e no sucesso; volta como contador
-  com "sim", com o aviso, pela tela e pela API; supervisor sem CPF) e `cascas.spec.ts` (a matrícula ao lado do nome em
+  de quem tinha "sim": "não (o contador externo não tem)", sem o aviso antigo, pela tela e pela API (migração 0084); supervisor sem CPF) e `cascas.spec.ts` (a matrícula ao lado do nome em
   toda tela).
 - `infra/homologacao/ensaio-local.sh`: a loja não lê a matrícula nem o CPF nem usa a sequência; o técnico não ganha
   senha, cargo nem CPF e não muda de login; login só de números recusado; o worker não lê o CPF.

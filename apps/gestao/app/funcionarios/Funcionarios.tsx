@@ -512,14 +512,11 @@ type Agir = (url: string, metodo: string, corpo: unknown, sucesso: string) => Pr
 type Readmissao = { matricula: number | null; nome: string; desligadoEm: string | null; desconto?: boolean; cargo?: string };
 
 /**
- * A chave na volta, numa frase (H11 da decisão 0063). Quem volta mantém a chave; um contador novo nasce com "não", então
- * quem volta como contador com "sim" ganha um aviso curto de que a gerência pode desligar.
+ * A chave na volta, numa frase (H11 da decisão 0063, respondida em 17/12/2026). Quem volta mantém a chave; quem volta
+ * como contador fica sem o desconto (o contador externo nunca tem, migração 0084), e a frase diz por quê.
  */
 function chaveNaVolta(desconto: boolean, cargo: string | undefined): string {
-  const texto = `Desconto de funcionário: ${desconto ? "sim" : "não"}.`;
-  return desconto && cargo === "contador"
-    ? `${texto} Atenção: quem volta mantém a chave, mas um contador novo nasce com "não". A gerência pode desligar a chave na ficha da pessoa.`
-    : texto;
+  return cargo === "contador" && !desconto ? "Desconto de funcionário: não (o contador externo não tem)." : `Desconto de funcionário: ${desconto ? "sim" : "não"}.`;
 }
 
 function NovoFuncionario({ cargos, aoFechar, aoCriar }: { cargos: Opcao[]; aoFechar: () => void; aoCriar: (texto: string) => Promise<void> }) {

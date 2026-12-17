@@ -13,10 +13,11 @@
  * 6. (2ª rodada) um CPF recusado não trava a gestão: a recusa era gravada por outra conexão enquanto a transação
  *    segurava a linha de quem age (FOR UPDATE), e a auditoria esperava essa linha para sempre. Cada teste tem limite
  *    curto; na versão antiga, passa do limite;
- * 7. (junção com a decisão 0062; hipótese H11 da 0063) a volta e a chave "Desconto de funcionário": quem tinha a chave
- *    volta com ela como estava (o "não" da gerência continua, com o histórico intacto; o "sim" continua mesmo voltando
- *    como contador); quem não tinha linha (desligada antes da 0080) ganha o padrão do cargo novo, com quem trouxe de
- *    volta como autor. A confirmação "Esta pessoa já trabalhou aqui" já diz como a chave vai ficar.
+ * 7. (junção com a decisão 0062; hipótese H11 da 0063, respondida em 17/12/2026) a volta e a chave "Desconto de
+ *    funcionário": quem tinha a chave volta com ela como estava (o "não" da gerência continua, com o histórico intacto);
+ *    quem não tinha linha (desligada antes da 0080) ganha o padrão do cargo novo, com quem trouxe de volta como autor.
+ *    Quem volta como contador fica SEM o desconto, mesmo com a chave "sim" gravada (migração 0084: o contador externo
+ *    nunca tem; a chave gravada não muda). A confirmação "Esta pessoa já trabalhou aqui" já diz como vai ficar.
  * Só dados fictícios.
  */
 import { execFileSync } from "node:child_process";
@@ -27,6 +28,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { bancoDeTreinoExiste, criarBanco, sql, type Banco } from "@erp/banco";
 import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
+  CONTADOR_SEM_DESCONTO,
   cpfFicticio,
   cpfFormatado,
   criarUsuario,
@@ -629,25 +631,40 @@ describe("7. a volta e a chave do desconto de funcionário (H11 da decisão 0063
     expect(await temDesconto(p.id)).toBe(false);
   });
 
-  it("com \"sim\" e volta como contador: continua \"sim\" (um contador novo nasce com \"não\"; a gerência desliga se quiser)", async () => {
+  it("com \"sim\" e volta como contador: fica SEM o desconto (H11 respondida, migração 0084); a chave gravada não muda e não se liga", async () => {
     const p = await novaPessoa("atendente");
     await desligarUsuario(db, adm, p.id);
     const antes = await chaveDe(p.id);
     expect(antes).toMatchObject({ ligado: true, origem: "cadastro", mudado_por: adm.usuarioId });
 
-    expect(await pedirVolta(p, "contador")).toMatchObject({ desconto: true });
+    expect(await pedirVolta(p, "contador")).toMatchObject({ desconto: false });
     const r = await voltar(p, "contador");
     expect(r.cargos).toEqual(["contador"]);
-    expect(r.desconto).toMatchObject({ ligado: true, origem: "cadastro" });
+    expect(r.desconto).toMatchObject({ ligado: false, contadorExterno: true });
+    // A regra do banco anula: a chave gravada fica como estava (ninguém da gerência escolheu "não"), sem histórico.
     expect(await chaveDe(p.id)).toEqual(antes);
     expect(await historicoDe(p.id)).toEqual([]);
-    expect(await temDesconto(p.id)).toBe(true);
-    // A diferença que a H11 pede para o responsável confirmar: o contador novo nasce com "não".
+    expect(await temDesconto(p.id)).toBe(false);
+    expect((await listarUsuarios(db, socio)).find((u) => u.id === p.id)!.desconto).toMatchObject({ ligado: false, contadorExterno: true });
+    // Ligar a chave dele é recusado, com a frase clara.
+    expect((await erroDe(mudarChaveDoDesconto(db, adm, p.id, { ligado: true }))).message).toBe(CONTADOR_SEM_DESCONTO);
+    // O mesmo de um contador novo.
     const novo = await novaPessoa("contador");
-    expect(novo.desconto).toMatchObject({ ligado: false, origem: "cadastro" });
-    // E a gerência desliga a chave dela na ficha, como de qualquer pessoa ativa (vai para o histórico).
-    expect(await mudarChaveDoDesconto(db, adm, p.id, { ligado: false })).toMatchObject({ ligado: false, origem: "gerencia" });
-    expect((await historicoDe(p.id)).map(({ antes, depois, por }) => ({ antes, depois, por }))).toEqual([{ antes: true, depois: false, por: adm.usuarioId }]);
+    expect(novo.desconto).toMatchObject({ ligado: false, origem: "cadastro", contadorExterno: true });
+  });
+
+  it("ex-contador com \"sim\" gravado volta com outro cargo: a previsão e a volta dizem \"sim\" (vale a chave gravada)", async () => {
+    // Era atendente e contador ("sim"), ficou só contador e foi desligado: hoje não tem desconto.
+    const p = await novaPessoa("atendente");
+    await darCargo(db, adm, p.id, { cargo: "contador" });
+    await tirarCargo(db, adm, p.id, { cargo: "atendente" });
+    await desligarUsuario(db, adm, p.id);
+    expect(await chaveDe(p.id)).toMatchObject({ ligado: true });
+    // Volta como caixa: a chave gravada ("sim") volta a valer.
+    expect(await pedirVolta(p, "caixa")).toMatchObject({ desconto: true });
+    const r = await voltar(p, "caixa");
+    expect(r.desconto).toMatchObject({ ligado: true, contadorExterno: false });
+    expect(await temDesconto(p.id)).toBe(true);
   });
 
   it("a previsão da chave vai só para quem vê a chave na lista: todo cargo que traz gente de volta tem usuarios.ver", () => {

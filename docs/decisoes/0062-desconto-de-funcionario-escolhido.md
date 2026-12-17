@@ -7,6 +7,8 @@
   (migração 0082). A regra vem do responsável (15/12/2026, ideia 19 do cliente). Hipóteses aprovadas pelo responsável em
   16/12/2026 ("Ok para tudo!", na página de andamento). Depois do "ok", a revisão (APROVADO COM AJUSTES) mudou a H2 só num
   caso: quem estava sem cargo na migração e ganha cargo depois (item 6).
+  **Atualização em 17/12/2026 (migração 0084, branch `fix/contador-sem-desconto`):** o contador externo nunca tem o desconto
+  (item 9); responde a H11 da 0063.
 - Assunto da sessão: desconto de funcionário (RC-13 §3a; RC-12; RC-17; continua as decisões 0038, 0041, 0053, 0059 e 0061)
 - Muda: a H15 da 0059 e o item 7 da 0061 (a regra por cargo sai); responde a H9 da 0061 (quem decide é a chave).
 
@@ -27,7 +29,10 @@ Fatos:
 No cadastro de cada pessoa, a chave **"Desconto de funcionário: sim / não"** (tabela `funcionario_desconto_chave`; sem
 linha = "não"). **Uma regra só, no banco**, para o caixa e para a loja online (função `funcionario_tem_desconto`):
 
-> tem o desconto = cadastro ativo + algum cargo vigente + não é o autor técnico da loja + chave "sim".
+> tem o desconto = cadastro ativo + algum cargo vigente **que não seja o de contador** + não é o autor técnico da loja +
+> chave "sim".
+
+(Até a 0084 era "algum cargo vigente"; o contador ficou de fora de vez em 17/12/2026, item 9.)
 
 O percentual continua o mesmo de antes (Configurações, só sócio investidor e administrador; decisão 0038).
 
@@ -38,6 +43,9 @@ O percentual continua o mesmo de antes (Configurações, só sócio investidor e
 - **Ninguém muda a própria chave** (nem pela API nem direto no banco: o gatilho recusa). A de quem foi desligado também não
   muda, e a do autor técnico da loja nunca fica "sim".
 - Só gente que tem ou teve cargo na unidade de quem muda (como a lista de funcionários).
+- **Ninguém liga a chave de quem só tem o cargo de contador** (migração 0084, item 9): a API responde "O contador externo
+  não tem desconto de funcionário." (403, com a recusa na auditoria, motivo `contador_externo`) e o gatilho do banco recusa
+  com a mesma frase. Desligar continua permitido.
 - **O banco também confere o autor** (revisão, 16/12/2026): numa mudança pela gerência, quem fica gravado como autor tem de
   ser outra pessoa, ativa, com cargo vigente de sócio investidor, administrador ou sócio gerente numa unidade em que a
   pessoa da chave tem ou teve cargo. Antes, direto no banco, o aplicativo gravava qualquer autor (um caixa, ou outra pessoa
@@ -102,7 +110,8 @@ de funcionário** (pagar "na conta") continua sem sócios e administrador: não 
   contador fica "não". A origem fica "migracao", sem autor. Quem não tem cargo vigente, o desligado e o usuário técnico
   "Loja online (sistema)" ficam **sem linha**, que também vale "não".
 - **Quem entra depois:** ao receber o **primeiro** cargo, a mesma regra ("sim", menos o contador), com a origem "cadastro" e o
-  autor de quem deu o cargo (H2). Dar ou tirar cargo depois não mexe na chave.
+  autor de quem deu o cargo (H2). Dar ou tirar cargo depois não mexe na chave (mas, desde a 0084, quem fica só com o
+  cargo de contador perde o desconto pela regra, item 9).
 - **Quem estava sem cargo na migração e ganha cargo depois** (revisão, 16/12/2026): segue o padrão de quem entra novo
   ("sim", menos o contador). Antes, a migração gravava "não" para essa pessoa e ela ficava "não" para sempre, até um sócio
   mudar, ao contrário de quem entra novo. Escolhido assim porque, para o sistema, ela é igual a quem entra: ainda não
@@ -133,6 +142,26 @@ de funcionário** (pagar "na conta") continua sem sócios e administrador: não 
   o selo e "Só leitura: quem muda é ...".
 - Caixa: no desconto de funcionário, o campo "Código do autenticador (só sócios e administrador)".
 - "Ligar minha conta da loja online": com a chave "não", o aviso no lugar do botão de gerar.
+- Contador externo (item 9): na lista, "Sem desconto"; na gaveta, o interruptor em "Não", desabilitado, com a explicação
+  "O contador externo não tem desconto de funcionário: ele é terceirizado, não é da empresa. Por isso a chave fica em
+  "não" e não pode ser ligada." (no lugar de "de onde veio o valor").
+
+### 9. O contador externo nunca tem o desconto (17/12/2026, migração 0084)
+O responsável disse em 15/12 "o contador externo NÃO tem desconto" e confirmou em 17/12 que ele não é da empresa ("o
+contador externo não tem desconto; é terceirizado"; responde a H11 da 0063). O contador é terceirizado e só tem login
+para a parte contábil. Até a 0084 ele só **começava** com "não", e havia dois furos: quem tinha "sim" e voltava como
+contador pela readmissão (0081/0063) continuava com "sim", e a gerência podia ligar a chave de quem só tem o cargo de
+contador. Agora a regra é **absoluta**:
+- **Quem tem como cargos vigentes SÓ o de contador (em qualquer unidade) nunca tem o desconto**, no caixa e na loja
+  online (vínculo, código de uso único e "Pagar"), seja qual for a chave gravada. A regra fica na função do banco
+  `funcionario_tem_desconto`, a mesma dos dois canais.
+- **Ninguém liga a chave dele** (item 2): nem a API, nem direto no banco.
+- **A chave gravada não muda** (nada se apaga, RC-17). Se a pessoa ganhar outro cargo, a chave volta a valer.
+- **Na volta como contador**, a chave não é regravada: a regra do banco anula (escolha explicada na H11 da 0063).
+- **Contador e outro cargo (caso raro):** vale a chave normal, como para qualquer pessoa (a gerência liga e desliga).
+  Registrado porque é a única exceção: a pessoa também trabalha na empresa em outro cargo.
+- A migração 0084 é reversível (as duas funções voltam ao texto da 0080, letra por letra) e não muda nenhum dado; as
+  funções mantêm o `search_path` fixo e as permissões (o `erp_loja` continua sem executar a regra direto).
 
 ## Hipóteses (aprovadas pelo responsável em 16/12/2026)
 Hipóteses aprovadas pelo responsável em 16/12/2026. Ele confirmou também a H1: só sócio investidor, administrador e sócio
@@ -223,3 +252,19 @@ gerente (`gerente_geral`) mudam a chave; o Gerente que não é sócio só vê.
   `erp_loja` não lê nem grava a chave; executa a função nova).
 - Telas: `funcionarios.spec.ts` (coluna, selo, interruptor do sócio gerente, só leitura do gerente e do supervisor, a
   própria pessoa, celular) e `cascas.spec.ts`.
+- Item 9 (17/12/2026, migração 0084), contra PostgreSQL real: `funcionario-desconto.teste.ts` (o contador com a chave "sim"
+  gravada, pela perda do outro cargo e direto por cima dos gatilhos, sem desconto no caixa, na revisão e no "Pagar" da
+  loja, no pedido online forjado, no código de antes e no código novo; ninguém liga a chave dele, pelo domínio, pelo
+  papel do aplicativo e na inserção, com a recusa na auditoria; desligar pode; contador e outro cargo segue a chave e,
+  ao ficar só contador, perde); `matricula-revisao.teste.ts` (quem volta como contador fica sem o desconto, com a chave
+  gravada igual; o ex-contador com "sim" que volta com outro cargo volta com "sim"); `desconto-funcionario-api.teste.ts`
+  (403 com a frase; a lista diz "não"); `packages/banco/testes/migracao-0084.teste.ts` (num banco próprio: o furo antes,
+  ida, volta com o texto da 0080 letra por letra e ida de novo, sem mudar dado, com as mesmas permissões e o
+  `search_path` fixo); telas `funcionarios.spec.ts` e `matricula.spec.ts`. 10 mutações conferidas: 8 no banco e no domínio (a regra do banco
+  como era; o gatilho sem a recusa; a recusa só no UPDATE; a regra larga demais, que tira de quem tem contador e outro
+  cargo; o domínio sem a recusa; a lista com a chave gravada; a previsão da volta antiga; a previsão pelo valor de
+  hoje) e mais 2 na tela (a chave do contador habilitada; a frase antiga na volta): cada uma deixa ao menos um teste
+  vermelho.
+  Dois testes antigos dependiam do furo ("o contador gera o código depois que um sócio liga a chave", em
+  `loja-codigo-funcionario.teste.ts` e `cliente-conta.teste.ts`) e agora conferem o contrário: ligar é recusado e o
+  contador continua sem gerar o código.

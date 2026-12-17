@@ -96,4 +96,17 @@ describe("POST /api/usuarios/[id]/desconto, cada cargo", () => {
     expect(lista.find((u) => u.id === alvoId)!.desconto.ligado).toBe(true);
     expect(lista.find((u) => u.login === "contador")!.desconto.ligado).toBe(false);
   });
+
+  it("o contador externo (migração 0084): ligar a chave dele dá 403 com a frase clara; nada muda; a lista diz \"não\" e por quê", async () => {
+    const socio = await entrarComo("gerente.geral");
+    const contador = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = 'contador'`.execute(db)).rows[0]!.id;
+    const antes = (await sql<{ ligado: boolean }>`SELECT ligado FROM funcionario_desconto_chave WHERE usuario_id = ${contador}`.execute(db)).rows;
+    const resposta = await mudar(socio, true, contador);
+    expect(resposta.status).toBe(403);
+    expect(await resposta.json()).toMatchObject({ erro: "sem_permissao", mensagem: "O contador externo não tem desconto de funcionário." });
+    expect((await sql<{ ligado: boolean }>`SELECT ligado FROM funcionario_desconto_chave WHERE usuario_id = ${contador}`.execute(db)).rows).toEqual(antes);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM funcionario_desconto_chave_mudanca WHERE usuario_id = ${contador}`.execute(db)).rows[0]!.n).toBe(0);
+    const lista = (await (await r.verUsuarios(req("/api/usuarios", "GET", socio))).json()) as { id: number; desconto: { ligado: boolean; contadorExterno: boolean } }[];
+    expect(lista.find((u) => u.id === contador)!.desconto).toMatchObject({ ligado: false, contadorExterno: true });
+  });
 });

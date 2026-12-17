@@ -5,6 +5,8 @@
  * fica no histórico e na auditoria; desligar vale na hora, inclusive no vínculo já ligado na conta da loja (que fica e é
  * ignorado). A loja (papel `erp_loja`) não lê nem grava a chave: só a função estreita. A corrida com o "Pagar" da loja e o
  * valor inicial da migração (com ida, volta e ida num banco próprio) também estão aqui.
+ * Migração 0084: o contador externo (quem tem como cargos vigentes SÓ o de contador) nunca tem o desconto, nem com a chave
+ * "sim" gravada; ninguém liga a chave dele; com contador e outro cargo, vale a chave.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -19,9 +21,11 @@ import {
   calcularConta,
   CARGOS,
   contaDaSessao,
+  CONTADOR_SEM_DESCONTO,
   cpfFicticio,
   criarTerminal,
   criarUsuario,
+  darCargo,
   DESCONTO_DE_FUNCIONARIO_NAO_VALE,
   desligarUsuario,
   enviadorSimulado,
@@ -51,6 +55,7 @@ import {
   situacaoDoCaixa,
   TOTAL_MUDOU_AGORA,
   situacaoDoMeuCodigoDaLoja,
+  tirarCargo,
   verContaDoCliente,
   VERSAO_DO_ACEITE,
   type Ator,
@@ -751,6 +756,135 @@ describe("corrida: a chave desligada no meio de um \"Pagar\" da loja online", ()
     expect((await pagando).message).toMatch(/total mudou/);
     expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${c.chave}`.execute(db)).rows[0]!.n).toBe(0);
     expect(await historico(f.id)).toEqual([{ antes: true, depois: false, por: dono.usuarioId }]);
+  });
+});
+
+describe("o contador externo nunca tem o desconto (migração 0084; responsável, 15 e 17/12/2026)", () => {
+  const vale = async (usuarioId: number) => (await sql<{ v: boolean }>`SELECT funcionario_tem_desconto(${usuarioId}) AS v`.execute(db)).rows[0]!.v;
+  /** Grava a chave por cima dos gatilhos (só no banco de teste, pelo usuário dos testes), como uma chave "sim" antiga ou forjada. */
+  async function gravarDireto(usuarioId: number, ligado: boolean) {
+    if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE funcionario_desconto_chave SET ligado = ${ligado} WHERE usuario_id = ${usuarioId}`.execute(trx);
+    });
+    expect((await chave(usuarioId))!.ligado).toBe(ligado);
+  }
+  const descontoNoCaixa = async (f: { login: string }) => {
+    const pedidoId = await pedidoNoCaixa();
+    try {
+      return (await aplicarDescontoFuncionario(db, caixa, { pedidoId, identificacao: { login: f.login, senha: SENHA_DE_TESTE }, chave: ch() })).totalCentavos;
+    } catch (e) {
+      if (e instanceof ErroDeRegra) return e;
+      throw e;
+    }
+  };
+  const naLista = async (usuarioId: number) => (await listarUsuarios(db, socio)).find((u) => u.id === usuarioId)!.desconto;
+
+  it("contador com a chave \"sim\" gravada: sem desconto no caixa e na loja (a regra do banco anula; a chave gravada fica como está)", async () => {
+    await zerarJanelaDoCodigoDaLoja(db);
+    // Quem tinha o desconto valendo (conta da loja ligada) e passa a ser SÓ contador, com a chave "sim" gravada.
+    const f = await funcionarioLigadoNaLoja("atendente");
+    expect(await revisar(f.contaId)).toMatchObject({ descontoCentavos: 750, totalCentavos: 4250 });
+    const { codigo } = await gerarMeuCodigoDaLoja(db, f.ator, {});
+    await darCargo(db, dono, f.id, { cargo: "contador" });
+    await tirarCargo(db, dono, f.id, { cargo: "atendente" });
+    expect(await chave(f.id)).toMatchObject({ ligado: true, origem: "cadastro" });
+    expect(await historico(f.id)).toEqual([]);
+    expect(await vale(f.id)).toBe(false);
+    expect(await naLista(f.id)).toMatchObject({ ligado: false, contadorExterno: true });
+    // Loja: a revisão vai sem o desconto, com o aviso; o "Pagar" com o total de antes é recusado.
+    const sem = await revisar(f.contaId);
+    expect(sem).toMatchObject({ descontoCentavos: 0, totalCentavos: 5000, desconto: null });
+    expect(sem.avisos).toContain(DESCONTO_DE_FUNCIONARIO_NAO_VALE);
+    expect((await erroDe(pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId: f.contaId }, pix))).message).toMatch(/total mudou/);
+    // Loja comprometida: o banco recusa gravar o pedido online com o desconto de funcionário dele.
+    const autor = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(loja)).rows[0]!.id;
+    const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
+    await expect(
+      loja.transaction().execute(async (trx) => {
+        const p = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidade}, 'retirada', 'delivery', 'Invasor', ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
+        await sql`INSERT INTO loja_pedido (pedido_id, chave, conta_id, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, desconto_tipo, total_centavos)
+          VALUES (${p}, ${`invasor-${randomUUID()}`}, ${f.contaId}, 'retirada', 5000, 0, 750, 'funcionario', 4250)`.execute(trx);
+        throw new Error("desfaz");
+      }),
+    ).rejects.toThrow(/sem a chave "sim"/);
+    // O código gerado antes não liga outra conta ("sem_desconto"); como contador, não se gera código novo.
+    const c = await novaConta();
+    expect((await erroDe(ligarContaAoFuncionario(loja, c.segredo, { codigo }, origem))).codigo).toBe("sem_permissao");
+    expect((await sql<{ resultado: string }>`SELECT resultado FROM loja_codigo_tentativa WHERE conta_id = ${c.contaId}`.execute(db)).rows).toEqual([{ resultado: "sem_desconto" }]);
+    expect((await erroDe(gerarMeuCodigoDaLoja(db, await atorDoCargo(db, "contador", f.login), {}))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
+    // Caixa: recusa, nada gravado.
+    expect(((await descontoNoCaixa(f)) as ErroDeRegra).message).toBe(FUNCIONARIO_SEM_DESCONTO(f.nome));
+
+    // O contador cadastrado agora (chave "não") com a chave "sim" gravada direto, por cima dos gatilhos: também nada.
+    const novo = await funcionario("contador");
+    await gravarDireto(novo.id, true);
+    expect(await vale(novo.id)).toBe(false);
+    expect(await naLista(novo.id)).toMatchObject({ ligado: false, contadorExterno: true });
+    expect(((await descontoNoCaixa(novo)) as ErroDeRegra).message).toBe(FUNCIONARIO_SEM_DESCONTO(novo.nome));
+    // A loja pergunta pela mesma regra (loja_funcionario_da_conta): o vínculo dele, gravado direto, vale "não".
+    const conta = await novaConta();
+    await sql`INSERT INTO cliente_funcionario (conta_id, usuario_id) VALUES (${conta.contaId}, ${novo.id})`.execute(db);
+    expect((await sql<{ vale: boolean }>`SELECT vale FROM loja_funcionario_da_conta(${conta.contaId})`.execute(loja)).rows).toEqual([{ vale: false }]);
+    const semNada = await revisar(conta.contaId);
+    expect(semNada).toMatchObject({ descontoCentavos: 0, desconto: null });
+    expect(semNada.avisos).toContain(DESCONTO_DE_FUNCIONARIO_NAO_VALE);
+  });
+
+  it("ninguém liga a chave de quem só é contador (nem a gerência, nem direto no banco); desligar pode", async () => {
+    const c = await funcionario("contador");
+    for (const ator of [dono, admin, socio]) {
+      const e = await erroDe(mudarChaveDoDesconto(db, ator, c.id, { ligado: true }));
+      expect(e.codigo, ator.nome).toBe("sem_permissao");
+      expect(e.message, ator.nome).toBe(CONTADOR_SEM_DESCONTO);
+      expect(
+        (
+          await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${ator.usuarioId} AND acao = 'funcionarios.desconto'
+            AND resultado = 'recusado' AND alvo_id = ${String(c.id)} AND detalhes->>'motivo' = 'contador_externo'`.execute(db)
+        ).rows[0]!.n,
+        ator.nome,
+      ).toBe(1);
+    }
+    expect(await chave(c.id)).toMatchObject({ ligado: false, origem: "cadastro" });
+    expect(await historico(c.id)).toEqual([]);
+    // Direto no banco, pelo papel do aplicativo, com um autor que pode mudar a chave: o gatilho recusa (mudar e inserir).
+    const CONTADOR = /O contador externo não tem desconto de funcionário/;
+    await expect(sql`UPDATE funcionario_desconto_chave SET ligado = true, origem = 'gerencia', mudado_por = ${dono.usuarioId} WHERE usuario_id = ${c.id}`.execute(app)).rejects.toThrow(CONTADOR);
+    const semLinha = await funcionario("contador");
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`DELETE FROM funcionario_desconto_chave WHERE usuario_id = ${semLinha.id}`.execute(trx);
+    });
+    await expect(sql`INSERT INTO funcionario_desconto_chave (usuario_id, ligado, origem, mudado_por) VALUES (${semLinha.id}, true, 'gerencia', ${dono.usuarioId})`.execute(app)).rejects.toThrow(CONTADOR);
+    expect(await chave(semLinha.id)).toBeUndefined();
+    // Desligar a chave "sim" gravada de um contador continua permitido (vai para o histórico).
+    await gravarDireto(c.id, true);
+    expect(await mudarChaveDoDesconto(db, socio, c.id, { ligado: false })).toMatchObject({ ligado: false, origem: "gerencia", contadorExterno: true });
+    expect(await historico(c.id)).toEqual([{ antes: true, depois: false, por: socio.usuarioId }]);
+  });
+
+  it("contador E outro cargo (caso raro): vale a chave; ao ficar só contador, deixa de valer e não se liga", async () => {
+    const f = await funcionario("atendente");
+    await darCargo(db, dono, f.id, { cargo: "contador" });
+    expect(await vale(f.id)).toBe(true);
+    expect(await naLista(f.id)).toMatchObject({ ligado: true, contadorExterno: false });
+    expect(await descontoNoCaixa(f)).toBe(3400);
+    // A chave manda: desligar tira, ligar devolve (a gerência liga a chave de quem tem contador e outro cargo).
+    await mudarChaveDoDesconto(db, socio, f.id, { ligado: false });
+    expect(await vale(f.id)).toBe(false);
+    expect(((await descontoNoCaixa(f)) as ErroDeRegra).message).toBe(FUNCIONARIO_SEM_DESCONTO(f.nome));
+    expect(await mudarChaveDoDesconto(db, socio, f.id, { ligado: true })).toMatchObject({ ligado: true, contadorExterno: false });
+    expect(await vale(f.id)).toBe(true);
+    expect(await descontoNoCaixa(f)).toBe(3400);
+    // Sem o outro cargo, fica só contador: sem desconto, com a chave "sim" gravada, e ligar de novo é recusado.
+    await tirarCargo(db, dono, f.id, { cargo: "atendente" });
+    expect((await chave(f.id))!.ligado).toBe(true);
+    expect(await vale(f.id)).toBe(false);
+    expect((await erroDe(mudarChaveDoDesconto(db, socio, f.id, { ligado: true }))).message).toBe(CONTADOR_SEM_DESCONTO);
+    // E com outro cargo de novo, a chave gravada volta a valer.
+    await darCargo(db, dono, f.id, { cargo: "caixa" });
+    expect(await vale(f.id)).toBe(true);
   });
 });
 
