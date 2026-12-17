@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TOTP } from "otpauth";
 import { criarBanco, sql, type Banco } from "@erp/banco";
-import { CARGOS, pode, semear, SENHA_DE_TESTE } from "@erp/dominio";
+import { CARGOS, cpfFicticio, pode, semear, SENHA_DE_TESTE } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 
 const BASE = "http://gestao.teste";
@@ -53,7 +53,7 @@ describe("POST /api/usuarios/[id]/desconto, cada cargo", () => {
   it.each(CARGOS)("%s", async (cargo) => {
     // Uma pessoa nova por cargo (atendente, "sim" pelo padrão), criada pelo sócio gerente pela API.
     const socio = await entrarComo("gerente.geral");
-    const criado = await r.novoUsuario(req("/api/usuarios", "POST", socio, { nome: `Alvo ${cargo} ${s}`, login: `alvo.desc.${cargo.replace("_", ".")}.${s}`, senha: SENHA_DE_TESTE, cargo: "atendente" }));
+    const criado = await r.novoUsuario(req("/api/usuarios", "POST", socio, { cpf: cpfFicticio(), nome: `Alvo ${cargo} ${s}`, login: `alvo.desc.${cargo.replace("_", ".")}.${s}`, senha: SENHA_DE_TESTE, cargo: "atendente" }));
     expect(criado.status).toBe(201);
     alvoId = ((await criado.json()) as { id: number; desconto: { ligado: boolean } }).id;
     expect(await ligado()).toBe(true);

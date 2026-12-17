@@ -40,6 +40,8 @@ import {
   situacaoDoCaixa,
   type Ator,
 } from "./index";
+import { gravarCpf } from "./funcionario-cpf";
+import { cpfFicticio } from "./matricula-comum";
 import { CARGOS_DA_ESTACAO } from "./permissoes";
 import { CODIGO_DO_TREINO, exigirBancoDoTreino, marcarBancoDeTreino, PESSOAS_DO_TREINO, SENHA_DO_TREINO, type AmbienteDoTreino } from "./treino";
 
@@ -75,17 +77,20 @@ export async function semearTreino(db: Banco, env: AmbienteDoTreino = process.en
 async function pessoasDoTreino(db: Banco, unidadeId: number): Promise<void> {
   const senha = await hashSenha(SENHA_DO_TREINO);
   const codigo = await hashSenha(CODIGO_DO_TREINO);
-  for (const p of PESSOAS_DO_TREINO) {
+  for (const [i, p] of PESSOAS_DO_TREINO.entries()) {
     const daCozinha = (CARGOS_DA_ESTACAO as readonly string[]).includes(p.cargo);
     const existe = (await sql<{ id: number }>`SELECT id FROM usuario WHERE login = ${p.login}`.execute(db)).rows[0];
-    if (existe) {
-      await sql`UPDATE usuario SET nome = ${p.nome}, senha_hash = ${senha}, codigo_hash = ${daCozinha ? codigo : null} WHERE id = ${existe.id}`.execute(db);
-      continue;
+    let id = existe?.id;
+    if (existe) await sql`UPDATE usuario SET nome = ${p.nome}, senha_hash = ${senha}, codigo_hash = ${daCozinha ? codigo : null} WHERE id = ${existe.id}`.execute(db);
+    else {
+      id = (
+        await sql<{ id: number }>`INSERT INTO usuario (nome, login, senha_hash, codigo_hash) VALUES (${p.nome}, ${p.login}, ${senha}, ${daCozinha ? codigo : null}) RETURNING id`.execute(db)
+      ).rows[0]!.id;
+      await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) VALUES (${id}, ${p.cargo}, ${unidadeId})`.execute(db);
     }
-    const u = (
-      await sql<{ id: number }>`INSERT INTO usuario (nome, login, senha_hash, codigo_hash) VALUES (${p.nome}, ${p.login}, ${senha}, ${daCozinha ? codigo : null}) RETURNING id`.execute(db)
-    ).rows[0]!;
-    await sql`INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) VALUES (${u.id}, ${p.cargo}, ${unidadeId})`.execute(db);
+    // CPF FICTÍCIO (decisão 0063), só para quem ainda não tem: a tela de Funcionários do treino sem "CPF pendente".
+    const temCpf = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM usuario_cpf WHERE usuario_id = ${id!} AND ate IS NULL`.execute(db)).rows[0]!.n > 0;
+    if (!temCpf) await db.transaction().execute((trx) => gravarCpf(trx, id!, cpfFicticio(500 + i), id!));
   }
 }
 

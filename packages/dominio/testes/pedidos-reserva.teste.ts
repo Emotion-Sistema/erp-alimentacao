@@ -9,7 +9,7 @@ import {
   abrirPedido,
   bloquear,
   conferirEstoque,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   enviarRodada,
   ErroDeRegra,
   estoqueDoItem,
@@ -132,7 +132,7 @@ describe("reserva de estoque (RC-01, L = F - B - R)", () => {
       AND alvo_tipo = 'pedido_rodada' AND alvo_id = ${String(p16.rodadaId)} AND detalhes->>'operacao' = 'reservar'`.execute(db);
     expect(aud.rows[0]!.n).toBe("1");
     // Liberação sem saldo não come o reservado: recusa dizendo que é de pedido aguardando pagamento.
-    await criarUsuario(db, gerente, { nome: `Sup R ${sufixo}`, login: `res.sup.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup R ${sufixo}`, login: `res.sup.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "supervisor" });
     const e3 = await erroDe(enviarRodada(db, atendente, { pedidoId: p16.pedidoId, rodadaId: p16.rodadaId, liberacao: { login: `res.sup.${sufixo}`, senha: SENHA_DE_TESTE } }));
     expect(e3.codigo).toBe("conflito");
     expect(e3.message).toMatch(/reservado para pedido aguardando pagamento/);

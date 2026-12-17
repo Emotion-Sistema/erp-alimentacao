@@ -21,7 +21,7 @@ import {
   cadastrarEstacao,
   criarAlerta,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   definirLinhas,
   desistirDoPedido,
   enviarRodada,
@@ -129,7 +129,7 @@ async function venda(u: number, em: string, itens: { centavos: number; qtd?: num
 async function caixaAberto(u: number): Promise<Ator> {
   const sg = na(socioGerente, u);
   const login = `painel.cx.${sufixo}.${++n}`;
-  await criarUsuario(db, sg, { nome: `Caixa painel ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, sg, { cpf: cpfFicticio(), nome: `Caixa painel ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   const a = await atorDoCargo(db, "caixa", login);
   const t = (await criarTerminal(db, sg, { nome: `Painel ${sufixo} ${n}` })).id;
   await abrirCaixa(db, a, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, a)).checklist, chave: ch() });

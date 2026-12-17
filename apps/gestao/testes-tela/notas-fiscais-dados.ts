@@ -15,7 +15,7 @@ import {
   abrirPedido,
   calcularConta,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   EmissorFiscalSimulado,
   entrar,
   enviarRodada,
@@ -62,7 +62,7 @@ try {
     const cat = (await salvarCategoria(db, socio, { nome: `Notas tela ${s}` })).id;
     const tipo = (await salvarTipoDeProducao(db, socio, { nome: `Chapa notas ${s}`, area: "cozinha" })).id;
     const login = `nf.tela.cx.${s}`;
-    await criarUsuario(db, socio, { nome: `Caixa notas ${s}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Caixa notas ${s}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
     const caixa = await ator(login);
     const t = (await criarTerminal(db, socio, { nome: `Caixa notas ${s}` })).id;
     await abrirCaixa(db, caixa, { terminalId: t, fundo: { "5000": 1 }, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: ch() });
@@ -85,7 +85,7 @@ try {
     const descartavel = await pago(`Torta sem NCM ${s}`, false);
     // Uma compra na conta de um funcionário (fictício): o nome do pedido é o dele.
     const loginFunc = `nf.tela.func.${s}`;
-    await criarUsuario(db, socio, { nome: `Func notas ${s}`, login: loginFunc, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Func notas ${s}`, login: loginFunc, senha: SENHA_DE_TESTE, cargo: "atendente" });
     const doFuncionario = await pago(`Func notas ${s}`, true, { login: loginFunc });
     await rodarFiscal(db, emissor, RAPIDO);
     const nota = async (pedidoId: number) => (await sql<{ id: number }>`SELECT id FROM fiscal_documento WHERE pedido_id = ${pedidoId}`.execute(db)).rows[0]!.id;

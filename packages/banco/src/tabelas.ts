@@ -54,6 +54,23 @@ export interface UsuarioTabela {
   /** Preferências de tela (migração 0026). */
   tema: Generated<"claro" | "escuro">;
   letra: Generated<"normal" | "grande">;
+  /**
+   * Matrícula (migração 0081, decisão 0063): o banco dá na inserção (o que vier é ignorado) e recusa mudança. Nula só no
+   * autor técnico da loja online.
+   */
+  matricula: ColumnType<number | null, never, never>;
+}
+
+/** CPF do funcionário (migração 0081, decisão 0063): só o resumo com chave e o cifrado; só de inserção (encerra ao corrigir). */
+export interface UsuarioCpfTabela {
+  id: Generated<string>;
+  usuario_id: number;
+  cpf_resumo: string;
+  cpf_cifrado: string;
+  por: number;
+  em: Generated<Instante>;
+  ate: Instante | null;
+  ate_por: number | null;
 }
 
 /** Número escolhido de cada mesa (migração 0027). */
@@ -983,6 +1000,7 @@ export interface BancoTabelas {
   setor: SetorTabela;
   perfil: PerfilTabela;
   usuario: UsuarioTabela;
+  usuario_cpf: UsuarioCpfTabela;
   menu_preferencia: MenuPreferenciaTabela;
   mesa_numero: MesaNumeroTabela;
   usuario_perfil: UsuarioPerfilTabela;

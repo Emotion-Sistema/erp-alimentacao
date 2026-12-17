@@ -317,6 +317,9 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/usuarios/[id]/desligar", acao: "usuarios.gerenciar", chamar: (c) => r.desligar(req(`/api/usuarios/${INEXISTENTE}/desligar`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/usuarios/[id]/codigo", acao: "usuarios.gerenciar", chamar: (c) => r.codigoDoUsuario(req(`/api/usuarios/${INEXISTENTE}/codigo`, "POST", c, {}), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/usuarios/[id]/desbloquear-codigo", acao: "codigos.desbloquear", chamar: (c) => r.desbloquearCodigoDoUsuario(req(`/api/usuarios/${INEXISTENTE}/desbloquear-codigo`, "POST", c, {}), { id: INEXISTENTE }) },
+  // CPF da pessoa (decisão 0063): ver inteiro e informar/corrigir, só quem cadastra funcionários.
+  { metodo: "POST", caminho: "/api/usuarios/[id]/cpf/ver", acao: "usuarios.gerenciar", chamar: (c) => r.verCpfDoFuncionario(req(`/api/usuarios/${INEXISTENTE}/cpf/ver`, "POST", c, {}), { id: INEXISTENTE }) },
+  { metodo: "POST", caminho: "/api/usuarios/[id]/cpf", acao: "usuarios.gerenciar", chamar: (c) => r.definirCpfDoFuncionario(req(`/api/usuarios/${INEXISTENTE}/cpf`, "POST", c, {}), { id: INEXISTENTE }) },
   // Decisão 0062: a chave "Desconto de funcionário" (alvo inexistente: nada muda).
   { metodo: "POST", caminho: "/api/usuarios/[id]/desconto", acao: "funcionarios.desconto", chamar: (c) => r.descontoDoUsuario(req(`/api/usuarios/${INEXISTENTE}/desconto`, "POST", c, { ligado: true }), { id: INEXISTENTE }) },
   { metodo: "POST", caminho: "/api/usuarios/[id]/reiniciar-segundo-fator", acao: "usuarios.gerenciar", chamar: (c) => r.reiniciarSegundoFatorDoUsuario(req(`/api/usuarios/${INEXISTENTE}/reiniciar-segundo-fator`, "POST", c, {}), { id: INEXISTENTE }) },

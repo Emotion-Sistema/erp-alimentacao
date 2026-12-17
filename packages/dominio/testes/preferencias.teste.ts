@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Banco } from "@erp/banco";
 import {
-  atorDaSessao, criarUsuario, entrar, ErroDeRegra, mudarPreferencias, PREFERENCIAS_PADRAO, preferenciasDaSessao,
+  atorDaSessao, cpfFicticio, criarUsuario, entrar, ErroDeRegra, mudarPreferencias, PREFERENCIAS_PADRAO, preferenciasDaSessao,
 } from "../src/index";
 import { atorDoCargo, bancoDeTeste, prepararDados } from "./apoio";
 
@@ -35,7 +35,7 @@ let n = 0;
 async function pessoaDentro(cargo = "atendente") {
   const adm = await atorDoCargo(db, "administrador");
   const login = `pref.${cargo}.${++n}`;
-  const u = await criarUsuario(db, adm, { nome: `Pessoa ${login}`, login, senha: SENHA, cargo, unidadeId });
+  const u = await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa ${login}`, login, senha: SENHA, cargo, unidadeId });
   const { token } = await entrar(db, { login, senha: SENHA }, origem);
   return { id: u.id, login, token, ator: (await atorDaSessao(db, token))! };
 }

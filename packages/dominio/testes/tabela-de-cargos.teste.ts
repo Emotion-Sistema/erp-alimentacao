@@ -7,7 +7,7 @@ import {
   pode,
   CARGOS,
   CARGOS_COM_SEGUNDO_FATOR,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   entrar,
   FRASE_DA_ACAO,
   GRUPO_DAR_CARGOS,
@@ -111,7 +111,7 @@ describe("último acesso na lista de funcionários", () => {
 
   it("nunca entrou: vazio; depois vale a entrada mais recente, pela senha ou pelo tablet da cozinha; nada de IP", async () => {
     const gerente = await atorDoCargo(db, "gerente");
-    const nova = await criarUsuario(db, gerente, { nome: "Pessoa do acesso", login: "acesso.p9", senha: "uma-senha-longa-123", cargo: "cozinheira", unidadeId });
+    const nova = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: "Pessoa do acesso", login: "acesso.p9", senha: "uma-senha-longa-123", cargo: "cozinheira", unidadeId });
     expect(nova.ultimoAcesso).toBeNull();
     const daLista = async () => (await listarUsuarios(db, gerente)).find((u) => u.id === nova.id)!;
     expect((await daLista()).ultimoAcesso).toBeNull();
@@ -132,7 +132,9 @@ describe("último acesso na lista de funcionários", () => {
     expect((await daLista()).ultimoAcesso).toBe(depois.toISOString());
 
     // O que sai para a tela: só o resumo, sem hash, segredo, IP ou aparelho.
-    expect(Object.keys(await daLista()).sort()).toEqual(["ativo", "cargos", "codigoBloqueado", "codigoDefinido", "desconto", "id", "login", "nome", "segundoFatorConfigurado", "ultimoAcesso"]);
+    // Decisão 0063: a matrícula e, para o gerente (que dá o cargo de cozinheira), o CPF só mascarado. Decisão 0062: a chave do desconto.
+    expect(Object.keys(await daLista()).sort()).toEqual(["ativo", "cargos", "codigoBloqueado", "codigoDefinido", "cpf", "desconto", "id", "login", "matricula", "nome", "segundoFatorConfigurado", "ultimoAcesso"]);
+    expect(Object.keys((await daLista()).cpf!).sort()).toEqual(["mascarado", "situacao"]);
     expect(JSON.stringify(await listarUsuarios(db, gerente))).not.toContain("10.0.0.9");
   });
 
@@ -153,7 +155,7 @@ describe("último acesso na lista de funcionários", () => {
 
   it("de quem exige segundo fator, a senha certa sem o código não vira último acesso", async () => {
     const dono = await atorDoCargo(db, "dono");
-    const adm = await criarUsuario(db, dono, { nome: "Administração p9", login: "adm.acesso.p9", senha: "uma-senha-longa-123", cargo: "administrador", unidadeId });
+    const adm = await criarUsuario(db, dono, { cpf: cpfFicticio(), nome: "Administração p9", login: "adm.acesso.p9", senha: "uma-senha-longa-123", cargo: "administrador", unidadeId });
     const daLista = async () => (await listarUsuarios(db, dono)).find((u) => u.id === adm.id)!.ultimoAcesso;
     // Entrou com a senha, mas parou no segundo fator: não conta.
     const metade = await entrar(db, { login: "adm.acesso.p9", senha: "uma-senha-longa-123" }, { ip: "10.0.0.8", agente: "teste" });

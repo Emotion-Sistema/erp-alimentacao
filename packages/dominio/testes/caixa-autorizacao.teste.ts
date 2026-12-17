@@ -14,7 +14,7 @@ import {
   abrirPedido,
   aplicarDesconto,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   enviarRodada,
   estornarPagamento,
   estornarQuitacao,
@@ -64,7 +64,7 @@ async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
 
 async function novoCaixa(): Promise<{ ator: Ator; terminalId: number }> {
   const login = `aut.cx.${sufixo}.${++n}`;
-  await criarUsuario(db, gerente, { nome: `Caixa aut ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa aut ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   return { ator: await atorDoCargo(db, "caixa", login), terminalId: (await criarTerminal(db, gerente, { nome: `Aut ${sufixo} ${n}` })).id };
 }
 async function caixaAberto(): Promise<{ ator: Ator; sessaoId: number }> {
@@ -87,7 +87,7 @@ beforeAll(async () => {
   await prepararDados(db);
   gerente = await atorDoCargo(db, "gerente");
   atendente = await atorDoCargo(db, "atendente");
-  await criarUsuario(db, gerente, { nome: `Sup aut ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup aut ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
   supervisor = await atorDoCargo(db, "supervisor", sup.login);
   cat = (await salvarCategoria(db, gerente, { nome: `Aut ${sufixo}` })).id;
   tipo = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa aut ${sufixo}`, area: "cozinha" })).id;
@@ -269,7 +269,7 @@ describe("achados da revisão da parte 3", () => {
     expect((await erroDe(lancarMovimentoDoCaixa(db, ator, { tipo: "suprimento", valorCentavos: 200, motivo: "Troco", autorizacao: { autorizacaoId: v }, chave: ch() }))).message).toMatch(/venceu/);
     // Aprovador que perde o cargo antes do uso.
     const login = `aut.sup2.${sufixo}`;
-    await criarUsuario(db, gerente, { nome: `Sup2 aut ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Sup2 aut ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
     const sup2 = await atorDoCargo(db, "supervisor", login);
     const q = await pedirAutorizacao(db, ator, { contexto: { operacao: "suprimento", valorCentavos: 400 }, chave: ch() });
     await responderAutorizacao(db, sup2, { id: q.id, aprovado: true });
@@ -280,7 +280,7 @@ describe("achados da revisão da parte 3", () => {
   it("quem responde: supervisor que pediu não aprova; atendente não; o resumo da cortesia e da porcentagem traz itens e valor", async () => {
     // Um supervisor que também é caixa pede (o caso da casa) e tenta aprovar o próprio pedido.
     const login = `aut.supcx.${sufixo}`;
-    await criarUsuario(db, gerente, { nome: `SupCx ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `SupCx ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
     const comoCaixa = await atorDoCargo(db, "caixa", login);
     const t = (await criarTerminal(db, gerente, { nome: `Aut ${sufixo} ${++n}` })).id;
     await abrirCaixa(db, comoCaixa, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, comoCaixa)).checklist, chave: ch() });
@@ -328,7 +328,7 @@ describe("sócio gerente pelo celular (decisão 0041)", () => {
     const socio = await atorDoCargo(db, "gerente_geral");
     const { ator } = await caixaAberto();
     const login = `aut.func.${sufixo}.${++n}`;
-    const func = await criarUsuario(db, gerente, { nome: `Func aut ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    const func = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Func aut ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
     const pedidoId = await pedidoEnviado(1200);
     await receberPagamento(db, ator, { pedidoId, forma: "conta_funcionario", valorCentavos: 1200, funcionario: { login, senha: SENHA_DE_TESTE }, chave: ch() });
     await quitarContaDoFuncionario(db, ator, { funcionarioId: func.id, forma: "pix", valorCentavos: 1200, chave: ch() });
@@ -386,7 +386,7 @@ describe("sócio gerente pelo celular (decisão 0041)", () => {
     const socio = await atorDoCargo(db, "gerente_geral");
     const { ator } = await caixaAberto();
     const login = `aut.func.${sufixo}.${++n}`;
-    const func = await criarUsuario(db, gerente, { nome: `Func aut ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    const func = await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Func aut ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
     const pedidoId = await pedidoEnviado(800);
     await receberPagamento(db, ator, { pedidoId, forma: "conta_funcionario", valorCentavos: 800, funcionario: { login, senha: SENHA_DE_TESTE }, chave: ch() });
     await quitarContaDoFuncionario(db, ator, { funcionarioId: func.id, forma: "pix", valorCentavos: 800, chave: ch() });

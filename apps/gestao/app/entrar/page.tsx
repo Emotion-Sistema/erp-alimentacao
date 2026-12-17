@@ -18,7 +18,7 @@ export default async function PaginaEntrar({ searchParams }: { searchParams: Pro
         <Cartao>
           <div className="entrada__cab">
             <h1>Entrar</h1>
-            <p>Use o usuário e a senha que o gestor criou para você.</p>
+            <p>Use a sua matrícula (ou o usuário) e a senha que o gestor criou para você.</p>
           </div>
           {semJs && (
             <Aviso tipo="atencao" data-testid="entrar-sem-js">

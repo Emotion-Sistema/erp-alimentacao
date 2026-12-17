@@ -8,7 +8,7 @@ import type { Banco } from "@erp/banco";
 import {
   aplicarMudancaNoMenu,
   atorDaSessao,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   entrar,
   ErroDeRegra,
   MAXIMO_DE_FAVORITOS,
@@ -46,7 +46,7 @@ let n = 0;
 async function pessoaDentro(cargo = "gerente") {
   const adm = await atorDoCargo(db, "administrador");
   const login = `menu.${cargo}.${++n}`;
-  const u = await criarUsuario(db, adm, { nome: `Pessoa ${login}`, login, senha: SENHA, cargo, unidadeId });
+  const u = await criarUsuario(db, adm, { cpf: cpfFicticio(), nome: `Pessoa ${login}`, login, senha: SENHA, cargo, unidadeId });
   const { token } = await entrar(db, { login, senha: SENHA }, origem);
   return { id: u.id, login, token, ator: (await atorDaSessao(db, token))! };
 }

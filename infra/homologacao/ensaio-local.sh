@@ -50,7 +50,14 @@ fi
 if [ -n "${ERP_ENSAIO_ESPELHO:-}" ]; then
   extra+=(--build-arg "IMAGEM_NODE=$ERP_ENSAIO_ESPELHO$(sed -n 's/^ARG IMAGEM_NODE=//p' infra/homologacao/Dockerfile)")
 fi
-docker build -q "${extra[@]}" -t "erp-app:$VERSAO" -f infra/homologacao/Dockerfile . >/dev/null || falha "montar a imagem"
+# Banco e Caddy baixados antes, com tentativas (o compose baixaria uma vez só; 429 do espelho em 16/12/2026), e a
+# montagem também com tentativas. Se todas falharem, o ensaio fica vermelho.
+# shellcheck source=infra/homologacao/ensaio-comum.sh
+. infra/homologacao/ensaio-comum.sh
+mapfile -t imagens < <(ensaio_imagens_de infra/homologacao/compose.yml)
+ensaio_baixar "${imagens[@]}" || falha "baixar as imagens do banco e do Caddy (o registro recusou em todas as tentativas)"
+ensaio_tentar "montar a imagem erp-app:$VERSAO" docker build -q "${extra[@]}" -t "erp-app:$VERSAO" -f infra/homologacao/Dockerfile . >/dev/null \
+  || falha "montar a imagem (todas as tentativas falharam)"
 compose up -d --wait banco
 compose run --rm migrar || falha "migrações"
 compose run --rm migrar >/dev/null || falha "migrações de novo (idempotente)"
@@ -99,6 +106,10 @@ done
 como_loja "SELECT totp_segredo FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu o segundo fator"
 como_loja "SELECT senha_hash FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu o resumo da senha da equipe"
 como_loja "SELECT login FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu o login da equipe"
+# Decisão 0063: a loja não lê a matrícula nem o CPF da equipe, nem gasta número de matrícula.
+como_loja "SELECT matricula FROM usuario LIMIT 1" 2>/dev/null && falha "a loja leu a matrícula da equipe"
+como_loja "SELECT * FROM usuario_cpf LIMIT 1" 2>/dev/null && falha "a loja leu o CPF da equipe"
+como_loja "SELECT nextval('usuario_matricula_seq')" 2>/dev/null && falha "a loja gastou um número de matrícula"
 # Decisão 0061: o código de uso único do funcionário só pelas funções; a loja não lê os códigos nem grava vínculo direto.
 como_loja "SELECT * FROM loja_codigo_funcionario LIMIT 1" 2>/dev/null && falha "a loja leu os códigos dos funcionários"
 como_loja "SELECT * FROM loja_codigo_tentativa LIMIT 1" 2>/dev/null && falha "a loja leu as tentativas de código"
@@ -131,7 +142,7 @@ for t in estacao estacao_presenca estacao_tela; do
   como_loja "SELECT * FROM $t LIMIT 1" 2>/dev/null && falha "a loja leu $t (quem está nos tablets)"
 done
 como_loja "SELECT count(*) FROM capacidade_por_quem_entrou(1)" >/dev/null || falha "a loja não conta quem entrou nos tablets (previsão)"
-ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha nem o segundo fator da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
+ok "loja pública (erp_loja) lê o cardápio, mas não lê as tabelas internas, o login, a senha, o segundo fator, a matrícula nem o CPF da equipe, os códigos do funcionário, a chave do desconto nem a lista do convênio; não grava vínculo nem chave direto, não apaga, não trunca, não muda preço"
 
 # Funções (migração 0053 e papeis.ts): PUBLIC não executa nenhuma; aplicativo e worker executam todas; cada
 # papel do site, só as suas; os papéis do site com erro "terse" no registro (sem a linha com dados pessoais).
@@ -164,6 +175,23 @@ compose run --rm -T ferramentas node_modules/.bin/tsx -e '
     await db.destroy();
   })' || falha "primeiro acesso"
 ok "primeiro acesso criou o dono"
+
+# Decisão 0063 (revisão do PR 320), com o papel do aplicativo: o autor técnico da loja não vira pessoa (sem senha, sem
+# cargo, sem CPF, sem mudar de login), não há login só de números (é a matrícula) e o worker não lê o CPF da equipe.
+recusado() { # $1 = trecho esperado no erro; $2 = comando SQL como o aplicativo
+  local erro
+  if erro="$(como_app "$2" 2>&1)"; then falha "aceitou: $2"; fi
+  grep -q -- "$1" <<<"$erro" || falha "recusado por outro motivo ($erro): $2"
+}
+recusado usuario_tecnico_nao_entra "UPDATE usuario SET ativo = true, desligado_em = NULL, senha_hash = 'x' WHERE login = 'sistema.loja_online'"
+recusado "não muda de login" "UPDATE usuario SET login = 'sistema.outro' WHERE login = 'sistema.loja_online'"
+recusado "não é pessoa" "INSERT INTO usuario_perfil (usuario_id, perfil_codigo, unidade_id) SELECT id, 'supervisor', (SELECT min(id) FROM unidade) FROM usuario WHERE login = 'sistema.loja_online'"
+recusado "não é pessoa" "INSERT INTO usuario_cpf (usuario_id, cpf_resumo, cpf_cifrado, por) SELECT id, repeat('a', 64), 'v1.a.b.c', id FROM usuario WHERE login = 'sistema.loja_online'"
+recusado usuario_login_com_letra "INSERT INTO usuario (nome, login) VALUES ('Ensaio', '4321')"
+como_worker() { compose exec -T -e PGPASSWORD="$(grep '^ERP_SENHA_WORKER=' "$TEMP/erp.env" | cut -d= -f2)" banco psql -h 127.0.0.1 -U erp_worker -d erp -tA -v ON_ERROR_STOP=1 -c "$1"; }
+como_worker "SELECT count(*) FROM usuario" >/dev/null || falha "worker não lê a equipe"
+como_worker "SELECT count(*) FROM usuario_cpf" 2>/dev/null && falha "o worker leu o CPF da equipe"
+ok "autor técnico da loja sem senha, cargo nem CPF; login só de números recusado; worker sem o CPF da equipe"
 
 compose up -d gestao loja site worker caddy
 curlk() { curl -sk --connect-to "$1:443:127.0.0.1:$PORTA_HTTPS" "${@:2}"; }

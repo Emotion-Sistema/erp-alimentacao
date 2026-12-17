@@ -181,8 +181,12 @@ gerente (`gerente_geral`) mudam a chave; o Gerente que não é sócio só vê.
   função do primeiro cargo a uma **tabela temporária** e gravar a chave "sim" com um autor forjado e sem histórico. O
   caminho exige duas coisas que não existem no servidor: o direito de criar tabela temporária (TEMP), que a implantação
   não dá (`papeis.ts` tira tudo do PUBLIC no banco e devolve só CONNECT; no banco de teste o direito existe), e uma
-  reativação de funcionário, que o sistema não oferece (só desligar; "reativar" está entre as pendências da 0042). Se um
-  dia houver reativação, ela deve passar pela mesma regra do primeiro cargo.
+  reativação de funcionário, que o sistema não oferecia quando isto foi escrito.
+  **Atualização (16/12/2026, revisão da junção com a 0081):** a reativação agora existe: é a volta pelo CPF (decisão 0063,
+  item 4). Ela passa pela mesma regra do primeiro cargo: dá o cargo pela tabela de cargos, e o gatilho do primeiro cargo
+  grava o padrão na mesma transação, com quem trouxe de volta como autor; quem já tinha chave fica com ela (hipótese
+  H11 da 0063; teste no bloco 7 de `matricula-revisao.teste.ts`). Assim, das duas condições sobra uma: o caminho estreito
+  continua só para quem tiver o direito TEMP, que a implantação não dá.
 
 ## Critério de aceite e evidência
 - `packages/dominio/testes/funcionario-desconto.teste.ts` (PostgreSQL real): o padrão (sim, menos contador; o técnico

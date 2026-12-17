@@ -289,11 +289,17 @@ test("o que vai para o navegador: só o resumo da pessoa, sem senha, segredo, IP
   const lista = page.waitForResponse((r) => r.url().endsWith("/api/usuarios") && r.request().method() === "GET");
   const resposta = await page.goto("/funcionarios");
   const corpo = (await (await lista).json()) as Record<string, unknown>[];
-  for (const u of corpo) expect(Object.keys(u).sort()).toEqual(["ativo", "cargos", "codigoBloqueado", "codigoDefinido", "desconto", "id", "login", "nome", "segundoFatorConfigurado", "ultimoAcesso"]);
-  // A chave do desconto (decisão 0062): só sim ou não, de onde veio, quando e o nome de quem mudou.
-  for (const u of corpo) expect(Object.keys(u.desconto as object).sort()).toEqual(["ligado", "mudadoEm", "mudadoPor", "origem"]);
+  // Decisão 0063: a matrícula para todos; o CPF só mascarado e só de quem o sócio gerente pode mexer (nunca do sócio investidor).
+  for (const u of corpo) {
+    expect(Object.keys(u).filter((k) => k !== "cpf").sort()).toEqual(["ativo", "cargos", "codigoBloqueado", "codigoDefinido", "desconto", "id", "login", "matricula", "nome", "segundoFatorConfigurado", "ultimoAcesso"]);
+    if ("cpf" in u) expect(Object.keys(u.cpf as object).sort()).toEqual(["mascarado", "situacao"]);
+    // A chave do desconto (decisão 0062): só sim ou não, de onde veio, quando e o nome de quem mudou.
+    expect(Object.keys(u.desconto as object).sort()).toEqual(["ligado", "mudadoEm", "mudadoPor", "origem"]);
+  }
+  expect(corpo.find((u) => u.login === "dono")).not.toHaveProperty("cpf");
+  expect(corpo.find((u) => u.login === "caixa")).toHaveProperty("cpf");
   const html = (await resposta!.text()) + JSON.stringify(corpo);
-  for (const proibido of ["senha_hash", "totp", "codigo_hash", "argon2", "127.0.0.1", "HeadlessChrome"]) expect(html).not.toContain(proibido);
+  for (const proibido of ["senha_hash", "totp", "codigo_hash", "argon2", "127.0.0.1", "HeadlessChrome", "cpf_resumo", "cpf_cifrado", '"v1.']) expect(html).not.toContain(proibido);
 });
 
 test("estados: carregando e erro com Tentar de novo", async ({ page }) => {

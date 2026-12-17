@@ -30,7 +30,7 @@ export function json(dados: unknown, status = 200, cabecalhos: HeadersInit = {})
 
 /** Converte erro em resposta. Erro inesperado não vaza detalhe interno. */
 export function respostaDeErro(e: unknown): Response {
-  if (e instanceof ErroDeRegra) return json({ erro: e.codigo, mensagem: e.message }, STATUS[e.codigo]);
+  if (e instanceof ErroDeRegra) return json({ erro: e.codigo, mensagem: e.message, ...(e.dados ? { dados: e.dados } : {}) }, STATUS[e.codigo]);
   console.error(JSON.stringify({ nivel: "erro", mensagem: (e as Error)?.message, pilha: (e as Error)?.stack }));
   return json({ erro: "interno", mensagem: "Algo deu errado. Tente de novo; se continuar, avise o responsável." }, 500);
 }

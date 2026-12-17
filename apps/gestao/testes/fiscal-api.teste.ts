@@ -13,7 +13,7 @@ import {
   abrirPedido,
   calcularConta,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   EmissorFiscalSimulado,
   enviarRodada,
   lancarItem,
@@ -102,7 +102,7 @@ beforeAll(async () => {
   cat = (await salvarCategoria(db, socio, { nome: `Fiscal api ${sufixo}` })).id;
   tipo = (await salvarTipoDeProducao(db, socio, { nome: `Chapa fiscal api ${sufixo}`, area: "cozinha" })).id;
   const login = `fiscal.api.cx.${sufixo}`;
-  await criarUsuario(db, socio, { nome: `Caixa fiscal api ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Caixa fiscal api ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   caixa = await atorDoCargo(db, "caixa", login);
   const t = (await criarTerminal(db, socio, { nome: `Fiscal api ${sufixo}` })).id;
   await abrirCaixa(db, caixa, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: ch() });
@@ -215,7 +215,7 @@ describe("revisão pela API: emitir de novo, descartar e o que o gerente vê", (
   it("compra na conta do funcionário: o gerente recebe outra forma e só o número do pedido; o sócio recebe tudo", async () => {
     const nome = `Func api ${sufixo}`;
     const login = `fiscal.api.func.${sufixo}`;
-    await criarUsuario(db, socio, { nome, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
+    await criarUsuario(db, socio, { cpf: cpfFicticio(), nome, login, senha: SENHA_DE_TESTE, cargo: "atendente" });
     const p = await salvarProduto(db, socio, { nome: `Prod func api ${sufixo}`, categoriaId: cat, precoCentavos: 1100, tipoProducaoId: tipo, tempoPreparoMin: 5 });
     await r.gravarFiscalDeProduto(req("/api/cadastros/produtos/fiscal", "POST", cookies.socio, { produtoId: p.id, ncm: "12345678", cfop: "1234", cst: "12", origem: "9" }));
     const pedidoId = (await abrirPedido(db, atendente, { tipo: "balcao", nome })).pedidoId;

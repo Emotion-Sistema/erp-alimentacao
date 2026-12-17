@@ -20,7 +20,7 @@ import {
   cancelarCobrancaPix,
   conferirCobrancasPix,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   dividirConta,
   enviarRodada,
   conferirPixAntesDeFechar,
@@ -68,7 +68,7 @@ async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
 
 async function novoCaixaAberto(): Promise<Ator> {
   const login = `pix.cx.${sufixo}.${++n}`;
-  await criarUsuario(db, gerente, { nome: `Caixa pix ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa pix ${sufixo} ${n}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   const ator = await atorDoCargo(db, "caixa", login);
   const t = (await criarTerminal(db, gerente, { nome: `Pix ${sufixo} ${n}` })).id;
   await abrirCaixa(db, ator, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, ator)).checklist, chave: ch() });
@@ -162,7 +162,7 @@ describe("gerar a cobrança", () => {
     expect((await erroDe(verCobrancaPix(db, atendente, { id: 1 }))).codigo).toBe("sem_permissao");
     // Caixa sem sessão aberta (as mesmas travas do receber).
     const login = `pix.semcaixa.${sufixo}`;
-    await criarUsuario(db, gerente, { nome: `Caixa sem sessão ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa sem sessão ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
     const semSessao = await atorDoCargo(db, "caixa", login);
     expect((await erroDe(gerar(pedidoId, {}, semSessao))).message).toContain("Abra o caixa");
     expect((await erroDe(gerarCobrancaPix(db, caixa, { pedidoId, chave: ch() }, null))).message).toContain("Pix manual");
@@ -581,7 +581,7 @@ describe("antes de cancelar ou trocar, pergunta ao banco (revisão)", () => {
     expect((await erroDe(cancelarCobrancaPix(db, outroCaixa, { id: c.id }, provedor))).message).toContain("outro caixa");
     expect((await erroDe(simularPagamentoPix(db, outroCaixa, { id: c.id }, provedor))).message).toContain("outro caixa");
     const login = `pix.fechado.${sufixo}`;
-    await criarUsuario(db, gerente, { nome: `Caixa fechado ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Caixa fechado ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
     const semSessao = await atorDoCargo(db, "caixa", login);
     expect((await erroDe(cancelarCobrancaPix(db, semSessao, { id: c.id }, provedor))).message).toContain("Abra o caixa");
     expect((await verCobrancaPix(db, caixa, { id: c.id })).estado).toBe("aguardando");

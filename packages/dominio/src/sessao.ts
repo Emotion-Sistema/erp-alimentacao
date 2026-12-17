@@ -5,6 +5,7 @@ import { auditar } from "./auditoria";
 import { ErroDeRegra } from "./erros";
 import { conferirSenha, hashParaTempoConstante } from "./senha";
 import { CARGOS, exigeSegundoFator, pode, type Acao } from "./permissoes";
+import { matriculaDigitada } from "./matricula-comum";
 
 export const DURACAO_SESSAO_MS = 12 * 60 * 60 * 1000; // um turno longo
 export const SENHA_MAX_ERROS = 5;
@@ -18,6 +19,8 @@ export interface Ator {
   usuarioId: number;
   nome: string;
   login: string;
+  /** Matrícula (decisão 0063): só para mostrar (topo, Minha conta). Nunca autoriza nada. Fora da sessão, pode faltar. */
+  matricula?: number | null;
   /** Todos os cargos vigentes da pessoa. */
   cargos: string[];
   /** O cargo com que ela está agindo agora. A permissão vem SÓ dele. */
@@ -32,6 +35,7 @@ export interface Ator {
   ip: string | null;
 }
 
+/** `login`: o nome de usuário OU a matrícula (decisão 0063: só números é matrícula, com ou sem os zeros da frente). */
 export const dadosEntrada = z.object({
   login: z.string().trim().min(1).max(100),
   senha: z.string().min(1).max(200),
@@ -56,9 +60,31 @@ export async function cargosVigentes(db: Banco, usuarioId: number): Promise<{ ca
 }
 
 /**
- * Confere login e senha com o mesmo controle de tentativas do login (5 erros bloqueiam 15 minutos;
- * a contagem é a mesma do login). Usada para entrar e para a liberação na hora (supervisor ou
- * gerente digita a própria senha no aparelho de outra pessoa). A auditoria vai com `acao`.
+ * Acha a pessoa pelo que foi digitado no campo de entrada (decisão 0063): só números é SEMPRE a MATRÍCULA (nunca o nome
+ * de usuário); com letra, é o nome de usuário. Não há login só de números: a migração 0081 renomeou os antigos (com
+ * registro na auditoria) e o banco recusa novos (usuario_login_com_letra). Antes, "1234" sem matrícula 1234 caía no login
+ * "1234", e um login antigo "N" igual à matrícula de outra pessoa gastava as tentativas DELA. Os dois caminhos levam à
+ * MESMA linha da pessoa: a contagem de erros e o bloqueio (na linha) são por pessoa. `via` só vai para a auditoria.
+ */
+async function acharParaEntrar(db: Banco, digitado: string) {
+  const colunas = ["id", "nome", "login", "senha_hash", "ativo", "senha_bloqueada_ate"] as const;
+  if (/^[0-9]+$/.test(digitado.trim())) {
+    const matricula = matriculaDigitada(digitado);
+    const u = matricula === null ? undefined : await db.selectFrom("usuario").select(colunas).where("matricula", "=", matricula).executeTakeFirst();
+    return { usuario: u, via: "matricula" as const };
+  }
+  const u = await db
+    .selectFrom("usuario")
+    .select(colunas)
+    .where((eb) => eb(eb.fn("lower", ["login"]), "=", digitado.trim().toLowerCase()))
+    .executeTakeFirst();
+  return { usuario: u, via: "usuario" as const };
+}
+
+/**
+ * Confere login (ou matrícula) e senha com o mesmo controle de tentativas do login (5 erros bloqueiam 15 minutos;
+ * a contagem é a mesma do login, por pessoa, pelos dois caminhos). Usada para entrar e para a liberação na hora (supervisor
+ * ou gerente digita a própria senha no aparelho de outra pessoa). A auditoria vai com `acao`.
  */
 export async function conferirLoginESenha(
   db: Banco,
@@ -68,15 +94,11 @@ export async function conferirLoginESenha(
   /** Vai junto em toda auditoria desta conferência (ex.: quem pediu a liberação e qual pedido). */
   contexto: Record<string, unknown> = {},
   alvo?: { tipo: string; id: number },
-): Promise<{ id: number; nome: string; login: string }> {
+): Promise<{ id: number; nome: string; login: string; via: "matricula" | "usuario" }> {
   const parse = dadosEntrada.safeParse(dados);
   if (!parse.success) throw new ErroDeRegra("dados_invalidos", "Informe usuário e senha.");
   const { login, senha } = parse.data;
-  const usuario = await db
-    .selectFrom("usuario")
-    .select(["id", "nome", "login", "senha_hash", "ativo", "senha_bloqueada_ate"])
-    .where((eb) => eb(eb.fn("lower", ["login"]), "=", login.toLowerCase()))
-    .executeTakeFirst();
+  const { usuario, via } = await acharParaEntrar(db, login);
 
   const mensagemBloqueio = `Muitas tentativas erradas. Tente de novo em ${SENHA_BLOQUEIO_MIN} minutos ou peça ajuda ao gerente.`;
   const contavel = !!(usuario?.ativo && usuario.senha_hash);
@@ -95,7 +117,7 @@ export async function conferirLoginESenha(
         AND (senha_bloqueada_ate IS NULL OR senha_bloqueada_ate <= now())
       RETURNING id`.execute(db);
     if (reserva.rows.length === 0) {
-      await auditar(db, { usuarioId: usuario!.id, acao, resultado: "recusado", alvoTipo: alvo?.tipo, alvoId: alvo?.id, detalhes: { ...contexto, login: usuario!.login, motivo: "bloqueado" }, ip: origem.ip });
+      await auditar(db, { usuarioId: usuario!.id, acao, resultado: "recusado", alvoTipo: alvo?.tipo, alvoId: alvo?.id, detalhes: { ...contexto, login: usuario!.login, via, motivo: "bloqueado" }, ip: origem.ip });
       throw new ErroDeRegra("bloqueado", mensagemBloqueio);
     }
   }
@@ -121,8 +143,8 @@ export async function conferirLoginESenha(
       alvoId: alvo?.id,
       // Login inexistente: não grava o texto digitado (pode ser uma senha no campo errado).
       detalhes: usuario
-        ? { ...contexto, login: usuario.login, motivo: !usuario.ativo ? "desligado" : "senha", bloqueou }
-        : { ...contexto, motivo: "login_inexistente", tamanho: login.length },
+        ? { ...contexto, login: usuario.login, via, motivo: !usuario.ativo ? "desligado" : "senha", bloqueou }
+        : { ...contexto, via, motivo: "login_inexistente", tamanho: login.length },
       ip: origem.ip,
     });
     if (bloqueou) throw new ErroDeRegra("bloqueado", mensagemBloqueio);
@@ -136,11 +158,11 @@ export async function conferirLoginESenha(
     WHERE id = ${usuario.id} AND (senha_bloqueada_ate IS NULL OR senha_bloqueada_ate <= now())
     RETURNING id`.execute(db);
   if (liberado.rows.length === 0) {
-    await auditar(db, { usuarioId: usuario.id, acao, resultado: "recusado", alvoTipo: alvo?.tipo, alvoId: alvo?.id, detalhes: { ...contexto, login: usuario.login, motivo: "bloqueado" }, ip: origem.ip });
+    await auditar(db, { usuarioId: usuario.id, acao, resultado: "recusado", alvoTipo: alvo?.tipo, alvoId: alvo?.id, detalhes: { ...contexto, login: usuario.login, via, motivo: "bloqueado" }, ip: origem.ip });
     throw new ErroDeRegra("bloqueado", mensagemBloqueio);
   }
 
-  return { id: usuario.id, nome: usuario.nome, login: usuario.login };
+  return { id: usuario.id, nome: usuario.nome, login: usuario.login, via };
 }
 
 export async function entrar(
@@ -165,7 +187,7 @@ export async function entrar(
         cargo_ativo: cargos[0]?.cargo ?? null,
       })
       .execute();
-    await auditar(trx, { usuarioId: usuario.id, acao: "sessao.entrar", resultado: "permitido", detalhes: { cargoAtivo: cargos[0]?.cargo ?? null }, ip: origem.ip });
+    await auditar(trx, { usuarioId: usuario.id, acao: "sessao.entrar", resultado: "permitido", detalhes: { cargoAtivo: cargos[0]?.cargo ?? null, via: usuario.via }, ip: origem.ip });
   });
 
   const ator = await atorDaSessao(db, token, origem.ip);
@@ -186,6 +208,7 @@ export async function atorDaSessao(db: Banco, token: string | undefined | null, 
       "usuario.id as usuarioId",
       "usuario.nome",
       "usuario.login",
+      "usuario.matricula",
       "usuario.totp_segredo",
     ])
     .where("sessao.id", "=", hashToken(token))
@@ -202,6 +225,7 @@ export async function atorDaSessao(db: Banco, token: string | undefined | null, 
     usuarioId: linha.usuarioId,
     nome: linha.nome,
     login: linha.login,
+    matricula: linha.matricula,
     cargos,
     cargoAtivo: ativo?.cargo ?? null,
     unidadeId: ativo?.unidadeId ?? vigentes[0]?.unidadeId ?? null,

@@ -18,7 +18,7 @@ import {
   confirmarRecebimento,
   consumirNaTransacao,
   contagemRapidaDoDia,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   desfazerMovimento,
   ErroDeRegra,
   estoqueDoItem,
@@ -59,7 +59,7 @@ beforeAll(async () => {
   atendente = await atorDoCargo(db, "atendente");
   // Outra cozinheira (cuida da cozinha, mas não foi indicada nem é supervisão).
   const login = `coz2-${sufixo}`;
-  await criarUsuario(db, gerente, { nome: `Cozinheira dois ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "cozinheira" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Cozinheira dois ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "cozinheira" });
   cozinheira2 = await atorDoCargo(db, "cozinheira", login);
 });
 afterEach(async () => {

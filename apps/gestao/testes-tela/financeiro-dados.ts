@@ -11,7 +11,7 @@ import {
   abrirCaixa,
   abrirPedido,
   criarTerminal,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   desligarUsuario,
   entrar,
   enviarRodada,
@@ -50,7 +50,7 @@ try {
   };
   const caixaNovo = async (nome: string) => {
     const login = `fin.tela.cx.${s}.${++n}`;
-    await criarUsuario(db, gerente, { nome, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+    await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
     const caixa = await ator(login);
     const terminal = `Caixa fin ${s} ${n}`;
     const t = (await criarTerminal(db, gerente, { nome: terminal })).id;
@@ -59,8 +59,8 @@ try {
   };
   const fernanda = { nome: `Fernanda fin ${s}`, login: `fin.tela.fer.${s}` };
   const gustavo = { nome: `Gustavo fin ${s}`, login: `fin.tela.gus.${s}` };
-  const fernandaId = (await criarUsuario(db, gerente, { ...fernanda, senha: SENHA_DE_TESTE, cargo: "atendente" })).id;
-  const gustavoId = (await criarUsuario(db, gerente, { ...gustavo, senha: SENHA_DE_TESTE, cargo: "atendente" })).id;
+  const fernandaId = (await criarUsuario(db, gerente, { cpf: cpfFicticio(), ...fernanda, senha: SENHA_DE_TESTE, cargo: "atendente" })).id;
+  const gustavoId = (await criarUsuario(db, gerente, { cpf: cpfFicticio(), ...gustavo, senha: SENHA_DE_TESTE, cargo: "atendente" })).id;
 
   // Caixa 1: recebe e fecha certo (conferido pelo sistema).
   const um = await caixaNovo(`Operadora fin ${s}`);

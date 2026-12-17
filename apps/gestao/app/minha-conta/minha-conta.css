@@ -20,3 +20,6 @@
 }
 .casca .mc-link { width: auto; margin: 0; min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }
 @media (max-width: 40rem) { .casca .mc-link { min-height: 48px; } }
+
+/* Matrícula (decisão 0063): números da mesma largura. */
+.mc-matricula { font-variant-numeric: tabular-nums; font-weight: var(--peso-forte); }

@@ -10,7 +10,7 @@ import {
   abrirPedido,
   cancelarItemEnviado,
   conferirEstoque,
-  criarUsuario,
+  cpfFicticio, criarUsuario,
   desistirDoPedido,
   enviarRodada,
   ErroDeRegra,
@@ -45,7 +45,7 @@ beforeAll(async () => {
   atendente = await atorDoCargo(db, "atendente");
   supervisor = await atorDoCargo(db, "supervisor");
   dono = await atorDoCargo(db, "dono");
-  await criarUsuario(db, gerente, { nome: `Atendente B ${sufixo}`, login: `alt.atd.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "atendente" });
+  await criarUsuario(db, gerente, { cpf: cpfFicticio(), nome: `Atendente B ${sufixo}`, login: `alt.atd.${sufixo}`, senha: SENHA_DE_TESTE, cargo: "atendente" });
   outroAtendente = await atorDoCargo(db, "atendente", `alt.atd.${sufixo}`);
   cat = (await salvarCategoria(db, gerente, { nome: `Alterar ${sufixo}` })).id;
   chapa = (await salvarTipoDeProducao(db, gerente, { nome: `Chapa A ${sufixo}`, area: "cozinha" })).id;

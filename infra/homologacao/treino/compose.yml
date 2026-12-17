@@ -67,6 +67,9 @@ services:
       NODE_ENV: development
       ERP_AMBIENTE: treino
       DATABASE_URL_TREINO: postgres://erp_app:${ERP_TREINO_SENHA_APP}@banco-treino:5432/erp_treino
+      # A MESMA chave da gestão do treino (decisão 0063): a semente cifra os CPFs fictícios com ela. Sem ela, a semente
+      # usaria a chave de desenvolvimento e a gestão do treino mostraria todos os CPFs como ilegíveis.
+      ERP_CHAVE_SEGREDOS: ${ERP_TREINO_CHAVE_SEGREDOS:?}
 
   gestao-treino:
     <<: *app

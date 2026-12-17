@@ -19,6 +19,7 @@ import {
   calcularConta,
   CARGOS,
   contaDaSessao,
+  cpfFicticio,
   criarTerminal,
   criarUsuario,
   DESCONTO_DE_FUNCIONARIO_NAO_VALE,
@@ -95,7 +96,7 @@ async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
 /** Um funcionário novo deste arquivo (o dono cria qualquer cargo); devolve o id e o login. */
 async function funcionario(cargo: Cargo = "atendente") {
   const login = `desc.${cargo.replace("_", ".")}.${s}.${++n}`;
-  const u = await criarUsuario(db, dono, { nome: nome(`Funcionário ${cargo}`), login, senha: SENHA_DE_TESTE, cargo });
+  const u = await criarUsuario(db, dono, { cpf: cpfFicticio(), nome: nome(`Funcionário ${cargo}`), login, senha: SENHA_DE_TESTE, cargo });
   return { id: u.id, login, nome: u.nome, desconto: u.desconto };
 }
 
@@ -177,7 +178,7 @@ beforeAll(async () => {
   pix = new ProvedorPixSimulado(db);
   // O caixa deste arquivo, com a sessão aberta.
   const login = `desc.cx.${s}`;
-  await criarUsuario(db, dono, { nome: nome("Caixa desconto"), login, senha: SENHA_DE_TESTE, cargo: "caixa" });
+  await criarUsuario(db, dono, { cpf: cpfFicticio(), nome: nome("Caixa desconto"), login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   caixa = await atorDoCargo(db, "caixa", login);
   const t = (await criarTerminal(db, socio, { nome: nome("Caixa desc") })).id;
   await abrirCaixa(db, caixa, { terminalId: t, fundo: {}, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: ch() });
@@ -334,7 +335,7 @@ describe("direto no banco, pelo papel do aplicativo (erp_app): o autor, a origem
     expect((await chave(contador.id))!.ligado).toBe(false);
     expect(await historico(alvo.id)).toEqual([]);
     // O caminho certo, pelo mesmo papel: o cadastro e a mudança pela gerência continuam funcionando (o histórico pelo gatilho).
-    const novo = await criarUsuario(app, dono, { nome: nome("Pelo app"), login: `desc.app.${s}.${++n}`, senha: SENHA_DE_TESTE, cargo: "cozinheira" });
+    const novo = await criarUsuario(app, dono, { cpf: cpfFicticio(), nome: nome("Pelo app"), login: `desc.app.${s}.${++n}`, senha: SENHA_DE_TESTE, cargo: "cozinheira" });
     expect(novo.desconto).toMatchObject({ ligado: true, origem: "cadastro" });
     expect((await mudarChaveDoDesconto(app, socio, novo.id, { ligado: false })).ligado).toBe(false);
     expect(await historico(novo.id)).toEqual([{ antes: true, depois: false, por: socio.usuarioId }]);

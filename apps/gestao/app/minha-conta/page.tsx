@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { pode } from "@erp/dominio";
+import { formatarMatricula } from "@erp/dominio/matricula";
 import { Casca, nomeDoCargo } from "../Casca";
 import { BotaoExemplos } from "../Campo";
 import { Bloco } from "../configuracoes/contexto";
@@ -27,10 +28,22 @@ export default async function PaginaMinhaConta() {
         <TopoDaLista titulo="Minha conta" intro="Seus dados, o seu código do tablet (cozinha e cafeteria) e as compras na conta do funcionário." />
         <BotaoExemplos />
         <section className="cfg-cartao mc-cartao" aria-label="Seus dados e o seu código">
-          <Bloco id="dados" titulo="Seus dados" explicacao="Quem você é no sistema. Para mudar o nome, o usuário ou os cargos, fale com quem cuida dos funcionários.">
+          <Bloco
+            id="dados"
+            titulo="Seus dados"
+            explicacao="Quem você é no sistema. A matrícula é o seu número: ela não muda e serve para entrar no lugar do usuário (a senha continua). Para mudar o nome, o usuário ou os cargos, fale com quem cuida dos funcionários."
+          >
             <dl className="mc-dados" data-testid="meus-dados">
               <dt>Nome</dt>
               <dd>{ator.nome}</dd>
+              {ator.matricula != null && (
+                <>
+                  <dt>Matrícula</dt>
+                  <dd className="mc-matricula" data-testid="minha-matricula">
+                    {formatarMatricula(ator.matricula)}
+                  </dd>
+                </>
+              )}
               <dt>Usuário</dt>
               <dd>{ator.login}</dd>
               <dt>Cargos</dt>
