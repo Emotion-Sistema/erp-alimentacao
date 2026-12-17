@@ -69,6 +69,13 @@ Respostas do responsável em 15/12/2026 (página de andamento, `cerebro/para-voc
    travavam a pessoa antes do tablet (provas L e P do revisor; ver f). Até a 4ª, a entrada lia de onde a pessoa sai
    antes de travar e não conferia de novo: se ela entrasse em outro tablet nesse meio-tempo, a entrada e tirar cargo se
    travavam (prova R; ver h).
+   Readmissão (decisão 0063, conferida ao juntar a main em 17/12/2026): "Trazer de volta" trava só a pessoa (FOR
+   UPDATE), dentro da transação do cadastro, e mexe em cargos, CPF e auditoria; não trava estação nem mexe em presença.
+   Não precisa de `naOrdemDosTablets`: a pessoa desligada não tem presença aberta (desligar fecha todas na mesma
+   transação, com `motivo_saida = 'desligado'` desde a migração 0002, e a entrada confere `ativo` com a pessoa já
+   travada), e a volta zera o código, então ninguém entra com o código antigo. Como não espera estação nenhuma enquanto
+   segura a pessoa, não fecha círculo com a ordem acima. Teste: `matricula-funcionario.teste.ts` ("quem volta não fica
+   com presença aberta no tablet..."), com a volta e quatro tentativas de entrada ao mesmo tempo.
    Ajustes da 4ª revisão (16/12/2026): **(f)** tirar cargo e desligar travam primeiro os tablets onde a pessoa está (em
    ordem de id), depois a pessoa. A lista de tablets é lida antes da transação; com a pessoa travada ninguém a põe em
    outro tablet (a entrada também trava a pessoa), então a lista é conferida de novo ali. Se ela entrou em outro tablet

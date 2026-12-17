@@ -12,20 +12,25 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
+  atorDaEstacao,
   atorDaSessao,
+  cadastrarEstacao,
   confirmarSegundoFator,
   cpfFicticio,
   cpfFormatado,
   criarUsuario,
   darCargo,
+  definirCodigo,
   definirCpfDoUsuario,
   desligarUsuario,
   entrar,
+  entrarNaEstacao,
   ErroDeRegra,
   exigir,
   formatarMatricula,
   iniciarSegundoFator,
   listarUsuarios,
+  telaDaEstacao,
   verCpfDoUsuario,
   type Ator,
 } from "../src/index";
@@ -328,6 +333,41 @@ describe("readmissão: o CPF é o vínculo", () => {
     await definirCpfDoUsuario(db, adm, antiga.id, { cpf });
     const volta = await criarUsuario(db, adm, { nome: "Desligada antiga volta", login: `deslig.volta.${s}`, senha: SENHA, cargo: "auxiliar_cozinha", unidadeId, cpf, readmitir: true });
     expect([volta.id, volta.matricula]).toEqual([antiga.id, antiga.matricula]);
+  });
+
+  it("quem volta não fica com presença aberta no tablet nem entra com o código antigo; a volta junto com tentativas de entrada não trava (decisão 0064, item e)", async () => {
+    const abertas = async (id: number) =>
+      (await db.selectFrom("estacao_presenca").select("estacao_id").where("usuario_id", "=", id).where("saiu_em", "is", null).execute()).map((x) => x.estacao_id);
+    const e = await cadastrarEstacao(db, await atorDoCargo(db, "gerente_geral"), { nome: `Volta ${s}` });
+    const p = await novaPessoa("cozinheira");
+    await definirCodigo(db, adm, p.id, { codigo: "5831" });
+    await entrarNaEstacao(db, e.token, { usuarioId: p.id, codigo: "5831" });
+    expect(await abertas(p.id)).toEqual([e.id]);
+    // Desligar fecha a presença na mesma transação (estação, depois a pessoa, depois as presenças).
+    await desligarUsuario(db, adm, p.id);
+    expect(await abertas(p.id)).toEqual([]);
+    const saida = await db.selectFrom("estacao_presenca").select("motivo_saida").where("usuario_id", "=", p.id).executeTakeFirstOrThrow();
+    expect(saida.motivo_saida).toBe("desligado");
+    // A volta ao mesmo tempo que a pessoa tenta entrar no tablet com o código antigo: nada trava, nenhuma entrada passa
+    // (antes da volta ela está desligada; depois, o código recomeçou), e ninguém fica com presença aberta.
+    const dados = { nome: `Volta Tablet ${s}`, login: `volta.tab.${s}`, senha: "senha-da-volta-tablet", cargo: "cozinheira", unidadeId, cpf: p.cpf, readmitir: true };
+    const [volta, ...entradas] = await Promise.allSettled([
+      criarUsuario(db, adm, dados),
+      ...Array.from({ length: 4 }, () => entrarNaEstacao(db, e.token, { usuarioId: p.id, codigo: "5831" })),
+    ]);
+    expect(volta.status).toBe("fulfilled");
+    for (const r of entradas) {
+      expect(r.status).toBe("rejected");
+      expect((r as PromiseRejectedResult).reason).toBeInstanceOf(ErroDeRegra);
+    }
+    expect(await abertas(p.id)).toEqual([]);
+    const tela = await telaDaEstacao(db, e.token);
+    expect(tela.pessoas.find((x) => x.id === p.id)).toMatchObject({ aqui: false, ativa: false });
+    expect((await atorDaEstacao(db, e.token))?.usuarioId).not.toBe(p.id);
+    // Com um código novo, entra como qualquer pessoa da cozinha.
+    await definirCodigo(db, adm, p.id, { codigo: "7290" });
+    await entrarNaEstacao(db, e.token, { usuarioId: p.id, codigo: "7290" });
+    expect(await abertas(p.id)).toEqual([e.id]);
   });
 });
 
