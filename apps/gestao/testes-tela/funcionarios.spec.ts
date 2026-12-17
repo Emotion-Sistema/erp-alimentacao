@@ -176,7 +176,7 @@ test("desconto de funcionário (decisão 0062): coluna e selo; o sócio gerente 
   await expect(interruptorDoContador).toHaveAttribute("aria-checked", "false");
   await expect(interruptorDoContador).toBeDisabled();
   await expect(doContador.getByTestId("desconto-do-contador")).toHaveText(
-    'O contador externo não tem desconto de funcionário: ele é terceirizado, não é da empresa. Por isso a chave fica em "não" e não pode ser ligada.',
+    'O contador externo não tem desconto de funcionário, mesmo com outro cargo: ele é terceirizado, não é da empresa. Por isso a chave fica em "não" e não pode ser ligada.',
   );
   await expect(doContador.getByTestId("origem-do-desconto")).toHaveCount(0);
   await page.waitForTimeout(600);

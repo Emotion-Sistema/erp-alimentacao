@@ -653,6 +653,22 @@ describe("7. a volta e a chave do desconto de funcionário (H11 da decisão 0063
     expect(novo.desconto).toMatchObject({ ligado: false, origem: "cadastro", contadorExterno: true });
   });
 
+  it("sonda S4 do revisor: quem voltou como contador com o \"sim\" antigo e ganha outro cargo continua SEM o desconto (regra estrita)", async () => {
+    const p = await novaPessoa("atendente");
+    await desligarUsuario(db, adm, p.id);
+    await voltar(p, "contador");
+    const gravada = await chaveDe(p.id);
+    expect(gravada).toMatchObject({ ligado: true });
+    expect(await temDesconto(p.id)).toBe(false);
+    // Antes (a exceção "contador com outro cargo segue a chave"), o "sim" antigo voltava a valer aqui, sem histórico.
+    await darCargo(db, adm, p.id, { cargo: "motoboy" });
+    expect(await temDesconto(p.id)).toBe(false);
+    expect((await listarUsuarios(db, socio)).find((u) => u.id === p.id)!.desconto).toMatchObject({ ligado: false, contadorExterno: true });
+    expect((await erroDe(mudarChaveDoDesconto(db, adm, p.id, { ligado: true }))).message).toBe(CONTADOR_SEM_DESCONTO);
+    expect(await chaveDe(p.id)).toEqual(gravada);
+    expect(await historicoDe(p.id)).toEqual([]);
+  });
+
   it("ex-contador com \"sim\" gravado volta com outro cargo: a previsão e a volta dizem \"sim\" (vale a chave gravada)", async () => {
     // Era atendente e contador ("sim"), ficou só contador e foi desligado: hoje não tem desconto.
     const p = await novaPessoa("atendente");

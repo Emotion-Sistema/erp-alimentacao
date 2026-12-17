@@ -5,8 +5,10 @@
  * fica no histórico e na auditoria; desligar vale na hora, inclusive no vínculo já ligado na conta da loja (que fica e é
  * ignorado). A loja (papel `erp_loja`) não lê nem grava a chave: só a função estreita. A corrida com o "Pagar" da loja e o
  * valor inicial da migração (com ida, volta e ida num banco próprio) também estão aqui.
- * Migração 0084: o contador externo (quem tem como cargos vigentes SÓ o de contador) nunca tem o desconto, nem com a chave
- * "sim" gravada; ninguém liga a chave dele; com contador e outro cargo, vale a chave.
+ * Migração 0084: o contador externo (quem tem o cargo de contador, mesmo com outro cargo) nunca tem o desconto, nem com a
+ * chave "sim" gravada; ninguém liga a chave dele. Revisão do PR 343: mudar cargo, desligar e trazer de volta travam a
+ * chave antes da pessoa (esperam o "Pagar" e o caixa que já conferiram), sem impasse com o caixa, a mudança da chave e a
+ * ligação pelo código.
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -864,27 +866,290 @@ describe("o contador externo nunca tem o desconto (migração 0084; responsável
     expect(await historico(c.id)).toEqual([{ antes: true, depois: false, por: socio.usuarioId }]);
   });
 
-  it("contador E outro cargo (caso raro): vale a chave; ao ficar só contador, deixa de valer e não se liga", async () => {
+  it("contador E outro cargo: nunca tem o desconto (regra estrita); ligar é recusado; a chave gravada só volta a valer se o cargo de contador sair", async () => {
     const f = await funcionario("atendente");
-    await darCargo(db, dono, f.id, { cargo: "contador" });
     expect(await vale(f.id)).toBe(true);
-    expect(await naLista(f.id)).toMatchObject({ ligado: true, contadorExterno: false });
     expect(await descontoNoCaixa(f)).toBe(3400);
-    // A chave manda: desligar tira, ligar devolve (a gerência liga a chave de quem tem contador e outro cargo).
-    await mudarChaveDoDesconto(db, socio, f.id, { ligado: false });
+    // Ganhar o cargo de contador tira o desconto na hora; a chave "sim" gravada fica como está (nada se apaga).
+    await darCargo(db, dono, f.id, { cargo: "contador" });
+    expect((await chave(f.id))!.ligado).toBe(true);
     expect(await vale(f.id)).toBe(false);
+    expect(await naLista(f.id)).toMatchObject({ ligado: false, contadorExterno: true });
     expect(((await descontoNoCaixa(f)) as ErroDeRegra).message).toBe(FUNCIONARIO_SEM_DESCONTO(f.nome));
+    // Desligar pode; ligar de novo, não: nem a gerência (com a recusa na auditoria), nem direto no banco pelo aplicativo.
+    await mudarChaveDoDesconto(db, socio, f.id, { ligado: false });
+    for (const ator of [dono, admin, socio]) {
+      const e = await erroDe(mudarChaveDoDesconto(db, ator, f.id, { ligado: true }));
+      expect([e.codigo, e.message], ator.nome).toEqual(["sem_permissao", CONTADOR_SEM_DESCONTO]);
+      expect(
+        (
+          await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${ator.usuarioId} AND acao = 'funcionarios.desconto'
+            AND resultado = 'recusado' AND alvo_id = ${String(f.id)} AND detalhes->>'motivo' = 'contador_externo'`.execute(db)
+        ).rows[0]!.n,
+        ator.nome,
+      ).toBe(1);
+    }
+    await expect(sql`UPDATE funcionario_desconto_chave SET ligado = true, origem = 'gerencia', mudado_por = ${dono.usuarioId} WHERE usuario_id = ${f.id}`.execute(app)).rejects.toThrow(
+      /O contador externo não tem desconto de funcionário/,
+    );
+    expect(await chave(f.id)).toMatchObject({ ligado: false, origem: "gerencia", mudado_por: socio.usuarioId });
+    expect(await historico(f.id)).toEqual([{ antes: true, depois: false, por: socio.usuarioId }]);
+    // Só sem o cargo de contador a pessoa volta a ser como qualquer funcionário (a gerência liga a chave dela).
+    await tirarCargo(db, dono, f.id, { cargo: "contador" });
     expect(await mudarChaveDoDesconto(db, socio, f.id, { ligado: true })).toMatchObject({ ligado: true, contadorExterno: false });
     expect(await vale(f.id)).toBe(true);
     expect(await descontoNoCaixa(f)).toBe(3400);
-    // Sem o outro cargo, fica só contador: sem desconto, com a chave "sim" gravada, e ligar de novo é recusado.
-    await tirarCargo(db, dono, f.id, { cargo: "atendente" });
-    expect((await chave(f.id))!.ligado).toBe(true);
-    expect(await vale(f.id)).toBe(false);
-    expect((await erroDe(mudarChaveDoDesconto(db, socio, f.id, { ligado: true }))).message).toBe(CONTADOR_SEM_DESCONTO);
-    // E com outro cargo de novo, a chave gravada volta a valer.
-    await darCargo(db, dono, f.id, { cargo: "caixa" });
+  });
+
+  it("sonda S3 do revisor: o cargo temporário não dá o desconto ao contador (a chave não se liga; o caixa recusa)", async () => {
+    const c = await funcionario("contador");
+    expect((await erroDe(mudarChaveDoDesconto(db, socio, c.id, { ligado: true }))).message).toBe(CONTADOR_SEM_DESCONTO);
+    // Antes (a exceção "contador com outro cargo segue a chave"): com o cargo temporário, a chave ligava e o caixa dava
+    // R$ 34,00; ao tirar o cargo, o "sim" ficava esperando o próximo cargo.
+    await darCargo(db, dono, c.id, { cargo: "motoboy" });
+    expect((await erroDe(mudarChaveDoDesconto(db, socio, c.id, { ligado: true }))).message).toBe(CONTADOR_SEM_DESCONTO);
+    expect(await vale(c.id)).toBe(false);
+    expect(((await descontoNoCaixa(c)) as ErroDeRegra).message).toBe(FUNCIONARIO_SEM_DESCONTO(c.nome));
+    await tirarCargo(db, dono, c.id, { cargo: "motoboy" });
+    expect(await chave(c.id)).toMatchObject({ ligado: false, origem: "cadastro" });
+    expect(await historico(c.id)).toEqual([]);
+    expect(await vale(c.id)).toBe(false);
+  });
+});
+
+describe("corrida: mudar cargo e desligar esperam quem já conferiu a chave, sem impasse (revisão do PR 343)", () => {
+  const vale = async (usuarioId: number) => (await sql<{ v: boolean }>`SELECT funcionario_tem_desconto(${usuarioId}) AS v`.execute(db)).rows[0]!.v;
+  const gravadoNaLoja = async (contaId: number) =>
+    (await sql<{ desconto_tipo: string | null; desconto_centavos: number }>`SELECT desconto_tipo, desconto_centavos FROM loja_pedido WHERE conta_id = ${contaId}`.execute(db)).rows;
+
+  class Desfaz extends Error {}
+  /**
+   * Segura uma trava numa conexão própria até a função devolvida ser chamada (para parar alguém num ponto conhecido). Sem
+   * `largar`, numa transação que é desfeita no fim; com `largar`, numa conexão, e `largar` solta a trava de sessão nela.
+   */
+  async function segurar(pegar: (c: Banco) => Promise<unknown>, largar?: (c: Banco) => Promise<unknown>) {
+    let liberar!: () => void;
+    const ate = new Promise<void>((ok) => (liberar = ok));
+    let pegou!: () => void;
+    const pegouTrava = new Promise<void>((ok) => (pegou = ok));
+    const segurando = largar
+      ? outroDb.connection().execute(async (c) => {
+          await pegar(c);
+          pegou();
+          await ate;
+          await largar(c);
+        })
+      : outroDb
+          .transaction()
+          .execute(async (trx) => {
+            await pegar(trx);
+            pegou();
+            await ate;
+            throw new Desfaz();
+          })
+          .catch((e: unknown) => {
+            if (!(e instanceof Desfaz)) throw e;
+          });
+    await Promise.race([pegouTrava, segurando]);
+    return async () => {
+      liberar();
+      await segurando;
+    };
+  }
+
+  /** Um "Pagar" de verdade parado logo DEPOIS da conferência da chave (na trava do cliente, passo 4b do "Pagar"). */
+  async function pagarParadoDepoisDaConferencia(contaId: number) {
+    const trava = `loja_cliente:conta:${contaId}`;
+    const soltar = await segurar(
+      (c) => sql`SELECT pg_advisory_lock(hashtext(${trava}))`.execute(c),
+      (c) => sql`SELECT pg_advisory_unlock(hashtext(${trava}))`.execute(c),
+    );
+    const pagando = pagarPedidoOnline(loja, corpoDoPagar(4250), { contaId }, pix);
+    await esperarAlguemTravado();
+    return { pagando, soltar };
+  }
+
+  it("desligar e dar o cargo de contador DEPOIS da conferência do \"Pagar\": esperam o pedido, que sai com o desconto conferido; o próximo já sai sem", async () => {
+    for (const mudar of [
+      { nome: "desligar", fazer: (id: number) => desligarUsuario(db, dono, id) },
+      { nome: "dar o cargo de contador", fazer: (id: number) => darCargo(db, dono, id, { cargo: "contador" }) },
+    ]) {
+      await zerarJanelaDoCodigoDaLoja(db);
+      const f = await funcionarioLigadoNaLoja();
+      const pagar = await pagarParadoDepoisDaConferencia(f.contaId);
+      const mudando = mudar.fazer(f.id);
+      try {
+        // A sonda S1 do revisor: antes, a mudança terminava na hora e o pedido gravava o desconto depois dela.
+        expect(await resolvido(mudando), mudar.nome).toBe(false);
+        expect(await vale(f.id), mudar.nome).toBe(true);
+      } finally {
+        await pagar.soltar();
+      }
+      expect((await pagar.pagando).pedido.situacao, mudar.nome).toBe("aguardando_pagamento");
+      await mudando;
+      expect(await gravadoNaLoja(f.contaId), mudar.nome).toEqual([{ desconto_tipo: "funcionario", desconto_centavos: 750 }]);
+      expect(await vale(f.id), mudar.nome).toBe(false);
+      expect(await revisar(f.contaId), mudar.nome).toMatchObject({ descontoCentavos: 0, totalCentavos: 5000 });
+    }
+  });
+
+  it("tirar um cargo DEPOIS da conferência do \"Pagar\" também espera (a mesma ordem para toda mudança de cargo)", async () => {
+    await zerarJanelaDoCodigoDaLoja(db);
+    const f = await funcionarioLigadoNaLoja();
+    await darCargo(db, dono, f.id, { cargo: "motoboy" });
+    const pagar = await pagarParadoDepoisDaConferencia(f.contaId);
+    const tirando = tirarCargo(db, dono, f.id, { cargo: "motoboy" });
+    try {
+      expect(await resolvido(tirando)).toBe(false);
+    } finally {
+      await pagar.soltar();
+    }
+    expect((await pagar.pagando).pedido.situacao).toBe("aguardando_pagamento");
+    await tirando;
+    // Tirar o cargo não tira o desconto (fica o de atendente): o pedido e a regra seguem com ele.
+    expect(await gravadoNaLoja(f.contaId)).toEqual([{ desconto_tipo: "funcionario", desconto_centavos: 750 }]);
     expect(await vale(f.id)).toBe(true);
+  });
+
+  it("desligar ANTES da conferência terminar (a chave já travada pelo desligar): o \"Pagar\" espera, vê \"não\" e recusa; nada é gravado", async () => {
+    await zerarJanelaDoCodigoDaLoja(db);
+    const f = await funcionarioLigadoNaLoja();
+    // Para o desligar depois de travar a chave: outra conexão segura a linha da pessoa (o passo seguinte dele).
+    const soltarPessoa = await segurar((c) => sql`SELECT 1 FROM usuario WHERE id = ${f.id} FOR UPDATE`.execute(c));
+    let desligando: Promise<void> | undefined;
+    let pagando: Promise<ErroDeRegra> | undefined;
+    const c = corpoDoPagar(4250);
+    try {
+      desligando = desligarUsuario(db, dono, f.id);
+      await esperarAlguemTravado();
+      pagando = erroDe(pagarPedidoOnline(loja, c, { contaId: f.contaId }, pix));
+      expect(await resolvido(pagando)).toBe(false);
+    } finally {
+      await soltarPessoa();
+    }
+    await desligando;
+    expect((await pagando!).message).toMatch(/total mudou/);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido WHERE chave = ${c.chave}`.execute(db)).rows[0]!.n).toBe(0);
+    expect(await vale(f.id)).toBe(false);
+  });
+
+  it("sem impasse com o caixa: desligar e dar o cargo de contador no meio do desconto do caixa; os dois terminam, o desconto em andamento vale", async () => {
+    for (const mudar of [
+      { nome: "desligar", fazer: (id: number) => desligarUsuario(db, dono, id) },
+      { nome: "dar o cargo de contador", fazer: (id: number) => darCargo(db, dono, id, { cargo: "contador" }) },
+    ]) {
+      const f = await funcionario("atendente");
+      const pedidoId = await pedidoNoCaixa();
+      const outroPedido = await pedidoNoCaixa();
+      // Segura o caixa logo depois da segunda conferência (a chave travada para leitura): outra transação grava, sem
+      // confirmar, um desconto com a mesma chave de pedido; o caixa espera no índice único, ANTES de gravar o desconto
+      // com o funcionário (que trava a linha da pessoa pela chave estrangeira).
+      const chaveDoDesconto = ch();
+      const soltarCaixa = await segurar(
+        (c) =>
+          sql`INSERT INTO pedido_desconto (pedido_id, tipo, porcento, motivo, autorizado_por, chave, por)
+            VALUES (${outroPedido}, 'porcento', 1, 'Segura o caixa', ${dono.usuarioId}, ${chaveDoDesconto}, ${dono.usuarioId})`.execute(c),
+      );
+      const aplicando = aplicarDescontoFuncionario(db, caixa, { pedidoId, identificacao: { login: f.login, senha: SENHA_DE_TESTE }, chave: chaveDoDesconto });
+      let mudando: Promise<void> | undefined;
+      try {
+        await esperarAlguemTravado();
+        mudando = mudar.fazer(f.id);
+        // A mudança espera o caixa (a chave travada para leitura até o fim da transação dele).
+        expect(await resolvido(mudando), mudar.nome).toBe(false);
+      } finally {
+        await soltarCaixa();
+      }
+      // Com a ordem errada (a pessoa antes da chave), aqui um dos dois morria por impasse (deadlock detected).
+      expect((await aplicando).totalCentavos, mudar.nome).toBe(3400);
+      await mudando;
+      expect(await vale(f.id), mudar.nome).toBe(false);
+      expect(
+        (await sql<{ funcionario_id: number }>`SELECT funcionario_id FROM pedido_desconto WHERE chave = ${chaveDoDesconto}`.execute(db)).rows,
+        mudar.nome,
+      ).toEqual([{ funcionario_id: f.id }]);
+    }
+  });
+
+  it("ligar a chave enquanto a pessoa ganha o cargo de contador: o banco recusa e sai a mesma recusa (403, na auditoria), não um erro genérico", async () => {
+    const f = await funcionario("atendente");
+    await mudarChaveDoDesconto(db, socio, f.id, { ligado: false });
+    // Para a mudança da chave depois da conferência do domínio, na trava "uma mudança por pessoa de cada vez".
+    const trava = `funcionario_desconto_chave:${f.id}`;
+    const soltar = await segurar(
+      (c) => sql`SELECT pg_advisory_lock(hashtext(${trava}))`.execute(c),
+      (c) => sql`SELECT pg_advisory_unlock(hashtext(${trava}))`.execute(c),
+    );
+    let ligando: Promise<ErroDeRegra> | undefined;
+    try {
+      ligando = erroDe(mudarChaveDoDesconto(db, socio, f.id, { ligado: true }));
+      await esperarAlguemTravado();
+      await darCargo(db, dono, f.id, { cargo: "contador" });
+    } finally {
+      await soltar();
+    }
+    const e = await ligando!;
+    expect([e.codigo, e.message]).toEqual(["sem_permissao", CONTADOR_SEM_DESCONTO]);
+    expect(
+      (
+        await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${socio.usuarioId} AND acao = 'funcionarios.desconto'
+          AND resultado = 'recusado' AND alvo_id = ${String(f.id)} AND detalhes->>'motivo' = 'contador_externo'`.execute(db)
+      ).rows[0]!.n,
+    ).toBe(1);
+    expect(await chave(f.id)).toMatchObject({ ligado: false });
+    expect(await vale(f.id)).toBe(false);
+  });
+
+  it("sem impasse com a mudança da chave e com a ligação pelo código: os dois terminam", async () => {
+    // 1. A gerência mudando a chave (travou a chave; ainda vai gravar o histórico, que trava a pessoa pela chave estrangeira).
+    const f = await funcionario("atendente");
+    let gravarAgora!: () => void;
+    const gravar = new Promise<void>((ok) => (gravarAgora = ok));
+    let travou!: () => void;
+    const travouChave = new Promise<void>((ok) => (travou = ok));
+    const mudandoChave = outroDb.transaction().execute(async (trx) => {
+      await sql`SELECT 1 FROM funcionario_desconto_chave WHERE usuario_id = ${f.id} FOR UPDATE`.execute(trx);
+      travou();
+      await gravar;
+      await sql`UPDATE funcionario_desconto_chave SET ligado = false, origem = 'gerencia', mudado_por = ${dono.usuarioId} WHERE usuario_id = ${f.id}`.execute(trx);
+    });
+    await travouChave;
+    const desligando = desligarUsuario(db, dono, f.id);
+    try {
+      expect(await resolvido(desligando)).toBe(false);
+    } finally {
+      gravarAgora();
+    }
+    await mudandoChave;
+    await desligando;
+    expect(await historico(f.id)).toEqual([{ antes: true, depois: false, por: dono.usuarioId }]);
+    expect(await vale(f.id)).toBe(false);
+
+    // 2. A ligação da conta da loja pelo código (travou a chave para leitura; ainda vai gravar o vínculo, que trava a pessoa
+    //    pela chave estrangeira): parada na trava da conta, logo antes de gravar.
+    await zerarJanelaDoCodigoDaLoja(db);
+    const g = await funcionario("atendente");
+    const { codigo } = await gerarMeuCodigoDaLoja(db, await atorDoCargo(db, "atendente", g.login), {});
+    const conta = await novaConta();
+    const trava = `cliente_funcionario_conta:${conta.contaId}`;
+    const soltarConta = await segurar(
+      (c) => sql`SELECT pg_advisory_lock(hashtext(${trava}))`.execute(c),
+      (c) => sql`SELECT pg_advisory_unlock(hashtext(${trava}))`.execute(c),
+    );
+    let ligando: Promise<{ funcionario: boolean }> | undefined;
+    let desligandoG: Promise<void> | undefined;
+    try {
+      ligando = ligarContaAoFuncionario(loja, conta.segredo, { codigo }, origem);
+      await esperarAlguemTravado();
+      desligandoG = desligarUsuario(db, dono, g.id);
+      expect(await resolvido(desligandoG)).toBe(false);
+    } finally {
+      await soltarConta();
+    }
+    expect((await ligando!).funcionario).toBe(true);
+    await desligandoG;
+    // Desligado depois de ligar: o vínculo fica, mas não vale.
+    expect((await sql<{ vale: boolean }>`SELECT vale FROM loja_funcionario_da_conta(${conta.contaId})`.execute(loja)).rows).toEqual([{ vale: false }]);
   });
 });
 

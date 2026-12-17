@@ -109,4 +109,19 @@ describe("POST /api/usuarios/[id]/desconto, cada cargo", () => {
     const lista = (await (await r.verUsuarios(req("/api/usuarios", "GET", socio))).json()) as { id: number; desconto: { ligado: boolean; contadorExterno: boolean } }[];
     expect(lista.find((u) => u.id === contador)!.desconto).toMatchObject({ ligado: false, contadorExterno: true });
   });
+
+  it("contador com outro cargo (regra estrita, revisão do PR 343): desligar pode; ligar de novo dá 403 com a frase; a lista diz \"não\"", async () => {
+    const socio = await entrarComo("gerente.geral");
+    const criado = await r.novoUsuario(req("/api/usuarios", "POST", socio, { cpf: cpfFicticio(), nome: `Atendente e contador ${s}`, login: `alvo.desc.atendente.e.contador.${s}`, senha: SENHA_DE_TESTE, cargo: "atendente" }));
+    expect(criado.status).toBe(201);
+    const id = ((await criado.json()) as { id: number }).id;
+    expect((await r.darCargoAoUsuario(req(`/api/usuarios/${id}/cargos`, "POST", socio, { cargo: "contador" }), { id: String(id) })).status).toBe(200);
+    expect((await mudar(socio, false, id)).status).toBe(200);
+    const resposta = await mudar(socio, true, id);
+    expect(resposta.status).toBe(403);
+    expect(await resposta.json()).toMatchObject({ erro: "sem_permissao", mensagem: "O contador externo não tem desconto de funcionário." });
+    expect((await sql<{ ligado: boolean }>`SELECT ligado FROM funcionario_desconto_chave WHERE usuario_id = ${id}`.execute(db)).rows).toEqual([{ ligado: false }]);
+    const lista = (await (await r.verUsuarios(req("/api/usuarios", "GET", socio))).json()) as { id: number; desconto: { ligado: boolean; contadorExterno: boolean } }[];
+    expect(lista.find((u) => u.id === id)!.desconto).toMatchObject({ ligado: false, contadorExterno: true });
+  });
 });

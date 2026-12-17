@@ -2,30 +2,32 @@
 -- externo NÃO tem desconto"; em 17/12/2026: "o contador externo não tem desconto; é terceirizado").
 -- Até a 0080, o contador só COMEÇAVA com "não" (no valor inicial e no padrão do cadastro). Ficavam dois furos:
 --   a) quem tinha "sim" e voltava como contador pela readmissão (0081) continuava com "sim";
---   b) a gerência podia ligar a chave de quem só tem o cargo de contador (e quem tinha contador e outro cargo, com "sim",
---      ficava com "sim" ao perder o outro cargo).
--- Agora a regra é absoluta e fica no banco, nos dois lugares que decidem:
---   1. a regra única (caixa e loja online, funcionario_tem_desconto): só tem o desconto quem tem algum cargo vigente que
---      NÃO seja o de contador. Quem só tem o cargo de contador nunca tem, seja qual for a chave gravada. Quem tem contador
---      e outro cargo (caso raro) segue a chave, como qualquer pessoa;
---   2. a mudança da chave (funcionario_desconto_chave_confere): a gerência não liga "sim" para quem só tem o cargo de
---      contador ("O contador externo não tem desconto de funcionário."). Desligar continua permitido.
--- Nenhum dado muda: a chave gravada fica como está (RC-17). Se a pessoa ganhar outro cargo depois, a chave dela volta a
--- valer. Na readmissão como contador, a chave também não é regravada: a regra 1 anula (decisão 0063, H11 respondida).
+--   b) a gerência podia ligar a chave do contador (dando a ele, se preciso, um cargo a mais por um tempo).
+-- Agora a regra é ESTRITA e fica no banco, nos dois lugares que decidem (revisão do PR 343: a primeira versão abria uma
+-- exceção para "contador com outro cargo", e dava para abusar dela com um cargo temporário):
+--   1. a regra única (caixa e loja online, funcionario_tem_desconto): quem tem QUALQUER cargo vigente de contador (em
+--      qualquer unidade) nunca tem o desconto, mesmo com outro cargo, seja qual for a chave gravada;
+--   2. a mudança da chave (funcionario_desconto_chave_confere): a gerência não liga "sim" para quem tem o cargo de
+--      contador, mesmo com outro cargo ("O contador externo não tem desconto de funcionário."). Desligar continua
+--      permitido.
+-- Nenhum dado muda: a chave gravada fica como está (RC-17). Ela só volta a valer se a pessoa deixar de ser contador (o
+-- cargo de contador sai e fica outro). Na readmissão como contador, a chave também não é regravada: a regra 1 anula
+-- (decisão 0063, H11 respondida).
 -- As duas funções mantêm o nome, os argumentos, o dono, o search_path fixo e as permissões (CREATE OR REPLACE não mexe nos
 -- GRANTs; ainda assim, o fim desta migração os reaplica, como a 0080). O papel da loja (erp_loja) continua sem executar a
 -- regra direto: chega a ela só por loja_funcionario_da_conta (SECURITY DEFINER), que não muda.
 
--- 1. A regra única: "algum cargo vigente" virou "algum cargo vigente que não seja o de contador".
+-- 1. A regra única: "algum cargo vigente" ganhou "e nenhum cargo vigente de contador".
 CREATE OR REPLACE FUNCTION funcionario_tem_desconto(p_usuario integer) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT EXISTS (
     SELECT 1 FROM usuario u JOIN funcionario_desconto_chave k ON k.usuario_id = u.id
     WHERE u.id = p_usuario AND u.ativo AND u.login <> 'sistema.loja_online' AND k.ligado
-      AND EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = u.id AND p.removido_em IS NULL AND p.perfil_codigo <> 'contador'))
+      AND EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = u.id AND p.removido_em IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = u.id AND p.removido_em IS NULL AND p.perfil_codigo = 'contador'))
 $$;
 
--- 2. A mudança da chave: o mesmo da 0080, mais a recusa de ligar "sim" para quem só tem o cargo de contador (marcada com
+-- 2. A mudança da chave: o mesmo da 0080, mais a recusa de ligar "sim" para quem tem o cargo de contador (marcada com
 --    "0084" abaixo).
 CREATE OR REPLACE FUNCTION funcionario_desconto_chave_confere() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -62,11 +64,11 @@ BEGIN
       RAISE EXCEPTION 'A chave do desconto de funcionário só muda por sócio investidor, administrador ou sócio gerente ativo da unidade da pessoa.'
         USING ERRCODE = 'check_violation';
     END IF;
-    -- 0084: quem tem como cargos vigentes SÓ o de contador não ganha "sim" (desligar continua permitido). Com contador e
-    -- outro cargo, a chave vale como para qualquer pessoa. Sem nenhum cargo vigente, segue como na 0080.
-    IF NEW.ligado
-       AND EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = NEW.usuario_id AND p.removido_em IS NULL)
-       AND NOT EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = NEW.usuario_id AND p.removido_em IS NULL AND p.perfil_codigo <> 'contador') THEN
+    -- 0084: a gerência não liga "sim" para quem tem algum cargo vigente de contador, mesmo com outro cargo (desligar
+    -- continua permitido). Sem nenhum cargo vigente, segue como na 0080. O padrão do cadastro fica como na 0080: ele roda
+    -- a cada cargo novo (e o conflito com a chave que já existe só é visto depois deste gatilho), então recusar ali
+    -- impediria dar outro cargo a um contador; e um "sim" do padrão para quem tem o cargo de contador nada vale (regra 1).
+    IF NEW.ligado AND EXISTS (SELECT 1 FROM usuario_perfil p WHERE p.usuario_id = NEW.usuario_id AND p.removido_em IS NULL AND p.perfil_codigo = 'contador') THEN
       RAISE EXCEPTION 'O contador externo não tem desconto de funcionário.' USING ERRCODE = 'check_violation';
     END IF;
   END IF;

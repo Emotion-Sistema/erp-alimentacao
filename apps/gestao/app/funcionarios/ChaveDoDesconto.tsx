@@ -4,8 +4,8 @@
  * A chave "Desconto de funcionário: sim / não" no cadastro da pessoa (decisão 0062). Vale para o caixa e para a loja
  * online. Só os sócios e o administrador mudam (`funcionarios.desconto`, conferido de novo na API); para os outros, só
  * leitura. Desligar vale na hora, inclusive na conta da loja já ligada (que continua ligada, sem o desconto).
- * O contador externo (só o cargo de contador) nunca tem o desconto (migração 0084): a chave aparece em "Não", desabilitada,
- * com a explicação; a API e o banco também recusam ligar.
+ * O contador externo (quem tem o cargo de contador, mesmo com outro cargo) nunca tem o desconto (migração 0084): a chave
+ * aparece em "Não", desabilitada, com a explicação; a API e o banco também recusam ligar.
  */
 import { useState } from "react";
 import { Aviso, SeloDeSituacao } from "@erp/interface";
@@ -18,13 +18,13 @@ export type ChaveDoDescontoNaTela = {
   origem: "migracao" | "cadastro" | "gerencia" | null;
   mudadoEm: string | null;
   mudadoPor: string | null;
-  /** Só o cargo de contador: sempre "não" e a chave não se liga. */
+  /** Tem o cargo de contador (com ou sem outro cargo): sempre "não" e a chave não se liga. */
   contadorExterno: boolean;
 };
 
 /** A explicação do contador externo, na gaveta. */
 export const EXPLICACAO_DO_CONTADOR =
-  'O contador externo não tem desconto de funcionário: ele é terceirizado, não é da empresa. Por isso a chave fica em "não" e não pode ser ligada.';
+  'O contador externo não tem desconto de funcionário, mesmo com outro cargo: ele é terceirizado, não é da empresa. Por isso a chave fica em "não" e não pode ser ligada.';
 
 const quando = (iso: string) =>
   new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });

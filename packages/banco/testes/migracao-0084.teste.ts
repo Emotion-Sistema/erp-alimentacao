@@ -3,8 +3,9 @@
  * verdade (migrar / reverterUltima), num banco só deste arquivo, ao lado do banco de teste (ex.: erp_teste ->
  * erp_m0084_teste), apagado no fim:
  *   - antes (0083): o furo existe: quem só tem o cargo de contador, com a chave "sim", tem o desconto, e a gerência liga;
- *   - ida: o contador com "sim" fica sem o desconto; contador e outro cargo segue a chave; a gerência não liga a chave do
- *     contador; nenhum dado muda (a chave e o histórico iguais); as permissões e o search_path fixo continuam;
+ *   - ida: o contador com "sim" fica sem o desconto, também com outro cargo (regra estrita, revisão do PR 343); a gerência
+ *     não liga a chave de quem tem o cargo de contador, nem com outro cargo; nenhum dado muda (a chave e o histórico
+ *     iguais); as permissões e o search_path fixo continuam;
  *   - volta: as duas funções voltam ao texto da 0080, letra por letra, sem mexer em dado;
  *   - ida de novo: o mesmo da primeira ida.
  * As migrações que vieram depois da 0084 são desfeitas no começo e refeitas junto em cada ida. Só dados fictícios.
@@ -121,7 +122,7 @@ describe("migração 0084: o contador externo sem desconto, ida, volta e ida", (
     const conferirIda = async () => {
       expect(await vale(contadorSim)).toBe(false);
       expect(await vale(contadorNao)).toBe(false);
-      expect(await vale(contadorECaixa)).toBe(true);
+      expect(await vale(contadorECaixa)).toBe(false);
       expect(await vale(atendente)).toBe(true);
       expect(await dados()).toEqual(fotoDosDados);
       const agora = await funcoes();
@@ -129,13 +130,13 @@ describe("migração 0084: o contador externo sem desconto, ida, volta e ida", (
       const semTexto = (l: typeof agora) => l.map(({ f, config, definer, app, worker, loja, publico }) => ({ f, config, definer, app, worker, loja, publico }));
       expect(semTexto(agora)).toEqual(semTexto(fotoDas0080));
       for (const f of agora) expect(f.config, f.f).toEqual(["search_path=pg_catalog, public, pg_temp"]);
-      // A gerência não liga a chave de quem só é contador; liga a de quem tem contador e outro cargo (desfeito no fim).
+      // A gerência não liga a chave de quem tem o cargo de contador, nem com outro cargo; desligar pode (desfeito no fim).
       await expect(ligar(contadorNao)).rejects.toThrow(/O contador externo não tem desconto de funcionário/);
       await q("BEGIN");
       try {
         await q("UPDATE funcionario_desconto_chave SET ligado = false, origem = 'gerencia', mudado_por = $2 WHERE usuario_id = $1", [contadorSim, socio]);
         await q("UPDATE funcionario_desconto_chave SET ligado = false, origem = 'gerencia', mudado_por = $2 WHERE usuario_id = $1", [contadorECaixa, socio]);
-        await ligar(contadorECaixa);
+        await expect(ligar(contadorECaixa)).rejects.toThrow(/O contador externo não tem desconto de funcionário/);
       } finally {
         await q("ROLLBACK");
       }
@@ -149,6 +150,7 @@ describe("migração 0084: o contador externo sem desconto, ida, volta e ida", (
     expect(await funcoes()).toEqual(fotoDas0080);
     expect(await dados()).toEqual(fotoDosDados);
     expect(await vale(contadorSim)).toBe(true);
+    expect(await vale(contadorECaixa)).toBe(true);
     // Ida de novo.
     await ida();
     await conferirIda();

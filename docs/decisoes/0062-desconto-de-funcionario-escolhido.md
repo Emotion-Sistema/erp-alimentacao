@@ -7,8 +7,10 @@
   (migração 0082). A regra vem do responsável (15/12/2026, ideia 19 do cliente). Hipóteses aprovadas pelo responsável em
   16/12/2026 ("Ok para tudo!", na página de andamento). Depois do "ok", a revisão (APROVADO COM AJUSTES) mudou a H2 só num
   caso: quem estava sem cargo na migração e ganha cargo depois (item 6).
-  **Atualização em 17/12/2026 (migração 0084, branch `fix/contador-sem-desconto`):** o contador externo nunca tem o desconto
-  (item 9); responde a H11 da 0063.
+  **Atualização em 17/12/2026 (migração 0084, branch `fix/contador-sem-desconto`, PR 343):** o contador externo nunca tem
+  o desconto (item 9); responde a H11 da 0063. Revisão do PR 343 (17/12/2026): a regra ficou estrita (qualquer cargo de
+  contador, mesmo com outro cargo) e mudar cargo, desligar e trazer de volta passaram a esperar o "Pagar" e o caixa que
+  já conferiram a chave (item 4).
 - Assunto da sessão: desconto de funcionário (RC-13 §3a; RC-12; RC-17; continua as decisões 0038, 0041, 0053, 0059 e 0061)
 - Muda: a H15 da 0059 e o item 7 da 0061 (a regra por cargo sai); responde a H9 da 0061 (quem decide é a chave).
 
@@ -29,10 +31,10 @@ Fatos:
 No cadastro de cada pessoa, a chave **"Desconto de funcionário: sim / não"** (tabela `funcionario_desconto_chave`; sem
 linha = "não"). **Uma regra só, no banco**, para o caixa e para a loja online (função `funcionario_tem_desconto`):
 
-> tem o desconto = cadastro ativo + algum cargo vigente **que não seja o de contador** + não é o autor técnico da loja +
-> chave "sim".
+> tem o desconto = cadastro ativo + algum cargo vigente + **nenhum cargo vigente de contador** + não é o autor técnico da
+> loja + chave "sim".
 
-(Até a 0084 era "algum cargo vigente"; o contador ficou de fora de vez em 17/12/2026, item 9.)
+(Até a 0084 era só "algum cargo vigente"; o contador ficou de fora de vez em 17/12/2026, mesmo com outro cargo, item 9.)
 
 O percentual continua o mesmo de antes (Configurações, só sócio investidor e administrador; decisão 0038).
 
@@ -43,9 +45,10 @@ O percentual continua o mesmo de antes (Configurações, só sócio investidor e
 - **Ninguém muda a própria chave** (nem pela API nem direto no banco: o gatilho recusa). A de quem foi desligado também não
   muda, e a do autor técnico da loja nunca fica "sim".
 - Só gente que tem ou teve cargo na unidade de quem muda (como a lista de funcionários).
-- **Ninguém liga a chave de quem só tem o cargo de contador** (migração 0084, item 9): a API responde "O contador externo
-  não tem desconto de funcionário." (403, com a recusa na auditoria, motivo `contador_externo`) e o gatilho do banco recusa
-  com a mesma frase. Desligar continua permitido.
+- **Ninguém liga a chave de quem tem o cargo de contador, mesmo com outro cargo** (migração 0084, item 9): a API responde
+  "O contador externo não tem desconto de funcionário." (403, com a recusa na auditoria, motivo `contador_externo`) e o
+  gatilho do banco recusa com a mesma frase (se a pessoa ganhar o cargo de contador no meio da mudança, o banco recusa e
+  a API devolve a mesma resposta). Desligar continua permitido.
 - **O banco também confere o autor** (revisão, 16/12/2026): numa mudança pela gerência, quem fica gravado como autor tem de
   ser outra pessoa, ativa, com cargo vigente de sócio investidor, administrador ou sócio gerente numa unidade em que a
   pessoa da chave tem ou teve cargo. Antes, direto no banco, o aplicativo gravava qualquer autor (um caixa, ou outra pessoa
@@ -99,6 +102,19 @@ chamou. No "Pagar", a conferência acontece dentro da transação do pedido. Ent
 O mesmo vale no caixa (a chave travada dentro da transação do desconto). O pedido pago fica como foi feito: nada muda
 depois (histórico imutável).
 
+**Mudança de cargo, desligamento e volta também esperam** (revisão do PR 343, 17/12/2026). Antes, só a mudança da chave
+esperava: tirar cargo e desligar travavam só a linha da pessoa (`usuario`), que o "Pagar" não trava, e terminavam na hora;
+o pedido que já tinha conferido gravava o desconto depois (sonda S1 do revisor). Agora **dar cargo, tirar cargo,
+desligar e trazer de volta travam também a chave da pessoa, ANTES da linha dela**. A ordem de travas de toda a pessoa
+fica: **estação (tablets), chave do desconto, pessoa**. Por que a chave antes da pessoa, e não depois (a primeira
+proposta): o caixa (a chave, depois a gravação do desconto com o funcionário, que trava a pessoa pela chave
+estrangeira), a mudança da chave (a chave, depois o histórico, idem) e a ligação da conta da loja pelo código (a chave,
+depois o vínculo, idem) já travam a chave e só depois a pessoa. Travar a pessoa e depois a chave daria impasse com os
+três (cada um segurando o que o outro espera). O "Pagar" da loja só trava a chave. Com a chave antes da pessoa, todos
+travam na mesma ordem e um só espera o outro terminar. Desde a regra estrita (item 9), tirar cargo não tira o desconto de
+ninguém (o último cargo não sai, e quem tem o cargo de contador já está sem); quem tira é **desligar** e **dar o cargo de
+contador**. A trava fica nos quatro caminhos para toda mudança de cargo seguir a mesma ordem.
+
 ### 5. Sócios e administrador no caixa (H9 da 0061, respondida: quem decide é a chave)
 Com a chave "sim", eles também têm o desconto no caixa. Como a senha sozinha nunca basta para eles (0041, item 6), no
 caixa digitam **a senha e o código de 6 números do aplicativo autenticador** (o mesmo que usam para entrar; um código não
@@ -110,8 +126,8 @@ de funcionário** (pagar "na conta") continua sem sócios e administrador: não 
   contador fica "não". A origem fica "migracao", sem autor. Quem não tem cargo vigente, o desligado e o usuário técnico
   "Loja online (sistema)" ficam **sem linha**, que também vale "não".
 - **Quem entra depois:** ao receber o **primeiro** cargo, a mesma regra ("sim", menos o contador), com a origem "cadastro" e o
-  autor de quem deu o cargo (H2). Dar ou tirar cargo depois não mexe na chave (mas, desde a 0084, quem fica só com o
-  cargo de contador perde o desconto pela regra, item 9).
+  autor de quem deu o cargo (H2). Dar ou tirar cargo depois não mexe na chave (mas, desde a 0084, quem ganha o cargo de
+  contador perde o desconto pela regra, mesmo com outro cargo, item 9).
 - **Quem estava sem cargo na migração e ganha cargo depois** (revisão, 16/12/2026): segue o padrão de quem entra novo
   ("sim", menos o contador). Antes, a migração gravava "não" para essa pessoa e ela ficava "não" para sempre, até um sócio
   mudar, ao contrário de quem entra novo. Escolhido assim porque, para o sistema, ela é igual a quem entra: ainda não
@@ -142,9 +158,10 @@ de funcionário** (pagar "na conta") continua sem sócios e administrador: não 
   o selo e "Só leitura: quem muda é ...".
 - Caixa: no desconto de funcionário, o campo "Código do autenticador (só sócios e administrador)".
 - "Ligar minha conta da loja online": com a chave "não", o aviso no lugar do botão de gerar.
-- Contador externo (item 9): na lista, "Sem desconto"; na gaveta, o interruptor em "Não", desabilitado, com a explicação
-  "O contador externo não tem desconto de funcionário: ele é terceirizado, não é da empresa. Por isso a chave fica em
-  "não" e não pode ser ligada." (no lugar de "de onde veio o valor").
+- Contador externo (item 9; quem tem o cargo de contador, mesmo com outro cargo): na lista, "Sem desconto"; na gaveta, o
+  interruptor em "Não", desabilitado, com a explicação "O contador externo não tem desconto de funcionário, mesmo com
+  outro cargo: ele é terceirizado, não é da empresa. Por isso a chave fica em "não" e não pode ser ligada." (no lugar de
+  "de onde veio o valor").
 
 ### 9. O contador externo nunca tem o desconto (17/12/2026, migração 0084)
 O responsável disse em 15/12 "o contador externo NÃO tem desconto" e confirmou em 17/12 que ele não é da empresa ("o
@@ -152,14 +169,21 @@ contador externo não tem desconto; é terceirizado"; responde a H11 da 0063). O
 para a parte contábil. Até a 0084 ele só **começava** com "não", e havia dois furos: quem tinha "sim" e voltava como
 contador pela readmissão (0081/0063) continuava com "sim", e a gerência podia ligar a chave de quem só tem o cargo de
 contador. Agora a regra é **absoluta**:
-- **Quem tem como cargos vigentes SÓ o de contador (em qualquer unidade) nunca tem o desconto**, no caixa e na loja
-  online (vínculo, código de uso único e "Pagar"), seja qual for a chave gravada. A regra fica na função do banco
+- **Quem tem o cargo de contador nunca tem desconto, mesmo com outro cargo; decisão do responsável em 17/12/2026: o
+  contador é terceirizado.** Vale para o cargo de contador vigente em qualquer unidade, no caixa e na loja online
+  (vínculo, código de uso único e "Pagar"), seja qual for a chave gravada. A regra fica na função do banco
   `funcionario_tem_desconto`, a mesma dos dois canais.
-- **Ninguém liga a chave dele** (item 2): nem a API, nem direto no banco.
-- **A chave gravada não muda** (nada se apaga, RC-17). Se a pessoa ganhar outro cargo, a chave volta a valer.
+- **Ninguém liga a chave dele** (item 2): nem a API, nem direto no banco, nem com outro cargo.
+- **A chave gravada não muda** (nada se apaga, RC-17). Ela só volta a valer se o cargo de contador sair (a pessoa deixa
+  de ser contador e fica com outro cargo).
 - **Na volta como contador**, a chave não é regravada: a regra do banco anula (escolha explicada na H11 da 0063).
-- **Contador e outro cargo (caso raro):** vale a chave normal, como para qualquer pessoa (a gerência liga e desliga).
-  Registrado porque é a única exceção: a pessoa também trabalha na empresa em outro cargo.
+- **Revisão do PR 343 (17/12/2026):** a primeira versão da 0084 abria uma exceção ("contador com outro cargo segue a
+  chave"), escolhida por quem construiu, e dava para abusar dela: com um cargo temporário, a gerência ligava a chave, o
+  contador usava o desconto, e ao tirar o cargo o "sim" ficava esperando o próximo cargo (sonda S3 do revisor); e um "sim"
+  antigo voltava a valer quando a pessoa ganhava um cargo (sonda S4). A exceção saiu.
+- O padrão do cadastro (gatilho do primeiro cargo) não recusa nada para o contador: ele roda a cada cargo novo, e o
+  conflito com a chave que já existe só é visto depois; recusar ali impediria dar outro cargo a um contador. O padrão já
+  grava "não" para quem entra como contador, e um "sim" para quem tem o cargo de contador nada vale (a regra acima).
 - A migração 0084 é reversível (as duas funções voltam ao texto da 0080, letra por letra) e não muda nenhum dado; as
   funções mantêm o `search_path` fixo e as permissões (o `erp_loja` continua sem executar a regra direto).
 
@@ -175,6 +199,11 @@ gerente (`gerente_geral`) mudam a chave; o Gerente que não é sócio só vê.
 - **H4.** Desligar a chave não encerra o vínculo da loja (só é ignorado); ligar de novo devolve sem código novo.
 - **H5.** No caixa, sócios e administrador usam a senha mais o código do autenticador. A conta de funcionário continua sem eles.
 - **H6.** O pedido em andamento usa o valor do momento da conferência (item 4).
+- **H7 (proposta em 17/12/2026, revisão do PR 343; esperando o "ok" do responsável; NÃO feita).** Tirar do contador a ação
+  `loja_online.ligar_minha_conta` (menu "Ligar minha conta da loja online"). Hoje ele abre a página, mas não gera o código
+  (o domínio recusa: "sem o desconto de funcionário"), então não há risco; seria só para não mostrar uma página que não
+  serve para ele. Não foi feito aqui porque muda a decisão 0061, item 2 ("todos os cargos" têm a ação, aprovada pelo
+  responsável), e a matriz só muda com o "ok" dele (skill `matriz-de-permissoes`).
 
 ## Alternativas descartadas
 - **Encerrar o vínculo da loja ao desligar:** obrigaria um código novo a cada volta e misturaria a decisão da gerência com a
@@ -197,7 +226,10 @@ gerente (`gerente_geral`) mudam a chave; o Gerente que não é sócio só vê.
   as que faltam em ordem de número, então num banco novo a 0080 vem antes; as duas só dão permissões nas próprias funções,
   e a ordem não muda o resultado. Mas `pnpm banco:reverter` desfaz primeiro a 0082 (a de maior número).
 - Riscos: um desligar pode esperar alguns instantes um "Pagar" em andamento (a transação do pedido é curta); o código do
-  autenticador do sócio gasto no caixa não serve para entrar nos mesmos 30 segundos.
+  autenticador do sócio gasto no caixa não serve para entrar nos mesmos 30 segundos. Desde a revisão do PR 343, também
+  dar e tirar cargo, desligar e trazer de volta esperam o "Pagar" ou o desconto do caixa daquela pessoa que estiver em
+  andamento; enquanto esperam, os tablets onde a pessoa está ficam travados (a estação vem antes na ordem), também só
+  por esses instantes.
 - Risco aceito por agora (terceira revisão, A4): **no convênio em que a pessoa paga, o preço do item é gravado pela loja e
   ninguém confere.** Uma loja comprometida pode gravar um prato de R$ 25,00 a R$ 3,00: o limite da pessoa conta o valor
   baixo e a cobrança online também sai baixa. Fica assim por agora porque: (1) a decisão 0060, item 5, já aceita isso
@@ -268,3 +300,20 @@ gerente (`gerente_geral`) mudam a chave; o Gerente que não é sócio só vê.
   Dois testes antigos dependiam do furo ("o contador gera o código depois que um sócio liga a chave", em
   `loja-codigo-funcionario.teste.ts` e `cliente-conta.teste.ts`) e agora conferem o contrário: ligar é recusado e o
   contador continua sem gerar o código.
+- Revisão do PR 343 (17/12/2026), contra PostgreSQL real:
+  - regra estrita: `funcionario-desconto.teste.ts` (contador com outro cargo sem desconto no caixa e na lista; ligar
+    recusado pela gerência, com a auditoria, e direto no banco pelo papel do aplicativo; só sem o cargo de contador a
+    chave volta a valer; a sonda S3, o cargo temporário, dá "sem desconto"); `matricula-revisao.teste.ts` (a sonda S4:
+    quem voltou como contador com o "sim" antigo e ganha outro cargo continua sem); `desconto-funcionario-api.teste.ts`
+    (contador com outro cargo: 403 com a frase); `migracao-0084.teste.ts` (contador e caixa: sem desconto na ida, com
+    desconto na volta, ligar recusado); tela `matricula.spec.ts` (atendente que ganha o cargo de contador: "Sem
+    desconto", interruptor desabilitado, ligar pela API 403);
+  - travas: `funcionario-desconto.teste.ts`, bloco "corrida: mudar cargo e desligar esperam...": desligar e dar o cargo
+    de contador DEPOIS da conferência do "Pagar" esperam o pedido (que sai com o desconto) e o próximo já sai sem; tirar
+    cargo também espera; desligar ANTES (com a chave já travada pelo desligar) faz o "Pagar" esperar e recusar ("O total
+    mudou"); e nenhum impasse com o caixa (desligar e dar o cargo de contador no meio do desconto), com a mudança da chave
+    e com a ligação pelo código (cada caso em duas ou três conexões); a recusa do banco numa corrida (a pessoa ganha o
+    cargo de contador no meio de "ligar") sai como 403 com a auditoria;
+  - mutações conferidas: a regra do banco "só contador", o gatilho "só contador", o domínio "só contador", as três juntas
+    (a regra antiga inteira), sem a trava da chave, a trava na ordem errada (pessoa antes da chave) e sem traduzir a
+    recusa da corrida: cada uma deixa ao menos um teste vermelho.

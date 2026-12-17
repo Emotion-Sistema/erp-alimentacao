@@ -288,8 +288,9 @@ números é sempre a matrícula; usuário antigo só de números vira `antigo.N`
   escolhido antes.
 - **Resposta do responsável (17/12/2026):** "o contador externo não tem desconto; é terceirizado". (Em 15/12 ele já tinha
   dito "o contador externo NÃO tem desconto".)
-- **Como ficou (migração 0084; decisão 0062, item 9):** a regra virou absoluta: **quem tem como cargos vigentes SÓ o de
-  contador nunca tem o desconto**, no caixa e na loja, seja qual for a chave gravada. Na volta como contador, a chave
+- **Como ficou (migração 0084; decisão 0062, item 9):** a regra virou absoluta: **quem tem o cargo de contador nunca tem
+  o desconto, mesmo com outro cargo** (revisão do PR 343, 17/12/2026; a primeira versão dizia "SÓ o cargo de contador"),
+  no caixa e na loja, seja qual for a chave gravada. Na volta como contador, a chave
   gravada **não é regravada**: a regra do banco (`funcionario_tem_desconto`) anula. Escolhido assim, e não "gravar não
   na volta", porque: (1) a mesma regra fecha também o outro caminho do furo (quem tinha contador e outro cargo, com "sim",
   e perde o outro cargo), que a volta não cobre; (2) gravar "não" com a origem "gerência" poria em nome de quem trouxe a

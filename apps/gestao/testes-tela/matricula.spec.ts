@@ -242,6 +242,37 @@ test("readmissão como contador de quem tinha \"sim\": fica sem o desconto (o co
   await expect(bloco.getByTestId("desconto-do-contador")).toContainText("O contador externo não tem desconto de funcionário");
 });
 
+test("contador com outro cargo (revisão do PR 343): ganhar o cargo de contador tira o desconto, e ninguém liga a chave", async ({ page }) => {
+  // Responsável, 17/12/2026: o contador é terceirizado e não tem desconto, mesmo com outro cargo (decisão 0062, item 9).
+  await entrar(page, "gerente.geral", true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const login = `atendente.contador.${marca}`;
+  const r = await page.request.post("/api/usuarios", { data: { nome: "Pessoa Atendente Contador", login, senha: SENHA, cargo: "atendente", cpf: cpfFicticio() } });
+  expect(r.status()).toBe(201);
+  const { id } = (await r.json()) as { id: number };
+  expect(consultar(`SELECT funcionario_tem_desconto(${id})::text`)).toBe("true");
+  expect((await page.request.post(`/api/usuarios/${id}/cargos`, { data: { cargo: "contador" } })).status()).toBe(200);
+  // A chave gravada fica "sim" (nada se apaga); a regra do banco diz "não".
+  expect(consultar(`SELECT ligado::text FROM funcionario_desconto_chave WHERE usuario_id = ${id}`)).toBe("true");
+  expect(consultar(`SELECT funcionario_tem_desconto(${id})::text`)).toBe("false");
+  // Desligar pode; ligar de novo, não (403 com a frase), mesmo com o cargo de atendente.
+  expect((await page.request.post(`/api/usuarios/${id}/desconto`, { data: { ligado: false } })).status()).toBe(200);
+  const ligar = await page.request.post(`/api/usuarios/${id}/desconto`, { data: { ligado: true } });
+  expect(ligar.status()).toBe(403);
+  expect(await ligar.json()).toMatchObject({ erro: "sem_permissao", mensagem: "O contador externo não tem desconto de funcionário." });
+  expect(consultar(`SELECT ligado::text FROM funcionario_desconto_chave WHERE usuario_id = ${id}`)).toBe("false");
+
+  await abrirFuncionarios(page);
+  await expect(page.getByTestId(`linha-${login}`)).toContainText("Sem desconto");
+  await page.getByTestId(`linha-${login}`).click();
+  const bloco = page.getByTestId("gaveta-da-pessoa").getByTestId("chave-do-desconto");
+  const interruptor = bloco.getByRole("switch", { name: "Desconto de funcionário de Pessoa Atendente Contador" });
+  await expect(interruptor).toHaveAttribute("aria-checked", "false");
+  await expect(interruptor).toBeDisabled();
+  await expect(bloco.getByTestId("desconto-do-contador")).toContainText("O contador externo não tem desconto de funcionário, mesmo com outro cargo");
+  await semEstouroDeLargura(page);
+});
+
 test("supervisor: vê a matrícula e nada do CPF", async ({ page }) => {
   await entrar(page, "supervisor");
   await page.setViewportSize({ width: 1440, height: 900 });
