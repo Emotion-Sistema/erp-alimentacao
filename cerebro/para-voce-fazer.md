@@ -161,3 +161,5 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 - [ ] 👉 (16/12, URGENTE) Destravar a homologação: comando de uma linha no terminal do servidor (está na página de andamento, item "URGENTE", e em 00-estado-atual.md). Depois `erp situacao` e `erp treino atualizar`.
 - [ ] (16/12) Hipóteses novas: 0064 H6 e H7 (desbloqueio de código), 0065 H6 (tablet "Tudo" conta onde), 0063 H4 revista.
+
+- [ ] (16/12) 👉 Responder a H11 da decisão 0063 na página de andamento: contador que volta a trabalhar mantém o desconto que tinha? ("ok" ou "contador volta com não").
