@@ -3,6 +3,12 @@
 Atualizado em: 17/12/2026
 
 ## Em que pé estamos
+- **18/12/2026: ENDEREÇO DO PEDIDO DA CONTA SÓ NA CONTA (branch `fix/e28-endereco-so-na-conta`, sem migração, PR não aberto;
+  decisão 0068, seção "Resposta do responsável sobre o histórico do navegador").** O responsável respondeu "ok": no pedido
+  feito COM conta, o link mostra rua, número e complemento só para quem está logado na conta dona (o cookie, conferido no
+  servidor); quem tem só o link (outro aparelho, outra conta, o mesmo celular depois do "Sair" pelo "Voltar" ou pelo
+  histórico) vê o bairro. Pedido de convidado: o link continua com o endereço completo. Testes de domínio, API e tela;
+  6 mutações vermelhas.
 - **18/12/2026: E28 parte 1, PR 344: ajustes da revisão (APROVADO COM AJUSTES) e respostas do responsável feitos** (0068
   aceita): o "Pagar" repetido com link vencido dá 409 e a loja troca a chave (M1; antes 500 e carrinho preso); sair da conta
   tira os links dela do aparelho (M2); testes do prazo a mais e da releitura da fila (M3); spec cria a configuração (B1);
