@@ -45,6 +45,7 @@ import {
   lancarItem,
   limitePorSinalPermitido,
   listarNotas,
+  motivoSemValores,
   pedirCancelamentoDaNota,
   receberPagamento,
   reenviarNota,
@@ -71,6 +72,7 @@ let socio: Ator;
 let gerente: Ator;
 let atendente: Ator;
 let caixa: Ator;
+let supervisor: Ator;
 let financeiro: Ator;
 let cat: number;
 let tipo: number;
@@ -175,6 +177,24 @@ async function respostasHa(documentoId: number, minutos: number) {
 const docIdDa = async (pedidoId: number, sequencia: number) => (await documentos(pedidoId))[sequencia - 1]!.id;
 const eventosDoPedido = async (pedidoId: number) =>
   (await sql<{ id: string }>`SELECT id::text AS id FROM outbox_evento WHERE tipo = 'fiscal.emissao_pedida' AND dados ->> 'pedidoId' = ${String(pedidoId)}`.execute(db)).rows;
+/** Muda a hora em que as notas foram pedidas (só no banco de teste, por cima do gatilho: o documento não muda). */
+async function pedidasEm(quando: ReturnType<typeof sql>, ...ids: number[]) {
+  if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+    await sql`UPDATE fiscal_documento SET criado_em = ${quando} WHERE id = ANY(${ids}::int[])`.execute(trx);
+  });
+}
+/**
+ * Supervisor e caixa veem só as notas de hoje (decisão 0048, H2). Para o teste não depender da hora em que roda, a nota passa
+ * a ser "pedida" 12 horas à frente do agora do banco: continua "de hoje" mesmo se a meia-noite passar no meio do teste (o
+ * recorte só olha o começo do dia).
+ */
+const paraHoje = (...ids: number[]) => pedidasEm(sql`clock_timestamp() + interval '12 hours'`, ...ids);
+/** Um minuto antes do começo de hoje, no fuso da unidade: "de ontem" mesmo se a meia-noite passar no meio do teste. */
+const COMECO_DE_HOJE = sql`(SELECT ((clock_timestamp() AT TIME ZONE u.fuso_horario)::date)::timestamp AT TIME ZONE u.fuso_horario FROM unidade u WHERE u.id = fiscal_documento.unidade_id)`;
+const paraOntem = (...ids: number[]) => pedidasEm(sql`${COMECO_DE_HOJE} - interval '1 minute'`, ...ids);
+
 const alertas = async (tipoDoAviso: string, pedidoId: number) =>
   (await sql<{ texto: string; para_cargos: string[] }>`SELECT texto, para_cargos FROM aviso WHERE tipo = ${tipoDoAviso} AND dados ->> 'pedidoId' = ${String(pedidoId)}`.execute(db)).rows;
 const respostas = async (pedidoId: number) =>
@@ -217,6 +237,7 @@ beforeAll(async () => {
   await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Caixa fiscal ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo: "caixa" });
   await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Supervisor fiscal ${sufixo}`, login: sup.login, senha: SENHA_DE_TESTE, cargo: "supervisor" });
   caixa = await atorDoCargo(db, "caixa", login);
+  supervisor = await atorDoCargo(db, "supervisor", sup.login);
   unidadeId = caixa.unidadeId!;
   instalacao = (await sql<{ codigo: string }>`SELECT codigo FROM fiscal_instalacao ORDER BY id DESC LIMIT 1`.execute(db)).rows[0]!.codigo;
   const t = (await criarTerminal(db, socio, { nome: `Fiscal ${sufixo}` })).id;
@@ -621,25 +642,44 @@ describe("rejeição, correção e reenvio", () => {
     const a = await alertas("fiscal.rejeitada", p.pedidoId);
     expect(a).toHaveLength(1);
     expect(a[0]!.texto).toMatch(/SIMULADO-REJEICAO/);
+    // O alerta vai só para a gerência (quem cancela; decisão 0048, H2 e H3 de 18/12/2026), escrito à mão: o supervisor e o
+    // caixa reenviam, mas não recebem os alertas do fiscal.
+    expect([...a[0]!.para_cargos].sort()).toEqual(["administrador", "dono", "gerente", "gerente_geral"]);
+    expect([...CARGOS_DO_FISCAL].sort()).toEqual(["administrador", "dono", "gerente", "gerente_geral"]);
     const id = await docId(p.pedidoId);
     const antes = await verNota(db, gerente, { id }, emissor);
     expect(antes).toMatchObject({ situacao: "rejeitada", podeReenviar: true, podeCancelar: false, simulacao: true });
     expect(antes.motivo).toMatch(/Rejeição simulada/);
-    // O caixa vê o motivo na conta; não reenvia nem vê a lista.
+    // O caixa vê o motivo na conta.
     expect((await verConta(db, caixa, { pedidoId: p.pedidoId })).notaFiscal).toMatchObject({ situacao: "rejeitada", motivo: expect.stringMatching(/Rejeição simulada/) });
-    expect((await erroDe(reenviarNota(db, caixa, { id }, emissor))).codigo).toBe("sem_permissao");
-    expect((await erroDe(verNota(db, caixa, { id }, emissor))).codigo).toBe("sem_permissao");
+    // H2 respondida em 18/12/2026: o caixa e o supervisor reenviam. Veem a nota de hoje SEM valores (nem total, nem a venda,
+    // nem as conversas com o emissor) e não descartam nem cancelam (fiscal.cancelar é da gerência).
+    await paraHoje(id);
+    for (const quem of [caixa, supervisor]) {
+      const v = await verNota(db, quem, { id }, emissor);
+      expect(v, quem.cargoAtivo!).toMatchObject({ situacao: "rejeitada", podeReenviar: true, podeCancelar: false, podeDescartar: false, totalCentavos: null, venda: null, envios: [] });
+      expect(v.motivo).toMatch(/Rejeição simulada/);
+      expect(JSON.stringify(v)).not.toMatch(/Centavos":\d/);
+      expect((await erroDe(descartarNota(db, quem, { id, motivo: "Não vai mais" }, emissor))).codigo, quem.cargoAtivo!).toBe("sem_permissao");
+    }
     // O financeiro vê, mas não reenvia.
     expect((await verNota(db, financeiro, { id }, emissor)).podeReenviar).toBe(false);
     expect((await erroDe(reenviarNota(db, financeiro, { id }, emissor))).codigo).toBe("sem_permissao");
-    // O gerente reenvia (toque duplo: uma vez só).
-    const [r1, r2] = await Promise.all([reenviarNota(db, gerente, { id }, emissor), reenviarNota(db, gerente, { id }, emissor)]);
+    expect((await erroDe(reenviarNota(db, atendente, { id }, emissor))).codigo).toBe("sem_permissao");
+    // O caixa e o supervisor reenviam ao mesmo tempo (toque duplo: uma vez só); a resposta deles vem sem valores.
+    const [r1, r2] = await Promise.all([reenviarNota(db, caixa, { id }, emissor), reenviarNota(db, supervisor, { id }, emissor)]);
     expect([r1.situacao, r2.situacao]).toEqual(["pendente", "pendente"]);
+    expect([r1.venda, r2.venda, r1.totalCentavos]).toEqual([null, null, null]);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fiscal_documento_evento WHERE documento_id = ${id} AND situacao = 'pendente' AND origem = 'pessoa'`.execute(db)).rows[0]!.n).toBe(1);
+    expect(
+      (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE acao = 'fiscal.emitir' AND resultado = 'permitido' AND alvo_id = ${String(id)} AND detalhes->>'operacao' = 'reenviar'`.execute(db)).rows[0]!.n,
+    ).toBe(1);
     await enviarNotasPendentes(db, emissor, RAPIDO);
     const depois = await verNota(db, gerente, { id }, emissor);
     expect(depois.situacao).toBe("autorizada");
     expect(depois.historico.map((h) => h.situacao)).toEqual(["pendente", "enviando", "rejeitada", "pendente", "enviando", "autorizada"]);
-    expect(depois.historico[3]!.por).toBe(gerente.nome);
+    // Quem reenviou: o caixa ou o supervisor (o primeiro dos dois toques; o outro não fez nada a mais).
+    expect([caixa.nome, supervisor.nome]).toContain(depois.historico[3]!.por);
     expect(await documentos(p.pedidoId)).toHaveLength(1);
     expect(await emissor.contar(p.referencia)).toMatchObject({ emitir: 2, autorizadas: 1 });
     expect((await erroDe(reenviarNota(db, gerente, { id }, emissor))).message).toMatch(/rejeitada/);
@@ -694,6 +734,17 @@ describe("cancelamento", () => {
     const id = await docId(p.pedidoId);
     expect((await verNota(db, gerente, { id }, emissor)).podeCancelar).toBe(true);
     expect((await erroDe(pedirCancelamentoDaNota(db, financeiro, { id, motivo: "Cliente desistiu" }, emissor))).codigo).toBe("sem_permissao");
+    // H2 (18/12/2026): o caixa e o supervisor emitem, mas cancelar continua só com a gerência (com a recusa na auditoria).
+    await paraHoje(id);
+    for (const quem of [caixa, supervisor]) {
+      expect((await verNota(db, quem, { id }, emissor)).podeCancelar, quem.cargoAtivo!).toBe(false);
+      expect((await erroDe(pedirCancelamentoDaNota(db, quem, { id, motivo: "Cliente desistiu" }, emissor))).codigo, quem.cargoAtivo!).toBe("sem_permissao");
+      expect(
+        (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${quem.usuarioId} AND acao = 'fiscal.cancelar' AND resultado = 'recusado'`.execute(db)).rows[0]!.n,
+        quem.cargoAtivo!,
+      ).toBeGreaterThan(0);
+    }
+    expect(await situacao(p.pedidoId)).toBe("autorizada");
     expect((await erroDe(pedirCancelamentoDaNota(db, gerente, { id, motivo: "" }, emissor))).codigo).toBe("dados_invalidos");
     await Promise.all([pedirCancelamentoDaNota(db, gerente, { id, motivo: "Cliente desistiu" }, emissor), pedirCancelamentoDaNota(db, gerente, { id, motivo: "Cliente desistiu" }, emissor)]);
     expect(await situacao(p.pedidoId)).toBe("cancelamento_pedido");
@@ -837,11 +888,213 @@ describe("regras gerais", () => {
     expect(minha).toMatchObject({ situacao: "rejeitada", totalCentavos: p.totalCentavos, motivo: expect.stringMatching(/Rejeição simulada/) });
     expect(lista.every((x) => x.situacao === "rejeitada")).toBe(true);
     expect((await listarNotas(db, financeiro)).some((x) => x.pedidoId === p.pedidoId)).toBe(true);
-    for (const quem of [caixa, atendente]) expect((await erroDe(listarNotas(db, quem))).codigo).toBe("sem_permissao");
+    expect((await erroDe(listarNotas(db, atendente))).codigo).toBe("sem_permissao");
+    // A recusa de quem nem vê nem emite fica na auditoria como "ver" (fiscal.ver; revisão do PR 350).
+    expect(
+      (await sql<{ acao: string }>`SELECT acao FROM auditoria WHERE usuario_id = ${atendente.usuarioId} AND resultado = 'recusado' AND alvo_tipo = 'fiscal_documento' ORDER BY id DESC LIMIT 1`.execute(db)).rows,
+    ).toEqual([{ acao: "fiscal.ver" }]);
+    // O caixa e o supervisor (só fiscal.emitir; H2, 18/12/2026): a lista de hoje, sem o valor.
+    await paraHoje(minha.id);
+    for (const quem of [caixa, supervisor]) {
+      const deles = await listarNotas(db, quem, { situacao: "rejeitada" });
+      expect(deles.find((x) => x.pedidoId === p.pedidoId), quem.cargoAtivo!).toMatchObject({ situacao: "rejeitada", totalCentavos: null, motivo: expect.stringMatching(/Rejeição simulada/) });
+      expect(deles.every((x) => x.totalCentavos === null)).toBe(true);
+    }
     expect((await erroDe(listarNotas(db, gerente, { situacao: "qualquer" }))).codigo).toBe("dados_invalidos");
     // Deixa a nota em ordem para os outros testes.
     await reenviarNota(db, gerente, { id: minha.id }, emissor);
     await enviarNotasPendentes(db, emissor, RAPIDO);
+  });
+
+  it("caixa e supervisor (só fiscal.emitir) alcançam só as notas de hoje: a de ontem some da lista e é 'não encontrada' (H2, 18/12/2026)", async () => {
+    if (!/_teste(\?|$)/.test(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste")) throw new Error("Só no banco de teste.");
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    await emissor.programar("rejeitar", { referencia: p.referencia });
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    const id = await docId(p.pedidoId);
+    // Hoje: o caixa e o supervisor a veem.
+    await paraHoje(id);
+    for (const quem of [caixa, supervisor]) expect((await listarNotas(db, quem)).some((x) => x.id === id), quem.cargoAtivo!).toBe(true);
+    // Um minuto antes do começo de hoje (no fuso da unidade): sai da lista deles e é "não encontrada" (ver e reenviar).
+    await paraOntem(id);
+    for (const quem of [caixa, supervisor]) {
+      expect((await listarNotas(db, quem)).some((x) => x.id === id), quem.cargoAtivo!).toBe(false);
+      expect((await erroDe(verNota(db, quem, { id }, emissor))).codigo, quem.cargoAtivo!).toBe("nao_encontrado");
+      expect((await erroDe(reenviarNota(db, quem, { id }, emissor))).codigo, quem.cargoAtivo!).toBe("nao_encontrado");
+    }
+    expect(await situacao(p.pedidoId)).toBe("rejeitada");
+    // A gerência vê (com o valor) e reenvia.
+    expect((await listarNotas(db, gerente)).find((x) => x.id === id)?.totalCentavos).toBe(p.totalCentavos);
+    await reenviarNota(db, gerente, { id }, emissor);
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    expect(await situacao(p.pedidoId)).toBe("autorizada");
+  });
+
+  it("H12: a nota descartada pelo SISTEMA (não pela gerência) o caixa e o supervisor emitem de novo, só se for de hoje", async () => {
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    await emissor.programar("rejeitar", { referencia: p.referencia });
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    const id = await docId(p.pedidoId);
+    // Como o sistema descarta (a nota nunca autorizada que não vale mais): origem "sistema", sem autor.
+    await sql`INSERT INTO fiscal_documento_evento (documento_id, situacao, origem, motivo) VALUES (${id}, 'descartada', 'sistema', 'Descartada pelo sistema (teste).')`.execute(db);
+    expect(await situacao(p.pedidoId)).toBe("descartada");
+    // De ontem: "não encontrada" para eles (ver e emitir de novo); nada é criado. Este é o recorte do emitir de novo.
+    await paraOntem(id);
+    for (const quem of [caixa, supervisor]) {
+      expect((await erroDe(verNota(db, quem, { id }, emissor))).codigo, quem.cargoAtivo!).toBe("nao_encontrado");
+      expect((await erroDe(emitirNotaDeNovo(db, quem, { id }, emissor))).codigo, quem.cargoAtivo!).toBe("nao_encontrado");
+    }
+    expect(await documentos(p.pedidoId)).toHaveLength(1);
+    // De hoje: o caixa vê o botão e emite de novo (o supervisor, ao mesmo tempo: uma nota só); a resposta vem sem valores.
+    await paraHoje(id);
+    expect((await verNota(db, caixa, { id }, emissor)).podeEmitirDeNovo).toBe(true);
+    const [n1, n2] = await Promise.all([emitirNotaDeNovo(db, caixa, { id }, emissor), emitirNotaDeNovo(db, supervisor, { id }, emissor)]);
+    expect(n1.id).toBe(n2.id);
+    expect([n1.venda, n1.totalCentavos]).toEqual([null, null]);
+    expect((await documentos(p.pedidoId)).map((d) => d.situacao)).toEqual(["descartada", "pendente"]);
+  });
+
+  it("meia-noite entre a ação e a leitura: quem reenvia recebe a nota que tocou, mesmo que ela tenha virado 'de ontem' (revisão do PR 350)", async () => {
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    await emissor.programar("rejeitar", { referencia: p.referencia });
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    const id = await docId(p.pedidoId);
+    await paraHoje(id);
+    // A virada do dia no meio da ação, sem esperar o relógio: depois de a ação conferir o recorte, quando ela grava o
+    // reenvio, um gatilho só deste teste passa a nota para antes do começo de hoje (como se fosse meia-noite agora).
+    const fn = `teste_meia_noite_${sufixo.replace(/[^a-z0-9]/g, "")}`;
+    await sql
+      .raw(
+        `CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.documento_id = ${Number(id)} AND NEW.situacao = 'pendente' AND NEW.origem = 'pessoa' THEN
+            PERFORM set_config('session_replication_role', 'replica', true);
+            UPDATE fiscal_documento d SET criado_em = (SELECT ((clock_timestamp() AT TIME ZONE u.fuso_horario)::date)::timestamp AT TIME ZONE u.fuso_horario
+              FROM unidade u WHERE u.id = d.unidade_id) - interval '1 minute' WHERE d.id = NEW.documento_id;
+            PERFORM set_config('session_replication_role', 'origin', true);
+          END IF;
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER a_${fn} BEFORE INSERT ON fiscal_documento_evento FOR EACH ROW EXECUTE FUNCTION ${fn}();`,
+      )
+      .execute(db);
+    try {
+      const r = await reenviarNota(db, caixa, { id }, emissor);
+      expect(r).toMatchObject({ id, situacao: "pendente", totalCentavos: null, venda: null });
+    } finally {
+      await sql.raw(`DROP TRIGGER a_${fn} ON fiscal_documento_evento; DROP FUNCTION ${fn}();`).execute(db);
+    }
+    // A ação valeu (gravada uma vez) e, agora "de ontem", a nota sai da tela dele.
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM fiscal_documento_evento WHERE documento_id = ${id} AND situacao = 'pendente' AND origem = 'pessoa'`.execute(db)).rows[0]!.n).toBe(1);
+    expect((await erroDe(verNota(db, caixa, { id }, emissor))).codigo).toBe("nao_encontrado");
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+  });
+
+  it("nota de outra unidade: nem a gerência nem o caixa de lá a alcançam (ver, lista, reenviar, emitir de novo); 2ª revisão do PR 350", async () => {
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    await emissor.programar("rejeitar", { referencia: p.referencia });
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    const id = await docId(p.pedidoId);
+    await paraHoje(id);
+    const outra = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${`Outra fiscal ${sufixo}`} FROM unidade WHERE id = ${unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    for (const quem of [{ ...gerente, unidadeId: outra }, { ...caixa, unidadeId: outra }, { ...supervisor, unidadeId: outra }]) {
+      expect((await erroDe(verNota(db, quem, { id }, emissor))).codigo, quem.cargoAtivo!).toBe("nao_encontrado");
+      expect((await listarNotas(db, quem)).some((x) => x.id === id), quem.cargoAtivo!).toBe(false);
+      expect((await erroDe(reenviarNota(db, quem, { id }, emissor))).codigo, quem.cargoAtivo!).toBe("nao_encontrado");
+      expect((await erroDe(emitirNotaDeNovo(db, quem, { id }, emissor))).codigo, quem.cargoAtivo!).toBe("nao_encontrado");
+    }
+    expect((await erroDe(descartarNota(db, { ...gerente, unidadeId: outra }, { id, motivo: "De outra loja" }, emissor))).codigo).toBe("nao_encontrado");
+    expect(await situacao(p.pedidoId)).toBe("rejeitada");
+    // Na unidade da nota, a gerência e o caixa a veem.
+    expect((await verNota(db, gerente, { id }, emissor)).id).toBe(id);
+    expect((await verNota(db, caixa, { id }, emissor)).id).toBe(id);
+    await reenviarNota(db, gerente, { id }, emissor);
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+  });
+
+  it("meia-noite no 'Emitir de novo': quem emite recebe a nota nova, e o toque duplo devolve a mesma, mesmo 'de ontem' (2ª revisão do PR 350)", async () => {
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    await emissor.programar("rejeitar", { referencia: p.referencia });
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    const id = await docId(p.pedidoId);
+    // Descartada pelo sistema (a única que o caixa emite de novo, hipótese 12).
+    await sql`INSERT INTO fiscal_documento_evento (documento_id, situacao, origem, motivo) VALUES (${id}, 'descartada', 'sistema', 'Descartada pelo sistema (teste).')`.execute(db);
+    await paraHoje(id);
+    // A virada do dia no meio da ação: quando a nota nova ganha o primeiro evento, um gatilho só deste teste a passa para
+    // antes do começo de hoje (como se fosse meia-noite agora). A ação já conferiu o recorte na nota de antes.
+    const fn = `teste_meia_noite_nova_${sufixo.replace(/[^a-z0-9]/g, "")}`;
+    await sql
+      .raw(
+        `CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.documento_id <> ${Number(id)} AND EXISTS (SELECT 1 FROM fiscal_documento d WHERE d.id = NEW.documento_id AND d.pedido_id = ${Number(p.pedidoId)}) THEN
+            PERFORM set_config('session_replication_role', 'replica', true);
+            UPDATE fiscal_documento d SET criado_em = (SELECT ((clock_timestamp() AT TIME ZONE u.fuso_horario)::date)::timestamp AT TIME ZONE u.fuso_horario
+              FROM unidade u WHERE u.id = d.unidade_id) - interval '1 minute' WHERE d.id = NEW.documento_id;
+            PERFORM set_config('session_replication_role', 'origin', true);
+          END IF;
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER a_${fn} BEFORE INSERT ON fiscal_documento_evento FOR EACH ROW EXECUTE FUNCTION ${fn}();`,
+      )
+      .execute(db);
+    const novoId = await (async () => {
+      try {
+        const n = await emitirNotaDeNovo(db, caixa, { id }, emissor);
+        expect(n).toMatchObject({ situacao: "pendente", venda: null, totalCentavos: null });
+        expect(n.id).not.toBe(id);
+        return n.id;
+      } finally {
+        await sql.raw(`DROP TRIGGER a_${fn} ON fiscal_documento_evento; DROP FUNCTION ${fn}();`).execute(db);
+      }
+    })();
+    // A nota nova é "de ontem" para ele; a de antes continua de hoje.
+    expect((await erroDe(verNota(db, caixa, { id: novoId }, emissor))).codigo).toBe("nao_encontrado");
+    // O toque duplo (o segundo toque depois da meia-noite): devolve a nota nova, sem o recorte, e não cria outra.
+    for (const quem of [caixa, supervisor]) {
+      const de = await emitirNotaDeNovo(db, quem, { id }, emissor);
+      expect([de.id, de.venda], quem.cargoAtivo!).toEqual([novoId, null]);
+    }
+    expect((await documentos(p.pedidoId)).map((d) => d.situacao)).toEqual(["descartada", "pendente"]);
+  });
+
+  it("o motivo do emissor chega ao caixa e ao supervisor sem valores em R$; a gerência vê inteiro (revisão do PR 350)", async () => {
+    // 2ª revisão do PR 350: todo número com ponto ou vírgula entre dígitos vira "[valor]", em qualquer formato; o "R$" com
+    // o número também. Nenhum valor sobra.
+    const formatos = ["1234,56", "12345,67", "12,3", "25,5", "1.234,5", "vNF=25.5", "vUnCom=12.3456", "1,234.56", "R$1.234,56", "1.000.000,00", "0,99", "R$ 25,00", "vNF=25.00"];
+    for (const f of formatos) {
+      const filtrado = motivoSemValores(`Valor total ${f} difere`)!;
+      expect(filtrado, f).toMatch(/^Valor total (vNF=|vUnCom=)?\[valor\] difere$/);
+      expect(filtrado, f).not.toMatch(/\d[.,]\d/);
+      expect(filtrado.replace(/\D/g, ""), f).toBe("");
+    }
+    // O NCM e o CFOP com ponto também somem (a gerência vê inteiro); número sem separador fica (código, CNPJ, chave).
+    expect(motivoSemValores("NCM 2106.90.90, CFOP 5.102; Rejeição 539; CNPJ 12345678000199; chave 35181212345678000199650010000000011000000019.")).toBe(
+      "NCM [valor], CFOP [valor]; Rejeição 539; CNPJ 12345678000199; chave 35181212345678000199650010000000011000000019.",
+    );
+    expect(motivoSemValores("R$1.250,00.")).toBe("[valor].");
+    expect(motivoSemValores("Total R$ 25 difere")).toBe("Total [valor] difere");
+    expect(motivoSemValores(null)).toBeNull();
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    const id = await docId(p.pedidoId);
+    // Uma rejeição do emissor com valores no texto (como o emissor real pode mandar), gravada como o worker grava.
+    const motivo = "Total da nota R$ 15,00 difere da soma dos itens (vNF=15.00).";
+    await sql`INSERT INTO fiscal_documento_evento (documento_id, situacao, origem) VALUES (${id}, 'enviando', 'sistema')`.execute(db);
+    await sql`INSERT INTO fiscal_documento_evento (documento_id, situacao, origem, codigo, motivo) VALUES (${id}, 'rejeitada', 'provedor', '610', ${motivo})`.execute(db);
+    await paraHoje(id);
+    expect((await verNota(db, gerente, { id }, emissor)).motivo).toBe(motivo);
+    for (const quem of [caixa, supervisor]) {
+      const v = await verNota(db, quem, { id }, emissor);
+      expect(v.motivo, quem.cargoAtivo!).toBe("Total da nota [valor] difere da soma dos itens (vNF=[valor]).");
+      expect(JSON.stringify(v), quem.cargoAtivo!).not.toMatch(/15[.,]00/);
+      expect((await listarNotas(db, quem)).find((x) => x.id === id)!.motivo, quem.cargoAtivo!).toBe("Total da nota [valor] difere da soma dos itens (vNF=[valor]).");
+    }
   });
 
   it("o emissor de simulação é recusado em produção (e só liga onde foi declarado)", () => {
@@ -925,7 +1178,7 @@ describe("revisão: a nota acompanha a conta (B1 e B2)", () => {
     const nova = (await documentos(p.pedidoId))[1]!;
     expect(nova.situacao).toBe("autorizada");
     expect(nova.referencia).toBe(referenciaDaNota(instalacao, unidadeId, p.pedidoId, 2));
-    expect((await verNota(db, socio, { id: nova.id }, emissor)).venda.totalCentavos).toBe(2500);
+    expect((await verNota(db, socio, { id: nova.id }, emissor)).venda!.totalCentavos).toBe(2500);
   });
 
   it("novo Pago depois de nota cancelada, com o mesmo Pago: não volta sozinha; Emitir de novo (uma vez) faz a sequência 2", async () => {
@@ -939,6 +1192,23 @@ describe("revisão: a nota acompanha a conta (B1 e B2)", () => {
     expect((await verNota(db, gerente, { id }, emissor)).podeEmitirDeNovo).toBe(true);
     expect((await verNota(db, financeiro, { id }, emissor)).podeEmitirDeNovo).toBe(false);
     expect((await erroDe(emitirNotaDeNovo(db, financeiro, { id }, emissor))).codigo).toBe("sem_permissao");
+    // H12 (revisão do PR 350): a nota que a gerência cancelou, só a gerência emite de novo. O caixa e o supervisor não veem o
+    // botão e são recusados, com a explicação e a recusa na auditoria; nada é criado.
+    await paraHoje(id);
+    for (const quem of [caixa, supervisor]) {
+      expect((await verNota(db, quem, { id }, emissor)).podeEmitirDeNovo, quem.cargoAtivo!).toBe(false);
+      const e = await erroDe(emitirNotaDeNovo(db, quem, { id }, emissor));
+      expect([e.codigo, e.message], quem.cargoAtivo!).toEqual(["sem_permissao", "Esta nota foi cancelada pela gerência; só a gerência emite de novo."]);
+      expect(
+        (
+          await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${quem.usuarioId} AND acao = 'fiscal.cancelar' AND resultado = 'recusado'
+            AND alvo_id = ${String(id)} AND detalhes->>'operacao' = 'emitir_de_novo' AND detalhes->>'motivo' = 'decisao_da_gerencia'`.execute(db)
+        ).rows[0]!.n,
+        quem.cargoAtivo!,
+      ).toBe(1);
+    }
+    expect(await documentos(p.pedidoId)).toHaveLength(1);
+    // A gerência emite de novo (toque duplo: uma nota só).
     const [n1, n2] = await Promise.all([emitirNotaDeNovo(db, gerente, { id }, emissor), emitirNotaDeNovo(db, gerente, { id }, emissor)]);
     expect(n1.id).toBe(n2.id);
     expect((await documentos(p.pedidoId)).map((d) => d.situacao)).toEqual(["cancelada", "pendente"]);
@@ -953,10 +1223,18 @@ describe("revisão: a nota acompanha a conta (B1 e B2)", () => {
     await enviarNotasPendentes(db, emissor, RAPIDO);
     const id = await docId(p.pedidoId);
     expect((await erroDe(descartarNota(db, financeiro, { id, motivo: "Não vai" }, emissor))).codigo).toBe("sem_permissao");
+    // Descartar é da gerência (fiscal.cancelar): o caixa e o supervisor, não (H2, 18/12/2026).
+    for (const quem of [caixa, supervisor]) expect((await erroDe(descartarNota(db, quem, { id, motivo: "Não vai" }, emissor))).codigo, quem.cargoAtivo!).toBe("sem_permissao");
     expect((await erroDe(descartarNota(db, gerente, { id, motivo: "" }, emissor))).codigo).toBe("dados_invalidos");
     const d = await descartarNota(db, gerente, { id, motivo: "Venda de teste" }, emissor);
     expect(d).toMatchObject({ situacao: "descartada", motivo: "Venda de teste", podeEmitirDeNovo: true, podeDescartar: false });
     expect(d.historico.at(-1)).toMatchObject({ situacao: "descartada", por: gerente.nome });
+    // H12: a nota descartada pela gerência, só a gerência emite de novo.
+    await paraHoje(id);
+    for (const quem of [caixa, supervisor]) {
+      expect((await verNota(db, quem, { id }, emissor)).podeEmitirDeNovo, quem.cargoAtivo!).toBe(false);
+      expect((await erroDe(emitirNotaDeNovo(db, quem, { id }, emissor))).message, quem.cargoAtivo!).toBe("Esta nota foi descartada pela gerência; só a gerência emite de novo.");
+    }
     await emitirNotaDeNovo(db, gerente, { id }, emissor);
     await enviarNotasPendentes(db, emissor, RAPIDO);
     expect(await situacao(p.pedidoId)).toBe("autorizada");
@@ -972,7 +1250,7 @@ describe("revisão: pagamentos, cancelamento cedo, prazo, número e segredos", (
     await receberPagamento(db, caixa, { pedidoId: misto.pedidoId, forma: "dinheiro", valorCentavos: 1000, recebidoCentavos: 1000, chave: ch() });
     await receberPagamento(db, caixa, { pedidoId: misto.pedidoId, forma: "pix", valorCentavos: 600, chave: ch() });
     expect(await emitir(misto.pedidoId)).toBe("autorizada");
-    const v = (await verNota(db, socio, { id: await docId(misto.pedidoId) }, emissor)).venda;
+    const v = (await verNota(db, socio, { id: await docId(misto.pedidoId) }, emissor)).venda!;
     expect(v.totalCentavos).toBe(1600);
     expect(v.pagamentos).toEqual(expect.arrayContaining([{ forma: "dinheiro", valorCentavos: 1000 }, { forma: "pix", valorCentavos: 600 }]));
 
@@ -984,7 +1262,7 @@ describe("revisão: pagamentos, cancelamento cedo, prazo, número e segredos", (
     await receberPagamento(db, caixa, { pedidoId: dividida.pedidoId, forma: "debito", valorCentavos: 1000, bandeira: "Teste", comprovante: "123456", pagador: "Bia", chave: ch() });
     expect(await emitir(dividida.pedidoId)).toBe("autorizada");
     expect(await documentos(dividida.pedidoId)).toHaveLength(1);
-    expect((await verNota(db, socio, { id: await docId(dividida.pedidoId) }, emissor)).venda.pagamentos).toEqual(
+    expect((await verNota(db, socio, { id: await docId(dividida.pedidoId) }, emissor)).venda!.pagamentos).toEqual(
       expect.arrayContaining([{ forma: "pix", valorCentavos: 1000 }, { forma: "debito", valorCentavos: 1000 }]),
     );
   });
@@ -1103,14 +1381,14 @@ describe("revisão: o que o gerente (não sócio) vê (B3)", () => {
     expect(await emitir(pedidoId)).toBe("autorizada");
     const id = await docId(pedidoId);
     const g = await verNota(db, gerente, { id }, emissor);
-    expect(g.venda.pagamentos).toEqual([{ forma: "outra", valorCentavos: 1300 }]);
+    expect(g.venda!.pagamentos).toEqual([{ forma: "outra", valorCentavos: 1300 }]);
     expect(g.rotulo).toBe(`Pedido ${pedidoId}`);
     expect(JSON.stringify(g)).not.toContain("conta_funcionario");
     expect(JSON.stringify(g)).not.toContain(nome);
     expect((await listarNotas(db, gerente)).find((x) => x.id === id)!.rotulo).toBe(`Pedido ${pedidoId}`);
     for (const quem of [socio, financeiro]) {
       const v = await verNota(db, quem, { id }, emissor);
-      expect(v.venda.pagamentos).toEqual([{ forma: "conta_funcionario", valorCentavos: 1300 }]);
+      expect(v.venda!.pagamentos).toEqual([{ forma: "conta_funcionario", valorCentavos: 1300 }]);
       expect(v.rotulo).toContain(nome);
     }
   });
@@ -1465,7 +1743,7 @@ describe("revisão 2: nota já enviada não se descarta (S5) e os ajustes", () =
     for (const quem of [financeiro, socio]) {
       const v = await verNota(db, quem, { id }, emissor);
       expect(v.rotulo).toContain(pessoa);
-      expect(v.venda.pagamentos).toEqual([{ forma: "fatura_empresa", valorCentavos: c.totalCentavos }]);
+      expect(v.venda!.pagamentos).toEqual([{ forma: "fatura_empresa", valorCentavos: c.totalCentavos }]);
     }
   });
 });

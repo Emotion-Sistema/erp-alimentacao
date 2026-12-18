@@ -83,6 +83,8 @@ try {
     const semFiscal = await pago(`Suco sem NCM ${s}`, false);
     const comFiscal = await pago(`Bolo com NCM ${s}`, true);
     const descartavel = await pago(`Torta sem NCM ${s}`, false);
+    // Rejeitada (sem NCM) para o caixa reenviar (decisão 0048, H2 de 18/12/2026).
+    const doCaixa = await pago(`Pão sem NCM ${s}`, false);
     // Uma compra na conta de um funcionário (fictício): o nome do pedido é o dele.
     const loginFunc = `nf.tela.func.${s}`;
     await criarUsuario(db, socio, { cpf: cpfFicticio(), nome: `Func notas ${s}`, login: loginFunc, senha: SENHA_DE_TESTE, cargo: "atendente" });
@@ -95,6 +97,7 @@ try {
         rejeitada: { ...semFiscal, notaId: await nota(semFiscal.pedidoId), rotulo: `Balcão: Cliente ${semFiscal.nome}` },
         autorizada: { ...comFiscal, notaId: await nota(comFiscal.pedidoId), rotulo: `Balcão: Cliente ${comFiscal.nome}` },
         descartavel: { ...descartavel, notaId: await nota(descartavel.pedidoId), rotulo: `Balcão: Cliente ${descartavel.nome}` },
+        doCaixa: { ...doCaixa, notaId: await nota(doCaixa.pedidoId), rotulo: `Balcão: Cliente ${doCaixa.nome}` },
         doFuncionario: { ...doFuncionario, notaId: await nota(doFuncionario.pedidoId), rotulo: `Pedido ${doFuncionario.pedidoId}` },
       }),
     );

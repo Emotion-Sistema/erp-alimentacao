@@ -70,8 +70,9 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/caixa/motoboys", texto: "Motoboys", acao: "motoboys.organizar", icone: "moto" },
       { caminho: "/empresas", texto: "Empresas", acao: "empresas.ver", icone: "maleta" },
       { caminho: "/convenios", texto: "Convênios de empresas", curto: "Convênios", acao: "convenios.gerenciar", icone: "cracha" },
-      // Notas fiscais (E20 parte 1, decisão 0048): a situação de cada nota, reenviar e cancelar.
-      { caminho: "/notas-fiscais", texto: "Notas fiscais", curto: "Notas", acao: "fiscal.ver", icone: "documento" },
+      // Notas fiscais (E20 parte 1, decisão 0048): a situação de cada nota, reenviar e cancelar. O supervisor (só
+      // fiscal.emitir; H2 respondida em 18/12/2026) vê as notas de hoje, sem valores, e reenvia.
+      { caminho: "/notas-fiscais", texto: "Notas fiscais", curto: "Notas", acao: ["fiscal.ver", "fiscal.emitir"], icone: "documento" },
       // Devoluções online (E27 parte 2, decisão 0058): o dinheiro da loja online que volta ao cliente pelo provedor.
       { caminho: "/devolucoes-online", texto: "Devoluções online", curto: "Devoluções", acao: "pagamento_online.ver_devolucoes", icone: "moeda" },
       { caminho: "/financeiro", texto: "Contas", acao: "financeiro.ver", icone: "grafico" },

@@ -148,13 +148,23 @@ export const ACOES = [
   // lista de pessoas da empresa. HIPÓTESE da 0047: sócios e administrador (é dinheiro da empresa: fica entre as financeiras,
   // o gerente não sócio não tem). A fatura mensal usa financeiro.ver (ver) e financeiro.gerenciar (fechar e quitar).
   "convenios.gerenciar",
-  // Notas fiscais (E20 parte 1, decisão 0048; HIPÓTESE a confirmar com o responsável). Ver a lista, a situação, o motivo
-  // da rejeição e o histórico: gerência, financeiro e contador. Reenviar depois de corrigir e pedir o cancelamento
-  // dentro do prazo: sócios, administrador e gerente. A configuração fiscal da loja e o cadastro fiscal dos produtos: só
-  // sócios e administrador (tributação é assunto do contador; o caixa não altera tributação, RC-06). O caixa vê a
-  // situação da nota na conta do pedido pelo caixa.operar, sem lista e sem valores do financeiro.
+  // Notas fiscais (E20 parte 1, decisão 0048). Ver a lista, a situação, o motivo da rejeição e o histórico: gerência,
+  // financeiro e contador. A configuração fiscal da loja e o cadastro fiscal dos produtos: só sócios e administrador
+  // (tributação é assunto do contador; o caixa não altera tributação, RC-06).
+  // H2 respondida pelo responsável em 18/12/2026 ("Supervisor e caixa podem emitir, já que são eles que recebem dos
+  // clientes"): a antiga fiscal.operar virou duas.
+  // - fiscal.emitir: reenviar a nota rejeitada e "Emitir de novo" (a última cancelada ou descartada, a conta paga). Gerência,
+  //   supervisor e caixa. Quem tem só esta (sem fiscal.ver) vê na tela Notas fiscais só as notas de HOJE da loja (fuso da
+  //   unidade), sem valores (nem total, nem venda, nem conversas com o emissor, nem valores no motivo): o supervisor não vê
+  //   valores de venda (decisão 0042) e o caixa não pode somar o dia (fechamento cego, decisão 0039). Emitir de novo a
+  //   nota que a gerência cancelou ou descartou pede também fiscal.cancelar (hipótese 12 da 0048, aprovada em 18/12/2026; revisão do
+  //   PR 350): o supervisor e o caixa só emitem de novo a descartada pelo sistema.
+  // - fiscal.cancelar: pedir o cancelamento dentro do prazo, descartar a nota nunca autorizada e emitir de novo a nota que
+  //   a gerência cancelou ou descartou. Sócios, administrador e gerente. Os alertas do fiscal vão para quem tem esta (a
+  //   gerência cancela; H3 da 0048).
   "fiscal.ver",
-  "fiscal.operar",
+  "fiscal.emitir",
+  "fiscal.cancelar",
   "fiscal.configurar",
   // Financeiro (nunca para caixa nem gerente; os sócios têm, decisão 0041)
   "financeiro.ver",
@@ -250,10 +260,12 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
     "caixa.autorizar",
     "mesas.numerar",
     "loja_online.ligar_minha_conta",
+    "fiscal.emitir", // reenviar e emitir de novo a nota (decisão 0048, H2 respondida em 18/12/2026)
   ],
   // Atendente altera pedido; os supervisores são avisados e o gerente vê numa aba própria (14/11/2026).
   atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue", "producao.cafeteria", "loja_online.ligar_minha_conta"],
-  caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos", "loja_online.ligar_minha_conta"],
+  // fiscal.emitir: reenviar e emitir de novo a nota (decisão 0048, H2 respondida em 18/12/2026).
+  caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos", "loja_online.ligar_minha_conta", "fiscal.emitir"],
   cozinheira: ["producao.ver", "producao.operar", "producao.cafeteria", "producao.sensivel", "estoque.cozinha", "cadastros.ver", "loja_online.ligar_minha_conta"],
   auxiliar_cozinha: ["producao.ver", "producao.operar", "producao.cafeteria", "loja_online.ligar_minha_conta"],
   motoboy: ["entregas.proprias", "pedidos.marcar_entregue", "loja_online.ligar_minha_conta"],

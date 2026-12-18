@@ -244,17 +244,19 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/financeiro/faturas/fechar", acao: "financeiro.gerenciar", chamar: (c) => r.fecharFaturaDaEmpresa(req("/api/financeiro/faturas/fechar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/faturas/quitar", acao: "financeiro.gerenciar", chamar: (c) => r.quitarFaturaDaEmpresa(req("/api/financeiro/faturas/quitar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/financeiro/faturas/estornar", acao: "financeiro.gerenciar", chamar: (c) => r.estornarQuitacaoDaFaturaDaEmpresa(req("/api/financeiro/faturas/estornar", "POST", c, {})) },
-  // Núcleo fiscal (E20 parte 1, decisão 0048, hipótese): ver com fiscal.ver (gerência, financeiro e contador); reenviar e
-  // cancelar com fiscal.operar (sócios, administrador e gerente); a configuração e o cadastro fiscal dos produtos com
-  // fiscal.configurar (sócios e administrador). Ver o cadastro fiscal do produto: quem vê os cadastros.
-  { metodo: "GET", caminho: "/api/fiscal/notas", acao: "fiscal.ver", chamar: (c) => r.verNotasFiscais(req("/api/fiscal/notas", "GET", c)) },
-  { metodo: "GET", caminho: "/api/fiscal/nota", acao: "fiscal.ver", chamar: (c) => r.verNotaFiscal(req(`/api/fiscal/nota?id=${INEXISTENTE}`, "GET", c)) },
-  { metodo: "POST", caminho: "/api/fiscal/nota/reenviar", acao: "fiscal.operar", chamar: (c) => r.reenviarNotaFiscal(req("/api/fiscal/nota/reenviar", "POST", c, {})) },
-  { metodo: "POST", caminho: "/api/fiscal/nota/cancelar", acao: "fiscal.operar", chamar: (c) => r.cancelarNotaFiscal(req("/api/fiscal/nota/cancelar", "POST", c, {})) },
-  { metodo: "POST", caminho: "/api/fiscal/nota/descartar", acao: "fiscal.operar", chamar: (c) => r.descartarNotaFiscal(req("/api/fiscal/nota/descartar", "POST", c, {})) },
+  // Núcleo fiscal (E20 parte 1, decisão 0048): ver com fiscal.ver (gerência, financeiro e contador) ou, só as notas de hoje
+  // e sem valores, com fiscal.emitir (supervisor e caixa); reenviar e emitir de novo com fiscal.emitir (gerência,
+  // supervisor e caixa; H2 respondida em 18/12/2026); cancelar e descartar com fiscal.cancelar (sócios, administrador e
+  // gerente); a configuração e o cadastro fiscal dos produtos com fiscal.configurar (sócios e administrador). Ver o
+  // cadastro fiscal do produto: quem vê os cadastros.
+  { metodo: "GET", caminho: "/api/fiscal/notas", acao: "fiscal.ver", ou: ["fiscal.emitir"], chamar: (c) => r.verNotasFiscais(req("/api/fiscal/notas", "GET", c)) },
+  { metodo: "GET", caminho: "/api/fiscal/nota", acao: "fiscal.ver", ou: ["fiscal.emitir"], chamar: (c) => r.verNotaFiscal(req(`/api/fiscal/nota?id=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "POST", caminho: "/api/fiscal/nota/reenviar", acao: "fiscal.emitir", chamar: (c) => r.reenviarNotaFiscal(req("/api/fiscal/nota/reenviar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/fiscal/nota/cancelar", acao: "fiscal.cancelar", chamar: (c) => r.cancelarNotaFiscal(req("/api/fiscal/nota/cancelar", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/fiscal/nota/descartar", acao: "fiscal.cancelar", chamar: (c) => r.descartarNotaFiscal(req("/api/fiscal/nota/descartar", "POST", c, {})) },
   // Descartar depois de conferir no portal do emissor (terceira revisão): só sócios e administrador (fiscal.configurar).
   { metodo: "POST", caminho: "/api/fiscal/nota/descartar-conferido", acao: "fiscal.configurar", chamar: (c) => r.descartarNotaConferidaNoPortal(req("/api/fiscal/nota/descartar-conferido", "POST", c, {})) },
-  { metodo: "POST", caminho: "/api/fiscal/nota/emitir-de-novo", acao: "fiscal.operar", chamar: (c) => r.emitirNotaFiscalDeNovo(req("/api/fiscal/nota/emitir-de-novo", "POST", c, {})) },
+  { metodo: "POST", caminho: "/api/fiscal/nota/emitir-de-novo", acao: "fiscal.emitir", chamar: (c) => r.emitirNotaFiscalDeNovo(req("/api/fiscal/nota/emitir-de-novo", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/fiscal/config", acao: "fiscal.ver", chamar: (c) => r.verConfiguracaoFiscal(req("/api/fiscal/config", "GET", c)) },
   { metodo: "POST", caminho: "/api/fiscal/config", acao: "fiscal.configurar", chamar: (c) => r.gravarConfiguracaoFiscal(req("/api/fiscal/config", "POST", c, {})) },
   { metodo: "GET", caminho: "/api/cadastros/produtos/fiscal", acao: "cadastros.ver", chamar: (c) => r.verFiscalDeProduto(req(`/api/cadastros/produtos/fiscal?id=${INEXISTENTE}`, "GET", c)) },

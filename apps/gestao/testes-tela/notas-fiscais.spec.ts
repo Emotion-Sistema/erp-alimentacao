@@ -10,7 +10,7 @@ import { BANCO } from "./playwright.config";
 // Dados fictícios (códigos fiscais só no formato).
 
 type Nota = { pedidoId: number; produtoId: number; nome: string; notaId: number; rotulo: string };
-type Dados = { caixa: string; rejeitada: Nota; autorizada: Nota; descartavel: Nota; doFuncionario: Nota };
+type Dados = { caixa: string; rejeitada: Nota; autorizada: Nota; descartavel: Nota; doCaixa: Nota; doFuncionario: Nota };
 let d: Dados;
 
 function dados(modo: "preparar" | "rodar" | "desligar"): string {
@@ -22,6 +22,15 @@ function dados(modo: "preparar" | "rodar" | "desligar"): string {
 }
 /** Uma volta do worker fiscal (nenhum worker fica de pé nos testes de tela). */
 const worker = () => dados("rodar");
+/**
+ * Supervisor e caixa veem só as notas de hoje (decisão 0048, H2). Para o teste não depender da hora em que roda (perto da
+ * meia-noite), as notas dos dados passam a ser "pedidas" 12 horas à frente do agora do banco: continuam "de hoje" mesmo
+ * se a meia-noite passar no meio do teste (o recorte só olha o começo do dia). Só no banco de teste, por cima do gatilho.
+ */
+const notasParaHoje = () =>
+  sql(
+    `SET session_replication_role = replica; UPDATE fiscal_documento SET criado_em = clock_timestamp() + interval '12 hours' WHERE pedido_id IN (${[d.rejeitada, d.autorizada, d.descartavel, d.doCaixa, d.doFuncionario].map((n) => n.pedidoId).join(", ")})`,
+  );
 
 test.describe.configure({ mode: "serial" });
 
@@ -180,26 +189,80 @@ test("Configurações → Nota fiscal: ambiente travado em homologação, simula
   await semEstouroDeLargura(page);
 });
 
-test("o caixa vê a situação da nota na conta paga, sem lista de notas", async ({ page }) => {
+test("o caixa vê a situação na conta paga e, em Notas fiscais, as notas de hoje sem valores: reenvia; não cancela, não descarta e não emite de novo a nota que a gerência descartou (H2 e H12)", async ({ page }) => {
+  notasParaHoje();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await entrar(page, d.caixa);
   await page.goto(`/caixa/receber?pedido=${d.autorizada.pedidoId}`);
-  const janela = page.getByTestId("janela-conta");
+  const conta = page.getByTestId("janela-conta");
   // A primeira nota foi cancelada e a segunda (Emitir de novo) autorizada: o caixa vê a de agora.
-  await expect(janela.getByTestId("nota-da-conta")).toContainText("Autorizada");
+  await expect(conta.getByTestId("nota-da-conta")).toContainText("Autorizada");
+  // O item Notas fiscais no aplicativo Caixa (decisão 0048, H2 respondida em 18/12/2026).
   await page.goto("/notas-fiscais");
-  await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
-  expect((await page.request.get("/api/fiscal/notas")).status()).toBe(403);
+  await expect(page.getByRole("heading", { level: 1, name: "Notas fiscais" })).toBeAttached();
+  await expect(page.getByTestId("notas-fiscais")).toContainText("As notas de hoje");
+  await expect(page.getByTestId(`nota-${d.descartavel.notaId}`)).toContainText("Descartada");
+  // Sem valores: nem a coluna Valor, nem R$ na lista; a compra na conta do funcionário só pelo número do pedido.
+  await expect(page.getByRole("columnheader", { name: "Valor" })).toHaveCount(0);
+  await expect(page.getByTestId("notas-fiscais")).not.toContainText("R$");
+  await expect(page.getByTestId(`nota-${d.doFuncionario.notaId}`)).toContainText(`Pedido ${d.doFuncionario.pedidoId}`);
+  await expect(page.getByTestId("notas-fiscais")).not.toContainText(d.doFuncionario.nome);
+  await semEstouroDeLargura(page);
+  // A descartada pela gerência (com a conta paga): só a gerência emite de novo (H12). Sem o botão; pela API, 403 com o motivo.
+  let janela = await abrirNota(page, d.descartavel);
+  await expect(janela).not.toContainText("R$");
+  await expect(janela).not.toContainText("A venda (como estava no Pago)");
+  await expect(janela).not.toContainText("Conversas com o emissor");
+  await expect(janela.getByTestId("emitir-de-novo")).toHaveCount(0);
+  await expect(janela.getByTestId("descartar-nota")).toHaveCount(0);
+  await expect(janela.getByTestId("cancelar-nota")).toHaveCount(0);
+  const deNovo = await page.request.post("/api/fiscal/nota/emitir-de-novo", { data: { id: d.descartavel.notaId } });
+  expect(deNovo.status()).toBe(403);
+  expect(((await deNovo.json()) as { mensagem: string }).mensagem).toBe("Esta nota foi descartada pela gerência; só a gerência emite de novo.");
+  expect(consultar(`SELECT count(*) FROM fiscal_documento WHERE pedido_id = ${d.descartavel.pedidoId}`)).toBe("1");
+  await page.keyboard.press("Escape");
+  // A rejeitada (sem NCM): o caixa reenvia.
+  janela = await abrirNota(page, d.doCaixa);
+  await expect(janela.getByTestId("motivo-da-nota")).toContainText("Falta o NCM");
+  await expect(janela.getByTestId("descartar-nota")).toHaveCount(0);
+  await janela.getByTestId("reenviar-nota").click();
+  await expect(page.getByRole("status")).toContainText("reenviada");
+  await expect(janela.getByTestId("texto-da-situacao")).toContainText("vai ser enviada");
+  expect(consultar(`SELECT count(*) FROM auditoria WHERE acao = 'fiscal.emitir' AND resultado = 'permitido' AND usuario_id = (SELECT id FROM usuario WHERE login = '${d.caixa}')`)).toBe("1");
+  // Pela API: cancelar e descartar, 403; a configuração fiscal, 403.
+  expect((await page.request.post("/api/fiscal/nota/cancelar", { data: { id: d.autorizada.notaId, motivo: "Teste do caixa" } })).status()).toBe(403);
+  expect((await page.request.post("/api/fiscal/nota/descartar", { data: { id: d.doCaixa.notaId, motivo: "Teste do caixa" } })).status()).toBe(403);
+  expect((await page.request.get("/api/fiscal/config")).status()).toBe(403);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await semEstouroDeLargura(page);
 });
 
 test.describe("quem pode", () => {
-  for (const cargo of ["supervisor", "atendente"])
-    test(`${cargo} é recusado na tela e na API`, async ({ page }) => {
-      await entrar(page, loginDoCargo(cargo));
-      await page.goto("/notas-fiscais");
-      await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
-      expect((await page.request.get("/api/fiscal/notas")).status()).toBe(403);
-      expect((await page.request.post("/api/fiscal/nota/reenviar", { data: { id: d.rejeitada.notaId } })).status()).toBe(403);
-    });
+  test("o supervisor vê as notas de hoje sem valores pelo menu e reenvia; cancelar é recusado (H2)", async ({ page }) => {
+    notasParaHoje();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await entrar(page, loginDoCargo("supervisor"));
+    await page.goto("/notas-fiscais");
+    await expect(page.getByRole("heading", { level: 1, name: "Notas fiscais" })).toBeAttached();
+    await expect(page.getByTestId("notas-fiscais")).not.toContainText("R$");
+    const janela = await abrirNota(page, d.rejeitada);
+    await expect(janela.getByText("Nota autorizada.")).toBeVisible();
+    await expect(janela.getByTestId("cancelar-nota")).toHaveCount(0);
+    await expect(janela).not.toContainText("R$");
+    expect((await page.request.post("/api/fiscal/nota/cancelar", { data: { id: d.rejeitada.notaId, motivo: "Teste do supervisor" } })).status()).toBe(403);
+    // Reenviar: a permissão passa (a nota autorizada não se reenvia: 409, não 403).
+    expect((await page.request.post("/api/fiscal/nota/reenviar", { data: { id: d.rejeitada.notaId } })).status()).toBe(409);
+    await semEstouroDeLargura(page);
+  });
+
+  test("atendente é recusado na tela e na API", async ({ page }) => {
+    await entrar(page, loginDoCargo("atendente"));
+    await page.goto("/notas-fiscais");
+    await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
+    expect((await page.request.get("/api/fiscal/notas")).status()).toBe(403);
+    expect((await page.request.post("/api/fiscal/nota/reenviar", { data: { id: d.rejeitada.notaId } })).status()).toBe(403);
+  });
 
   test("o contador vê as notas pelo aplicativo Financeiro, sem reenviar nem cancelar", async ({ page }) => {
     await entrar(page, loginDoCargo("contador"));
