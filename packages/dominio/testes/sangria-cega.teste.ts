@@ -522,6 +522,8 @@ describe("sangria cega até a recontagem (decisão 0069)", () => {
     const eventos = async () => (await sql`SELECT 1 FROM outbox_evento WHERE tipo = 'caixa.fechamento_conferido' AND agregado_id = ${String(sessaoId)}`.execute(db)).rows.length;
     expect(await alertas()).toEqual([]);
     expect(await eventos()).toBe(0);
+    // Nem o sócio (que vê os números) confere antes da recontagem: o código recusa com a mensagem (e o banco também).
+    expect((await erroDe(conferirFechamento(db, socioGerente, { sessaoId, justificativa: "Antes da recontagem" }))).codigo).toBe("conflito");
     // O "Precisa de você" não mostra a diferença deste fechamento (a linha dos envelopes pede a recontagem).
     for (const quem of [gerente2, socioGerente]) expect(vazou("hoje", await painelDeHoje(db, quem, {}), [], ["de R$ 30,00"])).toEqual([]);
     await recontarEnvelope(db, gerente2, { envelopeId: await idDoEnvelope(s1), encontrado: true, contado: { "2000": 1 } });
@@ -732,6 +734,20 @@ describe("rodada 2 da revisão do PR 352 (sondas do revisor)", () => {
     await recontarEnvelope(db, gerente2, { envelopeId: await idDoEnvelope(envAnterior), encontrado: true, contado: { "5000": 1 } });
     expect(await relatorioDoFechamento(db, gerente2, { sessaoId: x })).toMatchObject({ situacao: "para_conferir", podeConferir: true, diferencaCentavos: -3000 });
     expect((await sql`SELECT 1 FROM aviso WHERE tipo = 'caixa.diferenca' AND dados->>'sessaoId' = ${String(x)}`.execute(db)).rows).toHaveLength(1);
+  });
+
+  it("caixa com diferença e o seguinte do terminal com envelope no cofre: quem não é sócio não vê nem confere; o sócio confere", async () => {
+    const { um, dois, terminalId } = await terminalComDois();
+    // P: abre com 100, conta 50 e deixa 50 (sem envelope): falta de 50, espera o gerente.
+    const p = await abrir(um, terminalId, { "5000": 2 });
+    await fecharCaixa(db, um, { contado: { "5000": 1 }, deixado: { "5000": 1 }, chave: ch() });
+    // X abre com o troco de P e fecha mandando tudo ao cofre: o envelope de X espera.
+    await abrir(dois, terminalId, { "5000": 1 });
+    await fecharCaixa(db, dois, { contado: { "5000": 1 }, deixado: {}, envelope: env(), chave: ch() });
+    expect(await relatorioDoFechamento(db, gerente2, { sessaoId: p })).toMatchObject({ situacao: "para_conferir", numerosEscondidos: true, podeConferir: false, deixadoCentavos: null });
+    expect((await erroDe(conferir(db, gerente2, { sessaoId: p, justificativa: "Às cegas" }))).message).toMatch(/caixa seguinte/);
+    expect(await relatorioDoFechamento(db, socioGerente, { sessaoId: p })).toMatchObject({ podeConferir: true, diferencaCentavos: -5000 });
+    expect((await conferir(db, socioGerente, { sessaoId: p, justificativa: "Conferido pelo sócio" })).situacao).toBe("conferido_pelo_gerente");
   });
 
   it("BAIXO: resumo do dia com um caixa aberto há mais de um dia esconde também o dia do meio", async () => {
