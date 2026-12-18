@@ -56,7 +56,9 @@ O que já existia (lido antes de construir):
 6. **O que a página mostra** (H3, como respondida): o **primeiro nome**; na entrega, o **endereço** (rua, número,
    complemento e bairro; nada da referência nem do CEP); os itens, as etapas, a fila e a previsão; e os **valores deste
    pedido** (o mesmo link é a tela do Pix e o recibo). Nunca telefone, nome de funcionário, id interno, outro pedido, CPF.
-   Um teste fecha a lista de campos: campo novo só entra de propósito.
+   Um teste fecha a lista de campos: campo novo só entra de propósito. Desde a revisão do PR 353, a lista tem também
+   **`logado`** (o pedido é de uma conta: sim ou não; nada de qual conta), para a página do link não guardar no aparelho o
+   link de pedido da conta.
 7. **Validade do link** (H6 e H7), num trecho SQL só (`linkVale`), na mesma consulta que acha o pedido (vencido responde
    igual a inexistente):
    - vale enquanto o pedido anda e **mais 24 h depois do fim** (fechado ou cancelado);
@@ -183,4 +185,70 @@ O que já existia (lido antes de construir):
    sorteados), fica só no aparelho (no banco, em
    texto, como a idempotência pede) e troca depois de cada "Pagar" que deu certo. O servidor aceita chaves a partir de 8
    letras: uma tela que não seja a nossa poderia escolher uma chave fraca, mas só exporia o próprio pedido dela.
+
+
+## Revisão do PR 344, 3ª rodada (18/12/2026): itens baixos, em PR próprio (`fix/e28-aparelho-compartilhado`)
+1. **Teste da borda da loja:** um erro com um `motivo` fora da lista e outro campo junto não manda nenhum dos dois; o
+   `motivo` da lista sai sozinho, sem o resto dos dados (antes, trocar o filtro por "manda tudo" não quebrava nenhum teste).
+2. **Teste de tela:** com a resposta 409 trocada para outro texto e o mesmo `motivo`, a chave do carrinho troca do mesmo
+   jeito (a tela usa o código, não o texto).
+3. **Link de convidado que era da conta:** a tela marcava o link como "da conta" pelo que leu ao abrir; com a conta
+   entrando em outra aba, o pedido ficava ligado à conta e o link sobrevivia ao "Sair". Agora a resposta do "Pagar" diz
+   (`logado`) se o pedido ficou ligado a uma conta (a que o servidor usou, pelo cookie; na chave repetida, a do primeiro
+   "Pagar"), e a tela guarda o link por ela.
+4. **O carrinho sai com a conta (escolha: limpar TUDO).** "Sair", "Sair de todos" e "Apagar a conta" apagam do aparelho o
+   carrinho inteiro: os itens, o endereço, o nome, o telefone e a chave do carrinho (que funciona como senha do pedido,
+   item 8 da 2ª rodada). O próximo carrinho nasce vazio, com chave nova. Limpar só o endereço e os dados pessoais deixaria
+   os itens escolhidos pela conta para quem pegar o aparelho e pediria regras de "o que fica"; limpar tudo é mais simples
+   e mais seguro, e a conta guarda o último carrinho ("Pedir de novo") para quando ela voltar.
+   - Vale também quando a sessão termina **por fora** ("Sair de todos" em outro aparelho, sessão vencida), no mesmo ponto
+     em que os links da conta saem: ao abrir o cardápio, "Meu pedido" ou "Sua conta". Para não apagar o carrinho de quem
+     sempre pediu como convidado, o aparelho guarda uma marca "uma conta esteve aqui" (posta quando a tela vê a conta
+     logada ou quando o "Pagar" diz que o pedido ficou com uma conta); sem a marca, só os links da conta saem.
+
+## Revisão do PR 353 (18/12/2026): REPROVADO; ajustes feitos (outras abas e o "Voltar")
+1. **A página do link não devolve o link da conta.** Ela guardava o link a cada releitura; depois do "Sair" em outra aba,
+   ele voltava como de convidado, com nome e endereço. Agora a página do link guarda UMA vez (na primeira leitura) e só o
+   de pedido de **convidado**: o link responde se o pedido é de uma conta (`logado`). O link de pedido da conta é guardado
+   pelo "Pagar" (com a conta) ou pela lista da conta, e sai com ela. As releituras nunca acrescentam. De quebra, a página
+   do link apaga o carrinho do aparelho uma vez só, ao ver o pedido confirmado (antes, a cada leitura: apagava o carrinho
+   NOVO que a pessoa montasse em outra aba).
+2. **Geração da sessão do aparelho.** Um contador guardado no navegador aumenta quando a conta sai ("Sair", "Sair de
+   todos", "Apagar", sessão terminada por fora com conta no aparelho). Cada aba lê a geração ao abrir; toda gravação
+   (carrinho, link, marca da conta) confere antes e, se mudou, não grava e recarrega a aba. As abas ouvem o evento
+   `storage` (recarregam na hora quando outra aba sai) e o `pageshow` com `persisted` (recarregam a página que volta da
+   memória do navegador pelo "Voltar"). Tirar da lista vale sempre, também numa aba de antes.
+3. **Carrinho só depois da conta.** Com a marca de conta no aparelho, o cardápio espera a resposta da conta antes de
+   mostrar o carrinho guardado ("Carregando o cardápio…" durante esse instante). Conta confirmada: o carrinho aparece; a
+   conta saiu: carrinho vazio; sem resposta: os itens aparecem, sem endereço, nome e telefone. Sem marca (convidado), o
+   carrinho aparece na hora, como antes.
+4. **"Sair" sem rede:** "Não conseguimos sair da conta. Você continua conectado neste aparelho; tente de novo.", e a
+   tela da conta (com os botões) continua. Os dados da conta já saíram do aparelho antes do pedido ao servidor.
+5. **Os dois casos raros:**
+   - (a) "Pagar" repetido sem login, com a chave de um pedido da conta: a resposta separa as duas coisas. `logado` diz se
+     ESTE "Pagar" veio com a conta (só ele marca o aparelho); `pedido.logado` diz se o pedido é de uma conta (o link é
+     guardado como da conta). Corrigido.
+   - (b) Item tocado antes da resposta da conta: com a marca de conta, o carrinho só aparece depois da resposta (item 3),
+     então não há item para perder; sem a marca, nada é trocado na resposta. Corrigido pelo item 3.
+
+## Revisão do PR 353, 2ª rodada (18/12/2026): APROVADO COM AJUSTES, ajustes feitos
+1. **A corrida do "Sair":** entre limpar o aparelho e o servidor encerrar a sessão, outra aba podia recarregar, receber
+   ainda "conta A" (pelo cookie) e gravar de novo a marca e o carrinho dela. Agora, quando o servidor confirma a saída
+   ("Sair" e "Sair de todos"), o aparelho é limpo de novo e a geração sobe outra vez, sempre: o que a outra aba gravar com
+   a resposta atrasada é de geração antiga. Teste de tela força a corrida (a outra aba pergunta da conta antes da saída e
+   recebe a resposta depois).
+2. **Conferir e gravar não é um passo só entre abas:** a geração vai gravada dentro do carrinho, de cada link da conta e
+   da marca da conta; na leitura, o que for de geração antiga é descartado. Os links de pedido de convidado não levam
+   geração e continuam depois da saída.
+3. **Se a geração não subir** (a gravação falhou e a remoção, não), o carrinho e todos os links saem inteiros.
+4. **Cada proteção tem o seu teste:** a conferência na gravação (a geração sobe na própria aba, sem evento `storage`: a
+   gravação é recusada), o ouvinte de `storage` (a outra aba larga o carrinho sem ninguém tocar nela) e a limpeza depois
+   da confirmação (a corrida). Cada uma, tirada sozinha, quebra o seu teste.
+5. **Limitação: o histórico do navegador. DECISÃO DO RESPONSÁVEL (pendente).** Depois do "Sair", quem pegar o aparelho
+   pode tocar em "Voltar" ou abrir o histórico, cair em `/pedido/<segredo de A>` e ver o primeiro nome, o endereço da
+   entrega e os itens do pedido de A (o link é a senha do pedido e continua valendo até 24 h depois do fim). O sistema não
+   consegue apagar o histórico do navegador. O comportamento fica como está até o responsável decidir (o coordenador vai
+   perguntar a ele). Caminhos possíveis, nenhum feito: o "Sair" invalidar os links dos pedidos da conta (o link
+   compartilhado com outra pessoa também pararia de abrir), ou o link de pedido da conta passar a pedir a conta logada
+   para mostrar o endereço.
 

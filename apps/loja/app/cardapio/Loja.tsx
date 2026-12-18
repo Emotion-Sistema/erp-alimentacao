@@ -22,7 +22,7 @@ import { textoDosCentavos } from "@erp/dominio/produtos";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 import type { RespostaDoPagar } from "@erp/dominio/loja-pagamento";
 import { MOTIVO_CARRINHO_ENCERRADO } from "@erp/dominio/loja-acompanhar";
-import { guardarPedido } from "../meu-pedido/guardados";
+import { contaSaiuDoAparelho, geracaoAtual, geracaoDaAba, guardarPedido, haviaContaNoAparelho, marcarContaNoAparelho, podeGravar, vigiarAparelho } from "../meu-pedido/guardados";
 
 const GUARDADO = "emotion-loja-carrinho-v1";
 const ESPERA_REVISAO_MS = 400;
@@ -76,8 +76,10 @@ async function chamar<T>(url: string, corpo?: unknown): Promise<Resposta<T>> {
 /** O carrinho guardado neste aparelho (só o formato esperado; o resto é descartado). Sem memória: começa vazio. */
 function lerGuardado(): Carrinho {
   try {
-    const bruto = JSON.parse(localStorage.getItem(GUARDADO) ?? "null") as Partial<Carrinho> | null;
+    const bruto = JSON.parse(localStorage.getItem(GUARDADO) ?? "null") as (Partial<Carrinho> & { geracao?: unknown }) | null;
     if (!bruto || typeof bruto !== "object" || typeof bruto.chave !== "string" || !Array.isArray(bruto.linhas)) return carrinhoNovo();
+    // Gravado numa geração antiga (uma aba de antes da saída da conta gravou junto com ela): descartado (PR 353, 2ª rodada).
+    if ((typeof bruto.geracao === "string" ? bruto.geracao : "0") !== geracaoAtual()) return carrinhoNovo();
     const linhas = bruto.linhas
       .filter((l): l is Linha => !!l && typeof l.id === "string" && Number.isSafeInteger(l.produtoId) && Number.isSafeInteger(l.quantidade) && typeof l.nome === "string")
       .slice(0, LINHAS_NO_CARRINHO)
@@ -98,12 +100,19 @@ function lerGuardado(): Carrinho {
   }
 }
 function guardar(c: Carrinho) {
+  // Aba de antes da saída da conta (outra aba tocou "Sair", ou voltou pelo "Voltar"): não regrava o carrinho de quem saiu
+  // e recarrega (revisão do PR 353, item 2).
+  if (!podeGravar()) return;
   try {
-    localStorage.setItem(GUARDADO, JSON.stringify(c));
+    // Com a geração desta aba: se outra aba subiu a geração entre a conferência e esta gravação, a leitura descarta.
+    localStorage.setItem(GUARDADO, JSON.stringify({ ...c, geracao: geracaoDaAba() }));
   } catch {
     /* navegador sem memória (aba anônima): o carrinho vale só nesta visita */
   }
 }
+
+/** O carrinho sem os dados pessoais (endereço, nome, telefone): os itens e a chave ficam. */
+const semDadosPessoais = (c: Carrinho): Carrinho => ({ ...c, bairroId: null, endereco: { ...ENDERECO_VAZIO }, cliente: { nome: "", telefone: "" } });
 
 /** O endereço só vai ao servidor quando está no formato certo (o servidor confere de novo). */
 function enderecoParaEnviar(e: Endereco) {
@@ -159,13 +168,30 @@ export function Loja() {
     } else setErroGeral(r.mensagem);
   }, []);
   useEffect(() => {
+    const desligar = vigiarAparelho();
     void carregar();
-    setCarrinho(lerGuardado());
+    // Uma conta esteve neste aparelho: o carrinho guardado só aparece depois que o servidor confirmar que ela continua
+    // aqui (revisão do PR 353, item 3). Sem conta, aparece na hora (e nenhum item tocado antes da resposta se perde).
+    const havia = haviaContaNoAparelho();
+    if (!havia) setCarrinho(lerGuardado());
     // A conta deste aparelho (opcional): sem ela, o cliente pede como convidado.
-    void chamar<SituacaoDaConta>("/api/loja/conta").then((r) => setConta(r.ok && r.dados ? r.dados : { conta: null, entrarDisponivel: false }));
+    void chamar<SituacaoDaConta>("/api/loja/conta").then((r) => {
+      if (r.ok && r.dados?.conta) {
+        marcarContaNoAparelho();
+        if (havia) setCarrinho(lerGuardado());
+      } else if (r.ok && r.dados) {
+        // A conta saiu deste aparelho por fora (outro aparelho tocou "Sair de todos", a sessão venceu): o carrinho dela,
+        // com o endereço e a chave, não fica para o próximo (3ª rodada da revisão do PR 344, item 4).
+        if (contaSaiuDoAparelho()) setCarrinho(carrinhoNovo());
+      } else if (havia) setCarrinho(semDadosPessoais(lerGuardado())); // sem resposta: nada do endereço, do nome e do telefone
+      setConta(r.ok && r.dados ? r.dados : { conta: null, entrarDisponivel: false });
+    });
     // O cardápio (situação dos produtos e da loja) se atualiza sozinho a cada minuto.
     const relogio = setInterval(() => void carregar(), 60_000);
-    return () => clearInterval(relogio);
+    return () => {
+      clearInterval(relogio);
+      desligar();
+    };
   }, [carregar]);
 
   const mudarCarrinho = useCallback((f: (c: Carrinho) => Carrinho) => {
@@ -283,8 +309,10 @@ export function Loja() {
       return;
     }
     mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
-    // O link fica em "Meu pedido"; pago com a conta logada, ele sai do aparelho junto com a conta.
-    guardarPedido(r.dados.acompanhar, { daConta: logado });
+    // O link fica em "Meu pedido"; ligado a uma conta, ele sai do aparelho junto com ela. Quem diz é o SERVIDOR (a conta que
+    // ele usou no Pagar), não o que esta tela leu ao abrir: a conta pode ter entrado em outra aba (3ª rodada, item 3).
+    guardarPedido(r.dados.acompanhar, { daConta: r.dados.pedido.logado });
+    if (r.dados.logado) marcarContaNoAparelho();
     // Cartão recusado (nada cobrado) ou sem confirmação da operadora (se cobrado, volta sozinho): fica no carrinho, já com
     // uma chave nova, para tentar outro cartão ou o Pix.
     if (r.dados.pedido.situacao === "recusado" || r.dados.pedido.situacao === "sem_confirmacao") {

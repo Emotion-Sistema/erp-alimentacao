@@ -10,10 +10,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ENDERECO_DA_PRIVACIDADE, telefoneNaTela, TEXTO_DO_ACEITE, VERSAO_DO_ACEITE, type ContaDoCliente } from "@erp/dominio/cliente-conta";
 import { PedidosDaConta } from "../meu-pedido/MeusPedidos";
-import { esquecerPedidosDaConta } from "../meu-pedido/guardados";
+import { contaSaiuDoAparelho, limparDadosDaConta, marcarContaNoAparelho, vigiarAparelho } from "../meu-pedido/guardados";
 
 /** O carrinho, o endereço e o nome guardados neste navegador (o mesmo nome que a loja usa). */
-const CARRINHO_DO_APARELHO = "emotion-loja-carrinho-v1";
 
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
 type Situacao = { conta: ContaDoCliente | null; entrarDisponivel: boolean; simulacao: boolean };
@@ -38,24 +37,28 @@ export function Conta() {
     const r = await chamar<Situacao>("/api/loja/conta");
     if (r.ok && r.dados) {
       // Sem conta neste aparelho (a sessão terminou em outro, venceu, ou a pessoa saiu): os links da conta saem daqui.
-      if (!r.dados.conta) esquecerPedidosDaConta();
+      // E o carrinho (endereço, nome, telefone, chave), se uma conta esteve aqui (3ª rodada da revisão do PR 344, item 4).
+      if (!r.dados.conta) contaSaiuDoAparelho();
+      else marcarContaNoAparelho();
       setSituacao(r.dados);
     } else setErro(r.mensagem);
   }, []);
+  useEffect(() => vigiarAparelho(), []);
   useEffect(() => {
     void carregar();
   }, [carregar]);
 
   /** Faz a ação e recarrega a conta. Devolve a resposta (para quem precisa do corpo). */
-  async function agir<T>(acao: string, corpo: unknown, sucesso = ""): Promise<Resposta<T>> {
+  async function agir<T>(acao: string, corpo: unknown, sucesso = "", erroFixo = ""): Promise<Resposta<T>> {
     setOcupado(true);
     setErro("");
     setOk("");
     const r = await chamar<T>(`/api/loja/conta/${acao}`, corpo);
     setOcupado(false);
-    if (!r.ok) setErro(r.mensagem);
-    else if (sucesso) setOk(sucesso);
+    if (r.ok && sucesso) setOk(sucesso);
     await carregar();
+    // Depois de recarregar (que também pode falhar e escrever o erro dele): o erro desta ação é o que fica na tela.
+    if (!r.ok) setErro(erroFixo || r.mensagem);
     return r;
   }
 
@@ -98,7 +101,9 @@ export function Conta() {
   );
 }
 
-type Agir = <T>(acao: string, corpo: unknown, sucesso?: string) => Promise<Resposta<T>>;
+type Agir = <T>(acao: string, corpo: unknown, sucesso?: string, erroFixo?: string) => Promise<Resposta<T>>;
+/** O "Sair" não chegou ao servidor (sem rede, erro): o cookie continua valendo neste aparelho (revisão do PR 353, item 4). */
+export const NAO_SAIU = "Não conseguimos sair da conta. Você continua conectado neste aparelho; tente de novo.";
 
 function Entrar({ simulacao, ocupado, agir }: { simulacao: boolean; ocupado: boolean; agir: Agir }) {
   const [email, setEmail] = useState("");
@@ -364,15 +369,17 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
         <h2 id="lo-sair-titulo">Aparelhos e conta</h2>
         <div className="lo-acoes lo-acoes--inicio">
           <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => {
-              // Antes de pedir ao servidor: mesmo que a resposta falhe, quem tocou Sair não quer os links da conta aqui.
-              esquecerPedidosDaConta();
-              void agir("sair", {}, "Você saiu da conta neste aparelho.");
+              // Antes de pedir ao servidor: mesmo que a resposta falhe, quem tocou Sair não quer os links da conta aqui. E de
+              // novo depois que o servidor confirmar: no meio-tempo, outra aba pode ter recarregado ainda com a conta (o
+              // cookie valia) e gravado a marca e o carrinho dela (2ª rodada do PR 353, item 1).
+              limparDadosDaConta();
+              void agir("sair", {}, "Você saiu da conta neste aparelho.", NAO_SAIU).then((r) => r.ok && limparDadosDaConta());
             }}>
             Sair deste aparelho
           </button>
           <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => {
-              esquecerPedidosDaConta();
-              void agir("sair-de-todos", {}, "Você saiu da conta em todos os aparelhos.");
+              limparDadosDaConta();
+              void agir("sair-de-todos", {}, "Você saiu da conta em todos os aparelhos.", NAO_SAIU).then((r) => r.ok && limparDadosDaConta());
             }}>
             Sair de todos os aparelhos
           </button>
@@ -388,13 +395,7 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
           onClick={() =>
             void agir("apagar", { confirmar: true }, "Sua conta foi apagada.").then((r) => {
               // O carrinho, o endereço e o nome guardados neste navegador também somem, e os links dos pedidos da conta.
-              if (!r.ok) return;
-              esquecerPedidosDaConta();
-              try {
-                localStorage.removeItem(CARRINHO_DO_APARELHO);
-              } catch {
-                /* sem memória: nada guardado */
-              }
+              if (r.ok) limparDadosDaConta();
             })
           }
         >

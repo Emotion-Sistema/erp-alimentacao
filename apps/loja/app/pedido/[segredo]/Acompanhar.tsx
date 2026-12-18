@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { PedidoOnlinePublico } from "@erp/dominio/loja-pagamento";
 import { LINK_NAO_ENCONTRADO, NOME_DA_ETAPA, proximaLeituraEmMs, NOME_DA_SITUACAO_DO_ITEM, TEXTO_DA_ETAPA, type EtapaDoPedido } from "@erp/dominio/loja-acompanhar";
 import { textoDosCentavos } from "@erp/dominio/produtos";
-import { esquecerPedido, guardarPedido } from "../../meu-pedido/guardados";
+import { esquecerPedido, guardarPedido, pedidoGuardado, podeGravar, vigiarAparelho } from "../../meu-pedido/guardados";
 
 const CARRINHO = "emotion-loja-carrinho-v1";
 const ESPERA_DO_LIMITE_MS = 60_000;
@@ -84,18 +84,30 @@ export function Acompanhar({ segredo }: { segredo: string }) {
     };
   }, [ler]);
 
-  // Confirmado: o carrinho deste aparelho já virou pedido, e o link fica guardado em "Meu pedido".
-  const confirmado = pedido?.situacao === "pago" || pedido?.situacao === "na_fatura";
+  useEffect(() => vigiarAparelho(), []);
+  // O link vai para "Meu pedido" UMA vez, na primeira leitura desta página, e só o de pedido de CONVIDADO (o de uma conta
+  // é guardado pelo "Pagar" ou pela lista da conta, e sai com ela). As releituras nunca acrescentam: depois do "Sair" em
+  // outra aba, o link da conta não volta (revisão do PR 353, item 1).
+  const jaGuardou = useRef(false);
   useEffect(() => {
-    if (!pedido) return;
-    guardarPedido(segredo);
-    if (!confirmado) return;
+    if (!pedido || jaGuardou.current) return;
+    jaGuardou.current = true;
+    if (!pedido.logado && !pedidoGuardado(segredo)) guardarPedido(segredo);
+  }, [pedido, segredo]);
+  // Confirmado: o carrinho deste aparelho já virou pedido. Uma vez (antes, a cada leitura: apagava o carrinho NOVO que a
+  // pessoa montasse em outra aba enquanto acompanhava o pedido).
+  const confirmado = pedido?.situacao === "pago" || pedido?.situacao === "na_fatura";
+  const jaLimpouCarrinho = useRef(false);
+  useEffect(() => {
+    if (!confirmado || jaLimpouCarrinho.current) return;
+    jaLimpouCarrinho.current = true;
+    if (!podeGravar()) return;
     try {
       localStorage.removeItem(CARRINHO);
     } catch {
       /* sem memória: nada guardado */
     }
-  }, [pedido, confirmado, segredo]);
+  }, [confirmado]);
 
   async function copiar(texto: string, ok: string) {
     try {

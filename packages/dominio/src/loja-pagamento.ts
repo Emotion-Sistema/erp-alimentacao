@@ -414,7 +414,8 @@ export async function pagarPedidoOnline(
   if (!pedido && novo) throw new Error("Pedido online sumiu depois de gravado.");
   // Chave repetida: o link venceu entre a conferência (na trava) e esta leitura. A mesma resposta do carrinho encerrado.
   if (!pedido) throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO, { motivo: MOTIVO_CARRINHO_ENCERRADO });
-  return { acompanhar, pedido };
+  // `logado`: este "Pagar" veio com a conta logada; se o pedido é de uma conta, diz `pedido.logado`.
+  return { acompanhar, pedido, logado: opcoes.contaId !== null };
 }
 
 /**
@@ -624,11 +625,12 @@ export async function verPedidoOnline(
       bairro: string | null;
       minutos_entrega: number | null;
       endereco: { rua?: unknown; numero?: unknown; complemento?: unknown } | null;
+      conta: boolean;
     }>`
       SELECT o.id, o.pedido_id, p.unidade_id, p.nome, o.receber, o.subtotal_centavos AS subtotal, o.taxa_entrega_centavos AS taxa,
         o.desconto_centavos AS desconto, o.total_centavos AS total, o.fatura_centavos AS fatura, lp.estado, lp.forma, lp.motivo,
         lp.copia_e_cola AS copia, lp.expira_em, f.situacao AS fim, b.nome AS bairro, b.minutos_entrega,
-        CASE WHEN o.receber = 'entrega' THEN k.endereco END AS endereco
+        CASE WHEN o.receber = 'entrega' THEN k.endereco END AS endereco, o.conta_id IS NOT NULL AS conta
       FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
       LEFT JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
       LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
@@ -666,6 +668,7 @@ export async function verPedidoOnline(
         ? { rua: o.endereco.rua, numero: o.endereco.numero, complemento: typeof o.endereco.complemento === "string" && o.endereco.complemento ? o.endereco.complemento : null }
         : null,
     acompanhamento,
+    logado: o.conta,
     forma: o.forma,
     texto: textoDoPedidoOnline(situacao, o.forma),
     receber: o.receber,

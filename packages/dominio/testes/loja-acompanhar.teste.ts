@@ -209,7 +209,7 @@ function chavesDe(x: unknown, saida = new Set<string>()): Set<string> {
 }
 /** As únicas chaves que a página do link pode receber (qualquer campo novo tem de passar por aqui de propósito). */
 const CHAVES_PERMITIDAS = [
-  "situacao", "nome", "bairro", "acompanhamento", "forma", "texto", "receber", "itens", "quantidade", "totalCentavos",
+  "situacao", "nome", "bairro", "acompanhamento", "logado", "forma", "texto", "receber", "itens", "quantidade", "totalCentavos",
   "subtotalCentavos", "taxaEntregaCentavos", "descontoCentavos", "faturaEmpresaCentavos", "aPagarCentavos", "pix",
   "copiaECola", "expiraEm", "simulacao", "simulacaoPedeCodigo",
   // endereço da entrega (H3 respondida em 17/12/2026: o fundamental)
