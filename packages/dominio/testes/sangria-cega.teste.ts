@@ -317,6 +317,11 @@ describe("sangria cega até a recontagem (decisão 0069)", () => {
       expect(r.recebido.find((x) => x.forma === "dinheiro")?.centavos, nome).toBeNull();
       expect(r.recebido.find((x) => x.forma === "pix")?.centavos, nome).toBe(1500);
       expect(await somaDosEnvelopesPelaAuditoria(quem, sessaoId, desde), nome).toBeNull();
+      // Cada parte da conta, sozinha, também vem sem o valor na auditoria (o pagamento em dinheiro; o Pix continua).
+      const pagamentos = (await consultarAuditoria(db, quem, { acao: "pagamento.marcar_pago", de: desde.toISOString(), limite: 200 }))
+        .map((l) => l.detalhes as Record<string, unknown>)
+        .filter((d) => d.operacao === "receber" && d.sessaoId === sessaoId);
+      expect(pagamentos.map((d) => [d.forma, d.valorCentavos]).sort(), nome).toEqual([["dinheiro", null], ["pix", 1500]]);
       // O caixa seguinte: o fundo e o "anterior" diriam o troco deste.
       const r2 = await relatorioDoFechamento(db, quem, { sessaoId: sessao2 });
       expect(r2, nome).toMatchObject({ fundoCentavos: null, anteriorCentavos: null, deixadoCentavos: null, contadoCentavos: null, numerosEscondidos: true });
@@ -528,6 +533,7 @@ describe("sangria cega até a recontagem (decisão 0069)", () => {
 
   it("corrida: os dois últimos envelopes recontados ao mesmo tempo, em conexões separadas, dão uma conferência e um lançamento", async () => {
     const db2 = bancoDeTeste();
+    const trava = bancoDeTeste();
     try {
       for (let i = 0; i < 4; i++) {
         const { ator: caixa, sessaoId } = await caixaAberto();
@@ -535,10 +541,23 @@ describe("sangria cega até a recontagem (decisão 0069)", () => {
         await lancarMovimentoDoCaixa(db, caixa, { tipo: "sangria", valorCentavos: 2000, motivo: "Cofre", envelope: s1, autorizacao: sup, chave: ch() });
         await fecharCaixa(db, caixa, { contado: { "5000": 1, "1000": 3 }, deixado: {}, envelope: fe, chave: ch() });
         const [a, b] = [await idDoEnvelope(s1), await idDoEnvelope(fe)];
-        await Promise.all([
-          recontarEnvelope(db, gerente2, { envelopeId: a, encontrado: true, contado: { "2000": 1 } }),
-          recontarEnvelope(db2, admin, { envelopeId: b, encontrado: true, contado: { "5000": 1, "1000": 3 } }),
-        ]);
+        // Só neste teste: um gatilho faz cada recontagem destes dois envelopes esperar 300 ms logo depois de gravar (antes de
+        // decidir a conferência), e uma terceira conexão segura os dois envelopes para as duas saírem juntas. Sem a trava
+        // do caixa, cada uma veria a outra ainda sem gravar e ninguém conferiria.
+        await sql`CREATE OR REPLACE FUNCTION teste_corrida_espera() RETURNS trigger LANGUAGE plpgsql AS $f$
+          BEGIN IF NEW.envelope_id IN (${sql.lit(a)}, ${sql.lit(b)}) THEN PERFORM pg_sleep(0.3); END IF; RETURN NEW; END $f$`.execute(db);
+        await sql`DROP TRIGGER IF EXISTS teste_corrida_espera ON caixa_envelope_recontagem`.execute(db);
+        await sql`CREATE TRIGGER teste_corrida_espera AFTER INSERT ON caixa_envelope_recontagem FOR EACH ROW EXECUTE FUNCTION teste_corrida_espera()`.execute(db);
+        let corrida: Promise<unknown> = Promise.resolve();
+        await trava.transaction().execute(async (t) => {
+          await sql`SELECT 1 FROM caixa_envelope WHERE id IN (${a}, ${b}) FOR UPDATE`.execute(t);
+          corrida = Promise.all([
+            recontarEnvelope(db, gerente2, { envelopeId: a, encontrado: true, contado: { "2000": 1 } }),
+            recontarEnvelope(db2, admin, { envelopeId: b, encontrado: true, contado: { "5000": 1, "1000": 3 } }),
+          ]);
+          await new Promise((ok) => setTimeout(ok, 300));
+        });
+        await corrida;
         const conferencias = (await sql<{ automatica: boolean }>`SELECT automatica FROM caixa_conferencia WHERE sessao_id = ${sessaoId}`.execute(db)).rows;
         expect(conferencias, `rodada ${i}`).toEqual([{ automatica: true }]);
         expect((await sql`SELECT 1 FROM outbox_evento WHERE tipo = 'caixa.fechamento_conferido' AND agregado_id = ${String(sessaoId)}`.execute(db)).rows, `rodada ${i}`).toHaveLength(1);
@@ -546,7 +565,10 @@ describe("sangria cega até a recontagem (decisão 0069)", () => {
         expect((await sql`SELECT 1 FROM fin_lancamento WHERE origem_tipo = 'caixa_fechamento' AND origem_id = ${String(sessaoId)}`.execute(db)).rows, `rodada ${i}`).toHaveLength(1);
       }
     } finally {
+      await sql`DROP TRIGGER IF EXISTS teste_corrida_espera ON caixa_envelope_recontagem`.execute(db);
+      await sql`DROP FUNCTION IF EXISTS teste_corrida_espera()`.execute(db);
       await db2.destroy();
+      await trava.destroy();
     }
   });
 });
