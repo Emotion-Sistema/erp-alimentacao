@@ -207,7 +207,7 @@ export const ACOES_EXCLUSIVAS: Readonly<Partial<Record<Acao, readonly Cargo[]>>>
   "entregas.proprias": ["motoboy"],
   // Só os sócios definem o valor do aviso da conta do funcionário (responsável, 08/12/2026; decisão 0044): nem o
   // administrador (fica entre as exclusivas, como as de quem faz o trabalho, para não ir ao administrador pelo TUDO). Desde
-  // 18/12/2026 o administrador também não dá mais o cargo de sócio gerente (QUEM_ATRIBUI; H11 da decisão 0069).
+  // 18/12/2026 só o sócio investidor dá cargo de sócio (QUEM_ATRIBUI; H11 da decisão 0069 e a resposta seguinte).
   "funcionarios.aviso_conta": ["dono", "gerente_geral"],
 };
 
@@ -281,15 +281,17 @@ export const CARGOS_DE_SOCIO: readonly Cargo[] = ["dono", "gerente_geral"];
 /**
  * Quem pode dar cada cargo (criar alguém com ele, acrescentar, tirar, readmitir ou desligar
  * quem o tem). Lista explícita, decidida na E03 (decisão 0011), no lugar da comparação de ações.
- * Somente sócio dá cargo de sócio (responsável, 18/12/2026; H11 da decisão 0069): o administrador
- * e os gerentes não dão, não tiram nem mexem em quem tem cargo de sócio. Vale pelo cargo ATIVO,
- * que é sempre um cargo vigente da pessoa na unidade em que ela age.
+ * Cargo de sócio só o sócio investidor dá (responsável, 18/12/2026, ao rever a H11 da decisão 0069: "O sócio
+ * investidor e eu, programador, podemos dar o cargo de sócio que quisermos. Os outros sócios não podem dar cargo de
+ * sócio, só cargos que não são de sócio."): o sócio gerente, o administrador e os gerentes não dão, não tiram nem mexem
+ * em quem tem cargo de sócio. Vale pelo cargo ATIVO, que é sempre um cargo vigente da pessoa na unidade em que ela age.
+ * Com que cargo o programador entra ainda não foi respondido (decisão 0011): até lá, o administrador fica sem cargo de sócio.
  */
 export const QUEM_ATRIBUI: Readonly<Record<Cargo, readonly Cargo[]>> = {
   dono: CARGOS,
   administrador: CARGOS.filter((c) => !CARGOS_DE_SOCIO.includes(c)),
-  // Sócio gerente: tudo, menos o cargo de sócio investidor (decisão 0041); dá o de sócio gerente (é sócio).
-  gerente_geral: CARGOS.filter((c) => c !== "dono"),
+  // Sócio gerente: os mesmos cargos que o administrador, nenhum de sócio (18/12/2026; antes da resposta, dava o de sócio gerente).
+  gerente_geral: CARGOS.filter((c) => !CARGOS_DE_SOCIO.includes(c)),
   gerente: ["supervisor", "atendente", "caixa", "cozinheira", "auxiliar_cozinha", "motoboy"],
   financeiro: [],
   supervisor: [],

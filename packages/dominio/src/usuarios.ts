@@ -232,7 +232,7 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
   const d = parse.data;
   const cpf = cpfDoCadastro(d.cpf);
   // Cada cargo só pode ser dado por quem está na lista QUEM_ATRIBUI (ex.: o gerente não cria financeiro nem
-  // administrador; só sócio cria alguém com cargo de sócio, H11 da decisão 0069). Vale também para readmitir.
+  // administrador; só o sócio investidor cria alguém com cargo de sócio, decisão 0011, seção 2). Vale também para readmitir.
   if (!podeAtribuir(quem.cargoAtivo, [d.cargo])) await recusar(db, quem, "criar", undefined, `cargo_${d.cargo}`, "Seu cargo não pode criar um usuário com esse cargo.");
   const unidadeId = d.unidadeId ?? quem.unidadeId;
   if (!unidadeId) throw new ErroDeRegra("dados_invalidos", "Informe a unidade.");
@@ -534,7 +534,7 @@ async function conferirAlvoDoCpf(db: Banco, quem: Ator, usuarioId: number, opera
   if (usuarioId !== quem.usuarioId) return conferirAlvo(db, quem, usuarioId, operacao);
   const vigentes = await cargosVigentes(db, usuarioId);
   const motivo = semAlcance(quem, quem.login, vigentes);
-  if (motivo) await recusar(db, quem, operacao, usuarioId, motivo, motivo === "cargo_acima" ? "Seu cargo não mexe no CPF de quem tem o seu cargo. Peça a um sócio." : MENSAGEM_SEM_ALCANCE[motivo]);
+  if (motivo) await recusar(db, quem, operacao, usuarioId, motivo, motivo === "cargo_acima" ? "Seu cargo não mexe no CPF de quem tem o seu cargo. Peça ao sócio investidor." : MENSAGEM_SEM_ALCANCE[motivo]);
   return { ativo: true, cargosAlvo: vigentes.map((c) => c.cargo) };
 }
 

@@ -20,9 +20,13 @@ gerente contratado, que não é sócio e não deve ver o financeiro.
    e `configuracao.gerenciar`. Dá os mesmos cargos que o administrador: todos, menos o de sócio
    investidor. Por isso pode também desligar o administrador e zerar o segundo fator dele (como um
    administrador faz com outro); ninguém mexe em si mesmo.
-   *Alterado em 18/12/2026 (H11 da decisão 0069; tabela na decisão 0011):* somente sócio dá cargo de sócio. O
-   administrador deixou de dar o de sócio gerente; o sócio gerente dá o de sócio gerente, e o de sócio investidor
-   continua só com o sócio investidor.
+   *Alterado em 18/12/2026 (H11 da decisão 0069 e a resposta seguinte do responsável; tabela na decisão 0011,
+   seção 2):* "O sócio investidor e eu, programador, podemos dar o cargo de sócio que quisermos. Os outros sócios não
+   podem dar cargo de sócio, só cargos que não são de sócio." Os dois cargos de sócio (sócio investidor e sócio gerente)
+   só o sócio investidor dá, tira, readmite ou desliga. O sócio gerente e o administrador dão os cargos que não são de
+   sócio; nenhum dos dois mexe em quem é sócio gerente (nem zera o segundo fator, nem define o código da cozinha, nem vê
+   ou muda o CPF dele). O sócio gerente continua zerando o segundo fator e desligando o administrador. Com que cargo o
+   programador entra é pergunta aberta na 0011; até lá o administrador não dá cargo de sócio.
 3. **Segundo fator obrigatório** também para o sócio gerente (como sócio investidor e administrador).
 4. **Cargo novo `gerente` ("Gerente")**, para o gerente que não é sócio: exatamente as ações que o
    gerente geral tinha antes desta decisão (tudo menos financeiro e configuração; tem

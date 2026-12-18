@@ -141,14 +141,14 @@ describe("matriz de permissões", () => {
   it("sócio gerente tem exatamente o mesmo que o sócio investidor (decisão 0041), mais a tela da cafeteria (decisão 0064)", () => {
     expect(PERMISSOES.gerente_geral.filter((a) => a !== "producao.cafeteria").sort()).toEqual([...PERMISSOES.dono].sort());
     expect(pode("dono", "producao.cafeteria")).toBe(false);
-    // Dar cargos: o sócio gerente dá o que o administrador dá e, por ser sócio, também o cargo de sócio gerente (H11 da 0069).
-    expect([...QUEM_ATRIBUI.gerente_geral].sort()).toEqual([...QUEM_ATRIBUI.administrador, "gerente_geral"].sort());
+    // Dar cargos: o sócio gerente dá o mesmo que o administrador, nenhum cargo de sócio (responsável, 18/12/2026).
+    expect([...QUEM_ATRIBUI.gerente_geral].sort()).toEqual([...QUEM_ATRIBUI.administrador].sort());
   });
 
   it("quem atribui cada cargo", () => {
     expect(CARGOS.filter((c) => podeAtribuir(c, ["dono"]))).toEqual(["dono"]);
-    // Somente sócio dá cargo de sócio (responsável, 18/12/2026; H11 da decisão 0069).
-    expect(CARGOS.filter((c) => podeAtribuir(c, ["gerente_geral"]))).toEqual(["dono", "gerente_geral"]);
+    // Cargo de sócio só o sócio investidor dá (responsável, 18/12/2026; H11 da decisão 0069 e a resposta seguinte).
+    expect(CARGOS.filter((c) => podeAtribuir(c, ["gerente_geral"]))).toEqual(["dono"]);
     for (const alvo of ["administrador", "financeiro", "contador", "gerente"]) {
       expect(CARGOS.filter((c) => podeAtribuir(c, [alvo])), alvo).toEqual(["dono", "administrador", "gerente_geral"]);
     }
@@ -157,13 +157,15 @@ describe("matriz de permissões", () => {
     }
   });
 
-  it("somente sócio dá, tira ou mexe em quem tem cargo de sócio (H11 da decisão 0069), também junto com outro cargo", () => {
+  it("só o sócio investidor dá, tira ou mexe em quem tem cargo de sócio (18/12/2026), também junto com outro cargo", () => {
     expect([...CARGOS_DE_SOCIO]).toEqual(["dono", "gerente_geral"]);
     for (const quem of CARGOS) {
-      const ehSocio = quem === "dono" || quem === "gerente_geral";
-      if (!ehSocio) for (const alvo of ["dono", "gerente_geral"]) expect(QUEM_ATRIBUI[quem], `${quem} dá ${alvo}`).not.toContain(alvo);
-      expect(podeAtribuir(quem, ["gerente_geral", "caixa"]), `${quem} mexe em sócio gerente que também é caixa`).toBe(ehSocio);
+      const investidor = quem === "dono";
+      if (!investidor) for (const alvo of ["dono", "gerente_geral"]) expect(QUEM_ATRIBUI[quem], `${quem} dá ${alvo}`).not.toContain(alvo);
+      expect(podeAtribuir(quem, ["gerente_geral", "caixa"]), `${quem} mexe em sócio gerente que também é caixa`).toBe(investidor);
     }
+    // Enquanto não se sabe com que cargo o programador entra (pergunta aberta na decisão 0011), o administrador fica sem.
+    expect(QUEM_ATRIBUI.administrador.filter((c) => CARGOS_DE_SOCIO.includes(c))).toEqual([]);
   });
 
   it("segundo fator: obrigatório para os sócios e o administrador, mesmo agindo com outro cargo; o gerente não", () => {

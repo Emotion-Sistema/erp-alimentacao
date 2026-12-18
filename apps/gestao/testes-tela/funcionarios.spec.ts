@@ -108,10 +108,9 @@ test("gaveta da pessoa: abas por teclado, Esc fecha e o foco volta; sócio geren
   await page.keyboard.press("ArrowRight");
   await expect(gaveta.getByRole("tab", { name: "Cargos" })).toHaveAttribute("aria-selected", "true");
   const opcoes = await gaveta.getByLabel("Dar cargo a Teste caixa").locator("option").allTextContents();
-  // Decisão 0041: o sócio gerente dá todos os cargos, menos o de sócio investidor; por ser sócio, dá o de sócio gerente
-  // (só sócio dá cargo de sócio, H11 da decisão 0069).
+  // O sócio gerente dá os cargos que não são de sócio; cargo de sócio, só o sócio investidor dá (responsável, 18/12/2026).
   expect(opcoes).not.toContain("Sócio investidor");
-  expect(opcoes).toContain("Sócio gerente");
+  expect(opcoes).not.toContain("Sócio gerente");
   expect(opcoes).toContain("Gerente");
   expect(opcoes).not.toContain("Caixa"); // já tem
   await page.keyboard.press("ArrowRight");
@@ -337,7 +336,8 @@ test("o que vai para o navegador: só o resumo da pessoa, sem senha, segredo, IP
   const lista = page.waitForResponse((r) => r.url().endsWith("/api/usuarios") && r.request().method() === "GET");
   const resposta = await page.goto("/funcionarios");
   const corpo = (await (await lista).json()) as Record<string, unknown>[];
-  // Decisão 0063: a matrícula para todos; o CPF só mascarado e só de quem o sócio gerente pode mexer (nunca do sócio investidor).
+  // Decisão 0063: a matrícula para todos; o CPF só mascarado e só de quem o sócio gerente pode mexer (nunca de quem é
+  // sócio, nem o dele: cargo de sócio só o sócio investidor dá, 18/12/2026).
   for (const u of corpo) {
     expect(Object.keys(u).filter((k) => k !== "cpf").sort()).toEqual(["ativo", "cargos", "codigoBloqueado", "codigoDefinido", "desconto", "id", "login", "matricula", "nome", "segundoFatorConfigurado", "ultimoAcesso"]);
     if ("cpf" in u) expect(Object.keys(u.cpf as object).sort()).toEqual(["mascarado", "situacao"]);
@@ -346,6 +346,7 @@ test("o que vai para o navegador: só o resumo da pessoa, sem senha, segredo, IP
     expect(Object.keys(u.desconto as object).sort()).toEqual(["contadorExterno", "ligado", "mudadoEm", "mudadoPor", "origem"]);
   }
   expect(corpo.find((u) => u.login === "dono")).not.toHaveProperty("cpf");
+  expect(corpo.find((u) => u.login === "gerente.geral")).not.toHaveProperty("cpf");
   expect(corpo.find((u) => u.login === "caixa")).toHaveProperty("cpf");
   const html = (await resposta!.text()) + JSON.stringify(corpo);
   for (const proibido of ["senha_hash", "totp", "codigo_hash", "argon2", "127.0.0.1", "HeadlessChrome", "cpf_resumo", "cpf_cifrado", '"v1.']) expect(html).not.toContain(proibido);
