@@ -206,7 +206,8 @@ export const ACOES_EXCLUSIVAS: Readonly<Partial<Record<Acao, readonly Cargo[]>>>
   "pedidos.marcar_entregue": ["atendente", "motoboy"],
   "entregas.proprias": ["motoboy"],
   // Só os sócios definem o valor do aviso da conta do funcionário (responsável, 08/12/2026; decisão 0044): nem o
-  // administrador, que dá o cargo de sócio gerente (por isso fica entre as exclusivas, como as de quem faz o trabalho).
+  // administrador (fica entre as exclusivas, como as de quem faz o trabalho, para não ir ao administrador pelo TUDO). Desde
+  // 18/12/2026 o administrador também não dá mais o cargo de sócio gerente (QUEM_ATRIBUI; H11 da decisão 0069).
   "funcionarios.aviso_conta": ["dono", "gerente_geral"],
 };
 
@@ -274,14 +275,21 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   contador: ["contabil.ver", "fiscal.ver"],
 };
 
+/** Os cargos de sócio (decisão 0041): o sócio investidor e o sócio gerente. */
+export const CARGOS_DE_SOCIO: readonly Cargo[] = ["dono", "gerente_geral"];
+
 /**
- * Quem pode dar cada cargo (criar alguém com ele, acrescentar, tirar ou desligar quem o
- * tem). Lista explícita, decidida na E03 (decisão 0011), no lugar da comparação de ações.
+ * Quem pode dar cada cargo (criar alguém com ele, acrescentar, tirar, readmitir ou desligar
+ * quem o tem). Lista explícita, decidida na E03 (decisão 0011), no lugar da comparação de ações.
+ * Somente sócio dá cargo de sócio (responsável, 18/12/2026; H11 da decisão 0069): o administrador
+ * e os gerentes não dão, não tiram nem mexem em quem tem cargo de sócio. Vale pelo cargo ATIVO,
+ * que é sempre um cargo vigente da pessoa na unidade em que ela age.
  */
 export const QUEM_ATRIBUI: Readonly<Record<Cargo, readonly Cargo[]>> = {
   dono: CARGOS,
-  administrador: CARGOS.filter((c) => c !== "dono"),
-  gerente_geral: CARGOS.filter((c) => c !== "dono"), // o mesmo que o administrador (decisão 0041)
+  administrador: CARGOS.filter((c) => !CARGOS_DE_SOCIO.includes(c)),
+  // Sócio gerente: tudo, menos o cargo de sócio investidor (decisão 0041); dá o de sócio gerente (é sócio).
+  gerente_geral: CARGOS.filter((c) => c !== "dono"),
   gerente: ["supervisor", "atendente", "caixa", "cozinheira", "auxiliar_cozinha", "motoboy"],
   financeiro: [],
   supervisor: [],

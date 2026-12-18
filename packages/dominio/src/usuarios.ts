@@ -231,8 +231,8 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
   }
   const d = parse.data;
   const cpf = cpfDoCadastro(d.cpf);
-  // Cada cargo só pode ser dado por quem está na lista QUEM_ATRIBUI (ex.: gerente geral
-  // não cria financeiro, dono nem administrador).
+  // Cada cargo só pode ser dado por quem está na lista QUEM_ATRIBUI (ex.: o gerente não cria financeiro nem
+  // administrador; só sócio cria alguém com cargo de sócio, H11 da decisão 0069). Vale também para readmitir.
   if (!podeAtribuir(quem.cargoAtivo, [d.cargo])) await recusar(db, quem, "criar", undefined, `cargo_${d.cargo}`, "Seu cargo não pode criar um usuário com esse cargo.");
   const unidadeId = d.unidadeId ?? quem.unidadeId;
   if (!unidadeId) throw new ErroDeRegra("dados_invalidos", "Informe a unidade.");

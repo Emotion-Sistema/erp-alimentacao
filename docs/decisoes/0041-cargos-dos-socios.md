@@ -20,6 +20,9 @@ gerente contratado, que não é sócio e não deve ver o financeiro.
    e `configuracao.gerenciar`. Dá os mesmos cargos que o administrador: todos, menos o de sócio
    investidor. Por isso pode também desligar o administrador e zerar o segundo fator dele (como um
    administrador faz com outro); ninguém mexe em si mesmo.
+   *Alterado em 18/12/2026 (H11 da decisão 0069; tabela na decisão 0011):* somente sócio dá cargo de sócio. O
+   administrador deixou de dar o de sócio gerente; o sócio gerente dá o de sócio gerente, e o de sócio investidor
+   continua só com o sócio investidor.
 3. **Segundo fator obrigatório** também para o sócio gerente (como sócio investidor e administrador).
 4. **Cargo novo `gerente` ("Gerente")**, para o gerente que não é sócio: exatamente as ações que o
    gerente geral tinha antes desta decisão (tudo menos financeiro e configuração; tem
@@ -56,8 +59,9 @@ financeiro de funcionários" e "quem define o limite do aviso são os sócios".
   `gerente` deixou de ter; sócios, administrador e financeiro continuam. O gerente vê só a própria conta (Minha conta).
   O desconto de funcionário no caixa (o próprio funcionário se identifica) não depende dessa ação.
 - Ação nova `funcionarios.aviso_conta` (definir o valor do aviso da conta), exclusiva dos dois sócios (`dono` e
-  `gerente_geral`): nem o administrador. Fica entre as ações exclusivas porque o administrador dá o cargo de sócio
-  gerente e a regra "quem dá um cargo tem todo o poder dele" não vale para ações exclusivas.
+  `gerente_geral`): nem o administrador. Fica entre as ações exclusivas porque o administrador dava o cargo de sócio
+  gerente e a regra "quem dá um cargo tem todo o poder dele" não vale para ações exclusivas (desde 18/12/2026 ele não dá
+  mais; continua exclusiva para não ir ao administrador pelo conjunto de todas as ações).
 - O aviso da conta acima do valor vai aos sócios, ao administrador e ao financeiro (o `gerente` saiu).
 
 ## Alternativas descartadas

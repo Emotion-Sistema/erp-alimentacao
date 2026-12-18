@@ -10,6 +10,9 @@
 - Atualizada pela decisão 0064 (16/12/2026): o financeiro vê os Custos do estoque de todas as áreas, só para ler
   (`custos.ver_estoque`), e a tela da cafeteria é operada pela cozinha, pelo atendente, pelo supervisor (resposta do
   responsável em 16/12/2026) e pelos gerentes (`producao.cafeteria`).
+- Atualizada em 18/12/2026 pela resposta do responsável à hipótese H11 da decisão 0069 (sangria às cegas):
+  **"Somente sócio pode dar cargo de sócio."** O administrador deixou de dar o cargo de sócio gerente (seção 2). A nota
+  de que a H11 foi respondida fica aqui, e não na 0069, porque a 0069 ainda está só no PR 352 (aberto).
 
 ## Decisão
 
@@ -80,15 +83,32 @@ cargo: quem quiser marcar Pago precisa ter o cargo de caixa **ativo**. Assim cad
 diz quem de fato recebeu, produziu ou entregou (regra "só o caixa marca Pago").
 
 ### 2. Quem dá cada cargo (lista explícita, no lugar da comparação de ações da 0010)
-| Cargo | Quem pode dar, tirar ou desligar quem o tem |
+Dar, aqui, vale para tudo: criar alguém já com o cargo, dar o cargo a quem já trabalha, tirar o cargo, readmitir com
+ele e desligar quem o tem. Quem dá um cargo é também quem pode tirá-lo.
+
+| Cargo | Quem pode dar, tirar, readmitir com ele ou desligar quem o tem |
 |---|---|
 | Sócio investidor (`dono`) | só o sócio investidor |
-| Administrador, sócio gerente, gerente, financeiro, contador | sócio investidor, administrador e sócio gerente |
+| Sócio gerente (`gerente_geral`) | só os sócios: sócio investidor e sócio gerente (18/12/2026, H11 da 0069) |
+| Administrador, gerente, financeiro, contador | sócio investidor, administrador e sócio gerente |
 | Supervisor, atendente, caixa, cozinheira, auxiliar, motoboy | sócio investidor, administrador, sócio gerente e gerente |
 
-Para mexer em alguém é preciso poder dar **todos** os cargos dele. Ninguém mexe nos
-próprios cargos nem se desliga. O teste confere que quem dá um cargo já tem todo o poder
-dele, exceto as ações exclusivas.
+**Somente sócio dá cargo de sócio** (responsável, 18/12/2026, resposta à H11 da decisão 0069). Até então o
+administrador dava o cargo de sócio gerente e, com ele, podia criar uma conta de sócio e ver por ela tudo o que só os
+sócios veem. A regra vale pelo cargo **ativo** (como toda permissão): quem é sócio e está agindo com outro cargo troca
+para o de sócio antes. O cargo ativo é sempre um cargo vigente da pessoa, e ela só mexe em gente da unidade desse cargo.
+Hipótese mantida (não mudou): o sócio gerente continua sem dar o cargo de sócio investidor (decisão 0041).
+
+Para mexer em alguém é preciso poder dar **todos** os cargos dele. Por isso o administrador e o gerente também não tiram
+o outro cargo de quem é sócio, não o desligam e não o readmitem: para readmitir quem era sócio, com qualquer cargo, a
+resposta é a genérica do CPF de quem não se alcança (decisão 0063), sem nome. Ninguém mexe nos próprios cargos nem se
+desliga. O teste confere que quem dá um cargo já tem todo o poder dele, exceto as ações exclusivas.
+
+Regra no servidor (`QUEM_ATRIBUI` e `CARGOS_DE_SOCIO` em `packages/dominio/src/permissoes.ts`, usados por
+`packages/dominio/src/usuarios.ts`); a tela só esconde o que o servidor recusaria. Não há regra equivalente no banco (não
+precisou de migração). Testes: `packages/dominio/testes/matriz.teste.ts` ("quem atribui cada cargo" e "somente sócio dá,
+tira ou mexe em quem tem cargo de sócio"), `apps/gestao/testes/so-socio-da-socio.teste.ts` (pela API, contra o
+PostgreSQL: 403 e recusa na auditoria) e `apps/gestao/testes-tela/funcionarios.spec.ts` (a tela do administrador).
 
 ### 3. Cargo ativo
 Quem tem mais de um cargo escolhe com qual está agindo (troca registrada). Cada sessão tem
