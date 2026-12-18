@@ -244,11 +244,32 @@ O que já existia (lido antes de construir):
 4. **Cada proteção tem o seu teste:** a conferência na gravação (a geração sobe na própria aba, sem evento `storage`: a
    gravação é recusada), o ouvinte de `storage` (a outra aba larga o carrinho sem ninguém tocar nela) e a limpeza depois
    da confirmação (a corrida). Cada uma, tirada sozinha, quebra o seu teste.
-5. **Limitação: o histórico do navegador. DECISÃO DO RESPONSÁVEL (pendente).** Depois do "Sair", quem pegar o aparelho
+5. **Limitação: o histórico do navegador. DECISÃO DO RESPONSÁVEL: respondida em 18/12/2026 (seção abaixo).** Depois do "Sair", quem pegar o aparelho
    pode tocar em "Voltar" ou abrir o histórico, cair em `/pedido/<segredo de A>` e ver o primeiro nome, o endereço da
    entrega e os itens do pedido de A (o link é a senha do pedido e continua valendo até 24 h depois do fim). O sistema não
    consegue apagar o histórico do navegador. O comportamento fica como está até o responsável decidir (o coordenador vai
    perguntar a ele). Caminhos possíveis, nenhum feito: o "Sair" invalidar os links dos pedidos da conta (o link
    compartilhado com outra pessoa também pararia de abrir), ou o link de pedido da conta passar a pedir a conta logada
    para mostrar o endereço.
+
+## Resposta do responsável sobre o histórico do navegador (18/12/2026): "ok" ao endereço só na conta; feito
+Branch `fix/e28-endereco-so-na-conta` (sem migração). Fecha o item 5 da 2ª rodada da revisão do PR 353.
+1. **Pedido feito COM conta:** a página pública do link (`/pedido/<segredo>`) mostra rua, número e complemento **só para
+   quem está logado na conta dona do pedido** (o cookie da sessão do aparelho, conferido no servidor a cada leitura).
+   Quem tem só o link (outro aparelho, outra conta, ou o mesmo celular depois do "Sair", pelo "Voltar" ou pelo histórico)
+   vê o **bairro**, com a frase "A rua e o número aparecem para quem entrar na conta que fez o pedido.". Como a página
+   pergunta de novo a cada poucos segundos, o endereço some também da página que já estava aberta quando a conta sai.
+2. **Pedido feito SEM conta (convidado):** nada muda; o link continua mostrando o endereço completo (ele é a única chave
+   do pedido).
+3. **A regra fica no servidor** (`verPedidoOnline`, opção `contaId`: a conta da sessão de quem lê): a rota do link, a
+   resposta do "Pagar" e a do "Simular pagamento" passam a conta do cookie. A lista fechada de campos não muda (`endereco`
+   já podia ser nulo); o teste confere que, sem a conta dona, nem `rua`, `numero` e `complemento` aparecem, nem o texto
+   deles.
+4. O aviso do cartão "Link do pedido", no pedido da conta, passa a dizer que quem tiver o link vê o bairro (a rua e o
+   número, só quem entrar na conta). No de convidado, continua "inclusive o endereço de entrega".
+5. Evidência: `loja-acompanhar.teste.ts` (sem sessão, `null`, outra conta e a dona; "Pagar" repetido com e sem a conta;
+   convidado), `acompanhar-api.teste.ts` (sem cookie, cookie inválido, outra conta, a dona, a dona depois do "Sair", o
+   "Simular" com e sem a conta, convidado) e `loja-acompanhar.spec.ts` (a dona vê; outro aparelho vê o bairro; depois do
+   "Sair", o "Voltar" e o endereço digitado de novo mostram só o bairro). Mutações vermelhas: endereço para todos (domínio,
+   API e tela), qualquer conta logada vê, a rota sem a conta (a dona deixa de ver), convidado sem endereço.
 

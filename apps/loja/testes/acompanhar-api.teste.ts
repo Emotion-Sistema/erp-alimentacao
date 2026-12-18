@@ -7,7 +7,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { CARRINHO_JA_VIROU_PEDIDO, enviadorSimulado, ProvedorPixSimulado, salvarCategoria, salvarConfigDaLojaOnline, salvarFicha, salvarIngrediente, salvarProduto, salvarTipoDeProducao, registrarEntrada, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
+import { CARRINHO_JA_VIROU_PEDIDO, enviadorSimulado, salvarBairroDaLojaOnline, ProvedorPixSimulado, salvarCategoria, salvarConfigDaLojaOnline, salvarFicha, salvarIngrediente, salvarProduto, salvarTipoDeProducao, registrarEntrada, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
 import { ErroDeRegra } from "@erp/dominio";
 import * as conta from "../src/servidor/conta";
@@ -194,6 +194,52 @@ describe("o link de acompanhamento pela API (E28, decisão 0068)", () => {
     expect(r.status).toBe(200);
     const { acompanhar } = (await r.json()) as { acompanhar: string };
     expect((await (await ver(acompanhar)).json()).acompanhamento.etapa).toBe("recebido");
+  });
+});
+
+describe("o endereço do pedido da conta só para a conta dona (decisão 0068, resposta de 18/12/2026)", () => {
+  it("pedido de entrega feito COM conta: sem cookie, com o cookie de outra conta ou depois do 'Sair': só o bairro; com o cookie da dona: rua e número; convidado: o endereço para quem tem o link", async () => {
+    const bairro = `Bairro API endereço ${s}`;
+    const bairroId = (await salvarBairroDaLojaOnline(db, gerente, { nome: bairro, taxaCentavos: 500, minutosEntrega: 20 })).bairros.find((b) => b.nome === bairro)!.id;
+    const endereco = { rua: "Rua Escondida da Conta", numero: "4040", complemento: "Bloco Z" };
+    const entregaPelaApi = async (cookie?: string) => {
+      const corpo = { chave: `acomp-api-end-${randomUUID()}`, receber: "entrega", bairroId, endereco, itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 3500 };
+      const r = await atrasDoProxy(() =>
+        api.pedir(new Request(`${BASE}/api/loja/pedir`, { method: "POST", headers: { host: "localhost:3001", origin: BASE, "content-type": "application/json", "x-forwarded-for": ipNovo(), ...(cookie ? { cookie } : {}) }, body: JSON.stringify(corpo) })),
+      );
+      expect(r.status).toBe(200);
+      return (await r.json()) as { acompanhar: string; pedido: { endereco: unknown } };
+    };
+    const comCookie = (segredo: string, cookie?: string) => api.verPedido(req(`/api/loja/pedido/${segredo}`, { metodo: "GET", cookie }), segredo);
+    const dona = await entrarPelaApi();
+    const outra = await entrarPelaApi();
+    const pedido = await entregaPelaApi(dona);
+    // A resposta do "Pagar" (com o cookie da dona) já leva o endereço.
+    expect(pedido.pedido.endereco).toEqual(endereco);
+    const daDona = await (await comCookie(pedido.acompanhar, dona)).json();
+    expect(daDona).toMatchObject({ endereco, bairro, logado: true });
+    for (const cookie of [undefined, outra, "erp_cliente=" + "x".repeat(43)]) {
+      const r = await comCookie(pedido.acompanhar, cookie);
+      expect(r.status).toBe(200);
+      const texto = await r.text();
+      expect(JSON.parse(texto)).toMatchObject({ endereco: null, bairro, logado: true });
+      for (const proibido of [endereco.rua, endereco.numero, endereco.complemento]) expect(texto, proibido).not.toContain(proibido);
+    }
+    // A dona sai deste aparelho: o mesmo cookie (o "Voltar" ou o histórico do navegador) não mostra mais a rua.
+    expect((await agir("sair", { corpo: {}, cookie: dona })).status).toBe(200);
+    expect(await (await comCookie(pedido.acompanhar, dona)).json()).toMatchObject({ endereco: null, bairro });
+    // O "Simular pagamento" também segue a regra (sem a conta dona: o bairro).
+    const outroPedido = await entregaPelaApi(outra);
+    const sim = await api.simularPagamento(req(`/api/loja/pedido/${outroPedido.acompanhar}/simular`, { corpo: {}, cookie: outra }), outroPedido.acompanhar);
+    expect(await sim.json()).toMatchObject({ situacao: "pago", endereco });
+    const outroPedido2 = await entregaPelaApi(outra);
+    const sim2 = await api.simularPagamento(req(`/api/loja/pedido/${outroPedido2.acompanhar}/simular`, { corpo: {} }), outroPedido2.acompanhar);
+    expect(await sim2.json()).toMatchObject({ situacao: "pago", endereco: null, bairro });
+    // Pedido de convidado: o endereço para quem tem o link, com ou sem conta.
+    const convidado = await entregaPelaApi();
+    for (const cookie of [undefined, outra]) expect(await (await comCookie(convidado.acompanhar, cookie)).json()).toMatchObject({ endereco, logado: false });
+    // Nenhum Pix fica aberto (a conferência do worker em outro arquivo trata 20 por volta, do mais antigo).
+    for (const x of [pedido, convidado]) expect((await (await api.simularPagamento(req(`/api/loja/pedido/${x.acompanhar}/simular`, { corpo: {} }), x.acompanhar)).json()).situacao).toBe("pago");
   });
 });
 
