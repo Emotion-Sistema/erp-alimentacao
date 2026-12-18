@@ -184,3 +184,4 @@ celular (E28). Dependências: envio real do e-mail do código, respostas do Club
 - 16/12/2026: pedido do totem ligado à conta do app (ideia nº 21): analisado, possível; adendo na 0066 (H11 a H16).
 - 16-17/12/2026: H1 a H10 aprovadas; Clube só dos sócios, com vigência; ideia 22 (sorveteria) analisada.
 - 18/12/2026: H11 a H16 aprovadas; resgate pelo preço do dia confirmado; franqueadora sem resposta por agora. Próximo: o responsável escolhe quando começar a T1 (o totem não está no roteiro E01 a E36).
+- 18/12/2026: perguntado se começa a T1: "Ainda não". O totem espera o responsável dar a vez; não propor de novo antes disso.
