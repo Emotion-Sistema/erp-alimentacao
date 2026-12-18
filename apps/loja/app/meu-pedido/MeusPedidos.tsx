@@ -9,13 +9,14 @@ import { useEffect, useState } from "react";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 import type { PedidoDaConta } from "@erp/dominio/loja-acompanhar";
 import { textoDosCentavos } from "@erp/dominio/produtos";
-import { contaSaiuDoAparelho, guardarPedido, marcarContaNoAparelho, pedidosGuardados, type PedidoGuardado } from "./guardados";
+import { contaSaiuDoAparelho, guardarPedido, marcarContaNoAparelho, pedidosGuardados, vigiarAparelho, type PedidoGuardado } from "./guardados";
 
 const quando = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 export function MeusPedidos() {
   const [deste, setDeste] = useState<PedidoGuardado[] | null>(null);
   const [conta, setConta] = useState<ContaDoCliente | null | undefined>(undefined);
+  useEffect(() => vigiarAparelho(), []);
   useEffect(() => {
     void (async () => {
       let lida: ContaDoCliente | null = null;

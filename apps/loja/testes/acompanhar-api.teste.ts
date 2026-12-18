@@ -221,16 +221,20 @@ describe("a borda da loja só deixa sair o motivo da lista fechada (3ª rodada d
   });
 });
 
-describe("o 'Pagar' diz se o pedido ficou ligado a uma conta (3ª rodada, item 3)", () => {
-  it("convidado: logado falso; com o cookie da conta (mesmo que a tela mande nome e telefone de convidado): logado verdadeiro, também ao repetir", async () => {
+describe("o 'Pagar' e o link dizem se o pedido é de uma conta (3ª rodada do PR 344, item 3; PR 353, item 5a)", () => {
+  it("convidado: nada de conta; com o cookie (mesmo com nome e telefone de convidado na tela): o pedido é da conta e o Pagar veio com ela; repetir SEM o cookie não diz que veio com ela", async () => {
     const chave = `acomp-api-logado-${randomUUID()}`;
     const convidado = await (await pedirPelaApi(`acomp-api-conv-${randomUUID()}`)).json();
-    expect(convidado.logado).toBe(false);
+    expect([convidado.logado, convidado.pedido.logado]).toEqual([false, false]);
     const cookie = await entrarPelaApi();
     const daConta = await (await pedirPelaApi(chave, cookie)).json();
-    expect(daConta.logado).toBe(true);
-    // Repetir a mesma chave (outra aba, sem o cookie): o pedido continua da conta.
-    expect((await (await pedirPelaApi(chave)).json()).logado).toBe(true);
+    expect([daConta.logado, daConta.pedido.logado]).toEqual([true, true]);
+    // Repetir a mesma chave sem o cookie: o pedido continua da conta (o link sai com ela), mas este Pagar não marca o aparelho.
+    const repetido = await (await pedirPelaApi(chave)).json();
+    expect([repetido.logado, repetido.pedido.logado]).toEqual([false, true]);
+    // O link (sem cookie) também diz: o pedido é de uma conta.
+    expect((await (await ver(daConta.acompanhar)).json()).logado).toBe(true);
+    expect((await (await ver(convidado.acompanhar)).json()).logado).toBe(false);
   });
 });
 

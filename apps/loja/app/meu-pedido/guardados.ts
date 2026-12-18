@@ -1,22 +1,103 @@
 /**
- * Os links dos pedidos online guardados NESTE aparelho (E28 parte 1, decisão 0068). Só no navegador: o servidor não
- * guarda o segredo puro do link, então quem abre "Meu pedido" acha aqui os pedidos que fez neste aparelho. Lista curta
- * (10), e o que passou de 7 dias some sozinho (o link já não vale). Sem memória (aba anônima): lista vazia.
+ * O que a loja guarda NESTE aparelho (E28 parte 1, decisão 0068): os links dos pedidos online, o carrinho (no cardápio) e
+ * a "geração da sessão do aparelho". Só no navegador; sem memória (aba anônima), nada fica.
+ *
+ * - Links: o servidor não guarda o segredo puro do link, então "Meu pedido" acha aqui os pedidos deste aparelho. Lista
+ *   curta (10); o que passou de 7 dias some sozinho.
+ * - Geração (revisão do PR 353): um contador que aumenta sempre que a conta sai do aparelho ("Sair", "Sair de todos",
+ *   "Apagar", sessão terminada por fora). Cada aba lê a geração ao abrir; toda gravação (carrinho, link, marca da conta)
+ *   confere antes: se mudou, a aba é de antes da saída, não grava e recarrega. As outras abas recarregam na hora (evento
+ *   `storage`), e a página que volta da memória do navegador pelo "Voltar" também (`pageshow`).
  */
 const CHAVE = "emotion-loja-pedidos-v1";
 /** O carrinho deste aparelho (o mesmo nome que a loja usa): itens, endereço, nome, telefone e a chave do carrinho. */
-const CARRINHO = "emotion-loja-carrinho-v1";
+export const CARRINHO = "emotion-loja-carrinho-v1";
 /** Marca "uma conta esteve logada neste aparelho": só com ela a saída por fora limpa o carrinho (o do convidado fica). */
 const CONTA_NO_APARELHO = "emotion-loja-conta-no-aparelho-v1";
+/** A geração da sessão do aparelho. */
+const GERACAO = "emotion-loja-geracao-v1";
 const NO_MAXIMO = 10;
 const DIAS = 7;
 
-/** `ref`: veio da lista da conta; `daConta`: pago com a conta logada. Os dois saem do aparelho quando a conta sai. */
+/** `ref`: veio da lista da conta; `daConta`: o pedido é de uma conta. Os dois saem do aparelho quando a conta sai. */
 export type PedidoGuardado = { segredo: string; em: string; ref?: number; daConta?: true };
+
+function lerTexto(chave: string): string | null {
+  try {
+    return localStorage.getItem(chave);
+  } catch {
+    return null;
+  }
+}
+function escrever(chave: string, valor: string) {
+  try {
+    localStorage.setItem(chave, valor);
+  } catch {
+    /* sem memória: nada guardado */
+  }
+}
+function apagar(chave: string) {
+  try {
+    localStorage.removeItem(chave);
+  } catch {
+    /* sem memória: nada guardado */
+  }
+}
+
+// ---------------------------------------------------------------- geração da sessão do aparelho
+
+const lerGeracao = () => lerTexto(GERACAO) ?? "0";
+/** A geração que esta aba leu ao abrir (a primeira leitura no navegador; a saída feita por ESTA aba a atualiza). */
+let daAba: string | null = null;
+function geracaoDaAba(): string {
+  daAba ??= lerGeracao();
+  return daAba;
+}
+/** A conta saiu do aparelho (em outra aba, ou antes do "Voltar") depois que esta aba abriu. */
+export const abaDesatualizada = () => lerGeracao() !== geracaoDaAba();
+function novaGeracao() {
+  const n = String((Number(lerGeracao()) || 0) + 1);
+  escrever(GERACAO, n);
+  daAba = n;
+}
+function recarregar() {
+  window.location.reload();
+}
+/**
+ * Antes de gravar qualquer coisa do aparelho: aba de antes da saída da conta não grava (a memória dela tem o carrinho e
+ * os links de quem saiu) e recarrega, para começar do que está guardado agora.
+ */
+export function podeGravar(): boolean {
+  if (!abaDesatualizada()) return true;
+  recarregar();
+  return false;
+}
+
+/**
+ * Liga a vigia da aba (uma vez por página, ao abrir): fixa a geração lida agora e recarrega a aba quando a conta sai em
+ * outra aba (`storage`) ou quando a página volta da memória do navegador depois da saída (`pageshow`). Devolve o desligar.
+ */
+export function vigiarAparelho(): () => void {
+  geracaoDaAba();
+  const aoMudar = (e: StorageEvent) => {
+    if ((e.key === GERACAO || e.key === null) && abaDesatualizada()) recarregar();
+  };
+  const aoVoltar = (e: PageTransitionEvent) => {
+    if (e.persisted && abaDesatualizada()) recarregar();
+  };
+  window.addEventListener("storage", aoMudar);
+  window.addEventListener("pageshow", aoVoltar);
+  return () => {
+    window.removeEventListener("storage", aoMudar);
+    window.removeEventListener("pageshow", aoVoltar);
+  };
+}
+
+// ---------------------------------------------------------------- links
 
 function ler(): PedidoGuardado[] {
   try {
-    const bruto = JSON.parse(localStorage.getItem(CHAVE) ?? "[]") as unknown;
+    const bruto = JSON.parse(lerTexto(CHAVE) ?? "[]") as unknown;
     if (!Array.isArray(bruto)) return [];
     const limite = Date.now() - DIAS * 24 * 60 * 60 * 1000;
     return bruto.filter(
@@ -27,85 +108,69 @@ function ler(): PedidoGuardado[] {
     return [];
   }
 }
-
-function gravar(lista: PedidoGuardado[]) {
-  try {
-    localStorage.setItem(CHAVE, JSON.stringify(lista.slice(0, NO_MAXIMO)));
-  } catch {
-    /* sem memória: nada guardado */
-  }
-}
+/** Tirar da lista vale sempre (também numa aba de antes da saída); acrescentar ou marcar, só com `podeGravar`. */
+const regravar = (lista: PedidoGuardado[]) => escrever(CHAVE, JSON.stringify(lista.slice(0, NO_MAXIMO)));
 
 export const pedidosGuardados = ler;
 
 /**
- * Guarda (ou mantém) o link deste pedido; o mais novo fica primeiro. `ref`: o pedido da lista da conta (para não pedir
- * outro link); `daConta`: pago com a conta logada neste aparelho.
+ * Guarda (ou marca) o link deste pedido; o mais novo fica primeiro. `ref`: o pedido da lista da conta (para não pedir
+ * outro link); `daConta`: o pedido é de uma conta (quem diz é o servidor).
  */
 export function guardarPedido(segredo: string, o: { ref?: number; daConta?: boolean } = {}) {
+  if (!podeGravar()) return;
   const lista = ler();
   const marcas = { ...(o.ref !== undefined ? { ref: o.ref } : {}), ...(o.daConta ? { daConta: true as const } : {}) };
   const ja = lista.find((x) => x.segredo === segredo);
   if (ja) {
-    if (Object.entries(marcas).some(([k, v]) => ja[k as keyof PedidoGuardado] !== v)) gravar(lista.map((x) => (x.segredo === segredo ? { ...x, ...marcas } : x)));
+    if (Object.entries(marcas).some(([k, v]) => ja[k as keyof PedidoGuardado] !== v)) regravar(lista.map((x) => (x.segredo === segredo ? { ...x, ...marcas } : x)));
     return;
   }
-  gravar([{ segredo, em: new Date().toISOString(), ...marcas }, ...lista]);
+  regravar([{ segredo, em: new Date().toISOString(), ...marcas }, ...lista]);
 }
 
-/**
- * A conta saiu deste aparelho (Sair, Sair de todos, Apagar): os links que vieram dela ou foram pagos com ela saem também
- * (revisão do PR 344, M2). Os pedidos de convidado feitos aqui ficam.
- */
+/** Este link está guardado neste aparelho? */
+export const pedidoGuardado = (segredo: string) => ler().some((x) => x.segredo === segredo);
+
+/** Os links que vieram da conta ou são de uma conta saem (os pedidos de convidado feitos aqui ficam). */
 export function esquecerPedidosDaConta() {
-  gravar(ler().filter((x) => x.ref === undefined && !x.daConta));
+  regravar(ler().filter((x) => x.ref === undefined && !x.daConta));
 }
 
 /** O link não vale mais (venceu, ou a conta foi apagada): sai da lista. */
 export function esquecerPedido(segredo: string) {
-  gravar(ler().filter((x) => x.segredo !== segredo));
+  regravar(ler().filter((x) => x.segredo !== segredo));
 }
 
-function apagar(chave: string) {
-  try {
-    localStorage.removeItem(chave);
-  } catch {
-    /* sem memória: nada guardado */
-  }
-}
+// ---------------------------------------------------------------- a conta no aparelho
 
-/** O aparelho viu a conta logada (cardápio, Meu pedido, Sua conta). */
+/** O aparelho viu a conta logada (cardápio, Meu pedido, Sua conta) ou o "Pagar" veio com ela. */
 export function marcarContaNoAparelho() {
-  try {
-    localStorage.setItem(CONTA_NO_APARELHO, "1");
-  } catch {
-    /* sem memória: nada guardado */
-  }
+  if (podeGravar()) escrever(CONTA_NO_APARELHO, "1");
 }
+
+/** Uma conta esteve neste aparelho (e ainda não saiu por aqui). */
+export const haviaContaNoAparelho = () => lerTexto(CONTA_NO_APARELHO) === "1";
 
 /**
  * A conta sai deste aparelho ("Sair", "Sair de todos", "Apagar"): os links dela e o CARRINHO INTEIRO (itens, endereço,
- * nome, telefone e a chave, que funciona como senha do pedido) saem (3ª rodada da revisão do PR 344, item 4; decisão
- * 0068). O próximo carrinho nasce vazio, com chave nova.
+ * nome, telefone e a chave, que funciona como senha do pedido) saem, e a geração aumenta (as outras abas recarregam e as
+ * de antes não gravam mais). O próximo carrinho nasce vazio, com chave nova.
  */
 export function limparDadosDaConta() {
   esquecerPedidosDaConta();
   apagar(CARRINHO);
   apagar(CONTA_NO_APARELHO);
+  novaGeracao();
 }
 
 /**
  * O aparelho viu que NÃO há conta logada (a sessão terminou por fora: "Sair de todos" em outro aparelho, venceu). Os links
- * da conta sempre saem; o carrinho só se uma conta esteve aqui (o de quem sempre pediu como convidado fica). Devolve se
- * o carrinho foi limpo (a tela aberta troca o dela por um vazio).
+ * da conta sempre saem; o carrinho (e a geração) só se uma conta esteve aqui: o de quem sempre pediu como convidado fica.
+ * Devolve se o carrinho foi limpo (a tela aberta troca o dela por um vazio).
  */
 export function contaSaiuDoAparelho(): boolean {
-  let havia = false;
-  try {
-    havia = localStorage.getItem(CONTA_NO_APARELHO) === "1";
-  } catch {
-    /* sem memória: nada guardado */
-  }
+  const havia = haviaContaNoAparelho();
   if (havia) limparDadosDaConta();
   else esquecerPedidosDaConta();
   return havia;

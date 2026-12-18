@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ENDERECO_DA_PRIVACIDADE, telefoneNaTela, TEXTO_DO_ACEITE, VERSAO_DO_ACEITE, type ContaDoCliente } from "@erp/dominio/cliente-conta";
 import { PedidosDaConta } from "../meu-pedido/MeusPedidos";
-import { contaSaiuDoAparelho, limparDadosDaConta, marcarContaNoAparelho } from "../meu-pedido/guardados";
+import { contaSaiuDoAparelho, limparDadosDaConta, marcarContaNoAparelho, vigiarAparelho } from "../meu-pedido/guardados";
 
 /** O carrinho, o endereço e o nome guardados neste navegador (o mesmo nome que a loja usa). */
 
@@ -43,20 +43,22 @@ export function Conta() {
       setSituacao(r.dados);
     } else setErro(r.mensagem);
   }, []);
+  useEffect(() => vigiarAparelho(), []);
   useEffect(() => {
     void carregar();
   }, [carregar]);
 
   /** Faz a ação e recarrega a conta. Devolve a resposta (para quem precisa do corpo). */
-  async function agir<T>(acao: string, corpo: unknown, sucesso = ""): Promise<Resposta<T>> {
+  async function agir<T>(acao: string, corpo: unknown, sucesso = "", erroFixo = ""): Promise<Resposta<T>> {
     setOcupado(true);
     setErro("");
     setOk("");
     const r = await chamar<T>(`/api/loja/conta/${acao}`, corpo);
     setOcupado(false);
-    if (!r.ok) setErro(r.mensagem);
-    else if (sucesso) setOk(sucesso);
+    if (r.ok && sucesso) setOk(sucesso);
     await carregar();
+    // Depois de recarregar (que também pode falhar e escrever o erro dele): o erro desta ação é o que fica na tela.
+    if (!r.ok) setErro(erroFixo || r.mensagem);
     return r;
   }
 
@@ -99,7 +101,9 @@ export function Conta() {
   );
 }
 
-type Agir = <T>(acao: string, corpo: unknown, sucesso?: string) => Promise<Resposta<T>>;
+type Agir = <T>(acao: string, corpo: unknown, sucesso?: string, erroFixo?: string) => Promise<Resposta<T>>;
+/** O "Sair" não chegou ao servidor (sem rede, erro): o cookie continua valendo neste aparelho (revisão do PR 353, item 4). */
+export const NAO_SAIU = "Não conseguimos sair da conta. Você continua conectado neste aparelho; tente de novo.";
 
 function Entrar({ simulacao, ocupado, agir }: { simulacao: boolean; ocupado: boolean; agir: Agir }) {
   const [email, setEmail] = useState("");
@@ -367,13 +371,13 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
           <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => {
               // Antes de pedir ao servidor: mesmo que a resposta falhe, quem tocou Sair não quer os links da conta aqui.
               limparDadosDaConta();
-              void agir("sair", {}, "Você saiu da conta neste aparelho.");
+              void agir("sair", {}, "Você saiu da conta neste aparelho.", NAO_SAIU);
             }}>
             Sair deste aparelho
           </button>
           <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => {
               limparDadosDaConta();
-              void agir("sair-de-todos", {}, "Você saiu da conta em todos os aparelhos.");
+              void agir("sair-de-todos", {}, "Você saiu da conta em todos os aparelhos.", NAO_SAIU);
             }}>
             Sair de todos os aparelhos
           </button>

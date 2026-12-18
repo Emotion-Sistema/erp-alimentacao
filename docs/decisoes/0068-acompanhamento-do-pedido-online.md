@@ -203,3 +203,28 @@ O que já existia (lido antes de construir):
      em que os links da conta saem: ao abrir o cardápio, "Meu pedido" ou "Sua conta". Para não apagar o carrinho de quem
      sempre pediu como convidado, o aparelho guarda uma marca "uma conta esteve aqui" (posta quando a tela vê a conta
      logada ou quando o "Pagar" diz que o pedido ficou com uma conta); sem a marca, só os links da conta saem.
+
+## Revisão do PR 353 (18/12/2026): REPROVADO; ajustes feitos (outras abas e o "Voltar")
+1. **A página do link não devolve o link da conta.** Ela guardava o link a cada releitura; depois do "Sair" em outra aba,
+   ele voltava como de convidado, com nome e endereço. Agora a página do link guarda UMA vez (na primeira leitura) e só o
+   de pedido de **convidado**: o link responde se o pedido é de uma conta (`logado`). O link de pedido da conta é guardado
+   pelo "Pagar" (com a conta) ou pela lista da conta, e sai com ela. As releituras nunca acrescentam. De quebra, a página
+   do link apaga o carrinho do aparelho uma vez só, ao ver o pedido confirmado (antes, a cada leitura: apagava o carrinho
+   NOVO que a pessoa montasse em outra aba).
+2. **Geração da sessão do aparelho.** Um contador guardado no navegador aumenta quando a conta sai ("Sair", "Sair de
+   todos", "Apagar", sessão terminada por fora com conta no aparelho). Cada aba lê a geração ao abrir; toda gravação
+   (carrinho, link, marca da conta) confere antes e, se mudou, não grava e recarrega a aba. As abas ouvem o evento
+   `storage` (recarregam na hora quando outra aba sai) e o `pageshow` com `persisted` (recarregam a página que volta da
+   memória do navegador pelo "Voltar"). Tirar da lista vale sempre, também numa aba de antes.
+3. **Carrinho só depois da conta.** Com a marca de conta no aparelho, o cardápio espera a resposta da conta antes de
+   mostrar o carrinho guardado ("Carregando o cardápio…" durante esse instante). Conta confirmada: o carrinho aparece; a
+   conta saiu: carrinho vazio; sem resposta: os itens aparecem, sem endereço, nome e telefone. Sem marca (convidado), o
+   carrinho aparece na hora, como antes.
+4. **"Sair" sem rede:** "Não conseguimos sair da conta. Você continua conectado neste aparelho; tente de novo.", e a
+   tela da conta (com os botões) continua. Os dados da conta já saíram do aparelho antes do pedido ao servidor.
+5. **Os dois casos raros:**
+   - (a) "Pagar" repetido sem login, com a chave de um pedido da conta: a resposta separa as duas coisas. `logado` diz se
+     ESTE "Pagar" veio com a conta (só ele marca o aparelho); `pedido.logado` diz se o pedido é de uma conta (o link é
+     guardado como da conta). Corrigido.
+   - (b) Item tocado antes da resposta da conta: com a marca de conta, o carrinho só aparece depois da resposta (item 3),
+     então não há item para perder; sem a marca, nada é trocado na resposta. Corrigido pelo item 3.
