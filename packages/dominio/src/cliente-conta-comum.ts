@@ -2,6 +2,7 @@
  * Conta do cliente da loja online (E26 parte 2, decisão 0053; RC-21): as partes sem banco, para a loja e o servidor
  * (`@erp/dominio/cliente-conta`). Conta opcional: quem não quiser pede como convidado (nome e telefone).
  */
+import type { PedidoDaConta } from "./loja-acompanhar-comum";
 import type { EnderecoDeEntrega, ItemNoCarrinho } from "./loja-online-comum";
 
 /**
@@ -56,6 +57,8 @@ export type ContaDoCliente = {
    * aprovação.
    */
   convenios: { empresas: string[]; codigosAguardando: string[] };
+  /** Os pedidos online da conta com o link ainda valendo (E28, decisão 0068); o "Acompanhar" pede um link novo. */
+  pedidos: PedidoDaConta[];
 };
 
 /** "32999998888" -> "(32) 99999-8888"; "3233334444" -> "(32) 3333-4444". */

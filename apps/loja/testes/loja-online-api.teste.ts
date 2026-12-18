@@ -71,7 +71,10 @@ describe("pagamento online pela API (E27, decisão 0057)", () => {
     expect(r.headers.get("cache-control")).toBe("no-store");
     const j = await r.json();
     expect(j.pedido).toMatchObject({ situacao: "aguardando_pagamento", totalCentavos: 6250, taxaEntregaCentavos: 650, simulacao: true });
-    for (const k of chavesDe(j)) expect(k).not.toMatch(/^id$|pedidoId|txid|usuario|login|^por$|custo|estoque|reserva|conta|telefone|endereco|chave/i);
+    // O endereço da entrega (rua, número, complemento) aparece desde a resposta à H3 da decisão 0068 (17/12/2026): é o do
+    // próprio pedido. O telefone, nunca.
+    for (const k of chavesDe(j)) expect(k).not.toMatch(/^id$|pedidoId|txid|usuario|login|^por$|custo|estoque|reserva|conta|telefone|chave|referencia|cep|bairroId/i);
+    expect(j.pedido.endereco).toEqual({ rua: "Rua A", numero: "1", complemento: null });
     // Repetir (clique duplo, recarregar): o mesmo pedido, com um link novo sorteado (a chave não revela o link).
     const de2 = await (await chamar(api.pedir, "/api/loja/pedir", { corpo })).json();
     expect(de2.acompanhar).not.toBe(j.acompanhar);
@@ -137,7 +140,8 @@ describe("pagamento online pela API (E27, decisão 0057)", () => {
     expect(r.status).toBe(200);
     const j = await r.json();
     expect(j.pedido).toMatchObject({ situacao: "pago", forma: "cartao", pix: null });
-    for (const k of chavesDe(j)) expect(k).not.toMatch(/^id$|pedidoId|txid|usuario|login|^por$|custo|estoque|reserva|conta|telefone|endereco|chave|token|referencia/i);
+    // O endereço da entrega aparece desde a resposta à H3 da decisão 0068 (17/12/2026); o telefone, nunca.
+    for (const k of chavesDe(j)) expect(k).not.toMatch(/^id$|pedidoId|txid|usuario|login|^por$|custo|estoque|reserva|conta|telefone|chave|token|referencia|cep|bairroId/i);
     expect(JSON.stringify(j)).not.toContain(token);
     // O número do cartão no lugar do token: 400, nada gravado e nada no log.
     const erros: string[] = [];
