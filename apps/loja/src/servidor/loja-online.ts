@@ -211,7 +211,8 @@ export async function verPedido(req: Request, segredo: string): Promise<Response
     const db = obterBanco();
     await limitar(db, "pedido", req, null, segredo);
     const pix = obterPix(db);
-    const p = await verPedidoOnline(db, segredo, { simulacao: pix?.simulacao === true, cenario: cenarioGuardado(db) });
+    // A conta logada deste aparelho (pelo cookie): só a conta dona de um pedido da conta vê rua e número (decisão 0068).
+    const p = await verPedidoOnline(db, segredo, { simulacao: pix?.simulacao === true, cenario: cenarioGuardado(db), contaId: await contaDoAparelho(db, req) });
     return p ? json(p) : json({ erro: "nao_encontrado", mensagem: PEDIDO_NAO_ENCONTRADO }, 404);
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
@@ -242,7 +243,7 @@ export async function simularPagamento(req: Request, segredo: string): Promise<R
     // Na homologação, o código de teste vem no corpo (nunca na URL, que fica no histórico).
     const corpo = await corpoJson(req, 1024).catch(() => null);
     const codigo = corpo && typeof corpo === "object" && "codigo" in corpo ? (corpo as { codigo: unknown }).codigo : null;
-    return json(await simularPagamentoOnline(db, segredo, obterPix(db), codigo));
+    return json(await simularPagamentoOnline(db, segredo, obterPix(db), codigo, undefined, await contaDoAparelho(db, req)));
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }
