@@ -137,24 +137,22 @@ async function quemVeAsNotas(db: Banco, ator: Ator | null, alvoId?: number) {
 }
 
 /**
- * O motivo como quem vê restrito recebe (decisão 0048, H2; achado da revisão do PR 350): o texto do emissor pode repetir
- * valores ("R$ 25,00", "vNF=25.00"), e o supervisor e o caixa não veem valores. Troca por "[valor]" o que tem cara de
- * dinheiro: "R$" com número, número com vírgula e dois decimais, e número com ponto e dois decimais (um número no meio de
- * outro, como o NCM "2106.90.90", fica). Pode esconder um número que não é dinheiro (ex.: a versão "4.00" do leiaute):
- * para eles, melhor esconder a mais. A gerência vê inteiro.
+ * O motivo como quem vê restrito recebe (decisão 0048, H2; revisões do PR 350): o texto do emissor pode repetir valores
+ * em qualquer formato ("R$ 25,00", "vNF=25.5", "1234,56", "1,234.56"), e o supervisor e o caixa não veem valores. Regra
+ * simples: vira "[valor]" o "R$" com o número que vem depois e TODO número com ponto ou vírgula entre dígitos (qualquer
+ * quantidade de casas, qualquer separador). Também some o NCM e o CFOP com ponto ("2106.90.90"): eles não precisam disso,
+ * e a gerência vê o texto inteiro. Número sem separador (CNPJ, chave de acesso, código da rejeição) continua.
  */
 export function motivoSemValores(motivo: string | null): string | null {
   if (!motivo) return motivo;
-  return motivo
-    .replace(/R\$\s*-?\d+(?:[.,]\d+)*/g, "[valor]")
-    .replace(/(?<![\d.,])\d{1,3}(?:\.\d{3})*,\d{2}(?![.,]?\d)/g, "[valor]")
-    .replace(/(?<![\d.,])\d+\.\d{2}(?![.,]?\d)/g, "[valor]");
+  return motivo.replace(/R\$\s*-?\d+(?:[.,]\d+)*/g, "[valor]").replace(/\d+(?:[.,]\d+)+/g, "[valor]");
 }
 
 /**
  * A nota cancelada ou descartada por uma decisão da gerência (decisão 0048, H12): cancelada (o cancelamento só é pedido
  * por pessoa, com fiscal.cancelar) ou descartada por pessoa ("Descartar" ou "Descartar (conferido no portal)"). A
- * descartada pelo sistema (a conta mudou, ou o emissor nunca a recebeu) não é decisão de ninguém.
+ * descartada pelo sistema (só acontece quando a conta mudou: estorno ou novo Pago) não é decisão de ninguém. A nota que
+ * o emissor nunca recebeu não é descartada: volta a "pendente" e vai de novo.
  */
 async function decididaPelaGerencia(trx: Banco, documentoId: number, situacao: SituacaoDaNota): Promise<boolean> {
   if (situacao === "cancelada") return true;
@@ -1450,7 +1448,7 @@ export async function descartarConferidoNoPortal(db: Banco, ator: Ator | null, d
  * Pago de agora (com a venda de agora). Sempre uma nota viva por vez (o banco confere). Devolve a nota nova.
  * H12 da 0048 (revisão do PR 350): a nota cancelada, ou descartada por pessoa, foi uma decisão da gerência; só quem
  * cancela (fiscal.cancelar) emite de novo. O supervisor e o caixa (só fiscal.emitir) emitem de novo só a descartada pelo
- * sistema (a conta mudou, ou o emissor nunca a recebeu); a recusa fica na auditoria (fiscal.cancelar, recusado).
+ * sistema (só quando a conta mudou: estorno ou novo Pago); a recusa fica na auditoria (fiscal.cancelar, recusado).
  */
 export async function emitirNotaDeNovo(db: Banco, ator: Ator | null, dados: unknown, emissor: EmissorFiscal | null): Promise<DetalheDaNota> {
   const quem = await daUnidade(db, ator, "fiscal.emitir", "fiscal_documento");

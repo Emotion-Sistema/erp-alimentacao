@@ -993,11 +993,92 @@ describe("regras gerais", () => {
     await enviarNotasPendentes(db, emissor, RAPIDO);
   });
 
+  it("nota de outra unidade: nem a gerência nem o caixa de lá a alcançam (ver, lista, reenviar, emitir de novo); 2ª revisão do PR 350", async () => {
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    await emissor.programar("rejeitar", { referencia: p.referencia });
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    const id = await docId(p.pedidoId);
+    await paraHoje(id);
+    const outra = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${`Outra fiscal ${sufixo}`} FROM unidade WHERE id = ${unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
+    for (const quem of [{ ...gerente, unidadeId: outra }, { ...caixa, unidadeId: outra }, { ...supervisor, unidadeId: outra }]) {
+      expect((await erroDe(verNota(db, quem, { id }, emissor))).codigo, quem.cargoAtivo!).toBe("nao_encontrado");
+      expect((await listarNotas(db, quem)).some((x) => x.id === id), quem.cargoAtivo!).toBe(false);
+      expect((await erroDe(reenviarNota(db, quem, { id }, emissor))).codigo, quem.cargoAtivo!).toBe("nao_encontrado");
+      expect((await erroDe(emitirNotaDeNovo(db, quem, { id }, emissor))).codigo, quem.cargoAtivo!).toBe("nao_encontrado");
+    }
+    expect((await erroDe(descartarNota(db, { ...gerente, unidadeId: outra }, { id, motivo: "De outra loja" }, emissor))).codigo).toBe("nao_encontrado");
+    expect(await situacao(p.pedidoId)).toBe("rejeitada");
+    // Na unidade da nota, a gerência e o caixa a veem.
+    expect((await verNota(db, gerente, { id }, emissor)).id).toBe(id);
+    expect((await verNota(db, caixa, { id }, emissor)).id).toBe(id);
+    await reenviarNota(db, gerente, { id }, emissor);
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+  });
+
+  it("meia-noite no 'Emitir de novo': quem emite recebe a nota nova, e o toque duplo devolve a mesma, mesmo 'de ontem' (2ª revisão do PR 350)", async () => {
+    const p = await pagoCom();
+    await tratarPedidosDeNota(db);
+    await emissor.programar("rejeitar", { referencia: p.referencia });
+    await enviarNotasPendentes(db, emissor, RAPIDO);
+    const id = await docId(p.pedidoId);
+    // Descartada pelo sistema (a única que o caixa emite de novo, hipótese 12).
+    await sql`INSERT INTO fiscal_documento_evento (documento_id, situacao, origem, motivo) VALUES (${id}, 'descartada', 'sistema', 'Descartada pelo sistema (teste).')`.execute(db);
+    await paraHoje(id);
+    // A virada do dia no meio da ação: quando a nota nova ganha o primeiro evento, um gatilho só deste teste a passa para
+    // antes do começo de hoje (como se fosse meia-noite agora). A ação já conferiu o recorte na nota de antes.
+    const fn = `teste_meia_noite_nova_${sufixo.replace(/[^a-z0-9]/g, "")}`;
+    await sql
+      .raw(
+        `CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.documento_id <> ${Number(id)} AND EXISTS (SELECT 1 FROM fiscal_documento d WHERE d.id = NEW.documento_id AND d.pedido_id = ${Number(p.pedidoId)}) THEN
+            PERFORM set_config('session_replication_role', 'replica', true);
+            UPDATE fiscal_documento d SET criado_em = (SELECT ((clock_timestamp() AT TIME ZONE u.fuso_horario)::date)::timestamp AT TIME ZONE u.fuso_horario
+              FROM unidade u WHERE u.id = d.unidade_id) - interval '1 minute' WHERE d.id = NEW.documento_id;
+            PERFORM set_config('session_replication_role', 'origin', true);
+          END IF;
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER a_${fn} BEFORE INSERT ON fiscal_documento_evento FOR EACH ROW EXECUTE FUNCTION ${fn}();`,
+      )
+      .execute(db);
+    const novoId = await (async () => {
+      try {
+        const n = await emitirNotaDeNovo(db, caixa, { id }, emissor);
+        expect(n).toMatchObject({ situacao: "pendente", venda: null, totalCentavos: null });
+        expect(n.id).not.toBe(id);
+        return n.id;
+      } finally {
+        await sql.raw(`DROP TRIGGER a_${fn} ON fiscal_documento_evento; DROP FUNCTION ${fn}();`).execute(db);
+      }
+    })();
+    // A nota nova é "de ontem" para ele; a de antes continua de hoje.
+    expect((await erroDe(verNota(db, caixa, { id: novoId }, emissor))).codigo).toBe("nao_encontrado");
+    // O toque duplo (o segundo toque depois da meia-noite): devolve a nota nova, sem o recorte, e não cria outra.
+    for (const quem of [caixa, supervisor]) {
+      const de = await emitirNotaDeNovo(db, quem, { id }, emissor);
+      expect([de.id, de.venda], quem.cargoAtivo!).toEqual([novoId, null]);
+    }
+    expect((await documentos(p.pedidoId)).map((d) => d.situacao)).toEqual(["descartada", "pendente"]);
+  });
+
   it("o motivo do emissor chega ao caixa e ao supervisor sem valores em R$; a gerência vê inteiro (revisão do PR 350)", async () => {
-    expect(motivoSemValores("Total R$ 25,00 difere; vNF=25.00 e vProd=1.234,56; NCM 2106.90.90; Rejeição 539.")).toBe(
-      "Total [valor] difere; vNF=[valor] e vProd=[valor]; NCM 2106.90.90; Rejeição 539.",
+    // 2ª revisão do PR 350: todo número com ponto ou vírgula entre dígitos vira "[valor]", em qualquer formato; o "R$" com
+    // o número também. Nenhum valor sobra.
+    const formatos = ["1234,56", "12345,67", "12,3", "25,5", "1.234,5", "vNF=25.5", "vUnCom=12.3456", "1,234.56", "R$1.234,56", "1.000.000,00", "0,99", "R$ 25,00", "vNF=25.00"];
+    for (const f of formatos) {
+      const filtrado = motivoSemValores(`Valor total ${f} difere`)!;
+      expect(filtrado, f).toMatch(/^Valor total (vNF=|vUnCom=)?\[valor\] difere$/);
+      expect(filtrado, f).not.toMatch(/\d[.,]\d/);
+      expect(filtrado.replace(/\D/g, ""), f).toBe("");
+    }
+    // O NCM e o CFOP com ponto também somem (a gerência vê inteiro); número sem separador fica (código, CNPJ, chave).
+    expect(motivoSemValores("NCM 2106.90.90, CFOP 5.102; Rejeição 539; CNPJ 12345678000199; chave 35181212345678000199650010000000011000000019.")).toBe(
+      "NCM [valor], CFOP [valor]; Rejeição 539; CNPJ 12345678000199; chave 35181212345678000199650010000000011000000019.",
     );
     expect(motivoSemValores("R$1.250,00.")).toBe("[valor].");
+    expect(motivoSemValores("Total R$ 25 difere")).toBe("Total [valor] difere");
     expect(motivoSemValores(null)).toBeNull();
     const p = await pagoCom();
     await tratarPedidosDeNota(db);

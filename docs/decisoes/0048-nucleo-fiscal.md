@@ -5,7 +5,8 @@
   **Atualização em 18/12/2026 (branch `fix/fiscal-caixa-emite`, sem migração):** o responsável respondeu às perguntas do
   item E20 de `cerebro/para-voce-fazer.md`: H2 mudou ("Supervisor e caixa podem emitir, já que são eles que recebem dos
   clientes"); H1, H3 e H11 ficam como estão (seção "Hipóteses"). A ação `fiscal.operar` virou `fiscal.emitir` e
-  `fiscal.cancelar` (seção 8).
+  `fiscal.cancelar` (seção 8). Na revisão do PR 350 a hipótese 12 foi revista ("Emitir de novo" da nota que a gerência
+  cancelou ou descartou é só da gerência) e o responsável a **aprovou em 18/12/2026** ("ok").
 - Assunto da sessão: E20, fiscal (RC-06; RC-13 §2 "Pago: emite o documento fiscal")
 
 ## Contexto
@@ -117,7 +118,7 @@ decisão 0043).
 - **Emitir de novo** (`fiscal.emitir`; até 18/12/2026, `fiscal.operar`): quando a última nota foi cancelada ou descartada
   e a conta continua paga pelo MESMO Pago (ex.: cancelada por engano), a próxima nota só nasce por esta ação, para ninguém
   emitir uma nota que alguém acabou de cancelar de propósito. Tocar duas vezes cria uma só. **Quem (hipótese 12, revista
-  em 18/12/2026):** a nota cancelada, ou descartada por pessoa, foi decisão da gerência e só quem cancela
+  e aprovada pelo responsável em 18/12/2026):** a nota cancelada, ou descartada por pessoa, foi decisão da gerência e só quem cancela
   (`fiscal.cancelar`) emite de novo; o supervisor e o caixa (só `fiscal.emitir`) emitem de novo só a descartada pelo
   sistema.
 - Nota autorizada, enviando ou em contingência não muda sozinha: o estorno ou o novo Pago com outra venda geram alerta
@@ -216,18 +217,22 @@ motivo da rejeição").
   resposta da ação, mesmo se a meia-noite passar entre a ação e a leitura (a ação já conferiu o recorte).
 - **A recusa de quem não vê nem emite** (ex.: o atendente abrindo a lista) fica na auditoria como `fiscal.ver` (a ação de
   ver), não como `fiscal.emitir`.
-- **O motivo da rejeição para o supervisor e o caixa sai sem valores:** o texto do emissor real pode repetir valores
-  ("R$ 25,00", "vNF=25.00"). Para quem só emite, o servidor troca por "[valor]" o "R$" com número, o número com vírgula e
-  dois decimais e o número com ponto e dois decimais que não está no meio de outro número (o NCM "2106.90.90" fica);
-  pode esconder a mais (ex.: a versão "4.00" do leiaute). A gerência vê o texto inteiro. **A conferir na parte 2:** com o
+- **O motivo da rejeição para o supervisor e o caixa sai sem valores:** o texto do emissor real pode repetir valores, em
+  qualquer formato ("R$ 25,00", "vNF=25.5", "1234,56", "1,234.56"). **Critério (2ª revisão do PR 350):** para quem só
+  emite, o servidor troca por "[valor]" o "R$" com o número que vem depois e **todo número com ponto ou vírgula entre
+  dígitos** (qualquer quantidade de casas, qualquer separador). O NCM e o CFOP com ponto ("2106.90.90") também somem:
+  o caixa e o supervisor não precisam deles. Número sem separador (CNPJ, chave de acesso, código da rejeição) continua.
+  A gerência vê o texto inteiro. **A conferir na parte 2:** com o
   emissor escolhido, ver se o texto das rejeições traz valores em outro formato (o adaptador monta a mensagem pela lista
   do que pode aparecer, seção 4) e ajustar o filtro (`motivoSemValores`). Na conta do caixa (tela Receber), o motivo
   continua inteiro: lá o caixa já vê o valor daquela conta.
-- **Emitir de novo depois de uma decisão da gerência (hipótese 12, revista; revisão do PR 350):** o revisor achou que o
+- **Emitir de novo depois de uma decisão da gerência (hipótese 12, revista na revisão do PR 350 e aprovada pelo
+  responsável em 18/12/2026):** o revisor achou que o
   caixa e o supervisor podiam desfazer um cancelamento ou um descarte feito de propósito pela gerência. Ficou assim: a nota
   **cancelada** (o cancelamento só é pedido por pessoa, com `fiscal.cancelar`) ou **descartada por pessoa** ("Descartar"
   ou "Descartar (conferido no portal)") só a gerência emite de novo. O supervisor e o caixa emitem de novo só a
-  **descartada pelo sistema** (a conta mudou; ou o emissor nunca a recebeu, 30 minutos depois). Na prática quase não
+  **descartada pelo sistema**, o que só acontece quando a conta mudou (estorno ou novo Pago; a nota que o emissor nunca
+  recebeu não é descartada: volta a "pendente" e vai de novo, seção 4). Na prática quase não
   acontece: quando o sistema descarta e a conta está paga por um Pago novo, a próxima nota já nasce sozinha. A recusa
   responde 403 com "Esta nota foi cancelada pela gerência; só a gerência emite de novo." (ou "descartada") e fica na
   auditoria (`fiscal.cancelar`, recusado, `decisao_da_gerencia`). Rejeitada não é caso de "Emitir de novo": é "Reenviar"
@@ -263,7 +268,8 @@ motivo da rejeição").
 11. **Número que ficou sem nota** (nota descartada com a numeração do sistema): fica a inutilizar, a definir com o contador.
     **Mantida pelo responsável em 18/12/2026** (os números pulados vão para a lista de inutilizar, que fica com o contador).
 12. **Nota cancelada com o mesmo Pago não volta sozinha**: "Emitir de novo" (seção 3b). Com um Pago novo, volta sozinha.
-    **Revista em 18/12/2026 (revisão do PR 350; para o "ok" do responsável):** a nota cancelada ou descartada pela
+    **Revista em 18/12/2026 (revisão do PR 350) e RESPONDIDA pelo responsável em 18/12/2026 ("ok"):** a nota cancelada
+    ou descartada pela
     gerência, só a gerência emite de novo; o supervisor e o caixa, que também emitem (H2), recebem "Esta nota foi
     cancelada pela gerência; só a gerência emite de novo." Eles emitem de novo só a nota descartada pelo sistema.
 13. **Janela do worker: 30 dias.** Pedido de nota com mais de 30 dias na outbox (worker parado esse tempo) não é tratado
@@ -356,4 +362,13 @@ motivo da rejeição").
   banco, ou um minuto antes do começo do dia). 10 mutações conferidas
   (caixa ou supervisor sem `fiscal.emitir`, caixa com `fiscal.cancelar`, valores para quem vê restrito, a venda na
   gaveta dele, a lista e o reenviar sem o recorte de hoje, descartar e cancelar com `fiscal.emitir`, alertas para quem
-  emite): cada uma faz pelo menos um teste falhar.
+  emite): cada uma faz pelo menos um teste falhar. Na rodada 1 da revisão do PR 350, mais 6 mutações (Emitir de novo
+  e o botão sem a regra da gerência, o recorte de hoje fora do Emitir de novo, a leitura depois do reenviar com o
+  recorte, o motivo com valores, a recusa de ver como `fiscal.emitir`): 16 de 16 pegas.
+- 2ª revisão do PR 350 (18/12/2026), em `fiscal.teste.ts`: o filtro do motivo com os formatos "1234,56", "12345,67",
+  "12,3", "25,5", "1.234,5", "vNF=25.5", "vUnCom=12.3456", "1,234.56", "R$1.234,56", "1.000.000,00" e "0,99" (nenhum
+  dígito de valor sobra; código, CNPJ e chave ficam); a nota de outra unidade (a gerência, o caixa e o supervisor de lá
+  não veem, não acham na lista, não reenviam, não emitem de novo e não descartam); a virada do dia no meio do "Emitir
+  de novo" (a resposta traz a nota nova) e o toque duplo depois da meia-noite (devolve a mesma nota, sem criar outra).
+  Mutações: o filtro antigo, a gaveta, a ação e a lista sem o filtro da unidade e a leitura depois do "Emitir de novo"
+  com o recorte, cada uma com pelo menos um teste vermelho.
