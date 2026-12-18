@@ -23,8 +23,17 @@ export function json(dados: unknown, status = 200, cabecalhos: HeadersInit = {})
   });
 }
 
+/**
+ * O que a tela pode receber além da mensagem: só um `motivo` desta lista (o próximo passo que a tela dá sozinha, sem
+ * depender do texto). Os outros dados do erro (`dados`) nunca saem da loja pública.
+ */
+const MOTIVOS_PUBLICOS = new Set(["carrinho_encerrado"]);
+
 export function respostaDeErro(e: unknown, mensagemInterna = "Algo deu errado. Tente de novo ou chame o atendente."): Response {
-  if (e instanceof ErroDeRegra) return json({ erro: e.codigo, mensagem: e.message }, STATUS[e.codigo]);
+  if (e instanceof ErroDeRegra) {
+    const motivo = typeof e.dados?.motivo === "string" && MOTIVOS_PUBLICOS.has(e.dados.motivo) ? e.dados.motivo : null;
+    return json({ erro: e.codigo, mensagem: e.message, ...(motivo ? { motivo } : {}) }, STATUS[e.codigo]);
+  }
   console.error(JSON.stringify({ nivel: "erro", mensagem: (e as Error)?.message, pilha: (e as Error)?.stack }));
   return json({ erro: "interno", mensagem: mensagemInterna }, 500);
 }

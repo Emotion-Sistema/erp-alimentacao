@@ -184,7 +184,7 @@ type ItemAtivo = {
   chave: [number, number, number];
 };
 
-type Cenario = {
+export type Cenario = {
   agora: Date;
   unidadeId: number;
   tipos: TipoNaConta[];
@@ -361,6 +361,11 @@ export async function estimativasDoPedido(db: Banco, unidadeId: number, pedidoId
   // A página da mesa não mostra o "se enviar agora": não calcula.
   const unidades = opcoes.semAberta ? [] : await unidadesDaRodadaAberta(db, pedidoId, p.canal, unidadeId);
   const seEnviarAgora = unidades.length ? preverNoCenario(c, unidades, retirada) : null;
+  return { rodadas, seEnviarAgora, prometido: await prometidosDoPedido(db, pedidoId), pioraS: c.config.pioraS };
+}
+
+/** O prometido no envio de cada rodada do pedido e a última previsão avisada (a comanda, a mesa e o link do pedido online). */
+export async function prometidosDoPedido(db: Banco, pedidoId: number): Promise<EstimativasDoPedido["prometido"]> {
   const prometido: EstimativasDoPedido["prometido"] = {};
   const r = await sql<{ rodada_id: number; previsto_para: Date; faixa_de: number; faixa_ate: number; ultima: Date | null; pronta_em: Date }>`
     SELECT e.rodada_id, e.previsto_para, e.faixa_de, e.faixa_ate, e.em + make_interval(secs => e.pronto_s) AS pronta_em,
@@ -369,7 +374,7 @@ export async function estimativasDoPedido(db: Banco, unidadeId: number, pedidoId
     WHERE ro.pedido_id = ${pedidoId} AND e.motivo = 'envio'`.execute(db);
   for (const x of r.rows)
     prometido[x.rodada_id] = { previstoPara: x.previsto_para.toISOString(), texto: textoDaFaixa({ de: x.faixa_de, ate: x.faixa_ate }), ultimaAvisada: x.ultima?.toISOString() ?? null, prontaEm: x.pronta_em.toISOString() };
-  return { rodadas, seEnviarAgora, prometido, pioraS: c.config.pioraS };
+  return prometido;
 }
 
 const esquemaDoPedido = z.object({ pedidoId: z.number({ error: "Pedido inválido." }).int().positive().max(MAIOR_ID) }).strict();

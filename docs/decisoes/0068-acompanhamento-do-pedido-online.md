@@ -1,0 +1,186 @@
+# 0068: acompanhamento do pedido online (E28 parte 1)
+
+- Data: 17/12/2026
+- Status: **aceita** (respostas do responsável em 17/12/2026). Branch `feat/e28-acompanhamento`, PR 344. **Sem migração**
+  (nenhuma tabela, coluna ou função nova; só uma permissão de leitura de coluna para a loja, aplicada a cada implantação).
+  H1, H2, H4, H5, H6, H8, H9 e H10 **aprovadas**; **H3 mudou** (o endereço da entrega aparece); **H7** fica como está, com a
+  devolução automática registrada. Revisão do PR 344: APROVADO COM AJUSTES, ajustes feitos (seção no fim).
+- Assunto da sessão: E28 parte 1, acompanhamento do pedido online ("ok" do responsável para iniciar a E28 em 17/12/2026).
+  RC-08 itens 6 e 7, "Aplicativo do cliente" e critério de aceite 6; RC-10 §7 e §8.
+
+## Contexto
+O RC-08 pede: depois de pagar, o cliente recebe a confirmação com um **link de acompanhamento** e vê as etapas
+(recebido → na fila → em preparo → pronto → saiu para entrega / pronto para retirada → entregue), a situação de cada
+item, a posição na fila e o horário previsto, **atualizados sozinhos**, sem ver dado de outro cliente (critério 6).
+
+O que já existia (lido antes de construir):
+- **O link** (`/pedido/<segredo>`, E27, decisão 0057): cada "Pagar" sorteia 32 bytes; o banco guarda só o resumo SHA-256
+  (`loja_pedido_link`); sem o segredo, nada. A página mostrava só o pagamento e o resumo, e parava de perguntar depois de
+  pago. "Meu pedido" era uma página "em construção (E28)".
+- **A produção**: a situação de cada item vem do último toque que vale no tablet (`producao_item_evento`, E14). A mesa
+  pelo QR (RC-20) já mostra "Na fila / Em preparo / Pronto" e a previsão ao cliente.
+- **A retirada** (E15): quando a produção termina, abre uma retirada; o atendente toca **Peguei** e **Entregue**; Pago e
+  Entregue fecham o pedido (`pedido_fim`). O pedido online já passa por isso (autor técnico da loja).
+- **A estimativa** (`estimativa.ts`, E16), com a capacidade por quem entrou nos tablets (decisão 0065): previsão de cada
+  rodada enviada, pedidos à frente e o prometido no envio (`rodada_estimativa`).
+- **O papel da loja** (`erp_loja`, decisão 0059) já lia tudo isso (pedido, itens, tickets, toques, retiradas, fim do
+  pedido, estimativa), porque o pagamento e a mesa precisam.
+- A **entrega pelo motoboy** (saída, código de confirmação) é da E29: hoje não existe "saiu para entrega" gravado.
+
+## Decisão
+1. **Um link só, o da E27.** Nada de link novo nem de estado novo: a página do pagamento vira também a do acompanhamento.
+   O id do pedido nunca abre nada. A confirmação da loja (a própria página do link, logo depois do "Pagar") ganha o
+   cartão **"Link do pedido"** (copiar e compartilhar, com o aviso de que quem tem o link vê o pedido).
+2. **A etapa é calculada** do que já está gravado (RC-01 e "estados separados"): pagamento confirmado (pago ou na fatura
+   do convênio) → `recebido`; alguma parte "Na fila" → `na_fila`; alguma em preparo, ou parte pronta e parte não →
+   `em_preparo`; toda a produção pronta → `pronto`; retirada com **Peguei** → `pronto_para_retirada`; **Entregue** (ou o
+   pedido fechado) → `entregue` na retirada e `saiu_para_entrega` na entrega (H4). Só o que passa pela cozinha decide a
+   etapa (a bebida da geladeira aparece "Pronto" e não adianta o pedido). O título do pagamento ("Pedido confirmado")
+   continua separado da etapa, num cartão próprio.
+3. **Cada item**: as partes que vão à cozinha (cada parte do combo no seu tipo), com o nome da parte (sem adicionais nem
+   observação) e a situação (Recebido, Na fila, Em preparo, Pronto). A leitura é a mesma das telas da cozinha.
+4. **Posição e previsão**: as da estimativa da cozinha (`estimarRodadaNoCenario`, capacidade por quem entrou), **mais o
+   prazo a mais da casa e, na entrega, o tempo do bairro** (a mesma conta que a loja mostrou antes de pagar). O horário é
+   arredondado **para cima de 5 em 5 minutos no relógio** (20:13 vira 20:15), para não ficar pulando a cada leitura; a
+   faixa encolhe sozinha. "A previsão mudou" aparece quando a cozinha passou do prometido no envio além do limite da casa
+   (o mesmo critério do aviso ao atendente). Pronto na entrega: embalagem + bairro. Saiu: hora da saída + tempo do bairro,
+   calculada na leitura em que a página vê "Saiu para entrega"; como ela para de perguntar aí (item 5), fica esse horário
+   com a contagem regressiva do próprio aparelho. Quem abrir (ou recarregar) o link depois desse horário vê "Deve chegar a
+   qualquer momento". Pronto para retirada e entregue: sem previsão.
+5. **Atualiza sozinho por leitura periódica** (H2; `proximaLeituraEmMs`): a cada 5 s enquanto o pedido anda, 3 s
+   enquanto o pagamento se resolve, 60 s com dinheiro a devolver ou com o cartão sem confirmação; **para** quando o pedido
+   termina (entregue, ou saiu para entrega: até a E29 nada mais muda) e quando não há mais o que acompanhar (devolvido,
+   vencido, recusado, cancelado); aba escondida não pergunta (volta na hora ao reaparecer); "muitos toques" espera 1
+   minuto. No servidor, a fila da unidade (a leitura pesada) fica até 5 s na memória e serve todos os
+   links juntos; a leitura em andamento é dividida. O resto é por pedido (meia dúzia de consultas pequenas).
+6. **O que a página mostra** (H3, como respondida): o **primeiro nome**; na entrega, o **endereço** (rua, número,
+   complemento e bairro; nada da referência nem do CEP); os itens, as etapas, a fila e a previsão; e os **valores deste
+   pedido** (o mesmo link é a tela do Pix e o recibo). Nunca telefone, nome de funcionário, id interno, outro pedido, CPF.
+   Um teste fecha a lista de campos: campo novo só entra de propósito.
+7. **Validade do link** (H6 e H7), num trecho SQL só (`linkVale`), na mesma consulta que acha o pedido (vencido responde
+   igual a inexistente):
+   - vale enquanto o pedido anda e **mais 24 h depois do fim** (fechado ou cancelado);
+   - com dinheiro **a devolver**, ou com o cartão **sem confirmação** (`incerto`: pode ter sido cobrado), vale até se
+     resolver e mais 24 h depois da devolução (o cliente vê "Pagamento devolvido");
+   - **nunca mais de 7 dias** depois do "Pagar" (pedido esquecido aberto);
+   - **conta apagada a pedido (LGPD) invalida na hora** todos os links dos pedidos dela.
+8. **"Não achei" é uma resposta só** (404, mesma mensagem): código errado, fora do formato, inventado, vencido ou da conta
+   apagada. "Não encontramos este pedido. Confira o link: ele vale até 24 horas depois da entrega."
+9. **Limites** (H8): por IP (120 por minuto, como antes), **por código** (60 por minuto: o mesmo link aberto em uns 3
+   aparelhos) e o fusível geral. Na tabela dos limites vai só um resumo do código, nunca ele.
+10. **Meu pedido e a conta** (H9): "Meu pedido" lista os pedidos feitos **neste aparelho** (o link fica guardado só no
+    navegador: até 10, por 7 dias) e, com a conta logada, **"Seus pedidos"** (também em Sua conta). Como o banco não
+    guarda o segredo puro, o **"Acompanhar" da conta pede um link novo** (só para pedido da própria conta, com o link
+    ainda valendo; o mesmo teto de 20 links por pedido do "Pagar", sob a mesma trava); o aparelho guarda o link novo para
+    não pedir outro. Pedido de outra conta ou de convidado: "não encontrado". A lista da conta identifica cada pedido por
+    um número (`ref`) que só serve, com a sessão da própria conta, para pedir esse link; sozinho, não abre nada.
+11. **O papel da loja** não ganha tabela nem função: só a coluna `loja_estorno.estornado_em` (a hora da devolução, para a
+    regra do item 7). Nem o valor, nem os identificadores do provedor. Nenhuma função SECURITY DEFINER nova: a loja já
+    lia o que o acompanhamento usa (a lista de funções da loja em `papeis-regras.ts` e no `ensaio-local.sh` não muda).
+
+## Respostas do responsável (17/12/2026)
+- **H1, H2, H4, H5, H6, H8, H9 e H10: aprovadas.**
+- **H3 mudou:** "mostra normal igual quando tiver entrega do motoboy, mostra o que é fundamental". Na entrega, o link mostra
+  o endereço completo de entrega (rua, número, complemento, bairro). Telefone, nome de funcionário e número interno
+  continuam fora.
+- **H7:** ele quer a devolução **na hora e automática**. Já é assim desde a decisão 0058 (o worker devolve sozinho pela
+  porta do provedor, sem ninguém da loja tocar em nada); nada mudou no comportamento. O link vale até o cliente ver
+  **"Pagamento devolvido"** e mais 24 h.
+
+## Hipóteses (enviadas para o "ok"; respostas acima)
+- **H1.** O mesmo link da E27 serve de link de acompanhamento (o cliente já o recebe na tela, logo depois de pagar).
+- **H2.** Leitura periódica (5 s) em vez de SSE. Motivos: (a) a previsão muda com o tempo e com os pedidos dos outros,
+  então teria de ser recalculada de tempos em tempos mesmo com SSE; (b) as mudanças vêm de vários caminhos (tablet,
+  elevador, retirada, pagamento, devolução) e só os tickets avisam pelo banco hoje; (c) uma conexão aberta por cliente
+  segura um processo da loja e passa por proxy, celular que dorme e troca de rede; a leitura periódica atravessa tudo isso,
+  respeita o limite por código e não precisa de nada além do PostgreSQL (decisão 0003). Os avisos por notificação (parte
+  3) cuidam do "avisar sem a página aberta".
+- **H3.** A página mostra o **total e os valores deste pedido** (é também a tela do Pix e o recibo) e, na entrega, **só o
+  nome do bairro**. Sem rua, número, complemento nem telefone. **Mudou na resposta:** o endereço aparece (ver acima).
+- **H4.** Até a E29 (motoboy com código de confirmação), o **Entregue da casa num pedido de entrega** quer dizer
+  "entregue ao entregador": o cliente vê **"Saiu para entrega"**, nunca "Entregue" (seria mentira com o pedido na rua). A
+  etapa "Entregue" da entrega chega com a E29.
+- **H5.** Na retirada, **"Pronto para retirada"** começa no **Peguei** do atendente (o pedido saiu da cozinha e está no
+  balcão); antes disso é "Pronto".
+- **H6.** O link vale **24 h depois do fim** do pedido, e **no máximo 7 dias** depois do "Pagar".
+- **H7.** Com dinheiro **a devolver**, o link vale até a devolução e mais 24 h (o cliente acompanha o dinheiro voltando).
+- **H8.** Limite **por código: 60 por minuto** (uns 3 aparelhos no mesmo link); por IP continua 120.
+- **H9.** "Meu pedido" guarda os links **no navegador** (10, por 7 dias); a conta pede **link novo** a cada aparelho novo.
+- **H10.** O horário previsto é arredondado para cima de 5 em 5 minutos **no relógio**, com a faixa ("20 a 30 min").
+
+## Alternativas descartadas
+- **SSE (ou WebSocket) com LISTEN/NOTIFY:** ver H2. Fica como evolução se a leitura periódica pesar (medir antes).
+- **Um segundo link só para acompanhar, ou guardar o segredo cifrado:** o primeiro duplica o que já existe; o segundo
+  pediria a chave do cofre na loja pública (que não a recebe, decisão 0057).
+- **Função SECURITY DEFINER para o acompanhamento:** a loja já lê essas tabelas para o pagamento e a mesa; uma função
+  não reduziria o que o papel alcança e seria mais uma lista para manter.
+- **Mostrar "Entregue" na entrega com o Entregue da casa:** ver H4.
+- **Usar o id do pedido na conta como link:** nunca; a conta só pede um link novo, sob a sessão dela.
+
+## Consequências
+- A página do link passa a perguntar enquanto o pedido anda (antes parava no "pago"). Com o limite por código e a fila
+  guardada por 5 s, o custo é baixo (meia dúzia de consultas pequenas por leitura).
+- A etapa "Entregue" da entrega e o "saiu para entrega" com hora exata dependem da E29. A previsão da entrega usa o tempo
+  do bairro como estava no "Pagar".
+- "Meu pedido" num aparelho logado mostra o pedido pago com a conta só em "Seus pedidos" (o link guardado fica marcado
+  como da conta e sai do aparelho quando a conta sai).
+- Pendência que continua: a exclusão a pedido do **convidado** (sem conta) não existe ainda (0057); o link dele vence
+  sozinho em 24 h depois do fim.
+- As partes 2 (aplicativo instalável) e 3 (avisos por notificação) da E28 vêm depois.
+
+## Critério de aceite e evidência
+- `packages/dominio/testes/loja-acompanhar.teste.ts` (no papel `erp_loja`): o link certo mostra o pedido com só os
+  campos permitidos; código errado, trocado numa letra, só com o número do pedido, de outro formato: nada; o de outro
+  pedido mostra só aquele; as etapas avançam com o tablet, o Peguei e o Entregue (retirada e entrega); ler 20 vezes não
+  gera baixa nem ticket; validade de 24 h, 7 dias e a devolução; posição e previsão iguais às da estimativa (+ prazo a
+  mais + bairro) e a fila que anda; "a previsão mudou"; a conta só abre os próprios pedidos, com o teto de links; a
+  exclusão da conta invalida os links; o papel da loja só lê a hora da devolução.
+- `apps/loja/testes/acompanhar-api.teste.ts`: a mesma resposta 404 para todo "não achei", sem cache e fora da busca; o
+  limite por código (de IPs diferentes e sem IP) e por IP; o código nunca na tabela dos limites; o "Acompanhar" da conta
+  (Origin, outra conta, sem conta).
+- `apps/gestao/testes-tela/loja-acompanhar.spec.ts` (celular claro/retirada e computador escuro/entrega): a página se
+  atualiza sozinha a cada etapa, sem recarregar; com a aba escondida, não pergunta; terminou, para; o link copia; o
+  mínimo na tela; link errado; "Meu pedido"; o "Acompanhar" da conta de outro aparelho.
+- Mutações (uma por regra de segurança) fazem algum teste falhar (registradas no relatório da sessão).
+
+## Revisão do PR 344 (17/12/2026): APROVADO COM AJUSTES, ajustes feitos
+- **M1 (regressão):** o "Pagar" repetido com a chave de um carrinho cujo pedido já tinha o link vencido (8 dias, ou a conta
+  apagada) gravava um link a mais que não abria e dava 500 ("Pedido online sumiu depois de gravado"); o aparelho não
+  trocava a chave e o carrinho ficava preso. Agora, sob a mesma trava da chave, o "Pagar" confere se o link vale: se não,
+  responde 409 com "Este carrinho já virou um pedido, que já terminou. Toque em Pagar de novo para fazer um pedido novo."
+  sem gravar nada, e a loja troca a chave do carrinho. A leitura final do "Pagar" também não dá mais 500.
+- **M2:** "Sair deste aparelho", "Sair de todos" e "Apagar a conta" tiram do aparelho os links guardados que vieram da conta
+  (lista da conta) ou que foram pagos com ela logada. Os pedidos de convidado feitos no aparelho ficam.
+- **M3:** os testes passam a pegar o prazo a mais da casa (30 min no teste, conferido por baixo) e a releitura da fila
+  guardada quando o pedido ainda não estava nela.
+- **B1:** o teste de tela cria a configuração da loja online se o banco não tiver nenhuma.
+- **B2:** a página para de perguntar depois de "Saiu para entrega" (até a E29 nada mais muda) e, com dinheiro a devolver,
+  pergunta a cada 60 s (antes, a cada 3 s, às vezes por dias).
+- **B3:** aceito como está (item 10 desta decisão: "Meu pedido" guarda os links no navegador e a conta pede um link novo
+  por uma referência que só vale com a sessão da própria conta).
+- **B4:** o cartão sem confirmação (`incerto`) com o pedido encerrado há mais de 24 h fazia o link vencer e voltar a valer
+  quando ele virava "a devolver". Agora conta como pendente (vale até se resolver, com o teto de 7 dias).
+
+## Revisão do PR 344, 2ª rodada (18/12/2026): APROVADO COM AJUSTES, ajustes feitos
+1. **(médio)** Os links da conta (agora com rua e número) voltavam a aparecer em "Meu pedido" nos OUTROS aparelhos quando a
+   sessão terminava por fora ("Sair de todos" em outro aparelho, sessão vencida). Agora, sempre que "Meu pedido" ou "Sua
+   conta" veem que a conta não está mais no aparelho, os links dela saem dali; "Sair" e "Sair de todos" apagam os links
+   ANTES de falar com o servidor (vale com erro na resposta). Sem resposta do servidor, os links da conta não aparecem.
+2. O cartão sem confirmação continua sendo perguntado (a cada 60 s), porque ainda pode mudar (B4).
+3. Itens 4 e 5 desta decisão alinhados com o comportamento (para depois de "Saiu para entrega").
+4. A loja reconhece o "carrinho encerrado" por um código na resposta (`motivo: "carrinho_encerrado"`, de uma lista fechada
+   de motivos públicos; os outros dados do erro nunca saem da loja), não pelo texto. Teste de tela: depois do 409, a chave
+   do carrinho muda e o próximo "Pagar" faz outro pedido.
+5. O "carrinho encerrado" só sai no caminho da chave REPETIDA. O pedido recém-gravado pelo próprio "Pagar" sempre recebe a
+   resposta (com o Pix), mesmo que o link deixe de valer no mesmo instante (ex.: a conta apagada ao mesmo tempo): trocar a
+   chave com a cobrança já criada deixaria o cliente pagar duas vezes.
+6. Texto neutro: "Este carrinho já virou um pedido. Toque em Pagar de novo para fazer um pedido novo." (nem sempre o
+   pedido terminou: a conta pode ter sido apagada ou ter passado do teto de 7 dias).
+7. O aviso do cartão "Link do pedido" diz, na entrega, que quem tiver o link vê também o endereço.
+8. **A chave do carrinho funciona como senha do pedido** (registro, sem mudança de código): quem tem a chave e repete o
+   "Pagar" recebe um link novo do mesmo pedido (a idempotência da E27), e o link mostra, na entrega, o endereço. A chave é
+   sorteada pelo gerador seguro do navegador (`crypto.randomUUID`, cerca de 122 bits; sem ele, 24 bytes
+   sorteados), fica só no aparelho (no banco, em
+   texto, como a idempotência pede) e troca depois de cada "Pagar" que deu certo. O servidor aceita chaves a partir de 8
+   letras: uma tela que não seja a nossa poderia escolher uma chave fraca, mas só exporia o próprio pedido dela.
+

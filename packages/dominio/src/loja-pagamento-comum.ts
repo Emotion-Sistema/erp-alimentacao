@@ -2,6 +2,7 @@
  * Pagamento online da loja (E27, decisão 0057): as partes sem banco, usadas pela loja do cliente e pelo servidor.
  * Dinheiro sempre em centavos inteiros.
  */
+import type { AcompanhamentoDoPedido } from "./loja-acompanhar-comum";
 
 /** Como o cliente vê o pedido online (pelo link de acompanhamento). */
 export type SituacaoDoPedidoOnline =
@@ -19,8 +20,25 @@ export type SituacaoDoPedidoOnline =
 
 export type FormaOnline = "pix" | "cartao";
 
+/**
+ * O que a página do link mostra (decisão 0068: o mínimo). Do cliente, só o primeiro nome; da entrega, o endereço (rua,
+ * número, complemento e bairro; H3 respondida em 17/12/2026), nunca o telefone; os valores são os DESTE pedido (o mesmo
+ * link é a tela do pagamento e o recibo).
+ * Nenhum id interno, nome de funcionário ou dado de outro pedido.
+ */
 export type PedidoOnlinePublico = {
   situacao: SituacaoDoPedidoOnline;
+  /** O primeiro nome de quem pediu ("Pedido de Ana"). */
+  nome: string | null;
+  /** Entrega: o nome do bairro. Retirada: nulo. */
+  bairro: string | null;
+  /**
+   * Entrega: o endereço que importa para receber (rua, número e complemento; o bairro fica em `bairro`). Resposta do
+   * responsável à H3 (17/12/2026): "mostra o que é fundamental". Nunca o telefone. Retirada: nulo.
+   */
+  endereco: { rua: string; numero: string; complemento: string | null } | null;
+  /** Etapas, itens, fila e previsão (E28): só depois de confirmado (pago, ou na fatura do convênio). */
+  acompanhamento: AcompanhamentoDoPedido | null;
   /** Pix ou cartão (E27 parte 2). Nulo: sem cobrança online (a empresa do convênio paga tudo; parte 3). */
   forma: FormaOnline | null;
   /** A frase para o cliente. */

@@ -21,6 +21,8 @@ import {
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 import type { RespostaDoPagar } from "@erp/dominio/loja-pagamento";
+import { MOTIVO_CARRINHO_ENCERRADO } from "@erp/dominio/loja-acompanhar";
+import { guardarPedido } from "../meu-pedido/guardados";
 
 const GUARDADO = "emotion-loja-carrinho-v1";
 const ESPERA_REVISAO_MS = 400;
@@ -30,7 +32,7 @@ type Endereco = { rua: string; numero: string; complemento: string; referencia: 
 type Cliente = { nome: string; telefone: string };
 type Carrinho = { chave: string; linhas: Linha[]; receber: FormaDeReceber; bairroId: number | null; endereco: Endereco; cliente: Cliente };
 type SituacaoDaConta = { conta: ContaDoCliente | null; entrarDisponivel: boolean };
-type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
+type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string; motivo?: string };
 
 const ENDERECO_VAZIO: Endereco = { rua: "", numero: "", complemento: "", referencia: "", cep: "" };
 /** A chave do carrinho é o segredo do pedido neste aparelho: sempre sorteada pelo gerador seguro do navegador. */
@@ -64,8 +66,8 @@ const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: 
 async function chamar<T>(url: string, corpo?: unknown): Promise<Resposta<T>> {
   try {
     const r = await fetch(url, corpo === undefined ? { cache: "no-store" } : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corpo) });
-    const j = (await r.json().catch(() => ({}))) as { mensagem?: string };
-    return { ok: r.ok, status: r.status, dados: r.ok ? (j as T) : undefined, mensagem: r.ok ? "" : (j.mensagem ?? "Algo deu errado. Tente de novo.") };
+    const j = (await r.json().catch(() => ({}))) as { mensagem?: string; motivo?: string };
+    return { ok: r.ok, status: r.status, dados: r.ok ? (j as T) : undefined, mensagem: r.ok ? "" : (j.mensagem ?? "Algo deu errado. Tente de novo."), motivo: r.ok ? undefined : j.motivo };
   } catch {
     return { ok: false, status: 0, mensagem: "Sem conexão. Confira a internet e tente de novo." };
   }
@@ -275,9 +277,14 @@ export function Loja() {
     if (!r.ok || !r.dados) {
       setPagando(false);
       setErroPagar(r.mensagem);
+      // Esta chave já virou um pedido cujo link não vale mais (decisão 0068, revisão M1): chave nova, o próximo Pagar faz
+      // outro pedido. Pelo motivo da resposta, nunca pelo texto.
+      if (r.motivo === MOTIVO_CARRINHO_ENCERRADO) mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
       return;
     }
     mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
+    // O link fica em "Meu pedido"; pago com a conta logada, ele sai do aparelho junto com a conta.
+    guardarPedido(r.dados.acompanhar, { daConta: logado });
     // Cartão recusado (nada cobrado) ou sem confirmação da operadora (se cobrado, volta sozinho): fica no carrinho, já com
     // uma chave nova, para tentar outro cartão ou o Pix.
     if (r.dados.pedido.situacao === "recusado" || r.dados.pedido.situacao === "sem_confirmacao") {
