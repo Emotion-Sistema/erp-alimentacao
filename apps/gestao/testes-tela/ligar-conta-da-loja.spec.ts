@@ -91,6 +91,40 @@ test("Minha conta leva à tela; sócio também gera (todos os funcionários, H15
   await expect(page.getByTestId("codigo-gerado")).toBeVisible();
 });
 
+for (const t of [TAMANHOS[0], TAMANHOS[2]]) {
+  test(`no ${t.nome}: o contador externo não tem a tela (decisão 0062, H7): fora da conta, de Minha conta e da busca; a página e a rota recusam`, async ({ page }) => {
+    await page.setViewportSize({ width: t.width, height: t.height });
+    const link = page.locator("#casca-conta").getByRole("link", { name: "Ligar minha conta da loja online" });
+    // A prova de que o seletor acha o item: o motoboy (um cargo de função, como o contador) tem.
+    await entrar(page, "motoboy");
+    await abrirConta(page);
+    await expect(link).toHaveCount(1);
+    await page.context().clearCookies();
+
+    await entrar(page, "contador");
+    await abrirConta(page);
+    await expect(page.locator("#casca-conta").getByRole("link", { name: "Minha conta" })).toHaveCount(1);
+    await expect(link).toHaveCount(0);
+    await page.goto("/minha-conta");
+    await expect(page.getByRole("heading", { level: 1, name: "Minha conta" })).toBeAttached();
+    await expect(page.getByTestId("ir-para-loja-online")).toHaveCount(0);
+    await semEstouroDeLargura(page);
+    // A busca geral (a mesma rota da tela) não oferece o atalho.
+    const busca = await page.request.get("/api/busca?q=loja%20online");
+    expect(busca.status()).toBe(200);
+    expect(JSON.stringify(await busca.json())).not.toContain("/minha-conta/loja-online");
+    // Digitando o endereço: a tela recusa, sem o conteúdo; a rota responde 403 e nada é gravado.
+    await page.goto("/minha-conta/loja-online");
+    await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
+    await expect(page.getByTestId("passo-a-passo")).toHaveCount(0);
+    await semEstouroDeLargura(page);
+    const antes = consultar("SELECT count(*) FROM loja_codigo_funcionario WHERE usuario_id = (SELECT id FROM usuario WHERE login = 'contador')");
+    expect((await page.request.get("/api/eu/loja-online")).status()).toBe(403);
+    expect((await page.request.post("/api/eu/loja-online/codigo", { data: {} })).status()).toBe(403);
+    expect(consultar("SELECT count(*) FROM loja_codigo_funcionario WHERE usuario_id = (SELECT id FROM usuario WHERE login = 'contador')")).toBe(antes);
+  });
+}
+
 test("erro ao ler mostra a mensagem e \"Tentar de novo\"; o carregando aparece antes", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await entrar(page, "caixa");
