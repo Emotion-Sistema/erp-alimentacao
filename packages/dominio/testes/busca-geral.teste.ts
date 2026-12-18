@@ -143,6 +143,15 @@ describe("telas pelos nomes de antes (conferência final da 0042): Configuraçõ
     for (const a of [gerente, caixa, atendente, cozinheira]) expect(await caminhos(a, "minha conta"), a.cargoAtivo!).toContain("/minha-conta");
   });
 
+  it("Ligar minha conta da loja online: os funcionários acham; o contador externo, não (decisão 0062, H7)", async () => {
+    for (const a of [gerente, caixa, atendente, cozinheira]) expect(await caminhos(a, "loja online"), a.cargoAtivo!).toContain("/minha-conta/loja-online");
+    const contador = await atorDoCargo(db, "contador");
+    expect(await caminhos(contador, "loja online")).not.toContain("/minha-conta/loja-online");
+    expect(await caminhos(contador, "ligar minha conta")).not.toContain("/minha-conta/loja-online");
+    // Minha conta continua.
+    expect(await caminhos(contador, "minha conta")).toContain("/minha-conta");
+  });
+
   it("a mesma permissão da tela de destino: o supervisor não acha Turnos nem Ajustes do caixa; o caixa, nenhuma Configuração", async () => {
     expect(await caminhos(supervisor, "turnos")).not.toContain("/configuracoes?secao=loja&tela=turnos");
     expect(await caminhos(supervisor, "ajustes do caixa")).not.toContain("/configuracoes?secao=caixa&tela=caixa");

@@ -811,11 +811,12 @@ describe("o contador externo nunca tem o desconto (migração 0084; responsável
         throw new Error("desfaz");
       }),
     ).rejects.toThrow(/sem a chave "sim"/);
-    // O código gerado antes não liga outra conta ("sem_desconto"); como contador, não se gera código novo.
+    // O código gerado antes não liga outra conta ("sem_desconto"); como contador, não se gera código novo (nem a ação ele
+    // tem: decisão 0062, H7).
     const c = await novaConta();
     expect((await erroDe(ligarContaAoFuncionario(loja, c.segredo, { codigo }, origem))).codigo).toBe("sem_permissao");
     expect((await sql<{ resultado: string }>`SELECT resultado FROM loja_codigo_tentativa WHERE conta_id = ${c.contaId}`.execute(db)).rows).toEqual([{ resultado: "sem_desconto" }]);
-    expect((await erroDe(gerarMeuCodigoDaLoja(db, await atorDoCargo(db, "contador", f.login), {}))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
+    expect((await erroDe(gerarMeuCodigoDaLoja(db, await atorDoCargo(db, "contador", f.login), {}))).codigo).toBe("sem_permissao");
     // Caixa: recusa, nada gravado.
     expect(((await descontoNoCaixa(f)) as ErroDeRegra).message).toBe(FUNCIONARIO_SEM_DESCONTO(f.nome));
 
