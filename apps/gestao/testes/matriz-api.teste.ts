@@ -249,8 +249,8 @@ const ROTAS: Rota[] = [
   // supervisor e caixa; H2 respondida em 18/12/2026); cancelar e descartar com fiscal.cancelar (sócios, administrador e
   // gerente); a configuração e o cadastro fiscal dos produtos com fiscal.configurar (sócios e administrador). Ver o
   // cadastro fiscal do produto: quem vê os cadastros.
-  { metodo: "GET", caminho: "/api/fiscal/notas", acao: "fiscal.emitir", ou: ["fiscal.ver"], chamar: (c) => r.verNotasFiscais(req("/api/fiscal/notas", "GET", c)) },
-  { metodo: "GET", caminho: "/api/fiscal/nota", acao: "fiscal.emitir", ou: ["fiscal.ver"], chamar: (c) => r.verNotaFiscal(req(`/api/fiscal/nota?id=${INEXISTENTE}`, "GET", c)) },
+  { metodo: "GET", caminho: "/api/fiscal/notas", acao: "fiscal.ver", ou: ["fiscal.emitir"], chamar: (c) => r.verNotasFiscais(req("/api/fiscal/notas", "GET", c)) },
+  { metodo: "GET", caminho: "/api/fiscal/nota", acao: "fiscal.ver", ou: ["fiscal.emitir"], chamar: (c) => r.verNotaFiscal(req(`/api/fiscal/nota?id=${INEXISTENTE}`, "GET", c)) },
   { metodo: "POST", caminho: "/api/fiscal/nota/reenviar", acao: "fiscal.emitir", chamar: (c) => r.reenviarNotaFiscal(req("/api/fiscal/nota/reenviar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/fiscal/nota/cancelar", acao: "fiscal.cancelar", chamar: (c) => r.cancelarNotaFiscal(req("/api/fiscal/nota/cancelar", "POST", c, {})) },
   { metodo: "POST", caminho: "/api/fiscal/nota/descartar", acao: "fiscal.cancelar", chamar: (c) => r.descartarNotaFiscal(req("/api/fiscal/nota/descartar", "POST", c, {})) },

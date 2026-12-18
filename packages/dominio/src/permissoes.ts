@@ -154,11 +154,14 @@ export const ACOES = [
   // H2 respondida pelo responsável em 18/12/2026 ("Supervisor e caixa podem emitir, já que são eles que recebem dos
   // clientes"): a antiga fiscal.operar virou duas.
   // - fiscal.emitir: reenviar a nota rejeitada e "Emitir de novo" (a última cancelada ou descartada, a conta paga). Gerência,
-  //   supervisor e caixa. Quem tem só esta (sem fiscal.ver) vê na tela Notas fiscais só as notas de HOJE da loja, sem
-  //   valores (nem total, nem venda, nem conversas com o emissor): o supervisor não vê valores de venda (decisão 0042) e o
-  //   caixa não pode somar o dia (fechamento cego, decisão 0039).
-  // - fiscal.cancelar: pedir o cancelamento dentro do prazo e descartar a nota nunca autorizada. Sócios, administrador e
-  //   gerente (como antes). Os alertas do fiscal vão para quem tem esta (a gerência cancela; H3 da 0048).
+  //   supervisor e caixa. Quem tem só esta (sem fiscal.ver) vê na tela Notas fiscais só as notas de HOJE da loja (fuso da
+  //   unidade), sem valores (nem total, nem venda, nem conversas com o emissor, nem valores no motivo): o supervisor não vê
+  //   valores de venda (decisão 0042) e o caixa não pode somar o dia (fechamento cego, decisão 0039). Emitir de novo a
+  //   nota que a gerência cancelou ou descartou pede também fiscal.cancelar (hipótese 12 da 0048, revista na revisão do
+  //   PR 350): o supervisor e o caixa só emitem de novo a descartada pelo sistema.
+  // - fiscal.cancelar: pedir o cancelamento dentro do prazo, descartar a nota nunca autorizada e emitir de novo a nota que
+  //   a gerência cancelou ou descartou. Sócios, administrador e gerente. Os alertas do fiscal vão para quem tem esta (a
+  //   gerência cancela; H3 da 0048).
   "fiscal.ver",
   "fiscal.emitir",
   "fiscal.cancelar",

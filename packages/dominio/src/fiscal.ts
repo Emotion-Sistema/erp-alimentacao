@@ -118,18 +118,53 @@ async function daUnidade(db: Banco, ator: Ator | null, acao: "fiscal.ver" | "fis
 
 /**
  * Quem tem fiscal.emitir sem fiscal.ver (supervisor e caixa; decisão 0048, H2 respondida em 18/12/2026) vê as notas de
- * forma restrita: só as de hoje da loja (dia de São Paulo) e sem valores. O supervisor não vê valores de venda (decisão
+ * forma restrita: só as de hoje da loja (no fuso da unidade) e sem valores. O supervisor não vê valores de venda (decisão
  * 0042) e o caixa não pode somar o dia (fechamento cego, decisão 0039); a nota não guarda o terminal, e o supervisor
- * cuida de todos os caixas, por isso o recorte é o dia da loja, não o turno.
+ * cuida de todos os caixas, por isso o recorte é o dia da loja, não o turno. Num turno que passa da meia-noite, as notas
+ * de antes da meia-noite somem da tela deles (ficam com a gerência).
  */
 const ehRestrito = (quem: Ator) => !pode(quem.cargoAtivo, "fiscal.ver");
-/** As notas pedidas hoje (dia de São Paulo): o recorte de quem vê restrito. */
-const deHoje = sql`d.criado_em >= ((clock_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date)::timestamp AT TIME ZONE 'America/Sao_Paulo'`;
+/** As notas pedidas hoje, no fuso da unidade da nota (`unidade.fuso_horario`): o recorte de quem vê restrito. */
+const deHoje = sql`d.criado_em >= (SELECT ((clock_timestamp() AT TIME ZONE u.fuso_horario)::date)::timestamp AT TIME ZONE u.fuso_horario FROM unidade u WHERE u.id = d.unidade_id)`;
 
-/** Ver as notas: com fiscal.ver, todas da loja; sem ela, com fiscal.emitir, só as de hoje e sem valores (ehRestrito). */
+/**
+ * Ver as notas: com fiscal.ver, todas da loja; sem ela, com fiscal.emitir, só as de hoje e sem valores (ehRestrito). Quem
+ * não tem nenhuma das duas é recusado pela ação de ver (fiscal.ver), e é ela que fica na auditoria.
+ */
 async function quemVeAsNotas(db: Banco, ator: Ator | null, alvoId?: number) {
-  return daUnidade(db, ator, ator && pode(ator.cargoAtivo, "fiscal.ver") ? "fiscal.ver" : "fiscal.emitir", "fiscal_documento", alvoId);
+  const soEmite = !!ator && !pode(ator.cargoAtivo, "fiscal.ver") && pode(ator.cargoAtivo, "fiscal.emitir");
+  return daUnidade(db, ator, soEmite ? "fiscal.emitir" : "fiscal.ver", "fiscal_documento", alvoId);
 }
+
+/**
+ * O motivo como quem vê restrito recebe (decisão 0048, H2; achado da revisão do PR 350): o texto do emissor pode repetir
+ * valores ("R$ 25,00", "vNF=25.00"), e o supervisor e o caixa não veem valores. Troca por "[valor]" o que tem cara de
+ * dinheiro: "R$" com número, número com vírgula e dois decimais, e número com ponto e dois decimais (um número no meio de
+ * outro, como o NCM "2106.90.90", fica). Pode esconder um número que não é dinheiro (ex.: a versão "4.00" do leiaute):
+ * para eles, melhor esconder a mais. A gerência vê inteiro.
+ */
+export function motivoSemValores(motivo: string | null): string | null {
+  if (!motivo) return motivo;
+  return motivo
+    .replace(/R\$\s*-?\d+(?:[.,]\d+)*/g, "[valor]")
+    .replace(/(?<![\d.,])\d{1,3}(?:\.\d{3})*,\d{2}(?![.,]?\d)/g, "[valor]")
+    .replace(/(?<![\d.,])\d+\.\d{2}(?![.,]?\d)/g, "[valor]");
+}
+
+/**
+ * A nota cancelada ou descartada por uma decisão da gerência (decisão 0048, H12): cancelada (o cancelamento só é pedido
+ * por pessoa, com fiscal.cancelar) ou descartada por pessoa ("Descartar" ou "Descartar (conferido no portal)"). A
+ * descartada pelo sistema (a conta mudou, ou o emissor nunca a recebeu) não é decisão de ninguém.
+ */
+async function decididaPelaGerencia(trx: Banco, documentoId: number, situacao: SituacaoDaNota): Promise<boolean> {
+  if (situacao === "cancelada") return true;
+  if (situacao !== "descartada") return false;
+  const e = (await sql<{ origem: string }>`SELECT origem FROM fiscal_documento_evento WHERE documento_id = ${documentoId} AND situacao = 'descartada' ORDER BY id DESC LIMIT 1`.execute(trx)).rows[0];
+  return e?.origem === "pessoa";
+}
+/** A recusa de "Emitir de novo" para quem só emite (H12): a mensagem diz quem decidiu. */
+const SO_A_GERENCIA_EMITE_DE_NOVO = (situacao: SituacaoDaNota) =>
+  `Esta nota foi ${situacao === "cancelada" ? "cancelada" : "descartada"} pela gerência; só a gerência emite de novo.`;
 
 // ---------------------------------------------------------------- configuração da loja
 
@@ -1167,7 +1202,7 @@ const naLista = (x: LinhaDaNota, mesas: Map<string, string>, ve: { funcionario: 
   totalCentavos: ve.valores ? x.total_centavos : null,
   criadaEm: new Date(x.criado_em).toISOString(),
   atualizadaEm: new Date(x.desde).toISOString(),
-  motivo: x.motivo,
+  motivo: ve.valores ? x.motivo : motivoSemValores(x.motivo),
   aInutilizar: x.numeracao === "sistema" && x.situacao === "descartada",
 });
 
@@ -1199,8 +1234,18 @@ export async function listarNotas(db: Banco, ator: Ator | null, filtro: unknown 
   return r.rows.map((x) => naLista(x, mesas, ve));
 }
 
-async function lerDetalhe(db: Banco, quem: Ator & { unidadeId: number }, documentoId: number, emissor: EmissorFiscal | null): Promise<DetalheDaNota> {
-  // Só fiscal.emitir (supervisor e caixa): a nota de hoje, sem o valor, sem a venda e sem as conversas com o emissor.
+/**
+ * O detalhe da nota. Só fiscal.emitir (supervisor e caixa): sem o valor, sem a venda e sem as conversas com o emissor, e só
+ * a nota de hoje, menos logo depois de uma ação dele (`depoisDaAcao`): a nota que ele acabou de tocar volta sempre, mesmo
+ * se a meia-noite passou entre a ação e a leitura (a ação já conferiu o recorte).
+ */
+async function lerDetalhe(
+  db: Banco,
+  quem: Ator & { unidadeId: number },
+  documentoId: number,
+  emissor: EmissorFiscal | null,
+  depoisDaAcao = false,
+): Promise<DetalheDaNota> {
   const restrito = ehRestrito(quem);
   const x = (
     await sql<
@@ -1219,7 +1264,7 @@ async function lerDetalhe(db: Banco, quem: Ator & { unidadeId: number }, documen
     >`
       ${selectDaNota(sql`, d.referencia, d.quitada_id, d.sequencia, d.venda, a.chave, a.protocolo, a.em AS autorizada_em, a.autorizada_em AS hora_do_emissor,
         clock_timestamp() AS agora, (SELECT max(sequencia) FROM fiscal_documento o WHERE o.pedido_id = d.pedido_id) AS ultima_sequencia`)}
-      WHERE d.id = ${documentoId} AND d.unidade_id = ${quem.unidadeId} ${restrito ? sql`AND ${deHoje}` : sql``}`.execute(db)
+      WHERE d.id = ${documentoId} AND d.unidade_id = ${quem.unidadeId} ${restrito && !depoisDaAcao ? sql`AND ${deHoje}` : sql``}`.execute(db)
   ).rows[0];
   if (!x) throw new ErroDeRegra("nao_encontrado", "Nota não encontrada.");
   const historico = (
@@ -1231,7 +1276,7 @@ async function lerDetalhe(db: Banco, quem: Ator & { unidadeId: number }, documen
     por: h.nome ?? (h.origem === "provedor" ? "o emissor" : h.origem === "local" ? "a conferência do cadastro" : "o sistema"),
     em: new Date(h.em).toISOString(),
     codigo: h.codigo,
-    motivo: h.motivo,
+    motivo: restrito ? motivoSemValores(h.motivo) : h.motivo,
   }));
   const envios: EnvioDaNota[] = restrito
     ? []
@@ -1270,7 +1315,15 @@ async function lerDetalhe(db: Banco, quem: Ator & { unidadeId: number }, documen
     podeDescartar: cancela && descartavel,
     podeDescartarConferido:
       pode(quem.cargoAtivo, "fiscal.configurar") && !descartavel && (x.situacao === "pendente" || x.situacao === "enviando" || x.situacao === "rejeitada") && (await minutosParaConferir(db, documentoId)) === 0,
-    podeEmitirDeNovo: emite && !viva && x.sequencia === x.ultima_sequencia && conta?.tipo === "quitada" && conta.total > 0 && config.emissaoLigada,
+    // H12: a nota cancelada ou descartada pela gerência só a gerência (fiscal.cancelar) emite de novo.
+    podeEmitirDeNovo:
+      emite &&
+      !viva &&
+      x.sequencia === x.ultima_sequencia &&
+      conta?.tipo === "quitada" &&
+      conta.total > 0 &&
+      config.emissaoLigada &&
+      (cancela || !(await decididaPelaGerencia(db, documentoId, x.situacao))),
     avisoDaConta: viva && contaMudou ? "A conta deste pedido mudou depois desta nota (estorno ou novo Pago): ela não vale para a conta de agora." : null,
     simulacao: emissor?.simulacao ?? false,
   };
@@ -1283,13 +1336,13 @@ export async function verNota(db: Banco, ator: Ator | null, dados: unknown, emis
 }
 
 /**
- * Trava o pedido e o documento da loja de quem pede (ação de pessoa). Quem vê restrito (só fiscal.emitir) só alcança as
- * notas de hoje: as outras são "não encontrada", como na lista.
+ * Trava o pedido e o documento da loja de quem pede (ação de pessoa). `soDeHoje` (quem vê restrito, só fiscal.emitir): só
+ * alcança as notas de hoje; as outras são "não encontrada", como na lista.
  */
-async function documentoDaLoja(trx: Banco, documentoId: number, quem: Ator & { unidadeId: number }) {
+async function documentoDaLoja(trx: Banco, documentoId: number, unidadeId: number, soDeHoje: boolean) {
   const d = (
     await sql<{ pedido_id: number }>`
-      SELECT pedido_id FROM fiscal_documento d WHERE d.id = ${documentoId} AND d.unidade_id = ${quem.unidadeId} ${ehRestrito(quem) ? sql`AND ${deHoje}` : sql``}`.execute(trx)
+      SELECT pedido_id FROM fiscal_documento d WHERE d.id = ${documentoId} AND d.unidade_id = ${unidadeId} ${soDeHoje ? sql`AND ${deHoje}` : sql``}`.execute(trx)
   ).rows[0];
   if (!d) throw new ErroDeRegra("nao_encontrado", "Nota não encontrada.");
   return travarDocumento(trx, documentoId);
@@ -1304,7 +1357,7 @@ export async function reenviarNota(db: Banco, ator: Ator | null, dados: unknown,
   const quem = await daUnidade(db, ator, "fiscal.emitir", "fiscal_documento");
   const d = validar(z.object({ id: id("Nota") }).strict(), dados);
   await db.transaction().execute(async (trx) => {
-    const doc = await documentoDaLoja(trx, d.id, quem);
+    const doc = await documentoDaLoja(trx, d.id, quem.unidadeId, ehRestrito(quem));
     const agora = await situacaoAtual(trx, d.id);
     if (agora === "pendente" || agora === "enviando") return; // já vai (toque duplo)
     if (agora !== "rejeitada") throw new ErroDeRegra("conflito", "Só uma nota rejeitada pode ser reenviada.");
@@ -1319,7 +1372,7 @@ export async function reenviarNota(db: Banco, ator: Ator | null, dados: unknown,
     await evento(trx, d.id, "pendente", { origem: "pessoa", por: quem.usuarioId, motivo: "Reenviada depois de corrigir." });
     await auditar(trx, { usuarioId: quem.usuarioId, acao: "fiscal.emitir", resultado: "permitido", alvoTipo: "fiscal_documento", alvoId: d.id, detalhes: { operacao: "reenviar" }, ip: quem.ip });
   });
-  return lerDetalhe(db, quem, d.id, emissor);
+  return lerDetalhe(db, quem, d.id, emissor, true);
 }
 
 const motivoDaPessoa = (rotulo: string) =>
@@ -1339,7 +1392,7 @@ export async function descartarNota(db: Banco, ator: Ator | null, dados: unknown
   const quem = await daUnidade(db, ator, "fiscal.cancelar", "fiscal_documento");
   const d = validar(z.object({ id: id("Nota"), motivo: motivoDaPessoa("do descarte") }).strict(), dados);
   await db.transaction().execute(async (trx) => {
-    const doc = await documentoDaLoja(trx, d.id, quem);
+    const doc = await documentoDaLoja(trx, d.id, quem.unidadeId, ehRestrito(quem));
     const agora = await situacaoAtual(trx, d.id);
     if (agora === "descartada") return; // toque duplo
     if (agora !== "pendente" && agora !== "rejeitada") throw new ErroDeRegra("conflito", "Só uma nota que nunca foi autorizada (pendente ou rejeitada) pode ser descartada. Nota autorizada se cancela.");
@@ -1378,7 +1431,7 @@ export async function descartarConferidoNoPortal(db: Banco, ator: Ator | null, d
     dados,
   );
   await db.transaction().execute(async (trx) => {
-    const doc = await documentoDaLoja(trx, d.id, quem);
+    const doc = await documentoDaLoja(trx, d.id, quem.unidadeId, ehRestrito(quem));
     const agora = await situacaoAtual(trx, d.id);
     if (agora === "descartada") return; // toque duplo
     if (agora !== "pendente" && agora !== "enviando" && agora !== "rejeitada") throw new ErroDeRegra("conflito", "Só uma nota que nunca foi autorizada pode ser descartada. Nota autorizada se cancela.");
@@ -1395,24 +1448,42 @@ export async function descartarConferidoNoPortal(db: Banco, ator: Ator | null, d
 /**
  * Emitir de novo: a última nota do pedido foi cancelada ou descartada e a conta continua paga; a próxima nota nasce do
  * Pago de agora (com a venda de agora). Sempre uma nota viva por vez (o banco confere). Devolve a nota nova.
+ * H12 da 0048 (revisão do PR 350): a nota cancelada, ou descartada por pessoa, foi uma decisão da gerência; só quem
+ * cancela (fiscal.cancelar) emite de novo. O supervisor e o caixa (só fiscal.emitir) emitem de novo só a descartada pelo
+ * sistema (a conta mudou, ou o emissor nunca a recebeu); a recusa fica na auditoria (fiscal.cancelar, recusado).
  */
 export async function emitirNotaDeNovo(db: Banco, ator: Ator | null, dados: unknown, emissor: EmissorFiscal | null): Promise<DetalheDaNota> {
   const quem = await daUnidade(db, ator, "fiscal.emitir", "fiscal_documento");
   const d = validar(z.object({ id: id("Nota") }).strict(), dados);
-  const novoId = await db.transaction().execute(async (trx) => {
-    const doc = await documentoDaLoja(trx, d.id, quem);
+  const cancela = pode(quem.cargoAtivo, "fiscal.cancelar");
+  const r = await db.transaction().execute(async (trx): Promise<{ novoId: number } | { recusa: SituacaoDaNota }> => {
+    const doc = await documentoDaLoja(trx, d.id, quem.unidadeId, ehRestrito(quem));
     const ultimo = (await ultimoDocumento(trx, doc.pedido_id))!;
-    if (ultimo.id !== d.id) return ultimo.id; // já há uma nota mais nova (toque duplo)
+    if (ultimo.id !== d.id) return { novoId: ultimo.id }; // já há uma nota mais nova (toque duplo)
     if (ultimo.situacao !== "cancelada" && ultimo.situacao !== "descartada") throw new ErroDeRegra("conflito", "Esta nota ainda vale: emitir de novo só depois de cancelada ou descartada.");
+    if (!cancela && (await decididaPelaGerencia(trx, d.id, ultimo.situacao))) return { recusa: ultimo.situacao };
     const conta = await ultimoDaConta(trx, doc.pedido_id);
     if (conta?.tipo !== "quitada" || conta.total <= 0) throw new ErroDeRegra("conflito", "A conta deste pedido não está paga: a nota sai no próximo Pago.");
     if (!(await configFiscalDaUnidade(trx, quem.unidadeId)).emissaoLigada) throw new ErroDeRegra("conflito", "A emissão de notas está desligada (Configurações, Nota fiscal).");
     if (!(await criarDocumento(trx, { quitadaId: conta.id, pedidoId: doc.pedido_id, eventoId: null }))) throw new ErroDeRegra("conflito", "Não deu para criar a nota: confira a conta do pedido.");
     const novo = (await ultimoDocumento(trx, doc.pedido_id))!;
     await auditar(trx, { usuarioId: quem.usuarioId, acao: "fiscal.emitir", resultado: "permitido", alvoTipo: "fiscal_documento", alvoId: novo.id, detalhes: { operacao: "emitir_de_novo", anterior: d.id }, ip: quem.ip });
-    return novo.id;
+    return { novoId: novo.id };
   });
-  return lerDetalhe(db, quem, novoId, emissor);
+  if ("recusa" in r) {
+    // Fora da transação (que não gravou nada), para a recusa ficar registrada.
+    await auditar(db, {
+      usuarioId: quem.usuarioId,
+      acao: "fiscal.cancelar",
+      resultado: "recusado",
+      alvoTipo: "fiscal_documento",
+      alvoId: d.id,
+      detalhes: { operacao: "emitir_de_novo", motivo: "decisao_da_gerencia", situacao: r.recusa },
+      ip: quem.ip,
+    });
+    throw new ErroDeRegra("sem_permissao", SO_A_GERENCIA_EMITE_DE_NOVO(r.recusa));
+  }
+  return lerDetalhe(db, quem, r.novoId, emissor, true);
 }
 
 /**
@@ -1424,7 +1495,7 @@ export async function pedirCancelamentoDaNota(db: Banco, ator: Ator | null, dado
   const quem = await daUnidade(db, ator, "fiscal.cancelar", "fiscal_documento");
   const d = validar(z.object({ id: id("Nota"), motivo: motivoDaPessoa("do cancelamento") }).strict(), dados);
   await db.transaction().execute(async (trx) => {
-    await documentoDaLoja(trx, d.id, quem);
+    await documentoDaLoja(trx, d.id, quem.unidadeId, ehRestrito(quem));
     const agora = await situacaoAtual(trx, d.id);
     if (agora === "cancelamento_pedido" || agora === "cancelada") return; // toque duplo
     if (agora !== "autorizada" && agora !== "cancelamento_recusado")

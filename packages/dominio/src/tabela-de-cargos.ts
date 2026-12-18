@@ -90,8 +90,8 @@ export const FRASE_DA_ACAO: Readonly<Record<Acao, { grupo: GrupoDaTabelaDeCargos
   // Notas fiscais (decisão 0048): a situação de cada nota não é dinheiro da empresa. H2 respondida em 18/12/2026: emitir
   // (supervisor e caixa também) e cancelar (só a gerência) são duas ações.
   "fiscal.ver": { grupo: "Caixa", frase: "Ver as notas fiscais: a situação, o motivo da rejeição e o histórico" },
-  "fiscal.emitir": { grupo: "Caixa", frase: "Reenviar uma nota rejeitada e emitir de novo a nota de uma conta paga (quem não vê todas as notas vê só as de hoje, sem valores)" },
-  "fiscal.cancelar": { grupo: "Caixa", frase: "Pedir o cancelamento de uma nota dentro do prazo e descartar uma nota que nunca foi autorizada" },
+  "fiscal.emitir": { grupo: "Caixa", frase: "Reenviar uma nota rejeitada e emitir de novo a nota de uma conta paga, menos a que a gerência cancelou ou descartou (quem não vê todas as notas vê só as de hoje, sem valores)" },
+  "fiscal.cancelar": { grupo: "Caixa", frase: "Pedir o cancelamento de uma nota dentro do prazo, descartar uma nota que nunca foi autorizada e emitir de novo a que a gerência cancelou ou descartou" },
   // Configurações
   "fiscal.configurar": { grupo: "Configurações", frase: "Mudar a configuração fiscal da loja e o cadastro fiscal dos produtos (NCM, CFOP, CST e origem)" },
   "horarios.gerenciar": { grupo: "Configurações", frase: "Mudar os horários da loja e de venda, pausar a venda e mudar a margem de troca de turno" },
