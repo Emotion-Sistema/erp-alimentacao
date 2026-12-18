@@ -1,7 +1,7 @@
 # 0069: sangria cega até a recontagem do envelope
 
 - Data: 18/12/2026
-- Status: aceita pelo responsável (H1 a H9 respondidas em 18/12/2026); H10 e H11 esperam o responsável. Branch
+- Status: aceita pelo responsável (H1 a H11 respondidas em 18/12/2026). Branch
   `fix/sangria-cega` (migração 0085), PR 352 (refeito depois de duas rodadas de revisão). Responde à decisão 0039, item 16, e às pendências da parte 7 da decisão 0042 ("valor do
   envelope deduzível pelos totais" e "Sangria de R$ X" na auditoria e nas Autorizações).
 - Assunto da sessão: E18, fechamento do caixa (o que o gerente vê antes de recontar o envelope)
@@ -157,7 +157,7 @@ contagem surpresa; pagamento, estorno, quitação e estorno de quitação em din
 de um envelope já recontado) e a tentativa que não bateu. Volta a aparecer quando o caixa fechar e não estiver mais cego.
 A regra é **por loja**, como no banco e no relatório: quem é sócio em outra loja e gerente nesta fica às cegas nesta.
 
-### Hipóteses (H1 a H9 respondidas pelo responsável em 18/12/2026; H10 e H11 esperam a resposta)
+### Hipóteses (todas respondidas pelo responsável em 18/12/2026)
 - **H1 (aceita).** Vale também para o **envelope do fechamento** (não só o das sangrias).
 - **H2 (aceita).** A conferência pelo sistema e o lançamento no faturamento **esperam a recontagem**. Todo fechamento com
   dinheiro para o cofre fica "Recontar o envelope antes" até alguém recontar, e o faturamento só recebe o fechamento
@@ -175,7 +175,7 @@ A regra é **por loja**, como no banco e no relatório: quem é sócio em outra 
   caixa (e do anterior do terminal) os números de dinheiro em espécie do caixa (item 3) e, no resumo do dia, o dinheiro, o
   total recebido e o estornado. Pix e cartão continuam.
 - **H9 (respondida: "Administrador às cegas").** O administrador não é sócio: fica às cegas como o gerente.
-- **H10 (limite para o responsável aceitar; o código não muda).** O único caminho que sobra é **somar à mão**, nota por
+- **H10 (respondida: aceita como limite, "faça o que você recomendar"; o código não muda).** O único caminho que sobra é **somar à mão**, nota por
   nota ou pedido por pedido, fora das telas do caixa:
   - o detalhe da nota fiscal mostra os pagamentos de cada nota por forma (`fiscal.ts`, para quem tem `fiscal.ver`);
   - o histórico de pedidos mostra o total de cada pedido (o total menos Pix e cartão).
@@ -183,8 +183,9 @@ A regra é **por loja**, como no banco e no relatório: quem é sócio em outra 
   Numa loja de um caixa só, um gerente decidido a abrir e somar uma a uma as notas ou os pedidos do turno chega perto do
   valor do envelope (com o fundo e o troco de costume). Nenhuma tela mostra essa soma pronta. Fica rastro (quem abriu cada
   nota e cada pedido fica registrado), mas não é bloqueado.
-- **H11 (pergunta ao responsável; o código não muda).** O administrador pode criar uma conta de sócio gerente
-  (`QUEM_ATRIBUI`) e ver tudo por ela; fica na auditoria. O certo seria só sócio dar cargo de sócio?
+- **H11 (respondida: "somente sócio pode dar cargo de sócio").** O administrador podia criar uma conta de sócio gerente
+  (`QUEM_ATRIBUI`) e ver tudo por ela. O ajuste não entra aqui: fica no PR da branch `fix/so-socio-da-socio` (outro
+  trabalho); este PR não mexe em `QUEM_ATRIBUI`.
 
 ### Fica para depois (limites conhecidos)
 - A **senha de quem está ao lado**: quem digita a senha na tela do caixa vê o valor que o operador digitou. Se a sangria
