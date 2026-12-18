@@ -60,8 +60,12 @@ export type PedidoOnlinePublico = {
   simulacaoPedeCodigo: boolean;
 };
 
-/** A resposta do "Pagar": o pedido e o segredo do link de acompanhamento (o cliente guarda; vale como senha do pedido). */
-export type RespostaDoPagar = { acompanhar: string; pedido: PedidoOnlinePublico };
+/**
+ * A resposta do "Pagar": o pedido e o segredo do link de acompanhamento (o cliente guarda; vale como senha do pedido).
+ * `logado`: o pedido ficou ligado a uma conta (a que o servidor usou, pelo cookie), para a tela guardar o link como da conta
+ * (sai do aparelho com ela), e não pelo que a tela achava ao abrir (decisão 0068, 3ª rodada da revisão do PR 344, item 3).
+ */
+export type RespostaDoPagar = { acompanhar: string; pedido: PedidoOnlinePublico; logado: boolean };
 
 export const TEXTO_DA_SITUACAO: Record<SituacaoDoPedidoOnline, string> = {
   gerando: "Estamos gerando o seu Pix. Só um instante.",

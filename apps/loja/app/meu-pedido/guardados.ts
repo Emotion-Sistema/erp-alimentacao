@@ -4,6 +4,10 @@
  * (10), e o que passou de 7 dias some sozinho (o link já não vale). Sem memória (aba anônima): lista vazia.
  */
 const CHAVE = "emotion-loja-pedidos-v1";
+/** O carrinho deste aparelho (o mesmo nome que a loja usa): itens, endereço, nome, telefone e a chave do carrinho. */
+const CARRINHO = "emotion-loja-carrinho-v1";
+/** Marca "uma conta esteve logada neste aparelho": só com ela a saída por fora limpa o carrinho (o do convidado fica). */
+const CONTA_NO_APARELHO = "emotion-loja-conta-no-aparelho-v1";
 const NO_MAXIMO = 10;
 const DIAS = 7;
 
@@ -60,4 +64,49 @@ export function esquecerPedidosDaConta() {
 /** O link não vale mais (venceu, ou a conta foi apagada): sai da lista. */
 export function esquecerPedido(segredo: string) {
   gravar(ler().filter((x) => x.segredo !== segredo));
+}
+
+function apagar(chave: string) {
+  try {
+    localStorage.removeItem(chave);
+  } catch {
+    /* sem memória: nada guardado */
+  }
+}
+
+/** O aparelho viu a conta logada (cardápio, Meu pedido, Sua conta). */
+export function marcarContaNoAparelho() {
+  try {
+    localStorage.setItem(CONTA_NO_APARELHO, "1");
+  } catch {
+    /* sem memória: nada guardado */
+  }
+}
+
+/**
+ * A conta sai deste aparelho ("Sair", "Sair de todos", "Apagar"): os links dela e o CARRINHO INTEIRO (itens, endereço,
+ * nome, telefone e a chave, que funciona como senha do pedido) saem (3ª rodada da revisão do PR 344, item 4; decisão
+ * 0068). O próximo carrinho nasce vazio, com chave nova.
+ */
+export function limparDadosDaConta() {
+  esquecerPedidosDaConta();
+  apagar(CARRINHO);
+  apagar(CONTA_NO_APARELHO);
+}
+
+/**
+ * O aparelho viu que NÃO há conta logada (a sessão terminou por fora: "Sair de todos" em outro aparelho, venceu). Os links
+ * da conta sempre saem; o carrinho só se uma conta esteve aqui (o de quem sempre pediu como convidado fica). Devolve se
+ * o carrinho foi limpo (a tela aberta troca o dela por um vazio).
+ */
+export function contaSaiuDoAparelho(): boolean {
+  let havia = false;
+  try {
+    havia = localStorage.getItem(CONTA_NO_APARELHO) === "1";
+  } catch {
+    /* sem memória: nada guardado */
+  }
+  if (havia) limparDadosDaConta();
+  else esquecerPedidosDaConta();
+  return havia;
 }

@@ -184,3 +184,22 @@ O que já existia (lido antes de construir):
    texto, como a idempotência pede) e troca depois de cada "Pagar" que deu certo. O servidor aceita chaves a partir de 8
    letras: uma tela que não seja a nossa poderia escolher uma chave fraca, mas só exporia o próprio pedido dela.
 
+
+## Revisão do PR 344, 3ª rodada (18/12/2026): itens baixos, em PR próprio (`fix/e28-aparelho-compartilhado`)
+1. **Teste da borda da loja:** um erro com um `motivo` fora da lista e outro campo junto não manda nenhum dos dois; o
+   `motivo` da lista sai sozinho, sem o resto dos dados (antes, trocar o filtro por "manda tudo" não quebrava nenhum teste).
+2. **Teste de tela:** com a resposta 409 trocada para outro texto e o mesmo `motivo`, a chave do carrinho troca do mesmo
+   jeito (a tela usa o código, não o texto).
+3. **Link de convidado que era da conta:** a tela marcava o link como "da conta" pelo que leu ao abrir; com a conta
+   entrando em outra aba, o pedido ficava ligado à conta e o link sobrevivia ao "Sair". Agora a resposta do "Pagar" diz
+   (`logado`) se o pedido ficou ligado a uma conta (a que o servidor usou, pelo cookie; na chave repetida, a do primeiro
+   "Pagar"), e a tela guarda o link por ela.
+4. **O carrinho sai com a conta (escolha: limpar TUDO).** "Sair", "Sair de todos" e "Apagar a conta" apagam do aparelho o
+   carrinho inteiro: os itens, o endereço, o nome, o telefone e a chave do carrinho (que funciona como senha do pedido,
+   item 8 da 2ª rodada). O próximo carrinho nasce vazio, com chave nova. Limpar só o endereço e os dados pessoais deixaria
+   os itens escolhidos pela conta para quem pegar o aparelho e pediria regras de "o que fica"; limpar tudo é mais simples
+   e mais seguro, e a conta guarda o último carrinho ("Pedir de novo") para quando ela voltar.
+   - Vale também quando a sessão termina **por fora** ("Sair de todos" em outro aparelho, sessão vencida), no mesmo ponto
+     em que os links da conta saem: ao abrir o cardápio, "Meu pedido" ou "Sua conta". Para não apagar o carrinho de quem
+     sempre pediu como convidado, o aparelho guarda uma marca "uma conta esteve aqui" (posta quando a tela vê a conta
+     logada ou quando o "Pagar" diz que o pedido ficou com uma conta); sem a marca, só os links da conta saem.

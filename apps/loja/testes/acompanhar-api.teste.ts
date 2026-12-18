@@ -9,7 +9,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import { CARRINHO_JA_VIROU_PEDIDO, enviadorSimulado, ProvedorPixSimulado, salvarCategoria, salvarConfigDaLojaOnline, salvarFicha, salvarIngrediente, salvarProduto, salvarTipoDeProducao, registrarEntrada, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
+import { ErroDeRegra } from "@erp/dominio";
 import * as conta from "../src/servidor/conta";
+import { respostaDeErro } from "../src/servidor/http";
 import * as api from "../src/servidor/loja-online";
 
 let db: Banco;
@@ -194,3 +196,41 @@ describe("o link de acompanhamento pela API (E28, decisão 0068)", () => {
     expect((await (await ver(acompanhar)).json()).acompanhamento.etapa).toBe("recebido");
   });
 });
+
+describe("a borda da loja só deixa sair o motivo da lista fechada (3ª rodada da revisão do PR 344, item 1)", () => {
+  const corpo = async (e: ErroDeRegra) => {
+    const r = respostaDeErro(e);
+    return { status: r.status, corpo: await r.json() };
+  };
+  it("motivo fora da lista e outro campo junto: nenhum dos dois sai; só o erro e a mensagem", async () => {
+    expect(await corpo(new ErroDeRegra("conflito", "Não deu.", { motivo: "outro_motivo", cpf: "123.456.789-00", contaId: 7 }))).toEqual({
+      status: 409,
+      corpo: { erro: "conflito", mensagem: "Não deu." },
+    });
+    // Dados sem motivo nenhum também não saem.
+    expect(await corpo(new ErroDeRegra("dados_invalidos", "Formato.", { pessoa: { id: 3, nome: "Fulano" } }))).toEqual({
+      status: 400,
+      corpo: { erro: "dados_invalidos", mensagem: "Formato." },
+    });
+  });
+  it("o motivo da lista sai, e só ele (o resto dos dados fica)", async () => {
+    expect(await corpo(new ErroDeRegra("conflito", "Este carrinho já virou um pedido.", { motivo: "carrinho_encerrado", pedidoId: 42 }))).toEqual({
+      status: 409,
+      corpo: { erro: "conflito", mensagem: "Este carrinho já virou um pedido.", motivo: "carrinho_encerrado" },
+    });
+  });
+});
+
+describe("o 'Pagar' diz se o pedido ficou ligado a uma conta (3ª rodada, item 3)", () => {
+  it("convidado: logado falso; com o cookie da conta (mesmo que a tela mande nome e telefone de convidado): logado verdadeiro, também ao repetir", async () => {
+    const chave = `acomp-api-logado-${randomUUID()}`;
+    const convidado = await (await pedirPelaApi(`acomp-api-conv-${randomUUID()}`)).json();
+    expect(convidado.logado).toBe(false);
+    const cookie = await entrarPelaApi();
+    const daConta = await (await pedirPelaApi(chave, cookie)).json();
+    expect(daConta.logado).toBe(true);
+    // Repetir a mesma chave (outra aba, sem o cookie): o pedido continua da conta.
+    expect((await (await pedirPelaApi(chave)).json()).logado).toBe(true);
+  });
+});
+

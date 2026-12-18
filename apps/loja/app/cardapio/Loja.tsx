@@ -22,7 +22,7 @@ import { textoDosCentavos } from "@erp/dominio/produtos";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 import type { RespostaDoPagar } from "@erp/dominio/loja-pagamento";
 import { MOTIVO_CARRINHO_ENCERRADO } from "@erp/dominio/loja-acompanhar";
-import { guardarPedido } from "../meu-pedido/guardados";
+import { contaSaiuDoAparelho, guardarPedido, marcarContaNoAparelho } from "../meu-pedido/guardados";
 
 const GUARDADO = "emotion-loja-carrinho-v1";
 const ESPERA_REVISAO_MS = 400;
@@ -162,7 +162,13 @@ export function Loja() {
     void carregar();
     setCarrinho(lerGuardado());
     // A conta deste aparelho (opcional): sem ela, o cliente pede como convidado.
-    void chamar<SituacaoDaConta>("/api/loja/conta").then((r) => setConta(r.ok && r.dados ? r.dados : { conta: null, entrarDisponivel: false }));
+    void chamar<SituacaoDaConta>("/api/loja/conta").then((r) => {
+      // A conta saiu deste aparelho por fora (outro aparelho tocou "Sair de todos", a sessão venceu): o carrinho dela, com
+      // o endereço e a chave, não fica para o próximo (3ª rodada da revisão do PR 344, item 4).
+      if (r.ok && r.dados?.conta) marcarContaNoAparelho();
+      else if (r.ok && r.dados && contaSaiuDoAparelho()) setCarrinho(carrinhoNovo());
+      setConta(r.ok && r.dados ? r.dados : { conta: null, entrarDisponivel: false });
+    });
     // O cardápio (situação dos produtos e da loja) se atualiza sozinho a cada minuto.
     const relogio = setInterval(() => void carregar(), 60_000);
     return () => clearInterval(relogio);
@@ -283,8 +289,10 @@ export function Loja() {
       return;
     }
     mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
-    // O link fica em "Meu pedido"; pago com a conta logada, ele sai do aparelho junto com a conta.
-    guardarPedido(r.dados.acompanhar, { daConta: logado });
+    // O link fica em "Meu pedido"; ligado a uma conta, ele sai do aparelho junto com ela. Quem diz é o SERVIDOR (a conta que
+    // ele usou no Pagar), não o que esta tela leu ao abrir: a conta pode ter entrado em outra aba (3ª rodada, item 3).
+    guardarPedido(r.dados.acompanhar, { daConta: r.dados.logado });
+    if (r.dados.logado) marcarContaNoAparelho();
     // Cartão recusado (nada cobrado) ou sem confirmação da operadora (se cobrado, volta sozinho): fica no carrinho, já com
     // uma chave nova, para tentar outro cartão ou o Pix.
     if (r.dados.pedido.situacao === "recusado" || r.dados.pedido.situacao === "sem_confirmacao") {

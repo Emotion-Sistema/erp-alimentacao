@@ -10,10 +10,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ENDERECO_DA_PRIVACIDADE, telefoneNaTela, TEXTO_DO_ACEITE, VERSAO_DO_ACEITE, type ContaDoCliente } from "@erp/dominio/cliente-conta";
 import { PedidosDaConta } from "../meu-pedido/MeusPedidos";
-import { esquecerPedidosDaConta } from "../meu-pedido/guardados";
+import { contaSaiuDoAparelho, limparDadosDaConta, marcarContaNoAparelho } from "../meu-pedido/guardados";
 
 /** O carrinho, o endereço e o nome guardados neste navegador (o mesmo nome que a loja usa). */
-const CARRINHO_DO_APARELHO = "emotion-loja-carrinho-v1";
 
 type Resposta<T> = { ok: boolean; status: number; dados?: T; mensagem: string };
 type Situacao = { conta: ContaDoCliente | null; entrarDisponivel: boolean; simulacao: boolean };
@@ -38,7 +37,9 @@ export function Conta() {
     const r = await chamar<Situacao>("/api/loja/conta");
     if (r.ok && r.dados) {
       // Sem conta neste aparelho (a sessão terminou em outro, venceu, ou a pessoa saiu): os links da conta saem daqui.
-      if (!r.dados.conta) esquecerPedidosDaConta();
+      // E o carrinho (endereço, nome, telefone, chave), se uma conta esteve aqui (3ª rodada da revisão do PR 344, item 4).
+      if (!r.dados.conta) contaSaiuDoAparelho();
+      else marcarContaNoAparelho();
       setSituacao(r.dados);
     } else setErro(r.mensagem);
   }, []);
@@ -365,13 +366,13 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
         <div className="lo-acoes lo-acoes--inicio">
           <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => {
               // Antes de pedir ao servidor: mesmo que a resposta falhe, quem tocou Sair não quer os links da conta aqui.
-              esquecerPedidosDaConta();
+              limparDadosDaConta();
               void agir("sair", {}, "Você saiu da conta neste aparelho.");
             }}>
             Sair deste aparelho
           </button>
           <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => {
-              esquecerPedidosDaConta();
+              limparDadosDaConta();
               void agir("sair-de-todos", {}, "Você saiu da conta em todos os aparelhos.");
             }}>
             Sair de todos os aparelhos
@@ -388,13 +389,7 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
           onClick={() =>
             void agir("apagar", { confirmar: true }, "Sua conta foi apagada.").then((r) => {
               // O carrinho, o endereço e o nome guardados neste navegador também somem, e os links dos pedidos da conta.
-              if (!r.ok) return;
-              esquecerPedidosDaConta();
-              try {
-                localStorage.removeItem(CARRINHO_DO_APARELHO);
-              } catch {
-                /* sem memória: nada guardado */
-              }
+              if (r.ok) limparDadosDaConta();
             })
           }
         >

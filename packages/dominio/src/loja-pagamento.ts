@@ -414,7 +414,9 @@ export async function pagarPedidoOnline(
   if (!pedido && novo) throw new Error("Pedido online sumiu depois de gravado.");
   // Chave repetida: o link venceu entre a conferência (na trava) e esta leitura. A mesma resposta do carrinho encerrado.
   if (!pedido) throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO, { motivo: MOTIVO_CARRINHO_ENCERRADO });
-  return { acompanhar, pedido };
+  // A conta do pedido é a que ficou gravada (no pedido novo, a do cookie; na chave repetida, a do primeiro "Pagar").
+  const logado = (await sql<{ logado: boolean }>`SELECT conta_id IS NOT NULL AS logado FROM loja_pedido WHERE chave = ${d.chave}`.execute(db)).rows[0]?.logado === true;
+  return { acompanhar, pedido, logado };
 }
 
 /**
