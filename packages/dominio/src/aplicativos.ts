@@ -145,6 +145,17 @@ export const APLICATIVOS: readonly Aplicativo[] = [
         etapa: "E18",
         icone: "moto",
       },
+      {
+        // Notas fiscais (decisão 0048, H2 respondida em 18/12/2026): o caixa reenvia e emite de novo a nota. Só as notas
+        // de hoje e sem valores (o caixa não pode somar o dia: fechamento cego, decisão 0039); cancelar é da gerência.
+        // Só para quem opera o caixa: a gerência e o supervisor, que também emitem, veem pelo menu agrupado.
+        caminho: "/notas-fiscais",
+        texto: "Notas fiscais",
+        curto: "Notas",
+        acao: "fiscal.emitir",
+        exigeUmaDe: ["caixa.operar"],
+        icone: "lista",
+      },
     ],
   },
   {

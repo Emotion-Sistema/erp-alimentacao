@@ -22,8 +22,9 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   // Pagamento online (E27 parte 2, decisão 0058, hipótese H7): a gerência vê as devoluções, tenta de novo e cancela o
   // pedido online pago.
   "pagamento_online.ver_devolucoes", "pagamento_online.devolver",
-  // Notas fiscais (decisão 0048, hipótese): a gerência vê, reenvia e pede o cancelamento.
-  "fiscal.ver", "fiscal.operar",
+  // Notas fiscais (decisão 0048): a gerência vê, emite (reenviar e emitir de novo) e cancela (pedir o cancelamento e
+  // descartar). H2 respondida em 18/12/2026: a antiga fiscal.operar virou fiscal.emitir e fiscal.cancelar.
+  "fiscal.ver", "fiscal.emitir", "fiscal.cancelar",
   // "Ligar minha conta da loja online" (decisão 0061): todos os cargos (H15 revista, 15/12/2026).
   "loja_online.ligar_minha_conta",
   // Custos do estoque de todas as áreas, só para ler (decisão 0064). A gerência já cuidava de todas as áreas: nada muda.
@@ -33,6 +34,8 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
 const CAFE: Acao = "producao.cafeteria";
 /** Decisão 0061 (H15 revista pelo responsável, 15/12/2026): todo funcionário gera o próprio código da loja online. */
 const LOJA: Acao = "loja_online.ligar_minha_conta";
+/** Decisão 0048, H2 respondida pelo responsável em 18/12/2026: "Supervisor e caixa podem emitir". Cancelar, não. */
+const EMITIR: Acao = "fiscal.emitir";
 const FINANCEIRO: Acao[] = ["financeiro.ver", "financeiro.gerenciar", "faturamento.ver", "contabil.ver", "funcionarios.consumo"];
 /** Decisão 0062 (responsável, 15/12/2026): a chave "Desconto de funcionário" só pelos sócios e pelo administrador. */
 const CHAVE: Acao = "funcionarios.desconto";
@@ -52,9 +55,9 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0058 (hipótese H7): o financeiro vê as devoluções online, sem tentar de novo nem cancelar.
   // Decisão 0064: os Custos do estoque só para ler (custos.ver_estoque), sem nenhuma área do estoque.
   financeiro: [...FINANCEIRO, "caixa.fechamentos_ver", "custos.ver", "custos.ver_estoque", "compras.materiais", "cadastros.ver", "fiscal.ver", "pagamento_online.ver_devolucoes", LOJA],
-  supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", CAFE, "estoque.salao", "sorveteria.lancar", "caixa.autorizar", "mesas.numerar", LOJA],
+  supervisor: ["usuarios.ver", "codigos.desbloquear", "estacoes.ver", "cadastros.ver", "pedidos.lancar", "pedidos.ver_todos", "pedidos.alterar", "pedidos.cancelar", "producao.ver", CAFE, "estoque.salao", "sorveteria.lancar", "caixa.autorizar", "mesas.numerar", LOJA, EMITIR],
   atendente: ["pedidos.lancar", "pedidos.ver_proprios", "pedidos.alterar", "pedidos.marcar_entregue", CAFE, LOJA],
-  caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos", LOJA],
+  caixa: ["caixa.operar", "pagamento.marcar_pago", "motoboys.organizar", "pedidos.ver_todos", LOJA, EMITIR],
   cozinheira: ["producao.ver", "producao.operar", CAFE, "producao.sensivel", "estoque.cozinha", "cadastros.ver", LOJA],
   auxiliar_cozinha: ["producao.ver", "producao.operar", CAFE, LOJA],
   motoboy: ["entregas.proprias", "pedidos.marcar_entregue", LOJA],
@@ -107,6 +110,13 @@ describe("matriz de permissões", () => {
 
   it("todo cargo gera o próprio código da loja online (decisão 0061)", () => {
     expect(CARGOS.filter((c) => !pode(c, LOJA))).toEqual([]);
+  });
+
+  it("nota fiscal: emitem a gerência, o supervisor e o caixa; cancelar e descartar só a gerência; ver a lista inteira, sem o supervisor e o caixa (decisão 0048, H2)", () => {
+    expect(CARGOS.filter((c) => pode(c, "fiscal.emitir"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "supervisor", "caixa"]);
+    expect(CARGOS.filter((c) => pode(c, "fiscal.cancelar"))).toEqual(["dono", "administrador", "gerente_geral", "gerente"]);
+    expect(CARGOS.filter((c) => pode(c, "fiscal.ver"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "financeiro", "contador"]);
+    for (const a of ["fiscal.emitir", "fiscal.cancelar", "fiscal.ver"] as const) expect(ACOES_FINANCEIRAS, a).not.toContain(a);
   });
 
   it("motoboy e contador só têm o que é deles", () => {

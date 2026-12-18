@@ -42,7 +42,7 @@ let emissor: EmissorFiscalSimulado;
 let socio: Ator;
 let atendente: Ator;
 let caixa: Ator;
-let cookies: Record<"socio" | "gerente" | "caixa" | "financeiro" | "contador", string>;
+let cookies: Record<"socio" | "gerente" | "supervisor" | "caixa" | "financeiro" | "contador", string>;
 let cat: number;
 let tipo: number;
 const sufixo = randomUUID().slice(0, 6);
@@ -109,6 +109,7 @@ beforeAll(async () => {
   cookies = {
     socio: await entrarComo("gerente.geral"),
     gerente: await entrarComo("gerente"),
+    supervisor: await entrarComo("supervisor"),
     caixa: await entrarComo(login),
     financeiro: await entrarComo("financeiro"),
     contador: await entrarComo("contador"),
@@ -143,22 +144,46 @@ describe("notas fiscais pela API", () => {
     expect((await r.gravarFiscalDeProduto(req("/api/cadastros/produtos/fiscal", "POST", cookies.socio, { produtoId, ncm: "1234.56.78", cfop: "1234", cst: "12", origem: "9" }))).status).toBe(200);
     const lido = await (await r.verFiscalDeProduto(req(`/api/cadastros/produtos/fiscal?id=${produtoId}`, "GET", cookies.gerente))).json();
     expect(lido).toMatchObject({ fiscal: { ncm: "12345678" }, podeMudar: false });
-    // O caixa e o financeiro não reenviam; o gerente reenvia.
-    expect((await r.reenviarNotaFiscal(req("/api/fiscal/nota/reenviar", "POST", cookies.caixa, { id }))).status).toBe(403);
+    // O financeiro e o contador não reenviam. H2 respondida em 18/12/2026: o caixa reenvia (a resposta vem sem valores).
     expect((await r.reenviarNotaFiscal(req("/api/fiscal/nota/reenviar", "POST", cookies.financeiro, { id }))).status).toBe(403);
-    const re = await r.reenviarNotaFiscal(req("/api/fiscal/nota/reenviar", "POST", cookies.gerente, { id }));
+    expect((await r.reenviarNotaFiscal(req("/api/fiscal/nota/reenviar", "POST", cookies.contador, { id }))).status).toBe(403);
+    const re = await r.reenviarNotaFiscal(req("/api/fiscal/nota/reenviar", "POST", cookies.caixa, { id }));
     expect(re.status).toBe(200);
-    expect(((await re.json()) as DetalheDaNota).situacao).toBe("pendente");
+    const doCaixa = (await re.json()) as DetalheDaNota;
+    expect(doCaixa).toMatchObject({ situacao: "pendente", totalCentavos: null, venda: null, envios: [] });
+    expect(JSON.stringify(doCaixa)).not.toMatch(/Centavos":\d/);
     await rodarFiscal(db, emissor, RAPIDO);
     const depois = (await (await r.verNotaFiscal(req(`/api/fiscal/nota?id=${id}`, "GET", cookies.contador))).json()) as DetalheDaNota;
     expect(depois).toMatchObject({ situacao: "autorizada", podeReenviar: false, podeCancelar: false });
     expect(depois.chave).toMatch(/^SIMULADA-/);
   });
 
-  it("cancelar dentro do prazo pela API: só quem opera; o motivo é obrigatório; o worker cancela no emissor", async () => {
+  it("o supervisor reenvia pela API (H2, 18/12/2026); o atendente não", async () => {
+    const { pedidoId, produtoId } = await notaDeUmPedido(false);
+    const id = await idDaNota(pedidoId);
+    expect((await r.reenviarNotaFiscal(req("/api/fiscal/nota/reenviar", "POST", await entrarComo("atendente"), { id }))).status).toBe(403);
+    await r.gravarFiscalDeProduto(req("/api/cadastros/produtos/fiscal", "POST", cookies.socio, { produtoId, ncm: "12345678", cfop: "1234", cst: "12", origem: "9" }));
+    const lidaPeloSupervisor = (await (await r.verNotaFiscal(req(`/api/fiscal/nota?id=${id}`, "GET", cookies.supervisor))).json()) as DetalheDaNota;
+    expect(lidaPeloSupervisor).toMatchObject({ situacao: "rejeitada", podeReenviar: true, podeCancelar: false, podeDescartar: false, venda: null, totalCentavos: null });
+    const re = await r.reenviarNotaFiscal(req("/api/fiscal/nota/reenviar", "POST", cookies.supervisor, { id }));
+    expect(re.status).toBe(200);
+    expect(((await re.json()) as DetalheDaNota).situacao).toBe("pendente");
+    await rodarFiscal(db, emissor, RAPIDO);
+    expect((await (await r.verNotaFiscal(req(`/api/fiscal/nota?id=${id}`, "GET", cookies.supervisor))).json()) as DetalheDaNota).toMatchObject({ situacao: "autorizada", podeCancelar: false });
+  });
+
+  it("cancelar dentro do prazo pela API: só a gerência (o caixa e o supervisor, não); o motivo é obrigatório; o worker cancela no emissor", async () => {
     const { pedidoId } = await notaDeUmPedido(true);
     const id = await idDaNota(pedidoId);
     expect((await r.cancelarNotaFiscal(req("/api/fiscal/nota/cancelar", "POST", cookies.contador, { id, motivo: "Cliente desistiu" }))).status).toBe(403);
+    // H2 (18/12/2026): o caixa e o supervisor emitem, mas não cancelam (403, com a recusa na auditoria) nem descartam.
+    for (const quem of ["caixa", "supervisor"] as const) {
+      const antes = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE acao = 'fiscal.cancelar' AND resultado = 'recusado'`.execute(db)).rows[0]!.n;
+      expect((await r.cancelarNotaFiscal(req("/api/fiscal/nota/cancelar", "POST", cookies[quem], { id, motivo: "Cliente desistiu" }))).status, quem).toBe(403);
+      expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE acao = 'fiscal.cancelar' AND resultado = 'recusado'`.execute(db)).rows[0]!.n, quem).toBe(antes + 1);
+      expect((await r.descartarNotaFiscal(req("/api/fiscal/nota/descartar", "POST", cookies[quem], { id, motivo: "Não vai" }))).status, quem).toBe(403);
+    }
+    expect((await (await r.verNotaFiscal(req(`/api/fiscal/nota?id=${id}`, "GET", cookies.gerente))).json()) as DetalheDaNota).toMatchObject({ situacao: "autorizada" });
     expect((await r.cancelarNotaFiscal(req("/api/fiscal/nota/cancelar", "POST", cookies.gerente, { id }))).status).toBe(400);
     const c = await r.cancelarNotaFiscal(req("/api/fiscal/nota/cancelar", "POST", cookies.gerente, { id, motivo: "Cliente desistiu" }));
     expect(c.status).toBe(200);
@@ -169,12 +194,26 @@ describe("notas fiscais pela API", () => {
     expect(d.historico.find((h) => h.situacao === "cancelamento_pedido")).toMatchObject({ motivo: "Cliente desistiu" });
   });
 
-  it("o caixa vê só a situação da nota na conta; nunca a lista nem a gaveta", async () => {
+  it("o caixa vê a situação na conta; a lista e a gaveta, ele e o supervisor veem só as notas de hoje e SEM valores (H2)", async () => {
     const { pedidoId } = await notaDeUmPedido(true);
+    const id = await idDaNota(pedidoId);
     const conta = (await (await r.verContaDoPedido(req(`/api/caixa/conta?id=${pedidoId}`, "GET", cookies.caixa))).json()) as { notaFiscal: unknown };
     expect(conta.notaFiscal).toEqual({ situacao: "autorizada", texto: "Nota autorizada.", motivo: null });
-    expect((await lista(cookies.caixa)).status).toBe(403);
-    expect((await r.verNotaFiscal(req(`/api/fiscal/nota?id=${await idDaNota(pedidoId)}`, "GET", cookies.caixa))).status).toBe(403);
+    for (const quem of ["caixa", "supervisor"] as const) {
+      const l = await lista(cookies[quem]);
+      expect(l.status, quem).toBe(200);
+      expect(l.corpo.find((x) => x.id === id), quem).toMatchObject({ situacao: "autorizada", totalCentavos: null });
+      expect(JSON.stringify(l.corpo), quem).not.toMatch(/Centavos":\d/);
+      const g = await r.verNotaFiscal(req(`/api/fiscal/nota?id=${id}`, "GET", cookies[quem]));
+      expect(g.status, quem).toBe(200);
+      const texto = await g.text();
+      expect(texto, quem).not.toMatch(/Centavos":\d/);
+      expect(JSON.parse(texto), quem).toMatchObject({ venda: null, envios: [], podeCancelar: false, podeDescartar: false });
+      // A configuração fiscal continua só para quem vê o fiscal.
+      expect((await r.verConfiguracaoFiscal(req("/api/fiscal/config", "GET", cookies[quem]))).status, quem).toBe(403);
+    }
+    // A gerência vê com o valor.
+    expect((await lista(cookies.gerente)).corpo.find((x) => x.id === id)!.totalCentavos).toBe(1800);
   });
 
   it("configuração fiscal: o ambiente fica em homologação; o gerente lê e não muda; nota de outro id: não encontrada", async () => {
@@ -192,19 +231,21 @@ describe("notas fiscais pela API", () => {
 });
 
 describe("revisão pela API: emitir de novo, descartar e o que o gerente vê", () => {
-  it("cancelada com a conta ainda paga: Emitir de novo pela API cria a sequência 2; descartar pede motivo e fiscal.operar", async () => {
+  it("cancelada com a conta ainda paga: Emitir de novo pela API (também o caixa; H2) cria a sequência 2; descartar pede motivo e fiscal.cancelar", async () => {
     const { pedidoId } = await notaDeUmPedido(true);
     const id = await idDaNota(pedidoId);
     await r.cancelarNotaFiscal(req("/api/fiscal/nota/cancelar", "POST", cookies.gerente, { id, motivo: "Cancelada por engano" }));
     await rodarFiscal(db, emissor, RAPIDO);
     expect((await r.emitirNotaFiscalDeNovo(req("/api/fiscal/nota/emitir-de-novo", "POST", cookies.financeiro, { id }))).status).toBe(403);
-    const novo = await r.emitirNotaFiscalDeNovo(req("/api/fiscal/nota/emitir-de-novo", "POST", cookies.gerente, { id }));
+    const novo = await r.emitirNotaFiscalDeNovo(req("/api/fiscal/nota/emitir-de-novo", "POST", cookies.caixa, { id }));
     expect(novo.status).toBe(200);
     const n = (await novo.json()) as DetalheDaNota;
     expect(n.id).not.toBe(id);
     expect(n.situacao).toBe("pendente");
     // Descartar: só nota nunca autorizada; motivo obrigatório; quem só vê é recusado.
+    expect(n.venda).toBeNull();
     expect((await r.descartarNotaFiscal(req("/api/fiscal/nota/descartar", "POST", cookies.contador, { id: n.id, motivo: "Não vai" }))).status).toBe(403);
+    expect((await r.descartarNotaFiscal(req("/api/fiscal/nota/descartar", "POST", cookies.caixa, { id: n.id, motivo: "Não vai" }))).status).toBe(403);
     expect((await r.descartarNotaFiscal(req("/api/fiscal/nota/descartar", "POST", cookies.gerente, { id: n.id }))).status).toBe(400);
     const desc = await r.descartarNotaFiscal(req("/api/fiscal/nota/descartar", "POST", cookies.gerente, { id: n.id, motivo: "Teste da API" }));
     expect(desc.status).toBe(200);
@@ -231,7 +272,7 @@ describe("revisão pela API: emitir de novo, descartar e o que o gerente vê", (
     expect(JSON.parse(doGerente)).toMatchObject({ rotulo: `Pedido ${pedidoId}`, venda: { pagamentos: [{ forma: "outra", valorCentavos: 1100 }] } });
     expect((await lista(cookies.gerente)).corpo.find((x) => x.id === id)!.rotulo).toBe(`Pedido ${pedidoId}`);
     const doSocio = (await (await r.verNotaFiscal(req(`/api/fiscal/nota?id=${id}`, "GET", cookies.socio))).json()) as DetalheDaNota;
-    expect(doSocio.venda.pagamentos).toEqual([{ forma: "conta_funcionario", valorCentavos: 1100 }]);
+    expect(doSocio.venda!.pagamentos).toEqual([{ forma: "conta_funcionario", valorCentavos: 1100 }]);
     expect(doSocio.rotulo).toContain(nome);
   });
 });

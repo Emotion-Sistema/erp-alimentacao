@@ -180,26 +180,77 @@ test("Configurações → Nota fiscal: ambiente travado em homologação, simula
   await semEstouroDeLargura(page);
 });
 
-test("o caixa vê a situação da nota na conta paga, sem lista de notas", async ({ page }) => {
+test("o caixa vê a situação na conta paga e, em Notas fiscais, as notas de hoje sem valores: emite de novo e reenvia; não cancela nem descarta (H2)", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await entrar(page, d.caixa);
   await page.goto(`/caixa/receber?pedido=${d.autorizada.pedidoId}`);
-  const janela = page.getByTestId("janela-conta");
+  const conta = page.getByTestId("janela-conta");
   // A primeira nota foi cancelada e a segunda (Emitir de novo) autorizada: o caixa vê a de agora.
-  await expect(janela.getByTestId("nota-da-conta")).toContainText("Autorizada");
+  await expect(conta.getByTestId("nota-da-conta")).toContainText("Autorizada");
+  // O item Notas fiscais no aplicativo Caixa (decisão 0048, H2 respondida em 18/12/2026).
   await page.goto("/notas-fiscais");
-  await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
-  expect((await page.request.get("/api/fiscal/notas")).status()).toBe(403);
+  await expect(page.getByRole("heading", { level: 1, name: "Notas fiscais" })).toBeAttached();
+  await expect(page.getByTestId("notas-fiscais")).toContainText("As notas de hoje");
+  await expect(page.getByTestId(`nota-${d.descartavel.notaId}`)).toContainText("Descartada");
+  // Sem valores: nem a coluna Valor, nem R$ na lista; a compra na conta do funcionário só pelo número do pedido.
+  await expect(page.getByRole("columnheader", { name: "Valor" })).toHaveCount(0);
+  await expect(page.getByTestId("notas-fiscais")).not.toContainText("R$");
+  await expect(page.getByTestId(`nota-${d.doFuncionario.notaId}`)).toContainText(`Pedido ${d.doFuncionario.pedidoId}`);
+  await expect(page.getByTestId("notas-fiscais")).not.toContainText(d.doFuncionario.nome);
+  await semEstouroDeLargura(page);
+  // A descartada pela gerência, com a conta paga: o caixa emite de novo; sem a venda, sem as conversas com o emissor.
+  const janela = await abrirNota(page, d.descartavel);
+  await expect(janela).not.toContainText("R$");
+  await expect(janela).not.toContainText("A venda (como estava no Pago)");
+  await expect(janela).not.toContainText("Conversas com o emissor");
+  await expect(janela.getByTestId("descartar-nota")).toHaveCount(0);
+  await expect(janela.getByTestId("cancelar-nota")).toHaveCount(0);
+  await janela.getByTestId("emitir-de-novo").click();
+  await expect(page.getByRole("status")).toContainText("Nota nova");
+  const nova = page.getByTestId("janela-nota");
+  await expect(nova.getByTestId("texto-da-situacao")).toContainText("vai ser enviada");
+  // O produto continua sem NCM: a nota nova volta rejeitada; o caixa reenvia (cancelar e descartar continuam fora).
+  worker();
+  await expect(nova.getByTestId("motivo-da-nota")).toContainText("Falta o NCM", { timeout: 15_000 });
+  await expect(nova.getByTestId("descartar-nota")).toHaveCount(0);
+  await nova.getByTestId("reenviar-nota").click();
+  await expect(page.getByRole("status")).toContainText("reenviada");
+  await expect(nova.getByTestId("texto-da-situacao")).toContainText("vai ser enviada");
+  expect(consultar(`SELECT count(*) FROM fiscal_documento WHERE pedido_id = ${d.descartavel.pedidoId}`)).toBe("2");
+  expect(consultar(`SELECT count(*) FROM auditoria WHERE acao = 'fiscal.emitir' AND resultado = 'permitido' AND usuario_id = (SELECT id FROM usuario WHERE login = '${d.caixa}')`)).toBe("2");
+  // Pela API: cancelar e descartar, 403; a configuração fiscal, 403.
+  expect((await page.request.post("/api/fiscal/nota/cancelar", { data: { id: d.autorizada.notaId, motivo: "Teste do caixa" } })).status()).toBe(403);
+  expect((await page.request.post("/api/fiscal/nota/descartar", { data: { id: d.descartavel.notaId, motivo: "Teste do caixa" } })).status()).toBe(403);
+  expect((await page.request.get("/api/fiscal/config")).status()).toBe(403);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await semEstouroDeLargura(page);
 });
 
 test.describe("quem pode", () => {
-  for (const cargo of ["supervisor", "atendente"])
-    test(`${cargo} é recusado na tela e na API`, async ({ page }) => {
-      await entrar(page, loginDoCargo(cargo));
-      await page.goto("/notas-fiscais");
-      await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
-      expect((await page.request.get("/api/fiscal/notas")).status()).toBe(403);
-      expect((await page.request.post("/api/fiscal/nota/reenviar", { data: { id: d.rejeitada.notaId } })).status()).toBe(403);
-    });
+  test("o supervisor vê as notas de hoje sem valores pelo menu e reenvia; cancelar é recusado (H2)", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await entrar(page, loginDoCargo("supervisor"));
+    await page.goto("/notas-fiscais");
+    await expect(page.getByRole("heading", { level: 1, name: "Notas fiscais" })).toBeAttached();
+    await expect(page.getByTestId("notas-fiscais")).not.toContainText("R$");
+    const janela = await abrirNota(page, d.rejeitada);
+    await expect(janela.getByText("Nota autorizada.")).toBeVisible();
+    await expect(janela.getByTestId("cancelar-nota")).toHaveCount(0);
+    await expect(janela).not.toContainText("R$");
+    expect((await page.request.post("/api/fiscal/nota/cancelar", { data: { id: d.rejeitada.notaId, motivo: "Teste do supervisor" } })).status()).toBe(403);
+    // Reenviar: a permissão passa (a nota autorizada não se reenvia: 409, não 403).
+    expect((await page.request.post("/api/fiscal/nota/reenviar", { data: { id: d.rejeitada.notaId } })).status()).toBe(409);
+    await semEstouroDeLargura(page);
+  });
+
+  test("atendente é recusado na tela e na API", async ({ page }) => {
+    await entrar(page, loginDoCargo("atendente"));
+    await page.goto("/notas-fiscais");
+    await expect(page.getByRole("heading", { name: "Seu cargo não permite esta tela" })).toBeVisible();
+    expect((await page.request.get("/api/fiscal/notas")).status()).toBe(403);
+    expect((await page.request.post("/api/fiscal/nota/reenviar", { data: { id: d.rejeitada.notaId } })).status()).toBe(403);
+  });
 
   test("o contador vê as notas pelo aplicativo Financeiro, sem reenviar nem cancelar", async ({ page }) => {
     await entrar(page, loginDoCargo("contador"));

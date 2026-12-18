@@ -68,8 +68,9 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Convênios de almoço das empresas: cadastrar e mudar as regras e a lista de pessoas (E21 parte 4, decisão 0047; `convenios.gerenciar`; hipótese) | ✓ | | | | | | | | | |
 | Faturas dos convênios: ver (`financeiro.ver`); fechar o mês e registrar o pagamento da empresa (`financeiro.gerenciar`) (decisão 0047) | ✓ | | ✓ | | | | | | | |
 | Pacote contábil | ✓ | | ✓ | | | | | | | ✓ |
-| Notas fiscais: ver a lista, a situação, o motivo da rejeição e o histórico (E20 parte 1, decisão 0048; `fiscal.ver`; hipótese; o caixa vê só a situação na conta do pedido) | ✓ | ✓ | ✓ | | | | | | | ✓ |
-| Notas fiscais: reenviar depois de corrigir e pedir o cancelamento dentro do prazo (decisão 0048; `fiscal.operar`; hipótese) | ✓ | ✓ | | | | | | | | |
+| Notas fiscais: ver a lista inteira, a situação, o motivo da rejeição, a venda e o histórico (E20 parte 1, decisão 0048; `fiscal.ver`; o caixa vê também a situação na conta do pedido) | ✓ | ✓ | ✓ | | | | | | | ✓ |
+| Notas fiscais: reenviar a nota rejeitada e "Emitir de novo" (decisão 0048, H2 respondida pelo responsável em 18/12/2026; `fiscal.emitir`). Sem `fiscal.ver` (supervisor e caixa): só as notas de hoje da loja, sem valores (sem total, sem a venda e sem as conversas com o emissor) | ✓ | ✓ | | ✓ | | ✓ | | | | |
+| Notas fiscais: pedir o cancelamento dentro do prazo e descartar a nota nunca autorizada; recebe os alertas do fiscal (decisão 0048, H2 e H3 de 18/12/2026; `fiscal.cancelar`) | ✓ | ✓ | | | | | | | | |
 | Devoluções online: ver a lista (o dinheiro da loja online que volta ao cliente pelo provedor; E27 parte 2, decisão 0058; `pagamento_online.ver_devolucoes`; hipótese) | ✓ | ✓ | ✓ | | | | | | | |
 | Devoluções online: "Tentar de novo" e cancelar o pedido online pago, devolvendo pelo provedor (decisão 0058; `pagamento_online.devolver`; hipótese). O caixa nunca devolve pagamento online | ✓ | ✓ | | | | | | | | |
 | Configuração fiscal da loja e cadastro fiscal dos produtos: NCM, CFOP, CST e origem (decisão 0048; `fiscal.configurar`; hipótese) | ✓ | | | | | | | | | |
