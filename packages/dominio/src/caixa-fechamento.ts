@@ -8,6 +8,8 @@
  * - Diferença acima da tolerância espera a conferência: gerente para cima (`caixa.conferir`), nunca quem
  *   fechou, com justificativa. Conferido (pelo sistema ou pelo gerente) gera um evento único para o
  *   financeiro (E21); repetir não duplica.
+ * - Sangria cega (decisão 0069): enquanto algum envelope do caixa espera a recontagem, esperado, contado e diferença
+ *   não saem do servidor e a conferência (do sistema ou do gerente) espera; quem já viu o valor não reconta.
  */
 import { z } from "zod";
 import { sql, type Banco } from "@erp/banco";

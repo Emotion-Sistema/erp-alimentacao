@@ -151,3 +151,7 @@ vêm `null` e o registro diz "Valor escondido até a recontagem dos envelopes de
 - `packages/banco/testes/migracao-0085.teste.ts`: ida, volta (regras de antes letra por letra, quem viu no arquivo) e ida.
 - `apps/gestao/testes/matriz-api.teste.ts`: a rota nova na matriz (cada cargo sem `caixa.autorizar` recebe 403).
 - Testes de tela do caixa, do Cofre, dos fechamentos e o treino do gerente, com a recontagem antes de conferir.
+- Mutações (18/12/2026): 17 quebras feitas de propósito, uma por vez (totais na lista, valor nas Autorizações, auditoria,
+  conferência pelo sistema sem esperar, recontagem sem conferir quem viu, no código e no banco, gerente conferindo antes,
+  alerta com o valor, alerta antigo, resumo do dia, supervisor sem registro, contagem surpresa, quem reconta, cédulas
+  contadas, números da surpresa, conferência no banco, pedido recusado de mesmo valor): todas fizeram algum teste falhar.
