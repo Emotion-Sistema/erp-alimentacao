@@ -84,6 +84,12 @@ test("o caixa abre com o troco contado, faz uma sangria autorizada e fecha às c
 test("o gerente reconta os envelopes, vê o fechamento com diferença e confere com justificativa (decisão 0069)", async ({ page, browser }) => {
   // Um caixa abre com R$ 70,00, faz uma sangria de R$ 20,00 (envelope) e fecha contando R$ 30,00: esperado R$ 50,00,
   // falta R$ 20,00 (acima da tolerância).
+  // Decisão 0069 (H8): o fundo deste caixa é o troco do anterior do mesmo terminal; se um envelope daquele ainda estiver no
+  // cofre, os números deste também esperam. Só no teste: os envelopes que já estavam no cofre (dos testes de antes e da
+  // semente) ficam recontados, direto no banco, pelo administrador.
+  sql(`INSERT INTO caixa_envelope_recontagem (envelope_id, encontrado, contado_centavos, contado_detalhe, diferenca_centavos, por)
+    SELECT en.id, true, en.valor_centavos, '{}', 0, (SELECT id FROM usuario WHERE login = 'administrador') FROM caixa_envelope en
+    WHERE NOT EXISTS (SELECT 1 FROM caixa_envelope_recontagem r WHERE r.envelope_id = en.id)`);
   const ctx = await browser.newContext();
   const caixa = await ctx.newPage();
   await entrar(caixa, "caixa");
