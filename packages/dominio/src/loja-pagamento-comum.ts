@@ -39,6 +39,11 @@ export type PedidoOnlinePublico = {
   endereco: { rua: string; numero: string; complemento: string | null } | null;
   /** Etapas, itens, fila e previsão (E28): só depois de confirmado (pago, ou na fatura do convênio). */
   acompanhamento: AcompanhamentoDoPedido | null;
+  /**
+   * O pedido ficou ligado a uma conta. A página do link só guarda no aparelho o link de pedido de CONVIDADO; o da conta é
+   * guardado pelo "Pagar" (com a conta) ou pela lista da conta, e sai com ela (revisão do PR 353, item 1).
+   */
+  logado: boolean;
   /** Pix ou cartão (E27 parte 2). Nulo: sem cobrança online (a empresa do convênio paga tudo; parte 3). */
   forma: FormaOnline | null;
   /** A frase para o cliente. */
@@ -60,8 +65,14 @@ export type PedidoOnlinePublico = {
   simulacaoPedeCodigo: boolean;
 };
 
-/** A resposta do "Pagar": o pedido e o segredo do link de acompanhamento (o cliente guarda; vale como senha do pedido). */
-export type RespostaDoPagar = { acompanhar: string; pedido: PedidoOnlinePublico };
+/**
+ * A resposta do "Pagar": o pedido e o segredo do link de acompanhamento (o cliente guarda; vale como senha do pedido).
+ * `logado`: ESTE "Pagar" veio com uma conta logada (o cookie), para a tela marcar que uma conta esteve no aparelho; o
+ * link é guardado como da conta por `pedido.logado` (o pedido é de uma conta). Nunca pelo que a tela achava ao abrir
+ * (3ª rodada da revisão do PR 344, item 3). Separados (revisão do PR 353, item 5a): repetir sem login a chave de um
+ * pedido da conta não marca o aparelho.
+ */
+export type RespostaDoPagar = { acompanhar: string; pedido: PedidoOnlinePublico; logado: boolean };
 
 export const TEXTO_DA_SITUACAO: Record<SituacaoDoPedidoOnline, string> = {
   gerando: "Estamos gerando o seu Pix. Só um instante.",

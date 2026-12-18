@@ -9,13 +9,14 @@ import { useEffect, useState } from "react";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 import type { PedidoDaConta } from "@erp/dominio/loja-acompanhar";
 import { textoDosCentavos } from "@erp/dominio/produtos";
-import { esquecerPedidosDaConta, guardarPedido, pedidosGuardados, type PedidoGuardado } from "./guardados";
+import { contaSaiuDoAparelho, guardarPedido, marcarContaNoAparelho, pedidosGuardados, vigiarAparelho, type PedidoGuardado } from "./guardados";
 
 const quando = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 export function MeusPedidos() {
   const [deste, setDeste] = useState<PedidoGuardado[] | null>(null);
   const [conta, setConta] = useState<ContaDoCliente | null | undefined>(undefined);
+  useEffect(() => vigiarAparelho(), []);
   useEffect(() => {
     void (async () => {
       let lida: ContaDoCliente | null = null;
@@ -25,7 +26,9 @@ export function MeusPedidos() {
         lida = ((await r.json()) as { conta: ContaDoCliente | null }).conta;
         // A conta não está mais neste aparelho (saiu de todos em outro aparelho, a sessão venceu, foi apagada): os links
         // que vieram dela ou foram pagos com ela saem daqui também (2ª rodada da revisão do PR 344, item 1).
-        if (!lida) esquecerPedidosDaConta();
+        // O carrinho dela também, se uma conta esteve aqui (3ª rodada, item 4).
+        if (!lida) contaSaiuDoAparelho();
+        else marcarContaNoAparelho();
       } catch {
         // Sem resposta (sem conexão): não dá para saber da conta; os links dela continuam guardados, mas não aparecem.
       }
