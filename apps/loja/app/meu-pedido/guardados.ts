@@ -8,6 +8,9 @@
  *   "Apagar", sessão terminada por fora). Cada aba lê a geração ao abrir; toda gravação (carrinho, link, marca da conta)
  *   confere antes: se mudou, a aba é de antes da saída, não grava e recarrega. As outras abas recarregam na hora (evento
  *   `storage`), e a página que volta da memória do navegador pelo "Voltar" também (`pageshow`).
+ * - Conferir e gravar não é um passo só entre abas (2ª rodada do PR 353, item 2): por isso a geração vai GRAVADA junto
+ *   com o carrinho, com cada link da conta e com a marca da conta, e na leitura o que for de geração antiga é descartado.
+ *   Os links de pedido de convidado não levam geração: continuam depois da saída da conta.
  */
 const CHAVE = "emotion-loja-pedidos-v1";
 /** O carrinho deste aparelho (o mesmo nome que a loja usa): itens, endereço, nome, telefone e a chave do carrinho. */
@@ -19,8 +22,11 @@ const GERACAO = "emotion-loja-geracao-v1";
 const NO_MAXIMO = 10;
 const DIAS = 7;
 
-/** `ref`: veio da lista da conta; `daConta`: o pedido é de uma conta. Os dois saem do aparelho quando a conta sai. */
-export type PedidoGuardado = { segredo: string; em: string; ref?: number; daConta?: true };
+/**
+ * `ref`: veio da lista da conta; `daConta`: o pedido é de uma conta. Os dois saem do aparelho quando a conta sai, e levam
+ * a geração em que foram gravados (`g`).
+ */
+export type PedidoGuardado = { segredo: string; em: string; ref?: number; daConta?: true; g?: string };
 
 function lerTexto(chave: string): string | null {
   try {
@@ -47,9 +53,11 @@ function apagar(chave: string) {
 // ---------------------------------------------------------------- geração da sessão do aparelho
 
 const lerGeracao = () => lerTexto(GERACAO) ?? "0";
+/** A geração guardada agora (para quem grava ou lê algo com geração: o carrinho, os links da conta). */
+export const geracaoAtual = lerGeracao;
 /** A geração que esta aba leu ao abrir (a primeira leitura no navegador; a saída feita por ESTA aba a atualiza). */
 let daAba: string | null = null;
-function geracaoDaAba(): string {
+export function geracaoDaAba(): string {
   daAba ??= lerGeracao();
   return daAba;
 }
@@ -58,7 +66,14 @@ export const abaDesatualizada = () => lerGeracao() !== geracaoDaAba();
 function novaGeracao() {
   const n = String((Number(lerGeracao()) || 0) + 1);
   escrever(GERACAO, n);
-  daAba = n;
+  if (lerGeracao() !== n) {
+    // A geração não subiu (a gravação falhou e a remoção, não): ninguém saberia que a conta saiu. Pelo lado seguro, o
+    // carrinho e TODOS os links saem (2ª rodada do PR 353, item 3).
+    apagar(CARRINHO);
+    apagar(CHAVE);
+    apagar(CONTA_NO_APARELHO);
+  }
+  daAba = lerGeracao();
 }
 function recarregar() {
   window.location.reload();
@@ -100,9 +115,17 @@ function ler(): PedidoGuardado[] {
     const bruto = JSON.parse(lerTexto(CHAVE) ?? "[]") as unknown;
     if (!Array.isArray(bruto)) return [];
     const limite = Date.now() - DIAS * 24 * 60 * 60 * 1000;
+    const agora = lerGeracao();
     return bruto.filter(
       (x): x is PedidoGuardado =>
-        !!x && typeof x === "object" && typeof x.segredo === "string" && /^[A-Za-z0-9_-]{43}$/.test(x.segredo) && typeof x.em === "string" && Date.parse(x.em) > limite,
+        !!x &&
+        typeof x === "object" &&
+        typeof x.segredo === "string" &&
+        /^[A-Za-z0-9_-]{43}$/.test(x.segredo) &&
+        typeof x.em === "string" &&
+        Date.parse(x.em) > limite &&
+        // Link da conta gravado numa geração antiga (uma aba de antes da saída gravou junto com ela): descartado.
+        (x.ref === undefined && !x.daConta ? true : (x.g ?? "0") === agora),
     );
   } catch {
     return [];
@@ -120,7 +143,8 @@ export const pedidosGuardados = ler;
 export function guardarPedido(segredo: string, o: { ref?: number; daConta?: boolean } = {}) {
   if (!podeGravar()) return;
   const lista = ler();
-  const marcas = { ...(o.ref !== undefined ? { ref: o.ref } : {}), ...(o.daConta ? { daConta: true as const } : {}) };
+  const daConta = o.ref !== undefined || o.daConta === true;
+  const marcas = { ...(o.ref !== undefined ? { ref: o.ref } : {}), ...(o.daConta ? { daConta: true as const } : {}), ...(daConta ? { g: geracaoDaAba() } : {}) };
   const ja = lista.find((x) => x.segredo === segredo);
   if (ja) {
     if (Object.entries(marcas).some(([k, v]) => ja[k as keyof PedidoGuardado] !== v)) regravar(lista.map((x) => (x.segredo === segredo ? { ...x, ...marcas } : x)));
@@ -146,11 +170,16 @@ export function esquecerPedido(segredo: string) {
 
 /** O aparelho viu a conta logada (cardápio, Meu pedido, Sua conta) ou o "Pagar" veio com ela. */
 export function marcarContaNoAparelho() {
-  if (podeGravar()) escrever(CONTA_NO_APARELHO, "1");
+  if (podeGravar()) escrever(CONTA_NO_APARELHO, `g:${geracaoDaAba()}`);
 }
 
-/** Uma conta esteve neste aparelho (e ainda não saiu por aqui). */
-export const haviaContaNoAparelho = () => lerTexto(CONTA_NO_APARELHO) === "1";
+/** Uma conta esteve neste aparelho (e ainda não saiu por aqui). A marca vale só na geração em que foi posta. */
+export function haviaContaNoAparelho(): boolean {
+  const v = lerTexto(CONTA_NO_APARELHO);
+  const agora = lerGeracao();
+  // "1": a marca de antes da geração (só valia na geração 0).
+  return v === `g:${agora}` || (v === "1" && agora === "0");
+}
 
 /**
  * A conta sai deste aparelho ("Sair", "Sair de todos", "Apagar"): os links dela e o CARRINHO INTEIRO (itens, endereço,

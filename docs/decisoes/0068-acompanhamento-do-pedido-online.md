@@ -56,7 +56,9 @@ O que já existia (lido antes de construir):
 6. **O que a página mostra** (H3, como respondida): o **primeiro nome**; na entrega, o **endereço** (rua, número,
    complemento e bairro; nada da referência nem do CEP); os itens, as etapas, a fila e a previsão; e os **valores deste
    pedido** (o mesmo link é a tela do Pix e o recibo). Nunca telefone, nome de funcionário, id interno, outro pedido, CPF.
-   Um teste fecha a lista de campos: campo novo só entra de propósito.
+   Um teste fecha a lista de campos: campo novo só entra de propósito. Desde a revisão do PR 353, a lista tem também
+   **`logado`** (o pedido é de uma conta: sim ou não; nada de qual conta), para a página do link não guardar no aparelho o
+   link de pedido da conta.
 7. **Validade do link** (H6 e H7), num trecho SQL só (`linkVale`), na mesma consulta que acha o pedido (vencido responde
    igual a inexistente):
    - vale enquanto o pedido anda e **mais 24 h depois do fim** (fechado ou cancelado);
@@ -228,3 +230,25 @@ O que já existia (lido antes de construir):
      guardado como da conta). Corrigido.
    - (b) Item tocado antes da resposta da conta: com a marca de conta, o carrinho só aparece depois da resposta (item 3),
      então não há item para perder; sem a marca, nada é trocado na resposta. Corrigido pelo item 3.
+
+## Revisão do PR 353, 2ª rodada (18/12/2026): APROVADO COM AJUSTES, ajustes feitos
+1. **A corrida do "Sair":** entre limpar o aparelho e o servidor encerrar a sessão, outra aba podia recarregar, receber
+   ainda "conta A" (pelo cookie) e gravar de novo a marca e o carrinho dela. Agora, quando o servidor confirma a saída
+   ("Sair" e "Sair de todos"), o aparelho é limpo de novo e a geração sobe outra vez, sempre: o que a outra aba gravar com
+   a resposta atrasada é de geração antiga. Teste de tela força a corrida (a outra aba pergunta da conta antes da saída e
+   recebe a resposta depois).
+2. **Conferir e gravar não é um passo só entre abas:** a geração vai gravada dentro do carrinho, de cada link da conta e
+   da marca da conta; na leitura, o que for de geração antiga é descartado. Os links de pedido de convidado não levam
+   geração e continuam depois da saída.
+3. **Se a geração não subir** (a gravação falhou e a remoção, não), o carrinho e todos os links saem inteiros.
+4. **Cada proteção tem o seu teste:** a conferência na gravação (a geração sobe na própria aba, sem evento `storage`: a
+   gravação é recusada), o ouvinte de `storage` (a outra aba larga o carrinho sem ninguém tocar nela) e a limpeza depois
+   da confirmação (a corrida). Cada uma, tirada sozinha, quebra o seu teste.
+5. **Limitação: o histórico do navegador. DECISÃO DO RESPONSÁVEL (pendente).** Depois do "Sair", quem pegar o aparelho
+   pode tocar em "Voltar" ou abrir o histórico, cair em `/pedido/<segredo de A>` e ver o primeiro nome, o endereço da
+   entrega e os itens do pedido de A (o link é a senha do pedido e continua valendo até 24 h depois do fim). O sistema não
+   consegue apagar o histórico do navegador. O comportamento fica como está até o responsável decidir (o coordenador vai
+   perguntar a ele). Caminhos possíveis, nenhum feito: o "Sair" invalidar os links dos pedidos da conta (o link
+   compartilhado com outra pessoa também pararia de abrir), ou o link de pedido da conta passar a pedir a conta logada
+   para mostrar o endereço.
+

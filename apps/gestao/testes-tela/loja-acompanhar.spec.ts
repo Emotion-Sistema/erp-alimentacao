@@ -467,6 +467,8 @@ test("duas abas: o 'Sair' numa aba e um toque na outra (cardápio de antes): o c
   await aba2.getByRole("button", { name: "Sair deste aparelho" }).click();
   await expect(aba2.getByText("Você saiu da conta neste aparelho.")).toBeVisible();
   expect(await carrinhoGuardado(page)).toBe("");
+  // Sem ninguém tocar na aba 1: ela recarrega sozinha (evento storage) e larga o carrinho de quem saiu (a rua some da tela).
+  await expect(page.getByLabel("Rua")).toBeHidden({ timeout: 10_000 });
   // Um toque na aba 1 (acrescentar um item): nada do carrinho de antes volta ao aparelho.
   await page.bringToFront();
   await expect(async () => {
@@ -548,3 +550,64 @@ test("o 'Sair' sem rede: a tela diz que a pessoa continua conectada e o botão f
   await page.unroute("**/api/loja/conta/sair");
 });
 
+test("só a conferência na gravação (sem evento storage): a geração sobe na própria aba e a gravação do carrinho é recusada", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(URL_LOJA + "/cardapio");
+  await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+  await expect.poll(() => carrinhoGuardado(page)).toContain("Refrigerante lata");
+  const antes = await carrinhoGuardado(page);
+  // Outra aba (fingida) subiu a geração: na própria aba, o setItem não dispara o evento storage.
+  await page.evaluate(() => {
+    (window as unknown as { marcaDoTeste?: number }).marcaDoTeste = 1;
+    const k = "emotion-loja-geracao-v1";
+    localStorage.setItem(k, String((Number(localStorage.getItem(k)) || 0) + 1));
+  });
+  // Mais um toque: a aba é de antes, não grava (e recarrega).
+  await produto(page, "Refrigerante lata").getByRole("button", { name: "Adicionar Refrigerante lata" }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { marcaDoTeste?: number }).marcaDoTeste ?? "recarregou").catch(() => "recarregando"), { timeout: 10_000 })
+    .toBe("recarregou");
+  expect(await carrinhoGuardado(page)).toBe(antes);
+});
+
+test("a corrida do 'Sair': a outra aba recebe a conta (pedida antes da saída) só depois de o servidor confirmar; nada da conta fica", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await entrarNaConta(page, `tela.acompanhar.corrida.${Date.now()}@exemplo.com`, true);
+  await carrinhoComEndereco(page, "Rua da Corrida");
+  const aba2 = await page.context().newPage();
+  await aba2.goto(URL_LOJA + "/entrar");
+  // Aba 1: a primeira pergunta "qual a conta?" depois daqui vai ao servidor na hora (o cookie ainda vale: conta A), mas a
+  // resposta só chega quando o teste deixar.
+  let perguntou = () => undefined as void;
+  const jaPerguntou = new Promise<void>((ok) => (perguntou = ok));
+  let liberar = () => undefined as void;
+  const segura = new Promise<void>((ok) => (liberar = ok));
+  let primeira = true;
+  await page.route("**/api/loja/conta", async (r) => {
+    if (!primeira) return r.continue();
+    primeira = false;
+    const resposta = await r.fetch();
+    perguntou();
+    await segura;
+    await r.fulfill({ response: resposta });
+  });
+  // Aba 2: o "Sair" só vai ao servidor depois que a aba 1 já perguntou da conta.
+  await aba2.route("**/api/loja/conta/sair", async (r) => {
+    await jaPerguntou;
+    await r.continue();
+  });
+  const marca = () => noArmazenamento(page, () => localStorage.getItem("emotion-loja-conta-no-aparelho-v1"));
+  await aba2.getByRole("button", { name: "Sair deste aparelho" }).click();
+  await expect(aba2.getByText("Você saiu da conta neste aparelho.")).toBeVisible({ timeout: 15_000 });
+  // Agora chega à aba 1 a resposta de antes ("conta A"): ela tenta marcar o aparelho e mostrar o carrinho de A.
+  liberar();
+  await page.waitForTimeout(3_000);
+  // Confirmada a saída, a geração subiu de novo: a aba 1 não grava (recarrega) e nada da conta fica no aparelho.
+  await expect.poll(marca, { timeout: 15_000 }).toBeNull();
+  await expect.poll(() => carrinhoGuardado(page)).not.toContain("Rua da Corrida");
+  await page.unroute("**/api/loja/conta");
+  await page.goto(URL_LOJA + "/meu-pedido");
+  await expect(page.getByTestId("sem-pedidos")).toBeVisible();
+  expect(await marca()).toBeNull();
+  await aba2.close();
+});

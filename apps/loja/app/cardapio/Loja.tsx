@@ -22,7 +22,7 @@ import { textoDosCentavos } from "@erp/dominio/produtos";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 import type { RespostaDoPagar } from "@erp/dominio/loja-pagamento";
 import { MOTIVO_CARRINHO_ENCERRADO } from "@erp/dominio/loja-acompanhar";
-import { contaSaiuDoAparelho, guardarPedido, haviaContaNoAparelho, marcarContaNoAparelho, podeGravar, vigiarAparelho } from "../meu-pedido/guardados";
+import { contaSaiuDoAparelho, geracaoAtual, geracaoDaAba, guardarPedido, haviaContaNoAparelho, marcarContaNoAparelho, podeGravar, vigiarAparelho } from "../meu-pedido/guardados";
 
 const GUARDADO = "emotion-loja-carrinho-v1";
 const ESPERA_REVISAO_MS = 400;
@@ -76,8 +76,10 @@ async function chamar<T>(url: string, corpo?: unknown): Promise<Resposta<T>> {
 /** O carrinho guardado neste aparelho (só o formato esperado; o resto é descartado). Sem memória: começa vazio. */
 function lerGuardado(): Carrinho {
   try {
-    const bruto = JSON.parse(localStorage.getItem(GUARDADO) ?? "null") as Partial<Carrinho> | null;
+    const bruto = JSON.parse(localStorage.getItem(GUARDADO) ?? "null") as (Partial<Carrinho> & { geracao?: unknown }) | null;
     if (!bruto || typeof bruto !== "object" || typeof bruto.chave !== "string" || !Array.isArray(bruto.linhas)) return carrinhoNovo();
+    // Gravado numa geração antiga (uma aba de antes da saída da conta gravou junto com ela): descartado (PR 353, 2ª rodada).
+    if ((typeof bruto.geracao === "string" ? bruto.geracao : "0") !== geracaoAtual()) return carrinhoNovo();
     const linhas = bruto.linhas
       .filter((l): l is Linha => !!l && typeof l.id === "string" && Number.isSafeInteger(l.produtoId) && Number.isSafeInteger(l.quantidade) && typeof l.nome === "string")
       .slice(0, LINHAS_NO_CARRINHO)
@@ -102,7 +104,8 @@ function guardar(c: Carrinho) {
   // e recarrega (revisão do PR 353, item 2).
   if (!podeGravar()) return;
   try {
-    localStorage.setItem(GUARDADO, JSON.stringify(c));
+    // Com a geração desta aba: se outra aba subiu a geração entre a conferência e esta gravação, a leitura descarta.
+    localStorage.setItem(GUARDADO, JSON.stringify({ ...c, geracao: geracaoDaAba() }));
   } catch {
     /* navegador sem memória (aba anônima): o carrinho vale só nesta visita */
   }

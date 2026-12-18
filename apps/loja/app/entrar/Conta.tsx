@@ -369,15 +369,17 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
         <h2 id="lo-sair-titulo">Aparelhos e conta</h2>
         <div className="lo-acoes lo-acoes--inicio">
           <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => {
-              // Antes de pedir ao servidor: mesmo que a resposta falhe, quem tocou Sair não quer os links da conta aqui.
+              // Antes de pedir ao servidor: mesmo que a resposta falhe, quem tocou Sair não quer os links da conta aqui. E de
+              // novo depois que o servidor confirmar: no meio-tempo, outra aba pode ter recarregado ainda com a conta (o
+              // cookie valia) e gravado a marca e o carrinho dela (2ª rodada do PR 353, item 1).
               limparDadosDaConta();
-              void agir("sair", {}, "Você saiu da conta neste aparelho.", NAO_SAIU);
+              void agir("sair", {}, "Você saiu da conta neste aparelho.", NAO_SAIU).then((r) => r.ok && limparDadosDaConta());
             }}>
             Sair deste aparelho
           </button>
           <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => {
               limparDadosDaConta();
-              void agir("sair-de-todos", {}, "Você saiu da conta em todos os aparelhos.", NAO_SAIU);
+              void agir("sair-de-todos", {}, "Você saiu da conta em todos os aparelhos.", NAO_SAIU).then((r) => r.ok && limparDadosDaConta());
             }}>
             Sair de todos os aparelhos
           </button>
