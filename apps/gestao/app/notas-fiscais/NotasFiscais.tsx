@@ -7,7 +7,11 @@
  * - A linha abre a gaveta: a situação, o motivo da rejeição, os dados da autorização, a venda como estava no Pago, o
  *   histórico (autor e hora) e as conversas com o emissor. "Reenviar" (nota rejeitada, depois de corrigir) e "Cancelar a
  *   nota" (dentro do prazo configurado; a definir com o contador), "Descartar" (nota nunca autorizada, com motivo) e
- *   "Emitir de novo" (a última nota cancelada ou descartada e a conta paga), todas com fiscal.operar; o servidor confere.
+ *   "Emitir de novo" (a última nota cancelada ou descartada e a conta paga). Reenviar e Emitir de novo com fiscal.emitir
+ *   (também o supervisor e o caixa; H2 respondida em 18/12/2026); cancelar e descartar com fiscal.cancelar (a gerência).
+ *   O servidor confere.
+ * - Sem fiscal.ver (supervisor e caixa): só as notas de hoje, sem a coluna Valor, sem a venda e sem as conversas com o
+ *   emissor (o servidor já manda sem; `comValores` só arruma a tela).
  * - A forma "conta do funcionário" e o convênio chegam do servidor como "outra forma" para quem não pode vê-los.
  * - Nota presa sem resposta definitiva do emissor: sócios e administrador podem "Descartar (conferido no portal)", com
  *   motivo e a marcação de que consultaram o portal do emissor (fiscal.configurar).
@@ -66,7 +70,7 @@ function SeloDaNota({ situacao }: { situacao: SituacaoDaNota }) {
   return <SeloDeSituacao situacao={SELO_DA_SITUACAO_DA_NOTA[situacao]}>{NOME_DA_SITUACAO_DA_NOTA[situacao]}</SeloDeSituacao>;
 }
 
-export function NotasFiscais({ usuarioId }: { usuarioId: number }) {
+export function NotasFiscais({ usuarioId, comValores = true }: { usuarioId: number; comValores?: boolean }) {
   const [lista, setLista] = useState<NotaNaLista[] | null>(null);
   const [erro, setErro] = useState("");
   const [ok, setOk] = useState("");
@@ -109,7 +113,9 @@ export function NotasFiscais({ usuarioId }: { usuarioId: number }) {
       ordenar: (n) => n.rotulo,
     },
     { id: "numero", titulo: "Número", celula: (n) => <span className="lp-numero">{numeroDaNota(n)}</span>, ordenar: (n) => n.numero ?? 0 },
-    { id: "valor", titulo: "Valor", alinhar: "fim", celula: (n) => <span className="lp-numero">{reais(n.totalCentavos)}</span>, ordenar: (n) => n.totalCentavos },
+    ...(comValores
+      ? [{ id: "valor", titulo: "Valor", alinhar: "fim" as const, celula: (n: NotaNaLista) => <span className="lp-numero">{reais(n.totalCentavos ?? 0)}</span>, ordenar: (n: NotaNaLista) => n.totalCentavos ?? 0 }]
+      : []),
     { id: "atualizada", titulo: "Última mudança", celula: (n) => <span className="lp-numero lp-suave">{formatarDataHora(n.atualizadaEm)}</span>, ordenar: (n) => n.atualizadaEm },
     { id: "criada", titulo: "Pedida em", celula: (n) => <span className="lp-numero lp-suave">{formatarDataHora(n.criadaEm)}</span>, ordenar: (n) => n.criadaEm },
     {
@@ -139,7 +145,9 @@ export function NotasFiscais({ usuarioId }: { usuarioId: number }) {
   const vazio = !lista
     ? null
     : todas.length === 0
-      ? "Nenhuma nota ainda. Com a emissão ligada (Configurações, Nota fiscal), cada conta paga pede a sua nota e ela aparece aqui."
+      ? comValores
+        ? "Nenhuma nota ainda. Com a emissão ligada (Configurações, Nota fiscal), cada conta paga pede a sua nota e ela aparece aqui."
+        : "Nenhuma nota hoje. Cada conta paga pede a sua nota e ela aparece aqui."
       : linhas.length === 0
         ? busca.trim()
           ? `Nada encontrado para "${busca.trim()}".`
@@ -148,7 +156,14 @@ export function NotasFiscais({ usuarioId }: { usuarioId: number }) {
 
   return (
     <div className="hor-tela lp-tela" data-testid="notas-fiscais">
-      <TopoDaLista titulo="Notas fiscais" intro="A nota de cada conta paga, com a situação no emissor. Abra uma nota para ver o motivo, o histórico, reenviar ou cancelar." />
+      <TopoDaLista
+        titulo="Notas fiscais"
+        intro={
+          comValores
+            ? "A nota de cada conta paga, com a situação no emissor. Abra uma nota para ver o motivo, o histórico, reenviar ou cancelar."
+            : "As notas de hoje, com a situação no emissor. Abra uma nota rejeitada para ver o motivo e reenviar. Para cancelar uma nota, fale com a gerência."
+        }
+      />
       {todas.length > 0 && (
         <>
           <BarraDaLista
@@ -200,7 +215,8 @@ export function NotasFiscais({ usuarioId }: { usuarioId: number }) {
             cartao={(n) => (
               <CartaoQueAbre titulo={n.rotulo} rotulo={rotuloDe(n)} aoAbrir={() => abrir(n)}>
                 <span className="lp-suave">
-                  {numeroDaNota(n)}, {reais(n.totalCentavos)}. Pedida em {formatarDataHora(n.criadaEm)}.
+                  {numeroDaNota(n)}
+                  {n.totalCentavos === null ? "" : `, ${reais(n.totalCentavos)}`}. Pedida em {formatarDataHora(n.criadaEm)}.
                 </span>
                 <SeloDaNota situacao={n.situacao} />
                 {n.motivo && <span className="lp-suave nf-motivo">{n.motivo}</span>}
@@ -384,7 +400,7 @@ function GavetaDaNota({ id, aoFechar, aoMudar, aoAbrirOutra }: { id: number; aoF
           </Botao>
         </div>
       )}
-      {d && v && (
+      {d && (
         <div className="nf-detalhe" data-testid="detalhe-nota">
           <p className="nf-situacao">
             <SeloDaNota situacao={d.situacao} /> <span data-testid="texto-da-situacao">{textoDaSituacaoDaNota(d.situacao)}</span>
@@ -485,38 +501,40 @@ function GavetaDaNota({ id, aoFechar, aoMudar, aoAbrirOutra }: { id: number; aoF
               )}
             </dl>
           </section>
-          <section className="cad-gaveta__bloco" aria-labelledby={`${idDoForm}-venda`}>
-            <h3 id={`${idDoForm}-venda`} className="nf-subtitulo">
-              A venda (como estava no Pago)
-            </h3>
-            <ul className="nf-itens" data-testid="itens-da-nota">
-              {v.itens.map((i, k) => (
-                <li key={k}>
-                  <span>
-                    {i.quantidade} × {i.produto}
-                  </span>
-                  <span className="lp-numero">{reais(i.totalCentavos)}</span>
+          {v && (
+            <section className="cad-gaveta__bloco" aria-labelledby={`${idDoForm}-venda`}>
+              <h3 id={`${idDoForm}-venda`} className="nf-subtitulo">
+                A venda (como estava no Pago)
+              </h3>
+              <ul className="nf-itens" data-testid="itens-da-nota">
+                {v.itens.map((i, k) => (
+                  <li key={k}>
+                    <span>
+                      {i.quantidade} × {i.produto}
+                    </span>
+                    <span className="lp-numero">{reais(i.totalCentavos)}</span>
+                  </li>
+                ))}
+                {v.descontoCentavos > 0 && (
+                  <li>
+                    <span>Desconto</span>
+                    <span className="lp-numero">−{reais(v.descontoCentavos)}</span>
+                  </li>
+                )}
+                {v.servicoCentavos > 0 && (
+                  <li>
+                    <span>Taxa de serviço</span>
+                    <span className="lp-numero">{reais(v.servicoCentavos)}</span>
+                  </li>
+                )}
+                <li className="nf-total">
+                  <span>Total</span>
+                  <span className="lp-numero">{reais(v.totalCentavos)}</span>
                 </li>
-              ))}
-              {v.descontoCentavos > 0 && (
-                <li>
-                  <span>Desconto</span>
-                  <span className="lp-numero">−{reais(v.descontoCentavos)}</span>
-                </li>
-              )}
-              {v.servicoCentavos > 0 && (
-                <li>
-                  <span>Taxa de serviço</span>
-                  <span className="lp-numero">{reais(v.servicoCentavos)}</span>
-                </li>
-              )}
-              <li className="nf-total">
-                <span>Total</span>
-                <span className="lp-numero">{reais(v.totalCentavos)}</span>
-              </li>
-            </ul>
-            <p className="lp-suave nf-nota">Pago com {v.pagamentos.map((p) => `${nomeDaForma(p.forma)} (${reais(p.valorCentavos)})`).join(", ") || "—"}.</p>
-          </section>
+              </ul>
+              <p className="lp-suave nf-nota">Pago com {v.pagamentos.map((p) => `${nomeDaForma(p.forma)} (${reais(p.valorCentavos)})`).join(", ") || "—"}.</p>
+            </section>
+          )}
           <section className="cad-gaveta__bloco" aria-labelledby={`${idDoForm}-historico`}>
             <h3 id={`${idDoForm}-historico`} className="nf-subtitulo">
               Histórico

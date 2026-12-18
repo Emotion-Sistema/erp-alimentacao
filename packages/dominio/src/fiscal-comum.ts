@@ -178,7 +178,8 @@ export type NotaNaLista = {
   situacao: SituacaoDaNota;
   serie: number | null;
   numero: number | null;
-  totalCentavos: number;
+  /** Nulo para quem vê restrito (só fiscal.emitir: supervisor e caixa; decisão 0048, H2): sem valores. */
+  totalCentavos: number | null;
   criadaEm: string;
   atualizadaEm: string;
   /** Motivo da rejeição, da recusa ou do descarte (só nessas situações). */
@@ -211,7 +212,8 @@ export type DetalheDaNota = NotaNaLista & {
   numeracao: Numeracao;
   chave: string | null;
   protocolo: string | null;
-  venda: VendaDaNota;
+  /** Nula para quem vê restrito (só fiscal.emitir: supervisor e caixa); para ele, `envios` também vem vazio. */
+  venda: VendaDaNota | null;
   historico: EventoDaNota[];
   envios: EnvioDaNota[];
   /** Quando foi autorizada (o prazo de cancelamento conta daqui). */
@@ -221,11 +223,11 @@ export type DetalheDaNota = NotaNaLista & {
   prazoDefinido: boolean;
   podeReenviar: boolean;
   podeCancelar: boolean;
-  /** Descartar (pendente ou rejeitada, nunca autorizada), com motivo: fiscal.operar. */
+  /** Descartar (pendente ou rejeitada, nunca autorizada), com motivo: fiscal.cancelar. */
   podeDescartar: boolean;
   /** Descartar depois de conferir no portal do emissor (nota presa sem resposta definitiva): fiscal.configurar. */
   podeDescartarConferido: boolean;
-  /** Emitir de novo: esta é a última nota do pedido, cancelada ou descartada, e a conta continua paga. fiscal.operar. */
+  /** Emitir de novo: esta é a última nota do pedido, cancelada ou descartada, e a conta continua paga. fiscal.emitir. */
   podeEmitirDeNovo: boolean;
   /** A conta mudou depois desta nota (estorno ou novo Pago): o aviso para quem vê. */
   avisoDaConta: string | null;

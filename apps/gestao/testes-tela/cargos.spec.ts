@@ -55,7 +55,7 @@ const MENU: Record<string, Esperado> = {
     nome: "Supervisor",
     menu: {
       grupos: GRUPOS.filter((g) => g !== "Relatórios"),
-      tem: ["Autorizações", "Estoque do salão", "Funcionários", "Histórico de pedidos"],
+      tem: ["Autorizações", "Estoque do salão", "Funcionários", "Histórico de pedidos", "Notas fiscais"],
       naoTem: ["Auditoria", "Fechamentos do caixa", "Cofre", "Estoque da cozinha", "Turnos", "Contas"],
     },
     funcionarios: true,
@@ -71,7 +71,8 @@ const MENU: Record<string, Esperado> = {
     nome: "Caixa",
     direto: {
       caminho: "/caixa",
-      itens: ["Início do turno", "Mapa de mesas", "Histórico de pedidos", "Receber", "Conta do funcionário", "Motoboys"],
+      // Notas fiscais: reenviar e emitir de novo (decisão 0048, H2 respondida em 18/12/2026).
+      itens: ["Início do turno", "Mapa de mesas", "Histórico de pedidos", "Receber", "Conta do funcionário", "Motoboys", "Notas fiscais"],
     },
     funcionarios: false,
     auditoria: false,

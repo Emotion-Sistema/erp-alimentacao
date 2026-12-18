@@ -272,11 +272,14 @@ export function JanelaDaConta({ pedidoId, aoFechar, aoPago }: { pedidoId: number
               ) : conta.quitada ? (
                 <>
                   <Aviso tipo="sucesso">{conta.fechado ? "Conta paga e pedido fechado." : "Conta paga. O pedido fecha sozinho quando tudo for entregue."}</Aviso>
-                  {/* A nota fiscal do pedido (E20, decisão 0048): só a situação e o motivo; quem resolve é a gerência. */}
+                  {/* A nota fiscal do pedido (E20, decisão 0048): a situação e o motivo. Reenviar fica em Notas fiscais (H2,
+                      18/12/2026: o caixa emite); cancelar é da gerência, que recebe o alerta. */}
                   {conta.notaFiscal && (
                     <p className="cx-nota" data-testid="nota-da-conta">
                       Nota fiscal: <SeloDeSituacao situacao={SELO_DA_SITUACAO_DA_NOTA[conta.notaFiscal.situacao]}>{NOME_DA_SITUACAO_DA_NOTA[conta.notaFiscal.situacao]}</SeloDeSituacao>{" "}
-                      {conta.notaFiscal.motivo ? `${conta.notaFiscal.motivo} A gerência foi avisada.` : conta.notaFiscal.texto}
+                      {conta.notaFiscal.motivo
+                        ? `${conta.notaFiscal.motivo} A gerência foi avisada.${conta.notaFiscal.situacao === "rejeitada" ? " Para reenviar, abra Notas fiscais." : ""}`
+                        : conta.notaFiscal.texto}
                     </p>
                   )}
                 </>

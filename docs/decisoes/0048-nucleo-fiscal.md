@@ -1,7 +1,12 @@
 # 0048: núcleo fiscal com emissor simulado (E20 parte 1)
 
 - Data: 09/12/2026
-- Status: proposta (parte 1 pronta para revisão; hipóteses abaixo esperam o "ok" do responsável)
+- Status: proposta (parte 1 pronta para revisão; hipóteses abaixo esperam o "ok" do responsável).
+  **Atualização em 18/12/2026 (branch `fix/fiscal-caixa-emite`, sem migração):** o responsável respondeu às perguntas do
+  item E20 de `cerebro/para-voce-fazer.md`: H2 mudou ("Supervisor e caixa podem emitir, já que são eles que recebem dos
+  clientes"); H1, H3 e H11 ficam como estão (seção "Hipóteses"). A ação `fiscal.operar` virou `fiscal.emitir` e
+  `fiscal.cancelar` (seção 8). Na revisão do PR 350 a hipótese 12 foi revista ("Emitir de novo" da nota que a gerência
+  cancelou ou descartou é só da gerência) e o responsável a **aprovou em 18/12/2026** ("ok").
 - Assunto da sessão: E20, fiscal (RC-06; RC-13 §2 "Pago: emite o documento fiscal")
 
 ## Contexto
@@ -79,7 +84,8 @@ decisão 0043).
   último evento da conta. Se não for (estorno, ou estorno e novo Pago), a nota **não vai ao emissor**: o reenvio é
   segurado com o aviso, e o worker descarta a nota.
 - **Descartada:** a nota que nunca foi autorizada (pendente ou rejeitada) é descartada quando a conta é estornada ou paga
-  de novo (pelo sistema, com o motivo) ou por quem cuida do fiscal ("Descartar", com motivo e o nome, `fiscal.operar`).
+  de novo (pelo sistema, com o motivo) ou pela gerência ("Descartar", com motivo e o nome, `fiscal.cancelar`; até 18/12/2026,
+  `fiscal.operar`).
   Ela libera a próxima nota.
 - **Só se descarta o que não pode estar autorizado no emissor** (revisões S5 e S5b): a nota pendente ou rejeitada com
   **todas** as tentativas de emissão resolvidas. Uma tentativa está resolvida quando o próprio emissor a rejeitou (a
@@ -109,9 +115,12 @@ decisão 0043).
   descartada e a conta foi paga por um Pago que ainda não tem nota (o worker cria ao tratar o Pago, ao descartar ou ao
   receber o cancelamento). Exemplo: nota de R$ 20,00 autorizada, estorno, mais um item, Pago de R$ 25,00 → alerta para
   cancelar a nota velha → cancelada, a de R$ 25,00 nasce sozinha.
-- **Emitir de novo** (`fiscal.operar`): quando a última nota foi cancelada ou descartada e a conta continua paga pelo
-  MESMO Pago (ex.: cancelada por engano), a próxima nota só nasce por esta ação, para ninguém emitir uma nota que alguém
-  acabou de cancelar de propósito. Tocar duas vezes cria uma só.
+- **Emitir de novo** (`fiscal.emitir`; até 18/12/2026, `fiscal.operar`): quando a última nota foi cancelada ou descartada
+  e a conta continua paga pelo MESMO Pago (ex.: cancelada por engano), a próxima nota só nasce por esta ação, para ninguém
+  emitir uma nota que alguém acabou de cancelar de propósito. Tocar duas vezes cria uma só. **Quem (hipótese 12, revista
+  e aprovada pelo responsável em 18/12/2026):** a nota cancelada, ou descartada por pessoa, foi decisão da gerência e só quem cancela
+  (`fiscal.cancelar`) emite de novo; o supervisor e o caixa (só `fiscal.emitir`) emitem de novo só a descartada pelo
+  sistema.
 - Nota autorizada, enviando ou em contingência não muda sozinha: o estorno ou o novo Pago com outra venda geram alerta
   para quem cuida do fiscal cancelar.
 
@@ -164,9 +173,10 @@ traços e espaços saem. Nenhum valor foi preenchido. Histórico com autor e hor
 - **Configurações → Nota fiscal**: emissor deste servidor (só leitura), ambiente (homologação, travado), emitir no Pago
   (ligada ou não), regime, quem numera, série, último número e prazo para cancelar. Tudo "a definir com o contador".
 - **Gaveta do produto → aba Fiscal**: os quatro códigos, gravados junto com o Salvar.
-- **Caixa**: na conta paga, a situação da nota e o motivo da rejeição (sem lista e sem valores do financeiro). O RC-06
-  pede, para o caixa, "situação da emissão, motivo da rejeição, **ação permitida**": hoje o caixa só vê a situação e o
-  motivo, sem ação (quem age é a gerência; hipótese 2).
+- **Caixa**: na conta paga, a situação da nota e o motivo da rejeição (sem valores do financeiro). O RC-06 pede, para o
+  caixa, "situação da emissão, motivo da rejeição, **ação permitida**". **Desde 18/12/2026 (H2 respondida):** a ação é
+  dele também: o item **Notas fiscais** entra no aplicativo Caixa (e no menu da Gestão do supervisor), com as notas de
+  hoje, sem valores, e os botões Reenviar e Emitir de novo; a conta rejeitada diz "Para reenviar, abra Notas fiscais".
 - **A venda como cada cargo pode ver** (revisão, B3; o mesmo cuidado do fechamento do caixa): sem `funcionarios.consumo`,
   a forma "conta do funcionário" e o desconto de funcionário aparecem como "outra forma" e "outro desconto", e o pedido
   aparece só pelo número (o nome do pedido pode ser o do funcionário), também nos alertas; sem `financeiro.ver` nem
@@ -175,24 +185,73 @@ traços e espaços saem. Nenhum valor foi preenchido. Histórico com autor e hor
 - Alertas novos na central (`fiscal.rejeitada`, `fiscal.cancelamento_recusado`, `fiscal.conta_reaberta`,
   `fiscal.conta_mudou`, `fiscal.sem_resposta`, `fiscal.falhou`), com "Ver" que leva às notas.
 
-### 8. Permissões (matriz, decisão 0011; base na 0041)
-| Ação | Sócios / Adm. | Gerente (não sócio) | Financeiro | Contador | Caixa e outros |
-|---|---|---|---|---|---|
-| `fiscal.ver`: lista, situação, motivo, histórico | ✓ | ✓ | ✓ | ✓ | |
-| `fiscal.operar`: reenviar e pedir cancelamento | ✓ | ✓ | | | |
-| `fiscal.configurar`: configuração fiscal e cadastro fiscal dos produtos | ✓ | | | | |
+### 8. Permissões (matriz, decisão 0011; base na 0041; H2 respondida em 18/12/2026)
+| Ação | Sócios / Adm. | Gerente (não sócio) | Supervisor | Caixa | Financeiro | Contador | Outros |
+|---|---|---|---|---|---|---|---|
+| `fiscal.ver`: a lista inteira, situação, motivo, venda, histórico | ✓ | ✓ | | | ✓ | ✓ | |
+| `fiscal.emitir`: reenviar a rejeitada e "Emitir de novo" | ✓ | ✓ | ✓ | ✓ | | | |
+| `fiscal.cancelar`: pedir o cancelamento e descartar; recebe os alertas | ✓ | ✓ | | | | | |
+| `fiscal.configurar`: configuração fiscal e cadastro fiscal dos produtos | ✓ | | | | | | |
 Nenhuma entrou em `ACOES_FINANCEIRAS`: a situação de uma nota não é dinheiro da empresa (a lista não tem somas nem
 faturamento). O caixa vê a situação da nota na conta pelo `caixa.operar`, como o RC-06 pede ("situação da emissão,
-motivo da rejeição"). Os alertas vão para quem tem `fiscal.operar`.
+motivo da rejeição").
+
+**Escolhas da H2 (18/12/2026), feitas por quem construiu:**
+- **Duas ações no lugar de `fiscal.operar`.** `fiscal.emitir` = reenviar e Emitir de novo (as duas fazem a nota ir ao
+  emissor; Emitir de novo depois de um cancelamento ou descarte da gerência pede também `fiscal.cancelar`, hipótese 12); `fiscal.cancelar` = pedir o cancelamento e **descartar** (descartar anula uma nota que nunca foi autorizada e
+  libera a próxima: é do mesmo tipo do cancelar, então fica com a gerência, como o responsável pediu para o cancelar). As
+  linhas antigas da auditoria continuam com `fiscal.operar` (nada se apaga); as novas usam os nomes novos.
+- **Reimprimir e CPF na nota não existem ainda:** a parte 1 não tem DANFE/cupom nem CPF (ficam para a parte 2, com o
+  emissor real e o contador). Quando entrarem, vão para `fiscal.emitir`.
+- **O que o supervisor e o caixa veem: só as notas de hoje da loja (o dia no fuso da unidade, `unidade.fuso_horario`) e
+  sem valores.** Sem `fiscal.ver`,
+  a lista e a gaveta não trazem o total, a venda (itens e formas de pagamento) nem as conversas com o emissor; o servidor
+  já manda sem (não é só a tela que esconde). Motivo: o supervisor não vê valores de venda (decisão 0042) e o caixa não
+  pode somar o dia (o fechamento é cego, decisão 0039). Nota de outro dia é "não encontrada" para eles (ver, reenviar e
+  emitir de novo); fica com a gerência, que recebe os alertas. A configuração fiscal continua só para quem tem `fiscal.ver`.
+- **Por que o dia, e não o turno ou o terminal:** a nota não guarda o terminal, o supervisor cuida de todos os caixas e o
+  Pago online não tem caixa; a rejeição aparece minutos depois do Pago, dentro do dia. Se o responsável quiser só as do
+  próprio turno, muda o recorte (`deHoje` em `packages/dominio/src/fiscal.ts`). **Consequência (revisão do PR 350):** num
+  turno que passa da meia-noite, as notas pedidas antes da meia-noite somem da tela do caixa e do supervisor (ficam com a
+  gerência, que recebe os alertas). A nota que a pessoa acabou de tocar (reenviar, emitir de novo) volta sempre na
+  resposta da ação, mesmo se a meia-noite passar entre a ação e a leitura (a ação já conferiu o recorte).
+- **A recusa de quem não vê nem emite** (ex.: o atendente abrindo a lista) fica na auditoria como `fiscal.ver` (a ação de
+  ver), não como `fiscal.emitir`.
+- **O motivo da rejeição para o supervisor e o caixa sai sem valores:** o texto do emissor real pode repetir valores, em
+  qualquer formato ("R$ 25,00", "vNF=25.5", "1234,56", "1,234.56"). **Critério (2ª revisão do PR 350):** para quem só
+  emite, o servidor troca por "[valor]" o "R$" com o número que vem depois e **todo número com ponto ou vírgula entre
+  dígitos** (qualquer quantidade de casas, qualquer separador). O NCM e o CFOP com ponto ("2106.90.90") também somem:
+  o caixa e o supervisor não precisam deles. Número sem separador (CNPJ, chave de acesso, código da rejeição) continua.
+  A gerência vê o texto inteiro. **A conferir na parte 2:** com o
+  emissor escolhido, ver se o texto das rejeições traz valores em outro formato (o adaptador monta a mensagem pela lista
+  do que pode aparecer, seção 4) e ajustar o filtro (`motivoSemValores`). Na conta do caixa (tela Receber), o motivo
+  continua inteiro: lá o caixa já vê o valor daquela conta.
+- **Emitir de novo depois de uma decisão da gerência (hipótese 12, revista na revisão do PR 350 e aprovada pelo
+  responsável em 18/12/2026):** o revisor achou que o
+  caixa e o supervisor podiam desfazer um cancelamento ou um descarte feito de propósito pela gerência. Ficou assim: a nota
+  **cancelada** (o cancelamento só é pedido por pessoa, com `fiscal.cancelar`) ou **descartada por pessoa** ("Descartar"
+  ou "Descartar (conferido no portal)") só a gerência emite de novo. O supervisor e o caixa emitem de novo só a
+  **descartada pelo sistema**, o que só acontece quando a conta mudou (estorno ou novo Pago; a nota que o emissor nunca
+  recebeu não é descartada: volta a "pendente" e vai de novo, seção 4). Na prática quase não
+  acontece: quando o sistema descarta e a conta está paga por um Pago novo, a próxima nota já nasce sozinha. A recusa
+  responde 403 com "Esta nota foi cancelada pela gerência; só a gerência emite de novo." (ou "descartada") e fica na
+  auditoria (`fiscal.cancelar`, recusado, `decisao_da_gerencia`). Rejeitada não é caso de "Emitir de novo": é "Reenviar"
+  (`fiscal.emitir`).
+- **Alertas:** continuam indo só para a gerência (`fiscal.cancelar`), como a H3 diz ("o sistema avisa a gerência, que
+  cancela"). O caixa vê a rejeição na conta; o supervisor, na lista.
+- **Sem migração:** a matriz mora só no código.
 
 ### Hipóteses (para o "ok" do responsável)
 1. **Momento da nota: o Pago** (a conta quitada, RC-13 §2), não o fechamento do pedido (Pago + Entregue). Conta de valor
-   zero (tudo cortesia) não pede nota.
-2. **Quem cuida do fiscal:** sócios, administrador e gerente veem, reenviam e cancelam e recebem os alertas; financeiro e
-   contador só veem; configuração e cadastro fiscal dos produtos só sócios e administrador; o caixa só vê a situação na
-   conta.
+   zero (tudo cortesia) não pede nota. **Mantida pelo responsável em 18/12/2026** ("a nota nasce no Pago").
+2. **Quem cuida do fiscal — RESPONDIDA em 18/12/2026 pelo responsável, com mudança:** "Supervisor e caixa podem emitir,
+   já que são eles que recebem dos clientes." Sócios, administrador e gerente veem, emitem (reenviar e Emitir de novo),
+   cancelam e descartam e recebem os alertas; **supervisor e caixa emitem** (reenviar e Emitir de novo), vendo só as
+   notas de hoje e sem valores, e **não cancelam nem descartam**; financeiro e contador só veem; configuração e cadastro
+   fiscal dos produtos só sócios e administrador (seção 8). Texto de antes: "o caixa só vê a situação na conta".
 3. **Estorno depois da nota:** nota autorizada não é cancelada sozinha (o sistema avisa quem cuida do fiscal); nota
-   nunca autorizada é descartada e a certa nasce do Pago de agora (seção 3b).
+   nunca autorizada é descartada e a certa nasce do Pago de agora (seção 3b). **Mantida pelo responsável em 18/12/2026**
+   (o sistema não cancela sozinho; avisa a gerência, que cancela).
 4. **Reenvio depois de rejeição usa a mesma referência** (e o mesmo número, se o sistema numera). Se o emissor escolhido
    exigir outra referência ou o contador pedir para inutilizar o número, a parte 2 muda isso.
 5. **Cadastro fiscal mínimo para emitir: os quatro campos** (NCM, CFOP, CST/CSOSN e origem). O contador diz quais são
@@ -207,7 +266,12 @@ motivo da rejeição"). Os alertas vão para quem tem `fiscal.operar`.
 10. **Desconto, taxa de serviço, convênio e conta do funcionário** vão na nota como valores separados (desconto com o
     tipo; pagamentos pela forma do sistema). Como cada um aparece na nota (pendência da decisão 0047) é do contador.
 11. **Número que ficou sem nota** (nota descartada com a numeração do sistema): fica a inutilizar, a definir com o contador.
+    **Mantida pelo responsável em 18/12/2026** (os números pulados vão para a lista de inutilizar, que fica com o contador).
 12. **Nota cancelada com o mesmo Pago não volta sozinha**: "Emitir de novo" (seção 3b). Com um Pago novo, volta sozinha.
+    **Revista em 18/12/2026 (revisão do PR 350) e RESPONDIDA pelo responsável em 18/12/2026 ("ok"):** a nota cancelada
+    ou descartada pela
+    gerência, só a gerência emite de novo; o supervisor e o caixa, que também emitem (H2), recebem "Esta nota foi
+    cancelada pela gerência; só a gerência emite de novo." Eles emitem de novo só a nota descartada pelo sistema.
 13. **Janela do worker: 30 dias.** Pedido de nota com mais de 30 dias na outbox (worker parado esse tempo) não é tratado
     sozinho.
 14. **Uma tentativa de emissão perdida não chega mais ao emissor depois de 30 minutos**: só então um "não conheço" (ou
@@ -284,3 +348,27 @@ motivo da rejeição"). Os alertas vão para quem tem `fiscal.operar`.
   `pix-producao.teste.ts` (a trava do script também para o simulador fiscal).
 - `apps/gestao/testes-tela/notas-fiscais.spec.ts`: lista, gaveta, reenviar, cancelar, configuração e aba Fiscal, em
   390, 1280 e 1440, claro e escuro; `cascas.spec.ts` com a tela nova.
+- H2 (18/12/2026): `packages/dominio/testes/matriz.teste.ts` (quem emite, quem cancela, quem vê a lista inteira);
+  `fiscal.teste.ts` (o caixa e o supervisor reenviam ao mesmo tempo e o evento é um só; emitem de novo, um de cada, e a
+  nota é uma só; não cancelam nem descartam, com a recusa na auditoria; a lista e a gaveta deles sem valores; a nota de
+  ontem é "não encontrada" para eles e a gerência a vê); `apps/gestao/testes/fiscal-api.teste.ts` e `matriz-api.teste.ts`
+  (as rotas cargo por cargo: reenviar e emitir de novo com `fiscal.emitir`, cancelar e descartar com `fiscal.cancelar`,
+  403 para o caixa e o supervisor); telas `notas-fiscais.spec.ts` (o caixa emite de novo e reenvia, sem R$; o supervisor
+  pelo menu, sem cancelar) e `cargos.spec.ts` (o item Notas fiscais no Caixa e no menu do supervisor). Revisão do PR 350:
+  hipótese 12 revista (domínio, API e tela: a nota cancelada ou descartada pela gerência dá 403 ao caixa e ao supervisor,
+  com a recusa na auditoria; a descartada pelo sistema eles emitem de novo, só se for de hoje), a leitura depois da ação
+  sem o recorte (um gatilho só do teste vira o dia no meio do reenviar), o motivo sem valores, a recusa de ver gravada
+  como `fiscal.ver`, o fuso da unidade; os testes não dependem da hora (as notas são postas 12 horas à frente do agora do
+  banco, ou um minuto antes do começo do dia). 10 mutações conferidas
+  (caixa ou supervisor sem `fiscal.emitir`, caixa com `fiscal.cancelar`, valores para quem vê restrito, a venda na
+  gaveta dele, a lista e o reenviar sem o recorte de hoje, descartar e cancelar com `fiscal.emitir`, alertas para quem
+  emite): cada uma faz pelo menos um teste falhar. Na rodada 1 da revisão do PR 350, mais 6 mutações (Emitir de novo
+  e o botão sem a regra da gerência, o recorte de hoje fora do Emitir de novo, a leitura depois do reenviar com o
+  recorte, o motivo com valores, a recusa de ver como `fiscal.emitir`): 16 de 16 pegas.
+- 2ª revisão do PR 350 (18/12/2026), em `fiscal.teste.ts`: o filtro do motivo com os formatos "1234,56", "12345,67",
+  "12,3", "25,5", "1.234,5", "vNF=25.5", "vUnCom=12.3456", "1,234.56", "R$1.234,56", "1.000.000,00" e "0,99" (nenhum
+  dígito de valor sobra; código, CNPJ e chave ficam); a nota de outra unidade (a gerência, o caixa e o supervisor de lá
+  não veem, não acham na lista, não reenviam, não emitem de novo e não descartam); a virada do dia no meio do "Emitir
+  de novo" (a resposta traz a nota nova) e o toque duplo depois da meia-noite (devolve a mesma nota, sem criar outra).
+  Mutações: o filtro antigo, a gaveta, a ação e a lista sem o filtro da unidade e a leitura depois do "Emitir de novo"
+  com o recorte, cada uma com pelo menos um teste vermelho.

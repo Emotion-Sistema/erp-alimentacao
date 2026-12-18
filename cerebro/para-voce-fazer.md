@@ -4,6 +4,9 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [ ] 👉 (18/12) Responder à H8 da decisão 0069 na página: esconder também fundo, troco e dinheiro recebido até a recontagem? "ok" ou "não esconder".
+- [ ] 👉 (18/12) Testar na homologação o acompanhamento do pedido (E28 parte 1): pedido pelo celular, página do link aberta, tablet da cozinha, Peguei e Entregue.
+
 - [x] (respondido 17/12: H3 muda, endereço completo na entrega; H7 a devolução já é automática; as outras ok) 👉 (17/12) Responder às hipóteses H1 a H10 da decisão 0068 (acompanhar o pedido online) na página de andamento: "ok" ou o número que quer mudar.
 - [x] (respondido 17/12: "não", tirar; PR 348) 👉 (17/12) Responder à H7 da decisão 0062: o contador externo continua vendo o menu "Ligar minha conta da loja online"? "tirar" ou "deixar".
 

@@ -31,9 +31,13 @@ describe("menu agrupado: ação do item = exige da página (decisão 0042)", () 
   for (const item of ITENS_DO_MENU_AGRUPADO) {
     it(`${item.caminho} (${item.texto})`, () => {
       if (typeof item.acao === "string" || item.acao === null) return expect(item.acao).toBe(exigeDaPagina(item.caminho));
+      const fonte = readFileSync(join(APP, item.caminho, "page.tsx"), "utf8");
+      // Notas fiscais (decisão 0048, H2 de 18/12/2026): a página pede a mesma lista do item, escrita nela (basta uma).
+      const lista = fonte.match(/exige=\{\[([^\]]*)\]\}/);
+      if (lista) return expect([...lista[1]!.matchAll(/"([a-z_.]+)"/g)].map((m) => m[1])).toEqual([...item.acao]);
       // Configurações (parte 8): a página pede a mesma lista do item (basta uma das ações).
       expect(item.acao).toEqual(ACOES_DAS_CONFIGURACOES);
-      expect(readFileSync(join(APP, item.caminho, "page.tsx"), "utf8")).toContain("exige={ACOES_DAS_CONFIGURACOES}");
+      expect(fonte).toContain("exige={ACOES_DAS_CONFIGURACOES}");
     });
   }
 });

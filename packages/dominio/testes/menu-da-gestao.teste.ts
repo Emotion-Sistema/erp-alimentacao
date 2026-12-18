@@ -85,6 +85,7 @@ describe("menu agrupado (decisão 0042)", () => {
       "Novo pedido",
       "Meus pedidos",
       "Fechamento da sorveteria", // E21 parte 3 (decisão 0046): o supervisor lança o fechamento do dia da franquia
+      "Notas fiscais", // decisão 0048, H2 (18/12/2026): o supervisor reenvia e emite de novo (as notas de hoje, sem valores)
       "Produção agora",
       "Estoque do salão",
       "Potes de sorvete", // E21 parte 2 (RC-11): o supervisor cuida dos potes
