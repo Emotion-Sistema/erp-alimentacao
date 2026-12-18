@@ -46,17 +46,25 @@ Ao terminar cada tarefa, marque **Fiz esta tarefa** na tela **Meu treino** (toqu
 
 **Antes:** um fechamento com diferença (o treino já começa com um: Caixa 2, falta de R$ 20,00).
 
-1. Abra **Fechamentos do caixa** no menu.
-2. Na aba **Para conferir**, toque no fechamento (no treino: **Caixa 2**).
-3. Veja o esperado, o contado e a diferença (no treino: **Falta R$ 20,00**).
-4. Em **Justificativa**, escreva **Troco dado a mais (treino)**.
-5. Toque em **Conferir o fechamento**.
+1. Primeiro o envelope: enquanto ele espera no cofre, o fechamento não mostra o esperado, o contado nem a diferença (com eles daria para saber o valor do envelope).
+2. Abra **Cofre** no menu.
+3. Na aba **Para recontar**, toque no envelope do **Caixa 2**.
+4. Conte o envelope cédula por cédula (no treino: **1** de R$ 50, **1** de R$ 20 e **1** de R$ 10).
+5. Em **Contei: quantas de R$ 20**, escreva **1**.
+6. Em **Contei: quantas de R$ 10**, escreva **1**.
+7. Toque em **Gravar a recontagem**.
+8. Abra **Fechamentos do caixa** no menu.
+9. Na aba **Para conferir**, toque no fechamento (no treino: **Caixa 2**).
+10. Veja o esperado, o contado e a diferença (no treino: **Falta R$ 20,00**).
+11. Em **Justificativa**, escreva **Troco dado a mais (treino)**.
+12. Toque em **Conferir o fechamento**.
 
 **Como saber que deu certo:** Aparece **Fechamento conferido.** e ele entra sozinho no faturamento.
 
 **Erros comuns**
 
 - **Não aparece o botão Conferir.** Quem fechou o caixa nunca confere o próprio fechamento.
+- **Aparece "Recontar o envelope antes".** Algum envelope deste caixa ainda está no cofre: reconte no Cofre. Quem autorizou a sangria ou já viu o valor dela pede a outro gerente.
 
 ## 4. Ver o que precisa comprar
 

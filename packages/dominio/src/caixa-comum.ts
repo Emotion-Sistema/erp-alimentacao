@@ -383,11 +383,16 @@ export type ConsumoDoFuncionario = {
 
 // ---------------------------------------------------------------- fechamento e conferência (E18)
 
-export type SituacaoDoFechamento = "conferido" | "conferido_pelo_gerente" | "para_conferir";
+/**
+ * `esperando_recontagem` (decisão 0069): há envelope deste caixa (sangria ou fechamento) esperando a recontagem no cofre.
+ * Até lá ninguém vê os números da gaveta e o fechamento não é conferido (nem pelo sistema).
+ */
+export type SituacaoDoFechamento = "conferido" | "conferido_pelo_gerente" | "para_conferir" | "esperando_recontagem";
 export const NOME_DA_SITUACAO_DO_FECHAMENTO: Record<SituacaoDoFechamento, string> = {
   conferido: "Conferido pelo sistema",
   conferido_pelo_gerente: "Conferido pelo gerente",
   para_conferir: "Para conferir",
+  esperando_recontagem: "Recontar o envelope antes",
 };
 
 export type FechamentoNaLista = {
@@ -396,9 +401,13 @@ export type FechamentoNaLista = {
   operador: string;
   abertaEm: string;
   fechadaEm: string;
-  esperadoCentavos: number;
-  contadoCentavos: number;
-  diferencaCentavos: number;
+  /**
+   * Esperado, contado e diferença vêm `null` enquanto algum envelope deste caixa espera a recontagem (decisão 0069): com
+   * eles dava para deduzir o valor declarado dos envelopes (contado menos o troco; o esperado desconta as sangrias).
+   */
+  esperadoCentavos: number | null;
+  contadoCentavos: number | null;
+  diferencaCentavos: number | null;
   toleranciaCentavos: number;
   situacao: SituacaoDoFechamento;
 };
@@ -411,7 +420,8 @@ export type RelatorioDoFechamento = FechamentoNaLista & {
   /** O que o fechamento anterior do terminal deixou, e o motivo se o fundo foi diferente. */
   anteriorCentavos: number | null;
   justificativaDaAbertura: string | null;
-  contadoDetalhe: Record<string, number>;
+  /** `null` enquanto algum envelope deste caixa espera a recontagem (decisão 0069). */
+  contadoDetalhe: Record<string, number> | null;
   deixadoCentavos: number;
   deixadoDetalhe: Record<string, number>;
   /** Recebido nos pedidos nesta sessão, por forma e bandeira (antes dos estornos, que vêm à parte). */
@@ -435,16 +445,18 @@ export type RelatorioDoFechamento = FechamentoNaLista & {
     paraRecontar: boolean;
   }[];
   conferencia: { automatica: boolean; justificativa: string | null; por: string | null; em: string } | null;
-  /** Contagens surpresa feitas pelo gerente com o caixa aberto (E18 parte 4). */
-  surpresas: { contadoCentavos: number; esperadoCentavos: number; diferencaCentavos: number; por: string; em: string }[];
+  /** Contagens surpresa feitas pelo gerente com o caixa aberto (E18 parte 4). Os números vêm `null` até a recontagem (0069). */
+  surpresas: { contadoCentavos: number | null; esperadoCentavos: number | null; diferencaCentavos: number | null; por: string; em: string }[];
   /** Contas pela metade deixadas como pendência ao fechar (E18 parte 4). */
   pendencia: { pedidos: number[]; motivo: string } | null;
   /** Quitações da conta do funcionário estornadas neste caixa (E18 parte 4). */
   estornosDeQuitacao: { funcionario: string; forma: string; centavos: number; motivo: string; autorizadoPor: string; em: string }[];
   /** Envelopes deste caixa (sangrias e fechamento) e a recontagem do gerente. O declarado só vem depois da recontagem. */
   envelopes: { numero: string; origem: "sangria" | "fechamento"; declaradoCentavos: number | null; recontagem: RecontagemDoEnvelope | null }[];
-  /** Quem está vendo pode conferir este (tem a ação, não é o operador e ele espera conferência). */
+  /** Quem está vendo pode conferir este (tem a ação, não é o operador, os envelopes já foram recontados e ele espera conferência). */
   podeConferir: boolean;
+  /** Algum envelope deste caixa espera a recontagem: os números da gaveta ficam escondidos (decisão 0069). */
+  esperandoRecontagem: boolean;
 };
 
 // ---------------------------------------------------------------- cofre e envelopes (E18 parte 2)
@@ -482,7 +494,17 @@ export type PedidoDeAutorizacao = {
   expiraEm: string;
   situacao: "esperando" | "aprovada" | "recusada" | "vencida" | "usada";
   respondidoPor: string | null;
+  /**
+   * Sangria com o valor escondido (decisão 0069): quem lê pode recontar o envelope e ainda não viu o valor. Esperando, quem
+   * aprova toca em "Ver o valor" (`/api/caixa/autorizacoes/ver-valor`): fica gravado, e a pessoa não reconta esse envelope.
+   */
+  valorEscondido: boolean;
 };
+
+/** Texto da sangria sem o valor (decisão 0069). */
+export const SANGRIA_SEM_VALOR = "Sangria";
+/** Tira "Sangria de R$ X" de um texto já gravado (alertas antigos do pedido de autorização; decisão 0069). */
+export const semValorDaSangria = (texto: string) => texto.replace(/Sangria de R\$\s?[\d.]+,\d{2}/g, SANGRIA_SEM_VALOR);
 
 /** Caixa aberto agora, para a contagem surpresa do gerente (E18 parte 4). */
 export type CaixaAberto = {
@@ -512,7 +534,8 @@ export type ResumoDoDia = {
   estornadoCentavos: number;
   descontos: number;
   fechamentos: number;
-  diferencaCentavos: number;
+  /** `null` enquanto algum fechamento do dia tem envelope esperando a recontagem (decisão 0069). */
+  diferencaCentavos: number | null;
   paraConferir: number;
   envelopesParaRecontar: number;
 };

@@ -37,14 +37,17 @@ async function alertarUmaVez(trx: Banco, unidadeId: number, tipo: string, chave:
 
 const hojeNaLoja = sql`(clock_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date`;
 
-/** Depois de uma apuração acima da tolerância: o mesmo operador de novo? */
+/** Depois de uma apuração acima da tolerância (já com os envelopes recontados, decisão 0069): o mesmo operador de novo? */
 export async function vigiarDiferenca(trx: Banco, sessaoId: number): Promise<void> {
   const s = (
     await sql<{ unidade_id: number; operador_id: number; nome: string; n: number }>`
       SELECT s.unidade_id, s.operador_id, u.nome,
         (SELECT count(*)::int FROM caixa_sessao s2 JOIN caixa_apuracao a ON a.sessao_id = s2.id
           WHERE s2.operador_id = s.operador_id AND s2.fechada_em > clock_timestamp() - interval '30 days'
-            AND abs(a.diferenca_centavos) > a.tolerancia_centavos) AS n
+            AND abs(a.diferenca_centavos) > a.tolerancia_centavos
+            -- Decisão 0069: fechamento com envelope esperando a recontagem não conta (a contagem diria que ele passou).
+            AND NOT EXISTS (SELECT 1 FROM caixa_envelope en WHERE en.sessao_id = s2.id
+              AND NOT EXISTS (SELECT 1 FROM caixa_envelope_recontagem r WHERE r.envelope_id = en.id))) AS n
       FROM caixa_sessao s JOIN usuario u ON u.id = s.operador_id WHERE s.id = ${sessaoId}`.execute(trx)
   ).rows[0];
   if (!s || s.n < LIMITES_DA_VIGIA.diferencasEm30Dias) return;

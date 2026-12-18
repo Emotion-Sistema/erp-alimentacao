@@ -12,8 +12,9 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { sessaoAbertaDe } from "./caixa";
+import { recontaNaLoja } from "./caixa-cego";
 import { calcularConta } from "./caixa-conta";
-import { NOME_DA_FORMA, parteEmCentavos, reais, type FormaDePagamento, type PedidoDeAutorizacao } from "./caixa-comum";
+import { NOME_DA_FORMA, parteEmCentavos, reais, SANGRIA_SEM_VALOR, type FormaDePagamento, type PedidoDeAutorizacao } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { pode } from "./permissoes";
@@ -162,7 +163,11 @@ export async function pedirAutorizacao(db: Banco, ator: Ator | null, dados: unkn
       paraCargos: [...CARGOS_QUE_LIBERAM],
       tipo: "caixa.autorizacao",
       prioridade: "urgente",
-      texto: `${quem.nome} (${terminal}) pede autorização: ${resumo}. Abra Atendimento, Autorizações.`,
+      // Sangria sem o valor no alerta (decisão 0069): quem aprova vê o valor em Autorizações, em "Ver o valor".
+      texto:
+        c.data.operacao === "sangria"
+          ? `${quem.nome} (${terminal}) pede autorização de uma sangria. Abra Atendimento, Autorizações, para ver o valor.`
+          : `${quem.nome} (${terminal}) pede autorização: ${resumo}. Abra Atendimento, Autorizações.`,
       dados: { pedidoId: r.rows[0].id },
       validadeMinutos: MINUTOS_DA_AUTORIZACAO,
     });
@@ -182,8 +187,19 @@ function resumoDaQuitacao(completo: { nome: string; forma: FormaDePagamento } | 
     : `Estorno da quitação da conta de um funcionário, ${reais(valor)}`;
 }
 
+/**
+ * Quem lê, para esconder o valor da sangria (decisão 0069): `reconta` diz se a pessoa pode recontar envelopes na loja.
+ * Sem leitor (o próprio caixa acompanhando o pedido dele), nada se esconde: foi ele quem digitou o valor.
+ */
+type Leitor = { usuarioId: number; reconta: boolean };
+
 /** `verConta`: quem lê tem funcionarios.consumo (vê de quem é a quitação no estorno de quitação). */
-async function lerPedidos(db: Banco, filtro: ReturnType<typeof sql>, verConta = false): Promise<(PedidoDeAutorizacao & { pedidoPorId: number; unidadeId: number })[]> {
+async function lerPedidos(
+  db: Banco,
+  filtro: ReturnType<typeof sql>,
+  verConta = false,
+  leitor: Leitor | null = null,
+): Promise<(PedidoDeAutorizacao & { pedidoPorId: number; unidadeId: number; operacao: string; sessaoId: number; recebeValorAgora: boolean })[]> {
   const r = await sql<{
     id: number;
     resumo: string;
@@ -200,8 +216,22 @@ async function lerPedidos(db: Banco, filtro: ReturnType<typeof sql>, verConta = 
     respondeu: string | null;
     usado: boolean;
     vencido: boolean;
+    operacao: string;
+    sessao_id: number;
+    liberado: boolean;
+    conhece: boolean;
   }>`
-    SELECT p.id, p.resumo, fu.nome AS q_nome, q.forma AS q_forma, q.valor_centavos AS q_valor,
+    SELECT p.id, p.resumo, fu.nome AS q_nome, q.forma AS q_forma, q.valor_centavos AS q_valor, p.operacao, p.sessao_id,
+      -- Decisão 0069: o valor da sangria volta a aparecer depois da recontagem. Usado: o envelope da própria sangria foi
+      -- recontado. Não usado (recusado, vencido): o caixa já fechou e todos os envelopes dele foram recontados.
+      (p.operacao <> 'sangria'
+        OR EXISTS (SELECT 1 FROM caixa_autorizacao_uso x JOIN caixa_envelope en ON x.alvo_tipo = 'caixa_movimento' AND en.movimento_id::text = x.alvo_id
+                   JOIN caixa_envelope_recontagem rc ON rc.envelope_id = en.id WHERE x.pedido_id = p.id)
+        OR (NOT EXISTS (SELECT 1 FROM caixa_autorizacao_uso x WHERE x.pedido_id = p.id) AND s.fechada_em IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM caixa_envelope en WHERE en.sessao_id = p.sessao_id
+                              AND NOT EXISTS (SELECT 1 FROM caixa_envelope_recontagem rc WHERE rc.envelope_id = en.id)))) AS liberado,
+      -- Quem lê já viu o valor (respondeu ou tocou em "Ver o valor"): não reconta esse envelope, então não há o que esconder.
+      (r.por = ${leitor?.usuarioId ?? 0} OR EXISTS (SELECT 1 FROM caixa_autorizacao_visto v WHERE v.pedido_id = p.id AND v.usuario_id = ${leitor?.usuarioId ?? 0})) IS TRUE AS conhece,
       p.pedido_por, u.nome, t.nome AS terminal, p.unidade_id, p.criado_em, p.expira_em, r.aprovado, ur.nome AS respondeu,
       EXISTS (SELECT 1 FROM caixa_autorizacao_uso x WHERE x.pedido_id = p.id) AS usado, p.expira_em < clock_timestamp() AS vencido
     FROM caixa_autorizacao_pedido p
@@ -214,9 +244,16 @@ async function lerPedidos(db: Banco, filtro: ReturnType<typeof sql>, verConta = 
     LEFT JOIN funcionario_conta_quitacao q ON p.operacao = 'estorno_quitacao' AND q.id = (p.contexto ->> 'quitacaoId')::int
     LEFT JOIN usuario fu ON fu.id = q.funcionario_id
     WHERE ${filtro} ORDER BY p.id DESC LIMIT 50`.execute(db);
-  return r.rows.map((x) => ({
+  return r.rows.map((x) => {
+    const escondido = !!leitor?.reconta && x.operacao === "sangria" && !x.liberado && !x.conhece;
+    return {
     id: x.id,
-    resumo: x.q_valor !== null ? resumoDaQuitacao(verConta && x.q_nome && x.q_forma ? { nome: x.q_nome, forma: x.q_forma } : null, x.q_valor) : x.resumo,
+    resumo: escondido ? SANGRIA_SEM_VALOR : x.q_valor !== null ? resumoDaQuitacao(verConta && x.q_nome && x.q_forma ? { nome: x.q_nome, forma: x.q_forma } : null, x.q_valor) : x.resumo,
+    valorEscondido: escondido,
+    // O valor da sangria vai a quem lê antes da recontagem (quem não reconta, como o supervisor): fica gravado também.
+    recebeValorAgora: !!leitor && x.operacao === "sangria" && !x.liberado && !x.conhece && !escondido,
+    operacao: x.operacao,
+    sessaoId: x.sessao_id,
     pedidoPor: x.nome,
     pedidoPorId: x.pedido_por,
     unidadeId: x.unidade_id,
@@ -225,7 +262,8 @@ async function lerPedidos(db: Banco, filtro: ReturnType<typeof sql>, verConta = 
     expiraEm: x.expira_em.toISOString(),
     situacao: x.usado ? "usada" : x.aprovado === false ? "recusada" : x.vencido ? "vencida" : x.aprovado ? "aprovada" : "esperando",
     respondidoPor: x.respondeu,
-  }));
+  };
+  });
 }
 /** Só o que a tela mostra (sem os números internos). */
 const publico = (x: PedidoDeAutorizacao): PedidoDeAutorizacao => ({
@@ -237,8 +275,10 @@ const publico = (x: PedidoDeAutorizacao): PedidoDeAutorizacao => ({
   expiraEm: x.expiraEm,
   situacao: x.situacao,
   respondidoPor: x.respondidoPor,
+  valorEscondido: x.valorEscondido,
 });
-const lerPedido = async (db: Banco, id: number, verConta = false): Promise<PedidoDeAutorizacao> => publico((await lerPedidos(db, sql`p.id = ${id}`, verConta))[0]!);
+const lerPedido = async (db: Banco, id: number, verConta = false, leitor: Leitor | null = null): Promise<PedidoDeAutorizacao> =>
+  publico((await lerPedidos(db, sql`p.id = ${id}`, verConta, leitor))[0]!);
 
 /** O caixa acompanha o próprio pedido (a tela pergunta a cada poucos segundos). */
 export async function verMinhaAutorizacao(db: Banco, ator: Ator | null, dados: unknown): Promise<PedidoDeAutorizacao> {
@@ -255,15 +295,52 @@ async function podeLiberar(db: Banco, usuarioId: number, unidadeId: number): Pro
   return (await cargosVigentes(db, usuarioId)).some((c) => c.unidadeId === unidadeId && (CARGOS_QUE_LIBERAM as readonly string[]).includes(c.cargo));
 }
 
-/** Pedidos esperando resposta na loja (os do próprio gerente não aparecem para ele). */
+/**
+ * Pedidos esperando resposta na loja (os do próprio gerente não aparecem para ele). Sangria (decisão 0069): para quem
+ * pode recontar envelopes, o valor vem escondido até a recontagem, ou até a pessoa tocar em "Ver o valor".
+ */
 export async function listarAutorizacoes(db: Banco, ator: Ator | null): Promise<PedidoDeAutorizacao[]> {
   const quem = await daUnidade(db, ator, "caixa.autorizar");
   const lista = await lerPedidos(
     db,
     sql`p.unidade_id = ${quem.unidadeId} AND p.pedido_por <> ${quem.usuarioId} AND p.criado_em > clock_timestamp() - interval '1 day'`,
     pode(quem.cargoAtivo, "funcionarios.consumo"),
+    { usuarioId: quem.usuarioId, reconta: await recontaNaLoja(db, quem.usuarioId, quem.unidadeId) },
   );
+  // Quem recebeu o valor de uma sangria antes da recontagem fica entre os que viram (se um dia puder recontar, não
+  // reconta esse envelope).
+  const recebeu = lista.filter((x) => x.recebeValorAgora).map((x) => x.id);
+  if (recebeu.length)
+    await sql`INSERT INTO caixa_autorizacao_visto (pedido_id, usuario_id) SELECT unnest(${sql.val(recebeu)}::int[]), ${quem.usuarioId} ON CONFLICT DO NOTHING`.execute(db);
   return lista.map(publico);
+}
+
+/**
+ * "Ver o valor" de um pedido de sangria, para aprovar (decisão 0069). Só quem aprova (supervisor ou gerente da loja, não
+ * quem pediu) e só enquanto o pedido espera. Fica gravado quem viu: essa pessoa não reconta o envelope da sangria
+ * (código e banco, `caixa_conhece_a_sangria`). Repetir devolve o mesmo.
+ */
+export async function verValorDaAutorizacao(db: Banco, ator: Ator | null, dados: unknown): Promise<PedidoDeAutorizacao> {
+  const quem = await daUnidade(db, ator, "caixa.autorizar");
+  const p = z.object({ id: idPositivo }).strict().safeParse(dados);
+  if (!p.success) throw new ErroDeRegra("dados_invalidos", "Pedido inválido.");
+  const id = p.data.id;
+  const leitor = { usuarioId: quem.usuarioId, reconta: await recontaNaLoja(db, quem.usuarioId, quem.unidadeId) };
+  const verConta = pode(quem.cargoAtivo, "funcionarios.consumo");
+  return db.transaction().execute(async (trx) => {
+    await sql`SELECT 1 FROM caixa_autorizacao_pedido WHERE id = ${id} FOR UPDATE`.execute(trx);
+    const x = (await lerPedidos(trx, sql`p.id = ${id}`, verConta, leitor))[0];
+    if (!x || x.unidadeId !== quem.unidadeId || x.pedidoPorId === quem.usuarioId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
+    if (!x.valorEscondido) return publico(x);
+    if (!(await podeLiberar(trx, quem.usuarioId, quem.unidadeId))) {
+      await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.autorizar", resultado: "recusado", alvoTipo: "caixa_autorizacao", alvoId: id, detalhes: { operacao: "ver_valor", motivo: "sem_cargo" }, ip: quem.ip });
+      throw new ErroDeRegra("sem_permissao", "Só quem aprova (o supervisor ou o gerente desta loja) vê o valor antes da recontagem.");
+    }
+    if (x.situacao !== "esperando") throw new ErroDeRegra("conflito", "Este pedido já foi respondido ou venceu. O valor aparece depois da recontagem do envelope.");
+    await sql`INSERT INTO caixa_autorizacao_visto (pedido_id, usuario_id) VALUES (${id}, ${quem.usuarioId}) ON CONFLICT DO NOTHING`.execute(trx);
+    await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.autorizar", resultado: "permitido", alvoTipo: "caixa_autorizacao", alvoId: id, detalhes: { operacao: "ver_valor" }, ip: quem.ip });
+    return publico((await lerPedidos(trx, sql`p.id = ${id}`, verConta, leitor))[0]!);
+  });
 }
 
 const esquemaResponder = z.object({ id: idPositivo, aprovado: z.boolean({ error: "Diga se aprova ou recusa." }) }).strict();
@@ -287,9 +364,11 @@ export async function responderAutorizacao(db: Banco, ator: Ator | null, dados: 
     if (x.situacao === "vencida") throw new ErroDeRegra("conflito", "Este pedido venceu. O caixa pede de novo.");
     if (x.situacao !== "esperando") throw new ErroDeRegra("conflito", "Este pedido já foi respondido.");
     await sql`INSERT INTO caixa_autorizacao_resposta (pedido_id, aprovado, por) VALUES (${d.id}, ${d.aprovado}, ${quem.usuarioId})`.execute(trx);
+    // Quem responde a uma sangria conhece o valor (decisão 0069): também fica entre os que viram.
+    if (x.operacao === "sangria") await sql`INSERT INTO caixa_autorizacao_visto (pedido_id, usuario_id) VALUES (${d.id}, ${quem.usuarioId}) ON CONFLICT DO NOTHING`.execute(trx);
     await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.autorizar", resultado: "permitido", alvoTipo: "caixa_autorizacao", alvoId: d.id, detalhes: { aprovado: d.aprovado, resumo: x.resumo, pedidoPor: x.pedidoPorId }, ip: quem.ip });
   });
-  return lerPedido(db, d.id, pode(quem.cargoAtivo, "funcionarios.consumo"));
+  return lerPedido(db, d.id, pode(quem.cargoAtivo, "funcionarios.consumo"), { usuarioId: quem.usuarioId, reconta: await recontaNaLoja(db, quem.usuarioId, quem.unidadeId) });
 }
 
 /**

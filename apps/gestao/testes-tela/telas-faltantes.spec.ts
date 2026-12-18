@@ -452,9 +452,12 @@ test.describe("Autorizações em cartões com ação", () => {
     expect(posicao(vencePrimeiro)).toBeLessThan(posicao(primeiro!));
     expect(posicao(primeiro!)).toBeLessThan(posicao(segundo!));
     expect(posicao(segundo!)).toBeLessThan(posicao(terceiro!));
-    // Um laranja só: o "Aprovar" do primeiro cartão (o que vence primeiro).
+    // Um laranja só, no primeiro cartão (o que vence primeiro). Decisão 0069: é uma sangria e o gerente pode recontar
+    // envelopes, então ela chega sem o valor e o laranja é "Ver o valor" (Aprovar e Recusar só depois de ver).
     await expect(fortes(page)).toHaveCount(1);
-    await expect(lista.locator(":scope > li").first().locator(".erp-botao--primario")).toHaveText("Aprovar");
+    await expect(lista.locator(":scope > li").first().locator(".erp-botao--primario")).toHaveText("Ver o valor");
+    await expect(page.getByTestId(`autorizacao-${vencePrimeiro}`)).not.toContainText("R$");
+    await expect(page.getByTestId(`autorizacao-${vencePrimeiro}`).getByRole("button", { name: /^Aprovar/ })).toHaveCount(0);
     const cartao = page.getByTestId(`autorizacao-${segundo}`);
     await expect(cartao).toContainText("Suprimento de R$ 5,67");
     await expect(cartao).toContainText("Teste caixa no");
@@ -477,16 +480,24 @@ test.describe("Autorizações em cartões com ação", () => {
     // Aprovar o do laranja (o primeiro): mesmo corpo de antes. O de baixo sobe para o lugar dele com os botões travados por
     // 1 segundo (o toque rápido que ia no de cima não aprova o que subiu); depois destrava.
     const idDoForte = Number((await lista.locator(":scope > li").first().getAttribute("data-testid"))!.replace("autorizacao-", ""));
+    // Primeiro "Ver o valor" (fica gravado no servidor); o valor aparece e o laranja vira "Aprovar".
+    const [ver] = await Promise.all([
+      page.waitForRequest((r) => r.url().endsWith("/api/caixa/autorizacoes/ver-valor") && r.method() === "POST"),
+      fortes(page).click(),
+    ]);
+    expect(ver.postDataJSON()).toEqual({ id: idDoForte });
+    await expect(page.getByTestId(`autorizacao-${idDoForte}`)).toContainText("Sangria de R$ 7,77");
+    await expect(fortes(page)).toHaveText("Aprovar");
     const [aprovar] = await Promise.all([
       page.waitForRequest((r) => r.url().endsWith("/api/caixa/autorizacoes/responder") && r.method() === "POST"),
       fortes(page).click(),
     ]);
     expect(aprovar.postDataJSON()).toEqual({ id: idDoForte, aprovado: true });
     await expect(page.getByTestId(`autorizacao-${idDoForte}`)).toHaveCount(0);
+    // O que subiu é a sangria de R$ 12,34, ainda sem o valor: o botão dela é "Ver o valor", travado por 1 segundo.
     const subiu = lista.locator(":scope > li").first();
-    await expect(subiu.getByRole("button", { name: /^Aprovar/ })).toBeDisabled();
-    await expect(subiu.getByRole("button", { name: /^Recusar/ })).toBeDisabled();
-    await expect(subiu.getByRole("button", { name: /^Aprovar/ })).toBeEnabled({ timeout: 3000 });
+    await expect(subiu.getByRole("button", { name: /^Ver o valor/ })).toBeDisabled();
+    await expect(subiu.getByRole("button", { name: /^Ver o valor/ })).toBeEnabled({ timeout: 3000 });
     // Ainda um laranja só (agora no seguinte).
     await expect(fortes(page)).toHaveCount(1);
     await expect(page.getByTestId("tela-de-autorizacoes").getByRole("status")).toContainText("Aprovado:");

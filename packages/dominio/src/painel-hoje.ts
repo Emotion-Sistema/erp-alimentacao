@@ -261,13 +261,14 @@ async function pendencias(db: Banco, quem: Ator & { unidadeId: number }): Promis
   const verEstoque = p("compras.gerenciar");
 
   if (verFechamentos) {
-    const f = await listarFechamentos(db, quem, { situacao: "para_conferir" });
+    // Fechamento com envelope esperando a recontagem (decisão 0069): sem a diferença, e a linha dos envelopes já pede a recontagem.
+    const f = (await listarFechamentos(db, quem, { situacao: "para_conferir" })).filter((x) => x.diferencaCentavos !== null);
     for (const x of f.slice(0, LINHAS_POR_TIPO))
       lista.push({
         chave: `fechamento-${x.sessaoId}`,
         situacao: "urgente",
         selo: "Urgente",
-        texto: `Fechamento do ${x.terminal} com ${x.diferencaCentavos < 0 ? "falta" : "sobra"} de ${reais(Math.abs(x.diferencaCentavos))}`,
+        texto: `Fechamento do ${x.terminal} com ${x.diferencaCentavos! < 0 ? "falta" : "sobra"} de ${reais(Math.abs(x.diferencaCentavos!))}`,
         botao: "Conferir",
         caminho: "/fechamentos-do-caixa",
       });

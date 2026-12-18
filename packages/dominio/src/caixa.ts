@@ -13,9 +13,9 @@
  *   gerente reconta depois (caixa-fechamento.ts). Sangria maior do que o esperado não é recusada (a
  *   recusa contaria ao operador quanto há): entra e vira alerta para o gerente.
  * - Fechar: o operador conta o dinheiro sem ver o esperado e diz o que fica de troco. Na mesma
- *   transação o sistema grava a apuração (esperado e diferença, E18): dentro da tolerância fica conferido
- *   sozinho; acima, espera o gerente e vai um alerta para gerente, dono e administrador
- *   (caixa-fechamento.ts). O operador só vê "fechamento registrado".
+ *   transação o sistema grava a apuração (esperado e diferença, E18). Depois que todos os envelopes do caixa
+ *   forem recontados (decisão 0069): dentro da tolerância fica conferido sozinho; acima, espera o gerente e vai
+ *   um alerta para gerente, dono e administrador (caixa-fechamento.ts). O operador só vê "fechamento registrado".
  * - Toque duplo e reenvio não duplicam (chave em cada ação).
  */
 import { z } from "zod";
@@ -29,6 +29,7 @@ import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
 import { exigeSegundoFator } from "./permissoes";
+import { envelopeEsperando } from "./caixa-cego";
 
 const MAIOR_ID = 2_147_483_647;
 const MAX_CENTAVOS = 100_000_000;
@@ -547,9 +548,8 @@ export async function registrarConferido(trx: Banco, sessaoId: number): Promise<
 }
 
 /**
- * Apuração do fechamento (E18), na transação do fechar: o esperado na gaveta e a diferença. Dentro da
- * tolerância da loja fica conferido sozinho; acima, alerta urgente para gerente geral, dono e
- * administrador (o operador não recebe nada).
+ * Apuração do fechamento (E18), na transação do fechar: o esperado na gaveta e a diferença. A conferência vem depois,
+ * em `decidirConferencia`.
  */
 async function apurarFechamento(trx: Banco, sessaoId: number, unidadeId: number, contado: number): Promise<void> {
   const esperado = await dinheiroEsperado(trx, sessaoId);
@@ -557,21 +557,39 @@ async function apurarFechamento(trx: Banco, sessaoId: number, unidadeId: number,
   const diferenca = contado - esperado;
   await sql`INSERT INTO caixa_apuracao (sessao_id, esperado_centavos, diferenca_centavos, tolerancia_centavos)
     VALUES (${sessaoId}, ${esperado}, ${diferenca}, ${toleranciaCentavos})`.execute(trx);
-  if (Math.abs(diferenca) <= toleranciaCentavos) {
+  await decidirConferencia(trx, sessaoId);
+}
+
+/**
+ * A conferência de um caixa fechado: dentro da tolerância gravada na apuração fica conferido sozinho (com o evento do
+ * financeiro); acima, alerta urgente para a gerência, o sócio investidor e o administrador (o operador não recebe nada).
+ * Decisão 0069: só depois que TODOS os envelopes do caixa foram recontados. Antes disso nada sai (nem o "conferido",
+ * nem o alerta, nem o evento), porque a diferença deixaria deduzir o valor declarado dos envelopes. Chamada no
+ * fechamento e em cada recontagem (com o caixa travado); repetir não faz nada.
+ */
+export async function decidirConferencia(trx: Banco, sessaoId: number): Promise<void> {
+  const a = (
+    await sql<{ unidade_id: number; diferenca: number; tolerancia: number; terminal: string; operador: string; esperando: boolean }>`
+      SELECT s.unidade_id, a.diferenca_centavos AS diferenca, a.tolerancia_centavos AS tolerancia, t.nome AS terminal, u.nome AS operador,
+        ${envelopeEsperando(sql`s.id`)} AS esperando
+      FROM caixa_sessao s JOIN caixa_apuracao a ON a.sessao_id = s.id JOIN caixa_terminal t ON t.id = s.terminal_id JOIN usuario u ON u.id = s.operador_id
+      WHERE s.id = ${sessaoId} AND s.fechada_em IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM caixa_conferencia c WHERE c.sessao_id = s.id)
+        -- O alerta sai uma vez só por fechamento (a recontagem pode chamar de novo antes da conferência do gerente).
+        AND NOT EXISTS (SELECT 1 FROM aviso av WHERE av.tipo = 'caixa.diferenca' AND av.dados->>'sessaoId' = s.id::text)`.execute(trx)
+  ).rows[0];
+  if (!a || a.esperando) return;
+  if (Math.abs(a.diferenca) <= a.tolerancia) {
     await sql`INSERT INTO caixa_conferencia (sessao_id, automatica) VALUES (${sessaoId}, true)`.execute(trx);
     await registrarConferido(trx, sessaoId);
     return;
   }
-  const s = (
-    await sql<{ terminal: string; operador: string }>`SELECT t.nome AS terminal, u.nome AS operador FROM caixa_sessao s
-      JOIN caixa_terminal t ON t.id = s.terminal_id JOIN usuario u ON u.id = s.operador_id WHERE s.id = ${sessaoId}`.execute(trx)
-  ).rows[0]!;
   await criarAlerta(trx, {
-    unidadeId,
+    unidadeId: a.unidade_id,
     paraCargos: ["gerente_geral", "gerente", "dono", "administrador"],
     tipo: "caixa.diferenca",
     prioridade: "urgente",
-    texto: `Fechamento do ${s.terminal} (${s.operador}) com diferença de ${diferenca > 0 ? "sobra" : "falta"} de ${reais(Math.abs(diferenca))}, acima da tolerância. Confira em Gestão, Fechamentos do caixa.`,
+    texto: `Fechamento do ${a.terminal} (${a.operador}) com diferença de ${a.diferenca > 0 ? "sobra" : "falta"} de ${reais(Math.abs(a.diferenca))}, acima da tolerância. Confira em Gestão, Fechamentos do caixa.`,
     dados: { sessaoId },
   });
   await vigiarDiferenca(trx, sessaoId);

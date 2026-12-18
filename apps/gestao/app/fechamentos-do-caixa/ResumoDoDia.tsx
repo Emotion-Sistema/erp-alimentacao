@@ -71,7 +71,7 @@ export function ResumoDoDia() {
           <div>
             <dt>Fechamentos</dt>
             <dd>
-              {r.fechamentos} (diferença somada {reais(r.diferencaCentavos)})
+              {r.fechamentos} ({r.diferencaCentavos === null ? "diferença somada depois da recontagem dos envelopes" : `diferença somada ${reais(r.diferencaCentavos)}`})
             </dd>
           </div>
           <div>

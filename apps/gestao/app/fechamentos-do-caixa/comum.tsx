@@ -21,13 +21,20 @@ export const desdeDe = (v: string) => (diaDe(v) === formatoDia.format(new Date()
 /** "Sobra de R$ 2,00", "Falta de R$ 20,00" ou "Sem diferença" (frases do relatório e das mensagens). */
 export const textoDaDiferenca = (c: number) => (c === 0 ? "Sem diferença" : `${c > 0 ? "Sobra" : "Falta"} de ${reais(Math.abs(c))}`);
 
-/** Selo da diferença: "Sem diferença" (verde), "Falta R$ 20,00" (vermelho) ou "Sobra R$ 2,00" (âmbar). */
-export function seloDaDiferenca(c: number): { situacao: Situacao; texto: string } {
+/** O que a tela escreve no lugar de um número da gaveta que espera a recontagem dos envelopes (decisão 0069). */
+export const DEPOIS_DA_RECONTAGEM = "Depois da recontagem";
+
+/**
+ * Selo da diferença: "Sem diferença" (verde), "Falta R$ 20,00" (vermelho) ou "Sobra R$ 2,00" (âmbar). Sem o número (envelope
+ * esperando a recontagem, decisão 0069): "Depois da recontagem" (cinza).
+ */
+export function seloDaDiferenca(c: number | null): { situacao: Situacao; texto: string } {
+  if (c === null) return { situacao: "inativo", texto: DEPOIS_DA_RECONTAGEM };
   if (c === 0) return { situacao: "ok", texto: "Sem diferença" };
   return c < 0 ? { situacao: "urgente", texto: `Falta ${reais(-c)}` } : { situacao: "atencao", texto: `Sobra ${reais(c)}` };
 }
 
-const SITUACAO_DO_FECHAMENTO: Record<SituacaoDoFechamento, Situacao> = { conferido: "ok", conferido_pelo_gerente: "info", para_conferir: "atencao" };
+const SITUACAO_DO_FECHAMENTO: Record<SituacaoDoFechamento, Situacao> = { conferido: "ok", conferido_pelo_gerente: "info", para_conferir: "atencao", esperando_recontagem: "atencao" };
 
 /** Selo da situação do fechamento, com a palavra de sempre ("Para conferir", "Conferido pelo gerente"...). */
 export const seloDoFechamento = (s: SituacaoDoFechamento) => ({ situacao: SITUACAO_DO_FECHAMENTO[s], texto: NOME_DA_SITUACAO_DO_FECHAMENTO[s] });

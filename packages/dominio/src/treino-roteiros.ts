@@ -613,6 +613,15 @@ export const ROTEIROS: readonly Roteiro[] = [
         titulo: "Conferir um fechamento de caixa com diferença",
         antes: "um fechamento com diferença (o treino já começa com um: Caixa 2, falta de R$ 20,00).",
         passos: [
+          {
+            dica: "Primeiro o envelope: enquanto ele espera no cofre, o fechamento não mostra o esperado, o contado nem a diferença (com eles daria para saber o valor do envelope).",
+          },
+          { abrir: "Cofre", caminho: "/cofre" },
+          { tocar: "Recontar o envelope", linha: "Caixa 2", texto: "Na aba **Para recontar**, toque no envelope do **Caixa 2**." },
+          { escrever: "1", em: "Contei: quantas de R$ 50", texto: "Conte o envelope cédula por cédula (no treino: **1** de R$ 50, **1** de R$ 20 e **1** de R$ 10)." },
+          { escrever: "1", em: "Contei: quantas de R$ 20" },
+          { escrever: "1", em: "Contei: quantas de R$ 10" },
+          { tocar: "Gravar a recontagem" },
           { abrir: "Fechamentos do caixa", caminho: "/fechamentos-do-caixa" },
           { tocar: "Ver o fechamento do Caixa 2", texto: "Na aba **Para conferir**, toque no fechamento (no treino: **Caixa 2**)." },
           { ver: "Falta R$ 20,00", texto: "Veja o esperado, o contado e a diferença (no treino: **Falta R$ 20,00**)." },
@@ -620,7 +629,10 @@ export const ROTEIROS: readonly Roteiro[] = [
           { tocar: "Conferir o fechamento" },
         ],
         deuCerto: { texto: "Aparece **Fechamento conferido.** e ele entra sozinho no faturamento.", ver: ["Fechamento conferido."] },
-        erros: [{ problema: "Não aparece o botão Conferir.", solucao: "Quem fechou o caixa nunca confere o próprio fechamento." }],
+        erros: [
+          { problema: "Não aparece o botão Conferir.", solucao: "Quem fechou o caixa nunca confere o próprio fechamento." },
+          { problema: "Aparece \"Recontar o envelope antes\".", solucao: "Algum envelope deste caixa ainda está no cofre: reconte no Cofre. Quem autorizou a sangria ou já viu o valor dela pede a outro gerente." },
+        ],
       },
       {
         codigo: "gerente-repor",

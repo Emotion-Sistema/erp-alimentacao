@@ -13,6 +13,7 @@ import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
 import { CIENCIA_MAXIMO, CIENCIA_MINIMO, comoSaiDoAviso, destinoDoAviso, MINUTOS_PARA_DESFAZER } from "./central-de-alertas-comum";
+import { semValorDaSangria } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS, NOME_DO_CARGO, pode, type Cargo } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
@@ -238,6 +239,8 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
     .filter((l) => destinoDoAviso(quem.cargoAtivo, l.tipo, l.natureza, { area: l.area ?? undefined }).visivel)
     .map(({ area: _area, ...l }) => ({
       ...l,
+      // Pedido de autorização antigo com o valor da sangria no texto (decisão 0069): sai sem o valor.
+      texto: l.tipo === "caixa.autorizacao" ? semValorDaSangria(l.texto) : l.texto,
       situacao: l.resolvidoEm ? "resolvido" : l.vistoEm ? "visto" : "novo",
     }));
 }
