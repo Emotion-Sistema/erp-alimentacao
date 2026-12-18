@@ -24,9 +24,10 @@ export function MeusPedidos() {
       .then(setConta);
   }, []);
   if (deste === null || conta === undefined) return <p className="lo-suave">Carregando…</p>;
-  // Os da conta aparecem na lista da conta; aqui, só os outros deste aparelho.
+  // Os da conta aparecem na lista da conta; aqui, só os outros deste aparelho (os pagos com a conta logada também ficam
+  // só lá: quando a conta sai, eles saem do aparelho).
   const daConta = new Set((conta?.pedidos ?? []).map((p) => p.ref));
-  const soDeste = deste.filter((p) => p.ref === undefined || !daConta.has(p.ref));
+  const soDeste = deste.filter((p) => !(conta && p.daConta) && (p.ref === undefined || !daConta.has(p.ref)));
   const nada = soDeste.length === 0 && (conta?.pedidos.length ?? 0) === 0;
   return (
     <div className="lo lo-conta" data-testid="meus-pedidos">
@@ -82,7 +83,7 @@ export function PedidosDaConta({ pedidos }: { pedidos: PedidoDaConta[] }) {
         setErro(j.mensagem ?? "Não deu para abrir o pedido. Tente de novo.");
         return;
       }
-      guardarPedido(j.acompanhar, ref);
+      guardarPedido(j.acompanhar, { ref });
       window.location.assign(`/pedido/${j.acompanhar}`);
     } catch {
       setErro("Sem conexão. Confira a internet e tente de novo.");

@@ -21,6 +21,8 @@ import {
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 import type { RespostaDoPagar } from "@erp/dominio/loja-pagamento";
+import { CARRINHO_JA_VIROU_PEDIDO } from "@erp/dominio/loja-acompanhar";
+import { guardarPedido } from "../meu-pedido/guardados";
 
 const GUARDADO = "emotion-loja-carrinho-v1";
 const ESPERA_REVISAO_MS = 400;
@@ -275,9 +277,13 @@ export function Loja() {
     if (!r.ok || !r.dados) {
       setPagando(false);
       setErroPagar(r.mensagem);
+      // Esta chave já virou um pedido que terminou (decisão 0068, revisão M1): chave nova, o próximo Pagar faz outro pedido.
+      if (r.mensagem === CARRINHO_JA_VIROU_PEDIDO) mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
       return;
     }
     mudarCarrinho((c) => ({ ...c, chave: novaChave() }));
+    // O link fica em "Meu pedido"; pago com a conta logada, ele sai do aparelho junto com a conta.
+    guardarPedido(r.dados.acompanhar, { daConta: logado });
     // Cartão recusado (nada cobrado) ou sem confirmação da operadora (se cobrado, volta sozinho): fica no carrinho, já com
     // uma chave nova, para tentar outro cartão ou o Pix.
     if (r.dados.pedido.situacao === "recusado" || r.dados.pedido.situacao === "sem_confirmacao") {

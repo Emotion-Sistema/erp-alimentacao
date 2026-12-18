@@ -27,6 +27,7 @@ import { travarConveniosDaConta } from "./cliente-conta";
 import { resumoCurto } from "./limite-tentativa";
 import {
   acompanhamentoDoPedido,
+  CARRINHO_JA_VIROU_PEDIDO,
   FORMATO_DO_SEGREDO,
   linkVale,
   LINKS_POR_PEDIDO,
@@ -242,9 +243,12 @@ export async function pagarPedidoOnline(
   const criado = await db.transaction().execute(async (trx) => {
     // 1. A chave do carrinho: a mesma chave devolve o mesmo pedido (nada novo gravado).
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`loja_pedido:${d.chave}`}))`.execute(trx);
-    const ja = (await sql<{ id: number; links: number }>`
-      SELECT o.id, (SELECT count(*)::int FROM loja_pedido_link l WHERE l.loja_pedido_id = o.id) AS links FROM loja_pedido o WHERE o.chave = ${d.chave}`.execute(trx)).rows[0];
+    const ja = (await sql<{ id: number; links: number; vale: boolean }>`
+      SELECT o.id, (SELECT count(*)::int FROM loja_pedido_link l WHERE l.loja_pedido_id = o.id) AS links, ${linkVale()} AS vale
+      FROM loja_pedido o WHERE o.chave = ${d.chave}`.execute(trx)).rows[0];
     if (ja) {
+      // O link desse pedido já não vale (revisão do PR 344, M1): nada de link novo que não abre; a loja troca a chave.
+      if (!ja.vale) throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO);
       if (ja.links >= LINKS_POR_PEDIDO) throw new ErroDeRegra("conflito", "Este pedido já foi feito. Abra o link do pedido que apareceu na tela.");
       await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${ja.id})`.execute(trx);
       return null;
@@ -402,7 +406,8 @@ export async function pagarPedidoOnline(
     }
   }
   const pedido = await verPedidoOnline(db, acompanhar, { simulacao: provedor.simulacao });
-  if (!pedido) throw new Error("Pedido online sumiu depois de gravado.");
+  // O link venceu entre a gravação e esta leitura (raro): a mesma resposta do carrinho que já virou pedido, nunca um 500.
+  if (!pedido) throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO);
   return { acompanhar, pedido };
 }
 
@@ -610,11 +615,14 @@ export async function verPedidoOnline(
       fim: "fechado" | "cancelado" | null;
       bairro: string | null;
       minutos_entrega: number | null;
+      endereco: { rua?: unknown; numero?: unknown; complemento?: unknown } | null;
     }>`
       SELECT o.id, o.pedido_id, p.unidade_id, p.nome, o.receber, o.subtotal_centavos AS subtotal, o.taxa_entrega_centavos AS taxa,
         o.desconto_centavos AS desconto, o.total_centavos AS total, o.fatura_centavos AS fatura, lp.estado, lp.forma, lp.motivo,
-        lp.copia_e_cola AS copia, lp.expira_em, f.situacao AS fim, b.nome AS bairro, b.minutos_entrega
+        lp.copia_e_cola AS copia, lp.expira_em, f.situacao AS fim, b.nome AS bairro, b.minutos_entrega,
+        CASE WHEN o.receber = 'entrega' THEN k.endereco END AS endereco
       FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
+      LEFT JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
       LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
       LEFT JOIN pedido_fim f ON f.pedido_id = o.pedido_id
       -- O bairro como estava no "Pagar" (o nome e o tempo de entrega que o cliente viu).
@@ -644,6 +652,11 @@ export async function verPedidoOnline(
     situacao,
     nome: primeiroNome(o.nome),
     bairro: o.receber === "entrega" ? o.bairro : null,
+    // Só os três campos (nada de referência, CEP ou o id do bairro que o jsonb também guarda).
+    endereco:
+      o.receber === "entrega" && o.endereco && typeof o.endereco.rua === "string" && typeof o.endereco.numero === "string"
+        ? { rua: o.endereco.rua, numero: o.endereco.numero, complemento: typeof o.endereco.complemento === "string" && o.endereco.complemento ? o.endereco.complemento : null }
+        : null,
     acompanhamento,
     forma: o.forma,
     texto: textoDoPedidoOnline(situacao, o.forma),

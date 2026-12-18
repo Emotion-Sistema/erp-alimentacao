@@ -15,11 +15,20 @@ import { abrirLojaParaOTeste, consultar, semEstouroDeLargura, sql, voltarHorario
 test.describe.configure({ mode: "serial" });
 test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.68" } });
 
+// A configuração da loja online com o pagamento ligado ou desligado (a última linha vale; num banco novo, sem nenhuma, nasce
+// a padrão da loja: revisão do PR 344, B1).
 const ligarPagamento = (ligado: boolean) =>
   sql(`INSERT INTO loja_online_config (unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, frete_gratis_acima_centavos, limite_por_faixa,
          faixa_minutos, prazo_extra_min, pagamento_online, por)
-       SELECT unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, frete_gratis_acima_centavos, limite_por_faixa, faixa_minutos,
-         prazo_extra_min, ${ligado}, por FROM loja_online_config ORDER BY id DESC LIMIT 1`);
+       SELECT * FROM (
+         SELECT unidade_id, aceita_entrega, aceita_retirada, pedido_minimo_centavos, frete_gratis_acima_centavos, limite_por_faixa, faixa_minutos,
+           prazo_extra_min, ${ligado}, por FROM loja_online_config ORDER BY id DESC LIMIT 1) atual
+       UNION ALL
+       SELECT (SELECT id FROM site_unidade LIMIT 1), true, true, 0, NULL, NULL, 30, 0, ${ligado}, (SELECT id FROM usuario WHERE login = 'gerente')
+       WHERE NOT EXISTS (SELECT 1 FROM loja_online_config)`);
+/** Os links de pedidos guardados neste navegador (Meu pedido). */
+const guardados = (page: Page) =>
+  page.evaluate(() => JSON.parse(localStorage.getItem("emotion-loja-pedidos-v1") ?? "[]") as { segredo: string; ref?: number; daConta?: boolean }[]);
 
 test.beforeAll(() => {
   abrirLojaParaOTeste();
@@ -100,10 +109,11 @@ for (const t of [
     await page.getByTestId("copiar-link").click();
     await expect(page.getByText("Link copiado.")).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url());
-    await expect(page.getByTestId("como-receber")).toHaveText(t.receber === "entrega" ? "Entrega no bairro Centro (exemplo)." : "Retirada na loja.");
-    // O mínimo: nem o sobrenome, nem o telefone, nem a rua, nem o número do endereço.
+    // Na entrega, o endereço que importa (H3 respondida pelo responsável em 17/12/2026: rua, número e bairro).
+    await expect(page.getByTestId("como-receber")).toHaveText(t.receber === "entrega" ? "Entrega em Rua Secreta das Palmeiras, 4321 · Centro (exemplo)." : "Retirada na loja.");
+    // Nunca o sobrenome nem o telefone.
     const texto = await page.locator("main").innerText();
-    for (const proibido of ["Sobrenome", telefone, telefone.replace(/\D/g, ""), "Secreta", "4321"]) expect(texto, proibido).not.toContain(proibido);
+    for (const proibido of ["Sobrenome", telefone, telefone.replace(/\D/g, "")]) expect(texto, proibido).not.toContain(proibido);
     await semEstouroDeLargura(page);
 
     // A cozinha toca no tablet: a página muda SOZINHA (sem recarregar), a cada poucos segundos.
@@ -140,14 +150,12 @@ for (const t of [
     });
     await expect(page.getByTestId("etapa-do-pedido")).toHaveText(t.receber === "entrega" ? "Saiu para entrega" : "Entregue", { timeout: 3_000 });
     if (t.receber === "entrega") await expect(page.getByTestId("previsao-do-pedido")).toContainText("Chega por volta das");
-    else {
-      await expect(page.getByTestId("itens-do-pedido")).toContainText("Pronto");
-      // Terminou: não pergunta mais.
-      await page.waitForTimeout(500);
-      leituras.length = 0;
-      await page.waitForTimeout(7_000);
-      expect(leituras).toEqual([]);
-    }
+    else await expect(page.getByTestId("itens-do-pedido")).toContainText("Pronto");
+    // Terminou (entregue, ou saiu para entrega: até a E29 nada mais muda; revisão do PR 344, B2): não pergunta mais.
+    await page.waitForTimeout(500);
+    leituras.length = 0;
+    await page.waitForTimeout(7_000);
+    expect(leituras).toEqual([]);
     expect(recargas).toEqual([]);
     await semEstouroDeLargura(page);
 
@@ -174,32 +182,46 @@ test("link errado ou inventado: mensagem clara, nada de pedido, e o caminho para
   await semEstouroDeLargura(page);
 });
 
-test("conta: 'Seus pedidos' em Sua conta e em Meu pedido; 'Acompanhar' de outro aparelho abre um link novo do mesmo pedido", async ({ page, browser }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const email = `tela.acompanhar.${Date.now()}@exemplo.com`;
+/** Entra na conta da loja pelo código do simulador; na primeira vez, cria a conta. */
+async function entrarNaConta(page: Page, email: string, criar: boolean) {
   await page.goto(URL_LOJA + "/entrar");
   await page.getByLabel("E-mail").fill(email);
   await page.getByRole("button", { name: "Receber o código" }).click();
   const codigo = (await page.getByTestId("codigo-de-teste").locator("strong").textContent())!.trim();
   await page.getByLabel("Código").fill(codigo);
   await page.getByRole("button", { name: "Entrar" }).click();
-  await page.getByRole("textbox", { name: "Nome", exact: true }).fill("Helena Conta Tela");
-  await page.getByLabel("Telefone com DDD").fill("(32) 97777-1234");
-  await page.getByRole("checkbox", { name: /Autorizo a E-MOTION/ }).check();
-  await page.getByRole("button", { name: "Criar a conta" }).click();
+  if (criar) {
+    await page.getByRole("textbox", { name: "Nome", exact: true }).fill("Helena Conta Tela");
+    await page.getByLabel("Telefone com DDD").fill("(32) 97777-1234");
+    await page.getByRole("checkbox", { name: /Autorizo a E-MOTION/ }).check();
+    await page.getByRole("button", { name: "Criar a conta" }).click();
+  }
   await expect(page.getByTestId("conta-dados")).toBeVisible();
+}
+
+test("conta: 'Seus pedidos' em Sua conta e em Meu pedido; 'Acompanhar' de outro aparelho abre um link novo; sair tira do aparelho os links da conta", async ({ page, browser }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const email = `tela.acompanhar.${Date.now()}@exemplo.com`;
+  await entrarNaConta(page, email, true);
   await pedirEPagar(page, { receber: "retirada", nome: "Helena", telefone: "(32) 97777-1234" });
   const link = page.url();
+  // Pago com a conta logada: o link fica guardado neste aparelho, marcado como da conta.
+  expect(await guardados(page)).toEqual([expect.objectContaining({ segredo: link.split("/").at(-1), daConta: true })]);
 
   await page.goto(URL_LOJA + "/entrar");
   await expect(page.getByTestId("pedidos-da-conta").locator("li")).toHaveCount(1);
   await expect(page.getByTestId("pedidos-da-conta")).toContainText("Em andamento");
   await semEstouroDeLargura(page);
+  // Em Meu pedido, o mesmo pedido aparece uma vez só (na lista da conta).
+  await page.goto(URL_LOJA + "/meu-pedido");
+  await expect(page.getByTestId("pedidos-da-conta").locator("li")).toHaveCount(1);
+  await expect(page.getByTestId("pedidos-deste-aparelho")).toHaveCount(0);
 
-  // Outro aparelho (sem o link guardado), com a mesma conta: o cookie vai junto; "Acompanhar" pede um link novo.
-  const outro = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.69" }, storageState: { cookies: await page.context().cookies(), origins: [] } });
+  // Outro aparelho, que entra na mesma conta e não tem o link: "Acompanhar" pede um link novo do mesmo pedido.
+  const outro = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.69" } });
   const p2 = await outro.newPage();
   await p2.setViewportSize({ width: 1440, height: 900 });
+  await entrarNaConta(p2, email, false);
   await p2.goto(URL_LOJA + "/meu-pedido");
   await expect(p2.getByTestId("pedidos-da-conta").locator("li")).toHaveCount(1);
   await p2.getByTestId("pedidos-da-conta").getByRole("button", { name: "Acompanhar" }).click();
@@ -207,9 +229,24 @@ test("conta: 'Seus pedidos' em Sua conta e em Meu pedido; 'Acompanhar' de outro 
   expect(p2.url()).not.toBe(link);
   await expect(p2.getByTestId("etapa-do-pedido")).toHaveText("Recebido");
   await expect(p2.getByTestId("nome-do-pedido")).toHaveText("Pedido de Helena");
-  // De volta ao Meu pedido: o link novo ficou guardado e não aparece em dobro (o da conta vale pelo da lista da conta).
+  expect(await guardados(p2)).toEqual([expect.objectContaining({ segredo: p2.url().split("/").at(-1), ref: expect.any(Number) })]);
+  // De volta ao Meu pedido: o link novo não aparece em dobro.
   await p2.goto(URL_LOJA + "/meu-pedido");
   await expect(p2.getByTestId("pedidos-deste-aparelho")).toHaveCount(0);
   await semEstouroDeLargura(p2);
+
+  // Sair deste aparelho (revisão do PR 344, M2): os links que vieram da conta saem do aparelho.
+  await p2.goto(URL_LOJA + "/entrar");
+  await p2.getByRole("button", { name: "Sair deste aparelho" }).click();
+  await expect(p2.getByText("Você saiu da conta neste aparelho.")).toBeVisible();
+  expect(await guardados(p2)).toEqual([]);
+  await p2.goto(URL_LOJA + "/meu-pedido");
+  await expect(p2.getByTestId("sem-pedidos")).toBeVisible();
   await outro.close();
+
+  // Sair de todos os aparelhos: o link do pedido pago com a conta sai deste aparelho também.
+  await page.goto(URL_LOJA + "/entrar");
+  await page.getByRole("button", { name: "Sair de todos os aparelhos" }).click();
+  await expect(page.getByText("Você saiu da conta em todos os aparelhos.")).toBeVisible();
+  expect(await guardados(page)).toEqual([]);
 });

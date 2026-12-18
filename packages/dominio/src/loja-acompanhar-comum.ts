@@ -110,6 +110,30 @@ export const LINK_NAO_ENCONTRADO = "Não encontramos este pedido. Confira o link
 
 /** De quanto em quanto tempo a página do link pergunta de novo (decisão 0068, H2). */
 export const ATUALIZAR_A_CADA_S = 5;
+/** Enquanto o pagamento se resolve (o Pix, a operadora do cartão). */
+export const PAGANDO_A_CADA_S = 3;
+/** Dinheiro a devolver: a devolução é automática, mas pode levar horas (revisão do PR 344, B2: antes, a cada 3 s). */
+export const DEVOLVENDO_A_CADA_S = 60;
+
+/**
+ * Quanto esperar até a próxima leitura da página do link (nulo: não pergunta mais). Para quando o pedido termina:
+ * entregue, ou "saiu para entrega" (até a E29 nada mais muda depois disso; revisão do PR 344, B2), ou quando não há mais
+ * nada a acompanhar (pago e cancelado, devolvido, vencido...).
+ */
+export function proximaLeituraEmMs(p: { situacao: string; acompanhamento: { etapa: EtapaDoPedido } | null }): number | null {
+  if (p.situacao === "gerando" || p.situacao === "aguardando_pagamento") return PAGANDO_A_CADA_S * 1000;
+  if (p.situacao === "a_devolver") return DEVOLVENDO_A_CADA_S * 1000;
+  const a = p.acompanhamento;
+  if (!a || a.etapa === "entregue" || a.etapa === "saiu_para_entrega") return null;
+  return ATUALIZAR_A_CADA_S * 1000;
+}
+/**
+ * O "Pagar" repetido com a chave de um carrinho que já virou pedido, e o link desse pedido já não vale (terminou há mais
+ * de 24 h, passou de 7 dias, a conta foi apagada): a loja troca a chave e o cliente pode fazer um pedido novo (revisão do
+ * PR 344, M1: antes, 500 e o carrinho preso). Nada é gravado.
+ */
+export const CARRINHO_JA_VIROU_PEDIDO = "Este carrinho já virou um pedido, que já terminou. Toque em Pagar de novo para fazer um pedido novo.";
+
 /** Depois do fim do pedido (fechado ou cancelado), o link vale mais este tempo (H6). */
 export const LINK_VALE_HORAS_DEPOIS_DO_FIM = 24;
 /** E nunca mais que isto depois do "Pagar" (pedido esquecido aberto não fica com link para sempre; H6). */

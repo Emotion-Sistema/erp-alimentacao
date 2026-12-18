@@ -3,8 +3,13 @@
 Atualizado em: 17/12/2026
 
 ## Em que pé estamos
+- **18/12/2026: E28 parte 1, PR 344: ajustes da revisão (APROVADO COM AJUSTES) e respostas do responsável feitos** (0068
+  aceita): o "Pagar" repetido com link vencido dá 409 e a loja troca a chave (M1; antes 500 e carrinho preso); sair da conta
+  tira os links dela do aparelho (M2); testes do prazo a mais e da releitura da fila (M3); spec cria a configuração (B1);
+  para de perguntar depois de "Saiu para entrega" e 60 s com dinheiro a devolver (B2); `incerto` conta como pendente (B4);
+  H3 mudou: a entrega mostra rua, número, complemento e bairro (telefone nunca). Não juntado.
 - **17/12/2026: E28 PARTE 1 (acompanhamento do pedido online) PRONTA NA BRANCH `feat/e28-acompanhamento`** (decisão **0068**,
-  **sem migração**; sem PR ainda, por instrução). O link da E27 (`/pedido/<segredo>`, só o resumo no banco) passa a mostrar,
+  **sem migração**). O link da E27 (`/pedido/<segredo>`, só o resumo no banco) passa a mostrar,
   depois de pago: etapa (calculada do que já existe: toques do tablet, Peguei/Entregue da retirada, fim do pedido), cada item,
   pedidos à frente e previsão (estimativa da cozinha + prazo a mais + bairro; horário arredondado de 5 em 5 min no relógio);
   atualiza sozinho por leitura a cada 5 s (H2: sem SSE), para com a aba escondida e quando termina. Mínimo na página (primeiro

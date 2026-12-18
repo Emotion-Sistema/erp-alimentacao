@@ -1,8 +1,10 @@
 # 0068: acompanhamento do pedido online (E28 parte 1)
 
 - Data: 17/12/2026
-- Status: proposta. Branch `feat/e28-acompanhamento`. **Sem migração** (nenhuma tabela, coluna ou função nova; só uma
-  permissão de leitura de coluna para a loja, aplicada a cada implantação). Hipóteses H1 a H10 **para o "ok" do responsável**.
+- Status: **aceita** (respostas do responsável em 17/12/2026). Branch `feat/e28-acompanhamento`, PR 344. **Sem migração**
+  (nenhuma tabela, coluna ou função nova; só uma permissão de leitura de coluna para a loja, aplicada a cada implantação).
+  H1, H2, H4, H5, H6, H8, H9 e H10 **aprovadas**; **H3 mudou** (o endereço da entrega aparece); **H7** fica como está, com a
+  devolução automática registrada. Revisão do PR 344: APROVADO COM AJUSTES, ajustes feitos (seção no fim).
 - Assunto da sessão: E28 parte 1, acompanhamento do pedido online ("ok" do responsável para iniciar a E28 em 17/12/2026).
   RC-08 itens 6 e 7, "Aplicativo do cliente" e critério de aceite 6; RC-10 §7 e §8.
 
@@ -47,14 +49,15 @@ O que já existia (lido antes de construir):
    resolve, 30 s depois que saiu; para quando termina; aba escondida não pergunta (volta na hora ao reaparecer); "muitos
    toques" espera 1 minuto. No servidor, a fila da unidade (a leitura pesada) fica até 5 s na memória e serve todos os
    links juntos; a leitura em andamento é dividida. O resto é por pedido (meia dúzia de consultas pequenas).
-6. **O mínimo na página** (H3): o **primeiro nome**, o **bairro** (só na entrega; nunca rua, número, complemento ou
-   telefone), os itens, as etapas, a fila e a previsão, e os **valores deste pedido** (o mesmo link é a tela do Pix e o
-   recibo). Nunca nome de funcionário, id interno, outro pedido, telefone, endereço, CPF. Um teste fecha a lista de
-   campos: campo novo só entra de propósito.
+6. **O que a página mostra** (H3, como respondida): o **primeiro nome**; na entrega, o **endereço** (rua, número,
+   complemento e bairro; nada da referência nem do CEP); os itens, as etapas, a fila e a previsão; e os **valores deste
+   pedido** (o mesmo link é a tela do Pix e o recibo). Nunca telefone, nome de funcionário, id interno, outro pedido, CPF.
+   Um teste fecha a lista de campos: campo novo só entra de propósito.
 7. **Validade do link** (H6 e H7), num trecho SQL só (`linkVale`), na mesma consulta que acha o pedido (vencido responde
    igual a inexistente):
    - vale enquanto o pedido anda e **mais 24 h depois do fim** (fechado ou cancelado);
-   - com dinheiro **a devolver**, vale até a devolução e mais 24 h;
+   - com dinheiro **a devolver**, ou com o cartão **sem confirmação** (`incerto`: pode ter sido cobrado), vale até se
+     resolver e mais 24 h depois da devolução (o cliente vê "Pagamento devolvido");
    - **nunca mais de 7 dias** depois do "Pagar" (pedido esquecido aberto);
    - **conta apagada a pedido (LGPD) invalida na hora** todos os links dos pedidos dela.
 8. **"Não achei" é uma resposta só** (404, mesma mensagem): código errado, fora do formato, inventado, vencido ou da conta
@@ -71,7 +74,16 @@ O que já existia (lido antes de construir):
     regra do item 7). Nem o valor, nem os identificadores do provedor. Nenhuma função SECURITY DEFINER nova: a loja já
     lia o que o acompanhamento usa (a lista de funções da loja em `papeis-regras.ts` e no `ensaio-local.sh` não muda).
 
-## Hipóteses (para o "ok")
+## Respostas do responsável (17/12/2026)
+- **H1, H2, H4, H5, H6, H8, H9 e H10: aprovadas.**
+- **H3 mudou:** "mostra normal igual quando tiver entrega do motoboy, mostra o que é fundamental". Na entrega, o link mostra
+  o endereço completo de entrega (rua, número, complemento, bairro). Telefone, nome de funcionário e número interno
+  continuam fora.
+- **H7:** ele quer a devolução **na hora e automática**. Já é assim desde a decisão 0058 (o worker devolve sozinho pela
+  porta do provedor, sem ninguém da loja tocar em nada); nada mudou no comportamento. O link vale até o cliente ver
+  **"Pagamento devolvido"** e mais 24 h.
+
+## Hipóteses (enviadas para o "ok"; respostas acima)
 - **H1.** O mesmo link da E27 serve de link de acompanhamento (o cliente já o recebe na tela, logo depois de pagar).
 - **H2.** Leitura periódica (5 s) em vez de SSE. Motivos: (a) a previsão muda com o tempo e com os pedidos dos outros,
   então teria de ser recalculada de tempos em tempos mesmo com SSE; (b) as mudanças vêm de vários caminhos (tablet,
@@ -80,7 +92,7 @@ O que já existia (lido antes de construir):
   respeita o limite por código e não precisa de nada além do PostgreSQL (decisão 0003). Os avisos por notificação (parte
   3) cuidam do "avisar sem a página aberta".
 - **H3.** A página mostra o **total e os valores deste pedido** (é também a tela do Pix e o recibo) e, na entrega, **só o
-  nome do bairro**. Sem rua, número, complemento nem telefone.
+  nome do bairro**. Sem rua, número, complemento nem telefone. **Mudou na resposta:** o endereço aparece (ver acima).
 - **H4.** Até a E29 (motoboy com código de confirmação), o **Entregue da casa num pedido de entrega** quer dizer
   "entregue ao entregador": o cliente vê **"Saiu para entrega"**, nunca "Entregue" (seria mentira com o pedido na rua). A
   etapa "Entregue" da entrega chega com a E29.
@@ -106,8 +118,8 @@ O que já existia (lido antes de construir):
   guardada por 5 s, o custo é baixo (meia dúzia de consultas pequenas por leitura).
 - A etapa "Entregue" da entrega e o "saiu para entrega" com hora exata dependem da E29. A previsão da entrega usa o tempo
   do bairro como estava no "Pagar".
-- "Meu pedido" num aparelho logado pode mostrar o mesmo pedido em "Seus pedidos" e em "Pedidos feitos neste aparelho"
-  quando ele foi pago naquele aparelho (o navegador não sabe, sem perguntar ao servidor, que o link é da conta).
+- "Meu pedido" num aparelho logado mostra o pedido pago com a conta só em "Seus pedidos" (o link guardado fica marcado
+  como da conta e sai do aparelho quando a conta sai).
 - Pendência que continua: a exclusão a pedido do **convidado** (sem conta) não existe ainda (0057); o link dele vence
   sozinho em 24 h depois do fim.
 - As partes 2 (aplicativo instalável) e 3 (avisos por notificação) da E28 vêm depois.
@@ -126,3 +138,21 @@ O que já existia (lido antes de construir):
   atualiza sozinha a cada etapa, sem recarregar; com a aba escondida, não pergunta; terminou, para; o link copia; o
   mínimo na tela; link errado; "Meu pedido"; o "Acompanhar" da conta de outro aparelho.
 - Mutações (uma por regra de segurança) fazem algum teste falhar (registradas no relatório da sessão).
+
+## Revisão do PR 344 (17/12/2026): APROVADO COM AJUSTES, ajustes feitos
+- **M1 (regressão):** o "Pagar" repetido com a chave de um carrinho cujo pedido já tinha o link vencido (8 dias, ou a conta
+  apagada) gravava um link a mais que não abria e dava 500 ("Pedido online sumiu depois de gravado"); o aparelho não
+  trocava a chave e o carrinho ficava preso. Agora, sob a mesma trava da chave, o "Pagar" confere se o link vale: se não,
+  responde 409 com "Este carrinho já virou um pedido, que já terminou. Toque em Pagar de novo para fazer um pedido novo."
+  sem gravar nada, e a loja troca a chave do carrinho. A leitura final do "Pagar" também não dá mais 500.
+- **M2:** "Sair deste aparelho", "Sair de todos" e "Apagar a conta" tiram do aparelho os links guardados que vieram da conta
+  (lista da conta) ou que foram pagos com ela logada. Os pedidos de convidado feitos no aparelho ficam.
+- **M3:** os testes passam a pegar o prazo a mais da casa (30 min no teste, conferido por baixo) e a releitura da fila
+  guardada quando o pedido ainda não estava nela.
+- **B1:** o teste de tela cria a configuração da loja online se o banco não tiver nenhuma.
+- **B2:** a página para de perguntar depois de "Saiu para entrega" (até a E29 nada mais muda) e, com dinheiro a devolver,
+  pergunta a cada 60 s (antes, a cada 3 s, às vezes por dias).
+- **B3:** aceito como está (item 10 desta decisão: "Meu pedido" guarda os links no navegador e a conta pede um link novo
+  por uma referência que só vale com a sessão da própria conta).
+- **B4:** o cartão sem confirmação (`incerto`) com o pedido encerrado há mais de 24 h fazia o link vencer e voltar a valer
+  quando ele virava "a devolver". Agora conta como pendente (vale até se resolver, com o teto de 7 dias).

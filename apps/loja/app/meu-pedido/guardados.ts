@@ -7,7 +7,8 @@ const CHAVE = "emotion-loja-pedidos-v1";
 const NO_MAXIMO = 10;
 const DIAS = 7;
 
-export type PedidoGuardado = { segredo: string; em: string; ref?: number };
+/** `ref`: veio da lista da conta; `daConta`: pago com a conta logada. Os dois saem do aparelho quando a conta sai. */
+export type PedidoGuardado = { segredo: string; em: string; ref?: number; daConta?: true };
 
 function ler(): PedidoGuardado[] {
   try {
@@ -33,15 +34,27 @@ function gravar(lista: PedidoGuardado[]) {
 
 export const pedidosGuardados = ler;
 
-/** Guarda (ou mantém) o link deste pedido; o mais novo fica primeiro. `ref`: o pedido da conta (para não pedir outro link). */
-export function guardarPedido(segredo: string, ref?: number) {
+/**
+ * Guarda (ou mantém) o link deste pedido; o mais novo fica primeiro. `ref`: o pedido da lista da conta (para não pedir
+ * outro link); `daConta`: pago com a conta logada neste aparelho.
+ */
+export function guardarPedido(segredo: string, o: { ref?: number; daConta?: boolean } = {}) {
   const lista = ler();
+  const marcas = { ...(o.ref !== undefined ? { ref: o.ref } : {}), ...(o.daConta ? { daConta: true as const } : {}) };
   const ja = lista.find((x) => x.segredo === segredo);
   if (ja) {
-    if (ref !== undefined && ja.ref !== ref) gravar(lista.map((x) => (x.segredo === segredo ? { ...x, ref } : x)));
+    if (Object.entries(marcas).some(([k, v]) => ja[k as keyof PedidoGuardado] !== v)) gravar(lista.map((x) => (x.segredo === segredo ? { ...x, ...marcas } : x)));
     return;
   }
-  gravar([{ segredo, em: new Date().toISOString(), ...(ref !== undefined ? { ref } : {}) }, ...lista]);
+  gravar([{ segredo, em: new Date().toISOString(), ...marcas }, ...lista]);
+}
+
+/**
+ * A conta saiu deste aparelho (Sair, Sair de todos, Apagar): os links que vieram dela ou foram pagos com ela saem também
+ * (revisão do PR 344, M2). Os pedidos de convidado feitos aqui ficam.
+ */
+export function esquecerPedidosDaConta() {
+  gravar(ler().filter((x) => x.ref === undefined && !x.daConta));
 }
 
 /** O link não vale mais (venceu, ou a conta foi apagada): sai da lista. */

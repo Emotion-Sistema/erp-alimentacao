@@ -7,7 +7,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
-import { enviadorSimulado, ProvedorPixSimulado, salvarCategoria, salvarConfigDaLojaOnline, salvarFicha, salvarIngrediente, salvarProduto, salvarTipoDeProducao, registrarEntrada, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
+import { CARRINHO_JA_VIROU_PEDIDO, enviadorSimulado, ProvedorPixSimulado, salvarCategoria, salvarConfigDaLojaOnline, salvarFicha, salvarIngrediente, salvarProduto, salvarTipoDeProducao, registrarEntrada, VERSAO_DO_ACEITE, type Ator } from "@erp/dominio";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "../../../packages/dominio/testes/apoio";
 import * as conta from "../src/servidor/conta";
 import * as api from "../src/servidor/loja-online";
@@ -79,10 +79,14 @@ async function comLimites<T>(l: Partial<(typeof api.LIMITES)["pedido"]>, fn: () 
   }
 }
 
+/** O "Pagar" pela API (com a chave do carrinho dada, para repetir). */
+const pedirPelaApi = (chave: string, cookie?: string) => {
+  const corpo = { chave, receber: "retirada", itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 3000 };
+  return atrasDoProxy(() => api.pedir(new Request(`${BASE}/api/loja/pedir`, { method: "POST", headers: { host: "localhost:3001", origin: BASE, "content-type": "application/json", "x-forwarded-for": ipNovo(), ...(cookie ? { cookie } : {}) }, body: JSON.stringify(corpo) })));
+};
 /** Paga pela API e o banco simulado confirma: o segredo do link. */
-async function pedidoPago(cookie?: string): Promise<string> {
-  const corpo = { chave: `acomp-api-${randomUUID()}`, receber: "retirada", itens: [{ produtoId, quantidade: 1 }], cliente: { nome: "Elisa Teste", telefone: telefone() }, forma: "pix", totalVistoCentavos: 3000 };
-  const r = await atrasDoProxy(() => api.pedir(new Request(`${BASE}/api/loja/pedir`, { method: "POST", headers: { host: "localhost:3001", origin: BASE, "content-type": "application/json", "x-forwarded-for": ipNovo(), ...(cookie ? { cookie } : {}) }, body: JSON.stringify(corpo) })));
+async function pedidoPago(cookie?: string, chave = `acomp-api-${randomUUID()}`): Promise<string> {
+  const r = await pedirPelaApi(chave, cookie);
   expect(r.status).toBe(200);
   const { acompanhar } = (await r.json()) as { acompanhar: string };
   const sim = await api.simularPagamento(req(`/api/loja/pedido/${acompanhar}/simular`, { corpo: {} }), acompanhar);
@@ -155,6 +159,19 @@ describe("o link de acompanhamento pela API (E28, decisão 0068)", () => {
         expect((await ver(certo, ipNovo())).status).toBe(200);
       }),
     );
+  });
+
+  it("'Pagar' repetido depois que o link do pedido deixou de valer (conta apagada): 409 com a frase do carrinho que já virou pedido, sem link novo", async () => {
+    const cookie = await entrarPelaApi();
+    const chave = `acomp-api-repetido-${randomUUID()}`;
+    await pedidoPago(cookie, chave);
+    expect((await agir("apagar", { corpo: { confirmar: true }, cookie })).status).toBe(200);
+    const links = async () => (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id WHERE o.chave = ${chave}`.execute(db)).rows[0]!.n;
+    const antes = await links();
+    const r = await pedirPelaApi(chave);
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ erro: "conflito", mensagem: CARRINHO_JA_VIROU_PEDIDO });
+    expect(await links()).toBe(antes);
   });
 
   it("conta: 'Acompanhar' dá um link novo só para pedido da própria conta; sem Origin, 403; outra conta, 404; sem conta, 401", async () => {

@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ENDERECO_DA_PRIVACIDADE, telefoneNaTela, TEXTO_DO_ACEITE, VERSAO_DO_ACEITE, type ContaDoCliente } from "@erp/dominio/cliente-conta";
 import { PedidosDaConta } from "../meu-pedido/MeusPedidos";
+import { esquecerPedidosDaConta } from "../meu-pedido/guardados";
 
 /** O carrinho, o endereço e o nome guardados neste navegador (o mesmo nome que a loja usa). */
 const CARRINHO_DO_APARELHO = "emotion-loja-carrinho-v1";
@@ -359,10 +360,10 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
       <section className="lo-cartao" aria-labelledby="lo-sair-titulo">
         <h2 id="lo-sair-titulo">Aparelhos e conta</h2>
         <div className="lo-acoes lo-acoes--inicio">
-          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("sair", {}, "Você saiu da conta neste aparelho.")}>
+          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("sair", {}, "Você saiu da conta neste aparelho.").then((r) => r.ok && esquecerPedidosDaConta())}>
             Sair deste aparelho
           </button>
-          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("sair-de-todos", {}, "Você saiu da conta em todos os aparelhos.")}>
+          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("sair-de-todos", {}, "Você saiu da conta em todos os aparelhos.").then((r) => r.ok && esquecerPedidosDaConta())}>
             Sair de todos os aparelhos
           </button>
         </div>
@@ -376,13 +377,14 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
           disabled={ocupado || !apagar}
           onClick={() =>
             void agir("apagar", { confirmar: true }, "Sua conta foi apagada.").then((r) => {
-              // O carrinho, o endereço e o nome guardados neste navegador também somem.
-              if (r.ok)
-                try {
-                  localStorage.removeItem(CARRINHO_DO_APARELHO);
-                } catch {
-                  /* sem memória: nada guardado */
-                }
+              // O carrinho, o endereço e o nome guardados neste navegador também somem, e os links dos pedidos da conta.
+              if (!r.ok) return;
+              esquecerPedidosDaConta();
+              try {
+                localStorage.removeItem(CARRINHO_DO_APARELHO);
+              } catch {
+                /* sem memória: nada guardado */
+              }
             })
           }
         >

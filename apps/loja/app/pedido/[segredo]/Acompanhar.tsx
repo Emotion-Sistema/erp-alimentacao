@@ -5,31 +5,22 @@
  * nunca libera o pedido (quem libera é a confirmação autenticada do banco) nem muda etapa. No simulador (homologação e
  * treino), o botão "Simular pagamento (teste)" faz o papel do banco pelo caminho de verdade.
  *
- * Atualiza sozinha por LEITURA PERIÓDICA (decisão 0068, H2): a cada 3 s enquanto o pagamento se resolve, a cada 5 s
- * enquanto o pedido anda, a cada 30 s depois que saiu para entrega; para quando o pedido termina. Aba escondida não
- * pergunta (volta na hora quando reaparece); "muitos toques" espera 1 minuto.
+ * Atualiza sozinha por LEITURA PERIÓDICA (decisão 0068, H2; `proximaLeituraEmMs`): a cada 3 s enquanto o pagamento se
+ * resolve, a cada 5 s enquanto o pedido anda, a cada 60 s com dinheiro a devolver; para quando o pedido termina (entregue,
+ * ou saiu para entrega, até a E29). Aba escondida não pergunta (volta na hora quando reaparece); "muitos toques" espera 1
+ * minuto.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PedidoOnlinePublico } from "@erp/dominio/loja-pagamento";
-import { ATUALIZAR_A_CADA_S, LINK_NAO_ENCONTRADO, NOME_DA_ETAPA, NOME_DA_SITUACAO_DO_ITEM, TEXTO_DA_ETAPA, type EtapaDoPedido } from "@erp/dominio/loja-acompanhar";
+import { LINK_NAO_ENCONTRADO, NOME_DA_ETAPA, proximaLeituraEmMs, NOME_DA_SITUACAO_DO_ITEM, TEXTO_DA_ETAPA, type EtapaDoPedido } from "@erp/dominio/loja-acompanhar";
 import { textoDosCentavos } from "@erp/dominio/produtos";
 import { esquecerPedido, guardarPedido } from "../../meu-pedido/guardados";
 
 const CARRINHO = "emotion-loja-carrinho-v1";
-const PAGANDO_MS = 3000;
-const SAIU_MS = 30_000;
 const ESPERA_DO_LIMITE_MS = 60_000;
 const ESPERA_DO_ERRO_MS = 10_000;
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const horaComSegundos = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-
-/** Quanto esperar até perguntar de novo (nulo: o pedido terminou, não pergunta mais). */
-function proximaLeitura(p: PedidoOnlinePublico): number | null {
-  if (p.situacao === "gerando" || p.situacao === "aguardando_pagamento" || p.situacao === "a_devolver") return PAGANDO_MS;
-  const a = p.acompanhamento;
-  if (!a || a.etapa === "entregue") return null;
-  return a.etapa === "saiu_para_entrega" ? SAIU_MS : ATUALIZAR_A_CADA_S * 1000;
-}
 
 export function Acompanhar({ segredo }: { segredo: string }) {
   const [pedido, setPedido] = useState<PedidoOnlinePublico | null>(null);
@@ -59,7 +50,7 @@ export function Acompanhar({ segredo }: { segredo: string }) {
       const p = (await r.json()) as PedidoOnlinePublico;
       setErro("");
       setPedido(p);
-      return proximaLeitura(p);
+      return proximaLeituraEmMs(p);
     } catch {
       setErro("Sem conexão. Tentando de novo…");
       return ESPERA_DO_ERRO_MS;
@@ -247,7 +238,13 @@ export function Acompanhar({ segredo }: { segredo: string }) {
           )}
         </dl>
         <p className="lo-suave" data-testid="como-receber">
-          {pedido.receber === "entrega" ? (pedido.bairro ? `Entrega no bairro ${pedido.bairro}.` : "Entrega no endereço informado.") : "Retirada na loja."}
+          {pedido.receber === "retirada"
+            ? "Retirada na loja."
+            : pedido.endereco
+              ? `Entrega em ${[`${pedido.endereco.rua}, ${pedido.endereco.numero}`, pedido.endereco.complemento, pedido.bairro].filter(Boolean).join(" · ")}.`
+              : pedido.bairro
+                ? `Entrega no bairro ${pedido.bairro}.`
+                : "Entrega no endereço informado."}
         </p>
       </section>
     </div>

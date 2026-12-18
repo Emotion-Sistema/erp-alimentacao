@@ -5,13 +5,19 @@
  * nada; as etapas avançam com a produção, a retirada e a entrega; a posição na fila e a previsão vêm da estimativa da
  * cozinha; a conta só abre os próprios pedidos; e ler o link nunca mexe no estoque nem nos tickets (RC-01).
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { sql, type Banco } from "@erp/banco";
 import {
   abrirPedido,
   abrirRetiradas,
   apagarContaDoCliente,
+  CARRINHO_JA_VIROU_PEDIDO,
+  CARTAO_NAO_CONFIRMADO,
+  conferirPagamentosOnline,
+  DEVOLVENDO_A_CADA_S,
+  ProvedorCartaoSimulado,
+  proximaLeituraEmMs,
   cadastrarEstacao,
   CODIGO_DE_TESTE,
   conferirEstoque,
@@ -50,6 +56,8 @@ import {
   verPedidoOnline,
   VERSAO_DO_ACEITE,
   type Ator,
+  type FornecedorDeCenario,
+  type ProvedorCartao,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
@@ -69,7 +77,8 @@ let n = 0;
 const nome = (b: string) => `${b} ${s} ${++n}`;
 const NOME_DO_BAIRRO = `Bairro Acompanhar ${s}`;
 const MINUTOS_DO_BAIRRO = 25;
-const PRAZO_EXTRA = 5;
+// Grande de propósito (revisão do PR 344, M3): tirar o prazo a mais da conta muda a previsão bem além do arredondamento.
+const PRAZO_EXTRA = 30;
 const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos: 0, freteGratisAcimaCentavos: null, limitePorFaixa: null, faixaMinutos: 30, prazoExtraMin: PRAZO_EXTRA };
 const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 /** Nada de outro arquivo de teste (o banco é dividido): pedir código de entrada sem esbarrar no limite por e-mail. */
@@ -138,13 +147,13 @@ async function erroDe(p: Promise<unknown>): Promise<ErroDeRegra> {
   throw new Error("era esperado um erro e a ação foi aceita");
 }
 
-const ENDERECO = { rua: "Rua das Acácias Secretas", numero: "987", complemento: "Apto 654" };
+const ENDERECO = { rua: "Rua das Acácias Secretas", numero: "987", complemento: "Apto 654", referencia: "Ao lado da padaria escondida", cep: "36099123" };
 type Itens = { produtoId: number; quantidade: number }[];
 
 /** O "Pagar" pela loja (papel erp_loja), como a tela faz: revisa, paga e devolve o segredo do link e o pedido. */
-async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaId?: number | null; nomeDoCliente?: string; tel?: string }) {
+async function pagar(o: { receber: "entrega" | "retirada"; itens?: Itens; contaId?: number | null; nomeDoCliente?: string; tel?: string; chave?: string }) {
   const corpo = {
-    chave: `acomp-${randomUUID()}`,
+    chave: o.chave ?? `acomp-${randomUUID()}`,
     receber: o.receber,
     ...(o.receber === "entrega" ? { bairroId, endereco: ENDERECO } : {}),
     itens: o.itens ?? [{ produtoId: burger, quantidade: 2 }],
@@ -201,6 +210,8 @@ const CHAVES_PERMITIDAS = [
   "situacao", "nome", "bairro", "acompanhamento", "forma", "texto", "receber", "itens", "quantidade", "totalCentavos",
   "subtotalCentavos", "taxaEntregaCentavos", "descontoCentavos", "faturaEmpresaCentavos", "aPagarCentavos", "pix",
   "copiaECola", "expiraEm", "simulacao", "simulacaoPedeCodigo",
+  // endereço da entrega (H3 respondida em 17/12/2026: o fundamental)
+  "endereco", "rua", "numero", "complemento",
   // acompanhamento
   "etapa", "etapas", "pedidosAFrente", "previsao", "previstoPara", "mudou", "calculadoEm",
 ].sort();
@@ -214,11 +225,13 @@ async function novaConta() {
 }
 
 describe("o link de acompanhamento (E28, decisão 0068)", () => {
-  it("o link certo mostra o pedido, só o mínimo: primeiro nome, bairro, itens, etapas e previsão; antes de pagar, sem etapas", async () => {
+  it("o link certo mostra o pedido, só o necessário: primeiro nome, endereço da entrega, itens, etapas e previsão; antes de pagar, sem etapas", async () => {
     const tel = telefone();
     const p = await pagar({ receber: "entrega", itens: [{ produtoId: burger, quantidade: 2 }, { produtoId: refri, quantidade: 1 }], tel });
     const antes = (await ver(p.segredo))!;
     expect(antes).toMatchObject({ situacao: "aguardando_pagamento", nome: "Ana", bairro: NOME_DO_BAIRRO, acompanhamento: null });
+    // H3 (resposta do responsável): na entrega, o endereço que importa para receber: rua, número, complemento e bairro.
+    expect(antes.endereco).toEqual({ rua: ENDERECO.rua, numero: ENDERECO.numero, complemento: ENDERECO.complemento });
     await confirmar(p.segredo);
     const x = (await ver(p.segredo))!;
     expect(x).toMatchObject({ situacao: "pago", nome: "Ana", bairro: NOME_DO_BAIRRO, receber: "entrega" });
@@ -233,10 +246,11 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     expect(a.previsao).toMatchObject({ mudou: false });
     expect(Date.parse(a.previsao!.previstoPara!)).toBeGreaterThan(Date.now());
     expect(a.pedidosAFrente).toBeGreaterThanOrEqual(0);
-    // Nada além do permitido (nenhum campo de id passa pela lista); nada do contato, do endereço ou de quem trabalha.
+    // Nada além do permitido (nenhum campo de id passa pela lista); nada do telefone, do resto do nome, da referência e do
+    // CEP do endereço nem de quem trabalha.
     expect([...chavesDe(x)].sort().filter((k) => !CHAVES_PERMITIDAS.includes(k))).toEqual([]);
     const texto = JSON.stringify(x);
-    for (const proibido of [tel, tel.slice(-8), "Maria", "Souza", ENDERECO.rua, ENDERECO.numero, ENDERECO.complemento, p.chave, "Cozinheira", "sistema"])
+    for (const proibido of [tel, tel.slice(-8), "Maria", "Souza", ENDERECO.referencia, ENDERECO.cep, p.chave, "Cozinheira", "sistema", "bairroId"])
       expect(texto, proibido).not.toContain(proibido);
   });
 
@@ -252,8 +266,9 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     expect(deA.nome).toBe("Carla");
     expect(deB.nome).toBe("Diego");
     expect(JSON.stringify(deB)).not.toContain("Carla");
-    // Na retirada, sem bairro.
+    // Na retirada, sem bairro nem endereço.
     expect(deA.bairro).toBeNull();
+    expect(deA.endereco).toBeNull();
     expect(deA.acompanhamento!.etapas).toEqual(["recebido", "na_fila", "em_preparo", "pronto", "pronto_para_retirada", "entregue"]);
   });
 
@@ -359,7 +374,9 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     const alvo = c.agora.getTime() + (e.prontoS + PRAZO_EXTRA * 60 + MINUTOS_DO_BAIRRO * 60) * 1000;
     const previsto = Date.parse(a.previsao!.previstoPara!);
     expect(new Date(previsto).getUTCMinutes() % 5).toBe(0);
-    expect(previsto).toBeGreaterThanOrEqual(alvo - 5 * 60_000);
+    // Pelo lado seguro: nunca antes do alvo (a página leu o relógio uns milissegundos antes da conta do teste), e no máximo
+    // o arredondamento de 5 minutos depois. Sem o prazo a mais (30 min), ficaria bem antes do alvo (revisão do PR 344, M3).
+    expect(previsto).toBeGreaterThanOrEqual(alvo - 2_000);
     expect(previsto).toBeLessThanOrEqual(alvo + 5 * 60_000);
     // O balcão fica pronto: um pedido a menos na frente.
     await tocarItens(db, cozinha.token, { ticketItemIds: await ticketItens(balcao), para: "pronto" });
@@ -369,6 +386,119 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     await sql`INSERT INTO rodada_estimativa (rodada_id, motivo, pronto_s, previsto_para, faixa_de, faixa_ate, em)
       VALUES (${rodada}, 'envio', 1, now() - interval '1 hour', 0, 5, now() - interval '1 hour')`.execute(db);
     expect((await verAcomp(p.segredo)).previsao!.mudou).toBe(true);
+  });
+
+  it("a fila guardada de antes do pedido chegar à cozinha é lida de novo (a previsão e a posição não somem); a que já tem o pedido, não", async () => {
+    const p = await pagar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }] });
+    // A loja guarda a fila por alguns segundos: esta é de antes da confirmação (o pedido ainda não estava na cozinha).
+    const velha = await lerCenario(loja, unidadeId);
+    const lidas: boolean[] = [];
+    const guardada =
+      (paraNaoFresco: Awaited<ReturnType<typeof lerCenario>>): FornecedorDeCenario =>
+      async (u, fresco) => {
+        lidas.push(fresco);
+        return fresco ? lerCenario(loja, u) : paraNaoFresco;
+      };
+    await confirmar(p.segredo);
+    const a = (await verPedidoOnline(loja, p.segredo, { simulacao: true, env: DURANTE, cenario: guardada(velha) }))!.acompanhamento!;
+    expect(lidas).toEqual([false, true]);
+    expect(a.etapa).toBe("recebido");
+    expect(a.previsao).not.toBeNull();
+    expect(a.pedidosAFrente).not.toBeNull();
+    // Com a fila guardada que já tem o pedido: nada de ler de novo.
+    lidas.length = 0;
+    const atual = await lerCenario(loja, unidadeId);
+    expect((await verPedidoOnline(loja, p.segredo, { simulacao: true, env: DURANTE, cenario: guardada(atual) }))!.acompanhamento!.previsao).not.toBeNull();
+    expect(lidas).toEqual([false]);
+  });
+
+  it("'Pagar' repetido com a chave de um carrinho cujo pedido já terminou (link vencido): resposta útil, sem link novo gravado, sem 500", async () => {
+    const linksDe = async (chave: string) =>
+      (await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id WHERE o.chave = ${chave}`.execute(db)).rows[0]!.n;
+    const repetir = (chave: string, contaId: number | null = null) =>
+      pagarPedidoOnline(loja, { chave, receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], cliente: { nome: "Igor", telefone: telefone() }, forma: "pix", totalVistoCentavos: 2500 }, { contaId }, pix);
+    // 1. Um pedido de 8 dias atrás (passou do teto de 7 dias). Só no banco de teste: a data recua sem os gatilhos.
+    const velho = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }] });
+    await db.transaction().execute(async (trx) => {
+      await sql`SET LOCAL session_replication_role = replica`.execute(trx);
+      await sql`UPDATE loja_pedido SET criado_em = criado_em - interval '8 days' WHERE chave = ${velho.chave}`.execute(trx);
+    });
+    expect(await ver(velho.segredo)).toBeNull();
+    const antes = await linksDe(velho.chave);
+    const e = await erroDe(repetir(velho.chave));
+    expect([e.codigo, e.message]).toEqual(["conflito", CARRINHO_JA_VIROU_PEDIDO]);
+    expect(await linksDe(velho.chave)).toBe(antes);
+    // 2. A conta foi apagada (LGPD): o mesmo carrinho também não ganha link.
+    const eu = await novaConta();
+    const daConta = await pagarEConfirmar({ receber: "retirada", contaId: eu.contaId });
+    await apagarContaDoCliente(loja, eu.segredo, { confirmar: true });
+    const antes2 = await linksDe(daConta.chave);
+    expect((await erroDe(repetir(daConta.chave))).message).toBe(CARRINHO_JA_VIROU_PEDIDO);
+    expect(await linksDe(daConta.chave)).toBe(antes2);
+    // 3. Com o link valendo, repetir continua devolvendo o MESMO pedido com um link novo (clique duplo, recarregar).
+    const vale = await pagarEConfirmar({ receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }] });
+    const r = await repetir(vale.chave);
+    expect(r.acompanhar).not.toBe(vale.segredo);
+    expect((await ver(r.acompanhar))?.situacao).toBe("pago");
+  });
+
+  it("cartão sem confirmação (incerto) conta como pendente: o link não vence 24 h depois do fim e continua quando vira 'a devolver'", async () => {
+    const cartao = new ProvedorCartaoSimulado(loja);
+    let pendente: Parameters<ProvedorCartao["cobrarCartao"]>[0] | null = null;
+    // A operadora recebe, mas não responde a tempo (e a consulta logo depois ainda não conhece a cobrança).
+    const semResposta: ProvedorCartao = {
+      nome: cartao.nome,
+      simulacao: true,
+      tokenValido: (t) => cartao.tokenValido(t),
+      cobrarCartao: async (e) => {
+        pendente = e;
+        throw new Error("sem resposta");
+      },
+      consultarCobranca: (t) => cartao.consultarCobranca(t),
+      conferirAviso: (a) => cartao.conferirAviso(a),
+      devolver: (e) => cartao.devolver(e),
+      consultarDevolucao: (c) => cartao.consultarDevolucao(c),
+    };
+    const corpo = {
+      chave: `acomp-cartao-${randomUUID()}`,
+      receber: "retirada",
+      itens: [{ produtoId: burger, quantidade: 1 }],
+      cliente: { nome: "Júlia Cartão", telefone: telefone() },
+      forma: "cartao",
+      cartaoToken: `SIMTOKA${randomBytes(12).toString("hex")}`,
+      totalVistoCentavos: 2500,
+    };
+    const erros = console.error;
+    console.error = () => undefined;
+    try {
+      expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: null, env: DURANTE }, pix, semResposta))).message).toBe(CARTAO_NAO_CONFIRMADO);
+    } finally {
+      console.error = erros;
+    }
+    // O mesmo carrinho leva ao mesmo pedido: o link (o pedido foi encerrado agora, sem ir para a cozinha).
+    const { acompanhar } = await pagarPedidoOnline(loja, corpo, { contaId: null, env: DURANTE }, pix, cartao);
+    expect((await ver(acompanhar))?.situacao).toBe("sem_confirmacao");
+    // Antes da revisão (B4), vencia aqui; agora vale até resolver (com o teto de 7 dias).
+    expect((await ver(acompanhar, daqui(25)))?.situacao).toBe("sem_confirmacao");
+    expect(await ver(acompanhar, daqui(7 * 24 + 1))).toBeNull();
+    // A operadora cobrou depois: o worker acha o dinheiro e ele fica a devolver (o link continua o mesmo).
+    const doWorker = new ProvedorCartaoSimulado(db);
+    await doWorker.cobrarCartao(pendente!);
+    await conferirPagamentosOnline(db, new ProvedorPixSimulado(db), { cartao: doWorker, conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1 } });
+    expect((await ver(acompanhar, daqui(25)))?.situacao).toBe("a_devolver");
+  });
+
+  it("a página pergunta de novo: 3 s pagando, 5 s com o pedido andando, 60 s com dinheiro a devolver; para no fim (entregue ou saiu para entrega)", () => {
+    const com = (situacao: string, etapa: Parameters<typeof proximaLeituraEmMs>[0]["acompanhamento"] = null) => proximaLeituraEmMs({ situacao, acompanhamento: etapa });
+    expect(com("gerando")).toBe(3000);
+    expect(com("aguardando_pagamento")).toBe(3000);
+    expect(com("a_devolver")).toBe(DEVOLVENDO_A_CADA_S * 1000);
+    expect(DEVOLVENDO_A_CADA_S).toBeGreaterThanOrEqual(60);
+    for (const etapa of ["recebido", "na_fila", "em_preparo", "pronto", "pronto_para_retirada"] as const) expect(com("pago", { etapa })).toBe(5000);
+    expect(com("na_fatura", { etapa: "em_preparo" })).toBe(5000);
+    expect(com("pago", { etapa: "saiu_para_entrega" })).toBeNull();
+    expect(com("pago", { etapa: "entregue" })).toBeNull();
+    for (const s of ["devolvido", "expirado", "falhou", "recusado", "sem_confirmacao", "cancelado"]) expect(com(s)).toBeNull();
   });
 });
 

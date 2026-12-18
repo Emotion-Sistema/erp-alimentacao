@@ -4,7 +4,8 @@
  * - O link é o mesmo da E27 (`/pedido/<segredo>`): 32 bytes sorteados; no banco, só o resumo SHA-256 (`loja_pedido_link`).
  *   O id do pedido nunca abre nada.
  * - O link vale enquanto o pedido anda e mais 24 h depois do fim (fechado ou cancelado); enquanto há dinheiro a devolver e
- *   até 24 h depois da devolução; nunca mais que 7 dias depois do "Pagar"; e deixa de valer na hora em que a conta do
+ *   até 24 h depois da devolução (o cartão sem confirmação também conta como pendente); nunca mais que 7 dias depois do
+ *   "Pagar"; e deixa de valer na hora em que a conta do
  *   cliente é apagada a pedido (LGPD). Tudo num trecho SQL só (`linkVale`): o link vencido responde igual ao inexistente.
  * - A etapa, a situação de cada item, a posição na fila e a previsão são CALCULADAS do que já existe: a produção
  *   (`producao_item_evento`, pela mesma leitura das telas), as retiradas (Peguei e Entregue), o fim do pedido e a
@@ -51,8 +52,9 @@ export const LINKS_POR_PEDIDO = 20;
  * O link do pedido `o` (loja_pedido) ainda vale (decisão 0068, H6 e H7). `agora` só nos testes (nulo: a hora do banco).
  * - até 7 dias depois do "Pagar";
  * - nunca depois que a conta do cliente foi apagada a pedido (LGPD);
- * - depois do fim do pedido (fechado ou cancelado), por 24 h; e, se ficou dinheiro a devolver, enquanto não volta e até
- *   24 h depois da devolução.
+ * - depois do fim do pedido (fechado ou cancelado), por 24 h; e, se ficou dinheiro a devolver (ou o cartão ficou sem
+ *   confirmação, `incerto`: pode ter sido cobrado), enquanto não se resolve e até 24 h depois da devolução (revisão do PR
+ *   344, B4: antes, o link do `incerto` vencia e voltava a valer quando ele virava "a devolver").
  */
 export function linkVale(agora: Date | null = null) {
   const hoje = sql`coalesce(${agora}::timestamptz, now())`;
@@ -61,7 +63,8 @@ export function linkVale(agora: Date | null = null) {
     AND NOT EXISTS (SELECT 1 FROM cliente_conta_fim cf WHERE cf.conta_id = o.conta_id)
     AND NOT EXISTS (
       SELECT 1 FROM pedido_fim f WHERE f.pedido_id = o.pedido_id AND f.em <= ${hoje} - make_interval(hours => ${LINK_VALE_HORAS_DEPOIS_DO_FIM})
-        AND NOT EXISTS (SELECT 1 FROM loja_pagamento x WHERE x.loja_pedido_id = o.id AND x.estado = 'estorno_pendente')
+        -- Dinheiro a devolver, ou cartão sem confirmação (pode ter sido cobrado; o worker ainda consulta): vale até resolver.
+        AND NOT EXISTS (SELECT 1 FROM loja_pagamento x WHERE x.loja_pedido_id = o.id AND x.estado IN ('estorno_pendente', 'incerto'))
         AND NOT EXISTS (
           SELECT 1 FROM loja_pagamento x JOIN loja_estorno e ON e.loja_pagamento_id = x.id
           WHERE x.loja_pedido_id = o.id AND e.estornado_em > ${hoje} - make_interval(hours => ${LINK_VALE_HORAS_DEPOIS_DO_FIM}))))`;
