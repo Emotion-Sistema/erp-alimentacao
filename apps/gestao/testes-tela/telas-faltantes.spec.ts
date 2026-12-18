@@ -459,6 +459,10 @@ test.describe("Autorizações em cartões com ação", () => {
     await expect(page.getByTestId(`autorizacao-${vencePrimeiro}`)).not.toContainText("R$");
     await expect(page.getByTestId(`autorizacao-${vencePrimeiro}`).getByRole("button", { name: /^Aprovar/ })).toHaveCount(0);
     const cartao = page.getByTestId(`autorizacao-${segundo}`);
+    // Decisão 0069: o suprimento também mexe no dinheiro da gaveta; para o gerente, sem o valor até "Ver o valor".
+    await expect(cartao).toContainText("Suprimento");
+    await expect(cartao).not.toContainText("R$");
+    await page.getByTestId(`ver-valor-${segundo}`).click();
     await expect(cartao).toContainText("Suprimento de R$ 5,67");
     await expect(cartao).toContainText("Teste caixa no");
     await expect(cartao).toContainText("Vence às");
