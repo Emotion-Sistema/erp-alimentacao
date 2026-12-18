@@ -200,7 +200,7 @@ export function Acompanhar({ segredo }: { segredo: string }) {
 
       {a && <Etapas a={a} receber={pedido.receber} />}
 
-      {confirmado && <LinkDoPedido segredo={segredo} copiar={copiar} entrega={pedido.receber === "entrega"} />}
+      {confirmado && <LinkDoPedido segredo={segredo} copiar={copiar} entrega={pedido.receber === "entrega"} daConta={pedido.logado} />}
 
       <div aria-live="polite">
         {erro && <p className="lo-aviso">{erro}</p>}
@@ -255,7 +255,8 @@ export function Acompanhar({ segredo }: { segredo: string }) {
             : pedido.endereco
               ? `Entrega em ${[`${pedido.endereco.rua}, ${pedido.endereco.numero}`, pedido.endereco.complemento, pedido.bairro].filter(Boolean).join(" · ")}.`
               : pedido.bairro
-                ? `Entrega no bairro ${pedido.bairro}.`
+                ? // Pedido da conta visto sem a conta dona (só o link): o bairro; a rua e o número, só na conta (decisão 0068).
+                  `Entrega no bairro ${pedido.bairro}.${pedido.logado ? " A rua e o número aparecem para quem entrar na conta que fez o pedido." : ""}`
                 : "Entrega no endereço informado."}
         </p>
       </section>
@@ -344,7 +345,7 @@ function Etapas({ a, receber }: { a: NonNullable<PedidoOnlinePublico["acompanham
 }
 
 /** O link deste pedido: copiar e compartilhar (é ele que abre o acompanhamento em outro aparelho). */
-function LinkDoPedido({ segredo, copiar, entrega }: { segredo: string; copiar: (texto: string, ok: string) => Promise<void>; entrega: boolean }) {
+function LinkDoPedido({ segredo, copiar, entrega, daConta }: { segredo: string; copiar: (texto: string, ok: string) => Promise<void>; entrega: boolean; daConta: boolean }) {
   const [url, setUrl] = useState("");
   const [podeCompartilhar, setPodeCompartilhar] = useState(false);
   useEffect(() => {
@@ -355,8 +356,9 @@ function LinkDoPedido({ segredo, copiar, entrega }: { segredo: string; copiar: (
     <section className="lo-cartao" aria-labelledby="lo-link-titulo">
       <h2 id="lo-link-titulo">Link do pedido</h2>
       <p className="lo-suave" data-testid="aviso-do-link">
-        Guarde este link para acompanhar o pedido. Quem tiver o link vê o pedido{entrega ? ", inclusive o endereço de entrega" : ""}: só mande para quem você
-        quiser.
+        Guarde este link para acompanhar o pedido. Quem tiver o link vê o pedido
+        {entrega ? (daConta ? " e o bairro da entrega (a rua e o número, só quem entrar na sua conta)" : ", inclusive o endereço de entrega") : ""}: só mande para
+        quem você quiser.
       </p>
       <label className="lo-campo">
         <span className="lo-oculto">Link do pedido</span>

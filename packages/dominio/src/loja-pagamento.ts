@@ -410,7 +410,8 @@ export async function pagarPedidoOnline(
   // instante (ex.: a conta apagada ao mesmo tempo). Nunca o "carrinho encerrado" aqui: a loja trocaria a chave com a
   // cobrança já criada e o cliente poderia pagar duas vezes (2ª rodada da revisão do PR 344, item 5).
   const novo = criado !== null;
-  const pedido = await verPedidoOnline(db, acompanhar, { simulacao: provedor.simulacao, recemGravado: novo });
+  // O endereço completo de um pedido da conta só vai para a conta dona (quem pagou logado nela).
+  const pedido = await verPedidoOnline(db, acompanhar, { simulacao: provedor.simulacao, recemGravado: novo, contaId: opcoes.contaId });
   if (!pedido && novo) throw new Error("Pedido online sumiu depois de gravado.");
   // Chave repetida: o link venceu entre a conferência (na trava) e esta leitura. A mesma resposta do carrinho encerrado.
   if (!pedido) throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO, { motivo: MOTIVO_CARRINHO_ENCERRADO });
@@ -596,11 +597,15 @@ export async function desfazerFaturaDoPedidoOnline(trx: Banco, pedidoId: number,
  * `agora`: só nos testes (a validade do link). `cenario`: a fila da unidade guardada por alguns segundos (a loja).
  * `recemGravado`: só o próprio "Pagar", para o pedido que ele acabou de gravar (a resposta sai mesmo que o link tenha
  * deixado de valer no mesmo instante). Nunca vem da rota do link.
+ * `contaId`: a conta logada de QUEM LÊ (a sessão do aparelho, pelo cookie; nulo: ninguém logado). Pedido feito COM conta:
+ * rua, número e complemento só saem para a própria conta dona do pedido; para quem tem só o link (outro aparelho, outra
+ * conta, ou o mesmo celular depois do "Sair", pelo "Voltar" ou pelo histórico), só o bairro. Pedido de convidado: o
+ * endereço sai para quem tem o link, como antes (resposta do responsável em 18/12/2026, decisão 0068).
  */
 export async function verPedidoOnline(
   db: Banco,
   segredo: unknown,
-  opcoes: { simulacao?: boolean; env?: AmbienteDoSimulador; agora?: Date; cenario?: FornecedorDeCenario; recemGravado?: boolean } = {},
+  opcoes: { simulacao?: boolean; env?: AmbienteDoSimulador; agora?: Date; cenario?: FornecedorDeCenario; recemGravado?: boolean; contaId?: number | null } = {},
 ): Promise<PedidoOnlinePublico | null> {
   const simulacao = opcoes.simulacao === true;
   if (typeof segredo !== "string" || !FORMATO_DO_SEGREDO.test(segredo)) return null;
@@ -626,11 +631,13 @@ export async function verPedidoOnline(
       minutos_entrega: number | null;
       endereco: { rua?: unknown; numero?: unknown; complemento?: unknown } | null;
       conta: boolean;
+      conta_id: number | null;
     }>`
       SELECT o.id, o.pedido_id, p.unidade_id, p.nome, o.receber, o.subtotal_centavos AS subtotal, o.taxa_entrega_centavos AS taxa,
         o.desconto_centavos AS desconto, o.total_centavos AS total, o.fatura_centavos AS fatura, lp.estado, lp.forma, lp.motivo,
         lp.copia_e_cola AS copia, lp.expira_em, f.situacao AS fim, b.nome AS bairro, b.minutos_entrega,
-        CASE WHEN o.receber = 'entrega' THEN k.endereco END AS endereco, o.conta_id IS NOT NULL AS conta
+        CASE WHEN o.receber = 'entrega' THEN k.endereco END AS endereco, o.conta_id IS NOT NULL AS conta,
+        o.conta_id
       FROM loja_pedido_link l JOIN loja_pedido o ON o.id = l.loja_pedido_id JOIN pedido p ON p.id = o.pedido_id
       LEFT JOIN loja_pedido_contato k ON k.loja_pedido_id = o.id
       LEFT JOIN loja_pagamento lp ON lp.loja_pedido_id = o.id
@@ -647,6 +654,9 @@ export async function verPedidoOnline(
       JOIN produto pr ON pr.id = i.produto_id WHERE r.pedido_id = ${o.pedido_id} AND i.removido_em IS NULL ORDER BY i.id`.execute(db)
   ).rows;
   const situacao = situacaoDoPedidoOnline(o.estado, o.motivo, o.fim === "cancelado");
+  // Rua, número e complemento: no pedido de convidado, para quem tem o link; no pedido da conta, só para a conta dona
+  // (decisão 0068, resposta de 18/12/2026). Os outros veem o bairro.
+  const mostraEndereco = o.conta_id === null || (typeof opcoes.contaId === "number" && opcoes.contaId === o.conta_id);
   // O acompanhamento só depois de confirmado: antes disso o pedido não está na cozinha (decisão 0057).
   let acompanhamento: PedidoOnlinePublico["acompanhamento"] = null;
   if (situacao === "pago" || situacao === "na_fatura") {
@@ -664,7 +674,7 @@ export async function verPedidoOnline(
     bairro: o.receber === "entrega" ? o.bairro : null,
     // Só os três campos (nada de referência, CEP ou o id do bairro que o jsonb também guarda).
     endereco:
-      o.receber === "entrega" && o.endereco && typeof o.endereco.rua === "string" && typeof o.endereco.numero === "string"
+      mostraEndereco && o.receber === "entrega" && o.endereco && typeof o.endereco.rua === "string" && typeof o.endereco.numero === "string"
         ? { rua: o.endereco.rua, numero: o.endereco.numero, complemento: typeof o.endereco.complemento === "string" && o.endereco.complemento ? o.endereco.complemento : null }
         : null,
     acompanhamento,
@@ -932,6 +942,8 @@ export async function simularPagamentoOnline(
   pix: ProvedorPix | null,
   codigo: unknown = null,
   env: AmbienteDoSimulador = process.env as AmbienteDoSimulador,
+  /** A conta logada de quem simula (o endereço do pedido da conta só vai para ela; decisão 0068, 18/12/2026). */
+  contaId: number | null = null,
 ): Promise<PedidoOnlinePublico> {
   if (!(pix instanceof ProvedorPixSimulado) || !pix.simulacao) throw new ErroDeRegra("nao_encontrado", "Não encontrado.");
   if (typeof segredo !== "string" || !FORMATO_DO_SEGREDO.test(segredo)) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
@@ -951,5 +963,5 @@ export async function simularPagamentoOnline(
     throw new ErroDeRegra("conflito", e instanceof Error ? e.message : "O banco simulado recusou.");
   }
   await tratarAvisoPix(db, pix, aviso);
-  return (await verPedidoOnline(db, segredo, { simulacao: true, env }))!;
+  return (await verPedidoOnline(db, segredo, { simulacao: true, env, contaId }))!;
 }

@@ -481,6 +481,43 @@ test("duas abas: o 'Sair' numa aba e um toque na outra (cardápio de antes): o c
   await aba2.close();
 });
 
+test("pedido da conta: o endereço só com a conta dona; depois do 'Sair', o 'Voltar' e o histórico levam à página do pedido só com o bairro; outro aparelho, só o bairro", async ({ page, browser }) => {
+  // Resposta do responsável (18/12/2026, decisão 0068): num celular emprestado, quem pega o aparelho depois do "Sair" não vê
+  // a rua e o número de quem pediu com a conta.
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Um IP fictício só deste teste: os pedidos dos testes anteriores (esperando o Pix) contam no teto por IP.
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": "198.51.100.84" });
+  await entrarNaConta(page, `tela.acompanhar.endereco.${Date.now()}@exemplo.com`, true);
+  await pedirEPagar(page, { receber: "entrega", nome: "", telefone: "" });
+  const link = page.url();
+  await expect(page.getByTestId("como-receber")).toHaveText("Entrega em Rua Secreta das Palmeiras, 4321 · Centro (exemplo).");
+  // Com conta, o aviso do link diz que a rua e o número ficam na conta.
+  await expect(page.getByTestId("aviso-do-link")).toContainText("a rua e o número, só quem entrar na sua conta");
+  // Outro aparelho, só com o link: o bairro.
+  const outro = await browser.newContext({ locale: "pt-BR", timezoneId: "America/Sao_Paulo" });
+  try {
+    const p2 = await outro.newPage();
+    await p2.goto(link);
+    await expect(p2.getByTestId("como-receber")).toHaveText("Entrega no bairro Centro (exemplo). A rua e o número aparecem para quem entrar na conta que fez o pedido.");
+    expect(await p2.locator("main").innerText()).not.toContain("Palmeiras");
+  } finally {
+    await outro.close();
+  }
+  // "Sair deste aparelho" e o "Voltar" até a página do pedido: só o bairro.
+  await page.goto(URL_LOJA + "/entrar");
+  await page.getByRole("button", { name: "Sair deste aparelho" }).click();
+  await expect(page.getByText("Você saiu da conta neste aparelho.")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(link);
+  await expect(page.getByTestId("como-receber")).toHaveText("Entrega no bairro Centro (exemplo). A rua e o número aparecem para quem entrar na conta que fez o pedido.");
+  expect(await page.locator("main").innerText()).not.toContain("Palmeiras");
+  // Pelo histórico (o endereço digitado de novo): o mesmo.
+  await page.goto(link);
+  await expect(page.getByTestId("como-receber")).toContainText("Entrega no bairro Centro (exemplo).");
+  expect(await page.locator("main").innerText()).not.toContain("4321");
+  await semEstouroDeLargura(page);
+});
+
 test("'Voltar' depois do 'Sair': o cardápio que volta da memória do navegador não regrava o carrinho de quem saiu", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await entrarNaConta(page, `tela.acompanhar.voltar.${Date.now()}@exemplo.com`, true);
