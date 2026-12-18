@@ -395,6 +395,17 @@ export const NOME_DA_SITUACAO_DO_FECHAMENTO: Record<SituacaoDoFechamento, string
   esperando_recontagem: "Recontar o envelope antes",
 };
 
+/** Por que um caixa está cego (decisão 0069; regra do banco `caixa_motivo_cego`). */
+export type MotivoDoCaixaCego = "aberto" | "proprio" | "anterior" | "seguinte_aberto" | "seguinte";
+/** O que fazer para o caixa deixar de estar cego, conforme o motivo (a tela e as recusas usam o mesmo texto). */
+export const MOTIVO_DO_CAIXA_CEGO: Record<MotivoDoCaixaCego, string> = {
+  aberto: "Este caixa ainda está aberto: os números aparecem depois do fechamento e da recontagem dos envelopes.",
+  proprio: "Reconte antes, no Cofre, os envelopes deste caixa.",
+  anterior: "Reconte antes, no Cofre, os envelopes do caixa anterior deste terminal (o troco dele é o fundo deste).",
+  seguinte_aberto: "O caixa seguinte deste terminal ainda está aberto (o troco deste é o fundo dele): espere ele fechar e ter os envelopes recontados.",
+  seguinte: "Reconte antes, no Cofre, os envelopes do caixa seguinte deste terminal (o troco deste é o fundo dele).",
+};
+
 export type FechamentoNaLista = {
   sessaoId: number;
   terminal: string;
@@ -467,6 +478,8 @@ export type RelatorioDoFechamento = FechamentoNaLista & {
   esperandoRecontagem: boolean;
   /** Quem lê não vê os números de dinheiro deste caixa agora (decisão 0069, H8; os sócios veem sempre). */
   numerosEscondidos: boolean;
+  /** Por que o caixa está cego (para todos os que não são sócios), ou nulo. */
+  motivoDaEspera: MotivoDoCaixaCego | null;
 };
 
 // ---------------------------------------------------------------- cofre e envelopes (E18 parte 2)

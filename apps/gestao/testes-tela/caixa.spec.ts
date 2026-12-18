@@ -120,7 +120,7 @@ test("o gerente reconta os envelopes, vê o fechamento com diferença e confere 
   const janelaFin = fin.getByTestId("janela-fechamento");
   await expect(janelaFin.getByTestId("relatorio")).toBeVisible();
   await expect(janelaFin.getByTestId("gaveta-cega")).toBeVisible();
-  await expect(janelaFin.getByTestId("espera-recontagem")).toContainText("Primeiro reconte no Cofre");
+  await expect(janelaFin.getByTestId("espera-recontagem")).toContainText("Reconte antes, no Cofre, os envelopes deste caixa.");
   await expect(janelaFin.getByTestId("justificativa")).toHaveCount(0);
   await expect(janelaFin.getByTestId("conferir")).toHaveCount(0);
   await ctxFin.close();

@@ -406,7 +406,10 @@ describe("cofre e envelopes (parte 2)", () => {
       VALUES (${envelopeId}, true, 2500, '{}', 1, 'x x x', ${gerente.usuarioId})`.execute(db)).rejects.toThrow(/não confere/);
     expect((await erroDe(recontarEnvelope(db, gerente, { envelopeId, encontrado: false, contado: {} }))).codigo).toBe("dados_invalidos");
     const r = await recontarEnvelope(db, gerente, { envelopeId, encontrado: false, contado: { "5000": 3 }, observacao: "Não estava no cofre" });
-    expect(r.recontagem).toMatchObject({ encontrado: false, contadoCentavos: 0, diferencaCentavos: -2500 });
+    // Decisão 0069: o caixa ainda está aberto (cego para quem não é sócio): o resultado sai sem os números.
+    expect(r.recontagem).toMatchObject({ encontrado: false, contadoCentavos: null, diferencaCentavos: null });
+    const doSocio = (await listarEnvelopes(db, await atorDoCargo(db, "gerente_geral"), { situacao: "todos" })).find((e) => e.id === envelopeId)!;
+    expect(doSocio.recontagem).toMatchObject({ encontrado: false, contadoCentavos: 0, diferencaCentavos: -2500 });
     const a = (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'caixa.envelope' AND dados->>'sessaoId' = ${String(sessaoId)}`.execute(db)).rows;
     expect(a).toEqual([{ texto: expect.stringMatching(/não foi encontrado/) }]);
     expect((await erroDe(listarEnvelopes(db, ator))).codigo).toBe("sem_permissao");

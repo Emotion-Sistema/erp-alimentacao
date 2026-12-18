@@ -16,8 +16,8 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { decidirConferencia, dinheiroEsperado, registrarConferido } from "./caixa";
-import { caixaCego, esperaRecontagem, leitorDoCaixa, type LeitorDoCaixa } from "./caixa-cego";
-import { DINHEIRO, MAX_POR_CEDULA, NOME_DA_FORMA, reais, somarContagem, type CaixaAberto, type EnvelopeDoCofre, type ResumoDoDia, type RecontagemDoEnvelope, type ResultadoDaSurpresa } from "./caixa-comum";
+import { caixaCego, leitorDoCaixa, type LeitorDoCaixa } from "./caixa-cego";
+import { DINHEIRO, MAX_POR_CEDULA, MOTIVO_DO_CAIXA_CEGO, NOME_DA_FORMA, reais, somarContagem, type MotivoDoCaixaCego, type CaixaAberto, type EnvelopeDoCofre, type ResumoDoDia, type RecontagemDoEnvelope, type ResultadoDaSurpresa } from "./caixa-comum";
 import type { FechamentoNaLista, FormaDePagamento, RelatorioDoFechamento, SituacaoDoFechamento, TotalPorForma } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { pode } from "./permissoes";
@@ -50,12 +50,17 @@ type LinhaFechamento = {
   automatica: boolean | null;
   /** Algum envelope deste caixa espera a recontagem (decisão 0069). */
   esperando: boolean;
-  /** Os números de dinheiro esperam (H8): algum envelope deste caixa, ou do anterior do terminal, espera a recontagem. */
+  /** Os números de dinheiro esperam (H8); o motivo (regra do banco, `caixa_motivo_cego`). */
   cego: boolean;
+  motivo: MotivoDoCaixaCego | null;
 };
 
+/**
+ * Conferido (antes de o caixa ficar cego, por exemplo antes de o seguinte do terminal abrir) continua conferido. Sem
+ * conferência, o caixa cego espera a recontagem (decisão 0069): a conferência, também a do sistema, só vem depois.
+ */
 const situacao = (l: LinhaFechamento): SituacaoDoFechamento =>
-  l.esperando ? "esperando_recontagem" : l.automatica === null ? "para_conferir" : l.automatica ? "conferido" : "conferido_pelo_gerente";
+  l.automatica !== null ? (l.automatica ? "conferido" : "conferido_pelo_gerente") : l.esperando ? "esperando_recontagem" : "para_conferir";
 
 /** Para esta pessoa, os números de dinheiro deste caixa ficam escondidos agora (decisão 0069; os sócios veem tudo). */
 const escondeDe = (l: { cego: boolean }, leitor: LeitorDoCaixa) => l.cego && !leitor.socio;
@@ -84,7 +89,7 @@ const naLista = (l: LinhaFechamento, leitor: LeitorDoCaixa): FechamentoNaLista =
 const consultaBase = (unidadeId: number) => sql`
   SELECT s.id AS sessao_id, t.nome AS terminal, u.nome AS operador, s.operador_id, s.aberta_em, s.fechada_em,
     a.esperado_centavos AS esperado, f.contado_centavos AS contado, a.diferenca_centavos AS diferenca,
-    a.tolerancia_centavos AS tolerancia, c.automatica, ${esperaRecontagem(sql`s.id`)} AS esperando, ${caixaCego(sql`s.id`)} AS cego
+    a.tolerancia_centavos AS tolerancia, c.automatica, ${caixaCego(sql`s.id`)} AS esperando, ${caixaCego(sql`s.id`)} AS cego, caixa_motivo_cego(s.id) AS motivo
   FROM caixa_sessao s
   JOIN caixa_terminal t ON t.id = s.terminal_id
   JOIN usuario u ON u.id = s.operador_id
@@ -115,7 +120,7 @@ export async function listarFechamentos(db: Banco, ator: Ator | null, filtro: un
   if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
   const f = p.data;
   const r = await sql<LinhaFechamento>`${consultaBase(quem.unidadeId)}
-    ${f.situacao === "para_conferir" ? sql`AND (c.sessao_id IS NULL OR ${esperaRecontagem(sql`s.id`)})` : sql``}
+    ${f.situacao === "para_conferir" ? sql`AND c.sessao_id IS NULL` : sql``}
     ${f.dia ? sql`AND (s.fechada_em AT TIME ZONE 'America/Sao_Paulo')::date = ${f.dia}::date` : sql``}
     ORDER BY s.fechada_em DESC, s.id DESC LIMIT 100`.execute(db);
   const leitor = await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId);
@@ -261,6 +266,7 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
     podeConferir: !conf && !l.esperando && !esconde && pode(quem.cargoAtivo, "caixa.conferir") && l.operador_id !== quem.usuarioId,
     esperandoRecontagem: l.esperando,
     numerosEscondidos: esconde,
+    motivoDaEspera: l.motivo,
   };
 }
 
@@ -306,13 +312,10 @@ export async function conferirFechamento(db: Banco, ator: Ator | null, dados: un
       if (ja.por === quem.usuarioId && ja.justificativa === d.justificativa) return; // toque duplo
       throw new ErroDeRegra("conflito", "Este fechamento já foi conferido.");
     }
-    // Decisão 0069: sem a recontagem dos envelopes, o gerente não vê a diferença; então também não confere.
-    if ((await sql<{ e: boolean }>`SELECT ${esperaRecontagem(sql`${d.sessaoId}::int`)} AS e`.execute(trx)).rows[0]!.e)
-      throw new ErroDeRegra("conflito", "Reconte antes, no Cofre, os envelopes deste caixa (e do caixa anterior do terminal). Depois confira o fechamento.");
-    // Quem não é sócio também não confere às cegas: o caixa seguinte do terminal ainda tem envelope no cofre (o troco deste
-    // é o fundo daquele).
-    if (!(await leitorDoCaixa(trx, quem.usuarioId, quem.unidadeId)).socio && (await sql<{ c: boolean }>`SELECT ${caixaCego(sql`${d.sessaoId}::int`)} AS c`.execute(trx)).rows[0]!.c)
-      throw new ErroDeRegra("conflito", "Reconte antes, no Cofre, os envelopes do caixa seguinte deste terminal. Depois confira o fechamento.");
+    // Decisão 0069: enquanto o caixa está cego (envelope dele ou do anterior no cofre, ou o seguinte do terminal aberto ou
+    // com envelope no cofre), ninguém confere, nem o sócio: a conferência do sistema também espera. O banco também recusa.
+    const motivo = (await sql<{ m: MotivoDoCaixaCego | null }>`SELECT caixa_motivo_cego(${d.sessaoId}::int) AS m`.execute(trx)).rows[0]!.m;
+    if (motivo) throw new ErroDeRegra("conflito", `${MOTIVO_DO_CAIXA_CEGO[motivo]} Depois confira o fechamento.`);
     await sql`INSERT INTO caixa_conferencia (sessao_id, automatica, justificativa, por)
       VALUES (${d.sessaoId}, false, ${d.justificativa}, ${quem.usuarioId})`.execute(trx);
     await registrarConferido(trx, d.sessaoId);
@@ -501,13 +504,13 @@ export async function recontarEnvelope(db: Banco, ator: Ator | null, dados: unkn
           : "A contagem não bate com o envelope. Conte de novo; se continuar, escreva a observação.",
       );
     }
-    // Trava o caixa e o seguinte do terminal (que espera também por este), em ordem: a última recontagem decide a
-    // conferência de cada fechamento uma vez só (decisão 0069).
-    const seguintes = (
+    // Trava o caixa, o anterior e o seguinte do terminal (os três podem esperar por este envelope), em ordem: a última
+    // recontagem decide a conferência de cada fechamento uma vez só (decisão 0069).
+    const vizinhos = (
       await sql<{ id: number }>`SELECT x.id FROM caixa_sessao x WHERE x.terminal_id = (SELECT terminal_id FROM caixa_sessao WHERE id = ${e.sessaoId})
-        AND x.id <> ${e.sessaoId} AND caixa_sessao_anterior(x.id) = ${e.sessaoId}`.execute(trx)
+        AND x.id <> ${e.sessaoId} AND (caixa_sessao_anterior(x.id) = ${e.sessaoId} OR x.id = caixa_sessao_anterior(${e.sessaoId}))`.execute(trx)
     ).rows.map((x) => x.id);
-    for (const id of [e.sessaoId, ...seguintes].sort((a, b) => a - b)) await sql`SELECT 1 FROM caixa_sessao WHERE id = ${id} FOR UPDATE`.execute(trx);
+    for (const id of [e.sessaoId, ...vizinhos].sort((a, b) => a - b)) await sql`SELECT 1 FROM caixa_sessao WHERE id = ${id} FOR UPDATE`.execute(trx);
     await sql`INSERT INTO caixa_envelope_recontagem (envelope_id, encontrado, contado_centavos, contado_detalhe, diferenca_centavos, observacao, por)
       VALUES (${e.id}, ${d.encontrado}, ${contado}, ${JSON.stringify(detalhe)}::jsonb, ${diferenca}, ${observacao}, ${quem.usuarioId})`.execute(trx);
     await auditar(trx, {
@@ -533,7 +536,7 @@ export async function recontarEnvelope(db: Banco, ator: Ator | null, dados: unkn
     // Caixa já fechado e este era o último envelope: agora sai a conferência (do sistema) ou o alerta da diferença. O
     // seguinte do terminal também pode estar esperando só por este.
     await decidirConferencia(trx, e.sessaoId);
-    for (const id of seguintes) await decidirConferencia(trx, id);
+    for (const id of vizinhos) await decidirConferencia(trx, id);
   });
   return paraOCofre((await lerEnvelopes(db, sql`en.id = ${d.envelopeId}`))[0]!, await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId));
 }

@@ -119,7 +119,8 @@ function semOValor(detalhes: unknown): Record<string, unknown> {
  */
 async function situacaoDosCaixas(db: Banco, deps: { tipo: string; id: number }[]): Promise<Map<string, { unidadeId: number; livre: boolean }>> {
   const ids = (t: string) => [...new Set(deps.filter((x) => x.tipo === t).map((x) => x.id))];
-  const livre = sql`(s.fechada_em IS NOT NULL AND NOT ${caixaCego(sql`s.id`)})`;
+  // A mesma regra do relatório e das Autorizações (caixa aberto também é cego).
+  const livre = sql`(NOT ${caixaCego(sql`s.id`)})`;
   const r = await sql<{ chave: string; unidade_id: number; livre: boolean }>`
     SELECT 'sessao:' || s.id AS chave, s.unidade_id, ${livre} AS livre FROM caixa_sessao s WHERE s.id = ANY(${ids("sessao")}::int[])
     UNION ALL

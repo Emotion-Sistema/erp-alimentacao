@@ -40,7 +40,7 @@ END $$;
 
 DROP FUNCTION caixa_conhece_o_envelope(integer, integer);
 DROP FUNCTION caixa_cego(integer);
-DROP FUNCTION caixa_espera_recontagem(integer);
+DROP FUNCTION caixa_motivo_cego(integer);
 DROP FUNCTION caixa_envelope_esperando(integer);
 DROP FUNCTION caixa_sessao_anterior(integer);
 

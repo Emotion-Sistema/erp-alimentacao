@@ -16,7 +16,7 @@
  */
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Aviso, Botao, Icone } from "@erp/interface";
-import { NOME_DA_FORMA, reais, type FechamentoNaLista, type RelatorioDoFechamento, type TotalPorForma } from "@erp/dominio/caixa";
+import { MOTIVO_DO_CAIXA_CEGO, NOME_DA_FORMA, reais, type FechamentoNaLista, type RelatorioDoFechamento, type TotalPorForma } from "@erp/dominio/caixa";
 import { JanelaModal, usarPedirFechar } from "../cadastros/JanelaModal";
 import { chamar } from "../chamar";
 import { AjudaRecolhida, AreaDeTexto } from "../Campo";
@@ -555,9 +555,10 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
             </AjudaRecolhida>
           ) : r.esperandoRecontagem || r.numerosEscondidos ? (
             <p className="fc-nota" data-testid="espera-recontagem">
-              Primeiro reconte no Cofre os envelopes deste caixa e, se houver, os do caixa anterior do mesmo terminal (quem fechou, fez
-              ou autorizou a sangria, ou já viu o valor, não reconta).
-              Depois o sistema confere sozinho, se a diferença ficar na tolerância, ou o fechamento espera a sua conferência.
+              {/* O motivo certo vem do servidor (decisão 0069): este caixa, o anterior ou o seguinte do terminal. */}
+              {r.motivoDaEspera ? MOTIVO_DO_CAIXA_CEGO[r.motivoDaEspera] : "Primeiro reconte no Cofre os envelopes deste caixa."} Quem fechou,
+              fez ou autorizou a sangria, ou já viu o valor, não reconta. Depois o sistema confere sozinho, se a diferença ficar na
+              tolerância, ou o fechamento espera a sua conferência.
             </p>
           ) : (
             r.situacao === "para_conferir" && (

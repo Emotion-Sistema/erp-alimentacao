@@ -29,7 +29,7 @@ import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
 import { exigeSegundoFator } from "./permissoes";
-import { esperaRecontagem } from "./caixa-cego";
+import { caixaCego } from "./caixa-cego";
 
 const MAIOR_ID = 2_147_483_647;
 const MAX_CENTAVOS = 100_000_000;
@@ -563,15 +563,17 @@ async function apurarFechamento(trx: Banco, sessaoId: number, unidadeId: number,
 /**
  * A conferência de um caixa fechado: dentro da tolerância gravada na apuração fica conferido sozinho (com o evento do
  * financeiro); acima, alerta urgente para a gerência, o sócio investidor e o administrador (o operador não recebe nada).
- * Decisão 0069: só depois que TODOS os envelopes do caixa foram recontados. Antes disso nada sai (nem o "conferido",
+ * Decisão 0069: só depois que o caixa deixa de estar cego (todos os envelopes dele e do anterior do terminal
+ * recontados, e o seguinte do terminal fechado e com os envelopes recontados). Antes disso nada sai (nem o "conferido",
  * nem o alerta, nem o evento), porque a diferença deixaria deduzir o valor declarado dos envelopes. Chamada no
- * fechamento e em cada recontagem (com o caixa travado); repetir não faz nada.
+ * fechamento (deste e do seguinte) e em cada recontagem (deste, do anterior e do seguinte), com os caixas travados;
+ * repetir não faz nada.
  */
 export async function decidirConferencia(trx: Banco, sessaoId: number): Promise<void> {
   const a = (
     await sql<{ unidade_id: number; diferenca: number; tolerancia: number; terminal: string; operador: string; esperando: boolean }>`
       SELECT s.unidade_id, a.diferenca_centavos AS diferenca, a.tolerancia_centavos AS tolerancia, t.nome AS terminal, u.nome AS operador,
-        ${esperaRecontagem(sql`s.id`)} AS esperando
+        ${caixaCego(sql`s.id`)} AS esperando
       FROM caixa_sessao s JOIN caixa_apuracao a ON a.sessao_id = s.id JOIN caixa_terminal t ON t.id = s.terminal_id JOIN usuario u ON u.id = s.operador_id
       WHERE s.id = ${sessaoId} AND s.fechada_em IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM caixa_conferencia c WHERE c.sessao_id = s.id)
@@ -626,6 +628,10 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
       `Há ${metade.length === 1 ? "1 conta" : `${metade.length} contas`} com pagamento pela metade neste caixa (comanda ${metade.slice(0, 5).join(", ")}). Receba o resto, estorne, ou escreva a pendência para fechar assim mesmo.`,
     );
   return db.transaction().execute(async (trx) => {
+    // Decisão 0069: o caixa anterior do terminal espera este fechar para ser conferido. Trava os dois em ordem (o anterior
+    // primeiro, como a recontagem), para a decisão da conferência dele sair uma vez só.
+    const anterior = (await sql<{ id: number | null }>`SELECT caixa_sessao_anterior(${aberta.id}) AS id`.execute(trx)).rows[0]!.id;
+    if (anterior !== null) await sql`SELECT 1 FROM caixa_sessao WHERE id = ${anterior} FOR UPDATE`.execute(trx);
     const s = (await sql<{ fechada_em: Date | null }>`SELECT fechada_em FROM caixa_sessao WHERE id = ${aberta.id} FOR UPDATE`.execute(trx)).rows[0]!;
     // Depois da trava: o toque duplo que chegou junto devolve o mesmo fechamento.
     const junto = (await sql<{ por: number }>`SELECT por FROM caixa_fechamento WHERE chave = ${d.chave}`.execute(trx)).rows[0];
@@ -664,6 +670,8 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
         WHERE sessao_id = ${aberta.id} AND estado = 'aguardando' RETURNING id`.execute(trx)
     ).rows.length;
     await apurarFechamento(trx, aberta.id, quem.unidadeId, contado);
+    // Fechado este (sem envelope, ou com todos recontados), o anterior do terminal pode deixar de estar cego.
+    if (anterior !== null) await decidirConferencia(trx, anterior);
     // Último caixa da loja fechou com comandas abertas: o gerente fica sabendo (não impede o fechamento).
     const outros = await sql`SELECT 1 FROM caixa_sessao WHERE unidade_id = ${quem.unidadeId} AND fechada_em IS NULL`.execute(trx);
     if (!outros.rows.length) {

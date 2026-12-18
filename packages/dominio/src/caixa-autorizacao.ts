@@ -236,7 +236,7 @@ async function lerPedidos(
       (p.operacao IN ('sangria', 'suprimento')
         OR (p.operacao = 'estorno' AND EXISTS (SELECT 1 FROM pedido_pagamento pg WHERE pg.id = (p.contexto ->> 'pagamentoId')::int AND pg.forma = 'dinheiro'))
         OR (p.operacao = 'estorno_quitacao' AND q.forma = 'dinheiro')) IS TRUE AS dinheiro,
-      (s.fechada_em IS NOT NULL AND NOT caixa_cego(s.id)) AS liberado,
+      (NOT caixa_cego(s.id)) AS liberado,
       -- Quem lê já viu o valor (respondeu ou tocou em "Ver o valor"): não reconta esse envelope, então não há o que esconder.
       (r.por = ${leitor?.usuarioId ?? 0} OR EXISTS (SELECT 1 FROM caixa_autorizacao_visto v WHERE v.pedido_id = p.id AND v.usuario_id = ${leitor?.usuarioId ?? 0})) IS TRUE AS conhece,
       p.pedido_por, u.nome, t.nome AS terminal, p.unidade_id, p.criado_em, p.expira_em, r.aprovado, ur.nome AS respondeu,

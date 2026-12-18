@@ -19,12 +19,6 @@ export async function recontaNaLoja(db: Banco, usuarioId: number, unidadeId: num
 export const envelopeEsperando = (sessao: ReturnType<typeof sql>) => sql`caixa_envelope_esperando(${sessao})`;
 
 /**
- * O fechamento espera a recontagem (decisão 0069): envelope dele, ou do caixa anterior do terminal (o troco daquele é o
- * fundo deste), no cofre. Sem conferência até lá (regra do banco).
- */
-export const esperaRecontagem = (sessao: ReturnType<typeof sql>) => sql`caixa_espera_recontagem(${sessao})`;
-
-/**
  * Os sócios (sócio investidor = `dono`, sócio gerente = `gerente_geral`) veem tudo sobre dinheiro, sempre (responsável,
  * 18/12/2026): o valor das sangrias e dos envelopes e os números da gaveta, sem "Ver o valor" e sem registro de quem viu.
  * O administrador não é sócio (hipótese H9 da decisão 0069).

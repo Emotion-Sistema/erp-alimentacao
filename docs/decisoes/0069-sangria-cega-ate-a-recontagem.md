@@ -86,10 +86,21 @@ da recontagem. A recusa fica na auditoria (`motivo: conhece_o_valor`). A tela da
 contar.
 
 ### 3. Números de dinheiro do caixa: esconder até recontar (H8), e a conferência espera
-Um caixa fica **cego** enquanto algum envelope dele (sangria ou fechamento) espera a recontagem, ou algum envelope do **caixa
-anterior do mesmo terminal** (o troco daquele é o fundo deste), ou do **caixa seguinte do mesmo terminal** (o troco deste é o
-fundo daquele). As regras ficam no banco (`caixa_sessao_anterior`, `caixa_envelope_esperando`, `caixa_espera_recontagem` e
-`caixa_cego`), e o aplicativo usa as mesmas. Para quem não é sócio (gerente, administrador e o financeiro, H3), um caixa cego
+**Regra estrutural (rodada 3 da revisão): caixa aberto é cego para quem não é sócio.** O dinheiro de um caixa aberto vai para
+um envelope que ainda nem existe; mostrá-lo (por exemplo, "Dinheiro R$ 43,21" no Resumo do dia) dava o envelope antes da
+recontagem. O gerente e o administrador não veem o dinheiro de caixas abertos no Resumo do dia nem no Hoje; Pix e cartão
+continuam à vista; os sócios veem tudo.
+
+Um caixa fica **cego** (motivo, `caixa_motivo_cego`):
+- **aberto:** ainda não fechou;
+- **próprio:** algum envelope dele (sangria ou fechamento) espera a recontagem;
+- **anterior:** algum envelope do **caixa anterior do mesmo terminal** espera (o troco daquele é o fundo deste);
+- **seguinte aberto:** o **caixa seguinte do mesmo terminal** está aberto (o troco deste é o fundo dele);
+- **seguinte:** algum envelope do caixa seguinte do terminal espera.
+
+As regras ficam no banco (`caixa_sessao_anterior`, `caixa_envelope_esperando`, `caixa_motivo_cego` e `caixa_cego`), e o
+aplicativo usa as mesmas em todos os lugares (relatório, lista, Cofre, Resumo do dia e o alerta das 23h40, Autorizações,
+auditoria e Hoje). Para quem não é sócio (gerente, administrador e o financeiro, H3), um caixa cego
 não mostra, na lista, no relatório e no Cofre:
 - esperado, contado (e as cédulas), diferença e os números das contagens surpresa;
 - fundo (e as cédulas), troco que ficou (e as cédulas), o "anterior" e o motivo da abertura (pode citar o fundo);
@@ -101,25 +112,31 @@ não mostra, na lista, no relatório e no Cofre:
   revela o outro envelope pela conta. Quem reconta sabe o que contou e se bateu; isso não dá os outros envelopes, porque o
   resto da conta está escondido.
 
-A situação é **"Recontar o envelope antes"** (`esperando_recontagem`, igual para todos) quando o envelope que espera é deste
-caixa ou do anterior do terminal, e o fechamento aparece na aba "Para conferir". O relatório diz `numerosEscondidos`.
+Um fechamento ainda sem conferência e cego tem a situação **"Recontar o envelope antes"** (`esperando_recontagem`, igual para
+todos) e aparece na aba "Para conferir"; a tela e a recusa dizem o motivo certo (`motivoDaEspera`: este caixa, o anterior ou
+o seguinte do terminal, aberto ou com envelope no cofre). Um fechamento conferido antes de ficar cego (por exemplo, antes
+de o seguinte do terminal abrir) continua "Conferido". O relatório diz `numerosEscondidos`.
 
-A conferência do fechamento (do sistema ou do gerente) **espera a recontagem de todos os envelopes do caixa e do anterior do
-terminal**; quem não é sócio também não confere enquanto o caixa está cego pelo seguinte (não veria a diferença):
+A conferência do fechamento (do sistema ou do gerente, **também do sócio**) **espera o caixa deixar de estar cego**: os
+envelopes dele e do anterior do terminal recontados, e o seguinte do terminal fechado e com os envelopes recontados:
 - a conferência pelo sistema (dentro da tolerância), o alerta de diferença (acima) e o evento do financeiro saem na
-  **última recontagem**, uma vez só. Duas recontagens ao mesmo tempo dos dois últimos envelopes dão uma conferência e um
-  lançamento (a recontagem trava o caixa e o seguinte do terminal, em ordem; a recontagem do último envelope do anterior
-  também decide a conferência do seguinte). Antes disso não sai nada: nem o "conferido", nem o alerta, nem o lançamento
+  hora em que o último bloqueio sai, uma vez só: a última recontagem (deste caixa, do anterior ou do seguinte) ou o
+  fechamento do seguinte sem envelope. Duas recontagens ao mesmo tempo dão uma conferência e um lançamento, também a
+  última do anterior e a última do seguinte juntas (a recontagem trava o caixa, o anterior e o seguinte do terminal, em
+  ordem; o fechamento trava o anterior e o próprio). Antes disso não sai nada: nem o "conferido", nem o alerta, nem o lançamento
   no faturamento (que só nasce do fechamento conferido);
-- o gerente não confere antes: o código responde "Reconte antes, no Cofre, os envelopes deste caixa" e o banco recusa a
-  conferência (gatilho `caixa_conferencia_outro`, com `caixa_espera_recontagem`), também para o sócio;
+- ninguém confere antes: o código responde com o motivo ("Reconte antes, no Cofre, os envelopes deste caixa", "... do caixa
+  anterior deste terminal", "O caixa seguinte deste terminal ainda está aberto...") e o banco recusa a conferência
+  (gatilho `caixa_conferencia_outro`, com `caixa_cego`);
 - caixa sem envelope (passagem de caixa, ou nada para o cofre e nenhuma sangria): tudo como antes, na hora.
 
 Outros lugares:
 - **Resumo do dia:** para quem não é sócio, enquanto algum caixa que esteve aberto em algum momento do dia (também o que
-  ficou aberto por mais de um dia) está cego, ficam escondidos o recebido em dinheiro, o total recebido (o total menos Pix e cartão daria o dinheiro), o
+  ficou aberto por mais de um dia) está cego (um caixa aberto também), ficam escondidos o recebido em dinheiro, o total recebido (o total menos Pix e cartão daria o dinheiro), o
   estornado e a diferença somada. O alerta das 23h40 sai em dois: completo para os sócios, sem esses números para a
   gerência e o administrador (um só, se nada estiver escondido).
+- **Estorno rápido em dinheiro** (alerta de padrão): sai em dois, com o valor para os sócios e sem o valor para a gerência e
+  o administrador. Estorno de Pix ou cartão continua com o valor.
 - **Contagem surpresa acima da tolerância:** o alerta sai em dois: com a sobra ou falta em reais para os sócios; sem o
   valor para a gerência e o administrador ("acima da tolerância"), que recontam os envelopes daquele caixa. O valor fica no
   relatório do fechamento (para quem não é sócio, depois da recontagem).
@@ -158,13 +175,14 @@ A regra é **por loja**, como no banco e no relatório: quem é sócio em outra 
   caixa (e do anterior do terminal) os números de dinheiro em espécie do caixa (item 3) e, no resumo do dia, o dinheiro, o
   total recebido e o estornado. Pix e cartão continuam.
 - **H9 (respondida: "Administrador às cegas").** O administrador não é sócio: fica às cegas como o gerente.
-- **H10 (limites para o responsável aceitar; o código não muda).** O dinheiro recebido ainda pode ser **deduzido fora do
-  caixa**, cruzando outras telas:
-  - o detalhe da nota fiscal mostra os pagamentos por forma (`fiscal.ts`, para quem tem `fiscal.ver`);
-  - o histórico de pedidos (o total menos Pix e cartão).
+- **H10 (limite para o responsável aceitar; o código não muda).** O único caminho que sobra é **somar à mão**, nota por
+  nota ou pedido por pedido, fora das telas do caixa:
+  - o detalhe da nota fiscal mostra os pagamentos de cada nota por forma (`fiscal.ts`, para quem tem `fiscal.ver`);
+  - o histórico de pedidos mostra o total de cada pedido (o total menos Pix e cartão).
 
-  Numa loja de um caixa só, um gerente decidido a somar à mão chega perto do valor do envelope (com o fundo e o troco de
-  costume). Fica rastro (quem abriu cada nota e cada pedido fica registrado), mas não é bloqueado.
+  Numa loja de um caixa só, um gerente decidido a abrir e somar uma a uma as notas ou os pedidos do turno chega perto do
+  valor do envelope (com o fundo e o troco de costume). Nenhuma tela mostra essa soma pronta. Fica rastro (quem abriu cada
+  nota e cada pedido fica registrado), mas não é bloqueado.
 - **H11 (pergunta ao responsável; o código não muda).** O administrador pode criar uma conta de sócio gerente
   (`QUEM_ATRIBUI`) e ver tudo por ela; fica na auditoria. O certo seria só sócio dar cargo de sócio?
 
@@ -179,8 +197,8 @@ A regra é **por loja**, como no banco e no relatório: quem é sócio em outra 
   Quem souber, por fora, que a loja usa sempre o mesmo fundo e o mesmo troco ainda poderia estimar um envelope somando à
   mão pagamentos em dinheiro de outras telas.
 - **Alertas do resumo do dia de antes da 0085 (só homologação):** foram para todos com o dinheiro do dia no texto.
-- **Dados de antes da 0085 (só homologação):** fechamentos já conferidos pelo sistema com envelope ainda no cofre aparecem
-  como "Recontar o envelope antes"; a diferença deles já entrou no faturamento (a tela do financeiro não esconde por
+- **Dados de antes da 0085 (só homologação):** fechamentos já conferidos pelo sistema com envelope ainda no cofre continuam
+  "Conferido" (com os números escondidos até a recontagem); a diferença deles já entrou no faturamento (a tela do financeiro não esconde por
   caixa, para não mudar os totais do mês conforme quem olha). Some com a recontagem.
 - Quem acessa o banco direto (fora da gestão) vê tudo; o valor continua gravado.
 
@@ -190,6 +208,8 @@ A regra é **por loja**, como no banco e no relatório: quem é sócio em outra 
   do mesmo jeito) e o histórico ficaria pior para depois da recontagem. Esconder na leitura atende aos dois.
 - **Esconder só esperado, contado e diferença (a primeira versão do PR 352):** fundo, troco e o recebido em dinheiro davam
   a conta (achado da revisão).
+- **Olhar só os envelopes que já existem (a terceira versão):** o caixa aberto ainda não tem o envelope do fechamento, e o
+  Resumo do dia mostrava o dinheiro dele (rodada 3 da revisão). Daí a regra "caixa aberto é cego".
 - **Bloquear só as sangrias anteriores à contagem surpresa (a segunda versão):** o esperado da contagem, com o que o
   gerente contou, dá também o envelope do fechamento, e a do caixa seguinte dá o troco deste (rodada 2 da revisão).
 - **Esconder só os números e deixar a conferência na hora:** o "conferido pelo sistema", o alerta de diferença e o
@@ -204,7 +224,7 @@ A regra é **por loja**, como no banco e no relatório: quem é sócio em outra 
   sangria que autorizaram), outro gerente ou o administrador.
 - O faturamento recebe o fechamento só depois da recontagem (H2).
 - Migração 0085: tabela `caixa_autorizacao_visto`, as regras `caixa_sessao_anterior`, `caixa_envelope_esperando`,
-  `caixa_espera_recontagem`, `caixa_cego` e `caixa_conhece_o_envelope` (sem os sócios) e as duas regras do banco
+  `caixa_motivo_cego`, `caixa_cego` e `caixa_conhece_o_envelope` (sem os sócios) e as duas regras do banco
   (recontagem e conferência), com `search_path` fixo. A volta devolve as regras de antes e guarda quem viu numa
   tabela de arquivo; a ida seguinte traz de volta quem viu (o arquivo fica). Volta e ida repetidas não perdem nada.
 - Rota nova: `POST /api/caixa/autorizacoes/ver-valor` (ação `caixa.autorizar`, na matriz da API). Nenhuma ação nova,
@@ -231,7 +251,13 @@ A regra é **por loja**, como no banco e no relatório: quem é sócio em outra 
     caixa bloqueia o do fechamento (código e banco), e o sócio reconta; o troco do anterior some enquanto o seguinte está
     cego; a auditoria da recontagem parcial, a sangria recontada nas Autorizações, suprimento e estorno em dinheiro
     (Autorizações, alerta, auditoria) e o sócio de outra loja ficam às cegas; "Ver o valor" do supervisor na auditoria;
-    caixa cego só pelo anterior não confere (código e banco); resumo do dia com caixa aberto há mais de um dia.
+    caixa cego só pelo anterior não confere (código e banco); resumo do dia com caixa aberto há mais de um dia;
+  - rodada 3: o Resumo do dia e o Hoje sem o dinheiro de um caixa aberto (sonda F); o troco do anterior escondido enquanto o
+    seguinte está aberto (sonda G); a conferência automática esperando o seguinte (sai no fechamento dele ou na
+    recontagem); o estorno rápido em dinheiro sem o valor para quem não é sócio; a corrida da última recontagem do anterior
+    e do seguinte; Autorizações esperando o caixa anterior do terminal.
+- `packages/dominio/testes/treino.teste.ts`: treino em grupo, com dois alunos abrindo e fechando o Caixa 1 e o Caixa 2; o
+  gerente ainda reconta e confere o fechamento semeado (num terminal só do treino, desativado: nenhum aluno abre nele).
 - `packages/dominio/testes/caixa-fechamento.teste.ts`: os testes de sempre, com a recontagem antes da conferência, o banco
   recusando a conferência antes da recontagem e o resumo do dia por papel.
 - `packages/banco/testes/migracao-0085.teste.ts`: ida, volta, ida (quem viu volta do arquivo), segunda volta e terceira ida;

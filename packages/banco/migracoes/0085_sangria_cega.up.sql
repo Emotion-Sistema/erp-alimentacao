@@ -12,10 +12,12 @@
 --       esperado da gaveta, que dá o envelope pela conta).
 --    Os sócios (dono e gerente_geral) não entram nesses dois bloqueios: veem tudo sobre dinheiro e recontam assim mesmo
 --    (responsável, 18/12/2026). Quem autorizou a sangria continua sem recontar, sócio ou não.
--- 3. A conferência do fechamento (do sistema ou do gerente) espera a recontagem de todos os envelopes daquele caixa e do
---    caixa anterior do mesmo terminal: a diferença e o "conferido" deixariam deduzir o valor dos envelopes.
--- 4. As regras de "caixa anterior", "espera a recontagem" e "caixa cego" ficam no banco (funções), para o aplicativo e o
---    banco usarem a mesma conta.
+-- 3. A conferência do fechamento (do sistema ou do gerente) espera o caixa deixar de estar cego: os envelopes dele e do
+--    caixa anterior do terminal recontados, e o caixa seguinte fechado e com os envelopes recontados. A diferença e o
+--    "conferido" deixariam deduzir o valor dos envelopes.
+-- 4. As regras de "caixa anterior", "envelope esperando" e "caixa cego" (com o motivo) ficam no banco (funções), para o
+--    aplicativo e o banco usarem a mesma conta. Caixa aberto é cego para quem não é sócio, e o anterior do terminal
+--    também, enquanto o seguinte está aberto.
 -- As duas regras passam a ter o search_path fixo (pg_catalog, public, pg_temp), como as funções da 0080 e da 0084.
 
 CREATE TABLE caixa_autorizacao_visto (
@@ -56,20 +58,31 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
     AND NOT EXISTS (SELECT 1 FROM caixa_envelope_recontagem r WHERE r.envelope_id = en.id))
 $$;
 
--- O fechamento espera a recontagem (sem conferência, nem do sistema): algum envelope dele, ou do caixa anterior do
--- terminal (o fundo deste diria o troco daquele), ainda no cofre.
-CREATE FUNCTION caixa_espera_recontagem(p_sessao integer) RETURNS boolean
+-- Por que os números de dinheiro deste caixa ficam escondidos para quem não é sócio (decisão 0069, H8), ou nulo:
+--   'aberto': o caixa ainda está aberto (o dinheiro dele vai para um envelope que ainda nem existe);
+--   'proprio': algum envelope dele espera a recontagem;
+--   'anterior': algum envelope do caixa anterior do terminal espera (o troco daquele é o fundo deste);
+--   'seguinte_aberto': o caixa seguinte do terminal está aberto (o troco deste é o fundo dele);
+--   'seguinte': algum envelope do caixa seguinte do terminal espera.
+CREATE FUNCTION caixa_motivo_cego(p_sessao integer) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT caixa_envelope_esperando(p_sessao) OR coalesce(caixa_envelope_esperando(caixa_sessao_anterior(p_sessao)), false)
+  SELECT CASE
+    WHEN s.fechada_em IS NULL THEN 'aberto'
+    WHEN caixa_envelope_esperando(s.id) THEN 'proprio'
+    WHEN coalesce(caixa_envelope_esperando(caixa_sessao_anterior(s.id)), false) THEN 'anterior'
+    WHEN EXISTS (SELECT 1 FROM caixa_sessao x WHERE x.terminal_id = s.terminal_id AND x.id <> s.id AND x.aberta_em >= s.aberta_em
+                   AND x.fechada_em IS NULL AND caixa_sessao_anterior(x.id) = s.id) THEN 'seguinte_aberto'
+    WHEN EXISTS (SELECT 1 FROM caixa_sessao x WHERE x.terminal_id = s.terminal_id AND x.id <> s.id AND x.aberta_em >= s.aberta_em
+                   AND caixa_sessao_anterior(x.id) = s.id AND caixa_envelope_esperando(x.id)) THEN 'seguinte'
+  END
+  FROM caixa_sessao s WHERE s.id = p_sessao
 $$;
 
--- Os números de dinheiro deste caixa ficam escondidos para quem não é sócio (decisão 0069, H8): ele espera a recontagem,
--- ou o caixa seguinte do terminal tem envelope no cofre (o troco deste é o fundo daquele).
+-- O caixa está cego (decisão 0069, H8): para quem não é sócio, nenhum número de dinheiro dele aparece, e a conferência
+-- (do sistema, com o alerta da diferença, ou do gerente) espera.
 CREATE FUNCTION caixa_cego(p_sessao integer) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
-  SELECT caixa_espera_recontagem(p_sessao) OR EXISTS (
-    SELECT 1 FROM caixa_sessao s JOIN caixa_sessao x ON x.terminal_id = s.terminal_id AND x.id <> s.id
-    WHERE s.id = p_sessao AND x.aberta_em >= s.aberta_em AND caixa_sessao_anterior(x.id) = p_sessao AND caixa_envelope_esperando(x.id))
+  SELECT caixa_motivo_cego(p_sessao) IS NOT NULL
 $$;
 
 -- A regra única de "esta pessoa já conhece o valor deste envelope" (o aplicativo usa a mesma função). Os sócios (dono e
@@ -138,23 +151,23 @@ BEGIN
   IF NEW.automatica AND abs(a.diferenca_centavos) > a.tolerancia_centavos THEN
     RAISE EXCEPTION 'Diferença acima da tolerância: só o gerente confere.';
   END IF;
-  IF caixa_espera_recontagem(NEW.sessao_id) THEN
-    RAISE EXCEPTION 'Reconte antes os envelopes deste caixa (e do caixa anterior do terminal).';
+  IF caixa_cego(NEW.sessao_id) THEN
+    RAISE EXCEPTION 'Reconte antes os envelopes deste caixa e dos vizinhos do terminal (o seguinte também precisa ter fechado).';
   END IF;
   RETURN NEW;
 END $$;
 
 -- Permissões de sempre: nenhuma para PUBLIC; o aplicativo e o worker executam as regras.
-REVOKE ALL ON FUNCTION caixa_sessao_anterior(integer), caixa_envelope_esperando(integer), caixa_espera_recontagem(integer),
-  caixa_cego(integer), caixa_conhece_o_envelope(integer, integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION caixa_sessao_anterior(integer), caixa_envelope_esperando(integer),
+  caixa_motivo_cego(integer), caixa_cego(integer), caixa_conhece_o_envelope(integer, integer) FROM PUBLIC;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
-    GRANT EXECUTE ON FUNCTION caixa_sessao_anterior(integer), caixa_envelope_esperando(integer), caixa_espera_recontagem(integer),
-      caixa_cego(integer), caixa_conhece_o_envelope(integer, integer) TO erp_app;
+    GRANT EXECUTE ON FUNCTION caixa_sessao_anterior(integer), caixa_envelope_esperando(integer),
+      caixa_motivo_cego(integer), caixa_cego(integer), caixa_conhece_o_envelope(integer, integer) TO erp_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
-    GRANT EXECUTE ON FUNCTION caixa_sessao_anterior(integer), caixa_envelope_esperando(integer), caixa_espera_recontagem(integer),
-      caixa_cego(integer), caixa_conhece_o_envelope(integer, integer) TO erp_worker;
+    GRANT EXECUTE ON FUNCTION caixa_sessao_anterior(integer), caixa_envelope_esperando(integer),
+      caixa_motivo_cego(integer), caixa_cego(integer), caixa_conhece_o_envelope(integer, integer) TO erp_worker;
   END IF;
 END $$;

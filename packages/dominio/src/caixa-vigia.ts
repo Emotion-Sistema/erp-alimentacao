@@ -46,7 +46,7 @@ export async function vigiarDiferenca(trx: Banco, sessaoId: number): Promise<voi
           WHERE s2.operador_id = s.operador_id AND s2.fechada_em > clock_timestamp() - interval '30 days'
             AND abs(a.diferenca_centavos) > a.tolerancia_centavos
             -- Decisão 0069: fechamento com envelope esperando a recontagem não conta (a contagem diria que ele passou).
-            AND NOT caixa_espera_recontagem(s2.id)) AS n
+            AND NOT caixa_cego(s2.id)) AS n
       FROM caixa_sessao s JOIN usuario u ON u.id = s.operador_id WHERE s.id = ${sessaoId}`.execute(trx)
   ).rows[0];
   if (!s || s.n < LIMITES_DA_VIGIA.diferencasEm30Dias) return;
@@ -65,19 +65,25 @@ export async function vigiarDescontoOuEstorno(trx: Banco, unidadeId: number, ope
   const nome = (await sql<{ nome: string }>`SELECT nome FROM usuario WHERE id = ${operadorId}`.execute(trx)).rows[0]?.nome ?? "Operador";
   if (estorno) {
     const p = (
-      await sql<{ minutos: number; valor: number; pedido_id: number }>`
-        SELECT extract(epoch FROM (e.em - p.em)) / 60 AS minutos, p.valor_centavos AS valor, p.pedido_id
+      await sql<{ minutos: number; valor: number; pedido_id: number; forma: string }>`
+        SELECT extract(epoch FROM (e.em - p.em)) / 60 AS minutos, p.valor_centavos AS valor, p.pedido_id, p.forma
         FROM pedido_pagamento p JOIN pedido_pagamento_estorno e ON e.pagamento_id = p.id WHERE p.id = ${estorno.pagamentoId}`.execute(trx)
     ).rows[0];
-    if (p && Number(p.minutos) <= LIMITES_DA_VIGIA.minutosEstornoRapido)
-      await alertarUmaVez(
-        trx,
-        unidadeId,
-        "estorno_rapido",
-        String(estorno.pagamentoId),
-        `${nome} estornou ${reais(p.valor)} da comanda ${p.pedido_id} ${Math.max(0, Math.round(Number(p.minutos)))} minuto(s) depois de receber.`,
-        { operadorId, pagamentoId: estorno.pagamentoId },
-      );
+    if (p && Number(p.minutos) <= LIMITES_DA_VIGIA.minutosEstornoRapido) {
+      const minutos = Math.max(0, Math.round(Number(p.minutos)));
+      const dados = { operadorId, pagamentoId: estorno.pagamentoId };
+      if (p.forma !== "dinheiro")
+        await alertarUmaVez(trx, unidadeId, "estorno_rapido", String(estorno.pagamentoId), `${nome} estornou ${reais(p.valor)} da comanda ${p.pedido_id} ${minutos} minuto(s) depois de receber.`, dados);
+      else {
+        // Decisão 0069: estorno em dinheiro sai da gaveta (o caixa está aberto, e cego): o valor só para os sócios.
+        const r = await sql`INSERT INTO caixa_vigia_alerta (tipo, chave) VALUES ('estorno_rapido', ${String(estorno.pagamentoId)}) ON CONFLICT DO NOTHING RETURNING tipo`.execute(trx);
+        if (r.rows.length) {
+          const base = { unidadeId, tipo: "caixa.estorno_rapido", prioridade: "normal" as const, dados };
+          await criarAlerta(trx, { ...base, paraCargos: PARA.filter((c) => c === "gerente_geral" || c === "dono"), texto: `${nome} estornou ${reais(p.valor)} em dinheiro da comanda ${p.pedido_id} ${minutos} minuto(s) depois de receber.` });
+          await criarAlerta(trx, { ...base, paraCargos: PARA.filter((c) => c !== "gerente_geral" && c !== "dono"), texto: `${nome} estornou um pagamento em dinheiro da comanda ${p.pedido_id} ${minutos} minuto(s) depois de receber.` });
+        }
+      }
+    }
   }
   const n = (
     await sql<{ n: number }>`
