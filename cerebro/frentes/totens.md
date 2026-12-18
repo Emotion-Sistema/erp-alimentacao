@@ -173,7 +173,7 @@ do Clube, vale o maior; pontos num registro único por conta (não existe ainda:
 celular (E28). Dependências: envio real do e-mail do código, respostas do Clube, E28. Hipóteses H11 a H16.
 
 ## 14. Decisões e análises de 16 e 17/12/2026
-- H1 a H10 aprovadas. H11 a H16 aguardam.
+- H1 a H10 aprovadas (16/12); H11 a H16 aprovadas (18/12).
 - Totem sem app e sem CPF: modelo aprovado (H4); "Tenho o app" é opcional.
 - Clube: só os sócios mudam; cada troca vale daqui para frente (adendo da 0024).
 - Sorveteria com balança (ideia 22): travada pela franquia (RC-11); dois caminhos técnicos se liberar.
@@ -183,3 +183,4 @@ celular (E28). Dependências: envio real do e-mail do código, respostas do Club
 - 16/12/2026: "Pode registrar": ideia nº 20, decisão 0066 (proposta) e esta frente.
 - 16/12/2026: pedido do totem ligado à conta do app (ideia nº 21): analisado, possível; adendo na 0066 (H11 a H16).
 - 16-17/12/2026: H1 a H10 aprovadas; Clube só dos sócios, com vigência; ideia 22 (sorveteria) analisada.
+- 18/12/2026: H11 a H16 aprovadas; resgate pelo preço do dia confirmado; franqueadora sem resposta por agora. Próximo: o responsável escolhe quando começar a T1 (o totem não está no roteiro E01 a E36).

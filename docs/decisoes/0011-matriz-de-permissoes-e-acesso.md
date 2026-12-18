@@ -22,7 +22,7 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 | Gerenciar funcionários | ✓ | ✓ (cargos de operação) | | | | | | | | |
 | Ver (mascarado; inteiro só no "Mostrar CPF", registrado) e informar o CPF do funcionário (decisão 0063; a mesma ação `usuarios.gerenciar`, só de quem ele alcança: dá todos os cargos da pessoa e todos são da sua unidade; "Mostrar CPF" por POST). A matrícula, todos que veem funcionários | ✓ | ✓ (cargos de operação) | | | | | | | | |
 | Desbloquear código | ✓ | ✓ | | ✓ | | | | | | |
-| Ligar minha conta da loja online: gerar o próprio código de uso único do desconto de funcionário (decisão 0061; `loja_online.ligar_minha_conta`; todos os cargos têm a ação, mas só gera quem está com a chave "Desconto de funcionário" em "sim", decisão 0062) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Ligar minha conta da loja online: gerar o próprio código de uso único do desconto de funcionário (decisão 0061; `loja_online.ligar_minha_conta`; todos os cargos têm a ação, menos o contador externo, decisão 0062, H7 de 17/12/2026; só gera quem está com a chave "Desconto de funcionário" em "sim", decisão 0062) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Ligar ou desligar o desconto de funcionário de cada pessoa (chave do cadastro, vale no caixa e na loja online; decisão 0062; `funcionarios.desconto`; ninguém muda a própria) | ✓ | | | | | | | | | |
 | Cadastrar estações / ver estações | ✓ / ✓ | ✓ / ✓ | | – / ✓ | | | | | | |
 | Ver auditoria | ✓ | ✓ | | | | | | | | |

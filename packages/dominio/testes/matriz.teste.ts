@@ -25,14 +25,18 @@ const GESTAO_SEM_FINANCEIRO: Acao[] = [
   // Notas fiscais (decisão 0048): a gerência vê, emite (reenviar e emitir de novo) e cancela (pedir o cancelamento e
   // descartar). H2 respondida em 18/12/2026: a antiga fiscal.operar virou fiscal.emitir e fiscal.cancelar.
   "fiscal.ver", "fiscal.emitir", "fiscal.cancelar",
-  // "Ligar minha conta da loja online" (decisão 0061): todos os cargos (H15 revista, 15/12/2026).
+  // "Ligar minha conta da loja online" (decisão 0061): todos os cargos (H15 revista, 15/12/2026), menos o contador externo
+  // (decisão 0062, H7; responsável, 17/12/2026).
   "loja_online.ligar_minha_conta",
   // Custos do estoque de todas as áreas, só para ler (decisão 0064). A gerência já cuidava de todas as áreas: nada muda.
   "custos.ver_estoque",
 ];
 /** Tela da cafeteria (decisão 0064, respostas de 15 e 16/12/2026): cozinha, atendente, supervisor e gerentes (gerente e sócio gerente). */
 const CAFE: Acao = "producao.cafeteria";
-/** Decisão 0061 (H15 revista pelo responsável, 15/12/2026): todo funcionário gera o próprio código da loja online. */
+/**
+ * Decisão 0061 (H15 revista pelo responsável, 15/12/2026): todo funcionário gera o próprio código da loja online. Menos o
+ * contador externo (decisão 0062, H7; responsável, 17/12/2026): é terceirizado e nunca tem o desconto (migração 0084).
+ */
 const LOJA: Acao = "loja_online.ligar_minha_conta";
 /** Decisão 0048, H2 respondida pelo responsável em 18/12/2026: "Supervisor e caixa podem emitir". Cancelar, não. */
 const EMITIR: Acao = "fiscal.emitir";
@@ -61,7 +65,8 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   cozinheira: ["producao.ver", "producao.operar", CAFE, "producao.sensivel", "estoque.cozinha", "cadastros.ver", LOJA],
   auxiliar_cozinha: ["producao.ver", "producao.operar", CAFE, LOJA],
   motoboy: ["entregas.proprias", "pedidos.marcar_entregue", LOJA],
-  contador: ["contabil.ver", "fiscal.ver", LOJA],
+  // Decisão 0062, H7 (responsável, 17/12/2026): sem "Ligar minha conta da loja online" (LOJA).
+  contador: ["contabil.ver", "fiscal.ver"],
 };
 
 describe("matriz de permissões", () => {
@@ -108,8 +113,8 @@ describe("matriz de permissões", () => {
     }
   });
 
-  it("todo cargo gera o próprio código da loja online (decisão 0061)", () => {
-    expect(CARGOS.filter((c) => !pode(c, LOJA))).toEqual([]);
+  it("todo cargo gera o próprio código da loja online (decisão 0061), menos o contador externo (decisão 0062, H7)", () => {
+    expect(CARGOS.filter((c) => !pode(c, LOJA))).toEqual(["contador"]);
   });
 
   it("nota fiscal: emitem a gerência, o supervisor e o caixa; cancelar e descartar só a gerência; ver a lista inteira, sem o supervisor e o caixa (decisão 0048, H2)", () => {
@@ -121,7 +126,7 @@ describe("matriz de permissões", () => {
 
   it("motoboy e contador só têm o que é deles", () => {
     expect(ESPERADO.motoboy).not.toContain("pedidos.ver_todos");
-    expect(PERMISSOES.contador).toEqual(["contabil.ver", "fiscal.ver", "loja_online.ligar_minha_conta"]);
+    expect(PERMISSOES.contador).toEqual(["contabil.ver", "fiscal.ver"]);
   });
 
   it("quem dá um cargo já tem todo o poder dele (fora as ações exclusivas de quem faz o trabalho)", () => {

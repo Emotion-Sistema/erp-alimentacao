@@ -6,6 +6,8 @@
   revista pelo responsável em 15/12/2026 (item 7), resposta recebida pelo coordenador da sessão. PR 316: o revisor
   bloqueou a primeira versão (884488f); veja "Revisão (15/12/2026)". **Decisão 0062 (15/12/2026):** quem tem o desconto
   passou a ser decidido pela chave "Desconto de funcionário" do cadastro (item 7 e H9 abaixo, atualizados).
+  **Nota de 17/12/2026 (decisão 0062, H7 respondida pelo responsável: "tirar"):** a ação passa a ser de **todos os
+  cargos, menos o contador externo** (item 2 e H1). O contador é terceirizado e nunca tem o desconto (migração 0084).
 - Assunto da sessão: E27, loja online: trocar a senha pelo código de uso único (RC-08; RC-12; RC-13 §3a; RC-17;
   continua as decisões 0053 e 0059)
 
@@ -30,7 +32,7 @@ Hipóteses (para o "ok"): H1 a H9, abaixo.
    (`/minha-conta/loja-online`). Ela abre pelo menu da conta (o círculo com a inicial, no alto da tela), por um bloco em
    Minha conta e pela busca (Ctrl+K).
 2. **Ação própria na matriz**, `loja_online.ligar_minha_conta`, conferida em cada rota (`exigir`): **todos os cargos**
-   (item 7). Além do cargo ativo, a rota confere que a pessoa está ativa, tem algum cargo vigente, não é o autor técnico
+   (item 7). **Nota de 17/12/2026:** todos os cargos, **menos o contador** externo (decisão 0062, H7 respondida: "tirar"). Além do cargo ativo, a rota confere que a pessoa está ativa, tem algum cargo vigente, não é o autor técnico
    da loja e está numa sessão dela (não no tablet da cozinha). O corpo do pedido é vazio: ninguém gera o código de outra
    pessoa.
 3. **O código:** 10 caracteres do alfabeto `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (sem 0, O, 1, I nem L; 31 caracteres,
@@ -142,7 +144,9 @@ conta com um código novo também desliga a de antes (item 2). A gestão não de
 
 ## Hipóteses para o "ok" do responsável
 - **H1.** Quem gera é o próprio funcionário, logado na gestão, na tela "Ligar minha conta da loja online" (pelo menu da
-  conta, por Minha conta e pela busca), com ação própria na matriz para todos os cargos.
+  conta, por Minha conta e pela busca), com ação própria na matriz para todos os cargos. **Nota de 17/12/2026 (decisão
+  0062, H7):** passa a ser "todos os cargos, menos contador"; para ele o item some do menu, de Minha conta e da busca, e
+  a rota responde 403.
 - **H2.** O código tem 10 caracteres em dois grupos de 5 (revisão: eram 8) e aparece uma vez só; ao recarregar a tela,
   ela diz até quando vale e oferece "Gerar outro".
 - **H3.** Ligar outra conta com um código novo tira o desconto da conta de antes (o funcionário fica numa conta só).
