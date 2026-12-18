@@ -9,7 +9,7 @@ import { cpfDoCadastro, cpfsVigentes, decifrarCpf, donoDoCpf, gravarCpf, resumoD
 import { cpfFormatado, cpfMascarado, formatarMatricula } from "./matricula-comum";
 import { cargosVigentes, exigir, type Ator } from "./sessao";
 import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
-import { chaveDoDesconto, chavesDoDesconto, type ChaveDoDesconto } from "./funcionario-desconto";
+import { chaveDoDesconto, chavesDoDesconto, travarChaveDoDesconto, type ChaveDoDesconto } from "./funcionario-desconto";
 
 /** Unidade do cargo ATIVO de quem age: só mexe em gente dessa unidade. */
 function unidadesDe(quem: Ator): Set<number> {
@@ -160,7 +160,7 @@ export async function listarUsuarios(db: Banco, ator: Ator | null): Promise<Usua
       segundoFatorConfigurado: !!u.totp_segredo,
       ultimoAcesso: acessos.get(u.id) ?? null,
       ...(alcanca(u) ? { cpf: cpfDaLista(cpfs.get(u.id)) } : {}),
-      desconto: chaves.get(u.id) ?? { ligado: false, origem: null, mudadoEm: null, mudadoPor: null },
+      desconto: chaves.get(u.id) ?? { ligado: false, origem: null, mudadoEm: null, mudadoPor: null, contadorExterno: false },
     };
   });
 }
@@ -267,7 +267,8 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
         segundoFatorConfigurado: false,
         ultimoAcesso: null,
         cpf: { situacao: "informado", mascarado: cpfMascarado(cpf) },
-        // A chave do desconto nasce com o primeiro cargo, pelo padrão do banco (decisão 0062: "sim", menos o contador).
+        // A chave do desconto nasce com o primeiro cargo, pelo padrão do banco (decisão 0062: "sim", menos o contador; o
+        // contador nunca tem, migração 0084).
         // Lida pela `trx` (nada por `db` dentro da transação).
         desconto: await chaveDoDesconto(trx, u.id),
       };
@@ -294,6 +295,8 @@ async function readmitir(
   usuarioId: number,
   d: z.infer<typeof dadosNovoUsuario> & { unidadeId: number; senhaHash: string },
 ): Promise<UsuarioResumo> {
+  // A chave do desconto antes da pessoa (decisão 0062, item 4: a mesma ordem de quem muda cargo ou desliga).
+  await travarChaveDoDesconto(trx, usuarioId);
   const alvo = (
     await sql<{ id: number; nome: string; login: string; matricula: number | null; ativo: boolean; desligado_em: Date | null }>`
       SELECT id, nome, login, matricula, ativo, desligado_em FROM usuario WHERE id = ${usuarioId} FOR UPDATE`.execute(trx)
@@ -362,20 +365,25 @@ async function readmitir(
     ip: quem.ip,
   });
   const cifrado = (await cpfsVigentes(trx, [usuarioId])).get(usuarioId);
-  // A chave do desconto (decisão 0062; hipótese H11 da 0063): dar o cargo não mexe nela. Quem já tinha chave volta com ela
-  // como estava (a gerência muda, se quiser), MESMO voltando como contador; quem não tinha (desligado antes da 0080)
-  // ganha o padrão do cadastro pelo gatilho do cargo, com quem trouxe de volta como autor. Aqui só se lê.
+  // A chave do desconto (decisão 0062; H11 da 0063, respondida em 17/12/2026): dar o cargo não mexe nela. Quem já tinha
+  // chave volta com ela como estava (a gerência muda, se quiser); quem não tinha (desligado antes da 0080) ganha o padrão
+  // do cadastro pelo gatilho do cargo, com quem trouxe de volta como autor. Quem volta como contador fica SEM o desconto
+  // mesmo com a chave "sim" gravada: a regra do banco (migração 0084) anula, e a chave não é regravada aqui (ninguém da
+  // gerência escolheu "não"; a chave dela só volta a valer se o cargo de contador sair). Aqui só se lê.
   const desconto = await chaveDoDesconto(trx, usuarioId);
   return { ...u, cargos: [d.cargo], codigoDefinido: false, codigoBloqueado: false, segundoFatorConfigurado: false, ultimoAcesso: null, cpf: cpfDaLista(cifrado), readmitida: true, desconto };
 }
 
 /**
- * Como a chave do desconto vai ficar se a pessoa voltar com `cargo` (H11 da decisão 0063): com linha, o valor de agora;
- * sem linha (desligada antes da 0080), o padrão do cadastro do gatilho do banco: "sim", menos o contador.
+ * Se a pessoa vai ter o desconto ao voltar com `cargo` (H11 da decisão 0063): como contador, nunca (migração 0084: na
+ * volta, o contador é o único cargo vigente). Com outro cargo: com linha, a chave GRAVADA (não o valor que vale hoje: a
+ * pessoa desligada ainda tem os cargos de antes, e um ex-contador com "sim" que volta como atendente volta com "sim");
+ * sem linha (desligada antes da 0080), o padrão do cadastro do gatilho do banco ("sim").
  */
 async function descontoNaVolta(trx: Banco, usuarioId: number, cargo: string): Promise<boolean> {
-  const k = await chaveDoDesconto(trx, usuarioId);
-  return k.origem === null ? cargo !== "contador" : k.ligado;
+  if (cargo === "contador") return false;
+  const k = (await sql<{ ligado: boolean }>`SELECT ligado FROM funcionario_desconto_chave WHERE usuario_id = ${usuarioId}`.execute(trx)).rows[0];
+  return k?.ligado ?? true;
 }
 
 /**
@@ -422,6 +430,9 @@ export async function darCargo(db: Banco, ator: Ator | null, usuarioId: number, 
   if (!unidadesDe(quem).has(unidadeId)) await recusar(db, quem, "dar_cargo", usuarioId, "outra_unidade", "Você só dá cargo na sua unidade.");
   try {
     await db.transaction().execute(async (trx) => {
+      // A chave do desconto antes da pessoa (decisão 0062, item 4): dar o cargo de contador tira o desconto (migração
+      // 0084), então espera o "Pagar" e o caixa que já conferiram a chave.
+      await travarChaveDoDesconto(trx, usuarioId);
       await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo, cargo);
       await trx.insertInto("usuario_perfil").values({ usuario_id: usuarioId, perfil_codigo: cargo, unidade_id: unidadeId, criado_por: quem.usuarioId }).execute();
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "dar_cargo", cargo }, ip: quem.ip });
@@ -443,30 +454,38 @@ export async function tirarCargo(db: Banco, ator: Ator | null, usuarioId: number
   const alvo = await conferirAlvo(db, quem, usuarioId, "tirar_cargo", cargo);
   if (!alvo.cargosAlvo.includes(cargo)) throw new ErroDeRegra("conflito", "Essa pessoa não tem esse cargo.");
   if (alvo.cargosAlvo.length === 1) throw new ErroDeRegra("conflito", "Este é o único cargo da pessoa. Para tirar o acesso, desligue o usuário.");
-  // Tablets dela, depois a linha dela, depois as presenças (decisão 0064, item e).
-  await naOrdemDosTablets(db, usuarioId, async (trx) => {
-    const atuais = await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo, cargo);
-    if (atuais.length <= 1) throw new ErroDeRegra("conflito", "Este é o único cargo da pessoa. Para tirar o acesso, desligue o usuário.");
-    const agora = new Date();
-    await trx
-      .updateTable("usuario_perfil")
-      .set({ removido_em: agora, removido_por: quem.usuarioId })
-      .where("usuario_id", "=", usuarioId)
-      .where("perfil_codigo", "=", cargo)
-      .where("removido_em", "is", null)
-      .execute();
-    // Se ela estava na estação com esse cargo, sai na hora.
-    const saidas = await trx
-      .updateTable("estacao_presenca")
-      .set({ saiu_em: agora, motivo_saida: "saiu", ativa_desde: null })
-      .where("usuario_id", "=", usuarioId)
-      .where("cargo", "=", cargo)
-      .where("saiu_em", "is", null)
-      .returning("estacao_id")
-      .execute();
-    await ajustarAtivas(trx, saidas.map((x) => x.estacao_id));
-    await auditar(trx, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "tirar_cargo", cargo }, ip: quem.ip });
-  });
+  // Tablets dela, depois a chave do desconto, depois a linha dela, depois as presenças (decisões 0064, item e, e 0062,
+  // item 4). Desde a 0084, tirar um cargo não tira o desconto de ninguém (o último cargo não sai, e quem tem o cargo de
+  // contador já está sem); a trava fica para toda mudança de cargo seguir a mesma ordem e esperar quem já conferiu.
+  await naOrdemDosTablets(
+    db,
+    usuarioId,
+    async (trx) => {
+      const atuais = await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo, cargo);
+      if (atuais.length <= 1) throw new ErroDeRegra("conflito", "Este é o único cargo da pessoa. Para tirar o acesso, desligue o usuário.");
+      const agora = new Date();
+      await trx
+        .updateTable("usuario_perfil")
+        .set({ removido_em: agora, removido_por: quem.usuarioId })
+        .where("usuario_id", "=", usuarioId)
+        .where("perfil_codigo", "=", cargo)
+        .where("removido_em", "is", null)
+        .execute();
+      // Se ela estava na estação com esse cargo, sai na hora.
+      const saidas = await trx
+        .updateTable("estacao_presenca")
+        .set({ saiu_em: agora, motivo_saida: "saiu", ativa_desde: null })
+        .where("usuario_id", "=", usuarioId)
+        .where("cargo", "=", cargo)
+        .where("saiu_em", "is", null)
+        .returning("estacao_id")
+        .execute();
+      await ajustarAtivas(trx, saidas.map((x) => x.estacao_id));
+      await auditar(trx, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "tirar_cargo", cargo }, ip: quem.ip });
+    },
+    [],
+    { antesDaPessoa: (trx) => travarChaveDoDesconto(trx, usuarioId) },
+  );
 }
 
 /**
@@ -476,23 +495,30 @@ export async function tirarCargo(db: Banco, ator: Ator | null, usuarioId: number
 export async function desligarUsuario(db: Banco, ator: Ator | null, usuarioId: number): Promise<void> {
   const quem = await exigir(db, ator, "usuarios.gerenciar", { tipo: "usuario", id: usuarioId });
   const alvo = await conferirAlvo(db, quem, usuarioId, "desligar");
-  // Tablets dela, depois a linha dela, depois as sessões e as presenças (decisão 0064, item e).
-  await naOrdemDosTablets(db, usuarioId, async (trx) => {
-    await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo);
-    const agora = new Date();
-    const r = await trx.updateTable("usuario").set({ ativo: false, desligado_em: agora }).where("id", "=", usuarioId).where("ativo", "=", true).executeTakeFirst();
-    if (r.numUpdatedRows === 0n) throw new ErroDeRegra("conflito", "Este usuário já está desligado.");
-    await trx.updateTable("sessao").set({ revogada_em: agora }).where("usuario_id", "=", usuarioId).where("revogada_em", "is", null).execute();
-    const saidas = await trx
-      .updateTable("estacao_presenca")
-      .set({ saiu_em: agora, motivo_saida: "desligado", ativa_desde: null })
-      .where("usuario_id", "=", usuarioId)
-      .where("saiu_em", "is", null)
-      .returning("estacao_id")
-      .execute();
-    await ajustarAtivas(trx, saidas.map((x) => x.estacao_id));
-    await auditar(trx, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "desligar" }, ip: quem.ip });
-  });
+  // Tablets dela, depois a chave do desconto, depois a linha dela, depois as sessões e as presenças (decisões 0064, item e,
+  // e 0062, item 4): desligar tira o desconto, então espera o "Pagar" e o caixa que já conferiram a chave.
+  await naOrdemDosTablets(
+    db,
+    usuarioId,
+    async (trx) => {
+      await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo);
+      const agora = new Date();
+      const r = await trx.updateTable("usuario").set({ ativo: false, desligado_em: agora }).where("id", "=", usuarioId).where("ativo", "=", true).executeTakeFirst();
+      if (r.numUpdatedRows === 0n) throw new ErroDeRegra("conflito", "Este usuário já está desligado.");
+      await trx.updateTable("sessao").set({ revogada_em: agora }).where("usuario_id", "=", usuarioId).where("revogada_em", "is", null).execute();
+      const saidas = await trx
+        .updateTable("estacao_presenca")
+        .set({ saiu_em: agora, motivo_saida: "desligado", ativa_desde: null })
+        .where("usuario_id", "=", usuarioId)
+        .where("saiu_em", "is", null)
+        .returning("estacao_id")
+        .execute();
+      await ajustarAtivas(trx, saidas.map((x) => x.estacao_id));
+      await auditar(trx, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "desligar" }, ip: quem.ip });
+    },
+    [],
+    { antesDaPessoa: (trx) => travarChaveDoDesconto(trx, usuarioId) },
+  );
 }
 
 // ---------------------------------------------------------------- CPF da pessoa (decisão 0063)

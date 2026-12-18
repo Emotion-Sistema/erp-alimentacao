@@ -335,13 +335,24 @@ export class OutroTabletNoMeio extends ErroDeRegra {
  * travado, a transação é desfeita e refeita com a lista nova (até `TENTATIVAS_NA_ORDEM` vezes; depois, 409 para tentar de
  * novo). Travar esse tablet ali, com a pessoa já travada, seria fora da ordem: impasse com quem trava o tablet e espera
  * a pessoa (provas L e R do revisor).
+ *
+ * `antesDaPessoa` roda depois das estações e antes da linha dela: tirar cargo e desligar travam ali a chave do desconto
+ * de funcionário (decisão 0062, item 4: estação, chave, pessoa; o caixa e a mudança da chave travam a chave e depois a
+ * pessoa, então travar a chave depois da pessoa seria impasse).
  */
-export async function naOrdemDosTablets<T>(db: Banco, usuarioId: number, fazer: (trx: Banco) => Promise<T>, alemDestes: readonly number[] = []): Promise<T> {
+export async function naOrdemDosTablets<T>(
+  db: Banco,
+  usuarioId: number,
+  fazer: (trx: Banco) => Promise<T>,
+  alemDestes: readonly number[] = [],
+  opcoes: { antesDaPessoa?: (trx: Banco) => Promise<void> } = {},
+): Promise<T> {
   for (let tentativa = 1; ; tentativa++) {
     const tablets = [...alemDestes, ...(await tabletsDaPessoa(db, usuarioId))];
     try {
       return await db.transaction().execute(async (trx) => {
         await travarEstacoes(trx, tablets);
+        if (opcoes.antesDaPessoa) await opcoes.antesDaPessoa(trx);
         await sql`SELECT id FROM usuario WHERE id = ${usuarioId} FOR UPDATE`.execute(trx);
         if ((await tabletsDaPessoa(trx, usuarioId)).some((id) => !tablets.includes(id))) throw new EntrouEmOutroTablet();
         return fazer(trx);

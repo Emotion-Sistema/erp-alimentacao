@@ -132,7 +132,9 @@ export const ACOES = [
   "pagamento_online.ver_devolucoes",
   "pagamento_online.devolver",
   // "Ligar minha conta da loja online" (decisão 0061): a própria pessoa gera, na gestão, o código de uso único que liga o
-  // desconto de funcionário na conta dela da loja online. Todos os cargos têm a ação; quem tem o desconto é decidido pela
+  // desconto de funcionário na conta dela da loja online. Todos os cargos têm a ação, menos o contador externo (decisão
+  // 0062, H7 respondida pelo responsável em 17/12/2026: ele é terceirizado e nunca tem o desconto, migração 0084; o item
+  // some do menu, de Minha conta e da busca, e a rota recusa). Entre os outros, quem tem o desconto é decidido pela
   // chave "Desconto de funcionário" do cadastro (decisão 0062): com a chave "não", a pessoa não gera o código. Só da
   // própria pessoa: não dá para gerar o código de outra.
   "loja_online.ligar_minha_conta",
@@ -255,7 +257,9 @@ export const PERMISSOES: Readonly<Record<Cargo, readonly Acao[]>> = {
   cozinheira: ["producao.ver", "producao.operar", "producao.cafeteria", "producao.sensivel", "estoque.cozinha", "cadastros.ver", "loja_online.ligar_minha_conta"],
   auxiliar_cozinha: ["producao.ver", "producao.operar", "producao.cafeteria", "loja_online.ligar_minha_conta"],
   motoboy: ["entregas.proprias", "pedidos.marcar_entregue", "loja_online.ligar_minha_conta"],
-  contador: ["contabil.ver", "fiscal.ver", "loja_online.ligar_minha_conta"], // as notas fiscais só para ver (decisão 0048, hipótese)
+  // As notas fiscais só para ver (decisão 0048, hipótese). Sem "Ligar minha conta da loja online" (decisão 0062, H7:
+  // o contador externo nunca tem o desconto de funcionário; responsável, 17/12/2026).
+  contador: ["contabil.ver", "fiscal.ver"],
 };
 
 /**

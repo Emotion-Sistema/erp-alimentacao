@@ -40,7 +40,7 @@ export function sortearCodigoDaLoja(): string {
   return c;
 }
 
-/** A permissão no cargo ativo (exigir; todos os cargos têm a ação) e uma sessão da própria pessoa (não o tablet da cozinha). */
+/** A permissão no cargo ativo (exigir; todos os cargos têm a ação, menos o contador externo: decisão 0062, H7) e uma sessão da própria pessoa (não o tablet da cozinha). */
 async function exigirSessaoPropria(db: Banco, ator: Ator | null): Promise<Ator> {
   const a = await exigir(db, ator, ACAO, { tipo: "loja_online_codigo" });
   if (!a.sessaoId || a.estacaoId !== null) throw new ErroDeRegra("sem_permissao", "Gere o código entrando com o seu usuário, no seu aparelho (não no tablet da cozinha).");

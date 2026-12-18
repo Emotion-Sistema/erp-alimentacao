@@ -184,7 +184,7 @@ test("readmissão: o mesmo CPF de uma pessoa desligada avisa que ela já existe 
   const aviso = janela.getByTestId("aviso-readmissao");
   await expect(aviso).toContainText("Esta pessoa já trabalhou aqui.");
   await expect(aviso).toContainText(`matrícula ${formatarMatricula(matricula)}`);
-  // H11: a confirmação já diz como a chave fica (atendente com "sim" volta com "sim"; sem o aviso do contador).
+  // H11: a confirmação já diz como a chave fica (atendente com "sim" volta com "sim").
   await expect(aviso.getByTestId("chave-na-volta")).toHaveText("Desconto de funcionário: sim.");
   await expect(janela.getByRole("button", { name: "Criar funcionário" })).toHaveCount(0);
   await semEstouroDeLargura(page);
@@ -195,8 +195,9 @@ test("readmissão: o mesmo CPF de uma pessoa desligada avisa que ela já existe 
   expect(consultar(`SELECT ativo || '/' || matricula FROM usuario WHERE id = ${id}`)).toBe(`true/${matricula}`);
 });
 
-test("readmissão como contador de quem tinha \"sim\": a chave continua \"sim\", com o aviso de que a gerência pode desligar", async ({ page }) => {
-  // Só sócios e administrador dão o cargo de contador (e são eles que mudam a chave).
+test("readmissão como contador de quem tinha \"sim\": fica sem o desconto (o contador externo não tem), sem o aviso antigo", async ({ page }) => {
+  // Só sócios e administrador dão o cargo de contador (e são eles que mudam a chave). H11 da 0063, respondida em
+  // 17/12/2026: o contador externo não tem desconto (migração 0084).
   await entrar(page, "gerente.geral", true);
   await page.setViewportSize({ width: 1440, height: 900 });
   const cpf = cpfFicticio();
@@ -206,10 +207,10 @@ test("readmissão como contador de quem tinha \"sim\": a chave continua \"sim\",
   const { id, matricula } = (await r.json()) as { id: number; matricula: number };
   expect((await page.request.post(`/api/usuarios/${id}/desligar`)).status()).toBe(200);
 
-  // A API da confirmação: a previsão da chave vai para quem vê a chave.
+  // A API da confirmação: a previsão da chave vai para quem vê a chave, e para o contador é "não".
   const pedido = await page.request.post("/api/usuarios", { data: { nome: "Pessoa Volta Contador", login: `${login}.api`, senha: SENHA, cargo: "contador", cpf } });
   expect(pedido.status()).toBe(409);
-  expect(((await pedido.json()) as { dados: { readmitir: unknown } }).dados.readmitir).toMatchObject({ matricula, desconto: true });
+  expect(((await pedido.json()) as { dados: { readmitir: unknown } }).dados.readmitir).toMatchObject({ matricula, desconto: false });
 
   await abrirFuncionarios(page);
   await page.getByRole("button", { name: "Novo funcionário" }).click();
@@ -221,16 +222,55 @@ test("readmissão como contador de quem tinha \"sim\": a chave continua \"sim\",
   await janela.getByLabel("Cargo", { exact: true }).selectOption("contador");
   await janela.getByRole("button", { name: "Criar funcionário" }).click();
   const chave = janela.getByTestId("aviso-readmissao").getByTestId("chave-na-volta");
-  await expect(chave).toContainText("Desconto de funcionário: sim.");
-  await expect(chave).toContainText('um contador novo nasce com "não". A gerência pode desligar a chave na ficha da pessoa.');
+  await expect(chave).toHaveText("Desconto de funcionário: não (o contador externo não tem).");
+  await expect(janela.getByTestId("aviso-readmissao")).not.toContainText("Atenção");
   await semEstouroDeLargura(page);
   await retrato(page, "readmissao-contador-computador");
   await janela.getByRole("button", { name: "Trazer de volta" }).click();
-  const sucesso = page.getByText(`Pessoa Volta Contador voltou com a mesma matrícula, ${formatarMatricula(matricula)}. Desconto de funcionário: sim. Atenção:`);
-  await expect(sucesso).toBeVisible();
-  await expect(sucesso).toContainText("A gerência pode desligar a chave na ficha da pessoa.");
-  await expect(page.getByTestId(`linha-${login}.nova`)).toContainText("Com desconto");
+  await expect(
+    page.getByText(`Pessoa Volta Contador voltou com a mesma matrícula, ${formatarMatricula(matricula)}. Desconto de funcionário: não (o contador externo não tem).`, { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByTestId(`linha-${login}.nova`)).toContainText("Sem desconto");
+  // A chave gravada fica como estava (a regra do banco anula); na gaveta, "não", desabilitada, com a explicação.
   expect(consultar(`SELECT ligado::text || '/' || origem FROM funcionario_desconto_chave WHERE usuario_id = ${id}`)).toBe("true/cadastro");
+  expect(consultar(`SELECT funcionario_tem_desconto(${id})::text`)).toBe("false");
+  await page.getByTestId(`linha-${login}.nova`).click();
+  const bloco = page.getByTestId("gaveta-da-pessoa").getByTestId("chave-do-desconto");
+  const interruptor = bloco.getByRole("switch", { name: "Desconto de funcionário de Pessoa Volta Contador" });
+  await expect(interruptor).toHaveAttribute("aria-checked", "false");
+  await expect(interruptor).toBeDisabled();
+  await expect(bloco.getByTestId("desconto-do-contador")).toContainText("O contador externo não tem desconto de funcionário");
+});
+
+test("contador com outro cargo (revisão do PR 343): ganhar o cargo de contador tira o desconto, e ninguém liga a chave", async ({ page }) => {
+  // Responsável, 17/12/2026: o contador é terceirizado e não tem desconto, mesmo com outro cargo (decisão 0062, item 9).
+  await entrar(page, "gerente.geral", true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const login = `atendente.contador.${marca}`;
+  const r = await page.request.post("/api/usuarios", { data: { nome: "Pessoa Atendente Contador", login, senha: SENHA, cargo: "atendente", cpf: cpfFicticio() } });
+  expect(r.status()).toBe(201);
+  const { id } = (await r.json()) as { id: number };
+  expect(consultar(`SELECT funcionario_tem_desconto(${id})::text`)).toBe("true");
+  expect((await page.request.post(`/api/usuarios/${id}/cargos`, { data: { cargo: "contador" } })).status()).toBe(200);
+  // A chave gravada fica "sim" (nada se apaga); a regra do banco diz "não".
+  expect(consultar(`SELECT ligado::text FROM funcionario_desconto_chave WHERE usuario_id = ${id}`)).toBe("true");
+  expect(consultar(`SELECT funcionario_tem_desconto(${id})::text`)).toBe("false");
+  // Desligar pode; ligar de novo, não (403 com a frase), mesmo com o cargo de atendente.
+  expect((await page.request.post(`/api/usuarios/${id}/desconto`, { data: { ligado: false } })).status()).toBe(200);
+  const ligar = await page.request.post(`/api/usuarios/${id}/desconto`, { data: { ligado: true } });
+  expect(ligar.status()).toBe(403);
+  expect(await ligar.json()).toMatchObject({ erro: "sem_permissao", mensagem: "O contador externo não tem desconto de funcionário." });
+  expect(consultar(`SELECT ligado::text FROM funcionario_desconto_chave WHERE usuario_id = ${id}`)).toBe("false");
+
+  await abrirFuncionarios(page);
+  await expect(page.getByTestId(`linha-${login}`)).toContainText("Sem desconto");
+  await page.getByTestId(`linha-${login}`).click();
+  const bloco = page.getByTestId("gaveta-da-pessoa").getByTestId("chave-do-desconto");
+  const interruptor = bloco.getByRole("switch", { name: "Desconto de funcionário de Pessoa Atendente Contador" });
+  await expect(interruptor).toHaveAttribute("aria-checked", "false");
+  await expect(interruptor).toBeDisabled();
+  await expect(bloco.getByTestId("desconto-do-contador")).toContainText("O contador externo não tem desconto de funcionário, mesmo com outro cargo");
+  await semEstouroDeLargura(page);
 });
 
 test("supervisor: vê a matrícula e nada do CPF", async ({ page }) => {
