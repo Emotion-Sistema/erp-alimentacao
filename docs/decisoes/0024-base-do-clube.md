@@ -82,4 +82,5 @@ A construir na etapa do Clube (nada feito ainda): (1) `clube.gerenciar` só para
 exclusivas, como `funcionarios.aviso_conta`); `clube.ver` segue como está; (2) regras, prêmios e campanhas em
 **versões só de inserção** com "vale a partir de" (o mesmo jeito de `convenio_versao` e do preço congelado no item);
 (3) o pedido grava a versão usada no desconto e nos pontos; pontos num registro só de inserção por conta, com
-compensatório na devolução; (4) hipótese: resgate pelo preço em pontos do dia do resgate.
+compensatório na devolução; (4) resgate pelo preço em pontos do dia do resgate; os pontos já ganhos não mudam (confirmado pelo responsável em
+18/12/2026).

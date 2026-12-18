@@ -1,8 +1,7 @@
 # 0066: totens de autoatendimento como novo ponto de venda do canal loja
 
 - Data: 16/12/2026
-- Status: proposta. Nenhum código. **H1 a H10 APROVADAS pelo responsável (16/12/2026)**; H11 a H16 (adendo) aguardam o
-  "ok". A escolha da maquininha
+- Status: proposta. Nenhum código. **H1 a H10 APROVADAS pelo responsável (16/12/2026); H11 a H16 (adendo) APROVADAS (18/12/2026).** A escolha da maquininha
   integrada (adquirente, modalidade e aparelho) e a forma de entregar a nota no totem aguardam o dono e o contador.
 - Assunto da sessão: auditoria do sistema e arquitetura dos totens (ideia nº 20; RC-03, linha "Totem de autoatendimento")
 
@@ -165,3 +164,5 @@ cancelar, tocar "Sair" ou 90 segundos sem toque.
   autoatendimento e compra misturada (café + sorvete) se a nota ou o pagamento tiverem de ser separados. Até lá, o totem
   vende só os produtos da E-MOTION.
 - **Clube:** só os sócios mudam, e cada troca vale daqui para frente (adendo da decisão 0024; RC-21 §6).
+- **18/12/2026:** H11 a H16 aprovadas ("Tudo ok"); a regra do resgate de prêmio pelo preço do dia foi confirmada (0024).
+  As perguntas à franqueadora (ideia nº 22) ficam sem resposta por agora: o totem começa só com os produtos da E-MOTION.
