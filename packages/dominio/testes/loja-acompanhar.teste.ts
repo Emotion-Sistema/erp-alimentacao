@@ -554,6 +554,36 @@ describe("a conta do cliente e a exclusão a pedido (LGPD)", () => {
     expect((await erroDe(linkDoPedidoDaConta(loja, eu.segredo, { ref: meu.ref }))).codigo).toBe("conflito");
   });
 
+  it("pedido feito COM conta: rua, número e complemento só para a conta dona; só o link (sem sessão, ou outra conta): o bairro; pedido de convidado: o endereço para quem tem o link", async () => {
+    const dona = await novaConta();
+    const outra = await novaConta();
+    const p = await pagarEConfirmar({ receber: "entrega", contaId: dona.contaId });
+    const como = (contaId: number | null | undefined) => verPedidoOnline(loja, p.segredo, { simulacao: true, env: DURANTE, ...(contaId !== undefined ? { contaId } : {}) });
+    const completo = { rua: ENDERECO.rua, numero: ENDERECO.numero, complemento: ENDERECO.complemento };
+    // A conta dona (o cookie do aparelho logado nela): o endereço completo.
+    expect((await como(dona.contaId))!).toMatchObject({ endereco: completo, bairro: NOME_DO_BAIRRO, logado: true });
+    // Sem sessão (o mesmo celular depois do "Sair", outro aparelho) e outra conta: só o bairro.
+    for (const quem of [undefined, null, outra.contaId]) {
+      const x = (await como(quem))!;
+      expect(x).toMatchObject({ endereco: null, bairro: NOME_DO_BAIRRO, logado: true, receber: "entrega" });
+      // A lista fechada sem o endereço: nem rua, nem número, nem complemento, nem o texto deles em lugar nenhum.
+      expect([...chavesDe(x)].filter((k) => ["rua", "numero", "complemento"].includes(k))).toEqual([]);
+      expect([...chavesDe(x)].sort().filter((k) => !CHAVES_PERMITIDAS.includes(k))).toEqual([]);
+      for (const proibido of [ENDERECO.rua, ENDERECO.complemento, ENDERECO.referencia, ENDERECO.cep]) expect(JSON.stringify(x), proibido).not.toContain(proibido);
+    }
+    // O "Pagar" repetido com a chave do pedido: com a conta dona, o endereço; sem ela, o bairro.
+    const corpo = { chave: p.chave, receber: "entrega", bairroId, endereco: ENDERECO, itens: [{ produtoId: burger, quantidade: 2 }], cliente: { nome: "Ana Maria Souza", telefone: telefone() } };
+    const repetir = async (contaId: number | null) =>
+      (await pagarPedidoOnline(loja, { ...corpo, forma: "pix", totalVistoCentavos: (await revisarPedidoOnline(loja, corpo, { contaId, pagamentoNoAmbiente: true, simulacao: true })).totalCentavos }, { contaId }, pix)).pedido.endereco;
+    expect(await repetir(dona.contaId)).toEqual(completo);
+    expect(await repetir(null)).toBeNull();
+    // A conta saiu do aparelho (sessão encerrada): o cookie dela não vale mais, então a loja lê sem conta: só o bairro.
+    // (A rota pega a conta pela sessão: `contaDaSessao` de uma sessão encerrada é nula; conferido na API.)
+    // Pedido de convidado: o endereço continua para quem tem o link (sem sessão e com qualquer conta).
+    const conv = await pagarEConfirmar({ receber: "entrega" });
+    for (const quem of [null, outra.contaId]) expect((await verPedidoOnline(loja, conv.segredo, { simulacao: true, env: DURANTE, contaId: quem }))!.endereco).toEqual(completo);
+  });
+
   it("apagar a conta a pedido invalida na hora todos os links dos pedidos dela (o do Pagar e os da conta)", async () => {
     const eu = await novaConta();
     const p = await pagarEConfirmar({ receber: "entrega", contaId: eu.contaId });
