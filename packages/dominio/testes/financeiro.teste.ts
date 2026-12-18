@@ -200,7 +200,9 @@ describe("o fechamento conferido entra no financeiro sozinho", () => {
 
     // A soma bate com o relatório do fechamento (RC-15 critério 3).
     const r = await relatorioDoFechamento(db, gerente, { sessaoId });
-    const soma = (xs: { centavos: number }[]) => xs.reduce((t, x) => t + x.centavos, 0);
+    // Depois da recontagem (decisão 0069), nenhum número do relatório vem escondido.
+    expect(r.numerosEscondidos).toBe(false);
+    const soma = (xs: { centavos: number | null }[]) => xs.reduce((t, x) => t + x.centavos!, 0);
     const f = await faturamentoDoPeriodo(db, financeiro, { de: hoje, ate: hoje });
     const meu = f.fechamentos.find((x) => x.sessaoId === sessaoId)!;
     expect(meu).toMatchObject({ faturamentoCentavos: soma(r.recebido) - soma(r.estornos), diferencaCentavos: r.diferencaCentavos, conferidoPeloGerente: false, compensacoes: 0 });
@@ -209,7 +211,7 @@ describe("o fechamento conferido entra no financeiro sozinho", () => {
     expect(meu.totalCentavos).toBe(11500);
     // "Dinheiro contado": o dinheiro registrado mais a diferença é o que o caixa contou menos o fundo.
     const dinheiro = await origemDoFaturamento(db, financeiro, { de: hoje, ate: hoje, grupo: "recebido", forma: "dinheiro", sessaoId });
-    expect(dinheiro.totalCentavos).toBe(r.contadoCentavos! - r.fundoCentavos);
+    expect(dinheiro.totalCentavos).toBe(r.contadoCentavos! - r.fundoCentavos!);
   });
 
   it("evento repetido 2 e 10 vezes, reprocessado e ao mesmo tempo: um lançamento só", async () => {

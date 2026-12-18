@@ -13,7 +13,8 @@ import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
 import { CIENCIA_MAXIMO, CIENCIA_MINIMO, comoSaiDoAviso, destinoDoAviso, MINUTOS_PARA_DESFAZER } from "./central-de-alertas-comum";
-import { semValorDaSangria } from "./caixa-comum";
+import { caixasCegos, leitorDoCaixa } from "./caixa-cego";
+import { ALERTAS_COM_A_DIFERENCA, semValorDaDiferenca, semValorDaSangria } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { CARGOS, NOME_DO_CARGO, pode, type Cargo } from "./permissoes";
 import { exigir, type Ator } from "./sessao";
@@ -213,6 +214,7 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
       "d.visto_em as vistoEm",
       sql<Date | null>`${RESOLVIDO_EM}`.as("resolvidoEm"),
       sql<string | null>`a.dados->>'area'`.as("area"),
+      sql<string | null>`a.dados->>'sessaoId'`.as("sessaoDoAviso"),
     ])
     .where("d.usuario_id", "=", ator.usuarioId)
     .where("a.unidade_id", "=", quem.unidadeId)
@@ -235,12 +237,20 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
     .execute();
   // A mesma regra da central de alertas (decisão 0042, parte 3): só o aviso cuja tela de destino o cargo
   // abre. Assim o número do sino, o bipe e o "Precisa de você" batem com a central.
+  // Decisão 0069: alerta com a diferença de um caixa que ainda espera a recontagem sai sem o valor para quem não é sócio.
+  const comDiferenca = linhas.filter((l) => ALERTAS_COM_A_DIFERENCA.includes(l.tipo)).map((l) => Number(l.sessaoDoAviso));
+  const cegos = comDiferenca.length && !(await leitorDoCaixa(db, ator.usuarioId, quem.unidadeId)).socio ? await caixasCegos(db, comDiferenca) : new Set<number>();
   return linhas
     .filter((l) => destinoDoAviso(quem.cargoAtivo, l.tipo, l.natureza, { area: l.area ?? undefined }).visivel)
-    .map(({ area: _area, ...l }) => ({
+    .map(({ area: _area, sessaoDoAviso, ...l }) => ({
       ...l,
       // Pedido de autorização antigo com o valor da sangria no texto (decisão 0069): sai sem o valor.
-      texto: l.tipo === "caixa.autorizacao" ? semValorDaSangria(l.texto) : l.texto,
+      texto:
+        l.tipo === "caixa.autorizacao"
+          ? semValorDaSangria(l.texto)
+          : ALERTAS_COM_A_DIFERENCA.includes(l.tipo) && cegos.has(Number(sessaoDoAviso))
+            ? semValorDaDiferenca(l.texto)
+            : l.texto,
       situacao: l.resolvidoEm ? "resolvido" : l.vistoEm ? "visto" : "novo",
     }));
 }

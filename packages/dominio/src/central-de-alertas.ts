@@ -26,7 +26,8 @@ import {
   type CentralDeAlertas,
   type SituacaoDoAlerta,
 } from "./central-de-alertas-comum";
-import { semValorDaSangria } from "./caixa-comum";
+import { caixasCegos, leitorDoCaixa } from "./caixa-cego";
+import { ALERTAS_COM_A_DIFERENCA, semValorDaDiferenca, semValorDaSangria } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
 import { pode } from "./permissoes";
 import type { Ator } from "./sessao";
@@ -168,6 +169,9 @@ async function montarCartoes(db: Banco, quem: Quem, agora: Date, linhas: LinhaDo
     ciencias(db, linhas.filter((l) => comoSaiDoAviso(l.tipo, l.natureza) === "ciencia").map((l) => l.id)),
   ]);
   const podeConferir = pode(cargo, "caixa.conferir");
+  // Decisão 0069: alerta com a diferença de um caixa que ainda espera a recontagem sai sem o valor para quem não é sócio.
+  const comDiferenca = linhas.filter((l) => ALERTAS_COM_A_DIFERENCA.includes(l.tipo)).map((l) => numero(l.dados?.sessaoId) ?? 0);
+  const cegos = comDiferenca.length && !(await leitorDoCaixa(db, quem.usuarioId, unidadeId)).socio ? await caixasCegos(db, comDiferenca) : new Set<number>();
   const cartoes: CartaoDeAlerta[] = [];
   for (const l of linhas) {
     const dados = l.dados ?? {};
@@ -215,7 +219,12 @@ async function montarCartoes(db: Banco, quem: Quem, agora: Date, linhas: LinhaDo
       icone: aparencia.icone,
       titulo,
       // Pedido de autorização antigo com o valor da sangria no texto (decisão 0069): sai sem o valor.
-      texto: l.tipo === "caixa.autorizacao" ? semValorDaSangria(l.texto) : l.texto,
+      texto:
+        l.tipo === "caixa.autorizacao"
+          ? semValorDaSangria(l.texto)
+          : ALERTAS_COM_A_DIFERENCA.includes(l.tipo) && cegos.has(numero(dados.sessaoId) ?? 0)
+            ? semValorDaDiferenca(l.texto)
+            : l.texto,
       criadoEm: l.criado_em.toISOString(),
       situacao: situacaoDaPrioridade(l.prioridade),
       estado,

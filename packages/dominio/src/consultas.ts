@@ -1,6 +1,6 @@
 /** Consultas de leitura: auditoria (RC-17, base). Avisos ficam em avisos.ts. */
 import { sql, type Banco } from "@erp/banco";
-import { recontaNaLoja } from "./caixa-cego";
+import { caixaCego, leitorDoCaixa } from "./caixa-cego";
 import { SANGRIA_SEM_VALOR } from "./caixa-comum";
 import { z } from "zod";
 import { ErroDeRegra } from "./erros";
@@ -56,31 +56,36 @@ type LinhaDaAuditoria = { acao: string; alvoTipo: string | null; alvoId: string 
 const objeto = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
 
 /**
- * Registro da auditoria que leva o valor de uma sangria ou os números da gaveta (decisão 0069), e do que ele depende para
- * voltar a aparecer: o movimento (o envelope dessa sangria recontado), o pedido de autorização (como na lista de
- * Autorizações), a sessão do caixa (fechada e com todos os envelopes recontados) ou o envelope (recontado).
+ * Registro da auditoria que leva um valor de dinheiro em espécie de um caixa (decisão 0069, H8): sangria, suprimento,
+ * pedido de autorização da sangria, senha de quem autoriza, abertura (fundo), fechamento (contado e troco), contagem
+ * surpresa, pagamento e estorno em dinheiro, quitação e estorno de quitação em dinheiro, tentativa de recontagem que não
+ * bateu. Devolve de que caixa (ou pedido, ou envelope) ele depende para voltar a aparecer.
  */
-function dependeDaRecontagem(l: LinhaDaAuditoria): { tipo: "movimento" | "pedido" | "sessao" | "envelope"; id: number } | null {
+function dependeDaRecontagem(l: LinhaDaAuditoria): { tipo: "pedido" | "sessao" | "envelope"; id: number } | null {
   const d = objeto(l.detalhes);
   const id = Number(l.alvoId);
+  const sessaoDosDetalhes = Number(d.sessaoId);
+  const daSessao = Number.isInteger(sessaoDosDetalhes) && sessaoDosDetalhes > 0 ? ({ tipo: "sessao", id: sessaoDosDetalhes } as const) : null;
+  // Sangria e suprimento lançados (valor, envelope).
+  if (l.alvoTipo === "caixa_movimento" && (d.operacao === "sangria" || d.operacao === "suprimento")) return daSessao;
+  // Pagamento, estorno, quitação e estorno de quitação em dinheiro (o detalhe diz o caixa).
+  if (d.forma === "dinheiro" && (l.alvoTipo === "pedido" || l.alvoTipo === "funcionario_conta")) return daSessao;
   if (!Number.isInteger(id) || id <= 0) return null;
-  // A sangria lançada (valor, envelope).
-  if (l.alvoTipo === "caixa_movimento" && d.operacao === "sangria") return { tipo: "movimento", id };
   // Pedido de autorização da sangria (o pedido leva o valor; a resposta, o resumo "Sangria de R$ X").
   if (l.alvoTipo === "caixa_autorizacao" && (objeto(d.pedirAutorizacao).operacao === "sangria" || (typeof d.resumo === "string" && d.resumo.startsWith("Sangria"))))
     return { tipo: "pedido", id };
   if (l.alvoTipo === "caixa_sessao") {
-    // A senha de quem autoriza (certa ou errada) e a recusa da autorização pelo celular levam o valor da sangria.
-    if (d.operacao === "sangria") return { tipo: "sessao", id };
-    // O fechamento (contado e troco: o envelope do fechamento é a diferença) e a contagem surpresa (o esperado).
-    if (d.operacao === "fechar" || d.operacao === "passagem" || d.operacao === "contagem_surpresa") return { tipo: "sessao", id };
+    // A senha de quem autoriza (certa ou errada) e a recusa da autorização pelo celular levam o valor do movimento.
+    if (d.operacao === "sangria" || d.operacao === "suprimento") return { tipo: "sessao", id };
+    // A abertura (fundo e o troco do anterior), o fechamento (contado e troco) e a contagem surpresa (o esperado).
+    if (d.operacao === "abrir" || d.operacao === "fechar" || d.operacao === "passagem" || d.operacao === "contagem_surpresa") return { tipo: "sessao", id };
   }
   // Tentativa de recontagem que não bateu (o que foi contado diz o que o envelope não tem).
   if (l.alvoTipo === "caixa_envelope" && d.motivo === "nao_bate") return { tipo: "envelope", id };
   return null;
 }
 
-const CAMPOS_DE_VALOR = ["valorCentavos", "contadoCentavos", "deixadoCentavos", "esperadoCentavos", "diferencaCentavos"];
+const CAMPOS_DE_VALOR = ["valorCentavos", "recebidoCentavos", "contadoCentavos", "deixadoCentavos", "esperadoCentavos", "diferencaCentavos", "fundoCentavos", "anteriorCentavos"];
 const OCULTO_ATE_RECONTAR = "Valor escondido até a recontagem dos envelopes deste caixa (decisão 0069).";
 
 /** Os detalhes sem o valor: o resto (quem, o quê, motivo, envelope) continua. */
@@ -92,30 +97,25 @@ function semOValor(detalhes: unknown): Record<string, unknown> {
   return { ...d, oculto: OCULTO_ATE_RECONTAR };
 }
 
-/** Quais dos registros já podem mostrar o valor (a recontagem aconteceu). */
+/**
+ * Quais dos registros já podem mostrar o valor: o caixa deles fechou e não está mais cego (todos os envelopes dele, e do
+ * anterior do terminal, recontados).
+ */
 async function liberados(db: Banco, deps: { tipo: string; id: number }[]): Promise<Set<string>> {
   const ids = (t: string) => [...new Set(deps.filter((x) => x.tipo === t).map((x) => x.id))];
-  const pendente = (sessao: ReturnType<typeof sql>) => sql`EXISTS (SELECT 1 FROM caixa_envelope en WHERE en.sessao_id = ${sessao}
-    AND NOT EXISTS (SELECT 1 FROM caixa_envelope_recontagem r WHERE r.envelope_id = en.id))`;
+  const livre = (s: ReturnType<typeof sql>) => sql`(${s}.fechada_em IS NOT NULL AND NOT ${caixaCego(sql`${s}.id`)})`;
   const r = await sql<{ chave: string }>`
-    SELECT 'movimento:' || en.movimento_id AS chave FROM caixa_envelope en JOIN caixa_envelope_recontagem r ON r.envelope_id = en.id
-      WHERE en.movimento_id = ANY(${ids("movimento")}::int[])
+    SELECT 'sessao:' || s.id AS chave FROM caixa_sessao s WHERE s.id = ANY(${ids("sessao")}::int[]) AND ${livre(sql`s`)}
     UNION ALL
-    SELECT 'envelope:' || r.envelope_id FROM caixa_envelope_recontagem r WHERE r.envelope_id = ANY(${ids("envelope")}::int[])
+    SELECT 'envelope:' || en.id FROM caixa_envelope en JOIN caixa_sessao s ON s.id = en.sessao_id WHERE en.id = ANY(${ids("envelope")}::int[]) AND ${livre(sql`s`)}
     UNION ALL
-    SELECT 'sessao:' || s.id FROM caixa_sessao s WHERE s.id = ANY(${ids("sessao")}::int[]) AND s.fechada_em IS NOT NULL AND NOT ${pendente(sql`s.id`)}
-    UNION ALL
-    SELECT 'pedido:' || p.id FROM caixa_autorizacao_pedido p JOIN caixa_sessao s ON s.id = p.sessao_id
-      WHERE p.id = ANY(${ids("pedido")}::int[]) AND (
-        EXISTS (SELECT 1 FROM caixa_autorizacao_uso x JOIN caixa_envelope en ON x.alvo_tipo = 'caixa_movimento' AND en.movimento_id::text = x.alvo_id
-                JOIN caixa_envelope_recontagem rc ON rc.envelope_id = en.id WHERE x.pedido_id = p.id)
-        OR (NOT EXISTS (SELECT 1 FROM caixa_autorizacao_uso x WHERE x.pedido_id = p.id) AND s.fechada_em IS NOT NULL AND NOT ${pendente(sql`s.id`)}))`.execute(db);
+    SELECT 'pedido:' || p.id FROM caixa_autorizacao_pedido p JOIN caixa_sessao s ON s.id = p.sessao_id WHERE p.id = ANY(${ids("pedido")}::int[]) AND ${livre(sql`s`)}`.execute(db);
   return new Set(r.rows.map((x) => x.chave));
 }
 
 /**
  * Auditoria (RC-17). Sangria cega (decisão 0069): para quem pode recontar envelopes (qualquer cargo vigente com
- * `caixa.conferir`), o valor da sangria e os números da gaveta saem sem o valor até a recontagem; o registro continua na
+ * `caixa.conferir`) e não é sócio, os valores em espécie de um caixa saem sem o valor até a recontagem (H8); o registro continua na
  * lista (quem fez, o quê, quando, o motivo). A conta do funcionário é dado do financeiro (decisão 0044): para quem não tem
  * `funcionarios.consumo` (o gerente que não é sócio), o registro continua na lista (quem fez, o quê e quando), mas sem os
  * detalhes (valores, saldo, forma, funcionário) e sem o alvo quando o alvo é a pessoa.
@@ -150,7 +150,9 @@ export async function consultarAuditoria(db: Banco, ator: Ator | null, filtros: 
   const lidas = await q.orderBy("auditoria.id", "desc").limit(f.limite).execute();
   const deps = lidas.map((l) => dependeDaRecontagem(l));
   let linhas = lidas;
-  if (deps.some((x) => x) && (await recontaNaLoja(db, quem.usuarioId, null))) {
+  // Os sócios veem tudo sobre dinheiro; quem reconta e não é sócio (gerente, administrador) não vê até a recontagem.
+  const leitor = deps.some((x) => x) ? await leitorDoCaixa(db, quem.usuarioId, null) : null;
+  if (leitor && leitor.reconta && !leitor.socio) {
     const ok = await liberados(db, deps.filter((x) => x !== null));
     linhas = lidas.map((l, i) => {
       const dep = deps[i];

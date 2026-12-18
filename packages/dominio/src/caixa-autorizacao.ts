@@ -12,7 +12,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { sessaoAbertaDe } from "./caixa";
-import { recontaNaLoja } from "./caixa-cego";
+import { leitorDoCaixa, type LeitorDoCaixa } from "./caixa-cego";
 import { calcularConta } from "./caixa-conta";
 import { NOME_DA_FORMA, parteEmCentavos, reais, SANGRIA_SEM_VALOR, type FormaDePagamento, type PedidoDeAutorizacao } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
@@ -191,7 +191,7 @@ function resumoDaQuitacao(completo: { nome: string; forma: FormaDePagamento } | 
  * Quem lê, para esconder o valor da sangria (decisão 0069): `reconta` diz se a pessoa pode recontar envelopes na loja.
  * Sem leitor (o próprio caixa acompanhando o pedido dele), nada se esconde: foi ele quem digitou o valor.
  */
-type Leitor = { usuarioId: number; reconta: boolean };
+type Leitor = LeitorDoCaixa;
 
 /** `verConta`: quem lê tem funcionarios.consumo (vê de quem é a quitação no estorno de quitação). */
 async function lerPedidos(
@@ -245,13 +245,14 @@ async function lerPedidos(
     LEFT JOIN usuario fu ON fu.id = q.funcionario_id
     WHERE ${filtro} ORDER BY p.id DESC LIMIT 50`.execute(db);
   return r.rows.map((x) => {
-    const escondido = !!leitor?.reconta && x.operacao === "sangria" && !x.liberado && !x.conhece;
+    // Os sócios veem tudo sobre dinheiro (responsável, 18/12/2026): nada escondido e nada gravado como "viu".
+    const escondido = !!leitor?.reconta && !leitor.socio && x.operacao === "sangria" && !x.liberado && !x.conhece;
     return {
     id: x.id,
     resumo: escondido ? SANGRIA_SEM_VALOR : x.q_valor !== null ? resumoDaQuitacao(verConta && x.q_nome && x.q_forma ? { nome: x.q_nome, forma: x.q_forma } : null, x.q_valor) : x.resumo,
     valorEscondido: escondido,
     // O valor da sangria vai a quem lê antes da recontagem (quem não reconta, como o supervisor): fica gravado também.
-    recebeValorAgora: !!leitor && x.operacao === "sangria" && !x.liberado && !x.conhece && !escondido,
+    recebeValorAgora: !!leitor && !leitor.socio && x.operacao === "sangria" && !x.liberado && !x.conhece && !escondido,
     operacao: x.operacao,
     sessaoId: x.sessao_id,
     pedidoPor: x.nome,
@@ -305,7 +306,7 @@ export async function listarAutorizacoes(db: Banco, ator: Ator | null): Promise<
     db,
     sql`p.unidade_id = ${quem.unidadeId} AND p.pedido_por <> ${quem.usuarioId} AND p.criado_em > clock_timestamp() - interval '1 day'`,
     pode(quem.cargoAtivo, "funcionarios.consumo"),
-    { usuarioId: quem.usuarioId, reconta: await recontaNaLoja(db, quem.usuarioId, quem.unidadeId) },
+    await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId),
   );
   // Quem recebeu o valor de uma sangria antes da recontagem fica entre os que viram (se um dia puder recontar, não
   // reconta esse envelope).
@@ -318,20 +319,25 @@ export async function listarAutorizacoes(db: Banco, ator: Ator | null): Promise<
 /**
  * "Ver o valor" de um pedido de sangria, para aprovar (decisão 0069). Só quem aprova (supervisor ou gerente da loja, não
  * quem pediu) e só enquanto o pedido espera. Fica gravado quem viu: essa pessoa não reconta o envelope da sangria
- * (código e banco, `caixa_conhece_a_sangria`). Repetir devolve o mesmo.
+ * (código e banco, `caixa_conhece_a_sangria`). Repetir devolve o mesmo. Os sócios já veem o valor (nada é gravado);
+ * quem não reconta (o supervisor) também já vê, e fica gravado.
  */
 export async function verValorDaAutorizacao(db: Banco, ator: Ator | null, dados: unknown): Promise<PedidoDeAutorizacao> {
   const quem = await daUnidade(db, ator, "caixa.autorizar");
   const p = z.object({ id: idPositivo }).strict().safeParse(dados);
   if (!p.success) throw new ErroDeRegra("dados_invalidos", "Pedido inválido.");
   const id = p.data.id;
-  const leitor = { usuarioId: quem.usuarioId, reconta: await recontaNaLoja(db, quem.usuarioId, quem.unidadeId) };
+  const leitor = await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId);
   const verConta = pode(quem.cargoAtivo, "funcionarios.consumo");
   return db.transaction().execute(async (trx) => {
     await sql`SELECT 1 FROM caixa_autorizacao_pedido WHERE id = ${id} FOR UPDATE`.execute(trx);
     const x = (await lerPedidos(trx, sql`p.id = ${id}`, verConta, leitor))[0];
     if (!x || x.unidadeId !== quem.unidadeId || x.pedidoPorId === quem.usuarioId) throw new ErroDeRegra("nao_encontrado", "Pedido não encontrado.");
-    if (!x.valorEscondido) return publico(x);
+    if (!x.valorEscondido) {
+      // Quem não reconta (o supervisor) recebe o valor direto: fica gravado como quem viu (H5). Os sócios, não.
+      if (x.recebeValorAgora) await sql`INSERT INTO caixa_autorizacao_visto (pedido_id, usuario_id) VALUES (${id}, ${quem.usuarioId}) ON CONFLICT DO NOTHING`.execute(trx);
+      return publico(x);
+    }
     if (!(await podeLiberar(trx, quem.usuarioId, quem.unidadeId))) {
       await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.autorizar", resultado: "recusado", alvoTipo: "caixa_autorizacao", alvoId: id, detalhes: { operacao: "ver_valor", motivo: "sem_cargo" }, ip: quem.ip });
       throw new ErroDeRegra("sem_permissao", "Só quem aprova (o supervisor ou o gerente desta loja) vê o valor antes da recontagem.");
@@ -351,6 +357,7 @@ export async function responderAutorizacao(db: Banco, ator: Ator | null, dados: 
   const p = esquemaResponder.safeParse(dados);
   if (!p.success) throw new ErroDeRegra("dados_invalidos", "Resposta inválida.");
   const d = p.data;
+  const leitorDeQuemResponde = await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId);
   await db.transaction().execute(async (trx) => {
     await sql`SELECT 1 FROM caixa_autorizacao_pedido WHERE id = ${d.id} FOR UPDATE`.execute(trx);
     const x = (await lerPedidos(trx, sql`p.id = ${d.id}`))[0];
@@ -365,10 +372,10 @@ export async function responderAutorizacao(db: Banco, ator: Ator | null, dados: 
     if (x.situacao !== "esperando") throw new ErroDeRegra("conflito", "Este pedido já foi respondido.");
     await sql`INSERT INTO caixa_autorizacao_resposta (pedido_id, aprovado, por) VALUES (${d.id}, ${d.aprovado}, ${quem.usuarioId})`.execute(trx);
     // Quem responde a uma sangria conhece o valor (decisão 0069): também fica entre os que viram.
-    if (x.operacao === "sangria") await sql`INSERT INTO caixa_autorizacao_visto (pedido_id, usuario_id) VALUES (${d.id}, ${quem.usuarioId}) ON CONFLICT DO NOTHING`.execute(trx);
+    if (x.operacao === "sangria" && !leitorDeQuemResponde.socio) await sql`INSERT INTO caixa_autorizacao_visto (pedido_id, usuario_id) VALUES (${d.id}, ${quem.usuarioId}) ON CONFLICT DO NOTHING`.execute(trx);
     await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.autorizar", resultado: "permitido", alvoTipo: "caixa_autorizacao", alvoId: d.id, detalhes: { aprovado: d.aprovado, resumo: x.resumo, pedidoPor: x.pedidoPorId }, ip: quem.ip });
   });
-  return lerPedido(db, d.id, pode(quem.cargoAtivo, "funcionarios.consumo"), { usuarioId: quem.usuarioId, reconta: await recontaNaLoja(db, quem.usuarioId, quem.unidadeId) });
+  return lerPedido(db, d.id, pode(quem.cargoAtivo, "funcionarios.consumo"), leitorDeQuemResponde);
 }
 
 /**

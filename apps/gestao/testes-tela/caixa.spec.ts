@@ -161,7 +161,8 @@ test("o gerente reconta os envelopes, vê o fechamento com diferença e confere 
   await expect(recontar.locator(".janela__cabeca")).not.toContainText("R$");
   await recontar.getByTestId("recontado-1000").fill("3");
   await recontar.getByTestId("gravar-recontagem").click();
-  await expect(page.getByText(`Envelope ${numero} conferido: R$ 30,00, igual ao declarado.`)).toBeVisible();
+  // Decisão 0069 (H8): com a sangria ainda no cofre, o resultado deste envelope também espera (não revela o outro).
+  await expect(page.getByText(`Envelope ${numero} recontado. O resultado aparece quando todos os envelopes deste caixa forem recontados.`)).toBeVisible();
   // O envelope da sangria também, às cegas.
   await page.getByTestId(`envelope-${daSangria}`).getByRole("button", { name: `Recontar o envelope ${daSangria}` }).click();
   await expect(recontar).toBeVisible();

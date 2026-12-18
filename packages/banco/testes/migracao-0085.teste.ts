@@ -5,7 +5,8 @@
  *     e as duas regras novas (recontagem e conferência);
  *   - volta: as duas regras voltam ao texto da 0048 e da 0049, letra por letra; quem viu o valor fica na tabela de arquivo
  *     (nada se apaga, RC-17);
- *   - ida de novo: o mesmo da primeira ida.
+ *   - ida de novo: o mesmo da primeira ida, e quem viu volta do arquivo para a tabela;
+ *   - segunda volta e terceira ida: sem erro, e nada se perde.
  * O comportamento (quem reconta, quando a conferência sai) está em packages/dominio/testes/sangria-cega.teste.ts.
  * As migrações que vieram depois da 0085 são desfeitas no começo e refeitas junto em cada ida. Só dados fictícios.
  */
@@ -89,8 +90,10 @@ describe("migração 0085: sangria cega até a recontagem, ida, volta e ida", ()
       const novas = await regras();
       expect(novas.find((x) => x.f === "caixa_envelope_recontagem_regra()")!.def).toMatch(/caixa_conhece_a_sangria/);
       expect(novas.find((x) => x.f === "caixa_conferencia_outro()")!.def).toMatch(/Reconte antes os envelopes deste caixa/);
+      // As duas regras (gatilhos) com o search_path fixo.
+      const config = await q<{ f: string; config: string[] | null }>("SELECT f::text AS f, p.proconfig AS config FROM unnest($1::regprocedure[]) AS f JOIN pg_proc p ON p.oid = f ORDER BY 1", [REGRAS]);
+      for (const x of config) expect(x.config, x.f).toEqual(["search_path=pg_catalog, public, pg_temp"]);
       // Só inserção.
-      await expect(q("UPDATE caixa_autorizacao_visto SET em = now()")).resolves.toBeDefined(); // nenhuma linha: nada a recusar
       await expect(q("TRUNCATE caixa_autorizacao_visto")).rejects.toThrow();
     };
 
@@ -117,6 +120,7 @@ describe("migração 0085: sangria cega até a recontagem, ida, volta e ida", ()
     )[0]!.id;
     await q("INSERT INTO caixa_autorizacao_visto (pedido_id, usuario_id) VALUES ($1, $2)", [pedido, pessoa]);
     await expect(q("DELETE FROM caixa_autorizacao_visto")).rejects.toThrow();
+    await expect(q("UPDATE caixa_autorizacao_visto SET em = now()")).rejects.toThrow();
 
     await volta();
     expect(await regras()).toEqual(antes);
@@ -126,5 +130,18 @@ describe("migração 0085: sangria cega até a recontagem, ida, volta e ida", ()
 
     await ida();
     await conferirIda();
+    // Quem viu voltou do arquivo para a tabela (a regra da recontagem volta a valer para ele); o arquivo continua.
+    expect(await q("SELECT pedido_id, usuario_id FROM caixa_autorizacao_visto")).toEqual([{ pedido_id: pedido, usuario_id: pessoa }]);
+    expect(await q("SELECT pedido_id, usuario_id FROM caixa_autorizacao_visto_arquivo_0085")).toEqual([{ pedido_id: pedido, usuario_id: pessoa }]);
+    // Uma linha nova depois da ida; segunda volta e terceira ida: as duas linhas ficam no arquivo e voltam para a tabela.
+    const outro = (await q<{ id: number }>("INSERT INTO usuario (nome, login, senha_hash) VALUES ('m85.gerente', 'm85.gerente', NULL) RETURNING id"))[0]!.id;
+    await q("INSERT INTO caixa_autorizacao_visto (pedido_id, usuario_id) VALUES ($1, $2)", [pedido, outro]);
+    await volta();
+    expect(await regras()).toEqual(antes);
+    const ambas = [{ pedido_id: pedido, usuario_id: pessoa }, { pedido_id: pedido, usuario_id: outro }].sort((a, b) => a.usuario_id - b.usuario_id);
+    expect(await q("SELECT pedido_id, usuario_id FROM caixa_autorizacao_visto_arquivo_0085 ORDER BY usuario_id")).toEqual(ambas);
+    await ida();
+    await conferirIda();
+    expect(await q("SELECT pedido_id, usuario_id FROM caixa_autorizacao_visto ORDER BY usuario_id")).toEqual(ambas);
   });
 });

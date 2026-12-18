@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Aviso, Botao } from "@erp/interface";
 import { NOME_DA_FORMA, reais, type ResumoDoDia as Resumo } from "@erp/dominio/caixa";
+import { reaisOu } from "./comum";
 import { chamar } from "../chamar";
 import { Campo } from "../Campo";
 
@@ -46,12 +47,12 @@ export function ResumoDoDia() {
         <dl className="cx-resumo fc-resumo">
           <div>
             <dt>Recebido (já sem os estornos)</dt>
-            <dd data-testid="resumo-recebido">{reais(r.recebidoCentavos)}</dd>
+            <dd data-testid="resumo-recebido">{reaisOu(r.recebidoCentavos)}</dd>
           </div>
           {r.recebido.map((x) => (
             <div key={x.forma}>
               <dt>{NOME_DA_FORMA[x.forma]}</dt>
-              <dd>{reais(x.centavos)}</dd>
+              <dd>{reaisOu(x.centavos)}</dd>
             </div>
           ))}
           <div>
@@ -65,7 +66,7 @@ export function ResumoDoDia() {
           <div>
             <dt>Estornos</dt>
             <dd>
-              {r.estornos} ({reais(r.estornadoCentavos)})
+              {r.estornos} ({reaisOu(r.estornadoCentavos)})
             </dd>
           </div>
           <div>

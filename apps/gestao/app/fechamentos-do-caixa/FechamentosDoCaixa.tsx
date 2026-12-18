@@ -35,7 +35,7 @@ import {
   type Ordem,
 } from "../lista-padrao";
 import { CaixasAbertos } from "./CaixasAbertos";
-import { DEPOIS_DA_RECONTAGEM, diaDe, horaDe, quandoDe, Selo, seloDaDiferenca, seloDaRecontagem, seloDoFechamento, somar } from "./comum";
+import { DEPOIS_DA_RECONTAGEM, diaDe, horaDe, quandoDe, reaisOu, Selo, seloDaDiferenca, seloDaRecontagem, seloDoFechamento, somarOu } from "./comum";
 import { ResumoDoDia } from "./ResumoDoDia";
 
 type Visao = "para_conferir" | "todos";
@@ -289,14 +289,14 @@ function Totais({ linhas, total }: { linhas: TotalPorForma[]; total?: boolean })
     <>
       <ul className="fc-linhas">
         {linhas.map((l) => (
-          <Linha key={`${l.forma}-${l.bandeira ?? ""}`} rotulo={`${NOME_DA_FORMA[l.forma]}${l.bandeira ? ` ${l.bandeira}` : ""} (${l.quantidade})`} valor={reais(l.centavos)} />
+          <Linha key={`${l.forma}-${l.bandeira ?? ""}`} rotulo={`${NOME_DA_FORMA[l.forma]}${l.bandeira ? ` ${l.bandeira}` : ""} (${l.quantidade})`} valor={reaisOu(l.centavos)} />
         ))}
       </ul>
       {total && linhas.length > 1 && (
         <p className="fc-total">
           <span>Total recebido</span>
           <strong className="fc-numero" data-testid="total-recebido">
-            {reais(somar(linhas.map((l) => l.centavos)))}
+            {reaisOu(somarOu(linhas.map((l) => l.centavos)))}
           </strong>
         </p>
       )}
@@ -382,8 +382,8 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
         <div className="fc-relatorio" data-testid="relatorio">
           <Bloco titulo="Dinheiro na gaveta">
             <ul className="fc-linhas">
-              <Linha rotulo="Fundo de troco" apoio={`Aberto em ${quandoDe(r.abertaEm)}`} valor={reais(r.fundoCentavos)} />
-              <Linha rotulo="Ficou de troco" apoio="Para o próximo caixa" valor={reais(r.deixadoCentavos)} />
+              <Linha rotulo="Fundo de troco" apoio={`Aberto em ${quandoDe(r.abertaEm)}`} valor={reaisOu(r.fundoCentavos)} />
+              <Linha rotulo="Ficou de troco" apoio="Para o próximo caixa" valor={reaisOu(r.deixadoCentavos)} />
             </ul>
             {r.anteriorCentavos !== null && r.anteriorCentavos !== r.fundoCentavos && (
               <p className="fc-nota">
@@ -392,8 +392,9 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
             )}
             {r.esperadoCentavos === null || r.contadoCentavos === null ? (
               <p className="fc-nota" data-testid="gaveta-cega">
-                Esperado, contado e diferença aparecem depois que os envelopes deste caixa forem recontados no Cofre. Até lá ninguém vê
-                esses números (com eles daria para saber o valor dos envelopes), e o fechamento não é conferido.
+                Esperado, contado, diferença e o dinheiro em espécie (fundo, troco, recebido em dinheiro, suprimentos, sangrias e
+                estornos) aparecem depois que os envelopes deste caixa forem recontados no Cofre. Até lá só os sócios veem esses números
+                (com eles daria para saber o valor dos envelopes), e o fechamento não é conferido.
               </p>
             ) : (
               <div className="fc-apuracao">
@@ -484,7 +485,7 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
                     key={`e${i}`}
                     rotulo={`Estorno ${NOME_DA_FORMA[x.forma]}, comanda ${x.pedidoId}`}
                     apoio={`${horaDe(x.em)}. ${x.motivo}. ${autorizou(x.autorizadoPor)}`}
-                    valor={reais(x.centavos)}
+                    valor={reaisOu(x.centavos)}
                   />
                 ))}
                 {r.descontos.map((x, i) => (
@@ -513,7 +514,7 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
             <Bloco titulo="Quitações de funcionário estornadas">
               <ul className="fc-linhas">
                 {r.estornosDeQuitacao.map((x, i) => (
-                  <Linha key={i} rotulo={`${x.funcionario}, ${x.forma}`} apoio={`${horaDe(x.em)}. ${x.motivo}. ${autorizou(x.autorizadoPor)}`} valor={reais(x.centavos)} />
+                  <Linha key={i} rotulo={`${x.funcionario}, ${x.forma}`} apoio={`${horaDe(x.em)}. ${x.motivo}. ${autorizou(x.autorizadoPor)}`} valor={reaisOu(x.centavos)} />
                 ))}
               </ul>
             </Bloco>

@@ -16,7 +16,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { decidirConferencia, dinheiroEsperado, registrarConferido } from "./caixa";
-import { envelopeEsperando } from "./caixa-cego";
+import { caixaCego, envelopeEsperando, leitorDoCaixa, type LeitorDoCaixa } from "./caixa-cego";
 import { DINHEIRO, MAX_POR_CEDULA, NOME_DA_FORMA, reais, somarContagem, type CaixaAberto, type EnvelopeDoCofre, type ResumoDoDia, type RecontagemDoEnvelope, type ResultadoDaSurpresa } from "./caixa-comum";
 import type { FechamentoNaLista, FormaDePagamento, RelatorioDoFechamento, SituacaoDoFechamento, TotalPorForma } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
@@ -50,33 +50,41 @@ type LinhaFechamento = {
   automatica: boolean | null;
   /** Algum envelope deste caixa espera a recontagem (decisão 0069). */
   esperando: boolean;
+  /** Os números de dinheiro esperam (H8): algum envelope deste caixa, ou do anterior do terminal, espera a recontagem. */
+  cego: boolean;
 };
 
 const situacao = (l: LinhaFechamento): SituacaoDoFechamento =>
   l.esperando ? "esperando_recontagem" : l.automatica === null ? "para_conferir" : l.automatica ? "conferido" : "conferido_pelo_gerente";
 
+/** Para esta pessoa, os números de dinheiro deste caixa ficam escondidos agora (decisão 0069; os sócios veem tudo). */
+const escondeDe = (l: { cego: boolean }, leitor: LeitorDoCaixa) => l.cego && !leitor.socio;
+
 /**
  * Decisão 0069 (sangria cega): enquanto algum envelope do caixa espera a recontagem, esperado, contado e diferença não
- * saem do servidor, para ninguém. Contado menos o troco é o envelope do fechamento; o esperado desconta as sangrias; a
- * diferença junta os dois. Depois da recontagem de todos, voltam.
+ * saem do servidor para quem não é sócio. Contado menos o troco é o envelope do fechamento; o esperado desconta as
+ * sangrias; a diferença junta os dois. Depois da recontagem de todos, voltam.
  */
-const naLista = (l: LinhaFechamento): FechamentoNaLista => ({
-  sessaoId: l.sessao_id,
-  terminal: l.terminal,
-  operador: l.operador,
-  abertaEm: l.aberta_em.toISOString(),
-  fechadaEm: l.fechada_em.toISOString(),
-  esperadoCentavos: l.esperando ? null : l.esperado,
-  contadoCentavos: l.esperando ? null : l.contado,
-  diferencaCentavos: l.esperando ? null : l.diferenca,
-  toleranciaCentavos: l.tolerancia,
-  situacao: situacao(l),
-});
+const naLista = (l: LinhaFechamento, leitor: LeitorDoCaixa): FechamentoNaLista => {
+  const esconde = escondeDe(l, leitor);
+  return {
+    sessaoId: l.sessao_id,
+    terminal: l.terminal,
+    operador: l.operador,
+    abertaEm: l.aberta_em.toISOString(),
+    fechadaEm: l.fechada_em.toISOString(),
+    esperadoCentavos: esconde ? null : l.esperado,
+    contadoCentavos: esconde ? null : l.contado,
+    diferencaCentavos: esconde ? null : l.diferenca,
+    toleranciaCentavos: l.tolerancia,
+    situacao: situacao(l),
+  };
+};
 
 const consultaBase = (unidadeId: number) => sql`
   SELECT s.id AS sessao_id, t.nome AS terminal, u.nome AS operador, s.operador_id, s.aberta_em, s.fechada_em,
     a.esperado_centavos AS esperado, f.contado_centavos AS contado, a.diferenca_centavos AS diferenca,
-    a.tolerancia_centavos AS tolerancia, c.automatica, ${envelopeEsperando(sql`s.id`)} AS esperando
+    a.tolerancia_centavos AS tolerancia, c.automatica, ${envelopeEsperando(sql`s.id`)} AS esperando, ${caixaCego(sql`s.id`)} AS cego
   FROM caixa_sessao s
   JOIN caixa_terminal t ON t.id = s.terminal_id
   JOIN usuario u ON u.id = s.operador_id
@@ -110,7 +118,8 @@ export async function listarFechamentos(db: Banco, ator: Ator | null, filtro: un
     ${f.situacao === "para_conferir" ? sql`AND (c.sessao_id IS NULL OR ${envelopeEsperando(sql`s.id`)})` : sql``}
     ${f.dia ? sql`AND (s.fechada_em AT TIME ZONE 'America/Sao_Paulo')::date = ${f.dia}::date` : sql``}
     ORDER BY s.fechada_em DESC, s.id DESC LIMIT 100`.execute(db);
-  return r.rows.map(naLista);
+  const leitor = await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId);
+  return r.rows.map((l) => naLista(l, leitor));
 }
 
 /** Relatório de um fechamento (RC-13 §5). A leitura fica na auditoria. */
@@ -121,6 +130,11 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
   const id = p.data.sessaoId;
   const l = (await sql<LinhaFechamento>`${consultaBase(quem.unidadeId)} AND s.id = ${id}`.execute(db)).rows[0];
   if (!l) throw new ErroDeRegra("nao_encontrado", "Fechamento não encontrado.");
+  const leitor = await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId);
+  // Decisão 0069 (H8): para quem não é sócio, nenhum número de dinheiro em espécie deste caixa até todos os envelopes
+  // (dele e do caixa anterior do terminal) serem recontados. Pix e cartão continuam.
+  const esconde = escondeDe(l, leitor);
+  const emEspecie = (forma: string, centavos: number) => (esconde && forma === "dinheiro" ? null : centavos);
   const s = (
     await sql<{
       fundo: number;
@@ -135,7 +149,7 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
        FROM caixa_sessao s JOIN caixa_fechamento f ON f.sessao_id = s.id WHERE s.id = ${id}`.execute(db)
   ).rows[0]!;
   const totais = (rows: { forma: FormaDePagamento; bandeira: string | null; quantidade: string; centavos: string }[]): TotalPorForma[] =>
-    rows.map((x) => ({ forma: x.forma, bandeira: x.bandeira, quantidade: Number(x.quantidade), centavos: Number(x.centavos) }));
+    rows.map((x) => ({ forma: x.forma, bandeira: x.bandeira, quantidade: Number(x.quantidade), centavos: emEspecie(x.forma, Number(x.centavos)) }));
   const recebido = totais(
     (
       await sql<{ forma: FormaDePagamento; bandeira: string | null; quantidade: string; centavos: string }>`
@@ -186,7 +200,7 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
       SELECT c.contado_centavos AS contado, c.esperado_centavos AS esperado, c.diferenca_centavos AS diferenca, u.nome AS por, c.em
       FROM caixa_contagem_surpresa c JOIN usuario u ON u.id = c.por WHERE c.sessao_id = ${id} ORDER BY c.id`.execute(db)
     // Decisão 0069: o esperado de uma contagem surpresa desconta as sangrias feitas antes dela.
-  ).rows.map((c) => (l.esperando ? { contadoCentavos: null, esperadoCentavos: null, diferencaCentavos: null, por: c.por, em: c.em.toISOString() } : { contadoCentavos: c.contado, esperadoCentavos: c.esperado, diferencaCentavos: c.diferenca, por: c.por, em: c.em.toISOString() }));
+  ).rows.map((c) => (esconde ? { contadoCentavos: null, esperadoCentavos: null, diferencaCentavos: null, por: c.por, em: c.em.toISOString() } : { contadoCentavos: c.contado, esperadoCentavos: c.esperado, diferencaCentavos: c.diferenca, por: c.por, em: c.em.toISOString() }));
   const pend = (await sql<{ pedidos: number[]; motivo: string }>`SELECT pedidos, motivo FROM caixa_fechamento_pendencia WHERE sessao_id = ${id}`.execute(db)).rows[0];
   const estornosDeQuitacao = (
     await sql<{ funcionario: string; forma: string; centavos: number; motivo: string; autorizou: string; em: Date }>`
@@ -194,24 +208,31 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
       FROM funcionario_quitacao_estorno e JOIN funcionario_conta_quitacao q ON q.id = e.quitacao_id
       JOIN usuario f ON f.id = q.funcionario_id JOIN usuario a ON a.id = e.autorizado_por
       WHERE e.sessao_id = ${id} ORDER BY e.em`.execute(db)
-  ).rows.map((x) => ({ funcionario: pode(quem.cargoAtivo, "funcionarios.consumo") ? x.funcionario : "Funcionário", forma: x.forma, centavos: x.centavos, motivo: x.motivo, autorizadoPor: x.autorizou, em: x.em.toISOString() }));
+  ).rows.map((x) => ({ funcionario: pode(quem.cargoAtivo, "funcionarios.consumo") ? x.funcionario : "Funcionário", forma: x.forma, centavos: emEspecie(x.forma, x.centavos), motivo: x.motivo, autorizadoPor: x.autorizou, em: x.em.toISOString() }));
   const envelopes = (await lerEnvelopes(db, sql`en.sessao_id = ${id}`))
     .reverse()
     // Recontagem cega (decisão 0039; revisão da parte 7 da 0042): sem a recontagem, o relatório não traz o valor declarado.
-    .map((e) => ({ numero: e.numero, origem: e.origem, declaradoCentavos: e.recontagem ? e.valor : null, recontagem: e.recontagem }));
+    // Decisão 0069 (H8): nem o de um envelope já recontado enquanto outro do caixa espera (a não ser para os sócios).
+    .map((e) => ({
+      numero: e.numero,
+      origem: e.origem,
+      declaradoCentavos: leitor.socio || (e.recontagem && !esconde) ? e.valor : null,
+      recontagem: e.recontagem && esconde ? semNumeros(e.recontagem) : e.recontagem,
+    }));
   await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.fechamentos_ver", resultado: "permitido", alvoTipo: "caixa_sessao", alvoId: id, ip: quem.ip });
   return {
-    ...naLista(l),
-    fundoCentavos: s.fundo,
-    fundoDetalhe: s.fundo_detalhe,
-    anteriorCentavos: s.anterior,
-    justificativaDaAbertura: s.justificativa,
-    contadoDetalhe: l.esperando ? null : s.contado_detalhe,
-    deixadoCentavos: s.deixado,
-    deixadoDetalhe: s.deixado_detalhe,
+    ...naLista(l, leitor),
+    fundoCentavos: esconde ? null : s.fundo,
+    fundoDetalhe: esconde ? null : s.fundo_detalhe,
+    anteriorCentavos: esconde ? null : s.anterior,
+    // O motivo da abertura pode citar o valor do fundo.
+    justificativaDaAbertura: esconde && s.justificativa ? "Escondido até a recontagem dos envelopes." : s.justificativa,
+    contadoDetalhe: esconde ? null : s.contado_detalhe,
+    deixadoCentavos: esconde ? null : s.deixado,
+    deixadoDetalhe: esconde ? null : s.deixado_detalhe,
     recebido,
     quitacoes,
-    estornos: estornos.map((e) => ({ pedidoId: e.pedido_id, forma: e.forma, centavos: e.centavos, motivo: e.motivo, autorizadoPor: e.autorizou, em: e.em.toISOString() })),
+    estornos: estornos.map((e) => ({ pedidoId: e.pedido_id, forma: e.forma, centavos: emEspecie(e.forma, e.centavos), motivo: e.motivo, autorizadoPor: e.autorizou, em: e.em.toISOString() })),
     // Convênio de empresa (decisão 0047): empresa, pessoa e limite são do financeiro e dos sócios; o gerente vê só que houve.
     descontos: descontos.map((d) => ({
       pedidoId: d.pedido_id,
@@ -220,14 +241,15 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
       autorizadoPor: d.autorizou,
       em: d.em.toISOString(),
     })),
-    // Sangria com o envelope ainda no cofre: nem o número nem o valor (quem confere também reconta, às cegas).
+    // Sangria com o envelope ainda no cofre: nem o número nem o valor (quem confere também reconta, às cegas). Decisão 0069
+    // (H8): nenhum valor (sangria ou suprimento) enquanto o caixa está cego. Os sócios veem tudo.
     movimentos: movimentos.map((m) => ({
       tipo: m.tipo,
-      valorCentavos: m.para_recontar ? null : m.valor,
+      valorCentavos: leitor.socio ? m.valor : m.para_recontar || esconde ? null : m.valor,
       motivo: m.motivo,
       autorizadoPor: m.autorizou,
       em: m.em.toISOString(),
-      envelope: m.para_recontar ? null : m.envelope,
+      envelope: leitor.socio ? m.envelope : m.para_recontar ? null : m.envelope,
       paraRecontar: m.para_recontar,
     })),
     envelopes,
@@ -237,6 +259,7 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
     conferencia: conf ? { automatica: conf.automatica, justificativa: conf.justificativa, por: conf.por, em: conf.em.toISOString() } : null,
     podeConferir: !conf && !l.esperando && pode(quem.cargoAtivo, "caixa.conferir") && l.operador_id !== quem.usuarioId,
     esperandoRecontagem: l.esperando,
+    numerosEscondidos: esconde,
   };
 }
 
@@ -297,6 +320,8 @@ export async function conferirFechamento(db: Banco, ator: Ator | null, dados: un
 
 type LinhaEnvelope = Omit<EnvelopeDoCofre, "recontagem"> & {
   valor: number;
+  /** O caixa do envelope está cego (H8): outro envelope dele, ou do anterior do terminal, espera a recontagem. */
+  cego: boolean;
   movimentoId: number | null;
   operadorId: number;
   porId: number;
@@ -324,10 +349,11 @@ async function lerEnvelopes(db: Banco, filtro: ReturnType<typeof sql>, maisAntig
     observacao: string | null;
     recontou: string | null;
     recontado_em: Date | null;
+    cego: boolean;
   }>`
     SELECT en.id, en.numero, en.origem, en.sessao_id, en.movimento_id, t.nome AS terminal, u.nome AS operador, s.operador_id, en.por AS por_id, m.autorizado_por, en.em,
       en.valor_centavos AS valor, r.encontrado, r.contado_centavos AS contado, r.diferenca_centavos AS diferenca, r.observacao,
-      ur.nome AS recontou, r.em AS recontado_em
+      ur.nome AS recontou, r.em AS recontado_em, ${caixaCego(sql`en.sessao_id`)} AS cego
     FROM caixa_envelope en
     JOIN caixa_sessao s ON s.id = en.sessao_id
     JOIN caixa_terminal t ON t.id = s.terminal_id
@@ -349,6 +375,7 @@ async function lerEnvelopes(db: Banco, filtro: ReturnType<typeof sql>, maisAntig
     autorizadoPorId: x.autorizado_por,
     em: x.em.toISOString(),
     valor: x.valor,
+    cego: x.cego,
     recontagem:
       x.encontrado === null
         ? null
@@ -364,8 +391,15 @@ async function lerEnvelopes(db: Banco, filtro: ReturnType<typeof sql>, maisAntig
   }));
 }
 
-/** Sem a recontagem, o envelope vai sem valor: o gerente conta sem saber quanto deveria ter. */
-const paraOCofre = (e: LinhaEnvelope): EnvelopeDoCofre => ({
+/** A recontagem sem os números e sem a observação (que pode citar valores). */
+const semNumeros = (r: RecontagemDoEnvelope): RecontagemDoEnvelope => ({ ...r, declaradoCentavos: null, contadoCentavos: null, diferencaCentavos: null, observacao: null });
+
+/**
+ * Sem a recontagem, o envelope vai sem valor: o gerente conta sem saber quanto deveria ter. Decisão 0069 (H8): o resultado
+ * de uma recontagem também espera (sem números) enquanto outro envelope do caixa espera. Os sócios veem tudo, inclusive o
+ * declarado antes da recontagem.
+ */
+const paraOCofre = (e: LinhaEnvelope, leitor: LeitorDoCaixa): EnvelopeDoCofre => ({
   id: e.id,
   numero: e.numero,
   origem: e.origem,
@@ -373,7 +407,8 @@ const paraOCofre = (e: LinhaEnvelope): EnvelopeDoCofre => ({
   terminal: e.terminal,
   operador: e.operador,
   em: e.em,
-  recontagem: e.recontagem,
+  recontagem: e.recontagem && e.cego && !leitor.socio ? semNumeros(e.recontagem) : e.recontagem,
+  ...(leitor.socio ? { declaradoCentavos: e.valor } : {}),
 });
 
 /** Envelopes da loja: os que esperam a recontagem (mais antigos primeiro) ou todos. */
@@ -384,7 +419,8 @@ export async function listarEnvelopes(db: Banco, ator: Ator | null, filtro: unkn
   const pendentes = p.data.situacao === "para_recontar";
   // Pendentes: os mais antigos primeiro já na consulta (os 200 mais urgentes nunca somem da lista).
   const lista = await lerEnvelopes(db, pendentes ? sql`en.unidade_id = ${quem.unidadeId} AND r.envelope_id IS NULL` : sql`en.unidade_id = ${quem.unidadeId}`, pendentes);
-  return lista.map(paraOCofre);
+  const leitor = await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId);
+  return lista.map((e) => paraOCofre(e, leitor));
 }
 
 /** Tentativas sem observação antes de exigir a observação sempre. */
@@ -486,7 +522,7 @@ export async function recontarEnvelope(db: Banco, ator: Ator | null, dados: unkn
     // Caixa já fechado e este era o último envelope: agora sai a conferência (do sistema) ou o alerta da diferença.
     await decidirConferencia(trx, e.sessaoId);
   });
-  return paraOCofre((await lerEnvelopes(db, sql`en.id = ${d.envelopeId}`))[0]!);
+  return paraOCofre((await lerEnvelopes(db, sql`en.id = ${d.envelopeId}`))[0]!, await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId));
 }
 
 // ---------------------------------------------------------------- conferência surpresa (E18 parte 4)
@@ -577,15 +613,14 @@ export async function contagemSurpresa(db: Banco, ator: Ator | null, dados: unkn
     await sql`INSERT INTO caixa_contagem_surpresa (sessao_id, contado_centavos, contado_detalhe, esperado_centavos, diferenca_centavos, inicio_id, inicio, por)
       VALUES (${ini.sessao_id}, ${contado}, ${JSON.stringify(detalhe)}::jsonb, ${esperado}, ${diferenca}, ${d.inicioId}, ${ini.em}::timestamptz, ${quem.usuarioId})`.execute(trx);
     await auditar(trx, { usuarioId: quem.usuarioId, acao: "caixa.conferir", resultado: "permitido", alvoTipo: "caixa_sessao", alvoId: ini.sessao_id, detalhes: { operacao: "contagem_surpresa", contadoCentavos: contado, esperadoCentavos: esperado, inicioId: d.inicioId }, ip: quem.ip });
-    if (Math.abs(diferenca) > t)
-      await criarAlerta(trx, {
-        unidadeId: quem.unidadeId,
-        paraCargos: ["gerente_geral", "gerente", "dono", "administrador"],
-        tipo: "caixa.surpresa",
-        prioridade: "urgente",
-        texto: `Contagem surpresa no ${s.terminal} (${s.operador}) por ${quem.nome}: ${diferenca > 0 ? "sobra" : "falta"} de ${reais(Math.abs(diferenca))}.`,
-        dados: { sessaoId: ini.sessao_id },
-      });
+    if (Math.abs(diferenca) > t) {
+      // Decisão 0069: o valor vai só aos sócios (veem tudo); a gerência e o administrador, que recontam os envelopes deste
+      // caixa, recebem sem o valor (a diferença da contagem, com o que foi contado, diria o esperado).
+      const base = `Contagem surpresa no ${s.terminal} (${s.operador}) por ${quem.nome}: ${diferenca > 0 ? "sobra" : "falta"}`;
+      const alerta = { unidadeId: quem.unidadeId, tipo: "caixa.surpresa", prioridade: "urgente" as const, dados: { sessaoId: ini.sessao_id } };
+      await criarAlerta(trx, { ...alerta, paraCargos: ["gerente_geral", "dono"], texto: `${base} de ${reais(Math.abs(diferenca))}.` });
+      await criarAlerta(trx, { ...alerta, paraCargos: ["gerente", "administrador"], texto: `${base} acima da tolerância. O valor aparece no relatório do fechamento.` });
+    }
     return { sessaoId: ini.sessao_id, contadoCentavos: contado, esperadoCentavos: esperado, diferencaCentavos: diferenca, toleranciaCentavos: t };
   });
 }
@@ -597,7 +632,7 @@ export async function contagemSurpresa(db: Banco, ator: Ator | null, dados: unkn
  * interno (worker). "Recebido" é o que entrou de verdade: pagamentos não estornados (sem a venda na conta do
  * funcionário, que é fiado) mais as quitações da conta do funcionário não estornadas.
  */
-export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: string): Promise<ResumoDoDia> {
+export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: string, opcoes: { esconder?: boolean } = {}): Promise<ResumoDoDia> {
   // Intervalo do dia (usa os índices por data): da meia-noite à meia-noite seguinte, no fuso da loja.
   const ini = sql`(${dia}::date)::timestamp AT TIME ZONE 'America/Sao_Paulo'`;
   const fim = sql`(${dia}::date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo'`;
@@ -615,7 +650,7 @@ export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: strin
       ) x GROUP BY forma ORDER BY forma`.execute(db)
   ).rows.map((x) => ({ forma: x.forma, bandeira: null, quantidade: Number(x.quantidade), centavos: Number(x.centavos) }));
   const n = (
-    await sql<{ fiado: string; estornos: string; estornado: string; descontos: string; fechamentos: string; diferenca: string | null; para_conferir: string; envelopes: string }>`
+    await sql<{ fiado: string; estornos: string; estornado: string; descontos: string; fechamentos: string; diferenca: string; cego: boolean; para_conferir: string; envelopes: string }>`
       SELECT
         (SELECT coalesce(sum(p.valor_centavos), 0) FROM pedido_pagamento p JOIN caixa_sessao s ON s.id = p.sessao_id
           WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`p.em`)} AND p.forma = 'conta_funcionario'
@@ -629,25 +664,29 @@ export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: strin
         (SELECT count(*) FROM pedido_desconto d JOIN pedido p ON p.id = d.pedido_id
           WHERE p.unidade_id = ${unidadeId} AND d.tipo IN ('porcento', 'valor', 'cortesia', 'funcionario', 'convenio') AND ${noDia(sql`d.em`)})::text AS descontos,
         (SELECT count(*) FROM caixa_sessao s WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`s.fechada_em`)})::text AS fechamentos,
-        -- Decisão 0069: com algum fechamento do dia esperando a recontagem dos envelopes, a soma fica escondida.
-        CASE WHEN EXISTS (SELECT 1 FROM caixa_sessao s WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`s.fechada_em`)} AND ${envelopeEsperando(sql`s.id`)}) THEN NULL
-          ELSE (SELECT coalesce(sum(a.diferenca_centavos), 0) FROM caixa_apuracao a JOIN caixa_sessao s ON s.id = a.sessao_id
-          WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`s.fechada_em`)})::text END AS diferenca,
+        (SELECT coalesce(sum(a.diferenca_centavos), 0) FROM caixa_apuracao a JOIN caixa_sessao s ON s.id = a.sessao_id
+          WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`s.fechada_em`)})::text AS diferenca,
+        -- Decisão 0069 (H8): algum caixa do dia (aberto, aberto ou fechado no dia) cego, com envelope esperando.
+        EXISTS (SELECT 1 FROM caixa_sessao s WHERE s.unidade_id = ${unidadeId}
+          AND (s.fechada_em IS NULL OR ${noDia(sql`s.fechada_em`)} OR ${noDia(sql`s.aberta_em`)}) AND ${caixaCego(sql`s.id`)}) AS cego,
         (SELECT count(*) FROM caixa_apuracao a JOIN caixa_sessao s ON s.id = a.sessao_id
           WHERE s.unidade_id = ${unidadeId} AND NOT EXISTS (SELECT 1 FROM caixa_conferencia c WHERE c.sessao_id = a.sessao_id))::text AS para_conferir,
         (SELECT count(*) FROM caixa_envelope en WHERE en.unidade_id = ${unidadeId}
           AND NOT EXISTS (SELECT 1 FROM caixa_envelope_recontagem r WHERE r.envelope_id = en.id))::text AS envelopes`.execute(db)
   ).rows[0]!;
+  // Decisão 0069 (H8): para quem não é sócio, com algum caixa do dia esperando a recontagem, o dinheiro em espécie, o total
+  // recebido (o total menos Pix e cartão é o dinheiro), o estornado e a diferença somada ficam escondidos.
+  const esconde = !!opcoes.esconder && n.cego;
   return {
     dia,
-    recebido,
-    recebidoCentavos: recebido.reduce((t, x) => t + x.centavos, 0),
+    recebido: recebido.map((x) => (esconde && x.forma === "dinheiro" ? { ...x, centavos: null } : x)),
+    recebidoCentavos: esconde ? null : recebido.reduce((t, x) => t + (x.centavos ?? 0), 0),
     naContaDoFuncionarioCentavos: Number(n.fiado),
     estornos: Number(n.estornos),
-    estornadoCentavos: Number(n.estornado),
+    estornadoCentavos: esconde ? null : Number(n.estornado),
     descontos: Number(n.descontos),
     fechamentos: Number(n.fechamentos),
-    diferencaCentavos: n.diferenca === null ? null : Number(n.diferenca),
+    diferencaCentavos: esconde ? null : Number(n.diferenca),
     paraConferir: Number(n.para_conferir),
     envelopesParaRecontar: Number(n.envelopes),
   };
@@ -669,7 +708,15 @@ export async function resumoDoDia(db: Banco, ator: Ator | null, dados: unknown):
     .strict()
     .safeParse(dados);
   if (!p.success) throw new ErroDeRegra("dados_invalidos", "Dia inválido.");
-  return montarResumoDoDia(db, quem.unidadeId, p.data.dia ?? hojeNaLoja());
+  const leitor = await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId);
+  return montarResumoDoDia(db, quem.unidadeId, p.data.dia ?? hojeNaLoja(), { esconder: !leitor.socio });
+}
+
+const DEPOIS_DA_RECONTAGEM = "depois da recontagem dos envelopes";
+const valorOu = (c: number | null) => (c === null ? DEPOIS_DA_RECONTAGEM : reais(c));
+function textoDoResumo(r: ResumoDoDia): string {
+  const formas = r.recebido.map((x) => `${NOME_DA_FORMA[x.forma]} ${valorOu(x.centavos)}`).join(", ") || "nada recebido";
+  return `Resumo do caixa de hoje: recebido ${valorOu(r.recebidoCentavos)} (${formas}); na conta do funcionário ${reais(r.naContaDoFuncionarioCentavos)}; ${r.descontos} desconto(s); ${r.estornos} estorno(s); ${r.fechamentos} fechamento(s), diferença somada ${valorOu(r.diferencaCentavos)}; ${r.paraConferir} para conferir; ${r.envelopesParaRecontar} envelope(s) para recontar.`;
 }
 
 /** Worker, no fim do dia: o resumo vai como alerta informativo à gerência (sócio gerente e gerente), ao sócio investidor e ao administrador (uma vez). */
@@ -681,13 +728,19 @@ export async function enviarResumosDoDia(db: Banco): Promise<number> {
   ).rows;
   let enviados = 0;
   for (const { unidade_id } of unidades) {
-    const r = await montarResumoDoDia(db, unidade_id, dia);
-    const formas = r.recebido.map((x) => `${NOME_DA_FORMA[x.forma]} ${reais(x.centavos)}`).join(", ") || "nada recebido";
-    const texto = `Resumo do caixa de hoje: recebido ${reais(r.recebidoCentavos)} (${formas}); na conta do funcionário ${reais(r.naContaDoFuncionarioCentavos)}; ${r.descontos} desconto(s); ${r.estornos} estorno(s); ${r.fechamentos} fechamento(s), ${r.diferencaCentavos === null ? "diferença somada depois da recontagem dos envelopes" : `diferença somada ${reais(r.diferencaCentavos)}`}; ${r.paraConferir} para conferir; ${r.envelopesParaRecontar} envelope(s) para recontar.`;
+    // Decisão 0069: os sócios recebem tudo; a gerência e o administrador, sem o dinheiro em espécie enquanto algum caixa
+    // do dia espera a recontagem dos envelopes (H8).
+    const completo = textoDoResumo(await montarResumoDoDia(db, unidade_id, dia));
+    const semEspecie = textoDoResumo(await montarResumoDoDia(db, unidade_id, dia, { esconder: true }));
     const ok = await db.transaction().execute(async (trx) => {
       const v = await sql`INSERT INTO caixa_vigia_alerta (tipo, chave) VALUES ('resumo_do_dia', ${`${unidade_id}:${dia}`}) ON CONFLICT DO NOTHING RETURNING tipo`.execute(trx);
       if (!v.rows.length) return false;
-      await criarAlerta(trx, { unidadeId: unidade_id, paraCargos: ["gerente_geral", "gerente", "dono", "administrador"], tipo: "caixa.resumo_do_dia", prioridade: "informativo", texto, dados: { dia } });
+      const alerta = { unidadeId: unidade_id, tipo: "caixa.resumo_do_dia", prioridade: "informativo" as const, dados: { dia } };
+      if (completo === semEspecie) await criarAlerta(trx, { ...alerta, paraCargos: ["gerente_geral", "gerente", "dono", "administrador"], texto: completo });
+      else {
+        await criarAlerta(trx, { ...alerta, paraCargos: ["gerente_geral", "dono"], texto: completo });
+        await criarAlerta(trx, { ...alerta, paraCargos: ["gerente", "administrador"], texto: semEspecie });
+      }
       return true;
     });
     if (ok) enviados++;
