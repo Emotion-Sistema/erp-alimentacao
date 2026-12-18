@@ -26,6 +26,7 @@ import {
   limitarRequisicoes,
   mudarDadosDoCliente,
   pedirCodigoDeEntrada,
+  pedirDeNovoNaConta,
   resumoCurtoDoEmail,
   SESSAO_DIAS,
   sairDaContaDoCliente,
@@ -82,6 +83,8 @@ export const LIMITES_DA_CONTA = {
   mexer: { ip: 60, aparelho: 60, email: 0, todos: 20_000 },
   funcionario: { ip: 10, aparelho: 10, email: 0, todos: 600 },
   convenio: { ip: 10, aparelho: 10, email: 0, todos: 120 },
+  // "Pedir de novo" de um pedido da conta (E28 parte 2, decisão 0070): a revisão inteira de cada item.
+  pedirDeNovo: { ip: 30, aparelho: 30, email: 0, todos: 6_000 },
 } as const;
 type Grupo = keyof typeof LIMITES_DA_CONTA;
 
@@ -113,7 +116,7 @@ export async function verConta(req: Request): Promise<Response> {
   }
 }
 
-const ACOES = ["codigo", "entrar", "dados", "guardar", "sair", "sair-de-todos", "apagar", "funcionario", "funcionario-desligar", "convenio", "convenio-desligar", "acompanhar"] as const;
+const ACOES = ["codigo", "entrar", "dados", "guardar", "sair", "sair-de-todos", "apagar", "funcionario", "funcionario-desligar", "convenio", "convenio-desligar", "acompanhar", "pedir-de-novo"] as const;
 type AcaoDaConta = (typeof ACOES)[number];
 const GRUPO: Record<AcaoDaConta, Grupo> = {
   codigo: "codigo",
@@ -129,6 +132,8 @@ const GRUPO: Record<AcaoDaConta, Grupo> = {
   "convenio-desligar": "mexer",
   // Um link novo para um pedido da conta (E28, decisão 0068).
   acompanhar: "mexer",
+  // Os itens de um pedido da conta, conferidos agora (E28 parte 2, decisão 0070).
+  "pedir-de-novo": "pedirDeNovo",
 };
 
 /** POST /api/loja/conta/<ação>. */
@@ -173,6 +178,8 @@ export async function agirNaConta(req: Request, { params }: { params: Promise<{ 
         return json(await desligarContaDoConvenio(db, segredo));
       case "acompanhar":
         return json(await linkDoPedidoDaConta(db, segredo, corpo));
+      case "pedir-de-novo":
+        return json(await pedirDeNovoNaConta(db, segredo, corpo));
     }
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);

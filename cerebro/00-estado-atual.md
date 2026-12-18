@@ -3,6 +3,29 @@
 Atualizado em: 17/12/2026
 
 ## Em que pé estamos
+- **18/12/2026: E28 PARTE 2 (aplicativo instalável da loja) PRONTA NA BRANCH `feat/e28-aplicativo`** (decisão **0070**, **sem
+  migração**, papel `erp_loja` sem mudança; PR ainda não aberto). Manifesto completo (id, atalhos Cardápio e Meu pedido, os
+  3 ícones da marca que já existiam, tela cheia `standalone`; no iPhone, as marcas de tela cheia). Sem internet: o aviso
+  "Sem internet: o cardápio pode estar desatualizado; para pedir, conecte-se." e o "Pagar" travado (nenhuma chamada ao
+  servidor), também quando a rede não responde (o service worker marca o cardápio guardado com `x-loja-do-aparelho`);
+  a rede tem 3,5 s antes do guardado (abertura rápida); as outras páginas mostram `/sem-internet`; o logo da marca é
+  guardado. Último endereço: a conta já guardava no servidor; o do convidado fica só no aparelho (sem nome e telefone),
+  com a geração do PR 353, e sai com a conta. "Pedir de novo" em "Meu pedido" e em "Seus pedidos": o servidor confere os
+  itens AGORA (`revisarPedidoOnline`): o de preço mudado entra com o preço de agora e aviso, o indisponível não entra;
+  só leitura (RC-01); rotas `GET /api/loja/pedido/<segredo>/pedir-de-novo` (10/min por código) e
+  `POST /api/loja/conta/pedir-de-novo`. O bloco "Pedir de novo" da conta virou "Último carrinho". **H1 a H12 da 0070
+  esperam o "ok".** Falta a parte 3 (avisos por notificação).
+  Testes: `loja-pedir-de-novo.teste.ts` (PostgreSQL real, papel `erp_loja`), `pedir-de-novo-api.teste.ts`,
+  `service-worker.teste.ts` e a tela `loja-aplicativo.spec.ts` (celular claro e computador escuro, sem rede, rede que não
+  responde, rede lenta). 17 mutações vermelhas (link sem validade, conta de outro, preço antigo, sem aviso de preço,
+  indisponível entrando, sem limite por código, 404 diferente, conta sem limite próprio, service worker guardando a conta,
+  "Pagar" saindo sem internet, endereço sem geração, "Sair" deixando o endereço, "Pedir de novo" sem geração, cardápio
+  guardado sem marca, endereço da conta no aparelho, sem aviso de preço na tela, outras páginas sem a "Sem internet").
+  Duas coisas achadas e corrigidas no caminho: (1) a volta da internet às vezes falha na primeira leitura (a loja agora
+  tenta a cada 5 s com rede, antes 15 s); (2) **teste frágil antigo** `loja-pagamento.teste.ts` ("a conferência do worker
+  encerra o vencido"): a conferência trata 20 Pix por volta, do mais antigo; Pix deixados abertos por outros arquivos
+  empurravam o do teste para fora (falhou com a semente 70708). O teste agora usa uma volta grande, e os arquivos novos
+  encerram no fim os Pix que deixaram abertos (`encerrarOsAbertos` em `testes/apoio.ts`).
 - **18/12/2026: E28 parte 1, PR 344: ajustes da revisão (APROVADO COM AJUSTES) e respostas do responsável feitos** (0068
   aceita): o "Pagar" repetido com link vencido dá 409 e a loja troca a chave (M1; antes 500 e carrinho preso); sair da conta
   tira os links dela do aparelho (M2); testes do prazo a mais e da releitura da fila (M3); spec cria a configuração (B1);

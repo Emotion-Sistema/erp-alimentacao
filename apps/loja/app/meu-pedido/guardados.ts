@@ -11,7 +11,11 @@
  * - Conferir e gravar não é um passo só entre abas (2ª rodada do PR 353, item 2): por isso a geração vai GRAVADA junto
  *   com o carrinho, com cada link da conta e com a marca da conta, e na leitura o que for de geração antiga é descartado.
  *   Os links de pedido de convidado não levam geração: continuam depois da saída da conta.
+ * - E28 parte 2 (decisão 0070): o ÚLTIMO ENDEREÇO do convidado (a conta guarda o dela no servidor) e a passagem do "Pedir
+ *   de novo" para o cardápio seguem a MESMA geração: gravados com ela, descartados se ela mudou, e saem com a conta.
  */
+import type { PedidoDeNovo } from "@erp/dominio/loja-acompanhar";
+
 const CHAVE = "emotion-loja-pedidos-v1";
 /** O carrinho deste aparelho (o mesmo nome que a loja usa): itens, endereço, nome, telefone e a chave do carrinho. */
 export const CARRINHO = "emotion-loja-carrinho-v1";
@@ -19,6 +23,10 @@ export const CARRINHO = "emotion-loja-carrinho-v1";
 const CONTA_NO_APARELHO = "emotion-loja-conta-no-aparelho-v1";
 /** A geração da sessão do aparelho. */
 const GERACAO = "emotion-loja-geracao-v1";
+/** O último endereço de entrega do convidado (E28 parte 2): só neste aparelho, com a geração. */
+const ENDERECO = "emotion-loja-endereco-v1";
+/** "Pedir de novo": os itens conferidos pelo servidor, da página que tocou até o cardápio (só nesta aba, uma vez). */
+const PEDIR_DE_NOVO = "emotion-loja-pedir-de-novo-v1";
 const NO_MAXIMO = 10;
 const DIAS = 7;
 
@@ -72,6 +80,7 @@ function novaGeracao() {
     apagar(CARRINHO);
     apagar(CHAVE);
     apagar(CONTA_NO_APARELHO);
+    apagar(ENDERECO);
   }
   daAba = lerGeracao();
 }
@@ -190,6 +199,9 @@ export function limparDadosDaConta() {
   esquecerPedidosDaConta();
   apagar(CARRINHO);
   apagar(CONTA_NO_APARELHO);
+  // O último endereço guardado no aparelho e um "Pedir de novo" a caminho também saem (E28 parte 2, decisão 0070).
+  apagar(ENDERECO);
+  apagarDaAba(PEDIR_DE_NOVO);
   novaGeracao();
 }
 
@@ -203,4 +215,77 @@ export function contaSaiuDoAparelho(): boolean {
   if (havia) limparDadosDaConta();
   else esquecerPedidosDaConta();
   return havia;
+}
+
+// ---------------------------------------------------------------- último endereço do convidado (E28 parte 2, decisão 0070)
+
+/** O endereço como o carrinho usa (o servidor confere de novo a cada revisão). */
+export type EnderecoGuardado = { bairroId: number; rua: string; numero: string; complemento: string; referencia: string; cep: string };
+/** Por quanto tempo o endereço do convidado fica no aparelho sem um pedido novo (H6 da decisão 0070): o da sessão da conta. */
+const ENDERECO_DIAS = 90;
+
+/**
+ * Guarda o endereço da última entrega do CONVIDADO (com a conta logada, quem guarda é a conta, no servidor). Com a geração
+ * desta aba: se a conta saiu em outra aba, nada é gravado e a aba recarrega.
+ */
+export function guardarEnderecoDoConvidado(e: EnderecoGuardado) {
+  if (!podeGravar()) return;
+  escrever(ENDERECO, JSON.stringify({ ...e, em: new Date().toISOString(), g: geracaoDaAba() }));
+}
+
+/** O último endereço do convidado neste aparelho (nulo: nenhum, de outra geração, vencido ou fora do formato). */
+export function enderecoDoConvidado(): EnderecoGuardado | null {
+  try {
+    const b = JSON.parse(lerTexto(ENDERECO) ?? "null") as Record<string, unknown> | null;
+    if (!b || typeof b !== "object") return null;
+    // De uma geração antiga (gravado junto com a saída de uma conta): descartado.
+    if (b.g !== lerGeracao()) return null;
+    if (typeof b.em !== "string" || !(Date.parse(b.em) > Date.now() - ENDERECO_DIAS * 24 * 60 * 60 * 1000)) return null;
+    const t = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+    if (!Number.isSafeInteger(b.bairroId) || !t(b.rua, 120) || !t(b.numero, 10)) return null;
+    return { bairroId: b.bairroId as number, rua: t(b.rua, 120), numero: t(b.numero, 10), complemento: t(b.complemento, 60), referencia: t(b.referencia, 120), cep: t(b.cep, 9) };
+  } catch {
+    return null;
+  }
+}
+
+/** "Esquecer o endereço" (o botão de apagar o carrinho e o endereço deste aparelho). Vale sempre. */
+export const esquecerEnderecoDoConvidado = () => apagar(ENDERECO);
+
+// ---------------------------------------------------------------- "Pedir de novo" a caminho do cardápio
+
+function apagarDaAba(chave: string) {
+  try {
+    sessionStorage.removeItem(chave);
+  } catch {
+    /* sem memória: nada guardado */
+  }
+}
+
+/**
+ * Leva para o cardápio o que o servidor devolveu no "Pedir de novo" (só nesta aba, com a geração). Devolve se deu para
+ * levar (aba de antes da saída da conta: não leva e recarrega).
+ */
+export function levarParaPedirDeNovo(p: PedidoDeNovo): boolean {
+  if (!podeGravar()) return false;
+  try {
+    sessionStorage.setItem(PEDIR_DE_NOVO, JSON.stringify({ p, g: geracaoDaAba(), em: Date.now() }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** O cardápio pega (uma vez só) o "Pedir de novo" que chegou. De outra geração ou de mais de 10 minutos: nada. */
+export function pegarPedidoDeNovo(): PedidoDeNovo | null {
+  try {
+    const b = JSON.parse(sessionStorage.getItem(PEDIR_DE_NOVO) ?? "null") as { p?: PedidoDeNovo; g?: unknown; em?: unknown } | null;
+    apagarDaAba(PEDIR_DE_NOVO);
+    if (!b || b.g !== lerGeracao() || typeof b.em !== "number" || Date.now() - b.em > 10 * 60_000) return null;
+    const p = b.p;
+    if (!p || (p.receber !== "entrega" && p.receber !== "retirada") || !Array.isArray(p.itens)) return null;
+    return p;
+  } catch {
+    return null;
+  }
 }

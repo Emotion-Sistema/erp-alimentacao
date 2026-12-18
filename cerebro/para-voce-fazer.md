@@ -4,6 +4,20 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [ ] 👉 (18/12) Responder às hipóteses H1 a H12 da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
+  número que quer mudar. Resumo: (H1) tela cheia sem a barra do navegador, a do celular fica; (H2) ícones da marca do site
+  e atalhos Cardápio e Meu pedido; (H3) o aviso sem internet e o "Pagar" travado também quando a rede não responde; (H4)
+  3,5 s de espera pela rede, nova tentativa a cada 5 s; (H5) convidado: o aparelho lembra só o endereço, não nome e
+  telefone; (H6) por 90 dias, e sai com a saída de qualquer conta; (H7) "Pedir de novo" troca o carrinho, não soma; (H8)
+  vale para os pedidos de "Meu pedido" e "Seus pedidos" (até 7 dias); (H9) a quantidade pedida e o mesmo jeito de receber;
+  (H10) pedido não pago também; (H11) limites 10 por minuto por link e 30 por aparelho; (H12) o bloco da conta vira
+  "Último carrinho".
+- [ ] 👉 (18/12) Depois de juntar a E28 parte 2, testar na homologação com o celular: (1) abrir a loja, tocar Instalar (ou,
+  no iPhone, Compartilhar e Adicionar à Tela de Início) e abrir pelo ícone; (2) pôr o celular em modo avião e abrir o
+  ícone: o cardápio aparece com o aviso "Sem internet" e o "Pagar" não funciona; tocar "Meu pedido": aparece "Sem
+  internet"; (3) tirar o modo avião: o aviso some sozinho; (4) fazer um pedido de entrega sem conta e, no próximo, ver o
+  endereço já preenchido; (5) em "Meu pedido", tocar "Pedir de novo".
+
 - [ ] 👉 (18/12) Responder à H8 da decisão 0069 na página: esconder também fundo, troco e dinheiro recebido até a recontagem? "ok" ou "não esconder".
 - [ ] 👉 (18/12) Testar na homologação o acompanhamento do pedido (E28 parte 1): pedido pelo celular, página do link aberta, tablet da cozinha, Peguei e Entregue.
 
