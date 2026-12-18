@@ -553,9 +553,10 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
                 />
               </form>
             </AjudaRecolhida>
-          ) : r.esperandoRecontagem ? (
+          ) : r.esperandoRecontagem || r.numerosEscondidos ? (
             <p className="fc-nota" data-testid="espera-recontagem">
-              Primeiro reconte no Cofre os envelopes deste caixa (quem fechou, fez ou autorizou a sangria, ou já viu o valor, não reconta).
+              Primeiro reconte no Cofre os envelopes deste caixa e, se houver, os do caixa anterior do mesmo terminal (quem fechou, fez
+              ou autorizou a sangria, ou já viu o valor, não reconta).
               Depois o sistema confere sozinho, se a diferença ficar na tolerância, ou o fechamento espera a sua conferência.
             </p>
           ) : (

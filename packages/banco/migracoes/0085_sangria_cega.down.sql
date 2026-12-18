@@ -38,7 +38,11 @@ BEGIN
   RETURN NEW;
 END $$;
 
-DROP FUNCTION caixa_conhece_a_sangria(integer, integer);
+DROP FUNCTION caixa_conhece_o_envelope(integer, integer);
+DROP FUNCTION caixa_cego(integer);
+DROP FUNCTION caixa_espera_recontagem(integer);
+DROP FUNCTION caixa_envelope_esperando(integer);
+DROP FUNCTION caixa_sessao_anterior(integer);
 
 -- Quem viu o valor vai para a tabela de arquivo (a primeira volta a cria; uma volta seguinte junta as linhas nela).
 DO $$

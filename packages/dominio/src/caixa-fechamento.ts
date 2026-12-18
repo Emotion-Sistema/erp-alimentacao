@@ -16,7 +16,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { criarAlerta } from "./avisos";
 import { decidirConferencia, dinheiroEsperado, registrarConferido } from "./caixa";
-import { caixaCego, envelopeEsperando, leitorDoCaixa, type LeitorDoCaixa } from "./caixa-cego";
+import { caixaCego, esperaRecontagem, leitorDoCaixa, type LeitorDoCaixa } from "./caixa-cego";
 import { DINHEIRO, MAX_POR_CEDULA, NOME_DA_FORMA, reais, somarContagem, type CaixaAberto, type EnvelopeDoCofre, type ResumoDoDia, type RecontagemDoEnvelope, type ResultadoDaSurpresa } from "./caixa-comum";
 import type { FechamentoNaLista, FormaDePagamento, RelatorioDoFechamento, SituacaoDoFechamento, TotalPorForma } from "./caixa-comum";
 import { ErroDeRegra } from "./erros";
@@ -84,7 +84,7 @@ const naLista = (l: LinhaFechamento, leitor: LeitorDoCaixa): FechamentoNaLista =
 const consultaBase = (unidadeId: number) => sql`
   SELECT s.id AS sessao_id, t.nome AS terminal, u.nome AS operador, s.operador_id, s.aberta_em, s.fechada_em,
     a.esperado_centavos AS esperado, f.contado_centavos AS contado, a.diferenca_centavos AS diferenca,
-    a.tolerancia_centavos AS tolerancia, c.automatica, ${envelopeEsperando(sql`s.id`)} AS esperando, ${caixaCego(sql`s.id`)} AS cego
+    a.tolerancia_centavos AS tolerancia, c.automatica, ${esperaRecontagem(sql`s.id`)} AS esperando, ${caixaCego(sql`s.id`)} AS cego
   FROM caixa_sessao s
   JOIN caixa_terminal t ON t.id = s.terminal_id
   JOIN usuario u ON u.id = s.operador_id
@@ -115,7 +115,7 @@ export async function listarFechamentos(db: Banco, ator: Ator | null, filtro: un
   if (!p.success) throw new ErroDeRegra("dados_invalidos", [...new Set(p.error.issues.map((i) => i.message))].join(" "));
   const f = p.data;
   const r = await sql<LinhaFechamento>`${consultaBase(quem.unidadeId)}
-    ${f.situacao === "para_conferir" ? sql`AND (c.sessao_id IS NULL OR ${envelopeEsperando(sql`s.id`)})` : sql``}
+    ${f.situacao === "para_conferir" ? sql`AND (c.sessao_id IS NULL OR ${esperaRecontagem(sql`s.id`)})` : sql``}
     ${f.dia ? sql`AND (s.fechada_em AT TIME ZONE 'America/Sao_Paulo')::date = ${f.dia}::date` : sql``}
     ORDER BY s.fechada_em DESC, s.id DESC LIMIT 100`.execute(db);
   const leitor = await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId);
@@ -257,7 +257,8 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
     pendencia: pend ? { pedidos: pend.pedidos, motivo: pend.motivo } : null,
     estornosDeQuitacao,
     conferencia: conf ? { automatica: conf.automatica, justificativa: conf.justificativa, por: conf.por, em: conf.em.toISOString() } : null,
-    podeConferir: !conf && !l.esperando && pode(quem.cargoAtivo, "caixa.conferir") && l.operador_id !== quem.usuarioId,
+    // Sem os números (a diferença), não confere: espera a recontagem deste caixa, do anterior ou do seguinte do terminal.
+    podeConferir: !conf && !l.esperando && !esconde && pode(quem.cargoAtivo, "caixa.conferir") && l.operador_id !== quem.usuarioId,
     esperandoRecontagem: l.esperando,
     numerosEscondidos: esconde,
   };
@@ -306,8 +307,12 @@ export async function conferirFechamento(db: Banco, ator: Ator | null, dados: un
       throw new ErroDeRegra("conflito", "Este fechamento já foi conferido.");
     }
     // Decisão 0069: sem a recontagem dos envelopes, o gerente não vê a diferença; então também não confere.
-    if ((await sql<{ e: boolean }>`SELECT ${envelopeEsperando(sql`${d.sessaoId}::int`)} AS e`.execute(trx)).rows[0]!.e)
-      throw new ErroDeRegra("conflito", "Reconte antes, no Cofre, os envelopes deste caixa. Depois confira o fechamento.");
+    if ((await sql<{ e: boolean }>`SELECT ${esperaRecontagem(sql`${d.sessaoId}::int`)} AS e`.execute(trx)).rows[0]!.e)
+      throw new ErroDeRegra("conflito", "Reconte antes, no Cofre, os envelopes deste caixa (e do caixa anterior do terminal). Depois confira o fechamento.");
+    // Quem não é sócio também não confere às cegas: o caixa seguinte do terminal ainda tem envelope no cofre (o troco deste
+    // é o fundo daquele).
+    if (!(await leitorDoCaixa(trx, quem.usuarioId, quem.unidadeId)).socio && (await sql<{ c: boolean }>`SELECT ${caixaCego(sql`${d.sessaoId}::int`)} AS c`.execute(trx)).rows[0]!.c)
+      throw new ErroDeRegra("conflito", "Reconte antes, no Cofre, os envelopes do caixa seguinte deste terminal. Depois confira o fechamento.");
     await sql`INSERT INTO caixa_conferencia (sessao_id, automatica, justificativa, por)
       VALUES (${d.sessaoId}, false, ${d.justificativa}, ${quem.usuarioId})`.execute(trx);
     await registrarConferido(trx, d.sessaoId);
@@ -469,11 +474,12 @@ export async function recontarEnvelope(db: Banco, ator: Ator | null, dados: unkn
       await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.conferir", resultado: "recusado", alvoTipo: "caixa_envelope", alvoId: e.id, detalhes: { motivo: "autorizou_a_sangria" }, ip: quem.ip });
       throw new ErroDeRegra("sem_permissao", "Quem autorizou a sangria não reconta o envelope dela. Peça a outro gerente.");
     }
-    // Decisão 0069: quem viu o valor (ao aprovar pelo celular, em "Ver o valor") ou o esperado da gaveta depois da sangria
-    // (na contagem surpresa) já sabe quanto deveria ter. A mesma regra do banco (caixa_conhece_a_sangria).
-    if (e.movimentoId !== null && (await sql<{ c: boolean }>`SELECT caixa_conhece_a_sangria(${quem.usuarioId}, ${e.movimentoId}) AS c`.execute(trx)).rows[0]!.c) {
+    // Decisão 0069: quem viu o valor da sangria (ao aprovar pelo celular, em "Ver o valor") ou o esperado da gaveta (na
+    // contagem surpresa deste caixa ou do seguinte do terminal) já sabe quanto deveria ter. A mesma regra do banco
+    // (caixa_conhece_o_envelope); os sócios não entram.
+    if ((await sql<{ c: boolean }>`SELECT caixa_conhece_o_envelope(${quem.usuarioId}, ${e.id}) AS c`.execute(trx)).rows[0]!.c) {
       await auditar(db, { usuarioId: quem.usuarioId, acao: "caixa.conferir", resultado: "recusado", alvoTipo: "caixa_envelope", alvoId: e.id, detalhes: { motivo: "conhece_o_valor" }, ip: quem.ip });
-      throw new ErroDeRegra("sem_permissao", "Você já viu o valor desta sangria (no pedido de autorização ou na contagem surpresa): não reconta o envelope dela. Peça a outro gerente.");
+      throw new ErroDeRegra("sem_permissao", "Você já viu o valor deste envelope (no pedido de autorização ou no esperado de uma contagem surpresa): não reconta este envelope. Peça a outro gerente.");
     }
     if (e.recontagem) throw new ErroDeRegra("conflito", "Este envelope já foi recontado.");
     const diferenca = contado - e.valor;
@@ -495,8 +501,13 @@ export async function recontarEnvelope(db: Banco, ator: Ator | null, dados: unkn
           : "A contagem não bate com o envelope. Conte de novo; se continuar, escreva a observação.",
       );
     }
-    // Trava o caixa: a última recontagem decide a conferência do fechamento uma vez só (decisão 0069).
-    await sql`SELECT 1 FROM caixa_sessao WHERE id = ${e.sessaoId} FOR UPDATE`.execute(trx);
+    // Trava o caixa e o seguinte do terminal (que espera também por este), em ordem: a última recontagem decide a
+    // conferência de cada fechamento uma vez só (decisão 0069).
+    const seguintes = (
+      await sql<{ id: number }>`SELECT x.id FROM caixa_sessao x WHERE x.terminal_id = (SELECT terminal_id FROM caixa_sessao WHERE id = ${e.sessaoId})
+        AND x.id <> ${e.sessaoId} AND caixa_sessao_anterior(x.id) = ${e.sessaoId}`.execute(trx)
+    ).rows.map((x) => x.id);
+    for (const id of [e.sessaoId, ...seguintes].sort((a, b) => a - b)) await sql`SELECT 1 FROM caixa_sessao WHERE id = ${id} FOR UPDATE`.execute(trx);
     await sql`INSERT INTO caixa_envelope_recontagem (envelope_id, encontrado, contado_centavos, contado_detalhe, diferenca_centavos, observacao, por)
       VALUES (${e.id}, ${d.encontrado}, ${contado}, ${JSON.stringify(detalhe)}::jsonb, ${diferenca}, ${observacao}, ${quem.usuarioId})`.execute(trx);
     await auditar(trx, {
@@ -519,8 +530,10 @@ export async function recontarEnvelope(db: Banco, ator: Ator | null, dados: unkn
           : `Envelope ${e.numero} (${e.terminal}, ${e.operador}) não foi encontrado no cofre por ${quem.nome}.`,
         dados: { envelopeId: e.id, sessaoId: e.sessaoId },
       });
-    // Caixa já fechado e este era o último envelope: agora sai a conferência (do sistema) ou o alerta da diferença.
+    // Caixa já fechado e este era o último envelope: agora sai a conferência (do sistema) ou o alerta da diferença. O
+    // seguinte do terminal também pode estar esperando só por este.
     await decidirConferencia(trx, e.sessaoId);
+    for (const id of seguintes) await decidirConferencia(trx, id);
   });
   return paraOCofre((await lerEnvelopes(db, sql`en.id = ${d.envelopeId}`))[0]!, await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId));
 }
@@ -666,9 +679,9 @@ export async function montarResumoDoDia(db: Banco, unidadeId: number, dia: strin
         (SELECT count(*) FROM caixa_sessao s WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`s.fechada_em`)})::text AS fechamentos,
         (SELECT coalesce(sum(a.diferenca_centavos), 0) FROM caixa_apuracao a JOIN caixa_sessao s ON s.id = a.sessao_id
           WHERE s.unidade_id = ${unidadeId} AND ${noDia(sql`s.fechada_em`)})::text AS diferenca,
-        -- Decisão 0069 (H8): algum caixa do dia (aberto, aberto ou fechado no dia) cego, com envelope esperando.
+        -- Decisão 0069 (H8): algum caixa que esteve aberto em algum momento do dia (também o aberto por mais de um dia) cego.
         EXISTS (SELECT 1 FROM caixa_sessao s WHERE s.unidade_id = ${unidadeId}
-          AND (s.fechada_em IS NULL OR ${noDia(sql`s.fechada_em`)} OR ${noDia(sql`s.aberta_em`)}) AND ${caixaCego(sql`s.id`)}) AS cego,
+          AND s.aberta_em < ${fim} AND (s.fechada_em IS NULL OR s.fechada_em >= ${ini}) AND ${caixaCego(sql`s.id`)}) AS cego,
         (SELECT count(*) FROM caixa_apuracao a JOIN caixa_sessao s ON s.id = a.sessao_id
           WHERE s.unidade_id = ${unidadeId} AND NOT EXISTS (SELECT 1 FROM caixa_conferencia c WHERE c.sessao_id = a.sessao_id))::text AS para_conferir,
         (SELECT count(*) FROM caixa_envelope en WHERE en.unidade_id = ${unidadeId}

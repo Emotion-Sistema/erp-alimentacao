@@ -424,7 +424,7 @@ test("sem ninguém ao lado: o caixa pede a sangria pelo sistema e o gerente apro
   const pedido = gerente.getByTestId(`autorizacao-${meu.id}`);
   await expect(pedido).toBeVisible();
   await expect(pedido).not.toContainText("R$");
-  await expect(gerente.getByTestId(`valor-escondido-${meu.id}`)).toContainText("não reconta esse envelope");
+  await expect(gerente.getByTestId(`valor-escondido-${meu.id}`)).toContainText("não reconta o envelope dela");
   await expect(pedido.getByRole("button", { name: /^Aprovar/ })).toHaveCount(0);
   await gerente.getByTestId(`ver-valor-${meu.id}`).click();
   await expect(pedido).toContainText("Sangria de R$ 12,00");

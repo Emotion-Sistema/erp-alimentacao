@@ -15,10 +15,14 @@ export async function recontaNaLoja(db: Banco, usuarioId: number, unidadeId: num
   return (await cargosVigentes(db, usuarioId)).some((c) => (unidadeId === null || c.unidadeId === unidadeId) && pode(c.cargo, "caixa.conferir"));
 }
 
-/** Envelope deste caixa (sangria ou fechamento) ainda sem a recontagem: os números da gaveta esperam (decisão 0069). */
-export const envelopeEsperando = (sessao: ReturnType<typeof sql>) =>
-  sql`EXISTS (SELECT 1 FROM caixa_envelope en_e WHERE en_e.sessao_id = ${sessao}
-    AND NOT EXISTS (SELECT 1 FROM caixa_envelope_recontagem r_e WHERE r_e.envelope_id = en_e.id))`;
+/** Algum envelope deste caixa (sangria ou fechamento) ainda sem a recontagem (regra do banco, migração 0085). */
+export const envelopeEsperando = (sessao: ReturnType<typeof sql>) => sql`caixa_envelope_esperando(${sessao})`;
+
+/**
+ * O fechamento espera a recontagem (decisão 0069): envelope dele, ou do caixa anterior do terminal (o troco daquele é o
+ * fundo deste), no cofre. Sem conferência até lá (regra do banco).
+ */
+export const esperaRecontagem = (sessao: ReturnType<typeof sql>) => sql`caixa_espera_recontagem(${sessao})`;
 
 /**
  * Os sócios (sócio investidor = `dono`, sócio gerente = `gerente_geral`) veem tudo sobre dinheiro, sempre (responsável,
@@ -40,18 +44,10 @@ export async function leitorDoCaixa(db: Banco, usuarioId: number, unidadeId: num
 }
 
 /**
- * O caixa anterior do mesmo terminal (o troco dele é o fundo deste) ainda espera a recontagem de algum envelope
- * (decisão 0069, H8): o fundo deste caixa diria o troco daquele.
+ * Os números de dinheiro deste caixa ficam escondidos para quem não é sócio (H8): ele espera a recontagem, ou o caixa
+ * seguinte do terminal tem envelope no cofre (o troco deste é o fundo daquele). Regra do banco (migração 0085).
  */
-export const anteriorEsperando = (sessao: ReturnType<typeof sql>) =>
-  sql`EXISTS (SELECT 1 FROM caixa_sessao s_a WHERE s_a.id = ${sessao} AND s_a.anterior_centavos IS NOT NULL
-    AND EXISTS (SELECT 1 FROM caixa_envelope en_a WHERE en_a.sessao_id = (
-        SELECT p_a.id FROM caixa_sessao p_a JOIN caixa_fechamento f_a ON f_a.sessao_id = p_a.id
-        WHERE p_a.terminal_id = s_a.terminal_id AND f_a.em <= s_a.aberta_em ORDER BY f_a.em DESC, p_a.id DESC LIMIT 1)
-      AND NOT EXISTS (SELECT 1 FROM caixa_envelope_recontagem r_a WHERE r_a.envelope_id = en_a.id)))`;
-
-/** Os números de dinheiro deste caixa ficam escondidos (H8): algum envelope dele, ou do anterior do terminal, espera. */
-export const caixaCego = (sessao: ReturnType<typeof sql>) => sql`(${envelopeEsperando(sessao)} OR ${anteriorEsperando(sessao)})`;
+export const caixaCego = (sessao: ReturnType<typeof sql>) => sql`caixa_cego(${sessao})`;
 
 /**
  * Alertas com a diferença de um caixa no texto (os de antes da decisão 0069, ou a contagem surpresa antiga): para quem não é

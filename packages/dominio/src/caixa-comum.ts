@@ -519,8 +519,13 @@ export type PedidoDeAutorizacao = {
 
 /** Texto da sangria sem o valor (decisão 0069). */
 export const SANGRIA_SEM_VALOR = "Sangria";
-/** Tira "Sangria de R$ X" de um texto já gravado (alertas antigos do pedido de autorização; decisão 0069). */
-export const semValorDaSangria = (texto: string) => texto.replace(/Sangria de R\$\s?[\d.]+,\d{2}/g, SANGRIA_SEM_VALOR);
+/** Tira o valor da sangria, do suprimento e do estorno em dinheiro de um texto já gravado (alertas antigos do pedido de autorização; decisão 0069). */
+export const semValorDaSangria = (texto: string) =>
+  texto
+    .replace(/Sangria de R\$\s?[\d.]+,\d{2}/g, SANGRIA_SEM_VALOR)
+    .replace(/Suprimento de R\$\s?[\d.]+,\d{2}/g, "Suprimento")
+    .replace(/Estorno de Dinheiro R\$\s?[\d.]+,\d{2}/g, "Estorno em dinheiro")
+    .replace(/(Estorno da quitação[^,]*,) R\$\s?[\d.]+,\d{2}/g, "$1 valor escondido");
 /**
  * Tira "sobra/falta de R$ X" de um alerta do caixa (diferença do fechamento ou da contagem surpresa) gravado antes da
  * decisão 0069, enquanto aquele caixa espera a recontagem e quem lê não é sócio.

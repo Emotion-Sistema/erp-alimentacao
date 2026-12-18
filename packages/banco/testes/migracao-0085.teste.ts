@@ -1,7 +1,8 @@
 /**
  * Migração 0085 (sangria cega até a recontagem; decisão 0069), com o executor de verdade (migrar / reverterUltima), num
  * banco só deste arquivo, ao lado do banco de teste (ex.: erp_teste -> erp_m0085_teste), apagado no fim:
- *   - ida: a tabela de quem viu o valor, a regra `caixa_conhece_a_sangria` (o aplicativo e o worker executam; PUBLIC não)
+ *   - ida: a tabela de quem viu o valor, as regras `caixa_sessao_anterior`, `caixa_envelope_esperando`, `caixa_espera_recontagem`, `caixa_cego` e
+ *     `caixa_conhece_o_envelope` (o aplicativo e o worker executam; PUBLIC não)
  *     e as duas regras novas (recontagem e conferência);
  *   - volta: as duas regras voltam ao texto da 0048 e da 0049, letra por letra; quem viu o valor fica na tabela de arquivo
  *     (nada se apaga, RC-17);
@@ -26,6 +27,13 @@ const depois: string[] = [];
 
 const q = async <T extends Record<string, unknown>>(texto: string, valores: unknown[] = []) => (await c.query<T>(texto, valores)).rows;
 const REGRAS = ["caixa_envelope_recontagem_regra()", "caixa_conferencia_outro()"];
+const NOVAS = [
+  "caixa_sessao_anterior(integer)",
+  "caixa_envelope_esperando(integer)",
+  "caixa_espera_recontagem(integer)",
+  "caixa_cego(integer)",
+  "caixa_conhece_o_envelope(integer, integer)",
+];
 const regras = async () => q<{ f: string; def: string }>("SELECT f::text AS f, pg_get_functiondef(f) AS def FROM unnest($1::regprocedure[]) AS f ORDER BY 1", [REGRAS]);
 const existe = async (nome: string) => (await q<{ t: string | null }>("SELECT to_regclass($1)::text AS t", [nome]))[0]!.t !== null;
 
@@ -78,18 +86,19 @@ describe("migração 0085: sangria cega até a recontagem, ida, volta e ida", ()
 
     const conferirIda = async () => {
       expect(await existe("caixa_autorizacao_visto")).toBe(true);
-      const f = (
-        await q<{ app: boolean; worker: boolean; loja: boolean; publico: boolean; config: string[] }>(
-          `SELECT has_function_privilege('erp_app', p.oid, 'EXECUTE') AS app, has_function_privilege('erp_worker', p.oid, 'EXECUTE') AS worker,
-             has_function_privilege('erp_loja', p.oid, 'EXECUTE') AS loja,
-             coalesce(EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0), true) AS publico, p.proconfig AS config
-           FROM pg_proc p WHERE p.oid = 'caixa_conhece_a_sangria(integer, integer)'::regprocedure`,
-        )
-      )[0]!;
-      expect(f).toEqual({ app: true, worker: true, loja: false, publico: false, config: ["search_path=pg_catalog, public, pg_temp"] });
+      const funcoes = await q<{ f: string; app: boolean; worker: boolean; loja: boolean; publico: boolean; config: string[] }>(
+        `SELECT f::text AS f, has_function_privilege('erp_app', f, 'EXECUTE') AS app, has_function_privilege('erp_worker', f, 'EXECUTE') AS worker,
+           has_function_privilege('erp_loja', f, 'EXECUTE') AS loja,
+           coalesce(EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0), true) AS publico, p.proconfig AS config
+         FROM unnest($1::regprocedure[]) AS f JOIN pg_proc p ON p.oid = f ORDER BY 1`,
+        [NOVAS],
+      );
+      expect(funcoes).toHaveLength(NOVAS.length);
+      for (const f of funcoes)
+        expect(f, f.f).toMatchObject({ app: true, worker: true, loja: false, publico: false, config: ["search_path=pg_catalog, public, pg_temp"] });
       const novas = await regras();
-      expect(novas.find((x) => x.f === "caixa_envelope_recontagem_regra()")!.def).toMatch(/caixa_conhece_a_sangria/);
-      expect(novas.find((x) => x.f === "caixa_conferencia_outro()")!.def).toMatch(/Reconte antes os envelopes deste caixa/);
+      expect(novas.find((x) => x.f === "caixa_envelope_recontagem_regra()")!.def).toMatch(/caixa_conhece_o_envelope/);
+      expect(novas.find((x) => x.f === "caixa_conferencia_outro()")!.def).toMatch(/caixa_espera_recontagem/);
       // As duas regras (gatilhos) com o search_path fixo.
       const config = await q<{ f: string; config: string[] | null }>("SELECT f::text AS f, p.proconfig AS config FROM unnest($1::regprocedure[]) AS f JOIN pg_proc p ON p.oid = f ORDER BY 1", [REGRAS]);
       for (const x of config) expect(x.config, x.f).toEqual(["search_path=pg_catalog, public, pg_temp"]);
@@ -126,7 +135,7 @@ describe("migração 0085: sangria cega até a recontagem, ida, volta e ida", ()
     expect(await regras()).toEqual(antes);
     expect(await existe("caixa_autorizacao_visto")).toBe(false);
     expect(await q("SELECT pedido_id, usuario_id FROM caixa_autorizacao_visto_arquivo_0085")).toEqual([{ pedido_id: pedido, usuario_id: pessoa }]);
-    expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_proc WHERE proname = 'caixa_conhece_a_sangria'"))[0]!.n).toBe(0);
+    expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_proc WHERE proname = ANY($1)", [NOVAS.map((x) => x.split("(")[0])]))[0]!.n).toBe(0);
 
     await ida();
     await conferirIda();

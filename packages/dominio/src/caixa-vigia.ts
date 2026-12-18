@@ -46,8 +46,7 @@ export async function vigiarDiferenca(trx: Banco, sessaoId: number): Promise<voi
           WHERE s2.operador_id = s.operador_id AND s2.fechada_em > clock_timestamp() - interval '30 days'
             AND abs(a.diferenca_centavos) > a.tolerancia_centavos
             -- Decisão 0069: fechamento com envelope esperando a recontagem não conta (a contagem diria que ele passou).
-            AND NOT EXISTS (SELECT 1 FROM caixa_envelope en WHERE en.sessao_id = s2.id
-              AND NOT EXISTS (SELECT 1 FROM caixa_envelope_recontagem r WHERE r.envelope_id = en.id))) AS n
+            AND NOT caixa_espera_recontagem(s2.id)) AS n
       FROM caixa_sessao s JOIN usuario u ON u.id = s.operador_id WHERE s.id = ${sessaoId}`.execute(trx)
   ).rows[0];
   if (!s || s.n < LIMITES_DA_VIGIA.diferencasEm30Dias) return;

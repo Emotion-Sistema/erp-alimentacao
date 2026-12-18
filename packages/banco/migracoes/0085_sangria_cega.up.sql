@@ -8,11 +8,14 @@
 -- 2. A recontagem passa a recusar também (além de quem fechou, fez ou autorizou a sangria):
 --    a) quem viu o valor de um pedido de sangria daquele caixa, feito até a hora da sangria: o pedido usado nela, ou um
 --       pedido não usado (recusado, vencido) com o mesmo valor (o caixa pediu de novo e outra pessoa aprovou);
---    b) quem fez uma contagem surpresa daquele caixa depois da sangria (viu o esperado da gaveta, que já a descontava).
+--    b) qualquer envelope: quem fez uma contagem surpresa naquele caixa, ou no caixa seguinte do mesmo terminal (viu o
+--       esperado da gaveta, que dá o envelope pela conta).
 --    Os sócios (dono e gerente_geral) não entram nesses dois bloqueios: veem tudo sobre dinheiro e recontam assim mesmo
 --    (responsável, 18/12/2026). Quem autorizou a sangria continua sem recontar, sócio ou não.
--- 3. A conferência do fechamento (do sistema ou do gerente) espera a recontagem de todos os envelopes daquele caixa:
---    a diferença e o "conferido" deixariam deduzir o valor dos envelopes.
+-- 3. A conferência do fechamento (do sistema ou do gerente) espera a recontagem de todos os envelopes daquele caixa e do
+--    caixa anterior do mesmo terminal: a diferença e o "conferido" deixariam deduzir o valor dos envelopes.
+-- 4. As regras de "caixa anterior", "espera a recontagem" e "caixa cego" ficam no banco (funções), para o aplicativo e o
+--    banco usarem a mesma conta.
 -- As duas regras passam a ter o search_path fixo (pg_catalog, public, pg_temp), como as funções da 0080 e da 0084.
 
 CREATE TABLE caixa_autorizacao_visto (
@@ -35,20 +38,59 @@ BEGIN
   END IF;
 END $$;
 
--- A regra única de "esta pessoa já conhece o valor desta sangria" (o aplicativo usa a mesma função). Os sócios (dono e
+-- O caixa anterior do mesmo terminal (o troco dele é o fundo deste): o último fechado no terminal antes de este abrir.
+-- Nulo na primeira abertura do terminal. A mesma conta da abertura (caixa.ts, abrirCaixa).
+CREATE FUNCTION caixa_sessao_anterior(p_sessao integer) RETURNS integer
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT p.id FROM caixa_sessao s
+    JOIN caixa_sessao p ON p.terminal_id = s.terminal_id
+    JOIN caixa_fechamento f ON f.sessao_id = p.id
+  WHERE s.id = p_sessao AND s.anterior_centavos IS NOT NULL AND f.em <= s.aberta_em
+  ORDER BY f.em DESC, p.id DESC LIMIT 1
+$$;
+
+-- Algum envelope deste caixa (sangria ou fechamento) ainda sem a recontagem.
+CREATE FUNCTION caixa_envelope_esperando(p_sessao integer) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM caixa_envelope en WHERE en.sessao_id = p_sessao
+    AND NOT EXISTS (SELECT 1 FROM caixa_envelope_recontagem r WHERE r.envelope_id = en.id))
+$$;
+
+-- O fechamento espera a recontagem (sem conferência, nem do sistema): algum envelope dele, ou do caixa anterior do
+-- terminal (o fundo deste diria o troco daquele), ainda no cofre.
+CREATE FUNCTION caixa_espera_recontagem(p_sessao integer) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT caixa_envelope_esperando(p_sessao) OR coalesce(caixa_envelope_esperando(caixa_sessao_anterior(p_sessao)), false)
+$$;
+
+-- Os números de dinheiro deste caixa ficam escondidos para quem não é sócio (decisão 0069, H8): ele espera a recontagem,
+-- ou o caixa seguinte do terminal tem envelope no cofre (o troco deste é o fundo daquele).
+CREATE FUNCTION caixa_cego(p_sessao integer) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT caixa_espera_recontagem(p_sessao) OR EXISTS (
+    SELECT 1 FROM caixa_sessao s JOIN caixa_sessao x ON x.terminal_id = s.terminal_id AND x.id <> s.id
+    WHERE s.id = p_sessao AND x.aberta_em >= s.aberta_em AND caixa_sessao_anterior(x.id) = p_sessao AND caixa_envelope_esperando(x.id))
+$$;
+
+-- A regra única de "esta pessoa já conhece o valor deste envelope" (o aplicativo usa a mesma função). Os sócios (dono e
 -- gerente_geral com cargo vigente na loja do caixa) veem tudo sobre dinheiro e recontam mesmo assim (responsável,
--- 18/12/2026): para eles, nunca.
-CREATE FUNCTION caixa_conhece_a_sangria(p_usuario integer, p_movimento integer) RETURNS boolean
+-- 18/12/2026): para eles, nunca. Para os outros:
+--   a) envelope de sangria: viu o valor do pedido usado nela, ou de um pedido não usado do mesmo caixa, feito antes dela,
+--      com o mesmo valor;
+--   b) qualquer envelope: fez uma contagem surpresa naquele caixa (viu o esperado), ou no caixa seguinte do terminal (o
+--      esperado dele começa pelo troco deste).
+CREATE FUNCTION caixa_conhece_o_envelope(p_usuario integer, p_envelope integer) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT NOT EXISTS (
-      SELECT 1 FROM caixa_movimento m JOIN caixa_sessao s ON s.id = m.sessao_id
-      JOIN usuario_perfil up ON up.usuario_id = p_usuario AND up.unidade_id = s.unidade_id AND up.removido_em IS NULL
+      SELECT 1 FROM caixa_envelope en
+      JOIN usuario_perfil up ON up.usuario_id = p_usuario AND up.unidade_id = en.unidade_id AND up.removido_em IS NULL
         AND up.perfil_codigo IN ('dono', 'gerente_geral')
-      WHERE m.id = p_movimento)
+      WHERE en.id = p_envelope)
   AND (EXISTS (
-      SELECT 1 FROM caixa_movimento m JOIN caixa_autorizacao_pedido p ON p.sessao_id = m.sessao_id AND p.operacao = 'sangria'
+      SELECT 1 FROM caixa_envelope en JOIN caixa_movimento m ON m.id = en.movimento_id
+      JOIN caixa_autorizacao_pedido p ON p.sessao_id = m.sessao_id AND p.operacao = 'sangria'
       JOIN caixa_autorizacao_visto v ON v.pedido_id = p.id AND v.usuario_id = p_usuario
-      WHERE m.id = p_movimento AND p.criado_em <= m.em
+      WHERE en.id = p_envelope AND p.criado_em <= m.em
         AND (
           -- o pedido usado nesta sangria
           EXISTS (SELECT 1 FROM caixa_autorizacao_uso u WHERE u.pedido_id = p.id AND u.alvo_tipo = 'caixa_movimento' AND u.alvo_id = m.id::text)
@@ -56,8 +98,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
           OR (NOT EXISTS (SELECT 1 FROM caixa_autorizacao_uso u WHERE u.pedido_id = p.id)
               AND p.contexto->>'valorCentavos' = m.valor_centavos::text)))
     OR EXISTS (
-      SELECT 1 FROM caixa_movimento m JOIN caixa_contagem_surpresa c ON c.sessao_id = m.sessao_id
-      WHERE m.id = p_movimento AND c.por = p_usuario AND c.inicio >= m.em))
+      SELECT 1 FROM caixa_envelope en JOIN caixa_contagem_surpresa c ON c.por = p_usuario
+        AND (c.sessao_id = en.sessao_id OR caixa_sessao_anterior(c.sessao_id) = en.sessao_id)
+      WHERE en.id = p_envelope))
 $$;
 
 CREATE OR REPLACE FUNCTION caixa_envelope_recontagem_regra() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
@@ -72,8 +115,8 @@ BEGIN
   IF NEW.por = e.autorizado_por THEN
     RAISE EXCEPTION 'Quem autorizou a sangria não reconta o envelope dela.';
   END IF;
-  IF e.movimento_id IS NOT NULL AND caixa_conhece_a_sangria(NEW.por, e.movimento_id) THEN
-    RAISE EXCEPTION 'Quem já viu o valor desta sangria não reconta o envelope dela.';
+  IF caixa_conhece_o_envelope(NEW.por, NEW.envelope_id) THEN
+    RAISE EXCEPTION 'Quem já viu o valor deste envelope (no pedido ou no esperado da contagem surpresa) não reconta o envelope.';
   END IF;
   IF (NOT NEW.encontrado AND NEW.contado_detalhe <> '{}'::jsonb) THEN
     RAISE EXCEPTION 'Envelope não encontrado não tem contagem.';
@@ -95,21 +138,23 @@ BEGIN
   IF NEW.automatica AND abs(a.diferenca_centavos) > a.tolerancia_centavos THEN
     RAISE EXCEPTION 'Diferença acima da tolerância: só o gerente confere.';
   END IF;
-  IF EXISTS (SELECT 1 FROM caixa_envelope en WHERE en.sessao_id = NEW.sessao_id
-               AND NOT EXISTS (SELECT 1 FROM caixa_envelope_recontagem r WHERE r.envelope_id = en.id)) THEN
-    RAISE EXCEPTION 'Reconte antes os envelopes deste caixa.';
+  IF caixa_espera_recontagem(NEW.sessao_id) THEN
+    RAISE EXCEPTION 'Reconte antes os envelopes deste caixa (e do caixa anterior do terminal).';
   END IF;
   RETURN NEW;
 END $$;
 
--- Permissões de sempre: nenhuma para PUBLIC; o aplicativo e o worker executam a regra.
-REVOKE ALL ON FUNCTION caixa_conhece_a_sangria(integer, integer) FROM PUBLIC;
+-- Permissões de sempre: nenhuma para PUBLIC; o aplicativo e o worker executam as regras.
+REVOKE ALL ON FUNCTION caixa_sessao_anterior(integer), caixa_envelope_esperando(integer), caixa_espera_recontagem(integer),
+  caixa_cego(integer), caixa_conhece_o_envelope(integer, integer) FROM PUBLIC;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
-    GRANT EXECUTE ON FUNCTION caixa_conhece_a_sangria(integer, integer) TO erp_app;
+    GRANT EXECUTE ON FUNCTION caixa_sessao_anterior(integer), caixa_envelope_esperando(integer), caixa_espera_recontagem(integer),
+      caixa_cego(integer), caixa_conhece_o_envelope(integer, integer) TO erp_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN
-    GRANT EXECUTE ON FUNCTION caixa_conhece_a_sangria(integer, integer) TO erp_worker;
+    GRANT EXECUTE ON FUNCTION caixa_sessao_anterior(integer), caixa_envelope_esperando(integer), caixa_espera_recontagem(integer),
+      caixa_cego(integer), caixa_conhece_o_envelope(integer, integer) TO erp_worker;
   END IF;
 END $$;

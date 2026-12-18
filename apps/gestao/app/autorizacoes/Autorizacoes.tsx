@@ -165,8 +165,8 @@ export function Autorizacoes({ podeResponder, quemLibera }: { podeResponder: boo
       {p.valorEscondido && (
         <span className="aut-vence" data-testid={`valor-escondido-${p.id}`}>
           {p.situacao === "esperando" && podeResponder
-            ? "O valor fica escondido até a recontagem do envelope. Quem vê o valor para aprovar não reconta esse envelope."
-            : "O valor aparece depois da recontagem do envelope."}
+            ? "O valor fica escondido até a recontagem dos envelopes deste caixa. Quem vê o valor de uma sangria para aprovar não reconta o envelope dela."
+            : "O valor aparece depois da recontagem dos envelopes deste caixa."}
         </span>
       )}
       {p.situacao === "esperando" ? (

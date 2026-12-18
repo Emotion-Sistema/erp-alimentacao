@@ -29,7 +29,7 @@ import { ErroDeRegra } from "./erros";
 import { CARGOS_QUE_LIBERAM } from "./pedidos";
 import { cargosVigentes, conferirLoginESenha, exigir, type Ator } from "./sessao";
 import { exigeSegundoFator } from "./permissoes";
-import { envelopeEsperando } from "./caixa-cego";
+import { esperaRecontagem } from "./caixa-cego";
 
 const MAIOR_ID = 2_147_483_647;
 const MAX_CENTAVOS = 100_000_000;
@@ -571,7 +571,7 @@ export async function decidirConferencia(trx: Banco, sessaoId: number): Promise<
   const a = (
     await sql<{ unidade_id: number; diferenca: number; tolerancia: number; terminal: string; operador: string; esperando: boolean }>`
       SELECT s.unidade_id, a.diferenca_centavos AS diferenca, a.tolerancia_centavos AS tolerancia, t.nome AS terminal, u.nome AS operador,
-        ${envelopeEsperando(sql`s.id`)} AS esperando
+        ${esperaRecontagem(sql`s.id`)} AS esperando
       FROM caixa_sessao s JOIN caixa_apuracao a ON a.sessao_id = s.id JOIN caixa_terminal t ON t.id = s.terminal_id JOIN usuario u ON u.id = s.operador_id
       WHERE s.id = ${sessaoId} AND s.fechada_em IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM caixa_conferencia c WHERE c.sessao_id = s.id)
