@@ -495,7 +495,7 @@ describe("matriz pela API: cada cargo x cada rota protegida", () => {
     expect(corpo.grupos.map((g) => g.codigo)).not.toContain("pessoas");
   });
 
-  it("Ligar minha conta da loja online: o contador externo recebe 403 (ler e gerar, mesmo com o corpo certo), nada gravado, a recusa na auditoria e fora do menu (decisão 0062, H7)", async () => {
+  it("Ligar minha conta da loja online: o contador externo recebe 403 (ler e gerar, mesmo com o corpo certo), nada gravado, a recusa na auditoria e sem a ação em /api/eu (decisão 0062, H7)", async () => {
     const cookie = await entrarComo("contador");
     const eu = (await (await r.quemSouEu(req("/api/eu", "GET", cookie))).json()) as { id: number; acoes: string[] };
     expect(eu.acoes).not.toContain("loja_online.ligar_minha_conta");
