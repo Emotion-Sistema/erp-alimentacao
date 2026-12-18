@@ -188,7 +188,7 @@ export function Acompanhar({ segredo }: { segredo: string }) {
 
       {a && <Etapas a={a} receber={pedido.receber} />}
 
-      {confirmado && <LinkDoPedido segredo={segredo} copiar={copiar} />}
+      {confirmado && <LinkDoPedido segredo={segredo} copiar={copiar} entrega={pedido.receber === "entrega"} />}
 
       <div aria-live="polite">
         {erro && <p className="lo-aviso">{erro}</p>}
@@ -332,7 +332,7 @@ function Etapas({ a, receber }: { a: NonNullable<PedidoOnlinePublico["acompanham
 }
 
 /** O link deste pedido: copiar e compartilhar (é ele que abre o acompanhamento em outro aparelho). */
-function LinkDoPedido({ segredo, copiar }: { segredo: string; copiar: (texto: string, ok: string) => Promise<void> }) {
+function LinkDoPedido({ segredo, copiar, entrega }: { segredo: string; copiar: (texto: string, ok: string) => Promise<void>; entrega: boolean }) {
   const [url, setUrl] = useState("");
   const [podeCompartilhar, setPodeCompartilhar] = useState(false);
   useEffect(() => {
@@ -342,7 +342,10 @@ function LinkDoPedido({ segredo, copiar }: { segredo: string; copiar: (texto: st
   return (
     <section className="lo-cartao" aria-labelledby="lo-link-titulo">
       <h2 id="lo-link-titulo">Link do pedido</h2>
-      <p className="lo-suave">Guarde este link para acompanhar o pedido. Quem tiver o link vê o pedido: só mande para quem você quiser.</p>
+      <p className="lo-suave" data-testid="aviso-do-link">
+        Guarde este link para acompanhar o pedido. Quem tiver o link vê o pedido{entrega ? ", inclusive o endereço de entrega" : ""}: só mande para quem você
+        quiser.
+      </p>
       <label className="lo-campo">
         <span className="lo-oculto">Link do pedido</span>
         <input className="lo-entrada lo-link-do-pedido" readOnly value={url} data-testid="link-do-pedido" onFocus={(e) => e.currentTarget.select()} />

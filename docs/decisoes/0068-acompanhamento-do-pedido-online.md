@@ -43,11 +43,15 @@ O que já existia (lido antes de construir):
    prazo a mais da casa e, na entrega, o tempo do bairro** (a mesma conta que a loja mostrou antes de pagar). O horário é
    arredondado **para cima de 5 em 5 minutos no relógio** (20:13 vira 20:15), para não ficar pulando a cada leitura; a
    faixa encolhe sozinha. "A previsão mudou" aparece quando a cozinha passou do prometido no envio além do limite da casa
-   (o mesmo critério do aviso ao atendente). Pronto na entrega: embalagem + bairro. Saiu: hora da saída + bairro (passou:
-   "a qualquer momento"). Pronto para retirada e entregue: sem previsão.
-5. **Atualiza sozinho por leitura periódica** (H2): a cada 5 s enquanto o pedido anda, 3 s enquanto o pagamento se
-   resolve, 30 s depois que saiu; para quando termina; aba escondida não pergunta (volta na hora ao reaparecer); "muitos
-   toques" espera 1 minuto. No servidor, a fila da unidade (a leitura pesada) fica até 5 s na memória e serve todos os
+   (o mesmo critério do aviso ao atendente). Pronto na entrega: embalagem + bairro. Saiu: hora da saída + tempo do bairro,
+   calculada na leitura em que a página vê "Saiu para entrega"; como ela para de perguntar aí (item 5), fica esse horário
+   com a contagem regressiva do próprio aparelho. Quem abrir (ou recarregar) o link depois desse horário vê "Deve chegar a
+   qualquer momento". Pronto para retirada e entregue: sem previsão.
+5. **Atualiza sozinho por leitura periódica** (H2; `proximaLeituraEmMs`): a cada 5 s enquanto o pedido anda, 3 s
+   enquanto o pagamento se resolve, 60 s com dinheiro a devolver ou com o cartão sem confirmação; **para** quando o pedido
+   termina (entregue, ou saiu para entrega: até a E29 nada mais muda) e quando não há mais o que acompanhar (devolvido,
+   vencido, recusado, cancelado); aba escondida não pergunta (volta na hora ao reaparecer); "muitos toques" espera 1
+   minuto. No servidor, a fila da unidade (a leitura pesada) fica até 5 s na memória e serve todos os
    links juntos; a leitura em andamento é dividida. O resto é por pedido (meia dúzia de consultas pequenas).
 6. **O que a página mostra** (H3, como respondida): o **primeiro nome**; na entrega, o **endereço** (rua, número,
    complemento e bairro; nada da referência nem do CEP); os itens, as etapas, a fila e a previsão; e os **valores deste
@@ -156,3 +160,27 @@ O que já existia (lido antes de construir):
   por uma referência que só vale com a sessão da própria conta).
 - **B4:** o cartão sem confirmação (`incerto`) com o pedido encerrado há mais de 24 h fazia o link vencer e voltar a valer
   quando ele virava "a devolver". Agora conta como pendente (vale até se resolver, com o teto de 7 dias).
+
+## Revisão do PR 344, 2ª rodada (18/12/2026): APROVADO COM AJUSTES, ajustes feitos
+1. **(médio)** Os links da conta (agora com rua e número) voltavam a aparecer em "Meu pedido" nos OUTROS aparelhos quando a
+   sessão terminava por fora ("Sair de todos" em outro aparelho, sessão vencida). Agora, sempre que "Meu pedido" ou "Sua
+   conta" veem que a conta não está mais no aparelho, os links dela saem dali; "Sair" e "Sair de todos" apagam os links
+   ANTES de falar com o servidor (vale com erro na resposta). Sem resposta do servidor, os links da conta não aparecem.
+2. O cartão sem confirmação continua sendo perguntado (a cada 60 s), porque ainda pode mudar (B4).
+3. Itens 4 e 5 desta decisão alinhados com o comportamento (para depois de "Saiu para entrega").
+4. A loja reconhece o "carrinho encerrado" por um código na resposta (`motivo: "carrinho_encerrado"`, de uma lista fechada
+   de motivos públicos; os outros dados do erro nunca saem da loja), não pelo texto. Teste de tela: depois do 409, a chave
+   do carrinho muda e o próximo "Pagar" faz outro pedido.
+5. O "carrinho encerrado" só sai no caminho da chave REPETIDA. O pedido recém-gravado pelo próprio "Pagar" sempre recebe a
+   resposta (com o Pix), mesmo que o link deixe de valer no mesmo instante (ex.: a conta apagada ao mesmo tempo): trocar a
+   chave com a cobrança já criada deixaria o cliente pagar duas vezes.
+6. Texto neutro: "Este carrinho já virou um pedido. Toque em Pagar de novo para fazer um pedido novo." (nem sempre o
+   pedido terminou: a conta pode ter sido apagada ou ter passado do teto de 7 dias).
+7. O aviso do cartão "Link do pedido" diz, na entrega, que quem tiver o link vê também o endereço.
+8. **A chave do carrinho funciona como senha do pedido** (registro, sem mudança de código): quem tem a chave e repete o
+   "Pagar" recebe um link novo do mesmo pedido (a idempotência da E27), e o link mostra, na entrega, o endereço. A chave é
+   sorteada pelo gerador seguro do navegador (`crypto.randomUUID`, cerca de 122 bits; sem ele, 24 bytes
+   sorteados), fica só no aparelho (no banco, em
+   texto, como a idempotência pede) e troca depois de cada "Pagar" que deu certo. O servidor aceita chaves a partir de 8
+   letras: uma tela que não seja a nossa poderia escolher uma chave fraca, mas só exporia o próprio pedido dela.
+

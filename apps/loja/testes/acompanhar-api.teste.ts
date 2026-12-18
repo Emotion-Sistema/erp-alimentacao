@@ -170,7 +170,8 @@ describe("o link de acompanhamento pela API (E28, decisão 0068)", () => {
     const antes = await links();
     const r = await pedirPelaApi(chave);
     expect(r.status).toBe(409);
-    expect(await r.json()).toEqual({ erro: "conflito", mensagem: CARRINHO_JA_VIROU_PEDIDO });
+    // A loja reconhece pelo motivo (lista fechada), nunca pelo texto.
+    expect(await r.json()).toEqual({ erro: "conflito", mensagem: CARRINHO_JA_VIROU_PEDIDO, motivo: "carrinho_encerrado" });
     expect(await links()).toBe(antes);
   });
 

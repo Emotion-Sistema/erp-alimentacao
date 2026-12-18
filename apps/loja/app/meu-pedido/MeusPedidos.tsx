@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import type { ContaDoCliente } from "@erp/dominio/cliente-conta";
 import type { PedidoDaConta } from "@erp/dominio/loja-acompanhar";
 import { textoDosCentavos } from "@erp/dominio/produtos";
-import { guardarPedido, pedidosGuardados, type PedidoGuardado } from "./guardados";
+import { esquecerPedidosDaConta, guardarPedido, pedidosGuardados, type PedidoGuardado } from "./guardados";
 
 const quando = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
@@ -17,17 +17,26 @@ export function MeusPedidos() {
   const [deste, setDeste] = useState<PedidoGuardado[] | null>(null);
   const [conta, setConta] = useState<ContaDoCliente | null | undefined>(undefined);
   useEffect(() => {
-    setDeste(pedidosGuardados());
-    void fetch("/api/loja/conta", { cache: "no-store" })
-      .then(async (r) => (r.ok ? ((await r.json()) as { conta: ContaDoCliente | null }).conta : null))
-      .catch(() => null)
-      .then(setConta);
+    void (async () => {
+      let lida: ContaDoCliente | null = null;
+      try {
+        const r = await fetch("/api/loja/conta", { cache: "no-store" });
+        if (!r.ok) throw new Error("conta");
+        lida = ((await r.json()) as { conta: ContaDoCliente | null }).conta;
+        // A conta não está mais neste aparelho (saiu de todos em outro aparelho, a sessão venceu, foi apagada): os links
+        // que vieram dela ou foram pagos com ela saem daqui também (2ª rodada da revisão do PR 344, item 1).
+        if (!lida) esquecerPedidosDaConta();
+      } catch {
+        // Sem resposta (sem conexão): não dá para saber da conta; os links dela continuam guardados, mas não aparecem.
+      }
+      setDeste(pedidosGuardados());
+      setConta(lida);
+    })();
   }, []);
   if (deste === null || conta === undefined) return <p className="lo-suave">Carregando…</p>;
-  // Os da conta aparecem na lista da conta; aqui, só os outros deste aparelho (os pagos com a conta logada também ficam
-  // só lá: quando a conta sai, eles saem do aparelho).
-  const daConta = new Set((conta?.pedidos ?? []).map((p) => p.ref));
-  const soDeste = deste.filter((p) => !(conta && p.daConta) && (p.ref === undefined || !daConta.has(p.ref)));
+  // Aqui, só os pedidos de convidado deste aparelho. Os da conta (vindos da lista dela ou pagos com ela logada) ficam em
+  // "Seus pedidos"; sem a conta, já saíram do aparelho; sem resposta do servidor, não aparecem.
+  const soDeste = deste.filter((p) => p.ref === undefined && !p.daConta);
   const nada = soDeste.length === 0 && (conta?.pedidos.length ?? 0) === 0;
   return (
     <div className="lo lo-conta" data-testid="meus-pedidos">

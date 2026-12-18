@@ -106,6 +106,9 @@ for (const t of [
         : ["Recebido (agora)", "Na fila", "Em preparo", "Pronto", "Pronto para retirada", "Entregue"],
     );
     await expect(page.getByTestId("link-do-pedido")).toHaveValue(page.url());
+    // Quem tiver o link vê o pedido; na entrega, o aviso diz que o endereço vai junto (2ª rodada da revisão, item 7).
+    if (t.receber === "entrega") await expect(page.getByTestId("aviso-do-link")).toContainText("inclusive o endereço de entrega");
+    else await expect(page.getByTestId("aviso-do-link")).not.toContainText("endereço");
     await page.getByTestId("copiar-link").click();
     await expect(page.getByText("Link copiado.")).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url());
@@ -250,3 +253,73 @@ test("conta: 'Seus pedidos' em Sua conta e em Meu pedido; 'Acompanhar' de outro 
   await expect(page.getByText("Você saiu da conta em todos os aparelhos.")).toBeVisible();
   expect(await guardados(page)).toEqual([]);
 });
+
+test("conta: a sessão termina por fora (Sair de todos em outro aparelho) e os links dela somem deste; Sair com erro do servidor também limpa", async ({ page, browser }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const email = `tela.acompanhar.fora.${Date.now()}@exemplo.com`;
+  await entrarNaConta(page, email, true);
+  await pedirEPagar(page, { receber: "entrega", nome: "Helena", telefone: "(32) 97777-1234" });
+  const segredo = page.url().split("/").at(-1)!;
+  expect(await guardados(page)).toEqual([expect.objectContaining({ segredo, daConta: true })]);
+  // Outro aparelho, na mesma conta, toca "Sair de todos os aparelhos": a sessão deste termina sem ninguém tocar aqui.
+  const outro = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.70" } });
+  const p2 = await outro.newPage();
+  await entrarNaConta(p2, email, false);
+  await p2.getByRole("button", { name: "Sair de todos os aparelhos" }).click();
+  await expect(p2.getByText("Você saiu da conta em todos os aparelhos.")).toBeVisible();
+  await outro.close();
+  // Este aparelho abre "Meu pedido": a conta não está mais aqui, e o link (com rua e número) sai do aparelho.
+  await page.goto(URL_LOJA + "/meu-pedido");
+  await expect(page.getByTestId("sem-pedidos")).toBeVisible();
+  expect(await guardados(page)).toEqual([]);
+
+  // De novo na conta, outro pedido; o servidor responde com erro ao "Sair": o link sai do aparelho do mesmo jeito.
+  await entrarNaConta(page, email, false);
+  await pedirEPagar(page, { receber: "retirada", nome: "Helena", telefone: "(32) 97777-1234" });
+  expect(await guardados(page)).toHaveLength(1);
+  await page.goto(URL_LOJA + "/entrar");
+  await page.route("**/api/loja/conta/sair", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ erro: "interno", mensagem: "Algo deu errado." }) }));
+  await page.getByRole("button", { name: "Sair deste aparelho" }).click();
+  await expect(page.getByText("Algo deu errado.")).toBeVisible();
+  expect(await guardados(page)).toEqual([]);
+  await page.unroute("**/api/loja/conta/sair");
+});
+
+test("'Pagar' com a chave de um carrinho cujo pedido já não vale: aviso, a loja troca a chave e o próximo 'Pagar' faz outro pedido", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const antigo = await pedirEPagar(page, { receber: "retirada", nome: "Ivo Tela", telefone: "(32) 96666-1234" });
+  const chave = consultar(`SELECT chave FROM loja_pedido WHERE pedido_id = ${antigo}`);
+  // O pedido ficou de 8 dias atrás (passou do teto do link). Só no banco de teste: a data recua sem os gatilhos.
+  sql(`SET session_replication_role = replica; UPDATE loja_pedido SET criado_em = criado_em - interval '8 days' WHERE pedido_id = ${antigo};`);
+  // O aparelho ainda tem um carrinho com aquela chave (a resposta do Pagar se perdeu, por exemplo).
+  await page.goto(URL_LOJA + "/cardapio");
+  await produto(page, "X-Bacon").getByRole("button", { name: "Adicionar X-Bacon" }).click();
+  const janela = page.getByRole("dialog", { name: "X-Bacon" });
+  await janela.getByLabel("Ao ponto").check();
+  await janela.getByRole("button", { name: /^Adicionar/ }).click();
+  await page.evaluate((c) => {
+    const k = "emotion-loja-carrinho-v1";
+    localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)!), chave: c }));
+  }, chave);
+  await page.reload();
+  await page.getByTestId("barra-do-carrinho").click();
+  await page.getByLabel("Retirar na loja").check();
+  await page.getByLabel("Seu nome").fill("Ivo Tela");
+  await page.getByLabel("Telefone com DDD").fill("(32) 96666-1234");
+  await expect(page.getByText("Tudo certo com o pedido.")).toBeVisible();
+  const pedidos = () => consultar(`SELECT count(*) FROM loja_pedido`);
+  const antes = pedidos();
+  await page.getByTestId("botao-pagar").click();
+  await expect(page.getByText("Este carrinho já virou um pedido. Toque em Pagar de novo para fazer um pedido novo.")).toBeVisible();
+  await expect(page).toHaveURL(/\/cardapio/);
+  expect(pedidos()).toBe(antes);
+  // A chave mudou sozinha (pelo motivo da resposta, não pelo texto); o próximo Pagar faz outro pedido.
+  const nova = await page.evaluate(() => (JSON.parse(localStorage.getItem("emotion-loja-carrinho-v1")!) as { chave: string }).chave);
+  expect(nova).not.toBe(chave);
+  await page.getByTestId("botao-pagar").click();
+  await expect(page).toHaveURL(/\/pedido\/[A-Za-z0-9_-]{43}$/);
+  await expect(page.getByTestId("situacao-do-pedido")).toHaveText("Aguardando o pagamento");
+  expect(Number(pedidos())).toBe(Number(antes) + 1);
+  expect(consultar(`SELECT count(*) FROM loja_pedido WHERE chave = '${nova}'`)).toBe("1");
+});
+

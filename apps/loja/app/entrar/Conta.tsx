@@ -36,8 +36,11 @@ export function Conta() {
 
   const carregar = useCallback(async () => {
     const r = await chamar<Situacao>("/api/loja/conta");
-    if (r.ok && r.dados) setSituacao(r.dados);
-    else setErro(r.mensagem);
+    if (r.ok && r.dados) {
+      // Sem conta neste aparelho (a sessão terminou em outro, venceu, ou a pessoa saiu): os links da conta saem daqui.
+      if (!r.dados.conta) esquecerPedidosDaConta();
+      setSituacao(r.dados);
+    } else setErro(r.mensagem);
   }, []);
   useEffect(() => {
     void carregar();
@@ -360,10 +363,17 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
       <section className="lo-cartao" aria-labelledby="lo-sair-titulo">
         <h2 id="lo-sair-titulo">Aparelhos e conta</h2>
         <div className="lo-acoes lo-acoes--inicio">
-          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("sair", {}, "Você saiu da conta neste aparelho.").then((r) => r.ok && esquecerPedidosDaConta())}>
+          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => {
+              // Antes de pedir ao servidor: mesmo que a resposta falhe, quem tocou Sair não quer os links da conta aqui.
+              esquecerPedidosDaConta();
+              void agir("sair", {}, "Você saiu da conta neste aparelho.");
+            }}>
             Sair deste aparelho
           </button>
-          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => void agir("sair-de-todos", {}, "Você saiu da conta em todos os aparelhos.").then((r) => r.ok && esquecerPedidosDaConta())}>
+          <button type="button" className="lo-botao lo-botao--secundario" disabled={ocupado} onClick={() => {
+              esquecerPedidosDaConta();
+              void agir("sair-de-todos", {}, "Você saiu da conta em todos os aparelhos.");
+            }}>
             Sair de todos os aparelhos
           </button>
         </div>

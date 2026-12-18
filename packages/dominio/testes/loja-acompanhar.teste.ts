@@ -13,6 +13,7 @@ import {
   abrirRetiradas,
   apagarContaDoCliente,
   CARRINHO_JA_VIROU_PEDIDO,
+  MOTIVO_CARRINHO_ENCERRADO,
   CARTAO_NAO_CONFIRMADO,
   conferirPagamentosOnline,
   DEVOLVENDO_A_CADA_S,
@@ -58,6 +59,7 @@ import {
   type Ator,
   type FornecedorDeCenario,
   type ProvedorCartao,
+  type ProvedorPix,
 } from "../src/index";
 import { entrarNaEstacao } from "../src/estacao";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
@@ -426,7 +428,7 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     expect(await ver(velho.segredo)).toBeNull();
     const antes = await linksDe(velho.chave);
     const e = await erroDe(repetir(velho.chave));
-    expect([e.codigo, e.message]).toEqual(["conflito", CARRINHO_JA_VIROU_PEDIDO]);
+    expect([e.codigo, e.message, e.dados]).toEqual(["conflito", CARRINHO_JA_VIROU_PEDIDO, { motivo: MOTIVO_CARRINHO_ENCERRADO }]);
     expect(await linksDe(velho.chave)).toBe(antes);
     // 2. A conta foi apagada (LGPD): o mesmo carrinho também não ganha link.
     const eu = await novaConta();
@@ -440,6 +442,26 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     const r = await repetir(vale.chave);
     expect(r.acompanhar).not.toBe(vale.segredo);
     expect((await ver(r.acompanhar))?.situacao).toBe("pago");
+  });
+
+  it("pedido NOVO cuja conta é apagada no mesmo instante: o 'Pagar' devolve o Pix mesmo assim (nunca 'carrinho encerrado', que trocaria a chave)", async () => {
+    const eu = await novaConta();
+    // O banco gera a cobrança e, nesse meio tempo, a conta é apagada (em outro aparelho): o link deixa de valer.
+    const comApagar: ProvedorPix = Object.assign(Object.create(Object.getPrototypeOf(pix)) as ProvedorPix, pix, {
+      criarCobranca: async (x: Parameters<ProvedorPix["criarCobranca"]>[0]) => {
+        await apagarContaDoCliente(loja, eu.segredo, { confirmar: true });
+        return pix.criarCobranca(x);
+      },
+    });
+    const chave = `acomp-mesmo-instante-${randomUUID()}`;
+    const corpo = { chave, receber: "retirada", itens: [{ produtoId: burger, quantidade: 1 }], forma: "pix", totalVistoCentavos: 2500 };
+    const r = await pagarPedidoOnline(loja, corpo, { contaId: eu.contaId }, comApagar);
+    // A resposta sai com o Pix (o cliente vê o que pagar); só o link, a partir daqui, não abre (LGPD).
+    expect(r.pedido.situacao).toBe("aguardando_pagamento");
+    expect(r.pedido.pix?.copiaECola).toBeTruthy();
+    expect(await ver(r.acompanhar)).toBeNull();
+    // Repetir a MESMA chave agora: aí sim, carrinho encerrado (sem link novo), e a loja troca a chave.
+    expect((await erroDe(pagarPedidoOnline(loja, corpo, { contaId: null }, pix))).dados).toEqual({ motivo: MOTIVO_CARRINHO_ENCERRADO });
   });
 
   it("cartão sem confirmação (incerto) conta como pendente: o link não vence 24 h depois do fim e continua quando vira 'a devolver'", async () => {
@@ -493,12 +515,14 @@ describe("o link de acompanhamento (E28, decisão 0068)", () => {
     expect(com("gerando")).toBe(3000);
     expect(com("aguardando_pagamento")).toBe(3000);
     expect(com("a_devolver")).toBe(DEVOLVENDO_A_CADA_S * 1000);
+    // O cartão sem confirmação ainda muda (vira "a devolver" ou se resolve): devagar, mas pergunta (2ª rodada, item 2).
+    expect(com("sem_confirmacao")).toBe(DEVOLVENDO_A_CADA_S * 1000);
     expect(DEVOLVENDO_A_CADA_S).toBeGreaterThanOrEqual(60);
     for (const etapa of ["recebido", "na_fila", "em_preparo", "pronto", "pronto_para_retirada"] as const) expect(com("pago", { etapa })).toBe(5000);
     expect(com("na_fatura", { etapa: "em_preparo" })).toBe(5000);
     expect(com("pago", { etapa: "saiu_para_entrega" })).toBeNull();
     expect(com("pago", { etapa: "entregue" })).toBeNull();
-    for (const s of ["devolvido", "expirado", "falhou", "recusado", "sem_confirmacao", "cancelado"]) expect(com(s)).toBeNull();
+    for (const s of ["devolvido", "expirado", "falhou", "recusado", "cancelado"]) expect(com(s)).toBeNull();
   });
 });
 

@@ -29,6 +29,7 @@ import {
   acompanhamentoDoPedido,
   CARRINHO_JA_VIROU_PEDIDO,
   FORMATO_DO_SEGREDO,
+  MOTIVO_CARRINHO_ENCERRADO,
   linkVale,
   LINKS_POR_PEDIDO,
   primeiroNome,
@@ -248,7 +249,7 @@ export async function pagarPedidoOnline(
       FROM loja_pedido o WHERE o.chave = ${d.chave}`.execute(trx)).rows[0];
     if (ja) {
       // O link desse pedido já não vale (revisão do PR 344, M1): nada de link novo que não abre; a loja troca a chave.
-      if (!ja.vale) throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO);
+      if (!ja.vale) throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO, { motivo: MOTIVO_CARRINHO_ENCERRADO });
       if (ja.links >= LINKS_POR_PEDIDO) throw new ErroDeRegra("conflito", "Este pedido já foi feito. Abra o link do pedido que apareceu na tela.");
       await sql`INSERT INTO loja_pedido_link (resumo, loja_pedido_id) VALUES (${resumoDoSegredo(acompanhar)}, ${ja.id})`.execute(trx);
       return null;
@@ -405,9 +406,14 @@ export async function pagarPedidoOnline(
       throw new ErroDeRegra("conflito", PIX_NAO_GERADO);
     }
   }
-  const pedido = await verPedidoOnline(db, acompanhar, { simulacao: provedor.simulacao });
-  // O link venceu entre a gravação e esta leitura (raro): a mesma resposta do carrinho que já virou pedido, nunca um 500.
-  if (!pedido) throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO);
+  // Pedido NOVO (gravado agora, por este "Pagar"): a resposta sai sempre, mesmo que o link tenha deixado de valer neste
+  // instante (ex.: a conta apagada ao mesmo tempo). Nunca o "carrinho encerrado" aqui: a loja trocaria a chave com a
+  // cobrança já criada e o cliente poderia pagar duas vezes (2ª rodada da revisão do PR 344, item 5).
+  const novo = criado !== null;
+  const pedido = await verPedidoOnline(db, acompanhar, { simulacao: provedor.simulacao, recemGravado: novo });
+  if (!pedido && novo) throw new Error("Pedido online sumiu depois de gravado.");
+  // Chave repetida: o link venceu entre a conferência (na trava) e esta leitura. A mesma resposta do carrinho encerrado.
+  if (!pedido) throw new ErroDeRegra("conflito", CARRINHO_JA_VIROU_PEDIDO, { motivo: MOTIVO_CARRINHO_ENCERRADO });
   return { acompanhar, pedido };
 }
 
@@ -587,11 +593,13 @@ export async function desfazerFaturaDoPedidoOnline(trx: Banco, pedidoId: number,
  * inexistente). Só leitura: a tela nunca libera o pedido. Depois de confirmado (pago ou na fatura), vem também o
  * acompanhamento (E28, decisão 0068): etapas, itens, fila e previsão.
  * `agora`: só nos testes (a validade do link). `cenario`: a fila da unidade guardada por alguns segundos (a loja).
+ * `recemGravado`: só o próprio "Pagar", para o pedido que ele acabou de gravar (a resposta sai mesmo que o link tenha
+ * deixado de valer no mesmo instante). Nunca vem da rota do link.
  */
 export async function verPedidoOnline(
   db: Banco,
   segredo: unknown,
-  opcoes: { simulacao?: boolean; env?: AmbienteDoSimulador; agora?: Date; cenario?: FornecedorDeCenario } = {},
+  opcoes: { simulacao?: boolean; env?: AmbienteDoSimulador; agora?: Date; cenario?: FornecedorDeCenario; recemGravado?: boolean } = {},
 ): Promise<PedidoOnlinePublico | null> {
   const simulacao = opcoes.simulacao === true;
   if (typeof segredo !== "string" || !FORMATO_DO_SEGREDO.test(segredo)) return null;
@@ -628,7 +636,7 @@ export async function verPedidoOnline(
       -- O bairro como estava no "Pagar" (o nome e o tempo de entrega que o cliente viu).
       LEFT JOIN LATERAL (SELECT v.nome, v.minutos_entrega FROM loja_online_bairro_versao v
                          WHERE v.bairro_id = o.bairro_id AND v.em <= o.criado_em ORDER BY v.id DESC LIMIT 1) b ON o.receber = 'entrega'
-      WHERE l.resumo = ${resumoDoSegredo(segredo)} AND ${linkVale(opcoes.agora ?? null)}`.execute(db)
+      WHERE l.resumo = ${resumoDoSegredo(segredo)} AND ${opcoes.recemGravado === true ? sql`true` : linkVale(opcoes.agora ?? null)}`.execute(db)
   ).rows[0];
   if (!o) return null;
   const itens = (
