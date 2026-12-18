@@ -8,7 +8,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TOTP } from "otpauth";
-import { criarBanco, type Banco } from "@erp/banco";
+import { criarBanco, sql, type Banco } from "@erp/banco";
 import { CARGOS, CODIGO_DE_TESTE, pode, semear, SENHA_DE_TESTE, type Acao } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 
@@ -55,7 +55,8 @@ const ROTAS: Rota[] = [
   { metodo: "POST", caminho: "/api/eu/cargo", acao: "sessao" },
   { metodo: "POST", caminho: "/api/eu/codigo", acao: "sessao" },
   { metodo: "POST", caminho: "/api/eu/preferencias", acao: "sessao" },
-  // "Ligar minha conta da loja online" (decisão 0061): todos os cargos; corpo inválido não grava (a permissão vem antes).
+  // "Ligar minha conta da loja online" (decisão 0061): todos os cargos, menos o contador externo (decisão 0062, H7); corpo
+  // inválido não grava (a permissão vem antes).
   { metodo: "GET", caminho: "/api/eu/loja-online", acao: "loja_online.ligar_minha_conta", chamar: (c) => r.verMeuCodigoDaLoja(req("/api/eu/loja-online", "GET", c)) },
   { metodo: "POST", caminho: "/api/eu/loja-online/codigo", acao: "loja_online.ligar_minha_conta", chamar: (c) => r.gerarCodigoDaLoja(req("/api/eu/loja-online/codigo", "POST", c, { invalido: 1 })) },
   // Menu da pessoa (decisão 0042): qualquer cargo, só as próprias preferências (testes em menu-api.teste.ts).
@@ -493,6 +494,27 @@ describe("matriz pela API: cada cargo x cada rota protegida", () => {
     expect(ok.status).toBe(200);
     const corpo = (await ok.json()) as { grupos: { codigo: string }[] };
     expect(corpo.grupos.map((g) => g.codigo)).not.toContain("pessoas");
+  });
+
+  it("Ligar minha conta da loja online: o contador externo recebe 403 (ler e gerar, mesmo com o corpo certo), nada gravado, a recusa na auditoria e sem a ação em /api/eu (decisão 0062, H7)", async () => {
+    const cookie = await entrarComo("contador");
+    const eu = (await (await r.quemSouEu(req("/api/eu", "GET", cookie))).json()) as { id: number; acoes: string[] };
+    expect(eu.acoes).not.toContain("loja_online.ligar_minha_conta");
+    const antes = await db.selectFrom("auditoria").select((eb) => eb.fn.max("id").as("max")).executeTakeFirstOrThrow();
+    expect((await r.verMeuCodigoDaLoja(req("/api/eu/loja-online", "GET", cookie))).status).toBe(403);
+    const gerar = await r.gerarCodigoDaLoja(req("/api/eu/loja-online/codigo", "POST", cookie, {}));
+    expect(gerar.status).toBe(403);
+    expect(((await gerar.json()) as { mensagem: string }).mensagem).toBe("Seu cargo não permite esta ação.");
+    const recusas = await db
+      .selectFrom("auditoria")
+      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .where("id", ">", antes.max ?? "0")
+      .where("usuario_id", "=", eu.id)
+      .where("acao", "=", "loja_online.ligar_minha_conta")
+      .where("resultado", "=", "recusado")
+      .executeTakeFirstOrThrow();
+    expect(Number(recusas.n)).toBe(2);
+    expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_codigo_funcionario WHERE usuario_id = ${eu.id}`.execute(db)).rows[0]!.n).toBe(0);
   });
 
   it("Reposição: quem compra recebe a lista com o valor sugerido; quem cuida da cozinha (sem compras) é recusado", async () => {

@@ -29,7 +29,6 @@ import {
   normalizarCodigoDaLoja,
   pedirCodigoDeEntrada,
   resumoDoCodigoDaLoja,
-  SEM_DESCONTO_DE_FUNCIONARIO,
   SENHA_DE_TESTE,
   situacaoDoMeuCodigoDaLoja,
   sortearCodigoDaLoja,
@@ -491,15 +490,20 @@ describe("limite de tentativas no banco (vale contra a loja comprometida)", () =
 });
 
 describe("quem gera o código (gestão; decisão 0062: a chave do desconto decide)", () => {
-  it("todo cargo com a chave \"sim\" gera e liga; o contador externo nunca (a chave dele não se liga)", async () => {
+  it("todo cargo com a chave \"sim\" gera e liga; o contador externo nem tem a tela (e a chave dele não se liga)", async () => {
     for (const cargo of CARGOS) {
       const a = await funcionario(cargo);
       if (cargo === "contador") {
-        // Decisão 0062, item 9 (migração 0084): o contador externo nunca tem o desconto, e ninguém liga a chave dele.
-        expect((await erroDe(gerarMeuCodigoDaLoja(db, a, {}))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
-        expect((await situacaoDoMeuCodigoDaLoja(db, a)).semDesconto).toBe(true);
+        // Decisão 0062, item 9 (migração 0084): o contador externo nunca tem o desconto, e ninguém liga a chave dele. H7
+        // (responsável, 17/12/2026): nem a ação ele tem; ler e gerar são recusados pela permissão, com a recusa na auditoria.
+        expect((await erroDe(gerarMeuCodigoDaLoja(db, a, {}))).codigo).toBe("sem_permissao");
+        expect((await erroDe(situacaoDoMeuCodigoDaLoja(db, a))).codigo).toBe("sem_permissao");
         expect((await erroDe(mudarChaveDoDesconto(db, dono, a.usuarioId, { ligado: true }))).message).toBe(CONTADOR_SEM_DESCONTO);
-        expect((await erroDe(gerarMeuCodigoDaLoja(db, a, {}))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
+        expect((await erroDe(gerarMeuCodigoDaLoja(db, a, {}))).codigo).toBe("sem_permissao");
+        expect(
+          (await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE usuario_id = ${a.usuarioId} AND acao = 'loja_online.ligar_minha_conta' AND resultado = 'recusado'`.execute(db)).rows[0]!.n,
+        ).toBe(3);
+        expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM loja_codigo_funcionario WHERE usuario_id = ${a.usuarioId}`.execute(db)).rows[0]!.n).toBe(0);
         continue;
       }
       expect((await situacaoDoMeuCodigoDaLoja(db, a)).semDesconto, cargo).toBe(false);

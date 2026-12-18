@@ -122,7 +122,7 @@ RC-06 (fiscal).
   e ligam o Clube. **Só os sócios mudam** (sócio investidor e sócio gerente; administrador e gerente não sócio, não).
   **Cada troca vale daqui para frente:** vira uma versão nova com o momento em que começa a valer (agora ou agendada);
   o que já foi feito (pedidos, descontos dados, pontos ganhos, resgates) nunca é recalculado; cada pedido grava a versão
-  que usou, a do momento em que o cliente viu o total. Hipótese (a confirmar): o resgate de prêmio usa o preço em
+  que usou, a do momento em que o cliente viu o total. Confirmado pelo responsável (18/12/2026): o resgate de prêmio usa o preço em
   pontos do dia do resgate; os pontos já ganhos não mudam.
 - **Código de entrada: por e-mail** (decidido pelo responsável em 19/11/2026; sem custo). O contato
   obrigatório do cadastro é o e-mail; o celular fica opcional. SMS só se um dia quiser (serviço pago).

@@ -11,6 +11,8 @@
   o desconto (item 9); responde a H11 da 0063. Revisão do PR 343 (17/12/2026): a regra ficou estrita (qualquer cargo de
   contador, mesmo com outro cargo) e mudar cargo, desligar e trazer de volta passaram a esperar o "Pagar" e o caixa que
   já conferiram a chave (item 4).
+  **Atualização em 17/12/2026 (branch `fix/contador-sem-menu-loja`, sem migração):** H7 respondida pelo responsável,
+  "tirar": o contador externo não tem mais a ação `loja_online.ligar_minha_conta` (item 9 e H7).
 - Assunto da sessão: desconto de funcionário (RC-13 §3a; RC-12; RC-17; continua as decisões 0038, 0041, 0053, 0059 e 0061)
 - Muda: a H15 da 0059 e o item 7 da 0061 (a regra por cargo sai); responde a H9 da 0061 (quem decide é a chave).
 
@@ -186,6 +188,12 @@ contador. Agora a regra é **absoluta**:
   grava "não" para quem entra como contador, e um "sim" para quem tem o cargo de contador nada vale (a regra acima).
 - A migração 0084 é reversível (as duas funções voltam ao texto da 0080, letra por letra) e não muda nenhum dado; as
   funções mantêm o `search_path` fixo e as permissões (o `erp_loja` continua sem executar a regra direto).
+- **Sem a tela "Ligar minha conta da loja online" (H7 respondida, 17/12/2026).** O contador não tem a ação
+  `loja_online.ligar_minha_conta`: o item some do menu da conta, de Minha conta e da busca (Ctrl+K); digitando o endereço,
+  a tela diz "Seu cargo não permite esta tela"; as duas rotas (`GET /api/eu/loja-online` e
+  `POST /api/eu/loja-online/codigo`) respondem 403 e a recusa fica na auditoria. A matriz não mora no banco: só mudou
+  `PERMISSOES` em `packages/dominio/src/permissoes.ts` (sem migração). O código já gerado antes por quem virou contador
+  continua sem ligar nada (resultado "sem_desconto", regra do banco acima).
 
 ## Hipóteses (aprovadas pelo responsável em 16/12/2026)
 Hipóteses aprovadas pelo responsável em 16/12/2026. Ele confirmou também a H1: só sócio investidor, administrador e sócio
@@ -199,11 +207,16 @@ gerente (`gerente_geral`) mudam a chave; o Gerente que não é sócio só vê.
 - **H4.** Desligar a chave não encerra o vínculo da loja (só é ignorado); ligar de novo devolve sem código novo.
 - **H5.** No caixa, sócios e administrador usam a senha mais o código do autenticador. A conta de funcionário continua sem eles.
 - **H6.** O pedido em andamento usa o valor do momento da conferência (item 4).
-- **H7 (proposta em 17/12/2026, revisão do PR 343; esperando o "ok" do responsável; NÃO feita).** Tirar do contador a ação
-  `loja_online.ligar_minha_conta` (menu "Ligar minha conta da loja online"). Hoje ele abre a página, mas não gera o código
-  (o domínio recusa: "sem o desconto de funcionário"), então não há risco; seria só para não mostrar uma página que não
-  serve para ele. Não foi feito aqui porque muda a decisão 0061, item 2 ("todos os cargos" têm a ação, aprovada pelo
-  responsável), e a matriz só muda com o "ok" dele (skill `matriz-de-permissoes`).
+- **H7 — RESPONDIDA em 17/12/2026 pelo responsável: "tirar". FEITA (branch `fix/contador-sem-menu-loja`).** Proposta na
+  revisão do PR 343: tirar do contador a ação `loja_online.ligar_minha_conta` (menu "Ligar minha conta da loja online").
+  Antes ele abria a página, mas não gerava o código (o domínio recusava: "sem o desconto de funcionário"); agora nem a
+  página nem as rotas são dele (item 9). O contador nunca tem o desconto (migração 0084), então a página não serve para
+  ele. Muda a decisão 0061 (item 2 e H1): "todos os cargos, menos o contador". Sem migração (a matriz é só do código).
+  Testes: `packages/dominio/testes/matriz.teste.ts` (tabela ESPERADO e "todo cargo menos o contador"),
+  `apps/gestao/testes/matriz-api.teste.ts` (contador: 403 nas duas rotas, recusa na auditoria, nenhum código gravado),
+  `packages/dominio/testes/busca-geral.teste.ts` (o contador não acha a tela), `loja-codigo-funcionario.teste.ts` e
+  `funcionario-desconto.teste.ts` (o contador recebe "sem_permissao") e a tela
+  `apps/gestao/testes-tela/ligar-conta-da-loja.spec.ts` (fora da conta, de Minha conta e da busca; a página e a rota recusam).
 
 ## Alternativas descartadas
 - **Encerrar o vínculo da loja ao desligar:** obrigaria um código novo a cada volta e misturaria a decisão da gerência com a

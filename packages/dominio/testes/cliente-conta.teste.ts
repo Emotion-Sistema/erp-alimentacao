@@ -15,6 +15,7 @@ import {
   contaDaSessao,
   CONTADOR_SEM_DESCONTO,
   cpfFicticio, criarUsuario,
+  darCargo,
   decidirPedidoDeVinculo,
   desfazerVinculo,
   desligarContaDoFuncionario,
@@ -158,6 +159,8 @@ describe("entrar sem senha (código no e-mail, pelo simulador)", () => {
       carrinho: null,
       funcionario: false,
       convenios: { empresas: [], codigosAguardando: [] },
+      // Os pedidos online da conta (E28, decisão 0068): nenhum ainda.
+      pedidos: [],
     });
     const contaId = (await contaDaSessao(db, segredo))!.contaId;
     expect((await sql<{ versao: string }>`SELECT versao FROM cliente_aceite WHERE conta_id = ${contaId}`.execute(db)).rows).toEqual([{ versao: VERSAO_DO_ACEITE }]);
@@ -371,10 +374,14 @@ describe("desconto de funcionário no delivery (RC-13 §3a)", () => {
       const u = await criarUsuario(db, dono, { cpf: cpfFicticio(), nome: `Funcionário ${cargo} ${s}`, login, senha: SENHA_DE_TESTE, cargo });
       expect(u.desconto.ligado, cargo).toBe(cargo !== "contador");
       if (cargo === "contador") {
-        expect((await erroDe(codigoDe(login, cargo))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
+        // O contador nem tem a ação de gerar o código (0062 H7, 17/12/2026).
+        expect((await erroDe(codigoDe(login, cargo))).codigo).toBe("sem_permissao");
         // Ninguém liga a chave dele, e ele continua sem gerar o código.
         expect((await erroDe(mudarChaveDoDesconto(db, dono, u.id, { ligado: true }))).message).toBe(CONTADOR_SEM_DESCONTO);
-        expect((await erroDe(codigoDe(login, cargo))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
+        expect((await erroDe(codigoDe(login, cargo))).codigo).toBe("sem_permissao");
+        // Com outro cargo (atendente), ele tem a ação pelo atendente, mas a regra estrita (0084) recusa o código.
+        await darCargo(db, dono, u.id, { cargo: "atendente" });
+        expect((await erroDe(codigoDe(login, "atendente"))).message).toBe(SEM_DESCONTO_DE_FUNCIONARIO);
         continue;
       }
       const c = await novaConta();

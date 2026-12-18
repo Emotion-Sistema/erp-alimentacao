@@ -12,6 +12,9 @@
  * Pagamento online (E27, decisão 0057): "pagar" grava o pedido aguardando pagamento com a reserva e gera o Pix pelo
  * provedor do AMBIENTE (nunca o que a tela diz). Só a confirmação autenticada do provedor (rota de aviso do Pix, na
  * gestão) libera o pedido. O link de acompanhamento só lê; o "Simular pagamento (teste)" só existe com o simulador.
+ * Acompanhamento (E28, decisão 0068): o link tem limite por IP, por CÓDIGO (um link vazado não vira martelo no banco) e o
+ * fusível geral. A fila da unidade (pesada: todos os itens das telas) fica alguns segundos na memória e serve todos os
+ * links ao mesmo tempo; a leitura em andamento também é dividida (cem links que perguntam juntos fazem uma leitura só).
  */
 import { createHash } from "node:crypto";
 import { type Banco } from "@erp/banco";
@@ -19,6 +22,9 @@ import { bancoDaLoja } from "./banco";
 import {
   cardapioOnline,
   chaveDoLimite,
+  FORMATO_DO_SEGREDO,
+  lerCenario,
+  LINK_NAO_ENCONTRADO,
   limitarRequisicoes,
   pagarPedidoOnline,
   provedorCartaoDoAmbiente,
@@ -28,6 +34,7 @@ import {
   simularPagamentoOnline,
   verPedidoOnline,
   type CardapioOnline,
+  type Cenario,
   type ProvedorCartao,
   type ProvedorPix,
   type RevisaoDoPedidoOnline,
@@ -46,6 +53,7 @@ export function usarBanco(fn: () => Banco) {
   obterBanco = fn;
   cache = null;
   revisoes.clear();
+  cenarios.clear();
 }
 /** O provedor Pix do ambiente (pela configuração do servidor; nulo: sem pagamento online). Os testes trocam. */
 let obterPix: (db: Banco) => ProvedorPix | null = (db) => provedorPixDoAmbiente(db).provedor;
@@ -81,7 +89,9 @@ let cache: { em: number; dados: CardapioOnline } | null = null;
 /** Revisões recentes pelo conteúdo do carrinho (sem a chave), com teto de entradas (proteção da memória). */
 const revisoes = new Map<string, { em: number; dados: RevisaoDoPedidoOnline }>();
 const REVISOES_GUARDADAS = 2000;
-type Limites = { ip: number; carrinho: number; todos: number };
+type Limites = { ip: number; carrinho: number; todos: number; link?: number };
+/** A fila de cada unidade guardada (a leitura em andamento também: quem chega junto espera a mesma). */
+const cenarios = new Map<number, { em: number; dados: Promise<Cenario> }>();
 
 /**
  * Limites por minuto. Ler o cardápio a cada toque é barato; revisar faz a conta inteira; "pagar" quase nunca. O teto
@@ -91,18 +101,21 @@ export const LIMITES = {
   cardapio: { ip: 120, carrinho: 0, todos: 60_000 },
   revisar: { ip: 60, carrinho: 40, todos: 30_000 },
   pedir: { ip: 10, carrinho: 10, todos: 6_000 },
-  // O link de acompanhamento se atualiza a cada poucos segundos (20 por minuto por aparelho).
-  pedido: { ip: 120, carrinho: 0, todos: 60_000 },
+  // O link de acompanhamento se atualiza a cada poucos segundos (até 20 por minuto por aparelho, enquanto paga). Por
+  // código: o mesmo link aberto em uns 3 aparelhos (decisão 0068, H8); por IP: uma casa ou um escritório com vários pedidos.
+  pedido: { ip: 120, carrinho: 0, link: 60, todos: 60_000 },
   simular: { ip: 10, carrinho: 0, todos: 600 },
 } satisfies Record<string, Limites>;
 
-async function limitar(db: Banco, rota: keyof typeof LIMITES, req: Request, chave: unknown) {
-  const l = LIMITES[rota];
+async function limitar(db: Banco, rota: keyof typeof LIMITES, req: Request, chave: unknown, link: string | null = null) {
+  const l: Limites = LIMITES[rota];
   const quem = ipDe(req);
   const doCarrinho = typeof chave === "string" && /^[A-Za-z0-9_-]{8,100}$/.test(chave) ? chave : null;
   await limitarRequisicoes(db, [
     ...(quem ? [{ chave: chaveDoLimite(`loja:${rota}:ip`, quem), maximo: l.ip }] : []),
     ...(doCarrinho && l.carrinho ? [{ chave: chaveDoLimite(`loja:${rota}:car`, doCarrinho), maximo: l.carrinho }] : []),
+    // O código do link (só no formato certo; no banco, só um resumo dele, nunca o código).
+    ...(link && l.link && FORMATO_DO_SEGREDO.test(link) ? [{ chave: chaveDoLimite(`loja:${rota}:link`, link), maximo: l.link }] : []),
     // Por último: quem passou do próprio limite (IP, carrinho) não gasta o fusível de todos.
     { chave: `loja:${rota}:todos`, maximo: l.todos },
   ]);
@@ -168,14 +181,34 @@ export async function pedir(req: Request): Promise<Response> {
   }
 }
 
+/** A fila da unidade, guardada por alguns segundos (`fresco`: lê agora e guarda). Leitura que falhou não fica guardada. */
+function cenarioGuardado(db: Banco) {
+  return (unidadeId: number, fresco: boolean): Promise<Cenario> => {
+    const agora = Date.now();
+    const g = cenarios.get(unidadeId);
+    if (!fresco && g && agora - g.em < cacheMs()) return g.dados;
+    const dados = lerCenario(db, unidadeId);
+    if (cacheMs() > 0) {
+      cenarios.set(unidadeId, { em: agora, dados });
+      dados.catch(() => {
+        if (cenarios.get(unidadeId)?.dados === dados) cenarios.delete(unidadeId);
+      });
+    }
+    return dados;
+  };
+}
+
+/** A resposta de "não achei" é UMA só: código errado, de outro formato, vencido ou da conta apagada (decisão 0068). */
+export const PEDIDO_NAO_ENCONTRADO = LINK_NAO_ENCONTRADO;
+
 /** GET /api/loja/pedido/<segredo>: o pedido pelo link de acompanhamento (só leitura). Sem o segredo certo: 404. */
 export async function verPedido(req: Request, segredo: string): Promise<Response> {
   try {
     const db = obterBanco();
-    await limitar(db, "pedido", req, null);
+    await limitar(db, "pedido", req, null, segredo);
     const pix = obterPix(db);
-    const p = await verPedidoOnline(db, segredo, { simulacao: pix?.simulacao === true });
-    return p ? json(p) : json({ erro: "nao_encontrado", mensagem: "Pedido não encontrado." }, 404);
+    const p = await verPedidoOnline(db, segredo, { simulacao: pix?.simulacao === true, cenario: cenarioGuardado(db) });
+    return p ? json(p) : json({ erro: "nao_encontrado", mensagem: PEDIDO_NAO_ENCONTRADO }, 404);
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
   }

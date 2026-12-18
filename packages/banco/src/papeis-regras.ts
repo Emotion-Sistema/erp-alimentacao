@@ -134,7 +134,9 @@ export const TABELAS_DA_LOJA = {
     // Lidas por gatilhos das tabelas que a loja grava (o PostgreSQL confere a permissão de toda tabela da consulta do
     // gatilho, mesmo quando a condição já é falsa): a devolução do pagamento (loja_pagamento_so_avanca) e a nota do pedido
     // (fiscal_pedir_nota_no_pago). Só as colunas que eles leem.
-    loja_estorno: ["loja_pagamento_id", "estado"],
+    // E28 (decisão 0068): a hora da devolução, para o link do pedido valer até 24 h depois que o dinheiro voltou. Só a hora:
+    // nem o valor, nem o identificador do pagamento ou da devolução no provedor.
+    loja_estorno: ["loja_pagamento_id", "estado", "estornado_em"],
     fiscal_documento: ["pedido_id"],
   } as Record<string, string[]>,
 };
