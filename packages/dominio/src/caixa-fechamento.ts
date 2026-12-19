@@ -544,13 +544,17 @@ export async function recontarEnvelope(db: Banco, ator: Ator | null, dados: unkn
           : "A contagem não bate com o envelope. Conte de novo; se continuar, escreva a observação.",
       );
     }
-    // Trava o caixa e os vizinhos da cadeia do terminal (o anterior e o seguinte, e os de depois de uma passagem de caixa:
-    // todos podem esperar por este envelope), em ordem de número, a mesma do fechamento: a última recontagem decide a
-    // conferência de cada fechamento uma vez só (decisão 0069).
+    // Trava o caixa e os vizinhos da cadeia do terminal que podem esperar por este envelope (decisão 0069): os de antes que
+    // têm este na cadeia para frente (menos os que já saíram para o financeiro) e os de depois que o têm na cadeia para
+    // trás, ou depois do corte dela (caixa_esperam_atras e caixa_esperam_frente). Em ordem de número, a mesma do
+    // fechamento: a última recontagem decide a conferência de cada fechamento uma vez só.
     const vizinhos = (
-      await sql<{ id: number }>`SELECT id FROM caixa_cadeia_atras(${e.sessaoId}) AS id UNION SELECT id FROM caixa_cadeia_frente(${e.sessaoId}) AS id`.execute(trx)
+      await sql<{ id: number }>`SELECT a.id FROM caixa_esperam_atras(${e.sessaoId}) AS a(id)
+          WHERE NOT EXISTS (SELECT 1 FROM outbox_evento ev WHERE ev.tipo = 'caixa.fechamento_conferido' AND ev.agregado = 'caixa_sessao' AND ev.agregado_id = a.id::text)
+        UNION SELECT f.id FROM caixa_esperam_frente(${e.sessaoId}) AS f(id)`.execute(trx)
     ).rows.map((x) => x.id);
-    for (const id of [e.sessaoId, ...vizinhos].sort((a, b) => a - b)) await sql`SELECT 1 FROM caixa_sessao WHERE id = ${id} FOR UPDATE`.execute(trx);
+    const emOrdem = [...new Set([e.sessaoId, ...vizinhos])].sort((a, b) => a - b);
+    for (const id of emOrdem) await sql`SELECT 1 FROM caixa_sessao WHERE id = ${id} FOR UPDATE`.execute(trx);
     await sql`INSERT INTO caixa_envelope_recontagem (envelope_id, encontrado, contado_centavos, contado_detalhe, diferenca_centavos, observacao, por)
       VALUES (${e.id}, ${d.encontrado}, ${contado}, ${JSON.stringify(detalhe)}::jsonb, ${diferenca}, ${observacao}, ${quem.usuarioId})`.execute(trx);
     await auditar(trx, {
@@ -573,10 +577,10 @@ export async function recontarEnvelope(db: Banco, ator: Ator | null, dados: unkn
           : `Envelope ${e.numero} (${e.terminal}, ${e.operador}) não foi encontrado no cofre por ${quem.nome}.`,
         dados: { envelopeId: e.id, sessaoId: e.sessaoId },
       });
-    // Caixa já fechado e este era o último envelope: agora sai a conferência (do sistema) ou o alerta da diferença. O
-    // seguinte do terminal também pode estar esperando só por este.
-    await decidirConferencia(trx, e.sessaoId);
-    for (const id of vizinhos) await decidirConferencia(trx, id);
+    // Caixa já fechado e este era o último envelope: agora sai a conferência (do sistema) ou o alerta da diferença. Os
+    // vizinhos também podem estar esperando só por este (também os de depois do corte da cadeia, que conferem nesta mesma
+    // recontagem). Na ordem das travas.
+    for (const id of emOrdem) await decidirConferencia(trx, id);
   });
   return paraOCofre((await lerEnvelopes(db, sql`en.id = ${d.envelopeId}`))[0]!, await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId));
 }

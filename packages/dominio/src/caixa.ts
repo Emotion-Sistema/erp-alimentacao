@@ -687,11 +687,15 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
       `Há ${metade.length === 1 ? "1 conta" : `${metade.length} contas`} com pagamento pela metade neste caixa (comanda ${metade.slice(0, 5).join(", ")}). Receba o resto, estorne, ou escreva a pendência para fechar assim mesmo.`,
     );
   return db.transaction().execute(async (trx) => {
-    // Decisão 0069: os caixas de antes no terminal (o anterior e, pela cadeia, os de antes de uma passagem de caixa) esperam
-    // este fechar para serem conferidos. Trava todos e este em ordem de número, a mesma da recontagem (senão a recontagem
-    // de um envelope do anterior e este fechamento, juntos, se travam um ao outro), para a conferência de cada um sair uma
-    // vez só.
-    const anteriores = (await sql<{ id: number }>`SELECT id FROM caixa_cadeia_atras(${aberta.id}) AS id`.execute(trx)).rows.map((x) => x.id);
+    // Decisão 0069: os caixas de antes no terminal que têm este na cadeia para frente (o anterior e, pela cadeia, os de
+    // antes dos que passaram o dinheiro adiante, conferidos ou não; caixa_esperam_atras) esperam este fechar para serem
+    // conferidos. Os que já saíram para o financeiro não esperam nada. Trava os outros e este em ordem de número, a mesma
+    // da recontagem (senão a recontagem de um envelope do anterior e este fechamento, juntos, se travam um ao outro), para
+    // a conferência de cada um sair uma vez só.
+    const anteriores = (
+      await sql<{ id: number }>`SELECT a.id FROM caixa_esperam_atras(${aberta.id}) AS a(id)
+        WHERE NOT EXISTS (SELECT 1 FROM outbox_evento e WHERE e.tipo = 'caixa.fechamento_conferido' AND e.agregado = 'caixa_sessao' AND e.agregado_id = a.id::text)`.execute(trx)
+    ).rows.map((x) => x.id);
     for (const id of [...anteriores, aberta.id].sort((a, b) => a - b)) await sql`SELECT 1 FROM caixa_sessao WHERE id = ${id} FOR UPDATE`.execute(trx);
     const s = (await sql<{ fechada_em: Date | null }>`SELECT fechada_em FROM caixa_sessao WHERE id = ${aberta.id}`.execute(trx)).rows[0]!;
     // Depois da trava: o toque duplo que chegou junto devolve o mesmo fechamento.
@@ -731,8 +735,9 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
         WHERE sessao_id = ${aberta.id} AND estado = 'aguardando' RETURNING id`.execute(trx)
     ).rows.length;
     await apurarFechamento(trx, aberta.id, quem.unidadeId, contado);
-    // Fechado este (sem envelope, ou com todos recontados), os de antes no terminal podem deixar de estar cegos.
-    for (const id of anteriores) await decidirConferencia(trx, id);
+    // Fechado este (sem envelope, ou com todos recontados), os de antes no terminal podem deixar de estar cegos. Na ordem
+    // das travas.
+    for (const id of [...anteriores].sort((a, b) => a - b)) await decidirConferencia(trx, id);
     // Último caixa da loja fechou com comandas abertas: o gerente fica sabendo (não impede o fechamento).
     const outros = await sql`SELECT 1 FROM caixa_sessao WHERE unidade_id = ${quem.unidadeId} AND fechada_em IS NULL`.execute(trx);
     if (!outros.rows.length) {

@@ -401,9 +401,9 @@ export type MotivoDoCaixaCego = "aberto" | "proprio" | "anterior" | "seguinte_ab
 export const MOTIVO_DO_CAIXA_CEGO: Record<MotivoDoCaixaCego, string> = {
   aberto: "Este caixa ainda está aberto: os números aparecem depois do fechamento e da recontagem dos envelopes.",
   proprio: "Reconte antes, no Cofre, os envelopes deste caixa.",
-  anterior: "Reconte antes, no Cofre, os envelopes do caixa anterior deste terminal (o troco dele é o fundo deste).",
-  seguinte_aberto: "O caixa seguinte deste terminal ainda está aberto (o troco deste é o fundo dele): espere ele fechar e ter os envelopes recontados.",
-  seguinte: "Reconte antes, no Cofre, os envelopes do caixa seguinte deste terminal (o troco deste é o fundo dele).",
+  anterior: "Reconte antes, no Cofre, os envelopes do caixa anterior deste terminal (o troco dele é o fundo deste; ou de um caixa antes dele, se os do meio não mandaram nada ao cofre).",
+  seguinte_aberto: "O caixa seguinte deste terminal ainda está aberto (o troco deste é o fundo dele; ou um caixa depois dele, se os do meio não mandaram nada ao cofre): espere ele fechar e ter os envelopes recontados.",
+  seguinte: "Reconte antes, no Cofre, os envelopes do caixa seguinte deste terminal (o troco deste é o fundo dele; ou de um caixa depois dele, se os do meio não mandaram nada ao cofre).",
 };
 
 export type FechamentoNaLista = {

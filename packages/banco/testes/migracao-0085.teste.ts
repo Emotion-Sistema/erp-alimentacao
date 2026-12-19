@@ -1,8 +1,10 @@
 /**
  * Migração 0085 (sangria cega até a recontagem; decisão 0069), com o executor de verdade (migrar / reverterUltima), num
  * banco só deste arquivo, ao lado do banco de teste (ex.: erp_teste -> erp_m0085_teste), apagado no fim:
- *   - ida: a tabela de quem viu o valor, as regras `caixa_sessao_anterior`, `caixa_sessao_seguinte`, `caixa_passa_adiante`,
- *     `caixa_envelope_esperando`, `caixa_ve_tudo`, `caixa_cadeia_atras`, `caixa_cadeia_frente`, `caixa_motivo_cego`,
+ *   - ida: a tabela de quem viu o valor, as regras `caixa_sessao_anterior`, `caixa_sessao_seguinte`, `caixa_cadeia_limite`,
+ *     `caixa_passa_adiante`, `caixa_passa_adiante_sem_conferencia`, `caixa_envelope_esperando`, `caixa_ve_tudo`,
+ *     `caixa_cadeia_atras`, `caixa_cadeia_atras_corte`, `caixa_cadeia_frente`, `caixa_esperam_atras`,
+ *     `caixa_esperam_frente`, `caixa_motivo_cego`,
  *     `caixa_cego` e `caixa_conhece_o_envelope` (o aplicativo e o worker executam; PUBLIC não), os dois índices delas
  *     (rodada 5) e as duas regras novas (recontagem e conferência);
  *   - volta: as duas regras voltam ao texto da 0048 e da 0049, letra por letra; as funções e os índices novos saem; quem viu
@@ -31,11 +33,16 @@ const REGRAS = ["caixa_envelope_recontagem_regra()", "caixa_conferencia_outro()"
 const NOVAS = [
   "caixa_sessao_anterior(integer)",
   "caixa_sessao_seguinte(integer)",
+  "caixa_cadeia_limite()",
   "caixa_passa_adiante(integer)",
+  "caixa_passa_adiante_sem_conferencia(integer)",
   "caixa_envelope_esperando(integer)",
   "caixa_ve_tudo(integer, integer)",
   "caixa_cadeia_atras(integer)",
+  "caixa_cadeia_atras_corte(integer)",
   "caixa_cadeia_frente(integer)",
+  "caixa_esperam_atras(integer)",
+  "caixa_esperam_frente(integer)",
   "caixa_motivo_cego(integer)",
   "caixa_cego(integer)",
   "caixa_conhece_o_envelope(integer, integer)",
