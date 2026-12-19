@@ -1,6 +1,6 @@
 import { criarBanco, sql, type Banco } from "@erp/banco";
 import { TOTP } from "otpauth";
-import { confirmarSegundoFator, entrar, exigeSegundoFator, iniciarSegundoFator, semear, SENHA_DE_TESTE, type Ator } from "../src/index";
+import { confirmarSegundoFator, encerrarSemPagamento, entrar, exigeSegundoFator, iniciarSegundoFator, semear, SENHA_DE_TESTE, type Ator } from "../src/index";
 import { LOGINS_TECNICOS } from "../src/usuarios-tecnicos";
 
 export function bancoDeTeste(): Banco {
@@ -118,4 +118,16 @@ export async function zerarJanelaDoCodigoDaLoja(db: Banco) {
     await sql`UPDATE loja_codigo_tentativa SET criada_em = criada_em - interval '16 minutes' WHERE criada_em > now() - interval '16 minutes'`.execute(trx);
     await sql`UPDATE aviso SET criado_em = criado_em - interval '16 minutes' WHERE tipo = 'loja_online.codigo_limite_total' AND criado_em > now() - interval '16 minutes'`.execute(trx);
   });
+}
+
+/**
+ * Encerra (vencido, como o worker faria) os pagamentos online ainda abertos dos pedidos cujo carrinho começa com `prefixo`.
+ * Para o arquivo de teste que deixa pedidos esperando o Pix de propósito: um Pix aberto para sempre ocuparia a volta da
+ * conferência do worker em outro arquivo (ela trata no máximo 20 por vez, do mais antigo para o mais novo).
+ */
+export async function encerrarOsAbertos(db: Banco, prefixo: string): Promise<void> {
+  const abertos = await sql<{ id: number }>`
+    SELECT lp.id FROM loja_pagamento lp JOIN loja_pedido o ON o.id = lp.loja_pedido_id
+    WHERE o.chave LIKE ${`${prefixo.replace(/[%_\\]/g, (c) => `\\${c}`)}%`} AND lp.estado IN ('criando', 'aguardando')`.execute(db);
+  for (const x of abertos.rows) await encerrarSemPagamento(db, x.id, "expirado");
 }

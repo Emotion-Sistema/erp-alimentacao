@@ -161,7 +161,7 @@ test("convênio na loja: o pedido fica aguardando a confirmação, com a mesma r
   await expect(bloco.getByRole("button", { name: "Pedir o vínculo" })).toBeVisible();
 });
 
-test("aplicativo instalável: sem conexão, o cardápio guardado aparece e avisa que não dá para pedir", async ({ page, context }) => {
+test("aplicativo instalável: sem conexão, o cardápio guardado aparece e avisa que não dá para pedir (o resto em loja-aplicativo.spec.ts)", async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(URL_LOJA + "/cardapio");
   await expect(produto(page, "Refrigerante lata")).toBeVisible();
@@ -187,7 +187,8 @@ test("aplicativo instalável: sem conexão, o cardápio guardado aparece e avisa
   });
   expect(guardados.length).toBeGreaterThan(0);
   for (const u of guardados) {
-    expect(u, u).toMatch(/^emotion-loja-\S+ (\/cardapio|\/api\/loja\/cardapio|\/_next\/static\/.+)$/);
+    // E28 parte 2 (decisão 0070): também a página "Sem internet" (igual para todos, sem dado pessoal).
+    expect(u, u).toMatch(/^emotion-loja-\S+ (\/cardapio|\/sem-internet|\/api\/loja\/cardapio|\/_next\/static\/.+|\/marca\/[\w.-]+)$/);
     expect(u).not.toMatch(/\/api\/loja\/(conta|revisar|pedir)/);
   }
   // A versão do cache é a desta montagem (o /sw.js carimba), uma só.
@@ -198,7 +199,7 @@ test("aplicativo instalável: sem conexão, o cardápio guardado aparece e avisa
   await context.setOffline(true);
   try {
     await page.reload();
-    await expect(page.getByTestId("sem-conexao")).toContainText("não para pedir");
+    await expect(page.getByTestId("sem-conexao")).toHaveText("Sem internet: o cardápio pode estar desatualizado; para pedir, conecte-se.");
     await expect(produto(page, "Refrigerante lata")).toBeVisible();
     await semEstouroDeLargura(page);
   } finally {

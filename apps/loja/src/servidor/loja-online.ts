@@ -27,6 +27,7 @@ import {
   LINK_NAO_ENCONTRADO,
   limitarRequisicoes,
   pagarPedidoOnline,
+  pedirDeNovoPeloLink,
   provedorCartaoDoAmbiente,
   provedorPixDoAmbiente,
   simulacaoPedeCodigo,
@@ -104,6 +105,9 @@ export const LIMITES = {
   // O link de acompanhamento se atualiza a cada poucos segundos (até 20 por minuto por aparelho, enquanto paga). Por
   // código: o mesmo link aberto em uns 3 aparelhos (decisão 0068, H8); por IP: uma casa ou um escritório com vários pedidos.
   pedido: { ip: 120, carrinho: 0, link: 60, todos: 60_000 },
+  // "Pedir de novo" pelo link (E28 parte 2, decisão 0070): um toque de vez em quando, mas faz a revisão inteira (preço e
+  // disponibilidade de cada item). Por código: 10 por minuto; por IP: 30.
+  pedirDeNovo: { ip: 30, carrinho: 0, link: 10, todos: 6_000 },
   simular: { ip: 10, carrinho: 0, todos: 600 },
 } satisfies Record<string, Limites>;
 
@@ -209,6 +213,23 @@ export async function verPedido(req: Request, segredo: string): Promise<Response
     const pix = obterPix(db);
     // A conta logada deste aparelho (pelo cookie): só a conta dona de um pedido da conta vê rua e número (decisão 0068).
     const p = await verPedidoOnline(db, segredo, { simulacao: pix?.simulacao === true, cenario: cenarioGuardado(db), contaId: await contaDoAparelho(db, req) });
+    return p ? json(p) : json({ erro: "nao_encontrado", mensagem: PEDIDO_NAO_ENCONTRADO }, 404);
+  } catch (e) {
+    return respostaDeErro(e, ERRO_INTERNO);
+  }
+}
+
+/**
+ * GET /api/loja/pedido/<segredo>/pedir-de-novo: os itens do pedido conferidos agora (E28 parte 2, decisão 0070). Só
+ * leitura. Sem o segredo certo, ou vencido: a mesma resposta 404 do link. No pedido da conta, a observação dos itens só
+ * vai para a conta dona (o cookie deste aparelho).
+ */
+export async function pedirDeNovo(req: Request, segredo: string): Promise<Response> {
+  try {
+    const db = obterBanco();
+    await limitar(db, "pedirDeNovo", req, null, segredo);
+    // A conta logada deste aparelho (pelo cookie): no pedido da conta, a observação dos itens só vai para a conta dona.
+    const p = await pedirDeNovoPeloLink(db, segredo, { contaId: await contaDoAparelho(db, req) });
     return p ? json(p) : json({ erro: "nao_encontrado", mensagem: PEDIDO_NAO_ENCONTRADO }, 404);
   } catch (e) {
     return respostaDeErro(e, ERRO_INTERNO);
