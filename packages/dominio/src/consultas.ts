@@ -85,6 +85,9 @@ function dependeDaRecontagem(l: LinhaDaAuditoria): { tipo: "pedido" | "sessao" |
     if (d.operacao === "sangria" || d.operacao === "suprimento") return { tipo: "sessao", id };
     // A abertura (fundo e o troco do anterior), o fechamento (contado e troco) e a contagem surpresa (o esperado).
     if (d.operacao === "abrir" || d.operacao === "fechar" || d.operacao === "passagem" || d.operacao === "contagem_surpresa") return { tipo: "sessao", id };
+    // A conferência pela mão (a justificativa pode citar a diferença; a de um sócio com o caixa ainda cego pelo seguinte,
+    // H12, nem deve aparecer como feita).
+    if (l.acao === "caixa.conferir" && "justificativa" in d) return { tipo: "sessao", id };
   }
   // A recontagem (contado e diferença) e a tentativa que não bateu: com o caixa ainda cego, o resultado de um envelope
   // ajudaria a achar o outro pela conta.
@@ -108,6 +111,8 @@ function resumoSemValor(resumo: string): string {
 function semOValor(detalhes: unknown): Record<string, unknown> {
   const d = { ...objeto(detalhes) };
   for (const c of CAMPOS_DE_VALOR) if (c in d) d[c] = null;
+  // Texto livre que pode citar valores (a justificativa da conferência ou da abertura).
+  if ("justificativa" in d) d.justificativa = null;
   if (typeof d.resumo === "string") d.resumo = resumoSemValor(d.resumo);
   if (d.pedirAutorizacao) d.pedirAutorizacao = { ...objeto(d.pedirAutorizacao), valorCentavos: null };
   return { ...d, oculto: OCULTO_ATE_RECONTAR };

@@ -70,13 +70,17 @@ async function ciencias(db: Banco, ids: string[]): Promise<Map<string, Resolucao
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 const numero = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : typeof v === "string" && /^\d{1,10}$/.test(v) ? Number(v) : null);
 
-/** Fechamentos conferidos (pelo gerente ou pelo sistema), por sessão do caixa. */
-async function conferencias(db: Banco, unidadeId: number, sessoes: number[]): Promise<Map<number, Resolucao>> {
+/**
+ * Fechamentos conferidos (pelo gerente ou pelo sistema), por sessão do caixa. Para quem não é sócio (`soLancadas`), só os
+ * que já têm o evento do financeiro: a conferência guardada de um sócio (decisão 0069, H12) não aparece antes.
+ */
+async function conferencias(db: Banco, unidadeId: number, sessoes: number[], soLancadas: boolean): Promise<Map<number, Resolucao>> {
   if (!sessoes.length) return new Map();
   const r = await sql<{ sessao_id: number; automatica: boolean; em: Date; nome: string | null }>`
     SELECT c.sessao_id, c.automatica, c.em, u.nome FROM caixa_conferencia c
     JOIN caixa_sessao s ON s.id = c.sessao_id LEFT JOIN usuario u ON u.id = c.por
-    WHERE c.sessao_id = ANY(${sessoes}::int[]) AND s.unidade_id = ${unidadeId}`.execute(db);
+    WHERE c.sessao_id = ANY(${sessoes}::int[]) AND s.unidade_id = ${unidadeId}
+      ${soLancadas ? sql`AND EXISTS (SELECT 1 FROM outbox_evento e WHERE e.tipo = 'caixa.fechamento_conferido' AND e.agregado = 'caixa_sessao' AND e.agregado_id = s.id::text)` : sql``}`.execute(db);
   return new Map(r.rows.map((x) => [x.sessao_id, { por: x.automatica ? "o sistema" : x.nome, em: x.em }]));
 }
 
@@ -161,9 +165,10 @@ async function lerAvisos(db: Banco, quem: Quem, agora: Date, antesDe: string | n
 async function montarCartoes(db: Banco, quem: Quem, agora: Date, linhas: LinhaDoAviso[]): Promise<CartaoDeAlerta[]> {
   const cargo = quem.cargoAtivo;
   const unidadeId = quem.unidadeId;
+  const socio = (await leitorDoCaixa(db, quem.usuarioId, unidadeId)).socio;
   const sessoesDe = (tipo: string) => [...new Set(linhas.filter((l) => l.tipo === tipo).map((l) => numero(l.dados?.sessaoId)).filter((x): x is number => x !== null))];
   const [conferidas, recontados, pedidos, cientes] = await Promise.all([
-    conferencias(db, unidadeId, sessoesDe("caixa.diferenca")),
+    conferencias(db, unidadeId, sessoesDe("caixa.diferenca"), !socio),
     recontagens(db, unidadeId, sessoesDe("caixa.sangria_alem")),
     autorizacoes(db, unidadeId, [...new Set(linhas.filter((l) => l.tipo === "caixa.autorizacao").map((l) => numero(l.dados?.pedidoId)).filter((x): x is number => x !== null))]),
     ciencias(db, linhas.filter((l) => comoSaiDoAviso(l.tipo, l.natureza) === "ciencia").map((l) => l.id)),
@@ -171,7 +176,7 @@ async function montarCartoes(db: Banco, quem: Quem, agora: Date, linhas: LinhaDo
   const podeConferir = pode(cargo, "caixa.conferir");
   // Decisão 0069: alerta com a diferença de um caixa que ainda espera a recontagem sai sem o valor para quem não é sócio.
   const comDiferenca = linhas.filter((l) => ALERTAS_COM_A_DIFERENCA.includes(l.tipo)).map((l) => numero(l.dados?.sessaoId) ?? 0);
-  const cegos = comDiferenca.length && !(await leitorDoCaixa(db, quem.usuarioId, unidadeId)).socio ? await caixasCegos(db, comDiferenca) : new Set<number>();
+  const cegos = comDiferenca.length && !socio ? await caixasCegos(db, comDiferenca) : new Set<number>();
   const cartoes: CartaoDeAlerta[] = [];
   for (const l of linhas) {
     const dados = l.dados ?? {};

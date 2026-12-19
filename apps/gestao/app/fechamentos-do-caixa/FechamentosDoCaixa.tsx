@@ -538,6 +538,13 @@ function GavetaDoFechamento({ linha, aoFechar, aoConferir }: { linha: Fechamento
             </Bloco>
           )}
 
+          {r.podeConferir && r.esperandoRecontagem && (
+            <p className="fc-nota" data-testid="socio-antes-do-seguinte">
+              {/* Decisão 0069, H12: só o sócio chega aqui com o caixa ainda cego (só o seguinte do terminal segura). */}
+              {r.motivoDaEspera ? MOTIVO_DO_CAIXA_CEGO[r.motivoDaEspera] : null} Como sócio, você pode conferir já. A gerência e o
+              financeiro veem a conferência depois que o caixa seguinte fechar e tiver os envelopes recontados.
+            </p>
+          )}
           {r.podeConferir ? (
             <AjudaRecolhida>
               <form id={idDoForm} className="hor-form fc-conferir" onSubmit={(e) => void conferir(e)}>

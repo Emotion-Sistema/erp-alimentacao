@@ -131,7 +131,14 @@ function roteiroDosSocios(cargo: "dono" | "gerente_geral", nome: string, arquivo
           { dica: "Nada é digitado aqui: cada fechamento de caixa conferido pelo gerente entra sozinho. Fechamento ainda não conferido aparece no aviso do alto." },
         ],
         deuCerto: { texto: "Aparecem **Faturamento** e **Recebido nos caixas** do período.", ver: ["Recebido nos caixas"] },
-        erros: [{ problema: "O faturamento está zerado.", solucao: "Normal no começo do treino: ele só soma depois que o gerente confere o fechamento do caixa." }],
+        erros: [
+          { problema: "O faturamento está zerado.", solucao: "Normal no começo do treino: ele só soma depois que o gerente confere o fechamento do caixa." },
+          {
+            problema: "Alerta de diferença no fechamento antes da recontagem.",
+            solucao:
+              "Os sócios recebem na hora o alerta de um caixa que fechou com diferença acima da tolerância, com o valor (a gerência recebe depois que os envelopes forem recontados). Se o fechamento só espera o caixa seguinte do mesmo terminal fechar, você pode conferir já em **Fechamentos do caixa**; ele entra no faturamento quando o caixa seguinte fechar e tiver os envelopes recontados. Se o caixa seguinte ficar aberto mais de 12 horas, chega o aviso \"Fechamento do caixa ... esperando o caixa seguinte fechar\".",
+          },
+        ],
       },
       {
         codigo: `${p}-relatorio`,
@@ -634,7 +641,7 @@ export const ROTEIROS: readonly Roteiro[] = [
           {
             problema: "Aparece \"Recontar o envelope antes\".",
             solucao:
-              "A janela diz o motivo: um envelope deste caixa ainda no cofre (reconte no Cofre), um envelope do caixa anterior do mesmo terminal, ou o caixa seguinte do terminal ainda aberto ou com envelope no cofre. Quem autorizou a sangria ou já viu o valor dela pede a outro gerente.",
+              "A janela diz o motivo: um envelope deste caixa ainda no cofre (reconte no Cofre), um envelope do caixa anterior do mesmo terminal, ou o caixa seguinte do terminal ainda aberto ou com envelope no cofre (também depois de uma passagem de caixa: o caixa do meio que não mandou nada ao cofre não conta). Quem autorizou a sangria ou já viu o valor dela pede a outro gerente. Um sócio pode ter conferido antes, quando só o caixa seguinte segura: a conferência dele aparece para você quando o caixa seguinte fechar e tiver os envelopes recontados.",
           },
         ],
       },

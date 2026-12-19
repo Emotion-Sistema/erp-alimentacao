@@ -53,6 +53,7 @@ Ao terminar cada tarefa, marque **Fiz esta tarefa** na tela **Meu treino** (toqu
 **Erros comuns**
 
 - **O faturamento está zerado.** Normal no começo do treino: ele só soma depois que o gerente confere o fechamento do caixa.
+- **Alerta de diferença no fechamento antes da recontagem.** Os sócios recebem na hora o alerta de um caixa que fechou com diferença acima da tolerância, com o valor (a gerência recebe depois que os envelopes forem recontados). Se o fechamento só espera o caixa seguinte do mesmo terminal fechar, você pode conferir já em **Fechamentos do caixa**; ele entra no faturamento quando o caixa seguinte fechar e tiver os envelopes recontados. Se o caixa seguinte ficar aberto mais de 12 horas, chega o aviso "Fechamento do caixa ... esperando o caixa seguinte fechar".
 
 ## 4. Ver o relatório de vendas e os mais vendidos
 

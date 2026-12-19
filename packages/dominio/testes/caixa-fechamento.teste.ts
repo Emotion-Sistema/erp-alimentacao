@@ -194,9 +194,11 @@ describe("fechamento com diferença acima da tolerância", () => {
     const fim = await fecharCaixa(db, ator, { contado: { "5000": 1, "1000": 3 }, deixado: {}, envelope: env(), chave: ch() });
     expect(Object.keys(fim).sort()).toEqual(["pixCancelados", "sessaoId"]);
     expect(await eventos(sessaoId)).toBe(0);
-    // Decisão 0069: antes da recontagem do envelope, nem o alerta (com a diferença) nem a conferência (código e banco).
-    const alertaDaDiferenca = async () => (await sql<{ texto: string }>`SELECT texto FROM aviso WHERE tipo = 'caixa.diferenca' AND dados->>'sessaoId' = ${String(sessaoId)}`.execute(db)).rows;
-    expect(await alertaDaDiferenca()).toEqual([]);
+    // Decisão 0069: antes da recontagem do envelope, nem o alerta à gerência (com a diferença) nem a conferência (código e
+    // banco). Os sócios, que veem tudo, recebem o alerta na hora (H12).
+    const alertaDaDiferenca = async () =>
+      (await sql<{ para_cargos: string[]; texto: string }>`SELECT para_cargos, texto FROM aviso WHERE tipo = 'caixa.diferenca' AND dados->>'sessaoId' = ${String(sessaoId)} ORDER BY id`.execute(db)).rows;
+    expect(await alertaDaDiferenca()).toEqual([{ para_cargos: ["gerente_geral", "dono"], texto: expect.stringMatching(/falta de R\$ 20,00/) }]);
     expect((await listarFechamentos(db, gerente, { situacao: "para_conferir" })).find((f) => f.sessaoId === sessaoId)).toMatchObject({
       esperadoCentavos: null,
       contadoCentavos: null,
@@ -210,9 +212,13 @@ describe("fechamento com diferença acima da tolerância", () => {
     expect(pendentes.find((f) => f.sessaoId === sessaoId)).toMatchObject({ diferencaCentavos: -2000, situacao: "para_conferir" });
     const alerta = (
       await sql<{ natureza: string; prioridade: string; para_cargos: string[]; texto: string }>`
-        SELECT natureza, prioridade, para_cargos, texto FROM aviso WHERE tipo = 'caixa.diferenca' AND dados->>'sessaoId' = ${String(sessaoId)}`.execute(db)
+        SELECT natureza, prioridade, para_cargos, texto FROM aviso WHERE tipo = 'caixa.diferenca' AND dados->>'sessaoId' = ${String(sessaoId)} ORDER BY id`.execute(db)
     ).rows;
-    expect(alerta).toEqual([{ natureza: "alerta", prioridade: "urgente", para_cargos: ["gerente_geral", "gerente", "dono", "administrador"], texto: expect.stringMatching(/falta de R\$ 20,00/) }]);
+    // Depois da recontagem, a gerência e o administrador (os sócios já tinham recebido na hora).
+    expect(alerta).toEqual([
+      { natureza: "alerta", prioridade: "urgente", para_cargos: ["gerente_geral", "dono"], texto: expect.stringMatching(/falta de R\$ 20,00/) },
+      { natureza: "alerta", prioridade: "urgente", para_cargos: ["gerente", "administrador"], texto: expect.stringMatching(/falta de R\$ 20,00/) },
+    ]);
     // Chega à caixa de avisos do gerente (no turno ou não).
     expect((await caixaDeAvisos(db, gerente)).some((a) => a.natureza === "alerta" && a.texto.includes("falta de R$ 20,00"))).toBe(true);
 

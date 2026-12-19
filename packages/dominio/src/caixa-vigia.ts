@@ -8,13 +8,15 @@
  * - estorno até 10 minutos depois do pagamento;
  * - caixa aberto há mais de 12 horas (fechamento esquecido);
  * - conta pedida e não paga há mais de 30 minutos (só desde "conta pedida": na mesa, comer depois de entregue
- *   é o normal).
- * Os três primeiros nascem na hora do fato; os dois últimos, numa volta do worker a cada 5 minutos.
+ *   é o normal);
+ * - fechamento esperando o caixa seguinte do terminal fechar há mais de 12 horas (decisão 0069, H12; só para os sócios).
+ * Os três primeiros nascem na hora do fato; os outros, numa volta do worker a cada 5 minutos.
  */
 import { sql, type Banco } from "@erp/banco";
 import { criarAlerta } from "./avisos";
 import { calcularConta } from "./caixa-conta";
 import { reais } from "./caixa-comum";
+import { paraQuemNaoVeTudo, paraQuemVeTudo } from "./caixa-cego";
 
 export const LIMITES_DA_VIGIA = {
   diferencasEm30Dias: 3,
@@ -79,8 +81,8 @@ export async function vigiarDescontoOuEstorno(trx: Banco, unidadeId: number, ope
         const r = await sql`INSERT INTO caixa_vigia_alerta (tipo, chave) VALUES ('estorno_rapido', ${String(estorno.pagamentoId)}) ON CONFLICT DO NOTHING RETURNING tipo`.execute(trx);
         if (r.rows.length) {
           const base = { unidadeId, tipo: "caixa.estorno_rapido", prioridade: "normal" as const, dados };
-          await criarAlerta(trx, { ...base, paraCargos: PARA.filter((c) => c === "gerente_geral" || c === "dono"), texto: `${nome} estornou ${reais(p.valor)} em dinheiro da comanda ${p.pedido_id} ${minutos} minuto(s) depois de receber.` });
-          await criarAlerta(trx, { ...base, paraCargos: PARA.filter((c) => c !== "gerente_geral" && c !== "dono"), texto: `${nome} estornou um pagamento em dinheiro da comanda ${p.pedido_id} ${minutos} minuto(s) depois de receber.` });
+          await criarAlerta(trx, { ...base, paraCargos: paraQuemVeTudo, texto: `${nome} estornou ${reais(p.valor)} em dinheiro da comanda ${p.pedido_id} ${minutos} minuto(s) depois de receber.` });
+          await criarAlerta(trx, { ...base, paraCargos: paraQuemNaoVeTudo, texto: `${nome} estornou um pagamento em dinheiro da comanda ${p.pedido_id} ${minutos} minuto(s) depois de receber.` });
         }
       }
     }
@@ -104,8 +106,8 @@ export async function vigiarDescontoOuEstorno(trx: Banco, unidadeId: number, ope
   }
 }
 
-/** Volta do worker: caixa aberto há horas demais e conta pedida e não paga. */
-export async function vigiarCaixa(db: Banco, limites: { minutosContaSemPagar?: number } = {}): Promise<{ caixas: number; contas: number }> {
+/** Volta do worker: caixa aberto há horas demais, fechamento esperando o seguinte e conta pedida e não paga. */
+export async function vigiarCaixa(db: Banco, limites: { minutosContaSemPagar?: number } = {}): Promise<{ caixas: number; contas: number; esperando: number }> {
   const minutosConta = limites.minutosContaSemPagar ?? LIMITES_DA_VIGIA.minutosContaSemPagar;
   let caixas = 0;
   let contas = 0;
@@ -124,6 +126,7 @@ export async function vigiarCaixa(db: Banco, limites: { minutosContaSemPagar?: n
         )
     )
       caixas++;
+  const esperando = await avisarFechamentosParados(db);
   // Só a partir de "conta pedida" (na mesa, comer depois de entregue é o normal; decisão 0039). O SQL já
   // filtra: conta pedida há mais de 30 minutos, pedido aberto, ainda sem alerta; os mais recentes primeiro.
   const pedidos = (
@@ -145,5 +148,47 @@ export async function vigiarCaixa(db: Banco, limites: { minutosContaSemPagar?: n
     const texto = `${c.rotulo}: conta pedida há mais de ${minutosConta} minutos e ainda sem pagar (${reais(c.saldoCentavos)}).`;
     if (await db.transaction().execute((trx) => alertarUmaVez(trx, p.unidade_id, "conta_sem_pagar", String(p.id), texto, { pedidoId: p.id }))) contas++;
   }
-  return { caixas, contas };
+  return { caixas, contas, esperando };
+}
+
+/**
+ * Decisão 0069, H12 (rodada 4 da revisão): um fechamento sem conferência que está cego só porque o caixa seguinte do
+ * terminal (ou, pela cadeia, um depois de uma passagem de caixa) continua aberto há mais de 12 horas. A conferência do
+ * sistema e o alerta à gerência esperam esse caixa fechar; os sócios recebem um aviso (uma vez por fechamento) e podem
+ * conferir já. Devolve quantos avisos saíram agora.
+ */
+async function avisarFechamentosParados(db: Banco): Promise<number> {
+  const parados = (
+    await sql<{ id: number; unidade_id: number; terminal: string; operador: string; fechado: string; seguinte: number; horas: number }>`
+      SELECT x.id, x.unidade_id, t.nome AS terminal, u.nome AS operador,
+        to_char(x.fechada_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM "às" HH24:MI') AS fechado,
+        y.id AS seguinte, extract(epoch FROM clock_timestamp() - y.aberta_em) / 3600 AS horas
+      FROM caixa_sessao y
+      JOIN caixa_sessao x ON x.terminal_id = y.terminal_id AND x.id <> y.id AND x.fechada_em IS NOT NULL AND x.fechada_em <= y.aberta_em
+      JOIN caixa_terminal t ON t.id = x.terminal_id JOIN usuario u ON u.id = x.operador_id
+      WHERE y.fechada_em IS NULL AND y.aberta_em < clock_timestamp() - make_interval(hours => ${LIMITES_DA_VIGIA.horasCaixaAberto})
+        AND NOT EXISTS (SELECT 1 FROM caixa_conferencia c WHERE c.sessao_id = x.id)
+        AND NOT EXISTS (SELECT 1 FROM caixa_vigia_alerta v WHERE v.tipo = 'esperando_seguinte' AND v.chave = x.id::text)
+        AND y.id IN (SELECT caixa_cadeia_frente(x.id))
+        AND caixa_motivo_cego(x.id) = 'seguinte_aberto'
+      ORDER BY x.id LIMIT 100`.execute(db)
+  ).rows;
+  let n = 0;
+  for (const x of parados) {
+    const saiu = await db.transaction().execute(async (trx) => {
+      const r = await sql`INSERT INTO caixa_vigia_alerta (tipo, chave) VALUES ('esperando_seguinte', ${String(x.id)}) ON CONFLICT DO NOTHING RETURNING tipo`.execute(trx);
+      if (!r.rows.length) return false;
+      await criarAlerta(trx, {
+        unidadeId: x.unidade_id,
+        paraCargos: paraQuemVeTudo,
+        tipo: "caixa.esperando_seguinte",
+        prioridade: "normal",
+        texto: `Fechamento do caixa ${x.terminal} (${x.operador}, fechado em ${x.fechado}) esperando o caixa seguinte fechar: o seguinte está aberto há ${Math.floor(Number(x.horas))} horas. A conferência pelo sistema e o alerta à gerência esperam; um sócio pode conferir já, em Gestão, Fechamentos do caixa.`,
+        dados: { sessaoId: x.id, seguinteId: x.seguinte },
+      });
+      return true;
+    });
+    if (saiu) n++;
+  }
+  return n;
 }

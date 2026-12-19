@@ -1,7 +1,8 @@
 # 0069: sangria cega até a recontagem do envelope
 
 - Data: 18/12/2026
-- Status: aceita pelo responsável (H1 a H11 respondidas em 18/12/2026). Branch
+- Status: aceita pelo responsável (H1 a H11 respondidas em 18/12/2026). H12 (rodada 4 da revisão, 19/12/2026): ajuste
+  padrão feito, **a levar ao responsável**. Branch
   `fix/sangria-cega` (migração 0085), PR 352 (refeito depois de duas rodadas de revisão). Responde à decisão 0039, item 16, e às pendências da parte 7 da decisão 0042 ("valor do
   envelope deduzível pelos totais" e "Sangria de R$ X" na auditoria e nas Autorizações).
 - Assunto da sessão: E18, fechamento do caixa (o que o gerente vê antes de recontar o envelope)
@@ -98,6 +99,17 @@ Um caixa fica **cego** (motivo, `caixa_motivo_cego`):
 - **seguinte aberto:** o **caixa seguinte do mesmo terminal** está aberto (o troco deste é o fundo dele);
 - **seguinte:** algum envelope do caixa seguinte do terminal espera.
 
+**Cadeia do terminal (rodada 4 da revisão, item 5).** Um caixa que fecha **sem nenhum envelope** (passagem de caixa, ou nada
+para o cofre e nenhuma sangria) passa todo o dinheiro adiante: o troco do anterior dele chega ao seguinte dele (sem vendas,
+igual). Achado da revisão: com S (envelope no cofre, troco 30), a passagem X e Y (fundo 30), o fundo de Y dava o troco de S
+dois caixas adiante. Por isso "anterior" e "seguinte" andam pela cadeia: para trás, o anterior e, enquanto ele não tem
+envelope, o anterior dele; para frente, o seguinte e, enquanto ele fechou sem envelope, o seguinte dele. A cadeia para no
+primeiro caixa com envelope (que entra na conta), no caixa aberto ou no fim do terminal (funções `caixa_cadeia_atras` e
+`caixa_cadeia_frente`, no máximo 100 passos). Parar no caixa com envelope é de propósito: seguir sempre deixaria todo o
+histórico do terminal cego enquanto ele trabalha em turnos encadeados. A mesma cadeia vale para a contagem surpresa (quem
+contou Y não reconta o envelope de S) e para as travas (a recontagem trava a cadeia dos dois lados; o fechamento trava a
+cadeia de trás).
+
 As regras ficam no banco (`caixa_sessao_anterior`, `caixa_envelope_esperando`, `caixa_motivo_cego` e `caixa_cego`), e o
 aplicativo usa as mesmas em todos os lugares (relatório, lista, Cofre, Resumo do dia e o alerta das 23h40, Autorizações,
 auditoria e Hoje). Para quem não é sócio (gerente, administrador e o financeiro, H3), um caixa cego
@@ -117,18 +129,51 @@ todos) e aparece na aba "Para conferir"; a tela e a recusa dizem o motivo certo 
 o seguinte do terminal, aberto ou com envelope no cofre). Um fechamento conferido antes de ficar cego (por exemplo, antes
 de o seguinte do terminal abrir) continua "Conferido". O relatório diz `numerosEscondidos`.
 
-A conferência do fechamento (do sistema ou do gerente, **também do sócio**) **espera o caixa deixar de estar cego**: os
-envelopes dele e do anterior do terminal recontados, e o seguinte do terminal fechado e com os envelopes recontados:
+A conferência do fechamento (do sistema ou do gerente) **espera o caixa deixar de estar cego**: os envelopes dele e do
+anterior do terminal recontados, e o seguinte do terminal fechado e com os envelopes recontados. O sócio também espera os
+envelopes do próprio caixa e do anterior, mas não o seguinte (H12, abaixo):
 - a conferência pelo sistema (dentro da tolerância), o alerta de diferença (acima) e o evento do financeiro saem na
   hora em que o último bloqueio sai, uma vez só: a última recontagem (deste caixa, do anterior ou do seguinte) ou o
   fechamento do seguinte sem envelope. Duas recontagens ao mesmo tempo dão uma conferência e um lançamento, também a
-  última do anterior e a última do seguinte juntas (a recontagem trava o caixa, o anterior e o seguinte do terminal, em
-  ordem; o fechamento trava o anterior e o próprio). Antes disso não sai nada: nem o "conferido", nem o alerta, nem o lançamento
-  no faturamento (que só nasce do fechamento conferido);
+  última do anterior e a última do seguinte juntas (a recontagem trava o caixa e a cadeia dos dois lados; o fechamento
+  trava a cadeia de trás e o próprio; os dois **em ordem de número**, senão o fechamento do seguinte e a recontagem do
+  anterior, juntos, se travariam um ao outro: teste de corrida da rodada 4). Antes disso não sai nada para a gerência: nem
+  o "conferido", nem o alerta, nem o lançamento no faturamento (que só nasce do fechamento conferido);
 - ninguém confere antes: o código responde com o motivo ("Reconte antes, no Cofre, os envelopes deste caixa", "... do caixa
   anterior deste terminal", "O caixa seguinte deste terminal ainda está aberto...") e o banco recusa a conferência
   (gatilho `caixa_conferencia_outro`, com `caixa_cego`);
 - caixa sem envelope (passagem de caixa, ou nada para o cofre e nenhuma sangria): tudo como antes, na hora.
+
+**H12 (rodada 4 da revisão, 19/12/2026; ajuste padrão, a levar ao responsável).** Esperar o caixa seguinte fechar atrasava o
+alerta de falta em um turno (turnos encadeados) e, se o seguinte nunca fechasse, o alerta nunca saía, também para os
+sócios, que veem tudo. Agora:
+1. **Alerta aos sócios na hora.** O caixa fecha com diferença acima da tolerância e está cego (envelope no cofre, ou o
+   anterior esperando): os sócios recebem na hora o alerta **com o valor** ("... A gerência recebe este alerta depois da
+   recontagem dos envelopes."). A gerência e o administrador recebem o alerta (com o valor) **só depois** que o caixa deixa
+   de estar cego, como antes, e os sócios não recebem de novo. Escolhido "só depois" em vez de "na hora, sem o valor":
+   "acima da tolerância" já diz algo da diferença (a alternativa descartada "esconder só os números e deixar a conferência
+   na hora"). Caixa que não está cego ao fechar: um alerta só, para todos, na hora (como antes).
+2. **Sócio confere a qualquer momento em que só o seguinte segura.** Com o caixa cego só pelo seguinte do terminal
+   (motivo "seguinte aberto" ou "seguinte", também pela cadeia), o sócio confere pela mão (código e banco: o gatilho
+   `caixa_conferencia_outro` deixa passar o sócio da loja só nesses dois motivos). Com o envelope do próprio caixa ou do
+   anterior no cofre, nem o sócio: o gerente reconta primeiro e confere depois. A conferência do sistema continua esperando.
+   A conferência do sócio fica **guardada**: o evento do financeiro (e o lançamento no faturamento) só sai quando o caixa
+   deixa de estar cego (o faturamento mostraria a diferença ao administrador, que não é sócio e reconta). Até lá, para
+   quem não é sócio, é como se não houvesse conferência: "Recontar o envelope antes" na lista, no relatório, no "Para
+   conferir", no resumo do dia, no financeiro ("para conferir", não "lançando") e na central de alertas (alerta ainda
+   aberto); na auditoria, o registro continua, sem a justificativa (que pode citar o valor). Quando o caixa deixa de estar
+   cego, sai o evento (uma vez) e a vigia da "diferença repetida" conta o fechamento; a gerência não recebe o alerta da diferença
+   (já está conferido).
+3. **Aviso de caixa parado.** O caixa seguinte do terminal (ou, pela cadeia, um depois de uma passagem) aberto há mais de
+   12 horas com um fechamento sem conferência esperando por ele: os sócios recebem o aviso "Fechamento do caixa X
+   esperando o caixa seguinte fechar", uma vez por fechamento (volta do worker a cada 5 minutos, `caixa.esperando_seguinte`).
+   O alerta "caixa aberto há mais de 12 horas", para toda a gerência, continua.
+4. No "Precisa de você" (Hoje), o sócio vê na hora o fechamento acima da tolerância (com a diferença); o gerente, não.
+
+**Quem vê tudo, num lugar só.** A lista dos cargos que veem tudo é única no aplicativo (`CARGOS_QUE_VEEM_TUDO`, em
+`caixa-cego.ts`, de onde saem também as listas de destino dos alertas em dois: `paraQuemVeTudo` e `paraQuemNaoVeTudo`) e
+única no banco (`caixa_ve_tudo(usuário, loja)`, usada pela regra da recontagem e pela da conferência). Um teste confere que
+as duas batem, cargo por cargo. Um cargo novo que veja tudo (o `programador`, do PR 357) entra nas duas, numa linha cada.
 
 Outros lugares:
 - **Resumo do dia:** para quem não é sócio, enquanto algum caixa que esteve aberto em algum momento do dia (também o que
@@ -202,6 +247,12 @@ A regra é **por loja**, como no banco e no relatório: quem é sócio em outra 
   "Conferido" (com os números escondidos até a recontagem); a diferença deles já entrou no faturamento (a tela do financeiro não esconde por
   caixa, para não mudar os totais do mês conforme quem olha). Some com a recontagem.
 - Quem acessa o banco direto (fora da gestão) vê tudo; o valor continua gravado.
+- **Conferência guardada do sócio (H12) na auditoria:** o registro "conferiu o fechamento" continua na lista (RC-17), sem a
+  justificativa. Quem não é sócio vê que um sócio conferiu aquele caixa antes do seguinte fechar (não vê o valor). O sócio
+  também confere dentro da tolerância, então isso não diz se a diferença passou dela.
+- **Cadeia do terminal:** a cadeia anda só pelos caixas que fecharam sem nenhum envelope. Um caixa do meio com vendas em
+  dinheiro e sem envelope também prolonga a cadeia (conta conservadora); um caixa do meio com envelope a interrompe (os
+  números dele ficam escondidos enquanto ele está cego, e o troco dele não é o do anterior).
 
 ## Alternativas descartadas
 - **Deixar como está (regra de processo: recontar antes de abrir o relatório):** o responsável escolheu esconder.
@@ -257,6 +308,14 @@ A regra é **por loja**, como no banco e no relatório: quem é sócio em outra 
     seguinte está aberto (sonda G); a conferência automática esperando o seguinte (sai no fechamento dele ou na
     recontagem); o estorno rápido em dinheiro sem o valor para quem não é sócio; a corrida da última recontagem do anterior
     e do seguinte; Autorizações esperando o caixa anterior do terminal.
+  - rodada 4: sonda AL (P fecha com falta de R$ 50,00, X abre, alguém reconta): os sócios têm o alerta na hora e conferem
+    já, código e banco; o banco recusa o sistema, o gerente e o sócio com o envelope do próprio caixa no cofre; a
+    conferência guardada não aparece para quem não é sócio (relatório, lista, resumo do dia, financeiro, central de
+    alertas, auditoria) e o evento sai uma vez quando X fecha; o alerta à gerência sai depois, sem repetir o dos sócios;
+    o aviso de caixa parado (só sócios, uma vez; não sai com menos de 12 h); quem vê tudo, igual no aplicativo e no banco;
+    a cadeia do terminal (S, a passagem X e Y: para trás, para frente, contagem surpresa em Y, e a cadeia parando no caixa
+    com envelope); a corrida do fechamento do seguinte com a recontagem do anterior (atraso plantado: uma terceira conexão
+    segura o seguinte); a sonda F numa loja só dela (antes, os caixas cegos dos outros testes do dia escondiam a falha).
 - `packages/dominio/testes/treino.teste.ts`: treino em grupo, com dois alunos abrindo e fechando o Caixa 1 e o Caixa 2; o
   gerente ainda reconta e confere o fechamento semeado (num terminal só do treino, desativado: nenhum aluno abre nele).
 - `packages/dominio/testes/caixa-fechamento.teste.ts`: os testes de sempre, com a recontagem antes da conferência, o banco

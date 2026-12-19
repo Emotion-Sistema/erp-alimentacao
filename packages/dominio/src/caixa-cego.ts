@@ -22,8 +22,22 @@ export const envelopeEsperando = (sessao: ReturnType<typeof sql>) => sql`caixa_e
  * Os sócios (sócio investidor = `dono`, sócio gerente = `gerente_geral`) veem tudo sobre dinheiro, sempre (responsável,
  * 18/12/2026): o valor das sangrias e dos envelopes e os números da gaveta, sem "Ver o valor" e sem registro de quem viu.
  * O administrador não é sócio (hipótese H9 da decisão 0069).
+ * A lista ÚNICA do aplicativo; a do banco é a função `caixa_ve_tudo` (migração 0085). Um cargo novo que veja tudo entra
+ * nas duas (o teste "quem vê tudo: aplicativo e banco" em sangria-cega.teste.ts confere que batem).
  */
 export const CARGOS_QUE_VEEM_TUDO = ["dono", "gerente_geral"] as const;
+
+/** Alertas de dinheiro do caixa (a gerência inteira); `paraQuemVeTudo` e `paraQuemNaoVeTudo` são as duas metades. */
+export const PARA_A_GERENCIA = ["gerente_geral", "gerente", "dono", "administrador"] as const;
+export const paraQuemVeTudo = PARA_A_GERENCIA.filter((c) => (CARGOS_QUE_VEEM_TUDO as readonly string[]).includes(c));
+export const paraQuemNaoVeTudo = PARA_A_GERENCIA.filter((c) => !(CARGOS_QUE_VEEM_TUDO as readonly string[]).includes(c));
+
+/**
+ * Motivos de caixa cego que o sócio pode passar por cima para conferir pela mão (decisão 0069, H12): só o caixa seguinte
+ * do terminal segura (aberto ou com envelope no cofre), o que pode levar um turno ou mais. Os envelopes do próprio caixa e
+ * do anterior continuam pedindo a recontagem antes (o gerente reconta primeiro, confere depois).
+ */
+export const CEGO_SO_PELO_SEGUINTE: readonly string[] = ["seguinte_aberto", "seguinte"];
 
 /** Como esta pessoa lê o caixa desta loja (`unidadeId` nulo: em qualquer loja). */
 export type LeitorDoCaixa = { usuarioId: number; socio: boolean; reconta: boolean };

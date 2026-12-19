@@ -1,8 +1,9 @@
 /**
  * Migração 0085 (sangria cega até a recontagem; decisão 0069), com o executor de verdade (migrar / reverterUltima), num
  * banco só deste arquivo, ao lado do banco de teste (ex.: erp_teste -> erp_m0085_teste), apagado no fim:
- *   - ida: a tabela de quem viu o valor, as regras `caixa_sessao_anterior`, `caixa_envelope_esperando`, `caixa_motivo_cego`, `caixa_cego` e
- *     `caixa_conhece_o_envelope` (o aplicativo e o worker executam; PUBLIC não)
+ *   - ida: a tabela de quem viu o valor, as regras `caixa_sessao_anterior`, `caixa_envelope_esperando`, `caixa_ve_tudo`,
+ *     `caixa_cadeia_atras`, `caixa_cadeia_frente`, `caixa_motivo_cego`, `caixa_cego` e `caixa_conhece_o_envelope` (o
+ *     aplicativo e o worker executam; PUBLIC não)
  *     e as duas regras novas (recontagem e conferência);
  *   - volta: as duas regras voltam ao texto da 0048 e da 0049, letra por letra; quem viu o valor fica na tabela de arquivo
  *     (nada se apaga, RC-17);
@@ -30,6 +31,9 @@ const REGRAS = ["caixa_envelope_recontagem_regra()", "caixa_conferencia_outro()"
 const NOVAS = [
   "caixa_sessao_anterior(integer)",
   "caixa_envelope_esperando(integer)",
+  "caixa_ve_tudo(integer, integer)",
+  "caixa_cadeia_atras(integer)",
+  "caixa_cadeia_frente(integer)",
   "caixa_motivo_cego(integer)",
   "caixa_cego(integer)",
   "caixa_conhece_o_envelope(integer, integer)",
@@ -98,7 +102,8 @@ describe("migração 0085: sangria cega até a recontagem, ida, volta e ida", ()
         expect(f, f.f).toMatchObject({ app: true, worker: true, loja: false, publico: false, config: ["search_path=pg_catalog, public, pg_temp"] });
       const novas = await regras();
       expect(novas.find((x) => x.f === "caixa_envelope_recontagem_regra()")!.def).toMatch(/caixa_conhece_o_envelope/);
-      expect(novas.find((x) => x.f === "caixa_conferencia_outro()")!.def).toMatch(/caixa_cego/);
+      // A conferência espera o caixa deixar de estar cego; o sócio passa só quando o seguinte segura (H12).
+      expect(novas.find((x) => x.f === "caixa_conferencia_outro()")!.def).toMatch(/caixa_motivo_cego[\s\S]*seguinte_aberto[\s\S]*caixa_ve_tudo/);
       // As duas regras (gatilhos) com o search_path fixo.
       const config = await q<{ f: string; config: string[] | null }>("SELECT f::text AS f, p.proconfig AS config FROM unnest($1::regprocedure[]) AS f JOIN pg_proc p ON p.oid = f ORDER BY 1", [REGRAS]);
       for (const x of config) expect(x.config, x.f).toEqual(["search_path=pg_catalog, public, pg_temp"]);
