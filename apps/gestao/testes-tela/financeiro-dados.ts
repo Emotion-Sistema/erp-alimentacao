@@ -6,11 +6,12 @@
  * Uso: DATABASE_URL=<banco de teste> pnpm exec tsx apps/gestao/testes-tela/financeiro-dados.ts
  */
 import { randomUUID } from "node:crypto";
-import { criarBanco } from "@erp/banco";
+import { criarBanco, sql } from "@erp/banco";
 import {
   abrirCaixa,
   abrirPedido,
   criarTerminal,
+  DINHEIRO,
   cpfFicticio, criarUsuario,
   desligarUsuario,
   entrar,
@@ -20,6 +21,7 @@ import {
   lancarItem,
   quitarContaDoFuncionario,
   receberPagamento,
+  recontarEnvelope,
   salvarCategoria,
   salvarProduto,
   salvarTipoDeProducao,
@@ -57,6 +59,22 @@ try {
     const sessaoId = (await abrirCaixa(db, caixa, { terminalId: t, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, caixa)).checklist, chave: ch() })).sessao!.id;
     return { caixa, sessaoId, terminal };
   };
+  /** Decisão 0069: a conferência do fechamento espera a recontagem dos envelopes (o gerente reconta sem diferença). */
+  const recontar = async (sessaoId: number) => {
+    const envs = (await sql<{ id: number; valor: number }>`SELECT id, valor_centavos AS valor FROM caixa_envelope WHERE sessao_id = ${sessaoId}`.execute(db)).rows;
+    for (const e of envs) {
+      const contado: Record<string, number> = {};
+      let resto = e.valor;
+      for (const v of [...DINHEIRO].sort((a, b) => b - a)) {
+        const q = Math.floor(resto / v);
+        if (q > 0) {
+          contado[String(v)] = q;
+          resto -= q * v;
+        }
+      }
+      await recontarEnvelope(db, gerente, { envelopeId: e.id, encontrado: true, contado });
+    }
+  };
   const fernanda = { nome: `Fernanda fin ${s}`, login: `fin.tela.fer.${s}` };
   const gustavo = { nome: `Gustavo fin ${s}`, login: `fin.tela.gus.${s}` };
   const fernandaId = (await criarUsuario(db, gerente, { cpf: cpfFicticio(), ...fernanda, senha: SENHA_DE_TESTE, cargo: "atendente" })).id;
@@ -71,11 +89,13 @@ try {
   await quitarContaDoFuncionario(db, um.caixa, { funcionarioId: fernandaId, forma: "pix", valorCentavos: 500, chave: ch() });
   // Esperado: 100,00 + 32,50 = 132,50 (contado igual).
   await fecharCaixa(db, um.caixa, { contado: { "10000": 1, "2000": 1, "1000": 1, "200": 1, "50": 1 }, deixado: {}, envelope: `FT${Date.now().toString(36)}${n}`.slice(-20), chave: ch() });
+  await recontar(um.sessaoId);
 
   // Caixa 2: falta R$ 20,00, espera o gerente (não entra no financeiro).
   const dois = await caixaNovo(`Operador fin ${s}`);
   await receberPagamento(db, dois.caixa, { pedidoId: await pedido(2000), forma: "debito", valorCentavos: 2000, bandeira: "Elo", comprovante: "9900", chave: ch() });
   await fecharCaixa(db, dois.caixa, { contado: { "5000": 1, "1000": 3 }, deixado: {}, envelope: `FU${Date.now().toString(36)}${n}`.slice(-20), chave: ch() });
+  await recontar(dois.sessaoId);
 
   await desligarUsuario(db, gerente, gustavoId);
   // A volta do worker (nos testes de tela não há worker rodando).
