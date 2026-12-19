@@ -217,13 +217,16 @@ rara; a espera não pesa na loja. Só
     ainda ativo, 24 h antes de ela poder agir. Desde a 3ª rodada, zerar o segundo fator e trocar o código do tablet de um
     sócio investidor também avisam (feito e recusado).
   - **Avisos de recusa agrupados** (3ª rodada da revisão: trinta tentativas geravam trinta avisos urgentes e enterravam o
-    que importa). Para cada destinatário, no máximo **um aviso de recusa por autor e por tipo de operação a cada 10
-    minutos**, contados do primeiro. As tentativas seguintes dentro da janela entram numa tabela só de inserção
-    (`aviso_repeticao`, migração 0087; o aviso em si não muda) e o sino e a central de alertas mostram o contador: "Até
-    agora: tentou 30 vezes desde as 14h02 (a última às 14h09)", com "contra 2 pessoas" se nem todas foram contra a mesma.
-    Passados os 10 minutos, a próxima tentativa abre outro aviso. Duas recusas ao mesmo tempo esperam uma trava por autor e
-    operação e viram um aviso e uma repetição. **O aviso de uma mudança que deu certo (criar, dar cargo, desligar, zerar o
-    segundo fator...) nunca é agrupado nem suprimido:** cada uma tem o seu.
+    que importa). Para cada destinatário, no máximo **um aviso de recusa por autor, por tipo de operação e por pessoa
+    mexida a cada 10 minutos**, contados do primeiro, **e só enquanto ele não viu o aviso**. As tentativas seguintes entram
+    numa tabela só de inserção (`aviso_repeticao`, migração 0088; o aviso em si não muda) e o sino, a central de alertas e
+    o painel Hoje mostram o contador: "Até agora: tentou 30 vezes desde as 14h02 (a última às 14h09)". Passados os 10
+    minutos, ou **depois que o destinatário viu o aviso**, a próxima tentativa abre outro aviso, que acende o sino de novo
+    (4ª rodada: o aviso visto escondia as tentativas seguintes). **A pessoa mexida faz parte da chave** (4ª rodada: a
+    tentativa contra outra pessoa caía no aviso da primeira, e o segundo alvo recebia um aviso com o nome do primeiro):
+    quem é o alvo sempre recebe um aviso que diz que o alvo é ele, e saiu o "contra 2 pessoas". Duas recusas ao mesmo
+    tempo esperam uma trava por autor e operação e viram um aviso e uma repetição. **O aviso de uma mudança que deu certo
+    (criar, dar cargo, desligar, zerar o segundo fator...) nunca é agrupado nem suprimido:** cada uma tem o seu.
   - **Em todas as unidades** (3ª rodada da revisão). A caixa de avisos é a da unidade com que a pessoa entra. O aviso ia
     só à primeira unidade em que ela tinha o cargo, e quem tinha cargo em duas unidades e entrava pela outra não via. Agora
     vai um aviso em **cada** unidade em que o destinatário tem algum cargo vigente; aparece qualquer que seja a unidade com
@@ -250,8 +253,10 @@ rara; a espera não pesa na loja. Só
   - **Trocar a senha de outra pessoa:** não há rota. A senha de outra pessoa só muda na volta (readmitir), que segue H2.
   - **Bloquear ou desbloquear o login de outra pessoa:** não há rota (desligar é o único jeito, e segue H2). O bloqueio de
     15 minutos depois de 5 senhas erradas (ou 5 códigos errados do autenticador, inclusive no caixa, no desconto de
-    funcionário) pode ser provocado por qualquer um que saiba o usuário: é a proteção contra adivinhar a senha, vale para
-    todos, dura 15 minutos e não dá a conta a ninguém. Quem já está dentro com o segundo fator não cai por isso.
+    funcionário) pode ser provocado por qualquer um que saiba o usuário ou a matrícula: é a proteção contra adivinhar a
+    senha, vale para todos, dura 15 minutos e não dá a conta a ninguém. Quem já está dentro com o segundo fator não cai
+    por isso. Repetido a cada 15 minutos, mantém a pessoa fora: no sócio investidor e no programador, agora com **aviso
+    urgente** aos sócios investidores (H6, abaixo).
   - **Desbloquear o código do tablet** (supervisor, gerente e quem mais tem `codigos.desbloquear`, H7 da 0064): devolve o
     acesso, não tira; o código continua o mesmo, que só a pessoa sabe.
   - **Ver ou corrigir o CPF:** o programador continua vendo e corrigindo o CPF do sócio investidor (fica na auditoria). Não
@@ -271,9 +276,38 @@ rara; a espera não pesa na loja. Só
     quarentena. Não há tela para isso, nem o programador muda por dentro do sistema; mas quem entra no servidor (o painel
     da hospedagem ou o terminal) muda essa e qualquer outra configuração. A defesa aqui é quem tem o acesso ao servidor.
   - **Se houver um só sócio investidor e ele perder o celular, ninguém no sistema zera o segundo fator dele** (H2: só outro
-    sócio investidor zera; antes, o programador zerava). Até ter outro caminho, o recomendado é ter pelo menos dois sócios
-    investidores com o segundo fator configurado. Um caminho pelo terminal do servidor, como o do primeiro acesso, pode ser
-    feito depois, se o responsável quiser.
+    sócio investidor zera; antes, o programador zerava). **Caminho pelo terminal do servidor (4ª rodada, recomendação a
+    confirmar pelo responsável):** `erp zerar-segundo-fator <login>`, como o `erp primeiro-acesso`. Roda no contêiner de
+    ferramentas da homologação (`scripts/zerar-segundo-fator.ts`, `zerarSegundoFatorPeloServidor` em
+    `packages/dominio/src/socio-investidor.ts`): na trava das mudanças de cargo, o segredo do autenticador sai, as sessões
+    abertas da pessoa caem, a auditoria registra (`segundo_fator.reiniciar`, sem autor, `via: terminal_do_servidor`) e
+    todos os sócios investidores ativos e a própria pessoa recebem na hora um aviso urgente, sem agrupar ("pelo terminal
+    do servidor (comando erp zerar-segundo-fator), o segundo fator de ... foi zerado"). Só o nome de usuário (não a
+    matrícula), uma pessoa por vez, só quem está ativo. **Não há tela nem rota:** só quem tem acesso ao servidor (o
+    terminal como root) usa, e quem tem esse acesso já pode tudo (a defesa é o acesso ao servidor, como no item acima).
+    Vale para qualquer pessoa, não só o sócio investidor (é o caminho de quem não tem mais ninguém no sistema para zerar).
+    Manual: `infra/homologacao/LEIA-ME.md`. Mesmo assim, o recomendado continua: dois sócios investidores com o segundo
+    fator configurado.
+  - **Login do sócio investidor (ou do programador) bloqueado por senhas erradas: aviso urgente** (4ª rodada da revisão do
+    PR 357). Qualquer pessoa que saiba o usuário ou a matrícula erra a senha 5 vezes e bloqueia o login por 15 minutos;
+    repetindo a cada 15 minutos, mantém o sócio investidor fora, e antes ninguém ficava sabendo. Agora, quando o bloqueio
+    é marcado (pelo 5º erro, ou pelo pedido que encontra a contagem presa no limite), os sócios investidores ativos e a
+    própria pessoa recebem um aviso urgente ("o login de ... com o cargo de Sócio investidor foi bloqueado por 15 minutos
+    depois de 5 senhas erradas seguidas"; o endereço de quem tentou fica na auditoria, não no aviso). Agrupado pela mesma
+    regra das recusas (só num aviso ainda não visto, da mesma pessoa), mas com a janela de **24 h**: com a de 10 minutos,
+    cada bloqueio (a cada 15 minutos) seria um aviso urgente novo, 96 por dia. O contador: "Até agora: bloqueado 5 vezes
+    desde 19/12 às 14h02 (o último em 19/12 às 15h17)". Os outros cargos bloqueiam como sempre, sem aviso.
+    **Escolha: o bloqueio continua valendo para a conta inteira, não só para o endereço (IP) que errou.** Avaliado:
+    - A favor do bloqueio por IP: o sócio investidor em casa entraria mesmo com alguém errando a senha dele de outro lugar.
+    - Contra, e por isso fica para depois (pergunta ao responsável): (1) na loja, todos os aparelhos saem para a internet
+      pelo mesmo endereço; quem mantém o sócio bloqueado de dentro da loja (o caso mais provável: alguém da equipe)
+      continuaria bloqueando quem entra da loja; (2) quem tem vários endereços (celular, VPN) ganha 5 tentativas por
+      endereço, e o limite por conta somando todos os IPs, mais alto, também pode ser atingido de propósito: o bloqueio
+      só fica mais caro, não some; (3) o endereço só existe atrás do proxy da homologação (`CONFIAR_PROXY=1`); sem ele, é
+      vazio, e o bloqueio teria de cair na conta inteira do mesmo jeito; (4) muda a entrada de todos os cargos e da
+      liberação no caixa, e pede uma tabela nova de tentativas (migração), regra crítica que não vai junto neste PR
+      (roteiro: duas regras críticas não vão no mesmo PR). Com o aviso, o sócio investidor fica sabendo na hora; quem tem
+      o servidor vê na auditoria de onde vêm as tentativas.
 - A tela Funcionários ainda mostra ao programador os botões "Dar cargo", "Tirar" e "Desligar" na linha de um sócio
   investidor (e ao sócio investidor em quarentena), e também os de zerar o segundo fator e definir o código; o servidor
   recusa com a mensagem certa. Esconder os botões fica para
@@ -309,7 +343,20 @@ sem H2; o zerar conferindo os cargos de antes da trava; o zerar sem a trava; o z
 sem aviso; sem agrupar; sem a janela de 10 minutos; agrupar sem separar por tipo; agrupar sem separar por autor; sem a
 trava do agrupamento; agrupar também a mudança feita; o aviso só na primeira unidade; a sessão sem conferir o vencimento;
 o vencimento pela hora do começo da transação; a estação sem recusa; a caixa de avisos sem o contador; a central sem o
-contador; o contador sem "contra N pessoas".
+contador; o contador sem "contra N pessoas" (este saiu na 4ª rodada).
+Da 4ª rodada ("4ª rodada: ..."): visto o primeiro aviso, a próxima recusa abre outro e o sino acende de novo, e quem não
+viu continua com um só, com o contador; a tentativa contra outra pessoa tem o seu aviso, e o alvo recebe o que diz que o
+alvo é ele; o painel Hoje mostra o aviso encurtado com o contador; 5 senhas erradas de um sócio investidor ou de um
+programador bloqueiam e avisam (urgente, sem a senha no texto), repetido agrupa enquanto não visto, visto abre outro, os
+outros cargos não avisam; pela matrícula também; numa rajada, um bloqueio e um aviso; a contagem presa no limite também
+avisa; a janela de 24 h do bloqueio; dois avisos de bloqueio ao mesmo tempo esperam a trava; o zerar pelo terminal do
+servidor (segredo, sessões, auditoria sem autor, aviso sem agrupar; login inexistente, desligado ou só números
+recusados, sem nada gravado). Mutações conferidas, cada uma derruba ao menos um teste: agrupar mesmo visto; a chave sem a
+pessoa mexida; o bloqueio sem aviso; a contagem presa sem aviso; o aviso de bloqueio para todo cargo; sem o programador;
+a janela de 10 minutos no bloqueio; o painel cortando o contador; o zerar pelo servidor sem aviso, sem encerrar as
+sessões, sem dizer na auditoria que foi pelo terminal ou aceitando quem está desligado; o contador do bloqueio com o texto
+da recusa; o aviso de bloqueio sem a trava; e, em `infra/homologacao/conferir-zerar-segundo-fator.sh`, o comando `erp`
+sem conferir o login. O ensaio da homologação roda o comando de verdade no contêiner.
 
 Para mexer em alguém é preciso poder dar **todos** os cargos dele. Por isso o sócio gerente, o administrador e o gerente
 também não tiram o outro cargo de quem é sócio, não o desligam e não o readmitem: para readmitir quem era sócio, com

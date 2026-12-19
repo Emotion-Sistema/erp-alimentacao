@@ -156,7 +156,7 @@ export interface AvisoDestinoTabela {
   resolvido_em: Instante | null;
 }
 
-/** Repetições de um aviso (migração 0087): as tentativas recusadas agrupadas num aviso só; só inserção. */
+/** Repetições de um aviso (migração 0088): as tentativas recusadas agrupadas num aviso só; só inserção. */
 export interface AvisoRepeticaoTabela {
   id: Generated<string>;
   aviso_id: string;

@@ -6,7 +6,16 @@ export * from "./sessao";
 export * from "./segundo-fator";
 export * from "./estacao";
 export * from "./usuarios";
-export { horasDaQuarentenaDoSocio, MINUTOS_DO_AGRUPAMENTO_DA_RECUSA, QUARENTENA_DO_SOCIO_PADRAO_HORAS, TIPO_DO_AVISO_DO_SOCIO } from "./socio-investidor";
+export {
+  horasDaQuarentenaDoSocio,
+  avisarBloqueioDoLogin,
+  MINUTOS_DO_AGRUPAMENTO_DA_RECUSA,
+  MINUTOS_DO_AGRUPAMENTO_DO_BLOQUEIO,
+  OPERACAO_LOGIN_BLOQUEADO,
+  QUARENTENA_DO_SOCIO_PADRAO_HORAS,
+  TIPO_DO_AVISO_DO_SOCIO,
+  zerarSegundoFatorPeloServidor,
+} from "./socio-investidor";
 export { cpfFicticio, cpfFormatado, cpfMascarado, formatarMatricula, matriculaDigitada } from "./matricula-comum";
 export * from "./tabela-de-cargos";
 export * from "./consultas";

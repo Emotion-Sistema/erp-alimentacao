@@ -82,6 +82,16 @@ export const TIPO_DO_AVISO_DO_SOCIO = "usuarios.socio_investidor";
 /** Janela do agrupamento dos avisos de recusa (item 2 da 3ª rodada da revisão do PR 357). */
 export const MINUTOS_DO_AGRUPAMENTO_DA_RECUSA = 10;
 
+/**
+ * Janela do agrupamento dos avisos de login bloqueado (4ª rodada da revisão do PR 357): 24 h. O bloqueio dura 15 minutos;
+ * com a janela de 10 minutos das recusas, quem repete as 5 senhas erradas a cada 15 minutos faria um aviso urgente novo a
+ * cada bloqueio (96 por dia) e enterraria o resto. Enquanto o aviso não é visto, os bloqueios seguintes entram nele.
+ */
+export const MINUTOS_DO_AGRUPAMENTO_DO_BLOQUEIO = 24 * 60;
+
+/** Operação do aviso de login bloqueado (sem autor: quem errou a senha não entrou). */
+export const OPERACAO_LOGIN_BLOQUEADO = "login_bloqueado";
+
 const quandoDoAviso = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
 const nomeDoCargo = (c: string | null | undefined) => (c && c in NOME_DO_CARGO ? NOME_DO_CARGO[c as Cargo] : (c ?? "sem cargo"));
 
@@ -105,6 +115,8 @@ function oQueFoiFeito(operacao: string, alvo: string, cargo: string | undefined,
 }
 
 type EventoDoSocio = { operacao: string; alvoId: number; cargo?: string };
+type Destino = { usuario_id: number; unidade_id: number };
+type Aviso = { texto: string; dados: Record<string, unknown> };
 
 /**
  * Quem recebe o aviso (H5 da decisão 0011): TODOS os sócios investidores ativos, de qualquer unidade, e a pessoa mexida
@@ -112,9 +124,9 @@ type EventoDoSocio = { operacao: string; alvoId: number; cargo?: string };
  * vigente: a caixa de avisos é a da unidade com que a pessoa entra, e o aviso aparece qualquer que seja essa unidade
  * (item 3 da 3ª rodada da revisão do PR 357; antes ia só à primeira unidade, e quem entrava pela outra não via).
  */
-async function destinosDoAviso(exec: Banco, alvoId: number): Promise<{ usuario_id: number; unidade_id: number }[]> {
+async function destinosDoAviso(exec: Banco, alvoId: number): Promise<Destino[]> {
   return (
-    await sql<{ usuario_id: number; unidade_id: number }>`
+    await sql<Destino>`
       WITH pessoas AS (
         SELECT p.usuario_id FROM usuario_perfil p JOIN usuario u ON u.id = p.usuario_id
         WHERE u.ativo AND p.perfil_codigo = 'dono' AND p.removido_em IS NULL
@@ -126,20 +138,27 @@ async function destinosDoAviso(exec: Banco, alvoId: number): Promise<{ usuario_i
   ).rows;
 }
 
+/** Nome e matrícula de quem foi mexido, para o texto do aviso (ou nulo, se a pessoa não existe). */
+async function nomeDoAlvo(exec: Banco, alvoId: number): Promise<string | null> {
+  const alvo = await exec.selectFrom("usuario").select(["nome", "matricula"]).where("id", "=", alvoId).executeTakeFirst();
+  return alvo ? `${alvo.nome} (matrícula ${formatarMatricula(alvo.matricula)})` : null;
+}
+
+const SE_NAO_RECONHECE = "Se você não reconhece isso, fale com os outros sócios agora.";
+
 /** O texto e os dados do aviso. */
-async function montarAviso(exec: Banco, quem: Ator, ev: EventoDoSocio, recusada: boolean) {
-  const alvo = await exec.selectFrom("usuario").select(["nome", "matricula"]).where("id", "=", ev.alvoId).executeTakeFirst();
+async function montarAviso(exec: Banco, quem: Ator, ev: EventoDoSocio, recusada: boolean): Promise<Aviso | null> {
+  const alvo = await nomeDoAlvo(exec, ev.alvoId);
   if (!alvo) return null;
   const quando = new Date();
-  const nomeDoAlvo = `${alvo.nome} (matrícula ${formatarMatricula(alvo.matricula)})`;
   const texto =
-    `Sócio investidor: ${quem.nome} (usuário ${quem.login}, cargo ${nomeDoCargo(quem.cargoAtivo)}) ${oQueFoiFeito(ev.operacao, nomeDoAlvo, ev.cargo, recusada)} ` +
-    `em ${quandoDoAviso.format(quando)}. Se você não reconhece isso, fale com os outros sócios agora.`;
+    `Sócio investidor: ${quem.nome} (usuário ${quem.login}, cargo ${nomeDoCargo(quem.cargoAtivo)}) ${oQueFoiFeito(ev.operacao, alvo, ev.cargo, recusada)} ` +
+    `em ${quandoDoAviso.format(quando)}. ${SE_NAO_RECONHECE}`;
   const dados = { operacao: ev.operacao, alvoId: ev.alvoId, autorId: quem.usuarioId, cargoDoAutor: quem.cargoAtivo, cargo: ev.cargo ?? null, recusada, quando: quando.toISOString() };
   return { texto, dados };
 }
 
-const novoAviso = (exec: Banco, d: { usuario_id: number; unidade_id: number }, aviso: { texto: string; dados: Record<string, unknown> }) =>
+const novoAviso = (exec: Banco, d: Destino, aviso: Aviso) =>
   criarAlerta(exec, { unidadeId: d.unidade_id, paraUsuarioId: d.usuario_id, paraCargos: CARGOS, tipo: TIPO_DO_AVISO_DO_SOCIO, prioridade: "urgente", texto: aviso.texto, dados: aviso.dados });
 
 /**
@@ -157,31 +176,121 @@ export async function avisarSociosInvestidores(trx: Banco, quem: Ator, ev: Event
 }
 
 /**
+ * Entrega um aviso agrupável (recusa ou login bloqueado) a cada destinatário: se ele tem um aviso da MESMA chave (mesma
+ * operação, mesmo autor e a MESMA pessoa mexida) criado dentro da janela e que ele AINDA NÃO VIU, a vez entra nele como
+ * uma repetição (`aviso_repeticao`, só inserção; o aviso não muda) e a caixa mostra o contador. Senão, um aviso novo, que
+ * acende o sino de novo (4ª rodada da revisão do PR 357):
+ * - já visto: o aviso visto não esconde as tentativas seguintes; vem outro aviso, não lido;
+ * - a pessoa mexida faz parte da chave: a tentativa contra outra pessoa tem o seu aviso, e quem é o alvo sempre recebe
+ *   um aviso que diz que o alvo é ele (antes caía no aviso da primeira pessoa, com outro nome no texto).
+ * Quem chama segura a trava do agrupamento (duas vezes ao mesmo tempo viram um aviso e uma repetição).
+ */
+async function entregarAgrupado(trx: Banco, aviso: Aviso, chave: { operacao: string; autorId: number | null; alvoId: number }, minutos: number): Promise<void> {
+  for (const d of await destinosDoAviso(trx, chave.alvoId)) {
+    const aberto = (
+      await sql<{ id: string }>`
+        SELECT a.id::text AS id FROM aviso a
+        WHERE a.unidade_id = ${d.unidade_id} AND a.para_usuario_id = ${d.usuario_id} AND a.tipo = ${TIPO_DO_AVISO_DO_SOCIO}
+          AND a.dados->>'recusada' = 'true' AND a.dados->>'operacao' = ${chave.operacao}
+          AND a.dados->'autorId' = ${JSON.stringify(chave.autorId)}::jsonb AND a.dados->'alvoId' = ${JSON.stringify(chave.alvoId)}::jsonb
+          AND a.criado_em > clock_timestamp() - make_interval(mins => ${minutos})
+          AND NOT EXISTS (SELECT 1 FROM aviso_destino v WHERE v.aviso_id = a.id AND v.usuario_id = ${d.usuario_id} AND v.visto_em IS NOT NULL)
+        ORDER BY a.id DESC LIMIT 1`.execute(trx)
+    ).rows[0];
+    if (aberto)
+      await sql`INSERT INTO aviso_repeticao (aviso_id, dados) VALUES (${aberto.id}::bigint, ${JSON.stringify({ alvoId: chave.alvoId, cargo: aviso.dados.cargo ?? null })}::jsonb)`.execute(trx);
+    else await novoAviso(trx, d, aviso);
+  }
+}
+
+/**
  * Aviso de uma tentativa RECUSADA (H1, H2 ou a quarentena), depois de desfeita a transação, pela conexão comum. Agrupado
  * (3ª rodada da revisão do PR 357: trinta tentativas geravam trinta avisos urgentes e enterravam o que importa): para cada
- * destinatário (e unidade), no máximo um aviso de recusa por autor e por tipo de operação a cada 10 minutos, contados do
- * primeiro. As tentativas seguintes dentro da janela entram em `aviso_repeticao` (só inserção; o aviso não muda), e a
- * caixa mostra o contador ("Tentou 30 vezes desde as 14h02"). Passados os 10 minutos, a próxima tentativa abre outro
- * aviso. A trava por autor e operação faz duas tentativas ao mesmo tempo virarem um aviso e uma repetição, não dois avisos.
+ * destinatário (e unidade), no máximo um aviso de recusa NÃO VISTO por autor, por tipo de operação e por pessoa mexida a
+ * cada 10 minutos, contados do primeiro (`entregarAgrupado`). Passados os 10 minutos, ou depois de visto, a próxima
+ * tentativa abre outro aviso. A trava por autor e operação faz duas tentativas ao mesmo tempo virarem um aviso e uma
+ * repetição, não dois avisos.
  */
 async function avisarRecusaAosSocios(db: Banco, quem: Ator, ev: EventoDoSocio): Promise<void> {
   await db.transaction().execute(async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`aviso_do_socio:recusa:${quem.usuarioId}:${ev.operacao}`}))`.execute(trx);
     const aviso = await montarAviso(trx, quem, ev, true);
     if (!aviso) return;
-    for (const d of await destinosDoAviso(trx, ev.alvoId)) {
-      const aberto = (
-        await sql<{ id: string }>`
-          SELECT a.id::text AS id FROM aviso a
-          WHERE a.unidade_id = ${d.unidade_id} AND a.para_usuario_id = ${d.usuario_id} AND a.tipo = ${TIPO_DO_AVISO_DO_SOCIO}
-            AND a.dados->>'recusada' = 'true' AND a.dados->>'autorId' = ${String(quem.usuarioId)} AND a.dados->>'operacao' = ${ev.operacao}
-            AND a.criado_em > clock_timestamp() - make_interval(mins => ${MINUTOS_DO_AGRUPAMENTO_DA_RECUSA})
-          ORDER BY a.id DESC LIMIT 1`.execute(trx)
-      ).rows[0];
-      if (aberto)
-        await sql`INSERT INTO aviso_repeticao (aviso_id, dados) VALUES (${aberto.id}::bigint, ${JSON.stringify({ alvoId: ev.alvoId, cargo: ev.cargo ?? null })}::jsonb)`.execute(trx);
-      else await novoAviso(trx, d, aviso);
-    }
+    await entregarAgrupado(trx, aviso, { operacao: ev.operacao, autorId: quem.usuarioId, alvoId: ev.alvoId }, MINUTOS_DO_AGRUPAMENTO_DA_RECUSA);
+  });
+}
+
+/**
+ * Aviso urgente de login BLOQUEADO (4ª rodada da revisão do PR 357; H6 da decisão 0011): quando 5 senhas erradas
+ * seguidas bloqueiam por 15 minutos o login de um sócio investidor ou de um programador, os sócios investidores (e a
+ * própria pessoa) ficam sabendo: alguém pode estar tentando a senha, ou mantendo a conta bloqueada de propósito
+ * (repetindo as 5 senhas erradas a cada 15 minutos). Sem autor (quem errou não entrou; o endereço dele fica na
+ * auditoria). Agrupado como as recusas (`entregarAgrupado`), mas com a janela de 24 h: enquanto o aviso não é visto, os
+ * bloqueios seguintes entram nele ("bloqueado 5 vezes desde..."); visto, o próximo bloqueio abre outro. Pela conexão
+ * comum, numa transação própria, depois de gravado o bloqueio. Para os outros cargos, nada.
+ */
+export async function avisarBloqueioDoLogin(db: Banco, usuarioId: number, minutosDoBloqueio: number): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${`aviso_do_socio:bloqueio:${usuarioId}`}))`.execute(trx);
+    const cargos = await sql<{ perfil_codigo: string }>`
+      SELECT DISTINCT perfil_codigo FROM usuario_perfil WHERE usuario_id = ${usuarioId} AND removido_em IS NULL AND perfil_codigo IN ('dono', 'programador')
+      ORDER BY perfil_codigo`.execute(trx);
+    if (cargos.rows.length === 0) return;
+    const alvo = await nomeDoAlvo(trx, usuarioId);
+    if (!alvo) return;
+    const cargo = cargos.rows.some((c) => c.perfil_codigo === "dono") ? "dono" : "programador";
+    const quando = new Date();
+    const texto =
+      `Sócio investidor: o login de ${alvo}, com o cargo de ${nomeDoCargo(cargo)}, foi bloqueado por ${minutosDoBloqueio} minutos depois de 5 senhas ` +
+      `erradas seguidas, em ${quandoDoAviso.format(quando)}. Se não foi ele, alguém está tentando a senha ou mantendo a conta bloqueada; o endereço de ` +
+      `quem tentou fica na auditoria. ${SE_NAO_RECONHECE}`;
+    const dados = { operacao: OPERACAO_LOGIN_BLOQUEADO, alvoId: usuarioId, autorId: null, cargoDoAutor: null, cargo, recusada: true, quando: quando.toISOString() };
+    await entregarAgrupado(trx, { texto, dados }, { operacao: OPERACAO_LOGIN_BLOQUEADO, autorId: null, alvoId: usuarioId }, MINUTOS_DO_AGRUPAMENTO_DO_BLOQUEIO);
+  });
+}
+
+/**
+ * Zera o segundo fator de alguém PELO TERMINAL DO SERVIDOR (`erp zerar-segundo-fator <login>`, H6 da decisão 0011): o
+ * caminho do sócio investidor único que perdeu o celular (H2: só outro sócio investidor zera pelo sistema). Só quem tem
+ * acesso ao servidor chega aqui, como no primeiro acesso: não há rota nem tela. Faz o mesmo que o zerar pela tela (o
+ * segredo sai, as sessões abertas caem), na trava das mudanças de cargo, registra na auditoria (sem autor, com
+ * `via: "terminal_do_servidor"`) e avisa na hora, sem agrupar, todos os sócios investidores ativos e a própria pessoa.
+ * `login`: o nome de usuário (só a pessoa ativa).
+ */
+export async function zerarSegundoFatorPeloServidor(db: Banco, login: string): Promise<{ id: number; nome: string; login: string }> {
+  const digitado = login.trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{0,99}$/.test(digitado) || !/[a-z]/.test(digitado)) throw new ErroDeRegra("dados_invalidos", "Informe o nome de usuário (login) da pessoa, por exemplo maria.silva.");
+  return db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtext(${TRAVA_DAS_MUDANCAS_DE_CARGO}))`.execute(trx);
+    const u = (
+      await sql<{ id: number; nome: string; login: string; ativo: boolean }>`
+        SELECT id, nome, login, ativo FROM usuario WHERE lower(login) = ${digitado} FOR UPDATE`.execute(trx)
+    ).rows[0];
+    if (!u) throw new ErroDeRegra("nao_encontrado", `Não há ninguém com o login "${digitado}".`);
+    if (!u.ativo) throw new ErroDeRegra("conflito", `"${u.login}" está desligado. Readmita a pessoa antes (pela tela Funcionários).`);
+    await trx
+      .updateTable("usuario")
+      .set({ totp_segredo: null, totp_pendente: null, totp_ultimo_passo: null, totp_erros: 0, totp_bloqueado_ate: null })
+      .where("id", "=", u.id)
+      .execute();
+    await trx.updateTable("sessao").set({ revogada_em: new Date() }).where("usuario_id", "=", u.id).where("revogada_em", "is", null).execute();
+    await auditar(trx, {
+      usuarioId: null,
+      acao: "segundo_fator.reiniciar",
+      resultado: "permitido",
+      alvoTipo: "usuario",
+      alvoId: u.id,
+      detalhes: { operacao: "reiniciar_segundo_fator", via: "terminal_do_servidor" },
+      ip: null,
+    });
+    const alvo = (await nomeDoAlvo(trx, u.id))!;
+    const quando = new Date();
+    const texto =
+      `Sócio investidor: pelo terminal do servidor (comando erp zerar-segundo-fator), o segundo fator (o aplicativo autenticador) de ${alvo} foi ` +
+      `zerado e as sessões abertas dele foram encerradas, em ${quandoDoAviso.format(quando)}. Só quem tem acesso ao servidor faz isso. ${SE_NAO_RECONHECE}`;
+    const dados = { operacao: "reiniciar_segundo_fator", alvoId: u.id, autorId: null, cargoDoAutor: null, cargo: null, recusada: false, via: "terminal_do_servidor", quando: quando.toISOString() };
+    for (const d of await destinosDoAviso(trx, u.id)) await novoAviso(trx, d, { texto, dados });
+    return { id: u.id, nome: u.nome, login: u.login };
   });
 }
 

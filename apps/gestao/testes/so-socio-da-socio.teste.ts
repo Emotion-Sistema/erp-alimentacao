@@ -24,12 +24,28 @@
  * - H5 e a 2ª rodada da revisão: a conta "fantoche" (aviso imediato no sino de todos os sócios investidores e quarentena
  *   de 24 h, configurável), a sessão encerrada no meio do pedido, a resposta genérica na volta de quem foi sócio, H2 no
  *   dar cargo e H1 com o sócio investidor de outra unidade.
+ * - 3ª e 4ª rodadas: zerar o segundo fator e o código do tablet seguem H2; os avisos de recusa agrupados (só no aviso
+ *   ainda não visto, por autor, tipo e pessoa mexida), com o contador no sino, na central e no painel Hoje; o login de
+ *   sócio investidor ou programador bloqueado por senhas erradas avisa os sócios; zerar pelo terminal do servidor.
  */
 import { randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, sql, type Banco } from "@erp/banco";
-import { CARGOS, cpfFicticio, darCargo, horasDaQuarentenaDoSocio, reiniciarSegundoFator, semear, SENHA_DE_TESTE, type Ator } from "@erp/dominio";
+import {
+  atorDaSessao,
+  avisarBloqueioDoLogin,
+  CARGOS,
+  cpfFicticio,
+  darCargo,
+  horasDaQuarentenaDoSocio,
+  painelDeHoje,
+  reiniciarSegundoFator,
+  semear,
+  SENHA_DE_TESTE,
+  zerarSegundoFatorPeloServidor,
+  type Ator,
+} from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 
 const BASE = "http://gestao.teste";
@@ -1226,7 +1242,7 @@ describe("3ª rodada: avisos de recusa agrupados (no máximo um por autor e por 
     expect(JSON.stringify(await central.json())).toContain("Até agora: tentou 31 vezes desde as ");
   });
 
-  it("passados 10 minutos, a próxima recusa abre outro aviso; outro autor tem o seu; dez recusas ao mesmo tempo viram um aviso e nove repetições; contra outra pessoa, o contador diz quantas", async () => {
+  it("passados 10 minutos, a próxima recusa abre outro aviso; outro autor tem o seu; dez recusas ao mesmo tempo viram um aviso e nove repetições; contra outra pessoa, outro aviso", async () => {
     const x = await pessoaCom("atendente", "dono");
     const y = await pessoaCom("atendente", "dono");
     const p2 = await pessoaCom("programador");
@@ -1247,10 +1263,15 @@ describe("3ª rodada: avisos de recusa agrupados (no máximo um por autor e por 
       [true, ["desligar", true, p2.id, x.id], 0],
       [false, ["desligar", true, p2.id, x.id], 1],
     ]);
-    // Contra y, pelo mesmo autor e do mesmo tipo: entra no mesmo aviso de quem recebe os dois (os sócios investidores).
+    // Contra y, pelo mesmo autor e do mesmo tipo: outro aviso (a pessoa mexida é parte da chave, 4ª rodada), também para x.
     expect((await desligar(e2.cookie, y.id)).status).toBe(403);
+    expect((await avisosComRepeticoes(desdeAviso, x.id)).map((a) => [a.resumo, a.repeticoes])).toEqual([
+      [["desligar", true, p2.id, x.id], 0],
+      [["desligar", true, p2.id, x.id], 1],
+      [["desligar", true, p2.id, y.id], 0],
+    ]);
     const ex = await entrarComo(x.login, SENHA_DO_CADASTRO);
-    expect((await noSino(ex.cookie)).find((t) => t.includes("Até agora:"))).toMatch(/Até agora: tentou 3 vezes desde as \d{2}h\d{2} \(a última às \d{2}h\d{2}\), contra 2 pessoas\.$/);
+    expect((await noSino(ex.cookie)).find((t) => t.includes("Até agora:"))).toMatch(/Até agora: tentou 2 vezes desde as \d{2}h\d{2} \(a última às \d{2}h\d{2}\)\.$/);
 
     // Outro autor: o aviso dele.
     const p3 = await pessoaCom("programador");
@@ -1368,5 +1389,253 @@ describe("3ª rodada: H3, a sessão vencida e a estação da cozinha", () => {
     expect(await auditoriaDesde(desde, g.id, "segundo_fator.reiniciar")).toEqual([
       { alvoId: String(alvo.id), resultado: "recusado", operacao: "reiniciar_segundo_fator", motivo: "sem_sessao" },
     ]);
+  });
+});
+
+// ---------------------------------------------------------------- 4ª rodada da revisão do PR 357
+
+/** Entra como a pessoa, abre o sino (o que entrega os avisos) e marca como vistos todos os avisos de sócio investidor. */
+async function verTodosOsAvisos(cookie: string) {
+  const v = await r.verAvisos(req("/api/avisos", "GET", cookie));
+  expect(v.status).toBe(200);
+  const ids = ((await v.json()) as { id: string; tipo: string }[]).filter((a) => a.tipo === TIPO_DO_AVISO).map((a) => Number(a.id));
+  expect(ids.length).toBeGreaterThan(0);
+  expect((await r.marcarAvisosVistos(req("/api/avisos/vistos", "POST", cookie, { ids }))).status).toBe(200);
+}
+/** Quantos avisos de sócio investidor a pessoa ainda não viu (o número do sino, para este tipo). */
+async function naoVistos(cookie: string) {
+  const v = await r.verAvisos(req("/api/avisos", "GET", cookie));
+  return ((await v.json()) as { tipo: string; situacao: string }[]).filter((a) => a.tipo === TIPO_DO_AVISO && a.situacao === "novo").length;
+}
+/** Erra a senha `vezes` vezes seguidas; devolve os status. */
+async function errarSenha(login: string, vezes: number) {
+  const st: number[] = [];
+  for (let i = 0; i < vezes; i++) st.push((await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login, senha: "senha-errada-de-teste" }))).status);
+  return st;
+}
+/** Os 15 minutos do bloqueio passaram (direto no banco). */
+const bloqueioPassou = (id: number) => sql`UPDATE usuario SET senha_bloqueada_ate = now() - interval '1 second' WHERE id = ${id}`.execute(db);
+
+describe("4ª rodada: o agrupamento só junta no aviso que o destinatário ainda não viu, e por pessoa mexida", () => {
+  it("visto o primeiro aviso, a próxima recusa abre outro (o sino acende de novo); quem não viu continua com um só, com o contador", async () => {
+    const x = await pessoaCom("atendente", "dono");
+    const outro = await pessoaCom("dono");
+    const eo = await entrarComo(outro.login, SENHA_DO_CADASTRO);
+    // Os avisos de antes (o cadastro do próprio outro como sócio investidor) já vistos.
+    await verTodosOsAvisos(eo.cookie);
+    const prog = await entrarComo("programador");
+    const desdeAviso = await ultimoIdDoAviso();
+    expect((await desligar(prog.cookie, x.id)).status).toBe(403);
+    expect(await naoVistos(eo.cookie)).toBe(1);
+    await verTodosOsAvisos(eo.cookie);
+    expect(await naoVistos(eo.cookie)).toBe(0);
+    // O outro sócio já viu: a próxima tentativa (dentro dos 10 minutos) é um aviso novo para ele; x não viu: repetição.
+    expect((await desligar(prog.cookie, x.id)).status).toBe(403);
+    expect((await desligar(prog.cookie, x.id)).status).toBe(403);
+    expect((await avisosComRepeticoes(desdeAviso, outro.id)).map((a) => [a.resumo, a.repeticoes])).toEqual([
+      [["desligar", true, prog.id, x.id], 0],
+      [["desligar", true, prog.id, x.id], 1],
+    ]);
+    expect((await avisosComRepeticoes(desdeAviso, x.id)).map((a) => [a.resumo, a.repeticoes])).toEqual([[["desligar", true, prog.id, x.id], 2]]);
+    expect(await naoVistos(eo.cookie)).toBe(1);
+    expect((await noSino(eo.cookie)).find((t) => t.includes("Até agora:"))).toContain("Até agora: tentou 2 vezes desde as ");
+  });
+
+  it("a tentativa contra outra pessoa tem o seu aviso, e o alvo recebe um aviso que diz que o alvo é ele", async () => {
+    const x = await pessoaCom("atendente", "dono");
+    const y = await pessoaCom("atendente", "dono");
+    const nomeDe = async (id: number) => (await db.selectFrom("usuario").select("nome").where("id", "=", id).executeTakeFirstOrThrow()).nome;
+    const prog = await entrarComo("programador");
+    const desdeAviso = await ultimoIdDoAviso();
+    expect((await desligar(prog.cookie, x.id)).status).toBe(403);
+    expect((await desligar(prog.cookie, y.id)).status).toBe(403);
+    expect((await desligar(prog.cookie, y.id)).status).toBe(403);
+    // x e y são sócios investidores: cada um recebe os dois avisos, um por pessoa mexida.
+    for (const p of [x.id, y.id])
+      expect((await avisosComRepeticoes(desdeAviso, p)).map((a) => [a.resumo, a.repeticoes]), String(p)).toEqual([
+        [["desligar", true, prog.id, x.id], 0],
+        [["desligar", true, prog.id, y.id], 1],
+      ]);
+    const ey = await entrarComo(y.login, SENHA_DO_CADASTRO);
+    const nomeY = await nomeDe(y.id);
+    const sobreY = (await noSino(ey.cookie)).filter((t) => t.includes(`tentou desligar ${nomeY} `));
+    expect(sobreY).toHaveLength(1);
+    expect(sobreY[0]).toContain("Até agora: tentou 2 vezes desde as ");
+    expect(sobreY[0]).not.toContain("pessoas");
+  });
+
+  it("o painel Hoje mostra o aviso encurtado COM o contador", async () => {
+    const x = await pessoaCom("dono");
+    const prog = await entrarComo("programador");
+    for (let i = 0; i < 4; i++) expect((await desligar(prog.cookie, x.id)).status).toBe(403);
+    const ex = await entrarComo(x.login, SENHA_DO_CADASTRO);
+    const token = decodeURIComponent(ex.cookie.split("=").slice(1).join("="));
+    const quem = await atorDaSessao(db, token);
+    const hoje = await painelDeHoje(db, quem);
+    const linha = hoje.precisa.find((l) => l.texto.includes("tentou desligar"));
+    expect(linha?.texto).toMatch(/^Sócio investidor: .{100,}\.\.\. Até agora: tentou 4 vezes desde as \d{2}h\d{2} \(a última às \d{2}h\d{2}\)\.$/);
+  });
+});
+
+describe("4ª rodada: login de sócio investidor ou de programador bloqueado por senhas erradas avisa os sócios investidores", () => {
+  it("5 senhas erradas: bloqueio de 15 minutos e aviso urgente aos sócios investidores e à pessoa; repetido, agrupa enquanto não visto; visto, abre outro; os outros cargos não avisam", async () => {
+    const x = await pessoaCom("dono");
+    const outro = await pessoaCom("dono");
+    const eo = await entrarComo(outro.login, SENHA_DO_CADASTRO);
+    const desdeAviso = await ultimoIdDoAviso();
+    expect(await errarSenha(x.login, 5)).toEqual([401, 401, 401, 401, 429]);
+    for (const p of [x.id, outro.id])
+      expect((await avisosComRepeticoes(desdeAviso, p)).map((a) => [a.resumo, a.repeticoes]), String(p)).toEqual([[["login_bloqueado", true, null, x.id], 0]]);
+    const [primeiro] = await avisosDoSocioDesde(desdeAviso, outro.id);
+    expect(primeiro!.prioridade).toBe("urgente");
+    expect(primeiro!.texto).toMatch(/^Sócio investidor: o login de .+ \(matrícula .+\), com o cargo de Sócio investidor, foi bloqueado por 15 minutos depois de 5 senhas erradas seguidas, em /);
+    expect(primeiro!.texto).not.toContain("senha-errada-de-teste");
+    // Bloqueado, a senha certa também é recusada (não há aviso novo: não houve bloqueio novo).
+    expect((await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login: x.login, senha: SENHA_DO_CADASTRO }))).status).toBe(429);
+    // Quem mantém a conta bloqueada (de novo depois dos 15 minutos): o mesmo aviso, com o contador.
+    await bloqueioPassou(x.id);
+    expect(await errarSenha(x.login, 5)).toEqual([401, 401, 401, 401, 429]);
+    expect((await avisosComRepeticoes(desdeAviso, outro.id)).map((a) => a.repeticoes)).toEqual([1]);
+    expect((await noSino(eo.cookie)).find((t) => t.includes("foi bloqueado por 15 minutos"))).toMatch(
+      /Até agora: bloqueado 2 vezes desde \d{2}\/\d{2} às \d{2}h\d{2} \(o último em \d{2}\/\d{2} às \d{2}h\d{2}\)\.$/,
+    );
+    // O outro sócio viu: o próximo bloqueio acende o sino dele de novo; x (que não viu) fica com um aviso só.
+    await verTodosOsAvisos(eo.cookie);
+    await bloqueioPassou(x.id);
+    expect(await errarSenha(x.login, 5)).toEqual([401, 401, 401, 401, 429]);
+    expect((await avisosComRepeticoes(desdeAviso, outro.id)).map((a) => a.repeticoes)).toEqual([1, 0]);
+    expect((await avisosComRepeticoes(desdeAviso, x.id)).map((a) => a.repeticoes)).toEqual([2]);
+    expect(await naoVistos(eo.cookie)).toBe(1);
+
+    // O programador também; e o aviso diz o cargo.
+    const p = await pessoaCom("programador");
+    const desde2 = await ultimoIdDoAviso();
+    expect(await errarSenha(p.login, 5)).toEqual([401, 401, 401, 401, 429]);
+    const doProg = await avisosDoSocioDesde(desde2, outro.id);
+    expect(doProg.map((a) => [a.operacao, a.alvoId])).toEqual([["login_bloqueado", p.id]]);
+    expect(doProg[0]!.texto).toContain("com o cargo de Programador, foi bloqueado");
+    expect((await avisosComRepeticoes(desde2, p.id)).map((a) => a.resumo)).toEqual([["login_bloqueado", true, null, p.id]]);
+
+    // Os outros cargos: bloqueia como sempre, sem aviso aos sócios.
+    const a = await pessoaCom("gerente_geral");
+    const desde3 = await ultimoIdDoAviso();
+    expect(await errarSenha(a.login, 5)).toEqual([401, 401, 401, 401, 429]);
+    expect(await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE id > ${desde3}::bigint AND tipo = ${TIPO_DO_AVISO}`.execute(db).then((q) => q.rows[0]!.n)).toBe(0);
+  });
+
+  it("pela matrícula também (a mesma pessoa, a mesma contagem); numa rajada, um bloqueio e um aviso; a contagem presa no limite também avisa", async () => {
+    const x = await pessoaCom("dono");
+    const { matricula } = await db.selectFrom("usuario").select("matricula").where("id", "=", x.id).executeTakeFirstOrThrow();
+    const desdeAviso = await ultimoIdDoAviso();
+    expect(await errarSenha(String(matricula), 5)).toEqual([401, 401, 401, 401, 429]);
+    expect((await avisosComRepeticoes(desdeAviso, x.id)).map((a) => [a.resumo, a.repeticoes])).toEqual([[["login_bloqueado", true, null, x.id], 0]]);
+    // Rajada depois dos 15 minutos: no máximo 5 senhas conferidas; o bloqueio é marcado uma vez só (pelo 5º erro, ou por
+    // um pedido da rajada que chega com a contagem já no limite), e é um aviso (aqui, uma repetição) uma vez só.
+    await bloqueioPassou(x.id);
+    const st = await Promise.all(Array.from({ length: 12 }, () => r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login: x.login, senha: "senha-errada-de-teste" })).then((q) => q.status)));
+    expect(st.filter((c) => c === 401).length).toBeGreaterThanOrEqual(4);
+    expect(st.filter((c) => c === 401).length).toBeLessThanOrEqual(5);
+    expect(st.filter((c) => c === 429)).toHaveLength(12 - st.filter((c) => c === 401).length);
+    expect((await avisosComRepeticoes(desdeAviso, x.id)).map((a) => a.repeticoes)).toEqual([1]);
+    // A contagem presa no limite sem bloqueio marcado (o pedido do 5º erro caiu no meio): o próximo pedido bloqueia e avisa.
+    await bloqueioPassou(x.id);
+    await sql`UPDATE usuario SET senha_erros = 5, senha_bloqueada_ate = NULL WHERE id = ${x.id}`.execute(db);
+    expect((await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login: x.login, senha: SENHA_DO_CADASTRO }))).status).toBe(429);
+    expect((await avisosComRepeticoes(desdeAviso, x.id)).map((a) => a.repeticoes)).toEqual([2]);
+  });
+});
+
+describe("4ª rodada: a janela do aviso de login bloqueado é de 24 h (o bloqueio dura 15 minutos)", () => {
+  it("o aviso não visto de 30 minutos atrás recebe o bloqueio novo; o de 25 horas atrás, não (abre outro)", async () => {
+    const avisoVelho = async (para: number, alvo: number, idade: string) =>
+      (
+        await sql<{ id: string }>`
+          INSERT INTO aviso (criado_em, unidade_id, para_cargos, tipo, texto, prioridade, natureza, para_usuario_id, expira_em, dados)
+          VALUES (now() - ${idade}::interval, ${unidadeId}, ${sql.val([...CARGOS])}::text[], ${TIPO_DO_AVISO}, 'aviso de teste', 'urgente', 'alerta', ${para},
+                  now() + interval '7 days', ${JSON.stringify({ operacao: "login_bloqueado", alvoId: alvo, autorId: null, recusada: true })}::jsonb)
+          RETURNING id::text AS id`.execute(db)
+      ).rows[0]!.id;
+    const x = await pessoaCom("dono");
+    const desdeAviso = await ultimoIdDoAviso();
+    const meiaHora = await avisoVelho(x.id, x.id, "30 minutes");
+    expect(await errarSenha(x.login, 5)).toEqual([401, 401, 401, 401, 429]);
+    expect((await avisosComRepeticoes(desdeAviso, x.id)).map((a) => [a.id === meiaHora, a.repeticoes])).toEqual([[true, 1]]);
+    const y = await pessoaCom("dono");
+    const desde2 = await ultimoIdDoAviso();
+    const ontem = await avisoVelho(y.id, y.id, "25 hours");
+    expect(await errarSenha(y.login, 5)).toEqual([401, 401, 401, 401, 429]);
+    expect((await avisosComRepeticoes(desde2, y.id)).map((a) => [a.id === ontem, a.resumo, a.repeticoes])).toEqual([
+      [true, ["login_bloqueado", true, null, y.id], 0],
+      [false, ["login_bloqueado", true, null, y.id], 0],
+    ]);
+  });
+});
+
+describe("4ª rodada: dois avisos de bloqueio ao mesmo tempo", () => {
+  it("esperam a trava do agrupamento e viram um aviso e uma repetição", async () => {
+    const x = await pessoaCom("dono");
+    const desdeAviso = await ultimoIdDoAviso();
+    const chave = `aviso_do_socio:bloqueio:${x.id}`;
+    await db.connection().execute(async (c) => {
+      await sql`SELECT pg_advisory_lock(hashtext(${chave}))`.execute(c);
+      const pedidos: Promise<void>[] = [];
+      try {
+        pedidos.push(avisarBloqueioDoLogin(db, x.id, 15), avisarBloqueioDoLogin(db, x.id, 15));
+        for (let i = 0; ; i++) {
+          const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`.execute(c)).rows[0]!.n;
+          if (n >= 2) break;
+          if (i > 200) throw new Error("os dois avisos deviam estar esperando a trava do agrupamento");
+          await new Promise((ok) => setTimeout(ok, 25));
+        }
+      } finally {
+        await sql`SELECT pg_advisory_unlock(hashtext(${chave}))`.execute(c);
+      }
+      await Promise.all(pedidos);
+    });
+    expect((await avisosComRepeticoes(desdeAviso, x.id)).map((a) => [a.resumo, a.repeticoes])).toEqual([[["login_bloqueado", true, null, x.id], 1]]);
+  });
+});
+
+describe("4ª rodada: zerar o segundo fator pelo terminal do servidor (erp zerar-segundo-fator; H6 da decisão 0011)", () => {
+  it("o sócio investidor único que perdeu o celular: segredo zerado, sessões encerradas, auditoria sem autor e aviso aos sócios investidores, sem agrupar", async () => {
+    const x = await pessoaCom("dono");
+    const outro = await pessoaCom("dono");
+    const ex = await entrarComo(x.login, SENHA_DO_CADASTRO);
+    expect(await totpDe(x.id)).not.toBeNull();
+    const desde = await ultimoIdDaAuditoria();
+    const desdeAviso = await ultimoIdDoAviso();
+    // Com o login em maiúsculas e espaços (como alguém digita no terminal).
+    expect(await zerarSegundoFatorPeloServidor(db, `  ${x.login.toUpperCase()} `)).toMatchObject({ id: x.id, login: x.login });
+    expect(await totpDe(x.id)).toBeNull();
+    expect(await sessaoVale(ex.cookie)).toBe(false);
+    const aud = await sql<{ usuario_id: number | null; resultado: string; detalhes: unknown }>`
+      SELECT usuario_id, resultado, detalhes FROM auditoria WHERE id > ${desde}::bigint AND acao = 'segundo_fator.reiniciar' AND alvo_id = ${String(x.id)} ORDER BY id`.execute(db);
+    expect(aud.rows).toEqual([{ usuario_id: null, resultado: "permitido", detalhes: { operacao: "reiniciar_segundo_fator", via: "terminal_do_servidor" } }]);
+    expect(await zerarSegundoFatorPeloServidor(db, x.login)).toMatchObject({ id: x.id });
+    for (const p of [x.id, outro.id]) {
+      const l = await avisosDoSocioDesde(desdeAviso, p);
+      expect(l.map((a) => [a.operacao, a.recusada, a.autorId, a.alvoId, a.prioridade]), String(p)).toEqual([
+        ["reiniciar_segundo_fator", false, null, x.id, "urgente"],
+        ["reiniciar_segundo_fator", false, null, x.id, "urgente"],
+      ]);
+      expect(l[0]!.texto).toMatch(/^Sócio investidor: pelo terminal do servidor \(comando erp zerar-segundo-fator\), o segundo fator .+ foi zerado e as sessões abertas dele foram encerradas, em /);
+    }
+    // E ele entra de novo, configurando o autenticador.
+    await entrarComo(x.login, SENHA_DO_CADASTRO);
+    expect(await totpDe(x.id)).not.toBeNull();
+  });
+
+  it("login que não existe, desligado ou só números (matrícula): recusa, nada muda, nada na auditoria nem no sino", async () => {
+    const d = await pessoaCom("atendente", "dono");
+    await db.updateTable("usuario").set({ totp_segredo: `segredo-de-teste-${s}-${d.id}` }).where("id", "=", d.id).execute();
+    expect((await desligar(dono.cookie, d.id)).status).toBe(200);
+    const desde = await ultimoIdDaAuditoria();
+    const desdeAviso = await ultimoIdDoAviso();
+    await expect(zerarSegundoFatorPeloServidor(db, `ninguem.${s}`)).rejects.toMatchObject({ codigo: "nao_encontrado" });
+    await expect(zerarSegundoFatorPeloServidor(db, d.login)).rejects.toMatchObject({ codigo: "conflito", message: expect.stringContaining("está desligado") });
+    for (const ruim of ["12345", "", "maria silva", "-x", "a;b"]) await expect(zerarSegundoFatorPeloServidor(db, ruim), ruim).rejects.toMatchObject({ codigo: "dados_invalidos" });
+    expect(await totpDe(d.id)).toBe(`segredo-de-teste-${s}-${d.id}`);
+    expect(await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE id > ${desde}::bigint AND acao = 'segundo_fator.reiniciar'`.execute(db).then((q) => q.rows[0]!.n)).toBe(0);
+    expect(await sql<{ n: number }>`SELECT count(*)::int AS n FROM aviso WHERE id > ${desdeAviso}::bigint AND tipo = ${TIPO_DO_AVISO}`.execute(db).then((q) => q.rows[0]!.n)).toBe(0);
   });
 });
