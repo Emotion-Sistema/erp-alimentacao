@@ -16,6 +16,7 @@ import { ErroDeRegra } from "./erros";
 import { CARGOS_COM_CODIGO, CARGOS_DA_CAFETERIA, CARGOS_DA_ESTACAO, pode, podeAtribuir, type Acao, type Cargo } from "./permissoes";
 import { conferirSenha, hashParaTempoConstante, hashSenha } from "./senha";
 import { cargosVigentes, exigir, hashToken, novoToken, type Ator } from "./sessao";
+import { avisarSociosInvestidores, conferirSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
 
 export const CODIGO_MAX_ERROS = 3;
 /** A cozinha pode estender o turno no próprio tablet: 30 minutos por vez, no máximo 4 vezes. */
@@ -80,19 +81,40 @@ export async function definirCodigo(db: Banco, ator: Ator | null, usuarioId: num
   }
   if (!cargosAlvo.some(temCodigo)) throw new ErroDeRegra("dados_invalidos", "Só quem trabalha na cozinha ou na cafeteria usa código pessoal.");
   const h = await hashSenha(parse.data.codigo);
-  // A própria pessoa troca o código, mas não se desbloqueia: isso é do supervisor (0011, item 4).
-  let q = db.updateTable("usuario").set(proprio ? { codigo_hash: h } : { codigo_hash: h, codigo_erros: 0, codigo_bloqueado_em: null }).where("id", "=", usuarioId).where("ativo", "=", true);
-  if (proprio) q = q.where("codigo_bloqueado_em", "is", null);
-  const r = await q.executeTakeFirst();
-  if (r.numUpdatedRows === 0n) {
-    if (proprio) {
+  if (proprio) {
+    // A própria pessoa troca o código, mas não se desbloqueia: isso é do supervisor (0011, item 4).
+    const r = await db.updateTable("usuario").set({ codigo_hash: h }).where("id", "=", usuarioId).where("ativo", "=", true).where("codigo_bloqueado_em", "is", null).executeTakeFirst();
+    if (r.numUpdatedRows === 0n) {
       await auditar(db, { usuarioId: quem.usuarioId, acao: "codigo.definir", resultado: "recusado", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { motivo: "codigo_bloqueado" }, ip: quem.ip });
       throw new ErroDeRegra("bloqueado", "Seu código está bloqueado. Peça ao supervisor para desbloquear.");
     }
-    throw new ErroDeRegra("nao_encontrado", "Usuário não encontrado.");
+    // O código nunca vai para a auditoria.
+    await auditar(db, { usuarioId: quem.usuarioId, acao: "codigo.definir", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, ip: quem.ip });
+    return;
   }
-  // O código nunca vai para a auditoria.
-  await auditar(db, { usuarioId: quem.usuarioId, acao: "codigo.definir", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, ip: quem.ip });
+  // O código de OUTRA pessoa: quem define passa a saber o código dela e o antigo deixa de valer (ela não entra no tablet
+  // até receber o novo; quem definiu entra no tablet como ela). De quem é sócio investidor, segue a H2 da decisão 0011
+  // (3ª rodada da revisão do PR 357): só outro sócio investidor, fora da quarentena; dentro da trava única (H4, com H3),
+  // com a pessoa travada e os cargos relidos, e o aviso urgente aos sócios investidores.
+  try {
+    await db.transaction().execute(async (trx) => {
+      await travarMudancaDeCargo(trx, quem, "definir_codigo", usuarioId);
+      await sql`SELECT id FROM usuario WHERE id = ${usuarioId} FOR UPDATE`.execute(trx);
+      const agora = (await cargosVigentes(trx, usuarioId)).map((c) => c.cargo);
+      if (!podeAtribuir(quem.cargoAtivo, agora) || !agora.some(temCodigo))
+        throw new ErroDeRegra("conflito", "Os cargos dessa pessoa mudaram agora há pouco. Atualize a tela e tente de novo.");
+      const ehSocio = agora.includes("dono");
+      await conferirSocioInvestidor(trx, quem, "definir_codigo", usuarioId, ehSocio, false);
+      const r = await trx.updateTable("usuario").set({ codigo_hash: h, codigo_erros: 0, codigo_bloqueado_em: null }).where("id", "=", usuarioId).where("ativo", "=", true).executeTakeFirst();
+      if (r.numUpdatedRows === 0n) throw new ErroDeRegra("nao_encontrado", "Usuário não encontrado.");
+      // O código nunca vai para a auditoria nem para o aviso.
+      await auditar(trx, { usuarioId: quem.usuarioId, acao: "codigo.definir", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, ip: quem.ip });
+      if (ehSocio) await avisarSociosInvestidores(trx, quem, { operacao: "definir_codigo", alvoId: usuarioId });
+    });
+  } catch (e) {
+    await registrarSeRecusa(db, quem, e, "codigo.definir");
+    throw e;
+  }
 }
 
 export async function desbloquearCodigo(db: Banco, ator: Ator | null, usuarioId: number): Promise<void> {

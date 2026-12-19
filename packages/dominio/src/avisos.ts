@@ -205,7 +205,7 @@ export async function caixaDeAvisos(db: Banco, ator: Ator | null, filtro: { ante
       "a.id",
       "a.criado_em as criadoEm",
       "a.tipo",
-      "a.texto",
+      TEXTO_DO_AVISO.as("texto"),
       "a.prioridade",
       "a.natureza",
       "autor.nome as autorNome",
@@ -252,6 +252,21 @@ export const RESOLVIDO_EM = sql`(CASE
   THEN (SELECT CASE WHEN r.resolvido THEN r.em END FROM aviso_resolucao r
         WHERE r.aviso_id = d.aviso_id AND r.usuario_id = d.usuario_id ORDER BY r.id DESC LIMIT 1)
   ELSE d.resolvido_em END)`;
+
+/**
+ * O texto do aviso como a caixa de avisos e a central de alertas mostram: o gravado e, se o aviso agrupou tentativas
+ * repetidas (migração 0087: as recusas contra um sócio investidor, H5 da decisão 0011), o contador: "Até agora: tentou 30
+ * vezes desde as 14h02 (a última às 14h09)", e "contra 2 pessoas" se nem todas foram contra a mesma. O aviso não muda (só
+ * inserção); o contador sai das repetições. Usa o apelido `a` para aviso.
+ */
+export const TEXTO_DO_AVISO = sql<string>`(a.texto || coalesce((
+  SELECT ' Até agora: tentou ' || (count(*) + 1) || ' vezes desde as ' || to_char(a.criado_em AT TIME ZONE 'America/Sao_Paulo', 'HH24"h"MI')
+    || ' (a última às ' || to_char(max(r.em) AT TIME ZONE 'America/Sao_Paulo', 'HH24"h"MI') || ')'
+    || CASE WHEN count(DISTINCT r.dados->>'alvoId') FILTER (WHERE r.dados->>'alvoId' IS DISTINCT FROM a.dados->>'alvoId') > 0
+         THEN ', contra ' || (count(DISTINCT r.dados->>'alvoId') FILTER (WHERE r.dados->>'alvoId' IS DISTINCT FROM a.dados->>'alvoId') + 1) || ' pessoas'
+         ELSE '' END
+    || '.'
+  FROM aviso_repeticao r WHERE r.aviso_id = a.id HAVING count(*) > 0), ''))`;
 
 /** Compatível com a E03 (lançador e testes antigos): a mesma caixa de avisos. */
 export const avisosDoCargo = (db: Banco, ator: Ator | null) => caixaDeAvisos(db, ator);
