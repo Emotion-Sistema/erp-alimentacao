@@ -21,6 +21,7 @@ import { sql, type Banco } from "@erp/banco";
 import { parteEmCentavos } from "./caixa-comum";
 import { porcentoDoFuncionario } from "./caixa-conta";
 import type { EnviadorDeCodigo } from "./cliente-codigo-envio";
+import { apagarClubeDaConta, avisoDoClube, clubeDaConta, descontoDoClubeDaConta } from "./clube-membro";
 import {
   CODIGO_VALE_MINUTOS,
   CODIGOS_ACEITOS,
@@ -284,7 +285,7 @@ const pedidosAguardando = (db: Banco, contaId: number) =>
     GROUP BY p.codigo ORDER BY max(p.id) DESC`.execute(db);
 
 /** A conta, como a própria pessoa vê (só ela, pelo cookie do aparelho). */
-export async function verContaDoCliente(db: Banco, segredo: unknown): Promise<ContaDoCliente | null> {
+export async function verContaDoCliente(db: Banco, segredo: unknown, opcoes: { buscaDeCep?: boolean } = {}): Promise<ContaDoCliente | null> {
   const c = await contaDaSessao(db, segredo);
   if (!c) return null;
   const d = (
@@ -302,6 +303,7 @@ export async function verContaDoCliente(db: Banco, segredo: unknown): Promise<Co
     funcionario: (await funcionarioAtivo(db, c.contaId)).rows.length > 0,
     convenios: { empresas, codigosAguardando: (await pedidosAguardando(db, c.contaId)).rows.map((p) => p.codigo) },
     pedidos: await pedidosDaConta(db, c.contaId),
+    clube: await clubeDaConta(db, c.contaId, opcoes.buscaDeCep ?? false),
   };
 }
 
@@ -394,6 +396,8 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
     await sql`DELETE FROM cliente_codigo WHERE email_resumo = ${resumoDoEmail(d.email)}`.execute(trx);
     await sql`DELETE FROM limite_tentativa WHERE chave LIKE ${`%${h}%`} OR chave LIKE ${`%:conta:${contaId}`}`.execute(trx);
     await sql`DELETE FROM limite_publico WHERE chave LIKE ${`%${h}%`}`.execute(trx);
+    // O cadastro do Clube (CPF, nascimento, endereço) e as alergias (decisão 0072): apagados; o membro ganha o fim.
+    await apagarClubeDaConta(trx, contaId, "conta_apagada");
     await sql`DELETE FROM cliente_dados WHERE conta_id = ${contaId}`.execute(trx);
     await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(trx);
     await sql`INSERT INTO cliente_conta_fim (conta_id) VALUES (${contaId}) ON CONFLICT DO NOTHING`.execute(trx);
@@ -545,7 +549,14 @@ export type ConvenioNaCompra = {
 export const DESCONTO_DE_FUNCIONARIO_NAO_VALE =
   "O desconto de funcionário não vale agora: o cadastro está sem o desconto ou não está ativo. Fale com a gerência.";
 
-export type DescontoDaContaDoCliente = { tipo: "funcionario" | "convenio"; texto: string; centavos: number; convenio?: ConvenioNaCompra };
+export type DescontoDaContaDoCliente = {
+  tipo: "funcionario" | "convenio" | "clube";
+  texto: string;
+  centavos: number;
+  convenio?: ConvenioNaCompra;
+  /** O desconto do Clube (decisão 0072): a versão das regras usada, gravada no pedido. */
+  clube?: { versaoId: number };
+};
 
 /**
  * As travas dos convênios aprovados da conta, na ordem (o convênio compartilhado, como no caixa, e a pessoa exclusiva):
@@ -572,7 +583,7 @@ export async function descontoDaConta(
   unidadeId: number,
   contaId: number,
   a: { itens: { indice: number; categoriaId: number; quantidade: number; unitarioCentavos: number }[]; subtotalCentavos: number; taxaCentavos: number },
-  opcoes: { convenio: boolean } = { convenio: true },
+  opcoes: { convenio: boolean; clube?: boolean } = { convenio: true },
 ): Promise<{ desconto: DescontoDaContaDoCliente | null; avisos: string[] }> {
   const avisos: string[] = [];
   const candidatos: DescontoDaContaDoCliente[] = [];
@@ -627,6 +638,25 @@ export async function descontoDaConta(
       });
     }
   }
+  // Clube E-MOTION (decisão 0072): o desconto do app do membro ativo, só sobre os produtos que participam, pela versão das
+  // regras que vale agora (gravada no pedido). Terceiro candidato: num empate, vence quem veio antes (H5).
+  // H27 da 0072 (revisão do PR 365, item 4): quem tem convênio PAGO PELA EMPRESA valendo nesta compra fica sempre com o
+  // convênio; o Clube não o substitui (senão a pessoa pagaria tudo online e perderia a parte que a empresa paga).
+  const convenioDaEmpresa = candidatos.some((x) => x.tipo === "convenio" && x.convenio && x.convenio.regras.quemPaga === "empresa");
+  if (opcoes.clube !== false && !convenioDaEmpresa) {
+    const c = await descontoDoClubeDaConta(
+      db,
+      unidadeId,
+      contaId,
+      a.itens.map((i) => ({ categoriaId: i.categoriaId, totalCentavos: i.unitarioCentavos * i.quantidade })),
+    );
+    if (c) {
+      const aviso = avisoDoClube(c.resultado);
+      if (aviso) avisos.push(aviso);
+      if (c.resultado.descontoCentavos > 0) candidatos.push({ tipo: "clube", texto: c.texto, centavos: c.resultado.descontoCentavos, clube: { versaoId: c.versaoId } });
+    }
+  }
+  // Ordenação estável: no empate fica a ordem de entrada (funcionário, convênio, Clube).
   const desconto = candidatos.sort((x, y) => y.centavos - x.centavos)[0] ?? null;
   return { desconto: desconto && desconto.centavos > 0 ? desconto : null, avisos };
 }

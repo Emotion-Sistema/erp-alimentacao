@@ -31,6 +31,7 @@ ERP_SENHA_LOJA=$(openssl rand -hex 24)
 ERP_CHAVE_SEGREDOS=$(openssl rand -base64 32)
 ERP_PIX_SIMULADOR_SEGREDO=$(openssl rand -hex 32)
 ERP_PIX_SIMULADOR_CODIGO=$(openssl rand -hex 8)
+ERP_CHAVE_CLUBE=$(openssl rand -base64 32)
 ERP_CADDY_EXTRA=$TEMP/caddy
 ERP_PORTA_HTTP=$PORTA_HTTP
 ERP_PORTA_HTTPS=$PORTA_HTTPS

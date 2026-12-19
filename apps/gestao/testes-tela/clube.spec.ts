@@ -67,8 +67,11 @@ test("gerente muda o percentual e vê a prévia", async ({ page }) => {
   await page.goto("/clube");
   await expect(page.getByRole("heading", { name: "Clube E-MOTION", level: 1 })).toBeVisible();
   await expect(page.getByTestId("faixa-do-clube")).toHaveText(
-    "O Clube começa a funcionar para os clientes junto com o aplicativo do cliente (delivery próprio). Aqui a equipe já deixa as regras prontas.",
+    "O cliente entra no Clube pela conta da loja online. Cada troca nas regras vale a partir da hora em que é salva: os pedidos já feitos não mudam.",
   );
+  // A versão das regras em vigor e só o NÚMERO de membros (decisão 0072).
+  await expect(page.getByTestId("versao-do-clube")).toHaveText(/^Regras em vigor: versão \d+, desde \d{2}\/\d{2}\/\d{4},? \d{2}:\d{2}:\d{2} · (1 membro|\d+ membros)$/);
+  const versaoAntes = Number(/versão (\d+)/.exec((await page.getByTestId("versao-do-clube").textContent())!)![1]);
   await expect(page.getByTestId("selo-do-clube")).toHaveText("Clube desligado");
   await expect(page.getByTestId("so-ler")).toHaveCount(0);
 
@@ -94,6 +97,8 @@ test("gerente muda o percentual e vê a prévia", async ({ page }) => {
   await page.getByRole("button", { name: "Salvar desconto" }).click();
   await expect(page.getByTestId("aviso-rapido")).toContainText("Desconto do aplicativo salvo.");
   await expect(page.getByTestId("selo-do-clube")).toHaveText("Clube ligado");
+  // Salvar gravou uma versão nova, que vale desde agora.
+  await expect(page.getByTestId("versao-do-clube")).toContainText(`versão ${versaoAntes + 1},`);
   const r = (await painel(page)).regras;
   expect(r).toMatchObject({ ligado: true, descontoPb: 1250, tetoDescontoCentavos: 800, todasAsCategorias: true });
   // Recarregada, a tela mostra o que foi gravado.

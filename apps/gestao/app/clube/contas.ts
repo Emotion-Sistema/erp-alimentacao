@@ -28,6 +28,10 @@ export type PainelDoClube = {
   categorias: { id: number; nome: string; ativo: boolean }[];
   produtos: { id: number; nome: string; ativo: boolean }[];
   unidades: { id: number; nome: string }[];
+  /** A versão das regras que vale agora (decisão 0072). */
+  versao?: { numero: number; valeDesde: string } | null;
+  /** Quantos membros o Clube tem (só o número). */
+  membros?: number;
 };
 
 /** Um dia do horário do desconto como a tela edita (horas em texto). */

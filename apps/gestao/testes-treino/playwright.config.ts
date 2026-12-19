@@ -23,6 +23,8 @@ const AMBIENTE = {
   ERP_AMBIENTE: "treino",
   ERP_CHAVE_SEGREDOS: Buffer.alloc(32, 9).toString("base64") /* chave de mentira, só para teste */,
   ERP_PIX_SIMULADOR_SEGREDO: "segredo-de-mentira-do-simulador-so-para-o-treino-de-teste",
+  // Clube E-MOTION do treino (decisão 0072): a chave própria do Clube, de mentira, só para teste.
+  ERP_CHAVE_CLUBE: Buffer.alloc(32, 6).toString("base64"),
   // Como o servidor de treino (atrás do Caddy): o IP vem do cabeçalho; o teste que paga manda um IP fictício.
   CONFIAR_PROXY: "1",
 };

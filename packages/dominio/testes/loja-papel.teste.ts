@@ -68,7 +68,8 @@ describe("o papel da loja pública (erp_loja)", () => {
     // Apagar só nas tabelas da exclusão a pedido e nos contadores (como o erp_app, decisão 0053).
     expect([...t.apagar].sort()).toEqual(
       // Os vínculos não (revisão da 0061): só pela função loja_conta_apagar_vinculos, com a conta já apagada.
-      ["cliente_codigo", "cliente_dados", "limite_publico", "limite_tentativa"].sort(),
+      // O cadastro do Clube e as alergias (dado pessoal, decisão 0072): apagados ao sair do Clube e na exclusão.
+      ["cliente_codigo", "cliente_dados", "clube_membro_alergia", "clube_membro_dados", "limite_publico", "limite_tentativa"].sort(),
     );
   });
 
@@ -188,6 +189,9 @@ describe("o papel da loja pública (erp_loja)", () => {
     ]);
     expect(executa.map((f) => f.nome).sort()).toEqual([
       "capacidade_por_quem_entrou(integer)",
+      // Clube E-MOTION (decisão 0072): a versão que vale agora e o membro ativo da conta (não são SECURITY DEFINER).
+      "clube_membro_ativo(integer)",
+      "clube_versao_vigente()",
       "fim_do_aviso(integer,timestamp with time zone)",
       "hoje_na_loja()",
       "loja_autor_tecnico()",

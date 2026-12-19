@@ -3,6 +3,17 @@
 Atualizado em: 19/12/2026
 
 ## Em que pé estamos
+- **19/12, S12 Clube E-MOTION (autorizado: "Posso começar o S12 Clube? SIM!"):** decisão **0072** (desenho completo,
+  6 partes, H1 a H27 esperando o "ok"; lista em `para-voce-fazer.md`). **Parte 1 pronta na branch `feat/s12-clube`**
+  (migração **0090**; a 0089 foi avisada como de outra branch), **PR 365**: entrar no Clube pela conta da loja (CPF cifrado e
+  resumido com a chave própria `ERP_CHAVE_CLUBE`, um por conta; nascimento 18+; CEP pela BrasilAPI ou simulador; alergias
+  só com aceite próprio, "tirar" apaga; ofertas; sair apaga), regras do Clube em versões (cada salvar vale desde agora; o
+  pedido grava a versão), desconto do app no "vale o maior" (só produtos), conferido pelo banco no "Pagar" (gatilho
+  `loja_pedido_desconto_clube`) e trava `clube_regras` entre gestão e "Pagar". Próximas: parte 2 (só sócios mudam o
+  Clube + agendar), 3 (pontos), 4 (prêmios e presentes), 5 (mesa, alergia na comanda, totem T3), 6 (campanhas).
+  **PR 365** aberto; revisão rodada 1 APROVADO COM AJUSTES, 7 itens corrigidos na mesma branch. **TRAVA: não publicar a migração 0090 / parte 1 do Clube sem a parte 2 (só sócios e programador mudam o Clube)**
+  (até lá cinco cargos têm `clube.gerenciar`, e isso já mexe em dinheiro; anotado na skill `publicar`). H27 nova: convênio
+  pago pela empresa sempre vence o Clube.
 - **19/12, tarde (vale sobre os itens abaixo): respostas do responsável.**
   - **Sangria H13:** "aceitar o limite". O agente está revertendo, no PR 352, a regra da corrente para frente.
   - **Programador:** "programador pode fazer tudo". Inclui marcar Pago, operar caixa e cozinha, desligar, zerar o código
