@@ -1,12 +1,13 @@
 /**
- * Desempenho da cadeia do terminal (decisão 0069, rodadas 5 e 6 da revisão do PR 352), contra PostgreSQL real, cada caso
+ * Desempenho da cadeia do terminal (decisão 0069, rodadas 5 a 7 da revisão do PR 352), contra PostgreSQL real, cada caso
  * numa loja só dele (a lista dos fechamentos é por loja). Os tempos medidos saem no relato do teste.
  * Caso fácil: um terminal que fecha sempre sem envelope (só cartão e Pix, ou o troco todo na gaveta), com 365 caixas de
  * histórico (CAIXAS_NO_TERMINAL troca o tamanho, só para medir à mão):
  *   - fechar o caixa seguinte leva menos de 100 ms; listar os fechamentos (todos e "para conferir") e abrir o Hoje, menos
  *     de 500 ms (mediana de 5 medidas);
- *   - com um caixa aberto, ficam cegos ele e os 100 de antes (a cadeia para frente passa pelos conferidos; rodada 6, sonda
- *     N1); para trás, a cadeia do aberto para no anterior, já conferido: o fechamento não trava os conferidos.
+ *   - com um caixa aberto, ficam cegos só ele e o anterior imediato: a cadeia para frente para no conferido à vista de
+ *     todos (regra da rodada 5, de volta pela H13 de 19/12/2026, "aceitar o limite" da sonda N1); para trás, a cadeia do
+ *     aberto para no anterior, já conferido: o fechamento não trava os conferidos.
  * Caso difícil: um envelope esperando com 120 caixas presos a ele (CAIXAS_PRESOS troca o número): do 101º em diante
  * continuam cegos (conservador, rodada 6, item 4); fechar, listar, o Hoje e a recontagem que libera todos dentro de limites
  * folgados; depois da recontagem, todos conferidos uma vez.
@@ -67,12 +68,14 @@ async function medir(fn: () => Promise<unknown>, vezes = 5): Promise<number> {
 /** Uma loja só deste caso, com um caixa, dois gerentes e um sócio gerente, e um terminal. */
 async function lojaDoCaso(nome: string) {
   const admin = await atorDoCargo(db, "administrador");
+  // Cargo de sócio, só o sócio investidor dá (PR 357, decisão 0011).
+  const dono = await atorDoCargo(db, "dono");
   const u = (await sql<{ id: number }>`INSERT INTO unidade (empresa_id, nome) SELECT empresa_id, ${`Loja ${nome} ${sufixo}`} FROM unidade WHERE id = ${admin.unidadeId} RETURNING id`.execute(db)).rows[0]!.id;
   await turnosDoDiaTodo(db, u);
   const adminU = { ...admin, unidadeId: u };
   const naLoja = async (cargo: "caixa" | "gerente" | "gerente_geral", apelido: string): Promise<Ator> => {
     const login = `desemp.${nome}.${apelido}.${sufixo}`;
-    await criarUsuario(db, adminU, { cpf: cpfFicticio(), nome: `Desempenho ${nome} ${apelido} ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo, unidadeId: u });
+    await criarUsuario(db, cargo === "gerente_geral" ? { ...dono, unidadeId: u } : adminU, { cpf: cpfFicticio(), nome: `Desempenho ${nome} ${apelido} ${sufixo}`, login, senha: SENHA_DE_TESTE, cargo, unidadeId: u });
     return atorDoCargo(db, cargo, login);
   };
   const [cx, gerenteU, gerente2U, socioU] = [await naLoja("caixa", "cx"), await naLoja("gerente", "ger"), await naLoja("gerente", "ger2"), await naLoja("gerente_geral", "socio")];
@@ -91,8 +94,8 @@ async function lancarTudo(u: number) {
       AND NOT EXISTS (SELECT 1 FROM fin_lancamento l WHERE l.origem_tipo = 'caixa_fechamento' AND l.origem_id = e.agregado_id)`.execute(db)).rows[0]!.n).toBe(0);
 }
 
-describe("desempenho da cadeia do terminal (decisão 0069, rodadas 5 e 6)", () => {
-  it(`terminal sem envelope com ${N} caixas de histórico: fechar < 100 ms, listar e Hoje < 500 ms; com um aberto, cegos ele e os 100 de antes`, { timeout: 900_000 }, async () => {
+describe("desempenho da cadeia do terminal (decisão 0069, rodadas 5 a 7)", () => {
+  it(`terminal sem envelope com ${N} caixas de histórico: fechar < 100 ms, listar e Hoje < 500 ms; com um aberto, cegos só ele e o anterior`, { timeout: 900_000 }, async () => {
     const { u, cx, gerenteU, socioU, terminalId } = await lojaDoCaso("facil");
     const abrir = async () =>
       (await abrirCaixa(db, cx, { terminalId, fundo: { "5000": 2 }, checklist: (await situacaoDoCaixa(db, cx)).checklist, justificativa: "Teste de desempenho", chave: ch() })).sessao!.id;
@@ -112,12 +115,17 @@ describe("desempenho da cadeia do terminal (decisão 0069, rodadas 5 e 6)", () =
       (await sql<{ n: number }>`SELECT count(*)::int AS n FROM caixa_sessao WHERE terminal_id = ${terminalId} AND caixa_cego(id)`.execute(db)).rows[0]!.n;
     expect(await cegos()).toBe(0);
 
-    // Com um caixa aberto: cegos ele e os 100 de antes (o troco de cada um chega ao fundo do aberto pelas passagens, mesmo
-    // conferidas; rodada 6). O 101º de antes, não (o limite da cadeia).
+    // Com um caixa aberto: cegos só ele e o anterior imediato (o troco daquele é o fundo deste). A cadeia para frente do de
+    // antes do anterior para no anterior, já conferido à vista de todos (H13).
     const aberto = await abrir();
-    expect(await cegos()).toBe(Math.min(N, 100) + 1);
+    expect(await cegos()).toBe(Math.min(N, 1) + 1);
     const anterior = (await sql<{ id: number | null }>`SELECT caixa_sessao_anterior(${aberto}) AS id`.execute(db)).rows[0]!.id;
     expect(await motivo(anterior!)).toBe("seguinte_aberto");
+    if (N > 1) {
+      const antesDele = (await sql<{ id: number | null }>`SELECT caixa_sessao_anterior(${anterior!}) AS id`.execute(db)).rows[0]!.id;
+      expect(await motivo(antesDele!)).toBeNull();
+      expect((await sql<{ id: number }>`SELECT id FROM caixa_cadeia_frente(${antesDele!}) AS id`.execute(db)).rows.map((x) => x.id)).toEqual([anterior]);
+    }
     // A cadeia de trás do caixa aberto para no anterior (já conferido); o fechamento não trava os conferidos.
     expect(await cadeiaAtras(aberto)).toEqual([anterior]);
 
@@ -127,7 +135,7 @@ describe("desempenho da cadeia do terminal (decisão 0069, rodadas 5 e 6)", () =
     const hojeSocio = await medir(() => painelDeHoje(db, socioU, {}));
     const lista = await listarFechamentos(db, gerenteU, { situacao: "todos" });
     expect(lista).toHaveLength(100);
-    expect(lista.filter((f) => f.diferencaCentavos === null)).toHaveLength(Math.min(N, 100));
+    expect(lista.filter((f) => f.diferencaCentavos === null)).toHaveLength(Math.min(N, 1));
 
     // O fechamento com o histórico inteiro (mediana de 5: fecha, abre de novo e fecha).
     const fecharAgora: number[] = [];

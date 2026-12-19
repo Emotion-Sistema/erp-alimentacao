@@ -18,9 +18,11 @@
 -- 4. As regras de "caixa anterior", "envelope esperando", "cadeia do terminal", "quem vê tudo" e "caixa cego" (com o
 --    motivo) ficam no banco (funções), para o aplicativo e o banco usarem a mesma conta. Caixa aberto é cego para quem não
 --    é sócio, e o anterior do terminal também, enquanto o seguinte está aberto. O anterior e o seguinte andam pela cadeia
---    através dos caixas que passam o dinheiro adiante (fecharam sem envelope). Para trás, a cadeia também para no
---    conferido à vista de todos; para frente, não (rodada 6). Fundo ou troco declarados zero não param a cadeia
---    (rodada 6). Cortada pelo limite para trás, conta como se chegasse ao envelope de antes do corte (conservador).
+--    através dos caixas que passam o dinheiro adiante (fecharam sem envelope) e não foram conferidos à vista de todos,
+--    nos dois sentidos (rodada 5; a rodada 6 tirou o conferido da cadeia para frente, e o responsável preferiu a regra
+--    da rodada 5 em 19/12/2026, H13: num terminal sem envelope, um caixa aberto deixa cegos só ele e o anterior
+--    imediato). Fundo ou troco declarados zero não param a cadeia (rodada 6). Cortada pelo limite para trás, conta como
+--    se chegasse ao envelope de antes do corte (conservador).
 --    Índices novos para o anterior, o seguinte e os envelopes de um caixa.
 -- As duas regras passam a ter o search_path fixo (pg_catalog, public, pg_temp), como as funções da 0080 e da 0084.
 
@@ -103,10 +105,15 @@ BEGIN
     AND NOT EXISTS (SELECT 1 FROM caixa_envelope en WHERE en.sessao_id = p_sessao);
 END $$;
 
--- Para TRÁS, a cadeia também para no caixa conferido à vista de todos (o evento do financeiro saiu; a conferência guardada
--- do sócio, H12, não conta). Conferido assim, nenhum envelope esperava atrás dele, e os de trás não mudam mais (só caixa
--- aberto faz envelope, e recontagem não se desfaz): esconder os caixas de antes dele não protege nada. Para FRENTE, a
--- conferência não para a cadeia (rodada 6, sonda N1): o troco de um caixa conferido continua sendo o fundo do seguinte.
+-- A cadeia, nos dois sentidos, também para no caixa conferido à vista de todos (o evento do financeiro saiu; a conferência
+-- guardada do sócio, H12, não conta).
+-- Para TRÁS: conferido assim, nenhum envelope esperava atrás dele, e os de trás não mudam mais (só caixa aberto faz
+-- envelope, e recontagem não se desfaz): esconder os caixas de antes dele não protege nada.
+-- Para FRENTE: conferido assim, ele esteve à vista (nada cego) em algum momento, e o troco dele já apareceu. Limite aceito
+-- pelo responsável (H13, 19/12/2026, "aceitar o limite"; sonda N1): numa passagem de caixa sem vendas, conferida, entre W
+-- (à vista) e Y (aberto, ou com envelope esperando), o troco de W dá o fundo de Y, e com as vendas em dinheiro de Y
+-- somadas à mão (H10), o envelope dele. A regra que fechava isso (rodada 6) deixava cegos, com um caixa
+-- aberto, até 100 fechamentos de antes num terminal sem envelope.
 CREATE FUNCTION caixa_passa_adiante_sem_conferencia(p_sessao integer) RETURNS boolean
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -166,8 +173,9 @@ BEGIN
 END $$;
 
 -- Para frente (o caixa seguinte aberto, ou com envelope esperando, deixa este cego): o seguinte e, enquanto ele passa o
--- dinheiro adiante (conferido ou não), o seguinte dele. Para no primeiro caixa com envelope (que entra), no aberto (que
--- entra), no limite ou no fim do terminal.
+-- dinheiro adiante sem conferência à vista de todos, o seguinte dele. Para no primeiro caixa com envelope (que entra), no
+-- aberto (que entra), no conferido à vista de todos (que entra), no limite ou no fim do terminal. Num terminal sem
+-- envelope, com um caixa aberto, a cadeia de quase todos para no seguinte (já conferido): cegos só o aberto e o anterior.
 CREATE FUNCTION caixa_cadeia_frente(p_sessao integer) RETURNS SETOF integer
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE s record; r record; agora_fechou timestamptz; pulado_fechou timestamptz; passos integer := 0;
@@ -176,8 +184,9 @@ BEGIN
   IF NOT FOUND THEN RETURN; END IF;
   agora_fechou := s.fechou;
   FOR r IN SELECT x.id, x.aberta_em, f.em AS fechou, x.anterior_centavos IS NOT NULL AS ligado,
-      -- caixa_passa_adiante, na mesma linha (com o fechamento, abaixo)
-      NOT EXISTS (SELECT 1 FROM caixa_envelope en WHERE en.sessao_id = x.id) AS sem_envelope
+      -- caixa_passa_adiante_sem_conferencia, na mesma linha (com o fechamento, abaixo)
+      NOT EXISTS (SELECT 1 FROM caixa_envelope en WHERE en.sessao_id = x.id)
+        AND NOT EXISTS (SELECT 1 FROM outbox_evento e WHERE e.tipo = 'caixa.fechamento_conferido' AND e.agregado = 'caixa_sessao' AND e.agregado_id = x.id::text) AS passa
     FROM caixa_sessao x LEFT JOIN caixa_fechamento f ON f.sessao_id = x.id
     WHERE x.terminal_id = s.terminal_id AND (x.aberta_em, x.id) > (s.aberta_em, p_sessao)
     ORDER BY x.aberta_em, x.id
@@ -191,7 +200,7 @@ BEGIN
     EXIT WHEN NOT r.ligado OR pulado_fechou <= r.aberta_em;
     RETURN NEXT r.id;
     passos := passos + 1;
-    EXIT WHEN passos >= caixa_cadeia_limite() OR r.fechou IS NULL OR NOT r.sem_envelope;
+    EXIT WHEN passos >= caixa_cadeia_limite() OR r.fechou IS NULL OR NOT r.passa;
     agora_fechou := r.fechou;
     pulado_fechou := NULL;
   END LOOP;
@@ -199,14 +208,15 @@ END $$;
 
 -- As contas ao contrário, para as travas e para decidir as conferências (a recontagem e o fechamento):
 -- os caixas de ANTES que podem estar cegos por este (aberto ou com envelope esperando): os que têm este na cadeia para
--- frente. O anterior e, enquanto ele passa o dinheiro adiante, o anterior dele (até o limite).
+-- frente. O anterior e, enquanto ele passa o dinheiro adiante sem conferência à vista de todos, o anterior dele (até o
+-- limite).
 CREATE FUNCTION caixa_esperam_atras(p_sessao integer) RETURNS SETOF integer
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE x integer := caixa_sessao_anterior(p_sessao); passos integer := 1;
 BEGIN
   WHILE x IS NOT NULL LOOP
     RETURN NEXT x;
-    EXIT WHEN passos >= caixa_cadeia_limite() OR NOT caixa_passa_adiante(x);
+    EXIT WHEN passos >= caixa_cadeia_limite() OR NOT caixa_passa_adiante_sem_conferencia(x);
     x := caixa_sessao_anterior(x);
     passos := passos + 1;
   END LOOP;
@@ -240,7 +250,7 @@ END $$;
 --     passaram o dinheiro adiante), ou a cadeia foi cortada pelo limite e algum envelope do terminal, de antes do corte,
 --     espera (conservador);
 --   'seguinte_aberto': um caixa da cadeia para frente está aberto (o troco deste é o fundo dele, através dos que passaram
---     o dinheiro adiante, também conferidos);
+--     o dinheiro adiante sem conferência à vista de todos);
 --   'seguinte': algum envelope de um caixa da cadeia para frente espera.
 -- Uma chamada por caixa basta (a lista calcula o motivo uma vez por linha).
 CREATE FUNCTION caixa_motivo_cego(p_sessao integer) RETURNS text

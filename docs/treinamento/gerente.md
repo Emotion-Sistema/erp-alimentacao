@@ -64,7 +64,7 @@ Ao terminar cada tarefa, marque **Fiz esta tarefa** na tela **Meu treino** (toqu
 **Erros comuns**
 
 - **Não aparece o botão Conferir.** Quem fechou o caixa nunca confere o próprio fechamento.
-- **Aparece "Recontar o envelope antes".** A janela diz o motivo: um envelope deste caixa ainda no cofre (reconte no Cofre), um envelope do caixa anterior do mesmo terminal, ou o caixa seguinte do terminal ainda aberto ou com envelope no cofre (também depois de caixas que não mandaram nada ao cofre: o troco passa por eles até o caixa aberto. Num terminal que não usa o cofre, com um caixa aberto, os fechamentos de antes nele ficam assim até ele fechar; um sócio confere já). Quem autorizou a sangria ou já viu o valor dela pede a outro gerente. Um sócio pode ter conferido antes, quando só o caixa seguinte segura: a conferência dele aparece para você quando o caixa seguinte fechar e tiver os envelopes recontados.
+- **Aparece "Recontar o envelope antes".** A janela diz o motivo: um envelope deste caixa ainda no cofre (reconte no Cofre), um envelope do caixa anterior do mesmo terminal, ou o caixa seguinte do terminal ainda aberto ou com envelope no cofre (também depois de caixas que não mandaram nada ao cofre e ainda não foram conferidos: o troco passa por eles até o caixa aberto). Quem autorizou a sangria ou já viu o valor dela pede a outro gerente. Um sócio pode ter conferido antes, quando só o caixa seguinte segura: a conferência dele aparece para você quando o caixa seguinte fechar e tiver os envelopes recontados.
 
 ## 4. Ver o que precisa comprar
 

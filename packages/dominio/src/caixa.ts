@@ -688,10 +688,10 @@ export async function fecharCaixa(db: Banco, ator: Ator | null, dados: unknown):
     );
   return db.transaction().execute(async (trx) => {
     // Decisão 0069: os caixas de antes no terminal que têm este na cadeia para frente (o anterior e, pela cadeia, os de
-    // antes dos que passaram o dinheiro adiante, conferidos ou não; caixa_esperam_atras) esperam este fechar para serem
-    // conferidos. Os que já saíram para o financeiro não esperam nada. Trava os outros e este em ordem de número, a mesma
-    // da recontagem (senão a recontagem de um envelope do anterior e este fechamento, juntos, se travam um ao outro), para
-    // a conferência de cada um sair uma vez só.
+    // antes dos que passaram o dinheiro adiante sem conferência à vista de todos; caixa_esperam_atras) esperam este
+    // fechar para serem conferidos. Os que já saíram para o financeiro não esperam nada. Trava os outros e este em ordem
+    // de número, a mesma da recontagem (senão a recontagem de um envelope do anterior e este fechamento, juntos, se travam
+    // um ao outro), para a conferência de cada um sair uma vez só.
     const anteriores = (
       await sql<{ id: number }>`SELECT a.id FROM caixa_esperam_atras(${aberta.id}) AS a(id)
         WHERE NOT EXISTS (SELECT 1 FROM outbox_evento e WHERE e.tipo = 'caixa.fechamento_conferido' AND e.agregado = 'caixa_sessao' AND e.agregado_id = a.id::text)`.execute(trx)

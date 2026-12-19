@@ -1,10 +1,11 @@
 # 0069: sangria cega até a recontagem do envelope
 
 - Data: 18/12/2026
-- Status: aceita pelo responsável (H1 a H11 respondidas em 18/12/2026). H12 (rodada 4 da revisão, 19/12/2026): ajuste
-  padrão feito, **a levar ao responsável**. Rodada 5 (19/12/2026): regra da cadeia do terminal e desempenho. Rodada 6
-  (19/12/2026): a cadeia para frente passa também pelos caixas conferidos, fundo ou troco zero não param a cadeia, e do
-  101º caixa em diante fica cego (conservador). O efeito na tela (H13) é **a levar ao responsável**. Branch
+- Status: aceita pelo responsável (H1 a H11 respondidas em 18/12/2026; H12 e H13 em 19/12/2026). H12 (rodada 4 da
+  revisão): **"ok"**, o ajuste feito fica. Rodada 5 (19/12/2026): regra da cadeia do terminal e desempenho. Rodada 6
+  (19/12/2026): fundo ou troco zero não param a cadeia, e do 101º caixa em diante para trás fica cego (conservador).
+  H13 (rodada 6): **"aceitar o limite"**: a cadeia para frente volta a parar no conferido à vista de todos (a regra da
+  rodada 5), e o caso raro N1 fica como limite conhecido (rodada 7, 19/12/2026). Branch
   `fix/sangria-cega` (migração 0085), PR 352 (refeito depois de duas rodadas de revisão). Responde à decisão 0039, item 16, e às pendências da parte 7 da decisão 0042 ("valor do
   envelope deduzível pelos totais" e "Sangria de R$ X" na auditoria e nas Autorizações).
 - Assunto da sessão: E18, fechamento do caixa (o que o gerente vê antes de recontar o envelope)
@@ -106,65 +107,81 @@ Um caixa fica **cego** (motivo, `caixa_motivo_cego`):
 seguinte dele (sem vendas, igual). Achado da revisão: com S (envelope no cofre, troco 30), a passagem X e Y (fundo 30), o
 fundo de Y dava o troco de S dois caixas adiante. Por isso "anterior" e "seguinte" andam pela cadeia.
 
-**Regra da cadeia (rodada 6, que corrige a da rodada 5).** O vizinho imediato (o anterior e o seguinte) entra sempre. A
-cadeia continua depois de um caixa do meio enquanto ele **passa o dinheiro adiante**, ou seja, fechou **sem nenhum
-envelope** (`caixa_passa_adiante`). No máximo 100 passos (`caixa_cadeia_limite`). A diferença entre os dois lados:
-- **Para trás** (`caixa_cadeia_atras`: um envelope esperando num caixa de antes deixa este cego), a cadeia também para no
-  caixa **conferido à vista de todos** (o evento do financeiro saiu; a conferência guardada do sócio, H12, não conta;
-  `caixa_passa_adiante_sem_conferencia`). Conferido assim, nenhum envelope esperava atrás dele, e os de trás não mudam mais
-  (só caixa aberto faz envelope, e recontagem não se desfaz): esconder os caixas de antes dele não protege nada.
-- **Para frente** (`caixa_cadeia_frente`: o caixa seguinte aberto, ou com envelope esperando, deixa este cego), a
-  conferência **não** para a cadeia. Achado da rodada 6 (sonda N1): W fecha e é recontado, X é uma passagem sem vendas
-  conferida ao fechar, Y abre e depois fecha com o envelope esperando. O troco de W é o fundo de Y; com W à vista, o
-  gerente tinha o fundo de Y e, com as vendas, o envelope dele. Agora W fica cego ("seguinte aberto", depois "seguinte")
-  até a recontagem do envelope de Y, nas duas ordens (W recontado antes de X abrir, ou com X aberto).
+**Regra da cadeia (rodadas 5, 6 e 7).** O vizinho imediato (o anterior e o seguinte) entra sempre. A cadeia continua
+depois de um caixa do meio enquanto ele **passa o dinheiro adiante sem conferência à vista de todos**, ou seja, fechou
+**sem nenhum envelope** (`caixa_passa_adiante`) e o evento do financeiro dele não saiu (a conferência guardada do sócio,
+H12, não conta; `caixa_passa_adiante_sem_conferencia`). Vale **nos dois sentidos**. No máximo 100 passos
+(`caixa_cadeia_limite`).
+- **Para trás** (`caixa_cadeia_atras`: um envelope esperando num caixa de antes deixa este cego): conferido à vista de
+  todos, nenhum envelope esperava atrás dele, e os de trás não mudam mais (só caixa aberto faz envelope, e recontagem não
+  se desfaz): esconder os caixas de antes dele não protege nada.
+- **Para frente** (`caixa_cadeia_frente`: o caixa seguinte aberto, ou com envelope esperando, deixa este cego): conferido à
+  vista de todos, ele esteve à vista em algum momento, e o troco dele já apareceu. A rodada 6 tirou essa parada (sonda N1)
+  e deixava cegos, com um caixa aberto, até 100 fechamentos de antes num terminal sem envelope. O responsável preferiu
+  aceitar o caso N1 como limite (H13, abaixo), e a rodada 7 voltou à regra da rodada 5 para frente.
 - **Fundo ou troco zero não param a cadeia** (rodada 6, sondas N2 e N3). A rodada 5 parava a cadeia no caixa com fundo ou
   troco declarados zero, mas o valor declarado não é o que passou: X declara fundo zero (o anterior deixou 30) e passa os 30
   adiante com a diferença justificada, ou declara troco zero e o dinheiro passa à mão para Y. Nos dois casos o fundo de Y
   dava o troco de S, e quem fez a contagem surpresa em Y recontava S.
-- **Do 101º caixa em diante, para trás (rodada 6, item 4; conservador).** Com mais de 100 caixas presos a um envelope
-  esperando, antes o 101º conferia sozinho com o envelope ainda esperando, e o fundo dele mostrava o troco do caixa do
+- **Do 101º caixa em diante, para trás (rodada 6, item 4; conservador; continua na rodada 7).** Com mais de 100 caixas
+  presos a um envelope esperando, antes o 101º conferia sozinho com o envelope ainda esperando, e o fundo dele mostrava o troco do caixa do
   envelope. Agora, quando a cadeia para trás é cortada pelo limite (o último dela ainda passaria o dinheiro adiante:
   `caixa_cadeia_atras_corte`) e algum envelope do terminal, de antes do corte, espera, o caixa fica cego ("anterior"), e
   quem fez a contagem surpresa nele não reconta nenhum envelope do terminal de antes do corte. A recontagem libera todos
   de uma vez (ela confere os caixas presos em ordem, sem limite: `caixa_esperam_frente`). Custo medido abaixo (caso
-  difícil). Para frente não há a regra conservadora: ela deixaria cegos para sempre todos os caixas de um terminal sem
-  envelope (ver "Fica para depois").
+  difícil). Para frente não há a regra conservadora: ela deixaria cegos todos os caixas de um terminal enquanto houvesse
+  um aberto (ver "Fica para depois").
 
-A cadeia para no primeiro caixa com envelope (que entra na conta), no caixa aberto (que entra), no limite ou no fim do
-terminal; para trás, também no conferido à vista de todos (que entra). Assim:
+A cadeia para no primeiro caixa com envelope (que entra na conta), no caixa aberto (que entra), no conferido à vista de
+todos (que entra), no limite ou no fim do terminal. Assim:
 - **num terminal que fecha sempre sem envelope** (só cartão e Pix, ou o troco todo na gaveta), um caixa aberto deixa cegos
-  ele e **os até 100 caixas de antes** no terminal, mesmo conferidos (o troco de cada um chega ao fundo do aberto pelas
-  passagens; H13, abaixo). Quando ele fecha sem envelope, todos voltam a aparecer. Para trás, a cadeia do aberto continua
-  com um passo (o anterior já está conferido), e o fechamento não trava os conferidos;
+  **só ele e o anterior imediato** (o troco daquele é o fundo deste). Os de antes já foram conferidos à vista de todos e
+  continuam à vista, também no Resumo dos dias deles. Para trás, a cadeia do aberto tem um passo, e o fechamento não trava
+  os conferidos;
 - a mesma cadeia para trás vale para a contagem surpresa (quem contou Y não reconta o envelope de S);
 - as travas usam as contas ao contrário: o fechamento trava e decide os caixas de antes que têm este na cadeia para frente
-  (`caixa_esperam_atras`, menos os que já saíram para o financeiro); a recontagem, esses e os de depois que têm o caixa do
-  envelope na cadeia para trás, ou depois do corte dela (`caixa_esperam_frente`). Sempre em ordem de número.
+  (`caixa_esperam_atras`, que também para no conferido à vista de todos, menos os que já saíram para o financeiro); a
+  recontagem, esses e os de depois que têm o caixa do envelope na cadeia para trás, ou depois do corte dela
+  (`caixa_esperam_frente`). Sempre em ordem de número. Um teste confere, em todos os caixas do banco de teste, que as
+  contas ao contrário cobrem todos que têm o caixa na cadeia (e, num terminal do teste, que são exatamente esses).
 
-**H13 (rodada 6, 19/12/2026; a levar ao responsável).** O efeito na tela da regra para frente: num terminal que fecha sem
-envelope, enquanto um caixa está aberto, quem não é sócio (gerente, administrador, financeiro) não vê os números de
-dinheiro dos até 100 fechamentos de antes naquele terminal (cerca de um mês de turnos), nem o dinheiro do Resumo dos dias
-deles; e o gerente só confere um desses fechamentos (acima da tolerância) quando nenhum caixa estiver aberto no terminal
-(o sócio confere já, H12). Na loja que passa o caixa de turno em turno sem parar, isso é quase o dia todo. Os sócios veem
-tudo, como antes. Alternativa, se o responsável preferir ver os números de dia: aceitar como limite que o troco de um caixa
-conferido dá o fundo do seguinte (a regra da rodada 5).
+**H13 (rodada 6; respondida em 19/12/2026: "aceitar o limite").** A regra para frente da rodada 6 escondia demais: num
+terminal que fecha sem envelope, enquanto um caixa estava aberto, quem não é sócio não via os números de dinheiro dos até
+100 fechamentos de antes (cerca de um mês de turnos), nem o Resumo dos dias deles, e o gerente só conferia um desses
+fechamentos quando nenhum caixa estivesse aberto no terminal. O responsável escolheu **aceitar o limite** e voltar à regra
+da rodada 5 para frente (a conferência à vista de todos para a cadeia também para frente). Fica como **limite conhecido**,
+igual à H10, o caso raro **N1**:
+1. **A sequência de turnos necessária, no mesmo terminal:** W fecha com envelope (por exemplo, troco R$ 30,00 e R$ 70,00
+   no cofre) e o envelope de W é recontado; X abre com os R$ 30,00, **não vende nada em dinheiro** e passa os R$ 30,00
+   adiante sem envelope (passagem de caixa), e é **conferido à vista de todos** ao fechar (dentro da tolerância, nada
+   cego); Y abre com os R$ 30,00 e depois fecha com um envelope que **espera a recontagem**.
+2. **O que o gerente vê:** com Y aberto (e depois, com o envelope de Y no cofre), W continua à vista: o relatório e a
+   auditoria mostram o troco de W (R$ 30,00). X (o anterior imediato de Y) e Y ficam escondidos: o gerente não vê o fundo
+   de Y, nem o recebido em dinheiro, nem o troco, e a conta do envelope de Y não fecha por nenhuma tela.
+3. **O que ainda falta para ele chegar ao envelope:** saber que X não vendeu em dinheiro e **somar à mão** as vendas em
+   dinheiro de Y, nota por nota ou pedido por pedido (H10; nenhuma tela mostra a soma). Com isso, troco de W + vendas em
+   dinheiro de Y − troco de Y = envelope de Y. Fica rastro de quem abriu cada nota e cada pedido.
+
+Ver o troco de W não impede o gerente de recontar Y (o sistema não sabe se ele somou as vendas). O teste da sonda N1
+(`sangria-cega.teste.ts`, nas duas ordens) afirma esse limite: o troco de W fica à vista nesse cenário.
 
 Desempenho (rodadas 5 e 6): o anterior e o seguinte saem por índice (`caixa_sessao (terminal_id, aberta_em, id)`), os
 envelopes de um caixa também (`caixa_envelope (sessao_id)`), as regras da cadeia são funções plpgsql (o plano fica guardado
-na conexão) e a lista calcula o motivo uma vez por linha. Na rodada 6, como a cadeia para frente ficou mais longa:
+na conexão) e a lista calcula o motivo uma vez por linha. Da rodada 6 (continua na 7):
 - cada cadeia sai de uma consulta só, pelo índice da abertura, com o que cada passo precisa na mesma linha (antes, duas
   funções por passo, cerca de 40 µs cada passo). É a mesma conta de `caixa_sessao_anterior`, `caixa_sessao_seguinte` e
-  `caixa_passa_adiante`; um teste compara as duas, caixa por caixa, em todos os caixas do banco de teste;
+  `caixa_passa_adiante_sem_conferencia`; um teste compara as duas, caixa por caixa, em todos os caixas do banco de teste;
 - o motivo olha só o último caixa de cada cadeia (os do meio fecharam sem envelope);
 - o fechamento não trava nem decide os caixas que já saíram para o financeiro.
 
-Teste `sangria-cega-desempenho.teste.ts` (medido na rodada 6):
-- caso fácil, terminal sem envelope com 365 caixas de histórico e um aberto: fechar 13 ms (limite 100 ms), listar os
-  fechamentos 19 ms (limite 500 ms), o Hoje 29 ms (limite 500 ms). Sem a consulta única, listar levava 180 ms, e o Resumo
-  do dia de uma loja com 370 caixas no mesmo dia, 1,5 s;
-- caso difícil, um envelope esperando com 120 caixas presos: fechar até 140 ms, listar 32 ms, o Hoje 60 ms, a recontagem
-  que libera os 120 (e confere todos) 240 ms (limites folgados de 1 s, 0,5 s e 2 s).
+Teste `sangria-cega-desempenho.teste.ts` (medido na rodada 7, com a regra para frente de volta):
+- caso fácil, terminal sem envelope com 365 caixas de histórico e um aberto (cegos só ele e o anterior): fechar 6 ms
+  (limite 100 ms), listar os fechamentos 17 ms (limite 500 ms), o Hoje 21 ms (limite 500 ms). Na rodada 6 (cegos ele e
+  os 100 de antes): 13, 19 e 29 ms. Numa das duas rodadas da suíte inteira, com a máquina carregada por outras sessões,
+  listar chegou a 308 ms (abaixo do limite); repetido sozinho logo depois, 16 ms. Sem a consulta única, listar levava 180 ms, e o Resumo do dia de uma loja com 370
+  caixas no mesmo dia, 1,5 s;
+- caso difícil, um envelope esperando com 120 caixas presos: fechar até 98 ms, listar 25 ms, o Hoje 44 ms, a recontagem
+  que libera os 120 (e confere todos) 288 ms (limites folgados de 1 s, 0,5 s e 2 s).
 
 As regras ficam no banco (`caixa_sessao_anterior`, `caixa_envelope_esperando`, `caixa_motivo_cego` e `caixa_cego`), e o
 aplicativo usa as mesmas em todos os lugares (relatório, lista, Cofre, Resumo do dia e o alerta das 23h40, Autorizações,
@@ -201,9 +218,10 @@ envelopes do próprio caixa e do anterior, mas não o seguinte (H12, abaixo):
   (gatilho `caixa_conferencia_outro`, com `caixa_cego`);
 - caixa sem envelope (passagem de caixa, ou nada para o cofre e nenhuma sangria): tudo como antes, na hora.
 
-**H12 (rodada 4 da revisão, 19/12/2026; ajuste padrão, a levar ao responsável).** Esperar o caixa seguinte fechar atrasava o
-alerta de falta em um turno (turnos encadeados) e, se o seguinte nunca fechasse, o alerta nunca saía, também para os
-sócios, que veem tudo. Agora:
+**H12 (rodada 4 da revisão; respondida em 19/12/2026: "ok").** O aviso de falta vai na hora para os sócios; a gerência e
+o administrador recebem depois da recontagem (quando o caixa deixa de estar cego). Já estava feito assim; o código não
+mudou com a resposta. O motivo do ajuste: esperar o caixa seguinte fechar atrasava o alerta de falta em um turno (turnos
+encadeados) e, se o seguinte nunca fechasse, o alerta nunca saía, também para os sócios, que veem tudo. O que ficou:
 1. **Alerta aos sócios na hora.** O caixa fecha com diferença acima da tolerância e está cego (envelope no cofre, ou o
    anterior esperando): os sócios recebem na hora o alerta **com o valor** ("... A gerência recebe este alerta depois da
    recontagem dos envelopes."). A gerência e o administrador recebem o alerta (com o valor) **só depois** que o caixa deixa
@@ -240,11 +258,11 @@ Outros lugares:
   ficou aberto por mais de um dia) está cego (um caixa aberto também), ficam escondidos o recebido em dinheiro, o total recebido (o total menos Pix e cartão daria o dinheiro), o
   estornado e a diferença somada. O alerta das 23h40 sai em dois: completo para os sócios, sem esses números para a
   gerência e o administrador (um só, se nada estiver escondido).
-  **Efeito da cadeia nos dias passados (rodada 6):** um caixa cego pela cadeia esconde também o Resumo do dia em que ele
-  esteve aberto. Um caixa aberto, ou com envelope esperando, num terminal sem envelope esconde os dias dos até 100 caixas de
-  antes (sonda N4: W três dias atrás, a passagem X dois dias atrás e Y hoje com envelope esperando), até ele fechar sem
-  envelope ou o envelope ser recontado (H13). Um envelope esperando também esconde os dias dos caixas presos a ele pela
-  cadeia para trás, até a recontagem.
+  **Efeito da cadeia nos dias passados (rodadas 6 e 7):** um caixa cego pela cadeia esconde também o Resumo do dia em que
+  ele esteve aberto. Um caixa aberto, ou com envelope esperando, num terminal sem envelope esconde só o dia do anterior
+  imediato; os dias de antes dele, já conferidos à vista de todos, continuam à vista (sonda N4, com a resposta da H13: A
+  há cinco dias e B há quatro, conferidos, e C hoje aberto e depois com envelope esperando: o dia de B escondido, o de A à
+  vista). Um envelope esperando também esconde os dias dos caixas presos a ele pela cadeia para trás, até a recontagem.
 - **Estorno rápido em dinheiro** (alerta de padrão): sai em dois, com o valor para os sócios e sem o valor para a gerência e
   o administrador. Estorno de Pix ou cartão continua com o valor.
 - **Contagem surpresa acima da tolerância:** o alerta sai em dois: com a sobra ou falta em reais para os sócios; sem o
@@ -318,14 +336,17 @@ A regra é **por loja**, como no banco e no relatório: quem é sócio em outra 
 - **Cadeia do terminal:** a cadeia anda só pelos caixas que passam o dinheiro adiante (fecharam sem envelope). Um caixa do
   meio com vendas em dinheiro e sem envelope também prolonga a cadeia (conta conservadora: as vendas dá para somar à mão,
   H10); um caixa do meio com envelope a interrompe (os números dele ficam escondidos enquanto ele está cego, e o troco dele
-  não é o do anterior). Para trás, o conferido à vista de todos também a interrompe (nenhum envelope esperava atrás dele, e
-  os de trás não mudam mais). Para frente, não (rodada 6). Quem anotou o troco de um caixa no intervalo entre o fechamento
+  não é o do anterior). O conferido à vista de todos também a interrompe, nos dois sentidos: para trás, nenhum envelope
+  esperava atrás dele, e os de trás não mudam mais; para frente, é o limite aceito da H13 (caso N1, acima). Quem anotou o troco de um caixa no intervalo entre o fechamento
   dele e a abertura do seguinte (às vezes poucos segundos, quando nada estava cego) sabe o fundo do seguinte: isso fica
   como limite, porque o sistema mostrou o número quando ainda não havia envelope nenhum a proteger.
-- **Cadeia para frente com mais de 100 passos:** um caixa com mais de 100 caixas sem envelope depois dele no terminal
-  volta a aparecer, mesmo com um caixa aberto ou um envelope esperando lá na frente. O troco dele só dá o fundo do caixa de
+- **Caso N1 (H13, aceito em 19/12/2026):** uma passagem sem vendas, conferida à vista de todos, entre W (à vista) e Y
+  (aberto, ou com envelope esperando): o troco de W dá o fundo de Y, e com as vendas em dinheiro de Y somadas à mão, o
+  envelope de Y. Detalhes na H13, acima.
+- **Cadeia para frente com mais de 100 passos:** um caixa com mais de 100 caixas sem envelope e sem conferência depois
+  dele no terminal volta a aparecer, mesmo com um caixa aberto ou um envelope esperando lá na frente. O troco dele só dá o fundo do caixa de
   lá somado às vendas em dinheiro dos 100 do meio (H10), ou exato se forem todos passagens sem vendas. A regra conservadora
-  para frente deixaria cegos para sempre todos os caixas de um terminal sem envelope enquanto houver um aberto.
+  para frente deixaria cegos todos os caixas de antes num terminal enquanto houvesse um aberto.
 - **Cadeia para trás com mais de 100 passos (rodada 6, item 4):** conservador, como no item 3. A conta de "algum envelope
   do terminal de antes do corte esperando" pode pegar um envelope cuja cadeia já parou antes (num caixa com envelope); o
   caixa fica cego a mais, nunca a menos, e só com mais de 100 caixas sem conferência seguidos.
@@ -401,17 +422,22 @@ A regra é **por loja**, como no banco e no relatório: quem é sócio em outra 
     cego pelo anterior (código e banco); a corrida do sócio conferindo enquanto o seguinte recebe a última recontagem ou
     fecha (atraso plantado: o evento sai uma vez); o aviso de caixa parado não sai com o envelope do próprio caixa no cofre;
     no Hoje, o sócio vê "Conferir" só quando pode conferir.
-  - rodada 6: a sonda N1 nas duas ordens (W recontado antes de X abrir, ou com X aberto): W e X cegos com Y aberto e com o
-    envelope de Y esperando, pelo relatório e pela auditoria, e à vista depois da recontagem; num terminal sem envelope, o
-    caixa aberto deixa cegos os de antes também conferidos, e para trás a cadeia para no conferido; as sondas N2 e N3
-    (fundo ou troco declarados zero não param a cadeia; quem fez a contagem surpresa em Y não reconta S, código e banco);
-    a sonda N4 (o Resumo dos dias de antes escondido com o caixa aberto e com o envelope esperando, à vista depois da
-    recontagem); a cadeia de 4 caixas (três passagens) para trás e para frente, conferidos todos numa recontagem; a corrida
-    das recontagens de dois vizinhos com envelope (atraso plantado: sem a ordem de número nas travas da recontagem, o banco
-    derruba uma delas).
-- `packages/dominio/testes/sangria-cega-desempenho.teste.ts` (rodadas 5 e 6): caso fácil, terminal sem envelope com 365
+  - rodada 6: as sondas N2 e N3 (fundo ou troco declarados zero não param a cadeia; quem fez a contagem surpresa em Y não
+    reconta S, código e banco); a cadeia de 4 caixas (três passagens) para trás e para frente, conferidos todos numa
+    recontagem; a corrida das recontagens de dois vizinhos com envelope (atraso plantado: sem a ordem de número nas travas
+    da recontagem, o banco derruba uma delas); as cadeias rápidas iguais às de passo a passo, em todos os caixas.
+  - rodada 7 (respostas H12 e H13): a sonda N1 nas duas ordens (W recontado antes de X abrir, ou com X aberto) afirma o
+    **limite aceito**: com Y aberto e com o envelope de Y esperando, W fica à vista (relatório e auditoria, troco de 30) e
+    X e Y escondidos (a conta do envelope de Y não fecha pelo relatório); tudo à vista depois da recontagem. Num terminal
+    sem envelope, o caixa aberto deixa cegos só ele e o anterior imediato, e o conferido à vista de todos para a cadeia
+    nos dois sentidos (a conferência guardada do sócio, não). A sonda N4: o dia do anterior imediato escondido, o de antes
+    dele à vista. Cadeia para frente com dois passos sem conferência (Q com envelope recontado com Y aberto, a passagem M,
+    Y): o fechamento de Y trava e confere Q e M. As contas ao contrário (`caixa_esperam_atras` e `caixa_esperam_frente`)
+    cobrem, em todos os caixas do banco de teste, todos que têm o caixa na cadeia.
+- `packages/dominio/testes/sangria-cega-desempenho.teste.ts` (rodadas 5 a 7): caso fácil, terminal sem envelope com 365
   caixas de histórico: fechar abaixo de 100 ms, listar os fechamentos (todos e "para conferir") e o Hoje abaixo de 500 ms
-  (mediana de 5); com um aberto, cegos ele e os 100 de antes; a cadeia de trás do aberto com um passo. Caso difícil, um
+  (mediana de 5); com um aberto, cegos só ele e o anterior (a cadeia para frente do de antes para no anterior, já
+  conferido); a cadeia de trás do aberto com um passo. Caso difícil, um
   envelope esperando com 120 caixas presos: o limite de 100 para trás (o 100º chega ao envelope, o 101º é cortado), do 101º
   em diante cego e sem conferência, a contagem surpresa num caixa depois do corte impede a recontagem, e a recontagem
   confere todos uma vez; fechar, listar, o Hoje e a recontagem dentro de limites folgados.
