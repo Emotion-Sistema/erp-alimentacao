@@ -111,6 +111,7 @@ test("gaveta da pessoa: abas por teclado, Esc fecha e o foco volta; sócio geren
   // O sócio gerente dá os cargos que não são de sócio; cargo de sócio, só o sócio investidor dá (responsável, 18/12/2026).
   expect(opcoes).not.toContain("Sócio investidor");
   expect(opcoes).not.toContain("Sócio gerente");
+  expect(opcoes).not.toContain("Programador"); // só o sócio investidor e o programador dão (18/12/2026)
   expect(opcoes).toContain("Gerente");
   expect(opcoes).not.toContain("Caixa"); // já tem
   await page.keyboard.press("ArrowRight");
@@ -147,7 +148,7 @@ test("administrador: o cargo de sócio não aparece no cadastro nem em Dar cargo
   await page.getByRole("button", { name: "Novo funcionário" }).click();
   await expect(page.getByTestId("janela-funcionario")).toBeVisible();
   const doCadastro = await page.getByLabel("Cargo", { exact: true }).locator("option").allTextContents();
-  for (const nao of ["Sócio investidor", "Sócio gerente"]) expect(doCadastro).not.toContain(nao);
+  for (const nao of ["Sócio investidor", "Sócio gerente", "Programador"]) expect(doCadastro).not.toContain(nao);
   for (const sim of ["Administrador", "Gerente", "Financeiro", "Atendente"]) expect(doCadastro).toContain(sim);
   await page.getByRole("button", { name: "Cancelar" }).click();
   await expect(page.getByTestId("janela-funcionario")).toHaveCount(0);
@@ -157,16 +158,54 @@ test("administrador: o cargo de sócio não aparece no cadastro nem em Dar cargo
   const gaveta = page.getByTestId("gaveta-da-pessoa");
   await gaveta.getByRole("tab", { name: "Cargos" }).click();
   const paraDar = await gaveta.getByLabel("Dar cargo a Teste caixa").locator("option").allTextContents();
-  for (const nao of ["Sócio investidor", "Sócio gerente"]) expect(paraDar).not.toContain(nao);
+  for (const nao of ["Sócio investidor", "Sócio gerente", "Programador"]) expect(paraDar).not.toContain(nao);
   expect(paraDar).toContain("Gerente");
   await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
 
-  // O sócio gerente: o administrador não tira cargo nem desliga (o servidor recusaria de todo jeito).
+  // O sócio gerente e o programador: o administrador não tira cargo nem desliga (o servidor recusaria de todo jeito).
+  for (const linha of ["linha-gerente.geral", "linha-programador"]) {
+    await page.getByTestId(linha).click();
+    await gaveta.getByRole("tab", { name: "Cargos" }).click();
+    await expect(gaveta.getByText("Seu cargo não mexe nesta pessoa"), linha).toBeVisible();
+    await expect(gaveta.getByRole("button", { name: /^Tirar/ })).toHaveCount(0);
+    await expect(gaveta.getByRole("button", { name: "Desligar" })).toHaveCount(0);
+    await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+  }
+});
+
+test("programador (18/12/2026): dá todos os cargos, inclusive os de sócio e o de programador; mexe em quem é sócio; não mexe em si mesmo", async ({ page }) => {
+  await entrar(page, "programador", true);
+  await abrirFuncionarios(page);
+  // Novo funcionário: todos os cargos, inclusive os de sócio e o de programador.
+  await page.getByRole("button", { name: "Novo funcionário" }).click();
+  await expect(page.getByTestId("janela-funcionario")).toBeVisible();
+  const doCadastro = await page.getByLabel("Cargo", { exact: true }).locator("option").allTextContents();
+  for (const sim of ["Sócio investidor", "Sócio gerente", "Programador", "Administrador", "Gerente", "Caixa"]) expect(doCadastro).toContain(sim);
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByTestId("janela-funcionario")).toHaveCount(0);
+
+  // Dar cargo a quem já trabalha aqui: os de sócio e o de programador aparecem.
+  await page.getByTestId("linha-caixa").click();
+  const gaveta = page.getByTestId("gaveta-da-pessoa");
+  await gaveta.getByRole("tab", { name: "Cargos" }).click();
+  const paraDar = await gaveta.getByLabel("Dar cargo a Teste caixa").locator("option").allTextContents();
+  for (const sim of ["Sócio investidor", "Sócio gerente", "Programador"]) expect(paraDar).toContain(sim);
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+
+  // O sócio gerente: o programador alcança (tira cargo e desliga).
   await page.getByTestId("linha-gerente.geral").click();
   await gaveta.getByRole("tab", { name: "Cargos" }).click();
-  await expect(gaveta.getByText("Seu cargo não mexe nesta pessoa")).toBeVisible();
+  await expect(gaveta.getByText("Seu cargo não mexe nesta pessoa")).toHaveCount(0);
+  await expect(gaveta.getByRole("button", { name: /^Tirar/ }).first()).toBeVisible();
+  await expect(gaveta.getByRole("button", { name: "Desligar" })).toBeVisible();
+  await gaveta.getByRole("button", { name: "Fechar", exact: true }).click();
+
+  // Ele mesmo: só para ler (ninguém mexe nos próprios cargos nem se desliga).
+  await page.getByTestId("linha-programador").click();
+  await gaveta.getByRole("tab", { name: "Cargos" }).click();
   await expect(gaveta.getByRole("button", { name: /^Tirar/ })).toHaveCount(0);
   await expect(gaveta.getByRole("button", { name: "Desligar" })).toHaveCount(0);
+  await semEstouroDeLargura(page);
 });
 
 test("desconto de funcionário (decisão 0062): coluna e selo; o sócio gerente liga e desliga na gaveta; não muda o próprio", async ({ page }) => {
@@ -347,6 +386,7 @@ test("o que vai para o navegador: só o resumo da pessoa, sem senha, segredo, IP
   }
   expect(corpo.find((u) => u.login === "dono")).not.toHaveProperty("cpf");
   expect(corpo.find((u) => u.login === "gerente.geral")).not.toHaveProperty("cpf");
+  expect(corpo.find((u) => u.login === "programador")).not.toHaveProperty("cpf");
   expect(corpo.find((u) => u.login === "caixa")).toHaveProperty("cpf");
   const html = (await resposta!.text()) + JSON.stringify(corpo);
   for (const proibido of ["senha_hash", "totp", "codigo_hash", "argon2", "127.0.0.1", "HeadlessChrome", "cpf_resumo", "cpf_cifrado", '"v1.']) expect(html).not.toContain(proibido);

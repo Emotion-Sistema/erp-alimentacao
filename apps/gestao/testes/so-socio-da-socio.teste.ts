@@ -1,7 +1,8 @@
 /**
- * Cargo de sócio só o sócio investidor dá (responsável, 18/12/2026: "O sócio investidor e eu, programador, podemos dar o
- * cargo de sócio que quisermos. Os outros sócios não podem dar cargo de sócio, só cargos que não são de sócio."; H11 da
- * decisão 0069; tabela na decisão 0011). Pela API, chamando as mesmas funções que o Next usa, contra o PostgreSQL de teste:
+ * Cargo de sócio só o sócio investidor e o programador dão (responsável, 18/12/2026: "O sócio investidor e eu, programador,
+ * podemos dar o cargo de sócio que quisermos. Os outros sócios não podem dar cargo de sócio, só cargos que não são de
+ * sócio."; H11 da decisão 0069; tabela na decisão 0011). Pela API, chamando as mesmas funções que o Next usa, contra o
+ * PostgreSQL de teste:
  * - sócio gerente, administrador e gerente: 403 ao criar alguém com cargo de sócio, dar, tirar, readmitir com cargo de
  *   sócio ou desligar quem tem cargo de sócio; nada muda no banco e a recusa fica na auditoria;
  * - readmitir uma pessoa que era sócia, com outro cargo: a resposta genérica do CPF (409, sem nome), registrada;
@@ -11,13 +12,16 @@
  * - o que vem junto (decisão 0011, seção 2): sócio gerente, administrador e gerente também não zeram o segundo fator de
  *   um sócio gerente, não definem o código dele e não veem nem mudam o CPF dele (403, nada muda, recusa na auditoria);
  *   o sócio investidor, sim;
- * - a H7 da decisão 0064 continua: o supervisor desbloqueia o código de um sócio gerente.
+ * - a H7 da decisão 0064 continua: o supervisor desbloqueia o código de um sócio gerente;
+ * - o cargo Programador (18/12/2026): o programador cria, dá, tira, readmite e desliga com os cargos de sócio e o de
+ *   programador; ninguém além do sócio investidor e do programador dá ou tira o cargo Programador (403, nada muda, recusa na
+ *   auditoria); o programador não mexe nos próprios cargos nem se desliga.
  */
 import { randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarBanco, type Banco } from "@erp/banco";
-import { cpfFicticio, semear, SENHA_DE_TESTE } from "@erp/dominio";
+import { CARGOS, cpfFicticio, semear, SENHA_DE_TESTE } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 
 const BASE = "http://gestao.teste";
@@ -102,7 +106,7 @@ async function socioGerenteQueTambemAtende() {
 /** Quem não dá cargo de sócio (18/12/2026): o sócio gerente, o administrador e o gerente. */
 const NAO_DAO_CARGO_DE_SOCIO = ["gerente.geral", "administrador", "gerente"];
 
-describe("cargo de sócio só o sócio investidor dá (18/12/2026)", () => {
+describe("cargo de sócio: o sócio gerente, o administrador e o gerente não dão (18/12/2026)", () => {
   for (const login of NAO_DAO_CARGO_DE_SOCIO) {
     it(`${login}: 403 ao criar, dar, tirar, readmitir com cargo de sócio e desligar sócio; nada muda e a recusa fica na auditoria`, async () => {
       const quem = await entrarComo(login);
@@ -331,5 +335,111 @@ describe("H7 da decisão 0064 continua: o supervisor desbloqueia o código de qu
     expect((await desbloquearCodigoDe(sup.cookie, alvo.id)).status).toBe(200);
     expect((await codigoDe(alvo.id)).codigo_bloqueado_em).toBeNull();
     expect(await auditoriaDesde(desde, sup.id, "codigos.desbloquear")).toEqual([{ alvoId: String(alvo.id), resultado: "permitido" }]);
+  });
+});
+
+/** O login da semente de cada cargo (login = cargo, com "_" trocado por "."). */
+const loginDo = (cargo: string) => cargo.replace("_", ".");
+
+describe("cargo Programador (responsável, 18/12/2026; decisão 0011)", () => {
+  it("o programador cria, dá, tira, readmite e desliga com os cargos de sócio e o de programador; tira o outro cargo de um sócio", async () => {
+    const prog = await entrarComo("programador");
+    const desde = await ultimoIdDaAuditoria();
+    for (const cargo of ["dono", "gerente_geral", "programador"]) {
+      const novo = await criar(prog.cookie, cargo);
+      expect(novo.resp.status, `programador cria ${cargo}`).toBe(201);
+    }
+    const { resp: rc } = await criar(prog.cookie, "caixa");
+    expect(rc.status).toBe(201);
+    const { id: caixa } = (await rc.json()) as { id: number };
+    for (const cargo of ["dono", "gerente_geral", "programador"]) expect((await dar(prog.cookie, caixa, cargo)).status, `dá ${cargo}`).toBe(200);
+    expect(await cargosDe(caixa)).toEqual(["caixa", "dono", "gerente_geral", "programador"]);
+    for (const cargo of ["dono", "gerente_geral", "programador"]) expect((await tirar(prog.cookie, caixa, cargo)).status, `tira ${cargo}`).toBe(200);
+    expect(await cargosDe(caixa)).toEqual(["caixa"]);
+
+    // Um sócio gerente que também atende: o programador tira o outro cargo e o desliga.
+    const ss = await socioGerenteQueTambemAtende();
+    expect((await tirar(prog.cookie, ss, "atendente")).status).toBe(200);
+    expect((await desligar(prog.cookie, ss)).status).toBe(200);
+    expect((await db.selectFrom("usuario").select("ativo").where("id", "=", ss).executeTakeFirstOrThrow()).ativo).toBe(false);
+
+    // Readmite quem era sócio, com o cargo de sócio.
+    const { resp: rs, cpf } = await criar(dono.cookie, "gerente_geral");
+    const { id: exSocio } = (await rs.json()) as { id: number };
+    expect((await desligar(prog.cookie, exSocio)).status).toBe(200);
+    const volta = await criar(prog.cookie, "gerente_geral", { cpf, readmitir: true });
+    expect(volta.resp.status).toBe(201);
+    expect(await cargosDe(exSocio)).toEqual(["gerente_geral"]);
+
+    // Nada foi recusado.
+    expect(await recusasDesde(desde, prog.id)).toEqual([]);
+  });
+
+  it("o programador zera o segundo fator, define o código e vê o CPF de um sócio gerente (ele alcança quem tem cargo de sócio)", async () => {
+    const prog = await entrarComo("programador");
+    const alvo = await socioGerenteNovo();
+    expect((await zerarSegundoFator(prog.cookie, alvo.id)).status).toBe(200);
+    expect(await totpDe(alvo.id)).toBeNull();
+    expect((await definirCodigoDe(prog.cookie, alvo.id, "4827")).status).toBe(200);
+    const visto = await verCpf(prog.cookie, alvo.id);
+    expect(visto.status).toBe(200);
+    expect(((await visto.json()) as { cpf: string }).cpf.replace(/\D/g, "")).toBe(alvo.cpf.replace(/\D/g, ""));
+  });
+
+  it("ninguém além do sócio investidor e do programador cria alguém com o cargo Programador ou o dá: 403, nada muda, recusa na auditoria", async () => {
+    const { resp: rc } = await criar(dono.cookie, "caixa");
+    const { id: caixa } = (await rc.json()) as { id: number };
+    for (const cargo of CARGOS.filter((c) => c !== "dono" && c !== "programador")) {
+      const quem = await entrarComo(loginDo(cargo));
+      const desde = await ultimoIdDaAuditoria();
+      const { resp, login: novo } = await criar(quem.cookie, "programador");
+      expect(resp.status, `${cargo} cria programador`).toBe(403);
+      expect(await db.selectFrom("usuario").select("id").where("login", "=", novo).executeTakeFirst()).toBeUndefined();
+      expect((await dar(quem.cookie, caixa, "programador")).status, `${cargo} dá programador`).toBe(403);
+      expect(await cargosDe(caixa)).toEqual(["caixa"]);
+      // A recusa fica na auditoria: quem cuida de funcionários pelo cargo; os outros, pela falta da ação.
+      const recusas = await db.selectFrom("auditoria").select("acao").where("id", ">", String(desde)).where("usuario_id", "=", quem.id).where("resultado", "=", "recusado").execute();
+      expect(recusas.length, cargo).toBeGreaterThanOrEqual(2);
+    }
+    // O sócio investidor dá.
+    expect((await dar(dono.cookie, caixa, "programador")).status).toBe(200);
+    expect(await cargosDe(caixa)).toEqual(["caixa", "programador"]);
+  });
+
+  it("sócio gerente, administrador e gerente não tiram o cargo Programador nem desligam quem o tem (403, nada muda)", async () => {
+    const { resp } = await criar(dono.cookie, "atendente");
+    const { id } = (await resp.json()) as { id: number };
+    expect((await dar(dono.cookie, id, "programador")).status).toBe(200);
+    for (const login of NAO_DAO_CARGO_DE_SOCIO) {
+      const quem = await entrarComo(login);
+      const desde = await ultimoIdDaAuditoria();
+      expect((await tirar(quem.cookie, id, "programador")).status, `${login} tira programador`).toBe(403);
+      expect((await tirar(quem.cookie, id, "atendente")).status, `${login} tira atendente de um programador`).toBe(403);
+      expect((await desligar(quem.cookie, id)).status, `${login} desliga programador`).toBe(403);
+      expect((await zerarSegundoFator(quem.cookie, id)).status, `${login} zera o segundo fator do programador`).toBe(403);
+      expect(await cargosDe(id)).toEqual(["atendente", "programador"]);
+      expect(await recusasDesde(desde, quem.id)).toEqual([
+        { alvoId: String(id), operacao: "tirar_cargo", motivo: "cargo_acima" },
+        { alvoId: String(id), operacao: "tirar_cargo", motivo: "cargo_acima" },
+        { alvoId: String(id), operacao: "desligar", motivo: "cargo_acima" },
+      ]);
+    }
+    expect((await db.selectFrom("usuario").select("ativo").where("id", "=", id).executeTakeFirstOrThrow()).ativo).toBe(true);
+    // O programador tira (de outra pessoa).
+    const prog = await entrarComo("programador");
+    expect((await tirar(prog.cookie, id, "programador")).status).toBe(200);
+    expect(await cargosDe(id)).toEqual(["atendente"]);
+  });
+
+  it("o programador não mexe nos próprios cargos nem se desliga (a regra de sempre)", async () => {
+    const prog = await entrarComo("programador");
+    const desde = await ultimoIdDaAuditoria();
+    expect((await dar(prog.cookie, prog.id, "dono")).status).toBe(403);
+    expect((await dar(prog.cookie, prog.id, "caixa")).status).toBe(403);
+    expect((await tirar(prog.cookie, prog.id, "programador")).status).toBe(403);
+    expect((await desligar(prog.cookie, prog.id)).status).toBe(403);
+    expect(await cargosDe(prog.id)).toEqual(["programador"]);
+    expect((await db.selectFrom("usuario").select("ativo").where("id", "=", prog.id).executeTakeFirstOrThrow()).ativo).toBe(true);
+    expect((await recusasDesde(desde, prog.id)).map((x) => x.motivo)).toEqual(["proprio_usuario", "proprio_usuario", "proprio_usuario", "proprio_usuario"]);
   });
 });

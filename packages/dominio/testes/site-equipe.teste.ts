@@ -104,7 +104,7 @@ describe("permissão (equipe.site)", () => {
         expect((await erroDe(fotoDaEquipe(db, ator, "0000000000000000000a"))).codigo, c).toBe("sem_permissao");
       }
     }
-    expect(CARGOS.filter((c) => pode(c, "equipe.site")).sort()).toEqual(["administrador", "dono", "gerente_geral"]);
+    expect(CARGOS.filter((c) => pode(c, "equipe.site")).sort()).toEqual(["administrador", "dono", "gerente_geral", "programador"]);
     const r = await sql<{ n: number }>`SELECT count(*)::int AS n FROM auditoria WHERE acao = 'equipe.site' AND resultado = 'recusado'`.execute(db);
     expect(r.rows[0]!.n).toBeGreaterThan(0);
   });

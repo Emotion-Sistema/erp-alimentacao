@@ -15,8 +15,11 @@
   programador, podemos dar o cargo de sócio que quisermos. Os outros sócios não podem dar cargo de sócio, só cargos que
   não são de sócio."** Ficou assim: cargo de sócio só o sócio investidor dá; o sócio gerente e o administrador deixaram de
   dar o de sócio gerente e, com isso, de mexer em quem é sócio gerente: zerar o segundo fator, definir o código da
-  cozinha, ver ou mudar o CPF (seção 2). Com que cargo o programador entra é pergunta aberta (seção 2). A nota de que a
-  H11 foi respondida fica aqui, e não na 0069, porque a 0069 ainda está só no PR 352 (aberto).
+  cozinha, ver ou mudar o CPF (seção 2). A nota de que a H11 foi respondida fica aqui, e não na 0069, porque a 0069 ainda
+  está só no PR 352 (aberto).
+- Atualizada em 18/12/2026 com o **cargo novo `programador` ("Programador")**, resposta do responsável à pergunta "com
+  que cargo o programador entra": um cargo só para ele, o responsável técnico pelo sistema, que não é sócio. Na mesma
+  noite ele corrigiu o alcance: **"Programador pode fazer tudo no sistema"** (seções 1 e 2). Migração 0086.
 
 ## Decisão
 
@@ -86,18 +89,34 @@ A permissão vem **só do cargo ativo**. O que não está listado é recusado e 
 cargo: quem quiser marcar Pago precisa ter o cargo de caixa **ativo**. Assim cada registro
 diz quem de fato recebeu, produziu ou entregou (regra "só o caixa marca Pago").
 
+**Programador (`programador`, 18/12/2026).** O responsável técnico pelo sistema, que não é sócio. Responsável: **"Programador
+pode fazer tudo no sistema."** Tem ✓ em **todas** as linhas da tabela acima, inclusive as de dinheiro que só os sócios
+têm (financeiro, faturamento, pacote contábil, conta dos funcionários e o valor do aviso da conta, `funcionarios.aviso_conta`,
+decisão 0044), **menos as linhas em negrito**: marcar Pago e operar o caixa, operar a cozinha e a tela da cafeteria,
+a ação sensível da cozinha, marcar Entregue e as entregas próprias (`ACOES_DE_QUEM_FAZ_O_TRABALHO`). Essas seguem a regra
+de cima, como para os sócios: a regra "só o caixa marca Pago" é inegociável (CLAUDE.md) e cada registro precisa dizer quem
+de fato recebeu, produziu ou entregou. Para fazer esse trabalho o programador usa o cargo de quem faz (dado por outra
+pessoa: ninguém mexe nos próprios cargos). **Pergunta ao responsável (aberta):** "tudo" inclui marcar Pago e operar
+caixa e cozinha pelo cargo de programador? Isso mudaria uma regra inegociável e pede decisão própria; até a resposta,
+fica de fora.
+A lista do programador é **calculada do catálogo** (`ACOES`), não escrita à mão: ação nova vai sozinha para ele. O teste
+da matriz confere, ação por ação, que ele tem toda ação existente fora as de quem faz o trabalho; e uma ação exclusiva
+nova sem ele na lista faz o teste "ações exclusivas" falhar (decisão consciente). Segundo fator obrigatório, como os
+sócios e o administrador.
+
 ### 2. Quem dá cada cargo (lista explícita, no lugar da comparação de ações da 0010)
 Dar, aqui, vale para tudo: criar alguém já com o cargo, dar o cargo a quem já trabalha, tirar o cargo, readmitir com
 ele e desligar quem o tem. Quem dá um cargo é também quem pode tirá-lo.
 
 | Cargo | Quem pode dar, tirar, readmitir com ele ou desligar quem o tem |
 |---|---|
-| Sócio investidor (`dono`) | só o sócio investidor |
-| Sócio gerente (`gerente_geral`) | só o sócio investidor (18/12/2026, H11 da 0069 e a resposta seguinte) |
-| Administrador, gerente, financeiro, contador | sócio investidor, administrador e sócio gerente |
-| Supervisor, atendente, caixa, cozinheira, auxiliar, motoboy | sócio investidor, administrador, sócio gerente e gerente |
+| Sócio investidor (`dono`) | sócio investidor e programador |
+| Sócio gerente (`gerente_geral`) | sócio investidor e programador (18/12/2026, H11 da 0069 e a resposta seguinte) |
+| Programador (`programador`, 18/12/2026) | sócio investidor e programador |
+| Administrador, gerente, financeiro, contador | sócio investidor, administrador, sócio gerente e programador |
+| Supervisor, atendente, caixa, cozinheira, auxiliar, motoboy | sócio investidor, administrador, sócio gerente, gerente e programador |
 
-**Cargo de sócio só o sócio investidor dá** (responsável, 18/12/2026: primeiro "Somente sócio pode dar cargo de
+**Cargo de sócio só o sócio investidor e o programador dão** (responsável, 18/12/2026: primeiro "Somente sócio pode dar cargo de
 sócio", resposta à H11 da decisão 0069; depois, no mesmo dia, "O sócio investidor e eu, programador, podemos dar o cargo
 de sócio que quisermos. Os outros sócios não podem dar cargo de sócio, só cargos que não são de sócio."). Até então o
 administrador e o sócio gerente davam o cargo de sócio gerente e, com ele, podiam criar uma conta de sócio e ver por ela
@@ -106,9 +125,30 @@ administrador). A regra vale pelo cargo **ativo** (como toda permissão): o sóc
 cargo troca para o de sócio investidor antes. O cargo ativo é sempre um cargo vigente da pessoa, e ela só mexe em gente da
 unidade desse cargo.
 
-**Pergunta ao responsável (aberta): com que cargo o "programador" entra no sistema?** Pode ser o administrador ou uma
-conta própria. Até a resposta, o administrador **não** dá cargo de sócio (o teste da matriz confere) e nenhuma conta nova
-foi criada para isso.
+**Respondida (18/12/2026): com que cargo o programador entra no sistema?** Com um cargo novo, só para ele:
+**Programador** (`programador`). O responsável: criar o cargo Programador, "o responsável técnico pelo sistema, que não é
+sócio"; e depois: **"Programador pode fazer tudo no sistema."** Por isso o programador dá, tira, readmite e desliga
+**qualquer** cargo, inclusive os de sócio e o próprio cargo Programador (de outra pessoa). O cargo Programador só o sócio
+investidor e o programador dão. A única exceção é a regra de sempre: **ninguém mexe nos próprios cargos nem se desliga**,
+nem o programador. O administrador continua sem dar cargo de sócio nem o de programador.
+- Como o programador alcança quem tem cargo de sócio, ele também zera o segundo fator, define o código da cozinha e vê
+  ou muda o CPF de um sócio gerente; o sócio gerente, o administrador e o gerente não fazem nada disso com quem é
+  programador (403).
+- Primeiro acesso de um servidor novo: continua criando só o sócio investidor (`scripts/primeiro-acesso.ts`); o sócio
+  investidor cria o programador pela tela Funcionários. Dados fictícios: a semente e o treino têm um login por cargo, então
+  ganharam `programador` sozinhos (senha de sempre de cada um). O programador não tem roteiro de treino (como o motoboy e
+  o contador): ele cuida do sistema, não opera a loja.
+- Banco (migração 0086): o cargo entra no catálogo `perfil`; o aviso de orçamento pelo site vai também ao programador
+  (tem `empresas.ver`); e a regra do banco da chave "Desconto de funcionário" aceita o programador (tem
+  `funcionarios.desconto`). Nada é apagado; a reversão recusa se o cargo já foi usado.
+- **HIPÓTESES (a confirmar):** (a) os alertas da operação (worker parado, backup, disco; `CARGOS_DA_OPERACAO`) vão também
+  ao programador, porque são o trabalho dele; (b) os alertas que saem de uma ação (fiscal, site, orçamento) vão a ele
+  como a quem tem a ação; os que têm lista escrita à mão (caixa, Pix, devolução online, tolerância, aviso da conta,
+  limite de códigos da loja) continuam sem ele, para não encher a tela dele com a rotina da loja; (c) a chave "Desconto
+  de funcionário" do programador nasce "sim", como a de todos os cargos menos o contador, e quem a muda é a gerência.
+- **Pendência (depois que este PR e o PR 352 entrarem na `main`):** na sangria às cegas (0069), o programador conta como
+  sócio. Lá os sócios veem tudo (`CARGOS_QUE_VEEM_TUDO`, hoje só `dono` e `gerente_geral`); o programador também deve
+  ver. O ajuste vai num PR depois dos dois.
 
 Para mexer em alguém é preciso poder dar **todos** os cargos dele. Por isso o sócio gerente, o administrador e o gerente
 também não tiram o outro cargo de quem é sócio, não o desligam e não o readmitem: para readmitir quem era sócio, com
@@ -143,11 +183,13 @@ Testes destas operações: `apps/gestao/testes/so-socio-da-socio.teste.ts` (sóc
 supervisor desbloqueia o código de um sócio gerente).
 
 Regra no servidor (`QUEM_ATRIBUI` e `CARGOS_DE_SOCIO` em `packages/dominio/src/permissoes.ts`, usados por
-`packages/dominio/src/usuarios.ts`); a tela só esconde o que o servidor recusaria. Não há regra equivalente no banco (não
-precisou de migração). Testes: `packages/dominio/testes/matriz.teste.ts` ("quem atribui cada cargo" e "só o sócio
-investidor dá, tira ou mexe em quem tem cargo de sócio"), `apps/gestao/testes/so-socio-da-socio.teste.ts` (pela API,
-contra o PostgreSQL: 403 e recusa na auditoria) e `apps/gestao/testes-tela/funcionarios.spec.ts` (a tela do sócio gerente
-e a do administrador).
+`packages/dominio/src/usuarios.ts`); a tela só esconde o que o servidor recusaria. Não há regra de quem dá cargo no banco
+(a migração 0086 só põe o cargo Programador no catálogo e nas duas regras do banco citadas acima). Testes:
+`packages/dominio/testes/matriz.teste.ts` ("quem atribui cada cargo", "só o sócio investidor e o programador dão, tiram ou
+mexem em quem tem cargo de sócio" e "programador: toda ação do catálogo"), `apps/gestao/testes/so-socio-da-socio.teste.ts`
+(pela API, contra o PostgreSQL: 403 e recusa na auditoria; o programador dá e tira cargo de sócio; ninguém além do sócio
+investidor e do programador dá o cargo Programador; o programador não mexe em si mesmo) e
+`apps/gestao/testes-tela/funcionarios.spec.ts` (a tela do sócio gerente, a do administrador e a do programador).
 
 ### 3. Cargo ativo
 Quem tem mais de um cargo escolhe com qual está agindo (troca registrada). Cada sessão tem
@@ -174,8 +216,9 @@ Os erros contam por pessoa (todas as sessões, reservados antes de conferir): 5 
 por 15 minutos e encerram as sessões. Entrar de novo com a senha não dá mais chances.
 Celular perdido: zera o segundo fator quem pode dar todos os cargos da pessoa, nunca a própria pessoa (seção 2). O do
 administrador: **outro** administrador, o sócio gerente ou o sócio investidor. O do sócio gerente: **só o sócio
-investidor** (nem outro sócio gerente nem o administrador, desde 18/12/2026). O do sócio investidor: só outro sócio
-investidor.
+investidor** ou o programador (nem outro sócio gerente nem o administrador, desde 18/12/2026). O do sócio investidor:
+outro sócio investidor ou o programador. O do programador: o sócio investidor ou outro programador. O programador
+também tem o segundo fator obrigatório (18/12/2026).
 Limite conhecido: no primeiro acesso, quem tem a senha configura o segundo fator. Por isso
 a senha inicial deve ser entregue em mãos e trocada no primeiro acesso.
 

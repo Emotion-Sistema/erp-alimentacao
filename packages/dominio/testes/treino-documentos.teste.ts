@@ -20,8 +20,8 @@ describe("roteiros de treino", () => {
     expect(geradosNaPasta.sort()).toEqual([...esperados.keys()].sort());
   });
 
-  it("todo cargo que opera a loja tem roteiro; motoboy (E29) e contador (externo) ainda não", () => {
-    expect(ROTEIROS.map((r) => r.cargo).sort()).toEqual(CARGOS.filter((c) => c !== "motoboy" && c !== "contador").sort());
+  it("todo cargo que opera a loja tem roteiro; motoboy (E29), contador (externo) e programador (cuida do sistema) ainda não", () => {
+    expect(ROTEIROS.map((r) => r.cargo).sort()).toEqual(CARGOS.filter((c) => c !== "motoboy" && c !== "contador" && c !== "programador").sort());
   });
 
   it("códigos únicos e estáveis; logins do treino do próprio cargo; passos com texto e o negrito do alvo", () => {

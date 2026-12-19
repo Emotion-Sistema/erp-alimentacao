@@ -11,8 +11,8 @@ import {
 } from "./ajudas";
 
 // Resultado esperado escrito à mão (independente do código), conforme as decisões 0011 e 0041.
-// Entram com segundo fator: os dois sócios e o administrador.
-const COM_SEGUNDO_FATOR = ["dono", "gerente_geral", "administrador"];
+// Entram com segundo fator: os dois sócios, o administrador e o programador (18/12/2026).
+const COM_SEGUNDO_FATOR = ["dono", "gerente_geral", "administrador", "programador"];
 const GRUPOS = ["Hoje", "Vendas e caixa", "Cozinha e estoque", "Cardápio", "Pessoas", "Relatórios", "Configurações"];
 type Esperado = {
   nome: string;
@@ -101,6 +101,14 @@ const MENU: Record<string, Esperado> = {
     direto: { caminho: "/financeiro/contabil", itens: ["Pacote contábil", "Notas fiscais"] },
     funcionarios: false,
     auditoria: false,
+  },
+  // Programador (responsável, 18/12/2026: "Programador pode fazer tudo no sistema"; decisão 0011): o menu da gestão inteira,
+  // com o dinheiro da empresa; sem o trabalho de quem faz (receber, início do turno, entregas).
+  programador: {
+    nome: "Programador",
+    menu: { grupos: GRUPOS, tem: ["Contas", "Faturamento", "Pacote contábil", "Auditoria", "Configurações", "Produtos"], naoTem: ["Receber", "Início do turno", "Minhas entregas"] },
+    funcionarios: true,
+    auditoria: true,
   },
 };
 
