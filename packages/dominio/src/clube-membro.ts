@@ -44,11 +44,24 @@ const ROTULO_DO_CPF = "cpf-cliente-clube";
 export const CLUBE_INDISPONIVEL = "O Clube não está disponível agora. Você pode pedir normalmente.";
 
 /**
- * A chave própria do Clube (H9 da 0072): 32 bytes em base64 em ERP_CHAVE_CLUBE, no cofre, só na loja (a loja pública não
- * recebe a chave geral, decisão 0059). Em desenvolvimento e teste, uma chave fixa de mentira. Em produção sem a chave (ou
- * com uma chave errada), nulo: o Clube fica indisponível, sem derrubar a loja.
+ * Onde a chave de MENTIRA do Clube pode valer (revisão do PR 365, item 3): só nos testes automáticos (NODE_ENV=test sem
+ * ERP_AMBIENTE) e no desenvolvimento local (ERP_AMBIENTE=desenvolvimento, fora de NODE_ENV=production). Nunca na
+ * produção, na homologação nem no treino: lá a chave vem do cofre (segredos do servidor). O mesmo modelo de
+ * `ambientePermiteSimulador`, mais estreito (a homologação e o treino têm chave própria).
  */
-export function chaveDoClube(env: Partial<Record<"ERP_CHAVE_CLUBE" | "NODE_ENV", string>> = process.env): Buffer | null {
+export function ambientePermiteChaveDeMentiraDoClube(env: Partial<Record<"ERP_AMBIENTE" | "NODE_ENV", string>> = process.env): boolean {
+  if (env.ERP_AMBIENTE === "producao" || env.NODE_ENV === "production") return false;
+  if (env.ERP_AMBIENTE === "desenvolvimento") return true;
+  return env.NODE_ENV === "test" && env.ERP_AMBIENTE === undefined;
+}
+
+/**
+ * A chave própria do Clube (H9 da 0072): 32 bytes em base64 em ERP_CHAVE_CLUBE, no cofre, só na loja (a loja pública não
+ * recebe a chave geral, decisão 0059). Sem a chave, só nos testes e no desenvolvimento, uma chave fixa de mentira. Em
+ * qualquer outro ambiente sem a chave, ou com uma chave que não tem 32 bytes, nulo: o Clube fica indisponível, sem
+ * derrubar a loja.
+ */
+export function chaveDoClube(env: Partial<Record<"ERP_CHAVE_CLUBE" | "ERP_AMBIENTE" | "NODE_ENV", string>> = process.env): Buffer | null {
   const t = env.ERP_CHAVE_CLUBE?.trim();
   if (t) {
     const k = Buffer.from(t, "base64");
@@ -56,7 +69,7 @@ export function chaveDoClube(env: Partial<Record<"ERP_CHAVE_CLUBE" | "NODE_ENV",
     console.error(JSON.stringify({ nivel: "erro", mensagem: "ERP_CHAVE_CLUBE precisa ter 32 bytes em base64: o Clube fica indisponível." }));
     return null;
   }
-  if (env.NODE_ENV === "production") return null;
+  if (!ambientePermiteChaveDeMentiraDoClube(env)) return null;
   return createHash("sha256").update("chave-do-clube-de-desenvolvimento-nao-usar-em-producao").digest();
 }
 function exigirChave(): Buffer {
@@ -68,6 +81,10 @@ function exigirChave(): Buffer {
 export const resumoDoCpfDoClube = (digitos: string, k: Buffer = exigirChave()) => resumoComChaveDe(k, ROTULO_DO_CPF, digitos);
 
 // ---------------------------------------------------------------- formatos
+
+/** Teto do endereço do membro, em bytes (o JSON gravado). */
+export const ENDERECO_BYTES_MAXIMO = 1000;
+export const ENDERECO_LONGO = "Endereço longo demais: encurte a rua, o bairro, a cidade ou o complemento.";
 
 const DATA = /^(\d{4})-(\d{2})-(\d{2})$/;
 const esquemaNascimento = z
@@ -100,7 +117,11 @@ const esquemaEnderecoDoMembro = z
     },
     { error: "Endereço em formato inválido." },
   )
-  .strict();
+  .strict()
+  // Em BYTES, como o banco guarda (revisão do PR 365, item 1): letras acentuadas e símbolos ocupam 2 a 4 bytes cada. O banco
+  // aceita até 2000 (acima do máximo que estes campos permitem); aqui o teto é menor e a resposta é amigável: a linha
+  // nunca chega ao banco recusada (o que gravaria o endereço inteiro no registro do banco).
+  .refine((e) => Buffer.byteLength(JSON.stringify(e), "utf8") <= ENDERECO_BYTES_MAXIMO, ENDERECO_LONGO);
 const esquemaAlergias = z
   .object(
     {
@@ -229,7 +250,12 @@ export async function descontoDoClubeDaConta(
       FROM unidade u WHERE u.id = ${unidadeId}`.execute(db)
   ).rows[0];
   if (!m) return null;
-  return { versaoId: v.id, texto: `Clube E-MOTION (${textoDoPercentual(v.descontoPb)} no app)`, resultado: descontoDoClube(v, itens, m) };
+  // Uma categoria desativada no cadastro sai do Clube sozinha (como na tela da gestão), mesmo que a versão a tenha
+  // guardado (revisão do PR 365, item 7). O banco confere o mesmo no "Pagar".
+  const categorias = v.todasAsCategorias || v.categorias.length === 0
+    ? v.categorias
+    : (await sql<{ id: number }>`SELECT id FROM categoria WHERE id = ANY(${v.categorias}::int[]) AND ativo`.execute(db)).rows.map((c) => c.id);
+  return { versaoId: v.id, texto: `Clube E-MOTION (${textoDoPercentual(v.descontoPb)} no app)`, resultado: descontoDoClube({ ...v, categorias }, itens, m) };
 }
 
 /** Por que o desconto do Clube de um membro não vale agora (aviso da revisão do pedido). */
@@ -462,7 +488,10 @@ export async function buscarCepDaConta(db: Banco, segredo: unknown, dados: unkno
   }
 }
 
-/** Quantos membros ativos existem (para a gestão: só o número, nunca a lista, H25). */
+/**
+ * Quantos membros ativos existem (para a gestão: só o número, nunca a lista, H25). Pela marca do membro sem fim: a gestão
+ * (`erp_app`) não lê o cadastro do Clube (revisão do PR 365, item 5).
+ */
 export async function membrosDoClube(db: Banco): Promise<number> {
-  return (await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_membro_dados`.execute(db)).rows[0]!.n;
+  return (await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_membro m WHERE NOT EXISTS (SELECT 1 FROM clube_membro_fim x WHERE x.membro_id = m.id)`.execute(db)).rows[0]!.n;
 }

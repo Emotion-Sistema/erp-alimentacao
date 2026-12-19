@@ -640,7 +640,10 @@ export async function descontoDaConta(
   }
   // Clube E-MOTION (decisão 0072): o desconto do app do membro ativo, só sobre os produtos que participam, pela versão das
   // regras que vale agora (gravada no pedido). Terceiro candidato: num empate, vence quem veio antes (H5).
-  if (opcoes.clube !== false) {
+  // H27 da 0072 (revisão do PR 365, item 4): quem tem convênio PAGO PELA EMPRESA valendo nesta compra fica sempre com o
+  // convênio; o Clube não o substitui (senão a pessoa pagaria tudo online e perderia a parte que a empresa paga).
+  const convenioDaEmpresa = candidatos.some((x) => x.tipo === "convenio" && x.convenio && x.convenio.regras.quemPaga === "empresa");
+  if (opcoes.clube !== false && !convenioDaEmpresa) {
     const c = await descontoDoClubeDaConta(
       db,
       unidadeId,

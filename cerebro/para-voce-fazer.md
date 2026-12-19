@@ -4,7 +4,7 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
-- [ ] 👉 (19/12) **Clube E-MOTION (S12), decisão 0072: responder às hipóteses H1 a H26** com "ok" ou o número que quer
+- [ ] 👉 (19/12) **Clube E-MOTION (S12), decisão 0072: responder às hipóteses H1 a H27** com "ok" ou o número que quer
   mudar. A parte 1 (entrar no Clube e desconto do app) está pronta na branch `feat/s12-clube` (migração 0090), ainda sem PR.
   Já decididas antes, só confirmar: (H1) código de entrada por e-mail; (H2) Clube a partir de 18 anos. Pendentes, com a
   recomendação:
@@ -23,7 +23,12 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
   por IP, CEP 30 por minuto e 60 por hora por conta; (H22) cada troca das regras vale a partir de agora (agendar vem na
   parte 2); (H23) só os sócios mudam o Clube: entra na parte 2, antes do ar; (H24) baixar uma cópia dos dados vem na
   parte 5; (H25) a gestão vê só o número de membros; (H26) quem sai pode voltar com o mesmo CPF (o presente de
-  boas-vindas uma vez por CPF se decide na parte 4).
+  boas-vindas uma vez por CPF se decide na parte 4); (H27, revisão do PR 365) quem tem convênio pago pela empresa fica
+  sempre com o convênio: o Clube não o substitui, mesmo que dê mais desconto (senão a pessoa pagaria tudo online e perderia
+  a parte que a empresa paga). Já feito assim; muda fácil se você preferir outra regra.
+- [ ] (19/12, do Claude; nada para você fazer) **Trava de publicação: não publicar a migração 0090 / parte 1 do Clube sem a parte 2 (só sócios e programador mudam o Clube).** Até a parte 2, cinco cargos
+  (sócio investidor, administrador, sócio gerente, gerente e programador) mudam o percentual do Clube, que já mexe em
+  dinheiro. Anotado na skill `publicar`.
 - [ ] 👉 (19/12) Clube: mandar ao jurídico os 3 textos provisórios (aceite do Clube, das alergias e das ofertas, versão
   2026-12-19, em `packages/dominio/src/clube-membro-comum.ts` ou na tela "Sua conta" da loja) e perguntar ao contador:
   (1) o desconto do Clube e o prêmio trocado por pontos aparecem na nota como desconto no item? (2) os pontos em aberto

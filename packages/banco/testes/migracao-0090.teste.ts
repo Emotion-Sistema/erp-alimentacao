@@ -4,10 +4,12 @@
  *   - ida: a versão 1 das regras é o retrato do que estava em clube_regras (o que a gestão já tinha salvo); as tabelas,
  *     os gatilhos, as funções e as permissões; nenhuma coluna existente muda;
  *   - volta: tudo o que a 0090 pôs sai (as regras de clube_regras ficam como estavam); e a volta é RECUSADA quando já há
- *     membro do Clube gravado (o histórico da conta não se perde em silêncio);
+ *     versão das regras salva depois da migração ou membro do Clube gravado (o histórico não se perde em silêncio);
  *   - ida de novo: o mesmo da primeira ida.
  * As migrações que vieram depois da 0090 são desfeitas no começo e refeitas junto em cada ida. Só dados fictícios.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
 import { migrar, recriarBancoDeTeste, reverterUltima } from "../src/index";
@@ -93,6 +95,11 @@ describe("migração 0090: membro do Clube e versões das regras, ida, volta e i
     // As permissões da loja e do worker.
     const priv = async (papel: string, t: string, a: string) => (await q<{ p: boolean }>("SELECT has_table_privilege($1, $2, $3) AS p", [papel, t, a]))[0]!.p;
     expect(await priv("erp_app", "clube_membro_dados", "DELETE")).toBe(true);
+    // A gestão não lê nem grava o cadastro nem as alergias (revisão do PR 365, item 5): só o número da conta, para apagar.
+    for (const t of ["clube_membro_dados", "clube_membro_alergia"])
+      for (const a of ["SELECT", "INSERT", "UPDATE"]) expect(await priv("erp_app", t, a), `${t} ${a}`).toBe(false);
+    expect((await q<{ p: boolean }>("SELECT has_column_privilege('erp_app', 'clube_membro_dados', 'nascimento', 'SELECT') AS p"))[0]!.p).toBe(false);
+    expect((await q<{ p: boolean }>("SELECT has_column_privilege('erp_app', 'clube_membro_dados', 'conta_id', 'SELECT') AS p"))[0]!.p).toBe(true);
     expect(await priv("erp_worker", "clube_membro_dados", "SELECT")).toBe(false);
     // As versões não mudam.
     await expect(q("UPDATE clube_regras_versao SET desconto_pb = 1")).rejects.toThrow(/não pode ser/);
@@ -104,6 +111,17 @@ describe("migração 0090: membro do Clube e versões das regras, ida, volta e i
 
     await ida();
     expect(await existem()).toEqual(TABELAS);
+    // Revisão do PR 365, item 6: com uma versão das regras salva depois da migração, a volta é recusada (o histórico das
+    // regras se perderia). O texto da volta roda numa transação desfeita no fim (a versão não se apaga).
+    const textoDaVolta = readFileSync(join(import.meta.dirname, "..", "migracoes", "0090_clube_membro.down.sql"), "utf8");
+    await q("BEGIN");
+    try {
+      await q("INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, pontos_por_real, horarios) SELECT ligado, 900, true, 1, horarios FROM clube_regras_versao LIMIT 1");
+      await expect(q(textoDaVolta)).rejects.toThrow(/versão das regras do Clube salva depois da 0090/);
+    } finally {
+      await q("ROLLBACK");
+    }
+    expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM clube_regras_versao"))[0]!.n).toBe(1);
     // Com um membro gravado, a volta é recusada e nada muda.
     const conta = (await q<{ id: number }>("INSERT INTO cliente_conta DEFAULT VALUES RETURNING id"))[0]!.id;
     await q("INSERT INTO cliente_dados (conta_id, nome, email, telefone) VALUES ($1, 'Cliente M90', 'm90@exemplo.com', '32999990090')", [conta]);

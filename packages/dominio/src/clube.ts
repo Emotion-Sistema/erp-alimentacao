@@ -23,6 +23,7 @@ import {
   type Presente,
   type RegrasDoClube,
 } from "./clube-comum";
+import { membrosDoClube } from "./clube-membro";
 import { ErroDeRegra } from "./erros";
 import { horaValida } from "./horarios-comum";
 import { exigir, type Ator } from "./sessao";
@@ -194,7 +195,8 @@ async function versaoEMembros(db: Banco): Promise<{ versao: { numero: number; va
       SELECT (SELECT count(*)::int FROM clube_regras_versao x WHERE x.vale_desde <= v.vale_desde) AS numero, v.vale_desde
       FROM clube_regras_versao v WHERE v.id = clube_versao_vigente()`.execute(db)
   ).rows[0];
-  const membros = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_membro_dados`.execute(db)).rows[0]!.n;
+  // Pela marca do membro sem fim: a gestão não lê o cadastro do Clube (revisão do PR 365, item 5).
+  const membros = await membrosDoClube(db);
   return { versao: v ? { numero: v.numero, valeDesde: new Date(v.vale_desde).toISOString() } : null, membros };
 }
 

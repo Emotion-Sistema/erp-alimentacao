@@ -2,7 +2,8 @@
 
 - Data: 19/12/2026
 - Status: proposta. Autorizada pelo responsável em 19/12/2026 ("Posso começar o S12 Clube? SIM!"). **Parte 1 construída
-  na branch `feat/s12-clube` (migração 0090); H1 a H26 aguardam o "ok".** Nada no ar.
+  na branch `feat/s12-clube` (migração 0090, PR 365); H1 a H27 aguardam o "ok".** Nada no ar. **Não publicar a 0090 sem a
+  parte 2.**
 - Assunto da sessão: S12 Clube E-MOTION (RC-21; RC-07 S12; RC-13 §3a; RC-17; RC-06; ideias 12 e 21)
 - Continua: 0024 (base do Clube e o adendo de 17/12: só os sócios mudam, cada troca vale daqui para frente), 0053 (conta
   do cliente), 0057 a 0060 (pagamento online, convênio e papel da loja), 0061 e 0062 (desconto de funcionário), 0066
@@ -171,8 +172,28 @@ Pendentes:
 - **H24. Direitos do titular:** ver e corrigir (feito: na conta), tirar alergias, sair do Clube, apagar a conta (feito);
   baixar uma cópia vem na parte 5. **Recomendação:** sim.
 - **H25.** A gestão vê **só o número** de membros, sem lista (como a 0053). **Recomendação:** sim.
+- **H27 (revisão do PR 365). Clube contra convênio pago pela empresa:** quem tem convênio **pago pela empresa** valendo
+  na compra fica sempre com o convênio; o Clube não o substitui, mesmo que dê mais desconto. Sem isso, o Clube venceria
+  e a pessoa pagaria tudo online, perdendo a parte que a empresa paga na fatura. Com convênio pago pela própria pessoa,
+  segue o "vale o maior". **Recomendação:** sim (já construído assim; reversível).
 - **H26.** Quem sai do Clube pode entrar de novo (com o mesmo CPF). O presente de boas-vindas da parte 4 vai uma vez por
   CPF, o que pede guardar um resumo do CPF depois da saída: fica para decidir na parte 4. **Recomendação:** decidir lá.
+
+## Revisão do PR 365 (rodada 1, APROVADO COM AJUSTES), corrigido na mesma branch
+1. Endereço contado em letras no servidor e em bytes no banco: um endereço válido com letras de 3 bytes dava erro 500 e o
+   PostgreSQL gravava a linha inteira (endereço, nascimento) no registro dele. Agora o servidor confere em bytes (teto de
+   1000, mensagem "Endereço longo demais...") ao entrar e ao corrigir, e o banco aceita até 2000 (acima do máximo possível).
+2. **Trava de publicação: não publicar a migração 0090 / parte 1 do Clube sem a parte 2 (só sócios e programador mudam o
+   Clube).** Até lá cinco cargos têm `clube.gerenciar`. Anotado no cérebro e na skill `publicar`.
+3. A chave de mentira do Clube só vale nos testes automáticos e no desenvolvimento (`ambientePermiteChaveDeMentiraDoClube`);
+   na homologação, no treino e na produção, sem a chave (ou com chave que não tem 32 bytes), o Clube fica indisponível.
+4. H27 (acima): o convênio pago pela empresa vence o Clube.
+5. A gestão (`erp_app`) não lê nem grava `clube_membro_dados` nem `clube_membro_alergia` (só o número da conta, para a
+   exclusão apagar); o número de membros vem da marca do membro sem fim.
+6. A volta da 0090 também é recusada quando há versão das regras salva depois da migração.
+7. Categoria desativada sai do desconto mesmo guardada na versão, no cálculo e no gatilho; o gatilho agora soma os itens do
+   próprio pedido que participam (categoria ativa e da versão), em vez do subtotal inteiro. O risco da seção
+   "Consequências" fica só no horário.
 
 ## Alternativas descartadas
 - **CPF com a chave geral do cofre:** a loja pública não recebe a chave geral (0059). Uma chave só do Clube limita o
@@ -189,9 +210,9 @@ Pendentes:
 - Novo segredo `ERP_CHAVE_CLUBE` no cofre, na loja (homologação: gerado no servidor como os outros).
 - `ERP_CEP_PROVEDOR` na loja; sem ele, a busca do CEP fica indisponível e a pessoa digita.
 - O "Pagar" pega mais uma trava (compartilhada) e, com o desconto do Clube, o gatilho a mais.
-- Risco aceito: o gatilho confere o percentual sobre o subtotal inteiro e o teto, não item a item por categoria e
-  horário (como o de funcionário). Uma loja comprometida poderia dar o desconto em um item fora das categorias, nunca
-  acima do percentual do pedido inteiro.
+- Risco aceito: o gatilho confere o percentual sobre os itens do pedido que participam (categoria ativa e da versão) e o
+  teto, mas não o horário do desconto. Uma loja comprometida poderia dar o desconto fora do horário, nunca acima do
+  percentual dos itens que participam.
 
 ## Pendências
 - Envio real do e-mail do código (0053).

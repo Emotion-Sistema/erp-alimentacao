@@ -1,9 +1,13 @@
--- Reverte a 0090 (só em desenvolvimento e nos ensaios). Recusa se já há pedido online com desconto do Clube ou membro
--- gravado (o histórico do pedido e da conta não se perde em silêncio); sem isso, tira tudo o que a 0090 pôs, na ordem
+-- Reverte a 0090 (só em desenvolvimento e nos ensaios). Recusa se já há pedido online com desconto do Clube, versão das
+-- regras salva depois da migração ou membro gravado (o histórico do pedido, das regras e da conta não se perde em silêncio); sem isso, tira tudo o que a 0090 pôs, na ordem
 -- contrária. As regras de clube_regras (a linha única) ficam como estavam.
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM loja_pedido WHERE desconto_tipo = 'clube') THEN
     RAISE EXCEPTION 'Há pedido online com desconto do Clube: a 0090 não volta (o histórico do pedido se perderia).';
+  END IF;
+  -- As versões salvas pela gestão depois da 0090 (a 1 é desta migração): apagar a tabela levaria o histórico das regras.
+  IF (SELECT count(*) FROM clube_regras_versao) > 1 THEN
+    RAISE EXCEPTION 'Há versão das regras do Clube salva depois da 0090: a 0090 não volta (o histórico das regras se perderia).';
   END IF;
   IF EXISTS (SELECT 1 FROM clube_membro) THEN
     RAISE EXCEPTION 'Há membro do Clube gravado: a 0090 não volta (o histórico da conta se perderia).';

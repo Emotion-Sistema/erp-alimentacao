@@ -9,9 +9,12 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { sql, type Banco } from "@erp/banco";
+import { criarBanco, sql, type Banco } from "@erp/banco";
+import { PERMISSOES_DAS_TABELAS } from "../../banco/src/papeis-regras";
 import {
   apagarContaDoCliente,
+  calcularPrecoDoItem,
+  chaveDoClube,
   CLUBE_FECHADO,
   clubeDaConta,
   conferirEstoque,
@@ -19,12 +22,17 @@ import {
   cpfFicticio,
   CPF_EM_OUTRA_CONTA,
   criarUsuario,
+  decidirPedidoDeVinculo,
+  descontoDoClubeDaConta,
+  ENDERECO_LONGO,
   entrarComCodigo,
   entrarNoClube,
   enviadorSimulado,
   ErroDeRegra,
   gerarMeuCodigoDaLoja,
+  inserirItem,
   LIMITES_DO_CLUBE,
+  ligarContaAoConvenio,
   ligarContaAoFuncionario,
   MENOR_DE_IDADE,
   membrosDoClube,
@@ -40,12 +48,15 @@ import {
   salvarBairroDaLojaOnline,
   salvarCategoria,
   salvarConfigDaLojaOnline,
+  salvarConvenio,
+  salvarPessoaDoConvenio,
   salvarFicha,
   salvarIngrediente,
   salvarProduto,
   salvarRegrasDoClube,
   salvarTipoDeProducao,
   SENHA_DE_TESTE,
+  travarPedido,
   TEXTO_DO_ACEITE_DAS_ALERGIAS,
   TEXTO_DO_ACEITE_DAS_OFERTAS,
   TEXTO_DO_ACEITE_DO_CLUBE,
@@ -68,6 +79,9 @@ let almoco: number;
 let bebidas: number;
 let prato: number;
 let suco: number;
+/** Uma categoria a mais, com um bolo (R$ 20,00): a que é desativada no teste da categoria (item 7 da revisão). */
+let doces: number;
+let bolo: number;
 let centro: number;
 const s = randomUUID().slice(0, 6).replace(/[^a-z0-9]/g, "x");
 let n = 0;
@@ -116,7 +130,9 @@ beforeAll(async () => {
   await registrarEntrada(db, socio, { itens: [{ ingredienteId: carne, quantidade: "1000", local: "em_uso", valorCentavos: 1000 }] });
   prato = (await salvarProduto(db, socio, { nome: nome("Prato Clube"), categoriaId: almoco, precoCentavos: 2500, tipoProducaoId: chapa, tempoPreparoMin: 10 })).id;
   suco = (await salvarProduto(db, socio, { nome: nome("Suco Clube"), categoriaId: bebidas, precoCentavos: 1000, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
-  for (const p of [prato, suco]) await salvarFicha(db, socio, { tipo: "produto", produtoId: p, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
+  doces = (await salvarCategoria(db, socio, { nome: `Doces Clube ${s}` })).id;
+  bolo = (await salvarProduto(db, socio, { nome: nome("Bolo Clube"), categoriaId: doces, precoCentavos: 2000, tipoProducaoId: chapa, tempoPreparoMin: 2 })).id;
+  for (const p of [prato, suco, bolo]) await salvarFicha(db, socio, { tipo: "produto", produtoId: p, receita: { rende: "1", itens: [{ ingredienteId: carne, quantidade: "1" }] } });
   centro = (await salvarBairroDaLojaOnline(db, socio, { nome: `Centro Clube ${s}`, taxaCentavos: 500, minutosEntrega: 15 })).bairros.find((b) => b.nome === `Centro Clube ${s}`)!.id;
   await salvarConfigDaLojaOnline(db, socio, { ...REGRAS_DA_LOJA, pagamentoOnline: true, porcentoDoLivre: 100, porcentoGeralDoLivre: 100 });
   await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
@@ -521,18 +537,36 @@ describe("desconto do app (revisão e Pagar)", () => {
   });
 });
 
+/**
+ * Grava direto, como a loja comprometida: um pedido com itens (como o "Pagar": o preço gravado no item) e o pedido online
+ * com o desconto dado, numa transação desfeita. Sem `itens`, 10 sucos (R$ 100,00). `antes` roda antes do pedido online.
+ */
+async function forjar(
+  contaId: number | null,
+  d: { desconto: number; versao: number | null; tipo?: string; itens?: { produtoId: number; quantidade: number }[]; antes?: (trx: Banco) => Promise<void> },
+  banco: Banco = loja,
+) {
+  const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
+  const autor = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(loja)).rows[0]!.id;
+  const itens = d.itens ?? [{ produtoId: suco, quantidade: 10 }];
+  return banco.transaction().execute(async (trx) => {
+    let subtotal = 0;
+    const pedido = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidade}, 'retirada', 'delivery', 'Forjado', ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
+    const p = await travarPedido(trx, { unidadeId: unidade, usuarioId: autor }, pedido);
+    for (const i of itens) {
+      const r = await inserirItem(trx, unidade, p, { pedidoId: pedido, produtoId: i.produtoId, quantidade: i.quantidade }, { usuarioId: autor });
+      const preco = await calcularPrecoDoItem(trx, i.produtoId, "delivery", {});
+      subtotal += preco.unitarioCentavos * i.quantidade;
+      await sql`UPDATE pedido_item SET unitario_centavos = ${preco.unitarioCentavos}, total_centavos = ${preco.unitarioCentavos * i.quantidade},
+        preco = ${JSON.stringify(preco)}::jsonb WHERE id = ${r.itemId}`.execute(trx);
+    }
+    await d.antes?.(trx);
+    await sql`INSERT INTO loja_pedido (pedido_id, chave, conta_id, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, desconto_tipo, total_centavos, clube_versao_id)
+      VALUES (${pedido}, ${`clube-${s}-forjado-${randomUUID()}`}, ${contaId}, 'retirada', ${subtotal}, 0, ${d.desconto}, ${d.tipo ?? "clube"}, ${subtotal - d.desconto}, ${d.versao})`.execute(trx);
+    throw new Error("desfaz");
+  });
+}
 describe("o banco confere o desconto do Clube (uma loja comprometida)", () => {
-  /** Grava direto, como a loja comprometida: um pedido e o pedido online com o desconto dado, numa transação desfeita. */
-  async function forjar(contaId: number | null, d: { desconto: number; versao: number | null; tipo?: string }) {
-    const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
-    const autor = (await sql<{ id: number }>`SELECT id FROM loja_autor_tecnico()`.execute(loja)).rows[0]!.id;
-    return loja.transaction().execute(async (trx) => {
-      const pedido = (await sql<{ id: number }>`INSERT INTO pedido (unidade_id, tipo, canal, nome, aberto_por) VALUES (${unidade}, 'retirada', 'delivery', 'Forjado', ${autor}) RETURNING id`.execute(trx)).rows[0]!.id;
-      await sql`INSERT INTO loja_pedido (pedido_id, chave, conta_id, receber, subtotal_centavos, taxa_entrega_centavos, desconto_centavos, desconto_tipo, total_centavos, clube_versao_id)
-        VALUES (${pedido}, ${`clube-${s}-forjado-${randomUUID()}`}, ${contaId}, 'retirada', 10000, 0, ${d.desconto}, ${d.tipo ?? "clube"}, ${10000 - d.desconto}, ${d.versao})`.execute(trx);
-      throw new Error("desfaz");
-    });
-  }
   const recusa = async (p: Promise<unknown>) => {
     const e = await erroDoBanco(p);
     return e.message;
@@ -558,6 +592,16 @@ describe("o banco confere o desconto do Clube (uma loja comprometida)", () => {
       expect(await recusa(forjar(m.contaId, { desconto: 300, versao: comTeto }))).toBe("desfaz");
       await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, ligado: false });
       expect(await recusa(forjar(m.contaId, { desconto: 100, versao: await vigente() }))).toMatch(/não vale agora/);
+    } finally {
+      await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
+    }
+    // A base é a soma dos itens que participam (não o subtotal): só os sucos de uma versão "só bebidas".
+    await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, todasAsCategorias: false, categorias: [bebidas] });
+    try {
+      const soBebidas = await vigente();
+      const misto = [{ produtoId: suco, quantidade: 2 }, { produtoId: prato, quantidade: 4 }];
+      expect(await recusa(forjar(m.contaId, { desconto: 100, versao: soBebidas, itens: misto }))).toBe("desfaz");
+      expect(await recusa(forjar(m.contaId, { desconto: 101, versao: soBebidas, itens: misto }))).toMatch(/acima do percentual ou do teto/);
     } finally {
       await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
     }
@@ -649,5 +693,147 @@ describe("papéis", () => {
     }
     for (const t of ["clube_membro_dados", "clube_membro_alergia"]) for (const a of ["SELECT", "INSERT", "UPDATE", "DELETE"]) expect(await priv("erp_loja", t, a), `${t} ${a}`).toBe(true);
     for (const a of ["TRUNCATE", "TRIGGER", "REFERENCES"]) expect(await priv("erp_loja", "clube_membro_dados", a), a).toBe(false);
+  });
+});
+
+describe("revisão do PR 365", () => {
+  it("item 1: endereço com letras de vários bytes; acima de 1000 bytes, a mensagem amigável ao entrar e ao corrigir (nunca erro 500)", async () => {
+    // "€" ocupa 3 bytes. Um endereço de uns 700 bytes entra e é guardado como veio.
+    const medio = { ...ENDERECO, rua: "Rua São João €".padEnd(110, "€"), bairro: "Coração ".padEnd(60, "ç"), cidade: "São José" };
+    expect(Buffer.byteLength(JSON.stringify(medio))).toBeGreaterThan(450);
+    const c = await novaConta();
+    expect((await entrarNoClube(loja, c.segredo, cadastro({ endereco: medio }))).membro?.endereco).toEqual(medio);
+    // No limite de letras de cada campo, mas acima de 1000 bytes: recusado com a mensagem, sem tocar no banco.
+    const longo = { rua: "€".repeat(120), numero: "1", complemento: "€".repeat(60), bairro: "€".repeat(80), cidade: "€".repeat(80), uf: "MG" };
+    expect(Buffer.byteLength(JSON.stringify(longo))).toBeGreaterThan(1000);
+    const outra = await novaConta();
+    const e = await erroDe(entrarNoClube(loja, outra.segredo, cadastro({ endereco: longo })));
+    expect([e.codigo, e.message]).toEqual(["dados_invalidos", ENDERECO_LONGO]);
+    expect((await clubeDaConta(db, outra.contaId)).membro).toBeNull();
+    const e2 = await erroDe(mudarEnderecoDoClube(loja, c.segredo, { cep: "36010010", endereco: longo }));
+    expect([e2.codigo, e2.message]).toEqual(["dados_invalidos", ENDERECO_LONGO]);
+    expect((await clubeDaConta(db, c.contaId)).membro?.endereco).toEqual(medio);
+    // Corrigir com letras de vários bytes dentro do teto: aceito.
+    const outroMedio = { ...medio, rua: "Avenida Ípsilon ".padEnd(100, "ã") };
+    expect((await mudarEnderecoDoClube(loja, c.segredo, { cep: "36010010", endereco: outroMedio })).membro?.endereco).toEqual(outroMedio);
+    // O banco aceita o maior endereço que os campos permitem (cada campo no limite de letras, com letras de 3 bytes; as de
+    // 4 bytes contam 2 letras e dão menos), acima do teto do servidor: o banco nunca recusa um endereço que o servidor deixou.
+    const maximo = { ...longo, numero: "1234567890" };
+    expect(Buffer.byteLength(JSON.stringify(maximo))).toBeGreaterThan(1050);
+    await sql`UPDATE clube_membro_dados SET endereco = ${JSON.stringify(maximo)}::jsonb WHERE conta_id = ${c.contaId}`.execute(loja);
+  });
+
+  it("item 3: a chave de mentira só nos testes e no desenvolvimento; produção, homologação e treino sem chave, ou chave curta: nulo", () => {
+    const certa = Buffer.alloc(32, 3);
+    expect(chaveDoClube({ NODE_ENV: "production", ERP_AMBIENTE: "producao" })).toBeNull();
+    expect(chaveDoClube({ NODE_ENV: "production" })).toBeNull();
+    expect(chaveDoClube({ NODE_ENV: "production", ERP_AMBIENTE: "homologacao" })).toBeNull();
+    expect(chaveDoClube({ ERP_AMBIENTE: "treino" })).toBeNull();
+    expect(chaveDoClube({ ERP_AMBIENTE: "homologacao" })).toBeNull();
+    expect(chaveDoClube({ NODE_ENV: "development" })).toBeNull();
+    expect(chaveDoClube({ NODE_ENV: "test" })).toHaveLength(32);
+    expect(chaveDoClube({ NODE_ENV: "development", ERP_AMBIENTE: "desenvolvimento" })).toHaveLength(32);
+    expect(chaveDoClube({ NODE_ENV: "test", ERP_CHAVE_CLUBE: Buffer.alloc(16, 3).toString("base64") })).toBeNull();
+    expect(chaveDoClube({ NODE_ENV: "production", ERP_AMBIENTE: "producao", ERP_CHAVE_CLUBE: Buffer.alloc(31, 3).toString("base64") })).toBeNull();
+    expect(chaveDoClube({ NODE_ENV: "production", ERP_AMBIENTE: "producao", ERP_CHAVE_CLUBE: certa.toString("base64") })).toEqual(certa);
+  });
+
+  it("item 4 (H27): convênio pago pela empresa sempre vence o Clube; pago pela pessoa, vale o maior", async () => {
+    await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, descontoPb: 2000 });
+    try {
+      for (const quemPaga of ["empresa", "pessoa"] as const) {
+        const cpf = cpfFicticio();
+        const convenioId = (
+          await salvarConvenio(db, dono, {
+            regras: {
+              empresa: nome("Empresa Clube"), cnpj: null, contato: null, ativo: true, vigenciaInicio: "2026-01-01", vigenciaFim: null,
+              desconto: { tipo: "porcento", porcento: 10 }, categorias: [almoco], dias: [0, 1, 2, 3, 4, 5, 6], horario: null,
+              identificacao: "cpf", quemPaga, limite: { periodo: "mes", tipo: "valor", valor: 10_000_000 }, canais: ["salao", "balcao", "delivery"], unidadesOnline: 5,
+            },
+          })
+        ).id;
+        await salvarPessoaDoConvenio(db, dono, { convenioId, nome: nome("Pessoa Clube"), cpf });
+        const m = await membro();
+        await ligarContaAoConvenio(loja, m.segredo, { cpf });
+        const pedido = (await sql<{ id: number; codigo: string }>`SELECT id, codigo FROM cliente_convenio_pedido WHERE conta_id = ${m.contaId} AND pessoa_id IS NOT NULL`.execute(db)).rows[0]!;
+        await decidirPedidoDeVinculo(db, dono, { pedidoId: pedido.id, aprovar: true, codigo: pedido.codigo });
+        const r = await revisar(m, [{ produtoId: prato, quantidade: 2 }]);
+        if (quemPaga === "empresa") {
+          // Convênio de R$ 5,00 contra Clube de R$ 10,00: fica o convênio, e a empresa paga R$ 45,00 na fatura.
+          expect([r.desconto?.tipo, r.descontoCentavos, r.faturaEmpresaCentavos, r.aPagarCentavos]).toEqual(["convenio", 500, 4500, 0]);
+        } else expect([r.desconto?.tipo, r.descontoCentavos, r.faturaEmpresaCentavos]).toEqual(["clube", 1000, 0]);
+      }
+    } finally {
+      await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
+    }
+  });
+
+  it("item 5: a gestão (erp_app) não lê nem grava o cadastro do Clube nem as alergias; conta os membros e apaga na exclusão", async () => {
+    await sql`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN CREATE ROLE erp_app NOLOGIN; END IF;
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN CREATE ROLE erp_worker NOLOGIN; END IF; END $$`.execute(db);
+    await sql`GRANT erp_app TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`.execute(db);
+    await sql.raw(PERMISSOES_DAS_TABELAS).execute(db);
+    const u = new URL(process.env.DATABASE_URL_TESTE ?? "postgres://erp:erp@localhost:5432/erp_teste");
+    u.searchParams.set("options", "-c role=erp_app");
+    const app = criarBanco(u.href, 2);
+    try {
+      const m = await membro({ alergias: { alergenicos: ["ovos"], outra: false }, aceites: { clube: VERSAO_DO_ACEITE_DO_CLUBE, alergias: VERSAO_DO_ACEITE_DAS_ALERGIAS } });
+      for (const q of [
+        sql`SELECT nascimento FROM clube_membro_dados LIMIT 1`,
+        sql`SELECT endereco FROM clube_membro_dados LIMIT 1`,
+        sql`SELECT cpf_cifrado FROM clube_membro_dados LIMIT 1`,
+        sql`SELECT * FROM clube_membro_dados LIMIT 1`,
+        sql`SELECT alergenicos FROM clube_membro_alergia LIMIT 1`,
+        sql`UPDATE clube_membro_dados SET ofertas = true WHERE conta_id = ${m.contaId}`,
+        sql`UPDATE clube_membro_alergia SET outra = true WHERE conta_id = ${m.contaId}`,
+        sql`INSERT INTO clube_membro_alergia (conta_id, alergenicos) VALUES (${m.contaId}, ARRAY['soja'])`,
+      ])
+        await expect(q.execute(app)).rejects.toThrow(negado);
+      // O número de membros sai da marca do membro, sem tocar no cadastro: funciona mesmo sem NENHUMA permissão no cadastro
+      // (numa transação desfeita, como erp_app e sem o número da conta).
+      const total = await membrosDoClube(db);
+      const comoApp = await db
+        .transaction()
+        .execute(async (trx) => {
+          await sql`REVOKE ALL ON clube_membro_dados, clube_membro_alergia FROM erp_app`.execute(trx);
+          await sql`REVOKE SELECT (conta_id) ON clube_membro_dados, clube_membro_alergia FROM erp_app`.execute(trx);
+          await sql`SET LOCAL ROLE erp_app`.execute(trx);
+          throw { n: await membrosDoClube(trx) };
+        })
+        .catch((x: { n?: number }) => x.n ?? x);
+      expect(comoApp).toBe(total);
+      // A exclusão a pedido pelo erp_app apaga (acha a linha pelo número da conta).
+      await apagarContaDoCliente(app, m.segredo, { confirmar: true });
+      for (const t of ["clube_membro_dados", "clube_membro_alergia"])
+        expect((await sql<{ n: number }>`SELECT count(*)::int AS n FROM ${sql.table(t)} WHERE conta_id = ${m.contaId}`.execute(db)).rows[0]!.n, t).toBe(0);
+    } finally {
+      await app.destroy();
+    }
+  });
+
+  it("item 7: categoria desativada sai do desconto mesmo guardada na versão, no cálculo e no banco", async () => {
+    const m = await membro();
+    const unidade = (await sql<{ id: number }>`SELECT id FROM site_unidade`.execute(db)).rows[0]!.id;
+    await salvarRegrasDoClube(db, socio, { ...REGRAS_DO_CLUBE, todasAsCategorias: false, categorias: [almoco, doces] });
+    const v = await vigente();
+    try {
+      expect((await descontoDoClubeDaConta(db, unidade, m.contaId, [{ categoriaId: doces, totalCentavos: 2000 }]))?.resultado.descontoCentavos).toBe(100);
+      const bolos = [{ produtoId: bolo, quantidade: 2 }];
+      expect((await erroDoBanco(forjar(m.contaId, { desconto: 200, versao: v, itens: bolos }, db))).message).toBe("desfaz");
+      // Desativada no cadastro (numa transação desfeita no fim, para não mexer nos outros testes): sem desconto.
+      const desativada = await db
+        .transaction()
+        .execute(async (trx) => {
+          await sql`UPDATE categoria SET ativo = false WHERE id = ${doces}`.execute(trx);
+          throw { r: await descontoDoClubeDaConta(trx, unidade, m.contaId, [{ categoriaId: doces, totalCentavos: 2000 }]) };
+        })
+        .catch((x: { r: Awaited<ReturnType<typeof descontoDoClubeDaConta>> }) => x.r);
+      expect([desativada?.resultado.descontoCentavos, desativada?.resultado.motivo]).toEqual([0, "sem_itens_do_clube"]);
+      expect((await sql<{ ativo: boolean }>`SELECT ativo FROM categoria WHERE id = ${doces}`.execute(db)).rows[0]!.ativo).toBe(true);
+      const e = await erroDoBanco(forjar(m.contaId, { desconto: 1, versao: v, itens: bolos, antes: (trx) => sql`UPDATE categoria SET ativo = false WHERE id = ${doces}`.execute(trx).then(() => undefined) }, db));
+      expect(e.message).toMatch(/acima do percentual ou do teto/);
+    } finally {
+      await salvarRegrasDoClube(db, socio, REGRAS_DO_CLUBE);
+    }
   });
 });

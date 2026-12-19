@@ -88,8 +88,9 @@ CREATE TABLE clube_membro_dados (
   cpf_cifrado   text NOT NULL CHECK (length(cpf_cifrado) <= 200 AND cpf_cifrado ~ '^v1\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$'),
   nascimento    date NOT NULL CHECK (nascimento >= date '1900-01-01'),
   cep           text NOT NULL CHECK (cep ~ '^[0-9]{8}$'),
-  -- rua, número, complemento, bairro, cidade e UF.
-  endereco      jsonb NOT NULL CHECK (jsonb_typeof(endereco) = 'object' AND octet_length(endereco::text) <= 1000),
+  -- rua, número, complemento, bairro, cidade e UF. Em bytes: o servidor limita a 1000 com uma resposta amigável; o banco
+  -- aceita até 2000, acima do máximo que os campos permitem (revisão do PR 365: letras de 2 a 4 bytes).
+  endereco      jsonb NOT NULL CHECK (jsonb_typeof(endereco) = 'object' AND octet_length(endereco::text) <= 2000),
   -- Aceitou receber ofertas por notificação do aplicativo (aceite próprio; as campanhas vêm na parte 6).
   ofertas       boolean NOT NULL DEFAULT false,
   atualizado_em timestamptz NOT NULL DEFAULT clock_timestamp()
@@ -178,12 +179,14 @@ ALTER TABLE loja_pedido ADD CONSTRAINT loja_pedido_desconto_tipo_check CHECK (de
 ALTER TABLE loja_pedido ADD CONSTRAINT loja_pedido_clube CHECK ((desconto_tipo IS NOT DISTINCT FROM 'clube') = (clube_versao_id IS NOT NULL));
 
 -- O banco confere o desconto do Clube ao gravar o pedido online (dentro do "Pagar"), como o de funcionário (0080): só de
--- membro ativo, só com a versão que vale agora e ligada, e nunca acima do percentual sobre os produtos nem do teto. As
--- categorias e os horários são do domínio (risco aceito na decisão 0072: o gatilho não refaz item a item).
+-- membro ativo, só com a versão que vale agora e ligada, e nunca acima do percentual nem do teto. A base é a soma dos itens
+-- do próprio pedido (já gravados no "Pagar") que participam: categoria ATIVA e, se a versão não vale para todas, uma das
+-- categorias dela (revisão do PR 365, item 7). O horário é do domínio (risco aceito na decisão 0072).
 CREATE FUNCTION loja_pedido_confere_desconto_clube() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
   v record;
+  v_base bigint;
 BEGIN
   IF NEW.desconto_tipo IS DISTINCT FROM 'clube' THEN
     RETURN NEW;
@@ -195,7 +198,11 @@ BEGIN
   IF v.id IS DISTINCT FROM clube_versao_vigente() OR NOT v.ligado OR v.desconto_pb <= 0 THEN
     RAISE EXCEPTION 'Desconto do Clube com regra que não vale agora: o pedido online não é gravado.' USING ERRCODE = 'check_violation';
   END IF;
-  IF NEW.desconto_centavos > (NEW.subtotal_centavos::bigint * v.desconto_pb) / 10000
+  SELECT coalesce(sum(i.total_centavos), 0) INTO v_base
+  FROM pedido_item i JOIN pedido_rodada r ON r.id = i.rodada_id JOIN produto p ON p.id = i.produto_id JOIN categoria c ON c.id = p.categoria_id
+  WHERE r.pedido_id = NEW.pedido_id AND i.removido_em IS NULL AND c.ativo AND (v.todas_as_categorias OR c.id = ANY(v.categorias));
+  v_base := least(v_base, NEW.subtotal_centavos::bigint);
+  IF NEW.desconto_centavos > (v_base * v.desconto_pb) / 10000
      OR (v.teto_desconto_centavos IS NOT NULL AND NEW.desconto_centavos > v.teto_desconto_centavos) THEN
     RAISE EXCEPTION 'Desconto do Clube acima do percentual ou do teto: o pedido online não é gravado.' USING ERRCODE = 'check_violation';
   END IF;
@@ -207,7 +214,11 @@ CREATE TRIGGER loja_pedido_desconto_clube BEFORE INSERT ON loja_pedido FOR EACH 
 -- 7. Permissões (os papéis de sempre; o papeis.ts reaplica a cada implantação a partir de papeis-regras.ts).
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_app') THEN
-    GRANT SELECT, INSERT, UPDATE ON clube_regras_versao, clube_membro, clube_membro_fim, clube_membro_dados, clube_membro_alergia TO erp_app;
+    GRANT SELECT, INSERT, UPDATE ON clube_regras_versao, clube_membro, clube_membro_fim TO erp_app;
+    -- O cadastro do Clube e as alergias: a gestão não lê nem grava (revisão do PR 365, item 5); só apaga na exclusão a
+    -- pedido, achando a linha pelo número da conta.
+    REVOKE ALL ON clube_membro_dados, clube_membro_alergia FROM erp_app;
+    GRANT SELECT (conta_id) ON clube_membro_dados, clube_membro_alergia TO erp_app;
     GRANT DELETE ON clube_membro_dados, clube_membro_alergia TO erp_app;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'erp_worker') THEN

@@ -23,6 +23,10 @@ export const PERMISSOES_DAS_TABELAS = `
     -- Clube E-MOTION (migração 0090, decisão 0072): o cadastro do membro e as alergias são dado pessoal, apagados quando a
     -- pessoa sai do Clube ou apaga a conta. O worker não precisa deles (nem para ler). As versões das regras e o membro
     -- são só de inserção (gatilhos).
+    -- A gestão (erp_app) não lê nem grava o cadastro do Clube nem as alergias (revisão do PR 365, item 5): conta os membros
+    -- pela marca (clube_membro sem fim). Só apaga na exclusão a pedido, achando a linha pelo número da conta.
+    REVOKE ALL ON clube_membro_dados, clube_membro_alergia FROM erp_app;
+    GRANT SELECT (conta_id) ON clube_membro_dados, clube_membro_alergia TO erp_app;
     GRANT DELETE ON clube_membro_dados, clube_membro_alergia TO erp_app;
     REVOKE ALL ON clube_membro_dados, clube_membro_alergia FROM erp_worker;
     -- CPF do funcionário (migração 0081, decisão 0063): só a gestão (quem cadastra funcionários) lê e grava. O worker não
