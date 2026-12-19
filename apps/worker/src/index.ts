@@ -29,6 +29,10 @@
  * girando. A saúde (/api/saude) e o vigia do servidor avisam os sócios se a batida ficar velha (worker parado ou travado).
  * Loja online (E26 parte 2, decisão 0053): a cada hora (e ao subir), a limpeza curta dos códigos de entrada e das
  * contagens de tentativas (LGPD), mesmo sem movimento na loja.
+ * Avisos no celular da loja online (E28 parte 3, decisão 0071): a cada 5 s, num temporizador próprio (fora do laço da
+ * entrega: nunca atrasa ticket), lê a etapa dos pedidos com aparelho inscrito, cria um aviso por etapa e por inscrição
+ * (chave única: reinício e duas voltas juntas não repetem), manda pelo Web Push (cifrado para o aparelho, assinado com a
+ * chave do servidor) e limpa as inscrições que terminaram. Sem as chaves, só limpa. RC-01: só as tabelas dos avisos.
  */
 import { PgBoss } from "pg-boss";
 import { criarBanco, urlDoBanco } from "@erp/banco";
@@ -38,6 +42,8 @@ import { emissorFiscalDoAmbiente, rodarFiscal } from "@erp/dominio";
 import { BATIDA_A_CADA_MS, baterCoracao, PROCESSO_WORKER } from "@erp/dominio";
 import { conferirTreinoAoLigar } from "@erp/dominio";
 import { conferirPagamentosOnline, limparDadosCurtosDaLoja, marcarCodigosDaLojaVencidos, processarDevolucoesOnline, provedorCartaoDoAmbiente } from "@erp/dominio";
+import { chavesDoWebPush } from "@erp/dominio";
+import { rodarAvisosDaLoja } from "@erp/dominio/loja-avisos-envio";
 
 const log = (nivel: string, mensagem: string, extra: Record<string, unknown> = {}) =>
   console.log(JSON.stringify({ quando: new Date().toISOString(), processo: "worker", nivel, mensagem, ...extra }));
@@ -399,6 +405,33 @@ function voltaDosCodigosDaLoja() {
 }
 voltaDosCodigosDaLoja();
 const relogioDosCodigosDaLoja = setInterval(voltaDosCodigosDaLoja, CODIGOS_DA_LOJA_A_CADA_MS);
+// Avisos no celular da loja online (E28 parte 3, decisão 0071): a cada 5 s (e ao subir), nunca duas voltas juntas. O motivo
+// de estar desligado vai ao log; a chave, nunca.
+const webPush = chavesDoWebPush();
+log("info", webPush.chaves ? "avisos no celular ligados" : "avisos no celular desligados", { motivo: webPush.motivo });
+const AVISOS_A_CADA_MS = 5_000;
+let avisosEmAndamento: Promise<void> | null = null;
+let erroDosAvisos = { texto: "", em: 0 };
+function voltaDosAvisos() {
+  if (saindo || avisosEmAndamento) return;
+  avisosEmAndamento = rodarAvisosDaLoja(db, webPush.chaves)
+    .then((r) => {
+      if (r.criados + r.enviados + r.falhas + r.recusados + r.chaveRecusada + r.chaveEmEspera + r.voltaram + r.desistiu + r.encerradas > 0)
+        // A chave recusada (401/403) é erro de operação: o par do servidor não é o das inscrições (kit de recuperação). Em
+        // massa (mais da metade das inscrições), nenhuma é encerrada e os sócios recebem o alerta.
+        log(r.desistiu + r.chaveRecusada + r.chaveEmEspera > 0 || r.chaveRecusadaEmMassa ? "erro" : "info", "avisos no celular", r);
+    })
+    .catch((erro: unknown) => {
+      const texto = erro instanceof Error ? erro.message : String(erro);
+      if (texto !== erroDosAvisos.texto || Date.now() - erroDosAvisos.em > 60_000) {
+        log("erro", "falha nos avisos no celular", { erro: texto });
+        erroDosAvisos = { texto, em: Date.now() };
+      }
+    })
+    .finally(() => (avisosEmAndamento = null));
+}
+voltaDosAvisos();
+const relogioDosAvisos = setInterval(voltaDosAvisos, AVISOS_A_CADA_MS);
 log("info", "worker no ar", { fuso });
 
 for (const sinal of ["SIGINT", "SIGTERM"] as const) {
@@ -415,6 +448,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(relogioDoFiscal);
     clearInterval(relogioDaLimpezaDaLoja);
     clearInterval(relogioDosCodigosDaLoja);
+    clearInterval(relogioDosAvisos);
     await Promise.all([
       boss.stop({ graceful: true, timeout: 20000 }),
       voltaEmAndamento,
@@ -427,6 +461,7 @@ for (const sinal of ["SIGINT", "SIGTERM"] as const) {
       fiscalEmAndamento,
       limpezaEmAndamento,
       codigosEmAndamento,
+      avisosEmAndamento,
     ]);
     await db.destroy();
     process.exit(0);

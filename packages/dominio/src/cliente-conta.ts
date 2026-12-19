@@ -42,6 +42,7 @@ import { convenioForaDaLojaOnline, descontoDoConvenio, type RegrasDoConvenio } f
 import { ErroDeRegra } from "./erros";
 import { reservarTentativa, resumoCurto, type ChaveDaTentativa } from "./limite-tentativa";
 import { novoLinkDoPedidoDaConta, pedidosDaConta } from "./loja-acompanhar";
+import { encerrarAvisosDaConta } from "./loja-avisos";
 import { LINHAS_NO_CARRINHO, type EnderecoDeEntrega, type ItemNoCarrinho } from "./loja-online-comum";
 import { esquemaEmail, esquemaEndereco, esquemaItem, esquemaTelefone, id, texto, validar } from "./loja-online-esquemas";
 import { FORMATO_DO_CODIGO_DA_LOJA, normalizarCodigoDaLoja } from "./loja-codigo-comum";
@@ -362,6 +363,8 @@ export async function sairDaContaDoCliente(db: Banco, segredo: unknown): Promise
   const c = await contaDaSessao(db, segredo);
   if (c) {
     await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE id = ${c.sessaoId} AND encerrada_em IS NULL`.execute(db);
+    // Os avisos no celular dos pedidos da conta neste aparelho param na hora (decisão 0071).
+    await encerrarAvisosDaConta(db, { sessaoId: c.sessaoId });
     await evento(db, c.contaId, "saiu");
   }
   return { ok: true };
@@ -371,6 +374,8 @@ export async function sairDaContaDoCliente(db: Banco, segredo: unknown): Promise
 export async function sairDeTodosOsAparelhos(db: Banco, segredo: unknown): Promise<{ ok: true }> {
   const { contaId } = await exigirConta(db, segredo);
   await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(db);
+  // Os avisos no celular dos pedidos da conta, em todos os aparelhos, param na hora (decisão 0071).
+  await encerrarAvisosDaConta(db, { contaId });
   await evento(db, contaId, "saiu_de_todos");
   return { ok: true };
 }
@@ -396,6 +401,8 @@ export async function apagarContaDoCliente(db: Banco, segredo: unknown, dados: u
     await sql`DELETE FROM limite_publico WHERE chave LIKE ${`%${h}%`}`.execute(trx);
     await sql`DELETE FROM cliente_dados WHERE conta_id = ${contaId}`.execute(trx);
     await sql`UPDATE cliente_sessao SET encerrada_em = now() WHERE conta_id = ${contaId} AND encerrada_em IS NULL`.execute(trx);
+    // Os avisos no celular dos pedidos da conta param (o worker apaga o endereço e as chaves dos aparelhos; decisão 0071).
+    await encerrarAvisosDaConta(trx, { contaId });
     await sql`INSERT INTO cliente_conta_fim (conta_id) VALUES (${contaId}) ON CONFLICT DO NOTHING`.execute(trx);
     // Com a conta já apagada (dados fora, fim gravado): os vínculos (funcionário e convênio, com as decisões e os fins) e,
     // nas tentativas do código de funcionário, o número da conta (o resto fica; o limite total continua contando).

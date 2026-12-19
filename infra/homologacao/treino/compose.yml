@@ -103,6 +103,8 @@ services:
       # Pagamento online do treino (E27, decisão 0057): o Pix de simulação (o único no treino) assina o aviso com um
       # segredo só dele; o "Simular pagamento (teste)" funciona sem código (o treino é de mentira e fechado pela porta).
       ERP_PIX_SIMULADOR_SEGREDO: ${ERP_TREINO_PIX_SIMULADOR_SEGREDO:?}
+      # Avisos no celular (decisão 0071, H8 revista em 19/12): só a pública do par DO TREINO (o treino.sh gera).
+      ERP_WEB_PUSH_CHAVE_PUBLICA: ${ERP_TREINO_WEB_PUSH_CHAVE_PUBLICA:-}
 
   worker-treino:
     <<: *app
@@ -114,6 +116,10 @@ services:
       ERP_AMBIENTE: treino
       DATABASE_URL: postgres://erp_worker:${ERP_TREINO_SENHA_WORKER}@banco-treino:5432/erp_treino
       ERP_CHAVE_SEGREDOS: ${ERP_TREINO_CHAVE_SEGREDOS}
+      # Avisos no celular do treino (decisão 0071, H8 revista em 19/12): o par DO TREINO e o contato da assinatura.
+      ERP_WEB_PUSH_CHAVE_PRIVADA: ${ERP_TREINO_WEB_PUSH_CHAVE_PRIVADA:-}
+      ERP_WEB_PUSH_CHAVE_PUBLICA: ${ERP_TREINO_WEB_PUSH_CHAVE_PUBLICA:-}
+      ERP_WEB_PUSH_CONTATO: https://loja-treino.${ERP_DOMINIO:?}
 
 networks:
   interna: {}

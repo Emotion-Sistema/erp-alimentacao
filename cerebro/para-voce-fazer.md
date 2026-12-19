@@ -4,6 +4,19 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [x] (19/12) Hipóteses H1 a H10 da decisão 0071 (avisos no celular): respondidas em 19/12, "de resto tudo ok", com a H8
+  mudada ("Treino deve simular tudo": o treino passa a ter os avisos no celular, com chaves só dele).
+- [ ] 👉 (19/12) Responder à H11 da decisão 0071 (nova): "ok" ou o que quer mudar. Se o servidor de push recusar a chave
+  do nosso servidor, a inscrição só é encerrada na segunda recusa seguida, 15 min depois; se a recusa vier em mais da
+  metade das inscrições ao mesmo tempo, nenhuma é encerrada e os sócios recebem o alerta "Avisos no celular recusados"
+  (no máximo a cada 6 h).
+- [ ] 👉 (19/12) Depois de juntar a E28 parte 3, testar na homologação com o celular Android: (1) fazer um pedido, na
+  página do pedido tocar "Avisar no celular" e permitir; (2) pagar com "Simular pagamento (teste)" e fechar a página:
+  chega "Pedido de (seu nome): pagamento confirmado"; (3) na gestão, tocar no tablet da cozinha Em preparo, depois Pronto
+  e, no atendimento, Peguei: chegam os avisos; (4) tocar no aviso: abre o pedido; (5) no iPhone, só com o aplicativo na
+  Tela de Início (Compartilhar, Adicionar à Tela de Início) e aberto pelo ícone; (6) o mesmo no treino (loja-treino),
+  que agora também tem os avisos.
+
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
   número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche
   sozinho, o botão "Usar o último endereço (bairro Y)" mostra só o bairro e a rua aparece depois do toque; fica 30 dias).

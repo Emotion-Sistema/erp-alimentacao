@@ -71,6 +71,35 @@ for variavel in ERP_PIX_SIMULADOR_SEGREDO ERP_PIX_SIMULADOR_CODIGO; do
   fi
 done
 
+# Avisos no celular da loja online (E28 parte 3, decisão 0071): o par de chaves do Web Push (VAPID), gerado uma vez se o
+# servidor ainda não tem. A privada só vai para o worker; a pública, para a loja (e o navegador). Ficam só no arquivo de
+# segredos (só root lê); nada vai para o log. Cópia de infra/homologacao/chaves-web-push.sh (este arquivo roda sozinho).
+chaves_web_push() {
+  local der
+  der="$(mktemp)"
+  if ! openssl ecparam -name prime256v1 -genkey -noout -outform DER -out "$der" 2>/dev/null \
+     || [ "$(wc -c < "$der")" -ne 121 ] \
+     || [ "$(head -c 7 "$der" | od -An -tx1 | tr -d ' \n')" != 30770201010420 ] \
+     || [ "$(tail -c +40 "$der" | head -c 18 | od -An -tx1 | tr -d ' \n')" != a00a06082a8648ce3d030107a14403420004 ]; then
+    rm -f "$der"
+    return 1
+  fi
+  echo "ERP_WEB_PUSH_CHAVE_PRIVADA=$(tail -c +8 "$der" | head -c 32 | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+  echo "ERP_WEB_PUSH_CHAVE_PUBLICA=$(tail -c 65 "$der" | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+  rm -f "$der"
+}
+if [ -f "$SEGREDOS" ] && ! grep -q "^ERP_WEB_PUSH_CHAVE_PRIVADA=" "$SEGREDOS"; then
+  if par="$(chaves_web_push)"; then
+    # Uma pública sozinha (sem a privada) não serve: sai antes de gravar o par novo.
+    sed -i '/^ERP_WEB_PUSH_CHAVE_PUBLICA=/d' "$SEGREDOS"
+    echo "$par" >> "$SEGREDOS"
+    log "chaves do Web Push criadas"
+  else
+    log "não consegui gerar as chaves do Web Push agora (avisos no celular desligados); tento de novo no próximo minuto"
+  fi
+  unset par
+fi
+
 # Backup contínuo ligado (E22, decisão 0049): o banco vem com a peça infra/backup/compose.yml. Sem o arquivo, nada muda.
 BACKUP_ENV="$RAIZ/segredos/backup.env"
 compose() { # compose <versao> <args...>

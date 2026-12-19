@@ -193,6 +193,9 @@ const REGRAS: Readonly<Record<string, Omit<Regra, "destinos"> & { destinos: read
   "operacao.worker": { icone: "chama", titulo: "Serviço de fundo parado", comoSai: "mao", destinos: [] },
   "operacao.outbox": { icone: "chama", titulo: "Pedidos sem chegar à cozinha", comoSai: "mao", destinos: [] },
   "operacao.normal": { icone: "sino", titulo: "Voltou ao normal", comoSai: "mao", destinos: [] },
+  // Avisos no celular da loja online (decisão 0071): o servidor de push recusou a chave deste servidor em mais da metade
+  // das inscrições (o par do Web Push não é o do kit de recuperação?). Vem do worker, não do vigia.
+  "operacao.avisos_chave": { icone: "escudo", titulo: "Avisos no celular recusados", comoSai: "mao", destinos: [] },
 };
 
 /** Tipos que só saem da lista com a ação feita ou com "Dar ciência" (o servidor recusa "Resolver"). */

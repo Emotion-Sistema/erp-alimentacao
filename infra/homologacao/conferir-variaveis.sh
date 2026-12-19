@@ -36,6 +36,91 @@ while read -r v; do
   grep -q "^$v=" "$TEMP/homologacao/segredos/erp.env" || falta "$v: exigida em infra/homologacao/compose.yml e o atualizar.sh não cria num servidor antigo"
   grep -qE "^$v=|'\^$v='" "$AQUI/preparar-servidor.sh" || falta "$v: exigida em infra/homologacao/compose.yml e o preparar-servidor.sh não cria"
 done < <(exigidas "$AQUI/compose.yml")
+# Avisos no celular (decisão 0071): as chaves do Web Push são opcionais no compose (sem elas, os avisos ficam desligados e
+# nada mais para), então não entram na lista acima; mas o atualizador e o preparo do servidor têm de criá-las.
+for v in ERP_WEB_PUSH_CHAVE_PRIVADA:43 ERP_WEB_PUSH_CHAVE_PUBLICA:87; do
+  valor="$(sed -n "s/^${v%%:*}=//p" "$TEMP/homologacao/segredos/erp.env")"
+  [ "${#valor}" = "${v##*:}" ] || falta "${v%%:*}: o atualizar.sh não criou (ou criou com outro tamanho) num servidor antigo"
+done
+grep -q 'chaves_web_push >> "$RAIZ/segredos/erp.env"' "$AQUI/preparar-servidor.sh" || falta "ERP_WEB_PUSH_CHAVE_*: o preparar-servidor.sh não cria"
+
+# 1b. O kit de recuperação (revisão do PR 363, item 3): leva a chave dos segredos e o par do Web Push; colado num servidor
+#     novo (que o preparo criou com chaves novas), deixa as três iguais às do original e não mexe em mais nada.
+# shellcheck source=infra/backup/kit.sh
+. "$PWD/infra/backup/kit.sh"
+original="$TEMP/homologacao/segredos/erp.env"
+for v in ERP_CHAVE_SEGREDOS ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA; do
+  linhas_do_kit "$original" | grep -q "^$v=" || falta "$v: não vai no kit de recuperação (infra/backup/kit.sh)"
+done
+grep -q 'linhas_do_kit "$RAIZ/segredos/erp.env"' "$AQUI/erp" || falta "o 'erp backup kit' não mostra as linhas do kit (infra/backup/kit.sh)"
+novo="$TEMP/novo.env"
+# shellcheck source=infra/homologacao/chaves-web-push.sh
+. "$AQUI/chaves-web-push.sh"
+{ echo "ERP_DOMINIO=novo.exemplo"; echo "ERP_SENHA_POSTGRES=senha-do-novo"; echo "ERP_CHAVE_SEGREDOS=chave-do-novo"; chaves_web_push; } >"$novo"
+{ echo "----- só estas linhas -----"; linhas_do_kit "$original"; echo "-----"; } | colar_kit "$novo" 2>/dev/null || falta "colar_kit recusou o kit do original"
+[ "$(linhas_do_kit "$novo")" = "$(linhas_do_kit "$original")" ] || falta "colar_kit: as chaves do servidor novo não ficaram iguais às do original"
+grep -qx 'ERP_SENHA_POSTGRES=senha-do-novo' "$novo" && grep -qx 'ERP_DOMINIO=novo.exemplo' "$novo" || falta "colar_kit mexeu no que não é do kit"
+[ "$(stat -c %a "$novo")" = 600 ] || falta "colar_kit: o erp.env ficou sem a permissão 600"
+antes="$(sha256sum "$novo")"
+for ruim in "ERP_SENHA_POSTGRES=trocada" "ERP_WEB_PUSH_CHAVE_PRIVADA=$(linhas_do_kit "$original" | sed -n 's/^ERP_WEB_PUSH_CHAVE_PRIVADA=//p')" 'ERP_CHAVE_SEGREDOS=x;rm -rf /' "texto qualquer"; do
+  printf '%s\n' "$ruim" | colar_kit "$novo" 2>/dev/null && falta "colar_kit aceitou uma linha que não devia: ${ruim%%=*}"
+done
+[ "$(sha256sum "$novo")" = "$antes" ] || falta "colar_kit mexeu no arquivo ao recusar"
+# Revisão do PR 363, rodada 2, item 1: o nome tem de ser EXATAMENTE um dos três. Um nome com espaço feito de nomes do kit
+# (antes passava, dizia "kit colado" e não gravava nada), espaço antes ou depois, o mesmo nome duas vezes, ou uma linha
+# ruim depois de uma boa: falha, diz qual linha, e o arquivo não muda.
+privada_do_kit="$(linhas_do_kit "$original" | sed -n 's/^ERP_WEB_PUSH_CHAVE_PRIVADA=//p')"
+for ruim in "ERP_CHAVE_SEGREDOS ERP_WEB_PUSH_CHAVE_PRIVADA=abc" "ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA=abc" \
+  " ERP_CHAVE_SEGREDOS=abc" "ERP_CHAVE_SEGREDOS =abc" "ERP_CHAVE_SEGREDOS=abc"$'\n'"ERP_CHAVE_SEGREDOS=def" \
+  "ERP_CHAVE_SEGREDOS=abc"$'\n'"ERP_SENHA_APP=trocada"; do
+  if saida="$(printf '%s\n' "$ruim" | colar_kit "$novo" 2>&1)"; then
+    falta "colar_kit aceitou: $(head -1 <<<"$ruim" | cut -c1-40)"
+  fi
+  grep -qE '^a linha [0-9]+ ' <<<"$saida" || falta "colar_kit recusou sem dizer qual linha: $saida"
+  ! grep -qF "$privada_do_kit" <<<"$saida" || falta "colar_kit mostrou um valor na tela"
+done
+[ "$(sha256sum "$novo")" = "$antes" ] || falta "colar_kit mexeu no arquivo ao recusar um nome que não é exatamente do kit"
+# A confirmação lista só o que foi gravado (conferido no arquivo).
+saida="$({ echo "----- só estas linhas -----"; linhas_do_kit "$original"; echo "-----"; } | colar_kit "$novo" 2>&1)" || falta "colar_kit recusou o kit inteiro"
+[ "$saida" = "kit colado em $novo: ERP_CHAVE_SEGREDOS ERP_WEB_PUSH_CHAVE_PRIVADA ERP_WEB_PUSH_CHAVE_PUBLICA" ] || falta "colar_kit: confirmação errada: $saida"
+saida="$(echo "ERP_CHAVE_SEGREDOS=c2VncmVkby1kby1raXQ=" | colar_kit "$novo" 2>&1)" || falta "colar_kit recusou só a chave dos segredos"
+[ "$saida" = "kit colado em $novo: ERP_CHAVE_SEGREDOS" ] || falta "colar_kit: a confirmação listou o que não foi colado: $saida"
+grep -qx 'ERP_CHAVE_SEGREDOS=c2VncmVkby1kby1raXQ=' "$novo" || falta "colar_kit não gravou a chave dos segredos"
+# Item 3: o temporário ao lado do erp.env sai em qualquer saída antes da troca (o "mv" falhou; um kill no meio).
+antes="$(sha256sum "$novo")"
+# Um "mv" que falha e um "chmod" que mata quem o chamou (o kill no meio), só no PATH desta chamada.
+mkdir -p "$TEMP/mv-falha" "$TEMP/chmod-mata"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$TEMP/mv-falha/mv"
+printf '#!/usr/bin/env bash\nkill -TERM "$PPID"\n' >"$TEMP/chmod-mata/chmod"
+command chmod 755 "$TEMP/mv-falha/mv" "$TEMP/chmod-mata/chmod"
+echo "ERP_CHAVE_SEGREDOS=b3V0cmE=" | PATH="$TEMP/mv-falha:$PATH" colar_kit "$novo" 2>/dev/null && falta "colar_kit disse ok com o mv falhando"
+echo "ERP_CHAVE_SEGREDOS=b3V0cmE=" | PATH="$TEMP/chmod-mata:$PATH" colar_kit "$novo" 2>/dev/null && falta "colar_kit disse ok depois de um kill no meio"
+[ "$(sha256sum "$novo")" = "$antes" ] || falta "colar_kit mexeu no erp.env sem conseguir trocar"
+sobras="$(find "$TEMP" -maxdepth 1 -name 'novo.env.*' | wc -l)"
+[ "$sobras" = 0 ] || falta "colar_kit deixou $sobras temporário(s) do erp.env para trás"
+# Item 2: no terminal, nada do que se cola aparece (read -s); só "recebida: NOME". Um terminal de mentira (pty).
+python3 - "$PWD/infra/backup/kit.sh" "$novo" "$(linhas_do_kit "$original")" "$privada_do_kit" <<'PY' || falta "colar_kit mostrou no terminal o que foi colado (ou não leu do terminal)"
+import os, pty, sys, time
+kit, arq, linhas, segredo = sys.argv[1:5]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", "-c", '. "$0"; colar_kit "$1"', kit, arq])
+time.sleep(0.5)
+os.write(fd, (linhas + "\n\n").encode())
+saida = b""
+while True:
+    try:
+        b = os.read(fd, 4096)
+    except OSError:
+        break
+    if not b:
+        break
+    saida += b
+_, codigo = os.waitpid(pid, 0)
+texto = saida.decode(errors="replace")
+ok = codigo == 0 and segredo not in texto and "recebida: ERP_WEB_PUSH_CHAVE_PRIVADA" in texto and "kit colado" in texto
+sys.exit(0 if ok else 1)
+PY
 
 # 2. Treino antigo: o treino.sh cria as senhas antes de qualquer compose; o docker de mentira só diz que a rede existe
 #    e recusa o resto, e o treino.sh para logo depois das senhas.
@@ -50,6 +135,21 @@ PATH="$TEMP/bin:$PATH" ERP_RAIZ="$TEMP/treino" bash "$AQUI/treino/treino.sh" atu
 while read -r v; do
   grep -q "^$v=" "$TEMP/treino/segredos/treino.env" || falta "$v: exigida em infra/homologacao/treino/compose.yml e o treino.sh não cria num treino.env antigo"
 done < <(exigidas "$AQUI/treino/compose.yml")
+# Avisos no celular no treino (decisão 0071, H8 revista em 19/12: "Treino deve simular tudo"): o treino.sh cria o par do
+# Web Push DO TREINO num treino.env antigo (opcional no compose, por isso fora da lista acima), um par de verdade (a
+# pública sai da privada) e diferente de qualquer outro; e o compose do treino entrega a pública à loja e o par ao worker.
+pt="$(sed -n 's/^ERP_TREINO_WEB_PUSH_CHAVE_PUBLICA=//p' "$TEMP/treino/segredos/treino.env")"
+vt="$(sed -n 's/^ERP_TREINO_WEB_PUSH_CHAVE_PRIVADA=//p' "$TEMP/treino/segredos/treino.env")"
+[ "${#vt}" = 43 ] && [ "${#pt}" = 87 ] || falta "ERP_TREINO_WEB_PUSH_CHAVE_*: o treino.sh não criou o par (ou criou com outro tamanho) num treino.env antigo"
+if [ "${#vt}" = 43 ]; then
+  derivada="$(node -e 'const e = require("node:crypto").createECDH("prime256v1"); e.setPrivateKey(Buffer.from(process.argv[1], "base64url")); console.log(e.getPublicKey("base64url"))' "$vt")"
+  [ "$derivada" = "$pt" ] || falta "ERP_TREINO_WEB_PUSH_CHAVE_*: a pública do treino não é a da privada"
+fi
+[ "$(grep -c "^ERP_TREINO_WEB_PUSH_CHAVE_PRIVADA=" "$TEMP/treino/segredos/treino.env")" = 1 ] || falta "o treino.sh gravou o par do Web Push mais de uma vez"
+PATH="$TEMP/bin:$PATH" ERP_RAIZ="$TEMP/treino" bash "$AQUI/treino/treino.sh" atualizar >/dev/null 2>&1 || true
+[ "$(sed -n 's/^ERP_TREINO_WEB_PUSH_CHAVE_PRIVADA=//p' "$TEMP/treino/segredos/treino.env")" = "$vt" ] || falta "o treino.sh trocou o par do Web Push do treino num segundo atualizar"
+grep -q 'ERP_WEB_PUSH_CHAVE_PUBLICA: ${ERP_TREINO_WEB_PUSH_CHAVE_PUBLICA:-}' "$AQUI/treino/compose.yml" || falta "o compose do treino não entrega a chave pública do Web Push à loja"
+grep -q 'ERP_WEB_PUSH_CHAVE_PRIVADA: ${ERP_TREINO_WEB_PUSH_CHAVE_PRIVADA:-}' "$AQUI/treino/compose.yml" || falta "o compose do treino não entrega a chave privada do Web Push ao worker"
 
 if [ "$erros" -gt 0 ]; then
   echo "CONFERÊNCIA DAS VARIÁVEIS FALHOU ($erros). Toda variável nova com \":?\" no compose precisa ser criada pelo"
