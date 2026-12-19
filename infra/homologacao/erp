@@ -49,12 +49,14 @@ case "${1:-ajuda}" in
         echo; echo "----- só estas linhas de /opt/erp/segredos/erp.env (no servidor novo: erp backup colar-kit) -----"
         linhas_do_kit "$RAIZ/segredos/erp.env"; echo "-----" ;;
       # Servidor novo (LEIA-ME.md do backup, situação A, passo 3): cola as linhas do kit no erp.env, trocando as que o
-      # preparo criou. Lê da entrada até uma linha vazia.
+      # preparo criou. Lê do terminal SEM ECO (read -s, no kit.sh) até uma linha vazia: os valores não aparecem na tela,
+      # só o nome de cada linha recebida. Linha que não é do kit: falha, dizendo qual, sem trocar nada.
       colar-kit)
         # shellcheck source=infra/backup/kit.sh
         . "$CODIGO/infra/backup/kit.sh"
-        echo "Cole as linhas do kit (ERP_CHAVE_SEGREDOS e as duas ERP_WEB_PUSH_CHAVE_*) e aperte Enter numa linha vazia:"
-        colar_kit "$RAIZ/segredos/erp.env" </dev/tty ;;
+        echo "Cole as linhas do kit (ERP_CHAVE_SEGREDOS e as duas ERP_WEB_PUSH_CHAVE_*) e aperte Enter numa linha vazia."
+        echo "O que você colar NÃO aparece na tela (de propósito); aparece só o nome de cada linha recebida."
+        colar_kit "$RAIZ/segredos/erp.env" </dev/tty || exit 1 ;;
       *) echo "uso: erp backup situacao | agora [completo|diferencial] | verificar | restaurar --ultimo|--ate \"AAAA-MM-DD HH:MM\" [...] | proteger | ligar | kit | colar-kit"; exit 1 ;;
     esac ;;
   vigia) bash "$CODIGO/infra/backup/vigia.sh" ;;

@@ -13,7 +13,10 @@
  * - Ao abrir a página com os avisos ligados, o aparelho confere a inscrição do navegador: se ela não existe mais, ou foi
  *   feita com outra chave do servidor (o par foi trocado, ex.: servidor restaurado sem o kit; o servidor de push recusa e
  *   o worker encerra a inscrição, motivo "chave_recusada"), a ligação sai e a página oferece de novo "Avisar no celular"
- *   (revisão do PR 363, item 3).
+ *   (revisão do PR 363, item 3). E pergunta ao servidor se a inscrição de AGORA do navegador (o endereço dela) está ligada
+ *   a ESTE pedido (revisão do PR 363, rodada 2, item 7): a inscrição do navegador pode ter sido refeita com outro endereço
+ *   (ligada a outro pedido) ou terminada no servidor; a mesma chave não basta para dizer "ligado". A resposta é só sim ou
+ *   não (o servidor compara o resumo do endereço). Sem resposta (rede, limite), fica como estava.
  */
 import { useEffect, useState } from "react";
 import type { PedidoOnlinePublico } from "@erp/dominio/loja-pagamento";
@@ -41,14 +44,31 @@ async function servicoPronto(): Promise<ServiceWorkerRegistration> {
   ]);
 }
 
-/** O navegador ainda tem a inscrição dos avisos, feita com a chave pública de agora do servidor. */
-async function inscricaoComEstaChave(chave: string): Promise<boolean> {
+/**
+ * Os avisos deste pedido ainda chegam a este navegador: ele tem a inscrição, feita com a chave pública de agora do
+ * servidor, e o servidor diz que ESTA inscrição (pelo endereço) está ligada a este pedido.
+ */
+async function avisosAindaLigados(segredo: string, chave: string): Promise<boolean> {
+  let endpoint: string;
   try {
     const reg = await navigator.serviceWorker.getRegistration();
     const inscricao = await reg?.pushManager.getSubscription();
-    return !!inscricao && mesmaChave(inscricao.options.applicationServerKey, deBase64url(chave));
+    if (!inscricao || !mesmaChave(inscricao.options.applicationServerKey, deBase64url(chave))) return false;
+    endpoint = inscricao.endpoint;
   } catch {
     // Não deu para conferir: fica como estava (o worker encerra a inscrição se o servidor de push recusar).
+    return true;
+  }
+  try {
+    const r = await fetch(`/api/loja/pedido/${encodeURIComponent(segredo)}/avisos/conferir`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ endpoint }),
+    });
+    if (!r.ok) return true;
+    const j = (await r.json().catch(() => ({}))) as { ligados?: unknown };
+    return j.ligados !== false;
+  } catch {
     return true;
   }
 }
@@ -76,8 +96,9 @@ export function AvisarNoCelular({ segredo, pedido }: { segredo: string; pedido: 
         if (!r.ok || typeof j.chave !== "string") return setEstado("escondido");
         setChave(j.chave);
         let ligado = !!(await ligacaoDoAviso(segredo, geracaoDaAba()));
-        if (ligado && !(await inscricaoComEstaChave(j.chave))) {
-          // A inscrição deste navegador acabou ou é de outra chave do servidor: os avisos não chegam mais aqui.
+        if (ligado && !(await avisosAindaLigados(segredo, j.chave))) {
+          // A inscrição deste navegador acabou, é de outra chave do servidor ou não é a deste pedido: os avisos deste
+          // pedido não chegam mais aqui.
           await esquecerLigacaoDoAviso(segredo);
           ligado = false;
           if (!parado) setMensagem(AVISOS_ACABARAM);

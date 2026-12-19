@@ -6,7 +6,8 @@
  * Cobre: a inscrição (só com o link certo; pedido da conta só com a conta dona; pedido terminado não; o mesmo aparelho uma
  * vez; teto de aparelhos; só servidores de push conhecidos), o envio (um aviso por etapa e por inscrição, nunca repetido,
  * nem em voltas juntas; etapa pulada e etapa velha; o que a pessoa já viu), as novas tentativas, a inscrição que o servidor
- * de push recusa (410/404), o link que vence, a saída da conta, a limpeza dos dados do aparelho, o conteúdo mínimo e o
+ * de push recusa (410/404) e a que recusa a chave (401/403: só a segunda seguida encerra; em massa, nenhuma, e alerta), o
+ * link que vence, a saída da conta, a limpeza dos dados do aparelho, o conteúdo mínimo e o
  * RC-01 (nenhuma escrita fora das tabelas dos avisos).
  */
 import { createECDH, randomUUID } from "node:crypto";
@@ -574,6 +575,45 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     }
   });
 
+  it("a trava da inscrição (FOR UPDATE): um worker com a etapa VELHA (leu 'em preparo' antes da cozinha marcar 'pronto') espera o outro e não cria o aviso velho (revisão do PR 363, rodada 2, item 5)", async () => {
+    const p = await pagar({ receber: "entrega" });
+    const { ref } = await inscrever(p.segredo);
+    await confirmar(p.segredo);
+    await volta();
+    await tocar(p.pedidoId, "preparo");
+    const { id } = await inscricao(ref);
+    // O worker A já leu "pronto" e está no meio da transação dele: travou a inscrição e criou o aviso do "pronto" (ainda
+    // sem gravar de vez). O worker B leu a etapa um instante antes: "em preparo".
+    let soltar!: () => void;
+    const solto = new Promise<void>((ok) => (soltar = ok));
+    let travou!: () => void;
+    const travada = new Promise<void>((ok) => (travou = ok));
+    const a = db.transaction().execute(async (trx) => {
+      await sql`SELECT 1 FROM loja_aviso_inscricao WHERE id = ${id} FOR UPDATE`.execute(trx);
+      await sql`INSERT INTO loja_aviso_envio (inscricao_id, etapa) VALUES (${id}, 'pronto')`.execute(trx);
+      travou();
+      await solto;
+    });
+    await travada;
+    let bTerminou = false;
+    const b = prepararAvisos(worker).then((r) => ((bTerminou = true), r));
+    // Com a trava, B fica esperando A (o PostgreSQL mostra a espera); sem ela, B termina sozinho e grava o aviso velho.
+    for (let i = 0; i < 100 && !bTerminou; i++) {
+      const esperando = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()
+        AND query LIKE '%loja_aviso_inscricao%FOR UPDATE%'`.execute(db)).rows[0]!.n;
+      if (esperando > 0) break;
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+    soltar();
+    await a;
+    await b;
+    // B, depois da trava, leu que o "pronto" já existe: não criou o "em preparo" (que sairia DEPOIS do "pronto").
+    expect((await envios(ref)).map((e) => [e.etapa, e.situacao])).toEqual([
+      ["pago", "enviado"],
+      ["pronto", "pendente"],
+    ]);
+  });
+
   it("etapa pulada (pago direto a pronto): só a de agora; aviso pendente que ficou para trás vira 'superado'; a cozinha desfez: nada para trás", async () => {
     const p = await pagar({ receber: "entrega" });
     const { ref, aparelho } = await inscrever(p.segredo);
@@ -699,27 +739,105 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     }
   });
 
-  it("o servidor de push recusa a CHAVE deste servidor (401 ou 403: o par foi trocado): a inscrição termina com motivo próprio, sem novas tentativas (revisão do PR 363, item 3)", async () => {
+  it("401/403 do servidor de push: só encerra com a SEGUNDA resposta seguida, noutra volta e 15 min depois; com outra resposta no meio, não (revisão do PR 363, rodada 2, item 4)", async () => {
     for (const codigo of [401, 403]) {
+      // Três inscrições ativas; só uma recebe 401/403 (não é "em massa").
       const p = await pagar({ receber: "retirada" });
       const { ref, aparelho } = await inscrever(p.segredo);
+      const outras = [await pagar({ receber: "retirada" }), await pagar({ receber: "retirada" })];
+      for (const o of outras) await inscrever(o.segredo);
       await confirmar(p.segredo);
       let chamadas = 0;
-      push.responder = () => (chamadas++, codigo);
+      push.responder = (endpoint) => (endpoint === aparelho.inscricao.endpoint ? (chamadas++, codigo) : 201);
+      const v1 = await volta();
+      expect(v1).toMatchObject({ chaveEmEspera: 1, chaveRecusada: 0, chaveRecusadaEmMassa: null });
+      expect(await envios(ref)).toEqual([{ etapa: "pago", situacao: "pendente", tentativas: 1, resposta: codigo }]);
+      expect((await inscricao(ref)).motivo).toBeNull();
+      // A segunda tentativa só daqui a 15 min (outra volta, com intervalo): agora, nada sai.
+      const espera = (await sql<{ s: number }>`SELECT extract(epoch FROM e.proxima_em - clock_timestamp())::int AS s FROM loja_aviso_envio e JOIN loja_aviso_inscricao i ON i.id = e.inscricao_id WHERE i.ref = ${ref}`.execute(db)).rows[0]!.s;
+      expect(espera).toBeGreaterThan(14 * 60);
       await volta();
       expect(chamadas).toBe(1);
-      expect(await envios(ref)).toEqual([{ etapa: "pago", situacao: "sem_inscricao", tentativas: 1, resposta: codigo }]);
+      // A segunda seguida: encerra ("chave_recusada"), os dados do aparelho saem.
+      await tentarJa(ref);
+      expect(await volta()).toMatchObject({ chaveRecusada: 1, chaveEmEspera: 0 });
+      expect(chamadas).toBe(2);
+      expect(await envios(ref)).toEqual([{ etapa: "pago", situacao: "sem_inscricao", tentativas: 2, resposta: codigo }]);
       expect(await inscricao(ref)).toMatchObject({ motivo: "chave_recusada", endpoint: null, p256dh: null, auth: null });
       // As etapas seguintes não criam aviso nem chamam o servidor de push de novo.
       push.responder = () => 201;
       await tocar(p.pedidoId, "preparo");
-      await tentarJa(ref);
       await volta();
       await volta();
-      expect(chamadas).toBe(1);
+      expect(chamadas).toBe(2);
       expect(push.textosDe(aparelho)).toEqual([]);
-      expect(await envios(ref)).toHaveLength(1);
     }
+    // 401, depois 503, depois 401: não são seguidas; a inscrição continua (e o 201 seguinte entrega).
+    const q = await pagar({ receber: "retirada" });
+    const b = await inscrever(q.segredo);
+    for (const o of [await pagar({ receber: "retirada" }), await pagar({ receber: "retirada" })]) await inscrever(o.segredo);
+    await confirmar(q.segredo);
+    const respostas = [401, 503, 403, 201];
+    push.responder = (endpoint) => (endpoint === b.aparelho.inscricao.endpoint ? respostas.shift()! : 201);
+    for (let i = 0; i < 4; i++) {
+      await tentarJa(b.ref);
+      await volta();
+      expect((await inscricao(b.ref)).motivo, `resposta ${i + 1}`).toBeNull();
+    }
+    expect(push.textosDe(b.aparelho)).toEqual(["Pedido de Ana: pagamento confirmado"]);
+  });
+
+  it("401/403 em MAIS DA METADE das inscrições ativas na mesma volta: nenhuma encerra; erro no resultado e UM alerta da operação por pessoa (revisão do PR 363, rodada 2, item 4)", async () => {
+    const antes = (await sql<{ id: string | null }>`SELECT max(id) AS id FROM aviso`.execute(db)).rows[0]!.id ?? "0";
+    const alertas = async () =>
+      (await sql<{ para: number; texto: string; dados: { recusadas: number; ativas: number } }>`SELECT para_usuario_id AS para, texto, dados FROM aviso WHERE id > ${antes} AND tipo = 'operacao.avisos_chave' ORDER BY id`.execute(db)).rows;
+    // Três inscrições ativas, duas com o pagamento confirmado; as duas recebem 401 (2 de 3: mais da metade).
+    const ps = [await pagar({ receber: "retirada" }), await pagar({ receber: "retirada" }), await pagar({ receber: "retirada" })];
+    const xs = [];
+    for (const p of ps) xs.push(await inscrever(p.segredo));
+    await confirmar(ps[0]!.segredo);
+    await confirmar(ps[1]!.segredo);
+    push.responder = () => 401;
+    const v = await volta();
+    expect(v).toMatchObject({ chaveRecusada: 0, chaveEmEspera: 2, chaveRecusadaEmMassa: { recusadas: 2, ativas: 3 } });
+    const a1 = await alertas();
+    const pessoas = (await sql<{ n: number }>`SELECT count(DISTINCT usuario_id)::int AS n FROM usuario_perfil WHERE removido_em IS NULL AND perfil_codigo IN ('dono', 'gerente_geral', 'administrador')`.execute(db)).rows[0]!.n;
+    expect(pessoas).toBeGreaterThan(0);
+    expect(a1).toHaveLength(pessoas);
+    expect(a1[0]!.texto).toMatch(/recusou a chave deste servidor em 2 de 3 inscrições ativas\. Nenhuma foi encerrada/);
+    expect(a1[0]!.dados).toEqual({ recusadas: 2, ativas: 3 });
+    // O alerta não traz endereço, chave nem nada do aparelho.
+    for (const x of xs) expect(JSON.stringify(a1)).not.toContain(x.aparelho.inscricao.endpoint);
+    // A volta seguinte (15 min depois), ainda em massa: de novo nenhuma encerra, e o alerta não repete.
+    for (const x of xs) await tentarJa(x.ref);
+    expect(await volta()).toMatchObject({ chaveRecusada: 0, chaveRecusadaEmMassa: { recusadas: 2, ativas: 3 } });
+    for (const x of xs) expect((await inscricao(x.ref)).motivo).toBeNull();
+    expect(await alertas()).toHaveLength(pessoas);
+    // Acertaram a chave do servidor: os avisos saem.
+    push.responder = () => 201;
+    for (const x of xs) await tentarJa(x.ref);
+    await volta();
+    expect(push.textosDe(xs[0]!.aparelho)).toEqual(["Pedido de Ana: pagamento confirmado"]);
+    expect(push.textosDe(xs[1]!.aparelho)).toEqual(["Pedido de Ana: pagamento confirmado"]);
+  });
+
+  it("em massa também na volta CHEIA (pegou o limite): 2 de 2 tentadas recusadas, com 4 inscrições ativas, não encerram nenhuma", async () => {
+    const ps = [];
+    for (let i = 0; i < 4; i++) ps.push(await pagar({ receber: "retirada" }));
+    const xs = [];
+    for (const p of ps) xs.push(await inscrever(p.segredo));
+    for (const p of ps) await confirmar(p.segredo);
+    await prepararSomente();
+    push.responder = () => 403;
+    // Duas voltas de 2 (o limite), 15 min entre a primeira e a segunda resposta de cada aviso.
+    for (let volta2 = 0; volta2 < 2; volta2++) {
+      for (let i = 0; i < 2; i++) {
+        const v = await enviarAvisosPendentes(worker, chaves, { enviar: push.enviar, limite: 2 });
+        expect(v, `volta ${volta2}.${i}`).toMatchObject({ chaveRecusada: 0, chaveRecusadaEmMassa: { recusadas: 2, ativas: 4 } });
+      }
+      for (const x of xs) await tentarJa(x.ref);
+    }
+    for (const x of xs) expect((await inscricao(x.ref)).motivo).toBeNull();
   });
 
   it("o contador de tentativas tem teto (20): o aviso no teto não é pego e vira 'desistiu'; os outros saem na mesma volta (revisão do PR 363, item 4)", async () => {
@@ -743,6 +861,31 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     expect(await envios(quase.ref)).toEqual([{ etapa: "pago", situacao: "enviado", tentativas: 20, resposta: 201 }]);
     await volta();
     expect(push.textosDe(noTeto.aparelho)).toEqual([]);
+  });
+
+  it("o 'desistiu' do teto não pega o aviso que outro worker está enviando (o prazo de quem pegou ainda vale); depois do prazo, sim (revisão do PR 363, rodada 2, item 6)", async () => {
+    const p = await pagar({ receber: "retirada" });
+    const emEnvio = await inscrever(p.segredo);
+    await confirmar(p.segredo);
+    await prepararSomente();
+    // Outro worker acabou de pegar (de 19 para 20 tentativas; a próxima vez é o prazo dele, daqui a 2 min).
+    await sql`UPDATE loja_aviso_envio e SET tentativas = 20, proxima_em = clock_timestamp() + interval '2 minutes' FROM loja_aviso_inscricao i
+      WHERE i.id = e.inscricao_id AND i.ref = ${emEnvio.ref}`.execute(db);
+    expect(await enviarAvisosPendentes(worker, chaves, { enviar: push.enviar })).toMatchObject({ desistiu: 0 });
+    expect(await envios(emEnvio.ref)).toEqual([{ etapa: "pago", situacao: "pendente", tentativas: 20, resposta: null }]);
+    // O outro worker grava o resultado normalmente.
+    await sql`UPDATE loja_aviso_envio e SET situacao = 'enviado', resposta = 201, terminado_em = clock_timestamp() FROM loja_aviso_inscricao i
+      WHERE i.id = e.inscricao_id AND i.ref = ${emEnvio.ref} AND e.situacao = 'pendente'`.execute(db);
+    expect((await envios(emEnvio.ref))[0]!.situacao).toBe("enviado");
+    // Se ele tivesse caído: passado o prazo, desiste.
+    const q = await pagar({ receber: "retirada" });
+    const caiu = await inscrever(q.segredo);
+    await confirmar(q.segredo);
+    await prepararSomente();
+    await sql`UPDATE loja_aviso_envio e SET tentativas = 20, proxima_em = clock_timestamp() - interval '1 second' FROM loja_aviso_inscricao i
+      WHERE i.id = e.inscricao_id AND i.ref = ${caiu.ref}`.execute(db);
+    expect(await enviarAvisosPendentes(worker, chaves, { enviar: push.enviar })).toMatchObject({ desistiu: 1 });
+    expect((await envios(caiu.ref))[0]!.situacao).toBe("desistiu");
   });
 
   it("o link vence (7 dias): a inscrição termina e os dados saem; o cliente para: termina e nada mais sai", async () => {

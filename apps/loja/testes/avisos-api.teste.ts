@@ -2,8 +2,8 @@
  * Os avisos no celular pela API da loja (E28 parte 3, decisão 0071). Contra PostgreSQL real, só dados fictícios, com a loja
  * no papel restrito dela (`erp_loja`). Cobre: a chave pública (e só ela) para o navegador; "Avisar no celular" e "Parar"
  * com Origin obrigatório, corpo pequeno, a MESMA resposta 404 do link para todo "não achei", nenhum detalhe interno no
- * erro, o limite por código e por IP, o pedido da conta só com o cookie da conta dona, e a saída da conta que para os
- * avisos na hora.
+ * erro, o limite por código e por IP, o pedido da conta só com o cookie da conta dona, a saída da conta que para os
+ * avisos na hora, e o "conferir" (a inscrição de agora do navegador está ligada a este pedido?).
  */
 import { createECDH, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -80,6 +80,7 @@ function req(caminho: string, opcoes: { metodo?: string; corpo?: unknown; bruto?
 }
 const ligar = (segredo: string, opcoes: Parameters<typeof req>[1] = {}) => api.inscreverAvisos(req(`/api/loja/pedido/${segredo}/avisos`, opcoes), segredo);
 const parar = (segredo: string, opcoes: Parameters<typeof req>[1] = {}) => api.pararAvisosDoAparelho(req(`/api/loja/pedido/${segredo}/avisos/parar`, opcoes), segredo);
+const conferir = (segredo: string, opcoes: Parameters<typeof req>[1] = {}) => api.conferirAvisosDoAparelho(req(`/api/loja/pedido/${segredo}/avisos/conferir`, opcoes), segredo);
 const agir = (acao: string, opcoes: Parameters<typeof req>[1] = {}) => conta.agirNaConta(req(`/api/loja/conta/${acao}`, opcoes), { params: Promise.resolve({ acao }) });
 async function atrasDoProxy<T>(fn: () => Promise<T>): Promise<T> {
   const antes = process.env.CONFIAR_PROXY;
@@ -153,6 +154,42 @@ describe("avisos no celular pela API da loja (decisão 0071)", () => {
     expect((await parar(segredo, { corpo: { endpoint: a.endpoint }, origem: null })).status).toBe(403);
     expect((await parar(segredo, { corpo: { endpoint: a.endpoint } })).status).toBe(200);
     expect(await motivoDe(ref)).toBe("cliente");
+  });
+
+  it("conferir (revisão do PR 363, rodada 2, item 7): só 'ligados' sim ou não, para ESTA inscrição do navegador e ESTE pedido; Origin obrigatório; o mesmo 404 do link", async () => {
+    const segredo = await pedido();
+    const outro = await pedido();
+    const a = aparelhoFalso().inscricao;
+    const refeita = aparelhoFalso().inscricao;
+    const ligados = async (s: string, endpoint: string) => {
+      const r = await conferir(s, { corpo: { endpoint } });
+      expect(r.status).toBe(200);
+      expect(r.headers.get("cache-control")).toBe("no-store");
+      const j = (await r.json()) as Record<string, unknown>;
+      expect(Object.keys(j)).toEqual(["ligados"]);
+      return j.ligados;
+    };
+    expect(await ligados(segredo, a.endpoint)).toBe(false);
+    expect((await ligar(segredo, { corpo: a })).status).toBe(200);
+    expect(await ligados(segredo, a.endpoint)).toBe(true);
+    // A inscrição do navegador foi refeita (outro endereço) e ligada a OUTRO pedido: para este, não está ligada.
+    expect((await ligar(outro, { corpo: refeita })).status).toBe(200);
+    expect(await ligados(segredo, refeita.endpoint)).toBe(false);
+    expect(await ligados(outro, a.endpoint)).toBe(false);
+    expect(await ligados(outro, refeita.endpoint)).toBe(true);
+    // Terminada no servidor (parou; o servidor de push recusou...): não está mais ligada. Parar num pedido não mexe na
+    // inscrição do mesmo endereço em outro pedido.
+    expect((await ligar(outro, { corpo: a })).status).toBe(200);
+    expect((await parar(segredo, { corpo: { endpoint: a.endpoint } })).status).toBe(200);
+    expect(await ligados(segredo, a.endpoint)).toBe(false);
+    expect(await ligados(outro, a.endpoint)).toBe(true);
+    // Origin, corpo e o 404 igual ao do link.
+    expect((await conferir(segredo, { corpo: { endpoint: a.endpoint }, origem: null })).status).toBe(403);
+    expect((await conferir(segredo, { corpo: { endpoint: a.endpoint, lixo: 1 } })).status).toBe(400);
+    const doLink = await (await api.verPedido(req(`/api/loja/pedido/${"A".repeat(43)}`, { metodo: "GET" }), "A".repeat(43))).json();
+    const nao = await conferir("A".repeat(43), { corpo: { endpoint: a.endpoint } });
+    expect(nao.status).toBe(404);
+    expect(await nao.json()).toEqual(doLink);
   });
 
   it("limite por código (10 por minuto, de IPs diferentes) e por IP; o código nunca vai para a tabela dos limites", async () => {

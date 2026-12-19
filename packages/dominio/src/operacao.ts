@@ -332,6 +332,37 @@ export async function alertarOperacao(
 }
 
 /**
+ * Um alerta da operação que nasce fora do vigia (ex.: o worker dos avisos no celular, quando o servidor de push recusa a
+ * chave deste servidor em mais da metade das inscrições; decisão 0071). As mesmas pessoas (sócios e administrador, uma
+ * vez cada) e sem repetir antes de `repetirHoras`. Não tem "voltou ao normal" (o vigia não sabe dele). Devolve quantas
+ * pessoas foram alertadas agora.
+ */
+export async function alertarOperacaoAvulsa(
+  db: Banco,
+  a: { tipo: `operacao.${string}`; texto: string; prioridade: Prioridade; dados?: Record<string, unknown> },
+  limites: LimitesDaOperacao = LIMITES_DA_OPERACAO,
+): Promise<number> {
+  let alertadas = 0;
+  const emTransacao = (fn: (trx: Banco) => Promise<void>) => (db.isTransaction ? fn(db) : db.transaction().execute(fn));
+  await emTransacao(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(4922000049)`.execute(trx);
+    const pessoas = (
+      await sql<{ usuario: number; unidade: number }>`
+        SELECT up.usuario_id AS usuario, min(up.unidade_id) AS unidade FROM usuario_perfil up
+        WHERE up.removido_em IS NULL AND up.perfil_codigo = ANY(${sql.val([...CARGOS_DA_OPERACAO])}::text[])
+          AND NOT EXISTS (SELECT 1 FROM aviso x WHERE x.para_usuario_id = up.usuario_id AND x.tipo = ${a.tipo}
+                            AND x.criado_em > clock_timestamp() - make_interval(hours => ${limites.repetirHoras}))
+        GROUP BY up.usuario_id ORDER BY up.usuario_id`.execute(trx)
+    ).rows;
+    for (const { usuario, unidade } of pessoas) {
+      await criarAlerta(trx, { unidadeId: unidade, paraUsuarioId: usuario, paraCargos: CARGOS_DA_OPERACAO, tipo: a.tipo, texto: a.texto, prioridade: a.prioridade, dados: a.dados ?? {} });
+      alertadas++;
+    }
+  });
+  return alertadas;
+}
+
+/**
  * O vigia inteiro: saúde do banco + fatos do servidor -> problemas -> alertas. "Worker parado" pela batida só vale se a
  * segunda leitura, `confirmarMs` depois, confirmar (um laço lento num instante não vira alarme).
  */

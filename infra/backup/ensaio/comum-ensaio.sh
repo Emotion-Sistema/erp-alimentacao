@@ -71,10 +71,10 @@ novo_servidor() {
   fi
 }
 
-preparar_ensaio() {
-  trap limpar_ensaio EXIT
-  PORTA_HTTPS=$(porta_livre)
-  cat >"$ERP_SEGREDOS" <<FIM
+# O erp.env de um servidor recém-preparado (como o preparar-servidor.sh faria): senhas, chave dos segredos e par do Web
+# Push sorteados na hora. O original usa um; o servidor restaurado do ensaio, OUTRO (revisão do PR 363, rodada 2, item 8).
+escrever_segredos() {
+  cat >"$1" <<FIM
 ERP_DOMINIO=localhost
 ERP_SENHA_POSTGRES=$(openssl rand -hex 24)
 ERP_SENHA_DONO=$(openssl rand -hex 24)
@@ -91,6 +91,13 @@ ERP_CADDY_EXTRA=$TEMP/caddy
 ERP_PORTA_HTTP=$(porta_livre)
 ERP_PORTA_HTTPS=$PORTA_HTTPS
 FIM
+  chmod 600 "$1"
+}
+
+preparar_ensaio() {
+  trap limpar_ensaio EXIT
+  PORTA_HTTPS=$(porta_livre)
+  escrever_segredos "$ERP_SEGREDOS"
   mkdir -p "$TEMP/caddy" "$TEMP/s3" "$ERP_BACKUP_ARQUIVOS"
   openssl req -x509 -newkey rsa:2048 -nodes -keyout "$TEMP/s3/s3.key" -out "$TEMP/s3/s3.crt" -days 2 \
     -subj /CN=s3-teste -addext "subjectAltName=DNS:s3-teste" 2>/dev/null

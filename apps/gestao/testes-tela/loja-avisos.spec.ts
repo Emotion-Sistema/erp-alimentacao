@@ -27,6 +27,8 @@ import { abrirLojaParaOTeste, consultar, sql, voltarHorarioDaLoja } from "./ajud
  *   aviso atrasado da conta que chega depois aparece sem nome nem etapa (revisão do PR 363, item 5);
  * - a inscrição do navegador feita com outra chave do servidor (servidor restaurado sem o kit): ao abrir, a página oferece
  *   de novo "Avisar no celular" (revisão do PR 363, item 3);
+ * - a inscrição do navegador refeita com OUTRO endereço (ligada a outro pedido), ou terminada no servidor: a página do
+ *   pedido não diz "ligado" (pergunta ao servidor; revisão do PR 363, rodada 2, item 7);
  * - iPhone sem o aplicativo na Tela de Início: só a explicação.
  * O servidor de push de verdade (FCM etc.) não existe aqui: a inscrição do navegador é trocada por uma de mentira, com as
  * chaves de um aparelho gerado pelo teste (o resto é o caminho de verdade).
@@ -125,12 +127,14 @@ async function prepararNavegador(context: BrowserContext, aparelho: Aparelho | n
       const k = localStorage.getItem("__chave_teste");
       return k ? b64(k) : null;
     };
+    // O endereço da inscrição (o teste troca, como o navegador faria ao refazer a inscrição).
+    const endereco = () => localStorage.getItem("__endpoint_teste") ?? a.endpoint;
     const inscricao = () => ({
-      endpoint: a.endpoint,
+      endpoint: endereco(),
       expirationTime: null,
       options: { applicationServerKey: chave(), userVisibleOnly: true },
       getKey: (n: string) => b64(n === "p256dh" ? a.p256dh : a.auth),
-      toJSON: () => ({ endpoint: a.endpoint, expirationTime: null, keys: { p256dh: a.p256dh, auth: a.auth } }),
+      toJSON: () => ({ endpoint: endereco(), expirationTime: null, keys: { p256dh: a.p256dh, auth: a.auth } }),
       unsubscribe: async () => {
         w.__inscrito = false;
         localStorage.removeItem("__inscrito_teste");
@@ -330,6 +334,42 @@ test("a inscrição do navegador é de outra chave do servidor (servidor restaur
   await page.reload();
   await expect(page.getByTestId("avisar-no-celular")).toBeVisible();
   await expect(page.getByTestId("avisos-mensagem")).toHaveText(AVISOS_ACABARAM);
+});
+
+test("a inscrição do navegador foi refeita com outro endereço (outro pedido) ou terminou no servidor: a página do pedido não diz 'ligado'", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await context.grantPermissions(["notifications"], { origin: URL_LOJA });
+  const aparelho = aparelhoDeMentira();
+  await prepararNavegador(context, aparelho);
+  const segredoA = await pedir(page, "Tânia Pedido A");
+  await page.getByTestId("avisar-no-celular").click();
+  await expect(page.getByTestId("avisos-ligados")).toBeVisible();
+  // Outro pedido no mesmo navegador; a inscrição do navegador é refeita (mesma chave, OUTRO endereço) e ligada a ele.
+  const outroEndereco = `https://fcm.googleapis.com/fcm/send/tela-refeita-${randomBytes(8).toString("base64url")}`;
+  await page.evaluate((e) => localStorage.setItem("__endpoint_teste", e), outroEndereco);
+  const segredoB = await pedir(page, "Tânia Pedido B");
+  await page.getByTestId("avisar-no-celular").click();
+  await expect(page.getByTestId("avisos-ligados")).toBeVisible();
+  expect(inscricaoDoBanco(outroEndereco)).toBe("ativa|false");
+  // De volta ao pedido A: a ligação guardada e a chave batem, mas a inscrição de agora do navegador não é a do pedido A.
+  await page.goto(`${URL_LOJA}/pedido/${segredoA}`);
+  await expect(page.getByTestId("avisar-no-celular")).toBeVisible();
+  await expect(page.getByTestId("avisos-mensagem")).toHaveText(AVISOS_ACABARAM);
+  expect((await ligacoesNoAparelho(page)).map((l) => l.url)).toEqual([`/pedido/${segredoB}`]);
+  // O pedido B continua ligado (a inscrição de agora é a dele).
+  await page.goto(`${URL_LOJA}/pedido/${segredoB}`);
+  await expect(page.getByTestId("avisos-ligados")).toBeVisible();
+  // A inscrição do pedido B terminou no servidor (o servidor de push recusou a chave duas vezes): ao abrir, não diz "ligado".
+  sql(`INSERT INTO loja_aviso_inscricao_fim (inscricao_id, motivo) SELECT i.id, 'chave_recusada' FROM loja_aviso_inscricao i
+       WHERE i.endpoint_resumo = sha256(convert_to('loja-aviso:${outroEndereco}', 'UTF8')) ON CONFLICT DO NOTHING`);
+  await page.reload();
+  await expect(page.getByTestId("avisar-no-celular")).toBeVisible();
+  await expect(page.getByTestId("avisos-mensagem")).toHaveText(AVISOS_ACABARAM);
+  // Ligar de novo: uma inscrição nova no servidor, e "ligado".
+  await page.getByTestId("avisar-no-celular").click();
+  await expect(page.getByTestId("avisos-ligados")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("avisos-ligados")).toBeVisible();
 });
 
 test("iPhone sem o aplicativo na Tela de Início (o Safari não dá avisos ao site): só a explicação, sem botão", async ({ browser }) => {

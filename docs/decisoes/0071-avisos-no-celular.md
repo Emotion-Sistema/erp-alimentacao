@@ -1,7 +1,9 @@
 # 0071: avisos no celular do pedido online (E28 parte 3)
 
 - Data: 19/12/2026
-- Status: **proposta** (H1 a H10 esperam o "ok" do responsável). Branch `feat/e28-avisos`. **Migração 0087** (três tabelas
+- Status: **aceita** (19/12/2026: o responsável aprovou H1 a H10, "de resto tudo ok", com UMA mudança, a **H8**: "Treino
+  deve simular tudo", o treino passa a ter os avisos no celular). A **H11** (nova, da rodada 2 da revisão do PR 363) espera
+  o "ok". Branch `feat/e28-avisos`. **Migração 0087** (três tabelas
   novas; nada muda nas que existem). **Biblioteca nova: `web-push` 4.0.0** (justificativa abaixo).
 - Assunto da sessão: E28 parte 3, os avisos por notificação (o responsável pediu "faça todas as partes do E28"). RC-08
   "Aplicativo do cliente": "Avisos por notificação a cada mudança de etapa [...] No Android funcionam direto; no iPhone do
@@ -73,7 +75,12 @@ O que já existia (lido antes de construir):
    item 1): cada inscrição é preparada numa transação que TRAVA a linha dela (`FOR UPDATE`) e só depois lê o que já foi
    avisado e o que está pendente; e o fim "pedido terminou" só é gravado se a MESMA consulta não achar aviso pendente.
    Antes, dois workers liam "nenhum pendente", um criava o último aviso e o outro gravava o fim: o último aviso nunca
-   saía (o revisor reproduziu 15 de 15). Cada uma das duas proteções sozinha já segura a corrida (mutações). Regras:
+   saía (o revisor reproduziu 15 de 15). Cada uma das duas proteções sozinha já segura ESSA corrida (mutações). A trava
+   fica porque segura outra que o `NOT EXISTS` não segura (revisão do PR 363, rodada 2, item 5): o passo do pedido é lido
+   fora da transação; um worker que leu "em preparo" um instante antes de a cozinha marcar "pronto" chegaria depois de
+   outro worker já ter criado o aviso do "pronto" (ainda sem gravar de vez) e, sem a trava, criaria o "em preparo", que
+   sairia DEPOIS do "pronto". Com a trava, ele espera, lê o "pronto" e não cria nada. Um teste segura o worker A no meio
+   da transação e só passa com a trava (sem ela, o "em preparo" aparece). Regras:
    - nunca avisa o que a pessoa já viu (a etapa do toque), nem para trás (a cozinha desfez um "pronto"), nem uma etapa
      pulada (o pedido foi de "pago" direto a "pronto": só "pronto");
    - o aviso pendente de uma etapa que ficou para trás vira "superado" (não sai um "em preparo" velho depois do "pronto");
@@ -84,14 +91,28 @@ O que já existia (lido antes de construir):
    - **novas tentativas** com espera de 15 s, 1 min, 5 min e 15 min; depois de 5 tentativas, "desistiu" (o link continua);
      o contador tem teto no banco (20): o aviso que chegou nele (o worker caiu no meio do envio muitas vezes) não é mais
      pego e vira "desistiu" (revisão do PR 363, item 4; sem o filtro, pegar o aviso passaria do teto e a consulta inteira
-     falharia, sem nenhum aviso sair);
+     falharia, sem nenhum aviso sair). Esse "desistiu" só pega o aviso que **não está em envio** (rodada 2, item 6): o
+     que outro worker acabou de pegar (de 19 para 20) tem a próxima vez no futuro (o prazo de quem pegou) e fica com ele;
+     se esse worker cair, vira "desistiu" depois do prazo;
    - **404 ou 410** do servidor de push (o navegador desinstalou, o cliente bloqueou): a inscrição termina
      ("servidor_recusou");
    - **401 ou 403** (o servidor de push não aceita a CHAVE deste servidor: o par foi trocado, ex.: servidor restaurado sem o
-     kit): a inscrição termina com motivo próprio ("chave_recusada"), sem 5 tentativas a cada etapa; o log do worker marca
-     como erro (revisão do PR 363, item 3). No aparelho, ao abrir o link, a página compara a chave pública da inscrição do
-     navegador com a do servidor: diferente (ou sem inscrição), a ligação sai e a página oferece de novo "Avisar no
-     celular", com a mensagem "Os avisos deste pedido pararam neste aparelho...";
+     kit; revisão do PR 363, item 3, e rodada 2, item 4). Uma resposta só não encerra nada: uma versão que assine errado ou
+     um relógio desandado encerraria todas as inscrições numa volta. Regra:
+     - o **primeiro** 401/403 de um aviso vira nova tentativa daqui a **15 min** (outra volta, com intervalo); a inscrição
+       só termina ("chave_recusada") se a resposta **seguinte** do mesmo aviso for 401/403 de novo. Outra resposta no
+       meio (ex.: 401, 503, 403) zera a conta;
+     - se, numa volta, **mais da metade das inscrições ativas** recebeu 401/403, **nenhuma** termina: o problema é do
+       servidor, não das inscrições. A volta que pegou o limite (50 avisos) não vê todas: aí conta mais da metade das
+       inscrições que ela tentou (com 200 ativas, 50 de 50 recusadas também é "em massa"). O log do worker marca erro e os sócios e o administrador recebem o alerta da operação
+       **"Avisos no celular recusados"** (no máximo a cada 6 h por pessoa; o texto diz para conferir o par
+       `ERP_WEB_PUSH_CHAVE_*` do kit de recuperação). Cada aviso segue tentando a cada 15 min até as 5 tentativas;
+     - com uma inscrição ativa só, um 401/403 dela já é "mais da metade": não termina e alerta (H11);
+     - no aparelho, ao abrir o link, a página compara a chave pública da inscrição do navegador com a do servidor E
+       pergunta ao servidor se a inscrição de agora do navegador (o endereço dela) está ligada a ESTE pedido (rodada 2,
+       item 7: a inscrição do navegador pode ter sido refeita com outro endereço, para outro pedido, ou terminada no
+       servidor). Se não (ou sem inscrição), a ligação sai e a página oferece de novo "Avisar no celular", com a mensagem
+       "Os avisos deste pedido pararam neste aparelho...";
    - cada aviso é "pego" antes de sair (mais uma tentativa e a próxima vez em 2 min), numa consulta que pula o que outro
      worker pegou. Se o worker cair entre o envio e a gravação, o aviso pode sair de novo depois de 2 min: no aparelho ele
      **substitui** o anterior sem tocar de novo (mesma etiqueta), e o servidor de push troca o ainda não entregue pelo mais
@@ -120,11 +141,27 @@ O que já existia (lido antes de construir):
      homologação confere que nenhuma das duas aparece nos registros e que a privada não chega à loja).
    - **Kit de recuperação** (revisão do PR 363, item 3): o par vai no kit, do mesmo jeito que a `ERP_CHAVE_SEGREDOS`
      (`erp backup kit` mostra as três linhas; `infra/backup/kit.sh`). No servidor novo, `erp backup colar-kit` troca as três
-     linhas que o preparo criou pelas do kit (só elas; recusa qualquer outra linha e o par pela metade). Sem o par, nada se
-     perde do banco: os aparelhos inscritos param de receber (401/403, inscrição encerrada) e o cliente liga de novo pelo
-     link. O ensaio de restauração cria o servidor novo com chaves novas, cola o kit do original e confere que a loja
-     restaurada mostra a pública do original; o `conferir-variaveis.sh` (CI, sem Docker) confere o kit e o colar.
-   - **Treino** (H8): sem chaves por enquanto (o botão não aparece no treino).
+     linhas que o preparo criou pelas do kit. O nome tem de ser exatamente um dos três (rodada 2, item 1: um nome com espaço
+     feito de nomes do kit passava e dizia "kit colado" sem gravar nada); qualquer outra linha, o mesmo nome duas vezes ou
+     o par pela metade faz o comando falhar dizendo qual linha, sem trocar nada; a confirmação lista só o que foi conferido
+     no arquivo gravado. A leitura é sem eco (`read -s`, item 2): o que se cola não aparece na tela, só "recebida: NOME".
+     O arquivo novo é montado num temporário ao lado (permissão 600) que sai em qualquer saída antes da troca, até num
+     kill (item 3). Sem o par, nada se perde do banco: os aparelhos inscritos param de receber (401/403; os sócios são
+     alertados) e o cliente liga de novo pelo link. O ensaio de restauração dá ao servidor novo o erp.env DELE (senhas e
+     chaves novas, item 8), cola o kit do original e confere que a loja restaurada mostra a pública do original, que o
+     worker restaurado recebeu a privada do original (a pública que sai dela, sem imprimir a chave) e que a gestão recebeu
+     a chave dos segredos do original (pelo SHA-256); o `conferir-variaveis.sh` (CI, sem Docker) confere o kit e o colar
+     (nomes errados, repetidos, a confirmação, o temporário com o mv falhando e com um kill, e um terminal de mentira para
+     o "sem eco").
+   - **Treino** (H8, revista pelo responsável em 19/12/2026: "Treino deve simular tudo"): o treino TEM os avisos. O
+     `treino.sh` (`erp treino ligar` e `atualizar`) gera, uma vez, um par **só do treino** com o mesmo gerador da
+     homologação (`infra/homologacao/chaves-web-push.sh`), como `ERP_TREINO_WEB_PUSH_CHAVE_PRIVADA` e `_PUBLICA` no
+     `treino.env` (também num treino.env antigo); o compose do treino dá a pública à loja do treino (o botão "Avisar no
+     celular" aparece) e o par ao worker do treino, com o contato `https://loja-treino.<domínio>`. Nunca o par da
+     homologação (o banco e as inscrições são outros). Não vai no kit de recuperação (o treino é descartável). Testes: o
+     `conferir-variaveis.sh` (o treino.sh cria um par de verdade num treino.env antigo, não troca no segundo atualizar, e o
+     compose entrega as chaves) e o `ensaio-treino.sh` (a loja do treino mostra a pública e não tem a privada; o worker do
+     treino tem a privada certa, conferida pela pública que sai dela, e liga os avisos).
 9. **Biblioteca `web-push` 4.0.0** (npm, MPL-2.0, publicada em 06/11/2026; dependências `http_ece`, `jws`, `asn1.js`,
    `https-proxy-agent`). A 0010 diz "nada de criptografia escrita à mão": a cifra do RFC 8291 e a assinatura do RFC 8292
    são exatamente isso, então usamos a biblioteca de referência do Web Push para Node (`generateRequestDetails`, que só
@@ -144,11 +181,15 @@ O que já existia (lido antes de construir):
       `POST /api/loja/pedido/<segredo>/avisos/parar` (`{ endpoint }`): Origin obrigatório e da própria loja; limite por IP
       (20/min), **por código** (10/min; no banco, só o resumo) e fusível; link errado ou vencido: **a mesma resposta 404 do
       link**.
+    - `POST /api/loja/pedido/<segredo>/avisos/conferir` (`{ endpoint }`, rodada 2, item 7): responde só
+      `{ "ligados": true|false }` (a inscrição com esse endereço está ativa para ESTE pedido?), comparando o resumo do
+      endereço. Origin obrigatório; limite próprio (60/min por IP, 30/min por código), para abrir a página várias vezes
+      não tirar o "Avisar no celular"; a mesma resposta 404 do link.
 12. **RC-01:** nenhum aviso gera baixa, ticket, pagamento, entrega ou escrita fora das três tabelas dos avisos. Teste: a
     volta do worker roda num papel que lê tudo e só grava nessas três tabelas (qualquer outra escrita daria "permissão
     negada"), e as contagens de tickets, baixas, movimentos de estoque, pagamentos, fins e retiradas não mudam.
 
-## Hipóteses (para o "ok" do responsável)
+## Hipóteses (H1 a H10 aprovadas em 19/12/2026, com a H8 revista; H11 espera o "ok")
 - **H1.** O cartão "Avisos no celular" fica na página do link do pedido (onde a pessoa já está depois de pagar), e aparece
   também enquanto o Pix espera (para avisar o "pagamento confirmado").
 - **H2.** **Quais etapas avisam:** na **entrega**, pagamento confirmado, em preparo, pronto e saiu para entrega; na
@@ -164,10 +205,14 @@ O que já existia (lido antes de construir):
   Navegador com outro servidor: o botão responde "Não deu para ligar os avisos neste navegador." (o link continua).
 - **H7.** **Cancelamento e devolução não avisam** (o pedido cancelado com o Pix devolvido): a pessoa vê no link. Se quiser,
   "Pedido de Ana: cancelado, o pagamento volta sozinho" entra depois.
-- **H8.** **O treino fica sem avisos** por enquanto (o botão não aparece lá). Ligar é só gerar o par no `treino.sh`.
+- **H8.** ~~O treino fica sem avisos por enquanto.~~ **Revista pelo responsável (19/12/2026): "Treino deve simular
+  tudo".** O treino tem os avisos, com um par de chaves só dele (item 8).
 - **H9.** Limites: 10 por minuto por link e 20 por IP para ligar ou parar.
 - **H10.** O aviso vale **1 hora** no servidor de push (celular desligado por mais tempo não recebe aviso velho; RFC 8030
   `TTL`); "pronto", "pronto para retirada" e "saiu para entrega" vão com urgência alta.
+- **H11.** 401/403: **15 min** entre a primeira e a segunda resposta antes de encerrar, e "em massa" é **mais da metade**
+  das inscrições ativas na mesma volta (com uma só ativa, ela sozinha já é a maioria: alerta, não encerra). O alerta é
+  "normal" (não urgente: o link do pedido continua atualizando) e repete no máximo a cada 6 h por pessoa.
 
 ## Alternativas descartadas
 - **Eventos de etapa na outbox, gravados por quem toca** (tablet, Peguei, Entregue, pagamento): obrigaria a mexer em todas
@@ -211,9 +256,16 @@ O que já existia (lido antes de construir):
 - `apps/loja/testes/avisos-api.teste.ts`: a chave pública, Origin, corpo, 404 igual ao do link, limites por código e por
   IP (o código fora da tabela de limites), conta dona, "Sair", "Sair de todos" e "Apagar".
 - Revisão do PR 363 (mesmo arquivo): corrida de 4 preparos juntos na etapa final (6 pedidos seguidos); o "pronto" esperando
-  nova tentativa não sai depois do "desfazer" e volta a avisar uma vez quando o pedido fica pronto de novo; 401 e 403
-  encerram com "chave_recusada" depois de UMA chamada; o teto de 20 tentativas (o do teto desiste, o de 19 sai, o resto da
-  volta sai); a conferência da hora de enviar (cancelado não vale).
+  nova tentativa não sai depois do "desfazer" e volta a avisar uma vez quando o pedido fica pronto de novo; o teto de 20
+  tentativas (o do teto desiste, o de 19 sai, o resto da volta sai); a conferência da hora de enviar (cancelado não vale).
+- Rodada 2 da revisão do PR 363 (mesmo arquivo): 401 e 403 só encerram na segunda resposta seguida, 15 min depois (a
+  primeira deixa a inscrição ativa; 401, 503, 403 não encerra); em massa (2 de 3 inscrições), nenhuma encerra, o resultado
+  marca o erro e cada pessoa da operação recebe UM alerta, sem endereço nem chave, que não repete na volta seguinte; a
+  volta cheia (2 de 2 tentadas com 4 ativas) também é em massa; o
+  "desistiu" do teto não pega o aviso em envio por outro worker (pega depois do prazo); a trava da inscrição (o worker com
+  a etapa velha espera o outro e não cria o aviso velho; só passa com a trava). Em `avisos-api.teste.ts`: o "conferir"
+  (só `ligados`; outro endereço ou outro pedido, não; depois de parar, não; Origin; o 404 do link). Na tela: a inscrição
+  refeita com outro endereço para outro pedido e a terminada no servidor não dizem "ligado".
 - `apps/loja/testes/service-worker.teste.ts`: o aviso na bandeja (etiqueta, a etapa anterior sai, conteúdo estranho vira
   genérico) e o toque (abre o link guardado, "Meu pedido" sem a ligação, só caminho da loja, página aberta vem para a frente);
   o aviso da conta só com a ligação da conta na geração de agora, senão o genérico sem nome (o de convidado não muda).

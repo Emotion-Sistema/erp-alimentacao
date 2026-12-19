@@ -4,7 +4,8 @@
 # homologação com a porta do treino. Confere: o banco nasce com a marca e os dados fictícios; gestão, loja e worker sobem
 # com a faixa e conferem o banco ao ligar; a gestão apontada para um banco que não é de treino PARA; o papel do aplicativo
 # não apaga; a porta (basic_auth) barra quem não tem a senha; quem já fez o roteiro sobrevive ao zerar, inclusive com o
-# banco parado (desligar e depois zerar) e quando guardar falha (o zerar para sem apagar nada).
+# banco parado (desligar e depois zerar) e quando guardar falha (o zerar para sem apagar nada); e os avisos no celular
+# (par do Web Push próprio do treino; a loja mostra a pública, o worker tem a privada certa e liga os avisos).
 # Uso: bash infra/homologacao/treino/ensaio-treino.sh   (na sessão do Claude: ERP_CA_EXTRA=/root/.ccr/ca-bundle.crt)
 # Sem "comando | grep -q": com pipefail, o grep que para cedo mata o comando com SIGPIPE (saída 141) e o ensaio falharia
 # com o resultado certo. A saída vai para uma variável e o grep procura nela.
@@ -81,6 +82,24 @@ sleep 5
 tem "worker-treino" "$(compose ps --status running --services 2>&1)" || falha "worker do treino parado"
 tem "banco erp_treino conferido" "$(compose logs worker-treino 2>&1)" || falha "o worker não conferiu o banco ao ligar"
 ok "gestão, loja e worker do treino de pé, com a faixa e o banco conferido"
+
+# Avisos no celular no treino (decisão 0071, H8 revista em 19/12: "Treino deve simular tudo"): o ligar gerou um par do
+# Web Push SÓ do treino; a loja do treino mostra a pública ao navegador (o botão "Avisar no celular" aparece) e não
+# recebe a privada; o worker do treino recebe a privada certa (conferida pela pública que sai dela, sem imprimir a chave)
+# e liga os avisos.
+publica_treino="$(sed -n 's/^ERP_TREINO_WEB_PUSH_CHAVE_PUBLICA=//p' "$TEMP/segredos/treino.env")"
+[ "${#publica_treino}" = 87 ] || falha "o ligar não gerou o par do Web Push do treino"
+compose exec -T loja-treino node -e '
+  fetch("http://127.0.0.1:3001/api/loja/avisos").then(r=>r.json()).then(j=>process.exit(j.chave === process.argv[1] ? 0 : 1)).catch(()=>process.exit(1))' "$publica_treino" \
+  || falha "a loja do treino não mostra a chave pública do Web Push do treino (o botão não apareceria)"
+[ -z "$(compose exec -T loja-treino printenv ERP_WEB_PUSH_CHAVE_PRIVADA 2>/dev/null || true)" ] || falha "a loja do treino recebeu a chave privada do Web Push"
+derivada="$(compose exec -T worker-treino node -e '
+  const e = require("node:crypto").createECDH("prime256v1");
+  try { e.setPrivateKey(Buffer.from(process.env.ERP_WEB_PUSH_CHAVE_PRIVADA || "", "base64url")); process.stdout.write(e.getPublicKey("base64url")); } catch { process.stdout.write("invalida"); }')" \
+  || falha "o worker do treino não rodou a conferência da chave"
+[ "$derivada" = "$publica_treino" ] || falha "o worker do treino não recebeu a chave privada do Web Push do treino"
+tem "avisos no celular ligados" "$(compose logs worker-treino 2>&1)" || falha "o worker do treino não ligou os avisos no celular"
+ok "avisos no celular no treino: par próprio, a loja mostra a pública (o botão aparece), o worker tem a privada certa e ligou os avisos"
 
 # 2. A porta: o Caddyfile da homologação com o treino.caddy que o ligar gravou, numa rede só com o treino.
 [ -f "$TEMP/caddy/sites/treino.caddy" ] || falha "o ligar não gravou os endereços do treino"

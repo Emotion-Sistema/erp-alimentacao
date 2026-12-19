@@ -9,7 +9,8 @@
  * - **Envio** (o worker, `loja-avisos-envio.ts`): a cada poucos segundos, LÊ a etapa de cada pedido com inscrição (a mesma
  *   conta da página do link, decisão 0068) e cria UM aviso por etapa e por inscrição (chave única no banco): reinício,
  *   duas voltas juntas ou dois workers não repetem. Tenta de novo com espera crescente; o servidor de push que diz 404 ou
- *   410 (a inscrição não existe mais) ou 401/403 (não aceita a chave deste servidor) encerra a inscrição.
+ *   410 (a inscrição não existe mais) encerra a inscrição; 401/403 (não aceita a chave deste servidor), só duas vezes
+ *   seguidas com 15 min entre elas, e nunca quando é a maioria das inscrições (aí alerta a operação).
  * - **Limpeza**: a inscrição terminada (o cliente parou, saiu da conta, o link venceu, o pedido terminou, o servidor
  *   recusou a inscrição ou a chave) perde o endereço e as chaves do aparelho; ficam só a hora e o motivo.
  * - **RC-01**: nada aqui mexe em pedido, estoque, ticket, pagamento ou entrega. Só as três tabelas dos avisos (migração 0087).
@@ -278,6 +279,25 @@ export async function pararAvisos(db: Banco, segredo: unknown, dados: unknown): 
 }
 
 /**
+ * "Os avisos deste aparelho estão ligados para ESTE pedido?" (revisão do PR 363, rodada 2, item 7). A página pergunta ao
+ * abrir, com o endereço da inscrição de agora do navegador (só o aparelho sabe): a ligação guardada no aparelho e a mesma
+ * chave pública não bastam, porque a inscrição do navegador pode ter sido refeita (outro endereço, ligada a outro pedido)
+ * ou terminada no servidor (o servidor de push recusou, o link venceu). A resposta é só sim ou não; o servidor compara o
+ * RESUMO do endereço (a loja não lê o endereço de ninguém). Link errado ou vencido: "não encontrado" (a mesma do link).
+ */
+export async function avisosLigadosNoAparelho(db: Banco, segredo: unknown, dados: unknown): Promise<{ ligados: boolean }> {
+  const o = await pedidoDoLink(db, segredo);
+  const v = esquemaDoParar.safeParse(dados);
+  if (!v.success) throw new ErroDeRegra("dados_invalidos", INSCRICAO_INVALIDA);
+  const r = await sql<{ x: number }>`
+    SELECT 1 AS x FROM loja_aviso_inscricao i
+    WHERE i.loja_pedido_id = ${o.id} AND i.endpoint_resumo = ${resumoDoEndpoint(v.data.endpoint)}
+      AND NOT EXISTS (SELECT 1 FROM loja_aviso_inscricao_fim f WHERE f.inscricao_id = i.id)
+    LIMIT 1`.execute(db);
+  return { ligados: r.rows.length > 0 };
+}
+
+/**
  * A conta saiu: os avisos dos pedidos dela param na hora (o worker também confere a sessão a cada envio: a sessão vencida
  * ou encerrada por outro caminho para os avisos do mesmo jeito). `sessaoId`: só este aparelho ("Sair"); `contaId`: todos
  * ("Sair de todos", "Apagar a conta"). Pode rodar dentro da transação de quem chama.
@@ -330,7 +350,11 @@ const etapasAntesDe = (passo: PassoDoAviso) => ETAPAS_COM_AVISO.filter((e) => OR
  * Revisão do PR 363, item 1 (dois workers): cada inscrição é preparada numa transação que TRAVA a linha dela (`FOR
  * UPDATE`) e só DEPOIS lê as etapas já avisadas e os avisos pendentes. Sem isso, dois workers liam "nenhum pendente", um
  * criava o último aviso, o outro esbarrava na chave única e gravava "pedido terminou": o último aviso nunca saía. O fim,
- * além disso, só é gravado se a mesma consulta não achar aviso pendente.
+ * além disso, só é gravado se a mesma consulta não achar aviso pendente (essa corrida, cada proteção sozinha segura).
+ * A trava segura também o que o `NOT EXISTS` sozinho não segura (rodada 2 da revisão, item 5): o passo do pedido é lido
+ * FORA da transação; um worker que leu "em preparo" um instante antes de a cozinha marcar "pronto" chegaria aqui depois
+ * de outro worker já ter criado o "pronto" (ainda não gravado de vez). Sem a trava, ele não via o "pronto" e criava o
+ * "em preparo", que sairia DEPOIS do "pronto". Com a trava, espera, lê o "pronto" e não cria nada (teste próprio).
  *
  * Revisão do PR 363, item 2: o aviso "superado" porque o pedido VOLTOU (a cozinha desfez o "pronto" que esperava nova
  * tentativa; `enviarAvisosPendentes` confere na hora de enviar) não conta como etapa avisada: quando o pedido chega de

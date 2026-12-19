@@ -59,8 +59,10 @@ Escolha a situação. Em todas, **anote a hora** em que o problema começou e **
    - `/opt/erp/segredos/backup.env`: o arquivo inteiro do kit (permissão: `chmod 600`);
    - `/opt/erp/segredos/erp.env`: **troque só as três linhas do kit** (`ERP_CHAVE_SEGREDOS=...`,
      `ERP_WEB_PUSH_CHAVE_PRIVADA=...` e `ERP_WEB_PUSH_CHAVE_PUBLICA=...`) pelas do kit. O jeito mais seguro: rode
-     `erp backup colar-kit`, cole as três linhas e aperte Enter numa linha vazia (ele troca só essas, recusa qualquer
-     outra linha e não mostra os valores). Todo o resto (senhas do banco e o `ERP_DOMINIO`) fica como o servidor novo
+     `erp backup colar-kit`, cole as três linhas e aperte Enter numa linha vazia. O que você cola **não aparece na
+     tela** (de propósito): aparece só "recebida: ERP_..." para cada linha. Ele troca só essas três; qualquer outra linha
+     (ou o par do Web Push pela metade) faz o comando parar com "a linha N não é uma linha do kit" sem trocar nada; no
+     fim, "kit colado" lista o que foi gravado. Todo o resto (senhas do banco e o `ERP_DOMINIO`) fica como o servidor novo
      criou: a restauração acerta a senha do banco sozinha.
 4. Rode: `erp backup restaurar --ultimo --substituir`
    - Ele mostra até onde vai restaurar e pede SIM. Depois lê o destino, escolhe o último backup, confere se o registro

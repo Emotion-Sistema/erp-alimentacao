@@ -416,9 +416,10 @@ function voltaDosAvisos() {
   if (saindo || avisosEmAndamento) return;
   avisosEmAndamento = rodarAvisosDaLoja(db, webPush.chaves)
     .then((r) => {
-      if (r.criados + r.enviados + r.falhas + r.recusados + r.chaveRecusada + r.voltaram + r.desistiu + r.encerradas > 0)
-        // A chave recusada (401/403) é erro de operação: o par do servidor não é o das inscrições (kit de recuperação).
-        log(r.desistiu > 0 || r.chaveRecusada > 0 ? "erro" : "info", "avisos no celular", r);
+      if (r.criados + r.enviados + r.falhas + r.recusados + r.chaveRecusada + r.chaveEmEspera + r.voltaram + r.desistiu + r.encerradas > 0)
+        // A chave recusada (401/403) é erro de operação: o par do servidor não é o das inscrições (kit de recuperação). Em
+        // massa (mais da metade das inscrições), nenhuma é encerrada e os sócios recebem o alerta.
+        log(r.desistiu + r.chaveRecusada + r.chaveEmEspera > 0 || r.chaveRecusadaEmMassa ? "erro" : "info", "avisos no celular", r);
     })
     .catch((erro: unknown) => {
       const texto = erro instanceof Error ? erro.message : String(erro);
