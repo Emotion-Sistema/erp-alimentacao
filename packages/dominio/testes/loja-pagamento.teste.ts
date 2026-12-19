@@ -70,7 +70,12 @@ const REGRAS = { aceitaEntrega: true, aceitaRetirada: true, pedidoMinimoCentavos
 const telefone = () => `329${String(10_000_000 + Math.floor(Math.random() * 89_999_999)).slice(0, 8)}`;
 const CLIENTE = () => ({ nome: "Cliente Pix Teste", telefone: telefone() });
 /** A conferência do worker "no futuro" (sem mexer nos registros, que o gatilho não deixa voltar). */
-const NO_FUTURO = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600 } };
+/**
+ * A conferência "uma hora no futuro". A volta trata no máximo 20 pagamentos (do mais antigo para o mais novo); no banco de
+ * teste dividido, os Pix que outros arquivos deixaram abertos vinham antes e o deste teste podia ficar fora da volta
+ * (falhou com a semente 70708 em 18/12/2026). Aqui a volta é grande: o teste confere o encerramento, não o tamanho da volta.
+ */
+const NO_FUTURO = { conferencia: { esperaInicialSegundos: -1, intervaloSegundos: -1, margemDeExpiracaoSegundos: -3600, porVolta: 10_000 } };
 
 beforeAll(async () => {
   db = bancoDeTeste();

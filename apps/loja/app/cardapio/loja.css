@@ -140,3 +140,11 @@ a.lo-botao { display: inline-flex; align-items: center; justify-content: center;
 .lo-pilula--pronto { background: var(--selo-sucesso-fundo, var(--cor-superficie)); color: var(--selo-sucesso-texto, var(--cor-sucesso)); }
 .lo-atualizado { font-size: 0.875rem; }
 .lo-link-do-pedido { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 0.875rem; }
+
+/* E28 parte 2 (decisão 0070): "Pedir de novo" na lista de pedidos e o que mudou desde o pedido anterior. */
+.lo-lista-pedidos li { flex-wrap: wrap; }
+.lo-lista-pedidos li > .lo-lista-pedidos__botoes { flex-direction: row; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-left: auto; }
+.lo-lista-pedidos__botoes .lo-botao { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.lo-de-novo { border-left: 4px solid var(--cor-atencao); background: var(--cor-superficie); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.lo-de-novo ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.lo-de-novo p { margin: 0; }

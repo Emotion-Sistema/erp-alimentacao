@@ -18,6 +18,8 @@ export const metadata: Metadata = {
   title: "E-MOTION: pedidos online",
   description: "Peça na E-MOTION: café, grill e lanches rápidos.",
   icons: { icon: "/marca/favicon.ico", apple: "/marca/apple-touch-icon.png" },
+  // iPhone (E28 parte 2, decisão 0070): adicionado à Tela de Início, abre em tela cheia com o nome curto.
+  appleWebApp: { capable: true, title: "E-MOTION", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

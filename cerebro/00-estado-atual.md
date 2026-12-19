@@ -1,9 +1,40 @@
 # Estado atual do projeto
 
-Atualizado em: 17/12/2026
+Atualizado em: 18/12/2026
 
 ## Em que pé estamos
-- **18/12/2026: ENDEREÇO DO PEDIDO DA CONTA SÓ NA CONTA (branch `fix/e28-endereco-so-na-conta`, sem migração, PR não aberto;
+- **18/12/2026: PR 358 (E28 parte 2), ajustes da revisão (APROVADO COM AJUSTES) feitos na `feat/e28-aplicativo`**, com a
+  main (PR 359) juntada por merge. (1) "Pedir de novo" pelo link: no pedido da conta, a observação do item só volta para o
+  cookie da conta dona (a regra do endereço do PR 359); sem sessão ou com outra conta, os itens voltam sem ela; convidado e
+  rota da conta, com ela. (2) **H5 e H6 da 0070 respondidas** ("Ok, usar o botão"): o endereço do convidado não preenche
+  sozinho (celular emprestado); o botão "Usar o último endereço (bairro Y)" mostra só o bairro, a rua aparece depois do
+  toque; fica 30 dias (era 90). (3) H9 conferida: o pedido online só é cancelado inteiro, num registro à parte
+  (`pedido_item_cancelamento`), sem `removido_em`; o item volta inteiro; teste novo. (4) `conferida_em` sem resposta do
+  provedor: só anotado (`para-voce-fazer.md`, itens técnicos; 0070, Consequências). Sem migração. Não juntado.
+- **18/12/2026: E28 PARTE 2 (aplicativo instalável da loja) PRONTA NA BRANCH `feat/e28-aplicativo`** (decisão **0070**, **sem
+  migração**, papel `erp_loja` sem mudança; PR ainda não aberto). Manifesto completo (id, atalhos Cardápio e Meu pedido, os
+  3 ícones da marca que já existiam, tela cheia `standalone`; no iPhone, as marcas de tela cheia). Sem internet: o aviso
+  "Sem internet: o cardápio pode estar desatualizado; para pedir, conecte-se." e o "Pagar" travado (nenhuma chamada ao
+  servidor), também quando a rede não responde (o service worker marca o cardápio guardado com `x-loja-do-aparelho`);
+  a rede tem 3,5 s antes do guardado (abertura rápida); as outras páginas mostram `/sem-internet`; o logo da marca é
+  guardado. Último endereço: a conta já guardava no servidor; o do convidado fica só no aparelho (sem nome e telefone),
+  com a geração do PR 353, e sai com a conta. "Pedir de novo" em "Meu pedido" e em "Seus pedidos": o servidor confere os
+  itens AGORA (`revisarPedidoOnline`): o de preço mudado entra com o preço de agora e aviso, o indisponível não entra;
+  só leitura (RC-01); rotas `GET /api/loja/pedido/<segredo>/pedir-de-novo` (10/min por código) e
+  `POST /api/loja/conta/pedir-de-novo`. O bloco "Pedir de novo" da conta virou "Último carrinho". **H1 a H12 da 0070
+  esperam o "ok".** Falta a parte 3 (avisos por notificação).
+  Testes: `loja-pedir-de-novo.teste.ts` (PostgreSQL real, papel `erp_loja`), `pedir-de-novo-api.teste.ts`,
+  `service-worker.teste.ts` e a tela `loja-aplicativo.spec.ts` (celular claro e computador escuro, sem rede, rede que não
+  responde, rede lenta). 17 mutações vermelhas (link sem validade, conta de outro, preço antigo, sem aviso de preço,
+  indisponível entrando, sem limite por código, 404 diferente, conta sem limite próprio, service worker guardando a conta,
+  "Pagar" saindo sem internet, endereço sem geração, "Sair" deixando o endereço, "Pedir de novo" sem geração, cardápio
+  guardado sem marca, endereço da conta no aparelho, sem aviso de preço na tela, outras páginas sem a "Sem internet").
+  Duas coisas achadas e corrigidas no caminho: (1) a volta da internet às vezes falha na primeira leitura (a loja agora
+  tenta a cada 5 s com rede, antes 15 s); (2) **teste frágil antigo** `loja-pagamento.teste.ts` ("a conferência do worker
+  encerra o vencido"): a conferência trata 20 Pix por volta, do mais antigo; Pix deixados abertos por outros arquivos
+  empurravam o do teste para fora (falhou com a semente 70708). O teste agora usa uma volta grande, e os arquivos novos
+  encerram no fim os Pix que deixaram abertos (`encerrarOsAbertos` em `testes/apoio.ts`).
+- **18/12/2026: ENDEREÇO DO PEDIDO DA CONTA SÓ NA CONTA (PR 359, JUNTADO na main em 18/12, sem migração;
   decisão 0068, seção "Resposta do responsável sobre o histórico do navegador").** O responsável respondeu "ok": no pedido
   feito COM conta, o link mostra rua, número e complemento só para quem está logado na conta dona (o cookie, conferido no
   servidor); quem tem só o link (outro aparelho, outra conta, o mesmo celular depois do "Sair" pelo "Voltar" ou pelo

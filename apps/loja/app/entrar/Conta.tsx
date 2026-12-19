@@ -232,7 +232,8 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
       {conta.pedidos.length > 0 && <PedidosDaConta pedidos={conta.pedidos} />}
 
       <section className="lo-cartao" aria-labelledby="lo-pedir-titulo">
-        <h2 id="lo-pedir-titulo">Pedir de novo</h2>
+        {/* O último carrinho montado com a conta (E26). "Pedir de novo" de cada pedido fica em "Seus pedidos" (E28 parte 2). */}
+        <h2 id="lo-pedir-titulo">Último carrinho</h2>
         {conta.carrinho?.length ? (
           <>
             <p className="lo-suave">
@@ -240,7 +241,7 @@ function Logado({ conta, ocupado, agir }: { conta: ContaDoCliente; ocupado: bool
               {conta.endereco ? ` Endereço guardado: ${conta.endereco.rua}, ${conta.endereco.numero}.` : ""}
             </p>
             <a className="lo-botao lo-botao--link" href="/cardapio?pedirDeNovo=1" data-testid="pedir-de-novo">
-              Pedir de novo
+              Montar o último carrinho
             </a>
           </>
         ) : (
