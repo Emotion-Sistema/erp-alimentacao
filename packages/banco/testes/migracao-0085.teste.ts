@@ -1,12 +1,12 @@
 /**
  * Migração 0085 (sangria cega até a recontagem; decisão 0069), com o executor de verdade (migrar / reverterUltima), num
  * banco só deste arquivo, ao lado do banco de teste (ex.: erp_teste -> erp_m0085_teste), apagado no fim:
- *   - ida: a tabela de quem viu o valor, as regras `caixa_sessao_anterior`, `caixa_envelope_esperando`, `caixa_ve_tudo`,
- *     `caixa_cadeia_atras`, `caixa_cadeia_frente`, `caixa_motivo_cego`, `caixa_cego` e `caixa_conhece_o_envelope` (o
- *     aplicativo e o worker executam; PUBLIC não)
- *     e as duas regras novas (recontagem e conferência);
- *   - volta: as duas regras voltam ao texto da 0048 e da 0049, letra por letra; quem viu o valor fica na tabela de arquivo
- *     (nada se apaga, RC-17);
+ *   - ida: a tabela de quem viu o valor, as regras `caixa_sessao_anterior`, `caixa_sessao_seguinte`, `caixa_passa_adiante`,
+ *     `caixa_envelope_esperando`, `caixa_ve_tudo`, `caixa_cadeia_atras`, `caixa_cadeia_frente`, `caixa_motivo_cego`,
+ *     `caixa_cego` e `caixa_conhece_o_envelope` (o aplicativo e o worker executam; PUBLIC não), os dois índices delas
+ *     (rodada 5) e as duas regras novas (recontagem e conferência);
+ *   - volta: as duas regras voltam ao texto da 0048 e da 0049, letra por letra; as funções e os índices novos saem; quem viu
+ *     o valor fica na tabela de arquivo (nada se apaga, RC-17);
  *   - ida de novo: o mesmo da primeira ida, e quem viu volta do arquivo para a tabela;
  *   - segunda volta e terceira ida: sem erro, e nada se perde.
  * O comportamento (quem reconta, quando a conferência sai) está em packages/dominio/testes/sangria-cega.teste.ts.
@@ -30,6 +30,8 @@ const q = async <T extends Record<string, unknown>>(texto: string, valores: unkn
 const REGRAS = ["caixa_envelope_recontagem_regra()", "caixa_conferencia_outro()"];
 const NOVAS = [
   "caixa_sessao_anterior(integer)",
+  "caixa_sessao_seguinte(integer)",
+  "caixa_passa_adiante(integer)",
   "caixa_envelope_esperando(integer)",
   "caixa_ve_tudo(integer, integer)",
   "caixa_cadeia_atras(integer)",
@@ -39,6 +41,7 @@ const NOVAS = [
   "caixa_conhece_o_envelope(integer, integer)",
 ];
 const regras = async () => q<{ f: string; def: string }>("SELECT f::text AS f, pg_get_functiondef(f) AS def FROM unnest($1::regprocedure[]) AS f ORDER BY 1", [REGRAS]);
+const INDICES = ["caixa_sessao_terminal_abertura", "caixa_envelope_sessao"];
 const existe = async (nome: string) => (await q<{ t: string | null }>("SELECT to_regclass($1)::text AS t", [nome]))[0]!.t !== null;
 
 const ida = async () => expect(await migrar(URL, calado)).toEqual(["0085", ...[...depois].reverse()]);
@@ -90,6 +93,7 @@ describe("migração 0085: sangria cega até a recontagem, ida, volta e ida", ()
 
     const conferirIda = async () => {
       expect(await existe("caixa_autorizacao_visto")).toBe(true);
+      for (const i of INDICES) expect(await existe(i), i).toBe(true);
       const funcoes = await q<{ f: string; app: boolean; worker: boolean; loja: boolean; publico: boolean; config: string[] }>(
         `SELECT f::text AS f, has_function_privilege('erp_app', f, 'EXECUTE') AS app, has_function_privilege('erp_worker', f, 'EXECUTE') AS worker,
            has_function_privilege('erp_loja', f, 'EXECUTE') AS loja,
@@ -139,6 +143,7 @@ describe("migração 0085: sangria cega até a recontagem, ida, volta e ida", ()
     await volta();
     expect(await regras()).toEqual(antes);
     expect(await existe("caixa_autorizacao_visto")).toBe(false);
+    for (const i of INDICES) expect(await existe(i), i).toBe(false);
     expect(await q("SELECT pedido_id, usuario_id FROM caixa_autorizacao_visto_arquivo_0085")).toEqual([{ pedido_id: pedido, usuario_id: pessoa }]);
     expect((await q<{ n: number }>("SELECT count(*)::int AS n FROM pg_proc WHERE proname = ANY($1)", [NOVAS.map((x) => x.split("(")[0])]))[0]!.n).toBe(0);
 

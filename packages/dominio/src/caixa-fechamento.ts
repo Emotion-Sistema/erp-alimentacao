@@ -94,13 +94,18 @@ const naLista = (l: LinhaFechamento, leitor: LeitorDoCaixa): FechamentoNaLista =
     diferencaCentavos: esconde ? null : l.diferenca,
     toleranciaCentavos: l.tolerancia,
     situacao: situacao(l, leitor),
+    motivoDaEspera: l.motivo,
   };
 };
+
+/** A linha como sai do banco: o motivo (uma chamada da regra por linha; rodada 5 da revisão), e daí o resto. */
+type LinhaDoBanco = Omit<LinhaFechamento, "esperando" | "cego">;
+const comMotivo = (l: LinhaDoBanco): LinhaFechamento => ({ ...l, esperando: l.motivo !== null, cego: l.motivo !== null });
 
 const consultaBase = (unidadeId: number) => sql`
   SELECT s.id AS sessao_id, t.nome AS terminal, u.nome AS operador, s.operador_id, s.aberta_em, s.fechada_em,
     a.esperado_centavos AS esperado, f.contado_centavos AS contado, a.diferenca_centavos AS diferenca,
-    a.tolerancia_centavos AS tolerancia, c.automatica, ${caixaCego(sql`s.id`)} AS esperando, ${caixaCego(sql`s.id`)} AS cego, caixa_motivo_cego(s.id) AS motivo,
+    a.tolerancia_centavos AS tolerancia, c.automatica, caixa_motivo_cego(s.id) AS motivo,
     EXISTS (SELECT 1 FROM outbox_evento e WHERE e.tipo = 'caixa.fechamento_conferido' AND e.agregado = 'caixa_sessao' AND e.agregado_id = s.id::text) AS lancado
   FROM caixa_sessao s
   JOIN caixa_terminal t ON t.id = s.terminal_id
@@ -136,11 +141,11 @@ export async function listarFechamentos(db: Banco, ator: Ator | null, filtro: un
   const semConferencia = leitor.socio
     ? sql`c.sessao_id IS NULL`
     : sql`(c.sessao_id IS NULL OR NOT EXISTS (SELECT 1 FROM outbox_evento e WHERE e.tipo = 'caixa.fechamento_conferido' AND e.agregado = 'caixa_sessao' AND e.agregado_id = s.id::text))`;
-  const r = await sql<LinhaFechamento>`${consultaBase(quem.unidadeId)}
+  const r = await sql<LinhaDoBanco>`${consultaBase(quem.unidadeId)}
     ${f.situacao === "para_conferir" ? sql`AND ${semConferencia}` : sql``}
     ${f.dia ? sql`AND (s.fechada_em AT TIME ZONE 'America/Sao_Paulo')::date = ${f.dia}::date` : sql``}
     ORDER BY s.fechada_em DESC, s.id DESC LIMIT 100`.execute(db);
-  return r.rows.map((l) => naLista(l, leitor));
+  return r.rows.map((l) => naLista(comMotivo(l), leitor));
 }
 
 /** Relatório de um fechamento (RC-13 §5). A leitura fica na auditoria. */
@@ -149,8 +154,9 @@ export async function relatorioDoFechamento(db: Banco, ator: Ator | null, dados:
   const p = z.object({ sessaoId: z.number().int().positive().max(MAIOR_ID) }).strict().safeParse(dados);
   if (!p.success) throw new ErroDeRegra("dados_invalidos", "Fechamento inválido.");
   const id = p.data.sessaoId;
-  const l = (await sql<LinhaFechamento>`${consultaBase(quem.unidadeId)} AND s.id = ${id}`.execute(db)).rows[0];
-  if (!l) throw new ErroDeRegra("nao_encontrado", "Fechamento não encontrado.");
+  const linha = (await sql<LinhaDoBanco>`${consultaBase(quem.unidadeId)} AND s.id = ${id}`.execute(db)).rows[0];
+  if (!linha) throw new ErroDeRegra("nao_encontrado", "Fechamento não encontrado.");
+  const l = comMotivo(linha);
   const leitor = await leitorDoCaixa(db, quem.usuarioId, quem.unidadeId);
   // Decisão 0069 (H8): para quem não é sócio, nenhum número de dinheiro em espécie deste caixa até todos os envelopes
   // (dele e do caixa anterior do terminal) serem recontados. Pix e cartão continuam.

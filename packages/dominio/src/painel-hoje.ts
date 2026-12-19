@@ -18,6 +18,7 @@ import { sql, type Banco } from "@erp/banco";
 import { auditar } from "./auditoria";
 import { caixaDeAvisos } from "./avisos";
 import { listarAutorizacoes } from "./caixa-autorizacao";
+import { CEGO_SO_PELO_SEGUINTE } from "./caixa-cego";
 import { caixasAbertos, listarEnvelopes, listarFechamentos } from "./caixa-fechamento";
 import { reais } from "./caixa-comum";
 import { vendavel } from "./cardapio-comum";
@@ -262,9 +263,14 @@ async function pendencias(db: Banco, quem: Ator & { unidadeId: number }): Promis
 
   if (verFechamentos) {
     // Fechamento com envelope esperando a recontagem (decisão 0069): sem a diferença, e a linha dos envelopes já pede a recontagem.
-    // Os sócios (que veem a diferença) veem na hora o que passou da tolerância (H12), mesmo esperando a recontagem.
+    // Os sócios (que veem a diferença) veem na hora o que passou da tolerância (H12), mesmo esperando a recontagem, mas só
+    // quando já podem conferir: o caixa cego só pelo seguinte do terminal. Com o envelope do próprio caixa ou do anterior no
+    // cofre, nem o sócio confere (a linha dos envelopes leva ao Cofre).
     const f = (await listarFechamentos(db, quem, { situacao: "para_conferir" })).filter(
-      (x) => x.diferencaCentavos !== null && (x.situacao !== "esperando_recontagem" || Math.abs(x.diferencaCentavos) > x.toleranciaCentavos),
+      (x) =>
+        x.diferencaCentavos !== null &&
+        (x.situacao !== "esperando_recontagem" ||
+          (Math.abs(x.diferencaCentavos) > x.toleranciaCentavos && x.motivoDaEspera !== null && CEGO_SO_PELO_SEGUINTE.includes(x.motivoDaEspera))),
     );
     for (const x of f.slice(0, LINHAS_POR_TIPO))
       lista.push({

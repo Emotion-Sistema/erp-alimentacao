@@ -43,9 +43,13 @@ DROP FUNCTION caixa_cego(integer);
 DROP FUNCTION caixa_motivo_cego(integer);
 DROP FUNCTION caixa_cadeia_frente(integer);
 DROP FUNCTION caixa_cadeia_atras(integer);
+DROP FUNCTION caixa_passa_adiante(integer);
 DROP FUNCTION caixa_ve_tudo(integer, integer);
 DROP FUNCTION caixa_envelope_esperando(integer);
+DROP FUNCTION caixa_sessao_seguinte(integer);
 DROP FUNCTION caixa_sessao_anterior(integer);
+DROP INDEX caixa_sessao_terminal_abertura;
+DROP INDEX caixa_envelope_sessao;
 
 -- Quem viu o valor vai para a tabela de arquivo (a primeira volta a cria; uma volta seguinte junta as linhas nela).
 DO $$

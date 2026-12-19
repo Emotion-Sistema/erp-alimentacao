@@ -421,6 +421,8 @@ export type FechamentoNaLista = {
   diferencaCentavos: number | null;
   toleranciaCentavos: number;
   situacao: SituacaoDoFechamento;
+  /** Por que o caixa está cego (para todos os que não são sócios), ou nulo (decisão 0069). */
+  motivoDaEspera: MotivoDoCaixaCego | null;
 };
 
 /** `centavos` nulo: dinheiro em espécie de um caixa com envelope esperando a recontagem (decisão 0069, H8). */
@@ -478,8 +480,6 @@ export type RelatorioDoFechamento = FechamentoNaLista & {
   esperandoRecontagem: boolean;
   /** Quem lê não vê os números de dinheiro deste caixa agora (decisão 0069, H8; os sócios veem sempre). */
   numerosEscondidos: boolean;
-  /** Por que o caixa está cego (para todos os que não são sócios), ou nulo. */
-  motivoDaEspera: MotivoDoCaixaCego | null;
 };
 
 // ---------------------------------------------------------------- cofre e envelopes (E18 parte 2)
