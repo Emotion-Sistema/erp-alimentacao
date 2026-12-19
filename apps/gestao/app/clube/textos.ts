@@ -6,7 +6,10 @@ export const TC = {
     titulo: "Clube E-MOTION",
     intro: "Benefícios para quem pede pelo aplicativo do cliente: desconto, pontos, prêmios, presentes e campanhas.",
     faixa:
-      "O Clube começa a funcionar para os clientes junto com o aplicativo do cliente (delivery próprio). Aqui a equipe já deixa as regras prontas.",
+      "O cliente entra no Clube pela conta da loja online. Cada troca nas regras vale a partir da hora em que é salva: os pedidos já feitos não mudam.",
+    /** "Regras em vigor: versão 3, desde 19/12/2026 14:05 · 12 membros" (decisão 0072; só o número de membros). */
+    versao: (numero: number, desde: string, membros: number) =>
+      `Regras em vigor: versão ${numero}, desde ${desde} · ${membros === 1 ? "1 membro" : `${membros} membros`}`,
     // O título da página fica no topo (o h1 é só do leitor de tela): o selo diz de quê ("Clube desligado").
     ligado: "Clube ligado",
     desligado: "Clube desligado",

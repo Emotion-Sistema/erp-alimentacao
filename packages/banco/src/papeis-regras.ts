@@ -20,6 +20,11 @@ export const PERMISSOES_DAS_TABELAS = `
     -- o fim de um vínculo encerrado). Eventos, aceites e a própria conta nunca se apagam.
     GRANT DELETE ON cliente_dados, cliente_codigo, limite_tentativa TO erp_app;
     GRANT DELETE ON cliente_codigo, limite_tentativa TO erp_worker;
+    -- Clube E-MOTION (migração 0090, decisão 0072): o cadastro do membro e as alergias são dado pessoal, apagados quando a
+    -- pessoa sai do Clube ou apaga a conta. O worker não precisa deles (nem para ler). As versões das regras e o membro
+    -- são só de inserção (gatilhos).
+    GRANT DELETE ON clube_membro_dados, clube_membro_alergia TO erp_app;
+    REVOKE ALL ON clube_membro_dados, clube_membro_alergia FROM erp_worker;
     -- CPF do funcionário (migração 0081, decisão 0063): só a gestão (quem cadastra funcionários) lê e grava. O worker não
     -- precisa do CPF para nada: sem nenhuma permissão na tabela (revisão do PR 320).
     REVOKE ALL ON usuario_cpf FROM erp_worker;
@@ -62,7 +67,7 @@ export const TABELAS_DA_LOJA = {
    * marca do banco de treino (a loja do treino confere ao ligar).
    */
   ler: [
-    "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "combo_opcao", "combo_parte",
+    "adicional", "alergenico", "categoria", "cliente_convenio_decisao", "clube_regras_versao", "combo_opcao", "combo_parte",
     "cliente_funcionario", "convenio_versao", "embalagem_modelo", "estimativa_config", "estoque_contagem", "estoque_contagem_fim",
     "estoque_contagem_item", "estoque_linha", "estoque_lote", "estoque_margem_online", "ficha", "ficha_config",
     "ficha_item", "ficha_pendencia", "ficha_versao", "fiscal_config", "funcionario_desconto_config",
@@ -85,7 +90,7 @@ export const TABELAS_DA_LOJA = {
    * itens: o gatilho pedido_desconto_confere_loja (migração 0080) recusa o resto quando quem grava é o `erp_loja`.
    */
   inserir: [
-    "cartao_simulador_cobranca", "cliente_conta", "cliente_conta_fim", "cliente_convenio_fim",
+    "cartao_simulador_cobranca", "cliente_conta", "cliente_conta_fim", "cliente_convenio_fim", "clube_membro", "clube_membro_fim",
     "cliente_convenio_pedido", "cliente_funcionario_fim", "estoque_movimento",
     "estoque_movimento_item", "estoque_movimento_linha", "estoque_reserva_fim", "estoque_reserva_linha",
     "loja_pedido", "loja_pedido_contato", "loja_pedido_link", "mesa_sessao", "mesa_sessao_evento",
@@ -97,7 +102,7 @@ export const TABELAS_DA_LOJA = {
    * UPDATE"): `pedido`, `estoque_reserva` e `pix_simulador_cobranca` têm gatilho que recusa qualquer mudança.
    */
   mudar: [
-    "cliente_codigo", "cliente_dados", "cliente_sessao", "estoque_item", "estoque_reposicao_estado",
+    "cliente_codigo", "cliente_dados", "cliente_sessao", "clube_membro_alergia", "clube_membro_dados", "estoque_item", "estoque_reposicao_estado",
     "estoque_reserva", "estoque_saldo", "limite_publico", "limite_tentativa", "loja_pagamento", "pedido",
     "pedido_item", "pedido_rodada", "pix_simulador_cobranca",
   ],
@@ -114,7 +119,7 @@ export const TABELAS_DA_LOJA = {
    * vínculos (funcionário e convênio) não: só pela função loja_conta_apagar_vinculos, com a conta já apagada (revisão
    * da decisão 0061).
    */
-  apagar: ["cliente_codigo", "cliente_dados", "limite_publico", "limite_tentativa"],
+  apagar: ["cliente_codigo", "cliente_dados", "clube_membro_alergia", "clube_membro_dados", "limite_publico", "limite_tentativa"],
   /**
    * Colunas que a loja lê de tabelas que ela não lê inteiras: do usuário, nunca a senha, o segundo fator nem os bloqueios; do aviso
    * e da outbox, o id (que a inserção devolve) e, no aviso, o que o "chamar o garçom" da mesa confere (um a cada 5 min); e
@@ -148,6 +153,10 @@ export const TABELAS_DA_LOJA = {
 export const FUNCOES_DA_LOJA: string[] = [
   // A capacidade da cozinha por quem entrou nos tablets (decisão 0065, migração 0082): a previsão do carrinho. Só números.
   "capacidade_por_quem_entrou(integer)",
+  // Clube E-MOTION (migração 0090, decisão 0072): a versão das regras que vale agora e o membro ativo da conta (só leem o
+  // que a loja já lê; não são SECURITY DEFINER).
+  "clube_membro_ativo(integer)",
+  "clube_versao_vigente()",
   "fim_do_aviso(integer, timestamp with time zone)",
   "hoje_na_loja()",
   // As funções estreitas (SECURITY DEFINER, revisão da 0059): devolvem só o necessário do cadastro da equipe e da lista do

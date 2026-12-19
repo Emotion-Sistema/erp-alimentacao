@@ -103,6 +103,9 @@ services:
       # Pagamento online do treino (E27, decisão 0057): o Pix de simulação (o único no treino) assina o aviso com um
       # segredo só dele; o "Simular pagamento (teste)" funciona sem código (o treino é de mentira e fechado pela porta).
       ERP_PIX_SIMULADOR_SEGREDO: ${ERP_TREINO_PIX_SIMULADOR_SEGREDO:?}
+      # Clube E-MOTION do treino (decisão 0072): a chave própria do Clube do treino (gerada pelo treino.sh, outra que a da
+      # homologação). A busca do CEP no treino é a de simulação (ERP_AMBIENTE=treino), sem sair da máquina.
+      ERP_CHAVE_CLUBE: ${ERP_TREINO_CHAVE_CLUBE:-}
 
   worker-treino:
     <<: *app

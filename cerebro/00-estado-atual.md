@@ -1,8 +1,16 @@
 # Estado atual do projeto
 
-Atualizado em: 18/12/2026
+Atualizado em: 19/12/2026
 
 ## Em que pé estamos
+- **19/12, S12 Clube E-MOTION (autorizado: "Posso começar o S12 Clube? SIM!"):** decisão **0072** (desenho completo,
+  6 partes, H1 a H26 esperando o "ok"; lista em `para-voce-fazer.md`). **Parte 1 pronta na branch `feat/s12-clube`**
+  (migração **0090**; a 0089 foi avisada como de outra branch), sem PR: entrar no Clube pela conta da loja (CPF cifrado e
+  resumido com a chave própria `ERP_CHAVE_CLUBE`, um por conta; nascimento 18+; CEP pela BrasilAPI ou simulador; alergias
+  só com aceite próprio, "tirar" apaga; ofertas; sair apaga), regras do Clube em versões (cada salvar vale desde agora; o
+  pedido grava a versão), desconto do app no "vale o maior" (só produtos), conferido pelo banco no "Pagar" (gatilho
+  `loja_pedido_desconto_clube`) e trava `clube_regras` entre gestão e "Pagar". Próximas: parte 2 (só sócios mudam o
+  Clube + agendar), 3 (pontos), 4 (prêmios e presentes), 5 (mesa, alergia na comanda, totem T3), 6 (campanhas).
 - **19/12 (vale sobre os itens abaixo):** JUNTADOS: PR 358 (E28 parte 2, aplicativo instalável, decisão 0070; convidado com botão "Usar o último endereço (bairro)", 30 dias) e PR 361 (teste "corrida do Sair": causa = limite de 10 códigos/min por IP com o mesmo IP em todos os testes; e a aba recarregava 2-3 vezes e às vezes caía, agora recarrega 1 vez). **E28 parte 3 (Web Push) em construção** (`feat/e28-avisos`, decisão 0071?, migração 0087?). **PR 357** (`fix/so-socio-da-socio`): cargo novo `programador` (migração 0086) com TODAS as ações menos 7 de quem executa (Pago, caixa, cozinha, cafeteria, Entregue, entregas) — pergunta aberta; só `dono` e `programador` dão cargo de sócio; travas H1-H4 + (em andamento) aviso a todos os sócios investidores e quarentena de 24 h para sócio investidor novo (o revisor provou a "conta fantoche"; fechar 100% é impossível com "programador pode tudo"). **PR 352** (sangria às cegas): 6 rodadas do revisor; rodada 6 corrigida (fc47aee): cadeia para frente não para em conferido. Custo: com caixa aberto, gerente não vê até 100 fechamentos anteriores do terminal. H13 na página: recomendação = aceitar o caso raro N1 como limite e voltar à regra da rodada 5. Se o responsável aceitar, reverter só a regra para frente. Perguntas abertas na página: H12 (aviso de falta aos sócios na hora), H13, trava do programador, programador marca Pago?, chave de desconto de sócio. Lição: agentes devem parar só os próprios servidores de teste (filtrar pela pasta), nunca `pkill -f next-server`.
 - **18/12/2026: PR 358 (E28 parte 2), ajustes da revisão (APROVADO COM AJUSTES) feitos na `feat/e28-aplicativo`**, com a
   main (PR 359) juntada por merge. (1) "Pedir de novo" pelo link: no pedido da conta, a observação do item só volta para o

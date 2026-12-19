@@ -161,6 +161,8 @@ describe("entrar sem senha (código no e-mail, pelo simulador)", () => {
       convenios: { empresas: [], codigosAguardando: [] },
       // Os pedidos online da conta (E28, decisão 0068): nenhum ainda.
       pedidos: [],
+      // O Clube E-MOTION (decisão 0072): a conta nova não é membro.
+      clube: expect.objectContaining({ membro: null }),
     });
     const contaId = (await contaDaSessao(db, segredo))!.contaId;
     expect((await sql<{ versao: string }>`SELECT versao FROM cliente_aceite WHERE conta_id = ${contaId}`.execute(db)).rows).toEqual([{ versao: VERSAO_DO_ACEITE }]);

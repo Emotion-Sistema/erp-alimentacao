@@ -18,6 +18,7 @@ import { AbaPresentes } from "./AbaPresentes";
 import type { PainelDoClube } from "./contas";
 import { TC } from "./textos";
 import { EstadoDaLista } from "../lista-padrao";
+import { formatarDataHora } from "../formatar";
 
 let numeroDoAviso = 0;
 
@@ -69,6 +70,15 @@ export function TelaDoClube({ podeGerenciar, usuarioId }: { podeGerenciar: boole
       <p className="clube__faixa" data-testid="faixa-do-clube">
         {TC.pagina.faixa}
       </p>
+      {painel?.versao && (
+        <p className="clube__versao" data-testid="versao-do-clube">
+          {TC.pagina.versao(
+            painel.versao.numero,
+            formatarDataHora(painel.versao.valeDesde),
+            painel.membros ?? 0,
+          )}
+        </p>
+      )}
       {/* Antes de ler: carregando, ou o erro com "Tentar de novo" (lista padrão, decisão 0042, parte 11b). Depois, um erro de
           uma nova leitura aparece em cima das abas, sem esconder o que já está na tela. */}
       {!painel && <EstadoDaLista carregando={!erro} erro={erro} vazio={null} textoCarregando={TC.pagina.carregando} aoTentarDeNovo={() => void recarregar()}>{null}</EstadoDaLista>}

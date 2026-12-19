@@ -180,6 +180,24 @@ async function carregarRegras(db: Banco): Promise<RegrasDoClube> {
   };
 }
 
+/** Grava a versão das regras (o retrato de agora), que vale desde já. Dentro da transação de quem salvou. */
+async function gravarVersaoDasRegras(trx: Banco, r: RegrasDoClube, por: number): Promise<void> {
+  await sql`INSERT INTO clube_regras_versao (ligado, desconto_pb, todas_as_categorias, categorias, teto_desconto_centavos, pontos_por_real, horarios, criada_por)
+    VALUES (${r.ligado}, ${r.descontoPb}, ${r.todasAsCategorias}, ${r.categorias}::int[], ${r.tetoDescontoCentavos}, ${r.pontosPorReal},
+      ${JSON.stringify(r.horarios)}::jsonb, ${por})`.execute(trx);
+}
+
+/** A versão das regras que vale agora (o número e desde quando) e quantos membros o Clube tem (só o número). */
+async function versaoEMembros(db: Banco): Promise<{ versao: { numero: number; valeDesde: string } | null; membros: number }> {
+  const v = (
+    await sql<{ numero: number; vale_desde: Date }>`
+      SELECT (SELECT count(*)::int FROM clube_regras_versao x WHERE x.vale_desde <= v.vale_desde) AS numero, v.vale_desde
+      FROM clube_regras_versao v WHERE v.id = clube_versao_vigente()`.execute(db)
+  ).rows[0];
+  const membros = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM clube_membro_dados`.execute(db)).rows[0]!.n;
+  return { versao: v ? { numero: v.numero, valeDesde: new Date(v.vale_desde).toISOString() } : null, membros };
+}
+
 /** Regras do Clube relidas do banco (para o pedido, na E26; quem chama já conferiu a permissão). */
 export async function regrasDoClube(db: Banco): Promise<RegrasDoClube> {
   return carregarRegras(db);
@@ -245,12 +263,16 @@ export type PainelDoClube = {
   categorias: { id: number; nome: string; ativo: boolean }[];
   produtos: { id: number; nome: string; ativo: boolean }[];
   unidades: { id: number; nome: string }[];
+  /** A versão das regras que vale agora (decisão 0072): o número e desde quando. */
+  versao: { numero: number; valeDesde: string } | null;
+  /** Quantos membros o Clube tem (só o número, nunca a lista; H25 da 0072). */
+  membros: number;
 };
 
 /** Tudo o que a tela do Clube mostra. */
 export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoClube> {
   await exigir(db, ator, "clube.ver", { tipo: "clube" });
-  const [regras, premios, presentes, campanhas, categorias, produtos, unidades] = await Promise.all([
+  const [regras, premios, presentes, campanhas, categorias, produtos, unidades, vm] = await Promise.all([
     carregarRegras(db),
     carregarPremios(db),
     carregarPresentes(db),
@@ -258,8 +280,9 @@ export async function verClube(db: Banco, ator: Ator | null): Promise<PainelDoCl
     db.selectFrom("categoria").select(["id", "nome", "ativo"]).orderBy("ativo", "desc").orderBy("ordem").orderBy("nome").execute(),
     db.selectFrom("produto").select(["id", "nome", "ativo"]).orderBy("ativo", "desc").orderBy("nome").orderBy("id").execute(),
     db.selectFrom("unidade").select(["id", "nome"]).orderBy("id").execute(),
+    versaoEMembros(db),
   ]);
-  return { regras, premios, presentes, campanhas, categorias, produtos, unidades };
+  return { regras, premios, presentes, campanhas, categorias, produtos, unidades, ...vm };
 }
 
 function traduzirErro(e: unknown): never {
@@ -293,6 +316,8 @@ export async function salvarRegrasDoClube(db: Banco, ator: Ator | null, dados: u
     throw new ErroDeRegra("dados_invalidos", "A mesma categoria veio duas vezes.");
   try {
     return await db.transaction().execute(async (trx) => {
+      // A trava das regras do Clube (decisão 0072): o "Pagar" da loja pega a mesma, compartilhada, antes de reler a versão.
+      await sql`SELECT pg_advisory_xact_lock(hashtext('clube_regras'))`.execute(trx);
       // FOR UPDATE: quem agenda campanha lê o limite com FOR SHARE e espera esta gravação.
       await trx.selectFrom("clube_regras").select("id").where("id", "=", 1).forUpdate().executeTakeFirstOrThrow();
       const antes = await carregarRegras(trx);
@@ -369,6 +394,9 @@ export async function salvarRegrasDoClube(db: Banco, ator: Ator | null, dados: u
         if (!ativas.length)
           throw new ErroDeRegra("dados_invalidos", "Escolha pelo menos uma categoria que participa, ou marque todas.");
       }
+      // Cada troca vale a partir de agora (adendo da 0024; decisão 0072): uma versão nova, só de inserção, com o retrato
+      // completo. Os pedidos já feitos guardam a versão que usaram e nunca são recalculados.
+      await gravarVersaoDasRegras(trx, depois, quem.usuarioId);
       await auditar(trx, {
         usuarioId: quem.usuarioId,
         acao: "clube.gerenciar",

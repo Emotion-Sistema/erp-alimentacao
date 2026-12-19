@@ -4,6 +4,31 @@ Lista viva do que depende do responsável. O Claude acrescenta e marca como feit
 
 ## Agora (para começar)
 
+- [ ] 👉 (19/12) **Clube E-MOTION (S12), decisão 0072: responder às hipóteses H1 a H26** com "ok" ou o número que quer
+  mudar. A parte 1 (entrar no Clube e desconto do app) está pronta na branch `feat/s12-clube` (migração 0090), ainda sem PR.
+  Já decididas antes, só confirmar: (H1) código de entrada por e-mail; (H2) Clube a partir de 18 anos. Pendentes, com a
+  recomendação:
+  (H3) desconto para começar: **5%** em todas as categorias, teto de **R$ 10,00** por pedido, todo o horário (os sócios
+  mudam na gestão); (H4) o desconto do Clube vale só nos produtos, não na entrega; (H5) empate no "vale o maior": fica o
+  de funcionário ou convênio; (H6) Clube desligado: ninguém entra e o membro fica sem desconto; (H7) CPF e nascimento não
+  mudam pela loja (para corrigir: sair e entrar de novo); (H8) CPF já usado em outra conta: "Este CPF já está no Clube em
+  outra conta. Entre nela ou fale com a loja."; (H9) chave própria do Clube no cofre (`ERP_CHAVE_CLUBE`), só na loja;
+  (H10) CEP pela BrasilAPI (gratuita), 3 s de espera, sem resposta a pessoa digita; (H11) alergias da lista de alergênicos
+  da casa e "outra", sem texto livre; (H12) textos dos aceites **provisórios**, para o jurídico revisar antes do ar;
+  (H13) pontos: 1 ponto por R$ 1,00 pago em produtos (sem a entrega e sem a parte da empresa do convênio); (H14) valor de
+  referência do ponto: R$ 0,05; (H15) pontos valem 12 meses, por lote, o resgate gasta os mais antigos; (H16) pontos
+  entram no pagamento confirmado e saem na devolução; (H17) saldo pode ficar negativo (sem resgate até voltar); (H18) sair
+  do Clube congela os pontos, apagar a conta zera; (H19) nota fiscal: pergunta ao contador (abaixo); (H20) totem e mesa
+  com o mesmo desconto e os mesmos pontos; (H21) limites: entrar no Clube 5 por 10 min e 10 por dia por conta, 20 por dia
+  por IP, CEP 30 por minuto e 60 por hora por conta; (H22) cada troca das regras vale a partir de agora (agendar vem na
+  parte 2); (H23) só os sócios mudam o Clube: entra na parte 2, antes do ar; (H24) baixar uma cópia dos dados vem na
+  parte 5; (H25) a gestão vê só o número de membros; (H26) quem sai pode voltar com o mesmo CPF (o presente de
+  boas-vindas uma vez por CPF se decide na parte 4).
+- [ ] 👉 (19/12) Clube: mandar ao jurídico os 3 textos provisórios (aceite do Clube, das alergias e das ofertas, versão
+  2026-12-19, em `packages/dominio/src/clube-membro-comum.ts` ou na tela "Sua conta" da loja) e perguntar ao contador:
+  (1) o desconto do Clube e o prêmio trocado por pontos aparecem na nota como desconto no item? (2) os pontos em aberto
+  (valor de referência R$ 0,05 cada) precisam aparecer na contabilidade?
+
 - [ ] 👉 (18/12) Responder às hipóteses da decisão 0070 (aplicativo instalável da loja, E28 parte 2): "ok" ou o
   número que quer mudar. H5 e H6 já respondidas em 18/12 ("Ok, usar o botão": o endereço do convidado não preenche
   sozinho, o botão "Usar o último endereço (bairro Y)" mostra só o bairro e a rua aparece depois do toque; fica 30 dias).
