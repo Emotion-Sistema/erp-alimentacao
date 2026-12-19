@@ -1,6 +1,7 @@
 -- 0086: o cargo novo "programador" (responsável, 18/12/2026; decisão 0011). É o responsável técnico pelo sistema, que não é
--- sócio. As ações dele ficam no código (packages/dominio/src/permissoes.ts): as mesmas do administrador; o que muda é quem
--- ele pode dar (todos os cargos, inclusive os de sócio). Só adiciona: nenhum cargo muda de código e nada é apagado.
+-- sócio. As ações dele ficam no código (packages/dominio/src/permissoes.ts): as do sócio investidor, menos as 7 de quem
+-- executa o trabalho (ACOES_DE_QUEM_FAZ_O_TRABALHO); e ele dá todos os cargos, inclusive os de sócio. Só adiciona: nenhum
+-- cargo muda de código e nada é apagado.
 -- 1. O cargo entra no catálogo (perfil), para a chave estrangeira de usuario_perfil, sessao e o resto.
 -- 2. O aviso de pedido de orçamento pelo site (0053/0054) vai também ao programador, que tem `empresas.ver` (a lista
 --    continua igual à de permissoes.ts; o teste de empresas confere as duas). O texto da função é o da 0054, só com o

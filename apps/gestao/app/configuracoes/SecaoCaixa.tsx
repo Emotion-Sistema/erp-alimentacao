@@ -452,7 +452,7 @@ function AvisoDaConta() {
     <Bloco
       id="aviso-conta-funcionario"
       titulo="Aviso da conta do funcionário"
-      explicacao="Quando o que um funcionário deve na conta passa deste valor, os sócios, o administrador e o financeiro recebem um alerta. Não há limite de compra: é só o aviso. Só os sócios mudam o valor."
+      explicacao="Quando o que um funcionário deve na conta passa deste valor, os sócios, o administrador e o financeiro recebem um alerta. Não há limite de compra: é só o aviso. Só os sócios e o programador mudam o valor."
       erro={erro}
       testid="aviso-conta-funcionario"
     >

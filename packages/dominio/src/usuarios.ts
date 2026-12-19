@@ -214,6 +214,80 @@ async function recusar(db: Banco, quem: Ator, operacao: string, alvoId: number |
 }
 
 /**
+ * Recusa decidida DENTRO da transação (as travas de segurança abaixo). A transação só lança este aviso (desfazendo tudo);
+ * a auditoria e o 403 vêm depois, fora dela, pela conexão comum (`recusar`), como em `CpfDeQuemNaoAlcanca`: nunca gravar
+ * por `db` com a transação aberta e travas presas.
+ */
+class RecusaNaTransacao extends Error {
+  constructor(
+    readonly operacao: string,
+    readonly alvoId: number | undefined,
+    readonly motivo: string,
+    readonly mensagem: string,
+  ) {
+    super(mensagem);
+  }
+}
+
+/** Se a transação foi desfeita por uma `RecusaNaTransacao`, registra a recusa e responde 403; senão, segue o erro. */
+async function registrarSeRecusa(db: Banco, quem: Ator, e: unknown): Promise<void> {
+  if (e instanceof RecusaNaTransacao) await recusar(db, quem, e.operacao, e.alvoId, e.motivo, e.mensagem);
+}
+
+/**
+ * Trava das mudanças de cargo (decisão 0011, seção 2, hipótese H4): criar, readmitir, dar cargo, tirar cargo e desligar
+ * tomam esta trava da empresa inteira logo no começo da transação, antes de qualquer outra, e a soltam no fim dela. Assim
+ * duas dessas mudanças nunca correm juntas: a segunda espera a primeira terminar e já vê o que ela fez. É o que segura
+ * as duas travas de baixo quando dois pedidos chegam no mesmo instante (dois programadores que se desligam um ao outro;
+ * dois sócios investidores que se desligam e deixariam a empresa sem nenhum). Só quem muda cargo toma esta trava, e
+ * sempre antes das outras: não há impasse com o caixa, a cozinha nem a chave do desconto.
+ */
+const TRAVA_DAS_MUDANCAS_DE_CARGO = "usuarios:mudancas_de_cargo";
+
+/**
+ * Toma a trava das mudanças de cargo e confere, já com ela, que quem age ainda pode agir (hipótese H3): continua ativo
+ * e continua com o cargo com que está agindo. A sessão foi conferida no começo do pedido, mas, entre a conferência e a
+ * escrita, outra pessoa pode ter desligado quem age ou tirado o cargo dele. (A unidade não entra aqui: o alcance já exige
+ * que a pessoa mexida seja da unidade de quem age.)
+ */
+async function travarMudancaDeCargo(trx: Banco, quem: Ator, operacao: string, alvoId: number | undefined): Promise<void> {
+  await sql`SELECT pg_advisory_xact_lock(hashtext(${TRAVA_DAS_MUDANCAS_DE_CARGO}))`.execute(trx);
+  const eu = await trx.selectFrom("usuario").select("ativo").where("id", "=", quem.usuarioId).executeTakeFirst();
+  const cargos = await cargosVigentes(trx, quem.usuarioId);
+  const aindaTem = cargos.some((c) => c.cargo === quem.cargoAtivo);
+  if (!eu?.ativo || !aindaTem)
+    throw new RecusaNaTransacao(operacao, alvoId, "quem_age_saiu", "Seu acesso mudou agora há pouco (você foi desligado ou perdeu este cargo). Nada foi feito.");
+}
+
+/**
+ * As duas travas do sócio investidor (decisão 0011, seção 2, hipóteses H1 e H2), conferidas DENTRO da transação, já com
+ * a trava das mudanças de cargo e a pessoa travada:
+ * - H1, o último: ninguém desliga nem tira o cargo de sócio investidor do ÚLTIMO sócio investidor ativo da empresa (de
+ *   qualquer unidade), nem o programador. A empresa nunca fica sem quem dá todos os cargos.
+ * - H2, quem mexe nele: só outro sócio investidor (agindo como sócio investidor) desliga, tira cargo ou readmite quem é
+ *   ou foi sócio investidor. O programador continua dando o cargo de sócio investidor a outra pessoa e mexendo no sócio
+ *   gerente; mas não tira do ar o sócio investidor (nem fica com a conta dele readmitindo-o com usuário e senha seus).
+ * `tiraSocio`: a mudança tira a pessoa da conta dos sócios investidores ativos (desligar quem é, ou tirar o cargo dele).
+ */
+async function conferirSocioInvestidor(trx: Banco, quem: Ator, operacao: string, alvoId: number, ehOuFoi: boolean, tiraSocio: boolean): Promise<void> {
+  if (tiraSocio) {
+    const outros = await sql<{ n: number }>`
+      SELECT count(DISTINCT u.id)::int AS n FROM usuario u JOIN usuario_perfil p ON p.usuario_id = u.id
+      WHERE u.ativo AND p.perfil_codigo = 'dono' AND p.removido_em IS NULL AND u.id <> ${alvoId}`.execute(trx);
+    if (outros.rows[0]!.n === 0)
+      throw new RecusaNaTransacao(operacao, alvoId, "ultimo_socio_investidor", "Esta pessoa é o único sócio investidor ativo da empresa. Ninguém desliga nem tira o cargo dele.");
+  }
+  if (ehOuFoi && quem.cargoAtivo !== "dono")
+    throw new RecusaNaTransacao(operacao, alvoId, "socio_investidor", "Só outro sócio investidor desliga, tira cargo ou readmite quem é ou foi sócio investidor.");
+}
+
+/** A pessoa já teve o cargo de sócio investidor alguma vez (vigente ou no histórico). */
+async function foiSocioInvestidor(trx: Banco, usuarioId: number): Promise<boolean> {
+  const r = await sql<{ foi: boolean }>`SELECT EXISTS (SELECT 1 FROM usuario_perfil WHERE usuario_id = ${usuarioId} AND perfil_codigo = 'dono') AS foi`.execute(trx);
+  return r.rows[0]!.foi;
+}
+
+/**
  * Cadastra uma pessoa (decisão 0063: com CPF; o banco dá a matrícula). Se o CPF já é de alguém:
  * - que quem cadastra NÃO alcança (outro cargo acima, outra unidade, usuário técnico, conta sem cargo): recusa com a
  *   mesma resposta genérica, sem nome nem matrícula, ativa ou desligada;
@@ -240,6 +314,7 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
   const senhaHash = await hashSenha(d.senha);
   try {
     return await db.transaction().execute(async (trx) => {
+      await travarMudancaDeCargo(trx, quem, d.readmitir ? "readmitir" : "criar", undefined);
       const dono = await donoDoCpf(trx, resumoDoCpf(cpf));
       if (dono) return readmitir(trx, quem, dono.usuarioId, { ...d, unidadeId, senhaHash });
       const u = await trx
@@ -276,6 +351,7 @@ export async function criarUsuario(db: Banco, ator: Ator | null, dados: unknown)
   } catch (e) {
     // A transação já foi desfeita: agora sim a recusa é registrada (pela conexão comum, sem trava nenhuma presa).
     if (e instanceof CpfDeQuemNaoAlcanca) await recusarCpfDeQuemNaoAlcanca(db, quem, e.operacao);
+    await registrarSeRecusa(db, quem, e);
     const codigo = (e as { code?: string }).code;
     const restricao = (e as { constraint?: string }).constraint;
     if (codigo === "23505" && restricao === "usuario_cpf_vigente_unico") throw new ErroDeRegra("conflito", "Este CPF acabou de ser cadastrado para outra pessoa. Atualize a lista e confira.");
@@ -309,6 +385,9 @@ async function readmitir(
   const antigos = await cargosVigentes(trx, usuarioId);
   if (semAlcance(quem, alvo.login, antigos)) throw new CpfDeQuemNaoAlcanca(d.readmitir ? "readmitir" : "criar");
   if (alvo.ativo) throw new ErroDeRegra("conflito", `Este CPF já é de ${alvo.nome} (matrícula ${matricula}), que está ativo(a). Cada pessoa tem um CPF só.`);
+  // H2 (decisão 0011): quem é ou foi sócio investidor só volta pelas mãos de outro sócio investidor. Antes do aviso com o
+  // nome, para nem o aviso nem a volta passarem (a volta troca o usuário e a senha e zera o segundo fator).
+  await conferirSocioInvestidor(trx, quem, d.readmitir ? "readmitir" : "criar", usuarioId, await foiSocioInvestidor(trx, usuarioId), false);
   const desligadoEm = alvo.desligado_em ? dataDoDesligamento.format(alvo.desligado_em) : null;
   if (!d.readmitir) {
     // Hipótese H11 (decisão 0063): antes de confirmar, a gestão vê como a chave "Desconto de funcionário" fica na volta
@@ -430,6 +509,7 @@ export async function darCargo(db: Banco, ator: Ator | null, usuarioId: number, 
   if (!unidadesDe(quem).has(unidadeId)) await recusar(db, quem, "dar_cargo", usuarioId, "outra_unidade", "Você só dá cargo na sua unidade.");
   try {
     await db.transaction().execute(async (trx) => {
+      await travarMudancaDeCargo(trx, quem, "dar_cargo", usuarioId);
       // A chave do desconto antes da pessoa (decisão 0062, item 4): dar o cargo de contador tira o desconto (migração
       // 0084), então espera o "Pagar" e o caixa que já conferiram a chave.
       await travarChaveDoDesconto(trx, usuarioId);
@@ -438,6 +518,7 @@ export async function darCargo(db: Banco, ator: Ator | null, usuarioId: number, 
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "dar_cargo", cargo }, ip: quem.ip });
     });
   } catch (e) {
+    await registrarSeRecusa(db, quem, e);
     const codigo = (e as { code?: string }).code;
     if (codigo === "23505") throw new ErroDeRegra("conflito", "Essa pessoa já tem esse cargo.");
     if (codigo === "23503") throw new ErroDeRegra("dados_invalidos", "Unidade não encontrada.");
@@ -463,6 +544,7 @@ export async function tirarCargo(db: Banco, ator: Ator | null, usuarioId: number
     async (trx) => {
       const atuais = await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo, cargo);
       if (atuais.length <= 1) throw new ErroDeRegra("conflito", "Este é o único cargo da pessoa. Para tirar o acesso, desligue o usuário.");
+      await conferirSocioInvestidor(trx, quem, "tirar_cargo", usuarioId, atuais.includes("dono"), cargo === "dono");
       const agora = new Date();
       await trx
         .updateTable("usuario_perfil")
@@ -484,8 +566,11 @@ export async function tirarCargo(db: Banco, ator: Ator | null, usuarioId: number
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "tirar_cargo", cargo }, ip: quem.ip });
     },
     [],
-    { antesDaPessoa: (trx) => travarChaveDoDesconto(trx, usuarioId) },
-  );
+    { primeiro: (trx) => travarMudancaDeCargo(trx, quem, "tirar_cargo", usuarioId), antesDaPessoa: (trx) => travarChaveDoDesconto(trx, usuarioId) },
+  ).catch(async (e) => {
+    await registrarSeRecusa(db, quem, e);
+    throw e;
+  });
 }
 
 /**
@@ -501,7 +586,9 @@ export async function desligarUsuario(db: Banco, ator: Ator | null, usuarioId: n
     db,
     usuarioId,
     async (trx) => {
-      await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo);
+      const atuais = await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo);
+      const ehSocio = atuais.includes("dono");
+      await conferirSocioInvestidor(trx, quem, "desligar", usuarioId, ehSocio, ehSocio);
       const agora = new Date();
       const r = await trx.updateTable("usuario").set({ ativo: false, desligado_em: agora }).where("id", "=", usuarioId).where("ativo", "=", true).executeTakeFirst();
       if (r.numUpdatedRows === 0n) throw new ErroDeRegra("conflito", "Este usuário já está desligado.");
@@ -517,8 +604,11 @@ export async function desligarUsuario(db: Banco, ator: Ator | null, usuarioId: n
       await auditar(trx, { usuarioId: quem.usuarioId, acao: "usuarios.gerenciar", resultado: "permitido", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "desligar" }, ip: quem.ip });
     },
     [],
-    { antesDaPessoa: (trx) => travarChaveDoDesconto(trx, usuarioId) },
-  );
+    { primeiro: (trx) => travarMudancaDeCargo(trx, quem, "desligar", usuarioId), antesDaPessoa: (trx) => travarChaveDoDesconto(trx, usuarioId) },
+  ).catch(async (e) => {
+    await registrarSeRecusa(db, quem, e);
+    throw e;
+  });
 }
 
 // ---------------------------------------------------------------- CPF da pessoa (decisão 0063)

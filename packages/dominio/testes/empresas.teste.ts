@@ -323,8 +323,8 @@ describe("Gestão → Empresas", () => {
         expect((await erroDe(mudarSituacaoDoOrcamento(db, ator, { id, situacao: "em_conversa" }))).codigo, cargo).toBe("sem_permissao");
       }
     }
-    // Hoje (hipótese): dono, administrador e gerente geral; caixa e financeiro não. O programador tem o mesmo que o
-    // administrador (18/12/2026).
+    // Hoje (hipótese): dono, administrador e gerente geral; caixa e financeiro não. O programador também: tem as ações do
+    // sócio investidor, menos as 7 de quem executa o trabalho (18/12/2026).
     expect(CARGOS.filter((c) => pode(c, "empresas.ver"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "programador"]);
     expect(CARGOS.filter((c) => pode(c, "empresas.gerenciar"))).toEqual(["dono", "administrador", "gerente_geral", "gerente", "programador"]);
   });

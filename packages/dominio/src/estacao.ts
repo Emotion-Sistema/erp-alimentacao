@@ -339,18 +339,22 @@ export class OutroTabletNoMeio extends ErroDeRegra {
  * `antesDaPessoa` roda depois das estações e antes da linha dela: tirar cargo e desligar travam ali a chave do desconto
  * de funcionário (decisão 0062, item 4: estação, chave, pessoa; o caixa e a mudança da chave travam a chave e depois a
  * pessoa, então travar a chave depois da pessoa seria impasse).
+ *
+ * `primeiro` roda antes de tudo, logo no começo da transação: tirar cargo e desligar tomam ali a trava das mudanças de
+ * cargo (decisão 0011, H4), que só quem muda cargo toma, sempre antes de qualquer outra (sem impasse).
  */
 export async function naOrdemDosTablets<T>(
   db: Banco,
   usuarioId: number,
   fazer: (trx: Banco) => Promise<T>,
   alemDestes: readonly number[] = [],
-  opcoes: { antesDaPessoa?: (trx: Banco) => Promise<void> } = {},
+  opcoes: { primeiro?: (trx: Banco) => Promise<void>; antesDaPessoa?: (trx: Banco) => Promise<void> } = {},
 ): Promise<T> {
   for (let tentativa = 1; ; tentativa++) {
     const tablets = [...alemDestes, ...(await tabletsDaPessoa(db, usuarioId))];
     try {
       return await db.transaction().execute(async (trx) => {
+        if (opcoes.primeiro) await opcoes.primeiro(trx);
         await travarEstacoes(trx, tablets);
         if (opcoes.antesDaPessoa) await opcoes.antesDaPessoa(trx);
         await sql`SELECT id FROM usuario WHERE id = ${usuarioId} FOR UPDATE`.execute(trx);

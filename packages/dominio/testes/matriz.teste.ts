@@ -71,7 +71,9 @@ const ESPERADO: Record<Cargo, Acao[]> = {
   // Decisão 0062, H7 (responsável, 17/12/2026): sem "Ligar minha conta da loja online" (LOJA).
   contador: ["contabil.ver", "fiscal.ver"],
   // Programador (responsável, 18/12/2026: "Programador pode fazer tudo no sistema"; decisão 0011): TODA ação do catálogo,
-  // calculada de ACOES (ação nova sem ele faz este teste falhar), menos as de quem faz o trabalho, escritas à mão aqui.
+  // menos as 7 de quem faz o trabalho, escritas à mão aqui (SO_DE_QUEM_FAZ). Se a lista do código deixar de fora qualquer
+  // outra ação (escrita à mão, montada de TUDO ou com uma exclusão a mais), este teste falha. Ação nova entra sozinha nas
+  // duas listas; a decisão consciente para ação exclusiva nova fica no teste "programador: toda ação do catálogo".
   programador: ACOES.filter((a) => !SO_DE_QUEM_FAZ.includes(a)),
 };
 
@@ -177,9 +179,19 @@ describe("matriz de permissões", () => {
   });
 
   it("programador: toda ação do catálogo, inclusive as de dinheiro dos sócios; fora só as de quem faz o trabalho (18/12/2026)", () => {
-    // Toda ação que existe, uma por uma: quem criar uma ação nova e esquecer do programador faz este teste falhar.
+    // Nenhuma ação do catálogo fica fora da lista do programador, além das 7 de quem faz o trabalho, escritas à mão AQUI
+    // (não saem de ACOES_DE_QUEM_FAZ_O_TRABALHO): uma exclusão a mais no código, ou uma lista montada de outro jeito que
+    // esqueça uma ação (ex.: de TUDO, sem as exclusivas como o valor do aviso da conta), faz este teste falhar.
+    const fora = ACOES.filter((a) => !PERMISSOES.programador.includes(a));
+    expect([...fora].sort()).toEqual(
+      ["caixa.operar", "entregas.proprias", "pagamento.marcar_pago", "pedidos.marcar_entregue", "producao.cafeteria", "producao.operar", "producao.sensivel"],
+    );
+    // E a lista dele só tem ações do catálogo, sem repetição.
+    expect(new Set(PERMISSOES.programador).size).toBe(PERMISSOES.programador.length);
+    expect(PERMISSOES.programador.length).toBe(ACOES.length - 7);
     for (const a of ACOES) expect(pode("programador", a), a).toBe(!SO_DE_QUEM_FAZ.includes(a));
-    // As de quem faz o trabalho são exatamente as exclusivas que nem o sócio investidor tem.
+    // As de quem faz o trabalho são exatamente as exclusivas que nem o sócio investidor tem: uma ação exclusiva nova que nem o sócio
+    // investidor tem (e que iria sozinha para o programador) faz este teste falhar até alguém decidir se é de quem faz o trabalho.
     expect([...ACOES_DE_QUEM_FAZ_O_TRABALHO].sort()).toEqual([...SO_DE_QUEM_FAZ].sort());
     expect(Object.keys(ACOES_EXCLUSIVAS).filter((a) => !pode("dono", a as Acao)).sort()).toEqual([...SO_DE_QUEM_FAZ].sort());
     // Tudo o que um sócio ou o administrador pode, o programador pode (fora a tela da cafeteria, trabalho do sócio gerente).

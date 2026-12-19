@@ -15,12 +15,17 @@
  * - a H7 da decisão 0064 continua: o supervisor desbloqueia o código de um sócio gerente;
  * - o cargo Programador (18/12/2026): o programador cria, dá, tira, readmite e desliga com os cargos de sócio e o de
  *   programador; ninguém além do sócio investidor e do programador dá ou tira o cargo Programador (403, nada muda, recusa na
- *   auditoria); o programador não mexe nos próprios cargos nem se desliga.
+ *   auditoria); o programador não mexe nos próprios cargos nem se desliga; não zera o próprio segundo fator; o
+ *   administrador não define o código nem vê o CPF de um programador (403); dois programadores mexem um no outro;
+ * - as travas de segurança (decisão 0011, seção 2, H1 a H4, a confirmar): ninguém desliga nem tira o cargo do ÚLTIMO
+ *   sócio investidor ativo, nem o programador; só outro sócio investidor desliga, tira cargo ou readmite quem é (ou, na
+ *   volta, foi) sócio investidor; quem foi desligado ou perdeu o cargo no meio do pedido não age (dois programadores, ou
+ *   dois sócios investidores, que se desligam ao mesmo tempo: só um sai). Cada recusa é 403, nada muda e fica na auditoria.
  */
 import { randomUUID } from "node:crypto";
 import { TOTP } from "otpauth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { criarBanco, type Banco } from "@erp/banco";
+import { criarBanco, sql, type Banco } from "@erp/banco";
 import { CARGOS, cpfFicticio, semear, SENHA_DE_TESTE } from "@erp/dominio";
 import * as r from "../src/servidor/rotas";
 
@@ -38,8 +43,8 @@ function req(caminho: string, metodo: string, cookie?: string, corpo?: unknown) 
 }
 
 /** Entra pela API (com o segundo fator, para quem exige). */
-async function entrarComo(login: string): Promise<{ cookie: string; id: number }> {
-  const e = await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login, senha: SENHA_DE_TESTE }));
+async function entrarComo(login: string, senha = SENHA_DE_TESTE): Promise<{ cookie: string; id: number }> {
+  const e = await r.entrarNaSessao(req("/api/sessao", "POST", undefined, { login, senha }));
   expect(e.status, login).toBe(200);
   const cookie = (e.headers.get("set-cookie") ?? "").split(";")[0]!;
   const corpo = (await e.json()) as { segundoFator: string; id: number };
@@ -342,7 +347,7 @@ describe("H7 da decisão 0064 continua: o supervisor desbloqueia o código de qu
 const loginDo = (cargo: string) => cargo.replace("_", ".");
 
 describe("cargo Programador (responsável, 18/12/2026; decisão 0011)", () => {
-  it("o programador cria, dá, tira, readmite e desliga com os cargos de sócio e o de programador; tira o outro cargo de um sócio", async () => {
+  it("o programador cria, dá, tira, readmite e desliga com os cargos de sócio e o de programador; tira o outro cargo de um sócio gerente", async () => {
     const prog = await entrarComo("programador");
     const desde = await ultimoIdDaAuditoria();
     for (const cargo of ["dono", "gerente_geral", "programador"]) {
@@ -352,9 +357,15 @@ describe("cargo Programador (responsável, 18/12/2026; decisão 0011)", () => {
     const { resp: rc } = await criar(prog.cookie, "caixa");
     expect(rc.status).toBe(201);
     const { id: caixa } = (await rc.json()) as { id: number };
-    for (const cargo of ["dono", "gerente_geral", "programador"]) expect((await dar(prog.cookie, caixa, cargo)).status, `dá ${cargo}`).toBe(200);
-    expect(await cargosDe(caixa)).toEqual(["caixa", "dono", "gerente_geral", "programador"]);
-    for (const cargo of ["dono", "gerente_geral", "programador"]) expect((await tirar(prog.cookie, caixa, cargo)).status, `tira ${cargo}`).toBe(200);
+    for (const cargo of ["gerente_geral", "programador"]) expect((await dar(prog.cookie, caixa, cargo)).status, `dá ${cargo}`).toBe(200);
+    expect(await cargosDe(caixa)).toEqual(["caixa", "gerente_geral", "programador"]);
+    for (const cargo of ["gerente_geral", "programador"]) expect((await tirar(prog.cookie, caixa, cargo)).status, `tira ${cargo}`).toBe(200);
+    expect(await cargosDe(caixa)).toEqual(["caixa"]);
+    // O cargo de sócio investidor ele DÁ; tirar, só outro sócio investidor (H2 da decisão 0011).
+    expect((await dar(prog.cookie, caixa, "dono")).status).toBe(200);
+    expect((await tirar(prog.cookie, caixa, "dono")).status).toBe(403);
+    expect(await cargosDe(caixa)).toEqual(["caixa", "dono"]);
+    expect((await tirar(dono.cookie, caixa, "dono")).status).toBe(200);
     expect(await cargosDe(caixa)).toEqual(["caixa"]);
 
     // Um sócio gerente que também atende: o programador tira o outro cargo e o desliga.
@@ -371,8 +382,8 @@ describe("cargo Programador (responsável, 18/12/2026; decisão 0011)", () => {
     expect(volta.resp.status).toBe(201);
     expect(await cargosDe(exSocio)).toEqual(["gerente_geral"]);
 
-    // Nada foi recusado.
-    expect(await recusasDesde(desde, prog.id)).toEqual([]);
+    // Só o "tirar o cargo de sócio investidor" foi recusado.
+    expect(await recusasDesde(desde, prog.id)).toEqual([{ alvoId: String(caixa), operacao: "tirar_cargo", motivo: "socio_investidor" }]);
   });
 
   it("o programador zera o segundo fator, define o código e vê o CPF de um sócio gerente (ele alcança quem tem cargo de sócio)", async () => {
@@ -441,5 +452,232 @@ describe("cargo Programador (responsável, 18/12/2026; decisão 0011)", () => {
     expect(await cargosDe(prog.id)).toEqual(["programador"]);
     expect((await db.selectFrom("usuario").select("ativo").where("id", "=", prog.id).executeTakeFirstOrThrow()).ativo).toBe(true);
     expect((await recusasDesde(desde, prog.id)).map((x) => x.motivo)).toEqual(["proprio_usuario", "proprio_usuario", "proprio_usuario", "proprio_usuario"]);
+  });
+});
+
+/** Uma pessoa nova com `cargos` (o primeiro no cadastro, os outros dados depois), criada pelo sócio investidor. */
+async function pessoaCom(...cargos: string[]) {
+  const novo = await criar(dono.cookie, cargos[0]!);
+  expect(novo.resp.status).toBe(201);
+  const { id } = (await novo.resp.json()) as { id: number };
+  for (const c of cargos.slice(1)) expect((await dar(dono.cookie, id, c)).status, c).toBe(200);
+  return { id, login: novo.login, cpf: novo.cpf };
+}
+const ativo = async (id: number) => (await db.selectFrom("usuario").select("ativo").where("id", "=", id).executeTakeFirstOrThrow()).ativo;
+const SENHA_DO_CADASTRO = "uma-senha-longa-socio";
+
+describe("cargo Programador: o que faltava testar (revisão do PR 357)", () => {
+  it("o programador não zera o próprio segundo fator: 403, nada muda, recusa na auditoria", async () => {
+    const prog = await entrarComo("programador");
+    const antes = await totpDe(prog.id);
+    expect(antes).not.toBeNull();
+    const desde = await ultimoIdDaAuditoria();
+    expect((await zerarSegundoFator(prog.cookie, prog.id)).status).toBe(403);
+    expect(await totpDe(prog.id)).toBe(antes);
+    expect(await auditoriaDesde(desde, prog.id, "segundo_fator.reiniciar")).toEqual([{ alvoId: String(prog.id), resultado: "recusado" }]);
+  });
+
+  it("o administrador não define o código nem vê ou muda o CPF de um programador: 403, nada muda, recusa na auditoria", async () => {
+    // Um programador que também é cozinheira (tem código de cozinha): a recusa é pelo cargo, não pela falta de código.
+    const alvo = await pessoaCom("cozinheira", "programador");
+    const adm = await entrarComo("administrador");
+    const desde = await ultimoIdDaAuditoria();
+    expect((await definirCodigoDe(adm.cookie, alvo.id, "4827")).status).toBe(403);
+    expect((await codigoDe(alvo.id)).codigo_hash).toBeNull();
+    const visto = await verCpf(adm.cookie, alvo.id);
+    expect(visto.status).toBe(403);
+    expect(await visto.text()).not.toContain(alvo.cpf.replace(/\D/g, "").slice(-4));
+    expect((await mudarCpf(adm.cookie, alvo.id, cpfFicticio())).status).toBe(403);
+    expect(await auditoriaDesde(desde, adm.id, "codigo.definir")).toEqual([{ alvoId: String(alvo.id), resultado: "recusado" }]);
+    expect(await recusasDesde(desde, adm.id)).toEqual([
+      { alvoId: String(alvo.id), operacao: "ver_cpf", motivo: "cargo_acima" },
+      { alvoId: String(alvo.id), operacao: "cpf", motivo: "cargo_acima" },
+    ]);
+    // O CPF continua o mesmo (o sócio investidor confere).
+    const peloSocio = await verCpf(dono.cookie, alvo.id);
+    expect(((await peloSocio.json()) as { cpf: string }).cpf.replace(/\D/g, "")).toBe(alvo.cpf.replace(/\D/g, ""));
+  });
+
+  it("dois programadores entre si: um zera o segundo fator, vê o CPF, tira o cargo, desliga e readmite o outro", async () => {
+    const p1 = await pessoaCom("programador");
+    const p2 = await pessoaCom("atendente", "programador");
+    const um = await entrarComo(p1.login, SENHA_DO_CADASTRO);
+    await db.updateTable("usuario").set({ totp_segredo: `segredo-de-teste-${s}-${p2.id}` }).where("id", "=", p2.id).execute();
+    const desde = await ultimoIdDaAuditoria();
+    expect((await zerarSegundoFator(um.cookie, p2.id)).status).toBe(200);
+    expect(await totpDe(p2.id)).toBeNull();
+    expect((await verCpf(um.cookie, p2.id)).status).toBe(200);
+    expect((await tirar(um.cookie, p2.id, "programador")).status).toBe(200);
+    expect(await cargosDe(p2.id)).toEqual(["atendente"]);
+    expect((await dar(um.cookie, p2.id, "programador")).status).toBe(200);
+    expect((await desligar(um.cookie, p2.id)).status).toBe(200);
+    expect(await ativo(p2.id)).toBe(false);
+    const volta = await criar(um.cookie, "programador", { cpf: p2.cpf, readmitir: true });
+    expect(volta.resp.status).toBe(201);
+    expect(await cargosDe(p2.id)).toEqual(["programador"]);
+    expect(await recusasDesde(desde, um.id)).toEqual([]);
+  });
+});
+
+describe("travas de segurança do sócio investidor (decisão 0011, seção 2, H1 a H4)", () => {
+  it("H2: o programador não desliga, não tira cargo nem readmite quem é ou foi sócio investidor; o sócio investidor sim", async () => {
+    const prog = await entrarComo("programador");
+    // Um sócio investidor que também atende (o sócio investidor da semente continua ativo: não é o último).
+    const x = await pessoaCom("atendente", "dono");
+    // Um ex-sócio investidor desligado com o cargo; e um que deixou de ser sócio investidor e foi desligado como caixa.
+    const y = await pessoaCom("caixa", "dono");
+    expect((await desligar(dono.cookie, y.id)).status).toBe(200);
+    const z = await pessoaCom("caixa", "dono");
+    expect((await tirar(dono.cookie, z.id, "dono")).status).toBe(200);
+    expect((await desligar(dono.cookie, z.id)).status).toBe(200);
+    const loginDe = async (id: number) => (await db.selectFrom("usuario").select("login").where("id", "=", id).executeTakeFirstOrThrow()).login;
+    const [loginY, loginZ] = [await loginDe(y.id), await loginDe(z.id)];
+
+    const desde = await ultimoIdDaAuditoria();
+    expect((await desligar(prog.cookie, x.id)).status).toBe(403);
+    expect((await tirar(prog.cookie, x.id, "dono")).status).toBe(403);
+    expect((await tirar(prog.cookie, x.id, "atendente")).status).toBe(403);
+    expect(await cargosDe(x.id)).toEqual(["atendente", "dono"]);
+    expect(await ativo(x.id)).toBe(true);
+    // A volta (e o aviso antes dela, que mostraria o nome): recusadas, com usuário e senha dele.
+    for (const ex of [y, z]) {
+      const aviso = await criar(prog.cookie, "caixa", { cpf: ex.cpf });
+      expect(aviso.resp.status).toBe(403);
+      const volta = await criar(prog.cookie, "caixa", { cpf: ex.cpf, readmitir: true });
+      expect(volta.resp.status).toBe(403);
+      expect(await ativo(ex.id)).toBe(false);
+    }
+    expect([await loginDe(y.id), await loginDe(z.id)]).toEqual([loginY, loginZ]);
+    expect(await recusasDesde(desde, prog.id)).toEqual([
+      { alvoId: String(x.id), operacao: "desligar", motivo: "socio_investidor" },
+      { alvoId: String(x.id), operacao: "tirar_cargo", motivo: "socio_investidor" },
+      { alvoId: String(x.id), operacao: "tirar_cargo", motivo: "socio_investidor" },
+      { alvoId: String(y.id), operacao: "criar", motivo: "socio_investidor" },
+      { alvoId: String(y.id), operacao: "readmitir", motivo: "socio_investidor" },
+      { alvoId: String(z.id), operacao: "criar", motivo: "socio_investidor" },
+      { alvoId: String(z.id), operacao: "readmitir", motivo: "socio_investidor" },
+    ]);
+
+    // O programador continua mexendo no sócio gerente e dando o cargo de sócio investidor (o teste acima).
+    const ss = await pessoaCom("atendente", "gerente_geral");
+    expect((await desligar(prog.cookie, ss.id)).status).toBe(200);
+
+    // Outro sócio investidor faz tudo isso.
+    expect((await tirar(dono.cookie, x.id, "atendente")).status).toBe(200);
+    expect((await desligar(dono.cookie, x.id)).status).toBe(200);
+    const volta = await criar(dono.cookie, "caixa", { cpf: z.cpf, readmitir: true });
+    expect(volta.resp.status).toBe(201);
+    expect(await cargosDe(z.id)).toEqual(["caixa"]);
+  });
+
+  it("H1: ninguém desliga nem tira o cargo do ÚLTIMO sócio investidor ativo da empresa, nem o programador", async () => {
+    const x = await pessoaCom("atendente", "dono");
+    // Só para o teste: os outros sócios investidores ativos (o da semente e os criados por outros testes) ficam inativos
+    // e voltam no fim. Assim x é o último.
+    const outros = (
+      await sql<{ id: number }>`
+        SELECT DISTINCT u.id FROM usuario u JOIN usuario_perfil p ON p.usuario_id = u.id
+        WHERE u.ativo AND p.perfil_codigo = 'dono' AND p.removido_em IS NULL AND u.id <> ${x.id}`.execute(db)
+    ).rows.map((l) => l.id);
+    const prog = await entrarComo("programador");
+    try {
+      await db.updateTable("usuario").set({ ativo: false, desligado_em: new Date() }).where("id", "in", outros).execute();
+      const desde = await ultimoIdDaAuditoria();
+      expect((await desligar(prog.cookie, x.id)).status).toBe(403);
+      expect((await tirar(prog.cookie, x.id, "dono")).status).toBe(403);
+      expect(await cargosDe(x.id)).toEqual(["atendente", "dono"]);
+      expect(await ativo(x.id)).toBe(true);
+      expect(await recusasDesde(desde, prog.id)).toEqual([
+        { alvoId: String(x.id), operacao: "desligar", motivo: "ultimo_socio_investidor" },
+        { alvoId: String(x.id), operacao: "tirar_cargo", motivo: "ultimo_socio_investidor" },
+      ]);
+    } finally {
+      await db.updateTable("usuario").set({ ativo: true, desligado_em: null }).where("id", "in", outros).execute();
+    }
+  });
+
+  /**
+   * Os dois pedidos chegam juntos: a trava das mudanças de cargo fica presa por uma conexão do teste; o pedido `a` chega e
+   * espera por ela, depois o `b` chega e espera atrás dele. Solta a trava, o `a` passa primeiro (a fila do PostgreSQL é por
+   * ordem de chegada) e o `b` vem depois, já vendo o que o `a` fez.
+   */
+  async function aoMesmoTempo(a: () => Promise<Response>, b: () => Promise<Response>) {
+    return db.connection().execute(async (c) => {
+      const esperando = async (quantos: number) => {
+        for (let i = 0; i < 200; i++) {
+          const n = (await sql<{ n: number }>`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`.execute(c)).rows[0]!.n;
+          if (n >= quantos) return;
+          await new Promise((ok) => setTimeout(ok, 25));
+        }
+        throw new Error(`${quantos} pedido(s) deviam estar esperando a trava das mudanças de cargo`);
+      };
+      await sql`SELECT pg_advisory_lock(hashtext('usuarios:mudancas_de_cargo'))`.execute(c);
+      const pedidos: Promise<Response>[] = [];
+      try {
+        pedidos.push(a());
+        await esperando(1);
+        pedidos.push(b());
+        await esperando(2);
+      } finally {
+        await sql`SELECT pg_advisory_unlock(hashtext('usuarios:mudancas_de_cargo'))`.execute(c);
+      }
+      return Promise.all(pedidos);
+    });
+  }
+
+  for (const cargo of ["programador", "dono"] as const) {
+    it(`H3 e H4: dois ${cargo === "dono" ? "sócios investidores" : "programadores"} que se desligam ao mesmo tempo: só um sai; o outro é recusado e fica na auditoria`, async () => {
+      const a = await pessoaCom(cargo);
+      const b = await pessoaCom(cargo);
+      const ea = await entrarComo(a.login, SENHA_DO_CADASTRO);
+      const eb = await entrarComo(b.login, SENHA_DO_CADASTRO);
+      const desde = await ultimoIdDaAuditoria();
+      const [ra, rb] = await aoMesmoTempo(
+        () => desligar(ea.cookie, b.id),
+        () => desligar(eb.cookie, a.id),
+      );
+      // O `a` chegou primeiro e desligou o `b`; o `b`, já desligado, é recusado.
+      expect([ra!.status, rb!.status]).toEqual([200, 403]);
+      expect(await ativo(a.id)).toBe(true);
+      expect(await ativo(b.id)).toBe(false);
+      expect(await recusasDesde(desde, b.id)).toEqual([{ alvoId: String(a.id), operacao: "desligar", motivo: "quem_age_saiu" }]);
+      expect(await recusasDesde(desde, a.id)).toEqual([]);
+    });
+  }
+
+  it("H3: quem perdeu, no meio do pedido, o cargo com que age também não age (o programador que perde o cargo ao dar um cargo)", async () => {
+    const a = await pessoaCom("atendente", "programador");
+    const ea = await entrarComo(a.login, SENHA_DO_CADASTRO);
+    // Age como programador (entra com o primeiro cargo da lista, o de atendente, e troca).
+    expect((await r.trocarCargo(req("/api/eu/cargo", "POST", ea.cookie, { cargo: "programador" }))).status).toBe(200);
+    const caixa = await pessoaCom("caixa");
+    const desde = await ultimoIdDaAuditoria();
+    // O sócio investidor tira o cargo de programador; o "dar" do programador chega logo depois e espera atrás.
+    const [rTirar, rDar] = await aoMesmoTempo(
+      () => tirar(dono.cookie, a.id, "programador"),
+      () => dar(ea.cookie, caixa.id, "gerente_geral"),
+    );
+    expect([rTirar!.status, rDar!.status]).toEqual([200, 403]);
+    expect(await cargosDe(a.id)).toEqual(["atendente"]);
+    expect(await cargosDe(caixa.id)).toEqual(["caixa"]);
+    expect(await recusasDesde(desde, a.id)).toEqual([{ alvoId: String(caixa.id), operacao: "dar_cargo", motivo: "quem_age_saiu" }]);
+  });
+
+  it("H3: o programador desligado no meio do pedido não cria ninguém (nem com o cargo de sócio investidor)", async () => {
+    const a = await pessoaCom("programador");
+    const ea = await entrarComo(a.login, SENHA_DO_CADASTRO);
+    const desde = await ultimoIdDaAuditoria();
+    let loginNovo = "";
+    const [rDesligar, rCriar] = await aoMesmoTempo(
+      () => desligar(dono.cookie, a.id),
+      async () => {
+        const novo = await criar(ea.cookie, "dono");
+        loginNovo = novo.login;
+        return novo.resp;
+      },
+    );
+    expect([rDesligar!.status, rCriar!.status]).toEqual([200, 403]);
+    expect(await db.selectFrom("usuario").select("id").where("login", "=", loginNovo).executeTakeFirst()).toBeUndefined();
+    expect(await recusasDesde(desde, a.id)).toEqual([{ alvoId: null, operacao: "criar", motivo: "quem_age_saiu" }]);
   });
 });

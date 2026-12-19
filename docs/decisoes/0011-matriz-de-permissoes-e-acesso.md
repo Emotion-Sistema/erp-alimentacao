@@ -110,7 +110,7 @@ ele e desligar quem o tem. Quem dá um cargo é também quem pode tirá-lo.
 
 | Cargo | Quem pode dar, tirar, readmitir com ele ou desligar quem o tem |
 |---|---|
-| Sócio investidor (`dono`) | sócio investidor e programador |
+| Sócio investidor (`dono`) | dar: sócio investidor e programador; tirar, desligar e readmitir quem é (ou foi) sócio investidor: só outro sócio investidor, e nunca o último (hipóteses H1 e H2, abaixo) |
 | Sócio gerente (`gerente_geral`) | sócio investidor e programador (18/12/2026, H11 da 0069 e a resposta seguinte) |
 | Programador (`programador`, 18/12/2026) | sócio investidor e programador |
 | Administrador, gerente, financeiro, contador | sócio investidor, administrador, sócio gerente e programador |
@@ -129,8 +129,10 @@ unidade desse cargo.
 **Programador** (`programador`). O responsável: criar o cargo Programador, "o responsável técnico pelo sistema, que não é
 sócio"; e depois: **"Programador pode fazer tudo no sistema."** Por isso o programador dá, tira, readmite e desliga
 **qualquer** cargo, inclusive os de sócio e o próprio cargo Programador (de outra pessoa). O cargo Programador só o sócio
-investidor e o programador dão. A única exceção é a regra de sempre: **ninguém mexe nos próprios cargos nem se desliga**,
-nem o programador. O administrador continua sem dar cargo de sócio nem o de programador.
+investidor e o programador dão. As exceções são a regra de sempre (**ninguém mexe nos próprios cargos nem se desliga**,
+nem o programador) e as travas de segurança do sócio investidor (H1 a H4, logo abaixo, a confirmar): o programador DÁ o
+cargo de sócio investidor, mas não desliga, não tira cargo nem readmite quem é sócio investidor. O administrador
+continua sem dar cargo de sócio nem o de programador.
 - Como o programador alcança quem tem cargo de sócio, ele também zera o segundo fator, define o código da cozinha e vê
   ou muda o CPF de um sócio gerente; o sócio gerente, o administrador e o gerente não fazem nada disso com quem é
   programador (403).
@@ -149,6 +151,43 @@ nem o programador. O administrador continua sem dar cargo de sócio nem o de pro
 - **Pendência (depois que este PR e o PR 352 entrarem na `main`):** na sangria às cegas (0069), o programador conta como
   sócio. Lá os sócios veem tudo (`CARGOS_QUE_VEEM_TUDO`, hoje só `dono` e `gerente_geral`); o programador também deve
   ver. O ajuste vai num PR depois dos dois.
+
+**Travas de segurança do sócio investidor (HIPÓTESES H1 a H4, 19/12/2026, a confirmar pelo responsável).** A revisão do
+PR 357 achou um caminho para o programador tirar do ar o sócio investidor e ficar com a conta dele: desligar o único
+sócio investidor e readmiti-lo pelo CPF, com usuário e senha escolhidos pelo programador e o segundo fator zerado (a volta
+troca os dois). Até a resposta, valem estas regras, no servidor (`packages/dominio/src/usuarios.ts`), com o banco
+travando para não haver corrida. Cada recusa é 403, nada muda e a recusa fica na auditoria (`usuarios.gerenciar`, com o
+motivo):
+- **H1, o último sócio investidor:** ninguém desliga nem tira o cargo de sócio investidor do **último** sócio investidor
+  ativo da empresa (de qualquer unidade), nem o programador. Motivo `ultimo_socio_investidor`.
+- **H2, quem mexe no sócio investidor:** só **outro sócio investidor** (agindo com esse cargo) desliga ou tira cargo (qualquer
+  cargo) de quem é sócio investidor, e só ele readmite quem é ou **já foi** sócio investidor (o histórico de cargos conta,
+  mesmo que o cargo tenha saído antes do desligamento; o aviso "Esta pessoa já trabalhou aqui", que mostra o nome, também é
+  recusado). Motivo `socio_investidor`. O programador continua **dando** o cargo de sócio investidor a outra pessoa e mexendo
+  no sócio gerente. Leitura adotada: "é ou era" vale para a volta; para desligar e tirar cargo, vale quem é sócio investidor
+  hoje (uma pessoa que deixou de ser sócia e hoje é caixa é desligada pela gerência, como qualquer caixa).
+- **H3, quem age precisa continuar podendo:** criar, readmitir, dar cargo, tirar cargo e desligar são recusados se, entre o
+  começo do pedido e a gravação, quem age foi desligado ou perdeu o cargo com que está agindo.
+  Motivo `quem_age_saiu`. Caso típico: dois programadores (ou dois sócios investidores, ou dois administradores) que se
+  desligam um ao outro no mesmo instante: só um sai, o outro é recusado.
+- **H4, a trava:** essas cinco operações tomam, logo no começo da transação, uma trava única da empresa
+  (`pg_advisory_xact_lock`, chave `usuarios:mudancas_de_cargo`) e só então conferem H1 a H3. Duas mudanças de cargo nunca
+  correm juntas: a segunda espera a primeira e já vê o que ela fez. Mudança de cargo é rara; a espera não pesa na loja. Só
+  essas operações tomam a trava, sempre antes de qualquer outra (sem impasse com o caixa, a cozinha ou a chave do desconto).
+- **O que continua (pergunta ao responsável):** o programador ainda zera o segundo fator, define o código da cozinha e vê
+  ou corrige o CPF do sócio investidor (seção 5). Nada disso dá a conta ao programador (a senha só muda na volta, que agora
+  é do sócio investidor), mas zerar o segundo fator encerra as sessões do sócio investidor. Também continua possível o
+  programador dar o cargo de sócio investidor a uma pessoa de confiança dele, que então age como sócio investidor. Ficam
+  assim, ou passam a ser só do sócio investidor?
+- A tela Funcionários ainda mostra ao programador os botões "Tirar" e "Desligar" na linha de um sócio investidor; o
+  servidor recusa com a mensagem certa. Esconder os botões fica para depois da resposta.
+
+Testes: `apps/gestao/testes/so-socio-da-socio.teste.ts` ("travas de segurança do sócio investidor"), contra o PostgreSQL:
+cada regra com a recusa (403), nada mudado e a linha na auditoria com o motivo; as corridas (dois programadores, dois
+sócios investidores, o programador que perde o cargo ou é desligado enquanto dá um cargo ou cria alguém) seguram a trava
+por uma conexão do teste até os dois pedidos estarem esperando, e conferem que só um passa. Mutações conferidas: sem H1,
+sem H2 (no desligar, no tirar ou na volta), H2 só com os cargos vigentes, sem H3, H3 sem conferir o cargo, sem a trava,
+com a conferência antes da trava e sem a trava no criar ou no dar: cada uma faz um teste falhar.
 
 Para mexer em alguém é preciso poder dar **todos** os cargos dele. Por isso o sócio gerente, o administrador e o gerente
 também não tiram o outro cargo de quem é sócio, não o desligam e não o readmitem: para readmitir quem era sócio, com
@@ -188,7 +227,9 @@ Regra no servidor (`QUEM_ATRIBUI` e `CARGOS_DE_SOCIO` em `packages/dominio/src/p
 `packages/dominio/testes/matriz.teste.ts` ("quem atribui cada cargo", "só o sócio investidor e o programador dão, tiram ou
 mexem em quem tem cargo de sócio" e "programador: toda ação do catálogo"), `apps/gestao/testes/so-socio-da-socio.teste.ts`
 (pela API, contra o PostgreSQL: 403 e recusa na auditoria; o programador dá e tira cargo de sócio; ninguém além do sócio
-investidor e do programador dá o cargo Programador; o programador não mexe em si mesmo) e
+investidor e do programador dá o cargo Programador; o programador não mexe em si mesmo nem zera o próprio segundo fator;
+o administrador não define o código nem vê ou muda o CPF de um programador; dois programadores mexem um no outro; as
+travas H1 a H4) e
 `apps/gestao/testes-tela/funcionarios.spec.ts` (a tela do sócio gerente, a do administrador e a do programador).
 
 ### 3. Cargo ativo
@@ -205,10 +246,10 @@ apaga: a linha ganha data e autor.
 - Código: 4 números, sem repetição (1111) nem sequência (1234). Só para quem é da cozinha.
   Guardado como hash (Argon2id), nunca vai para a auditoria.
 
-### 5. Segundo fator (sócios e administrador)
+### 5. Segundo fator (sócios, administrador e programador)
 Código de 6 números de um aplicativo autenticador (padrão TOTP, biblioteca `otpauth`).
-Vale para quem **tem** cargo de sócio investidor, sócio gerente (decisão 0041) ou administrador,
-mesmo agindo com outro cargo. Para eles, login e senha digitados no aparelho de outra pessoa não
+Vale para quem **tem** cargo de sócio investidor, sócio gerente (decisão 0041), administrador ou
+programador (18/12/2026), mesmo agindo com outro cargo. Para eles, login e senha digitados no aparelho de outra pessoa não
 autorizam nada (venda sem saldo, autorização do caixa, desconto e conta de funcionário).
 Sem confirmar, o servidor recusa tudo. A semente fica cifrada (AES-256-GCM) com a chave
 `ERP_CHAVE_SEGREDOS`, que em produção vem do cofre. Código já usado não vale de novo.
@@ -217,8 +258,9 @@ por 15 minutos e encerram as sessões. Entrar de novo com a senha não dá mais 
 Celular perdido: zera o segundo fator quem pode dar todos os cargos da pessoa, nunca a própria pessoa (seção 2). O do
 administrador: **outro** administrador, o sócio gerente ou o sócio investidor. O do sócio gerente: **só o sócio
 investidor** ou o programador (nem outro sócio gerente nem o administrador, desde 18/12/2026). O do sócio investidor:
-outro sócio investidor ou o programador. O do programador: o sócio investidor ou outro programador. O programador
-também tem o segundo fator obrigatório (18/12/2026).
+outro sócio investidor ou o programador (pergunta aberta na seção 2, travas de segurança). O do programador: o sócio
+investidor ou outro programador; o sócio gerente e o administrador não (403). O programador também tem o segundo fator
+obrigatório (18/12/2026) e não zera o próprio, como ninguém.
 Limite conhecido: no primeiro acesso, quem tem a senha configura o segundo fator. Por isso
 a senha inicial deve ser entregue em mãos e trocada no primeiro acesso.
 
