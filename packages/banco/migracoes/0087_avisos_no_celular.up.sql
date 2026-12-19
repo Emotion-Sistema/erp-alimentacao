@@ -82,14 +82,18 @@ CREATE TABLE loja_aviso_envio (
   -- Quando chegou essa resposta. A recusa da chave (401/403) só encerra a inscrição se OUTRA inscrição recebeu um aviso
   -- (2xx) DEPOIS da recusa anterior deste aviso (revisão do PR 363, rodada 3, item 1; decisão 0071).
   resposta_em  timestamptz,
+  -- O serviço de push do aparelho (pelo endereço; revisão do PR 363, rodada 4, item 6): a prova de que a chave funciona
+  -- tem de ser do MESMO serviço (uma versão que assine errado só para a Apple não encerra os iPhones pela prova do Google).
+  -- Gravado com a resposta; nada do endereço.
+  servico      text CHECK (servico IN ('google', 'mozilla', 'apple', 'microsoft')),
   terminado_em timestamptz,
   CONSTRAINT loja_aviso_envio_fim CHECK ((situacao = 'pendente') = (terminado_em IS NULL))
 );
 -- Um aviso por etapa e por inscrição, sem contar os superados (ver o item 3 do cabeçalho).
 CREATE UNIQUE INDEX loja_aviso_envio_uma_vez ON loja_aviso_envio (inscricao_id, etapa) WHERE situacao <> 'superado';
 CREATE INDEX loja_aviso_envio_pendente ON loja_aviso_envio (proxima_em) WHERE situacao = 'pendente';
--- O último aviso que saiu (a prova de que a chave deste servidor funciona, para a recusa da chave).
-CREATE INDEX loja_aviso_envio_enviado ON loja_aviso_envio (terminado_em) WHERE situacao = 'enviado';
+-- O último aviso que saiu por serviço de push (a prova de que a chave deste servidor funciona, para a recusa da chave).
+CREATE INDEX loja_aviso_envio_enviado ON loja_aviso_envio (servico, terminado_em) WHERE situacao = 'enviado';
 
 -- A inscrição nasce coerente com o pedido.
 CREATE FUNCTION loja_aviso_inscricao_confere() RETURNS trigger LANGUAGE plpgsql

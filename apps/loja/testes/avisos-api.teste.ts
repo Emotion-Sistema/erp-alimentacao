@@ -108,6 +108,15 @@ async function entrarPelaApi(): Promise<string> {
   expect(r.status).toBe(200);
   return r.headers.get("set-cookie")!.split(";")[0]!;
 }
+/**
+ * Os limites contam por janela de minuto fixa (no relógio do banco): uma rajada que atravessa a virada recomeça a conta e
+ * o último pedido não dá 429. Como em mesa-api.teste.ts: perto da virada (passou do segundo 55), espera o minuto novo.
+ * Cada rajada daqui leva bem menos de 5 s (os pedidos são criados antes).
+ */
+async function longeDaViradaDoMinuto() {
+  const segundo = (await sql<{ s: number }>`SELECT extract(second FROM clock_timestamp())::float8 AS s`.execute(db)).rows[0]!.s;
+  if (segundo > 55) await new Promise((ok) => setTimeout(ok, Math.ceil((60.2 - segundo) * 1000)));
+}
 const motivoDe = async (ref: string) =>
   (await sql<{ motivo: string | null }>`SELECT f.motivo FROM loja_aviso_inscricao i LEFT JOIN loja_aviso_inscricao_fim f ON f.inscricao_id = i.id WHERE i.ref = ${ref}`.execute(db)).rows[0]?.motivo ?? null;
 
@@ -196,6 +205,7 @@ describe("avisos no celular pela API da loja (decisão 0071)", () => {
     const segredo = await pedido();
     const a = aparelhoFalso().inscricao;
     const status: number[] = [];
+    await longeDaViradaDoMinuto();
     await atrasDoProxy(async () => {
       for (let i = 0; i < 11; i++) status.push((await ligar(segredo, { corpo: a, ip: ipNovo() })).status);
     });
@@ -203,11 +213,12 @@ describe("avisos no celular pela API da loja (decisão 0071)", () => {
     expect(status[10]).toBe(429);
     const ip = ipNovo();
     const porIp: number[] = [];
+    // Os 21 pedidos antes da rajada (criar um pedido é a parte lenta).
+    const pedidos: string[] = [];
+    for (let i = 0; i < 21; i++) pedidos.push(await pedido());
+    await longeDaViradaDoMinuto();
     await atrasDoProxy(async () => {
-      for (let i = 0; i < 21; i++) {
-        const outro = await pedido();
-        porIp.push((await ligar(outro, { corpo: aparelhoFalso().inscricao, ip })).status);
-      }
+      for (const outro of pedidos) porIp.push((await ligar(outro, { corpo: aparelhoFalso().inscricao, ip })).status);
     });
     expect(porIp.slice(0, 20).every((x) => x === 200)).toBe(true);
     expect(porIp[20]).toBe(429);
@@ -220,6 +231,7 @@ describe("avisos no celular pela API da loja (decisão 0071)", () => {
     const a = aparelhoFalso().inscricao;
     expect((await ligar(segredo, { corpo: a })).status).toBe(200);
     const status: number[] = [];
+    await longeDaViradaDoMinuto();
     await atrasDoProxy(async () => {
       for (let i = 0; i < 31; i++) status.push((await conferir(segredo, { corpo: { endpoint: a.endpoint }, ip: ipNovo() })).status);
     });
@@ -230,6 +242,7 @@ describe("avisos no celular pela API da loja (decisão 0071)", () => {
     // Por IP: 60 por minuto (códigos no formato certo, de pedidos que não existem: contam do mesmo jeito).
     const ip = ipNovo();
     const porIp: number[] = [];
+    await longeDaViradaDoMinuto();
     await atrasDoProxy(async () => {
       for (let i = 0; i < 61; i++) {
         const outro = randomUUID().replace(/-/g, "").padEnd(43, "A").slice(0, 43);

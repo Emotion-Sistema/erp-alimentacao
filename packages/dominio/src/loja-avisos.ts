@@ -119,6 +119,18 @@ export function endpointPermitido(endpoint: unknown): endpoint is string {
   return SERVIDORES_DE_PUSH.some((s) => (s.startsWith(".") ? h.endsWith(s) && h.length > s.length : h === s));
 }
 
+/** O serviço de push do endereço (um da lista `SERVIDORES_DE_PUSH`), ou nulo se não for de nenhum. */
+export type ServicoDePush = "google" | "mozilla" | "apple" | "microsoft";
+export function servicoDePush(endpoint: string): ServicoDePush | null {
+  if (!endpointPermitido(endpoint)) return null;
+  const h = new URL(endpoint).hostname.toLowerCase();
+  if (h === "fcm.googleapis.com") return "google";
+  if (h === "updates.push.services.mozilla.com") return "mozilla";
+  if (h.endsWith(".push.apple.com")) return "apple";
+  if (h.endsWith(".notify.windows.com")) return "microsoft";
+  return null;
+}
+
 export const resumoDoEndpoint = (endpoint: string) => createHash("sha256").update(`loja-aviso:${endpoint}`, "utf8").digest();
 
 // ---------------------------------------------------------------- o passo do pedido (só leitura)

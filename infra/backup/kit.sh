@@ -22,23 +22,45 @@ linhas_do_kit() {
 # troca, no erp.env, cada uma pela do kit. As linhas "-----" do kit são puladas. O nome tem de ser EXATAMENTE um dos três
 # (revisão do PR 363, rodada 2, item 1: "ERP_CHAVE_SEGREDOS ERP_WEB_PUSH_CHAVE_PRIVADA=x" não passa). Qualquer outra
 # linha, valor com caractere estranho, o mesmo nome duas vezes ou o par do Web Push pela metade: recusa sem mexer em nada,
-# com o número da linha (nada do valor vai para a tela). A leitura é sem eco: no terminal, o eco é desligado UMA vez para
-# o laço inteiro (stty -echo; rodada 3 da revisão, item 3: com só o "read -s", o eco voltava entre uma linha e a
-# seguinte) e o estado do terminal é guardado e devolvido no fim, também no Ctrl+C e no kill (trap só enquanto lê, e só
-# se a entrada for um terminal; depois voltam os traps de quem chamou). Para cada linha aceita, só o NOME vai para a tela. O arquivo novo é montado num temporário ao lado (mesma
-# pasta, permissão 600) que sai em qualquer saída antes da troca (erro, Ctrl+C, kill), e a troca é um "mv" (o erp.env
-# nunca fica pela metade). A confirmação lista só o que foi conferido no arquivo gravado.
+# com o número da linha (nada do valor vai para a tela).
+# A leitura é sem eco: no terminal, o eco é desligado UMA vez para o laço inteiro (stty -echo; rodada 3, item 3: com só o
+# "read -s", o eco voltava entre uma linha e a seguinte), só se a entrada for um terminal. O estado do terminal é guardado
+# e devolvido no fim do laço e também se a leitura for cortada (rodada 4, item 4): no Ctrl+C e no kill, o trap devolve o
+# terminal, recoloca os traps de quem chamou e manda o MESMO sinal de novo ao próprio processo (quem chamou trata como
+# trataria, e o trap EXIT dele roda); se o shell sair no meio, o trap EXIT devolve o terminal e roda o EXIT de quem chamou.
+# Para cada linha aceita, só o NOME vai para a tela. O arquivo novo é montado num temporário ao lado (mesma pasta,
+# permissão 600) que sai em qualquer saída antes da troca (erro, Ctrl+C, kill), e a troca é um "mv" (o erp.env nunca fica
+# pela metade). A confirmação lista só o que foi conferido no arquivo gravado.
+_kit_devolver_terminal() {
+  stty "$_KIT_TTY_ANTES" 2>/dev/null
+  trap - EXIT INT TERM HUP
+  eval "$_KIT_TRAPS_ANTES"
+}
+_kit_sinal() {
+  _kit_devolver_terminal
+  kill -s "$1" "$BASHPID"
+}
+_kit_saida() {
+  local antes="$_KIT_EXIT_ANTES"
+  _kit_devolver_terminal
+  if [ -n "$antes" ]; then
+    eval "set -- $antes"
+    eval "$3"
+  fi
+}
 colar_kit() {
   local arq="$1" linha nome valor padrao n=0 v conhecido gravadas=""
   local -A novas=()
   [ -f "$arq" ] || { echo "falta o arquivo $arq" >&2; return 1; }
-  local erro="" tty_antes="" traps_antes=""
+  local erro="" tty_antes=""
   if [ -t 0 ] && tty_antes="$(stty -g 2>/dev/null)" && [ -n "$tty_antes" ]; then
-    traps_antes="$(trap -p EXIT INT TERM HUP)"
     _KIT_TTY_ANTES="$tty_antes"
-    trap 'stty "$_KIT_TTY_ANTES" 2>/dev/null' EXIT
-    trap 'stty "$_KIT_TTY_ANTES" 2>/dev/null; exit 130' INT
-    trap 'stty "$_KIT_TTY_ANTES" 2>/dev/null; exit 143' TERM HUP
+    _KIT_TRAPS_ANTES="$(trap -p EXIT INT TERM HUP)"
+    _KIT_EXIT_ANTES="$(trap -p EXIT)"
+    trap _kit_saida EXIT
+    trap '_kit_sinal INT' INT
+    trap '_kit_sinal TERM' TERM
+    trap '_kit_sinal HUP' HUP
     stty -echo
   else
     tty_antes=""
@@ -65,11 +87,7 @@ colar_kit() {
     novas[$nome]="$valor"
     if [ -t 0 ]; then echo "  recebida: $nome" >&2; fi
   done
-  if [ -n "$tty_antes" ]; then
-    stty "$tty_antes" 2>/dev/null
-    trap - EXIT INT TERM HUP
-    eval "$traps_antes"
-  fi
+  if [ -n "$tty_antes" ]; then _kit_devolver_terminal; fi
   [ -z "$erro" ] || { echo "$erro" >&2; return 1; }
   [ "${#novas[@]}" -gt 0 ] || { echo "nenhuma linha do kit colada. Nada foi trocado." >&2; return 1; }
   local privada=0 publica=0

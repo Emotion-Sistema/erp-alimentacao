@@ -60,7 +60,7 @@ import {
   type Ator,
   type ChavesDoWebPush,
 } from "../src/index";
-import { conteudoDoAviso, enviarAvisosPendentes, montarAviso, rodarAvisosDaLoja, TENTATIVAS } from "../src/loja-avisos-envio";
+import { consultaDaProva, conteudoDoAviso, enviarAvisosPendentes, montarAviso, rodarAvisosDaLoja, TENTATIVAS } from "../src/loja-avisos-envio";
 import { avisoAindaVale, prepararAvisos, type PassoDoAviso } from "../src/loja-avisos";
 import { entrarNaEstacao } from "../src/estacao";
 import { abrirSempre, atorDoCargo, bancoDaLoja, bancoDeTeste, prepararDados } from "./apoio";
@@ -819,7 +819,7 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     for (const x of xs) expect((await inscricao(x.ref)).motivo).toBeNull();
     const a1 = await alertas();
     expect(a1).toHaveLength(pessoas);
-    expect(a1[0]!.texto).toMatch(/recusou duas vezes seguidas a chave deste servidor e nenhum aviso saiu nos últimos 30 minutos/);
+    expect(a1[0]!.texto).toMatch(/recusou duas vezes seguidas a chave deste servidor e, desde a primeira recusa, nenhum aviso saiu pelo mesmo serviço/);
     for (const x of xs) expect(JSON.stringify(a1)).not.toContain(x.aparelho.inscricao.endpoint);
     // Prova depois da recusa mas de mais de 30 min: a primeira recusa foi há 2 h (o worker ficou parado) e um aviso saiu há
     // 1 h; nenhum nos últimos 30 min (os avisos que saíram antes, neste banco de teste, ficam 3 h mais velhos: só aqui, sem
@@ -831,8 +831,8 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     });
     await sql`UPDATE loja_aviso_envio e SET resposta_em = clock_timestamp() - interval '2 hours' FROM loja_aviso_inscricao i WHERE i.id = e.inscricao_id AND i.ref = ${x0.ref}`.execute(db);
     const z = await inscrever((await pagar({ receber: "retirada" })).segredo);
-    await sql`INSERT INTO loja_aviso_envio (inscricao_id, etapa, situacao, tentativas, resposta, resposta_em, terminado_em, criado_em)
-      SELECT i.id, 'pago', 'enviado', 1, 201, clock_timestamp() - interval '1 hour', clock_timestamp() - interval '1 hour', clock_timestamp() - interval '1 hour'
+    await sql`INSERT INTO loja_aviso_envio (inscricao_id, etapa, situacao, tentativas, resposta, resposta_em, servico, terminado_em, criado_em)
+      SELECT i.id, 'pago', 'enviado', 1, 201, clock_timestamp() - interval '1 hour', 'google', clock_timestamp() - interval '1 hour', clock_timestamp() - interval '1 hour'
       FROM loja_aviso_inscricao i WHERE i.ref = ${z.ref}`.execute(db);
     await tentarJa(x0.ref);
     expect(await volta()).toMatchObject({ chaveSemProva: 1, chaveRecusada: 0 });
@@ -853,11 +853,70 @@ describe("o envio pelo worker (um aviso por etapa e por inscrição)", () => {
     push.responder = () => 401;
     await volta();
     // Um aviso desta mesma inscrição gravado como enviado depois da primeira recusa.
-    await sql`INSERT INTO loja_aviso_envio (inscricao_id, etapa, situacao, tentativas, resposta, resposta_em, terminado_em)
-      SELECT i.id, 'em_preparo', 'enviado', 1, 201, clock_timestamp(), clock_timestamp() FROM loja_aviso_inscricao i WHERE i.ref = ${x.ref}`.execute(db);
+    await sql`INSERT INTO loja_aviso_envio (inscricao_id, etapa, situacao, tentativas, resposta, resposta_em, servico, terminado_em)
+      SELECT i.id, 'em_preparo', 'enviado', 1, 201, clock_timestamp(), 'google', clock_timestamp() FROM loja_aviso_inscricao i WHERE i.ref = ${x.ref}`.execute(db);
     await tentarJa(x.ref);
     expect(await enviarAvisosPendentes(worker, chaves, { enviar: push.enviar })).toMatchObject({ chaveRecusada: 0, chaveSemProva: 1 });
     expect((await inscricao(x.ref)).motivo).toBeNull();
+  });
+
+  it("a prova é do MESMO serviço de push: um aviso que saiu pelo Google não encerra um iPhone; um que saiu pela Apple, sim (revisão do PR 363, rodada 4, item 6)", async () => {
+    const iphone = await pagar({ receber: "retirada" });
+    const x = await inscrever(iphone.segredo, undefined, aparelhoFalso("https://web.push.apple.com/"));
+    const android = await pagar({ receber: "retirada" });
+    const g = await inscrever(android.segredo);
+    const outroIphone = await pagar({ receber: "retirada" });
+    const y = await inscrever(outroIphone.segredo, undefined, aparelhoFalso("https://web.push.apple.com/"));
+    push.responder = (endpoint) => (endpoint === x.aparelho.inscricao.endpoint ? 403 : 201);
+    await confirmar(iphone.segredo);
+    expect(await volta()).toMatchObject({ chaveEmEspera: 1 });
+    // Saiu um aviso pelo Google depois da recusa: não prova nada para a Apple.
+    await confirmar(android.segredo);
+    await volta();
+    expect(push.textosDe(g.aparelho)).toHaveLength(1);
+    await tentarJa(x.ref);
+    expect(await volta()).toMatchObject({ chaveSemProva: 1, chaveRecusada: 0 });
+    expect((await inscricao(x.ref)).motivo).toBeNull();
+    // Saiu um aviso pela Apple (outro iPhone) depois da recusa: a chave funciona na Apple; a próxima recusa encerra.
+    await confirmar(outroIphone.segredo);
+    await volta();
+    expect(push.textosDe(y.aparelho)).toHaveLength(1);
+    expect((await sql<{ servico: string }>`SELECT e.servico FROM loja_aviso_envio e JOIN loja_aviso_inscricao i ON i.id = e.inscricao_id WHERE i.ref = ${y.ref}`.execute(db)).rows).toEqual([{ servico: "apple" }]);
+    await tentarJa(x.ref);
+    expect(await volta()).toMatchObject({ chaveRecusada: 1 });
+    expect((await inscricao(x.ref)).motivo).toBe("chave_recusada");
+  });
+
+  it("sem a prova até a última tentativa: o aviso desiste na 5ª, contado como 'sem prova', e a inscrição continua (revisão do PR 363, rodada 4, item 2)", async () => {
+    const p = await pagar({ receber: "retirada" });
+    const x = await inscrever(p.segredo);
+    await confirmar(p.segredo);
+    push.responder = () => 401;
+    const resultados = [];
+    for (let t = 1; t <= TENTATIVAS; t++) {
+      await tentarJa(x.ref);
+      resultados.push(await volta());
+    }
+    expect(resultados.map((v) => [v.chaveEmEspera, v.chaveSemProva, v.desistiu])).toEqual([
+      [1, 0, 0],
+      ...Array.from({ length: TENTATIVAS - 2 }, () => [0, 1, 0]),
+      [0, 1, 1],
+    ]);
+    expect(await envios(x.ref)).toEqual([{ etapa: "pago", situacao: "desistiu", tentativas: TENTATIVAS, resposta: 401 }]);
+    expect(TENTATIVAS).toBe(5);
+    expect((await inscricao(x.ref)).motivo).toBeNull();
+  });
+
+  it("a consulta da prova usa o índice dos avisos enviados (por serviço e hora), sem ler a tabela inteira (revisão do PR 363, rodada 4, item 1)", async () => {
+    const plano = await db.transaction().execute(async (trx) => {
+      // Tabela pequena no teste: sem isto o PostgreSQL leria tudo de qualquer jeito. Com o índice inutilizável (o relógio
+      // que anda a cada linha), ele faria uma varredura do índice inteiro e a hora iria para o "Filter".
+      await sql`SET LOCAL enable_seqscan = off`.execute(trx);
+      const q = consultaDaProva({ inscricaoId: 1, servico: "apple", desde: new Date(Date.now() - 600_000) });
+      return (await sql<{ "QUERY PLAN": string }>`EXPLAIN ${q}`.execute(trx)).rows.map((r) => r["QUERY PLAN"]).join("\n");
+    });
+    expect(plano).toMatch(/Index (Only )?Scan using loja_aviso_envio_enviado/);
+    expect(plano).toMatch(/Index Cond: .*servico.*terminado_em|Index Cond: .*terminado_em.*servico/);
   });
 
   it("o contador de tentativas tem teto (20): o aviso no teto não é pego e vira 'desistiu'; os outros saem na mesma volta (revisão do PR 363, item 4)", async () => {

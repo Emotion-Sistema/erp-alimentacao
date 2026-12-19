@@ -102,21 +102,28 @@ O que já existia (lido antes de construir):
      - o **primeiro** 401/403 de um aviso vira nova tentativa daqui a **15 min**. Outra resposta no meio (ex.: 401, 503,
        403) zera a conta;
      - a **segunda** recusa seguida só encerra a inscrição ("chave_recusada") com a **prova de que a chave deste servidor
-       funciona**: um aviso de OUTRA inscrição saiu (2xx) **depois da recusa anterior deste aviso e nos últimos 30 min**
-       (`JANELA_DA_PROVA_S`; a hora de cada resposta fica em `loja_aviso_envio.resposta_em`). 30 min é o dobro da espera
+       funciona**: um aviso de OUTRA inscrição **do mesmo serviço de push** (Google, Apple, Mozilla ou Microsoft, pelo
+       endereço; gravado em `loja_aviso_envio.servico`, rodada 4, item 6) saiu (2xx) **depois da recusa anterior deste aviso
+       e nos últimos 30 min** (`JANELA_DA_PROVA_S`; a hora de cada resposta fica em `loja_aviso_envio.resposta_em`). O
+       mesmo serviço porque uma versão que assine errado só para um deles (ex.: a Apple) encerraria todos os iPhones pela
+       prova do Google. A consulta usa `now()` (não `clock_timestamp()`) e o índice `loja_aviso_envio_enviado` (serviço e
+       hora; rodada 4, item 1: com o relógio que anda a cada linha, o PostgreSQL lia a tabela inteira; teste com EXPLAIN). 30 min é o dobro da espera
        entre as recusas: mais curta, uma loja com pouco movimento quase nunca teria a prova; mais longa, um aviso que saiu
        antes de uma troca de versão valeria de prova. "Depois da recusa anterior" fecha o caso do servidor restaurado
        (os avisos que saíram no servidor antigo vêm no backup, mas são de antes) e o da versão nova que assina errado (os
        de antes da troca não contam). Aviso da MESMA inscrição não é prova;
-     - **sem a prova**, nenhuma inscrição termina: o aviso segue tentando a cada 15 min (até as 5 tentativas), o log do
+     - **sem a prova**, nenhuma inscrição termina: o aviso segue tentando a cada 15 min (até as 5 tentativas; na 5ª,
+       "desistiu", contado como "sem prova"), o log do
        worker marca erro e os **sócios, o gerente geral e o administrador** (os cargos da operação, `CARGOS_DA_OPERACAO`)
        recebem o alerta da operação **"Avisos no celular recusados"** (no máximo a cada 6 h por pessoa; o texto diz para
        conferir o par `ERP_WEB_PUSH_CHAVE_*` do kit de recuperação);
      - a rodada 2 decidia pela volta ("mais da metade das inscrições ativas na mesma volta"). A rodada 3 da revisão mostrou
        que isso falha no dia a dia: cada volta vê 1 ou 2 recusas, e 4 inscrições recusadas uma por volta foram encerradas
        sem alerta. A conta da volta saiu: a prova por janela de tempo cobre o caso em massa (sem nenhum aviso saindo, não
-       há prova) e o espalhado. Limite conhecido: a prova vale de qualquer servidor de push (um aviso que saiu pelo Google
-       prova a chave para uma inscrição da Apple);
+       há prova) e o espalhado;
+     - **com uma única inscrição ativa** (ou a única daquele serviço de push), nunca há prova: ela nunca é encerrada por
+       "chave_recusada" (termina como sempre, quando o pedido termina ou o link vence) e o alerta pode repetir a cada 6 h
+       enquanto o pedido estiver vivo (H11);
      - no aparelho, ao abrir o link, a página compara a chave pública da inscrição do navegador com a do servidor E
        pergunta ao servidor se a inscrição de agora do navegador (o endereço dela) está ligada a ESTE pedido (rodada 2,
        item 7: a inscrição do navegador pode ter sido refeita com outro endereço, para outro pedido, ou terminada no
@@ -222,10 +229,12 @@ O que já existia (lido antes de construir):
 - **H10.** O aviso vale **1 hora** no servidor de push (celular desligado por mais tempo não recebe aviso velho; RFC 8030
   `TTL`); "pronto", "pronto para retirada" e "saiu para entrega" vão com urgência alta.
 - **H11.** 401/403 (o servidor de push recusa a chave do nosso servidor): **15 min** entre a primeira e a segunda recusa;
-  a segunda só encerra a inscrição se **outro aviso saiu nos últimos 30 min, depois da primeira recusa** (prova de que a
-  nossa chave funciona). Sem essa prova, nenhuma inscrição é encerrada e recebem o alerta "Avisos no celular recusados"
-  os **sócios, o gerente geral e o administrador**. O alerta é "normal" (não urgente: o link do pedido continua
-  atualizando) e repete no máximo a cada 6 h por pessoa.
+  a segunda só encerra a inscrição se **outro aviso, pelo MESMO serviço de push (Google, Apple, Mozilla ou Microsoft),
+  saiu depois da primeira recusa e nos últimos 30 min** (prova de que a nossa chave funciona naquele serviço). Sem essa
+  prova, nenhuma inscrição é encerrada e recebem o alerta "Avisos no celular recusados" os **sócios, o gerente geral e o
+  administrador**. O alerta é "normal" (não urgente: o link do pedido continua atualizando) e repete no máximo a cada 6 h
+  por pessoa. **Com uma única inscrição ativa** (ou a única daquele serviço), nunca há prova: ela nunca é encerrada por
+  isso, e o alerta pode repetir a cada 6 h enquanto o pedido estiver vivo.
 
 ## Alternativas descartadas
 - **Eventos de etapa na outbox, gravados por quem toca** (tablet, Peguei, Entregue, pagamento): obrigaria a mexer em todas
@@ -277,6 +286,13 @@ O que já existia (lido antes de construir):
   a etapa velha espera o outro e não cria o aviso velho; só passa com a trava). Em `avisos-api.teste.ts`: o "conferir"
   (só `ligados`; outro endereço ou outro pedido, não; depois de parar, não; Origin; o 404 do link). Na tela: a inscrição
   refeita com outro endereço para outro pedido e a terminada no servidor não dizem "ligado".
+- Rodada 4 da revisão do PR 363 (mesmo arquivo): a consulta da prova usa o índice (EXPLAIN com o plano exigindo o índice
+  por serviço e hora); a prova é do mesmo serviço (um aviso pelo Google não encerra um iPhone; um pela Apple, sim); sem
+  prova até a 5ª tentativa, o aviso desiste contado como "sem prova" e a inscrição continua. Em `avisos-api.teste.ts`:
+  as rajadas dos limites esperam o minuto novo perto da virada. No `conferir-variaveis.sh`: o eco entre as linhas é
+  conferido sem depender da sorte (XOFF segura o processo entre uma leitura e a seguinte; o teste espera ele parar ali e
+  olha o terminal), e o Ctrl+C e o kill no meio devolvem o terminal, rodam o trap EXIT de quem chamou e matam pelo mesmo
+  sinal.
 - Rodada 3 da revisão do PR 363 (mesmo arquivo): a segunda recusa encerra só com a prova (um aviso de outra inscrição que
   saiu depois da primeira recusa); 4 inscrições recusadas uma por volta (o caso que o revisor reproduziu) terminam com
   nenhuma encerrada e UM alerta por pessoa da operação, sem endereço nem chave, que não repete; prova de antes da

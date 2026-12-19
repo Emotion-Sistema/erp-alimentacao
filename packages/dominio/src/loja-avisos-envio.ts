@@ -20,8 +20,9 @@
  * - 401/403 (revisão do PR 363, rodadas 2 e 3): uma resposta só não encerra nada (uma versão que assine errado, um
  *   relógio desandado ou o servidor restaurado sem o kit encerrariam todas as inscrições). A primeira vira nova tentativa
  *   daqui a `ESPERA_DA_CHAVE_RECUSADA_S` (15 min). A inscrição só termina ("chave_recusada") com a SEGUNDA recusa seguida
- *   do mesmo aviso E a prova de que a chave deste servidor funciona: OUTRA inscrição recebeu um aviso (2xx) depois da
- *   recusa anterior deste aviso e nos últimos `JANELA_DA_PROVA_S` (30 min). Sem a prova, o problema é do servidor, não da
+ *   do mesmo aviso E a prova de que a chave deste servidor funciona: OUTRA inscrição DO MESMO SERVIÇO DE PUSH (Google,
+ *   Apple, Mozilla, Microsoft) recebeu um aviso (2xx) depois da recusa anterior deste aviso e nos últimos
+ *   `JANELA_DA_PROVA_S` (30 min). Sem a prova, o problema é do servidor, não da
  *   inscrição: nenhuma termina, o aviso segue tentando a cada 15 min e o worker marca erro no log e alerta a operação
  *   (os sócios, o gerente geral e o administrador: "Avisos no celular recusados", no máximo a cada 6 h por pessoa). Com
  *   isso a volta deixou de contar (a conta "mais da metade da volta" falhava no dia a dia, com 1 recusa por volta).
@@ -37,7 +38,7 @@ import { generateRequestDetails } from "web-push";
 import { sql, type Banco } from "@erp/banco";
 import { linkVale, type EstadoDoPagamentoOnline } from "./loja-acompanhar";
 import { primeiroNome } from "./loja-acompanhar-comum";
-import { avisoAindaVale, encerrarELimparAvisos, endpointPermitido, passoDoPedido, prepararAvisos, type ChavesDoWebPush } from "./loja-avisos";
+import { avisoAindaVale, encerrarELimparAvisos, endpointPermitido, passoDoPedido, prepararAvisos, servicoDePush, type ChavesDoWebPush, type ServicoDePush } from "./loja-avisos";
 import { textoDoAviso, TITULO_DO_AVISO, type ConteudoDoAviso, type EtapaComAviso } from "./loja-avisos-comum";
 import { alertarOperacaoAvulsa } from "./operacao";
 
@@ -56,8 +57,8 @@ export const TEMPO_DO_ENVIO_MS = 10_000;
 /** Depois do primeiro 401/403 de um aviso, a espera até a segunda tentativa (que, se der 401/403 de novo, encerra). */
 export const ESPERA_DA_CHAVE_RECUSADA_S = 900;
 /**
- * A prova de que a chave deste servidor funciona: um aviso de OUTRA inscrição que saiu (2xx) depois da recusa anterior e
- * nesta janela (H11 da decisão 0071). 30 min: o dobro da espera entre as duas recusas. Mais curta, uma loja com pouco
+ * A prova de que a chave deste servidor funciona: um aviso de OUTRA inscrição, do MESMO serviço de push, que saiu (2xx)
+ * depois da recusa anterior e nesta janela (H11 da decisão 0071). 30 min: o dobro da espera entre as duas recusas. Mais curta, uma loja com pouco
  * movimento quase nunca teria a prova; mais longa, um aviso que saiu antes de uma troca de versão valeria de prova.
  */
 export const JANELA_DA_PROVA_S = 1800;
@@ -157,7 +158,7 @@ export async function enviarAvisosPendentes(
   ).rows;
   for (const a of pegos) {
     const terminar = (situacao: "enviado" | "sem_inscricao" | "desistiu", resposta: number) =>
-      sql`UPDATE loja_aviso_envio SET situacao = ${situacao}, resposta = ${resposta}, resposta_em = clock_timestamp(), terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
+      sql`UPDATE loja_aviso_envio SET situacao = ${situacao}, resposta = ${resposta}, resposta_em = clock_timestamp(), servico = ${servicoDePush(a.endpoint)}, terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
     // Defesa: um endereço fora da lista (gravado por fora da loja) nunca recebe nada.
     if (!endpointPermitido(a.endpoint)) {
       await sql`INSERT INTO loja_aviso_inscricao_fim (inscricao_id, motivo) VALUES (${a.inscricao_id}, 'servidor_recusou') ON CONFLICT DO NOTHING`.execute(db);
@@ -230,27 +231,31 @@ export type ResultadoDoEnvio = {
 
 /**
  * Os 401/403 da volta (rodadas 2 e 3 da revisão do PR 363). A primeira recusa de um aviso espera 15 min. A segunda
- * seguida encerra a inscrição só com a prova (um aviso de OUTRA inscrição saiu depois da recusa anterior e nos últimos 30
- * min); sem ela, não encerra, espera de novo (ou desiste, se já fez todas as tentativas) e alerta a operação.
+ * seguida encerra a inscrição só com a prova (um aviso de OUTRA inscrição do mesmo serviço de push saiu depois da recusa
+ * anterior e nos últimos 30 min); sem ela, não encerra, espera de novo (ou desiste, se já fez todas as tentativas) e alerta a operação.
  */
+/**
+ * A consulta da prova (exportada para o teste do plano: tem de usar o índice `loja_aviso_envio_enviado`). `now()` e não
+ * `clock_timestamp()` (revisão do PR 363, rodada 4, item 1): com o relógio que anda a cada linha, o PostgreSQL não usa o
+ * índice e lê a tabela inteira, que só cresce; `now()` é a hora da consulta (sem transação aberta, é a mesma coisa).
+ */
+export const consultaDaProva = (p: { inscricaoId: number; servico: ServicoDePush | null; desde: Date | null }) => sql<{ x: number }>`
+  SELECT 1 AS x FROM loja_aviso_envio e
+  WHERE e.situacao = 'enviado' AND e.servico = ${p.servico} AND e.inscricao_id <> ${p.inscricaoId}
+    AND e.terminado_em > greatest(${p.desde ?? new Date(0)}::timestamptz, now() - make_interval(secs => ${JANELA_DA_PROVA_S}))
+  LIMIT 1`;
+
 async function decidirChaveRecusada(db: Banco, lista: { a: Pego; status: number }[], r: ResultadoDoEnvio) {
   for (const { a, status } of lista) {
+    const servico = servicoDePush(a.endpoint);
     const terminar = (situacao: "sem_inscricao" | "desistiu") =>
-      sql`UPDATE loja_aviso_envio SET situacao = ${situacao}, resposta = ${status}, resposta_em = clock_timestamp(), terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
+      sql`UPDATE loja_aviso_envio SET situacao = ${situacao}, resposta = ${status}, resposta_em = clock_timestamp(), servico = ${servico}, terminado_em = clock_timestamp() WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
     const seguida = a.resposta_antes === 401 || a.resposta_antes === 403;
-    const prova =
-      seguida &&
-      (
-        await sql<{ x: number }>`
-          SELECT 1 AS x FROM loja_aviso_envio e
-          WHERE e.situacao = 'enviado' AND e.inscricao_id <> ${a.inscricao_id}
-            AND e.terminado_em > greatest(${a.resposta_antes_em ?? new Date(0)}::timestamptz, clock_timestamp() - make_interval(secs => ${JANELA_DA_PROVA_S}))
-          LIMIT 1`.execute(db)
-      ).rows.length > 0;
+    const prova = seguida && servico !== null && (await consultaDaProva({ inscricaoId: a.inscricao_id, servico, desde: a.resposta_antes_em }).execute(db)).rows.length > 0;
     if (prova) {
-      // Duas seguidas, e a chave deste servidor funciona para outra inscrição: a inscrição é que não aceita (feita com a
-      // pública antiga). Termina; o aparelho, ao abrir o link, vê que a inscrição acabou e oferece de novo "Avisar no
-      // celular".
+      // Duas seguidas, e a chave deste servidor funciona para outra inscrição do mesmo serviço: a inscrição é que não
+      // aceita (feita com a pública antiga). Termina; o aparelho, ao abrir o link, vê que a inscrição acabou e oferece de
+      // novo "Avisar no celular".
       await sql`INSERT INTO loja_aviso_inscricao_fim (inscricao_id, motivo) VALUES (${a.inscricao_id}, 'chave_recusada') ON CONFLICT DO NOTHING`.execute(db);
       await terminar("sem_inscricao");
       r.chaveRecusada++;
@@ -262,7 +267,7 @@ async function decidirChaveRecusada(db: Banco, lista: { a: Pego; status: number 
       await terminar("desistiu");
       r.desistiu++;
     } else {
-      await sql`UPDATE loja_aviso_envio SET resposta = ${status}, resposta_em = clock_timestamp(), proxima_em = clock_timestamp() + make_interval(secs => ${ESPERA_DA_CHAVE_RECUSADA_S}) WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
+      await sql`UPDATE loja_aviso_envio SET resposta = ${status}, resposta_em = clock_timestamp(), servico = ${servico}, proxima_em = clock_timestamp() + make_interval(secs => ${ESPERA_DA_CHAVE_RECUSADA_S}) WHERE id = ${a.id} AND situacao = 'pendente'`.execute(db);
     }
   }
   if (r.chaveSemProva > 0) {
@@ -270,8 +275,9 @@ async function decidirChaveRecusada(db: Banco, lista: { a: Pego; status: number 
       tipo: ALERTA_DA_CHAVE_RECUSADA,
       prioridade: "normal",
       texto:
-        "Avisos no celular: o servidor de push recusou duas vezes seguidas a chave deste servidor e nenhum aviso saiu nos " +
-        "últimos 30 minutos para provar que ela funciona. Nenhuma inscrição foi encerrada, mas os avisos não estão chegando. " +
+        "Avisos no celular: o servidor de push recusou duas vezes seguidas a chave deste servidor e, desde a primeira recusa, " +
+        "nenhum aviso saiu pelo mesmo serviço (Google, Apple...) para provar que ela funciona. Nenhuma inscrição foi " +
+        "encerrada, mas os avisos não estão chegando. " +
         "Confira se o erp.env tem o par ERP_WEB_PUSH_CHAVE_* do kit de recuperação (infra/backup/LEIA-ME.md). O link do " +
         "pedido continua atualizando sozinho.",
       dados: { recusadas: r.chaveSemProva },

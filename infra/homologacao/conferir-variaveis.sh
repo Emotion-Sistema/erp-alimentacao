@@ -98,12 +98,15 @@ echo "ERP_CHAVE_SEGREDOS=b3V0cmE=" | PATH="$TEMP/chmod-mata:$PATH" colar_kit "$n
 [ "$(sha256sum "$novo")" = "$antes" ] || falta "colar_kit mexeu no erp.env sem conseguir trocar"
 sobras="$(find "$TEMP" -maxdepth 1 -name 'novo.env.*' | wc -l)"
 [ "$sobras" = 0 ] || falta "colar_kit deixou $sobras temporário(s) do erp.env para trás"
-# Item 2 (e rodada 3, itens 2 e 3): no terminal, nada do que se cola aparece; o eco fica desligado no laço INTEIRO
-# (também entre uma linha e a seguinte) e volta no fim; só "recebida: NOME". Um terminal de mentira (pty), sem espera fixa:
-# cada passo espera, com prazo, o estado do terminal (termios) ou a resposta na tela.
+# Item 2 (e rodadas 3 e 4): no terminal, nada do que se cola aparece; o eco fica desligado no laço INTEIRO (também entre
+# uma linha e a seguinte) e volta no fim; só "recebida: NOME". Um terminal de mentira (pty), sem espera fixa e sem
+# depender da sorte: antes de cada linha manda um XOFF (Ctrl+S), então o "recebida" do kit fica PARADO na escrita, que é
+# exatamente o intervalo entre uma leitura e a seguinte; o teste espera o processo parar ali (/proc/<pid>/syscall), olha o
+# estado do terminal (termios) e só então solta (XON, Ctrl+Q).
 python3 - "$PWD/infra/backup/kit.sh" "$novo" "$(linhas_do_kit "$original")" "$privada_do_kit" <<'PY' || falta "colar_kit: no terminal, o eco não ficou desligado o tempo todo, o que foi colado apareceu, ou o terminal não voltou ao normal"
-import os, pty, re, select, sys, termios, threading, time
+import os, platform, pty, re, select, sys, termios, time
 kit, arq, linhas, segredo = sys.argv[1:5]
+ESCREVER = {"x86_64": "1", "aarch64": "64"}.get(platform.machine())
 pid, fd = pty.fork()
 if pid == 0:
     os.execvp("bash", ["bash", "-c", '. "$0"; colar_kit "$1"; echo "codigo=$?"; stty -a', kit, arq])
@@ -122,34 +125,30 @@ def esperar(condicao, prazo=10):
     while time.time() < ate:
         if condicao():
             return True
-        if not ler(min(ate, time.time() + 0.05)):
+        if not ler(min(ate, time.time() + 0.02)):
             return condicao()
     return condicao()
+def parado_escrevendo():
+    if ESCREVER is None:
+        time.sleep(1)
+        return True
+    try:
+        return open(f"/proc/{pid}/syscall").read().split()[0] == ESCREVER
+    except (OSError, IndexError):
+        time.sleep(1)
+        return True
 sem_eco = lambda: not (termios.tcgetattr(fd)[3] & termios.ECHO)
 ok = esperar(sem_eco)
-# Enquanto as linhas são lidas, alguém olha o terminal sem parar: o eco não pode voltar nem por um instante (entre uma
-# linha e a seguinte é onde o "read -s" sozinho o religava).
-vigiando, eco_voltou = True, []
-def vigiar():
-    while vigiando:
-        if not sem_eco():
-            eco_voltou.append(1)
-            return
-vigia = threading.Thread(target=vigiar)
-vigia.start()
 for linha in linhas.split("\n"):
-    os.write(fd, (linha + "\n").encode())
     nome = linha.split("=", 1)[0]
+    os.write(fd, b"\x13" + (linha + "\n").encode())
+    ok = ok and esperar(parado_escrevendo) and sem_eco()
+    os.write(fd, b"\x11")
     ok = ok and esperar(lambda: f"recebida: {nome}".encode() in saida)
-time.sleep(0.2)
-vigiando = False
-vigia.join()
-ok = ok and not eco_voltou
 os.write(fd, b"\n")
-esperar(lambda: b"codigo=" in saida and re.search(rb"\n.*speed", saida.split(b"codigo=")[-1]) is not None)
-while ler(time.time() + 1):
-    if not select.select([fd], [], [], 0.2)[0]:
-        break
+esperar(lambda: b"codigo=" in saida and b"speed" in saida.split(b"codigo=")[-1])
+while ler(time.time() + 0.5) and select.select([fd], [], [], 0.2)[0]:
+    pass
 try:
     os.waitpid(pid, 0)
 except ChildProcessError:
@@ -159,6 +158,70 @@ depois = texto.split("codigo=")[-1]
 ok = ok and segredo not in texto and "kit colado" in texto and depois.startswith("0") and re.search(r"(?<![-\w])echo(?![\w])", depois) is not None
 sys.exit(0 if ok else 1)
 PY
+# Rodada 4, item 4: Ctrl+C e kill no meio da colagem. O terminal volta com eco, o trap EXIT de quem chamou roda, o
+# processo morre pelo MESMO sinal (não segue como se nada fosse) e o erp.env não muda.
+antes="$(sha256sum "$novo")"
+python3 - "$PWD/infra/backup/kit.sh" "$novo" "$(linhas_do_kit "$original" | head -1)" <<'PY' || falta "colar_kit: Ctrl+C ou kill no meio não devolveram o terminal, pularam o trap de quem chamou ou não morreram pelo sinal"
+import os, pty, re, select, signal, sys, termios, time
+kit, arq, linha = sys.argv[1:4]
+def caso(como):
+    status_final = [None]
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvp("bash", ["bash", "-c", 'trap "echo; echo SAIDA-DO-CHAMADOR; stty -a" EXIT; . "$0"; colar_kit "$1"; echo NAO-CHEGA', kit, arq])
+    saida = b""
+    ate = time.time() + 10
+    while time.time() < ate and termios.tcgetattr(fd)[3] & termios.ECHO:
+        time.sleep(0.02)
+    if termios.tcgetattr(fd)[3] & termios.ECHO:
+        return False
+    os.write(fd, (linha + "\n").encode())
+    while time.time() < ate and b"recebida" not in saida:
+        if select.select([fd], [], [], 0.05)[0]:
+            saida += os.read(fd, 4096)
+    if como == "ctrl-c":
+        os.write(fd, b"\x03")
+        sinal = signal.SIGINT
+    else:
+        os.kill(pid, signal.SIGTERM)
+        sinal = signal.SIGTERM
+    while time.time() < ate:
+        if select.select([fd], [], [], 0.2)[0]:
+            try:
+                b = os.read(fd, 4096)
+            except OSError:
+                break
+            if not b:
+                break
+            saida += b
+        else:
+            fim = os.waitpid(pid, os.WNOHANG)
+            if fim != (0, 0):
+                status_final[0] = fim[1]
+                pid = None
+                break
+    if pid:
+        # Saiu do laço pela tela fechada (o processo acabou) ou pelo prazo (continua vivo: o sinal foi engolido; falha,
+        # sem deixar o processo para trás).
+        for _ in range(50):
+            fim = os.waitpid(pid, os.WNOHANG)
+            if fim != (0, 0):
+                status_final[0] = fim[1]
+                break
+            time.sleep(0.1)
+        else:
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+            return False
+    status = status_final[0]
+    texto = saida.decode(errors="replace")
+    depois = texto.split("SAIDA-DO-CHAMADOR")[-1]
+    morreu_pelo_sinal = status is not None and os.WIFSIGNALED(status) and os.WTERMSIG(status) == sinal
+    return ("SAIDA-DO-CHAMADOR" in texto and "NAO-CHEGA" not in texto and morreu_pelo_sinal
+            and re.search(r"(?<![-\w])echo(?![\w])", depois) is not None)
+sys.exit(0 if caso("ctrl-c") and caso("kill") else 1)
+PY
+[ "$(sha256sum "$novo")" = "$antes" ] || falta "colar_kit mexeu no erp.env depois do Ctrl+C ou do kill"
 
 # 2. Treino antigo: o treino.sh cria as senhas antes de qualquer compose; o docker de mentira só diz que a rede existe
 #    e recusa o resto, e o treino.sh para logo depois das senhas.
