@@ -63,6 +63,12 @@ export const GRUPOS_DO_MENU: readonly GrupoDoMenu[] = [
       { caminho: "/atendimento", texto: "Mesas", acao: "pedidos.lancar", icone: "mesa" },
       { caminho: "/atendimento/novo-pedido", texto: "Novo pedido", acao: "pedidos.lancar", icone: "recibo" },
       { caminho: "/atendimento/pedidos", texto: "Meus pedidos", acao: "pedidos.lancar", icone: "lista" },
+      // As telas de quem faz o trabalho (caixa e entregas): no menu agrupado, só o programador as tem (responsável,
+      // 19/12/2026: "Programador pode fazer tudo!!!"; decisão 0011). Os sócios e a gerência não veem (não têm a ação).
+      { caminho: "/caixa", texto: "Caixa: início do turno", curto: "Caixa", acao: "caixa.operar", icone: "turno" },
+      { caminho: "/caixa/receber", texto: "Receber", acao: "pagamento.marcar_pago", icone: "dinheiro" },
+      { caminho: "/caixa/funcionario", texto: "Conta do funcionário", curto: "Funcionário", acao: "pagamento.marcar_pago", icone: "pessoas" },
+      { caminho: "/entregas", texto: "Minhas entregas", curto: "Entregas", acao: "entregas.proprias", icone: "entrega" },
       { caminho: "/fechamentos-do-caixa", texto: "Fechamentos do caixa", curto: "Fechamentos", acao: "caixa.fechamentos_ver", icone: "dinheiro" },
       // O fechamento do dia da sorveteria 60 Sabores, copiado do sistema da franquia (decisão 0046).
       { caminho: "/estoque/sorvete/dia", texto: "Fechamento da sorveteria", curto: "Sorveteria", acao: "sorveteria.lancar", icone: "sorvete" },

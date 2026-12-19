@@ -227,6 +227,7 @@ describe("capacidade por quem entrou nos tablets (decisão 0065)", () => {
     // `producao.operar`. Os cargos da cafeteria fora da cozinha (atendente, supervisor e gerentes) estão escritos na função;
     // eles têm de ser os mesmos da ação `producao.cafeteria` da matriz (decisão 0064).
     const DA_CAFETERIA: readonly string[] = ["atendente", "supervisor", "gerente", "gerente_geral"];
+    // O programador opera a cozinha (e, por isso, a cafeteria) desde 19/12/2026 (migração 0089): está nas duas listas.
     expect([...(ACOES_EXCLUSIVAS["producao.cafeteria"] ?? [])].sort()).toEqual([...(ACOES_EXCLUSIVAS["producao.operar"] ?? []), ...DA_CAFETERIA].sort());
     const operaCozinha = (c: Cargo) => pode(c, "producao.operar");
     const operaCafeteria = (c: Cargo) => operaCozinha(c) || DA_CAFETERIA.includes(c);

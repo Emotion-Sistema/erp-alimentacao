@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { sql, type Banco } from "@erp/banco";
 import { z } from "zod";
 import { auditar } from "./auditoria";
@@ -10,7 +11,7 @@ import { cpfFormatado, cpfMascarado, formatarMatricula } from "./matricula-comum
 import { cargosVigentes, exigir, type Ator } from "./sessao";
 import { LOGINS_TECNICOS } from "./usuarios-tecnicos";
 import { chaveDoDesconto, chavesDoDesconto, travarChaveDoDesconto, type ChaveDoDesconto } from "./funcionario-desconto";
-import { avisarSociosInvestidores, conferirSocioInvestidor, foiSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
+import { avisarSociosInvestidores, conferirQuarentenaDeQuemAge, conferirSocioInvestidor, foiSocioInvestidor, registrarSeRecusa, travarMudancaDeCargo } from "./socio-investidor";
 
 /** Unidade do cargo ATIVO de quem age: só mexe em gente dessa unidade. */
 function unidadesDe(quem: Ator): Set<number> {
@@ -314,11 +315,12 @@ async function readmitir(
   const antigos = await cargosVigentes(trx, usuarioId);
   if (semAlcance(quem, alvo.login, antigos)) throw new CpfDeQuemNaoAlcanca(d.readmitir ? "readmitir" : "criar");
   if (alvo.ativo) throw new ErroDeRegra("conflito", `Este CPF já é de ${alvo.nome} (matrícula ${matricula}), que está ativo(a). Cada pessoa tem um CPF só.`);
-  // H2 (decisão 0011): quem é ou foi sócio investidor só volta pelas mãos de outro sócio investidor. Antes do aviso com o
-  // nome, para nem o aviso nem a volta passarem (a volta troca o usuário e a senha e zera o segundo fator). Quem nem dá o
-  // cargo de sócio investidor (o sócio gerente, o administrador, o gerente) recebe a resposta genérica do CPF (decisão
-  // 0063, sem nome), como para quem não alcança: a recusa específica diria que a pessoa foi sócia. A específica fica para
-  // quem já poderia saber (quem dá o cargo: o programador e o sócio investidor em quarentena).
+  // H2 (decisão 0011): quem é ou foi sócio investidor só volta pelas mãos de outro sócio investidor (fora da quarentena)
+  // ou do programador (fora da H2 desde 19/12/2026). Antes do aviso com o nome, para nem o aviso nem a volta passarem (a
+  // volta troca o usuário e a senha e zera o segundo fator). Quem nem dá o cargo de sócio investidor (o sócio gerente, o
+  // administrador, o gerente) recebe a resposta genérica do CPF (decisão 0063, sem nome), como para quem não alcança: a
+  // recusa específica diria que a pessoa foi sócia. A específica fica para quem já poderia saber (quem dá o cargo: o
+  // sócio investidor em quarentena).
   const foi = await foiSocioInvestidor(trx, usuarioId);
   if (foi && !podeAtribuir(quem.cargoAtivo, ["dono"])) throw new CpfDeQuemNaoAlcanca(d.readmitir ? "readmitir" : "criar");
   await conferirSocioInvestidor(trx, quem, d.readmitir ? "readmitir" : "criar", usuarioId, foi, false, d.cargo);
@@ -342,6 +344,8 @@ async function readmitir(
       nome: d.nome,
       login: d.login,
       senha_hash: d.senhaHash,
+      // A senha da volta é a que a gestão digitou agora (não uma provisória de antes do desligamento).
+      senha_provisoria: false,
       ativo: true,
       desligado_em: null,
       senha_erros: 0,
@@ -450,9 +454,8 @@ export async function darCargo(db: Banco, ator: Ator | null, usuarioId: number, 
       // 0084), então espera o "Pagar" e o caixa que já conferiram a chave.
       await travarChaveDoDesconto(trx, usuarioId);
       const atuais = await travarEConferir(trx, quem, usuarioId, alvo.cargosAlvo, cargo);
-      // H2 (decisão 0011): dar cargo a quem é sócio investidor só outro sócio investidor (o programador daria, por
-      // exemplo, o cargo de contador, que tira o desconto dele). Dar o cargo de sócio investidor a quem não é, o
-      // programador continua dando.
+      // H2 (decisão 0011): dar cargo a quem é sócio investidor só outro sócio investidor fora da quarentena ou o
+      // programador (fora da H2 desde 19/12/2026: "Programador mexe em tudo!"). Sempre com o aviso aos sócios investidores.
       const ehSocio = atuais.includes("dono");
       await conferirSocioInvestidor(trx, quem, "dar_cargo", usuarioId, ehSocio, false, cargo);
       await trx.insertInto("usuario_perfil").values({ usuario_id: usuarioId, perfil_codigo: cargo, unidade_id: unidadeId, criado_por: quem.usuarioId }).execute();
@@ -554,6 +557,80 @@ export async function desligarUsuario(db: Banco, ator: Ator | null, usuarioId: n
     await registrarSeRecusa(db, quem, e);
     throw e;
   });
+}
+
+// ---------------------------------------------------------------- Definir nova senha (decisão 0011, 19/12/2026)
+
+/** Letras e números sem os que se confundem (0 e o, 1, l e i): a senha provisória é ditada ou copiada à mão. */
+const LETRAS_DA_SENHA_PROVISORIA = "abcdefghjkmnpqrstuvwxyz23456789";
+
+/** Senha provisória: 12 sorteados (cerca de 59 bits), em três grupos de 4 ("k7m2-q9xa-4tfr"), para ditar sem errar. */
+export function gerarSenhaProvisoria(): string {
+  const grupo = () => Array.from({ length: 4 }, () => LETRAS_DA_SENHA_PROVISORIA[randomInt(LETRAS_DA_SENHA_PROVISORIA.length)]).join("");
+  return `${grupo()}-${grupo()}-${grupo()}`;
+}
+
+/**
+ * "Definir nova senha" de OUTRA pessoa, para quem perdeu a senha (responsável, 19/12/2026: "Programador pode conseguir
+ * excluir qualquer um, inclusive em casos de perda de celular ou senha"; decisão 0011, seção 2). Ação
+ * `usuarios.nova_senha`: só o sócio investidor (fora da quarentena de 24 h, para qualquer pessoa) e o programador (sem
+ * quarentena; fora da H2). O sistema sorteia uma senha provisória, devolvida UMA vez nesta resposta (só o hash fica no
+ * banco; nunca vai para a auditoria nem para o aviso). A pessoa:
+ * - não entra com ela: no próximo login cria a senha dela (`entrar`, marca `senha_provisoria`, migração 0089);
+ * - perde as sessões abertas na hora, e o bloqueio por senhas erradas sai (ela pode entrar já).
+ * O segundo fator não muda (celular perdido é o "Zerar segundo fator", à parte). Dentro da trava única das mudanças de
+ * cargo e de acesso (H4, com H3: quem age ainda vale), com a pessoa travada e os cargos relidos. Grava na auditoria e
+ * avisa na hora (urgente, no sino) todos os sócios investidores ativos e a própria pessoa. Ninguém define a própria; a
+ * pessoa desligada volta pela readmissão (que já define a senha).
+ */
+export async function definirNovaSenha(db: Banco, ator: Ator | null, usuarioId: number): Promise<{ senhaProvisoria: string }> {
+  const quem = await exigir(db, ator, "usuarios.nova_senha", { tipo: "usuario", id: usuarioId });
+  const recusarAqui = async (motivo: string, mensagem: string): Promise<never> => {
+    await auditar(db, { usuarioId: quem.usuarioId, acao: "usuarios.nova_senha", resultado: "recusado", alvoTipo: "usuario", alvoId: usuarioId, detalhes: { operacao: "definir_senha", motivo }, ip: quem.ip });
+    throw new ErroDeRegra("sem_permissao", mensagem);
+  };
+  if (usuarioId === quem.usuarioId) await recusarAqui("proprio_usuario", "Você não define uma senha nova para si mesmo. Peça a outro sócio investidor ou ao programador.");
+  const pessoa = await db.selectFrom("usuario").select(["id", "ativo", "login"]).where("id", "=", usuarioId).executeTakeFirst();
+  if (!pessoa) throw new ErroDeRegra("nao_encontrado", "Usuário não encontrado.");
+  const vigentes = await cargosVigentes(db, usuarioId);
+  const motivo = semAlcance(quem, pessoa.login, vigentes);
+  if (motivo) await recusarAqui(motivo, MENSAGEM_SEM_ALCANCE[motivo]);
+  if (!pessoa.ativo) throw new ErroDeRegra("conflito", "Esta pessoa está desligada. Para ela voltar, use a readmissão (a volta já define a senha).");
+  const senhaProvisoria = gerarSenhaProvisoria();
+  const hash = await hashSenha(senhaProvisoria);
+  try {
+    await db.transaction().execute(async (trx) => {
+      await travarMudancaDeCargo(trx, quem, "definir_senha", usuarioId);
+      const atuais = await travarEConferir(trx, quem, usuarioId, vigentes.map((c) => c.cargo));
+      // A quarentena do sócio investidor vale para qualquer pessoa aqui (a senha nova entrega a conta a quem define);
+      // H2 e H1 como nas outras operações (o programador e o sócio investidor fora da quarentena passam).
+      await conferirQuarentenaDeQuemAge(trx, quem, "definir_senha", usuarioId);
+      await conferirSocioInvestidor(trx, quem, "definir_senha", usuarioId, atuais.includes("dono"), false);
+      const r = await trx
+        .updateTable("usuario")
+        .set({ senha_hash: hash, senha_provisoria: true, senha_erros: 0, senha_bloqueada_ate: null })
+        .where("id", "=", usuarioId)
+        .where("ativo", "=", true)
+        .executeTakeFirst();
+      if (r.numUpdatedRows === 0n) throw new ErroDeRegra("conflito", "Esta pessoa foi desligada agora há pouco. Nada foi feito.");
+      const sessoes = await trx.updateTable("sessao").set({ revogada_em: new Date() }).where("usuario_id", "=", usuarioId).where("revogada_em", "is", null).executeTakeFirst();
+      await auditar(trx, {
+        usuarioId: quem.usuarioId,
+        acao: "usuarios.nova_senha",
+        resultado: "permitido",
+        alvoTipo: "usuario",
+        alvoId: usuarioId,
+        // A senha provisória nunca vai para a auditoria.
+        detalhes: { operacao: "definir_senha", sessoesEncerradas: Number(sessoes.numUpdatedRows) },
+        ip: quem.ip,
+      });
+      await avisarSociosInvestidores(trx, quem, { operacao: "definir_senha", alvoId: usuarioId });
+    });
+  } catch (e) {
+    await registrarSeRecusa(db, quem, e, "usuarios.nova_senha");
+    throw e;
+  }
+  return { senhaProvisoria };
 }
 
 // ---------------------------------------------------------------- CPF da pessoa (decisão 0063)

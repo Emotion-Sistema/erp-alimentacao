@@ -40,7 +40,8 @@ estoque e entrega garantida do pedido: ver RC-01.
 
 ## Caixa
 Ver RC-13: abertura com fundo de troco, painel de contas, recebimento, sangria,
-fechamento cego, segurança e expedição. Só o caixa marca Pago.
+fechamento cego, segurança e expedição. Só o caixa (ou o Programador, decisão do responsável de 19/12/2026;
+0011) marca Pago.
 
 ## Financeiro
 Versão completa e pacote para a contabilidade: RC-15. Calculadoras e CMV: RC-16.
@@ -59,7 +60,7 @@ cobrança nem recebível.
 Um provedor especializado (não falar direto com a SEFAZ). Ver RC-06, seção de emissão.
 
 ## Registro e busca de pedidos
-Ver RC-17. Atendente marca Entregue; só o caixa marca Pago; nada é apagado.
+Ver RC-17. Atendente marca Entregue; só o caixa (ou o Programador, 19/12/2026) marca Pago; nada é apagado.
 
 ## Tarefas e comunicados
 Ver RC-18 (aviso no aparelho e central interna em todos os aplicativos).

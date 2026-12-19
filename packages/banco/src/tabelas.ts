@@ -59,6 +59,11 @@ export interface UsuarioTabela {
    * autor técnico da loja online.
    */
   matricula: ColumnType<number | null, never, never>;
+  /**
+   * Senha provisória (migração 0089, decisão 0011): a senha foi definida por outra pessoa ("Definir nova senha"); o login
+   * não abre sessão até a pessoa criar a dela.
+   */
+  senha_provisoria: Generated<boolean>;
 }
 
 /** CPF do funcionário (migração 0081, decisão 0063): só o resumo com chave e o cifrado; só de inserção (encerra ao corrigir). */
